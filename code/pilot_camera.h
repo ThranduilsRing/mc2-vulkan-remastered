@@ -184,6 +184,40 @@ Placement placeChase(Rig r, float size, float previous, const std::vector<Blocke
 	return {placed, arm};
 }
 
+// A visual bake can rise above the gameplay height. First slide along the ray:
+// toward an elevated hit, away from a low one. Never cross the hit. For a
+// near-level ray, lift only the displayed eye and re-aim at the same point.
+// The camera tick and weapon path never call the visual height sampler.
+template<class Height>
+Rig displayRig(const Rig& view, Vec3 hit, float maxPitch, Height floor) {
+	const float raise = floor(view.eye) - view.eye.z;
+	if (!(raise > 0)) return view;
+	const Vec3 delta = sub(hit, view.eye);
+	const float reach = len(delta);
+	if (std::fabs(view.forward.z) > 0.01f) {
+		const float maxSlide = view.forward.z > 0 ? std::min(4.f, reach - 0.25f) : 4.f;
+		float lift = raise;
+		for (int i = 0; i < 4 && maxSlide > 0; ++i) {
+			const float d = clampf(lift / view.forward.z, -maxSlide, maxSlide);
+			const Vec3 eye = add(view.eye, mul(view.forward, d));
+			const float minimum = floor(eye);
+			if (eye.z >= minimum) {
+				Rig out = view;
+				out.eye = eye;
+				out.focus = add(eye, mul(view.forward, kFocusAheadM));
+				return out;
+			}
+			if (std::fabs(d) >= maxSlide) break;
+			lift = minimum - view.eye.z;
+		}
+	}
+	Vec3 eye = add(view.eye, {0, 0, raise});
+	const float pitch = deg(std::atan2(eye.z - hit.z, std::hypot(delta.x, delta.y)));
+	Rig out = cockpitRig(eye, view.yawDeg, -std::min(maxPitch, pitch));
+	out.slot = view.slot;
+	return out;
+}
+
 // Air movers often keep their map position on the ground. Missing hit nodes
 // resolve to the root. Prefer the paired hit points, then the cockpit, then the
 // elevated skeleton of a model with no named anchors. All inputs are sim poses.
