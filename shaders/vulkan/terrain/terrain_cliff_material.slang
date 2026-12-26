@@ -179,6 +179,7 @@ void crNavigable(float3 macroN, float3 dx, float3 dy, float weight, inout float3
 void crSkin(float3 macroN, float3 wpDx, float3 wpDy, float blocked, inout float3 N, inout float3 baseColor) {
     // by slope as before, AND by the game's own unwalkable cells (the move-blocked flag): a pale 30-40 degree slope the units cannot climb reads as cliff
     float sw = max(cliffSkinWeight(macroN.z), cliffSkinBlockedWeight(blocked, macroN.z));
+    if ((uT.groundRockLook & 1u) != 0u && (uT.groundRockLook & 128u) != 0u) { baseColor = float3(sw, saturate(blocked), 0.2); return; }   // DBGSW
     if (sw <= 0.01) return;
     float3 wp = v_worldPos;
     float4 W = cliffSkinAxisW(macroN.xy);
