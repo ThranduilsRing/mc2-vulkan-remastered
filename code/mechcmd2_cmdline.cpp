@@ -261,7 +261,7 @@ void ParseCommandLine(mc2::czstring command_line)
 			i++;
 			if (i < n_args) {
 				long numPlayers = strlen(argv[i]);
-				for (long j = 0; j < numPlayers; j++)
+				for (long j = 0; j < numPlayers && j < MAX_MC_PLAYERS; j++)
 					MultiPlayer::presetDropZones[j] = (argv[i][j] - '0');
 			}
 		}
