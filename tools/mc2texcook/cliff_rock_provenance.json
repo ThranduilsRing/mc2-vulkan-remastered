@@ -10,6 +10,16 @@
       "files": ["marble_cliff_01_2k.gltf.zip (diff, nor_gl, arm)", "marble_cliff_01_disp_4k.png"],
       "local": "<downloads>/GameAsset/Terrain"
     },
+    "cliffside": {
+      "asset": "Cliff Side (cliff_side)",
+      "author": "Poly Haven",
+      "licence": "CC0 1.0",
+      "licence_url": "https://polyhaven.com/license",
+      "source_url": "https://polyhaven.com/a/cliff_side",
+      "files": ["cliff_side_diff.jpg", "cliff_side_nor.jpg", "cliff_side_rough.jpg", "cliff_side_disp.png"],
+      "local": "<downloads>/GameAsset/Terrain",
+      "used_by": "GroundRockLook bit 64 (cliff skin, lab branch claude/terrain-amplify-lab-1225), cooked pair data/terrain_layers/cliff_rock_cliffside_ah.ktx2 + _nra.ktx2 (2 x 1.4 MB BC7, 1024^2, full mips)"
+    },
     "riverbed": {
       "asset": "Dry Riverbed Rock (dry_riverbed_rock)",
       "author": "Poly Haven",
