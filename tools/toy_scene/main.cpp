@@ -1422,6 +1422,21 @@ int main(int argc, char** argv) {
                         { const glm::mat4 m(leaf->shapeToWorld); for (int r = 0; r < 3; ++r) for (int c = 0; c < 4; ++c) std::printf("%.6f%s", m[c][r], (r == 2 && c == 3) ? "\n" : ","); }
                     }
                 }
+                if (const char* dg = std::getenv("MC2_TOY_DUMPGEOM")) if (props[0].loaded) if (FILE* df = std::fopen(dg, "wb")) {   // lane L lab: the imported pieces as the bake needs them (imported vertex order): per piece nv, nt, texture name[64], pos(3f, shapeToWorld applied), nrm(3f), uv(2f, first triangle that uses the vertex), idx
+                    for (int i = 0; i < props[0].shape->GetNumShapes() && i < 64; ++i) {
+                        auto* ts = dynamic_cast<TG_TypeShape*>(props[0].type.GetTypeNode(i));
+                        if (!ts || ts->GetNumTypeVertices() <= 0) continue;
+                        const glm::mat4 m(props[0].shape->GetShapeRec(i)->shapeToWorld); const int nv = ts->GetNumTypeVertices(), nt = int(ts->GetNumTypeTriangles());
+                        char tn[64]{}; if (nt > 0) props[0].type.GetTextureName(ts->GetTypeTriangles()[0].localTextureHandle, tn, sizeof(tn));
+                        std::vector<float> P(3 * nv), Nn(3 * nv), U(2 * nv, -1.f); std::vector<uint32_t> I(3 * nt);
+                        for (int v = 0; v < nv; ++v) { const glm::vec3 p = glm::vec3(m * glm::vec4(ts->GetTypeVertices()[v].position, 1.f)), n = glm::normalize(glm::mat3(m) * ts->GetTypeVertices()[v].normal); for (int k = 0; k < 3; ++k) { P[3 * v + k] = p[k]; Nn[3 * v + k] = n[k]; } }
+                        for (int t = 0; t < nt; ++t) { const auto& tr = ts->GetTypeTriangles()[t]; const float uv[6] = {tr.uvdata.u0, tr.uvdata.v0, tr.uvdata.u1, tr.uvdata.v1, tr.uvdata.u2, tr.uvdata.v2};
+                            for (int k = 0; k < 3; ++k) { I[3 * t + k] = tr.Vertices[k]; if (U[2 * tr.Vertices[k]] < 0.f) { U[2 * tr.Vertices[k]] = uv[2 * k]; U[2 * tr.Vertices[k] + 1] = uv[2 * k + 1]; } } }
+                        const uint32_t hd[2] = {uint32_t(nv), uint32_t(nt)}; std::fwrite(hd, 4, 2, df); std::fwrite(tn, 1, 64, df);
+                        std::fwrite(P.data(), 4, P.size(), df); std::fwrite(Nn.data(), 4, Nn.size(), df); std::fwrite(U.data(), 4, U.size(), df); std::fwrite(I.data(), 4, I.size(), df);
+                    }
+                    std::fclose(df);
+                }
                 if (props[0].loaded) for (int i = 0; i < props[0].shape->GetNumShapes() && i < 64; ++i) {   // each piece: vertex count and model-space box, and its matrix translation
                     auto* ts = dynamic_cast<TG_TypeShape*>(props[0].type.GetTypeNode(i));
                     if (!ts || ts->GetNumTypeVertices() <= 0) continue;
