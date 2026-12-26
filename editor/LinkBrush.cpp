@@ -241,8 +241,8 @@ bool LinkBrush::LinkAction::undo( )
 
 			// make sure each of the buildings in the link has the right alignment
 			int LinkCount = (*iter).m_LinkCopy.GetLinkCount();
-			glm::vec3* pPoints = new glm::vec3[LinkCount];
-			(*iter).m_LinkCopy.GetChildrenPositions( pPoints, LinkCount );
+			std::vector<glm::vec3> pPoints( LinkCount );
+			(*iter).m_LinkCopy.GetChildrenPositions( pPoints.data(), LinkCount );
 
 			glm::vec3 pos = (*iter).m_LinkCopy.GetParentPosition();
 
