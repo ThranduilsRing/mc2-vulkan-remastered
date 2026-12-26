@@ -59,6 +59,18 @@ TEST_CASE("commander team: sparse commander gaps are unused identity rows") {
     CHECK_FALSE(unusedIdentity(t, -1, -1, -1));
 }
 
+TEST_CASE("commander team: part ownership keeps -1 and clamps only genuinely invalid ids") {
+    CHECK(boundPartId(-1, 8) == -1);
+    CHECK(boundPartId(-2, 8) == 0);
+    CHECK(boundPartId(8, 8) == 7);
+    CHECK(boundPartId(200, 8) == 7);
+    signed char t[kCommanderSlots]; clear(t);
+    notePartTeam(t, 3, boundPartId(-1, 8));
+    notePartTeam(t, 3, boundPartId(1, 8));
+    CHECK(t[3] == 1);
+    CHECK(resolvePartTeam(t, 3, true, kMaxTeams, teamsZeroToTwo) == 1);
+}
+
 TEST_CASE("commander team: a waiting unit goes last in the roster, the rest keep their order") {
     long ids[] = {7, 1, 2, 3};   // 7 = the Raven, then the bay's 'mechs
     waitingLast(ids, 4, [](long id) { return id == 7; });

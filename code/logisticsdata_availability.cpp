@@ -15,6 +15,7 @@
 
 #include <format>
 #include <string>
+#include <vector>
 
 std::string mc2purchase::chassisSource(std::string_view csvPath)
 {
@@ -152,9 +153,10 @@ long LogisticsData::updateAvailability()
 		}
 	}
 
-	const char* pFileNames[512];
-	long count = 512;
- 	missionInfo->getAdditionalPurachaseFiles( pFileNames, count );
+	long count = 0;
+	missionInfo->getAdditionalPurachaseFiles( nullptr, count );
+	std::vector<const char*> pFileNames( static_cast<size_t>( count > 0 ? count : 0 ) );
+	missionInfo->getAdditionalPurachaseFiles( pFileNames.data(), count );
 
 
 	for (auto & variant : variants)
@@ -165,9 +167,9 @@ long LogisticsData::updateAvailability()
 		variant->named = false;
 	}
 
-	for (int i = 0; i < count; i++ )
+	for (long i = 0; i < count; i++ )
 	{
-		appendAvailability( pFileNames[i], available );
+		appendAvailability( pFileNames[static_cast<size_t>( i )], available );
 	}
 
 	// Purchase-all includes each campaign mission's pilots and chassis, so the

@@ -3,6 +3,7 @@
 // HIGH-1219 (Astra triage), logistics UI undefined behaviour on modded content. Pure helpers are proven directly;
 // the call sites are pinned by reading the source slice they live in (each guard is red on the pre-fix source).
 #include "doctest.h"
+#include "file.h"
 #include "logistics_ui_guards.h"
 
 #include <fstream>
@@ -70,11 +71,29 @@ TEST_CASE("ui ub #23: componentlistbox assignAnimation initialises tmpAnimName")
     CHECK(declInitialized(fn, "tmpAnimName[32]"));
 }
 
-TEST_CASE("ui ub #22: componentlistbox clamps the component count to the 256 pointers written") {
+TEST_CASE("ui ub #22: componentlistbox sizes its part list to the full component count") {
     const auto src = readSource("code/componentlistbox.cpp");
-    const auto fn = slice(src, "LogisticsComponent* pComp[256];", "masterComponentList.push_back");
+    const auto fn = slice(src, "getAllComponents( nullptr, count );", "masterComponentList.push_back");
     REQUIRE_FALSE(fn.empty());
-    CHECK(fn.find("clampListCount") != std::string::npos);
+    CHECK(fn.rfind("getAllComponents( nullptr, count );", 0) == 0);
+    CHECK(fn.find("std::vector<LogisticsComponent*> pComp( count );") != std::string::npos);
+    CHECK(fn.find("getAllComponents( pComp.data(), count );") != std::string::npos);
+    CHECK(fn.find("for ( int i = 0; i < count; i++ )") != std::string::npos);
+}
+
+TEST_CASE("ui ub #9017: failed screen layouts reset stale state instead of keeping the old screen") {
+    const auto ms = slice(readSource("code/missionselectionscreen.cpp"), "if ( NO_ERR != file.open( fileName ) )", "operationScreen.moveTo");
+    CHECK(ms.find("missionCount = 0;") != std::string::npos);
+    CHECK(ms.find("pressedButton = -1;") != std::string::npos);
+    CHECK(ms.find("memset( missionNames") != std::string::npos);
+    CHECK(ms.find("showGUIWindow( 0 )") != std::string::npos);
+    const auto br = slice(readSource("code/missionbriefingscreen.cpp"), "NO_ERR != fitFile.open( fitPath )", "long turned = 0;");
+    CHECK(br.find("briefingTabs = {};") != std::string::npos);
+    CHECK(br.find("activeTab = 0;") != std::string::npos);
+    CHECK(br.find("syncObjectivesToDefs( true );") != std::string::npos);
+    const auto mm = slice(readSource("code/mainmenu.cpp"), "case MM_MSG_OPTIONS:", "case MM_MSG_ENCYCLOPEDIA:");
+    CHECK(mm.find("bOptions = !optionsScreenWrapper->isDone();") != std::string::npos);
+    CHECK(mm.find("bOptions = true;") == std::string::npos);
 }
 
 TEST_CASE("ui ub #87: mechlopedia clamps getAllComponents / getVehicles / getHelicopters counts") {
@@ -102,6 +121,24 @@ TEST_CASE("ui ub #42: infowindow equipment slots are unsigned bytes") {
     CHECK(fn.find("unsigned char eq[4]") != std::string::npos);
     const auto hdr = readSource("code/infowindow.h");
     CHECK(hdr.find("unsigned char equipment[4]") != std::string::npos);
+}
+
+TEST_CASE("compbas header at the read limit consumes CRLF and keeps the next row") {
+    const auto src = readSource("code/logisticsdata_init.cpp");
+    CHECK(src.find("BYTE line[1025];") != std::string::npos);
+    CHECK(src.find("dataFile.readLine(line, 1024);") != std::string::npos);
+    const auto pilot = readSource("editor/EditorObjects_pilot.cpp");
+    CHECK(pilot.find("char pilotFileName[257];") != std::string::npos);
+    CHECK(pilot.find("readLine( (BYTE*)pilotFileName, 256 )") != std::string::npos);
+    std::string text(1023, 'x');
+    text += "\r\nrow\r\n";
+    File file;
+    REQUIRE(file.open(text.data(), static_cast<int>(text.size())) == NO_ERR);
+    unsigned char line[1025] = {};
+    CHECK(file.readLine(line, 1024) == 1024);
+    CHECK(std::string(reinterpret_cast<char*>(line)) == std::string(1023, 'x'));
+    CHECK(file.readLine(line, 1024) == 4);
+    CHECK(std::string(reinterpret_cast<char*>(line)) == "row");
 }
 
 TEST_CASE("ui ub #54: compbas.csv Ammo[] writes and reads are bounded") {
@@ -177,6 +214,77 @@ TEST_CASE("1043 a failed save after a mission is shown by Logistics::update on t
     CHECK(upd.find("return 0;") == std::string::npos);
     const std::string rnd = slice(lg, "void Logistics::render", nullptr);
     CHECK(rnd.find("if ( saveNoticeOpen )") != std::string::npos);   // the dialog is drawn over whichever screen is up
+}
+
+TEST_CASE("1341 a missing operation page clears old details, shows the file and disables Next") {
+    const auto src = readSource("code/missionselectionscreen.cpp");
+    const auto missing = slice(src, "if ( NO_ERR != file.open( fileName ) )", "operationScreen.moveTo");
+    REQUIRE_FALSE(missing.empty());
+    CHECK(missing.find("updateListBox( errorStr )") != std::string::npos);
+    CHECK(missing.find("next->disable( true )") != std::string::npos);
+    CHECK(src.find("next->disable( false )") != std::string::npos);
+}
+
+TEST_CASE("1341 a missing purchase file is refused in selection with its name and its marker is put back") {
+    const auto src = readSource("code/missionselectionscreen.cpp");
+    const auto fn = slice(src, "bool MissionSelectionScreen::setMission(", "static std::string formatMissionBlurb");
+    REQUIRE_FALSE(fn.empty());
+    CHECK(fn.find("if ( !LogisticsData::instance->setCurrentMission( missionName ) )") != std::string::npos);
+    CHECK(fn.find("operationScreen.buttons[whichOne].press( false )") != std::string::npos);
+    CHECK(fn.find("operationScreen.buttons[pressedButton].press( true )") != std::string::npos);
+    CHECK(fn.find("getMissionPurchaseFile( missionName )") != std::string::npos);
+    CHECK(fn.find("current_mission_blurb") != std::string::npos);
+    const auto begin = slice(src, "void MissionSelectionScreen::begin()", "void MissionSelectionScreen::end()");
+    CHECK(begin.find("getMissionPurchaseFile") != std::string::npos);
+    CHECK(begin.find("Too many missions in this group") != std::string::npos);
+}
+
+TEST_CASE("1341 getCurrentMissions refuses seven visible missions and hidden ones do not count") {
+    const auto p = readSource("code/logisticsmissioninfo_progress.cpp");
+    const auto cur = slice(p, "long LogisticsMissionInfo::getCurrentMissions(", "std::expected<void, long> LogisticsMissionInfo::setNextMission(");
+    REQUIRE_FALSE(cur.empty());
+    CHECK(cur.find("kMaxMissionsShown") != std::string::npos);
+    CHECK(cur.find("return NEED_BIGGER_ARRAY;") != std::string::npos);
+    const auto init = readSource("code/logisticsmissioninfo.cpp");
+    CHECK(init.find("lists {} missions; at most 6 missions can be shown in a group") == std::string::npos);
+}
+
+TEST_CASE("1341 campaign load and new campaign pick a mission that passes the purchase file check") {
+    const auto lmi = readSource("code/logisticsmissioninfo.cpp");
+    const auto load = slice(lmi, "if ( pNext )", "if ( !savedDropWeight.mission.empty() && savedDropWeight.mission == currentMissionName )");
+    REQUIRE_FALSE(load.empty());
+    CHECK(load.find("another open mission is used") != std::string::npos);
+    CHECK(load.find("for ( const auto& info : pGroup->infos )") != std::string::npos);
+    const auto ld = readSource("code/logisticsdata.cpp");
+    const auto start = slice(ld, "LogisticsMissionInfo probe;", "mc2::rules::publish( prefs.gameRules );");
+    REQUIRE_FALSE(start.empty());
+    CHECK(start.find("probe.setNextMission") != std::string::npos);
+    const auto di = readSource("code/logisticsdata_init.cpp");
+    CHECK(di.find("no selectable mission") != std::string::npos);
+    const auto missions = slice(di, "int LogisticsData::getCurrentMissions(", "bool LogisticsData::getMissionAvailable");
+    REQUIRE_FALSE(missions.empty());
+    CHECK(missions.find("return static_cast<int>( result )") != std::string::npos);
+}
+
+TEST_CASE("1341 list boxes guard a negative row and the pilot review guards the row past the last pilot") {
+    const auto box = readSource("gui/alistbox.cpp");
+    const auto get = slice(box, "aListItem* aListBox::GetItem(long itemNumber)", "void aListBox::scroll(");
+    REQUIRE_FALSE(get.empty());
+    CHECK(get.find("itemNumber < 0") != std::string::npos);
+    const auto review = readSource("code/pilotreviewarea.cpp");
+    const auto update = slice(review, "void PilotListBox::update()", "PilotListBox::PilotListBox()");
+    REQUIRE_FALSE(update.empty());
+    const size_t first = update.find("curItem < itemCount");
+    REQUIRE(first != std::string::npos);
+    const size_t second = update.find("curItem < itemCount", first + 1);
+    CHECK(second != std::string::npos);
+}
+
+TEST_CASE("1341 a missing campaign shell page shows its name") {
+    const auto src = readSource("code/campaign_shell.cpp");
+    const auto page = slice(src, "else if ( verb == \"page\" )", "else if ( verb == \"menu\" )");
+    REQUIRE_FALSE(page.empty());
+    CHECK(page.find("note_ = \"Couldn't open page \" + name") != std::string::npos);
 }
 
 TEST_CASE("logistics: an empty File Name cell is skipped and a mech already in its slot is not doubled") {

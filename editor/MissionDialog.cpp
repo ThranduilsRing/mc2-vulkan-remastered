@@ -102,9 +102,12 @@ void CMissionDialog::OnMiPurchaseFileBrowseButton() {
 				{
 					AfxMessageBox(IDS_NOT_A_VALID_PURCHASE_FILE);
 				}
+				else
+				{
+					m_PurchaseFileEdit = selectFileDialog.GetFileTitle();
+				}
 				file.close();
 			}
-			m_PurchaseFileEdit = selectFileDialog.GetFileTitle();
 			break;
 		} else {
 			break;

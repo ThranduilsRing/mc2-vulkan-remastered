@@ -1,5 +1,6 @@
 #pragma once
 #include "../save_archive.h"
+#include "nat.h"
 #include <memory>
 #include <iosfwd>
 #include <optional>
@@ -7,7 +8,7 @@
 #include <deque>
 
 namespace mc2::net {
-inline constexpr std::uint32_t protocolVersion = 12;
+inline constexpr std::uint32_t protocolVersion = 13;
 // The host refuses a visitor with another number by closing the connection with its own number. Smaller numbers are close codes:
 // the refusal exists since version 8, so no copy of the game that refuses this way has a smaller number.
 inline constexpr std::uint32_t firstVersionCode = 8;
@@ -36,6 +37,8 @@ public:
     // empty or unusable falls back to the system temp directory) and removes it, and the orphans of dead processes, itself.
     explicit SimTransfer(bool host, SimFiles files, std::string cacheBase = {});
     save::Bytes begin();
+    // Host: ready for the next visitor; the digests of the files stay.
+    void restart();
     SimFiles readFiles() const;
     // Throws when a cached file no longer matches the digest it was accepted with (the mount path, which reads from disk).
     void verifyCache() const;
@@ -143,7 +146,7 @@ public:
     // Transport silence is independent of the 120-second agreed-tick policy.
     struct Timeouts {
         std::uint32_t minimum = 15000, maximum = 30000, teardown = 3000;
-        // A host gives up a visitor whose hello has not been accepted after this long; an accepted visitor is never timed out here.
+        // A host gives up a visitor whose hello has not been accepted after this long; an accepted visitor is dropped after 30 s without file data or a message while the transfer runs (Identity phase), never later.
         std::uint32_t join = 10000;
     };
     Session();
@@ -154,6 +157,32 @@ public:
     // Both sides need a numeric IPv4 "ip:port". A host listens on exactly that address ("0.0.0.0" = every
     // interface, see allInterfacesEndpoint); an empty endpoint is 127.0.0.1:23460. cacheBase is SimTransfer's.
     void open(bool host, std::string_view endpoint, Identity identity, SimFiles files = {}, std::string cacheBase = {});
+    // Internet play: as open(), but the ENet socket is bound to bindEndpoint ("ip:port", port 0 = any) and a guest connects to
+    // nobody yet: meet() finds the host's address and the guest then connects to the first one that answered.
+    void openForMeeting(bool host, std::string_view bindEndpoint, Identity identity, SimFiles files = {}, std::string cacheBase = {});
+    // Everything below returns at once, works on the ENet socket itself, and may be called at any time after open().
+    struct NatReport {
+        bool stunDone = false;           // the answer is complete (or given up)
+        std::string publicEndpoint;      // "ip:port" a STUN server saw; empty while unknown or when none answered
+        bool symmetric = false;          // the router chose another port for the second server
+        PortBackend::State router = PortBackend::State::Idle;
+        std::uint16_t routerPort = 0;    // the router's own UDP port for this socket, when it gave one
+        std::string reason;
+    };
+    // Asks the STUN servers ("host:port" or "ip:port"; none given = the two built in) and, when asked, the router for a port.
+    void natStart(std::vector<std::string> stunServers = {}, bool routerPort = true);
+    NatReport natReport() const;
+    struct MeetingReport {
+        Meeting::State state = Meeting::State::Failed;
+        std::string reached, reason;     // reason: the plain sentence, when the state is Failed
+        bool active = false;
+    };
+    // Sends the small packets to at most 8 "ip:port" addresses (given order, local ones first) for at most 10 seconds.
+    void meet(std::uint64_t number, std::vector<std::string> partnerAddresses);
+    MeetingReport meetingReport() const;
+    // Stops the packets, the STUN questions and the router mapping; the session stays open. keepMapping: the match starts, the
+    // mapping stays until the session ends (a router may drop the live flow together with its rule).
+    void natCancel(bool keepMapping = false);
     // Test only, before open(): this copy of the game says it has another protocol number.
     void useProtocol(std::uint32_t version);
     // Why the two games could not play together, in the player's words. On a host: the last refused visitor, until one is accepted.
@@ -164,12 +193,16 @@ public:
     virtual std::optional<Refusal> lastRefusal() const;
     // "ip:port" this host listens on; empty for a joining session or before open().
     std::string localEndpoint() const;
+    // The UDP port of the ENet socket, also for a joining session; 0 before open(). For a meeting that bound port 0.
+    std::uint16_t boundPort() const;
     bool dataReady() const;
     // The peer's identity once its hello was accepted (the host's difficulty and ammo values are read from it).
     std::optional<Identity> peerIdentity() const;
     // Both gate on the published dataReady(); mounting is idempotent and matchFiles() is unavailable once mounted.
     SimFiles matchFiles() const;
     save::Digest mountMatchData();
+    // As mountMatchData, but an empty result (no throw) when the transfer is not ready, decided under the same lock as the mount.
+    std::optional<save::Digest> tryMountMatchData();
     virtual std::vector<save::Bytes> pump();
     virtual void send(std::span<const std::uint8_t> packet);
     // Transport negotiated, and (in a mission) both LOADED markers sent and received.

@@ -547,6 +547,7 @@ DumpSummary dumpConfigWith(std::FILE* out, const DumpOptions& opts) noexcept {
         const char* raw = envOf(r);
         const std::uint64_t s = parseRow(r, raw);
         const bool set = raw != nullptr;
+        if (set && (r.name == "MC2_MP_SERVICE" || r.name == "MC2_MP_STUN")) raw = "[redacted]";
         if (set) ++sum.set;
         if (!isDefault(r, s)) ++sum.nondefault;
         if (set && (s & kBadBit)) {
@@ -611,7 +612,7 @@ DumpSummary dumpConfigWith(std::FILE* out, const DumpOptions& opts) noexcept {
             std::string w = "[CONFIG v1] warn=premain name=";
             w += r.name;
             w += " premain_value=" + valueText(r, snap.slot, nullptr);
-            w += " env_now=" + valueText(r, now, envOf(r));
+            w += " env_now=" + valueText(r, now, (r.name == "MC2_MP_SERVICE" || r.name == "MC2_MP_STUN") ? "[redacted]" : envOf(r));
             w += '\n';
             warnings.push_back(std::move(w));
         }

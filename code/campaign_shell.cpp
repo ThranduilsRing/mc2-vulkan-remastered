@@ -183,7 +183,11 @@ public:
 			const char* missions[64] = {};
 			long count = 64;
 			if ( 0 == ld->getAvailableMissions( missions, count ) && count > 0 && !ld->getMissionAvailable( ld->getCurrentMission().c_str() ) )
-				(void)ld->setCurrentMission( missions[0] );
+			{
+				for ( long m = 0; m < count && m < 64; m++ )	// a refused mission (missing purchase file) is passed over
+					if ( ld->setCurrentMission( missions[m] ) )
+						break;
+			}
 			if ( !page_.skip.empty() && count == 1 ) go( page_.skip );
 		}
 		if ( name_ != "result" )
@@ -687,9 +691,10 @@ private:
 		}
 		else if ( source == "pilots" || source == "pilots:free" || source == "flown" )
 		{
-			LogisticsPilot* p[256];
-			long count = 256;
-			if ( 0 != ld->getPilots( p, count ) ) count = 0;
+			ld->ensureMechBayDataLoaded("campaign-shell");
+			long count = ld->getPilotCount();
+			std::vector<LogisticsPilot*> p( static_cast<size_t>( count > 0 ? count : 0 ) );
+			if ( 0 != ld->getPilots( p.data(), count ) ) count = 0;
 			for ( long i = 0; i < count; ++i )
 			{
 				if ( source == "flown" ? !p[i]->isUsed() || ( p[i]->isDead() && !p[i]->justDied() ) : !p[i]->isAvailable() ) continue;
@@ -707,9 +712,10 @@ private:
 		}
 		else if ( source == "parts" )
 		{
-			LogisticsComponent* all[512];
-			int count = 512;
-			ld->getAllComponents( all, count );
+			int count = 0;
+			ld->getAllComponents( nullptr, count );
+			std::vector<LogisticsComponent*> all( count );
+			ld->getAllComponents( all.data(), count );
 			for ( const auto& [name, have] : ld->extra.parts )
 			{
 				if ( have <= 0 ) continue;
@@ -797,6 +803,7 @@ private:
 
 	void go( std::string_view to )
 	{
+		if ( to == name_ ) return;
 		for ( const auto& c : kCells )
 			if ( c.name == to ) { g_jump = c.cell; status = JUMP; pull_ = {}; arrow_ = {}; return; }
 	}
@@ -862,7 +869,7 @@ private:
 				focus_.reset();
 				readSaves();
 			}
-			else status = MAINMENU;
+			else { note_ = "Couldn't open page " + name; refused_ = true; }
 		}
 		else if ( verb == "menu" )   // our main menu does it: it has the checks and the messages
 		{
@@ -1446,9 +1453,10 @@ void grantStart()
 		LogisticsPilot* pilot = nullptr;
 		if ( const std::string who = f.str( "Pilot" + std::to_string( i ) ); !who.empty() )
 		{
-			LogisticsPilot* all[256];
-			long count = 256;
-			if ( 0 != ld->getPilots( all, count ) ) count = 0;
+			ld->ensureMechBayDataLoaded("campaign-shell");
+			long count = ld->getPilotCount();
+			std::vector<LogisticsPilot*> all( static_cast<size_t>( count > 0 ? count : 0 ) );
+			if ( 0 != ld->getPilots( all.data(), count ) ) count = 0;
 			for ( long p = 0; p < count; ++p )
 				if ( mc2::str::iequals( mc2::str::file_stem( all[p]->getFileName() ), who ) ) { pilot = all[p]; pilot->setAvailable( true ); ld->hiredPilots.insert( pilot->getFileName() ); }   // stays when no shop list names them
 		}

@@ -1589,16 +1589,22 @@ void LogisticsSaveDialog::render()
 	if ( hasDefsUiPage() )
 	{
 		// Push current game list state into the defs page before it renders.
+		setDefsListKeyboard( "game.mcl_sm.list.game_list", true, true );
 		std::vector<std::string> items;
+		std::vector<unsigned char> skipped;
 		const long count = gameListBox.GetItemCount();
 		items.reserve( count > 0 ? static_cast<size_t>(count) : 0 );
+		skipped.reserve( count > 0 ? static_cast<size_t>(count) : 0 );
 		for ( long i = 0; i < count; i++ )
 		{
 			aListItem* item = gameListBox.GetItem( i );
 			const aTextListItem* textItem = static_cast<const aTextListItem*>( item );
 			const char* text = textItem ? textItem->getText() : nullptr;
 			items.push_back( text ? text : "" );
+			const std::string_view key = static_cast<const aLocalizedListItem*>( item )->getHiddenText();
+			skipped.push_back( key.starts_with( PlayerFrontEnd::kGroupRow ) ? 1 : 0 );
 		}
+		setDefsListSkippedRows( "game.mcl_sm.list.game_list", skipped );
 		setDefsListItems( "game.mcl_sm.list.game_list", items );
 		setDefsListSelection( "game.mcl_sm.list.game_list", static_cast<int>(gameListBox.GetSelectedItem()) );
 	}
@@ -2164,6 +2170,7 @@ void LogisticsVariantDialog::render()
 
 	if ( hasDefsUiPage() )
 	{
+		setDefsListKeyboard( kSvVariantListKey, true, true );
 		std::vector<std::string> items;
 		const long count = gameListBox.GetItemCount();
 		items.reserve( count > 0 ? static_cast<size_t>(count) : 0 );

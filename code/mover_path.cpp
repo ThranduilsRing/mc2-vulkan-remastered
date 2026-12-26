@@ -82,11 +82,6 @@ inline void insertMoveGoal (long goalList[MAX_MOVE_GOALS][3], long r, long c, lo
 	goalList[i + 1][2] = wt;
 }
 
-inline bool inMapBounds (long r, long c, long mapHeight, long mapWidth) {
-
-	return((r >= 0) && (r < mapHeight) && (c >= 0) && (c < mapWidth));
-}
-
 long calcBestGoalFromTarget (int targetPos[2], int maxPos[2], float minRange, float bestRange, int* bestCell) {
 float startLocal = 40.0f;
 

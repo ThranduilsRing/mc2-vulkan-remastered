@@ -1,0 +1,107 @@
+#pragma once
+// The path of an internet match as one small state machine (plans/MP-LOBBY-PROTOCOL-1226.md, "Path of a match"). No drawing, no clock of
+// its own, no socket: the list service and the meeting pieces come in through two small interfaces, so the unit test walks every step.
+#include "lobby_client.h"
+#include "session.h"
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace mc2::net {
+// The list service as the machine uses it (LobbyClient is the real one).
+class InternetService {
+public:
+    virtual ~InternetService() = default;
+    virtual void list(std::uint32_t proto) = 0;
+    virtual void host(const LobbyHostRequest& request) = 0;
+    virtual void join(const LobbyJoinRequest& request) = 0;
+    virtual void closeHosted() = 0;
+    virtual void cancel() = 0;
+    virtual std::vector<LobbyEvent> poll() = 0;
+    virtual bool busy() const = 0;
+};
+// The ENet socket's side of a meeting (Session is the real one).
+class InternetNat {
+public:
+    virtual ~InternetNat() = default;
+    virtual bool ready() = 0;                                  // the socket is open
+    virtual std::uint16_t localPort() = 0;                     // its UDP port
+    virtual bool peerPresent() = 0;
+    virtual void natStart() = 0;
+    virtual Session::NatReport natReport() = 0;
+    virtual void meet(std::uint64_t number, std::vector<std::string> partner) = 0;
+    virtual Session::MeetingReport meetingReport() = 0;
+    virtual void natCancel() = 0;
+};
+
+// The real service: a LobbyClient (own thread, started by the first request).
+std::unique_ptr<InternetService> makeLobbyService(std::string address);
+
+enum class GameState { Same, OtherVersion, OtherMods };
+// A listed game against this copy of the game (16 hex digits each): version first, then mods.
+GameState gameState(const LobbyGame& game, std::string_view build, std::string_view mods);
+const char* gameStateText(GameState state);
+// One plain sentence for a service error code.
+std::string internetErrorText(const std::string& code, const std::string& fallback);
+// The 16 hex digits of a guest as the number of the meeting; false when it is not 16 hex digits.
+bool meetingNumber(std::string_view guest, std::uint64_t& number);
+// The name sent to the service: the player's name or "Player", at most 24 characters, clean.
+std::string internetPlayerName(std::string_view name);
+
+class InternetMatch {
+public:
+    enum class Phase { Idle, Opening, Finding, Registering, Waiting, Joining, Meeting, Connected, Failed };
+    struct Setup {
+        std::uint32_t proto = 0;
+        std::string build, mods, name, mission, title;
+        bool isPrivate = true;
+        std::string id, code;    // guest: one of them
+    };
+    static constexpr std::uint32_t listEveryMs = 10000, publicPortWaitMs = 3000;
+    InternetMatch(InternetService& service, InternetNat& nat) : service_(service), nat_(nat) {}
+    void startHost(Setup setup, std::uint32_t nowMs);
+    void startGuest(Setup setup, std::uint32_t nowMs);
+    // Closes the game at the service and stops the meeting; nothing is sent afterwards. Safe at every step and twice.
+    void cancel();
+    // As cancel() but touches nothing through the nat interface: for a destructor that may run after the session is gone.
+    void abandon();
+    // The list: on while the page is open; refreshes by itself every listEveryMs, and at once with refreshList().
+    void setListing(bool on, std::uint32_t proto, std::uint32_t nowMs);
+    void refreshList();
+    void step(std::uint32_t nowMs);
+    Phase phase() const { return phase_; }
+    bool busy() const { return phase_ != Phase::Idle && phase_ != Phase::Failed && phase_ != Phase::Connected; }
+    const std::string& code() const { return code_; }            // shown as K7Q-F2M, host only
+    const std::string& status() const { return status_; }        // what is going on, one plain sentence
+    const std::string& error() const { return error_; }          // Failed: why
+    const std::string& notice() const { return notice_; }        // a failed meeting the host survives, or the service lost
+    const std::vector<LobbyGame>& games() const { return games_; }
+    void pick(const std::string& id) { picked_ = id; }
+    const LobbyGame* picked() const;
+    const std::string& listError() const { return listError_; }
+    bool listed() const { return listed_; }
+    bool hosting() const { return host_; }
+    std::uint32_t meetingsFailed() const { return meetingsFailed_; }
+private:
+    void begin(Setup setup, bool host, std::uint32_t nowMs);
+    void fail(std::string text);
+    void release();
+    void onEvent(const LobbyEvent& event, std::uint32_t nowMs);
+    void startMeeting(const std::string& guest, const std::string& address, const std::vector<std::string>& local);
+    void clearList();
+    InternetService& service_;
+    InternetNat& nat_;
+    Phase phase_ = Phase::Idle;
+    Setup setup_;
+    bool host_ = false, registered_ = false, closed_ = false, serviceClosed_ = false, natOn_ = false, listed_ = false, listWanted_ = false, listNow_ = false;
+    std::uint32_t began_ = 0, listAt_ = 0, listProto_ = 0, meetingsFailed_ = 0;
+    std::string code_, status_, error_, notice_, listError_, picked_;
+    std::optional<Endpoint> publicEndpoint_;
+    std::set<std::string> tried_;
+    std::vector<LobbyGuest> queue_;   // guests that came while another meeting ran
+    std::vector<LobbyGame> games_;
+};
+}

@@ -540,9 +540,6 @@ long PilotListBox::AddItem( std::unique_ptr<aListItem> ownedItem )
 	if ( pItem )
 	{
 
-		if (itemCount >= MAX_LIST_ITEMS)
-		return TOO_MANY_ITEMS;
-
 	
 		float lastX = x() + add->x();
 		float lastY = y() + skipAmount;
@@ -565,7 +562,8 @@ long PilotListBox::AddItem( std::unique_ptr<aListItem> ownedItem )
 	
 		
 
-		items[itemCount++] = ownedItem.release();
+		items.push_back( ownedItem.release() );
+		itemCount++;
 		add->moveTo( lastX, lastY );
 
 		if ( add->right() > right() ) // can't have it hanging over the edge
@@ -674,7 +672,7 @@ void PilotListBox::update()
 						if ( newScroll < oldScroll )
 							newScroll = 0;
 					}
-					else if ( !newScroll )
+					else if ( !newScroll && curItem >= 0 && curItem < itemCount && curItem < static_cast<int>( items.size() ) && items[curItem] )
 						items[curItem]->showGUIWindow(1);
 
 
@@ -698,7 +696,7 @@ void PilotListBox::update()
 		else
 		{
 			scrollBar->SetScroll( newScroll );
-			if ( items[curItem] )
+			if ( curItem >= 0 && curItem < itemCount && curItem < static_cast<int>( items.size() ) && items[curItem] )
 				items[curItem]->showGUIWindow(1);
 			newScroll = 0;
 			scrollTime = 0;

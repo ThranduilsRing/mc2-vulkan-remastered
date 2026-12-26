@@ -1,0 +1,397 @@
+// Trigger paths: code/net/internet_match.*.
+#include "doctest.h"
+#include "net/internet_match.h"
+#include <string>
+
+using namespace mc2::net;
+
+namespace {
+struct FakeService : InternetService {
+    std::vector<LobbyEvent> events;
+    std::vector<LobbyHostRequest> hosts;
+    std::vector<LobbyJoinRequest> joins;
+    int lists = 0, closes = 0, cancels = 0;
+    void list(std::uint32_t) override { ++lists; }
+    void host(const LobbyHostRequest& r) override { hosts.push_back(r); }
+    void join(const LobbyJoinRequest& r) override { joins.push_back(r); }
+    void closeHosted() override { ++closes; }
+    void cancel() override { ++cancels; }
+    std::vector<LobbyEvent> poll() override { return std::exchange(events, {}); }
+    bool busy() const override { return false; }
+    int calls() const { return static_cast<int>(hosts.size() + joins.size()) + lists + closes + cancels; }
+};
+struct FakeNat : InternetNat {
+    bool open = true, peer = true;
+    Session::NatReport report;
+    Session::MeetingReport meeting;
+    std::vector<std::pair<std::uint64_t, std::vector<std::string>>> meets;
+    int starts = 0, cancels = 0;
+    bool ready() override { return open; }
+    std::uint16_t localPort() override { return 23460; }
+    bool peerPresent() override { return peer; }
+    void natStart() override { ++starts; }
+    Session::NatReport natReport() override { return report; }
+    void meet(std::uint64_t n, std::vector<std::string> p) override { meets.emplace_back(n, std::move(p)); meeting.state = Meeting::State::Probing; meeting.active = true; }
+    Session::MeetingReport meetingReport() override { return meeting; }
+    void natCancel() override { ++cancels; }
+    int calls() const { return static_cast<int>(meets.size()) + starts + cancels; }
+};
+LobbyEvent hosted(const std::string& code) { LobbyEvent e; e.kind = LobbyEvent::Kind::Hosted; e.hosted = {"id1", code, "tok", 25}; return e; }
+LobbyEvent guests(const std::string& guest, const std::string& address) {
+    LobbyEvent e; e.kind = LobbyEvent::Kind::Guests; e.guests.push_back({guest, address, {"10.0.0.7:5000"}}); return e;
+}
+LobbyEvent joined(const std::string& guest) {
+    LobbyEvent e; e.kind = LobbyEvent::Kind::Joined; e.joined = {guest, "203.0.113.9:4000", {"192.168.1.9:4000"}}; return e;
+}
+LobbyEvent error(const std::string& code) { LobbyEvent e; e.errorCode = code; return e; }
+LobbyEvent listError(const std::string& code) { auto e = error(code); e.kind = LobbyEvent::Kind::ListError; return e; }
+InternetMatch::Setup setup() {
+    InternetMatch::Setup s;
+    s.proto = 13; s.build = "0123456789abcdef"; s.mods = "fedcba9876543210"; s.name = "Joe"; s.mission = "mc2_01"; s.title = "First";
+    return s;
+}
+const char* g1 = "00000000000000a1";
+const char* g2 = "00000000000000a2";
+struct Rig {
+    FakeService service; FakeNat nat; InternetMatch match{service, nat};
+    std::uint32_t now = 1000;
+    Rig() { nat.report.stunDone = true; nat.report.publicEndpoint = "203.0.113.5:40000"; }
+    void step(int n = 1) { for (int i = 0; i < n; ++i) { match.step(now); now += 100; } }
+    void hostToWaiting() {
+        match.startHost(setup(), now);
+        step(3);
+        service.events.push_back(hosted("K7QF2M"));
+        step();
+    }
+};
+}
+
+TEST_CASE("internet match: host path to a reached meeting") {
+    Rig r;
+    r.nat.report.routerPort = 51000;   // the router's port is better than the STUN one
+    r.hostToWaiting();
+    REQUIRE(r.service.hosts.size() == 1);
+    CHECK(r.service.hosts[0].port == 51000);
+    CHECK(r.service.hosts[0].isPrivate);
+    CHECK(r.match.phase() == InternetMatch::Phase::Waiting);
+    CHECK(r.match.code() == "K7Q-F2M");
+    r.service.events.push_back(guests(g1, "203.0.113.9:4000"));
+    r.step(2);
+    REQUIRE(r.nat.meets.size() == 1);
+    CHECK(r.nat.meets[0].first == 0xa1);
+    CHECK(r.nat.meets[0].second == std::vector<std::string>{"203.0.113.9:4000"});
+    r.service.events.push_back(guests(g1, "203.0.113.9:4000"));   // the service sends a guest again: no second meeting
+    r.nat.meeting.state = Meeting::State::Reached;
+    r.step(2);
+    CHECK(r.match.phase() == InternetMatch::Phase::Connected);
+    CHECK(r.nat.meets.size() == 1);
+    CHECK(r.service.closes == 1);
+}
+TEST_CASE("internet match: a reached guest must connect, a transfer can take longer") {
+    Rig r;
+    r.hostToWaiting();
+    r.service.events.push_back(guests(g1, "203.0.113.9:4000"));
+    r.step();
+    r.nat.meeting.state = Meeting::State::Reached;
+    r.step();
+    CHECK(r.match.code().empty());
+    r.now += Meeting::limitMs;
+    r.step();
+    CHECK(r.match.phase() == InternetMatch::Phase::Connected);
+    r.nat.peer = false;
+    r.step();
+    CHECK(r.match.phase() == InternetMatch::Phase::Failed);
+    CHECK(r.match.error().find("HOST GAME") != std::string::npos);
+    CHECK(r.nat.cancels == 1);
+    CHECK(r.service.closes == 1);
+}
+TEST_CASE("internet match: one STUN answer beats a direct port at the deadline") {
+    Rig r;
+    r.nat.report.stunDone = false;
+    r.nat.report.router = PortBackend::State::Direct;
+    r.nat.report.routerPort = 23460;
+    r.match.startHost(setup(), r.now);
+    r.step(3);
+    CHECK(r.service.hosts.empty());
+    r.now += InternetMatch::publicPortWaitMs;
+    r.step();
+    CHECK(r.service.hosts.at(0).port == 40000);
+}
+TEST_CASE("internet match: a late DNS answer can be probed alone and cancel drops queued replies") {
+    NatAgent nat;
+    const auto peer = *parseEndpoint("203.0.113.9:4000");
+    nat.startStun({}, {}, 0, 1);
+    CHECK(nat.step(0).empty());
+    nat.setStunServer(1, peer);
+    auto packets = nat.step(300);
+    REQUIRE(packets.size() == 1);
+    CHECK(packets.front().to == peer);
+    nat.startMeeting(7, {peer}, 400);
+    packets = nat.step(400);
+    REQUIRE(packets.size() == 1);
+    CHECK(nat.onPacket(peer, packets.front().bytes));
+    REQUIRE(nat.meeting()->reached());
+    nat.cancel();
+    CHECK_FALSE(nat.meeting());
+    CHECK_FALSE(nat.stun());
+    CHECK(nat.step(1000).empty());
+}
+TEST_CASE("internet match: public port from STUN, or after 3 s none is an error") {
+    Rig r;
+    r.match.startHost(setup(), r.now);
+    r.step(3);
+    CHECK(r.service.hosts.at(0).port == 40000);
+    Rig q;
+    q.nat.report = {};   // no answer from any server
+    q.match.startHost(setup(), q.now);
+    q.step(5);
+    CHECK(q.match.phase() == InternetMatch::Phase::Finding);
+    q.step(30);
+    CHECK(q.match.phase() == InternetMatch::Phase::Failed);
+    CHECK(q.service.hosts.empty());
+    CHECK(q.nat.cancels == 1);
+}
+TEST_CASE("internet match: guest by code meets the host's address and local ones first") {
+    Rig r;
+    r.nat.report.publicEndpoint = "203.0.113.9:40000";
+    auto s = setup(); s.code = "K7QF2M";
+    r.match.startGuest(s, r.now);
+    r.step(3);
+    REQUIRE(r.service.joins.size() == 1);
+    CHECK(r.service.joins[0].code == "K7QF2M");
+    CHECK(r.service.joins[0].port == 40000);
+    r.service.events.push_back(joined(g1));
+    r.step();
+    REQUIRE(r.nat.meets.size() == 1);
+    CHECK(r.nat.meets[0].first == 0xa1);
+    CHECK(r.nat.meets[0].second == std::vector<std::string>{"192.168.1.9:4000", "203.0.113.9:4000"});
+    r.nat.meeting.state = Meeting::State::Reached;
+    r.step();
+    CHECK(r.match.phase() == InternetMatch::Phase::Connected);
+}
+TEST_CASE("internet match: wrong version, lost service and a failed meeting of a guest end with a plain sentence") {
+    Rig r;
+    auto s = setup(); s.id = "id1";
+    r.match.startGuest(s, r.now);
+    r.step(3);
+    r.service.events.push_back(error("old_version"));
+    r.step();
+    CHECK(r.match.phase() == InternetMatch::Phase::Failed);
+    CHECK(r.match.error().find("another version") != std::string::npos);
+    Rig q;   // the service is lost while registering
+    q.match.startHost(setup(), q.now);
+    q.step(3);
+    q.service.events.push_back(error("network"));
+    q.step();
+    CHECK(q.match.phase() == InternetMatch::Phase::Failed);
+    Rig m;   // a guest whose meeting fails: reason plus the home network hint
+    m.match.startGuest(s, m.now);
+    m.step(3);
+    m.service.events.push_back(joined(g1));
+    m.step();
+    m.nat.meeting.state = Meeting::State::Failed;
+    m.nat.meeting.reason = "No answer from the other PC.";
+    m.step();
+    CHECK(m.match.phase() == InternetMatch::Phase::Failed);
+    CHECK(m.match.error() == "No answer from the other PC. Try the home network button when both PCs are in the same house.");
+}
+TEST_CASE("internet match: a host loses the service while waiting, then the service forgets the game") {
+    Rig r;
+    r.hostToWaiting();
+    r.service.events.push_back(error("network"));
+    r.step();
+    CHECK(r.match.phase() == InternetMatch::Phase::Waiting);   // the home network and typed addresses do not need the service
+    CHECK_FALSE(r.match.notice().empty());
+    LobbyEvent reopening; reopening.kind = LobbyEvent::Kind::Reopening;
+    r.service.events.push_back(reopening);
+    r.step();
+    CHECK(r.match.code().empty());
+    r.service.events.push_back(hosted("ABCDEF"));
+    r.step();
+    CHECK(r.match.code() == "ABC-DEF");
+}
+TEST_CASE("internet match: a failed replacement loses the old code and explains the error") {
+    Rig r;
+    r.hostToWaiting();
+    LobbyEvent reopening; reopening.kind = LobbyEvent::Kind::Reopening;
+    r.service.events.push_back(reopening);
+    r.service.events.push_back(error("too_many"));
+    r.step();
+    CHECK(r.match.phase() == InternetMatch::Phase::Failed);
+    CHECK(r.match.code().empty());
+    CHECK(r.match.error().find("Too many") != std::string::npos);
+}
+TEST_CASE("internet match: a failed meeting leaves the host waiting for the next guest") {
+    Rig r;
+    r.hostToWaiting();
+    r.service.events.push_back(guests(g1, "203.0.113.9:4000"));
+    r.step(2);
+    r.service.events.push_back(guests(g2, "198.51.100.2:4001"));   // comes while the first meeting runs: waits its turn
+    r.step();
+    CHECK(r.nat.meets.size() == 1);
+    r.nat.meeting.state = Meeting::State::Failed;
+    r.nat.meeting.reason = "No answer from the other PC.";
+    r.step();
+    CHECK(r.match.meetingsFailed() == 1);
+    CHECK(r.match.notice().find("home network") != std::string::npos);
+    r.step(2);
+    REQUIRE(r.nat.meets.size() == 2);
+    CHECK(r.nat.meets[1].first == 0xa2);
+    r.nat.meeting.state = Meeting::State::Reached;
+    r.step();
+    CHECK(r.match.phase() == InternetMatch::Phase::Connected);
+    CHECK(r.service.closes == 1);
+}
+TEST_CASE("internet match: a code closed during a meeting that then fails ends the host, it does not go back to waiting") {
+    Rig r;
+    r.hostToWaiting();
+    r.service.events.push_back(guests(g1, "203.0.113.9:4000"));
+    r.step(2);
+    LobbyEvent closed; closed.kind = LobbyEvent::Kind::Closed;
+    r.service.events.push_back(closed);
+    r.step();
+    CHECK(r.match.phase() == InternetMatch::Phase::Meeting);
+    r.nat.meeting.state = Meeting::State::Failed;
+    r.step();
+    CHECK(r.match.phase() == InternetMatch::Phase::Failed);
+    CHECK(r.match.error().find("closed") != std::string::npos);
+}
+TEST_CASE("internet match: list errors show, Closed ends a waiting host, passing errors do not") {
+    Rig l;   // a list error with no match running
+    l.match.setListing(true, 13, l.now);
+    l.step();
+    l.service.events.push_back(listError("too_many"));
+    l.step();
+    CHECK(l.match.phase() == InternetMatch::Phase::Idle);
+    CHECK(l.match.listError().find("Too many") != std::string::npos);
+    l.service.events.push_back(listError("no_service"));   // not a failed match either
+    l.step();
+    CHECK(l.match.phase() == InternetMatch::Phase::Idle);
+    CHECK(l.match.listError().find("does not answer") != std::string::npos);
+    Rig c;   // the service ends the wait
+    c.hostToWaiting();
+    LobbyEvent closed; closed.kind = LobbyEvent::Kind::Closed;
+    c.service.events.push_back(closed);
+    c.step();
+    CHECK(c.match.phase() == InternetMatch::Phase::Failed);
+    CHECK(c.match.code().empty());
+    CHECK(c.match.error().find("closed") != std::string::npos);
+    Rig p;   // a rate limit or a bad answer while waiting passes
+    p.hostToWaiting();
+    p.service.events.push_back(error("too_many"));
+    p.step();
+    p.service.events.push_back(error("bad_response"));
+    p.step();
+    CHECK(p.match.phase() == InternetMatch::Phase::Waiting);
+    CHECK_FALSE(p.match.notice().empty());
+}
+TEST_CASE("internet match: a reached meeting leaves the session's nat alone, also at cancel and abandon") {
+    Rig r;
+    r.hostToWaiting();
+    r.service.events.push_back(guests(g1, "203.0.113.9:4000"));
+    r.step(2);
+    r.nat.meeting.state = Meeting::State::Reached;
+    r.step();
+    REQUIRE(r.match.phase() == InternetMatch::Phase::Connected);
+    r.match.cancel();   // the lobby start closes the page's match
+    CHECK(r.nat.cancels == 0);
+    Rig a;   // a destructor at process end: abandon never calls nat, even before the meeting
+    a.hostToWaiting();
+    a.match.abandon();
+    CHECK(a.nat.cancels == 0);
+    CHECK(a.service.closes == 1);
+    CHECK(a.match.phase() == InternetMatch::Phase::Idle);
+}
+TEST_CASE("internet match: cancel at every step stops everything and nothing is sent afterwards") {
+    for (int stop = 0; stop <= 8; ++stop) {
+        Rig r;
+        r.match.startHost(setup(), r.now);
+        for (int i = 0; i < stop; ++i) {
+            if (i == 3) r.service.events.push_back(hosted("K7QF2M"));
+            if (i == 5) r.service.events.push_back(guests(g1, "203.0.113.9:4000"));
+            r.step();
+        }
+        r.match.cancel();
+        CHECK(r.match.phase() == InternetMatch::Phase::Idle);
+        const int closes = r.service.closes, calls = r.service.calls(), natCalls = r.nat.calls();
+        CHECK(closes == (r.service.hosts.empty() ? 0 : 1));   // a game being registered is closed too
+        r.service.events.push_back(hosted("ZZZZZZ"));
+        r.service.events.push_back(guests(g2, "198.51.100.2:4001"));
+        r.nat.meeting.state = Meeting::State::Reached;
+        r.step(5);
+        r.match.cancel();
+        CHECK(r.service.calls() == calls);
+        CHECK(r.nat.calls() == natCalls);
+    }
+    Rig g;   // a guest, at the join and in the meeting
+    auto s = setup(); s.code = "K7QF2M";
+    g.match.startGuest(s, g.now);
+    g.step(3);
+    g.match.cancel();
+    CHECK(g.service.cancels >= 1);
+    CHECK(g.nat.cancels == 1);
+}
+TEST_CASE("internet match: selection follows the game across refresh and clears on loss or error") {
+    Rig r;
+    r.match.setListing(true, 13, r.now);
+    LobbyEvent e; e.kind = LobbyEvent::Kind::Games;
+    e.games = {{"a", "A##B"}, {"b", "B"}};
+    r.service.events.push_back(e);
+    r.step();
+    r.match.pick("a");
+    std::swap(e.games[0], e.games[1]);
+    r.service.events.push_back(e);
+    r.step();
+    REQUIRE(r.match.picked());
+    CHECK(r.match.picked()->name == "A##B");
+    e.games.pop_back();
+    r.service.events.push_back(e);
+    r.step();
+    CHECK_FALSE(r.match.picked());
+    r.match.pick("b");
+    r.service.events.push_back(listError("timeout"));
+    r.step();
+    CHECK(r.match.games().empty());
+    CHECK_FALSE(r.match.picked());
+    r.match.cancel();
+    CHECK(r.service.cancels == 1);
+}
+TEST_CASE("internet match: a late list timeout cannot end a join") {
+    Rig r;
+    r.match.setListing(true, 13, r.now);
+    r.step();
+    auto s = setup(); s.id = "a";
+    r.match.startGuest(s, r.now);
+    r.step(3);
+    CHECK(r.service.cancels == 1);
+    r.service.events.push_back(listError("timeout"));
+    r.service.events.push_back(joined(g1));
+    r.step();
+    CHECK(r.match.phase() == InternetMatch::Phase::Meeting);
+    CHECK(r.nat.meets.at(0).second == std::vector<std::string>{"203.0.113.9:4000"});
+}
+TEST_CASE("internet match: list refresh, game state, player name") {
+    Rig r;
+    r.match.setListing(true, 13, r.now);
+    r.step();
+    CHECK(r.service.lists == 1);
+    r.step(50);   // 5 s
+    CHECK(r.service.lists == 1);
+    r.step(60);   // past 10 s
+    CHECK(r.service.lists == 2);
+    r.match.refreshList();
+    r.step();
+    CHECK(r.service.lists == 3);
+    r.match.setListing(false, 13, r.now);
+    r.step(200);
+    CHECK(r.service.lists == 3);
+    LobbyGame game; game.build = "0123456789abcdef"; game.mods = "fedcba9876543210";
+    CHECK(gameState(game, "0123456789abcdef", "fedcba9876543210") == GameState::Same);
+    CHECK(gameState(game, "0123456789abcdef", "0000000000000000") == GameState::OtherMods);
+    CHECK(gameState(game, "1111111111111111", "fedcba9876543210") == GameState::OtherVersion);
+    CHECK(internetPlayerName("") == "Player");
+    CHECK(internetPlayerName(std::string(40, 'x')).size() == 24);
+    std::uint64_t n = 0;
+    CHECK(meetingNumber("00000000000000FF", n)); CHECK(n == 255);
+    CHECK_FALSE(meetingNumber("xyz", n));
+}

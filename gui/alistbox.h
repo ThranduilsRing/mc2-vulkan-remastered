@@ -29,6 +29,7 @@ static_assert(static_cast<long long>(TOO_MANY_ITEMS) < 0 && static_cast<long lon
 #include <string>
 #include <memory>
 #include <utility>
+#include <vector>
 
 class aListItem : public aObject
 {
@@ -162,8 +163,6 @@ public:
 	// Transfers ownership, including when insertion is rejected.
 	virtual long AddItem(std::unique_ptr<aListItem> itemString)
 	{
-		if (itemCount >= MAX_LIST_ITEMS)
-			return TOO_MANY_ITEMS;
 		return aListBox::AddItem(itemString.release());
 	}
 	// Legacy callers also add borrowed rows and detach them without deletion.
@@ -210,7 +209,7 @@ protected:
 	long		itemSelected;
 	long		skipAmount;
 
-	aListItem*	items[MAX_LIST_ITEMS];
+	std::vector<aListItem*> items;
 	mcScrollBar*	scrollBar;
 	long		itemHeight;
 	bool		scrollActive;

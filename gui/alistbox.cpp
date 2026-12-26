@@ -29,7 +29,6 @@ aListBox::aListBox()
 {
 	itemCount = 0;
 	itemSelected = -1;
-	memset( items, 0, sizeof( aListItem*) * MAX_LIST_ITEMS );
 	scrollBar = nullptr;
 	skipAmount = 1;
 	singleCheck = 1;
@@ -102,9 +101,8 @@ void aListBox::removeAllItems( bool bDelete )
 		{
 			if ( items[i] && bDelete )
 				delete items[i];
-
-			items[i] = nullptr;
 		}
+		items.clear();
 	}
 
 	itemCount = 0;
@@ -373,9 +371,6 @@ void aListBox::move( float offsetX, float offsetY )
 
 long aListBox::AddItem(aListItem* add)
 {
-	if (itemCount >= MAX_LIST_ITEMS)
-		return TOO_MANY_ITEMS;
-
 	float lastX = globalX() + add->globalX();
 	float lastY = globalY() + topSkip;
 	
@@ -384,7 +379,8 @@ long aListBox::AddItem(aListItem* add)
 		lastY = items[itemCount-1]->globalY() + items[itemCount-1]->height() + skipAmount;
 	}
 
-	items[itemCount++] = add;
+	items.push_back( add );
+	itemCount++;
 	add->moveTo( lastX, lastY );
 
 	if ( add->globalRight() > globalRight() ) // can't have it hanging over the edge
@@ -418,11 +414,10 @@ long aListBox::AddItem(aListItem* add)
 
 long	aListBox::InsertItem(aListItem* itemString, long where)
 {
-	if ( itemCount >= MAX_LIST_ITEMS )
-		return -1;
 	gosASSERT( itemString );
 	if ( where >= itemCount )
 		where = itemCount;
+	items.push_back( nullptr );
 	for ( int i = itemCount - 1; i > where - 1; i-- )
 	{
 		items[i+1] = items[i];
@@ -514,6 +509,7 @@ long	aListBox::RemoveItem( aListItem* item, bool bDelete )
 	if ( bFound )
 	{
 		itemCount --;
+		items.resize( static_cast<size_t>( itemCount ) );
 		if ( itemSelected != -1 )
 			SelectItem( itemSelected );
 	}
@@ -569,7 +565,7 @@ void	aListBox::enableAllItems()
 
 aListItem* aListBox::GetItem(long itemNumber)
 {
-	if (itemNumber >= itemCount)
+	if (itemNumber < 0 || itemNumber >= itemCount || itemNumber >= static_cast<long>( items.size() ))
 		return nullptr;
 
 	return items[itemNumber];

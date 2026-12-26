@@ -16,12 +16,103 @@
 #ifndef MC2R_UI_DEFS_H
 #define MC2R_UI_DEFS_H
 
+#include <cmath>
 #include <string>
 #include <vector>
 
 class LogisticsScreen;
 
 namespace UiDefs {
+
+// Wheel movement for a scrolling list: one full notch moves one row. Small
+// fractional deltas (touchpad, fine wheel, remote session) add up until a row
+// is full and the remainder is kept; the remainder is dropped when the pointer
+// leaves the list, the direction turns, or the page changes.
+struct WheelRows {
+    float rest = 0.0f;
+    int direction = 0;   // -1 = up, 1 = down
+
+    int add(float notches) {
+        if (notches == 0.0f)
+            return 0;
+        const int dir = notches > 0.0f ? 1 : -1;
+        if (direction != 0 && dir != direction)
+            rest = 0.0f;
+        direction = dir;
+        rest += notches;
+        const float whole = rest > 0.0f ? std::floor(rest + 1e-4f)
+                                        : std::ceil(rest - 1e-4f);
+        const int rows = static_cast<int>(whole);
+        rest -= whole;
+        if (std::fabs(rest) < 1e-4f)
+            rest = 0.0f;
+        return rows;
+    }
+
+    void reset() {
+        rest = 0.0f;
+        direction = 0;
+    }
+};
+
+// Wheel delta in notches (>0 scrolls down toward later rows) from the one
+// per-frame source, the engine's float wheel (SDL wheel.y, > 0 = away from the user).
+inline float wheelNotches(float sdlWheelY) {
+    return -sdlWheelY;
+}
+
+// Arrow keys are opt-in per list; a page that drives its own keyboard or the
+// KeyboardMenus button focus keeps the keys.
+inline bool listTakesArrowKeys(bool optedIn, bool pageOwnKeyboard, bool menuFocusActive) {
+    return optedIn && !pageOwnKeyboard && !menuFocusActive;
+}
+
+// First/last row arrow keys may select: flagged rows (campaign group headers)
+// are passed over.
+inline int firstListRow(int count, const std::vector<unsigned char>& skipped) {
+    for (int i = 0; i < count; ++i)
+        if (i >= static_cast<int>(skipped.size()) || !skipped[static_cast<std::size_t>(i)])
+            return i;
+    return -1;
+}
+
+inline int lastListRow(int count, const std::vector<unsigned char>& skipped) {
+    for (int i = count - 1; i >= 0; --i)
+        if (i >= static_cast<int>(skipped.size()) || !skipped[static_cast<std::size_t>(i)])
+            return i;
+    return -1;
+}
+
+// Move a list selection by delta rows (one for an arrow, a page for Page
+// Up/Down), passing over flagged rows. current < 0 means nothing is selected;
+// the result is -1 only when no row can be selected.
+inline int moveListSelection(int current, int count, int delta,
+                             const std::vector<unsigned char>& skipped) {
+    if (count <= 0)
+        return -1;
+    if (delta == 0)
+        return current >= 0 && current < count &&
+               (current >= static_cast<int>(skipped.size()) || !skipped[static_cast<std::size_t>(current)])
+                   ? current : firstListRow(count, skipped);
+    const int dir = delta > 0 ? 1 : -1;
+    const int base = current >= 0 ? current : (dir > 0 ? -1 : count);
+    for (long i = static_cast<long>(base) + delta;
+         i >= 0 && i < count; i += dir) {
+        const int row = static_cast<int>(i);
+        if (row >= static_cast<int>(skipped.size()) || !skipped[static_cast<std::size_t>(row)])
+            return row;
+    }
+    return dir > 0 ? lastListRow(count, skipped) : firstListRow(count, skipped);
+}
+
+// After a list's items change: lists that keep their place (save/load) keep
+// the scroll clamped to the new length; every other list returns to the top.
+inline int listScrollAfterItemsChange(int current, bool keepScroll, int itemCount, int visibleRows) {
+    if (!keepScroll)
+        return 0;
+    const int maxScroll = itemCount > visibleRows ? itemCount - visibleRows : 0;
+    return current < 0 ? 0 : current > maxScroll ? maxScroll : current;
+}
 
 bool gameOsUiDefsEnabled();
 std::string replacementPathForLegacyFit(const char* legacyFitPath);
@@ -117,6 +208,11 @@ public:
     // time they change. elementKey is the GuiList element's "key" field
     // (e.g. "game.mcl_mp_loadmap_list0.list.map").
     bool setListItems(const std::string& elementKey, const std::vector<std::string>& items);
+    // Per-list opt-ins: arrow/page/home/end select rows, and list content
+    // changes keep the scroll position (save/load lists).
+    bool setListKeyboard(const std::string& elementKey, bool arrowKeys, bool keepScroll);
+    // Rows arrow keys pass over (e.g. campaign group headers).
+    bool setListSkippedRows(const std::string& elementKey, const std::vector<unsigned char>& skipped);
     // split text into the exact lines a row of this GuiList
     // wraps to at the CURRENT display scale (same font, size, and pixel width
     // the row renderer uses), so pre-wrapped items pushed via setListItems

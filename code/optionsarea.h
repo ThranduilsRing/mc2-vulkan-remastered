@@ -34,7 +34,7 @@ public:
 	OptionsXScreen();
 	~OptionsXScreen() override;
 	
-	void init(FitIniFile* file);
+	bool init(FitIniFile* file);
 	bool isDone();
 	void render() override;
 	void update() override;

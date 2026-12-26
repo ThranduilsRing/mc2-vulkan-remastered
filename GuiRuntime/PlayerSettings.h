@@ -149,7 +149,7 @@ inline void migrateLegacySettings(nlohmann::json& settings, std::string& cfg) {
         const auto& source = named != settings.end() ? *named : *it;
         if (source.is_string()) {
             const auto value = mc2::options::legacy::translate(*option, source.get<std::string>());
-            if (value) cfg = mc2::options::cfg::set(std::move(cfg), *option, *value);
+            if (value && !mc2::options::cfg::get(cfg, option->key)) cfg = mc2::options::cfg::set(std::move(cfg), *option, *value);
         }
         settings.erase(key.envName);
     }
@@ -160,7 +160,7 @@ inline void migrateLegacySettings(nlohmann::json& settings, std::string& cfg) {
             auto value = it->get<std::string>();
             if (value.empty() && option.kind == mc2::options::Kind::Bool) value = "FALSE";
             const auto translated = mc2::options::legacy::translate(option, value);
-            if (translated) cfg = mc2::options::cfg::set(std::move(cfg), option, *translated);
+            if (translated && !mc2::options::cfg::get(cfg, option.key)) cfg = mc2::options::cfg::set(std::move(cfg), option, *translated);
         }
         settings.erase(option.key);
     }
@@ -185,16 +185,18 @@ inline void retireEnvKeys(nlohmann::json& settings, std::string& cfg) {
     for (const auto& [gate, addon] : kCheats)
         if (on(gate) && cfg.find(addon) == std::string::npos) missing += std::string(",") + addon;
     if (!missing.empty()) {
-        const auto key = cfg.find("GameRulesMods");
-        const auto open = key == std::string::npos ? key : cfg.find('"', key);
-        const auto close = open == std::string::npos ? open : cfg.find('"', open + 1);
-        if (close != std::string::npos) cfg.insert(close, close == open + 1 ? missing.substr(1) : missing);
+        std::string selected = mc2::options::cfg::get(cfg, "GameRulesMods").value_or("");
+        if (selected.size() >= 2 && selected.front() == '"' && selected.back() == '"')
+            selected = selected.substr(1, selected.size() - 2);
+        cfg = mc2::options::cfg::setRaw(std::move(cfg), "MechCommander2", "GameRulesMods", 's',
+                                        "\"" + selected + (selected.empty() ? missing.substr(1) : missing) + "\"");
     }
     if (const auto it = settings.find("MC2_FPS_CAP"); it != settings.end() && it->is_string()) {
         const std::string cap = it->get<std::string>();
         constexpr const char* caps[] = {"", "60", "120", "144", "165", "240"};
         for (int i = 1; i < 6; ++i)
-            if (cap == caps[i]) cfg = mc2::options::cfg::set(std::move(cfg), *mc2::options::find("FrameRateLimit"), std::to_string(i));
+            if (cap == caps[i] && !mc2::options::cfg::get(cfg, "FrameRateLimit"))
+                cfg = mc2::options::cfg::set(std::move(cfg), *mc2::options::find("FrameRateLimit"), std::to_string(i));
     }
     for (auto it = settings.begin(); it != settings.end();) {
         if (it.key().starts_with("MC2_") || it.key() == "ShadowCSM" || it.key() == "ShadowBoundedNearFit") it = settings.erase(it);

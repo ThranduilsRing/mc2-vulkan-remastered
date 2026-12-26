@@ -426,10 +426,11 @@ void ComponentIconListBox::setType( int newType, int otherNewType, int orThis, i
 	
 	if ( !std::ssize(masterComponentList) )
 	{
-		int count = 256;
-		LogisticsComponent* pComp[256];
-		LogisticsData::instance->getAllComponents( pComp, count );
-		count = mc2::logistics_ui::clampListCount( count, 256 );	// count is the full total when the array was too small
+		int count = 0;
+		LogisticsData::instance->getAllComponents( nullptr, count );
+		std::vector<LogisticsComponent*> pComp( count );
+		LogisticsData::instance->getAllComponents( pComp.data(), count );
+		count = mc2::logistics_ui::clampListCount( count, static_cast<int>( pComp.size() ) );	// count is the full total when the array was too small
 		//for ( int j = 0; j < 2048; j++ )
 		//{
 			for ( int i = 0; i < count; i++ )

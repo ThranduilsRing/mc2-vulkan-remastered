@@ -65,3 +65,12 @@ free-of-charge distribution of source and release zips with EULA.txt +
 license.txt included and notices intact is what the license texts
 contemplate; any commercial distribution is off the table because of the Art
 Assets clause.
+
+## Third-party: libplum
+
+- **libplum 0.6.0** (tag `v0.6.0`, commit `e4be508aad4297b190498c7e26552e0f495a9aa1`, https://github.com/paullouisageneau/libplum),
+  Copyright (c) Paul-Louis Ageneau. Licence: Mozilla Public License 2.0, full text in `3rdparty/libplum/LICENSE`.
+- Use: asks the home router for a UDP port (UPnP, NAT-PMP, PCP) so two players behind routers can reach each other.
+- The sources are unchanged in `3rdparty/libplum/` (only `src/`, `include/`, `cmake/`, `CMakeLists.txt`, `LICENSE`, `README.md`),
+  built as a static library. MPL-2.0 file-level terms: those files stay under MPL-2.0 and their source stays available here;
+  the rest of the game is not covered by it.

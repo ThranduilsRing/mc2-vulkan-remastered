@@ -30,6 +30,11 @@ std::string endpointArgument(bool host, std::optional<std::string_view> followin
 void configure(int argc, char** argv);
 void redirectLogs();
 void openLobby(bool host, std::string_view endpoint, std::string_view mission);
+// Internet play: a lobby whose socket is bound but connects to nobody until the meeting (InternetMatch) found the other player.
+void openMeetingLobby(bool host, std::string_view mission);
+class InternetNat;
+InternetNat& internetNat();   // the lobby's session as the meeting uses it; MC2_MP_STUN=loopback for two copies on one PC
+std::string internetBuildText();   // 16 hex digits of this build's simulation code hash
 void closeLobby();
 const LobbyState& lobbyState();
 bool lobbyConnected();
@@ -37,6 +42,7 @@ void pumpLobby();
 void lobbyReady(bool value);
 void lobbyStart();
 std::string takeLobbyStart();
+void onLobbyStart(void (*hook)());   // called when takeLobbyStart returns a mission: the page closes what it started
 bool active();
 MissionOrigin missionOrigin();   // the enum is in match_end.h
 bool& lobbyVisible();

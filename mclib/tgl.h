@@ -27,6 +27,7 @@
 #include<gameos.hpp>
 #include <algorithm>
 #include <cstdint>  // uint64_t (Tier-1 instrumentation, stability spec §2)
+#include <cstddef>
 #include <string_view>
 #include <cstring>  // strcmp (rebuildShapeRecParents)
 #include <memory>   // the per-frame pools own their storage
@@ -101,6 +102,101 @@ struct _TG_TypeTriangle
 // Texture handle can change from frame to frame. Texture Animation!
 
 using TG_TypeTrianglePtr = TG_TypeTriangle*;
+
+namespace mc2::tgl {
+
+enum class ShapeKind : std::uint8_t
+{
+	Unknown = 0,
+	Mech,
+	Vehicle,
+	Building,
+	Prop,
+	Tree,
+	Count
+};
+
+inline const char* shapeKindName (ShapeKind kind) noexcept
+{
+	switch (kind)
+	{
+		case ShapeKind::Mech:     return "mech";
+		case ShapeKind::Vehicle:  return "vehicle";
+		case ShapeKind::Building: return "building";
+		case ShapeKind::Prop:     return "prop";
+		case ShapeKind::Tree:     return "tree";
+		default:                  return "other";
+	}
+}
+
+inline bool samePositionBits (const glm::vec3& a, const glm::vec3& b) noexcept
+{
+	std::uint32_t ax, ay, az, bx, by, bz;
+	std::memcpy(&ax, &a.x, sizeof ax);
+	std::memcpy(&ay, &a.y, sizeof ay);
+	std::memcpy(&az, &a.z, sizeof az);
+	std::memcpy(&bx, &b.x, sizeof bx);
+	std::memcpy(&by, &b.y, sizeof by);
+	std::memcpy(&bz, &b.z, sizeof bz);
+	return ax == bx && ay == by && az == bz;
+}
+
+inline bool isEmptyTriangle (const TG_TypeTriangle& tri, const TG_TypeVertex* vertices, std::size_t vertexCount) noexcept
+{
+	const std::uint32_t a = tri.Vertices[0], b = tri.Vertices[1], c = tri.Vertices[2];
+	if (a == b || b == c || a == c)
+		return true;
+	if (!vertices || a >= vertexCount || b >= vertexCount || c >= vertexCount)
+		return false;
+	const glm::vec3& pa = vertices[a].position;
+	const glm::vec3& pb = vertices[b].position;
+	const glm::vec3& pc = vertices[c].position;
+	return samePositionBits(pa, pb) || samePositionBits(pb, pc) || samePositionBits(pa, pc);
+}
+
+inline std::size_t countEmptyTriangles (const TG_TypeTriangle* triangles, std::size_t triangleCount,
+                                        const TG_TypeVertex* vertices, std::size_t vertexCount) noexcept
+{
+	std::size_t empty = 0;
+	for (std::size_t i = 0; i < triangleCount; ++i)
+		if (isEmptyTriangle(triangles[i], vertices, vertexCount))
+			++empty;
+	return empty;
+}
+
+inline std::size_t removeEmptyTriangles (std::vector<TG_TypeTriangle>& triangles,
+                                         const TG_TypeVertex* vertices, std::size_t vertexCount)
+{
+	std::size_t kept = 0;
+	for (std::size_t i = 0; i < triangles.size(); ++i)
+		if (!isEmptyTriangle(triangles[i], vertices, vertexCount))
+		{
+			if (kept != i)
+				triangles[kept] = triangles[i];
+			++kept;
+		}
+	const std::size_t removed = triangles.size() - kept;
+	triangles.resize(kept);
+	return removed;
+}
+
+struct ShapeLoadKindScope
+{
+	ShapeKind previous;
+	explicit ShapeLoadKindScope (ShapeKind kind) noexcept;
+	~ShapeLoadKindScope (void);
+	ShapeLoadKindScope (const ShapeLoadKindScope&) = delete;
+	ShapeLoadKindScope& operator= (const ShapeLoadKindScope&) = delete;
+};
+
+ShapeKind shapeLoadKind (void) noexcept;
+void setShapeLoadKind (ShapeKind kind) noexcept;
+bool emptyTrianglesDiagEnabled (void) noexcept;
+void noteShapeTrianglesLoaded (ShapeKind kind, std::string_view sourcePath,
+                               std::uint64_t triangles, std::uint64_t empty);
+bool shapeKindDropsEmptyTriangles (ShapeKind kind) noexcept;
+
+}
 
 //-------------------------------------------------------------------------------
 // TG_LightTypes

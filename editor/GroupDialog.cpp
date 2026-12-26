@@ -76,9 +76,12 @@ void CGroupDialog::OnGrOperationFileBrowseButton() {
 				{
 					AfxMessageBox(IDS_NOT_A_VALID_OPERATION_FILE);
 				}
+				else
+				{
+					m_OperationFileEdit = selectFileDialog.GetFileTitle();
+				}
 				file.close();
 			}
-			m_OperationFileEdit = selectFileDialog.GetFileTitle();
 			break;
 		} else {
 			break;

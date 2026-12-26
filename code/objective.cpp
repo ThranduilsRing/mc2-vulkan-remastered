@@ -568,6 +568,9 @@ bool CSpecificStructureObjectiveCondition::Read( FitIniFile* missionFile )
 objective_status_type CDestroySpecificStructure::Status() 
 {
 	Building *m_pBuilding = static_cast<Building *>(ObjectManager->getByWatchID(m_pBuildingWID));
+	if (!m_pBuilding) {
+		return OS_UNDETERMINED;
+	}
 	if (m_pBuilding->isDestroyed()) {
 		return OS_SUCCESSFUL;
 	} else {
@@ -664,6 +667,9 @@ bool CCaptureOrDestroySpecificStructure::Read( FitIniFile* missionFile )
 objective_status_type CCaptureOrDestroySpecificStructure::Status() 
 {
 	Building* m_pBuilding = static_cast<Building *>(ObjectManager->getByWatchID(m_pBuildingWID));
+	if (!m_pBuilding) {
+		return OS_UNDETERMINED;
+	}
 	if (m_pBuilding->isDestroyed()) 
 	{
 		return OS_SUCCESSFUL;
@@ -782,6 +788,9 @@ bool CCaptureStructure::Read( FitIniFile* missionFile )
 objective_status_type CCaptureStructure::Status() 
 {
 	Building *m_pBuilding = static_cast<Building *>(ObjectManager->getByWatchID(m_pBuildingWID));
+	if (!m_pBuilding) {
+		return OS_UNDETERMINED;
+	}
 	if (m_pBuilding->isDestroyed()) 
 	{
 		return OS_FAILED;
@@ -819,6 +828,9 @@ objective_status_type CGuardSpecificUnit::Status()
 objective_status_type CGuardSpecificStructure::Status() 
 {
 	Building *m_pBuilding = static_cast<Building *>(ObjectManager->getByWatchID(m_pBuildingWID));
+	if (!m_pBuilding) {
+		return OS_UNDETERMINED;
+	}
 	if (m_pBuilding->isDestroyed()) 
 	{
 		return OS_FAILED;

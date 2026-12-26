@@ -79,3 +79,16 @@ TEST_CASE("tacorder_wire: word 1 with a location prefix matches TacticalOrder::p
 	CHECK(w == 0x280F00u);
 	CHECK(tw::decode_fire_range(w) == -4);
 }
+
+TEST_CASE("tacorder_wire: a missing target cancels object orders and keeps GUARD as a point") {
+	for (const int32_t code : {3, 5, 16, 21, 22, 23, 26}) {
+		CHECK(tw::encode_order_code(code, true) == code);
+		CHECK(tw::encode_order_code(code, false) == 0);
+		const uint32_t stale = tw::pack_word0(-1, 0, 0, 0, false, 0, tw::encode_order_code(code, false));
+		CHECK(tw::decode_code(stale).code == 0);
+		CHECK_FALSE(tw::decode_code(stale).guardLocation);
+	}
+	const uint32_t guard = tw::pack_word0(-1, 0, 0, 0, false, 0, tw::encode_order_code(kGuard, false));
+	CHECK(tw::decode_code(guard).code == kGuard);
+	CHECK(tw::decode_code(guard).guardLocation);
+}

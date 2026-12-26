@@ -33,6 +33,8 @@ enable_language(C)
 # fails to collect enet.pdb in cached harness trees.
 include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/Mc2Standalone.cmake")
 add_subdirectory(../../3rdparty/enet enet EXCLUDE_FROM_ALL)
+set(PLUM_NO_EXAMPLE ON CACHE BOOL "" FORCE)
+add_subdirectory(../../3rdparty/libplum plum EXCLUDE_FROM_ALL)
 
 # Resolve the worktree root (this CMakeLists lives at <root>/tests/unit/).
 get_filename_component(MC2_WORKTREE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
@@ -89,11 +91,17 @@ add_executable(mc2_tests
     ${MC2_WORKTREE_ROOT}/code/chassis_layout.cpp
     test_order_menu.cpp
     test_net_session.cpp
+    test_net_nat.cpp
+    ${MC2_WORKTREE_ROOT}/code/net/nat.cpp
     test_match_end.cpp
     ${MC2_WORKTREE_ROOT}/code/net/session.cpp
     test_net_lockstep.cpp
     ${MC2_WORKTREE_ROOT}/code/net/lockstep.cpp
     ${MC2_WORKTREE_ROOT}/code/net/runtime.cpp
+    test_net_lobby_client.cpp
+    ${MC2_WORKTREE_ROOT}/code/net/lobby_client.cpp
+    test_net_internet_match.cpp
+    ${MC2_WORKTREE_ROOT}/code/net/internet_match.cpp
     test_fog_policy.cpp
     test_water_reactive.cpp
     test_shore_surf.cpp  # compiles shaders/vulkan/include/shore_surf.slang: no envelope jumps where one wave ends and the next begins
@@ -626,6 +634,10 @@ target_include_directories(mc2_tests PRIVATE
 )
 
 target_link_libraries(mc2_tests PRIVATE ZLIB::ZLIB)
+if(NOT WIN32)
+    find_package(CURL REQUIRED)
+    target_link_libraries(mc2_tests PRIVATE CURL::libcurl)   # test_net_lobby_client
+endif()
 if(WIN32)
     target_link_libraries(mc2_tests PRIVATE ole32 windowscodecs)
 else()
@@ -641,7 +653,7 @@ target_sources(mc2_tests PRIVATE ${MC2_WORKTREE_ROOT}/Platform/DataPath.cpp ${MC
     ${MC2_WORKTREE_ROOT}/Platform/LegacyFile.cpp)
 if(WIN32)
     target_sources(mc2_tests PRIVATE ${MC2_WORKTREE_ROOT}/Platform/win32/System.cpp ${MC2_WORKTREE_ROOT}/Platform/win32/Dialog.cpp ${MC2_WORKTREE_ROOT}/Platform/win32/ImportJobTest.cpp ${MC2_WORKTREE_ROOT}/Platform/win32/Network.cpp)
-    target_link_libraries(mc2_tests PRIVATE winmm psapi shell32 ws2_32)
+    target_link_libraries(mc2_tests PRIVATE winmm psapi shell32 ws2_32 winhttp)
 else()
     target_sources(mc2_tests PRIVATE ${MC2_WORKTREE_ROOT}/Platform/posix/System.cpp ${MC2_WORKTREE_ROOT}/Platform/posix/Dialog.cpp ${MC2_WORKTREE_ROOT}/Platform/posix/Network.cpp)
 endif()
@@ -789,6 +801,7 @@ target_sources(mc2_tests PRIVATE
     test_bounded_text.cpp
     test_mech_load_bounds.cpp
     test_mover_sim_rules.cpp
+    test_group_goals.cpp  # move goal search blocks out-of-map cells over stale goalMap contents (offline)
     test_caption_queue.cpp  # ACCESS-13: caption queue order, reading time, bounded waiting list (offline, header-only code/caption_queue.h)
     test_radio_captions.cpp  # ACCESS-01: one caption line per radio call, speaker label, HUD box placement (header-only code/radio_captions.h)
     test_mission_init_caps.cpp
@@ -903,7 +916,7 @@ target_sources(vfx_lifecycle_tests PRIVATE
 set_source_files_properties("${MC2_WORKTREE_ROOT}/tools/vfx_oracle/lifecycle_platform.cpp"
     PROPERTIES COMPILE_DEFINITIONS "gos_particle_bridge_flush=vfx_test_unused_particle_bridge_flush")
 target_sources(mc2_tests PRIVATE test_vfx_frozen_driver.cpp)
-target_link_libraries(mc2_tests PRIVATE enet)
+target_link_libraries(mc2_tests PRIVATE enet plum-static)
 target_sources(mc2_tests PRIVATE
     test_heat_model.cpp test_sim_rng.cpp test_tactical_order_queue.cpp test_mission_order_ingress.cpp test_authored_route.cpp
     test_command_replay.cpp test_tacorder_wire.cpp test_tactic_table.cpp
@@ -957,6 +970,7 @@ target_sources(mc2_tests PRIVATE test_abl_debugger_lifetime.cpp)
 target_sources(mc2_tests PRIVATE test_warrior_queue_markers.cpp)
 # B7o.6a/6b: TG_ShapeRec transfer (reset fields), parent rebuild after detach and compaction; since 6b the record owns its node
 target_sources(mc2_tests PRIVATE test_tg_shape_rec_transfer.cpp)
+target_sources(mc2_tests PRIVATE test_empty_triangles.cpp)
 # B7 proof gap: GameObject zero-fill against a poisoned operator new (header-only, code/object_zero_new.h)
 target_sources(mc2_tests PRIVATE test_object_zero_new.cpp)
 
@@ -1081,7 +1095,7 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/broken_mod_list_assign.inc"
 mc2_height_slice(broken_mod_outline code/logisticsmechicon.cpp
     "\tlong color =" "\toutline.setColor( color );")
 mc2_height_slice(broken_mod_selection code/missionselectionscreen.cpp
-    "int MissionSelectionScreen::handleMessage(" "void MissionSelectionScreen::setMission(")
+    "int MissionSelectionScreen::handleMessage(" "bool MissionSelectionScreen::setMission(")
 mc2_height_slice(broken_mod_selection_init code/missionselectionscreen.cpp
     "\t// getButton() returns nullptr when a mod layout lacks the id." "void MissionSelectionScreen::render(")
 mc2_height_slice(broken_mod_caption code/missionselectionscreen.cpp

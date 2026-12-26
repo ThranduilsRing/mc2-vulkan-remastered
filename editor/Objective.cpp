@@ -389,12 +389,19 @@ bool CObjective::Read( FitIniFile* missionFile, int objectiveNum, int version )
 	if (!EditorFit::readObjectiveModel(*reader, m_modelDefinition).accepted) return false;
 	result = sReadIdWholeNum(missionFile, "NumConditions", numConditions);
 	if (NO_ERR != result) { return false; }
+	const auto readCount = [&](const char* key, int& count) {
+		if (!reader->has(key)) { count = 0; return true; }
+		long parsed = 0;
+		if (!EditorFit::longValue(*missionFile, key, parsed, true) || parsed > 2147483647L) return false;
+		count = static_cast<int>(parsed);
+		return true;
+	};
 	int numActions = 0;
-	result = sReadIdWholeNum(missionFile, "NumActions", numActions);
 	int numFailureConditions = 0;
-	result = sReadIdWholeNum(missionFile, "NumFailureConditions", numFailureConditions);
 	int numFailureActions = 0;
-	result = sReadIdWholeNum(missionFile, "NumFailureActions", numFailureActions);
+	if (!readCount("NumActions", numActions)
+		|| !readCount("NumFailureConditions", numFailureConditions)
+		|| !readCount("NumFailureActions", numFailureActions)) return false;
 
 	{
 		int i;
@@ -437,7 +444,11 @@ bool CObjective::Read( FitIniFile* missionFile, int objectiveNum, int version )
 			CObjectiveAction *pNewObjectiveAction = new_CObjectiveAction(species, m_alignment);
 			if (!pNewObjectiveAction) { continue; }
 			bool bresult = pNewObjectiveAction->Read(missionFile);
-			if (true != bresult) { assert(false); delete pNewObjectiveAction; continue; }
+			if (true != bresult) {
+				fprintf(stderr, "[EDITOR_DOCUMENT v1] mission=%s block=%s species=%s reason=action_read_failed rejected=1\n",
+					reader->missionName().c_str(), tmpStr.c_str(), g_actionSpeciesStringArray[*speciesIndex]);
+				delete pNewObjectiveAction; return false;
+			}
 			m_actionList.entries.push_back(pNewObjectiveAction);
 		}
 	}
@@ -479,7 +490,11 @@ bool CObjective::Read( FitIniFile* missionFile, int objectiveNum, int version )
 			CObjectiveAction *pNewObjectiveFailureAction = new_CObjectiveAction(species, m_alignment);
 			if (!pNewObjectiveFailureAction) { continue; }
 			bool bresult = pNewObjectiveFailureAction->Read(missionFile);
-			if (true != bresult) { assert(false); delete pNewObjectiveFailureAction; continue; }
+			if (true != bresult) {
+				fprintf(stderr, "[EDITOR_DOCUMENT v1] mission=%s block=%s species=%s reason=action_read_failed rejected=1\n",
+					reader->missionName().c_str(), tmpStr.c_str(), g_actionSpeciesStringArray[*speciesIndex]);
+				delete pNewObjectiveFailureAction; return false;
+			}
 			m_failureActionList.entries.push_back(pNewObjectiveFailureAction);
 		}
 	}

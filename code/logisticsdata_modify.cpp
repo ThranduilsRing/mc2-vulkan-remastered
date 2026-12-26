@@ -582,3 +582,8 @@ std::string				LogisticsData::getMissionFriendlyName( mc2::czstring missionName 
 {
 	return missionInfo->getMissionFriendlyName( missionName );
 }
+
+std::string				LogisticsData::getMissionPurchaseFile( mc2::czstring missionName ) const
+{
+	return missionInfo ? missionInfo->getMissionPurchaseFile( missionName ) : std::string();
+}

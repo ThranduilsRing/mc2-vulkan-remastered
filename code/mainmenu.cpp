@@ -18,6 +18,7 @@ MainMenu.cpp			: Implementation of the MainMenu component.
 #include "career_preview.h"
 #include "career_dialog.h"
 #include "mods_window.h"
+#include "coop_page.h"
 #include "prewarm.h"
 #include"logisticsdialog.h"
 #include"gamerulesdialog.h"
@@ -49,6 +50,7 @@ MainMenu.cpp			: Implementation of the MainMenu component.
 #include "game_editor.h"
 #include "imgui.h"
 #include "net/runtime.h"
+#include "net/internet_match.h"
 #include "match_stop.h"
 #include "diagnostic_trace.h"
 #include "utils/mc2log.h"
@@ -56,6 +58,7 @@ MainMenu.cpp			: Implementation of the MainMenu component.
 #include <map>
 #include <set>
 #include <optional>
+#include "Gates/own/MC2_MP_CODE_FILE.h"
 extern CPrefs prefs;
 extern bool justStartMission;
 #include "screen_settle_capture.h"
@@ -235,119 +238,6 @@ std::string startCareerCompany(const std::string& company, mc2::career::Order or
 // the briefing.
 long missionEntryStatus() {
     return LogisticsData::instance && LogisticsData::instance->isHomeCampaign() ? LogisticsScreen::SKIPONENEXT : LogisticsScreen::RESTART;
-}
-// What the lobby shows: one line when the connection opens and one per message.
-void logCoopLobby(const mc2::net::LobbyState& state) {
-    static bool opened = false;
-    static std::string error;
-    static std::uint32_t notices = 0;
-    const bool print = mc2_diag::tagRequested("COOP_UI");
-    if (state.opened && !opened) {
-        notices = 0;   // a new connection counts from 0 again
-        if (print) std::fprintf(stderr, "[COOP_UI] lobby opened role=%s\n", state.hosting ? "host" : "join");
-    }
-    if (print && !state.error.empty() && state.error != error)
-        std::fprintf(stderr, "[COOP_UI] lobby error: %s%s\n", state.refused ? "handshake refused: " : "", state.error.c_str());
-    if (print && !state.notice.empty() && state.notices != notices)
-        std::fprintf(stderr, "[COOP_UI] lobby notice: handshake refused: %s\n", state.notice.c_str());
-    if (!state.notice.empty()) notices = state.notices;
-    opened = state.opened;
-    error = state.error;
-}
-// A plain sentence for the common lobby faults; state.error keeps its text for the logs and the proof tools.
-bool lobbySearch = false;   // the last join was "Find game on this network"
-std::string lobbyErrorText(const mc2::net::LobbyState& s) {
-    if (lobbySearch && !s.hosting && s.error == "MP peer disconnected")
-        return "No game answered on this network. The host must press Host game first. With a VPN or a second network, type the host's address instead.";
-    if (s.error == "MP peer disconnected") return s.hosting ? "The other player left or the connection was lost. Press Host game to wait again."
-        : "No answer from the host, or the host closed the lobby. Check the address, that the host pressed Host game, and that the host's firewall lets the game through (UDP, the port in the address).";
-    if (s.error == "ENet host creation failed") return "This port is in use, perhaps by a second copy of the game. Close it or type another port.";
-    if (s.error.starts_with("invalid MP endpoint")) return "Type the host's address, for example 192.168.1.5:23460, or the name of the host's PC.";
-    if (s.error.starts_with("MP loading timeout")) return "The other player did not finish connecting within 10 minutes. Try again.";
-    return s.error;
-}
-void drawCoopLobby() {
-    if (!ImGui::GetCurrentContext()) return;
-    const auto* viewport = ImGui::GetMainViewport();
-    const float scale = viewport->WorkSize.y / 1080.0f;
-    // Adapters and DHCP leases change between visits: read this PC's addresses again each time the lobby opens.
-    static bool addressesRead = false;
-    static std::vector<std::string> addresses;
-    if (!coopOpen) { addressesRead = false; return; }
-    if (!addressesRead) { addresses = mc2::net::lanAddresses(); addressesRead = true; }
-    mc2::net::pumpLobby();
-    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f,
-        viewport->WorkPos.y + viewport->WorkSize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(740 * scale, 520 * scale));
-    ImGui::Begin("Co-op lobby", &coopOpen, ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse);
-    ImGui::SetWindowFontScale(scale);
-    static char endpoint[64] = "127.0.0.1:23460";
-    static int selected = 0;
-    const auto& state = mc2::net::lobbyState();
-    ImGui::TextUnformatted("MECHCOMMANDER 2 / CO-OP (experimental)");
-    ImGui::Separator();
-    if (!state.offered && !mc2::net::lobbyConnected()) {
-        ImGui::InputText("Address", endpoint, sizeof(endpoint));
-        ImGui::TextWrapped("Host a game: your friend joins with this address. Join: type the address your friend sees. Find game looks on this network only.");
-        const std::string port = mc2::net::allInterfacesEndpoint(endpoint).substr(std::string_view("0.0.0.0").size());   // ":23460"
-        for (const auto& address : addresses) {
-            ImGui::PushID(address.c_str());
-            ImGui::Text("This PC: %s", address.c_str());
-            ImGui::SameLine();
-            if (ImGui::SmallButton("Copy")) ImGui::SetClipboardText((address + port).c_str());
-            ImGui::PopID();
-        }
-        const auto missionName = [](int index) {
-            char name[16]; std::snprintf(name, sizeof(name), "mc2_%02d", index + 1);
-            return std::string(name);
-        };
-        const auto missionLabel = [&missionName](int index) {
-            const std::string id = missionName(index);
-            const std::string friendly = LogisticsData::instance ? LogisticsData::instance->getMissionFriendlyName(id.c_str()) : std::string();
-            return friendly.empty() ? id : friendly + " (" + id + ")";
-        };
-        if (ImGui::BeginCombo("Stock mission", missionLabel(selected).c_str())) {
-            for (int i = 0; i < 24; ++i)
-                if (ImGui::Selectable(missionLabel(i).c_str(), selected == i)) selected = i;
-            ImGui::EndCombo();
-        }
-        if (ImGui::Button("Host game")) {
-            // The page promises every interface at the typed port; the transport binds exactly the address it is given.
-            mc2::net::openLobby(true, mc2::net::allInterfacesEndpoint(endpoint), missionName(selected));
-            if (state.error.empty() && mc2_diag::tagRequested("COOP_UI")) std::fprintf(stderr, "[COOP_UI] Listening 0 0\n");
-        }
-        coopProofItem("Host");
-        ImGui::SameLine();
-        if (ImGui::Button("Join game")) { lobbySearch = false; mc2::net::openLobby(false, endpoint, "mc2_01"); }
-        coopProofItem("Join");
-        ImGui::SameLine();
-        if (ImGui::Button("Find game on this network")) { lobbySearch = true; mc2::net::openLobby(false, "255.255.255.255" + port, "mc2_01"); }
-        ImGui::TextWrapped("Waiting for a peer after Host or Join. Both players need the same version of the game.");
-    }
-    if (!state.offered && state.opened && state.error.empty())
-        ImGui::TextUnformatted(state.hosting ? "Waiting for the other player..." : lobbySearch ? "Looking for a game on this network..." : "Connecting...");
-    if (state.offered && state.error.empty()) {
-        ImGui::Text("Mission: %s", state.mission.c_str());
-        ImGui::Text("Host: %s", (state.hosting ? state.localReady : state.peerReady) ? "READY" : "not ready");
-        ImGui::Text("Player 2: %s", (state.hosting ? state.peerReady : state.localReady) ? "READY" : "not ready");
-        bool ready = state.localReady;
-        if (ImGui::Checkbox("I'm ready", &ready)) mc2::net::lobbyReady(ready);
-        if (!state.localReady) coopProofItem("Ready");
-        if (state.hosting) {
-            ImGui::BeginDisabled(!state.canStart());
-            if (ImGui::Button("Start mission")) mc2::net::lobbyStart();
-            if (state.canStart()) coopProofItem("Start");
-            ImGui::EndDisabled();
-        } else ImGui::TextUnformatted("The host starts when both players are ready.");
-    }
-    ImGui::PushTextWrapPos();
-    if (!state.error.empty()) ImGui::TextUnformatted(lobbyErrorText(state).c_str());
-    if (!state.notice.empty()) ImGui::TextUnformatted(state.notice.c_str());
-    ImGui::PopTextWrapPos();
-    logCoopLobby(state);
-    if (ImGui::Button("Back (Esc)") || ImGui::IsKeyPressed(ImGuiKey_Escape) || userInput->getKeyDown(KEY_ESCAPE)) coopOpen = false;
-    ImGui::End();
-    if (!coopOpen) mc2::net::closeLobby();
 }
 }
 // 219: one box for every outcome of a lobby match (Logistics::render after the result); Continue goes to the main menu. 1134: it is the
@@ -855,7 +745,7 @@ int	MainMenu::handleMessage( unsigned long what, unsigned long who )
 			}
 			optionsScreenWrapper->begin();
 
-			bOptions = true;
+			bOptions = !optionsScreenWrapper->isDone();
 			break;
 		case MM_MSG_ENCYCLOPEDIA:
 			bDrawMechlopedia = true;
@@ -1931,7 +1821,7 @@ void MainMenu::render()
                                      !bSave && !bLoad && !bLoadSingle && !bLoadCampaign &&
                                      (intro.allAnimObjectsDone() || introOver || bHostLeftDlg));
     if (!introMovie && bDrawBackground && !bOptions && !bDrawMechlopedia)
-        if (coopOpen) drawCoopLobby();
+        if (coopOpen) mc2::coop_page::draw();
 	if (introMovie)
 	{
 		introMovie->render();

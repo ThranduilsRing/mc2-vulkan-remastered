@@ -80,7 +80,18 @@ class LinkBrush: public Brush
 		virtual bool redo();
 		virtual bool undo();
 
+		struct ChildTeam
+		{
+			glm::vec3 pos = glm::vec3( 0.0f );
+			int oldTeam = 0;	// team before the stroke touched the child (first touch wins)
+			int newTeam = 0;	// team after the stroke (last touch wins)
+		};
+
 		std::vector<LinkInfo> changedLinks;
+		std::vector<ChildTeam> childTeams;
+		bool applyNew = false;	// redo() applies newTeam, undo() oldTeam
+		void RecordTeams( const EditorObject* object, int depth = 0 );	// object and its descendants, first touch keeps the old team
+		void RefreshNewTeams();
 		void AddToListOnce( const LinkBrush::LinkInfo& info );
 	};
 

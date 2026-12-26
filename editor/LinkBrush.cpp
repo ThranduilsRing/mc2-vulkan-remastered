@@ -119,6 +119,7 @@ bool LinkBrush::paint( glm::vec3& worldPos, int screenX, int screenY )
 
 		}
 		
+		pAction->RecordTeams( pObject );	// before the change: setAlignment cascades down the object's own links
 		BuildingLink* pOldLink = EditorObjectMgr::instance()->getLinkWithBuilding( pObject );
 
 		if ( pOldLink && pOldLink != pLink )
@@ -127,6 +128,8 @@ bool LinkBrush::paint( glm::vec3& worldPos, int screenX, int screenY )
 			pOldLink->RemoveObject( pObject );
 			pAction->AddToListOnce( LinkInfo( pLink, LinkInfo::EDIT  ));
 		}
+		pAction->AddToListOnce( LinkInfo( pLink, LinkInfo::EDIT ) );	// every child click is its own undo step
+
 		if ( !pLink->AddChild( pObject ) )
 		{
 			SPEW((0,"LinkBrush failed to add a link to a parent\n"));
@@ -134,7 +137,9 @@ bool LinkBrush::paint( glm::vec3& worldPos, int screenX, int screenY )
 		}
 
 		if ( pObject->getSpecialType() != EditorObjectMgr::POWER_STATION )
-			(const_cast<EditorObject*>(pObject))->setAlignment( parent->getAlignment() ); 
+			(const_cast<EditorObject*>(pObject))->setAlignment( parent->getAlignment() );
+
+		pAction->RefreshNewTeams();
 
 		return true;
 	}
@@ -223,7 +228,7 @@ bool LinkBrush::LinkAction::undo( )
 
 			if ( pBuilding )
 			{
-				BuildingLink* pLink = EditorObjectMgr::instance()->getLinkWithBuilding( pBuilding );
+				BuildingLink* pLink = EditorObjectMgr::instance()->getLinkWithParent( pBuilding );
 
 				if ( pLink )
 				{
@@ -241,8 +246,8 @@ bool LinkBrush::LinkAction::undo( )
 
 			// make sure each of the buildings in the link has the right alignment
 			int LinkCount = (*iter).m_LinkCopy.GetLinkCount();
-			glm::vec3* pPoints = new glm::vec3[LinkCount];
-			(*iter).m_LinkCopy.GetChildrenPositions( pPoints, LinkCount );
+			std::vector<glm::vec3> pPoints( LinkCount );
+			(*iter).m_LinkCopy.GetChildrenPositions( pPoints.data(), LinkCount );
 
 			glm::vec3 pos = (*iter).m_LinkCopy.GetParentPosition();
 
@@ -286,6 +291,25 @@ bool LinkBrush::LinkAction::undo( )
 
 		}
 
+	}
+
+	// Teams come from the stroke's record, not from link state: first touch's old team on undo, last touch's new team on redo.
+	// setAlignment cascades to a parent's children, so repeat until every recorded object holds its recorded team.
+	for ( size_t pass = 0; pass <= childTeams.size(); ++pass )
+	{
+		bool changed = false;
+		for ( const auto& child : childTeams )
+		{
+			const EditorObject* pChild = EditorObjectMgr::instance()->getObjectAtLocation( child.pos.x, child.pos.y );
+			const int team = applyNew ? child.newTeam : child.oldTeam;
+			if ( pChild && pChild->getAlignment() != team )
+			{
+				(const_cast<EditorObject*>(pChild))->setAlignment( team );
+				changed = true;
+			}
+		}
+		if ( !changed )
+			break;
 	}
 
 	return true;
@@ -334,10 +358,49 @@ bool LinkBrush::unPaint( glm::vec3& pos, int XPos, int yPos )
 
 bool LinkBrush::LinkAction::redo()
 {
-	return undo();
+	applyNew = true;
+	const bool ok = undo();
+	applyNew = false;
+	return ok;
 }
 
-LinkBrush::LinkInfo::LinkInfo( BuildingLink* pOriginal, LinkBrush::LinkInfo::TYPE Type ) : 
+void LinkBrush::LinkAction::RecordTeams( const EditorObject* object, int depth )
+{
+	if ( !object || depth > 16 )
+		return;
+	bool known = false;
+	for ( const auto& record : childTeams )
+	{
+		if ( mc2::math::closeEnough( record.pos, object->getPosition() ) )
+		{
+			known = true;
+			break;
+		}
+	}
+	if ( !known )
+		childTeams.push_back( ChildTeam{ object->getPosition(), object->getAlignment(), object->getAlignment() } );
+
+	BuildingLink* pLink = EditorObjectMgr::instance()->getLinkWithParent( object );
+	if ( !pLink )
+		return;
+	const int count = pLink->GetLinkCount();
+	std::vector<glm::vec3> points( count );
+	pLink->GetChildrenPositions( points.data(), count );
+	for ( int i = 0; i < count; ++i )
+		RecordTeams( EditorObjectMgr::instance()->getObjectAtLocation( points[i].x, points[i].y ), depth + 1 );
+}
+
+void LinkBrush::LinkAction::RefreshNewTeams()
+{
+	for ( auto& record : childTeams )
+	{
+		const EditorObject* pObject = EditorObjectMgr::instance()->getObjectAtLocation( record.pos.x, record.pos.y );
+		if ( pObject )
+			record.newTeam = pObject->getAlignment();
+	}
+}
+
+LinkBrush::LinkInfo::LinkInfo( BuildingLink* pOriginal, LinkBrush::LinkInfo::TYPE Type ) :
 m_LinkCopy( *pOriginal )
 {
 	type = Type;

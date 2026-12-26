@@ -4,6 +4,26 @@
 
 #include"mlrheaders.hpp"
 
+namespace
+{
+	void SanitizeIndex(std::vector<unsigned short>& indices, size_t vertexCount)
+	{
+		if(vertexCount == 0)
+		{
+			indices.clear();
+			return;
+		}
+
+		for(auto& i : indices)
+		{
+			if(i >= vertexCount)
+			{
+				i = 0;
+			}
+		}
+	}
+}
+
 //#############################################################################
 //#####################    MLRIndexedPrimitiveBase    #########################
 //#############################################################################
@@ -80,6 +100,8 @@ MLRIndexedPrimitiveBase::MLRIndexedPrimitiveBase(
 		break;
 	}
 
+	SanitizeIndex(index, coords.size());
+
 	visibleIndexedVerticesKey = false;
 	visibleIndexedVertices.assign(coords.size(), 0);
 }
@@ -154,6 +176,7 @@ void
 	Verify(dataSize <= MAX_NUMBER_VERTICES);
 #endif
 	coords.assign(data, data + dataSize);
+	SanitizeIndex(index, coords.size());
 
 	if(index.size() > 0 && visibleIndexedVertices.size() != static_cast<size_t>(dataSize))
 	{
@@ -172,22 +195,26 @@ void
 	)
 {
 	Check_Object(this); 
-	Check_Pointer(index_array);
+	if(index_count > 0)
+	{
+		Check_Pointer(index_array);
+	}
 
 	if(coords.size() > 0)
 	{
 		visibleIndexedVertices.assign(coords.size(), 0);
 	}
 
-#ifdef _ARMOR
-	int len = coords.size();
-	for(int i=0;i<index_count;i++)
+	if(index_count > 0)
 	{
-		Verify(index_array[i] < len);
+		index.assign(index_array, index_array + index_count);
 	}
-#endif
+	else
+	{
+		index.clear();
+	}
 
-	index.assign(index_array, index_array + index_count);
+	SanitizeIndex(index, coords.size());
 }
 
 //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

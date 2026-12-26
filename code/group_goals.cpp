@@ -3,15 +3,7 @@
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include "group_internal.h"
 #include "mc2fmt.h"
-#include <mdspan>
 
-
-//---------------------------------------------------------------------------
-
-inline bool inMapBounds (long r, long c, long mapHeight, long mapWidth) {
-
-	return((r >= 0) && (r < mapHeight) && (c >= 0) && (c < mapWidth));
-}
 
 //---------------------------------------------------------------------------
 
@@ -106,8 +98,6 @@ char CellSpiralIncrement[JUMPMAP_CELL_DIM * JUMPMAP_CELL_DIM * 2] = {
 
 //---------------------------------------------------------------------------
 
-constexpr int GOALMAP_DIM = 61;
-
 long MoverGroup::calcMoveGoals (glm::vec3 goal, long numMovers, glm::vec3* goalList) {
 
 	if ( !numMovers ) // 07/24/HKG: crashes if no movers
@@ -119,126 +109,12 @@ long MoverGroup::calcMoveGoals (glm::vec3 goal, long numMovers, glm::vec3* goalL
 			Fatal(0, " MoverGroup.calcMoveGoals: unable to malloc goalMap ");
 	}
 
-	std::mdspan<GoalMapNode, std::dextents<std::size_t, 2>> goalView(goalMap, GOALMAP_DIM, GOALMAP_DIM);
-
 	if (!GameMap)
 		return(-1);
 
 	int goalRow = 0, goalCol = 0;
 	land->worldToCell(goal, goalRow, goalCol);
-	const int halfExtent = GOALMAP_DIM / 2;
-	const int topLeftRow = goalRow - halfExtent;
-	const int topLeftCol = goalCol - halfExtent;
-	int cellsInMap = 0;
-	for (int r = 0; r < GOALMAP_DIM; ++r)
-		for (int c = 0; c < GOALMAP_DIM; ++c) {
-			if (!inMapBounds(topLeftRow + r, topLeftCol + c, GameMap->height, GameMap->width))
-				continue;
-			cellsInMap++;
-			GoalMapNode& node = goalView[r, c];
-			node.cost = GameMap->getPassable(topLeftRow + r, topLeftCol + c) ? 100 : COST_BLOCKED;
-			node.flags = GOALFLAG_AVAILABLE + GOALFLAG_NO_NEIGHBORS;
-			node.g = 0;
-		}
-
-	//-----------------------------------------------
-	// The OPEN list of this search. A cell is on it at most once and only cells inside the map can be on it, so cellsInMap bounds it; the search stops after
-	// numMovers goals, so in practice it holds one ring of cells around the goal (about 8 per step of radius, 4 * GOALMAP_DIM covers the whole window). The list
-	// starts at the smaller figure instead of paying for the whole square on every call, and says so once if a search ever needs more.
-	mc2::OpenHeap openHeap(std::min(cellsInMap, 4 * GOALMAP_DIM));
-
-	int curRow{halfExtent};
-	int curCol{halfExtent};
-	
-	GoalMapNode* curMapNode = &goalView[curRow, curCol];
-
-	//-----------------------------------------------------------------
-	// Put the START (the goal, in this case) on the empty OPEN list...
-	PQNode initialVertex;
-	initialVertex.key = curMapNode->g;
-	initialVertex.id = curRow * GOALMAP_DIM + curCol;
-	initialVertex.row = curRow;
-	initialVertex.col = curCol;
-	openHeap.clear();
-	openHeap.insert(initialVertex);
-	curMapNode->setFlag(GOALFLAG_OPEN);
-
-	long numGoalsFound = 0;
-	while (!openHeap.isEmpty()) {
-
-		//----------------------
-		// Grab the best node...
-		PQNode bestPQNode;
-		bestPQNode = openHeap.popMin().value();
-		curRow = bestPQNode.row;
-		curCol = bestPQNode.col;
-		GoalMapNode* bestMapNode = &goalView[curRow, curCol];
-		bestMapNode->clearFlag(GOALFLAG_OPEN);
-
-		//----------------------------
-		// Now, close the best node...
-		bestMapNode->setFlag(GOALFLAG_CLOSED);
-
-		bool markNeighbors = false;
-		//------------------------------
-		// Have we found a valid goal...
-		if (bestMapNode->cost < COST_BLOCKED)
-			if (bestMapNode->flags & GOALFLAG_NO_NEIGHBORS)
-				if (bestMapNode->flags & GOALFLAG_AVAILABLE) {
-					bestMapNode->clearFlag(GOALFLAG_AVAILABLE);
-					land->cellToWorld(topLeftRow + curRow, topLeftCol + curCol, goalList[numGoalsFound++]);
-					markNeighbors = true;
-				}
-		if (numGoalsFound == numMovers)
-			break;
-
-		if (markNeighbors) {
-			static long cellShift[8][2] = {{-1, 0}, {-1, 1}, {0, 1}, {1, 1}, {1, 0}, {1, -1}, {0, -1}, {-1, -1}};
-			for (auto & cellShiftElem : cellShift) {
-				long nRow = curRow + cellShiftElem[0];
-				long nCol = curCol + cellShiftElem[1];
-				if (inMapBounds(nRow, nCol, GOALMAP_DIM, GOALMAP_DIM))
-					goalView[nRow, nCol].clearFlag(GOALFLAG_NO_NEIGHBORS);
-			}
-		}
-
-		long bestNodeG = bestMapNode->g;
-		for (long dir = 0; dir < 4; dir++) {
-			//------------------------------------------------------------
-			// First, make sure this is a legit direction to go. We do NOT
-			// move diagonally, when checking these cells...
-			//------------------------------------------------------------
-			// Now, process this direction. First, calc the cell to check,
-			// offset from the current cell...
-			static long cellShift[4][2] = {{-1, 0}, {0, 1}, {1, 0}, {0, -1}};
-			long succRow = curRow + cellShift[dir][0];
-			long succCol = curCol + cellShift[dir][1];
-			//--------------------------------
-			// If it's on the map, check it...
-			if (inMapBounds(succRow, succCol, GOALMAP_DIM, GOALMAP_DIM)) {
-				GoalMapNode* succMapNode = &goalView[succRow, succCol];
-				if (succMapNode->cost < COST_BLOCKED) {
-					long succNodeG = bestNodeG + succMapNode->cost;
-					if ((succMapNode->flags & (GOALFLAG_OPEN + GOALFLAG_CLOSED)) == 0) {
-						//-------------------------------------------------
-						// This node is neither OPEN nor CLOSED, so toss it
-						// into the OPEN list...
-						//succMapNode->parent = dirToParent;
-						succMapNode->g = succNodeG;
-						PQNode succPQNode;
-						succPQNode.key = succMapNode->g;
-						succPQNode.id = succRow * GOALMAP_DIM + succCol;
-						succPQNode.row = succRow;
-						succPQNode.col = succCol;
-						openHeap.insert(succPQNode);
-						succMapNode->setFlag(MOVEFLAG_OPEN);
-					}
-				}
-			}
-		}
-	}		
-
-	return(numGoalsFound);
+	return mc2::goal_search::calcMoveGoals(goalMap, goalRow, goalCol, numMovers, goalList, *GameMap, *land, static_cast<short>(COST_BLOCKED));
 }
 
 //---------------------------------------------------------------------------

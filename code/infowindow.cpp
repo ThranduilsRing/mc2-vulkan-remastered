@@ -324,6 +324,12 @@ void InfoWindow::init( FitIniFile& file )
 
 InfoWindow::~InfoWindow()
 {
+	if ( icon )
+	{
+		icon->detachUnit();
+		delete icon;
+		icon = nullptr;
+	}
 	skillInfos.reset();
 }
 
@@ -1229,6 +1235,8 @@ int InfoWindow::extractWeaponRows( unsigned char names[60], char disabledCount[6
 	for (long curWeapon = pUnit->numOther; curWeapon < (pUnit->numOther + pUnit->numWeapons); curWeapon++)
 	{
 			unsigned char nName = pUnit->inventory[curWeapon].masterID;
+			if ( !MasterComponent::masterList || static_cast<long>( nName ) >= MasterComponent::numComponents )
+				continue;
 			bool bFound = 0;
 			for ( int j = 0; j < i; j++ )
 			{

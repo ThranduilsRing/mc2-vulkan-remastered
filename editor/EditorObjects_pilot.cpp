@@ -358,7 +358,7 @@ void Pilot::initPilots()
 		return;
 	}
 
-	char pilotFileName[256];
+	char pilotFileName[257];
 	strcpy(pilotFileName, "");
 
 	PilotInfo* infos = s_GoodPilots;

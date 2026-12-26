@@ -1801,7 +1801,7 @@ void MissionBegin::updateScreenAdvance(LogisticsScreen* pCurScreen, bool& soakFo
 
 			
 		}
-		else if ( pCurScreen->getStatus() == LogisticsScreen::PREVIOUS )
+		else if ( pCurScreen->getStatus() == LogisticsScreen::PREVIOUS && curScreenX > 0 )
 		{
 			pCurScreen->end();
 			if (screens[curScreenX-1][curScreenY] ) 
@@ -1876,7 +1876,7 @@ void MissionBegin::updateScreenAdvance(LogisticsScreen* pCurScreen, bool& soakFo
 				bDone = true;
 			}
 		}
-		else if ( pCurScreen->getStatus() == LogisticsScreen::SKIPONEPREVIOUS )
+		else if ( pCurScreen->getStatus() == LogisticsScreen::SKIPONEPREVIOUS && curScreenX >= 2 )
 		{
 			pCurScreen->end();
 			if (screens[curScreenX-1-1][curScreenY] ) 

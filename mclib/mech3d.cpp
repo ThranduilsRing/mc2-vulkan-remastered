@@ -416,7 +416,8 @@ void Mech3DAppearance::copyFrom (MechAppearanceData *data)
 		localResult = localToWorld * shapeOrigin;
 					
  		gosFX::Effect::ExecuteInfo info(static_cast<Stuff::Time>(scenarioTime),&localResult,nullptr);
-		jumpJetEffect->Start(&info);
+		if (jumpJetEffect)
+			jumpJetEffect->Start(&info);
 	}
 
 	isHelicopter = data->isHelicopter;

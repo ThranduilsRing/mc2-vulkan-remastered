@@ -219,6 +219,7 @@ void MissionSelectionScreen::update()
 	if ( bMovie )
 		bMovie->update();
 
+	mc2::menufocus::setGroup( this, &operationScreen, hasDefsUiPage() && operationScreen.hasDefsUiPage() );
 	LogisticsScreen::update();
 	operationScreen.update();
 
@@ -255,7 +256,8 @@ void MissionSelectionScreen::update()
 
 			if ( operationScreen.buttons[i].isPressed() && i != pressedButton )
 			{
-				handleMessage( 0, operationScreen.buttons[i].getID() );
+				if ( handleMessage( 0, operationScreen.buttons[i].getID() ) )
+					break;	// setMission put the old marker back and showed why
 				oldButton = pressedButton;
 				pressedButton = i;
 				break;
@@ -317,7 +319,22 @@ void MissionSelectionScreen::begin()
 		char errorStr[256];
 		(*std::format_to_n( errorStr, sizeof(errorStr) - 1, "couldn't open file {}", mc2::fmt::safe(static_cast<const char*>(fileName)) ).out = '\0');
 		Assert( 0, 0, errorStr );
+		missionCount = 0;
+		memset( missionNames, 0, sizeof( missionNames ) );
+		pressedButton = -1;
+		for ( int i = 0; i < operationScreen.buttonCount; i++ )
+			operationScreen.buttons[i].showGUIWindow( 0 );
+		operationScreen.removeAllChildren( false );
+		operationScreen.clear();
+		updateListBox( errorStr );
+		textObjects[RP_TEXT].setText( "" );
+		setDefsElementText( "game.mission_selection.text.cbills_readout", "" );
+		if ( aButton* next = getButton( MB_MSG_NEXT ) )
+			next->disable( true );
+		return;
 	}
+	if ( aButton* next = getButton( MB_MSG_NEXT ) )
+		next->disable( false );
 	
 	operationScreen.moveTo( 0, 0 );
 	operationScreen.init( file, "Static", "Text", "Rect", "Button" );
@@ -378,10 +395,24 @@ void MissionSelectionScreen::begin()
 
 	missionCount = MAX_MISSIONS_IN_GROUP;
 	int result = LogisticsData::instance->getCurrentMissions( missionNames, missionCount );
+	if ( result != NO_ERR )
+	{
+		missionCount = 0;
+		memset( missionNames, 0, sizeof( missionNames ) );
+		pressedButton = -1;
+		for ( int i = 0; i < operationScreen.buttonCount; i++ )
+			operationScreen.buttons[i].showGUIWindow( 0 );
+		operationScreen.removeAllChildren( false );
+		operationScreen.clear();
+		updateListBox( "Too many missions in this group; at most 6 missions can be shown." );
+		textObjects[RP_TEXT].setText( "" );
+		setDefsElementText( "game.mission_selection.text.cbills_readout", "" );
+		if ( aButton* next = getButton( MB_MSG_NEXT ) )
+			next->disable( true );
+		return;
+	}
 
 	const std::string selMissionName = LogisticsData::instance->getCurrentMission();
-	gosASSERT( result == NO_ERR );
-
 	pressedButton = -1;
 	bool bPressed = 0;
     int i = 0;
@@ -396,31 +427,62 @@ void MissionSelectionScreen::begin()
 		{
 			operationScreen.buttons[i].setID( MSG_FIRST_MISSION + i );
 			operationScreen.buttons[i].setPressFX( LOG_SELECT );
-			if ( !LogisticsData::instance->getMissionAvailable( missionNames[i] ) )
+			bool selectable = LogisticsData::instance->getMissionAvailable( missionNames[i] );
+			const std::string purchaseFile = LogisticsData::instance->getMissionPurchaseFile( missionNames[i] );
+			if ( selectable && !purchaseFile.empty() )
+			{
+				FitIniFile purchase;
+				if ( NO_ERR != purchase.open( purchaseFile.c_str() ) )
+				{
+					MC2_LOG(Io, Error, "campaign: mission {} names purchase file {} which cannot be opened; the mission is refused", missionNames[i], purchaseFile);
+					selectable = false;
+				}
+			}
+			if ( !selectable )
 				operationScreen.buttons[i].disable( true );
-
-
 			else
 			{
 				operationScreen.buttons[i].disable( false );
 				if ( mc2::str::iequals( selMissionName, mc2::str::from_c( missionNames[i] ) ) )
 				{
 					operationScreen.buttons[i].press( true );
-					handleMessage( 0, MSG_FIRST_MISSION + i );
-					bPressed = 1;
-					pressedButton = i;
-
+					if ( handleMessage( 0, MSG_FIRST_MISSION + i ) == 0 )
+					{
+						bPressed = 1;
+						pressedButton = i;
+					}
+					else
+						operationScreen.buttons[i].press( false );
 				}
 				if ( !bPressed && selMissionName.empty() )
 				{
-					bPressed = 1;
-					pressedButton = i;
 					operationScreen.buttons[i].press( true );
-					handleMessage( 0, MSG_FIRST_MISSION + i );
+					if ( handleMessage( 0, MSG_FIRST_MISSION + i ) == 0 )
+					{
+						bPressed = 1;
+						pressedButton = i;
+					}
+					else
+						operationScreen.buttons[i].press( false );
 				}
 			}
 		}
 
+	}
+
+	// The current mission was refused (its marker is off): fall back to the first marker that can be selected.
+	for ( int k = 0; !bPressed && k < missionCount && k < operationScreen.buttonCount; k++ )
+	{
+		if ( !operationScreen.buttons[k].isEnabled() )
+			continue;
+		operationScreen.buttons[k].press( true );
+		if ( handleMessage( 0, MSG_FIRST_MISSION + k ) == 0 )
+		{
+			bPressed = 1;
+			pressedButton = k;
+		}
+		else
+			operationScreen.buttons[k].press( false );
 	}
 
 	for ( ; i < operationScreen.buttonCount; i++ )
@@ -440,6 +502,7 @@ void MissionSelectionScreen::begin()
 
 void MissionSelectionScreen::end()
 {
+	mc2::menufocus::setGroup( this, &operationScreen, false );
 	if ( bMovie )
 	{
 		bMovie->stop();
@@ -455,7 +518,8 @@ int MissionSelectionScreen::handleMessage( unsigned long msg, unsigned long who 
 {
 	if ( who >= MSG_FIRST_MISSION && who < MSG_FIRST_MISSION + MAX_MISSIONS_IN_GROUP )
 	{
-		setMission( who - MSG_FIRST_MISSION );
+		if ( !setMission( who - MSG_FIRST_MISSION ) )
+			return 1;
 	}
 	
 	switch( who )
@@ -510,10 +574,29 @@ int MissionSelectionScreen::handleMessage( unsigned long msg, unsigned long who 
 
 }
 
-void MissionSelectionScreen::setMission( int whichOne )
+bool MissionSelectionScreen::setMission( int whichOne )
 {
-	LogisticsData::instance->setCurrentMission( missionNames[whichOne] );
-	MC2_LOG( Ui, Info, "[MISSION_SELECT] marker={:d} mission={}", mc2::fmt::as_i32( whichOne ), mc2::fmt::safe( missionNames[whichOne] ) );
+	if ( whichOne < 0 || whichOne >= missionCount || whichOne >= MAX_MISSIONS_IN_GROUP || !missionNames[whichOne] )
+		return false;
+	const char* missionName = missionNames[whichOne];
+	if ( !LogisticsData::instance->setCurrentMission( missionName ) )
+	{
+		if ( whichOne < operationScreen.buttonCount )
+			operationScreen.buttons[whichOne].press( false );
+		if ( pressedButton >= 0 && pressedButton < operationScreen.buttonCount )
+			operationScreen.buttons[pressedButton].press( true );
+		const std::string purchaseFile = LogisticsData::instance->getMissionPurchaseFile( missionName );
+		const std::string message = purchaseFile.empty()
+			? std::format( "Couldn't open mission {}", mc2::fmt::safe( missionName ) )
+			: std::format( "Couldn't open {}", purchaseFile );
+		setDefsElementText( "game.mission_selection.runtime_text.current_mission_name", "" );
+		setDefsElementText( "game.mission_selection.runtime_text.current_mission_blurb", message.c_str() );
+		if ( operationScreen.textCount > 0 )
+			operationScreen.textObjects[0].setText( message );
+		operationScreen.setDefsElementText( operationPageKey() + ".text.text", message );
+		return false;
+	}
+	MC2_LOG( Ui, Info, "[MISSION_SELECT] marker={:d} mission={}", mc2::fmt::as_i32( whichOne ), mc2::fmt::safe( missionName ) );
 
 	char text[64];
 	(*std::format_to_n( text, sizeof(text) - 1, "{:d} ", mc2::fmt::as_i32(LogisticsData::instance->getCBills()) ).out = '\0');
@@ -522,6 +605,7 @@ void MissionSelectionScreen::setMission( int whichOne )
 
 
 	updateListBox();
+	return true;
 
 }
 
@@ -547,7 +631,7 @@ static std::string formatMissionBlurb( std::string text )
 	return out;
 }
 
-void MissionSelectionScreen::updateListBox()
+void MissionSelectionScreen::updateListBox( const char* message )
 {
 	missionDescriptionListBox.removeAllItems( true );
 
@@ -556,12 +640,19 @@ void MissionSelectionScreen::updateListBox()
 
 	// Pure-ImGui path: route name + description into the converter's pre-generated
 	// runtime_text defs elements (runtimeTextBinding = mission.selection.descriptionList).
-	const std::string mn = LogisticsData::instance->getCurrentMissionFriendlyName();
-	std::string md = formatMissionBlurb( LogisticsData::instance->getCurrentMissionDescription() );
-	// Tier/estimate text is developer-only (owner 12-18): shown just under MC2_DEV_SHELL.
-	if ( mc2::gate::get<"MC2_DEV_SHELL">() )
-	if ( const std::string tier = missionTierLabel( LogisticsData::instance->getCurrentMission() ); !tier.empty() )
-		md = tier + "\n" + md;
+	std::string mn;
+	std::string md;
+	if ( message )
+		md = message;
+	else
+	{
+		mn = LogisticsData::instance->getCurrentMissionFriendlyName();
+		md = formatMissionBlurb( LogisticsData::instance->getCurrentMissionDescription() );
+		// Tier/estimate text is developer-only (owner 12-18): shown just under MC2_DEV_SHELL.
+		if ( mc2::gate::get<"MC2_DEV_SHELL">() )
+		if ( const std::string tier = missionTierLabel( LogisticsData::instance->getCurrentMission() ); !tier.empty() )
+			md = tier + "\n" + md;
+	}
 	setDefsElementText( "game.mission_selection.runtime_text.current_mission_name", mn.c_str() );
 	setDefsElementText( "game.mission_selection.runtime_text.current_mission_blurb", md.c_str() );
 

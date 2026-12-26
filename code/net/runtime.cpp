@@ -1,4 +1,5 @@
 #include "runtime.h"
+#include "internet_match.h"
 #include "../../mclib/content_error.h"
 #include "user_paths.h"
 #ifndef MC2_NET_RUNTIME_TESTS
@@ -25,6 +26,7 @@
 #include <utility>
 #include "../Gates/preferences_values.h"
 #include "../Gates/render_options.h"
+#include "Gates/own/MC2_MP_STUN.h"
 #ifdef MC2_NET_RUNTIME_TESTS
 #include "doctest.h"
 #include "Platform/Process.hpp"
@@ -116,12 +118,14 @@ Identity missionIdentity, lobbyIdentity;
 bool missionHandshakePending = false, fromLobby = false;
 MissionOrigin origin = MissionOrigin::None;
 bool missionRunning = false, coopOpen = false;
+void (*lobbyStartHook)() = nullptr;
 bool matchDataMounted = false;
 std::vector<save::Bytes> lobbyPending;
 std::vector<vfs::Entry> lobbyEntries;
 SimFiles lobbyFiles;
 std::size_t lobbyReadIndex = 0, lobbyReadBytes = 0;
 bool lobbyReading = false;
+bool lobbyMeeting = false;   // internet play: the socket is bound by openForMeeting and nobody is connected to yet
 std::chrono::steady_clock::time_point lobbyBegan;
 std::unique_ptr<Lockstep> gate;
 std::vector<sim::ObjectRef> roster;
@@ -287,10 +291,13 @@ void clearMatchData() {
     matchDataMounted = false;
     vfs::clearMatchData();
 }
-void useMatchData(Session& transport, Identity& identity) {
+// False when the data is not ready any more (a visitor left after the transfer): nothing was mounted, wait for the next.
+bool useMatchData(Session& transport, Identity& identity) {
 #ifndef MC2_NET_RUNTIME_TESTS
     // The host content hash was authenticated by the transfer's final manifest.
-    identity.content = transport.mountMatchData();
+    const auto content = transport.tryMountMatchData();
+    if (!content) return false;
+    identity.content = *content;
     const auto phong = cpuPhongRetire(identity);
     identity.components = {{"simulation-data", identity.content}};
     if (phong) setCpuPhongRetire(identity, *phong);
@@ -299,6 +306,7 @@ void useMatchData(Session& transport, Identity& identity) {
     (void)transport; (void)identity;
     if (testMountThrows) throw std::runtime_error(testHookText);
 #endif
+    return true;
 }
 // A --host/--join run has no lobby window: the refusal goes to the log and the trace, once each.
 std::uint32_t refusalsReported = 0;
@@ -525,6 +533,7 @@ void redirectLogs() {
 bool active() { return enabled; }
 MissionOrigin missionOrigin() { return origin; }
 bool& lobbyVisible() { return coopOpen; }
+void onLobbyStart(void (*hook)()) { lobbyStartHook = hook; }
 void endMission() {
     restoreSettings();
     // takeLobbyStart precedes destruction of the empty front-end Mission object.
@@ -566,6 +575,7 @@ void endMission() {
 }
 void closeLobby() {
     lobbyReading = false;
+    lobbyMeeting = false;
     lobbyEntries.clear(); lobbyFiles.clear();
     lobbyReadIndex = lobbyReadBytes = 0;
     clearMatchData();
@@ -622,6 +632,64 @@ void openLobby(bool host, std::string_view address, std::string_view mission) {
         restoreUserDirectory();
     }
 }
+namespace {
+// MC2_MP_STUN=loopback: two copies on one PC meet on 127.0.0.1 with no STUN server and no router; else MC2_MP_STUN="host:port,host:port"
+// replaces the two built-in STUN servers.
+std::string internetStunSetting() {
+#ifdef MC2_NET_RUNTIME_TESTS
+    return {};   // the unit build has no gate table
+#else
+    return gate::str<"MC2_MP_STUN">();
+#endif
+}
+bool internetLoopback() {
+    return internetStunSetting() == "loopback";
+}
+std::vector<std::string> internetStunServers() {
+    std::vector<std::string> servers;
+    const std::string value = internetStunSetting();
+    if (value.empty() || internetLoopback()) return servers;
+    std::string_view text(value);
+    while (!text.empty() && servers.size() < 3) {
+        const auto comma = text.find(',');
+        servers.emplace_back(text.substr(0, comma));
+        text = comma == text.npos ? std::string_view{} : text.substr(comma + 1);
+    }
+    return servers.size() == 2 ? servers : std::vector<std::string>{};
+}
+class SessionNat final : public InternetNat {
+public:
+    bool ready() override { return lobbyTransport && lobby.opened && lobby.error.empty(); }
+    std::uint16_t localPort() override { return lobbyTransport ? lobbyTransport->boundPort() : 0; }
+    bool peerPresent() override { return lobbyTransport && !lobbyTransport->transportClosed(); }
+    void natStart() override {
+        if (lobbyTransport && !internetLoopback()) lobbyTransport->natStart(internetStunServers(), true);
+    }
+    Session::NatReport natReport() override {
+        if (internetLoopback()) {
+            Session::NatReport report;
+            report.stunDone = true;
+            report.publicEndpoint = "127.0.0.1:" + std::to_string(localPort());
+            return report;
+        }
+        return lobbyTransport ? lobbyTransport->natReport() : Session::NatReport{};
+    }
+    void meet(std::uint64_t number, std::vector<std::string> partner) override {
+        if (lobbyTransport) lobbyTransport->meet(number, std::move(partner));
+    }
+    Session::MeetingReport meetingReport() override { return lobbyTransport ? lobbyTransport->meetingReport() : Session::MeetingReport{}; }
+    void natCancel() override { if (lobbyTransport) lobbyTransport->natCancel(); }
+};
+}
+InternetNat& internetNat() {
+    static SessionNat nat;
+    return nat;
+}
+void openMeetingLobby(bool host, std::string_view mission) {
+    openLobby(host, internetLoopback() ? "127.0.0.1:0" : "0.0.0.0:0", mission);
+    lobbyMeeting = true;   // after openLobby, whose closeLobby clears it
+}
+std::string internetBuildText() { return digestText(executableHash()).substr(0, 16); }
 // Reads the next lobby files in manifest order: at least 8, then more while the time budget lasts.
 void readLobbyBatch(std::chrono::milliseconds budget) {
     const auto began = std::chrono::steady_clock::now();
@@ -647,7 +715,8 @@ void pumpLobby() {
                 lobbyIdentity.content = simDataHash(lobbyFiles);
                 lobbyTransport = std::make_unique<Session>();
                 lobbyTransport->useProtocol(protocolNumber);
-                lobbyTransport->open(lobby.hosting, endpoint, lobbyIdentity, std::move(lobbyFiles), matchCacheBase());
+                if (lobbyMeeting) lobbyTransport->openForMeeting(lobby.hosting, endpoint, lobbyIdentity, std::move(lobbyFiles), matchCacheBase());
+                else lobbyTransport->open(lobby.hosting, endpoint, lobbyIdentity, std::move(lobbyFiles), matchCacheBase());
                 lobby.opened = true;
                 lobbyReading = false;
                 lobbyEntries.clear();
@@ -706,6 +775,7 @@ void lobbyStart() {
 }
 std::string takeLobbyStart() {
     if (!lobby.started || !lobbyTransport || !lobby.error.empty()) return {};
+    if (lobbyMeeting) lobbyTransport->natCancel(true);   // the match has started: no more STUN or meeting packets; the router mapping stays until the session ends
     session = std::move(lobbyTransport);
     session->missionLoading(true);
     hosting = lobby.hosting;
@@ -714,6 +784,7 @@ std::string takeLobbyStart() {
     coopOpen = false;
     auto mission = std::move(lobby.mission);
     lobby = {};
+    if (lobbyStartHook) lobbyStartHook();
     return mission;
 }
 int exitStatus() { return status; }
@@ -826,16 +897,18 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
         session->missionLoading(true);
         trace << "LISTENING\n" << std::flush;
 #ifndef MC2_NET_RUNTIME_TESTS
-        while (!session->dataReady()) {
-            graphics::pump_loading_events();
-            reportRefusal();
-            if (!session->error().empty()) { reportRefusal(); fail(session->error()); }
-            if (std::chrono::steady_clock::now() - began >= std::chrono::seconds(600))
-                fail("simulation data sync timeout (600 seconds)");
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        for (bool mounted = false; !mounted;) {
+            while (!session->dataReady()) {
+                graphics::pump_loading_events();
+                reportRefusal();
+                if (!session->error().empty()) { reportRefusal(); fail(session->error()); }
+                if (std::chrono::steady_clock::now() - began >= std::chrono::seconds(600))
+                    fail("simulation data sync timeout (600 seconds)");
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+            try { mounted = useMatchData(*session, identity); }   // false: the visitor left meanwhile, wait for the next
+            catch (const std::exception& error) { fail(error.what()); }   // a changed match cache stops the match like open() above
         }
-        try { useMatchData(*session, identity); }
-        catch (const std::exception& error) { fail(error.what()); }   // a changed match cache stops the match like open() above
         trace << "SIM_DATA verified=" << digestText(identity.content) << '\n' << std::flush;
         applyMatchSettings(identity, *session);
         trace << "SETTINGS difficulty=" << matchDifficulty << " unlimited_ammo=" << matchUnlimitedAmmo << '\n' << std::flush;

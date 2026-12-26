@@ -82,6 +82,42 @@ TEST_CASE("campaign init: a MissionCount beyond the cap is rejected") {
     CHECK(info.groupCount == 0);
 }
 
+TEST_CASE("campaign missions: a hidden seventh mission is allowed; seven visible missions are refused by the list") {
+    std::string oldMissionPath = missionPath;
+    missionPath[0] = 0;
+    for (int i = 0; i < 7; ++i) {
+        const std::string stem = "lmi_seven_" + std::to_string(i);
+        writePak(stem);
+        writeFit(stem.c_str(), "[MissionSettings]\r\nst MissionName = \"m\"\r\nst Blurb2 = \"b\"\r\nl Pad = 0\r\nFITend\r\n");
+    }
+    const auto campaign = [](bool hideLast) {
+        std::string text = "[Campaign]\r\nst CampaignName = \"x\"\r\nl GroupCount = 1\r\nl CBills = 0\r\n[Group0]\r\nl MissionCount = 7\r\nl Tune = 0\r\n";
+        for (int i = 0; i < 7; ++i) {
+            text += "[Group0Mission" + std::to_string(i) + "]\r\nst FileName = \"lmi_seven_" + std::to_string(i) + "\"\r\n";
+            if (hideLast && i == 6) text += "b Hidden = TRUE\r\n";
+            text += "l Pad = 0\r\n";
+        }
+        return text;
+    };
+    LogisticsMissionInfo hidden;
+    CHECK(initFrom(hidden, "lmi_guard_hidden7", campaign(true).c_str()));
+    const char* names[8] = {};
+    int count = 8;
+    CHECK(hidden.getCurrentMissions(names, count) == 0);
+    CHECK(count == 6);
+    LogisticsMissionInfo visible;
+    CHECK(initFrom(visible, "lmi_guard_visible7", campaign(false).c_str()));
+    count = 8;
+    CHECK(visible.getCurrentMissions(names, count) != 0);
+    CHECK(count == 7);
+    for (int i = 0; i < 7; ++i) {
+        const std::string stem = "lmi_seven_" + std::to_string(i);
+        std::remove((stem + ".fit").c_str());
+        std::remove((stem + ".pak").c_str());
+    }
+    std::snprintf(missionPath, 80, "%s", oldMissionPath.c_str());
+}
+
 TEST_CASE("campaign accessors with no groups answer empty") {
     LogisticsMissionInfo info;
     const char* names[4];
@@ -99,6 +135,48 @@ TEST_CASE("campaign accessors with no groups answer empty") {
     CHECK(info.getAvailableMissions(names, count) == 0);
     CHECK(info.getCurrentPurchaseFile().empty());
     CHECK_FALSE(info.setNextMission("m0101").has_value());
+}
+
+TEST_CASE("campaign mission: a missing named purchase file refuses selection before anything changes") {
+    std::string oldMissionPath = missionPath;
+    missionPath[0] = 0;
+    writePak("lmi_nobuy");
+    writeFit("lmi_nobuy", "[MissionSettings]\r\nst MissionName = \"m\"\r\nst Blurb2 = \"b\"\r\nl Pad = 0\r\nFITend\r\n");
+    LogisticsMissionInfo info;
+    const char* campaign = "[Campaign]\r\nst CampaignName = \"x\"\r\nl GroupCount = 1\r\nl CBills = 500\r\n[Group0]\r\nl MissionCount = 1\r\nl Tune = 0\r\n"
+                           "[Group0Mission0]\r\nst FileName = \"lmi_nobuy\"\r\nst PurchaseFile = \"lmi_missing\"\r\nl Pad = 0\r\n";
+    REQUIRE(initFrom(info, "lmi_guard_nobuy", campaign));
+    CHECK(info.getMissionPurchaseFile("lmi_nobuy") == "lmi_missing.fit");
+    CHECK_FALSE(info.setNextMission("lmi_nobuy").has_value());
+    CHECK(info.currentMission == -1);
+    CHECK(info.CBills == 500);
+    std::remove("lmi_nobuy.fit");
+    std::remove("lmi_nobuy.pak");
+    std::snprintf(missionPath, 80, "%s", oldMissionPath.c_str());
+}
+
+TEST_CASE("campaign load: a saved mission with a missing purchase file falls back to the next open mission") {
+    std::string oldMissionPath = missionPath;
+    missionPath[0] = 0;
+    for (const auto& [stem, pay] : {std::pair<const char*, const char*>{"lmi_bad", "350000"}, {"lmi_good", "100000"}}) {
+        writePak(stem);
+        writeFit(stem, (std::string("[MissionSettings]\r\nst MissionName = \"m\"\r\nst Blurb2 = \"b\"\r\nl AdditionalCBills = ") + pay + "\r\nl Pad = 0\r\nFITend\r\n").c_str());
+    }
+    const char* campaign = "[Campaign]\r\nst CampaignName = \"x\"\r\nl GroupCount = 1\r\nl CBills = 500\r\n[Group0]\r\nl NumberToComplete = 1\r\nl MissionCount = 2\r\nl Tune = 0\r\n"
+                           "[Group0Mission0]\r\nst FileName = \"lmi_bad\"\r\nst PurchaseFile = \"lmi_missing\"\r\nl Pad = 0\r\n"
+                           "[Group0Mission1]\r\nst FileName = \"lmi_good\"\r\nl Pad = 0\r\n";
+    writeFit("lmi_load_camp", campaign);
+    writeFit("lmi_load_save", "[General]\r\nst CampaignFile = \"lmi_load_camp.fit\"\r\nl CBills = 400000\r\nl Group = 0\r\nl CompletedMissions = 0\r\nst MissionFileName = \"lmi_bad\"\r\nl Pad = 0\r\nFITend\r\n");
+    FitIniFile save;
+    REQUIRE(save.open("lmi_load_save.fit") == NO_ERR);
+    LogisticsMissionInfo info;
+    CHECK(info.load(save).has_value());
+    CHECK(info.getCurrentMission() == "lmi_good");
+    CHECK(info.getCBills() == 150000);   // 400000 saved, minus the refused mission's 350000, plus the chosen one's 100000
+    save.close();
+    for (const char* f : {"lmi_bad.fit", "lmi_good.fit", "lmi_bad.pak", "lmi_good.pak", "lmi_load_camp.fit", "lmi_load_save.fit"})
+        std::remove(f);
+    std::snprintf(missionPath, 80, "%s", oldMissionPath.c_str());
 }
 
 TEST_CASE("campaign results use the completed mission's salvage and pilot review settings") {
@@ -161,6 +239,7 @@ struct HomeCampaign {
             writePak(map), writeFit(map,"[MissionSettings]\r\nst MissionName = \"map\"\r\nst Blurb2 = \"go\"\r\nl ResourcePoints = 1200\r\n"
                           "l AdditionalCBills = 350000\r\nf DropWeightLimit = 180\r\nl Pad = 0\r\nFITend\r\n");
         writeFit("PurBonus08", "[Bonus]\r\nl Count = 0\r\nFITend\r\n");
+        writeFit("purchase", "[Components]\r\n[Mechs]\r\n[Pilots]\r\nFITend\r\n");
         FitIniFile file;
         REQUIRE(file.open("mc2career.fit") == NO_ERR);
         REQUIRE(info.init(file).has_value());
@@ -168,7 +247,7 @@ struct HomeCampaign {
     }
     ~HomeCampaign() {
         std::snprintf(missionPath, 80, "%s", oldMissionPath.c_str());
-        for (const char* f : {"mc2career.fit", "e3demo.fit", "tut_01.fit", "hc_a.fit", "hc_b.fit", "mc2_08.fit", "PurBonus08.fit", "hc_save.fit",
+        for (const char* f : {"mc2career.fit", "e3demo.fit", "tut_01.fit", "hc_a.fit", "hc_b.fit", "mc2_08.fit", "PurBonus08.fit", "purchase.fit", "hc_save.fit",
                               "e3demo.pak", "tut_01.pak", "hc_a.pak", "hc_b.pak", "mc2_08.pak"}) std::remove(f);
     }
     void buyDropWeight() {

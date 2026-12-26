@@ -91,7 +91,13 @@ void LogisticsData::init()
 		if ( count < 1 )
 			MC2_LOG(Io, Error, "campaign: the default campaign lists no available mission, no current mission is set");
 		else
-			setCurrentMission( missionNames[0] );
+		{
+			bool selected = false;
+			for ( int i = 0; i < count && i < 32 && !selected; ++i )
+				selected = static_cast<bool>( setCurrentMission( missionNames[i] ) );
+			if ( !selected )
+				MC2_LOG(Io, Error, "campaign: the default campaign lists no selectable mission, no current mission is set");
+		}
 	}
 	LOG_INIT_TIME("after_setCurrentMission_updateAvailability");
 
@@ -129,8 +135,14 @@ void LogisticsData::initPhaseA()
 		if ( count < 1 )
 			MC2_LOG(Io, Error, "campaign: the default campaign lists no available mission, no current mission is set");
 		else
-			// setCurrentMission skips updateAvailability while !m_phaseBComplete
-			setCurrentMission( missionNames[0] );
+		{
+			bool selected = false;
+			for ( int i = 0; i < count && i < 32 && !selected; ++i )
+				// setCurrentMission skips updateAvailability while !m_phaseBComplete
+				selected = static_cast<bool>( setCurrentMission( missionNames[i] ) );
+			if ( !selected )
+				MC2_LOG(Io, Error, "campaign: the default campaign lists no selectable mission, no current mission is set");
+		}
 	}
 
 	m_phaseAComplete = true;
@@ -220,7 +232,7 @@ mc2::prewarm::Sequence LogisticsData::loadComponents()
 
 	componentFile.close();
 	
-	BYTE line[1024];
+	BYTE line[1025];
 	char* pLine = reinterpret_cast<char*>(line);
 
 	// skip the first line
@@ -887,7 +899,12 @@ int LogisticsData::getCurrentMissions( const char** missionNames, long& count )
 
 	numberOfEm = count;
 
-	missionInfo->getCurrentMissions( missionNames, numberOfEm );
+	const long result = missionInfo->getCurrentMissions( missionNames, numberOfEm );
+	if ( result != 0 )
+	{
+		count = 0;
+		return static_cast<int>( result );
+	}
 	count= numberOfEm;
 	
 	return 0;

@@ -322,13 +322,13 @@ struct CloseLosingRelay {
         }
     }
 };
-constexpr std::string_view olderHost = "The two players have different versions of the game (this PC: 12, other PC: 11). Install the same version on both PCs.";
+constexpr std::string_view olderHost = "The two players have different versions of the game (this PC: 13, other PC: 12). Install the same version on both PCs.";
 }
 
 TEST_CASE("net 963 a guest that a host refuses for its version names both numbers; close codes do not") {
-    REQUIRE(net::protocolVersion == 12);
+    REQUIRE(net::protocolVersion == 13);
     struct Row { unsigned code; std::string_view text; bool refusal; };
-    for (const Row row : {Row{11, olderHost, true}, Row{0, "MP peer disconnected", false}, Row{1, "MP peer disconnected", false},
+    for (const Row row : {Row{12, olderHost, true}, Row{0, "MP peer disconnected", false}, Row{1, "MP peer disconnected", false},
              Row{7, "MP peer disconnected", false}, Row{net::protocolVersion, "MP peer disconnected", false}}) {
         CAPTURE(row.code);
         RawHost host(23481);
@@ -361,12 +361,12 @@ TEST_CASE("net 963 the host says which visitor it refused, keeps listening and f
     host.open(true, loopbackEndpoint(23483), identity);
     CHECK_FALSE(host.lastRefusal());
     unsigned closedWith = 0;
-    visitUntilClosed(23483, 11, closedWith);
+    visitUntilClosed(23483, 12, closedWith);
     CHECK(closedWith == net::protocolVersion);
     REQUIRE(host.lastRefusal());
     CHECK(host.lastRefusal()->text == "A player tried to join. " + std::string(olderHost));
     CHECK(host.lastRefusal()->count == 1);
-    visitUntilClosed(23483, 11, closedWith);
+    visitUntilClosed(23483, 12, closedWith);
     REQUIRE(until([&] { return host.lastRefusal()->count == 2; }, [] {}));   // the same visitor again is a second refusal
     auto otherBuild = identity; otherBuild.executable[0] ^= 1;
     auto otherOption = identity; net::setCpuPhongRetire(otherOption, false);
@@ -374,8 +374,8 @@ TEST_CASE("net 963 the host says which visitor it refused, keeps listening and f
     struct Row { net::Identity identity; std::string_view host, guest, raw; };
     unsigned count = 2;
     for (const auto& row : {
-             Row{otherBuild, "A player tried to join. The two players have different versions of the game (both have number 12, but not the same build). Install the same version on both PCs.",
-                 "The two players have different versions of the game (both have number 12, but not the same build). Install the same version on both PCs.",
+             Row{otherBuild, "A player tried to join. The two players have different versions of the game (both have number 13, but not the same build). Install the same version on both PCs.",
+                 "The two players have different versions of the game (both have number 13, but not the same build). Install the same version on both PCs.",
                  "simulation code version mismatch; install a compatible simulation build"},
              Row{otherOption, "A player tried to join. CpuPhongRetire is TRUE on this PC and FALSE on the other PC. Set the same value in options.cfg on both PCs, then restart the game.",
                  "CpuPhongRetire is FALSE on this PC and TRUE on the other PC. Set the same value in options.cfg on both PCs, then restart the game.",
@@ -426,11 +426,11 @@ TEST_CASE("net 963 the refusal reaches the guest although its first datagram is 
     host.open(true, loopbackEndpoint(23484), identity);
     CloseLosingRelay relay(23484, 23485);
     net::Session guest;
-    guest.useProtocol(11);
+    guest.useProtocol(12);
     guest.open(false, loopbackEndpoint(23485), identity);
     REQUIRE(until([&] { return !guest.error().empty(); }, [&] { relay.step(); }, 5000));
     CHECK(relay.lost == 1);
-    CHECK(guest.error() == "The two players have different versions of the game (this PC: 11, other PC: 12). Install the same version on both PCs.");
+    CHECK(guest.error() == "The two players have different versions of the game (this PC: 12, other PC: 13). Install the same version on both PCs.");
     REQUIRE(host.lastRefusal());
     CHECK(host.lastRefusal()->text == "A player tried to join. " + std::string(olderHost));
     CHECK(host.error().empty());
@@ -452,6 +452,51 @@ TEST_CASE("net 1275 a silent visitor loses the place, the next real visitor join
     }, 3000));
     net::Session guest;
     guest.open(false, loopbackEndpoint(23495), identity);
+    CHECK(until([&] { return host.connected() && guest.connected(); }, [&] { host.pump(); guest.pump(); }));
+    CHECK(host.error().empty());
+}
+
+TEST_CASE("net 1321 a visitor that leaves after the file transfer does not close the host lobby, the next one gets the files") {
+    net::Identity a{net::simCodeHash(), {}, "mc2_01", 12345};
+    a.syncData = true;
+    const net::SimFiles source{{"data/objects/compbas.csv", save::Bytes(64 * 1024, 42)}};
+    a.content = net::simDataHash(source);
+    net::Session host({15000, 30000, 3000, 10000});
+    host.open(true, loopbackEndpoint(23497), a, source);
+    CHECK_FALSE(host.tryMountMatchData());   // no visitor yet: nothing to mount, and no throw
+    {
+        net::Session quitter({15000, 30000, 80});
+        quitter.open(false, loopbackEndpoint(23497), a, {{"data/objects/compbas.csv", {9}}});
+        REQUIRE(until([&] { return host.dataReady() && quitter.dataReady(); }, [&] { host.pump(); quitter.pump(); }, 10000));
+        CHECK(quitter.matchFiles() == source);
+        CHECK(host.tryMountMatchData());   // as the game does at once: it moves the files out of the transfer
+    }
+    until([&] { return false; }, [&] { host.pump(); }, 200);
+    CHECK_FALSE(host.tryMountMatchData());   // the visitor left: not ready again, decided under the mount's own lock
+    vfs::clearMatchData();
+    CHECK(host.error().empty());
+    net::Session guest;
+    guest.open(false, loopbackEndpoint(23497), a, {{"data/objects/compbas.csv", {9}}});
+    REQUIRE(until([&] { return guest.dataReady(); }, [&] { host.pump(); guest.pump(); }, 10000));
+    CHECK(guest.matchFiles() == source);
+    CHECK(host.error().empty());
+}
+
+TEST_CASE("net 1321 a visitor that breaks off at hello or in the setup does not close the host lobby") {
+    const net::Identity identity{{}, {}, "mc2_01", 7};
+    net::Session host({15000, 30000, 3000, 10000});
+    host.open(true, loopbackEndpoint(23496), identity);
+    for (const unsigned waitMs : {0u, 15u, 60u}) {
+        {
+            net::Session quitter({15000, 30000, 80});
+            quitter.open(false, loopbackEndpoint(23496), identity);
+            until([&] { return false; }, [&] { host.pump(); quitter.pump(); }, waitMs);
+        }
+        until([&] { return false; }, [&] { host.pump(); }, 200);
+        CHECK(host.error().empty());
+    }
+    net::Session guest;
+    guest.open(false, loopbackEndpoint(23496), identity);
     CHECK(until([&] { return host.connected() && guest.connected(); }, [&] { host.pump(); guest.pump(); }));
     CHECK(host.error().empty());
 }
@@ -544,7 +589,7 @@ TEST_CASE("net session handshake accepts only identical protocol/executable/cont
 }
 
 TEST_CASE("net session rejects changed heat profile content without data sync") {
-    CHECK(net::protocolVersion == 12);
+    CHECK(net::protocolVersion == 13);
     net::Identity local, remote;
     local.mission = "mc2_01";
     const save::Bytes heatFit{1, 20, 60, 0};

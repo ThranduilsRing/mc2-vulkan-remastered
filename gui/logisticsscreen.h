@@ -122,6 +122,8 @@ class LogisticsScreen : public aObject
 	// Forward list data into the defsUiPage for screens that embed a GuiList
 	// inside their main FIT.  No-ops when hasDefsUiPage() is false.
 	bool setDefsListItems(const std::string& key, const std::vector<std::string>& items);
+	bool setDefsListKeyboard(const std::string& key, bool arrowKeys, bool keepScroll);
+	bool setDefsListSkippedRows(const std::string& key, const std::vector<unsigned char>& skipped);
 	// wrap text exactly as one row of the defs GuiList would at
 	// the current display scale (see UiDefs::GameOSPage::wrapListItemText).
 	bool wrapDefsListText(const std::string& key, const std::string& text,

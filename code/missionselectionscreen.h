@@ -53,11 +53,11 @@ private:
 	const char*			missionNames[MAX_MISSIONS_IN_GROUP];
 	long				missionCount;
 
-	void				setMission( int whichOne );
+	bool				setMission( int whichOne );
 
 	aListBox			missionDescriptionListBox;
 
-	void				updateListBox();
+	void				updateListBox( const char* message = nullptr );
 
 	long				pressedButton;
 

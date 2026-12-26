@@ -22,6 +22,17 @@ const std::string& LogisticsMissionInfo::getCurrentPurchaseFile() const
 	return pGroup->mission(currentMission)->purchaseFileName;
 }
 
+std::string LogisticsMissionInfo::getMissionPurchaseFile( mc2::czstring missionName ) const
+{
+	if ( !groups || currentStage < 0 || currentStage >= groupCount || !missionName )
+		return {};
+	const std::string wanted = mc2::str::from_c( missionName );
+	for ( const auto& info : groups[currentStage].infos )
+		if ( mc2::str::iequals( info->fileName, wanted ) )
+			return info->purchaseFileNamed ? info->purchaseFileName : std::string();
+	return {};
+}
+
 std::vector<std::string> LogisticsMissionInfo::purchaseFilesOf( long stage ) const
 {
 	std::vector<std::string> out;

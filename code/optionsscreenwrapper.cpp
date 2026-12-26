@@ -27,10 +27,9 @@ OptionsScreenWrapper::~OptionsScreenWrapper()
 
 void OptionsScreenWrapper::begin()
 {
-	isActive = true;
 	if (!pOptionsScreen)
 	{
-		pOptionsScreen = std::make_unique<OptionsXScreen>();
+		auto screen = std::make_unique<OptionsXScreen>();
 		char path[256];
 		strcpy( path, artPath );
 		strcat( path, "mcl_options.fit" );
@@ -41,10 +40,17 @@ void OptionsScreenWrapper::begin()
 			char error[256];
 			mc2::fmt::to_buf(error, "couldn't open file {}", mc2::fmt::safe(path));
 			Assert( 0, 0, error );
+			isActive = false;
 			return;
 		}
-		pOptionsScreen->init( &file );
+		if (!screen->init( &file ))
+		{
+			isActive = false;
+			return;
+		}
+		pOptionsScreen = std::move( screen );
 	}
+	isActive = true;
 }
 
 void OptionsScreenWrapper::init()
