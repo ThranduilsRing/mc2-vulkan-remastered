@@ -125,10 +125,8 @@ void Camera::updateGoalPosition (glm::vec3 &pos)
 	{
 		glm::vec3 posDiff;
 		posDiff = goalPosition - pos;
-		//sebi
-		//posDiff /= goalPosTime;
-		//posDiff *= frameLength;
-		posDiff *= frameLength / goalPosTime;
+		const float scale = frameLength / goalPosTime;
+		posDiff *= scale;
 		goalPosTime -= frameLength;
 
 		if (goalPosTime < 0.0f)

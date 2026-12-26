@@ -35,4 +35,4 @@ long _filelength(int fd) {
     return buf.st_size;
 }
 
-#endif // PLATFORM_WINDOWS
+#endif

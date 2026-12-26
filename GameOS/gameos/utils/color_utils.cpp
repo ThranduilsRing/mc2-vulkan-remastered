@@ -7,8 +7,8 @@ uint32_t vec4_to_uint32(const vec4& v) {
     uint32_t z = static_cast<uint32_t>(clamp(v.z, 0.0f, 1.0f) * 255.0f);
     uint32_t w = static_cast<uint32_t>(clamp(v.w, 0.0f, 1.0f) * 255.0f);
 
-    uint32_t res = x | (y<<8) | (z<<16) | (w<<24);
-    return res;
+    uint32_t result = (w << 24) | (z << 16) | (y << 8) | x;
+    return result;
 }
 
 vec4 uint32_to_vec4(uint32_t v) {
@@ -18,5 +18,5 @@ vec4 uint32_to_vec4(uint32_t v) {
 	float z = static_cast<float>((v>>16) & 0xff);
 	float w = static_cast<float>((v>>24) & 0xff);
 
-	return (1.0f / 255.0f) * vec4(x, y, z, w);
+	return vec4(x * (1.0f / 255.0f), y * (1.0f / 255.0f), z * (1.0f / 255.0f), w * (1.0f / 255.0f));
 }

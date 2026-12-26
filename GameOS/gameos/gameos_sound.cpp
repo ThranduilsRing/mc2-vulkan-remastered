@@ -519,9 +519,9 @@ void __stdcall gosAudio_SetChannelSlider(int channel, enum gosAudio_Properties p
         const MIX_StereoGains gains{sides.left, sides.right};
         MIX_SetTrackStereo(track, &gains);
     } else if (prop == gosAudio_Frequency) {
-        PAUSE(("Cannot change frequency on a specific channel\n"));
+        PAUSE(("Frequency changes are not available for an individual channel.\n"));
     } else {
-        PAUSE(("Slider not supported yet\n"));
+        PAUSE(("Support for this channel slider property is pending.\n"));
     }
 }
 
@@ -539,9 +539,9 @@ void __stdcall gosAudio_GetChannelSlider(int channel, enum gosAudio_Properties p
     } else if (prop == gosAudio_Panning) {
         *v1 = slot->fPanning;   // -1 ... +1
     } else if (prop == gosAudio_Frequency) {
-        PAUSE(("Cannot change frequency on a specific channel\n"));
+        PAUSE(("An individual channel's frequency cannot be changed.\n"));
     } else {
-        PAUSE(("Slider not supported yet\n"));
+        PAUSE(("This channel slider is unsupported; support is pending.\n"));
     }
 }
 

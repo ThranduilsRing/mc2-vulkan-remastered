@@ -45,7 +45,7 @@ void frameThrottleLogicEvents() {
         }
         if (windowInvisible) {
             ZoneScopedN("Frame.BackgroundThrottle");
-            timing::sleep(10 * 1000000);
+            timing::sleep(10000000);
         }
 
 #ifdef MC2_IMGUI

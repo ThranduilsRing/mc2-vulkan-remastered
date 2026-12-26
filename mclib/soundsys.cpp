@@ -25,7 +25,7 @@
 #include"camera.h"
 #endif
 
-#include "platform_stdlib.h" // _splitpath
+#include "platform_stdlib.h"
 
 #include "Platform/VideoAudio.hpp"
 #include <cstdio>

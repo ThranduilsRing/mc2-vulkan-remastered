@@ -107,9 +107,6 @@ bool initLRMoveLog = false;
 
 bool KillAmbientLight = false;
 
-// sebi:? num graphics cards?
-//extern DWORD					NumDevices;
-DWORD					NumDevices = 1;
 
 unsigned long elementHeapSize = 1024000;
 unsigned long maxElements = 2048;
@@ -126,14 +123,12 @@ void __stdcall ExitGameOS();
 
 // NS3: gosResourceHandle defined in mclib/utilities.cpp (engine boundary).
 // NS3: gosFontHandle + gosFontScale defined in mclib/floathelp.cpp (engine boundary).
-// sebi: whe the f**k should this be defined? It is not even used
-//extern HGOSFONT3D	FontHandle;
 HGOSFONT3D	FontHandle;
 
 FloatHelpPtr globalFloatHelp = nullptr;
 unsigned long currentFloatHelp = 0;
 float MaxMinUV = 8.0f;
-ProcType Processor = CPU_PENTIUM;		//Needs to be set when GameOS supports ProcessorID -- MECHCMDR2
+ProcType Processor = CPU_PENTIUM;
 void EnterWindowMode();
 long MaxResourcePoints = -1;
 bool ShowMovers = false;
@@ -147,9 +142,7 @@ char buildNumber[80];
 
 bool EULAShown = false;
 
-// sebi: donot know where it used, probably in some closed source linked lib
-//extern bool gNoDialogs;
-bool gNoDialogs = false;
+bool gNoDialogs{false};
 
 //DEBUG
 constexpr auto MAX_SHAPES = 0;
@@ -324,30 +317,6 @@ void __stdcall InitializeGameEngine()
 			ExitGameOS();
 	}
 
-    //sebi: we are probably NOT Voodoo 3 
-#if LINUX_BUILD && 0
-	//Check if we are a Voodoo 3.  If so, ONLY allow editor to run IF
-	// Starting resolution is 1024x768x16 or LOWER.  NO 32-BIT ALLOWED!
-	if ((gos_GetMachineInformation(gos_Info_GetDeviceVendorID,0) == 0x121a) &&
-		(gos_GetMachineInformation(gos_Info_GetDeviceDeviceID,0) == 0x0005))
-	{
-		DEVMODE dev;
-		memset( &dev, 0, sizeof ( DEVMODE ) );
-		dev.dmSize = sizeof( DEVMODE );
-		dev.dmSpecVersion = DM_SPECVERSION;
-		EnumDisplaySettings( nullptr, ENUM_CURRENT_SETTINGS, &dev );
-
-		if ((dev.dmPelsWidth > 1024) || (dev.dmPelsHeight > 768) || (dev.dmBitsPerPel > 16))
-		{
-			char title[256];
-			char msg[2048];
-			cLoadString(IDS_GAME_ERROR,title,255);
-			cLoadString(IDS_GAME_VOODOO3,msg,2047);
-			mc2MessageBox(msg,title,MB_OK | MB_ICONWARNING,IDOK);
-			ExitGameOS();
-		}
-	}
-#endif
 
 	// Deterministic preference init (replaces the hardware sniffer): a missing options.cfg gets the fixed
 	// default set, an existing options.cfg is never touched, a missing orgprefs.cfg is re-seeded.
@@ -377,9 +346,8 @@ void __stdcall InitializeGameEngine()
 		//---------------------------------------------------------------------
 
 		float doubleClickThreshold = 0.2f;
-        //sebi :????
-		//long dragThreshold = .016667;
-		float dragThreshold = .016667f;
+
+		float dragThreshold = 0.016667f;
 	
 		Environment.Key_Exit=-1; // so escape doesn't kill your app
 	
@@ -392,10 +360,8 @@ void __stdcall InitializeGameEngine()
 		//gos_LoadDataFromRegistry("CDPath", CDInstallPath, &maxPathLength);
 		//if (!maxPathLength)
 		//	strcpy(CDInstallPath,"..\\");
-		// to find necessary files
 #ifdef PLATFORM_WINDOWS
-		// for my windows layout
-		strcpy(CDInstallPath,"./");
+		strcpy(CDInstallPath, "./");
 #else
 		strcpy(CDInstallPath,"../FinalBuild/");
 #endif        
@@ -464,11 +430,8 @@ void __stdcall InitializeGameEngine()
 				result = systemFile.readIdString("fontPath",fontPath,79);
 				gosASSERT(result == NO_ERR);
 	
-				//result = systemFile->readIdString("savePath",savePath,79);
-				//gosASSERT(result == NO_ERR);
 
-                // sebi: get user dependent savegame directory
-                char userDataDir[1024] = {0};
+                char userDataDir[1024]{};
                 if(!gos_GetUserDataDirectory(userDataDir)) {
 				    MC2_LOG(Io, Debug, "Failed to get user data directory");
                     // The failing folder is named for the player; a silent exit left them with no clue.
@@ -553,7 +516,7 @@ void __stdcall InitializeGameEngine()
 					fastFiles = static_cast<FastFile **>(malloc(maxFastFiles*sizeof(FastFile *)));
 					memset(fastFiles,0,maxFastFiles*sizeof(FastFile *));
 	
-					int fileNum = 0;
+					int fileNum{};
 					char fastFileId[10];
 					char fileName[100];
 					mc2::fmt::to_buf(fastFileId, "File{:d}", mc2::fmt::as_i32(fileNum));
@@ -753,9 +716,6 @@ void __stdcall InitializeGameEngine()
 				if ((renderer < 0) || (renderer > 3))
 					renderer = 0;
 	
-				//result = optsFile->readIdLong("Resolution",resolution);
-				//if (result != NO_ERR)
-				//	resolution = 0;
                 
 				result = optsFile.readIdLong("ResolutionX",resolutionX);
 				if (result != NO_ERR)
@@ -822,8 +782,6 @@ void __stdcall InitializeGameEngine()
 				if (result != NO_ERR)
 					doubleClickThreshold = 0.2f;
 	
-                // sebi??
-				//result = prefsFile->readIdLong("DragThreshold",dragThreshold);
 				result = prefsFile.readIdFloat("DragThreshold",dragThreshold);
 				if (result != NO_ERR)
 					dragThreshold = .01667f;
@@ -962,7 +920,7 @@ void __stdcall InitializeGameEngine()
 			*pStr = 0;
 		}
 		char path [256];
-		strcpy( path, "assets" PATH_SEPARATOR "graphics" PATH_SEPARATOR );
+		strcpy(path, "assets" PATH_SEPARATOR "graphics" PATH_SEPARATOR);
 		strncat( path, temp, sizeof(path) - strlen(path) - 1 );	
 	
 		gosFontHandle = gos_LoadFont(path);
@@ -992,7 +950,7 @@ void __stdcall InitializeGameEngine()
 		
 		{ ZoneScopedN("InitializeGameEngine MLR");
 	
-		MidLevelRenderer::TGAFilePool *pool = new MidLevelRenderer::TGAFilePool("data" PATH_SEPARATOR "tgl" PATH_SEPARATOR "128" PATH_SEPARATOR);
+		auto* pool = new MidLevelRenderer::TGAFilePool("data" PATH_SEPARATOR "tgl" PATH_SEPARATOR "128" PATH_SEPARATOR);
 		MidLevelRenderer::MLRTexturePool::Instance = new MidLevelRenderer::MLRTexturePool(pool);
 	
 		MidLevelRenderer::MLRSortByOrder *cameraSorter = new MidLevelRenderer::MLRSortByOrder(MidLevelRenderer::MLRTexturePool::Instance);
@@ -1109,8 +1067,7 @@ void __stdcall InitializeGameEngine()
 		}
 	
 		{ ZoneScopedN("InitializeGameEngine debugWindow");
-        const char* dbgfont = "assets" PATH_SEPARATOR "graphics" PATH_SEPARATOR "arial8.tga";
-		GameDebugWindow::setFont(dbgfont);
+		GameDebugWindow::setFont("assets" PATH_SEPARATOR "graphics" PATH_SEPARATOR "arial8.tga");
 		DEBUGWINS_init();
 		}
 	

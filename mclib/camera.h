@@ -128,7 +128,6 @@ struct LegacyProjectionResult {
 //---------------------------------------------------------------------------
 class Camera
 {
-    //sebi
     void updateLights();
 
 	//Data Members
@@ -1413,8 +1412,7 @@ class Camera
 				mc2_spotlight_diag::untag_slot(this, static_cast<long>(lightNum));
 				worldLights[lightNum] = nullptr;			//Up to class that created light to free it!!!!!!
 
-                // sebi: ORG BUG FIX because worldLights are copied to activeLights and terrainLights in eye->update() and then later this function can be called, this means that activeLights and terrainLights may point to freed memory, so call this to fox it
-                updateLights();
+				updateLights();   // removal invalidates the active and terrain light references
 
 				return;
 			}
@@ -1430,8 +1428,7 @@ class Camera
 				}
 			}
 
-            // sebi: ORG BUG FIX because worldLights are copied to activeLights and terrainLights in eye->update() and then later this function can be called, this means that activeLights and terrainLights may point to freed memory, so call this to fox it
-            updateLights();
+			updateLights();
 		}
 
 
