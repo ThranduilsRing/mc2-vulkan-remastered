@@ -180,7 +180,7 @@ void InternetMatch::onEvent(const LobbyEvent& event, std::uint32_t) {
         if (phase_ == Phase::Registering || phase_ == Phase::Waiting || phase_ == Phase::Meeting) {
             code_ = codeText(event.hosted.code);
             registered_ = true;
-            if (phase_ != Phase::Registering) notice_ = "The game list started your game again. The new code is shown.";
+            if (phase_ != Phase::Registering && notice_.empty()) notice_ = "The game list started your game again. The new code is shown.";
             if (phase_ != Phase::Meeting) { phase_ = Phase::Waiting; status_ = "Waiting for the other player ..."; }
         }
         break;
@@ -295,6 +295,7 @@ void InternetMatch::step(std::uint32_t nowMs) {
                 service_.closeHosted();
                 registered_ = false;
                 code_.clear();
+                notice_ = "Your internet port changed. The new code is shown.";
                 status_ = "Opening your game in the list ...";
                 service_.host(hostRequest(port));
             }
