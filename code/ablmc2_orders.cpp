@@ -616,3 +616,20 @@ void execOrderUnitShootPoint (void) {
 	}
 	ABLi_pushInteger(result);
 }
+
+void execMW4Face (void) {
+	auto* pilot = getSteerablePilot(ABLi_popInteger());
+	auto* target = getObject(ABLi_popInteger());
+	if (!pilot || !pilot->getVehicle()) {
+		ABLi_pushBoolean(false);
+		return;
+	}
+	// Same turn-only order as orderUnitTurnTo, without a combat target.
+	pilot->setCurrentTarget(nullptr);
+	pilot->clearMoveOrders();
+	pilot->clearAttackOrders();
+	if (target && std::abs(pilot->getVehicle()->relFacingTo(target->getPosition())) > TURN_ORDER_ARC)
+		pilot->orderAttackPoint(false, ORDER_ORIGIN_COMMANDER, target->getPosition(), ATTACK_NONE,
+			std::to_underlying(ATTACKMETHOD_RANGED), FIRERANGE_OPTIMAL, TACORDER_PARAM_NONE);
+	ABLi_pushBoolean(target != nullptr);
+}
