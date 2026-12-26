@@ -79,7 +79,7 @@ static float3 vFrontArgb;
 static int vLayerOn;
 static float2 vUvScale;
 static float3 vWorldPos;
-static float3 gDWx, gDWy, gDbgA;
+static float3 gDWx, gDWy;
 static float3 vSunColor;
 static float4 vHighlight;
 static float3 vMaterialSeed;
@@ -419,7 +419,6 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
         if (foliage && (tlBits & 128) != 0) {   // a leaf shows the side the viewer sees: face normal from the derivatives, turned to the viewer; the shading normal follows it (Cycles turns the normal the same way)
             float3 Ng = normalize(cross(gDWx, gDWy) + float3(1e-12));
             float3 Vw = uFrame.cameraWorldPos.xyz - vWorldPos;
-            gDbgA = float3(step(0.0, dot(Ng, Vw)), step(0.0, dot(N, Ng)), length(Vw) / 1000.0);
             if (dot(Ng, Vw) < 0.0) Ng = -Ng;
             if (dot(N, Ng) < 0.0) N = -N;
         }
@@ -538,7 +537,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
                 float enclosed = (1.0 - saturate(vTree.x / 0.5)) * (1.0 - baseBlend);
                 irradiance += enclosed * albedo * ((max(ambient, float3(0)) / 3.14159265) * 0.5 + sunC * propNightDirectShare() * 0.25);
             }
-            if (DV_ENABLED && dvMode() >= 7) { gDvSun = plainDirect * vis; gDvSky = (max(ambient, float3(0)) / 3.14159265) * vTree.x; gDvLive = float3(vis); gDvOcc = float3(vTree.x); gDvStored = float3(((tlBits & 8388608) != 0 && foliage) ? vTree.w : 1.0); gDvBounce = gDbgA; gDvLightKnown = true; }   // dv9 under 128 = the normal the leaf is lit with (seen side)
+            if (DV_ENABLED && dvMode() >= 7) { gDvSun = plainDirect * vis; gDvSky = (max(ambient, float3(0)) / 3.14159265) * vTree.x; gDvLive = float3(vis); gDvOcc = float3(vTree.x); gDvStored = float3(((tlBits & 8388608) != 0 && foliage) ? vTree.w : 1.0); gDvBounce = N * 0.5 + 0.5; gDvLightKnown = true; }   // dv9 under 128 = the normal the leaf is lit with (seen side)
             rgb = propEncodeColor(albedo * irradiance);
         } else
         rgb = propEncodeColor(albedo * (irradiance / 3.14159265));
