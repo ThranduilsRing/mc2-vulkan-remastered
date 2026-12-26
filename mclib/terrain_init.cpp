@@ -1433,11 +1433,11 @@ extern void gos_GetTerrainTintGrass(float* r, float* g, float* b);
 extern void gos_GetTerrainTintDirt(float* r, float* g, float* b);
 extern float gos_GetTerrainTintStrengthScale();
 // GroundRockLook bit 64 (cliff skin, off by default): the steep faces carry the cliff_side scan (cooked set 'cliffside') whatever the biome says.
+bool g_terrainCliffSkin = false;   // GroundRockLook bit 64: the cliff skin scan pair is stacked onto the detail array
 static void applyCliffSkinRock() {
+	g_terrainCliffSkin = false;
 	if ((mc2::options::current().groundRockLook & 64) == 0) return;
-	g_terrainBiomeCliffAh = "data/terrain_layers/cliff_rock_cliffside_ah.ktx2";
-	g_terrainBiomeCliffNra = "data/terrain_layers/cliff_rock_cliffside_nra.ktx2";
-	g_terrainBiomeDetail2k = false;
+	g_terrainCliffSkin = true;   // the scan rides as layers 4/5 of the detail array; layers 2/3 (the biome's own rock) stay as they are, so the ground keeps its look
 }
 bool g_terrainBiomeActive = false;   // a biome was resolved for this mission: the ColourGrade tint scale does not apply
 static void applyTerrainBiome(FitIniFile* mission) {

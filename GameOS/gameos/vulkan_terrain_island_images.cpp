@@ -38,6 +38,7 @@
 #include "mc2fmt.h"
 
 extern bool g_terrainBiomeDetail2k;   // mclib/terrain_init.cpp: the biome's rock pair is 2048, so pad/road load their 2K cooks
+extern bool g_terrainCliffSkin;   // mclib/terrain_init.cpp: GroundRockLook bit 64, the cliff skin scan pair rides as array layers 4/5
 extern std::string g_terrainBiomeCliffAh, g_terrainBiomeCliffNra;   // mclib/terrain_init.cpp: the mission biome's cliff rock pair ("" = stock)
 
 // The field store names the atlas format with its own constants (its header stays free of the decoder); they are the same VkFormat numbers.
@@ -1008,10 +1009,11 @@ void import_concrete_detail(TerrainIsland* s) {
     }
     // TERRAIN-BIOME: the mission's biome names its own cliff rock pair; a mission that wants another pair than the resident one re-imports.
     const std::string biomeRock = g_terrainBiomeCliffAh.empty() ? std::string() : g_terrainBiomeCliffAh + "|" + g_terrainBiomeCliffNra;
-    if (s->concreteDetailTried && s->concreteDetailRockRequest != biomeRock) s->concreteDetailTried = false;
+    const std::string reqKey = biomeRock + (g_terrainCliffSkin ? "|+skin" : "");
+    if (s->concreteDetailTried && s->concreteDetailRockRequest != reqKey) s->concreteDetailTried = false;
     if (s->concreteDetailTried) return;
     s->concreteDetailTried = true;                       // one attempt per rock set; a missing sidecar is the base game look
-    s->concreteDetailRockRequest = biomeRock;
+    s->concreteDetailRockRequest = reqKey;
     std::string loadedRockKey = biomeRock;               // what the imported array really holds: cleared when the biome pair fell back to the stock rock
     static const char* const kFiles1k[2] = {"data/terrain_layers/concrete_detail_pad.ktx2", "data/terrain_layers/concrete_detail_road.ktx2"};
     static const char* const kFiles2k[2] = {"data/terrain_layers/concrete_detail_pad_2k.ktx2", "data/terrain_layers/concrete_detail_road_2k.ktx2"};
@@ -1022,19 +1024,23 @@ void import_concrete_detail(TerrainIsland* s) {
     // Preferred: one BC7 array holding every layer's authored mip chain, uploaded as-is (no decode, no runtime mips).
     // A layer that is not BC7 with a full chain at the first layer's size (a mod file) sends the whole set down the decode path below.
     {
+        static const char* const kSkinFiles[2] = {"data/terrain_layers/cliff_rock_cliffside_ah.ktx2", "data/terrain_layers/cliff_rock_cliffside_nra.ktx2"};
         std::vector<const char*> files{kFiles[0], kFiles[1], kRockFiles[0], kRockFiles[1]};
+        if (g_terrainCliffSkin) { files.push_back(kSkinFiles[0]); files.push_back(kSkinFiles[1]); }
         auto array = concrete_bc7_array(files);
+        if (!array && g_terrainCliffSkin) { files.resize(4); array = concrete_bc7_array(files); }   // no skin pair usable: the base rock
         if (!array && !biomeRock.empty()) {   // the biome's pair is absent or unusable: the stock rock beats no rock
             vlog("CLIFF-ROCK: biome rock %s unusable; using the stock rock.", kRockFiles[0]);
             kRockFiles[0] = kStockRockFiles[0]; kRockFiles[1] = kStockRockFiles[1];
             loadedRockKey.clear();
             kFiles = kFiles1k;   // the stock rock is 1024: the 2K pad/road no longer stack with it
             files = {kFiles[0], kFiles[1], kRockFiles[0], kRockFiles[1]};
+            if (g_terrainCliffSkin) { files.push_back(kSkinFiles[0]); files.push_back(kSkinFiles[1]); }
             array = concrete_bc7_array(files);
         }
         if (!array) { files.resize(2); array = concrete_bc7_array(files); }
         if (array) {
-            const bool rock = files.size() == 4;
+            const bool rock = files.size() >= 4;
             const bool rockHeight = rock && rock_array_height_varies(*array);
             RenderCore::TextureKey key;
             key.source = RenderCore::makeTextureSourceId("terrain-concrete-detail", rock ? "bc7-array-rock" : "bc7-array",

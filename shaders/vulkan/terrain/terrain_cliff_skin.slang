@@ -43,8 +43,8 @@ float cliffSkinHeight(float3 wp, float2 hn, float spacing) {
     for (int k = 0; k < 4; ++k) {
         if (W[k] < 0.02) continue;
         float2 ax = cliffSkinAxis(k);
-        float h0 = u_concreteDetail.SampleLevel(float3(cliffSkinUV(wp, ax, 0), 2.0), lod).a;
-        float h1 = u_concreteDetail.SampleLevel(float3(cliffSkinUV(wp, ax, 1), 2.0), lod).a;
+        float h0 = u_concreteDetail.SampleLevel(float3(cliffSkinUV(wp, ax, 0), 4.0), lod).a;
+        float h1 = u_concreteDetail.SampleLevel(float3(cliffSkinUV(wp, ax, 1), 4.0), lod).a;
         h += lerp(h0, h1, cm) * W[k]; used += W[k];
     }
     return h / max(used, 1e-4);
