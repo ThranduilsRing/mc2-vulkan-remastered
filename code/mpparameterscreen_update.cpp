@@ -117,7 +117,10 @@ void MPParameterScreen::update()
 		{
 
 			getButton( 50/*MB_MSG_NEXT*/ )->press( 0 );
-			int faction = MPlayer->getPlayerInfo( MPlayer->commanderID )->faction;
+			MC2Player* commander = MPlayer->getPlayerInfo( MPlayer->commanderID );
+			if ( !commander )
+				return;
+			int faction = commander->faction;
 			faction = std::max(faction, 0);
 			if ( MPlayer->missionSettings.allTech )
 				LogisticsData::instance->setPurchaseFile( pPurchaseFiles[4] );
@@ -220,7 +223,8 @@ void MPParameterScreen::update()
 				else if ( bBootDlg )
 				{
 					MC2Player* player= MPlayer->getPlayerInfo( bootPlayerID );
-					MPlayer->bootPlayer( player->player );
+					if ( player )
+						MPlayer->bootPlayer( player->player );
 				}
 				else if ( bDisconnectDlg )
 				{
@@ -318,7 +322,10 @@ void MPParameterScreen::update()
 
 			if ( MPlayer->startLoading || MPlayer->startLogistics )
 			{
-				int faction = MPlayer->getPlayerInfo( MPlayer->commanderID )->faction;
+				MC2Player* commander = MPlayer->getPlayerInfo( MPlayer->commanderID );
+				if ( !commander )
+					return;
+				int faction = commander->faction;
 				faction = std::max(faction, 0);
 				if ( MPlayer->missionSettings.allTech )
 					LogisticsData::instance->setPurchaseFile( pPurchaseFiles[4] );
