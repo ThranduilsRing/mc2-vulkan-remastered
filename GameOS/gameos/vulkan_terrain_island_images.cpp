@@ -953,6 +953,7 @@ std::shared_ptr<const RenderCore::KtxImage> concrete_bc7_array(const std::vector
         source.replace(source.size() - 5, 5, ".tga");   // the sidecar loader resolves <name>.ktx2 and lets a mod TGA win
         auto img = mc2::textures::loadCookedSidecar(source);
         if (!img) return {};
+        vlog("CLIFF-SKIN: layer %s fmt=%u w=%d h=%d mips=%d comp=%d blk=%d offs=%zu", f, static_cast<unsigned>(img->vkFormat), img->width, img->height, img->mipCount, img->isCompressed ? 1 : 0, static_cast<int>(img->blockSizeBytes), img->mipByteOffsets.size());
         layers.push_back(std::move(*img));
     }
     return RenderCore::ktxStackBc7Layers(layers);
