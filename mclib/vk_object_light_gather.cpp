@@ -151,7 +151,10 @@ void GatherLightsParameters(const TG_LightContext& ctx, TG_HWLightsData* lights)
 
 			glm::mat4 light2world;
 			if (type != TG_LIGHT_AMBIENT)
-				light2world = listOfLights[iLight]->lightToWorld;
+			{
+				const auto *light = listOfLights[iLight];
+				light2world = light->lightToWorld;
+			}
 			else
 				light2world = glm::mat4(1.0f);
 

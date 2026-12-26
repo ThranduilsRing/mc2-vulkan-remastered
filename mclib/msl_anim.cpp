@@ -19,7 +19,8 @@ void _TG_Animation::SaveBinaryCopy (File *binFile)
 		strncpy(buf, nodeId, sizeof(buf));
 		binFile->write(reinterpret_cast<MemoryPtr>(buf),TG_NODE_ID);
 		binFile->writeInt(-1);
-		binFile->writeInt(numFrames);
+		File &animWriter = *binFile;
+		animWriter.writeInt(numFrames);
 		binFile->writeFloat(frameRate);
 		binFile->writeFloat(tickRate);
 		
@@ -45,8 +46,9 @@ void _TG_Animation::SaveBinaryCopy (File *binFile)
 bool _TG_Animation::LoadBinaryCopy (File *binFile)
 {
 	binFile->read(reinterpret_cast<MemoryPtr>(nodeId),TG_NODE_ID);
-	shapeId = binFile->readInt();
-	numFrames = binFile->readInt();
+	File &animReader = *binFile;
+	shapeId = animReader.readInt();
+	numFrames = animReader.readInt();
 	frameRate = binFile->readFloat();
 	tickRate = binFile->readFloat();
 	
@@ -101,7 +103,8 @@ long TG_AnimateShape::LoadBinaryCopy (mc2::czstring fileName)
 	const auto animFileVersion = binFile.readInt();
 	if (animFileVersion == CURRENT_ANIM_VERSION)
 	{
-		count = binFile.readInt();
+		File &animLoader = binFile;
+		count = animLoader.readInt();
 		
 		if (count)
 		{
@@ -140,7 +143,8 @@ void TG_AnimateShape::SaveBinaryCopy (mc2::czstring fileName)
 	File binFile;
 	binFile.create(fileName);
 	
-	binFile.writeInt(CURRENT_ANIM_VERSION);
+	File &animArchive = binFile;
+	animArchive.writeInt(CURRENT_ANIM_VERSION);
 	
 	//ListOfAnimations
 	int namedTracks = 0;	//A node without animation data has a track named NONE.

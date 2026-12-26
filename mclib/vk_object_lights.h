@@ -26,7 +26,7 @@ Feed captureFeed();
 void start();
 void shutdown();
 bool active();
-        void resetLightData();
+        auto resetLightData() -> void;
 
         // [LIGHTBAKE v2] persistent static-light table: write the baked
         // constant into the permanent CPU slot lightData_[recipeIndex]
@@ -54,6 +54,6 @@ bool active();
         // VK-MECH-FEED-NATIVE-1: read-only view of the CPU LightsData array
         // (the byte source of the GL SSBO upload). Defined in vk_object_lights.cpp
         // (needs complete TG_HWLightsData for sizeof).
-uint32_t addLightDataStructure(TG_HWLightsData* lightData);
+auto addLightDataStructure(TG_HWLightsData* lightData) -> uint32_t;
 uint32_t addLightDataStructureWithPerActorColor(TG_HWLightsData* lightData, const struct TG_LightContext& lights);
 }

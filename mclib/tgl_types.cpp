@@ -233,7 +233,8 @@ bool TG_TypeNode::LoadBinaryCopy (File &binFile)
 
 void TG_TypeNode::SaveBinaryCopy (File &binFile)
 {
-	binFile.writeInt(TYPE_NODE);
+	File &nodeOutput = binFile;
+	nodeOutput.writeInt(TYPE_NODE);
 	
 	//Other Data
 	binFile.writeFloat(nodeCenter.x);
@@ -288,7 +289,8 @@ std::unique_ptr<TG_Shape> TG_TypeShape::CreateFrom (void)
 bool TG_TypeShape::LoadBinaryCopy (File &binFile)
 {
 	//listOfTypeVertices
-	numTypeVertices = binFile.readInt();
+	File &vertexInput = binFile;
+	numTypeVertices = vertexInput.readInt();
 	if (numTypeVertices > kMaxShapeVertices)
 	{
 		MC2_LOG(Io, Error, "[SHAPE_COUNT_BAD] vertices={} (over {}; shape left empty)", numTypeVertices, kMaxShapeVertices);
@@ -309,7 +311,8 @@ bool TG_TypeShape::LoadBinaryCopy (File &binFile)
 	}
 
 	//listOfTypeTriangles
-	numTypeTriangles = binFile.readInt();
+	File &triangleInput = binFile;
+	numTypeTriangles = triangleInput.readInt();
 	if (numTypeTriangles > kMaxShapeTriangles)
 	{
 		MC2_LOG(Io, Error, "[SHAPE_COUNT_BAD] triangles={} (over {}; shape left without triangles)", numTypeTriangles, kMaxShapeTriangles);
@@ -367,24 +370,28 @@ bool TG_TypeShape::LoadBinaryCopy (File &binFile)
 
 void TG_TypeShape::SaveBinaryCopy (File &binFile)
 {
-	binFile.writeInt(SHAPE_NODE);
+	File &shapeNodeOutput = binFile;
+	shapeNodeOutput.writeInt(SHAPE_NODE);
 	
 	//listOfTypeVertices
-	binFile.writeInt(numTypeVertices);
+	File &vertexOutput = binFile;
+	vertexOutput.writeInt(numTypeVertices);
 	if (numTypeVertices)
 	{
 		binFile.write(reinterpret_cast<MemoryPtr>(listOfTypeVertices),sizeof(TG_TypeVertex) * numTypeVertices);
 	}
 
 	//listOfTypeTriangles
-	binFile.writeInt(numTypeTriangles);
+	File &triangleOutput = binFile;
+	triangleOutput.writeInt(numTypeTriangles);
 	if (numTypeTriangles)
 	{
 		binFile.write(reinterpret_cast<MemoryPtr>(listOfTypeTriangles),sizeof(TG_TypeTriangle) * numTypeTriangles);
 	}
 
 	//listOfTextures
-	binFile.writeInt(numTextures);
+	File &textureOutput = binFile;
+	textureOutput.writeInt(numTextures);
 	if (numTextures)
 	{
 		binFile.write(reinterpret_cast<MemoryPtr>(listOfTextures),sizeof(TG_TinyTexture) * numTextures);

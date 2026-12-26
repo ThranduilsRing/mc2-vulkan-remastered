@@ -584,7 +584,7 @@ void TreeAppearance::markTerrain (const mc2::movegrid::MoveCellGrid& grid, int t
 				vertexPos = src->GetShapeVertexInEditor(i,j,-rotation);
 				worldPos = position + vertexPos;
 	
-				int cellR, cellC;
+				int cellR = 0, cellC = 0;
 				land->worldToCell(worldPos,cellR,cellC);
 				const long cellIdx = mc2::movegrid::cellIndex(cellR, cellC, grid.side);
 				if (cellIdx < 0)
@@ -651,7 +651,7 @@ void TreeAppearance::markLOS (bool clearIt)
 				vertexPos = los->GetShapeVertexInEditor(i,j,-rotation);
 				worldPos = position + vertexPos;
 	
-				int cellR, cellC;
+				int cellR = 0, cellC = 0;
 				land->worldToCell(worldPos,cellR,cellC);
 				if ((0 > cellR) || (Terrain::realVerticesMapSide * MAPCELL_DIM <= cellR) || 
 					(0 > cellC) || (Terrain::realVerticesMapSide * MAPCELL_DIM <= cellC))

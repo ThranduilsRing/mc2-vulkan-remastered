@@ -64,8 +64,7 @@ struct _TG_HWTypeVertex
 	glm::vec3	position;				//Position of vertex relative to base position of shape.
 	glm::vec3 normal;					//Vertex Normal
 	DWORD    		aRGBLight;				//Vertex Light and Alpha
-	float			u;
-	float			v;
+	float u, v;
 
 }; using TG_HWTypeVertex = _TG_HWTypeVertex;
 
@@ -545,12 +544,12 @@ class TG_TypeNode
 		{
 		}
 
-		virtual int GetNumTypeVertices (void)
+		virtual auto GetNumTypeVertices() -> int
 		{
 			return 0;
 		}
 
-		virtual int GetNodeType (void)
+		virtual auto GetNodeType() -> int
 		{
 			return TYPE_NODE;
 		}
@@ -643,9 +642,9 @@ class TG_TypeShape : public TG_TypeNode
 	// User use (i.e. Texture Names).  Transforms, lights, clips
 	// and renders the shape.
 
-	friend class TG_TypeMultiShape;
-	friend class TG_MultiShape;
-	friend class TG_Shape;
+	friend TG_TypeMultiShape;
+	friend TG_MultiShape;
+	friend TG_Shape;
 	friend class GpuStaticPropBatcher;
 	friend class GpuMechBatcher;
 
@@ -725,7 +724,7 @@ class TG_TypeShape : public TG_TypeNode
 			destroy();
 		}
 
-		virtual int GetNumTypeVertices (void)
+		virtual auto GetNumTypeVertices() -> int
 		{
 			return numTypeVertices;
 		}
@@ -825,7 +824,7 @@ class TG_TypeShape : public TG_TypeNode
 			hotYellowRGB = hYellow;
 		}
 		
-		virtual int GetNodeType (void)
+		virtual auto GetNodeType() -> int
 		{
 			return SHAPE_NODE;
 		}
@@ -857,11 +856,11 @@ class TG_Shape
 	// This class runs the shape instance.
 	// Transforms, lights, clips and renders the shape.
 
-	friend class TG_MultiShape;
+	friend TG_MultiShape;
 	friend struct _TG_ShapeRec;
-	friend class TG_TypeShape;
-	friend class TG_TypeNode;
-	friend class TG_TypeMultiShape;
+	friend TG_TypeShape;
+	friend TG_TypeNode;
+	friend TG_TypeMultiShape;
 	friend class GpuStaticPropBatcher;
 	//-------------
 	//Data Members
@@ -870,7 +869,7 @@ class TG_Shape
 		TG_TypeNodePtr			myType;						//Pointer to the instance of the shape.
 		DWORD					numVertices;				//Number of vertices in Shape
 		DWORD					numTriangles;				//NUmber of triangles in Shape
-        TG_HWLightsData         lightData_;
+        TG_HWLightsData lightData_{};
 
 		DWORD					aRGBHighlight;				//Color to add to vertices to make building stand out.
 		DWORD					fogRGB;						//Color to make fog.
@@ -927,7 +926,7 @@ class TG_Shape
 			fogRGB = 0xffffffff;
             instanceTextures_ = nullptr;
             myType = nullptr;
-			lastTurnTransformed = 0;
+			lastTurnTransformed = {};
             //
 			
 		}

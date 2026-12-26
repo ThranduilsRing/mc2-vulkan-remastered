@@ -354,7 +354,7 @@ class RenderSubmissions
 				else if (vertexData && (vertexData->flags != flags) &&
 					vertexData2 && (vertexData2->flags != flags) &&
 					vertexData3 && (vertexData3->flags != flags) &&
-					vertexData4 && (vertexData4->flags != flags) &&
+					vertexData4 != nullptr && (vertexData4->flags != flags) &&
 					vertexData5 == nullptr)
 				{
 					vertexData5 = masterVertexNodes + nextAvailableVertexNode;
