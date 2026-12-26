@@ -98,6 +98,13 @@ std::array<std::filesystem::path, 2> sidecarPaths(std::filesystem::path fit)
     ai += "_ai.fit"; specials += "_specials.fit";
     return {ai, specials};
 }
+bool conflictsWithMission(const std::filesystem::path& fit)
+{
+    return missionNameConflict(pathText(fit.stem()), [&](const std::string& file) {
+        std::error_code ec;
+        return std::filesystem::exists(fit.parent_path() / std::u8string(file.begin(), file.end()), ec) || ec;
+    });
+}
 std::expected<void, LoadError> recoveryState(const std::filesystem::path& fit)
 {
     std::error_code ec;
@@ -117,8 +124,15 @@ std::expected<void, LoadError> recoveryState(const std::filesystem::path& fit)
 }
 }
 
+std::expected<std::string, LoadError> readBrainSidecar(const std::filesystem::path& path)
+{
+    auto bytes = readBytes(path, fitByteLimit, true);
+    if (!bytes) return std::unexpected(bytes.error());
+    return std::string(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+}
+
 std::expected<MissionDocument, LoadError> MissionDocument::read(const std::filesystem::path& fit, const std::filesystem::path& pak,
-    const Diagnostic& log, std::span<const std::uint32_t> markerObjects)
+    const Diagnostic& log, std::span<const std::uint32_t> markerObjects, bool includeSidecars)
 {
     const auto recovery = recoveryState(fit);
     if (!recovery) { diagnostic(log, pathText(fit), recovery.error()); return std::unexpected(recovery.error()); }
@@ -127,16 +141,19 @@ std::expected<MissionDocument, LoadError> MissionDocument::read(const std::files
     auto packets = readBytes(pak, pakByteLimit);
     if (!packets) { diagnostic(log, pathText(fit), packets.error()); return std::unexpected(packets.error()); }
     auto document = decode(std::string(reinterpret_cast<const char*>(source->data()), source->size()), std::move(*packets), pathText(fit), log, markerObjects);
-    if (!document) return document;
+    if (!document || !includeSidecars) return document;
     const auto sidecars = sidecarPaths(fit);
     for (std::size_t i = 0; i < sidecars.size(); ++i) {
         std::error_code ec;
         const bool exists = std::filesystem::exists(sidecars[i], ec);
         if (ec) return std::unexpected(LoadError{pathText(sidecars[i]), "sidecar_query_failed", 0});
         if (!exists) continue;
-        auto bytes = readBytes(sidecars[i], fitByteLimit, true);
+        auto sibling = sidecars[i];
+        if (std::filesystem::exists(sibling.replace_extension(".pak"), ec)) continue;
+        if (ec) return std::unexpected(LoadError{pathText(sibling), "sidecar_query_failed", 0});
+        auto bytes = readBrainSidecar(sidecars[i]);
         if (!bytes) return std::unexpected(bytes.error());
-        document->brainSidecars_[i] = std::string(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+        document->brainSidecars_[i] = std::move(*bytes);
     }
     document->savedBrainSidecars_ = document->brainSidecars_;
     return document;
@@ -144,6 +161,7 @@ std::expected<MissionDocument, LoadError> MissionDocument::read(const std::files
 
 std::expected<void, LoadError> MissionDocument::revertOverride(const std::filesystem::path& fit)
 {
+    if (conflictsWithMission(fit)) return std::unexpected(LoadError{"revert", "Name conflicts with another mission", 0});
     if (const auto recovery = recoveryState(fit); !recovery) return recovery;
     auto pak = fit;
     pak.replace_extension(".pak");
@@ -758,7 +776,7 @@ std::expected<void, LoadError> MissionDocument::assign(NodeId id, Value value)
     return {};
 }
 
-std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path& stem, const Diagnostic& log)
+std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path& stem, const Diagnostic& log, bool createOnly)
 {
     const auto reject = [&](std::string reason) -> std::expected<void, LoadError> {
         LoadError error{"save", std::move(reason), 0}; diagnostic(log, pathText(stem), error); return std::unexpected(error);
@@ -767,6 +785,7 @@ std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path
     auto pak = stem; pak.replace_extension(".pak");
     const auto mission = pathText(fit);
     fit = mc2::platform::StreamPath(fit); pak = mc2::platform::StreamPath(pak);
+    if (conflictsWithMission(fit)) return reject("Name conflicts with another mission");
     const auto transaction = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
     auto fitStage = fit; fitStage += ".stage." + transaction;
     auto pakStage = pak; pakStage += ".stage." + transaction;
@@ -794,6 +813,7 @@ std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path
         if (std::filesystem::exists(sidecarStages[i], ec) || std::filesystem::exists(sidecarBackups[i], ec)) return reject("recovery_files_present");
         if (ec) return reject("destination_query_failed");
     }
+    if (createOnly && (hadFit || hadPak || hadSidecars[0] || hadSidecars[1])) return reject("Mission name already in use");
     if (!fit.parent_path().empty()) std::filesystem::create_directories(fit.parent_path(), ec);
     if (ec) return reject("staging_directory_failed");
     const auto recovery = recoveryState(fit);
@@ -827,7 +847,7 @@ std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path
         return reject(!journalCreated || rollback() ? "journal_write_failed" : "rollback_failed");   // not ours: another save's journal stays
     const auto output = fitBytes();
     if (!writeBytes(fitStage, std::as_bytes(std::span(output)), true) || !writeBytes(pakStage, pakBytes(), true)) return reject(rollback() ? "staging_write_failed" : "rollback_failed");
-    auto verified = read(fitStage, pakStage, {}, markerObjects_);
+    auto verified = read(fitStage, pakStage, {}, markerObjects_, false);
     if (!verified || verified->fitBytes() != output || !std::ranges::equal(verified->pakBytes(), pakBytes())) return reject(rollback() ? "staging_verification_failed" : "rollback_failed");
     for (std::size_t i = 0; i < sidecars.size(); ++i) if (brainSidecars_[i]) {
         const auto& source = *brainSidecars_[i];

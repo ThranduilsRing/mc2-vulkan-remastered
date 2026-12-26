@@ -264,13 +264,15 @@ struct Objective {
     std::vector<ObjectiveScalar> scalars;
 };
 
+using BrainSidecars = std::array<std::optional<std::string>, 2>;
+
 // Reversible authored state excludes terrain caches and unchanged encoded packets.
 struct StructuralState {
     Syntax syntax;
     std::vector<Entity> entities;
     std::vector<Objective> objectives;
     std::vector<std::byte> placements;
-    std::array<std::optional<std::string>, 2> brainSidecars;
+    BrainSidecars brainSidecars;
 };
 
 inline std::string identifier(std::string_view text) {
@@ -278,6 +280,21 @@ inline std::string identifier(std::string_view text) {
     for (auto& c : result) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + ('a' - 'A'));
     return result;
 }
+
+inline constexpr std::array<std::string_view, 2> brainSuffixes{"_ai", "_specials"};
+inline bool missionNameConflict(const std::string& name, const auto& exists)
+{
+    const auto folded = identifier(name);
+    for (const auto suffix : brainSuffixes) {
+        if (exists(name + std::string(suffix) + ".pak")) return true;
+        if (folded.ends_with(suffix)) {
+            const auto base = name.substr(0, name.size() - suffix.size());
+            if (exists(base + ".pak") || exists(base + ".fit")) return true;
+        }
+    }
+    return false;
+}
+std::expected<std::string, LoadError> readBrainSidecar(const std::filesystem::path& path);
 
 std::expected<Syntax, LoadError> decodeFit(std::string bytes);
 std::expected<PacketArchive, LoadError> decodePak(std::vector<std::byte> bytes);
@@ -303,7 +320,7 @@ class MissionDocument {
 public:
     static std::expected<MissionDocument, LoadError> read(
         const std::filesystem::path& fit, const std::filesystem::path& pak, const Diagnostic& log,
-        std::span<const std::uint32_t> markerObjects = {});
+        std::span<const std::uint32_t> markerObjects = {}, bool includeSidecars = true);
     static std::expected<MissionDocument, LoadError> decode(
         std::string fit, std::vector<std::byte> pak, std::string mission, const Diagnostic& log,
         std::span<const std::uint32_t> markerObjects = {});
@@ -329,7 +346,8 @@ public:
     std::optional<std::array<int, 2>> lance(EntityId id) const;
     std::expected<BrainAssignment, LoadError> brainAssignment(EntityId id) const;
     // Existing mission authoring formats: [0] _ai.fit, [1] _specials.fit.
-    const std::array<std::optional<std::string>, 2>& brainSidecars() const { return brainSidecars_; }
+    const BrainSidecars& brainSidecars() const { return brainSidecars_; }
+    void importBrainSidecars(BrainSidecars files) { savedBrainSidecars_ = brainSidecars_ = std::move(files); }
     bool hasMarkerReference(EntityId id) const;
     std::expected<std::optional<NodeId>, LoadError> markerReference(EntityId id) const;
     std::string fitBytes() const;
@@ -341,9 +359,10 @@ public:
         if (clean) savedFit_ = fitBytes();   // the added name is not an edit the player made
     }
     std::span<const std::byte> pakBytes() const { return encodedPak_.empty() ? pak_.originalBytes : encodedPak_; }
+    bool needsMapRebuild() const;
     bool modified() const;
     std::uint64_t revision() const { return revision_; }
-    std::expected<void, LoadError> save(const std::filesystem::path& stem, const Diagnostic& log);
+    std::expected<void, LoadError> save(const std::filesystem::path& stem, const Diagnostic& log, bool createOnly = false);
     static std::expected<void, LoadError> revertOverride(const std::filesystem::path& fit);
 
 private:
@@ -356,7 +375,7 @@ private:
     std::vector<std::uint32_t> markerObjects_;
     std::vector<Objective> objectives_;
     std::string savedFit_;
-    std::array<std::optional<std::string>, 2> brainSidecars_, savedBrainSidecars_;
+    BrainSidecars brainSidecars_, savedBrainSidecars_;
     std::vector<std::byte> savedPlacements_, placements_, encodedPak_;
     std::vector<std::byte> terrainPacket_, savedTerrainPacket_;
     std::uint64_t terrainRevision_{};

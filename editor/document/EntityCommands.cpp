@@ -70,6 +70,36 @@ bool validText(std::string_view text)
 std::string real(double value) { return std::format("{:.9g}", static_cast<float>(value)); }
 std::string newline(std::string_view bytes) { return bytes.find("\r\n") == std::string::npos ? "\n" : "\r\n"; }
 std::unexpected<LoadError> reject(std::string reason) { return std::unexpected(LoadError{"entity", std::move(reason), 0}); }
+std::expected<void, LoadError> updateLinks(const MissionDocument& doc, const Entity& entity,
+    std::vector<std::byte>& placements, const Transform* move)
+{
+    const auto cell = [&](const std::array<double, 3>& position) -> std::uint32_t {
+        const float half = static_cast<float>(doc.terrainSide()) * 64.0f;
+        const float row = (half - static_cast<float>(position[1])) * (3.0f / 128.0f);
+        const float col = (half + static_cast<float>(position[0])) * (3.0f / 128.0f);
+        const float side = static_cast<float>(doc.terrainSide() * 3);
+        if (row < 0 || col < 0 || row >= side || col >= side) return 0;
+        return (static_cast<std::uint32_t>(row) << 16) | static_cast<std::uint32_t>(col);
+    };
+    const auto before = cell(entity.position), after = move ? cell(move->position) : 0;
+    if (before == after) return {};
+    bool linked = false, occupied = false;
+    for (const auto& other : doc.entities()) if (other.packetRecord) {
+        const auto parent = mc2::mission::objectRecord(placements, *other.packetRecord).parentId;
+        if (after && parent == after) return reject("controller_cell_in_use");
+        if (other.id != entity.id) {
+            const auto at = cell(other.position);
+            occupied |= at == before || at == after;
+        }
+        if (!before || parent != before) continue;
+        if (!move) return reject("linked_controller");
+        if (!after) return reject("invalid_controller_cell");
+        put(placements, 4 + *other.packetRecord * 40 + 28, after);
+        linked = true;
+    }
+    if (linked && occupied) return reject("ambiguous_controller_cell");
+    return {};
+}
 std::vector<EntityId> identities(const MissionDocument& document)
 {
     std::vector<EntityId> ids;
@@ -282,6 +312,7 @@ std::expected<void, LoadError> CommandHistory::transform(EntityId id, const Tran
         }
     fit = edited(std::move(fit), std::move(objectiveEdits));
     if (entity->packetRecord) {
+        if (auto links = updateLinks(document_, *entity, placements, &transform); !links) return links;
         putTransform(placements, 4 + *entity->packetRecord * 40, transform);
         if (*marker) {
             auto syntax = decodeFit(fit);
@@ -332,6 +363,7 @@ std::expected<void, LoadError> CommandHistory::erase(EntityId id)
     auto fit = document_.fitBytes();
     std::unordered_map<std::string, std::string> renamed;
     if (entity->packetRecord) {
+        if (auto links = updateLinks(document_, *entity, placements, nullptr); !links) return links;
         const auto offset = 4 + *entity->packetRecord * 40;
         placements.erase(placements.begin() + offset, placements.begin() + offset + 40);
         put(placements, 0, static_cast<std::uint32_t>((placements.size() - 4) / 40));
