@@ -1386,7 +1386,7 @@ long TerrainObject::handleWeaponHit (WeaponShotInfoPtr shotInfo, bool addMultipl
 			case TERROBJ_TREE:
 				setDamage(curDamage + 1.0);
 				
-				if (curDamage > type->getDamageLevel())
+				if (getDamage() >= type->getDamageLevel())
 				{
 					setFlag(OBJECT_FLAG_DAMAGED, true);
 					curDamage = type->getDamageLevel();
