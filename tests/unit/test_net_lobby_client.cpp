@@ -221,6 +221,32 @@ TEST_CASE("NetLobbyClient/broken, too long, 404, 429 and wrong answers are plain
     CHECK(server.connections() == 1);
 }
 
+TEST_CASE("NetLobbyClient/addresses of both families are validated for a public join and private hints") {
+    TestServer server([](const std::string&, const std::string& path, const std::string&) {
+        if (path == "/v1/join") return Reply{200, R"({"address":"[2001:db8::9]:5000","local":["[fd00::4]:5000"],"guest":"x1"})"};
+        return Reply{404, R"({"error":"not_found"})"};
+    });
+    LobbyClient c(server.url());
+    LobbyJoinRequest j;
+    j.proto = 12; j.build = hex16; j.code = "K7Q-F2M"; j.port = 23460;
+    c.join(j);
+    auto ev = waitEvents(c);
+    while (!ev.empty() && ev[0].kind != LobbyEvent::Kind::Joined) ev = waitEvents(c);
+    REQUIRE(!ev.empty());
+    CHECK(ev[0].joined.address == "[2001:db8::9]:5000");
+    REQUIRE(ev[0].joined.local.size() == 1);
+    CHECK(ev[0].joined.local[0] == "[fd00::4]:5000");
+    TestServer bad([](const std::string&, const std::string& path, const std::string&) {
+        if (path == "/v1/join") return Reply{200, R"({"address":"[fd00::1]:5000","local":[],"guest":"x1"})"};
+        return Reply{404, R"({"error":"not_found"})"};
+    });
+    LobbyClient rejected(bad.url());
+    rejected.join(j);
+    ev = waitEvents(rejected);
+    REQUIRE(!ev.empty());
+    CHECK(ev[0].kind == LobbyEvent::Kind::Error);
+    CHECK(ev[0].errorCode == "bad_response");
+}
 TEST_CASE("NetLobbyClient/a silent server times out and a cancel ends a waiting request within a second") {
     TestServer server([](const std::string&, const std::string& path, const std::string&) {
         if (path == "/v1/games") return Reply{200, R"({"id":"g1","code":"K7QF2M","token":"t"})"};

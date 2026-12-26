@@ -169,6 +169,30 @@ TEST_CASE("internet match: guest by code meets the host's address and local ones
     r.step();
     CHECK(r.match.phase() == InternetMatch::Phase::Connected);
 }
+TEST_CASE("internet match: an IPv6 host address is compared by its full address and another host gets no local hints") {
+    Rig r;
+    r.nat.report.publicEndpoint = "[2001:db8::5]:40000";
+    auto s = setup(); s.code = "K7QF2M";
+    r.match.startGuest(s, r.now);
+    r.step(3);
+    REQUIRE(r.service.joins.size() == 1);
+    CHECK(r.service.joins[0].port == 40000);
+    LobbyEvent joined6;
+    joined6.kind = LobbyEvent::Kind::Joined;
+    joined6.joined = {g1, "[2001:db8::9]:4000", {"[fd00::9]:4000"}};
+    r.service.events.push_back(joined6);
+    r.step();
+    REQUIRE(r.nat.meets.size() == 1);
+    CHECK(r.nat.meets[0].second == std::vector<std::string>{"[2001:db8::9]:4000"});
+    Rig same;
+    same.nat.report.publicEndpoint = "[2001:db8::9]:40000";
+    same.match.startGuest(s, same.now);
+    same.step(3);
+    same.service.events.push_back(joined6);
+    same.step();
+    REQUIRE(same.nat.meets.size() == 1);
+    CHECK(same.nat.meets[0].second == std::vector<std::string>{"[fd00::9]:4000", "[2001:db8::9]:4000"});
+}
 TEST_CASE("internet match: wrong version, lost service and a failed meeting of a guest end with a plain sentence") {
     Rig r;
     auto s = setup(); s.id = "id1";

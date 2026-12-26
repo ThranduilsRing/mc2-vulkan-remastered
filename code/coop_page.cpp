@@ -57,7 +57,7 @@ std::string lobbyErrorText(const mc2::net::LobbyState& s) {
     if (s.error == "MP peer disconnected") return s.hosting ? "The other player left or the connection was lost. Press HOST GAME to wait again."
         : "No answer from the host, or the host closed the lobby. Check the address, that the host pressed HOST GAME, and that the host's firewall lets the game through (UDP, the port in the address).";
     if (s.error == "ENet host creation failed") return "This port is in use, perhaps by a second copy of the game. Close it or type another port.";
-    if (s.error.starts_with("invalid MP endpoint")) return "Type the host's address, for example 192.168.1.5:23460, or the name of the host's PC.";
+    if (s.error.starts_with("invalid MP endpoint")) return "Type the host's address, for example 192.168.1.5:23460 or [::1]:23460, or the name of the host's PC.";
     if (s.error.starts_with("MP loading timeout")) return "The other player did not finish connecting within 10 minutes. Try again.";
     return s.error;
 }
@@ -208,7 +208,12 @@ void drawFrame() {
     dl->AddLine(ImVec2(x1, y1), ImVec2(x1 - len, y1), hard, th); dl->AddLine(ImVec2(x1, y1), ImVec2(x1, y1 - len), hard, th);
 }
 // Virtual adapters (a VM host-only net, a link-local address) are of no use to a friend: left out, unless nothing else is left.
-bool virtualAddress(const std::string& address) { return address.starts_with("169.254."); }   // link-local only: a subnet like 192.168.56. can be a real router's
+bool virtualAddress(const std::string& address) {
+    if (address.starts_with("169.254.")) return true;
+    // IPv6 link-local (fe80::/10); the address listing already leaves them out, this hides any other source.
+    return address.size() >= 3 && (address[0] == 'f' || address[0] == 'F') && (address[1] == 'e' || address[1] == 'E') &&
+        (address[2] == '8' || address[2] == '9' || address[2] == 'a' || address[2] == 'b' || address[2] == 'A' || address[2] == 'B');   // link-local only: a subnet like 192.168.56. can be a real router's
+}
 
 // ---- the parts ----
 void drawInternetBusy(const mc2::net::LobbyState& state, bool& closeLobbyNow) {
@@ -437,13 +442,14 @@ void drawHomePart(int& selectedMission, const std::vector<std::string>& addresse
         ImGui::TextUnformatted("This PC (give one to the other player):");
         ImGui::PopStyleColor();
         for (const auto& address : shown) {
-            ImGui::PushID(address.c_str());
+            const std::string shownEndpoint = (address.find(':') != std::string::npos ? "[" + address + "]" : address) + port;
+            ImGui::PushID(shownEndpoint.c_str());
             ImGui::AlignTextToFramePadding();
             ImGui::PushStyleColor(ImGuiCol_Text, amberDim);
-            ImGui::Text("%s%s", address.c_str(), port.c_str());
+            ImGui::TextUnformatted(shownEndpoint.c_str());
             ImGui::PopStyleColor();
             ImGui::SameLine();
-            if (ImGui::SmallButton("COPY")) { clickSound(); ImGui::SetClipboardText((address + port).c_str()); }
+            if (ImGui::SmallButton("COPY")) { clickSound(); ImGui::SetClipboardText(shownEndpoint.c_str()); }
             ImGui::PopID();
         }
     }

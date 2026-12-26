@@ -27,14 +27,136 @@ namespace mc2::net {
 namespace {
 enum class Wire : std::uint8_t { Hello = 1, Sync, Timing, Loaded, Application };
 }
-std::vector<std::string> lanAddresses() { return platform::LocalIpv4Addresses(); }
+std::vector<std::string> lanAddresses() {
+    auto result = platform::LocalIpv4Addresses();
+    for (auto& address : platform::LocalIpv6Addresses())
+        if (std::ranges::find(result, address) == result.end()) result.push_back(std::move(address));
+    return result;
+}
 std::string allInterfacesEndpoint(std::string_view endpoint) {
-    const auto colon = endpoint.rfind(':');
-    const auto port = colon == endpoint.npos ? std::string_view{} : endpoint.substr(colon + 1);
-    const bool numeric = !port.empty() && port.size() <= 5 && std::ranges::all_of(port, [](char c) { return c >= '0' && c <= '9'; });
-    return "0.0.0.0:" + (numeric ? std::string(port) : std::string("23460"));
+    std::string port = "23460";
+    std::string_view candidate;
+    bool found = false;
+    if (!endpoint.empty() && endpoint.front() == '[') {
+        const auto close = endpoint.find(']');
+        if (close != std::string_view::npos && close + 1 < endpoint.size() && endpoint[close + 1] == ':') {
+            candidate = endpoint.substr(close + 2);
+            found = true;
+        }
+    } else if (const auto colon = endpoint.rfind(':'); colon != std::string_view::npos && endpoint.find(':') == colon) {
+        candidate = endpoint.substr(colon + 1);
+        found = true;
+    }
+    if (found && !candidate.empty() && candidate.size() <= 5 &&
+        std::ranges::all_of(candidate, [](char c) { return c >= '0' && c <= '9'; })) {
+        unsigned value = 0;
+        const auto parsed = std::from_chars(candidate.data(), candidate.data() + candidate.size(), value);
+        if (parsed.ec == std::errc{} && parsed.ptr == candidate.data() + candidate.size() && value && value <= 65535)
+            port.assign(candidate);
+    }
+    return "0.0.0.0:" + port;
 }
 namespace {
+constexpr auto invalidEndpointText = "invalid MP endpoint (numeric IP, IPv4:port, [IPv6]:port or PC name:port required)";
+bool parsePortText(std::string_view text, unsigned& port, bool allowZero) {
+    if (text.empty()) return false;
+    unsigned value = 0;
+    const auto parsed = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size() || value > 65535 || (!allowZero && !value))
+        return false;
+    port = value;
+    return true;
+}
+// Numeric IPv4 or IPv6 (bracketed when a port follows); unspecified addresses are returned as-is for the caller to judge.
+std::optional<ENetAddress> numericEndpoint(std::string_view text, unsigned defaultPort, bool allowZeroPort) {
+    if (text.empty() || text.find('\0') != std::string_view::npos) return std::nullopt;
+    const bool bracketed = text.front() == '[';
+    auto ip = text;
+    std::string_view suffix{};
+    if (bracketed) {
+        const auto end = text.find(']');
+        if (end == std::string_view::npos) return std::nullopt;
+        ip = text.substr(1, end - 1);
+        suffix = text.substr(end + 1);
+        if (!suffix.empty() && suffix.front() != ':') return std::nullopt;
+    } else if (const auto colon = text.find(':'); colon != std::string_view::npos && colon == text.rfind(':')) {
+        ip = text.substr(0, colon);
+        suffix = text.substr(colon);
+    }
+    if (ip.empty() || ip.size() >= ENET_ADDRESS_MAX_LENGTH) return std::nullopt;
+    ENetAddress address{};
+    if (enet_address_set_host_ip(&address, std::string(ip).c_str()) != 0) return std::nullopt;
+    if (bracketed && address.type != ENET_ADDRESS_TYPE_IPV6) return std::nullopt;
+    const bool wasV6 = address.type == ENET_ADDRESS_TYPE_IPV6;
+    enet_address_unmap_ipv4(&address);
+    if (wasV6 && address.type == ENET_ADDRESS_TYPE_IPV4 && enet_address_is_any(&address)) return std::nullopt;
+    unsigned port = defaultPort;
+    if (!suffix.empty() && !parsePortText(suffix.substr(1), port, allowZeroPort)) return std::nullopt;
+    address.port = static_cast<enet_uint16>(port);
+    return address;
+}
+// A PC name for a joining guest, resolved with both families in the system's order.
+std::optional<ENetAddress> hostEndpoint(std::string_view text, unsigned defaultPort) {
+    if (text.empty() || text.find('\0') != std::string_view::npos || text.front() == '[') return std::nullopt;
+    std::string_view name = text;
+    unsigned port = defaultPort;
+    if (const auto colon = text.find(':'); colon != std::string_view::npos) {
+        if (text.find(':', colon + 1) != std::string_view::npos) return std::nullopt;
+        name = text.substr(0, colon);
+        if (!parsePortText(text.substr(colon + 1), port, false)) return std::nullopt;
+    }
+    if (name.empty()) return std::nullopt;
+    ENetAddress address{};
+    address.port = static_cast<enet_uint16>(port);
+    if (enet_address_set_host(&address, ENET_ADDRESS_TYPE_ANY, std::string(name).c_str()) != 0) return std::nullopt;
+    enet_address_unmap_ipv4(&address);
+    if (enet_address_is_any(&address)) return std::nullopt;
+    address.port = static_cast<enet_uint16>(port);
+    return address;
+}
+Endpoint toEndpoint(const ENetAddress& source) {
+    ENetAddress address = source;
+    enet_address_unmap_ipv4(&address);
+    Endpoint endpoint;
+    endpoint.port = address.port;
+    if (address.type == ENET_ADDRESS_TYPE_IPV4) {
+        endpoint.ip = (static_cast<std::uint32_t>(address.host.v4[0]) << 24) |
+            (static_cast<std::uint32_t>(address.host.v4[1]) << 16) |
+            (static_cast<std::uint32_t>(address.host.v4[2]) << 8) | address.host.v4[3];
+    } else if (address.type == ENET_ADDRESS_TYPE_IPV6) {
+        endpoint.family = AddressFamily::IPv6;
+        for (std::size_t i = 0; i < 8; ++i) {
+            endpoint.address[i * 2] = static_cast<std::uint8_t>(address.host.v6[i] >> 8);
+            endpoint.address[i * 2 + 1] = static_cast<std::uint8_t>(address.host.v6[i] & 0xff);
+        }
+    }
+    return endpoint;
+}
+ENetAddress toEnet(const Endpoint& endpoint) {
+    ENetAddress address{};
+    address.port = endpoint.port;
+    if (endpoint.family == AddressFamily::IPv4) {
+        address.type = ENET_ADDRESS_TYPE_IPV4;
+        address.host.v4[0] = static_cast<enet_uint8>(endpoint.ip >> 24);
+        address.host.v4[1] = static_cast<enet_uint8>((endpoint.ip >> 16) & 0xff);
+        address.host.v4[2] = static_cast<enet_uint8>((endpoint.ip >> 8) & 0xff);
+        address.host.v4[3] = static_cast<enet_uint8>(endpoint.ip & 0xff);
+    } else {
+        address.type = ENET_ADDRESS_TYPE_IPV6;
+        for (std::size_t i = 0; i < 8; ++i)
+            address.host.v6[i] = static_cast<enet_uint16>((endpoint.address[i * 2] << 8) | endpoint.address[i * 2 + 1]);
+    }
+    return address;
+}
+bool ipv4StackAvailable() {
+    ENetSocket probe = enet_socket_create(ENET_ADDRESS_TYPE_IPV4, ENET_SOCKET_TYPE_DATAGRAM);
+    if (probe == ENET_SOCKET_NULL) return false;
+    ENetAddress any{};
+    enet_address_build_any(&any, ENET_ADDRESS_TYPE_IPV4);
+    const bool ok = enet_socket_bind(probe, &any) == 0;
+    enet_socket_destroy(probe);
+    return ok;
+}
 constexpr std::uint32_t magic = 0x314e324d; // M2N1, little endian fields
 constexpr std::uint32_t loadedMagic = 0x44414f4c; // LOAD, reserved transport control
 void fields(save::Archive& a, std::uint32_t& tag, std::uint32_t& version, Identity& id) {
@@ -684,19 +806,29 @@ struct Session::Impl {
             (localLoaded && loadedSent && peerLoadedEpoch == loadEpoch);
     }
     // Internet play. The intercept runs inside enet_host_service on the worker, with the mutex held.
+    enum class SocketMode { V4Only, V6Only, Dual };
+    SocketMode socketMode = SocketMode::V4Only;
     NatAgent nat;
     PortMapper mapper;
     bool wantConnect = false;   // a meeting guest: connect to the first address that answered
+    bool noIpv4 = false;        // STUN and the router mapping run only over usable IPv4
     struct Resolving { std::mutex mutex; int done = 0; std::array<Endpoint, 2> found{}; };
     std::shared_ptr<Resolving> resolving;
     static inline thread_local Impl* serviced = nullptr;
     static int intercept(ENetHost* enet, ENetEvent*) {
         if (!serviced) return 0;
-        const Endpoint from{ENET_NET_TO_HOST_32(enet->receivedAddress.host), enet->receivedAddress.port};
+        const Endpoint from = toEndpoint(enet->receivedAddress);
         return serviced->nat.onPacket(from, {enet->receivedData, enet->receivedDataLength}) ? 1 : 0;
     }
     void natPump();
-    void start(ENetAddress* bind, ENetAddress* connect, bool meeting);
+    bool openHost(ENetAddressType type, const ENetAddress* bind, bool meeting);
+    bool openAnyHost(std::uint16_t port, bool meeting);
+    void launchWorker();
+    bool supports(ENetAddressType type) const {
+        return socketMode == SocketMode::Dual ||
+            (socketMode == SocketMode::V4Only && type == ENET_ADDRESS_TYPE_IPV4) ||
+            (socketMode == SocketMode::V6Only && type == ENET_ADDRESS_TYPE_IPV6);
+    }
     void connectTo(const ENetAddress& address);
     void service(std::unique_lock<std::mutex>& lock);
     save::Digest mountLocked(); // the caller holds the mutex and has checked transferReady
@@ -759,55 +891,81 @@ void Session::open(bool hosting, std::string_view endpoint, Identity identity, S
     if (impl_->identity.syncData) impl_->transfer = std::make_unique<SimTransfer>(hosting, std::move(files), std::move(cacheBase));
     impl_->setup.hosting = hosting;
     if (endpoint.empty()) endpoint = "127.0.0.1:23460";
-    const auto colon = endpoint.find(':');
-    const std::string ip(endpoint.substr(0, colon));
-    unsigned port = 23460;
-    if (colon != std::string_view::npos) {
-        auto value = endpoint.substr(colon + 1);
-        const auto parsed = std::from_chars(value.data(), value.data() + value.size(), port);
-        if (parsed.ec != std::errc{} || parsed.ptr != value.data() + value.size()) port = 0;
+    // A guest may type a PC's name too; a host must bind a numeric address (or every interface).
+    auto address = numericEndpoint(endpoint, 23460, false);
+    if (!address && !hosting) address = hostEndpoint(endpoint, 23460);
+    if (!address) throw std::runtime_error(invalidEndpointText);
+    if (enet_address_is_any(&*address)) {
+        if (!hosting) throw std::runtime_error(invalidEndpointText);
+        // 0.0.0.0 and :: are the all-interfaces bind: one dual-stack socket, or a native family when that is unavailable.
+        if (!impl_->openAnyHost(address->port, false)) throw std::runtime_error("ENet host creation failed");
+        impl_->launchWorker();
+        return;
     }
-    ENetAddress address{};
-    // A guest may type a PC's name too; 255.255.255.255 asks the local network, and ENet takes the first waiting host that answers.
-    if (!port || port > 65535 ||
-        (enet_address_set_host_ip(&address, ip.c_str()) != 0 && (hosting || enet_address_set_host(&address, ip.c_str()) != 0)) ||
-        (!hosting && address.host == ENET_HOST_ANY)) throw std::runtime_error("invalid MP endpoint (IP:port or PC name:port required)");
-    address.port = static_cast<enet_uint16>(port);
-    impl_->start(hosting ? &address : nullptr, hosting ? nullptr : &address, false);
+    if (!impl_->openHost(address->type, hosting ? &*address : nullptr, false))
+        throw std::runtime_error("ENet host creation failed");
+    if (!hosting) impl_->connectTo(*address);
+    impl_->launchWorker();
 }
 void Session::openForMeeting(bool hosting, std::string_view bindEndpoint, Identity identity, SimFiles files, std::string cacheBase) {
     if (impl_->host) throw std::runtime_error("MP session already open");
     (void)hello(identity, impl_->version);
-    std::string text(bindEndpoint.empty() ? std::string_view("0.0.0.0:23460") : bindEndpoint);
-    const bool anyPort = text.size() > 2 && text.compare(text.size() - 2, 2, ":0") == 0;
-    if (anyPort) text.back() = '1';
-    const auto bind = parseEndpoint(text);
-    if (!bind) throw std::runtime_error("invalid MP endpoint (IP:port required)");
-    ENetAddress address{};
-    address.host = ENET_HOST_TO_NET_32(bind->ip);
-    address.port = anyPort ? 0 : bind->port;
     if (enet_initialize() != 0) throw std::runtime_error("ENet initialization failed");
     impl_->initialized = true;
+    const auto bind = numericEndpoint(bindEndpoint.empty() ? std::string_view("0.0.0.0:23460") : bindEndpoint, 23460, true);
+    if (!bind) throw std::runtime_error("invalid MP endpoint (IP:port required)");
     impl_->identity = std::move(identity);
     if (hosting && impl_->identity.syncData) impl_->hostFiles = files;
     if (impl_->identity.syncData) impl_->transfer = std::make_unique<SimTransfer>(hosting, std::move(files), std::move(cacheBase));
     impl_->setup.hosting = hosting;
     impl_->wantConnect = !hosting;
-    impl_->start(&address, nullptr, true);
+    bool opened = false;
+    if (enet_address_is_any(&*bind)) {
+        if (bind->port) opened = impl_->openAnyHost(bind->port, true);
+        else opened = impl_->openAnyHost(23460, true) || impl_->openAnyHost(0, true);
+    } else {
+        opened = impl_->openHost(bind->type, &*bind, true);
+    }
+    if (!opened) throw std::runtime_error("ENet host creation failed");
+    impl_->launchWorker();
 }
 void Session::Impl::connectTo(const ENetAddress& address) {
-    peer = enet_host_connect(host, &address, 2, version);
+    ENetAddress target = address;
+    if (socketMode == SocketMode::Dual) {
+        if (target.type == ENET_ADDRESS_TYPE_IPV4) enet_address_convert_ipv6(&target);
+        else if (target.type != ENET_ADDRESS_TYPE_IPV6) throw std::runtime_error("ENet connect failed");
+    } else if (!supports(target.type)) throw std::runtime_error("ENet connect failed");
+    peer = enet_host_connect(host, &target, 2, version);
     if (!peer) throw std::runtime_error("ENet connect failed");
     enet_peer_timeout(peer, 8, timeouts.minimum, timeouts.maximum);
     enet_peer_ping_interval(peer, (std::max)(1u, (std::min)(250u, timeouts.minimum / 2)));
 }
-void Session::Impl::start(ENetAddress* bind, ENetAddress* connect, bool meeting) {
-    host = enet_host_create(bind, 1, 2, 0, 0);
-    if (!host) throw std::runtime_error("ENet host creation failed");
+bool Session::Impl::openHost(ENetAddressType type, const ENetAddress* bind, bool meeting) {
+    host = enet_host_create(type, bind, 1, 2, 0, 0);
+    if (!host) return false;
+    socketMode = type == ENET_ADDRESS_TYPE_ANY ? SocketMode::Dual
+        : type == ENET_ADDRESS_TYPE_IPV4 ? SocketMode::V4Only : SocketMode::V6Only;
     host->maximumPacketSize = maxPacketBytes + 1;
     host->maximumWaitingData = 8 * 1024 * 1024;
     if (meeting) host->intercept = &Impl::intercept;
-    if (connect) connectTo(*connect);
+    return true;
+}
+bool Session::Impl::openAnyHost(std::uint16_t port, bool meeting) {
+    ENetAddress v6any{};
+    enet_address_build_any(&v6any, ENET_ADDRESS_TYPE_IPV6);
+    v6any.port = port;
+    if (openHost(ENET_ADDRESS_TYPE_ANY, &v6any, meeting)) return true;
+    ENetAddress v4any{};
+    enet_address_build_any(&v4any, ENET_ADDRESS_TYPE_IPV4);
+    v4any.port = port;
+    if (openHost(ENET_ADDRESS_TYPE_IPV4, &v4any, meeting)) return true;
+    // A busy IPv4 port must fail as a busy port, not silently become an IPv6-only listener; only a missing IPv4 stack falls through.
+    if (ipv4StackAvailable()) return false;
+    enet_address_build_any(&v6any, ENET_ADDRESS_TYPE_IPV6);
+    v6any.port = port;
+    return openHost(ENET_ADDRESS_TYPE_IPV6, &v6any, meeting);
+}
+void Session::Impl::launchWorker() {
     worker = std::thread([s = this] {
         std::unique_lock lock(s->mutex);
         while (!s->stopping) {
@@ -826,7 +984,9 @@ void Session::Impl::natPump() {
         if (shared->done == 2) resolving.reset();
     }
     for (const auto& datagram : nat.step(enet_time_get())) {
-        ENetAddress to{ENET_HOST_TO_NET_32(datagram.to.ip), datagram.to.port};
+        ENetAddress to = toEnet(datagram.to);
+        if (!supports(to.type)) continue;
+        if (socketMode == SocketMode::Dual && to.type == ENET_ADDRESS_TYPE_IPV4) enet_address_convert_ipv6(&to);
         ENetBuffer buffer;
         buffer.data = const_cast<std::uint8_t*>(datagram.bytes.data());
         buffer.dataLength = datagram.bytes.size();
@@ -834,31 +994,43 @@ void Session::Impl::natPump() {
     }
     if (wantConnect && !peer) {
         if (const auto* meeting = nat.meeting(); meeting && meeting->reached()) {
-            wantConnect = false;
             const auto reached = *meeting->reached();
-            ENetAddress to{ENET_HOST_TO_NET_32(reached.ip), reached.port};
-            connectTo(to);
+            const ENetAddress to = toEnet(reached);
+            if (supports(to.type)) {
+                wantConnect = false;
+                connectTo(to);
+            }
         }
     }
 }
 void Session::natStart(std::vector<std::string> stunServers, bool routerPort) {
     std::lock_guard lock(impl_->mutex);
-    if (!impl_->host || impl_->resolving || impl_->nat.stun()) return;
+    if (!impl_->host || impl_->resolving || impl_->nat.stun() || impl_->noIpv4) return;
     if (stunServers.size() != 2) stunServers = {"stun.cloudflare.com:3478", "stun.l.google.com:19302"};
+    if (impl_->socketMode == Impl::SocketMode::V6Only) {
+        // STUN and the router mapping are IPv4 only: an IPv6-only socket keeps working without them.
+        impl_->noIpv4 = true;
+        return;
+    }
     auto shared = std::make_shared<Impl::Resolving>();
     impl_->nat.startStun({}, {}, enet_time_get(), std::random_device{}());
     // Names are looked up off the worker: a DNS answer can take seconds. The thread owns its state and may outlive the session.
     for (std::size_t i = 0; i < 2; ++i) {
         std::thread([shared, server = stunServers[i], i] {
-            auto found = parseEndpoint(server);
-            const auto colon = server.rfind(':');
-            if (!found && colon != std::string::npos) {
-                ENetAddress address{};
-                unsigned port = 0;
-                const auto digits = std::string_view(server).substr(colon + 1);
-                const bool numeric = std::from_chars(digits.data(), digits.data() + digits.size(), port).ec == std::errc{};
-                if (numeric && port && port < 65536 && enet_address_set_host(&address, server.substr(0, colon).c_str()) == 0)
-                    found = Endpoint{ENET_NET_TO_HOST_32(address.host), static_cast<std::uint16_t>(port)};
+            std::optional<Endpoint> found;
+            if (const auto parsed = parseEndpoint(server); parsed && parsed->family == AddressFamily::IPv4) found = *parsed;
+            else if (!server.empty() && server.front() != '[') {
+                const auto colon = server.rfind(':');
+                if (colon != std::string::npos) {
+                    ENetAddress address{};
+                    unsigned port = 0;
+                    const auto digits = std::string_view(server).substr(colon + 1);
+                    const bool numeric = std::from_chars(digits.data(), digits.data() + digits.size(), port).ec == std::errc{};
+                    if (numeric && port && port < 65536 && enet_address_set_host(&address, ENET_ADDRESS_TYPE_IPV4, server.substr(0, colon).c_str()) == 0) {
+                        const Endpoint resolved = toEndpoint(address);
+                        if (resolved.family == AddressFamily::IPv4) found = ipv4Endpoint(resolved.ip, static_cast<std::uint16_t>(port));
+                    }
+                }
             }
             std::lock_guard lock(shared->mutex);
             if (found) shared->found[i] = *found;
@@ -874,6 +1046,11 @@ void Session::natStart(std::vector<std::string> stunServers, bool routerPort) {
 Session::NatReport Session::natReport() const {
     std::lock_guard lock(impl_->mutex);
     NatReport report;
+    if (impl_->noIpv4) {
+        report.stunDone = true;
+        report.reason = "No IPv4 network interface is available.";
+        return report;
+    }
     report.router = impl_->mapper.state();
     report.routerPort = impl_->mapper.externalPort();
     if (const auto* stun = impl_->nat.stun()) {
@@ -910,6 +1087,7 @@ void Session::natCancel(bool keepMapping) {
     impl_->nat.cancel();
     impl_->wantConnect = false;
     impl_->resolving.reset();
+    impl_->noIpv4 = false;
     if (!keepMapping) impl_->mapper.stop(0);
 }
 void Session::Impl::service(std::unique_lock<std::mutex>& lock) {
@@ -1152,8 +1330,10 @@ save::Digest Session::Impl::mountLocked() {
 std::string Session::localEndpoint() const {
     std::lock_guard lock(impl_->mutex);
     if (!impl_->host || !impl_->setup.hosting) return {};
-    char ip[64]{};
+    char ip[ENET_ADDRESS_MAX_LENGTH]{};
     if (enet_address_get_host_ip(&impl_->host->address, ip, sizeof(ip)) != 0) return {};
+    if (impl_->host->address.type == ENET_ADDRESS_TYPE_IPV6)
+        return "[" + std::string(ip) + "]:" + std::to_string(impl_->host->address.port);
     return std::string(ip) + ":" + std::to_string(impl_->host->address.port);
 }
 std::uint16_t Session::boundPort() const {

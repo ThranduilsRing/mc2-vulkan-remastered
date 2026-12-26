@@ -12,13 +12,18 @@
 // Two players behind home routers: public port (STUN), router port (libplum), meeting (small packets from the ENet socket).
 // Nothing here opens a socket or blocks: the caller moves the packets and passes the clock (milliseconds, any origin).
 namespace mc2::net {
-// IPv4 address and port in host byte order.
+enum class AddressFamily : std::uint8_t { IPv4 = 4, IPv6 = 6 };
+// IPv4 or IPv6 address and port in host byte order. IPv4 uses ip; IPv6 uses address (network order).
+// IPv4-mapped IPv6 addresses are canonicalized to IPv4.
 struct Endpoint {
-    std::uint32_t ip = 0;
+    std::uint32_t ip = 0;                    // IPv4 host order (0 for IPv6)
     std::uint16_t port = 0;
+    AddressFamily family = AddressFamily::IPv4;
+    std::array<std::uint8_t, 16> address{};  // IPv6 network-order bytes (zero for IPv4)
     auto operator<=>(const Endpoint&) const = default;
 };
-// "a.b.c.d:port"; nothing else (no names, no port 0).
+Endpoint ipv4Endpoint(std::uint32_t ip, std::uint16_t port);
+// "a.b.c.d:port" or "[IPv6]:port"; nothing else (no names, no port 0).
 std::optional<Endpoint> parseEndpoint(std::string_view text);
 std::string endpointText(Endpoint endpoint);
 

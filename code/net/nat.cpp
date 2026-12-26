@@ -18,28 +18,170 @@ std::uint16_t be16(const std::uint8_t* p) { return static_cast<std::uint16_t>((p
 std::uint32_t be32(const std::uint8_t* p) {
     return (static_cast<std::uint32_t>(p[0]) << 24) | (static_cast<std::uint32_t>(p[1]) << 16) | (static_cast<std::uint32_t>(p[2]) << 8) | p[3];
 }
+int hexValue(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
 }
-
-std::optional<Endpoint> parseEndpoint(std::string_view text) {
-    Endpoint endpoint;
-    std::uint32_t ip = 0;
+bool parsePort(std::string_view text, std::uint16_t& port) {
+    unsigned value = 0;
+    const auto result = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (result.ec != std::errc{} || result.ptr != text.data() + text.size() || !value || value > 65535) return false;
+    port = static_cast<std::uint16_t>(value);
+    return true;
+}
+// Strict dotted-quad without the trailing separator.
+bool parseIpv4Address(std::string_view text, std::uint32_t& ip) {
+    std::uint32_t value = 0;
     for (int part = 0; part < 4; ++part) {
-        unsigned value = 0;
-        const auto result = std::from_chars(text.data(), text.data() + text.size(), value);
-        if (result.ec != std::errc{} || result.ptr == text.data() || value > 255) return std::nullopt;
-        ip = (ip << 8) | value;
+        unsigned octet = 0;
+        const auto result = std::from_chars(text.data(), text.data() + text.size(), octet);
+        if (result.ec != std::errc{} || result.ptr == text.data() || octet > 255 ||
+            (text.front() == '0' && result.ptr - text.data() > 1)) return false;
+        value = (value << 8) | octet;
         text.remove_prefix(static_cast<std::size_t>(result.ptr - text.data()));
-        if (text.empty() || text.front() != (part < 3 ? '.' : ':')) return std::nullopt;
-        text.remove_prefix(1);
+        if (part < 3) {
+            if (text.empty() || text.front() != '.') return false;
+            text.remove_prefix(1);
+        }
     }
-    unsigned port = 0;
-    const auto result = std::from_chars(text.data(), text.data() + text.size(), port);
-    if (result.ec != std::errc{} || result.ptr != text.data() + text.size() || !port || port > 65535) return std::nullopt;
-    endpoint.ip = ip;
-    endpoint.port = static_cast<std::uint16_t>(port);
+    if (!text.empty()) return false;
+    ip = value;
+    return true;
+}
+bool parseIpv6Groups(std::string_view text, std::vector<std::uint16_t>& out) {
+    if (text.empty()) return true;
+    while (!text.empty()) {
+        const auto colon = text.find(':');
+        const auto token = text.substr(0, colon);
+        if (token.empty()) return false;
+        if (token.find('.') != std::string_view::npos) {
+            if (colon != std::string_view::npos) return false;
+            std::uint32_t ip = 0;
+            if (!parseIpv4Address(token, ip)) return false;
+            out.push_back(static_cast<std::uint16_t>(ip >> 16));
+            out.push_back(static_cast<std::uint16_t>(ip & 0xffff));
+            return true;
+        }
+        if (token.size() > 4) return false;
+        unsigned value = 0;
+        for (const char c : token) {
+            const int digit = hexValue(c);
+            if (digit < 0) return false;
+            value = (value << 4) | static_cast<unsigned>(digit);
+        }
+        out.push_back(static_cast<std::uint16_t>(value));
+        if (colon == std::string_view::npos) break;
+        text.remove_prefix(colon + 1);
+        if (text.empty()) return false;
+    }
+    return true;
+}
+bool parseIpv6(std::string_view text, std::array<std::uint8_t, 16>& bytes) {
+    if (text.empty()) return false;
+    for (const char c : text)
+        if (hexValue(c) < 0 && c != ':' && c != '.') return false;
+    const auto compressed = text.find("::");
+    std::string_view left = text, right{};
+    std::vector<std::uint16_t> head, tail;
+    if (compressed == std::string_view::npos) {
+        if (!parseIpv6Groups(left, head) || head.size() != 8) return false;
+    } else {
+        if (text.find("::", compressed + 2) != std::string_view::npos) return false;
+        left = text.substr(0, compressed);
+        right = text.substr(compressed + 2);
+        if (!parseIpv6Groups(left, head) || !parseIpv6Groups(right, tail) || head.size() + tail.size() >= 8) return false;
+    }
+    std::array<std::uint16_t, 8> words{};
+    std::size_t at = 0;
+    for (const auto word : head) words[at++] = word;
+    at = 8 - tail.size();
+    for (const auto word : tail) words[at++] = word;
+    for (std::size_t i = 0; i < 8; ++i) {
+        bytes[i * 2] = static_cast<std::uint8_t>(words[i] >> 8);
+        bytes[i * 2 + 1] = static_cast<std::uint8_t>(words[i] & 0xff);
+    }
+    return true;
+}
+bool mappedIpv4(const std::array<std::uint8_t, 16>& bytes, std::uint32_t& ip) {
+    for (std::size_t i = 0; i < 10; ++i) if (bytes[i]) return false;
+    if (bytes[10] != 0xff || bytes[11] != 0xff) return false;
+    ip = (static_cast<std::uint32_t>(bytes[12]) << 24) | (static_cast<std::uint32_t>(bytes[13]) << 16) |
+         (static_cast<std::uint32_t>(bytes[14]) << 8) | bytes[15];
+    return true;
+}
+std::string ipv6Text(const std::array<std::uint8_t, 16>& bytes) {
+    std::array<std::uint16_t, 8> words{};
+    for (std::size_t i = 0; i < 8; ++i) words[i] = static_cast<std::uint16_t>((bytes[i * 2] << 8) | bytes[i * 2 + 1]);
+    int bestAt = -1, bestLen = 0;
+    for (int i = 0; i < 8;) {
+        if (words[i]) { ++i; continue; }
+        int end = i;
+        while (end < 8 && !words[end]) ++end;
+        if (end - i > bestLen) { bestAt = i; bestLen = end - i; }
+        i = end;
+    }
+    if (bestLen < 2) bestAt = -1;
+    std::string out;
+    for (int i = 0; i < 8;) {
+        if (i == bestAt) {
+            out += "::";
+            i += bestLen;
+            continue;
+        }
+        if (!out.empty() && out.back() != ':') out += ':';
+        static constexpr char hex[] = "0123456789abcdef";
+        const std::uint16_t word = words[i];
+        bool started = false;
+        for (int shift = 12; shift >= 0; shift -= 4) {
+            const auto digit = (word >> shift) & 0xf;
+            if (digit || started) { out += hex[digit]; started = true; }
+        }
+        if (!started) out += '0';
+        ++i;
+    }
+    return out;
+}
+Endpoint endpointV6(const std::array<std::uint8_t, 16>& bytes, std::uint16_t port) {
+    std::uint32_t ip = 0;
+    if (mappedIpv4(bytes, ip)) return ipv4Endpoint(ip, port);
+    Endpoint endpoint;
+    endpoint.family = AddressFamily::IPv6;
+    endpoint.port = port;
+    endpoint.address = bytes;
     return endpoint;
 }
+}
+
+Endpoint ipv4Endpoint(std::uint32_t ip, std::uint16_t port) {
+    Endpoint endpoint;
+    endpoint.ip = ip;
+    endpoint.port = port;
+    return endpoint;
+}
+std::optional<Endpoint> parseEndpoint(std::string_view text) {
+    if (text.empty()) return std::nullopt;
+    if (text.front() == '[') {
+        const auto close = text.find(']');
+        if (close == std::string_view::npos || close == 1) return std::nullopt;
+        const auto suffix = text.substr(close + 1);
+        if (suffix.size() < 2 || suffix.front() != ':') return std::nullopt;
+        std::uint16_t port = 0;
+        std::array<std::uint8_t, 16> bytes{};
+        if (!parsePort(suffix.substr(1), port) || !parseIpv6(text.substr(1, close - 1), bytes)) return std::nullopt;
+        return endpointV6(bytes, port);
+    }
+    const auto colon = text.find(':');
+    if (colon == std::string_view::npos || colon == 0 || text.find(':', colon + 1) != std::string_view::npos) return std::nullopt;
+    std::uint32_t ip = 0;
+    std::uint16_t port = 0;
+    if (!parseIpv4Address(text.substr(0, colon), ip) || !parsePort(text.substr(colon + 1), port)) return std::nullopt;
+    return ipv4Endpoint(ip, port);
+}
 std::string endpointText(Endpoint e) {
+    if (e.family == AddressFamily::IPv6)
+        return "[" + ipv6Text(e.address) + "]:" + std::to_string(e.port);
     return std::to_string(e.ip >> 24) + "." + std::to_string((e.ip >> 16) & 255) + "." + std::to_string((e.ip >> 8) & 255) + "." +
         std::to_string(e.ip & 255) + ":" + std::to_string(e.port);
 }

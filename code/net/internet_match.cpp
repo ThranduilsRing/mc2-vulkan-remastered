@@ -131,7 +131,11 @@ void InternetMatch::startMeeting(const std::string& guest, const std::string& ad
     if (!meetingNumber(guest, number)) { fail("The game list sent something this game does not understand."); return; }
     std::vector<std::string> partner;
     const auto peer = parseEndpoint(address);
-    if (peer && publicEndpoint_ && peer->ip == publicEndpoint_->ip) partner = local;
+    const auto sameHost = [](const Endpoint& left, const Endpoint& right) {
+        if (left.family != right.family) return false;
+        return left.family == AddressFamily::IPv4 ? left.ip == right.ip : left.address == right.address;
+    };
+    if (peer && publicEndpoint_ && sameHost(*peer, *publicEndpoint_)) partner = local;
     if (partner.size() > 7) partner.resize(7);
     partner.push_back(address);
     tried_.insert(guest);

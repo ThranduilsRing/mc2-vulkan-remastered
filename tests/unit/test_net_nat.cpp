@@ -63,7 +63,17 @@ struct World {
 unsigned freePort() {
     REQUIRE(enet_initialize() == 0);
     ENetAddress a{}; enet_address_set_host_ip(&a, "127.0.0.1"); a.port = 0;
-    ENetHost* probe = enet_host_create(&a, 1, 1, 0, 0);
+    ENetHost* probe = enet_host_create(ENET_ADDRESS_TYPE_IPV4, &a, 1, 1, 0, 0);
+    REQUIRE(probe);
+    const unsigned port = probe->address.port;
+    enet_host_destroy(probe);
+    enet_deinitialize();
+    return port;
+}
+unsigned freePort6() {
+    REQUIRE(enet_initialize() == 0);
+    ENetAddress a{}; REQUIRE(enet_address_set_host_ip(&a, "::1") == 0); a.port = 0;
+    ENetHost* probe = enet_host_create(ENET_ADDRESS_TYPE_IPV6, &a, 1, 1, 0, 0);
     REQUIRE(probe);
     const unsigned port = probe->address.port;
     enet_host_destroy(probe);
@@ -221,7 +231,7 @@ TEST_CASE("net nat a real pair on loopback meets, connects with ENet and keeps 9
     const std::string hostText = "127.0.0.1:" + std::to_string(hostPort), guestText = "127.0.0.1:" + std::to_string(guestPort);
     REQUIRE(enet_initialize() == 0);
     ENetAddress stranger{}; enet_address_set_host_ip(&stranger, "127.0.0.1"); stranger.port = 0;
-    ENetSocket foreign = enet_socket_create(ENET_SOCKET_TYPE_DATAGRAM);
+    ENetSocket foreign = enet_socket_create(ENET_ADDRESS_TYPE_IPV4, ENET_SOCKET_TYPE_DATAGRAM);
     REQUIRE(enet_socket_bind(foreign, &stranger) == 0);
     Session host, guest;
     const Identity identity{{}, {}, "mc2_01", 7};
@@ -259,4 +269,81 @@ TEST_CASE("net nat a real pair on loopback meets, connects with ENet and keeps 9
     CHECK(differences == 0);
     CHECK(host.error().empty()); CHECK(guest.error().empty());
     enet_socket_destroy(foreign);
+}
+
+TEST_CASE("net nat endpoints carry IPv4 and IPv6, bracket IPv6 text and canonicalize mapped IPv4") {
+    const auto v4 = ep("192.0.2.1:4000");
+    const auto v6Parsed = parseEndpoint("[2001:db8::1]:4000");
+    REQUIRE(v6Parsed);
+    const auto v6 = *v6Parsed;
+    CHECK(v4.family == AddressFamily::IPv4);
+    CHECK(v6.family == AddressFamily::IPv6);
+    CHECK(endpointText(v4) == "192.0.2.1:4000");
+    CHECK(endpointText(v6) == "[2001:db8::1]:4000");
+    CHECK(parseEndpoint(endpointText(v6)) == v6);
+    CHECK(*parseEndpoint("[2001:0db8:0:0:0:0:0:1]:4000") == v6);
+    CHECK(*parseEndpoint("[::ffff:192.0.2.1]:4000") == v4);   // canonical mapped source
+    CHECK(*parseEndpoint("[::FFFF:c000:0201]:4000") == v4);
+    CHECK(ep("0.0.0.0:4000") != *parseEndpoint("[::]:4000"));
+    CHECK(*parseEndpoint("[::1]:4000") != *parseEndpoint("[::2]:4000"));
+    for (const auto* bad : {"2001:db8::1:4000", "[::1]", "[::1]:0", "[::1]:65536", "[2001:db8::1]:4x",
+             "[192.0.2.1]:4000", "2001:db8:::1:4000", "[::1::2]:4000", "[12345::1]:4000", "192.0.2.1:0"})
+        CHECK_FALSE(parseEndpoint(bad));
+}
+TEST_CASE("net nat the meeting works over IPv6 endpoints and tells addresses of one family apart") {
+    const auto a = *parseEndpoint("[2001:db8::1]:23460");
+    const auto b = *parseEndpoint("[2001:db8::2]:23460");
+    const auto v4 = ep("0.0.0.0:23460");
+    CHECK(a != b);
+    CHECK(a != v4);
+    Meeting meeting(9, {b}, 0);
+    std::vector<Datagram> out;
+    meeting.step(0, out);
+    REQUIRE(out.size() == 1);
+    CHECK(out[0].to == b);
+    CHECK(out[0].to.family == AddressFamily::IPv6);
+    const auto probe = out[0].bytes;
+    CHECK(meeting.onPacket(a, probe, out));   // another host: kept away, not believed, not answered
+    CHECK_FALSE(meeting.reached());
+    CHECK(out.size() == 1);
+    CHECK(meeting.onPacket(b, probe, out));
+    CHECK(meeting.reached() == b);
+    CHECK(out.size() == 2);
+    CHECK(out[1].to == b);
+    CHECK(out[1].bytes[4] == 2);   // reply
+}
+TEST_CASE("net nat a real IPv6 pair on loopback meets, connects and keeps 1800 steps identical without IPv4 STUN") {
+    const auto hostPort = freePort6(); unsigned guestPort = freePort6();
+    while (guestPort == hostPort) guestPort = freePort6();
+    const std::string hostText = "[::1]:" + std::to_string(hostPort), guestText = "[::1]:" + std::to_string(guestPort);
+    Session host, guest;
+    const Identity identity{{}, {}, "mc2_01", 7};
+    host.openForMeeting(true, hostText, identity);
+    guest.openForMeeting(false, guestText, identity);
+    host.natStart();
+    guest.natStart();
+    const auto report = host.natReport();
+    CHECK(report.stunDone);
+    CHECK(report.publicEndpoint.empty());
+    CHECK_FALSE(report.reason.empty());   // IPv4 STUN is skipped on an IPv6-only socket; IPv6 does not wait for it
+    host.meet(43, {guestText, "127.0.0.1:9"});
+    guest.meet(43, {hostText});
+    REQUIRE(until([&] { return guest.meetingReport().state == Meeting::State::Reached && host.meetingReport().state == Meeting::State::Reached; }, [] {}));
+    CHECK(guest.meetingReport().reached == hostText);
+    REQUIRE(until([&] { return host.connected() && guest.connected(); }, [&] { host.pump(); guest.pump(); }));
+    CHECK(host.error().empty()); CHECK(guest.error().empty());
+    unsigned differences = 0;
+    for (unsigned step = 0; step < 1800; ++step) {
+        const std::uint8_t a = static_cast<std::uint8_t>(step), b = static_cast<std::uint8_t>(step * 7 + 3);
+        const std::uint8_t fromHost[] = {a, static_cast<std::uint8_t>(step >> 8)}, fromGuest[] = {b, static_cast<std::uint8_t>(step >> 8)};
+        host.send(fromHost); guest.send(fromGuest);
+        bool gotHost = false, gotGuest = false;
+        until([&] { return gotHost && gotGuest; }, [&] {
+            for (auto& packet : guest.pump()) { if (packet.size() != 2 || packet[0] != a || packet[1] != fromHost[1]) ++differences; gotGuest = true; }
+            for (auto& packet : host.pump()) { if (packet.size() != 2 || packet[0] != b || packet[1] != fromGuest[1]) ++differences; gotHost = true; }
+        });
+        if (!gotHost || !gotGuest) ++differences;
+    }
+    CHECK(differences == 0);
+    CHECK(host.error().empty()); CHECK(guest.error().empty());
 }

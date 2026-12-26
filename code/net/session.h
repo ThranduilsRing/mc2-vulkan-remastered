@@ -26,10 +26,10 @@ inline constexpr std::size_t maxSimFiles = 24576;
 save::Digest simDataHash(const SimFiles& files);
 // Build-generated identity of the legacy simulation's source trees.
 save::Digest simCodeHash();
-// Dotted-quad IPv4 addresses of this machine, read fresh on every call; never touches ENet.
+// Numeric IPv4 and IPv6 addresses of this machine (IPv4 first), read fresh on every call; never touches ENet.
 std::vector<std::string> lanAddresses();
-// "0.0.0.0:<port>" for the port of a typed "ip:port" (23460 when it has none): the endpoint to pass to
-// Session::open when the caller wants a host that listens on every interface.
+// "0.0.0.0:<port>" for the port of a typed endpoint ("ip:port" or "[IPv6]:port"; 23460 when it has none): the endpoint
+// to pass to Session::open when the caller wants a host that listens on every interface over both families.
 std::string allInterfacesEndpoint(std::string_view endpoint);
 class SimTransfer {
 public:
@@ -154,11 +154,13 @@ public:
     virtual ~Session();
     Session(const Session&) = delete;
     Session& operator=(const Session&) = delete;
-    // Both sides need a numeric IPv4 "ip:port". A host listens on exactly that address ("0.0.0.0" = every
-    // interface, see allInterfacesEndpoint); an empty endpoint is 127.0.0.1:23460. cacheBase is SimTransfer's.
+    // Numeric IPv4 or IPv6 ("ip:port", "IPv4:port" or "[IPv6]:port"; a guest may also type a PC name; unspecified
+    // destinations are refused). A host binds exactly the given address ("0.0.0.0" or "::" = every interface, one
+    // dual-stack socket with a native-family fallback); an empty endpoint is 127.0.0.1:23460. cacheBase is SimTransfer's.
     void open(bool host, std::string_view endpoint, Identity identity, SimFiles files = {}, std::string cacheBase = {});
-    // Internet play: as open(), but the ENet socket is bound to bindEndpoint ("ip:port", port 0 = any) and a guest connects to
-    // nobody yet: meet() finds the host's address and the guest then connects to the first one that answered.
+    // Internet play: as open(), but the ENet socket is bound to bindEndpoint ("ip:port" or "[IPv6]:port", port 0 = any:
+    // 23460 is tried first on every interface, then the OS's free port) and a guest connects to nobody yet: meet() finds
+    // the host's address (either family) and the guest then connects to the first one that answered.
     void openForMeeting(bool host, std::string_view bindEndpoint, Identity identity, SimFiles files = {}, std::string cacheBase = {});
     // Everything below returns at once, works on the ENet socket itself, and may be called at any time after open().
     struct NatReport {
@@ -191,7 +193,7 @@ public:
         std::uint32_t count = 0;   // refusals of this session so far
     };
     virtual std::optional<Refusal> lastRefusal() const;
-    // "ip:port" this host listens on; empty for a joining session or before open().
+    // "ip:port" or "[IPv6]:port" this host listens on; empty for a joining session or before open().
     std::string localEndpoint() const;
     // The UDP port of the ENet socket, also for a joining session; 0 before open(). For a meeting that bound port 0.
     std::uint16_t boundPort() const;

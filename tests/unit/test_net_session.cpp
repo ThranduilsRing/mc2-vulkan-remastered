@@ -126,7 +126,7 @@ TEST_CASE("NetRuntime/terminal T row once per mission after the last H row") { n
 TEST_CASE("NetRuntime/lobby MP teardown SP teardown second MP has no retained mission state") { net::testMissionLifecycle(); }
 namespace {
 struct RawPeer {
-    ENetHost* host = enet_host_create(nullptr, 1, 1, 0, 0);
+    ENetHost* host = enet_host_create(ENET_ADDRESS_TYPE_IPV4, nullptr, 1, 1, 0, 0);
     ENetPeer* peer = nullptr;
     explicit RawPeer(unsigned port, unsigned version = net::protocolVersion) {
         ENetAddress address{};
@@ -155,7 +155,7 @@ unsigned testPort(unsigned slot) {
         ENetAddress local{};
         REQUIRE(enet_address_set_host_ip(&local, "127.0.0.1") == 0);
         local.port = 0;
-        ENetHost* probe = enet_host_create(&local, 1, 1, 0, 0);
+        ENetHost* probe = enet_host_create(ENET_ADDRESS_TYPE_IPV4, &local, 1, 1, 0, 0);
         if (!probe) continue;
         const unsigned candidate = probe->address.port;
         enet_host_destroy(probe);
@@ -167,6 +167,28 @@ unsigned testPort(unsigned slot) {
     return port;
 }
 std::string loopbackEndpoint(unsigned slot) { return "127.0.0.1:" + std::to_string(testPort(slot)); }
+unsigned testPort6(unsigned slot) {
+    static std::map<unsigned, unsigned> ports;
+    static std::set<unsigned> used;
+    if (const auto found = ports.find(slot); found != ports.end()) return found->second;
+    REQUIRE(enet_initialize() == 0);
+    unsigned port = 0;
+    for (int attempt = 0; attempt != 64 && !port; ++attempt) {
+        ENetAddress local{};
+        REQUIRE(enet_address_set_host_ip(&local, "::1") == 0);
+        local.port = 0;
+        ENetHost* probe = enet_host_create(ENET_ADDRESS_TYPE_IPV6, &local, 1, 1, 0, 0);
+        if (!probe) continue;
+        const unsigned candidate = probe->address.port;
+        enet_host_destroy(probe);
+        if (candidate && used.insert(candidate).second) port = candidate;
+    }
+    enet_deinitialize();
+    REQUIRE_MESSAGE(port != 0, "no free IPv6 loopback port for slot " << slot);
+    ports.emplace(slot, port);
+    return port;
+}
+std::string loopbackEndpoint6(unsigned slot) { return "[::1]:" + std::to_string(testPort6(slot)); }
 template<class Predicate, class Step> bool until(Predicate done, Step step, unsigned milliseconds = 7500) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(milliseconds);
     while (!done() && std::chrono::steady_clock::now() < deadline) {
@@ -266,7 +288,7 @@ struct RawHost {
         ENetAddress address{};
         enet_address_set_host_ip(&address, "127.0.0.1");
         address.port = static_cast<enet_uint16>(port);
-        host = enet_host_create(&address, 1, 2, 0, 0);
+        host = enet_host_create(ENET_ADDRESS_TYPE_IPV4, &address, 1, 2, 0, 0);
     }
     ~RawHost() { if (host) enet_host_destroy(host); enet_deinitialize(); }
     void refuseWith(unsigned code) {
@@ -292,7 +314,7 @@ void visitUntilClosed(unsigned slot, unsigned version, unsigned& closedWith) {
 }
 // Passes datagrams between one guest and the host, and loses the host's first datagram that closes the connection.
 struct CloseLosingRelay {
-    ENetSocket socket = enet_socket_create(ENET_SOCKET_TYPE_DATAGRAM);
+    ENetSocket socket = enet_socket_create(ENET_ADDRESS_TYPE_IPV4, ENET_SOCKET_TYPE_DATAGRAM);
     ENetAddress upstream{}, guest{};
     unsigned lost = 0;
     CloseLosingRelay(unsigned hostSlot, unsigned relaySlot) {
@@ -1350,11 +1372,14 @@ TEST_CASE("net simulation cache removes the trees of dead processes and keeps ev
 TEST_CASE("net session honours the typed host address instead of binding every interface") {
     CHECK(net::allInterfacesEndpoint("192.168.1.5:23460") == "0.0.0.0:23460");
     CHECK(net::allInterfacesEndpoint("127.0.0.1:41234") == "0.0.0.0:41234");
+    CHECK(net::allInterfacesEndpoint("[2001:db8::1]:41234") == "0.0.0.0:41234");
     CHECK(net::allInterfacesEndpoint("41234") == "0.0.0.0:23460");
     CHECK(net::allInterfacesEndpoint("host:") == "0.0.0.0:23460");
     CHECK(net::allInterfacesEndpoint("1.2.3.4:abc") == "0.0.0.0:23460");
     CHECK(net::allInterfacesEndpoint("1.2.3.4:123456") == "0.0.0.0:23460");
     CHECK(net::allInterfacesEndpoint("") == "0.0.0.0:23460");
+    CHECK(net::allInterfacesEndpoint("::1") == "0.0.0.0:23460");
+    CHECK(net::allInterfacesEndpoint("host:23460") == "0.0.0.0:23460");
 
     const net::Identity identity{{}, {}, "mc2_01", 7};
     {
@@ -1362,6 +1387,11 @@ TEST_CASE("net session honours the typed host address instead of binding every i
         CHECK(loopback.localEndpoint().empty());
         loopback.open(true, loopbackEndpoint(23492), identity);
         CHECK(loopback.localEndpoint() == loopbackEndpoint(23492));
+    }
+    {
+        net::Session loopback6;
+        loopback6.open(true, loopbackEndpoint6(23492), identity);
+        CHECK(loopback6.localEndpoint() == loopbackEndpoint6(23492));
     }
     // The all-interfaces mapping is covered by the allInterfacesEndpoint CHECKs above; binding 0.0.0.0 here would trigger a Windows Firewall prompt.
     {
@@ -1375,8 +1405,48 @@ TEST_CASE("net session honours the typed host address instead of binding every i
         net::Session host;
         CHECK_THROWS(host.open(true, "localhost:23494", identity));
     }
-    net::Session invalid;
-    CHECK_THROWS(invalid.open(false, "0.0.0.0:23495", identity));
+    for (const auto* bad : {"0.0.0.0", "0.0.0.0:23495", "::", "[::]:23495", "[::]", "::ffff:0.0.0.0", "[::ffff:0.0.0.0]:23495"}) {
+        CAPTURE(bad);
+        net::Session invalid;
+        CHECK_THROWS(invalid.open(false, bad, identity));
+    }
+    for (const auto* bad : {"[::1", "[::1]x", "[::1]:", "[::1]:0", "[::1]:65536", "[::1]:4x",
+             "[127.0.0.1]:9", "127.0.0.1:0", "::ffff:0.0.0.0", "[::ffff:0.0.0.0]:23495"}) {
+        CAPTURE(bad);
+        net::Session guest;
+        CHECK_THROWS(guest.open(false, bad, identity));
+        net::Session host;
+        CHECK_THROWS(host.open(true, bad, identity));
+    }
+}
+
+TEST_CASE("net IPv6 loopback session joins, exchanges data and mapped loopback reaches the IPv4 host") {
+    const net::Identity identity{{}, {}, "mc2_01", 12345};
+    {
+        net::Session host, guest;
+        const auto endpoint = loopbackEndpoint6(23486);
+        host.open(true, endpoint, identity);
+        guest.open(false, endpoint, identity);
+        REQUIRE(until([&] { return host.connected() && guest.connected(); }, [&] { host.pump(); guest.pump(); }));
+        CHECK(host.error().empty()); CHECK(guest.error().empty());
+        const save::Bytes a{1, 2, 3}, b{4, 5};
+        host.send(a); guest.send(b);
+        bool gotA = false, gotB = false;
+        REQUIRE(until([&] {
+            for (const auto& packet : guest.pump()) { CHECK(packet == a); gotA = true; }
+            for (const auto& packet : host.pump()) { CHECK(packet == b); gotB = true; }
+            return gotA && gotB;
+        }, [&] { host.pump(); guest.pump(); }));
+        CHECK(host.error().empty()); CHECK(guest.error().empty());
+    }
+    {
+        net::Session host, guest;
+        const auto endpoint = loopbackEndpoint(23486);
+        host.open(true, endpoint, identity);
+        guest.open(false, "[::ffff:127.0.0.1]:" + std::to_string(testPort(23486)), identity);
+        REQUIRE(until([&] { return host.connected() && guest.connected(); }, [&] { host.pump(); guest.pump(); }));
+        CHECK(host.error().empty()); CHECK(guest.error().empty());
+    }
 }
 
 TEST_CASE("net LAN address listing is numeric, non-loopback, repeatable and leaves ENet alone") {
@@ -1384,7 +1454,7 @@ TEST_CASE("net LAN address listing is numeric, non-loopback, repeatable and leav
     ENetAddress local{};
     REQUIRE(enet_address_set_host_ip(&local, "127.0.0.1") == 0);
     local.port = 0;   // a bound socket: servicing an unbound one fails on Windows regardless of the listing
-    ENetHost* host = enet_host_create(&local, 1, 1, 0, 0);
+    ENetHost* host = enet_host_create(ENET_ADDRESS_TYPE_IPV4, &local, 1, 1, 0, 0);
     REQUIRE(host);
     const auto first = net::lanAddresses();
     const auto second = net::lanAddresses();
@@ -1392,7 +1462,8 @@ TEST_CASE("net LAN address listing is numeric, non-loopback, repeatable and leav
     for (const auto& address : first) {
         ENetAddress parsed{};
         CHECK_MESSAGE(enet_address_set_host_ip(&parsed, address.c_str()) == 0, address);
-        CHECK_MESSAGE(address.rfind("127.", 0) != 0, address);
+        CHECK_MESSAGE(!enet_address_is_loopback(&parsed), address);
+        CHECK_MESSAGE(address.rfind("127.", 0) != 0 && !address.starts_with("::1"), address);
     }
     ENetEvent event{};
     CHECK(enet_host_service(host, &event, 0) == 0);   // the transport is still serviceable after the listing

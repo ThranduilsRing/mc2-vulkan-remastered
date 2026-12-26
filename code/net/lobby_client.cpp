@@ -1,5 +1,6 @@
 // Client of the list of open games. See lobby_client.h and plans/MP-LOBBY-PROTOCOL-1226.md.
 #include "lobby_client.h"
+#include "nat.h"
 #include "../../3rdparty/include/nlohmann/json.hpp"
 #include <algorithm>
 #include <cstdlib>
@@ -69,35 +70,27 @@ bool safeToken(std::string_view s, std::size_t maxLen, bool extended) {
         return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '-' || (extended && (c == '.' || c == '~' || c == '+' || c == '/' || c == '='));
     });
 }
-// "a.b.c.d:port": four numbers 0..255 without a sign or spare digits, port 1..65535.
-bool parseEndpoint(std::string_view s, int& a, int& b) {
-    int v[5] = {};
-    std::size_t i = 0;
-    for (int k = 0; k < 5; ++k) {
-        const std::size_t start = i;
-        int x = 0;
-        while (i < s.size() && s[i] >= '0' && s[i] <= '9' && i - start < 5) x = x * 10 + (s[i++] - '0');
-        if (i == start || (s[start] == '0' && i - start > 1)) return false;
-        v[k] = x;
-        const char sep = k < 3 ? '.' : ':';
-        if (k < 4) { if (i >= s.size() || s[i] != sep) return false; ++i; }
-    }
-    if (i != s.size()) return false;
-    for (int k = 0; k < 4; ++k) if (v[k] > 255) return false;
-    if (v[4] < 1 || v[4] > 65535) return false;
-    a = v[0]; b = v[1];
-    return true;
-}
 bool homeAddress(int a, int b) {
     return a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168);
 }
+// Same public/private judgement as the IPv4 rules below, for bracketed IPv6 endpoints.
+bool homeV6(const Endpoint& e) {
+    return (e.address[0] & 0xfe) == 0xfc;   // unique local addresses (fc00::/7); link-local needs a scope and is refused
+}
 bool privateAddress(std::string_view s) {
-    int a, b;
-    return parseEndpoint(s, a, b) && homeAddress(a, b);
+    const auto e = parseEndpoint(s);
+    if (!e) return false;
+    if (e->family == AddressFamily::IPv4) return homeAddress(static_cast<int>(e->ip >> 24), static_cast<int>((e->ip >> 16) & 255));
+    return homeV6(*e);
 }
 bool validAddress(std::string_view s) {
-    int a, b;
-    return parseEndpoint(s, a, b) && !homeAddress(a, b) && !(a == 100 && b >= 64 && b < 128);
+    const auto e = parseEndpoint(s);
+    if (!e) return false;
+    if (e->family == AddressFamily::IPv4) {
+        const int a = static_cast<int>(e->ip >> 24), b = static_cast<int>((e->ip >> 16) & 255);
+        return !homeAddress(a, b) && !(a == 100 && b >= 64 && b < 128);
+    }
+    return (e->address[0] & 0xe0) == 0x20 && !homeV6(*e);   // global unicast only for a public endpoint
 }
 
 const char* errorText(const std::string& code) {
