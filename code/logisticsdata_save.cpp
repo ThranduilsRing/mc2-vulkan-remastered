@@ -590,6 +590,7 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 		}
 	}
 
+	readExtra( file );   // resolve saved profiles before matching the inventory
 	// load inventory: a mech that cannot come back as saved is reported, never dropped silently
 	int count = 0;
 	std::vector<LogisticsMech*> byEntry( static_cast<std::size_t>( inventoryCount ) );
@@ -604,10 +605,10 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 		}
 
 		const auto had = inventory.size();
-		(void)loadMech( file, count );   // the outcome is recorded in restoreReport
+		(void)loadMech( file, count, i );   // the outcome is recorded in restoreReport
 		if ( inventory.size() > had ) byEntry[i] = inventory.back().get();
 	}
-	loadExtra( file, byEntry );
+	applyExtra( byEntry );
 	restoreReport.inventoryEntries = inventoryCount;
 	restoreReport.loaded = static_cast<long>( std::ssize( inventory ) );
 	MC2_LOG(Core, Info, "logistics: save inventory restored entries={} loaded={}", inventoryCount, restoreReport.loaded);
@@ -907,7 +908,7 @@ std::expected<void, long> LogisticsData::readSavedVariant(
 	return {};
 }
 
-std::expected<void, long> LogisticsData::loadMech( FitIniFile& file, int& count )
+std::expected<void, long> LogisticsData::loadMech( FitIniFile& file, int& count, long entry )
 {
 	namespace ir = mc2::inventory_restore;
 	ir::Saved saved;
@@ -917,6 +918,17 @@ std::expected<void, long> LogisticsData::loadMech( FitIniFile& file, int& count 
 	bool designerFlag = false;
 	if ( file.readIdBoolean( "Designer", designerFlag ) == NO_ERR )
 		saved.designer = designerFlag;
+	if ( missionInfo->linear().saveExtra && saved.designer.value_or( true ) )
+	{
+		const auto profile = extra.profiles.find( entry );
+		const auto& key = profile == extra.profiles.end() ? saved.variant : profile->second;
+		for ( const auto& v : variants )
+			if ( v->saveKey() != v->getName() && v->matchesKey( key ) && ir::sameChassis( v->getFileName(), saved.chassis ) )
+			{
+				saved.variant = v->getName();
+				break;
+			}
+	}
 	std::vector<ir::Candidate> candidates;
 	candidates.reserve( variants.size() );
 	for ( const auto& v : variants )

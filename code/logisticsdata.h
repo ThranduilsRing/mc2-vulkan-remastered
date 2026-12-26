@@ -193,7 +193,7 @@ public:
 	bool				canRefundDropWeight() const;		// something bought AND the lance fits the limit without the last step
 	long				refundDropWeight();					// -5 T: undo the last step bought, refund what it cost; returns the C-Bills (0 = refused)
 
-	std::expected<void, long> loadMech( FitIniFile& file, int& count );
+	std::expected<void, long> loadMech( FitIniFile& file, int& count, long entry );
 
 	// A saved variant whose loadout changed on load because the chassis layout moved on (code/mechlab_loc_layout.h
 	// migrateLoadout). `refund` is the C-bills credited for the dropped components (cost x owned mechs of the variant).
@@ -255,7 +255,8 @@ public:
 	long				repairCost( const LogisticsMech& mech ) const;
 	bool				repair( LogisticsMech& mech );	// false = too expensive
 	bool				saveExtra( FitIniFile& file );
-	void				loadExtra( FitIniFile& file, const std::vector<LogisticsMech*>& entries );	// entries = the units by their number in the save
+	void				readExtra( FitIniFile& file );
+	void				applyExtra( const std::vector<LogisticsMech*>& entries );	// entries = the units by their number in the save
 	void				addStock();
 	// The company's part store (campaign rule PartStore, campaign_extra.cpp): a 'Mech takes what its weight allows; from/to null = the store.
 	// The refusal as a sentence, empty = moved. Nothing moves on a refusal; the sum of store and 'Mech parts is the same before and after.

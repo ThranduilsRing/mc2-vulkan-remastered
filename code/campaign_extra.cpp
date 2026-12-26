@@ -130,20 +130,35 @@ bool LogisticsData::saveExtra( FitIniFile& file )
 {
 	if ( !missionInfo->linear().saveExtra ) return true;
 	giveStartParts();
-	extra.slots.clear();
-	for ( std::size_t i = 0; i < inventory.size(); ++i )
-		extra.slots[static_cast<long>( i )] = inventory[i]->getForceGroup();
 	extra.mechs.clear();
 	extra.wounds.clear();
 	for ( std::size_t i = 0; i < inventory.size(); ++i )
-		if ( inventory[i]->damage.any() ) extra.mechs.push_back( { static_cast<long>( i ), inventory[i]->getName(), inventory[i]->damage } );
+		if ( inventory[i]->damage.any() ) extra.mechs.push_back( { static_cast<long>( i ), inventory[i]->getVariant()->saveKey(), inventory[i]->damage } );
 	for ( const LogisticsPilot& p : pilots )
 		if ( p.wounds > 0 && !p.isDead() ) extra.wounds[p.getFileName()] = p.wounds;
-	std::string body = mc2::extra::write( extra );
+	// Keep the live shop keyed by the names in purchase FITs. Only the save uses stable IDs.
+	auto saved = extra;
+	saved.slots.clear();
+	saved.profiles.clear();
+	saved.refits.clear();
+	for ( std::size_t i = 0; i < inventory.size(); ++i )
+	{
+		const auto entry = static_cast<long>( i );
+		saved.slots[entry] = inventory[i]->getForceGroup();
+		const auto* v = inventory[i]->getVariant();
+		if ( v->saveKey() != v->getName() ) saved.profiles[entry] = v->saveKey();
+	}
+	for ( const auto& v : variants )
+		if ( !v->isDesignerMech() && !v->baseProfile().empty() )
+			saved.refits[v->getName()] = v->baseProfile();
+		else if ( v->saveKey() != v->getName() )
+			if ( auto node = saved.stock.extract( v->getName() ); node )
+				saved.stock[v->saveKey()] += node.mapped();
+	std::string body = mc2::extra::write( saved );
 	return file.writeBlock( kBlock ) > 0 && file.write( reinterpret_cast<unsigned char*>( body.data() ), static_cast<unsigned long>( body.size() ) ) == static_cast<long>( body.size() );
 }
 
-void LogisticsData::loadExtra( FitIniFile& file, const std::vector<LogisticsMech*>& entries )
+void LogisticsData::readExtra( FitIniFile& file )
 {
 	extra = {};
 	if ( !missionInfo->linear().saveExtra ) return;
@@ -155,7 +170,33 @@ void LogisticsData::loadExtra( FitIniFile& file, const std::vector<LogisticsMech
 		return;
 	}
 	extra = mc2::extra::read( *raw );
+	for ( const auto& v : variants )
+	{
+		if ( v->isDesignerMech() ) continue;
+		const auto base = extra.refits.find( v->getName() );
+		if ( base == extra.refits.end() ) continue;
+		for ( const auto& design : variants )
+			if ( design->isDesignerMech() && design->getChassis() == v->getChassis() && design->baseProfile() == base->second )
+			{
+				v->inheritProfile( *design );
+				break;
+			}
+	}
+	decltype(extra.stock) stock;
+	for ( const auto& [key, count] : extra.stock )
+	{
+		const auto v = std::ranges::find_if( variants, [&](const auto& design) {
+			return design->saveKey() != design->getName() && design->matchesKey( key );
+		} );
+		stock[v == variants.end() ? key : (*v)->getName()] += count;
+	}
+	extra.stock = std::move( stock );
 	giveStartParts();   // a save made before the store has the parts of the start, once
+}
+
+void LogisticsData::applyExtra( const std::vector<LogisticsMech*>& entries )
+{
+	if ( !missionInfo->linear().saveExtra ) return;
 	// No slot in a legacy save: keep the deployment inferred from its pilots.
 	for ( const auto& [i, slot] : extra.slots )
 		if ( i < std::ssize( entries ) && entries[i] && !footHidden( entries[i]->getVariant() ) )
@@ -164,7 +205,7 @@ void LogisticsData::loadExtra( FitIniFile& file, const std::vector<LogisticsMech
 	for ( const MechRow& row : extra.mechs )
 	{
 		LogisticsMech* m = row.entry < static_cast<long>( entries.size() ) ? entries[row.entry] : nullptr;
-		if ( m && mc2::str::iequals( m->getName(), row.variant ) ) m->damage = row.damage;
+		if ( m && ( m->getVariant()->matchesKey( row.variant ) || mc2::str::iequals( m->getName(), row.variant ) ) ) m->damage = row.damage;
 		else ++skipped;
 	}
 	for ( LogisticsPilot& p : pilots )

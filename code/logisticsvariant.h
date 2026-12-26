@@ -229,6 +229,15 @@ protected:
 		std::expected<void, int> removeComponent( long xCoord, long yCoord );
 		int				addComponent( LogisticsComponent*, long& xCoord, long& yCoord );
 		inline			bool canDelete( ) const { return !isDesignerMech(); }
+		void inheritProfile( const LogisticsVariant& source ) {
+			profileID = source.profileID;
+			dropTons = source.dropTons;
+		}
+		const std::string& baseProfile() const { return profileID; }
+		const std::string& saveKey() const { return isDesignerMech() && !profileID.empty() ? profileID : variantName; }
+		bool matchesKey( std::string_view key ) const {
+			return key == variantName || key == saveKey() || (isDesignerMech() && !legacyName.empty() && legacyName == key);
+		}
 		inline			bool isDesignerMech() const { return bDesignerMech; }
 		int				getComponents( long& count, long* array );
 		// MECH-LOCATION-MOUNTS-1: validated mech-lab body location of each component, getComponents() order (-1 = none).
@@ -324,6 +333,7 @@ protected:
 		
 		LogisticsChassis*	chassis;
 		void				releaseChassisRef();	// drop this variant's chassis share
+		std::string profileID, legacyName;
 		float dropTons = 0; // optional MC1 profile mass, independent of the donor chassis
 		std::string			variantName;	// in file
 		

@@ -371,7 +371,7 @@ LogisticsVariant::LogisticsVariant( const LogisticsVariant& src )
 		components[i] = src.components[i];
 	}	
 
-	dropTons = src.dropTons;
+	inheritProfile( src );
 	variantName = src.variantName;
 	
 	ID = (chassis->refCount << 16) | chassis->ID;
@@ -401,7 +401,7 @@ LogisticsVariant& LogisticsVariant::operator=( const LogisticsVariant& src )
 			components[i] = src.components[i];
 		}	
 
-		dropTons = src.dropTons;
+		inheritProfile( src );
 		variantName = src.variantName;
 		
 		ID = chassis ? ((chassis->refCount - 1) << 16) | chassis->ID : -1;
@@ -476,7 +476,11 @@ int LogisticsVariant::init( CSVFile* file, LogisticsChassis* pChassis, int Varia
 
 	char buffer[256];
 	if ( file->readString( 22 + offset, 3, buffer, sizeof(buffer) ) == NO_ERR && std::string_view(buffer) == "mc1" )
+	{
 		file->readFloat( 22 + offset, 4, dropTons );
+		if ( file->readString( 22 + offset, 5, buffer, sizeof(buffer) ) == NO_ERR ) profileID = buffer;
+		if ( file->readString( 22 + offset, 6, buffer, sizeof(buffer) ) == NO_ERR ) legacyName = buffer;
+	}
 	if ( NO_ERR == file->readString( 23 + offset, 2, buffer, 256 ) )
 	{
 		variantName = buffer;
