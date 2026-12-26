@@ -108,6 +108,7 @@ struct Session {
 	float zoom = 1.0f;
 	int pendingWheel = 0;
 	float previousArm = -1.0f;
+	camera::JumpHeight jumpHeight;
 	float torsoLimitDeg = 0.0f;
 	BattleMech* relMech = nullptr;   // the mech just handed back: its first ticks under AI are logged
 	int relTicks = 0;
@@ -305,22 +306,25 @@ camera::Placement placeSight(BattleMech* m) {
 	const auto height = [](camera::Vec3 p) {
 		return std::max(Terrain::waterElevation, land->getTerrainElevation(world(p))) / worldUnitsPerMeter;
 	};
-	// Stock jumps keep the feet on the map and put the arc in the simulation skeleton.
-	// A chassis that already moved its root upward must not get the same rise twice.
-	camera::Vec3 head = foot;
-	head.z += kCockpitEyeHeightMeters;
+	// Mech3DAppearance fixes the model radius at initialization.
+	const float size = camera::sizeScale(app ? app->getRadius() / worldUnitsPerMeter : 0.0f);
+	const bool jumping = app && (app->isInJump() || app->isJumpAirborne());
+	camera::FlightCentre nodes{foot};
 	if (pose) {
-		const camera::Vec3 node = metres(pose->cockpit);
-		if (camera::len(camera::sub(node, foot)) < 200 && node.z > foot.z + 0.5f) head = node;
+		nodes.include(metres(pose->cockpit));
+		if (!nodes.count) {
+			nodes.include(metres(pose->hitLeft));
+			nodes.include(metres(pose->hitRight));
+		}
+		if (!nodes.count) for (const auto& node : pose->shapeNodes) nodes.include(metres(node));
 	}
+	const float fallback = kCockpitEyeHeightMeters * size;
+	camera::Vec3 head = nodes.centre(false, fallback);
+	const float lift = g.jumpHeight.sample(nodes.count ? head.z - foot.z : 0.f, jumping, fallback);
 	if (g.view == View::Cockpit) {
 		head.z = std::max(head.z, height(head) + camera::kClearanceM);
 		return {camera::cockpitRig(head, yaw, g.state.aimPitchDeg), {}};
 	}
-	const bool jumping = app && (app->isInJump() || app->isJumpAirborne());
-	const float lift = jumping ? std::max(0.0f, head.z - foot.z - kCockpitEyeHeightMeters) : 0.0f;
-	// Mech3DAppearance fixes the model radius at initialization.
-	const float size = camera::sizeScale(app ? app->getRadius() / worldUnitsPerMeter : 0.0f);
 	const auto rig = camera::chaseRig(foot, yaw, g.state.aimPitchDeg, lift,
 		g.shoulder ? kShoulderMeters * g.shoulderSide : 0.0f, size, g.zoom);
 	const auto blockers = chaseBlockers(rig.slot, worldUnitsPerMeter, camera::len(camera::sub(rig.eye, rig.slot)));
@@ -1082,6 +1086,7 @@ void possess(BattleMech* m) {
 		g.heatMilli = h.heatMilli; g.shutdown = h.shutdown;
 	}
 	g.previousArm = -1.0f;
+	g.jumpHeight = {};
 	{ const int pc = g.cur.camera ? g.cur.camera - 1 : std::clamp(mc2::options::current().pilotCamera, 0, 2); g.view = pc == 2 ? View::Cockpit : View::Chase; g.shoulder = pc == 1; g.shoulderSide = 1.0f; }   // the option picks the first view
 	logHuts();
 	logLanceOrders("possess", m);
