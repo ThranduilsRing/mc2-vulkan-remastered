@@ -158,7 +158,6 @@ ABLModulePtr ABLi_loadLibrary (mc2::czstring sourceFileName,
 
 //-------------------
 // EXTERNAL variables
-extern int32_t level;
 extern long				errorCount;
 
 extern TokenCodeType	curToken;
@@ -195,7 +194,6 @@ extern long				digitCount;
 extern bool				countError;
 
 extern bool				eofFlag;
-extern int pageNumber;
 
 extern SymTableNodePtr	SymTableDisplay[MAX_NESTING_LEVEL];
 extern TypePtr			IntegerTypePtr;

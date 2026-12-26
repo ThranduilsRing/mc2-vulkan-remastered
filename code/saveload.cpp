@@ -451,7 +451,8 @@ void Part::Load (FitIniFilePtr file, long partNum)
 	if (result != NO_ERR)
 		STOP(("Part Number %d missing from In-Mission Save",partNum));
 
-	result = file->readIdInt("ObjectWID", objectWID);
+	const char *key = "ObjectWID";
+	result = file->readIdInt(key, objectWID);
 	if (result != NO_ERR)
 		STOP(("Part %d ObjectWID missing from In-Mission Save",partNum));
 
