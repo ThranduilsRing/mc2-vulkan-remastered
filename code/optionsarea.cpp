@@ -21,7 +21,9 @@ OptionsArea.cpp			: Implementation of the OptionsArea component.
 #include "../GuiRuntime/PlayerFrontEnd.h"
 #include "../GuiRuntime/AutoQuality.h"
 #include "../GuiRuntime/GraphicsPanelLayout.h"
+#include "imgui_internal.h"   // SetWindowHitTestHole
 #include "../GameOS/gameos/gos_display_pick.h"   // the display names (Monitor picker)
+#include "../GameOS/gameos/gos_gamepad.h"   // LB / RB change the tab
 #include "Gates/gamepad_bindings.h"
 #include "../GameOS/gameos/gos_joystick.h"
 #include "autosave.h"
@@ -706,19 +708,14 @@ void OptionsGraphics::drawPanel()
 	namespace gl = mc2::options::gfxpanel::layout;
 	if (!ImGui::GetCurrentContext())
 		return;
-	mc2::screen_settle::g_optionsPage = accessPage ? mc2::screen_settle::kPageAccessibility : advancedPage ? mc2::screen_settle::kPageAdvanced : controlsPage ? mc2::screen_settle::kPageControls : 0;
-	// HUD-UI-10.2 mock layouts for the owner's pick (GuiRuntime/GraphicsPanelLayout.h); unset = the shipped layout, unchanged.
-	const gl::Variant lv = mc2::gate::is<"MC2_OPTIONS_LAYOUT", "three">()   ? gl::Variant::ThreeColumn
-	                     : mc2::gate::is<"MC2_OPTIONS_LAYOUT", "dense">()   ? gl::Variant::DenseTwoColumn
-	                                                                        : gl::Variant::Current;
-	const gl::Metrics& lm = gl::metrics(lv);
+	mc2::screen_settle::g_optionsPage = accessPage ? mc2::screen_settle::kPageAccessibility : advancedPage ? mc2::screen_settle::kPageAdvanced : controlsPage ? mc2::screen_settle::kPageControls : mc2::screen_settle::pageOfTab(graphicsTab);
+	const gl::Metrics& lm = gl::metrics();
 	float rx, ry, rw, rh;
 	if (!getDefsElementScreenRect("game.mcl_optionsgraphics.text.help_text", rx, ry, rw, rh) || rw <= 0.f || rh <= 0.f)
 		return;
 	// The help text sits at page-local (51,306,505,55); the tab area is page-local (0,0,610,297).
 	const float kx = rw / 505.f, ky = rh / 55.f;
-	// End the list above the DEFAULT button (449,254,150,32): an overlay window covering it swallowed its clicks.
-	const float px = rx - 51.f * kx, py = ry - 306.f * ky, pw = 610.f * kx, ph = 250.f * ky;
+	const float px = rx - 51.f * kx, py = ry - 306.f * ky, pw = 610.f * kx, ph = gl::panelHeight(advancedPage || controlsPage || accessPage) * ky;   // ends above DEFAULT
 
 	ImGui::SetNextWindowPos(ImVec2(px, py));
 	ImGui::SetNextWindowSize(ImVec2(pw, ph));
@@ -742,8 +739,9 @@ void OptionsGraphics::drawPanel()
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.f * kx, 2.f * ky));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_GrabMinSize, 4.f * kx);
-	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3.f * kx, lm.framePadY * ky));
-	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.f * kx, lm.spacingY * ky));
+	const float sc = gl::tabsSpacingScale(advancedPage, controlsPage, accessPage, ky);   // small windows: the real font is bigger than the model's, so TABS tightens its rows to stay scroll-free
+	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3.f * kx, lm.framePadY * ky * sc));
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.f * kx, lm.spacingY * ky * sc));
 	ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 0.f);
@@ -753,6 +751,14 @@ void OptionsGraphics::drawPanel()
 	hoveredHelp = nullptr;
 	if (open)
 	{
+		const gl::Rect hole = gl::inputHole(advancedPage || controlsPage || accessPage);   // DEFAULT must receive its own clicks
+		if (hole.w > 0.f)
+		{
+			// Whole pixels, rounded outward from the window's real position (ImGui truncates the hole to shorts).
+			const ImVec2 wp = ImGui::GetWindowPos();
+			const gl::PixRect hp = gl::holePixels(hole, px, py, kx, ky, wp.x, wp.y);
+			ImGui::SetWindowHitTestHole(ImGui::GetCurrentWindow(), ImVec2(wp.x + static_cast<float>(hp.x), wp.y + static_cast<float>(hp.y)), ImVec2(static_cast<float>(hp.w), static_cast<float>(hp.h)));
+		}
 		// MC2's UI face (the page's "Agency" slot), sized from the panel scale; popups open at the default size, so they push it again.
 		ImFont* const font = static_cast<ImFont*>(GuiRuntime::FindUiFont("agency", static_cast<int>(lm.font * ky)));
 		ImGui::PushFont(font);
@@ -841,11 +847,33 @@ void OptionsGraphics::drawPanel()
 			pageButton();
 		}
 
+		const bool tabbed = !(advancedPage || controlsPage || accessPage);
+		if (tabbed)
+		{
+			// Tab strip: mouse, Left / Right keys while no control is being edited, or the pad's LB / RB. The chosen tab is not saved.
+			const uint32_t padNow = gos::gamepad::state().buttons, padNew = padNow & ~padTabButtons;   // edge: pressed this frame
+			padTabButtons = padNow;
+			if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsAnyItemActive() && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
+			{
+				if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow) || (padNew & gos::gamepad::BTN_LB)) graphicsTab = (graphicsTab + gl::kTabCount - 1) % gl::kTabCount;
+				if (ImGui::IsKeyPressed(ImGuiKey_RightArrow) || (padNew & gos::gamepad::BTN_RB)) graphicsTab = (graphicsTab + 1) % gl::kTabCount;
+			}
+			const float tabW = 104.f * kx;
+			for (int i = 0; i < gl::kTabCount; ++i)
+			{
+				if (i > 0) ImGui::SameLine(0.f, 4.f * kx);
+				const bool on = graphicsTab == i;
+				ImGui::PushStyleColor(ImGuiCol_Button, on ? ImVec4(0.6f, 0.32f, 0.f, 1.f) : field);
+				ImGui::PushStyleColor(ImGuiCol_Text, on ? ImVec4(1.f, 1.f, 1.f, 1.f) : amber);
+				if (ImGui::Button(gl::kGroupNames[static_cast<int>(gl::kTabGroups[i])], ImVec2(tabW, 0.f))) graphicsTab = i;
+				ImGui::PopStyleColor(2);
+				if (ImGui::IsItemHovered()) help = "Left / Right arrow keys or the pad's LB / RB also switch tabs.";
+			}
+		}
 		const float colGap = 8.f * kx;
-		// Column plan (GuiRuntime/GraphicsPanelLayout.h). Shipped: main page column 0 Display, Quality; column 1 Effects, Performance.
-		// ADVANCED (every layout): column 0 Texture filtering, column 1 Shading.
-		const gl::Plan lp = gl::plan(lv, advancedPage, controlsPage, accessPage);
-		const float colW = (ImGui::GetContentRegionAvail().x - static_cast<float>(lp.columns - 1) * colGap) / static_cast<float>(lp.columns);
+		// Column plan (GuiRuntime/GraphicsPanelLayout.h): the main page is the active tab's single column; ADVANCED column 0 Texture filtering, column 1 Shading.
+		const gl::Plan lp = gl::plan(advancedPage, controlsPage, accessPage, graphicsTab);
+		const float colW = lp.tabs ? gl::kTabColW * kx : (ImGui::GetContentRegionAvail().x - static_cast<float>(lp.columns - 1) * colGap) / static_cast<float>(lp.columns);
 		const float labelW = colW * lm.labelFrac;
 		const float rowTop0 = ImGui::GetCursorPosY();
 		for (int col = 0; col < lp.columns; ++col)
@@ -855,10 +883,11 @@ void OptionsGraphics::drawPanel()
 			for (int gi = 0; gi < lp.cols[col].count; ++gi)
 			{
 				const gl::Group grp = lp.cols[col].groups[gi];
-				if (gl::rowsIn(grp, lv) == 0)
+				if (gl::rowsIn(grp) == 0)
 					continue;   // an empty section draws as nothing
-				ImGui::TextUnformatted(gl::kGroupNames[static_cast<int>(grp)]);
+				if (!lp.tabs)   // a tab is its group's title
 				{
+					ImGui::TextUnformatted(gl::kGroupNames[static_cast<int>(grp)]);
 					const ImVec2 a = ImGui::GetItemRectMin();
 					const float y = ImGui::GetItemRectMax().y + 0.5f * ky;
 					ImGui::GetWindowDrawList()->AddLine(ImVec2(a.x, y), ImVec2(a.x + colW, y), ImGui::GetColorU32(amberDim), 1.f);
@@ -982,13 +1011,13 @@ void OptionsGraphics::drawPanel()
 				for (int i = 0; i < gp::kRowCount; ++i)
 				{
 					const gp::Row& row = gp::kRows[i];
-					if (gl::rowGroup(row, lv) != grp)
+					if (gl::rowGroup(row) != grp)
 						continue;
 					if (std::string_view(row.key) == "UpdatedTrees" && !ModelOverrideRegistry::instance().hasTreeModels())
 						continue;   // no tree models installed: the option would change nothing
 					if (gp::rowUnavailable(row.key, menuStyleArtPresent(), openOpts.autosave))
 						continue;   // cannot work in this install: not offered, the saved value stays
-					beginRow(gl::shownLabel(row, lv), row.help);
+					beginRow(row.label, row.help);
 					// A changed row says when it takes effect (only while it differs from the value the screen opened with).
 					const char* const appliesText = gp::appliesTag(gp::rowApplies(row, gp::rowValue(row, openOpts, openToggles), gp::rowValue(row, opts, toggles)));
 					const bool showApplies = appliesText && gp::rowDiffers(row, opts, toggles, openOpts, openToggles);
@@ -1016,7 +1045,7 @@ void OptionsGraphics::drawPanel()
 						{
 							ImGui::EndDisabled();
 							ImGui::SameLine();
-							ImGui::TextColored(amberDim, "%s", gl::unsupportedNote(lv));
+							ImGui::TextColored(amberDim, "%s", gl::unsupportedNote());
 							if (ImGui::IsItemHovered() || ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) help = "Not supported by this graphics card.";
 						}
 					}
@@ -1264,6 +1293,7 @@ void OptionsGraphics::begin()
 	advancedPage = mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "options_advanced";   // front-end screenshot of the ADVANCED page
 	controlsPage = mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "options_controls";   // ... and of the CONTROLS page
 	accessPage = mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "options_accessibility";   // ... and of the ACCESSIBILITY page
+	graphicsTab = mc2::screen_settle::tabOfScreen(mc2::gate::str<"MC2_BOOT_TO_SCREEN">());   // options_tab1..3: capture a given tab
 	openGpuUuid = prefs.gpuUuid;
 	openMonitor = prefs.monitor;
 	padRebind = -1;
