@@ -42,6 +42,8 @@
 #include"multplyr.h"
 #endif
 
+namespace mission_bot { struct State; }
+
 namespace mc2::sim {
 // Access resolves mission-owned recipient slots, independent of gated watch generations.
 template<class LegacyOrder, class Access>
@@ -349,7 +351,7 @@ private:
 			bool artilleryOrdered = false;
 			glm::vec3 airstrikePosition{};
 			float airstrikeUntil = 0;
-			float nextOrder = 0;
+			std::shared_ptr<mission_bot::State> planner;
 			bool finished = false;
 		} missionTest;
 		void updateMissionTest(bool report);

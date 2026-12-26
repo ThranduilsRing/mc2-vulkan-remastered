@@ -1042,6 +1042,7 @@ extern long NumGameObjectsToDisplay;
 
 void Mission::start (void)
 {
+	missionTest = {};
 	if (mc2::net::active()) {
         std::vector<mc2::sim::ObjectRef> roster;
         std::vector<std::uint32_t> watchIds;
@@ -1255,6 +1256,7 @@ void Mission::resetTeamsAndCommanders()
 //----------------------------------------------------------------------------------
 void Mission::destroy (bool initLogistics)
 {
+	missionTest = {};
 	ZoneScopedN("Mission.Destroy");
     script_reveal::beginMission();
     mc2::render_view::resetClock();

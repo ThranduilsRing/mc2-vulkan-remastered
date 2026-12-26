@@ -50,51 +50,26 @@ TEST_CASE("campaign driver hires native recovery pilots before staging") {
     CHECK(logistics.balance == 2000000000);
 }
 #include "player_unit_intent.h"
-#include "capture_blast.inc"
 
 namespace capture_support {
-struct Enemy {
+struct Mover {};
+struct Enemy : Mover {
     int team = 1;
     bool exists = true, disabled = false, destroyed = false;
     int* getTeam() { return team < 0 ? nullptr : &team; }
     bool getExists() const { return exists; }
     bool isDisabled() const { return disabled; }
     bool isDestroyed() const { return destroyed; }
+    bool isMover() const { return true; }
     glm::vec3 getPosition() const { return {}; }
     float distanceFrom(const glm::vec3& p) const { return glm::length(p); }
 };
+bool visible(const Mover*) { return true; }
 struct Home {
     bool isFriendly(const int* team) const { return *team == 0; }
     bool teamLineOfSight(glm::vec3, float) const { return true; }
 };
 struct Team { inline static Home value; inline static Home* home = &value; };
-}
-
-TEST_CASE("player captures: capture capturable structures with either outcome allowed") {
-    constexpr int CAPTURE_OR_DESTROY_SPECIFIC_STRUCTURE = 1;
-    constexpr int OBJECT_FLAG_CAPTURABLE = 1;
-    struct Condition {
-        int species = CAPTURE_OR_DESTROY_SPECIFIC_STRUCTURE;
-        int Species() const { return species; }
-    } condition;
-    struct Target {
-        bool capturable = true;
-        bool canBeCaptured() const { return false; }
-        bool getFlag(int) const { return capturable; }
-    } target;
-    const auto captures = [](Condition* condition, Target* objectiveTarget, bool captureObjective = false) {
-#include "capture_structure.inc"
-        return captureObjective;
-    };
-    CHECK_FALSE(target.canBeCaptured()); // Mission objectives can override the type default.
-    CHECK(captures(&condition, &target)); // Honor the runtime flag on the transport-base hangar.
-    target.capturable = false;
-    CHECK_FALSE(captures(&condition, &target)); // Destructible-only objectives still use attacks.
-    CHECK_FALSE(captures(&condition, nullptr));
-    condition.species = 2;
-    target.capturable = true;
-    CHECK_FALSE(captures(&condition, &target));
-    CHECK(captures(&condition, &target, true)); // Required captures remain captures.
 }
 
 TEST_CASE("player support: recovered enemies no longer block safe purchases") {
@@ -141,28 +116,6 @@ TEST_CASE("player captures: recover required disabled mechs without a player los
     wreck.type = 2;
     CHECK_FALSE(needsRecovery(true, false, &wreck));
     CHECK(needsRecovery(false, true, nullptr));
-}
-
-TEST_CASE("player captures: gather resources before unaffordable required recovery") {
-    const auto needsFunds = [](bool recoverCapture, long resourcePoints, long recoveryCost) {
-#include "capture_funds.inc"
-        return seekRecoveryFunds;
-    };
-    CHECK(needsFunds(true, 6000, 10000));
-    CHECK_FALSE(needsFunds(true, 10000, 10000));
-    CHECK_FALSE(needsFunds(true, 12000, 10000));
-    CHECK_FALSE(needsFunds(false, 6000, 10000));
-    CHECK_FALSE(needsFunds(true, 6000, -1));
-}
-
-TEST_CASE("player captures: wait for explosive escorts to separate from the convoy") {
-    const std::vector<glm::vec3> convoy{{0, 0, 0}, {1000, 0, 0}};
-    CHECK_FALSE(captureSafeBlast({40, 0, 0}, 50, convoy));
-    CHECK_FALSE(captureSafeBlast({950, 0, 0}, 50, convoy));
-    CHECK_FALSE(captureSafeBlast({500, 0, 0}, 50, convoy));
-    CHECK_FALSE(captureSafeBlast({500, 50, 0}, 50, convoy));
-    CHECK(captureSafeBlast({500, 200, 0}, 50, convoy));
-    CHECK(captureSafeBlast({40, 0, 0}, 50, {}));
 }
 
 TEST_CASE("player captures: future convoy targets are protected during side fights") {

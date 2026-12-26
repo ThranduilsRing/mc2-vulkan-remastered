@@ -789,6 +789,13 @@ if(MSVC)
     target_compile_options(mc2_modlint PRIVATE /W4 /WX-)
 endif()
 
+# 1349: standalone robot player planner checks (own main, header-free slice of mission_update_test.cpp).
+add_executable(test_mission_planner test_mission_planner.cpp)
+target_compile_features(test_mission_planner PRIVATE cxx_std_23)
+if(MSVC)
+    target_compile_options(test_mission_planner PRIVATE /W4 /WX-)
+endif()
+
 # The former contract executables share doctest.
 target_sources(mc2_tests PRIVATE
     test_contract_smoke_harness.cpp
@@ -1194,12 +1201,8 @@ mc2_height_slice(logistics_package_lookup code/logisticsvariant.cpp
     "const mc2pkg::PackageChassis* LogisticsChassis::getPackage()" "int LogisticsChassis::init(")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/logistics_package_lookup.inc" CONTENT "${logistics_package_lookup}")
 set_source_files_properties(test_package_chassis.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
-mc2_height_slice(capture_blast code/mission_update_test.cpp "bool captureSafeBlast(" "long applyPlayerIntent(")
-file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/capture_blast.inc" CONTENT "${capture_blast}")
-mc2_height_slice(capture_recovery code/mission_update_test.cpp "    const bool recoverCapture =" "    auto* supportGui =")
+mc2_height_slice(capture_recovery code/mission_update_test.cpp "    const bool recoverCapture =" "    std::vector<mc2::player::SquadIntent> squads")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/capture_recovery.inc" CONTENT "${capture_recovery}")
-mc2_height_slice(capture_structure code/mission_update_test.cpp "        if (condition->Species() == CAPTURE_OR_DESTROY_SPECIFIC_STRUCTURE && objectiveTarget)" "        break;\n    }\n    const bool recoverCapture =")
-file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/capture_structure.inc" CONTENT "${capture_structure}")
 mc2_height_slice(campaign_hiring code/missionbegin.cpp "\t\t\t\tif ( ld->getCBills() < 100000000 )" "\t\t\t\tauto fg = ld->getForceGroup();")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/campaign_hiring.inc" CONTENT "${campaign_hiring}")
 mc2_height_slice(player_eject code/missiongui_uicmd.cpp "\telse if (line.compare(0, 6, \"order \") == 0 &&" "\t\tTeam* pTeam = Team::home;\n\t\tconst long homeCmdr = Commander::home ? Commander::home->getId() : -1;\n\t\tlong sel = 0;")
@@ -1207,8 +1210,6 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/player_eject.inc" CONTENT "${p
 mc2_height_slice(simulation_random mclib/routines.cpp "long RandomNumber (long range)" "bool RollDice (long percent)")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/simulation_random.inc" CONTENT "${simulation_random}")
 set_source_files_properties(test_appearance_rng.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
-mc2_height_slice(capture_funds code/mission_update_test.cpp "    const bool seekRecoveryFunds =" "    if (seekRecoveryFunds) {")
-file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/capture_funds.inc" CONTENT "${capture_funds}")
 mc2_height_slice(capture_support_safe code/mission_update_test.cpp "        const auto safe =" "        bool purchased =")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/capture_support_safe.inc" CONTENT "${capture_support_safe}")
 set_source_files_properties(test_techbrain_layer.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")

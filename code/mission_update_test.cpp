@@ -1,3 +1,306 @@
+// This section also builds by itself in tests/unit/test_mission_planner.cpp.
+#include <algorithm>
+#include <charconv>
+#include <cmath>
+#include <map>
+#include <set>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <vector>
+
+namespace mission_bot {
+constexpr int hz = 30;
+constexpr float unlimited = 1e20f;
+struct Point {
+    float x = 0, y = 0;
+    bool known() const { return std::isfinite(x) && std::isfinite(y) && x > -999000 && y > -999000 && (x || y); }
+    float distance(Point b) const { return std::hypot(x - b.x, y - b.y); }
+};
+struct Leg {
+    Point point;
+    int objective = -1;
+    char tag = 0;
+    std::vector<long> ids;
+    int arrived = -1;
+    bool done = false, engaged = false;
+};
+
+// A's x,y[@ordinal[tag[part+...]]] grammar. Keep records remain constraints, never destinations.
+// Parse the whole input or reject it. A malformed tail must not silently remove a protection.
+template<class T> bool number(std::string_view& text, T& out) {
+    const auto result = std::from_chars(text.data(), text.data() + text.size(), out);
+    if (result.ec != std::errc{}) return false;
+    text.remove_prefix(result.ptr - text.data());
+    return true;
+}
+bool parseRoute(std::string_view text, std::vector<Leg>& route) {
+    std::vector<Leg> parsed;
+    while (!text.empty()) {
+        auto part = text.substr(0, text.find(';'));
+        text.remove_prefix(std::min(text.size(), part.size() + 1));
+        Leg leg;
+        if (!number(part, leg.point.x) || !part.starts_with(',')) return false;
+        part.remove_prefix(1);
+        if (!number(part, leg.point.y) || !std::isfinite(leg.point.x) || !std::isfinite(leg.point.y)) return false;
+        if (!part.empty()) {
+            if (!part.starts_with('@')) return false;
+            part.remove_prefix(1);
+            if (!number(part, leg.objective) || leg.objective < -1) return false;
+        }
+        if (!part.empty()) {
+            leg.tag = part.front();
+            if (std::string_view("ukbcepan").find(leg.tag) == std::string_view::npos) return false;
+            part.remove_prefix(1);
+            if (!part.empty() && leg.tag != 'n' && leg.tag != 'e' && leg.tag != 'p') return false;
+            while (!part.empty()) {
+                long id;
+                if (!number(part, id) || id <= 0) return false;
+                leg.ids.push_back(id);
+                if (part.empty()) break;
+                if (!part.starts_with('+') || part.size() == 1) return false;
+                part.remove_prefix(1);
+            }
+        }
+        parsed.push_back(std::move(leg));
+    }
+    route = std::move(parsed);
+    return true;
+}
+
+struct Path {
+    long pilot, row, col, step, global;
+    float cost, remaining;
+};
+struct Progress {
+    int idle = 0, lastSample = -1;
+    int last = -1, attempts = 0, retry = 0;
+    float distance = unlimited, health = unlimited;
+    long owner = -1, kills = 0;
+    std::set<std::tuple<long,long,long>> cells;
+    struct Best { long global = -1, step = -1; float cost = unlimited, remaining = unlimited; };
+    std::map<long, Best> paths;
+
+    bool available(int tick) const { return attempts < 2 && tick >= retry; }
+    bool alternate() const { return idle >= 20 * hz && idle < 35 * hz; }
+    void evidence(int tick, float hp, long team, long defeated) {
+        if (hp < health || owner != team || defeated > kills) {
+            last = tick;
+            idle = retry = attempts = 0;
+        }
+        health = hp;
+        owner = team;
+        kills = defeated;
+    }
+    // Only sample paths of pilots assigned to this target on the preceding decision.
+    // A replan through the same two cells cannot restart the clock indefinitely.
+    void sample(int tick, float range, const std::vector<Path>& movement) {
+        if (!available(tick)) return;
+        bool changed = range + 1 < distance;
+        if (changed) distance = range;
+        for (auto p : movement) {
+            auto& best = paths[p.pilot];
+            const bool fresh = cells.emplace(p.pilot, p.row, p.col).second;
+            const bool advanced = p.global > best.global || (p.global == best.global && p.step > best.step);
+            if (p.cost < best.cost || p.remaining < best.remaining || (fresh && advanced)) changed = true;
+            best.cost = std::min(best.cost, p.cost);
+            best.remaining = std::min(best.remaining, p.remaining);
+            best.global = p.global;
+            best.step = p.step;
+        }
+        if (last < 0 || changed || last == tick) {
+            last = tick;
+            idle = 0;
+        } else if (lastSample >= 0) idle += tick - lastSample;
+        lastSample = tick;
+        if (idle >= 60 * hz) {
+            ++attempts;
+            retry = tick + 20 * hz;
+            idle = 0;
+            lastSample = last = -1;
+        }
+    }
+};
+
+enum class Action { Wait, Move, Attack, Capture, Extract, Guard, Draw };
+struct Task {
+    Action act = Action::Wait;
+    int goal = -1;
+    long target = 0; // stable part ID, or negative watch ID if there is no part
+    Point point;
+    bool urgent = false;
+    int leg = -1;
+};
+struct Goal {
+    bool open = true, ready = true, required = true;
+    float seconds = unlimited;
+};
+struct Contact {
+    Point point;
+    bool defeated = false, owned = false, capturable = false, hostile = false;
+    bool pilotGone = false, destroyed = false, building = false;
+};
+using Contacts = std::map<long, Contact>;
+struct State {
+    std::vector<Leg> route;
+    std::map<long, Progress> work;
+    std::set<long> beaten, captured;
+    std::map<long, Point> blockedAt;
+    Task extraction;
+    std::set<long> pilots;
+    std::map<int, Progress> navigation;
+    int waypoint = -1;
+    Task previous;
+    bool previousBuilding = false;
+    Point waypointPosition;
+    std::vector<int> active;
+    int tick = 0, next = 0;
+    long focus = 0, capturer = 0;
+    bool invalid = false, immune = false, skip = false, forced = false, soak = false, overrides = false;
+    struct Seen { std::string name; float x, y; bool present; };
+    std::map<long, Seen> listed;
+    int fired = 0;
+    bool removed = false;
+    std::string spec;
+    long kills = 0;
+
+    // Re-scan suspended groups every decision. Unknown, waiting and currently uncapturable
+    // members remain pending. Only a visible defeat, transfer or resolved goal retires work.
+    Task replay(const std::vector<Goal>& goals, const Contacts& seen, Point from, bool pilotDefeat) {
+        Task nextLeg;
+        for (int i = 0; i < static_cast<int>(route.size()); ++i) {
+            auto& leg = route[i];
+            if (leg.done || leg.tag == 'n') continue;
+            const int id = leg.objective;
+            if (id >= 0) {
+                if (id >= static_cast<int>(goals.size())) { invalid = true; continue; }
+                if (!goals[id].open) { leg.done = true; continue; }
+                if (!goals[id].ready) continue;
+            }
+            Task task{Action::Move, id, 0, leg.point, false, i};
+            const bool building = leg.tag == 'b' || leg.tag == 'c';
+            const bool capture = leg.tag == 'c' || leg.tag == 'p';
+            if (building || leg.tag == 'e' || leg.tag == 'p') {
+                if (leg.ids.empty() && leg.point.known()) {
+                    float best = building ? 32.f : 400.f;
+                    for (const auto& [key, c] : seen) {
+                        const float d = c.point.distance(leg.point);
+                        if (d > best || (building != c.building)) continue;
+                        if (building) { leg.ids = {key}; best = d; }
+                        else if (c.hostile) leg.ids.push_back(key);
+                    }
+                }
+                bool complete = !leg.ids.empty(), unknown = leg.ids.empty();
+                float best = unlimited;
+                for (long key : leg.ids) {
+                    auto it = seen.find(key);
+                    if (it != seen.end()) {
+                        const auto& c = it->second;
+                        if (c.destroyed || (!building && (c.defeated || (pilotDefeat && c.pilotGone))))
+                            beaten.insert(key);
+                        if (c.owned) captured.insert(key);
+                        else captured.erase(key);
+                    }
+                    if (capture ? captured.contains(key) : beaten.contains(key)) continue;
+                    complete = false;
+                    if (it == seen.end()) { unknown = true; continue; }
+                    const auto& c = it->second;
+                    if (!work[key].available(tick) || c.destroyed ||
+                        (capture ? !c.capturable : !c.hostile || c.defeated)) continue;
+                    const float distance = from.distance(c.point);
+                    const bool closer = distance < best || (distance == best && key < task.target);
+                    if (key == focus || (closer && (!focus || task.target != focus))) {
+                        task.act = capture ? Action::Capture : Action::Attack;
+                        task.point = c.point;
+                        task.target = key;
+                        best = distance;
+                    }
+                }
+                if (complete) { leg.done = true; continue; }
+                if (task.target) leg.engaged = true;
+                if (!task.target && (leg.engaged || !unknown || leg.arrived >= 0)) continue;
+            } else if (leg.tag == 'a') {
+                task.act = Action::Extract; // held until the script confirms
+            }
+            if (!task.point.known()) continue;
+            if (task.act == Action::Move && nextLeg.act == Action::Wait) {
+                if (from.distance(task.point) < 60) {
+                    if (leg.arrived < 0) leg.arrived = tick;
+                    if (building || leg.tag == 'e' || leg.tag == 'p') continue;
+                    int dwell = leg.tag == 'u' ? 30 : leg.tag == 'k' ? 90 : 0;
+                    if (tick - leg.arrived >= dwell * hz) { leg.done = true; continue; }
+                } else leg.arrived = -1;
+            }
+            if (!task.target && task.act == Action::Move && !navigation[i].available(tick)) continue;
+            if (nextLeg.act == Action::Wait) nextLeg = task;
+        }
+        return nextLeg;
+    }
+};
+
+Task choose(const std::vector<Goal>& goals, const std::vector<Task>& tasks, Point from, float speed) {
+    Task pick;
+    auto rank = [&](const Task& task) {
+        const Goal goal = task.goal < 0 ? Goal{} : goals[task.goal];
+        const float travel = task.point.distance(from) / std::max(speed, 1.f);
+        const int priority = task.urgent ? 0 : goal.required ? 1 : 2;
+        return std::tuple(priority, goal.seconds - travel, task.leg < 0, task.act != Action::Extract,
+            task.act == Action::Guard, travel, task.goal, task.target);
+    };
+    const bool primaryPending = std::ranges::any_of(goals, [](Goal g) { return g.required && g.open && g.ready; });
+    for (const auto& task : tasks) {
+        if (!task.point.known() || task.act == Action::Wait) continue;
+        if (task.goal >= 0 && (!goals[task.goal].open || !goals[task.goal].ready)) continue;
+        if (task.goal >= 0 && !goals[task.goal].required) {
+            const float travel = task.point.distance(from) / std::max(speed, 1.f);
+            if (primaryPending || travel >= goals[task.goal].seconds) continue;
+        }
+        if (pick.act == Action::Wait || rank(task) < rank(pick)) pick = task;
+    }
+    return pick;
+}
+
+enum class Role { Extract, Guard, Capture, Cover, Follow };
+Role role(Action act, bool guard, bool capture) {
+    if (act == Action::Extract) return Role::Extract;
+    if (guard) return Role::Guard;
+    if (act != Action::Capture) return Role::Follow;
+    return capture ? Role::Capture : Role::Cover;
+}
+long selectCapturer(long previous, const std::map<long, float>& available) {
+    if (available.contains(previous)) return previous;
+    long best = 0;
+    for (const auto& [key, distance] : available)
+        if (!best || distance < available.at(best)) best = key;
+    return best;
+}
+bool unsafe(Point target, Point site, float radius, bool mandatory) {
+    return mandatory && radius > 0 && site.distance(target) <= radius;
+}
+Task selectTask(State& bot, const std::vector<Goal>& goals, const std::vector<Task>& tasks, Point from, float speed) {
+    // Once a survivor move starts, keep even service vehicles committed through quiet
+    // frames until the owning goal reports a result. An area with no ordinal is terminal.
+    auto task = choose(goals, tasks, from, speed);
+    const int id = bot.extraction.goal;
+    if (bot.extraction.act == Action::Extract &&
+        (id < 0 || (id < static_cast<int>(goals.size()) && goals[id].open))) return bot.extraction;
+    bot.extraction = task.act == Action::Extract ? task : Task{};
+    return task;
+}
+int waypointFor(const Task& task, int routeSize) {
+    if (task.act != Action::Move || task.target) return -1;
+    return task.leg >= 0 ? task.leg : task.goal >= 0 ? routeSize + task.goal : -1;
+}
+struct Proof {
+    bool win, timeout, error, assisted;
+    int required, passed;
+    bool inconsistent() const { return win && required != passed; }
+    bool eligible() const { return win && !timeout && !error && !assisted && required > 0 && !inconsistent(); }
+    bool fair(bool harnessPassed) const { return harnessPassed && eligible(); }
+};
+} // namespace mission_bot
+
+#ifndef MC2_PLANNER_STANDALONE
 #include "mission_internal.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
 // Dev mission test: reports cached objective states and submits normal player orders.
@@ -5,7 +308,10 @@
 #include "brain_special_dispatch.h"
 #include "unit_stance.h"
 #include "brain_execution_policy.h"
-#include "jump_target.h"
+#include "content_error.h"
+#include "Gates/gate_row.h"
+#include "cursor_selection_policy.h"
+#include "objective_script_bridge.h"
 #include "net/runtime.h"
 #include <map>
 #include "turret.h"
@@ -15,33 +321,79 @@
 
 extern float worldUnitsPerMeter;
 namespace {
-bool captureSafeBlast(const glm::vec3& position, float radius, const std::vector<glm::vec3>& protectedPositions) {
-    if (protectedPositions.empty()) return true;
-    auto previous = protectedPositions.front();
-    for (const auto& required : protectedPositions) {
-        // Destruction effects can arm after a following convoy vehicle arrives.
-        const auto segment = required - previous;
-        const float fraction = std::clamp(glm::dot(position - previous, segment)
-            / std::max(1.0f, glm::dot(segment, segment)), 0.0f, 1.0f);
-        if (glm::distance(position, previous + segment * fraction) <= radius) return false;
-        previous = required;
-    }
-    return true;
+using namespace mission_bot;
+
+Point xy(glm::vec3 point) { return {point.x, point.y}; }
+glm::vec3 world(Point p) { return {p.x, p.y, 0}; }
+long keyOf(GameObjectPtr object) {
+    return object->getPartId() > 0 ? object->getPartId() : -static_cast<long>(object->getWatchID());
 }
-long applyPlayerIntent(Mission& mission, const mc2::player::UnitIntent& intent, long captureTarget = 0, bool jump = false) {
+bool controllable(MoverPtr unit) {
+    return unit && unit->getTeam() == Team::home && unit->getCommanderId() == Commander::home->getId()
+        && unit->getExists() && unit->getAwake() && unit->isOnGUI() && unit->isSelectable()
+        && !unit->isDisabled() && !unit->isDestroyed() && unit->getPilot() && unit->getPilot()->alive() && unit->getPilot()->active();
+}
+bool visible(MoverPtr mover) {
+    return mover && mover->getExists() && (mover->getAwake() || mover->isDisabled() || mover->isDestroyed())
+        && (mover->getTeam() == Team::home
+        || (mover->getContactInfo() && mover->getContactStatus(Team::home->getId(), true) != CONTACT_NONE)
+        || Team::home->teamLineOfSight(mover->getPosition(), 0.f));
+}
+float healthOf(GameObjectPtr object) {
+    if (!object->isMover()) return -object->getDamage();
+    auto* mover = static_cast<Mover*>(object);
+    float hp = 0;
+    for (int i = 0; i < mover->numArmorLocations; ++i) hp += mover->armor[i].curArmor;
+    for (int i = 0; i < mover->numBodyLocations; ++i) hp += mover->body[i].curInternalStructure;
+    return hp;
+}
+
+bool otherOverrides() {
+    // Fail closed on unreviewed options. Never log option values.
+    constexpr std::string_view allowed[] = {
+        "MC2_PLAY_MISSION", "MC2_PLAY_MISSION_SECONDS", "MC2_PLAY_MISSION_GOTO",
+        "MC2_PLAY_MISSION_INVULNERABLE", "MC2_PLAY_MISSION_SKIP_CINEMATICS",
+        "MC2_BOOT_TO_MISSION", "MC2_ACTIVE_MOD", "MC2_HEADLESS_PRESENT", "MC2_WINDOWED",
+        "MC2_WINDOW_OFFSCREEN", "MC2_SMOKE_MODE", "MC2_SMOKE_ACTIVE", "MC2_SMOKE_FIXED_TIMESTEP",
+        "MC2_SMOKE_SEED", "MC2_RNG_SEED", "MC2_DIAG_TAGS", "MC2_SIM_SPEED", "MC2_NO_ACTIVATE",
+        "MC2_NO_CURSOR_GRAB", "MC2_NO_LAUNCHER", "MC2_LOG", "MC2_DIAGNOSTIC_TRACE_FILE"
+    };
+    for (std::size_t i = 0; i < mc2::gate::tableSize(); ++i) {
+        const auto& row = mc2::gate::tableData()[i];
+        if (std::ranges::find(allowed, row.name) != std::end(allowed)) continue;
+        if (auto state = mc2::gate::boolState(row.name); state && (state->set ||
+            (row.rule == mc2::gate::Rule::Presence && state->on))) return true;
+    }
+    return false;
+}
+
+struct Site { Point point; int goal; long key; bool mandatory, guard; };
+float blastRange(GameObjectPtr enemy) {
+    if (enemy->getObjectClass() == GROUNDVEHICLE) {
+        auto* type = static_cast<GroundVehicleType*>(enemy->getObjectType());
+        return type->explDmg > 0 ? type->explRad * worldUnitsPerMeter : 0;
+    }
+    if (enemy->getObjectClass() == BATTLEMECH) {
+        auto* type = static_cast<BattleMechType*>(enemy->getObjectType());
+        return type->explDmg > 0 ? type->explRad * worldUnitsPerMeter : 0;
+    }
+    return 0;
+}
+long applyPlayerIntent(Mission& mission, const mc2::player::UnitIntent& intent, long captureTarget, bool stop, int& proposed, bool& reused) {
     auto* object = ObjectManager->getByWatchID(intent.unitWatchId);
     if (!object || !object->isMover()) return 1;
     auto* mover = static_cast<Mover*>(object);
     const bool cancelSupport = mover->refitBuddyWID || mover->recoverBuddyWID;
     const bool powerUp = object->getStatus() == OBJECT_STATUS_SHUTDOWN;
     TacticalOrder order;
-    order.init(ORDER_ORIGIN_PLAYER, cancelSupport ? TACTICAL_ORDER_STOP
+    order.init(ORDER_ORIGIN_PLAYER, (stop || cancelSupport) ? TACTICAL_ORDER_STOP
         : powerUp ? TACTICAL_ORDER_POWERUP : captureTarget ? TACTICAL_ORDER_CAPTURE
         : intent.goal == mc2::player::Goal::Attack ? TACTICAL_ORDER_ATTACK_OBJECT
         : intent.goal == mc2::player::Goal::Repair ? TACTICAL_ORDER_REFIT
         : intent.goal == mc2::player::Goal::Recover ? TACTICAL_ORDER_RECOVER
-        : jump ? TACTICAL_ORDER_JUMPTO_POINT : TACTICAL_ORDER_MOVETO_POINT);
-    if (cancelSupport || powerUp) {
+        : TACTICAL_ORDER_MOVETO_POINT);
+    proposed = static_cast<int>(order.code);
+    if (stop || cancelSupport || powerUp) {
         // Service owns shutdown; resume normal commands only after native cancellation/power-up.
     } else if (captureTarget) {
         order.targetWID = captureTarget;
@@ -70,8 +422,7 @@ long applyPlayerIntent(Mission& mission, const mc2::player::UnitIntent& intent, 
         order.moveParams.wayPath.curPoint = 0;
         glm::vec3 location;
         // Give native routing the destination, including detours around blocked terrain.
-        if (jump) location = intent.location;
-        else if (MoverGroup::calcMoveGoals(intent.location, 1, &location) != 1) return 1;
+        if (MoverGroup::calcMoveGoals(intent.location, 1, &location) != 1) return 1;
         order.moveParams.wayPath.points[0] = location.x;
         order.moveParams.wayPath.points[1] = location.y;
         order.moveParams.wayPath.points[2] = location.z;
@@ -91,12 +442,13 @@ long applyPlayerIntent(Mission& mission, const mc2::player::UnitIntent& intent, 
                 land->worldToCell(previous, oldRow, oldCol);
                 const glm::vec3 requested{order.moveParams.wayPath.points[0], order.moveParams.wayPath.points[1], 0};
                 land->worldToCell(requested, newRow, newCol);
-                if (oldRow == newRow && oldCol == newCol) return 0;
+                if (oldRow == newRow && oldCol == newCol) { reused = true; return 0; }
             }
         } else if (current->targetWID == order.targetWID && (order.code != TACTICAL_ORDER_ATTACK_OBJECT
             || (current->attackParams.method == order.attackParams.method
                 && current->attackParams.range == order.attackParams.range
                 && current->attackParams.pursue == order.attackParams.pursue))) {
+            reused = true;
             return 0; // Preserve pursuit, aim and action progress for an unchanged order.
         }
     }
@@ -203,14 +555,27 @@ void Mission::updateMissionTest(bool report) {
     if (!mc2::gate::get<"MC2_PLAY_MISSION">() || MPlayer || mc2::net::active() || !Team::home || !Commander::home) return;
     auto& test = missionTest;
     if (test.finished) return;
+    if (!test.planner) {
+        test.planner = std::make_shared<State>();
+        auto& state = *test.planner;
+        state.spec = mc2::gate::str<"MC2_PLAY_MISSION_GOTO">();
+        state.overrides = otherOverrides();
+        if (!state.spec.contains(':') && state.spec != "stancemenu")
+            state.invalid = !parseRoute(state.spec, state.route);
+    }
+    auto& bot = *test.planner;
+    const auto& gotoSpec = bot.spec;
+    bot.immune |= Team::noPain[Team::home->getId()] || mc2::gate::get<"MC2_PLAY_MISSION_INVULNERABLE">();
+    bot.skip |= mc2::gate::get<"MC2_PLAY_MISSION_SKIP_CINEMATICS">();
+    bot.forced |= gotoSpec.starts_with("complete:") || forcedTerminationResult != mis_PLAYING
+        || mc2::gate::get<"MC2_SOAK_AUTOWIN">();
+    bot.soak |= mc2::gate::get<"MC2_SOAK_KILL_ENEMY">() || mc2::gate::get<"MC2_SOAK_SALVAGE_TRADEMOVER">()
+        || mc2::gate::get<"MC2_SOAK_PILOT_PROMOTE">() || mc2::gate::get<"MC2_FIXTURE_ORDER_LIVENESS">();
     if (!report) {
         if (mc2::gate::get<"MC2_PLAY_MISSION_INVULNERABLE">())
             Team::noPain[Team::home->getId()] = true;
         if (mc2::gate::get<"MC2_PLAY_MISSION_SKIP_CINEMATICS">() && eye && eye->inMovieMode)
             eye->forceMovieToEnd();
-        // Dev-only: send the home lance to a world position ("x,y"), re-ordered every ~30 s until it is near.
-        // Used to settle "do the enemies react when the player is inside their radius".
-        const std::string gotoSpec = mc2::gate::str<"MC2_PLAY_MISSION_GOTO">();
         // Complete selected objective ordinals after the initial mover sample.
         // Their authored success actions run before ABL evaluates the next trigger.
 #ifdef MC2_SCRIPTED_MOVES_FIXTURE
@@ -232,7 +597,7 @@ void Mission::updateMissionTest(bool report) {
         // "remove:<watch id|name>:<seconds>": once, at that mission time, the first matching mover is removed exactly as the ABL ObjectRemove call does
         // (Mission::removeMover). Proof hook for "a forcibly despawned unit leaves nothing behind" (its shadow, its RT scene entry).
         if (gotoSpec.starts_with("remove:")) {
-            static bool removed = false;
+            auto& removed = bot.removed;
             const std::string rest = gotoSpec.substr(7);
             const auto colon = rest.rfind(':');
             const std::string want = rest.substr(0, colon);
@@ -240,14 +605,13 @@ void Mission::updateMissionTest(bool report) {
             // Every mover is listed once, the first time it exists (a scripted unit may only appear mid-mission).
             // A mover that leaves the list (the game's own despawn, or this hook) is logged with its last position.
             const bool log = mc2_diag::tagRequested("MISSION_REMOVE");
-            struct Seen { std::string name; float x, y; bool present; };
-            static std::map<long, Seen> listed;
+            auto& listed = bot.listed;
             for (auto& [wid, seen] : listed) seen.present = false;
             for (long i = 0; log && i < ObjectManager->getNumMovers(); ++i)
                 if (auto* m = ObjectManager->getMover(i); m && m->getExists()) {
                     const long wid = static_cast<long>(m->getWatchID());
                     const bool fresh = !listed.contains(wid);
-                    Seen& seen = listed[wid];
+                    auto& seen = listed[wid];
                     if (fresh) seen.name = m->getName() ? m->getName() : "";
                     seen.x = m->getPosition().x; seen.y = m->getPosition().y; seen.present = true;
                     if (fresh && mc2_diag::tagRequested("MISSION_REMOVE"))
@@ -278,7 +642,7 @@ void Mission::updateMissionTest(bool report) {
         // terrain around the first home mover is dented through Terrain::setVertexHeight (the same patch-upload path an editor stroke or a
         // crater takes). Positions are a fixed ring offset by k, so the tick list is deterministic. No sim state changes.
         if (gotoSpec.starts_with("crater:") && land && eye && !eye->inMovieMode) {
-            static int fired = 0;
+            auto& fired = bot.fired;
             int count = 0;
             float first = 10.0f, period = 2.0f;
             std::sscanf(gotoSpec.c_str() + 7, "%d:%f:%f", &count, &first, &period);
@@ -305,112 +669,66 @@ void Mission::updateMissionTest(bool report) {
             }
             return;
         }
-        static int gotoTick = 0;
-        // "attack:<name>": the home lance gets the classic player attack order on the first enemy whose name contains <name>.
-        if (gotoSpec.starts_with("attack:") && eye && !eye->inMovieMode) {
-            std::string want = gotoSpec.substr(7);
-            // "attack:<name>:aggressive|defensive" also sets that stance on the whole lance (the right-click menu's effect, headless).
-            mc2::stance::UnitStance stance = mc2::stance::UnitStance::Default;
-            if (const auto colon = want.rfind(':'); colon != std::string::npos) {
-                const std::string_view tail = std::string_view(want).substr(colon + 1);
-                stance = tail == "aggressive" ? mc2::stance::UnitStance::Aggressive : tail == "defensive" ? mc2::stance::UnitStance::Defensive : stance;
-                want.resize(colon);
-            }
-            Mover* enemy = nullptr;
-            for (long i = 0; i < ObjectManager->getNumMovers() && !enemy; ++i) {
-                auto* m = ObjectManager->getMover(i);
-                if (m && m->getTeam() && !Team::home->isFriendly(m->getTeam()) && !m->isDestroyed() && !m->isDisabled() &&
-                    (std::to_string(m->getWatchID()) == want || std::string_view(m->getName() ? m->getName() : "").find(want) != std::string_view::npos))
-                    enemy = m;
-            }
-            const bool log = (gotoTick++ % 60) == 0;
-            if (!enemy && log && mc2_diag::tagRequested("MISSION_GOTO")) {
-                int shown = 0;
-                for (long i = 0; i < ObjectManager->getNumMovers() && shown < 12; ++i) {
-                    auto* m = ObjectManager->getMover(i);
-                    if (m && m->getTeam() && !Team::home->isFriendly(m->getTeam()) && ++shown)
-                        mc2::fmt::print_err("[MISSION_GOTO v1] attack candidate wid={} name={} dead={} disabled={}\n", static_cast<long>(m->getWatchID()), mc2::fmt::safe(m->getName()), m->isDestroyed() ? 1 : 0, m->isDisabled() ? 1 : 0);
-                }
-            }
-            for (long i = 0; enemy && i < Team::home->getRosterSize(); ++i) {
-                auto* mover = Team::home->getMover(i);
-                if (!mover || mover->isDisabled() || mover->isDestroyed() || !mover->getPilot()) continue;
-                mc2::stance::set(mover->getPilot()->getIndex(), stance);
-                const TacticalOrder* cur = mover->getPilot()->getCurTacOrder();
-                if (!cur || cur->code != TACTICAL_ORDER_ATTACK_OBJECT || cur->targetWID != enemy->getWatchID()) {
-                    TacticalOrder order;
-                    order.init(ORDER_ORIGIN_PLAYER, TACTICAL_ORDER_ATTACK_OBJECT);
-                    order.targetWID = enemy->getWatchID();
-                    order.attackParams.type = ATTACK_TO_DESTROY;
-                    order.attackParams.method = ATTACKMETHOD_RANGED;
-                    order.attackParams.range = static_cast<FireRangeType>(mover->attackRange);
-                    order.attackParams.pursue = true;
-                    order.moveParams.wayPath.mode[0] = TRAVEL_MODE_FAST;
-                    order.pack(nullptr, nullptr);
-                    mover->handleTacticalOrder(order);
-                }
-                if (log && mc2_diag::tagRequested("MISSION_GOTO")) {
-                    int cycling = 0;
-                    for (long w = mover->numOther; w < mover->numOther + mover->numWeapons; ++w)
-                        cycling += mover->inventory[w].readyTime > scenarioTime ? 1 : 0;
-                    glm::vec3 goal{0.0f};
-                    const bool hasGoal = mover->getPilot()->getMoveGlobalGoal(goal);
-                    const glm::vec3 p = mover->getPosition(), e = enemy->getPosition();
-                    mc2::fmt::print_err("[ATTACK_RANGE v1] status t={:.1f} wid={} name={} target={} twid={} dist={:.0f} opt={:.0f} max={:.0f} cycling={}/{} pos={:.0f},{:.0f} tpos={:.0f},{:.0f} goal={}{:.0f},{:.0f}\n",
-                        scenarioTime, static_cast<long>(mover->getWatchID()), mc2::fmt::safe(mover->getName()), mc2::fmt::safe(enemy->getName()),
-                        static_cast<long>(enemy->getWatchID()), mover->distanceFrom(e), mover->getOptimalFireRange(), mover->getMaxFireRange(),
-                        cycling, mover->numWeapons, p.x, p.y, e.x, e.y, hasGoal ? "" : "none:", goal.x, goal.y);
-                }
-            }
-            return;
-        }
-        float gx = 0.0f, gy = 0.0f;
-        if (!gotoSpec.empty() && eye && !eye->inMovieMode && std::sscanf(gotoSpec.c_str(), "%f,%f", &gx, &gy) == 2 &&
-            (gotoTick++ % 900) == 0) {
-            for (int mi = 0; mi < ObjectManager->numMechs; ++mi) {
-                BattleMech* pM = ObjectManager->getMech(mi);
-                if (!pM || pM->isDisabled() || pM->isDestroyed() || pM->getTeamId() != Team::home->id) continue;
-                MechWarriorPtr pilot = pM->getPilot();
-                if (!pilot) continue;
-                glm::vec3 goal(gx, gy, 0.0f);
-                goal.z = land->getTerrainElevation(goal);
-                const glm::vec3 pos = pM->getPosition();
-                if (std::hypot(pos.x - gx, pos.y - gy) < 60.0f) continue;
-                pilot->orderMoveToPoint(false, true, ORDER_ORIGIN_COMMANDER, goal, -1, TACORDER_PARAM_RUN);
-                if (mc2_diag::tagRequested("MISSION_GOTO")) mc2::fmt::print_err("[MISSION_GOTO v1] mech={} from={:.0f},{:.0f} to={:.0f},{:.0f}\n",
-                    mi, pos.x, pos.y, gx, gy);
-            }
-        }
         return;
     }
 
-    int id = 0, passed = 0, failed = 0, pending = 0;
-    CObjective* destination = nullptr;
+    const int tick = bot.tick++;
+    bool changed = false, previous = true, allPrevious = true;
+    int id = 0, passed = 0, failed = 0, pending = 0, required = 0, completed = 0, requiredFailed = 0;
+    std::vector<Goal> goals;
+    std::vector<CObjective*> objectives;
     for (auto* objective : Team::home->objectives) {
         const int state = objective->ReportedStatus();
-        if (static_cast<int>(test.objectives.size()) <= id) test.objectives.push_back(-1);
-        if (test.objectives[id] != state) {
-            mc2::fmt::print_err("[MISSION_OBJECTIVES v1] id={} text_key={} state={} primary={} hidden={} x={} y={}\n",
-                id, objective->TitleUseResourceString() ? std::to_string(objective->TitleResourceStringID()) : std::format("fit:{}", id),
-                missionTestStatus(state), objective->Priority() == 1,
-                objective->IsHiddenTrigger(), objective->MarkerX(), objective->MarkerY());
-            test.objectives[id] = state;
+        const bool active = objective->IsActive(), primary = objective->Priority() == 1;
+        const bool hidden = objective->IsHiddenTrigger();
+        if (id == static_cast<int>(test.objectives.size())) {
+            test.objectives.push_back(-1);
+            bot.active.push_back(-1);
         }
-        // Hidden triggers are mission scripting machinery, not player objectives.
-        if (!objective->IsHiddenTrigger()) {
+        if (test.objectives[id] != state || bot.active[id] != active) {
+            changed = true;
+            bot.navigation.erase(static_cast<int>(bot.route.size()) + id);
+            if (state == OS_UNDETERMINED && test.objectives[id] > 0)
+                for (auto& leg : bot.route)
+                    if (leg.objective == id) { leg.done = leg.engaged = false; leg.arrived = -1; }
+            mc2::fmt::print_err("[MISSION_OBJECTIVES v1] id={} text_key={} state={} primary={} hidden={} x={} y={} active={} tick={}\n",
+                id, objective->TitleUseResourceString() ? std::to_string(objective->TitleResourceStringID()) : std::format("fit:{}", id),
+                missionTestStatus(state), primary, hidden, active && !hidden ? objective->MarkerX() : 0,
+                active && !hidden ? objective->MarkerY() : 0, active, tick);
+            test.objectives[id] = state;
+            bot.active[id] = active;
+        }
+        const bool ready = active && !hidden && (!objective->PreviousPrimaryObjectiveMustBeComplete() || previous)
+            && (!objective->AllPreviousPrimaryObjectivesMustBeComplete() || allPrevious);
+        if (active && primary) {
+            previous = state == OS_SUCCESSFUL;
+            allPrevious &= previous;
+        }
+        if (!hidden) {
             passed += state == OS_SUCCESSFUL;
             failed += state == OS_FAILED;
             pending += state == OS_UNDETERMINED;
-            if (state == OS_UNDETERMINED && objective->IsActive()
-                && (!destination || (objective->Priority() == 1 && destination->Priority() != 1)))
-                destination = objective;
+            if (primary) {
+                ++required;
+                completed += state == OS_SUCCESSFUL;
+                requiredFailed += state == OS_FAILED;
+            }
         }
+        Goal goal{state == OS_UNDETERMINED, ready, primary};
+        if (ready && goal.open) {
+            if (!primary && m_timeLimit > 0) goal.seconds = m_timeLimit - static_cast<float>(actualTime);
+            for (auto* condition : objective->m_failureConditionList)
+                if (auto* timer = dynamic_cast<CElapsedMissionTime*>(condition))
+                    goal.seconds = std::min(goal.seconds, timer->deadlineForMissionTest() - static_cast<float>(actualTime));
+        }
+        goals.push_back(goal);
+        objectives.push_back(objective);
         ++id;
     }
 
     for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
         auto* mover = ObjectManager->getMover(i);
-        if (!mover || !mover->getTeam() || Team::home->isFriendly(mover->getTeam())) continue;
+        if (!visible(mover) || !mover->getTeam() || Team::home->isFriendly(mover->getTeam())) continue;
         const long wid = mover->getWatchID();
         auto found = std::ranges::find(test.enemies, wid, &MissionTestState::Enemy::wid);
         if (found == test.enemies.end()) {
@@ -426,9 +744,7 @@ void Mission::updateMissionTest(bool report) {
             found->dead = true;
             mc2::fmt::print_err("[MISSION_ENEMIES v1] event=disabled_or_dead wid={}\n", wid);
         }
-        float health = 0;
-        for (int loc = 0; loc < mover->numArmorLocations; ++loc) health += mover->armor[loc].curArmor;
-        for (int loc = 0; loc < mover->numBodyLocations; ++loc) health += mover->body[loc].curInternalStructure;
+        const float health = healthOf(mover);
         if (!found->damaged && found->health >= 0 && health < found->health) {
             found->damaged = true;
             mc2::fmt::print_err("[MISSION_ENEMIES v1] event=damage wid={}\n", wid);
@@ -440,10 +756,9 @@ void Mission::updateMissionTest(bool report) {
         }
     }
     const bool timeout = scenarioTime >= mc2::gate::get<"MC2_PLAY_MISSION_SECONDS">();
-    if (terminationCounterStarted || scenarioResult != mis_PLAYING || terminationResult == 9999 || timeout) {
-        const bool ended = terminationCounterStarted || scenarioResult != mis_PLAYING || terminationResult == 9999;
-        const bool won = ended && (terminationResult == mis_PLAYER_WIN_BIG || terminationResult == mis_PLAYER_WIN_SMALL
-            || scenarioResult == mis_PLAYER_WIN_BIG || scenarioResult == mis_PLAYER_WIN_SMALL);
+    const bool ended = scenarioResult != mis_PLAYING || terminationResult == 9999;
+    if (ended || timeout) {
+        const bool won = scenarioResult == mis_PLAYER_WIN_BIG || scenarioResult == mis_PLAYER_WIN_SMALL;
         int losses = 0, survivors = 0;
         for (long i = 0; i < Team::home->getRosterSize(); ++i) {
             auto* unit = Team::home->getMover(i);
@@ -457,135 +772,34 @@ void Mission::updateMissionTest(bool report) {
             std::ranges::count(test.enemies, true, &MissionTestState::Enemy::dead),
             std::ranges::count(test.enemies, true, &MissionTestState::Enemy::damaged),
             std::ranges::count(test.enemies, true, &MissionTestState::Enemy::destroyed), losses, survivors);
+        using mc2::content::Kind;
+        std::size_t errors = bot.invalid;
+        for (auto kind : {Kind::Texture, Kind::Shape, Kind::ObjectType, Kind::WeaponAmmo,
+                          Kind::MoveType, Kind::Sound, Kind::MissionData})
+            errors += mc2::content::count(kind);
+        bot.overrides |= otherOverrides();
+        const Proof proof{won, timeout, errors != 0,
+            bot.immune || bot.skip || bot.forced || bot.soak || bot.overrides || !gotoSpec.empty(), required, completed};
+        // A process cannot certify its own exit or the wrapper verdict. The offline check
+        // joins this receipt to the wrapper's final PASS and rejects missing evidence.
+        mc2::fmt::print_err("[MISSION_AUDIT v1] engine={} result={} termination={} timeout={} errors={} assisted={} invulnerable={} forced={} skip={} soak={} diagnostic={} overrides={} required={} passed={} failed={} optional_passed={} optional_failed={} optional_pending={} inconsistent={} seed={} tick={} eligible={} harness={} fair={}\n",
+            won ? "WIN" : ended ? "LOSS_OR_ABORT" : "TIMEOUT", scenarioResult, terminationResult, timeout, errors,
+            proof.assisted, bot.immune, bot.forced, bot.skip, bot.soak, !gotoSpec.empty(), bot.overrides,
+            required, completed, requiredFailed, passed - completed, failed - requiredFailed,
+            pending - required + completed + requiredFailed, proof.inconsistent(), SmokeMode::state().seed, tick,
+            proof.eligible(), errors ? "ERROR" : "PENDING", proof.eligible() ? "PENDING" : "NO");
         test.finished = true;
         return;
     }
-    if (!destination || scenarioTime < test.nextOrder || mc2::gate::str<"MC2_PLAY_MISSION_GOTO">().starts_with("attack:")) return;
-    test.nextOrder = scenarioTime + 2.0f;
-    // A visible flag objective can be completed by a hidden capture/destroy objective.
-    // Follow that objective's real targets; never change the flag or its status here.
-    std::vector<mc2::player::FlagProducer> producers;
-    std::vector<CObjective*> producerObjectives;
-    for (auto* objective : Team::home->objectives) {
-        for (auto* action : objective->m_actionList)
-            if (auto* flag = dynamic_cast<CSetBooleanFlag*>(action))
-                producers.push_back({flag->FlagID(), flag->FlagValue(),
-                    objective->IsActive() && objective->ReportedStatus() == OS_UNDETERMINED,
-                    static_cast<unsigned>(producerObjectives.size())});
-        producerObjectives.push_back(objective);
-    }
-    std::vector<mc2::player::FlagRequirement> conditions;
-    for (auto* condition : destination->m_conditionList) {
-        auto* flag = dynamic_cast<CBooleanFlagIsSet*>(condition);
-        conditions.push_back({condition->Status() == OS_SUCCESSFUL,
-            flag ? flag->FlagID() : std::string_view{}, flag && flag->FlagValue()});
-    }
-    if (auto index = mc2::player::flagProducer(conditions, producers))
-        destination = producerObjectives[*index];
-    glm::vec3 location{destination->MarkerX(), destination->MarkerY(), 0.0f};
-    GameObjectPtr objectiveTarget = nullptr;
-    bool captureObjective = false;
-    std::vector<long> captureTargets;
-    for (auto* objective : Team::home->objectives) {
-        if (objective->ReportedStatus() != OS_UNDETERMINED) continue;
-        for (auto* condition : objective->m_conditionList)
-            if (condition->Species() == CAPTURE_UNIT)
-                if (auto* specific = dynamic_cast<CSpecificUnitObjectiveCondition*>(condition))
-                    captureTargets.push_back(specific->UnitWatchID());
-    }
-    std::vector<glm::vec3> capturePositions;
-    for (long wid : captureTargets)
-        if (auto* required = ObjectManager->getByWatchID(wid))
-            capturePositions.push_back(required->getPosition());
-    const auto captureSafeTarget = [&](GameObjectPtr enemy) {
-        if (mc2::player::protectedCaptureTarget(enemy->getWatchID(), captureTargets)) return false;
-        float damage = 0, radius = 0;
-        if (enemy->getObjectClass() == GROUNDVEHICLE) {
-            auto* type = static_cast<GroundVehicleType*>(enemy->getObjectType());
-            damage = type->explDmg; radius = type->explRad;
-        } else if (enemy->getObjectClass() == BATTLEMECH) {
-            auto* type = static_cast<BattleMechType*>(enemy->getObjectType());
-            damage = type->explDmg; radius = type->explRad;
-        }
-        return damage <= 0 || captureSafeBlast(enemy->getPosition(),
-            (radius + 100.0f) * worldUnitsPerMeter, capturePositions);
-    };
-    bool extracting = false;
-    for (auto* condition : destination->m_conditionList) {
-        if (condition->Status() == OS_SUCCESSFUL) continue;
-        auto point = condition->GetObjectivePosition();
-        if (condition->Species() == DESTROY_ALL_ENEMY_UNITS
-            || condition->Species() == DESTROY_NUMBER_OF_ENEMY_UNITS) {
-            // These conditions have no marker or specific unit ID to navigate to.
-            for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
-                auto* enemy = ObjectManager->getMover(i);
-                if (!enemy || !enemy->getTeam() || Team::home->isFriendly(enemy->getTeam())
-                    || !enemy->getExists() || enemy->isDisabled() || enemy->isDestroyed()) continue;
-                objectiveTarget = enemy;
-                location = enemy->getPosition();
-                break;
-            }
-            break;
-        }
-        // Unmarked unit objectives have no navigation marker (often 0,0).
-        if (auto* specific = dynamic_cast<CSpecificUnitObjectiveCondition*>(condition)) {
-            if (!objectiveTarget && (condition->Species() == DESTROY_SPECIFIC_ENEMY_UNIT
-                || condition->Species() == CAPTURE_OR_DESTROY_SPECIFIC_ENEMY_UNIT
-                || condition->Species() == DEAD_OR_FLED_SPECIFIC_ENEMY_UNIT
-                || condition->Species() == CAPTURE_UNIT)) {
-                objectiveTarget = ObjectManager->getByWatchID(specific->UnitWatchID());
-                captureObjective = condition->Species() == CAPTURE_UNIT;
-                if (objectiveTarget)
-                    location = objectiveTarget->getPosition();
-            }
-            continue;
-        }
-        // Work on the first unfinished condition with a position, rather than
-        // repeatedly walking to the last condition or an already visited marker.
-        if (point.x <= -999000.0f || point.y <= -999000.0f) continue;
-        location = point;
-        extracting = condition->Species() == MOVE_ALL_SURVIVING_MECHS_TO_AREA
-            || condition->Species() == MOVE_ALL_SURVIVING_UNITS_TO_AREA
-            || condition->Species() == MOVE_ALL_UNITS_TO_AREA;
-        captureObjective = condition->Species() == CAPTURE_STRUCTURE;
-        if (condition->Species() == DESTROY_SPECIFIC_STRUCTURE
-            || condition->Species() == CAPTURE_OR_DESTROY_SPECIFIC_STRUCTURE || captureObjective) {
-            for (long i = 0; i < ObjectManager->getNumBuildings(); ++i) {
-                auto* building = ObjectManager->getBuilding(i);
-                if (building && building->getExists() && !building->isDestroyed()
-                    && glm::distance(building->getPosition(), point) < 1.0f)
-                    objectiveTarget = building;
-            }
-        }
-        if (condition->Species() == CAPTURE_OR_DESTROY_SPECIFIC_STRUCTURE && objectiveTarget)
-            captureObjective = objectiveTarget->getFlag(OBJECT_FLAG_CAPTURABLE);
-        break;
-    }
-    const bool recoverCapture = captureObjective && objectiveTarget
-        && objectiveTarget->getObjectClass() == BATTLEMECH && objectiveTarget->isDisabled()
-        && !objectiveTarget->isDestroyed();
-    auto* supportGui = MissionInterfaceManager::instance();
-    const long recoveryCost = supportGui ? supportGui->getControlGui()->playerSupportCost(ControlGui::RECOVERY_TEAM) : -1;
-    const long resourcePoints = LogisticsData::instance->getResourcePoints();
-    const bool seekRecoveryFunds = recoverCapture && resourcePoints < recoveryCost;
-    if (seekRecoveryFunds) {
-        BuildingPtr resource = nullptr;
-        for (long i = 0; i < ObjectManager->getNumBuildings(); ++i) {
-            auto* building = ObjectManager->getBuilding(i);
-            if (!building || !building->getExists() || building->isDestroyed() || !building->canBeCaptured()
-                || building->getTeamId() == Team::home->getId()
-                || static_cast<BuildingType*>(building->getObjectType())->resourcePoints <= 0) continue;
-            if (!resource || building->distanceFrom(location) < resource->distanceFrom(location)) resource = building;
-        }
-        if (resource) { objectiveTarget = resource; location = resource->getPosition(); }
-    }
+    if (terminationCounterStarted || !eye || eye->inMovieMode || !land || bot.invalid) return;
+    if (!changed && tick < bot.next) return;
+    bot.next = tick + hz;
     // Stable four-unit squads survive casualties; support units follow the nearest squad.
     std::vector<MoverPtr> units;
     bool hasRepair = false, needsRepair = false;
     for (long i = 0; i < Team::home->getRosterSize(); ++i) {
         auto* mover = Team::home->getMover(i);
-        if (!mover || mover->getCommanderId() != Commander::home->getId() || !mover->getExists()
-            || mover->isDisabled() || mover->isDestroyed() || !mover->getPilot()) continue;
+        if (!controllable(mover)) continue;
         units.push_back(mover);
         hasRepair |= mover->isRefit() && mover->getRefitPoints() > 0;
         float armor = 0, total = 0;
@@ -599,6 +813,332 @@ void Mission::updateMissionTest(bool report) {
             && std::ranges::find(test.squadMembers, mover->getWatchID()) == test.squadMembers.end())
             test.squadMembers.push_back(mover->getWatchID());
     }
+    if (units.empty()) return;
+    std::ranges::sort(units, {}, [](MoverPtr unit) { return keyOf(unit); });
+    Point centre{};
+    float speed = 1;
+    for (auto* unit : units) {
+        centre.x += unit->getPosition().x;
+        centre.y += unit->getPosition().y;
+        speed = std::max(speed, unit->calcMaxSpeed() * worldUnitsPerMeter);
+    }
+    centre.x /= units.size();
+    centre.y /= units.size();
+
+    Contacts seen;
+    std::map<long, GameObjectPtr> objects;
+    const auto observe = [&](GameObjectPtr object) {
+        const long key = keyOf(object);
+        objects[key] = object;
+        const bool dead = object->isDestroyed(), ours = object->getTeam() == Team::home;
+        const bool pilotGone = object->getObjectClass() == BATTLEMECH && (!object->getPilot() || !object->getPilot()->alive() || object->getPilot()->hasEjected());
+        const bool hostile = object->getTeam() && Team::home->isEnemy(object->getTeam());
+        seen[key] = {xy(object->getPosition()), dead || object->isDisabled(), ours,
+            !dead && !ours && object->isCaptureable(Team::home->getId()), hostile, pilotGone, dead, !object->isMover()};
+        if (hostile && seen[key].defeated && bot.beaten.insert(key).second) ++bot.kills;
+    };
+    for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
+        auto* unit = ObjectManager->getMover(i);
+        if (visible(unit)) observe(unit);
+    }
+    // Only inspect structures at briefed points. A marker can guide movement through fog,
+    // but it cannot identify a target or reveal a transfer.
+    auto buildingAt = [&](Point point) -> long {
+        if (!point.known()) return 0;
+        long key = 0;
+        float best = 32;
+        for (long i = 0; i < ObjectManager->getNumBuildings(); ++i) {
+            auto* building = ObjectManager->getBuilding(i);
+            if (!building || !building->getExists()) continue;
+            const float d = point.distance(xy(building->getPosition()));
+            if (d > best || (building->getTeam() != Team::home &&
+                !Team::home->teamLineOfSight(building->getPosition(), 0.f))) continue;
+            observe(building);
+            key = keyOf(building);
+            best = d;
+        }
+        return key;
+    };
+    std::vector<Site> sites;
+    std::set<long> noFire;
+    std::vector<Task> tasks;
+    auto protect = [&](int goal, long key, Point point, bool guard) {
+        if (key) noFire.insert(key);
+        const bool mandatory = goal < 0 || goals[goal].required;
+        if (point.known()) sites.push_back({point, goal, key, mandatory, guard});
+    };
+    for (const auto& leg : bot.route) {
+        const int g = leg.objective;
+        if (g >= static_cast<int>(goals.size())) { bot.invalid = true; continue; }
+        if (g >= 0 && (!goals[g].open || !goals[g].ready)) continue;
+        if (leg.tag == 'b' || leg.tag == 'c' || (leg.tag == 'n' && leg.ids.empty())) {
+            const long key = buildingAt(leg.point);
+            if (leg.tag != 'b') protect(g, key, leg.point, leg.tag == 'n' || (key && seen.at(key).owned));
+        }
+        if (leg.tag == 'n' || leg.tag == 'p')
+            for (auto key : leg.ids)
+                protect(g, key, seen.contains(key) ? seen.at(key).point : Point{}, leg.tag == 'n');
+    }
+    if (bot.focus && !seen.contains(bot.focus) && bot.previousBuilding) buildingAt(bot.previous.point);
+    for (auto& [key, progress] : bot.work) {
+        if (!seen.contains(key)) continue;
+        auto* object = objects.at(key);
+        if (bot.blockedAt.contains(key) && bot.blockedAt.at(key).distance(seen.at(key).point) > 60) {
+            progress = {};
+            bot.blockedAt.erase(key);
+        }
+        progress.evidence(tick, healthOf(object), object->getTeamId(), bot.kills);
+    }
+    if (bot.waypoint >= 0 || (bot.focus && objects.contains(bot.focus))) {
+        auto& progress = bot.focus ? bot.work[bot.focus] : bot.navigation[bot.waypoint];
+        const Point position = bot.focus ? seen.at(bot.focus).point : bot.waypointPosition;
+        std::vector<Path> paths;
+        float distance = unlimited;
+        for (auto* unit : units) {
+            if (!bot.pilots.contains(keyOf(unit))) continue;
+            distance = std::min(distance, xy(unit->getPosition()).distance(position));
+            auto* path = unit->getPilot()->getMovePath();
+            if (!path || path->curStep < 0 || path->curStep >= path->numSteps) continue;
+            int row, col;
+            land->worldToCell(unit->getPosition(), row, col);
+            paths.push_back({keyOf(unit), row, col, path->curStep, path->globalStep,
+                static_cast<float>(path->cost), path->getDistanceToGoal(path->curStep)});
+        }
+        progress.sample(tick, distance, paths);
+        if (bot.focus && progress.attempts >= 2) bot.blockedAt[bot.focus] = position;
+        if (!progress.available(tick)) {
+            const char* missing = bot.previous.act == Action::Capture ? "ownership_transfer" :
+                bot.focus ? "target_defeat" : "waypoint_arrival";
+            mc2::fmt::print_err("[PLAYER_BLOCKED] tick={} goal={} part={} leg={} attempts={} missing={} retry={}\n",
+                tick, bot.previous.goal, bot.focus, bot.previous.leg, progress.attempts, missing,
+                progress.attempts < 2 ? progress.retry : -1);
+        }
+    }
+    if (bot.focus) bot.work[bot.focus].lastSample = -1;
+    if (bot.waypoint >= 0) bot.navigation[bot.waypoint].lastSample = -1;
+    bot.pilots.clear();
+
+    // Follow a flag only to a currently disclosed producer. Never call CObjective::Status()
+    // here: it resolves objectives and runs their actions.
+    std::vector<mc2::player::FlagProducer> producers;
+    for (unsigned i = 0; i < objectives.size(); ++i) {
+        if (!goals[i].ready || !goals[i].open) continue;
+        for (auto* action : objectives[i]->m_actionList)
+            if (auto* flag = dynamic_cast<CSetBooleanFlag*>(action))
+                producers.push_back({flag->FlagID(), flag->FlagValue(), true, i});
+    }
+    for (int g = 0; g < id; ++g) {
+        if (!goals[g].ready || !goals[g].open) continue;
+        auto* destination = objectives[g];
+        std::vector<mc2::player::FlagRequirement> flags;
+        for (auto* condition : destination->m_conditionList)
+            if (auto* flag = dynamic_cast<CBooleanFlagIsSet*>(condition))
+                flags.push_back({flag->Status() == OS_SUCCESSFUL, flag->FlagID(), flag->FlagValue()});
+        if (auto index = mc2::player::flagProducer(flags, producers)) destination = objectives[*index];
+        auto subject = [&](CObjectiveCondition* condition) -> long {
+            if (auto* specific = dynamic_cast<CSpecificUnitObjectiveCondition*>(condition)) {
+                auto* object = ObjectManager->getByWatchID(specific->UnitWatchID());
+                if (object && object->isMover() && visible(static_cast<Mover*>(object))) return keyOf(object);
+            } else if (dynamic_cast<CSpecificStructureObjectiveCondition*>(condition)) {
+                return buildingAt(xy(condition->GetObjectivePosition()));
+            }
+            return 0;
+        };
+        for (auto* condition : destination->m_failureConditionList) {
+            if (condition->Species() != DESTROY_SPECIFIC_STRUCTURE && condition->Species() != DESTROY_SPECIFIC_ENEMY_UNIT) continue;
+            if (auto key = subject(condition)) protect(g, key, seen.at(key).point, true);
+        }
+        const auto before = tasks.size();
+        for (auto* condition : destination->m_conditionList) {
+            const auto kind = condition->Species();
+            if (condition->Status() == OS_SUCCESSFUL) continue;
+            if (dynamic_cast<CAreaObjectiveCondition*>(condition)) {
+                tasks.push_back({kind == MOVE_ANY_UNIT_TO_AREA ? Action::Move : Action::Extract,
+                    g, 0, xy(condition->GetObjectivePosition())});
+                continue;
+            }
+            if (kind == DESTROY_ALL_ENEMY_UNITS || kind == DESTROY_NUMBER_OF_ENEMY_UNITS
+                || kind == DEAD_OR_FLED_ALL_ENEMY_UNITS || kind == DEAD_OR_FLED_NUMBER_OF_ENEMY_UNITS
+                || kind == CAPTURE_OR_DESTROY_ALL_ENEMY_UNITS || kind == CAPTURE_OR_DESTROY_NUMBER_OF_ENEMY_UNITS) {
+                for (auto& [key, c] : seen)
+                    if (!c.building && c.hostile && !c.defeated && bot.work[key].available(tick))
+                        tasks.push_back({Action::Attack, g, key, c.point});
+                continue;
+            }
+            const long key = subject(condition);
+            if (!key) {
+                if (dynamic_cast<CSpecificStructureObjectiveCondition*>(condition))
+                    tasks.push_back({Action::Move, g, 0, xy(condition->GetObjectivePosition())});
+                continue;
+            }
+            const auto& c = seen.at(key);
+            if (kind == GUARD_SPECIFIC_UNIT || kind == GUARD_SPECIFIC_STRUCTURE) {
+                protect(g, key, c.point, true);
+                tasks.push_back({Action::Guard, g, key, c.point});
+                continue;
+            }
+            const bool capture = kind == CAPTURE_UNIT || kind == CAPTURE_STRUCTURE ||
+                ((kind == CAPTURE_OR_DESTROY_SPECIFIC_STRUCTURE || kind == CAPTURE_OR_DESTROY_SPECIFIC_ENEMY_UNIT)
+                    && c.capturable);
+            if (capture) protect(g, key, c.point, false);
+            if (bot.work[key].available(tick) && !c.owned && !c.destroyed && (capture || !c.defeated))
+                tasks.push_back({capture ? Action::Capture : Action::Attack, g, key, c.point});
+        }
+        if (before == tasks.size()) {
+            Point marker{destination->MarkerX(), destination->MarkerY()};
+            if (destination->DisplayMarker() && marker.known()) tasks.push_back({Action::Move, g, 0, marker});
+            else mc2::fmt::print_err("[PLAYER_BLOCKED] tick={} goal={} missing=visible_subject_or_marker\n", tick, g);
+        }
+    }
+    const bool mw4 = std::string_view(getMissionName()).starts_with("mw4_");
+    const auto replay = bot.replay(goals, seen, centre, mw4);
+    if (replay.act != Action::Wait) tasks.push_back(replay);
+    for (auto& leg : bot.route) {
+        if (leg.done || (leg.tag != 'e' && leg.tag != 'p')) continue;
+        if (leg.objective >= 0 && (leg.objective >= id || !goals[leg.objective].ready)) continue;
+        for (long part : leg.ids) {
+            if (bot.beaten.contains(part) || bot.captured.contains(part)) continue;
+            const auto found = seen.find(part);
+            const bool missing = found == seen.end();
+            if (missing || (leg.tag == 'p' && !found->second.capturable))
+                mc2::fmt::print_err("[PLAYER_BLOCKED] tick={} goal={} part={} missing={}\n",
+                    tick, leg.objective, part, missing ? "visible_contact" : "capturable");
+        }
+    }
+    auto legalAttack = [&](long key) {
+        if (!seen.contains(key) || noFire.contains(key)) return false;
+        const auto& c = seen.at(key);
+        return c.hostile && !c.defeated && !c.capturable && objects.at(key)->isSelectable()
+            && bot.work[key].available(tick);
+    };
+    auto danger = [&](long key) -> const Site* {
+        const float radius = blastRange(objects.at(key));
+        for (const auto& site : sites)
+            if (unsafe(seen.at(key).point, site.point, radius, site.mandatory)) return &site;
+        return nullptr;
+    };
+    const auto captureSafeTarget = [&](GameObjectPtr enemy) {
+        return enemy && legalAttack(keyOf(enemy)) && !danger(keyOf(enemy));
+    };
+    for (const auto& site : sites) {
+        if (!site.mandatory) continue;
+        for (auto& [key, c] : seen) {
+            if (c.building || !legalAttack(key)) continue;
+            const auto range = std::max(200.f, static_cast<Mover*>(objects.at(key))->getMaxFireRange());
+            if (c.point.distance(site.point) <= range * worldUnitsPerMeter)
+                tasks.push_back({Action::Attack, site.goal, key, c.point, true});
+        }
+    }
+    const int routeSize = static_cast<int>(bot.route.size());
+    std::erase_if(tasks, [&](const Task& t) {
+        const int waypoint = waypointFor(t, routeSize);
+        return (t.act == Action::Attack && !legalAttack(t.target)) ||
+            (waypoint >= 0 && !bot.navigation[waypoint].available(tick));
+    });
+    const bool attackDiagnostic = gotoSpec.starts_with("attack:");
+    auto stance = mc2::stance::UnitStance::Default;
+    if (attackDiagnostic) {
+        tasks.clear();
+        auto want = std::string_view(gotoSpec).substr(7);
+        if (auto pos = want.rfind(':'); pos != std::string_view::npos) {
+            const auto tail = want.substr(pos + 1);
+            if (tail == "aggressive") stance = mc2::stance::UnitStance::Aggressive;
+            if (tail == "defensive") stance = mc2::stance::UnitStance::Defensive;
+            want = want.substr(0, pos);
+        }
+        for (auto& [key, object] : objects) {
+            if (!object->isMover() || !legalAttack(key)) continue;
+            if (std::to_string(object->getWatchID()) == want ||
+                (object->getName() && std::string_view(object->getName()).contains(want))) {
+                tasks.push_back({Action::Attack, -1, key, seen.at(key).point});
+                break;
+            }
+        }
+    }
+
+    auto task = selectTask(bot, goals, tasks, centre, speed);
+    const bool extracting = task.act == Action::Extract;
+    const bool captureObjective = task.act == Action::Capture;
+    GameObjectPtr objectiveTarget = task.target ? objects.at(task.target) : nullptr;
+    // Keep only movement produced by the current decision. If no position is known,
+    // cancel the old pursuit through the same admission path, never walk to (0,0).
+    auto location = world(task.point);
+    const auto passable = [](glm::vec3 point) {
+        if (!Terrain::IsGameSelectTerrainPosition(point)) return false;
+        int row, col;
+        land->worldToCell(point, row, col);
+        return GameMap->getPassable(row, col);
+    };
+    bot.previous = task;
+    bot.previousBuilding = objectiveTarget && !objectiveTarget->isMover();
+    bot.waypoint = waypointFor(task, routeSize);
+    bot.waypointPosition = task.point;
+    if (bot.waypoint >= 0) {
+        auto& progress = bot.navigation[bot.waypoint];
+        progress.lastSample = tick;
+        if (progress.alternate()) {
+            for (glm::vec3 shift : {glm::vec3(160, 0, 0), glm::vec3(-160, 0, 0), glm::vec3(0, 160, 0)}) {
+                if (passable(location + shift)) { location += shift; break; }
+            }
+        }
+    }
+    if (objectiveTarget && task.act != Action::Guard) {
+        auto& progress = bot.work[task.target];
+        progress.evidence(tick, healthOf(objectiveTarget), objectiveTarget->getTeamId(), bot.kills);
+        progress.lastSample = tick;
+        const auto* risk = captureObjective ? nullptr : danger(task.target);
+        if (risk || progress.alternate()) {
+            glm::vec3 direction = location - (risk ? world(risk->point) : world(centre));
+            direction = glm::length(direction) > 1 ? glm::normalize(direction) : glm::vec3(1, 0, 0);
+            const glm::vec3 side{-direction.y, direction.x, 0};
+            const float sideSign = progress.attempts ? -1.f : 1.f;
+            for (float offset : {sideSign, -sideSign, 0.f}) {
+                const auto delta = risk ? direction * (blastRange(objectiveTarget) + 100.f * worldUnitsPerMeter)
+                    + side * (offset * 100) : side * (offset * 300) - direction * 150.f;
+                if (!passable(location + delta)) continue;
+                location += delta;
+                task.act = Action::Draw;
+                break;
+            }
+            if (risk) task.act = Action::Draw;
+        } else if (task.act == Action::Attack && objectiveTarget->isMover()) {
+            // Short lead from a current contact, never a lookup of its scripted path.
+            const auto lead = location + static_cast<Mover*>(objectiveTarget)->getVelocity() * 2.f;
+            if (passable(lead)) location = lead;
+        }
+    }
+    bot.focus = task.act == Action::Guard ? 0 : task.target;
+    if (task.act != Action::Wait && !Terrain::IsGameSelectTerrainPosition(location)) task.act = Action::Wait;
+    if (task.act != Action::Wait) location.z = land->getTerrainElevation(location);
+    std::map<long, float> candidates;
+    if (task.act == Action::Capture && !objectiveTarget->isDisabled() && objectiveTarget->isSelectable() &&
+        objectiveTarget->isCaptureable(Team::home->getId())) {
+        for (auto* unit : units) {
+            if (unit->isRefit() || unit->isRecover() || unit->isGuardTower()) continue;
+            if (mc2cursor::isGroundCapturer(unit->getObjectClass(), unit->getMoveType(),
+                objective_script_bridge::missionIsScriptHeld()) && !objectiveTarget->getCaptureBlocker(unit))
+                candidates.emplace(keyOf(unit), unit->distanceFrom(location));
+        }
+    }
+    bot.capturer = selectCapturer(bot.capturer, candidates);
+    std::map<long, Point> guards;
+    if (!extracting) {
+        for (const auto& site : sites) {
+            if (!site.mandatory || !site.guard || guards.size() + 1 >= units.size()) continue;
+            if (std::ranges::any_of(guards, [&](auto& pair) { return pair.second.distance(site.point) < 200; })) continue;
+            MoverPtr nearest = nullptr;
+            for (auto* unit : units) {
+                if (keyOf(unit) == bot.capturer || guards.contains(keyOf(unit)) || unit->getMaxFireRange() <= 0 || unit->isGuardTower()) continue;
+                if (!nearest || unit->distanceFrom(world(site.point)) < nearest->distanceFrom(world(site.point))) nearest = unit;
+            }
+            if (nearest) guards.emplace(keyOf(nearest), site.point);
+        }
+    }
+    if (captureObjective && !bot.capturer)
+        mc2::fmt::print_err("[PLAYER_BLOCKED] tick={} goal={} part={} missing=eligible_unblocked_capturer_or_capturable_target\n",
+            tick, task.goal, task.target);
+    const bool recoverCapture = captureObjective && objectiveTarget->getObjectClass() == BATTLEMECH
+        && objectiveTarget->isDisabled() && !objectiveTarget->isDestroyed();
     std::vector<mc2::player::SquadIntent> squads(std::max<std::size_t>(1, (test.squadMembers.size() + 3) / 4));
     std::vector<int> members(squads.size());
     const auto squadIndex = [&](MoverPtr mover) {
@@ -651,13 +1191,13 @@ void Mission::updateMissionTest(bool report) {
                 const float score = (1.0f + enemy->getThreatRating())
                     / ((100.0f + distance) * (0.5f + 0.5f * condition))
                     + (enemy == objectiveTarget && !captureObjective ? 1000.0f : 0.0f);
-                if (score > best) { best = score; squad.targetWatchId = enemy->getWatchID(); }
+                if (score > best || (score == best && static_cast<long>(enemy->getWatchID()) < squad.targetWatchId)) { best = score; squad.targetWatchId = enemy->getWatchID(); }
             }
         }
         mc2::fmt::print_err("[PLAYER_SQUAD v1] time={:.2f} squad={} leader={} members={} focus={} x={:.1f} y={:.1f}\n",
             scenarioTime, i, squad.leaderWatchId, members[i], squad.targetWatchId, squad.rally.x, squad.rally.y);
     }
-    if (!extracting && !units.empty() && scenarioTime >= test.nextSupport) {
+    if (!extracting && task.act != Action::Wait && task.act != Action::Draw && !attackDiagnostic && scenarioTime >= test.nextSupport) {
         auto* gui = MissionInterfaceManager::instance();
         auto position = units.front()->getPosition();
         float ownStrength = 0, enemyStrength = 0;
@@ -666,16 +1206,16 @@ void Mission::updateMissionTest(bool report) {
                 ownStrength += std::max(1.0f, static_cast<float>(ally->getThreatRating()));
         for (const auto& contact : test.enemies) {
             auto* enemy = ObjectManager->getByWatchID(contact.wid);
-            if (enemy && enemy->getTeam() && !Team::home->isFriendly(enemy->getTeam())
+            if (enemy && enemy->isMover() && visible(static_cast<Mover*>(enemy)) && enemy->getTeam() && !Team::home->isFriendly(enemy->getTeam())
                 && enemy->getExists() && !enemy->isDisabled() && !enemy->isDestroyed()
                 && enemy->distanceFrom(position) < 600 && Team::home->teamLineOfSight(enemy->getPosition(), 0.0f))
                 enemyStrength += std::max(1.0f, static_cast<float>(enemy->getThreatRating()));
         }
-        const bool outmatched = enemyStrength > ownStrength * 0.75f;
+        const bool outmatched = enemyStrength > ownStrength * 1.5f;
         const auto safe = [&](const glm::vec3& point, float radius) {
             for (const auto& contact : test.enemies) {
                 auto* enemy = ObjectManager->getByWatchID(contact.wid);
-                if (enemy && enemy->getTeam() && !Team::home->isFriendly(enemy->getTeam())
+                if (enemy && enemy->isMover() && visible(static_cast<Mover*>(enemy)) && enemy->getTeam() && !Team::home->isFriendly(enemy->getTeam())
                     && enemy->getExists() && !enemy->isDisabled() && !enemy->isDestroyed()
                     && Team::home->teamLineOfSight(enemy->getPosition(), 0.0f)
                     && enemy->distanceFrom(point) < radius) return false;
@@ -683,7 +1223,7 @@ void Mission::updateMissionTest(bool report) {
             return true;
         };
         bool purchased = false;
-        if (gui && (needsRepair || scenarioTime < 10) && !hasRepair && safe(position, 250))
+        if (gui && needsRepair && !hasRepair && safe(position, 250))
             purchased = gui->requestPlayerSupport(ControlGui::REPAIR_VEHICLE, position);
         const bool lostUnit = std::ranges::any_of(test.squadMembers, [](long wid) {
             auto* unit = ObjectManager->getByWatchID(wid);
@@ -692,31 +1232,12 @@ void Mission::updateMissionTest(bool report) {
         if (gui && !purchased && (lostUnit || recoverCapture)) {
             for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
                 auto* wreck = ObjectManager->getMover(i);
-                if (recoverCapture && wreck != objectiveTarget) continue;
+                if (!visible(wreck) || (recoverCapture && wreck != objectiveTarget)) continue;
                 if (!wreck || !wreck->getExists() || !wreck->isDisabled() || wreck->isDestroyed()
                     || wreck->getObjectClass() != BATTLEMECH || wreck->recoverBuddyWID
                     || !safe(wreck->getPosition(), 300)) continue;
                 if (gui->requestPlayerSupport(ControlGui::RECOVERY_TEAM, wreck->getPosition(), wreck)) {
                     purchased = true;
-                    break;
-                }
-            }
-        }
-        if (gui && !purchased && outmatched) {
-            for (const auto& squad : squads) {
-                auto* target = ObjectManager->getByWatchID(squad.targetWatchId);
-                if (!target) continue;
-                bool clear = true;
-                for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
-                    auto* ally = ObjectManager->getMover(i);
-                    if (ally && ally->getTeam() && Team::home->isFriendly(ally->getTeam())
-                        && ally->getExists() && !ally->isDestroyed()
-                        && ally->distanceFrom(target->getPosition()) < 150) clear = false;
-                }
-                if (clear && gui->requestPlayerSupport(ControlGui::LARGE_AIRSTRIKE, target->getPosition())) {
-                    purchased = true;
-                    test.airstrikePosition = target->getPosition();
-                    test.airstrikeUntil = scenarioTime + 15.0f;
                     break;
                 }
             }
@@ -731,109 +1252,93 @@ void Mission::updateMissionTest(bool report) {
             LogisticsData::instance->canHaveAirStrike(), LogisticsData::instance->canHaveArtilleryPiece());
         test.nextSupport = scenarioTime + (purchased ? 20.0f : 6.0f);
     }
-    int issued = 0, rejected = 0, retreating = 0;
-    long focus = 0;
-    for (long i = 0; i < Team::home->getRosterSize(); ++i) {
-        auto* mover = Team::home->getMover(i);
-        if (!mover || mover->getCommanderId() != Commander::home->getId() || mover->isDisabled()
-            || !mover->getExists() || !mover->getPilot()) continue;
-        if (!extracting && (mover->refitBuddyWID || mover->recoverBuddyWID)) {
-            auto* buddy = ObjectManager->getByWatchID(mover->refitBuddyWID
-                ? mover->refitBuddyWID : mover->recoverBuddyWID);
-            auto* service = mover->isRefit() || mover->isRecover() ? mover
-                : buddy && buddy->isMover() ? static_cast<Mover*>(buddy) : nullptr;
-            const auto* order = service && service->getPilot() ? service->getPilot()->getCurTacOrder() : nullptr;
-            if (buddy && buddy->getExists() && !buddy->isDestroyed() && order
-                && (order->code == TACTICAL_ORDER_RECOVER
-                    || (order->code == TACTICAL_ORDER_REFIT && !buddy->isDisabled()))) continue;
-        }
+    int issued = 0, rejected = 0;
+    for (auto* mover : units) {
+        using mc2::player::UnitIntent;
+        using mc2::player::Posture;
+        using IntentGoal = mc2::player::Goal;
+        auto* pilot = mover->getPilot();
+        const auto* current = pilot->getCurTacOrder();
+        const long wid = static_cast<long>(mover->getWatchID());
         auto index = squadIndex(mover);
-        if (mover->isRefit() || mover->isRecover()) {
-            float nearest = 1e30f;
-            for (std::size_t j = 0; j < squads.size(); ++j) {
-                const float distance = mover->distanceFrom(squads[j].rally);
-                if (members[j] && distance < nearest) { nearest = distance; index = j; }
+        const long key = keyOf(mover);
+        const auto duty = role(task.act, guards.contains(key), key == bot.capturer);
+        const bool guard = duty == Role::Guard;
+        if (attackDiagnostic) mc2::stance::set(pilot->getIndex(), stance);
+        bool stop = false;
+        long capture = 0;
+        UnitIntent intent{wid, IntentGoal::Move, location};
+        if (duty == Role::Extract) {
+            // Bypass service AND combat selection. applyPlayerIntent cancels an active
+            // service pair and powers up through player orders before moving.
+        } else if (guard) {
+            intent.location = world(guards.at(key));
+            for (const auto& [target, c] : seen) {
+                if (!c.building && c.point.distance(guards.at(key)) <= mover->getMaxFireRange() * worldUnitsPerMeter
+                    && mover->distanceFrom(world(c.point)) <= mover->getMaxFireRange() && captureSafeTarget(objects.at(target))) {
+                    intent.goal = IntentGoal::Attack;
+                    intent.targetWatchId = objects.at(target)->getWatchID();
+                    break; // Advance posture keeps pursuit off
+                }
             }
-        }
-        auto intent = producePlayerIntent(mover->getPilot(), location,
-            extracting ? squads[index].targetWatchId
-                : objectiveTarget && !captureObjective ? objectiveTarget->getWatchID() : 0, squads[index], scenarioTime);
-        auto* intentTarget = ObjectManager->getByWatchID(intent.targetWatchId);
-        if ((captureObjective && objectiveTarget && intent.targetWatchId == objectiveTarget->getWatchID())
-            || (intent.goal == mc2::player::Goal::Attack && intentTarget && !captureSafeTarget(intentTarget))) {
-            intent = {static_cast<long>(mover->getWatchID()), mc2::player::Goal::Move, location};
-            intent.posture = mc2::player::Posture::Advance;
-        }
-        auto* lastTarget = mover->getPilot()->getLastTarget();
-        if (lastTarget && !captureSafeTarget(lastTarget)) mover->getPilot()->setLastTarget(nullptr);
-        // Keep the force outside its own pending strike, including moving/capturing units.
-        if (scenarioTime < test.airstrikeUntil && !mover->isRefit() && !mover->isRecover()
-            && !mover->isGuardTower()) {
-            const auto away = mover->getPosition() - test.airstrikePosition;
-            intent = {static_cast<long>(mover->getWatchID()), mc2::player::Goal::Move, mover->getPosition()};
-            intent.posture = mc2::player::Posture::Retreat;
-            if (mover->distanceFrom(test.airstrikePosition) < 150 && glm::length(away) > 0)
-                intent.location += glm::normalize(away) * 1200.0f;
-        }
-        focus = squads[index].targetWatchId;
-        float armor = 0, maxArmor = 0, structure = 0, maxStructure = 0;
-        for (int loc = 0; loc < mover->numArmorLocations; ++loc) {
-            armor += mover->armor[loc].curArmor;
-            maxArmor += mover->armor[loc].maxArmor;
-        }
-        for (int loc = 0; loc < mover->numBodyLocations; ++loc) {
-            structure += mover->body[loc].curInternalStructure;
-            maxStructure += mover->body[loc].maxInternalStructure;
-        }
-        auto* chosen = ObjectManager->getByWatchID(intent.targetWatchId);
-        mc2::fmt::print_err("[PLAYER_PILOT v1] time={:.2f} wid={} goal={} posture={} target={} distance={:.1f} range={:.1f} armor={:.2f} structure={:.2f} refit={} points={} buddy={} rp={} x={:.1f} y={:.1f} squad={} leader={}\n",
-            scenarioTime, mover->getWatchID(), static_cast<int>(intent.goal), static_cast<int>(intent.posture),
-            intent.targetWatchId, chosen ? mover->distanceFrom(chosen->getPosition()) : -1.0f,
-            mover->getMaxFireRange(), maxArmor > 0 ? armor / maxArmor : 1.0f,
-            maxStructure > 0 ? structure / maxStructure : 1.0f, mover->isRefit(),
-            mover->getRefitPoints(), mover->refitBuddyWID, LogisticsData::instance->getResourcePoints(),
-            mover->getPosition().x, mover->getPosition().y, index, squads[index].leaderWatchId);
-        auto* runtime = mover->getPilot()->getBrainRuntime();
-        const bool recovering = runtime->playerRecoverUntil > scenarioTime;
-        auto* current = mover->getPilot()->getCurTacOrder();
-        const bool healthRetreat = intent.posture == mc2::player::Posture::Retreat && runtime->retreatEffectApplied;
-        if (captureObjective && objectiveTarget && !recovering && !healthRetreat
-            && scenarioTime >= test.airstrikeUntil
-            && current && current->code == TACTICAL_ORDER_CAPTURE && current->targetWID == objectiveTarget->getWatchID()) {
-            ++issued; // Let the normal capture action finish before taking another side fight.
-            continue;
-        }
-        retreating += intent.posture == mc2::player::Posture::Retreat;
-        const long capture = captureObjective && objectiveTarget
-            && intent.goal == mc2::player::Goal::Move && intent.posture == mc2::player::Posture::Advance
-            && !mover->isRefit() && !mover->isRecover() && !mover->isGuardTower()
-            && !recovering ? objectiveTarget->getWatchID() : 0;
-        if (mover->isJumping()) { ++issued; continue; }
-        bool jump = false;
-        if (recovering && mover->canJump() && !capture && intent.goal == mc2::player::Goal::Move) {
-            // Keep the lateral recovery waypoint when the objective is a capture target.
-            const auto jumpGoal = captureObjective ? intent.location : location;
-            for (const auto& landing : mc2::player::jumpApproaches(mover->getPosition(), jumpGoal, mover->getJumpRange())) {
-                if (captureObjective && objectiveTarget && objectiveTarget->isMover()
-                    && glm::distance(glm::vec2(landing), glm::vec2(objectiveTarget->getPosition()))
-                        <= mover->getExtentRadius() + objectiveTarget->getExtentRadius()) continue;
-                if (!Terrain::IsGameSelectTerrainPosition(landing)) continue;
-                int row, col;
-                land->worldToCell(landing, row, col);
-                if (!jumpTargetValid(true, GameMap->getPassable(row, col), mover->getPosition(), landing, mover->getJumpRange())) continue;
-                intent.location = landing;
-                intent.location.z = land->getTerrainElevation(landing);
-                jump = true;
-                break;
+        } else if (task.act == Action::Wait) {
+            stop = true;
+        } else if (duty == Role::Capture) {
+            capture = objectiveTarget->getWatchID();
+        } else if (task.act == Action::Draw) {
+            intent.posture = Posture::Retreat;
+        } else if (duty == Role::Cover || task.act == Action::Guard) {
+            auto* target = ObjectManager->getByWatchID(squads[index].targetWatchId);
+            if (target && mover->getMaxFireRange() > 0 && captureSafeTarget(target)
+                && mover->distanceFrom(target->getPosition()) <= mover->getMaxFireRange()) {
+                intent.goal = IntentGoal::Attack;
+                intent.targetWatchId = target->getWatchID();
+            } else if (mover->distanceFrom(location) < 75) stop = true;
+        } else if (task.act == Action::Attack && mover->getMaxFireRange() > 0) {
+            if (mover->distanceFrom(objectiveTarget->getPosition()) <= mover->getMaxFireRange() || attackDiagnostic) {
+                intent.goal = IntentGoal::Attack;
+                intent.targetWatchId = objectiveTarget->getWatchID();
+                intent.posture = Posture::Engage;
             }
+        } else if (task.leg < 0 && !attackDiagnostic) {
+            if (mover->refitBuddyWID || mover->recoverBuddyWID) continue;
+            intent = producePlayerIntent(pilot, location, 0, squads[index], scenarioTime);
+            if (intent.goal == IntentGoal::Move && intent.posture == Posture::Advance &&
+                !mover->isRefit() && !mover->isRecover() && !mover->isGuardTower())
+                intent.location = location; // Do not inherit the previous objective's waypoint.
+            auto* target = ObjectManager->getByWatchID(intent.targetWatchId);
+            if ((intent.goal == IntentGoal::Attack && !captureSafeTarget(target)) ||
+                (intent.goal == IntentGoal::Recover && (!target || !target->isMover() ||
+                    !visible(static_cast<Mover*>(target)) || noFire.contains(keyOf(target)))) ||
+                (intent.goal == IntentGoal::Repair && (!target || !target->isMover() ||
+                    !controllable(static_cast<Mover*>(target)))))
+                intent = {wid, IntentGoal::Move, location};
         }
-        const long result = applyPlayerIntent(*this, intent, capture, jump);
+        if (mover->isJumping()) continue;
+        if (intent.goal == IntentGoal::Move && !capture) {
+            if (mover->isGuardTower() || !Terrain::IsGameSelectTerrainPosition(intent.location)) stop = true;
+            if (!stop) intent.location.z = land->getTerrainElevation(intent.location);
+        }
+        if (stop && (!current || current->origin != ORDER_ORIGIN_PLAYER || current->code == TACTICAL_ORDER_STOP)) continue;
+        if (task.leg == 0 && bot.route.size() == 1 && !bot.route.front().tag &&
+            mc2_diag::tagRequested("MISSION_GOTO"))
+            mc2::fmt::print_err("[MISSION_GOTO v1] mech={} from={:.0f},{:.0f} to={:.0f},{:.0f}\n",
+                key, mover->getPosition().x, mover->getPosition().y, intent.location.x, intent.location.y);
+        const int previousCode = current ? static_cast<int>(current->code) : -1;
+        int proposed = -1;
+        bool reused = false;
+        const long result = applyPlayerIntent(*this, intent, capture, stop, proposed, reused);
         if (result) ++rejected;
-        else ++issued;
-        mc2::fmt::print_err("[PLAYER_ORDER v1] time={:.2f} wid={} result={} long_range={} capture={} jump={}\n",
-            scenarioTime, mover->getWatchID(), result, intent.longRange, capture, jump);
+        else {
+            ++issued;
+            if (!guard && !stop && (bot.focus || bot.waypoint >= 0) && (duty != Role::Cover || !bot.capturer)) bot.pilots.insert(key);
+        }
+        mc2::fmt::print_err("[PLAYER_ORDER v2] tick={} seed={} wid={} goal={} leg={} part={} target={} proposed={} accepted={} current={} refusal={} reused={} x={} y={}\n",
+            tick, SmokeMode::state().seed, wid, task.goal, task.leg, task.target, capture ? capture : intent.targetWatchId,
+            proposed, result ? -1 : proposed, previousCode, result, reused, intent.location.x, intent.location.y);
     }
-    mc2::fmt::print_err("[MISSION_COMMANDER v1] producer=TechBrain time={:.2f} issued={} rejected={} retreating={} focus={} goal_target={} x={} y={}\n",
-        scenarioTime, issued, rejected, retreating, focus, objectiveTarget ? objectiveTarget->getWatchID() : 0, location.x, location.y);
+    mc2::fmt::print_err("[MISSION_COMMANDER v1] producer=TechBrain time={:.2f} issued={} rejected={} goal_target={} x={} y={} tick={} objective={} leg={} action={}\n",
+        scenarioTime, issued, rejected, objectiveTarget ? objectiveTarget->getWatchID() : 0,
+        location.x, location.y, tick, task.goal, task.leg, static_cast<int>(task.act));
 }
-
+#endif

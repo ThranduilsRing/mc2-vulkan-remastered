@@ -7961,7 +7961,9 @@
     "primary",
     "hidden",
     "x",
-    "y"
+    "y",
+    "active",
+    "tick"
    ],
    "count": 1
   },
@@ -10460,31 +10462,6 @@
     "long_range",
     "capture",
     "jump"
-   ],
-   "count": 1
-  },
-  {
-   "tag": "PLAYER_PILOT",
-   "ver": 1,
-   "stream": "stderr",
-   "keys": [
-    "time",
-    "wid",
-    "goal",
-    "posture",
-    "target",
-    "distance",
-    "range",
-    "armor",
-    "structure",
-    "refit",
-    "points",
-    "buddy",
-    "rp",
-    "x",
-    "y",
-    "squad",
-    "leader"
    ],
    "count": 1
   },
