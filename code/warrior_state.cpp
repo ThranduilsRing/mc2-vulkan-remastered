@@ -961,8 +961,9 @@ void MechWarrior::load (PacketFilePtr file, long packetNum, bool values)
 		moveOrders.numGlobalSteps = static_cast<short>(targets.globalPath.size());
 		moveOrders.curGlobalStep = static_cast<short>(targets.curGlobalStep);
 		std::copy(targets.globalPath.begin(), targets.globalPath.end(), moveOrders.globalPath);
-		lastGoalPathSize = static_cast<short>(targets.lastGoalPath.size());
-		std::copy(targets.lastGoalPath.begin(), targets.lastGoalPath.end(), lastGoalPath);
+		const size_t goalCount = std::min<size_t>(targets.lastGoalPath.size(), MAX_SAVED_GLOBAL_PATH);   // the live array holds 50; a longer saved list is cut
+		lastGoalPathSize = static_cast<short>(goalCount);
+		std::copy_n(targets.lastGoalPath.begin(), goalCount, lastGoalPath);
 	}
 	for (size_t i = 0; i < targets.targets.size(); ++i) queueTargets[i] = targets.targets[i];
 	if (wide && mc2::gate::get<"MC2_FIXTURE_ORDER_LIVENESS">()) {
