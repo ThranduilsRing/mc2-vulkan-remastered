@@ -64,21 +64,33 @@ MLR_I_MT_PMesh::MLR_I_MT_PMesh(
 
 	*stream >> passes;
 
+	const int serializedPasses = passes;
 	if(passes > Limits::Max_Number_Of_Multitextures)
 	{
 		passes = static_cast<unsigned char>(Limits::Max_Number_Of_Multitextures);
 	}
 
-	for(int i=1;i<passes;i++)
+	for(int i=1;i<serializedPasses;i++)
 	{
-		multiReferenceState[i].Load(stream, version);
+		if(i < passes)
+		{
+			multiReferenceState[i].Load(stream, version);
 
-		multiTexCoords[i] = new std::vector<Vector2DScalar>;
-		Register_Pointer(multiTexCoords[i]);
+			multiTexCoords[i] = new std::vector<Vector2DScalar>;
+			Register_Pointer(multiTexCoords[i]);
 
-		MemoryStreamIO_Read(stream, multiTexCoords[i]);
+			MemoryStreamIO_Read(stream, multiTexCoords[i]);
 
-		multiTexCoordsPointers[i] = multiTexCoords[i]->data();
+			multiTexCoordsPointers[i] = multiTexCoords[i]->data();
+		}
+		else
+		{
+			MLRState skippedState;
+			skippedState.Load(stream, version);
+
+			std::vector<Vector2DScalar> skippedCoords;
+			MemoryStreamIO_Read(stream, &skippedCoords);
+		}
 	}
 
 	currentNrOfPasses = passes;

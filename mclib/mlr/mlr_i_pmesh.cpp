@@ -60,6 +60,8 @@ MLR_I_PMesh::MLR_I_PMesh(
 	Check_Pointer(this);
 	Check_Pointer(stream);
 
+	ValidateSubprimitiveLengths();
+
 	facePlanes.resize(GetNumPrimitives());
 	testList.resize(GetNumPrimitives());
 
@@ -177,9 +179,56 @@ void
 
 	lengths.assign(data, data + numPrimitives);
 
-	facePlanes.resize(numPrimitives);
+	if(index.size() > 0)
+	{
+		ValidateSubprimitiveLengths();
+	}
 
-	testList.resize(numPrimitives);
+	facePlanes.resize(GetNumPrimitives());
+
+	testList.resize(GetNumPrimitives());
+}
+
+//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+//
+void
+	MLR_I_PMesh::ValidateSubprimitiveLengths()
+{
+	int remaining = static_cast<int>(index.size());
+	int valid = 0;
+	const int count = static_cast<int>(lengths.size());
+
+	while(valid < count)
+	{
+		const int stride = lengths[valid];
+
+		if(stride < 3 || stride > remaining)
+		{
+			break;
+		}
+
+		remaining -= stride;
+		valid++;
+	}
+
+	if(valid != count)
+	{
+		lengths.resize(valid);
+	}
+}
+
+//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+//
+void
+	MLR_I_PMesh::SetIndexData(
+		unsigned short *index_array,
+		int index_count
+	)
+{
+	MLRIndexedPrimitiveBase::SetIndexData(index_array, index_count);
+	ValidateSubprimitiveLengths();
+	facePlanes.resize(GetNumPrimitives());
+	testList.resize(GetNumPrimitives());
 }
 
 //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

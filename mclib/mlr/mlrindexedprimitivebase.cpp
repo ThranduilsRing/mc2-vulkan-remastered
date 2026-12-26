@@ -4,6 +4,26 @@
 
 #include"mlrheaders.hpp"
 
+namespace
+{
+	void SanitizeIndex(std::vector<unsigned short>& indices, size_t vertexCount)
+	{
+		if(vertexCount == 0)
+		{
+			indices.clear();
+			return;
+		}
+
+		for(auto& i : indices)
+		{
+			if(i >= vertexCount)
+			{
+				i = 0;
+			}
+		}
+	}
+}
+
 //#############################################################################
 //#####################    MLRIndexedPrimitiveBase    #########################
 //#############################################################################
@@ -80,14 +100,7 @@ MLRIndexedPrimitiveBase::MLRIndexedPrimitiveBase(
 		break;
 	}
 
-	const size_t vertexCount = coords.size();
-	for(auto& i : index)
-	{
-		if(i >= vertexCount)
-		{
-			i = 0;
-		}
-	}
+	SanitizeIndex(index, coords.size());
 
 	visibleIndexedVerticesKey = false;
 	visibleIndexedVertices.assign(coords.size(), 0);
@@ -163,6 +176,7 @@ void
 	Verify(dataSize <= MAX_NUMBER_VERTICES);
 #endif
 	coords.assign(data, data + dataSize);
+	SanitizeIndex(index, coords.size());
 
 	if(index.size() > 0 && visibleIndexedVertices.size() != static_cast<size_t>(dataSize))
 	{
@@ -181,23 +195,26 @@ void
 	)
 {
 	Check_Object(this); 
-	Check_Pointer(index_array);
+	if(index_count > 0)
+	{
+		Check_Pointer(index_array);
+	}
 
 	if(coords.size() > 0)
 	{
 		visibleIndexedVertices.assign(coords.size(), 0);
 	}
 
-	index.assign(index_array, index_array + index_count);
-
-	const size_t vertexCount = coords.size();
-	for(auto& i : index)
+	if(index_count > 0)
 	{
-		if(i >= vertexCount)
-		{
-			i = 0;
-		}
+		index.assign(index_array, index_array + index_count);
 	}
+	else
+	{
+		index.clear();
+	}
+
+	SanitizeIndex(index, coords.size());
 }
 
 //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

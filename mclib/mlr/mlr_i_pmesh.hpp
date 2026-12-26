@@ -61,6 +61,7 @@ namespace MidLevelRenderer {
 
 		virtual void	SetSubprimitiveLengths(unsigned char *, int);
 		virtual void	GetSubprimitiveLengths(unsigned char **, int*);
+		virtual void	SetIndexData(unsigned short *, int);
 
 		void	FindFacePlanes();
 
@@ -105,6 +106,9 @@ namespace MidLevelRenderer {
 			TestInstance() const;
 
 	protected:
+		void
+			ValidateSubprimitiveLengths();
+
 		void
 			Transform(glm::mat4*);
 

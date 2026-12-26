@@ -172,20 +172,27 @@ void
 	Check_Object(this); 
 
 	int i, j, numPrimitives = GetNumPrimitives();
+	int indexCount = static_cast<int>(index.size());
+	int vertexCount = static_cast<int>(coords.size());
 	glm::vec3 v;
 
 	Verify(index.size() > 0);
 
-	for(i=0,j=0;i<numPrimitives;++i,j+=3)
+	for(i=0,j=0;i<numPrimitives && j+2<indexCount;++i,j+=3)
 	{
-		facePlanes[i].buildPlane(
-			coords[index[j]],
-			(coords[index[j+1]]),
-			(coords[index[j+2]])
-		);
-
-		;
+		if(index[j] < vertexCount &&
+			index[j+1] < vertexCount &&
+			index[j+2] < vertexCount)
+		{
+			facePlanes[i].buildPlane(
+				coords[index[j]],
+				(coords[index[j+1]]),
+				(coords[index[j+2]])
+			);
+		}
 	}
+
+	;
 }
 
 //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -258,8 +265,13 @@ int
 
 	int ret, i, j;
 	DWORD *indices = reinterpret_cast<DWORD *>(index.data());
+	int triangleCount = numOfTriangles;
+	if(triangleCount > static_cast<int>(index.size())/3)
+	{
+		triangleCount = static_cast<int>(index.size())/3;
+	}
 
-	for(i=0,j=0,ret=0;i<(numOfTriangles>>1);++i)
+	for(i=0,j=0,ret=0;i<(triangleCount>>1);++i)
 	{
 		if(testList[i<<1] != 0)
 		{
@@ -278,9 +290,9 @@ int
 		j+=3;
 	}
 
-	if(numOfTriangles&1)
+	if(triangleCount&1)
 	{
-		if(testList[numOfTriangles-1] != 0)
+		if(testList[triangleCount-1] != 0)
 		{
 			j <<= 1;
 			visibleIndexedVertices[index[j++]] = 1;
