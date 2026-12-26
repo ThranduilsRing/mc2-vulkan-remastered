@@ -70,19 +70,22 @@ bool GetKeyNumber (char *text, mc2::czstring key, char *result, size_t resultSiz
 	return true;
 }
 
-void GetWordData (char *rawData, char *result)
+void GetWordData (char *rawData, char *result, size_t resultSize)
 {
+	if (!result || resultSize == 0)
+		return;
+
 	long startIndex = 0;
-	long endIndex = 0;
-	while (	(rawData[startIndex] < 'A') ||
+	while (	rawData[startIndex] != '\0' &&
+			((rawData[startIndex] < 'A') ||
 			(('Z' < rawData[startIndex]) &&
 			('a' > rawData[startIndex])) ||
-			(rawData[startIndex] > 'z'))
+			(rawData[startIndex] > 'z')))
 	{
 		startIndex++;
 	}
 
-	endIndex = startIndex;
+	long endIndex = startIndex;
 	while (	((rawData[endIndex] >= 'A') && (rawData[endIndex] <= 'Z')) ||
 			(rawData[endIndex] == '_') ||
 			((rawData[endIndex] >= 'a') && (rawData[endIndex] <= 'z')) )
@@ -90,8 +93,11 @@ void GetWordData (char *rawData, char *result)
 		endIndex++;
 	}
 
-	strncpy(result,&rawData[startIndex],endIndex - startIndex);
-	result[endIndex-startIndex] = 0;
+	size_t length = static_cast<size_t>(endIndex - startIndex);
+	if (length >= resultSize)
+		length = resultSize - 1;
+	memcpy(result,&rawData[startIndex],length);
+	result[length] = 0;
 }	
 
 void GetNameData (char *rawData, char *result, size_t resultSize)
