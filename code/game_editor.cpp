@@ -1311,14 +1311,19 @@ void draw() {
             glm::vec3 hit;
             if (eye->pickTerrainRay(io.MousePos.x - x, io.MousePos.y - y, hit, nullptr, true)) placeObject(hit);
         } else if (waypointPick.value && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-            glm::vec3 hit;
-            if (eye->pickTerrainRay(io.MousePos.x - x, io.MousePos.y - y, hit, nullptr, true)) {
-                if (!route) route = PatrolPath{*document->entity(selected)->exportedPart, "Patrol"};
-                std::uint32_t id = 1;
-                while (std::ranges::find(route->points, id, &PatrolPoint::id) != route->points.end()) ++id;
-                route->points.push_back({id, {hit.x, hit.y, hit.z}});
-                result(history->setPatrolPath(std::span{&selected, 1}, route));
+            const auto* entity = document->entity(selected);
+            if (!entity || !entity->exportedPart) {
                 waypointPick = {};
+            } else {
+                glm::vec3 hit;
+                if (eye->pickTerrainRay(io.MousePos.x - x, io.MousePos.y - y, hit, nullptr, true)) {
+                    if (!route) route = PatrolPath{*entity->exportedPart, "Patrol"};
+                    std::uint32_t id = 1;
+                    while (std::ranges::find(route->points, id, &PatrolPoint::id) != route->points.end()) ++id;
+                    route->points.push_back({id, {hit.x, hit.y, hit.z}});
+                    result(history->setPatrolPath(std::span{&selected, 1}, route));
+                    waypointPick = {};
+                }
             }
         } else if (areaPick.value && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
             glm::vec3 hit;
