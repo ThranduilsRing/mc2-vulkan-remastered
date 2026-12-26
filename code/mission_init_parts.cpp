@@ -306,7 +306,6 @@ void Mission::initPartsLoad(MissionLoadType loadType, long dropZoneID, glm::vec3
 				parts[i].commanderID = cmdId;
 			}
 
-			parts[i].commanderID = mission_commander_team::boundPartId(parts[i].commanderID, MAX_COMMANDERS);
 			long origCommanderID = parts[i].commanderID;
 			if (loadType == MISSION_LOAD_MP_QUICKSTART && origCommanderID >= 0 && origCommanderID < MAX_MC_PLAYERS) {
 				parts[i].commanderID = commandersToLoad[origCommanderID][0];
