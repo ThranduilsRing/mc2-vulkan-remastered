@@ -575,10 +575,21 @@ long MOVE_readData (PacketFile* packetFile, long whichPacket, bool restoreSavedC
 	if (!PathFindMap[SECTOR_PATHMAP])
 		Fatal(0, " MOVE_BuildData: Must call MOVE_Init()! ");
 
+	// A refused map must not stay live: release GameMap and every global map so the caller rebuilds complete ones.
+	auto refuseGlobalMaps = [&]() -> long {
+		MC2_LOG(Io, Error, "move: a global move map was refused; the move data is not loaded");
+		for (auto& map : GlobalMoveMap) map = nullptr;
+		for (auto& owner : s_globalMoveMapOwner) owner.reset();
+		s_gameMapOwner.reset();
+		GameMap = nullptr;
+		return 0;
+	};
 	s_globalMoveMapOwner[0] = std::make_unique<GlobalMap>();
 	GlobalMoveMap[0] = s_globalMoveMapOwner[0].get();
 	// The mission map reports a small packet count (zero is Fatal above), so this one sum cannot overflow and needs no saturation.
 	long numGlobalMap0Packets = GlobalMoveMap[0]->init(packetFile, whichPacket + numMissionMapPackets, restoreSavedCosts, format);
+	if (GlobalMoveMap[0]->badLoad)
+		return refuseGlobalMaps();
 	long numGlobalMap1Packets = 0;
 	long numGlobalMap2Packets = 0;
 	if (!GlobalMoveMap[0]->badLoad) {
@@ -588,6 +599,8 @@ long MOVE_readData (PacketFile* packetFile, long whichPacket, bool restoreSavedC
 		GlobalMoveMap[1]->hover = true;
 		const long map1Start = mc2::globalmap::advanceCursor(whichPacket + numMissionMapPackets, numGlobalMap0Packets);
 		numGlobalMap1Packets = GlobalMoveMap[1]->init(packetFile, map1Start, restoreSavedCosts, format);
+		if (GlobalMoveMap[1]->badLoad)
+			return refuseGlobalMaps();
 
 		// Let's read the helicoptor move map...
 		s_globalMoveMapOwner[2] = std::make_unique<GlobalMap>();
@@ -595,6 +608,8 @@ long MOVE_readData (PacketFile* packetFile, long whichPacket, bool restoreSavedC
 		GlobalMoveMap[2]->blank = true;
 		const long map2Start = mc2::globalmap::advanceCursor(map1Start, numGlobalMap1Packets);
 		numGlobalMap2Packets = GlobalMoveMap[2]->init(packetFile, map2Start, restoreSavedCosts, format);
+		if (GlobalMoveMap[2]->badLoad)
+			return refuseGlobalMaps();
 		// Delete the pathExistsTable for this one, since we don't use it...
 		GlobalMoveMap[2]->releasePathExistsTable();
 
