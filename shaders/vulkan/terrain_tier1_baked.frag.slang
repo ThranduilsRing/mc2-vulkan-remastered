@@ -1009,7 +1009,12 @@ void main() {
                 bool cliffRead = kTerrainTapCull == 0 || (TS_concreteDetail & 4) != 0 || detailW.x > 0.01 || cliffRockWeight(abs(baseN.z)) > 0.01;
                 float blocked = cliffRead ? crTerrainCliff(v_worldPos.xy) : 0.0;
                 // skin: the face normal incl. the stored plane's slope (baseN alone is the gentle 32 wu normal)
-                const float3 skinN = cliffSkinOn() ? normalize(float3(baseN.xy / max(baseN.z, 0.2) + ampE.dn, 1.0)) : baseN;
+                float3 skinN = baseN;
+                if (cliffSkinOn()) {   // slope from the drawn (displaced) triangle, face direction from it too, smoothed with the stored-plane slope
+                    float3 gN = normalize(cross(ddx(v_worldPos), ddy(v_worldPos))); if (gN.z < 0.0) gN = -gN;
+                    const float3 sN = normalize(float3(baseN.xy / max(baseN.z, 0.2) + ampE.dn, 1.0));
+                    skinN = normalize(lerp(gN, sN, 0.35));
+                }
                 if (cliffSkinOn()) blocked = max(blocked, cliffSkinWeight(skinN.z));   // skin faces: no navigable-rock / desert face material on top
                 if ((TS_concreteDetail & 2) != 0) crApply(skinN, cliffDx * MATV_CLIFF_TS, cliffDy * MATV_CLIFF_TS, cliffLod, blocked, N, baseColor);
                 else if (TS_detailReady >= 2) mv_cliffMaterial(baseN, cliffLod, blocked, N, baseColor);
