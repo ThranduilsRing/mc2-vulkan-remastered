@@ -13,14 +13,10 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <winsock2.h>
-#include <ws2tcpip.h>
+
 #include <windows.h>
 #include <winhttp.h>
 #pragma comment(lib, "winhttp.lib")
-#else
-#include <netdb.h>
-#include <sys/socket.h>
 #endif
 #include <curl/curl.h>
 
@@ -284,16 +280,6 @@ std::string systemProxy(bool https) {
 }
 #endif
 
-// True when the name has an IPv6 address and no IPv4 one (the lookup that just failed was IPv4 only).
-bool resolvesIpv6Only(const std::string& host) {
-    addrinfo hints{}, *found = nullptr;
-    hints.ai_family = AF_INET6;
-    hints.ai_socktype = SOCK_STREAM;
-    const bool v6 = getaddrinfo(host.c_str(), nullptr, &hints, &found) == 0 && found;
-    if (found) freeaddrinfo(found);
-    return v6;
-}
-
 // The step of a failed request, for the log: never an address.
 const char* failedStep(CURLcode rc) {
     switch (rc) {
@@ -350,6 +336,37 @@ struct LobbyClient::Http {
         c->body->append(p, sz * n);
         return sz * n;
     }
+    // One transfer on a multi handle polled every 50 ms: a cancel is seen at once, not at libcurl's next progress call (up to a second away).
+    CURLcode pump(CURL* c, std::uint64_t mine) {
+        CURLM* multi = curl_multi_init();
+        CURLcode rc = CURLE_FAILED_INIT;
+        if (!multi) return rc;
+        curl_multi_add_handle(multi, c);
+        int running = 1;
+        while (running > 0 && token.load() == mine) {
+            if (curl_multi_perform(multi, &running) != CURLM_OK) break;
+            if (running > 0 && curl_multi_poll(multi, nullptr, 0, 50, nullptr) != CURLM_OK) break;
+        }
+        rc = CURLE_ABORTED_BY_CALLBACK;
+        int left = 0;
+        while (CURLMsg* msg = curl_multi_info_read(multi, &left)) if (msg->msg == CURLMSG_DONE) rc = msg->data.result;
+        curl_multi_remove_handle(multi, c);
+        curl_multi_cleanup(multi);
+        return rc;
+    }
+    // After a failed name lookup for IPv4: does the host connect over IPv6? Then the line has only IPv6. Same polled loop, short limit.
+    bool reachableOverIpv6(const std::string& url, std::uint64_t mine) {
+        CURL* v6 = curl_easy_init();
+        if (!v6) return false;
+        curl_easy_setopt(v6, CURLOPT_URL, url.c_str());
+        curl_easy_setopt(v6, CURLOPT_IPRESOLVE, CURL_IPRESOLVE_V6);
+        curl_easy_setopt(v6, CURLOPT_CONNECT_ONLY, 1L);
+        curl_easy_setopt(v6, CURLOPT_NOSIGNAL, 1L);
+        curl_easy_setopt(v6, CURLOPT_CONNECTTIMEOUT_MS, 3000L);
+        const bool ok = pump(v6, mine) == CURLE_OK;
+        curl_easy_cleanup(v6);
+        return ok;
+    }
     Response perform(const Url& u, bool post, const std::string& path, const std::string& body, int timeoutSec, std::uint64_t mine) {
         static std::once_flag once;
         std::call_once(once, [] { curl_global_init(CURL_GLOBAL_DEFAULT); });
@@ -365,6 +382,10 @@ struct LobbyClient::Http {
         curl_easy_setopt(c, CURLOPT_IPRESOLVE, CURL_IPRESOLVE_V4);
         curl_easy_setopt(c, CURLOPT_SSL_VERIFYPEER, 1L);
         curl_easy_setopt(c, CURLOPT_SSL_VERIFYHOST, 2L);
+#ifdef _WIN32
+        // WinHTTP never checked revocation; Schannel's strict check fails behind virus scanners and filters that block the CRL. Still checked when reachable.
+        curl_easy_setopt(c, CURLOPT_SSL_OPTIONS, static_cast<long>(CURLSSLOPT_REVOKE_BEST_EFFORT));
+#endif
 #if LIBCURL_VERSION_NUM >= 0x075500
         curl_easy_setopt(c, CURLOPT_PROTOCOLS_STR, u.https ? "https" : "http");
 #else
@@ -379,28 +400,13 @@ struct LobbyClient::Http {
         curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT_MS, static_cast<long>(timeoutSec) * 1000);
         curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, &Http::write);
         curl_easy_setopt(c, CURLOPT_WRITEDATA, &ctx);
-        // A multi handle polled every 50 ms: a cancel is seen at once, not at libcurl's next progress call (up to a second away).
-        CURLM* multi = curl_multi_init();
-        CURLcode rc = CURLE_FAILED_INIT;
-        if (multi) {
-            curl_multi_add_handle(multi, c);
-            int running = 1;
-            while (running > 0 && token.load() == mine) {
-                if (curl_multi_perform(multi, &running) != CURLM_OK) break;
-                if (running > 0 && curl_multi_poll(multi, nullptr, 0, 50, nullptr) != CURLM_OK) break;
-            }
-            rc = CURLE_ABORTED_BY_CALLBACK;
-            int left = 0;
-            while (CURLMsg* msg = curl_multi_info_read(multi, &left)) if (msg->msg == CURLMSG_DONE) rc = msg->data.result;
-            curl_multi_remove_handle(multi, c);
-            curl_multi_cleanup(multi);
-        }
+        CURLcode rc = pump(c, mine);
         long status = 0;
         curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &status);
         r.status = static_cast<int>(status);
         if (rc != CURLE_OK) {
             r.error = ctx.tooLong ? "too_long" : token.load() != mine ? "aborted" : rc == CURLE_OPERATION_TIMEDOUT ? "timeout" : "network";
-            if (rc == CURLE_COULDNT_RESOLVE_HOST && r.error == "network" && resolvesIpv6Only(u.host)) r.error = "ipv4_only";   // a line with only IPv6: the old message
+            if (rc == CURLE_COULDNT_RESOLVE_HOST && r.error == "network" && token.load() == mine && reachableOverIpv6(url, mine)) r.error = "ipv4_only";   // a line with only IPv6: the old message
             if (r.error != "aborted") std::fprintf(stderr, "lobby: list not reached at %s, curl error %d\n", failedStep(rc), static_cast<int>(rc));
         }
         curl_slist_free_all(headers);
