@@ -128,7 +128,8 @@ void execOrderWait (void) {
 	}
 
 	long result = TACORDER_FAILURE;
-	result = CurWarrior->orderWait(false, ORDER_ORIGIN_COMMANDER, double2long(seconds), clearLastTarget);
+	if (CurWarrior)
+		result = CurWarrior->orderWait(false, ORDER_ORIGIN_COMMANDER, double2long(seconds), clearLastTarget);
 	ABLi_pokeInteger(result);
 }
 
