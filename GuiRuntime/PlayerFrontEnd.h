@@ -18,6 +18,28 @@ extern bool (*saveContentSettings)(const std::vector<std::pair<std::string, std:
 // launcher's launcher_env.json once.
 void loadSettings();
 void drawMainMenu(bool showCredits);
+// Why campaigns in mods/ were not converted; empty text = nothing to tell.
+struct ImportNotice { std::string text; bool python = false; };
+inline ImportNotice importLaunchNotice(int code) {   // the program could not be started at all
+    if (code == 0) return {};
+    return {std::string("The campaigns in your mods folder were not converted, because ") +
+            (code == 2 ? "Python was not found on this PC" : "the converter could not be started") +   // 2 = file not found, Windows and POSIX
+            ".\nIt needs Python 3.14 or newer with Pillow. After an install, start the game again.", true};
+}
+inline ImportNotice importRunNotice(int code, std::string_view log) {   // it ran and gave up: the importer names the reason in its log
+    if (code == 0) return {};
+    constexpr std::string_view mark = "Import failed: ";
+    const auto at = log.rfind(mark);
+    if (at == std::string_view::npos)
+        return {"The campaigns in your mods folder were not converted. The converter needs Python 3.14 or newer with Pillow; campaign-auto.log beside the game says more.", true};
+    const auto line = log.substr(at + mark.size());
+    std::string why(line.substr(0, (std::min)(line.find_first_of("\r\n"), std::size_t{400})));
+    const bool python = why.find("Python") != std::string::npos || why.find("Pillow") != std::string::npos;
+    return {"The campaigns in your mods folder were not converted.\n" + why, python};
+}
+const ImportNotice& importNotice();
+void dismissImportNotice();
+void retryImport();
 void drawOptions();
 void requestCampaignStart(std::string fit);
 std::string takeCampaignStart();

@@ -75,12 +75,14 @@ struct ImportJob : ImportLaunchResult {
 } importJob;
 bool importStarted = false;
 std::string importError;
+ImportNotice notice;
 Json importStatus = Json::object();
 
 void startImport() {
     if (importJob.valid()) return;
     importStarted = true;
     importError.clear();
+    notice = {};
     importStatus = Json::object();
     // File creation and process/job setup can block too; publish through the future.
     try { importJob.start([]() -> ImportLaunchResult {
@@ -99,7 +101,7 @@ void startImport() {
         auto args = mc2::platform::PythonCommand();
         args.insert(args.end(), {"tools/import_campaign.py", "--auto", "--deploy", "."});
         return mc2::platform::SpawnBackground(args, "campaign-auto.log", true, true);
-    }); } catch (const std::exception& e) { importError = std::string("Could not start campaign importer: ") + e.what(); }
+    }); } catch (const std::exception& e) { importError = std::string("Could not start campaign importer: ") + e.what(); notice = {importError, false}; }
 }
 
 std::optional<std::string> env(std::string_view key) {
@@ -127,6 +129,14 @@ Json readJson(const fs::path& path) {
 std::string text(const Json& json, std::string_view key, std::string_view fallback = {}) {
     const auto it = json.find(key);
     return it != json.end() && it->is_string() ? it->get<std::string>() : std::string(fallback);
+}
+ImportNotice sourceNotice(const Json& status) {
+    if (!status.contains("sources") || !status["sources"].is_object()) return {};
+    for (const auto& [name, entry] : status["sources"].items()) {
+        const std::string why = entry.is_object() ? text(entry, "error") : std::string();
+        if (!why.empty()) return {"mods/" + name + " could not be converted:\n" + why.substr(0, (std::min)(why.find('\n'), std::size_t{400})) + "\nMore in campaign-auto.log beside the game.", false};
+    }
+    return {};
 }
 std::string cfgPath() { return mc2::net::userFile("options.cfg"); }
 // A content key's value in options.cfg text ("" when absent or "-").
@@ -233,6 +243,10 @@ void migrateLauncherFile(std::string& cfg) {
     std::printf("[PLAYER_SETTINGS] migrated launcher_env.json into options.cfg\n");
 }
 }
+
+const ImportNotice& importNotice() { return notice; }
+void dismissImportNotice() { notice = {}; }
+void retryImport() { notice = {}; startImport(); }
 
 void loadSettings() {
     // Harness runs (MC2_LAUNCHER_ENV_JSON=0) mount what their environment names and never read the player's saved content.
@@ -437,15 +451,21 @@ void drawMainMenu(bool showCredits) {
         }
         startImport();
     }
-    if (const auto result = importJob.launchResult(); result && *result)
+    if (const auto result = importJob.launchResult(); result && *result) {
         std::printf("Campaign importer did not start (code %d); Python 3.14 or newer with Pillow is required\n", *result);
+        notice = importLaunchNotice(*result);
+    }
     static Uint64 nextImportRead = 0;
     if (importJob.valid() && mc2::platform::TicksMilliseconds() >= nextImportRead) {
         nextImportRead = mc2::platform::TicksMilliseconds() + 250;
         importStatus = readJson("mods/.campaign-auto.json");
         if (const auto result = importJob.poll()) {
-            if (*result) std::printf("Automatic campaign import failed (code %d); see campaign-auto.log\n", *result);
+            if (*result) {
+                std::printf("Automatic campaign import failed (code %d); see campaign-auto.log\n", *result);
+                notice = importRunNotice(*result, mc2::platform::ReadReplaceableFile("campaign-auto.log"));
+            }
             importStatus = readJson("mods/.campaign-auto.json");
+            if (!*result) notice = sourceNotice(importStatus);
         }
     }
 }
