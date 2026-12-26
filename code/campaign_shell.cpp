@@ -930,9 +930,9 @@ private:
 				note_ = "Select a reserve unit to sell.";
 				return;
 			}
-			if ( mc1 && name == "ask" && now == "buy" && !selected_.value.contains( "affordable" ) )
+			if ( mc1 && name == "ask" && now == "buy" && value( "sel.affordable", nullptr ).empty() )
 			{
-				note_ = "Select a unit for sale.";
+				note_ = "You cannot buy this unit.";
 				return;
 			}
 			const bool keep = name.starts_with( "keep." );   // stays with the campaign and its saves; the others with the page
@@ -1049,15 +1049,18 @@ private:
 			else if ( !m->getPilot() )
 				for ( const Row& r : rows( "pilots" ) )
 					if ( r.pilot && !r.value.contains( "mech" ) ) { m->setPilot( r.pilot ); break; }   // the first one without a 'Mech
-			addPilot( selected_, m->getPilot() );
+			reselect();
 		}
 		else if ( verb == "remove" && selected_.mech && selected_.mech->getForceGroup() )
 		{
 			(void)ld->removeMechFromForceGroup( selected_.mech, true );
 			closeLance();
+			reselect();
 		}
-		else if ( LogisticsMech* to = dropping_ ? dropMech_ : lastMech_; verb == "assign" && selected_.pilot && to && !ld->isVehicleUnit( to ) )
+		else if ( LogisticsMech* to = dropping_ ? dropMech_ : lastMech_; verb == "assign" && selected_.pilot )
 		{
+			if ( mc1 && name_ == "purchase" ) return;   // old imports: the shop roster is inspection only
+			if ( !to || ld->isVehicleUnit( to ) ) { note_ = "Pick a 'Mech first."; return; }
 			for ( LogisticsMech* m : ld->getInventory() )
 				if ( m->getPilot() == selected_.pilot ) m->setPilot( nullptr );
 			to->setPilot( selected_.pilot );   // the one who sat there stands in the list again
