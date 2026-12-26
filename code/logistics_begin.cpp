@@ -190,6 +190,7 @@ int _stdcall Logistics::beginMission(void*, int, void*[])
 						STOP(("Heidi's getComponentCount does not agree with count returned from getComponents"));
 					for (long i = 0; i < mechData.numComponents; i++)
 						mechData.components[i] = static_cast<unsigned char>(componentList[i]);
+					std::free(componentList);
 				}
 				MPlayer->sendMissionSetup(nullptr, 1, &mechData);
 			}
