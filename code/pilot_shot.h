@@ -9,4 +9,10 @@ inline constexpr int kSightPoint = -2;
 constexpr float remainingSquared(int hotspot, float x, float y, float z) {
 	return x*x + y*y + (hotspot == kSightPoint ? z*z : 0.0f);
 }
+
+// The change in squared range can exceed the remaining squared range even
+// two travel steps away. An aimed shot has a known stationary endpoint.
+constexpr bool reachedSightPoint(float remaining2, float step, bool arcing) {
+	return !arcing && remaining2 <= step * step;
+}
 }

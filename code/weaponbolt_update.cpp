@@ -223,7 +223,7 @@ long WeaponBolt::update (void)
 #endif
 			distanceToTarget = distance;
 			
-			if (lastDistanceMoved >= distance || (fixedPoint && !isArcing && distance <= velMag * velMag))
+			if (fixedPoint ? mc2::pilot::reachedSightPoint(distance, velMag, isArcing) : lastDistanceMoved >= distance)
 			{
 				if (target && target->isMover() && isMissileMaster() &&
 					static_cast<MoverPtr>(target)->interceptMissile()) {
