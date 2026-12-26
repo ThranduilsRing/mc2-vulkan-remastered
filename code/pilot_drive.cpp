@@ -17,8 +17,7 @@
 #include <unordered_map>
 
 #include "../mclib/bdactor.h"   // TreeAppearance: a tree's shape box for the chase eye's blockers
-#include "../mclib/camera_elevation.h"   // mc2cam::floorLift: the engine's camera floor lift, predicted for the chase view
-#include "../mclib/terrain_runtime.h"   // TerrainRuntime::sampleVisualHeight: the same floor the engine's camera clamp uses
+#include "../mclib/terrain_runtime.h"   // render-only guard for a cliff above the gameplay surface
 #include "gamecam.h"
 #include "render_view.h"
 #include "mover.h"
@@ -61,16 +60,12 @@ extern int g_pilotHiddenTreeCount;
 
 namespace mc2::pilot {
 static void logHuts();
+static std::vector<camera::Blocker> chaseBlockers(camera::Vec3 slot, float wupm, float armM);
 namespace {
 
-constexpr float kChaseEyeMeters = 12.0f;       // chase eye height above the ground at the focus
-constexpr float kChaseBackMeters = 30.0f;      // eye distance behind the mech
-constexpr float kChaseAheadMeters = 40.0f;     // focus point distance in front of the mech
 constexpr float kShoulderMeters = 7.0f;        // over-the-shoulder rig: eye and focus shifted this far to the mech's right, so the mech is out of the reticle
 // Mouse gains: Gates/pilot_mouse.h (the shipped constants x the PilotMouseSens option, pitch sign flipped by PilotInvertY).
 float clamp01(float v) { return v < -1.0f ? -1.0f : v > 1.0f ? 1.0f : v; }
-constexpr float kYawFollow = 0.12f;            // per-frame fraction of the yaw error the chase camera closes
-constexpr float kCockpitRange = 400.0f;         // world units from the cockpit eye to the camera focus; long, because the engine's terrain-floor clamp re-points the view at the focus from a lifted eye (a 12-unit range looked straight down)
 constexpr float kCockpitEyeHeightMeters = 6.5f; // rough head height; replaced by the "cockpit" node when it resolves
 
 struct Session {
@@ -94,8 +89,6 @@ struct Session {
 	long possessTick = 0;   // sim tick of the last possession: the full control hints show for its first seconds
 	bool prevToggleKey = false, prevViewKey = false;
 	long tick = 0;
-	float camYaw = 0.0f;
-	bool camValid = false;
 	// Stage 2: pilot-only heat (the MC2 sim has none that is not alpha-gated), the last aim result and the section of the shot in flight.
 	std::int32_t heatMilli = 0;
 	bool shutdown = false;
@@ -108,12 +101,11 @@ struct Session {
 	float pitchNorm = 0.0f;                     // aim pitch, -1..1 of the chassis limit
 	GameObjectPtr aimTarget = nullptr;          // what the reticle ray struck last tick (HUD bracket + range)
 	float aimMeters = 0.0f;
-	camera::Arm camArm;                          // last chase eye placement: distance from the slot, pulled in, still blocked (proof trace)
-	glm::vec3 camEye;                            // the placed chase eye (world units), for the proof trace
-	float liftSmooth = 0.0f;                    // chase camera rise over a jump (world units), eased
+	camera::Placement sight;                   // solved by the tick, consumed unchanged by trace and camera
+	bool insideBody = false;
 	float zoom = 1.0f;
 	int pendingWheel = 0;
-	float armEased = -1.0f;                     // the chase arm length as drawn (eased toward the swept one); <0 = restart from the swept one
+	float previousArm = -1.0f;
 	float torsoLimitDeg = 0.0f;
 	BattleMech* relMech = nullptr;   // the mech just handed back: its first ticks under AI are logged
 	int relTicks = 0;
@@ -292,15 +284,48 @@ glm::vec2 torsoHeading(const BattleMech* m) {
 	return {std::sin(r), -std::cos(r)};
 }
 
-// The first-person eye: the mech's "cockpit" node, else a rough head height above the legs.
-glm::vec3 cockpitEye(BattleMech* m) {
-	glm::vec3 e = m->getPosition();
-	e.z += kCockpitEyeHeightMeters * worldUnitsPerMeter;
-	if (m->getAppearance()) {
-		const glm::vec3 n = m->getAppearance()->getNodeNamePosition("cockpit");
-		if (std::isfinite(n.x) && std::isfinite(n.y) && std::isfinite(n.z) && glm::length(glm::vec2(n.x - e.x, n.y - e.y)) < 40.0f * worldUnitsPerMeter && n.z > e.z - 6.0f * worldUnitsPerMeter) e = n;
+glm::vec3 world(camera::Vec3 p) {
+	return glm::vec3(p.x, p.y, p.z) * worldUnitsPerMeter;
+}
+
+camera::Vec3 metres(glm::vec3 p) {
+	return {p.x / worldUnitsPerMeter, p.y / worldUnitsPerMeter, p.z / worldUnitsPerMeter};
+}
+
+// Never consult a presented pose, render LOD, visual terrain bake or frame clock here.
+camera::Placement placeSight(BattleMech* m) {
+	const glm::vec2 heading = torsoHeading(m);
+	const float yaw = glm::degrees(std::atan2(heading.x, -heading.y));
+	const camera::Vec3 foot = metres(m->getPosition());
+	auto* app = m->getAppearance();
+	if (app) app->settleSimPose();
+	const auto* pose = app && app->simPose->ready ? app->simPose.get() : nullptr;
+	const auto height = [](camera::Vec3 p) {
+		return std::max(Terrain::waterElevation, land->getTerrainElevation(world(p))) / worldUnitsPerMeter;
+	};
+	// Stock jumps keep the feet on the map and put the arc in the simulation skeleton.
+	// A chassis that already moved its root upward must not get the same rise twice.
+	camera::Vec3 head = foot;
+	head.z += kCockpitEyeHeightMeters;
+	if (pose) {
+		const camera::Vec3 node = metres(pose->cockpit);
+		if (camera::len(camera::sub(node, foot)) < 200 && node.z > foot.z + 0.5f) head = node;
 	}
-	return e;
+	if (g.view == View::Cockpit) {
+		head.z = std::max(head.z, height(head) + camera::kClearanceM);
+		return {camera::cockpitRig(head, yaw, g.state.aimPitchDeg), {}};
+	}
+	const bool jumping = app && (app->isInJump() || app->isJumpAirborne());
+	const float lift = jumping ? std::max(0.0f, head.z - foot.z - kCockpitEyeHeightMeters) : 0.0f;
+	// Mech3DAppearance fixes the model radius at initialization.
+	const float size = camera::sizeScale(app ? app->getRadius() / worldUnitsPerMeter : 0.0f);
+	const auto rig = camera::chaseRig(foot, yaw, g.state.aimPitchDeg, lift,
+		g.shoulder ? kShoulderMeters * g.shoulderSide : 0.0f, size, g.zoom);
+	const auto blockers = chaseBlockers(rig.slot, worldUnitsPerMeter, camera::len(camera::sub(rig.eye, rig.slot)));
+	auto result = camera::placeChase(rig, size, g.previousArm, blockers, height);
+	g.previousArm = result.arm.distance;
+	g.insideBody = result.arm.distance < camera::kMinEyeDistanceM * size;
+	return result;
 }
 
 // The gesture's full-stride speed (the appearance type's end velocity, scaled by the engine), or `fallback` when the type has none.
@@ -322,21 +347,9 @@ Aim traceAim(BattleMech* m, float maxMeters) {
 	Aim a;
 	const float wupm = worldUnitsPerMeter;
 	const glm::vec3 mp = m->getPosition();
-	const glm::vec2 h = torsoHeading(m);
-	const float ground = mp.z;
-	glm::vec3 eye(mp.x, mp.y, ground);
-	camera::Rig rig;
-	if (g.view == View::Chase) {   // the chase rig's eye for the torso heading (code/pilot_camera.h): the ray starts where the camera axis does
-		rig = camera::chaseRig({mp.x / wupm, mp.y / wupm, mp.z / wupm}, glm::degrees(std::atan2(h.x, -h.y)), g.state.aimPitchDeg, 0.0f, g.shoulder ? kShoulderMeters * g.shoulderSide : 0.0f);
-		eye = glm::vec3(rig.eye.x * wupm, rig.eye.y * wupm, rig.eye.z * wupm);
-	}
-	float pitch = -glm::atan(kChaseEyeMeters, kChaseBackMeters + kChaseAheadMeters) + glm::radians(g.state.aimPitchDeg);
-	if (g.view == View::Chase) pitch = -glm::radians(rig.pitchDeg);   // the chase view's own (clamped) pitch: the ray runs through the reticle
-	if (g.view == View::Cockpit) {
-		eye = cockpitEye(m);
-		pitch = glm::radians(g.state.aimPitchDeg);
-	}
-	const glm::vec3 dir(h.x * std::cos(pitch), h.y * std::cos(pitch), std::sin(pitch));
+	const glm::vec3 eye = world(g.sight.rig.eye);
+	const camera::Vec3 f = g.sight.rig.forward;
+	const glm::vec3 dir(f.x, f.y, f.z);
 	float tBest = maxMeters * wupm;
 	GameObjectPtr hit = nullptr;
 	glm::vec3 hitCenter(0.0f);
@@ -798,13 +811,13 @@ bool drawReadsLiveSim() {
 	s_snapTaken = true;
 	s_hudTick = g.tick;
 	s_hudMech = g.mech;
-	s_cockpitBodyMech = (enabled() && g.mech && g.view == View::Cockpit) ? g.mech : nullptr;
+	s_cockpitBodyMech = (enabled() && g.mech && (g.view == View::Cockpit || (g.view == View::Chase && g.insideBody))) ? g.mech : nullptr;
 	s_hudLive = hudReadsLiveSim(enabled(), g.mech != nullptr, releaseTracked(g.relMech != nullptr, g.relTicks));
 	return s_hudLive;
 }
 bool hudLatchedLive() { return hudAssertsQuiescent(enabled(), s_hudLive); }
 View view() { return g.view; }
-bool hidesOwnBody(const BattleMech* m) { return ownBodyHiddenFromSnapshot(s_snapTaken, s_cockpitBodyMech, m, !s_snapTaken && isPossessed(m) && possessing() && g.view == View::Cockpit); }   // render side (renderView): the snapshot, not g.mech / g.view
+bool hidesOwnBody(const BattleMech* m) { return ownBodyHiddenFromSnapshot(s_snapTaken, s_cockpitBodyMech, m, !s_snapTaken && isPossessed(m) && possessing() && (g.view == View::Cockpit || (g.view == View::Chase && g.insideBody))); }   // render side (renderView): the snapshot, not g.mech / g.view
 std::optional<CockpitLens> cockpitLens() {
 	if (!possessing() || g.view != View::Cockpit) return std::nullopt;
 	constexpr float nearCm = 10.0f;
@@ -1015,7 +1028,7 @@ void possess(BattleMech* m) {
 		if (it != g.savedHeat.end()) h = heatAfterAway(it->second, g.tick, cap - mc2::heat::dissipate(cap, cap, 20), cap);
 		g.heatMilli = h.heatMilli; g.shutdown = h.shutdown;
 	}
-	g.camValid = false; g.armEased = -1.0f;
+	g.previousArm = -1.0f;
 	{ const int pc = g.cur.camera ? g.cur.camera - 1 : std::clamp(mc2::options::current().pilotCamera, 0, 2); g.view = pc == 2 ? View::Cockpit : View::Chase; g.shoulder = pc == 1; g.shoulderSide = 1.0f; }   // the option picks the first view
 	logHuts();
 	logLanceOrders("possess", m);
@@ -1134,12 +1147,14 @@ void simTickBegin() {
 	if (g.cur.view) {
 		if (g.mech) if (g.view == View::Chase && g.shoulder) g.shoulder = false; else if (g.view == View::Tactical) { g.view = View::Chase; g.shoulder = true; } else if (g.view == View::Cockpit && ordersLocked()) { g.view = View::Chase; g.shoulder = true; } else g.view = (g.view == View::Chase) ? View::Cockpit : View::Tactical;
 		if (g.mech && g.view == View::Tactical) { g.recenter = true; g.recenterPos = g.mech->getPosition(); }
-		g.camValid = false; g.armEased = -1.0f;
+		g.previousArm = -1.0f;
 		mc2::fmt::print_out("[PILOT v1] tick={} event=view view={}\n", g.tick, g.view == View::Chase ? "chase" : g.view == View::Cockpit ? "cockpit" : "tactical");
 	}
 	if (g.mech && g.view != View::Tactical) {
 		g.mech->setDrawBars(false); g.mech->setDrawBrackets(false); g.mech->setDrawText(false);   // the HUD replaces the tactical selection bar and brackets
-		const Aim aim = traceAim(g.mech, 1500.0f);
+		if (g.cur.wops & kOpShoulderSwap) g.shoulderSide = -g.shoulderSide;
+		g.sight = placeSight(g.mech);
+		const Aim aim = traceAim(g.mech, std::max(1500.0f, longestRangeM(g.mech, false) + 150.0f));
 		g.aimValid = aim.valid; g.aimPoint = aim.point; g.aimTarget = aim.target; g.aimMeters = aim.meters;
 		if (g.tick % 25 == 0) {
 				float nearest = -1.0f; int enemies = 0;
@@ -1153,7 +1168,6 @@ void simTickBegin() {
 				mc2::fmt::print_out("[PILOT v1] aim valid={} target={} dist={:.0f}m frac={:.2f} pitch={:.1f} enemies={} nearest={:.0f}m\n", aim.valid, aim.target ? aim.target->getPartId() : 0, aim.meters, aim.heightFrac, g.state.aimPitchDeg, enemies, nearest);
 			}
 		applyOps(g.groups, g.cur.wops);
-		if (g.cur.wops & kOpShoulderSwap) g.shoulderSide = -g.shoulderSide;
 		if (const LanceOrder lo = lanceOrderOf(g.cur.wops); lo != LanceOrder::None) {
 			g.lanceMode = lo;
 			issueLanceOrder(lo, aim, false);
@@ -1431,16 +1445,6 @@ DriveOut driveStep(float turnRate, float torsoLimit, float torsoRate, float tors
 	return {send, o.throttlePct, o.rotate, o.rotateTorso};
 }
 
-// ---- chase eye placement (updateCamera's helpers; the decisions themselves are code/pilot_camera.h) ----
-// The terrain floor height under an eye (world units): the highest visual terrain within 32 units of it, the engine's own samples for
-// its camera floor clamp (mclib/camera_matrix.cpp setCameraOrigin).
-static float chaseEyeFloor(float x, float y, float z) {
-	float highest = Terrain::waterElevation;
-	for (int dy = -32; dy <= 32; dy += 32)
-		for (int dx = -32; dx <= 32; dx += 32) highest = std::max(highest, TerrainRuntime::sampleVisualHeight(glm::vec3(x + static_cast<float>(dx), y + static_cast<float>(dy), z)));
-	return highest;
-}
-
 // A tree's height and crown radius in metres from its shape's box (shape space: y up, the foot at the origin); both 0 when there is no box.
 static void treeBoundsM(TerrainObject* o, float& top, float& radius) {
 	top = radius = 0.0f;
@@ -1454,55 +1458,29 @@ static void treeBoundsM(TerrainObject* o, float& top, float& radius) {
 	top /= worldUnitsPerMeter; radius /= worldUnitsPerMeter;   // the shape box is in world units
 }
 
-// What the chase eye must not enter within reach of the anchor (metres): a building as an upright cylinder of its extent up to its top
-// (else a sphere, like the aim ray's model in traceAim), a tree as its trunk, the leafy top of its crown and the crown's inner part.
-// The trees met are logged once per new place (proof rows).
-static std::vector<camera::Blocker> chaseBlockers(camera::Vec3 anchor, float wupm, float armM, BattleMech* self) {
+// Static blockers use mission geometry. Movable obstructions are hidden for the draw
+// instead of repeatedly collapsing and releasing the arm as the lance crosses it.
+static std::vector<camera::Blocker> chaseBlockers(camera::Vec3 slot, float wupm, float armM) {
 	std::vector<camera::Blocker> bs;
-	const float reach = armM + 2.0f * kMechSphereMeters;
-	static camera::Vec3 s_loggedAt{1.0e9f, 0.0f, 0.0f};
-	const bool log = std::fabs(anchor.x - s_loggedAt.x) > 30.0f || std::fabs(anchor.y - s_loggedAt.y) > 30.0f;
-	auto inReach = [&](const glm::vec3& p, float rM) {
-		const float dx = p.x / wupm - anchor.x, dy = p.y / wupm - anchor.y;
-		return dx * dx + dy * dy < (reach + rM) * (reach + rM);
+	auto consider = [&](GameObjectPtr o) {
+		if (!o || o->isDestroyed() || !o->getExists()) return;
+		const auto p = metres(o->getPosition());
+		const float radius = std::clamp(o->getExtentRadius() / wupm, 2.0f, 60.0f);
+		const float reach = armM + radius + camera::kEyeMarginM;
+		const float dx = p.x - slot.x, dy = p.y - slot.y;
+		if (dx * dx + dy * dy > reach * reach) return;
+		if (o->getObjectClass() == TREE || o->getObjectClass() == TREEBUILDING) {
+			// Only the trunk is solid. Crown geometry and visibility belong to updateFoliageFade.
+			bs.push_back({p, 1.0f, std::max(8.0f, 2 * radius)});
+			return;
+		}
+		const StructVolume v = structureVolume(o);
+		if (v.cylinder) bs.push_back({p, v.r / wupm, v.h / wupm});
+		else bs.push_back({{p.x, p.y, v.centre[2] / wupm}, v.r / wupm, 0});
 	};
-	auto structure = [&](GameObjectPtr o) {
-		if (!o || o->isDestroyed()) return;
-		const glm::vec3 p = o->getPosition();
-		const float r = std::clamp(o->getExtentRadius(), 2.0f * wupm, 60.0f * wupm) / wupm;
-		if (!inReach(p, r)) return;
-		auto* ba = dynamic_cast<BldgAppearance*>(o->getAppearance());
-		const float top = ba ? (ba->getTopZ() - p.z) / wupm : 0.0f;
-		if (top > 1.0f) bs.push_back({{p.x / wupm, p.y / wupm, p.z / wupm}, r, top});
-		else bs.push_back({{p.x / wupm, p.y / wupm, p.z / wupm + r * 0.5f}, r, 0.0f});
-	};
-	for (long i = 0, n = ObjectManager->getNumBuildings(); i < n; ++i) structure(ObjectManager->getBuilding(i));
-	for (long i = 0, n = ObjectManager->getNumTurrets(); i < n; ++i) structure(ObjectManager->getTurret(i));
-	for (long i = 0, n = ObjectManager->getNumTerrainObjects(); i < n; ++i) {
-		TerrainObject* o = ObjectManager->getTerrainObject(i);
-		if (!o || o->isDestroyed()) continue;
-		const glm::vec3 p = o->getPosition();
-		const ObjectClass cls = o->getObjectClass();
-		float top = 0.0f, radius = 0.0f;
-		if (cls == TREE || cls == TREEBUILDING) treeBoundsM(o, top, radius);
-		if (top <= 0.0f || radius <= 0.0f) { structure(o); continue; }
-		if (!inReach(p, radius)) continue;
-		// Only the trunk is solid. The crown is not a wall the arm stops at (that dragged the eye in to the mech at every canopy and put it
-		// inside a big mech): updateFoliageFade hides the crowns near the eye instead.
-		const float x = p.x / wupm, y = p.y / wupm, z = p.z / wupm, leafy = std::clamp(0.5f * radius, 2.5f, 0.4f * top);
-		bs.push_back({{x, y, z}, 1.0f, top - leafy});                                                 // trunk
-		if (log) mc2::fmt::print_out("[PILOTCAM v1] tree name={} pos={:.1f},{:.1f} class={} extent={:.1f}m top={:.1f}m radius={:.1f}m\n", o->getName() ? o->getName() : "?", p.x, p.y, static_cast<int>(cls), o->getExtentRadius() / wupm, top, radius);
-	}
-	// Other mechs are solid too: a sphere about the model's own bounding radius, so the eye never ends up inside a pack of mechs.
-	for (long i = 0, n = ObjectManager->numMechs; i < n; ++i) {
-		BattleMech* m = ObjectManager->getMech(i);
-		if (!m || m == self) continue;
-		const glm::vec3 p = m->getPosition();
-		const float rM = m->getAppearance() ? std::max(m->getAppearance()->getRadius(), kMechSphereMeters * wupm) / wupm : kMechSphereMeters;
-		if (!inReach(p, rM)) continue;
-		bs.push_back({{p.x / wupm, p.y / wupm, p.z / wupm + 0.5f * rM}, 0.6f * rM, 0.0f});
-	}
-	if (log) s_loggedAt = anchor;
+	for (long i = 0, n = ObjectManager->getNumBuildings(); i < n; ++i) consider(ObjectManager->getBuilding(i));
+	for (long i = 0, n = ObjectManager->getNumTurrets(); i < n; ++i) consider(ObjectManager->getTurret(i));
+	for (long i = 0, n = ObjectManager->getNumTerrainObjects(); i < n; ++i) consider(ObjectManager->getTerrainObject(i));
 	return bs;
 }
 
@@ -1562,6 +1540,7 @@ void updateCamera(GameCamera& cam) {
 		else if (!want && s_widened) { Camera::MIN_PERSPECTIVE = s_stockMinPersp; s_widened = false; }
 	}
 	const bool tacticalView = !g.mech || g.view == View::Tactical;
+	cam.setPilotEyePlaced(!tacticalView);
 	if (tacticalView) {
 		if (g.recenter) {   // back over the mech that was driven, with the tactical camera height, angle and zoom from before F8
 			cam.setPosition(g.recenterPos, false);
@@ -1577,112 +1556,30 @@ void updateCamera(GameCamera& cam) {
 	}
 	if (!s_tacticalCam.valid) s_tacticalCam = {true, cam.getCameraAltitude(), cam.getCameraAltitudeDesired(), cam.getProjectionAngle(), cam.getCameraRotation()};
 	const float wupm = worldUnitsPerMeter;
-	// The engine's perspective camera sits `range` (cameraAltitude) from its focus point along the
-	// view axis, `projectionAngle` below horizontal; the focus height is the terrain at the focus xy.
-	// So the chase rig is solved for the eye: kChaseBack behind the mech, kChaseEye high, looking at a
-	// ground point kChaseAhead in front of the mech (a shallow pitch, the mech low in the frame).
-	glm::vec3 mp = g.mech->getPosition();
-	float legsRot = g.mech->getRotation();
-	auto* oa = static_cast<const ObjectAppearance*>(g.mech->getAppearance());
-	const mc2::sim::UnitAnimState* drawn = oa ? &oa->presentedAnimation() : nullptr;   // what the mech was drawn as last frame (tick-interpolated): legs rotation, torso twist, gesture frame
-	{   // diag: the camera anchors on the drawn pose; a drawn position that parts from the sim's is the "camera does not follow" signature
-		static long s_diagFrame = 0;
-		const glm::vec3 sp = g.mech->getPosition();
-		if (oa && ++s_diagFrame % 15 == 0)
-			mc2::fmt::print_out("[PILOTCAM v1] anchor sim={:.1f},{:.1f} drawn={:.1f},{:.1f} app={}\n", sp.x / worldUnitsPerMeter, sp.y / worldUnitsPerMeter, oa->position.x / worldUnitsPerMeter, oa->position.y / worldUnitsPerMeter, g.mech->getAppearance() ? typeid(*g.mech->getAppearance()).name() : "none");
+	// The tick already placed the eye. No second yaw chase, lift or eased arm can
+	// separate the drawn centre from the point tested by traceAim.
+	const auto& view = g.sight.rig;
+	glm::vec3 eye = world(view.eye);
+	glm::vec3 focus = world(view.focus);
+	float pitch = view.pitchDeg;
+	// A baked cliff can stand above the gameplay surface. This last presentation-only
+	// correction looks at the same impact, never feeding the visual mesh to the tick.
+	const float floor = TerrainRuntime::sampleVisibleGroundHeight(eye) + 0.5f * wupm;
+	if (floor > eye.z) {
+		eye.z = floor;
+		const glm::vec3 toHit = g.aimPoint - eye;
+		pitch = std::min(g.view == View::Chase ? camera::kPitchMaxDeg : 65.0f,
+			glm::degrees(std::atan2(-toHit.z, glm::length(glm::vec2(toHit)))));
+		focus = world(camera::cockpitRig(metres(eye), view.yawDeg, -pitch).focus);
 	}
-	if (oa) { mp = oa->position; legsRot = oa->rotation; }   // the pose the mech was drawn at last frame (tick-interpolated), not the latest tick's: at a frame rate above the tick rate the latter steps
-	glm::vec3 fv(0.0f, -1.0f, 0.0f);
-	Rotate(fv, -legsRot);   // legs heading in world xy, as GameObject::getRotationVector
-	const float legsYaw = glm::degrees(std::atan2(fv.x, -fv.y));
-	const float target = legsYaw + (drawn ? drawn->torsoRotation : g.mech->torsoRotation);   // the torso heading AS DRAWN: the tick's own twist against the blended legs sawtoothed by the leg turn every tick of a pivot; measured with projectZ: azimuth L looks along the legs heading L; the camera follows the torso heading
-	if (!g.camValid) { g.camYaw = target; g.camValid = true; }
-	g.camYaw = mc2::pilot::followYaw(g.camYaw, target, g.view == View::Cockpit ? 1.0f : kYawFollow);   // the old fmod(x + 540) returned a delta outside +-180 once the yaw had drifted 540 deg past a wrap   // the cockpit looks exactly where the torso points
-	const float yawRad = glm::radians(g.camYaw);
-	const glm::vec2 look(std::sin(yawRad), -std::cos(yawRad));   // world heading the camera looks along
-	glm::vec3 rot;   // x projection angle, y azimuth, z range to focus (the setRotation contract)
-	glm::vec3 focus = mp;
-	float pinZ = 0.0f;
-	bool pin = false;
-	if (g.view == View::Chase) {
-		// A jumping mech climbs out of the frame, so the rig rises with it. The stock jump keeps the mech's position at ground level and flies the arc
-		// in the animation (root node height), so the lift is read from the cockpit node above its standing height, only while the jump plays.
-		float liftTarget = std::max(0.0f, mp.z - land->getTerrainElevation(mp));
-		if (auto* ap = g.mech->getAppearance(); ap && (ap->isInJump() || ap->isJumpAirborne())) {
-			const glm::vec3 n = ap->getNodeNamePosition("cockpit");
-			if (std::isfinite(n.z)) liftTarget = std::max(liftTarget, n.z - (land->getTerrainElevation(mp) + kCockpitEyeHeightMeters * wupm));
-		}
-		g.liftSmooth += 0.8f * (liftTarget - g.liftSmooth);   // follows the arc closely: any lag shows as the mech sliding up the frame
-		// The rig orbits the mech (whole rig, focus included, rises by the lift: the mech keeps its walking screen position through a jump)
-		// and its pitch stays in the pilot range. Then the spring arm slides the eye along the slot-to-eye line: pulled in toward the mech
-		// while a building or a tree stands between, never nearer than the minimum distance (no near-plane clipping through the mech).
-		// A bigger mech is framed like a stock medium: the whole rig (arm, framing height, shoulder) scales with the model's bounding radius.
-		const float radiusM = g.mech->getAppearance() ? g.mech->getAppearance()->getRadius() / wupm : 0.0f;
-		const float size = camera::sizeScale(radiusM) * g.zoom;
-		const camera::Rig rig = camera::chaseRig({mp.x / wupm, mp.y / wupm, mp.z / wupm}, g.camYaw, g.state.aimPitchDeg, std::max(0.0f, g.liftSmooth) / wupm, g.shoulder ? kShoulderMeters * g.shoulderSide : 0.0f, size);
-		const std::vector<camera::Blocker> blockers = chaseBlockers(rig.slot, wupm, camera::kArmLengthM * size, g.mech);
-		const camera::Vec3 toEye = camera::sub(rig.eye, rig.slot);
-		const float nominal = camera::len(toEye);
-		g.camArm = camera::springArm(rig.slot, camera::mul(toEye, 1.0f / nominal), nominal, camera::kMinEyeDistanceM * std::max(size, 1.0f), camera::kEyeMarginM, blockers);
-		{   // eased: closes fast when something comes between, opens slowly once it clears (no snapping through a forest or a crowd)
-			g.armEased = g.armEased < 0.0f ? g.camArm.distance : camera::easeArm(g.armEased, g.camArm.distance);
-			g.camArm.distance = std::min(g.armEased, nominal);
-			static float s_loggedRadius = -1.0f;
-			if (std::fabs(radiusM - s_loggedRadius) > 0.01f) { s_loggedRadius = radiusM; mc2::fmt::print_out("[PILOTCAM v1] size radius={:.2f}m scale={:.2f} zoom={:.2f} arm={:.1f}m\n", radiusM, camera::sizeScale(radiusM), g.zoom, nominal); }
-		}
-		{   // proof trace: the blockers the arm meets here and where the line enters them, once per new place
-			static camera::Vec3 s_loggedSlot{1.0e9f, 0.0f, 0.0f};
-			if (std::fabs(rig.slot.x - s_loggedSlot.x) > 30.0f || std::fabs(rig.slot.y - s_loggedSlot.y) > 30.0f) {
-				s_loggedSlot = rig.slot;
-				const camera::Vec3 u = camera::mul(toEye, 1.0f / nominal);
-				for (const camera::Blocker& b : blockers)
-					mc2::fmt::print_out("[PILOTCAM v1] blocker c={:.1f},{:.1f},{:.1f} r={:.1f} h={:.1f} entry={:.1f}\n", b.c.x, b.c.y, b.c.z, b.r, b.h, camera::entryDistance(rig.slot, u, b));
-			}
-		}
-		// The engine lifts an eye near its terrain floor (the highest terrain within 32 units plus AltitudeMinimum, eased in a 32-unit band;
-		// mclib/camera_matrix.cpp setCameraOrigin) and re-aims at the focus. The same lift is applied here and the view turned by the angle
-		// the mech's slot dropped, so the mech keeps its place; the focus sits on that view axis, so the engine's re-aim changes nothing.
-		const camera::Rig placed = camera::withArm(rig, g.camArm.distance);
-		const glm::vec3 eye(placed.eye.x * wupm, placed.eye.y * wupm, placed.eye.z * wupm);
-		const float floorLift = mc2cam::floorLift(eye.z - chaseEyeFloor(eye.x, eye.y, eye.z) - std::max(Camera::AltitudeMinimum, 10.0f), 32.0f);
-		const camera::Rig view = camera::liftedRig(rig, g.camArm.distance, floorLift / wupm);
-		g.camEye = glm::vec3(view.eye.x * wupm, view.eye.y * wupm, view.eye.z * wupm);
-		focus = glm::vec3(view.focus.x * wupm, view.focus.y * wupm, view.focus.z * wupm);
-		pinZ = focus.z;
-		pin = true;
-		rot.x = view.pitchDeg;
-		rot.z = camera::kFocusAheadM * wupm;
-	} else {
-		// First person: the eye is the cockpit node; the focus sits kCockpitRange in front of it along the view axis.
-		const glm::vec3 e = cockpitEye(g.mech);
-		const float p = glm::radians(g.state.aimPitchDeg);
-		rot.x = -g.state.aimPitchDeg;
-		rot.z = kCockpitRange;
-		focus.x = e.x + look.x * kCockpitRange * std::cos(p);
-		focus.y = e.y + look.y * kCockpitRange * std::cos(p);
-		pinZ = e.z + kCockpitRange * std::sin(p);
-		pin = true;
-	}
-	rot.y = g.camYaw;
-	// Camera::setPosition clamps the focus to the map's visible square: near the map edge (or a mech walking past it) that froze the whole rig while the
-	// mech walked on ("the camera just stayed"). The pilot rig follows the mech wherever it goes, so it sets the focus unclamped.
 	cam.setPositionUnclamped(focus);
-	if (pin) cam.overrideFocusZ(pinZ);
-	cam.setRotation(rot);
-	{
-		const glm::vec3 eyeW = g.view == View::Chase ? g.camEye : cockpitEye(g.mech);
-		const camera::Vec3 eyeM{eyeW.x / wupm, eyeW.y / wupm, eyeW.z / wupm};
-		const camera::Vec3 mechM{mp.x / wupm, mp.y / wupm, mp.z / wupm + 6.0f};
-		updateFoliageFade(true, eyeM, g.view == View::Chase ? mechM : eyeM, wupm);
-	}
+	cam.overrideFocusZ(focus.z);
+	cam.setRotation(glm::vec3(pitch, view.yawDeg, camera::kFocusAheadM * wupm));
+	updateFoliageFade(true, metres(eye), g.view == View::Chase ? view.slot : metres(eye), wupm);
 	cam.freezeScriptedCameraForCapture();
-	{   // per-frame camera trace for the smoothness proof; pose fields: the tick's own heading/twist against the presented (drawn) ones
-		static long s_frame = 0;
-		const mc2::sim::UnitAnimState& sim = *g.mech->getAppearance()->simulationAnimation();
-		mc2::fmt::print_out("[PILOTCAM v1] f={} tick={} turn={:.0f} goal={} clip={} rot_sim={:.3f} rot_drawn={:.3f} torso_sim={:.3f} torso_drawn={:.3f} aim_sim={:.3f} aim_drawn={:.3f} cf_sim={:.2f} cf_drawn={:.2f} rev={} cam={:.3f} focus={:.4f},{:.4f},{:.4f} rot={:.4f},{:.4f},{:.4f} mech={:.4f},{:.4f} z_drawn={:.4f} z_sim={:.4f} z_eye={:.4f} lift={:.4f} jump={} eye={:.1f},{:.1f},{:.1f} arm={:.1f}{}{}\n", ++s_frame, g.tick, g.cur.held.turn, g.lastGesture, static_cast<long>(sim.currentGestureId),
-			g.mech->getRotation(), legsRot, g.mech->torsoRotation, drawn ? drawn->torsoRotation : 0.0f, legsYaw + g.mech->torsoRotation, legsYaw + (drawn ? drawn->torsoRotation : 0.0f), sim.currentFrame, drawn ? drawn->currentFrame : 0.0f, sim.inReverse ? 1 : 0, g.camYaw,
-			focus.x, focus.y, focus.z, rot.x, rot.y, rot.z, mp.x, mp.y, mp.z, g.mech->getPosition().z, cockpitEye(g.mech).z, g.liftSmooth, (g.mech->getAppearance() && g.mech->getAppearance()->isInJump()) ? 1 : 0, g.camEye.x, g.camEye.y, g.camEye.z, g.view == View::Chase ? g.camArm.distance : 0.0f, (g.view == View::Chase && g.camArm.pulled) ? " pull" : "", (g.view == View::Chase && g.camArm.blocked) ? " blocked" : "");
-	}
+	mc2::fmt::print_out("[PILOTCAM v1] tick={} cam={:.3f} pitch={:.3f} eye={:.1f},{:.1f},{:.1f} arm={:.1f}{}{}\n",
+		g.tick, view.yawDeg, pitch, eye.x, eye.y, eye.z, g.sight.arm.distance,
+		g.sight.arm.pulled ? " pull" : "", g.sight.arm.blocked ? " blocked" : "");
 }
 
 // Screen-space pilot HUD (ImGui foreground list): reticle with a cannot-bear state, target bracket + range, speed/throttle, heat, armour.
