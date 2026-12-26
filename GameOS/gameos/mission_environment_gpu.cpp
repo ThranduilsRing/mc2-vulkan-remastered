@@ -54,6 +54,7 @@ void fillGpu(const RenderCore::MissionEnvironment& env, float sceneLightScale, E
         out.sunRelight[c] = l.sunRelight[c];
     }
     out.sunDirLive[3] = l.sunZ;
+    { static int n = 0; if (n++ == 3) { std::printf("[LAB_ENV] sun=%.4f %.4f %.4f amb=%.4f %.4f %.4f hemi=%.4f %.4f %.4f sceneLight=%.3f dir=%.4f %.4f %.4f\n", (double)live.sun[0] / 255.0, (double)live.sun[1] / 255.0, (double)live.sun[2] / 255.0, (double)live.amb[0] / 255.0, (double)live.amb[1] / 255.0, (double)live.amb[2] / 255.0, (double)out.hemiSky[0], (double)out.hemiSky[1], (double)out.hemiSky[2], (double)sceneLightScale, (double)l.effectiveDirection[0], (double)l.effectiveDirection[1], (double)l.effectiveDirection[2]); std::fflush(stdout); } }
     out.sunAuthFromLive[0][3] = l.authoredValid ? 1.0f : 0.0f;
     for (int c = 0; c < 3; ++c) {
         out.sunLive[c] = live.sun[c] / 255.0f;
