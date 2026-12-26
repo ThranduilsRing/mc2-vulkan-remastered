@@ -11,6 +11,7 @@ LoadScreen.cpp			: Implementation of the LoadScreen component.
 
 #include "Platform/LegacyMouse.hpp"
 #include"loadscreen.h"
+#include "campaign_shell.h"
 #include <cmath>
 #include"aanimobject.h"
 #include"tgainfo.h"
@@ -158,6 +159,9 @@ static bool renderMenuFontText( aText& label, int boxX, int boxY, int boxWidth, 
 	return true;
 }
 static LoadScreen* s_loadingScreen = nullptr;
+// The wrapper still owns the resolution switch, progress callbacks and ready latch.
+// A campaign can replace just the painted frame, including synchronous presents.
+static std::unique_ptr<LogisticsScreen> s_loadingPage;
 static bool s_captureClosedDoors = false;
 
 std::unique_ptr<LoadScreen> LoadScreenWrapper::enterScreen = nullptr;
@@ -193,6 +197,7 @@ LoadScreenWrapper::LoadScreenWrapper()
 
 LoadScreenWrapper::~LoadScreenWrapper()
 {
+	s_loadingPage.reset();
 	if ( enterScreen )
 		enterScreen.reset();
 	if ( exitScreen )
@@ -378,6 +383,8 @@ void LoadScreenWrapper::begin()
 	graphics::set_loading_draw(nullptr);
 	bFirstTime = true;
 
+	s_loadingPage = mc2::shell::open( "loading" );
+	if ( s_loadingPage ) s_loadingPage->begin();
 	enterScreen->begin();
 	// Track the load while ordinary frames animate the doors closed.
 	graphics::begin_loading_events();
@@ -645,6 +652,11 @@ void LoadScreen::update()
 
 void LoadScreen::render( int x, int y )
 {
+	if ( s_loadingPage && ( this == LoadScreenWrapper::enterScreen.get() || this == LoadScreenWrapper::exitScreen.get() ) )
+	{
+		s_loadingPage->render( 0, 0 );
+		return;
+	}
 	//ignoring animation information...
 	// The label is redrawn below in the menu font: stand down the legacy pass's own copy of its block.
 	aText* duplicate = nullptr;

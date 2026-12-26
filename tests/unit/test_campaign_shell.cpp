@@ -196,3 +196,29 @@ TEST_CASE( "campaign lab: never pool small banks, prefer typed slots, preserve a
 	CHECK( banks[1].used == 1 );
 	CHECK( banks[2].used == 5 );
 }
+
+TEST_CASE( "campaign result: settlement without free recovery, a reachable exit and all font sizes" )
+{
+	using namespace mc2::shell;
+	FakeFile f;
+	f.blocks["Shell"] = { { "Salvage", "1" }, { "Recover", "0" } };
+	f.blocks["Item0"] = { { "Type", "button" }, { "Action", "retry;next" }, { "W", "135" }, { "H", "23" } };
+	Page page;
+	std::string why;
+	REQUIRE( readPage( f, page, why ) );
+	CHECK( page.salvage );
+	CHECK_FALSE( page.recover );
+	CHECK( hasWayOut( page, true ) );
+	for ( int i = 0; i < 18; ++i )
+		f.blocks["Letters" + std::to_string( i )] = { { "Name", "plain" }, { "Cell", "72" }, { "Height", std::to_string( 10 + i * 3 ) }, { "Art", "font.png" } };
+	page.letters = readLetters( f );
+	REQUIRE( page.letters.size() == 18 );
+	CHECK( page.face( 60, "plain" )->height == 61 );
+	for ( int k : { 1, 2 } )
+	{
+		const auto fit = fitPage( 800, 600, 1920.f * k, 1080.f * k );
+		CHECK( fit.ox == doctest::Approx( 240 * k ) );
+		CHECK( fit.oy == doctest::Approx( 0 ) );
+		CHECK( fit.at( 646, 552, 135, 23 ).has( 1520.f * k, 1015.f * k ) );
+	}
+}

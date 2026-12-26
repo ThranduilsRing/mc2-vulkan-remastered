@@ -12,6 +12,8 @@
 //----------------------------------------------------------------------------------
 
 #include "logistics_internal.h"
+#include "campaign_shell.h"
+#include "logisticsmissioninfo.h"
 #include "mc2fmt.h"
 #include "gos_smoke.h"
 #include "Gates/gate_cold.h"
@@ -485,7 +487,9 @@ long Logistics::update (void)
 		{
 			// 1196: after a lost mission (or an abort) of a mod's campaign, Try again or Go on. Asked before end(): the autosave end() writes
 			// must hold the skip. Never without a person at the PC; a scripted soak run counts as one.
-			if ( lastMissionResult == mis_PLAYER_LOST_BIG && !justStartMission && !MPlayer && LogisticsOKDialog::instance() &&
+			const auto choice = mc2::shell::lossChoice( missionResults->pageBehind.get() );
+			bool advance = choice == mc2::shell::LossChoice::Skip;
+			if ( choice == mc2::shell::LossChoice::Ask && lastMissionResult == mis_PLAYER_LOST_BIG && !justStartMission && !MPlayer && LogisticsOKDialog::instance() &&
 				 ( !gos_NoUserPresentRequested() || mc2::gate::get<"MC2_SOAK_SCRIPTED_RESULTS">() ) &&
 				 LogisticsData::instance->maySkipLostMission() )
 			{
@@ -502,11 +506,12 @@ long Logistics::update (void)
 				if ( !ask->isDone() )
 					return logisticsState;	// the question stays over the results until it is answered
 				skipAskOpen = false;
-				if ( ask->getStatus() == LogisticsScreen::YES && LogisticsData::instance->skipLostMission() )
-				{
-					lastMissionResult = mis_PLAYER_DRAW;	// not a loss any more: the branch below shows the next group's film, then the logistics of the next mission
-					missionResults->afterWin = true;		// 1189: the autosave of a win's name, not <name>_retry
-				}
+				advance = ask->getStatus() == LogisticsScreen::YES;
+			}
+			if ( advance && lastMissionResult == mis_PLAYER_LOST_BIG && LogisticsData::instance->skipLostMission() )
+			{
+				lastMissionResult = mis_PLAYER_DRAW;
+				missionResults->afterWin = true;   // autosave advances without paying a victory
 			}
 			missionResults->end();
 			if ( !justStartMission && !MPlayer )

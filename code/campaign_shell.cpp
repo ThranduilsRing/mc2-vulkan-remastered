@@ -324,6 +324,7 @@ public:
 	// Defined first: clang (Linux, macOS) refuses a deduced return type that is used by an earlier member.
 	auto look( const Row* row = nullptr ) { return [this, row]( std::string_view key ) { return value( key, row ); }; }
 	Screen( std::string name, Page page, bool lost ) : name_( std::move( name ) ), page_( std::move( page ) ), home_( page_ ), lost_( lost ) {}
+	LossChoice choice = LossChoice::Ask;
 	bool settles() const { return page_.salvage; }
 	static void forgetFilm() { seenFilm_.clear(); }   // a new campaign shows its operation film again
 
@@ -331,6 +332,7 @@ public:
 	{
 		status = RUNNING;
 		lab_ = {};
+		if ( name_ == "loading" ) return;   // display only, no mission selection, audio or input
 		page_ = home_;
 		overlay_ = false;
 		confirm_.clear();
@@ -716,7 +718,7 @@ private:
 		auto* ld = LogisticsData::instance;
 		for ( const Row& r : rows( "flown" ) )
 			if ( r.pilot && !r.pilot->isDead() ) (void)r.pilot->promotePilot();
-		if ( ld->skipSalvageScreen() || !ObjectManager ) return;
+		if ( !page_.recover || ld->skipSalvageScreen() || !ObjectManager ) return;
 		for ( int i = 0; i < ObjectManager->numMechs; ++i )
 		{
 			BattleMech* m = ObjectManager->getMech( i );
@@ -759,8 +761,10 @@ private:
 			return whole( sum );
 		}
 		if ( key == "limit" ) return std::to_string( ld->getMaxDropWeight() );
-		if ( key == "mission" ) return name_ == "result" ? ld->getLastMission() : ld->getCurrentMission();
-		if ( key == "missionname" ) return name_ == "result" ? ld->getMissionFriendlyName( ld->getLastMission().c_str() ) : ld->getCurrentMissionFriendlyName();
+		if ( key == "canskip" ) return lost_ && ld->maySkipLostMission() ? "1" : "";
+		if ( key == "places" ) return std::to_string( ld->getPlaces() );
+		if ( key == "mission" ) return name_ == "result" && !lost_ ? ld->getLastMission() : ld->getCurrentMission();
+		if ( key == "missionname" ) return name_ == "result" && !lost_ ? ld->getMissionFriendlyName( ld->getLastMission().c_str() ) : ld->getCurrentMissionFriendlyName();
 		if ( key == "description" ) return ld->getCurrentMissionDescription();
 		if ( key == "clock" )
 		{
@@ -1144,6 +1148,8 @@ private:
 		confirm_.clear();
 		soundSystem->playDigitalSample( LOG_SELECT );
 		if ( verb == "go" && arg != "loadout" ) go( arg );   // our 'Mech lab opens only for a picked 'Mech, by refit
+		else if ( verb == "retry" && lost_ ) choice = LossChoice::Retry;
+		else if ( verb == "skip" && lost_ ) choice = ld->maySkipLostMission() ? LossChoice::Skip : LossChoice::Retry;
 		else if ( verb == "next" && name_ == "result" ) status = NEXT;
 		else if ( verb == "mainmenu" )
 		{
@@ -1288,6 +1294,7 @@ private:
 		{
 			if ( !selected_.mech ) note_ = "Select a unit you own.";
 			else if ( selected_.mech->getForceGroup() ) note_ = "Remove this unit from its group first.";
+			else if ( ld->campaignInfo().linear().packageLab && ld->getInventory().size() <= 1 ) note_ = "Keep at least one unit.";
 			else if ( ld->sellMech( selected_.mech ) ) { selected_ = {}; lastMech_ = nullptr; }
 		}
 		else if ( verb == "deploy" && selected_.mech && !selected_.mech->getForceGroup() )
@@ -1789,7 +1796,7 @@ std::optional<Page> readWhole( std::string_view name )
 			mc2::fmt::print_err( "[CAMPAIGN_SHELL] {} is not used: no picture {}\n", path, art );
 			return std::nullopt;
 		}
-	if ( !hasWayOut( page, name == "result" ) )
+	if ( name != "loading" && !hasWayOut( page, name == "result" ) )
 	{
 		mc2::fmt::print_err( "[CAMPAIGN_SHELL] {} is not used: no button leaves the page\n", path );
 		return std::nullopt;
@@ -1822,6 +1829,7 @@ std::unique_ptr<LogisticsScreen> open( std::string_view name, bool lost )
 	return std::make_unique<Screen>( std::string( name ), std::move( *page ), lost );
 }
 
+LossChoice lossChoice( const LogisticsScreen* page ) { return page ? static_cast<const Screen*>( page )->choice : LossChoice::Ask; }
 bool settles( const LogisticsScreen* page ) { return page && static_cast<const Screen*>( page )->settles(); }
 
 void grantStart()

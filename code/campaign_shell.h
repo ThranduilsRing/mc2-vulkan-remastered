@@ -94,6 +94,7 @@ inline std::string_view dropAction( std::string_view rules, std::string_view fro
 struct Page
 {
 	long width = 640, height = 480, music = -1;
+	bool recover = true;                   // allow automatic salvage when this page settles
 	bool workshop = false;                 // one page-local equipment transaction
 	bool salvage = false;                   // result: the page settles the mission itself, our salvage and pilot pages stay away
 	std::string background, skip, include, font = "roboto", escape = "mainmenu";
@@ -252,6 +253,7 @@ template <class File> bool readPage( File& f, Page& page, std::string& why )
 	page.width = f.num( "Width", 640 );
 	page.height = f.num( "Height", 480 );
 	page.music = f.num( "Music", -1 );
+	page.recover = f.num( "Recover", 1 ) != 0;
 	page.workshop = f.num( "Workshop", 0 ) != 0;
 	page.salvage = f.num( "Salvage", 0 ) != 0;
 	page.background = f.str( "Background" );
@@ -292,7 +294,7 @@ template <class File> bool readPage( File& f, Page& page, std::string& why )
 template <class File> std::vector<Letters> readLetters( File& f )
 {
 	std::vector<Letters> out;
-	for ( int i = 0; i < 16 && f.seekBlock( "Letters" + std::to_string( i ) ); ++i )
+	for ( int i = 0; i < 32 && f.seekBlock( "Letters" + std::to_string( i ) ); ++i )
 	{
 		Letters l;
 		l.height = f.num( "Height", 0 );
@@ -348,6 +350,8 @@ inline bool shortcutDone( int entryRow, int x, int y, bool horizontal, bool down
 
 // The screen `name` of the running solo campaign's mod; null when the mod brings none (then ours is used) or its file is bad (logged).
 std::unique_ptr<LogisticsScreen> open( std::string_view name, bool lost = false );
+enum class LossChoice { Ask, Retry, Skip };
+LossChoice lossChoice( const LogisticsScreen* page );
 bool settles( const LogisticsScreen* page );   // a result page with Salvage = 1: nothing of ours follows it
 void grantStart();                             // units, pilots and money of data/ui/shell/start.fit, block [<first mission>]
 // A page must have a button that leaves it: `next` on the result page, `launch`, `mainmenu` or `go:` on the others.
