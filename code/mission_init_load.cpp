@@ -911,10 +911,10 @@ void Mission::initCommanders(char (*commandersToLoad)[3], MissionInitFrame& f) {
 		for (long g = 0; g < MAX_MOVERGROUPS; g++) {
 			char headingStr[128];
 			mc2::fmt::to_buf(headingStr, "Commander0Group:{:d}", mc2::fmt::as_i32(g));
-			long groupMates[MAX_MOVERGROUP_COUNT_START];
+			long groupMates[MAX_MOVERGROUP_COUNT_START] = {};
 			if (missionFile->seekBlock(headingStr) != NO_ERR || missionFile->readIdLongArray("Mates", groupMates, MAX_MOVERGROUP_COUNT_START) != NO_ERR)
 				break;
-			for (long slot = 0; slot < MAX_MOVERGROUP_COUNT_START; slot++)
+			for (long slot = 0; slot < MAX_MOVERGROUP_COUNT_START && groupMates[slot] != 0; slot++)
 				if (groupMates[slot] > 0 && groupMates[slot] <= numParts && parts[groupMates[slot]].objectWID && parts[groupMates[slot]].commanderID == 0)
 					ObjectManager->setPartId(ObjectManager->getByWatchID(parts[groupMates[slot]].objectWID), 0, g, slot);
 		}
