@@ -770,7 +770,8 @@ bool EditorData::reassignHeightsFromTGA( const char* fileName, int min, int max 
 	gosASSERT( strstr( fileName, ".tga" ) || strstr( fileName, ".TGA" ) );
 
 	long result = tgaFile.open(const_cast<char*>(fileName));
-	gosASSERT(result == NO_ERR);
+	if (result != NO_ERR)
+		return false;
 
 	struct TGAFileHeader theader;
 	tgaFile.read((MemoryPtr)&theader,sizeof(TGAFileHeader));
