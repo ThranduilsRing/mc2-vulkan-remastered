@@ -27,9 +27,9 @@ int EditorInterface::NewHeightMap()
 				gosASSERT(result == NO_ERR);
 
 				struct TGAFileHeader theader;
-				tgaFile.read((MemoryPtr)&theader,sizeof(TGAFileHeader));
-
-				if ((theader.width != land->realVerticesMapSide) || (theader.height != land->realVerticesMapSide))
+				if ((result != NO_ERR) || (tgaFile.fileSize() < sizeof(TGAFileHeader)) ||
+					(tgaFile.read((MemoryPtr)&theader,sizeof(TGAFileHeader)) != (long)sizeof(TGAFileHeader)) ||
+					(theader.width != land->realVerticesMapSide) || (theader.height != land->realVerticesMapSide))
 				{
 					AfxMessageBox(IDS_WRONG_SIZE_HEIGHT_MAP);
 					endFlag = false;
@@ -161,10 +161,7 @@ int EditorInterface::SaveCameras()
 	{
 		char	base[256];
 
-		strcpy( base, cameraPath );
-		strcat( base, EditorData::getMapName() );
-		strcat( base, "cam" );
-		strcat( base, ".fit" );
+		snprintf( base, sizeof(base), "%s%scam.fit", cameraPath, EditorData::getMapName() );
 
 		FitIniFile file;
 		file.open( base );
@@ -202,9 +199,9 @@ int EditorInterface::SelectSlopes()
 			for ( int i = 0; i < land->realVerticesMapSide; ++i )
 			{
 				left = i > 0 ? i - 1 : 0;
-				right = i < land->realVerticesMapSide ? i + 1 : i;
+				right = i + 1 < land->realVerticesMapSide ? i + 1 : i;
 				top = j > 0 ? j - 1 : 0;
-				bottom = j < land->realVerticesMapSide ? j + 1 : j;
+				bottom = j + 1 < land->realVerticesMapSide ? j + 1 : j;
 
 				centerElv = land->getVertexHeight( j * land->realVerticesMapSide + i );
 				tmpElv = land->getVertexHeight( top * land->realVerticesMapSide + left ); 

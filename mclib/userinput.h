@@ -205,10 +205,10 @@ class UserInput
 		float mouseXPosition;					//Current Mouse X Position.
 		float mouseYPosition;					//Current Mouse Y position.
 
-		int mouseXDelta;						//Amount mouse has moved in x since last poll
-		int mouseYDelta;						//Amount mouse has moved in y since last poll
+		int mouseXDelta;
+		int mouseYDelta;
 
-		int mouseWheelDelta;					//Amount Mouse wheel has moved since last poll
+		int mouseWheelDelta;
 
 		long leftMouseButtonState;				//Mouse Current Left Button State
 		long rightMouseButtonState;				//Mouse Current Right Button State
@@ -363,12 +363,12 @@ class UserInput
 
 		bool leftAlt (void)
 		{
-			return (getKeyDown(KEY_LALT));
+			return getKeyDown(KEY_LALT);
 		}
 
 		bool rightAlt (void)
 		{
-			return (getKeyDown(KEY_RALT));
+			return getKeyDown(KEY_RALT);
 		}
 
 		bool alt (void)

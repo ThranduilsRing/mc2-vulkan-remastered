@@ -349,7 +349,7 @@ long BattleMech::initFromChassis(DWORD variantNum, std::string_view chassis)
 		}
 	}
 
-	for (int curItem = 0;curItem < MAX_MOVER_INVENTORY_ITEMS;curItem++)
+	for (long curItem = 0;curItem < MAX_MOVER_INVENTORY_ITEMS;curItem++)
 	{
 		if (!mc2::mech_load::inventorySlotAvailable(realItemNum))
 			break;	// inventory full: this pass writes inventory[realItemNum] before the row is known valid
@@ -439,7 +439,7 @@ long BattleMech::initFromChassis(DWORD variantNum, std::string_view chassis)
 		}
 	}
 
-	for (int curItem = 0;curItem < MAX_MOVER_INVENTORY_ITEMS;curItem++)
+	for (long curItem = 0;curItem < MAX_MOVER_INVENTORY_ITEMS;curItem++)
 	{
 		if (!mc2::mech_load::inventorySlotAvailable(realItemNum))
 			break;	// inventory full: this pass writes inventory[realItemNum] before the row is known valid
@@ -827,7 +827,7 @@ bool BattleMech::resetComponents (long totalComponents, long *componentList, boo
 	// Remove all of the components logistics can replace.
 	// Add back in all of the components logistics replaced.
 	// Put in the right body locations using the above table.
-	int32_t localMasterComponentList[MAX_MOVER_INVENTORY_ITEMS];
+	int32_t localMasterComponentList[MAX_MOVER_INVENTORY_ITEMS]{};
 	mc2::components::resetSnapshot(localMasterComponentList, inventory,
 		numOther + numWeapons + numAmmos, ItemLocationToInvLocation, logisticsTable);
 	if (replaceElectronics) {

@@ -128,7 +128,7 @@ long ablFileWriteByteCB (void* file, unsigned char byte) {
 	return((static_cast<FilePtr>(file))->writeByte(byte));
 }
 
-long ablFileWriteIntCB (void* file, int32_t value) {
+auto ablFileWriteIntCB(void* file, int32_t value) -> long {
 
 	return((static_cast<FilePtr>(file))->writeInt(value));
 }
@@ -202,6 +202,9 @@ void ablFatalCallback (long code, mc2::czstring s) {
 extern GameObjectPtr LastCoreAttackTarget;
 
 void ablEndlessStateCallback (UserFile* log) {
+
+	if (!CurWarrior || !CurWarrior->getVehicle())
+		return;
 
 	char s[256];
 	mc2::fmt::to_buf(s, "Mover = {} ({:d})", mc2::fmt::safe(CurWarrior->getVehicle()->getName()), mc2::fmt::as_i32(CurWarrior->getVehicle()->getPartId()));
@@ -280,13 +283,13 @@ void initABL (void) {
 			  ablFileCloseCB,
 			  ablFileEofCB,
 			  ablFileReadCB,
-			  ablFileReadIntCB,
+			  &ablFileReadIntCB,
 			  ablFileReadLongCB,
 			  ablFileReadStringCB,
 			  ablFileReadLineExCB,
 			  ablFileWriteCB,
 			  ablFileWriteByteCB,
-			  ablFileWriteIntCB,
+			  &ablFileWriteIntCB,
 			  ablFileWriteLongCB,
 			  ablFileWriteStringCB,
 			  ablDebuggerPrintCallback,

@@ -52,8 +52,8 @@ inline long textToLong (mc2::czstring num)
 			}
 		}
 		numDigits = static_cast<int>(strlen(hexOffset)-1);
-		int power = 0;
-		for (int count = numDigits;count >= 0;count--,power++)
+		long power = 0;
+		for (long count = numDigits;count >= 0;count--,power++)
 		{
 			if (power >= 8)
 				break;	// a 32-bit field holds 8 hex digits; shifting further is undefined, so the high digits are ignored

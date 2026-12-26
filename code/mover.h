@@ -225,19 +225,19 @@ enum DynamicsType {
 
 union DynamicsLimits {
 	struct {
-		int32_t	yawRate;			//Degrees per sec
+		int32_t	yawRate;
 	} elemental;
 	struct {
-		int32_t	yawRate;			//Degrees per sec
-		int32_t	turretYawRate;		//Degrees per sec
-		int32_t	pivotRate;			//Degrees per sec
+		int32_t	yawRate;
+		int32_t	turretYawRate;
+		int32_t	pivotRate;
 		float	accel;				//Meters per sec per sec
 		float	speed;				//Meters per sec
-		int32_t	turretYaw;			//Degrees
+		int32_t	turretYaw;
 	} groundVehicle;
 	struct {
-		int32_t	torsoYawRate;		//Degrees per sec
-		int32_t	torsoYaw;			//Degrees
+		int32_t	torsoYawRate;
+		int32_t	torsoYaw;
 	} mech;
 };
 
@@ -473,7 +473,7 @@ class BodyLocation {
 	public:
 
 		bool				CASE;
-		int32_t				totalSpaces;
+		int32_t			totalSpaces = 0;
 		CriticalSpace		criticalSpaces[MAX_CRITSPACES_PER_BODYLOCATION];
 		float				curInternalStructure;
 		unsigned char		hotSpotNumber;
@@ -485,7 +485,7 @@ class BodyLocation {
 		void operator = (BodyLocation copy) {
 			CASE = copy.CASE;
 			totalSpaces = copy.totalSpaces;
-			for (int i = 0; i < MAX_CRITSPACES_PER_BODYLOCATION; i++)
+			for (long i = 0; i < MAX_CRITSPACES_PER_BODYLOCATION; i++)
 				criticalSpaces[i] = copy.criticalSpaces[i];
 			curInternalStructure = copy.curInternalStructure;
 			hotSpotNumber = copy.hotSpotNumber;
@@ -794,11 +794,11 @@ public:
 
 		bool				killed;							// used to record when the kill score has been awarded
 		bool				lost;							// used to record when the loss score has been awarded
-		int32_t             moveType;
-		int32_t             moveLevel;
+		decltype(MoverData::moveType) moveType;
+		decltype(MoverData::moveLevel) moveLevel;
 		bool				followRoads;
 
-		int32_t             lastMapCell[2];
+		decltype(MoverData::lastMapCell) lastMapCell;
 		
 		float				damageRateTally;					// damage points taken since last check
 		float				damageRateCheckTime;				// time (in game time) of next damage check
@@ -806,9 +806,9 @@ public:
 
 		BodyLocation		body[MAX_MOVER_BODY_LOCATIONS];		// body parts of this mech
 		char				numBodyLocations;					// should be set based upon mover type
-		int32_t             fieldedCV;
+		decltype(MoverData::fieldedCV) fieldedCV;
 
-		int32_t             attackRange;						// attack range
+		int32_t				attackRange;
 
 		bool				salvaged;
 
@@ -825,7 +825,7 @@ public:
 		AmmoTally			ammoTypeTotal[MAX_AMMO_TYPES];	// tracks total ammo per ammo type
 		char				numAmmoTypes;					// number of different ammo types
 		MechWarriorPtr		pilot;
-		int32_t             pilotHandle;
+		decltype(MoverData::pilotHandle) pilotHandle;
 		SensorSystemPtr		sensorSystem;
 		ContactInfoPtr		contactInfo;
 
@@ -844,7 +844,7 @@ public:
 		float				minRange;										// current min attack range
 		float				maxRange;										// current max attack range
 		float				optimalRange;									// current optimum attack range
-		int32_t             numFunctionalWeapons;							// takes into account damage, etc.
+		decltype(MoverData::numFunctionalWeapons) numFunctionalWeapons;
 
 		char				numAntiMissileSystems;							// number of anti-missile systems
 		unsigned char		antiMissileSystem[MAX_ANTI_MISSILE_SYSTEMS];	// anti-missile system list
@@ -861,22 +861,22 @@ public:
 		char				teamId;
 		UnitRuntimeState	runtime;						// UNIT-PROFILE-SEAM-1
 		char				groupId;
-		int32_t				squadId;
-		int32_t				selectionIndex;					// > 0 when in selected group
-		int32_t				teamRosterIndex;				// where am I in my team's roster?
+		decltype(MoverData::squadId) squadId;
+		decltype(MoverData::selectionIndex) selectionIndex;
+		decltype(MoverData::teamRosterIndex) teamRosterIndex;
 		char				commanderId;
-		int32_t				unitGroup;						// the thing the user sets by hitting ctrl and a number
+		int32_t				unitGroup;
 															// this is a field since they can belong to more than one
-		int32_t				iconPictureIndex;				// the little picture that shows arms and stuff falling off
+		decltype(MoverData::iconPictureIndex) iconPictureIndex;
 		bool				suppressionFire;				// is this guy permanently shooting at ground
 		char				prevTeamId;
 		char				prevCommanderId;
 		
 
 		// Update Info
-		int32_t				pilotCheckModifier;
-		int32_t				prevPilotCheckModifier;
-		int32_t				prevPilotCheckDelta;
+		decltype(MoverData::pilotCheckModifier) pilotCheckModifier;
+		decltype(MoverData::prevPilotCheckModifier) prevPilotCheckModifier;
+		decltype(MoverData::prevPilotCheckDelta) prevPilotCheckDelta;
 		float				prevPilotCheckUpdate;
 		bool				failedPilotingCheck;			// Passed or failed this frame...
 //		BaseObjectPtr		collisionFreeFrom;
@@ -907,7 +907,7 @@ public:
 		unsigned char		radioChunks[2][MAX_RADIO_CHUNKS];
 		bool				ejectOrderGiven;
 															// Still awaiting final destruct orders from update.
-		int32_t				numWeaponHitsHandled;
+		decltype(MoverData::numWeaponHitsHandled) numWeaponHitsHandled;
 		float				timeLeft;						// How long before we return FALSE to update.
 		bool				exploding;
 		bool				withdrawing;
@@ -926,17 +926,17 @@ public:
 		GameObjectWatchID	refitBuddyWID;
 		GameObjectWatchID	recoverBuddyWID;
 
-		int32_t				crashAvoidSelf;
-		int32_t				crashAvoidPath;
-		int32_t				crashBlockSelf;
-		int32_t				crashBlockPath;
+		decltype(MoverData::crashAvoidSelf) crashAvoidSelf;
+		decltype(MoverData::crashAvoidPath) crashAvoidPath;
+		decltype(MoverData::crashBlockSelf) crashBlockSelf;
+		decltype(MoverData::crashBlockPath) crashBlockPath;
 		float				crashYieldTime;
-		int32_t				pathLockLength;
-		int32_t             pathLockList[MAX_LOCK_RANGE][2];
+		decltype(MoverData::pathLockLength) pathLockLength;
+		decltype(MoverData::pathLockList) pathLockList;
 		glm::vec3		moveCenter;
 		float				moveRadius;
 
-		int32_t				overlayWeightClass;
+		decltype(MoverData::overlayWeightClass) overlayWeightClass;
 
 		float				timeToClearSelection;
 
@@ -950,7 +950,7 @@ public:
 		bool 				mechSalvage;					//As this guy dies, ONLY check once if he's salvagable!
 
 		glm::vec3		teleportPosition;				//debug feature :)
-		int32_t				debugPage;
+		decltype(MoverData::debugPage) debugPage;
 
 		static float		newThreatMultiplier;
 		static float		marginOfError[2];
@@ -978,7 +978,7 @@ public:
 		bool				isOnGui;						//For movers which start out on player team but not on gui.  Like raven in 0103
 		bool				prizeWreck = false;				//MW4: a wreck its script gave the player; comes home whole, stays a wreck in the mission. Not saved: exford01/exford03/talon01 set it again every tick at the end; hallor04 marks once (case 3), so a save in the end countdown there loses the prize
 
-		int32_t             conStat;						//Contact status stored for this frame, for this machine
+		int32_t				conStat;
 		mc2::ContactVisibility contactView{}; // shared by this frame's draw, hover and minimap
 		mc2::DisplayContactHold displayContactHold; // not read by simulation; its identified mark is saved in the MRKS section
 		// MRKS marks (save_sections.h markIdentified = 1, markSalvaged = 2): bit 1 identified enemy (display memory), bit 2 salvaged. 0 when neither.
@@ -994,7 +994,7 @@ public:
 		void traceDisplayContact (const mc2::ContactVisibility& raw);
 		float				fadeTime;						//Time between fade from LOS to non-LOS
 		BYTE				alphaValue;						//Current Fade value;
-		int32_t             causeOfDeath;
+		decltype(MoverData::causeOfDeath) causeOfDeath;
 
 		// What the tick leaves for presentation to apply to the DRAW side of the appearance (names, pose, status, alpha, sensor
 		// level, bars). The tick writes `appearancePush`; presentation (applyAppearancePush) applies it when `pushSerial`
@@ -1010,7 +1010,7 @@ public:
 		uint32_t			pushSerial = 0;
 		uint32_t			pushPresented = 0;
 
-		int32_t				lowestWeaponNodeID;
+		decltype(MoverData::lowestWeaponNodeID) lowestWeaponNodeID;
 		float				lowestWeaponNodeZ;
 
 	//----------------
@@ -1322,7 +1322,7 @@ public:
 			return(teamRosterIndex);
 		}
 
-		virtual long getContacts (int* contactList, int contactCriteria, int sortType);
+		virtual auto getContacts (int*, int, int) -> long;
 
 		long getContactStatus (long scanningTeamID, bool includingAllies);
 
@@ -1467,16 +1467,16 @@ public:
 		}
 
 		long getSensorMax (void) {
-            gosASSERT(sensor < MAX_MOVER_INVENTORY_ITEMS);
-			if(sensor < MAX_MOVER_INVENTORY_ITEMS)
+			gosASSERT(MAX_MOVER_INVENTORY_ITEMS > sensor);
+			if (MAX_MOVER_INVENTORY_ITEMS > sensor)
 		    	return(MasterComponent::masterList[inventory[sensor].masterID].getHealth());
 			else
 				return 0;
 		}
 
 		long getSensorHealth (void) {
-            gosASSERT(sensor < MAX_MOVER_INVENTORY_ITEMS);
-			if(sensor < MAX_MOVER_INVENTORY_ITEMS)
+			gosASSERT(MAX_MOVER_INVENTORY_ITEMS > sensor);
+			if (MAX_MOVER_INVENTORY_ITEMS > sensor)
             	return(inventory[sensor].health);
 			else
 				return 0;
@@ -1534,38 +1534,21 @@ public:
 						  unsigned long moveParams);
 								   
 
-		virtual int calcMovePath (MovePathPtr path,
-								   long pathType,
-								   glm::vec3 start,
-								   glm::vec3 goal,
-								   int* goalCell,
-								   unsigned long moveParams = MOVEPARAM_NONE);
+		virtual auto calcMovePath (MovePathPtr, long, glm::vec3, glm::vec3, int*, unsigned long = MOVEPARAM_NONE) -> int;
 
-		virtual int calcEscapePath (MovePathPtr path,
-									 glm::vec3 start,
-									 glm::vec3 goal,
-									 int* goalCell,
-									 unsigned long moveParams,
-									 glm::vec3& escapeGoal);
+		virtual auto calcEscapePath (MovePathPtr, glm::vec3, glm::vec3, int*, unsigned long, glm::vec3&) -> int;
 
-		virtual int calcMovePath (MovePathPtr path,
-								   glm::vec3 start,
-								   long thruArea[2],
-								   long goalDoor,
-								   glm::vec3 finalGoal,
-								   glm::vec3* goalWorldPos,
-								   int* goalCell,
-								   unsigned long moveParams = MOVEPARAM_NONE);
+		virtual auto calcMovePath (MovePathPtr, glm::vec3, long[2], long, glm::vec3, glm::vec3*, int*, unsigned long = MOVEPARAM_NONE) -> int;
 
 		virtual float weaponLocked (long weaponIndex, glm::vec3 targetPosition);
 
 		virtual bool weaponInRange (long weaponIndex, float metersToTarget, float buffer);
 
-		virtual long getWeaponsReady (int* list, int listSize);
+		virtual auto getWeaponsReady(int* weaponIndices, int maxWeapons) -> long;
 
-		virtual long getWeaponsLocked (int* list, int listSize);
+		virtual auto getWeaponsLocked(int* weaponIndices, int maxWeapons) -> long;
 
-		virtual long getWeaponsInRange (int * list, int listSize, float orderFireRange);
+		virtual auto getWeaponsInRange(int* weaponIndices, int maxWeapons, float range) -> long;
 
 		virtual long getWeaponShots (long weaponIndex);
 		
@@ -1630,7 +1613,7 @@ public:
 
 		virtual bool needsRefit(void);
 		
-		virtual long sortWeapons (int* weaponList, long* valueList, long listSize, long sortType, bool skillCheck);
+		virtual auto sortWeapons(int* weaponList, long* valueList, long listSize, long sortType, bool skillCheck) -> long;
 
 		virtual float calcAttackChance (GameObjectPtr target, long aimLocation, float targetTime, long weaponIndex, float modifiers, long* range, glm::vec3* targetPoint = nullptr);
 
@@ -1841,7 +1824,7 @@ public:
 		bool enemyRevealed (void);
 
 		virtual const char* getIfaceName(void) {
-            STOP((""));
+			STOP(("%s", ""));
             return ("No Name");
         }
 
@@ -1913,13 +1896,10 @@ struct _MoverInitData {
 	bool			specialtySkills[NUM_SPECIALTY_SKILLS];
 	char			brainFileName[50];
 	char			csvFileName[50];
-	int32_t			objNumber;
-	int32_t 		rosterIndex;
-	DWORD           controlType;
-	DWORD           controlDataType;
-	DWORD           variant;
+	int32_t			objNumber, rosterIndex;
+	DWORD			controlType, controlDataType, variant;
 	glm::vec3	position;
-	int32_t 		rotation;
+	int32_t		rotation = 0;
 	char			teamID;
 	char			commanderID;
 	DWORD			baseColor;

@@ -139,7 +139,7 @@ void LogisticsScreen::init( FitIniFile& file, const char* staticName, const char
 			for ( int i = 0; i < staticCount; i++ )
 			{
 				ZoneScopedN("LogisticsScreen::init static");
-				sprintf( blockName, "%s%d", staticName, i );
+				snprintf( blockName, sizeof( blockName ), "%s%d", staticName, i );
 				statics[shift + i].init( &file, blockName );
 			}
 			staticCount = alloc;
@@ -171,7 +171,7 @@ void LogisticsScreen::init( FitIniFile& file, const char* staticName, const char
 			for ( int i = 0; i < fitN; i++ )
 			{
 				ZoneScopedN("LogisticsScreen::init rect");
-				sprintf( blockName, "%s%d", rectName, i );
+				snprintf( blockName, sizeof( blockName ), "%s%d", rectName, i );
 				rects[i].init( &file, blockName );
 			}
 		}
@@ -209,7 +209,7 @@ void LogisticsScreen::init( FitIniFile& file, const char* staticName, const char
 			for ( int i = 0; i < fitN; i++ )
 			{
 				ZoneScopedN("LogisticsScreen::init button");
-				sprintf( blockName,"%s%d", buttonName, i );
+				snprintf( blockName, sizeof( blockName ), "%s%d", buttonName, i );
 				buttons[i].init( file, blockName );
 				addChild( &buttons[i] );
 			}
@@ -241,7 +241,7 @@ void LogisticsScreen::init( FitIniFile& file, const char* staticName, const char
 			for ( int i = 0; i < fitN; i++ )
 			{
 				ZoneScopedN("LogisticsScreen::init text");
-				sprintf( blockName, "%s%d", textName, i );
+				snprintf( blockName, sizeof( blockName ), "%s%d", textName, i );
 				textObjects[i].init( &file, blockName );
 			}
 
@@ -272,7 +272,7 @@ void LogisticsScreen::init( FitIniFile& file, const char* staticName, const char
 			for ( int i = 0; i < fitN; i++ )
 			{
 				ZoneScopedN("LogisticsScreen::init edit");
-				sprintf( blockName, "%s%d", editName, i );
+				snprintf( blockName, sizeof( blockName ), "%s%d", editName, i );
 				edits[i].init( &file, blockName );
 			}
 
@@ -300,6 +300,7 @@ void LogisticsScreen::init( FitIniFile& file, const char* staticName, const char
 		if ( NO_ERR == file.seekBlock( blockName ) )
 		{
 			file.readIdLong( "Count", animObjectsCount );
+			animObjectsCount = std::max( 0L, animObjectsCount );
 
 			if ( animObjectsCount )
 			{
@@ -311,7 +312,7 @@ void LogisticsScreen::init( FitIniFile& file, const char* staticName, const char
 				for ( int i = 0; i < animObjectsCount; i++ )
 				{
 					ZoneScopedN("LogisticsScreen::init animObject");
-					sprintf( blockName, "%s%d", animObjectName, i );
+					snprintf( blockName, sizeof( blockName ), "%s%d", animObjectName, i );
 					animObjects[i].init( &file, blockName, neverFlush );
 				}
 				

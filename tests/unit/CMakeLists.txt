@@ -79,6 +79,8 @@ add_executable(mc2_tests
     test_mech_motion_history.cpp
     test_camera_clip_history.cpp
     test_mech_flush_buckets.cpp
+    test_mech_body_draw.cpp
+    test_foot_effect_gate.cpp
     ../../code/battle_value.cpp
     ../../code/battle_value_tiers.cpp
     ../../code/canon_variants.cpp
@@ -180,6 +182,9 @@ add_executable(mc2_tests
     test_graphics_panel_layout.cpp  # HUD-UI-10.2 Options GRAPHICS layout plans (MC2_OPTIONS_LAYOUT mocks)
     test_access_flash.cpp   # ACCESS-07 Reduce flashes: pure brightness helpers (code/access_flash.h)
     test_access_hud.cpp     # ACCESS-08 cursor outline, thick selection, health bar size
+    test_access_audio.cpp   # ACCESS-09 mono downmix, UI sounds volume
+    test_menu_focus.cpp     # ACCESS-10 keyboard menus: focus order and moves (gui/menu_focus.h)
+    test_screen_reader.cpp  # ACCESS-11 screen reader prototype: label + announce queue (gui/screen_reader.h)
     test_order_feedback.cpp
     test_auto_quality.cpp
     test_campaign_menu.cpp
@@ -289,6 +294,7 @@ add_executable(mc2_tests
     test_frame_packets.cpp  # P1 frame packets: publish freezes a frame's views and lighting, per-slot arenas, republish and recycle (offline)
     test_det_rng.cpp        # DETERMINISTIC-RNG-1: LCG kernel determinism (offline)
     test_clock_text.cpp     # the date and time text gos_GetFormattedDate/Time return for explicit arguments (offline)
+    test_astra_high_beacon_shadow_cache.cpp # 1048: beacon row membership from mission fixtures, independent of view
     test_arm_node_remap.cpp # arm-off weapon-node remap: valid node on the remaining body (named sim change)
     test_appearance_rng.cpp # the appearance-side random stream: replayable, in range, apart from the simulation's
     test_script_music.cpp   # the music state an ABL script sees: its own request on the scenario clock, never the device
@@ -437,6 +443,7 @@ add_executable(mc2_tests
     test_terrain_normal_load.cpp
     test_sim_tick_clock.cpp  # R1: the fixed 30 Hz sim tick accumulator (frame-rate independence, game-speed scaling)
     test_waypoint_latch.cpp  # ACCESS-04: waypoint key tap-latch (WaypointToggle), stock behaviour when off (header-only code/waypoint_latch.h)
+    test_missiongui_input_fixes.cpp  # Astra HIGH 12-19 #104-#111 mission GUI input helpers
     test_mc2log.cpp         # LOGGING-FACADE-P0: mc2::log facade (level gate, vformat fail-soft, MC2_EVENT bytes, MC2_LOG spec)
     test_player_log.cpp
     test_mc2fmt.cpp         # STEP3-LOGGING-B0: mc2fmt.h to_buf/to_buf_n/safe/as_* vs snprintf (offline)
@@ -920,6 +927,27 @@ set_source_files_properties(test_part_archive.cpp
     INCLUDE_DIRECTORIES "${MC2_WORKTREE_ROOT}/gui;${MC2_WORKTREE_ROOT}/netlib;${MC2_WORKTREE_ROOT}/3rdparty/tracy")
 # B7o.1: TG_TypeNode virtual destructor (header-only plus local stubs for the base out-of-line virtuals)
 target_sources(mc2_tests PRIVATE test_tg_type_node_dtor.cpp)
+file(READ "${MC2_WORKTREE_ROOT}/mclib/tgl_types.cpp" tg_type_source)
+string(FIND "${tg_type_source}" "char *GetNumberData (char *rawData, char *result, size_t resultSize)" tg_helpers_start)
+string(FIND "${tg_type_source}" "void TG_TypeNode::destroy (void)" tg_helpers_end)
+string(FIND "${tg_type_source}" "long TG_TypeNode::MakeFromHelper (BYTE *aseBuffer, mc2::czstring fileName)" tg_node_start)
+string(FIND "${tg_type_source}" "bool TG_TypeNode::LoadBinaryCopy (File &binFile)" tg_node_end)
+string(FIND "${tg_type_source}" "long TG_TypeShape::MakeFromHelper (BYTE *aseBuffer, mc2::czstring fileName)" tg_shape_start)
+if(tg_helpers_start LESS 0 OR tg_helpers_end LESS 0 OR tg_node_start LESS 0 OR tg_node_end LESS 0 OR tg_shape_start LESS 0)
+    message(FATAL_ERROR "TG ASE helper source boundaries changed: mclib/tgl_types.cpp")
+endif()
+math(EXPR tg_helpers_length "${tg_helpers_end} - ${tg_helpers_start}")
+math(EXPR tg_node_length "${tg_node_end} - ${tg_node_start}")
+string(LENGTH "${tg_type_source}" tg_type_length)
+math(EXPR tg_shape_length "${tg_type_length} - ${tg_shape_start}")
+string(SUBSTRING "${tg_type_source}" ${tg_helpers_start} ${tg_helpers_length} tg_type_helpers)
+string(SUBSTRING "${tg_type_source}" ${tg_node_start} ${tg_node_length} tg_type_node_helper)
+string(SUBSTRING "${tg_type_source}" ${tg_shape_start} ${tg_shape_length} tg_type_shape_helper)
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/tg_type_helpers.inc" CONTENT "${tg_type_helpers}")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/tg_type_node_helper.inc" CONTENT "${tg_type_node_helper}")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/tg_type_shape_helper.inc" CONTENT "${tg_type_shape_helper}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${MC2_WORKTREE_ROOT}/mclib/tgl_types.cpp")
+set_source_files_properties(test_tg_type_node_dtor.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 # B7o.3: actor appearance owner protocol (header-only, code/appearance_owner.h)
 target_sources(mc2_tests PRIVATE test_actor_appearance_owner.cpp)
 # A2: the ABL debugger managers are created in one place (source pins; the interpreter is not in this tier)
@@ -1129,7 +1157,9 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/imported_node.inc" CONTENT "${
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/imported_los.inc" CONTENT "glm::vec3 Mover::getLOSPosition() {\n${imported_los}")
 # 242: the real setWatchID / assignAllWatchIDs bodies, compiled against a stand-in manager (test_objmgr_contract_harness.cpp).
 mc2_height_slice(objmgr_watch_assign code/objmgr.cpp "void GameObjectManager::setWatchID (GameObjectPtr obj) {" "void GameObjectManager::freeMover")
+mc2_height_slice(objmgr_trade code/objmgr.cpp "void GameObjectManager::tradeMover" "TerrainObjectPtr GameObjectManager::getTerrainObject")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/objmgr_watch_assign.inc" CONTENT "${objmgr_watch_assign}")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/objmgr_trade.inc" CONTENT "${objmgr_trade}")
 set_property(SOURCE test_objmgr_contract_harness.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 mc2_height_slice(imported_sample mclib/assimp_importer.cpp "bool sampleActorClip(" "// Build the GPU per-bone MODEL delta")
 mc2_height_slice(imported_duration mclib/assimp_importer.cpp "std::optional<float> clipDurationSec(" "// 1C/P9: per-frame clip choice")
@@ -1185,6 +1215,7 @@ mc2_height_slice(layout_stock_mounts code/logisticsvariant.cpp
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/layout_stock_mounts.inc" CONTENT "${layout_stock_mounts}")
 set_source_files_properties(test_results_ui_canvas.cpp PROPERTIES COMPILE_DEFINITIONS "MC2_RESULTS_SOURCE_ROOT=\"${MC2_WORKTREE_ROOT}\"")
 set_source_files_properties(test_colour_grade.cpp PROPERTIES COMPILE_DEFINITIONS "MC2_COLOUR_SOURCE_ROOT=\"${MC2_WORKTREE_ROOT}\"")
+set_source_files_properties(test_missiongui_input_fixes.cpp PROPERTIES COMPILE_DEFINITIONS "MC2_MISSIONGUI_SOURCE_ROOT=\"${MC2_WORKTREE_ROOT}\"")
 set_source_files_properties(test_canon_variants.cpp PROPERTIES COMPILE_DEFINITIONS "MC2_CANON_SOURCE_ROOT=\"${MC2_WORKTREE_ROOT}\"")
 set_source_files_properties(test_chassis_layout.cpp PROPERTIES
     INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}"
@@ -1247,6 +1278,10 @@ target_sources(mc2_tests PRIVATE test_radio_ownership.cpp)
 set_source_files_properties(test_radio_ownership.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 mc2_height_slice(best_target code/ablmc2_camera.cpp "GameObjectPtr calcBestTarget (" "// ABL runs on the sim worker;")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/best_target.inc" CONTENT "${best_target}")
+mc2_height_slice(order_move_to_object code/ablmc2_orders.cpp "void execOrderMoveToObject (void) {" "void execOrderMoveToContact (void) {")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/order_move_to_object.inc" CONTENT "${order_move_to_object}")
+target_sources(mc2_tests PRIVATE test_abl_order_move_object.cpp)
+set_source_files_properties(test_abl_order_move_object.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 # Exercise the production variant ownership bodies with counted chassis lifetimes.
 mc2_height_slice(variant_destroy code/logisticsvariant.cpp "void LogisticsVariant::releaseChassisRef()" "LogisticsVariant::LogisticsVariant( const LogisticsVariant& src )")
 mc2_height_slice(variant_assign code/logisticsvariant.cpp "LogisticsVariant& LogisticsVariant::operator=" "bool LogisticsVariant::operator==")
@@ -1509,6 +1544,10 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/astra_mech_desc.inc" CONTENT "
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/astra_pool_retire.inc" CONTENT "${astra_pool_retire}")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/astra_tree_lod.inc" CONTENT "${astra_tree_lod}")
 set_source_files_properties(test_astra_high_1219.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+mc2_height_slice(hotkey_set code/missiongui_debugkeys.cpp "int MissionInterfaceManager::setHotKey(" "int MissionInterfaceManager::getHotKey(")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/hotkey_set.inc" CONTENT "${hotkey_set}")
+set_source_files_properties(test_hotkey_twin.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+target_sources(mc2_tests PRIVATE test_hotkey_twin.cpp)
 mc2_height_slice(terrain_anim_access mclib/appear.h "    mc2::sim::UnitAnimState& unitAnim(" "    auto simulationAnimation()")
 mc2_height_slice(terrain_tick mclib/bdactor_update.cpp "    if (!simPresentationPass || !simulationOwned()) {" "        if (simulationOwned() || mc2::overlap::onSimWorker())")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/terrain_anim_access.inc" CONTENT "${terrain_anim_access}")
@@ -1731,7 +1770,7 @@ if(MC2_UNIT_ONLY_SOURCES)
             message(FATAL_ERROR "Selected unit source is absent from the full tier: ${source}")
         endif()
     endforeach()
-    if("test_dropweight_save.cpp" IN_LIST MC2_UNIT_ONLY_SOURCES OR "test_game_rules.cpp" IN_LIST MC2_UNIT_ONLY_SOURCES OR "test_playmovie_deferral.cpp" IN_LIST MC2_UNIT_ONLY_SOURCES OR "test_logistics_mission_info_guards.cpp" IN_LIST MC2_UNIT_ONLY_SOURCES OR "test_campaign_load_state.cpp" IN_LIST MC2_UNIT_ONLY_SOURCES)
+    if("test_dropweight_save.cpp" IN_LIST MC2_UNIT_ONLY_SOURCES OR "test_game_rules.cpp" IN_LIST MC2_UNIT_ONLY_SOURCES OR "test_playmovie_deferral.cpp" IN_LIST MC2_UNIT_ONLY_SOURCES OR "test_logistics_mission_info_guards.cpp" IN_LIST MC2_UNIT_ONLY_SOURCES OR "test_campaign_load_state.cpp" IN_LIST MC2_UNIT_ONLY_SOURCES OR "test_review_rules.cpp" IN_LIST MC2_UNIT_ONLY_SOURCES)
         # Campaign persistence uses the same engine stubs as these neighboring cases;
         # test_preferences.cpp defines gos_UnattendedRunRequested, which the archive's prefs_io needs.
         list(APPEND MC2_UNIT_ONLY_SOURCES test_logistics_mission_info_guards.cpp test_preferences.cpp test_resource_strings.cpp test_playmovie_deferral.cpp test_tick_commit.cpp)

@@ -11,7 +11,7 @@ ComponentListBox.cpp			: Implementation of the ComponentListBox component.
 #include"logisticsvariant.h"
 #include"logisticscomponent.h"
 #include"cmponent.h"
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 #include <cstdlib>
 #include"mclib.h"
 #include"logisticsdata.h"
@@ -440,6 +440,7 @@ void ComponentIconListBox::setType( int newType, int otherNewType, int orThis, i
 
 	}
 
+	const bool hideElectronics = MechLabScreen::instance() && MechLabScreen::instance()->fixesElectronics();
 	for (auto & masterComponentElem : masterComponentList)
 		{
 			if ( masterComponentElem->getComponent()->isAvailable() || LogisticsData::instance->hasRecoveredWeapon(masterComponentElem->getComponent()) )
@@ -448,7 +449,7 @@ void ComponentIconListBox::setType( int newType, int otherNewType, int orThis, i
 					masterComponentElem->getComponent()->getType() == otherNewType ||
 					 masterComponentElem->getComponent()->getType() == orThis ||
 					 ( orThis2 != -1 && masterComponentElem->getComponent()->getType() == orThis2 ) ||
-					 (type == COMPONENT_FORM_JUMPJET && masterComponentElem->getComponent()->isElectronics() &&
+					 (!hideElectronics && type == COMPONENT_FORM_JUMPJET && masterComponentElem->getComponent()->isElectronics() &&
 					  masterComponentElem->getComponent()->getID() != 36) )
 				{
 					// Template items sit at the stock list origin; the list is kDx narrower on its left.

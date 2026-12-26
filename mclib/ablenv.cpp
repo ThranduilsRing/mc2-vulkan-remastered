@@ -158,7 +158,6 @@ ABLModulePtr ABLi_loadLibrary (mc2::czstring sourceFileName,
 
 //-------------------
 // EXTERNAL variables
-extern int32_t level;
 extern long				errorCount;
 
 extern TokenCodeType	curToken;
@@ -195,7 +194,6 @@ extern long				digitCount;
 extern bool				countError;
 
 extern bool				eofFlag;
-extern int pageNumber;
 
 extern SymTableNodePtr	SymTableDisplay[MAX_NESTING_LEVEL];
 extern TypePtr			IntegerTypePtr;
@@ -208,21 +206,21 @@ extern long*			EternalVariablesSizes;
 
 //-----------------------
 // CLASS static variables
-int32_t NumModules = 0;
+int32_t NumModules{0};
 
 //-----------------
 // GLOBAL variables
 ModuleEntryPtr		ModuleRegistry = nullptr;
 ABLModulePtr*		ModuleInstanceRegistry = nullptr;
-int32_t MaxModules = 0;
-int32_t NumModulesRegistered = 0;
-int32_t NumModuleInstances = 0;
-int32_t MaxWatchesPerModule = 20;
-int32_t MaxBreakPointsPerModule = 20;
+int32_t MaxModules{0};
+int32_t NumModulesRegistered{0};
+int32_t NumModuleInstances{0};
+int32_t MaxWatchesPerModule{20};
+int32_t MaxBreakPointsPerModule{20};
 ABLModulePtr		CurLibrary = nullptr;
 ABLModulePtr*		LibraryInstanceRegistry = nullptr;
-int32_t NumStateTransitions = 0;
-int32_t MaxLibraries = 0;
+int32_t NumStateTransitions{0};
+int32_t MaxLibraries{0};
 
 constexpr int MAX_PROFILE_LINELEN = 128;
 constexpr int MAX_PROFILE_LINES = 256;
@@ -854,6 +852,10 @@ void ABLModule::read (ABLFile* moduleFile, bool values) {
 		if (moduleFile->readString(reinterpret_cast<unsigned char*>(name), sizeof(name)) < 0)
 			return;
 		handle = static_cast<decltype(handle)>(moduleFile->readInt());
+		if (handle < 0 || handle >= NumModulesRegistered) {
+			failAblValueRead("ABL: saved module handle out of range");
+			return;
+		}
 		staticData = nullptr;
 		}
 	else {

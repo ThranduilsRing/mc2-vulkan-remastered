@@ -20,7 +20,7 @@
 #include"logisticsdata.h"
 #include"inifile.h"
 #include"packet.h"
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 #include"objective.h"
 #include"tacmap.h"
 #include"multplyr.h"
@@ -1074,7 +1074,7 @@ void MissionBriefingScreen::addObjectiveButton( float fX, float fY, int count, i
 	pButtonText->moveTo( xLoc, yLoc );
 	pButtonText->setColor( 0xffffffff );
 	int i = 0;
-	for (; i < MAX_OBJECTIVES; i++ )
+	for ( i = 0; i < MAX_OBJECTIVES; i++ )
 	{
 		if ( !objectiveButtons[i])
 		{

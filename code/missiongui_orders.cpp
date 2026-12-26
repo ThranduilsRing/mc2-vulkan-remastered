@@ -1246,7 +1246,7 @@ void MissionInterfaceManager::doMove(const glm::vec3& pos)
 // (the arrow with a bar on top) is stock size x the player's CursorSize scale.
 void MissionInterfaceManager::showMoveOrderFeedback (const glm::vec3& pos)
 {
-	if (!moveOrderMarker) {
+	if (mc2::guiinput::markerNeedsRebuild(moveOrderMarker != nullptr, moveOrderMarkerBarArt, !controlGui.getWalk())) {
 		auto* type = appearanceTypeList->getAppearance(BLDG_TYPE << 24,
 			controlGui.getWalk() ? "WalkWayPoint" : "RunWayPoint");
 		moveOrderMarker = std::make_unique<BldgAppearance>();
@@ -1270,6 +1270,7 @@ bool MissionInterfaceManager::makePatrolPath()
 	for (long i=0;i<pTeam->getRosterSize();i++)
 	{
 		Mover* pMover = static_cast<Mover*>(pTeam->getMover( i ));
+		if ( !pMover || !pMover->getPilot() ) continue;
 		if ( pMover->isSelected() && pMover->getPilot()->getNumTacOrdersQueued() && commanderIsHome(pMover->getCommander()) )
 		{
 			if ( pMover->isCloseToFirstTacOrder( wPos ) )

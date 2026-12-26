@@ -82,7 +82,7 @@ void BattleMech::init (bool create) {
 #endif
 
 	maxWeaponDamage = 0.0;
-	longName[0] = '\0';
+	longName[0] = 0;
 	pilotNum = 0;
 
 	captureable = false;

@@ -151,6 +151,10 @@ inline constexpr Row kRows[] = {
     {Section::AccessControls, "Pause on objective", "Pauses the mission when an objective is completed or failed, so you can give orders; single-player only. Applied when you press ACCEPT.", Ctl::Check, "AutoPauseObjective", nullptr, nullptr, nullptr, &Toggles::autoPauseObjective},
     {Section::AccessControls, "Quarter speed", "The game speed controls also step down to 0.25x. Applied when you press ACCEPT.", Ctl::Check, "SlowSpeeds", nullptr, nullptr, nullptr, &Toggles::slowSpeeds},
     {Section::AccessControls, "Tap for waypoints", "Tap the waypoint key to latch waypoint mode until the next tap instead of holding the key. Applied when you press ACCEPT.", Ctl::Check, "WaypointToggle", nullptr, nullptr, nullptr, &Toggles::waypointToggle},
+    {Section::AccessControls, "Mono audio", "Plays every sound in both ears, for players who hear with one ear or use a single speaker. Applies at once.", Ctl::Check, "MonoAudio", &RenderOptions::monoAudio},
+    {Section::AccessControls, "UI sounds volume", "Volume of interface clicks, window and menu sounds, relative to the effects volume. Battle sounds are not changed. 1 is the original mix.", Ctl::Slider, "UiSoundVolume", nullptr, nullptr, &RenderOptions::uiSoundVolume, nullptr, 0, 0, {}, 0.f, 1.f},
+    {Section::AccessControls, "Keyboard menus", "Use the menus without a mouse: Tab and Shift+Tab or the arrow keys move a highlighted frame between buttons, Enter or Space presses the framed button. A mouse click hides the frame. Applies at once.", Ctl::Check, "KeyboardMenus", &RenderOptions::keyboardMenus},
+    {Section::AccessControls, "Speak focused item (prototype)", "With Keyboard menus on, names the framed button each time the frame moves. Prototype: the name is written to the log; spoken output comes later. Applies at once.", Ctl::Check, "ScreenReader", &RenderOptions::screenReader},
 };
 // Rows the screen does not draw because they cannot work in this build. Their saved values stay in options.cfg untouched.
 // The menu planet is switched off in the menu code; the Autosave files are not in the load menu; the menu styles need

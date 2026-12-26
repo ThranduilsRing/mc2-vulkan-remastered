@@ -660,7 +660,7 @@ long GroundVehicle::fireWeapon (GameObjectPtr target, float targetTime, long wea
 					target->handleWeaponHit(&curShotInfo, MPlayer != nullptr);
 				else if (targetPoint) 
 				{
-					int cellRow, cellCol;
+					int cellRow = 0, cellCol = 0;
 					land->worldToCell(*targetPoint, cellRow, cellCol);
 					if (GameMap->getMine(cellRow, cellCol) == 1) 
 					{
@@ -748,7 +748,7 @@ long GroundVehicle::fireWeapon (GameObjectPtr target, float targetTime, long wea
 					target->handleWeaponHit(&shotInfo, MPlayer != nullptr);
 				else if (targetPoint) 
 				{
-					int cellRow, cellCol;
+					int cellRow = 0, cellCol = 0;
 					land->worldToCell(*targetPoint, cellRow, cellCol);
 					if (GameMap->getMine(cellRow, cellCol) == 1)
 					{
@@ -859,7 +859,7 @@ long GroundVehicle::fireWeapon (GameObjectPtr target, float targetTime, long wea
 					unsigned char effectType = MasterComponent::masterList[inventory[weaponIndex].masterID].getWeaponSpecialEffect();
 					weaponFX = ObjectManager->createWeaponBolt(effectType);
 					if (!weaponFX) {
-						int cellRow, cellCol;
+						int cellRow = 0, cellCol = 0;
 						land->worldToCell(positionOffset, cellRow, cellCol);
 						if (GameMap->getMine(cellRow, cellCol) == 1) 
 						{
@@ -953,7 +953,7 @@ long GroundVehicle::fireWeapon (GameObjectPtr target, float targetTime, long wea
 				unsigned char effectType = MasterComponent::masterList[inventory[weaponIndex].masterID].getWeaponSpecialEffect();
 				weaponFX = ObjectManager->createWeaponBolt(effectType);
 				if (!weaponFX) {
-					int cellRow, cellCol;
+					int cellRow = 0, cellCol = 0;
 					land->worldToCell(positionOffset, cellRow, cellCol);
 					if (GameMap->getMine(cellRow, cellCol) == 1) 
 					{

@@ -375,8 +375,20 @@ bool EditorData::save( const char* fileName, bool quickSave )
 		}
 	}
 
+	// A failed mission load clears the land; saving then would dereference it and rename the files for nothing.
+	if (!land)
+	{
+		const char* msg = "No terrain is loaded, so there is nothing to save.";
+		EditorDataTrace("EditorData::save: refused, %s", msg);
+		printf("[SAVE_REFUSED v1] reason=no_land\n");
+		fflush(stdout);
+		if (!g_cliSuppressModals) AfxMessageBox(msg);
+		EditorInterface::instance()->UnsetBusyMode();
+		return false;
+	}
+
 	setMapName( fileName );
-	
+
 	char path[256];
 	
 	// append ".pak"

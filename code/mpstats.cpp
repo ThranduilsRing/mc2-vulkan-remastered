@@ -11,7 +11,7 @@ MPStats.cpp			: Implementation of the MPStats component.
 
 #include"mpstats.h"
 #include "../mclib/texture_assets.h"
-#include"../res/resource.h"
+#include"../res/strings.res.h"
 #include"missionbriefingscreen.h"
 #include"chatwindow.h"
 #include"mechbayscreen.h"

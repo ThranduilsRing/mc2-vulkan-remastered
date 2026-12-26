@@ -11,7 +11,7 @@ PauseWindow.cpp			: Implementation of the PauseWindow component.
 
 #include"pausewindow.h"
 #include"controlgui.h"
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 #include"userinput.h"
 #include"missiongui.h"
 #include"logisticsdialog.h"
@@ -357,7 +357,7 @@ void PauseWindow::update()
 	_splitpath(campaignName.c_str(),nullptr,nullptr,campName,nullptr);
 	if ( MPlayer || 
 		LogisticsData::instance->startedAsSolo() ||
-		(S_stricmp("tutorial",campName) == 0))
+		!S_stricmp( campName, "tutorial" ) )
 	{
 		if (auto* b = buttonById(SAVE)) b->disable( true );
 		if (auto* b = buttonById(LOAD)) b->disable( true );
@@ -1023,8 +1023,7 @@ void PauseWindow::handleClick( int id )
 		{
 			sound = INVALID_GUI;
 		}
-		//break;
-		//fallthrough
+		break;
 	case RETURN:
 		MissionInterfaceManager::instance()->togglePause();
 		if ( objectives && (objectives->state & ControlButton::PRESSED) && !objectivesAlreadyOn )

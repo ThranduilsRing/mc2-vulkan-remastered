@@ -89,15 +89,11 @@ bool GpuMechBatcher::submitActor(const GpuMechSubmitDesc& desc) {
     // SLOT 0 is per-actor (paint scheme / team color). TG_TypeShape::listOfTextures
     // is a shared type-level cache mutated by TransformMultiShape — by render time
     // it reflects the LAST actor through, not the current one. Use desc.slot0TexHandle
-    // (the raw gos handle passed by the caller) directly for slot 0.
+    // (the paint texture asset passed by the caller) directly for slot 0.
     //
-    // SLOTS 1+ are type-stable; reading from owningTypeShape is correct.
-    // Adjacent packets often share a material. The lookup cache is local to one actor so paint, LOD
-    // and reload need no invalidation; a failed realization is retried by the next packet.
-    ps.texOffset = appendMechPacketTex(
-        s_pendingPacketTex, rec.packetCount, static_cast<uint32_t>(desc.mechShape->GetNumTextures()), desc.slot0TexHandle,
-        [&](uint32_t p) { return s_packets[rec.firstPacket + p].textureSlot; },
-        [&](uint32_t slot) { return static_cast<uint32_t>(mc2::textures::sourceId(desc.mechShape->GetTextureHandle(slot))); });
+    // SLOTS 1+ are type-stable material assets. The pool keeps asset ids; collectRuns resolves each once.
+    ps.texOffset = appendMechPacketAssets(s_pendingPacketTex, rec.packetCount, *desc.mechShape, desc.slot0TexHandle,
+        [&](uint32_t p) { return s_packets[rec.firstPacket + p].textureSlot; });
 
     if (mc2::battlebench::output) mc2::battlebench::mechBones += rec.numBones;
     s_pendingSubmits.push_back(std::move(ps));

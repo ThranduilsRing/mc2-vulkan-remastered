@@ -429,9 +429,11 @@ void CampaignHud::render( ControlGui& gui )
 				if ( chosen && chosen->unit && chosen->unit->isMover() )
 				{
 					Mover* mv = static_cast<Mover*>( chosen->unit );
-					for ( int w = mv->numOther; w < mv->numOther + mv->numWeapons; ++w )
+					for ( int w = mv->numOther; w < mv->numOther + mv->numWeapons && w < MAX_MOVER_INVENTORY_ITEMS; ++w )
 					{
-						std::string d = MasterComponent::masterList[mv->inventory[w].masterID].getName();
+						const int id = mv->inventory[w].masterID;
+						if ( id < 0 || id >= MasterComponent::numComponents ) continue;
+						std::string d = MasterComponent::masterList[id].getName();
 						for ( char& ch : d ) ch = static_cast<char>( std::toupper( static_cast<unsigned char>( ch ) ) );
 						rows.emplace_back( d, mv->inventory[w].disabled ? g_damage[3] : 0xffe0e0e0u );
 					}

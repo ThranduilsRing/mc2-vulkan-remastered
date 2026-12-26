@@ -653,7 +653,7 @@ bool MissionInterfaceManager::canRepairBay( GameObject* bay)
 		for (long i = 0; i < pTeam->getRosterSize(); i++)
 		{
 			Mover* pMover = static_cast<Mover*>(pTeam->getMover( i ));
-			if ( pMover->isSelected() && pMover->needsRefit() && commanderIsHome(pMover->getCommander()) )
+			if ( pMover && pMover->isSelected() && pMover->needsRefit() && commanderIsHome(pMover->getCommander()) )
 			{
 				return true;
 			}

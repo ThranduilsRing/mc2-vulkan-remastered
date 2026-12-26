@@ -214,10 +214,10 @@ void
 		Register_Object(debrisPieces[i]);
 	}
 
-	Verify(maxRadius > minRadius);
+	Verify(nrOfParticles <= 1 || maxRadius > minRadius);
 	for(i=0;i<nrOfParticles;i++)
 	{
-		debrisSeed[i] = (debrisSpheres[i].radius-minRadius)/(maxRadius-minRadius);
+		debrisSeed[i] = (maxRadius > minRadius) ? (debrisSpheres[i].radius-minRadius)/(maxRadius-minRadius) : 0.0f;
 	}
 }
 
@@ -498,7 +498,6 @@ bool
 
 			break;
 		}
-		i++;
 	}
 
 	//

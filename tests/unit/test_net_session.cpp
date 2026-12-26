@@ -436,6 +436,26 @@ TEST_CASE("net 963 the refusal reaches the guest although its first datagram is 
     CHECK(host.error().empty());
 }
 
+TEST_CASE("net 1275 a silent visitor loses the place, the next real visitor joins") {
+    net::Session host({15000, 30000, 3000, 300});
+    const net::Identity identity{{}, {}, "mc2_01", 7};
+    host.open(true, loopbackEndpoint(23495), identity);
+    RawPeer silent(testPort(23495));
+    REQUIRE(silent.peer);
+    bool dropped = false;
+    REQUIRE(until([&] { return dropped; }, [&] {
+        ENetEvent event{};
+        while (enet_host_service(silent.host, &event, 0) > 0) {
+            if (event.type == ENET_EVENT_TYPE_DISCONNECT) dropped = true;
+            if (event.type == ENET_EVENT_TYPE_RECEIVE) enet_packet_destroy(event.packet);   // never answers
+        }
+    }, 3000));
+    net::Session guest;
+    guest.open(false, loopbackEndpoint(23495), identity);
+    CHECK(until([&] { return host.connected() && guest.connected(); }, [&] { host.pump(); guest.pump(); }));
+    CHECK(host.error().empty());
+}
+
 TEST_CASE("net disconnect deadline resets a peer that never services teardown") {
     net::Session host({50, 200, 80});
     host.open(true, loopbackEndpoint(23472), {{}, {}, "mc2_01", 7});

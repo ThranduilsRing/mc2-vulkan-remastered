@@ -73,7 +73,7 @@
 
 extern CPrefs prefs;
 
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 
 #include<gameos.hpp>
 #include<toolos.hpp>
@@ -125,7 +125,6 @@ extern bool initBugLog;
 extern GameLog* BugLog;
 extern bool initLRMoveLog;
 extern bool KillAmbientLight;
-extern DWORD NumDevices;
 extern unsigned long elementHeapSize;
 extern unsigned long maxElements;
 extern unsigned long maxGroups;
@@ -163,7 +162,6 @@ extern char* ExceptionGameMsg;
 extern char buildNumber[80];
 extern int TERRAIN_TXM_SIZE;
 extern int ObjectTextureSize;
-extern unsigned int MultiPlayCommanderId;
 extern bool	useRealLOS;
 extern long DrawDebugCells;
 extern long GameVisibleVertices;

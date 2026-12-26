@@ -317,7 +317,7 @@ void execStdFileOpen (void) {
 
 void execStdFileWrite (void) {
 
-	int fileHandle = ABLi_popInteger();
+	const auto fileHandle = ABLi_popInteger();
 	char* string = ABLi_popCharPtr();
 
 	if (fileHandle < 0 || fileHandle >= MAX_USER_FILES || !UserFile::files[fileHandle])
@@ -331,7 +331,7 @@ void execStdFileWrite (void) {
 
 void execStdFileClose (void) {
 
-	int fileHandle = ABLi_popInteger();
+	const auto fileHandle = ABLi_popInteger();
 
 	if (fileHandle < 0 || fileHandle >= MAX_USER_FILES || !UserFile::files[fileHandle])
 		return;
@@ -396,7 +396,7 @@ void execStdFatal (void) {
 	//
 	//----------------------------------------------------------------------
 
-	int code = ABLi_popInteger();
+	const auto code = ABLi_popInteger();
 	char* s = ABLi_popCharPtr();
 
 	char message[512];
@@ -441,8 +441,8 @@ void execStdAssert (void) {
 	//
 	//----------------------------------------------------------------------
 
-	int expression = ABLi_popInteger();
-	int code = ABLi_popInteger();
+	const auto expression = ABLi_popInteger();
+	const auto code = ABLi_popInteger();
 	char* s = ABLi_popCharPtr();
 
 	if (!expression) {
@@ -469,7 +469,7 @@ void execStdAssert (void) {
 
 void execStdRandom (void) {
 
-	int n = ABLi_peekInteger();
+	const auto n = ABLi_peekInteger();
 	//---------------------------------------------------------------------
 	// This is, like, a really bad number generator. But, you get the idea.
 	// Once we know which pseudo-random number algorithm we want to use, we
@@ -485,7 +485,7 @@ void execStdRandom (void) {
 
 void execStdSeedRandom (void) {
 
-	int seed  = ABLi_popInteger();
+	const auto seed = ABLi_popInteger();
 
 	// DETERMINISTIC-RNG-1: under MC2_DETERMINISTIC_RNG seedRandom(-1) reseeds from the deterministic sim seed (startup or
 	// mission) mixed with a per-call index, never the wall clock. With the gate off it keeps the stock time(nullptr) seed.
@@ -499,7 +499,7 @@ void execStdSeedRandom (void) {
 
 void execStdResetOrders (void) {
 
-	int scope = ABLi_popInteger();
+	const auto scope = ABLi_popInteger();
 
 	if (scope == 0)
 		g_ablExec->CurModule->resetOrderCallFlags();

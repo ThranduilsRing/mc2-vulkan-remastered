@@ -21,7 +21,7 @@ Mechlopedia.cpp			: Implementation of the Mechlopedia component.
 #include"mission.h"   // ENCYCLO-LAZYLOAD-1: initTGLForLogistics
 #include <cstdlib>
 #include"platform_str.h"   // S_stricmp (encyclopedia_<tab> parse)
-#include"../res/resource.h"
+#include"../res/strings.res.h"
 #include"resource_messages.h"
 #include"prefs.h"
 #include"cmponent.h"
@@ -987,7 +987,9 @@ int __cdecl sortWeapon( const void* pW1, const void* pW2 )
 	LogisticsComponent* p1 = *static_cast<LogisticsComponent**>(const_cast<void*>(pW1));
 	LogisticsComponent* p2 = *static_cast<LogisticsComponent**>(const_cast<void*>(pW2));
 
-	return S_stricmp( p1->getName(), p2->getName() );
+	const char* name1 = p1->getName();
+	const char* name2 = p2->getName();
+	return S_stricmp(name1, name2);
 
 }
 

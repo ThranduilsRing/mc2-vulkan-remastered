@@ -375,7 +375,7 @@ void ControlGui::handleVehicleClick( int ID )
 			break;
 		case STOP_VEHICLE:
 			addingArtillery = addingVehicle = addingSalvage = false;
-			for (int i = 0; i < LAST_VEHICLE - 1; i++ )
+			for ( int i = 0; i <= LAST_VEHICLE - 2; i++ )
 			{
 				if ( LogisticsData::instance->strikes.affords( i, vehicleCosts[i], LogisticsData::instance->getResourcePoints() )
 					|| ( LogisticsData::instance->strikes.on && vehicleButtons[i].ID == oldID ) )

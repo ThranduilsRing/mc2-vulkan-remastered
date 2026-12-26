@@ -148,7 +148,7 @@ DROPPED_SPV_PACKAGE = (
 DROPPED_TREE_SUMS = (
     "data/tree_maker/SHA256SUMS",
 )
-DROPPED_UNREAD = {name.casefold() for name in (*DROPPED_SHADER_SOURCES, *DROPPED_SPV_PACKAGE, *DROPPED_TREE_SUMS)}
+DROPPED_UNREAD = {name.casefold() for name in ("shaders/vulkan/terrain_tier1_skirt.frag.spv", *DROPPED_SHADER_SOURCES, *DROPPED_SPV_PACKAGE, *DROPPED_TREE_SUMS)}
 PREVIOUS_NAME = re.compile(r"mc2-(?:base|campaigns)-pt\d+\.zip")
 PUBLISHED_UPDATE = re.compile(rf"{UPDATE_STEM}-\d+\.\d+\.\d+\.zip")
 

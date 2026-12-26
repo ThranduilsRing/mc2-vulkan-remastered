@@ -24,7 +24,7 @@
 #include "mc2str.h"
 #include "career_contracts.h"
 #include "career_preview.h"
-#include "../../res/resource.h"
+#include "../../res/strings.res.h"
 #include "../../GameOS/gameos/utils/mc2log.h"
 #include "../../GuiRuntime/PlayerFrontEnd.h"
 

@@ -24,7 +24,7 @@ Utilities.cpp			: Implementation of the Utilities component.
 // aObject GUI bridge is in use; null in tools without the UI stack.
 bool (*g_uiBridgeRectHook)( const GUI_RECT& rect, unsigned long color, bool filled ) = nullptr;
 
-void drawRect( const GUI_RECT& area, DWORD color )
+auto drawRect(const GUI_RECT& area, DWORD color) -> void
 {
 	if ( color & 0xff000000 )
 	{
@@ -241,7 +241,7 @@ void StaticInfo::init( FitIniFile& file, mc2::czstring blockName, long hiResOffs
 	if ( !textureHandle )
 	{
 		FullPathFileName fullPath;
-		S_strlwr( fileName );
+		(void)S_strlwr( fileName );
 		fullPath.init( artPath, fileName, ".tga" );
 		int ID;
 		{

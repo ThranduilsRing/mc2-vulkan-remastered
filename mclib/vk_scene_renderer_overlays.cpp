@@ -151,7 +151,7 @@ void mc2::VkSceneRenderer::renderListsOverlaysOld (RenderSubmissions& submission
                 }
                 break;
             case Op::AlphaTest:
-                gos_SetRenderState( gos_State_AlphaTest, states);
+                ::gos_SetRenderState(gos_State_AlphaTest, states);
                 break;
             case Op::Submit:
                 switch (event.pass) {

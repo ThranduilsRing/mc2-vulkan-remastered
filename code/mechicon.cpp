@@ -71,12 +71,12 @@ static const char* hudSheet(bool vehicle)
 std::unique_ptr<StaticInfo>		ForceGroupIcon::jumpJetIcon = nullptr;
 
 std::unique_ptr<MC2Movie>	ForceGroupIcon::bMovie = nullptr;
-DWORD ForceGroupIcon::pilotVideoTexture = 0;
+DWORD			ForceGroupIcon::pilotVideoTexture{ 0 };
 MechWarrior*	ForceGroupIcon::pilotVideoPilot = nullptr;
 
 
-float			ForceGroupIcon::unitIconX = 32;
-float			ForceGroupIcon::unitIconY = 38;
+float ForceGroupIcon::unitIconX = 32.0f;
+float ForceGroupIcon::unitIconY = 38.0f;
 long			ForceGroupIcon::pilotTextTop[17] = {0};
 
 
@@ -1248,7 +1248,7 @@ void ForceGroupIcon::drawDeathEffect()
 {
 	bool bFinished = true;
     int i = 0;
-	for (; i < NUM_DEATH_INFOS - 1; i++ )
+    for ( i = 0; i < NUM_DEATH_INFOS - 1; ++i )
 	{
 		if ( animationInfos[i].time < deathAnimationTime &&
 			 animationInfos[i+1].time > deathAnimationTime )
@@ -1259,24 +1259,24 @@ void ForceGroupIcon::drawDeathEffect()
 			float percent = currentTime/totalTime;
 			
 			// since I know we're going from white to black, I'm only going to much with the alpha separately
-			uint32_t alphaMin = (animationInfos[i].color >> 24) & 0xff;
-			uint32_t alphaMax = (animationInfos[i+1].color >> 24)& 0xff;
+			uint32_t alphaMin = animationInfos[i].color >> 24;
+			uint32_t alphaMax = animationInfos[i + 1].color >> 24;
 
 			uint32_t newAlpha = static_cast<float>(alphaMin) + (static_cast<float>((alphaMax - alphaMin)))*percent;
 			
-			uint32_t redMin = (animationInfos[i].color & 0x00ff0000)>>16;
-			uint32_t redMax = (animationInfos[i+1].color & 0x00ff0000)>>16;
+			uint32_t redMin = (animationInfos[i].color >> 16) & 0xff;
+			uint32_t redMax = (animationInfos[i + 1].color >> 16) & 0xff;
 			uint32_t newRed = static_cast<float>(redMin) + (static_cast<float>((redMax - redMin)))*percent;
 			
-			uint32_t greenMin = (animationInfos[i].color & 0x0000ff00)>>8;
-			uint32_t greenMax = (animationInfos[i+1].color & 0x0000ff00)>>8;
+			uint32_t greenMin = (animationInfos[i].color >> 8) & 0xff;
+			uint32_t greenMax = (animationInfos[i + 1].color >> 8) & 0xff;
 			uint32_t newGreen = static_cast<float>(greenMin) + (static_cast<float>((greenMax - greenMin)))*percent;
 			
-			uint32_t blueMin = animationInfos[i].color & 0x000000ff;
-			uint32_t blueMax = animationInfos[i+1].color & 0x000000ff;
+			uint32_t blueMin = animationInfos[i].color & 0xff;
+			uint32_t blueMax = animationInfos[i + 1].color & 0xff;
 			uint32_t newBlue = static_cast<float>(blueMin) + (static_cast<float>((blueMax - blueMin)))*percent;
 
-			uint32_t newColor = newBlue + (newGreen << 8) + (newRed << 16) + (newAlpha <<24);
+			uint32_t newColor = (newAlpha << 24) + (newRed << 16) + (newGreen << 8) + newBlue;
 							
 			drawRect( selectionRect[locationIndex], newColor );
 			bFinished = false;
@@ -1286,7 +1286,7 @@ void ForceGroupIcon::drawDeathEffect()
 				long color = 0xff000000;
 				if ( deathAnimationTime < .4 
 					|| (deathAnimationTime > .8 && deathAnimationTime < 1.2)
-					|| (deathAnimationTime > 1.6 && deathAnimationTime < 2.0))
+					|| (1.6 < deathAnimationTime && deathAnimationTime < 2.0) )
 				{
 					color = 0xffff0000;
 				}

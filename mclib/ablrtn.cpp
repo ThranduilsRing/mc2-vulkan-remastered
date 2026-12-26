@@ -530,7 +530,8 @@ profile = true;
 		aFile->create("ablFile.txt");
 		aFile->writeString("Testing writeString");
 		aFile->writeByte(nullptr);
-		aFile->writeInt(100);
+		const int testValue = 100;
+		aFile->writeInt(testValue);
 		aFile->close();
 	}
 
@@ -539,7 +540,7 @@ profile = true;
 		auto bFile = std::make_unique<ABLFile>();
 		bFile->open("ablFile.txt");
 		bFile->readString(s);
-		int32_t val = bFile->readInt();
+		bFile->readInt();
 		bFile->close();
 	}
 #endif

@@ -226,7 +226,7 @@ void DEBUGWINS_renderSpecialWindows (void) {
 	if (DebugScoreBoardOpen) {
 		if (MPlayer) {
 			long curY = Environment.screenHeight - 390;
-			for (int i = 0; i < MPlayer->numTeams; i++) {
+			for (long i = 0; i < MPlayer->numTeams; i++) {
 				char s[256];
 				mc2::fmt::to_buf(s, "Team {:d} score = {:d}", mc2::fmt::as_i32(i), mc2::fmt::as_i32(MPlayer->teamScore[i]));
 				gos_TextSetPosition(Environment.screenWidth - 380, curY);

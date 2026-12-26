@@ -21,7 +21,7 @@ SalvageMechArea.cpp			: Implementation of the SalvageMechArea component.
 #include "economy_rules.h"
 #include "../mclib/campaign_mod_catalogue.h"
 #include "team.h"
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 #include"gamesound.h"
 #include"mc2str.h"
 #include "Platform/StackAllocation.hpp"
@@ -210,7 +210,7 @@ void SalvageMechScreen::init(FitIniFile* file)
 
 	BattleMech** pSortedMechs = static_cast<BattleMech**>(MC2_STACK_ALLOC( ObjectManager->numMechs * sizeof( BattleMech* ) ));
 	int count = 0;
-	for (int i = 0; i < ObjectManager->numMechs; i++ )
+	for ( int i = 0; i < ObjectManager->numMechs; ++i )
 	{
 		BattleMech* pMech = ObjectManager->getMech( i );
 		// A foot unit on a mech chassis (MC2X/MCO elementals) is no salvage row either.
@@ -480,7 +480,7 @@ void	SalvageListItem::init( FitIniFile* file )
 
 	file->seekBlock( "MechEntryIcon" );
 	file->readIdLong( "XLocation", iconRect.left );
-	file->readIdLong( "YLocation", iconRect.right );
+	file->readIdLong( "YLocation", iconRect.top );
 	file->readIdLong( "Width", width );
 	file->readIdLong( "Height", height );
 	iconRect.right= iconRect.left + width;
@@ -601,7 +601,7 @@ void SalvageListItem::update()
 		{
 			if ( userInput->isLeftClick() )
 			{
-				SalvageMechArea::instance->setMech( pVariant, psBlue, psGreen, psRed, isVehicleUnit ? icon : nullptr );	
+				SalvageMechArea::instance->setMech( pVariant, psRed, psGreen, psBlue, isVehicleUnit ? icon : nullptr );	
 				soundSystem->playDigitalSample( LOG_WRONGBUTTON );
 			}
 		}
@@ -614,7 +614,7 @@ void SalvageListItem::update()
 		{
 			if ( userInput->isLeftClick() )
 			{
-				SalvageMechArea::instance->setMech( pVariant, psBlue, psGreen, psRed, isVehicleUnit ? icon : nullptr );	
+				SalvageMechArea::instance->setMech( pVariant, psRed, psGreen, psBlue, isVehicleUnit ? icon : nullptr );	
 			}
 		}
 	}
@@ -626,7 +626,7 @@ void SalvageListItem::update()
 		{
 			if ( userInput->isLeftClick() )
 			{
-				SalvageMechArea::instance->setMech( pVariant, psBlue, psGreen, psRed, isVehicleUnit ? icon : nullptr );	
+				SalvageMechArea::instance->setMech( pVariant, psRed, psGreen, psBlue, isVehicleUnit ? icon : nullptr );	
 				pressedAnim.begin();
 			}
 			// here's where you'd do the highlight thing
@@ -649,7 +649,7 @@ void SalvageListItem::update()
 			if ( !pressedAnim.isAnimating() )
 			{
 				pressedAnim.begin();
-				SalvageMechArea::instance->setMech( pVariant, psBlue, psGreen, psRed, isVehicleUnit ? icon : nullptr );
+				SalvageMechArea::instance->setMech( pVariant, psRed, psGreen, psBlue, isVehicleUnit ? icon : nullptr );
 			}
 			pressedAnim.update();
 		}
@@ -805,7 +805,7 @@ void SalvageMechArea::setMech( LogisticsVariant* pMech, long red, long green, lo
 		if ( vehicleIcon )
 			mechCamera.setMech( nullptr );
 		else
-			mechCamera.setMech( mc2::str::file_stem( pMech->getFileName() ).c_str(), red, green, blue );
+			mechCamera.setMech( mc2::str::file_stem( pMech->getFileName() ).c_str(), blue, red, green );
 
 		textObjects[NAME_TEXTID].setText( pMech->getName() );
 		char text[256];
@@ -817,7 +817,7 @@ void SalvageMechArea::setMech( LogisticsVariant* pMech, long red, long green, lo
 		textObjects[SPEED_TEXTID].setText( text );
 		mc2::fmt::to_buf( text, "{:d}", mc2::fmt::as_i32(pMech->getJumpRange() * 25) );
 		textObjects[JUMP_TEXTID].setText( text );
-		uint32_t tmpColor;
+		uint32_t tmpColor{};
 		textObjects[RANGE_TEXTID].setText( pMech->getOptimalRangeString( tmpColor ) );
 		textObjects[RANGE_TEXTID].setColor( ( tmpColor ) );
 

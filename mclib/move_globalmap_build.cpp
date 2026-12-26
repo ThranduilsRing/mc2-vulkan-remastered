@@ -107,42 +107,20 @@ long GlobalMap::init (PacketFilePtr packetFile, long whichPacket, bool restoreSa
 
 	long startPacket = whichPacket;
 
-	uint32_t version = 0;
-	long result = packetFile->readPacket(whichPacket++, reinterpret_cast<unsigned char*>(&version));
-	if (result == 0)
-		Fatal(result, " GlobalMap.init: unable to read version packet ");
-	bool badVersion = false;
-	if (version != GLOBALMAP_VERSION_NUMBER)
-		badVersion = true;
-
-	result = packetFile->readPacket(whichPacket++, reinterpret_cast<unsigned char*>(&height));
-	if (result == 0)
-		Fatal(result, " GlobalMap.init: unable to read height packet ");
-	result = packetFile->readPacket(whichPacket++, reinterpret_cast<unsigned char*>(&width));
-	if (result == 0)
-		Fatal(result, " GlobalMap.init: unable to read width packet ");
-	int sectorDim; // this is no longer used...
-	result = packetFile->readPacket(whichPacket++, reinterpret_cast<unsigned char*>(&sectorDim));
-	if (result == 0)
-		Fatal(result, " GlobalMap.init: unable to read sectorDim packet ");
-	result = packetFile->readPacket(whichPacket++, reinterpret_cast<unsigned char*>(&sectorHeight));
-	if (result == 0)
-		Fatal(result, " GlobalMap.init: unable to read sectorHeight packet ");
-	result = packetFile->readPacket(whichPacket++, reinterpret_cast<unsigned char*>(&sectorWidth));
-	if (result == 0)
-		Fatal(result, " GlobalMap.init: unable to read sectorWidth packet ");
-	result = packetFile->readPacket(whichPacket++, reinterpret_cast<unsigned char*>(&numAreas));
-	if (result == 0)
-		Fatal(result, " GlobalMap.init: unable to read numAreas packet ");
-	result = packetFile->readPacket(whichPacket++, reinterpret_cast<unsigned char*>(&numDoors));
-	if (result == 0)
-		Fatal(result, " GlobalMap.init: unable to read numDoors packet ");
-	result = packetFile->readPacket(whichPacket++, reinterpret_cast<unsigned char*>(&numDoorInfos));
-	if (result == 0)
-		Fatal(result, " GlobalMap.init: unable to read numDoorInfos packet ");
-	result = packetFile->readPacket(whichPacket++, reinterpret_cast<unsigned char*>(&numDoorLinks));
-	if (result == 0)
-		Fatal(result, " GlobalMap.init: unable to read numDoorLinks packet ");
+	std::uint32_t version = 0;
+	int32_t sectorDim = 0; // this is no longer used...
+	void* const header[] = {&version, &height, &width, &sectorDim, &sectorHeight, &sectorWidth, &numAreas, &numDoors, &numDoorInfos, &numDoorLinks};
+	// Each header packet is exactly 4 bytes; a packet of another size would be copied whole over the stack.
+	for (void* field : header) {
+		if (!mc2::pak::readExact(*packetFile, whichPacket++, field, 4, "global move map header")) {
+			height = width = sectorHeight = sectorWidth = 0;
+			numAreas = numDoors = numDoorInfos = numDoorLinks = 0;
+			badLoad = true;
+			return(whichPacket - startPacket);
+		}
+	}
+	const bool badVersion = version != GLOBALMAP_VERSION_NUMBER;
+	long result = 0;
 
 	// The counts size every buffer below; a pak is mod content, so a count out of range refuses the map instead of sizing a buffer.
 	{
@@ -246,6 +224,16 @@ long GlobalMap::init (PacketFilePtr packetFile, long whichPacket, bool restoreSa
 	}
 	if (result == 0)
 		Fatal(result, " GlobalMap.init: unable to read areaMap packet ");
+	{
+		for (size_t c = 0; c < static_cast<size_t>(height) * static_cast<size_t>(width); c++) {
+			if (areaMap[c] < -2 || areaMap[c] >= numAreas) {
+				MC2_LOG(Io, Error, "move: global move map areaMap cell {} is {}; the map is not loaded",
+					static_cast<int>(c), static_cast<int>(areaMap[c]));
+				badLoad = true;
+				return(13 + numDoorInfos + (numDoors + NUM_DOOR_OFFSETS) * 2);
+			}
+		}
+	}
 
 	// Same mod-tolerance pattern for areas packet. Carver5O may also have
 	// a larger areas struct size per entry (extended mod schema).
@@ -288,8 +276,9 @@ long GlobalMap::init (PacketFilePtr packetFile, long whichPacket, bool restoreSa
 				areas[i].teamID   = teamIDVal;
 				areas[i].offMap   = offMapVal;
 				areas[i].open     = openVal;
-				areas[i].doors_Legacy32bitPtr = 0;
-				areas[i].cellsCovered_Legacy32bitPtr = 0;
+				GlobalMapArea& area = areas[i];
+				area.doors_Legacy32bitPtr = 0;
+				area.cellsCovered_Legacy32bitPtr = 0;
 			}
 		}
 	} else {
@@ -616,7 +605,7 @@ long GlobalMap::init (PacketFilePtr packetFile, long whichPacket, bool restoreSa
 			mc2::fmt::to_buf(s, "     {}", mc2::fmt::safe(typeString[std::to_underlying(areas[i].type)]));
 			log->write(s);
 			for (long d = 0; d < areas[i].numDoors; d++) {
-                const DoorInfo& door = areas_doors[i][d];
+				const auto& door = areas_doors[i][d];
 				mc2::fmt::to_buf(s, "     door {:03d} is {:d} ({:d}:{:d} & {:d}) ",
 					mc2::fmt::as_i32(d), mc2::fmt::as_i32(door.doorIndex), mc2::fmt::as_i32(door.doorSide),
 					mc2::fmt::as_i32(doors[door.doorIndex].area[0]), mc2::fmt::as_i32(doors[door.doorIndex].area[1]));
@@ -642,36 +631,38 @@ long GlobalMap::write (PacketFilePtr packetFile, long whichPacket, mc2::save::Na
 	if (!packetFile)
 		return(numPackets);
 
-	uint32_t version = GLOBALMAP_VERSION_NUMBER;
-	long result = packetFile->writePacket(whichPacket++, version);
+	long result = 0;
+	auto writeScalar = [&](auto value) {
+		return result = packetFile->writePacket(whichPacket++, value);
+	};
+	writeScalar(static_cast<std::uint32_t>(GLOBALMAP_VERSION_NUMBER));
 	if (result <= 0)
 		Fatal(result, " GlobalMap.write: Unable to write version packet ");
-	result = packetFile->writePacket(whichPacket++, height);
+	writeScalar(height);
 	if (result <= 0)
 		Fatal(result, " GlobalMap.write: Unable to write height packet ");
-	result = packetFile->writePacket(whichPacket++, width);
+	writeScalar(width);
 	if (result <= 0)
 		Fatal(result, " GlobalMap.write: Unable to write width packet ");
-	uint32_t sectorDim = SECTOR_DIM;
-	result = packetFile->writePacket(whichPacket++, sectorDim);
+	writeScalar(static_cast<std::uint32_t>(SECTOR_DIM));
 	if (result <= 0)
 		Fatal(result, " GlobalMap.write: Unable to write sectorDim packet ");
-	result = packetFile->writePacket(whichPacket++, sectorHeight);
+	writeScalar(sectorHeight);
 	if (result <= 0)
 		Fatal(result, " GlobalMap.write: Unable to write sectorHeight packet ");
-	result = packetFile->writePacket(whichPacket++, sectorWidth);
+	writeScalar(sectorWidth);
 	if (result <= 0)
 		Fatal(result, " GlobalMap.write: Unable to write sectorWidth packet ");
-	result = packetFile->writePacket(whichPacket++, numAreas);
+	writeScalar(numAreas);
 	if (result <= 0)
 		Fatal(result, " GlobalMap.write: Unable to write numAreas packet ");
-	result = packetFile->writePacket(whichPacket++, numDoors);
+	writeScalar(numDoors);
 	if (result <= 0)
 		Fatal(result, " GlobalMap.write: Unable to write numDoors packet ");
-	result = packetFile->writePacket(whichPacket++, numDoorInfos);
+	writeScalar(numDoorInfos);
 	if (result <= 0)
 		Fatal(result, " GlobalMap.write: Unable to write numDoorInfos packet ");
-	result = packetFile->writePacket(whichPacket++, numDoorLinks);
+	writeScalar(numDoorLinks);
 	if (result <= 0)
 		Fatal(result, " GlobalMap.write: Unable to write numDoorLinks packet ");
 
@@ -679,23 +670,13 @@ long GlobalMap::write (PacketFilePtr packetFile, long whichPacket, mc2::save::Na
 	if (result <= 0)
 		Fatal(result, " GlobalMap.write: Unable to write areaMap packet ");
 
-	std::vector<DoorInfoPtr> doorInfoSave(MAX_GLOBALMAP_AREAS);
-	for (int i = 0; i < numAreas; i++) {
-		doorInfoSave[i] = areas_doors[i];
-		areas_doors[i] = nullptr;
-
-		areas[i].ownerWID = 0;
-		areas[i].teamID = -1;
-		areas[i].open = true;
-	}
+	// Written from a copy: the live areas keep their owner, team and open state.
+	std::vector<GlobalMapArea> areasOut = mc2::globalmap::areasForSave(areas, numAreas);
 	if (format.areas) {
-		auto bytes = mc2::save::encodeNavigationRecord(std::span(areas, numAreas), mc2::save::tagMapAreas);
+		auto bytes = mc2::save::encodeNavigationRecord(std::span(areasOut), mc2::save::tagMapAreas);
 		result = packetFile->writePacket(whichPacket++, bytes.data(), static_cast<unsigned int>(bytes.size()));
 	} else {
-		result = packetFile->writePacket(whichPacket++, reinterpret_cast<unsigned char*>(areas), sizeof(GlobalMapArea) * numAreas);
-	}
-	for (int i = 0; i < numAreas; i++) {
-		areas_doors[i] = doorInfoSave[i];
+		result = packetFile->writePacket(whichPacket++, reinterpret_cast<unsigned char*>(areasOut.data()), sizeof(GlobalMapArea) * numAreas);
 	}
 	if (result <= 0)
 		Fatal(result, " GlobalMap.write: Unable to write areas packet ");
@@ -728,28 +709,13 @@ long GlobalMap::write (PacketFilePtr packetFile, long whichPacket, mc2::save::Na
 		}
 	Assert(numDoorInfosWritten == numDoorInfos, 0, " GlobalMap.write: Error in writing DoorInfos ");
 
-	std::vector<std::array<DoorLinkPtr, 2>> doorLinkSave(MAX_GLOBALMAP_DOORS);
-	for (int i = 0; i < numDoors + NUM_DOOR_OFFSETS; i++) {
-		doorLinkSave[i][0] = doors_links[i][0];
-		doorLinkSave[i][1] = doors_links[i][1];
-		doors_links[i][0] = nullptr;
-		doors_links[i][1] = nullptr;
-		doors[i].parent = 0;
-		doors[i].fromAreaIndex = 0;
-		doors[i].flags = 0;
-		doors[i].g = 0;
-		doors[i].hPrime = 0;
-		doors[i].fPrime = 0;
-	}
+	// Written from a copy: the live doors keep their search scratch.
+	std::vector<GlobalMapDoor> doorsOut = mc2::globalmap::doorsForSave(doors, numDoors + NUM_DOOR_OFFSETS);
 	if (format.doors) {
-		auto bytes = mc2::save::encodeNavigationRecord(std::span(doors, numDoors + NUM_DOOR_OFFSETS), mc2::save::tagMapDoors);
+		auto bytes = mc2::save::encodeNavigationRecord(std::span(doorsOut), mc2::save::tagMapDoors);
 		result = packetFile->writePacket(whichPacket++, bytes.data(), static_cast<unsigned int>(bytes.size()));
 	} else {
-		result = packetFile->writePacket(whichPacket++, reinterpret_cast<unsigned char*>(doors), sizeof(GlobalMapDoor) * (numDoors + NUM_DOOR_OFFSETS));
-	}
-	for (int i = 0; i < (numDoors + NUM_DOOR_OFFSETS); i++) {
-		doors_links[i][0] = doorLinkSave[i][0];
-		doors_links[i][1] = doorLinkSave[i][1];
+		result = packetFile->writePacket(whichPacket++, reinterpret_cast<unsigned char*>(doorsOut.data()), sizeof(GlobalMapDoor) * (numDoors + NUM_DOOR_OFFSETS));
 	}
 	if (result <= 0)
 		Fatal(result, " GlobalMap.write: Unable to write doors packet ");
@@ -1003,13 +969,13 @@ void GlobalMap::calcAreas (void) {
 		areas[i].sectorC = 0;
 		areas[i].type = _AreaType::AREA_TYPE_NORMAL;
 		areas[i].numDoors = 0;
-		areas[i].doors_Legacy32bitPtr = 0;
+		areas[i].doors_Legacy32bitPtr = {};
 		areas_doors[i] = nullptr;
 		areas[i].ownerWID = 0;
 		areas[i].teamID = -1;
 		areas[i].offMap = false;
 		areas[i].open = true;
-		areas[i].cellsCovered_Legacy32bitPtr = 0;
+		areas[i].cellsCovered_Legacy32bitPtr = {};
 		areas_cellsCovered[i] = nullptr;
 	}
 

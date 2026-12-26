@@ -21,6 +21,7 @@
 #include "wasd_layout.h"
 #include "gameos_debug_keys.h"
 #include "Gates/render_options.h"
+#include "waypoint_latch.h"
 
 namespace {
 // Bounded, NUL-terminated copy (replaces MSVC-only strncpy_s(_TRUNCATE) so the Linux box build compiles).
@@ -1420,7 +1421,7 @@ int MissionInterfaceManager::update( bool leftClickedClick, bool rightClickedCli
 				pMover->handleTacticalOrder(tacOrder);
 				continue;
 			}
-			if ( pMover->isSelected() && !pMover->getPilot()->getExecutingTacOrderQueue() && commanderIsHome(pMover->getCommander()) )
+			if ( pMover->isSelected() && mc2::guiinput::pilotQueueIdle( pMover->getPilot() ) && commanderIsHome(pMover->getCommander()) )
 			{
 				if (MPlayer && !MPlayer->isServer()) {
 					TacticalOrder tacOrder;
@@ -1436,6 +1437,7 @@ int MissionInterfaceManager::update( bool leftClickedClick, bool rightClickedCli
 		}
 		bRetVal = 1;
 	}
+	mc2::input::waypointLatch().consumeRelease();
 
 	mouseX = MouseX;
 	mouseY = mouseY;

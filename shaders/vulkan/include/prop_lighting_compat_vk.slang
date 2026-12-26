@@ -50,7 +50,7 @@ float3 propAuthoredColor(SurfaceMaterial s, bool alphaTest, bool authoredOrm, fl
         if (dot(H,H) > 1e-8) {
             H = normalize(H);
             float nh = max(dot(s.normal,H),0.0), nv = max(dot(s.normal,V),0.0);
-            float a2 = min(pow(s.roughness,4.0) + min(2.0*kernelVar,0.18), 1.0);   // specular AA: Kaplanyan-Hoffman roughness floor, saturated
+            float a2 = min(pow(s.roughness,4.0) + min(2.0*kernelVar,0.18), 1.0);   // specular AA: Kaplanyan-Hill roughness floor, saturated
             float d = nh*nh*(a2-1.0)+1.0;
             float D = a2 / max(3.14159265*d*d,1e-5);
             float k = (s.roughness+1.0)*(s.roughness+1.0)/8.0;

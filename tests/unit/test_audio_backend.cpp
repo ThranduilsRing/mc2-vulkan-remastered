@@ -818,3 +818,72 @@ TEST_CASE("ModAudio/streamed audio resolves stock < mod: override by name, add b
     std::filesystem::remove_all(modsRoot);
     std::filesystem::remove_all("data/mvh_audio");
 }
+
+#ifdef access
+#undef access   // <io.h> maps access() to _access; mc2::access is a namespace
+#endif
+#include "../../mclib/access_audio.h"
+// ACCESS-09 post-mix proof: the real mixer, the shipped fold, the shipped gain. Capture records after the fold here.
+namespace {
+struct FoldCapture : Capture {
+    static void SDLCALL mixFold(void* context, MIX_Mixer* mixer, const SDL_AudioSpec* spec, float* stream, int samples) {
+        mc2::access::downmixToMono(stream, samples, spec->channels);
+        Capture::mix(context, mixer, spec, stream, samples);
+    }
+    bool recordFolded() {
+        MIX_SetPostMixCallback(gosAudio_GetMixer(), mixFold, this);
+        std::unique_lock lock(mutex);
+        const bool complete = ready.wait_for(lock, std::chrono::seconds(3), [&] { return count == pcm.size(); });
+        lock.unlock(); MIX_SetPostMixCallback(gosAudio_GetMixer(), nullptr, nullptr);
+        return complete;
+    }
+};
+}
+
+TEST_CASE("AccessAudio/mono fold of a hard-left sound gives identical left and right samples") {
+    AudioDevice device;
+    REQUIRE(gos_CreateAudio());
+    Clip clip;
+    gosAudio_AllocateChannelSliders(0, gosAudio_Volume | gosAudio_Panning);
+    gosAudio_AssignResourceToChannel(0, clip.handle);
+    gosAudio_SetChannelSlider(0, gosAudio_Panning, -1.0f);
+    gosAudio_SetChannelSlider(0, gosAudio_Volume, 1.0f);
+    gosAudio_SetChannelPlayMode(0, gosAudio_Loop);
+    FoldCapture capture;
+    REQUIRE(capture.recordFolded());
+    int differing = 0, loud = 0;
+    for (std::size_t i = 4096; i + 1 < capture.pcm.size(); i += 2) {
+        if (capture.pcm[i] != capture.pcm[i + 1]) ++differing;
+        if (std::abs(static_cast<int>(capture.pcm[i])) > 500) ++loud;
+    }
+    CHECK(differing == 0);
+    CHECK(loud > 100);   // the sound is audible on the right side too, not silence folded to silence
+}
+
+TEST_CASE("AccessAudio/UI gain applies after the mixer clamp: base volume 1 with UI 0.75 and 0.25, weapon unchanged") {
+    AudioDevice device;
+    REQUIRE(gos_CreateAudio());
+    Clip clip;
+    gosAudio_AllocateChannelSliders(0, gosAudio_Volume | gosAudio_Panning);
+    // base volume 1.0 is saturated at the backend clamp: a gain folded into the slider first would vanish (0.75) or distort (0.25)
+    const unsigned long ids[5] = {static_cast<unsigned long>(ER_LASER_FIRE), static_cast<unsigned long>(BUTTON5), static_cast<unsigned long>(BUTTON5), static_cast<unsigned long>(BUTTON5), static_cast<unsigned long>(ER_LASER_FIRE)};
+    const float ui[5] = {0.25f, 1.0f, 0.75f, 0.25f, 0.25f};   // weapon at 0.25, UI default, UI 0.75, UI 0.25, then a weapon again (must be restored)
+    double level[5]{};
+    for (int i = 0; i < 5; ++i) {
+        gosAudio_SetChannelPlayMode(0, gosAudio_Stop);
+        gosAudio_SetChannelSlider(0, gosAudio_Panning, 0.0f);
+        gosAudio_SetChannelSlider(0, gosAudio_Volume, 1.0f);
+        gosAudio_AssignResourceToChannel(0, clip.handle);   // resets the channel's gain scale and applies it
+        const float gain = mc2::access::uiSoundGain(ids[i], ui[i]);
+        if (gain != 1.0f) gosAudio_SetChannelGainScale(0, gain);
+        gosAudio_SetChannelPlayMode(0, gosAudio_Loop);
+        Capture capture;
+        REQUIRE(capture.record());
+        level[i] = capture.mean(0);
+    }
+    REQUIRE(level[0] > 0.0);
+    CHECK(level[1] / level[0] == doctest::Approx(1.0).epsilon(0.03));    // weapon at base 1 equals the UI sound at its 1.0 default
+    CHECK(level[2] / level[0] == doctest::Approx(0.75).epsilon(0.05));
+    CHECK(level[3] / level[0] == doctest::Approx(0.25).epsilon(0.08));
+    CHECK(level[4] / level[0] == doctest::Approx(1.0).epsilon(0.03));    // the UI scale did not stay on the next sound
+}

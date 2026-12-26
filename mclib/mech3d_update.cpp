@@ -473,8 +473,10 @@ long Mech3DAppearance::update (bool animate)
 		const bool gpuVis = s_gpuCullLifecycle
 			? gpu_cull::readback_isActorVisibleLagged(static_cast<uint32_t>(actorHandle_))
 			: inView;
-		if ((turn < 3) || gpuVis || (unitAnim().currentGestureId == GestureJump))
-			updateGeometry();
+		// 649c: a body off the view whose swept shadow meets it, or hidden by the cockpit eye, still casts: keep its pose fresh.
+		const MechBodyDraw bodyDraw = mechBodyDraw(gpuVis, true, false, cockpitHidden, shadowInView);
+		if ((turn < 3) || bodyDraw.pose || (unitAnim().currentGestureId == GestureJump))
+			updateGeometry((turn < 3) || gpuVis || cockpitHidden || (unitAnim().currentGestureId == GestureJump));
 
 		// Slice B1: refresh per-actor LightsData UBO slot index for the
 		// GPU mech batcher path. Mirrors bdactor.cpp pattern. No-op
@@ -547,8 +549,8 @@ long Mech3DAppearance::update (bool animate)
 		
 		qRotation = mc2::math::quatFromEuler(mc2::math::Euler(dRot[1].x * DEGREES_TO_RADS, dRot[1].y * DEGREES_TO_RADS, dRot[1].z * DEGREES_TO_RADS));
 
-        // sebi: update texture handle, it will not be updated it updateGeometry 
-        // is not caaled which is not correct and leads to 
+		// Both arm texture bindings need refreshing even when the geometry update is
+		// skipped, so their draw flags still match.
         // "Flags do not match either set of vertex Data" (see render_submissions.h)
 		leftArm->SetTextureHandle(0,localTextureHandle);
 
@@ -624,8 +626,8 @@ long Mech3DAppearance::update (bool animate)
 		
 		qRotation = mc2::math::quatFromEuler(mc2::math::Euler(dRot[0].x * DEGREES_TO_RADS, dRot[0].y * DEGREES_TO_RADS, dRot[0].z * DEGREES_TO_RADS));
 
-        // sebi: update texture handle, it will not be updated it updateGeometry 
-        // is not caaled which is not correct and leads to 
+		// Both arm texture bindings need refreshing even when the geometry update is
+		// skipped, so their draw flags still match.
         // "Flags do not match either set of vertex Data" (see render_submissions.h)
 		rightArm->SetTextureHandle(0,localTextureHandle);
 

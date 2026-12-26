@@ -120,10 +120,23 @@ void BldgAppearance::updateFrameEffects()
 				pointLight->SetaRGB(0xffd0e8ff);   // blue-white; stock 0x99cccc is too dim at the 1.0 intensity ceiling
 				coilLit = true;
 			}
+			// OWNERFB-24: a street lamp is a real point light at the lamp head with a ground pool,
+			// not the faint terrain-vertex occupancy spill the stock definition authors.
+			if (appearType->streetLamp && !coilLit)
+			{
+				glm::vec3 head = position + glm::vec3(0.0f, 0.0f, 24.0f);   // pole height; the leaf origin sits at ground level
+				pointLight->SetPosition(&head);
+				pointLight->spotDir = glm::vec3(0.0f, 0.0f, -1.0f);
+				pointLight->spotCosOuter = 0.0f;   // plain point: no cone, no shadow tile, cheapest in the pool
+				pointLight->SetFalloffDistances(0.0f, 110.0f);
+				pointLight->lightType = TG_LIGHT_POINT;
+				pointLight->SetaRGB(0xffffd8a0);   // warm sodium white
+				coilLit = true;
+			}
 			// LIGHTS-R3: occupancy spill, not a stage light -- several of these overlap in a
 			// base centre (owner: "too bright in the middle compared to the ambient").
-			// The Coil's lamp is a real light (street-lamp family), not occupancy spill.
-			const float buildingLightIntensity = coilLit ? 1.0f : appearType->stockTerrainLamp
+			// The Coil's and street lamps' lights are real lights, not occupancy spill.
+			const float buildingLightIntensity = coilLit ? (appearType->streetLamp ? 0.8f : 1.0f) : appearType->stockTerrainLamp
 				? std::min(appearType->terrainLightIntensity * 1.5f, 0.15f) : appearType->terrainLightIntensity;
 			pointLight->SetIntensity(buildingLightIntensity * eye->getNightFactor() *
                 visualTuning_environment().buildingSpillIntensityScale);
@@ -159,6 +172,9 @@ void BldgAppearance::updateFrameEffects()
 			int diagSpotlightsFound = 0;
 			int diagRegistered = 0;
 			int diagOverflow = 0;
+			bool overflow = false;
+			const size_t nextLight = spotlightLights_.size();
+			size_t ordinal = 0;
 			for (int i = 0; i < bldgShape->GetNumShapes(); ++i)
 			{
 				const TG_ShapeRec* recp = bldgShape->GetShapeRec(i);
@@ -186,6 +202,8 @@ void BldgAppearance::updateFrameEffects()
 					mc2_cone_glow::GetNodeBeams(bldgShape, nodeId, nullptr, kMaxBeamsPerNode));
 				for (int beam = 0; beam < nBeams; ++beam)
 				{
+					if (ordinal++ < nextLight)
+						continue;
 					TG_LightPtr light = static_cast<TG_LightPtr>(malloc(sizeof(TG_Light)));
 					light->init(TG_LIGHT_POINT);            // v1 — POINT (OQ2)
 					light->SetaRGB(0xffe8c870);             // OQ3 warm hardcoded
@@ -193,7 +211,7 @@ void BldgAppearance::updateFrameEffects()
 					light->SetFalloffDistances(20.0f, 80.0f); // OQ4
 
 					long slotId = eye->addWorldLight(light);  // camera.h
-					if (slotId < 0) { free(light); break; }  // pool overflow
+					if (slotId < 0) { free(light); overflow = true; break; }  // pool overflow
 
 					spotlightLights_.push_back(light);
 					spotlightSlotIds_.push_back(static_cast<DWORD>(slotId));
@@ -202,6 +220,8 @@ void BldgAppearance::updateFrameEffects()
 					// Camera::updateLights per-slot probe can recognize it.
 					mc2_spotlight_diag::tag_slot(eye, slotId, mc2_spotlight_diag::Bldg, this);
 				}
+				if (overflow)
+					break;
 				++diagRegistered;
 			}
 			// Pool overflow detection: any spotlight found but not registered
@@ -225,7 +245,7 @@ void BldgAppearance::updateFrameEffects()
 					diagRegistered, diagOverflow);
 				std::fflush(stderr);
 			}
-			spotlightsRegistered_ = true;
+			spotlightsRegistered_ = !overflow;
 		}
 		// [SPOT_DIAG v1] T1.15 per-summary registration aggregate (bldg).
 		// Increments every BldgAppearance::update() call; emit every 600 calls

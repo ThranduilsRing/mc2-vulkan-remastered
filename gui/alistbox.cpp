@@ -97,8 +97,6 @@ void aListBox::destroy()
 
 void aListBox::removeAllItems( bool bDelete )
 {
-    // sebi: WTF??? always true
-	//if (items)
 	{
 		for ( int i = 0; i < itemCount; i++ )
 		{
@@ -339,7 +337,7 @@ void aListBox::render()
 		// draw black box above this
 		if ( !bBridged && ( bTop || bBottom ) )
 		{
-			GUI_RECT rect = { globalX(), globalY() - topHeight, (globalX() + (long)width()), globalY() };
+			GUI_RECT rect = { globalX(), globalY() - topHeight, globalX() + static_cast<long>( width() ), globalY() };
 			if ( bTop )
 				drawRect( rect, 0xff000000 ); 
 			rect.top = globalY() + height()+1;
@@ -401,9 +399,7 @@ long aListBox::AddItem(aListItem* add)
 	{
 		int itemsTotalHeight = 0;
 
-        // sebi: WTF??? always true
-        // putting assert here, because otherwise items[itemCount-1] does bad stuff
-        gosASSERT(itemCount>0);
+		gosASSERT( 0 < itemCount );
 		if ( itemCount>0 )
 			itemsTotalHeight = items[itemCount-1]->bottom() - items[0]->top() + skipAmount;
 
@@ -461,9 +457,7 @@ long	aListBox::InsertItem(aListItem* itemString, long where)
 	if ( scrollBar )
 	{
 		int itemsTotalHeight = 0;
-        // sebi: WTF??? always true
-        // putting assert here, because otherwise items[itemCount-1] does bad stuff
-        gosASSERT(itemCount>0);
+		gosASSERT( 0 < itemCount );
 		if ( itemCount>0 )
 			itemsTotalHeight = items[itemCount-1]->bottom() - items[0]->top();
 
@@ -584,9 +578,7 @@ aListItem* aListBox::GetItem(long itemNumber)
 
 void aListBox::scroll( int amount )
 {
-    // sebi: !items has no sense as will always return false
-	//if ( !items || !itemCount )
-	if ( !itemCount )
+	if ( itemCount == 0 )
 		return;
 
 	if ( amount < 0 && items[0]->globalY() > globalY() ) // no need to scroll
@@ -604,8 +596,6 @@ void aListBox::scroll( int amount )
 long aListBox::GetCheckedItem() const
 {
 	int ret = -1;
-    // sebi: always coca cola...
-	//if ( items )
 	{
 		for ( int i = 0; i < itemCount; i++ )
 		{
@@ -648,8 +638,8 @@ bool				aListBox::pointInScrollBar( long mouseX, long mouseY )
 aTextListItem::aTextListItem( const aFont& newFont )
 {
 	font = newFont;
-	DWORD height;
-	DWORD width;
+	DWORD height{};
+	DWORD width{};
 	font.getSize( width, height, "> ");
 	aListItem::init( width, 0, Environment.screenWidth, ((float)height*1.25) );
 	state = ENABLED;
@@ -659,8 +649,8 @@ aTextListItem::aTextListItem( const aFont& newFont )
 aTextListItem::aTextListItem(long newFontResID)
 {
 	font.init( newFontResID );
-	DWORD height;
-	DWORD width;
+	DWORD height{};
+	DWORD width{};
 	font.getSize( width, height, "> ");
 	aListItem::init( width, 0, Environment.screenWidth, ((float)height*1.25) );
 	state = ENABLED;
@@ -671,8 +661,8 @@ aTextListItem::aTextListItem(long newFontResID)
 void aTextListItem::init(long newFontResID)
 {
 	font.init( newFontResID );
-	DWORD height;
-	DWORD width;
+	DWORD height{};
+	DWORD width{};
 	font.getSize( width, height, "> ");
 	aListItem::init( width, 0, Environment.screenWidth, ((float)height*1.25) );
 	state = ENABLED;

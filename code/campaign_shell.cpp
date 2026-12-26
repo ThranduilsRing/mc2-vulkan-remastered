@@ -17,6 +17,8 @@
 #include "logisticsdialog.h"
 #include "save_delete_target.h"
 #include "logisticsdata.h"
+#include "menu_save.h"
+#include "../GuiRuntime/PlayerFrontEnd.h"
 #include "logisticsmech.h"
 #include "logisticspilot.h"
 #include "logisticscomponent.h"
@@ -43,7 +45,7 @@
 #include "../GameOS/gameos/ui_texture.h"
 #include "../GameOS/gameos/gos_render.h"
 #include "../GuiRuntime/GuiRuntime.h"
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 
 namespace mc2::shell {
 namespace {
@@ -458,6 +460,10 @@ private:
 		selected_.value["savemission"] = f.str( "MissionName" );
 		selected_.value["savemissionfile"] = f.str( "MissionFileName" );
 		selected_.value["savecbills"] = std::to_string( f.num( "CBills", 0 ) );
+		{	// absent (a save from before the record) ran under the mounted mod; "-" is stock
+			const std::string recorded = f.str( "ActiveMod" );
+			selected_.value["savemod"] = std::string( mc2::saveLabelMod( recorded, !recorded.empty(), PlayerFrontEnd::activeModId() ) );
+		}
 	}
 
 	static std::string savePathOf( const std::string& name ) { return std::string( savePath ) + name + ".fit"; }

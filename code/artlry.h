@@ -52,10 +52,10 @@ class ArtilleryChunk {
 
 		char				commanderId;
 		char				strikeType;
-		int                 cellRC[2];
+		int				cellRC[2]{};
 		char				secondsToImpact;
 
-		unsigned int        data;
+		unsigned int			data = 0;
 
 	public:
 
@@ -199,7 +199,7 @@ class Artillery : public GameObject
 		char				teamId;
 		char				commanderId;
 		ArtilleryInfo		info;
-		int32_t             effectId;
+		decltype(ArtilleryData::effectId)	effectId;
 		
 		gosFX::EffectPtr		hitEffect;
 		gosFX::EffectPtr		rightContrail;

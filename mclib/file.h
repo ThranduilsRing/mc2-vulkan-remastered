@@ -256,7 +256,7 @@ class File
 			long writeWord (short value);
 			long writeShort (short value);
 			// readInt's counterpart: NO_ERR when all 4 bytes were written, not a byte count.
-			long writeInt (int value);
+			auto writeInt(int value) -> long;
 			long writeLong (long value);
 			long writeFloat (float value);
 

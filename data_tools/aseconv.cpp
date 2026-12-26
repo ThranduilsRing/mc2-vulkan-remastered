@@ -21,7 +21,7 @@ Camera* eye = NULL;
 float MaxMinUV = 8.0f;
 static LPCTSTR lpszAppName{"MechCmdr2"};
 bool useLOSAngle{};
-HWND appWnd = NULL;
+HWND appWnd{};
 FloatHelpPtr globalFloatHelp{};
 unsigned long currentFloatHelp{};
 
@@ -145,7 +145,7 @@ long convertIni(const WIN32_FIND_DATA& entry) {
                 std::snprintf(key, sizeof(key), "FileName%ld", lod);
                 if (ini.readIdString(key, name, kPathBuf - 1) != NO_ERR)
                     break;
-                delete shape;
+                std::default_delete<TG_TypeMultiShape>{}(shape);
                 shape = loadShape("Main Shape", inputPath(name, ".ase"));
             }
         }
@@ -176,7 +176,7 @@ long convertIni(const WIN32_FIND_DATA& entry) {
             for (long g = 0; g < MaxGestures; ++g)
                 convertAnimation(gesturePath(stem, g).c_str(), shape);
             for (long g = MaxGestures; g < MaxGestures + 2; ++g) {
-                delete shape;
+                std::default_delete<TG_TypeMultiShape>{}(shape);
                 shape = nullptr;
                 convertShapeOnly("Animation", gesturePath(stem, g));
             }
@@ -191,7 +191,7 @@ long convertIni(const WIN32_FIND_DATA& entry) {
                 convertShapeOnly("Damage Shadow Shape", inputPath(damage, ".ase"));
         }
     }
-    delete shape;
+    std::default_delete<TG_TypeMultiShape>{}(shape);
     return NO_ERR;
 }
 
@@ -224,7 +224,7 @@ long convertMatching(const char* pattern) {
 } // namespace
 
 int main(int argc, char** argv) {
-    silentMode = true;
+    ::silentMode = true;
     std::memset(fileName, 0, sizeof(fileName));
     std::memset(listName, 0, sizeof(listName));
     std::memset(prefixPath, 0, sizeof(prefixPath));
@@ -235,7 +235,7 @@ int main(int argc, char** argv) {
     parseArguments(joined);
     if (fileName[0] != '\0') {
         // A single input file: its directory is the prefix.
-        _splitpath(fileName, nullptr, prefixPath, nullptr, nullptr);
+        _splitpath(fileName, NULL, prefixPath, NULL, NULL);
     } else if (prefixPath[0] == '\0') {
         printf("%s <-file file.ase | -prefix-path /path/to/ase/files/> [-dst-path /path/to/output/converted/files/]\n",
                argv[0]);
@@ -243,7 +243,7 @@ int main(int argc, char** argv) {
     }
     // Engine loaders build their output names from tglPath.
     std::strcpy(tglPath, dstPath);
-    create_path(dstPath);
+    (void)create_path(dstPath);
     if (listName[0] == '\0') {
         convertMatching(fileName);
         return 0;
@@ -267,12 +267,12 @@ void __stdcall DoGameLogic() {}
 // The GameOS environment the engine reads while starting up.
 void __stdcall GetGameOSEnvironment(const char* CommandLine) {
     (void)CommandLine;
-    Environment.applicationName = "MechCmdr2";
+    Environment.applicationName = lpszAppName;
     Environment.screenWidth = 640;
     Environment.screenHeight = 480;
     Environment.bitDepth = 16;
     Environment.DoGameLogic = DoGameLogic;
     Environment.UpdateRenderers = UpdateRenderers;
     Environment.version = versionStamp;
-    Environment.checkCDForFiles = false;
+    Environment.checkCDForFiles = {};
 }

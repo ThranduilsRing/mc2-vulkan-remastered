@@ -7,6 +7,7 @@
 // Copyright (C) Microsoft Corporation. All rights reserved.                 //
 //===========================================================================//
 
+#include <cmath>  // before any other include: which abs overload a call binds must not depend on include order
 #include "gos_profiler.h"
 // Include Files
 #ifndef MCLIB_H
@@ -238,6 +239,10 @@ void CollisionGrid::checkGrid (GameObjectPtr obj1, uint8_t class1, const GameObj
 				//--------------------------------------------------------
 				// At this point, we have two objects in the same area
 				// and they can collide.  We now run the bigBoy detection
+				if (class1 < EXPLOSION && class2 < EXPLOSION) {   // these must share a 128-unit tile; 256 leaves room for rounding
+					const glm::vec3 a = obj1->getPosition(), b = obj2->getPosition();
+					if (std::abs(a.x - b.x) > 256.0f || std::abs(a.y - b.y) > 256.0f) continue;
+				}
 				CollisionSystem::detectCollision(obj1,obj2);
 			}
 		}

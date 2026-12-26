@@ -24,7 +24,7 @@ gameTacMap.cpp			: Implementation of the gameTacMap component.
 #include"gamecam.h"
 #include"objective.h"
 #include"mission.h"
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 
 // ---- IN-MISSION-HUD-IMGUI-SCOPE-1 slice E (MC2_HUD_IMGUI_TACMAP, default OFF) ----
 // PLAN (recon of this file):

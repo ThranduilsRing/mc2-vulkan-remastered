@@ -79,6 +79,10 @@ inline bool restoreGridDrag(bool fromGrid, bool overGrid, bool overInventory, bo
     return fromGrid && (cancelled || (!overGrid && !overInventory));
 }
 
+// A vanilla-only campaign keeps a 'Mech's sensor, ECM and probe fixed: the lab shows them but never adds, removes, moves or sells them.
+inline bool fixedElectronics(bool vanillaOnly, bool electronics) {
+    return vanillaOnly && electronics;
+}
 inline bool coolingAllowsRemoval(float maximum, float removed, float heat) {
     return maximum - removed >= heat;
 }

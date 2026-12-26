@@ -62,6 +62,9 @@ long LogisticsMissionInfo::getAllPurchaseFiles( const char** list, long& maxCoun
 
 long LogisticsMissionInfo::getCurrentDropWeight() const
 {
+	if ( !groups || currentStage < 0 || currentStage >= groupCount )
+		return 10000L;
+
 	MissionGroup* pGroup = &groups[currentStage];
 
 	if ( currentMission != -1 )	
@@ -96,7 +99,7 @@ std::string LogisticsMissionInfo::getCurrentVideo() const
 
 std::optional<long> LogisticsMissionInfo::getCurrentLogisticsTuneId()
 {
-	//sebi: ORIG BUG FIX: when campaign is finished currentStage is increased and finally reaches groupCount
+	// Finishing a campaign can leave the stage one past the final group.
 	if (currentStage >= groupCount)
 		return std::nullopt;
 
@@ -110,7 +113,6 @@ std::optional<long> LogisticsMissionInfo::getCurrentLogisticsTuneId()
 
 std::string LogisticsMissionInfo::getCurrentMissionDescription() const
 {
-	//sebi
 	if ( !groups || currentStage < 0 || currentStage >= groupCount )
 		return std::string();
 
@@ -328,6 +330,8 @@ bool	LogisticsMissionInfo::skipPurchasing()
 {
 	if ( MPlayer )
 		return 0;
+	if ( !groups || currentStage < 0 || currentStage >= groupCount )
+		return false;
 
 	MissionGroup* pGroup = &groups[currentStage]; 
 	return !pGroup->mission(currentMission)->playPurchasing;

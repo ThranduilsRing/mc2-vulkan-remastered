@@ -366,7 +366,7 @@ bool BattleMech::crashAvoidanceSystem (void) {
 
 	MovePathPtr path = pilot->getMovePath();
 
-	if (path->numStepsWhenNotPaused == 0)
+	if (path->numStepsWhenNotPaused == 0 || path->curStep < 0 || path->curStep >= path->numStepsWhenNotPaused)
 		return(false);
 
 	if (pilot->getMoveWaitForPointTime() > 999990.0)

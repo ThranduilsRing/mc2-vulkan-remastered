@@ -110,7 +110,7 @@ long MoveMap::calcEscapePath (const mc2_move::PathQuery& query, mc2_move::Solver
 
 			long succRow = bestRow + cellShift[cellOffsetIndex++];
 			long succCol = bestCol + cellShift[cellOffsetIndex++];
-			if (succRow > 0 && succRow < height && succCol > 0 && succCol < width) {
+			if ((succRow > 0) && (succRow < height) && (succCol > 0) && (succCol < width)) {
 
 				MoveMapNodePtr succMapNode = &nodeAt(succRow, succCol);
 				if (succMapNode->cost < COST_BLOCKED) {

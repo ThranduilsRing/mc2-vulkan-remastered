@@ -87,7 +87,7 @@ void Mover::initOptimalCells (long numIncrements) {
 	// may select an "optimal" cell from which it's out of range. As long
 	// as these optimal ranges fall well within their weapon fire ranges,
 	// this should be no problem.
-	for (int r = 0; r < MAX_ATTACK_CELLRANGE; r++)
+	for (long r = 0; r < MAX_ATTACK_CELLRANGE; r++)
 		for (long i = 0; i < numIncrements; i++) {
 			if (doptimalCells[r][i][0] < 0.00)
 				optimalCells[r][i][0] = static_cast<char>((doptimalCells[r][i][0] - 0.50));
@@ -100,7 +100,7 @@ void Mover::initOptimalCells (long numIncrements) {
 		}
 
 	char rangedMap[MAX_ATTACK_CELLRANGE * 2 + 1][MAX_ATTACK_CELLRANGE * 2 + 1];
-	for (int r = 0; r < (MAX_ATTACK_CELLRANGE * 2 + 1); r++)
+	for (long r = 0; r < (MAX_ATTACK_CELLRANGE * 2 + 1); r++)
 		for (long c = 0; c < (MAX_ATTACK_CELLRANGE * 2 + 1); c++) {
 			glm::vec3 start, goal;
 			start.x = c;
@@ -127,13 +127,13 @@ void Mover::initOptimalCells (long numIncrements) {
 }
 
 
-void GetBlockedDoorCells (int moveLevel, int door, char* openCells) {
+auto GetBlockedDoorCells(int moveLevel, int door, char* openCells) -> void {
 
 	Assert((door > -1) && (door < GlobalMoveMap[moveLevel]->numDoors), 0, " FUDGE 1");
 	Assert((GlobalMoveMap[moveLevel]->doors[door].direction[0] == 1) || (GlobalMoveMap[moveLevel]->doors[door].direction[0] == 2), 0, " FUDGE 2");
     //sebi length is char it is always < 1024
 	//Assert((GlobalMoveMap[moveLevel]->doors[door].length > 0) && (GlobalMoveMap[moveLevel]->doors[door].length < 1024), 0, " FUDGE 3");
-	Assert((GlobalMoveMap[moveLevel]->doors[door].length > 0), 0, " FUDGE 3");
+	Assert(GlobalMoveMap[moveLevel]->doors[door].length > 0, 0, " Door length must be positive ");
 	long doorWorldCellRec[4] = {-1, -1, -1, -1};
 	if (GlobalMoveMap[moveLevel]->doors[door].direction[0] == 1) {
 		doorWorldCellRec[0] = GlobalMoveMap[moveLevel]->doors[door].row;
@@ -146,10 +146,10 @@ void GetBlockedDoorCells (int moveLevel, int door, char* openCells) {
 		for (long i = 0; i < numMovers; i++) {
 			MoverPtr mover = ObjectManager->getMover(i);
 			if ((mover->getWatchID() != PathFindMap[SECTOR_PATHMAP]->moverWID) && (mover->getWatchID() != RamObjectWID) && !mover->isDisabled()) {
-				int cellPos[2];
+				int cellPos[2]{};
 				mover->getCellPosition (cellPos[0], cellPos[1]);
-				int worldCellRow = cellPos[0];
-				int worldCellCol = cellPos[1];
+				long worldCellRow = cellPos[0];
+				long worldCellCol = cellPos[1];
 				if ((worldCellRow >= doorWorldCellRec[0]) && (worldCellRow < doorWorldCellRec[2]))
 					if ((worldCellCol >= doorWorldCellRec[1]) && (worldCellCol < doorWorldCellRec[3])) {
 						long cellIndex = worldCellRow - doorWorldCellRec[0];
@@ -170,9 +170,9 @@ void GetBlockedDoorCells (int moveLevel, int door, char* openCells) {
 		for (long i = 0; i < numMovers; i++) {
 			MoverPtr mover = ObjectManager->getMover(i);
 			if ((mover->getObjectClass() != ELEMENTAL) && (mover->getWatchID() != PathFindMap[SECTOR_PATHMAP]->moverWID) && (mover->getWatchID() != RamObjectWID) && !mover->isDisabled()) {
-				int cellPos[2];
+				int cellPos[2]{};
 				mover->getCellPosition (cellPos[0], cellPos[1]);
-				int worldCellRow = cellPos[0];
+				long worldCellRow = cellPos[0];
 				long worldCellCol = cellPos[1];
 				if ((worldCellRow >= doorWorldCellRec[0]) && (worldCellRow < doorWorldCellRec[2]))
 					if ((worldCellCol >= doorWorldCellRec[1]) && (worldCellCol < doorWorldCellRec[3])) {
@@ -191,7 +191,7 @@ void PlaceMovers (void) {
 	for (long i = 0; i < numMovers; i++) {
 		MoverPtr mover = static_cast<MoverPtr>(ObjectManager->getMover(i));
 		if (mover->getUseMe()) {
-			int cellRow, cellCol;
+			int cellRow = 0, cellCol = 0;
 			mover->getCellPosition(cellRow, cellCol);
 			if (!GameMap->getPreserved(cellRow, cellCol))
 				GameMap->setPreserved(cellRow, cellCol, true);
@@ -209,7 +209,7 @@ void PlaceStationaryMovers (MoveMap* map) {
 	for (long i = 0; i < numMovers; i++) {
 		MoverPtr mover = ObjectManager->getMover(i);
 		if ((mover->getObjectClass() != ELEMENTAL) && (mover->getWatchID() != map->moverWID) && (mover->getWatchID() != RamObjectWID) && !mover->isDisabled()) {
-			int cellRow, cellCol;
+			int cellRow = 0, cellCol = 0;
 			mover->getCellPosition(cellRow, cellCol);
 			if ((cellRow >= 0) && (cellRow < map->height) && (cellCol >= 0) && (cellCol < map->width)) {
 	
@@ -306,7 +306,7 @@ void Mover::CopyTo (MoverData *data)
 	data->positionNormal						= positionNormal;
 	data->velocity							    = velocity;                                   
 
-    ArrayCopy(data->name,name);
+	std::copy_n(name, MAXLEN_MOVER_NAME, data->name);
 
 	data->chassis							    = chassis;                                    
 	data->startDisabled							= startDisabled;                              
@@ -316,32 +316,33 @@ void Mover::CopyTo (MoverData *data)
 	data->moveLevel                             = moveLevel;                                  
 	data->followRoads                           = followRoads;                                
 																							
-    ArrayCopy(data->lastMapCell, lastMapCell);
+	for (int i = 0; i < 2; ++i)
+		data->lastMapCell[i] = lastMapCell[i];
 																							
 	data->damageRateTally					    = damageRateTally;                            
 	data->damageRateCheckTime				    = damageRateCheckTime;                        
 	data->pilotCheckDamageTally 				= pilotCheckDamageTally;                      
 																							
-    ArrayCopy(data->body, body);
+	std::copy_n(body, MAX_MOVER_BODY_LOCATIONS, data->body);
 
 	data->numBodyLocations					    = numBodyLocations;                           
 	data->fieldedCV                             = fieldedCV;                                  
 																							
 	data->attackRange 						    = attackRange;                                
 																							
-    ArrayCopy(data->armor, armor);
+	std::copy_n(armor, MAX_MOVER_ARMOR_LOCATIONS, data->armor);
 
 	data->numArmorLocations                     = numArmorLocations;                          
 
-    ArrayCopy(data->longName, longName);
+	std::copy_n(longName, MAXLEN_MECH_LONGNAME, data->longName);
 																							
-    ArrayCopy(data->inventory,inventory);
+	std::copy_n(inventory, MAX_MOVER_INVENTORY_ITEMS, data->inventory);
 
 	data->numOther                              = numOther;                                   
 	data->numWeapons                            = numWeapons;                                 
 	data->numAmmos                              = numAmmos;                                   
 
-    ArrayCopy(data->ammoTypeTotal,ammoTypeTotal);
+	std::copy_n(ammoTypeTotal, MAX_AMMO_TYPES, data->ammoTypeTotal);
 
 	data->numAmmoTypes					        = numAmmoTypes;                               
 	data->pilotHandle                           = pilotHandle;                                
@@ -363,7 +364,7 @@ void Mover::CopyTo (MoverData *data)
 	data->numFunctionalWeapons 					= numFunctionalWeapons;                       		
 																							
 	data->numAntiMissileSystems 				= numAntiMissileSystems;                      			
-    ArrayCopy(data->antiMissileSystem,antiMissileSystem);
+	std::copy_n(antiMissileSystem, MAX_ANTI_MISSILE_SYSTEMS, data->antiMissileSystem);
 
 	data->engineBlowTime                        = engineBlowTime;                             
 	data->maxMoveSpeed                          = maxMoveSpeed;                               
@@ -422,7 +423,9 @@ void Mover::CopyTo (MoverData *data)
 	data->crashYieldTime                        = crashYieldTime;                             
 	data->pathLockLength                        = pathLockLength;                             
 
-    ArrayCopy2(data->pathLockList,pathLockList);
+	for (int row = 0; row < MAX_LOCK_RANGE; ++row)
+		for (int col = 0; col < 2; ++col)
+			data->pathLockList[row][col] = pathLockList[row][col];
 
 	data->moveCenter                            = moveCenter;                                 
 	data->moveRadius                            = moveRadius;                                 
@@ -462,7 +465,7 @@ void Mover::CopyTo (MoverData *data)
 
 void Mover::Load (MoverData *data)
 {
-	GameObject::Load(data);
+	GameObject::Load(dynamic_cast<GameObjectData *>(data));
 
 	killed						 	  		= data->killed;                                              
 	lost						 	  		= data->lost;                                              
@@ -479,7 +482,7 @@ void Mover::Load (MoverData *data)
 	moveLevel                             	= data->moveLevel;                                  
 	followRoads                           	= data->followRoads;                                
 																							
-	memcpy(lastMapCell,data->lastMapCell,sizeof(int32_t) * 2);
+	memcpy(lastMapCell, data->lastMapCell, sizeof(lastMapCell));
 																							
 	damageRateTally					    = data->damageRateTally;                            
 	damageRateCheckTime				    = data->damageRateCheckTime;                        
@@ -581,7 +584,7 @@ void Mover::Load (MoverData *data)
 	crashYieldTime                        = data->crashYieldTime;                             
 	pathLockLength                        = data->pathLockLength;                             
 
-	memcpy(pathLockList,data->pathLockList, sizeof(int32_t) * MAX_LOCK_RANGE * 2);
+	memcpy(pathLockList, data->pathLockList, sizeof(pathLockList));
 
 	moveCenter                            = data->moveCenter;                                 
 	moveRadius                            = data->moveRadius;                                 

@@ -572,7 +572,7 @@ long BattleMech::update (void)
 	}
 
 	// Water wake is a request on the sim animation state (the effect is created in presentation).
-	int watercellR, watercellC;
+	int watercellR = 0, watercellC = 0;
 	land->worldToCell(position,watercellR, watercellC);
 	const auto wakeVelocity = getVelocity();
 	if (mc2::waterreactive::shouldEmit(getStatus() == OBJECT_STATUS_NORMAL, wakeVelocity.x, wakeVelocity.y) &&

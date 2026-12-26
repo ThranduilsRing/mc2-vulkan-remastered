@@ -228,6 +228,10 @@ Brain& Brain::operator=( const Brain& src )
 		numStaticVars = src.numStaticVars;
 		strcpy( brainName, src.brainName );
 
+		free(cellNum);
+		free(cellType);
+		free(cellData);
+
 		if (0 < numCells)
 		{
 			cellNum = (long *)malloc(sizeof(long) * numCells);

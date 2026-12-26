@@ -595,7 +595,7 @@ void TerrainObject::updateDebugWindow (GameDebugWindow* debugWindow) {
 			mc2::dbg_guard::boundedAppend(s, sizeof(s), tempStr);
 		}
 		mc2::dbg_guard::boundedAppend(s, sizeof(s), " *");
-		for (int i = 0; i < numSubAreas1; i++) {
+		for (long i = 0; i < numSubAreas1; i++) {
 			char tempStr[15];
 			(*std::format_to_n(tempStr, sizeof(tempStr) - 1, " {:d}", mc2::fmt::as_i32(subAreas1[i])).out = '\0');
 			mc2::dbg_guard::boundedAppend(s, sizeof(s), tempStr);
@@ -1386,7 +1386,7 @@ long TerrainObject::handleWeaponHit (WeaponShotInfoPtr shotInfo, bool addMultipl
 			case TERROBJ_TREE:
 				setDamage(curDamage + 1.0);
 				
-				if (curDamage > type->getDamageLevel())
+				if (getDamage() >= type->getDamageLevel())
 				{
 					setFlag(OBJECT_FLAG_DAMAGED, true);
 					curDamage = type->getDamageLevel();
@@ -1572,7 +1572,7 @@ void TerrainObject::calcSubAreas (long numCells, short cells[MAX_GAME_OBJECT_CEL
 
 		numSubAreas1 = 0;
 		curCoord = cellsCovered;
-		for (int i = 0; i < numCellsCovered; i++) 
+		for (long i = 0; i < numCellsCovered; i++)
 		{
 			long r = *curCoord++;
 			long c = *curCoord++;
@@ -1596,10 +1596,10 @@ void TerrainObject::calcSubAreas (long numCells, short cells[MAX_GAME_OBJECT_CEL
 			}
 		}
 
-		for (int i = 0; i < numSubAreas0; i++)
+		for (long i = 0; i < numSubAreas0; i++)
 			GlobalMoveMap[0]->setAreaOwnerWID(subAreas0[i], getWatchID());
 
-		for (int i = 0; i < numSubAreas1; i++)
+		for (long i = 0; i < numSubAreas1; i++)
 			GlobalMoveMap[1]->setAreaOwnerWID(subAreas1[i], getWatchID());
 	}
 }
@@ -1623,9 +1623,9 @@ void TerrainObject::markMoveMap (bool passable) {
 void TerrainObject::openSubAreas (void) {
 
 	markMoveMap(true);
-	for (int i = 0; i < numSubAreas0; i++)
+	for (long i = 0; i < numSubAreas0; i++)
 		GlobalMoveMap[0]->openArea(subAreas0[i]);
-	for (int i = 0; i < numSubAreas1; i++)
+	for (long i = 0; i < numSubAreas1; i++)
 		GlobalMoveMap[1]->openArea(subAreas1[i]);
 }
 
@@ -1634,9 +1634,9 @@ void TerrainObject::openSubAreas (void) {
 void TerrainObject::closeSubAreas (void) {
 
 	markMoveMap(false);
-	for (int i = 0; i < numSubAreas0; i++)
+	for (long i = 0; i < numSubAreas0; i++)
 		GlobalMoveMap[0]->closeArea(subAreas0[i]);
-	for (int i = 0; i < numSubAreas1; i++)
+	for (long i = 0; i < numSubAreas1; i++)
 		GlobalMoveMap[1]->closeArea(subAreas1[i]);
 }
 
@@ -1644,9 +1644,9 @@ void TerrainObject::closeSubAreas (void) {
 
 void TerrainObject::setSubAreasTeamId (long id) {
 
-	for (int i = 0; i < numSubAreas0; i++)
+	for (long i = 0; i < numSubAreas0; i++)
 		GlobalMoveMap[0]->setAreaTeamID(subAreas0[i], id);
-	for (int i = 0; i < numSubAreas1; i++)
+	for (long i = 0; i < numSubAreas1; i++)
 		GlobalMoveMap[1]->setAreaTeamID(subAreas1[i], id);
 }
 
@@ -1656,7 +1656,7 @@ bool TerrainObject::calcAdjacentAreaCell (long moveLevel, long areaID, long& adj
 
 	if (areaID == -1) {
 		short* curCoord = cellsCovered;
-		for (int i = 0; i < numCellsCovered; i++) {
+		for (long i = 0; i < numCellsCovered; i++) {
 			long cellRow = *curCoord++;
 			long cellCol = *curCoord++;
 			long adjArea = GlobalMoveMap[moveLevel]->calcArea(cellRow - 1, cellCol);
@@ -1769,13 +1769,13 @@ void TerrainObject::CopyTo (TerrainObjectData *data, bool extendedCells)
 	const auto count = std::min<size_t>(numCellsCovered * 2, std::size(data->cellsCovered));
 	if (count) memcpy(data->cellsCovered, cellsCovered, sizeof(short) * count);
 
-	GameObject::CopyTo(data);
+	this->GameObject::CopyTo(data);
 }
 
 //---------------------------------------------------------------------------
 void TerrainObject::Load (TerrainObjectData *data, const short* extendedCells)
 {
-	GameObject::Load(data); 
+	this->GameObject::Load(data);
 
 	damage = data->damage;
 	vertexNumber = data->vertexNumber;

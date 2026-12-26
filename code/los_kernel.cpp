@@ -118,7 +118,7 @@ bool walk(const Snapshot& s, float startLocal, long mCellRow, long mCellCol, flo
 
 				startHeight += heightLen;
 
-				int curCellRow, curCellCol;
+				int curCellRow{}, curCellCol{};
 				worldToCell(s, currentPos, curCellRow, curCellCol);
 
 				float localElev = (s.worldUnitsPerMeter * 4.0f * static_cast<float>(cellLocalHeight(s, curCellRow, curCellCol)));

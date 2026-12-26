@@ -8,7 +8,7 @@
 
 enum FORMAT
 {
-    FORMAT_NONE = 0,
+    FORMAT_NONE,
     FORMAT_A8,
     FORMAT_I8,
     FORMAT_RGB8,
@@ -31,7 +31,7 @@ inline int getBytesPerPixel(FORMAT format)
     }
 }
 
-class Image
+struct Image
 {
 public:
     Image() = default;
@@ -69,14 +69,14 @@ public:
     bool loadPNG(mc2::czstring path);
     bool loadJPG(mc2::czstring path);
     // These read from the current position and always close the file.
-    bool loadTGA(FILE *file);
-    bool loadBMP(FILE *file);
+    auto loadTGA(FILE *file) -> bool;
+    auto loadBMP(FILE *file) -> bool;
     bool loadTGA(const unsigned char *data, size_t length);
     bool loadPNG(const unsigned char *data, size_t length);
 
     int getWidth() const { return static_cast<int>(width); }
     int getHeight() const { return static_cast<int>(height); }
-    FORMAT getFormat() const { return format; }
+    FORMAT getFormat() const { return this->format; }
     unsigned char *getPixels() const { return pixels.get(); }
 
 private:

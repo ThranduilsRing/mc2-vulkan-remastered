@@ -55,7 +55,7 @@ MechRunPC uRun;
 
 #ifndef MECH_PREVIEW
 // Authored-ORM GGX (same lobe as prop_lighting_compat_vk.glsl propAuthoredColor). Added to display-space rgb like
-// msh_blinnSpecular (no sRGB decode). kernelVar is the Kaplanyan-Hoffman normal variance (water_geom.frag:585-587).
+// msh_blinnSpecular (no sRGB decode). kernelVar is the Kaplanyan-Hill normal variance (water_geom.frag:585-587).
 float3 mechGgxSpecular(float3 N, float3 V, float3 negSunDir, float3 albedo, float metallic, float roughness, float kernelVar, float strength)
 {
     float3 L = normalize(-negSunDir);

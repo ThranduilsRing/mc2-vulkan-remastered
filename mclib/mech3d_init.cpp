@@ -766,6 +766,20 @@ void Mech3DAppearance::setPaintScheme (void)
 	if (!mechShape)
 		return;
 
+	// An imported mech ships its own full-colour albedo with AO / normal maps (resetPaintScheme loads them just
+	// before this call). Its dark blue texels are not team-paint masks: the classifier below would repaint them
+	// (the dark blue patch under the Mad Cat's cockpit glass). Stock and community mechs have neither map.
+	// Decided from the current LOD's own type key, not from aoValid / normalValid: those stay set when a zoom
+	// switches to a legacy paint-mask LOD, which must still be painted.
+	{
+		const void* lodKey = mechType ? static_cast<const void*>(mechType->mechShape[currentLOD].get()) : nullptr;
+		const char* ownMap = mc2mechanim::ImportedMechOrmTexName(lodKey);
+		if (!ownMap) ownMap = mc2mechanim::ImportedMechAoTexName(lodKey);
+		if (!ownMap) ownMap = mc2mechanim::ImportedMechNormalTexName(lodKey);
+		if (ownMap && ownMap[0])
+			return;
+	}
+
 	DWORD gosHandle = mc2::textures::sourceId(mechShape->GetTextureHandle(0));
 
 	if (gosHandle && gosHandle != 0xffffffff)

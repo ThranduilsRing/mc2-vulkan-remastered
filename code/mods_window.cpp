@@ -5,6 +5,7 @@
 #include "net/user_paths.h"
 #include "../GuiRuntime/ModsModel.h"
 #include "../GuiRuntime/ImportModel.h"
+#include "../GuiRuntime/PlayerFrontEnd.h"
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -220,11 +221,31 @@ void drawWindow() {
     ImGui::SetWindowFontScale(uiScale);
     if (ImGui::Button("MODS") && !windowOpen) { windowOpen = true; loaded = false; }
     ImGui::End();
+    if (const auto& n = importNotice(); !n.text.empty()) {
+        ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - 12, viewport->WorkPos.y + 100), ImGuiCond_Always, ImVec2(1, 0));
+        ImGui::SetNextWindowSize(ImVec2(420, 0), ImGuiCond_Always);
+        ImGui::Begin("Campaigns not converted", nullptr, ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove);
+        ImGui::TextWrapped("%s", n.text.c_str());
+        if (n.python) {
+            if (ImGui::TextLink("Get Python (python.org)")) mc2::platform::OpenUrl("https://www.python.org/downloads/");
+            ImGui::TextWrapped("Then, in a Command Prompt: py -3 -m pip install Pillow");
+        }
+        const bool again = ImGui::Button("Try again");
+        ImGui::SameLine();
+        const bool close = ImGui::Button("Close");
+        ImGui::End();
+        if (again) retryImport(); else if (close) dismissImportNotice();   // after the last use of n
+    }
     if (!windowOpen) return;
     if (ImGui::IsKeyPressed(ImGuiKey_Escape)) { windowOpen = false; return; }
     windowDrawn = true;
     if (!loaded) reload();
-    ImGui::SetNextWindowSize(ImVec2(520 * uiScale, 380 * uiScale), ImGuiCond_FirstUseEver);
+    {   // a small game window: start inside it, not at the default (60,60) offset that pushes the right edge off screen
+        const auto* work = ImGui::GetMainViewport();
+        const float margin = 12 * uiScale;
+        ImGui::SetNextWindowPos(ImVec2(work->WorkPos.x + margin, work->WorkPos.y + margin), ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowSize(ImVec2(std::min(520 * uiScale, work->WorkSize.x - 2 * margin), std::min(380 * uiScale, work->WorkSize.y - 2 * margin)), ImGuiCond_FirstUseEver);
+    }
     ImGui::Begin("Mods", &windowOpen, ImGuiWindowFlags_NoSavedSettings);
     ImGui::TextWrapped("Choices apply the next time the game starts.");
 #ifdef _WIN32

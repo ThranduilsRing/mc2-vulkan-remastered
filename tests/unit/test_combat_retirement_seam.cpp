@@ -199,6 +199,7 @@ struct CombatRetirementSeam {
         frame.loadFileName = path;
         return owner.openSaveFile(frame) && frame.incompatibleSave;
     }
+    static void loadMovement(Mission& owner, MissionLoadFrame& frame) { owner.loadMovement(frame); }
     static void update(Mission& owner) { owner.updateObjectManager(); }
     static void complete(Mission& owner) { owner.completeOrderSimulationTick(); }
     static void reinit(Mission& owner) { owner.initTeamRelations(MissionLoadType::MISSION_LOAD_SP_QUICKSTART); }
@@ -226,6 +227,26 @@ TEST_CASE("save fixtures: shipped legacy mod saves refuse before teardown") {
         REQUIRE(std::filesystem::is_regular_file(path));
         CHECK_FALSE(isCorrectVersionCampaignSave(path));
     }
+}
+
+// A refused saved move map abandons the load (STOP only logs): no null GlobalMoveMap dereference, the frame is incompatible.
+TEST_CASE("save load: a refused saved move map marks the save incompatible instead of dereferencing null maps") {
+    CombatRetirementSeam::Storage storage;
+    const auto path = (std::filesystem::temp_directory_path() / "mc2_refused_move_save.pak").string();
+    {
+        PacketFile out; REQUIRE(out.create(path.c_str()) == NO_ERR); out.reserve(1);
+        const char junk[8] = {};
+        REQUIRE(out.writePacket(0, reinterpret_cast<MemoryPtr>(const_cast<char*>(junk)), sizeof(junk)) > 0);
+    }
+    auto frame = std::make_unique<MissionLoadFrame>();
+    REQUIRE(frame->loadFile.open(path.c_str()) == NO_ERR);
+    frame->currentPacket = 0;
+    CombatRetirementSeam::loadMovement(storage.owner, *frame);
+    CHECK(frame->incompatibleSave);
+    CHECK(GameMap == nullptr);
+    CHECK(GlobalMoveMap[0] == nullptr);
+    frame->loadFile.close();
+    std::remove(path.c_str());
 }
 
 // LOAD FROM FILE: the load-by-path entry takes the known-good save and refuses damaged copies before any teardown.

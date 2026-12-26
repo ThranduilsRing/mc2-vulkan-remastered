@@ -1131,7 +1131,7 @@ void main([[vk::location(0)]] float4 Color,
     }
     float3  waveN     = normalize(float3(-waveSlope, 1.0));  // world-XZ wave trains only: no screen-space or noise gradient
     float3  vdir      = normalize(cameraPos.xyz - WorldPos);  // MC2 Z-up
-    // Specular AA: the normal's own screen-space variance (Kaplanyan-Hoffman) on top of the unresolved train variance.
+    // Specular AA: the normal's own screen-space variance (Kaplanyan-Hill) on top of the unresolved train variance.
     float3  dNx = ddx(waveN), dNy = ddy(waveN);
     float kernelVar = 0.25 * (dot(dNx, dNx) + dot(dNy, dNy));
     float nearGloss = (1.0 - smoothstep(NEAR_GLOSS_START, NEAR_GLOSS_END, length(viewVec)))

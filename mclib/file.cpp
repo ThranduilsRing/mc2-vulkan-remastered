@@ -48,19 +48,12 @@
 #include<string.h>
 #include<ctype.h>
 #include<errno.h>
-#include<cstdlib> // std::abs sebi
+#include<cstdlib>
 
 #include "platform_windows.h"
 
-//#ifndef _MBCS
 #include<gameos.hpp>
 #include "mc2_dialog.h"
-//#else
-//#include<assert.h>
-//#define gosASSERT assert
-//#define gos_Malloc malloc
-//#define gos_Free free
-//#endif
 
 #include "platform_str.h"
 #include "fst_hash.h"   // fst_normalize_loose_key (mod-index key canonicalizer)
@@ -139,13 +132,13 @@ long fileExists (mc2::czstring fName, long destination_mask)
     }
 	if (opened.fd != -1) {
 		mc2::platform::CloseLooseFile(opened.fd);
-		return 1 & destination_mask;
+		return (destination_mask & 1);
 	}
 	if (opened.fst || opened.layer == "pak")
-		return 2 & destination_mask;
+		return (destination_mask & 2);
 	// A directory (or anything else that stats but does not open as a file) still "exists" for the probe.
 	if (mc2::platform::QueryLoosePath(normName))
-		return 1 & destination_mask;
+		return (destination_mask & 1);
 
 	// A model source shipped only as a pre-cooked pack entry (PRECOOK-02: releases carry no raw GLB/OBJ) still "exists" for the probe;
 	// the importer loads it from the pack and never opens the file.
@@ -272,7 +265,7 @@ long File::open (mc2::czstring fName, FileMode _mode, long numChild, bool doNotL
 	// unit-tested normalizer. doNotLower callers (sole caller
 	// data_tools/pak.cpp, which opens the .fst archive itself) keep on-disk
 	// case and get the slash-only fold (fst_normalize_key, in-place safe).
-	if (!doNotLower)
+	if (doNotLower == false)
 		fst_normalize_loose_key_inplace(m_fileName.data());
 	else
 		fst_normalize_key(m_fileName.data(), m_fileName.data());
@@ -280,7 +273,6 @@ long File::open (mc2::czstring fName, FileMode _mode, long numChild, bool doNotL
 	if (fileMode == CREATE)
 	{
 		mc2::vfs::guardWrite(m_fileName);
-		// sebi: changed _creat to this, because otherwise non binary file is created which is wrong
 		handle = mc2::platform::OpenLooseOverwrite(m_fileName.c_str());
 		if (handle == INVALID_HANDLE_VALUE)
 		{
@@ -291,8 +283,7 @@ long File::open (mc2::czstring fName, FileMode _mode, long numChild, bool doNotL
 	}
 	else
 	{
-		// sebi: add this check because we do not use fileMode and for some reason assume that it is read only
-		gosASSERT(fileMode == READ);
+		gosASSERT(READ == fileMode);
 		//----------------------------------------------------------------
 		//-- The merged VFS index resolves mod > loose > size-stripped loose > FST (mclib/vfs.h).
 		//-- Pass the original fName as req so the level-2 trace shows the caller's casing.
@@ -780,7 +771,7 @@ long File::seek (long pos, long from)
 			break;
 
 		case SEEK_END:
-			if ((std::abs(pos) > (long)getLength()) || (pos > 0))
+			if (static_cast<long>(getLength()) < std::abs(pos) || pos > 0)
 			{
 				return READ_PAST_EOF_ERR;
 			}
@@ -1001,9 +992,9 @@ short File::readShort (void)
 }
 
 //---------------------------------------------------------------------------
-int File::readInt(void)
+auto File::readInt() -> int
 {
-	int value = 0;
+	int value{};
 	int result = 0;
 
 	if (inRAM && fileImage)	
@@ -1037,8 +1028,7 @@ int File::readInt(void)
 //---------------------------------------------------------------------------
 long File::readLong (void)
 {
-    //gosASSERT(0 && "readLong: Most probably this function should not be called!!!");
-    return readInt();
+	return static_cast<long>(readInt());
 }
 
 float File::readFloat( void )
@@ -1173,8 +1163,7 @@ long File::readLine (MemoryPtr buffer, long maxLength)
 		{
 			const unsigned char *readAddress = fileImage+logicalPosition;
 
-            //sebi support linux created files
-			while ((i<maxLength) && ((i+logicalPosition) < fileSize()) && readAddress[i]!='\r' && readAddress[i]!='\n' )
+			while ((i < maxLength) && (logicalPosition + i < fileSize()) && (readAddress[i] != '\r') && (readAddress[i] != '\n'))
 				i++;
 
 			memcpy( buffer, readAddress, i );
@@ -1201,21 +1190,16 @@ long File::readLine (MemoryPtr buffer, long maxLength)
 
 		maxLength = std::min(maxLength, bytesread);
 
-        //sebi support linux created files
-		while ((i<maxLength) && (buffer[i]!='\r') && (buffer[i]!='\n'))
+		while ((i < maxLength) && ('\r' != buffer[i]) && ('\n' != buffer[i]))
 			i++;
 
-        int skipChar = 0;
-        // skip next \n;
-        if(i<maxLength && buffer[i]=='\r')
-            skipChar = 1;
+		bool carriageReturn = false;
+		carriageReturn = (i < maxLength) && ('\r' == buffer[i]);
 
 		buffer[i++]=0;
 		logicalPosition += i;
 
-		//if( buffer[i]=='\n' )
-		//	logicalPosition+=1;
-        logicalPosition+=skipChar;
+		if (carriageReturn) ++logicalPosition;
 
 		fastFile->seekFast(fastFileHandle,logicalPosition);
 	}
@@ -1227,25 +1211,20 @@ long File::readLine (MemoryPtr buffer, long maxLength)
 			bytesread = mc2::platform::ReadLooseDescriptor(handle,buffer,maxLength);
 			maxLength = std::min(maxLength, bytesread);
 
-            //sebi support linux created files
-			while( i<maxLength && buffer[i]!='\r' && buffer[i]!='\n')
+			while ((i < maxLength) && ('\r' != buffer[i]) && ('\n' != buffer[i]))
 				i++;
 
 #if 1
-            int skipChar = 0;
-            // skip next \n;
-            if(i<maxLength && buffer[i]=='\r')
-                skipChar = 1;
+			bool carriageReturn = false;
+			carriageReturn = (i < maxLength) && ('\r' == buffer[i]);
 #endif
 
 			buffer[i++]=0;
 
 			logicalPosition+=i;
 
-			//if( buffer[i]=='\n' )
-			//	logicalPosition+=1;
 #if 1
-			logicalPosition+=skipChar;
+			if (carriageReturn) ++logicalPosition;
 #endif
 
 
@@ -1414,7 +1393,7 @@ long File::writeShort (short value)
 //---------------------------------------------------------------------------
 long File::writeLong (long value)
 {
-    gosASSERT(0 && "writeLong: Most probably this function should not be called!!!");
+	gosASSERT(!"legacy File::writeLong must not be called");
 
 	unsigned long result = 0;
 	
@@ -1455,7 +1434,7 @@ long File::writeLong (long value)
 	return(result);
 }
 
-long File::writeInt (int value)
+auto File::writeInt(int value) -> long
 {
 	unsigned long result = 0;
 	
@@ -1685,7 +1664,7 @@ unsigned long File::getLength (void)
 	{
 		length = physicalLength;
 	}
-	else if (isOpen() && ((length == 0) || ((fileMode > READ) && !inRAM)))
+	else if (isOpen() && (length == 0 || (fileMode > READ && !inRAM)))
 	{
 		/* _fstat() was being used to get the length of the file, but it was wrong. It was
 		   not giving the *logical* size, which is what we want. */

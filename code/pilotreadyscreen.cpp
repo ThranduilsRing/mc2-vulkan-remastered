@@ -12,7 +12,7 @@ PilotReadyScreen.cpp			: Implementation of the PilotReadyScreen component.
 #include"logisticsmech.h"
 #include"logisticsdata.h"
 #include"logisticsmechicon.h"
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 #include"mechbayscreen.h"
 #include"warrior.h"
 #include"gamesound.h"
@@ -81,7 +81,7 @@ void PilotReadyScreen::init(FitIniFile* file)
 	char path[256];
 	strcpy( path, artPath );
 	strcat( path, "mcl_gn_deploymentteams.fit" );
-	S_strlwr( path );
+	(void)S_strlwr( path );
 	if ( NO_ERR != iconFile.open( path ) )
 	{
 		gosASSERT( "couldn't open the MCL_GN_DevploymentTeams file" );
@@ -102,7 +102,7 @@ void PilotReadyScreen::init(FitIniFile* file)
 	for ( int j = 0; j < ICON_COUNT_Y; j++ )
 	{
         int i = 0;
-		for (; i < ICON_COUNT_X; i++ )
+		for ( ; i < ICON_COUNT_X; ++i )
 		{
 			if ( onGrid )
 			{

@@ -198,6 +198,7 @@ void BldgAppearanceType::init (mc2::czstring fileName)
 	bool userArt = userBuildingAsset(static_cast<const char*>(iniName));
 	std::string lampDefinition(iniFile.fileSize(), '\0');
 	iniFile.read(0, reinterpret_cast<MemoryPtr>(lampDefinition.data()), static_cast<long>(lampDefinition.size()));
+	const bool modOwnedDefinition = LookupModOwner(iniName) != nullptr;
 	stockTerrainLamp = mc2_stock_lamp::definition(fileName, lampDefinition,
 		LookupModOwner(iniName) != nullptr);
 
@@ -389,7 +390,7 @@ void BldgAppearanceType::init (mc2::czstring fileName)
 				textureName.init(texturePath, txmName, "");
 				if (textureOrKtxSidecarExists(textureName))
 				{
-					if (S_strnicmp(txmName, "a_", 2) == 0)
+					if (!S_strnicmp(txmName, "a_", 2))
 					{
 						DWORD gosHandle = mc2::textures::load(
 							textureName, gos_Texture_Alpha,
@@ -652,6 +653,17 @@ void BldgAppearanceType::init (mc2::czstring fileName)
 		terrainLightIntensity = 0.12f;
 		terrainLightInnerRadius = 0.0f;
 		terrainLightOuterRadius = 96.0f;
+	}
+
+	// OWNERFB-24: stock street lamps get a real lamp light even when the definition authors none (streetlight3).
+	// Mod-owned definitions keep their authored light (colour, radius, intensity, or none).
+	streetLamp = mc2_stock_lamp::street_lamp_override(fileName, modOwnedDefinition) && !isForestClump;
+	if (streetLamp && terrainLightRGB == 0xffffffff)
+	{
+		terrainLightRGB = 0xffffe0a8;
+		terrainLightIntensity = 0.5f;
+		terrainLightInnerRadius = 0.0f;
+		terrainLightOuterRadius = 120.0f;
 	}
 
 	// Stock-derived override GLBs carry the stock lighting tags (COLOR_0), so the

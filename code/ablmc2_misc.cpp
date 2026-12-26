@@ -281,7 +281,7 @@ void execIsTeamCapturing (void) {
 	GameObjectPtr target = getObject(targetId);
 	unsigned long targetWID = target ? target->getWatchID(false) : 0;
 	if (targetWID) {
-		if ((teamId >= OBJ_ID_FIRST_TEAM) && (teamId <= OBJ_ID_LAST_TEAM)) {
+		if ((teamId >= OBJ_ID_FIRST_TEAM) && (teamId < OBJ_ID_LAST_TEAM)) {
 			TeamPtr team = Team::teams[teamId - OBJ_ID_FIRST_TEAM];
 			if (team)
 				targeting = ObjectManager->isTeamCapturing(team, targetWID);

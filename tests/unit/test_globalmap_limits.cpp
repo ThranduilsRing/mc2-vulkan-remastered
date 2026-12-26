@@ -9,6 +9,7 @@
 #include "globalmap_limits.h"
 
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <string>
 #include <vector>
@@ -181,4 +182,36 @@ TEST_CASE("ownZeroed gives a zeroed non-null view even for a count of zero")
 	int16_t** ptrView = gm::ownZeroed(pointers, 3);
 	CHECK(ptrView[0] == nullptr);
 	CHECK(ptrView[2] == nullptr);
+}
+
+namespace
+{
+struct MockArea { int ownerWID; signed char teamID; bool open; short numDoors; };
+struct MockDoor { int parent, fromAreaIndex; unsigned flags; int g, hPrime, fPrime; short row; };
+}
+
+TEST_CASE("writing the save copies of areas and doors leaves the live tables as they were")
+{
+	std::vector<MockArea> areas{{77, 2, false, 3}, {0, -1, true, 1}};
+	std::vector<MockDoor> doors{{5, 6, 7u, 8, 9, 10, 11}, {1, 2, 3u, 4, 5, 6, 12}};
+	const auto areasBefore = areas;
+	const auto doorsBefore = doors;
+
+	auto areaOut = gm::areasForSave(areas.data(), 2);
+	auto doorOut = gm::doorsForSave(doors.data(), 2);
+
+	CHECK(std::memcmp(areas.data(), areasBefore.data(), sizeof(MockArea) * 2) == 0);
+	CHECK(std::memcmp(doors.data(), doorsBefore.data(), sizeof(MockDoor) * 2) == 0);
+	// the written values are what the old writer left in the table: reset play state, layout kept
+	CHECK(areaOut[0].ownerWID == 0);
+	CHECK(areaOut[0].teamID == -1);
+	CHECK(areaOut[0].open);
+	CHECK(areaOut[0].numDoors == 3);
+	CHECK(doorOut[0].parent == 0);
+	CHECK(doorOut[0].fromAreaIndex == 0);
+	CHECK(doorOut[0].flags == 0u);
+	CHECK(doorOut[0].g == 0);
+	CHECK(doorOut[0].hPrime == 0);
+	CHECK(doorOut[0].fPrime == 0);
+	CHECK(doorOut[1].row == 12);
 }

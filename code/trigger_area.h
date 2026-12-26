@@ -66,7 +66,7 @@ class TriggerAreaManager {
 
 		long add (long ULrow, long ULcol, long LRrow, long LRcol, long type, long param) {
 			int i;
-			for (i = 1; i < MAX_TRIGGER_AREAS; i++)
+			for (i = 1; i < MAX_TRIGGER_AREAS; ++i)
 				if (triggerAreas[i].type == static_cast<char>(std::to_underlying(TRIGGER_AREA_NONE)))
 					break;
 			if (i < MAX_TRIGGER_AREAS) {
@@ -209,7 +209,6 @@ class TriggerAreaManager {
 			const auto tileDims = tileSpan(dim);
 			for (long r = tileDims[0]; r < tileDims[2]; r++)
 				for (long c = tileDims[1]; c < tileDims[3]; c++) {
-					//assert((map[r][c] == 0) || (map[r][c] == i), i," Duplicate Trigger ");
 					map[r][c] = handle;
 				}
 		}

@@ -16,6 +16,14 @@ struct MissionPartArchiveTest {
         REQUIRE(mission.numParts == count);
         mission.initPartsLoad(MissionLoadType::MISSION_LOAD_SP_QUICKSTART, -1, nullptr, nullptr, 0, frame);
     }
+    static void loadQuickstart(Mission& mission, FitIniFile& file) {
+        mission.missionFile = &file;
+        MissionInitFrame frame{};
+        mission.initPartsHeader(frame);
+        char commanders[12][3] = {};
+        for (int i = 0; i < 12; ++i) commanders[i][0] = commanders[i][1] = static_cast<char>(i < 8 ? i : -1);
+        mission.initPartsLoad(MissionLoadType::MISSION_LOAD_MP_QUICKSTART, -1, nullptr, commanders, 12, frame);
+    }
     static void release(Mission& mission) {
         if (mission.parts) std::free(mission.parts);
         mission.parts = nullptr;
@@ -333,5 +341,13 @@ TEST_CASE("unassigned references and neutral owner sentinels remain valid") {
     REQUIRE(omitted.finish());
     REQUIRE(live.mission.loadParts({10, true, omitted.bytes()}, 1));
     CHECK(live.mission.getPart(2)->saveRecord() == snapshot.parts[1]);
+}
+
+TEST_CASE("MP quickstart parts with an out-of-range CommanderId keep their file commander") {
+    FitIniFile fit; const std::string content = "FITini\n[Parts]\nul NumParts = 1\n[Part1]\nul squadNum = 1\nl[1] IndicesOfAlternatives = -1\nul ObjectNumber = 41\nul ControlType = 2\nul ControlDataType = 1\nst ObjectProfile = \"profile\"\nst CSVFile = \"modmech\"\nul VariantNumber = 3\nul Pilot = 1\nf PositionX = 0\nf PositionY = 0\nf Rotation = 0\nc TeamId = 2\nl CommanderId = 8\nul BaseColor = 0\nul HighlightColor1 = 0\nul HighlightColor2 = 0\nl Active = 1\nl Exists = 1\nc MyIcon = 1\nb Captureable = TRUE\nFITend\n";
+    REQUIRE(fit.open(content.data(), static_cast<int>(content.size())) == NO_ERR);
+    Mission mission;
+    MissionPartArchiveTest::loadQuickstart(mission, fit);
+    CHECK(mission.getPart(1)->commanderID == 8); CHECK(mission.getPart(1)->teamId == 0); MissionPartArchiveTest::release(mission);
 }
 }

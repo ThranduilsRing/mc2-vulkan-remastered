@@ -605,7 +605,7 @@ long FitIniFile::readIdString (std::string_view varName, char *result, unsigned 
 	do
 	{
 		readLine(reinterpret_cast<MemoryPtr>(line),2047);
-		testy = S_strnicmp(line, searchString, strlen(searchString));
+		testy = S_strnicmp(line, searchString, static_cast<int>(strlen(searchString)));
 		if (testy == 0)
 		{
 		char* tc = &line[strlen(searchString)];
@@ -697,7 +697,7 @@ long FitIniFile::getIdStringLength (std::string_view varName)
 	do
 	{
 		readLine(reinterpret_cast<MemoryPtr>(line),254);
-		testy = S_strnicmp(line, searchString, strlen(searchString));
+		testy = S_strnicmp(line, searchString, static_cast<int>(strlen(searchString)));
 		if (testy == 0)
 		{
 		char* tc = &line[strlen(searchString)];

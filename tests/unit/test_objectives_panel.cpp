@@ -50,6 +50,13 @@ TEST_CASE("objectives panel: stock size through 1080p and slower growth above") 
     CHECK(scaleForCanvasHeight(0) == 1.f);
 }
 
+TEST_CASE("objectives panel: a slide rests at the scaled last keyframe") {
+    using namespace mc2::objectives_panel;
+    CHECK(slideRestingDelta(-10.0f, 800, 0.0f) == doctest::Approx(-12.5f));
+    CHECK(slideRestingDelta(-10.0f, 640, 0.0f) == doctest::Approx(-10.0f));
+    CHECK(slidePosition(-65.0f, 800) == doctest::Approx(-81.25f));
+}
+
 TEST_CASE("objectives panel: all aspect classes use the usable canvas height") {
     struct Case { int width, height; float expected; };
     for (const auto& test : {Case{1024,768,1.f}, Case{1920,1080,1.f},

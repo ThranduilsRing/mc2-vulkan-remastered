@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include "../../mclib/access_audio.h"   // ACCESS-09 mono downmix (header-only)
 #include "mc2fmt.h"
 #include "audio_resample.h"
 #include "utils/mc2log.h"
@@ -102,7 +103,7 @@ void closeAudioLibraries()
 
 }  // namespace
 
-class SoundEngine {
+struct SoundEngine {
 public:
     static const int NUM_CHANNELS = kChannelCount;
 
@@ -327,8 +328,9 @@ std::vector<std::string> gosAudio_PlaybackDeviceNames()
 void gos_DestroyAudio()
 {
     if (!g_sound_engine) return;
-    g_sound_engine->destroy();
-    delete g_sound_engine;
+    auto *engine = g_sound_engine;
+    engine->destroy();
+    delete engine;
     g_sound_engine = nullptr;
 }
 
@@ -446,50 +448,88 @@ void __stdcall gosAudio_DestroyResource(HGOSAUDIO* handle)
 void __stdcall gosAudio_AllocateChannelSliders(int channel, DWORD properties)
 {
     if (!g_sound_engine) return;   // --headless: no audio engine
-    gosASSERT(SoundEngine::NUM_CHANNELS > channel);
+    if (channel < 0 || channel >= SoundEngine::NUM_CHANNELS) return;   // refused at both ends of the list
     if (auto* slot = g_sound_engine->channel(channel)) slot->dwProperties = properties;
+}
+
+// ACCESS-09: a relative gain applied AFTER the volume mapping and its clamp, so a UI scale of 0.75 attenuates even at slider 1.0.
+// Per channel; reset to 1 whenever a resource is assigned, so a UI sound never leaves its scale on the next sound.
+static std::array<float, SoundEngine::NUM_CHANNELS> g_channelGainScale = [] { std::array<float, SoundEngine::NUM_CHANNELS> a; a.fill(1.0f); return a; }();
+static void applyTrackGain(int channel, const gosAudio_ChannelInfo& slot)
+{
+    MIX_SetTrackGain(g_sound_engine->tracks[channel], gosmix::volumeToTrackGain(slot.fVolume) * g_channelGainScale[channel]);
+}
+
+void __stdcall gosAudio_SetChannelGainScale(int channel, float scale)
+{
+    if (!g_sound_engine) return;
+    auto* slot = g_sound_engine->channel(channel);
+    if (!slot) return;
+    g_channelGainScale[channel] = std::isfinite(scale) ? std::clamp(scale, 0.0f, 1.0f) : 1.0f;
+    applyTrackGain(channel, *slot);
 }
 
 // Binds a sound to a channel without starting it.
 void __stdcall gosAudio_AssignResourceToChannel(int channel, HGOSAUDIO sound)
 {
     if (!g_sound_engine) return;   // --headless: no audio engine
-    gosASSERT(SoundEngine::NUM_CHANNELS > channel);
+    if (channel < 0 || channel >= SoundEngine::NUM_CHANNELS) return;   // refused at both ends of the list
     auto* slot = g_sound_engine->channel(channel);
     if (!slot) return;
     g_sound_engine->waiting[channel] = false;
+    const bool scaled = g_channelGainScale[channel] != 1.0f;
+    g_channelGainScale[channel] = 1.0f;
     slot->hAudio = sound;
+    if (scaled) applyTrackGain(channel, *slot);   // a UI sound's scale must not quiet the next sound on this channel
+}
+
+// ACCESS-09 mono audio: a post-mix callback folds every output frame to the mean of its channels (mclib/access_audio.h downmixToMono).
+// Installed only while the option is on, so the default mix never runs through it. Only a change reaches SDL_mixer.
+static void SDLCALL monoDownmixCallback(void*, MIX_Mixer*, const SDL_AudioSpec* spec, float* pcm, int samples)
+{
+    if (spec) mc2::access::downmixToMono(pcm, samples, spec->channels);
+}
+
+void __stdcall gosAudio_SetMonoDownmix(bool on)
+{
+    static bool installed = false;
+    MIX_Mixer* mixer = gosAudio_GetMixer();
+    if (!mixer || on == installed) return;
+    if (MIX_SetPostMixCallback(mixer, on ? monoDownmixCallback : nullptr, nullptr))
+        installed = on;
+    if (mc2_diag::tagRequested("AUDIO"))   // quiet by default (MC2_DIAG_TAGS=AUDIO prints)
+        MC2_LOG(Audio, Info, "[AUDIO] mono downmix {} ({})", on ? "on" : "off", installed == on ? "ok" : SDL_GetError());
 }
 
 void __stdcall gosAudio_SetChannelSlider(int channel, enum gosAudio_Properties prop, float v1, float v2, float v3)
 {
     ZoneScopedN("Audio.Channel.Slider");
     if (!g_sound_engine) return;   // --headless: no audio engine
-    gosASSERT(SoundEngine::NUM_CHANNELS > channel);
+    if (channel < 0 || channel >= SoundEngine::NUM_CHANNELS) return;   // refused at both ends of the list
     auto* slot = g_sound_engine->channel(channel);
     if (!slot) return;
     MIX_Track* track = g_sound_engine->tracks[channel];
 
     if (prop == gosAudio_Common) return;
     if (prop == gosAudio_Volume) {
-        slot->fVolume = saturate(v1);
-        MIX_SetTrackGain(track, gosmix::volumeToTrackGain(slot->fVolume));
+        slot->fVolume = ::clamp(v1, 0.0f, 1.0f);
+        applyTrackGain(channel, *slot);
     } else if (prop == gosAudio_Panning) {
         slot->fPanning = std::isfinite(v1) ? std::clamp(v1, -1.0f, 1.0f) : 0.0f;
         const gosmix::StereoPair sides = gosmix::panToGains(v1);
         const MIX_StereoGains gains{sides.left, sides.right};
         MIX_SetTrackStereo(track, &gains);
     } else if (prop == gosAudio_Frequency) {
-        PAUSE(("Cannot change frequency on a specific channel\n"));
+        PAUSE(("Frequency changes are not available for an individual channel.\n"));
     } else {
-        PAUSE(("Slider not supported yet\n"));
+        PAUSE(("Support for this channel slider property is pending.\n"));
     }
 }
 
 void __stdcall gosAudio_GetChannelSlider(int channel, enum gosAudio_Properties prop, float* v1, float* v2, float* v3)
 {
     if (!g_sound_engine) return;   // --headless: no audio engine
-    gosASSERT(SoundEngine::NUM_CHANNELS > channel);
+    if (channel < 0 || channel >= SoundEngine::NUM_CHANNELS) return;   // refused at both ends of the list
     auto* slot = g_sound_engine->channel(channel);
     if (!slot) return;
     gosASSERT(v1);
@@ -500,9 +540,9 @@ void __stdcall gosAudio_GetChannelSlider(int channel, enum gosAudio_Properties p
     } else if (prop == gosAudio_Panning) {
         *v1 = slot->fPanning;   // -1 ... +1
     } else if (prop == gosAudio_Frequency) {
-        PAUSE(("Cannot change frequency on a specific channel\n"));
+        PAUSE(("An individual channel's frequency cannot be changed.\n"));
     } else {
-        PAUSE(("Slider not supported yet\n"));
+        PAUSE(("This channel slider is unsupported; support is pending.\n"));
     }
 }
 
@@ -576,7 +616,7 @@ void __stdcall gosAudio_SetChannelPlayMode(int channel, enum gosAudio_PlayMode m
 {
     ZoneScopedN("Audio.Channel.PlayMode");
     if (!g_sound_engine) return;   // --headless: no audio engine
-    gosASSERT(SoundEngine::NUM_CHANNELS > channel);
+    if (channel < 0 || channel >= SoundEngine::NUM_CHANNELS) return;   // refused at both ends of the list
     SoundEngine& eng = *g_sound_engine;
     gosAudio_ChannelInfo* slot = eng.channel(channel);
     if (!slot) return;
@@ -603,7 +643,7 @@ gosAudio_PlayMode __stdcall gosAudio_GetChannelPlayMode(int channel)
 {
     ZoneScopedN("Audio.Channel.Query");
     if (!g_sound_engine) return gosAudio_Stop;   // --headless: no audio engine
-    gosASSERT(SoundEngine::NUM_CHANNELS > channel);
+    if (channel < 0 || channel >= SoundEngine::NUM_CHANNELS) return gosAudio_Stop;   // refused at both ends of the list
     SoundEngine& eng = *g_sound_engine;
     gosAudio_ChannelInfo* slot = eng.channel(channel);
     if (!slot) return gosAudio_PlayOnce;

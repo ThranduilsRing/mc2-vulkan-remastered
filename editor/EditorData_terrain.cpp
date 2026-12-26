@@ -712,7 +712,10 @@ bool EditorData::initTerrainFromPCV( const char* fileName )
 		{
 			EditorDataTrace("EditorData::initTerrainFromPCV: before MOVE_readData");
 			MOVE_readData(&pFile, 4);
-			gEditorDataMoveDataReadyForFullSave = true;
+			// A refused move map leaves GameMap null and a bad one leaves maps 1 and 2 uncreated: not ready, rebuild from the terrain on save.
+			gEditorDataMoveDataReadyForFullSave = GameMap && GlobalMoveMap[0] && !GlobalMoveMap[0]->badLoad && GlobalMoveMap[1] && !GlobalMoveMap[1]->badLoad && GlobalMoveMap[2] && !GlobalMoveMap[2]->badLoad;
+			if (!gEditorDataMoveDataReadyForFullSave)
+				EditorData::MarkMoveDataDirty();
 			EditorDataTrace("EditorData::initTerrainFromPCV: after MOVE_readData; move data ready for full save");
 		}
 		else
@@ -767,10 +770,16 @@ bool EditorData::reassignHeightsFromTGA( const char* fileName, int min, int max 
 	gosASSERT( strstr( fileName, ".tga" ) || strstr( fileName, ".TGA" ) );
 
 	long result = tgaFile.open(const_cast<char*>(fileName));
-	gosASSERT(result == NO_ERR);
+	if (result != NO_ERR)
+		return false;
 
 	struct TGAFileHeader theader;
-	tgaFile.read((MemoryPtr)&theader,sizeof(TGAFileHeader));
+	if (tgaFile.fileSize() < sizeof(TGAFileHeader) ||
+		tgaFile.read((MemoryPtr)&theader,sizeof(TGAFileHeader)) != (long)sizeof(TGAFileHeader))
+		return false;
+
+	if ((theader.width <= 0) || (theader.height <= 0))
+		return false;
 
 	if ((theader.width > 120) || (theader.height > 120))
 	{
@@ -778,12 +787,26 @@ bool EditorData::reassignHeightsFromTGA( const char* fileName, int min, int max 
 		return false;
 	}
 
+	const long colorMapBytes = (long)theader.cm_length * theader.cm_entry_size / 8;
+	const unsigned long pixelBytes = (unsigned long)theader.width * (unsigned long)theader.height * (theader.pixel_depth >> 3);
+	const unsigned long scanBytes = (unsigned long)theader.width * (unsigned long)theader.width;
+	const unsigned long dataBytes = pixelBytes > scanBytes ? pixelBytes : scanBytes;
+	if (colorMapBytes < 0 ||
+		tgaFile.fileSize() < sizeof(TGAFileHeader) + (unsigned long)colorMapBytes + dataBytes)
+		return false;
+
 	tgaFile.seek(0);
 
 	MemoryPtr tgaData = (MemoryPtr)std::malloc(tgaFile.fileSize());
-	gosASSERT(tgaData != nullptr);
+	if (!tgaData)
+		return false;
 
 	result = tgaFile.read(tgaData,tgaFile.fileSize());
+	if (result != (long)tgaFile.fileSize())
+	{
+		std::free(tgaData);
+		return false;
+	}
 
 	TGAFileHeader *header = (TGAFileHeader *)tgaData;
 
@@ -989,7 +1012,7 @@ bool CreateScaledColorMap(long mapWidth, char *localColorMapName, MemoryPtr tmpR
 	if (!replaced)
 		EditorDataTrace("CreateScaledColorMap: WARNING the color map %s was not replaced", (const char*)localColorMapName);
 	EditorDataTrace("CreateScaledColorMap: wrote %s bytes=%ld", localColorMapName, outputBytes + (long)sizeof(TGAFileHeader));
-	return true;
+	return replaced;
 }
 
 //-------------------------------------------------------------------------------------------------

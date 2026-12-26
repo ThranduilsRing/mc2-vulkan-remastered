@@ -39,6 +39,7 @@
 
 #ifndef CONTROLGUI_H
 #include"controlgui.h"
+#include"missiongui_input_fix.h"
 #endif
 
 

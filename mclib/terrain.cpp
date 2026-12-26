@@ -711,7 +711,7 @@ void Terrain::setOverlayTile (long block, long vertex, long offset)
 }	
 
 //---------------------------------------------------------------------------
-void Terrain::setOverlay( long tileR, long tileC, Overlays type, DWORD offset )
+auto Terrain::setOverlay(long tileR, long tileC, Overlays type, DWORD offset) -> void
 {
 	mapData->setOverlay( tileR, tileC, type, offset );
 	// Slice A — public cement-overlay mutation chokepoint. Any caller that
@@ -747,7 +747,7 @@ long Terrain::getOverlayTile (long block, long vertex)
 }	
 
 //---------------------------------------------------------------------------
-void Terrain::getOverlay( long tileR, long tileC, enum Overlays& type, DWORD& Offset )
+auto Terrain::getOverlay(long tileR, long tileC, enum Overlays& type, DWORD& Offset) -> void
 {
 	mapData->getOverlay( tileR, tileC, type, Offset );
 }
