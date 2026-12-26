@@ -3,7 +3,6 @@
 #include "campaign_shell.h"
 #include "campaign_mounts.h"
 #include "package_chassis.h"
-#include <chrono>
 #include "campaign_extra_game.h"
 #include "logisticsmissioninfo.h"
 #include <chrono>
@@ -760,6 +759,7 @@ private:
 				if ( m->getForceGroup() > first && m->getForceGroup() <= first + 4 ) sum += m->getMaxWeight();
 			return whole( sum );
 		}
+		if ( key == "phase" ) return std::string( graphics::loading_label( graphics::loading_phase() ) );
 		if ( key == "limit" ) return std::to_string( ld->getMaxDropWeight() );
 		if ( key == "canskip" ) return lost_ && ld->maySkipLostMission() ? "1" : "";
 		if ( key == "places" ) return std::to_string( ld->getPlaces() );

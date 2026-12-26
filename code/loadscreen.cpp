@@ -650,11 +650,21 @@ void LoadScreen::update()
 	}
 }
 
+static void captureLoadingFrame( std::string_view phase )
+{
+	if (s_captureClosedDoors && !phase.empty() && mc2::gate::get<"MC2_SCREENSHOT_AT_FRAME">() == -5) {
+		static unsigned shot = 0;
+		const auto path = mc2::gate::str<"MC2_SCREENSHOT_PATH">() + ".loading" + std::to_string(shot + 1) + ".tga";
+		if (gos::screenshot::request(path.c_str())) ++shot;
+	}
+}
+
 void LoadScreen::render( int x, int y )
 {
 	if ( s_loadingPage && ( this == LoadScreenWrapper::enterScreen.get() || this == LoadScreenWrapper::exitScreen.get() ) )
 	{
 		s_loadingPage->render( 0, 0 );
+		captureLoadingFrame( graphics::loading_phase() );
 		return;
 	}
 	//ignoring animation information...
@@ -703,11 +713,7 @@ void LoadScreen::render( int x, int y )
 			text.font.render(stage.data(), boxX, boxY + lineHeight, boxWidth, lineHeight, text.getColor(), false, text.alignment);
 		}
 	}
-	if (s_captureClosedDoors && !phase.empty() && mc2::gate::get<"MC2_SCREENSHOT_AT_FRAME">() == -5) {
-		static unsigned shot = 0;
-		const auto path = mc2::gate::str<"MC2_SCREENSHOT_PATH">() + ".loading" + std::to_string(shot + 1) + ".tga";
-		if (gos::screenshot::request(path.c_str())) ++shot;
-	}
+	captureLoadingFrame( phase );
 	text.move( -x - curX, -y - curY);
 }
 
