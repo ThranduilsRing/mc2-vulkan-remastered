@@ -55,8 +55,8 @@ long GVAppearance::render (long depthFixup)
 		visible && gvShouldRender && mc2_vis::meshDrawn(visibility), true);
 	if (gvShouldRender)
 	{
-		uint32_t color = SD_BLUE;
-		uint32_t highLight = 0x007f7f7f;
+		uint32_t color = static_cast<uint32_t>(SD_BLUE);
+		uint32_t highLight = 0x007F7F7F;
 		if ((teamId > -1) && (teamId < 8)) {
 			static std::array<uint32_t, 3> highLightTable = {0x00007f00, 0x0000007f, 0x007f0000};
 			static std::array<uint32_t, 3> colorTable = {SB_GREEN | 0xff000000, SB_BLUE| 0xff000000, SB_RED | 0xff000000};

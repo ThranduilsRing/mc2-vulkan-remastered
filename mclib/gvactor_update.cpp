@@ -32,7 +32,7 @@ glm::quat GVAppearance::poseRotation() const
 
 		if ((status == OBJECT_STATUS_NORMAL || status == OBJECT_STATUS_SHUTDOWN) && land)  //Are we still oK?
 		{
-			int cellR, cellC;
+			int cellR = 0, cellC = 0;
 			land->worldToCell(position,cellR, cellC);
 			if (GameMap && !GameMap->getDeepWater(cellR, cellC) && !GameMap->getShallowWater(cellR, cellC))
 			{

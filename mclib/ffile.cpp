@@ -290,7 +290,7 @@ long FastFile::openFast (DWORD hash, mc2::czstring fName)
 }
 
 //---------------------------------------------------------------------------
-void FastFile::closeFast(DWORD fastFileHandle)
+auto FastFile::closeFast(DWORD fastFileHandle) -> void
 {
 	if ((fastFileHandle >= 0) && (fastFileHandle < numFiles) && files[fastFileHandle].inuse)
 	{
@@ -300,7 +300,7 @@ void FastFile::closeFast(DWORD fastFileHandle)
 }
 
 //---------------------------------------------------------------------------
-long FastFile::seekFast(DWORD fastFileHandle, DWORD off, DWORD how)
+auto FastFile::seekFast(DWORD fastFileHandle, DWORD off, DWORD how) -> long
 {
 	const std::lock_guard<std::mutex> ioLock(s_fastFileIo);
 	if ((fastFileHandle >= 0) && (fastFileHandle < numFiles) && files[fastFileHandle].inuse)
@@ -365,7 +365,7 @@ long FastFile::seekFast(DWORD fastFileHandle, DWORD off, DWORD how)
 }
 
 //---------------------------------------------------------------------------
-long FastFile::readFast(DWORD fastFileHandle, void* bfr, DWORD size)
+auto FastFile::readFast(DWORD fastFileHandle, void* bfr, DWORD size) -> long
 {
 	const std::lock_guard<std::mutex> ioLock(s_fastFileIo);
 
@@ -523,7 +523,7 @@ long FastFile::readFast(DWORD fastFileHandle, void* bfr, DWORD size)
 // This function pulls the raw compressed data out of the file and sticks it in the buffer
 // passed in.  This way, we can load the textures directly from file to RAM and not
 // have to decompress them!!
-long FastFile::readFastRAW(DWORD fastFileHandle, void* bfr, DWORD size)
+auto FastFile::readFastRAW(DWORD fastFileHandle, void* bfr, DWORD size) -> long
 {
 	size;
 
@@ -576,7 +576,7 @@ long FastFile::readFastRAW(DWORD fastFileHandle, void* bfr, DWORD size)
 }
 
 //---------------------------------------------------------------------------
-long FastFile::tellFast(DWORD fastFileHandle)
+auto FastFile::tellFast(DWORD fastFileHandle) -> long
 {
 	if ((fastFileHandle >= 0) && (fastFileHandle < numFiles) && files[fastFileHandle].inuse)
 		return files[fastFileHandle].pos;
@@ -585,7 +585,7 @@ long FastFile::tellFast(DWORD fastFileHandle)
 }
 
 //---------------------------------------------------------------------------
-long FastFile::sizeFast(DWORD fastFileHandle)
+auto FastFile::sizeFast(DWORD fastFileHandle) -> long
 {
 	if ((fastFileHandle >= 0) && (fastFileHandle < numFiles) && files[fastFileHandle].inuse)
 		return files[fastFileHandle].pfe->realSize;
@@ -594,7 +594,7 @@ long FastFile::sizeFast(DWORD fastFileHandle)
 }
 
 //---------------------------------------------------------------------------
-long FastFile::lzSizeFast(DWORD fastFileHandle)
+auto FastFile::lzSizeFast(DWORD fastFileHandle) -> long
 {
 	if ((fastFileHandle >= 0) && (fastFileHandle < numFiles) && files[fastFileHandle].inuse)
 		return files[fastFileHandle].pfe->size;

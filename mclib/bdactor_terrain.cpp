@@ -63,7 +63,7 @@ long BldgAppearance::calcCellsCovered (glm::vec3& pos, short* cellList, float* w
 					recordCell = (vertexPos.z >= 1.0f);
 				if (recordCell) 
 				{
-					int cellR, cellC;
+					int cellR = 0, cellC = 0;
 					land->worldToCell(worldPos,cellR,cellC);
 					if ((0 > cellR) || (Terrain::realVerticesMapSide * MAPCELL_DIM <= cellR)
 						|| (0 > cellC) || (Terrain::realVerticesMapSide * MAPCELL_DIM <= cellC))
@@ -139,7 +139,7 @@ void BldgAppearance::markTerrain (const mc2::movegrid::MoveCellGrid& grid, int t
 					vertexPos = terrain->GetShapeVertexInEditor(i,j,-rotation);
 					worldPos = position + vertexPos;
 		
-					int cellR, cellC;
+					int cellR = 0, cellC = 0;
 					land->worldToCell(worldPos,cellR,cellC);
 					const long cellIdx = mc2::movegrid::cellIndex(cellR, cellC, grid.side);
 					if (cellIdx < 0)
@@ -195,7 +195,7 @@ void BldgAppearance::markTerrain (const mc2::movegrid::MoveCellGrid& grid, int t
 					vertexPos = terrain->GetShapeVertexInEditor(i,j,-rotation);
 					worldPos = position + vertexPos;
 		
-					int cellR, cellC;
+					int cellR = 0, cellC = 0;
 					land->worldToCell(worldPos,cellR,cellC);
 					const long cellIdx = mc2::movegrid::cellIndex(cellR, cellC, grid.side);
 					if (cellIdx < 0)
@@ -277,7 +277,7 @@ void BldgAppearance::markTerrain (const mc2::movegrid::MoveCellGrid& grid, int t
 					vertexPos = terrain->GetShapeVertexInEditor(i,j,-rotation);
 					worldPos = position + vertexPos;
 		
-					int cellR, cellC;
+					int cellR = 0, cellC = 0;
 					land->worldToCell(worldPos,cellR,cellC);
 					const long cellIdx = mc2::movegrid::cellIndex(cellR, cellC, grid.side);
 					if (cellIdx < 0)
@@ -349,7 +349,7 @@ long BldgAppearance::markMoveMap (bool passable, long* lineOfSightRect, bool use
 					worldPos = tempBldgShape->GetShapeVertexInWorld(i,j,0.0f);
 					vertexPos = worldPos - position;
 	
-					int cellR, cellC;
+					int cellR = 0, cellC = 0;
 					land->worldToCell(worldPos,cellR,cellC);
 					if ((0 > cellR) || (Terrain::realVerticesMapSide * MAPCELL_DIM <= cellR) || 
 						(0 > cellC) || (Terrain::realVerticesMapSide * MAPCELL_DIM <= cellC))
@@ -383,7 +383,7 @@ long BldgAppearance::markMoveMap (bool passable, long* lineOfSightRect, bool use
 					worldPos = tempBldgShape->GetShapeVertexInWorld(i,j,0.0f);
 					vertexPos = worldPos - position;
 	
-					int cellR, cellC;
+					int cellR = 0, cellC = 0;
 					land->worldToCell(worldPos,cellR,cellC);
 					if ((0 > cellR) || (Terrain::realVerticesMapSide * MAPCELL_DIM <= cellR) || 
 						(0 > cellC) || (Terrain::realVerticesMapSide * MAPCELL_DIM <= cellC))
@@ -453,7 +453,7 @@ void BldgAppearance::markLOS (bool clearIt)
 				vertexPos = tempBldgShape->GetShapeVertexInEditor(i,j,-rotation);
 				worldPos = position + vertexPos;
 	
-				int cellR, cellC;
+				int cellR = 0, cellC = 0;
 				land->worldToCell(worldPos,cellR,cellC);
 				if ((0 > cellR) || (Terrain::realVerticesMapSide * MAPCELL_DIM <= cellR) || 
 					(0 > cellC) || (Terrain::realVerticesMapSide * MAPCELL_DIM <= cellC))
@@ -514,7 +514,7 @@ void BldgAppearance::calcAdjCell (long& row, long& col)
 
 			{
 				numVert++;
-				int cellR, cellC;
+				int cellR = 0, cellC = 0;
 				land->worldToCell(worldPos,cellR,cellC);
 				
 			}
