@@ -349,9 +349,9 @@ class BattleMech : public Mover {
 		void setHeatLoadout(std::span<const long> components);
 
 		char				chassisClass;					// none, light, medium, heavy, assault
-		int32_t             chassisBR;						// chassis Battle Rating
+		int32_t				chassisBR;
 
-		int32_t             variantID;						// need to store this for logistics
+		int32_t				variantID;
 		char				variantName[64] = {};			// user defined; zeroed: CopyTo memcpys all 64 bytes into the save (an uninitialised tail made the MechData packet differ per build)
 
 
@@ -395,12 +395,12 @@ class BattleMech : public Mover {
 		float				maxWeaponDamage;				// max total damage possible
 		
 		char				longName[MAXLEN_MECH_LONGNAME];		//Used by logistics (and the interface) to get long name.
-		int32_t             pilotNum;						//Used by logistics to restore pilot on return.
+		int32_t				pilotNum;
 
 		bool				captureable;
 		bool				notMineYet;						//Used by logsitics to drop this mech if mission lost.
 
-		int32_t             descID;							//Used by Logistics to Desc.
+		int32_t				descID;
 		// Display only, never saved: descID, or a runtime name ID when the authored slot names nothing.
 		int32_t             displayDescID = -1;
 //		long				variant;						// Now we have three longs storing a bytes worth of data well done SJ

@@ -225,19 +225,19 @@ enum DynamicsType {
 
 union DynamicsLimits {
 	struct {
-		int32_t	yawRate;			//Degrees per sec
+		int32_t	yawRate;
 	} elemental;
 	struct {
-		int32_t	yawRate;			//Degrees per sec
-		int32_t	turretYawRate;		//Degrees per sec
-		int32_t	pivotRate;			//Degrees per sec
+		int32_t	yawRate;
+		int32_t	turretYawRate;
+		int32_t	pivotRate;
 		float	accel;				//Meters per sec per sec
 		float	speed;				//Meters per sec
-		int32_t	turretYaw;			//Degrees
+		int32_t	turretYaw;
 	} groundVehicle;
 	struct {
-		int32_t	torsoYawRate;		//Degrees per sec
-		int32_t	torsoYaw;			//Degrees
+		int32_t	torsoYawRate;
+		int32_t	torsoYaw;
 	} mech;
 };
 
@@ -485,7 +485,7 @@ class BodyLocation {
 		void operator = (BodyLocation copy) {
 			CASE = copy.CASE;
 			totalSpaces = copy.totalSpaces;
-			for (int i = 0; i < MAX_CRITSPACES_PER_BODYLOCATION; i++)
+			for (long i = 0; i < MAX_CRITSPACES_PER_BODYLOCATION; i++)
 				criticalSpaces[i] = copy.criticalSpaces[i];
 			curInternalStructure = copy.curInternalStructure;
 			hotSpotNumber = copy.hotSpotNumber;
@@ -808,7 +808,7 @@ public:
 		char				numBodyLocations;					// should be set based upon mover type
 		int32_t             fieldedCV;
 
-		int32_t             attackRange;						// attack range
+		int32_t				attackRange;
 
 		bool				salvaged;
 
@@ -844,7 +844,7 @@ public:
 		float				minRange;										// current min attack range
 		float				maxRange;										// current max attack range
 		float				optimalRange;									// current optimum attack range
-		int32_t             numFunctionalWeapons;							// takes into account damage, etc.
+		int32_t				numFunctionalWeapons;
 
 		char				numAntiMissileSystems;							// number of anti-missile systems
 		unsigned char		antiMissileSystem[MAX_ANTI_MISSILE_SYSTEMS];	// anti-missile system list
@@ -862,12 +862,12 @@ public:
 		UnitRuntimeState	runtime;						// UNIT-PROFILE-SEAM-1
 		char				groupId;
 		int32_t				squadId;
-		int32_t				selectionIndex;					// > 0 when in selected group
-		int32_t				teamRosterIndex;				// where am I in my team's roster?
+		int32_t				selectionIndex;
+		int32_t				teamRosterIndex;
 		char				commanderId;
-		int32_t				unitGroup;						// the thing the user sets by hitting ctrl and a number
+		int32_t				unitGroup;
 															// this is a field since they can belong to more than one
-		int32_t				iconPictureIndex;				// the little picture that shows arms and stuff falling off
+		int32_t				iconPictureIndex;
 		bool				suppressionFire;				// is this guy permanently shooting at ground
 		char				prevTeamId;
 		char				prevCommanderId;
@@ -978,7 +978,7 @@ public:
 		bool				isOnGui;						//For movers which start out on player team but not on gui.  Like raven in 0103
 		bool				prizeWreck = false;				//MW4: a wreck its script gave the player; comes home whole, stays a wreck in the mission. Not saved: exford01/exford03/talon01 set it again every tick at the end; hallor04 marks once (case 3), so a save in the end countdown there loses the prize
 
-		int32_t             conStat;						//Contact status stored for this frame, for this machine
+		int32_t				conStat;
 		mc2::ContactVisibility contactView{}; // shared by this frame's draw, hover and minimap
 		mc2::DisplayContactHold displayContactHold; // not read by simulation; its identified mark is saved in the MRKS section
 		// MRKS marks (save_sections.h markIdentified = 1, markSalvaged = 2): bit 1 identified enemy (display memory), bit 2 salvaged. 0 when neither.
@@ -1467,16 +1467,16 @@ public:
 		}
 
 		long getSensorMax (void) {
-            gosASSERT(sensor < MAX_MOVER_INVENTORY_ITEMS);
-			if(sensor < MAX_MOVER_INVENTORY_ITEMS)
+			gosASSERT(MAX_MOVER_INVENTORY_ITEMS > sensor);
+			if (MAX_MOVER_INVENTORY_ITEMS > sensor)
 		    	return(MasterComponent::masterList[inventory[sensor].masterID].getHealth());
 			else
 				return 0;
 		}
 
 		long getSensorHealth (void) {
-            gosASSERT(sensor < MAX_MOVER_INVENTORY_ITEMS);
-			if(sensor < MAX_MOVER_INVENTORY_ITEMS)
+			gosASSERT(MAX_MOVER_INVENTORY_ITEMS > sensor);
+			if (MAX_MOVER_INVENTORY_ITEMS > sensor)
             	return(inventory[sensor].health);
 			else
 				return 0;
@@ -1841,7 +1841,7 @@ public:
 		bool enemyRevealed (void);
 
 		virtual const char* getIfaceName(void) {
-            STOP((""));
+			STOP((""));
             return ("No Name");
         }
 

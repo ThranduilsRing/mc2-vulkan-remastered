@@ -1162,10 +1162,6 @@ class MechWarrior {
 			return brainStr;
 		}
 		
-		int32_t getPilotPhoto(void)
-		{
-			return photoIndex;
-		}
 		
 		bool onHomeTeam (void);
 
@@ -1177,8 +1173,8 @@ class MechWarrior {
 
 		long getVehicleStatus (void);
 
-		long getWeaponsStatus(int* list) {
-			MemCpy(list, weaponsStatus);
+		long getWeaponsStatus (int* weaponList) {
+			memcpy(weaponList, weaponsStatus, sizeof(weaponsStatus));
 			return(weaponsStatusResult);
 		}
 
@@ -1715,7 +1711,6 @@ class MechWarrior {
 
 		int32_t getAlarmTriggers(int32_t alarmCode, int32_t* triggerList);
 
-		int32_t getAlarmTriggersHistory(int32_t alarmCode, int32_t* triggerList);
 
 		void clearAlarm (long alarmCode);
 
@@ -1911,7 +1906,7 @@ class MechWarrior {
 
 
 		void setDebugString (long stringNum, char* s) {
-			if((stringNum > -1) && (stringNum < NUM_PILOT_DEBUG_STRINGS)) {
+			if ((stringNum >= 0) && (stringNum < NUM_PILOT_DEBUG_STRINGS)) {
 				if (s == nullptr) {
 					debugStrings[stringNum][0] = '\0';
 				} else {

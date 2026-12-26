@@ -120,8 +120,8 @@ void execGetContacts (void) {
 
 	const auto output = ABLi_popIntBuf();
 	int contactList[MAX_CONTACTS_PER_TEAM] = {};
-	int contactCriteria = ABLi_popInteger();
-	int sortCriteria = ABLi_popInteger();
+	long contactCriteria = ABLi_popInteger();
+	long sortCriteria = ABLi_popInteger();
 
 	long numContacts = CurObject ? CurObject->getContacts(contactList, contactCriteria, sortCriteria) : 0;
 	for (long i = 0; i < numContacts; i++) {
@@ -238,7 +238,7 @@ void execGetContactStatus (void) {
 	//		PARAMS:	@integer			is set to tag state, if any
 	//		RETURN: integer				contact's status
 
-	int* contactTagged = ABLi_popIntegerPtr();
+	auto contactTagged = ABLi_popIntegerPtr();
 
 	if (!contactTagged) {
 		abl::reportBadArgument("getcontactstatus", "contactTagged");

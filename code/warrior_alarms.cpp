@@ -381,11 +381,6 @@ int32_t MechWarrior::getAlarmTriggers (int alarmCode, int32_t* triggerList) {
 	return(alarm[alarmCode].numTriggers);
 }
 
-int32_t MechWarrior::getAlarmTriggersHistory (int32_t alarmCode, int32_t* triggerList) {
-
-    ArrayCopy(triggerList, alarmHistory[alarmCode].trigger, alarmHistory[alarmCode].numTriggers);
-	return(alarmHistory[alarmCode].numTriggers);
-}
 
 void MechWarrior::clearAlarm (long alarmCode) {
 

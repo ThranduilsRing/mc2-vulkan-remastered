@@ -435,7 +435,7 @@ bool Mover::refit (float pointsAvailable, float& pointsUsed, bool ammoOnly) {
 		if (pilot && pilot->getRadio())
 			pilot->getRadio()->resetAmmoMessage();
 
-		for (int i = 0; i < numArmorLocations; i++) {
+		for (long i = 0; i < numArmorLocations; i++) {
 			if ((repairCount == 0) || (refitPoints <= 0.0))
 				continue;
 			if (((i == MECH_BODY_LOCATION_LARM) || (i == MECH_BODY_LOCATION_RARM)) && (body[i].damageState == IS_DAMAGE_DESTROYED))
@@ -506,7 +506,7 @@ bool Mover::refit (float pointsAvailable, float& pointsUsed, bool ammoOnly) {
 		rearmCount = 0;
 		repairCount = 0;
 		if (!ammoOnly) {
-			for (int i = 0; i < numArmorLocations; i++) {
+			for (long i = 0; i < numArmorLocations; i++) {
 				// don't repair destroyed arms
 				if (((i == MECH_BODY_LOCATION_LARM) || (i == MECH_BODY_LOCATION_RARM)) && (body[i].damageState == IS_DAMAGE_DESTROYED))
 					continue;
@@ -590,7 +590,7 @@ bool Mover::recover (void) {
 				repairCount++;
 		}
 
-		for (int i = 0; i < numBodyLocations; i++) 
+		for (long i = 0; i < numBodyLocations; i++)
 		{
 			if ((repairCount == 0) || (recoverPoints <= 0.0))
 				continue;
@@ -630,7 +630,7 @@ bool Mover::recover (void) {
 		}
 		
 		repairCount = 0;
-		for (int i = 0; i < numBodyLocations; i++) 
+		for (long i = 0; i < numBodyLocations; i++)
 		{
 			// don't repair destroyed arms
 			if (((i == MECH_BODY_LOCATION_LARM) || (i == MECH_BODY_LOCATION_RARM)) && (body[i].damageState == IS_DAMAGE_DESTROYED))
@@ -663,7 +663,7 @@ bool Mover::recover (void) {
 				}
 			}
 
-			for (int i = 0; i < numBodyLocations; i++)
+			for (long i = 0; i < numBodyLocations; i++)
 				for (long j = 0; j < NumLocationCriticalSpaces[i]; j++)
 					if (body[i].criticalSpaces[j].inventoryID < 255)
 						body[i].criticalSpaces[j].hit = inventory[body[i].criticalSpaces[j].inventoryID].disabled;

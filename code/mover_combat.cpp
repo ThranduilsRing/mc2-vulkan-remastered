@@ -921,7 +921,7 @@ long Mover::calcFireRanges (void) {
 	const bool customRanges = weaponRangesCustom();
 	float rangeRatioWeighted[NUM_WEAPON_RANGE_TYPES] = {0, 0, 0, 0, 0};
 	mc2::Scored ranked[NUM_WEAPON_RANGE_TYPES];
-	for (int curWeapon = numOther; curWeapon < (numOther + numWeapons); curWeapon++) {
+	for (long curWeapon = numOther; curWeapon < (numOther + numWeapons); curWeapon++) {
 		MasterComponent* weapon = &MasterComponent::masterList[inventory[curWeapon].masterID];
 		if (!inventory[curWeapon].disabled && (getWeaponShots(curWeapon) > 0)) {
 			float damageTimeRating = weapon->getWeaponDamage() / weapon->getWeaponRecycleTime();
@@ -1109,7 +1109,7 @@ long Mover::reduceAmmo (long ammoMasterId, long amount) {
         }
 	}
 
-	for (long ammo = 0; ammo < numAmmoTypes; ammo++) {
+	for (long ammo = 0; ammo < numAmmoTypes; ++ammo) {
 		if (ammoTypeTotal[ammo].masterId == ammoMasterId) {
 			ammoTypeTotal[ammo].curAmount -= amountUsed;
 			if (ammoTypeTotal[ammo].curAmount <= 0) {

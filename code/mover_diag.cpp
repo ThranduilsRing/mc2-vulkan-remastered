@@ -10,7 +10,7 @@
 
 void DebugMoveChunk (MoverPtr mover, MoveChunkPtr chunk1, MoveChunkPtr chunk2) {
 
-	ChunkDebugMsg[0] = '\0';
+	ChunkDebugMsg[0] = 0;
 	char outString[512];
 
 	if (mover) {
@@ -38,7 +38,7 @@ void DebugMoveChunk (MoverPtr mover, MoveChunkPtr chunk1, MoveChunkPtr chunk2) {
 	if (chunk1) {
 		strcat(ChunkDebugMsg, "CHUNK1\n");
 
-		for (int i = 0; i < 4; i++) {
+		for (long i = 0; i < 4; i++) {
 			mc2::fmt::to_buf(outString, "stepPos[{:d}] = ({:d}, {:d})\n", mc2::fmt::as_i32(i), mc2::fmt::as_i32(chunk1->stepPos[i][0]), mc2::fmt::as_i32(chunk1->stepPos[i][1]));
 			strcat(ChunkDebugMsg, outString);
 		}
@@ -59,7 +59,7 @@ void DebugMoveChunk (MoverPtr mover, MoveChunkPtr chunk1, MoveChunkPtr chunk2) {
 	if (chunk2) {
 		strcat(ChunkDebugMsg, "\nCHUNK2\n");
 
-		for (int i = 0; i < 4; i++) {
+		for (long i = 0; i < 4; i++) {
 			mc2::fmt::to_buf(outString, "stepPos[{:d}] = ({:d}, {:d})\n", mc2::fmt::as_i32(i), mc2::fmt::as_i32(chunk2->stepPos[i][0]), mc2::fmt::as_i32(chunk2->stepPos[i][1]));
 			strcat(ChunkDebugMsg, outString);
 		}
@@ -88,7 +88,7 @@ void DebugMoveChunk (MoverPtr mover, MoveChunkPtr chunk1, MoveChunkPtr chunk2) {
 
 void DebugStatusChunk (MoverPtr mover, StatusChunkPtr chunk1, StatusChunkPtr chunk2) {
 
-	ChunkDebugMsg[0] = '\0';
+	ChunkDebugMsg[0] = 0;
 
 	char outString[512];
 
@@ -463,7 +463,7 @@ void Mover::updateDebugWindow (GameDebugWindow* debugWindow) {
 		debugWindow->print(s);
 		}
 	else if (debugPage == 2) {
-		static const char* locationStrings [] = {
+		static const char* locationStrings[16] = {
 			"head:     ",
 			"c torso:  ",
 			"l torso:  ",
@@ -481,7 +481,7 @@ void Mover::updateDebugWindow (GameDebugWindow* debugWindow) {
 			"rear:     ",
 			"turret:   "
 		};
-		static const char* bodyState[] = {
+		static const char* bodyState[3] = {
 			"normal",
 			"DAM",
 			"DEST"
@@ -494,10 +494,6 @@ void Mover::updateDebugWindow (GameDebugWindow* debugWindow) {
 		if (getObjectClass() == BATTLEMECH) {
 			for (long i = 0; i < numBodyLocations; i++) {
 				mc2::fmt::to_buf(s, "{} IS:{:3.1f}({:02d}) AR:{:3.1f}({:02d}) {}", mc2::fmt::safe(locationStrings[i]), body[i].curInternalStructure, mc2::fmt::as_i32(body[i].maxInternalStructure), armor[i].curArmor, mc2::fmt::as_i32(armor[i].maxArmor), mc2::fmt::safe(bodyState[body[i].damageState]));
-				debugWindow->print(s);
-			}
-			for (int i = numArmorLocations; i < numArmorLocations; i++) {
-				mc2::fmt::to_buf(s, "{} AR:{:.3f}({:02d})", mc2::fmt::safe(locationStrings[i]), armor[i].curArmor, mc2::fmt::as_i32(armor[i].maxArmor));
 				debugWindow->print(s);
 			}
 		}
