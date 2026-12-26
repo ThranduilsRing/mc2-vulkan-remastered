@@ -512,7 +512,7 @@ void __stdcall gosAudio_SetChannelSlider(int channel, enum gosAudio_Properties p
 
     if (prop == gosAudio_Common) return;
     if (prop == gosAudio_Volume) {
-        slot->fVolume = saturate(v1);
+        slot->fVolume = ::clamp(v1, 0.0f, 1.0f);
         applyTrackGain(channel, *slot);
     } else if (prop == gosAudio_Panning) {
         slot->fPanning = std::isfinite(v1) ? std::clamp(v1, -1.0f, 1.0f) : 0.0f;

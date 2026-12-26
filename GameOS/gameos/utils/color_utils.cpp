@@ -5,7 +5,7 @@
 std::uint32_t vec4_to_uint32(const vec4& color)
 {
     auto channel = [](float value) -> std::uint32_t {
-        value = std::clamp(value, 0.0f, 1.0f);
+        value = ::clamp(value, 0.0f, 1.0f);
         return static_cast<std::uint32_t>(value * 255.0f);
     };
 
