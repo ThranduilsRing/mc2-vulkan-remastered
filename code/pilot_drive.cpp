@@ -1644,20 +1644,13 @@ void updateCamera(GameCamera& cam) {
 	const float wupm = worldUnitsPerMeter;
 	// The tick already placed the eye. No second yaw chase, lift or eased arm can
 	// separate the drawn centre from the point tested by traceAim.
-	const auto& view = g.sight.rig;
-	glm::vec3 eye = world(view.eye);
-	glm::vec3 focus = world(view.focus);
-	float pitch = view.pitchDeg;
-	// A baked cliff can stand above the gameplay surface. This last presentation-only
-	// correction looks at the same impact, never feeding the visual mesh to the tick.
-	const float floor = TerrainRuntime::sampleVisibleGroundHeight(eye) + 0.5f * wupm;
-	if (floor > eye.z) {
-		eye.z = floor;
-		const glm::vec3 toHit = g.aimPoint - eye;
-		pitch = std::min(g.view == View::Chase ? camera::kPitchMaxDeg : 65.0f,
-			glm::degrees(std::atan2(-toHit.z, glm::length(glm::vec2(toHit)))));
-		focus = world(camera::cockpitRig(metres(eye), view.yawDeg, -pitch).focus);
-	}
+	const auto view = camera::displayRig(g.sight.rig, metres(g.aimPoint),
+		g.view == View::Chase ? camera::kPitchMaxDeg : 65.0f, [=](camera::Vec3 p) {
+			return TerrainRuntime::sampleVisibleGroundHeight(world(p)) / wupm + 0.5f;
+		});
+	const glm::vec3 eye = world(view.eye);
+	const glm::vec3 focus = world(view.focus);
+	const float pitch = view.pitchDeg;
 	s_frame = {g.mech, g.view, g.view == View::Cockpit || g.insideBody, g.aimValid, g.aimBears,
 		g.aimPoint, pitch, view.yawDeg, g.aimMeters, g.aimTarget ? g.aimTarget->getWatchID(false) : 0ul, g.aimTarget};
 	cam.setPositionUnclamped(focus);

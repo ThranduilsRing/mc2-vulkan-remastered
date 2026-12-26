@@ -207,3 +207,17 @@ TEST_CASE("pilot can point down at a low mover 11 m away even on the outside sho
 		CHECK(v.pitchDeg == r.pitchDeg);
 	}
 }
+
+TEST_CASE("pilot visual floor stays clear and centres the published hit while later ticks turn") {
+	for (float pitch : {-89.9f, -26.f, 0.f, 50.f, 65.f}) {
+		auto tick = camera::cockpitRig({43, 91, 12}, -83, -pitch);
+		const auto hit = camera::add(tick.eye, camera::mul(tick.forward, 26.f));
+		const auto draw = camera::displayRig(tick, hit, pitch > 50 ? 65.f : 50.f, [](Vec3) { return 13.f; });
+		CHECK(tick.eye.z == 12);
+		CHECK(draw.eye.z >= 13);
+		CHECK(draw.pitchDeg <= pitch + 2.25f);
+		tick = camera::cockpitRig({44, 96, 11}, 12, 0);
+		CHECK(camera::dot(tick.forward, draw.forward) < 0.1f);
+		checkSight(draw, hit);
+	}
+}
