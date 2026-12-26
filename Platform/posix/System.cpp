@@ -405,9 +405,17 @@ bool mc2::platform::ReplaceNativeFile(const std::filesystem::path& source, const
     close(fd);
     if (!flushed) return false;
     if (!overwrite) {
-        if (link(source.c_str(), destination.c_str()) != 0) return false;
-        unlink(source.c_str());
-        return true;
+        if (link(source.c_str(), destination.c_str()) == 0) {
+            unlink(source.c_str());
+            return true;
+        }
+        if (errno == EEXIST) return false;
+        // No hard links here (vfat, exFAT, CIFS): refuse an existing target, then rename.
+        struct stat existing{};
+        if (lstat(destination.c_str(), &existing) == 0 || errno != ENOENT) return false;
+        std::error_code renameError;
+        std::filesystem::rename(source, destination, renameError);
+        return !renameError;
     }
     std::error_code ec;
     std::filesystem::rename(source, destination, ec);

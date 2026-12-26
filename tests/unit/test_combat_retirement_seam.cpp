@@ -251,7 +251,6 @@ TEST_CASE("save load: a refused saved move map marks the save incompatible inste
 
 TEST_CASE("save list: all rows beyond the old 128 limit can be selected") {
     aListBox list;
-    list.reserveItems(130);
     for (int i = 0; i < 130; ++i) CHECK(list.AddItem(std::make_unique<aListItem>()) == i);
     CHECK(list.GetItem(129) != nullptr);
     list.removeAllItems(true);
