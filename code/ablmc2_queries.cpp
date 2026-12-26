@@ -182,7 +182,7 @@ void execSelectContact (void) {
 	long id = ABLi_popInteger();
 
 	long code = -1;
-	if (CurObject->isMover()) {
+	if (CurObject && CurObject->isMover()) {
 		MoverPtr me = static_cast<MoverPtr>(CurObject);
 		MoverPtr object = static_cast<MoverPtr>(ObjectManager->findByPartId(id));
 		if (object && object->getTeam() && object->getContactStatus(me->getTeam()->getId(), true) != CONTACT_NONE) {
