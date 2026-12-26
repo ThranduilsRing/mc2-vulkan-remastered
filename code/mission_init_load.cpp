@@ -17,6 +17,7 @@
 #include "missiongui.h"
 #include "objective_script_bridge.h"
 #include "mission_init_frame.h"
+#include "mission_init_caps.h"
 #include "static_prop_prewarm.h"
 #include "spawn_tree_clear.h"
 #include "render_resource_owners.h"
@@ -914,9 +915,9 @@ void Mission::initCommanders(char (*commandersToLoad)[3], MissionInitFrame& f) {
 			long groupMates[MAX_MOVERGROUP_COUNT_START] = {};
 			if (missionFile->seekBlock(headingStr) != NO_ERR || missionFile->readIdLongArray("Mates", groupMates, MAX_MOVERGROUP_COUNT_START) != NO_ERR)
 				break;
-			for (long slot = 0; slot < MAX_MOVERGROUP_COUNT_START && groupMates[slot] != 0; slot++)
-				if (groupMates[slot] > 0 && groupMates[slot] <= numParts && parts[groupMates[slot]].objectWID && parts[groupMates[slot]].commanderID == 0)
-					ObjectManager->setPartId(ObjectManager->getByWatchID(parts[groupMates[slot]].objectWID), 0, g, slot);
+			mc2::caps::forEachGroupMate(groupMates, MAX_MOVERGROUP_COUNT_START, numParts,
+				[&](long mate) { return parts[mate].objectWID && parts[mate].commanderID == 0; },
+				[&](long slot, long mate) { ObjectManager->setPartId(ObjectManager->getByWatchID(parts[mate].objectWID), 0, g, slot); });
 		}
 	}
 
