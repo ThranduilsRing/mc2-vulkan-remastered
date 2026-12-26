@@ -1034,7 +1034,8 @@ void Session::Impl::service(std::unique_lock<std::mutex>& lock) {
     }
     if (s.peer && (s.peer->reliableDataInTransit > 0 || enet_list_size(&s.peer->outgoingSendReliableCommands) > 0))
         s.progressAt = std::chrono::steady_clock::now();   // file data still drains to the guest (keep-alive pings carry no data bytes)
-    if (s.error.empty() && s.setup.hosting && s.peer && s.setup.phase != LinkSetup::Phase::Ready &&
+    // Only in Identity (hello accepted, transfer running): later phases move with the visitor's frames, which stop while it loads.
+    if (s.error.empty() && s.setup.hosting && s.peer && s.setup.phase == LinkSetup::Phase::Identity &&
         std::chrono::steady_clock::now() - s.progressAt > Impl::visitorIdle) {
         // A visitor that stops answering (no transfer or timing step) must not hold the only place for the join limit.
         enet_peer_timeout(s.peer, 8, 2000, 4000);
