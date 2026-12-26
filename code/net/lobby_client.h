@@ -96,8 +96,9 @@ private:
     std::deque<Job> jobs_;
     std::vector<LobbyEvent> events_;
     std::thread thread_;
-    bool stop_ = false, inFlight_ = false, hosting_ = false, hostPending_ = false, closeAfterHost_ = false;
+    bool stop_ = false, inFlight_ = false, inFlightWait_ = false, hosting_ = false, hostPending_ = false, closeAfterHost_ = false;
     std::uint64_t gen_ = 0;
+    int reregs_ = 0;
     std::atomic<int> backoff_{0};
     int requestSec_ = 10, waitSec_ = 35;
     std::chrono::steady_clock::time_point nextAllowed_{};

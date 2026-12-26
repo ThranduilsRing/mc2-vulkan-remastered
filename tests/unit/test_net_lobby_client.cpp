@@ -48,6 +48,9 @@ public:
     }
     ~TestServer() {
         stop_ = true;
+#ifndef _WIN32
+        shutdown(listen_, SHUT_RDWR);   // closing alone does not release a blocked accept on Linux
+#endif
         closeSock(listen_);
         thread_.join();
         for (auto& t : workers_) t.join();
@@ -190,6 +193,10 @@ TEST_CASE("NetLobbyClient/list, host with a guest, join by code, close") {
     while (!ev.empty() && ev[0].kind != LobbyEvent::Kind::Joined) ev = waitEvents(c);
     REQUIRE(!ev.empty());
     CHECK(ev[0].joined.address == "198.51.100.2:5000");
+    for (int i = 0; i < 400; ++i) {   // the next wait names the guest; close only after it reached the server
+        { std::lock_guard lk(m); if (lastWait.find("x1") != std::string::npos) break; }
+        std::this_thread::sleep_for(10ms);
+    }
     c.closeHosted();
     for (int i = 0; i < 300 && c.busy(); ++i) std::this_thread::sleep_for(10ms);
     std::lock_guard lk(m);

@@ -11,8 +11,6 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <winsock2.h>
-#include <ws2tcpip.h>
 #include <windows.h>
 #include <winhttp.h>
 #pragma comment(lib, "winhttp.lib")
@@ -288,66 +286,101 @@ struct LobbyClient::Http {
     std::atomic<std::uint64_t> token{0};
     std::mutex hm;
 #ifdef _WIN32
-    HINTERNET cur = nullptr;
-    void abort() {
-        ++token;
-        std::lock_guard lk(hm);
-        if (cur) { WinHttpCloseHandle(cur); cur = nullptr; }
+    // Asynchronous WinHTTP: only the worker thread calls the API and none of its calls blocks; the callback only notes what happened.
+    // An abort or the deadline closes the handles from that same thread, so a handle is never used and closed at the same time.
+    struct Ctx {
+        std::mutex m;
+        std::condition_variable cv;
+        DWORD event = 0;       // the operation that completed last (0 = none yet)
+        DWORD_PTR info = 0;    // bytes, for data available and read complete
+        DWORD error = 0;
+        bool closed = false;
+    };
+    static void CALLBACK onStatus(HINTERNET, DWORD_PTR user, DWORD status, void* info, DWORD len) {
+        auto* c = reinterpret_cast<Ctx*>(user);
+        if (!c) return;
+        std::lock_guard lk(c->m);
+        switch (status) {
+        case WINHTTP_CALLBACK_STATUS_REQUEST_ERROR: c->error = static_cast<WINHTTP_ASYNC_RESULT*>(info)->dwError; c->event = status; break;
+        case WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING: c->closed = true; break;
+        case WINHTTP_CALLBACK_STATUS_DATA_AVAILABLE: c->info = *static_cast<DWORD*>(info); c->event = status; break;
+        case WINHTTP_CALLBACK_STATUS_READ_COMPLETE: c->info = len; c->event = status; break;
+        case WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE:
+        case WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE: c->event = status; break;
+        default: return;
+        }
+        c->cv.notify_all();
     }
+    void abort() { ++token; }
     Response perform(const Url& u, bool post, const std::string& path, const std::string& body, int timeoutSec, std::uint64_t mine) {
         Response r;
         const auto deadline = Clock::now() + std::chrono::seconds(timeoutSec);
         auto widen = [](const std::string& s) { return std::wstring(s.begin(), s.end()); };   // validated ASCII
-        if (u.host != "127.0.0.1") {   // IPv4 only: the name must have an IPv4 address
-            addrinfo hints{}; hints.ai_family = AF_INET; hints.ai_socktype = SOCK_STREAM;
-            addrinfo* res = nullptr;
-            if (getaddrinfo(u.host.c_str(), nullptr, &hints, &res) != 0 || !res) { r.error = "network"; return r; }
-            freeaddrinfo(res);
-        }
-        HINTERNET ses = WinHttpOpen(L"MC2", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+        // WinHTTP has no IPv4-only option: the service is expected to publish A records only.
+        Ctx ctx;
+        HINTERNET ses = WinHttpOpen(L"MC2", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
         if (!ses) { r.error = "network"; return r; }
+        WinHttpSetStatusCallback(ses, &Http::onStatus, WINHTTP_CALLBACK_FLAG_ALL_NOTIFICATIONS, 0);
         const int ms = timeoutSec * 1000;
         WinHttpSetTimeouts(ses, ms, ms, ms, ms);
         DWORD protocols = 0x0800 | 0x2000;   // TLS 1.2 and 1.3; refused by an old system: its default stays
         WinHttpSetOption(ses, WINHTTP_OPTION_SECURE_PROTOCOLS, &protocols, sizeof protocols);
         HINTERNET con = WinHttpConnect(ses, widen(u.host).c_str(), static_cast<INTERNET_PORT>(u.port), 0);
         HINTERNET req = con ? WinHttpOpenRequest(con, post ? L"POST" : L"GET", widen(u.base + path).c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, u.https ? WINHTTP_FLAG_SECURE : 0) : nullptr;
-        bool registered = false;
-        if (req) {
-            std::lock_guard lk(hm);
-            if (token.load() == mine) { cur = req; registered = true; }
-        }
         auto finish = [&](const char* error) {
-            if (req) { std::lock_guard lk(hm); if (cur == req) { WinHttpCloseHandle(req); cur = nullptr; } }
+            if (req) {
+                WinHttpCloseHandle(req);
+                std::unique_lock lk(ctx.m);
+                ctx.cv.wait_for(lk, std::chrono::seconds(2), [&] { return ctx.closed; });   // the callback no longer touches ctx after this
+            }
             if (con) WinHttpCloseHandle(con);
             WinHttpCloseHandle(ses);
             if (error) r.error = error;
             if (r.error == "network" && token.load() != mine) r.error = "aborted";
             return r;
         };
-        if (!registered) return finish(req ? "aborted" : "network");
+        if (!req) return finish("network");
+        const DWORD_PTR context = reinterpret_cast<DWORD_PTR>(&ctx);
+        WinHttpSetOption(req, WINHTTP_OPTION_CONTEXT_VALUE, const_cast<DWORD_PTR*>(&context), sizeof context);
         DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
         WinHttpSetOption(req, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof policy);
+        auto arm = [&] { std::lock_guard lk(ctx.m); ctx.event = 0; };
+        // Waits for the operation `want`; nullptr = done, else the kind of error. Looks at the abort and the deadline every 50 ms.
+        auto await = [&](DWORD want) -> const char* {
+            std::unique_lock lk(ctx.m);
+            for (;;) {
+                if (ctx.event == WINHTTP_CALLBACK_STATUS_REQUEST_ERROR) return ctx.error == ERROR_WINHTTP_TIMEOUT ? "timeout" : "network";
+                if (ctx.event == want) return nullptr;
+                if (token.load() != mine) return "aborted";
+                if (Clock::now() > deadline) return "timeout";
+                ctx.cv.wait_for(lk, std::chrono::milliseconds(50));
+            }
+        };
+        auto lastError = [] { return GetLastError() == ERROR_WINHTTP_TIMEOUT ? "timeout" : "network"; };
         const wchar_t* header = post ? L"Content-Type: application/json\r\n" : WINHTTP_NO_ADDITIONAL_HEADERS;
         const DWORD len = static_cast<DWORD>(post ? body.size() : 0);
-        auto lastError = [&]() { return GetLastError() == ERROR_WINHTTP_TIMEOUT ? "timeout" : "network"; };
-        if (!WinHttpSendRequest(req, header, post ? static_cast<DWORD>(-1) : 0, post ? const_cast<char*>(body.data()) : WINHTTP_NO_REQUEST_DATA, len, len, 0)) return finish(lastError());
+        arm();
+        if (!WinHttpSendRequest(req, header, post ? static_cast<DWORD>(-1) : 0, post ? const_cast<char*>(body.data()) : WINHTTP_NO_REQUEST_DATA, len, len, context)) return finish(lastError());
+        if (const char* e = await(WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE)) return finish(e);
+        arm();
         if (!WinHttpReceiveResponse(req, nullptr)) return finish(lastError());
+        if (const char* e = await(WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE)) return finish(e);
         DWORD status = 0, size = sizeof status;
         if (!WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &size, WINHTTP_NO_HEADER_INDEX)) return finish("network");
         r.status = static_cast<int>(status);
         for (;;) {
-            if (Clock::now() > deadline) return finish("timeout");
-            DWORD avail = 0;
-            if (!WinHttpQueryDataAvailable(req, &avail)) return finish(lastError());
+            arm();
+            if (!WinHttpQueryDataAvailable(req, nullptr)) return finish(lastError());
+            if (const char* e = await(WINHTTP_CALLBACK_STATUS_DATA_AVAILABLE)) return finish(e);
+            const DWORD avail = static_cast<DWORD>(ctx.info);
             if (avail == 0) break;
             if (r.body.size() + avail > lobbyMaxAnswerBytes) return finish("too_long");
             const auto at = r.body.size();
             r.body.resize(at + avail);
-            DWORD got = 0;
-            if (!WinHttpReadData(req, r.body.data() + at, avail, &got)) return finish(lastError());
-            r.body.resize(at + got);
-            if (got == 0) break;
+            arm();
+            if (!WinHttpReadData(req, r.body.data() + at, avail, nullptr)) return finish(lastError());
+            if (const char* e = await(WINHTTP_CALLBACK_STATUS_READ_COMPLETE)) return finish(e);
+            r.body.resize(at + std::min<DWORD>(avail, static_cast<DWORD>(ctx.info)));
         }
         return finish(nullptr);
     }
@@ -455,7 +488,7 @@ void LobbyClient::push(Job job) {
         return;
     }
     jobs_.push_back(std::move(job));
-    if (hosting_) http_->abort();   // a waiting request in flight gives way; the loop goes on after this job
+    if (inFlightWait_) http_->abort();   // a waiting request in flight gives way (nothing else is aborted); the loop goes on after this job
     ensureThread();
     cv_.notify_all();
 }
@@ -526,7 +559,7 @@ void LobbyClient::closeHosted() {
             j.id = hostId_;
             j.token = hostToken_;
             hosting_ = false;
-            http_->abort();   // the waiting request in flight; before the job is visible, so the close itself is not aborted
+            if (inFlightWait_) http_->abort();   // the waiting request in flight; before the job is visible, so the close itself is not aborted
             jobs_.push_front(std::move(j));
         } else if (hostPending_) {
             closeAfterHost_ = true;
@@ -561,6 +594,7 @@ void LobbyClient::emit(const Job& job, LobbyEvent event, int backOff) {
         nextAllowed_ = job.kind == Job::Kind::Wait ? now + std::chrono::seconds(1) : now;   // a waiting loop never spins
     }
     if (job.gen != gen_) return;
+    if (job.kind == Job::Kind::Wait && backOff < 0) reregs_ = 0;   // a wait that worked: the game is known
     if (event.kind == LobbyEvent::Kind::Guests) {   // a guest already delivered is ignored; an answer with none new is only a renewal
         std::vector<LobbyGuest> fresh;
         for (auto& g : event.guests) {
@@ -603,6 +637,7 @@ void LobbyClient::reRegister(const Job& job) {
         hosting_ = false;
         hostPending_ = true;
         seen_.clear();
+        nextAllowed_ = Clock::now() + std::chrono::seconds(std::min(60, 2 << std::min(reregs_++, 5)));   // a game forgotten again and again is not registered in a loop
         Job h;
         h.kind = Job::Kind::Host;
         h.gen = gen_;
@@ -638,10 +673,11 @@ void LobbyClient::run() {
         if (dropped) continue;
         const std::uint64_t token = http_->token.load();
         inFlight_ = true;
+        inFlightWait_ = job.kind == Job::Kind::Wait;
         lk.unlock();
         execute(job, token);
         lk.lock();
-        inFlight_ = false;
+        inFlight_ = inFlightWait_ = false;
     }
 }
 
