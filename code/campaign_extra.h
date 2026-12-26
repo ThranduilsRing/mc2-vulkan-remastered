@@ -51,6 +51,8 @@ struct Offer { long component = 0, count = 0, price = 0; };
 struct State
 {
 	long version = blockVersion;
+	std::map<long, std::string> profiles;   // saved inventory entry -> original design
+	std::map<std::string, std::string> refits;   // custom design name -> original design
 	std::map<long, long> slots;   // inventory entry -> force group slot, including zero for reserve
 	std::vector<MechRow> mechs;                       // only damaged ones; built for the save, used up by the load
 	std::map<std::string, long, std::less<>> wounds;  // pilot file -> points, only hurt ones; as mechs
@@ -108,6 +110,15 @@ inline std::string write( const State& s )
 	std::string out = std::format( "l Version = {}\r\nl StockStages = {}\r\nl LastBonus = {}\r\n", std::max( s.version, blockVersion ), s.stockStages, s.lastBonus );
 	const auto add = [&out]( const std::string& line ) { if ( line.size() <= maxLine ) out += line; };
 	int n = 0;
+	for ( const auto& [entry, id] : s.profiles )
+		add( std::format( "st Profile{} = \"{} {}\"\r\n", entry, entry, id ) );
+	for ( const auto& [name, id] : s.refits )
+	{
+		std::string encoded;
+		for ( const unsigned char c : name ) encoded += detail::escaped( c );
+		add( std::format( "st Refit{} = \"{} {}\"\r\n", n++, id, encoded ) );
+	}
+	n = 0;
 	for ( const auto& [entry, slot] : s.slots )
 		add( std::format( "st Slot{} = \"{} {}\"\r\n", entry, entry, slot ) );
 	for ( const MechRow& m : s.mechs )
@@ -184,6 +195,18 @@ inline State read( std::string_view body )
 		if ( key == "Version" ) number( blockVersion, 1'000'000, s.version );
 		else if ( key == "LastBonus" ) number( 0, 100'000'000, s.lastBonus );
 		else if ( key == "StockStages" ) number( 0, 9999, s.stockStages );
+		else if ( detail::numbered( key, "Profile" ) )
+		{
+			if ( !text || !detail::take( value, 0, 1'000'000, n ) || value.empty() ) { ++s.bad; continue; }
+			s.profiles[n] = value;
+		}
+		else if ( detail::numbered( key, "Refit" ) )
+		{
+			const auto gap = value.find( ' ' );
+			std::string name;
+			if ( !text || gap == value.npos || !gap || !detail::unescape( value.substr( gap + 1 ), name ) || name.empty() ) { ++s.bad; continue; }
+			s.refits[name] = value.substr( 0, gap );
+		}
 		else if ( detail::numbered( key, "Slot" ) )
 		{
 			long entry = 0, slot = 0;
