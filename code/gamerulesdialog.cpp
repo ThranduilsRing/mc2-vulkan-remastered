@@ -19,6 +19,7 @@
 #include "../GuiRuntime/GuiRuntime.h"
 #include "../gui/dropdown_hit_test.h"
 #include "../gui/UiDefs.h"
+#include "../GameOS/gameos/gos_input.h"
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -684,7 +685,7 @@ void GameRulesDialog::update()
 			if (modsDrag) offset = static_cast<int>((mouse.y - y - thumbH * 0.5f) / (h - thumbH) * maxOff + 0.5f);
 			if (mouse.x >= lx && mouse.x <= x + 2 * w && mouse.y >= y && mouse.y <= y + h) {
 				overList = true;
-				const float notches = UiDefs::wheelNotches(userInput->getMouseWheelDelta(), GuiRuntime::GetMouseWheelDelta());
+				const float notches = UiDefs::wheelNotches(input::getMouseInfo()->wheel_notches_);
 				offset += modsWheel.add(notches);
 			}
 		}

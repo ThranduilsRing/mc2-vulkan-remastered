@@ -5,6 +5,7 @@
 #include "../GameOS/gameos/utils/mc2log.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
 #include <chrono>
+#include "../GameOS/gameos/gos_input.h"
 #include "Gates/render_options.h"
 #include "Gates/gate.h"
 #include "dropdown_hit_test.h"
@@ -883,8 +884,7 @@ void UiDefs::GameOSPage::update(LogisticsScreen* target, int xOffset, int yOffse
     // notch; fractional notches add up and the rest is kept while the pointer
     // stays on the same list in the same direction.
     {
-        const float notches = UiDefs::wheelNotches(
-            userInput->getMouseWheelDelta(), GuiRuntime::GetMouseWheelDelta());
+        const float notches = UiDefs::wheelNotches(input::getMouseInfo()->wheel_notches_);
         bool hovered = false;
         for (UiElement& e : impl->elements) {
             const bool list = e.kind == UiElement::List;

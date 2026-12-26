@@ -96,27 +96,14 @@ TEST_CASE("wheel rows: turning round drops the old fraction") {
     CHECK(wheel.add(-0.5f) == -1);
 }
 
-TEST_CASE("wheel rows: one source is used per frame") {
-    CHECK(UiDefs::wheelNotches(100, -1.0f) == doctest::Approx(1.0f));
-    CHECK(UiDefs::wheelNotches(0, -0.25f) == doctest::Approx(0.25f));
-    CHECK(UiDefs::wheelNotches(0, 0.5f) == doctest::Approx(-0.5f));
-    CHECK(UiDefs::wheelNotches(100, 0.0f) == doctest::Approx(1.0f));
-}
-
-TEST_CASE("wheel rows: engine accumulation is not counted beside ImGui fractions") {
+TEST_CASE("wheel rows: one float source, fractions add up to whole rows") {
+    CHECK(UiDefs::wheelNotches(-1.0f) == doctest::Approx(1.0f));
+    CHECK(UiDefs::wheelNotches(0.5f) == doctest::Approx(-0.5f));
     UiDefs::WheelRows wheel;
     int rows = 0;
-    for (int i = 0; i < 9; ++i)
-        rows += wheel.add(UiDefs::wheelNotches(0, -0.1f));
-    rows += wheel.add(UiDefs::wheelNotches(100, -0.1f));
-    CHECK(rows == 1);
-    CHECK(wheel.rest == doctest::Approx(0.0f));
-    rows = 0;
-    for (int cycle = 0; cycle < 10; ++cycle) {
-        for (int i = 0; i < 9; ++i)
-            rows += wheel.add(UiDefs::wheelNotches(0, -0.1f));
-        rows += wheel.add(UiDefs::wheelNotches(100, -0.1f));
-    }
+    for (int cycle = 0; cycle < 10; ++cycle)
+        for (int i = 0; i < 10; ++i)
+            rows += wheel.add(UiDefs::wheelNotches(-0.1f));
     CHECK(rows == 10);
 }
 

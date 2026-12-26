@@ -55,15 +55,10 @@ struct WheelRows {
     }
 };
 
-// Wheel delta in notches (>0 scrolls down toward later rows). ImGui sees every
-// wheel event, so it is the main source; the engine value (100 units per notch)
-// is only used when ImGui reads 0 (scripted wheel input or not ready yet).
-inline float wheelNotches(long engineDelta, float imguiDelta) {
-    if (imguiDelta != 0.0f)
-        return -imguiDelta;
-    if (engineDelta != 0)
-        return static_cast<float>(engineDelta) / 100.0f;
-    return 0.0f;
+// Wheel delta in notches (>0 scrolls down toward later rows) from the one
+// per-frame source, the engine's float wheel (SDL wheel.y, > 0 = away from the user).
+inline float wheelNotches(float sdlWheelY) {
+    return -sdlWheelY;
 }
 
 // Arrow keys are opt-in per list; a page that drives its own keyboard or the

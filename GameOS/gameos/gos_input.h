@@ -24,6 +24,7 @@ struct MouseInfo
     float rel_x_ = 0;
     float rel_y_ = 0;
     float wheel_vert_ = 0;
+    float wheel_notches_ = 0;   // the same wheel in fractional notches (SDL wheel.y, > 0 = away from the user); the one source for UI lists
     float wheel_hor_ = 0;
     KeyState button_state_[NUM_BUTTONS]{};
 };  // MouseInfo

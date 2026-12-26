@@ -298,6 +298,7 @@ void handleMouseWheel(const SDL_Event* event) {
 
     MouseInfo* mi = &g_mouse_info;
     mi->wheel_vert_ += static_cast<float>(event->wheel.integer_y);
+    mi->wheel_notches_ += event->wheel.y;
     mi->wheel_hor_ += static_cast<float>(event->wheel.integer_x);
 }
 
@@ -305,6 +306,7 @@ void beginUpdateMouseState() {
     g_mouse_info.rel_x_ = 0;
     g_mouse_info.rel_y_ = 0;
     g_mouse_info.wheel_vert_ = 0;
+    g_mouse_info.wheel_notches_ = 0;
     g_mouse_info.wheel_hor_ = 0;
 }
 void setImguiWantsMouse(bool v) {
@@ -360,6 +362,7 @@ static void stepGamepad(MouseInfo* mi) {
         const float ticks = std::trunc(s_padWheelAcc);
         s_padWheelAcc -= ticks;
         mi->wheel_vert_ += ticks;
+        mi->wheel_notches_ += ticks;
     }
 }
 
@@ -534,8 +537,9 @@ void runSDLAcceptance() {
     event.wheel.integer_y = -1;
     handleMouseWheel(&event);
     check("mouse-wheel-accumulation", g_mouse_info.wheel_vert_ == -3);
+    check("mouse-wheel-notches", g_mouse_info.wheel_notches_ == -3.0f);
     beginUpdateMouseState();
-    check("mouse-frame-reset", g_mouse_info.wheel_vert_ == 0 && g_mouse_info.rel_x_ == 0);
+    check("mouse-frame-reset", g_mouse_info.wheel_vert_ == 0 && g_mouse_info.wheel_notches_ == 0 && g_mouse_info.rel_x_ == 0);
     g_script.btn[0] = true; g_script.btn[1] = false;
     updateMouseState();
     check("mouse-focus-quarantine", g_mouse_info.button_state_[0] == KS_FREE);
