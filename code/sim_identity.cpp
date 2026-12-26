@@ -330,7 +330,9 @@ extern "C" void mc2SimIdentityTraceFrame(double scenarioTimeNow, long simFrame) 
 
 	std::vector<MoverRecord>& recs = scratch();
 	collectMovers(recs);
-	if (recs.empty())
+	// ABL can remove the last mover before defeat is final. Lockstep still
+	// needs this tick's object, script and RNG state to finish the step.
+	if (recs.empty() && !mc2::net::active())
 		return;
 
 	const uint64_t graded = mc2_sim_identity::digestWorld(
