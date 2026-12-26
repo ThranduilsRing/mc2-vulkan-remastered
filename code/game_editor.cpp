@@ -1153,6 +1153,10 @@ void tick() {
         FullPathFileName path;
         path.init(missionPath, "mc2_editor_working", "");
         auto working = *document;
+        for (const auto suffix : brainSuffixes) {
+            std::error_code ec;
+            std::filesystem::remove(std::filesystem::path(static_cast<const char*>(path)).concat(std::string(suffix) + ".fit"), ec);
+        }
         auto saved = working.save(std::filesystem::path(static_cast<const char*>(path)), {});
         if (!saved) { status = saved.error().reason; return; }
         mc2::vfs::invalidate();
