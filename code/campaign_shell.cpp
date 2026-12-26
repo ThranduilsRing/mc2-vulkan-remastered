@@ -707,9 +707,10 @@ private:
 		}
 		else if ( source == "parts" )
 		{
-			LogisticsComponent* all[512];
-			int count = 512;
-			ld->getAllComponents( all, count );
+			int count = 0;
+			ld->getAllComponents( nullptr, count );
+			std::vector<LogisticsComponent*> all( count );
+			ld->getAllComponents( all.data(), count );
 			for ( const auto& [name, have] : ld->extra.parts )
 			{
 				if ( have <= 0 ) continue;
