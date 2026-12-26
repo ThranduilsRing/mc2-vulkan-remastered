@@ -899,6 +899,9 @@ void combatEvent(std::string_view event, std::uint32_t attacker, std::uint32_t t
           << ' ' << event << ' ' << attacker << ' ' << target << ' ' << damage << '\n' << std::flush;
 }
 bool owns(sim::ObjectRef ref, std::uint32_t slot) {
+    // A runtime reference carries its watch ID in generation. Admission also
+    // resolves the handle and verifies the incarnation before trusting it.
+    if (ref.slot & 0x80000000u) return unitSlot(ref.generation) == slot;
     const auto found = std::ranges::find(roster, ref);
     return moverOwner(static_cast<std::uint32_t>(found - roster.begin()), static_cast<std::uint32_t>(roster.size()), found != roster.end()) == slot;
 }

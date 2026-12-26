@@ -427,3 +427,11 @@ TEST_CASE("net hello: the host's difficulty and ammo travel; other values join, 
     }
     CHECK(net::validMatchSettings(3, 1)); CHECK_FALSE(net::validMatchSettings(4, 0));
 }
+
+TEST_CASE("net ownership follows the resolved watch ID even for a runtime recipient") {
+    net::setRoster({{1, 1}, {2, 1}}, {61, 72});
+    const sim::ObjectRef alias{0x80000005u, 72};
+    CHECK_FALSE(net::owns(alias, 0)); CHECK(net::owns(alias, 1));
+    CHECK(net::unitSlot(73) == 0); // a genuine reinforcement
+    net::setRoster({}, {});
+}

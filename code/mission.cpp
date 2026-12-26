@@ -102,9 +102,11 @@ std::uint32_t MissionOrderAccess::validatePlayer(const mc2::sim::OrderEnvelope& 
         if (e.sourceId < mc2::net::peerSourceBase || e.sourceId >= mc2::net::peerSourceBase + 2 ||
             e.issuer != OrderIssuer{CommanderId{0}}) return static_cast<std::uint32_t>(MoverOrderRejection::Permission);
         for (auto ref : e.recipients) {
+            // A starting unit can also be addressed by its runtime handle. Both
+            // forms must pass the same ownership check after resolution.
             auto* mover = resolve(ref);
             if (!mover || mover->getTeamId() != 0 || mover->getCommanderId() != 0 ||
-                !mc2::net::owns(ref, e.sourceId - mc2::net::peerSourceBase))
+                mc2::net::unitSlot(mover->getWatchID(false)) != e.sourceId - mc2::net::peerSourceBase)
                 return static_cast<std::uint32_t>(MoverOrderRejection::Permission);
         }
     }
