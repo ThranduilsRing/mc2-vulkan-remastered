@@ -3,6 +3,7 @@
 
 #include "mission_init_frame.h"
 #include "mission_init_caps.h"
+#include "mission_commander_team.h"
 #include "mc2fmt.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
 
@@ -280,6 +281,7 @@ void Mission::initPartsLoad(MissionLoadType loadType, long dropZoneID, glm::vec3
 			result = missionFile->readIdChar("TeamId",parts[i].teamId);
 			// MC2_VERIFY reclassified from gosASSERT (slice MISSION-DATA-DEREF-HARDEN-1)
 			MC2_VERIFY(result == NO_ERR, "Mission::init: [%s] missing TeamId", partName);
+			parts[i].teamId = static_cast<char>(mission_commander_team::boundPartId(parts[i].teamId, MAX_TEAMS));
 			//--------------------------------------------------------------------------
 			// Hack for singleplayer, until editor spits this out properly for allies...
 			if (!MPlayer && (parts[i].teamId == 2))
@@ -304,6 +306,7 @@ void Mission::initPartsLoad(MissionLoadType loadType, long dropZoneID, glm::vec3
 				parts[i].commanderID = cmdId;
 			}
 
+			parts[i].commanderID = mission_commander_team::boundPartId(parts[i].commanderID, MAX_COMMANDERS);
 			long origCommanderID = parts[i].commanderID;
 			if (loadType == MISSION_LOAD_MP_QUICKSTART && origCommanderID >= 0 && origCommanderID < MAX_MC_PLAYERS) {
 				parts[i].commanderID = commandersToLoad[origCommanderID][0];
@@ -317,6 +320,8 @@ void Mission::initPartsLoad(MissionLoadType loadType, long dropZoneID, glm::vec3
 						numMoversLoaded[commandersToLoad[origCommanderID][0]]++;
 				}
 			}
+			parts[i].commanderID = mission_commander_team::boundPartId(parts[i].commanderID, MAX_COMMANDERS);
+			parts[i].teamId = static_cast<char>(mission_commander_team::boundPartId(parts[i].teamId, MAX_TEAMS));
 
 			parts[i].gestureId = 2; // this has never changed
 
