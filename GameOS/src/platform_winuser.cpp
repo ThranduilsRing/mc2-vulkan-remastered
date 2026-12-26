@@ -1,5 +1,7 @@
-#if !defined(PLATFORM_WINDOWS)
+#ifndef PLATFORM_WINDOWS
+
 #include "platform_windows.h"
+
 #include <cctype>
 #include <cwctype>
 
@@ -15,29 +17,30 @@ SHORT GetAsyncKeyState(int)
 
 LPSTR CharLowerA(LPSTR text)
 {
-    for (char* ch = text; *ch != '\0'; ++ch)
-        *ch = static_cast<char>(std::tolower(static_cast<unsigned char>(*ch)));
+    for (char* cursor = text; *cursor != '\0'; ++cursor)
+        *cursor = static_cast<char>(std::tolower(static_cast<unsigned char>(*cursor)));
     return text;
 }
 
 LPSTR CharUpperA(LPSTR text)
 {
-    for (char* ch = text; *ch != '\0'; ++ch)
-        *ch = static_cast<char>(std::toupper(static_cast<unsigned char>(*ch)));
+    for (char* cursor = text; *cursor != '\0'; ++cursor)
+        *cursor = static_cast<char>(std::toupper(static_cast<unsigned char>(*cursor)));
     return text;
 }
 
 LPWSTR CharLowerW(LPWSTR text)
 {
-    for (wchar_t* ch = text; *ch != L'\0'; ++ch)
-        *ch = static_cast<wchar_t>(std::towlower(*ch));
+    for (wchar_t* cursor = text; *cursor != L'\0'; ++cursor)
+        *cursor = static_cast<wchar_t>(std::towlower(*cursor));
     return text;
 }
 
 LPWSTR CharUpperW(LPWSTR text)
 {
-    for (wchar_t* ch = text; *ch != L'\0'; ++ch)
-        *ch = static_cast<wchar_t>(std::towupper(*ch));
+    for (wchar_t* cursor = text; *cursor != L'\0'; ++cursor)
+        *cursor = static_cast<wchar_t>(std::towupper(*cursor));
     return text;
 }
+
 #endif

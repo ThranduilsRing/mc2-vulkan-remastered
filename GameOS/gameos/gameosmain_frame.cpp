@@ -62,7 +62,7 @@ void frameThrottleLogicEvents() {
             ZoneScopedN("GameLogic");
             mc2_hitch::HitchScope _hitchLogic(mc2_hitch::HitchSpanKind::PhaseGameLogic);
             if(gos_RenderGetEnableDebugDrawCalls()) {
-                gos_RenderUpdateDebugInput();
+                ::gos_RenderUpdateDebugInput();
             } else {
                 // One logic pass per frame; Mission::update runs 0..N fixed 30 Hz sim ticks inside it (sim_tick_clock.h).
                 graphics::main_phase("game_logic");
@@ -75,7 +75,7 @@ void frameThrottleLogicEvents() {
             ZoneScopedN("Frame.ProcessEvents");
             graphics::main_phase("process_events");
             mc2_hitch2::Scope hitchEv("logic.processEvents");
-            process_events();
+            ::process_events();
         }
 
         {

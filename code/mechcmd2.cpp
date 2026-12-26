@@ -123,7 +123,7 @@ void __stdcall ExitGameOS();
 
 // NS3: gosResourceHandle defined in mclib/utilities.cpp (engine boundary).
 // NS3: gosFontHandle + gosFontScale defined in mclib/floathelp.cpp (engine boundary).
-HGOSFONT3D	FontHandle;
+HGOSFONT3D FontHandle{};
 
 FloatHelpPtr globalFloatHelp = nullptr;
 unsigned long currentFloatHelp = 0;
@@ -246,7 +246,7 @@ void __stdcall InitializeGameEngine()
 
 	// gotta have this no matter what
 	{ ZoneScopedN("InitializeGameEngine resourceDLL");
-#ifdef PLATFORM_WINDOWS
+#if defined(PLATFORM_WINDOWS)
 	#ifdef _WIN64
 		gosResourceHandle = gos_OpenResourceDLL("mc2res_64.dll", nullptr, 0);
 	#else
@@ -360,8 +360,8 @@ void __stdcall InitializeGameEngine()
 		//gos_LoadDataFromRegistry("CDPath", CDInstallPath, &maxPathLength);
 		//if (!maxPathLength)
 		//	strcpy(CDInstallPath,"..\\");
-#ifdef PLATFORM_WINDOWS
-		strcpy(CDInstallPath, "./");
+#if defined(PLATFORM_WINDOWS)
+		std::strcpy(CDInstallPath, "./");
 #else
 		strcpy(CDInstallPath,"../FinalBuild/");
 #endif        
@@ -718,8 +718,8 @@ void __stdcall InitializeGameEngine()
 	
                 
 				result = optsFile.readIdLong("ResolutionX",resolutionX);
-				if (result != NO_ERR)
-					resolutionX = 800;
+				const int fallbackWidth = 800;
+				if (result != NO_ERR) resolutionX = fallbackWidth;
                 
 				result = optsFile.readIdLong("ResolutionY",resolutionY);
 				if (result != NO_ERR)
@@ -920,7 +920,8 @@ void __stdcall InitializeGameEngine()
 			*pStr = 0;
 		}
 		char path [256];
-		strcpy(path, "assets" PATH_SEPARATOR "graphics" PATH_SEPARATOR);
+		const char *assetsPath = "assets" PATH_SEPARATOR "graphics" PATH_SEPARATOR;
+		strcpy(path, assetsPath);
 		strncat( path, temp, sizeof(path) - strlen(path) - 1 );	
 	
 		gosFontHandle = gos_LoadFont(path);

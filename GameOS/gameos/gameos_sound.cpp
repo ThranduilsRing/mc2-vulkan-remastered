@@ -103,7 +103,7 @@ void closeAudioLibraries()
 
 }  // namespace
 
-class SoundEngine {
+struct SoundEngine {
 public:
     static const int NUM_CHANNELS = kChannelCount;
 
@@ -328,8 +328,9 @@ std::vector<std::string> gosAudio_PlaybackDeviceNames()
 void gos_DestroyAudio()
 {
     if (!g_sound_engine) return;
-    g_sound_engine->destroy();
-    delete g_sound_engine;
+    auto *engine = g_sound_engine;
+    engine->destroy();
+    delete engine;
     g_sound_engine = nullptr;
 }
 

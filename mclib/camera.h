@@ -128,7 +128,7 @@ struct LegacyProjectionResult {
 //---------------------------------------------------------------------------
 class Camera
 {
-    void updateLights();
+    auto updateLights() -> void;
 
 	//Data Members
 	//-------------
@@ -1428,7 +1428,7 @@ class Camera
 				}
 			}
 
-			updateLights();
+			this->updateLights();
 		}
 
 

@@ -1,392 +1,688 @@
 #pragma once
-// Small vector / matrix toolkit for the GameOS layer.
-// Matrices are row-major (elem[row][column]) and multiply column vectors.
-// The heavier functions are defined in vec.cpp; this header only needs <math.h>.
-#include <math.h>
+#include <cmath>
+#include <cstdint>
+#include <algorithm>
+#include <type_traits>
+#include <concepts>
 
-// Windows headers may define min/max as macros, which would break the templates below.
-#ifdef min
 #undef min
-#endif
-#ifdef max
 #undef max
-#endif
 
-#ifndef PI
-#define PI 3.14159265358979f
-#endif
-#ifndef M_PI
-#define M_PI 3.14159265358979f
-#endif
 
-// ---------------------------------------------------------------------------
-// binary16 storage type; the raw bits are public.
-struct half
-{
-    unsigned short sh;
 
-    half() = default;  // leaves sh untouched on purpose (used in big arrays)
-    half(float x);
-    operator float () const;
-};
-
-// ---------------------------------------------------------------------------
-// Vectors
-struct vec2
-{
-    float x, y;
+struct vec2 {
+    float x = 0.0f, y = 0.0f;
 
     vec2() : x(0.0f), y(0.0f) {}
-    explicit vec2(float s) : x(s), y(s) {}
+    vec2(float v) : x(v), y(v) {}
     vec2(float x_, float y_) : x(x_), y(y_) {}
 
-    operator float* () { return reinterpret_cast<float*>(this); }
-    operator const float* () const { return reinterpret_cast<const float*>(this); }
-
-    void operator += (const vec2 &v);
-    void operator -= (const vec2 &v);
-    void operator *= (const float s);
-    void operator *= (const vec2 &v);
-    void operator /= (const float s);
-    void operator /= (const vec2 &v);
+    float& operator[](int i) { return i == 0 ? x : y; }
+    const float& operator[](int i) const { return i == 0 ? x : y; }
 };
 
-struct vec3
-{
-    float x, y, z;
+struct vec3 {
+    float x = 0.0f, y = 0.0f, z = 0.0f;
 
     vec3() : x(0.0f), y(0.0f), z(0.0f) {}
-    explicit vec3(float s) : x(s), y(s), z(s) {}
+    vec3(float v) : x(v), y(v), z(v) {}
     vec3(float x_, float y_, float z_) : x(x_), y(y_), z(z_) {}
-    vec3(const vec2 &v, float z_) : x(v.x), y(v.y), z(z_) {}
+    vec3(const vec2& v, float z_) : x(v.x), y(v.y), z(z_) {}
 
-    operator float* () { return reinterpret_cast<float*>(this); }
-    operator const float* () const { return reinterpret_cast<const float*>(this); }
-
-
-    vec2 xy() const { return vec2(x, y); }
-
-    void operator += (const vec3 &v);
-    void operator -= (const vec3 &v);
-    void operator *= (const float s);
-    void operator *= (const vec3 &v);
-    void operator /= (const float s);
-    void operator /= (const vec3 &v);
+    float& operator[](int i) { return i == 0 ? x : (i == 1 ? y : z); }
+    const float& operator[](int i) const { return i == 0 ? x : (i == 1 ? y : z); }
 };
 
-struct vec4
-{
-    float x, y, z, w;
+struct vec4 {
+    float x = 0.0f, y = 0.0f, z = 0.0f, w = 0.0f;
 
     vec4() : x(0.0f), y(0.0f), z(0.0f), w(0.0f) {}
-    explicit vec4(float s) : x(s), y(s), z(s), w(s) {}
+    vec4(float v) : x(v), y(v), z(v), w(v) {}
     vec4(float x_, float y_, float z_, float w_) : x(x_), y(y_), z(z_), w(w_) {}
-    vec4(const vec2 &v, float z_, float w_) : x(v.x), y(v.y), z(z_), w(w_) {}
-    vec4(const vec2 &a, const vec2 &b) : x(a.x), y(a.y), z(b.x), w(b.y) {}
-    // Explicit, so a vec3 never turns into a vec4 behind the caller's back.
-    explicit vec4(const vec3 &v, float w_ = 0.0f) : x(v.x), y(v.y), z(v.z), w(w_) {}
+    vec4(const vec2& a, float z_, float w_) : x(a.x), y(a.y), z(z_), w(w_) {}
+    vec4(const vec2& a, const vec2& b) : x(a.x), y(a.y), z(b.x), w(b.y) {}
+    vec4(const vec3& v, float w_ = 0.0f) : x(v.x), y(v.y), z(v.z), w(w_) {}
 
-    operator float* () { return reinterpret_cast<float*>(this); }
-    operator const float* () const { return reinterpret_cast<const float*>(this); }
-
-
-    // Rearranged copies
-    vec2 xy() const { return vec2(x, y); }
     vec3 xyz() const { return vec3(x, y, z); }
     vec3 xzy() const { return vec3(x, z, y); }
     vec3 zyx() const { return vec3(z, y, x); }
     vec4 zxyw() const { return vec4(z, x, y, w); }
 
-    void operator += (const vec4 &v);
-    void operator -= (const vec4 &v);
-    void operator *= (const float s);
-    void operator *= (const vec4 &v);
-    void operator /= (const float s);
-    void operator /= (const vec4 &v);
+    float& operator[](int i) { return i == 0 ? x : i == 1 ? y : i == 2 ? z : w; }
+    const float& operator[](int i) const { return i == 0 ? x : i == 1 ? y : i == 2 ? z : w; }
+    operator const float*() const { return reinterpret_cast<const float*>(this); }
 };
 
-struct ivec4
-{
+struct ivec4 {
     int x, y, z, w;
 
-    ivec4() : ivec4(0) {}
-    ivec4(int s) : x(s), y(s), z(s), w(s) {}
-    ivec4(int x_, int y_, int z_, int w_) : x(x_), y(y_), z(z_), w(w_) {}
+    ivec4(int v) : x(v), y(v), z(v), w(v) {}
 
-    operator const int* () const { return reinterpret_cast<const int*>(this); }
+    operator const int*() const { return reinterpret_cast<const int*>(this); }
 };
 
-static_assert(sizeof(vec2) == 2 * sizeof(float), "vec2 must be packed");
-static_assert(sizeof(vec3) == 3 * sizeof(float), "vec3 must be packed");
-static_assert(sizeof(vec4) == 4 * sizeof(float), "vec4 must be packed");
-static_assert(sizeof(ivec4) == 4 * sizeof(int), "ivec4 must be packed");
+struct half {
+    std::uint16_t sh;
 
-// ---------------------------------------------------------------------------
-// Matrices. The default constructors leave elem untouched on purpose.
-struct mat2
-{
-    float elem[2][2];
-
-    mat2() = default;
-    mat2(float m00, float m01,
-         float m10, float m11)
-        : elem{{m00, m01}, {m10, m11}} {}
-    mat2(const vec2 &r0, const vec2 &r1)
-        : elem{{r0.x, r0.y}, {r1.x, r1.y}} {}
-
-    operator const float* () const { return &elem[0][0]; }
+    half() = default;
+    half(float f);
+    [[nodiscard]] operator float() const;
 };
 
-struct mat3
-{
-    float elem[3][3];
+static_assert(sizeof(vec2) == sizeof(float) * 2 && alignof(vec2) == alignof(float));
+static_assert(sizeof(vec3) == sizeof(float) * 3 && alignof(vec3) == alignof(float));
+static_assert(sizeof(vec4) == sizeof(float) * 4 && alignof(vec4) == alignof(float));
+static_assert(sizeof(ivec4) == sizeof(int) * 4 && alignof(ivec4) == alignof(int));
 
-    mat3() = default;
-    mat3(float m00, float m01, float m02,
-         float m10, float m11, float m12,
-         float m20, float m21, float m22)
-        : elem{{m00, m01, m02}, {m10, m11, m12}, {m20, m21, m22}} {}
-    mat3(const vec3 &r0, const vec3 &r1, const vec3 &r2)
-        : elem{{r0.x, r0.y, r0.z}, {r1.x, r1.y, r1.z}, {r2.x, r2.y, r2.z}} {}
+template <class V>
+concept FloatVector = std::same_as<V, vec2> || std::same_as<V, vec3> || std::same_as<V, vec4>;
 
-    operator const float* () const { return &elem[0][0]; }
-
-    // A row is three packed floats, so it can be viewed as a vec3 in place.
-    vec3 &getRow(int index) { return *reinterpret_cast<vec3 *>(elem[index]); }
-    const vec3 &getRow(int index) const { return *reinterpret_cast<const vec3 *>(elem[index]); }
-};
-
-struct mat4
-{
-    float elem[4][4];
-
-    mat4() = default;
-    mat4(float m00, float m01, float m02, float m03,
-         float m10, float m11, float m12, float m13,
-         float m20, float m21, float m22, float m23,
-         float m30, float m31, float m32, float m33)
-        : elem{{m00, m01, m02, m03}, {m10, m11, m12, m13},
-               {m20, m21, m22, m23}, {m30, m31, m32, m33}} {}
-    mat4(const vec4 &r0, const vec4 &r1, const vec4 &r2, const vec4 &r3)
-        : elem{{r0.x, r0.y, r0.z, r0.w}, {r1.x, r1.y, r1.z, r1.w},
-               {r2.x, r2.y, r2.z, r2.w}, {r3.x, r3.y, r3.z, r3.w}} {}
-
-    operator const float* () const { return &elem[0][0]; }
-
-    vec4 getRow(int row) const { return vec4(elem[row][0], elem[row][1], elem[row][2], elem[row][3]); }
-    void setRow(int row, const vec4 &v)
-    {
-        elem[row][0] = v.x; elem[row][1] = v.y; elem[row][2] = v.z; elem[row][3] = v.w;
+template <FloatVector V>
+inline bool operator==(const V& a, const V& b) {
+    constexpr int n = static_cast<int>(sizeof(V) / sizeof(float));
+    for (int i = 0; i < n; ++i) {
+        if (a[i] != b[i]) return false;
     }
-
-    vec4 getCol(int col) const { return vec4(elem[0][col], elem[1][col], elem[2][col], elem[3][col]); }
-    void setCol(int col, const vec4 &v)
-    {
-        elem[0][col] = v.x; elem[1][col] = v.y; elem[2][col] = v.z; elem[3][col] = v.w;
-    }
-    vec4 getCol0() const { return getCol(0); }
-    vec4 getCol1() const { return getCol(1); }
-    vec4 getCol2() const { return getCol(2); }
-    vec4 getCol3() const { return getCol(3); }
-    void setCol0(const vec4 &v) { setCol(0, v); }
-    void setCol1(const vec4 &v) { setCol(1, v); }
-    void setCol2(const vec4 &v) { setCol(2, v); }
-    void setCol3(const vec4 &v) { setCol(3, v); }
-
-    // Note the argument order: column first, then row.
-    float getElem(int col, int row) const { return elem[row][col]; }
-    void setElem(int col, int row, float value) { elem[row][col] = value; }
-
-    vec3 getRightVec() const { return vec3(elem[0][0], elem[0][1], elem[0][2]); }
-    vec3 getUpVec() const { return vec3(elem[1][0], elem[1][1], elem[1][2]); }
-    vec3 getForwardVec() const { return vec3(elem[2][0], elem[2][1], elem[2][2]); }
-
-    vec3 getTranslation() const { return vec3(elem[0][3], elem[1][3], elem[2][3]); }
-    void setTranslation(const vec3 &v)
-    {
-        elem[0][3] = v.x; elem[1][3] = v.y; elem[2][3] = v.z;
-    }
-
-    // Defined in vec.cpp
-    static mat4 identity();
-    void translate(const vec3 &v);  // multiplies on the right
-    static mat4 scale(const vec3 &v);
-    static mat4 translation(const vec3 &v);
-    static mat4 rotationX(const float angle);
-    static mat4 rotationY(const float angle);
-    static mat4 rotationZ(const float angle);
-};
-
-using float2x2 = mat2;
-
-// ---------------------------------------------------------------------------
-// vec2 operators
-vec2 operator + (const vec2 &u, const vec2 &v);
-vec2 operator + (const vec2 &v, const float s);
-vec2 operator - (const vec2 &u, const vec2 &v);
-vec2 operator - (const vec2 &v, const float s);
-vec2 operator - (const vec2 &v);
-vec2 operator * (const vec2 &u, const vec2 &v);
-vec2 operator * (const float s, const vec2 &v);
-vec2 operator * (const vec2 &v, const float s);
-vec2 operator / (const vec2 &u, const vec2 &v);
-vec2 operator / (const vec2 &v, const float s);
-bool operator == (const vec2 &u, const vec2 &v);
-bool operator != (const vec2 &u, const vec2 &v);
-
-// vec3 operators
-vec3 operator + (const vec3 &u, const vec3 &v);
-vec3 operator + (const vec3 &v, const float s);
-vec3 operator - (const vec3 &u, const vec3 &v);
-vec3 operator - (const vec3 &v, const float s);
-vec3 operator - (const vec3 &v);
-vec3 operator * (const vec3 &u, const vec3 &v);
-vec3 operator * (const float s, const vec3 &v);
-vec3 operator * (const vec3 &v, const float s);
-vec3 operator / (const vec3 &u, const vec3 &v);
-vec3 operator / (const vec3 &v, const float s);
-bool operator == (const vec3 &u, const vec3 &v);
-bool operator != (const vec3 &u, const vec3 &v);
-
-// vec4 operators
-vec4 operator + (const vec4 &u, const vec4 &v);
-vec4 operator + (const vec4 &v, const float s);
-vec4 operator - (const vec4 &u, const vec4 &v);
-vec4 operator - (const vec4 &v, const float s);
-vec4 operator - (const vec4 &v);
-vec4 operator * (const vec4 &u, const vec4 &v);
-vec4 operator * (const float s, const vec4 &v);
-vec4 operator * (const vec4 &v, const float s);
-vec4 operator / (const vec4 &u, const vec4 &v);
-vec4 operator / (const vec4 &v, const float s);
-bool operator == (const vec4 &u, const vec4 &v);
-bool operator != (const vec4 &u, const vec4 &v);
-
-// ---------------------------------------------------------------------------
-// Vector helpers
-float dot(const vec2 &u, const vec2 &v);
-float dot(const vec3 &u, const vec3 &v);
-float dot(const vec4 &u, const vec4 &v);
-float vec_lerp(const float u, const float v, const float x);
-vec2 lerp(const vec2 &u, const vec2 &v, const float x);
-vec3 lerp(const vec3 &u, const vec3 &v, const float x);
-vec4 lerp(const vec4 &u, const vec4 &v, const float x);
-
-vec2 min(vec2 u, vec2 v);
-vec2 max(vec2 u, vec2 v);
-vec3 min(vec3 u, vec3 v);
-vec3 max(vec3 u, vec3 v);
-vec4 min(vec4 u, vec4 v);
-vec4 max(vec4 u, vec4 v);
-
-// Generic versions. On a tie (or a NaN comparison) the second value wins.
-template <typename T>
-inline T min(T a, T b) { return (a < b) ? a : b; }
-template <typename T>
-inline T max(T a, T b) { return (a > b) ? a : b; }
-
-// Limit from above first, then from below.
-template <typename T>
-inline T clamp(T x, float low, float high)
-{
-    const T capped = min(x, static_cast<T>(high));   // a NaN becomes high, never an undefined integer later
-    return max(capped, static_cast<T>(low));
+    return true;
 }
 
-// Vectors have no ordering, so they are limited per component.
-inline vec2 clamp(vec2 v, float low, float high) { return max(min(v, vec2(high)), vec2(low)); }
-inline vec3 clamp(vec3 v, float low, float high) { return max(min(v, vec3(high)), vec3(low)); }
-inline vec4 clamp(vec4 v, float low, float high) { return max(min(v, vec4(high)), vec4(low)); }
+template <FloatVector V>
+inline bool operator!=(const V& a, const V& b) {
+    return !(a == b);
+}
 
-#ifndef saturate
-#define saturate(x) clamp((x), 0.0f, 1.0f)
-#endif
+template <FloatVector V>
+inline V operator-(const V& a) {
+    constexpr int n = static_cast<int>(sizeof(V) / sizeof(float));
+    V r;
+    for (int i = 0; i < n; ++i) r[i] = -a[i];
+    return r;
+}
 
-inline float sCurve(float t) { return t * t * (3.0f - 2.0f * t); }
+template <FloatVector V>
+inline V& operator+=(V& a, const V& b) {
+    constexpr int n = static_cast<int>(sizeof(V) / sizeof(float));
+    for (int i = 0; i < n; ++i) a[i] += b[i];
+    return a;
+}
 
-int signP(const int x);
-int signN(const int x);
-int sign(const int x);
-float sign(const float x);
-vec2 sign(const vec2 &v);
-vec3 sign(const vec3 &v);
-vec4 sign(const vec4 &v);
-float smoothstep(float edge0, float edge1, float x);
+template <FloatVector V>
+inline V& operator-=(V& a, const V& b) {
+    constexpr int n = static_cast<int>(sizeof(V) / sizeof(float));
+    for (int i = 0; i < n; ++i) a[i] -= b[i];
+    return a;
+}
 
-float lengthSqr(const vec2 &v);
-float lengthSqr(const vec3 &v);
-float lengthSqr(const vec4 &v);
-float length(const vec2 &v);
-float length(const vec3 &v);
-float length(const vec4 &v);
-vec2 normalize(const vec2 &v);
-vec3 normalize(const vec3 &v);
-vec4 normalize(const vec4 &v);
-vec3 cross(const vec3 &u, const vec3 &v);
+template <FloatVector V>
+inline V& operator*=(V& a, const V& b) {
+    constexpr int n = static_cast<int>(sizeof(V) / sizeof(float));
+    for (int i = 0; i < n; ++i) a[i] *= b[i];
+    return a;
+}
 
-vec3 rgbeToRGB(unsigned char *rgbe);
-unsigned int toRGBA(const vec4 &u);
-unsigned int toBGRA(const vec4 &u);
+template <FloatVector V>
+inline V& operator/=(V& a, const V& b) {
+    constexpr int n = static_cast<int>(sizeof(V) / sizeof(float));
+    for (int i = 0; i < n; ++i) a[i] /= b[i];
+    return a;
+}
 
-// ---------------------------------------------------------------------------
-// Matrix operators and constructors
-mat2 operator + (const mat2 &m, const mat2 &n);
-mat2 operator - (const mat2 &m, const mat2 &n);
-mat2 operator - (const mat2 &m);
-mat2 operator * (const mat2 &m, const mat2 &n);
-mat2 operator * (const mat2 &m, const float x);
-vec2 operator * (const mat2 &m, const vec2 &v);
-mat2 transpose(const mat2 &m);
+template <FloatVector V>
+inline V& operator*=(V& a, float s) {
+    constexpr int n = static_cast<int>(sizeof(V) / sizeof(float));
+    for (int i = 0; i < n; ++i) a[i] *= s;
+    return a;
+}
 
-mat3 operator + (const mat3 &m, const mat3 &n);
-mat3 operator - (const mat3 &m, const mat3 &n);
-mat3 operator - (const mat3 &m);
-mat3 operator * (const mat3 &m, const mat3 &n);
-mat3 operator * (const mat3 &m, const float x);
-vec3 operator * (const mat3 &m, const vec3 &v);
-mat3 transpose(const mat3 &m);
-mat3 operator ! (const mat3 &m);  // inverse
+template <FloatVector V>
+inline V& operator/=(V& a, float s) {
+    constexpr int n = static_cast<int>(sizeof(V) / sizeof(float));
+    for (int i = 0; i < n; ++i) a[i] /= s;
+    return a;
+}
 
-mat4 operator + (const mat4 &m, const mat4 &n);
-mat4 operator - (const mat4 &m, const mat4 &n);
-mat4 operator - (const mat4 &m);
-mat4 operator * (const mat4 &m, const mat4 &n);
-mat4 operator * (const mat4 &m, const float x);
-vec4 operator * (const mat4 &m, const vec4 &v);
-mat4 transpose(const mat4 &m);
-mat4 operator ! (const mat4 &m);  // inverse
-mat4 inverseMat4(const mat4 &m);  // identity when (nearly) singular
+template <FloatVector V>
+inline V operator+(const V& a, const V& b) {
+    V r = a;
+    r += b;
+    return r;
+}
 
-mat2 identity2();
-mat3 identity3();
-mat4 identity4();
-mat2 scale2(float x, float y);
-mat3 scale3(float x, float y, float z);
-mat4 scale4(float x, float y, float z);
-mat4 translate(float x, float y, float z);
-mat4 translate(const vec3 &v);
+template <FloatVector V>
+inline V operator-(const V& a, const V& b) {
+    V r = a;
+    r -= b;
+    return r;
+}
 
-mat2 rotate2(float angle);
-mat3 rotateX3(float angle);
-mat3 rotateY3(float angle);
-mat3 rotateZ3(float angle);
-mat3 rotateXY3(float angleX, float angleY);
-mat3 rotateZXY3(float angleX, float angleY, float angleZ);
-mat4 rotateX4(const float angle);
-mat4 rotateY4(const float angle);
-mat4 rotateZ4(const float angle);
-mat4 rotateXY4(const float angleX, const float angleY);
-mat4 rotateZXY4(float angleX, float angleY, float angleZ);
+template <FloatVector V>
+inline V operator*(const V& a, const V& b) {
+    V r = a;
+    r *= b;
+    return r;
+}
 
-// Projections and views. Windows headers define near/far as macros, so those
-// parameters are left unnamed here.
-mat4 orthoMatrix(float left, float right, float top, float bottom, float zNear, float zFar, bool d3dStyle);
-mat4 perspectiveMatrixX(float fov, int width, int height, float zNear, float zFar, bool d3dStyle);
-mat4 perspectiveMatrixY(float fov, int width, int height, float zNear, float zFar, bool d3dStyle);
-mat4 frustumProjMatrix(float left, float right, float bottom, float top, float, float);
-mat4 shadowMatrix(const vec3 &planeNormal, float planeOffset, const vec3 &lightPos);
-mat4 mirrorMatrix(const vec3 &planeNormal, float planeOffset);
-mat4 cubemapModelviewMatrix(unsigned int face);
-mat4 cubemapProjectionMatrix(float zNear, float zFar, bool d3dStyle);
-mat4 lookAt(const vec3 &from, const vec3 &at);
-mat4 pegToFarPlane(const mat4 &m);
+template <FloatVector V>
+inline V operator/(const V& a, const V& b) {
+    V r = a;
+    r /= b;
+    return r;
+}
+
+template <FloatVector V>
+inline V operator+(const V& a, float s) {
+    V r = a;
+    constexpr int n = static_cast<int>(sizeof(V) / sizeof(float));
+    for (int i = 0; i < n; ++i) r[i] += s;
+    return r;
+}
+
+template <FloatVector V>
+inline V operator-(const V& a, float s) {
+    V r = a;
+    constexpr int n = static_cast<int>(sizeof(V) / sizeof(float));
+    for (int i = 0; i < n; ++i) r[i] -= s;
+    return r;
+}
+
+template <FloatVector V>
+inline V operator*(const V& a, float s) {
+    V r = a;
+    r *= s;
+    return r;
+}
+
+template <FloatVector V>
+inline V operator/(const V& a, float s) {
+    V r = a;
+    r /= s;
+    return r;
+}
+
+template <FloatVector V>
+inline V operator*(float s, const V& a) {
+    return a * s;
+}
+
+template <FloatVector V>
+inline float dot(const V& a, const V& b)
+{
+    float sum = 0.0f;
+    const int n = static_cast<int>(sizeof(V) / sizeof(float));
+    for (int i = 0; i < n; ++i)
+        sum += a[i] * b[i];
+    return sum;
+}
+
+template <FloatVector V>
+inline float lengthSqr(const V& v)
+{
+    return dot(v, v);
+}
+
+template <FloatVector V>
+inline float length(const V& v)
+{
+    return std::sqrt(lengthSqr(v));
+}
+
+template <FloatVector V>
+inline V normalize(const V& v)
+{
+    return v * (1.0f / length(v));
+}
+
+inline vec3 cross(const vec3& a, const vec3& b)
+{
+    return vec3(
+        a.y * b.z - a.z * b.y,
+        a.z * b.x - a.x * b.z,
+        a.x * b.y - a.y * b.x);
+}
+
+inline float vec_lerp(float a, float b, float t)
+{
+    return a * (1.0f - t) + b * t;
+}
+
+template <FloatVector V>
+inline V lerp(const V& a, const V& b, float t)
+{
+    V result;
+    const int n = static_cast<int>(sizeof(V) / sizeof(float));
+    for (int i = 0; i < n; ++i)
+        result[i] = vec_lerp(a[i], b[i], t);
+    return result;
+}
+
+inline int min(int a, int b)
+{
+    return a < b ? a : b;
+}
+
+inline float min(float a, float b)
+{
+    return a < b ? a : b;
+}
+
+template <FloatVector V>
+inline V min(const V& a, const V& b)
+{
+    V result;
+    const int n = static_cast<int>(sizeof(V) / sizeof(float));
+    for (int i = 0; i < n; ++i)
+        result[i] = min(a[i], b[i]);
+    return result;
+}
+
+inline int max(int a, int b)
+{
+    return a > b ? a : b;
+}
+
+inline float max(float a, float b)
+{
+    return a > b ? a : b;
+}
+
+template <FloatVector V>
+inline V max(const V& a, const V& b)
+{
+    V result;
+    const int n = static_cast<int>(sizeof(V) / sizeof(float));
+    for (int i = 0; i < n; ++i)
+        result[i] = max(a[i], b[i]);
+    return result;
+}
+
+inline float clamp(float value, float lower, float upper)
+{
+    return max(min(value, upper), lower);
+}
+
+template <FloatVector V>
+inline V clamp(const V& v, float lower, float upper)
+{
+    V result;
+    const int n = static_cast<int>(sizeof(V) / sizeof(float));
+    for (int i = 0; i < n; ++i)
+        result[i] = clamp(v[i], lower, upper);
+    return result;
+}
+
+inline float sCurve(float t)
+{
+    return t * t * (3.0f - 2.0f * t);
+}
+
+inline float smoothstep(float lower, float upper, float sample)
+{
+    const float t = (sample - lower) / (upper - lower);
+    return sCurve(std::clamp(t, 0.0f, 1.0f));
+}
+
+inline int signP(int v)
+{
+    return v < 0 ? -1 : 1;
+}
+
+inline int signN(int v)
+{
+    return v > 0 ? 1 : -1;
+}
+
+inline int sign(int v)
+{
+    return v > 0 ? 1 : (v < 0 ? -1 : 0);
+}
+
+inline float sign(float v)
+{
+    return v >= 0.0f ? 1.0f : -1.0f;
+}
+
+template <FloatVector V>
+inline V sign(const V& v)
+{
+    V result;
+    const int n = static_cast<int>(sizeof(V) / sizeof(float));
+    for (int i = 0; i < n; ++i)
+        result[i] = sign(v[i]);
+    return result;
+}
+
+inline vec3 rgbeToRGB(const unsigned char* rgbe)
+{
+    if (rgbe[3] == 0)
+        return vec3(0.0f);
+    const float scale = std::pow(2.0f, static_cast<float>(static_cast<int>(rgbe[3]) - 136));
+    return vec3(
+        static_cast<float>(rgbe[0]) * scale,
+        static_cast<float>(rgbe[1]) * scale,
+        static_cast<float>(rgbe[2]) * scale);
+}
+
+inline unsigned int toRGBA(const vec4& c)
+{
+    auto byte = [](float v) -> unsigned int
+    {
+        if (!(v > 0.0f))
+            return 0;
+        if (v >= 1.0f)
+            return 255;
+        return static_cast<unsigned int>(v * 255.0f);
+    };
+    return byte(c.x) | (byte(c.y) << 8) | (byte(c.z) << 16) | (byte(c.w) << 24);
+}
+
+inline unsigned int toBGRA(const vec4& c)
+{
+    auto byte = [](float v) -> unsigned int
+    {
+        if (!(v > 0.0f))
+            return 0;
+        if (v >= 1.0f)
+            return 255;
+        return static_cast<unsigned int>(v * 255.0f);
+    };
+    return byte(c.z) | (byte(c.y) << 8) | (byte(c.x) << 16) | (byte(c.w) << 24);
+}
+
+template <int N>
+requires (N == 2 || N == 3 || N == 4)
+class Mat {
+public:
+    using Vec = std::conditional_t<N == 2, vec2,
+                std::conditional_t<N == 3, vec3, vec4>>;
+
+    Vec elem[N];
+
+    Mat() {
+        for (int i = 0; i < N; ++i)
+            for (int j = 0; j < N; ++j)
+                elem[i][j] = 0.0f;
+    }
+
+    template <typename... F>
+    requires (sizeof...(F) == N * N) && (std::convertible_to<F, float> && ...)
+    Mat(F... values) {
+        float v[N * N] = { static_cast<float>(values)... };
+        for (int i = 0; i < N; ++i)
+            for (int j = 0; j < N; ++j)
+                elem[i][j] = v[i * N + j];
+    }
+
+    Mat(const vec4& r0, const vec4& r1, const vec4& r2, const vec4& r3)
+        requires (N == 4) {
+        const vec4 rows[4] = { r0, r1, r2, r3 };
+        for (int i = 0; i < 4; ++i)
+            for (int j = 0; j < 4; ++j)
+                elem[i][j] = rows[i][j];
+    }
+
+    operator const float*() const { return &elem[0][0]; }
+
+    Vec& getRow(int index) {
+        return elem[index];
+    }
+
+    const Vec& getRow(int index) const {
+        return elem[index];
+    }
+
+    void setRow(int index, const Vec& row) {
+        for (int j = 0; j < N; ++j)
+            elem[index][j] = row[j];
+    }
+
+    float getElem(int column, int row) const {
+        return elem[row][column];
+    }
+
+    void setElem(int column, int row, float value) {
+        elem[row][column] = value;
+    }
+
+    vec3 getRightVec() const requires (N == 4) {
+        return vec3(elem[0][0], elem[0][1], elem[0][2]);
+    }
+
+    vec3 getUpVec() const requires (N == 4) {
+        return vec3(elem[1][0], elem[1][1], elem[1][2]);
+    }
+
+    vec3 getForwardVec() const requires (N == 4) {
+        return vec3(elem[2][0], elem[2][1], elem[2][2]);
+    }
+
+    vec3 getTranslation() const requires (N == 4) {
+        return vec3(elem[0][3], elem[1][3], elem[2][3]);
+    }
+
+    void setTranslation(vec3 t) requires (N == 4) {
+        elem[0][3] = t.x;
+        elem[1][3] = t.y;
+        elem[2][3] = t.z;
+    }
+
+    vec4 getCol0() const requires (N == 4) {
+        return vec4(elem[0][0], elem[1][0], elem[2][0], elem[3][0]);
+    }
+
+    vec4 getCol1() const requires (N == 4) {
+        return vec4(elem[0][1], elem[1][1], elem[2][1], elem[3][1]);
+    }
+
+    vec4 getCol2() const requires (N == 4) {
+        return vec4(elem[0][2], elem[1][2], elem[2][2], elem[3][2]);
+    }
+
+    vec4 getCol3() const requires (N == 4) {
+        return vec4(elem[0][3], elem[1][3], elem[2][3], elem[3][3]);
+    }
+
+    void setCol0(vec4 v) requires (N == 4) {
+        elem[0][0] = v.x;
+        elem[1][0] = v.y;
+        elem[2][0] = v.z;
+        elem[3][0] = v.w;
+    }
+
+    void setCol1(vec4 v) requires (N == 4) {
+        elem[0][1] = v.x;
+        elem[1][1] = v.y;
+        elem[2][1] = v.z;
+        elem[3][1] = v.w;
+    }
+
+    void setCol2(vec4 v) requires (N == 4) {
+        elem[0][2] = v.x;
+        elem[1][2] = v.y;
+        elem[2][2] = v.z;
+        elem[3][2] = v.w;
+    }
+
+    void setCol3(vec4 v) requires (N == 4) {
+        elem[0][3] = v.x;
+        elem[1][3] = v.y;
+        elem[2][3] = v.z;
+        elem[3][3] = v.w;
+    }
+
+    static Mat<4> identity() requires (N == 4) {
+        Mat<4> m;
+        m.elem[0][0] = 1.0f;
+        m.elem[1][1] = 1.0f;
+        m.elem[2][2] = 1.0f;
+        m.elem[3][3] = 1.0f;
+        return m;
+    }
+
+    static Mat<4> translation(vec3 t) requires (N == 4) {
+        Mat<4> m = identity();
+        m.elem[0][3] = t.x;
+        m.elem[1][3] = t.y;
+        m.elem[2][3] = t.z;
+        return m;
+    }
+
+    static Mat<4> scale(vec3 s) requires (N == 4) {
+        Mat<4> m = identity();
+        m.elem[0][0] = s.x;
+        m.elem[1][1] = s.y;
+        m.elem[2][2] = s.z;
+        return m;
+    }
+
+    static Mat<4> rotationX(float radians) requires (N == 4) {
+        float c = std::cos(radians);
+        float s = std::sin(radians);
+        Mat<4> m = identity();
+        m.elem[1][1] = c;
+        m.elem[1][2] = -s;
+        m.elem[2][1] = s;
+        m.elem[2][2] = c;
+        return m;
+    }
+
+    static Mat<4> rotationY(float radians) requires (N == 4) {
+        float c = std::cos(radians);
+        float s = std::sin(radians);
+        Mat<4> m = identity();
+        m.elem[0][0] = c;
+        m.elem[0][2] = -s;
+        m.elem[2][0] = s;
+        m.elem[2][2] = c;
+        return m;
+    }
+
+    static Mat<4> rotationZ(float radians) requires (N == 4) {
+        float c = std::cos(radians);
+        float s = std::sin(radians);
+        Mat<4> m = identity();
+        m.elem[0][0] = c;
+        m.elem[0][1] = -s;
+        m.elem[1][0] = s;
+        m.elem[1][1] = c;
+        return m;
+    }
+
+    void translate(vec3 t) requires (N == 4) {
+        for (int i = 0; i < 4; ++i)
+            elem[i][3] += elem[i][0] * t.x + elem[i][1] * t.y + elem[i][2] * t.z;
+    }
+};
+
+using mat2 = Mat<2>;
+using mat3 = Mat<3>;
+using mat4 = Mat<4>;
+
+template <int N>
+requires (N == 2 || N == 3 || N == 4)
+inline Mat<N> operator+(const Mat<N>& a, const Mat<N>& b) {
+    Mat<N> r;
+    for (int i = 0; i < N; ++i)
+        for (int j = 0; j < N; ++j)
+            r.elem[i][j] = a.elem[i][j] + b.elem[i][j];
+    return r;
+}
+
+template <int N>
+requires (N == 2 || N == 3 || N == 4)
+inline Mat<N> operator-(const Mat<N>& a, const Mat<N>& b) {
+    Mat<N> r;
+    for (int i = 0; i < N; ++i)
+        for (int j = 0; j < N; ++j)
+            r.elem[i][j] = a.elem[i][j] - b.elem[i][j];
+    return r;
+}
+
+template <int N>
+requires (N == 2 || N == 3 || N == 4)
+inline Mat<N> operator-(const Mat<N>& a) {
+    Mat<N> r;
+    for (int i = 0; i < N; ++i)
+        for (int j = 0; j < N; ++j)
+            r.elem[i][j] = -a.elem[i][j];
+    return r;
+}
+
+template <int N>
+requires (N == 2 || N == 3 || N == 4)
+inline Mat<N> operator*(const Mat<N>& a, float s) {
+    Mat<N> r;
+    for (int i = 0; i < N; ++i)
+        for (int j = 0; j < N; ++j)
+            r.elem[i][j] = a.elem[i][j] * s;
+    return r;
+}
+
+template <int N>
+requires (N == 2 || N == 3 || N == 4)
+inline Mat<N> operator*(const Mat<N>& a, const Mat<N>& b) {
+    Mat<N> r;
+    for (int i = 0; i < N; ++i)
+        for (int j = 0; j < N; ++j) {
+            float sum = 0.0f;
+            for (int k = 0; k < N; ++k)
+                sum += a.elem[i][k] * b.elem[k][j];
+            r.elem[i][j] = sum;
+        }
+    return r;
+}
+
+template <int N>
+requires (N == 2 || N == 3 || N == 4)
+inline typename Mat<N>::Vec operator*(const Mat<N>& a, const typename Mat<N>::Vec& v) {
+    typename Mat<N>::Vec r;
+    for (int i = 0; i < N; ++i) {
+        float sum = 0.0f;
+        for (int j = 0; j < N; ++j)
+            sum += a.elem[i][j] * v[j];
+        r[i] = sum;
+    }
+    return r;
+}
+
+template <int N>
+requires (N == 2 || N == 3 || N == 4)
+inline Mat<N> transpose(const Mat<N>& m) {
+    Mat<N> r;
+    for (int i = 0; i < N; ++i)
+        for (int j = 0; j < N; ++j)
+            r.elem[i][j] = m.elem[j][i];
+    return r;
+}
+
+auto identity2() -> mat2;
+auto identity3() -> mat3;
+auto identity4() -> mat4;
+auto scale2(float x, float y) -> mat2;
+auto scale3(float x, float y, float z) -> mat3;
+auto scale4(float x, float y, float z) -> mat4;
+auto translate(vec3 offset) -> mat4;
+auto translate(float x, float y, float z) -> mat4;
+auto rotate2(float angle) -> mat2;
+auto rotateX3(float angle) -> mat3;
+auto rotateY3(float angle) -> mat3;
+auto rotateZ3(float angle) -> mat3;
+auto rotateX4(float angle) -> mat4;
+auto rotateY4(float angle) -> mat4;
+auto rotateZ4(float angle) -> mat4;
+auto rotateXY3(float x, float y) -> mat3;
+auto rotateXY4(float x, float y) -> mat4;
+auto rotateZXY3(float x, float y, float z) -> mat3;
+auto rotateZXY4(float x, float y, float z) -> mat4;
+auto operator!(mat3 value) -> mat3;
+auto operator!(mat4 value) -> mat4;
+auto inverseMat4(mat4 matrix) -> mat4;
+auto pegToFarPlane(mat4 matrix) -> mat4;
+auto orthoMatrix(float left, float right, float top, float bottom, float nearDistance, float farDistance, bool D3D) -> mat4;
+auto perspectiveMatrixX(float FOV, int width, int height, float nearDistance, float farDistance, bool D3D) -> mat4;
+auto perspectiveMatrixY(float FOV, int width, int height, float nearDistance, float farDistance, bool D3D) -> mat4;
+auto frustumProjMatrix(float left, float right, float bottom, float top, float nearDistance, float farDistance) -> mat4;
+auto cubemapProjectionMatrix(float nearDistance, float farDistance, bool D3D) -> mat4;
+auto cubemapModelviewMatrix(unsigned int face) -> mat4;
+auto lookAt(vec3 eye, vec3 target) -> mat4;
+auto shadowMatrix(vec3 planeNormal, float planeOffset, vec3 lightPosition) -> mat4;
+auto mirrorMatrix(vec3 normal, float distance) -> mat4;

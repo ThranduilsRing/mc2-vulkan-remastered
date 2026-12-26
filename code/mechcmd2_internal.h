@@ -162,7 +162,6 @@ extern char* ExceptionGameMsg;
 extern char buildNumber[80];
 extern int TERRAIN_TXM_SIZE;
 extern int ObjectTextureSize;
-extern unsigned int MultiPlayCommanderId;
 extern bool	useRealLOS;
 extern long DrawDebugCells;
 extern long GameVisibleVertices;
