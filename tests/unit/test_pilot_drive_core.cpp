@@ -2,6 +2,10 @@
 #include "pilot_drive_core.h"
 #include "pilot_journal.h"
 #include "pilot_camera.h"
+#include "pilot_targeting.h"
+#include "contact_visibility.h"
+#include "fx_fixture_aim.h"
+#include "mover_move_type.h"
 #include "Gates/pilot_mouse.h"
 #include "pilot_hud_layout.h"
 #include "vehicle_crush.h"
@@ -893,5 +897,71 @@ TEST_CASE("pilot half-window of accumulated travel reaches both chase stops with
 			prev = pitch;
 		}
 		CHECK(prev == doctest::Approx(sign < 0 ? camera::kPitchMinDeg : camera::kPitchMaxDeg));
+	}
+}
+
+TEST_CASE("pilot targets aircraft at the paired sim nodes, vehicle hitnode or skeleton, without double lift") {
+	using namespace camera;
+	CHECK(moveLevelForType(MOVETYPE_AIR) == 2);
+	CHECK(moveLevelForType(MOVETYPE_DRONE) == 2);
+	CHECK(moveLevelForType(MOVETYPE_GROUND) != 2);
+	FlightCentre aircraft{{20, 3, 8}};
+	aircraft.include({18,3,70}); aircraft.include({22,3,72});
+	const Vec3 c = aircraft.centre(false, 6);
+	CHECK(c.x == 20); CHECK(c.z == 71);
+	FlightCentre vehicle{{20, 3, 8}};
+	vehicle.include({20,3,8}); vehicle.include({0,0,0});
+	vehicle.include({20,3,std::numeric_limits<float>::quiet_NaN()});
+	CHECK(vehicle.centre(false, 6).z == 14);
+	CHECK(vehicle.centre(true, 6).z == 8);
+	vehicle.include({20,3,83});
+	CHECK(vehicle.centre(false, 6).z == 83);
+}
+
+TEST_CASE("pilot can point at, select and dwell-lock a close high contact in both views at either zoom") {
+	using namespace camera;
+	const Vec3 base{0,-6,0}, airborne{0,-6,90};
+	const float range = len(airborne);
+	CHECK_FALSE(mc2_fx_aim::weaponRangeAccepts(30,100,len(base),0));
+	CHECK(mc2_fx_aim::weaponRangeAccepts(30,100,range,0));
+	CHECK_FALSE(mc2_fx_aim::weaponRangeAccepts(30,80,range,0));
+	for (float zoom : {kZoomMin, kZoomMax})
+	for (bool cockpit : {false, true})
+	for (float lift : {0.f, 20.f}) {
+		const float h = (cockpit ? 6.5f : kAnchorHeightM) + lift;
+		const float elevation = deg(std::atan2(airborne.z - h, -airborne.y));
+		const Rig r = cockpit ? cockpitRig({0,0,h}, 0, elevation) :
+			placeChase(chaseRig({}, 0, elevation + kNeutralPitchDeg, lift, 7, 1, zoom),
+				1, -1, {}, [](Vec3 p) { return p.y * 0.7f; }).rig;
+		CHECK(r.forward.z > 0.99f);
+		CHECK(r.eye.z >= 0);
+		CHECK(moverHit(r.eye, r.forward, airborne, 7) > 0);
+		CHECK(moverHit(r.eye, r.forward, base, 7) < 0);
+		TargetCand cand[] = {{31, range}, {8, 45}};
+		CHECK(pickTarget(kOpTargetReticle, cand, 0, 31) == 31);
+		for (auto contact : {CONTACT_NONE, CONTACT_SENSOR_QUALITY_1, CONTACT_VISUAL}) {
+			MissileLock lock;
+			const bool seen = mc2::contactVisibility(contact).blip;
+			const bool hit = seen && moverHit(r.eye, r.forward, airborne, 7) > 0;
+			for (int i = 0; i < kLockDwellTicks; ++i) lock = lockStep(lock, {hit ? 31u : 0u, true});
+			CHECK(lock.locked == (contact != CONTACT_NONE));
+			if (lock.locked) {
+				CHECK(missileAimSource(false, false, lock.locked) == MissileAim::ReticleLock);
+				CHECK_FALSE(lockStep(lock, {}).locked);
+			}
+		}
+	}
+}
+
+TEST_CASE("pilot point-blank and overhead rays keep their contacts in front of the eye") {
+	using namespace camera;
+	CHECK(moverHit({}, {0,0,1}, {0,0,3}, 7) == 3);
+	CHECK(moverHit({}, {0,0,1}, {0,0,-3}, 7) < 0);
+	for (float size : {1.f, 2.2f}) {
+		const auto up = placeChase(chaseRig({}, 0, 100, 0, 7, size, kZoomMax),
+			size, -1, {}, [](Vec3) { return 0.f; }).rig;
+		CHECK(moverHit(up.eye, up.forward, {0,0,120}, 7) > 0);
+		const auto down = chaseRig({}, 0, -45, 0, 0, size);
+		CHECK(moverHit(down.eye, down.forward, {0,-6*size,2*size}, 3) > 0);
 	}
 }

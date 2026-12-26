@@ -114,6 +114,8 @@ long BattleMech::fireWeapon (GameObjectPtr target, float targetTime, long weapon
 		return(4);
 	}
 
+	// distanceFrom flattens Z and can reject a nearby high target at minimum range.
+	if (const auto range = mc2::pilot::firingRangeM(this)) distanceToTarget = *range;
 	bool inRange = weaponInRange(weaponIndex, distanceToTarget, MapCellDiagonal);
 
 	if (MPlayer)

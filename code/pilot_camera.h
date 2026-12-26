@@ -178,6 +178,39 @@ Placement placeChase(Rig r, float size, float previous, const std::vector<Blocke
 	return {placed, arm};
 }
 
+// Air movers often keep their map position on the ground. Missing hit nodes
+// resolve to the root. Prefer the paired hit points, then the cockpit, then the
+// elevated skeleton of a model with no named anchors. All inputs are sim poses.
+struct FlightCentre {
+	Vec3 root, sum{};
+	int count = 0;
+	void include(Vec3 node) {
+		const Vec3 d = sub(node, root);
+		if (d.z > 0.1f && std::isfinite(d.z) && d.x*d.x + d.y*d.y < 100.0f*100.0f &&
+			(node.x != 0 || node.y != 0 || node.z != 0)) {
+			sum = add(sum, node);
+			++count;
+		}
+	}
+	Vec3 centre(bool alreadyFlying, float fallbackHeight) const {
+		if (count) return mul(sum, 1.0f / count);
+		return add(root, {0, 0, alreadyFlying ? 0.0f : fallbackHeight});
+	}
+};
+
+// The camera can start inside the proxy at point-blank range. Aim through the
+// nearest point on the ray in that case rather than dropping the contact.
+inline float moverHit(Vec3 eye, Vec3 direction, Vec3 centre, float radius) {
+	const Vec3 delta = sub(centre, eye);
+	const float along = dot(delta, direction);
+	if (along <= 0) return -1;
+	const Vec3 miss = sub(delta, mul(direction, along));
+	const float chord2 = radius * radius - dot(miss, miss);
+	if (chord2 < 0) return -1;
+	const float entry = along - std::sqrt(chord2);
+	return entry > 0 ? entry : along;
+}
+
 // Only draw-time occlusion. Keep a hostile target in front of the pilot visible even
 // when it fills the sight. A friendly crossing the sight can be just beyond the slot.
 inline bool obscuresPilot(Vec3 eye, Vec3 slot, Vec3 forward, const Blocker& body, bool friendly) {

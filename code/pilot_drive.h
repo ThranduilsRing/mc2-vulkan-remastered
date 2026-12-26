@@ -53,6 +53,7 @@ void noteBolt(const GameObject* owner, float mx, float my, float mz, float tx, f
 void setFoliageFade(bool on);          // proof fixture: the pilot views hide the foliage on the eye-to-mech line (default on)
 bool takeJumpRequest(const BattleMech* m);   // the jump key went down this tick for the possessed mech (consumed on read)
 std::optional<std::array<float, 2>> pickJump(BattleMech* m);   // goal cell for that jump, from the torso heading, the reticle distance and passability
+std::optional<float> firingRangeM(const GameObject* m);   // the same 3D range that admitted this pilot shot
 int forcedSection();                  // MECH_HIT_SECT*: the section a pilot shot strikes (from the ray's impact height), -1 outside a pilot shot
 
 struct DriveOut { int gesture; float throttlePct, rotate, rotateTorso; };
