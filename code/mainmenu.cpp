@@ -1057,7 +1057,7 @@ int	MainMenu::handleMessage( unsigned long what, unsigned long who )
 			}
 			optionsScreenWrapper->begin();
 
-			bOptions = true;
+			bOptions = !optionsScreenWrapper->isDone();
 			break;
 		case MM_MSG_ENCYCLOPEDIA:
 			bDrawMechlopedia = true;

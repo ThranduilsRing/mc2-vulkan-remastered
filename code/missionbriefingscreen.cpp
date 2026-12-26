@@ -708,6 +708,10 @@ void MissionBriefingScreen::begin()
 	FitIniFile fitFile;
 	if ( NO_ERR != fitFile.open( fitPath ) )
 	{
+		briefingTabs = {};
+		activeTab = 0;
+		tabHitCount = 0;
+		syncObjectivesToDefs( true );
 		status = RUNNING;
 		return;
 	}

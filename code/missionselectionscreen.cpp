@@ -317,6 +317,11 @@ void MissionSelectionScreen::begin()
 		char errorStr[256];
 		(*std::format_to_n( errorStr, sizeof(errorStr) - 1, "couldn't open file {}", mc2::fmt::safe(static_cast<const char*>(fileName)) ).out = '\0');
 		Assert( 0, 0, errorStr );
+		missionCount = 0;
+		memset( missionNames, 0, sizeof( missionNames ) );
+		pressedButton = -1;
+		for ( int i = 0; i < operationScreen.buttonCount; i++ )
+			operationScreen.buttons[i].showGUIWindow( 0 );
 		return;
 	}
 	
