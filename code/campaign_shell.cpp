@@ -792,6 +792,8 @@ private:
 		auto* ld = LogisticsData::instance;
 		const auto lance = ld->getForceGroup();
 		if ( lance.empty() ) return "Deploy at least one unit.";
+		if ( ld->campaignInfo().linear().saveExtra && std::ssize( lance ) > ld->getPlaces() )
+			return "Too many units for this mission. Move some to reserve.";
 		if ( ld->isOverDropLimit() ) return "The drop weight is over the limit.";
 		for ( LogisticsMech* m : lance )
 		{
