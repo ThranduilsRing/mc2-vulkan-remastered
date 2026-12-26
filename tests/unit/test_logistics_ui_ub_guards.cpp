@@ -71,11 +71,11 @@ TEST_CASE("ui ub #23: componentlistbox assignAnimation initialises tmpAnimName")
     CHECK(declInitialized(fn, "tmpAnimName[32]"));
 }
 
-TEST_CASE("ui ub #22: componentlistbox clamps the component count to the 256 pointers written") {
+TEST_CASE("ui ub #22: componentlistbox sizes its part list to the full component count") {
     const auto src = readSource("code/componentlistbox.cpp");
-    const auto fn = slice(src, "LogisticsComponent* pComp[256];", "masterComponentList.push_back");
+    const auto fn = slice(src, "getAllComponents( nullptr, count );", "masterComponentList.push_back");
     REQUIRE_FALSE(fn.empty());
-    CHECK(fn.find("clampListCount") != std::string::npos);
+    CHECK(fn.find("std::vector<LogisticsComponent*> pComp( count );") != std::string::npos);
 }
 
 TEST_CASE("ui ub #87: mechlopedia clamps getAllComponents / getVehicles / getHelicopters counts") {
