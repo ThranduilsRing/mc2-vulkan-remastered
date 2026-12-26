@@ -660,23 +660,13 @@ long GlobalMap::write (PacketFilePtr packetFile, long whichPacket, mc2::save::Na
 	if (result <= 0)
 		Fatal(result, " GlobalMap.write: Unable to write areaMap packet ");
 
-	std::vector<DoorInfoPtr> doorInfoSave(MAX_GLOBALMAP_AREAS);
-	for (int i = 0; i < numAreas; i++) {
-		doorInfoSave[i] = areas_doors[i];
-		areas_doors[i] = nullptr;
-
-		areas[i].ownerWID = 0;
-		areas[i].teamID = -1;
-		areas[i].open = true;
-	}
+	// Written from a copy: the live areas keep their owner, team and open state.
+	std::vector<GlobalMapArea> areasOut = mc2::globalmap::areasForSave(areas, numAreas);
 	if (format.areas) {
-		auto bytes = mc2::save::encodeNavigationRecord(std::span(areas, numAreas), mc2::save::tagMapAreas);
+		auto bytes = mc2::save::encodeNavigationRecord(std::span(areasOut), mc2::save::tagMapAreas);
 		result = packetFile->writePacket(whichPacket++, bytes.data(), static_cast<unsigned int>(bytes.size()));
 	} else {
-		result = packetFile->writePacket(whichPacket++, reinterpret_cast<unsigned char*>(areas), sizeof(GlobalMapArea) * numAreas);
-	}
-	for (int i = 0; i < numAreas; i++) {
-		areas_doors[i] = doorInfoSave[i];
+		result = packetFile->writePacket(whichPacket++, reinterpret_cast<unsigned char*>(areasOut.data()), sizeof(GlobalMapArea) * numAreas);
 	}
 	if (result <= 0)
 		Fatal(result, " GlobalMap.write: Unable to write areas packet ");
@@ -709,28 +699,13 @@ long GlobalMap::write (PacketFilePtr packetFile, long whichPacket, mc2::save::Na
 		}
 	Assert(numDoorInfosWritten == numDoorInfos, 0, " GlobalMap.write: Error in writing DoorInfos ");
 
-	std::vector<std::array<DoorLinkPtr, 2>> doorLinkSave(MAX_GLOBALMAP_DOORS);
-	for (int i = 0; i < numDoors + NUM_DOOR_OFFSETS; i++) {
-		for (int side = 0; side < 2; ++side)
-			doorLinkSave[i][side] = doors_links[i][side];
-		doors_links[i][0] = nullptr;
-		doors_links[i][1] = nullptr;
-		doors[i].parent = 0;
-		doors[i].fromAreaIndex = 0;
-		doors[i].flags = 0;
-		doors[i].g = 0;
-		doors[i].hPrime = 0;
-		doors[i].fPrime = 0;
-	}
+	// Written from a copy: the live doors keep their search scratch.
+	std::vector<GlobalMapDoor> doorsOut = mc2::globalmap::doorsForSave(doors, numDoors + NUM_DOOR_OFFSETS);
 	if (format.doors) {
-		auto bytes = mc2::save::encodeNavigationRecord(std::span(doors, numDoors + NUM_DOOR_OFFSETS), mc2::save::tagMapDoors);
+		auto bytes = mc2::save::encodeNavigationRecord(std::span(doorsOut), mc2::save::tagMapDoors);
 		result = packetFile->writePacket(whichPacket++, bytes.data(), static_cast<unsigned int>(bytes.size()));
 	} else {
-		result = packetFile->writePacket(whichPacket++, reinterpret_cast<unsigned char*>(doors), sizeof(GlobalMapDoor) * (numDoors + NUM_DOOR_OFFSETS));
-	}
-	for (int i = 0; i < (numDoors + NUM_DOOR_OFFSETS); i++) {
-		doors_links[i][0] = doorLinkSave[i][0];
-		doors_links[i][1] = doorLinkSave[i][1];
+		result = packetFile->writePacket(whichPacket++, reinterpret_cast<unsigned char*>(doorsOut.data()), sizeof(GlobalMapDoor) * (numDoors + NUM_DOOR_OFFSETS));
 	}
 	if (result <= 0)
 		Fatal(result, " GlobalMap.write: Unable to write doors packet ");
