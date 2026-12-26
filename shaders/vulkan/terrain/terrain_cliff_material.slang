@@ -180,6 +180,7 @@ void crNavigable(float3 macroN, float3 dx, float3 dy, float weight, inout float3
 // amplify revert, so nothing outside the skin mask changes.
 static float g_skinW = 0.0;
 static float3 g_skinRock = float3(0.0);
+static float3 g_skinTone = float3(0.3);   // the colour map's tone under the skin: the bounce albedo
 static float3 g_skinN = float3(0.0, 0.0, 1.0);
 void crSkin(float3 macroN, float3 wpDx, float3 wpDy, float blocked, float3 baseColor) {
     g_skinW = 0.0;
@@ -221,7 +222,7 @@ void crSkin(float3 macroN, float3 wpDx, float3 wpDy, float blocked, float3 baseC
     tone = lerp(lerp(float3(tl), tone, 0.6), rockTint * (tl / max(dot(rockTint, float3(0.299, 0.587, 0.114)), 0.05)), 0.5) * 0.9;
     float3 ah = 0.5 + (ahLo - 0.5) * 1.5 + (ahHi - ahLo) * 1.6 * grainFade;   // strata strong, grain weak and gone at distance
     float3 rock = tone * (max(ah, 0.05) * 2.0) * lerp(1.0, aoLo, 0.6);
-    g_skinW = sw; g_skinRock = rock;
+    g_skinW = sw; g_skinRock = rock; g_skinTone = tone;
     g_skinN = normalize(macroN + tilt * uT.normalCliffStrength * (1.2 + 1.2 * grainFade));
 }
 void crSkinResolve(inout float3 N, inout float3 baseColor) {
