@@ -354,8 +354,9 @@ void GVAppearance::updateGeometry (bool effects)
 		glm::vec3			tPosition;
 			
 		mc2::math::buildRotation(shapeOrigin, mc2::math::Euler(0.0f,0.0f,0.0f));
-		mc2ToRender(tPosition, position);
 		mc2::math::buildTranslation(shapeOrigin, tPosition);
+
+		mc2ToRender(tPosition, position);
 		
 		mc2::math::Obb boundingBox;
 		gosFX::Effect::ExecuteInfo info((Stuff::Time)scenarioTime,&shapeOrigin,&boundingBox);
