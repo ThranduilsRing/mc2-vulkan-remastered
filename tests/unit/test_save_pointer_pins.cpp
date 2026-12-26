@@ -138,3 +138,17 @@ TEST_CASE("source pin: DecodeStockASE advances helper scans from the marker, not
 	CHECK(body.find("aseScan = helperStart + strlen(ASE_HELP_OBJECT)") != std::string::npos);
 	CHECK(body.find("aseScan = strstr(aseScan,ASE_NODE_NAME)") == std::string::npos);
 }
+
+TEST_CASE("source pin: checkSavedObjects refuses a saved block or vertex number outside the block table before Load indexes it")
+{
+	const auto body = functionBody(readSource("code/objmgr_io.cpp"), "std::optional<std::string_view> GameObjectManager::checkSavedObjects (");
+	REQUIRE_FALSE(body.empty());
+	const auto bound = body.find("t.blockNumber >= Terrain::numObjBlocks");
+	const auto vertex = body.find("t.vertexNumber >= 400");
+	const auto refuse = body.find("verdict = \"invalid_object_placement\";");
+	const auto accept = body.find("*headerPacket = p;");
+	REQUIRE(bound != std::string::npos);
+	REQUIRE(vertex != std::string::npos);
+	REQUIRE(refuse != std::string::npos);
+	CHECK(refuse < accept);
+}

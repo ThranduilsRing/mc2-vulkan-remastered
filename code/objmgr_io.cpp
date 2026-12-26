@@ -864,6 +864,49 @@ std::optional<std::string_view> GameObjectManager::checkSavedObjects (PacketFile
 					break;
 				}
 			}
+			// Load indexes Terrain::objBlockInfo with blockNumber and keeps vertexNumber as a vertex of a 20 x 20 block.
+			// The running mission is the saved one (other_mission is refused earlier), so its block table is the bound.
+			auto badPlacement = [](const TerrainObjectData& t) {
+				return t.vertexNumber < 0 || t.vertexNumber >= 400 || t.blockNumber < 0 ||
+					(Terrain::numObjBlocks > 0 && t.blockNumber >= Terrain::numObjBlocks);
+			};
+			bool placementBad = false;
+			for (long slot = 1; slot <= slotCount(h) && !placementBad; ++slot) {
+				const auto packet = static_cast<int>(p + 1 + slot);
+				const auto size = sizeAt(static_cast<uint32_t>(packet));
+				if (size == 0 || size > mc2::save::maxFileBytes) continue;
+				mc2::save::Bytes bytes(size);
+				if (file->readPacket(packet, bytes.data()) != size) continue;
+				if (objectValues) {
+					const auto c = mc2::save::objectSlotClass(bytes);
+					if (!c) continue;
+					if (*c == kTerrain) {
+						mc2::save::TerrainRecord record;
+						placementBad = mc2::save::decodeTaggedRecord(bytes, record, mc2::save::terrainTag) && badPlacement(record.value);
+					} else if (*c == kBuilding) {
+						mc2::save::BuildingRecord record;
+						placementBad = mc2::save::decodeTaggedRecord(bytes, record, mc2::save::buildingTag) && badPlacement(record.value);
+					} else if (*c == kTurret) {
+						TurretData value{};
+						placementBad = mc2::save::decodeObjectSlot<mc2::save::TurretRecord>(bytes, value, kTurret) && badPlacement(value);
+					} else if (*c == kGate) {
+						GateData value{};
+						placementBad = mc2::save::decodeObjectSlot<mc2::save::GateRecord>(bytes, value, kGate) && badPlacement(value);
+					}
+				} else if (size == sizeof(TerrainObjectData)) {
+					placementBad = badPlacement(*reinterpret_cast<const TerrainObjectData*>(bytes.data()));
+				} else if (size == sizeof(BuildingData)) {
+					placementBad = badPlacement(*reinterpret_cast<const BuildingData*>(bytes.data()));
+				} else if (size == sizeof(TurretData)) {
+					placementBad = badPlacement(*reinterpret_cast<const TurretData*>(bytes.data()));
+				} else if (size == sizeof(GateData)) {
+					placementBad = badPlacement(*reinterpret_cast<const GateData*>(bytes.data()));
+				}
+			}
+			if (placementBad) {
+				verdict = "invalid_object_placement";
+				break;
+			}
 			if (headerPacket)
 				*headerPacket = p;
 			verdict = std::nullopt;
