@@ -167,7 +167,8 @@ void execOrderMoveTo (void) {
 	if (run)
 		params |= TACORDER_PARAM_RUN;
 
-	result = CurWarrior->orderMoveToPoint(false, true, ORDER_ORIGIN_COMMANDER, location, -1, params);
+	if (CurWarrior)
+		result = CurWarrior->orderMoveToPoint(false, true, ORDER_ORIGIN_COMMANDER, location, -1, params);
 
 	ABLi_pushInteger(result);
 }
