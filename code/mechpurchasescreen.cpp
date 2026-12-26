@@ -291,7 +291,7 @@ void MechPurchaseScreen::fillStorageList()
 			continue;
 		bool bFound = false;
 		for ( int i = 0; i < inventoryListBox.GetItemCount(); i++ )
-			if ( (static_cast<MechListBoxItem*>(inventoryListBox.GetItem(i)))->getMech()->getVariant() == mechElem->getVariant() )
+			if ( LogisticsMech* rowMech = (static_cast<MechListBoxItem*>(inventoryListBox.GetItem(i)))->getMech(); rowMech && rowMech->getVariant() == mechElem->getVariant() )
 				bFound = true;
 		if ( !bFound )
 			inventoryListBox.AddItem( new MechListBoxItem( mechElem, 1 ) );
@@ -510,9 +510,12 @@ int	MechPurchaseScreen::handleMessage( unsigned long what, unsigned long who )
 						if ( pItem )
 						{
 							LogisticsMech* pMech = (static_cast<MechListBoxItem*>(pItem))->getMech();
-							int oldCount = LogisticsData::instance->getVariantsInInventory( pMech->getVariant(), true );
-							if ( LogisticsData::instance->sellMech( pMech ) && ( oldCount < 2 ) )
-								(static_cast<MechListBoxItem*>(pItem))->resetMech( );
+							if ( pMech )
+							{
+								int oldCount = LogisticsData::instance->getVariantsInInventory( pMech->getVariant(), false );
+								if ( LogisticsData::instance->sellMech( pMech ) && ( oldCount < 2 ) )
+									(static_cast<MechListBoxItem*>(pItem))->resetMech( );
+							}
 						}                                    
 					}
 				}
@@ -564,8 +567,8 @@ void MechPurchaseScreen::addMech( LogisticsMech* pMech )
 
 		for ( int i = 0; i < inventoryListBox.GetItemCount(); i++ )
 		{
-			if ( (static_cast<MechListBoxItem*>(inventoryListBox.GetItem(i)))->getMech()->getVariant()
-				== pMech->getVariant() )
+			LogisticsMech* rowMech = (static_cast<MechListBoxItem*>(inventoryListBox.GetItem(i)))->getMech();
+			if ( rowMech && rowMech->getVariant() == pMech->getVariant() )
 			{
 				return;
 			}
@@ -593,7 +596,7 @@ void MechPurchaseScreen::removeMech( LogisticsMech* pMech )
 	int index = inventoryListBox.GetSelectedItem();
 	aListItem* pItem = inventoryListBox.GetItem( index );
 
-	int oldCount = LogisticsData::instance->getVariantsInInventory( pMech->getVariant(), true );
+	int oldCount = LogisticsData::instance->getVariantsInInventory( pMech->getVariant(), false );
 	if ( LogisticsData::instance->sellMech( pMech ) && ( oldCount < 2 ) )
 	{
 		inventoryListBox.RemoveItem( pItem, true );

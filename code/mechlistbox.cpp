@@ -536,6 +536,8 @@ long MechListBox::AddItem(std::unique_ptr<aListItem> itemString)
 		// Same-weight mechs order by chassis display name, ignoring ASCII case (the stock mech names order the same as under the former locale collation), then by variant.
 		for ( int i = 0; i < itemCount; i++ )
 		{
+			if ( !(static_cast<MechListBoxItem*>(items[i]))->pMech )
+				continue;
 
 			const std::string chassisName = (static_cast<MechListBoxItem*>(items[i]))->pMech->getChassisDisplayName();
 			if ( (static_cast<MechListBoxItem*>(items[i]))->pMech->getMaxWeight() < pItem->pMech->getMaxWeight() )
@@ -598,7 +600,8 @@ void MechListBox::disableItemsThatCostMoreThanRP()
 	bool bDisabledSel = 0;
 	for ( int i = 0; i < itemCount; i++ )
 	{
-		if ( !cheatInfiniteMoney() && (static_cast<MechListBoxItem*>(items[i]))->pMech->getCost() > LogisticsData::instance->getCBills() )
+		MechListBoxItem* item = static_cast<MechListBoxItem*>(items[i]);
+		if ( !item->pMech || ( !cheatInfiniteMoney() && item->pMech->getCost() > LogisticsData::instance->getCBills() ) )
 		{
 			items[i]->setState( aListItem::DISABLED );
 			if ( itemSelected == i )
@@ -633,7 +636,8 @@ void MechListBox::disableItemsThatCanNotGoInFG()
 	bool bDisabledSel = 0;
 	for ( int i = 0; i < itemCount; i++ )
 	{
-		if ( !LogisticsData::instance->canAddMechToForceGroup( (static_cast<MechListBoxItem*>(items[i]))->pMech ) )
+		MechListBoxItem* item = static_cast<MechListBoxItem*>(items[i]);
+		if ( !item->pMech || !LogisticsData::instance->canAddMechToForceGroup( item->pMech ) )
 		{
 			if ( itemSelected == i )
 				bDisabledSel = true;

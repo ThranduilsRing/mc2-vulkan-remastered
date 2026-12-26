@@ -41,7 +41,7 @@ public:
 	void render() override;
 
 	LogisticsMech* getMech( ){ return pMech; }
-	void	resetMech( ) {pMech = nullptr; }
+	void	resetMech( ) {pMech = nullptr; mechCount = 0; }
 	bool		pointInside(long xPos, long yPos) const override;
 
 	bool		bOrange;
