@@ -6,6 +6,7 @@
 #include "ablmc2_internal.h"
 #include "abl_script_events.h"
 #include "objective_script_bridge.h"
+#include "../GuiRuntime/PlayerFrontEnd.h"
 #include "mc1_turret_side.h"
 #include "Gates/gate.h"
 #include "mc2fmt.h"
@@ -106,6 +107,14 @@ void execObjectChangeSides (void) {
 		}
 	else {
 		object = getObject(objectId);
+		if (object && objective_script_bridge::missionIsScriptHeld() && PlayerFrontEnd::activeModId() == "mw4_campaign") {
+			if (newObjectSide < 0 || newObjectSide >= MAX_TEAMS || !Team::teams[newObjectSide]) return;
+			if (object->isMover())
+				moveMW4Unit(static_cast<MoverPtr>(object), newObjectSide, object->getCommanderId());
+			else if (object->getTeamId() != newObjectSide)
+				object->setTeamId(newObjectSide, false);
+			return;
+		}
 		if (object)
 			if (objective_script_bridge::missionIsScriptHeld() && (object->getObjectClass() == TURRET) &&
 			    ((newObjectSide == 0) || (newObjectSide == 1))) {
