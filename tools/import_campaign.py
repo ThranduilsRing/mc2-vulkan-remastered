@@ -101,16 +101,18 @@ def available_assets(root):
     return names
 
 
-def inspect_source(root):
+def inspect_source(root, *, archive_index=None):
     files = source_files(root)
     entries = {}
-    for name, path in files.items():
+    for name, path in sorted(files.items()):
         if name.endswith(".fst"):
             for off, comp, real, entry, lz, data in fst_entries(path):
                 if not entry:
                     continue
                 key = safe_path(entry).lower()
-                entries[key] = (off, comp, real, lz, data)
+                entries.setdefault(key, (off, comp, real, lz, data))
+                if archive_index is not None:
+                    archive_index.setdefault(key, (path, off, comp, real, lz))
     names = set(files) | set(entries)
     campaigns = []
     for name in sorted(names):
@@ -131,6 +133,70 @@ def inspect_source(root):
     if not campaigns:
         raise ValueError("No campaign FIT found in data/campaign or FSTs. Select the campaign root, not data/.")
     return files, names, campaigns
+
+
+def resolve_maps(files, archives, campaigns, layers, source_name, *, staging):
+    """Follow campaign -> mission -> colour/height references across all source FSTs.
+
+    Only stage the referenced members. A loose source file always shadows an
+    archive member. Inherited missions may live in compatibility or stock packs.
+    """
+    def resolve(name, *, optional=False):
+        name = safe_path(name).lower()
+        dst = layers[0] / name
+        if staging and name in archives and name not in files:
+            path, off, comp, real, lz = archives[name]
+            with path.open("rb") as stream:
+                stream.seek(off)
+                raw = stream.read(comp)
+            data = legacy.fst.decompress_entry(0, comp, real, lz, raw)
+            if len(raw) != comp or len(data) != real:
+                raise ValueError(f"Invalid map member {name} in {path.name}")
+            if not dst.is_file() and asset_bytes(layers[1:], name) == data:
+                return data
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(data)
+            return data
+        if optional and name not in files and name not in archives:
+            return None
+        data = asset_bytes(layers, name)
+        if data is None:
+            if optional:
+                return None
+            raise ValueError(f"Missing campaign asset: {name} after importing {source_name}. "
+                             "Re-extract the full campaign and its required base.")
+        return data
+
+    missions = set()
+    for campaign in campaigns:
+        text = resolve(f"data/campaign/{campaign['fit']}.fit").decode("latin1")
+        for section in re.finditer(r"(?im)^\s*\[(Group\d+Mission\d+)\]([^\[]*)", text):
+            field = re.search(r'(?im)^\s*(?:\w+\s+)?FileName\s*=\s*"([^"/\\]+)"', section[2])
+            if not field:
+                raise ValueError(f"{campaign['fit']}: missing [{section[1]}] FileName")
+            missions.add(safe_path(field[1]).lower())
+        missions.add(campaign["first_mission"])
+
+    for stem in sorted(missions):
+        base = f"data/missions/{stem}"
+        text = resolve(base + ".fit").decode("latin1")
+        resolve(base + ".pak")
+        match = re.search(r'(?im)^\s*(?:\w+\s+)?ColorMapName\s*=\s*"([^"]+)"', text)
+        colour = safe_path(match[1]).lower() if match else stem
+        pictures = ["data/textures/" + colour + ext for ext in
+                    (".burnin.jpg", ".burnin.tga", ".burnin.ktx2", ".tga", ".jpg", ".png")]
+        found = False
+        for name in pictures:
+            if resolve(name, optional=True) is not None:
+                found = True
+        if match and not found and not any(asset_bytes(layers, name) is not None for name in pictures):
+            raise ValueError(f"Missing colour map {colour} for {stem} in {source_name}")
+        for file in ("visual_height_4x.r32", "visual_height_mips.r32", "visual_damp.r32",
+                     "gameplay_height.sig", "shore_field.r16f", "height_delta.r32", "protected.r8",
+                     "shoreline_mask.png", "shoreline_mask.bounds.txt", "control_map.png",
+                     "overlay_v2.png", "overlay_v2.bounds.txt", "macro_color.tsf"):
+            resolve(base + ".beauty/" + file, optional=True)
+        resolve(f"data/art/missionmaps/{stem}.png", optional=True)
 
 
 def primary_campaign(campaigns, source_name):
@@ -395,7 +461,8 @@ def import_campaign(source, deploy):
             normalized = scratch / "normalized"
             shutil.copytree(root, normalized / "data", symlinks=True)
             root = normalized
-        files, names, campaigns = inspect_source(root)
+        archives = {}
+        files, _, campaigns = inspect_source(root, archive_index=archives)
         identity = json.dumps(campaigns, sort_keys=True)
         primary = primary_campaign(campaigns, source.stem)
         slug = re.sub(r"[^a-z0-9]+", "-", primary["name"].lower()).strip("-")[:45] or "campaign"
@@ -432,6 +499,9 @@ def import_campaign(source, deploy):
                 dep = mods / safe_path(dependency)
                 if dep.is_symlink() or dep.is_junction() or not (dep / "data").is_dir():
                     raise ValueError(f"Missing {dependency}; import the full compatibility base first.")
+            resolve_maps(files, archives, campaigns,
+                         [target] + [mods / safe_path(d) for d in dependencies] + [deploy],
+                         source.name, staging=False)
             if "mc2x-compat" in dependencies:
                 validate_mc2x_tables(root, files, campaigns,
                                     [target] + [mods / safe_path(d) for d in dependencies] + [deploy])
@@ -517,6 +587,8 @@ def import_campaign(source, deploy):
         rc = legacy._run_step({"kind": "transfer"}, args)
         if rc not in (0, None):
             raise ValueError(f"Campaign transfer failed: {rc}")
+        resolve_maps(files, archives, campaigns, [out] + [Path(ref).parent for ref in refs],
+                     source.name, staging=True)
         repair_chassis_refs(out, refs, deploy)
         if compat:
             ship_dependency_textures(out, [Path(r) for r in refs[:-1]],
@@ -530,17 +602,6 @@ def import_campaign(source, deploy):
             validate_mc2x_tables(root, files, campaigns,
                                 [out] + [Path(ref).parent for ref in refs])
             pack_strings(root, staged, mod_id)
-        available = available_assets(out) | available_assets(deploy)
-        for ref in refs[:-1] if len(refs) > 1 else []:
-            available |= available_assets(Path(ref).parent)
-        for campaign in campaigns:
-            required_files = [f"data/campaign/{campaign['fit']}.fit"] + [
-                f"data/missions/{campaign['first_mission']}.{suffix}" for suffix in ("fit", "pak")]
-            for required in required_files:
-                if required not in available:
-                    raise ValueError(f"Missing first-mission asset: {required} after importing {source.name}. "
-                                     "Re-extract that campaign installer and import its full required base "
-                                     "(MCOsetup628.exe for Omnitech; MC2X-CVE-G for Wolfman).")
         if not (out / "data" / "campaign").is_dir():
             raise ValueError("Converter produced no campaign; original download may be incomplete.")
         for fit in (out / "data/campaign").glob("*.fit"):
