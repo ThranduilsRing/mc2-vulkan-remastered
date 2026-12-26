@@ -16,13 +16,15 @@ inline std::string saveFileName(std::string name)
 {
     const bool hadSeparator = name.find_first_of( "\\/" ) != std::string::npos;
     std::erase_if( name, []( char c ) { return std::string_view( "\\/:*?\"<>|" ).find( c ) != std::string_view::npos || static_cast<unsigned char>( c ) < 32; } );
+    const auto trimEnd = []( std::string& n ) { while ( !n.empty() && ( n.back() == '.' || n.back() == ' ' ) ) n.pop_back(); };	// Windows drops them: two names would meet in one file
+    trimEnd( name );
     if ( name.size() >= 4 ) {
         std::string ext = name.substr( name.size() - 4 );
         for ( char& c : ext ) if ( c >= 'A' && c <= 'Z' ) c = static_cast<char>( c - 'A' + 'a' );
         if ( ext == ".fit" ) name.erase( name.size() - 4 );
     }
     if ( hadSeparator ) name.erase( 0, name.find_first_not_of( '.' ) );	// "..\x" is "x": no leading dots that aimed out of the folder
-    while ( !name.empty() && ( name.back() == '.' || name.back() == ' ' ) ) name.pop_back();	// Windows drops them: two names would meet in one file
+    trimEnd( name );
     if ( name.find_first_not_of( '.' ) == std::string::npos ) name.clear();	// only dots: no name
     return name;
 }

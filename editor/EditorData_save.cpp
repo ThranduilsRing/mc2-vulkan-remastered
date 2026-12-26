@@ -821,14 +821,16 @@ bool EditorData::save( const char* fileName, bool quickSave )
 	{
 		// Any failure noticed after the files were written (empty Warriors block, short write, bad packet) puts the originals back
 		// and leaves the mission marked as unsaved.
-		restoreOriginals();
+		const std::string restoreNote = restoreOriginals();
+		const std::string failMsg = std::string( "The mission could not be saved; the earlier files are unchanged: " ) + path + restoreNote;
+		if (!g_cliSuppressModals) AfxMessageBox(failMsg.c_str());
+		EditorInterface::instance()->UnsetBusyMode();
+		return false;   // the undo history keeps its unsaved state, no save sound
 	}
-	else
-		EditorData::instance->MissionNeedsSaving(false);
+	EditorData::instance->MissionNeedsSaving(false);
 
 	EditorInterface::instance()->undoMgr.NoteThatASaveHasJustOccurred();
 
-	if (bRetVal)
 	{
 		extern void EditorAnnounceSave(const char* pakPath);
 		EditorAnnounceSave(fileName);
