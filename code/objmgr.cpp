@@ -567,10 +567,8 @@ void GameObjectManager::tradeMover (MoverPtr mover, long newTeamID, long newComm
 	mover->setTeamId(newTeamID, true);
 	if (mover->getGroup())
 		mover->getGroup()->remove(mover);
-	unsigned long oldWatchID = mover->watchID;
-	if (oldWatchID)
-		watchList[oldWatchID] = nullptr;
-	mover->watchID = 0;
+	// Keep the mover's watch id and watch-list slot: capture and specific-enemy
+	// objectives, mission parts and saves still refer to the unit by that id.
 	if (newTeamID > -1)
 		Team::teams[newTeamID]->addToRoster(mover);
 	mover->setCommanderId(newCommanderID);
