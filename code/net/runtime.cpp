@@ -15,7 +15,6 @@
 #include <chrono>
 #include <tuple>
 #include <deque>
-#include <random>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -155,13 +154,6 @@ std::vector<DelayStep> delaySteps;
 std::size_t nextDelay = 0;
 struct DelayedPacket { std::chrono::steady_clock::time_point due; save::Bytes bytes; };
 std::deque<DelayedPacket> delayed;
-// `0 0 net <rtt ms> <fluctuation ms> <loss per mille>` row (test shim, receiving side): each packet arrives half the round trip
-// plus 0..fluctuation late; a "lost" packet arrives one more round trip late (the transport resends), in order. Seeded per slot.
-struct NetShim { std::uint32_t rtt = 0, fluctuation = 0, loss = 0; };
-NetShim netShim;
-std::mt19937 shimRandom;
-std::deque<DelayedPacket> heldIn;
-std::chrono::steady_clock::time_point lastHeldDue;
 void clearMatchData();
 std::optional<StopNotice> stopNotice;   // outside LobbyState: endMission() clears that
 // Origin, close code and trace path have to be read before endMission() clears them.
@@ -347,24 +339,6 @@ void checkError() {
         fail(gate->error());
     }
 }
-void gateReceive(std::span<const std::uint8_t> packet) {
-    if (!netShim.rtt && !netShim.fluctuation && !netShim.loss) { gate->receive(packet); return; }
-    const auto now = std::chrono::steady_clock::now();
-    std::uint32_t ms = netShim.rtt / 2 + (netShim.fluctuation ? shimRandom() % (netShim.fluctuation + 1) : 0);
-    if (netShim.loss && shimRandom() % 1000 < netShim.loss) ms += netShim.rtt;
-    auto due = now + std::chrono::milliseconds(ms);
-    if (due < lastHeldDue) due = lastHeldDue;   // one ordered stream: nothing overtakes
-    lastHeldDue = due;
-    heldIn.push_back({due, save::Bytes(packet.begin(), packet.end())});
-}
-void deliverHeld() {
-    const auto now = std::chrono::steady_clock::now();
-    while (gate && !heldIn.empty() && heldIn.front().due <= now) {
-        auto packet = std::move(heldIn.front().bytes);
-        heldIn.pop_front();
-        gate->receive(packet);
-    }
-}
 void applyDelaySteps() {
     while (nextDelay < delaySteps.size() && delaySteps[nextDelay].tick <= gate->completed()) {
         delayMs = delaySteps[nextDelay++].ms;
@@ -482,8 +456,6 @@ void readOrders() {
     scripted.clear(); delaySteps.clear();
     nextScript = nextDelay = 0;
     forcedDesyncTick = delayMs = 0;
-    netShim = {}; heldIn.clear(); lastHeldDue = {};
-    shimRandom.seed(1322 + localSlot());
     if (!std::filesystem::exists(userFile("orders.txt"))) return;
     std::ifstream file(userFile("orders.txt"));  // path-audit: loose-only (MP proof user dir)
     if (!file) throw std::runtime_error("cannot open MP orders fixture");
@@ -502,11 +474,6 @@ void readOrders() {
             std::uint32_t ms = 0;
             if (!(input >> ms) || ms > 250) throw std::runtime_error("MP shim delay must be 0..250 ms");
             delaySteps.push_back({row.tick, ms});
-            continue;
-        }
-        if (row.verb == "net") {
-            if (!(input >> netShim.rtt >> netShim.fluctuation >> netShim.loss) || netShim.rtt > 500 || netShim.fluctuation > 200 || netShim.loss > 1000)
-                throw std::runtime_error("MP shim net: rtt 0..500 ms, fluctuation 0..200 ms, loss 0..1000 per mille");
             continue;
         }
         if (row.verb == "end") {
@@ -579,7 +546,7 @@ void endMission() {
     enabled = hosting = false;
     endpoint.clear();
     orderQueue = nullptr;
-    delayed.clear(); heldIn.clear();
+    delayed.clear();
     admission.reset();
     playerSubmit = {};
     targetLookup = {};
@@ -972,7 +939,7 @@ bool prepareTick(bool due) {
                 }
                 gate = std::make_unique<Lockstep>(localSlot(), session->inputDelay());
             }
-            gateReceive(packet);
+            gate->receive(packet);
         }
     }
     if (!gate && session->connected() && !missionHandshakePending) {
@@ -988,11 +955,10 @@ bool prepareTick(bool due) {
     if (!gate && !session->error().empty()) fail(session->error());
     // A final divergent hash and disconnect can arrive in the same pump.
     // Preserve the first divergent tick before reporting transport failure or timeout.
-    deliverHeld();
     if (gate && !session->error().empty()) {
         // The link is gone. Take what reached this game before it went, then stop only if the next step is not held:
         // the other game ending first must not cut off the step this one already has.
-        for (const auto& packet : session->pump()) if (!LobbyState::isPacket(packet)) gateReceive(packet);
+        for (const auto& packet : session->pump()) if (!LobbyState::isPacket(packet)) gate->receive(packet);
         if (!gate->ready()) gate->stop(session->error());
     }
     if (gate) checkError();
@@ -1093,8 +1059,7 @@ void missionEnded(Outcome outcome) {
 bool pumpMissionEnd() {
     if (!terminalWritten) return true;   // nothing to agree on (no T row could be written): the result is not held back
     if (endRowWritten) return true;
-    for (const auto& packet : session->pump()) if (!LobbyState::isPacket(packet)) gateReceive(packet);
-    deliverHeld();
+    for (const auto& packet : session->pump()) if (!LobbyState::isPacket(packet)) gate->receive(packet);
     flushOutgoing();
     checkError();   // a different last hash or outcome stops this game too
     const auto age = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - endBegan).count();
