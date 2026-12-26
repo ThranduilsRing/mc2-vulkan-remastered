@@ -456,7 +456,29 @@ TEST_CASE("net 1275 a silent visitor loses the place, the next real visitor join
     CHECK(host.error().empty());
 }
 
-TEST_CASE("net 1321 a visitor that breaks off at hello, in the setup or when ready does not close the host lobby") {
+TEST_CASE("net 1321 a visitor that leaves after the file transfer does not close the host lobby, the next one gets the files") {
+    net::Identity a{net::simCodeHash(), {}, "mc2_01", 12345};
+    a.syncData = true;
+    const net::SimFiles source{{"data/objects/compbas.csv", save::Bytes(64 * 1024, 42)}};
+    a.content = net::simDataHash(source);
+    net::Session host({15000, 30000, 3000, 10000});
+    host.open(true, loopbackEndpoint(23497), a, source);
+    {
+        net::Session quitter({15000, 30000, 80});
+        quitter.open(false, loopbackEndpoint(23497), a, {{"data/objects/compbas.csv", {9}}});
+        REQUIRE(until([&] { return host.dataReady() && quitter.dataReady(); }, [&] { host.pump(); quitter.pump(); }, 10000));
+        CHECK(quitter.matchFiles() == source);
+    }
+    until([&] { return false; }, [&] { host.pump(); }, 200);
+    CHECK(host.error().empty());
+    net::Session guest;
+    guest.open(false, loopbackEndpoint(23497), a, {{"data/objects/compbas.csv", {9}}});
+    REQUIRE(until([&] { return guest.dataReady(); }, [&] { host.pump(); guest.pump(); }, 10000));
+    CHECK(guest.matchFiles() == source);
+    CHECK(host.error().empty());
+}
+
+TEST_CASE("net 1321 a visitor that breaks off at hello or in the setup does not close the host lobby") {
     const net::Identity identity{{}, {}, "mc2_01", 7};
     net::Session host({15000, 30000, 3000, 10000});
     host.open(true, loopbackEndpoint(23496), identity);
