@@ -278,6 +278,8 @@ void execMW4NewStrikes (void);
 void execMW4Event (void);
 void execMW4ShowGoal (void);
 void execMW4HideGoal (void);
+void execMW4Difficulty (void);
+void execMW4Strength (void);
 void execGetAttackers (void);
 void execGetAttackerInfo (void);
 void execSetChallenger (void);
