@@ -91,8 +91,9 @@ struct InternetPage {
 InternetPage internetPage;
 bool addressesRead = false;
 std::string serviceAddress() {
-    const auto address = mc2::gate::str<"MC2_MP_SERVICE">();
-    return address.empty() ? mc2::net::lobbyServiceUrl : address;
+    // Set (even empty) wins over the built-in address: an empty value hides the internet part.
+    if (mc2::gate::isSet<"MC2_MP_SERVICE">()) return mc2::gate::str<"MC2_MP_SERVICE">();
+    return mc2::net::lobbyServiceUrl;
 }
 std::uint32_t internetNow() {
     return static_cast<std::uint32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
@@ -301,6 +302,9 @@ void drawInternetPart(int& selectedMission) {
         if (!match.listError().empty()) wrapped(match.listError(), red);
     }
     ImGui::EndChild();
+    if (internetProofNames() && !match.picked())   // proof run: no one clicks a row; the first game of this version is taken
+        for (const auto& game : games)
+            if (mc2::net::gameState(game, mc2::net::internetBuildText(), internetModsText()) == mc2::net::GameState::Same) { match.pick(game.id); break; }
     const auto* picked = match.picked();
     const auto pickedState = picked ? mc2::net::gameState(*picked, mc2::net::internetBuildText(), internetModsText()) : mc2::net::GameState::Same;
     ImGui::BeginDisabled(!picked || pickedState == mc2::net::GameState::OtherVersion);
@@ -310,7 +314,8 @@ void drawInternetPart(int& selectedMission) {
         setup.id = picked->id;
         match.startGuest(std::move(setup), internetNow());
     }
-    coopProofItem(internetProofNames() ? "NetJoinList" : "NetJoin");
+    if (!internetProofNames()) coopProofItem("NetJoin");
+    else if (picked && pickedState == mc2::net::GameState::Same) coopProofItem("NetJoinList");   // proof run: the row is picked first
     ImGui::EndDisabled();
     ImGui::SameLine();
     if (mcButton("REFRESH", 160 * s)) match.refreshList();
@@ -362,6 +367,7 @@ void drawInternetPart(int& selectedMission) {
     ImGui::Dummy(ImVec2(0, 6 * s));
     if (mcButton("ONLY WITH CODE", -1.f, page.hostMode == 0)) page.hostMode = 0;
     if (mcButton("SHOW IN THE OPEN LIST", -1.f, page.hostMode == 1)) page.hostMode = 1;
+    if (internetProofNames()) coopProofItem("HostOpen");
     wrapped(page.hostMode == 0 ? "Only a player who has your code can join." : "Every player with this version can see and join your game.", amberDim);
     ImGui::Dummy(ImVec2(0, 10 * s));
     if (mcButton("HOST GAME", -1.f, false, true)) {

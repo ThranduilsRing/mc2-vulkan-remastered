@@ -14,8 +14,8 @@
 #include <vector>
 
 namespace mc2::net {
-// The address of the service: https://host[/prefix]. Empty until the service exists (the internet list stays hidden).
-inline constexpr const char* lobbyServiceUrl = "";
+// The address of the service: https://host[/prefix]. MC2_MP_SERVICE overrides it for tests; an empty value there hides the internet part.
+inline constexpr const char* lobbyServiceUrl = "https://mc2-lobby.mc2remastered.workers.dev";
 inline constexpr std::size_t lobbyMaxAnswerBytes = 32 * 1024;
 
 struct LobbyGame { std::string id, name, mission, title, build, mods; std::int64_t age = 0; };
