@@ -17,3 +17,4 @@ target_include_directories(gui PRIVATE
     ${THIRDPARTY_INCLUDE_DIRS}
 )
 target_link_libraries(gui PUBLIC mc2_gate)
+target_link_libraries(gui PRIVATE SDL3::SDL3)   # UiDefs.cpp reads the wheel through gos_input.h
