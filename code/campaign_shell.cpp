@@ -245,9 +245,13 @@ public:
 		if ( film_ ) film_->update();
 		if ( !pull_.key.empty() )
 		{
-			if ( gos_WindowUnfocused() ) { pull_ = {}; return; }
+			if ( gos_WindowUnfocused() || gos_GetKeyStatus( KEY_ESCAPE ) == KEY_PRESSED ) { pull_ = {}; return; }
+			if ( pull_.service )
+			{
+				if ( userInput->getMouseLeftButtonState() != MC2_MOUSE_DOWN ) releaseBar();
+				return;
+			}
 			if ( userInput->getMouseLeftButtonState() != MC2_MOUSE_DOWN ) pull_ = {};
-			else if ( gos_GetKeyStatus( KEY_ESCAPE ) == KEY_PRESSED ) { pull_ = {}; return; }
 			else { pullThumb(); return; }
 		}
 		if ( !drag_.from.empty() ) { follow(); return; }
@@ -304,11 +308,33 @@ private:
 			{
 				const std::string action = i->action;
 				const Rect r = at( i->x, i->y, i->w, i->h );
-				act( action );
+				activate( action, r );
 				if ( status == RUNNING ) holdArrow( action, r );
 				return;
 			}
 		}
+	}
+
+	void activate( const std::string& action, Rect r )
+	{
+		if ( !action.starts_with( "mend:" ) ) return act( action );
+		if ( selected_.mech && r.w > 0 && PlayerFrontEnd::activeModId() == "mc1_campaign" )
+		{
+			pull_ = { action.substr( 5 ), 0, r, true };
+			arrow_ = {};
+			if ( focus_ ) releaseBar( true );
+		}
+	}
+
+	void releaseBar( bool full = false )
+	{
+		const auto bar = std::exchange( pull_, {} );
+		const float amount = ( mouseX_ - bar.track.x ) / std::max( 1.f, bar.track.w - 1.f );
+		const int percent = full ? 100 : static_cast<int>( std::round( 100 * std::clamp( amount, 0.f, 1.f ) ) );
+		auto* ld = LogisticsData::instance;
+		const auto before = ld->getCBills();
+		if ( !ld->repair( *selected_.mech, bar.key, percent ) ) note_ = "You cannot pay for this repair.";
+		else { reselect(); note_ = "Repair: " + std::to_string( before - ld->getCBills() ) + " RP"; }
 	}
 
 	// Calls to( list, entry, its index, x, y ) for every entry in sight, the topmost list first, until one returns true.
@@ -1145,7 +1171,7 @@ private:
 					const bool arrow = it.action.starts_with( "up:" ) || it.action.starts_with( "down:" );
 					const std::string action = arrow ? it.action + "#" + std::to_string( i ) : it.action;   // the text of this entry
 					const Rect r = at( it.x + x, it.y + y, it.w, it.h );
-					act( action );
+					activate( action, r );
 					if ( arrow ) holdArrow( action, r );
 					return true;
 				}
@@ -1482,7 +1508,7 @@ private:
 	float mouseX_ = 0, mouseY_ = 0;
 	Row selected_;
 	struct Drag { std::string from, again, art; Row row; float x = 0, y = 0; bool moving = false; } drag_;
-	struct Pull { std::string key; float grab = 0; Rect track; } pull_;
+	struct Pull { std::string key; float grab = 0; Rect track; bool service = false; } pull_;
 	struct Arrow { std::string action; Rect at; float next = 0; } arrow_;   // the arrow button held by the mouse
 	std::optional<Rect> focus_;             // what the arrow keys stand on; a moved mouse takes over
 	float restX_ = 0, restY_ = 0;
@@ -1562,6 +1588,7 @@ std::unique_ptr<LogisticsScreen> open( std::string_view name, bool lost )
 	auto page = readWhole( name );
 	if ( !page ) return nullptr;
 	if ( name == "selection" && PlayerFrontEnd::activeModId() == "mw4_campaign" ) commandCenter( *page );
+	if ( ( name == "briefing" || name == "mechbay" ) && PlayerFrontEnd::activeModId() == "mc1_campaign" ) serviceBars( *page );
 	mc2::fmt::print_out( "[CAMPAIGN_SHELL] screen={} items={}\n", name, page->items.size() );
 	return std::make_unique<Screen>( std::string( name ), std::move( *page ), lost );
 }

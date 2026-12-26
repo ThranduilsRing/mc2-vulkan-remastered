@@ -317,6 +317,16 @@ inline std::string_view cardAction( std::string_view verb, bool mc1 )
 	return mc1 && verb == "refit" ? "repair" : verb;
 }
 
+// The condition bars on earlier MC1 cards have only their display binding.
+inline void serviceBars( Page& page )
+{
+	for ( Item& it : page.items )
+		if ( it.kind == Kind::Bar && it.action.empty() )
+			for ( const std::string system : { "armor", "internal", "engine" } )
+				if ( it.text == "{cond." + system + "}" || it.text == "{sel.cond." + system + "}" )
+					it.action = "mend:" + system;
+}
+
 // Earlier MW4 pages put a second button over each shortcut when no contract was taken.
 inline void commandCenter( Page& page )
 {

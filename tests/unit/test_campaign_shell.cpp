@@ -54,6 +54,15 @@ TEST_CASE( "campaign shell: MC1 cards service the selected unit in place" )
 	CHECK( cardAction( "repairall", true ) == "repairall" );
 	CHECK( cardAction( "fitpart", true ) == "fitpart" );
 	CHECK( cardAction( "refit", false ) == "refit" );
+	using namespace mc2::shell;
+	Page p;
+	p.items.push_back( Item{ .kind = Kind::Bar, .text = "{sel.cond.armor}" } );
+	p.items.push_back( Item{ .kind = Kind::Bar, .text = "{cond.engine}" } );
+	p.items.push_back( Item{ .kind = Kind::Bar, .text = "{cost}" } );
+	serviceBars( p );
+	CHECK( p.items[0].action == "mend:armor" );
+	CHECK( p.items[1].action == "mend:engine" );
+	CHECK( p.items[2].action.empty() );
 }
 
 TEST_CASE( "campaign shell: legacy command center shortcuts work with or without a contract" )
