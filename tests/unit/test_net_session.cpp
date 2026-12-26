@@ -926,6 +926,17 @@ TEST_CASE("net simulation bulk chunks stream without per-chunk acknowledgement")
     CHECK(client.readFiles() == files);
 }
 
+TEST_CASE("net clock-seeded RNG refuses both lobby roles before connecting and still permits solo") {
+    gate::ScopedOverride<"MC2_DETERMINISTIC_RNG"> off("0");
+    for (bool host : {true, false}) {
+        net::openLobby(host, "invalid", "mc2_01");
+        CHECK(net::lobbyState().error.starts_with("Multiplayer needs deterministic random numbers"));
+        net::closeLobby();
+    }
+    CHECK_NOTHROW(net::beginMission("mc2_01", 1));
+    net::endMission();
+}
+
 TEST_CASE("net simulation identity includes resolved simulation gates") {
     const auto original = net::simCodeHash();
     {

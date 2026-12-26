@@ -7,9 +7,9 @@
 #include "../../mclib/inifile.h"
 #include "../../mclib/gosfx/effectlibrary.hpp"
 #include "../../GameOS/gameos/gos_render.h"
-#include "Gates/gate.h"
 #include "Gates/gate_cold.h"
 #endif
+#include "Gates/gate.h"
 #include "../../mclib/vfs.h"
 #include <thread>
 #include <set>
@@ -40,6 +40,7 @@ extern bool useRealLOS;
 namespace mc2::net {
 namespace {
 bool enabled = false, hosting = false;
+constexpr const char* rngRequired = "Multiplayer needs deterministic random numbers. Remove MC2_DETERMINISTIC_RNG=0 and restart the game.";
 std::uint32_t rosterTargetCount = 0;
 // Everything this PC says about itself, for both ways of joining.
 Identity localIdentity(const save::Digest& code, std::string_view mission) {
@@ -625,6 +626,7 @@ void openLobby(bool host, std::string_view address, std::string_view mission) {
     lobby.mission = mission;
     try {
         if (enabled) throw std::runtime_error("MP mission already active");
+        if (!gate::get<"MC2_DETERMINISTIC_RNG">()) throw std::runtime_error(rngRequired);
         prepareLobbyDirectory();
         lobbyIdentity = localIdentity(executableHash(), "lobby");
         lobbyEntries = simEntries();
@@ -855,6 +857,8 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
     missionRunning = true;
     lastHashTick = 0; terminalWritten = endRowWritten = false; lastObjectiveRow.clear();
     if (!fromLobby) origin = MissionOrigin::CommandLine;
+    // Equal gate settings alone cannot make two wall-clock seeds agree.
+    if (!gate::get<"MC2_DETERMINISTIC_RNG">()) fail(rngRequired);
     // One overall rendezvous cap, including local cold loading and identity work.
     began = lastProgress = std::chrono::steady_clock::now();
     if (session && !fromLobby) fail("MP mission replacement is not supported");
