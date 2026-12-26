@@ -219,6 +219,7 @@ void MissionSelectionScreen::update()
 	if ( bMovie )
 		bMovie->update();
 
+	mc2::menufocus::setGroup( this, &operationScreen, hasDefsUiPage() && operationScreen.hasDefsUiPage() );
 	LogisticsScreen::update();
 	operationScreen.update();
 
@@ -322,6 +323,8 @@ void MissionSelectionScreen::begin()
 		pressedButton = -1;
 		for ( int i = 0; i < operationScreen.buttonCount; i++ )
 			operationScreen.buttons[i].showGUIWindow( 0 );
+		operationScreen.removeAllChildren( false );
+		operationScreen.clear();
 		return;
 	}
 	
@@ -446,6 +449,7 @@ void MissionSelectionScreen::begin()
 
 void MissionSelectionScreen::end()
 {
+	mc2::menufocus::setGroup( this, &operationScreen, false );
 	if ( bMovie )
 	{
 		bMovie->stop();
