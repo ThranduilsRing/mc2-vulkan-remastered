@@ -925,6 +925,16 @@ private:
 			if ( eq == arg.npos ) return;
 			const std::string_view name = arg.substr( 0, eq );
 			std::string now( arg.substr( eq + 1 ) );
+			if ( mc1 && name == "ask" && now == "sell" && ( !selected_.mech || selected_.mech->getForceGroup() ) )
+			{
+				note_ = "Select a reserve unit to sell.";
+				return;
+			}
+			if ( mc1 && name == "ask" && now == "buy" && !selected_.value.contains( "affordable" ) )
+			{
+				note_ = "Select a unit for sale.";
+				return;
+			}
 			const bool keep = name.starts_with( "keep." );   // stays with the campaign and its saves; the others with the page
 			const std::string before = value( keep ? std::string( name ) : "var." + std::string( name ), nullptr );
 			if ( verb == "init" && !before.empty() ) return;
@@ -944,6 +954,9 @@ private:
 			if ( auto next = readWhole( name ) )
 			{
 				page_ = std::move( *next );
+				if ( mc1 && name == "menu" )   // the old message line is behind QUIT
+					for ( Item& it : page_.items )
+						if ( it.text == "{note}" && it.y == 374 ) it.y = 400;
 				overlay_ = true;
 				pull_ = {};
 				arrow_ = {};
@@ -971,7 +984,12 @@ private:
 		else if ( verb == "delete" )
 		{
 			const std::string name = savedAs( selected_.value["file"] );
-			if ( vars_["ask"] != "delete" ) { if ( !name.empty() ) vars_["ask"] = "delete"; return; }
+			if ( vars_["ask"] != "delete" )
+			{
+				if ( !name.empty() ) vars_["ask"] = "delete";
+				else note_ = "Pick a saved game.";
+				return;
+			}
 			vars_["ask"].clear();
 			if ( !name.empty() ) mc2::platform::RemovePath( savePathOf( name ).c_str() );
 			selected_ = {};
