@@ -416,11 +416,12 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
         // The ground plate's authored normals do not face the sky: light it as the ground it lies on.
         outputNormalStuff = normalize(lerp(outputNormalStuff, renderToMc2(float3(0.0, 0.0, 1.0)), baseBlend));
         float3 N = normalize(mc2ToRender(outputNormalStuff));
+        bool gSeenBack = false;
         if (foliage && (tlBits & 128) != 0) {   // a leaf shows the side the viewer sees: face normal from the derivatives, turned to the viewer; the shading normal follows it (Cycles turns the normal the same way)
             float3 Ng = normalize(cross(gDWx, gDWy) + float3(1e-12));
             float3 Vw = uFrame.cameraWorldPos.xyz - vWorldPos;
             if (dot(Ng, Vw) < 0.0) Ng = -Ng;
-            if (dot(N, Ng) < 0.0) N = -N;
+            if (dot(N, Ng) < 0.0) { N = -N; gSeenBack = true; }
         }
         float3 Lauth = mul(oneSunAuthFromLive(), uEnv.sunDirLive.xyz);   // authored sun direction (one-sun rule)
         float3 L = Lauth / max(length(Lauth),1e-6);
@@ -465,7 +466,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
         if ((tlBits & 8192) != 0) {   // bit 8192: the sky is the mission ambient the ground and mechs use (hemisphere, no probe sun, no cold SH tint)
             float3 hemi = uEnv.hemiSky.rgb * uEnv.ambRelight.rgb * lerp(0.5, 1.0, clamp(0.5 + 0.5 * N.z, 0.0, 1.0)) * 3.14159265;
             ambient = foliage ? hemi * lerp(0.8, 1.0, clamp(0.5 + 0.5 * N.z, 0.0, 1.0)) : hemi * lerp(0.8, 1.0, baseBlend);   // bark in shade does not get the full sky
-            if (foliage && (tlBits & 128) != 0) ambient = uEnv.hemiSky.rgb * uEnv.ambRelight.rgb * 3.14159265 * clamp(0.5 + 0.5 * N.z, 0.0, 1.0);   // plain leaf (128): the open dome's cosine irradiance of the seen side, no 0.5 / 0.8 floors (a leaf facing the ground sees no sky)
+            if (foliage && (tlBits & 128) != 0) ambient = uEnv.hemiSky.rgb * uEnv.ambRelight.rgb * 3.14159265 * (((tlBits & 8388608) != 0) ? 1.0 : clamp(0.5 + 0.5 * N.z, 0.0, 1.0));   // plain leaf (128; baked 8388608: the baked openness already holds the facing): the open dome's cosine irradiance of the seen side, no 0.5 / 0.8 floors (a leaf facing the ground sees no sky)
         }
         // Crown normals describe the canopy volume: keep the terrain sun's side.
         // Backlit leaves receive transmission and sky fill below.
@@ -533,7 +534,11 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
                 if ((tlBits & 262144) != 0) gTreeShadowBias = 0.0;
             }
             float vis = (tlBits & 8) != 0 ? 1.0 : treeVisibility(N);   // bit 8 with 128: lab test, no shadow
-            irradiance = (max(ambient, float3(0)) / 3.14159265) * vTree.x + plainDirect * vis * (((tlBits & 8388608) != 0 && foliage) ? vTree.w : 1.0);   // 8388608: vTree.w = the baked own-crown sun share
+            float openSky = vTree.x;
+            float3 bakedBounce = float3(0.0);
+            if ((tlBits & 8388608) != 0 && foliage) { openSky = gSeenBack ? vTree.z : vTree.x; bakedBounce = float3(max(vTree.y - 1.0, 0.0)); }   // baked: openness of the seen side; vTree.y - 1 = bounced light inside the crown + from the ground
+            vTree.x = openSky;
+            irradiance = (max(ambient, float3(0)) / 3.14159265) * vTree.x + bakedBounce + plainDirect * vis * (((tlBits & 8388608) != 0 && foliage) ? vTree.w : 1.0);   // 8388608: vTree.w = the baked own-crown sun share
             if ((tlBits & 32) != 0) {   // bit 32 (with 128): light bounced once between the leaves: what an enclosed leaf sees is other leaves, each lit like the crown surface on average (half the sky, a quarter of the sun: a sphere's mean) and returning the leaf colour
                 float enclosed = (1.0 - saturate(vTree.x / 0.5)) * (1.0 - baseBlend);
                 float bSunShare = foliage ? vis * (((tlBits & 8388608) != 0) ? vTree.w : 1.0) : 1.0;   // leaf: the leaves it sees are lit by the sun only as far as this leaf is (same crown shadow) and by the sky only as far as it is open
