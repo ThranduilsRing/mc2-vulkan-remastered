@@ -1,3 +1,5 @@
+#include "imgui.h"
+#include "imgui_internal.h"   // SetWindowHitTestHole (before the engine headers: they define Min / Max macros)
 #include <memory>
 #include "Gates/preferences_legacy.h"
 #define OPTIONSAREA_CPP
@@ -21,7 +23,6 @@ OptionsArea.cpp			: Implementation of the OptionsArea component.
 #include "../GuiRuntime/PlayerFrontEnd.h"
 #include "../GuiRuntime/AutoQuality.h"
 #include "../GuiRuntime/GraphicsPanelLayout.h"
-#include "imgui_internal.h"   // SetWindowHitTestHole
 #include "../GameOS/gameos/gos_display_pick.h"   // the display names (Monitor picker)
 #include "../GameOS/gameos/gos_gamepad.h"   // LB / RB change the tab
 #include "Gates/gamepad_bindings.h"
