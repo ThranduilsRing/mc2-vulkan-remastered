@@ -1,5 +1,6 @@
 // Team: teamLineOfSight and the Team::lineOfSight overloads (the cell-walk and the world-position entry).
 // Declared in the class headers; shared names in team_internal.h.
+#include "Gates/match_settings.h"
 #include <algorithm>
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include "team_internal.h"
@@ -51,7 +52,7 @@ static LosElevationState losElevationState()
 	state.textureSet = tcm;
 	state.colorMap = tcm->cpuColorMap;
 	state.dispAlpha = tcm->cpuDispAlpha;
-	if (!s_retireCpuPhong || (state.displacePositive && tcm->cpuColorMap && tcm->cpuDispAlpha))
+	if (!mc2::options::retireCpuPhong(s_retireCpuPhong) || (state.displacePositive && tcm->cpuColorMap && tcm->cpuDispAlpha))
 		state.fn = &legacyTerrainElevation;
 	return state;
 }
@@ -122,7 +123,7 @@ static LosSnapshotKey losSnapshotKey()
 		key.topLeftVertexY = tl.y;
 	}
 	key.elevation = losElevationState();
-	key.useRealLOS = useRealLOS;
+	key.useRealLOS = mc2::options::realLos(useRealLOS);
 	key.worldUnitsPerMeter = worldUnitsPerMeter;
 	key.maxTreeLOSCellBlock = MaxTreeLOSCellBlock;
 	return key;
@@ -155,7 +156,7 @@ static mc2::los::Snapshot captureLosSnapshot()
 	s.topLeftVertexX = tl.x;
 	s.topLeftVertexY = tl.y;
 	s.cells = mc2::los::Snapshot::CellGrid(&GameMap->map[0].data, GameMap->height, GameMap->width);
-	s.useRealLOS = useRealLOS;
+	s.useRealLOS = mc2::options::realLos(useRealLOS);
 	s.maxTeams = MAX_TEAMS;
 	s.worldUnitsPerMeter = worldUnitsPerMeter;
 	s.smallEps = Stuff::SMALL;

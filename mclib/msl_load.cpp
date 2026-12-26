@@ -931,7 +931,7 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 	
 				//-------------------------------------------------------------------
 				// Is this a forbidden helper object?
-				if ((strstr(chkWord,"handle") == nullptr) && (strstr(chkWord,"World") == nullptr))
+				if ((strstr(chkWord,"handle_") == nullptr) && (strstr(chkWord,"World") == nullptr))
 				{
 					long parseResult = listOfTypeShapes[startIndex]->MakeFromHelper(reinterpret_cast<unsigned char *>(aseData),fileName);
 					if (parseResult != 0)
@@ -963,7 +963,7 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 	
 				//-------------------------------------------------------------------
 				// Is this a forbidden helper object?
-				if ((strstr(chkWord,"handle") == nullptr) && (strstr(chkWord,"World") == nullptr))
+				if ((strstr(chkWord,"handle_") == nullptr) && (strstr(chkWord,"World") == nullptr))
 				{
 					//-------------------------------------------------------------------
 					long parseResult = listOfTypeShapes[startIndex]->MakeFromHelper(reinterpret_cast<unsigned char *>(aseScan),fileName);

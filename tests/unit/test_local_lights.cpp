@@ -332,11 +332,19 @@ TEST_CASE("OWNERFB-24: street lamp props are recognized by name, nothing else") 
     CHECK_FALSE(mc2_stock_lamp::is_street_lamp("street"));
 }
 
-TEST_CASE("OWNERFB-24: the street lamp override applies to stock definitions only") {
-    CHECK(mc2_stock_lamp::street_lamp_override("streetlight", false));
-    CHECK(mc2_stock_lamp::street_lamp_override("streetlight3", false));
-    // A mod-owned streetlight (authored blue light, custom radius, zero intensity, or no light) stays as authored.
-    CHECK_FALSE(mc2_stock_lamp::street_lamp_override("streetlight", true));
-    CHECK_FALSE(mc2_stock_lamp::street_lamp_override("streetlight_blue", true));
-    CHECK_FALSE(mc2_stock_lamp::street_lamp_override("runwaylight", false));
+TEST_CASE("OWNERFB-24: the street lamp override applies to verified stock definitions only") {
+    CHECK(mc2_stock_lamp::street_lamp_override("streetlight", false, true));
+    CHECK(mc2_stock_lamp::street_lamp_override("streetlight3", false, true));
+    // A mod-owned or loose-edited streetlight (authored blue light, custom radius, zero intensity, or no light) stays as authored.
+    CHECK_FALSE(mc2_stock_lamp::street_lamp_override("streetlight", true, false));
+    CHECK_FALSE(mc2_stock_lamp::street_lamp_override("streetlight", false, false));
+    CHECK_FALSE(mc2_stock_lamp::street_lamp_override("streetlight_blue", true, true));
+    CHECK_FALSE(mc2_stock_lamp::street_lamp_override("runwaylight", false, true));
+    CHECK(mc2_stock_lamp::definition("streetlight3", mc2_stock_lamp::kStockStreetlight3, false));
+    CHECK(mc2_stock_lamp::definition("Data/TGL/StreetLight3.INI", mc2_stock_lamp::kStockStreetlight3, false));
+    CHECK_FALSE(mc2_stock_lamp::definition("streetlight3", mc2_stock_lamp::kStockStreetlight3, true));
+    std::string changed(mc2_stock_lamp::kStockStreetlight3);
+    changed[0] = 'X';
+    CHECK_FALSE(mc2_stock_lamp::definition("streetlight3", changed, false));
+    CHECK(mc2_stock_lamp::kStockStreetlight3.size() == 194);   // the byte length of the shipped data/tgl/streetlight3.ini
 }

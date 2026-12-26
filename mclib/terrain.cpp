@@ -374,8 +374,8 @@ long Terrain::init (PacketFile* pakFile, int whichPacket, unsigned long visibleV
 		// Chunk terrain supports partial-edge blocks.
 	}
 	
-	init( realVerticesMapSide, pakFile, visibleVertices, percent, percentRange );	
-	
+	init( realVerticesMapSide, pakFile, visibleVertices, percent, percentRange );
+
 	return(NO_ERR);
 }
 

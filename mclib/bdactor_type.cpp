@@ -657,7 +657,7 @@ void BldgAppearanceType::init (mc2::czstring fileName)
 
 	// OWNERFB-24: stock street lamps get a real lamp light even when the definition authors none (streetlight3).
 	// Mod-owned definitions keep their authored light (colour, radius, intensity, or none).
-	streetLamp = mc2_stock_lamp::street_lamp_override(fileName, modOwnedDefinition) && !isForestClump;
+	streetLamp = mc2_stock_lamp::street_lamp_override(fileName, modOwnedDefinition, stockTerrainLamp) && !isForestClump;
 	if (streetLamp && terrainLightRGB == 0xffffffff)
 	{
 		terrainLightRGB = 0xffffe0a8;

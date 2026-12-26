@@ -136,10 +136,34 @@ long GlobalMap::init (PacketFilePtr packetFile, long whichPacket, bool restoreSa
 		}
 	}
 
+	auto setupLoadedAreas = [&](bool savedCosts) {
+		numOffMapAreas = 0;
+		for (int i = 0; i < numAreas; i++)
+			if (areas[i].offMap) {
+				if (numOffMapAreas < MAX_OFFMAP_AREAS)
+					offMapAreas[numOffMapAreas++] = i;
+				closeArea(i);
+			}
+			else if (!savedCosts)
+				openArea(i);
+		pathExistsTable = mc2::globalmap::ownZeroed(pathExistsStore, static_cast<size_t>(numAreas) * (static_cast<size_t>(numAreas) / 4 + 1));
+		clearPathExistsTable();
+	};
+
 	if (badVersion) {
-		// Bad version map, so return number of packets but bail...
-		badLoad = true;
-		return(13 + numDoorInfos + (numDoors + NUM_DOOR_OFFSETS) * 2);
+		// Both versions refuse the old graph layout. A mission pak keeps its validated mission cells and rebuilds the
+		// missing graphs from them; a save is still refused through badLoad.
+		const long layoutPackets = 13 + numDoorInfos + (numDoors + NUM_DOOR_OFFSETS) * 2;
+		if (restoreSavedCosts || !GameMap || GameMap->width <= 0 || GameMap->height <= 0 ||
+			(GameMap->width % SECTOR_DIM) != 0 || (GameMap->height % SECTOR_DIM) != 0) {
+			badLoad = true;
+			return layoutPackets;
+		}
+		MC2_LOG(Io, Warn, "move: global move map at packet {} has an old version; rebuilding it from the mission cells", startPacket);
+		badLoad = false;
+		build(nullptr);
+		setupLoadedAreas(false);
+		return layoutPackets;
 	}
 
 	// MCO wide-schema detection.
@@ -564,17 +588,7 @@ long GlobalMap::init (PacketFilePtr packetFile, long whichPacket, bool restoreSa
 		return(whichPacket - startPacket);
 	}
 
-	numOffMapAreas = 0;
-	for (int i = 0; i < numAreas; i++)
-		if (areas[i].offMap) {
-			if (numOffMapAreas < MAX_OFFMAP_AREAS)
-				offMapAreas[numOffMapAreas++] = i;
-			closeArea(i);
-		}
-		else if (!restoreSavedCosts)
-			openArea(i);
-	pathExistsTable = mc2::globalmap::ownZeroed(pathExistsStore, static_cast<size_t>(numAreas) * (static_cast<size_t>(numAreas) / 4 + 1));
-	clearPathExistsTable();
+	setupLoadedAreas(restoreSavedCosts);
 
 	if (logEnabled && !blank) {
 		char s[256];

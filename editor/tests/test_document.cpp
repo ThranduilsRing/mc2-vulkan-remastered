@@ -33,7 +33,8 @@ TEST_CASE("revert restores earlier moves on failure and removes the sidecars on 
     const auto failedRemove = MissionDocument::revertOverride(fit);
     const auto backup = fs::path(fit.string() + ".revert-backup");
     REQUIRE_FALSE(failedRemove);
-    CHECK(failedRemove.error().field == "revert_cleanup" && failedRemove.error().reason.find(backup.filename().string()) != std::string::npos);
+    CHECK(failedRemove.error().field == "revert_cleanup");
+    CHECK(failedRemove.error().reason.find(backup.filename().string()) != std::string::npos);
     CHECK(fs::exists(backup));
     for (const auto& path : {pak, ai, specials}) CHECK_FALSE(fs::exists(path.string() + ".revert-backup"));
     fs::permissions(backup, fs::perms::owner_write, fs::perm_options::add);
@@ -288,6 +289,126 @@ TEST_CASE("document/Q3 lossless syntax, history and publication")
     CHECK(q3DocumentTests() == 0);
 }
 
+TEST_CASE("document/a mission cannot replace or revert another mission's FIT")
+{
+    namespace fs = std::filesystem;
+    auto doc = MissionDocument::decode(fixtureFit(), fixturePak(), "packed", {});
+    REQUIRE(doc);
+    const auto dir = fs::temp_directory_path() / ("mc2-sidecars-" +
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    doc->importBrainSidecars({std::string("ai\r\n"), std::string{}});
+    CHECK_FALSE(doc->modified());
+    REQUIRE(doc->save(dir / "base", {}, true));
+    auto copy = MissionDocument::read(dir / "base.fit", dir / "base.pak", {});
+    REQUIRE(copy);
+    CHECK(copy->brainSidecars() == doc->brainSidecars());
+    auto mounted = MissionDocument::read(dir / "base.fit", dir / "base.pak", {}, {}, false);
+    REQUIRE(mounted);
+    CHECK(mounted->brainSidecars() == BrainSidecars{});
+    CHECK_FALSE(readBrainSidecar(dir).has_value());
+    doc->importBrainSidecars({});
+    CHECK_FALSE(doc->save(dir / "base", {}, true));
+    for (const std::string suffix : {"_ai", "_specials"}) {
+        CHECK_FALSE(doc->save(dir / ("base" + suffix), {}));
+        CHECK_FALSE(MissionDocument::revertOverride(dir / ("base" + suffix + ".fit")));
+        const auto name = "ridge" + suffix;
+        REQUIRE(doc->save(dir / name, {}, true));
+        CHECK_FALSE(doc->save(dir / "ridge", {}));
+        CHECK_FALSE(MissionDocument::revertOverride(dir / "ridge.fit"));
+        CHECK(MissionDocument::read(dir / (name + ".fit"), dir / (name + ".pak"), {}).has_value());
+        REQUIRE(MissionDocument::revertOverride(dir / (name + ".fit")));
+    }
+    CHECK(fs::file_size(dir / "base_ai.fit") == 4);
+    CHECK(fs::file_size(dir / "base_specials.fit") == 0);
+    fs::remove_all(dir);
+}
+
+TEST_CASE("document/a save keeps a companion file it did not load")
+{
+    namespace fs = std::filesystem;
+    auto doc = MissionDocument::decode(fixtureFit(), fixturePak(), "keep", {});
+    REQUIRE(doc);
+    const auto dir = fs::temp_directory_path() / ("mc2-keep-" +
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    REQUIRE(doc->save(dir / "x", {}));
+    std::ofstream(dir / "x_ai.fit", std::ios::binary) << "mine";
+    REQUIRE(doc->save(dir / "x", {}));
+    CHECK(fs::file_size(dir / "x_ai.fit") == 4);
+    fs::remove_all(dir);
+}
+
+TEST_CASE("document/a save to another mission refuses a companion file it does not hold")
+{
+    namespace fs = std::filesystem;
+    auto doc = MissionDocument::decode(fixtureFit(), fixturePak(), "a", {});
+    REQUIRE(doc);
+    const auto dir = fs::temp_directory_path() / ("mc2-other-" +
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    REQUIRE(doc->save(dir / "a", {}));
+    std::ofstream(dir / "b_ai.fit", std::ios::binary) << "mine";
+    CHECK_FALSE(doc->save(dir / "b", {}));
+    CHECK(fs::file_size(dir / "b_ai.fit") == 4);
+    fs::remove_all(dir);
+}
+
+TEST_CASE("document/a save to the same mission by another spelling of its path keeps its companion file")
+{
+    namespace fs = std::filesystem;
+    auto doc = MissionDocument::decode(fixtureFit(), fixturePak(), "spell", {});
+    REQUIRE(doc);
+    const fs::path relative = "scratch/spelling/m";
+    fs::create_directories(relative.parent_path());
+    REQUIRE(doc->save(fs::absolute(relative), {}));
+    auto read = MissionDocument::read(fs::path(relative).concat(".fit"), fs::path(relative).concat(".pak"), {});
+    REQUIRE(read);
+    std::ofstream(fs::path(relative).concat("_ai.fit"), std::ios::binary) << "mine";
+    CHECK(read->save(fs::absolute(relative), {}));
+    CHECK(fs::file_size(fs::path(relative).concat("_ai.fit")) == 4);
+    auto packed = MissionDocument::decode(fixtureFit(), fixturePak(), "spell", {});
+    REQUIRE(packed);
+    CHECK_FALSE(packed->save(fs::absolute(relative), {}));
+    packed->setMissionPath(fs::absolute(relative).concat(".fit").string());
+    CHECK(packed->save(fs::absolute(relative), {}));
+    CHECK(fs::file_size(fs::path(relative).concat("_ai.fit")) == 4);
+    fs::remove_all(relative.parent_path());
+}
+
+TEST_CASE("document/controller links move with the packet through undo and redo")
+{
+    auto doc = MissionDocument::decode(fixtureFit(), fixturePak(), "links", {});
+    REQUIRE(doc);
+    CommandHistory history(*doc);
+    const auto controller = history.insertBuilding({.objectNumber = 1});
+    REQUIRE(controller);
+    const auto turret = history.insertBuilding({.objectNumber = 2, .transform = {{-64, 0, 0}}, .parentCell = 0x30003});
+    const auto gate = history.insertBuilding({.objectNumber = 3, .transform = {{0, -64, 0}}, .parentCell = 0x30003});
+    REQUIRE(turret);
+    REQUIRE(gate);
+    CHECK_FALSE(history.erase(*controller));
+    CHECK_FALSE(history.transform(*controller, {{-64, 0, 0}}));
+    CHECK_FALSE(history.transform(*controller, {{-128, 128, 0}}));
+    REQUIRE(history.transform(*controller, {{48, 48, 0}}));
+    const std::array<std::uint32_t, 2> before{3, 3}, after{1, 4};
+    CHECK(doc->parentCell(*turret) == after);
+    REQUIRE(history.undo());
+    CHECK(doc->parentCell(*turret) == before);
+    CHECK(doc->parentCell(*gate) == before);
+    REQUIRE(history.redo());
+    CHECK(doc->parentCell(*gate) == after);
+    CHECK_FALSE(history.erase(*controller));
+    auto reopened = MissionDocument::decode(doc->fitBytes(), {doc->pakBytes().begin(), doc->pakBytes().end()}, "links", {});
+    REQUIRE(reopened);
+    CHECK(reopened->parentCell(*turret) == after);
+    CHECK(reopened->parentCell(*gate) == after);
+    CommandHistory edits(*reopened);
+    REQUIRE(edits.setTeam(*controller, 2));
+    CHECK_FALSE(reopened->needsMapRebuild());
+    REQUIRE(edits.transform(*controller, {{0, 0, 0}}));
+    CHECK(reopened->needsMapRebuild());
+    REQUIRE(edits.undo());
+    CHECK_FALSE(reopened->needsMapRebuild());
+}
+
 TEST_CASE("document/in-game terrain brush save and undo")
 {
     auto document = MissionDocument::decode(fixtureFit(), fixturePak(), "terrain", {});
@@ -301,10 +422,13 @@ TEST_CASE("document/in-game terrain brush save and undo")
     put(16, 0xffff0123);
     put(24, 4);
     REQUIRE(history.setTerrain(edited));
+    CHECK(document->needsMapRebuild());
     CHECK(document->modified());
     REQUIRE(history.undo());
+    CHECK_FALSE(document->needsMapRebuild());
     CHECK_FALSE(document->modified());
     REQUIRE(history.redo());
+    CHECK(document->needsMapRebuild());
     const auto path = std::filesystem::absolute("scratch/terrain-brush");
     std::filesystem::create_directories(path.parent_path());
     REQUIRE(document->save(path, {}));

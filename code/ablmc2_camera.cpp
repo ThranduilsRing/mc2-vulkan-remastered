@@ -2,6 +2,8 @@
 // Declared in ablmc2_internal.h; registered, in order, by initABL in ablmc2.cpp.
 #include "ablmc2_internal.h"
 #include "net/runtime.h"
+#include "net/script_view.h"
+#include "Gates/match_settings.h"
 #include "../mclib/script_music.h"
 #include "abl_script_events.h"
 #include "../GameOS/gameos/utils/mc2log.h"
@@ -267,7 +269,9 @@ void execGetCameraPosition (void) {
 	float camPos[3] = {};
 
 	glm::vec3 result(0.0,0.0,0.0);
-	if (eye)
+	if (mc2::net::active()) {
+		result = mc2::net::scriptCamera.position.value;
+	} else if (eye)
 		result = eye->getPosition();
 
 	camPos[0] = result.x;
@@ -290,6 +294,7 @@ void execSetCameraPosition(void) {
 	result.y = camPos[1];
 	result.z = camPos[2];
 	
+	if (mc2::net::active()) mc2::net::scriptCamera.position.set(result);
  	if (eye)
 		eyeDefer([=] { if (eye) eye->setScriptedPosition(result); });
 }
@@ -310,6 +315,7 @@ void execSetCameraGoalPosition (void) {
 	result.y = camPos[1];
 	result.z = camPos[2];
 	
+	if (mc2::net::active()) mc2::net::scriptCamera.position.moveTo(result, time);
  	if (eye) {
 		eyeDefer([=] { if (eye) { eye->setGoalPosition(result); eye->setGoalPosTime(time); } });
 	}
@@ -327,7 +333,9 @@ void execGetCameraGoalPosition (void) {
 
 	glm::vec3 result(0.0,0.0,0.0);
 
-	if (eye)
+	if (mc2::net::active()) {
+		result = mc2::net::scriptCamera.position.goal;
+	} else if (eye)
 		result = eye->getGoalPosition();
 
 	camPos[0] = result.x;
@@ -347,7 +355,10 @@ void execGetCameraRotation (void) {
 	float camRot[3] = {};
 
 	glm::vec3 result(0.0,0.0,0.0);
-	if (eye)
+	if (mc2::net::active()) {
+		result = mc2::net::scriptCamera.rotation.value;
+		result.z = 0;
+	} else if (eye)
 		result = eye->getRotation();
 
 	camRot[0] = result.x;
@@ -371,6 +382,7 @@ void execSetCameraRotation (void) {
 	result.y = camRot[1];
 	result.z = camRot[2];
  	
+	if (mc2::net::active()) mc2::net::scriptCamera.rotation.set(result);
 	if (eye)
 		eyeDefer([=] { if (eye) eye->setScriptedRotation(result); });
 }
@@ -391,6 +403,7 @@ void execSetCameraGoalRotation (void) {
 	result.y = camRot[1];
 	result.z = camRot[2];
 	
+	if (mc2::net::active()) mc2::net::scriptCamera.rotation.moveTo(result, time);
  	if (eye) {
 		eyeDefer([=] { if (eye) { eye->setGoalRotation(result); eye->setGoalRotTime(time); } });
 	}
@@ -408,7 +421,9 @@ void execGetCameraGoalRotation (void) {
 
 	glm::vec3 result(0.0,0.0,0.0);
 
-	if (eye)
+	if (mc2::net::active()) {
+		result = mc2::net::scriptCamera.rotation.goal;
+	} else if (eye)
 		result = eye->getGoalRotation();
 
 	camRot[0] = result.x;
@@ -426,7 +441,9 @@ void execGetCameraZoom (void) {
 
 	float result = 0.0;
    
- 	if (eye)
+	if (mc2::net::active()) {
+		result = mc2::net::scriptCamera.zoom.value;
+	} else if (eye)
 		result = eye->getFieldOfView();
    
 	ABLi_pushReal(result);	
@@ -441,6 +458,7 @@ void execSetCameraZoom (void) {
 
 	float camFOV = ABLi_popReal();
 
+	if (mc2::net::active()) mc2::net::scriptCamera.zoom.set(camFOV);
  	if (eye)
 		eyeDefer([=] { if (eye) eye->setFieldOfView(camFOV); });
 }
@@ -453,7 +471,9 @@ void execGetCameraGoalZoom (void) {
 	//		RETURN: NONE
 
 	float result = 0.0;
- 	if (eye)
+	if (mc2::net::active()) {
+		result = mc2::net::scriptCamera.zoom.goal;
+	} else if (eye)
 		result = eye->getFieldOfViewGoal();
 
 	ABLi_pushReal(result);	
@@ -469,6 +489,7 @@ void execSetCameraGoalZoom (void) {
 	float camFOV = ABLi_popReal();
 	float time = ABLi_popReal();
 
+	if (mc2::net::active()) mc2::net::scriptCamera.zoom.moveTo(camFOV, time);
  	if (eye)
 		eyeDefer([=] { if (eye) eye->setFieldOfViewGoal(camFOV, time); });
 }
@@ -492,6 +513,7 @@ void execSetCameraVelocity (void) {
 	result.y = camVel[1];
 	result.z = camVel[2];
 	
+	if (mc2::net::active()) mc2::net::scriptCamera.velocity.set(result);
  	if (eye)
 		eyeDefer([=] { if (eye) eye->setVelocity(result); });
 }
@@ -508,7 +530,9 @@ void execGetCameraVelocity (void) {
 
 	glm::vec3 result(0.0,0.0,0.0);
 
-	if (eye)
+	if (mc2::net::active()) {
+		result = mc2::net::scriptCamera.velocity.value;
+	} else if (eye)
 		result = eye->getVelocity();
 
 	camVel[0] = result.x;
@@ -538,6 +562,7 @@ void execSetCameraGoalVelocity (void) {
 	result.y = camVel[1];
 	result.z = camVel[2];
 	
+	if (mc2::net::active()) mc2::net::scriptCamera.velocity.moveTo(result, time);
  	if (eye) {
 		eyeDefer([=] { if (eye) { eye->setGoalVelocity(result); eye->setGoalVelTime(time); } });
 	}
@@ -556,7 +581,9 @@ void execGetCameraGoalVelocity (void) {
 
 	glm::vec3 result(0.0,0.0,0.0);
 
-	if (eye)
+	if (mc2::net::active()) {
+		result = mc2::net::scriptCamera.velocity.goal;
+	} else if (eye)
 		result = eye->getGoalVelocity();
 
 	camVel[0] = result.x;
@@ -574,6 +601,7 @@ void execSetCameraLookObject (void) {
 
 	long objectId = ABLi_popInteger();
 
+	if (mc2::net::active()) mc2::net::scriptCamera.target = objectId;
  	if (eye)
 		eyeDefer([=] { if (eye) eye->setCameraTargetId(objectId); });
 }
@@ -586,7 +614,9 @@ void execGetCameraLookObject (void) {
 	//		RETURN: Integer
 
 	long result = 0;
-  	if (eye)
+	if (mc2::net::active()) {
+		result = mc2::net::scriptCamera.target;
+	} else if (eye)
 		result = eye->getCameraTargetId();
 
 	ABLi_pushInteger(result);
@@ -613,6 +643,14 @@ void execAnimationCallout (void)
 	float timeToScroll = ABLi_popReal();
 	long numFlashes = ABLi_popInteger();
 	
+	if (mc2::net::active()) {
+		const bool started = mc2::net::scriptCallout.start(timeToScroll, numFlashes,
+			buttonId == MissionInterfaceManager::FLASH_JUMPERS);
+		if (started && mission && mission->missionInterface)
+			mission->missionInterface->startAnimation(buttonId,isButton,isPressed,timeToScroll,numFlashes);
+		ABLi_pushBoolean(started);
+		return;
+	}
 	bool result = mission->missionInterface->startAnimation(buttonId,isButton,isPressed,timeToScroll,numFlashes);
 	
 	ABLi_pushBoolean(result);
@@ -641,7 +679,9 @@ void execGUIIsAOEStyle (void)
 	//Takes NOTHING
 	// Returns state of GUI.
 	
-	ABLi_pushBoolean(mission->missionInterface->isAOEStyle());
+	// Only the script branch is shared. Input dispatch keeps the local profile.
+	const auto& rules = mc2::options::matchSettings;
+	ABLi_pushBoolean(rules ? rules->aoeStyle : mission->missionInterface->isAOEStyle());
 }
 
 void execSetInvulnerable (void) 
@@ -727,7 +767,9 @@ void execInCallout (void)
 	//takes NOTHING
 	// Returns a bool.  True if we are currently animating the mouse to the button area OR no logistics, false if not animating
 
-	if (mission && mission->missionInterface)
+	if (mc2::net::active())
+		ABLi_pushBoolean(mc2::net::scriptCallout.running);
+	else if (mission && mission->missionInterface)
 	{
 		ABLi_pushBoolean(mission->missionInterface->isInCalloutAnimation());
 	}

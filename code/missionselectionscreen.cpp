@@ -428,16 +428,6 @@ void MissionSelectionScreen::begin()
 			operationScreen.buttons[i].setID( MSG_FIRST_MISSION + i );
 			operationScreen.buttons[i].setPressFX( LOG_SELECT );
 			bool selectable = LogisticsData::instance->getMissionAvailable( missionNames[i] );
-			const std::string purchaseFile = LogisticsData::instance->getMissionPurchaseFile( missionNames[i] );
-			if ( selectable && !purchaseFile.empty() )
-			{
-				FitIniFile purchase;
-				if ( NO_ERR != purchase.open( purchaseFile.c_str() ) )
-				{
-					MC2_LOG(Io, Error, "campaign: mission {} names purchase file {} which cannot be opened; the mission is refused", missionNames[i], purchaseFile);
-					selectable = false;
-				}
-			}
 			if ( !selectable )
 				operationScreen.buttons[i].disable( true );
 			else
@@ -585,10 +575,7 @@ bool MissionSelectionScreen::setMission( int whichOne )
 			operationScreen.buttons[whichOne].press( false );
 		if ( pressedButton >= 0 && pressedButton < operationScreen.buttonCount )
 			operationScreen.buttons[pressedButton].press( true );
-		const std::string purchaseFile = LogisticsData::instance->getMissionPurchaseFile( missionName );
-		const std::string message = purchaseFile.empty()
-			? std::format( "Couldn't open mission {}", mc2::fmt::safe( missionName ) )
-			: std::format( "Couldn't open {}", purchaseFile );
+		const std::string message = std::format( "Couldn't open mission {}", mc2::fmt::safe( missionName ) );
 		setDefsElementText( "game.mission_selection.runtime_text.current_mission_name", "" );
 		setDefsElementText( "game.mission_selection.runtime_text.current_mission_blurb", message.c_str() );
 		if ( operationScreen.textCount > 0 )

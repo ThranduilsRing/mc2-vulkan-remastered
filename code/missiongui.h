@@ -358,6 +358,7 @@ public:
 		bool requestPlayerSupport(int command, glm::vec3 position, MoverPtr salvage = nullptr);
 
 		//Tutorial Stuff goes here.
+		static constexpr int FLASH_JUMPERS = 31798;
 		bool startAnimation(long buttonId,bool isButton,bool isPressed,float timeToScroll,long numFlashes);
 		void setTutorialText(const char *text);
 

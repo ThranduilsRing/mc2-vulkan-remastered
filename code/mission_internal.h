@@ -194,6 +194,8 @@ extern float OptimalRangePoints[NUM_WEAPON_RANGE_TYPES];
 extern float OrderRanges[3];
 extern bool OptimalRangePointInRange[NUM_WEAPON_RANGE_TYPES][3];
 extern float globalMissionValues[MAX_GLOBAL_MISSION_VALUES];
+void beginMatchScriptValues();
+void restoreSoloScriptValues();
 extern glm::vec3 debugMechActorPosition[];
 extern float mechDebugAngle[];
 extern float torsoDebugAngle[];

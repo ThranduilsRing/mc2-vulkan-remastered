@@ -122,6 +122,17 @@ std::expected<PacketArchive, LoadError> decodePak(std::vector<std::byte> bytes)
     return archive;
 }
 
+bool MissionDocument::needsMapRebuild() const
+{
+    const auto& original = pak_.packets[1].decoded;
+    if (terrainPacket_ != pak_.packets[0].decoded || placements_.size() != original.size()) return true;
+    // Packet 1 team and parent changes leave footprints and map icons in place.
+    for (std::size_t p = 4; p < original.size(); p += 40)
+        if (!std::equal(original.begin() + p, original.begin() + p + 24, placements_.begin() + p) ||
+            !std::equal(original.begin() + p + 32, original.begin() + p + 40, placements_.begin() + p + 32)) return true;
+    return false;
+}
+
 std::expected<std::vector<std::byte>, LoadError> encodePlacements(
     const PacketArchive& source, std::span<const std::byte> placements, std::span<const std::byte> terrain)
 {

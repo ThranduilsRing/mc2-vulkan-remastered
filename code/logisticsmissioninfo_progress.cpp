@@ -62,6 +62,7 @@ long LogisticsMissionInfo::getCurrentMissions( const char** missions, int& numbe
 
 	MissionGroup* pGroup = &groups[currentStage];
 
+	const int maxOut = missions ? numberOfEm : 0;   // callers ask for the count first, with no array
 	int count = 0;
 	for ( const auto& info : pGroup->infos )
 		if ( !info->hidden )
@@ -74,7 +75,6 @@ long LogisticsMissionInfo::getCurrentMissions( const char** missions, int& numbe
 		return NEED_BIGGER_ARRAY;
 	}
 
-	int maxOut = numberOfEm;
 	int written = 0;
 	for ( const auto& info : pGroup->infos )
 		if ( !info->hidden && written < maxOut )
@@ -169,10 +169,7 @@ std::expected<void, long> LogisticsMissionInfo::setNextMission( mc2::czstring mi
 					{
 						FitIniFile purchaseFile;
 						if ( NO_ERR != purchaseFile.open( (*iter)->purchaseFileName.c_str() ) )
-						{
-							MC2_LOG(Io, Error, "campaign: mission {} names purchase file {} which cannot be opened; the mission is refused", (*iter)->fileName, (*iter)->purchaseFileName);
-							return std::unexpected(NO_PURCHASE_FILE);
-						}
+							MC2_LOG(Io, Error, "campaign: mission {} names purchase file {} which cannot be opened; playing with an empty shop", (*iter)->fileName, (*iter)->purchaseFileName);
 					}
 					if ( currentMission != -1 )
 					{

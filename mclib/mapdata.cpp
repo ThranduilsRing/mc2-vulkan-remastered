@@ -1,3 +1,4 @@
+#include "Gates/match_settings.h"
 #include "math/sim_math.h"
 //---------------------------------------------------------------------------
 //
@@ -534,9 +535,10 @@ void MapData::calcTransitions()
  			
 			//Insure Base Texture is zero.
 			pVertex1->textureData &= (pVertex1->textureData & 0xffff0000);
-			DWORD txmResult = Terrain::terrainTextures->setTexture(terrainType,overlayType);
+			long txmResult = Terrain::terrainTextures->setTexture(terrainType,overlayType);
 
-			pVertex1->textureData += txmResult;
+			if (txmResult >= 0)
+				pVertex1->textureData += static_cast<DWORD>(txmResult);
 
 			gosASSERT((pVertex1->textureData & 0x0000ffff) != 0xffff);
 
@@ -1209,9 +1211,10 @@ void MapData::setTerrain( long indexY, long indexX, int Type )
 			
 			//Insure Base Texture is zero.
 			pVertex1->textureData &= (pVertex1->textureData & 0xffff0000);
-			DWORD txmResult = Terrain::terrainTextures->setTexture(terrainType,overlayType);
+			long txmResult = Terrain::terrainTextures->setTexture(terrainType,overlayType);
 
-			pVertex1->textureData += txmResult;
+			if (txmResult >= 0)
+				pVertex1->textureData += static_cast<DWORD>(txmResult);
 		}
 	}
 
@@ -2230,7 +2233,7 @@ float MapData::terrainElevation (const glm::vec3 &position)
 		// --- Phong smoothing (legacy mirror of gos_terrain.tese:101-108) ---
 		// Retired by default -- see the CPU-PHONG-RETIRE-1 note above. The TES
 		// this mirrors has had no reachable draw since 75b8ebef.
-		if (!s_retireCpuPhong && phongAlpha > 0.0f) {
+		if (!mc2::options::retireCpuPhong(s_retireCpuPhong) && phongAlpha > 0.0f) {
 			// Phong projection: project interpolated pos onto tangent plane of each vertex
 			// proj_i = pos - dot(pos - v_i, n_i) * n_i
 			// We only need the Z component

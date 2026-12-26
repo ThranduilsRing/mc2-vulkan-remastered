@@ -15,6 +15,7 @@
 #include "../mclib/lighting_tod_json.h"
 #include "mission_catalog.h"
 #include "vfs.h"
+#include "fastfile.h"
 #include "pak_zip.h"
 #include "../editor/document/CommandHistory.h"
 #include "../editor/document/FileResolver.h"
@@ -71,9 +72,11 @@ bool sceneKeyboard = false;
 bool snapEyeToGround = false;	// the game camera eases Z up to the terrain over ~40 s; the editor opens already on the ground
 std::string status;
 mc2::missions::Mission saveMission;
+constexpr std::array<std::string_view, 4> missionExtensions{".fit", ".pak", "_ai.fit", "_specials.fit"};
 char saveAsName[80]{};
 
-bool hasEdits() { return document && (document->modified() || todEdited || !sunEdits.empty()); }
+bool saveUnverified = false;
+bool hasEdits() { return document && (document->modified() || saveUnverified || todEdited || !sunEdits.empty()); }
 // A release install keeps its stock data (the object catalog, text tables) only inside the mounted paks/*.mc2pak archives.
 // The portable resolver indexes loose files and FST archives, so without this it finds no catalog and no nav-marker object ids.
 // Mods stay with the resolver's own mod layers.
@@ -105,6 +108,34 @@ std::shared_ptr<const ExternalFiles> packFiles() {
 std::string missionKey(std::string_view name, std::string_view ext) {
     return mc2::vfs::key(std::string(missionPath) + std::string(name) + std::string(ext));
 }
+bool nameConflict(const std::string& name, bool createOnly) {
+    if (missionNameConflict(name, [](const std::string& file) {
+        return file == "mc2_editor_working.pak" || mc2::vfs::lookup(missionKey(file, "")).has_value();
+    })) return true;
+    if (createOnly)
+        for (const auto ext : missionExtensions)
+            if (mc2::vfs::lookup(missionKey(name, ext))) return true;
+    return false;
+}
+std::expected<std::string, LoadError> readCompanion(const mc2::vfs::Entry& source) {
+    if (source.pak) {
+        const auto* member = source.pak->find(source.member());
+        if (member && member->size <= fitByteLimit)
+            if (auto data = source.pak->read(*member)) return std::string(data->begin(), data->end());
+    } else if (source.provider == mc2::vfs::Provider::Fst) {
+        long handle = -1;
+        if (auto* archive = FastFileFind(source.key.c_str(), handle)) {
+            const auto size = archive->sizeFast(handle);
+            std::string data;
+            const bool valid = size >= 0 && static_cast<std::size_t>(size) <= fitByteLimit;
+            if (valid) data.resize(size);
+            const bool read = valid && (!size || archive->readFast(handle, data.data(), size) == size);
+            archive->closeFast(handle);
+            if (read) return data;
+        }
+    } else return readBrainSidecar(source.physicalPath);
+    return std::unexpected(LoadError{source.key, "sidecar_read_failed", 0});
+}
 bool isWindowsDeviceName(std::string_view name) {
     std::string stem(name.substr(0, name.find('.')));
     for (char& c : stem)
@@ -116,7 +147,18 @@ bool isWindowsDeviceName(std::string_view name) {
 std::filesystem::path savePath(const mc2::missions::Mission& target, std::string_view ext) {
     return mc2::missions::overridePath(std::filesystem::current_path(), target, ext);
 }
-bool save(const mc2::missions::Mission& target) {
+bool save(const mc2::missions::Mission& target, bool createOnly = false) {
+    if (nameConflict(target.name, createOnly)) {
+        status = "Save failed: name conflicts with another mission.";
+        return false;
+    }
+    for (const auto ext : missionExtensions) {
+        const auto source = mc2::vfs::lookup(missionKey(target.name, ext));
+        if (source && source->provider == mc2::vfs::Provider::Mod && source->mountName != target.modId) {
+            status = "Save failed: a different mod owns " + source->key + ". Use Save As.";
+            return false;
+        }
+    }
     std::optional<std::string> tod;
     if (todEdited) {
         tod = todDraft.data();
@@ -127,10 +169,28 @@ bool save(const mc2::missions::Mission& target) {
         }
     }
     const auto pak = savePath(target, ".pak");
-    if (auto saved = document->save(pak, {}); !saved) {
+    if (auto saved = document->save(pak, {}, createOnly); !saved) {
         status = "Save failed: " + saved.error().reason;
         return false;
     }
+    saveMission = target;
+    if (target.modId.empty()) mc2::vfs::invalidate();
+    else InitModSearchPaths("./mods/");
+    saveUnverified = false;
+    for (std::size_t i = 0; i < missionExtensions.size(); ++i) {
+        const auto ext = missionExtensions[i];
+        const auto winner = mc2::vfs::resolve(missionKey(target.name, ext));
+        if (i >= 2 && !document->brainSidecars()[i - 2]) continue;
+        const auto path = savePath(target, ext);
+        std::error_code ec;
+        std::fprintf(stderr, "[MISSION_SAVE v1] path=%s winner=%s\n", path.string().c_str(),
+            winner ? winner->mountName.c_str() : "missing");
+        if (!winner || winner->pak || !std::filesystem::equivalent(winner->physicalPath, path, ec)) {
+            status = "Files written, but the game cannot reopen " + path.string();
+            saveUnverified = true;
+        }
+    }
+    if (saveUnverified) return false;
     if ((tod || !sunEdits.empty()) && !visualTuning_saveLighting(visualTuning_getActiveMission(), sunEdits, tod)) {
         status = "Mission FIT and PAK saved. Could not write the lighting profile.";
         return false;
@@ -138,12 +198,8 @@ bool save(const mc2::missions::Mission& target) {
     lightingReload |= tod.has_value() || !sunEdits.empty();
     todEdited = false;
     sunEdits.clear();
-    saveMission = target;
-    mc2::vfs::invalidate();
-    const auto winner = mc2::vfs::lookup(missionKey(target.name, ".pak"));
     status = "Saved to " + pak.string();
-    std::fprintf(stderr, "[MISSION_SAVE v1] path=%s winner=%s\n", pak.string().c_str(),
-        winner ? mc2::vfs::providerName(winner->provider) : "missing");
+    if (document->needsMapRebuild()) status += ". The path grid and small map still show the old ground and placements.";
     return true;
 }
 // A Save here puts a loose copy over a shipped (pak or FST) mission of the campaign.
@@ -923,6 +979,8 @@ void bind() {
     revision = ~std::uint64_t{};
 }
 void load() {
+    mc2::vfs::invalidate();
+    saveUnverified = false;
     todEdited = false;
     sunEdits.clear();
     const auto& tod = visualTuning_timeOfDay();
@@ -933,8 +991,13 @@ void load() {
     saveMission.name = mc2::vfs::key(missionName);
     const auto fitSource = mc2::vfs::resolve(missionKey(missionName, ".fit"));
     const auto pakSource = mc2::vfs::resolve(missionKey(missionName, ".pak"));
-    if (pakSource && pakSource->provider == mc2::vfs::Provider::Mod)
-        saveMission.modId = pakSource->mountName;
+    const auto activeMod = mc2::gate::str<"MC2_ACTIVE_MOD">();
+    const auto useMod = [&](const auto& source) {
+        if (source && source->provider == mc2::vfs::Provider::Mod && source->mountName == activeMod)
+            saveMission.modId = activeMod;
+    };
+    useMod(fitSource);
+    useMod(pakSource);
     // File is the game's mounted VFS: loose files, active mod and FST all share precedence.
     auto bytes = [](std::string_view extension) {
         FullPathFileName path;
@@ -952,7 +1015,7 @@ void load() {
     placementEntry = nullptr;
     placementCatalog.reset(); placementPolicy.reset();
     auto resolver = FileResolver::mount({.base = std::filesystem::current_path(), .mods = "mods",
-        .activeMod = mc2::gate::str<"MC2_ACTIVE_MOD">(), .external = packFiles()});
+        .activeMod = activeMod, .external = packFiles()});
     if (resolver) {
         placementCatalog = ObjectCatalog::load(*resolver, {});
         if (auto policy = PlacementPolicy::load(*resolver)) placementPolicy = std::move(*policy);
@@ -961,7 +1024,7 @@ void load() {
     const bool loosePair = fitSource && pakSource && !fitSource->physicalPath.empty() &&
         !pakSource->physicalPath.empty() && !fitSource->pak && !pakSource->pak;
     auto loaded = loosePair
-        ? MissionDocument::read(fitSource->physicalPath, pakSource->physicalPath, {}, markers)
+        ? MissionDocument::read(fitSource->physicalPath, pakSource->physicalPath, {}, markers, false)
         : MissionDocument::decode(fit.empty() ? std::string{} :
             std::string(reinterpret_cast<const char*>(fit.data()), fit.size()), std::move(pak), missionName, {}, markers);
     if (!loaded && !loosePair) {
@@ -974,6 +1037,16 @@ void load() {
                     std::move(packets->bytes), missionName, {}, markers);
         }
     }
+    BrainSidecars sidecars;
+    for (std::size_t i = 0; loaded && i < sidecars.size(); ++i) {
+        const auto stem = saveMission.name + std::string(brainSuffixes[i]);
+        const auto source = mc2::vfs::resolve(missionKey(stem, ".fit"));
+        if (!source || mc2::vfs::resolve(missionKey(stem, ".pak"))) continue;
+        if (source->provider == mc2::vfs::Provider::Mod && source->mountName != saveMission.modId) continue;
+        auto data = readCompanion(*source);
+        if (!data) loaded = std::unexpected(LoadError{source->key, "Cannot read " + source->key, 0});
+        else sidecars[i] = std::move(*data);
+    }
     if (!loaded) {
         status = loaded.error().reason;
         std::fprintf(stderr, "Editor document failed: %s\n", status.c_str());
@@ -981,6 +1054,8 @@ void load() {
             placementCatalog ? placementCatalog->entries().size() : std::size_t{0}, markers.size());
         return;
     }
+    loaded->importBrainSidecars(std::move(sidecars));
+    loaded->setMissionPath(savePath(saveMission, ".fit").string());
     document = std::make_unique<MissionDocument>(std::move(*loaded));
     // The editor's only load verdict in mc2.log; run_smoke --editor and run_editor_capture key on it.
     std::fprintf(stderr, "[EDITOR_LOAD v1] mission=%s ok=1 objects=%zu catalog=%zu markers=%zu\n", missionName, document->entities().size(),
@@ -1036,6 +1111,7 @@ void tick() {
     if (revertRequested) {
         revertRequested = reload = false;
         const auto name = saveMission.name;
+        if (nameConflict(name, false)) { status = "Revert blocked: name conflicts with another mission."; return; }
         if (!canRevert()) { status = "Shipped mission override is unavailable"; return; }
         std::string cleanup;
         if (const auto reverted = MissionDocument::revertOverride(savePath(saveMission, ".fit")); !reverted) {
@@ -1075,9 +1151,15 @@ void tick() {
         bind();
     } else if (reload && document) {
         reload = false;
+        if (nameConflict("mc2_editor_working", false)) { status = "Preview name conflicts with another mission."; return; }
         FullPathFileName path;
         path.init(missionPath, "mc2_editor_working", "");
         auto working = *document;
+        for (const auto suffix : brainSuffixes) {
+            std::error_code ec;
+            std::filesystem::remove(std::filesystem::path(static_cast<const char*>(path)).concat(std::string(suffix) + ".fit"), ec);
+            if (ec) { status = "Preview failed: cannot remove the old preview file."; return; }
+        }
         auto saved = working.save(std::filesystem::path(static_cast<const char*>(path)), {});
         if (!saved) { status = saved.error().reason; return; }
         mc2::vfs::invalidate();
@@ -1141,10 +1223,9 @@ void draw() {
             const bool valid = !target.name.empty() && target.name != "mc2_editor_working" &&
                 !isWindowsDeviceName(target.name) && target.name.find_first_not_of(
                 "abcdefghijklmnopqrstuvwxyz0123456789_-") == std::string::npos;
-            const bool taken = valid && (mc2::vfs::lookup(missionKey(target.name, ".fit")) ||
-                mc2::vfs::lookup(missionKey(target.name, ".pak")));
+            const bool taken = valid && nameConflict(target.name, true);
             ImGui::BeginDisabled(!valid || taken);
-            if (ImGui::Button("Save new mission") && save(target)) ImGui::CloseCurrentPopup();
+            if (ImGui::Button("Save new mission") && save(target, true)) ImGui::CloseCurrentPopup();
             ImGui::EndDisabled();
             if (taken) ImGui::TextUnformatted("This mission name is already in use.");
             if (sharedLight(target))

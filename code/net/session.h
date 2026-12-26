@@ -8,7 +8,7 @@
 #include <deque>
 
 namespace mc2::net {
-inline constexpr std::uint32_t protocolVersion = 13;
+inline constexpr std::uint32_t protocolVersion = 14;
 // The host refuses a visitor with another number by closing the connection with its own number. Smaller numbers are close codes:
 // the refusal exists since version 8, so no copy of the game that refuses this way has a smaller number.
 inline constexpr std::uint32_t firstVersionCode = 8;
@@ -84,15 +84,15 @@ struct Identity {
     };
     std::vector<Component> components;
     std::uint32_t roster = 0; // --mp-roster N: the co-op roster top-up changes the initial mover population
-    // The host's difficulty (0..3) and unlimited-ammo (0/1) values: the joining peer adopts them for this match only,
-    // so a differing value is not a handshake mismatch (checkHello refuses only an out-of-range one).
+    // Host values for this match only. The mouse profile is for script queries, never local input.
     std::uint32_t difficulty = 1, unlimitedAmmo = 1;
+    bool cpuPhongRetire = true, realLos = true, aoeStyle = true;
+    std::uint32_t cameraView = 2;
+    float cameraFov = 0.0f; // zero selects the preset lens, for ABL only
+    save::Digest destructionEffects{}; // availability of the TGL destruction effects on this PC
+    bool validCamera() const { return cameraView <= 2 && cameraFov >= 0 && cameraFov <= 90; }
     bool operator==(const Identity&) const = default;
 };
-// The options.cfg value CpuPhongRetire changes ground height and sight, so both players need the same one. It travels as an entry of
-// `components` (the bytes of the message keep their layout) and is compared whatever syncData says.
-void setCpuPhongRetire(Identity& identity, bool value);
-std::optional<bool> cpuPhongRetire(const Identity& identity);
 save::Bytes hello(const Identity& identity, std::uint32_t version = protocolVersion);
 std::string digestText(const save::Digest& digest);
 // Returns the specific incompatible field, or empty on an exact match.
@@ -196,7 +196,7 @@ public:
     // The UDP port of the ENet socket, also for a joining session; 0 before open(). For a meeting that bound port 0.
     std::uint16_t boundPort() const;
     bool dataReady() const;
-    // The peer's identity once its hello was accepted (the host's difficulty and ammo values are read from it).
+    // The peer's identity once its hello was accepted (the host's match settings are read from it).
     std::optional<Identity> peerIdentity() const;
     // Both gate on the published dataReady(); mounting is idempotent and matchFiles() is unavailable once mounted.
     SimFiles matchFiles() const;

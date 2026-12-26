@@ -569,7 +569,8 @@ int EditorInterface::SaveAs()
 			mc2::cache::copyFile(oldBaseFile,newBaseFile);
 		}
 
-     	EditorData::instance->save( pFile );
+		if ( !EditorData::instance->save( pFile ) )
+			retVal = IDCANCEL;
 		UnsetBusyMode();
 	}
 
@@ -581,7 +582,8 @@ int EditorInterface::Save()
 	const char* pFileName = EditorData::instance->getMapName();
 	if ( pFileName && (0 != strcmp("data\\missions\\newmap.pak", pFileName)) )
 	{
-		EditorData::instance->save( pFileName );
+		if ( !EditorData::instance->save( pFileName ) )
+			return IDCANCEL;
 	}
 	else
 		return SaveAs();	
@@ -593,11 +595,9 @@ int EditorInterface::QuickSave()
 {
 	const char* pFileName = EditorData::instance->getMapName();
 	if ( pFileName && (0 != strcmp("data\\missions\\newmap.pak", pFileName)) )
-		EditorData::instance->quickSave( pFileName );
+		return EditorData::instance->quickSave( pFileName ) ? IDOK : IDCANCEL;
 	else
 		return SaveAs();	
-
-	return true;
 }
 
 int EditorInterface::Undo()

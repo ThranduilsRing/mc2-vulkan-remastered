@@ -2,6 +2,7 @@
 #include "doctest.h"
 #include "net/lockstep.h"
 #include "net/runtime.h"
+#include "net/script_view.h"
 #include "sim_tick_clock.h"
 #include <fstream>
 #include <sstream>
@@ -27,6 +28,21 @@ TEST_CASE("net match end: the end follows the last hash and agrees for every out
         CHECK_FALSE(host.ready()); CHECK_FALSE(client.ready());   // no step after the end
         host.finishMission(outcome);
         CHECK(host.takeOutgoing().empty());
+    }
+}
+TEST_CASE("net match end: a hash beyond the last step stops either arrival order") {
+    for (bool early : {true, false}) {
+        net::Lockstep a(0), b(1);
+        for (auto& packet : a.takeOutgoing()) b.receive(packet);
+        for (auto& packet : b.takeOutgoing()) a.receive(packet);
+        a.beginTick(); a.finishTick({});
+        b.beginTick(); b.finishTick({});
+        b.beginTick(); b.finishTick({});
+        if (!early) a.finishMission(net::Outcome::Draw);
+        for (auto& packet : b.takeOutgoing()) a.receive(packet);
+        if (early) a.finishMission(net::Outcome::Draw);
+        CHECK(a.error() == "MP terminal step or outcome mismatch");
+        CHECK_FALSE(a.endAgreed());
     }
 }
 TEST_CASE("net match end: a different outcome or last hash stops both games") {
@@ -426,4 +442,42 @@ TEST_CASE("net hello: the host's difficulty and ammo travel; other values join, 
         CHECK(seen.mission.empty());
     }
     CHECK(net::validMatchSettings(3, 1)); CHECK_FALSE(net::validMatchSettings(4, 0));
+}
+
+TEST_CASE("net ownership follows the resolved watch ID even for a runtime recipient") {
+    net::setRoster({{1, 1}, {2, 1}}, {61, 72});
+    const sim::ObjectRef alias{0x80000005u, 72};
+    CHECK_FALSE(net::owns(alias, 0)); CHECK(net::owns(alias, 1));
+    CHECK(net::unitSlot(73) == 0); // a genuine reinforcement
+    net::setRoster({}, {});
+}
+
+TEST_CASE("net ABL camera advances scripted goals only at fixed ticks") {
+    net::ScriptCamera camera;
+    camera.position.set({2, 3, 4});
+    camera.position.moveTo({6, 7, 8}, 2 * sim::kTickSecondsF);
+    camera.zoom.set(45);
+    camera.tick();
+    CHECK(camera.position.value.x == 4);
+    CHECK(camera.position.goal.x == 6);
+    camera.tick();
+    CHECK(camera.position.value.x == 6);
+    CHECK(camera.zoom.value == 45);
+    camera = {};
+    CHECK(camera.position.value.x == 0);
+}
+
+TEST_CASE("net ABL callout start and completion share a simulation clock") {
+    net::ScriptCallout callout;
+    CHECK(callout.start(0, 0, false));
+    CHECK_FALSE(callout.start(0, 0, false));
+    callout.tick();
+    CHECK_FALSE(callout.running);
+    CHECK(callout.start(1, 2, true));
+    CHECK_FALSE(callout.running);
+    CHECK(callout.start(sim::kTickSecondsF, 1, false));
+    for (int i = 0; i < 17; ++i) callout.tick();
+    CHECK(callout.running);
+    callout.tick();
+    CHECK_FALSE(callout.running);
 }

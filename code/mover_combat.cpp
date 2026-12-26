@@ -1,4 +1,5 @@
 // Mover: tactical orders, weapon helpers, weapon-fire/critical-hit/radio chunk queues, contacts and weapon queries.
+#include "Gates/match_settings.h"
 #include "mc2_czstring.h"
 #include "content_error.h"
 #include <cstdio>
@@ -871,7 +872,7 @@ void Mover::calcAmmoTotals (void)
 				if (totalList[curAmmo].masterId == ammoMasterId) 
 				{
 					foundAmmoWeapon = true;
-					if (useUnlimitedAmmo)
+					if (mc2::options::unlimitedAmmo())
 					{
 						totalList[curAmmo].curAmount = UNLIMITED_SHOTS;
 						totalList[curAmmo].maxAmount = UNLIMITED_SHOTS;

@@ -332,6 +332,7 @@ protected:
 	float m_time;
 public:
 	CElapsedMissionTime(int alignment) : CObjectiveCondition(alignment) { m_time = 0.0; }
+	float deadlineForMissionTest() const { return m_time; }
 	condition_species_type Species() { return ELAPSED_MISSION_TIME; }
 	bool Read( FitIniFile* missionFile );
 	bool Save( FitIniFile* file );

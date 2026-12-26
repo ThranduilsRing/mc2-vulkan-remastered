@@ -1,4 +1,5 @@
 // Mission Part initialization shared by the engine and offline fixtures.
+#include "Gates/match_settings.h"
 #include <algorithm>
 
 #include "mission_init_frame.h"
@@ -131,7 +132,7 @@ void Mission::initPartsLoad(MissionLoadType loadType, long dropZoneID, glm::vec3
 		for (int s = 0; s < numSquads; s++)
 		{
 			randomAlternative[s] = alternateChoice;
-			if (GameDifficulty >= 2)
+			if (mc2::options::simulationDifficulty() >= 2)
 			{
 				randomAlternative[s]--;
 				randomAlternative[s] = std::max<long>(randomAlternative[s], 1);

@@ -25,7 +25,7 @@ void setAll(bool changed)
 	}
 }
 
-void checkAll(bool changed)
+void checkAll(bool changed, bool localLos = true)
 {
 	CHECK(useSensors == !changed);
 	CHECK(useCollisions == !changed);
@@ -34,7 +34,7 @@ void checkAll(bool changed)
 	CHECK(CullPathAreas == changed);
 	CHECK(MaxMoveGoalChecks == (changed ? 5 : 60));
 	CHECK(NumDisableAtStart == (changed ? 3 : 0));
-	CHECK(useRealLOS == !changed);
+	CHECK(useRealLOS == localLos);
 	for (int team = 0; team < MAX_TEAMS; ++team) {
 		CAPTURE(team);
 		CHECK(MechWarrior::brainsEnabled[team] == !changed);
@@ -54,7 +54,7 @@ TEST_CASE("match switches: a match starts with the defaults")
 	Defaults guard;
 	setAll(true);
 	mc2::match::resetLocalSwitches(true);
-	checkAll(false);
+	checkAll(false, false);
 }
 
 TEST_CASE("match switches: a solo mission keeps what the player set")
@@ -62,7 +62,7 @@ TEST_CASE("match switches: a solo mission keeps what the player set")
 	Defaults guard;
 	setAll(true);
 	mc2::match::resetLocalSwitches(false);
-	checkAll(true);
+	checkAll(true, false);
 }
 
 TEST_CASE("match switches: the first solo mission after two matches has the player's own values again")
@@ -71,10 +71,33 @@ TEST_CASE("match switches: the first solo mission after two matches has the play
 	setAll(true);
 	mc2::match::resetLocalSwitches(true);
 	mc2::match::resetLocalSwitches(true);
-	checkAll(false);
+	checkAll(false, false);
 	mc2::match::resetLocalSwitches(false);
-	checkAll(true);
+	checkAll(true, false);
 	setAll(false);                            // changed in solo play afterwards: not put back a second time
 	mc2::match::resetLocalSwitches(false);
 	checkAll(false);
+}
+
+TEST_CASE("match scripts start clean without consuming solo globals or scenario timers")
+{
+    TimerManager timers;
+    auto* previous = timerManager;
+    const float oldValue = globalMissionValues[0];
+    timerManager = &timers;
+    globalMissionValues[0] = 1;
+    for (int id : {6, 7, 14, 15}) timers.getTimer(id)->setTimer(600);
+    beginMatchScriptValues();
+    CHECK(globalMissionValues[0] == 0);
+    CHECK(timers.getTimer(7)->isExpired());
+    CHECK(timers.getTimer(14)->getCurrentTime() == 0);
+    CHECK(timers.getTimer(6)->getCurrentTime() == 600);
+    CHECK(timers.getTimer(15)->getCurrentTime() == 600);
+    globalMissionValues[0] = 2;
+    timers.getTimer(7)->setTimer(12);
+    restoreSoloScriptValues();
+    CHECK(globalMissionValues[0] == 1);
+    CHECK(timers.getTimer(7)->getCurrentTime() == 600);
+    globalMissionValues[0] = oldValue;
+    timerManager = previous;
 }

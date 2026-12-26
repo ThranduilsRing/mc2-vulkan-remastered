@@ -1,3 +1,4 @@
+#include "Gates/match_settings.h"
 #include "steady_ticks.h"
 #include "game_rules.h"
 #include "footprints.h"
@@ -101,9 +102,11 @@ std::uint32_t MissionOrderAccess::validatePlayer(const mc2::sim::OrderEnvelope& 
         if (e.sourceId < mc2::net::peerSourceBase || e.sourceId >= mc2::net::peerSourceBase + 2 ||
             e.issuer != OrderIssuer{CommanderId{0}}) return static_cast<std::uint32_t>(MoverOrderRejection::Permission);
         for (auto ref : e.recipients) {
+            // A starting unit can also be addressed by its runtime handle. Both
+            // forms must pass the same ownership check after resolution.
             auto* mover = resolve(ref);
             if (!mover || mover->getTeamId() != 0 || mover->getCommanderId() != 0 ||
-                !mc2::net::owns(ref, e.sourceId - mc2::net::peerSourceBase))
+                mc2::net::unitSlot(mover->getWatchID(false)) != e.sourceId - mc2::net::peerSourceBase)
                 return static_cast<std::uint32_t>(MoverOrderRejection::Permission);
         }
     }
@@ -770,6 +773,38 @@ long globalEnemyWeapons[4];
 
 float globalMissionValues[MAX_GLOBAL_MISSION_VALUES];
 
+// These native ABL slots live across solo missions. Keep that state separate
+// from every network mission, including a match that stops during loading.
+namespace {
+struct SoloScriptValues {
+    float values[MAX_GLOBAL_MISSION_VALUES];
+    Timer timers[SCENARIO_TIMER_8 - SCENARIO_TIMER_1 + 1];
+};
+std::optional<SoloScriptValues> soloScriptValues;
+}
+
+void restoreSoloScriptValues() {
+    if (!soloScriptValues) return;
+    std::ranges::copy(soloScriptValues->values, globalMissionValues);
+    if (timerManager)
+        for (int id = SCENARIO_TIMER_1; id <= SCENARIO_TIMER_8; ++id)
+            *timerManager->getTimer(id) = soloScriptValues->timers[id - SCENARIO_TIMER_1];
+    soloScriptValues.reset();
+}
+
+void beginMatchScriptValues() {
+    if (!timerManager) mc2::net::stop("MP scenario timer manager unavailable");
+    if (!soloScriptValues) {
+        auto& saved = soloScriptValues.emplace();
+        std::ranges::copy(globalMissionValues, saved.values);
+        for (int id = SCENARIO_TIMER_1; id <= SCENARIO_TIMER_8; ++id)
+            saved.timers[id - SCENARIO_TIMER_1] = *timerManager->getTimer(id);
+    }
+    std::ranges::fill(globalMissionValues, 0.0f);
+    for (int id = SCENARIO_TIMER_1; id <= SCENARIO_TIMER_8; ++id)
+        timerManager->getTimer(id)->init();
+}
+
 
 unsigned int MultiPlayTeamId = 0xffffffff;
 unsigned int MultiPlayCommanderId = 0xffffffff;
@@ -922,15 +957,16 @@ long Mission::render (void)
 //----------------------------------------------------------------------------------
 float applyDifficultySkill (float chance, bool isPlayer)
 {
+	const auto difficulty = mc2::options::simulationDifficulty();
 	if (isPlayer)
 	{
-		switch (GameDifficulty)
+		switch (difficulty)
 		{
 			case 0:			//Easy
 			case 1:			//Medium
 			case 2:			//Hard
 			case 3:			//Really Hard
-				chance *= (static_cast<float>(globalPlayerSkills[GameDifficulty]) / 100.0);
+				chance *= (static_cast<float>(globalPlayerSkills[difficulty]) / 100.0);
 				return(chance);
 				break;
 
@@ -941,13 +977,13 @@ float applyDifficultySkill (float chance, bool isPlayer)
 	}
 	else
 	{
-		switch (GameDifficulty)
+		switch (difficulty)
 		{
 			case 0:			//Easy
 			case 1:			//Medium
 			case 2:			//Hard
 			case 3:			//Really Hard
-				chance *= (static_cast<float>(globalEnemySkills[GameDifficulty]) / 100.0);
+				chance *= (static_cast<float>(globalEnemySkills[difficulty]) / 100.0);
 				return(chance);
 				break;
 
@@ -961,15 +997,16 @@ float applyDifficultySkill (float chance, bool isPlayer)
 //----------------------------------------------------------------------------------
 float applyDifficultyWeapon (float dmg, bool isPlayer)
 {
+	const auto difficulty = mc2::options::simulationDifficulty();
 	if (isPlayer)
 	{
-		switch (GameDifficulty)
+		switch (difficulty)
 		{
 			case 0:			//Easy
 			case 1:			//Medium -- NO CHANGE!
 			case 2:			//Hard
 			case 3:			//Very Hard
-				dmg *= (static_cast<float>(globalPlayerWeapons[GameDifficulty]) / 100.0);
+				dmg *= (static_cast<float>(globalPlayerWeapons[difficulty]) / 100.0);
 				break;
 				
 			default:
@@ -978,13 +1015,13 @@ float applyDifficultyWeapon (float dmg, bool isPlayer)
 	}
 	else
 	{
-		switch (GameDifficulty)
+		switch (difficulty)
 		{
 			case 0:			//Easy
 			case 1:			//Medium -- NO CHANGE!
 			case 2:			//Hard
 			case 3:			//Very Hard
-				dmg *= (static_cast<float>(globalEnemyWeapons[GameDifficulty]) / 100.0);
+				dmg *= (static_cast<float>(globalEnemyWeapons[difficulty]) / 100.0);
 				break;
 				
 			default:
@@ -1042,6 +1079,7 @@ extern long NumGameObjectsToDisplay;
 
 void Mission::start (void)
 {
+	missionTest = {};
 	if (mc2::net::active()) {
         std::vector<mc2::sim::ObjectRef> roster;
         std::vector<std::uint32_t> watchIds;
@@ -1255,10 +1293,12 @@ void Mission::resetTeamsAndCommanders()
 //----------------------------------------------------------------------------------
 void Mission::destroy (bool initLogistics)
 {
+	missionTest = {};
 	ZoneScopedN("Mission.Destroy");
     script_reveal::beginMission();
     mc2::render_view::resetClock();
     mission_phase_mark("mission_destroy");   // the warm-up state and the spare host-memory reservation end with the mission
+    restoreSoloScriptValues();
     mc2::net::endMission();
     colour_grade::endMission();   // a Warm afternoon gain does not stay on the menus
     extern void gosRendererReleaseHudTextures(uint32_t);

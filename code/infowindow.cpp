@@ -1,3 +1,4 @@
+#include "Gates/match_settings.h"
 #include "render_view.h"
 #include <algorithm>
 #include "Gates/preferences_legacy.h"
@@ -1261,7 +1262,7 @@ int InfoWindow::extractWeaponRows( unsigned char names[60], char disabledCount[6
 			// Glenn has taken the liberty of combining all shots of this type
 			// into one master ammo list!!
 			if ( MasterComponent::masterList[pUnit->inventory[curWeapon].masterID].getWeaponAmmoType() == WEAPON_AMMO_NONE
-				|| useUnlimitedAmmo )
+				|| mc2::options::unlimitedAmmo() )
 				ammo[i] = -1;
 			else
 				ammo[i] += pUnit->getWeaponShots( curWeapon );

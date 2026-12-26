@@ -18,11 +18,41 @@ inline bool is_street_lamp(std::string_view name)
     return true;
 }
 
-// The lamp override (forced warm light, radius, intensity) applies to stock street lamp definitions only;
-// a mod-owned definition keeps exactly what it authored.
-inline bool street_lamp_override(std::string_view name, bool modOwned)
+// Byte-exact stock streetlight3.ini (lightless), including CRLF and trailing spaces.
+inline constexpr std::string_view kStockStreetlight3 =
+    "FITini \r\n"
+    "\r\n"
+    "[Bounds]\r\n"
+    "l UpperLeftX=-20\r\n"
+    "l UpperLeftY=-20\r\n"
+    "l LowerRightX=20\r\n"
+    "l LowerRightY=20\r\n"
+    "\r\n"
+    "[TGLData]\r\n"
+    "st FileName=\"streetlight3\"\r\n"
+    "\r\n"
+    "[TGLDamage]\r\n"
+    "st FileName=\"streetlightdamaged\"\r\n"
+    "\r\n"
+    "FITend \r\n";
+
+inline bool streetlight3_definition(std::string_view name, std::string_view bytes)
 {
-    return !modOwned && is_street_lamp(name);
+    if (bytes != kStockStreetlight3) return false;
+    constexpr std::string_view kName = "streetlight3";
+    if (name.size() != kName.size()) return false;
+    for (size_t i = 0; i < name.size(); ++i) {
+        const char c = name[i] >= 'A' && name[i] <= 'Z' ? static_cast<char>(name[i] + 32) : name[i];
+        if (c != kName[i]) return false;
+    }
+    return true;
+}
+
+// The lamp override (forced warm light, radius, intensity) applies to verified stock street lamp definitions only;
+// a mod-owned or loose-edited definition keeps exactly what it authored.
+inline bool street_lamp_override(std::string_view name, bool modOwned, bool stockDefinition)
+{
+    return !modOwned && stockDefinition && is_street_lamp(name);
 }
 
 inline bool definition(std::string_view name, std::string_view bytes, bool overridden)
@@ -30,6 +60,7 @@ inline bool definition(std::string_view name, std::string_view bytes, bool overr
     if (overridden) return false;
     name = name.substr(name.find_last_of("/\\") == std::string_view::npos ? 0 : name.find_last_of("/\\") + 1);
     name = name.substr(0, name.find('.'));
+    if (streetlight3_definition(name, bytes)) return true;
     uint64_t hash = 14695981039346656037ull;
     for (unsigned char c : bytes) { hash ^= c; hash *= 1099511628211ull; }
     struct Entry { std::string_view name; uint64_t hash; };

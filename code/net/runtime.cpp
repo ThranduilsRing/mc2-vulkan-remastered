@@ -5,10 +5,11 @@
 #ifndef MC2_NET_RUNTIME_TESTS
 #include "../../mclib/file.h"
 #include "../../mclib/inifile.h"
+#include "../../mclib/gosfx/effectlibrary.hpp"
 #include "../../GameOS/gameos/gos_render.h"
-#include "Gates/gate.h"
 #include "Gates/gate_cold.h"
 #endif
+#include "Gates/gate.h"
 #include "../../mclib/vfs.h"
 #include <thread>
 #include <set>
@@ -24,7 +25,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <utility>
-#include "../Gates/preferences_values.h"
+#include "Gates/match_settings.h"
 #include "../Gates/render_options.h"
 #include "Gates/own/MC2_MP_STUN.h"
 #ifdef MC2_NET_RUNTIME_TESTS
@@ -32,47 +33,15 @@
 #include "Platform/Process.hpp"
 #endif
 
+#ifndef MC2_NET_RUNTIME_TESTS
+extern bool useRealLOS;
+#endif
+
 namespace mc2::net {
 namespace {
 bool enabled = false, hosting = false;
+constexpr const char* rngRequired = "Multiplayer needs deterministic random numbers. Remove MC2_DETERMINISTIC_RNG=0 and restart the game.";
 std::uint32_t rosterTargetCount = 0;
-// The player's own difficulty and ammo values while the match runs on the host's (restored by endMission).
-struct SavedSettings { long difficulty; bool unlimitedAmmo; };
-std::optional<SavedSettings> savedSettings;
-std::uint32_t matchDifficulty = 0, matchUnlimitedAmmo = 0;
-void restoreSettings() {
-    if (!savedSettings) return;
-    auto& prefs = mc2::options::runtimePreferences();
-    prefs.GameDifficulty = savedSettings->difficulty;
-    prefs.useUnlimitedAmmo = savedSettings->unlimitedAmmo;
-    savedSettings.reset();
-}
-void adoptSettings(std::uint32_t difficulty, std::uint32_t unlimitedAmmo) {
-    auto& prefs = mc2::options::runtimePreferences();
-    if (!savedSettings) savedSettings = SavedSettings{prefs.GameDifficulty, prefs.useUnlimitedAmmo};
-    matchDifficulty = difficulty; matchUnlimitedAmmo = unlimitedAmmo;
-    prefs.GameDifficulty = static_cast<long>(difficulty);
-    prefs.useUnlimitedAmmo = unlimitedAmmo != 0;
-}
-// The options screen may rewrite the applied values mid-match; the sim reads only the agreed ones.
-void enforceSettings() {
-    if (!savedSettings) return;
-    auto& prefs = mc2::options::runtimePreferences();
-    prefs.GameDifficulty = static_cast<long>(matchDifficulty);
-    prefs.useUnlimitedAmmo = matchUnlimitedAmmo != 0;
-}
-// mapdata.cpp and team_los.cpp keep the value of CpuPhongRetire that they read in their first use, which differs per file (mapdata only on a
-// map with a colormap), while the options screen can change it afterwards. The first mission latches the value here; once the option differs
-// from it, no copy can be trusted, so this PC refuses to host or join until the game restarts. Main thread only.
-std::optional<bool> simPhongRetire;
-bool phongRetireInUse() { return simPhongRetire ? *simPhongRetire : mc2::options::current().cpuPhongRetire; }
-// Sticky: a solo mission run while the option differed may have let mapdata latch the other value, so changing it back does not help.
-bool phongTainted = false;
-bool phongChangedSinceStart() {
-    if (simPhongRetire && *simPhongRetire != mc2::options::current().cpuPhongRetire) phongTainted = true;
-    return phongTainted;
-}
-constexpr const char* phongChangedText = "CpuPhongRetire was changed while the game was running; restart the game";
 // Everything this PC says about itself, for both ways of joining.
 Identity localIdentity(const save::Digest& code, std::string_view mission) {
     Identity identity{code, {}, std::string(mission), 0};
@@ -80,26 +49,38 @@ Identity localIdentity(const save::Digest& code, std::string_view mission) {
     identity.roster = rosterTargetCount;
     identity.difficulty = static_cast<std::uint32_t>(std::clamp<long>(mc2::options::runtimePreferences().GameDifficulty, 0, maxDifficulty));
     identity.unlimitedAmmo = mc2::options::runtimePreferences().useUnlimitedAmmo ? 1u : 0u;
-    setCpuPhongRetire(identity, phongRetireInUse());
+    identity.cameraView = static_cast<std::uint32_t>(mc2::options::current().cameraView);
+    identity.cameraFov = mc2::options::current().cameraFov;
+    identity.cpuPhongRetire = mc2::options::current().cpuPhongRetire;
+    identity.aoeStyle = mc2::options::runtimePreferences().useLeftRightMouseProfile;
+#ifndef MC2_NET_RUNTIME_TESTS
+    identity.realLos = useRealLOS;
+#endif
     return identity;
 }
 std::uint32_t protocolNumber = protocolVersion;   // another number only from the `protocol` row of a proof's orders.txt
 bool skipAgreedNow = false;
 [[noreturn]] void fail(std::string_view reason);
 // The host's values drive the match on both peers; the joining peer reads them from the host's accepted hello.
-void applyMatchSettings(const Identity& own, const Session& transport) {
-    auto difficulty = own.difficulty, ammo = own.unlimitedAmmo;
+void applyMatchSettings(Identity& own, const std::optional<Identity>& peer) {
     if (!hosting) {
-        const auto host = transport.peerIdentity();
 #ifdef MC2_NET_RUNTIME_TESTS
-        if (!host) return;
+        if (!peer) return;
 #else
-        if (!host) fail("MP host settings were not received");
+        if (!peer) fail("MP host settings were not received");
 #endif
-        difficulty = host->difficulty; ammo = host->unlimitedAmmo;
+        own.difficulty = peer->difficulty;
+        own.unlimitedAmmo = peer->unlimitedAmmo;
+        own.cpuPhongRetire = peer->cpuPhongRetire;
+        own.realLos = peer->realLos;
+        own.aoeStyle = peer->aoeStyle;
+        own.cameraView = peer->cameraView;
+        own.cameraFov = peer->cameraFov;
     }
-    if (!validMatchSettings(difficulty, ammo)) fail("MP match settings out of range");
-    adoptSettings(difficulty, ammo);
+    if (!own.validCamera() || !validMatchSettings(own.difficulty, own.unlimitedAmmo)) fail("MP match settings out of range");
+    mc2::options::matchSettings = mc2::options::MatchSettings{static_cast<long>(own.difficulty),
+        own.unlimitedAmmo != 0, own.cpuPhongRetire, own.realLos, own.aoeStyle,
+        static_cast<int>(own.cameraView), own.cameraFov};
 }
 bool explicitUserDirectory = false, ownsUserDirectory = false;
 std::filesystem::path previousUserDirectory;
@@ -123,6 +104,7 @@ bool matchDataMounted = false;
 std::vector<save::Bytes> lobbyPending;
 std::vector<vfs::Entry> lobbyEntries;
 SimFiles lobbyFiles;
+std::set<std::string> lobbyEffects;
 std::size_t lobbyReadIndex = 0, lobbyReadBytes = 0;
 bool lobbyReading = false;
 bool lobbyMeeting = false;   // internet play: the socket is bound by openForMeeting and nobody is connected to yet
@@ -241,9 +223,26 @@ std::string matchCacheBase() {
 bool testMountThrows = false, testReadThrows = false;
 const char* const testHookText = "test hook: simulated failure";
 #endif
-void readSimFile(const vfs::Entry& entry, SimFiles& files, std::size_t& total) {
+// A vehicle's destruction serial and splash damage depend on Find(), including
+// clones installed by the active mod. Compare the answers for the names the
+// shared appearance files reference, without transferring local effect files.
+save::Digest destructionEffectsHash(const std::set<std::string>& names) {
+    if (names.empty()) return {};
+    save::Archive manifest;
+#ifndef MC2_NET_RUNTIME_TESTS
+    auto* library = gosFX::EffectLibrary::Instance;
+    if (!library) fail("MP effect library unavailable");
+    for (const auto& name : names) {
+        save::Bytes key(name.begin(), name.end());
+        bool present = library->Find(name.c_str()) != nullptr;
+        manifest(key, present);
+    }
+#endif
+    return save::sha256(manifest.bytes());
+}
+void readSimFile(const vfs::Entry& entry, SimFiles& files, std::size_t& total, std::set<std::string>& effects) {
 #ifdef MC2_NET_RUNTIME_TESTS
-    (void)total;
+    (void)total; (void)effects;
     if (testReadThrows && !files.empty()) throw std::runtime_error(testHookText);
     files.emplace(entry.key, save::Bytes{});
 #else
@@ -264,6 +263,16 @@ void readSimFile(const vfs::Entry& entry, SimFiles& files, std::size_t& total) {
             hash.update({chunk.data(), count});
             offset += count;
         }
+        if (entry.key.starts_with("data/tgl/") && entry.key.ends_with(".ini") && size) {
+            // Use the same parser, block and field limit as GVAppearanceType::init.
+            FitIniFile ini;
+            const auto opened = size <= chunk.size()
+                ? ini.open(reinterpret_cast<const char*>(chunk.data()), static_cast<int>(size))
+                : ini.open(entry.key.c_str());
+            char name[60]{};
+            if (opened == 0 && ini.seekBlock("TGLDestructEffect") == 0 &&
+                ini.readIdString("FileName", name, 59) == 0 && name[0]) effects.emplace(name);
+        }
         const auto digest = hash.finish();
         total += digest.size();
         files.emplace(entry.key, save::Bytes(digest.begin(), digest.end()));
@@ -278,12 +287,14 @@ void readSimFile(const vfs::Entry& entry, SimFiles& files, std::size_t& total) {
     files.emplace(entry.key, std::move(bytes));
 #endif
 }
-SimFiles readSimFiles() {
+SimFiles readSimFiles(Identity& identity) {
     SimFiles files;
+    std::set<std::string> effects;
     std::size_t total = 0;
     std::vector<vfs::Entry> entries;
     try { entries = simEntries(); } catch (const std::runtime_error& error) { fail(error.what()); }
-    for (const auto& entry : entries) readSimFile(entry, files, total);
+    for (const auto& entry : entries) readSimFile(entry, files, total, effects);
+    identity.destructionEffects = destructionEffectsHash(effects);
     if (files.empty()) fail("simulation manifest is empty");
     return files;
 }
@@ -298,9 +309,7 @@ bool useMatchData(Session& transport, Identity& identity) {
     const auto content = transport.tryMountMatchData();
     if (!content) return false;
     identity.content = *content;
-    const auto phong = cpuPhongRetire(identity);
     identity.components = {{"simulation-data", identity.content}};
-    if (phong) setCpuPhongRetire(identity, *phong);
     matchDataMounted = true;
 #else
     (void)transport; (void)identity;
@@ -535,7 +544,7 @@ MissionOrigin missionOrigin() { return origin; }
 bool& lobbyVisible() { return coopOpen; }
 void onLobbyStart(void (*hook)()) { lobbyStartHook = hook; }
 void endMission() {
-    restoreSettings();
+    mc2::options::matchSettings.reset();
     // takeLobbyStart precedes destruction of the empty front-end Mission object.
     switch (missionOrigin()) {
     case MissionOrigin::None: return;
@@ -576,7 +585,7 @@ void endMission() {
 void closeLobby() {
     lobbyReading = false;
     lobbyMeeting = false;
-    lobbyEntries.clear(); lobbyFiles.clear();
+    lobbyEntries.clear(); lobbyFiles.clear(); lobbyEffects.clear();
     lobbyReadIndex = lobbyReadBytes = 0;
     clearMatchData();
     lobbyTransport.reset();
@@ -617,7 +626,7 @@ void openLobby(bool host, std::string_view address, std::string_view mission) {
     lobby.mission = mission;
     try {
         if (enabled) throw std::runtime_error("MP mission already active");
-        if (phongChangedSinceStart()) throw std::runtime_error(phongChangedText);
+        if (!gate::get<"MC2_DETERMINISTIC_RNG">()) throw std::runtime_error(rngRequired);
         prepareLobbyDirectory();
         lobbyIdentity = localIdentity(executableHash(), "lobby");
         lobbyEntries = simEntries();
@@ -696,7 +705,7 @@ void readLobbyBatch(std::chrono::milliseconds budget) {
     const auto minimum = (std::min)(lobbyReadIndex + 8, lobbyEntries.size());
     while (lobbyReadIndex < lobbyEntries.size() &&
            (lobbyReadIndex < minimum || std::chrono::steady_clock::now() - began < budget))
-        readSimFile(lobbyEntries[lobbyReadIndex++], lobbyFiles, lobbyReadBytes);
+        readSimFile(lobbyEntries[lobbyReadIndex++], lobbyFiles, lobbyReadBytes, lobbyEffects);
 }
 bool lobbyDataReady(const Session& transport) {
 #ifdef MC2_NET_RUNTIME_TESTS
@@ -713,6 +722,7 @@ void pumpLobby() {
             readLobbyBatch(std::chrono::milliseconds(6));
             if (lobbyReadIndex == lobbyEntries.size()) {
                 lobbyIdentity.content = simDataHash(lobbyFiles);
+                lobbyIdentity.destructionEffects = destructionEffectsHash(lobbyEffects);
                 lobbyTransport = std::make_unique<Session>();
                 lobbyTransport->useProtocol(protocolNumber);
                 if (lobbyMeeting) lobbyTransport->openForMeeting(lobby.hosting, endpoint, lobbyIdentity, std::move(lobbyFiles), matchCacheBase());
@@ -790,7 +800,7 @@ std::string takeLobbyStart() {
 int exitStatus() { return status; }
 StopReason stopReason(std::string_view error, std::uint32_t peerCloseCode) {
     if (error.starts_with("MP_DESYNC") || error.starts_with("MP terminal step or outcome")) return StopReason::Desync;
-    if (error.starts_with("protocol version mismatch") || error.starts_with("simulation code version mismatch")) return StopReason::Version;
+    if (error.starts_with("The two players have different versions") || error.starts_with("protocol version mismatch") || error.starts_with("simulation code version mismatch")) return StopReason::Version;
     if (error != "MP peer disconnected") return StopReason::Fault;
     switch (peerCloseCode) {
     case Session::closeLost: return StopReason::Lost;
@@ -841,14 +851,14 @@ std::expected<sim::OrderReceipt, sim::OrderError> admitAgreedOrder(sim::Tactical
 }
 std::uint32_t localSlot() { return hosting ? 0u : 1u; }
 void beginMission(std::string_view mission, std::uint32_t seed) {
-    simPhongRetire = phongRetireInUse();   // solo too: the first mission decides for the whole process
-    phongChangedSinceStart();              // solo too: mapdata may latch the changed value in this mission
     // A solo mission after a match does not inherit the headless end latch.
     if (!enabled) { origin = MissionOrigin::SinglePlayer; missionRunning = true; endRowWritten = false; return; }
     if (missionRunning) fail("MP mission already active");
     missionRunning = true;
     lastHashTick = 0; terminalWritten = endRowWritten = false; lastObjectiveRow.clear();
     if (!fromLobby) origin = MissionOrigin::CommandLine;
+    // Equal gate settings alone cannot make two wall-clock seeds agree.
+    if (!gate::get<"MC2_DETERMINISTIC_RNG">()) fail(rngRequired);
     // One overall rendezvous cap, including local cold loading and identity work.
     began = lastProgress = std::chrono::steady_clock::now();
     if (session && !fromLobby) fail("MP mission replacement is not supported");
@@ -858,7 +868,6 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
         traceName = "session-" + std::to_string(number) + ".trace";
     trace.open(userFile(traceName), std::ios::trunc);
     if (!trace) fail("cannot open MP trace");
-    if (phongChangedSinceStart()) fail(phongChangedText);
     // orders.txt is read for every match: the first match's end cleared the rows.
     try { readOrders(); } catch (const std::exception& error) { fail(error.what()); }
     // The lobby identity already carries the values this peer had when it opened.
@@ -866,11 +875,9 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
     identity.mission = mission;
     identity.seed = seed;
     identity.roster = rosterTargetCount; // both peers must top up the same roster (checkHello refuses a mismatch)
-    // Changed between the lobby and this mission: the second hello refuses it by name instead of playing on two different grounds.
-    setCpuPhongRetire(identity, *simPhongRetire);
     SimFiles files;
     if (!fromLobby) {
-        files = readSimFiles();
+        files = readSimFiles(identity);
         identity.content = simDataHash(files);
     }
     for (const auto& component : identity.components)
@@ -881,9 +888,10 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
     for (const auto byte : identity.content) trace << std::hex << std::setw(2) << std::setfill('0') << static_cast<unsigned>(byte);
     trace << std::dec << " mission=" << mission << " seed=" << seed << '\n' << std::flush;
     if (fromLobby) {
+        // Leaving the menu can rebuild the effect library after the first hello.
+        identity.destructionEffects = destructionEffectsHash(lobbyEffects);
         identity.syncData = false; // Revalidate the installed match hash, not another transfer.
-        applyMatchSettings(identity, *session);
-        trace << "SETTINGS difficulty=" << matchDifficulty << " unlimited_ammo=" << matchUnlimitedAmmo << '\n' << std::flush;
+        applyMatchSettings(identity, session->peerIdentity());
         missionIdentity = identity;
         missionHandshakePending = true;
         session->send(hello(identity, protocolNumber));
@@ -910,10 +918,12 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
             catch (const std::exception& error) { fail(error.what()); }   // a changed match cache stops the match like open() above
         }
         trace << "SIM_DATA verified=" << digestText(identity.content) << '\n' << std::flush;
-        applyMatchSettings(identity, *session);
-        trace << "SETTINGS difficulty=" << matchDifficulty << " unlimited_ammo=" << matchUnlimitedAmmo << '\n' << std::flush;
+        applyMatchSettings(identity, session->peerIdentity());
 #endif
     }
+    trace << "SETTINGS difficulty=" << identity.difficulty << " unlimited_ammo=" << identity.unlimitedAmmo
+          << " cpu_phong_retire=" << identity.cpuPhongRetire << " real_los=" << identity.realLos
+          << " aoe_style=" << identity.aoeStyle << '\n' << std::flush;
     std::fprintf(stderr, "Multiplayer: slot=%u mission=%s seed=%u awaiting peer\n", localSlot(), identity.mission.c_str(), seed);
 }
 std::uint32_t rosterTarget() { return rosterTargetCount; }
@@ -932,6 +942,9 @@ void combatEvent(std::string_view event, std::uint32_t attacker, std::uint32_t t
           << ' ' << event << ' ' << attacker << ' ' << target << ' ' << damage << '\n' << std::flush;
 }
 bool owns(sim::ObjectRef ref, std::uint32_t slot) {
+    // A runtime reference carries its watch ID in generation. Admission also
+    // resolves the handle and verifies the incarnation before trusting it.
+    if (ref.slot & 0x80000000u) return unitSlot(ref.generation) == slot;
     const auto found = std::ranges::find(roster, ref);
     return moverOwner(static_cast<std::uint32_t>(found - roster.begin()), static_cast<std::uint32_t>(roster.size()), found != roster.end()) == slot;
 }
@@ -986,8 +999,14 @@ bool prepareTick(bool due) {
     for (const auto& packet : packets) {
         if (LobbyState::isPacket(packet)) continue; // A Ready update can cross the host's committed Start.
         if (missionHandshakePending) {
-            const auto error = checkHello(packet, missionIdentity, nullptr, protocolNumber);
+            Identity peer;
+            const auto error = checkHello(packet, missionIdentity, &peer, protocolNumber);
             if (!error.empty()) fail(error);
+            // This second hello echoes the rules both peers used for loading.
+            if (peer.difficulty != missionIdentity.difficulty || peer.unlimitedAmmo != missionIdentity.unlimitedAmmo ||
+                peer.cpuPhongRetire != missionIdentity.cpuPhongRetire || peer.realLos != missionIdentity.realLos ||
+                peer.aoeStyle != missionIdentity.aoeStyle || peer.cameraView != missionIdentity.cameraView ||
+                peer.cameraFov != missionIdentity.cameraFov) fail("MP match rules changed during loading");
             missionHandshakePending = false;
         } else {
             if (!gate) {
@@ -1026,7 +1045,7 @@ bool prepareTick(bool due) {
         // The link is gone. Take what reached this game before it went, then stop only if the next step is not held:
         // the other game ending first must not cut off the step this one already has.
         for (const auto& packet : session->pump()) if (!LobbyState::isPacket(packet)) gate->receive(packet);
-        if (!gate->ready()) gate->stop(session->error());
+        if (!gate->ready() || session->peerCloseCode() == Session::closeDesync) gate->stop(session->error());
     }
     if (gate) checkError();
     const auto age = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -1045,7 +1064,6 @@ bool prepareTick(bool due) {
     flushOutgoing();
     if (!due || !gate->ready()) return false;
     auto agreed = gate->beginTick();
-    enforceSettings();
     skipAgreedNow = gate->skipAgreed();
     if (skipAgreedNow) trace << "SKIP " << nextTick() << '\n' << std::flush;
     for (auto& order : agreed) {
@@ -1130,11 +1148,15 @@ bool pumpMissionEnd() {
     flushOutgoing();
     checkError();   // a different last hash or outcome stops this game too
     const auto age = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - endBegan).count();
-    if (endWaitDone(gate->endAgreed() && delayed.empty(), !session->error().empty(), static_cast<std::uint64_t>(age))) {
+    // Read the disconnect once. A peer reporting divergence is not a lost link,
+    // even if its final packet never arrived.
+    const auto error = session->error();
+    if (!error.empty() && session->peerCloseCode() == Session::closeDesync) fail(error);
+    if (endWaitDone(gate->endAgreed() && delayed.empty(), !error.empty(), static_cast<std::uint64_t>(age))) {
         // A timeout or a lost link must not drop the tail the proof delay still holds.
         while (!delayed.empty()) { session->send(delayed.front().bytes); delayed.pop_front(); }
         endRowWritten = true;
-        trace << "END agreed=" << (gate->endAgreed() ? 1 : 0) << " link=" << (session->error().empty() ? "open" : "lost")
+        trace << "END agreed=" << (gate->endAgreed() ? 1 : 0) << " link=" << (error.empty() ? "open" : "lost")
               << " wait_ms=" << age << '\n' << std::flush;
     }
     return endRowWritten;
@@ -1266,6 +1288,12 @@ TEST_CASE("NetRuntime/the match end waits for the other game and sends every hel
         CHECK(pumpMissionEnd());
         CHECK(delayed.empty());
         CHECK(sent.size() == 2);
+    }
+    SUBCASE("a desync disconnect never releases a draw") {
+        transport->fault = "MP peer disconnected";
+        transport->remoteCode = Session::closeDesync;
+        CHECK_THROWS_AS(pumpMissionEnd(), SessionStopped);
+        CHECK(RecordedSession::closedWith == Session::closeDesync);
     }
     SUBCASE("a lost link releases the result") {
         transport->fault = "MP peer disconnected";
@@ -1510,30 +1538,6 @@ void testUserDirectoryLifecycle() {
     SUBCASE("lobby file IO is deferred and pending loads cancel or fail cleanly") {
         executable = root / "fixture.exe";
         std::ofstream(executable) << "fixture";
-        {   // 963: the option changed after the first mission: no copy of it can be trusted, so no lobby opens
-            const auto savedLatch = simPhongRetire; const bool savedTaint = phongTainted; const auto savedOptions = mc2::options::g_current;
-            const bool savedPublished = mc2::options::g_published, savedChanged = mc2::options::g_publishChanged;
-            const auto choose = [](bool value) { auto o = mc2::options::g_current; o.cpuPhongRetire = value; mc2::options::publish(o); };
-            simPhongRetire.reset(); phongTainted = false; choose(false);
-            beginMission("mc2_01", 1); endMission();
-            choose(true);
-            openLobby(true, "invalid", "mc2_01");
-            CHECK(lobby.error.starts_with("CpuPhongRetire was changed"));
-            CHECK_FALSE(lobbyReading);
-            closeLobby(); restored();
-            phongTainted = false;   // only the solo mission below may set the mark again
-            beginMission("mc2_01", 1); endMission();   // a solo mission with the changed value, then the option back
-            choose(false);
-            openLobby(true, "invalid", "mc2_01");
-            CHECK(lobby.error.starts_with("CpuPhongRetire was changed"));
-            closeLobby(); restored();
-            phongTainted = false;
-            openLobby(true, "invalid", "mc2_01");
-            CHECK(lobby.error.empty());
-            closeLobby(); restored();
-            simPhongRetire = savedLatch; phongTainted = savedTaint; mc2::options::g_current = savedOptions;
-            mc2::options::g_published = savedPublished; mc2::options::g_publishChanged = savedChanged;
-        }
         openLobby(true, "invalid", "mc2_01");
         CHECK(lobby.error.empty());
         CHECK(lobbyReading);
@@ -1711,6 +1715,7 @@ void testMissionLifecycle() {
     };
     auto clean = [&] {
         CHECK_FALSE(active()); CHECK_FALSE(session); CHECK_FALSE(gate); CHECK_FALSE(orderQueue);
+        CHECK_FALSE(mc2::options::matchSettings);
         CHECK(delayed.empty()); CHECK_FALSE(admission); CHECK_FALSE(playerSubmit); CHECK_FALSE(targetLookup);
         CHECK(roster.empty()); CHECK(rosterWatchIds.empty()); CHECK_FALSE(missionHandshakePending);
         CHECK(lobbyPending.empty()); CHECK_FALSE(lobbyTransport); CHECK_FALSE(coopOpen);
@@ -1839,63 +1844,29 @@ TEST_CASE("NetLobby/963 a refused visitor is a notice and the lobby stays open; 
     CHECK(lobby.error.empty()); CHECK(lobby.notice.empty()); CHECK_FALSE(lobby.opened);
     lobbyBegan = {};
 }
-TEST_CASE("NetRuntime/963 both ways of joining say the CpuPhongRetire value that the simulation uses") {
-    const auto savedOptions = mc2::options::g_current;
-    const auto savedLatch = simPhongRetire; const bool savedTaint = phongTainted;
-    const bool savedPublished = mc2::options::g_published, savedChanged = mc2::options::g_publishChanged;
-    struct Restore {
-        std::function<void()> run;
-        ~Restore() { run(); }
-    } restore{[&] {
-        simPhongRetire = savedLatch; phongTainted = savedTaint;
-        mc2::options::g_current = savedOptions;
-        mc2::options::g_published = savedPublished; mc2::options::g_publishChanged = savedChanged;
-    }};
-    const auto choose = [](bool value) {
-        auto options = mc2::options::g_current;
-        options.cpuPhongRetire = value;
-        mc2::options::publish(options);
-    };
-    simPhongRetire.reset();
-    for (const bool value : {true, false}) {
-        choose(value);
-        const auto lobbySide = localIdentity({}, "lobby"), commandLine = localIdentity({}, "mc2_01");
-        CHECK(lobbySide.syncData); CHECK(commandLine.syncData);
-        CHECK(cpuPhongRetire(lobbySide) == std::optional<bool>(value));
-        CHECK(cpuPhongRetire(commandLine) == std::optional<bool>(value));
-    }
-    // A solo mission with FALSE, then the options screen: mapdata.cpp and team_los.cpp keep FALSE until the game restarts.
-    REQUIRE_FALSE(enabled);
-    beginMission("mc2_01", 1);
-    endMission();
-    choose(true);
-    CHECK(cpuPhongRetire(localIdentity({}, "lobby")) == std::optional<bool>(false));
-    beginMission("mc2_01", 1);
-    endMission();
-    CHECK(cpuPhongRetire(localIdentity({}, "lobby")) == std::optional<bool>(false));
-}
-TEST_CASE("NetRuntime/963 a value changed between the lobby and the match stops with the option's name") {
-    Identity own = localIdentity({}, "mc2_01"), other = own;
-    setCpuPhongRetire(own, true); setCpuPhongRetire(other, false);
-    own.syncData = other.syncData = false;   // the second hello, after the data was sent
-    CHECK(checkHello(hello(other), own).starts_with("CpuPhongRetire is TRUE on this PC and FALSE on the other PC."));
-}
-TEST_CASE("NetRuntime/match settings: the host's values run the match, the player's own come back, an options write cannot change them") {
+TEST_CASE("NetRuntime/host rules leave applied preferences alone even on a drop") {
     auto& prefs = mc2::options::runtimePreferences();
     const auto own = prefs;
     prefs.GameDifficulty = 2; prefs.useUnlimitedAmmo = false;
-    adoptSettings(0, 1);
-    CHECK(prefs.GameDifficulty == 0); CHECK(prefs.useUnlimitedAmmo);
-    prefs.GameDifficulty = 3; prefs.useUnlimitedAmmo = false; // the options screen applied something mid-match
-    enforceSettings();
-    CHECK(prefs.GameDifficulty == 0); CHECK(prefs.useUnlimitedAmmo);
-    adoptSettings(1, 0); // a second adoption keeps the first saved originals
-    restoreSettings();
+    auto host = localIdentity({}, "mc2_01");
+    host.difficulty = 0; host.unlimitedAmmo = 1; host.realLos = false; host.cpuPhongRetire = false;
+    host.aoeStyle = !prefs.useLeftRightMouseProfile;
+    auto guest = localIdentity({}, "mc2_01");
+    origin = MissionOrigin::CommandLine;
+    SUBCASE("host") { hosting = true; applyMatchSettings(host, guest); }
+    SUBCASE("guest") { hosting = false; applyMatchSettings(guest, host); CHECK(guest == host); }
     CHECK(prefs.GameDifficulty == 2); CHECK_FALSE(prefs.useUnlimitedAmmo);
-    CHECK_FALSE(savedSettings);
-    restoreSettings(); // no match: nothing to restore
-    CHECK(prefs.GameDifficulty == 2);
+    REQUIRE(mc2::options::matchSettings);
+    CHECK(mc2::options::matchSettings->aoeStyle != prefs.useLeftRightMouseProfile);
+    prefs.GameDifficulty = 3;
+    CHECK(mc2::options::simulationDifficulty() == 0); CHECK(mc2::options::unlimitedAmmo());
+    CHECK_FALSE(mc2::options::realLos(true)); CHECK_FALSE(mc2::options::retireCpuPhong(true));
+    CHECK_THROWS_AS(fail("MP peer disconnected"), SessionStopped);
+    CHECK_FALSE(mc2::options::matchSettings);
+    CHECK(mc2::options::simulationDifficulty() == 3); CHECK_FALSE(mc2::options::unlimitedAmmo());
+    CHECK(mc2::options::realLos(true)); CHECK(mc2::options::retireCpuPhong(true));
     prefs = own;
+    status = 0;
 }
 TEST_CASE("NetRuntime/an MP match never reads the key; solo keeps its path") {
     CHECK_FALSE(enabled);

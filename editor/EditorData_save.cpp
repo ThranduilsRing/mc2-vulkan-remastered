@@ -388,8 +388,6 @@ bool EditorData::save( const char* fileName, bool quickSave )
 		return false;
 	}
 
-	setMapName( fileName );
-
 	char path[256];
 	
 	// append ".pak"
@@ -840,6 +838,7 @@ bool EditorData::save( const char* fileName, bool quickSave )
 		EditorInterface::instance()->UnsetBusyMode();
 		return false;   // the undo history keeps its unsaved state, no save sound
 	}
+	setMapName( originalPath );
 	EditorData::instance->MissionNeedsSaving(false);
 
 	EditorInterface::instance()->undoMgr.NoteThatASaveHasJustOccurred();
@@ -859,7 +858,14 @@ bool EditorData::save( const char* fileName, bool quickSave )
 //-------------------------------------------------------------------------------------------------
 bool EditorData::quickSave( const char* fileName )
 {
-	return save(fileName, true/*quick save enabled*/);
+	std::string error;
+	if (!RebuildMoveIfDirty(&error) || !IsMoveDataReadyForFullSave())
+	{
+		if (!g_cliSuppressModals)
+			AfxMessageBox(error.empty() ? "Quick Save needs movement data. Build MOVE first." : error.c_str());
+		return false;
+	}
+	return save(fileName);
 }
 
 bool EditorData::saveMissionFitFileStuff( FitIniFile &fitFile )
