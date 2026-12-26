@@ -53,11 +53,6 @@ class LinkBrush: public Brush
 
 	struct LinkInfo
 	{
-		struct ChildTeam
-		{
-			glm::vec3 pos = glm::vec3( 0.0f );
-			int team = -2;
-		};
 		
 		enum TYPE
 		{
@@ -66,11 +61,10 @@ class LinkBrush: public Brush
 			EDIT
 		};
 
-		LinkInfo( BuildingLink* m_pOriginal, TYPE type = EDIT, int oldTeam = -2, glm::vec3 oldTeamPos = glm::vec3( 0.0f ) );
+		LinkInfo( BuildingLink* m_pOriginal, TYPE type = EDIT  );
 		
 		BuildingLink m_LinkCopy;  // copy of link
 		int  type;
-		std::vector<ChildTeam> oldTeams;
 
 	};
 	
@@ -86,7 +80,17 @@ class LinkBrush: public Brush
 		virtual bool redo();
 		virtual bool undo();
 
+		struct ChildTeam
+		{
+			glm::vec3 pos = glm::vec3( 0.0f );
+			int oldTeam = 0;	// team before the stroke touched the child (first touch wins)
+			int newTeam = 0;	// team after the stroke (last touch wins)
+		};
+
 		std::vector<LinkInfo> changedLinks;
+		std::vector<ChildTeam> childTeams;
+		bool applyNew = false;	// redo() applies newTeam, undo() oldTeam
+		void RecordChildTeam( const EditorObject* child, int oldTeam );
 		void AddToListOnce( const LinkBrush::LinkInfo& info );
 	};
 
