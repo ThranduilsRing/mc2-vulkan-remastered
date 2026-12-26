@@ -591,7 +591,11 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 				//NOT SUPPORTED YET!  Multiple Textures per building!
 				// Support NOW!  Must have trees!
 				textureData = strstr(textureData,ASE_SUBMATERIAL_COUNT);
-				gosASSERT(textureData != nullptr);
+				if (!textureData)
+				{
+					mslAssetLoadEvent("parse_fail", "ase", "no_submaterial_count", fileName);
+					return(-1);
+				}
 	
 				textureData += strlen(ASE_SUBMATERIAL_COUNT);
 				GetNumberData(textureData,numberData);
