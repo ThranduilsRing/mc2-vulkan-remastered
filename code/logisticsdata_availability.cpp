@@ -96,21 +96,9 @@ long LogisticsData::updateAvailability()
 
 
 	FitIniFile file;
-	if ( NO_ERR != file.open( purchaseFileName.c_str() ) )
-	{
+	const bool purchaseFileOpened = NO_ERR == file.open( purchaseFileName.c_str() );
+	if ( !purchaseFileOpened )
 		MC2_LOG(Io, Error, "campaign: purchase file {} cannot be opened; playing with an empty shop", purchaseFileName);
-		for ( auto& component : components )
-			component.setAvailable( 0 );
-		for ( auto& variant : variants )
-		{
-			variant->setAvailable( 0 );
-			variant->named = false;
-		}
-		bNewMechs = false;
-		bNewPilots = 0;
-		if (auto* observation = objectiveObservation()) { observation->Finish(); }
-		return 0;
-	}
 
 	// Master-list additions can arrive after component initialization.
 	appendEquipmentAddFillComponents();
@@ -119,27 +107,31 @@ long LogisticsData::updateAvailability()
 	memset( available, 0, sizeof( bool ) * 255 );
 
 	bool onlyThese = false;	// the campaign sells what its files list and nothing beside it
-	if ( NO_ERR == file.seekBlock( "Mechs" ) )
+	if ( purchaseFileOpened && NO_ERR == file.seekBlock( "Mechs" ) )
 		file.readIdBoolean( "OnlyThese", onlyThese );
 
-	long result = file.seekBlock( "Components" );
-	if ( result != NO_ERR )
+	if ( purchaseFileOpened )
 	{
-		Assert( 0, 0, "No components in the purchase file" );
+		long result = file.seekBlock( "Components" );
+		if ( result != NO_ERR )
+		{
+			Assert( 0, 0, "No components in the purchase file" );
+		}
 	}
 
 	char tmp[32];
 	long component;
 
 	bool bAll = 0;
-	file.readIdBoolean( "AllComponents", bAll );
+	if ( purchaseFileOpened )
+		file.readIdBoolean( "AllComponents", bAll );
 	if ( s_purchaseAll && !onlyThese )
 		bAll = true;   // MC2_PURCHASE_ALL: unlock all components/weapons (mechs stay file-bounded)
 	for ( int i = 0; i < 255; i++ )
 	{
 		if ( bAll )
 			available[i] = 1;
-		else
+		else if ( purchaseFileOpened )
 		{
 			mc2::fmt::to_buf(tmp, "Component{:d}", mc2::fmt::as_i32(i));
 			if ( NO_ERR != file.readIdLong( tmp, component ) )
@@ -148,8 +140,8 @@ long LogisticsData::updateAvailability()
 			if ( component >= 0 && component < 255 )
 				available[component] = 1;
 		}
-
-
+		else
+			break;
 	}
 
 	for (auto & component : components)
@@ -222,9 +214,12 @@ long LogisticsData::updateAvailability()
 	long componentArray[255];
 	long componentCount;
 
-	const auto named = namedVariants( file );
-	file.seekBlock( "Mechs" );
-	for (int i = 0; i < 255; i++ )
+	mc2::shell::NamedVariants named;
+	if ( purchaseFileOpened )
+		named = namedVariants( file );
+	if ( purchaseFileOpened )
+		file.seekBlock( "Mechs" );
+	for (int i = 0; purchaseFileOpened && i < 255; i++ )
 	{
 		mc2::fmt::to_buf(tmp, "Mech{:d}", mc2::fmt::as_i32(i));
 		if ( NO_ERR != file.readIdString( tmp, chassisFileName, 254 ) )
@@ -285,8 +280,9 @@ long LogisticsData::updateAvailability()
 		bNewMechs = false;
 
 	char pilotName[255];
-	file.seekBlock( "Pilots" );
-	for (int i = 0; i < 255; i++ )
+	if ( purchaseFileOpened )
+		file.seekBlock( "Pilots" );
+	for (int i = 0; purchaseFileOpened && i < 255; i++ )
 	{
 		mc2::fmt::to_buf(tmp, "Pilot{:d}", mc2::fmt::as_i32(i));
 		if ( NO_ERR != file.readIdString( tmp, pilotName, 254 ) )

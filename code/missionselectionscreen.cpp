@@ -575,10 +575,7 @@ bool MissionSelectionScreen::setMission( int whichOne )
 			operationScreen.buttons[whichOne].press( false );
 		if ( pressedButton >= 0 && pressedButton < operationScreen.buttonCount )
 			operationScreen.buttons[pressedButton].press( true );
-		const std::string purchaseFile = LogisticsData::instance->getMissionPurchaseFile( missionName );
-		const std::string message = purchaseFile.empty()
-			? std::format( "Couldn't open mission {}", mc2::fmt::safe( missionName ) )
-			: std::format( "Couldn't open {}", purchaseFile );
+		const std::string message = std::format( "Couldn't open mission {}", mc2::fmt::safe( missionName ) );
 		setDefsElementText( "game.mission_selection.runtime_text.current_mission_name", "" );
 		setDefsElementText( "game.mission_selection.runtime_text.current_mission_blurb", message.c_str() );
 		if ( operationScreen.textCount > 0 )
