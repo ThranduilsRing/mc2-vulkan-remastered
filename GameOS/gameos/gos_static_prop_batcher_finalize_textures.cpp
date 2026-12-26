@@ -1,6 +1,7 @@
 // Assemble CPU albedo arrays and per-packet layers for native prop consumers.
 // and the per-packet layer tables. The orchestrator is in gos_static_prop_batcher_finalize.cpp.
 #include <algorithm>
+#include <cstdlib>
 #include "load_scope.h"
 #include "gos_render.h"
 #include "gos_static_prop_batcher_internal.h"
@@ -22,7 +23,7 @@
 static std::vector<int32_t> s_packetGlassLayer;
 
 // Tree foliage tone (owner 11-23: corrected mips read too light/lime; 0 = authored colour, 0.85 = old far-tree luminance, 0.43 = midpoint; owner 11-23 picked option C = 0.64).
-static constexpr float kTreeFoliageTone = 0.64f;
+static const float kTreeFoliageTone = [] { const char* e = std::getenv("MC2_TREE_TONE"); return e ? static_cast<float>(std::atof(e)) : 0.64f; }();   // lab: MC2_TREE_TONE overrides
 
 // Build the per-group texture arrays and publish the per-packet and per-type layer tables.
 bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
