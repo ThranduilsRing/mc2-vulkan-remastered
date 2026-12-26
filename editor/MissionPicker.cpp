@@ -239,7 +239,17 @@ protected:
 		}
 		const std::string name = m->name;
 		std::error_code ec;
-		for (const char* ext : {".pak", ".fit"}) fs::remove(overridePath(InstallRoot(), *m, ext), ec);
+		for (const char* ext : {".pak", ".fit"})
+		{
+			fs::remove(overridePath(InstallRoot(), *m, ext), ec);
+			if (ec)
+			{
+				const std::string error = "Revert failed: " + ec.message();
+				SetDlgItemText(IDC_MP_INFO, error.c_str());
+				SetStatus(error);
+				return;
+			}
+		}
 		mc2::vfs::invalidate();
 		SetStatus("Reverted " + name + " to the shipped mission");
 		std::printf("[MISSION_REVERT v1] name=%s\n", name.c_str());
