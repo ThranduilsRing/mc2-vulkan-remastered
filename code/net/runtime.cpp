@@ -1812,11 +1812,14 @@ TEST_CASE("NetRuntime/host rules leave applied preferences alone even on a drop"
     prefs.GameDifficulty = 2; prefs.useUnlimitedAmmo = false;
     auto host = localIdentity({}, "mc2_01");
     host.difficulty = 0; host.unlimitedAmmo = 1; host.realLos = false; host.cpuPhongRetire = false;
+    host.aoeStyle = !prefs.useLeftRightMouseProfile;
     auto guest = localIdentity({}, "mc2_01");
     origin = MissionOrigin::CommandLine;
     SUBCASE("host") { hosting = true; applyMatchSettings(host, guest); }
     SUBCASE("guest") { hosting = false; applyMatchSettings(guest, host); CHECK(guest == host); }
     CHECK(prefs.GameDifficulty == 2); CHECK_FALSE(prefs.useUnlimitedAmmo);
+    REQUIRE(mc2::options::matchSettings);
+    CHECK(mc2::options::matchSettings->aoeStyle != prefs.useLeftRightMouseProfile);
     prefs.GameDifficulty = 3;
     CHECK(mc2::options::simulationDifficulty() == 0); CHECK(mc2::options::unlimitedAmmo());
     CHECK_FALSE(mc2::options::realLos(true)); CHECK_FALSE(mc2::options::retireCpuPhong(true));

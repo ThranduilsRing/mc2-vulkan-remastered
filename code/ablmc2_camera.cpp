@@ -3,6 +3,7 @@
 #include "ablmc2_internal.h"
 #include "net/runtime.h"
 #include "net/script_view.h"
+#include "Gates/match_settings.h"
 #include "../mclib/script_music.h"
 #include "abl_script_events.h"
 #include "../GameOS/gameos/utils/mc2log.h"
@@ -670,7 +671,9 @@ void execGUIIsAOEStyle (void)
 	//Takes NOTHING
 	// Returns state of GUI.
 	
-	ABLi_pushBoolean(mission->missionInterface->isAOEStyle());
+	// Only the script branch is shared. Input dispatch keeps the local profile.
+	const auto& rules = mc2::options::matchSettings;
+	ABLi_pushBoolean(rules ? rules->aoeStyle : mission->missionInterface->isAOEStyle());
 }
 
 void execSetInvulnerable (void) 
