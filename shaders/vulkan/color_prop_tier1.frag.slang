@@ -537,7 +537,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
             float vis = (tlBits & 8) != 0 ? 1.0 : treeVisibility(N);   // bit 8 with 128: lab test, no shadow
             float openSky = vTree.x;
             float3 bakedBounce = float3(0.0);
-            if ((tlBits & 8388608) != 0 && foliage) { openSky = gSeenBack ? vTree.z : vTree.x; bakedBounce = float3(max(vTree.y - 1.0, 0.0)); }   // baked: openness of the seen side; vTree.y - 1 = bounced light inside the crown + from the ground
+            if ((tlBits & 8388608) != 0 && foliage) { openSky = gSeenBack ? lerp(vTree.z, vTree.x, transShare) : lerp(vTree.x, vTree.z, transShare);   // seen side (1 - t) + far side through the leaf (t) bakedBounce = float3(max(vTree.y - 1.0, 0.0)); }   // baked: openness of the seen side; vTree.y - 1 = bounced light inside the crown + from the ground
             vTree.x = openSky;
             irradiance = (max(ambient, float3(0)) / 3.14159265) * vTree.x + bakedBounce + plainDirect * vis * (((tlBits & 8388608) != 0 && foliage) ? vTree.w : 1.0);   // 8388608: vTree.w = the baked own-crown sun share
             if ((tlBits & 32) != 0) {   // bit 32 (with 128): light bounced once between the leaves: what an enclosed leaf sees is other leaves, each lit like the crown surface on average (half the sky, a quarter of the sun: a sphere's mean) and returning the leaf colour
