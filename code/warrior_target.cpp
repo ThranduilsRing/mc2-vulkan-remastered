@@ -54,7 +54,7 @@ auto TargetPriorityList::remove(int32_t index) -> void {
 	}
 };
 
-auto TargetPriorityList::calcAction(MechWarriorPtr pilot, GameObjectPtr target) -> int32_t {
+int32_t TargetPriorityList::calcAction (MechWarrior* pilot, GameObject* target) {
 
 	if (target->isMover()) {
 		if (!pilot->getTeam() || pilot->getTeam()->isEnemy(target->getTeam())) {
