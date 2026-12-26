@@ -67,7 +67,7 @@ inline bool importSourceCandidate(const std::filesystem::path& source) {
     if (archives || campaigns) return true;
     std::string lower = name;
     for (char& c : lower) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-    const auto near = [&](std::string_view a, std::string_view b) {
+    const auto nameNear = [&](std::string_view a, std::string_view b) {
         const std::string_view text = lower;
         for (auto at = text.find(a); at != std::string_view::npos; at = text.find(a, at + 1)) {
             const auto rest = text.substr(at + a.size());
@@ -77,7 +77,7 @@ inline bool importSourceCandidate(const std::filesystem::path& source) {
     };
     const bool known = lower.find("mcosetup") != std::string::npos || lower.find("omnitech") != std::string::npos ||
                        lower.find("carver") != std::string::npos || lower.find("exodus") != std::string::npos ||
-                       near("desert", "fox") || near("mw2", "merc");
+                       nameNear("desert", "fox") || nameNear("mw2", "merc");
     return known && !fs::is_directory(source / "data/missions", ec);
 }
 inline bool importSourcesPresent(const std::filesystem::path& mods) {
