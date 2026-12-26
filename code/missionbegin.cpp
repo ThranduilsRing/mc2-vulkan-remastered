@@ -1865,6 +1865,15 @@ void MissionBegin::updateScreenAdvance(LogisticsScreen* pCurScreen, bool& soakFo
 			screens[curScreenX][curScreenY]->begin();
 			animJustBegun = true;
 		}
+		else if ( direction == LogisticsScreen::RESTART && shellScreens[curScreenX][curScreenY].get() == pCurScreen )
+		{
+			pCurScreen->end();
+			fillSoloGrid();
+			curScreenX = 0;
+			curScreenY = 1;
+			screens[curScreenX][curScreenY]->begin();
+			animJustBegun = true;
+		}
 		else if ( pCurScreen->getStatus() == LogisticsScreen::MAINMENU )
 		{
 			bSplash = true;

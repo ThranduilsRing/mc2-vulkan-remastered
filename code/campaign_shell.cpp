@@ -17,6 +17,7 @@
 #include "logisticsdialog.h"
 #include "save_delete_target.h"
 #include "logisticsdata.h"
+#include "logisticserrors.h"
 #include "menu_save.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
 #include "logisticsmech.h"
@@ -173,6 +174,7 @@ public:
 		status = RUNNING;
 		page_ = home_;
 		overlay_ = false;
+		confirm_.clear();
 		vars_["ask"].clear();
 		if ( name_ == "selection" && PlayerFrontEnd::activeModId() == "mw4_campaign" ) vars_["view"].clear();
 		selected_ = {};
@@ -419,8 +421,27 @@ private:
 	{
 		const auto hit = []( gosEnum_KeyIndex k ) { return gos_GetKeyStatus( k ) == KEY_PRESSED; };
 		if ( std::hypot( mouseX_ - restX_, mouseY_ - restY_ ) > 2 ) { focus_.reset(); restX_ = mouseX_; restY_ = mouseY_; }
-		if ( hit( KEY_ESCAPE ) ) { act( page_.escape ); return true; }
-		if ( !page_.edit.empty() )
+		if ( !confirm_.empty() )
+		{
+			if ( hit( KEY_RETURN ) )
+			{
+				auto* ld = LogisticsData::instance;
+				if ( confirm_ == "quit" ) gos_TerminateApplication();
+				else if ( ld->startNewCampaign( mc2::str::file_stem( ld->getCampaignName() ).c_str() ) ) status = RESTART;
+				else note_ = "Could not start the campaign.";
+				confirm_.clear();
+				return true;
+			}
+			if ( hit( KEY_ESCAPE ) ) { confirm_.clear(); note_.clear(); return true; }
+		}
+		if ( hit( KEY_ESCAPE ) )
+		{
+			if ( !vars_["ask"].empty() ) act( "set:ask=" );
+			else if ( name_ == "selection" && vars_["view"] == "star" ) act( "set:view=" );
+			else act( page_.escape );
+			return true;
+		}
+		if ( !page_.edit.empty() && vars_["ask"].empty() )
 		{
 			std::string& words = vars_[page_.edit];
 			const char c = static_cast<char>( gos_GetKey() & 0xff );
@@ -842,6 +863,39 @@ private:
 			if ( r.mech ) r.mech->setForceGroup( next++ );
 	}
 
+	// Keep MC1's own menu on screen. Restrict in-place loads to the mounted campaign layers.
+	void companyMenu( std::string_view action, const std::string& name )
+	{
+		auto* ld = LogisticsData::instance;
+		if ( action == "new" || action == "quit" )
+		{
+			confirm_ = action;
+			note_ = action == "new" ? "Restart campaign? Enter: yes   Esc: no" : "Quit game? Enter: yes   Esc: no";
+		}
+		else if ( action == "save" )
+		{
+			FitIniFile file;
+			mc2::platform::CreateSaveDirectory( savePath );
+			if ( !mc2::saveLogisticsFile( savePathOf( name ), file,
+				[ld]( FitIniFile& f ) { return ld->save( f ); },
+				[]( std::string_view from, std::string_view to ) { return mc2::platform::ReplaceNativeFile( std::filesystem::path( from ), std::filesystem::path( to ) ); },
+				[]( std::string_view s ) { mc2::platform::RemovePath( std::string( s ).c_str() ); } ) )
+				note_ = "Save failed. Earlier save unchanged.";
+			else go( name_ );
+		}
+		else if ( action == "load" )
+		{
+			FitReader f;
+			if ( savedAs( name ).empty() || NO_ERR != f.fit.open( savePathOf( name ).c_str(), READ, 50, true ) || !f.seekBlock( "General" ) )
+				note_ = "Cannot open this save.";
+			else if ( f.str( "ActiveMod" ) != "mc1_campaign" || PlayerFrontEnd::loadModField( f.str( "ModDeps" ) ) != PlayerFrontEnd::activeModDeps() )
+				note_ = "Load other mods from the title screen.";
+			else if ( const auto loaded = ld->load( f.fit ); loaded ) status = RESTART;
+			else note_ = loaded.error() == CAMPAIGN_SAVE_FINISHED ? "Campaign complete. Pick an earlier save." : "Could not load this save.";
+		}
+		else note_ = "Available from the title screen.";
+	}
+
 	void act( std::string_view what )
 	{
 		if ( const auto next = what.find( ';' ); next != what.npos )   // "set:ask=;buy": one after the other
@@ -860,10 +914,15 @@ private:
 		const auto verb = cardAction( what.substr( 0, colon ), mc1 );
 		const std::string_view arg = colon == what.npos ? std::string_view() : what.substr( colon + 1 );
 		note_.clear();
+		confirm_.clear();
 		soundSystem->playDigitalSample( LOG_SELECT );
 		if ( verb == "go" && arg != "loadout" ) go( arg );   // our 'Mech lab opens only for a picked 'Mech, by refit
 		else if ( verb == "next" && name_ == "result" ) status = NEXT;
-		else if ( verb == "mainmenu" ) status = MAINMENU;
+		else if ( verb == "mainmenu" )
+		{
+			if ( mc1 ) act( "page:menu" );
+			else status = MAINMENU;
+		}
 		else if ( verb == "set" || verb == "init" || verb == "add" )
 		{
 			const auto eq = arg.find( '=' );
@@ -906,7 +965,10 @@ private:
 			while ( name.ends_with( ' ' ) ) name.pop_back();
 			if ( ( arg == "load" || arg == "save" ) && name.empty() ) { note_ = arg == "load" ? "Pick a saved game." : "Type a name."; return; }
 			if ( arg == "save" && mc2::saveFileName( name ).empty() ) { note_ = "Type a file name without folders."; return; }
+			if ( arg == "save" ) name = mc2::saveFileName( name );
+			if ( arg == "save" && vars_["ask"] != "over" && !savedAs( name ).empty() ) { vars_["ask"] = "over"; return; }
 			vars_["ask"].clear();
+			if ( mc1 ) return companyMenu( arg, name );
 			g_menu = { std::string( arg ), std::move( name ) };
 			status = MAINMENU;
 		}
@@ -1392,6 +1454,7 @@ private:
 	std::string name_;
 	Page page_, home_;                      // home_: the page this screen opens with
 	bool overlay_ = false;
+	std::string confirm_;
 	Fit fit_;
 	float mouseX_ = 0, mouseY_ = 0;
 	Row selected_;
