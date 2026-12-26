@@ -1137,7 +1137,8 @@ void Mission::updateMissionTest(bool report) {
     if (captureObjective && !bot.capturer)
         mc2::fmt::print_err("[PLAYER_BLOCKED] tick={} goal={} part={} missing=eligible_unblocked_capturer_or_capturable_target\n",
             tick, task.goal, task.target);
-    const bool recoverCapture = captureObjective && objectiveTarget->getObjectClass() == BATTLEMECH
+    const bool recoverCapture = captureObjective && objectiveTarget
+        && objectiveTarget->getObjectClass() == BATTLEMECH
         && objectiveTarget->isDisabled() && !objectiveTarget->isDestroyed();
     std::vector<mc2::player::SquadIntent> squads(std::max<std::size_t>(1, (test.squadMembers.size() + 3) / 4));
     std::vector<int> members(squads.size());
