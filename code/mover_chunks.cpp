@@ -352,7 +352,7 @@ bool MoveChunk::equalTo (MoverPtr mover, MoveChunkPtr chunk) {
 			return(false);
 		}
 
-	for (int i = 0; i < numSteps - 1; i++) {
+	for (long i = 0; i < (numSteps - 1); i++) {
 		if (stepRelPos[i] != chunk->stepRelPos[i]) {
 			DebugMoveChunk(mover, this, chunk);
 			return(false);

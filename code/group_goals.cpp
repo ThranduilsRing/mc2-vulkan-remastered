@@ -126,11 +126,12 @@ long MoverGroup::calcMoveGoals (glm::vec3 goal, long numMovers, glm::vec3* goalL
 
 	int goalRow, goalCol;
 	land->worldToCell(goal, goalRow, goalCol);
-	int topLeftRow = goalRow - GOALMAP_DIM / 2;
-	int topLeftCol = goalCol - GOALMAP_DIM / 2;
+	const int halfExtent = GOALMAP_DIM / 2;
+	const int topLeftRow = goalRow - halfExtent;
+	const int topLeftCol = goalCol - halfExtent;
 	int cellsInMap = 0;
-	for (int r = 0; r < GOALMAP_DIM; r++)
-		for (int c = 0; c < GOALMAP_DIM; c++) {
+	for (int r = 0; r < GOALMAP_DIM; ++r)
+		for (int c = 0; c < GOALMAP_DIM; ++c) {
 			if (!inMapBounds(topLeftRow + r, topLeftCol + c, GameMap->height, GameMap->width))
 				continue;
 			cellsInMap++;
@@ -146,8 +147,8 @@ long MoverGroup::calcMoveGoals (glm::vec3 goal, long numMovers, glm::vec3* goalL
 	// starts at the smaller figure instead of paying for the whole square on every call, and says so once if a search ever needs more.
 	mc2::OpenHeap openHeap(std::min(cellsInMap, 4 * GOALMAP_DIM));
 
-	int curRow = GOALMAP_DIM / 2;
-	int curCol = GOALMAP_DIM / 2;
+	int curRow{halfExtent};
+	int curCol{halfExtent};
 	
 	GoalMapNode* curMapNode = &goalView[curRow, curCol];
 
@@ -254,10 +255,10 @@ long MoverGroup::calcJumpGoals (glm::vec3 goal, long numMovers, glm::vec3* goalL
 
 	//------------------------------------------------------------
 	// The initial goal tile is placed at the center of the map...
-	int goalCell[2] = {0, 0};
+	int goalCell[2]{};
 	land->worldToCell(goal, goalCell[0], goalCell[1]);
 
-	int mapCellUL[2] = {0, 0};
+	int mapCellUL[2]{};
 	mapCellUL[0] = goalCell[0] - JUMPMAP_CELL_DIM / 2;
 	mapCellUL[1] = goalCell[1] - JUMPMAP_CELL_DIM / 2;
 
@@ -346,14 +347,12 @@ long MoverGroup::calcJumpGoals (glm::vec3 goal, long numMovers, glm::vec3* goalL
 	//-----------------------------------------------------------------
 	// Now, for each jumper, select a closest cell to the goal, mark it
 	// as theirs and close it...
-	for (int i = 0; i < numMovers; i++) {
-		//int startCellRow = 0;
-		//int startCellCol = 0;
+	for (int i = 0; i < numMovers; ++i) {
 
-		int curCellRow = goalCell[0] - mapCellUL[0];
-		int curCellCol = goalCell[1] - mapCellUL[1];
+		int curCellRow{goalCell[0] - mapCellUL[0]};
+		int curCellCol{goalCell[1] - mapCellUL[1]};
 		bool notFound = true;
-		int spiralIndex = 0;
+		int spiralIndex{0};
 		while (notFound) {
 			if (jumpMap[curCellRow][curCellCol] == -1) {
 				// Should check to see if the cell is within range...

@@ -107,7 +107,7 @@ long GlobalMap::init (PacketFilePtr packetFile, long whichPacket, bool restoreSa
 
 	long startPacket = whichPacket;
 
-	uint32_t version = 0;
+	std::uint32_t version = 0;
 	int32_t sectorDim = 0; // this is no longer used...
 	void* const header[] = {&version, &height, &width, &sectorDim, &sectorHeight, &sectorWidth, &numAreas, &numDoors, &numDoorInfos, &numDoorLinks};
 	// Each header packet is exactly 4 bytes; a packet of another size would be copied whole over the stack.
@@ -266,8 +266,9 @@ long GlobalMap::init (PacketFilePtr packetFile, long whichPacket, bool restoreSa
 				areas[i].teamID   = teamIDVal;
 				areas[i].offMap   = offMapVal;
 				areas[i].open     = openVal;
-				areas[i].doors_Legacy32bitPtr = 0;
-				areas[i].cellsCovered_Legacy32bitPtr = 0;
+				GlobalMapArea& area = areas[i];
+				area.doors_Legacy32bitPtr = 0;
+				area.cellsCovered_Legacy32bitPtr = 0;
 			}
 		}
 	} else {
@@ -594,7 +595,7 @@ long GlobalMap::init (PacketFilePtr packetFile, long whichPacket, bool restoreSa
 			mc2::fmt::to_buf(s, "     {}", mc2::fmt::safe(typeString[std::to_underlying(areas[i].type)]));
 			log->write(s);
 			for (long d = 0; d < areas[i].numDoors; d++) {
-                const DoorInfo& door = areas_doors[i][d];
+				const auto& door = areas_doors[i][d];
 				mc2::fmt::to_buf(s, "     door {:03d} is {:d} ({:d}:{:d} & {:d}) ",
 					mc2::fmt::as_i32(d), mc2::fmt::as_i32(door.doorIndex), mc2::fmt::as_i32(door.doorSide),
 					mc2::fmt::as_i32(doors[door.doorIndex].area[0]), mc2::fmt::as_i32(doors[door.doorIndex].area[1]));
@@ -620,36 +621,38 @@ long GlobalMap::write (PacketFilePtr packetFile, long whichPacket, mc2::save::Na
 	if (!packetFile)
 		return(numPackets);
 
-	uint32_t version = GLOBALMAP_VERSION_NUMBER;
-	long result = packetFile->writePacket(whichPacket++, version);
+	long result = 0;
+	auto writeScalar = [&](auto value) {
+		return result = packetFile->writePacket(whichPacket++, value);
+	};
+	writeScalar(static_cast<std::uint32_t>(GLOBALMAP_VERSION_NUMBER));
 	if (result <= 0)
 		Fatal(result, " GlobalMap.write: Unable to write version packet ");
-	result = packetFile->writePacket(whichPacket++, height);
+	writeScalar(height);
 	if (result <= 0)
 		Fatal(result, " GlobalMap.write: Unable to write height packet ");
-	result = packetFile->writePacket(whichPacket++, width);
+	writeScalar(width);
 	if (result <= 0)
 		Fatal(result, " GlobalMap.write: Unable to write width packet ");
-	uint32_t sectorDim = SECTOR_DIM;
-	result = packetFile->writePacket(whichPacket++, sectorDim);
+	writeScalar(static_cast<std::uint32_t>(SECTOR_DIM));
 	if (result <= 0)
 		Fatal(result, " GlobalMap.write: Unable to write sectorDim packet ");
-	result = packetFile->writePacket(whichPacket++, sectorHeight);
+	writeScalar(sectorHeight);
 	if (result <= 0)
 		Fatal(result, " GlobalMap.write: Unable to write sectorHeight packet ");
-	result = packetFile->writePacket(whichPacket++, sectorWidth);
+	writeScalar(sectorWidth);
 	if (result <= 0)
 		Fatal(result, " GlobalMap.write: Unable to write sectorWidth packet ");
-	result = packetFile->writePacket(whichPacket++, numAreas);
+	writeScalar(numAreas);
 	if (result <= 0)
 		Fatal(result, " GlobalMap.write: Unable to write numAreas packet ");
-	result = packetFile->writePacket(whichPacket++, numDoors);
+	writeScalar(numDoors);
 	if (result <= 0)
 		Fatal(result, " GlobalMap.write: Unable to write numDoors packet ");
-	result = packetFile->writePacket(whichPacket++, numDoorInfos);
+	writeScalar(numDoorInfos);
 	if (result <= 0)
 		Fatal(result, " GlobalMap.write: Unable to write numDoorInfos packet ");
-	result = packetFile->writePacket(whichPacket++, numDoorLinks);
+	writeScalar(numDoorLinks);
 	if (result <= 0)
 		Fatal(result, " GlobalMap.write: Unable to write numDoorLinks packet ");
 
@@ -708,8 +711,8 @@ long GlobalMap::write (PacketFilePtr packetFile, long whichPacket, mc2::save::Na
 
 	std::vector<std::array<DoorLinkPtr, 2>> doorLinkSave(MAX_GLOBALMAP_DOORS);
 	for (int i = 0; i < numDoors + NUM_DOOR_OFFSETS; i++) {
-		doorLinkSave[i][0] = doors_links[i][0];
-		doorLinkSave[i][1] = doors_links[i][1];
+		for (int side = 0; side < 2; ++side)
+			doorLinkSave[i][side] = doors_links[i][side];
 		doors_links[i][0] = nullptr;
 		doors_links[i][1] = nullptr;
 		doors[i].parent = 0;

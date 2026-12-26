@@ -107,8 +107,8 @@ long MoveMap::calcPath (const mc2_move::PathQuery& query, mc2_move::SolverScratc
 	// Storage was sized at init; each solve starts with an empty OPEN list below.
 	scratch.jumpOnBlocked = query.jumpOnBlocked;
 
-	int curCol = startC;
-	int curRow = startR;
+	int curRow{static_cast<int>(startR)};
+	int curCol{static_cast<int>(startC)};
 
 	MoveMapNodePtr curMapNode = &map[mapRowStartTable[curRow] + curCol];
 	curMapNode->g = 0;
@@ -158,7 +158,7 @@ long MoveMap::calcPath (const mc2_move::PathQuery& query, mc2_move::SolverScratc
 		MoveMapNodePtr bestMapNode = &map[bestPQNode.id];
 		bestMapNode->clearFlag(MOVEFLAG_OPEN);
 
-		int bestNodeG = bestMapNode->g;
+		const int bestNodeG = static_cast<int>(bestMapNode->g);
 
 		bestMapNode->setFlag(MOVEFLAG_CLOSED);
 
@@ -176,7 +176,7 @@ long MoveMap::calcPath (const mc2_move::PathQuery& query, mc2_move::SolverScratc
 			
 				// MINE CHECK should go in these adj tests...
 				bool adj1Open = false;
-				int adjCellIndex = map[bestPQNode.id].adjCells[StepAdjDir[dir]];
+				int adjCellIndex{static_cast<int>(map[bestPQNode.id].adjCells[StepAdjDir[dir]])};
 				if (adjCellIndex > -1)
 					if ((map[adjCellIndex].flags & MOVEFLAG_MOVER_HERE) == 0)
 						adj1Open = (map[adjCellIndex].cost < COST_BLOCKED);
@@ -216,14 +216,14 @@ long MoveMap::calcPath (const mc2_move::PathQuery& query, mc2_move::SolverScratc
 
 						char dirToParent = reverseShift[dir];
 
-						int cost = succMapNode->cost;
+						int cost{static_cast<int>(succMapNode->cost)};
 						// Diagonal movement is more costly...
 						gosASSERT(cost > 0);
 						if (isDiagonalWalk)
 							cost += (cost / 2);
 						gosASSERT(cost > 0);
 						
-						int succNodeG = bestNodeG + cost;
+						const int succNodeG = bestNodeG + cost;
 
 						if (succMapNode->flags & MOVEFLAG_OPEN) {
 							if (succNodeG < succMapNode->g) {
@@ -260,9 +260,11 @@ long MoveMap::calcPath (const mc2_move::PathQuery& query, mc2_move::SolverScratc
 
 	
 	if (goalFound) {
-		int curRow = goalCell[0] = bestRow;
-		int curCol = goalCell[1] = bestCol;
-		int numCells = 0;
+		goalCell[0] = bestRow;
+		goalCell[1] = bestCol;
+		curRow = goalCell[0];
+		curCol = goalCell[1];
+		int numCells{0};
 		// MOVE_CHUNK_SHADOW: final-path cell bbox (seed at goal end).
 		int _shFMinR = bestRow, _shFMaxR = bestRow, _shFMinC = bestCol, _shFMaxC = bestCol;
 		// MOVE_PATH_CACHE_SHADOW: FNV-1a hashes of the path cells and the
@@ -271,7 +273,7 @@ long MoveMap::calcPath (const mc2_move::PathQuery& query, mc2_move::SolverScratc
 		unsigned long long _shMoverHash = 14695981039346656037ull;
 		while ((curRow != startR) || (curCol != startC)) {
 			numCells += 1;
-			int cellOffsetIndex = (map[mapRowStartTable[curRow] + curCol].parent << 1);
+			int cellOffsetIndex = map[mapRowStartTable[curRow] + curCol].parent * 2;
 			curRow += cellShift[cellOffsetIndex++];
 			curCol += cellShift[cellOffsetIndex];
 			if (g_moveReconEnabled) {
@@ -334,7 +336,7 @@ long MoveMap::calcPath (const mc2_move::PathQuery& query, mc2_move::SolverScratc
 		path->init();
 		if (numCells) {
 			#ifdef _DEBUG			
-			int maxSteps = 
+			long maxSteps =
 			#endif
 
 			path->init(numCells);
@@ -353,14 +355,14 @@ long MoveMap::calcPath (const mc2_move::PathQuery& query, mc2_move::SolverScratc
 
 			path->target = target;
 			path->cost = map[mapRowStartTable[bestRow] + bestCol].g;
-			curRow = bestRow;
-			curCol = bestCol;
-			int curCell = numCells;
+			curRow = goalCell[0];
+			curCol = goalCell[1];
+			int curCell{numCells};
 			if (doorDirection == -1) {
 				if (goalWorldPos) {
 					goalWorldPos->x = static_cast<float>((ULc + bestCol)) * Terrain::worldUnitsPerCell + Terrain::worldUnitsPerCell / 2 - Terrain::worldUnitsMapSide / 2;
 					goalWorldPos->y = (Terrain::worldUnitsMapSide / 2) - (static_cast<float>((ULr + bestRow)) * Terrain::worldUnitsPerCell) - Terrain::worldUnitsPerCell / 2;
-					goalWorldPos->z = 0.0f; // How do we get the elevation for this point? Do we care?
+					goalWorldPos->z = static_cast<float>(0);
 					path->goal = *goalWorldPos;
 					}
 				else
@@ -403,31 +405,32 @@ long MoveMap::calcPath (const mc2_move::PathQuery& query, mc2_move::SolverScratc
 
 				glm::vec3 stepDest;
 				int cell_r, cell_c;
-				cell_r = ULr + curRow;
-				cell_c = ULc + curCol;
+				cell_r = static_cast<int>(ULr) + curRow;
+				cell_c = static_cast<int>(ULc) + curCol;
 				stepDest.x = static_cast<float>((cell_c)) * Terrain::worldUnitsPerCell + Terrain::worldUnitsPerCell / 2 - Terrain::worldUnitsMapSide / 2;
 				stepDest.y = (Terrain::worldUnitsMapSide / 2) - (static_cast<float>((cell_r)) * Terrain::worldUnitsPerCell) - Terrain::worldUnitsPerCell / 2;
-				stepDest.z = 0.0f; // How do we get the elevation for this point? Do we care?
+				stepDest.z = static_cast<float>(0);
 				if (curCell == (numCells - 1))
 					path->setDistanceToGoal(curCell, 0.0);
 				else {
-					int tempDir = path->getDirection(curCell + 1);
+					const int tempDir = path->stepList[curCell + 1].direction;
 					float tempDist = path->getDistanceToGoal(curCell + 1);
 					path->setDistanceToGoal(curCell, cellShiftDistance[tempDir] + tempDist);
 				}
 				path->setDestination(curCell, stepDest);
 				path->setCell(curCell, cell_r, cell_c);
-				path->stepList[curCell].area = GlobalMoveMap[moveLevel]->calcArea(cell_r, cell_c);
+				const int stepArea = static_cast<int>(GlobalMoveMap[moveLevel]->calcArea(cell_r, cell_c));
+				path->stepList[curCell].area = stepArea;
 
 				nodeAt(curRow, curCol).setFlag(MOVEFLAG_STEP);
-				int cellOffsetIndex = map[mapRowStartTable[curRow] + curCol].parent << 1;
+				int cellOffsetIndex = map[mapRowStartTable[curRow] + curCol].parent * 2;
 				curRow += cellShift[cellOffsetIndex++];
 				curCol += cellShift[cellOffsetIndex];
 			}
 
 			if (thruAreas[1] != -1)
 				if (thruAreas[1] != path->stepList[path->numSteps - 1].area) {
-					for (int i = 0; i < path->numSteps; i++) {
+						for (long i = 0; i < path->numSteps; i++) {
 						if (path->stepList[i].area == thruAreas[1]) {
 							path->numStepsWhenNotPaused = path->numSteps = i + 1;
 							goalCell[0] = path->stepList[i].cell[0];
@@ -541,12 +544,12 @@ long MoveMap::calcPathJUMP (const mc2_move::PathQuery& query, mc2_move::SolverSc
 	int bestRow = -1;
 	int bestCol = -1;
 
-    const int height_loc = height;
-    const int width_loc = width;
-    const int max_width_loc = maxWidth;
+	int height_loc = height;
+	int width_loc = width;
+	int max_width_loc = maxWidth;
 
-    const int num_offsets_loc = numOffsets;
-    const int jump_cost_loc = jumpCost;
+	int num_offsets_loc = numOffsets;
+	int jump_cost_loc = jumpCost;
     const long max_hprime_loc = scratch.maxHPrime;      // fixed for the whole solve; a local avoids a reload after every node store
     const bool jump_on_blocked_loc = scratch.jumpOnBlocked;
 
@@ -566,7 +569,7 @@ long MoveMap::calcPathJUMP (const mc2_move::PathQuery& query, mc2_move::SolverSc
 		MoveMapNodePtr bestMapNode = &nodeAt(bestRow, bestCol);
 		bestMapNode->clearFlag(MOVEFLAG_OPEN);
 
-		int bestNodeG = bestMapNode->g;
+		const int bestNodeG = static_cast<int>(bestMapNode->g);
 
 		bestMapNode->setFlag(MOVEFLAG_CLOSED);
 		
@@ -575,12 +578,10 @@ long MoveMap::calcPathJUMP (const mc2_move::PathQuery& query, mc2_move::SolverSc
 			break;
 		}
 		
-		int cellOffsetIndex = 0;
-		for (int dir = 0; dir < num_offsets_loc; dir++) {
+		for (int dir = 0, cellOffsetIndex = 0; dir < num_offsets_loc; ++dir) {
 			// First, make sure this is a legit direction to go. We do NOT
 			// want to clip corners, so we'll check that here...
-			//bool isDiagonalWalk = IsDiagonalStep[dir];
-			bool isDiagonalWalk = (dir&1) && (dir<8); 
+			const bool isDiagonalWalk = (dir < 8) && ((dir & 1) != 0);
             if (isDiagonalWalk) {
                 if (!adjacentCellOpenJUMP(bestRow, bestCol, StepAdjDir[dir]) && !adjacentCellOpenJUMP(bestRow, bestCol, StepAdjDir[dir + 1])) {
                     cellOffsetIndex += 2;
@@ -588,13 +589,12 @@ long MoveMap::calcPathJUMP (const mc2_move::PathQuery& query, mc2_move::SolverSc
                 }
             }
 
-			int succRow = bestRow + cellShift[cellOffsetIndex++];
-			int succCol = bestCol + cellShift[cellOffsetIndex++];
+			const int succRow = static_cast<int>(bestRow) + cellShift[cellOffsetIndex++];
+			const int succCol = static_cast<int>(bestCol) + cellShift[cellOffsetIndex++];
 			if (succRow >= 0 && succRow < height_loc && succCol >= 0 && succCol < width_loc) {
 
 				MoveMapNodePtr succMapNode = &std::mdspan<MoveMapNode, std::dextents<std::size_t, 2>>(map.data(), static_cast<std::size_t>(maxHeight), static_cast<std::size_t>(max_width_loc))[succRow, succCol];
-                int cost = succMapNode->cost;
-				if (cost < COST_BLOCKED) {
+				if (int cost = succMapNode->cost; cost < COST_BLOCKED) {
 					if (succMapNode->hPrime == HPRIME_NOT_CALCED)
 						succMapNode->hPrime = calcHPrime(succRow, succCol);
 
@@ -617,7 +617,7 @@ long MoveMap::calcPathJUMP (const mc2_move::PathQuery& query, mc2_move::SolverSc
 						}
 						gosASSERT(cost > 0);
 						
-						int succNodeG = bestNodeG + cost;
+						const int succNodeG = bestNodeG + cost;
 
 						if (succMapNode->flags & MOVEFLAG_OPEN) {
 							if (succNodeG < succMapNode->g) {
@@ -651,9 +651,11 @@ long MoveMap::calcPathJUMP (const mc2_move::PathQuery& query, mc2_move::SolverSc
 
 
 	if (goalFound) {
-		int curRow = goalCell[0] = bestRow;
-		int curCol = goalCell[1] = bestCol;
-		int numCells = 0;
+		goalCell[0] = bestRow;
+		goalCell[1] = bestCol;
+		curRow = goalCell[0];
+		curCol = goalCell[1];
+		int numCells{0};
 		while ((curRow != startR) || (curCol != startC)) {
 			numCells += 1;
 			int cellOffsetIndex = nodeAt(curRow, curCol).parent * 2;
@@ -695,7 +697,7 @@ long MoveMap::calcPathJUMP (const mc2_move::PathQuery& query, mc2_move::SolverSc
 		path->init();
 		if (numCells) {
 #ifdef _DEBUG
-			int maxSteps =
+			long maxSteps =
 #endif
 
 			path->init(numCells);
@@ -713,14 +715,14 @@ long MoveMap::calcPathJUMP (const mc2_move::PathQuery& query, mc2_move::SolverSc
 #endif
 			path->target = target;
 			path->cost = nodeAt(bestRow, bestCol).g;
-			curRow = bestRow;
-			curCol = bestCol;
-			int curCell = numCells;
+			curRow = goalCell[0];
+			curCol = goalCell[1];
+			int curCell{numCells};
 			if (doorDirection == -1) {
 				if (goalWorldPos) {
 					goalWorldPos->x = static_cast<float>((ULc + bestCol)) * Terrain::worldUnitsPerCell + Terrain::worldUnitsPerCell / 2 - Terrain::worldUnitsMapSide / 2;
 					goalWorldPos->y = (Terrain::worldUnitsMapSide / 2) - (static_cast<float>((ULr + bestRow)) * Terrain::worldUnitsPerCell) - Terrain::worldUnitsPerCell / 2;
-					goalWorldPos->z = 0.0f; // How do we get the elevation for this point? Do we care?
+					goalWorldPos->z = static_cast<float>(0);
 					path->goal = *goalWorldPos;
 					}
 				else
@@ -738,7 +740,7 @@ long MoveMap::calcPathJUMP (const mc2_move::PathQuery& query, mc2_move::SolverSc
 				glm::vec3 stepDest;
 				stepDest.x = static_cast<float>((ULc + doorC)) * Terrain::worldUnitsPerCell + Terrain::worldUnitsPerCell / 2 - Terrain::worldUnitsMapSide / 2;
 				stepDest.y = (Terrain::worldUnitsMapSide / 2) - (static_cast<float>((ULr + doorR)) * Terrain::worldUnitsPerCell) - Terrain::worldUnitsPerCell / 2;
-				stepDest.z = 0.0f; // How do we get the elevation for this point? Do we care?
+				stepDest.z = static_cast<float>(0);
 				path->setDestination(curCell, stepDest);
 				path->setDistanceToGoal(curCell, 0.0);
 				path->setCell(curCell, goalCell[0], goalCell[1]);
@@ -763,15 +765,15 @@ long MoveMap::calcPathJUMP (const mc2_move::PathQuery& query, mc2_move::SolverSc
 
 				glm::vec3 stepDest;
 				int cell_r, cell_c;
-				cell_r = ULr + curRow;
-				cell_c = ULc + curCol;
+				cell_r = static_cast<int>(ULr) + curRow;
+				cell_c = static_cast<int>(ULc) + curCol;
 				stepDest.x = static_cast<float>((cell_c)) * Terrain::worldUnitsPerCell + Terrain::worldUnitsPerCell / 2 - Terrain::worldUnitsMapSide / 2;
 				stepDest.y = (Terrain::worldUnitsMapSide / 2) - (static_cast<float>((cell_r)) * Terrain::worldUnitsPerCell) - Terrain::worldUnitsPerCell / 2;
-				stepDest.z = 0.0f; // How do we get the elevation for this point? Do we care?
+				stepDest.z = static_cast<float>(0);
 				if (curCell == (numCells - 1))
 					path->setDistanceToGoal(curCell, 0.0);
 				else {
-					int tempDir = path->getDirection(curCell + 1);
+					const int tempDir = path->stepList[curCell + 1].direction;
 					float tempDist = path->getDistanceToGoal(curCell + 1);
 					path->setDistanceToGoal(curCell, cellShiftDistance[tempDir] + tempDist);
 				}

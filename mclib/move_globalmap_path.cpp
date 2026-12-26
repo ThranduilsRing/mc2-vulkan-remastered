@@ -719,7 +719,7 @@ bool GlobalMap::toggleLog (void) {
 				mc2::fmt::to_buf(s, "     {}", mc2::fmt::safe(typeString[std::to_underlying(map->areas[i].type)]));
 				log->write(s);
 				for (long d = 0; d < map->areas[i].numDoors; d++) {
-                    const DoorInfo& di = map->areas_doors[i][d];
+					const auto& di = map->areas_doors[i][d];
 					mc2::fmt::to_buf(s, "     door {:03d} is {:d} ({:d}:{:d} & {:d}) ",
 						mc2::fmt::as_i32(d), mc2::fmt::as_i32(di.doorIndex), mc2::fmt::as_i32(di.doorSide),
 						mc2::fmt::as_i32(map->doors[di.doorIndex].area[0]), mc2::fmt::as_i32(map->doors[di.doorIndex].area[1]));

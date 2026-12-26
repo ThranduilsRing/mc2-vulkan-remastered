@@ -486,8 +486,8 @@ long Mover::calcMoveGoal (GameObjectPtr target,
 
 	if (getGroup()) {
 		MoverPtr mates[MAX_MOVERGROUP_COUNT];
-		int numMates = getGroup()->getMovers(mates);
-		for (int i = 0; i < numMates; i++) {
+		long numMates = getGroup()->getMovers(mates);
+		for (long i = 0; i < numMates; i++) {
 			if (mates[i] == this)
 				continue;
 			MechWarriorPtr pilot = mates[i]->getPilot();
@@ -526,7 +526,7 @@ long Mover::calcMoveGoal (GameObjectPtr target,
 	long deepWaterWeight = ((moveLevel == 1) ? 0 : 999999);
 
 	mc2::GoalAreaMemo goalAreaMemo(*GlobalMoveMap[moveLevel], curArea);
-	for (int r = 0; r < GOALMAP_CELL_DIM; r++)
+		for (long r = 0; r < GOALMAP_CELL_DIM; r++)
 		for (long c = 0; c < GOALMAP_CELL_DIM; c++) {
 			long curCellRow = mapCellUL[0] + r;
 			long curCellCol = mapCellUL[1] + c;
@@ -668,7 +668,7 @@ long Mover::calcMoveGoal (GameObjectPtr target,
 				cellPositionRow = curGoalCell[0];
 				cellPositionCol = curGoalCell[1];
 				__int64 lstartTime = GetCycles();
-				if (weight > -10000) {
+				if (-10000 < weight) {
 					if (movingToCapture)
 						noLOF = false;
 					else if (target)
