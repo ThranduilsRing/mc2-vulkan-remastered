@@ -129,6 +129,11 @@ TEST_CASE("menu save: a typed name loses the characters Windows refuses, before 
         {"bar.FIT", "bar"},
         {"..", ""},                           // only dots
         {"/:*", ""},                       // nothing left: the dialog stays open
+        {"a:b", "ab"},
+        {"..\\x", "x"},                    // leading dots that aimed out of the folder go
+        {"...", ""},
+        {"name. . ", "name"},              // Windows drops trailing dots and blanks
+        {"foo .fit", "foo"},
     };
     for (const auto& row : rows) CHECK(mc2::saveFileName(row.typed) == row.saved);
 }
