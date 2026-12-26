@@ -81,7 +81,7 @@ static inline unsigned long long rdtsc()
 #if !defined(PLATFORM_WINDOWS)
 #define ENTER_DEBUGGER raise(SIGTRAP);
 #elif defined(_WIN64)
-#define ENTER_DEBUGGER DebugBreak();
+#define ENTER_DEBUGGER ::DebugBreak();
 #else
 #define ENTER_DEBUGGER _asm int 3
 #endif
@@ -1012,7 +1012,7 @@ void* __stdcall gos_OpenMemoryMappedFile( mc2::czstring FileName, BYTE** MemoryI
 //
 // Closes a memory mapped file
 //
-void __stdcall gos_CloseMemoryMappedFile(void* Handle);
+auto __stdcall gos_CloseMemoryMappedFile(void* address) -> void;
 
 
 
@@ -1253,7 +1253,7 @@ DWORD __stdcall gos_GetKey();
 //
 // Returns the displayable name of a key press returned from gos_GetKey() eg: "A", "Cursor Left" or "Enter"
 //
-const char* __stdcall gos_DescribeKey(DWORD Key);
+auto __stdcall gos_DescribeKey(DWORD key) -> const char*;
 
 //////////////////////////////////////////////////////////////////////////////////
 // Clear the client keyboard buffer
@@ -3198,7 +3198,7 @@ public:
 
 class GosEventLog
 {
-	static uint64_t*	pLogBase;
+	static std::uint64_t*	pLogBase;
 	static DWORD		LogOffset;		// Offset into log in DWORDS
 	static DWORD		LogMod;			// Mod in DWORDS
 	static DWORD		NullLog[16];

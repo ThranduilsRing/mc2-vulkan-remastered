@@ -98,7 +98,7 @@ class gosRenderer {
             *outAddY = viewport_.top * h;
         }
 
-        const mat4& getProj2Screen() { return projection_; }
+        const mat4& getProj2Screen() { return this->projection_; }
         int getWidth()  const { return width_; }
         int getHeight() const { return height_; }
         const vec4& getFogColor() const { return fog_color_; }

@@ -13,7 +13,6 @@
 #include "utils/mc2log.h"
 #include "mc2fmt.h"
 #include <memory>   // VK-HUD-MIRRORCOPY-1: shared_ptr rgba mirror
-#include<map>
 #include<algorithm>
 #include <cstdint>
 #include<string>
@@ -27,7 +26,6 @@
 #include "font3d.hpp"   // HGOSFONT3D
 #include "gos_font.h"   // gosFont
 #if defined(LINUX_BUILD)
-#include<cstdarg>
 #include <chrono>                // MC2_VK_WATER_PERF thin-readback timing
 #endif  // LINUX_BUILD
 #include "platform_stdlib.h"  // portable stdlib shims
@@ -124,7 +122,7 @@ public:
     static void destroy(gosMesh* mesh) { delete mesh; }
     ~gosMesh() { delete[] vertices_; }
 
-    bool addVertices(gos_VERTEX* vertices, int count) {
+    auto addVertices(gos_VERTEX* vertices, int count) -> bool {
         if (size_ + count > capacity_) return false;
         memcpy(vertices_ + size_, vertices, sizeof(gos_VERTEX) * count);
         size_ += count;

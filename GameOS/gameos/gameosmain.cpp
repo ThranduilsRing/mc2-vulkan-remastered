@@ -329,7 +329,7 @@ static void route_event(const SDL_Event& event)
             // Release grab so Alt-Tab and other windows behave cleanly.
             graphics::set_mouse_grab(false);
             graphics::apply_os_cursor_policy("focus_lost", false);
-            g_focus_lost = true;
+            ::g_focus_lost = true;
             input::setInputFocus(false);
             return;
     }
@@ -1116,7 +1116,7 @@ int gameos_main(int argc, char** argv)
     }
     startup_phase("engine_init_done");
 
-    timing::init();
+    ::timing::init();
 
     mc2::platform::TimerResolution(true);
 
