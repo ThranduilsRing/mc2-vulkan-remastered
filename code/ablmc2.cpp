@@ -607,6 +607,8 @@ void initABL (void) {
 	ABLi_addFunction("clearmoveorders",      false, nullptr,  nullptr, execClearMoveOrdersOmni);
 	addUnitSteeringFunctions();
 	ABLi_addFunction("mw4face", false, "ii", "b", execMW4Face);
+	ABLi_addFunction("mw4lastattacker", false, "ir", "i", execMW4LastAttacker);
+	ABLi_addFunction("mw4newstrikes", false, "R", "i", execMW4NewStrikes);
 
 	logAblFunctionTableCapacity();
 }

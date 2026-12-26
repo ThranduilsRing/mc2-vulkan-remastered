@@ -273,6 +273,8 @@ void execGetChallenger (void);
 void execGetTimeWithoutOrders (void);
 void execGetFireRanges (void);
 void execMW4Face (void);
+void execMW4LastAttacker (void);
+void execMW4NewStrikes (void);
 void execGetAttackers (void);
 void execGetAttackerInfo (void);
 void execSetChallenger (void);

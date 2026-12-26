@@ -880,4 +880,50 @@ void execGetLastTacOrder(void) {
 
 	ABLi_pushInteger(code);
 	abl::copyIntArray(output, {paramList, count}, "getlasttacorder_truncated");
-}	
+}
+
+// Movers record a watch ID, turrets record a terrain part ID. Never infer
+// ownership from the victim's contacts or team.
+static GameObjectPtr mw4Shooter(unsigned id) {
+	if (id < MIN_TERRAIN_PART_ID)
+		return ObjectManager->getByWatchID(id);
+	auto* turret = getObject(id);
+	return turret && turret->getObjectClass() == TURRET ? turret : nullptr;
+}
+
+void execMW4LastAttacker (void) {
+	auto* pilot = getSteerablePilot(ABLi_popInteger());
+	const float seconds = ABLi_popReal();
+	unsigned ids[MAX_ATTACKERS]{};
+	const long n = pilot ? pilot->getAttackers(ids, seconds) : 0;
+	long part = -1;
+	float newest = -1.0f;
+	for (long i = 0; i < n; ++i) {
+		auto* record = pilot->getAttackerInfo(ids[i]);
+		if (!record || record->lastTime < newest) continue;
+		newest = record->lastTime;
+		auto* shooter = mw4Shooter(ids[i]);
+		part = !shooter ? -1 : shooter->isMover() && shooter->getCommanderId() == 0 ? 512 : shooter->getPartId();
+	}
+	ABLi_pushInteger(part);
+}
+
+void execMW4NewStrikes (void) {
+	// The full attacker list is append-only. The saved ABL array belongs to
+	// this spectator, so two simultaneous shooters have independent clocks.
+	const auto seen = ABLi_popRealBuf();
+	unsigned ids[MAX_ATTACKERS]{};
+	const long n = CurWarrior ? CurWarrior->getAttackers(ids, scenarioTime + 1.0f) : 0;
+	int strikes = 0;
+	for (long i = 0; i < n && static_cast<size_t>(i) < seen.size(); ++i) {
+		const auto* record = CurWarrior->getAttackerInfo(ids[i]);
+		if (!record || record->lastTime < scenarioTime - 5.0f) continue;
+		// Store negative time, reserving zero for an unused slot.
+		const float stamp = -record->lastTime - 1.0f;
+		if (stamp >= seen[i]) continue;
+		seen[i] = stamp;
+		auto* shooter = mw4Shooter(ids[i]);
+		if (shooter && shooter->isMover() && shooter->getCommanderId() == 0) ++strikes;
+	}
+	ABLi_pushInteger(strikes);
+}
