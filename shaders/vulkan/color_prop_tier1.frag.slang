@@ -331,6 +331,9 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
         // color at max(litRgb, float3(0.5)) so the dark, light-facing-falloff side doesn't
         // read pure black. VK omitted this -> alpha-test fences/cards rendered BLACK. Apply
         // the SAME floor verbatim before multiplying the albedo.
+        // Leaf cards are authored with black colour under their transparent texels, so every mip averages the leaf colour with black (jacaranda: 76 % of the
+        // texels): the leaf gets darker and bluer with distance. The filtered colour is coverage * leaf colour, so dividing by the filtered coverage restores the leaf colour.
+        if (vTree.y > 0.5 && kOpaqueOnly == 0 && uPacket.packetAlphaTest != 0 && (int(uFrame.sway.z + 0.5) & 128) != 0) texc.rgb = min(texc.rgb / max(texc.a, 0.05), float3(1.0));
         materialAlbedo = dvAlbedo(texc.rgb); haveAlbedo = true;
         rgb = materialAlbedo * max(vArgb, float3(lerp(0.5, 0.33, uEnv.nightState.z)));   // night: one dim floor shared with every static prop (below)
         rgb += vHighlight.rgb * vHighlight.a;
