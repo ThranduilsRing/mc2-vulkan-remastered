@@ -916,7 +916,7 @@ int	MainMenu::handleMessage( unsigned long what, unsigned long who )
 				char realText[2048];
 				cLoadString(IDS_LAWYER_BABBLE, realText, 2047 );
 				char lawyerBabble[2048];
-				DWORD pIDLen = 64;
+				DWORD pIDLen{ 64 };
 				char pID[64];
 				(*std::format_to_n( pID, sizeof(pID) - 1, "none (not needed)" ).out = '\0');
 				gos_LoadDataFromRegistry("PID", pID, &pIDLen);

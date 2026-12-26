@@ -66,7 +66,7 @@ void write_glyph_file(const std::string& path, const std::vector<gosGlyphMetrics
 
 int main(int argc, char** argv)
 {
-    if (argc < 4) {
+    if (argc <= 3) {
         print_usage();
         return 1;
     }
@@ -87,7 +87,7 @@ int main(int argc, char** argv)
         return 1;
     }
     TTF_Font* font = TTF_OpenFont(argv[1], static_cast<float>(pixelSize));
-    if (!font) {
+    if (font == nullptr) {
         std::printf("Cannot open font %s: %s\n", argv[1], SDL_GetError());
         TTF_Quit();
         SDL_Quit();

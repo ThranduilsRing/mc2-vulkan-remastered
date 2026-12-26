@@ -606,7 +606,7 @@ void MechLabScreen::begin()
 			mechCamera.setFramedPose( 0.9f, -35.f, 15.f );	// front three-quarter, 90% of the panel height
 
 
-		for (int i = COMPONENT_FORM_WEAPON_ENERGY; i < COMPONENT_FORM_JUMPJET + 1; i++ )
+		for ( int i = COMPONENT_FORM_WEAPON_ENERGY; i <= COMPONENT_FORM_JUMPJET; ++i )
 		{
 			aButton* pButton = getButton( i );
 			if ( pButton )
@@ -2164,7 +2164,7 @@ void MechLabScreen::showJumpJetItems( bool bShow )
 		}
 
 		// weapon stuff
-		for (int i = 1; i < 3; i++ )
+		for ( int i = 1; i <= 2; ++i )
 		{
 			attributeMeters[i].showGUIWindow( !bShow );
 		}

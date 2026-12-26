@@ -78,7 +78,7 @@ void mc2::VkSceneRenderer::renderListsPostObjectsStateRestore (RenderSubmissions
 	// ~1287, so terrain was overwriting our building pixels. Flush is
 	// now relocated further down, after Render.TerrainSolid completes.
 
-	// restore state as all old-style geometry is culled on CPU and all vertices are already pretransformed
+	// Legacy geometry arrives pretransformed after CPU culling, so leave GPU culling off.
 	gos_SetRenderState(gos_State_Culling, gos_Cull_None);
 	} // end RenderLists.PostObjectsStateRestore
 }

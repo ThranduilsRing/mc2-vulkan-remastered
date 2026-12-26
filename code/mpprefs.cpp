@@ -685,7 +685,7 @@ int aBmpListItem::setBmp( mc2::czstring pFileName )
 		return 0;
 
 	FullPathFileName path;
-	path.init(path2insignia, pFileName, ".tga" );
+	path.init( path2insignia, pFileName, ".tga" );
 
 	TGAFileHeader header = {};
 	File file;

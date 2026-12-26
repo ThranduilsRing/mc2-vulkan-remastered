@@ -626,7 +626,7 @@ void	aPlayerParams::setData( const _MC2Player* data)
 	if ( !mc2::str::iequals(mc2::str::from_c(pFileName), insigniaName) )
 	{
 		FullPathFileName path;
-		path.init( "data" PATH_SEPARATOR "multiplayer" PATH_SEPARATOR "insignia" PATH_SEPARATOR, data->insigniaFile, ".tga" );
+		path.init( "data" PATH_SEPARATOR "multiplayer" PATH_SEPARATOR "insignia" PATH_SEPARATOR, pFileName, ".tga" );
 
 		if ( fileExists( path ) )
 		{

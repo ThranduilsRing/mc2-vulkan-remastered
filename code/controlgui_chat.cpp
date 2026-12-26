@@ -281,7 +281,7 @@ void ControlGui::setChatText( const char* playerName, const char* message, unsig
 			}))
 		return;
     int i = 0;
-	for (; i < MAX_CHAT_COUNT - 1; i++ )
+    for ( i = 0; i < MAX_CHAT_COUNT - 1; i++ )
 	{
 		memcpy( &chatInfos[i], &chatInfos[i+1], sizeof( ChatInfo ) );
 	}
@@ -347,7 +347,7 @@ void ControlGui::renderChatText()
 	int lineCount = 0;
 	int curTime = static_cast<int>(mc2::render_view::clock().scenarioTime);   // draw reads the extract-time clock, not the tick-owned global
     int i;
-	for (i = MAX_CHAT_COUNT - 1; i > -1; i-- )
+    for ( i = MAX_CHAT_COUNT - 1; i >= 0; i-- )
 	{
 		if ( chatInfos[i].messageLength && curTime - chatInfos[i].time < CHAT_DISPLAY_TIME )
 		{
@@ -435,13 +435,13 @@ bool ControlGui::playPilotVideo( MechWarrior* pPilot, char movieCode )
 
 	char realPilotName[8];
 	strncpy(realPilotName, pPilot->getName(), 7);
-	realPilotName[7] = '\0'; // sebi: fix
+	realPilotName[7] = 0;
 
 	strcat( fileName, realPilotName ); // swap in pilot name when videos are done
 	char tmp[3];
 	tmp[0] = movieCode;
-	tmp[1] = '\0';
-	tmp[2] = '\0';
+	tmp[1] = 0;
+	tmp[2] = 0;
 	strcat( fileName, tmp );
 
 	return forceGroupBar.setPilotVideo( fileName, pPilot );

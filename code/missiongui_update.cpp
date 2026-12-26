@@ -708,7 +708,7 @@ void MissionInterfaceManager::update (void)
 	constexpr auto MC2_DAMAGE_RRTORSO = 9;
 	constexpr auto MC2_DAMAGE_RCTORSO = 10;
 			
-	DWORD CheatCommand = 0xffffffff;
+	uint32_t CheatCommand = 0xffffffffu;
 	if (userInput->getKeyDown(KEY_1) && shiftDn && ctrlDn && altDn)
 		CheatCommand = MC2_DAMAGE_HEAD;
 	if (userInput->getKeyDown(KEY_2) && shiftDn && ctrlDn && altDn)
@@ -736,7 +736,7 @@ void MissionInterfaceManager::update (void)
 
 	switch (CheatCommand)
 	{
-		case 0xffffffff:
+		case 0xffffffffu:
 			break;
 			
 		case MC2_DAMAGE_HEAD:
@@ -801,7 +801,6 @@ void MissionInterfaceManager::update (void)
 	if ( bDrawHotKeys )
 	{
 		keyboardRef->update();
-		//sebi: also check keys, otherwise no way to exit from keyboardref screen (when pressing F1)
 		update(false, false, -1, -1, nullptr,  false);
 		return;
 	}

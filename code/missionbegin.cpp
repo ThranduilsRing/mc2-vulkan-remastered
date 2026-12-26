@@ -85,7 +85,7 @@ static const std::string& previewChassis()
 MissionBegin::MissionBegin()
 {
 	s_devShellMissionBegin = this;
-	memset( screens, 0, sizeof( screens));
+	std::memset( screens, 0, sizeof( screens ) );
 
 	curScreenX = -1;
 	curScreenY = 1;
@@ -731,7 +731,7 @@ void MissionBegin::finishScreens()
 {
 	for (auto & singlePlayerScreen : singlePlayerScreens)
 	{
-		for ( int j = 0; j < DIM_SCREEN_Y; j++ )
+		for ( int j = 0; j < DIM_SCREEN_Y; ++j )
 		{
 			if ( singlePlayerScreen[j] )
 			{
@@ -749,7 +749,7 @@ void MissionBegin::finishScreens()
 void MissionBegin::fillSoloGrid()
 {
 	for ( int i = 0; i < DIM_SCREEN_X; i++ )
-		for ( int j = 0; j < DIM_SCREEN_Y; j++ )
+		for ( int j = 0; j < DIM_SCREEN_Y; ++j )
 		{
 			shellScreens[i][j] = mc2::shell::open( mc2::shell::nameOfCell( i, j ) );
 			screens[i][j] = shellScreens[i][j] ? shellScreens[i][j].get() : singlePlayerScreens[i][j].get();
@@ -777,7 +777,7 @@ void MissionBegin::dropScreens()
 	if ( curScreenX > -1 && curScreenY > -1 && screens[curScreenX][curScreenY] )
 		screens[curScreenX][curScreenY]->end();
 	for ( int i = 0; i < DIM_SCREEN_X; i++ )
-		for ( int j = 0; j < DIM_SCREEN_Y; j++ )
+		for ( int j = 0; j < DIM_SCREEN_Y; ++j )
 		{
 			screens[i][j] = nullptr;
 			singlePlayerScreens[i][j].reset();
@@ -2301,7 +2301,7 @@ void MissionBegin::beginMPlayer()
 	{
 		for ( int i = 0; i < DIM_SCREEN_X; i++ )
 		{
-			for ( int j = 0; j < DIM_SCREEN_Y; j++ )
+			for ( int j = 0; j < DIM_SCREEN_Y; ++j )
 			{
 				if ( multiplayerScreens[i][j] )
 				{

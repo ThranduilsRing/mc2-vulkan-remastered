@@ -549,8 +549,8 @@ long Mech3DAppearance::update (bool animate)
 		
 		qRotation = mc2::math::quatFromEuler(mc2::math::Euler(dRot[1].x * DEGREES_TO_RADS, dRot[1].y * DEGREES_TO_RADS, dRot[1].z * DEGREES_TO_RADS));
 
-        // sebi: update texture handle, it will not be updated it updateGeometry 
-        // is not caaled which is not correct and leads to 
+		// Both arm texture bindings need refreshing even when the geometry update is
+		// skipped, so their draw flags still match.
         // "Flags do not match either set of vertex Data" (see render_submissions.h)
 		leftArm->SetTextureHandle(0,localTextureHandle);
 
@@ -626,8 +626,8 @@ long Mech3DAppearance::update (bool animate)
 		
 		qRotation = mc2::math::quatFromEuler(mc2::math::Euler(dRot[0].x * DEGREES_TO_RADS, dRot[0].y * DEGREES_TO_RADS, dRot[0].z * DEGREES_TO_RADS));
 
-        // sebi: update texture handle, it will not be updated it updateGeometry 
-        // is not caaled which is not correct and leads to 
+		// Both arm texture bindings need refreshing even when the geometry update is
+		// skipped, so their draw flags still match.
         // "Flags do not match either set of vertex Data" (see render_submissions.h)
 		rightArm->SetTextureHandle(0,localTextureHandle);
 

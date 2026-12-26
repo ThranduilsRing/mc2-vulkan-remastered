@@ -771,8 +771,8 @@ long globalEnemyWeapons[4];
 float globalMissionValues[MAX_GLOBAL_MISSION_VALUES];
 
 
-unsigned int MultiPlayTeamId = 0xFFFFFFFF;
-unsigned int MultiPlayCommanderId = 0xFFFFFFFF;
+unsigned int MultiPlayTeamId = 0xffffffff;
+unsigned int MultiPlayCommanderId = 0xffffffff;
 
 bool useSensors = true;
 bool useCollisions = true;
