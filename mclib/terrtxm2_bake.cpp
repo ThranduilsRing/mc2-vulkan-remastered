@@ -678,7 +678,7 @@ void TerrainColorMap::burnInShadows (bool doBumpPass, mc2::czstring fileName)
 	}
 	
 	//Smooth out the shadow map to make shadows better.
-	for (long i=pixelWidth;i<((pixelWidth * pixelWidth)-pixelWidth);i++)
+	for (long i=pixelWidth+1;i<((pixelWidth * pixelWidth)-pixelWidth-1);i++)
 	{
 		if (shadowMap[i] == -1.0f)
 		{
