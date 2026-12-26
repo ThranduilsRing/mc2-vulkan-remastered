@@ -199,7 +199,7 @@ void execOrderMoveToObject (void) {
 		}
 	else {
 		object = getObject(objectId);
-		if (object)
+		if (object && CurWarrior)
 			result = CurWarrior->orderMoveToObject(false, true, ORDER_ORIGIN_COMMANDER, object, -1, -1, run);
 	}
 
