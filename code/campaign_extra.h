@@ -51,6 +51,7 @@ struct Offer { long component = 0, count = 0, price = 0; };
 struct State
 {
 	long version = blockVersion;
+	std::map<long, long> slots;   // inventory entry -> force group slot, including zero for reserve
 	std::vector<MechRow> mechs;                       // only damaged ones; built for the save, used up by the load
 	std::map<std::string, long, std::less<>> wounds;  // pilot file -> points, only hurt ones; as mechs
 	std::map<std::string, long, std::less<>> stock;   // variant name -> pieces left in the shop
@@ -107,6 +108,8 @@ inline std::string write( const State& s )
 	std::string out = std::format( "l Version = {}\r\nl StockStages = {}\r\nl LastBonus = {}\r\n", std::max( s.version, blockVersion ), s.stockStages, s.lastBonus );
 	const auto add = [&out]( const std::string& line ) { if ( line.size() <= maxLine ) out += line; };
 	int n = 0;
+	for ( const auto& [entry, slot] : s.slots )
+		add( std::format( "st Slot{} = \"{} {}\"\r\n", entry, entry, slot ) );
 	for ( const MechRow& m : s.mechs )
 	{
 		std::string line = std::format( "st Mech{} = \"{}", n++, m.entry );
@@ -181,6 +184,14 @@ inline State read( std::string_view body )
 		if ( key == "Version" ) number( blockVersion, 1'000'000, s.version );
 		else if ( key == "LastBonus" ) number( 0, 100'000'000, s.lastBonus );
 		else if ( key == "StockStages" ) number( 0, 9999, s.stockStages );
+		else if ( detail::numbered( key, "Slot" ) )
+		{
+			long entry = 0, slot = 0;
+			if ( !text || !detail::take( value, 0, 1'000'000, entry ) ) { ++s.bad; continue; }
+			const int bad = s.bad;
+			number( 0, 12, slot );
+			if ( bad == s.bad ) s.slots[entry] = slot;
+		}
 		else if ( detail::numbered( key, "Mech" ) )
 		{
 			MechRow m;
