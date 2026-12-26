@@ -132,10 +132,14 @@ long MoverGroup::calcMoveGoals (glm::vec3 goal, long numMovers, glm::vec3* goalL
 	int cellsInMap = 0;
 	for (int r = 0; r < GOALMAP_DIM; ++r)
 		for (int c = 0; c < GOALMAP_DIM; ++c) {
-			if (!inMapBounds(topLeftRow + r, topLeftCol + c, GameMap->height, GameMap->width))
-				continue;
-			cellsInMap++;
 			GoalMapNode& node = goalView[r, c];
+			if (!inMapBounds(topLeftRow + r, topLeftCol + c, GameMap->height, GameMap->width)) {
+				node.cost = COST_BLOCKED;
+				node.flags = 0;
+				node.g = 0;
+				continue;
+			}
+			cellsInMap++;
 			node.cost = GameMap->getPassable(topLeftRow + r, topLeftCol + c) ? 100 : COST_BLOCKED;
 			node.flags = GOALFLAG_AVAILABLE + GOALFLAG_NO_NEIGHBORS;
 			node.g = 0;
