@@ -350,10 +350,6 @@ struct LobbyClient::Http {
         c->body->append(p, sz * n);
         return sz * n;
     }
-    static int progress(void* user, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
-        auto* c = static_cast<Ctx*>(user);
-        return c->token->load() != c->mine;   // called at least once a second: cancel within 1 s
-    }
     Response perform(const Url& u, bool post, const std::string& path, const std::string& body, int timeoutSec, std::uint64_t mine) {
         static std::once_flag once;
         std::call_once(once, [] { curl_global_init(CURL_GLOBAL_DEFAULT); });
@@ -383,10 +379,22 @@ struct LobbyClient::Http {
         curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT_MS, static_cast<long>(timeoutSec) * 1000);
         curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, &Http::write);
         curl_easy_setopt(c, CURLOPT_WRITEDATA, &ctx);
-        curl_easy_setopt(c, CURLOPT_NOPROGRESS, 0L);
-        curl_easy_setopt(c, CURLOPT_XFERINFOFUNCTION, &Http::progress);
-        curl_easy_setopt(c, CURLOPT_XFERINFODATA, &ctx);
-        const CURLcode rc = curl_easy_perform(c);
+        // A multi handle polled every 50 ms: a cancel is seen at once, not at libcurl's next progress call (up to a second away).
+        CURLM* multi = curl_multi_init();
+        CURLcode rc = CURLE_FAILED_INIT;
+        if (multi) {
+            curl_multi_add_handle(multi, c);
+            int running = 1;
+            while (running > 0 && token.load() == mine) {
+                if (curl_multi_perform(multi, &running) != CURLM_OK) break;
+                if (running > 0 && curl_multi_poll(multi, nullptr, 0, 50, nullptr) != CURLM_OK) break;
+            }
+            rc = CURLE_ABORTED_BY_CALLBACK;
+            int left = 0;
+            while (CURLMsg* msg = curl_multi_info_read(multi, &left)) if (msg->msg == CURLMSG_DONE) rc = msg->data.result;
+            curl_multi_remove_handle(multi, c);
+            curl_multi_cleanup(multi);
+        }
         long status = 0;
         curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &status);
         r.status = static_cast<int>(status);
