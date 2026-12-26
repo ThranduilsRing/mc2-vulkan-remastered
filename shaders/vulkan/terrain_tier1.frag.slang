@@ -747,6 +747,7 @@ void main([[vk::location(0)]] float3 worldPos,
                 // TERRAIN-TAP-CULL: every reader of `blocked` returns early without rock or navigable weight (desert uses it on flats).
                 bool cliffRead = kTerrainTapCull == 0 || (TS_concreteDetail & 4) != 0 || detailW.x > 0.01 || cliffRockWeight(abs(baseN.z)) > 0.01;
                 float blocked = cliffRead ? crTerrainCliff(v_worldPos.xy) : 0.0;
+                if (cliffSkinOn()) blocked = max(blocked, cliffSkinWeight(baseN.z));   // skin faces: no navigable-rock / desert face material on top
                 if ((TS_concreteDetail & 2) != 0) crApply(baseN, cliffDx * MATV_CLIFF_TS, cliffDy * MATV_CLIFF_TS, cliffLod, blocked, N, baseColor);
                 else if (TS_detailReady >= 2) mv_cliffMaterial(baseN, cliffLod, blocked, N, baseColor);
                 if (TS_detailReady != 0) crNavigable(baseN, cliffDx * MATV_CLIFF_TS, cliffDy * MATV_CLIFF_TS,

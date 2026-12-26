@@ -24,6 +24,7 @@
 #include "../GameOS/gameos/terrain_amplify.h"
 #include "../GameOS/gameos/load_scope.h"
 #include "move.h"
+#include "Gates/render_options.h"
 #include "Gates/own/MC2_TERRAIN_AMPLIFY.h"
 #include "Gates/own/MC2_TERRAIN_AMPLIFY_DUMP.h"
 #include "Gates/own/MC2_TERRAIN_ERODE.h"
@@ -1404,6 +1405,13 @@ extern void gos_GetTerrainTintRock(float* r, float* g, float* b);
 extern void gos_GetTerrainTintGrass(float* r, float* g, float* b);
 extern void gos_GetTerrainTintDirt(float* r, float* g, float* b);
 extern float gos_GetTerrainTintStrengthScale();
+// GroundRockLook bit 64 (cliff skin, off by default): the steep faces carry the cliff_side scan (cooked set 'cliffside') whatever the biome says.
+static void applyCliffSkinRock() {
+	if ((mc2::options::current().groundRockLook & 64) == 0) return;
+	g_terrainBiomeCliffAh = "data/terrain_layers/cliff_rock_cliffside_ah.ktx2";
+	g_terrainBiomeCliffNra = "data/terrain_layers/cliff_rock_cliffside_nra.ktx2";
+	g_terrainBiomeDetail2k = false;
+}
 bool g_terrainBiomeActive = false;   // a biome was resolved for this mission: the ColourGrade tint scale does not apply
 static void applyTerrainBiome(FitIniFile* mission) {
 	static bool tintsApplied = false;
@@ -1433,6 +1441,7 @@ static void applyTerrainBiome(FitIniFile* mission) {
 			gos_SetTerrainTintStrengthScale(savedTints[9]);
 			tintsApplied = false;
 		}
+		applyCliffSkinRock();
 		return;
 	}
 	if (!tintsApplied) {
@@ -1456,6 +1465,7 @@ static void applyTerrainBiome(FitIniFile* mission) {
 		g_terrainBiomeCliffAh = ah;
 		g_terrainBiomeCliffNra = nra;
 	}
+	applyCliffSkinRock();
 	mc2::fmt::print_out("[TerrainBiome] set={} cliff={}\n", mc2::fmt::safe(set), mc2::fmt::safe(ah[0] ? ah : "stock"));
 }
 
