@@ -1032,6 +1032,9 @@ void Session::Impl::service(std::unique_lock<std::mutex>& lock) {
         enet_peer_disconnect(s.peer, Session::closeLost);
         s.peer = nullptr;
     }
+    if (s.peer && enet_list_size(&s.peer->outgoingCommands) + enet_list_size(&s.peer->outgoingSendReliableCommands) +
+                  enet_list_size(&s.peer->sentReliableCommands) > 0)
+        s.progressAt = std::chrono::steady_clock::now();   // data still drains to the guest: ENet's own timeout catches a dead peer
     if (s.error.empty() && s.setup.hosting && s.peer && s.setup.phase != LinkSetup::Phase::Ready &&
         std::chrono::steady_clock::now() - s.progressAt > Impl::visitorIdle) {
         // A visitor that stops answering (no transfer or timing step) must not hold the only place for the join limit.

@@ -612,7 +612,7 @@ DumpSummary dumpConfigWith(std::FILE* out, const DumpOptions& opts) noexcept {
             std::string w = "[CONFIG v1] warn=premain name=";
             w += r.name;
             w += " premain_value=" + valueText(r, snap.slot, nullptr);
-            w += " env_now=" + valueText(r, now, envOf(r));
+            w += " env_now=" + valueText(r, now, (r.name == "MC2_MP_SERVICE" || r.name == "MC2_MP_STUN") ? "[redacted]" : envOf(r));
             w += '\n';
             warnings.push_back(std::move(w));
         }
