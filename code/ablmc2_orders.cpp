@@ -593,7 +593,7 @@ void execOrderUnitShootPoint (void) {
 	long result = TACORDER_FAILURE;
 	if (s_ablArgGuard && !coordList)
 		abl_arg_guard_log("execOrderUnitShootPoint", "coordList");
-	else if (pilot && pilot->getVehicle() && !ABLi_getSkipOrder()) {
+	else if (coordList && pilot && pilot->getVehicle() && !ABLi_getSkipOrder()) {
 		const glm::vec3 point(coordList[0], coordList[1], coordList[2]);
 		result = pilot->orderAttackPoint(false, ORDER_ORIGIN_COMMANDER, point, ATTACK_TO_DESTROY,
 			std::to_underlying(ATTACKMETHOD_RANGED), FIRERANGE_OPTIMAL, TACORDER_PARAM_NONE);
