@@ -610,6 +610,8 @@ void initABL (void) {
 	ABLi_addFunction("mw4lastattacker", false, "ir", "i", execMW4LastAttacker);
 	ABLi_addFunction("mw4newstrikes", false, "R", "i", execMW4NewStrikes);
 	ABLi_addFunction("mw4event", false, "C", "b", execMW4Event);
+	ABLi_addFunction("mw4showgoal", false, "i", nullptr, execMW4ShowGoal);
+	ABLi_addFunction("mw4hidegoal", false, "i", nullptr, execMW4HideGoal);
 
 	logAblFunctionTableCapacity();
 }

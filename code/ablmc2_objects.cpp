@@ -741,3 +741,20 @@ void execGetMissionTuneId (void)
 {
 	ABLi_pushInteger(mission->getMissionTuneId());
 }
+
+static void mw4GoalVisibility(int index, bool visible) {
+	if (index < 0 || !objective_script_bridge::missionIsScriptHeld()) return;
+	for (auto* goal : Team::home->objectives) {
+		if (index-- != 0) continue;
+		goal->IsHiddenTrigger(!visible);
+		return;
+	}
+}
+
+void execMW4ShowGoal (void) {
+	mw4GoalVisibility(ABLi_popInteger(), true);
+}
+
+void execMW4HideGoal (void) {
+	mw4GoalVisibility(ABLi_popInteger(), false);
+}
