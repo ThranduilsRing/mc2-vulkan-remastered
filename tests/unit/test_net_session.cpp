@@ -468,8 +468,10 @@ TEST_CASE("net 1321 a visitor that leaves after the file transfer does not close
         quitter.open(false, loopbackEndpoint(23497), a, {{"data/objects/compbas.csv", {9}}});
         REQUIRE(until([&] { return host.dataReady() && quitter.dataReady(); }, [&] { host.pump(); quitter.pump(); }, 10000));
         CHECK(quitter.matchFiles() == source);
+        host.mountMatchData();   // as the game does at once: it moves the files out of the transfer
     }
     until([&] { return false; }, [&] { host.pump(); }, 200);
+    vfs::clearMatchData();
     CHECK(host.error().empty());
     net::Session guest;
     guest.open(false, loopbackEndpoint(23497), a, {{"data/objects/compbas.csv", {9}}});
