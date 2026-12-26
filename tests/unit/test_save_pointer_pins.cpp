@@ -86,7 +86,7 @@ TEST_CASE("tactical unpack drops absent terrain targets and load filters before 
 	const auto load = functionBody(readSource("code/warrior_state.cpp"), "void MechWarrior::copyFromData (");
 	const auto filter = load.find("dropCompactTerrainOrdersOnLoad(");
 	REQUIRE(filter != std::string::npos);
-	CHECK(load.find("MemCpy(tacOrderQueue,data.tacOrderQueue);") < filter);
+	CHECK(load.find("memcpy(tacOrderQueue, data.tacOrderQueue, sizeof(data.tacOrderQueue));") < filter);
 	CHECK(filter < load.find("mc2::restoreQueueMarkers("));
 }
 
@@ -114,7 +114,7 @@ TEST_CASE("source pin: MechWarrior::copyToData writes every queued order marker 
 {
 	const std::string body = functionBody(readSource("code/warrior_state.cpp"), "void MechWarrior::copyToData (MechWarriorData &data)");
 	REQUIRE_FALSE(body.empty());
-	const size_t copy = body.find("MemCpy(data.tacOrderQueue,tacOrderQueue);");
+	const size_t copy = body.find("memcpy(data.tacOrderQueue, tacOrderQueue, sizeof(data.tacOrderQueue));");
 	const size_t clear = body.find("for (auto& queued : data.tacOrderQueue) queued.marker = nullptr;");
 	REQUIRE(copy != std::string::npos);
 	REQUIRE(clear != std::string::npos);
