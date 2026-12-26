@@ -154,14 +154,16 @@ void ParseCommandLine(mc2::czstring command_line)
 			i++;
 			if (i < n_args) {
 				long teamID = textToLong(argv[i]);
-				MechWarrior::brainsEnabled[teamID] = false;
+				if (teamID >= 0 && teamID < MAX_TEAMS)
+					MechWarrior::brainsEnabled[teamID] = false;
 			}
 		}
 		else if (S_stricmp(argv[i], "-turrets_off") == 0) {
 			i++;
 			if (i < n_args) {
 				long teamID = textToLong(argv[i]);
-				Turret::turretsEnabled[teamID] = false;
+				if (teamID >= 0 && teamID < MAX_TEAMS)
+					Turret::turretsEnabled[teamID] = false;
 			}
 		}
 		else if (S_stricmp(argv[i], "-debugwins") == 0) {
@@ -203,7 +205,8 @@ void ParseCommandLine(mc2::czstring command_line)
 			i++;
 			if (i < n_args) {
 				long teamID = textToLong(argv[i]);
-				Team::noPain[teamID] = true;
+				if (teamID >= 0 && teamID < MAX_TEAMS)
+					Team::noPain[teamID] = true;
 			}
 		}
 		else if (S_stricmp(argv[i], "-disable") == 0) {
