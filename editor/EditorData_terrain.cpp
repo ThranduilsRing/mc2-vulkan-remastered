@@ -774,13 +774,26 @@ bool EditorData::reassignHeightsFromTGA( const char* fileName, int min, int max 
 		return false;
 
 	struct TGAFileHeader theader;
-	tgaFile.read((MemoryPtr)&theader,sizeof(TGAFileHeader));
+	if (tgaFile.fileSize() < sizeof(TGAFileHeader) ||
+		tgaFile.read((MemoryPtr)&theader,sizeof(TGAFileHeader)) != (long)sizeof(TGAFileHeader))
+		return false;
+
+	if ((theader.width <= 0) || (theader.height <= 0))
+		return false;
 
 	if ((theader.width > 120) || (theader.height > 120))
 	{
 		PAUSE(("TGA file is too large. Largest allowed is 120x120.  Press Continue"));
 		return false;
 	}
+
+	const long colorMapBytes = (long)theader.cm_length * theader.cm_entry_size / 8;
+	const unsigned long pixelBytes = (unsigned long)theader.width * (unsigned long)theader.height * (theader.pixel_depth >> 3);
+	const unsigned long scanBytes = (unsigned long)theader.width * (unsigned long)theader.width;
+	const unsigned long dataBytes = pixelBytes > scanBytes ? pixelBytes : scanBytes;
+	if (colorMapBytes < 0 ||
+		tgaFile.fileSize() < sizeof(TGAFileHeader) + (unsigned long)colorMapBytes + dataBytes)
+		return false;
 
 	tgaFile.seek(0);
 
@@ -789,6 +802,11 @@ bool EditorData::reassignHeightsFromTGA( const char* fileName, int min, int max 
 		return false;
 
 	result = tgaFile.read(tgaData,tgaFile.fileSize());
+	if (result != (long)tgaFile.fileSize())
+	{
+		std::free(tgaData);
+		return false;
+	}
 
 	TGAFileHeader *header = (TGAFileHeader *)tgaData;
 
