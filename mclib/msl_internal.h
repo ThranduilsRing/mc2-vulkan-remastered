@@ -76,7 +76,7 @@ inline constexpr unsigned int CURRENT_ANIM_VERSION = 0xBADDECAF;
 extern void GetNumberData (char *rawData, char *result, size_t resultSize);
 extern bool GetKeyNumber (char *text, mc2::czstring key, char *result, size_t resultSize);
 extern void GetNameData (char *rawData, char *result, size_t resultSize);
-extern void GetWordData (char *rawData, char *result);
+extern void GetWordData (char *rawData, char *result, size_t resultSize);
 #ifndef MC2_TGL_PARSE_BUFFERED_OVERLOADS
 #define MC2_TGL_PARSE_BUFFERED_OVERLOADS
 template <size_t N>
@@ -93,6 +93,11 @@ template <size_t N>
 inline void GetNameData (char *rawData, char (&result)[N])
 {
 	GetNameData(rawData, result, N);
+}
+template <size_t N>
+inline void GetWordData (char *rawData, char (&result)[N])
+{
+	GetWordData(rawData, result, N);
 }
 #endif
 extern int ObjectTextureSize;
