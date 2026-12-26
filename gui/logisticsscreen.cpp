@@ -441,7 +441,7 @@ void LogisticsScreen::update()
 		rects[i].update();
 
 	// help text
-	if ( helpTextArrayID != -1 )
+	if ( helpTextArrayID != -1 && helpTextArrayID < textCount )
 	{
 		if ( ::helpTextID )
 		{
