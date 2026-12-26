@@ -1,6 +1,8 @@
 // Draws the campaign mod's own between-mission screens (campaign_shell.h, docs/campaign-shell.md) and turns clicks into calls of LogisticsData.
 // Every price, limit and refusal comes from LogisticsData; this file decides nothing about the game.
 #include "campaign_shell.h"
+#include "campaign_mounts.h"
+#include "package_chassis.h"
 #include <chrono>
 #include "campaign_extra_game.h"
 #include "logisticsmissioninfo.h"
@@ -81,6 +83,7 @@ struct Row
 	LogisticsMech* mech = nullptr;
 	LogisticsPilot* pilot = nullptr;
 	long offer = -1;
+	long x = -1, y = -1;   // fitted weapon cell
 };
 
 void addPilot( Row& r, LogisticsPilot* p )
@@ -160,6 +163,161 @@ void addVariant( Row& r, LogisticsVariant* v, const std::string& bullet )
 	}
 }
 
+// One page-local transaction. The live unit, inventory and save writer cannot
+// see a half-finished refit. A component is addressed by cell, never by name.
+struct Workshop
+{
+	LogisticsMech* unit = nullptr;
+	std::unique_ptr<LogisticsVariant> draft;
+	std::vector<Bank> banks;
+	std::map<int, Entry> specs;
+	mc2::extra::Store store;
+	std::vector<Row> fitted, armor;
+	Entry summary;
+
+	static int number( const Entry& e, const char* key )
+	{
+		const auto it = e.find( key );
+		return it == e.end() ? -1 : std::atoi( it->second.c_str() );
+	}
+
+	std::string begin( LogisticsMech* m, const std::vector<Entry>& places, const std::vector<Entry>& weapons )
+	{
+		*this = {};
+		if ( !m || !m->getVariant()->getChassis()->getPackage() ) return "Select a unit to refit.";
+		const std::string file = mc2::str::file_stem( m->getFileName() );
+		for ( const auto& e : places )
+		{
+			const int slots = number( e, "slots" );
+			if ( slots > 0 && slots <= 12 && e.contains( "mechfile" ) && mc2::str::iequals( file, e.at( "mechfile" ) )
+				&& e.contains( "region" ) && e.contains( "zone" ) && e.contains( "kind" ) )
+				banks.push_back( { e.at( "region" ), e.at( "zone" ), e.at( "kind" ), slots } );
+		}
+		for ( const auto& e : weapons )
+			if ( e.contains( "kind" ) && number( e, "size" ) > 0 ) specs[number( e, "id" )] = e;
+		if ( banks.empty() || specs.empty() ) return "No mount data for this chassis.";
+		unit = m;
+		draft = std::make_unique<LogisticsVariant>( *m->getVariant() );
+		store = LogisticsData::instance->extra.parts;
+		refresh();
+		return {};
+	}
+
+	void refresh()
+	{
+		auto& v = *draft;
+		fitted.clear();
+		armor.clear();
+		for ( auto& bank : banks ) bank.used = 0;
+		const auto& pc = *v.getChassis()->getPackage();
+		float mass = pc.emptyMass, fire = 0;
+		const auto record = v.locationRecord();
+		LogisticsComponent* parts[64];
+		long count = 64;
+		v.getComponents( count, parts );
+		for ( long i = 0; i < count; ++i )
+		{
+			auto& c = *parts[i];
+			mass += c.getWeight();
+			if ( !c.isWeapon() ) continue;
+			fire += c.getDamage() * c.getMissilesOnHit();
+			const auto& item = record.items[i];
+			const auto* region = mc2pkg::regionForFootprint( pc, item.x, item.y, c.getComponentWidth(), c.getComponentHeight() );
+			auto& row = fitted.emplace_back();
+			auto& e = row.value;
+			e = specs[c.getID()];
+			e["part"] = c.getName();
+			e["range"] = std::array{ "Short", "Medium", "Long" }[std::clamp<int>( c.getRangeType(), 0, 2 )];
+			e["id"] = std::to_string( c.getID() );
+			e["cell"] = std::format( "{},{}", item.x, item.y );
+			e["region"] = region ? region->location : "";
+			const int b = occupy( banks, e["region"], e["kind"], number( e, "size" ) );
+			e["zone"] = b < 0 ? e["region"] : banks[b].zone;
+			if ( b < 0 ) e["legacy"] = "1";
+			row.x = item.x;
+			row.y = item.y;
+		}
+		const auto points = v.armorAllocation();
+		for ( int i = 0; i < 11; ++i )
+		{
+			auto& e = armor.emplace_back().value;
+			e["area"] = std::to_string( i );
+			e["location"] = i < 8 ? mc2pkg::locationNames[i] : std::string( mc2pkg::locationNames[i - 7] ) + " rear";
+			e["points"] = std::to_string( points[i] );
+		}
+		summary = { { "name", v.getChassisDisplayName() }, { "mechfile", mc2::str::file_stem( v.getFileName() ) },
+			{ "mass", std::format( "{:.1f}", mass ) }, { "max", whole( v.getMaxWeight() ) },
+			{ "free", std::format( "{:.1f}", v.getMaxWeight() - mass ) }, { "fire", whole( fire ) },
+			{ "armor", std::to_string( mc2::armor::total( points ) ) }, { "maxarmor", std::to_string( v.getMaxArmor() ) },
+			{ "spare", std::to_string( v.getArmor() - mc2::armor::total( points ) ) },
+			{ "speed", std::to_string( v.getSpeed() ) }, { "heat", std::to_string( v.getHeat() ) },
+			{ "cool", std::to_string( v.getMaxHeat() ) }, { "cost", std::to_string( v.getCost() ) } };
+	}
+
+	std::string change( std::string_view verb, const Row& picked, const Row& target )
+	{
+		if ( !draft ) return "Select a unit to refit.";
+		if ( verb == "commitfit" ) return LogisticsData::instance->saveRefit( unit, *draft );
+		auto next = std::make_unique<LogisticsVariant>( *draft );
+		auto stock = store;
+		if ( verb == "plate" || verb == "unplate" )
+		{
+			auto record = next->locationRecord();
+			record.armor = next->armorAllocation();
+			if ( !next->getChassis()->armorEditable || !mc2::armor::step( record.armor, number( picked.value, "area" ),
+				verb == "plate" ? 1 : -1, next->armorCapacity(), next->getArmor() ) ) return "Fixed armor, no spare points or location limit.";
+			record.armorExplicit = true;
+			if ( !next->restoreLocationRecord( std::move( record ) ) ) return "Cannot change armor.";
+		}
+		else if ( verb == "mount" )
+		{
+			const int id = number( picked.value, "id" ), index = number( target.value, "bank" );
+			if ( index < 0 || index >= std::ssize( banks ) ) return "Drop on a bank.";
+			if ( id < 0 || stock[std::to_string( id )] <= 0 || !specs.contains( id ) ) return "No spare weapon.";
+			const auto& bank = banks[index];
+			if ( !bank.accepts( specs[id]["kind"], number( specs[id], "size" ) ) ) return "Wrong type or not enough free slots.";
+			auto part = LogisticsData::instance->getComponent( id );
+			if ( !part || !part->get().isWeapon() ) return "No such weapon.";
+			const auto& regions = next->getChassis()->getPackage()->regions;
+			const auto at = std::ranges::find( regions, bank.region, &mc2pkg::Region::location );
+			if ( at == regions.end() ) return "No combat socket here.";
+			auto place = next->packageLocationPlace( &part->get(), static_cast<int>( at - regions.begin() ) );
+			if ( !place.legal ) return place.reason;
+			if ( next->addComponent( &part->get(), place.x, place.y ) != 0 ) return "Check heat, weight and space.";
+			// The legacy mapper numbers a new item from zero. Surviving items
+			// already have slots, so use the first actual vacancy in this region.
+			auto record = next->locationRecord();
+			auto& last = record.items.back();
+			last.location = mc2pkg::locationIndex( bank.region ).value_or( -1 );
+			last.slot = 0;
+			while ( std::any_of( record.items.begin(), record.items.end() - 1,
+				[&]( const auto& other ) { return other.location == last.location && other.slot == last.slot; } ) ) ++last.slot;
+			last.hardpoint = 0;
+			record.edited = true;
+			if ( !next->restoreLocationRecord( std::move( record ) ) ) return "Cannot place weapon.";
+			if ( const char* reason = next->mechLabSaveRefusal() ) return reason;
+			--stock[std::to_string( id )];
+		}
+		else
+		{
+			bool removed = false;
+			for ( const Row& row : fitted )
+			{
+				if ( verb != "strip" && ( row.x != picked.x || row.y != picked.y ) ) continue;
+				if ( !next->removeComponent( row.x, row.y ) ) return "Cannot remove this weapon.";
+				++stock[row.value.at( "id" )];
+				removed = true;
+			}
+			if ( !removed ) return "Select a fitted weapon.";
+		}
+		draft = std::move( next );
+		store.swap( stock );
+		refresh();
+		return {};
+	}
+};
+
+
 class Screen final : public LogisticsScreen
 {
 public:
@@ -172,6 +330,7 @@ public:
 	void begin() override
 	{
 		status = RUNNING;
+		lab_ = {};
 		page_ = home_;
 		overlay_ = false;
 		confirm_.clear();
@@ -227,7 +386,7 @@ public:
 		// Expand each step after the preceding init/set has run, just as for a click.
 		if ( !page_.start.empty() && shown( page_.startShow, look() ) ) act( page_.start );
 	}
-	void end() override { status = DONE; film_.reset(); camera_.setMech( nullptr ); shownModel_.clear(); drag_ = {}; arrow_ = {}; pull_ = {}; }   // a finished page draws nothing behind the next screen
+	void end() override { status = DONE; lab_ = {}; film_.reset(); camera_.setMech( nullptr ); shownModel_.clear(); drag_ = {}; arrow_ = {}; pull_ = {}; }   // a finished page draws nothing behind the next screen
 
 	void update() override
 	{
@@ -426,9 +585,11 @@ private:
 			if ( what.empty() || !i->row.empty() || !over( *i, 0, 0 ) || !shown( i->show, look() ) ) continue;
 			// Let go on a unit, the thing goes to that unit.
 			dropMech_ = nullptr;
+			dropRow_ = {};
 			eachEntry( [&]( const Item& list, const Row& r, std::size_t, long x, long y ) {
-				if ( &list != &*i || !r.mech || !over( list.rowW, list.rowH, x, y ) ) return false;
-				lastMech_ = dropMech_ = r.mech;
+				if ( &list != &*i || !over( list.rowW, list.rowH, x, y ) ) return false;
+				dropRow_ = r;
+				if ( r.mech ) lastMech_ = dropMech_ = r.mech;
 				return true; } );
 			selected_ = was.row;
 			dropping_ = true;
@@ -577,6 +738,11 @@ private:
 		const auto in = []( const Row& r, std::string_view k ) { const auto f = r.value.find( k ); return f == r.value.end() ? std::string() : f->second; };
 		if ( key.starts_with( '#' ) ) return grouped( value( key.substr( 1 ), row ) );   // {#cbills} = 250,000
 		if ( key.starts_with( "keep." ) ) return LogisticsData::instance->extra.get( key.substr( 5 ) );
+		if ( key.starts_with( "lab." ) )
+		{
+			const auto f = lab_.summary.find( key.substr( 4 ) );
+			return f == lab_.summary.end() ? std::string() : f->second;
+		}
 		if ( key.starts_with( "sel." ) ) return in( selected_, key.substr( 4 ) );
 		if ( key.starts_with( "var." ) ) { const auto f = vars_.find( key.substr( 4 ) ); return f == vars_.end() ? std::string() : f->second; }
 		if ( row )
@@ -763,6 +929,43 @@ private:
 						out.back().value["mechfile"] = mc2::str::file_stem( m->getVariant()->getFileName() );
 						out.back().value["variant"] = std::to_string( pictureVariant( m->getVariant() ) );
 					}
+			}
+		}
+		else if ( source == "banks" )
+		{
+			for ( const auto& b : lab_.banks )
+			{
+				const auto index = std::to_string( out.size() );
+				out.emplace_back().value = { { "bank", index }, { "zone", b.zone }, { "kind", b.kind },
+					{ "slots", std::to_string( b.slots ) }, { "free", std::to_string( b.slots - b.used ) },
+					{ "used", std::to_string( b.used ) }, { "region", b.region } };
+			}
+		}
+		else if ( source == "fitted" ) return lab_.fitted;
+		else if ( source == "armor" ) return lab_.armor;
+		else if ( ( source == "weapons" || source == "armory" ) && ld->campaignInfo().linear().packageLab )
+		{
+			const auto& stock = lab_.draft ? lab_.store : ld->extra.parts;
+			for ( const Entry& e : table( "weapons" ) )
+			{
+				const int id = Workshop::number( e, "id" );
+				const auto key = std::to_string( id );
+				const auto sale = ld->extra.offers.find( id );
+				const long count = source == "armory" ? ( stock.contains( key ) ? stock.at( key ) : 0 )
+					: ( sale == ld->extra.offers.end() ? 0 : sale->second.count );
+				if ( count <= 0 || id < 0 ) continue;
+				auto part = ld->getComponent( id );
+				if ( !part || !part->get().isWeapon() ) continue;
+				auto& c = part->get();
+				auto& r = out.emplace_back();
+				r.offer = id;
+				r.value = e;
+				r.value["side"] = source;
+				r.value["part"] = c.getName();
+				r.value["count"] = std::to_string( count );
+				r.value["weight"] = std::format( "{:.1f}", c.getWeight() );
+				r.value["heat"] = whole( c.getHeat() );
+				r.value["cost"] = std::to_string( source == "armory" ? c.getCost() / 2 : c.getCost() );
 			}
 		}
 		else if ( source == "partshop" && ld->partsByWeight() )
@@ -981,6 +1184,7 @@ private:
 			const std::string name( arg );   // `what` lies in the page that goes
 			if ( auto next = readWhole( name ) )
 			{
+				if ( !next->workshop ) lab_ = {};
 				page_ = std::move( *next );
 				if ( mc1 && name == "menu" )   // the old message line is behind QUIT
 					for ( Item& it : page_.items )
@@ -1035,6 +1239,25 @@ private:
 		{
 			if ( selected_.value.contains( "file" ) && ld->setCurrentMission( selected_.value.at( "file" ).c_str() ) ) readMission();
 			else { refused_ = true; note_ = "Choose an available mission."; }
+		}
+		else if ( verb == "trade" )
+		{
+			const auto& side = selected_.value["side"];
+			if ( lab_.draft || ( side != "armory" && side != "weapons" ) || arg != side ) note_ = "Select a weapon on the correct side.";
+			else note_ = ld->tradeWeapon( static_cast<int>( selected_.offer ), side == "weapons" );
+			selected_ = {};
+		}
+		else if ( verb == "workshop" )
+		{
+			if ( !ld->campaignInfo().linear().packageLab ) note_ = "No workshop.";
+			else note_ = lab_.begin( selected_.mech, table( "banks" ), table( "weapons" ) );
+			refused_ = !note_.empty();
+		}
+		else if ( verb == "commitfit" || verb == "strip" || verb == "detach" || verb == "mount" || verb == "plate" || verb == "unplate" )
+		{
+			note_ = lab_.change( verb, selected_, dropRow_ );
+			refused_ = !note_.empty();
+			selected_ = {};
 		}
 		else if ( verb == "refit" && selected_.mech && !ld->isVehicleUnit( selected_.mech ) )
 		{
@@ -1144,7 +1367,8 @@ private:
 
 	bool same( const Row& a ) const
 	{
-		if ( a.offer >= 0 ) return a.offer == selected_.offer;
+		if ( a.value.contains( "cell" ) ) return a.value.at( "cell" ) == value( "sel.cell", nullptr );
+		if ( a.offer >= 0 ) return a.offer == selected_.offer && ( !a.value.contains( "side" ) || a.value.at( "side" ) == value( "sel.side", nullptr ) );
 		if ( !a.mech && a.value.contains( "part" ) ) return a.value.at( "part" ) == value( "sel.part", nullptr );
 		if ( a.mech || selected_.mech ) return a.mech == selected_.mech;
 		if ( a.variant || selected_.variant ) return a.variant == selected_.variant;
@@ -1431,16 +1655,17 @@ private:
 
 	void model( const Rect& r )
 	{
-		if ( !selected_.variant ) return;
+		const auto* view = lab_.draft ? lab_.draft.get() : selected_.variant;
+		if ( !view ) return;
 		float sx = 1, sy = 1, ox = 0, oy = 0;
 		aObject::getCanvasTransform( sx, sy, ox, oy );
 		camera_.init( ( r.x - ox ) / sx, ( r.y - oy ) / sy, ( r.x + r.w - ox ) / sx, ( r.y + r.h - oy ) / sy );
-		if ( const std::string file = selected_.value["mechfile"]; file != shownModel_ )
+		if ( const std::string file = lab_.draft ? lab_.summary["mechfile"] : selected_.value["mechfile"]; file != shownModel_ )
 		{
 			shownModel_ = file;
-			if ( selected_.variant->getChassis()->isVehicle() ) camera_.setVehicle( file.c_str(), prefs.baseColor, prefs.highlightColor, prefs.highlightColor );
+			if ( view->getChassis()->isVehicle() ) camera_.setVehicle( file.c_str(), prefs.baseColor, prefs.highlightColor, prefs.highlightColor );
 			else camera_.setMech( file.c_str(), prefs.baseColor, prefs.highlightColor, prefs.highlightColor );
-			camera_.setScale( selected_.variant->getChassis()->getScale() );
+			camera_.setScale( view->getChassis()->getScale() );
 		}
 		if ( !camera_.hasObject() ) return;
 		camera_.setPreviewOffscreen( true );
@@ -1508,7 +1733,8 @@ private:
 	std::string confirm_;
 	Fit fit_;
 	float mouseX_ = 0, mouseY_ = 0;
-	Row selected_;
+	Row selected_, dropRow_;
+	Workshop lab_;
 	struct Drag { std::string from, again, art; Row row; float x = 0, y = 0; bool moving = false; } drag_;
 	struct Pull { std::string key; float grab = 0; Rect track; bool service = false; } pull_;
 	struct Arrow { std::string action; Rect at; float next = 0; } arrow_;   // the arrow button held by the mouse

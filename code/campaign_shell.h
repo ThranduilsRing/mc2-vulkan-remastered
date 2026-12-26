@@ -94,6 +94,7 @@ inline std::string_view dropAction( std::string_view rules, std::string_view fro
 struct Page
 {
 	long width = 640, height = 480, music = -1;
+	bool workshop = false;                 // one page-local equipment transaction
 	bool salvage = false;                   // result: the page settles the mission itself, our salvage and pilot pages stay away
 	std::string background, skip, include, font = "roboto", escape = "mainmenu";
 	std::string edit;                       // typed letters go into this `var.`
@@ -251,6 +252,7 @@ template <class File> bool readPage( File& f, Page& page, std::string& why )
 	page.width = f.num( "Width", 640 );
 	page.height = f.num( "Height", 480 );
 	page.music = f.num( "Music", -1 );
+	page.workshop = f.num( "Workshop", 0 ) != 0;
 	page.salvage = f.num( "Salvage", 0 ) != 0;
 	page.background = f.str( "Background" );
 	page.skip = f.str( "Skip" );

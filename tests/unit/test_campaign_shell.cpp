@@ -1,4 +1,6 @@
+#include <ostream>
 #include "doctest.h"
+#include "../../code/campaign_mounts.h"
 #include "../../code/campaign_shell.h"
 #include <map>
 #include <ostream>
@@ -177,4 +179,20 @@ TEST_CASE( "campaign shop: a hidden variant that one purchase file names stays o
 	REQUIRE( bare.sells( hidden, all ) );
 	bare.mark( hidden );
 	CHECK( hidden.named );
+}
+
+TEST_CASE( "campaign lab: never pool small banks, prefer typed slots, preserve a refusal" )
+{
+	using namespace mc2::shell;
+	std::vector<Bank> banks{ { "LeftArm", "pod", "Omni", 2 }, { "LeftArm", "arm", "Energy", 2 },
+		{ "RightArm", "arm", "Ballistic", 5 } };
+	CHECK( occupy( banks, "LeftArm", "Energy", 3 ) == -1 );
+	CHECK( occupy( banks, "LeftArm", "Energy", 1 ) == 1 );
+	CHECK( occupy( banks, "LeftArm", "Missile", 2 ) == 0 );
+	CHECK( occupy( banks, "LeftArm", "Ballistic", 1 ) == -1 );
+	CHECK( occupy( banks, "RightArm", "Energy", 1 ) == -1 );
+	CHECK( occupy( banks, "RightArm", "Ballistic", 0 ) == -1 );
+	CHECK( occupy( banks, "RightArm", "Ballistic", 5 ) == 2 );
+	CHECK( banks[1].used == 1 );
+	CHECK( banks[2].used == 5 );
 }
