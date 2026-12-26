@@ -1177,6 +1177,12 @@ void TerrainColorMap::resetBaseTexture (mc2::czstring fileName)
 			}
 		}
 	}
+	else
+	{
+		mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(colorMapName), "colormap not truecolor; flat fallback");
+		releaseColorMapScratch();
+		return;
+	}
 
 	// Retain CPU copy of colormap for terrain displacement HSV classification
 	// and as RGBA8 fallback for BuildColormapAtlas (required when BPTC absent).
