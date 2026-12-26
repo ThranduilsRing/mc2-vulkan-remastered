@@ -317,6 +317,7 @@ void MissionSelectionScreen::begin()
 		char errorStr[256];
 		(*std::format_to_n( errorStr, sizeof(errorStr) - 1, "couldn't open file {}", mc2::fmt::safe(static_cast<const char*>(fileName)) ).out = '\0');
 		Assert( 0, 0, errorStr );
+		return;
 	}
 	
 	operationScreen.moveTo( 0, 0 );
