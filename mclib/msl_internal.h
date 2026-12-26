@@ -73,16 +73,16 @@ inline constexpr unsigned int CURRENT_ANIM_VERSION = 0xBADDECAF;
 
 // Globals defined in msl.cpp (or elsewhere in the engine) that the split pieces share.
 #include <stddef.h>
-extern void GetNumberData (char *rawData, char *result, size_t resultSize);
+extern char *GetNumberData (char *rawData, char *result, size_t resultSize);
 extern bool GetKeyNumber (char *text, mc2::czstring key, char *result, size_t resultSize);
 extern void GetNameData (char *rawData, char *result, size_t resultSize);
 extern void GetWordData (char *rawData, char *result, size_t resultSize);
 #ifndef MC2_TGL_PARSE_BUFFERED_OVERLOADS
 #define MC2_TGL_PARSE_BUFFERED_OVERLOADS
 template <size_t N>
-inline void GetNumberData (char *rawData, char (&result)[N])
+inline char *GetNumberData (char *rawData, char (&result)[N])
 {
-	GetNumberData(rawData, result, N);
+	return GetNumberData(rawData, result, N);
 }
 template <size_t N>
 inline bool GetKeyNumber (char *text, mc2::czstring key, char (&result)[N])

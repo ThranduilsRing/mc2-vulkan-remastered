@@ -26,12 +26,22 @@ long TG_TypeShape::ParseASEFile (BYTE *aseBuffer, mc2::czstring fileName)
 		init();
 		return -1L;
 	};
+	const auto readNumber = [](char *&cursor, char *result, size_t resultSize)
+	{
+		char *next = GetNumberData(cursor, result, resultSize);
+		if (!next)
+			return false;
+		cursor = next;
+		return true;
+	};
 	char *nodeName = strstr(reinterpret_cast<char *>(aseBuffer),ASE_NODE_NAME);
 	if (!nodeName)
 		return refuse(ASE_NODE_NAME);
 
 	char nodeString[1024];
-	nodeName += strlen(ASE_NODE_NAME)+1;
+	nodeName += strlen(ASE_NODE_NAME);
+	if (*nodeName)
+		nodeName++;
 	GetNameData(nodeName,nodeString);
 
 #ifdef _DEBUG
@@ -53,7 +63,9 @@ long TG_TypeShape::ParseASEFile (BYTE *aseBuffer, mc2::czstring fileName)
 	// We will get the next GeomObject's parent if we don't check length!
 	if ((parentName != nullptr) && ((parentName - nodeName) < MAX_SCAN_LENGTH))
 	{
-		parentName += strlen(ASE_NODE_PARENT)+1;
+		parentName += strlen(ASE_NODE_PARENT);
+		if (*parentName)
+			parentName++;
 		GetNameData(parentName,nodeString);
 		
 		strncpy(parentId, nodeString, idCapacity - 1);
@@ -76,13 +88,9 @@ long TG_TypeShape::ParseASEFile (BYTE *aseBuffer, mc2::czstring fileName)
 	float center[3];
 	for (float & value : center)
 	{
-		if (!strpbrk(nodeName,"+-.0123456789"))
+		if (!readNumber(nodeName, numData, sizeof(numData)))
 			return refuse(ASE_NODE_POS);
-		GetNumberData(nodeName,numData);
 		value = static_cast<float>(atof(numData));
-		nodeName += strlen(numData);
-		if (*nodeName)
-			nodeName++;
 	}
 	nodeCenter.x = -center[0];
 	nodeCenter.z = center[1];
@@ -145,19 +153,23 @@ long TG_TypeShape::ParseASEFile (BYTE *aseBuffer, mc2::czstring fileName)
 		mc2::fmt::to_buf(vertexID, "{}{: 5d}", mc2::fmt::safe(ASE_MESH_VERTEX_ID), mc2::fmt::as_i32(i));
 
 		char *vertexData = vertices.find(i);
-		gosASSERT(vertexData != nullptr);
+		if (!vertexData)
+			return refuse(ASE_MESH_VERTEX_ID);
 			
-		vertexData += strlen(vertexID)+1;
+		vertexData += strlen(vertexID);
+		if (*vertexData)
+			vertexData++;
 
-		GetNumberData(vertexData,numberData);
-		vertexData += strlen(numberData)+1;
+		if (!readNumber(vertexData, numberData, sizeof(numberData)))
+			return refuse(ASE_MESH_VERTEX_ID);
 		listOfTypeVertices[i].position.x = -static_cast<float>(atof(numberData));
 
-		GetNumberData(vertexData,numberData);
-		vertexData += strlen(numberData)+1;
+		if (!readNumber(vertexData, numberData, sizeof(numberData)))
+			return refuse(ASE_MESH_VERTEX_ID);
 		listOfTypeVertices[i].position.z = static_cast<float>(atof(numberData));
 
-		GetNumberData(vertexData,numberData);
+		if (!readNumber(vertexData, numberData, sizeof(numberData)))
+			return refuse(ASE_MESH_VERTEX_ID);
 		listOfTypeVertices[i].position.y = static_cast<float>(atof(numberData));
 
 		//------------------------------------------------
@@ -190,24 +202,22 @@ long TG_TypeShape::ParseASEFile (BYTE *aseBuffer, mc2::czstring fileName)
 		mc2::fmt::to_buf(faceId, "{}{: 5d}:", mc2::fmt::safe(ASE_MESH_FACE_ID), mc2::fmt::as_i32(i));
 
 		char *faceData = faces.find(i);
-		gosASSERT(faceData != nullptr);
+		if (!faceData)
+			return refuse(ASE_MESH_FACE_ID);
 
 		faceData = strstr(faceData,"A:");
-		gosASSERT(faceData != nullptr);
-			
-		GetNumberData(faceData,numberData);
+		if (!faceData || !readNumber(faceData, numberData, sizeof(numberData)))
+			return refuse(ASE_MESH_FACE_ID);
 		listOfTypeTriangles[i].Vertices[0] = static_cast<DWORD>(validVertexIndex(atol(numberData)));
 
 		faceData = strstr(faceData,"B:");
-		gosASSERT(faceData != nullptr);
-
-		GetNumberData(faceData,numberData);
+		if (!faceData || !readNumber(faceData, numberData, sizeof(numberData)))
+			return refuse(ASE_MESH_FACE_ID);
 		listOfTypeTriangles[i].Vertices[1] = static_cast<DWORD>(validVertexIndex(atol(numberData)));
 
 		faceData = strstr(faceData,"C:");
-		gosASSERT(faceData != nullptr);
-	
-		GetNumberData(faceData,numberData);
+		if (!faceData || !readNumber(faceData, numberData, sizeof(numberData)))
+			return refuse(ASE_MESH_FACE_ID);
 		listOfTypeTriangles[i].Vertices[2] = static_cast<DWORD>(validVertexIndex(atol(numberData)));
 
 		if ((numTextures/2) <= 1)		//We don't need the MATLID, its always 0.  Now divBytwo to load shadow texture as well.
@@ -216,11 +226,15 @@ long TG_TypeShape::ParseASEFile (BYTE *aseBuffer, mc2::czstring fileName)
 		{
 			//Must parse MATLID to find material ID.
 			faceData = strstr(faceData,ASE_FACE_MATERIAL_ID);
-			gosASSERT(faceData != nullptr);
+			if (!faceData)
+				return refuse(ASE_FACE_MATERIAL_ID);
 
-			faceData += strlen(ASE_FACE_MATERIAL_ID)+1;
+			faceData += strlen(ASE_FACE_MATERIAL_ID);
+			if (*faceData)
+				faceData++;
 
-			GetNumberData(faceData,numberData);
+			if (!readNumber(faceData, numberData, sizeof(numberData)))
+				return refuse(ASE_FACE_MATERIAL_ID);
 
 			int matLid = atol(numberData);
 			if (matLid < 0)
@@ -241,26 +255,29 @@ long TG_TypeShape::ParseASEFile (BYTE *aseBuffer, mc2::czstring fileName)
 		if (faceData && textureVertices)
 		{
 			faceData += strlen(faceId);
-			GetNumberData(faceData,numberData);
+			if (!readNumber(faceData, numberData, sizeof(numberData)))
+				return refuse(ASE_NUM_TVFACES);
 	
 			glm::vec3 tVFaces;
 	
 			mc2::fmt::to_buf(faceId, "{} {:d}", mc2::fmt::safe(ASE_MESH_TFACE_ID), mc2::fmt::as_i32(i));
 	
 			faceData = strstr(faceData,faceId);
-			gosASSERT(faceData != nullptr);
+			if (!faceData)
+				return refuse(ASE_MESH_TFACE_ID);
 	
 			faceData += strlen(faceId);
 				
-			GetNumberData(faceData,numberData);
+			if (!readNumber(faceData, numberData, sizeof(numberData)))
+				return refuse(ASE_MESH_TFACE_ID);
 			tVFaces.x = static_cast<float>(atol(numberData));
-			faceData += strlen(numberData)+1;
 				
-			GetNumberData(faceData,numberData);
+			if (!readNumber(faceData, numberData, sizeof(numberData)))
+				return refuse(ASE_MESH_TFACE_ID);
 			tVFaces.y = static_cast<float>(atol(numberData));
-			faceData += strlen(numberData)+1;
 	
-			GetNumberData(faceData,numberData);
+			if (!readNumber(faceData, numberData, sizeof(numberData)))
+				return refuse(ASE_MESH_TFACE_ID);
 			tVFaces.z = static_cast<float>(atol(numberData));
 	
 			mc2::fmt::to_buf(faceId, "{}", mc2::fmt::safe(ASE_NUM_TVERTEX));
@@ -271,11 +288,13 @@ long TG_TypeShape::ParseASEFile (BYTE *aseBuffer, mc2::czstring fileName)
 			mc2::fmt::to_buf(faceId, "{} {:d}", mc2::fmt::safe(ASE_MESH_TVERT_ID), mc2::fmt::as_i32(static_cast<int>(tVFaces.x)));
 	
 			faceData = strstr(faceData,faceId);
-			gosASSERT(faceData != nullptr);
+			if (!faceData)
+				return refuse(ASE_MESH_TVERT_ID);
 	
 			faceData += strlen(faceId);
 				
-			GetNumberData(faceData,numberData);
+			if (!readNumber(faceData, numberData, sizeof(numberData)))
+				return refuse(ASE_MESH_TVERT_ID);
 			listOfTypeTriangles[i].uvdata.u0 = static_cast<float>(atof(numberData));
 	
 			if ((listOfTypeTriangles[i].uvdata.u0 > 100.0f) || (listOfTypeTriangles[i].uvdata.u0 < -100.0f))
@@ -287,9 +306,8 @@ long TG_TypeShape::ParseASEFile (BYTE *aseBuffer, mc2::czstring fileName)
 				listOfTypeTriangles[i].uvdata.u0 = 0.0f;
 			}
 	
-			faceData += strlen(numberData)+1;
-				
-			GetNumberData(faceData,numberData);
+			if (!readNumber(faceData, numberData, sizeof(numberData)))
+				return refuse(ASE_MESH_TVERT_ID);
 			listOfTypeTriangles[i].uvdata.v0 = 1.0f - static_cast<float>(atof(numberData));
 	
 			if ((listOfTypeTriangles[i].uvdata.v0 > 100.0f) || (listOfTypeTriangles[i].uvdata.v0 < -100.0f))
@@ -309,11 +327,13 @@ long TG_TypeShape::ParseASEFile (BYTE *aseBuffer, mc2::czstring fileName)
 			mc2::fmt::to_buf(faceId, "{} {:d}", mc2::fmt::safe(ASE_MESH_TVERT_ID), mc2::fmt::as_i32(static_cast<int>(tVFaces.y)));
 	
 			faceData = strstr(faceData,faceId);
-			gosASSERT(faceData != nullptr);
+			if (!faceData)
+				return refuse(ASE_MESH_TVERT_ID);
 	
 			faceData += strlen(faceId);
 				
-			GetNumberData(faceData,numberData);
+			if (!readNumber(faceData, numberData, sizeof(numberData)))
+				return refuse(ASE_MESH_TVERT_ID);
 			listOfTypeTriangles[i].uvdata.u1 = static_cast<float>(atof(numberData));
 			if ((listOfTypeTriangles[i].uvdata.u1 > 100.0f) || (listOfTypeTriangles[i].uvdata.u1 < -100.0f))
 			{
@@ -324,9 +344,8 @@ long TG_TypeShape::ParseASEFile (BYTE *aseBuffer, mc2::czstring fileName)
 				listOfTypeTriangles[i].uvdata.u1 = 0.0f;
 			}
 	
-			faceData += strlen(numberData)+1;
-				
-			GetNumberData(faceData,numberData);
+			if (!readNumber(faceData, numberData, sizeof(numberData)))
+				return refuse(ASE_MESH_TVERT_ID);
 			listOfTypeTriangles[i].uvdata.v1 = 1.0f - static_cast<float>(atof(numberData));
 			if ((listOfTypeTriangles[i].uvdata.v1 > 100.0f) || (listOfTypeTriangles[i].uvdata.v1 < -100.0f))
 			{
@@ -345,11 +364,13 @@ long TG_TypeShape::ParseASEFile (BYTE *aseBuffer, mc2::czstring fileName)
 			mc2::fmt::to_buf(faceId, "{} {:d}", mc2::fmt::safe(ASE_MESH_TVERT_ID), mc2::fmt::as_i32(static_cast<int>(tVFaces.z)));
 	
 			faceData = strstr(faceData,faceId);
-			gosASSERT(faceData != nullptr);
+			if (!faceData)
+				return refuse(ASE_MESH_TVERT_ID);
 	
 			faceData += strlen(faceId);
 				
-			GetNumberData(faceData,numberData);
+			if (!readNumber(faceData, numberData, sizeof(numberData)))
+				return refuse(ASE_MESH_TVERT_ID);
 			listOfTypeTriangles[i].uvdata.u2 = static_cast<float>(atof(numberData));
 			if ((listOfTypeTriangles[i].uvdata.u2 > 100.0f) || (listOfTypeTriangles[i].uvdata.u2 < -100.0f))
 			{
@@ -360,9 +381,8 @@ long TG_TypeShape::ParseASEFile (BYTE *aseBuffer, mc2::czstring fileName)
 				listOfTypeTriangles[i].uvdata.u2 = 0.0f;
 			}
 	
-			faceData += strlen(numberData)+1;
-				
-			GetNumberData(faceData,numberData);
+			if (!readNumber(faceData, numberData, sizeof(numberData)))
+				return refuse(ASE_MESH_TVERT_ID);
 			listOfTypeTriangles[i].uvdata.v2 = 1.0f - static_cast<float>(atof(numberData));
 			if ((listOfTypeTriangles[i].uvdata.v2 > 100.0f) || (listOfTypeTriangles[i].uvdata.v2 < -100.0f))
 			{
@@ -389,29 +409,30 @@ long TG_TypeShape::ParseASEFile (BYTE *aseBuffer, mc2::czstring fileName)
 		faceData = strstr(reinterpret_cast<char *>(aseBuffer),faceId);
 		if (faceData && colourVertices)
 		{
-			gosASSERT(faceData != nullptr);
-
 			faceData += strlen(faceId);
-			GetNumberData(faceData,numberData);
+			if (!readNumber(faceData, numberData, sizeof(numberData)))
+				return refuse(ASE_NUM_CVFACES);
 
 			glm::vec3 cVFaces;
 
 			mc2::fmt::to_buf(faceId, "{} {:d}", mc2::fmt::safe(ASE_MESH_CFACE_ID), mc2::fmt::as_i32(i));
 
 			faceData = strstr(faceData,faceId);
-			gosASSERT(faceData != nullptr);
+			if (!faceData)
+				return refuse(ASE_MESH_CFACE_ID);
 
 			faceData += strlen(faceId);
 				
-			GetNumberData(faceData,numberData);
+			if (!readNumber(faceData, numberData, sizeof(numberData)))
+				return refuse(ASE_MESH_CFACE_ID);
 			cVFaces.x = static_cast<float>(atol(numberData));
-			faceData += strlen(numberData)+1;
 				
-			GetNumberData(faceData,numberData);
+			if (!readNumber(faceData, numberData, sizeof(numberData)))
+				return refuse(ASE_MESH_CFACE_ID);
 			cVFaces.y = static_cast<float>(atol(numberData));
-			faceData += strlen(numberData)+1;
 
-			GetNumberData(faceData,numberData);
+			if (!readNumber(faceData, numberData, sizeof(numberData)))
+				return refuse(ASE_MESH_CFACE_ID);
 			cVFaces.z = static_cast<float>(atol(numberData));
 
 			mc2::fmt::to_buf(faceId, "{}", mc2::fmt::safe(ASE_NUM_CVERTEX));
@@ -422,21 +443,21 @@ long TG_TypeShape::ParseASEFile (BYTE *aseBuffer, mc2::czstring fileName)
 			mc2::fmt::to_buf(faceId, "{} {:d}", mc2::fmt::safe(ASE_MESH_VERTCOL_ID), mc2::fmt::as_i32(static_cast<int>(cVFaces.x)));
 
 			faceData = strstr(faceData,faceId);
-			gosASSERT(faceData != nullptr);
+			if (!faceData)
+				return refuse(ASE_MESH_VERTCOL_ID);
 
 			faceData += strlen(faceId);
 				
-			GetNumberData(faceData,numberData);
+			if (!readNumber(faceData, numberData, sizeof(numberData)))
+				return refuse(ASE_MESH_VERTCOL_ID);
 			float red = static_cast<float>(atof(numberData));
 
-			faceData += strlen(numberData)+1;
-				
-			GetNumberData(faceData,numberData);
+			if (!readNumber(faceData, numberData, sizeof(numberData)))
+				return refuse(ASE_MESH_VERTCOL_ID);
 			float green = static_cast<float>(atof(numberData));
 
-			faceData += strlen(numberData)+1;
-
-			GetNumberData(faceData,numberData);
+			if (!readNumber(faceData, numberData, sizeof(numberData)))
+				return refuse(ASE_MESH_VERTCOL_ID);
 			float blue = static_cast<float>(atof(numberData));
 
 			DWORD redC = red * 0xff;
@@ -453,21 +474,21 @@ long TG_TypeShape::ParseASEFile (BYTE *aseBuffer, mc2::czstring fileName)
 			mc2::fmt::to_buf(faceId, "{} {:d}", mc2::fmt::safe(ASE_MESH_VERTCOL_ID), mc2::fmt::as_i32(static_cast<int>(cVFaces.y)));
 
 			faceData = strstr(faceData,faceId);
-			gosASSERT(faceData != nullptr);
+			if (!faceData)
+				return refuse(ASE_MESH_VERTCOL_ID);
 
 			faceData += strlen(faceId);
 				
-			GetNumberData(faceData,numberData);
+			if (!readNumber(faceData, numberData, sizeof(numberData)))
+				return refuse(ASE_MESH_VERTCOL_ID);
 			red = static_cast<float>(atof(numberData));
 
-			faceData += strlen(numberData)+1;
-				
-			GetNumberData(faceData,numberData);
+			if (!readNumber(faceData, numberData, sizeof(numberData)))
+				return refuse(ASE_MESH_VERTCOL_ID);
 			green = static_cast<float>(atof(numberData));
 
-			faceData += strlen(numberData)+1;
-
-			GetNumberData(faceData,numberData);
+			if (!readNumber(faceData, numberData, sizeof(numberData)))
+				return refuse(ASE_MESH_VERTCOL_ID);
 			blue = static_cast<float>(atof(numberData));
 
 			redC = red * 0xff;
@@ -484,21 +505,21 @@ long TG_TypeShape::ParseASEFile (BYTE *aseBuffer, mc2::czstring fileName)
 			mc2::fmt::to_buf(faceId, "{} {:d}", mc2::fmt::safe(ASE_MESH_VERTCOL_ID), mc2::fmt::as_i32(static_cast<int>(cVFaces.z)));
 
 			faceData = strstr(faceData,faceId);
-			gosASSERT(faceData != nullptr);
+			if (!faceData)
+				return refuse(ASE_MESH_VERTCOL_ID);
 
 			faceData += strlen(faceId);
 				
-			GetNumberData(faceData,numberData);
+			if (!readNumber(faceData, numberData, sizeof(numberData)))
+				return refuse(ASE_MESH_VERTCOL_ID);
 			red = static_cast<float>(atof(numberData));
 
-			faceData += strlen(numberData)+1;
-				
-			GetNumberData(faceData,numberData);
+			if (!readNumber(faceData, numberData, sizeof(numberData)))
+				return refuse(ASE_MESH_VERTCOL_ID);
 			green = static_cast<float>(atof(numberData));
 
-			faceData += strlen(numberData)+1;
-
-			GetNumberData(faceData,numberData);
+			if (!readNumber(faceData, numberData, sizeof(numberData)))
+				return refuse(ASE_MESH_VERTCOL_ID);
 			blue = static_cast<float>(atof(numberData));
 
 			redC = red * 0xff;
@@ -517,19 +538,21 @@ long TG_TypeShape::ParseASEFile (BYTE *aseBuffer, mc2::czstring fileName)
 
 		mc2::fmt::to_buf(faceId, "{} {:d}", mc2::fmt::safe(ASE_FACE_NORMAL_ID), mc2::fmt::as_i32(i));
 		faceData = normals.find(i);
-		gosASSERT(faceData != nullptr);		
+		if (!faceData)
+			return refuse(ASE_FACE_NORMAL_ID);
 
 		faceData += strlen(faceId);
 			
-		GetNumberData(faceData,numberData);
+		if (!readNumber(faceData, numberData, sizeof(numberData)))
+			return refuse(ASE_FACE_NORMAL_ID);
 		listOfTypeTriangles[i].faceNormal.x = -static_cast<float>(atof(numberData));
-		faceData += strlen(numberData)+1;
 			
-		GetNumberData(faceData,numberData);
+		if (!readNumber(faceData, numberData, sizeof(numberData)))
+			return refuse(ASE_FACE_NORMAL_ID);
 		listOfTypeTriangles[i].faceNormal.z = static_cast<float>(atof(numberData));
-		faceData += strlen(numberData)+1;
 
-		GetNumberData(faceData,numberData);
+		if (!readNumber(faceData, numberData, sizeof(numberData)))
+			return refuse(ASE_FACE_NORMAL_ID);
 		listOfTypeTriangles[i].faceNormal.y = static_cast<float>(atof(numberData));
 
 		char vertexID[256];
@@ -540,27 +563,27 @@ long TG_TypeShape::ParseASEFile (BYTE *aseBuffer, mc2::czstring fileName)
 			vertexData = strstr(vertexData,vertexID);
 			if (!vertexData || !strpbrk(vertexData,"+-.0123456789"))
 				break;
-			GetNumberData(vertexData,numberData);
+			if (!readNumber(vertexData, numberData, sizeof(numberData)))
+				break;
 			int vertexNum = static_cast<int>(validVertexIndex(atol(numberData)));
 			vertexNormalCount[vertexNum]++;
 
-			vertexData += strlen(vertexID)+strlen(numberData)+1;
-
 			if (!strpbrk(vertexData,"+-.0123456789"))
 				break;
-			GetNumberData(vertexData,numberData);
-			vertexData += strlen(numberData)+1;
+			if (!readNumber(vertexData, numberData, sizeof(numberData)))
+				break;
 			listOfTypeVertices[vertexNum].normal.x += -static_cast<float>(atof(numberData));
 
 			if (!strpbrk(vertexData,"+-.0123456789"))
 				break;
-			GetNumberData(vertexData,numberData);
-			vertexData += strlen(numberData)+1;
+			if (!readNumber(vertexData, numberData, sizeof(numberData)))
+				break;
 			listOfTypeVertices[vertexNum].normal.z += static_cast<float>(atof(numberData));
 
 			if (!strpbrk(vertexData,"+-.0123456789"))
 				break;
-			GetNumberData(vertexData,numberData);
+			if (!readNumber(vertexData, numberData, sizeof(numberData)))
+				break;
 			listOfTypeVertices[vertexNum].normal.y += static_cast<float>(atof(numberData));
 		}
 

@@ -87,16 +87,16 @@ extern bool renderTGLShapes;
 
 
 // Free functions defined in the split pieces.
-void GetNumberData (char *rawData, char *result, size_t resultSize);
+char *GetNumberData (char *rawData, char *result, size_t resultSize);
 bool GetKeyNumber (char *text, mc2::czstring key, char *result, size_t resultSize);
 void GetWordData (char *rawData, char *result, size_t resultSize);
 void GetNameData (char *rawData, char *result, size_t resultSize);
 #ifndef MC2_TGL_PARSE_BUFFERED_OVERLOADS
 #define MC2_TGL_PARSE_BUFFERED_OVERLOADS
 template <size_t N>
-inline void GetNumberData (char *rawData, char (&result)[N])
+inline char *GetNumberData (char *rawData, char (&result)[N])
 {
-	GetNumberData(rawData, result, N);
+	return GetNumberData(rawData, result, N);
 }
 template <size_t N>
 inline bool GetKeyNumber (char *text, mc2::czstring key, char (&result)[N])
