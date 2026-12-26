@@ -597,11 +597,11 @@ void Mission::initTeamsAndCommanders(MissionLoadType loadType, glm::vec3* dropZo
 					result = missionFile->readIdLong("CommanderId", cID);
 					// MC2_VERIFY reclassified from gosASSERT (slice MC2-VERIFY-LIVE-1)
 					MC2_VERIFY(result == NO_ERR, "Mission::init: [%s] missing CommanderId", partName);
-					if (!MC2_VERIFY(cID >= 0 && cID < MAX_COMMANDERS,
-							"Mission::init: [%s] CommanderId %ld outside [0, MAX_COMMANDERS) -- bounding",
-							partName, cID))
-						cID = (cID < 0) ? 0 : MAX_COMMANDERS - 1;
-					commanderID = static_cast<char>(cID);
+					const long boundedCID = mission_commander_team::boundPartId(cID, MAX_COMMANDERS);
+					MC2_VERIFY(cID == boundedCID,
+							"Mission::init: [%s] CommanderId %ld outside [-1, MAX_COMMANDERS) -- bounding",
+							partName, cID);
+					commanderID = static_cast<char>(boundedCID);
 				}
 
 				if (MPlayer && dropZoneList) {
@@ -621,14 +621,16 @@ void Mission::initTeamsAndCommanders(MissionLoadType loadType, glm::vec3* dropZo
 				// static Team::teams[MAX_TEAMS]/Commander::commanders[
 				// MAX_COMMANDERS] init-loop WRITES below (adversarial A5, the
 				// SP-reachable landmine). Verify at the read site + bound.
-				if (!MC2_VERIFY(static_cast<long>(teamID) >= 0 && static_cast<long>(teamID) < MAX_TEAMS,
-						"Mission::init: [%s] TeamId %d outside [0, MAX_TEAMS) -- bounding",
-						partName, static_cast<int>(teamID)))
-					teamID = (teamID < 0) ? 0 : MAX_TEAMS - 1;
-				if (!MC2_VERIFY(static_cast<long>(commanderID) >= 0 && static_cast<long>(commanderID) < MAX_COMMANDERS,
-						"Mission::init: [%s] CommanderId %d outside [0, MAX_COMMANDERS) -- bounding",
-						partName, static_cast<int>(commanderID)))
-					commanderID = (commanderID < 0) ? 0 : MAX_COMMANDERS - 1;
+				const long boundedTeam = mission_commander_team::boundPartId(teamID, MAX_TEAMS);
+				MC2_VERIFY(static_cast<long>(teamID) == boundedTeam,
+						"Mission::init: [%s] TeamId %d outside [-1, MAX_TEAMS) -- bounding",
+						partName, static_cast<int>(teamID));
+				teamID = static_cast<char>(boundedTeam);
+				const long boundedCommander = mission_commander_team::boundPartId(commanderID, MAX_COMMANDERS);
+				MC2_VERIFY(static_cast<long>(commanderID) == boundedCommander,
+						"Mission::init: [%s] CommanderId %d outside [-1, MAX_COMMANDERS) -- bounding",
+						partName, static_cast<int>(commanderID));
+				commanderID = static_cast<char>(boundedCommander);
 
 				mission_commander_team::notePartTeam(f.commanderPartTeam, commanderID, teamID);
 				maxCommanderID = std::max<long>(maxCommanderID, commanderID);
