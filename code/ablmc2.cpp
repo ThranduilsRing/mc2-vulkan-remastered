@@ -606,6 +606,7 @@ void initABL (void) {
 	ABLi_addFunction("getcurtacordertime",   false, nullptr,  "r",  execGetCurTacOrderTime);
 	ABLi_addFunction("clearmoveorders",      false, nullptr,  nullptr, execClearMoveOrdersOmni);
 	addUnitSteeringFunctions();
+	ABLi_addFunction("mw4face", false, "ii", "b", execMW4Face);
 
 	logAblFunctionTableCapacity();
 }
