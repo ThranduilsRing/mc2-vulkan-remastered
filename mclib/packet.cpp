@@ -261,7 +261,7 @@ void PacketFile::close()
 }
 
 //---------------------------------------------------------------------------
-int PacketFile::readPacketOffset(int packet, int* lastType)
+auto PacketFile::readPacketOffset(int packet, int* lastType) -> int
 {
 	// A negative index must not reach the seek table.
 	if (packet < 0 || packet >= numPackets)
@@ -277,7 +277,7 @@ int PacketFile::readPacketOffset(int packet, int* lastType)
 }
 
 //---------------------------------------------------------------------------
-int PacketFile::readPacket(int packet, unsigned char *buffer)
+auto PacketFile::readPacket(int packet, unsigned char* buffer) -> int
 {
 	if (packet == -1)
 		packet = currentPacket;
@@ -299,7 +299,7 @@ int PacketFile::readPacket(int packet, unsigned char *buffer)
 
 	// Both compressed kinds store a length word, then the packed bytes.
 	const int packedBytes = packetSize - static_cast<int>(sizeof(unsigned int));
-	seek(packetBase + sizeof(unsigned int));
+	seek(packetBase + static_cast<long>(sizeof(unsigned int)));
 	if (!ensureInflateScratch(packetSize))
 		return 0;
 	read(LZPacketBuffer, packedBytes);
@@ -309,7 +309,7 @@ int PacketFile::readPacket(int packet, unsigned char *buffer)
 		const long got = static_cast<long>(LZDecomp(buffer, LZPacketBuffer, packedBytes, packetUnpackedSize));
 		if (got != packetUnpackedSize)
 		{
-			SPEW(("PACKET", "LZDecomp length!= uncompressed length"));
+			SPEW(("PACKET", "LZDecomp size mismatch: expected %d, got %ld", packetUnpackedSize, got));
 			return 0;
 		}
 		return got;
@@ -324,7 +324,7 @@ int PacketFile::readPacket(int packet, unsigned char *buffer)
 }
 
 //---------------------------------------------------------------------------
-int PacketFile::seekPacket(int packet)
+auto PacketFile::seekPacket(int packet) -> int
 {
 	// A negative index is a plain range error (no STOP): it used to fall through to
 	// seekTable[packet], an out-of-bounds read.
@@ -420,7 +420,7 @@ void PacketFile::operator -- (void)
 }
 
 //---------------------------------------------------------------------------
-void PacketFile::reserve(unsigned int count, bool useCheckSum)
+auto PacketFile::reserve(unsigned int count, bool useCheckSum) -> void
 {
 	// Only a fresh file is set up; a file that already has packets is left alone.
 	// Call before the first write to a newly created file.
@@ -448,7 +448,7 @@ void PacketFile::reserve(unsigned int count, bool useCheckSum)
 }
 
 //---------------------------------------------------------------------------
-int PacketFile::writePacket(int packet, MemoryPtr buffer, unsigned int nbytes, unsigned char pType)
+auto PacketFile::writePacket(int packet, MemoryPtr buffer, unsigned int nbytes, unsigned char pType) -> int
 {
 	// Appends the packet at the end of the file and records its start in the
 	// table. It cannot replace an existing packet; the two-argument overload
@@ -538,7 +538,7 @@ int PacketFile::writePacket(int packet, MemoryPtr buffer, unsigned int nbytes, u
 }
 
 //---------------------------------------------------------------------------
-int PacketFile::writePacket(int packet, MemoryPtr buffer)
+auto PacketFile::writePacket(int packet, MemoryPtr buffer) -> int
 {
 	// Overwrites the packet in place. The new payload must be exactly the old
 	// size and the packet must be stored uncompressed.

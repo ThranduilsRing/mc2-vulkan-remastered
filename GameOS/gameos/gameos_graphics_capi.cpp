@@ -549,7 +549,7 @@ size_t __stdcall gos_GetMachineInformation( MachineInfo query, int deviceIndex, 
 
 int gos_GetWindowDisplayIndex()
 {   
-    gosASSERT(g_gos_renderer);
+    gosASSERT(g_gos_renderer != nullptr);
 
     return mc2::platform::GetWindowDisplayIndex();
 }

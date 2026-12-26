@@ -101,7 +101,7 @@ class PacketFile : public File
 		int readPacketOffset (int packet, int *lastType = nullptr);
 
 		// Selects a packet and loads its sizes and type: NO_ERR, PACKET_OUT_OF_RANGE or BAD_PACKET_VERSION.
-		int seekPacket(int packet);
+		auto seekPacket(int packet) -> int;
 		// Selects a packet (-1: keep the selected one) and unpacks it into dest, which needs getPacketSize() bytes.
 		// Returns the bytes delivered, 0 for a missing, null or undecodable packet.
 		int readPacket(int packet, unsigned char* dest);
@@ -134,7 +134,7 @@ class PacketFile : public File
 		int writePacket(int packet, MemoryPtr buffer, unsigned int nbytes, unsigned char pType = ANY_PACKET_TYPE);
 		// Overwrites a raw packet in place with exactly its old size: NO_ERR, PACKET_WRONG_SIZE for a compressed packet,
 		// BAD_WRITE_ERR for a short write, 0 for an index outside the file.
-		int writePacket(int packet, MemoryPtr buffer);
+		auto writePacket(int packet, MemoryPtr buffer) -> int;
 		// Appends one value's own bytes. By value, because the version above writes into the memory it is given.
 		template <typename Value>
 		int writePacket(int packet, Value value, unsigned char pType = ANY_PACKET_TYPE)

@@ -34,6 +34,7 @@ extern float g_pilotJumpFlameScale;   // mclib/mech3d_render.cpp
 #include "../GameOS/gameos/mover_hidden_keys.h"
 #include "sim_overlap.h"
 #include "sim_pose_kernel.h"
+#include "mech_body_draw.h"   // 649c
 
 #include"memfunc.h"
 
@@ -225,13 +226,12 @@ class Mech3DAppearanceType: public AppearanceType
 
 			mechShadowShape = nullptr;
     
-            //sebi: init to not contain garbage
 		    mechForwardDmgShape = nullptr;
 		    mechBackwardDmgShape = nullptr;
             leftArm = nullptr;
             rightArm = nullptr;
             numFootNodes = 0;
-            MemSet(gestures, 0);
+            memset( gestures, 0, sizeof( gestures ) );
 		}
 
 		Mech3DAppearanceType (void) 
@@ -362,6 +362,11 @@ struct _MechAppearanceData
 	TG_MultiShapePtr const mechShape = pv_.shape; long& rotationalNodeIndex = pv_.rotNode; \
 	long& hitLeftNodeIndex = pv_.hitLeft; long& hitRightNodeIndex = pv_.hitRight; const long currentLOD = pv_.lod; \
 	const glm::vec3 position = pv_.pos; const float rotation = pv_.rot;
+
+// 649c: true when a mover body sphere (MC2 world) off the view still casts its sun-swept shadow into it: the mover map's
+// admission test (shadow_mover_fit.h sweptShadowInView) against the live camera. Mechs and ground vehicles then stay posed
+// and are submitted shadow-only (kMechRenderFlagShadowOnly), so their shadow neither freezes nor vanishes at the view edge.
+bool mc2MoverShadowInView(const glm::vec3& center, float radius);
 
 class Mech3DAppearance: public ObjectAppearance
 {
@@ -675,7 +680,7 @@ class Mech3DAppearance: public ObjectAppearance
 
 		virtual void updateFootprints (void);
 
-		virtual void updateGeometry (void);
+		virtual void updateGeometry (bool effects = true);
 		void tickImportedAnimation(bool advanceClock, bool preview);
 
 		// Poses the node hierarchy (gesture frame, torso twist) for a mech updateGeometry skipped as off screen. WHY: the

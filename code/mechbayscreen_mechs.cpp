@@ -150,7 +150,7 @@ void MechBayScreen::setMech( LogisticsMech* pMech,  bool bCommandFromLB )
 		setDefsElementText( "game.mcl_mb_layout.text.mech_info_tonnage", str );
 
 		// firing range (getOptimalRangeString returns a string-table ID)
-		uint32_t tmpColor;
+		uint32_t tmpColor{};
 		int rangeID = pCurMech->getVariant()->getOptimalRangeString( tmpColor );
 		textObjects[14].setText( rangeID );
 		textObjects[14].setColor( tmpColor );

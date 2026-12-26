@@ -131,11 +131,13 @@ private:
 	bool padWaitReleased = false;   // every pad button was up since the rebind click
 	int padRebind = -1;   // the gamepad action waiting for a button (gos::gamepad::Action), or -1
 	int joyRebind = -1;   // the joystick row waiting for an axis or button: an Axis, or kAxisCount + a Button, or -1
+	int graphicsTab = 0;         // GRAPHICS main page: the active tab (not saved)
+	uint32_t padTabButtons = 0;  // pad buttons held last frame (LB / RB edge for the tab change)
 	bool advancedPage = false;   // ADVANCED graphics page (per-class texture filtering, shading) instead of the main rows
 	bool accessPage = false;     // ACCESSIBILITY page (ACCESS-07..11 rows, gfxpanel Section::AccessVisual / AccessControls); never both pages
 	aDropList		resolutionList;
 	aDropList		cardList;
-	bool			bExpanded;
+	bool			bExpanded = false;
 
     std::unique_ptr<ResModes[]> resolutionModes;
     std::unique_ptr<std::unique_ptr<char[]>[]> resolutionModesStr;

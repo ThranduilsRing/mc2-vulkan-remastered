@@ -143,6 +143,8 @@ public:
     // Transport silence is independent of the 120-second agreed-tick policy.
     struct Timeouts {
         std::uint32_t minimum = 15000, maximum = 30000, teardown = 3000;
+        // A host gives up a visitor whose hello has not been accepted after this long; an accepted visitor is never timed out here.
+        std::uint32_t join = 10000;
     };
     Session();
     explicit Session(Timeouts timeouts);

@@ -268,7 +268,7 @@ long WeaponBolt::update (void)
 				else
 				{
 					glm::vec3 hotSpot = *targetPosition;
-					int cellR, cellC;
+					int cellR{}, cellC{};
 					land->worldToCell(hotSpot,cellR, cellC);
 					if (GameMap->getDeepWater(cellR, cellC) || GameMap->getShallowWater(cellR, cellC))
 					{
@@ -336,7 +336,7 @@ long WeaponBolt::update (void)
 				{
 
 					{
-						int cellRow, cellCol;
+						int cellRow{}, cellCol{};
 		
 						land->worldToCell(*targetPosition, cellRow, cellCol);
 						if (GameMap->getMine(cellRow, cellCol) == 1)
@@ -393,7 +393,7 @@ long WeaponBolt::update (void)
 				else
 				{
 					glm::vec3 hotSpot = *targetPosition;
-					int cellR, cellC;
+					int cellR{}, cellC{};
 					land->worldToCell(hotSpot,cellR, cellC);
 					if (GameMap->getDeepWater(cellR, cellC) || GameMap->getShallowWater(cellR, cellC))
 					{
@@ -457,7 +457,7 @@ long WeaponBolt::update (void)
 				{
 
 					{
-						int cellRow, cellCol;
+						int cellRow{}, cellCol{};
 		
 						land->worldToCell(*targetPosition, cellRow, cellCol);
 						if (GameMap->getMine(cellRow, cellCol) == 1)

@@ -567,7 +567,8 @@ void GameObjectManager::tradeMover (MoverPtr mover, long newTeamID, long newComm
 	mover->setTeamId(newTeamID, true);
 	if (mover->getGroup())
 		mover->getGroup()->remove(mover);
-	mover->watchID = 0;
+	// Keep the mover's watch id and watch-list slot: capture and specific-enemy
+	// objectives, mission parts and saves still refer to the unit by that id.
 	if (newTeamID > -1)
 		Team::teams[newTeamID]->addToRoster(mover);
 	mover->setCommanderId(newCommanderID);
@@ -839,7 +840,7 @@ void GameObjectManager::addObject (ObjDataLoader *objData, long& curTerrainObjec
 
 		if (obj) {
 			obj->setTerrainPosition(objData->vector, numbers);
-			int cellRow, cellCol;
+			int cellRow{}, cellCol{};
 			obj->getCellPosition(cellRow, cellCol);
 			setPartId(obj, cellRow, cellCol);
 

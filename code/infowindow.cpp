@@ -15,7 +15,7 @@ InfoWindow.cpp			: Implementation of the InfoWindow component.
 #include"infowindow.h"
 #include"mclib.h"
 #include "warrior.h"
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 #include"mover.h"
 #include"mechicon.h"
 #include"team.h"
@@ -148,13 +148,9 @@ void InfoWindow::init( FitIniFile& file )
 		}
 	}
 
-    // sebi: WTF??? thank you clang
 	//memset( skillInfos.get(), 0, sizeof( skillInfos ));
 	memset( skillInfos.get(), 0, sizeof( StaticInfo ) * 7);
 
-	//sebi: ORIG BUG FIX what a reason to clear this and then iterate over it?
-	// obviously clear shoul dbe done after!
-	//memset( buttonData, 0, sizeof( buttonData ) );
 
 
 	for (auto & buttonDataElem : buttonData)
@@ -165,7 +161,7 @@ void InfoWindow::init( FitIniFile& file )
 		}
 	}
 
-	memset( buttonData, 0, sizeof( buttonData )); // sebi
+	memset( buttonData, 0, sizeof( buttonData ) );
 
 
 	long fontID;
@@ -1219,8 +1215,6 @@ int InfoWindow::extractWeaponRows( unsigned char names[60], char disabledCount[6
 {
 	memset( disabledCount, 0, sizeof( char ) * 60 * 2);
 
-	// sebi: ORIG BUG FIX memory owerwrite fix fow win64 build: sizeof(long) < sizeof(char*)!
-	//memset( names, 0, sizeof( char* ) * 60 );
 	// NOTE: names is a decayed pointer parameter here (not a fixed array), so the
 	// MemSet(array&) template can't deduce N; explicit memset zeroes all 60 bytes.
 	memset( names, 0, sizeof( unsigned char ) * 60 );
@@ -1290,7 +1284,7 @@ void InfoWindow::extractLoadoutRows( std::vector<InfoLoadoutRow>& out ) const
 	if ( !pUnit )
 		return;
 
-	uint32_t textColors[4] = { 0xff6E7C00, 0xff005392, 0xffA21600 };
+	static const uint32_t textColors[4] = { 0xff6E7C00u, 0xff005392u, 0xffA21600u, 0x00000000u };
 
 	char disabledCount[60][2];
 	long ammo[60];
@@ -1429,7 +1423,7 @@ void InfoWindow::drawScrollingStuff()
 
 	}
 
-	uint32_t textColors[4] = { 0xff6E7C00, 0xff005392, 0xffA21600 };
+	static const uint32_t textColors[4] = { 0xff6E7C00u, 0xff005392u, 0xffA21600u, 0x00000000u };
 	
 
 	char disabledCount[60][2];
@@ -1525,11 +1519,9 @@ void InfoWindow::drawScrollingStuff()
 
 	}
 
-	//sebi: ORIG BUG FIX memory owerwrite fix
-	//memset( names, 0, sizeof( char* ) * 60 );
-	MemSet(names, 0);
+	memset( names, 0, sizeof( unsigned char ) * 60 );
 
-	char count[4];
+	unsigned char count[4];
 	count[0] = hudInfo.equipment[0];
 	count[1] = hudInfo.equipment[1];
 	count[2] = hudInfo.equipment[2];
@@ -1548,11 +1540,11 @@ void InfoWindow::drawScrollingStuff()
 	
 	
 
-	for (int curWeapon = 0; curWeapon < 4; curWeapon++ )
+	for ( int curWeapon = 0; curWeapon < 4; ++curWeapon )
 	{
 		if ( count[curWeapon] != 255)
 		{
-			uint32_t color = 0xffc29b00;
+			uint32_t color{ 0xFFC29B00u };
 			//Neither the ecm, probe, sensors or JumpJets can ever REALLY be disabled. No matter what the setting is!!
 //			if (pUnit->inventory[count[curWeapon]].disabled) 
 //				color = 0xff7f7f7f;

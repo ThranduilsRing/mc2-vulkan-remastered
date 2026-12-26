@@ -1,27 +1,45 @@
 #include "platform_str.h"
+
 #include <cctype>
 #include <cstdarg>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
-// Built on every platform, and into tools and tests that link nothing else of the shim.
-int S_strncmp(const char* left, const char* right, size_t count) { return std::strncmp(left, right, count); }
-int S_stricmp(const char* left, const char* right) { return _stricmp(left, right); }
-int S_strnicmp(const char* left, const char* right, size_t count) { return _strnicmp(left, right, count); }
-// Runs every byte of the text through a C library case function.
-static char* convertCase(char* text, int (*convert)(int))
+
+int S_strncmp(const char* lhs, const char* rhs, std::size_t count)
 {
-    for (char* at = text; *at != '\0'; ++at)
-        *at = static_cast<char>(convert(static_cast<unsigned char>(*at)));
+    return std::strncmp(lhs, rhs, count);
+}
+
+int S_stricmp(const char* lhs, const char* rhs)
+{
+    return _stricmp(lhs, rhs);
+}
+
+int S_strnicmp(const char* lhs, const char* rhs, std::size_t count)
+{
+    return _strnicmp(lhs, rhs, count);
+}
+
+char* S_strlwr(char* text)
+{
+    for (char* cursor = text; *cursor != '\0'; ++cursor)
+        *cursor = static_cast<char>(std::tolower(static_cast<unsigned char>(*cursor)));
     return text;
 }
-char* S_strlwr(char* text) { return convertCase(text, std::tolower); }
-char* S_strupr(char* text) { return convertCase(text, std::toupper); }
-// Prints straight into the caller's buffer.
-int S_snprintf(char* buffer, size_t capacity, const char* format, ...)
+
+char* S_strupr(char* text)
 {
-    va_list arguments;
-    va_start(arguments, format);
-    const int length = std::vsnprintf(buffer, capacity, format, arguments);
-    va_end(arguments);
-    return length;
+    for (char* cursor = text; *cursor != '\0'; ++cursor)
+        *cursor = static_cast<char>(std::toupper(static_cast<unsigned char>(*cursor)));
+    return text;
+}
+
+int S_snprintf(char* buffer, std::size_t count, const char* format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    const int result = std::vsnprintf(buffer, count, format, args);
+    va_end(args);
+    return result;
 }

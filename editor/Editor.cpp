@@ -24,7 +24,7 @@
 #include <mlr\mlr.hpp>
 #include <Stuff\stuff.hpp>
 #include "EditorData.h"
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 #include "EditorResourceCatalog.h"
 #include "MC2Strings.h"
 
@@ -523,7 +523,7 @@ void InitializeGameEngine()
 
 			result = systemFile->readIdFloat("AltitudeMaximumLo",Camera::AltitudeMaximumLo);
 			if (result != NO_ERR)
-				Camera::AltitudeMaximumHi = 1500.0f;
+				Camera::AltitudeMaximumLo = 1500.0f;
 		}
 	}
 

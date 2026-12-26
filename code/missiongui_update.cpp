@@ -28,6 +28,16 @@
 #include "sim_speed.h"
 #include "waypoint_latch.h"
 
+// Mover::getDamage() is the GameObject stub (always 0): "damaged" means any armor location below its maximum.
+static bool moverBelowFullArmor( MoverPtr m )
+{
+	float cur[MAX_MOVER_ARMOR_LOCATIONS];
+	unsigned char mx[MAX_MOVER_ARMOR_LOCATIONS];
+	const int n = std::min<int>( m->numArmorLocations, MAX_MOVER_ARMOR_LOCATIONS );
+	for ( int i = 0; i < n; i++ ) { cur[i] = m->armor[i].curArmor; mx[i] = m->armor[i].maxArmor; }
+	return mc2::guiinput::belowFullArmor( std::span<const float>( cur, n ), std::span<const unsigned char>( mx, n ) );
+}
+
 namespace {
 
 	// MC2_TERRAIN_PICK_PARITY: every 40 cursor-change frames compare the ray pick
@@ -150,7 +160,7 @@ bool MissionInterfaceManager::waypointDown()
 bool MissionInterfaceManager::waypointReleased()
 {
 	const auto& latch = mc2::input::waypointLatch();
-	return latch.released() || ( !latch.toggleMode() && gos_GetKeyStatus( WAYPOINT_KEY ) == KEY_RELEASED );
+	return latch.pendingRelease() || ( !latch.toggleMode() && gos_GetKeyStatus( WAYPOINT_KEY ) == KEY_RELEASED );
 }
 
 // ACCESS-04: did a click or a non-modifier key (other than the waypoint key) go down this frame?
@@ -698,7 +708,7 @@ void MissionInterfaceManager::update (void)
 	constexpr auto MC2_DAMAGE_RRTORSO = 9;
 	constexpr auto MC2_DAMAGE_RCTORSO = 10;
 			
-	DWORD CheatCommand = 0xffffffff;
+	uint32_t CheatCommand = 0xffffffffu;
 	if (userInput->getKeyDown(KEY_1) && shiftDn && ctrlDn && altDn)
 		CheatCommand = MC2_DAMAGE_HEAD;
 	if (userInput->getKeyDown(KEY_2) && shiftDn && ctrlDn && altDn)
@@ -726,7 +736,7 @@ void MissionInterfaceManager::update (void)
 
 	switch (CheatCommand)
 	{
-		case 0xffffffff:
+		case 0xffffffffu:
 			break;
 			
 		case MC2_DAMAGE_HEAD:
@@ -791,7 +801,6 @@ void MissionInterfaceManager::update (void)
 	if ( bDrawHotKeys )
 	{
 		keyboardRef->update();
-		//sebi: also check keys, otherwise no way to exit from keyboardref screen (when pressing F1)
 		update(false, false, -1, -1, nullptr,  false);
 		return;
 	}
@@ -1015,7 +1024,8 @@ void MissionInterfaceManager::update (void)
 		inverseProjectCacheValid = true;
 	}
 
-	int cellR, cellC;
+	int cellR{};
+	int cellC{};
 	bool passable = 1;
 	bool lineOfSight = 0;
 	{
@@ -1209,10 +1219,7 @@ void MissionInterfaceManager::update (void)
 			{
 				MoverPtr m = ObjectManager->getMover( i );
 				if ( !m || !m->getExists() || m->isDestroyed() ) { s_autoBar[i] = 0; continue; }
-				bool damaged = false;
-				for ( int a = 0; a < std::min<int>( m->numArmorLocations, MAX_MOVER_ARMOR_LOCATIONS ); a++ )
-					damaged = damaged || m->armor[a].curArmor < static_cast<float>( m->armor[a].maxArmor );
-				const bool want = mc2::healthbars::showUnitBar(healthBarMode, damaged);
+				const bool want = mc2::healthbars::showUnitBar(healthBarMode, moverBelowFullArmor( m ));
 				if ( want ) { m->setDrawBars(true); s_autoBar[i] = 1; }
 				else if ( s_autoBar[i] ) { if ( !m->getSelected() ) m->setDrawBars(false); s_autoBar[i] = 0; }
 			}

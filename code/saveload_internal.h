@@ -107,7 +107,7 @@
 #include"loadscreen.h"
 #endif
 
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 #include<gameos.hpp>
 
 // VPL-deferred item 11 fix: the in-mission-save load path (Mission::load)
@@ -176,7 +176,7 @@ void InitDifficultySettings (FitIniFile *gameSystemFile);
 
 extern long GameVisibleVertices;
 
-void GetBlockedDoorCells (int moveLevel, int door, char* openCells);
+auto GetBlockedDoorCells (int, int, char*) -> void;
 void PlaceStationaryMovers (MoveMap* map);
 void PlaceMovers (void);
 
@@ -184,8 +184,8 @@ extern GameObjectFootPrint* tempSpecialAreaFootPrints;
 extern long tempNumSpecialAreas;
 extern GameLog* CombatLog;
 
-bool IsGateDisabled (int objectWID);
-bool IsGateOpen (int objectWID);
+auto IsGateDisabled(int gate) -> bool;
+auto IsGateOpen(int gate) -> bool;
 
 // META-FIX design E: dead, wrong-signature elfHash decl removed (was never
 // called from this TU; non-extern-"C" so it never even matched the real

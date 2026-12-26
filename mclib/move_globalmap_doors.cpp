@@ -274,7 +274,7 @@ long GlobalMap::calcLinkCost (long startDoor, long thruArea, long goalDoor) {
 					   0,
 					   8,
 					   MOVEPARAM_NONE);
-		int goalCell[2];
+		int goalCell[2] = {0, 0};
 		const mc2_move::PathQuery pathQuery;
 		PathFindMap[SECTOR_PATHMAP]->calcPath(pathQuery, PathFindMap[SECTOR_PATHMAP]->solverScratch, &newPath, nullptr, goalCell);
 		ClearBridgeTiles = false;
@@ -339,7 +339,7 @@ void GlobalMap::calcDoorLinks (void) {
 	maxDoors = 0;
 	for (long d = 0; d < numDoors; d++) {
 		GlobalMapDoorPtr thisDoor = &doors[d];
-		DoorInfoLinksPtr& thisDoor_links = doors_links[d];
+		auto& thisDoor_links = doors_links[d];
 		for (long s = 0; s < 2; s++) {
 			thisDoor->numLinks[s] = 0;
 			thisDoor_links[s] = nullptr;
@@ -353,13 +353,14 @@ void GlobalMap::calcDoorLinks (void) {
 				numDoorLinks += (thisDoor->numLinks[s] + NUM_EXTRA_DOOR_LINKS);
 				long linkIndex = 0;
 				for (long areaDoor = 0; areaDoor < areaNumDoors; areaDoor++) {
-					long doorIndex = areas_doors[area][areaDoor].doorIndex;
+					const long doorIndex = areas_doors[area][areaDoor].doorIndex;
 					GlobalMapDoorPtr curDoor = &doors[doorIndex];
 					if (curDoor != thisDoor) {
-						thisDoor_links[s][linkIndex].doorIndex = doorIndex;
-						thisDoor_links[s][linkIndex].doorSide = (curDoor->area[1] == area);
-						thisDoor_links[s][linkIndex].cost = calcLinkCost(d, area, doorIndex);
-						thisDoor_links[s][linkIndex].openCost = thisDoor_links[s][linkIndex].cost;
+						DoorLink& destLink = thisDoor_links[s][linkIndex];
+						destLink.doorIndex = doorIndex;
+						destLink.doorSide = (curDoor->area[1] == area);
+						destLink.cost = calcLinkCost(d, area, doorIndex);
+						destLink.openCost = destLink.cost;
 						linkIndex++;
 					}
 				}

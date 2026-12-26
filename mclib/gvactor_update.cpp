@@ -32,7 +32,7 @@ glm::quat GVAppearance::poseRotation() const
 
 		if ((status == OBJECT_STATUS_NORMAL || status == OBJECT_STATUS_SHUTDOWN) && land)  //Are we still oK?
 		{
-			int cellR, cellC;
+			int cellR = 0, cellC = 0;
 			land->worldToCell(position,cellR, cellC);
 			if (GameMap && !GameMap->getDeepWater(cellR, cellC) && !GameMap->getShallowWater(cellR, cellC))
 			{
@@ -81,7 +81,7 @@ glm::quat GVAppearance::poseRotation() const
     return totalRotation;
 }
 
-void GVAppearance::updateGeometry (void)
+void GVAppearance::updateGeometry (bool effects)
 {
 	if (!simPresentationPass && (simulationOwned() || mc2::overlap::onSimWorker())) { updateSimPose(); return; }
 	mc2::overlap::assertMainThread("GVAppearance::updateGeometry");
@@ -343,6 +343,10 @@ void GVAppearance::updateGeometry (void)
 			}
 		}
 	
+	// 649c: off the view only the pose refreshes; the effects stay as on main.
+	if (!effects)
+		return;
+
 	if (destructFX && destructFX->IsExecuted())
 	{
 		glm::mat4 	shapeOrigin;
@@ -637,8 +641,10 @@ long GVAppearance::update (bool animate)
 		const bool gpuVis = s_gpuCullLifecycle
 			? gpu_cull::readback_isActorVisibleLagged(static_cast<uint32_t>(actorHandle_))
 			: inView;
-		if ((turn < 3) || gpuVis || g_useGpuStaticProps)
-			updateGeometry();
+		// 649c: a body off the view whose swept shadow meets it still casts (the rigid capture reads these matrices).
+		const bool effects = (turn < 3) || gpuVis || g_useGpuStaticProps;
+		if (effects || shadowInView)
+			updateGeometry(effects);
 	}
 		
 	return TRUE;

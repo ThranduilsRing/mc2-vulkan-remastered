@@ -119,7 +119,7 @@
 #include"keyboardref.h"
 #endif
 
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 
 #include"platform_windows.h"
 

@@ -25,7 +25,7 @@
 #include"camera.h"
 #endif
 
-#include "platform_stdlib.h" // _splitpath
+#include "platform_stdlib.h"
 
 #include "Platform/VideoAudio.hpp"
 #include <cstdio>
@@ -38,6 +38,8 @@
 #include <format>
 #include "../GameOS/gameos/utils/mc2log.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
+#include "access_audio.h"            // ACCESS-09 UI sounds volume
+#include "Gates/render_options.h"
 
 bool objectiveObservationEnabled();
 void objectiveObservationWav(const char*, const char*, int, const char*, bool);
@@ -404,6 +406,9 @@ void SoundSystem::updateMusicSlot (int slot)
 //---------------------------------------------------------------------------
 void SoundSystem::update (void)
 {
+	if (useSound)
+		gosAudio_SetMonoDownmix(mc2::options::current().monoAudio);   // ACCESS-09: installs/removes the post-mix fold on a change only
+
 	if (useSound && (isRaining != oldRaining))
 	{
 		//Play the isRaining SoundEffect at the soundEffect level in a loop.
@@ -936,13 +941,17 @@ long SoundSystem::playDigitalSample (unsigned long sampleId, glm::vec3 pos, bool
 				preloadSoundBite(sampleId);
 
 			gosAudio_SetChannelSlider(ourChannel,gosAudio_Panning, panVolume);
-			gosAudio_SetChannelSlider(ourChannel,gosAudio_Volume, (digitalMasterVolume * vol * SFXVolume)) ;
+			float sampleVolume = digitalMasterVolume * vol * SFXVolume;
+			gosAudio_SetChannelSlider(ourChannel,gosAudio_Volume, sampleVolume) ;
 			channelSampleId[ourChannel] = sampleId;
 			channelInUse[ourChannel] = TRUE;
 				
 			if (!sounds[sampleId].biteData.empty() && sounds[sampleId].resourceHandle)
 			{
 				gosAudio_AssignResourceToChannel( ourChannel, sounds[sampleId].resourceHandle );
+				// ACCESS-09 UI sounds volume: interface sounds only, applied after the backend's volume mapping and clamp; the default 1.0 skips the call.
+				if (const float uiGain = mc2::access::uiSoundGain(sampleId, mc2::options::current().uiSoundVolume); uiGain != 1.0f)
+					gosAudio_SetChannelGainScale(ourChannel, uiGain);
 				gosAudio_SetChannelPlayMode(ourChannel, gosAudio_PlayOnce);
                 MC2_LOG(Audio, Debug, "[AUDIO_SAMPLE] id={} channel={}", sampleId, ourChannel);
 			}

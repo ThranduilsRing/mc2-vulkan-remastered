@@ -37,6 +37,13 @@ static std::string normalizeKey(std::string_view s) {
     return out;
 }
 
+static std::string missionStem(std::string_view mission) {
+    std::string m = normalizeKey(mission);
+    if (const size_t slash = m.find_last_of("/\\"); slash != std::string::npos) m.erase(0, slash + 1);
+    if (const size_t dot = m.find_last_of('.'); dot != std::string::npos) m.erase(dot);
+    return m;
+}
+
 static bool endsWith(std::string_view s, std::string_view suffix) {
     if (s.size() < suffix.size()) return false;
     for (size_t i = 0; i < suffix.size(); ++i)
@@ -323,9 +330,7 @@ int ModelOverrideRegistry::mergeConditionsFromFile(std::string_view pathView) {
 
 std::string ModelOverrideRegistry::selectedCondition(std::string_view mission, std::string_view appearanceName) const {
     // Missions arrive as paths or stems; compare the lowercase stem.
-    std::string m = normalizeKey(mission);
-    if (const size_t slash = m.find_last_of("/\\"); slash != std::string::npos) m.erase(0, slash + 1);
-    if (const size_t dot = m.find_last_of('.'); dot != std::string::npos) m.erase(dot);
+    const std::string m = missionStem(mission);
     const std::string a = normalizeKey(appearanceName);
     const Selection* wildcard = nullptr;
     for (const auto& s : selections_) {
@@ -398,7 +403,8 @@ std::vector<ModelOverrideRegistry::TreeMakerVariant> ModelOverrideRegistry::reso
         }
     };
     if (mappedSpecies == "conifer") {
-        const bool firDominant = mission == "mc2_06" || mission == "mc2_16" || mission == "mc2_m09";
+        const std::string missionId = missionStem(mission);
+        const bool firDominant = missionId == "mc2_06" || missionId == "mc2_16" || missionId == "mc2_m09";
         append("conifer", firDominant ? 19 : 72);
         append("fir", firDominant ? 72 : 19);
         append("open_pine", 9);

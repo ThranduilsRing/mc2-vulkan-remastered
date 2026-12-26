@@ -90,21 +90,21 @@ void execGetObjects (void) {
 				}
 			}
 			listSize = ObjectManager->getNumBuildings();
-			for (int i = 0; i < listSize; i++) {
+			for (long i = 0; i < listSize; i++) {
 				BuildingPtr building = ObjectManager->getBuilding(i);
 				if (building) {
 					append(building->getPartId());
 				}
 			}
 			listSize = ObjectManager->getNumTurrets();
-			for (int i = 0; i < listSize; i++) {
+			for (long i = 0; i < listSize; i++) {
 				TurretPtr turret = ObjectManager->getTurret(i);
 				if (turret) {
 					append(turret->getPartId());
 				}
 			}
 			listSize = ObjectManager->getNumGates();
-			for (int i = 0; i < listSize; i++) {
+			for (long i = 0; i < listSize; i++) {
 				GatePtr gate = ObjectManager->getGate(i);
 				if (gate) {
 					append(gate->getPartId());
@@ -128,7 +128,8 @@ void execOrderWait (void) {
 	}
 
 	long result = TACORDER_FAILURE;
-	result = CurWarrior->orderWait(false, ORDER_ORIGIN_COMMANDER, double2long(seconds), clearLastTarget);
+	if (CurWarrior)
+		result = CurWarrior->orderWait(false, ORDER_ORIGIN_COMMANDER, double2long(seconds), clearLastTarget);
 	ABLi_pokeInteger(result);
 }
 
@@ -145,7 +146,7 @@ void execOrderMoveTo (void) {
 	float* coordList = ABLi_popRealPtr();
 	bool run = ABLi_popBoolean();
 
-	if (s_ablArgGuard && !coordList) {
+	if (!coordList) {
 		abl_arg_guard_log("execOrderMoveTo", "coordList");
 		ABLi_pushInteger(TACORDER_FAILURE);
 		return;
@@ -166,7 +167,8 @@ void execOrderMoveTo (void) {
 	if (run)
 		params |= TACORDER_PARAM_RUN;
 
-	result = CurWarrior->orderMoveToPoint(false, true, ORDER_ORIGIN_COMMANDER, location, -1, params);
+	if (CurWarrior)
+		result = CurWarrior->orderMoveToPoint(false, true, ORDER_ORIGIN_COMMANDER, location, -1, params);
 
 	ABLi_pushInteger(result);
 }
@@ -188,7 +190,7 @@ void execOrderMoveToObject (void) {
 		return;
 	}
 
-	long result = 1;
+	long result = TACORDER_FAILURE;
 	GameObjectPtr object = nullptr;
 	if ((objectId >= MIN_UNIT_PART_ID) && (objectId <= MAX_UNIT_PART_ID)) {
 		// We have a group.  Act accordingly.
@@ -197,7 +199,7 @@ void execOrderMoveToObject (void) {
 		}
 	else {
 		object = getObject(objectId);
-		if (object)
+		if (object && CurWarrior)
 			result = CurWarrior->orderMoveToObject(false, true, ORDER_ORIGIN_COMMANDER, object, -1, -1, run);
 	}
 
@@ -220,7 +222,7 @@ void execOrderMoveToContact (void) {
 	}
 
 	long result = TACORDER_FAILURE;
-	if (CurContact) {
+	if (CurContact && CurWarrior) {
 		result = CurWarrior->orderMoveToObject(false, true, ORDER_ORIGIN_COMMANDER, CurContact, -1, -1, run);
 	}
 
@@ -240,7 +242,10 @@ void execOrderPowerDown (void) {
 		return;
 	}
 
-	ABLi_pushInteger(CurWarrior->orderPowerDown(false, TacOrderOrigin));
+	long result = TACORDER_FAILURE;
+	if (CurWarrior)
+		result = CurWarrior->orderPowerDown(false, TacOrderOrigin);
+	ABLi_pushInteger(result);
 }
 
 void execOrderPowerUp (void) {
@@ -256,7 +261,10 @@ void execOrderPowerUp (void) {
 		return;
 	}
 
-	ABLi_pushInteger(CurWarrior->orderPowerUp(false, TacOrderOrigin));
+	long result = TACORDER_FAILURE;
+	if (CurWarrior)
+		result = CurWarrior->orderPowerUp(false, TacOrderOrigin);
+	ABLi_pushInteger(result);
 }
 
 void execOrderAttackObject (void) {
@@ -299,7 +307,10 @@ void execOrderAttackObject (void) {
 		else {
 			if (objectId > 0)
 				object = ObjectManager->findByPartId(objectId);
-			result = CurWarrior->orderAttackObject(false, std::to_underlying(ORDER_ORIGIN_COMMANDER), object, attackType, attackMethod, attackRange, -1, -1, params);
+			if (CurWarrior)
+				result = CurWarrior->orderAttackObject(false, std::to_underlying(ORDER_ORIGIN_COMMANDER), object, attackType, attackMethod, attackRange, -1, -1, params);
+			else
+				result = TACORDER_FAILURE;
 		}
 	}
 
@@ -323,12 +334,17 @@ void execOrderAttackContact (void) {
 	long pursue = ABLi_popInteger();
 
 	long result = 1;
-	if (!ABLi_getSkipOrder()) {
+	const bool paramsInDomain = enum_in_domain(AttackType{}, attackType) && enum_in_domain(AttackMethod{}, attackMethod) &&
+		enum_in_domain(FireRangeType{}, attackRange);
+	if (!paramsInDomain) {
+		result = TACORDER_FAILURE;
+	}
+	else if (!ABLi_getSkipOrder()) {
 		unsigned long params = TACORDER_PARAM_NONE;
 		if (pursue)
 			params |= TACORDER_PARAM_PURSUE;
-		result = -2;
-		if (CurContact)
+		result = TACORDER_FAILURE;
+		if (CurContact && CurWarrior)
 			result = CurWarrior->orderAttackObject(false, ORDER_ORIGIN_COMMANDER, CurContact, attackType, attackMethod, attackRange, -1, -1, params);
 	}
 
@@ -593,7 +609,7 @@ void execOrderUnitShootPoint (void) {
 	long result = TACORDER_FAILURE;
 	if (s_ablArgGuard && !coordList)
 		abl_arg_guard_log("execOrderUnitShootPoint", "coordList");
-	else if (pilot && pilot->getVehicle() && !ABLi_getSkipOrder()) {
+	else if (coordList && pilot && pilot->getVehicle() && !ABLi_getSkipOrder()) {
 		const glm::vec3 point(coordList[0], coordList[1], coordList[2]);
 		result = pilot->orderAttackPoint(false, ORDER_ORIGIN_COMMANDER, point, ATTACK_TO_DESTROY,
 			std::to_underlying(ATTACKMETHOD_RANGED), FIRERANGE_OPTIMAL, TACORDER_PARAM_NONE);

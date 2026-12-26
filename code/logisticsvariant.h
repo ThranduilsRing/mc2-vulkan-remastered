@@ -280,7 +280,7 @@ protected:
 		std::optional<std::reference_wrapper<LogisticsComponent>> getCompAtLocation( int i, int j, long& realI, long& realJ );
 		int			getComponentLocation( LogisticsComponent* pComp, long& i, long& j );
 
-		int			getOptimalRangeString( uint32_t& color ) const;
+		auto getOptimalRangeString(uint32_t& color) const -> int;
 		long		getHouseID(){ return chassis->houseID; }
 		long		getMaxArmor() const { return chassis->maxArmor; }
 		std::optional<int> getSensorID() const;

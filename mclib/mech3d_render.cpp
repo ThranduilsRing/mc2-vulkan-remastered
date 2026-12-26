@@ -6,6 +6,7 @@
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include <utility>
 #include <atomic>
+#include <cstring>
 #include "../GameOS/gameos/hitch_stats.h"
 #include <string>
 #include "../3rdparty/glm/glm/gtc/matrix_transform.hpp"
@@ -19,6 +20,8 @@
 #include "mc2fmt.h"
 #include "diagnostic_trace.h"
 #include "../RenderCore/water_reactive.h"
+#include "../GameOS/gameos/shadow_mover_fit.h"   // 649c: sweptShadowInView
+#include "../GameOS/gameos/terrain_field_store.h"
 
 // M2.5 (Q6 amendment 2): always-on MLR mech draw counter. Incremented
 // at the legacy mechShape->Render(true) fallback site (~line 2623) so
@@ -118,6 +121,30 @@ namespace {
 
 float g_pilotJumpFlameScale = 1.0f;   // jump-jet flame size: pilot mode sets it below 1 while a pilot view is active
 bool g_pilotLiftJumpCull = false;   // set by pilot mode (code/pilot_drive.cpp) while a pilot view is active
+
+// The lowest terrain height: the same reach the mover map uses for its swept test (vulkan_mover_shadow.cpp updateGround).
+static float mc2MoverShadowGround()
+{
+	static std::atomic<uint64_t> version{~0ull};
+	static std::atomic<float> ground{0.0f};
+	if (const auto* store = gos_TerrainFieldStore(); store && store->heightVersion() != version.load(std::memory_order_relaxed)) {
+		const auto& h = store->height();
+		ground.store(h.empty() ? 0.0f : *std::min_element(h.begin(), h.end()), std::memory_order_relaxed);
+		version.store(store->heightVersion(), std::memory_order_relaxed);
+	}
+	return ground.load(std::memory_order_relaxed);
+}
+
+bool mc2MoverShadowInView(const glm::vec3& center, float radius)
+{
+	if (!eye) return false;
+	float sun[3] = {0.0f, 0.0f, 1.0f};
+	gos_GetTerrainLightDir(&sun[0], &sun[1], &sun[2]);
+	const glm::mat4 camera = eye->worldToClipGL();
+	float rows[16];
+	std::memcpy(rows, &camera, sizeof(rows));
+	return mc2shadow::sweptShadowInView({{center.x, center.y, center.z}, radius}, {sun[0], sun[1], sun[2]}, mc2MoverShadowGround(), rows);
+}
 
 bool Mech3DAppearance::recalcBounds (void)
 {
@@ -420,6 +447,15 @@ bool Mech3DAppearance::recalcBounds (void)
 		}
 	}
 
+	// 649c: off the view, the body box swept along the sun may still put its shadow on screen (the type box, as the selection box).
+	shadowInView = false;
+	if (!inView && eye && mechType)
+	{
+		const glm::vec3 lo = mechType->typeUpperLeft, hi = mechType->typeLowerRight;
+		const glm::vec3 center = position + (lo + hi) * 0.5f + glm::vec3(0.0f, 0.0f, baseRootNodeDifference + visualDelta_);
+		shadowInView = mc2MoverShadowInView(center, glm::length(hi - lo) * 0.5f);
+	}
+
 	return(inView);
 }
 
@@ -477,11 +513,14 @@ long Mech3DAppearance::render (long depthFixup)
 		position.x, position.y, getRadius() * 0.35f,
 		presentedAnimation().wakeRequested && status == OBJECT_STATUS_NORMAL && !isHelicopter && presentedAnimation().currentGestureId != 20,
 		visible && mechShouldRender && mc2_vis::meshDrawn(buildVisState()), true);
-	if (mechShouldRender)
+	// 649c: a body off the view whose swept shadow meets it, or hidden by the cockpit eye, is submitted shadow-only; the
+	// cockpit eye keeps its effects. The lagged GPU cull skip below gates only a drawn body.
+	const MechBodyDraw bodyDraw = mechBodyDraw(mechShouldRender, visible && contactView.model, false, cockpitHidden, shadowInView);
+	if (mechShouldRender || bodyDraw.submit)
 	{
 		// The native batch has no per-instance fade alpha. Stock hides sensor
 		// bodies via mesh alpha; do not submit a known blip as an opaque mech.
-		if (visible && contactView.model && !cockpitHidden)
+		if (bodyDraw.submit || bodyDraw.effects)
 		{
 			uint32_t color = SD_BLUE;
 			uint32_t highLight = 0x007f7f7f;
@@ -511,7 +550,8 @@ long Mech3DAppearance::render (long depthFixup)
 			// path if registration / capacity / shader-init says so. Counter
 			// recorded BEFORE registration check so eligible-actor totals are
 			// accurate even when the actor opts out for unrelated reasons.
-			GpuMechBatcher::instance().recordEligibleActor();
+			if (!bodyDraw.shadowOnly)
+				GpuMechBatcher::instance().recordEligibleActor();
 
 			// Slice C1: render-only mech GPU cull. If
 			// the GPU lagged-readback says this actor was invisible last
@@ -543,7 +583,7 @@ long Mech3DAppearance::render (long depthFixup)
 				// signals agree) still skip, preserving the cull perf win.
 				const bool lagVis = gpu_cull::readback_isActorVisibleLagged(
 				    static_cast<uint32_t>(actorHandle_));
-				if (!lagVis && !inView) {
+				if (!lagVis && !inView && !bodyDraw.shadowOnly) {
 					mechGpuCullSkip = true;
 				}
 			}
@@ -758,6 +798,7 @@ long Mech3DAppearance::render (long depthFixup)
 				// stale-row signal now rides the always-on per-mission
 				// [MECHBATCHER v1] event=stale_light_row_summary line instead.
 				{
+					if (bodyDraw.shadowOnly) desc.renderFlags |= kMechRenderFlagShadowOnly;   // skin, shadows, RT; no depth/colour draw
 					gpuMechSubmitted = GpuMechBatcher::instance().submitActor(desc);
 					if (gpuMechSubmitted) bodySubmitted_.store(true, std::memory_order_release);
 					// Only count as a fallback if the GPU path was nominally
@@ -816,15 +857,15 @@ long Mech3DAppearance::render (long depthFixup)
 				}
 			}
 
-			if (contactView.bar && (selected & DRAW_BARS))
+			if (bodyDraw.overlays && contactView.bar && (selected & DRAW_BARS))
 			{
 				drawBars();
 			}
-			if (contactView.model && (selected & DRAW_BRACKETS))
+			if (bodyDraw.overlays && contactView.model && (selected & DRAW_BRACKETS))
 			{
 				drawSelectBrackets(color);
 			}
-			if (contactView.tag && (objectNameId != -1) && (selected & DRAW_TEXT))
+			if (bodyDraw.overlays && contactView.tag && (objectNameId != -1) && (selected & DRAW_TEXT))
 			{
 				drawBars();
 
@@ -852,7 +893,7 @@ long Mech3DAppearance::render (long depthFixup)
 
 			}
 
-			if (!InEditor)
+			if (!InEditor && bodyDraw.effects)
 			{
 				gosFX::Effect::DrawInfo drawInfo;
 				drawInfo.m_clipper = theClipper;

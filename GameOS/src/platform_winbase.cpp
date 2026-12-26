@@ -1,408 +1,729 @@
-#if !defined(PLATFORM_WINDOWS)
+#ifndef PLATFORM_WINDOWS
 
-// POSIX implementations of the Win32 file, time and thread calls the engine uses.
-
-#include <algorithm>
-#include <cassert>
-#include <cerrno>
 #include <cstdint>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <cwchar>
 #include <filesystem>
-#include <memory>
-#include <string>
-#include <vector>
-
-#include <dirent.h>
-#include <fcntl.h>
-#include <fnmatch.h>
-#include <libgen.h>
-#include <sys/stat.h>
-#include <sys/syscall.h>
-#include <sys/time.h>
-#include <sys/types.h>
+#include <errno.h>
+#include <time.h>
 #include <unistd.h>
-#include <utime.h>
+
 #ifdef __APPLE__
-#include <mach-o/dyld.h>
 #include <pthread.h>
+#else
+#include <sys/syscall.h>
 #endif
 
-#include "mc2fmt.h"
-#include "platform_str.h"
 #include "platform_windows.h"
 
-static thread_local int gGetLastError = 0;
-
-BOOL QueryPerformanceCounter(LARGE_INTEGER* value)
-{
-    timespec ts{};
-    if (clock_gettime(CLOCK_MONOTONIC, &ts)) return FALSE;
-    value->QuadPart = static_cast<int64_t>(ts.tv_sec) * 1000000000 + ts.tv_nsec;
-    return TRUE;
-}
-BOOL QueryPerformanceFrequency(LARGE_INTEGER* value) { value->QuadPart = 1000000000; return TRUE; }
-#ifdef __APPLE__
-DWORD GetCurrentThreadId() { return pthread_mach_thread_np(pthread_self()); }
-#else
-DWORD GetCurrentThreadId() { return static_cast<DWORD>(syscall(SYS_gettid)); }
-#endif
-DWORD GetCurrentProcessId() { return static_cast<DWORD>(getpid()); }
-
-void Sleep(DWORD ms) { timespec ts{ms / 1000, static_cast<long>(ms % 1000) * 1000000}; while (nanosleep(&ts, &ts) && errno == EINTR) {} }
-
-HANDLE CreateFileA(LPCSTR path, DWORD access, DWORD, LPSECURITY_ATTRIBUTES, DWORD disposition, DWORD, HANDLE)
-{
-    int flags = (access & GENERIC_WRITE) ? ((access & GENERIC_READ) ? O_RDWR : O_WRONLY) : O_RDONLY;
-    switch (disposition) {
-    case CREATE_NEW: flags |= O_CREAT | O_EXCL; break;
-    case CREATE_ALWAYS: flags |= O_CREAT | O_TRUNC; break;
-    case OPEN_EXISTING: break;
-    case OPEN_ALWAYS: flags |= O_CREAT; break;
-    case TRUNCATE_EXISTING:
-        if (!(access & GENERIC_WRITE)) { gGetLastError = EACCES; return INVALID_HANDLE_VALUE; }
-        flags |= O_TRUNC;
-        break;
-    default: gGetLastError = EINVAL; return INVALID_HANDLE_VALUE;
-    }
-    const int fd = mc2_open(path, flags, 0666);
-    if (fd < 0) { gGetLastError = errno; return INVALID_HANDLE_VALUE; }
-    return reinterpret_cast<HANDLE>(intptr_t(fd) + 1);
-}
-BOOL ReadFile(HANDLE file, LPVOID data, DWORD size, DWORD* count, LPVOID)
-{
-    ssize_t result;
-    do { result = read(static_cast<int>(reinterpret_cast<intptr_t>(file) - 1), data, size); } while (result < 0 && errno == EINTR);
-    if (count) *count = result < 0 ? 0 : static_cast<DWORD>(result);
-    if (result < 0) gGetLastError = errno;
-    return result >= 0;
-}
-BOOL WriteFile(HANDLE file, LPCVOID data, DWORD size, DWORD* count, LPVOID)
-{
-    const char* bytes = static_cast<const char*>(data);
-    DWORD written = 0;
-    while (written < size) {
-        const auto n = write(static_cast<int>(reinterpret_cast<intptr_t>(file) - 1), bytes + written, size - written);
-        if (n < 0 && errno == EINTR) continue;
-        if (n <= 0) { gGetLastError = n < 0 ? errno : EIO; if (count) *count = written; return FALSE; }
-        written += static_cast<DWORD>(n);
-    }
-    if (count) *count = written;
-    return TRUE;
-}
-BOOL CloseHandle(HANDLE file) { return close(static_cast<int>(reinterpret_cast<intptr_t>(file) - 1)) == 0; }
-BOOL MoveFileExW(LPCWSTR from, LPCWSTR to, DWORD flags)
-{
-    std::error_code error;
-    const std::filesystem::path destination(to);
-    if (!(flags & MOVEFILE_REPLACE_EXISTING) && std::filesystem::exists(destination, error)) {
-        gGetLastError = EEXIST; return FALSE;
-    }
-    if (error) { gGetLastError = error.value(); return FALSE; }
-    std::filesystem::rename(std::filesystem::path(from), destination, error);
-    if (error) { gGetLastError = error.value(); return FALSE; }
-    if (flags & MOVEFILE_WRITE_THROUGH) {
-        const int fd = open(destination.c_str(), O_RDONLY);
-        if (fd < 0) { gGetLastError = errno; return FALSE; }
-        const bool flushed = fsync(fd) == 0;
-        if (!flushed) gGetLastError = errno;
-        close(fd);
-        if (!flushed) return FALSE;
-    }
-    return TRUE;
-}
-DWORD GetFileAttributesA(LPCSTR path)
-{
-    struct stat st{};
-    if (mc2_stat(path, &st)) return INVALID_FILE_ATTRIBUTES;
-    return S_ISDIR(st.st_mode) ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL;
-}
-BOOL GetFileAttributesExA(LPCSTR path, GET_FILEEX_INFO_LEVELS, LPVOID output)
-{
-    struct stat st{};
-    if (mc2_stat(path, &st)) return FALSE;
-    auto& out = *static_cast<WIN32_FILE_ATTRIBUTE_DATA*>(output);
-    out = {};
-    out.dwFileAttributes = S_ISDIR(st.st_mode) ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL;
-    auto time = [](timespec ts) { const uint64_t t = (static_cast<uint64_t>(ts.tv_sec) + 11644473600ull) * 10000000 + ts.tv_nsec / 100; return FILETIME{static_cast<DWORD>(t), static_cast<DWORD>(t >> 32)}; };
-#if defined(__APPLE__)
-    out.ftCreationTime = time(st.st_ctimespec);
-    out.ftLastAccessTime = time(st.st_atimespec);
-    out.ftLastWriteTime = time(st.st_mtimespec);
-#else
-    out.ftCreationTime = time(st.st_ctim);
-    out.ftLastAccessTime = time(st.st_atim);
-    out.ftLastWriteTime = time(st.st_mtim);
-#endif
-    out.nFileSizeLow = DWORD(st.st_size);
-    out.nFileSizeHigh = static_cast<DWORD>(static_cast<uint64_t>(st.st_size) >> 32);
-    return TRUE;
-}
-DWORD GetFullPathNameA(LPCSTR path, DWORD capacity, LPSTR out, LPSTR* filePart)
-{
-    std::error_code error;
-    const auto absolute = std::filesystem::absolute(path, error).lexically_normal().string();
-    if (error) return 0;
-    if (capacity <= absolute.size()) return DWORD(absolute.size() + 1);
-    std::memcpy(out, absolute.c_str(), absolute.size() + 1);
-    if (filePart) { auto* slash = std::strrchr(out, '/'); *filePart = slash ? slash + 1 : out; }
-    return DWORD(absolute.size());
-}
-DWORD GetModuleFileNameA(HANDLE, LPSTR out, DWORD capacity)
-{
-    if (!capacity) return 0;
-#ifdef __APPLE__
-    uint32_t size = capacity;
-    return _NSGetExecutablePath(out, &size) == 0 ? DWORD(std::strlen(out)) : 0;
-#else
-    const auto count = readlink("/proc/self/exe", out, capacity - 1);
-    if (count < 0) return 0;
-    out[count] = 0;
-    return DWORD(count);
-#endif
-}
-DWORD GetModuleFileNameW(HANDLE module, LPWSTR out, DWORD capacity)
-{
-    char path[4096];
-    if (!capacity || !GetModuleFileNameA(module, path, sizeof(path))) return 0;
-    const auto count = mbstowcs(out, path, capacity - 1);
-    if (count == static_cast<size_t>(-1)) return 0;
-    out[count] = 0;
-    return DWORD(count);
-}
-
-DWORD GetTimeZoneInformation(LPTIME_ZONE_INFORMATION tzi)
-{
-
-    const wchar_t* tzn = L"EST";
-    wcscpy(tzi -> StandardName, tzn);
-    tzi -> StandardBias = 0;
-    GetSystemTime(&tzi -> StandardDate);
-
-    struct timeval tv;
-    struct timezone tz;
-    gettimeofday(&tv, &tz);
-    tzi -> Bias = tz.tz_minuteswest; // sebi !NB check this
-
-    return TIME_ZONE_ID_STANDARD;
-
-}
-
-VOID WINAPI GetSystemTime(LPSYSTEMTIME t)
-{
-    time_t tim = time(nullptr);
-    struct tm* gm_time_data = gmtime(&tim);
-
-    t -> wYear = 1900 + gm_time_data -> tm_year;
-    t -> wMonth = 1 + gm_time_data -> tm_mon;
-    t -> wDayOfWeek = gm_time_data -> tm_wday;
-    t -> wDay = gm_time_data -> tm_mday;
-    t -> wHour = gm_time_data -> tm_hour;
-    t -> wMinute = gm_time_data -> tm_min;
-    t -> wSecond = gm_time_data -> tm_sec;
-    t -> wMilliseconds = 0;
-}
-
-BOOL CreateDirectory(LPCSTR dir, LPSECURITY_ATTRIBUTES)
-{
-    if (mkdir(dir, S_IRWXU) == 0)
-        return TRUE;
-
-    const int err = errno;
-    gGetLastError = (err == EEXIST) ? ERROR_ALREADY_EXISTS
-                  : (err == ENOENT) ? ERROR_PATH_NOT_FOUND
-                  : err;
-    return FALSE;
-}
-
-BOOL SetFileAttributes(LPCSTR, DWORD)
-{
-    return TRUE; // POSIX has no equivalent attribute bits to apply
-}
-
-BOOL DeleteFile(LPCSTR file)
-{
-    return unlink(file) == 0;
-}
+static thread_local int lastErrorValue = 0;
 
 DWORD WINAPI GetLastError()
 {
-    return static_cast<DWORD>(gGetLastError);
+    return static_cast<DWORD>(lastErrorValue);
 }
 
-namespace {
-
-// Closes a descriptor when it goes out of scope, so no early return can leak one.
-struct FdGuard {
-    int fd = -1;
-    FdGuard() = default;
-    explicit FdGuard(int descriptor) : fd(descriptor) {}
-    FdGuard(const FdGuard&) = delete;
-    FdGuard& operator=(const FdGuard&) = delete;
-    ~FdGuard() { close_now(); }
-    // Returns false when close() itself reported an error (a delayed write failure shows up here).
-    bool close_now() {
-        if (fd < 0) return true;
-        const int rc = ::close(fd);
-        fd = -1;
-        return rc == 0;
-    }
-};
-
-} // namespace
-
-BOOL CopyFile(LPCTSTR source, LPCTSTR target, BOOL failIfExists)
+BOOL WINAPI QueryPerformanceCounter(LARGE_INTEGER* lpPerformanceCount)
 {
-    if (source == nullptr || target == nullptr) return FALSE;
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
+        return FALSE;
 
-    // Both paths are used exactly as given: no case-insensitive lookup, no translation (a lookup could
-    // make a new target overwrite an existing file whose name differs only in case).
-    FdGuard in(open(source, O_RDONLY));
-    if (in.fd < 0) return FALSE;
-
-    // The decision "target already exists" is made by the open itself (O_EXCL), not by a prior check.
-    // No O_TRUNC yet: if both names are one file, truncating here would destroy the source.
-    int outFlags = O_WRONLY | O_CREAT;
-    if (failIfExists) outFlags |= O_EXCL;
-    FdGuard out(open(target, outFlags,S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH));
-    if (out.fd < 0) return FALSE;
-
-    struct stat inInfo{}, outInfo{};
-    if (fstat(in.fd, &inInfo) != 0 || fstat(out.fd, &outInfo) != 0) return FALSE;
-    if (inInfo.st_dev == outInfo.st_dev && inInfo.st_ino == outInfo.st_ino) return FALSE;
-
-    // Only now is it safe to drop the old contents of an existing, longer target.
-    if (ftruncate(out.fd, 0) != 0) return FALSE;
-
-    std::vector<char> buffer(64 * 1024);
-    for (;;) {
-        const ssize_t got = read(in.fd, buffer.data(), buffer.size());
-        if (got < 0) {
-            if (errno == EINTR) continue;
-            return FALSE;
-        }
-        if (got == 0) break;
-        ssize_t put;
-        do { put = write(out.fd, buffer.data(), static_cast<size_t>(got)); } while (put < 0 && errno == EINTR);
-        if (put != got) return FALSE;   // error or short write
-    }
-    if (!out.close_now()) return FALSE;
-    in.close_now();
-
-    // Put the source's own times (as seen at open) back: reading it moved its access time.
-    // Best effort; the copy already succeeded.
-    timeval times[2];
-#ifdef __APPLE__
-    const timespec accessed = inInfo.st_atimespec, modified = inInfo.st_mtimespec;
-#else
-    const timespec accessed = inInfo.st_atim, modified = inInfo.st_mtim;
-#endif
-    times[0] = {accessed.tv_sec, static_cast<suseconds_t>(accessed.tv_nsec / 1000)};
-    times[1] = {modified.tv_sec, static_cast<suseconds_t>(modified.tv_nsec / 1000)};
-    utimes(source, times);
+    lpPerformanceCount->QuadPart =
+        static_cast<LONGLONG>(ts.tv_sec) * 1000000000LL +
+        static_cast<LONGLONG>(ts.tv_nsec);
     return TRUE;
 }
 
+BOOL WINAPI QueryPerformanceFrequency(LARGE_INTEGER* lpFrequency)
+{
+    lpFrequency->QuadPart = 1000000000LL;
+    return TRUE;
+}
+
+DWORD WINAPI GetCurrentThreadId()
+{
+#ifdef __APPLE__
+    return static_cast<DWORD>(pthread_mach_thread_np(pthread_self()));
+#else
+    return static_cast<DWORD>(syscall(SYS_gettid));
+#endif
+}
+
+DWORD WINAPI GetCurrentProcessId()
+{
+    return static_cast<DWORD>(getpid());
+}
+
+void WINAPI Sleep(DWORD milliseconds)
+{
+    struct timespec req;
+    struct timespec rem;
+
+    req.tv_sec = static_cast<time_t>(milliseconds / 1000u);
+    req.tv_nsec = static_cast<long>(milliseconds % 1000u) * 1000000L;
+
+    while (nanosleep(&req, &rem) != 0 && errno == EINTR)
+        req = rem;
+}
+
+#include <fcntl.h>
+#include <unistd.h>
+#include <cerrno>
+#include <cstdint>
+
+HANDLE CreateFileA(LPCSTR lpFileName, DWORD dwDesiredAccess, DWORD dwShareMode,
+                   LPSECURITY_ATTRIBUTES lpSecurityAttributes, DWORD dwCreationDisposition,
+                   DWORD dwFlagsAndAttributes, HANDLE hTemplateFile)
+{
+    (void)dwShareMode;
+    (void)lpSecurityAttributes;
+    (void)dwFlagsAndAttributes;
+    (void)hTemplateFile;
+
+    int access = O_RDONLY;
+    if (dwDesiredAccess & GENERIC_WRITE)
+    {
+        access = (dwDesiredAccess & GENERIC_READ) ? O_RDWR : O_WRONLY;
+    }
+
+    int creation = 0;
+    switch (dwCreationDisposition)
+    {
+    case CREATE_NEW:
+        creation = O_CREAT | O_EXCL;
+        break;
+    case CREATE_ALWAYS:
+        creation = O_CREAT | O_TRUNC;
+        break;
+    case OPEN_EXISTING:
+        creation = 0;
+        break;
+    case OPEN_ALWAYS:
+        creation = O_CREAT;
+        break;
+    case TRUNCATE_EXISTING:
+        if (!(dwDesiredAccess & GENERIC_WRITE))
+        {
+            lastErrorValue = EACCES;
+            return INVALID_HANDLE_VALUE;
+        }
+        creation = O_TRUNC;
+        break;
+    default:
+        lastErrorValue = EINVAL;
+        return INVALID_HANDLE_VALUE;
+    }
+
+    int fd = mc2_open(lpFileName, access | creation, 0666);
+    if (fd < 0)
+    {
+        lastErrorValue = errno;
+        return INVALID_HANDLE_VALUE;
+    }
+
+    return reinterpret_cast<HANDLE>(static_cast<std::intptr_t>(fd + 1));
+}
+
+BOOL ReadFile(HANDLE hFile, LPVOID lpBuffer, DWORD nNumberOfBytesToRead,
+              DWORD* lpNumberOfBytesRead, LPVOID lpOverlapped)
+{
+    (void)lpOverlapped;
+
+    int fd = static_cast<int>(reinterpret_cast<std::intptr_t>(hFile)) - 1;
+    ssize_t result;
+    do
+    {
+        result = read(fd, lpBuffer, nNumberOfBytesToRead);
+    } while (result < 0 && errno == EINTR);
+
+    if (result < 0)
+    {
+        lastErrorValue = errno;
+        if (lpNumberOfBytesRead)
+        {
+            *lpNumberOfBytesRead = 0;
+        }
+        return FALSE;
+    }
+
+    if (lpNumberOfBytesRead)
+    {
+        *lpNumberOfBytesRead = static_cast<DWORD>(result);
+    }
+    return TRUE;
+}
+
+BOOL WriteFile(HANDLE hFile, LPCVOID lpBuffer, DWORD nNumberOfBytesToWrite,
+               DWORD* lpNumberOfBytesWritten, LPVOID lpOverlapped)
+{
+    (void)lpOverlapped;
+
+    int fd = static_cast<int>(reinterpret_cast<std::intptr_t>(hFile)) - 1;
+    const char* data = static_cast<const char*>(lpBuffer);
+    DWORD total = 0;
+
+    while (total < nNumberOfBytesToWrite)
+    {
+        ssize_t result;
+        do
+        {
+            result = write(fd, data + total, nNumberOfBytesToWrite - total);
+        } while (result < 0 && errno == EINTR);
+
+        if (result < 0)
+        {
+            lastErrorValue = errno;
+            if (lpNumberOfBytesWritten)
+            {
+                *lpNumberOfBytesWritten = total;
+            }
+            return FALSE;
+        }
+        if (result == 0)
+        {
+            errno = EIO;
+            lastErrorValue = errno;
+            if (lpNumberOfBytesWritten)
+            {
+                *lpNumberOfBytesWritten = total;
+            }
+            return FALSE;
+        }
+        total += static_cast<DWORD>(result);
+    }
+
+    if (lpNumberOfBytesWritten)
+    {
+        *lpNumberOfBytesWritten = total;
+    }
+    return TRUE;
+}
+
+BOOL CloseHandle(HANDLE hObject)
+{
+    int fd = static_cast<int>(reinterpret_cast<std::intptr_t>(hObject)) - 1;
+    return close(fd) == 0 ? TRUE : FALSE;
+}
+
+BOOL MoveFileExW(LPCWSTR existingPath, LPCWSTR newPath, DWORD flags)
+{
+    std::filesystem::path source(existingPath);
+    std::filesystem::path target(newPath);
+
+    std::error_code ec;
+    if (!(flags & MOVEFILE_REPLACE_EXISTING)) {
+        bool targetExists = std::filesystem::exists(target, ec);
+        if (ec) {
+            lastErrorValue = ec.value();
+            return FALSE;
+        }
+        if (targetExists) {
+            lastErrorValue = EEXIST;
+            return FALSE;
+        }
+    }
+    std::filesystem::rename(source, target, ec);
+    if (ec) {
+        lastErrorValue = ec.value();
+        return FALSE;
+    }
+
+    if (flags & MOVEFILE_WRITE_THROUGH) {
+        int fd = open(target.c_str(), O_RDONLY);
+        if (fd < 0) {
+            lastErrorValue = errno;
+            return FALSE;
+        }
+        if (fsync(fd) != 0) {
+            lastErrorValue = errno;
+            close(fd);
+            return FALSE;
+        }
+        close(fd);
+    }
+
+    return TRUE;
+}
+
+#include "platform_windows.h"
+#include <sys/stat.h>
+
 namespace {
 
-// State behind a FindFirstFile handle: the matched names, sorted, and a cursor.
-struct FileSearch {
-    std::filesystem::path folder;
-    std::vector<std::string> names;
-    std::size_t next = 0;
+constexpr long long kUnixToWindowsEpochSeconds = 11644473600LL;
+constexpr unsigned long long kFileTimeTicksPerSecond = 10000000ULL;
+
+FILETIME FileTimeFromUnix(time_t seconds, long nanoseconds) {
+    const long long shifted = static_cast<long long>(seconds) + kUnixToWindowsEpochSeconds;
+    const unsigned long long ticks =
+        static_cast<unsigned long long>(shifted) * kFileTimeTicksPerSecond +
+        static_cast<unsigned long long>(nanoseconds) / 100ULL;
+    FILETIME value{};
+    value.dwLowDateTime = static_cast<DWORD>(ticks & 0xFFFFFFFFULL);
+    value.dwHighDateTime = static_cast<DWORD>(ticks >> 32);
+    return value;
+}
+
+struct StatTimes {
+    time_t access_seconds;
+    long access_nanoseconds;
+    time_t write_seconds;
+    long write_nanoseconds;
+    time_t change_seconds;
+    long change_nanoseconds;
 };
+
+StatTimes ReadStatTimes(const struct stat &info) {
+#if defined(__APPLE__)
+    return {
+        info.st_atimespec.tv_sec, static_cast<long>(info.st_atimespec.tv_nsec),
+        info.st_mtimespec.tv_sec, static_cast<long>(info.st_mtimespec.tv_nsec),
+        info.st_ctimespec.tv_sec, static_cast<long>(info.st_ctimespec.tv_nsec)
+    };
+#elif defined(_WIN32)
+    return {
+        info.st_atime, 0,
+        info.st_mtime, 0,
+        info.st_ctime, 0
+    };
+#else
+    return {
+        info.st_atim.tv_sec, static_cast<long>(info.st_atim.tv_nsec),
+        info.st_mtim.tv_sec, static_cast<long>(info.st_mtim.tv_nsec),
+        info.st_ctim.tv_sec, static_cast<long>(info.st_ctim.tv_nsec)
+    };
+#endif
+}
+
+DWORD AttributesFromMode(mode_t mode) {
+    return S_ISDIR(mode) ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL;
+}
+
+}
+
+DWORD GetFileAttributesA(LPCSTR lpFileName) {
+    struct stat info;
+    if (mc2_stat(lpFileName, &info) != 0) {
+        return INVALID_FILE_ATTRIBUTES;
+    }
+    return AttributesFromMode(info.st_mode);
+}
+
+BOOL GetFileAttributesExA(LPCSTR lpFileName, GET_FILEEX_INFO_LEVELS fInfoLevelId, LPVOID lpFileInformation) {
+    (void)fInfoLevelId;
+    struct stat info;
+    if (mc2_stat(lpFileName, &info) != 0) {
+        return FALSE;
+    }
+    if (lpFileInformation == nullptr) {
+        return FALSE;
+    }
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    data.dwFileAttributes = AttributesFromMode(info.st_mode);
+    const unsigned long long size = static_cast<unsigned long long>(info.st_size);
+    data.nFileSizeHigh = static_cast<DWORD>(size >> 32);
+    data.nFileSizeLow = static_cast<DWORD>(size & 0xFFFFFFFFULL);
+    const StatTimes times = ReadStatTimes(info);
+    data.ftCreationTime = FileTimeFromUnix(times.change_seconds, times.change_nanoseconds);
+    data.ftLastAccessTime = FileTimeFromUnix(times.access_seconds, times.access_nanoseconds);
+    data.ftLastWriteTime = FileTimeFromUnix(times.write_seconds, times.write_nanoseconds);
+    *static_cast<WIN32_FILE_ATTRIBUTE_DATA *>(lpFileInformation) = data;
+    return TRUE;
+}
+
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <system_error>
+#include <unistd.h>
+
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
+
+DWORD GetFullPathNameA(LPCSTR lpFileName, DWORD nBufferLength, LPSTR lpBuffer, LPSTR* lpFilePart)
+{
+    if (lpFileName == nullptr)
+        return 0;
+
+    std::error_code ec;
+    std::filesystem::path path = std::filesystem::absolute(std::filesystem::path(lpFileName), ec);
+    if (ec)
+        return 0;
+
+    path = path.lexically_normal();
+    const std::string full = path.string();
+    const DWORD required = static_cast<DWORD>(full.size() + 1);
+
+    if (nBufferLength < required)
+        return required;
+
+    if (lpBuffer == nullptr)
+        return 0;
+
+    std::memcpy(lpBuffer, full.c_str(), required);
+
+    if (lpFilePart != nullptr)
+    {
+        const std::string::size_type slash = full.rfind('/');
+        if (slash == std::string::npos)
+            *lpFilePart = lpBuffer;
+        else
+            *lpFilePart = lpBuffer + slash + 1;
+    }
+
+    return static_cast<DWORD>(full.size());
+}
+
+DWORD GetModuleFileNameA(HANDLE hModule, LPSTR lpFilename, DWORD nSize)
+{
+    (void)hModule;
+
+    if (lpFilename == nullptr || nSize == 0)
+        return 0;
+
+#ifdef __APPLE__
+    uint32_t size = nSize;
+    if (_NSGetExecutablePath(lpFilename, &size) != 0)
+        return 0;
+    lpFilename[nSize - 1] = '\0';
+    return static_cast<DWORD>(std::strlen(lpFilename));
+#else
+    const ssize_t length = readlink("/proc/self/exe", lpFilename, static_cast<size_t>(nSize - 1));
+    if (length < 0)
+        return 0;
+    lpFilename[static_cast<size_t>(length)] = '\0';
+    return static_cast<DWORD>(length);
+#endif
+}
+
+DWORD GetModuleFileNameW(HANDLE hModule, LPWSTR lpFilename, DWORD nSize)
+{
+    if (lpFilename == nullptr || nSize == 0)
+        return 0;
+
+    char temporary[4096];
+    const DWORD length = GetModuleFileNameA(hModule, temporary, static_cast<DWORD>(sizeof(temporary)));
+    if (length == 0)
+        return 0;
+
+    const size_t converted = std::mbstowcs(lpFilename, temporary, static_cast<size_t>(nSize - 1));
+    if (converted == static_cast<size_t>(-1))
+        return 0;
+
+    lpFilename[converted] = L'\0';
+    return static_cast<DWORD>(converted);
+}
+
+#include <errno.h>
+#include <sys/stat.h>
+#include <sys/time.h>
+#include <time.h>
+#include <unistd.h>
+#include <wchar.h>
+
+VOID WINAPI GetSystemTime(LPSYSTEMTIME lpSystemTime)
+{
+    struct timeval tv;
+    gettimeofday(&tv, nullptr);
+
+    time_t seconds = tv.tv_sec;
+    struct tm utc;
+    gmtime_r(&seconds, &utc);
+
+    lpSystemTime->wYear = static_cast<WORD>(utc.tm_year + 1900);
+    lpSystemTime->wMonth = static_cast<WORD>(utc.tm_mon + 1);
+    lpSystemTime->wDayOfWeek = static_cast<WORD>(utc.tm_wday);
+    lpSystemTime->wDay = static_cast<WORD>(utc.tm_mday);
+    lpSystemTime->wHour = static_cast<WORD>(utc.tm_hour);
+    lpSystemTime->wMinute = static_cast<WORD>(utc.tm_min);
+    lpSystemTime->wSecond = static_cast<WORD>(utc.tm_sec);
+    lpSystemTime->wMilliseconds = 0;
+}
+
+DWORD WINAPI GetTimeZoneInformation(LPTIME_ZONE_INFORMATION lpTimeZoneInformation)
+{
+    struct timeval tv;
+    struct timezone tz;
+    gettimeofday(&tv, &tz);
+
+    lpTimeZoneInformation->Bias = tz.tz_minuteswest;
+    wcscpy(lpTimeZoneInformation->StandardName, L"EST");
+    lpTimeZoneInformation->StandardBias = 0;
+    GetSystemTime(&lpTimeZoneInformation->StandardDate);
+
+    return TIME_ZONE_ID_STANDARD;
+}
+
+BOOL WINAPI CreateDirectory(LPCSTR lpPathName, LPSECURITY_ATTRIBUTES)
+{
+    if (mkdir(lpPathName, 0700) == 0)
+        return TRUE;
+
+    int err = errno;
+    if (err == EEXIST)
+        lastErrorValue = ERROR_ALREADY_EXISTS;
+    else if (err == ENOENT)
+        lastErrorValue = ERROR_PATH_NOT_FOUND;
+    else
+        lastErrorValue = err;
+
+    return FALSE;
+}
+
+BOOL WINAPI SetFileAttributes(LPCSTR, DWORD)
+{
+    return TRUE;
+}
+
+BOOL WINAPI DeleteFile(LPCSTR lpFileName)
+{
+    return unlink(lpFileName) == 0 ? TRUE : FALSE;
+}
+
+#include "platform_windows.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <sys/time.h>
+#include <unistd.h>
+
+namespace {
+
+constexpr size_t kCopyBufferSize = 64 * 1024;
+
+void RestoreSourceTimes(LPCTSTR path, const struct stat& sourceStat)
+{
+    struct timeval times[2];
+#if defined(__APPLE__)
+    times[0].tv_sec = sourceStat.st_atimespec.tv_sec;
+    times[0].tv_usec = static_cast<suseconds_t>(sourceStat.st_atimespec.tv_nsec / 1000);
+    times[1].tv_sec = sourceStat.st_mtimespec.tv_sec;
+    times[1].tv_usec = static_cast<suseconds_t>(sourceStat.st_mtimespec.tv_nsec / 1000);
+#else
+    times[0].tv_sec = sourceStat.st_atim.tv_sec;
+    times[0].tv_usec = static_cast<suseconds_t>(sourceStat.st_atim.tv_nsec / 1000);
+    times[1].tv_sec = sourceStat.st_mtim.tv_sec;
+    times[1].tv_usec = static_cast<suseconds_t>(sourceStat.st_mtim.tv_nsec / 1000);
+#endif
+    utimes(path, times);
+}
 
 } // namespace
 
-static void FillFindData(const char* dir, const char* name, LPWIN32_FIND_DATAA out) {
-    *out = {};
-    WIN32_FILE_ATTRIBUTE_DATA attributes{};
-    const auto path = (std::filesystem::path(dir) / name).string();
-    if (!GetFileAttributesExA(path.c_str(), GetFileExInfoStandard, &attributes)) return;
-    out->dwFileAttributes = attributes.dwFileAttributes;
-    out->ftCreationTime = attributes.ftCreationTime;
-    out->ftLastAccessTime = attributes.ftLastAccessTime;
-    out->ftLastWriteTime = attributes.ftLastWriteTime;
-    out->nFileSizeLow = attributes.nFileSizeLow;
-    out->nFileSizeHigh = attributes.nFileSizeHigh;
-    mc2::fmt::to_buf(out->cFileName, "{}", mc2::fmt::safe(name));
+BOOL CopyFile(LPCTSTR sourcePath, LPCTSTR targetPath, BOOL failIfExists)
+{
+    if (sourcePath == nullptr || targetPath == nullptr)
+        return FALSE;
+
+    int sourceFd = open(sourcePath, O_RDONLY);
+    if (sourceFd < 0)
+        return FALSE;
+
+    int targetFlags = O_WRONLY | O_CREAT;
+    if (failIfExists)
+        targetFlags |= O_EXCL;
+
+    int targetFd = open(targetPath, targetFlags, 0666);
+    if (targetFd < 0) {
+        close(sourceFd);
+        return FALSE;
+    }
+
+    struct stat sourceStat;
+    struct stat targetStat;
+    if (fstat(sourceFd, &sourceStat) != 0 || fstat(targetFd, &targetStat) != 0) {
+        close(targetFd);
+        close(sourceFd);
+        return FALSE;
+    }
+
+    if (sourceStat.st_dev == targetStat.st_dev && sourceStat.st_ino == targetStat.st_ino) {
+        close(targetFd);
+        close(sourceFd);
+        return FALSE;
+    }
+
+    if (ftruncate(targetFd, 0) != 0) {
+        close(targetFd);
+        close(sourceFd);
+        return FALSE;
+    }
+
+    char buffer[kCopyBufferSize];
+    bool copied = true;
+
+    for (;;) {
+        ssize_t bytesRead;
+        do {
+            bytesRead = read(sourceFd, buffer, sizeof(buffer));
+        } while (bytesRead < 0 && errno == EINTR);
+
+        if (bytesRead < 0) {
+            copied = false;
+            break;
+        }
+        if (bytesRead == 0)
+            break;
+
+        ssize_t bytesWritten;
+        do {
+            bytesWritten = write(targetFd, buffer, static_cast<size_t>(bytesRead));
+        } while (bytesWritten < 0 && errno == EINTR);
+
+        if (bytesWritten != bytesRead) {
+            copied = false;
+            break;
+        }
+    }
+
+    close(sourceFd);
+    if (close(targetFd) != 0 || !copied)
+        return FALSE;
+
+    RestoreSourceTimes(sourcePath, sourceStat);
+    return TRUE;
 }
 
-HANDLE WINAPI FindFirstFileA(LPCSTR filename, LPWIN32_FIND_DATAA result)
+#include <dirent.h>
+#include <fnmatch.h>
+
+#include <algorithm>
+#include <cerrno>
+#include <cstring>
+#include <new>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <filesystem>
+#include <memory>
+
+
+struct Mc2FindFileState
 {
-    if (filename == nullptr || result == nullptr) {
-        gGetLastError = EINVAL;
+    std::vector<std::string> names;
+    std::string directory;
+    std::size_t index;
+};
+
+HANDLE WINAPI FindFirstFileA(LPCSTR lpFileName, LPWIN32_FIND_DATAA lpFindFileData)
+{
+    if (!lpFileName || !lpFindFileData)
+    {
+        lastErrorValue = EINVAL;
         return INVALID_HANDLE_VALUE;
     }
 
-    std::string spec(filename);
-    std::replace(spec.begin(), spec.end(), '\\', '/');
-    const std::filesystem::path specPath(spec);
-    const std::string pattern = specPath.filename().string();
+    std::string searchPath(lpFileName);
+    std::replace(searchPath.begin(), searchPath.end(), '\\', '/');
 
-    auto search = std::make_unique<FileSearch>();
-    search->folder = mc2_native_path(specPath.has_parent_path() ? specPath.parent_path().string()
-                                                                : std::string("."));
+    const std::filesystem::path parsedPath(searchPath);
+    const std::string pattern = parsedPath.filename().string();
+    const std::filesystem::path parentPath = parsedPath.parent_path();
+    std::string directory = mc2_native_path(parentPath.empty() ? std::string(".") : parentPath.string());
 
-    DIR* raw = opendir(search->folder.c_str());
-    if (raw == nullptr) {
-        gGetLastError = errno;
+    DIR* dir = opendir(directory.c_str());
+    if (!dir)
+    {
+        lastErrorValue = errno;
         return INVALID_HANDLE_VALUE;
     }
-    const std::unique_ptr<DIR, int (*)(DIR*)> dir(raw, closedir);
+    const std::unique_ptr<DIR, decltype(&closedir)> directoryGuard(dir, &closedir);
 
-    while (true) {
+    std::vector<std::string> names;
+    for (;;)
+    {
         errno = 0;
-        const dirent* item = readdir(dir.get());
-        if (item == nullptr) {
-            if (errno != 0) {
-                gGetLastError = errno;
+        const dirent* entry = readdir(dir);
+        if (!entry)
+        {
+            if (errno != 0)
+            {
+                lastErrorValue = errno;
                 return INVALID_HANDLE_VALUE;
             }
             break;
         }
-        if (fnmatch(pattern.c_str(), item->d_name, FNM_PATHNAME | FNM_CASEFOLD) == 0)
-            search->names.emplace_back(item->d_name);
+
+        const std::string name(entry->d_name);
+        if (fnmatch(pattern.c_str(), name.c_str(), FNM_PATHNAME | FNM_CASEFOLD) == 0)
+            names.push_back(name);
     }
 
-    if (search->names.empty()) {
-        gGetLastError = ENOENT;
+    if (names.empty())
+    {
+        lastErrorValue = ENOENT;
         return INVALID_HANDLE_VALUE;
     }
-    std::sort(search->names.begin(), search->names.end(),
-        [](const std::string& a, const std::string& b) { return std::strcoll(a.c_str(), b.c_str()) < 0; });
+    std::sort(names.begin(), names.end(), [](const std::string& left, const std::string& right) {
+        return std::strcoll(left.c_str(), right.c_str()) < 0;
+    });
 
-    // The first match is returned by the call itself.
-    FindNextFileA(search.get(), result);
-    return search.release();
+    Mc2FindFileState* state = new (std::nothrow) Mc2FindFileState{std::move(names), directory, 0};
+    if (!state)
+    {
+        lastErrorValue = ENOMEM;
+        return INVALID_HANDLE_VALUE;
+    }
+
+    const HANDLE handle = reinterpret_cast<HANDLE>(state);
+    if (!FindNextFileA(handle, lpFindFileData))
+    {
+        delete state;
+        return INVALID_HANDLE_VALUE;
+    }
+    return handle;
 }
 
-BOOL WINAPI FindNextFileA(HANDLE handle, LPWIN32_FIND_DATAA result)
+BOOL WINAPI FindNextFileA(HANDLE hFindFile, LPWIN32_FIND_DATAA lpFindFileData)
 {
-    if (result == nullptr) {
-        gGetLastError = EINVAL;
+    if (!lpFindFileData)
+    {
+        lastErrorValue = EINVAL;
         return FALSE;
     }
-    if (handle == nullptr || handle == INVALID_HANDLE_VALUE) {
-        gGetLastError = ERROR_NO_MORE_FILES;
+
+    Mc2FindFileState* state = reinterpret_cast<Mc2FindFileState*>(hFindFile);
+    const bool invalidHandle = !hFindFile || hFindFile == INVALID_HANDLE_VALUE;
+    if (invalidHandle || state->index >= state->names.size())
+    {
+        const DWORD noMoreFiles = ERROR_NO_MORE_FILES;
+        lastErrorValue = noMoreFiles;
         return FALSE;
     }
-    auto* search = static_cast<FileSearch*>(handle);
-    if (search->next >= search->names.size()) {
-        gGetLastError = ERROR_NO_MORE_FILES;
-        return FALSE;
+
+    const std::string name = state->names[state->index++];
+    std::string fullPath = state->directory;
+    if (!fullPath.empty() && fullPath.back() != '/')
+        fullPath += '/';
+    fullPath += name;
+
+    WIN32_FILE_ATTRIBUTE_DATA attributes;
+    if (!GetFileAttributesExA(fullPath.c_str(), GetFileExInfoStandard, &attributes))
+    {
+        std::memset(lpFindFileData, 0, sizeof(*lpFindFileData));
+        return TRUE;
     }
-    FillFindData(search->folder.c_str(), search->names[search->next].c_str(), result);
-    ++search->next;
+
+    std::memset(lpFindFileData, 0, sizeof(*lpFindFileData));
+    lpFindFileData->dwFileAttributes = attributes.dwFileAttributes;
+    lpFindFileData->ftCreationTime = attributes.ftCreationTime;
+    lpFindFileData->ftLastAccessTime = attributes.ftLastAccessTime;
+    lpFindFileData->ftLastWriteTime = attributes.ftLastWriteTime;
+    lpFindFileData->nFileSizeHigh = attributes.nFileSizeHigh;
+    lpFindFileData->nFileSizeLow = attributes.nFileSizeLow;
+
+    const std::size_t capacity = sizeof(lpFindFileData->cFileName);
+    std::strncpy(lpFindFileData->cFileName, name.c_str(), capacity - 1);
+    lpFindFileData->cFileName[capacity - 1] = '\0';
     return TRUE;
 }
 
-BOOL WINAPI FindClose(HANDLE handle)
+BOOL WINAPI FindClose(HANDLE hFindFile)
 {
-    if (handle != nullptr && handle != INVALID_HANDLE_VALUE)
-        delete static_cast<FileSearch*>(handle);
+    if (hFindFile && hFindFile != INVALID_HANDLE_VALUE)
+        delete reinterpret_cast<Mc2FindFileState*>(hFindFile);
     return TRUE;
 }
 

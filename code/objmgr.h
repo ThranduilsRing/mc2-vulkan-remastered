@@ -117,32 +117,26 @@ struct ObjData {
 	unsigned short		blockNumber;	//Which terrain Block.
 	unsigned char		damage;			//Damage
 	int				    teamId;
-	unsigned int		parentId;		//hOW AM i LINKED.
+	unsigned int		parentId;
 };
 
-struct MiscObjectData {
-	int				blockNumber;	//Terrain Block I occupy
-	int				vertexNumber;	//Terrain Vertex I occupy
-	int				objectTypeNum;	//ObjectTypeNumber for this overlay tile
-	int				damaged;		//Is this overlay tile damaged or not
-};
 
 struct ObjDataLoader {
-		int objTypeNum;
+		int objTypeNum = 0;
 		glm::vec3 vector;
 
 		float rotation;		
-		int damage;
+		int damage = 0;
 		
-		int teamId;
-		int parentId;
+		int teamId = 0;
+		int parentId = 0;
 
 		// convert to block and vertex
-		int tileCol;
-		int tileRow;
+		int tileCol = 0;
+		int tileRow = 0;
 		
-		int blockNumber;
-		int vertexNumber;
+		int blockNumber = 0;
+		int vertexNumber = 0;
 };
 
 #pragma pack()
@@ -176,8 +170,8 @@ inline constexpr int MAX_WATCHES = 4000;
 inline constexpr int MAX_CAPTURES_PER_TEAM = 30;
 
 struct _RemovedMoverRec {
-	unsigned int	turn;
-	int			partID;
+	uint32_t turn;
+	int32_t partID;
 }; using RemovedMoverRec = _RemovedMoverRec;
 
 #include "object_manager_save_data.h"
@@ -544,7 +538,7 @@ class GameObjectManager {
         bool restoreAnimationState(const std::vector<uint8_t>& bytes, uint32_t sectionVersion = 5);
 		void setPresentationAlpha( float alpha );
 
-		GameObjectPtr get (GameObjectHandle handle);
+		auto get(GameObjectHandle handle) -> GameObjectPtr;
 		mc2::world::EntityId entityId(GameObjectHandle handle) const { return entities.id(handle); }
 		template<class T> T* getEntity(mc2::world::EntityId id) const { return entities.resolve<T>(id); }
 		void invalidateEntity(GameObjectHandle handle, GameObjectPtr object) {

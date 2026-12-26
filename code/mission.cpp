@@ -771,8 +771,8 @@ long globalEnemyWeapons[4];
 float globalMissionValues[MAX_GLOBAL_MISSION_VALUES];
 
 
-unsigned int MultiPlayTeamId = 0xFFFFFFFF;
-unsigned int MultiPlayCommanderId = 0xFFFFFFFF;
+unsigned int MultiPlayTeamId = 0xffffffff;
+unsigned int MultiPlayCommanderId = 0xffffffff;
 
 bool useSensors = true;
 bool useCollisions = true;
@@ -784,7 +784,7 @@ float CheatHitDamage = 0.0f;
 
 bool neverEndingStory = false;
 
-void GetBlockedDoorCells (int moveLevel, int door, char* openCells);
+auto GetBlockedDoorCells(int, int, char*) -> void;
 void PlaceStationaryMovers (MoveMap* map);
 void PlaceMovers (void);
 //---------------------------------------------------------------------------

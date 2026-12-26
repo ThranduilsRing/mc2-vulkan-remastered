@@ -43,7 +43,7 @@ void emitTagged(mc2::czstring tag, mc2::czstring format, std::va_list args)
 
 } // namespace
 
-int __cdecl InternalFunctionStop(const char* fmt, ...)
+auto __cdecl InternalFunctionStop(const char* fmt, ...) -> int
 {
     std::va_list args;
     va_start(args, fmt);
@@ -58,7 +58,7 @@ int __cdecl InternalFunctionStop(mc2::czstring Message, mc2::czstring value)
     return kBreakIntoDebugger;
 }
 
-int __cdecl InternalFunctionPause(const char* fmt, ...)
+auto __cdecl InternalFunctionPause(const char* fmt, ...) -> int
 {
     std::va_list args;
     va_start(args, fmt);
@@ -67,7 +67,7 @@ int __cdecl InternalFunctionPause(const char* fmt, ...)
     return kBreakIntoDebugger;
 }
 
-void __cdecl InternalFunctionSpew(const char* Group, const char* fmt, ...)
+auto __cdecl InternalFunctionSpew(const char* Group, const char* fmt, ...) -> void
 {
     char tag[256];
     std::snprintf(tag, sizeof tag, "SPEW: <%s>", Group ? Group : "");

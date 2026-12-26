@@ -76,6 +76,18 @@ private:
 	Free release_;
 };
 
+// A Mates list can hold zero holes (deleted or reassigned group members keep later slots):
+// scan every slot and apply each valid part id.
+template <class Valid, class Apply>
+inline void forEachGroupMate(const long* groupMates, long count, long numParts, Valid valid, Apply apply)
+{
+	for (long slot = 0; slot < count; ++slot) {
+		const long mate = groupMates[slot];
+		if (mate > 0 && mate <= numParts && valid(mate))
+			apply(slot, mate);
+	}
+}
+
 // The mouse is in the 800x600 logical canvas; button and tab hit rects are screen pixels: screen = origin + mouse * scale.
 struct ScreenPoint { float x; float y; };
 inline constexpr ScreenPoint canvasMouseToScreen(long mouseX, long mouseY, float scaleX, float scaleY, float originX, float originY)

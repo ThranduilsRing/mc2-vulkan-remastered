@@ -5,6 +5,7 @@
 #include "Platform/Dialog.hpp"
 #include <array>
 #include <atomic>
+#include <cstdio>
 #include <filesystem>
 #include <mutex>
 #include <memory>
@@ -26,6 +27,7 @@ LogisticsDialog.cpp			: Implementation of the LogisticsDialog component.
 \*************************************************************************************************/
 
 #include"logisticsdialog.h"
+#include "menu_focus.h"   // ACCESS-10: a keyboard-focused button owns Enter
 #include "../GuiRuntime/PlayerFrontEnd.h"
 #include "campaign_preview.h"
 #include "imgui.h"
@@ -35,7 +37,7 @@ LogisticsDialog.cpp			: Implementation of the LogisticsDialog component.
 #include"inifile.h"
 #include"mclib.h"
 #include"platform_windows.h"
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 #include "resource_messages.h"
 #include"aedit.h"
 #include"logisticsdata.h"
@@ -245,7 +247,7 @@ void LogisticsDialog::update(bool dismissOnOutsideClick)
 	}
 
 	
-	if ( !bFocus && enterAnim.isDone() )
+	if ( !bFocus && enterAnim.isDone() && !mc2::menufocus::ownsEnter( this ) )
 	{
 		if ( gos_GetKeyStatus( KEY_RETURN ) == KEY_RELEASED )
 		{
@@ -524,7 +526,7 @@ int LogisticsSaveDialog::init( FitIniFile& file )
 		s_instance->templateItem.init( &file, "AnimText" );
 		s_instance->templateItem.resize( s_instance->gameListBox.width() - 30, s_instance->templateItem.height() );
 
-		for (int i = 0; i < s_instance->editCount; i++ )
+		for ( int i = 0; i < s_instance->editCount; ++i )
 		{
 			s_instance->edits[i].allowWierdChars( 0 );
 		}
@@ -761,7 +763,7 @@ void LogisticsSaveDialog::initDialog( mc2::czstring path, bool bCampaign )
 					pExt = (strstr( leaf, ".FIT" ) );
 				}
 				if ( pExt )
-					*pExt = '\0';
+					*pExt = 0;
 
 				if (isCorrectVersionSaveGame(leaf))
 				{
@@ -1022,9 +1024,8 @@ void LogisticsSaveDialog::renderLoadFromFile()
 bool LogisticsSaveDialog::isCorrectVersionSaveGame( char* fileName )
 {
 	FullPathFileName path;
-	// sebi: save file can be arbitrary
-	bool do_not_make_lower = true;
-	path.init( savePath, fileName, ".fit", do_not_make_lower);
+	bool do_not_lower = true;
+	path.init( savePath, fileName, ".fit", do_not_lower );
 
 	return isCorrectVersionCampaignSave(static_cast<const char*>(path));
 }
@@ -1149,7 +1150,7 @@ void LogisticsSaveDialog::update()
 	else if ( (bLoad || bCampaign) && !fileName.empty() )
 	{
 		FullPathFileName path;
-		const bool do_not_lower = true;
+		bool do_not_lower = true;
 		path.init( bCampaign ? campaignPath : savePath, fileName.c_str(), ".fit" , do_not_lower);
 
 		if ( fileExists( path ) )
@@ -1187,19 +1188,11 @@ void LogisticsSaveDialog::update()
 		LogisticsOKDialog::instance()->update();
 		if ( YES == LogisticsOKDialog::instance()->getStatus() )
 		{
-			FullPathFileName name;
-			if ( bCampaign )
-			{
-				name.init( campaignPath, deleteTargetName.c_str(), ".fit" );
-			}
-			else
-			{
-				name.init( savePath, deleteTargetName.c_str(), ".fit" );
-			}
+			const std::string name = mc2::save_delete::removalPath( bCampaign ? campaignPath : savePath, deleteTargetName );
 			if ( !deleteTargetName.empty() )
 			{
 				// delete the file
-				mc2::platform::RemovePath( name );
+				mc2::platform::RemovePath( name.c_str() );
 			}
 			deleteTargetName.clear();
 
@@ -1375,19 +1368,23 @@ void LogisticsSaveDialog::updateCampaignMissionInfo()
 }
 void LogisticsSaveDialog::updateMissionInfo()
 {
-    std::string mod = PlayerFrontEnd::activeModId();
+    std::string mod;
     if (bCampaign) mod = selectedName.substr(0, selectedName.find("::"));
-    else if (bLoad && !selectedName.empty()) {
+    else if (!selectedName.empty()) {
         FullPathFileName path;
         path.init(savePath, selectedName.c_str(), ".fit", true);
         FitIniFile save;
         char recorded[256] = {};
-        if (save.open(path) == NO_ERR && save.seekBlock("General") == NO_ERR &&
-            save.readIdString("ActiveMod", recorded, 255) == NO_ERR) mod = recorded;
-        if (mod == "-") mod.clear();
+        const bool hasActiveMod = save.open(path) == NO_ERR && save.seekBlock("General") == NO_ERR &&
+            save.readIdString("ActiveMod", recorded, 255) == NO_ERR;
+        mod = std::string(mc2::saveLabelMod(recorded, hasActiveMod, PlayerFrontEnd::activeModId()));
     }
     campaignAuthor = mod.empty() ? "Microsoft / FASA Interactive" : "Unknown (credits not supplied)";
-    for (const auto& entry : campaignEntries) if (entry.key.starts_with(mod + "::")) { campaignAuthor = entry.author; break; }
+    std::string saveGroup;
+    if (!mod.empty())
+        for (const auto& entry : campaignEntries)
+            if (entry.key.starts_with(mod + "::")) { campaignAuthor = entry.author; saveGroup = entry.group; break; }
+    const bool resourcePointsLabel = mc2::saveShowsResourcePoints(saveGroup, mod);
 
 	if ( selectedName.empty() )
 	{
@@ -1442,9 +1439,20 @@ void LogisticsSaveDialog::updateMissionInfo()
 		}
 
 
-		long cBills;
+		long cBills = 0;
 		file.readIdLong( "CBills", cBills );
-		strcat( real, mc2msg::message<IDS_DIALOG_CBILLS>( cBills ).c_str() );
+		if ( resourcePointsLabel )
+		{
+			const char* moneyLabel = MC2Strings::GetStockByLegacyId( IDS_RP );
+			char moneyLine[256];
+			if ( moneyLabel && std::strchr( moneyLabel, '%' ) )
+				std::snprintf( moneyLine, sizeof( moneyLine ), moneyLabel, cBills );
+			else
+				std::snprintf( moneyLine, sizeof( moneyLine ), "RESOURCE POINTS:  %ld", cBills );
+			strcat( real, moneyLine );
+		}
+		else
+			strcat( real, mc2msg::message<IDS_DIALOG_CBILLS>( cBills ).c_str() );
 		strcat( real, "\n" );
 
 		time_t time = file.getFileMTime();
@@ -2359,8 +2367,8 @@ void LogisticsAcceptVariantDialog::render()
 
 	else if ( exitAnim.isAnimating() && !exitAnim.isDone() )
 	{
-		float time = enterAnim.getCurrentTime();
-		float endTime = enterAnim.getMaxTime();
+		float time = exitAnim.getCurrentTime();
+		float endTime = exitAnim.getMaxTime();
 		if ( endTime )
 		{
 			color = interpolateColor( 0x7f000000, 0x00000000, time/endTime );
@@ -2383,8 +2391,8 @@ void LogisticsAcceptVariantDialog::render()
 	}
 	else if ( exitAnim.isAnimating() )
 	{
-		xOffset = enterAnim.getXDelta();
-		yOffset = enterAnim.getYDelta();
+		xOffset = exitAnim.getXDelta();
+		yOffset = exitAnim.getYDelta();
 
 		if ( exitAnim.isDone() )
 			bDone = true;
@@ -2426,6 +2434,7 @@ int LogisticsAcceptVariantDialog::handleMessage( unsigned long p1, unsigned long
 	if ( YES == p2 )
 	{
 		selectedName = entryText();
+		LogisticsVariantDialog::selectedName = selectedName;
 		if ( !selectedName.empty() && LogisticsData::instance->getVariant( selectedName.c_str() ) )
 		{
 			const std::string promptString = mc2msg::message<IDS_DIALOG_OVERWRITE_PROMPT>( selectedName );

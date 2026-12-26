@@ -56,7 +56,7 @@ bool BldgAppearance::drawRecordCurrent() const
 void BldgAppearance::commitDrawHighLight()
 {
 	if (!bldgShape) return;
-	uint32_t highLight = 0x007f7f7f;
+	uint32_t highLight{0x007f7f7f};
 	if ((teamId > -1) && (teamId < 8)) {
 		static std::array<unsigned long, 3> highLightTable = {0x00007f00, 0x0000007f, 0x007f0000};
 		highLight = static_cast<uint32_t>(highLightTable[homeTeamRelationship]);

@@ -13,7 +13,7 @@ int MissionInterfaceManager::quickDebugInfo() {
 	#ifndef FINAL
 	static double lastTime = 0.0;
 	if ((lastTime + 0.5) < gos_GetElapsedTime()) {
-		int row, col;
+		int row = 0, col = 0;
 		land->worldToCell(wPos, row, col);
 		char debugString[256];
 		// NULL guards for bail'd-out GlobalMoveMap[] (mod content).
@@ -227,7 +227,7 @@ int MissionInterfaceManager::teleport() {
 		}
 		MoverGroup::calcMoveGoals(wPos, numMovers, moveGoals);
 		numMovers = 0;
-		for (int i = 0; i < pTeam->getRosterSize(); i++) {
+		for (long i = 0; i < pTeam->getRosterSize(); i++) {
 			Mover* mover = static_cast<Mover*>(pTeam->getMover( i ));
 			if (mover->isSelected() && commanderIsHome(mover->getCommander()) )
 				(static_cast<MoverPtr>(mover))->setTeleportPosition(moveGoals[numMovers++]);
@@ -591,7 +591,7 @@ int MissionInterfaceManager::setHotKey( int whichCommand, gosEnum_KeyIndex newKe
 	{
 		for (auto & command : commands)
 		{
-			if ( ((command.key & 0x0000ffff) == oldKey)  && (command.key & WAYPT) )
+			if ( (command.key & WAYPT) && ((command.key & ~static_cast<long>(WAYPT)) == (oldKey & ~static_cast<long>(WAYPT))) )
 			{
 				command.key = key | WAYPT;
 			}

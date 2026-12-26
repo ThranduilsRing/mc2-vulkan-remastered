@@ -77,7 +77,7 @@ LogisticsData::~LogisticsData()
 
 #ifndef VIEWER
 	if (instance == this)
-		ChatWindow::static_destroy();
+		::ChatWindow::static_destroy();
 #endif
 }
 

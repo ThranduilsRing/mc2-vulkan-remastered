@@ -29,7 +29,6 @@ SimpleCamera.cpp	: Implementation of the SimpleCamera component.
 #include "../GuiRuntime/GuiRuntime.h"   // drawPreviewToPanel (PREVIEW-FBO-FIXED-800x600-1)
 #endif
 
-// sebi: !NB remove when assert(0 && "test") is removed below
 #include <cassert>
 #include <chrono>
 #include <cstdlib>
@@ -166,7 +165,7 @@ SimpleCamera::~SimpleCamera()
 {
     if (animationCamera == this) animationCamera = nullptr;
 
-	// sebi: added this condition ecause  appearanceTypeList used inside destructor
+	// The appearance type list must stay valid while the object is torn down.
 	releaseObject();
 
 	pObject = nullptr;
@@ -849,7 +848,6 @@ void SimpleCamera::setMech(mc2::czstring fileName, long baseColor, long highligh
 
 	AltitudeTight = 650;
 
-	// sebi: added this conition ecause  appearanceTypeList used inside destructor
 	releaseObject();
 
 	if ( !appearanceTypeList )
@@ -956,7 +954,6 @@ void SimpleCamera::setVehicle(mc2::czstring fileName,long base, long highlight, 
 
 	rotationIncrement = 90;
 	
-	// sebi: added this conition ecause  appearanceTypeList used inside destructor
 	releaseObject();
 
 	pObject = nullptr;
@@ -1033,7 +1030,6 @@ void SimpleCamera::setComponent(mc2::czstring fileName )
 		Mission::initBareMinimum();
 
 	
-	// sebi: added this conition ecause  appearanceTypeList used inside destructor
 	releaseObject();
 
 	pObject = nullptr;

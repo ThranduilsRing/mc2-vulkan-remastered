@@ -10,14 +10,14 @@
 // Compiler warning suppression (MSVC builds only).
 #if defined(PLATFORM_WINDOWS)
 #pragma warning(disable: 4725 4127 4200 4201 4514)  // fdiv, constant conditional, zero-size array, nameless struct, unreferenced inline
-#endif  // PLATFORM_WINDOWS
+#endif
 
 #if defined(_ICECAP)
 #include "icecap.h"
 #endif
 
 #include <inttypes.h>
-#include <cstdarg>  // va_list
+#include <cstdarg>
 #include <string>   // TERRAIN-SHADOW-GUARD-1: mc2TerrainShadowSunDefine()
 #include <span>
 #include "../../mclib/mc2_czstring.h"
@@ -31,7 +31,7 @@
 #include <stdlib.h>  // size_t
 #include <errno.h>
 #include <signal.h>  // raise, SIGTRAP
-#include <string.h>  // memcmp
+#include <string.h>
 #include "platform_windows.h"
 
 // Cycle counter: the x86 timestamp register where there is one, the platform shim elsewhere.
@@ -46,7 +46,7 @@ static __inline__ unsigned long long rdtsc(void)
 #endif
 }
 #else  // PLATFORM_WINDOWS
-#include <memory.h>  // memcmp
+#include <memory.h>
 #include "../../Platform/win32/NativeSdk.hpp"
 #if defined(_WIN64)
 static inline unsigned long long rdtsc(void) { return __rdtsc(); }
@@ -59,7 +59,7 @@ static inline unsigned long long rdtsc()
     return lo;
 }  // rdtsc, 32-bit
 #endif  // _WIN64
-#endif  // PLATFORM_WINDOWS
+#endif
 // Vector and matrix types.
 #include "utils/vec.h"
 
@@ -81,7 +81,7 @@ static inline unsigned long long rdtsc()
 #if !defined(PLATFORM_WINDOWS)
 #define ENTER_DEBUGGER raise(SIGTRAP);
 #elif defined(_WIN64)
-#define ENTER_DEBUGGER DebugBreak();
+#define ENTER_DEBUGGER ::DebugBreak();
 #else
 #define ENTER_DEBUGGER _asm int 3
 #endif
@@ -130,7 +130,7 @@ void* operator new(size_t size);
 void operator delete(void* ptr);
 #else
 void operator delete(void* ptr) noexcept;
-#endif  // PLATFORM_WINDOWS
+#endif
 
 //
 // Types used by GameOS
@@ -643,6 +643,10 @@ void __stdcall gosAudio_AssignResourceToChannel( int Channel, HGOSAUDIO hgosaudi
 //  volume and balance
 void __stdcall gosAudio_SetChannelSlider( int Channel, enum gosAudio_Properties, float value1, float value2 = 0.0f, float value3 = 0.0f );
 void __stdcall gosAudio_GetChannelSlider( int Channel, enum gosAudio_Properties, float* value1, float* value2 = nullptr, float* value3 = nullptr );
+// ACCESS-09: relative gain (0..1) applied after the volume mapping and clamp; reset to 1 by gosAudio_AssignResourceToChannel.
+void __stdcall gosAudio_SetChannelGainScale( int Channel, float scale );
+// ACCESS-09: fold the final mix to mono (every channel = the mean). Off by default; only a change reaches the mixer.
+void __stdcall gosAudio_SetMonoDownmix( bool on );
 
 
 //////////////////////////////////////////////////////////////////////////////////
@@ -1008,7 +1012,7 @@ void* __stdcall gos_OpenMemoryMappedFile( mc2::czstring FileName, BYTE** MemoryI
 //
 // Closes a memory mapped file
 //
-void __stdcall gos_CloseMemoryMappedFile(void* Handle);
+auto __stdcall gos_CloseMemoryMappedFile(void* address) -> void;
 
 
 
@@ -1249,7 +1253,7 @@ DWORD __stdcall gos_GetKey();
 //
 // Returns the displayable name of a key press returned from gos_GetKey() eg: "A", "Cursor Left" or "Enter"
 //
-const char* __stdcall gos_DescribeKey(DWORD Key);
+auto __stdcall gos_DescribeKey(DWORD key) -> const char*;
 
 //////////////////////////////////////////////////////////////////////////////////
 // Clear the client keyboard buffer
@@ -3194,7 +3198,7 @@ public:
 
 class GosEventLog
 {
-	static uint64_t*	pLogBase;
+	static std::uint64_t*	pLogBase;
 	static DWORD		LogOffset;		// Offset into log in DWORDS
 	static DWORD		LogMod;			// Mod in DWORDS
 	static DWORD		NullLog[16];

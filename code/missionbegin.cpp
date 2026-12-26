@@ -85,7 +85,7 @@ static const std::string& previewChassis()
 MissionBegin::MissionBegin()
 {
 	s_devShellMissionBegin = this;
-	memset( screens, 0, sizeof( screens));
+	std::memset( screens, 0, sizeof( screens ) );
 
 	curScreenX = -1;
 	curScreenY = 1;
@@ -731,7 +731,7 @@ void MissionBegin::finishScreens()
 {
 	for (auto & singlePlayerScreen : singlePlayerScreens)
 	{
-		for ( int j = 0; j < DIM_SCREEN_Y; j++ )
+		for ( int j = 0; j < DIM_SCREEN_Y; ++j )
 		{
 			if ( singlePlayerScreen[j] )
 			{
@@ -749,7 +749,7 @@ void MissionBegin::finishScreens()
 void MissionBegin::fillSoloGrid()
 {
 	for ( int i = 0; i < DIM_SCREEN_X; i++ )
-		for ( int j = 0; j < DIM_SCREEN_Y; j++ )
+		for ( int j = 0; j < DIM_SCREEN_Y; ++j )
 		{
 			shellScreens[i][j] = mc2::shell::open( mc2::shell::nameOfCell( i, j ) );
 			screens[i][j] = shellScreens[i][j] ? shellScreens[i][j].get() : singlePlayerScreens[i][j].get();
@@ -777,7 +777,7 @@ void MissionBegin::dropScreens()
 	if ( curScreenX > -1 && curScreenY > -1 && screens[curScreenX][curScreenY] )
 		screens[curScreenX][curScreenY]->end();
 	for ( int i = 0; i < DIM_SCREEN_X; i++ )
-		for ( int j = 0; j < DIM_SCREEN_Y; j++ )
+		for ( int j = 0; j < DIM_SCREEN_Y; ++j )
 		{
 			screens[i][j] = nullptr;
 			singlePlayerScreens[i][j].reset();
@@ -882,6 +882,11 @@ void MissionBegin::updateDumpFrontEndState() {
 // Run the main menu and leave it for the first screen or a restart.
 bool MissionBegin::updateSplash() {
 	pendingPreVideo.clear();
+	auto currentScreen = [this]() -> LogisticsScreen* {
+		if ( curScreenX < 0 || curScreenX >= DIM_SCREEN_X || curScreenY < 0 || curScreenY >= DIM_SCREEN_Y )
+			return nullptr;
+		return screens[curScreenX][curScreenY];
+	};
 	if ( bSplash )
 	{
 		mainMenu->update();
@@ -902,7 +907,7 @@ bool MissionBegin::updateSplash() {
 			bSplash = 0;
 			if ( LogisticsScreen::RESTART == mainMenu->getStatus() )
 			{
-				LogisticsScreen*		pCurScreen = screens[curScreenX][curScreenY];
+				LogisticsScreen*		pCurScreen = currentScreen();
 				if ( pCurScreen )
 					pCurScreen->end();
 				fillSoloGrid();
@@ -951,7 +956,7 @@ bool MissionBegin::updateSplash() {
 			}
 			else if ( LogisticsScreen::MULTIPLAYERRESTART == mainMenu->getStatus() )
 			{
-				LogisticsScreen*		pCurScreen = screens[curScreenX][curScreenY];
+				LogisticsScreen*		pCurScreen = currentScreen();
 				if ( pCurScreen )
 					pCurScreen->end();
 
@@ -971,7 +976,7 @@ bool MissionBegin::updateSplash() {
 			}
 			else if ( LogisticsScreen::SKIPONENEXT == mainMenu->getStatus() )
 			{
-				LogisticsScreen*		pCurScreen = screens[curScreenX][curScreenY];
+				LogisticsScreen*		pCurScreen = currentScreen();
 				if ( pCurScreen )
 					pCurScreen->end();
 
@@ -982,9 +987,9 @@ bool MissionBegin::updateSplash() {
 				screens[curScreenX][curScreenY]->begin();
 			
 			}
-			if ( screens[curScreenX][curScreenY] && curScreenX != -1  )
+			if ( LogisticsScreen* pCurScreen = currentScreen() )
 			{
-				screens[curScreenX][curScreenY]->begin();
+				pCurScreen->begin();
 			}
 			else // no screen? stay on main menu
 			{
@@ -1783,13 +1788,11 @@ void MissionBegin::updateScreenAdvance(LogisticsScreen* pCurScreen, bool& soakFo
 					if ( screens[curScreenX+1][curScreenY] == placeHolderScreen )
 						curScreenX++;
 					screens[curScreenX+1][curScreenY]->begin();
+					leftAnim.begin();
+					curScreenX++;
+					soundSystem->playDigitalSample( LOG_NEXTBACKBUTTONS );
+					animJustBegun = true;
 				}
-
-
-				leftAnim.begin();
-				curScreenX++;
-				soundSystem->playDigitalSample( LOG_NEXTBACKBUTTONS );
-				animJustBegun = true;
 			}
 			else
 			{
@@ -1933,7 +1936,6 @@ const char* MissionBegin::update()
 
 		if ( pCurScreen->getStatus() == LogisticsScreen::GOTOSPLASH || ( MPlayer && MPlayer->hostLeft ) )
 		{
-			pCurScreen->end();
 			beginSplash();
 			if ( MPlayer &&  MPlayer->hostLeft )
 			{
@@ -2299,7 +2301,7 @@ void MissionBegin::beginMPlayer()
 	{
 		for ( int i = 0; i < DIM_SCREEN_X; i++ )
 		{
-			for ( int j = 0; j < DIM_SCREEN_Y; j++ )
+			for ( int j = 0; j < DIM_SCREEN_Y; ++j )
 			{
 				if ( multiplayerScreens[i][j] )
 				{

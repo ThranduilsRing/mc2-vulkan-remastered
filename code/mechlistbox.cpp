@@ -160,7 +160,7 @@ bool	MechListBoxItem::pointInside(long xPos, long yPos) const
 MechListBoxItem::MechListBoxItem( LogisticsMech* pRefMech, long count, bool showCBills )
 {
 	
-	state = ENABLED; // sebi: init so will not be garbage
+	state = ENABLED;
 
 	bIncludeForceGroup = 0;
 	bOrange = 0;
@@ -339,7 +339,7 @@ MechListBoxItem& MechListBoxItem::operator=( const MechListBoxItem& src )
 			animations[1][i] = src.animations[1][i];
 		}
 
-		for (int i = 0; i < 9; i++ )
+		for ( int i = 0; i < 9; ++i )
 		{
 			animationIDs[i] = src.animationIDs[i];
 		}

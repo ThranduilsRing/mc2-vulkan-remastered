@@ -127,7 +127,7 @@ extern bool g_imguiInitialized;
 #include "MapsizeDlg.h"
 #endif
 
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 
 #ifndef SUNDLG_H
 #include "sunDlg.h"

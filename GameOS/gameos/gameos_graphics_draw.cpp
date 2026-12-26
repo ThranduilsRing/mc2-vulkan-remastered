@@ -22,24 +22,25 @@ void gosRenderer::initRenderStates() {
     // blend/alpha-test style flags off, the zero-valued enum members, and the Terrain, Water,
     // Overlay, IsHUD flags. For textures, 0 is INVALID_TEXTURE_ID (no texture bound): the third
     // slot (gos_State_Texture3) keeps it, the first two are named below.
-    renderStates_[gos_State_Texture] = INVALID_TEXTURE_ID;
-    renderStates_[gos_State_Texture2] = INVALID_TEXTURE_ID;
-    renderStates_[gos_State_Filter] = gos_FilterNone;
-    renderStates_[gos_State_ZCompare] = 1;
-    renderStates_[gos_State_ZWrite] = 1;
+    RenderState& states = renderStates_;
+    states[gos_State_Texture] = 0;
+    states[gos_State_Texture2] = 0;
+    states[gos_State_Filter] = gos_FilterNone;
+    states[gos_State_ZCompare] = 1;
+    states[gos_State_ZWrite] = 1;
     renderStates_[gos_State_Perspective] = 1;
-    renderStates_[gos_State_AlphaMode] = gos_Alpha_OneZero;
-    renderStates_[gos_State_TextureAddress] = gos_TextureWrap;
-    renderStates_[gos_State_ShadeMode] = gos_ShadeGouraud;
-    renderStates_[gos_State_TextureMapBlend] = gos_BlendModulateAlpha;
+    states[gos_State_AlphaMode] = gos_Alpha_OneZero;
+    states[gos_State_TextureAddress] = gos_TextureWrap;
+    states[gos_State_ShadeMode] = gos_ShadeGouraud;
+    states[gos_State_TextureMapBlend] = gos_BlendModulateAlpha;
     renderStates_[gos_State_Culling] = gos_Cull_None;
-    renderStates_[gos_State_StencilFunc] = gos_Cmp_Never;
+    states[gos_State_StencilFunc] = gos_Cmp_Never;
     renderStates_[gos_State_StencilMask] = 0xFFFFFFFFu;
-    renderStates_[gos_State_StencilZFail] = gos_Stencil_Keep;
-    renderStates_[gos_State_StencilFail] = gos_Stencil_Keep;
-    renderStates_[gos_State_StencilPass] = gos_Stencil_Keep;
-    renderStates_[gos_State_Multitexture] = gos_Multitexture_None;
-    renderStates_[gos_State_Ambient] = 0xffffff;
+    states[gos_State_StencilZFail] = gos_Stencil_Keep;
+    states[gos_State_StencilFail] = gos_Stencil_Keep;
+    states[gos_State_StencilPass] = gos_Stencil_Keep;
+    states[gos_State_Multitexture] = gos_Multitexture_None;
+    states[gos_State_Ambient] = 0x00FFFFFF;
 
     applyRenderStates();
 

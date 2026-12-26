@@ -295,7 +295,7 @@ void TG_MultiShape::StopUsing (mc2::czstring nodeName)
 		zero.x = zero.y = zero.z = 0.0f;
 		for (long j=curChild;j>=0;j--)
 		{
-			if (S_stricmp(childChain[j]->node->getNodeName(),nodeName) == 0)
+			if (!S_stricmp(childChain[j]->node->myType->getNodeId(), nodeName))
 			{
 				detachables[curShape] = childChain[0];
 				curShape++;
@@ -308,7 +308,7 @@ void TG_MultiShape::StopUsing (mc2::czstring nodeName)
 	for (i=0;i<curShape;i++)
 	{
 		//Keep the joint_xUARM so that the shoulder sparks work.
-		if (S_stricmp(detachables[i]->node->getNodeName(),nodeName) != 0)
+		if (S_stricmp(detachables[i]->node->myType->getNodeId(), nodeName))
 		{
 			if (detachables[i]->processMe) animationBinding_.invalidate();
 			detachables[i]->processMe = false;
@@ -352,7 +352,7 @@ TG_MultiShapePtr TG_MultiShape::Detach (mc2::czstring nodeName)
 		zero.x = zero.y = zero.z = 0.0f;
 		for (long j=curChild;j>=0;j--)
 		{
-			if (S_stricmp(childChain[j]->node->getNodeName(),nodeName) == 0)
+			if (!S_stricmp(childChain[j]->node->myType->getNodeId(), nodeName))
 			{
 				detachables[curShape] = childChain[0];
 				curShape++;
@@ -384,7 +384,7 @@ TG_MultiShapePtr TG_MultiShape::Detach (mc2::czstring nodeName)
 	{
 		resultShape->listOfShapes[i].transferFrom(*detachables[i],resultShape->instanceTextures_.data());
 		
-		if (S_stricmp(resultShape->listOfShapes[i].node->getNodeName(),nodeName) == 0)
+		if (!S_stricmp(resultShape->listOfShapes[i].node->myType->getNodeId(), nodeName))
 			resultShape->listOfShapes[i].parentNode = nullptr;		//Set new top O heirarchy.
 		
 		for (long j=0;j<numTG_Shapes;j++)
@@ -464,7 +464,7 @@ bool TG_MultiShape::isChildOf (mc2::czstring nodeName, mc2::czstring parentName)
 		zero.x = zero.y = zero.z = 0.0f;
 		for (long j=curChild;j>=0;j--)
 		{
-			if (S_stricmp(childChain[j]->node->getNodeName(),parentName) == 0)
+			if (!S_stricmp(childChain[j]->node->myType->getNodeId(), parentName))
 			{
 				detachables[curShape] = childChain[0];
 				curShape++;
@@ -478,7 +478,7 @@ bool TG_MultiShape::isChildOf (mc2::czstring nodeName, mc2::czstring parentName)
 		
 	for (i=0;i<curShape;i++)
 	{
-		if (S_stricmp(detachables[i]->node->getNodeName(), nodeName) == 0)
+		if (!S_stricmp(detachables[i]->node->myType->getNodeId(), nodeName))
 			return true;
 	}
 	

@@ -13,14 +13,14 @@
 //-------------------------------------------------------------------------------
 void _TG_Animation::SaveBinaryCopy (File *binFile)
 {
-	if (S_stricmp(nodeId,"NONE") != 0)
+	if (S_stricmp(nodeId, "NONE"))
 	{
-        // sebi: nodeId is not generally TG_NODE_ID bytes long
-        char buf[TG_NODE_ID] = {0};
-        strncpy(buf, nodeId, TG_NODE_ID);
+		char buf[TG_NODE_ID] = {};
+		strncpy(buf, nodeId, sizeof(buf));
 		binFile->write(reinterpret_cast<MemoryPtr>(buf),TG_NODE_ID);
-		binFile->writeInt(-1);			//ShapeIds ALWAYS start with -1.  We will scan on frame 1 please!
-		binFile->writeInt(numFrames);
+		binFile->writeInt(-1);
+		File &animWriter = *binFile;
+		animWriter.writeInt(numFrames);
 		binFile->writeFloat(frameRate);
 		binFile->writeFloat(tickRate);
 		
@@ -46,13 +46,14 @@ void _TG_Animation::SaveBinaryCopy (File *binFile)
 bool _TG_Animation::LoadBinaryCopy (File *binFile)
 {
 	binFile->read(reinterpret_cast<MemoryPtr>(nodeId),TG_NODE_ID);
-	shapeId = binFile->readInt();
-	numFrames = binFile->readInt();
+	File &animReader = *binFile;
+	shapeId = animReader.readInt();
+	numFrames = animReader.readInt();
 	frameRate = binFile->readFloat();
 	tickRate = binFile->readFloat();
 	
-	int quatRAM = binFile->readInt();
-	int posRAM = binFile->readInt();		
+	const auto quatRAM = binFile->readInt();
+	const auto posRAM = binFile->readInt();
 
 	// Frame counts and track sizes are file content: a track must be exactly numFrames records, and no animation has this many frames.
 	constexpr DWORD kMaxFrames = 100000;
@@ -99,10 +100,11 @@ long TG_AnimateShape::LoadBinaryCopy (mc2::czstring fileName)
 	if (result != NO_ERR)
 		return -1;
 		
-	int animFileVersion = binFile.readInt();
+	const auto animFileVersion = binFile.readInt();
 	if (animFileVersion == CURRENT_ANIM_VERSION)
 	{
-		count = binFile.readInt();
+		File &animLoader = binFile;
+		count = animLoader.readInt();
 		
 		if (count)
 		{
@@ -141,13 +143,14 @@ void TG_AnimateShape::SaveBinaryCopy (mc2::czstring fileName)
 	File binFile;
 	binFile.create(fileName);
 	
-	binFile.writeInt(CURRENT_ANIM_VERSION);
+	File &animArchive = binFile;
+	animArchive.writeInt(CURRENT_ANIM_VERSION);
 	
 	//ListOfAnimations
 	int namedTracks = 0;	//A node without animation data has a track named NONE.
 	for (long i=0;i<count;i++)
 	{
-		if (S_stricmp(listOfAnimation[i].nodeId,"NONE") != 0)
+			if (S_stricmp(listOfAnimation[i].nodeId, "NONE"))
 			namedTracks++;
 	}
 
@@ -216,7 +219,7 @@ long TG_AnimateShape::LoadTGMultiShapeAnimationFromASE (mc2::czstring fileName, 
 			}
 			else
 			{
-				int versionId = binFile.readInt();
+				const auto versionId = binFile.readInt();
 				if (versionId != CURRENT_ANIM_VERSION)
 					makeBinary = true;
 			}
@@ -304,7 +307,9 @@ long TG_AnimateShape::LoadTGMultiShapeAnimationFromASE (mc2::czstring fileName, 
 			mc2::fmt::to_buf(nodeName, "*NODE_NAME \"{}\"", mc2::fmt::safe(nodeId));
 			while (animScan != nullptr)
 			{
-				animScan += strlen(ASE_ANIMATION)+1;
+				animScan += strlen(ASE_ANIMATION);
+				if (*animScan)
+					animScan++;
 	
 				//------------------------------------------------------
 				// We found a TM_ANIMATION Section.
@@ -318,7 +323,9 @@ long TG_AnimateShape::LoadTGMultiShapeAnimationFromASE (mc2::czstring fileName, 
 				}
 				else
 				{
-					animScan += strlen(nodeName)+1;
+					animScan += strlen(nodeName);
+					if (*animScan)
+						animScan++;
 					break;
 				}
 			}
@@ -380,7 +387,9 @@ long TG_AnimateShape::LoadTGMultiShapeAnimationFromASE (mc2::czstring fileName, 
 		
 						char LineData[1024];
 						GetNextLine(animScan,LineData);
-						animScan += strlen(LineData)+1;
+						animScan += strlen(LineData);
+						if (*animScan)
+							animScan++;
 		
 						for (long j=0;j<listOfAnimation[i].numFrames;j++)
 						{
@@ -390,22 +399,26 @@ long TG_AnimateShape::LoadTGMultiShapeAnimationFromASE (mc2::czstring fileName, 
 		
 							if (scanData)
 							{
-								scanData += strlen(nodeName)+1;
-		
-								GetNumberData(scanData,numData);
-								thisOffset.x = -static_cast<float>(atof(numData));
-								scanData += strlen(numData)+1;
-		
-								GetNumberData(scanData,numData);
-								thisOffset.z = static_cast<float>(atof(numData));
-								scanData += strlen(numData)+1;
-		
-								GetNumberData(scanData,numData);
-								thisOffset.y = static_cast<float>(atof(numData));
-								scanData += strlen(numData)+1;
-		
-								GetNextLine(animScan,LineData);
-								animScan += strlen(LineData)+1;
+								scanData += strlen(nodeName);
+								if (*scanData)
+									scanData++;
+								const auto readSample = [&](float &value)
+								{
+									scanData = GetNumberData(scanData,numData);
+									if (!scanData)
+										return false;
+									value = static_cast<float>(atof(numData));
+									return true;
+								};
+								float offsetX = 0.0f, offsetZ = 0.0f, offsetY = 0.0f;
+								if (readSample(offsetX) && readSample(offsetZ) && readSample(offsetY))
+								{
+									thisOffset = glm::vec3(-offsetX, offsetY, offsetZ);
+									GetNextLine(animScan,LineData);
+									animScan += strlen(LineData);
+									if (*animScan)
+										animScan++;
+								}
 							}
 							else
 							{
@@ -451,7 +464,9 @@ long TG_AnimateShape::LoadTGMultiShapeAnimationFromASE (mc2::czstring fileName, 
 		
 						char LineData[1024];
 						GetNextLine(animScan,LineData);
-						animScan += strlen(LineData)+1;
+						animScan += strlen(LineData);
+						if (*animScan)
+							animScan++;
 			
 						for (long j=0;j<listOfAnimation[i].numFrames;j++)
 						{
@@ -465,25 +480,26 @@ long TG_AnimateShape::LoadTGMultiShapeAnimationFromASE (mc2::czstring fileName, 
 		
 							if (scanData)
 							{
-								scanData += strlen(nodeName)+1;
-		
-								GetNumberData(scanData,numData);
-								b = static_cast<float>(atof(numData));
-								scanData += strlen(numData)+1;
-		
-								GetNumberData(scanData,numData);
-								c = static_cast<float>(atof(numData));
-								scanData += strlen(numData)+1;
-		
-								GetNumberData(scanData,numData);
-								d = static_cast<float>(atof(numData));
-								scanData += strlen(numData)+1;
-		
-								GetNumberData(scanData,numData);
-								phi = static_cast<float>(atof(numData));
+								scanData += strlen(nodeName);
+								if (*scanData)
+									scanData++;
+								const auto readSample = [&](float &value)
+								{
+									scanData = GetNumberData(scanData,numData);
+									if (!scanData)
+										return false;
+									value = static_cast<float>(atof(numData));
+									return true;
+								};
+								readSample(b);
+								readSample(c);
+								readSample(d);
+								readSample(phi);
 		
 								GetNextLine(animScan,LineData);
-								animScan += strlen(LineData)+1;
+								animScan += strlen(LineData);
+								if (*animScan)
+									animScan++;
 			
 								//--------------------------------------------
 								// MAX Writes out Quaternions as Angle, Axis.

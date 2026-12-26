@@ -207,7 +207,7 @@ class RenderSubmissions
 		MC_VertexArrayNode				*vertexData2;				//This holds the vertex draw data for UNTEXTURED triangles!
 		MC_VertexArrayNode 				*vertexData3;				//This holds the vertex draw data for UNTEXTURED triangles!
 		MC_VertexArrayNode				*vertexData4;				//This holds the vertex draw data for UNTEXTURED triangles!
-		MC_VertexArrayNode				*vertexData5;				//This holds the vertex draw data for UNTEXTURED triangles!
+		MC_VertexArrayNode				*vertexData5;				//Fifth untextured triangle slot
 
 	//Member Functions
 	//-----------------
@@ -354,16 +354,17 @@ class RenderSubmissions
 				else if (vertexData && (vertexData->flags != flags) &&
 					vertexData2 && (vertexData2->flags != flags) &&
 					vertexData3 && (vertexData3->flags != flags) &&
-					vertexData4 && (vertexData4->flags != flags) &&
-					!vertexData5)
+					vertexData4 != nullptr && (vertexData4->flags != flags) &&
+					vertexData5 == nullptr)
 				{
-					vertexData5 = &(masterVertexNodes[nextAvailableVertexNode]);
-					gosASSERT(vertexData5->numVertices == 0);
+					vertexData5 = masterVertexNodes + nextAvailableVertexNode;
+					MC_VertexArrayNode &fifthSlot = *vertexData5;
+					gosASSERT(fifthSlot.numVertices == 0);
 					gosASSERT(vertexData5->vertices == nullptr);
 
 					nextAvailableVertexNode++;
-					vertexData5->flags = flags;
-					vertexData5->textureIndex = 0;
+					fifthSlot.flags = flags;
+					fifthSlot.textureIndex = 0;
 				}
 
 				if (vertexData->flags == flags)
@@ -374,8 +375,8 @@ class RenderSubmissions
 					vertexData3->numVertices += 3;
 				else if (vertexData4 && vertexData4->flags == flags)
 					vertexData4->numVertices += 3;
-				else if (vertexData5 && vertexData5->flags == flags)
-					vertexData5->numVertices += 3;
+				else if (MC_VertexArrayNode *fifthSlot = vertexData5; fifthSlot && fifthSlot->flags == flags)
+					fifthSlot->numVertices += 3;
 #ifdef _DEBUG
 				else
 					PAUSE(("Could not AddTriangles.  Too many untextured triangle types"));
@@ -497,7 +498,6 @@ class RenderSubmissions
 				{
 					gos_VERTEX * vertices = textureNode.vertexData2->currentVertex;
 
-                    //sebi: looks like assert may happen if more vertices added than was calculated on stage when addTriange was called. As one can see in (*) first time we go here, we allocate enough memory for all potential vertices, but if it is not enough this assert will trigger
 					#if defined( _DEBUG) || defined(_ARMOR)
 					gos_VERTEX * oldVertices = vertices;
 					gos_VERTEX * oldStart = (textureNode.vertexData2->vertices + textureNode.vertexData2->numVertices);
@@ -557,7 +557,7 @@ class RenderSubmissions
 				else	//If we got here, something is really wrong
 				{
 #ifdef _DEBUG
-					SPEW(("GRAPHICS", "Flags do not match either set of vertex Data\n"));
+					SPEW(("GRAPHICS", "AddVertices: no textured vertex slot matches the requested flags\n"));
 #endif
 				}
 			}
@@ -655,15 +655,15 @@ class RenderSubmissions
 						vertexData4->vehicleVertices[mc2LegacyVehicleSource] += 3;
 					vertexData4->currentVertex = vertices;
 				}
-				else if (vertexData5 && vertexData5->flags == flags)
+				else if (MC_VertexArrayNode *fifthSlot = vertexData5; fifthSlot && fifthSlot->flags == flags)
 				{
-					gos_VERTEX * vertices = vertexData5->currentVertex;
-					if (!vertices && !vertexData5->vertices)
+					gos_VERTEX * vertices = fifthSlot->currentVertex;
+					if (!vertices && !fifthSlot->vertices)
 					{
-						vertexData5->currentVertex =
+						fifthSlot->currentVertex =
 							vertices =
-							vertexData5->vertices =
-							gvManager->getVertexBlock(vertexData5->numVertices);
+						fifthSlot->vertices =
+						gvManager->getVertexBlock(fifthSlot->numVertices);
 					}
 
 					if (vertices && vertices < (vertexData5->vertices + vertexData5->numVertices))
@@ -676,12 +676,12 @@ class RenderSubmissions
 
 					if (vertices && mc2LegacyVehicleSource < 3 && vertices > vertexData5->currentVertex)
 						vertexData5->vehicleVertices[mc2LegacyVehicleSource] += 3;
-					vertexData5->currentVertex = vertices;
+					fifthSlot->currentVertex = vertices;
 				}
 				else	//If we got here, something is really wrong
 				{
 #ifdef _DEBUG
-					SPEW(("GRAPHICS", "Flags do not match any set of untextured vertex Data\n"));
+					SPEW(("GRAPHICS", "AddVertices: no untextured vertex slot matches the requested flags\n"));
 #endif
 				}
 			}

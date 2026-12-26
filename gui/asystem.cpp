@@ -373,7 +373,7 @@ void aObject::init(FitIniFile* file, const char* blockName, DWORD neverFlush)
 			char buffer[256];
 			strcpy( buffer, artPath );
 			strcat( buffer, fileName );
-			S_strlwr( buffer );
+			(void)S_strlwr( buffer );
 			if ( !strstr( buffer, ".tga" ) )
 				strcat( buffer, ".tga" );
 			int ID = mc2::textures::load( buffer, bAlpha ? gos_Texture_Alpha : gos_Texture_Keyed, 0, 0, neverFlush);
@@ -792,7 +792,7 @@ void	aObject::setTexture(unsigned long newHandle )
 }
 
 
-void aObject::setColor( uint32_t newColor, bool bRecurse )
+auto aObject::setColor(uint32_t newColor, bool bRecurse) -> void
 {
 	for ( int i = 0; i < 4; i++ )
 	{

@@ -9,7 +9,7 @@ KeyboardRef.cpp			: Implementation of the KeyboardRef component.
 #include"keyboardref.h"
 #include "debug_layout_guards.h"
 #include"mclib.h"
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 #include"missiongui.h"
 #include"utilities.h"
 #include "wasd_layout.h"

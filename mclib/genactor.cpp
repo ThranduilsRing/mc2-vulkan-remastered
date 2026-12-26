@@ -13,6 +13,8 @@
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include "texture_assets.h"
 #include "genactor_internal.h"
+#include "../GameOS/gameos/beacon_row_filter.h"
+#include "../GameOS/gameos/gos_terrain_lighting.h"
 #include "Gates/gate.h"
 #include "timing.h"
 #include "appearance_rng.h"
@@ -105,10 +107,8 @@ void GenericAppearanceType::init (mc2::czstring fileName)
 
 	//--------------------------------------------------------------------
 	// Load Animation Information.
-    // sebi: how this could possible work!!! MAX_BD_ANIMATIONS=10 
-    // but MAX_GEN_ANIMATIONS=5! so 5 times out of bounds array access!!!
 	// We can load up to 10 Animation States.
-	for (int i=0;i<MAX_GEN_ANIMATIONS;i++)
+	for (long i=0;i<MAX_GEN_ANIMATIONS;i++)
 	{
 		char blockId[512];
 		mc2::fmt::to_buf(blockId, "Animation:{:d}", mc2::fmt::as_i32(i));
@@ -234,7 +234,7 @@ void GenericAppearance::init (AppearanceTypePtr tree, GameObjectPtr obj)
 	homeTeamRelationship = 0;
 	actualRotation = rotation;
 
-    status = OBJECT_STATUS_NORMAL; // sebi: init to not contain garbage
+	status = OBJECT_STATUS_NORMAL;
 	simStatus_ = OBJECT_STATUS_NORMAL;
 
 	OBBRadius = -1.0f;
@@ -261,7 +261,7 @@ void GenericAppearance::init (AppearanceTypePtr tree, GameObjectPtr obj)
 	
 			if (fileExists(textureName))
 			{
-				if (S_strnicmp(txmName,"a_",2) == 0)
+				if (!S_strnicmp(txmName, "a_", 2))
 				{
 					DWORD gosTextureHandle = mc2::textures::load(textureName,gos_Texture_Alpha,gosHint_DisableMipmap | gosHint_DontShrink);
 					genShape->SetTextureHandle(i,gosTextureHandle);
@@ -456,6 +456,9 @@ void GenericAppearance::setMoverParameters (float turretRot, float lArmRot, floa
 //-----------------------------------------------------------------------------
 void GenericAppearance::setObjectParameters (const glm::vec3 &pos, float Rot, long sel, long team, long homeRelations)
 {
+	if (appearType && appearType->name && mc2::beaconRowPropName(appearType->name))
+		gos_terrain_lighting::AddBeaconFixture(pos.x, pos.y);
+
 	rotation = Rot;
 
 	position = pos;
@@ -471,7 +474,7 @@ void GenericAppearance::setObjectParameters (const glm::vec3 &pos, float Rot, lo
 //-----------------------------------------------------------------------------
 void GenericAppearance::changeSkyToSkyNum (char *txmName, char *newName, size_t newNameBytes)
 {
-	if (S_strnicmp(txmName,"sky",3) != 0)
+	if (S_strnicmp(txmName, "sky", 3))
 	{
 		strcpy(newName,txmName);
 	}
@@ -511,7 +514,7 @@ void GenericAppearance::setSkyNumber (long skyNum)
 
 		if (fileExists(textureName))
 		{
-			if (S_strnicmp(newName,"a_",2) == 0)
+			if (!S_strnicmp(newName, "a_", 2))
 			{
 				DWORD gosTextureHandle = mc2::textures::load(textureName,gos_Texture_Alpha,gosHint_DisableMipmap | gosHint_DontShrink);
 				genShape->SetTextureHandle(i,gosTextureHandle);

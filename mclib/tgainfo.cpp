@@ -227,7 +227,7 @@ void loadTGAMask (FilePtr tgaFile, MemoryPtr ourRAM, long width, long height)
 			// This is just a bitmap.  Copy it into ourRAM.
 			MemoryPtr image = tgaBuffer + sizeof(TGAFileHeader);
 			if (header->color_map)
-				image += header->cm_length * (header->cm_entry_size>>3);
+				image += static_cast<unsigned short>(header->cm_length) * (header->cm_entry_size>>3);
 
 			memcpy(ourRAM,image,width * height);
 

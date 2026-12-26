@@ -11,7 +11,7 @@
 #include"gos_profiler.h"
 
 #include"soundsys.h"
-#include"../res/resource.h"
+#include"../res/strings.res.h"
 #include "mc2fmt.h"
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"
@@ -150,9 +150,9 @@ int CPrefs::applyPrefs(bool applyRes) {
         {
             ZoneScopedN("CPrefs::applyPrefs gos_SetScreenMode");
             if (renderer == 3)
-                gos_SetScreenMode(this->resolutionX, this->resolutionY, bitDepth,0,0,0,true,localFullScreen,0,localWindow,0,localRenderer);
+                gos_SetScreenMode(resolutionX, resolutionY, bitDepth, 0, 0, 0, true, localFullScreen, 0, localWindow, 0, localRenderer);
             else
-                gos_SetScreenMode(this->resolutionX, this->resolutionY, bitDepth,renderer,0,0,0,localFullScreen,0,localWindow,0,localRenderer);
+                gos_SetScreenMode(resolutionX, resolutionY, bitDepth, renderer, 0, 0, 0, localFullScreen, 0, localWindow, 0, localRenderer);
         }
 	}
 

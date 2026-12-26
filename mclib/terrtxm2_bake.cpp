@@ -678,7 +678,7 @@ void TerrainColorMap::burnInShadows (bool doBumpPass, mc2::czstring fileName)
 	}
 	
 	//Smooth out the shadow map to make shadows better.
-	for (long i=pixelWidth;i<((pixelWidth * pixelWidth)-pixelWidth);i++)
+	for (long i=pixelWidth+1;i<((pixelWidth * pixelWidth)-pixelWidth-1);i++)
 	{
 		if (shadowMap[i] == -1.0f)
 		{
@@ -737,9 +737,16 @@ void TerrainColorMap::burnInShadows (bool doBumpPass, mc2::czstring fileName)
 			}
 			
 			DWORD lightr, lightg, lightb;
-			lightr = eye->getLightRed(lightFactor);
-			lightg = eye->getLightGreen(lightFactor);
-			lightb = eye->getLightBlue(lightFactor);
+			if (eye)
+			{
+				lightr = eye->getLightRed(lightFactor);
+				lightg = eye->getLightGreen(lightFactor);
+				lightb = eye->getLightBlue(lightFactor);
+			}
+			else
+			{
+				lightr = lightg = lightb = 255;
+			}
 			
 			DWORD currentColor = *cMap;
 			
@@ -1169,6 +1176,12 @@ void TerrainColorMap::resetBaseTexture (mc2::czstring fileName)
 				textures[i].mcTextureNodeIndex.reset(mc2::textures::fromPixels(std::bit_cast<DWORD *>(txmRAM[i].ourRAM),gos_Texture_Solid,gosHint_DontShrink,COLOR_MAP_TEXTURE_SIZE));
 			}
 		}
+	}
+	else
+	{
+		mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(colorMapName), "colormap not truecolor; flat fallback");
+		releaseColorMapScratch();
+		return;
 	}
 
 	// Retain CPU copy of colormap for terrain displacement HSV classification

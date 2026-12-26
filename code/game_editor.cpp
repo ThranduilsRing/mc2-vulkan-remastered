@@ -926,8 +926,9 @@ void load() {
     todEdited = false;
     sunEdits.clear();
     const auto& tod = visualTuning_timeOfDay();
-    std::ranges::copy(tod, todDraft.begin());
-    todDraft[tod.size()] = '\0';
+    const std::size_t n = std::min(tod.size(), todDraft.size() - 1);
+    std::copy_n(tod.begin(), n, todDraft.begin());
+    todDraft[n] = '\0';
     saveMission = {};
     saveMission.name = mc2::vfs::key(missionName);
     const auto fitSource = mc2::vfs::resolve(missionKey(missionName, ".fit"));
@@ -1310,14 +1311,19 @@ void draw() {
             glm::vec3 hit;
             if (eye->pickTerrainRay(io.MousePos.x - x, io.MousePos.y - y, hit, nullptr, true)) placeObject(hit);
         } else if (waypointPick.value && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-            glm::vec3 hit;
-            if (eye->pickTerrainRay(io.MousePos.x - x, io.MousePos.y - y, hit, nullptr, true)) {
-                if (!route) route = PatrolPath{*document->entity(selected)->exportedPart, "Patrol"};
-                std::uint32_t id = 1;
-                while (std::ranges::find(route->points, id, &PatrolPoint::id) != route->points.end()) ++id;
-                route->points.push_back({id, {hit.x, hit.y, hit.z}});
-                result(history->setPatrolPath(std::span{&selected, 1}, route));
+            const auto* entity = document->entity(selected);
+            if (!entity || !entity->exportedPart) {
                 waypointPick = {};
+            } else {
+                glm::vec3 hit;
+                if (eye->pickTerrainRay(io.MousePos.x - x, io.MousePos.y - y, hit, nullptr, true)) {
+                    if (!route) route = PatrolPath{*entity->exportedPart, "Patrol"};
+                    std::uint32_t id = 1;
+                    while (std::ranges::find(route->points, id, &PatrolPoint::id) != route->points.end()) ++id;
+                    route->points.push_back({id, {hit.x, hit.y, hit.z}});
+                    result(history->setPatrolPath(std::span{&selected, 1}, route));
+                    waypointPick = {};
+                }
             }
         } else if (areaPick.value && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
             glm::vec3 hit;

@@ -197,9 +197,10 @@ bool	LogisticsData::canAddMechToForceGroup( LogisticsMech* pMech )
 #ifndef VIEWER
 	if ( MPlayer )
 	{
-		long playerCount;
+		long playerCount = 0;
 		MPlayer->getPlayers( playerCount );
-		maxUnits = MAX_MULTIPLAYER_MECHS_IN_LOGISTICS/playerCount;
+		if ( playerCount > 0 )
+			maxUnits = MAX_MULTIPLAYER_MECHS_IN_LOGISTICS/playerCount;
 
 		maxUnits = std::min(maxUnits, 12);
 	}
@@ -301,7 +302,7 @@ int currentProcessId()
 
 bool decryptFile (mc2::czstring inputFile, mc2::czstring outputFile)
 {
-    PAUSE((""));
+	PAUSE(("%s", ""));
 
 	//Now we decrypt this by lz deCompressing the zlib file created.
 	// Then zlib deCompressing the resulting zlib data into the raw File again.

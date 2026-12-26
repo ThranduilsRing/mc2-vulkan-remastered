@@ -1,21 +1,17 @@
-// Options > GRAPHICS layout plans (HUD-UI-10.2 owner pick): which row groups go in which column, and the row metrics, per layout variant.
-//
-// WHAT: today's two-column layout (Current, the shipped default) plus two mock layouts for the owner to choose from:
-//   ThreeColumn    DISPLAY | QUALITY + PERFORMANCE | EFFECTS, today's font, slightly tighter row spacing.
-//   DenseTwoColumn DISPLAY + PERFORMANCE | QUALITY + EFFECTS, a smaller font and row pitch.
-// WHY: the owner asked for every graphics option on one page with the presets on top (owner-directives 2026-11-28); today's main page needs
-// about 450 page units in its left column against a 280-unit budget, so the panel scrolls. The plan and its height/width arithmetic are
-// header-only so the unit test proves each mock fits without scrolling and no label runs into its control; drawPanel (code/optionsarea.cpp)
-// draws from the same plan. Dev selection only: MC2_OPTIONS_LAYOUT=three|dense; unset keeps the shipped layout pixel-identical.
+// Options > GRAPHICS layout (HUD-UI-10.2, owner-approved 2026-12-21): a tab strip under the presets row (DISPLAY | QUALITY | EFFECTS | PERFORMANCE,
+// one tab per row group) over a single column of rows; only the active tab's rows draw.
+// WHY: the owner asked for every graphics option on one page with the presets on top (owner-directives 2026-11-28). The DEFAULT button sits
+// inside the 610 x 297 tab area (449,254,150x32): the tab column stops left of it, the main page window leaves it out of its hit-test, and the
+// sub-pages end above it. layoutClear proves it for every page; the plan and its height/width arithmetic are header-only so the unit test can.
 #pragma once
 #include "GraphicsPanelModel.h"
 #include "../Gates/gamepad_bindings.h"
+#include <algorithm>
 #include <string_view>
 
 namespace mc2::options::gfxpanel::layout {
 
-enum class Variant { Current, ThreeColumn, DenseTwoColumn };
-inline constexpr int kVariantCount = 3;
+inline constexpr int kTabCount = 4;
 
 // Column groups: one per Section, in the same order (rowGroup casts). Pilot, Camera and Game are the CONTROLS page; AccessVisual and AccessControls the ACCESSIBILITY page.
 enum class Group { Display, Quality, Effects, Performance, Filtering, Shading, Pilot, Camera, Game, Gamepad, AccessVisual, AccessControls };
@@ -39,13 +35,9 @@ struct Metrics {
     float headerGap;   // the dummy under a section header's rule
     float labelFrac;   // label share of the column width
 };
-// Current = drawPanel's numbers before HUD-UI-10.2 (keep them: the shipped layout must not move a pixel).
-inline constexpr Metrics kMetrics[kVariantCount] = {
-    {9.2f, 0.9f, 1.8f, 1.2f, 0.50f},   // Current
-    {9.2f, 0.9f, 1.1f, 1.0f, 0.62f},   // ThreeColumn
-    {7.4f, 0.5f, 0.5f, 0.8f, 0.52f},   // DenseTwoColumn
-};
-inline constexpr const Metrics& metrics(Variant v) { return kMetrics[static_cast<int>(v)]; }
+// One column of rows per tab, tight rows so the biggest tab (EFFECTS) fits.
+inline constexpr Metrics kMetrics = {9.2f, 0.65f, 1.1f, 1.0f, 0.42f};
+inline constexpr const Metrics& metrics() { return kMetrics; }
 inline constexpr float framePitch(const Metrics& m) { return m.font + 2.f * m.framePadY + m.spacingY; }   // one label + control row
 inline constexpr float headerPitch(const Metrics& m) { return m.font + m.spacingY + m.headerGap + m.spacingY; }
 
@@ -56,24 +48,19 @@ struct Column {
 struct Plan {
     int columns;
     Column cols[3];
+    bool tabs = false;   // single tab column: no group header, width kTabColW
 };
+// The tab strip's groups, in order.
+inline constexpr Group kTabGroups[kTabCount] = {Group::Display, Group::Quality, Group::Effects, Group::Performance};
 
-inline constexpr Plan plan(Variant v, bool advanced, bool controls = false, bool access = false) {
-    if (access)   // ACCESSIBILITY page (every variant): visual | audio and controls
+inline constexpr Plan plan(bool advanced, bool controls = false, bool access = false, int tab = 0) {
+    if (access)   // ACCESSIBILITY page: visual | audio and controls
         return {2, {{{Group::AccessVisual}, 1}, {{Group::AccessControls}, 1}, {}}};
-    if (controls)   // CONTROLS page (every variant): camera + gamepad | pilot + game
+    if (controls)   // CONTROLS page: camera + gamepad | pilot + game
         return {2, {{{Group::Camera, Group::Gamepad}, 2}, {{Group::Pilot, Group::Game}, 2}, {}}};
-    if (advanced)   // ADVANCED page: texture filtering | shading in every variant
+    if (advanced)   // ADVANCED page: texture filtering | shading in
         return {2, {{{Group::Filtering}, 1}, {{Group::Shading}, 1}, {}}};
-    switch (v) {
-    case Variant::ThreeColumn:
-        return {3, {{{Group::Display}, 1}, {{Group::Quality, Group::Performance}, 2}, {{Group::Effects}, 1}}};
-    case Variant::DenseTwoColumn:
-        return {2, {{{Group::Display, Group::Performance}, 2}, {{Group::Quality, Group::Effects}, 2}, {}}};
-    case Variant::Current:
-    default:
-        return {2, {{{Group::Display, Group::Quality}, 2}, {{Group::Effects, Group::Performance}, 2}, {}}};
-    }
+        return {1, {{{kTabGroups[tab < 0 ? 0 : tab >= kTabCount ? kTabCount - 1 : tab]}, 1}, {}, {}}, true};
 }
 
 // The pilot-mode controls (not pilot videos or the health bar, which are display choices); they sit in Section::Pilot.
@@ -82,49 +69,160 @@ inline constexpr bool isPilotControlRow(const Row& row) {
     return k == "PilotMode" || k == "PilotAimAssist" || k == "PilotCamera" || k == "PilotSteering";
 }
 
-inline constexpr Group rowGroup(const Row& row, Variant) {
+inline constexpr Group rowGroup(const Row& row) {
     return static_cast<Group>(static_cast<int>(row.section));   // Section and Group share their values
 }
 
 // Rows drawn under a group (the screen's own three rows count under DISPLAY). Counts the Trees row even when no tree models are installed.
-inline constexpr int rowsIn(Group g, Variant v) {
+inline constexpr int rowsIn(Group g) {
     int n = g == Group::Display ? kScreenRows : g == Group::Gamepad ? kGamepadRows : 0;
     for (const Row& row : kRows)
-        n += rowGroup(row, v) == g ? 1 : 0;
+        n += rowGroup(row) == g ? 1 : 0;
     return n;
 }
 
 // Height a column needs, and the height under the presets row (or the ADVANCED title row) that the columns may use.
-inline constexpr float columnHeight(const Plan& p, int col, Variant v) {
-    const Metrics& m = metrics(v);
+inline constexpr float columnHeight(const Plan& p, int col) {
+    const Metrics& m = metrics();
     float h = 0.f;
     for (int i = 0; i < p.cols[col].count; ++i)
-        h += headerPitch(m) + static_cast<float>(rowsIn(p.cols[col].groups[i], v)) * framePitch(m);
+        h += (p.tabs ? 0.f : headerPitch(m)) + static_cast<float>(rowsIn(p.cols[col].groups[i])) * framePitch(m);
     return h;
 }
-inline constexpr float columnBudget(Variant v) { return kPageH - 2.f * kPadY - framePitch(metrics(v)); }
-inline constexpr bool fitsWithoutScrolling(Variant v, bool advanced, bool controls = false, bool access = false) {
-    const Plan p = plan(v, advanced, controls, access);
+// Budget of the panel window that is actually drawn (panelHeight), not the 297-unit tab area.
+inline constexpr float columnBudget(bool subpage = false);
+inline constexpr bool fitsWithoutScrolling(bool advanced, bool controls = false, bool access = false) {
+    const Plan p = plan(advanced, controls, access);
     for (int c = 0; c < p.columns; ++c)
-        if (columnHeight(p, c, v) > columnBudget(v))
+        if (columnHeight(p, c) > columnBudget(advanced || controls || access))
             return false;
     return true;
 }
 
-inline constexpr float columnWidth(const Plan& p) { return (kPageW - 2.f * kPadX - static_cast<float>(p.columns - 1) * kColGap) / static_cast<float>(p.columns); }
-inline constexpr float labelWidth(const Plan& p, Variant v) { return columnWidth(p) * metrics(v).labelFrac; }
-inline constexpr float controlWidth(const Plan& p, Variant v) { return columnWidth(p) - labelWidth(p, v); }
+// The tab column stops left of DEFAULT (x 449) with a margin, so it keeps the full panel height.
+inline constexpr float kTabColW = 437.f;
+inline constexpr float columnWidth(const Plan& p) { return p.tabs ? kTabColW : (kPageW - 2.f * kPadX - static_cast<float>(p.columns - 1) * kColGap) / static_cast<float>(p.columns); }
+inline constexpr float labelWidth(const Plan& p) { return columnWidth(p) * metrics().labelFrac; }
+inline constexpr float controlWidth(const Plan& p) { return columnWidth(p) - labelWidth(p); }
 inline constexpr float textWidth(std::string_view s, float font) { return static_cast<float>(s.size()) * kAvgGlyphEm * font; }
 
-// Label shown for a row: the mock layouts shorten the one label that cannot fit a third of the page.
-inline constexpr const char* shownLabel(const Row& row, Variant v) {
-    if (v != Variant::Current && std::string_view(row.key) == "RemasteredBuildings")
-        return "Remastered buildings (exp.)";
-    return row.label;
-}
 // Text after a disabled ray-traced checkbox.
-inline constexpr const char* unsupportedNote(Variant v) {
-    return v == Variant::Current ? "not supported by this graphics card" : "not supported";
+inline constexpr const char* unsupportedNote() { return "not supported by this graphics card"; }
+
+// Buttons of the page that no row may touch (page-local units, from data/defs/ui/.../mcl_optionsgraphics.fit and mcl_options.fit minus the
+// graphics mount offset 95,156): DEFAULT sits INSIDE the 610 x 297 tab area; ACCEPT and CANCEL sit below it.
+struct Rect { float x, y, w, h; };
+inline constexpr bool overlaps(const Rect& a, const Rect& b) { return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h; }
+inline constexpr Rect kDefaultRect{449.f, 254.f, 150.f, 32.f}, kAcceptRect{386.f, 369.f, 176.f, 40.f}, kCancelRect{49.f, 369.f, 176.f, 40.f};
+// Height of the ImGui panel window: it ends above DEFAULT on the sub-pages (a page that needs more scrolls inside it) and spans the whole area on the main page.
+inline constexpr float panelHeight(bool subpage) { return subpage ? kDefaultRect.y - 2.f : kPageH; }
+inline constexpr float columnBudget(bool subpage) { return panelHeight(subpage) - 2.f * kPadY - framePitch(metrics()); }
+
+// Input hole: the part of the panel window that must not capture the mouse. The TABS main page window spans the whole 610 x 297 area, and DEFAULT sits
+// inside it, so DEFAULT is left out of what the window hit-tests (it has to receive its own clicks); sub-pages: no hole.
+inline constexpr Rect inputHole(bool subpage) { return !subpage ? kDefaultRect : Rect{0.f, 0.f, 0.f, 0.f}; }
+// ImGui stores the hole as whole-pixel shorts (SetWindowHitTestHole truncates offset and size), so the hole is rounded OUTWARD to whole pixels around
+// the button's screen rect (origin ox,oy = the window's screen position; kx,ky = screen pixels per page unit, independent per axis).
+struct PixRect { int x, y, w, h; };   // offset from the window origin, and size, in whole screen pixels
+inline float floorf_(float v) { const int i = static_cast<int>(v); return static_cast<float>(v < static_cast<float>(i) ? i - 1 : i); }
+inline float ceilf_(float v) { const int i = static_cast<int>(v); return static_cast<float>(v > static_cast<float>(i) ? i + 1 : i); }
+inline PixRect holePixels(const Rect& r, float ox, float oy, float kx, float ky, float winX, float winY) {
+    const float x0 = floorf_(ox + r.x * kx - winX), y0 = floorf_(oy + r.y * ky - winY);
+    const float x1 = ceilf_(ox + (r.x + r.w) * kx - winX), y1 = ceilf_(oy + (r.y + r.h) * ky - winY);
+    return {static_cast<int>(x0), static_cast<int>(y0), static_cast<int>(x1 - x0), static_cast<int>(y1 - y0)};
+}
+// True when the panel's mouse-capturing area (window minus hole, hole as one rect: the window splits into at most 4 strips) misses DEFAULT/ACCEPT/CANCEL.
+inline constexpr bool inputAreaClear(bool subpage, float scale = 1.f) {
+    const Rect win{0.f, 0.f, kPageW * scale, panelHeight(subpage) * scale};
+    const Rect h = inputHole(subpage);
+    const Rect hole{h.x * scale, h.y * scale, h.w * scale, h.h * scale};
+    const Rect strips[4] = {{win.x, win.y, win.w, hole.y}, {win.x, hole.y + hole.h, win.w, win.h - hole.y - hole.h},
+                            {win.x, hole.y, hole.x, hole.h}, {hole.x + hole.w, hole.y, win.w - hole.x - hole.w, hole.h}};
+    const Rect btn[3] = {kDefaultRect, kAcceptRect, kCancelRect};
+    for (const Rect& b : btn) {
+        const Rect sb{b.x * scale, b.y * scale, b.w * scale, b.h * scale};
+        if (hole.w <= 0.f) { if (overlaps(win, sb)) return false; continue; }   // no hole: the whole window captures
+        for (const Rect& st : strips)
+            if (st.w > 0.f && st.h > 0.f && overlaps(st, sb)) return false;
+    }
+    return true;
+}
+
+// Every row (and group header) of a plan, laid out unscrolled and clipped to the panel window, against DEFAULT / ACCEPT / CANCEL. The TABS
+// strip is checked too, and every TABS tab must fit without scrolling.
+inline constexpr bool layoutClear(bool advanced, bool controls = false, bool access = false, float panelH = -1.f) {
+    const bool subpage = advanced || controls || access;
+    const Metrics& m = metrics();
+    const Rect window{0.f, 0.f, kPageW, panelH < 0.f ? panelHeight(subpage) : panelH};
+    const auto clear = [&](const Rect& r) {
+        const Rect vis{r.x, r.y, r.w, (r.y + r.h > window.h ? window.h : r.y + r.h) - r.y};
+        return !overlaps(vis, kDefaultRect) && !overlaps(vis, kAcceptRect) && !overlaps(vis, kCancelRect);
+    };
+    const int tabs = !subpage ? kTabCount : 1;
+    for (int tab = 0; tab < tabs; ++tab) {
+        const Plan p = plan(advanced, controls, access, tab);
+        const float colW = columnWidth(p);
+        for (int c = 0; c < p.columns; ++c) {
+            float y = kPadY + framePitch(m) + (p.tabs ? framePitch(m) : 0.f);   // under the presets row (and the tab strip)
+            if (p.tabs && !clear(Rect{kPadX, kPadY + framePitch(m), colW, framePitch(m)})) return false;
+            for (int i = 0; i < p.cols[c].count; ++i) {
+                const float h = (p.tabs ? 0.f : headerPitch(m)) + static_cast<float>(rowsIn(p.cols[c].groups[i])) * framePitch(m);
+                if (!clear(Rect{kPadX + static_cast<float>(c) * (colW + kColGap), y, colW, h})) return false;
+                if (p.tabs && y + h > window.h - kPadY) return false;   // a tab never scrolls
+                y += h;
+            }
+        }
+    }
+    return true;
+}
+
+// Pixel fit. The renderer does not draw the model's font: GuiRuntime::FindUiFont (GuiRuntime_internal.h normalizeSize/findUiFont) clamps the request
+// to 8..48 and snaps it to the nearest atlas size, so at small windows (800x600: ky 0.75, 6.9 px requested) the real font is 8 px and every row is taller
+// than the unit model says. uiFontPx mirrors that choice; tabsSpacingScale shrinks the TABS frame padding / item spacing (never the font) until the
+// busiest page fits the window in whole pixels. Current always returns 1 (the shipped layout must not move).
+inline int uiFontPx(float fontUnits, float ky) {
+    const int req = static_cast<int>(fontUnits * ky);
+    const int want = req <= 0 ? 16 : std::clamp(req, 8, 48);
+    const int sizes[] = {8, 10, 12, 14, 16, 17, 18, 20, 22, 24, 28, 32, 36, 48};
+    int best = sizes[0], bestD = want > best ? want - best : best - want;
+    for (const int sz : sizes) {
+        const int d = want > sz ? want - sz : sz - want;
+        if (d < bestD) { bestD = d; best = sz; }
+    }
+    return best;
+}
+// Height in pixels of the busiest column of a page (presets row, TABS strip, rows, headers) at spacing scale sc. roundUp: every item rounds up to a whole
+// pixel (worst case of ImGui's cursor rounding); otherwise exact plus 1 px (the cursor floors the running position).
+inline float pagePixelsNeeded(bool advanced, bool controls, bool access, float ky, float sc, bool roundUp = true) {
+    const Metrics& m = metrics();
+    const float font = static_cast<float>(uiFontPx(m.font, ky));
+    const float frame = font + 2.f * m.framePadY * ky * sc + m.spacingY * ky * sc;
+    const float header = font + 2.f * m.spacingY * ky * sc + m.headerGap * ky;
+    const auto up = [roundUp](float x) { return roundUp ? ceilf_(x - 0.001f) : x; };
+    const int tabs = !(advanced || controls || access) ? kTabCount : 1;
+    float worst = 0.f;
+    for (int tab = 0; tab < tabs; ++tab) {
+        const Plan p = plan(advanced, controls, access, tab);
+        for (int c = 0; c < p.columns; ++c) {
+            float h = up(frame) * (p.tabs ? 2.f : 1.f);   // presets row (+ the tab strip)
+            for (int i = 0; i < p.cols[c].count; ++i)
+                h += (p.tabs ? 0.f : up(header)) + static_cast<float>(rowsIn(p.cols[c].groups[i])) * up(frame);
+            worst = std::max(worst, h);
+        }
+    }
+    return worst + (roundUp ? 0.f : 1.f);
+}
+// Pixels the page may use: the panel window (panelHeight * ky) minus the window padding top and bottom.
+inline float pageAvailPixels(bool subpage, float ky) { return panelHeight(subpage) * ky - 2.f * kPadY * ky; }
+inline float tabsSpacingScale(bool advanced, bool controls, bool access, float ky) {
+    const float avail = pageAvailPixels(advanced || controls || access, ky);
+    if (pagePixelsNeeded(advanced, controls, access, ky, 1.f, false) <= avail) return 1.f;   // fits as drawn: keep the approved look
+    float lo = 0.f, hi = 1.f;
+    for (int i = 0; i < 24; ++i) {
+        const float mid = 0.5f * (lo + hi);
+        (pagePixelsNeeded(advanced, controls, access, ky, mid) <= avail ? lo : hi) = mid;
+    }
+    return lo;
 }
 
 // Main-page header row (page units): "PRESETS", five preset buttons, the "chosen for your card" note, then ACCESSIBILITY / CONTROLS / ADVANCED
@@ -142,13 +240,6 @@ inline constexpr float pageButtonsX0() { return kPageContentMaxX - (kAccW + 2.f 
 inline constexpr HdrRect pageButtonRect(int i) {   // 0 ACCESSIBILITY, 1 CONTROLS, 2 ADVANCED
     const float x0 = i == 0 ? pageButtonsX0() : pageButtonsX0() + kAccW + kPageBtnGap + (i - 1) * (kPageBtnW + kPageBtnGap);
     return {x0, x0 + (i == 0 ? kAccW : kPageBtnW)};
-}
-
-// MC2_OPTIONS_LAYOUT token -> variant ("" and anything else: the shipped layout).
-inline constexpr Variant parseVariant(std::string_view s) {
-    if (s == "three") return Variant::ThreeColumn;
-    if (s == "dense") return Variant::DenseTwoColumn;
-    return Variant::Current;
 }
 
 }  // namespace mc2::options::gfxpanel::layout

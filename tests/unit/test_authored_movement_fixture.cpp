@@ -6,6 +6,7 @@
 #include "movemgr.h"
 #include "objtype.h"
 #include "heap.h"
+#include "packet.h"
 #include "mapdata.h"
 #include "team.h"
 #include "gvehicl.h"
@@ -1443,6 +1444,23 @@ TEST_CASE("AuthoredOrderProduction/blank MOVE initializes passability before bui
         GlobalPathStep path[MAX_GLOBAL_PATH];
         CHECK(GlobalMoveMap[level]->calcPath(start, goal, path, 90, 40, 90, 140) > 0);
     }
+}
+
+TEST_CASE("AuthoredOrderProduction/a bad global map area cell refuses move data and a blank rebuild is complete") {
+    MovementWorld world; MOVE_init(21);
+    const std::string path = (std::filesystem::temp_directory_path() / "mc2_bad_area_cell.pak").string();
+    PacketFile out; REQUIRE(out.create(path.c_str()) == NO_ERR); out.reserve(15);
+    REQUIRE(world.cells->write(&out, 0, false) == 4);
+    int32_t header[]{0x022523, 180, 180, 30, 6, 6, 2, 1, 2, 14};
+    for (int i = 0; i < 10; ++i) REQUIRE(out.writePacket(4 + i, reinterpret_cast<MemoryPtr>(&header[i]), sizeof(header[i])) > 0);
+    std::vector<short> cells(180 * 180, -1); cells[0] = 99; cells[10 * 180 + 10] = 0; cells[20 * 180 + 20] = 1;
+    REQUIRE(out.writePacket(14, reinterpret_cast<MemoryPtr>(cells.data()), static_cast<long>(cells.size() * sizeof(short))) > 0);
+    out.close(); PacketFile in; REQUIRE(in.open(path.c_str()) == NO_ERR);
+    CHECK(MOVE_readData(&in, 0) == 0); CHECK(GameMap == nullptr && !GlobalMoveMap[0] && !GlobalMoveMap[1] && !GlobalMoveMap[2]);
+    in.close(); std::remove(path.c_str());
+    MOVE_buildData(180, 180, nullptr, 0, nullptr); REQUIRE(GameMap != nullptr);
+    GlobalPathStep globalPath[MAX_GLOBAL_PATH]; const long start = GlobalMoveMap[0]->calcArea(90, 40), goal = GlobalMoveMap[0]->calcArea(90, 140);
+    CHECK(start >= 0 && goal >= 0 && GlobalMoveMap[0]->calcPath(start, goal, globalPath, 90, 40, 90, 140) > 0);
 }
 
 TEST_CASE("AuthoredOrderProduction/MOVE layer revisions move only with their own layer") {

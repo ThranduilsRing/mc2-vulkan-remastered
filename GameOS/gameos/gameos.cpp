@@ -78,9 +78,9 @@ double __stdcall gos_GetElapsedTime(int /*RealTime*/)
 #if !defined(PLATFORM_WINDOWS)
     // The fraction is dropped, so off Windows this value steps once per second.
     const std::uint64_t wholeSeconds = mc2::platform::Counter() / mc2::platform::CounterFrequency();
-    g_prev_elapsed_time_value = timing_math::advance_elapsed_clamp(
-        g_prev_elapsed_time_value, static_cast<double>(wholeSeconds), Environment.MaxTimeDelta);
-    return g_prev_elapsed_time_value;
+    const double elapsed = timing_math::advance_elapsed_clamp(g_prev_elapsed_time_value, static_cast<double>(wholeSeconds), Environment.MaxTimeDelta);
+    g_prev_elapsed_time_value = elapsed;
+    return elapsed;
 #else
     // Whole milliseconds; right only after timing::init().
     return static_cast<double>(timing::ticks2ms(timing::gettickcount())) / 1000.0;

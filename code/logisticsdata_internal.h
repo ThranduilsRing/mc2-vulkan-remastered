@@ -12,7 +12,7 @@
 #include"cmponent.h"
 #include"paths.h"
 #include"warrior.h"
-#include"../res/resource.h"
+#include"../res/strings.res.h"
 #include <cstdlib>
 #include"team.h"
 #include"mech.h"

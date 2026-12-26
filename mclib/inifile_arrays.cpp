@@ -99,7 +99,6 @@ long FitIniFile::readIdFloatArray (std::string_view varName, float *result, unsi
 	return(NO_ERR);
 }
 
-// sebi: this is baaaad I know just dumb copy paste, maybe later do template version
 //---------------------------------------------------------------------------
 long FitIniFile::readIdIntArray (std::string_view varName, int *result, unsigned int numElements)
 {

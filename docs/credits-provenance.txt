@@ -2,9 +2,10 @@ MECHCOMMANDER 2 - COMMUNITY CREDITS
 
 MCO / MechCommander Omnitech authors - corebrain compatibility script
 tools/mc2_import/shims/corebrain.abx: original compiled MCO corebrain,
-from the user-supplied Omnitech distribution; original authors retain credit.
+from the MechCommander Omnitech distribution; original authors retain credit.
 Project and source downloads: https://www.moddb.com/mods/mechcommander-omnitech
-Community campaigns themselves are supplied and installed by the player.
+The bundled community campaigns are included with attribution to their makers;
+the Omnitech content by Magic is included with Magic's permission.
 
 Every person is listed once, grouped by their first source file.
 All additional sources are retained beside their name. Source IDs resolve in the table below.
@@ -379,3 +380,5 @@ Free forever.
 Magic Brain Library (mods/magic-brain-1.45)
 FixABL 1.45 corebrain by Magic. Redistributed with attribution by permission
 from Magic (MCO author), Discord, 2026-11-15. Original source header retained.
+Magic has given general permission to include his MC2 and Omnitech content
+(stated by the project owner, 2026-12-25).

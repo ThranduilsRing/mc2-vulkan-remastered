@@ -1,50 +1,135 @@
-<!-- doc-status: current | reviewed:2026-10-25 -->
-# MechCommander 2 Remastered
+<!-- doc-status: current | reviewed:2026-12-25 -->
+<div align="center">
 
-A fully rebuilt game engine for MechCommander 2 playable on Windows 10, Windows 11, Linux, and macOS on Apple Silicon (experimental, no Intel Macs). Windows has a ready download. For Linux and macOS, look on the release page for a package; if there is none, build it yourself. The missions, campaigns and game rules are the same. I built off of Alariq's openGL port originally, but now have deleted most if not all openGL code, implemented a full Vulkan renderer, a GPU-driven frame, a modern C++23 code base, and a mod pipeline that runs the big community campaigns.
+<img src="docs/images/banner.jpg" alt="MechCommander 2 Remastered: A new Vulkan engine for a 2001 classic" width="100%">
+
+<br>
+
+[![Latest release](https://img.shields.io/github/v/release/ThranduilsRing/mc2-vulkan-remastered?filter=vulkan-*&style=for-the-badge&label=latest)](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest) [![Downloads](https://img.shields.io/github/downloads/ThranduilsRing/mc2-vulkan-remastered/total?style=for-the-badge)](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases) [![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20macOS-555?style=for-the-badge)](#install) [![License: see below](https://img.shields.io/badge/license-see%20below-lightgrey?style=for-the-badge)](#license)
+
+[![Vulkan 1.2+](https://img.shields.io/badge/Vulkan-1.2%2B-AC162C?style=for-the-badge&logo=vulkan&logoColor=white)](#install) [![Shaders: Slang](https://img.shields.io/badge/shaders-Slang-5C4EE5?style=for-the-badge)](https://shader-slang.org) [![C++23](https://img.shields.io/badge/C%2B%2B-23-00599C?style=for-the-badge&logo=cplusplus&logoColor=white)](#build-it-yourself) [![Issues open](https://img.shields.io/github/issues-raw/ThranduilsRing/mc2-vulkan-remastered?style=for-the-badge&label=issues%20open)](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues) [![Issues closed](https://img.shields.io/github/issues-closed-raw/ThranduilsRing/mc2-vulkan-remastered?style=for-the-badge&label=closed&color=2ea043)](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues?q=is%3Aissue+is%3Aclosed) [![Discussions](https://img.shields.io/github/discussions/ThranduilsRing/mc2-vulkan-remastered?style=for-the-badge)](https://github.com/ThranduilsRing/mc2-vulkan-remastered/discussions) [![Stars](https://img.shields.io/github/stars/ThranduilsRing/mc2-vulkan-remastered?style=for-the-badge)](https://github.com/ThranduilsRing/mc2-vulkan-remastered/stargazers)
+
+**MechCommander 2, rebuilt on a new Vulkan engine. Same missions, same rules, free to play.**
+
+[Download](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest) · [Install guide](docs/STARTER-GUIDE.md) · [What's new](docs/release-notes/0.2.0.md) · [Known issues](docs/release-notes/0.2.0.md#known-issues) · [Modding](#modding) · [Build it yourself](#build-it-yourself) · [Discussions](https://github.com/ThranduilsRing/mc2-vulkan-remastered/discussions)
+
+</div>
+
+---
+
+MechCommander 2 Remastered is a free, rebuilt game engine for the 2001 tactical mech game, with the original missions, campaigns and rules. You need Windows 10 or 11 (64-bit) and a graphics card with a Vulkan 1.2 driver; the Linux and Apple Silicon Mac packages are experimental.
+
+<div align="center">
+<table>
+<tr>
+<td width="50%"><img src="docs/images/battle-duel.jpg" alt="PPCs and lasers firing at one target in a day battle" width="100%"><br><sub>Battle by day: PPCs and lasers on one target (the mechs are imported from BattleTech (2018) and MechWarrior 4, not included in the download)</sub></td>
+<td width="50%"><img src="docs/images/battle-salvo.jpg" alt="A salvo of missiles in flight over a desert base" width="100%"><br><sub>Every missile of a salvo is drawn (Mad Cat imported from MechWarrior 4, not included in the download)</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/images/night.jpg" alt="A night battle: Mad Cats firing missiles, lasers and PPCs at a town" width="100%"><br><sub>Night battle: missiles, lasers and PPCs light up the ground</sub></td>
+<td width="50%"><img src="docs/images/pilot-madcat.webp" alt="Pilot mode: a yellow and blue Mad Cat walks along a river, seen from behind" width="100%"><br><sub>Pilot mode (F8): drive a Mad Cat yourself</sub></td>
+</tr>
+<tr>
+<td colspan="2"><img src="docs/images/three-games.jpg" alt="Mechs from three games on one map" width="100%"><br><sub>Mechs from three games on one map, imported from your own copies. From left: MechWarrior 5 Mad Cat, BattleTech (2018) Marauder, MechWarrior 4 Mad Cat. Not included in the download.</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/images/mechlab.jpg" alt="The mech lab" width="100%"><br><sub>The mech lab</sub></td>
+<td width="50%"><img src="docs/images/shore.jpg" alt="A beach with foam on the shore in mission 1" width="100%"><br><sub>Beach and shore water, mission 1</sub></td>
+</tr>
+</table>
+</div>
+
+## What do you want to do?
+
+| Start with | Do this | Read more |
+|---|---|---|
+| Play the original campaign | Install the base files and the update, run `mc2.exe`, choose New Campaign | [Install guide](docs/STARTER-GUIDE.md) |
+| Play community campaigns | Also download the two campaign zips; they hold the community campaigns, picked in New Campaign | [Release page](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/tag/vulkan-0.2.0), [Modding](#modding) |
+| Play with a gamepad | Plug it in and rebind buttons on the Controls page in Options (new in 0.2.0, not tested with a real controller yet) | [0.2.0 notes](docs/release-notes/0.2.0.md#interface) |
+| Play two together over a home network (experimental) | Both PCs need the same version and the same mods; open UDP port 23460 | [0.2.0 notes](docs/release-notes/0.2.0.md#multiplayer-experimental) |
+| Use mechs from your own BattleTech (2018) or MechWarrior 5 | Open the Mods window and use the import tool (Windows, experimental; the game is not included) | [0.2.0 notes](docs/release-notes/0.2.0.md#modding-and-editor) |
+| Make a mod | Start with the modding guide | [Modding guide](docs/modding-guide.md), [Modding](#modding) |
+| Build it yourself | Clone the repo and build with Ninja | [Build it yourself](#build-it-yourself) |
+
+## What is new against the original
+
+- A new Vulkan renderer. The 2001 game used Direct3D; alariq's later port, which this project started from, used OpenGL.
+- Ray-traced sun shadows on mechs, vehicles and props, with shadow maps on cards without ray tracing.
+- Reworked water, sky and lighting; by day, foam runs up the shore and draws back.
+- Resolutions up to 4K and wide screens; on a wide screen the 3D scene is no longer stretched from 4:3.
+- A smooth frame rate: the game rules run on their own fixed 30 Hz tick, separate from the frame rate.
+- Every missile of a salvo is drawn, and each one hits or misses on its own.
+- Pilot mode: drive a mech yourself (F8), on by default in single-player missions.
+- Gamepad support, new Options pages for controls and accessibility, and a game speed that is remembered.
+- A Mods button on the main menu, community campaigns in an optional download, and an experimental import tool for your own MechCommander 1 or MechWarrior 4: Mercenaries campaigns and for BattleTech (2018) or MechWarrior 5 mechs (Windows).
+- Linux and Apple Silicon Mac packages (experimental).
+
+More in the [0.2.0 release notes](docs/release-notes/0.2.0.md) and the [engine details](#details) below.
+
+## Install
+
+**Windows**
+
+1. Download `mc2-base-pt1.zip` and `mc2-base-pt2.zip` from the [0.2.0 page](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/tag/vulkan-0.2.0). For the community campaigns, also download `mc2-campaigns-pt1.zip` and `mc2-campaigns-pt2.zip`.
+2. Download `mc2-update-0.2.0.zip`.
+3. Extract the zips into one new, empty folder, in that order, with the update last. Do not use Program Files.
+4. Run `mc2.exe`. The first start compiles shaders, so it takes longer than later starts.
+
+Already on 0.1.4? Extract only `mc2-update-0.2.0.zip` into your install folder. Check every download against `SHA256SUMS.txt`.
+
+**Linux and macOS (experimental):** also download `mc2-linux-x86_64.tar.gz` or `mc2-macos-arm64.zip`; its install guide says which other zips you need. macOS needs Apple Silicon and macOS 26 or newer. Linux needs Ubuntu 24.04 or newer and has not been tried on a real Linux PC.
+
+## Build it yourself
+
+You need the game data (the release zips, or an existing install) to run what you build. On Windows:
+
+```bat
+py -3 scripts/configure_ninja.py --no-compile-cache --build
+```
+
+Requirements, Linux and macOS steps, and the dependency list are in [Details](#details) below.
+
+## Why I built this
+
+A fully rebuilt game engine for MechCommander 2, playable on Windows 10, Windows 11, Linux, and macOS on Apple Silicon (experimental, no Intel Macs). The missions, campaigns and game rules are the same. I built off of alariq's OpenGL port originally, but now have deleted most if not all OpenGL code, implemented a full Vulkan renderer, a GPU-driven frame, a modern C++23 code base, and a mod pipeline that runs the big community campaigns.
+
 This is a hobby/passion project, free of charge, and I am using it to learn about render engines. I am continually optimizing and building - I have implemented some of the latest Vulkan features.
-right now I am averaging about 1.5 ms CPU frame times, and am targeting under 1ms. GPU is right now around 3-6 ms at 4k on most missions. 
-multiplayer co-op is in the main menu as an experimental feature; matches between two PCs are still being tested (updated on Dec 22, 2026)
 
-Some features I have added:
-fast weapons esp. PPCs (no bending PPCs), splash damage on soft targets from missiles (mostly infantry)
-ability to change sim speed, 0.25x - 4x
-I have also spent significant time getting the existing community campaigns (~35 campaigns, plus variations) playable
+Multiplayer co-op is in the main menu as an experimental feature; matches between two PCs are still being tested.
 
-I have attempted to keep the spirit of MC2, while also having the viewpoint of "if this game were built today, what would it look like?" I will not always hit that mark, but all of this is open source and you are welcome to modify it and to make a pull request or provide feedback. Generally my philosophy with this remaster is to keep the base assets (plus community assets) and use modern techniques to bring them to 'life.' 
+Some features I have added: fast weapons, especially PPCs (no bending PPCs); splash damage on soft targets from missiles (mostly infantry); the ability to change sim speed, 0.25x - 4x. I have also spent significant time getting the existing community campaigns (~35 campaigns, plus variations) playable.
 
-I have moved almost everything to modern/latest Khronos Group techniques. KTX2 / BCX textures, glTF, gpu-driven most things, compute, mesh, fragment shaders, slang. I am by no means done, I want to continue to implement the latest graphics features. Ray-traced sun shadows are on by default for mechs, vehicles and props, with a shadow-map fallback on hardware without ray tracing; more ray-traced features are next. 
+I have attempted to keep the spirit of MC2, while also having the viewpoint of "if this game were built today, what would it look like?" I will not always hit that mark, but all of this is open source and you are welcome to modify it and to make a pull request or provide feedback. Generally my philosophy with this remaster is to keep the base assets (plus community assets) and use modern techniques to bring them to 'life.'
 
-I have also removed nearly every legacy dependency onto the latest versions. Essentially, I spent most of 2026 paying down the "tech debt" of 25 years. Examples include bringing the code up to C++23, replacing SDL2 with SDL3 - including for audio, (supporting future devices is easier), moving the renderer to Vulkan, porting the original hand-rolled "Stuff" math library to GLM, rebuilding multiplayer on ENet, and having the engine able to ingest both the original .fbx models (it is actually quite difficult to find a modern 3d software that natively supports this) and modern .gltf/glb formats. Generally I have tried to bring up to modern / edge so that future efforts with this engine and game are easier and more maintainable 
+I have moved almost everything to modern/latest Khronos Group techniques: KTX2 / BCX textures, glTF, GPU-driven most things, compute, mesh and fragment shaders, Slang. I am by no means done, I want to continue to implement the latest graphics features. Ray-traced sun shadows are on by default for mechs, vehicles and props, with a shadow-map fallback on hardware without ray tracing; more ray-traced features are next.
 
-I started this as a remaster but really would like it to be the start of an "openBattletech" engine. 
+I have also removed nearly every legacy dependency onto the latest versions. Essentially, I spent most of 2026 paying down the "tech debt" of 25 years. Examples include bringing the code up to C++23, replacing SDL2 with SDL3 - including for audio (supporting future devices is easier), moving the renderer to Vulkan, porting the original hand-rolled "Stuff" math library to GLM, rebuilding multiplayer on ENet, and having the engine able to ingest both the original .fbx models (it is actually quite difficult to find a modern 3D software that natively supports this) and modern .gltf/glb formats. Generally I have tried to bring it up to modern / edge so that future efforts with this engine and game are easier and more maintainable.
 
+I started this as a remaster but really would like it to be the start of an "openBattletech" engine.
 
-![MechCommander 2 Remastered](docs/images/hero.png)
+I am updating in real time, and I cut a release when I feel the issues are worked out. If you build from source, you are getting the latest cuts, which may not be wholly stable. I am not a professional dev and have a day job. However, I care deeply about the game and will address any and all issues as they arise, though I request patience.
 
-**Download (Windows):** new players need the two base zips from the [0.1.4 page](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/tag/vulkan-0.1.4) first, then the update from the [latest release](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest), extracted last into the same folder. Run `mc2.exe`.
+## Details
 
-**macOS (Apple Silicon) and Linux:** if the [latest release](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest) lists a package for your system, use that. The install guide inside it says which other files you need. If the page lists none, [build the game yourself](#building).
+The sections below were mostly written by Claude, but feel free to browse through. Open one to read it.
 
-
-As of now (11/14/26) I am updating in real time. I will cut a release when I feel like the majority of the issues with the vulkan transition are worked out. If you build from source, you are getting latest cuts that may not be wholly stable. I am not a professional dev and have a day job. However, I care deeply about the game and will address any and all issues as they arise, though I request patience. 
-
-
-# Below here is mostly written by Claude, but feel free to browse through. 
-
-## At a glance
+<details>
+<summary><b>At a glance</b></summary>
 
 | | |
 |---|---|
 | Renderer | Vulkan only. The OpenGL backend and GLEW were removed; there is no GL fallback. |
 | Language | C++23 (MSVC on Windows, Clang 20 with libc++ on Linux, Apple Clang with libc++ on macOS) |
 | Windowing, input, audio | SDL3, SDL3_mixer, SDL3_ttf (replacing SDL2) |
-| Platforms | Windows 10/11 x64 (full game, ready download); Linux x86-64 and macOS on Apple Silicon (experimental, no Intel Macs): a package if the release page lists one, otherwise build it yourself |
+| Platforms | Windows 10/11 x64 (full game, ready download); Linux x86-64 (Ubuntu 24.04 or newer) and macOS on Apple Silicon (macOS 26 or newer), both experimental packages on the 0.2.0 page, no Intel Macs; otherwise build it yourself |
 | Content | Stock campaign plus 33 bundled community campaigns (34 campaigns, about 740 missions), plus 22 solo-only missions (in Solo Missions, not part of any campaign) |
 | Art | Classic building art by default; an Options setting or `--remastered-assets` switches to the Remastered building kit |
 | Tests | About 5,850 doctest cases, static contract checks, pytest suites, smoke runs and simulation-determinism checks |
 
-## Features
+</details>
+
+<details>
+<summary><b>Engine features</b></summary>
 
 What is in the code today:
 
@@ -60,13 +145,17 @@ What is in the code today:
 
 Multiplayer: experimental co-op over ENet (`code/net`), started from the main menu. The legacy session layer (`code/multplyr*.cpp`) stays compiled out (`MC2_MULTIPLAYER` is OFF).
 
-## Requirements
+</details>
+
+<details>
+<summary><b>Requirements</b></summary>
 
 Playing:
 
 - Windows 10 or 11, 64-bit. Also Linux x86-64, or a Mac with Apple Silicon (M1 or newer; tested only on an M1 MacBook Air; Intel Macs are not supported).
+- Windows 10 version 1903 or newer. Do not install under Program Files. The first start compiles shaders. 6 GB of video memory is advised: 4 GB runs High up to 1440p, 2 to 3 GB runs Low at 1080p, and integrated graphics need 16 GB of RAM and the Low setting (0.2.0 release notes).
 - A GPU and current driver supporting Vulkan 1.2 with descriptor indexing, timeline semaphores, buffer device address, dynamic rendering and synchronization2. Unsupported devices fail at startup. On a Mac, the KosmicKrisp driver from the Vulkan SDK provides this on top of Metal.
-- About 7 GB of downloads with the campaigns and about 9.3 GB once extracted, so about 17 GB free while unpacking. The zip list and install steps are on the [release page](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest).
+- About 7 GB of downloads with the campaigns (7.2 GB by the 0.2.0 file sizes) and about 9.3 GB once extracted, so about 17 GB free while unpacking. The zip list and install steps are on the [release page](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest).
 
 Building:
 
@@ -74,7 +163,10 @@ Building:
 - Linux: Clang/libc++ 20, lld, CMake, Ninja, Vulkan headers 1.4.350, DXC 1.9 and Slang 2026.20, glslang-tools, spirv-cross, FFmpeg development packages (avformat, avcodec, avutil, swscale, swresample), zlib, and the system packages vcpkg needs to build SDL3.
 - macOS (Apple Silicon): Xcode Command Line Tools (Apple Clang), Homebrew with `cmake ninja pkgconf sdl3 sdl3_mixer sdl3_ttf ffmpeg python@3.13`, and the LunarG Vulkan SDK 1.4.363.1 (Vulkan loader, KosmicKrisp driver and shader tools).
 
-## Dependencies
+</details>
+
+<details>
+<summary><b>Dependencies</b></summary>
 
 Versions are those pinned in the tree. SDL3 comes from `3rdparty/vcpkg.json` (on macOS, SDL3 and FFmpeg come from Homebrew in its current version); everything else is vendored under `3rdparty/` or ships with the Vulkan SDK.
 
@@ -110,7 +202,10 @@ Versions are those pinned in the tree. SDL3 comes from `3rdparty/vcpkg.json` (on
 
 Licenses and provenance: [THIRD_PARTY_NOTICES.md](release/notices/THIRD_PARTY_NOTICES.md) and [LICENSES.md](release/notices/LICENSES.md).
 
-## Building
+</details>
+
+<details>
+<summary><b>Building, per system (Windows, Linux, macOS)</b></summary>
 
 To run what you build you need the game data: the release zips, or an existing install.
 
@@ -149,11 +244,14 @@ Output: `../build-macos-arm64/mc2`, beside the source folder. The same page show
 
 ### Linux and macOS status
 
-- Linux x86-64: native Vulkan build. If the [latest release](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest) lists no Linux package, build it yourself. The code was last built on Linux on December 25, 2026; it has not been tried on a real Linux PC. The beta tarball recipe is in [docs/RELEASE-PROCESS.md](docs/RELEASE-PROCESS.md) section 3b. Settings, saves, caches and logs follow the XDG directories (`~/.config`, `~/.local/share`, `~/.cache`, `~/.local/state` under `mechcommander2`).
-- macOS Apple Silicon (arm64): experimental native Vulkan build through Mesa KosmicKrisp (Vulkan on Metal). If the [latest release](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest) lists no Mac package, build it yourself. The 0.1.4 package is not notarized by Apple. The code was last built on an M1 MacBook Air on December 24, 2026, where it also ran a short test of one mission. Other Macs were not tested, and some unit tests still fail on the Mac. On a Mac the game draws the 3D scene at 70% size by default; you can change that in the graphics options. There are no ray-traced shadows on the M1; it uses shadow maps. Intel Macs are not supported.
+- Linux x86-64: native Vulkan build. The 0.2.0 page lists a Linux package (Ubuntu 24.04 or newer); if a later release lists none, build it yourself. The code was last built on Linux on December 25, 2026; it has not been tried on a real Linux PC. The beta tarball recipe is in [docs/RELEASE-PROCESS.md](docs/RELEASE-PROCESS.md) section 3b. Settings, saves, caches and logs follow the XDG directories (`~/.config`, `~/.local/share`, `~/.cache`, `~/.local/state` under `mechcommander2`).
+- macOS Apple Silicon (arm64): experimental native Vulkan build through Mesa KosmicKrisp (Vulkan on Metal). The 0.2.0 page lists a Mac package (macOS 26 or newer); if a later release lists none, build it yourself. The 0.1.4 package was not notarized by Apple. The code was last built on an M1 MacBook Air on December 24, 2026, where it also ran a short test of one mission. Other Macs were not tested, and some unit tests still fail on the Mac. On a Mac the game draws the 3D scene at 70% size by default; you can change that in the graphics options. There are no ray-traced shadows on the M1; it uses shadow maps. Intel Macs are not supported.
 - Keep saves, replays and multiplayer on one platform: mixing Windows, Linux and macOS is not tested. Multiplayer needs the same build on both computers.
 
-### Offline checks
+</details>
+
+<details>
+<summary><b>Offline checks</b></summary>
 
 None of these launch the game:
 
@@ -166,7 +264,10 @@ For Linux see [docs/linux-build.md](docs/linux-build.md). For macOS there is no 
 
 The maintainers' test and deploy tools are not in this repository ([tools/TOOLKIT](tools/TOOLKIT)).
 
-## Running
+</details>
+
+<details>
+<summary><b>Running and logs</b></summary>
 
 ```bash
 mc2.exe                     # main menu: New Campaign (campaign/mod picker), Options (Graphics, Engine Options)
@@ -180,7 +281,10 @@ To capture a bug report log on Windows, open Command Prompt in the game folder, 
 `set MC2_LOG=1`, then run `mc2.exe >stderr.log 2>&1`. On Linux and macOS run
 `MC2_LOG=1 ./mc2 >stderr.log 2>&1`.
 
-## Project layout
+</details>
+
+<details>
+<summary><b>Project layout</b></summary>
 
 | Directory | Contents |
 |---|---|
@@ -201,7 +305,10 @@ To capture a bug report log on Windows, open Command Prompt in the game folder, 
 | `cmake/` | CMake modules (vcpkg provisioning, FFmpeg, zlib, build fingerprint) |
 | `docs/` | Documentation; see [docs/README.md](docs/README.md) |
 
-## Test configurations
+</details>
+
+<details>
+<summary><b>Test configurations (measured speed)</b></summary>
 
 Configurations that have been measured, from integrated graphics to a high-end desktop GPU. This table is updated periodically, not on every build, so rows come from different builds and drivers (see the date). Day is mission 1, night is mission 10, with no battle and VSync off, so busy battles will be slower. Ranges run from median (p50) to 95th percentile (p95). The newer desktop rows give whole-frame and GPU time from a fixed view; the laptop rows give average fps and 1% lows over a 60-second camera pan.
 
@@ -219,20 +326,51 @@ Configurations that have been measured, from integrated graphics to a high-end d
 | same | same | 720p | Low / Potato | 88 fps average, 1% low 69 fps | 54 to 57 fps average, 1% low 35 to 38 fps | 2026-10-27 |
 | WSL Ubuntu 24.04, Mesa lavapipe (software Vulkan) under Xvfb | Linux, Vulkan | 320x180 | Potato | not a performance configuration | simulation determinism check only (passes) | 2026-10-25 |
 
-The Remastered kit has a heavier night tail than Classic art (CPU p95 about 20 ms at 4K), so 60 fps is not guaranteed in large night battles.
+These are measurements of older builds, not a promise for every PC. The Remastered kit has a heavier night tail than Classic art (CPU p95 about 20 ms at 4K), so 60 fps is not guaranteed in large night battles.
+
+</details>
 
 ## Modding
 
-`tools/mc2_import` imports community campaigns from an existing MC2, MC2X or MCO install (see [docs/modding/IMPORT-CAMPAIGNS.md](docs/modding/IMPORT-CAMPAIGNS.md)). These fan mods are support targets, and an automated mod battery loads them:
+The download includes 33 community campaigns, each credited to its makers (see [Credits](#credits), [CREDITS.txt](release/notices/CREDITS.txt) and [LICENSES.md](release/notices/LICENSES.md)). Magic's Omnitech content is included with Magic's permission.
 
-- MC2X-CVE-G
-- MC2X-REAP3
-- Exodus
-- MagicExpansion
-- MechCommander Omnitech
-- MCO-Carver5
+<details>
+<summary><b>Campaigns in the download (name: maker)</b></summary>
 
-Bring your own copies: this project supports these mods but does not ship them. Your own mods, with their model, INI and shape overrides, take priority over the Remastered kit in both art modes.
+- Carver V (MC2X Edition): Microsoft / FASA; Wolfman (MC2X edition)
+- Carver V - Marik Intervention: maker unknown
+- Carver V Original: Microsoft / FASA; Omnitech team
+- Clan Wars: nicosuave
+- Dark Gray - Border Worlds: Till 'rollin' Maginot and Hiaz
+- Dark Rain: Wolfman
+- Day of Heroes: published by the MCO team, maker not confirmed
+- Dead End: Wolfman
+- Desert Fox: Mechlab
+- Driftwood: Wolfman
+- Eagle 2.01: TopAce
+- Exodus: Vlada "Magic" Stevanovic
+- Lasko's Legion: Mechlab
+- Magic Expansion: Vlada "Magic" Stevanovic
+- MechWarrior 2 Mercenaries: Vlada "Magic" Stevanovic
+- Mercenary's Star: Mechlab
+- Mother's Clan: Wolfman
+- Pictures of a Rebellion: Wolfman (2 editions)
+- REAP PMC Projects: Wolfman
+- REAP2: Wolfman
+- REAP3: Wolfman
+- Rebirth of the White Company: StarFox and Wolfman
+- TangoMaster: Wolfman (2 editions)
+- The Houdini Project: Wolfman
+- The Liberation of Volstand: Head Hunter 001
+- Uprise: Wolfman
+- Warlords of the Rim Colonies: Wolfman
+- Wolf's Dragoons: Mechlab
+- Young Clan Rebellion: SirRunOn
+</details>
+
+The import tool (`tools/mc2_import`, also in the Mods window) is for campaigns that are not in the download (see [docs/modding/IMPORT-CAMPAIGNS.md](docs/modding/IMPORT-CAMPAIGNS.md)) and, on Windows (experimental), for mechs from your own BattleTech (2018) or MechWarrior 5 copy and campaigns from your own MechCommander 1 or MechWarrior 4: Mercenaries.
+
+Your own mods, with their model, INI and shape overrides, take priority over the Remastered kit in both art modes.
 
 - [docs/modding-guide.md](docs/modding-guide.md): start here
 - `mods/`: example mods ([magic-ballistic-weapons](mods/magic-ballistic-weapons), [magic-gamesys-tweaks](mods/magic-gamesys-tweaks), [modern-tree-pack-v1](mods/modern-tree-pack-v1), [my-explosions](mods/my-explosions), [magic-brain-1.45](mods/magic-brain-1.45))

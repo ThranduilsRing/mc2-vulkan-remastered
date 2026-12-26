@@ -200,11 +200,12 @@ long TG_TypeMultiShape::DecodeStockBinary (std::string_view sourcePath)
 		return -1;
 	}
 	
-	DWORD version = binFile.readInt();
+	uint32_t version = static_cast<uint32_t>(binFile.readInt());
 	if (version == CURRENT_SHAPE_VERSION)
 	{
-		numTG_TypeShapes = binFile.readInt();
-		numTextures = binFile.readInt();
+		File &shapeReader = binFile;
+		numTG_TypeShapes = shapeReader.readInt();
+		numTextures = shapeReader.readInt();
 		if (numTG_TypeShapes < 0 || numTG_TypeShapes > kMaxMultiShapeNodes || numTextures < 0 || numTextures > static_cast<int>(kMaxShapeTextures))
 		{
 			MC2_LOG(Io, Error, "[SHAPE_COUNT_BAD] file={} shapes={} textures={} (over {} / {}; multi-shape rejected)", fileName, numTG_TypeShapes, numTextures, kMaxMultiShapeNodes, kMaxShapeTextures);
@@ -234,7 +235,7 @@ long TG_TypeMultiShape::DecodeStockBinary (std::string_view sourcePath)
 		long loadedShapes = 0;
 		for (long i=0;i<numTG_TypeShapes;i++)
 		{
-			int nodeType = binFile.readInt();
+			auto nodeType = binFile.readInt();
 
 			if (nodeType == SHAPE_NODE)
 			{
@@ -441,10 +442,10 @@ void TG_TypeMultiShape::SaveBinaryCopy (mc2::czstring fileName)
 	File binFile;
 	binFile.create(fileName);
 
-    //sebi    
-	binFile.writeInt(CURRENT_SHAPE_VERSION);
-	binFile.writeInt(numTG_TypeShapes);
-	binFile.writeInt(numTextures);
+	binFile.writeInt(static_cast<int>(CURRENT_SHAPE_VERSION));
+	File &shapeWriter = binFile;
+	shapeWriter.writeInt(numTG_TypeShapes);
+	shapeWriter.writeInt(numTextures);
 	
 	//ListOfTextures
 	if (numTextures)
@@ -527,11 +528,13 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
         const long openResult = aseFile.open(fileName);
         if (openResult != NO_ERR) return openResult;
         const long aseFileSize = static_cast<long>(aseFile.fileSize());
-        BYTE* aseContents = static_cast<BYTE*>(malloc(aseFileSize + 1));
-        gosASSERT(aseContents != nullptr);
+        std::unique_ptr<BYTE, decltype(&free)> aseOwner(
+            static_cast<BYTE*>(malloc(aseFileSize + 1)), &free);
+        gosASSERT(aseOwner != nullptr);
+        BYTE* aseContents = aseOwner.get();
         const long dataRead = aseFile.read(aseContents, aseFileSize);
         aseFile.close();
-        if (dataRead != aseFileSize) { free(aseContents); return READ_PAST_EOF_ERR; }
+        if (dataRead != aseFileSize) return READ_PAST_EOF_ERR;
 		aseContents[aseFileSize] = 0;
 	
 		//----------------------------------------
@@ -560,7 +563,9 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 			return(-1);
 		}
 
-		textureData += strlen(ASE_MATERIAL_COUNT)+1;
+		textureData += strlen(ASE_MATERIAL_COUNT);
+		if (*textureData)
+			textureData++;
 		GetNumberData(textureData,numberData);
 		long numMaterials = atol(numberData);
 
@@ -577,7 +582,9 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 				return(-1);
 			}
 	
-			textureData += strlen(ASE_MATERIAL_CLASS)+1;
+			textureData += strlen(ASE_MATERIAL_CLASS);
+			if (*textureData)
+				textureData++;
 			GetWordData(textureData,numberData);
 	
 			if (strstr(numberData,"Standard"))
@@ -590,7 +597,11 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 				//NOT SUPPORTED YET!  Multiple Textures per building!
 				// Support NOW!  Must have trees!
 				textureData = strstr(textureData,ASE_SUBMATERIAL_COUNT);
-				gosASSERT(textureData != nullptr);
+				if (!textureData)
+				{
+					mslAssetLoadEvent("parse_fail", "ase", "no_submaterial_count", fileName);
+					return(-1);
+				}
 	
 				textureData += strlen(ASE_SUBMATERIAL_COUNT);
 				GetNumberData(textureData,numberData);
@@ -616,14 +627,13 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 			listOfTextures = textureStore.data();
 
 			char *txmData = reinterpret_cast<char *>(aseContents);
-			for (int i=0;i<(numTextures/2);i++)
+			for (int i = 0; i < numTextures / 2; i++)
 			{
 				//-------------------------------------------------------------------------------
 				// Get and store texture Name.  Will need multiple for Multi-Sub if implemented
 				char textId[256];
-                // sebi: looks like if there is only one texture then ASE_MATERIAL_BITMAP_ID has no index
-				// anyway original code is incorrect, because it passes i but has no format specifier for it
-				//sprintf(textId,"%s",ASE_MATERIAL_BITMAP_ID,i);
+				// Single-texture ASE bitmap markers have no index suffix;
+				// match the bare material bitmap ID directly.
 				mc2::fmt::to_buf(textId, "{}", mc2::fmt::safe(ASE_MATERIAL_BITMAP_ID));
 		
 				char *txmTemp = txmData;
@@ -677,7 +687,14 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
    			{
    				//-------------------------------------------------------------------------------
    				// add the word Shadow the texture name so we can load shadows if we need to!
-   				strncpy(listOfTextures[i].textureName,listOfTextures[i-(numTextures/2)].textureName,strlen(listOfTextures[i-(numTextures/2)].textureName)-4);
+   				const char *srcName = listOfTextures[i-(numTextures/2)].textureName;
+				size_t stemLen = strlen(srcName);
+				stemLen = (stemLen > 4) ? stemLen - 4 : 0;
+				const size_t maxStem = sizeof(listOfTextures[i].textureName) - sizeof("X.tga");
+				if (stemLen > maxStem)
+					stemLen = maxStem;
+				strncpy(listOfTextures[i].textureName,srcName,stemLen);
+				listOfTextures[i].textureName[stemLen] = '\0';
    				strcat(listOfTextures[i].textureName,"X.tga");
    				listOfTextures[i].mcTextureNodeIndex = 0xffffffff;
 				listOfTextures[i].gosTextureHandle = 0xffffffff;
@@ -715,7 +732,9 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 		while (aseScan != nullptr)
 		{
 			numTG_TypeShapes++;
-			aseScan += strlen(ASE_OBJECT)+1;
+			aseScan += strlen(ASE_OBJECT);
+			if (*aseScan)
+				aseScan++;
 			aseScan = strstr(aseScan,ASE_OBJECT);
 		}
 	
@@ -723,22 +742,27 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 		aseScan = strstr(aseScan,ASE_HELP_OBJECT);
 		while (aseScan != nullptr)
 		{
+			// The name cursor is separate: it can already sit near NUL, so the next helper is searched from the marker.
+			char *helperStart = aseScan;
+
 			//--------------------------------------------------------
 			// Check if NodeName is handle_ or WORLD.  These are bad!
 			// Do not count them!
-			aseScan = strstr(aseScan,ASE_NODE_NAME);
-			gosASSERT(aseScan != nullptr);								//Node must have a NAME, right?
-			aseScan += strlen(ASE_NODE_NAME)+1;
-	
+			char *nameScan = strstr(helperStart,ASE_NODE_NAME);
+			if (!nameScan) { mslAssetLoadEvent("parse_fail", "ase", "no_node_name", fileName); return(-1); }								//Node must have a NAME, right?
+			nameScan += strlen(ASE_NODE_NAME);
+			if (*nameScan)
+				nameScan++;
+
 			char chkWord[512];
-			GetWordData(aseScan,chkWord);
-	
+			GetWordData(nameScan,chkWord);
+
 			if (strstr(chkWord,"handle_") == nullptr && strstr(chkWord,"World") == nullptr)
 			{
 				numTG_TypeShapes++;
 			}
-	
-			aseScan += strlen(ASE_HELP_OBJECT)+1;
+
+			aseScan = helperStart + strlen(ASE_HELP_OBJECT);
 			aseScan = strstr(aseScan,ASE_HELP_OBJECT);
 		}
 	
@@ -760,7 +784,10 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 			// We now make the "top" the start of each HELPEROBJECT!
 			// DO NOT LOAD handle_ helpers and WORLD halpers.
 			// Decrement number of shapes accordingly.
-			char *aseEnd = aseScan + strlen(ASE_HELP_OBJECT)+1;
+			char *helperStart = aseScan;
+			char *aseEnd = helperStart + strlen(ASE_HELP_OBJECT);
+			if (*aseEnd)
+				aseEnd++;
 			aseEnd = strstr(aseEnd,ASE_HELP_OBJECT);
 	
 			if (aseEnd)
@@ -772,12 +799,14 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 				//--------------------------------------------------------
 				// Check if NodeName is handle_ or WORLD.  These are bad!
 				// Do not count them!
-				aseScan = strstr(aseScan,ASE_NODE_NAME);
-				gosASSERT(aseScan != nullptr);								//Node must have a NAME, right?
-				aseScan += strlen(ASE_NODE_NAME)+1;
+				char *nameScan = strstr(helperStart,ASE_NODE_NAME);
+				if (!nameScan) { mslAssetLoadEvent("parse_fail", "ase", "no_node_name", fileName); free(aseData); return(-1); }								//Node must have a NAME, right?
+				nameScan += strlen(ASE_NODE_NAME);
+				if (*nameScan)
+					nameScan++;
 	
 				char chkWord[512];
-				GetWordData(aseScan,chkWord);
+				GetWordData(nameScan,chkWord);
 	
 				//-------------------------------------------------------------------
 				// Is this a forbidden helper object?
@@ -787,6 +816,7 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 					if (parseResult != 0)
 					{
 						mslAssetLoadEvent("parse_fail", "ase", "node_parse_fail", fileName);
+						free(aseData);
 						return(parseResult);
 					}
 	
@@ -802,8 +832,10 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 				// Do not count them!
 				char *scanStart = aseScan;
 				scanStart = strstr(scanStart,ASE_NODE_NAME);
-				gosASSERT(scanStart != nullptr);								//Node must have a NAME, right?
-				scanStart += strlen(ASE_NODE_NAME)+1;
+				if (!scanStart) { mslAssetLoadEvent("parse_fail", "ase", "no_node_name", fileName); return(-1); }								//Node must have a NAME, right?
+				scanStart += strlen(ASE_NODE_NAME);
+				if (*scanStart)
+					scanStart++;
 	
 				char chkWord[512];
 				GetWordData(scanStart,chkWord);
@@ -824,7 +856,7 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 				}
 			}
 	
-			aseScan += strlen(ASE_HELP_OBJECT);
+			aseScan = helperStart + strlen(ASE_HELP_OBJECT);
 			aseScan = strstr(aseScan,ASE_HELP_OBJECT);
 		}
 	
@@ -841,7 +873,9 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 			//---------------------------------------------------
 			// Calling from top will load just first GEOMOBJECT!
 			// We now make the "top" the start of each GEOMOBJECT!
-			char *aseEnd = aseScan + strlen(ASE_OBJECT)+1;
+			char *aseEnd = aseScan + strlen(ASE_OBJECT);
+			if (*aseEnd)
+				aseEnd++;
 			aseEnd = strstr(aseEnd,ASE_OBJECT);
 	
 			if (aseEnd)
@@ -872,7 +906,9 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 			}
 	
 			startIndex++;
-			aseScan += strlen(ASE_OBJECT)+1;
+			aseScan += strlen(ASE_OBJECT);
+			if (*aseScan)
+				aseScan++;
 			aseScan = strstr(aseScan,ASE_OBJECT);
 		}
 	
@@ -908,7 +944,7 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 			armAssetPtr->Close();
 		}
 	
-		free(aseContents);
+		aseOwner.reset();
 		aseContents = nullptr;
 	
 	}

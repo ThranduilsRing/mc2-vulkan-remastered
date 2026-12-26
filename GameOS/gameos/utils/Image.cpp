@@ -388,7 +388,7 @@ bool Image::loadBMP(mc2::czstring path)
     if (!path) return false;
     FILE *file = mc2::platform::OpenData(path, "rb");
     if (!file) return false;
-    return loadBMP(file);
+    return this->loadBMP(file);
 }
 
 bool Image::loadPNG(mc2::czstring path)
@@ -411,7 +411,7 @@ bool Image::loadPNG(const unsigned char *data, size_t length)
     return loadWICFromMemory(data, length);
 }
 
-bool Image::loadTGA(FILE *file)
+auto Image::loadTGA(FILE *file) -> bool
 {
     if (!file) return false;
     FileCloser closer(file);
@@ -455,7 +455,7 @@ bool Image::loadTGA(const unsigned char *data, size_t length)
     return true;
 }
 
-bool Image::loadBMP(FILE *file)
+auto Image::loadBMP(FILE *file) -> bool
 {
     if (!file) return false;
     FileCloser closer(file);

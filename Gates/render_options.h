@@ -169,6 +169,10 @@ struct RenderOptions {
     bool cursorOutline = false;  // ACCESS-08: white + black outline around the mouse cursor (RenderCore/CursorImage.h outlineCursor)
     bool thickSelection = false; // ACCESS-08: selection brackets drawn three pixels wide with longer arms (mclib/access_hud.h)
     int  healthBarSize = 0;      // ACCESS-08: unit health bars 0 100%, 1 150%, 2 200%
+    bool  monoAudio = false;     // ACCESS-09: final mix folded to mono (post-mix callback, installed only while on; mclib/access_audio.h)
+    float uiSoundVolume = 1.0f;  // ACCESS-09: interface sounds (clicks, window, logistics) relative to the effects volume, 0..1; 1 = stock
+    bool  keyboardMenus = false; // ACCESS-10: Tab/Shift+Tab/arrows move a visible focus over menu buttons, Enter/Space presses (gui/menu_focus.h)
+    bool  screenReader = false;  // ACCESS-11 prototype: announce the keyboard-focused menu item (gui/screen_reader.h; log backend only, no speech yet)
     bool operator==(const RenderOptions&) const = default;
 };
 
@@ -289,6 +293,10 @@ inline constexpr Option kOptions[] = {
     detail::boolOpt ("CursorOutline",                 &RenderOptions::cursorOutline),
     detail::boolOpt ("ThickSelection",                &RenderOptions::thickSelection),
     detail::longOpt ("HealthBarSize",                 &RenderOptions::healthBarSize, 0, 2),
+    detail::boolOpt ("MonoAudio",                     &RenderOptions::monoAudio),
+    detail::floatOpt("UiSoundVolume",                 &RenderOptions::uiSoundVolume, 0.0, 1.0),
+    detail::boolOpt ("KeyboardMenus",                 &RenderOptions::keyboardMenus),
+    detail::boolOpt ("ScreenReader",                  &RenderOptions::screenReader),
 };
 
 inline constexpr std::size_t kOptionCount = sizeof(kOptions) / sizeof(kOptions[0]);

@@ -25,6 +25,14 @@ TEST_CASE("results page: a script-held mission waits for its script, a stock mis
 	CHECK(blackSeconds(9.0f, false, 1.0f) == 0.0f);
 }
 
+TEST_CASE("results slide: final keyframe uses the screen scale") {
+	std::ifstream input(std::filesystem::path(MC2_REPO_ROOT) / "code/controlgui_objectives.cpp");
+	REQUIRE(input.good());
+	const std::string text(std::istreambuf_iterator<char>(input), {});
+	CHECK(text.find("slideRestingDelta(missionResultsMoveInfo[RESULTS_MOVE_COUNT - 1].position") != std::string::npos);
+	CHECK(text.find("slideRestingDelta(objectiveMoveInfo[OBJECTVE_MOVE_COUNT - 1].position") != std::string::npos);
+}
+
 TEST_CASE("chat overlay: each message sizes its text box from its own line count (Astra HIGH 12-19 #25)") {
 	std::ifstream input(std::filesystem::path(MC2_REPO_ROOT) / "code/controlgui_chat.cpp");
 	REQUIRE(input.good());

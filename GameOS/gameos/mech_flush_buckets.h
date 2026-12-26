@@ -116,6 +116,31 @@ inline uint32_t appendMechPacketTex(std::vector<uint32_t>& pool, uint32_t packet
     return offset;
 }
 
+// The pool holds texture ASSET ids: slot 0 is the actor's paint asset, slots >= 1 the shape's material assets
+// (GetTextureHandle). MechFlushFrame::collectRuns resolves every pool entry to its CPU texture exactly once; resolving
+// here too fed a CPU handle back in as an asset id (an unrelated texture, or none: the run drew zero instances).
+template <class Shape, class SlotOf>
+inline uint32_t appendMechPacketAssets(std::vector<uint32_t>& pool, uint32_t packetCount, Shape& shape,
+                                       uint32_t slot0Asset, SlotOf slotOf) {
+    return appendMechPacketTex(pool, packetCount, static_cast<uint32_t>(shape.GetNumTextures()), slot0Asset, slotOf,
+                               [&](uint32_t slot) { return static_cast<uint32_t>(shape.GetTextureHandle(slot)); });
+}
+
+// Calls draw(count, first) for each maximal run of instances in [first, first + count) whose `skip` byte is 0 (an empty
+// mask skips nothing). The mech island uses it to keep shadow-only instances out of its depth and colour draws while
+// the skin pass, the shadow casters and the RT movers still read the whole run.
+template <class Draw>
+inline void forEachDrawnInstanceRange(const std::vector<uint8_t>& skip, uint32_t count, uint32_t first, Draw&& draw) {
+    if (skip.empty()) { if (count) draw(count, first); return; }
+    uint32_t begin = first;
+    const uint32_t end = first + count;
+    for (uint32_t i = first; i <= end; ++i) {
+        if (i < end && (i >= skip.size() || !skip[i])) continue;
+        if (i > begin) draw(i - begin, begin);
+        begin = i + 1;
+    }
+}
+
 // Bone staging helpers. `Bone` has float row0..row3[4] (GpuMechBone). Msw/D/F are row-major 4x4, `e` the 12-float
 // column-major shapeToWorld. Pure so the production path and the unit test share one implementation.
 

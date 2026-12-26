@@ -918,6 +918,15 @@ bool GVAppearance::recalcBounds (void)
 			}
 		}
 	}
+
+	// 649c: off the view, the body box swept along the sun may still put its shadow on screen: keep it posed (update).
+	shadowInView = false;
+	if (!inView && eye && appearType)
+	{
+		// The type box is in shape axes and unrotated: a sphere about the position that holds it whatever the axes and heading.
+		const glm::vec3 lo = appearType->typeUpperLeft, hi = appearType->typeLowerRight;
+		shadowInView = mc2MoverShadowInView(position, glm::length(hi - lo) * 0.5f + glm::length((lo + hi) * 0.5f));
+	}
 	
 	return(inView);
 }

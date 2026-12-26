@@ -1613,6 +1613,9 @@ TEST_CASE("game rules: the campaign options screen: vanilla means no packs, one 
     CHECK(ch::advancedChanges(c, g) == 2);
     g = ch::vanilla(c);
     CHECK(ch::isVanilla(c, g));
+    auto old = g;
+    old.mods.clear();
+    CHECK_FALSE(ch::isVanilla(c, old));   // an old save without the stored pack choice behaves as today
     CHECK(ch::advancedChanges(c, g) == 0);
     const auto deps = mc2::mods::dependencies("bt2018_mechs,mw5_mechs,compat-core", g.mods, c.addons);
     CHECK(deps == "@chosen-packs");
@@ -1673,6 +1676,12 @@ TEST_CASE("game rules: the campaign options screen: vanilla means no packs, one 
     ch::setUnits(c, g, foreign[0], true);
     CHECK(ch::unitTick(c, g, foreign[0]) == ch::Tick::Off);
     CHECK(ch::canBeVanilla(c, g));
+}
+
+TEST_CASE("game rules: returning from the full list keeps the rules that became vanilla as the OFF mix") {
+    namespace ch = mc2::choices; ch::Campaign c; c.autoPacks = {"bt2018_mechs"};
+    auto rules = ch::vanilla(c), custom = rules; ch::setUnits(c, rules, ch::unitBoxes(c)[0], true); custom = rules; ch::setUnits(c, rules, ch::unitBoxes(c)[0], false);
+    REQUIRE(ch::returnedVanilla(c, rules, custom, false)); CHECK_FALSE(mc2::mods::selected(custom.mods, "bt2018_mechs"));
 }
 
 TEST_CASE("game rules: a save between missions keeps the campaign's Pilot only, a save inside a mission takes the running mission's") {

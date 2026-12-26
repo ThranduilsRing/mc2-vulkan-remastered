@@ -216,6 +216,8 @@ void Mover::setMoveType (long type) {
 long Mover::calcGlobalPath (GlobalPathStep* globalPath, GameObjectPtr obj, glm::vec3* location, bool useClosedAreas) {
 
 #if 1
+	if (!GlobalMoveMap[moveLevel] || GlobalMoveMap[moveLevel]->badLoad || !GlobalMoveMap[moveLevel]->areas)
+		return 0;
 	long startArea = GlobalMoveMap[moveLevel]->calcArea(cellPositionRow, cellPositionCol);
 	long goalArea = -1;
 	int goalCell[2] = {-1, -1};
@@ -450,7 +452,7 @@ long Mover::calcMoveGoal (GameObjectPtr target,
 				goalMap[goalMapRowStart[r] + c] += 500;
 		}
 
-	int startCell[2];
+	int startCell[2] = {0, 0};
 	land->worldToCell(position, startCell[0], startCell[1]);
 	startCell[0] -= mapCellUL[0];
 	startCell[1] -= mapCellUL[1];
@@ -486,8 +488,8 @@ long Mover::calcMoveGoal (GameObjectPtr target,
 
 	if (getGroup()) {
 		MoverPtr mates[MAX_MOVERGROUP_COUNT];
-		int numMates = getGroup()->getMovers(mates);
-		for (int i = 0; i < numMates; i++) {
+		long numMates = getGroup()->getMovers(mates);
+		for (long i = 0; i < numMates; i++) {
 			if (mates[i] == this)
 				continue;
 			MechWarriorPtr pilot = mates[i]->getPilot();
@@ -526,7 +528,7 @@ long Mover::calcMoveGoal (GameObjectPtr target,
 	long deepWaterWeight = ((moveLevel == 1) ? 0 : 999999);
 
 	mc2::GoalAreaMemo goalAreaMemo(*GlobalMoveMap[moveLevel], curArea);
-	for (int r = 0; r < GOALMAP_CELL_DIM; r++)
+		for (long r = 0; r < GOALMAP_CELL_DIM; r++)
 		for (long c = 0; c < GOALMAP_CELL_DIM; c++) {
 			long curCellRow = mapCellUL[0] + r;
 			long curCellCol = mapCellUL[1] + c;
@@ -668,7 +670,7 @@ long Mover::calcMoveGoal (GameObjectPtr target,
 				cellPositionRow = curGoalCell[0];
 				cellPositionCol = curGoalCell[1];
 				__int64 lstartTime = GetCycles();
-				if (weight > -10000) {
+				if (-10000 < weight) {
 					if (movingToCapture)
 						noLOF = false;
 					else if (target)

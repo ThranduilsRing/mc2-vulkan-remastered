@@ -19,6 +19,7 @@
 #include "mover_lamps.h"
 #include "mech_death_policy.h"
 #include "foot_grounding.h"
+#include "foot_effect_gate.h"
 #include "mech_import_scale.h"
 #include "../code/job_system.h"
 
@@ -225,7 +226,7 @@ void Mech3DAppearance::tickImportedAnimation(bool advanceClock, bool preview)
 		preview ? mechShape : simulationShape_.get(), typeKey, advanceClock, preview ? nullptr : &unitAnim().imported);
 }
 
-void Mech3DAppearance::updateGeometry (void)
+void Mech3DAppearance::updateGeometry (bool effects)
 {
 	if (!simPresentationPass && (simulationOwned() || mc2::overlap::onSimWorker())) { updateSimPose(); return; }
 	mc2::overlap::assertMainThread("Mech3DAppearance::updateGeometry");
@@ -675,12 +676,17 @@ void Mech3DAppearance::updateGeometry (void)
         }
     }
 
+	// 649c: off the view only the pose refreshes; the effects (and isDusting, saved) stay as on main.
+	if (!effects)
+		return;
+
 	// MECHS-FX-04.4 S1 (MC2_DIAG_TAGS=DUST_POOF): why a mech does or does not raise stock foot dust and footprints. One
 	// event=gate row whenever this gate changes for a mech (first 16 per mech), one event=start row per poof started.
 	// Stock sets sensorLevel 5 only for a home mech's update (isOnGui) and 0 for drawing; the rows show which value this
 	// block sees. Reads only; one cached bool when the tag is off.
 	static const bool dustTrace = mc2_diag::tagRequested("DUST_POOF");
-	const bool dustGate = visible && (sensorLevel > 4) && !InEditor && useNonWeaponEffects;
+	const mc2::FootEffectGates footGates = mc2::footEffectGates(visible, sensorLevel, mc2_vis::meshDrawn(buildVisState()), InEditor, useNonWeaponEffects, isWaking);
+	const bool dustGate = footGates.dust;
 	// Change detector keys on all four inputs, so a blocker that changes while on=0 still logs.
 	const int dustSig = (visible ? 1 : 0) | (InEditor ? 2 : 0) | (useNonWeaponEffects ? 4 : 0) | (static_cast<int>(sensorLevel) << 3);
 	if (dustTrace && dustTraceGate != dustSig && dustTraceRows < 16) {
@@ -696,7 +702,7 @@ void Mech3DAppearance::updateGeometry (void)
 				reinterpret_cast<uintptr_t>(this), pilotNameID >= 0 ? 1 : 0, mc2::fmt::safe(mechName), scenarioTime, foot, mc2::fmt::as_i32(slot), mc2::fmt::as_i32(unitAnim().currentGestureId),
 				unitAnim().currentFrame, at.x, at.y, at.z);
 	};
-	if (dustGate)
+	if (footGates.any())
 	{
 		ZoneScopedN("Mech3D.UpdateGeometry.Effects");
 		// Having already transformed the mech, the foot poofs go here.
@@ -713,7 +719,7 @@ void Mech3DAppearance::updateGeometry (void)
 		{
 			rightFootDone0 = true;
 	
-			if (rightDustPoofEffect[currentRightPoof] && (unitAnim().currentGestureId != 13))
+			if (dustGate && rightDustPoofEffect[currentRightPoof] && (unitAnim().currentGestureId != 13))
 			{
 				glm::vec3			actualPosition;
 				glm::mat4 	shapeOrigin;
@@ -747,7 +753,7 @@ void Mech3DAppearance::updateGeometry (void)
 		{
 			rightFootDone1 = true;
 	
-			if (rightDustPoofEffect[currentRightPoof] && (unitAnim().currentGestureId != 13))
+			if (dustGate && rightDustPoofEffect[currentRightPoof] && (unitAnim().currentGestureId != 13))
 			{
 				glm::vec3			actualPosition;
 				glm::mat4 	shapeOrigin;
@@ -795,7 +801,7 @@ void Mech3DAppearance::updateGeometry (void)
 		{
 			leftFootDone0 = true;
 	
-			if (leftDustPoofEffect[currentLeftPoof] && (unitAnim().currentGestureId != 13))
+			if (dustGate && leftDustPoofEffect[currentLeftPoof] && (unitAnim().currentGestureId != 13))
 			{
 				glm::vec3			actualPosition;
 				glm::mat4 	shapeOrigin;
@@ -829,7 +835,7 @@ void Mech3DAppearance::updateGeometry (void)
 		{
 			leftFootDone1 = true;
 	
-			if (leftDustPoofEffect[currentLeftPoof] && (unitAnim().currentGestureId != 13))
+			if (dustGate && leftDustPoofEffect[currentLeftPoof] && (unitAnim().currentGestureId != 13))
 			{
 				glm::vec3			actualPosition;
 				glm::mat4 	shapeOrigin;

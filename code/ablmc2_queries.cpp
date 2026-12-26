@@ -120,8 +120,8 @@ void execGetContacts (void) {
 
 	const auto output = ABLi_popIntBuf();
 	int contactList[MAX_CONTACTS_PER_TEAM] = {};
-	int contactCriteria = ABLi_popInteger();
-	int sortCriteria = ABLi_popInteger();
+	long contactCriteria = ABLi_popInteger();
+	long sortCriteria = ABLi_popInteger();
 
 	long numContacts = CurObject ? CurObject->getContacts(contactList, contactCriteria, sortCriteria) : 0;
 	for (long i = 0; i < numContacts; i++) {
@@ -182,7 +182,7 @@ void execSelectContact (void) {
 	long id = ABLi_popInteger();
 
 	long code = -1;
-	if (CurObject->isMover()) {
+	if (CurObject && CurObject->isMover()) {
 		MoverPtr me = static_cast<MoverPtr>(CurObject);
 		MoverPtr object = static_cast<MoverPtr>(ObjectManager->findByPartId(id));
 		if (object && object->getTeam() && object->getContactStatus(me->getTeam()->getId(), true) != CONTACT_NONE) {
@@ -203,9 +203,9 @@ void execIsContact (void) {
 	long select = ABLi_popInteger();
 
 	long result = -1;
-	if (CurObject->isMover() && CurObject->getTeam()) {
+	if (CurObject && CurObject->isMover() && CurObject->getTeam()) {
 		GameObjectPtr object = getObject(objectId);
-		if (object->isMover() && (SensorManager->getTeamSensor(CurObject->getTeamId())->meetsCriteria(CurObject, static_cast<MoverPtr>(object), criteria))) {
+		if (object && object->isMover() && (SensorManager->getTeamSensor(CurObject->getTeamId())->meetsCriteria(CurObject, static_cast<MoverPtr>(object), criteria))) {
 			result = objectId;
 			if (select)
 				CurContact = object;
@@ -238,7 +238,7 @@ void execGetContactStatus (void) {
 	//		PARAMS:	@integer			is set to tag state, if any
 	//		RETURN: integer				contact's status
 
-	int* contactTagged = ABLi_popIntegerPtr();
+	auto contactTagged = ABLi_popIntegerPtr();
 
 	if (!contactTagged) {
 		abl::reportBadArgument("getcontactstatus", "contactTagged");
@@ -445,7 +445,7 @@ void execGetWeaponShots (void) {
 	long weaponIndex = ABLi_popInteger();
 
 	long numShots = 0;
-	if (CurObject->isMover())
+	if (CurObject && CurObject->isMover())
 		numShots = (static_cast<MoverPtr>(CurObject))->getWeaponShots(weaponIndex);
 
 	ABLi_pushInteger(numShots);
@@ -503,6 +503,10 @@ void execGetIntegerMemory (void) {
 	//		RETURN: integer
 
 	long memIndex = ABLi_peekInteger();
+	if (!CurWarrior) {
+		ABLi_pokeInteger(0);
+		return;
+	}
 	ABLi_pokeInteger(CurWarrior->getIntegerMemory(memIndex));
 }
 
@@ -673,6 +677,8 @@ void execSetIntegerMemory (void) {
 
 	long memIndex = ABLi_popInteger();
 	long memValue = ABLi_popInteger();
+	if (!CurWarrior)
+		return;
 	CurWarrior->setIntegerMemory(memIndex, memValue);
 }
 

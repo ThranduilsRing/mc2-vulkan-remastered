@@ -143,7 +143,7 @@ void CB_PRINTF(std::format_string<Args...> fmt, Args&&... args)
 #include"prefs.h"
 #endif
 
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 
 #include<gameos.hpp>
 #include "mc2_verify.h"  // MC2-VERIFY-LIVE-1: live data-contract guards

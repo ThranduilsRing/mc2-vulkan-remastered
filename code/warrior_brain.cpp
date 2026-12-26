@@ -628,8 +628,6 @@ void MechWarrior::setBrainRuntimeMode (BrainRuntimeMode fitMode) {
 
 long MechWarrior::mainDecisionTree (void) {
 
-    // sebi: WTF??? path is an array of2 elements => comparison always true
-	//Assert(moveOrders.path != NULL, 0, " bad warrior path ");
 	Assert(moveOrders.path[0] != nullptr, 0, " bad warrior path ");
 
 	MoverPtr self = getVehicle();
@@ -996,7 +994,7 @@ long MechWarrior::loadBrainParameters (FitIniFile* brainFile, long warriorId) {
 		}
 	}
 
-	for (int i = 0; i < numStaticVars; i++) {
+	for (long i = 0; i < numStaticVars; i++) {
 		char blockName[64];
 		mc2::fmt::to_buf(blockName, "{}Static{:d}", mc2::fmt::safe(warriorName), mc2::fmt::as_i32(i));
 		long result = brainFile->seekBlock(blockName);
@@ -1043,7 +1041,7 @@ long MechWarrior::loadBrainParameters (FitIniFile* brainFile, long warriorId) {
 					mc2::fmt::print_out("[BRAIN] ERROR NumValues={} out of range 0..{}\n", numValues, std::size(values));
 					return(667);
 				}
-				result = brainFile->readIdIntArray("Values", values, numValues);
+				result = brainFile->readIdIntArray("Values", values, static_cast<unsigned int>(numValues));
 				if (result != NO_ERR)
 					return(result);
 

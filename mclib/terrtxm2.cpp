@@ -223,8 +223,6 @@ DWORD TerrainColorMap::resolveTextureHandle (VertexPtr vMin, VertexPtr vMax, Ter
 
         long txmNumX = (posX + EDGE_ADJUST_FACTOR) * numTexturesAcross;
 		long txmNumY = (posY + EDGE_ADJUST_FACTOR) * numTexturesAcross;
-        //long txmNumX = (posX) * numTexturesAcross;
-		//long txmNumY = (posY) * numTexturesAcross;
 
 		long resultTexture = txmNumX + (txmNumY * numTexturesAcross);
 		
@@ -238,32 +236,25 @@ DWORD TerrainColorMap::resolveTextureHandle (VertexPtr vMin, VertexPtr vMax, Ter
 		
 		//Also need to adjust UVs by texturePixelAdjust to handle overlaping correctly.
 		float minX = static_cast<float>(txmNumX) * fractionPerTexture;
-		uvData->maxU = (maxX - minX) * numTexturesAcross + 0.5f / COLOR_MAP_RES;
-		uvData->minU = (posX - minX) * numTexturesAcross + 0.5f / COLOR_MAP_RES;
+		const float halfTexelOffset = 0.5f / COLOR_MAP_RES;
+		uvData->maxU = (maxX - minX) * numTexturesAcross + halfTexelOffset;
+		uvData->minU = (posX - minX) * numTexturesAcross + halfTexelOffset;
 		
 		float minY = static_cast<float>(txmNumY) * fractionPerTexture;
-		uvData->maxV = (maxY - minY) * numTexturesAcross + 0.5f / COLOR_MAP_RES;
-		uvData->minV = (posY - minY) * numTexturesAcross + 0.5f / COLOR_MAP_RES;
+		uvData->maxV = (maxY - minY) * numTexturesAcross + halfTexelOffset;
+		uvData->minV = (posY - minY) * numTexturesAcross + halfTexelOffset;
 		
 		
 		float textureAdjustFactor = (textureOffset / COLOR_MAP_RES);
 		uvData->minU = std::max(uvData->minU, textureAdjustFactor);
-		//else
-			//uvData->minU += xAdjust;
 			
 		uvData->minV = std::max(uvData->minV, textureAdjustFactor);
-		//else
-			//uvData->minV += yAdjust;
 			
 		if (uvData->maxU >= 1.0f)
 			uvData->maxU = 1.0f - textureAdjustFactor;
-		//else
-			//uvData->maxU += xAdjust;
 		
 		if (uvData->maxV >= 1.0f)
 			uvData->maxV = 1.0f - textureAdjustFactor;
-		//else
-			//uvData->maxV += yAdjust;
 		
 
 #if 0

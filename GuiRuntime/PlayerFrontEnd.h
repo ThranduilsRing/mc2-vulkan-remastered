@@ -2,6 +2,7 @@
 #include "Gates/render_options.h"
 #include "../code/game_rules.h"
 #include <algorithm>
+#include <filesystem>
 #include <future>
 #include <optional>
 #include <string>
@@ -18,6 +19,77 @@ extern bool (*saveContentSettings)(const std::vector<std::pair<std::string, std:
 // launcher's launcher_env.json once.
 void loadSettings();
 void drawMainMenu(bool showCredits);
+// Why campaigns in mods/ were not converted; empty text = nothing to tell.
+struct ImportNotice { std::string text; bool python = false; };
+inline ImportNotice importLaunchNotice(int code) {   // the program could not be started at all
+    if (code == 0) return {};
+    return {std::string("The campaigns in your mods folder were not converted, because ") +
+            (code == 2 ? "Python was not found on this PC" : "the converter could not be started") +   // 2 = file not found, Windows and POSIX
+            ".\nIt needs Python 3.14 or newer with Pillow. After an install, start the game again.", true};
+}
+inline ImportNotice importRunNotice(int code, std::string_view log) {   // it ran and gave up: the importer names the reason in its log
+    if (code == 0) return {};
+    constexpr std::string_view mark = "Import failed: ";
+    const auto at = log.rfind(mark);
+    if (at == std::string_view::npos)
+        return {"The campaigns in your mods folder were not converted. The converter needs Python 3.14 or newer with Pillow; campaign-auto.log beside the game says more.", true};
+    const auto line = log.substr(at + mark.size());
+    std::string why(line.substr(0, (std::min)(line.find_first_of("\r\n"), std::size_t{400})));
+    const bool python = why.find("Python") != std::string::npos || why.find("Pillow") != std::string::npos;
+    return {"The campaigns in your mods folder were not converted.\n" + why, python};
+}
+// A mods/ folder the automatic importer converts: an unimported folder with an FST, a campaign FIT, or a known installer name and no missions.
+inline bool importSourceCandidate(const std::filesystem::path& source) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const std::string name = source.filename().string();
+    if (!fs::is_directory(source, ec) || name.empty() || name.front() == '.') return false;
+    if (fs::exists(source / "mod.json", ec) || fs::exists(source / ".campaign-import.json", ec)) return false;
+    std::vector<fs::path> roots{source};
+    for (fs::directory_iterator i(source, ec), end; !ec && i != end; i.increment(ec))
+        if (i->is_directory(ec)) roots.push_back(i->path());
+    const auto extIs = [](const fs::path& p, std::string_view want) {
+        std::string ext = p.extension().string();
+        for (char& c : ext) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        return ext == want;
+    };
+    bool archives = false, campaigns = false;
+    for (const auto& root : roots) {
+        std::error_code scan;
+        for (fs::directory_iterator i(root, scan), end; !scan && i != end; i.increment(scan))
+            archives |= extIs(i->path(), ".fst");
+        for (const auto& rel : {fs::path("data/campaign"), fs::path("Data/campaign"), fs::path("campaign")}) {
+            std::error_code fits;
+            for (fs::directory_iterator i(root / rel, fits), end; !fits && i != end; i.increment(fits))
+                campaigns |= extIs(i->path(), ".fit");
+        }
+    }
+    if (archives || campaigns) return true;
+    std::string lower = name;
+    for (char& c : lower) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    const auto nameNear = [&](std::string_view a, std::string_view b) {
+        const std::string_view text = lower;
+        for (auto at = text.find(a); at != std::string_view::npos; at = text.find(a, at + 1)) {
+            const auto rest = text.substr(at + a.size());
+            if (rest.starts_with(b) || (rest.size() > 1 && rest.substr(1).starts_with(b))) return true;
+        }
+        return false;
+    };
+    const bool known = lower.find("mcosetup") != std::string::npos || lower.find("omnitech") != std::string::npos ||
+                       lower.find("carver") != std::string::npos || lower.find("exodus") != std::string::npos ||
+                       nameNear("desert", "fox") || nameNear("mw2", "merc");
+    return known && !fs::is_directory(source / "data/missions", ec);
+}
+inline bool importSourcesPresent(const std::filesystem::path& mods) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    for (fs::directory_iterator i(mods, ec), end; !ec && i != end; i.increment(ec))
+        if (importSourceCandidate(i->path())) return true;
+    return false;
+}
+const ImportNotice& importNotice();
+void dismissImportNotice();
+void retryImport();
 void drawOptions();
 void requestCampaignStart(std::string fit);
 std::string takeCampaignStart();

@@ -6,7 +6,7 @@
 #include"prefs.h"
 #include"inifile.h"
 #include"userinput.h"
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 #include"assert.h"
 #include"multplyr.h"
 #include"mechbayscreen.h"
@@ -626,7 +626,7 @@ void	aPlayerParams::setData( const _MC2Player* data)
 	if ( !mc2::str::iequals(mc2::str::from_c(pFileName), insigniaName) )
 	{
 		FullPathFileName path;
-		path.init( "data" PATH_SEPARATOR "multiplayer" PATH_SEPARATOR "insignia" PATH_SEPARATOR, data->insigniaFile, ".tga" );
+		path.init( "data" PATH_SEPARATOR "multiplayer" PATH_SEPARATOR "insignia" PATH_SEPARATOR, pFileName, ".tga" );
 
 		if ( fileExists( path ) )
 		{
@@ -691,7 +691,11 @@ int aPlayerParams::handleMessage( unsigned long message, unsigned long who )
 			{
 				
 			 	MC2Player* pInfo = MPlayer->getPlayerInfo( commanderID );
+				if ( !pInfo )
+					break;
 				pInfo->cBills += increment;
+				if ( pInfo->cBills > 1000000 )
+					pInfo->cBills = 1000000;
 				
 				char text[256];
 				mc2::fmt::to_buf(text, "{:d}", mc2::fmt::as_i32(pInfo->cBills/5000 * (5)) ); // need to round to nearest 5000
@@ -706,7 +710,11 @@ int aPlayerParams::handleMessage( unsigned long message, unsigned long who )
 			{
 
 				MC2Player* pInfo = MPlayer->getPlayerInfo( commanderID );
+				if ( !pInfo )
+					break;
 				pInfo->cBills -= increment;
+				if ( pInfo->cBills < 0 )
+					pInfo->cBills = 0;
 
 				char text[256];
 				mc2::fmt::to_buf(text, "{:d}", mc2::fmt::as_i32(pInfo->cBills/5000 * (5)) );

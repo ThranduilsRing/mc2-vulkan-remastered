@@ -327,8 +327,10 @@ bool CameraLineOfSight (glm::vec3 position, glm::vec3 targetPosition)
 	startPos = glm::vec3(0.0f);
 	endPos = glm::vec3(0.0f);
 	
-	int tCellRow = tarCellR, tCellCol = tarCellC;
-	int mCellRow = posCellR, mCellCol = posCellC;
+	int tCellRow(tarCellR);
+	int tCellCol(tarCellC);
+	int mCellRow(posCellR);
+	int mCellCol(posCellC);
 	
 	land->getCellPos(tCellRow,tCellCol,endPos);
 	startPos = position;

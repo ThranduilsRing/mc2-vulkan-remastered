@@ -26,6 +26,6 @@ void gos_RenderUpdateDebugInput()
         clearLimits();
     } else if (pressed == KEY_ESCAPE) {
         clearLimits();
-        g_debug_draw_calls = false;
+        g_debug_draw_calls = {};
     }
 }

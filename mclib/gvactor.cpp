@@ -841,7 +841,7 @@ void GVAppearance::init (AppearanceTypePtr tree, GameObjectPtr obj)
 
 			if (gvTextureExistsCached(textureName, false))
 			{
-				if (S_strnicmp(txmName,"a_",2) == 0)
+				if (!S_strnicmp(txmName, "a_", 2))
 				{
 					DWORD gosTextureHandle = 0;
 					
@@ -906,7 +906,7 @@ void GVAppearance::init (AppearanceTypePtr tree, GameObjectPtr obj)
 		
 				if (gvTextureExistsCached(textureName, false))
 				{
-					if (S_strnicmp(txmName,"a_",2) == 0)
+					if (!S_strnicmp(txmName, "a_", 2))
 					{
 						DWORD gosTextureHandle = mc2::textures::load(textureName,gos_Texture_Alpha,gosHint_DisableMipmap | gosHint_DontShrink);
 						gosASSERT(gosTextureHandle != 0xffffffff);
@@ -952,7 +952,7 @@ void GVAppearance::init (AppearanceTypePtr tree, GameObjectPtr obj)
 	
 			if (gvTextureExistsCached(textureName, true))
 			{
-				if (S_strnicmp(txmName,"a_",2) == 0)
+				if (!S_strnicmp(txmName, "a_", 2))
 				{
 					DWORD gosTextureHandle = mc2::textures::load(textureName,gos_Texture_Alpha,gosHint_DisableMipmap | gosHint_DontShrink);
 					sensorTriangleShape->SetTextureHandle(i,gosTextureHandle);
@@ -990,7 +990,7 @@ void GVAppearance::init (AppearanceTypePtr tree, GameObjectPtr obj)
 	
 			if (gvTextureExistsCached(textureName, true))
 			{
-				if (S_strnicmp(txmName,"a_",2) == 0)
+				if (!S_strnicmp(txmName, "a_", 2))
 				{
 					DWORD gosTextureHandle = mc2::textures::load(textureName,gos_Texture_Alpha,gosHint_DisableMipmap | gosHint_DontShrink);
 					sensorCircleShape->SetTextureHandle(i,gosTextureHandle);
@@ -1176,7 +1176,7 @@ void GVAppearance::setObjStatus (long oStatus)
 		
 		if (oStatus == OBJECT_STATUS_NORMAL)
 		{
-			if (appearType->gvShape[0])
+			if (appearType->gvShape[0] != nullptr)
 			{
 				gvShapeOwner_.reset();
 				gvShape = nullptr;
@@ -1203,7 +1203,7 @@ void GVAppearance::setObjStatus (long oStatus)
 	
 			if (textureTgaExistsMemo(textureName))
 			{
-				if (S_strnicmp(txmName,"a_",2) == 0)
+				if (!S_strnicmp(txmName, "a_", 2))
 				{
 					DWORD gosTextureHandle = 0;
 					

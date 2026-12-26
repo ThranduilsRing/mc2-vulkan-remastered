@@ -9,9 +9,10 @@ playing, and is honest about what works and what isn't fully verified yet.
 
 ## 1. Get the build
 
-- Download `mc2-base-pt1.zip` and `mc2-base-pt2.zip` from the [0.1.4 page](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/tag/vulkan-0.1.4)
-  and the update from the [latest release](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest).
-  Extract the base zips into one empty folder, then the update last. The result contains `mc2.exe`, `data/`,
+- Download `mc2-base-pt1.zip`, `mc2-base-pt2.zip`, the optional `mc2-campaigns-pt1.zip` and
+  `mc2-campaigns-pt2.zip`, and the update `mc2-update-0.2.0.zip` last from the
+  [0.2.0 page](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/tag/vulkan-0.2.0).
+  Extract them in that order into one empty folder. The result contains `mc2.exe`, `data/`,
   `mods/`, and `shaders/`.
 - Windows 64-bit; experimental packages for Linux and Apple Silicon Macs are on the release page. A GPU and current driver supporting **Vulkan 1.2** with the required
   features (see the Requirements section of RELEASE_README.md) are needed; there is no

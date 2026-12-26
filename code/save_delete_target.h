@@ -19,10 +19,22 @@ inline bool sameName(std::string_view a, std::string_view b) {
 inline std::optional<std::string> resolve(std::string_view typed, const std::vector<std::string>& listed) {
 	if (typed.empty())
 		return std::nullopt;
+	for (const std::string& name : listed)	// Linux and Mac can list "Day1" and "day1": the exact one is the one picked
+		if (name == typed)
+			return name;
 	for (const std::string& name : listed)
 		if (sameName(typed, name))
 			return name;
 	return std::nullopt;
+}
+
+// The file the removal deletes: the stored name keeps its case (a Linux or Mac save "Day1" is not "day1.fit").
+inline std::string removalPath(std::string_view dir, std::string_view stored) {
+	std::string path(dir);
+	path += stored;
+	if (path.size() < 4 || !sameName(std::string_view(path).substr(path.size() - 4), ".fit"))
+		path += ".fit";
+	return path;
 }
 
 } // namespace mc2::save_delete

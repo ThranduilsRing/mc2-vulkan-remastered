@@ -127,7 +127,8 @@ TEST_CASE("menu save: a typed name loses the characters Windows refuses, before 
         {"Sch\xC3\xB6n", "Sch\xC3\xB6n"},   // UTF-8 stays as it is
         {"foo.fit", "foo"},
         {"bar.FIT", "bar"},
-        {"/:*", ""},                          // nothing left: the dialog stays open
+        {"..", ""},                           // only dots
+        {"/:*", ""},                       // nothing left: the dialog stays open
     };
     for (const auto& row : rows) CHECK(mc2::saveFileName(row.typed) == row.saved);
 }
@@ -138,6 +139,20 @@ TEST_CASE("variant name: a typed .fit and end blanks never cut a name down to a 
     CHECK(mc2::variantName("  Raven 2 ", 24) == "Raven 2");
     CHECK(mc2::variantName("a/b:c", 24) == "abc");
     CHECK(mc2::variantName(" .fit", 24).empty());
+}
+
+TEST_CASE("save money label: a save uses its own game's label (1277)") {
+    CHECK(mc2::saveShowsResourcePoints("MechCommander 1", "mc1"));
+    CHECK(mc2::saveShowsResourcePoints("", "mc1_campaign"));
+    CHECK_FALSE(mc2::saveShowsResourcePoints("MechWarrior 4", "mw4"));
+    CHECK_FALSE(mc2::saveShowsResourcePoints("", ""));
+    CHECK(mc2::saveLabelMod("mc1_campaign", true, "") == "mc1_campaign");
+    CHECK(mc2::saveLabelMod("mw4_campaign", true, "") == "mw4_campaign");
+    CHECK(mc2::saveLabelMod("-", true, "x").empty());   // stock save: never the running game
+    CHECK(mc2::saveLabelMod("", false, "mc1_campaign") == "mc1_campaign");   // older save without ActiveMod: the mounted mod
+    CHECK(mc2::saveLabelMod("", false, "").empty());
+    CHECK(mc2::saveShowsResourcePoints("", mc2::saveLabelMod("mc1_campaign", true, "")));
+    CHECK_FALSE(mc2::saveShowsResourcePoints("", mc2::saveLabelMod("mw4_campaign", true, "")));
 }
 
 TEST_CASE("variant name: a listed name comes back as stored, blank and length included (1271)") {

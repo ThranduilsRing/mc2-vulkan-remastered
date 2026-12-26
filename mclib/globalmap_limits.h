@@ -118,4 +118,34 @@ T* ownZeroed (std::vector<T>& store, std::size_t count)
 	store.assign(count ? count : 1, T{});
 	return store.data();
 }
+
+// The area table as a save writes it: a copy with the play state reset (restored objects apply it again on load).
+// The live table is never touched, so a save in a mission leaves the running map as it was.
+template <class Area>
+std::vector<Area> areasForSave (const Area* areas, long count)
+{
+	std::vector<Area> copy(areas, areas + count);
+	for (Area& a : copy) {
+		a.ownerWID = 0;
+		a.teamID = -1;
+		a.open = true;
+	}
+	return copy;
+}
+
+// The door table as a save writes it: a copy with the path search scratch cleared; the live table is never touched.
+template <class Door>
+std::vector<Door> doorsForSave (const Door* doors, long count)
+{
+	std::vector<Door> copy(doors, doors + count);
+	for (Door& d : copy) {
+		d.parent = 0;
+		d.fromAreaIndex = 0;
+		d.flags = 0;
+		d.g = 0;
+		d.hPrime = 0;
+		d.fPrime = 0;
+	}
+	return copy;
+}
 }

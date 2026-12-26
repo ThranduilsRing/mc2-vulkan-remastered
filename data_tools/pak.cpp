@@ -210,13 +210,13 @@ int buildFromList(const Settings& settings, bool deflate) {
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 2) {
+    if (argc <= 1) {
         showUsage(argv[0]);
         return 1;
     }
 
     // Must be off before any file is opened, or the engine goes looking for a CD.
-    Environment.checkCDForFiles = false;
+    Environment.checkCDForFiles = {};
 
     Settings settings;
     readArguments(argc, argv, settings);

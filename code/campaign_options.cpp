@@ -63,7 +63,7 @@ void CampaignOptions::reset()
 
 void CampaignOptions::returned()
 {
-	if ( !mc2::choices::isVanilla( campaign, *rules ) ) vanillaOn = false;
+	vanillaOn = mc2::choices::returnedVanilla( campaign, *rules, custom, vanillaOn );
 	notice.clear();
 	pressed = Pressed::None;
 	hold = 8;

@@ -14,8 +14,8 @@ using enum MissionLoadType;
 
 //-----------------------------------------------------------------------------
 
-extern unsigned int MultiPlayTeamId;
-extern unsigned int MultiPlayCommanderId;
+extern unsigned MultiPlayTeamId;
+extern unsigned MultiPlayCommanderId;
 
 int _stdcall Logistics::beginMission(void*, int, void*[])
 {
@@ -103,12 +103,10 @@ int _stdcall Logistics::beginMission(void*, int, void*[])
 		}
 		if (MPlayer->missionSettings.quickStart) {
 			MultiPlayTeamId = MPlayer->playerInfo[MPlayer->commanderID].team;
-			//if (MultiPlayTeamId < 0)
-			if (MultiPlayTeamId == 0xffffffff)
+			if ( MultiPlayTeamId == 0xffffffffu )
 				STOP(("Bad commanderID"));
 			MultiPlayCommanderId = MPlayer->commanderID;
-			//if (MultiPlayCommanderId < 0)
-			if (MultiPlayCommanderId == 0xffffffff)
+			if ( MultiPlayCommanderId == 0xffffffffu )
 				STOP(("Bad commanderID"));
 			missionLoadType = MISSION_LOAD_MP_QUICKSTART;
 			}
@@ -192,6 +190,7 @@ int _stdcall Logistics::beginMission(void*, int, void*[])
 						STOP(("Heidi's getComponentCount does not agree with count returned from getComponents"));
 					for (long i = 0; i < mechData.numComponents; i++)
 						mechData.components[i] = static_cast<unsigned char>(componentList[i]);
+					std::free(componentList);
 				}
 				MPlayer->sendMissionSetup(nullptr, 1, &mechData);
 			}
@@ -351,7 +350,7 @@ int _stdcall Logistics::beginMission(void*, int, void*[])
 				noteNotDeployed( iter, "no pilot assigned" );
 				continue;
 			}
-			strcpy( data.pilotFileName, iter->getPilot()->getFileName().c_str() );
+			mc2::fmt::to_buf( data.pilotFileName, "{}", iter->getPilot()->getFileName() );
 			data.overrideLoadedPilot = true;
 			data.gunnerySkill = iter->getPilot()->getGunnery();
 			data.pilotingSkill = iter->getPilot()->getPiloting();

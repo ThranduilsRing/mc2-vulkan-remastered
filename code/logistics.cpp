@@ -323,17 +323,6 @@ void Logistics::start (long startMode)
 			// decompression buffer require loading on the main thread to avoid corrupt reads.
 			initializeLogData();
 
-			bool bTestScript = false;
-			if ( bTestScript )
-			{
-				FitIniFile loadFile;
-				loadFile.open( "data" PATH_SEPARATOR "missions" PATH_SEPARATOR "save.fit" );
-				LogisticsData::instance->load( loadFile );
-				FitIniFile saveFile;
-				saveFile.open("data" PATH_SEPARATOR "missions" PATH_SEPARATOR "save.fit", CREATE);
-				LogisticsData::instance->save( saveFile );
-
-			}
 
 			active = TRUE;
 			setLogisticsState(log_SPLASH);
@@ -430,14 +419,14 @@ long Logistics::update (void)
 		bool result = bMovie->update();
 		if (result)
 		{
-			if ( LogisticsData::instance->campaignOver() && (S_strnicmp(bMovie->getMovieName(),"credits",7) == 0) )
+			if ( LogisticsData::instance->campaignOver() && !S_strnicmp( bMovie->getMovieName(), "credits", 7 ) )
 			{
 				missionBegin->beginSplash();
 			}
 
 			//Check if we are cinema5.  If we are, spool up the credits and play those.
 			// Otherwise, same as before Mr. Sulu.  Stay with him...
-			if (S_strnicmp(bMovie->getMovieName(),"cinema5",7) == 0)
+			if ( !S_strnicmp( bMovie->getMovieName(), "cinema5", 7 ) )
 			{
 				//OLD Movie's Over.
 				//Whack it.

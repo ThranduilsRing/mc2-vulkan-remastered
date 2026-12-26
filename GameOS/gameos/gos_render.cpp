@@ -13,7 +13,7 @@
 #include "mc2fmt.h"
 #include "utils/Image.h"
 
-#ifdef PLATFORM_WINDOWS
+#if defined(PLATFORM_WINDOWS)
 #include "Platform/win32/NativeWindow.hpp"
 #include <SDL3/SDL_properties.h>
 #endif
@@ -266,7 +266,7 @@ void pump_window_events()
 static std::atomic<Uint64> s_lastWindowPumpMs{0};
 static std::atomic<Uint64> s_lastRealPumpMs{0};   // only SDL_PumpEvents/SDL_PollEvent: what Windows' hung verdict actually sees
 void note_window_pumped() { s_lastWindowPumpMs.store(SDL_GetTicks(), std::memory_order_relaxed); }
-#ifdef PLATFORM_WINDOWS
+#if defined(PLATFORM_WINDOWS)
 static std::atomic<void*> s_watchHwnd{nullptr};   // set on the window thread: native handle lookup stays on the window thread
 #endif
 // WINDOW_REQ v2 (v1 + grab_skipped, focus_gained, focus_lost): per-kind window requests issued by the game, one line per 5 s, only when MC2_DIAG_TAGS asks for WINDOW_REQ.
@@ -283,7 +283,7 @@ static void trace_window_requests(Uint64 now)
         mc2::fmt::as_i32(static_cast<int>(c.focusGained)), mc2::fmt::as_i32(static_cast<int>(c.focusLost)));
 }
 void note_real_pump() {
-#ifdef PLATFORM_WINDOWS
+#if defined(PLATFORM_WINDOWS)
     if (!s_watchHwnd.load(std::memory_order_relaxed) && g_sdl_window) {
         s_watchHwnd.store(mc2::platform::NativeWindowHandle(g_sdl_window), std::memory_order_relaxed);
     }
@@ -297,7 +297,7 @@ void note_real_pump() {
 // watchdog itself ran late (a process-wide freeze, e.g. paging). Rows only, never a dump.
 static void sample_hung(mc2::hung::Watch& hw, uint32_t frame)
 {
-#ifdef PLATFORM_WINDOWS
+#if defined(PLATFORM_WINDOWS)
     void* const hwnd = s_watchHwnd.load(std::memory_order_relaxed);
     const uint64_t pf = mc2::platform::QueryProcessMemory().pageFaults;
     const Uint64 now = SDL_GetTicks();
@@ -858,7 +858,7 @@ void destroy_window(RenderWindowHandle handle) {
     delete handle;
 
     g_sdl_window = nullptr;
-#ifdef PLATFORM_WINDOWS
+#if defined(PLATFORM_WINDOWS)
     s_watchHwnd.store(nullptr, std::memory_order_relaxed);
 #endif
 }

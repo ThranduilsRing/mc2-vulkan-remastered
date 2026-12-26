@@ -27,56 +27,72 @@ static bool tgNameContainsCI(mc2::czstring hay, mc2::czstring needle)
 	return false;
 }
 
-void GetNumberData (char *rawData, char *result)
+char *GetNumberData (char *rawData, char *result, size_t resultSize)
 {
+	if (!result || resultSize == 0)
+		return nullptr;
+	result[0] = 0;
+	if (!rawData)
+		return nullptr;
+
 	long startIndex = 0;
-	long endIndex = 0;
-	while (	(rawData[startIndex] != '+') &&
-			(rawData[startIndex] != '-') &&
-			(rawData[startIndex] != '.') &&
-			((rawData[startIndex] < '0') ||
-			(rawData[startIndex] > '9')))
+	while (	rawData[startIndex] != '\0' &&
+			rawData[startIndex] != '+' &&
+			rawData[startIndex] != '-' &&
+			rawData[startIndex] != '.' &&
+			(('0' > rawData[startIndex]) ||
+			('9' < rawData[startIndex])))
 	{
 		startIndex++;
 	}
 
-	endIndex = startIndex;
+	if (rawData[startIndex] == '\0')
+		return nullptr;
+
+	long endIndex = startIndex;
 	while (	(rawData[endIndex] == '+') ||
 			(rawData[endIndex] == '-') ||
 			(rawData[endIndex] == '.') ||
-			((rawData[endIndex] >= '0') &&
-			(rawData[endIndex] <= '9')))
+			(('0' <= rawData[endIndex]) &&
+			('9' >= rawData[endIndex])))
 	{
 		endIndex++;
 	}
 
-	strncpy(result,&rawData[startIndex],endIndex - startIndex);
-	result[endIndex-startIndex] = 0;
+	size_t length = static_cast<size_t>(endIndex - startIndex);
+	if (length >= resultSize)
+		length = resultSize - 1;
+	memcpy(result,&rawData[startIndex],length);
+	result[length] = 0;
+	return rawData + endIndex;
 }
 
 // Text of the first number after key (result: 512 characters). False when the file has no such key or is cut before a number.
-bool GetKeyNumber (char *text, mc2::czstring key, char *result)
+bool GetKeyNumber (char *text, mc2::czstring key, char *result, size_t resultSize)
 {
 	char *at = strstr(text,key);
 	if (!at || !strpbrk(at + strlen(key),"+-.0123456789"))
 		return false;
-	GetNumberData(at + strlen(key),result);
+	GetNumberData(at + strlen(key),result,resultSize);
 	return true;
 }
 
-void GetWordData (char *rawData, char *result)
+void GetWordData (char *rawData, char *result, size_t resultSize)
 {
+	if (!result || resultSize == 0)
+		return;
+
 	long startIndex = 0;
-	long endIndex = 0;
-	while (	(rawData[startIndex] < 'A') ||
-			((rawData[startIndex] > 'Z') &&
-			(rawData[startIndex] < 'a')) ||
-			(rawData[startIndex] > 'z'))
+	while (	rawData[startIndex] != '\0' &&
+			((rawData[startIndex] < 'A') ||
+			(('Z' < rawData[startIndex]) &&
+			('a' > rawData[startIndex])) ||
+			(rawData[startIndex] > 'z')))
 	{
 		startIndex++;
 	}
 
-	endIndex = startIndex;
+	long endIndex = startIndex;
 	while (	((rawData[endIndex] >= 'A') && (rawData[endIndex] <= 'Z')) ||
 			(rawData[endIndex] == '_') ||
 			((rawData[endIndex] >= 'a') && (rawData[endIndex] <= 'z')) )
@@ -84,28 +100,42 @@ void GetWordData (char *rawData, char *result)
 		endIndex++;
 	}
 
-	strncpy(result,&rawData[startIndex],endIndex - startIndex);
-	result[endIndex-startIndex] = 0;
+	size_t length = static_cast<size_t>(endIndex - startIndex);
+	if (length >= resultSize)
+		length = resultSize - 1;
+	memcpy(result,&rawData[startIndex],length);
+	result[length] = 0;
 }	
 
-void GetNameData (char *rawData, char *result)
+void GetNameData (char *rawData, char *result, size_t resultSize)
 {
+	if (!result || resultSize == 0)
+		return;
+
 	long startIndex = 0;
-	long endIndex = 0;
-	while (	(rawData[startIndex] != '"') )
+	while ((rawData[startIndex] != '"') && (rawData[startIndex] != '\0'))
 	{
 		startIndex++;
 	}
 
+	if (rawData[startIndex] == '\0')
+	{
+		result[0] = 0;
+		return;
+	}
+
 	startIndex++;
-	endIndex = startIndex;
-	while (	(rawData[endIndex] != '"') )
+	long endIndex = startIndex;
+	while ((rawData[endIndex] != '"') && (rawData[endIndex] != '\0'))
 	{
 		endIndex++;
 	}
 
-	strncpy(result,&rawData[startIndex],endIndex - startIndex);
-	result[endIndex-startIndex] = 0;
+	size_t length = static_cast<size_t>(endIndex - startIndex);
+	if (length >= resultSize)
+		length = resultSize - 1;
+	memcpy(result,&rawData[startIndex],length);
+	result[length] = 0;
 }	
 
 
@@ -134,8 +164,8 @@ std::unique_ptr<TG_Shape> TG_TypeNode::CreateFrom (void)
 	newShape->lightsOut = false;
 	newShape->shapeScalar = 0.0f;
 
-	newShape->isSpotlight = (S_strnicmp(newShape->getNodeName(),"SpotLight_",10) == 0);
-	newShape->isWindow = (S_strnicmp(newShape->getNodeName(),"LitWin_",6) == 0);
+	newShape->isSpotlight = !S_strnicmp(newShape->getNodeName(), "SpotLight_", 10);
+	newShape->isWindow = !S_strnicmp(newShape->getNodeName(), "LitWin", 6);
 	// EDGE-LIGHT-BILLBOARD-CULL-1 (master-FAIL #8): flag beacon/runway edge-light
 	// glow cards (see tgNameContainsCI above) so Render() can render them two-sided.
 	newShape->isLightBillboard = tgNameContainsCI(newShape->getNodeName(), "beaconlight");
@@ -157,22 +187,25 @@ std::unique_ptr<TG_Shape> TG_TypeNode::CreateFrom (void)
 long TG_TypeNode::MakeFromHelper (BYTE *aseBuffer, mc2::czstring fileName)
 {
 	char *nodeName = strstr(reinterpret_cast<char *>(aseBuffer),ASE_NODE_NAME);
-	gosASSERT(nodeName != nullptr);
+	if (!nodeName)
+		return (-1);
 
 	char nodeString[1024];
-	nodeName += strlen(ASE_NODE_NAME)+1;
-	GetNameData(nodeName,nodeString);
+	nodeName += strlen(ASE_NODE_NAME);
+	if (*nodeName)
+		nodeName++;
+	GetNameData(nodeName,nodeString,sizeof(nodeString));
 	
 #ifdef _DEBUG
 	if (strlen(nodeString) >= TG_NODE_ID)
 	{
 		if (!silentMode)
-			PAUSE(("WARNING: Node ID %s in Shape %s is greater then %d characters!!",nodeString,fileName, TG_NODE_ID-1));
+			PAUSE(("WARNING: Node name \"%s\" exceeds the %d byte limit in Shape %s!", nodeString, TG_NODE_ID - 1, fileName));
 	}
 #endif
 
-	strncpy(nodeId,nodeString, TG_NODE_ID-1);
-	nodeId[TG_NODE_ID - 1] = '\0'; //sebi
+	strncpy(nodeId, nodeString, sizeof(nodeId) - 1);
+	nodeId[sizeof(nodeId) - 1] = '\0';
 		 
 	char* parentName = strstr(nodeName,ASE_NODE_PARENT);
 
@@ -181,11 +214,13 @@ long TG_TypeNode::MakeFromHelper (BYTE *aseBuffer, mc2::czstring fileName)
 	// We will get the next GeomObject's parent if we don't check length!
 	if ((parentName != nullptr) && ((parentName - nodeName) < MAX_SCAN_LENGTH))
 	{
-		parentName += strlen(ASE_NODE_PARENT)+1;
-		GetNameData(parentName,nodeString);
+		parentName += strlen(ASE_NODE_PARENT);
+		if (*parentName)
+			parentName++;
+		GetNameData(parentName,nodeString,sizeof(nodeString));
 		
-		strncpy(parentId,nodeString, TG_NODE_ID-1);
-		parentId[TG_NODE_ID - 1] = '\0'; //sebi
+		strncpy(parentId, nodeString, sizeof(parentId) - 1);
+		parentId[sizeof(parentId) - 1] = '\0';
 	}
 	else
 	{
@@ -195,21 +230,29 @@ long TG_TypeNode::MakeFromHelper (BYTE *aseBuffer, mc2::czstring fileName)
 	//----------------------------------------------------
 	// Store off NODE ABS position for heirarchy
 	nodeName = strstr(reinterpret_cast<char *>(aseBuffer),ASE_NODE_POS);
-	gosASSERT(nodeName != nullptr);
+	if (!nodeName)
+		return (-1);
 
-	nodeName += strlen(ASE_NODE_POS)+1;
+	nodeName += strlen(ASE_NODE_POS);
+	if (*nodeName)
+		nodeName++;
 
 	char numData[512];
 
-	GetNumberData(nodeName,numData);
+	char *next = GetNumberData(nodeName,numData,sizeof(numData));
+	if (!next)
+		return (-1);
 	nodeCenter.x = -static_cast<float>(atof(numData));
-	nodeName += strlen(numData)+1;
+	nodeName = next;
 
-	GetNumberData(nodeName,numData);
+	next = GetNumberData(nodeName,numData,sizeof(numData));
+	if (!next)
+		return (-1);
 	nodeCenter.z = static_cast<float>(atof(numData));
-	nodeName += strlen(numData)+1;
+	nodeName = next;
 
-	GetNumberData(nodeName,numData);
+	if (!GetNumberData(nodeName,numData,sizeof(numData)))
+		return (-1);
 	nodeCenter.y = static_cast<float>(atof(numData));
 
 	return(0);
@@ -233,7 +276,8 @@ bool TG_TypeNode::LoadBinaryCopy (File &binFile)
 
 void TG_TypeNode::SaveBinaryCopy (File &binFile)
 {
-	binFile.writeInt(TYPE_NODE);
+	File &nodeOutput = binFile;
+	nodeOutput.writeInt(TYPE_NODE);
 	
 	//Other Data
 	binFile.writeFloat(nodeCenter.x);
@@ -271,8 +315,8 @@ std::unique_ptr<TG_Shape> TG_TypeShape::CreateFrom (void)
 	newShape->lightsOut = false;
 	newShape->shapeScalar = 0.0f;
 		
-	newShape->isSpotlight = (S_strnicmp(newShape->getNodeName(),"SpotLight_",10) == 0);
-	newShape->isWindow = (S_strnicmp(newShape->getNodeName(),"LitWin_",6) == 0);
+	newShape->isSpotlight = !S_strnicmp(newShape->getNodeName(), "SpotLight_", 10);
+	newShape->isWindow = !S_strnicmp(newShape->getNodeName(), "LitWin", 6);
 	// EDGE-LIGHT-BILLBOARD-CULL-1 (master-FAIL #8): flag beacon/runway edge-light
 	// glow cards (see tgNameContainsCI above) so Render() can render them two-sided.
 	newShape->isLightBillboard = tgNameContainsCI(newShape->getNodeName(), "beaconlight");
@@ -288,7 +332,8 @@ std::unique_ptr<TG_Shape> TG_TypeShape::CreateFrom (void)
 bool TG_TypeShape::LoadBinaryCopy (File &binFile)
 {
 	//listOfTypeVertices
-	numTypeVertices = binFile.readInt();
+	File &vertexInput = binFile;
+	numTypeVertices = vertexInput.readInt();
 	if (numTypeVertices > kMaxShapeVertices)
 	{
 		MC2_LOG(Io, Error, "[SHAPE_COUNT_BAD] vertices={} (over {}; shape left empty)", numTypeVertices, kMaxShapeVertices);
@@ -309,7 +354,8 @@ bool TG_TypeShape::LoadBinaryCopy (File &binFile)
 	}
 
 	//listOfTypeTriangles
-	numTypeTriangles = binFile.readInt();
+	File &triangleInput = binFile;
+	numTypeTriangles = triangleInput.readInt();
 	if (numTypeTriangles > kMaxShapeTriangles)
 	{
 		MC2_LOG(Io, Error, "[SHAPE_COUNT_BAD] triangles={} (over {}; shape left without triangles)", numTypeTriangles, kMaxShapeTriangles);
@@ -367,24 +413,28 @@ bool TG_TypeShape::LoadBinaryCopy (File &binFile)
 
 void TG_TypeShape::SaveBinaryCopy (File &binFile)
 {
-	binFile.writeInt(SHAPE_NODE);
+	File &shapeNodeOutput = binFile;
+	shapeNodeOutput.writeInt(SHAPE_NODE);
 	
 	//listOfTypeVertices
-	binFile.writeInt(numTypeVertices);
+	File &vertexOutput = binFile;
+	vertexOutput.writeInt(numTypeVertices);
 	if (numTypeVertices)
 	{
 		binFile.write(reinterpret_cast<MemoryPtr>(listOfTypeVertices),sizeof(TG_TypeVertex) * numTypeVertices);
 	}
 
 	//listOfTypeTriangles
-	binFile.writeInt(numTypeTriangles);
+	File &triangleOutput = binFile;
+	triangleOutput.writeInt(numTypeTriangles);
 	if (numTypeTriangles)
 	{
 		binFile.write(reinterpret_cast<MemoryPtr>(listOfTypeTriangles),sizeof(TG_TypeTriangle) * numTypeTriangles);
 	}
 
 	//listOfTextures
-	binFile.writeInt(numTextures);
+	File &textureOutput = binFile;
+	textureOutput.writeInt(numTextures);
 	if (numTextures)
 	{
 		binFile.write(reinterpret_cast<MemoryPtr>(listOfTextures),sizeof(TG_TinyTexture) * numTextures);
@@ -440,22 +490,25 @@ void TG_Shape::destroy (void)
 long TG_TypeShape::MakeFromHelper (BYTE *aseBuffer, mc2::czstring fileName)
 {
 	char *nodeName = strstr(reinterpret_cast<char *>(aseBuffer),ASE_NODE_NAME);
-	gosASSERT(nodeName != nullptr);
+	if (!nodeName)
+		return (-1);
 
 	char nodeString[1024];
-	nodeName += strlen(ASE_NODE_NAME)+1;
-	GetNameData(nodeName,nodeString);
+	nodeName += strlen(ASE_NODE_NAME);
+	if (*nodeName)
+		nodeName++;
+	GetNameData(nodeName,nodeString,sizeof(nodeString));
 	
 #ifdef _DEBUG
 	if (strlen(nodeString) >= TG_NODE_ID)
 	{
 		if (!silentMode)
-			PAUSE(("WARNING: Node ID %s in Shape %s is greater then %d characters!!",nodeString,fileName, TG_NODE_ID-1));
+			PAUSE(("WARNING: Node name \"%s\" exceeds the %d byte limit in Shape %s!", nodeString, TG_NODE_ID - 1, fileName));
 	}
 #endif
 
-	strncpy(nodeId,nodeString, TG_NODE_ID-1);
-	nodeId[TG_NODE_ID - 1] = '\0';
+	strncpy(nodeId, nodeString, sizeof(nodeId) - 1);
+	nodeId[sizeof(nodeId) - 1] = '\0';
 		 
 	char* parentName = strstr(nodeName,ASE_NODE_PARENT);
 
@@ -464,10 +517,12 @@ long TG_TypeShape::MakeFromHelper (BYTE *aseBuffer, mc2::czstring fileName)
 	// We will get the next GeomObject's parent if we don't check length!
 	if ((parentName != nullptr) && ((parentName - nodeName) < MAX_SCAN_LENGTH))
 	{
-		parentName += strlen(ASE_NODE_PARENT)+1;
-		GetNameData(parentName,nodeString);
+		parentName += strlen(ASE_NODE_PARENT);
+		if (*parentName)
+			parentName++;
+		GetNameData(parentName,nodeString,sizeof(nodeString));
 		
-		strncpy(parentId,nodeString, TG_NODE_ID-1);
+		strncpy(parentId, nodeString, sizeof(parentId) - 1);
 		parentId[TG_NODE_ID - 1] = '\0';
 	}
 	else
@@ -476,21 +531,29 @@ long TG_TypeShape::MakeFromHelper (BYTE *aseBuffer, mc2::czstring fileName)
 	}
 
 	nodeName = strstr(reinterpret_cast<char *>(aseBuffer),ASE_NODE_POS);
-	gosASSERT(nodeName != nullptr);
+	if (!nodeName)
+		return (-1);
 
-	nodeName += strlen(ASE_NODE_POS)+1;
+	nodeName += strlen(ASE_NODE_POS);
+	if (*nodeName)
+		nodeName++;
 
 	char numData[512];
 
-	GetNumberData(nodeName,numData);
+	char *next = GetNumberData(nodeName,numData,sizeof(numData));
+	if (!next)
+		return (-1);
 	nodeCenter.x = -static_cast<float>(atof(numData));
-	nodeName += strlen(numData)+1;
+	nodeName = next;
 
-	GetNumberData(nodeName,numData);
+	next = GetNumberData(nodeName,numData,sizeof(numData));
+	if (!next)
+		return (-1);
 	nodeCenter.z = static_cast<float>(atof(numData));
-	nodeName += strlen(numData)+1;
+	nodeName = next;
 
-	GetNumberData(nodeName,numData);
+	if (!GetNumberData(nodeName,numData,sizeof(numData)))
+		return (-1);
 	nodeCenter.y = static_cast<float>(atof(numData));
 
 	numTypeVertices = 0;

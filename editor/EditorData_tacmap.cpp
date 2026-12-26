@@ -9,6 +9,8 @@ bool EditorData::saveHeightMap( File* file )
 	long row, column;
 	float highest = land->getHighestVertex( row, column );
 	float lowest = land->getLowestVertex( row, column );
+	if ( highest == lowest )
+		highest = lowest + 1.0f;	// flat map: avoid 0/0
 
 	TGAFileHeader header;
 	memset( &header, 0, sizeof( header ) );

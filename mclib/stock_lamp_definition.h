@@ -5,6 +5,26 @@
 #include <string_view>
 
 namespace mc2_stock_lamp {
+// OWNERFB-24: street lamp props (streetlight, streetlight3, mod variants) are real lamps, not occupancy spill.
+inline bool is_street_lamp(std::string_view name)
+{
+    name = name.substr(name.find_last_of("/\\") == std::string_view::npos ? 0 : name.find_last_of("/\\") + 1);
+    constexpr std::string_view kPrefix = "streetlight";
+    if (name.size() < kPrefix.size()) return false;
+    for (size_t i = 0; i < kPrefix.size(); ++i) {
+        const char c = name[i] >= 'A' && name[i] <= 'Z' ? static_cast<char>(name[i] + 32) : name[i];
+        if (c != kPrefix[i]) return false;
+    }
+    return true;
+}
+
+// The lamp override (forced warm light, radius, intensity) applies to stock street lamp definitions only;
+// a mod-owned definition keeps exactly what it authored.
+inline bool street_lamp_override(std::string_view name, bool modOwned)
+{
+    return !modOwned && is_street_lamp(name);
+}
+
 inline bool definition(std::string_view name, std::string_view bytes, bool overridden)
 {
     if (overridden) return false;

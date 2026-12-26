@@ -132,6 +132,7 @@ inline int advancedChanges(const Campaign& c, const mc2::rules::GameRules& g) {
     return n;
 }
 inline bool isVanilla(const Campaign& c, const mc2::rules::GameRules& g) {
+    if (!mc2::mods::selected(g.mods, mc2::mods::kChosenPacks)) return false;   // an old save without a stored choice behaves as today
     auto rules = g;
     rules.mods = c.base.mods;
     if (rules != c.base) return false;
@@ -140,6 +141,12 @@ inline bool isVanilla(const Campaign& c, const mc2::rules::GameRules& g) {
 }
 // A running campaign cannot give back the packs its mechs may come from.
 inline bool canBeVanilla(const Campaign& c, const mc2::rules::GameRules& g) { return !c.running || !keepsAny(c, g); }
+// Back from the full list: VANILLA ONLY follows the rules; if they became vanilla, they become what OFF brings back.
+inline bool returnedVanilla(const Campaign& c, const mc2::rules::GameRules& g, mc2::rules::GameRules& custom, bool vanillaOn) {
+    const bool v = isVanilla(c, g);
+    if (v && !vanillaOn) custom = g;
+    return v;
+}
 // As shipped, except for the packs a running campaign cannot give back.
 inline void reset(const Campaign& c, mc2::rules::GameRules& g) {
     auto clean = vanilla(c);

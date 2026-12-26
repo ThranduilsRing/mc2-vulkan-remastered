@@ -282,6 +282,35 @@ TEST_CASE("campaign menu/Solo groups, call-in gate and art share the campaign id
     fs::remove_all(root.parent_path());
 }
 
+TEST_CASE("campaign menu/a failed campaign import is told in words") {
+    using namespace PlayerFrontEnd;
+    CHECK(importLaunchNotice(0).text.empty());
+    CHECK(importLaunchNotice(2).text.find("Python was not found") != std::string::npos);
+    CHECK(importLaunchNotice(5).text.find("could not be started") != std::string::npos);
+    const auto old = importRunNotice(1, "x\nImport failed: Python 3.14 or newer is required (this is 3.11)\r\n");
+    CHECK(old.python);
+    CHECK(old.text.find("this is 3.11") != std::string::npos);
+    CHECK(importRunNotice(1, "").text.find("campaign-auto.log") != std::string::npos);
+}
+
+TEST_CASE("campaign menu/a loose mission mod needs no conversion, so no Python notice") {
+    using namespace PlayerFrontEnd;
+    const fs::path root = fs::temp_directory_path() / "mc2_import_source_fixture" / "mods";
+    fs::remove_all(root.parent_path());
+    put(root / "loose" / "data" / "missions" / "solo.fit", "[MissionSettings]\n");
+    CHECK_FALSE(importSourceCandidate(root / "loose"));
+    CHECK_FALSE(importSourcesPresent(root));
+    put(root / "Carver Missions" / "data" / "missions" / "solo.fit", "[MissionSettings]\n");
+    CHECK_FALSE(importSourceCandidate(root / "Carver Missions"));   // a known name with missions is a playable loose mod
+    put(root / "raw" / "data" / "campaign" / "campaign.fit", "[Campaign]\n");
+    CHECK(importSourceCandidate(root / "raw"));
+    CHECK(importSourcesPresent(root));
+    fs::remove_all(root / "raw");
+    put(root / "packed" / "Data" / "campaign" / "campaign.fit", "[Campaign]\n");
+    CHECK(importSourcesPresent(root));
+    fs::remove_all(root.parent_path());
+}
+
 TEST_CASE("campaign menu/a save reloads under the mod it was made under") {
     using namespace PlayerFrontEnd;
     // The record survives the FIT text round trip ("-" stands for none) ...

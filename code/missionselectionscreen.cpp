@@ -7,10 +7,11 @@ MissionSelectionScreen.cpp			: Implementation of the MissionSelectionScreen comp
 \*************************************************************************************************/
 
 #include"missionselectionscreen.h"
+#include "menu_focus.h"   // ACCESS-10
 #include"mechbayscreen.h"
 #include"logisticsdata.h"
 #include "mc2str.h"
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 #include"missionbriefingscreen.h"
 #include"sounds.h"
 #include"mc2movie.h"
@@ -224,6 +225,14 @@ void MissionSelectionScreen::update()
 	long oldButton = -1;
 	int highlightButton = -1;
 
+	// ACCESS-10: Enter/Space on a keyboard-focused marker presses it as a click would, so the loop below selects the mission.
+	unsigned long keyboardId = 0;
+	if ( mc2::menufocus::takeActivated( &operationScreen, keyboardId ) )
+		for ( int i = 0; i < operationScreen.buttonCount; i++ )
+			if ( operationScreen.buttons[i].isShowing() && operationScreen.buttons[i].isEnabled()
+				&& static_cast<unsigned long>( operationScreen.buttons[i].getID() ) == keyboardId )
+				operationScreen.buttons[i].press( true );
+
 	long mouseX = userInput->getMouseX();
 	long mouseY = userInput->getMouseY();
 
@@ -373,9 +382,10 @@ void MissionSelectionScreen::begin()
 	const std::string selMissionName = LogisticsData::instance->getCurrentMission();
 	gosASSERT( result == NO_ERR );
 
+	pressedButton = -1;
 	bool bPressed = 0;
     int i = 0;
-	for (; i < missionCount; i++ )
+	for ( i = 0; i < missionCount; i++ )
 	{
 		if ( i >= operationScreen.buttonCount )
 		{

@@ -74,6 +74,7 @@ void ParseCommandLine(mc2::czstring command_line)
 
 	while (tempCommandLine[index] != '\0')  // until we null out
 	{
+		if (n_args >= 30) break;
 		argv[n_args] = tempCommandLine + index;
 		n_args++;
 		while (tempCommandLine[index] != ' ' && tempCommandLine[index] != '\0')
@@ -92,7 +93,7 @@ void ParseCommandLine(mc2::czstring command_line)
 	{
 		if (S_stricmp(argv[i], "--editor") == 0) { game_editor::enter(); ++i; continue; }
 		if (mc2::options::buildingArtArgument(argv[i])) { ++i; continue; }
-		if (S_stricmp(argv[i],"-mission") == 0)
+		if (!S_stricmp(argv[i], "-mission"))
 		{
 			i++;
 			if (i < n_args)
@@ -101,15 +102,15 @@ void ParseCommandLine(mc2::czstring command_line)
 				inViewMode = false;
 				if (argv[i][0] == '"')
 				{
-					strcpy(missionName,&(argv[i][1]));
+					snprintf(missionName, sizeof(missionName), "%s", &(argv[i][1]));
 					bool scanName = true;
 					while (scanName && (i < n_args))
 					{
 						i++;
 						if (i < n_args)
 						{
-							strcat(missionName," ");
-							strcat(missionName,argv[i]);
+							const size_t nameLen = strlen(missionName);
+							snprintf(missionName + nameLen, sizeof(missionName) - nameLen, " %s", argv[i]);
 
 							if (strstr(argv[i],"\"") != nullptr)
 							{
@@ -126,10 +127,10 @@ void ParseCommandLine(mc2::czstring command_line)
 					}
 				}
 				else
-					strcpy(missionName,argv[i]);
+					snprintf(missionName, sizeof(missionName), "%s", argv[i]);
 			}
 		}
-		else if (S_stricmp(argv[i],"-viewer") == 0)
+		else if (!S_stricmp(argv[i], "-viewer"))
 		{
 			i++;
 			if (i < n_args)
@@ -140,30 +141,32 @@ void ParseCommandLine(mc2::czstring command_line)
 				strcpy(missionName,"mis0101");
 			}
 		}
-		else if (S_stricmp(argv[i],"-nodialog") == 0)
+		else if (!S_stricmp(argv[i], "-nodialog"))
 		{
 			gNoDialogs = true;
 		}
-		else if (S_stricmp(argv[i],"-sniffer") == 0)
+		else if (!S_stricmp(argv[i], "-sniffer"))
 		{
 			// Retired: preferences are initialized deterministically (prefs_init.h); the flag is accepted and ignored.
 			mc2::fmt::print_out("-sniffer is retired and ignored (deterministic preference init)\n");
 		}
-		else if (S_stricmp(argv[i], "-braindead") == 0) {
+		else if (!S_stricmp(argv[i], "-braindead")) {
 			i++;
 			if (i < n_args) {
 				long teamID = textToLong(argv[i]);
-				MechWarrior::brainsEnabled[teamID] = false;
+				if (teamID >= 0 && teamID < MAX_TEAMS)
+					MechWarrior::brainsEnabled[teamID] = false;
 			}
 		}
-		else if (S_stricmp(argv[i], "-turrets_off") == 0) {
+		else if (!S_stricmp(argv[i], "-turrets_off")) {
 			i++;
 			if (i < n_args) {
 				long teamID = textToLong(argv[i]);
-				Turret::turretsEnabled[teamID] = false;
+				if (teamID >= 0 && teamID < MAX_TEAMS)
+					Turret::turretsEnabled[teamID] = false;
 			}
 		}
-		else if (S_stricmp(argv[i], "-debugwins") == 0) {
+		else if (!S_stricmp(argv[i], "-debugwins")) {
 			i++;
 			if (i < n_args) {
 				long winState = textToLong(argv[i]);
@@ -182,7 +185,7 @@ void ParseCommandLine(mc2::czstring command_line)
 				}
 			}
 		}
-		else if (S_stricmp(argv[i], "-objectwins") == 0) {
+		else if (!S_stricmp(argv[i], "-objectwins")) {
 			i++;
 			if (i < n_args) {
 				long partNumber = textToLong(argv[i]);
@@ -190,7 +193,7 @@ void ParseCommandLine(mc2::czstring command_line)
 					GameObjectWindowList[NumGameObjectsToDisplay++] = partNumber;
 			}
 		}
-		else if (S_stricmp(argv[i], "-debugcells") == 0) {
+		else if (!S_stricmp(argv[i], "-debugcells")) {
 			i++;
 			if (i < n_args) {
 				long setting = textToLong(argv[i]);
@@ -198,69 +201,70 @@ void ParseCommandLine(mc2::czstring command_line)
 					DrawDebugCells = setting;
 			}
 		}
-		else if (S_stricmp(argv[i], "-nopain") == 0) {
+		else if (!S_stricmp(argv[i], "-nopain")) {
 			i++;
 			if (i < n_args) {
 				long teamID = textToLong(argv[i]);
-				Team::noPain[teamID] = true;
+				if (teamID >= 0 && teamID < MAX_TEAMS)
+					Team::noPain[teamID] = true;
 			}
 		}
-		else if (S_stricmp(argv[i], "-disable") == 0) {
+		else if (!S_stricmp(argv[i], "-disable")) {
 			i++;
 			if (i < n_args) {
 				long partID = textToLong(argv[i]);
 				DisableAtStart[NumDisableAtStart++] = partID;
 			}
 		}
-		else if (S_stricmp(argv[i], "-log") == 0) {
+		else if (!S_stricmp(argv[i], "-log")) {
 			i++;
 			initGameLogs = true;
 			if (i < n_args) {
-				if (S_stricmp(argv[i], "net") == 0)
+				if (!S_stricmp(argv[i], "net"))
 					initNetLog = true;
-				if (S_stricmp(argv[i], "weaponfire") == 0)
+				if (!S_stricmp(argv[i], "weaponfire"))
 					initCombatLog = true;
-				if (S_stricmp(argv[i], "bugs") == 0)
+				if (!S_stricmp(argv[i], "bugs"))
 					initBugLog = true;
-				if (S_stricmp(argv[i], "lrmove") == 0)
+				if (!S_stricmp(argv[i], "lrmove"))
 					initLRMoveLog = true;
 			}
 		}
-		else if (S_stricmp(argv[i], "-show") == 0) {
+		else if (!S_stricmp(argv[i], "-show")) {
 			i++;
 			if (i < n_args) {
-				if (S_stricmp(argv[i], "movers") == 0)
+				if (!S_stricmp(argv[i], "movers"))
 					ShowMovers = true;
 			}
 		}
-		else if (S_stricmp(argv[i], "-goalplan") == 0) {
+		else if (!S_stricmp(argv[i], "-goalplan")) {
 			i++;
 			if (i < n_args) {
-				if (S_stricmp(argv[i], "enemies") == 0)
+				if (!S_stricmp(argv[i], "enemies"))
 					EnemiesGoalPlan = true;
 			}
 		}
-		else if (S_stricmp(argv[i], "-killambient") == 0) {
+		else if (!S_stricmp(argv[i], "-killambient")) {
 			KillAmbientLight = true;
 		}
-		else if (S_stricmp(argv[i], "-movegoals") == 0) {
+		else if (!S_stricmp(argv[i], "-movegoals")) {
 			i++;
 			if (i < n_args)
 				MaxMoveGoalChecks = textToLong(argv[i]);
 		}
-		else if (S_stricmp(argv[i], "-rps") == 0) {
+		else if (!S_stricmp(argv[i], "-rps")) {
 			i++;
 			if (i < n_args)
 				MaxResourcePoints = textToLong(argv[i]);
 		}
-		else if (S_stricmp(argv[i], "-registerzone") == 0) {
+		else if (!S_stricmp(argv[i], "-registerzone")) {
 			MultiPlayer::registerZone = true;
 		}
-		else if (S_stricmp(argv[i], "-dropzones") == 0) {
+		else if (!S_stricmp(argv[i], "-dropzones")) {
 			i++;
 			if (i < n_args) {
 				long numPlayers = strlen(argv[i]);
-				for (long j = 0; j < numPlayers; j++)
+				for (long j = 0; j < numPlayers && j < MAX_MC_PLAYERS; j++)
 					MultiPlayer::presetDropZones[j] = (argv[i][j] - '0');
 			}
 		}

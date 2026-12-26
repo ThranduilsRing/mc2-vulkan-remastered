@@ -44,7 +44,6 @@ foreach(tool IN ITEMS makefst pak aseconv makersp)
     add_executable(${tool} "${tool}.cpp" ${DATA_TOOLS_STUBS})
     target_link_libraries(${tool} ${DATA_TOOLS_ENGINE_LIBS})
 endforeach()
-
 target_sources(pak PRIVATE common.hpp)
 target_sources(aseconv PRIVATE common.hpp)
 # aseconv.cpp already defines `eye` + `MaxMinUV`; suppress the stub's copies.

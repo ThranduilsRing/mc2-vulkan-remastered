@@ -17,6 +17,7 @@
 #include "missiongui.h"
 #include "objective_script_bridge.h"
 #include "mission_init_frame.h"
+#include "mission_init_caps.h"
 #include "static_prop_prewarm.h"
 #include "spawn_tree_clear.h"
 #include "render_resource_owners.h"
@@ -112,7 +113,7 @@ void Mission::loadWarriors(MissionInitFrame& f) {
 			
 			pilotFile.close();
 			
-			char moduleName[128];
+			char moduleName[128] = {};
 			result = missionFile->readIdString("Brain", moduleName, 127);
 			// MC2_VERIFY reclassified from gosASSERT (slice MC2-VERIFY-LIVE-1)
 			MC2_VERIFY(result == NO_ERR, "Mission::init: %s missing Brain key", warriorName);
@@ -608,7 +609,7 @@ void Mission::initObjectCounts(MissionLoadType loadType, MissionInitFrame& f) {
 	loadProgress = 48.5f;
 	long numMechs = 0;
 	long numVehicles = 0;
-	for (int i = 1; i < (numParts + 1); i++) 
+	for ( long i = 1; i <= numParts; i++ )
 	{
 		graphics::pump_loading_events();
 		ObjectTypePtr objType = ObjectManager->loadObjectType(parts[i].objNumber, parts[i].csvFile[0] != '\0');
@@ -911,12 +912,12 @@ void Mission::initCommanders(char (*commandersToLoad)[3], MissionInitFrame& f) {
 		for (long g = 0; g < MAX_MOVERGROUPS; g++) {
 			char headingStr[128];
 			mc2::fmt::to_buf(headingStr, "Commander0Group:{:d}", mc2::fmt::as_i32(g));
-			long groupMates[MAX_MOVERGROUP_COUNT_START];
+			long groupMates[MAX_MOVERGROUP_COUNT_START] = {};
 			if (missionFile->seekBlock(headingStr) != NO_ERR || missionFile->readIdLongArray("Mates", groupMates, MAX_MOVERGROUP_COUNT_START) != NO_ERR)
 				break;
-			for (long slot = 0; slot < MAX_MOVERGROUP_COUNT_START; slot++)
-				if (groupMates[slot] > 0 && groupMates[slot] <= numParts && parts[groupMates[slot]].objectWID && parts[groupMates[slot]].commanderID == 0)
-					ObjectManager->setPartId(ObjectManager->getByWatchID(parts[groupMates[slot]].objectWID), 0, g, slot);
+			mc2::caps::forEachGroupMate(groupMates, MAX_MOVERGROUP_COUNT_START, numParts,
+				[&](long mate) { return parts[mate].objectWID && parts[mate].commanderID == 0; },
+				[&](long slot, long mate) { ObjectManager->setPartId(ObjectManager->getByWatchID(parts[mate].objectWID), 0, g, slot); });
 		}
 	}
 
@@ -937,7 +938,7 @@ void Mission::initCommanders(char (*commandersToLoad)[3], MissionInitFrame& f) {
 		}
 	}
 
-	for (int i = 0; i < Team::numTeams; i++)
+	for ( long i = 0; i < Team::numTeams; i++ )
 		Team::teams[i]->buildRoster();
 
 	//---------------------------------------------------------------------------------

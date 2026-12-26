@@ -22,7 +22,7 @@ MissionResults.cpp			: Implementation of the MissionResults component.
 #include"pilotreviewarea.h"
 #include"screen_settle_capture.h"
 #include"gamesound.h"
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 #include"../GuiRuntime/PlayerFrontEnd.h"
 #include"../GuiRuntime/GuiRuntime.h"   // GetDisplaySize (MECH-ICON-BLANK-1 gui bridge)
 #include"../GameOS/gameos/gos_dev_shell.h"   // RESULTS-CAPTURE-1
@@ -194,7 +194,7 @@ void MissionResults::end()
 		char name[256];
 		cLoadString( IDS_AUTOSAVE_NAME, name, 255 );
 		char fullName[256];
-		sprintf( fullName, name, pMissionName.c_str() );
+		snprintf( fullName, sizeof(fullName), name, pMissionName.c_str() );
 		// Another campaign or mod than the one in the existing file keeps that file and saves under its own suffix.
 		const auto readOwner = []( const std::string& saved ) {
 			mc2::AutosaveOwner owner;

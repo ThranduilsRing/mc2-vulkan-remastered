@@ -13,6 +13,8 @@
 #include <string>
 #include <vector>
 
+#include "../../res/res_conv/strings.res.cpp"
+
 namespace {
 
 struct Fixture {
@@ -338,4 +340,21 @@ TEST_CASE("resource_strings/slotOrFallback keeps only a name-like slot or one th
         Fixture fixture("undefined");
         CHECK(mc2::names::slotOrFallback(7, "Monster") == mc2::names::slotOrFallback(34212, "Monster"));
     }
+}
+
+TEST_CASE("mc2res string table keeps its row count and (id, text) checksum")
+{
+    unsigned int hash = 2166136261u;
+    const auto mix = [&hash](unsigned char byte) { hash = (hash ^ byte) * 16777619u; };
+    for (const StringResRecord& row : StringRecords) {
+        for (int shift = 0; shift < 32; shift += 8)
+            mix(static_cast<unsigned char>(row.id_ >> shift));
+        for (const char* c = row.str_; ; ++c) {
+            mix(static_cast<unsigned char>(*c));
+            if (!*c)
+                break;
+        }
+    }
+    CHECK(std::size(StringRecords) == 3990);
+    CHECK(hash == 1718510892u);
 }

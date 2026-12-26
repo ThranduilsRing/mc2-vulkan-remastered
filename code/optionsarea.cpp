@@ -1,3 +1,5 @@
+#include "imgui.h"
+#include "imgui_internal.h"   // SetWindowHitTestHole (before the engine headers: they define Min / Max macros)
 #include <memory>
 #include "Gates/preferences_legacy.h"
 #define OPTIONSAREA_CPP
@@ -9,6 +11,7 @@ OptionsArea.cpp			: Implementation of the OptionsArea component.
 \*************************************************************************************************/
 
 #include"optionsarea.h"
+#include "menu_focus.h"   // ACCESS-10: one focus owner
 #include "RenderCore/DisplayFit.h"
 #include "../GameOS/gameos/present_surface_policy.h"   // modeListCount
 #include "../GameOS/gameos/early_cfg.h"   // effectivePick
@@ -21,6 +24,7 @@ OptionsArea.cpp			: Implementation of the OptionsArea component.
 #include "../GuiRuntime/AutoQuality.h"
 #include "../GuiRuntime/GraphicsPanelLayout.h"
 #include "../GameOS/gameos/gos_display_pick.h"   // the display names (Monitor picker)
+#include "../GameOS/gameos/gos_gamepad.h"   // LB / RB change the tab
 #include "Gates/gamepad_bindings.h"
 #include "../GameOS/gameos/gos_joystick.h"
 #include "autosave.h"
@@ -28,7 +32,7 @@ OptionsArea.cpp			: Implementation of the OptionsArea component.
 #include"prefs.h"
 #include"inifile.h"
 #include"userinput.h"
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 #include"prefs.h"
 #include"missiongui.h"
 #include"gamecam.h"
@@ -413,11 +417,14 @@ void OptionsXScreen::update()
 		return;
 	}
 
+	mc2::menufocus::setGroup( this, tabAreas[curTab].get(), tabAreas[curTab]->hasDefsUiPage() );   // ACCESS-10: parent and tab page share one focus ring
 	LogisticsScreen::update();
 	// CANCEL restored prefs this frame: the tab must not copy its sliders back over them.
 	if ( bShowWarning || bDone )
 		return;
 
+	// The parent update may have selected another tab: that page joins the group with no focus, so a focus it kept from before cannot act on this release.
+	mc2::menufocus::setGroup( this, tabAreas[curTab].get(), tabAreas[curTab]->hasDefsUiPage() );
 	tabAreas[curTab]->update();
 	if ( curTab == 0 && !defsHelpHovered && tabAreas[0]->hasDefsUiPage() )
 		setDefsElementText( defsHelpTextKey, static_cast<const OptionsGraphics*>(tabAreas[0].get())->helpText() );
@@ -471,14 +478,14 @@ void OptionsGraphics::init(long xOffset, long yOffset)
 	resolutionList.ListBox().setOrange( true );
 
     // Count and read the same (active) display: a second monitor can offer a different number of modes than display 0.
-    const int displayIndex = gos_GetWindowDisplayIndex();
+    const auto displayIndex = gos_GetWindowDisplayIndex();
     struct Displays {
         int count(int display) { return gos_GetNumDisplayModes(display); }
         bool read(int display, int index, int* w, int* h, int* bpp) { return gos_GetDisplayModeByIndex(display, index, w, h, bpp); }
     } displays;
     const std::vector<mc2::present::ListedMode> listed = mc2::present::listDisplayModes(displays, displayIndex);
     const int num_modes = static_cast<int>(listed.size());
-    gosASSERT(!resolutionModes && !resolutionModesStr);
+    gosASSERT( resolutionModes == nullptr && resolutionModesStr == nullptr );
     resolutionModes = std::make_unique_for_overwrite<ResModes[]>(num_modes);
     resolutionModesStr = std::make_unique_for_overwrite<std::unique_ptr<char[]>[]>(num_modes);
 
@@ -490,7 +497,7 @@ void OptionsGraphics::init(long xOffset, long yOffset)
     int deskW = 0, deskH = 0;
     if ( !gos_GetDesktopDisplaySize(displayIndex, &deskW, &deskH) ) deskW = deskH = 0;
     int unique = 0;
-    for ( int i = 0; i < num_modes; i++ ) {
+    for ( int i = 0; i < num_modes; ++i ) {
         ResModes m;
         m.xRes = listed[i].w; m.yRes = listed[i].h; m.bitDepth = listed[i].bpp;
         if ( !mc2::displayfit::fits(m.xRes, m.yRes, deskW, deskH) ) continue;
@@ -536,7 +543,7 @@ void OptionsGraphics::init(long xOffset, long yOffset)
 		STOP(("GameOS said there were no video cards in the system!"));
 
 	long usableCardCount = 0;
-	for (int i=0;i<numDevices;i++)
+	for ( DWORD i = 0; i < numDevices; ++i )
 	{
 		DWORD minTextureRam = 6291456;
 
@@ -702,19 +709,14 @@ void OptionsGraphics::drawPanel()
 	namespace gl = mc2::options::gfxpanel::layout;
 	if (!ImGui::GetCurrentContext())
 		return;
-	mc2::screen_settle::g_optionsPage = accessPage ? mc2::screen_settle::kPageAccessibility : advancedPage ? mc2::screen_settle::kPageAdvanced : controlsPage ? mc2::screen_settle::kPageControls : 0;
-	// HUD-UI-10.2 mock layouts for the owner's pick (GuiRuntime/GraphicsPanelLayout.h); unset = the shipped layout, unchanged.
-	const gl::Variant lv = mc2::gate::is<"MC2_OPTIONS_LAYOUT", "three">()   ? gl::Variant::ThreeColumn
-	                     : mc2::gate::is<"MC2_OPTIONS_LAYOUT", "dense">()   ? gl::Variant::DenseTwoColumn
-	                                                                        : gl::Variant::Current;
-	const gl::Metrics& lm = gl::metrics(lv);
+	mc2::screen_settle::g_optionsPage = accessPage ? mc2::screen_settle::kPageAccessibility : advancedPage ? mc2::screen_settle::kPageAdvanced : controlsPage ? mc2::screen_settle::kPageControls : mc2::screen_settle::pageOfTab(graphicsTab);
+	const gl::Metrics& lm = gl::metrics();
 	float rx, ry, rw, rh;
 	if (!getDefsElementScreenRect("game.mcl_optionsgraphics.text.help_text", rx, ry, rw, rh) || rw <= 0.f || rh <= 0.f)
 		return;
 	// The help text sits at page-local (51,306,505,55); the tab area is page-local (0,0,610,297).
 	const float kx = rw / 505.f, ky = rh / 55.f;
-	// End the list above the DEFAULT button (449,254,150,32): an overlay window covering it swallowed its clicks.
-	const float px = rx - 51.f * kx, py = ry - 306.f * ky, pw = 610.f * kx, ph = 250.f * ky;
+	const float px = rx - 51.f * kx, py = ry - 306.f * ky, pw = 610.f * kx, ph = gl::panelHeight(advancedPage || controlsPage || accessPage) * ky;   // ends above DEFAULT
 
 	ImGui::SetNextWindowPos(ImVec2(px, py));
 	ImGui::SetNextWindowSize(ImVec2(pw, ph));
@@ -738,8 +740,9 @@ void OptionsGraphics::drawPanel()
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.f * kx, 2.f * ky));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_GrabMinSize, 4.f * kx);
-	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3.f * kx, lm.framePadY * ky));
-	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.f * kx, lm.spacingY * ky));
+	const float sc = gl::tabsSpacingScale(advancedPage, controlsPage, accessPage, ky);   // small windows: the real font is bigger than the model's, so TABS tightens its rows to stay scroll-free
+	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3.f * kx, lm.framePadY * ky * sc));
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.f * kx, lm.spacingY * ky * sc));
 	ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 0.f);
@@ -749,6 +752,14 @@ void OptionsGraphics::drawPanel()
 	hoveredHelp = nullptr;
 	if (open)
 	{
+		const gl::Rect hole = gl::inputHole(advancedPage || controlsPage || accessPage);   // DEFAULT must receive its own clicks
+		if (hole.w > 0.f)
+		{
+			// Whole pixels, rounded outward from the window's real position (ImGui truncates the hole to shorts).
+			const ImVec2 wp = ImGui::GetWindowPos();
+			const gl::PixRect hp = gl::holePixels(hole, px, py, kx, ky, wp.x, wp.y);
+			ImGui::SetWindowHitTestHole(ImGui::GetCurrentWindow(), ImVec2(wp.x + static_cast<float>(hp.x), wp.y + static_cast<float>(hp.y)), ImVec2(static_cast<float>(hp.w), static_cast<float>(hp.h)));
+		}
 		// MC2's UI face (the page's "Agency" slot), sized from the panel scale; popups open at the default size, so they push it again.
 		ImFont* const font = static_cast<ImFont*>(GuiRuntime::FindUiFont("agency", static_cast<int>(lm.font * ky)));
 		ImGui::PushFont(font);
@@ -837,11 +848,33 @@ void OptionsGraphics::drawPanel()
 			pageButton();
 		}
 
+		const bool tabbed = !(advancedPage || controlsPage || accessPage);
+		if (tabbed)
+		{
+			// Tab strip: mouse, Left / Right keys while no control is being edited, or the pad's LB / RB. The chosen tab is not saved.
+			const uint32_t padNow = gos::gamepad::state().buttons, padNew = padNow & ~padTabButtons;   // edge: pressed this frame
+			padTabButtons = padNow;
+			if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsAnyItemActive() && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
+			{
+				if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow) || (padNew & gos::gamepad::BTN_LB)) graphicsTab = (graphicsTab + gl::kTabCount - 1) % gl::kTabCount;
+				if (ImGui::IsKeyPressed(ImGuiKey_RightArrow) || (padNew & gos::gamepad::BTN_RB)) graphicsTab = (graphicsTab + 1) % gl::kTabCount;
+			}
+			const float tabW = 104.f * kx;
+			for (int i = 0; i < gl::kTabCount; ++i)
+			{
+				if (i > 0) ImGui::SameLine(0.f, 4.f * kx);
+				const bool on = graphicsTab == i;
+				ImGui::PushStyleColor(ImGuiCol_Button, on ? ImVec4(0.6f, 0.32f, 0.f, 1.f) : field);
+				ImGui::PushStyleColor(ImGuiCol_Text, on ? ImVec4(1.f, 1.f, 1.f, 1.f) : amber);
+				if (ImGui::Button(gl::kGroupNames[static_cast<int>(gl::kTabGroups[i])], ImVec2(tabW, 0.f))) graphicsTab = i;
+				ImGui::PopStyleColor(2);
+				if (ImGui::IsItemHovered()) help = "Left / Right arrow keys or the pad's LB / RB also switch tabs.";
+			}
+		}
 		const float colGap = 8.f * kx;
-		// Column plan (GuiRuntime/GraphicsPanelLayout.h). Shipped: main page column 0 Display, Quality; column 1 Effects, Performance.
-		// ADVANCED (every layout): column 0 Texture filtering, column 1 Shading.
-		const gl::Plan lp = gl::plan(lv, advancedPage, controlsPage, accessPage);
-		const float colW = (ImGui::GetContentRegionAvail().x - static_cast<float>(lp.columns - 1) * colGap) / static_cast<float>(lp.columns);
+		// Column plan (GuiRuntime/GraphicsPanelLayout.h): the main page is the active tab's single column; ADVANCED column 0 Texture filtering, column 1 Shading.
+		const gl::Plan lp = gl::plan(advancedPage, controlsPage, accessPage, graphicsTab);
+		const float colW = lp.tabs ? gl::kTabColW * kx : (ImGui::GetContentRegionAvail().x - static_cast<float>(lp.columns - 1) * colGap) / static_cast<float>(lp.columns);
 		const float labelW = colW * lm.labelFrac;
 		const float rowTop0 = ImGui::GetCursorPosY();
 		for (int col = 0; col < lp.columns; ++col)
@@ -851,10 +884,11 @@ void OptionsGraphics::drawPanel()
 			for (int gi = 0; gi < lp.cols[col].count; ++gi)
 			{
 				const gl::Group grp = lp.cols[col].groups[gi];
-				if (gl::rowsIn(grp, lv) == 0)
+				if (gl::rowsIn(grp) == 0)
 					continue;   // an empty section draws as nothing
-				ImGui::TextUnformatted(gl::kGroupNames[static_cast<int>(grp)]);
+				if (!lp.tabs)   // a tab is its group's title
 				{
+					ImGui::TextUnformatted(gl::kGroupNames[static_cast<int>(grp)]);
 					const ImVec2 a = ImGui::GetItemRectMin();
 					const float y = ImGui::GetItemRectMax().y + 0.5f * ky;
 					ImGui::GetWindowDrawList()->AddLine(ImVec2(a.x, y), ImVec2(a.x + colW, y), ImGui::GetColorU32(amberDim), 1.f);
@@ -978,13 +1012,13 @@ void OptionsGraphics::drawPanel()
 				for (int i = 0; i < gp::kRowCount; ++i)
 				{
 					const gp::Row& row = gp::kRows[i];
-					if (gl::rowGroup(row, lv) != grp)
+					if (gl::rowGroup(row) != grp)
 						continue;
 					if (std::string_view(row.key) == "UpdatedTrees" && !ModelOverrideRegistry::instance().hasTreeModels())
 						continue;   // no tree models installed: the option would change nothing
 					if (gp::rowUnavailable(row.key, menuStyleArtPresent(), openOpts.autosave))
 						continue;   // cannot work in this install: not offered, the saved value stays
-					beginRow(gl::shownLabel(row, lv), row.help);
+					beginRow(row.label, row.help);
 					// A changed row says when it takes effect (only while it differs from the value the screen opened with).
 					const char* const appliesText = gp::appliesTag(gp::rowApplies(row, gp::rowValue(row, openOpts, openToggles), gp::rowValue(row, opts, toggles)));
 					const bool showApplies = appliesText && gp::rowDiffers(row, opts, toggles, openOpts, openToggles);
@@ -1012,7 +1046,7 @@ void OptionsGraphics::drawPanel()
 						{
 							ImGui::EndDisabled();
 							ImGui::SameLine();
-							ImGui::TextColored(amberDim, "%s", gl::unsupportedNote(lv));
+							ImGui::TextColored(amberDim, "%s", gl::unsupportedNote());
 							if (ImGui::IsItemHovered() || ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) help = "Not supported by this graphics card.";
 						}
 					}
@@ -1260,6 +1294,7 @@ void OptionsGraphics::begin()
 	advancedPage = mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "options_advanced";   // front-end screenshot of the ADVANCED page
 	controlsPage = mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "options_controls";   // ... and of the CONTROLS page
 	accessPage = mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "options_accessibility";   // ... and of the ACCESSIBILITY page
+	graphicsTab = mc2::screen_settle::tabOfScreen(mc2::gate::str<"MC2_BOOT_TO_SCREEN">());   // options_tab1..3: capture a given tab
 	openGpuUuid = prefs.gpuUuid;
 	openMonitor = prefs.monitor;
 	padRebind = -1;
@@ -1307,12 +1342,13 @@ void OptionsGraphics::end()
 	if ( sel > -1 )
 	{
 		long actualSel = -1;
-        gosASSERT(numResolutionModes > sel);
+		gosASSERT( sel < numResolutionModes );
         // A size the player changes here is a deliberate pick: it carries the mark, so a chosen 800x600 stays and is not read as the old default.
         // Only a selection that moved off the entry the screen showed is a pick (a fresh install shows desktop size, a v0.4-beta file its 800x600):
         // accepting the screen as it opened writes no size, and choosing the listed 800x600 of a fresh install is a pick.
         prefs.selectResolution(sel, shownIndex, resolutionModes[sel].xRes, resolutionModes[sel].yRes);
-        prefs.bitDepth = resolutionModes[sel].bitDepth;
+        const auto& selectedResolution = resolutionModes[sel];
+        prefs.bitDepth = selectedResolution.bitDepth;
 
         /*
 		for ( int i = IDS_RESOLUTION0; i < IDS_RESOLUTION9 + 1; i++ )
@@ -1363,7 +1399,7 @@ void OptionsGraphics::end()
 	}
 
     resolutionModes.reset();
-    for(int i=0;i<numResolutionModes;++i) {
+    for (int i{}; i < numResolutionModes; ++i) {
         resolutionModesStr[i].reset();
         resolutionModesStr[i] = nullptr;
     }
@@ -1371,7 +1407,7 @@ void OptionsGraphics::end()
 
     resolutionModes = nullptr;
     resolutionModesStr = nullptr;
-    numResolutionModes = 0;
+    numResolutionModes = {};
 
 	// The Video card list index is no longer written into Rasterizer (the file keeps its old line); only Vulkan's one adapter exists.
 }
@@ -1393,13 +1429,12 @@ void OptionsGraphics::reset(const CPrefs& newPrefs)
 	toggles.zoomSpeed = newPrefs.zoomSpeedMult;
 	fullScreenSel = newPrefs.fullScreen;
 
-    // find index of mode
-    int index = -1;
+    int index{ -1 };
     const auto shown = mc2::earlycfg::effectivePick(newPrefs.resolutionX, newPrefs.resolutionY, newPrefs.resolutionPicked, desktopW, desktopH, newPrefs.fullScreen);
-    for(int i=0;i<numResolutionModes;++i) {
+    for (int i{}; i < numResolutionModes; ++i) {
         if( resolutionModes[i].xRes == shown.w && 
             resolutionModes[i].yRes == shown.h && 
-            resolutionModes[i].bitDepth == newPrefs.bitDepth) {
+            newPrefs.bitDepth == resolutionModes[i].bitDepth ) {
             index = i;
             break;
         }
@@ -1903,7 +1938,8 @@ void OptionsGamePlay::reset(const CPrefs& newPrefs)
 		getButton( i )->press( 0 );
 	}
 
-	getButton( MSG_GREEN + newPrefs.GameDifficulty )->press( true );
+	const long difficulty = std::clamp( newPrefs.GameDifficulty, 0L, 3L );
+	getButton( MSG_GREEN + difficulty )->press( true );
 
 	rects[36].setColor( newPrefs.baseColor );
 	rects[37].setColor( newPrefs.highlightColor );
@@ -2149,7 +2185,8 @@ void OptionsHotKeys::makeKeyString( long newKey, char* keysString )
 	cLoadString( IDS_ALT, alt, 31 );
 
 	long key = newKey;
-	const char* pKey = gos_DescribeKey( (key & 0x000fffff) << 8 );
+	const auto lowKeyBits = key & 1048575u;
+	const char* pKey = gos_DescribeKey(lowKeyBits << 8);
 
 	if ( ((key & SHIFT)) )
 	{

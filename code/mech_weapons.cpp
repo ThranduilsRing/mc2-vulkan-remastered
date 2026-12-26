@@ -319,7 +319,7 @@ long BattleMech::fireWeapon (GameObjectPtr target, float targetTime, long weapon
 					target->handleWeaponHit(&curShotInfo, MPlayer != nullptr);
 				else if (targetPoint) 
 				{
-					int cellRow, cellCol;
+					int cellRow = 0, cellCol = 0;
 					land->worldToCell(*targetPoint, cellRow, cellCol);
 					if (GameMap->getMine(cellRow, cellCol) == 1) 
 					{
@@ -400,7 +400,9 @@ long BattleMech::fireWeapon (GameObjectPtr target, float targetTime, long weapon
 			weaponFX = ObjectManager->createWeaponBolt(effectType);
 			if (!weaponFX)
 			{
-				if (targetPoint)
+				if (target)
+					target->handleWeaponHit(&shotInfo, MPlayer != nullptr);
+				else if (targetPoint)
 				{
 					int cellRow, cellCol;
 
@@ -520,7 +522,7 @@ long BattleMech::fireWeapon (GameObjectPtr target, float targetTime, long weapon
 					weaponFX = ObjectManager->createWeaponBolt(effectType);
 					if (!weaponFX)
 					{
-						int  cellRow, cellCol;
+						int cellRow{}, cellCol{};
 
 						land->worldToCell(positionOffset, cellRow, cellCol);
 						if (GameMap->getMine(cellRow, cellCol) == 1)
@@ -614,7 +616,7 @@ long BattleMech::fireWeapon (GameObjectPtr target, float targetTime, long weapon
 				weaponFX = ObjectManager->createWeaponBolt(effectType);
 				if (!weaponFX)
 				{
-					int  cellRow, cellCol;
+					int cellRow{}, cellCol{};
 
 					land->worldToCell(positionOffset, cellRow, cellCol);
 					if (GameMap->getMine(cellRow, cellCol) == 1)
@@ -706,7 +708,7 @@ long BattleMech::handleWeaponFire (long weaponIndex,
 				{
 					if (targetPoint) 
 					{
-						int cellRow, cellCol;
+						int cellRow = 0, cellCol = 0;
 						land->worldToCell(*targetPoint, cellRow, cellCol);
 						if (GameMap->getMine(cellRow, cellCol) == 1)
 						{
@@ -763,7 +765,7 @@ long BattleMech::handleWeaponFire (long weaponIndex,
 			{
 				if (targetPoint)
 				{
-					int  cellRow, cellCol;
+					int cellRow{}, cellCol{};
 					land->worldToCell(*targetPoint, cellRow, cellCol);
 					if (GameMap->getMine(cellRow, cellCol) == 1)
 					{
@@ -805,7 +807,7 @@ long BattleMech::handleWeaponFire (long weaponIndex,
 				{
 					if (targetPoint) 
 					{
-						int cellRow, cellCol;
+						int cellRow = 0, cellCol = 0;
 						land->worldToCell(*targetPoint, cellRow, cellCol);
 						if (GameMap->getMine(cellRow, cellCol) == 1) 
 						{
@@ -841,7 +843,7 @@ long BattleMech::handleWeaponFire (long weaponIndex,
 			{
 				if (targetPoint) 
 				{
-					int cellRow, cellCol;
+					int cellRow = 0, cellCol = 0;
 					land->worldToCell(*targetPoint, cellRow, cellCol);
 					if (GameMap->getMine(cellRow, cellCol) == 1) 
 					{

@@ -15,7 +15,7 @@ MPParameterScreen.cpp			: Implementation of the MPParameterScreen component.
 #include"prefs.h"
 #include"inifile.h"
 #include"userinput.h"
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 #include"assert.h"
 #include"multplyr.h"
 #include"mechbayscreen.h"
@@ -353,13 +353,13 @@ int	MPParameterScreen::handleMessage( unsigned long message, unsigned long who)
 			{
 
 				MC2Player* pInfo = MPlayer->getPlayerInfo( MPlayer->commanderID );
-				if ( pInfo->ready )
+				if ( pInfo && pInfo->ready )
 					pInfo->ready = 0;
 				if (!MPlayer->isHost())
 				{
 					MPlayer->sendPlayerUpdate( nullptr, 5, MPlayer->commanderID );
 				}
-	
+
 				status = UP;
 			}
 
@@ -595,7 +595,7 @@ void MPParameterScreen::setMission( mc2::czstring fileName, bool resetData )
 		gosASSERT( strlen( missionName ) < MAXLEN_MAP_NAME );
 
 		strcpy( MPlayer->missionSettings.map, fileName );
-		strcpy( MPlayer->missionSettings.name, missionName );
+		snprintf( MPlayer->missionSettings.name, sizeof(MPlayer->missionSettings.name), "%s", missionName );
 
 			
 		result = missionFile.readIdLong( "ResourcePoints", MPlayer->missionSettings.resourcePoints );

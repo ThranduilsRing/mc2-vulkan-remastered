@@ -141,9 +141,24 @@ inline void writeEvent(const char*, int, int, const char*) {}
 struct GameObject {
     unsigned long watchID = 0;
     ObjectClass cls = BUILDING;
+    long teamId = 0;
+    bool salvaged = false;
+    GameObject* group = nullptr;
     ObjectClass getObjectClass() { return cls; }
+    GameObject* getGroup() { return group; }
+    void remove(GameObject*) {}
+    void tradeRefresh() {}
+    void setTeamId(long, bool) {}
+    void setCommanderId(long) {}
 };
 using GameObjectPtr = GameObject*;
+using MoverPtr = GameObject*;
+struct BattleMech : GameObject { bool killed = false, lost = false; };
+inline constexpr int MOVERLIST_TRADE = 2;
+struct Team {
+    inline static Team* teams[8]{};
+    void addToRoster(MoverPtr) {}
+};
 struct GameObjectManager {
     std::vector<GameObject> store;   // every object: buildings, turrets, gates, terrain objects (trees among them)
     std::vector<GameObjectPtr> buildings, turrets, gates, terrainObjects, watchListStore;
@@ -153,6 +168,8 @@ struct GameObjectManager {
     long getMaxObjects() { return maxObjects; }
     void setWatchID(GameObjectPtr obj);
     long assignAllWatchIDs(bool assign = true);
+    void tradeMover(MoverPtr mover, long newTeamID, long newCommanderID);
+    void modifyMoverLists(MoverPtr, int) {}
     // 3 units (numbered at loading), 3 buildings, 1 turret, 1 gate, and among the terrain objects 2 trees and 1 prop.
     GameObjectManager() : store(11) {
         for (int i = 0; i < 3; ++i) store[i].cls = BATTLEMECH;
@@ -170,6 +187,7 @@ struct GameObjectManager {
     std::vector<unsigned long> ids() const { std::vector<unsigned long> v; for (const auto& o : store) v.push_back(o.watchID); return v; }
 };
 #include "objmgr_watch_assign.inc"
+#include "objmgr_trade.inc"
 }  // namespace watch_slice
 
 namespace {
@@ -194,6 +212,20 @@ TEST_CASE("objmgr_contract_harness/mouse_between_does_not_change_numbers_after_a
     e.assignAllWatchIDs();
     f.assignAllWatchIDs();
     CHECK((e.ids() != f.ids()));
+}
+
+TEST_CASE("objmgr_contract_harness/trade keeps the mover watch id and slot") {
+    using namespace watch_slice;
+    GameObjectManager mgr;
+    Team team;
+    Team::teams[0] = &team;
+    MoverPtr unit = &mgr.store[0];
+    unit->cls = GROUNDVEHICLE;
+    mgr.watchList[unit->watchID] = unit;
+    const unsigned long id = unit->watchID;
+    mgr.tradeMover(unit, 0, 1);
+    CHECK((unit->watchID == id));
+    CHECK((mgr.watchList[id] == unit));
 }
 
 // 242: every MC2_MP_WATCH_HOOK spec that could never act is refused (the hook then stops the match), so a proof cannot pass quietly.

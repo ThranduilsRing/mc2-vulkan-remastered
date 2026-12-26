@@ -96,7 +96,7 @@ void MechWarrior::noteJumpPathFailed (void) {
 	glm::vec3 goalLoc;
 	if (getMoveGoal(&goalLoc) == MOVEGOAL_NONE)
 		return;
-	int goalCellR, goalCellC;
+	int goalCellR = 0, goalCellC = 0;
 	land->worldToCell(goalLoc, goalCellR, goalCellC);
 	lastFailedJumpGoalCellR = goalCellR;
 	lastFailedJumpGoalCellC = goalCellC;
@@ -130,7 +130,7 @@ void MechWarrior::requestMovePath (long selectionIndex, unsigned long moveParams
 		if (const auto backoff = getJumpBackoff()) {
 			glm::vec3 goalLoc;
 			if (getMoveGoal(&goalLoc) != MOVEGOAL_NONE) {
-				int goalCellR, goalCellC;
+				int goalCellR = 0, goalCellC = 0;
 				land->worldToCell(goalLoc, goalCellR, goalCellC);
 				if (goalCellR == backoff->goalR && goalCellC == backoff->goalC)
 					return;

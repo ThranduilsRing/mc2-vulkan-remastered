@@ -747,7 +747,7 @@ void gosRenderer::flushHUDBatch()
                 : static_cast<uint32_t>(call.stateSnapshot[gos_State_Texture]);
             if (draw.textureHandle != 0 && draw.textureHandle != INVALID_TEXTURE_ID) {
                 if (gosTexture* tex = getTexture(draw.textureHandle)) {
-                    gosTextureInfo ti;
+                    gosTextureInfo ti{};
                     tex->getTextureInfo(&ti);
                     draw.textureWidth = static_cast<uint32_t>(ti.width_);
                     draw.textureHeight = static_cast<uint32_t>(ti.height_);

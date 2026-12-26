@@ -322,3 +322,21 @@ TEST_CASE("night moon shadow keeps only the named faint share of the day darknes
     CHECK(moonShadowFade(0.0f) == 0.0f);                          // day: the full shadow
     CHECK(moonShadowFade(0.5f, 0.2f) == doctest::Approx(0.4f));   // evening blends linearly
 }
+
+TEST_CASE("OWNERFB-24: street lamp props are recognized by name, nothing else") {
+    CHECK(mc2_stock_lamp::is_street_lamp("streetlight"));
+    CHECK(mc2_stock_lamp::is_street_lamp("StreetLight3"));
+    CHECK(mc2_stock_lamp::is_street_lamp("data/tgl/streetlight.ini"));
+    CHECK_FALSE(mc2_stock_lamp::is_street_lamp("runwaylight"));
+    CHECK_FALSE(mc2_stock_lamp::is_street_lamp("2civliving"));
+    CHECK_FALSE(mc2_stock_lamp::is_street_lamp("street"));
+}
+
+TEST_CASE("OWNERFB-24: the street lamp override applies to stock definitions only") {
+    CHECK(mc2_stock_lamp::street_lamp_override("streetlight", false));
+    CHECK(mc2_stock_lamp::street_lamp_override("streetlight3", false));
+    // A mod-owned streetlight (authored blue light, custom radius, zero intensity, or no light) stays as authored.
+    CHECK_FALSE(mc2_stock_lamp::street_lamp_override("streetlight", true));
+    CHECK_FALSE(mc2_stock_lamp::street_lamp_override("streetlight_blue", true));
+    CHECK_FALSE(mc2_stock_lamp::street_lamp_override("runwaylight", false));
+}

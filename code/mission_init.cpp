@@ -605,8 +605,10 @@ void Mission::initTeamsAndCommanders(MissionLoadType loadType, glm::vec3* dropZo
 					// Since dropZoneList is not NULL, we know this was not started
 					// from the command-line...
 					long origCommanderID = commanderID;
-					commanderID = commandersToLoad[origCommanderID][0];
-					teamID = commandersToLoad[origCommanderID][1];
+					if (origCommanderID >= 0 && origCommanderID < MAX_COMMANDERS) {
+						commanderID = commandersToLoad[origCommanderID][0];
+						teamID = commandersToLoad[origCommanderID][1];
+					}
 				}
 
 				// MC2_VERIFY reclassified from gosASSERT (slice MC2-VERIFY-LIVE-1):
@@ -889,7 +891,9 @@ void Mission::initPathfinding(MissionInitFrame& f) {
 		if (pakFile.getPacketSize() != 0)
 		{
 			MOVE_readData(&pakFile, 4);
-			if (GlobalMoveMap[0]->badLoad) {
+			if (!GameMap) {
+				mc2::content::error(mc2::content::Kind::MissionData, pakFile.getFilename(), "mission move map is cut short or of impossible size; replaced by a blank passable map");
+			} else if (GlobalMoveMap[0]->badLoad) {
 				PAUSE((" Mission.init: bad/old move data — skipping gate callback wiring; pathfinding degraded "));
 				GameMap->placeMoversCallback = PlaceMovers;
 			} else {

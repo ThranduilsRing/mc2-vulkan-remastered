@@ -647,7 +647,7 @@ struct Session::Impl {
     bool initialized = false;
     LinkSetup setup;
     Session::Timeouts timeouts;
-    std::chrono::steady_clock::time_point teardownDeadline{};
+    std::chrono::steady_clock::time_point teardownDeadline{}, visitorSince{};
     std::uint32_t closeCode = Session::closeLost, peerCloseCode = Session::closeLost;
     std::uint32_t version = protocolVersion, refusals = 0;
     std::string refusal;
@@ -774,6 +774,7 @@ void Session::Impl::service(std::unique_lock<std::mutex>& lock) {
                 continue;
             }
             s.peer = event.peer;
+            s.visitorSince = std::chrono::steady_clock::now();
             enet_peer_timeout(s.peer, 8, s.timeouts.minimum, s.timeouts.maximum);
             enet_peer_ping_interval(s.peer, (std::max)(1u, (std::min)(250u, s.timeouts.minimum / 2)));
             const auto packet = hello(s.identity, s.version);
@@ -847,6 +848,13 @@ void Session::Impl::service(std::unique_lock<std::mutex>& lock) {
             }
             s.fail("MP peer disconnected"); break;
         }
+    }
+    if (s.error.empty() && s.setup.hosting && s.peer && !s.peerIdentity && !s.transferStarted &&
+        std::chrono::steady_clock::now() - s.visitorSince > std::chrono::milliseconds(s.timeouts.join)) {
+        // A visitor that never said hello must not keep the host's only place; the host is told nothing.
+        enet_peer_timeout(s.peer, 8, 2000, 4000);
+        enet_peer_disconnect(s.peer, Session::closeLost);
+        s.peer = nullptr;
     }
     if (s.error.empty() && s.peer && s.transferStarted && !s.transferReady) {
         // Bound the queued bulk window; ENet handles retransmission and congestion control.
