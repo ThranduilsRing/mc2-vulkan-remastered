@@ -490,7 +490,7 @@ void WeaponBolt::splitSalvo(GameObjectPtr source, GameObjectPtr dest, long sourc
 			extra[i]->connect(source, at, &weaponShot, sourceHS, false);
 		} else if (where == mc2::combat::SalvoDest::Target) extra[i]->connect(source, dest, &weaponShot, sourceHS, targetHS, false,
 			targetHotSpot == mc2::pilot::kSightPoint ? targetPosition.get() : nullptr);
-		else extra[i]->connect(source, *targetPosition, &weaponShot, sourceHS, false);
+		else extra[i]->connect(source, *targetPosition, &weaponShot, sourceHS, false, targetHotSpot == mc2::pilot::kSightPoint);
 		// connect() copies the shot through WeaponShotInfo::init, whose 0.25 quantisation truncates a 1/20 share to 0.
 		extra[i]->weaponShot.damage = weaponShot.damage;
 		extra[i]->salvoId = salvoId;

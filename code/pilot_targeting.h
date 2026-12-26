@@ -54,7 +54,9 @@ inline bool followDue(long ticksSince, float movedMeters) { return ticksSince >=
 // at the locked target with the stock to-hit roll. Values this build does not know act as Off.
 inline constexpr int kAimAssistOff = 0, kAimAssistLock = 1, kAimAssistModes = 2;
 inline int clampAimAssist(int m) { return (m >= 0 && m < kAimAssistModes) ? m : kAimAssistOff; }
-inline bool aimFallsBackToLock(int mode, bool rayStruckUnit, bool haveLock) { return clampAimAssist(mode) == kAimAssistLock && !rayStruckUnit && haveLock; }
+inline bool aimFallsBackToLock(int mode, bool rayStruckUnit, bool haveLock, bool blocked = false) {
+	return clampAimAssist(mode) == kAimAssistLock && !rayStruckUnit && haveLock && !blocked;
+}
 inline const char* aimAssistTag(int mode) { return clampAimAssist(mode) == kAimAssistLock ? "FIRE: LOCK ASSIST" : "FIRE: MANUAL AIM"; }
 
 // A unit that still counts as a target or a map contact: a destroyed or disabled wreck is neither (stock tactical map rule, gametacmap.cpp extractBlips).
@@ -65,11 +67,6 @@ inline bool liveContact(bool destroyed, bool disabled, bool exists = true) { ret
 // handle can still be fired at; every pilot call on a fired-at target goes through here.
 template <class Pilot, class F>
 inline bool withTargetPilot(Pilot* pilot, F&& f) { if (!pilot) return false; f(*pilot); return true; }
-
-// Close combat: a ray that struck nothing still fires at the lock when the lock is this near (the camera sits behind the mech, so a target
-// beside or under it can fall outside the reticle ray). Owner 12-20: "it doesn't shoot at what I am actually aiming at".
-inline constexpr float kCloseLockMeters = 60.0f;
-inline bool closeLockFallback(bool rayStruckUnit, bool haveLock, float lockMeters) { return !rayStruckUnit && haveLock && lockMeters <= kCloseLockMeters; }
 
 // Where a lock-required missile (LRM family, Streak) goes. The pilot's own target lock (what the HUD shows as LOCK) wins: an indirect
 // arcing weapon flies to it whatever the reticle ray hit on the way (rocks, props). Else the reticle-dwell lock; else no shot.

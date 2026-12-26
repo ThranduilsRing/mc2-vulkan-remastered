@@ -1319,7 +1319,12 @@ void simTickBegin() {
 				g.mlock.locked ? "dwell" : (!ls.targetExists ? "destroyed" : (!ls.heldValid ? "undetected-or-out-of-range" : "reticle-left")));
 		}
 		Aim shot = aim;
-		if (!shot.target && (aimFallsBackToLock(g.assistMode, false, g.lockTarget != nullptr) || closeLockFallback(false, g.lockTarget != nullptr, g.lockMeters))) { shot.target = g.lockTarget; shot.meters = g.lockMeters; shot.lockOnly = true; shot.valid = true; }
+		// Even at point-blank range, a manual miss stays on the sight.
+		if (aimFallsBackToLock(g.assistMode, shot.target != nullptr, g.lockTarget != nullptr, shot.structureBlock)) {
+			shot.target = g.lockTarget;
+			shot.meters = g.lockMeters;
+			shot.lockOnly = true;
+		}
 		if (shot.valid) fireHeld(g.mech, shot);
 		g.prevFire = g.cur.held.fireGroups;
 	}
