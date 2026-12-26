@@ -355,7 +355,9 @@ void ObjectiveDlg::SaveDialogValues() {
 	}
 	m_ModifiedObjective.ResetStatusFlagID(mc2::str::from_c(m_ResetStatusFlagIDEdit.GetBuffer(0)));
 
-	long base, highlight1, highlight2;
+	long base = m_ModifiedObjective.BaseColor();
+	long highlight1 = m_ModifiedObjective.HighlightColor();
+	long highlight2 = m_ModifiedObjective.HighlightColor2();
 
 	CWnd* pWnd = GetDlgItem( IDC_BASE2 );
 	if ( pWnd )
@@ -366,9 +368,11 @@ void ObjectiveDlg::SaveDialogValues() {
 		if ( tmpStr.GetLength() )
 		{
 			tmpStr.Replace( "0x", "" );
-			sscanf( tmpStr, "%x", &base );
-			base |= 0xff000000;
-			m_ModifiedObjective.BaseColor( base );
+			if ( 1 == sscanf( tmpStr, "%x", &base ) )
+			{
+				base |= 0xff000000;
+				m_ModifiedObjective.BaseColor( base );
+			}
 		}
 		
 	}
@@ -382,9 +386,11 @@ void ObjectiveDlg::SaveDialogValues() {
 		if ( tmpStr.GetLength() )
 		{
 			tmpStr.Replace( "0x", "" );
-			sscanf( tmpStr, "%x", &highlight1 );
-			highlight1 |= 0xff000000;
-			m_ModifiedObjective.HighlightColor( highlight1 );
+			if ( 1 == sscanf( tmpStr, "%x", &highlight1 ) )
+			{
+				highlight1 |= 0xff000000;
+				m_ModifiedObjective.HighlightColor( highlight1 );
+			}
 		}
 		
 	}
@@ -398,9 +404,11 @@ void ObjectiveDlg::SaveDialogValues() {
 		if ( tmpStr.GetLength() )
 		{
 			tmpStr.Replace( "0x", "" );
-			sscanf( tmpStr, "%x", &highlight2 );
-			highlight2 |= 0xff000000;
-			m_ModifiedObjective.HighlightColor2( highlight2 );
+			if ( 1 == sscanf( tmpStr, "%x", &highlight2 ) )
+			{
+				highlight2 |= 0xff000000;
+				m_ModifiedObjective.HighlightColor2( highlight2 );
+			}
 		}
 		
 	}
