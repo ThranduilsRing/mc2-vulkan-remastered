@@ -593,10 +593,14 @@ void Mission::initTeamsAndCommanders(MissionLoadType loadType, glm::vec3* dropZo
 				char commanderID = -1;
 				result = missionFile->readIdChar("CommanderId", commanderID);
 				if (result != NO_ERR) {
-					long cID;
+					long cID = 0;
 					result = missionFile->readIdLong("CommanderId", cID);
 					// MC2_VERIFY reclassified from gosASSERT (slice MC2-VERIFY-LIVE-1)
 					MC2_VERIFY(result == NO_ERR, "Mission::init: [%s] missing CommanderId", partName);
+					if (!MC2_VERIFY(cID >= 0 && cID < MAX_COMMANDERS,
+							"Mission::init: [%s] CommanderId %ld outside [0, MAX_COMMANDERS) -- bounding",
+							partName, cID))
+						cID = (cID < 0) ? 0 : MAX_COMMANDERS - 1;
 					commanderID = static_cast<char>(cID);
 				}
 
@@ -617,14 +621,14 @@ void Mission::initTeamsAndCommanders(MissionLoadType loadType, glm::vec3* dropZo
 				// static Team::teams[MAX_TEAMS]/Commander::commanders[
 				// MAX_COMMANDERS] init-loop WRITES below (adversarial A5, the
 				// SP-reachable landmine). Verify at the read site + bound.
-				if (!MC2_VERIFY(static_cast<long>(teamID) < MAX_TEAMS,
-						"Mission::init: [%s] TeamId %d exceeds MAX_TEAMS-1 (%d) -- bounding",
-						partName, static_cast<int>(teamID), MAX_TEAMS - 1))
-					teamID = MAX_TEAMS - 1;
-				if (!MC2_VERIFY(static_cast<long>(commanderID) < MAX_COMMANDERS,
-						"Mission::init: [%s] CommanderId %d exceeds MAX_COMMANDERS-1 (%d) -- bounding",
-						partName, static_cast<int>(commanderID), MAX_COMMANDERS - 1))
-					commanderID = MAX_COMMANDERS - 1;
+				if (!MC2_VERIFY(static_cast<long>(teamID) >= 0 && static_cast<long>(teamID) < MAX_TEAMS,
+						"Mission::init: [%s] TeamId %d outside [0, MAX_TEAMS) -- bounding",
+						partName, static_cast<int>(teamID)))
+					teamID = (teamID < 0) ? 0 : MAX_TEAMS - 1;
+				if (!MC2_VERIFY(static_cast<long>(commanderID) >= 0 && static_cast<long>(commanderID) < MAX_COMMANDERS,
+						"Mission::init: [%s] CommanderId %d outside [0, MAX_COMMANDERS) -- bounding",
+						partName, static_cast<int>(commanderID)))
+					commanderID = (commanderID < 0) ? 0 : MAX_COMMANDERS - 1;
 
 				mission_commander_team::notePartTeam(f.commanderPartTeam, commanderID, teamID);
 				maxCommanderID = std::max<long>(maxCommanderID, commanderID);
