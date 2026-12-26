@@ -315,12 +315,12 @@ private:
 		}
 	}
 
-	void activate( const std::string& action, Rect r )
+	void activate( std::string_view action, Rect r )
 	{
 		if ( !action.starts_with( "mend:" ) ) return act( action );
 		if ( selected_.mech && r.w > 0 && PlayerFrontEnd::activeModId() == "mc1_campaign" )
 		{
-			pull_ = { action.substr( 5 ), 0, r, true };
+			pull_ = { std::string( action.substr( 5 ) ), 0, r, true };
 			arrow_ = {};
 			if ( focus_ ) releaseBar( true );
 		}
@@ -394,12 +394,12 @@ private:
 	}
 
 	// Keep the track of the actual row under the pointer, including its scroll offset.
-	void clickThumb( const Item& it, const std::string& key, long dx, long dy )
+	void clickThumb( const Item& it, std::string key, long dx, long dy )
 	{
 		const Rect track = at( it.x + dx, it.y + dy, it.w, it.h );
 		const Rect t = thumb( it, track, key );
 		if ( t.h <= 0 ) return;
-		if ( t.has( mouseX_, mouseY_ ) ) { pull_ = { key, mouseY_ - t.y, track }; arrow_ = {}; }
+		if ( t.has( mouseX_, mouseY_ ) ) { pull_ = { std::move( key ), mouseY_ - t.y, track }; arrow_ = {}; }
 		else scroll_[key] += mouseY_ < t.y ? -seen_[key] : seen_[key];
 	}
 
@@ -886,7 +886,7 @@ private:
 	}
 
 	// Keep MC1's own menu on screen. Restrict in-place loads to the mounted campaign layers.
-	void companyMenu( std::string_view action, const std::string& name )
+	void companyMenu( std::string_view action, std::string name )
 	{
 		auto* ld = LogisticsData::instance;
 		if ( action == "new" || action == "quit" )
@@ -1003,7 +1003,7 @@ private:
 			if ( arg == "save" ) name = mc2::saveFileName( name );
 			if ( arg == "save" && vars_["ask"] != "over" && !savedAs( name ).empty() ) { vars_["ask"] = "over"; return; }
 			vars_["ask"].clear();
-			if ( mc1 ) return companyMenu( arg, name );
+			if ( mc1 ) return companyMenu( arg, std::move( name ) );
 			g_menu = { std::string( arg ), std::move( name ) };
 			status = MAINMENU;
 		}
