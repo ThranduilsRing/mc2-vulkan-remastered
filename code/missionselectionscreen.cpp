@@ -428,16 +428,6 @@ void MissionSelectionScreen::begin()
 			operationScreen.buttons[i].setID( MSG_FIRST_MISSION + i );
 			operationScreen.buttons[i].setPressFX( LOG_SELECT );
 			bool selectable = LogisticsData::instance->getMissionAvailable( missionNames[i] );
-			const std::string purchaseFile = LogisticsData::instance->getMissionPurchaseFile( missionNames[i] );
-			if ( selectable && !purchaseFile.empty() )
-			{
-				FitIniFile purchase;
-				if ( NO_ERR != purchase.open( purchaseFile.c_str() ) )
-				{
-					MC2_LOG(Io, Error, "campaign: mission {} names purchase file {} which cannot be opened; the mission is refused", missionNames[i], purchaseFile);
-					selectable = false;
-				}
-			}
 			if ( !selectable )
 				operationScreen.buttons[i].disable( true );
 			else

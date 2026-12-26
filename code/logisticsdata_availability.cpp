@@ -98,9 +98,18 @@ long LogisticsData::updateAvailability()
 	FitIniFile file;
 	if ( NO_ERR != file.open( purchaseFileName.c_str() ) )
 	{
-		const std::string error = std::format( "Couldn't open {}", purchaseFileName );
-		PAUSE(("%s", error.c_str()));
-		return NO_PURCHASE_FILE;
+		MC2_LOG(Io, Error, "campaign: purchase file {} cannot be opened; playing with an empty shop", purchaseFileName);
+		for ( auto& component : components )
+			component.setAvailable( 0 );
+		for ( auto& variant : variants )
+		{
+			variant->setAvailable( 0 );
+			variant->named = false;
+		}
+		bNewMechs = false;
+		bNewPilots = 0;
+		if (auto* observation = objectiveObservation()) { observation->Finish(); }
+		return 0;
 	}
 
 	// Master-list additions can arrive after component initialization.

@@ -140,7 +140,7 @@ TEST_CASE("campaign accessors with no groups answer empty") {
     CHECK_FALSE(info.setNextMission("m0101").has_value());
 }
 
-TEST_CASE("campaign mission: a missing named purchase file refuses selection before anything changes") {
+TEST_CASE("campaign mission: a missing named purchase file is chosen and plays with an empty shop") {
     std::string oldMissionPath = missionPath;
     missionPath[0] = 0;
     writePak("lmi_nobuy");
@@ -150,15 +150,15 @@ TEST_CASE("campaign mission: a missing named purchase file refuses selection bef
                            "[Group0Mission0]\r\nst FileName = \"lmi_nobuy\"\r\nst PurchaseFile = \"lmi_missing\"\r\nl Pad = 0\r\n";
     REQUIRE(initFrom(info, "lmi_guard_nobuy", campaign));
     CHECK(info.getMissionPurchaseFile("lmi_nobuy") == "lmi_missing.fit");
-    CHECK_FALSE(info.setNextMission("lmi_nobuy").has_value());
-    CHECK(info.currentMission == -1);
+    CHECK(info.setNextMission("lmi_nobuy").has_value());
+    CHECK(info.currentMission == 0);
     CHECK(info.CBills == 500);
     std::remove("lmi_nobuy.fit");
     std::remove("lmi_nobuy.pak");
     std::snprintf(missionPath, 80, "%s", oldMissionPath.c_str());
 }
 
-TEST_CASE("campaign load: a saved mission with a missing purchase file falls back to the next open mission") {
+TEST_CASE("campaign load: a saved mission with a missing purchase file stays the chosen mission") {
     std::string oldMissionPath = missionPath;
     missionPath[0] = 0;
     for (const auto& [stem, pay] : {std::pair<const char*, const char*>{"lmi_bad", "350000"}, {"lmi_good", "100000"}}) {
@@ -174,8 +174,8 @@ TEST_CASE("campaign load: a saved mission with a missing purchase file falls bac
     REQUIRE(save.open("lmi_load_save.fit") == NO_ERR);
     LogisticsMissionInfo info;
     CHECK(info.load(save).has_value());
-    CHECK(info.getCurrentMission() == "lmi_good");
-    CHECK(info.getCBills() == 150000);   // 400000 saved, minus the refused mission's 350000, plus the chosen one's 100000
+    CHECK(info.getCurrentMission() == "lmi_bad");
+    CHECK(info.getCBills() == 400000);   // 400000 saved, the mission stays chosen and its 350000 stipend is not paid twice
     save.close();
     for (const char* f : {"lmi_bad.fit", "lmi_good.fit", "lmi_bad.pak", "lmi_good.pak", "lmi_load_camp.fit", "lmi_load_save.fit"})
         std::remove(f);

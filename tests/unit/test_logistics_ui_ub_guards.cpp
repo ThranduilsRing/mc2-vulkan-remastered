@@ -225,7 +225,7 @@ TEST_CASE("1341 a missing operation page clears old details, shows the file and 
     CHECK(src.find("next->disable( false )") != std::string::npos);
 }
 
-TEST_CASE("1341 a missing purchase file is refused in selection with its name and its marker is put back") {
+TEST_CASE("1341 a missing purchase file does not disable the mission; another refusal shows its name and puts the marker back") {
     const auto src = readSource("code/missionselectionscreen.cpp");
     const auto fn = slice(src, "bool MissionSelectionScreen::setMission(", "static std::string formatMissionBlurb");
     REQUIRE_FALSE(fn.empty());
@@ -235,8 +235,12 @@ TEST_CASE("1341 a missing purchase file is refused in selection with its name an
     CHECK(fn.find("getMissionPurchaseFile( missionName )") != std::string::npos);
     CHECK(fn.find("current_mission_blurb") != std::string::npos);
     const auto begin = slice(src, "void MissionSelectionScreen::begin()", "void MissionSelectionScreen::end()");
-    CHECK(begin.find("getMissionPurchaseFile") != std::string::npos);
+    CHECK(begin.find("getMissionPurchaseFile") == std::string::npos);
     CHECK(begin.find("Too many missions in this group") != std::string::npos);
+    const auto prog = slice(readSource("code/logisticsmissioninfo_progress.cpp"), "std::expected<void, long> LogisticsMissionInfo::setNextMission(", "std::expected<void, long> LogisticsMissionInfo::setMissionAnyStage(");
+    REQUIRE_FALSE(prog.empty());
+    CHECK(prog.find("playing with an empty shop") != std::string::npos);
+    CHECK(prog.find("return std::unexpected(NO_PURCHASE_FILE)") == std::string::npos);
 }
 
 TEST_CASE("1341 getCurrentMissions refuses seven visible missions and hidden ones do not count") {
