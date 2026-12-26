@@ -766,6 +766,12 @@ void Mech3DAppearance::setPaintScheme (void)
 	if (!mechShape)
 		return;
 
+	// An imported mech ships its own full-colour albedo with AO / normal maps (resetPaintScheme loads them just
+	// before this call). Its dark blue texels are not team-paint masks: the classifier below would repaint them
+	// (the dark blue patch under the Mad Cat's cockpit glass). Stock and community mechs have neither map.
+	if (aoValid || normalValid)
+		return;
+
 	DWORD gosHandle = mc2::textures::sourceId(mechShape->GetTextureHandle(0));
 
 	if (gosHandle && gosHandle != 0xffffffff)
