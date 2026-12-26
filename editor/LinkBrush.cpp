@@ -223,7 +223,7 @@ bool LinkBrush::LinkAction::undo( )
 
 			if ( pBuilding )
 			{
-				BuildingLink* pLink = EditorObjectMgr::instance()->getLinkWithBuilding( pBuilding );
+				BuildingLink* pLink = EditorObjectMgr::instance()->getLinkWithParent( pBuilding );
 
 				if ( pLink )
 				{
