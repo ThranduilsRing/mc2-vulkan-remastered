@@ -94,6 +94,8 @@ add_executable(mc2_tests
     test_net_lockstep.cpp
     ${MC2_WORKTREE_ROOT}/code/net/lockstep.cpp
     ${MC2_WORKTREE_ROOT}/code/net/runtime.cpp
+    test_net_lobby_client.cpp
+    ${MC2_WORKTREE_ROOT}/code/net/lobby_client.cpp
     test_fog_policy.cpp
     test_water_reactive.cpp
     test_shore_surf.cpp  # compiles shaders/vulkan/include/shore_surf.slang: no envelope jumps where one wave ends and the next begins
@@ -626,6 +628,10 @@ target_include_directories(mc2_tests PRIVATE
 )
 
 target_link_libraries(mc2_tests PRIVATE ZLIB::ZLIB)
+if(NOT WIN32)
+    find_package(CURL REQUIRED)
+    target_link_libraries(mc2_tests PRIVATE CURL::libcurl)   # test_net_lobby_client
+endif()
 if(WIN32)
     target_link_libraries(mc2_tests PRIVATE ole32 windowscodecs)
 else()
@@ -641,7 +647,7 @@ target_sources(mc2_tests PRIVATE ${MC2_WORKTREE_ROOT}/Platform/DataPath.cpp ${MC
     ${MC2_WORKTREE_ROOT}/Platform/LegacyFile.cpp)
 if(WIN32)
     target_sources(mc2_tests PRIVATE ${MC2_WORKTREE_ROOT}/Platform/win32/System.cpp ${MC2_WORKTREE_ROOT}/Platform/win32/Dialog.cpp ${MC2_WORKTREE_ROOT}/Platform/win32/ImportJobTest.cpp ${MC2_WORKTREE_ROOT}/Platform/win32/Network.cpp)
-    target_link_libraries(mc2_tests PRIVATE winmm psapi shell32 ws2_32)
+    target_link_libraries(mc2_tests PRIVATE winmm psapi shell32 ws2_32 winhttp)
 else()
     target_sources(mc2_tests PRIVATE ${MC2_WORKTREE_ROOT}/Platform/posix/System.cpp ${MC2_WORKTREE_ROOT}/Platform/posix/Dialog.cpp ${MC2_WORKTREE_ROOT}/Platform/posix/Network.cpp)
 endif()
