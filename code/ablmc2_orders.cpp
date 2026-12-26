@@ -307,7 +307,10 @@ void execOrderAttackObject (void) {
 		else {
 			if (objectId > 0)
 				object = ObjectManager->findByPartId(objectId);
-			result = CurWarrior->orderAttackObject(false, std::to_underlying(ORDER_ORIGIN_COMMANDER), object, attackType, attackMethod, attackRange, -1, -1, params);
+			if (CurWarrior)
+				result = CurWarrior->orderAttackObject(false, std::to_underlying(ORDER_ORIGIN_COMMANDER), object, attackType, attackMethod, attackRange, -1, -1, params);
+			else
+				result = TACORDER_FAILURE;
 		}
 	}
 
@@ -331,12 +334,17 @@ void execOrderAttackContact (void) {
 	long pursue = ABLi_popInteger();
 
 	long result = 1;
-	if (!ABLi_getSkipOrder()) {
+	const bool paramsInDomain = enum_in_domain(AttackType{}, attackType) && enum_in_domain(AttackMethod{}, attackMethod) &&
+		enum_in_domain(FireRangeType{}, attackRange);
+	if (!paramsInDomain) {
+		result = TACORDER_FAILURE;
+	}
+	else if (!ABLi_getSkipOrder()) {
 		unsigned long params = TACORDER_PARAM_NONE;
 		if (pursue)
 			params |= TACORDER_PARAM_PURSUE;
-		result = -2;
-		if (CurContact)
+		result = TACORDER_FAILURE;
+		if (CurContact && CurWarrior)
 			result = CurWarrior->orderAttackObject(false, ORDER_ORIGIN_COMMANDER, CurContact, attackType, attackMethod, attackRange, -1, -1, params);
 	}
 
