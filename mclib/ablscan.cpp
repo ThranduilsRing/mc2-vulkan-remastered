@@ -784,6 +784,7 @@ void getNumber (void) {
 		curLiteral.type = LIT_REAL;
 		*tokenp = curChar;
 		tokenp++;
+		getChar();
 
 		//-------------------
 		// Any exponent sign?
