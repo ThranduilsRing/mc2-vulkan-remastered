@@ -5,7 +5,6 @@
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
-#include <curl/curl.h>
 #include <mutex>
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -23,6 +22,7 @@
 #include <netdb.h>
 #include <sys/socket.h>
 #endif
+#include <curl/curl.h>
 
 namespace mc2::net {
 using json = nlohmann::json;
