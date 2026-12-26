@@ -197,7 +197,7 @@ void Mission::initPartsLoad(MissionLoadType loadType, long dropZoneID, glm::vec3
 				if (randomAlternative[squadIndex] > 0)
 					partId = alternatives[randomAlternative[squadIndex] - 1];
 				if (partId == -1)
-					continue;
+					partId = i;
 				Assert(partId > 0, partId, " Mission.init: Bad Alternate ");
 
 				//MUST save off ORIGINAL Pilot.  WE don't load the alternate pilots!!!!!
