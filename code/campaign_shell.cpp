@@ -79,6 +79,7 @@ struct Row
 	LogisticsVariant* variant = nullptr;
 	LogisticsMech* mech = nullptr;
 	LogisticsPilot* pilot = nullptr;
+	long offer = -1;
 };
 
 void addPilot( Row& r, LogisticsPilot* p )
@@ -710,6 +711,17 @@ private:
 					}
 			}
 		}
+		else if ( source == "partshop" && ld->partsByWeight() )
+		{
+			for ( const auto& [id, o] : ld->extra.offers )
+			{
+				auto part = ld->getComponent( o.component );
+				if ( o.count <= 0 || !part ) continue;
+				auto& r = out.emplace_back();
+				r.offer = id;
+				r.value = { { "part", part->get().getName() }, { "count", std::to_string( o.count ) }, { "cost", std::to_string( o.price ) } };
+			}
+		}
 		else if ( source == "parts" )
 		{
 			int count = 0;
@@ -908,6 +920,11 @@ private:
 		{
 			if ( ld->setMechToModify( selected_.mech ) ) go( "loadout" );
 		}
+		else if ( verb == "buypart" && selected_.offer >= 0 )
+		{
+			note_ = ld->buyPart( selected_.offer );
+			selected_ = {};
+		}
 		else if ( verb == "buy" && selected_.variant && !selected_.mech )
 		{
 			if ( !ld->purchaseMech( selected_.variant ) ) note_ = "You cannot pay for this unit.";
@@ -1000,6 +1017,7 @@ private:
 
 	bool same( const Row& a ) const
 	{
+		if ( a.offer >= 0 ) return a.offer == selected_.offer;
 		if ( a.mech || selected_.mech ) return a.mech == selected_.mech;
 		if ( a.variant || selected_.variant ) return a.variant == selected_.variant;
 		if ( a.pilot || selected_.pilot ) return a.pilot == selected_.pilot;

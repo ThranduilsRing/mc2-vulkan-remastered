@@ -92,6 +92,24 @@ bool LogisticsData::inStock( const LogisticsVariant* v ) const
 void LogisticsData::addStock()
 {
 	if ( !missionInfo->linear().stock ) return;
+	// Separate cursor lets a pre-shop save catch up without replenishing units.
+	if ( partsByWeight() )
+		for ( ; extra.offerStages <= missionInfo->stage(); ++extra.offerStages )
+			for ( const auto& name : missionInfo->purchaseFilesOf( extra.offerStages ) )
+			{
+				FitIniFile list;
+				if ( list.open( name.c_str() ) != NO_ERR || list.seekBlock( "LooseParts" ) != NO_ERR ) continue;
+				for ( int i = 0; i < 64; ++i )
+				{
+					long id, component, count, price;
+					if ( list.readIdLong( std::format( "Source{}", i ).c_str(), id ) != NO_ERR ) break;
+					if ( list.readIdLong( std::format( "Component{}", i ).c_str(), component ) != NO_ERR ||
+					     list.readIdLong( std::format( "Count{}", i ).c_str(), count ) != NO_ERR ||
+					     list.readIdLong( std::format( "Price{}", i ).c_str(), price ) != NO_ERR || price < 0 ) continue;
+					auto& o = extra.offers[id];
+					o = { component, o.count + std::clamp( count, 0L, 999L ), price };
+				}
+			}
 	for ( ; extra.stockStages <= missionInfo->stage(); ++extra.stockStages )
 		for ( const std::string& name : missionInfo->purchaseFilesOf( extra.stockStages ) )
 		{
@@ -181,6 +199,20 @@ void LogisticsData::giveStartParts()
 		if ( part == components.end() ) MC2_LOG(Core, Warn, "campaign start parts: no part called {}", std::string( name ));
 		else extra.parts[part->getName()] += std::clamp( count, 0L, 999L );
 	}
+}
+
+std::string LogisticsData::buyPart( long id )
+{
+	auto it = extra.offers.find( id );
+	if ( !partsByWeight() || it == extra.offers.end() || it->second.count <= 0 ) return "Sold out.";
+	auto& o = it->second;
+	auto part = getComponent( o.component );
+	if ( !part ) return "Equipment unavailable.";
+	if ( o.price < 0 || getCBills() < o.price ) return "Insufficient funds.";
+	missionInfo->decrementCBills( o.price );
+	--o.count;
+	++extra.parts[part->get().getName()];
+	return {};
 }
 
 std::string LogisticsData::movePart( LogisticsMech* from, LogisticsMech* to, std::string_view part )
