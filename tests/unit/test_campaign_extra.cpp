@@ -155,3 +155,25 @@ TEST_CASE( "campaign extra: the part store comes back, an old block has none, an
 	CHECK( odd.bad >= 1 );
 	for ( const auto& [name, count] : odd.parts ) CHECK( count == 0 );   // a damaged line never gives a part
 }
+
+TEST_CASE( "package lab: buying, fitting duplicates, refusing an overdraw and selling survive a save" )
+{
+	State s;
+	s.offers[140] = { 140, 2, 500 };
+	s.offerStages = 1;
+	auto& count = s.offers.at( 140 ).count;
+	REQUIRE( exchangeWeapon( s.parts["140"], count, true ) );
+	REQUIRE( transferLoadout( s.parts, { 140, 145 }, { 140, 140 } ) );
+	CHECK_FALSE( transferLoadout( s.parts, { 140, 140 }, { 145, 145 } ) );
+	auto back = read( write( s ) );
+	CHECK( back.bad == 0 );
+	CHECK( back.offerStages == 1 );
+	CHECK( back.parts.at( "145" ) == 1 );
+	CHECK_FALSE( back.parts.contains( "140" ) );
+	CHECK( back.offers.at( 140 ).count == 1 );
+	REQUIRE( exchangeWeapon( back.parts["145"], count, false ) );
+	CHECK_FALSE( exchangeWeapon( back.parts["145"], count, false ) );
+	CHECK( count == 2 );
+	CHECK_FALSE( exchangeWeapon( count, back.parts["145"] = 9999, false ) );
+	CHECK( count == 2 );
+}

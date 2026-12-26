@@ -80,6 +80,28 @@ struct MechRow { long entry = 0; std::string variant; Damage damage; };   // ent
 
 struct Offer { long component = 0, count = 0, price = 0; };
 
+// Stable ordinals in a package lab avoid collisions between equally named parts.
+// Only apply a complete exchange. Both columns have to fit the save format.
+inline bool exchangeWeapon( long& store, long& market, bool buy )
+{
+	auto& from = buy ? market : store;
+	auto& to = buy ? store : market;
+	if ( from <= 0 || to >= 9999 ) return false;
+	--from;
+	++to;
+	return true;
+}
+using Store = std::map<std::string, long, std::less<>>;
+inline bool transferLoadout( Store& store, const std::vector<int>& before, const std::vector<int>& after )
+{
+	auto copy = store;
+	for ( int id : before ) ++copy[std::to_string( id )];
+	for ( int id : after ) --copy[std::to_string( id )];
+	for ( const auto& [key, n] : copy ) if ( n < 0 || n > 9999 ) return false;
+	store.swap( copy );
+	return true;
+}
+
 struct State
 {
 	long version = blockVersion;

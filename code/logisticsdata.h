@@ -264,6 +264,8 @@ public:
 	bool				partsByWeight() const;
 	void				giveStartParts();	// once: a new campaign and an older save get the campaign's StartParts
 	std::string buyPart( long id );
+	std::string tradeWeapon( int id, bool buy );
+	std::string saveRefit( LogisticsMech* unit, LogisticsVariant& draft );
 	std::string			movePart( LogisticsMech* from, LogisticsMech* to, std::string_view part );
 	const LogisticsMissionInfo&	campaignInfo() const { return *missionInfo; }
 	std::expected<void, int> purchaseMech( LogisticsVariant* pVar );
