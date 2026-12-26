@@ -543,7 +543,7 @@ void MechWarrior::copyToData (MechWarriorData &data)
 	data.photoIndex = photoIndex;
 	
 	data.rank = rank;
-    MemCpy(data.skills,skills);
+	memcpy(data.skills, skills, sizeof(skills));
 	data.professionalism = professionalism;
 	data.professionalismModifier = professionalismModifier;
 	data.decorum = decorum;
@@ -562,33 +562,33 @@ void MechWarrior::copyToData (MechWarriorData &data)
 	data.teamId = teamId;
 	data.vehicleWID = vehicleWID;
 	
-	MemCpy2(data.numSkillUses,numSkillUses);
-	MemCpy2(data.numSkillSuccesses,numSkillSuccesses);
-	MemCpy2(data.numMechKills,numMechKills);
-	MemCpy2(data.numPhysicalAttacks,numPhysicalAttacks);
-	MemCpy(data.skillRank,skillRank);
-	MemCpy(data.skillPoints,skillPoints);
-	MemCpy(data.originalSkills,originalSkills);
-	MemCpy(data.startingSkills,startingSkills);
-	MemCpy(data.specialtySkills,specialtySkills);
-	MemCpy(data.killed,killed);
+	memcpy(data.numSkillUses, numSkillUses, sizeof(numSkillUses));
+	memcpy(data.numSkillSuccesses, numSkillSuccesses, sizeof(numSkillSuccesses));
+	memcpy(data.numMechKills, numMechKills, sizeof(numMechKills));
+	memcpy(data.numPhysicalAttacks, numPhysicalAttacks, sizeof(numPhysicalAttacks));
+	memcpy(data.skillRank, skillRank, sizeof(skillRank));
+	memcpy(data.skillPoints, skillPoints, sizeof(skillPoints));
+	memcpy(data.originalSkills, originalSkills, sizeof(originalSkills));
+	memcpy(data.startingSkills, startingSkills, sizeof(startingSkills));
+	memcpy(data.specialtySkills, specialtySkills, sizeof(specialtySkills));
+	memcpy(data.killed, killed, sizeof(killed));
 	data.numKilled = numKilled;
 	
 	data.descID = descID;
 	data.nameIndex = nameIndex;
 	
 	data.timeOfLastOrders = timeOfLastOrders;
-	MemCpy(data.attackers,attackers);
+	memcpy(data.attackers, attackers, sizeof(attackers));
 	data.numAttackers = numAttackers;
 	data.attackRadius = attackRadius;
 	
-	MemCpy(data.memory,memory);
-    MemCpy2(data.debugStrings,debugStrings);
+	memcpy(data.memory, memory, sizeof(memory));
+	memcpy(data.debugStrings, debugStrings, sizeof(debugStrings));
 	
 	data.brainUpdate = brainUpdate;
 	data.combatUpdate = combatUpdate;
 	data.movementUpdate = movementUpdate;
-	MemCpy(data.weaponsStatus,weaponsStatus);
+	memcpy(data.weaponsStatus, weaponsStatus, sizeof(weaponsStatus));
 	data.weaponsStatusResult = weaponsStatusResult;
 	
 	data.useGoalPlan = useGoalPlan;
@@ -599,12 +599,12 @@ void MechWarrior::copyToData (MechWarriorData &data)
 	data.lastGoalPathSize = lastGoalPathSize <= MAX_SAVED_GLOBAL_PATH ? lastGoalPathSize : 0;
 	std::copy_n(lastGoalPath, MAX_SAVED_GLOBAL_PATH, data.lastGoalPath);
 	
-	MemCpy(data.newTacOrderReceived,newTacOrderReceived);
-	MemCpy(data.tacOrder,tacOrder);
+	memcpy(data.newTacOrderReceived, newTacOrderReceived, sizeof(newTacOrderReceived));
+	memcpy(data.tacOrder, tacOrder, sizeof(tacOrder));
 	copySavedTacticalOrder(data.lastTacOrder, lastTacOrder);
 	copySavedTacticalOrder(data.curTacOrder, curTacOrder);
-	MemCpy(data.alarm,alarm);
-	MemCpy(data.alarmHistory,alarmHistory);	// used by brain update in ABL
+	memcpy(data.alarm, alarm, sizeof(alarm));
+	memcpy(data.alarmHistory, alarmHistory, sizeof(alarmHistory));
 	data.alarmPriority = alarmPriority;
 	data.curPlayerOrderFromQueue = curPlayerOrderFromQueue;
 	data.tacOrderQueueLocked = tacOrderQueueLocked;
@@ -613,8 +613,8 @@ void MechWarrior::copyToData (MechWarriorData &data)
 	data.numTacOrdersQueued = numTacOrdersQueued;	
 
 	//Pilots which are not used may not have this assigned.
-	if (tacOrderQueue) {
-		MemCpy(data.tacOrderQueue,tacOrderQueue);
+	if (tacOrderQueue != nullptr) {
+		memcpy(data.tacOrderQueue, tacOrderQueue, sizeof(data.tacOrderQueue));
 		// The marker is a heap object of this process; copyFromData rebuilds it from the move mode, so the file carries null.
 		for (auto& queued : data.tacOrderQueue)
 			queued.marker = nullptr;
@@ -670,7 +670,7 @@ void MechWarrior::copyFromData (MechWarriorData &data, bool wideTargets)
 	{ const std::string stem = unit_icons::pilotKeyFromName( name ); setPortraitKey( stem ); }   // a save carries the name only
 	
 	rank = data.rank;
-	MemCpy(skills,data.skills);
+	memcpy(skills, data.skills, sizeof(skills));
 
 	professionalism = data.professionalism;
 	professionalismModifier = data.professionalismModifier;
@@ -690,33 +690,33 @@ void MechWarrior::copyFromData (MechWarriorData &data, bool wideTargets)
 	teamId = data.teamId;
 	vehicleWID = data.vehicleWID;
 	
-	MemCpy2(numSkillUses,data.numSkillUses);
-	MemCpy2(numSkillSuccesses,data.numSkillSuccesses);
-	MemCpy2(numMechKills,data.numMechKills);
-	MemCpy2(numPhysicalAttacks,data.numPhysicalAttacks);
-	MemCpy(skillRank,data.skillRank);
-	MemCpy(skillPoints,data.skillPoints);
-	MemCpy(originalSkills,data.originalSkills);
-	MemCpy(startingSkills,data.startingSkills);
-	MemCpy(specialtySkills,data.specialtySkills);
-	MemCpy(killed,data.killed);
+	memcpy(numSkillUses, data.numSkillUses, sizeof(numSkillUses));
+	memcpy(numSkillSuccesses, data.numSkillSuccesses, sizeof(numSkillSuccesses));
+	memcpy(numMechKills, data.numMechKills, sizeof(numMechKills));
+	memcpy(numPhysicalAttacks, data.numPhysicalAttacks, sizeof(numPhysicalAttacks));
+	memcpy(skillRank, data.skillRank, sizeof(skillRank));
+	memcpy(skillPoints, data.skillPoints, sizeof(skillPoints));
+	memcpy(originalSkills, data.originalSkills, sizeof(originalSkills));
+	memcpy(startingSkills, data.startingSkills, sizeof(startingSkills));
+	memcpy(specialtySkills, data.specialtySkills, sizeof(specialtySkills));
+	memcpy(killed, data.killed, sizeof(killed));
 	numKilled = data.numKilled;
 	
 	descID = data.descID;
 	nameIndex = data.nameIndex;
 	
 	timeOfLastOrders = data.timeOfLastOrders;
-	MemCpy(attackers,data.attackers);
+	memcpy(attackers, data.attackers, sizeof(attackers));
 	numAttackers = data.numAttackers;
 	attackRadius = data.attackRadius;
 	
-	MemCpy(memory,data.memory);
-	MemCpy2(debugStrings,data.debugStrings);
+	memcpy(memory, data.memory, sizeof(memory));
+	memcpy(debugStrings, data.debugStrings, sizeof(debugStrings));
 	
 	brainUpdate = data.brainUpdate;
 	combatUpdate = data.combatUpdate;
 	movementUpdate = data.movementUpdate;
-	MemCpy(weaponsStatus,data.weaponsStatus);
+	memcpy(weaponsStatus, data.weaponsStatus, sizeof(weaponsStatus));
 	weaponsStatusResult = data.weaponsStatusResult;
 	
 	useGoalPlan = data.useGoalPlan;
@@ -727,19 +727,19 @@ void MechWarrior::copyFromData (MechWarriorData &data, bool wideTargets)
 	lastGoalPathSize = data.lastGoalPathSize;
 	std::copy_n(data.lastGoalPath, MAX_SAVED_GLOBAL_PATH, lastGoalPath);
 	
-	MemCpy(newTacOrderReceived, data.newTacOrderReceived);
-	MemCpy(tacOrder, data.tacOrder);
+	memcpy(newTacOrderReceived, data.newTacOrderReceived, sizeof(newTacOrderReceived));
+	memcpy(tacOrder, data.tacOrder, sizeof(tacOrder));
 	copySavedTacticalOrder(lastTacOrder, data.lastTacOrder);
 	copySavedTacticalOrder(curTacOrder, data.curTacOrder);
-	MemCpy(alarm,data.alarm);
-	MemCpy(alarmHistory,data.alarmHistory);	// used by brain update in ABL
+	memcpy(alarm, data.alarm, sizeof(alarm));
+	memcpy(alarmHistory, data.alarmHistory, sizeof(alarmHistory));
 	alarmPriority = data.alarmPriority;
 	curPlayerOrderFromQueue = data.curPlayerOrderFromQueue;
 	tacOrderQueueLocked = data.tacOrderQueueLocked;
 	tacOrderQueueExecuting = data.tacOrderQueueExecuting;
 	tacOrderQueueLooping = data.tacOrderQueueLooping;
 	numTacOrdersQueued = data.numTacOrdersQueued;
-	MemCpy(tacOrderQueue,data.tacOrderQueue);
+	memcpy(tacOrderQueue, data.tacOrderQueue, sizeof(data.tacOrderQueue));
 	tacOrderQueueIndex = data.tacOrderQueueIndex;
 	queueTargets = {};
 	if (!wideTargets)
@@ -879,7 +879,7 @@ long MechWarrior::Save (PacketFilePtr file, long packetNum)
 	MC2_SAVE_STRUCT(StaticMechWarriorData, staticData);
 	staticData.numWarriors 					= saveCount;
 	staticData.numWarriorsInCombat			= numWarriorsInCombat;
-	MemCpy(staticData.brainsEnabled,brainsEnabled);
+	memcpy(staticData.brainsEnabled, brainsEnabled, sizeof(brainsEnabled));
 	staticData.minSkill						= minSkill;
 	staticData.maxSkill						= maxSkill;
 	staticData.increaseCap					= increaseCap;
@@ -1000,7 +1000,7 @@ long MechWarrior::Load (PacketFilePtr file, long packetNum, bool staticValues, b
 	numWarriors 			= staticData.numWarriors;
 	numWarriorsInCombat		= staticData.numWarriorsInCombat;
 
-	MemCpy(brainsEnabled,staticData.brainsEnabled);
+	memcpy(brainsEnabled, staticData.brainsEnabled, sizeof(brainsEnabled));
 
 	minSkill				= staticData.minSkill;
 	maxSkill				= staticData.maxSkill;
@@ -1035,7 +1035,7 @@ bool MechWarrior::warriorInUse (char *warriorName)
 {
 	for (long i=0; i < numWarriors;i++)
 	{
-		if (S_stricmp(MechWarrior::warriorList[i]->name,warriorName) == 0)
+		if (S_stricmp(warriorList[i]->name, warriorName) == 0)
 			return true;
 	}
 

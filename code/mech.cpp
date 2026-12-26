@@ -521,13 +521,11 @@ void BattleMech::pilotingCheck (unsigned long situation, float modifier) {
 	}
 
 	// Leg actuator(s) destroyed?
-	//sebi: to not read uninitialized memory
-	if(actuator[ACTUATOR_LHIP] < MAX_MOVER_INVENTORY_ITEMS)
+	if (MAX_MOVER_INVENTORY_ITEMS > actuator[ACTUATOR_LHIP])	// Unused actuator slots may hold out-of-range indices.
 		if (inventory[actuator[ACTUATOR_LHIP]].health == 0)
 			pilotRoll += 10.0;
 
-	//sebi: ORIG BUG FIX to not read uninitialized memory (ApplicatioVerifier)
-	if(actuator[ACTUATOR_RHIP] < MAX_MOVER_INVENTORY_ITEMS)
+	if (MAX_MOVER_INVENTORY_ITEMS > actuator[ACTUATOR_RHIP])
 		if (inventory[actuator[ACTUATOR_RHIP]].health == 0)
 			pilotRoll += 10.0;
 	
@@ -1078,7 +1076,7 @@ void BattleMech::CopyTo (MechData *data)
 																													 
 	memcpy(data->rotateValues,rotateValues, sizeof(float) * 6);
 																													 
-	memcpy(data->ItemLocationToInvLocation,ItemLocationToInvLocation, sizeof(int32_t) * MAX_MOVER_INVENTORY_ITEMS);  
+	memcpy(data->ItemLocationToInvLocation, ItemLocationToInvLocation, sizeof(ItemLocationToInvLocation));
 																													 
 	data->damageAfterDisabled                                   = damageAfterDisabled;                                 
 																													 
@@ -1153,7 +1151,7 @@ void BattleMech::Load (MechData *data)
 																													 
 	memcpy(rotateValues,data->rotateValues, sizeof(float) * 6);
 																													 
-	memcpy(ItemLocationToInvLocation,data->ItemLocationToInvLocation, sizeof(int32_t) * MAX_MOVER_INVENTORY_ITEMS);  
+	memcpy(ItemLocationToInvLocation, data->ItemLocationToInvLocation, sizeof(ItemLocationToInvLocation));
 																													 
 	damageAfterDisabled                                   = data->damageAfterDisabled;                                 
 																												 

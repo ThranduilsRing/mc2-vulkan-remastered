@@ -93,7 +93,7 @@ long getMoversWithinRadius (MoverPtr* moverList, glm::vec3 center, float radius,
 
 void calcAttackPlan (long numAttackers, GameObjectPtr* attackers, long numDefenders, GameObjectPtr* defenders) {
 
-	if ((numDefenders <= 0) || (numAttackers <= 0))
+	if (numDefenders <= 0 || numAttackers <= 0)
 		return;
 
 	// This assumes the attackers and defenders lists are already sorted
@@ -124,7 +124,7 @@ void calcAttackPlan (long numAttackers, GameObjectPtr* attackers, long numDefend
 		target[a] = defenders[toughest];
 	}
 
-	for (int i = 0; i < numAttackers; i++)
+	for (long i = 0; i < numAttackers; ++i)
 		attackers[i]->getPilot()->triggerAlarm(PILOT_ALARM_ATTACK_ORDER, target[i]->getWatchID());
 }
 
@@ -140,7 +140,7 @@ GameObjectPtr calcBestTarget (MoverPtr attacker, long numAttackers, MoverPtr* at
 	long attackTotal[MAX_MOVERS];
 	GameObjectPtr target[MAX_MOVERS];
     int i=0;
-	for (; i < numDefenders; i++) {
+	for (; i < numDefenders; ++i) {
 		attackTotal[i] = 0;
 		attackRatio[i] = 0.0;
 		target[i] = nullptr;
@@ -148,11 +148,9 @@ GameObjectPtr calcBestTarget (MoverPtr attacker, long numAttackers, MoverPtr* at
 
 	for (long a = 0; a < numAttackers; a++) {
 		GameObjectPtr target = attackers[a]->getPilot()->getCurrentTarget();
-		for (int d = 0; d < numDefenders; d++)
+		for (long d = 0; d < numDefenders; ++d)
 			if (defenders[d] == target) {
-				// sebi: ORIG BUG FIX found with help of VisualStudio Analysis
-				// how could game work with this broken? this influences gameplay greatly, no?
-				attackTotal[d] += attackers[a]->getThreatRating();
+				const long attackerThreat = attackers[a]->getThreatRating(); attackTotal[d] += attackerThreat;
 				break;
 			}
 	}
@@ -163,7 +161,7 @@ GameObjectPtr calcBestTarget (MoverPtr attacker, long numAttackers, MoverPtr* at
 
 	long bestTarget = numDefenders - 1;
 	if (numDefenders > 1)
-		for (int d = (numDefenders - 2); d > -1; d--) {
+		for (long d = (numDefenders - 2); d > -1; d--) {
 			if (attackRatio[d] < attackRatio[bestTarget])
 				bestTarget = d;
 			else if (attackRatio[d] == attackRatio[bestTarget]) {

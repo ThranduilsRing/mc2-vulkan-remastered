@@ -928,7 +928,7 @@ void Carnage::CopyTo (CarnageData *data)
 //---------------------------------------------------------------------------
 void Carnage::Load (CarnageData *data, GameObjectWatchID savedAttacker)
 {
-	GameObject::Load(data); 
+	GameObject::Load(static_cast<GameObjectData*>(data));
 	hitAttackerWID = savedAttacker;
 	lightSourceRadius = 0.0f; // old save records have no presentation geometry
 
@@ -946,7 +946,7 @@ void Carnage::Load (CarnageData *data, GameObjectWatchID savedAttacker)
 
 void Carnage::createPresentationEffect()
 {
-		if (S_stricmp(weaponEffects->GetEffectName(effectId),"NONE") != 0)
+	if (S_stricmp(weaponEffects->GetEffectName(effectId), "NONE"))
 		{
 			//--------------------------------------------------------------
 			// We need to create the GOSFX we need for this explosion here.

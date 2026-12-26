@@ -90,21 +90,21 @@ void execGetObjects (void) {
 				}
 			}
 			listSize = ObjectManager->getNumBuildings();
-			for (int i = 0; i < listSize; i++) {
+			for (long i = 0; i < listSize; i++) {
 				BuildingPtr building = ObjectManager->getBuilding(i);
 				if (building) {
 					append(building->getPartId());
 				}
 			}
 			listSize = ObjectManager->getNumTurrets();
-			for (int i = 0; i < listSize; i++) {
+			for (long i = 0; i < listSize; i++) {
 				TurretPtr turret = ObjectManager->getTurret(i);
 				if (turret) {
 					append(turret->getPartId());
 				}
 			}
 			listSize = ObjectManager->getNumGates();
-			for (int i = 0; i < listSize; i++) {
+			for (long i = 0; i < listSize; i++) {
 				GatePtr gate = ObjectManager->getGate(i);
 				if (gate) {
 					append(gate->getPartId());

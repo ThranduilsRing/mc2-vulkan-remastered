@@ -707,7 +707,7 @@ void WeaponBolt::CopyTo (WeaponBoltData *data)
 			clock.ticks, std::bit_cast<std::uint64_t>(clock.frac), retireDeadline.armed, retireDeadline.attempted));
 	}
 
-	GameObject::CopyTo(data);
+	GameObject::CopyTo(static_cast<GameObjectData*>(data));
 }
 
 //---------------------------------------------------------------------------
@@ -716,7 +716,7 @@ void WeaponBolt::Load (WeaponBoltData *data, GameObjectWatchID savedAimedTarget)
 	// All supported save versions use the same reserved handle slots. Ignore
 	// legacy nonzero values; init resolved this bolt type's textures for this run.
 	salvoId = 0; salvoPlace = salvoSize = 0;
-	GameObject::Load(data); 
+	GameObject::Load(static_cast<GameObjectData*>(data));
 	aimedTargetWID = savedAimedTarget;
 
 	ownerWID = data->ownerWID;

@@ -367,7 +367,7 @@ GameObjectPtr MechWarrior::calcTurretThreats (float threatRange, long minThreat)
 	static thread_local std::vector<long> turretControlThreat;
 	turretControlThreat.assign(ObjectManager->getNumTurretControls(), 0);
 	unsigned long vehicleWID = getVehicle()->getWatchID();
-	for (int i = 0; i < ObjectManager->getNumTurrets(); i++) {
+	for (long i = 0; i < ObjectManager->getNumTurrets(); i++) {
 		Turret* turret = ObjectManager->getTurret(i);
 		if (turret->parent && !turret->isDisabled() && (turret->targetWID == vehicleWID)) {
 			if (auto* control = dynamic_cast<Building*>(ObjectManager->getByWatchID(turret->parent)))

@@ -349,7 +349,7 @@ long BattleMech::initFromChassis(DWORD variantNum, std::string_view chassis)
 		}
 	}
 
-	for (int curItem = 0;curItem < MAX_MOVER_INVENTORY_ITEMS;curItem++)
+	for (long curItem = 0;curItem < MAX_MOVER_INVENTORY_ITEMS;curItem++)
 	{
 		if (!mc2::mech_load::inventorySlotAvailable(realItemNum))
 			break;	// inventory full: this pass writes inventory[realItemNum] before the row is known valid
@@ -439,7 +439,7 @@ long BattleMech::initFromChassis(DWORD variantNum, std::string_view chassis)
 		}
 	}
 
-	for (int curItem = 0;curItem < MAX_MOVER_INVENTORY_ITEMS;curItem++)
+	for (long curItem = 0;curItem < MAX_MOVER_INVENTORY_ITEMS;curItem++)
 	{
 		if (!mc2::mech_load::inventorySlotAvailable(realItemNum))
 			break;	// inventory full: this pass writes inventory[realItemNum] before the row is known valid
