@@ -25,7 +25,7 @@ void TargetPriorityList::destroy (void) {
 	size = 0;
 }
 
-int32_t TargetPriorityList::insert (int32_t index, TargetPriorityPtr priority) {
+auto TargetPriorityList::insert(int32_t index, TargetPriorityPtr priority) -> int32_t {
 
 	if (size == MAX_TARGET_PRIORITIES)
 		return(1);
@@ -44,7 +44,7 @@ int32_t TargetPriorityList::insert (int32_t index, TargetPriorityPtr priority) {
 	return(0);
 }
 
-void TargetPriorityList::remove (int32_t index) {
+auto TargetPriorityList::remove(int32_t index) -> void {
 
 	if ((index > -1) && (index < size)) {
 		if (index < (size - 1)) {
@@ -54,7 +54,7 @@ void TargetPriorityList::remove (int32_t index) {
 	}
 };
 
-int32_t TargetPriorityList::calcAction (MechWarriorPtr pilot, GameObjectPtr target) {
+auto TargetPriorityList::calcAction(MechWarriorPtr pilot, GameObjectPtr target) -> int32_t {
 
 	if (target->isMover()) {
 		if (!pilot->getTeam() || pilot->getTeam()->isEnemy(target->getTeam())) {

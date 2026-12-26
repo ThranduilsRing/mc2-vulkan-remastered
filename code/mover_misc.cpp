@@ -127,7 +127,7 @@ void Mover::initOptimalCells (long numIncrements) {
 }
 
 
-void GetBlockedDoorCells (int moveLevel, int door, char* openCells) {
+auto GetBlockedDoorCells(int moveLevel, int door, char* openCells) -> void {
 
 	Assert((door > -1) && (door < GlobalMoveMap[moveLevel]->numDoors), 0, " FUDGE 1");
 	Assert((GlobalMoveMap[moveLevel]->doors[door].direction[0] == 1) || (GlobalMoveMap[moveLevel]->doors[door].direction[0] == 2), 0, " FUDGE 2");
@@ -146,7 +146,7 @@ void GetBlockedDoorCells (int moveLevel, int door, char* openCells) {
 		for (long i = 0; i < numMovers; i++) {
 			MoverPtr mover = ObjectManager->getMover(i);
 			if ((mover->getWatchID() != PathFindMap[SECTOR_PATHMAP]->moverWID) && (mover->getWatchID() != RamObjectWID) && !mover->isDisabled()) {
-				int cellPos[2];
+				int cellPos[2]{};
 				mover->getCellPosition (cellPos[0], cellPos[1]);
 				long worldCellRow = cellPos[0];
 				long worldCellCol = cellPos[1];
@@ -170,7 +170,7 @@ void GetBlockedDoorCells (int moveLevel, int door, char* openCells) {
 		for (long i = 0; i < numMovers; i++) {
 			MoverPtr mover = ObjectManager->getMover(i);
 			if ((mover->getObjectClass() != ELEMENTAL) && (mover->getWatchID() != PathFindMap[SECTOR_PATHMAP]->moverWID) && (mover->getWatchID() != RamObjectWID) && !mover->isDisabled()) {
-				int cellPos[2];
+				int cellPos[2]{};
 				mover->getCellPosition (cellPos[0], cellPos[1]);
 				long worldCellRow = cellPos[0];
 				long worldCellCol = cellPos[1];
@@ -191,7 +191,7 @@ void PlaceMovers (void) {
 	for (long i = 0; i < numMovers; i++) {
 		MoverPtr mover = static_cast<MoverPtr>(ObjectManager->getMover(i));
 		if (mover->getUseMe()) {
-			int cellRow, cellCol;
+			int cellRow = 0, cellCol = 0;
 			mover->getCellPosition(cellRow, cellCol);
 			if (!GameMap->getPreserved(cellRow, cellCol))
 				GameMap->setPreserved(cellRow, cellCol, true);
@@ -209,7 +209,7 @@ void PlaceStationaryMovers (MoveMap* map) {
 	for (long i = 0; i < numMovers; i++) {
 		MoverPtr mover = ObjectManager->getMover(i);
 		if ((mover->getObjectClass() != ELEMENTAL) && (mover->getWatchID() != map->moverWID) && (mover->getWatchID() != RamObjectWID) && !mover->isDisabled()) {
-			int cellRow, cellCol;
+			int cellRow = 0, cellCol = 0;
 			mover->getCellPosition(cellRow, cellCol);
 			if ((cellRow >= 0) && (cellRow < map->height) && (cellCol >= 0) && (cellCol < map->width)) {
 	
