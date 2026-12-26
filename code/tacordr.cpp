@@ -458,9 +458,10 @@ long TacticalOrder::pack (MoverGroupPtr group, MoverPtr point) {
 	const auto method = tacorder_wire::encode_method(std::to_underlying(attackParams.method), attackParams.alpha);
 	if (method < 0 || (attackParams.alpha && code != TACTICAL_ORDER_ATTACK_OBJECT &&
 		code != TACTICAL_ORDER_ATTACK_POINT)) return EINVAL;
+	GameObjectPtr curTarget = ObjectManager->getByWatchID(targetWID);
 	data[0] = tacorder_wire::pack_word0(attackParams.aimLocation, method,
 		std::to_underlying(attackParams.type), static_cast<uint32_t>(groupFlags), unitOrder, std::to_underlying(origin),
-		tacorder_wire::encode_code(std::to_underlying(code), targetWID != 0));
+		tacorder_wire::encode_order_code(std::to_underlying(code), curTarget != nullptr));
 
 	//---------------------
 	// Second data DWORD...
@@ -469,8 +470,6 @@ long TacticalOrder::pack (MoverGroupPtr group, MoverPtr point) {
 	bool saveTarget = false;
 	long targetType = 0;
 	bool saveLocation = false;
-
-	GameObjectPtr curTarget = ObjectManager->getByWatchID(targetWID);
 	switch (code) {
 		case TACTICAL_ORDER_MOVETO_POINT:
 		case TACTICAL_ORDER_JUMPTO_POINT:
@@ -496,7 +495,7 @@ long TacticalOrder::pack (MoverGroupPtr group, MoverPtr point) {
 		case TACTICAL_ORDER_GETFIXED:
 			if (!curTarget) {
 				saveTarget = false;
-				saveLocation = true;
+				saveLocation = false;
 				break;
 			}
 			saveTarget = true;

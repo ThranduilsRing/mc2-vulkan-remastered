@@ -51,6 +51,25 @@ constexpr DecodedCode decode_code(uint32_t word0) {
 	return {raw, false};
 }
 
+constexpr bool isObjectTargetOrder(int32_t code) {
+	switch (code) {
+	case 3:
+	case 5:
+	case 16:
+	case 21:
+	case 22:
+	case 23:
+	case 26:
+		return true;
+	default:
+		return false;
+	}
+}
+
+constexpr int32_t encode_order_code(int32_t code, bool hasTarget) {
+	return isObjectTargetOrder(code) && !hasTarget ? 0 : encode_code(code, hasTarget);
+}
+
 constexpr uint32_t pack_word0(int32_t aimLocation, int32_t method, int32_t type, uint32_t groupFlags, bool unitOrder,
                               int32_t origin, int32_t wireCode) {
 	uint32_t w = static_cast<uint32_t>(aimLocation + 2);
