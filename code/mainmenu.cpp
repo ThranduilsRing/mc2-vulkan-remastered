@@ -349,17 +349,19 @@ void drawInternetPart(int selectedMission, float scale) {
     auto& page = internetPage;
     ImGui::Separator();
     ImGui::TextUnformatted("Internet games");
+    const auto consent = [&] {
+        page.consented = true;
+        page.service = mc2::net::makeLobbyService();
+        page.match.emplace(*page.service, mc2::net::internetNat());
+    };
+    if (!page.consented && internetProofNames()) consent();   // a scripted proof run has no one to click Continue
     if (!page.consented) {
         if (!page.asking) {
             if (ImGui::Button("Play over the internet ...")) page.asking = true;
             return;
         }
         ImGui::TextWrapped("The other player can see your internet address.");
-        if (ImGui::Button("Continue")) {
-            page.consented = true;
-            page.service = mc2::net::makeLobbyService();
-            page.match.emplace(*page.service, mc2::net::internetNat());
-        }
+        if (ImGui::Button("Continue")) consent();
         ImGui::SameLine();
         if (ImGui::Button("Back")) page.asking = false;
         return;
