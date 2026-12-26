@@ -118,6 +118,11 @@ long TG_TypeShape::ParseASEFile (BYTE *aseBuffer, mc2::czstring fileName)
 		return (-1);
 	}
 
+	const auto validVertexIndex = [&](long index) -> long
+	{
+		return (index >= 0 && index < static_cast<long>(numTypeVertices)) ? index : 0;
+	};
+
 	typeVertexStore.resize(numTypeVertices);
 	listOfTypeVertices = typeVertexStore.data();
 
@@ -191,19 +196,19 @@ long TG_TypeShape::ParseASEFile (BYTE *aseBuffer, mc2::czstring fileName)
 		gosASSERT(faceData != nullptr);
 			
 		GetNumberData(faceData,numberData);
-		listOfTypeTriangles[i].Vertices[0] = atol(numberData);
+		listOfTypeTriangles[i].Vertices[0] = static_cast<DWORD>(validVertexIndex(atol(numberData)));
 
 		faceData = strstr(faceData,"B:");
 		gosASSERT(faceData != nullptr);
 
 		GetNumberData(faceData,numberData);
-		listOfTypeTriangles[i].Vertices[1] = atol(numberData);
+		listOfTypeTriangles[i].Vertices[1] = static_cast<DWORD>(validVertexIndex(atol(numberData)));
 
 		faceData = strstr(faceData,"C:");
 		gosASSERT(faceData != nullptr);
 	
 		GetNumberData(faceData,numberData);
-		listOfTypeTriangles[i].Vertices[2] = atol(numberData);
+		listOfTypeTriangles[i].Vertices[2] = static_cast<DWORD>(validVertexIndex(atol(numberData)));
 
 		if ((numTextures/2) == 1)		//We don't need the MATLID, its always 0.  Now divBytwo to load shadow texture as well.
 			listOfTypeTriangles[i].localTextureHandle = 0;
