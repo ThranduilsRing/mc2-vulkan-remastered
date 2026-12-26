@@ -227,7 +227,7 @@ int MissionInterfaceManager::teleport() {
 		}
 		MoverGroup::calcMoveGoals(wPos, numMovers, moveGoals);
 		numMovers = 0;
-		for (int i = 0; i < pTeam->getRosterSize(); i++) {
+		for (long i = 0; i < pTeam->getRosterSize(); i++) {
 			Mover* mover = static_cast<Mover*>(pTeam->getMover( i ));
 			if (mover->isSelected() && commanderIsHome(mover->getCommander()) )
 				(static_cast<MoverPtr>(mover))->setTeleportPosition(moveGoals[numMovers++]);

@@ -181,7 +181,7 @@ inline long MoveMap::markGoals (glm::vec3 finalGoal) {
 	// local. Fully (re)initialized [0..length) each call before use, so this is
 	// behavior-identical single-threaded and removes a per-solve shared static.
 	char doorCellState[1024];
-	for (int j = 0; j < GlobalMoveMap[moveLevel]->doors[door].length; j++)
+	for (long j = 0; j < GlobalMoveMap[moveLevel]->doors[door].length; j++)
 		doorCellState[j] = 1;
 
 	if (blockedDoorCallback)
@@ -194,12 +194,12 @@ inline long MoveMap::markGoals (glm::vec3 finalGoal) {
 	finalGoalR -= ULr;
 	finalGoalC -= ULc;
 
-	int doorLength = GlobalMoveMap[moveLevel]->doors[door].length;
+	long doorLength = GlobalMoveMap[moveLevel]->doors[door].length;
 
-	int numGoalCells = 0;
+	long numGoalCells = 0;
 	if ((doorDirection == 0) || (doorDirection == 2)) {
-		int cellR = goalR;
-		int cellC = goalC - (doorLength / 2);
+		long cellR = goalR;
+		long cellC = goalC - (doorLength / 2);
 		bool nextToGoal = false;
 		if (doorSide == 0) {
 			if (finalGoalR == (cellR + 1))
@@ -293,7 +293,7 @@ inline long MoveMap::markEscapeGoals (glm::vec3 finalGoal) {
 
 	int finalGoalR, finalGoalC;
 	land->worldToCell(finalGoal, finalGoalR, finalGoalC);
-	int finalGoalArea = GlobalMoveMap[moveLevel]->calcArea(finalGoalR, finalGoalC);
+	long finalGoalArea = GlobalMoveMap[moveLevel]->calcArea(finalGoalR, finalGoalC);
 
 	// For each tile, mark its cells as valid goals if:
 	//		1) the tile's areaId == the areaId of the finalGoal
@@ -305,11 +305,11 @@ inline long MoveMap::markEscapeGoals (glm::vec3 finalGoal) {
 	int cachedArea[kAreaCache];
 	bool cachedValid[kAreaCache];
 	int numCached = 0;
-	int cellIndex = 0;
-	for (int row = 0; row < height; row++)
-		for (int col = 0; col < width; col++) {
+	long cellIndex = 0;
+	for (long row = 0; row < height; row++)
+		for (long col = 0; col < width; col++) {
 			if (GameMap->inBounds(ULr + row, ULc + col)) {
-				int curArea = GlobalMoveMap[moveLevel]->calcArea(ULr + row, ULc + col);
+				long curArea = GlobalMoveMap[moveLevel]->calcArea(ULr + row, ULc + col);
 				bool validGoal;
 				int slot = 0;
 				while ((slot < numCached) && (cachedArea[slot] != curArea))
@@ -318,7 +318,7 @@ inline long MoveMap::markEscapeGoals (glm::vec3 finalGoal) {
 					validGoal = cachedValid[slot];
 				else {
 					int confidence;
-					int numLRSteps = GlobalMoveMap[moveLevel]->getPathCost(curArea, finalGoalArea, false, confidence, true);
+					long numLRSteps = GlobalMoveMap[moveLevel]->getPathCost(curArea, finalGoalArea, false, confidence, true);
 					validGoal = (numLRSteps > 0);
 					if (numCached < kAreaCache) {
 						cachedArea[numCached] = curArea;
