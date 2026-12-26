@@ -127,19 +127,13 @@ inline V& operator/=(V& a, const V& b) {
     return a;
 }
 
-template <FloatVector V>
-inline V& operator*=(V& a, float s) {
-    constexpr int n = static_cast<int>(sizeof(V) / sizeof(float));
-    for (int i = 0; i < n; ++i) a[i] *= s;
-    return a;
-}
+inline vec2& operator*=(vec2& a, float s) { a.x *= s; a.y *= s; return a; }
+inline vec3& operator*=(vec3& a, float s) { a.x *= s; a.y *= s; a.z *= s; return a; }
+inline vec4& operator*=(vec4& a, float s) { a.x *= s; a.y *= s; a.z *= s; a.w *= s; return a; }
 
-template <FloatVector V>
-inline V& operator/=(V& a, float s) {
-    constexpr int n = static_cast<int>(sizeof(V) / sizeof(float));
-    for (int i = 0; i < n; ++i) a[i] /= s;
-    return a;
-}
+inline vec2& operator/=(vec2& a, float s) { a.x /= s; a.y /= s; return a; }
+inline vec3& operator/=(vec3& a, float s) { a.x /= s; a.y /= s; a.z /= s; return a; }
+inline vec4& operator/=(vec4& a, float s) { a.x /= s; a.y /= s; a.z /= s; a.w /= s; return a; }
 
 template <FloatVector V>
 inline V operator+(const V& a, const V& b) {
@@ -169,40 +163,25 @@ inline V operator/(const V& a, const V& b) {
     return r;
 }
 
-template <FloatVector V>
-inline V operator+(const V& a, float s) {
-    V r = a;
-    constexpr int n = static_cast<int>(sizeof(V) / sizeof(float));
-    for (int i = 0; i < n; ++i) r[i] += s;
-    return r;
-}
+inline vec2 operator+(const vec2& a, float s) { return vec2(a.x + s, a.y + s); }
+inline vec3 operator+(const vec3& a, float s) { return vec3(a.x + s, a.y + s, a.z + s); }
+inline vec4 operator+(const vec4& a, float s) { return vec4(a.x + s, a.y + s, a.z + s, a.w + s); }
 
-template <FloatVector V>
-inline V operator-(const V& a, float s) {
-    V r = a;
-    constexpr int n = static_cast<int>(sizeof(V) / sizeof(float));
-    for (int i = 0; i < n; ++i) r[i] -= s;
-    return r;
-}
+inline vec2 operator-(const vec2& a, float s) { return vec2(a.x - s, a.y - s); }
+inline vec3 operator-(const vec3& a, float s) { return vec3(a.x - s, a.y - s, a.z - s); }
+inline vec4 operator-(const vec4& a, float s) { return vec4(a.x - s, a.y - s, a.z - s, a.w - s); }
 
-template <FloatVector V>
-inline V operator*(const V& a, float s) {
-    V r = a;
-    r *= s;
-    return r;
-}
+inline vec2 operator*(const vec2& a, float s) { return vec2(a.x * s, a.y * s); }
+inline vec3 operator*(const vec3& a, float s) { return vec3(a.x * s, a.y * s, a.z * s); }
+inline vec4 operator*(const vec4& a, float s) { return vec4(a.x * s, a.y * s, a.z * s, a.w * s); }
 
-template <FloatVector V>
-inline V operator/(const V& a, float s) {
-    V r = a;
-    r /= s;
-    return r;
-}
+inline vec2 operator/(const vec2& a, float s) { return vec2(a.x / s, a.y / s); }
+inline vec3 operator/(const vec3& a, float s) { return vec3(a.x / s, a.y / s, a.z / s); }
+inline vec4 operator/(const vec4& a, float s) { return vec4(a.x / s, a.y / s, a.z / s, a.w / s); }
 
-template <FloatVector V>
-inline V operator*(float s, const V& a) {
-    return a * s;
-}
+inline vec2 operator*(float s, const vec2& a) { return a * s; }
+inline vec3 operator*(float s, const vec3& a) { return a * s; }
+inline vec4 operator*(float s, const vec4& a) { return a * s; }
 
 template <FloatVector V>
 inline float dot(const V& a, const V& b)
