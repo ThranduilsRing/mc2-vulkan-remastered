@@ -44,7 +44,7 @@ struct World {
                 if (p.to == stun1 || p.to == stun2) {   // a STUN server: the address it saw, XOR-mapped
                     std::vector<std::uint8_t> r{0x01, 0x01, 0x00, 0x0C, 0x21, 0x12, 0xA4, 0x42};
                     r.insert(r.end(), p.bytes.begin() + 8, p.bytes.begin() + 20);
-                    const std::uint32_t ip = p.from.ip ^ 0x2112A442; const std::uint16_t port = p.from.port ^ 0x2112;
+                    const std::uint32_t ip = p.from.ip ^ 0x2112A442, port = p.from.port ^ 0x2112u;
                     for (auto b : std::initializer_list<unsigned>{0x00, 0x20, 0x00, 0x08, 0, 1, port >> 8, port & 255,
                          ip >> 24, (ip >> 16) & 255, (ip >> 8) & 255, ip & 255}) r.push_back(static_cast<std::uint8_t>(b));
                     wire.push_back({p.to, p.from, r});
