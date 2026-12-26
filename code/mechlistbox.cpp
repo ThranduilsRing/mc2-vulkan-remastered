@@ -516,8 +516,6 @@ bool MechListBox::initIcon( LogisticsMech* pMech, aObject& mechIcon )
 
 long MechListBox::AddItem(std::unique_ptr<aListItem> itemString)
 {
-	if (itemCount >= MAX_LIST_ITEMS)
-		return TOO_MANY_ITEMS;
 	itemString->setID( ID );
 	MechListBoxItem* pItem = dynamic_cast<MechListBoxItem*>(itemString.get());
 	if ( !pItem || !pItem->getMech() )

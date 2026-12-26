@@ -540,9 +540,6 @@ long PilotListBox::AddItem( std::unique_ptr<aListItem> ownedItem )
 	if ( pItem )
 	{
 
-		if (itemCount >= MAX_LIST_ITEMS)
-		return TOO_MANY_ITEMS;
-
 	
 		float lastX = x() + add->x();
 		float lastY = y() + skipAmount;
@@ -565,7 +562,8 @@ long PilotListBox::AddItem( std::unique_ptr<aListItem> ownedItem )
 	
 		
 
-		items[itemCount++] = ownedItem.release();
+		items.push_back( ownedItem.release() );
+		itemCount++;
 		add->moveTo( lastX, lastY );
 
 		if ( add->right() > right() ) // can't have it hanging over the edge

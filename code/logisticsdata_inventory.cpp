@@ -79,13 +79,12 @@ bool LogisticsData::campaignSells( const LogisticsVariant* pVar ) const
 	missionInfo->getAllPurchaseFiles( files, fileCount );
 	fileCount = std::min( fileCount, 1024L );
 	// What a technology reward grants is sold too (updateAvailability applies these files after the campaign's own).
-	const char* granted[512];
-	long grantedCount = 512;
-	missionInfo->getAdditionalPurachaseFiles( granted, grantedCount );
-	if ( grantedCount > 512 )
-		grantedCount = 0;	// the list was not filled
+	long grantedCount = 0;
+	missionInfo->getAdditionalPurachaseFiles( nullptr, grantedCount );
+	std::vector<const char*> granted( static_cast<size_t>( grantedCount > 0 ? grantedCount : 0 ) );
+	missionInfo->getAdditionalPurachaseFiles( granted.data(), grantedCount );
 	std::vector<const char*> all( files, files + fileCount );
-	all.insert( all.end(), granted, granted + grantedCount );
+	all.insert( all.end(), granted.begin(), granted.end() );
 	fileCount = static_cast<long>( all.size() );
 	// The file names alone do not tell two campaigns apart (TangoMaster and MC2X-TCE list the same purchase paths and sell different chassis):
 	// the cache is keyed on the campaign too, and every rebuild of missionInfo (a mod-layer switch, a load) clears it.

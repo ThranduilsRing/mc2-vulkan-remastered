@@ -213,6 +213,12 @@ std::expected<void, long> LogisticsMissionInfo::init( FitIniFile& file )
 			groupCount = 0;
 			return std::unexpected(-1L);
 		}
+		if ( missionCount > 6 )
+		{
+			MC2_LOG(Io, Error, "campaign: {} {} lists {} missions; at most 6 missions can be shown in a group", campaignName, blockName, missionCount);
+			groupCount = 0;
+			return std::unexpected(-1L);
+		}
 
 		for ( int j = 0; j < missionCount; j++ )
 		{
@@ -262,6 +268,7 @@ std::expected<void, long> LogisticsMissionInfo::init( FitIniFile& file )
 				file.readIdBoolean( "CompletePrevious", pInfo->completePrevious );
 
 				std::string purchaseFile = objective_text::readPlain( file, "PurchaseFile", 1023 ).value_or( std::string() );
+				pInfo->purchaseFileNamed = !purchaseFile.empty();
 				if ( purchaseFile.empty() )
 				{
 					purchaseFile = "purchase_All";

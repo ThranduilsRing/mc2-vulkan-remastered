@@ -209,6 +209,7 @@ class LogisticsMissionInfo
 			std::string fileName;
 			std::string description;
 			std::string purchaseFileName;
+			bool purchaseFileNamed = false;
 			std::string videoName;
 			// A flag the campaign file does not set is false; the readers apply the defaults of the keys they find missing.
 			bool mandatory = false;

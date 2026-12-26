@@ -262,9 +262,6 @@ void LogisticsPilotListBox::makeUVs( LogisticsPilot* pPilot, aObject& icon )
 
 long LogisticsPilotListBox::AddItem( std::unique_ptr<aListItem> pNewItem )
 {
-	if (itemCount >= MAX_LIST_ITEMS)
-		return TOO_MANY_ITEMS;
-
 	scrollBar->setOrange();
 	LogisticsPilotListBoxItem* pItem = dynamic_cast<LogisticsPilotListBoxItem*>(pNewItem.get());
 

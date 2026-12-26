@@ -80,6 +80,8 @@ TEST_CASE("campaign init: a MissionCount beyond the cap is rejected") {
     LogisticsMissionInfo info;
     CHECK_FALSE(initFrom(info, "lmi_guard_mc", "[Campaign]\r\nst CampaignName = \"x\"\r\nl GroupCount = 1\r\n[Group0]\r\nl MissionCount = 2000000000\r\nl Tune = 0\r\n"));
     CHECK(info.groupCount == 0);
+    CHECK_FALSE(initFrom(info, "lmi_guard_seven", "[Campaign]\r\nst CampaignName = \"x\"\r\nl GroupCount = 1\r\n[Group0]\r\nl MissionCount = 7\r\nl Tune = 0\r\n"));
+    CHECK(info.groupCount == 0);
 }
 
 TEST_CASE("campaign accessors with no groups answer empty") {
@@ -99,6 +101,23 @@ TEST_CASE("campaign accessors with no groups answer empty") {
     CHECK(info.getAvailableMissions(names, count) == 0);
     CHECK(info.getCurrentPurchaseFile().empty());
     CHECK_FALSE(info.setNextMission("m0101").has_value());
+}
+
+TEST_CASE("campaign mission: a missing named purchase file refuses selection before anything changes") {
+    std::string oldMissionPath = missionPath;
+    missionPath[0] = 0;
+    writePak("lmi_nobuy");
+    writeFit("lmi_nobuy", "[MissionSettings]\r\nst MissionName = \"m\"\r\nst Blurb2 = \"b\"\r\nl Pad = 0\r\nFITend\r\n");
+    LogisticsMissionInfo info;
+    const char* campaign = "[Campaign]\r\nst CampaignName = \"x\"\r\nl GroupCount = 1\r\nl CBills = 500\r\n[Group0]\r\nl MissionCount = 1\r\nl Tune = 0\r\n"
+                           "[Group0Mission0]\r\nst FileName = \"lmi_nobuy\"\r\nst PurchaseFile = \"lmi_missing\"\r\nl Pad = 0\r\n";
+    REQUIRE(initFrom(info, "lmi_guard_nobuy", campaign));
+    CHECK_FALSE(info.setNextMission("lmi_nobuy").has_value());
+    CHECK(info.currentMission == -1);
+    CHECK(info.CBills == 500);
+    std::remove("lmi_nobuy.fit");
+    std::remove("lmi_nobuy.pak");
+    std::snprintf(missionPath, 80, "%s", oldMissionPath.c_str());
 }
 
 TEST_CASE("campaign results use the completed mission's salvage and pilot review settings") {
@@ -161,6 +180,7 @@ struct HomeCampaign {
             writePak(map), writeFit(map,"[MissionSettings]\r\nst MissionName = \"map\"\r\nst Blurb2 = \"go\"\r\nl ResourcePoints = 1200\r\n"
                           "l AdditionalCBills = 350000\r\nf DropWeightLimit = 180\r\nl Pad = 0\r\nFITend\r\n");
         writeFit("PurBonus08", "[Bonus]\r\nl Count = 0\r\nFITend\r\n");
+        writeFit("purchase", "[Components]\r\n[Mechs]\r\n[Pilots]\r\nFITend\r\n");
         FitIniFile file;
         REQUIRE(file.open("mc2career.fit") == NO_ERR);
         REQUIRE(info.init(file).has_value());
@@ -168,7 +188,7 @@ struct HomeCampaign {
     }
     ~HomeCampaign() {
         std::snprintf(missionPath, 80, "%s", oldMissionPath.c_str());
-        for (const char* f : {"mc2career.fit", "e3demo.fit", "tut_01.fit", "hc_a.fit", "hc_b.fit", "mc2_08.fit", "PurBonus08.fit", "hc_save.fit",
+        for (const char* f : {"mc2career.fit", "e3demo.fit", "tut_01.fit", "hc_a.fit", "hc_b.fit", "mc2_08.fit", "PurBonus08.fit", "purchase.fit", "hc_save.fit",
                               "e3demo.pak", "tut_01.pak", "hc_a.pak", "hc_b.pak", "mc2_08.pak"}) std::remove(f);
     }
     void buyDropWeight() {

@@ -687,9 +687,10 @@ private:
 		}
 		else if ( source == "pilots" || source == "pilots:free" || source == "flown" )
 		{
-			LogisticsPilot* p[256];
-			long count = 256;
-			if ( 0 != ld->getPilots( p, count ) ) count = 0;
+			ld->ensureMechBayDataLoaded("campaign-shell");
+			long count = ld->getPilotCount();
+			std::vector<LogisticsPilot*> p( static_cast<size_t>( count > 0 ? count : 0 ) );
+			if ( 0 != ld->getPilots( p.data(), count ) ) count = 0;
 			for ( long i = 0; i < count; ++i )
 			{
 				if ( source == "flown" ? !p[i]->isUsed() || ( p[i]->isDead() && !p[i]->justDied() ) : !p[i]->isAvailable() ) continue;
@@ -1448,9 +1449,10 @@ void grantStart()
 		LogisticsPilot* pilot = nullptr;
 		if ( const std::string who = f.str( "Pilot" + std::to_string( i ) ); !who.empty() )
 		{
-			LogisticsPilot* all[256];
-			long count = 256;
-			if ( 0 != ld->getPilots( all, count ) ) count = 0;
+			ld->ensureMechBayDataLoaded("campaign-shell");
+			long count = ld->getPilotCount();
+			std::vector<LogisticsPilot*> all( static_cast<size_t>( count > 0 ? count : 0 ) );
+			if ( 0 != ld->getPilots( all.data(), count ) ) count = 0;
 			for ( long p = 0; p < count; ++p )
 				if ( mc2::str::iequals( mc2::str::file_stem( all[p]->getFileName() ), who ) ) { pilot = all[p]; pilot->setAvailable( true ); ld->hiredPilots.insert( pilot->getFileName() ); }   // stays when no shop list names them
 		}

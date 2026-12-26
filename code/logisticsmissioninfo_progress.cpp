@@ -4,6 +4,7 @@
 #include "career_content.h"
 #include "mc2fmt.h"
 #include "mc2str.h"
+#include "utils/mc2log.h"
 #include <algorithm>
 
 
@@ -163,6 +164,15 @@ std::expected<void, long> LogisticsMissionInfo::setNextMission( mc2::czstring mi
 				}
 				else
 				{
+					if ( (*iter)->purchaseFileNamed )
+					{
+						FitIniFile purchaseFile;
+						if ( NO_ERR != purchaseFile.open( (*iter)->purchaseFileName.c_str() ) )
+						{
+							MC2_LOG(Io, Error, "campaign: mission {} names purchase file {} which cannot be opened; the mission is refused", (*iter)->fileName, (*iter)->purchaseFileName);
+							return std::unexpected(NO_PURCHASE_FILE);
+						}
+					}
 					if ( currentMission != -1 )
 					{
 						MissionInfo* pInfo = pGroup->mission(currentMission);
