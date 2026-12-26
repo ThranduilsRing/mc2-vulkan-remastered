@@ -353,13 +353,13 @@ int	MPParameterScreen::handleMessage( unsigned long message, unsigned long who)
 			{
 
 				MC2Player* pInfo = MPlayer->getPlayerInfo( MPlayer->commanderID );
-				if ( pInfo->ready )
+				if ( pInfo && pInfo->ready )
 					pInfo->ready = 0;
 				if (!MPlayer->isHost())
 				{
 					MPlayer->sendPlayerUpdate( nullptr, 5, MPlayer->commanderID );
 				}
-	
+
 				status = UP;
 			}
 
