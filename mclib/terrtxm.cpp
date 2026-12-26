@@ -377,15 +377,18 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 			
 			memset(ourRAM,0,16 * 16 * sizeof(DWORD));
 			
+			if (nextAvailable >= numTxms)
+			{
+				STOP(("Too Many Terrain Textures!  Its at %d right now!",numTxms));
+				std::free(ourRAM);
+				types[i].baseTXMIndex = -1;
+				continue;
+			}
 			textures[nextAvailable].mcTextureNodeIndex = mc2::textures::fromRawPixels(std::bit_cast<DWORD *>(ourRAM),gos_Texture_Solid,gosHint_DisableMipmap | gosHint_DontShrink,16);
 			// textureFromMemoryRaw memcpy's into its own cache block, so this buffer is scratch (BUGS 53: it was never freed, 181 blocks per mission).
 			std::free(ourRAM);
 			mc2::textures::setSessionLifetime(textures[nextAvailable].mcTextureNodeIndex, 0x1);
 			nextAvailable++;
-
-			if (nextAvailable > numTxms)
-				STOP(("Too Many Terrain Textures!  Its at %d right now!",numTxms));
-
 			types[i].baseTXMIndex = nextAvailable-1;
 		}
 	}
@@ -623,13 +626,15 @@ long TerrainTextures::textureFromMemoryAlpha (MemoryPtr ourRAM, long mipLevel)
 				px[i] = 0u;                         // transparent black -> no magenta/pink fringe
 		}
 	}
+	if (nextAvailable >= numTxms)
+	{
+		STOP(("Too Many Terrain Textures!  Its at %d right now!",numTxms));
+		return -1;
+	}
 	textures[nextAvailable].mcTextureNodeIndex = mc2::textures::fromRawPixels(std::bit_cast<DWORD *>(ourRAM),gos_Texture_Keyed,gosHint_DisableMipmap | gosHint_DontShrink,mipLevel);
 	mc2::textures::setSessionLifetime(textures[nextAvailable].mcTextureNodeIndex, 0x1);
 
 	nextAvailable++;
-
-	if (nextAvailable > numTxms)
-		STOP(("Too Many Terrain Textures!  Its at %d right now!",numTxms));
 
 	return(nextAvailable-1);	
 }
@@ -637,13 +642,15 @@ long TerrainTextures::textureFromMemoryAlpha (MemoryPtr ourRAM, long mipLevel)
 //---------------------------------------------------------------------------
 long TerrainTextures::textureFromMemory (MemoryPtr ourRAM, long mipLevel)
 {
+	if (nextAvailable >= numTxms)
+	{
+		STOP(("Too Many Terrain Textures!  Its at %d right now!",numTxms));
+		return -1;
+	}
 	textures[nextAvailable].mcTextureNodeIndex = mc2::textures::fromRawPixels(std::bit_cast<DWORD *>(ourRAM),gos_Texture_Solid,gosHint_DisableMipmap | gosHint_DontShrink,mipLevel);
 	mc2::textures::setSessionLifetime(textures[nextAvailable].mcTextureNodeIndex, 0x1);
 
 	nextAvailable++;
-
-	if (nextAvailable > numTxms)
-		STOP(("Too Many Terrain Textures!  Its at %d right now!",numTxms));
 
 	return(nextAvailable-1);	
 }
@@ -651,12 +658,14 @@ long TerrainTextures::textureFromMemory (MemoryPtr ourRAM, long mipLevel)
 //---------------------------------------------------------------------------
 long TerrainTextures::loadTextureMemory (mc2::czstring textureName, long mipSize)
 {
+	if (nextAvailable >= numTxms)
+	{
+		STOP(("Too Many Terrain Textures!  Its at %d right now!",numTxms));
+		return -1;
+	}
 	textures[nextAvailable].mcTextureNodeIndex = mc2::textures::load(textureName,gos_Texture_Solid,gosHint_DisableMipmap | gosHint_DontShrink, 0, 0x1);
 
 	nextAvailable++;
-
-	if (nextAvailable > numTxms)
-		STOP(("Too Many Terrain Textures!  Its at %d right now!",numTxms));
 
 	return(nextAvailable-1);
 }	
@@ -664,12 +673,14 @@ long TerrainTextures::loadTextureMemory (mc2::czstring textureName, long mipSize
 //---------------------------------------------------------------------------
 long TerrainTextures::loadDetailMemory (mc2::czstring textureName, long mipSize)
 {
+	if (nextAvailable >= numTxms)
+	{
+		STOP(("Too Many Terrain Textures!  Its at %d right now!",numTxms));
+		return -1;
+	}
 	textures[nextAvailable].mcTextureNodeIndex = mc2::textures::load(textureName,gos_Texture_Alpha,gosHint_DontShrink, 0, 0x1);
 
 	nextAvailable++;
-
-	if (nextAvailable > numTxms)
-		STOP(("Too Many Terrain Textures!  Its at %d right now!",numTxms));
 
 	return(nextAvailable-1);
 }	
@@ -854,10 +865,13 @@ long TerrainTextures::initOverlay (long overlayNum, long txmNum, char *txmName)
 	// content key are read on first use by a transition bake (overlayTileKey / loadOverlayTilePixels), so a
 	// mission pays for the tiles it combines, not the whole set.
 	static_assert(MC_MAX_MIP_LEVELS == 1);
+	if (nextAvailable >= numTxms)
+	{
+		STOP(("Too Many Terrain Textures!  Its at %d right now!",numTxms));
+		return -1;
+	}
 	const long slot = nextAvailable;
 	nextAvailable += MC_MAX_MIP_LEVELS;
-	if (nextAvailable > numTxms)
-		STOP(("Too Many Terrain Textures!  Its at %d right now!",numTxms));
 
 	char tmpy[512];
 	mc2::fmt::to_buf(tmpy,"{}{:04d}",mc2::fmt::safe(txmName),mc2::fmt::as_i32(txmNum));
