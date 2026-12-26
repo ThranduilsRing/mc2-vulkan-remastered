@@ -814,7 +814,7 @@ void MissionBriefingScreen::begin()
 
 	fitFile.seekBlock( "MissionSettings" );
 
-	char blurb[4096];
+	char blurb[4096] = { 0 };
 	result = fitFile.readIdString("Blurb", blurb, 4095 );
 
 	bool tmpBool = false;
