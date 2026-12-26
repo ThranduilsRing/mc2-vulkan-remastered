@@ -46,6 +46,7 @@ constexpr const char* kActiveModKey = "ActiveMod";
 constexpr const char* kModDepsKey = "ModDeps";
 constexpr const char* kStartKey = "StartOnBoot";
 constexpr const char* kGeneratedKey = "GeneratedDefinitions";
+constexpr const char* kBlankCfg = "FITini \r\n\r\n[MechCommander2]\r\n\r\nFITend \r\n";
 struct Pack {
     std::string id, kind, group;
     std::vector<std::string> dependencies;
@@ -137,7 +138,7 @@ std::string cfgValue(std::string_view cfg, std::string_view key) {
     return loadModField(value);
 }
 std::string setCfgValue(std::string cfg, std::string_view key, std::string_view value) {
-    if (cfg.empty()) cfg = "FITini \r\n\r\n[MechCommander2]\r\n\r\nFITend \r\n";
+    if (cfg.empty()) cfg = kBlankCfg;
     return mc2::options::cfg::setRaw(std::move(cfg), "MechCommander2", key, 's', "\"" + saveModField(value) + "\"");
 }
 // Start-up only, before CPrefs reads options.cfg; later writes go through saveContentSettings so CPrefs keeps them.
@@ -225,12 +226,16 @@ std::string dependencies() {
 // options.cfg, its content choice becomes ActiveMod/ModDeps, and the generated-definitions choice becomes GeneratedDefinitions.
 void migrateLauncherFile(std::string& cfg) {
     auto settings = readJson("launcher_env.json");
-    if (settings.empty() || cfg.empty()) return;
+    if (settings.empty()) return;
+    if (cfg.empty()) cfg = kBlankCfg;
     migrateLegacySettings(settings, cfg);
     retireEnvKeys(settings, cfg);
-    cfg = setCfgValue(std::move(cfg), kActiveModKey, text(settings, "last_campaign"));
-    cfg = setCfgValue(std::move(cfg), kModDepsKey, savedDependencies(settings));
-    if (text(settings, "last_data_driven") == "1") cfg = setCfgValue(std::move(cfg), kGeneratedKey, "1");
+    if (!mc2::options::cfg::get(cfg, kActiveModKey))
+        cfg = setCfgValue(std::move(cfg), kActiveModKey, text(settings, "last_campaign"));
+    if (!mc2::options::cfg::get(cfg, kModDepsKey))
+        cfg = setCfgValue(std::move(cfg), kModDepsKey, savedDependencies(settings));
+    if (!mc2::options::cfg::get(cfg, kGeneratedKey) && text(settings, "last_data_driven") == "1")
+        cfg = setCfgValue(std::move(cfg), kGeneratedKey, "1");
     std::printf("[PLAYER_SETTINGS] migrated launcher_env.json into options.cfg\n");
 }
 }
