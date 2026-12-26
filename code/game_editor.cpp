@@ -979,6 +979,7 @@ void bind() {
     revision = ~std::uint64_t{};
 }
 void load() {
+    mc2::vfs::invalidate();
     saveUnverified = false;
     todEdited = false;
     sunEdits.clear();
@@ -1039,9 +1040,8 @@ void load() {
     BrainSidecars sidecars;
     for (std::size_t i = 0; loaded && i < sidecars.size(); ++i) {
         const auto stem = saveMission.name + std::string(brainSuffixes[i]);
-        const auto source = mc2::vfs::lookup(missionKey(stem, ".fit"));
-        if (!source || mc2::vfs::lookup(missionKey(stem, ".pak"))) continue;
-        useMod(source);
+        const auto source = mc2::vfs::resolve(missionKey(stem, ".fit"));
+        if (!source || mc2::vfs::resolve(missionKey(stem, ".pak"))) continue;
         auto data = readCompanion(*source);
         if (!data) loaded = std::unexpected(LoadError{source->key, "Cannot read " + source->key, 0});
         else sidecars[i] = std::move(*data);

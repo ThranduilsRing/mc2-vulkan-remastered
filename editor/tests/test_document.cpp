@@ -323,6 +323,20 @@ TEST_CASE("document/a mission cannot replace or revert another mission's FIT")
     fs::remove_all(dir);
 }
 
+TEST_CASE("document/a save keeps a companion file it did not load")
+{
+    namespace fs = std::filesystem;
+    auto doc = MissionDocument::decode(fixtureFit(), fixturePak(), "keep", {});
+    REQUIRE(doc);
+    const auto dir = fs::temp_directory_path() / ("mc2-keep-" +
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    REQUIRE(doc->save(dir / "x", {}));
+    std::ofstream(dir / "x_ai.fit", std::ios::binary) << "mine";
+    REQUIRE(doc->save(dir / "x", {}));
+    CHECK(fs::file_size(dir / "x_ai.fit") == 4);
+    fs::remove_all(dir);
+}
+
 TEST_CASE("document/controller links move with the packet through undo and redo")
 {
     auto doc = MissionDocument::decode(fixtureFit(), fixturePak(), "links", {});

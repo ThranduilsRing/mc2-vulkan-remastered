@@ -858,7 +858,7 @@ std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path
     }
     if (hadFit) { std::filesystem::rename(fit, fitBackup, ec); if (ec) return reject(rollback() ? "backup_failed" : "rollback_failed"); oldFit = true; }
     if (hadPak) { std::filesystem::rename(pak, pakBackup, ec); if (ec) return reject(rollback() ? "backup_failed" : "rollback_failed"); oldPak = true; }
-    for (std::size_t i = 0; i < sidecars.size(); ++i) if (hadSidecars[i]) {
+    for (std::size_t i = 0; i < sidecars.size(); ++i) if (hadSidecars[i] && brainSidecars_[i]) {
         std::filesystem::rename(sidecars[i], sidecarBackups[i], ec);
         if (ec) return reject(rollback() ? "backup_failed" : "rollback_failed");
         oldSidecars[i] = true;
