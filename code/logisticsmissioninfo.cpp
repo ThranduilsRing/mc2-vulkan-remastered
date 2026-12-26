@@ -213,12 +213,6 @@ std::expected<void, long> LogisticsMissionInfo::init( FitIniFile& file )
 			groupCount = 0;
 			return std::unexpected(-1L);
 		}
-		if ( missionCount > 6 )
-		{
-			MC2_LOG(Io, Error, "campaign: {} {} lists {} missions; at most 6 missions can be shown in a group", campaignName, blockName, missionCount);
-			groupCount = 0;
-			return std::unexpected(-1L);
-		}
 
 		for ( int j = 0; j < missionCount; j++ )
 		{
@@ -595,8 +589,25 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file, const mc
 	{
 		// The saved balance already holds the picked mission's AdditionalCBills: re-selecting restores the selection, not a second payment.
 		const long savedCBills = CBills;
-		if ( auto selected = setNextMission( pNext->fileName.c_str() ); !selected )
-			MC2_LOG(Io, Warn, "campaign save: mission {} of stage {} could not be selected (error {})", pNext->fileName, currentStage, selected.error());
+		auto selected = setNextMission( pNext->fileName.c_str() );
+		if ( !selected )
+		{
+			MC2_LOG(Io, Warn, "campaign save: mission {} of stage {} could not be selected (error {}); another open mission is used", pNext->fileName, currentStage, selected.error());
+			for ( const auto& info : pGroup->infos )
+			{
+				if ( info.get() == pNext || !isOpen( info.get() ) )
+					continue;
+				selected = setNextMission( info->fileName.c_str() );
+				if ( selected )
+					break;
+			}
+		}
+		if ( !selected )
+		{
+			currentMission = -1;
+			currentMissionName.clear();
+			MC2_LOG(Io, Error, "campaign save: no open mission of stage {} could be selected", currentStage);
+		}
 		CBills = savedCBills;
 	}
 

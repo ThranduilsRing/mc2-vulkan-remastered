@@ -96,6 +96,8 @@ class LogisticsMissionInfo
 		long getCurrentMissionId();
 		
 		const std::string& getCurrentPurchaseFile() const;
+		// The named PurchaseFile of a mission in the current group; empty when it names none or is unknown.
+		std::string getMissionPurchaseFile( mc2::czstring missionName ) const;
 		const std::string& getCurrentMission() const { return currentMissionName; }
 		const std::string& getLastMission() const { return lastMissionName; }
 

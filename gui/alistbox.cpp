@@ -565,7 +565,7 @@ void	aListBox::enableAllItems()
 
 aListItem* aListBox::GetItem(long itemNumber)
 {
-	if (itemNumber >= itemCount)
+	if (itemNumber < 0 || itemNumber >= itemCount || itemNumber >= static_cast<long>( items.size() ))
 		return nullptr;
 
 	return items[itemNumber];

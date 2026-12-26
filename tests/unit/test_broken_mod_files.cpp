@@ -164,7 +164,7 @@ struct MissionSelectionScreen {
     const char* missionNames[8] = {"mission"};
     Operation operationScreen;
     std::string operationPageKey() const { return "page"; }
-    void setMission(int) {}
+    bool setMission(int) { return true; }
     int handleMessage(unsigned long, unsigned long);
     void initMovieControls(FitIniFile* file) {
 #include "broken_mod_selection_init.inc"

@@ -152,7 +152,12 @@ struct MissionInfo {
     std::vector<std::string> paths, granted;
     const std::string& getCampaignName() const { return campaign; }
     long getAllPurchaseFiles(const char** list, long& maxCount) { maxCount = static_cast<long>(paths.size()); for (size_t i = 0; i < paths.size(); ++i) list[i] = paths[i].c_str(); return 0; }
-    int getAdditionalPurachaseFiles(const char** list, long& maxCount) { maxCount = static_cast<long>(granted.size()); for (size_t i = 0; i < granted.size(); ++i) list[i] = granted[i].c_str(); return 0; }
+    int getAdditionalPurachaseFiles(const char** list, long& maxCount) {
+        if (list && maxCount >= static_cast<long>(granted.size()))
+            for (size_t i = 0; i < granted.size(); ++i) list[i] = granted[i].c_str();
+        maxCount = static_cast<long>(granted.size());
+        return static_cast<int>(granted.size());
+    }
 };
 struct LogisticsVariant { std::string file; const std::string& getFileName() const { return file; } };
 struct LogisticsData {

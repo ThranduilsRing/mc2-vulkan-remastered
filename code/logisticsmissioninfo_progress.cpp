@@ -7,6 +7,10 @@
 #include "utils/mc2log.h"
 #include <algorithm>
 
+namespace {
+// MAX_MISSIONS_IN_GROUP in missionselectionscreen.h: the stock operation page has six mission markers.
+constexpr int kMaxMissionsShown = 6;
+}
 
 long LogisticsMissionInfo::getAvailableMissions( const char** missions, int& numberOfEm )
 {
@@ -59,25 +63,22 @@ long LogisticsMissionInfo::getCurrentMissions( const char** missions, int& numbe
 	MissionGroup* pGroup = &groups[currentStage];
 
 	int count = 0;
-	int maxOut = numberOfEm;
-
-	auto iter = pGroup->infos.begin();
-	while ( iter != pGroup->infos.end() )
-	{
-		if ( !(*iter)->hidden )
-		{
-			if ( count < maxOut )
-			{
-				missions[count] = (*iter)->fileName.c_str();
-			}
-
+	for ( const auto& info : pGroup->infos )
+		if ( !info->hidden )
 			count++;
-		}
-
-		iter++;
-	}
 
 	numberOfEm = count;
+	if ( count > kMaxMissionsShown )
+	{
+		MC2_LOG(Io, Error, "campaign: the current group lists {} visible missions; at most {} missions can be shown", count, kMaxMissionsShown);
+		return NEED_BIGGER_ARRAY;
+	}
+
+	int maxOut = numberOfEm;
+	int written = 0;
+	for ( const auto& info : pGroup->infos )
+		if ( !info->hidden && written < maxOut )
+			missions[written++] = info->fileName.c_str();
 
 	if ( count > maxOut )
 	{

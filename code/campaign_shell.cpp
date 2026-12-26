@@ -865,7 +865,7 @@ private:
 				focus_.reset();
 				readSaves();
 			}
-			else refused_ = true;
+			else { note_ = "Couldn't open page " + name; refused_ = true; }
 		}
 		else if ( verb == "menu" )   // our main menu does it: it has the checks and the messages
 		{

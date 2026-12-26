@@ -672,7 +672,7 @@ void PilotListBox::update()
 						if ( newScroll < oldScroll )
 							newScroll = 0;
 					}
-					else if ( !newScroll )
+					else if ( !newScroll && curItem >= 0 && curItem < itemCount && curItem < static_cast<int>( items.size() ) && items[curItem] )
 						items[curItem]->showGUIWindow(1);
 
 
@@ -696,7 +696,7 @@ void PilotListBox::update()
 		else
 		{
 			scrollBar->SetScroll( newScroll );
-			if ( items[curItem] )
+			if ( curItem >= 0 && curItem < itemCount && curItem < static_cast<int>( items.size() ) && items[curItem] )
 				items[curItem]->showGUIWindow(1);
 			newScroll = 0;
 			scrollTime = 0;

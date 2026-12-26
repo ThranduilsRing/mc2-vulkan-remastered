@@ -148,6 +148,11 @@ bool				LogisticsData::startNewCampaign( mc2::czstring fileName, bool ownStart )
 			MC2_LOG(Io, Error, "campaign: file {} lists no available mission, nothing was changed", static_cast<const char*>(path));
 			return false;
 		}
+		if ( !probe.setNextMission( probeNames[0] ) )
+		{
+			MC2_LOG(Io, Error, "campaign: file {} cannot start: mission {} cannot be selected, nothing was changed", static_cast<const char*>(path), probeNames[0]);
+			return false;
+		}
 	}
 
 	mc2::rules::publish( prefs.gameRules );
@@ -195,7 +200,11 @@ bool				LogisticsData::startNewCampaign( mc2::czstring fileName, bool ownStart )
 		return false;
 	}
 
-	setCurrentMission( missionNames[0] );
+	if ( !setCurrentMission( missionNames[0] ) )
+	{
+		MC2_LOG(Io, Error, "campaign: file {} cannot start: mission {} cannot be selected", static_cast<const char*>(path), missionNames[0]);
+		return false;
+	}
 	campaignChosen = true;
 #ifndef VIEWER
 	if ( ownStart ) mc2::shell::grantStart();	// the force and money the campaign's mod starts with

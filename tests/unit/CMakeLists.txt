@@ -1095,7 +1095,7 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/broken_mod_list_assign.inc"
 mc2_height_slice(broken_mod_outline code/logisticsmechicon.cpp
     "\tlong color =" "\toutline.setColor( color );")
 mc2_height_slice(broken_mod_selection code/missionselectionscreen.cpp
-    "int MissionSelectionScreen::handleMessage(" "void MissionSelectionScreen::setMission(")
+    "int MissionSelectionScreen::handleMessage(" "bool MissionSelectionScreen::setMission(")
 mc2_height_slice(broken_mod_selection_init code/missionselectionscreen.cpp
     "\t// getButton() returns nullptr when a mod layout lacks the id." "void MissionSelectionScreen::render(")
 mc2_height_slice(broken_mod_caption code/missionselectionscreen.cpp
