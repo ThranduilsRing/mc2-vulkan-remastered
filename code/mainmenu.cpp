@@ -57,6 +57,7 @@ MainMenu.cpp			: Implementation of the MainMenu component.
 #include <map>
 #include <set>
 #include <optional>
+#include "Gates/own/MC2_MP_CODE_FILE.h"
 extern CPrefs prefs;
 extern bool justStartMission;
 #include "screen_settle_capture.h"
@@ -303,6 +304,8 @@ std::string internetModsText() {
     for (const unsigned char c : PlayerFrontEnd::activeModId() + "|" + PlayerFrontEnd::activeModDeps()) { hash ^= c; hash *= 1099511628211ull; }
     return std::format("{:016x}", hash);
 }
+// A proof run on one PC (MC2_MP_CODE_FILE): the internet buttons answer to the proof driver's names Host and Join.
+bool internetProofNames() { return !mc2::gate::str<"MC2_MP_CODE_FILE">().empty(); }
 bool internetBusy() {
     const auto& page = internetPage;
     return page.match && (page.match->busy() || page.match->phase() == mc2::net::InternetMatch::Phase::Failed ||
@@ -377,10 +380,12 @@ void drawInternetPart(int selectedMission, float scale) {
             ImGui::TextUnformatted(match.code().c_str());
             ImGui::SetWindowFontScale(scale);
             if (ImGui::Button("Copy")) ImGui::SetClipboardText(match.code().c_str());
-            if (const char* file = std::getenv("MC2_MP_CODE_FILE"); file && *file && page.handoff != match.code()) {
+            if (const std::string file = mc2::gate::str<"MC2_MP_CODE_FILE">(); !file.empty() && page.handoff != match.code()) {
                 // Test support: two copies on one PC pass the code through a file instead of typing it.
-                if (std::FILE* out = std::fopen(file, "wb")) { std::fputs(match.code().c_str(), out); std::fclose(out); }
+                if (std::FILE* out = std::fopen(file.c_str(), "wb")) { std::fputs(match.code().c_str(), out); std::fclose(out); }
                 page.handoff = match.code();
+                if (mc2_diag::tagRequested("COOP_UI")) std::fprintf(stderr, "[COOP_UI] Listening 0 0
+");   // the proof driver's cue for the guest
             }
         }
         if (!match.notice().empty()) {
@@ -417,7 +422,7 @@ void drawInternetPart(int selectedMission, float scale) {
         setup.id = games[page.picked].id;
         match.startGuest(std::move(setup), internetNow());
     }
-    coopProofItem("NetJoin");
+    coopProofItem(internetProofNames() ? "NetJoinList" : "NetJoin");
     ImGui::EndDisabled();
     ImGui::SameLine();
     if (ImGui::Button("Refresh")) match.refreshList();
@@ -427,8 +432,8 @@ void drawInternetPart(int selectedMission, float scale) {
         ImGui::TextUnformatted("This game uses other mods than yours.");
     ImGui::InputText("Code", page.code, sizeof(page.code));
     if (page.code[0] == 0)
-        if (const char* file = std::getenv("MC2_MP_CODE_FILE"); file && *file)
-            if (std::FILE* in = std::fopen(file, "rb")) {   // test support, see above
+        if (const std::string file = mc2::gate::str<"MC2_MP_CODE_FILE">(); !file.empty())
+            if (std::FILE* in = std::fopen(file.c_str(), "rb")) {   // test support, see above
                 const auto got = std::fread(page.code, 1, sizeof(page.code) - 1, in);
                 page.code[got] = 0;
                 std::fclose(in);
@@ -445,7 +450,7 @@ void drawInternetPart(int selectedMission, float scale) {
             match.startGuest(std::move(setup), internetNow());
         }
     }
-    coopProofItem("NetJoinCode");
+    coopProofItem(internetProofNames() ? "Join" : "NetJoinCode");
     if (!page.codeError.empty()) ImGui::TextUnformatted(page.codeError.c_str());
     ImGui::Separator();
     ImGui::TextUnformatted("Host a game for the mission chosen above:");
@@ -457,7 +462,7 @@ void drawInternetPart(int selectedMission, float scale) {
         mc2::net::openMeetingLobby(true, mission);
         match.startHost(internetSetup(true, mission, stockMissionLabel(selectedMission)), internetNow());
     }
-    coopProofItem("NetHost");
+    coopProofItem(internetProofNames() ? "Host" : "NetHost");
 }
 void drawCoopLobby() {
     if (!ImGui::GetCurrentContext()) return;
@@ -511,10 +516,10 @@ void drawCoopLobby() {
             mc2::net::openLobby(true, mc2::net::allInterfacesEndpoint(endpoint), missionName(selected));
             if (state.error.empty() && mc2_diag::tagRequested("COOP_UI")) std::fprintf(stderr, "[COOP_UI] Listening 0 0\n");
         }
-        coopProofItem("Host");
+        if (!internetProofNames()) coopProofItem("Host");
         ImGui::SameLine();
         if (ImGui::Button("Join game")) { lobbySearch = false; mc2::net::openLobby(false, endpoint, "mc2_01"); }
-        coopProofItem("Join");
+        if (!internetProofNames()) coopProofItem("Join");
         ImGui::SameLine();
         if (ImGui::Button("Find game on this network")) { lobbySearch = true; mc2::net::openLobby(false, "255.255.255.255" + port, "mc2_01"); }
         ImGui::TextWrapped("Waiting for a peer after Host or Join. Both players need the same version of the game.");

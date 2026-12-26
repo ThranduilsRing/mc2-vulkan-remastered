@@ -26,6 +26,7 @@
 #include <utility>
 #include "../Gates/preferences_values.h"
 #include "../Gates/render_options.h"
+#include "Gates/own/MC2_MP_STUN.h"
 #ifdef MC2_NET_RUNTIME_TESTS
 #include "doctest.h"
 #include "Platform/Process.hpp"
@@ -633,13 +634,12 @@ namespace {
 // MC2_MP_STUN=loopback: two copies on one PC meet on 127.0.0.1 with no STUN server and no router; else MC2_MP_STUN="host:port,host:port"
 // replaces the two built-in STUN servers.
 bool internetLoopback() {
-    const char* value = std::getenv("MC2_MP_STUN");
-    return value && std::string_view(value) == "loopback";
+    return gate::str<"MC2_MP_STUN">() == "loopback";
 }
 std::vector<std::string> internetStunServers() {
     std::vector<std::string> servers;
-    const char* value = std::getenv("MC2_MP_STUN");
-    if (!value || internetLoopback()) return servers;
+    const std::string value = gate::str<"MC2_MP_STUN">();
+    if (value.empty() || internetLoopback()) return servers;
     std::string_view text(value);
     while (!text.empty() && servers.size() < 3) {
         const auto comma = text.find(',');

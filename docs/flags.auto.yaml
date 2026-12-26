@@ -1712,6 +1712,29 @@ flags:
     range: {lo: 0, hi: 1000, style: reject}
     smoke_passthrough: true
     verified: true
+  - name: MC2_MP_CODE_FILE
+    kind: String
+    default: ""
+    rule: Std
+    owner: code
+    doc: "Test only (internet play): file through which a host hands its game code to a guest on the same PC."
+    smoke_passthrough: true
+    verified: true
+  - name: MC2_MP_SERVICE
+    kind: String
+    default: ""
+    rule: Std
+    owner: code
+    doc: "Test only (internet play): address of the open-game list service, instead of the built-in one."
+    smoke_passthrough: true
+  - name: MC2_MP_STUN
+    kind: String
+    default: ""
+    rule: Std
+    owner: code
+    doc: "Test only (internet play): loopback = two copies on one PC, no STUN; or host:port,host:port = two STUN servers."
+    smoke_passthrough: true
+    verified: true
   - name: MC2_MP_WATCH_HOOK
     kind: String
     default: ""
