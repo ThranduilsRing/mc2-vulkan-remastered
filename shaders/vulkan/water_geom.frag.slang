@@ -1376,8 +1376,13 @@ void main([[vk::location(0)]] float4 Color,
                     // stacked copies of the edge), all moved by the ripple under this pixel.
                     static const float kBell[4] = { 0.17, 0.15, 0.11, 0.07 };
                     float2 rip = float2(waveSlope.x, 2.2 * waveSlope.y) * (atoll ? 0.08 : 0.16);
-                    // Low water has no ripples that hide the taps: there they lie two texels apart, so they blend instead of showing as stacked copies.
-                    float smear = kLowWater != 0 ? min(0.0125, 4.0 * halfTexel.y) : 0.0125;
+                    // Still water (lakes, rivers, Low) has no ripples that hide the taps: there they lie two texels apart, so they blend instead of
+                    // showing as stacked copies (1366). They spread to the full smear only where the open sea's waves move the picture by about a
+                    // tap: openSea and the slope variance of the whole wave field (seen + lost, never this pixel's slope), so neighbours agree.
+                    float calmSmear = min(0.0125, 4.0 * halfTexel.y);
+                    float rippleMove = 2.2 * (atoll ? 0.08 : 0.16) * sqrt(max(wind.seen + wind.lost, 0.0));   // RMS vertical shift of the picture
+                    float seaSmear = kLowWater != 0 ? 0.0 : openSea * smoothstep(0.2, 0.4, rippleMove / 0.0125);
+                    float smear = lerp(calmSmear, 0.0125, seaSmear);
                     // Hit shift plus ripple stay inside the reach less the outer tap, so the smear keeps its shape at any wave.
                     float2 shiftReach = float2(WP_REACH_X, WP_REACH_Y - 3.5 * 0.0125);
                     float2 shift = clamp(lookupShift + rip, -shiftReach, shiftReach);

@@ -2,6 +2,8 @@
 #include "water_planar_view.h"
 #include "water_planar_terrain.h"
 #include "water_planar_props.h"
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -273,6 +275,36 @@ TEST_CASE("water planar: shader clamps complete shifts before mapping to the rim
     CHECK(shader.find("clamp(lookupShift + rip, -shiftReach, shiftReach)")!=std::string::npos);
     CHECK(shader.find("planarLookupUV(reflectionUV, shift + float2(0.0, smear * at)")!=std::string::npos);
     CHECK(shader.find("clamp(reflectionUV + rip")==std::string::npos);
+}
+
+TEST_CASE("water planar: still water spaces the reflection taps two texels apart, the rippled open sea a full smear") {
+    // 1366: a lake mirrored a hill as stacked copies, eight taps 0.0125 of the screen apart with nothing to blur them.
+    const auto shader=planarSource("shaders/vulkan/water_geom.frag.slang");
+    CHECK(shader.find("float smear = kLowWater != 0 ? min(0.0125, 4.0 * halfTexel.y) : 0.0125;")==std::string::npos);
+    CHECK(shader.find("float calmSmear = min(0.0125, 4.0 * halfTexel.y);")!=std::string::npos);
+    CHECK(shader.find("float rippleMove = 2.2 * (atoll ? 0.08 : 0.16) * sqrt(max(wind.seen + wind.lost, 0.0));")!=std::string::npos);
+    CHECK(shader.find("float seaSmear = kLowWater != 0 ? 0.0 : openSea * smoothstep(0.2, 0.4, rippleMove / 0.0125);")!=std::string::npos);
+    CHECK(shader.find("float smear = lerp(calmSmear, 0.0125, seaSmear);")!=std::string::npos);
+    // The spacing reads the water body (openSea, the field's variance), not this pixel's slope.
+    const auto at=shader.find("float seaSmear =");
+    REQUIRE(at!=std::string::npos);
+    CHECK(shader.substr(at, shader.find('\n', at)-at).find("waveSlope")==std::string::npos);
+    // The same formula on the CPU: 4K, live divisor 2 (half texel 0.5 / 1080).
+    const auto smoothstep=[](float a, float b, float x) { const float t=std::clamp((x-a)/(b-a), 0.0f, 1.0f); return t*t*(3.0f-2.0f*t); };
+    const auto smear=[&](float openSea, float variance, bool atoll) {
+        const float calm=std::min(0.0125f, 4.0f*(0.5f/1080.0f));
+        const float move=2.2f*(atoll ? 0.08f : 0.16f)*std::sqrt(std::max(variance, 0.0f));
+        return calm+(0.0125f-calm)*openSea*smoothstep(0.2f, 0.4f, move/0.0125f);
+    };
+    CHECK(smear(0.0f, 0.006f, false)==doctest::Approx(2.0f/1080.0f));   // a lake: two texels, whatever its ripples
+    CHECK(smear(1.0f, 0.006f, false)==doctest::Approx(0.0125f));        // the open sea as before
+    CHECK(smear(1.0f, 0.006f*0.55f*0.55f, true)==doctest::Approx(0.0125f));   // the calmest atoll water too
+    CHECK(smear(1.0f, 0.0f, false)==doctest::Approx(2.0f/1080.0f));     // a flat sea has nothing to hide the taps
+    // No jump: the spacing moves in small steps across the coast's openSea ramp and over the wave strength.
+    float last=smear(0.0f, 0.006f, false);
+    for (int i=1; i<=100; ++i) { const float s=smear(i/100.0f, 0.006f, false); CHECK(std::abs(s-last)<0.0005f); last=s; }
+    last=smear(1.0f, 0.0f, false);
+    for (int i=1; i<=200; ++i) { const float v=0.0004f*i/200.0f, s=smear(1.0f, v, false); CHECK(std::abs(s-last)<0.0005f); last=s; }
 }
 
 TEST_CASE("water planar: the live mirror keeps the terrain seen from below, the bake drops it") {
