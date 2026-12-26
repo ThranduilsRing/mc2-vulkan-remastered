@@ -61,7 +61,7 @@ TEST_CASE("save staged/restore of a set-aside original: success removes the .old
     const std::string bak = fx.target + ".old";
     const auto mv = [](bool ok) { return [ok](const std::string& from, const std::string& to) {
         if (!ok) return false;
-        std::error_code ec; fs::rename(from, to, ec); return !ec; }; };
+        std::error_code ec; fs::copy_file(from, to, fs::copy_options::overwrite_existing, ec); return !ec; }; };   // copy: only remove() takes .old away
     const auto rm = [](const std::string& s) { std::error_code ec; fs::remove(s, ec); };
     fs::rename(fx.target, bak);                      // set aside, then the new file is written and fails
     std::ofstream(fx.target, std::ios::binary) << "PARTIAL";

@@ -418,17 +418,20 @@ bool EditorData::save( const char* fileName, bool quickSave )
 	const bool fitSetAside = MoveFileEx(newOriginalFit, backupFit, MOVEFILE_COPY_ALLOWED | MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
 
 	// A failed save puts the set-aside originals back (only those this save moved); a failed restore leaves both copies and logs the .old name.
-	auto restoreOriginals = [&]()
+	// Returns the text to add to the player's message: empty when everything is back, else the .old files that still hold the originals.
+	auto restoreOriginals = [&]() -> std::string
 	{
+		std::string left;
 		const auto replace = []( const std::string& from, const std::string& to )
 		{
 			return MoveFileEx( from.c_str(), to.c_str(), MOVEFILE_COPY_ALLOWED | MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH ) != 0;
 		};
 		const auto remove = []( const std::string& p ) { DeleteFile( p.c_str() ); };
-		if ( pakSetAside )
-			mc2::restoreSetAside( backupPath, originalPath, replace, remove );
-		if ( fitSetAside )
-			mc2::restoreSetAside( (LPCSTR)backupFit, (LPCSTR)newOriginalFit, replace, remove );
+		if ( pakSetAside && !mc2::restoreSetAside( backupPath, originalPath, replace, remove ) )
+			left += std::string( "\n" ) + backupPath;
+		if ( fitSetAside && !mc2::restoreSetAside( (LPCSTR)backupFit, (LPCSTR)newOriginalFit, replace, remove ) )
+			left += std::string( "\n" ) + (LPCSTR)backupFit;
+		return left.empty() ? left : "\nThe earlier files could not be put back; they are still in:" + left;
 	};
 
 	//Don't move the ABL file.  Editor doesn't write one out!!!
@@ -495,8 +498,8 @@ bool EditorData::save( const char* fileName, bool quickSave )
 		sprintf( buffer2, buffer, path );
 		//MessageBox( NULL, buffer2, NULL, MB_OK );
 		/*I think MessageBox() would not be modal wrt the application.*/
-		if (!g_cliSuppressModals) AfxMessageBox(buffer2);
-		restoreOriginals();
+		const std::string restoreNote = restoreOriginals();
+		if (!g_cliSuppressModals) AfxMessageBox((std::string(buffer2) + restoreNote).c_str());
 		EditorInterface::instance()->UnsetBusyMode();
 		return false;
 	}
@@ -559,6 +562,8 @@ bool EditorData::save( const char* fileName, bool quickSave )
 
 	EditorDataTrace("EditorData::save: file.close()");
 	file.close();
+	if (file.writeFailed())
+		bRetVal = false;   // a cut-off .pak (disk full) is a failed save: the originals go back below
 
 	CString newFit;
 	newFit = fileName;
@@ -575,8 +580,8 @@ bool EditorData::save( const char* fileName, bool quickSave )
 		sprintf( buffer2, buffer, path );
 		//MessageBox( NULL, buffer2, NULL, MB_OK );
 		/*I think MessageBox() would not be modal wrt the application.*/
-		if (!g_cliSuppressModals) AfxMessageBox(buffer2);
-		restoreOriginals();
+		const std::string restoreNote = restoreOriginals();
+		if (!g_cliSuppressModals) AfxMessageBox((std::string(buffer2) + restoreNote).c_str());
 		EditorInterface::instance()->UnsetBusyMode();
 		return false;
 	}
@@ -590,6 +595,8 @@ bool EditorData::save( const char* fileName, bool quickSave )
 
 	EditorDataTrace("EditorData::save: fitFile.close()");
 	fitFile.close();
+	if (fitFile.writeFailed())
+		bRetVal = false;
  
 	if (!quickSave)
 	{
@@ -810,7 +817,14 @@ bool EditorData::save( const char* fileName, bool quickSave )
 	}
 
 	EditorDataTrace("EditorData::save: done: bRetVal=%d", bRetVal ? 1 : 0);
-	EditorData::instance->MissionNeedsSaving(false);
+	if (!bRetVal)
+	{
+		// Any failure noticed after the files were written (empty Warriors block, short write, bad packet) puts the originals back
+		// and leaves the mission marked as unsaved.
+		restoreOriginals();
+	}
+	else
+		EditorData::instance->MissionNeedsSaving(false);
 
 	EditorInterface::instance()->undoMgr.NoteThatASaveHasJustOccurred();
 
