@@ -282,6 +282,17 @@ TEST_CASE("campaign menu/Solo groups, call-in gate and art share the campaign id
     fs::remove_all(root.parent_path());
 }
 
+TEST_CASE("campaign menu/a failed campaign import is told in words") {
+    using namespace PlayerFrontEnd;
+    CHECK(importLaunchNotice(0).text.empty());
+    CHECK(importLaunchNotice(2).text.find("Python was not found") != std::string::npos);
+    CHECK(importLaunchNotice(5).text.find("could not be started") != std::string::npos);
+    const auto old = importRunNotice(1, "x\nImport failed: Python 3.14 or newer is required (this is 3.11)\r\n");
+    CHECK(old.python);
+    CHECK(old.text.find("this is 3.11") != std::string::npos);
+    CHECK(importRunNotice(1, "").text.find("campaign-auto.log") != std::string::npos);
+}
+
 TEST_CASE("campaign menu/a save reloads under the mod it was made under") {
     using namespace PlayerFrontEnd;
     // The record survives the FIT text round trip ("-" stands for none) ...
