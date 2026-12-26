@@ -170,6 +170,8 @@ public:
     // Both gate on the published dataReady(); mounting is idempotent and matchFiles() is unavailable once mounted.
     SimFiles matchFiles() const;
     save::Digest mountMatchData();
+    // As mountMatchData, but an empty result (no throw) when the transfer is not ready, decided under the same lock as the mount.
+    std::optional<save::Digest> tryMountMatchData();
     virtual std::vector<save::Bytes> pump();
     virtual void send(std::span<const std::uint8_t> packet);
     // Transport negotiated, and (in a mission) both LOADED markers sent and received.

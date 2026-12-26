@@ -658,6 +658,7 @@ struct Session::Impl {
             (localLoaded && loadedSent && peerLoadedEpoch == loadEpoch);
     }
     void service(std::unique_lock<std::mutex>& lock);
+    save::Digest mountLocked(); // the caller holds the mutex and has checked transferReady
     ~Impl() {
         { std::lock_guard lock(mutex); stopping = true; }
         wake.notify_one();
@@ -934,9 +935,17 @@ SimFiles Session::matchFiles() const {
 save::Digest Session::mountMatchData() {
     std::lock_guard lock(impl_->mutex);
     if (!impl_->transfer || !impl_->transferReady) throw std::runtime_error("simulation data not ready");
-    auto& transfer = *impl_->transfer;
+    return impl_->mountLocked();
+}
+std::optional<save::Digest> Session::tryMountMatchData() {
+    std::lock_guard lock(impl_->mutex);
+    if (!impl_->transfer || !impl_->transferReady) return std::nullopt;
+    return impl_->mountLocked();
+}
+save::Digest Session::Impl::mountLocked() {
+    auto& transfer = *this->transfer;
     // Idempotent: a second mount must not replace the mounted data with the moved-from (empty) file map.
-    if (!impl_->matchMounted) {
+    if (!matchMounted) {
         // The VFS serves these files from disk with no further check: re-hash them against the digests they were accepted with.
         transfer.verifyCache();
         vfs::MatchOpenVerifier verify;
@@ -959,7 +968,7 @@ save::Digest Session::mountMatchData() {
                 return false;
             };
         vfs::setMatchData(std::move(transfer.files), simDataPath, localSimAsset, transfer.cacheRoot, transfer.cacheLease, std::move(verify));
-        impl_->matchMounted = true;
+        matchMounted = true;
     }
     return transfer.contentHash;
 }
