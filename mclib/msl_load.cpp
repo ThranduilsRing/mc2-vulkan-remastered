@@ -528,11 +528,13 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
         const long openResult = aseFile.open(fileName);
         if (openResult != NO_ERR) return openResult;
         const long aseFileSize = static_cast<long>(aseFile.fileSize());
-        BYTE* aseContents = static_cast<BYTE*>(malloc(aseFileSize + 1));
-        gosASSERT(aseContents != nullptr);
+        std::unique_ptr<BYTE, decltype(&free)> aseOwner(
+            static_cast<BYTE*>(malloc(aseFileSize + 1)), &free);
+        gosASSERT(aseOwner != nullptr);
+        BYTE* aseContents = aseOwner.get();
         const long dataRead = aseFile.read(aseContents, aseFileSize);
         aseFile.close();
-        if (dataRead != aseFileSize) { free(aseContents); return READ_PAST_EOF_ERR; }
+        if (dataRead != aseFileSize) return READ_PAST_EOF_ERR;
 		aseContents[aseFileSize] = 0;
 	
 		//----------------------------------------
@@ -920,7 +922,7 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 			armAssetPtr->Close();
 		}
 	
-		free(aseContents);
+		aseOwner.reset();
 		aseContents = nullptr;
 	
 	}
