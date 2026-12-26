@@ -1001,7 +1001,7 @@ bool prepareTick(bool due) {
         // The link is gone. Take what reached this game before it went, then stop only if the next step is not held:
         // the other game ending first must not cut off the step this one already has.
         for (const auto& packet : session->pump()) if (!LobbyState::isPacket(packet)) gate->receive(packet);
-        if (!gate->ready()) gate->stop(session->error());
+        if (!gate->ready() || session->peerCloseCode() == Session::closeDesync) gate->stop(session->error());
     }
     if (gate) checkError();
     const auto age = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -1104,11 +1104,15 @@ bool pumpMissionEnd() {
     flushOutgoing();
     checkError();   // a different last hash or outcome stops this game too
     const auto age = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - endBegan).count();
-    if (endWaitDone(gate->endAgreed() && delayed.empty(), !session->error().empty(), static_cast<std::uint64_t>(age))) {
+    // Read the disconnect once. A peer reporting divergence is not a lost link,
+    // even if its final packet never arrived.
+    const auto error = session->error();
+    if (!error.empty() && session->peerCloseCode() == Session::closeDesync) fail(error);
+    if (endWaitDone(gate->endAgreed() && delayed.empty(), !error.empty(), static_cast<std::uint64_t>(age))) {
         // A timeout or a lost link must not drop the tail the proof delay still holds.
         while (!delayed.empty()) { session->send(delayed.front().bytes); delayed.pop_front(); }
         endRowWritten = true;
-        trace << "END agreed=" << (gate->endAgreed() ? 1 : 0) << " link=" << (session->error().empty() ? "open" : "lost")
+        trace << "END agreed=" << (gate->endAgreed() ? 1 : 0) << " link=" << (error.empty() ? "open" : "lost")
               << " wait_ms=" << age << '\n' << std::flush;
     }
     return endRowWritten;
@@ -1240,6 +1244,12 @@ TEST_CASE("NetRuntime/the match end waits for the other game and sends every hel
         CHECK(pumpMissionEnd());
         CHECK(delayed.empty());
         CHECK(sent.size() == 2);
+    }
+    SUBCASE("a desync disconnect never releases a draw") {
+        transport->fault = "MP peer disconnected";
+        transport->remoteCode = Session::closeDesync;
+        CHECK_THROWS_AS(pumpMissionEnd(), SessionStopped);
+        CHECK(RecordedSession::closedWith == Session::closeDesync);
     }
     SUBCASE("a lost link releases the result") {
         transport->fault = "MP peer disconnected";

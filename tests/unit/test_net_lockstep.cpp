@@ -29,6 +29,21 @@ TEST_CASE("net match end: the end follows the last hash and agrees for every out
         CHECK(host.takeOutgoing().empty());
     }
 }
+TEST_CASE("net match end: a hash beyond the last step stops either arrival order") {
+    for (bool early : {true, false}) {
+        net::Lockstep a(0), b(1);
+        for (auto& packet : a.takeOutgoing()) b.receive(packet);
+        for (auto& packet : b.takeOutgoing()) a.receive(packet);
+        a.beginTick(); a.finishTick({});
+        b.beginTick(); b.finishTick({});
+        b.beginTick(); b.finishTick({});
+        if (!early) a.finishMission(net::Outcome::Draw);
+        for (auto& packet : b.takeOutgoing()) a.receive(packet);
+        if (early) a.finishMission(net::Outcome::Draw);
+        CHECK(a.error() == "MP terminal step or outcome mismatch");
+        CHECK_FALSE(a.endAgreed());
+    }
+}
 TEST_CASE("net match end: a different outcome or last hash stops both games") {
     net::Lockstep host(0), client(1);
     for (const auto& packet : host.takeOutgoing()) client.receive(packet);

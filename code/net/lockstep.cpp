@@ -105,6 +105,9 @@ void Lockstep::receive(std::span<const std::uint8_t> packet) {
         if (!a.finish() || tick != remoteHashed_ + 1 || tick > completed_ + hashWindow + 1) {
             error_ = "MP invalid, missing or duplicate state hash"; return;
         }
+        if ((localEnd_ && tick > localEnd_->tick) || remoteEnd_) {
+            stop("MP terminal step or outcome mismatch"); return;
+        }
         remoteHashed_ = tick;
         hashes_[tick][remote] = hash;
         compare(tick);
@@ -126,6 +129,8 @@ void Lockstep::compareEnd() {
 void Lockstep::finishMission(Outcome outcome) {
     if (localEnd_) return;
     if (executing_ || !completed_) { stop("MP match end without a completed step"); return; }
+    // The next remote hash can arrive before we announce our own last step.
+    if (remoteHashed_ > completed_) { stop("MP terminal step or outcome mismatch"); return; }
     localEnd_ = End{completed_, outcome};
     save::Archive a;
     auto kind = endMessage;
