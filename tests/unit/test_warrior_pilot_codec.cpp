@@ -106,6 +106,11 @@ void fillAll(MechWarriorData& v) {
     v.moveOrders.numWayPts = MAX_WAYPTS;
     v.targetPriorityList.size = MAX_TARGET_PRIORITIES;
     v.numTacOrdersQueued = MAX_QUEUED_TACORDERS_PER_WARRIOR;
+    // Counts index killed[], attackers[] and trigger[] on use; canonicalizeWarrior refuses a pattern value past the array.
+    v.numKilled = static_cast<int>(std::size(v.killed));
+    v.numAttackers = static_cast<int>(std::size(v.attackers));
+    for (auto& al : v.alarm) al.numTriggers = static_cast<decltype(al.numTriggers)>(std::size(al.trigger));
+    for (auto& al : v.alarmHistory) al.numTriggers = static_cast<decltype(al.numTriggers)>(std::size(al.trigger));
     for (auto& p : v.moveOrders.path) p.numSteps = p.numStepsWhenNotPaused = MAX_STEPS_PER_MOVEPATH;
     for (auto& t : v.tacOrder) t.moveParams.wayPath.numPoints = MAX_WAYPTS;
     v.lastTacOrder.moveParams.wayPath.numPoints = MAX_WAYPTS;
@@ -334,9 +339,6 @@ TEST_CASE("save fields: alarm trigger counts outside trigger[] fail canonicalize
     }
 }
 
-namespace skill_key_test {
-#include "specialty_skill_table.inc"
-}
 // The names are keys in pilot and save files, the misspelled one included.
 TEST_CASE("pilot files: specialty skill key names and their order are fixed") {
     const char* const names[] = {
@@ -344,6 +346,6 @@ TEST_CASE("pilot files: specialty skill key names and their order are fixed") {
         "SensorProfileSpecialist", "ToughnessSpecialist", "MediumMechSpecialist", "PulseLaserSpecialist", "ERLaserSpecialist",
         "LRMSpecialist", "Scout", "LongJump", "HevayMechSpecialist", "PPCSpecialist", "HeavyACSpecialist", "ShortRangeSpecialist",
         "MediumRangeSpecialist", "LongRangeSpecialist", "AssaultMechSpecialist", "GaussSpecialist", "SharpShooter"};
-    REQUIRE(std::size(names) == std::size(skill_key_test::SpecialtySkillsTable));
-    for (size_t i = 0; i < std::size(names); ++i) CHECK(std::string(skill_key_test::SpecialtySkillsTable[i]) == names[i]);
+    REQUIRE(std::size(names) == std::size(SpecialtySkillsTable));
+    for (size_t i = 0; i < std::size(names); ++i) CHECK(std::string(SpecialtySkillsTable[i]) == names[i]);
 }
