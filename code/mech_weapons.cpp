@@ -400,7 +400,9 @@ long BattleMech::fireWeapon (GameObjectPtr target, float targetTime, long weapon
 			weaponFX = ObjectManager->createWeaponBolt(effectType);
 			if (!weaponFX)
 			{
-				if (targetPoint)
+				if (target)
+					target->handleWeaponHit(&shotInfo, MPlayer != nullptr);
+				else if (targetPoint)
 				{
 					int cellRow, cellCol;
 
