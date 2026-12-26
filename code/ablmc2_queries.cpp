@@ -445,7 +445,7 @@ void execGetWeaponShots (void) {
 	long weaponIndex = ABLi_popInteger();
 
 	long numShots = 0;
-	if (CurObject->isMover())
+	if (CurObject && CurObject->isMover())
 		numShots = (static_cast<MoverPtr>(CurObject))->getWeaponShots(weaponIndex);
 
 	ABLi_pushInteger(numShots);
