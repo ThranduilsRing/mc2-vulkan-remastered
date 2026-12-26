@@ -76,7 +76,7 @@ void LogisticsData::init()
 	campaignSoldKey.clear(); campaignSoldStems.clear();
 
 	FitIniFile file;
-	if ( NO_ERR != file.open( "data" PATH_SEPARATOR "campaign" PATH_SEPARATOR "campaign.fit" ) )
+	if ( file.open( "data" PATH_SEPARATOR "campaign" PATH_SEPARATOR "campaign.fit" ) != NO_ERR )
 	{
 		Assert( 0, 0, "coudln't find the campaign file\n" );
 	}
@@ -117,7 +117,7 @@ void LogisticsData::initPhaseA()
 	missionInfo = std::make_unique_for_overwrite<LogisticsMissionInfo>();
 	campaignSoldKey.clear(); campaignSoldStems.clear();
 	FitIniFile file;
-	if ( NO_ERR != file.open( "data" PATH_SEPARATOR "campaign" PATH_SEPARATOR "campaign.fit" ) )
+	if ( file.open( "data" PATH_SEPARATOR "campaign" PATH_SEPARATOR "campaign.fit" ) != NO_ERR )
 		Assert( 0, 0, "coudln't find the campaign file\n" );
 	if ( !missionInfo->init( file ) )
 		MC2_LOG(Io, Error, "campaign: the default campaign file could not be initialized, no current mission is set");
@@ -504,7 +504,7 @@ mc2::prewarm::Sequence LogisticsData::loadVariants()
 		if ( retVal != 0 )
 			break;
 
-		if ( S_stricmp( tmpStr, "VEHICLE" ) == 0 )
+		if ( !S_stricmp( tmpStr, "VEHICLE" ) )
 		{
 			float scale = 1;
 			variantFile.readFloat( i, 11, scale );
@@ -518,7 +518,7 @@ mc2::prewarm::Sequence LogisticsData::loadVariants()
 			i++;
 			continue;
 		}
-		if ( S_stricmp( tmpStr, "MECH" ) != 0 )
+		if ( S_stricmp( tmpStr, "MECH" ) )
 		{
 		
 			float scale;

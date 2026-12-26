@@ -210,7 +210,7 @@ void SalvageMechScreen::init(FitIniFile* file)
 
 	BattleMech** pSortedMechs = static_cast<BattleMech**>(MC2_STACK_ALLOC( ObjectManager->numMechs * sizeof( BattleMech* ) ));
 	int count = 0;
-	for (int i = 0; i < ObjectManager->numMechs; i++ )
+	for ( int i = 0; i < ObjectManager->numMechs; ++i )
 	{
 		BattleMech* pMech = ObjectManager->getMech( i );
 		// A foot unit on a mech chassis (MC2X/MCO elementals) is no salvage row either.

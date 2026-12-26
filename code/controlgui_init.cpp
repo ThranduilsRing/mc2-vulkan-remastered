@@ -626,25 +626,20 @@ void ControlGui::swapResolutions()
 		hiResOffsetX = hiResOffsetY = 0;
 	}
 
-	if ( resolutionX == 1920) {
-        y_correction = resolutionY - (768 + hiResOffsetY);
-        x_correction = (resolutionX - (1600 + hiResOffsetX)) / 2; //sebi: need to correct X as well, because buttonlayout1920 is actually same as 1600, do we ned then separate file for 1920?
-    } else if ( resolutionX == 1600) {
-        y_correction = resolutionY - (768 + hiResOffsetY);
-    } else if ( resolutionX == 1280) {
-        y_correction = resolutionY - (768 + hiResOffsetY);
-    } else if ( resolutionX == 1024) {
-        y_correction = resolutionY - (768 + hiResOffsetY);
-    } else if ( resolutionX == 800 ) {
-        y_correction = resolutionY - (600 + hiResOffsetY);
-    } else if ( resolutionX == 640 ) {
-        y_correction = resolutionY - (480 + hiResOffsetY);
+	if ( resolutionX == 640 || resolutionX == 800 || resolutionX == 1024 ||
+		resolutionX == 1280 || resolutionX == 1600 )
+	{
+		int baseline = 768;
+		if ( resolutionX == 640 )
+			baseline = 480;
+		else if ( resolutionX == 800 )
+			baseline = 600;
+		y_correction = resolutionY - baseline - hiResOffsetY;
     } else {
-        y_correction = resolutionY - (768 + hiResOffsetY);
-        x_correction = (resolutionX - (1600 + hiResOffsetX)) / 2;
+		y_correction = resolutionY - 768 - hiResOffsetY;
+		x_correction = ( resolutionX - 1600 - hiResOffsetX ) / 2;
     }
 	
-    // add corrections
 	hiResOffsetY += y_correction;
 	hiResOffsetX += x_correction;
 		

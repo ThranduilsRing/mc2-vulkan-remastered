@@ -478,14 +478,14 @@ void OptionsGraphics::init(long xOffset, long yOffset)
 	resolutionList.ListBox().setOrange( true );
 
     // Count and read the same (active) display: a second monitor can offer a different number of modes than display 0.
-    const int displayIndex = gos_GetWindowDisplayIndex();
+    const auto displayIndex = gos_GetWindowDisplayIndex();
     struct Displays {
         int count(int display) { return gos_GetNumDisplayModes(display); }
         bool read(int display, int index, int* w, int* h, int* bpp) { return gos_GetDisplayModeByIndex(display, index, w, h, bpp); }
     } displays;
     const std::vector<mc2::present::ListedMode> listed = mc2::present::listDisplayModes(displays, displayIndex);
     const int num_modes = static_cast<int>(listed.size());
-    gosASSERT(!resolutionModes && !resolutionModesStr);
+    gosASSERT( resolutionModes == nullptr && resolutionModesStr == nullptr );
     resolutionModes = std::make_unique_for_overwrite<ResModes[]>(num_modes);
     resolutionModesStr = std::make_unique_for_overwrite<std::unique_ptr<char[]>[]>(num_modes);
 
@@ -497,7 +497,7 @@ void OptionsGraphics::init(long xOffset, long yOffset)
     int deskW = 0, deskH = 0;
     if ( !gos_GetDesktopDisplaySize(displayIndex, &deskW, &deskH) ) deskW = deskH = 0;
     int unique = 0;
-    for ( int i = 0; i < num_modes; i++ ) {
+    for ( int i = 0; i < num_modes; ++i ) {
         ResModes m;
         m.xRes = listed[i].w; m.yRes = listed[i].h; m.bitDepth = listed[i].bpp;
         if ( !mc2::displayfit::fits(m.xRes, m.yRes, deskW, deskH) ) continue;
@@ -543,7 +543,7 @@ void OptionsGraphics::init(long xOffset, long yOffset)
 		STOP(("GameOS said there were no video cards in the system!"));
 
 	long usableCardCount = 0;
-	for (int i=0;i<numDevices;i++)
+	for ( DWORD i = 0; i < numDevices; ++i )
 	{
 		DWORD minTextureRam = 6291456;
 
@@ -1342,7 +1342,7 @@ void OptionsGraphics::end()
 	if ( sel > -1 )
 	{
 		long actualSel = -1;
-        gosASSERT(numResolutionModes > sel);
+		gosASSERT( sel < numResolutionModes );
         // A size the player changes here is a deliberate pick: it carries the mark, so a chosen 800x600 stays and is not read as the old default.
         // Only a selection that moved off the entry the screen showed is a pick (a fresh install shows desktop size, a v0.4-beta file its 800x600):
         // accepting the screen as it opened writes no size, and choosing the listed 800x600 of a fresh install is a pick.
@@ -1428,13 +1428,12 @@ void OptionsGraphics::reset(const CPrefs& newPrefs)
 	toggles.zoomSpeed = newPrefs.zoomSpeedMult;
 	fullScreenSel = newPrefs.fullScreen;
 
-    // find index of mode
-    int index = -1;
+    int index{ -1 };
     const auto shown = mc2::earlycfg::effectivePick(newPrefs.resolutionX, newPrefs.resolutionY, newPrefs.resolutionPicked, desktopW, desktopH, newPrefs.fullScreen);
     for(int i=0;i<numResolutionModes;++i) {
         if( resolutionModes[i].xRes == shown.w && 
             resolutionModes[i].yRes == shown.h && 
-            resolutionModes[i].bitDepth == newPrefs.bitDepth) {
+            newPrefs.bitDepth == resolutionModes[i].bitDepth ) {
             index = i;
             break;
         }

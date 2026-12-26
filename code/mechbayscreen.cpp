@@ -98,7 +98,7 @@ void MechBayScreen::init(FitIniFile* file)
 	for ( int j = 0; j < ICON_COUNT_Y; j++ )
 	{
         int i = 0;
-		for (; i < ICON_COUNT_X; i++ )
+		for ( ; i < ICON_COUNT_X; ++i )
 		{
 			if ( onGrid )
 			{

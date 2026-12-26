@@ -385,7 +385,7 @@ void MissionSelectionScreen::begin()
 	pressedButton = -1;
 	bool bPressed = 0;
     int i = 0;
-	for (; i < missionCount; i++ )
+	for ( i = 0; i < missionCount; i++ )
 	{
 		if ( i >= operationScreen.buttonCount )
 		{

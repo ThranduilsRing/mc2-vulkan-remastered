@@ -526,7 +526,7 @@ int LogisticsSaveDialog::init( FitIniFile& file )
 		s_instance->templateItem.init( &file, "AnimText" );
 		s_instance->templateItem.resize( s_instance->gameListBox.width() - 30, s_instance->templateItem.height() );
 
-		for (int i = 0; i < s_instance->editCount; i++ )
+		for ( int i = 0; i < s_instance->editCount; ++i )
 		{
 			s_instance->edits[i].allowWierdChars( 0 );
 		}
@@ -763,7 +763,7 @@ void LogisticsSaveDialog::initDialog( mc2::czstring path, bool bCampaign )
 					pExt = (strstr( leaf, ".FIT" ) );
 				}
 				if ( pExt )
-					*pExt = '\0';
+					*pExt = 0;
 
 				if (isCorrectVersionSaveGame(leaf))
 				{
@@ -1024,9 +1024,8 @@ void LogisticsSaveDialog::renderLoadFromFile()
 bool LogisticsSaveDialog::isCorrectVersionSaveGame( char* fileName )
 {
 	FullPathFileName path;
-	// sebi: save file can be arbitrary
-	bool do_not_make_lower = true;
-	path.init( savePath, fileName, ".fit", do_not_make_lower);
+	bool do_not_lower = true;
+	path.init( savePath, fileName, ".fit", do_not_lower );
 
 	return isCorrectVersionCampaignSave(static_cast<const char*>(path));
 }
@@ -1151,7 +1150,7 @@ void LogisticsSaveDialog::update()
 	else if ( (bLoad || bCampaign) && !fileName.empty() )
 	{
 		FullPathFileName path;
-		const bool do_not_lower = true;
+		bool do_not_lower = true;
 		path.init( bCampaign ? campaignPath : savePath, fileName.c_str(), ".fit" , do_not_lower);
 
 		if ( fileExists( path ) )

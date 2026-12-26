@@ -357,7 +357,7 @@ void PauseWindow::update()
 	_splitpath(campaignName.c_str(),nullptr,nullptr,campName,nullptr);
 	if ( MPlayer || 
 		LogisticsData::instance->startedAsSolo() ||
-		(S_stricmp("tutorial",campName) == 0))
+		!S_stricmp( campName, "tutorial" ) )
 	{
 		if (auto* b = buttonById(SAVE)) b->disable( true );
 		if (auto* b = buttonById(LOAD)) b->disable( true );

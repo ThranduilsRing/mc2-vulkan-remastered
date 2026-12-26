@@ -401,7 +401,7 @@ void aButton::init( FitIniFile& buttonFile, const char* str, HGOSFONT3D font )
 		location[j].z = 0.f;
 	}
 		
-	if ( 0 == textureHandle && strlen( data.fileName ) )
+	if ( !textureHandle && data.fileName[0] )
 	{
 		ZoneScopedN("aButton::init texture");
 		const std::string file = buttonTexturePath( artPath, data.fileName );

@@ -226,13 +226,12 @@ class Mech3DAppearanceType: public AppearanceType
 
 			mechShadowShape = nullptr;
     
-            //sebi: init to not contain garbage
 		    mechForwardDmgShape = nullptr;
 		    mechBackwardDmgShape = nullptr;
             leftArm = nullptr;
             rightArm = nullptr;
             numFootNodes = 0;
-            MemSet(gestures, 0);
+            memset( gestures, 0, sizeof( gestures ) );
 		}
 
 		Mech3DAppearanceType (void) 

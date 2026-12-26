@@ -99,7 +99,7 @@ std::string LogisticsMissionInfo::getCurrentVideo() const
 
 std::optional<long> LogisticsMissionInfo::getCurrentLogisticsTuneId()
 {
-	//sebi: ORIG BUG FIX: when campaign is finished currentStage is increased and finally reaches groupCount
+	// Finishing a campaign can leave the stage one past the final group.
 	if (currentStage >= groupCount)
 		return std::nullopt;
 
@@ -113,7 +113,6 @@ std::optional<long> LogisticsMissionInfo::getCurrentLogisticsTuneId()
 
 std::string LogisticsMissionInfo::getCurrentMissionDescription() const
 {
-	//sebi
 	if ( !groups || currentStage < 0 || currentStage >= groupCount )
 		return std::string();
 

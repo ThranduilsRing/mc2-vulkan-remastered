@@ -609,7 +609,7 @@ void Mission::initObjectCounts(MissionLoadType loadType, MissionInitFrame& f) {
 	loadProgress = 48.5f;
 	long numMechs = 0;
 	long numVehicles = 0;
-	for (int i = 1; i < (numParts + 1); i++) 
+	for ( long i = 1; i <= numParts; i++ )
 	{
 		graphics::pump_loading_events();
 		ObjectTypePtr objType = ObjectManager->loadObjectType(parts[i].objNumber, parts[i].csvFile[0] != '\0');
@@ -938,7 +938,7 @@ void Mission::initCommanders(char (*commandersToLoad)[3], MissionInitFrame& f) {
 		}
 	}
 
-	for (int i = 0; i < Team::numTeams; i++)
+	for ( long i = 0; i < Team::numTeams; i++ )
 		Team::teams[i]->buildRoster();
 
 	//---------------------------------------------------------------------------------
