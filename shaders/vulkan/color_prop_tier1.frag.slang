@@ -620,6 +620,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
     if (haveAlbedo && dvUnlit(materialAlbedo, mc2ToRender(outputNormalStuff), dvRgb)) rgb = dvRgb;
     if (dvLightTerm(dvRgb)) rgb = dvRgb;
     if (treeDbgOn) rgb = treeDbg;
+    if (DV_ENABLED && dvMode() >= 13 && dvMode() <= 16) rgb = propEncodeColor(float3(dvMode() == 13 ? 0.05 : dvMode() == 14 ? 0.18 : dvMode() == 15 ? 0.5 : 1.0));   // lab: known linear value at the end of the shader
     output.oColor = float4(rgb, cover);
     // location 1: GBuffer1 — bit-adjacent to static_prop.frag:657-661, which selects
     // between TWO shadow classes off the packet's alpha-test bit:
