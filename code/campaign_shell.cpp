@@ -172,6 +172,7 @@ public:
 	{
 		status = RUNNING;
 		page_ = home_;
+		overlay_ = false;
 		vars_["ask"].clear();
 		if ( name_ == "selection" && PlayerFrontEnd::activeModId() == "mw4_campaign" ) vars_["view"].clear();
 		selected_ = {};
@@ -582,7 +583,7 @@ private:
 		if ( key == "bonus" ) return ld->extra.lastBonus ? std::to_string( ld->extra.lastBonus ) : "";
 		if ( key == "repairallcost" )
 		{
-			long sum = 0;
+			long long sum = 0;
 			for ( LogisticsMech* m : ld->getInventory() ) sum += ld->repairCost( *m );
 			return sum ? std::to_string( sum ) : "";
 		}
@@ -689,6 +690,7 @@ private:
 				Row& r = lance ? out[place] : out.emplace_back();
 				r.mech = m;
 				addVariant( r, m->getVariant(), page_.bullet );
+				if ( !group ) r.value["reserve"] = "1";
 				addPilot( r, m->getPilot() );
 				if ( m->damage.any() ) r.value.insert( { { "damaged", "1" }, { "repaircost", std::to_string( ld->repairCost( *m ) ) } } );
 				const auto part = []( int lost, int full ) { return std::to_string( full > 0 ? std::max( 0, 100 - 100 * lost / full ) : 100 ); };
@@ -826,7 +828,8 @@ private:
 
 	void go( std::string_view to )
 	{
-		if ( to == name_ ) return;
+		// A menu can occupy the briefing cell. Return to Game must reopen its home page.
+		if ( to == name_ && !overlay_ ) return;
 		for ( const auto& c : kCells )
 			if ( c.name == to ) { g_jump = c.cell; status = JUMP; pull_ = {}; arrow_ = {}; return; }
 	}
@@ -853,7 +856,9 @@ private:
 		what = filled;
 		auto* ld = LogisticsData::instance;
 		const auto colon = what.find( ':' );
-		const std::string_view verb = what.substr( 0, colon ), arg = colon == what.npos ? std::string_view() : what.substr( colon + 1 );
+		const bool mc1 = PlayerFrontEnd::activeModId() == "mc1_campaign";
+		const auto verb = cardAction( what.substr( 0, colon ), mc1 );
+		const std::string_view arg = colon == what.npos ? std::string_view() : what.substr( colon + 1 );
 		note_.clear();
 		soundSystem->playDigitalSample( LOG_SELECT );
 		if ( verb == "go" && arg != "loadout" ) go( arg );   // our 'Mech lab opens only for a picked 'Mech, by refit
@@ -884,6 +889,7 @@ private:
 			if ( auto next = readWhole( name ) )
 			{
 				page_ = std::move( *next );
+				overlay_ = true;
 				pull_ = {};
 				arrow_ = {};
 				vars_["ask"].clear();
@@ -939,9 +945,11 @@ private:
 		{
 			if ( !ld->purchaseMech( selected_.variant ) ) note_ = "You cannot pay for this unit.";
 		}
-		else if ( verb == "repair" && selected_.mech && selected_.mech->damage.any() )
+		else if ( verb == "repair" && selected_.mech )
 		{
-			if ( ld->repair( *selected_.mech ) ) reselect(); else note_ = "You cannot pay for this repair.";
+			if ( !selected_.mech->damage.any() ) note_ = "No repairs needed.";
+			else if ( ld->repair( *selected_.mech ) ) { reselect(); note_ = "Repairs complete."; }
+			else note_ = "You cannot pay for this repair.";
 		}
 		else if ( verb == "repairall" )
 		{
@@ -949,9 +957,11 @@ private:
 				if ( m->damage.any() && !ld->repair( *m ) ) note_ = "The money is not enough for every repair.";
 			reselect();
 		}
-		else if ( verb == "sell" && selected_.mech && !selected_.mech->getForceGroup() )
+		else if ( verb == "sell" )
 		{
-			if ( ld->sellMech( selected_.mech ) ) { selected_ = {}; lastMech_ = nullptr; }
+			if ( !selected_.mech ) note_ = "Select a unit you own.";
+			else if ( selected_.mech->getForceGroup() ) note_ = "Remove this unit from its group first.";
+			else if ( ld->sellMech( selected_.mech ) ) { selected_ = {}; lastMech_ = nullptr; }
 		}
 		else if ( verb == "deploy" && selected_.mech && !selected_.mech->getForceGroup() )
 		{
@@ -1028,6 +1038,7 @@ private:
 	bool same( const Row& a ) const
 	{
 		if ( a.offer >= 0 ) return a.offer == selected_.offer;
+		if ( !a.mech && a.value.contains( "part" ) ) return a.value.at( "part" ) == value( "sel.part", nullptr );
 		if ( a.mech || selected_.mech ) return a.mech == selected_.mech;
 		if ( a.variant || selected_.variant ) return a.variant == selected_.variant;
 		if ( a.pilot || selected_.pilot ) return a.pilot == selected_.pilot;
@@ -1380,6 +1391,7 @@ private:
 	struct Marker { float x, y; std::size_t number; };
 	std::string name_;
 	Page page_, home_;                      // home_: the page this screen opens with
+	bool overlay_ = false;
 	Fit fit_;
 	float mouseX_ = 0, mouseY_ = 0;
 	Row selected_;

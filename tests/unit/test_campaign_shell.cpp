@@ -46,6 +46,15 @@ TEST_CASE( "campaign shell: a page file is read, a bad one is refused with its r
 	CHECK_FALSE( mc2::shell::readPage( f, page, why ) );
 }
 
+TEST_CASE( "campaign shell: MC1 cards service the selected unit in place" )
+{
+	using mc2::shell::cardAction;
+	CHECK( cardAction( "refit", true ) == "repair" );
+	CHECK( cardAction( "repairall", true ) == "repairall" );
+	CHECK( cardAction( "fitpart", true ) == "fitpart" );
+	CHECK( cardAction( "refit", false ) == "refit" );
+}
+
 TEST_CASE( "campaign shell: legacy command center shortcuts work with or without a contract" )
 {
 	using namespace mc2::shell;

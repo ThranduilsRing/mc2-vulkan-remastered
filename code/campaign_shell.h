@@ -310,6 +310,13 @@ template <class File> std::vector<Letters> readLetters( File& f )
 	return out;
 }
 
+// Old MC1 cards used the generic lab verb. Components and ammo are already restored
+// on deployment. Lost structure can still disable the mounted equipment.
+inline std::string_view cardAction( std::string_view verb, bool mc1 )
+{
+	return mc1 && verb == "refit" ? "repair" : verb;
+}
+
 // Earlier MW4 pages put a second button over each shortcut when no contract was taken.
 inline void commandCenter( Page& page )
 {
