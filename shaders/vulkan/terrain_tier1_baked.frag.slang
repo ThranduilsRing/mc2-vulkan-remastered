@@ -1175,7 +1175,9 @@ void main() {
             const float3 Lflat = amb + sun * max(lightDir.z, 0.05);
             const float up = 0.5 + 0.5 * N.z;
             const float open = ampE.on ? ampE.ao : 1.0;
-            const float3 Lsky = amb * (0.30 + 0.70 * up) * open;   // down-facing share = bounce off the ground below (0.3 of the sky level)
+            // sky only from above (N.z), openness from the plane; the lower half-space sees the sunlit ground: bounce = ground albedo (the map's colour here) x the light that ground gets
+            const float gAlb = saturate(dot(g_skinTone, float3(0.299, 0.587, 0.114)) * 1.2);
+            const float3 Lsky = amb * up * open + Lflat * gAlb * (1.0 - up) * lerp(1.0, open, 0.5);
             const float3 Lsun = sun * max(dot(N, lightDir), 0.0) * shadow;
             g_dbgTerms = float3(open, shadow, g_groundAoMul);
             const float3 skinAlb = ampView == 3u ? float3(0.30, 0.22, 0.15) : g_skinRock;   // view 3: a fixed mid-brown, for the Blender light comparison
