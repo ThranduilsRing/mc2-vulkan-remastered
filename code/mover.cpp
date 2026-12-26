@@ -221,13 +221,13 @@ float PilotCheckHalfRate = 5.0;
 
 float DamageRateFrequency = 10.0;
 
-char AttitudeEffect[NUM_ATTITUDES][6] = {
+char AttitudeEffect[NUM_ATTITUDES][6] {
 	{50, 75, 5, -2, 0, 3},
 	{40, 60, 10, -1, 1, 5},
 	{30, 50, 15, 0, 2, 10},
 	{20, 40, 20, 1, 3, 15},
 	{10, 25, 25, 1, 4, 20},
-	{0, 0, 32, 2, 5, 127}
+	{0, 0, 32, 2, 5, 0x7f}
 };
 
 //extern bool SensorAutomaticSuccess;
@@ -707,7 +707,7 @@ glm::vec3 Mover::relativePosition (float angle, float distance, unsigned long fl
 	curRay = glm::vec3(0.0f);
 	float rayLength = 0.0;
 
-	int cellR, cellC;
+	int cellR = 0, cellC = 0;
 	land->worldToCell(curPoint, cellR, cellC);
 	bool cellClear = GameMap->getPassable(cellR, cellC);
 

@@ -20,7 +20,7 @@ void DebugMoveChunk (MoverPtr mover, MoveChunkPtr chunk1, MoveChunkPtr chunk2) {
 		mc2::fmt::to_buf(outString, "Mover World Pos = ({:.4f}, {:.4f}, {:.4f})\n", mover->getPosition().x, mover->getPosition().y, mover->getPosition().z);
 		strcat(ChunkDebugMsg, outString);
 
-		int cellPos[2];
+		int cellPos[2]{};
 		mover->getCellPosition(cellPos[0], cellPos[1]);
 		mc2::fmt::to_buf(outString, "Mover Obj Cell Pos = [{:d}, {:d}]\n", mc2::fmt::as_i32(cellPos[0]), mc2::fmt::as_i32(cellPos[1]));
 		strcat(ChunkDebugMsg, outString);
@@ -425,7 +425,7 @@ void Mover::updateDebugWindow (GameDebugWindow* debugWindow) {
 				mc2::dbg_guard::boundedAppend(s, sizeof(s), " +");
 			debugWindow->print(s);
 		}
-		static const char* moveStateStr[NUM_MOVESTATES] = {
+		static constexpr const char* moveStateStr[NUM_MOVESTATES] = {
 			"SS",
 			"FF",
 			"RR",

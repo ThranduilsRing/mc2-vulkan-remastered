@@ -98,7 +98,7 @@ if (queuePlayerOrder)
 			if (getJumpRange() < distanceFrom(tacOrder.getWayPoint(0)))
 				canJump = false;
 			if (getObjectClass() == BATTLEMECH) {
-				int cellR, cellC;
+				int cellR = 0, cellC = 0;
 				land->worldToCell(tacOrder.getWayPoint(0), cellR, cellC);
 			if (!GameMap->getPassable(cellR, cellC))
 					canJump = false;
@@ -1177,7 +1177,7 @@ static long scoreToValue (float score) {
 	return std::isfinite(score) ? static_cast<long>(score) : 0L;
 }
 
-long Mover::sortWeapons (int* weaponList, long* valueList, long listSize, long sortType, bool skillCheck) {
+auto Mover::sortWeapons(int* weaponList, long* valueList, long listSize, long sortType, bool skillCheck) -> long {
 
 	GameObjectPtr target = pilot->getCurrentTarget();
 	if (!target)

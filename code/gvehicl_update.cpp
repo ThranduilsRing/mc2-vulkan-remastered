@@ -507,7 +507,7 @@ long GroundVehicle::update (void)
 			}
 
 			feedSimHalf(0.0f, 0.0f);
-			int watercellR, watercellC;
+			int watercellR = 0, watercellC = 0;
 			land->worldToCell(position,watercellR, watercellC);
 			const auto wakeVelocity = getVelocity();
 			if (mc2::waterreactive::shouldEmit(getStatus() == OBJECT_STATUS_NORMAL, wakeVelocity.x, wakeVelocity.y) &&
@@ -949,12 +949,12 @@ void GroundVehicle::CopyTo (GroundVehicleData *data)
 	else
 		data->sensorOK					 = false;
 
-	Mover::CopyTo(data);
+	this->Mover::CopyTo(data);
 }
 
 void GroundVehicle::Load (GroundVehicleData *data)
 {
-	Mover::Load(data);
+	this->Mover::Load(data);
 
 	accel 				   	 = data->accel;               
 	velocityMag 	         = data->velocityMag;         

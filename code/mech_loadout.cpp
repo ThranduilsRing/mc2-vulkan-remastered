@@ -827,7 +827,7 @@ bool BattleMech::resetComponents (long totalComponents, long *componentList, boo
 	// Remove all of the components logistics can replace.
 	// Add back in all of the components logistics replaced.
 	// Put in the right body locations using the above table.
-	int32_t localMasterComponentList[MAX_MOVER_INVENTORY_ITEMS];
+	int32_t localMasterComponentList[MAX_MOVER_INVENTORY_ITEMS]{};
 	mc2::components::resetSnapshot(localMasterComponentList, inventory,
 		numOther + numWeapons + numAmmos, ItemLocationToInvLocation, logisticsTable);
 	if (replaceElectronics) {

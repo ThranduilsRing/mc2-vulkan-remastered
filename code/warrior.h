@@ -118,8 +118,7 @@ struct RadioLog {
 //---------------------------------------------------------------------------
 
 struct _TargetPriority {
-	int32_t type;
-	int32_t params[3];
+	int32_t type, params[3];
 }; using TargetPriority = _TargetPriority;
 
 using TargetPriorityPtr = TargetPriority*;
@@ -128,7 +127,7 @@ class TargetPriorityList {
 
 	public:
 
-		int32_t size;
+		int32_t size = 0;
 		TargetPriority		list[MAX_TARGET_PRIORITIES];
 
 	public:
@@ -147,11 +146,11 @@ class TargetPriorityList {
 			destroy();
 		}
 
-		int32_t insert(int32_t index, TargetPriorityPtr priority);
+		auto insert(int32_t index, TargetPriorityPtr priority) -> int32_t;
 
-		void remove(int32_t index);
+		auto remove(int32_t index) -> void;
 
-		int32_t calcAction(MechWarriorPtr pilot, GameObjectPtr target);
+		auto calcAction(MechWarriorPtr pilot, GameObjectPtr target) -> int32_t;
 
 		int32_t calcTarget (MechWarriorPtr pilot, glm::vec3 location, int32_t contactCriteria, int32_t& action);
 };
@@ -568,9 +567,9 @@ class MechWarrior {
 		char					videoStr[MAXLEN_PILOT_VIDEO];
 		char					audioStr[MAXLEN_PILOT_AUDIO];
 		char					brainStr[MAXLEN_PILOT_BRAIN];
-		int32_t index;
-		int32_t paintScheme;
-		int32_t photoIndex;
+		decltype(MechWarriorData::index) index;
+		decltype(MechWarriorData::paintScheme) paintScheme;
+		decltype(MechWarriorData::photoIndex) photoIndex;
 		char					portraitKey[32];
 
 		// Skills and Traits
@@ -586,21 +585,21 @@ class MechWarrior {
 		// Status
 		float					wounds;
 		float					health;
-		int32_t status;
+		decltype(MechWarriorData::status) status;
 		bool					escapesThruEjection;
 		RadioLog				radioLog;
 		bool					notMineYet;				// Pilot must EARNED through logistics!!!
 
 		// Unit
-		int32_t teamId;
+		decltype(MechWarriorData::teamId) teamId;
 		GameObjectWatchID		vehicleWID;			// Must point to a Mover
 
 	public:
 		// Combat Stats and History
-		int32_t numSkillUses[NUM_SKILLS][NUM_COMBAT_STATS];
-		int32_t numSkillSuccesses[NUM_SKILLS][NUM_COMBAT_STATS];
-		int32_t numMechKills[NUM_VEHICLE_CLASSES][NUM_COMBAT_STATS];
-		int32_t numPhysicalAttacks[NUM_PHYSICAL_ATTACKS][NUM_COMBAT_STATS];
+		decltype(MechWarriorData::numSkillUses) numSkillUses;
+		decltype(MechWarriorData::numSkillSuccesses) numSkillSuccesses;
+		decltype(MechWarriorData::numMechKills) numMechKills;
+		decltype(MechWarriorData::numPhysicalAttacks) numPhysicalAttacks;
 		char					skills[NUM_SKILLS];				//Current
 		float					skillRank[NUM_SKILLS];
 		float					skillPoints[NUM_SKILLS];
@@ -608,7 +607,7 @@ class MechWarrior {
 		char					startingSkills[NUM_SKILLS];		//How I arrived in the mission
 		bool					specialtySkills[NUM_SPECIALTY_SKILLS];
 		GameObjectWatchID		killed[MAX_WARRIOR_KILLED];
-		int32_t numKilled;
+		decltype(MechWarriorData::numKilled) numKilled;
 
 		int32_t descID;  // read by the logistics description lookup
 		int32_t nameIndex;  // read by the logistics description lookup
@@ -618,7 +617,7 @@ class MechWarrior {
 		// AI
 		float					timeOfLastOrders;		// when I ask for orders
 		AttackerRec				attackers[MAX_ATTACKERS];			// should never have more than 12 attackers...
-		int32_t numAttackers;
+		decltype(MechWarriorData::numAttackers) numAttackers;
 		float					attackRadius;
 
 		// ABL Brain and Memory
@@ -627,7 +626,7 @@ class MechWarrior {
 		BrainTaskQueue*         brainTaskQueue = nullptr;   // MC2_BRAIN_TASKQ: saved by the BRN1 section
 		MechBrainRuntime*       brainRuntime = nullptr;    // MC2_BRAIN_RUNTIME: saved by the BRN1 section
 		mc2::techbrain::UnitState techState;               // the TechBrain option's per-unit state (code/techbrain_layer.h); saved by the TBR1 section
-		int32_t warriorBrainHandle;
+		decltype(MechWarriorData::warriorBrainHandle) warriorBrainHandle;
 		SymTableNodePtr			brainAlarmCallback[NUM_PILOT_ALARMS];
 		char					debugStrings[NUM_PILOT_DEBUG_STRINGS][MAXLEN_PILOT_DEBUG_STRING];
 
@@ -635,11 +634,11 @@ class MechWarrior {
 		float					brainUpdate;
 		float					combatUpdate;
 		float					movementUpdate;
-		int32_t weaponsStatus[MAX_WEAPONS_PER_MOVER];
-		int32_t weaponsStatusResult;
+		decltype(MechWarriorData::weaponsStatus) weaponsStatus;
+		decltype(MechWarriorData::weaponsStatusResult) weaponsStatusResult;
 
 		bool					useGoalPlan;
-		int32_t mainGoalAction;
+		decltype(MechWarriorData::mainGoalAction) mainGoalAction;
 		GameObjectWatchID		mainGoalObjectWID;
 		glm::vec3			mainGoalLocation;
 		float					mainGoalControlRadius;
@@ -652,7 +651,7 @@ class MechWarrior {
 		TacticalOrder			curTacOrder;
 		PilotAlarm				alarm[NUM_PILOT_ALARMS];
 		PilotAlarm				alarmHistory[NUM_PILOT_ALARMS];	// used by brain update in ABL
-		int32_t alarmPriority;
+		decltype(MechWarriorData::alarmPriority) alarmPriority;
 		bool					curPlayerOrderFromQueue;
 		bool					tacOrderQueueLocked;
 		bool					tacOrderQueueExecuting;
@@ -663,15 +662,15 @@ class MechWarrior {
 		// B7o.4: runtime owners of the queued waypoint markers, index-parallel to the queue slice (a marker exists only for slot < numTacOrdersQueued).
 		// The wire record QueuedTacOrder::marker is dead storage (always null); never copy these, never save them.
 		mc2::QueueMarkerArray<BldgAppearance, MAX_QUEUED_TACORDERS_PER_WARRIOR> queueMarkers;
-		int32_t tacOrderQueueIndex;
-		int32_t nextTacOrderId;
-		int32_t lastTacOrderId;
+		decltype(MechWarriorData::tacOrderQueueIndex) tacOrderQueueIndex;
+		decltype(MechWarriorData::nextTacOrderId) nextTacOrderId;
+		decltype(MechWarriorData::lastTacOrderId) lastTacOrderId;
 
-		int32_t coreScanTargetWID;
-		int32_t coreAttackTargetWID;
-		int32_t coreMoveTargetWID;
+		decltype(MechWarriorData::coreScanTargetWID) coreScanTargetWID;
+		decltype(MechWarriorData::coreAttackTargetWID) coreAttackTargetWID;
+		decltype(MechWarriorData::coreMoveTargetWID) coreMoveTargetWID;
 		TargetPriorityList		targetPriorityList;
-		int32_t brainState;
+		decltype(MechWarriorData::brainState) brainState;
 		bool					willHelp;
 
 		MoveOrders				moveOrders;
@@ -699,7 +698,7 @@ class MechWarrior {
 		// No failure recorded. Frames can be negative after a restore at a low path-manager counter.
 		static constexpr int32_t	kNoJumpFailFrame = std::numeric_limits<int32_t>::min();
 
-		uint32_t debugFlags;
+		decltype(MechWarriorData::debugFlags) debugFlags;
 
 		RadioPtr				radio;
 		bool					isPlayingMsg;		//Always false unless I'm playing a message!
@@ -709,15 +708,15 @@ class MechWarrior {
 
 	public:
 
-		static int32_t numWarriors;
-		static int32_t numWarriorsInCombat;
+		static decltype(StaticMechWarriorData::numWarriors) numWarriors;
+		static decltype(StaticMechWarriorData::numWarriorsInCombat) numWarriorsInCombat;
 		static bool				brainsEnabled[MAX_TEAMS];
 		static float			minSkill;
 		static float			maxSkill;
-		static int32_t increaseCap;
+		static decltype(StaticMechWarriorData::increaseCap) increaseCap;
 		static float			maxVisualRadius;
-		static int32_t curEventID;
-		static int32_t curEventTrigger;
+		static decltype(StaticMechWarriorData::curEventID) curEventID;
+		static decltype(StaticMechWarriorData::curEventTrigger) curEventTrigger;
 
 		static MechWarrior*		warriorList[MAX_WARRIORS];
 
@@ -1255,7 +1254,7 @@ class MechWarrior {
 
 		AttackerRecPtr getAttackerInfo (unsigned long attackerWID);
 
-		long getAttackers(unsigned int* attackerList, float seconds);
+		auto getAttackers (unsigned int*, float) -> long;
 
 		long scanOwnVehicle (void);
 
@@ -1709,7 +1708,7 @@ class MechWarrior {
 
 		long handleAlarm (long alarmCode, unsigned long triggerId = 0);
 
-		int32_t getAlarmTriggers(int32_t alarmCode, int32_t* triggerList);
+		auto getAlarmTriggers (int32_t, int32_t*) -> int32_t;
 
 
 		void clearAlarm (long alarmCode);
@@ -1760,7 +1759,7 @@ class MechWarrior {
 
 		long getBrainState (void);
 
-		long getEventHistory(long alarmCode, int* paramList);
+		auto getEventHistory (long, int*) -> long;
 
 		struct EventHistoryResult { long eventID = -1; long count = 0; };
 		EventHistoryResult getNextEventHistory (int* paramList);

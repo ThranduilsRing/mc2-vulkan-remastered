@@ -1103,7 +1103,7 @@ void execIsOffMap (void) {
 			return;
 		}
 	}
-	int row, col;
+	int row = 0, col = 0;
 	land->worldToCell(pos, row, col);
 	ABLi_pushBoolean(GameMap->getOffMap(row, col) ? true : false);
 }

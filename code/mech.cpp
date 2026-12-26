@@ -1086,14 +1086,14 @@ void BattleMech::CopyTo (MechData *data)
 	if (appearance)
 		static_cast<Mech3DAppearance *>(appearance)->copyTo(&(data->apData));
 
-	Mover::CopyTo(data);
+	this->Mover::CopyTo(data);
 	if (!chassisStem.empty() && chassisStem.size() < sizeof(data->appearanceTypeID))
 		strcpy(data->appearanceTypeID, chassisStem.c_str());   // the type has no name to save, or that of another chassis
 }
 
 void BattleMech::Load (MechData *data)
 {
-	Mover::Load(data);
+	this->Mover::Load(data);
 	// The object loader asked before it chose the body (a mech with a body keeps that answer, and its warning is not repeated).
 	if (!appearance) chassisStem = savedChassisStem(*data, getObjectType()->getAppearanceTypeName());
 

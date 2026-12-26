@@ -412,13 +412,13 @@ class BattleMech : public Mover {
 
 		float				rotateValues[6];
 		
-		int32_t             ItemLocationToInvLocation[MAX_MOVER_INVENTORY_ITEMS];
+		decltype(MechData::ItemLocationToInvLocation) ItemLocationToInvLocation;
 		
 		float				damageAfterDisabled;			// Stores damaged inflicted after disabled.
 															// Once we reach the threshold, BLOW the mech for real!!
 															
-		int32_t             numArmorComponents;
-		int32_t             cBills;
+		decltype(MechData::numArmorComponents) numArmorComponents;
+		decltype(MechData::cBills) cBills;
 
 	//----------------
 	//Member Functions
