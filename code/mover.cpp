@@ -375,6 +375,8 @@ MoverGroupPtr Mover::getGroup (void) {
 
 	if (groupId == -1)
 		return(nullptr);
+	if (commanderId < 0)
+		return(nullptr);
 	return(Commander::commanders[commanderId]->getGroup(groupId));
 }
 
