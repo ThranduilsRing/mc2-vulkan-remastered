@@ -1033,8 +1033,10 @@ void releaseWhenDisabled() {
 	if (g.mech->getPilot()) g.mech->getPilot()->orderStop(false, true);
 	g.mech->setDrawBars(true); g.mech->setDrawBrackets(true); g.mech->setDrawText(true);
 	mc2::fmt::print_out("[PILOT v1] tick={} event=release reason=option_off\n", g.tick);
+	const long keepTick = g.tick;
 	dropIcon(s_ownIcon); dropIcon(s_tgtIcon); for (DollIcon& ri : s_rosterIcon) dropIcon(ri);
 	g = Session{};
+	g.tick = keepTick;
 }
 
 void simTickBegin() {
