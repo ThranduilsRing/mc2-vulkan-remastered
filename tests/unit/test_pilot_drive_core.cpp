@@ -970,5 +970,9 @@ TEST_CASE("pilot point-blank and overhead rays keep their contacts in front of t
 TEST_CASE("pilot vertical bolt travels to contact instead of arriving at zero horizontal distance") {
 	CHECK(remainingSquared(kSightPoint, 0,0,80) == 6400);
 	CHECK(remainingSquared(kSightPoint, 0,0,0) == 0);
+	CHECK_FALSE(reachedSightPoint(remainingSquared(kSightPoint, 0,0,20), 10, false));
+	CHECK_FALSE(reachedSightPoint(remainingSquared(kSightPoint, 0,0,10), 10, true));
+	CHECK(reachedSightPoint(remainingSquared(kSightPoint, 0,0,10), 10, false));
+	CHECK(reachedSightPoint(remainingSquared(kSightPoint, 3,4,0), 10, false));
 	for (int stock : {-1,0,1}) CHECK(remainingSquared(stock, 3,4,80) == 25);
 }
