@@ -365,16 +365,43 @@ float rtMoverSunVisibility(float3 worldPos, float3 N, float3 sun) {   // raw vis
     if (moverShadowFloor(0.4) >= 0.999) return 1.0;
     return rtSunVisibilityMasked(worldPos, N, sun, sunShadowFloor(0.4) >= 0.999 ? 0x02u : 0x06u, false);
 }
+// TREE-STORED-LIGHT (mode 3, needs MC2_TREE_STORED_SHADOW=1 so the file is loaded): the sun line of a tree point, read from the stored share file at the ground
+// point whose sun ray passes through the point. The file's leaf shade there counts only when the point lies at or below the mean occluder height of that
+// ray (a neighbour crown above it); above that height the occluders are below the point and it is lit, which also leaves the tree's own crown to the
+// baked per-vertex term (vTree.w) instead of counting it twice. -1 = file not usable here (chunk not stored, sun differs): the caller traces.
+#ifndef TREE_SHARE_LEN
+#define TREE_SHARE_LEN bufLength(terrainSun)
+#define TREE_SHARE_TIME sunParams.sunTreeSwayTime
+#define TS_MIX lerp
+#define TS_FRAC frac
+#define TS_BITS asuint
+#define TS_FLOAT asfloat
+#define TS_DIFF(a, b) any((a) != (b))
+#define TS_OUT(p, n) (any((p) < float2(0.0)) || any((p) >= float2(n)))
+#include "tree_share_read.glsl"
+#endif
+float treeStoredSunVisibility(float3 worldPos, float footZ, float3 sun) {
+    float3 L = normalize(sun);
+    float H = max(worldPos.z - footZ, 0.0);
+    float2 g = worldPos.xy - L.xy * (H / max(L.z, 0.05));
+    float share = terrainTreeShare(float3(g, worldPos.z));
+    if (share < 0.0) return -1.0;
+    float side = float(terrainSun[1]);
+    float2 p = (float2(g.x, -g.y) + asfloat(terrainSun[0])) / kTerrainSunChunkWorld;
+    uint2 c = uint2(clamp(p, float2(0.0), float2(side - 1.0)));
+    float occ = tsHeightAt(terrainSun[1] * terrainSun[1], c.x + terrainSun[1] * c.y, frac(p));
+    return lerp(share, 1.0, smoothstep(occ + 1.0, occ + 5.0, H));
+}
 // PERF-TREES-3 tree receivers: mode 0 = rtMoverSunVisibility (the 16-ray ring, look A); 1 = the static-prop term is one hard ray along the sun (look B);
 // 2 = movers only (look C: static props and trees reach a tree through the raster tree-object map and the baked static map).
-float rtTreeSunVisibility(float3 worldPos, float3 N, float3 sun, int mode) {
+float rtTreeSunVisibility(float3 worldPos, float3 N, float3 sun, int mode, float footZ) {
     if (mode == 0 || moverShadowFloor(0.4) >= 0.999) return rtMoverSunVisibility(worldPos, N, sun);
     RT_CENSUS(RT_CENSUS_PIXELS);
     RT_CENSUS_IF(!(dot(N, sun) > 0.0), RT_CENSUS_TREE_NDOTL_SKIP);
     if (dot(N, sun) <= 0.0) return 1.0;
     SunRing g = rtSunRing(worldPos, N, sun, 0.0, moverFrame.sun.w);
     float v = 1.0;
-    if (mode == 1 && sunShadowFloor(0.4) < 0.999 && RT_SUN_PROP_MASK != 0) {
+    if ((mode == 1 || mode == 3) && sunShadowFloor(0.4) < 0.999 && RT_SUN_PROP_MASK != 0) {
         v = terrainSunVisibility(worldPos, moverFrame.sun);
         RT_CENSUS_IF(v >= 0.0, RT_CENSUS_SUN_CACHE_HIT);
         RT_CENSUS_IF(v == 0.0, RT_CENSUS_TREE_CACHE_SHADOWED);
@@ -382,6 +409,7 @@ float rtTreeSunVisibility(float3 worldPos, float3 N, float3 sun, int mode) {
         RT_CENSUS_IF(v < 0.0 && rtCensusMiss == 2, RT_CENSUS_TREE_MISS_ABOVE);
         RT_CENSUS_IF(v < 0.0 && rtCensusMiss == 3, RT_CENSUS_TREE_MISS_OTHER);
         RT_CENSUS_IF(v < 0.0, RT_CENSUS_TREE_HARD_RAY);
+        if (v < 0.0 && mode == 3) v = treeStoredSunVisibility(worldPos, footZ, sun);
         if (v < 0.0) {
             bool blocked = rtSunRayBlocked(g.origin, g.L);
             RT_CENSUS_IF(blocked, RT_CENSUS_TREE_HARD_BLOCKED);
