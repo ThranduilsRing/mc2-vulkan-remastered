@@ -186,6 +186,7 @@ void crSkin(float3 macroN, float3 wpDx, float3 wpDy, float blocked, float3 baseC
     g_skinW = 0.0;
     float sw = max(cliffSkinWeight(macroN.z), cliffSkinBlockedWeight(blocked, macroN.z));
     if (sw <= 0.01) return;
+    sw = smoothstep(0.0, 0.55, sw);   // same support as the mask, a faster rise: the transition ring no longer shows the biome rock's orange through the skin
     float3 wp = v_worldPos;
     float4 W = cliffSkinAxisW(macroN.xy);
     float cm = cliffSkinCopyMix(wp);
