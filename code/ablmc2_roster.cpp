@@ -216,7 +216,11 @@ void execAddMoverToPlayer (void) {
 	// MW4: a single wrecked 'mech handed over in a script-held mission is a prize; setMissionCompleted brings it home whole.
 	const auto markPrize = [](MoverPtr m) {
 		if (m->getObjectType()->getObjectTypeClass() == BATTLEMECH_TYPE && (m->isDestroyed() || m->isDisabled()))
+		{
+			if (!m->prizeWreck)
+				m->prizeLossTeam = m->getTeam();
 			m->prizeWreck = true;
+		}
 	};
 	const bool scriptHeld = objective_script_bridge::missionIsScriptHeld();
 
