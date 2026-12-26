@@ -46,6 +46,8 @@ struct Damage
 
 struct MechRow { long entry = 0; std::string variant; Damage damage; };   // entry = the unit's number among the save's inventory blocks
 
+struct Offer { long component = 0, count = 0, price = 0; };
+
 struct State
 {
 	long version = blockVersion;
@@ -55,6 +57,8 @@ struct State
 	std::map<std::string, std::string, std::less<>> values;   // the campaign's own notes, such as week = 3 (set())
 	std::map<std::string, long, std::less<>> parts;   // part name -> pieces in the company's own store (PartStore campaigns)
 	bool partsGiven = false;                          // the start parts are in the store; without it a load gives them once
+	std::map<long, Offer> offers; // source ID -> mapped component, remaining pieces, RP
+	long offerStages = 0;
 	long stockStages = 0;                            // so many stages of the campaign have added their pieces to the stock
 	long lastBonus = 0;
 	std::string unread;                               // lines of a newer build
@@ -116,6 +120,9 @@ inline std::string write( const State& s )
 	for ( const auto& [name, count] : s.stock ) add( std::format( "st Shop{} = \"{} {}\"\r\n", n++, count, name ) );
 	n = 0;
 	for ( const auto& [name, count] : s.parts ) if ( count > 0 ) add( std::format( "st Store{} = \"{} {}\"\r\n", n++, count, name ) );
+	if ( s.offerStages ) out += std::format( "l OfferStages = {}\r\n", s.offerStages );
+	for ( const auto& [id, o] : s.offers )
+		add( std::format( "st Offer{} = \"{} {} {} {}\"\r\n", id, id, o.component, o.count, o.price ) );
 	if ( s.partsGiven ) out += "l StoreGiven = 1\r\n";
 	n = 0;
 	for ( const auto& [name, value] : s.values )   // a long note takes several lines of the same name
@@ -186,6 +193,17 @@ inline State read( std::string_view body )
 			if ( !ok || value.empty() ) { ++s.bad; continue; }
 			m.variant = value;
 			s.mechs.push_back( std::move( m ) );
+		}
+		else if ( key == "OfferStages" ) number( 0, 9999, s.offerStages );
+		else if ( detail::numbered( key, "Offer" ) )
+		{
+			long id = 0;
+			Offer o;
+			if ( !text || !detail::take( value, 0, 65535, id ) || !detail::take( value, 0, 65535, o.component )
+				|| !detail::take( value, 0, 9999, o.count ) ) { ++s.bad; continue; }
+			const int bad = s.bad;
+			number( 0, 100'000'000, o.price );
+			if ( bad == s.bad ) s.offers[id] = o;
 		}
 		else if ( key == "StoreGiven" ) { long given = 0; number( 0, 1, given ); s.partsGiven = given != 0; }
 		else if ( detail::numbered( key, "Store" ) )
