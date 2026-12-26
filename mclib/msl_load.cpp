@@ -563,7 +563,9 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 			return(-1);
 		}
 
-		textureData += strlen(ASE_MATERIAL_COUNT)+1;
+		textureData += strlen(ASE_MATERIAL_COUNT);
+		if (*textureData)
+			textureData++;
 		GetNumberData(textureData,numberData);
 		long numMaterials = atol(numberData);
 
@@ -580,7 +582,9 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 				return(-1);
 			}
 	
-			textureData += strlen(ASE_MATERIAL_CLASS)+1;
+			textureData += strlen(ASE_MATERIAL_CLASS);
+			if (*textureData)
+				textureData++;
 			GetWordData(textureData,numberData);
 	
 			if (strstr(numberData,"Standard"))
@@ -728,7 +732,9 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 		while (aseScan != nullptr)
 		{
 			numTG_TypeShapes++;
-			aseScan += strlen(ASE_OBJECT)+1;
+			aseScan += strlen(ASE_OBJECT);
+			if (*aseScan)
+				aseScan++;
 			aseScan = strstr(aseScan,ASE_OBJECT);
 		}
 	
@@ -741,7 +747,9 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 			// Do not count them!
 			aseScan = strstr(aseScan,ASE_NODE_NAME);
 			if (!aseScan) { mslAssetLoadEvent("parse_fail", "ase", "no_node_name", fileName); return(-1); }								//Node must have a NAME, right?
-			aseScan += strlen(ASE_NODE_NAME)+1;
+			aseScan += strlen(ASE_NODE_NAME);
+			if (*aseScan)
+				aseScan++;
 	
 			char chkWord[512];
 			GetWordData(aseScan,chkWord);
@@ -751,7 +759,9 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 				numTG_TypeShapes++;
 			}
 	
-			aseScan += strlen(ASE_HELP_OBJECT)+1;
+			aseScan += strlen(ASE_HELP_OBJECT);
+			if (*aseScan)
+				aseScan++;
 			aseScan = strstr(aseScan,ASE_HELP_OBJECT);
 		}
 	
@@ -787,7 +797,9 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 				// Do not count them!
 				aseScan = strstr(aseScan,ASE_NODE_NAME);
 				if (!aseScan) { mslAssetLoadEvent("parse_fail", "ase", "no_node_name", fileName); free(aseData); return(-1); }								//Node must have a NAME, right?
-				aseScan += strlen(ASE_NODE_NAME)+1;
+				aseScan += strlen(ASE_NODE_NAME);
+				if (*aseScan)
+					aseScan++;
 	
 				char chkWord[512];
 				GetWordData(aseScan,chkWord);
@@ -817,7 +829,9 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 				char *scanStart = aseScan;
 				scanStart = strstr(scanStart,ASE_NODE_NAME);
 				if (!scanStart) { mslAssetLoadEvent("parse_fail", "ase", "no_node_name", fileName); return(-1); }								//Node must have a NAME, right?
-				scanStart += strlen(ASE_NODE_NAME)+1;
+				scanStart += strlen(ASE_NODE_NAME);
+				if (*scanStart)
+					scanStart++;
 	
 				char chkWord[512];
 				GetWordData(scanStart,chkWord);
@@ -886,7 +900,9 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 			}
 	
 			startIndex++;
-			aseScan += strlen(ASE_OBJECT)+1;
+			aseScan += strlen(ASE_OBJECT);
+			if (*aseScan)
+				aseScan++;
 			aseScan = strstr(aseScan,ASE_OBJECT);
 		}
 	

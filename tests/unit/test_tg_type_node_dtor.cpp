@@ -3,14 +3,21 @@
 #include "doctest.h"
 #include "tgl.h"
 
+#include <cstddef>
 #include <cstdint>
+#include <cstdlib>
+#include <cstring>
 #include <memory>
+#include <string>
 #include <type_traits>
 #include <vector>
 
-// The base's out-of-line virtuals live in tgl_types.cpp (GL/GameOS dependent); this binary does not link it.
+#include "tg_type_helpers.inc"
+#include "tg_type_node_helper.inc"
+#include "tg_type_shape_helper.inc"
+
+// The remaining out-of-line virtuals live in tgl_types.cpp (GL/GameOS dependent); this binary stubs them.
 void TG_TypeNode::destroy (void) { init(); }
-long TG_TypeNode::MakeFromHelper (BYTE*, const char*) { return 0; }
 std::unique_ptr<TG_Shape> TG_TypeNode::CreateFrom (void) { return nullptr; }
 bool TG_TypeNode::LoadBinaryCopy (File&) { return true; }
 void TG_TypeNode::SaveBinaryCopy (File&) {}
@@ -103,7 +110,6 @@ TypeShapeProbe* TypeShapeProbe::last = nullptr;
 
 // The other TG_TypeShape virtuals live in tgl_types.cpp (GL/GameOS dependent); they are never called here.
 long TG_TypeShape::ParseASEFile (BYTE*, const char*) { return 0; }
-long TG_TypeShape::MakeFromHelper (BYTE*, const char*) { return 0; }
 long TG_TypeShape::SetTextureHandle (DWORD, DWORD) { return 0; }
 long TG_TypeShape::SetTextureAlpha (DWORD, bool) { return 0; }
 void TG_TypeShape::CreateListOfTextures (TG_TexturePtr, DWORD) {}
@@ -138,4 +144,34 @@ TEST_CASE("TG_TypeShape: the real destroy() empties the stores, through a unique
 		store.push_back(nullptr);  // an aborted load leaves empty slots
 		std::vector<std::unique_ptr<TG_TypeNode>>().swap(store);  // TG_TypeMultiShape::destroy releases the owners this way
 	}
+}
+
+TEST_CASE("TG_TypeNode/TypeShape: truncated TM_POS coordinates are refused before reading past the buffer")
+{
+	char number[16];
+	char *cursor = GetNumberData(const_cast<char*>("0"), number, sizeof(number));
+	REQUIRE(cursor != nullptr);
+	CHECK(std::strcmp(number, "0") == 0);
+	CHECK(*cursor == '\0');
+	CHECK(GetNumberData(cursor, number, sizeof(number)) == nullptr);
+	CHECK(number[0] == '\0');
+
+	TG_TypeNode node;
+	node.init();
+	std::string truncatedAtFirst = "*NODE_NAME \"part\"\n*TM_POS 0";
+	CHECK(node.MakeFromHelper(reinterpret_cast<BYTE*>(truncatedAtFirst.data()), "trunc.ase") == -1);
+	std::string truncatedAtSecond = "*NODE_NAME \"part\"\n*TM_POS 1 2";
+	CHECK(node.MakeFromHelper(reinterpret_cast<BYTE*>(truncatedAtSecond.data()), "trunc.ase") == -1);
+	std::string valid = "*NODE_NAME \"part\"\n*TM_POS 1 2 3\n";
+	CHECK(node.MakeFromHelper(reinterpret_cast<BYTE*>(valid.data()), "valid.ase") == 0);
+	CHECK(node.GetNodeCenter().x == -1.0f);
+	CHECK(node.GetNodeCenter().z == 2.0f);
+	CHECK(node.GetNodeCenter().y == 3.0f);
+
+	TG_TypeShape shape;
+	std::string shapeTruncated = "*NODE_NAME \"part\"\n*TM_POS 1";
+	CHECK(shape.MakeFromHelper(reinterpret_cast<BYTE*>(shapeTruncated.data()), "trunc.ase") == -1);
+	std::string shapeValid = "*NODE_NAME \"part\"\n*TM_POS 1 2 3\n";
+	CHECK(shape.MakeFromHelper(reinterpret_cast<BYTE*>(shapeValid.data()), "valid.ase") == 0);
+	CHECK(shape.GetNodeCenter().z == 2.0f);
 }

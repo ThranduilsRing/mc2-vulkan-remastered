@@ -27,10 +27,13 @@ static bool tgNameContainsCI(mc2::czstring hay, mc2::czstring needle)
 	return false;
 }
 
-void GetNumberData (char *rawData, char *result, size_t resultSize)
+char *GetNumberData (char *rawData, char *result, size_t resultSize)
 {
 	if (!result || resultSize == 0)
-		return;
+		return nullptr;
+	result[0] = 0;
+	if (!rawData)
+		return nullptr;
 
 	long startIndex = 0;
 	while (	rawData[startIndex] != '\0' &&
@@ -42,6 +45,9 @@ void GetNumberData (char *rawData, char *result, size_t resultSize)
 	{
 		startIndex++;
 	}
+
+	if (rawData[startIndex] == '\0')
+		return nullptr;
 
 	long endIndex = startIndex;
 	while (	(rawData[endIndex] == '+') ||
@@ -58,6 +64,7 @@ void GetNumberData (char *rawData, char *result, size_t resultSize)
 		length = resultSize - 1;
 	memcpy(result,&rawData[startIndex],length);
 	result[length] = 0;
+	return rawData + endIndex;
 }
 
 // Text of the first number after key (result: 512 characters). False when the file has no such key or is cut before a number.
@@ -180,10 +187,13 @@ std::unique_ptr<TG_Shape> TG_TypeNode::CreateFrom (void)
 long TG_TypeNode::MakeFromHelper (BYTE *aseBuffer, mc2::czstring fileName)
 {
 	char *nodeName = strstr(reinterpret_cast<char *>(aseBuffer),ASE_NODE_NAME);
-	gosASSERT(nodeName != nullptr);
+	if (!nodeName)
+		return (-1);
 
 	char nodeString[1024];
-	nodeName += strlen(ASE_NODE_NAME)+1;
+	nodeName += strlen(ASE_NODE_NAME);
+	if (*nodeName)
+		nodeName++;
 	GetNameData(nodeName,nodeString);
 	
 #ifdef _DEBUG
@@ -204,7 +214,9 @@ long TG_TypeNode::MakeFromHelper (BYTE *aseBuffer, mc2::czstring fileName)
 	// We will get the next GeomObject's parent if we don't check length!
 	if ((parentName != nullptr) && ((parentName - nodeName) < MAX_SCAN_LENGTH))
 	{
-		parentName += strlen(ASE_NODE_PARENT)+1;
+		parentName += strlen(ASE_NODE_PARENT);
+		if (*parentName)
+			parentName++;
 		GetNameData(parentName,nodeString);
 		
 		strncpy(parentId, nodeString, sizeof(parentId) - 1);
@@ -218,21 +230,29 @@ long TG_TypeNode::MakeFromHelper (BYTE *aseBuffer, mc2::czstring fileName)
 	//----------------------------------------------------
 	// Store off NODE ABS position for heirarchy
 	nodeName = strstr(reinterpret_cast<char *>(aseBuffer),ASE_NODE_POS);
-	gosASSERT(nodeName != nullptr);
+	if (!nodeName)
+		return (-1);
 
-	nodeName += strlen(ASE_NODE_POS)+1;
+	nodeName += strlen(ASE_NODE_POS);
+	if (*nodeName)
+		nodeName++;
 
 	char numData[512];
 
-	GetNumberData(nodeName,numData);
+	char *next = GetNumberData(nodeName,numData,sizeof(numData));
+	if (!next)
+		return (-1);
 	nodeCenter.x = -static_cast<float>(atof(numData));
-	nodeName += strlen(numData)+1;
+	nodeName = next;
 
-	GetNumberData(nodeName,numData);
+	next = GetNumberData(nodeName,numData,sizeof(numData));
+	if (!next)
+		return (-1);
 	nodeCenter.z = static_cast<float>(atof(numData));
-	nodeName += strlen(numData)+1;
+	nodeName = next;
 
-	GetNumberData(nodeName,numData);
+	if (!GetNumberData(nodeName,numData,sizeof(numData)))
+		return (-1);
 	nodeCenter.y = static_cast<float>(atof(numData));
 
 	return(0);
@@ -470,10 +490,13 @@ void TG_Shape::destroy (void)
 long TG_TypeShape::MakeFromHelper (BYTE *aseBuffer, mc2::czstring fileName)
 {
 	char *nodeName = strstr(reinterpret_cast<char *>(aseBuffer),ASE_NODE_NAME);
-	gosASSERT(nodeName != nullptr);
+	if (!nodeName)
+		return (-1);
 
 	char nodeString[1024];
-	nodeName += strlen(ASE_NODE_NAME)+1;
+	nodeName += strlen(ASE_NODE_NAME);
+	if (*nodeName)
+		nodeName++;
 	GetNameData(nodeName,nodeString);
 	
 #ifdef _DEBUG
@@ -494,7 +517,9 @@ long TG_TypeShape::MakeFromHelper (BYTE *aseBuffer, mc2::czstring fileName)
 	// We will get the next GeomObject's parent if we don't check length!
 	if ((parentName != nullptr) && ((parentName - nodeName) < MAX_SCAN_LENGTH))
 	{
-		parentName += strlen(ASE_NODE_PARENT)+1;
+		parentName += strlen(ASE_NODE_PARENT);
+		if (*parentName)
+			parentName++;
 		GetNameData(parentName,nodeString);
 		
 		strncpy(parentId, nodeString, sizeof(parentId) - 1);
@@ -506,21 +531,29 @@ long TG_TypeShape::MakeFromHelper (BYTE *aseBuffer, mc2::czstring fileName)
 	}
 
 	nodeName = strstr(reinterpret_cast<char *>(aseBuffer),ASE_NODE_POS);
-	gosASSERT(nodeName != nullptr);
+	if (!nodeName)
+		return (-1);
 
-	nodeName += strlen(ASE_NODE_POS)+1;
+	nodeName += strlen(ASE_NODE_POS);
+	if (*nodeName)
+		nodeName++;
 
 	char numData[512];
 
-	GetNumberData(nodeName,numData);
+	char *next = GetNumberData(nodeName,numData,sizeof(numData));
+	if (!next)
+		return (-1);
 	nodeCenter.x = -static_cast<float>(atof(numData));
-	nodeName += strlen(numData)+1;
+	nodeName = next;
 
-	GetNumberData(nodeName,numData);
+	next = GetNumberData(nodeName,numData,sizeof(numData));
+	if (!next)
+		return (-1);
 	nodeCenter.z = static_cast<float>(atof(numData));
-	nodeName += strlen(numData)+1;
+	nodeName = next;
 
-	GetNumberData(nodeName,numData);
+	if (!GetNumberData(nodeName,numData,sizeof(numData)))
+		return (-1);
 	nodeCenter.y = static_cast<float>(atof(numData));
 
 	numTypeVertices = 0;
