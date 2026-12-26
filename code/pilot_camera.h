@@ -156,7 +156,13 @@ Placement placeChase(Rig r, float size, float previous, const std::vector<Blocke
 		const Vec3 p = add(r.slot, mul(u, d));
 		return p.z >= height(p) + kClearanceM;
 	};
-	const float limit = easeArm(previous, arm.distance);
+	// At full zoom an assault's shoulder offset can exceed 27 m, missing a
+	// nearby low target altogether. Ease into a closer over-shoulder view only
+	// for deliberate depression. withArm preserves the mech's angular slot.
+	const float down = clampf((r.pitchDeg - 20.0f) / (kPitchMaxDeg - 20.0f), 0.f, 1.f);
+	const float close = down * down * (3.f - 2.f * down);
+	const float framing = nominal + (12.f * size - nominal) * close;
+	const float limit = easeArm(previous, std::min(arm.distance, framing));
 	while (clear < limit) {
 		float next = std::min(clear + 1.0f, limit);
 		if (!above(next)) {

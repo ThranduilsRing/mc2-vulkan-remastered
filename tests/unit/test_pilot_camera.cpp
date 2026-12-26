@@ -194,3 +194,16 @@ TEST_CASE("pilot fade covers a lance mate, a low vehicle and the near sight but 
 	CHECK_FALSE(camera::obscuresPilot(eye, slot, dir, {{7,-50,0}, 8, 12}, true));
 	CHECK(camera::obscuresPilot(eye, eye, dir, {{7,17,0}, 5, 14}, true));
 }
+
+TEST_CASE("pilot can point down at a low mover 11 m away even on the outside shoulder at full zoom") {
+	for (float size : {1.f, 2.2f})
+	for (float zoom : {0.6f, 1.8f})
+	for (float shoulder : {-7.f, 7.f}) {
+		const auto r = camera::chaseRig({}, 0, -45, 0, shoulder, size, zoom);
+		const auto v = camera::placeChase(r, size, -1, {}, [](Vec3) { return 0.f; }).rig;
+		const auto t = camera::moverHit(v.eye, v.forward, {0,-11,2.5f}, 7);
+		CHECK(t > 0);
+		if (t > 0) checkSight(v, camera::add(v.eye, camera::mul(v.forward, t)));
+		CHECK(v.pitchDeg == r.pitchDeg);
+	}
+}
