@@ -173,6 +173,7 @@ public:
 		status = RUNNING;
 		page_ = home_;
 		vars_["ask"].clear();
+		if ( name_ == "selection" && PlayerFrontEnd::activeModId() == "mw4_campaign" ) vars_["view"].clear();
 		selected_ = {};
 		lastMech_ = nullptr;
 		scroll_.clear();
@@ -220,7 +221,8 @@ public:
 		pull_ = {};
 		focus_.reset();
 		film_.reset();
-		if ( !page_.start.empty() && shown( page_.startShow, look() ) ) act( expand( page_.start, look() ) );
+		// Expand each step after the preceding init/set has run, just as for a click.
+		if ( !page_.start.empty() && shown( page_.startShow, look() ) ) act( page_.start );
 	}
 	void end() override { status = DONE; film_.reset(); camera_.setMech( nullptr ); shownModel_.clear(); drag_ = {}; arrow_ = {}; pull_ = {}; }   // a finished page draws nothing behind the next screen
 
@@ -919,9 +921,10 @@ private:
 			note_ = launchRefusal();
 			if ( note_.empty() ) { g_jump = { 4, 1 }; status = JUMP; }
 		}
-		else if ( verb == "mission" && selected_.value.contains( "file" ) )
+		else if ( verb == "mission" )
 		{
-			if ( ld->setCurrentMission( selected_.value["file"].c_str() ) ) readMission();
+			if ( selected_.value.contains( "file" ) && ld->setCurrentMission( selected_.value.at( "file" ).c_str() ) ) readMission();
+			else { refused_ = true; note_ = "Choose an available mission."; }
 		}
 		else if ( verb == "refit" && selected_.mech && !ld->isVehicleUnit( selected_.mech ) )
 		{
@@ -1460,6 +1463,7 @@ std::unique_ptr<LogisticsScreen> open( std::string_view name, bool lost )
 	if ( name.empty() || MPlayer || !ld || !ld->hasCampaignRules() || ld->isSingleMission() || ld->career.active() ) return nullptr;
 	auto page = readWhole( name );
 	if ( !page ) return nullptr;
+	if ( name == "selection" && PlayerFrontEnd::activeModId() == "mw4_campaign" ) commandCenter( *page );
 	mc2::fmt::print_out( "[CAMPAIGN_SHELL] screen={} items={}\n", name, page->items.size() );
 	return std::make_unique<Screen>( std::string( name ), std::move( *page ), lost );
 }

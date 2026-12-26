@@ -310,6 +310,23 @@ template <class File> std::vector<Letters> readLetters( File& f )
 	return out;
 }
 
+// Earlier MW4 pages put a second button over each shortcut when no contract was taken.
+inline void commandCenter( Page& page )
+{
+	const auto shortcut = []( const Item& it ) { return it.art == "nav_market.png" || it.art == "nav_mechlab.png"; };
+	std::erase_if( page.items, [&]( const Item& it ) {
+		return shortcut( it ) && it.show == "!{var.view}=star&!{keep.taken}";
+	} );
+	for ( Item& it : page.items )
+		if ( shortcut( it ) && it.show == "!{var.view}=star&{keep.taken}" ) it.show = "!{var.view}=star";
+}
+
+// Only the shortcut's outer screen returns directly. A purchase opened inside the bay still returns to the bay.
+inline bool shortcutDone( int entryRow, int x, int y, bool horizontal, bool down )
+{
+	return x == 2 && y == entryRow && ( ( y == 0 && down ) || ( y == 1 && horizontal ) );
+}
+
 // The screen `name` of the running solo campaign's mod; null when the mod brings none (then ours is used) or its file is bad (logged).
 std::unique_ptr<LogisticsScreen> open( std::string_view name, bool lost = false );
 bool settles( const LogisticsScreen* page );   // a result page with Salvage = 1: nothing of ours follows it

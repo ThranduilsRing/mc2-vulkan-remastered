@@ -46,6 +46,31 @@ TEST_CASE( "campaign shell: a page file is read, a bad one is refused with its r
 	CHECK_FALSE( mc2::shell::readPage( f, page, why ) );
 }
 
+TEST_CASE( "campaign shell: legacy command center shortcuts work with or without a contract" )
+{
+	using namespace mc2::shell;
+	Page p;
+	for ( const char* art : { "nav_market.png", "nav_mechlab.png" } )
+	{
+		p.items.push_back( Item{ .art = art, .action = "go:bay", .show = "!{var.view}=star&{keep.taken}" } );
+		p.items.push_back( Item{ .art = art, .action = "set:view=star", .show = "!{var.view}=star&!{keep.taken}" } );
+	}
+	commandCenter( p );
+	REQUIRE( p.items.size() == 2 );
+	for ( const auto& it : p.items )
+	{
+		CHECK( it.action == "go:bay" );
+		CHECK( shown( it.show, []( auto ) { return ""; } ) );
+		CHECK( shown( it.show, []( std::string_view k ) { return k == "keep.taken" ? "contract" : ""; } ) );
+		CHECK_FALSE( shown( it.show, []( auto ) { return "star"; } ) );
+	}
+	CHECK( shortcutDone( 0, 2, 0, false, true ) );
+	CHECK( shortcutDone( 1, 2, 1, true, false ) );
+	CHECK_FALSE( shortcutDone( -1, 2, 1, true, false ) ); // normal briefing route
+	CHECK_FALSE( shortcutDone( 1, 2, 0, false, true ) ); // shopping from the bay
+	CHECK_FALSE( shortcutDone( 1, 2, 1, false, true ) ); // modify
+}
+
 TEST_CASE( "campaign shell: the page keeps its shape in the middle of the window" )
 {
 	const auto wide = mc2::shell::fitPage( 640, 480, 1920, 960 );
