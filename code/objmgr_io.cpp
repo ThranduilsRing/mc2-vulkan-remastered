@@ -276,15 +276,17 @@ void GameObjectManager::loadTerrainObjects (PacketFile* terrainFile,
 	{
 		if (mc2::mission::parentCell(turrets[i]->parentId).has_value())
 		{
-			BuildingPtr controlBuilding = static_cast<BuildingPtr>(ObjectManager->findByCellPosition((turrets[i]->parentId>>16),(turrets[i]->parentId & 0x0000ffff)));
-			if (controlBuilding && !controlBuilding->getFlag(OBJECT_FLAG_CONTROLBUILDING) && numTurretControls < MAX_TURRET_CONTROLS) 
+			// A mover can stand on the cell of a destroyed control building: only a real building takes the list id.
+			GameObjectPtr cellObject = ObjectManager->findByCellPosition((turrets[i]->parentId>>16),(turrets[i]->parentId & 0x0000ffff));
+			BuildingPtr controlBuilding = (cellObject && cellObject->getObjectClass() == BUILDING) ? static_cast<BuildingPtr>(cellObject) : nullptr;
+			if (controlBuilding && !controlBuilding->getFlag(OBJECT_FLAG_CONTROLBUILDING) && numTurretControls < MAX_TURRET_CONTROLS)
 			{
 				controlBuilding->setFlag(OBJECT_FLAG_CAPTURABLE, true);
 				controlBuilding->setFlag(OBJECT_FLAG_CONTROLBUILDING, true);
 				controlBuilding->listID = numTurretControls;
 				turretControls[numTurretControls++] = controlBuilding;
 			}
-			else if (!controlBuilding)
+			else if (!cellObject)
 			{
 				glm::vec3 worldPos;
 				if (land)
@@ -301,9 +303,10 @@ void GameObjectManager::loadTerrainObjects (PacketFile* terrainFile,
 	{
 		if (mc2::mission::parentCell(gates[i]->parentId).has_value())
 		{
-			BuildingPtr controlBuilding = static_cast<BuildingPtr>(ObjectManager->findByCellPosition((gates[i]->parentId>>16),(gates[i]->parentId & 0x0000ffff)));
+			GameObjectPtr cellObject = ObjectManager->findByCellPosition((gates[i]->parentId>>16),(gates[i]->parentId & 0x0000ffff));
+			BuildingPtr controlBuilding = (cellObject && cellObject->getObjectClass() == BUILDING) ? static_cast<BuildingPtr>(cellObject) : nullptr;
 			if (controlBuilding && !controlBuilding->getFlag(OBJECT_FLAG_CONTROLBUILDING) &&
-				mc2_saved_objects::canAppendGateControl(numGateControls, MAX_GATE_CONTROLS)) 
+				mc2_saved_objects::canAppendGateControl(numGateControls, MAX_GATE_CONTROLS))
 			{
 				controlBuilding->setFlag(OBJECT_FLAG_CONTROLBUILDING, true);
 				controlBuilding->listID = numGateControls;
@@ -311,7 +314,7 @@ void GameObjectManager::loadTerrainObjects (PacketFile* terrainFile,
 			}
 			else if (controlBuilding && !controlBuilding->getFlag(OBJECT_FLAG_CONTROLBUILDING))
 				std::fprintf(stderr, "[OBJ_LIST v1] list=gateControls full=%d, building skipped\n", MAX_GATE_CONTROLS);
-	   		else if (!controlBuilding)
+	   		else if (!cellObject)
 	   		{
 	   			PAUSE(("Gate tried to link to building at Row %d, Col %d.  No Bldg there!",(gates[i]->parentId>>16),(gates[i]->parentId & 0x0000ffff)));
 				gates[i]->parentId = 0xffffffff;
@@ -1411,15 +1414,17 @@ long GameObjectManager::Load (PacketFilePtr file, long packetNum, bool managerVa
 	{
 		if (mc2::mission::parentCell(turrets[i]->parentId).has_value())
 		{
-			BuildingPtr controlBuilding = static_cast<BuildingPtr>(ObjectManager->findByCellPosition((turrets[i]->parentId>>16),(turrets[i]->parentId & 0x0000ffff)));
-			if (controlBuilding && !controlBuilding->getFlag(OBJECT_FLAG_CONTROLBUILDING) && numTurretControls < MAX_TURRET_CONTROLS) 
+			// A mover can stand on the cell of a destroyed control building: only a real building takes the list id.
+			GameObjectPtr cellObject = ObjectManager->findByCellPosition((turrets[i]->parentId>>16),(turrets[i]->parentId & 0x0000ffff));
+			BuildingPtr controlBuilding = (cellObject && cellObject->getObjectClass() == BUILDING) ? static_cast<BuildingPtr>(cellObject) : nullptr;
+			if (controlBuilding && !controlBuilding->getFlag(OBJECT_FLAG_CONTROLBUILDING) && numTurretControls < MAX_TURRET_CONTROLS)
 			{
 				controlBuilding->setFlag(OBJECT_FLAG_CAPTURABLE, true);
 				controlBuilding->setFlag(OBJECT_FLAG_CONTROLBUILDING, true);
 				controlBuilding->listID = numTurretControls;
 				turretControls[numTurretControls++] = controlBuilding;
 			}
-			else if (!controlBuilding)
+			else if (!cellObject)
 			{
 				glm::vec3 worldPos;
 				if (land)
@@ -1434,9 +1439,10 @@ long GameObjectManager::Load (PacketFilePtr file, long packetNum, bool managerVa
 	{
 		if (mc2::mission::parentCell(gates[i]->parentId).has_value())
 		{
-			BuildingPtr controlBuilding = static_cast<BuildingPtr>(ObjectManager->findByCellPosition((gates[i]->parentId>>16),(gates[i]->parentId & 0x0000ffff)));
+			GameObjectPtr cellObject = ObjectManager->findByCellPosition((gates[i]->parentId>>16),(gates[i]->parentId & 0x0000ffff));
+			BuildingPtr controlBuilding = (cellObject && cellObject->getObjectClass() == BUILDING) ? static_cast<BuildingPtr>(cellObject) : nullptr;
 			if (controlBuilding && !controlBuilding->getFlag(OBJECT_FLAG_CONTROLBUILDING) &&
-				mc2_saved_objects::canAppendGateControl(numGateControls, MAX_GATE_CONTROLS)) 
+				mc2_saved_objects::canAppendGateControl(numGateControls, MAX_GATE_CONTROLS))
 			{
 				controlBuilding->setFlag(OBJECT_FLAG_CONTROLBUILDING, true);
 				controlBuilding->listID = numGateControls;
@@ -1444,7 +1450,7 @@ long GameObjectManager::Load (PacketFilePtr file, long packetNum, bool managerVa
 			}
 			else if (controlBuilding && !controlBuilding->getFlag(OBJECT_FLAG_CONTROLBUILDING))
 				std::fprintf(stderr, "[OBJ_LIST v1] list=gateControls full=%d, building skipped\n", MAX_GATE_CONTROLS);
-	   		else if (!controlBuilding)
+	   		else if (!cellObject)
 	   		{
 	   			PAUSE(("Gate tried to link to building at Row %d, Col %d.  No Bldg there!",(gates[i]->parentId>>16),(gates[i]->parentId & 0x0000ffff)));
 				gates[i]->parentId = 0xffffffff;
