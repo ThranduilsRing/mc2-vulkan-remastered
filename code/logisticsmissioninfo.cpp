@@ -480,6 +480,10 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file, const mc
 	if ( linearRules.saveExtra && !isHomeCampaign() )
 	{
 		const std::string picked = objective_text::readPlain( file, "MissionFileName", 1023 ).value_or( std::string() );
+		// A final MC1 save is an archive. Refuse continuation during the non-mutating
+		// probe, before clamping the stage could reopen and repay the last mission.
+		if ( linearRules.partStore && currentStage >= groupCount && picked.empty() )
+			return std::unexpected( CAMPAIGN_SAVE_FINISHED );
 		const bool inGroup = currentStage >= 0 && currentStage < groupCount &&
 			std::ranges::any_of( groups[currentStage].infos, [&]( const auto& info ) { return mc2::str::iequals( info->fileName, picked ); } );
 		if ( !picked.empty() && !inGroup )

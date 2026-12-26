@@ -1350,7 +1350,9 @@ void MainMenu::update()
 					LogisticsSaveDialog::instance()->end();
 					bSave = bLoad = 0;
 					file.close();
-					showCampaignRefusal( bHostLeftDlg, savedLoad.error() == CAMPAIGN_SAVE_OTHER_LAYOUT
+					showCampaignRefusal( bHostLeftDlg, savedLoad.error() == CAMPAIGN_SAVE_FINISHED
+						? "This campaign is complete. Its final save is an archive. Choose an earlier save to play again."
+						: savedLoad.error() == CAMPAIGN_SAVE_OTHER_LAYOUT
 						? "This saved game was made with an older layout of this campaign and cannot be continued. Start the campaign again."
 						: "This saved game could not be loaded. A mod that it needs may be missing, or the file is damaged. The save was not changed." );
 				}
