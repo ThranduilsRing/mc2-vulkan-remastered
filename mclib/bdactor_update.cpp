@@ -172,6 +172,9 @@ void BldgAppearance::updateFrameEffects()
 			int diagSpotlightsFound = 0;
 			int diagRegistered = 0;
 			int diagOverflow = 0;
+			bool overflow = false;
+			const size_t nextLight = spotlightLights_.size();
+			size_t ordinal = 0;
 			for (int i = 0; i < bldgShape->GetNumShapes(); ++i)
 			{
 				const TG_ShapeRec* recp = bldgShape->GetShapeRec(i);
@@ -199,6 +202,8 @@ void BldgAppearance::updateFrameEffects()
 					mc2_cone_glow::GetNodeBeams(bldgShape, nodeId, nullptr, kMaxBeamsPerNode));
 				for (int beam = 0; beam < nBeams; ++beam)
 				{
+					if (ordinal++ < nextLight)
+						continue;
 					TG_LightPtr light = static_cast<TG_LightPtr>(malloc(sizeof(TG_Light)));
 					light->init(TG_LIGHT_POINT);            // v1 — POINT (OQ2)
 					light->SetaRGB(0xffe8c870);             // OQ3 warm hardcoded
@@ -206,7 +211,7 @@ void BldgAppearance::updateFrameEffects()
 					light->SetFalloffDistances(20.0f, 80.0f); // OQ4
 
 					long slotId = eye->addWorldLight(light);  // camera.h
-					if (slotId < 0) { free(light); break; }  // pool overflow
+					if (slotId < 0) { free(light); overflow = true; break; }  // pool overflow
 
 					spotlightLights_.push_back(light);
 					spotlightSlotIds_.push_back(static_cast<DWORD>(slotId));
@@ -215,6 +220,8 @@ void BldgAppearance::updateFrameEffects()
 					// Camera::updateLights per-slot probe can recognize it.
 					mc2_spotlight_diag::tag_slot(eye, slotId, mc2_spotlight_diag::Bldg, this);
 				}
+				if (overflow)
+					break;
 				++diagRegistered;
 			}
 			// Pool overflow detection: any spotlight found but not registered
@@ -238,7 +245,7 @@ void BldgAppearance::updateFrameEffects()
 					diagRegistered, diagOverflow);
 				std::fflush(stderr);
 			}
-			spotlightsRegistered_ = true;
+			spotlightsRegistered_ = !overflow;
 		}
 		// [SPOT_DIAG v1] T1.15 per-summary registration aggregate (bldg).
 		// Increments every BldgAppearance::update() call; emit every 600 calls
