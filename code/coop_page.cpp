@@ -222,7 +222,7 @@ void drawInternetBusy(const mc2::net::LobbyState& state, bool& closeLobbyNow) {
         heading("YOUR GAME CODE");
         const ImVec2 sizeBefore = ImGui::GetContentRegionAvail();
         ImGui::PushFont(look.head);
-        ImGui::SetWindowFontScale(s * 2.6f);
+        ImGui::SetWindowFontScale(s * 4.2f);
         const float w = ImGui::CalcTextSize(match.code().c_str()).x;
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, (sizeBefore.x - w) * 0.5f));
         ImGui::PushStyleColor(ImGuiCol_Text, amberHot);
