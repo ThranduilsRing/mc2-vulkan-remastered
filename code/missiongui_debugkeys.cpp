@@ -591,7 +591,7 @@ int MissionInterfaceManager::setHotKey( int whichCommand, gosEnum_KeyIndex newKe
 	{
 		for (auto & command : commands)
 		{
-			if ( ((command.key & 0x0000ffff) == oldKey)  && (command.key & WAYPT) )
+			if ( ((command.key & 0x0000ffff) == (oldKey & 0x0000ffff))  && (command.key & WAYPT) )
 			{
 				command.key = key | WAYPT;
 			}
