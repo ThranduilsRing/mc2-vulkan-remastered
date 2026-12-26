@@ -422,6 +422,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
             float3 Vw = uFrame.cameraWorldPos.xyz - vWorldPos;
             if (dot(Ng, Vw) < 0.0) Ng = -Ng;
             if (dot(N, Ng) < 0.0) { N = -N; gSeenBack = true; }
+            if ((tlBits & 8388608) != 0) N = Ng;   // lab test: light with the face normal
         }
         float3 Lauth = mul(oneSunAuthFromLive(), uEnv.sunDirLive.xyz);   // authored sun direction (one-sun rule)
         float3 L = Lauth / max(length(Lauth),1e-6);
