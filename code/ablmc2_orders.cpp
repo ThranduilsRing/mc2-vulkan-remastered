@@ -222,7 +222,7 @@ void execOrderMoveToContact (void) {
 	}
 
 	long result = TACORDER_FAILURE;
-	if (CurContact) {
+	if (CurContact && CurWarrior) {
 		result = CurWarrior->orderMoveToObject(false, true, ORDER_ORIGIN_COMMANDER, CurContact, -1, -1, run);
 	}
 
