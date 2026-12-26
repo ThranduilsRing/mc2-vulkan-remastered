@@ -6,6 +6,9 @@
 
 namespace mc2::net {
 inline constexpr sim::Tick inputDelay = 3;
+// A step may start while the other game's checksum of the last completed step is at most this many steps behind; a difference is
+// still found at its own step, and the end of the match waits until every step is confirmed.
+inline constexpr sim::Tick hashWindow = 30;
 inline constexpr std::uint32_t peerSourceBase = 100;
 using StateHash = std::array<std::uint64_t, 5>;
 struct Divergence {
@@ -44,6 +47,7 @@ private:
     sim::Tick completed_ = 0;
     std::uint64_t sequence_ = 0, remoteSequence_ = 0;
     sim::Tick nextRemoteTick_ = 1;
+    sim::Tick remoteHashed_ = 0, confirmed_ = 0;   // last step with the other checksum / last step both checksums agree on, none open below
     bool executing_ = false;
     bool skipPending_ = false, skipRequested_ = false, remoteSkipSeen_ = false;
     std::map<sim::Tick, Frame> frames_;
