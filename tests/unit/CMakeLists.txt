@@ -33,6 +33,8 @@ enable_language(C)
 # fails to collect enet.pdb in cached harness trees.
 include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/Mc2Standalone.cmake")
 add_subdirectory(../../3rdparty/enet enet EXCLUDE_FROM_ALL)
+set(PLUM_NO_EXAMPLE ON CACHE BOOL "" FORCE)
+add_subdirectory(../../3rdparty/libplum plum EXCLUDE_FROM_ALL)
 
 # Resolve the worktree root (this CMakeLists lives at <root>/tests/unit/).
 get_filename_component(MC2_WORKTREE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
@@ -89,6 +91,8 @@ add_executable(mc2_tests
     ${MC2_WORKTREE_ROOT}/code/chassis_layout.cpp
     test_order_menu.cpp
     test_net_session.cpp
+    test_net_nat.cpp
+    ${MC2_WORKTREE_ROOT}/code/net/nat.cpp
     test_match_end.cpp
     ${MC2_WORKTREE_ROOT}/code/net/session.cpp
     test_net_lockstep.cpp
@@ -909,7 +913,7 @@ target_sources(vfx_lifecycle_tests PRIVATE
 set_source_files_properties("${MC2_WORKTREE_ROOT}/tools/vfx_oracle/lifecycle_platform.cpp"
     PROPERTIES COMPILE_DEFINITIONS "gos_particle_bridge_flush=vfx_test_unused_particle_bridge_flush")
 target_sources(mc2_tests PRIVATE test_vfx_frozen_driver.cpp)
-target_link_libraries(mc2_tests PRIVATE enet)
+target_link_libraries(mc2_tests PRIVATE enet plum-static)
 target_sources(mc2_tests PRIVATE
     test_heat_model.cpp test_sim_rng.cpp test_tactical_order_queue.cpp test_mission_order_ingress.cpp test_authored_route.cpp
     test_command_replay.cpp test_tacorder_wire.cpp test_tactic_table.cpp

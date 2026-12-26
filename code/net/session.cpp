@@ -19,6 +19,7 @@
 #include <condition_variable>
 #include <system_error>
 #include <thread>
+#include <random>
 #include <chrono>
 
 namespace mc2::net {
@@ -657,12 +658,28 @@ struct Session::Impl {
         return !loadEpoch ||
             (localLoaded && loadedSent && peerLoadedEpoch == loadEpoch);
     }
+    // Internet play. The intercept runs inside enet_host_service on the worker, with the mutex held.
+    NatAgent nat;
+    PortMapper mapper;
+    bool wantConnect = false;   // a meeting guest: connect to the first address that answered
+    struct Resolving { std::mutex mutex; bool done = false; std::vector<std::optional<Endpoint>> found; };
+    std::shared_ptr<Resolving> resolving;
+    static inline thread_local Impl* serviced = nullptr;
+    static int intercept(ENetHost* enet, ENetEvent*) {
+        if (!serviced) return 0;
+        const Endpoint from{ENET_NET_TO_HOST_32(enet->receivedAddress.host), enet->receivedAddress.port};
+        return serviced->nat.onPacket(from, {enet->receivedData, enet->receivedDataLength}) ? 1 : 0;
+    }
+    void natPump();
+    void start(ENetAddress* bind, ENetAddress* connect, bool meeting);
+    void connectTo(const ENetAddress& address);
     void service(std::unique_lock<std::mutex>& lock);
     save::Digest mountLocked(); // the caller holds the mutex and has checked transferReady
     ~Impl() {
         { std::lock_guard lock(mutex); stopping = true; }
         wake.notify_one();
         if (worker.joinable()) worker.join();
+        mapper.stop();
         std::unique_lock lock(mutex);
         closing = true;
         teardownDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeouts.teardown);
@@ -731,17 +748,42 @@ void Session::open(bool hosting, std::string_view endpoint, Identity identity, S
         (enet_address_set_host_ip(&address, ip.c_str()) != 0 && (hosting || enet_address_set_host(&address, ip.c_str()) != 0)) ||
         (!hosting && address.host == ENET_HOST_ANY)) throw std::runtime_error("invalid MP endpoint (IP:port or PC name:port required)");
     address.port = static_cast<enet_uint16>(port);
-    impl_->host = enet_host_create(hosting ? &address : nullptr, 1, 2, 0, 0);
-    if (!impl_->host) throw std::runtime_error("ENet host creation failed");
-    impl_->host->maximumPacketSize = maxPacketBytes + 1;
-    impl_->host->maximumWaitingData = 8 * 1024 * 1024;
-    if (!hosting) {
-        impl_->peer = enet_host_connect(impl_->host, &address, 2, impl_->version);
-        if (!impl_->peer) throw std::runtime_error("ENet connect failed");
-        enet_peer_timeout(impl_->peer, 8, impl_->timeouts.minimum, impl_->timeouts.maximum);
-        enet_peer_ping_interval(impl_->peer, (std::max)(1u, (std::min)(250u, impl_->timeouts.minimum / 2)));
-    }
-    impl_->worker = std::thread([s = impl_.get()] {
+    impl_->start(hosting ? &address : nullptr, hosting ? nullptr : &address, false);
+}
+void Session::openForMeeting(bool hosting, std::string_view bindEndpoint, Identity identity, SimFiles files, std::string cacheBase) {
+    if (impl_->host) throw std::runtime_error("MP session already open");
+    (void)hello(identity, impl_->version);
+    std::string text(bindEndpoint.empty() ? std::string_view("0.0.0.0:23460") : bindEndpoint);
+    const bool anyPort = text.size() > 2 && text.compare(text.size() - 2, 2, ":0") == 0;
+    if (anyPort) text.back() = '1';
+    const auto bind = parseEndpoint(text);
+    if (!bind) throw std::runtime_error("invalid MP endpoint (IP:port required)");
+    ENetAddress address{};
+    address.host = ENET_HOST_TO_NET_32(bind->ip);
+    address.port = anyPort ? 0 : bind->port;
+    if (enet_initialize() != 0) throw std::runtime_error("ENet initialization failed");
+    impl_->initialized = true;
+    impl_->identity = std::move(identity);
+    if (hosting && impl_->identity.syncData) impl_->hostFiles = files;
+    if (impl_->identity.syncData) impl_->transfer = std::make_unique<SimTransfer>(hosting, std::move(files), std::move(cacheBase));
+    impl_->setup.hosting = hosting;
+    impl_->wantConnect = !hosting;
+    impl_->start(&address, nullptr, true);
+}
+void Session::Impl::connectTo(const ENetAddress& address) {
+    peer = enet_host_connect(host, &address, 2, version);
+    if (!peer) throw std::runtime_error("ENet connect failed");
+    enet_peer_timeout(peer, 8, timeouts.minimum, timeouts.maximum);
+    enet_peer_ping_interval(peer, (std::max)(1u, (std::min)(250u, timeouts.minimum / 2)));
+}
+void Session::Impl::start(ENetAddress* bind, ENetAddress* connect, bool meeting) {
+    host = enet_host_create(bind, 1, 2, 0, 0);
+    if (!host) throw std::runtime_error("ENet host creation failed");
+    host->maximumPacketSize = maxPacketBytes + 1;
+    host->maximumWaitingData = 8 * 1024 * 1024;
+    if (meeting) host->intercept = &Impl::intercept;
+    if (connect) connectTo(*connect);
+    worker = std::thread([s = this] {
         std::unique_lock lock(s->mutex);
         while (!s->stopping) {
             try { s->service(lock); }
@@ -750,9 +792,114 @@ void Session::open(bool hosting, std::string_view endpoint, Identity identity, S
         }
     });
 }
+void Session::Impl::natPump() {
+    if (resolving) {
+        std::vector<std::optional<Endpoint>> found;
+        bool done;
+        { std::lock_guard lock(resolving->mutex); done = resolving->done; found = resolving->found; }
+        if (done) {
+            resolving.reset();
+            if (found.size() == 2 && found[0] && found[1]) nat.startStun(*found[0], *found[1], enet_time_get(), std::random_device{}());
+        }
+    }
+    for (const auto& datagram : nat.step(enet_time_get())) {
+        ENetAddress to{ENET_HOST_TO_NET_32(datagram.to.ip), datagram.to.port};
+        ENetBuffer buffer;
+        buffer.data = const_cast<std::uint8_t*>(datagram.bytes.data());
+        buffer.dataLength = datagram.bytes.size();
+        enet_socket_send(host->socket, &to, &buffer, 1);   // nonblocking; a lost datagram is the normal case
+    }
+    if (wantConnect && !peer) {
+        if (const auto* meeting = nat.meeting(); meeting && meeting->reached()) {
+            wantConnect = false;
+            const auto reached = *meeting->reached();
+            ENetAddress to{ENET_HOST_TO_NET_32(reached.ip), reached.port};
+            connectTo(to);
+        }
+    }
+}
+void Session::natStart(std::vector<std::string> stunServers, bool routerPort) {
+    std::lock_guard lock(impl_->mutex);
+    if (!impl_->host || impl_->resolving || impl_->nat.stun()) return;
+    if (stunServers.size() != 2) stunServers = {"stun.cloudflare.com:3478", "stun.l.google.com:19302"};
+    auto shared = std::make_shared<Impl::Resolving>();
+    shared->found.resize(2);
+    // Names are looked up off the worker: a DNS answer can take seconds. The thread owns its state and may outlive the session.
+    std::thread([shared, stunServers] {
+        for (std::size_t i = 0; i < 2; ++i) {
+            auto found = parseEndpoint(stunServers[i]);
+            const auto colon = stunServers[i].rfind(':');
+            if (!found && colon != std::string::npos) {
+                ENetAddress address{};
+                unsigned port = 0;
+                const auto digits = std::string_view(stunServers[i]).substr(colon + 1);
+                const bool numeric = std::from_chars(digits.data(), digits.data() + digits.size(), port).ec == std::errc{};
+                if (numeric && port && port < 65536 && enet_address_set_host(&address, stunServers[i].substr(0, colon).c_str()) == 0)
+                    found = Endpoint{ENET_NET_TO_HOST_32(address.host), static_cast<std::uint16_t>(port)};
+            }
+            std::lock_guard lock(shared->mutex);
+            shared->found[i] = found;
+        }
+        std::lock_guard lock(shared->mutex);
+        shared->done = true;
+    }).detach();
+    impl_->resolving = shared;
+    if (routerPort) {
+        ENetAddress bound{};
+        if (enet_socket_get_address(impl_->host->socket, &bound) == 0 && bound.port) impl_->mapper.start(static_cast<std::uint16_t>(bound.port));
+    }
+}
+Session::NatReport Session::natReport() const {
+    std::lock_guard lock(impl_->mutex);
+    NatReport report;
+    report.router = impl_->mapper.state();
+    report.routerPort = impl_->mapper.externalPort();
+    if (const auto* stun = impl_->nat.stun()) {
+        report.stunDone = stun->state() != StunProbe::State::Asking;
+        if (report.stunDone) {
+            if (const auto endpoint = stun->publicEndpoint()) report.publicEndpoint = endpointText(*endpoint);
+            report.symmetric = stun->symmetric();
+            report.reason = stun->reason();
+        }
+    }
+    return report;
+}
+void Session::meet(std::uint64_t number, std::vector<std::string> partnerAddresses) {
+    std::lock_guard lock(impl_->mutex);
+    if (!impl_->host) return;
+    std::vector<Endpoint> partner;
+    for (const auto& text : partnerAddresses) {
+        const auto endpoint = parseEndpoint(text);
+        if (endpoint && std::find(partner.begin(), partner.end(), *endpoint) == partner.end()) partner.push_back(*endpoint);
+    }
+    impl_->nat.startMeeting(number, std::move(partner), enet_time_get());
+}
+Session::MeetingReport Session::meetingReport() const {
+    std::lock_guard lock(impl_->mutex);
+    MeetingReport report;
+    if (const auto* meeting = impl_->nat.meeting()) {
+        report.active = true;
+        report.state = meeting->state();
+        report.reason = meeting->reason();
+        if (meeting->reached()) report.reached = endpointText(*meeting->reached());
+    }
+    return report;
+}
+void Session::natCancel() {
+    std::lock_guard lock(impl_->mutex);
+    impl_->nat.cancel();
+    impl_->wantConnect = false;
+    impl_->resolving.reset();
+    impl_->mapper.stop(0);
+}
 void Session::Impl::service(std::unique_lock<std::mutex>& lock) {
     auto& s = *this;
     if (!s.host) return;
+    struct Scope {
+        Impl* previous;
+        explicit Scope(Impl* now) : previous(serviced) { serviced = now; }
+        ~Scope() { serviced = previous; }
+    } scope(this);
     if (s.closing || !s.error.empty()) {
         if (!s.peer || s.peer->state == ENET_PEER_STATE_DISCONNECTED) return;
         ENetEvent closing{};
@@ -762,6 +909,7 @@ void Session::Impl::service(std::unique_lock<std::mutex>& lock) {
         enet_host_flush(s.host);
         return;
     }
+    s.natPump();
     ENetEvent event{};
     // Nonblocking, bounded work; frames and the owner desktop keep running during a stall.
     for (unsigned count = 0; count < 128; ++count) {

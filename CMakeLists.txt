@@ -1090,6 +1090,9 @@ if(MC2_BUILD_TESTS)
 endif()
 
 add_subdirectory(3rdparty/enet out/3rdparty/enet EXCLUDE_FROM_ALL)
+set(PLUM_NO_EXAMPLE ON CACHE BOOL "" FORCE)
+set(PLUM_WARNINGS_AS_ERRORS OFF CACHE BOOL "" FORCE)
+add_subdirectory(3rdparty/libplum out/3rdparty/libplum EXCLUDE_FROM_ALL)
 # Keep vendor diagnostics independent of engine warning policy, including
 # upstream -Werror settings that newer LLVM versions can make fail.
 function(mc2_vendor_warnings directory)
@@ -1123,8 +1126,8 @@ endfunction()
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     mc2_vendor_warnings("${CMAKE_SOURCE_DIR}")
 endif()
-target_link_libraries(mc2 enet)
-target_sources(mc2 PRIVATE code/net/session.cpp code/net/lockstep.cpp code/net/runtime.cpp code/net/lobby_client.cpp)
+target_link_libraries(mc2 enet plum-static)
+target_sources(mc2 PRIVATE code/net/session.cpp code/net/nat.cpp code/net/lockstep.cpp code/net/runtime.cpp code/net/lobby_client.cpp)
 if(WIN32)
     target_link_libraries(mc2 winhttp)   # the list service client: WinHTTP on Windows, libcurl elsewhere
 else()
@@ -1136,7 +1139,7 @@ if(WIN32)
 else()
     target_sources(mc2 PRIVATE Platform/posix/Network.cpp)
 endif()
-set_source_files_properties(code/net/session.cpp code/net/lockstep.cpp code/net/runtime.cpp code/net/lobby_client.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+set_source_files_properties(code/net/session.cpp code/net/nat.cpp code/net/lockstep.cpp code/net/runtime.cpp code/net/lobby_client.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 
 target_sources(mc2 PRIVATE code/command_replay.cpp
     code/combat_sim_hash.cpp code/save_sections.cpp)

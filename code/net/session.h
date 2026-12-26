@@ -1,5 +1,6 @@
 #pragma once
 #include "../save_archive.h"
+#include "nat.h"
 #include <memory>
 #include <iosfwd>
 #include <optional>
@@ -154,6 +155,31 @@ public:
     // Both sides need a numeric IPv4 "ip:port". A host listens on exactly that address ("0.0.0.0" = every
     // interface, see allInterfacesEndpoint); an empty endpoint is 127.0.0.1:23460. cacheBase is SimTransfer's.
     void open(bool host, std::string_view endpoint, Identity identity, SimFiles files = {}, std::string cacheBase = {});
+    // Internet play: as open(), but the ENet socket is bound to bindEndpoint ("ip:port", port 0 = any) and a guest connects to
+    // nobody yet: meet() finds the host's address and the guest then connects to the first one that answered.
+    void openForMeeting(bool host, std::string_view bindEndpoint, Identity identity, SimFiles files = {}, std::string cacheBase = {});
+    // Everything below returns at once, works on the ENet socket itself, and may be called at any time after open().
+    struct NatReport {
+        bool stunDone = false;           // the answer is complete (or given up)
+        std::string publicEndpoint;      // "ip:port" a STUN server saw; empty while unknown or when none answered
+        bool symmetric = false;          // the router chose another port for the second server
+        PortBackend::State router = PortBackend::State::Idle;
+        std::uint16_t routerPort = 0;    // the router's own UDP port for this socket, when it gave one
+        std::string reason;
+    };
+    // Asks the STUN servers ("host:port" or "ip:port"; none given = the two built in) and, when asked, the router for a port.
+    void natStart(std::vector<std::string> stunServers = {}, bool routerPort = true);
+    NatReport natReport() const;
+    struct MeetingReport {
+        Meeting::State state = Meeting::State::Failed;
+        std::string reached, reason;     // reason: the plain sentence, when the state is Failed
+        bool active = false;
+    };
+    // Sends the small packets to at most 8 "ip:port" addresses (given order, local ones first) for at most 10 seconds.
+    void meet(std::uint64_t number, std::vector<std::string> partnerAddresses);
+    MeetingReport meetingReport() const;
+    // Stops the packets, the STUN questions and the router mapping; the session stays open.
+    void natCancel();
     // Test only, before open(): this copy of the game says it has another protocol number.
     void useProtocol(std::uint32_t version);
     // Why the two games could not play together, in the player's words. On a host: the last refused visitor, until one is accepted.
