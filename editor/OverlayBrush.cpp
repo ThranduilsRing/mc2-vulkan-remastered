@@ -423,7 +423,7 @@ static int TextureToConnectivityMaskMapping(int iTexture) {
 
 static void boundSafeGetOverlay(  int tileR,  int tileC, Overlays& type, int& Offset )
 {
-	if ((0 > tileR) || (0 > tileC) || (Terrain::realVerticesMapSide <= tileR) || (Terrain::realVerticesMapSide <= tileR))
+	if ((0 > tileR) || (0 > tileC) || (Terrain::realVerticesMapSide <= tileR) || (Terrain::realVerticesMapSide <= tileC))
 	{
 		type = INVALID_OVERLAY;
 		Offset = 0;
