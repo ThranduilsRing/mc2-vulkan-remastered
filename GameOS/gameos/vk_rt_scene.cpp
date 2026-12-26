@@ -23,6 +23,9 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <filesystem>
+#include <fstream>
+#include <future>
 #include <format>
 #include <numeric>
 #include <optional>
@@ -46,6 +49,10 @@
 #include "mover_hidden_keys.h"
 #include "utils/mc2log.h"
 #include "vk_one_shot.h"
+#include "gameos.hpp"   // gos_GetUserDataDirectory (the stored tree share files)
+#include "Gates/own/MC2_TREE_STORED_SHADOW.h"
+#include "tree_share_file.h"
+#include "Gates/own/MC2_TREE_SCENE_DUMP.h"
 #include "vk_gpu_profile.h"
 #include "vk_gpu_timestamps.h"
 #include "hitch_stats.h"
@@ -78,6 +85,18 @@ constexpr uint32_t kSunChunkGroups = (kSunChunkSamples + 7) / 8;
 constexpr uint32_t kSunMissionGroups = 8, kSunLoadGroups = 32;
 // Include the ray's 512-unit reach and the receiver's half-unit normal offset.
 constexpr float kSunCasterReach = 513.0f;
+// STORED TREE SHADOW (MC2_TREE_STORED_SHADOW): the share of sun through the real leaves, baked once per map by tools/tree_share_bake and loaded from
+// data/shadow/tree_share_<key>.tsz (or the user cache). Words after the scratch chunk, mirrored by shaders/vulkan/include/tree_share_read.glsl:
+// [flag per chunk][share bytes][occluder height bytes][sparse counter][table: slot+1 per block][pool: 64 words per slot].
+constexpr uint32_t kShareRadius100 = 27;
+static_assert(kShareChunkCells == kSunChunkCells);
+constexpr uint64_t kShareHeaderBytes = 28, kShareMaxSlots = 600000;
+constexpr uint64_t shareFlagWord(uint32_t c) { return kSunHeaderWords + c * (1ull + kSunChunkCells) + kSunChunkSamples * kSunChunkSamples; }
+constexpr uint64_t shareCoarseWord(uint32_t c) { return shareFlagWord(c) + c; }
+constexpr uint64_t shareHeightWord(uint32_t c) { return shareCoarseWord(c) + c * (kSunChunkCells / 4ull); }
+constexpr uint64_t shareTableWord(uint32_t c) { return shareHeightWord(c) + c * (kShareBlocks / 4ull) + 1; }
+constexpr uint64_t shareExtraWords(uint32_t c, uint64_t slots) { return shareTableWord(c) + c * kShareBlocks + slots * 64 - shareFlagWord(c); }
+struct TreeSig { float m[12]; uint32_t custom; float box[6]; };   // a tree instance and its model bounds: what a felled tree changes
 
 struct SunChunkPush {
     float sun[4];
@@ -110,6 +129,11 @@ struct TerrainSunBake {
     std::array<float, 4> sun{};
     std::chrono::steady_clock::time_point published{}, snapshot{};
     uint32_t next = 0, firstGroup = 0, batch = 0;
+    uint64_t shareSlots = 0, shareKey = 0;   // stored tree shadow: pool slots the buffer was made for (0: no share region), key of the scene being loaded
+    bool shareLoaded = false;
+    std::chrono::steady_clock::time_point shareKeyedAt{}, shareT0{};
+    std::vector<TreeSig> shareTrees;
+    std::future<std::vector<uint32_t>> shareLoad;
     uint32_t bindsCached = 0, bindsUncached = 0;   // PERF-54 SUN_BAKE rows: receivers bound with / without the cache since the last row
     float timestampNs = 0.0f;
     bool unavailable = false;
@@ -1438,6 +1462,31 @@ static void sortSunOrder(TerrainSunBake& bake, const Mc2TerrainTier1Feed& feed, 
     bake.next = 0;
 }
 
+static std::filesystem::path shareFile(uint64_t key, bool shipped) {
+    char name[48];
+    std::snprintf(name, sizeof name, "tree_share_%016llx.tsz", static_cast<unsigned long long>(key));
+    if (shipped) return std::filesystem::path("data") / "shadow" / name;
+    std::array<char, 1024> dir{};
+    return gos_GetUserDataDirectory(dir) ? std::filesystem::path(dir.data()) / "cache" / "shadow" / name : std::filesystem::path{};
+}
+// The pool the buffer needs: the largest file of this chunk count in either folder (header peek only). 0 = no file, no share region.
+static uint64_t shareCapacity(uint32_t count) {
+    uint64_t best = 0;
+    std::array<char, 1024> dir{};
+    std::vector<std::filesystem::path> folders{std::filesystem::path("data") / "shadow"};
+    if (gos_GetUserDataDirectory(dir)) folders.push_back(std::filesystem::path(dir.data()) / "cache" / "shadow");
+    for (const auto& folder : folders) {
+        std::error_code ec;
+        for (std::filesystem::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
+            std::ifstream in(it->path(), std::ios::binary);
+            uint32_t h[7]{};
+            in.read(reinterpret_cast<char*>(h), sizeof h);
+            if (in && h[0] == kShareMagic && h[1] == kShareVersion && h[2] == count && h[5] <= kShareMaxSlots) best = std::max<uint64_t>(best, h[5]);
+        }
+    }
+    return best;
+}
+
 // The visibility buffer and chunk order for this height/sun pair; false once the bake is unavailable. Rebuilt only when the pair changes.
 static bool ensureSunVisibility(VulkanContext& ctx, TerrainSunBake& bake, const Mc2TerrainTier1Feed& feed,
                                 const std::array<uint64_t, 2>& heightVersions, const std::array<float, 4>& direction) {
@@ -1450,6 +1499,7 @@ static bool ensureSunVisibility(VulkanContext& ctx, TerrainSunBake& bake, const 
         bake.snapshot = {};
         bake.casters.clear();
         bake.ready.assign(count, 0);
+        bake.shareKey = 0; bake.shareLoaded = false; bake.shareKeyedAt = {}; bake.shareLoad = {};
         bake.heightVersions = heightVersions;
         bake.sun = direction;
         return true;
@@ -1461,15 +1511,27 @@ static bool ensureSunVisibility(VulkanContext& ctx, TerrainSunBake& bake, const 
     bake.snapshot = {};
     bake.casters.clear();
     bake.ready.assign(count, 0);
+    bake.shareKey = 0; bake.shareLoaded = false; bake.shareKeyedAt = {}; bake.shareLoad = {};
     bake.heightVersions = heightVersions;
     bake.sun = direction;
     VkPhysicalDeviceProperties props{};
     vkGetPhysicalDeviceProperties(ctx.physicalDevice(), &props);
-    const VkDeviceSize bytes = (kSunHeaderWords + count * (1ull + kSunChunkCells) + kSunChunkSamples * kSunChunkSamples) * sizeof(uint32_t);   // + one chunk of raw samples
+    const uint64_t slots = mc2::gate::get<"MC2_TREE_STORED_SHADOW">() ? shareCapacity(count) : 0;   // a file for this map: room for its share after the scratch chunk
+    VkDeviceSize bytes = (kSunHeaderWords + count * (1ull + kSunChunkCells) + kSunChunkSamples * kSunChunkSamples + (slots ? shareExtraWords(count, slots) : 0)) * sizeof(uint32_t);   // + one chunk of raw samples
+    bake.shareSlots = slots;
+    if (bytes > props.limits.maxStorageBufferRange) {
+        bake.shareSlots = 0;
+        bytes = (kSunHeaderWords + count * (1ull + kSunChunkCells) + kSunChunkSamples * kSunChunkSamples) * sizeof(uint32_t);
+    }
     if (bytes > props.limits.maxStorageBufferRange ||
         !bake.visibility.createDeviceLocal(ctx.allocator(), dev, bytes, kStorage | VK_BUFFER_USAGE_TRANSFER_DST_BIT, "rt_scene.terrain_sun")) {
         bake.unavailable = true;
         return false;
+    }
+    if (bake.shareSlots) {   // the share flags start at 0 (no file loaded: the live tree ray)
+        std::vector<uint32_t> none(count);
+        std::iota(none.begin(), none.end(), 0u);
+        (void)submitOneShot(ctx, [&](VkCommandBuffer cb) { vkCmdFillBuffer(cb, bake.visibility.get(), sizeof(uint32_t) * shareFlagWord(count), sizeof(uint32_t) * count, 0u); }, "tree share flags");
     }
     bake.order.resize(count);
     std::iota(bake.order.begin(), bake.order.end(), 0u);
@@ -1526,6 +1588,217 @@ struct SunBakeRow {
     }
 };
 
+// ---- STORED TREE SHADOW: key, file, load, felled trees, scene dump ----
+static std::vector<TreeSig> treeSigs(const State& s) {
+    std::vector<TreeSig> v;
+    for (const auto& inst : s.staticInst) {
+        if (!(inst.mask & kMaskTree)) continue;
+        TreeSig g{};
+        std::memcpy(g.m, &inst.transform, sizeof g.m);
+        g.custom = inst.instanceCustomIndex;
+        if (const auto it = s.sunCasterBounds.find(inst.accelerationStructureReference); it != s.sunCasterBounds.end()) std::memcpy(g.box, it->second.data(), sizeof g.box);
+        v.push_back(g);
+    }
+    std::sort(v.begin(), v.end(), [](const TreeSig& a, const TreeSig& b) { return std::memcmp(&a, &b, sizeof a) < 0; });
+    return v;
+}
+// Key = what the trace depends on: version, map size, sun, disc radius, heights, every tree instance's placement and its model's bounds. Any change = the file is ignored.
+static uint64_t shareKeyOf(const State& s, const Mc2TerrainTier1Feed& feed, const std::array<float, 4>& sun) {
+    uint64_t h = 1469598103934665603ull;
+    auto mix = [&h](const void* p, size_t n) { const auto* b = static_cast<const uint8_t*>(p); for (size_t i = 0; i < n; ++i) { h ^= b[i]; h *= 1099511628211ull; } };
+    const uint32_t head[4] = {kShareVersion, static_cast<uint32_t>(feed.mapSide), kSunChunkCells, kShareRadius100};
+    mix(head, sizeof head);
+    mix(sun.data(), sizeof(float) * 4);
+    mix(&feed.halfMap, sizeof(float));
+    const auto* w = reinterpret_cast<const uint64_t*>(feed.heightCpu);
+    uint64_t t = 1469598103934665603ull;
+    for (size_t i = 0, n = feed.heightCpu ? static_cast<size_t>(feed.heightBytes / 8) : 0; i < n; ++i) { t ^= w[i]; t *= 1099511628211ull; t ^= t >> 29; }
+    mix(&t, sizeof t);
+    for (const TreeSig& g : treeSigs(s)) mix(&g, sizeof g);
+    return h;
+}
+// Key the scene, load a matching file on a worker thread, upload it; drop the chunks a felled tree shades (they fall back to the live ray).
+static void treeShareStep(VulkanContext& ctx, TerrainSunBake& bake, const State& s, const Mc2TerrainTier1Feed& feed, uint32_t count) {
+    if (!bake.shareSlots || !bake.visibility) return;
+    const VkBuffer dst = bake.visibility.get();
+    auto fillFlags = [&](const std::vector<uint32_t>& chunks, uint32_t value, const char* what) {
+        return submitOneShot(ctx, [&](VkCommandBuffer cb) {
+            for (uint32_t c : chunks) vkCmdFillBuffer(cb, dst, sizeof(uint32_t) * (shareFlagWord(count) + c), sizeof(uint32_t), value);
+            VkMemoryBarrier2 m{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+            m.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT; m.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+            m.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT; m.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
+            VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+            dep.memoryBarrierCount = 1; dep.pMemoryBarriers = &m;
+            ctx.cmdPipelineBarrier2(cb, dep);
+        }, what);
+    };
+    if (bake.shareKeyedAt != bake.published) {
+        bake.shareKeyedAt = bake.published;
+        std::vector<TreeSig> trees = treeSigs(s);
+        if (!bake.shareLoaded) {   // not loaded yet: the scene may still be filling, so key again
+            const uint64_t key = shareKeyOf(s, feed, bake.sun);
+            if (key != bake.shareKey) {
+                bake.shareKey = key;
+                bake.shareTrees = std::move(trees);
+                for (const bool shipped : {true, false}) {
+                    const auto found = shareFile(key, shipped);
+                    std::error_code ec;
+                    if (found.empty() || !std::filesystem::exists(found, ec)) continue;
+                    bake.shareT0 = std::chrono::steady_clock::now();
+                    bake.shareLoad = std::async(std::launch::async, [found, count, key, cap = bake.shareSlots] { return readShare(found, count, key, cap); });
+                    break;
+                }
+                MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "stored tree share key={:016x} file {}", key, bake.shareLoad.valid() ? 1 : 0);
+            }
+        } else if (std::vector<TreeSig> gone; !bake.shareTrees.empty() || !trees.empty()) {
+            auto less = [](const TreeSig& a, const TreeSig& b) { return std::memcmp(&a, &b, sizeof a) < 0; };
+            std::set_symmetric_difference(bake.shareTrees.begin(), bake.shareTrees.end(), trees.begin(), trees.end(), std::back_inserter(gone), less);
+            bake.shareTrees = std::move(trees);
+            const uint32_t side = static_cast<uint32_t>(std::lround(std::sqrt(static_cast<double>(count))));
+            const float cw = kSunChunkQuads * 128.0f, lz = std::max(bake.sun[2], 0.05f);
+            std::vector<uint32_t> drop;
+            for (uint32_t c = 0; c < count; ++c) {
+                const float x0 = (c % side) * cw - feed.halfMap, y0 = feed.halfMap - (c / side) * cw;
+                for (const TreeSig& g : gone) {
+                    float lo[3], hi[3];
+                    for (int a = 0; a < 3; ++a) { lo[a] = hi[a] = g.m[a * 4 + 3]; for (int j = 0; j < 3; ++j) { const float u = g.m[a * 4 + j] * g.box[j], v = g.m[a * 4 + j] * g.box[j + 3]; lo[a] += std::min(u, v); hi[a] += std::max(u, v); } }
+                    const float sx = -bake.sun[0] / lz * (hi[2] - lo[2] + 40.0f), sy = -bake.sun[1] / lz * (hi[2] - lo[2] + 40.0f);
+                    if (std::min(lo[0], lo[0] + sx) - 30.0f <= x0 + cw && std::max(hi[0], hi[0] + sx) + 30.0f >= x0 && std::min(lo[1], lo[1] + sy) - 30.0f <= y0 && std::max(hi[1], hi[1] + sy) + 30.0f >= y0 - cw) { drop.push_back(c); break; }
+                }
+            }
+            if (!drop.empty()) {
+                fillFlags(drop, 0u, "tree share drop");
+                MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "stored tree share dropped for {} chunk(s) after {} tree(s) changed (live ray there)", drop.size(), gone.size());
+            }
+        }
+    }
+    if (!bake.shareLoad.valid() || bake.shareLoad.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+    const std::vector<uint32_t> words = bake.shareLoad.get();
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - bake.shareT0).count();
+    if (words.empty() || treeSigs(s).size() != bake.shareTrees.size() || shareKeyOf(s, feed, bake.sun) != bake.shareKey) {
+        MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "stored tree share file unusable (damaged, cut off, wrong version, key or trees changed): ignored, today's shadow");
+        return;
+    }
+    OwnedBuffer staging;
+    if (!staging.createHostWritable(ctx.allocator(), ctx.device(), words.size() * 4, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, "rt_scene.tree_share_stage") || !staging.upload(words.data(), words.size() * 4)) return;
+    std::vector<uint32_t> all(count);
+    std::iota(all.begin(), all.end(), 0u);
+    const bool ok = submitOneShot(ctx, [&](VkCommandBuffer cb) {
+        const VkBufferCopy copy{0, sizeof(uint32_t) * shareCoarseWord(count), words.size() * 4};
+        vkCmdCopyBuffer(cb, staging.get(), dst, 1, &copy);
+        for (uint32_t c : all) vkCmdFillBuffer(cb, dst, sizeof(uint32_t) * (shareFlagWord(count) + c), sizeof(uint32_t), 1u);
+        VkMemoryBarrier2 m{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+        m.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT; m.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+        m.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT; m.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
+        VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+        dep.memoryBarrierCount = 1; dep.pMemoryBarriers = &m;
+        ctx.cmdPipelineBarrier2(cb, dep);
+    }, "tree share load");
+    bake.shareLoaded = ok;
+    MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "stored tree share {} key={:016x} bytes={} ms={:.1f} (read and decode on a worker thread)", ok ? "LOADED" : "upload failed", bake.shareKey, words.size() * 4, ms);
+}
+
+// FOLIAGE-LAB S, tool only (MC2_TREE_SCENE_DUMP): everything the tree shadow ray sees, written once for the CPU baker (tools/tree_share_bake).
+// Layout: "TSD1", mapSide, halfMap, sun[4], radius100, sway, treeTopZ, key lo, key hi, heights[mapSide^2], alpha planes, per type rows + triangles, tree instances.
+static bool dumpTreeScene(State& s, const Mc2TerrainTier1Feed& feed, const float sun[4]) {
+    const uint64_t key = shareKeyOf(s, feed, {sun[0], sun[1], sun[2], sun[3]});
+    const void* vbo = nullptr; const void* ibo = nullptr; uint64_t vboBytes = 0, iboBytes = 0;
+    if (!mc2_static_prop_geometry_cpu(&vbo, &vboBytes, &ibo, &iboBytes) || !vbo || s.propStride < 32 || !feed.heightCpu || s.propRows.empty()) return false;
+    std::array<char, 1024> dir{};
+    if (!gos_GetUserDataDirectory(dir)) return false;
+    const auto path = std::filesystem::path(dir.data()) / "cache" / "shadow" / "scene_dump.bin";
+    std::error_code ec;
+    std::filesystem::create_directories(path.parent_path(), ec);
+    FILE* f = std::fopen(path.string().c_str(), "wb");
+    if (!f) return false;
+    auto w32 = [&](uint32_t v) { std::fwrite(&v, 4, 1, f); };
+    auto wf = [&](float v) { std::fwrite(&v, 4, 1, f); };
+    std::fwrite("TSD1", 4, 1, f);
+    w32(static_cast<uint32_t>(feed.mapSide)); wf(feed.halfMap);
+    for (int i = 0; i < 4; ++i) wf(sun[i]);
+    const auto& clock = mc2::render_view::clock();
+    const float sway = mc2::animationsFrozen() ? 0.0f : std::max(0.0f, clock.scenarioTime - (1.0f - clock.alpha) * mc2::sim::kTickSecondsF);
+    w32(kShareRadius100); wf(sway); wf(treeTopZ(s)); w32(static_cast<uint32_t>(key)); w32(static_cast<uint32_t>(key >> 32));
+    std::fwrite(feed.heightCpu, 4, static_cast<size_t>(feed.mapSide) * feed.mapSide, f);
+    // Types (distinct first rows) of the tree instances; a type's rows run to the next type's first row.
+    std::vector<uint32_t> bases = s.typeRowBase;
+    bases.erase(std::remove(bases.begin(), bases.end(), kNoRow), bases.end());
+    std::sort(bases.begin(), bases.end());
+    std::set<uint32_t> used;
+    for (const auto& inst : s.staticInst) if (inst.mask & kMaskTree) used.insert(inst.instanceShaderBindingTableRecordOffset - kPropRowBase);
+    std::vector<uint32_t> firsts;   // every row's first index, to size a geometry
+    for (const auto& r : s.propRows) firsts.push_back(r.firstIndex);
+    std::sort(firsts.begin(), firsts.end());
+    // alpha planes
+    std::map<std::tuple<uint32_t, uint32_t, int32_t>, uint32_t> planeOf;
+    std::vector<std::vector<uint8_t>> planes; std::vector<std::pair<uint32_t, uint32_t>> planeSize;
+    auto planeFor = [&](const MaterialRow& r) -> int32_t {
+        if (!(r.flags & kMatCutout) || r.albedoLayer < 0) return -1;
+        const uint32_t group = (r.flags & kMatAlphaOn) ? 1u : 0u, bucket = mc2::prop_buckets::bucketOf(r.albedoLayer);
+        const int32_t layer = mc2::prop_buckets::layerOf(r.albedoLayer);
+        const auto key = std::make_tuple(group, bucket, layer);
+        if (const auto it = planeOf.find(key); it != planeOf.end()) return static_cast<int32_t>(it->second);
+        const auto& arrays = GpuStaticPropBatcher::instance().albedoArrays(group);
+        if (bucket >= arrays.size()) return -2;
+        const mc2tex::TextureArrayCpu& a = arrays[bucket];
+        const size_t layerBytes = static_cast<size_t>(a.width) * a.height * 4u;
+        if (a.vkFormat != mc2tex::kVkFormatRgba8Unorm || a.levels.empty() || layer >= static_cast<int32_t>(a.layers) || a.levels[0].size() < layerBytes * a.layers) return -3;
+        std::vector<uint8_t> al(static_cast<size_t>(a.width) * a.height);
+        for (size_t i = 0; i < al.size(); ++i) al[i] = a.levels[0][layerBytes * layer + i * 4 + 3];
+        planes.push_back(std::move(al)); planeSize.push_back({a.width, a.height});
+        planeOf[key] = static_cast<uint32_t>(planes.size() - 1);
+        return static_cast<int32_t>(planes.size() - 1);
+    };
+    struct GeoOut { int32_t plane; const MaterialRow* row; uint32_t tris; };
+    std::vector<std::pair<uint32_t, std::vector<GeoOut>>> typesOut;
+    uint32_t noPlane = 0, cutoutGeos = 0; uint64_t triTotal = 0;
+    for (uint32_t first : used) {
+        const auto nx = std::upper_bound(bases.begin(), bases.end(), first);
+        const uint32_t end = nx == bases.end() ? static_cast<uint32_t>(s.propRows.size()) : *nx;
+        std::vector<GeoOut> geos;
+        for (uint32_t r = first; r < end; ++r) {
+            const MaterialRow& row = s.propRows[r];
+            const auto after = std::upper_bound(firsts.begin(), firsts.end(), row.firstIndex);
+            const uint32_t stop = after == firsts.end() ? static_cast<uint32_t>(s.uvIndices.size()) : *after;
+            const int32_t plane = planeFor(row);
+            if (row.flags & kMatCutout) { ++cutoutGeos; if (plane < 0 && row.albedoLayer >= 0) ++noPlane; }
+            geos.push_back({plane, &row, (stop - row.firstIndex) / 3});
+            triTotal += (stop - row.firstIndex) / 3;
+        }
+        typesOut.push_back({first, std::move(geos)});
+    }
+    w32(static_cast<uint32_t>(planes.size()));
+    for (size_t i = 0; i < planes.size(); ++i) { w32(planeSize[i].first); w32(planeSize[i].second); std::fwrite(planes[i].data(), 1, planes[i].size(), f); }
+    w32(static_cast<uint32_t>(typesOut.size()));
+    for (auto& [first, geos] : typesOut) {
+        w32(first); w32(static_cast<uint32_t>(geos.size()));
+        for (const GeoOut& g : geos) {
+            w32(static_cast<uint32_t>(g.plane)); w32(g.row->flags); wf(g.row->alphaCut); wf(g.row->uvScaleX); wf(g.row->uvScaleY);
+            for (int i = 0; i < 3; ++i) wf(g.row->canopy[i]);
+            w32(g.tris);
+            for (uint32_t t = 0; t < g.tris; ++t)
+                for (int j = 0; j < 3; ++j) {
+                    const uint32_t v = s.uvIndices[g.row->firstIndex + 3 * t + j];
+                    const uint8_t* p = static_cast<const uint8_t*>(vbo) + static_cast<size_t>(v) * s.propStride;
+                    std::fwrite(p, 4, 3, f);        // position
+                    std::fwrite(p + 24, 4, 2, f);   // uv
+                }
+        }
+    }
+    uint32_t n = 0;
+    for (const auto& inst : s.staticInst) if (inst.mask & kMaskTree) ++n;
+    w32(n);
+    for (const auto& inst : s.staticInst) {
+        if (!(inst.mask & kMaskTree)) continue;
+        for (int r = 0; r < 3; ++r) for (int c = 0; c < 4; ++c) wf(inst.transform.matrix[r][c]);
+        w32(inst.instanceShaderBindingTableRecordOffset - kPropRowBase);
+    }
+    std::fclose(f);
+    MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "tree scene dumped: key={:016x} {} instances, {} types, {} triangles, {} alpha planes, {} cutout geometries ({} without a plane), sway={:.3f} to {}",
+              key, n, typesOut.size(), triTotal, planes.size(), cutoutGeos, noPlane, sway, path.string());
+    return true;
+}
+
 void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer fineHeights) {
     VulkanContext* ctx = rayContext();
     if (!ctx || !State::exists() || feed.mapSide <= 1 || !heights) return;
@@ -1553,6 +1826,12 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
     const uint32_t count = side * side;
     note("unavailable");
     if (!ensureSunVisibility(*ctx, bake, feed, heightVersions, direction)) return;
+    if (mc2::gate::get<"MC2_TREE_SCENE_DUMP">()) {   // once, when the tree set has stopped growing between two bakes
+        static bool dumped = false; static size_t seen = 0; const size_t n = treeSigs(s).size();
+        if (!dumped && n > 0 && n == seen) dumped = dumpTreeScene(s, feed, sun);
+        seen = n;
+    }
+    treeShareStep(*ctx, bake, s, feed, count);
     note("complete");
     const bool first = bake.batch == 0;
     const bool sceneChanged = bake.snapshot != bake.published;

@@ -414,6 +414,7 @@ add_executable(mc2_tests
     test_fst_roundtrip.cpp  # MINIMAL-VIABLE-HARNESS-2: FST create/writeFast -> loose-vs-FST ladder
     test_pak_provider.cpp
     test_zlib_compat.cpp
+    test_tree_share_file.cpp  # the stored tree shadow file reader refuses damaged, cut-off, wrong-key and wrong-version files
     ${MC2_WORKTREE_ROOT}/mclib/pak_zip.cpp
     ${MC2_WORKTREE_ROOT}/mclib/pak_zip_writer.cpp  # pak writer under test; compressor = mc2_zstd_compress (renamed 1.5.7 symbols)
     ${MC2_WORKTREE_ROOT}/tools/asset_viewer/ArchiveIo.cpp  # the viewer's extract/zip-slip logic

@@ -325,6 +325,29 @@ float rtSunTreeShadow(vec3 worldPos, vec3 N, float rayEnd) {
 
 #ifdef MC2_TERRAIN_RT_TREE_RECEIVER
 layout(set=0, binding=22) uniform sampler2D treeFreeGroundMask;
+#ifdef TERRAIN_OVERLAY_RECEIVER
+#define TREE_SHARE_LEN bufLength(terrainSun)
+#else
+#define TREE_SHARE_LEN terrainSun.length()
+#endif
+#define TREE_SHARE_TIME sunTreeSwayTime
+#define float2 vec2
+#define float3 vec3
+#define int2 ivec2
+#define uint2 uvec2
+#define uint4 uvec4
+#define TS_MIX mix
+#define TS_FRAC fract
+#define TS_BITS floatBitsToUint
+#define TS_FLOAT uintBitsToFloat
+#define TS_DIFF(a, b) ((a) != (b))
+#define TS_OUT(p, n) (any(lessThan(p, vec2(0.0))) || any(greaterThanEqual(p, vec2(n))))
+#include "tree_share_read.glsl"
+#undef float2
+#undef float3
+#undef int2
+#undef uint2
+#undef uint4
 float rtSunTerrainTreeShadow(vec3 worldPos, vec3 N, float baked, float weight) {
     float span = 128.0 * float(max(uT.mapSide - 1, 1));
     vec2 uv = vec2(worldPos.x + uT.halfMap, uT.halfMap - worldPos.y) / span;
@@ -336,7 +359,10 @@ float rtSunTerrainTreeShadow(vec3 worldPos, vec3 N, float baked, float weight) {
     // Exact floor skip: min(floor, ray) is floor for any ray result >= floor, so a texel already at the floor needs no ray.
     float nearShadow = terrainAndProps;
     RT_CENSUS_IF(!(terrainAndProps > sunShadowFloor(0.4)), RT_CENSUS_TREE_FLOOR_SKIP);
-    if (terrainAndProps > sunShadowFloor(0.4)) {
+    float stored = terrainAndProps > sunShadowFloor(0.4) ? terrainTreeShare(worldPos) : -1.0;   // the stored share of sun through the leaves (MC2_TREE_STORED_SHADOW)
+    if (stored >= 0.0) {
+        nearShadow = min(terrainAndProps, mix(sunShadowFloor(0.4), 1.0, stored));
+    } else if (terrainAndProps > sunShadowFloor(0.4)) {
         // Replacing the baked tree mask needs a ray that reaches past the far edge of the map.
         vec3 sun = normalize(moverFrame.sun.xyz);
         float rayEnd = max(512.0, 2.0 * span / max(length(sun.xy), 0.01));

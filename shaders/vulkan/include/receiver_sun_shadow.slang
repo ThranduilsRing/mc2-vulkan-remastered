@@ -415,6 +415,15 @@ float rtSunTreeShadow(float3 worldPos, float3 N, float rayEnd) {
 
 #ifdef MC2_TERRAIN_RT_TREE_RECEIVER
 [[vk::binding(22, 0)]] Sampler2D<float4> treeFreeGroundMask;
+#define TREE_SHARE_LEN bufLength(terrainSun)
+#define TREE_SHARE_TIME sunParams.sunTreeSwayTime
+#define TS_MIX lerp
+#define TS_FRAC frac
+#define TS_BITS asuint
+#define TS_FLOAT asfloat
+#define TS_DIFF(a, b) any((a) != (b))
+#define TS_OUT(p, n) (any((p) < float2(0.0)) || any((p) >= float2(n)))
+#include "tree_share_read.glsl"
 float rtSunTerrainTreeShadow(float3 worldPos, float3 N, float baked, float weight) {
     float span = 128.0 * float(max(uT.mapSide - 1, 1));
     float2 uv = float2(worldPos.x + uT.halfMap, uT.halfMap - worldPos.y) / span;
@@ -424,7 +433,10 @@ float rtSunTerrainTreeShadow(float3 worldPos, float3 N, float baked, float weigh
     if (any(uv < float2(0.0)) || any(uv > float2(1.0))) return baked;
     float terrainAndProps = lerp(sunShadowFloor(0.4), 1.0, treeFreeGroundMask.SampleGrad(uv, uvDx, uvDy).r);
     float nearShadow = terrainAndProps;
-    if (terrainAndProps > sunShadowFloor(0.4)) {
+    float stored = terrainAndProps > sunShadowFloor(0.4) ? terrainTreeShare(worldPos) : -1.0;   // the stored share of sun through the leaves (MC2_TREE_STORED_SHADOW)
+    if (stored >= 0.0) {
+        nearShadow = min(terrainAndProps, lerp(sunShadowFloor(0.4), 1.0, stored));
+    } else if (terrainAndProps > sunShadowFloor(0.4)) {
         float3 sun = normalize(moverFrame.sun.xyz);
         float rayEnd = max(512.0, 2.0 * span / max(length(sun.xy), 0.01));
         // Exact: a ray above the tallest tree top (sway included) cannot hit a tree.
