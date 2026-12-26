@@ -1,12 +1,7 @@
 #pragma once
 // Pilot camera rig and eye placement, pure and unit-tested (tests/unit/test_pilot_camera.cpp). All lengths in metres, z up.
-// WHAT: the chase rig orbits the MECH. Eye, mech and focus keep the same relative pose at every aim pitch (the pitch itself stays in a
-// pilot range), so the mech keeps its walking screen position and the view is never top-down. The eye is then placed by a spring arm:
-// when the line from the mech to the nominal eye meets a building or a tree, the eye is pulled in along that line, never closer than a
-// minimum distance (no near-plane clipping through the own mech). Terrain is the engine's job: its floor clamp lifts the eye and the
-// view is turned by the angle the mech dropped (liftedRig), so the mech keeps its place there too.
-// WHY: owner 2026-12-07 ("camera shenanigans"): the old rig pivoted on the ground 40 m ahead, so aiming down swung the eye up over the
-// mech (near top-down view, mech out of frame) and nothing kept the eye out of a palm canopy.
+// The tick places one eye and optical axis for tracing and drawing. Collision can shorten the
+// slot-to-eye segment, but must never rotate the pilot's aim or move the sight off that axis.
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -47,7 +42,7 @@ struct Rig { Vec3 anchor, slot, eye, focus, forward; float pitchDeg = 0.0f; floa
 // The chase rig for a mech at `ground` (metres), camera yaw `yawDeg` (MC2 convention: the view runs along (sin, -cos)), aim pitch
 // `aimPitchDeg` (+ up), `liftM` over the standing pose (a jump) and `shoulderM` (signed: the axis passes this far beside the cockpit).
 // slot: the point over the mech the view axis is aimed beside; the spring arm runs from it to the nominal eye.
-inline Rig chaseRig(Vec3 ground, float yawDeg, float aimPitchDeg, float liftM, float shoulderM, float size = 1.0f) {
+inline Rig chaseRig(Vec3 ground, float yawDeg, float aimPitchDeg, float liftM, float shoulderM, float size = 1.0f, float zoom = 1.0f) {
 	const float p = rad(clampf(kNeutralPitchDeg - aimPitchDeg, kPitchMinDeg, kPitchMaxDeg));
 	const float y = rad(yawDeg), cp = std::cos(p);
 	Rig r;
@@ -55,8 +50,12 @@ inline Rig chaseRig(Vec3 ground, float yawDeg, float aimPitchDeg, float liftM, f
 	r.pitchDeg = clampf(kNeutralPitchDeg - aimPitchDeg, kPitchMinDeg, kPitchMaxDeg);
 	r.yawDeg = yawDeg;
 	r.slot = Vec3{ground.x, ground.y, ground.z + kAnchorHeightM * size + liftM};
-	r.anchor = add(r.slot, Vec3{-std::cos(y) * shoulderM * size, -std::sin(y) * shoulderM * size, 0.0f});
-	r.eye = sub(r.anchor, mul(r.forward, kArmLengthM * size));
+	// Zoom changes distance, never the height the pilot shoots over. Bring the shoulder
+	// in near the zenith so even a small target directly above the mech is reachable.
+	const float scale = size * zoom;
+	const float side = shoulderM * scale * clampf(cp * 2.0f, 0.0f, 1.0f);
+	r.anchor = add(r.slot, Vec3{-std::cos(y) * side, -std::sin(y) * side, 0.0f});
+	r.eye = sub(r.anchor, mul(r.forward, kArmLengthM * scale));
 	r.focus = add(r.eye, mul(r.forward, kFocusAheadM));
 	return r;
 }
@@ -66,22 +65,22 @@ inline Rig chaseRig(Vec3 ground, float yawDeg, float aimPitchDeg, float liftM, f
 inline Rig withArm(const Rig& r, float distance) {
 	Rig e = r;
 	const Vec3 toEye = sub(r.eye, r.slot);
-	e.eye = add(r.slot, mul(toEye, distance / len(toEye)));
+	const float fraction = distance / len(toEye);
+	e.eye = add(r.slot, mul(toEye, fraction));
+	e.anchor = add(r.slot, mul(sub(r.anchor, r.slot), fraction));
 	e.focus = add(e.eye, mul(r.forward, kFocusAheadM));
 	return e;
 }
 
-// The placed rig once the engine lifts the eye `liftM` off the terrain floor (it does so up to its own minimum altitude and re-aims at
-// the focus): the view turns down by the angle the slot dropped, so the mech keeps its screen position; the focus sits on the new view axis.
-inline Rig liftedRig(const Rig& r, float distance, float liftM) {
-	Rig e = withArm(r, distance);
-	const float dx = r.slot.x - e.eye.x, dy = r.slot.y - e.eye.y, horiz = std::sqrt(dx * dx + dy * dy), dz = e.eye.z - r.slot.z;
-	const float p = rad(r.pitchDeg) + std::atan2(dz + liftM, horiz) - std::atan2(dz, horiz), y = rad(r.yawDeg), cp = std::cos(p);
-	e.eye.z += liftM;
-	e.pitchDeg = deg(p);
-	e.forward = Vec3{std::sin(y) * cp, -std::cos(y) * cp, -std::sin(p)};
-	e.focus = add(e.eye, mul(e.forward, kFocusAheadM));
-	return e;
+inline Rig cockpitRig(Vec3 eye, float yaw, float aimPitch) {
+	Rig r;
+	r.eye = r.slot = r.anchor = eye;
+	r.pitchDeg = clampf(-aimPitch, kPitchMinDeg, 65.0f);
+	r.yawDeg = yaw;
+	const float p = rad(r.pitchDeg), y = rad(yaw);
+	r.forward = {std::sin(y) * std::cos(p), -std::cos(y) * std::cos(p), -std::sin(p)};
+	r.focus = add(eye, mul(r.forward, kFocusAheadM));
+	return r;
 }
 
 // h == 0: a sphere (centre c, radius r); h > 0: an upright cylinder (base centre c, radius r, height h).
@@ -134,10 +133,49 @@ inline Arm springArm(Vec3 a, Vec3 u, float nominal, float minimum, float margin,
 	return arm;
 }
 
-// The arm length eased toward the swept one: a shorter arm (something came between) closes quickly, a longer one (it cleared) opens slowly,
-// so walking past a wall or between mechs never snaps the view. Per rendered frame.
+// Close immediately to avoid a frame inside the obstacle. Ease out only on simulation ticks.
 inline float easeArm(float current, float target) {
-	return current + (target - current) * (target < current ? 0.45f : 0.07f);
+	return current < 0.0f || target <= current ? target : current + (target - current) * 0.15f;
+}
+
+struct Placement { Rig rig; Arm arm; };
+constexpr float kClearanceM = 2.0f;
+
+// Sweep from the mech, not just at the far end (an intervening crest can hide the mech).
+// The terrain callback returns height in metres. When there is no room even at the usual
+// minimum arm, move into the shoulder and suppress the own body instead of adding pitch.
+template<class Height>
+Placement placeChase(Rig r, float size, float previous, const std::vector<Blocker>& blockers, Height height) {
+	const Vec3 delta = sub(r.eye, r.slot);
+	const float nominal = len(delta);
+	const Vec3 u = mul(delta, 1.0f / nominal);
+	Arm arm = springArm(r.slot, u, nominal, kMinEyeDistanceM * size, kEyeMarginM, blockers);
+	if (arm.blocked) arm = springArm(r.slot, u, nominal, 0.5f, kEyeMarginM, blockers);
+	float clear = 0.0f;
+	const auto above = [&](float d) {
+		const Vec3 p = add(r.slot, mul(u, d));
+		return p.z >= height(p) + kClearanceM;
+	};
+	const float limit = easeArm(previous, arm.distance);
+	while (clear < limit) {
+		float next = std::min(clear + 1.0f, limit);
+		if (!above(next)) {
+			for (int i = 0; i < 10; ++i) {
+				const float mid = (clear + next) * 0.5f;
+				if (above(mid)) clear = mid;
+				else next = mid;
+			}
+			break;
+		}
+		clear = next;
+	}
+	arm.distance = clear;
+	arm.pulled = clear < nominal;
+	Rig placed = withArm(r, clear);
+	const float lift = std::max(0.0f, height(placed.eye) + kClearanceM - placed.eye.z);
+	placed.eye.z += lift;
+	placed.focus.z += lift;
+	return {placed, arm};
 }
 
 // Foliage fade: a tree's leafy crown as an upright cylinder (foot xy, radius, z range in metres). The pilot view hides a whole tree while the line from
