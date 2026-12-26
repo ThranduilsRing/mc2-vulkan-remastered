@@ -307,8 +307,10 @@ camera::Placement placeSight(BattleMech* m) {
 		return std::max(Terrain::waterElevation, land->getTerrainElevation(world(p))) / worldUnitsPerMeter;
 	};
 	// Mech3DAppearance fixes the model radius at initialization.
-	const float size = camera::sizeScale(app ? app->getRadius() / worldUnitsPerMeter : 0.0f);
-	const bool jumping = app && (app->isInJump() || app->isJumpAirborne());
+	const float radiusM = app ? app->getRadius() / worldUnitsPerMeter : 0.f;
+	const float size = camera::sizeScale(radiusM);
+	const auto* anim = app ? &static_cast<const Appearance*>(app)->unitAnim() : nullptr;
+	const bool jumping = anim && (anim->inJump || anim->jumpAirborne);
 	camera::FlightCentre nodes{foot};
 	if (pose) {
 		nodes.include(metres(pose->cockpit));
@@ -327,7 +329,19 @@ camera::Placement placeSight(BattleMech* m) {
 	}
 	const auto rig = camera::chaseRig(foot, yaw, g.state.aimPitchDeg, lift,
 		g.shoulder ? kShoulderMeters * g.shoulderSide : 0.0f, size, g.zoom);
-	const auto blockers = chaseBlockers(rig.slot, worldUnitsPerMeter, camera::len(camera::sub(rig.eye, rig.slot)));
+	const auto toEye = camera::sub(rig.eye, rig.slot);
+	const float nominal = camera::len(toEye);
+	const auto blockers = chaseBlockers(rig.slot, worldUnitsPerMeter, nominal);
+	// Keep the lane's arm diagnostics on the geometry actually tested by this tick.
+	static camera::Vec3 logged{1.e9f, 0, 0};
+	if (std::fabs(rig.slot.x - logged.x) > 30.f || std::fabs(rig.slot.y - logged.y) > 30.f) {
+		logged = rig.slot;
+		const auto u = camera::mul(toEye, 1.f / nominal);
+		for (const auto& b : blockers)
+			mc2::fmt::print_out("[PILOTCAM v1] blocker c={:.1f},{:.1f},{:.1f} r={:.1f} h={:.1f} entry={:.1f}\n", b.c.x, b.c.y, b.c.z, b.r, b.h, camera::entryDistance(rig.slot, u, b));
+	}
+	static float s_loggedRadius = -1.f;
+	if (std::fabs(radiusM - s_loggedRadius) > 0.01f) { s_loggedRadius = radiusM; mc2::fmt::print_out("[PILOTCAM v1] size radius={:.2f}m scale={:.2f} zoom={:.2f} arm={:.1f}m\n", radiusM, camera::sizeScale(radiusM), g.zoom, nominal); }
 	auto result = camera::placeChase(rig, size, g.previousArm, blockers, height);
 	g.previousArm = result.arm.distance;
 	g.insideBody = result.arm.distance < camera::kMinEyeDistanceM * size;
@@ -1523,6 +1537,9 @@ static void treeBoundsM(TerrainObject* o, float& top, float& radius) {
 // instead of repeatedly collapsing and releasing the arm as the lance crosses it.
 static std::vector<camera::Blocker> chaseBlockers(camera::Vec3 slot, float wupm, float armM) {
 	std::vector<camera::Blocker> bs;
+	static camera::Vec3 logged{1.e9f, 0, 0};
+	const bool log = std::fabs(slot.x - logged.x) > 30.f || std::fabs(slot.y - logged.y) > 30.f;
+	if (log) logged = slot;
 	auto consider = [&](GameObjectPtr o) {
 		if (!o || o->isDestroyed() || !o->getExists()) return;
 		const auto p = metres(o->getPosition());
@@ -1532,7 +1549,9 @@ static std::vector<camera::Blocker> chaseBlockers(camera::Vec3 slot, float wupm,
 		if (dx * dx + dy * dy > reach * reach) return;
 		if (o->getObjectClass() == TREE || o->getObjectClass() == TREEBUILDING) {
 			// Only the trunk is solid. Crown geometry and visibility belong to updateFoliageFade.
-			bs.push_back({p, 1.0f, std::max(8.0f, 2 * radius)});
+			const float top = std::max(8.0f, 2 * radius);
+			bs.push_back({p, 1.0f, top});
+			if (log) mc2::fmt::print_out("[PILOTCAM v1] tree name={} pos={:.1f},{:.1f} class={} extent={:.1f}m top={:.1f}m radius={:.1f}m\n", o->getName() ? o->getName() : "?", p.x * wupm, p.y * wupm, static_cast<int>(o->getObjectClass()), o->getExtentRadius() / wupm, top, radius);
 			return;
 		}
 		const StructVolume v = structureVolume(o);
@@ -1660,13 +1679,31 @@ void updateCamera(GameCamera& cam) {
 		g.aimPoint, pitch, view.yawDeg, g.aimMeters, g.aimTarget ? g.aimTarget->getWatchID(false) : 0ul, g.aimTarget};
 	cam.setPositionUnclamped(focus);
 	cam.overrideFocusZ(focus.z);
-	cam.setRotation(glm::vec3(pitch, view.yawDeg, camera::kFocusAheadM * wupm));
+	const glm::vec3 rot(pitch, view.yawDeg, camera::kFocusAheadM * wupm);
+	cam.setRotation(rot);
 	collectObstructions(metres(eye), view);
 	updateFoliageFade(true, metres(eye), g.view == View::Chase ? view.slot : metres(eye), wupm);
 	cam.freezeScriptedCameraForCapture();
-	mc2::fmt::print_out("[PILOTCAM v1] tick={} cam={:.3f} pitch={:.3f} eye={:.1f},{:.1f},{:.1f} arm={:.1f}{}{}\n",
-		g.tick, view.yawDeg, pitch, eye.x, eye.y, eye.z, g.sight.arm.distance,
-		g.sight.arm.pulled ? " pull" : "", g.sight.arm.blocked ? " blocked" : "");
+	// Presented animation is diagnostic only. Keep the turn17/back17 field layout.
+	if (auto* oa = static_cast<const ObjectAppearance*>(g.mech->getAppearance())) {
+		static long frameNumber = 0;
+		const auto& sim = oa->unitAnim();
+		const auto& drawn = oa->presentedAnimation();
+		const auto mp = oa->position;
+		const auto sp = g.mech->getPosition();
+		const float legsRot = oa->rotation;
+		glm::vec3 fv(0.f, -1.f, 0.f);
+		Rotate(fv, -legsRot);
+		const float legsYaw = glm::degrees(std::atan2(fv.x, -fv.y));
+		const float headZ = oa->simPose->ready ? oa->simPose->cockpit.z : sp.z + kCockpitEyeHeightMeters * wupm;
+		const float lift = g.view == View::Chase ? std::max(0.f, (view.slot.z - camera::kAnchorHeightM *
+			camera::sizeScale(g.mech->getAppearance()->getRadius() / wupm)) * wupm - sp.z) : 0.f;
+		if (frameNumber % 15 == 0)
+			mc2::fmt::print_out("[PILOTCAM v1] anchor sim={:.1f},{:.1f} drawn={:.1f},{:.1f} app={}\n", sp.x / worldUnitsPerMeter, sp.y / worldUnitsPerMeter, oa->position.x / worldUnitsPerMeter, oa->position.y / worldUnitsPerMeter, typeid(*oa).name());
+		mc2::fmt::print_out("[PILOTCAM v1] f={} tick={} turn={:.0f} goal={} clip={} rot_sim={:.3f} rot_drawn={:.3f} torso_sim={:.3f} torso_drawn={:.3f} aim_sim={:.3f} aim_drawn={:.3f} cf_sim={:.2f} cf_drawn={:.2f} rev={} cam={:.3f} focus={:.4f},{:.4f},{:.4f} rot={:.4f},{:.4f},{:.4f} mech={:.4f},{:.4f} z_drawn={:.4f} z_sim={:.4f} z_eye={:.4f} lift={:.4f} jump={} eye={:.1f},{:.1f},{:.1f} arm={:.1f}{}{}\n", ++frameNumber, g.tick, g.cur.held.turn, g.lastGesture, static_cast<long>(sim.currentGestureId),
+			g.mech->getRotation(), legsRot, g.mech->torsoRotation, drawn.torsoRotation, legsYaw + g.mech->torsoRotation, legsYaw + (drawn.torsoRotation), sim.currentFrame, drawn.currentFrame, sim.inReverse ? 1 : 0, view.yawDeg,
+			focus.x, focus.y, focus.z, rot.x, rot.y, rot.z, mp.x, mp.y, mp.z, g.mech->getPosition().z, headZ, lift, sim.inJump ? 1 : 0, eye.x, eye.y, eye.z, g.view == View::Chase ? g.sight.arm.distance : 0.0f, (g.view == View::Chase && g.sight.arm.pulled) ? " pull" : "", (g.view == View::Chase && g.sight.arm.blocked) ? " blocked" : "");
+	}
 }
 
 // Screen-space pilot HUD (ImGui foreground list): reticle with a cannot-bear state, target bracket + range, speed/throttle, heat, armour.
@@ -1875,7 +1912,9 @@ void drawHud(GameTacMap* radarSource) {
 	}
 	// Reticle: where the shots go (the ray's impact point), so it sits on whatever the mech would hit.
 	ImVec2 c(vp->Pos.x + W * 0.5f, vp->Pos.y + H * 0.5f);
-	if (s_frame.aimValid) toScreen(s_frame.point, c);
+	// The default centre is not evidence of a successful projection. Report
+	// a failed projection as aimValid=0 in the F9 trace used for the 1% check.
+	const bool projected = s_frame.aimValid && toScreen(s_frame.point, c);
 	if (mc2::gate::get<"MC2_DEV">() && userInput) {   // dev proof (F9 toggles): magenta cross = the raw pointer, yellow cross = screen centre (camera axis); reticle position is logged next to them
 		static bool s_on = false, s_prev = false;
 		const bool k = userInput->getKeyDown(KEY_F9);
@@ -1889,7 +1928,7 @@ void drawHud(GameTacMap* radarSource) {
 			cross(ctr, IM_COL32(255, 255, 0, 255));
 			static long s_n = 0;
 			if (++s_n % 20 == 0)
-				mc2::fmt::print_out("[PILOT v1] event=reticle_dbg view={} W={:.0f} H={:.0f} ret={:.1f},{:.1f} mouse={:.1f},{:.1f} axis={:.1f},{:.1f} aimValid={} aimM={:.1f}\n", static_cast<int>(s_frame.view), W, H, c.x - vp->Pos.x, c.y - vp->Pos.y, m.x - vp->Pos.x, m.y - vp->Pos.y, ctr.x - vp->Pos.x, ctr.y - vp->Pos.y, s_frame.aimValid ? 1 : 0, s_frame.aimMeters);
+				mc2::fmt::print_out("[PILOT v1] event=reticle_dbg view={} W={:.0f} H={:.0f} ret={:.1f},{:.1f} mouse={:.1f},{:.1f} axis={:.1f},{:.1f} aimValid={} aimM={:.1f}\n", static_cast<int>(s_frame.view), W, H, c.x - vp->Pos.x, c.y - vp->Pos.y, m.x - vp->Pos.x, m.y - vp->Pos.y, ctr.x - vp->Pos.x, ctr.y - vp->Pos.y, projected ? 1 : 0, s_frame.aimMeters);
 		}
 	}
 	if (mw4DisplayWanted()) {   // the MechWarrior 4 display replaces the standard panels whole (pilot_hud_mw4.cpp)
