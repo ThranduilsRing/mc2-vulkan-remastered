@@ -692,6 +692,8 @@ int aPlayerParams::handleMessage( unsigned long message, unsigned long who )
 				
 			 	MC2Player* pInfo = MPlayer->getPlayerInfo( commanderID );
 				pInfo->cBills += increment;
+				if ( pInfo->cBills > 1000000 )
+					pInfo->cBills = 1000000;
 				
 				char text[256];
 				mc2::fmt::to_buf(text, "{:d}", mc2::fmt::as_i32(pInfo->cBills/5000 * (5)) ); // need to round to nearest 5000
@@ -707,6 +709,8 @@ int aPlayerParams::handleMessage( unsigned long message, unsigned long who )
 
 				MC2Player* pInfo = MPlayer->getPlayerInfo( commanderID );
 				pInfo->cBills -= increment;
+				if ( pInfo->cBills < 0 )
+					pInfo->cBills = 0;
 
 				char text[256];
 				mc2::fmt::to_buf(text, "{:d}", mc2::fmt::as_i32(pInfo->cBills/5000 * (5)) );
