@@ -1168,8 +1168,7 @@ void simTickBegin() {
 			else { g.assistJournaled = prevAssistJ; g.steerJournaled = prevSteerJ; g.sensJournaled = prevSensJ; g.mouseJournaled = prevMouseJ; g.invertJournaled = prevInvertJ; }   // settings-only: no row; the settings ride the first gameplay row
 		}
 		g.cur = t;
-		for (int i = 0; i < std::abs(t.wheel); ++i)
-			g.zoom = std::clamp(g.zoom * (t.wheel > 0 ? 1.1f : 1.0f / 1.1f), camera::kZoomMin, camera::kZoomMax);
+		g.zoom = camera::wheelZoom(g.zoom, t.wheel);
 		if (t.steer) { g.steerMode = std::clamp(t.steer - 1, 0, 1); mc2::fmt::print_out("[PILOT v1] tick={} event=steer mode={}\n", g.tick, g.steerMode); }
 		if (t.mouseSet && mc2::replay::playing()) { g.mouseSens = t.mouseSens; g.invertY = t.invertY; g.mouseFromJournal = true; }
 		if (t.assist) { g.assistMode = clampAimAssist(t.assist - 1); mc2::fmt::print_out("[PILOT v1] tick={} event=assist mode={}\n", g.tick, g.assistMode); }

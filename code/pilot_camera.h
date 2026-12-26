@@ -35,6 +35,11 @@ constexpr float kEyeMarginM = 1.5f;        // the eye stops this far short of a 
 constexpr float kRefRadiusM = 7.5f;  // the stock medium's model radius (7.53 m measured on the possessed mc2_01 stock mech): it frames at scale 1, a bigger mech scales the rig by its radius ratio
 constexpr float kSizeMax = 2.2f;           // largest automatic scale (an assault); the wheel can add on top
 constexpr float kZoomMin = 0.6f, kZoomMax = 1.8f;   // the wheel's multiplier range
+inline float wheelZoom(float zoom, int steps) {
+	for (int i = 0; i < std::abs(steps); ++i)
+		zoom = clampf(zoom * (steps > 0 ? 1.1f : 1.0f / 1.1f), kZoomMin, kZoomMax);
+	return zoom;
+}
 inline float sizeScale(float radiusM) { return radiusM > 0.0f ? clampf(radiusM / kRefRadiusM, 1.0f, kSizeMax) : 1.0f; }
 
 struct Rig { Vec3 anchor, slot, eye, focus, forward; float pitchDeg = 0.0f; float yawDeg = 0.0f; };
