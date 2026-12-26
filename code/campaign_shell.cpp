@@ -1190,6 +1190,7 @@ private:
 			const std::string name( arg );   // `what` lies in the page that goes
 			if ( auto next = readWhole( name ) )
 			{
+				if ( next->workshop && !lab_.draft ) { note_ = "Pick a unit first."; refused_ = true; return; }
 				if ( !next->workshop ) lab_ = {};
 				page_ = std::move( *next );
 				if ( mc1 && name == "menu" )   // the old message line is behind QUIT
@@ -1201,10 +1202,16 @@ private:
 				vars_["ask"].clear();
 				if ( !page_.edit.empty() ) vars_[page_.edit].clear();
 				selected_ = {};
+				if ( ld->campaignInfo().linear().packageLab ) lastMech_ = nullptr;
 				focus_.reset();
-				readSaves();
+				if ( !ld->campaignInfo().linear().packageLab || std::ranges::any_of( page_.items, []( const Item& it ) { return it.source == "saves"; } ) ) readSaves();
 			}
-			else { note_ = "Couldn't open page " + name; refused_ = true; }
+			else
+			{
+				if ( !page_.workshop ) lab_ = {};
+				note_ = "Couldn't open page " + name;
+				refused_ = true;
+			}
 		}
 		else if ( verb == "menu" )   // our main menu does it: it has the checks and the messages
 		{
@@ -1213,7 +1220,12 @@ private:
 			if ( ( arg == "load" || arg == "save" ) && name.empty() ) { note_ = arg == "load" ? "Pick a saved game." : "Type a name."; return; }
 			if ( arg == "save" && mc2::saveFileName( name ).empty() ) { note_ = "Type a file name without folders."; return; }
 			if ( arg == "save" ) name = mc2::saveStem( name );
-			if ( arg == "save" && vars_["ask"] != "over" && !savedAs( name ).empty() ) { vars_["ask"] = "over"; return; }
+			if ( arg == "save" && ( vars_["ask"] != "over" || ( ld->campaignInfo().linear().packageLab && vars_["confirmedName"] != name ) ) && !savedAs( name ).empty() )
+			{
+				vars_["confirmedName"] = name;
+				vars_["ask"] = "over";
+				return;
+			}
 			vars_["ask"].clear();
 			if ( mc1 ) return companyMenu( arg, std::move( name ) );
 			g_menu = { std::string( arg ), std::move( name ) };
@@ -1246,6 +1258,7 @@ private:
 			if ( selected_.value.contains( "file" ) && ld->setCurrentMission( selected_.value.at( "file" ).c_str() ) ) readMission();
 			else { refused_ = true; note_ = "Choose an available mission."; }
 		}
+		else if ( verb == "clear" ) { selected_ = {}; lastMech_ = nullptr; }
 		else if ( verb == "trade" )
 		{
 			const auto& side = selected_.value["side"];
@@ -1277,6 +1290,7 @@ private:
 		else if ( verb == "buy" && selected_.variant && !selected_.mech )
 		{
 			if ( !ld->purchaseMech( selected_.variant ) ) note_ = "You cannot pay for this unit.";
+			if ( ld->campaignInfo().linear().packageLab ) selected_ = {};
 		}
 		else if ( verb == "repair" && selected_.mech )
 		{
@@ -1300,6 +1314,11 @@ private:
 		else if ( verb == "deploy" && selected_.mech && !selected_.mech->getForceGroup() )
 		{
 			LogisticsMech* m = selected_.mech;
+			if ( dropping_ && ld->campaignInfo().linear().packageLab && ( dropRow_.value.contains( "closed" ) || dropMech_ ) )
+			{
+				note_ = "Drop on an open place. The lance fills in order.";
+				return;
+			}
 			const int slot = static_cast<int>( ld->getForceGroup().size() ) + 1;
 			if ( slot > kLanceSlots || !ld->canAddMechToForceGroup( m ) ) { note_ = static_cast<int>( ld->getForceGroup().size() ) >= ld->getPlaces() ? "No place is free in this mission." : "The drop weight limit does not allow this unit."; return; }
 			(void)ld->addMechToForceGroup( m, slot );
@@ -1319,6 +1338,7 @@ private:
 		{
 			if ( mc1 && name_ == "purchase" ) return;   // old imports: the shop roster is inspection only
 			if ( !to || ld->isVehicleUnit( to ) ) { note_ = "Pick a 'Mech first."; return; }
+			if ( ld->campaignInfo().linear().packageLab && !to->getForceGroup() ) { note_ = "Select a deployed unit."; return; }
 			for ( LogisticsMech* m : ld->getInventory() )
 				if ( m->getPilot() == selected_.pilot ) m->setPilot( nullptr );
 			to->setPilot( selected_.pilot );   // the one who sat there stands in the list again

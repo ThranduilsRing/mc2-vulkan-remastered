@@ -222,3 +222,24 @@ TEST_CASE( "campaign result: settlement without free recovery, a reachable exit 
 		CHECK( fit.at( 646, 552, 135, 23 ).has( 1520.f * k, 1015.f * k ) );
 	}
 }
+
+TEST_CASE( "campaign workshop: drop rules distinguish the source list and a portrait, and both market tabs are reachable" )
+{
+	using namespace mc2::shell;
+	CHECK( dropAction( "reserve>deploy;alpha.face>swap", "alpha" ).empty() );
+	CHECK( dropAction( "reserve>deploy;alpha.face>swap", "alpha.face" ) == "swap" );
+	CHECK( dropAction( "spares>mount", "spares" ) == "mount" );
+	CHECK( dropAction( "offers>trade:weapons", "offers" ) == "trade:weapons" );
+	const auto tab = []( std::string_view k ) { return std::string( k == "var.market" ? "guns" : "" ); };
+	CHECK( shown( "{var.market}=guns&!{note}", tab ) );
+	CHECK_FALSE( shown( "!{var.market}=guns", tab ) );
+	FakeFile f;
+	f.blocks["Shell"] = { { "Workshop", "1" }, { "Escape", "page:mechbay" } };
+	f.blocks["Item0"] = { { "Type", "button" }, { "W", "135" }, { "H", "23" }, { "Action", "page:mechbay" } };
+	Page page;
+	std::string why;
+	REQUIRE( readPage( f, page, why ) );
+	CHECK( page.workshop );
+	CHECK( hasWayOut( page, false ) );
+	CHECK( page.escape == "page:mechbay" );
+}
