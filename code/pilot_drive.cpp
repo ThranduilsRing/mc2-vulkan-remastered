@@ -511,9 +511,14 @@ void fireHeld(BattleMech* m, const Aim& aim) {
 		float dmg = 0.0f;
 		glm::vec3 pt = aim.point;
 		g.section = (aim.target && !aim.lockOnly && missileSectionApplies(needLock, aim.target == missileTarget)) ? (aim.heightFrac > 0.62f ? MECH_HIT_SECTION_TOP : aim.heightFrac < 0.33f ? MECH_HIT_SECTION_BOTTOM : MECH_HIT_SECTION_MIDDLE) : -1;
+		// A shot at a different lock keeps its normal roll. For air targets pass
+		// the airborne point even when the model lacks a named hit node.
+		GameObjectPtr recipient = needLock ? missileTarget : aim.target;
+		const bool directed = !aim.lockOnly && (!needLock || recipient == aim.target);
+		if (!directed && flyer(recipient)) pt = aimCentre(recipient);
 		g.firingRangeM = rangeM;
-		const long rc = needLock ? m->fireWeapon(missileTarget, scenarioTime, w, 0, -1, nullptr, dmg)   // a locked missile homes on its target by the stock rules
-			: m->fireWeapon(aim.target, scenarioTime, w, 0, -1, aim.lockOnly ? nullptr : &pt, dmg);   // lock-only: the stock to-hit roll against the locked target
+		const long rc = m->fireWeapon(recipient, scenarioTime, w, 0, -1,
+			directed || flyer(recipient) ? &pt : nullptr, dmg);
 		g.firingRangeM.reset();
 		g.section = -1;
 		if (rc != 0) {
