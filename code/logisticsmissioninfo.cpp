@@ -590,6 +590,7 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file, const mc
 		// The saved balance already holds the picked mission's AdditionalCBills: re-selecting restores the selection, not a second payment.
 		const long savedCBills = CBills;
 		auto selected = setNextMission( pNext->fileName.c_str() );
+		const MissionInfo* chosen = pNext;
 		if ( !selected )
 		{
 			MC2_LOG(Io, Warn, "campaign save: mission {} of stage {} could not be selected (error {}); another open mission is used", pNext->fileName, currentStage, selected.error());
@@ -599,16 +600,21 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file, const mc
 					continue;
 				selected = setNextMission( info->fileName.c_str() );
 				if ( selected )
+				{
+					chosen = info.get();
 					break;
+				}
 			}
 		}
 		if ( !selected )
 		{
 			currentMission = -1;
 			currentMissionName.clear();
+			chosen = nullptr;
 			MC2_LOG(Io, Error, "campaign save: no open mission of stage {} could be selected", currentStage);
 		}
-		CBills = savedCBills;
+		// The saved balance holds pNext's payment: swap it for the payment of the mission now current.
+		CBills = savedCBills - pNext->additionalCBills + ( chosen ? chosen->additionalCBills : 0 );
 	}
 
 	if ( !savedDropWeight.mission.empty() && savedDropWeight.mission == currentMissionName )

@@ -158,21 +158,21 @@ TEST_CASE("campaign mission: a missing named purchase file refuses selection bef
 TEST_CASE("campaign load: a saved mission with a missing purchase file falls back to the next open mission") {
     std::string oldMissionPath = missionPath;
     missionPath[0] = 0;
-    for (const char* stem : {"lmi_bad", "lmi_good"}) {
+    for (const auto& [stem, pay] : {std::pair<const char*, const char*>{"lmi_bad", "350000"}, {"lmi_good", "100000"}}) {
         writePak(stem);
-        writeFit(stem, "[MissionSettings]\r\nst MissionName = \"m\"\r\nst Blurb2 = \"b\"\r\nl Pad = 0\r\nFITend\r\n");
+        writeFit(stem, (std::string("[MissionSettings]\r\nst MissionName = \"m\"\r\nst Blurb2 = \"b\"\r\nl AdditionalCBills = ") + pay + "\r\nl Pad = 0\r\nFITend\r\n").c_str());
     }
     const char* campaign = "[Campaign]\r\nst CampaignName = \"x\"\r\nl GroupCount = 1\r\nl CBills = 500\r\n[Group0]\r\nl NumberToComplete = 1\r\nl MissionCount = 2\r\nl Tune = 0\r\n"
                            "[Group0Mission0]\r\nst FileName = \"lmi_bad\"\r\nst PurchaseFile = \"lmi_missing\"\r\nl Pad = 0\r\n"
                            "[Group0Mission1]\r\nst FileName = \"lmi_good\"\r\nl Pad = 0\r\n";
     writeFit("lmi_load_camp", campaign);
-    writeFit("lmi_load_save", "[General]\r\nst CampaignFile = \"lmi_load_camp.fit\"\r\nl CBills = 500\r\nl Group = 0\r\nl CompletedMissions = 0\r\nst MissionFileName = \"lmi_bad\"\r\nl Pad = 0\r\nFITend\r\n");
+    writeFit("lmi_load_save", "[General]\r\nst CampaignFile = \"lmi_load_camp.fit\"\r\nl CBills = 400000\r\nl Group = 0\r\nl CompletedMissions = 0\r\nst MissionFileName = \"lmi_bad\"\r\nl Pad = 0\r\nFITend\r\n");
     FitIniFile save;
     REQUIRE(save.open("lmi_load_save.fit") == NO_ERR);
     LogisticsMissionInfo info;
     CHECK(info.load(save).has_value());
     CHECK(info.getCurrentMission() == "lmi_good");
-    CHECK(info.getCBills() == 500);
+    CHECK(info.getCBills() == 150000);   // 400000 saved, minus the refused mission's 350000, plus the chosen one's 100000
     save.close();
     for (const char* f : {"lmi_bad.fit", "lmi_good.fit", "lmi_bad.pak", "lmi_good.pak", "lmi_load_camp.fit", "lmi_load_save.fit"})
         std::remove(f);

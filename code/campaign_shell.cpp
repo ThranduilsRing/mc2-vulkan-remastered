@@ -183,7 +183,11 @@ public:
 			const char* missions[64] = {};
 			long count = 64;
 			if ( 0 == ld->getAvailableMissions( missions, count ) && count > 0 && !ld->getMissionAvailable( ld->getCurrentMission().c_str() ) )
-				(void)ld->setCurrentMission( missions[0] );
+			{
+				for ( long m = 0; m < count && m < 64; m++ )	// a refused mission (missing purchase file) is passed over
+					if ( ld->setCurrentMission( missions[m] ) )
+						break;
+			}
 			if ( !page_.skip.empty() && count == 1 ) go( page_.skip );
 		}
 		if ( name_ != "result" )

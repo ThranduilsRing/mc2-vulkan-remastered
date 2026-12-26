@@ -470,6 +470,21 @@ void MissionSelectionScreen::begin()
 
 	}
 
+	// The current mission was refused (its marker is off): fall back to the first marker that can be selected.
+	for ( int k = 0; !bPressed && k < missionCount && k < operationScreen.buttonCount; k++ )
+	{
+		if ( !operationScreen.buttons[k].isEnabled() )
+			continue;
+		operationScreen.buttons[k].press( true );
+		if ( handleMessage( 0, MSG_FIRST_MISSION + k ) == 0 )
+		{
+			bPressed = 1;
+			pressedButton = k;
+		}
+		else
+			operationScreen.buttons[k].press( false );
+	}
+
 	for ( ; i < operationScreen.buttonCount; i++ )
 	{
 		operationScreen.buttons[i].showGUIWindow( 0 );
