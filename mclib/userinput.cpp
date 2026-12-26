@@ -321,6 +321,7 @@ void UserInput::update (void)
 	// Save the last Mouse States
 	lastLeftMouseButtonState = leftMouseButtonState;
 	lastRightMouseButtonState = rightMouseButtonState;
+	lastMiddleMouseButtonState = middleMouseButtonState;
 
 	lastMouseXPosition = mouseXPosition;
 	lastMouseYPosition = mouseYPosition;
