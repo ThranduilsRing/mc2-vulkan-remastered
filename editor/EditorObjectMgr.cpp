@@ -1026,7 +1026,8 @@ EditorObject* EditorObjectMgr::getObjectAtCell( long realCellJ, long realCellI )
 				
 				int i = realCellI - ((*iter)->cellColumn - 4);
 				int j = realCellJ - ((*iter)->cellRow - 4);
-				if ( (FootPrint >> ( j * 8 + i )) & 0x00000001 || (i == 4 && j == 4))
+				bool inFootPrint = i >= 0 && i < 8 && j >= 0 && j < 8;
+				if ( (inFootPrint && ((FootPrint >> ( j * 8 + i )) & 0x00000001)) || (i == 4 && j == 4))
 					return (*iter);
 					
 			}
@@ -1043,7 +1044,8 @@ EditorObject* EditorObjectMgr::getObjectAtCell( long realCellJ, long realCellI )
 				
 				int i = realCellI - ((*uIter)->cellColumn - 4);
 				int j = realCellJ - ((*uIter)->cellRow - 4);
-				if ( (FootPrint >> ( j * 8 + i )) & 0x00000001 || (i == 4 && j == 4))
+				bool inFootPrint = i >= 0 && i < 8 && j >= 0 && j < 8;
+				if ( (inFootPrint && ((FootPrint >> ( j * 8 + i )) & 0x00000001)) || (i == 4 && j == 4))
 					return (*uIter);
 					
 			}
@@ -1242,7 +1244,7 @@ void EditorObjectMgr::registerSquadNum(unsigned long squadNum)
 
 Unit* EditorObjectMgr::findUnitByMechHandle(RenderCore::RenderObjectHandle h)
 {
-	for (auto iter = buildings.begin(); iter != buildings.end(); iter++)
+	for (auto iter = units.begin(); iter != units.end(); iter++)
 	{
 		EditorObject* obj = *iter;
 		if (!obj || !obj->appearance())
