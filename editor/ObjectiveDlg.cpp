@@ -910,21 +910,28 @@ void ObjectiveDlg::DoEditColorChange( long ID )
 
 	bool bChanged = false;
 	int i = 0;
+	CString filtered;
 	
-	if ( text.GetLength() > 1 && (text[0] == '0' && (text[1] == 'x' || text[i] == 'X' )) )
+	if ( text.GetLength() > 1 && text[0] == '0' && (text[1] == 'x' || text[1] == 'X') )
+	{
+		filtered = text.Left( 2 );
 		i = 2;
+	}
 
 	for ( ; i < text.GetLength(); ++i )
 	{
-		if ( !isxdigit( text[i] ) )
+		if ( isxdigit( static_cast<unsigned char>( text[i] ) ) )
 		{
-			text.Remove( text[i] );
+			filtered += text[i];
+		}
+		else
+		{
 			bChanged = true;
 		}
 	}
 
 	if ( bChanged )
-		GetDlgItem( ID )->SetWindowText( text );
+		GetDlgItem( ID )->SetWindowText( filtered );
 
 	GetDlgItem( ID )->RedrawWindow( );
 	
