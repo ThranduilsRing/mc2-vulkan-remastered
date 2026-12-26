@@ -228,8 +228,9 @@ void crSkin(float3 macroN, float3 wpDx, float3 wpDy, float blocked, float3 baseC
 }
 void crSkinResolve(inout float3 N, inout float3 baseColor) {
     if (g_skinW <= 0.0) return;
-    baseColor = lerp(baseColor, g_skinRock, g_skinW);
-    N = normalize(lerp(N, g_skinN, g_skinW));
+    const float w = smoothstep(0.0, 0.3, g_skinW);   // the base rock layers underneath (orange sandstone) are gone from the first part of the ring on
+    baseColor = lerp(baseColor, g_skinRock, w);
+    N = normalize(lerp(N, g_skinN, w));
 }
 void crApply(float3 macroN, float3 wpDx, float3 wpDy, float3 planeLod, float blocked, inout float3 N, inout float3 baseColor) {
     // A stored cliff sheet (the erosion plane) is rock by its own mask, not by slope alone: flat ledges stay rock.
