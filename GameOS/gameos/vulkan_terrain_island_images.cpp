@@ -1028,6 +1028,7 @@ void import_concrete_detail(TerrainIsland* s) {
         std::vector<const char*> files{kFiles[0], kFiles[1], kRockFiles[0], kRockFiles[1]};
         if (g_terrainCliffSkin) { files.push_back(kSkinFiles[0]); files.push_back(kSkinFiles[1]); }
         auto array = concrete_bc7_array(files);
+        vlog("CLIFF-SKIN: skin=%d biomeRock=%s files=%zu stack=%s", g_terrainCliffSkin ? 1 : 0, biomeRock.c_str(), files.size(), array ? "ok" : "failed");
         if (!array && g_terrainCliffSkin) { files.resize(4); array = concrete_bc7_array(files); }   // no skin pair usable: the base rock
         if (!array && !biomeRock.empty()) {   // the biome's pair is absent or unusable: the stock rock beats no rock
             vlog("CLIFF-ROCK: biome rock %s unusable; using the stock rock.", kRockFiles[0]);
