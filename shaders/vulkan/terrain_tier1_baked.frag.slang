@@ -1013,7 +1013,7 @@ void main() {
                 if (cliffSkinOn()) {   // slope from the drawn (displaced) triangle, face direction from it too, smoothed with the stored-plane slope
                     float3 gN = normalize(cross(ddx(v_worldPos), ddy(v_worldPos))); if (gN.z < 0.0) gN = -gN;
                     const float3 sN = normalize(float3(baseN.xy / max(baseN.z, 0.2) + ampE.dn, 1.0));
-                    skinN = normalize(lerp(gN, sN, 0.35));
+                    skinN = normalize(lerp(gN, sN, 0.8));   // mostly the smooth normal: the per-triangle one alone made isolated mask islands on pale slopes
                 }
                 const float blocked0 = blocked;   // today's classic path sees exactly today's inputs; the skin is laid on after   // skin faces: no navigable-rock / desert face material on top
                 if ((TS_concreteDetail & 2) != 0) { if (cliffSkinOn()) crSkin(skinN, cliffDx * MATV_CLIFF_TS, cliffDy * MATV_CLIFF_TS, blocked, baseColor); crApply(baseN, cliffDx * MATV_CLIFF_TS, cliffDy * MATV_CLIFF_TS, cliffLod, blocked0, N, baseColor); }
@@ -1174,7 +1174,8 @@ void main() {
             const float open = ampE.on ? ampE.ao : 1.0;
             const float3 Lsky = amb * (0.30 + 0.70 * up) * open;   // down-facing share = bounce off the ground below (0.3 of the sky level)
             const float3 Lsun = sun * max(dot(N, lightDir), 0.0) * shadow;
-            const float3 skinLit = g_skinRock * (Lsky + Lsun) / max(Lflat, float3(0.02)) * g_groundAoMul;
+            const float3 skinAlb = ampView == 9u ? float3(0.30, 0.22, 0.15) : g_skinRock;   // view 9: a fixed mid-brown, for the Blender light comparison
+            const float3 skinLit = skinAlb * (Lsky + Lsun) / max(Lflat, float3(0.02)) * g_groundAoMul;
             lit = lerp(shadeGround(baseColor, N, normalLight, shadow, pureConcrete, v_worldPos, macroN, resolveLampNormal, lampLod), skinLit, g_skinW);
         } else
         lit = shadeGround(baseColor, N, normalLight, shadow, pureConcrete, v_worldPos, macroN, resolveLampNormal, lampLod);
@@ -1320,6 +1321,7 @@ void main() {
         else if (ampView == 3u) lit = float3(ampE.ao);                                                                           // baked hollow darkening (dark = hollow)
         else if (ampView == 6u) { float3 nt = normalize(cross(ddx(v_worldPos), ddy(v_worldPos))); if (nt.z < 0.0) nt = -nt; lit = float3(0.12 + 0.88 * saturate(dot(nt, normalize(uEnv.sunDirLive.xyz)))); }   // flat shading: one brightness per drawn triangle (grey)
         else if (ampView == 7u) lit = float3(0.12 + 0.88 * saturate(dot(normalize(gbufN), normalize(uEnv.sunDirLive.xyz))));   // grey, one sun, the real shading normal
+        else if (ampView == 8u) lit = float3(g_skinW);   // the cliff-skin mask (0 = walkable ground, untouched)
         else if (ampView == 4u) lit = float3(0.5) + float3(saturate(ampE.h / 12.0), 0.0, saturate(-ampE.h / 12.0)) * 0.5;      // height difference new - old (red up, blue down)
     }
     fragColor = float4(lit, 1.0);   // opaque in-place (a=1, NOT premult)
