@@ -1238,6 +1238,8 @@ bool LogisticsData::skipLostMission()
 {
 	if ( !maySkipLostMission() || !missionInfo->skipMission() )
 		return false;
+	if ( PlayerFrontEnd::activeModId() == "mw4_campaign" )
+		extra.set( "taken", "" );  // Go On bypasses the result page exit action. Retry keeps the accepted contract.
 	rpLedger.discard();							// as after any loss
 	scriptMoney.held = 0;
 	rpJustAdded = 0;
