@@ -367,7 +367,7 @@ struct TerrainIsland : mc2vk::IslandState {
     // valid for one bake version; cleared (device idle) when the bake changes.
     std::unordered_map<uint64_t, PatchMesh> diagPatchCache;
     uint64_t      diagPatchVersion = UINT64_MAX;
-    // TERRAIN-CLIFF-DISPLACE S1 (gate MC2_TERRAIN_CLIFF_DISPLACE, default on): visualMode-3 cliff meshes (key: span + block origin; D is
+    // TERRAIN-CLIFF-DISPLACE S1 (gate MC2_TERRAIN_CLIFF_DISPLACE, default off): visualMode-3 cliff meshes (key: span + block origin; D is
     // derived), dropped with diagPatchCache and when the relief cells change. cliffRelief = per 32 wu cell (cliffReliefSide wide), 1 when
     // the cell takes relief (a flagged cliff quad with nothing to stand on); cliffDense = per coarse quad, 1 when any of its 16 cells does;
     // cliffDenseHeightVersion / cliffDenseKeepVersion = the height snapshot and keep-out upload they were built from.

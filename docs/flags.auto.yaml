@@ -1727,6 +1727,7 @@ flags:
     owner: code
     doc: "Test only (internet play): address of the open-game list service, instead of the built-in one."
     smoke_passthrough: true
+    verified: true
   - name: MC2_MP_STUN
     kind: String
     default: ""
@@ -2689,8 +2690,8 @@ flags:
     verified: true
   - name: MC2_TERRAIN_CLIFF_DISPLACE
     kind: Bool
-    default: true
-    rule: Lead0Kill
+    default: false
+    rule: Lead0
     owner: terrain
     doc: "TERRAIN-CLIFF-DISPLACE S1: vertex relief on impassable cliffs within 2500 wu (dense LOD0 mesh, 8 wu a vertex). Main view only."
     verified: true

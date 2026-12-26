@@ -1,4 +1,4 @@
-// TERRAIN-CLIFF-DISPLACE S1 (gate MC2_TERRAIN_CLIFF_DISPLACE, default on, amplitude 60): real vertex relief on impassable cliffs.
+// TERRAIN-CLIFF-DISPLACE S1 (gate MC2_TERRAIN_CLIFF_DISPLACE, default off, amplitude 60): real vertex relief on impassable cliffs.
 // LOD0 blocks near the camera that hold relief cells draw a dense mesh (visualMode 3, GameOS/gameos/terrain_cliff_dense_mesh.h): every fine
 // cell of a quad with a relief cell is split D x D (D = 4: 8 wu a vertex; D = 2 past the UINT16 vertex limit). The vertex shader places each vertex
 // on the block's own fine surface (stitched and geomorphed as the fine mesh is, the fine mesh's diagonal) and pushes it OUT along the macro normal by

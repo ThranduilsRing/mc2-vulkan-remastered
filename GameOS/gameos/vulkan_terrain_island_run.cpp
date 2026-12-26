@@ -81,7 +81,7 @@ static int32_t resolveVisualMode(const Mc2TerrainTier1Patch& pr, bool bakeLive) 
     return mode;
 }
 
-// TERRAIN-CLIFF-DISPLACE S1 (gate MC2_TERRAIN_CLIFF_DISPLACE, default on, amplitude 60): LOD0 blocks near the camera that hold impassable cliff quads draw
+// TERRAIN-CLIFF-DISPLACE S1 (gate MC2_TERRAIN_CLIFF_DISPLACE, default off, amplitude 60): LOD0 blocks near the camera that hold impassable cliff quads draw
 // a dense mesh (visualMode 3, terrain_cliff_dense_mesh.h) that terrain_cliff_displace.slang pushes out along the macro normal. Render-only.
 // The main view only: the reflection island keeps the fine mesh and amplitude 0.
 constexpr float kCliffDisplaceRadius = 2500.0f;   // LOCKSTEP-MIRROR: CLIFF_DISPLACE_R (shaders/vulkan/terrain/terrain_cliff_displace.slang)

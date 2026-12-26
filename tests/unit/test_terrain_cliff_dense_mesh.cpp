@@ -133,17 +133,17 @@ TEST_CASE("cliff quad flag: the MOVE rise threshold") {
     CHECK_FALSE(mc2terrain::cliffQuadFlag(h.data(), 3, 0, 0));
 }
 
-// 909 r4 (owner 12-22): the relief ships on at amplitude 60; MC2_TERRAIN_CLIFF_DISPLACE=0 restores the flat cliffs.
-TEST_CASE("cliff displace/on by default at amplitude 60, =0 turns it off") {
+// Owner 12-26: the relief ships off; MC2_TERRAIN_CLIFF_DISPLACE=1 turns it on at amplitude 60.
+TEST_CASE("cliff displace/off by default, =1 turns it on at amplitude 60") {
     {
-        mc2::gate::ScopedOverride<"MC2_TERRAIN_CLIFF_DISPLACE"> on(nullptr);
+        mc2::gate::ScopedOverride<"MC2_TERRAIN_CLIFF_DISPLACE"> on("1");
         mc2::gate::ScopedOverride<"MC2_TERRAIN_CLIFF_DISPLACE_AMP"> amp(nullptr);
         mc2::gate::invalidateAll();
         CHECK(mc2::gate::get<"MC2_TERRAIN_CLIFF_DISPLACE">());
         CHECK(mc2::gate::get<"MC2_TERRAIN_CLIFF_DISPLACE_AMP">() == doctest::Approx(60.0));
     }
     {
-        mc2::gate::ScopedOverride<"MC2_TERRAIN_CLIFF_DISPLACE"> off("0");
+        mc2::gate::ScopedOverride<"MC2_TERRAIN_CLIFF_DISPLACE"> off(nullptr);
         mc2::gate::invalidateAll();
         CHECK_FALSE(mc2::gate::get<"MC2_TERRAIN_CLIFF_DISPLACE">());
     }
