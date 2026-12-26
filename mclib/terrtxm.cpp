@@ -1044,7 +1044,7 @@ long TerrainTextures::setOverlay (DWORD overlayInfo)
 	long txmHandle = 0xffff0000;
 	for (long i=0;i<numOverlays;i++)
 	{
-		if ((overlayInfo >= overlays[i].oldOverlayId) && 
+		if (overlays[i].baseTXMIndex >= 0 && (overlayInfo >= overlays[i].oldOverlayId) &&
 			(overlayInfo <= (overlays[i].oldOverlayId+18)))
 		{
 			int index = (overlayInfo - overlays[i].oldOverlayId);
@@ -1105,7 +1105,7 @@ long TerrainTextures::getOverlayHandle( Overlays id, int Offset )
 	long txmHandle = 0xffff0000;
 	gosASSERT( id > -2 && id < numOverlays );
 	
-	if ( id > -1 && id < numOverlays )
+	if ( id > -1 && id < numOverlays && overlays[id].baseTXMIndex >= 0 )
 	{
 		txmHandle = overlays[id].baseTXMIndex + (Offset * MC_MAX_MIP_LEVELS );
 		txmHandle <<= 16;
@@ -1122,15 +1122,17 @@ void TerrainTextures::getOverlayInfoFromHandle (long handle, Overlays& kind, DWO
 	kind = INVALID_OVERLAY;
 	tileOffset = -1;
 
-	const long slot = handle >> 16;
-	for ( int i = 0; i < numOverlays; ++i )
+	std::vector<long> base(numOverlays), count(numOverlays);
+	for ( long i = 0; i < numOverlays; ++i )
 	{
-		const long firstSlot = overlays[i].baseTXMIndex;
-		if ( slot >= firstSlot && slot < firstSlot + overlays[i].numTextures * MC_MAX_MIP_LEVELS )
-		{
-			kind = static_cast<Overlays>(i);
-			tileOffset = (slot - firstSlot) / MC_MAX_MIP_LEVELS;
-		}
+		base[i] = overlays[i].baseTXMIndex;
+		count[i] = overlays[i].numTextures;
+	}
+	const auto found = mc2::overlayKindForSlot(base, count, MC_MAX_MIP_LEVELS, handle >> 16);
+	if ( found.overlay >= 0 )
+	{
+		kind = static_cast<Overlays>(found.overlay);
+		tileOffset = found.tile;
 	}
 }
 
