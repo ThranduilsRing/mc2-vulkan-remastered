@@ -236,7 +236,7 @@ long TG_TypeShape::ParseASEFile (BYTE *aseBuffer, mc2::czstring fileName)
 		mc2::fmt::to_buf(faceId, "{}", mc2::fmt::safe(ASE_NUM_TVFACES));
 
 		faceData = strstr(reinterpret_cast<char *>(aseBuffer),faceId);
-		if (faceData)
+		if (faceData && textureVertices)
 		{
 			faceData += strlen(faceId);
 			GetNumberData(faceData,numberData);
@@ -385,7 +385,7 @@ long TG_TypeShape::ParseASEFile (BYTE *aseBuffer, mc2::czstring fileName)
 		mc2::fmt::to_buf(faceId, "{}", mc2::fmt::safe(ASE_NUM_CVFACES));
 
 		faceData = strstr(reinterpret_cast<char *>(aseBuffer),faceId);
-		if (faceData)
+		if (faceData && colourVertices)
 		{
 			gosASSERT(faceData != nullptr);
 
