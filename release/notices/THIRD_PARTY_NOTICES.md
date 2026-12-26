@@ -72,6 +72,7 @@ Full licence texts, copied from the vendored sources under `3rdparty/`, are in `
 | Crashpad (in the game and in crashpad_handler.exe) | licenses/crashpad.txt |
 | mini_chromium and its ICU part (used by Crashpad) | licenses/mini_chromium.txt, licenses/mini_chromium-ICU.txt |
 | RenderDoc in-application API header | licenses/renderdoc_app.txt |
+| libcurl 8.24.0 (the list service client in the Windows build, Schannel; Linux and Mac use the system libcurl) | licenses/curl.txt |
 
 ## ENet v1.3.18
 MIT License, copyright (c) 2002-2024 Lee Salzman.

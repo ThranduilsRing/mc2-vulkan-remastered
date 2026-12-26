@@ -3,7 +3,10 @@
 #include "../../3rdparty/include/nlohmann/json.hpp"
 #include <algorithm>
 #include <cstdlib>
+#include <cstdio>
 #include <cstring>
+#include <curl/curl.h>
+#include <mutex>
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -17,8 +20,8 @@
 #include <winhttp.h>
 #pragma comment(lib, "winhttp.lib")
 #else
-#include <curl/curl.h>
-#include <mutex>
+#include <netdb.h>
+#include <sys/socket.h>
 #endif
 
 namespace mc2::net {
@@ -251,6 +254,57 @@ bool parseUrl(std::string_view s, Url& u) {
     return u.https || u.host == "127.0.0.1";
 }
 
+#ifdef _WIN32
+// The user's proxy from the Windows internet settings (what WinHTTP's default used); an automatic script is not followed.
+// libcurl itself only reads the environment. The text is never logged.
+std::string systemProxy(bool https) {
+    WINHTTP_CURRENT_USER_IE_PROXY_CONFIG cfg{};
+    std::string out;
+    if (!WinHttpGetIEProxyConfigForCurrentUser(&cfg)) return out;
+    if (cfg.lpszProxy) {
+        std::wstring all = cfg.lpszProxy;
+        std::string pick;
+        std::size_t pos = 0;
+        while (pos <= all.size()) {   // "host:port" or "http=host:port;https=host:port"
+            std::size_t end = all.find_first_of(L"; ", pos);
+            if (end == std::wstring::npos) end = all.size();
+            std::wstring part = all.substr(pos, end - pos);
+            pos = end + 1;
+            if (part.empty()) continue;
+            const std::wstring want = https ? L"https=" : L"http=";
+            if (part.compare(0, want.size(), want) == 0) { part.erase(0, want.size()); pick.assign(part.begin(), part.end()); break; }
+            if (part.find(L'=') == std::wstring::npos && pick.empty()) pick.assign(part.begin(), part.end());
+        }
+        if (!pick.empty() && std::all_of(pick.begin(), pick.end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '.' || c == '-' || c == ':' || c == '/'; })) out = pick;
+    }
+    if (cfg.lpszProxy) GlobalFree(cfg.lpszProxy);
+    if (cfg.lpszProxyBypass) GlobalFree(cfg.lpszProxyBypass);
+    if (cfg.lpszAutoConfigUrl) GlobalFree(cfg.lpszAutoConfigUrl);
+    return out;
+}
+#endif
+
+// True when the name has an IPv6 address and no IPv4 one (the lookup that just failed was IPv4 only).
+bool resolvesIpv6Only(const std::string& host) {
+    addrinfo hints{}, *found = nullptr;
+    hints.ai_family = AF_INET6;
+    hints.ai_socktype = SOCK_STREAM;
+    const bool v6 = getaddrinfo(host.c_str(), nullptr, &hints, &found) == 0 && found;
+    if (found) freeaddrinfo(found);
+    return v6;
+}
+
+// The step of a failed request, for the log: never an address.
+const char* failedStep(CURLcode rc) {
+    switch (rc) {
+    case CURLE_COULDNT_RESOLVE_HOST: case CURLE_COULDNT_RESOLVE_PROXY: return "name lookup";
+    case CURLE_COULDNT_CONNECT: return "connect";
+    case CURLE_SSL_CONNECT_ERROR: case CURLE_PEER_FAILED_VERIFICATION: case CURLE_SSL_CERTPROBLEM: case CURLE_SSL_CACERT_BADFILE:
+    case CURLE_SSL_CIPHER: case CURLE_SSL_ISSUER_ERROR: case CURLE_SSL_CRL_BADFILE: case CURLE_SSL_INVALIDCERTSTATUS: return "TLS";
+    default: return "answer";
+    }
+}
+
 struct Response {
     int status = 0;
     std::string body;
@@ -288,144 +342,6 @@ std::string lobbyNormalizeCode(std::string_view text) {
 struct LobbyClient::Http {
     std::atomic<std::uint64_t> token{0};
     std::mutex hm;
-#ifdef _WIN32
-    // Asynchronous WinHTTP: only the worker thread calls the API and none of its calls blocks; the callback only notes what happened.
-    // An abort or the deadline closes the handles from that same thread, so a handle is never used and closed at the same time.
-    struct Ctx {
-        std::mutex m;
-        std::condition_variable cv;
-        DWORD event = 0;       // the operation that completed last (0 = none yet)
-        DWORD_PTR info = 0;    // bytes, for data available and read complete
-        DWORD error = 0;
-        bool closed = false;
-        std::string sendBody;    // what an outstanding send or read may still touch lives here, not on the caller's stack
-        std::vector<char> buf = std::vector<char>(8192);
-    };
-    // The request's context is a heap reference to Ctx; the callback of HANDLE_CLOSING (the last one) releases it, so a late callback
-    // never meets a destroyed object, however long after the abort it arrives.
-    static void CALLBACK onStatus(HINTERNET, DWORD_PTR user, DWORD status, void* info, DWORD len) {
-        auto* ref = reinterpret_cast<std::shared_ptr<Ctx>*>(user);
-        if (!ref) return;
-        const std::shared_ptr<Ctx> keep = *ref;
-        Ctx* c = keep.get();
-        if (status == WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING) {
-            {
-                std::lock_guard lk(c->m);
-                c->closed = true;
-            }
-            c->cv.notify_all();
-            delete ref;
-            return;
-        }
-        std::lock_guard lk(c->m);
-        switch (status) {
-        case WINHTTP_CALLBACK_STATUS_REQUEST_ERROR: c->error = static_cast<WINHTTP_ASYNC_RESULT*>(info)->dwError; c->event = status; break;
-        case WINHTTP_CALLBACK_STATUS_DATA_AVAILABLE: c->info = *static_cast<DWORD*>(info); c->event = status; break;
-        case WINHTTP_CALLBACK_STATUS_READ_COMPLETE: c->info = len; c->event = status; break;
-        case WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE:
-        case WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE: c->event = status; break;
-        default: return;
-        }
-        c->cv.notify_all();
-    }
-    void abort() { ++token; }
-    Response perform(const Url& u, bool post, const std::string& path, const std::string& body, int timeoutSec, std::uint64_t mine) {
-        Response r;
-        const auto deadline = Clock::now() + std::chrono::seconds(timeoutSec);
-        auto widen = [](const std::string& s) { return std::wstring(s.begin(), s.end()); };   // validated ASCII
-        // The service refuses callers that come over IPv6 and WinHTTP prefers IPv6 on a line with both: the A record is
-        // resolved here and given to WinHTTP to connect to. Host name, TLS name and certificate checks stay the service's own.
-        // The lookup runs on a helper thread that owns its result: a cancel or the deadline does not wait for a slow DNS.
-        struct Lookup { std::atomic<bool> done{false}; std::string text; };
-        const auto lookup = std::make_shared<Lookup>();
-        std::thread([lookup, host = u.host] {
-            WSADATA wsa;
-            if (WSAStartup(MAKEWORD(2, 2), &wsa) == 0) {
-                addrinfo hints{}, *found = nullptr;
-                hints.ai_family = AF_INET;
-                hints.ai_socktype = SOCK_STREAM;
-                if (getaddrinfo(host.c_str(), nullptr, &hints, &found) == 0 && found) {
-                    char text[INET_ADDRSTRLEN] = {};
-                    if (inet_ntop(AF_INET, &reinterpret_cast<sockaddr_in*>(found->ai_addr)->sin_addr, text, sizeof text)) lookup->text = text;
-                }
-                if (found) freeaddrinfo(found);
-                WSACleanup();
-            }
-            lookup->done = true;
-        }).detach();
-        while (!lookup->done && token.load() == mine && Clock::now() < deadline) std::this_thread::sleep_for(std::chrono::milliseconds(20));
-        if (token.load() != mine) { r.error = "aborted"; return r; }
-        const std::wstring ipv4 = lookup->done ? widen(lookup->text) : std::wstring();   // not answered in time: the system's own choice
-        const auto owner = std::make_shared<Ctx>();
-        Ctx& ctx = *owner;
-        ctx.sendBody = body;
-        HINTERNET ses = WinHttpOpen(L"MC2", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
-        if (!ses) { r.error = "network"; return r; }
-        WinHttpSetStatusCallback(ses, &Http::onStatus, WINHTTP_CALLBACK_FLAG_ALL_NOTIFICATIONS, 0);
-        const int ms = timeoutSec * 1000;
-        WinHttpSetTimeouts(ses, ms, ms, ms, ms);
-        DWORD protocols = 0x0800 | 0x2000;   // TLS 1.2 and 1.3; refused by an old system: its default stays
-        WinHttpSetOption(ses, WINHTTP_OPTION_SECURE_PROTOCOLS, &protocols, sizeof protocols);
-        HINTERNET con = WinHttpConnect(ses, widen(u.host).c_str(), static_cast<INTERNET_PORT>(u.port), 0);
-        HINTERNET req = con ? WinHttpOpenRequest(con, post ? L"POST" : L"GET", widen(u.base + path).c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, u.https ? WINHTTP_FLAG_SECURE : 0) : nullptr;
-        auto finish = [&](const char* error) {
-            if (req) {
-                WinHttpCloseHandle(req);
-                std::unique_lock lk(ctx.m);
-                ctx.cv.wait_for(lk, std::chrono::seconds(2), [&] { return ctx.closed; });   // the callback no longer touches ctx after this
-            }
-            if (con) WinHttpCloseHandle(con);
-            WinHttpCloseHandle(ses);
-            if (error) r.error = error;
-            if (r.error == "network" && token.load() != mine) r.error = "aborted";
-            return r;
-        };
-        if (!req) return finish("network");
-        // Refused by a Windows without the option (ERROR_WINHTTP_INVALID_OPTION): the system's own choice stays, checks unchanged.
-        if (!ipv4.empty()) WinHttpSetOption(req, WINHTTP_OPTION_RESOLUTION_HOSTNAME, const_cast<wchar_t*>(ipv4.c_str()), static_cast<DWORD>(ipv4.size() * sizeof(wchar_t)));
-        const DWORD_PTR context = reinterpret_cast<DWORD_PTR>(new std::shared_ptr<Ctx>(owner));   // released by HANDLE_CLOSING of this request
-        WinHttpSetOption(req, WINHTTP_OPTION_CONTEXT_VALUE, const_cast<DWORD_PTR*>(&context), sizeof context);
-        DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
-        WinHttpSetOption(req, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof policy);
-        auto arm = [&] { std::lock_guard lk(ctx.m); ctx.event = 0; };
-        // Waits for the operation `want`; nullptr = done, else the kind of error. Looks at the abort and the deadline every 50 ms.
-        auto await = [&](DWORD want) -> const char* {
-            std::unique_lock lk(ctx.m);
-            for (;;) {
-                if (ctx.event == WINHTTP_CALLBACK_STATUS_REQUEST_ERROR) return ctx.error == ERROR_WINHTTP_TIMEOUT ? "timeout" : "network";
-                if (ctx.event == want) return nullptr;
-                if (token.load() != mine) return "aborted";
-                if (Clock::now() > deadline) return "timeout";
-                ctx.cv.wait_for(lk, std::chrono::milliseconds(50));
-            }
-        };
-        auto lastError = [] { return GetLastError() == ERROR_WINHTTP_TIMEOUT ? "timeout" : "network"; };
-        const wchar_t* header = post ? L"Content-Type: application/json\r\n" : WINHTTP_NO_ADDITIONAL_HEADERS;
-        const DWORD len = static_cast<DWORD>(post ? body.size() : 0);
-        arm();
-        if (!WinHttpSendRequest(req, header, post ? static_cast<DWORD>(-1) : 0, post ? ctx.sendBody.data() : WINHTTP_NO_REQUEST_DATA, len, len, context)) return finish(lastError());
-        if (const char* e = await(WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE)) return finish(e);
-        arm();
-        if (!WinHttpReceiveResponse(req, nullptr)) return finish(lastError());
-        if (const char* e = await(WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE)) return finish(e);
-        DWORD status = 0, size = sizeof status;
-        if (!WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &size, WINHTTP_NO_HEADER_INDEX)) return finish("network");
-        r.status = static_cast<int>(status);
-        for (;;) {
-            arm();
-            if (!WinHttpQueryDataAvailable(req, nullptr)) return finish(lastError());
-            if (const char* e = await(WINHTTP_CALLBACK_STATUS_DATA_AVAILABLE)) return finish(e);
-            const DWORD avail = static_cast<DWORD>(std::min<DWORD_PTR>(ctx.info, ctx.buf.size()));
-            if (ctx.info == 0) break;
-            if (r.body.size() + avail > lobbyMaxAnswerBytes) return finish("too_long");
-            arm();
-            if (!WinHttpReadData(req, ctx.buf.data(), avail, nullptr)) return finish(lastError());
-            if (const char* e = await(WINHTTP_CALLBACK_STATUS_READ_COMPLETE)) return finish(e);
-            r.body.append(ctx.buf.data(), std::min<DWORD>(avail, static_cast<DWORD>(ctx.info)));
-        }
-        return finish(nullptr);
-    }
-#else
     void abort() { ++token; }
     struct Ctx { std::string* body; bool tooLong = false; std::atomic<std::uint64_t>* token; std::uint64_t mine; };
     static std::size_t write(char* p, std::size_t sz, std::size_t n, void* user) {
@@ -458,6 +374,10 @@ struct LobbyClient::Http {
 #else
         curl_easy_setopt(c, CURLOPT_PROTOCOLS, u.https ? CURLPROTO_HTTPS : CURLPROTO_HTTP);
 #endif
+#ifdef _WIN32
+        const std::string proxy = std::getenv("https_proxy") || std::getenv("HTTPS_PROXY") || std::getenv("http_proxy") || std::getenv("HTTP_PROXY") ? std::string() : systemProxy(u.https);
+        if (!proxy.empty()) curl_easy_setopt(c, CURLOPT_PROXY, proxy.c_str());
+#endif
         curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
         curl_easy_setopt(c, CURLOPT_TIMEOUT_MS, static_cast<long>(timeoutSec) * 1000);
         curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT_MS, static_cast<long>(timeoutSec) * 1000);
@@ -472,12 +392,13 @@ struct LobbyClient::Http {
         r.status = static_cast<int>(status);
         if (rc != CURLE_OK) {
             r.error = ctx.tooLong ? "too_long" : token.load() != mine ? "aborted" : rc == CURLE_OPERATION_TIMEDOUT ? "timeout" : "network";
+            if (rc == CURLE_COULDNT_RESOLVE_HOST && r.error == "network" && resolvesIpv6Only(u.host)) r.error = "ipv4_only";   // a line with only IPv6: the old message
+            if (r.error != "aborted") std::fprintf(stderr, "lobby: list not reached at %s, curl error %d\n", failedStep(rc), static_cast<int>(rc));
         }
         curl_slist_free_all(headers);
         curl_easy_cleanup(c);
         return r;
     }
-#endif
 };
 
 LobbyClient::LobbyClient(std::string address) : address_(std::move(address)), http_(std::make_unique<Http>()) {}

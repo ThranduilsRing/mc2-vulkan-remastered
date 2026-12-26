@@ -636,8 +636,8 @@ target_include_directories(mc2_tests PRIVATE
 target_link_libraries(mc2_tests PRIVATE ZLIB::ZLIB)
 if(NOT WIN32)
     find_package(CURL REQUIRED)
-    target_link_libraries(mc2_tests PRIVATE CURL::libcurl)   # test_net_lobby_client
 endif()
+target_link_libraries(mc2_tests PRIVATE CURL::libcurl)   # test_net_lobby_client (on Windows the static 3rdparty/curl)
 if(WIN32)
     target_link_libraries(mc2_tests PRIVATE ole32 windowscodecs)
 else()
