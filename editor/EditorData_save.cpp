@@ -1,6 +1,7 @@
 // EditorData: move-data rebuild, mission save and quick save, mission FIT sections, objectives and height map.
 // Declared in the class headers; shared names in EditorData_internal.h.
 #include "EditorData_internal.h"
+#include "../code/save_staged.h"
 
 
 //Temp until we I know it works.
@@ -402,7 +403,7 @@ bool EditorData::save( const char* fileName, bool quickSave )
 	strcat( backupPath,".old" );
 	//remove(backupPath);
 	//rename(originalPath, backupPath);
-	MoveFileEx(originalPath, backupPath, MOVEFILE_COPY_ALLOWED | MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+	const bool pakSetAside = MoveFileEx(originalPath, backupPath, MOVEFILE_COPY_ALLOWED | MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
 
 	CString backupFit;
 	CString newOriginalFit;
@@ -414,7 +415,21 @@ bool EditorData::save( const char* fileName, bool quickSave )
 	backupFit.Replace( ".pak", ".fit" );
 	//remove(backupPath);
 	//rename(originalPath, backupPath);
-	MoveFileEx(newOriginalFit, backupFit, MOVEFILE_COPY_ALLOWED | MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+	const bool fitSetAside = MoveFileEx(newOriginalFit, backupFit, MOVEFILE_COPY_ALLOWED | MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+
+	// A failed save puts the set-aside originals back (only those this save moved); a failed restore leaves both copies and logs the .old name.
+	auto restoreOriginals = [&]()
+	{
+		const auto replace = []( const std::string& from, const std::string& to )
+		{
+			return MoveFileEx( from.c_str(), to.c_str(), MOVEFILE_COPY_ALLOWED | MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH ) != 0;
+		};
+		const auto remove = []( const std::string& p ) { DeleteFile( p.c_str() ); };
+		if ( pakSetAside )
+			mc2::restoreSetAside( backupPath, originalPath, replace, remove );
+		if ( fitSetAside )
+			mc2::restoreSetAside( (LPCSTR)backupFit, (LPCSTR)newOriginalFit, replace, remove );
+	};
 
 	//Don't move the ABL file.  Editor doesn't write one out!!!
 	/*
@@ -481,6 +496,7 @@ bool EditorData::save( const char* fileName, bool quickSave )
 		//MessageBox( NULL, buffer2, NULL, MB_OK );
 		/*I think MessageBox() would not be modal wrt the application.*/
 		if (!g_cliSuppressModals) AfxMessageBox(buffer2);
+		restoreOriginals();
 		EditorInterface::instance()->UnsetBusyMode();
 		return false;
 	}
@@ -560,6 +576,7 @@ bool EditorData::save( const char* fileName, bool quickSave )
 		//MessageBox( NULL, buffer2, NULL, MB_OK );
 		/*I think MessageBox() would not be modal wrt the application.*/
 		if (!g_cliSuppressModals) AfxMessageBox(buffer2);
+		restoreOriginals();
 		EditorInterface::instance()->UnsetBusyMode();
 		return false;
 	}

@@ -33,4 +33,19 @@ bool saveStaged(std::string_view finalPath, Create&& create, Write&& write, Clos
     return false;
 }
 
+// Puts a set-aside original ("<final>.old") back over finalPath. replace(from, to) -> true on success; remove(path) deletes a file.
+// The .old copy is deleted only after the restore took; when it fails both copies stay and the log names the .old file.
+template <class Replace, class Remove>
+bool restoreSetAside(std::string_view backupPath, std::string_view finalPath, Replace&& replace, Remove&& remove)
+{
+    const std::string backup( backupPath );
+    if (replace(backup, std::string(finalPath)))
+    {
+        remove(backup);
+        return true;
+    }
+    MC2_LOG(Io, Error, "save: couldn't restore {}; the previous file is still in {}", mc2::fmt::safe(std::string(finalPath).c_str()), mc2::fmt::safe(backup.c_str()));
+    return false;
+}
+
 } // namespace mc2

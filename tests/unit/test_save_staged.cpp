@@ -56,6 +56,23 @@ TEST_CASE("save staged/write failure keeps the previous file and removes the scr
     CHECK_FALSE(fx.scratchExists());
 }
 
+TEST_CASE("save staged/restore of a set-aside original: success removes the .old copy, failure keeps both") {
+    Fixture fx;
+    const std::string bak = fx.target + ".old";
+    const auto mv = [](bool ok) { return [ok](const std::string& from, const std::string& to) {
+        if (!ok) return false;
+        std::error_code ec; fs::rename(from, to, ec); return !ec; }; };
+    const auto rm = [](const std::string& s) { std::error_code ec; fs::remove(s, ec); };
+    fs::rename(fx.target, bak);                      // set aside, then the new file is written and fails
+    std::ofstream(fx.target, std::ios::binary) << "PARTIAL";
+    CHECK_FALSE(mc2::restoreSetAside(bak, fx.target, mv(false), rm));
+    CHECK(slurp(fx.target) == "PARTIAL");
+    CHECK(slurp(bak) == "PREVIOUS");                 // both copies stay
+    CHECK(mc2::restoreSetAside(bak, fx.target, mv(true), rm));
+    CHECK(slurp(fx.target) == "PREVIOUS");
+    CHECK_FALSE(fs::exists(bak));
+}
+
 TEST_CASE("save staged/success replaces the target and leaves no scratch") {
     Fixture fx;
     CHECK(fx.run(true, 0, true));
