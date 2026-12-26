@@ -327,10 +327,11 @@ void execGetTarget (void) {
 		GameObjectPtr object = getObject(objectId);
 		if (object && object->isMover()) {
 			MechWarriorPtr pilot = (static_cast<MoverPtr>(object))->getPilot();
-			Assert(pilot != nullptr, 0, " execHbGetTarget:No pilot in mover! ");
-			GameObjectPtr target = pilot->getCurrentTarget();
-			if (target)
-				partID = target->getPartId();
+			if (pilot) {
+				GameObjectPtr target = pilot->getCurrentTarget();
+				if (target)
+					partID = target->getPartId();
+			}
 		}
 	}
 	ABLi_pushInteger(partID);
@@ -518,6 +519,10 @@ void execGetRealMemory (void) {
 	//		RETURN: real
 
 	long memIndex = ABLi_peekInteger();
+	if (!CurWarrior) {
+		ABLi_pokeReal(0.0f);
+		return;
+	}
 	ABLi_pokeReal(CurWarrior->getRealMemory(memIndex));
 }
 
@@ -686,6 +691,8 @@ void execSetRealMemory (void) {
 
 	long memIndex = ABLi_popInteger();
 	float memValue = ABLi_popReal();
+	if (!CurWarrior)
+		return;
 	CurWarrior->setRealMemory(memIndex, memValue);
 }
 
