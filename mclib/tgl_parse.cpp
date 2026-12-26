@@ -532,59 +532,35 @@ long TG_TypeShape::ParseASEFile (BYTE *aseBuffer, mc2::czstring fileName)
 
 		char vertexID[256];
 		mc2::fmt::to_buf(vertexID, "{}", mc2::fmt::safe(ASE_VERTEX_NORMAL_ID));
-		char *vertexData = strstr(faceData,vertexID);
-		GetNumberData(vertexData,numberData);
-		int vertexNum = static_cast<int>(atol(numberData));
-		vertexNormalCount[vertexNum]++;
+		char *vertexData = faceData;
+		for (int n = 0; n < 3; n++)
+		{
+			vertexData = strstr(vertexData,vertexID);
+			if (!vertexData || !strpbrk(vertexData,"+-.0123456789"))
+				break;
+			GetNumberData(vertexData,numberData);
+			int vertexNum = static_cast<int>(validVertexIndex(atol(numberData)));
+			vertexNormalCount[vertexNum]++;
 
-		vertexData += strlen(vertexID)+strlen(numberData)+1;
+			vertexData += strlen(vertexID)+strlen(numberData)+1;
 
+			if (!strpbrk(vertexData,"+-.0123456789"))
+				break;
 			GetNumberData(vertexData,numberData);
 			vertexData += strlen(numberData)+1;
 			listOfTypeVertices[vertexNum].normal.x += -static_cast<float>(atof(numberData));
 
+			if (!strpbrk(vertexData,"+-.0123456789"))
+				break;
 			GetNumberData(vertexData,numberData);
 			vertexData += strlen(numberData)+1;
 			listOfTypeVertices[vertexNum].normal.z += static_cast<float>(atof(numberData));
 
+			if (!strpbrk(vertexData,"+-.0123456789"))
+				break;
 			GetNumberData(vertexData,numberData);
 			listOfTypeVertices[vertexNum].normal.y += static_cast<float>(atof(numberData));
-
-		vertexData = strstr(vertexData,vertexID);
-		GetNumberData(vertexData,numberData);
-		vertexNum = atol(numberData);
-		vertexNormalCount[vertexNum]++;
-
-		vertexData += strlen(vertexID)+strlen(numberData)+1;
-
-			GetNumberData(vertexData,numberData);
-			vertexData += strlen(numberData)+1;
-			listOfTypeVertices[vertexNum].normal.x += -static_cast<float>(atof(numberData));
-
-			GetNumberData(vertexData,numberData);
-			vertexData += strlen(numberData)+1;
-			listOfTypeVertices[vertexNum].normal.z += static_cast<float>(atof(numberData));
-
-			GetNumberData(vertexData,numberData);
-			listOfTypeVertices[vertexNum].normal.y += static_cast<float>(atof(numberData));
-
-		vertexData = strstr(vertexData,vertexID);
-		GetNumberData(vertexData,numberData);
-		vertexNum = atol(numberData);
-		vertexNormalCount[vertexNum]++;
-
-		vertexData += strlen(vertexID)+strlen(numberData)+1;
-
-			GetNumberData(vertexData,numberData);
-			vertexData += strlen(numberData)+1;
-			listOfTypeVertices[vertexNum].normal.x += -static_cast<float>(atof(numberData));
-
-			GetNumberData(vertexData,numberData);
-			vertexData += strlen(numberData)+1;
-			listOfTypeVertices[vertexNum].normal.z += static_cast<float>(atof(numberData));
-
-			GetNumberData(vertexData,numberData);
-			listOfTypeVertices[vertexNum].normal.y += static_cast<float>(atof(numberData));
+		}
 
 	}
 
