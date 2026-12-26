@@ -322,13 +322,13 @@ struct CloseLosingRelay {
         }
     }
 };
-constexpr std::string_view olderHost = "The two players have different versions of the game (this PC: 12, other PC: 11). Install the same version on both PCs.";
+constexpr std::string_view olderHost = "The two players have different versions of the game (this PC: 13, other PC: 12). Install the same version on both PCs.";
 }
 
 TEST_CASE("net 963 a guest that a host refuses for its version names both numbers; close codes do not") {
-    REQUIRE(net::protocolVersion == 12);
+    REQUIRE(net::protocolVersion == 13);
     struct Row { unsigned code; std::string_view text; bool refusal; };
-    for (const Row row : {Row{11, olderHost, true}, Row{0, "MP peer disconnected", false}, Row{1, "MP peer disconnected", false},
+    for (const Row row : {Row{12, olderHost, true}, Row{0, "MP peer disconnected", false}, Row{1, "MP peer disconnected", false},
              Row{7, "MP peer disconnected", false}, Row{net::protocolVersion, "MP peer disconnected", false}}) {
         CAPTURE(row.code);
         RawHost host(23481);
@@ -374,8 +374,8 @@ TEST_CASE("net 963 the host says which visitor it refused, keeps listening and f
     struct Row { net::Identity identity; std::string_view host, guest, raw; };
     unsigned count = 2;
     for (const auto& row : {
-             Row{otherBuild, "A player tried to join. The two players have different versions of the game (both have number 12, but not the same build). Install the same version on both PCs.",
-                 "The two players have different versions of the game (both have number 12, but not the same build). Install the same version on both PCs.",
+             Row{otherBuild, "A player tried to join. The two players have different versions of the game (both have number 13, but not the same build). Install the same version on both PCs.",
+                 "The two players have different versions of the game (both have number 13, but not the same build). Install the same version on both PCs.",
                  "simulation code version mismatch; install a compatible simulation build"},
              Row{otherOption, "A player tried to join. CpuPhongRetire is TRUE on this PC and FALSE on the other PC. Set the same value in options.cfg on both PCs, then restart the game.",
                  "CpuPhongRetire is FALSE on this PC and TRUE on the other PC. Set the same value in options.cfg on both PCs, then restart the game.",
@@ -426,11 +426,11 @@ TEST_CASE("net 963 the refusal reaches the guest although its first datagram is 
     host.open(true, loopbackEndpoint(23484), identity);
     CloseLosingRelay relay(23484, 23485);
     net::Session guest;
-    guest.useProtocol(11);
+    guest.useProtocol(12);
     guest.open(false, loopbackEndpoint(23485), identity);
     REQUIRE(until([&] { return !guest.error().empty(); }, [&] { relay.step(); }, 5000));
     CHECK(relay.lost == 1);
-    CHECK(guest.error() == "The two players have different versions of the game (this PC: 11, other PC: 12). Install the same version on both PCs.");
+    CHECK(guest.error() == "The two players have different versions of the game (this PC: 12, other PC: 13). Install the same version on both PCs.");
     REQUIRE(host.lastRefusal());
     CHECK(host.lastRefusal()->text == "A player tried to join. " + std::string(olderHost));
     CHECK(host.error().empty());
@@ -589,7 +589,7 @@ TEST_CASE("net session handshake accepts only identical protocol/executable/cont
 }
 
 TEST_CASE("net session rejects changed heat profile content without data sync") {
-    CHECK(net::protocolVersion == 12);
+    CHECK(net::protocolVersion == 13);
     net::Identity local, remote;
     local.mission = "mc2_01";
     const save::Bytes heatFit{1, 20, 60, 0};

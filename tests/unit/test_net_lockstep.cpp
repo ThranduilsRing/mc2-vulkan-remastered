@@ -69,8 +69,15 @@ sim::OrderEnvelope command(std::uint32_t unit) {
     e.payload.kind = sim::OrderKind::Stop;
     return e;
 }
+bool packetKind(const save::Bytes& packet, std::uint8_t kind) {
+    return !packet.empty() && packet[0] == kind;
 }
-TEST_CASE("net lockstep needs both markers and previous matching hashes, delay is three") {
+void deliverFrames(net::Lockstep& from, net::Lockstep& to) {
+    for (auto& packet : from.takeOutgoing())
+        if (packetKind(packet, 1)) to.receive(packet);
+}
+}
+TEST_CASE("net lockstep needs both markers; delay is three") {
     net::Lockstep host(0), client(1);
     CHECK(host.queue(command(1))); CHECK(client.queue(command(2)));
     host.seal(); client.seal();
@@ -88,7 +95,7 @@ TEST_CASE("net lockstep needs both markers and previous matching hashes, delay i
         }
         else { REQUIRE(a.size() == 1); CHECK(a[0].applyTick == 5); CHECK(a[0].sequence == 1); }
         host.finishTick({tick, 2, 3, 4, 5});
-        CHECK_FALSE(host.ready());
+        CHECK(host.ready());   // The next step does not wait for the previous checksum.
         client.finishTick({tick, 2, 3, 4, 5});
         deliver(host, client); deliver(client, host);
         host.seal(); client.seal(); deliver(host, client); deliver(client, host);
@@ -109,7 +116,6 @@ TEST_CASE("net lockstep delayed peer remains identical for 18000 ticks and catch
         host.finishTick({tick, tick * 2, 3, 4, 5});
         deliver(host, client); // remote hash can arrive before local completion
         client.finishTick({tick, tick * 2, 3, 4, tick == 18000 ? 6u : 5u});
-        CHECK_FALSE(host.ready());
         deliver(client, host);
         if (tick < 18000) { REQUIRE(host.error().empty()); REQUIRE(client.error().empty()); }
     }
@@ -140,6 +146,111 @@ TEST_CASE("net lockstep rejects forged source, duplicate batches, future markers
     packet = sender.takeOutgoing().front();
     packet[24] = 101; // OrderEnvelope.sourceId, after kind/tick/count/applyTick
     receiver.receive(packet); CHECK(receiver.error() == "MP forged order source, tick or sequence");
+}
+TEST_CASE("net lockstep checksums may arrive up to 30 steps late; a partner who sends none stops at the limit") {
+    net::Lockstep host(0), client(1);
+    deliverFrames(host, client); deliverFrames(client, host);
+    std::vector<save::Bytes> hostHashes, clientHashes;
+    const auto step = [&](sim::Tick tick) {
+        host.seal(); client.seal();
+        deliverFrames(host, client); deliverFrames(client, host);
+        REQUIRE(host.ready()); REQUIRE(client.ready());
+        host.beginTick(); client.beginTick();
+        host.finishTick({tick}); client.finishTick({tick});
+        for (auto& packet : host.takeOutgoing()) if (packetKind(packet, 2)) hostHashes.push_back(std::move(packet));
+        for (auto& packet : client.takeOutgoing()) if (packetKind(packet, 2)) clientHashes.push_back(std::move(packet));
+    };
+    for (sim::Tick tick = 1; tick <= net::maxChecksumLag; ++tick) step(tick);
+    CHECK(host.completed() == net::maxChecksumLag); CHECK(client.completed() == net::maxChecksumLag);
+    CHECK(host.confirmed() == 0); CHECK(client.confirmed() == 0);
+    CHECK_FALSE(host.ready()); CHECK_FALSE(client.ready());   // step 31 waits for a confirmed checksum
+    CHECK(host.error().empty()); CHECK(client.error().empty());
+    CHECK(host.pendingChecksums() == static_cast<std::size_t>(net::maxChecksumLag));
+    CHECK(client.pendingChecksums() == static_cast<std::size_t>(net::maxChecksumLag));
+    // Only the client's checksums arrive: the host is confirmed, the client still blocks without error (timeout reports it).
+    for (const auto& packet : clientHashes) host.receive(packet);
+    CHECK(host.confirmed() == net::maxChecksumLag); CHECK(host.pendingChecksums() == 0);
+    CHECK(host.error().empty()); CHECK(host.ready());
+    CHECK(client.confirmed() == 0); CHECK_FALSE(client.ready()); CHECK(client.error().empty());
+    // The host's late checksums arrive: equal ones confirm all 30 and both games continue.
+    for (const auto& packet : hostHashes) client.receive(packet);
+    CHECK(host.error().empty()); CHECK(client.error().empty());
+    CHECK(client.confirmed() == net::maxChecksumLag); CHECK(client.pendingChecksums() == 0);
+    step(net::maxChecksumLag + 1);
+    CHECK(host.completed() == net::maxChecksumLag + 1); CHECK(client.completed() == net::maxChecksumLag + 1);
+}
+TEST_CASE("net lockstep a wrong late checksum stops both games at its step") {
+    net::Lockstep host(0), client(1);
+    deliverFrames(host, client); deliverFrames(client, host);
+    std::vector<save::Bytes> hostHashes, clientHashes;
+    for (sim::Tick tick = 1; tick <= 5; ++tick) {
+        host.seal(); client.seal();
+        deliverFrames(host, client); deliverFrames(client, host);
+        REQUIRE(host.ready()); REQUIRE(client.ready());
+        host.beginTick(); client.beginTick();
+        host.finishTick({tick});
+        client.finishTick(tick == 3 ? net::StateHash{tick, 9} : net::StateHash{tick});
+        for (auto& packet : host.takeOutgoing()) hostHashes.push_back(std::move(packet));
+        for (auto& packet : client.takeOutgoing()) clientHashes.push_back(std::move(packet));
+    }
+    for (const auto& packet : clientHashes) host.receive(packet);
+    for (const auto& packet : hostHashes) client.receive(packet);
+    REQUIRE(host.divergence()); REQUIRE(client.divergence());
+    CHECK(host.divergence()->tick == 3); CHECK(client.divergence()->tick == 3);
+    CHECK(host.divergence()->local == client.divergence()->remote);
+    CHECK(host.error() == "MP_DESYNC tick=3"); CHECK(client.error() == "MP_DESYNC tick=3");
+    CHECK_FALSE(host.ready()); CHECK_FALSE(client.ready());
+}
+TEST_CASE("net lockstep a doubled checksum is refused") {
+    net::Lockstep host(0), client(1);
+    deliverFrames(host, client); deliverFrames(client, host);
+    host.beginTick(); client.beginTick();
+    host.finishTick({1}); client.finishTick({1});
+    auto hash = host.takeOutgoing();
+    REQUIRE(hash.size() == 1);
+    client.receive(hash[0]);
+    CHECK(client.error().empty()); CHECK(client.confirmed() == 1); CHECK(client.pendingChecksums() == 0);
+    client.receive(hash[0]);
+    CHECK(client.error() == "MP invalid or duplicate state hash");
+    net::Lockstep early(0), peer(1);
+    deliverFrames(early, peer); deliverFrames(peer, early);
+    early.beginTick(); early.finishTick({2});
+    auto future = early.takeOutgoing();
+    REQUIRE(future.size() == 1);
+    peer.receive(future[0]);   // stored before the peer finished that step
+    CHECK(peer.error().empty()); CHECK(peer.pendingChecksums() == 1);
+    peer.receive(future[0]);
+    CHECK(peer.error() == "MP invalid or duplicate state hash");
+}
+TEST_CASE("net lockstep match end waits until every open checksum is confirmed") {
+    net::Lockstep host(0), client(1);
+    deliverFrames(host, client); deliverFrames(client, host);
+    std::vector<save::Bytes> hostHashes, clientHashes, hostEnd, clientEnd;
+    for (sim::Tick tick = 1; tick <= 5; ++tick) {
+        host.seal(); client.seal();
+        deliverFrames(host, client); deliverFrames(client, host);
+        REQUIRE(host.ready()); REQUIRE(client.ready());
+        host.beginTick(); client.beginTick();
+        host.finishTick({tick}); client.finishTick({tick});
+        for (auto& packet : host.takeOutgoing()) hostHashes.push_back(std::move(packet));
+        for (auto& packet : client.takeOutgoing()) clientHashes.push_back(std::move(packet));
+    }
+    host.finishMission(net::Outcome::Won); client.finishMission(net::Outcome::Won);
+    for (auto& packet : host.takeOutgoing()) hostEnd.push_back(std::move(packet));
+    for (auto& packet : client.takeOutgoing()) clientEnd.push_back(std::move(packet));
+    REQUIRE(hostEnd.size() == 1); REQUIRE(clientEnd.size() == 1);
+    client.receive(hostEnd[0]); host.receive(clientEnd[0]);
+    CHECK_FALSE(host.endAgreed()); CHECK_FALSE(client.endAgreed());
+    // Confirming only the last step is not enough: steps 1..4 are still open.
+    client.receive(hostHashes.back()); host.receive(clientHashes.back());
+    CHECK_FALSE(host.endAgreed()); CHECK_FALSE(client.endAgreed());
+    for (std::size_t i = 0; i + 1 < hostHashes.size(); ++i) {
+        client.receive(hostHashes[i]);
+        host.receive(clientHashes[i]);
+    }
+    CHECK(host.error().empty()); CHECK(client.error().empty());
+    CHECK(host.pendingChecksums() == 0); CHECK(client.pendingChecksums() == 0);
+    CHECK(host.endAgreed()); CHECK(client.endAgreed());
 }
 // 240: mc2_14 has one authored unit; the second player got none.
 TEST_CASE("net coop top-up: a network match has two units at least, solo and an empty roster add nothing") {
@@ -222,7 +333,7 @@ TEST_CASE("net lockstep negotiated delays survive loss and jitter without skippi
             host.finishTick({tick}); client.finishTick({tick});
             auto jittered = client.takeOutgoing();
             deliver(host, client);
-            CHECK_FALSE(host.ready()); // No tick escapes while its remote hash is delayed.
+            CHECK(host.ready()); // A late checksum within the limit does not hold the next step.
             for (const auto& packet : jittered) host.receive(packet);
             host.seal(); client.seal(); deliver(host, client); deliver(client, host);
         }
