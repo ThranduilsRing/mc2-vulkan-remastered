@@ -1015,8 +1015,8 @@ void main() {
                     const float3 sN = normalize(float3(baseN.xy / max(baseN.z, 0.2) + ampE.dn, 1.0));
                     skinN = normalize(lerp(gN, sN, 0.35));
                 }
-                if (cliffSkinOn()) blocked = max(blocked, cliffSkinWeight(skinN.z));   // skin faces: no navigable-rock / desert face material on top
-                if ((TS_concreteDetail & 2) != 0) crApply(skinN, cliffDx * MATV_CLIFF_TS, cliffDy * MATV_CLIFF_TS, cliffLod, blocked, N, baseColor);
+                const float blocked0 = blocked;   // today's classic path sees exactly today's inputs; the skin is laid on after   // skin faces: no navigable-rock / desert face material on top
+                if ((TS_concreteDetail & 2) != 0) { if (cliffSkinOn()) crSkin(skinN, cliffDx * MATV_CLIFF_TS, cliffDy * MATV_CLIFF_TS, blocked, baseColor); crApply(baseN, cliffDx * MATV_CLIFF_TS, cliffDy * MATV_CLIFF_TS, cliffLod, blocked0, N, baseColor); }
                 else if (TS_detailReady >= 2) mv_cliffMaterial(baseN, cliffLod, blocked, N, baseColor);
                 if (TS_detailReady != 0) crNavigable(baseN, cliffDx * MATV_CLIFF_TS, cliffDy * MATV_CLIFF_TS,
                                                    (1.0 - blocked) * max(detailW.x, cliffRockWeight(abs(baseN.z))), N, baseColor);
@@ -1024,15 +1024,12 @@ void main() {
             }
             else if ((TS_concreteDetail & 8) != 0)   // authored-only biome (moon): its crater rock on the steep faces, everything else stays authored
                 crApply(baseN, cliffDx * MATV_CLIFF_TS, cliffDy * MATV_CLIFF_TS, cliffLod, crTerrainCliff(v_worldPos.xy), N, baseColor);
-            if (!cliffSkinOn() && (ampC.gully > 0.0 || ampE.on) && !TS_authoredMaterialsOnly) { const float g1 = ampE.on ? 1.0 : saturate(ampC.gully); const float keep = lerp(1.0, ampE.on ? 0.0 : 0.35, g1); N = normalize(lerp(ampN0, N, keep)); baseColor = lerp(ampC0, baseColor, lerp(1.0, ampE.on ? 0.3 : 0.6, g1)); }
-            if ((uT.groundRockLook & 128u) != 0u && ampE.on && !TS_authoredMaterialsOnly) {   // LAB: the drawn (4 wu) triangle shape reaches the light: the 32 wu smooth normal must not wash it out
-                float3 tN = normalize(cross(ddx(v_worldPos), ddy(v_worldPos))); if (tN.z < 0.0) tN = -tN;
-                N = normalize(lerp(N, tN, 0.65));
-            }
-            if (ampE.on && !cliffSkinOn() && !TS_authoredMaterialsOnly) {   // owner reference 12-25: rock is clearly paler and warmer than the ground where it is steep, uneven patch edges
+            if ((ampC.gully > 0.0 || ampE.on) && !TS_authoredMaterialsOnly) { const float g1 = ampE.on ? 1.0 : saturate(ampC.gully); const float keep = lerp(1.0, ampE.on ? 0.0 : 0.35, g1); N = normalize(lerp(ampN0, N, keep)); baseColor = lerp(ampC0, baseColor, lerp(1.0, ampE.on ? 0.3 : 0.6, g1)); }
+            if (ampE.on && !TS_authoredMaterialsOnly) {   // owner reference 12-25: rock is clearly paler and warmer than the ground where it is steep, uneven patch edges
                 const float rockPatch = smoothstep(0.30, 0.55, 1.0 - abs(baseNormal.z)) * (0.55 + 0.45 * smoothstep(-0.3, 0.6, ampE.conv)) * (1.0 - pureConcrete);
                 baseColor = lerp(baseColor, baseColor * float3(1.42, 1.24, 1.00) + float3(0.03, 0.025, 0.015), 0.55 * rockPatch);
             }
+            if (cliffSkinOn()) crSkinResolve(N, baseColor);   // laid on after the amplify revert: outside the skin mask (g_skinW = 0) nothing here changes
             if (TERRAIN_CUT_DETAIL || (ampOff & 2u) != 0u) N = normalize(macroPert);
             dbgBaseN = baseN; dbgDN = dN;                        // CSM-BLACKOUT-RECON-1 taps
             N = normalize(lerp(N, float3(0.0, 0.0, 1.0), pureConcrete));
@@ -1044,7 +1041,7 @@ void main() {
         float macroNdotL = max(dot(macroN, lightDir), normalLightFloor);
         // Equal normals give exactly one, including when detail is disabled.
         // Bound the grazing/back-facing ratio rather than re-lighting macro relief.
-        const bool labWide = (uT.groundRockLook & 128u) != 0u && ampE.on;   // LAB: on dense rock the relief may swing the sun term 0.35..3x (was 0.5..1.5: a grazing macro face could not show its shape)
+        const bool labWide = (uT.groundRockLook & 128u) != 0u && g_skinW > 0.01;   // LAB: on dense rock the relief may swing the sun term 0.35..3x (was 0.5..1.5: a grazing macro face could not show its shape)
         float normalLight = clamp(max(dot(N, lightDir), normalLightFloor) / macroNdotL, labWide ? 0.35 : 0.5, labWide ? 3.0 : 1.5);
         // The cliff burnin already carries ambient. Only its sun share receives
         // another directional modulation; a back-facing face has no sun to occlude.
@@ -1170,6 +1167,16 @@ void main() {
             normalLight = lerp(normalLight, 1.0, max(0.85 * under, 0.55 * surfG.film));   // the relief light was taken from N above
             g_groundAoMul = lerp(g_groundAoMul, 1.0, 0.85 * under);
         }
+        if ((uT.groundRockLook & 128u) != 0u && g_skinW > 0.01) {   // LAB: skin faces are lit by direction: sky by N.z and the plane's openness, ground bounce, sun x shadow, all as a ratio to flat sunlit ground (exposure-free)
+            const float3 amb = uEnv.ambLive.rgb, sun = uEnv.sunLive.rgb;
+            const float3 Lflat = amb + sun * max(lightDir.z, 0.05);
+            const float up = 0.5 + 0.5 * N.z;
+            const float open = ampE.on ? ampE.ao : 1.0;
+            const float3 Lsky = amb * (0.30 + 0.70 * up) * open;   // down-facing share = bounce off the ground below (0.3 of the sky level)
+            const float3 Lsun = sun * max(dot(N, lightDir), 0.0) * shadow;
+            const float3 skinLit = g_skinRock * (Lsky + Lsun) / max(Lflat, float3(0.02)) * g_groundAoMul;
+            lit = lerp(shadeGround(baseColor, N, normalLight, shadow, pureConcrete, v_worldPos, macroN, resolveLampNormal, lampLod), skinLit, g_skinW);
+        } else
         lit = shadeGround(baseColor, N, normalLight, shadow, pureConcrete, v_worldPos, macroN, resolveLampNormal, lampLod);
         if (surfG.gloss + surfG.film + surfFoam > 0.002) {
             float light = clamp(dot(lit, float3(0.299, 0.587, 0.114)) / max(dot(baseColor, float3(0.299, 0.587, 0.114)), 0.04), 0.0, 2.5);
