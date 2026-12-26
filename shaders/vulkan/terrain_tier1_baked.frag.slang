@@ -1024,12 +1024,12 @@ void main() {
             }
             else if ((TS_concreteDetail & 8) != 0)   // authored-only biome (moon): its crater rock on the steep faces, everything else stays authored
                 crApply(baseN, cliffDx * MATV_CLIFF_TS, cliffDy * MATV_CLIFF_TS, cliffLod, crTerrainCliff(v_worldPos.xy), N, baseColor);
-            if ((ampC.gully > 0.0 || ampE.on) && !TS_authoredMaterialsOnly) { const float g1 = ampE.on ? 1.0 : saturate(ampC.gully); const float keep = lerp(1.0, ampE.on ? 0.0 : 0.35, g1); N = normalize(lerp(ampN0, N, keep)); baseColor = lerp(ampC0, baseColor, lerp(1.0, ampE.on ? 0.3 : 0.6, g1)); }
+            if (!cliffSkinOn() && (ampC.gully > 0.0 || ampE.on) && !TS_authoredMaterialsOnly) { const float g1 = ampE.on ? 1.0 : saturate(ampC.gully); const float keep = lerp(1.0, ampE.on ? 0.0 : 0.35, g1); N = normalize(lerp(ampN0, N, keep)); baseColor = lerp(ampC0, baseColor, lerp(1.0, ampE.on ? 0.3 : 0.6, g1)); }
             if ((uT.groundRockLook & 128u) != 0u && ampE.on && !TS_authoredMaterialsOnly) {   // LAB: the drawn (4 wu) triangle shape reaches the light: the 32 wu smooth normal must not wash it out
                 float3 tN = normalize(cross(ddx(v_worldPos), ddy(v_worldPos))); if (tN.z < 0.0) tN = -tN;
                 N = normalize(lerp(N, tN, 0.65));
             }
-            if (ampE.on && !TS_authoredMaterialsOnly) {   // owner reference 12-25: rock is clearly paler and warmer than the ground where it is steep, uneven patch edges
+            if (ampE.on && !cliffSkinOn() && !TS_authoredMaterialsOnly) {   // owner reference 12-25: rock is clearly paler and warmer than the ground where it is steep, uneven patch edges
                 const float rockPatch = smoothstep(0.30, 0.55, 1.0 - abs(baseNormal.z)) * (0.55 + 0.45 * smoothstep(-0.3, 0.6, ampE.conv)) * (1.0 - pureConcrete);
                 baseColor = lerp(baseColor, baseColor * float3(1.42, 1.24, 1.00) + float3(0.03, 0.025, 0.015), 0.55 * rockPatch);
             }
