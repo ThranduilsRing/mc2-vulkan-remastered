@@ -680,6 +680,7 @@ set(SOURCES
     "code/battle_value.cpp"
     "code/battle_value_tiers.cpp"
     code/mainmenu.cpp
+    code/coop_page.cpp
     "code/mods_window.cpp"
     code/mechbayscreen.cpp
     "code/mechbayscreen_update.cpp"
