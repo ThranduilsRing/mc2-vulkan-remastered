@@ -1127,7 +1127,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     mc2_vendor_warnings("${CMAKE_SOURCE_DIR}")
 endif()
 target_link_libraries(mc2 enet plum-static)
-target_sources(mc2 PRIVATE code/net/session.cpp code/net/nat.cpp code/net/lockstep.cpp code/net/runtime.cpp code/net/lobby_client.cpp)
+target_sources(mc2 PRIVATE code/net/session.cpp code/net/nat.cpp code/net/lockstep.cpp code/net/runtime.cpp code/net/lobby_client.cpp code/net/internet_match.cpp)
 if(WIN32)
     target_link_libraries(mc2 winhttp)   # the list service client: WinHTTP on Windows, libcurl elsewhere
 else()
@@ -1139,7 +1139,7 @@ if(WIN32)
 else()
     target_sources(mc2 PRIVATE Platform/posix/Network.cpp)
 endif()
-set_source_files_properties(code/net/session.cpp code/net/nat.cpp code/net/lockstep.cpp code/net/runtime.cpp code/net/lobby_client.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+set_source_files_properties(code/net/session.cpp code/net/nat.cpp code/net/lockstep.cpp code/net/runtime.cpp code/net/lobby_client.cpp code/net/internet_match.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 
 target_sources(mc2 PRIVATE code/command_replay.cpp
     code/combat_sim_hash.cpp code/save_sections.cpp)

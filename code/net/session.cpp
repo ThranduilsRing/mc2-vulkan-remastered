@@ -1127,6 +1127,12 @@ std::string Session::localEndpoint() const {
     if (enet_address_get_host_ip(&impl_->host->address, ip, sizeof(ip)) != 0) return {};
     return std::string(ip) + ":" + std::to_string(impl_->host->address.port);
 }
+std::uint16_t Session::boundPort() const {
+    std::lock_guard lock(impl_->mutex);
+    if (!impl_->host) return 0;
+    ENetAddress bound{};
+    return enet_socket_get_address(impl_->host->socket, &bound) == 0 ? static_cast<std::uint16_t>(bound.port) : 0;
+}
 Session::LoadSnapshot Session::loadSnapshot() const {
     std::lock_guard lock(impl_->mutex);
     return {impl_->setup.phase == LinkSetup::Phase::Ready, impl_->localLoaded,

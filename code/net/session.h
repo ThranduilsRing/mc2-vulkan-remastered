@@ -190,6 +190,8 @@ public:
     virtual std::optional<Refusal> lastRefusal() const;
     // "ip:port" this host listens on; empty for a joining session or before open().
     std::string localEndpoint() const;
+    // The UDP port of the ENet socket, also for a joining session; 0 before open(). For a meeting that bound port 0.
+    std::uint16_t boundPort() const;
     bool dataReady() const;
     // The peer's identity once its hello was accepted (the host's difficulty and ammo values are read from it).
     std::optional<Identity> peerIdentity() const;

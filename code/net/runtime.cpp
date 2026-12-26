@@ -1,4 +1,5 @@
 #include "runtime.h"
+#include "internet_match.h"
 #include "../../mclib/content_error.h"
 #include "user_paths.h"
 #ifndef MC2_NET_RUNTIME_TESTS
@@ -122,6 +123,7 @@ std::vector<vfs::Entry> lobbyEntries;
 SimFiles lobbyFiles;
 std::size_t lobbyReadIndex = 0, lobbyReadBytes = 0;
 bool lobbyReading = false;
+bool lobbyMeeting = false;   // internet play: the socket is bound by openForMeeting and nobody is connected to yet
 std::chrono::steady_clock::time_point lobbyBegan;
 std::unique_ptr<Lockstep> gate;
 std::vector<sim::ObjectRef> roster;
@@ -570,6 +572,7 @@ void endMission() {
 }
 void closeLobby() {
     lobbyReading = false;
+    lobbyMeeting = false;
     lobbyEntries.clear(); lobbyFiles.clear();
     lobbyReadIndex = lobbyReadBytes = 0;
     clearMatchData();
@@ -626,6 +629,70 @@ void openLobby(bool host, std::string_view address, std::string_view mission) {
         restoreUserDirectory();
     }
 }
+namespace {
+// MC2_MP_STUN=loopback: two copies on one PC meet on 127.0.0.1 with no STUN server and no router; else MC2_MP_STUN="host:port,host:port"
+// replaces the two built-in STUN servers.
+bool internetLoopback() {
+    const char* value = std::getenv("MC2_MP_STUN");
+    return value && std::string_view(value) == "loopback";
+}
+std::vector<std::string> internetStunServers() {
+    std::vector<std::string> servers;
+    const char* value = std::getenv("MC2_MP_STUN");
+    if (!value || internetLoopback()) return servers;
+    std::string_view text(value);
+    while (!text.empty() && servers.size() < 3) {
+        const auto comma = text.find(',');
+        servers.emplace_back(text.substr(0, comma));
+        text = comma == text.npos ? std::string_view{} : text.substr(comma + 1);
+    }
+    return servers.size() == 2 ? servers : std::vector<std::string>{};
+}
+bool privateIpv4(std::string_view address) {
+    int a = 0, b = 0;
+    if (std::sscanf(std::string(address).c_str(), "%d.%d", &a, &b) != 2) return false;
+    return a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168);
+}
+class SessionNat final : public InternetNat {
+public:
+    bool ready() override { return lobbyTransport && lobby.opened && lobby.error.empty(); }
+    std::uint16_t localPort() override { return lobbyTransport ? lobbyTransport->boundPort() : 0; }
+    std::vector<std::string> localAddresses() override {
+        std::vector<std::string> result;
+        if (!lobbyTransport || internetLoopback()) return result;
+        const auto port = std::to_string(localPort());
+        for (const auto& address : lanAddresses())
+            if (privateIpv4(address) && result.size() < 4) result.push_back(address + ":" + port);
+        return result;
+    }
+    void natStart() override {
+        if (lobbyTransport && !internetLoopback()) lobbyTransport->natStart(internetStunServers(), true);
+    }
+    Session::NatReport natReport() override {
+        if (internetLoopback()) {
+            Session::NatReport report;
+            report.stunDone = true;
+            report.publicEndpoint = "127.0.0.1:" + std::to_string(localPort());
+            return report;
+        }
+        return lobbyTransport ? lobbyTransport->natReport() : Session::NatReport{};
+    }
+    void meet(std::uint64_t number, std::vector<std::string> partner) override {
+        if (lobbyTransport) lobbyTransport->meet(number, std::move(partner));
+    }
+    Session::MeetingReport meetingReport() override { return lobbyTransport ? lobbyTransport->meetingReport() : Session::MeetingReport{}; }
+    void natCancel() override { if (lobbyTransport) lobbyTransport->natCancel(); }
+};
+}
+InternetNat& internetNat() {
+    static SessionNat nat;
+    return nat;
+}
+void openMeetingLobby(bool host, std::string_view mission) {
+    openLobby(host, internetLoopback() ? "127.0.0.1:0" : "0.0.0.0:0", mission);
+    lobbyMeeting = true;   // after openLobby, whose closeLobby clears it
+}
+std::string internetBuildText() { return digestText(executableHash()).substr(0, 16); }
 // Reads the next lobby files in manifest order: at least 8, then more while the time budget lasts.
 void readLobbyBatch(std::chrono::milliseconds budget) {
     const auto began = std::chrono::steady_clock::now();
@@ -651,7 +718,8 @@ void pumpLobby() {
                 lobbyIdentity.content = simDataHash(lobbyFiles);
                 lobbyTransport = std::make_unique<Session>();
                 lobbyTransport->useProtocol(protocolNumber);
-                lobbyTransport->open(lobby.hosting, endpoint, lobbyIdentity, std::move(lobbyFiles), matchCacheBase());
+                if (lobbyMeeting) lobbyTransport->openForMeeting(lobby.hosting, endpoint, lobbyIdentity, std::move(lobbyFiles), matchCacheBase());
+                else lobbyTransport->open(lobby.hosting, endpoint, lobbyIdentity, std::move(lobbyFiles), matchCacheBase());
                 lobby.opened = true;
                 lobbyReading = false;
                 lobbyEntries.clear();
@@ -710,6 +778,7 @@ void lobbyStart() {
 }
 std::string takeLobbyStart() {
     if (!lobby.started || !lobbyTransport || !lobby.error.empty()) return {};
+    if (lobbyMeeting) lobbyTransport->natCancel();   // the match has started: no more STUN, router mapping or meeting packets
     session = std::move(lobbyTransport);
     session->missionLoading(true);
     hosting = lobby.hosting;
