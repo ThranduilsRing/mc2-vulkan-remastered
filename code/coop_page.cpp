@@ -256,6 +256,10 @@ void drawInternetPart(int& selectedMission) {
     auto& match = *page.match;
     using Phase = mc2::net::InternetMatch::Phase;
     const float s = look.s;
+    if (static bool printed = false; !printed && mc2_diag::tagRequested("COOP_UI")) {   // proof support: the build and mods a listed game is compared with
+        printed = true;
+        std::fprintf(stderr, "[COOP_UI] internet build=%s mods=%s\n", mc2::net::internetBuildText().c_str(), internetModsText().c_str());
+    }
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const float gap = 28 * s, leftW = (avail.x - gap) * 0.58f, rightW = avail.x - gap - leftW;
     const float lineH = ImGui::GetTextLineHeightWithSpacing(), frameH = 40 * s;
@@ -551,8 +555,10 @@ void mc2::coop_page::draw() {
         const float tabW = 230 * s;
         ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 2 * tabW - ImGui::GetStyle().ItemSpacing.x);
         if (mcButton("INTERNET", tabW, !homeTab)) homeTab = false;
+        coopProofItem("TabInternet");
         ImGui::SameLine();
         if (mcButton("HOME NETWORK", tabW, homeTab)) homeTab = true;
+        coopProofItem("TabHome");
     }
     ImGui::Dummy(ImVec2(0, 2 * s));
 
