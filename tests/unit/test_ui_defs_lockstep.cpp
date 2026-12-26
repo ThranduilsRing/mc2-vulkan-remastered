@@ -100,4 +100,52 @@ TEST_CASE("wheel rows: one source is used per frame") {
     CHECK(UiDefs::wheelNotches(100, -1.0f) == doctest::Approx(1.0f));
     CHECK(UiDefs::wheelNotches(0, -0.25f) == doctest::Approx(0.25f));
     CHECK(UiDefs::wheelNotches(0, 0.5f) == doctest::Approx(-0.5f));
+    CHECK(UiDefs::wheelNotches(100, 0.0f) == doctest::Approx(1.0f));
+}
+
+TEST_CASE("wheel rows: engine accumulation is not counted beside ImGui fractions") {
+    UiDefs::WheelRows wheel;
+    int rows = 0;
+    for (int i = 0; i < 9; ++i)
+        rows += wheel.add(UiDefs::wheelNotches(0, -0.1f));
+    rows += wheel.add(UiDefs::wheelNotches(100, -0.1f));
+    CHECK(rows == 1);
+    CHECK(wheel.rest == doctest::Approx(0.0f));
+    rows = 0;
+    for (int cycle = 0; cycle < 10; ++cycle) {
+        for (int i = 0; i < 9; ++i)
+            rows += wheel.add(UiDefs::wheelNotches(0, -0.1f));
+        rows += wheel.add(UiDefs::wheelNotches(100, -0.1f));
+    }
+    CHECK(rows == 10);
+}
+
+TEST_CASE("list keys: opt-in list only, never with own-keyboard page or menu focus") {
+    CHECK(UiDefs::listTakesArrowKeys(true, false, false));
+    CHECK_FALSE(UiDefs::listTakesArrowKeys(false, false, false));
+    CHECK_FALSE(UiDefs::listTakesArrowKeys(true, true, false));
+    CHECK_FALSE(UiDefs::listTakesArrowKeys(true, false, true));
+}
+
+TEST_CASE("list keys: selection passes over header rows and stays selectable") {
+    const std::vector<unsigned char> skipped{0, 1, 0, 0};
+    CHECK(UiDefs::moveListSelection(0, 4, 1, skipped) == 2);
+    CHECK(UiDefs::moveListSelection(2, 4, -1, skipped) == 0);
+    CHECK(UiDefs::moveListSelection(1, 4, 1, skipped) == 2);
+    CHECK(UiDefs::moveListSelection(1, 4, -1, skipped) == 0);
+    CHECK(UiDefs::moveListSelection(3, 4, 1, skipped) == 3);
+    CHECK(UiDefs::moveListSelection(-1, 4, 1, skipped) == 0);
+    CHECK(UiDefs::moveListSelection(-1, 4, -1, skipped) == 3);
+    CHECK(UiDefs::firstListRow(4, skipped) == 0);
+    CHECK(UiDefs::lastListRow(4, skipped) == 3);
+    const std::vector<unsigned char> headerFirst{1, 0, 0};
+    CHECK(UiDefs::firstListRow(3, headerFirst) == 1);
+    CHECK(UiDefs::lastListRow(3, headerFirst) == 2);
+    CHECK(UiDefs::moveListSelection(1, 3, -1, headerFirst) == 1);
+}
+
+TEST_CASE("list scroll: only save/load lists keep their place when items change") {
+    CHECK(UiDefs::listScrollAfterItemsChange(12, false, 60, 10) == 0);
+    CHECK(UiDefs::listScrollAfterItemsChange(12, true, 60, 10) == 12);
+    CHECK(UiDefs::listScrollAfterItemsChange(50, true, 20, 10) == 10);
 }

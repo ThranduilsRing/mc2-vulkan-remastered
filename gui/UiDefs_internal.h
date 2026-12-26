@@ -189,6 +189,9 @@ struct UiElement {
     float scrollGrabY = 0.0f;
     int selectedIndex = -1;
     int scrollOffset = 0;
+    bool listArrowKeys = false;       // opt-in: arrow/page/home/end move selection
+    bool keepScrollOnChange = false;  // opt-in: setListItems keeps scrollOffset (clamped)
+    std::vector<unsigned char> listSkippedRows;  // rows arrow keys pass over (group headers)
     unsigned int highlightColor = 0xff3a5f8a;
     unsigned int selectedTextColor = 0xffffffff;  // selected-row text color (orange list -> white when selected)
     int itemHeight = 0;     // 0 => derive from fontSize at render time

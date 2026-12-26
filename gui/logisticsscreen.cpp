@@ -1183,6 +1183,18 @@ bool LogisticsScreen::setDefsListItems(const std::string& key, const std::vector
 	return defsUiPage->setListItems(key, items);
 }
 
+bool LogisticsScreen::setDefsListKeyboard(const std::string& key, bool arrowKeys, bool keepScroll)
+{
+	if (!defsUiPage || !defsUiPage->isLoaded()) return false;
+	return defsUiPage->setListKeyboard(key, arrowKeys, keepScroll);
+}
+
+bool LogisticsScreen::setDefsListSkippedRows(const std::string& key, const std::vector<unsigned char>& skipped)
+{
+	if (!defsUiPage || !defsUiPage->isLoaded()) return false;
+	return defsUiPage->setListSkippedRows(key, skipped);
+}
+
 bool LogisticsScreen::wrapDefsListText(const std::string& key, const std::string& text,
 	std::vector<std::string>& outLines)
 {
