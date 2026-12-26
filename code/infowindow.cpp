@@ -324,6 +324,12 @@ void InfoWindow::init( FitIniFile& file )
 
 InfoWindow::~InfoWindow()
 {
+	if ( icon )
+	{
+		icon->detachUnit();
+		delete icon;
+		icon = nullptr;
+	}
 	skillInfos.reset();
 }
 
