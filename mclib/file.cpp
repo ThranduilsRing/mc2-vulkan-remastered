@@ -1179,7 +1179,9 @@ long File::readLine (MemoryPtr buffer, long maxLength)
 
 			memcpy( buffer, readAddress, i );
 
-			buffer[i++]=0;
+			if (maxLength > 0)
+				buffer[i < maxLength ? i : maxLength - 1] = 0;	// never write behind the buffer
+			i++;
 
 			logicalPosition+=i;
 
@@ -1197,6 +1199,7 @@ long File::readLine (MemoryPtr buffer, long maxLength)
 	else if (fastFile)
 	{
 		long bytesread;
+		const long bufferSize = maxLength;
 		bytesread = fastFile->readFast(fastFileHandle,buffer,maxLength);
 
 		maxLength = std::min(maxLength, bytesread);
@@ -1210,7 +1213,9 @@ long File::readLine (MemoryPtr buffer, long maxLength)
         if(i<maxLength && buffer[i]=='\r')
             skipChar = 1;
 
-		buffer[i++]=0;
+		if (bufferSize > 0)
+			buffer[i < bufferSize ? i : bufferSize - 1] = 0;	// never write behind the buffer
+		i++;
 		logicalPosition += i;
 
 		//if( buffer[i]=='\n' )
@@ -1224,6 +1229,7 @@ long File::readLine (MemoryPtr buffer, long maxLength)
 		if (isOpen())
 		{
 			long bytesread;
+			const long bufferSize = maxLength;
 			bytesread = mc2::platform::ReadLooseDescriptor(handle,buffer,maxLength);
 			maxLength = std::min(maxLength, bytesread);
 
@@ -1238,7 +1244,9 @@ long File::readLine (MemoryPtr buffer, long maxLength)
                 skipChar = 1;
 #endif
 
-			buffer[i++]=0;
+			if (bufferSize > 0)
+				buffer[i < bufferSize ? i : bufferSize - 1] = 0;	// never write behind the buffer
+			i++;
 
 			logicalPosition+=i;
 
