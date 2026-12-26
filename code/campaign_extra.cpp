@@ -130,6 +130,9 @@ bool LogisticsData::saveExtra( FitIniFile& file )
 {
 	if ( !missionInfo->linear().saveExtra ) return true;
 	giveStartParts();
+	extra.slots.clear();
+	for ( std::size_t i = 0; i < inventory.size(); ++i )
+		extra.slots[static_cast<long>( i )] = inventory[i]->getForceGroup();
 	extra.mechs.clear();
 	extra.wounds.clear();
 	for ( std::size_t i = 0; i < inventory.size(); ++i )
@@ -153,6 +156,10 @@ void LogisticsData::loadExtra( FitIniFile& file, const std::vector<LogisticsMech
 	}
 	extra = mc2::extra::read( *raw );
 	giveStartParts();   // a save made before the store has the parts of the start, once
+	// No slot in a legacy save: keep the deployment inferred from its pilots.
+	for ( const auto& [i, slot] : extra.slots )
+		if ( i < std::ssize( entries ) && entries[i] && !footHidden( entries[i]->getVariant() ) )
+			entries[i]->setForceGroup( slot );
 	int skipped = extra.bad;
 	for ( const MechRow& row : extra.mechs )
 	{
