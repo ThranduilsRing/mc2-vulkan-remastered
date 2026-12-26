@@ -1,6 +1,7 @@
 #include "doctest.h"
 #include "../../code/campaign_shell.h"
 #include <map>
+#include <ostream>
 
 namespace {
 struct FakeFile
