@@ -210,7 +210,7 @@ long TG_TypeShape::ParseASEFile (BYTE *aseBuffer, mc2::czstring fileName)
 		GetNumberData(faceData,numberData);
 		listOfTypeTriangles[i].Vertices[2] = static_cast<DWORD>(validVertexIndex(atol(numberData)));
 
-		if ((numTextures/2) == 1)		//We don't need the MATLID, its always 0.  Now divBytwo to load shadow texture as well.
+		if ((numTextures/2) <= 1)		//We don't need the MATLID, its always 0.  Now divBytwo to load shadow texture as well.
 			listOfTypeTriangles[i].localTextureHandle = 0;
 		else
 		{
@@ -223,6 +223,8 @@ long TG_TypeShape::ParseASEFile (BYTE *aseBuffer, mc2::czstring fileName)
 			GetNumberData(faceData,numberData);
 
 			int matLid = atol(numberData);
+			if (matLid < 0)
+				matLid = 0;
 			if (matLid >= (numTextures/2))
 				matLid = (numTextures/2) - 1;
 
