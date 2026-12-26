@@ -358,7 +358,7 @@ void Pilot::initPilots()
 		return;
 	}
 
-	char pilotFileName[256];
+	char pilotFileName[257];
 	strcpy(pilotFileName, "");
 
 	PilotInfo* infos = s_GoodPilots;
@@ -368,7 +368,7 @@ void Pilot::initPilots()
 	{
 		while( true )
 		{
-			int bytesRead = file.readLine( (BYTE*)pilotFileName, 255 );
+			int bytesRead = file.readLine( (BYTE*)pilotFileName, 256 );
 
 			if ( bytesRead < 2 )
 				break;

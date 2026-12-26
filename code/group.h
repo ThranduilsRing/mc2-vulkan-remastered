@@ -42,28 +42,7 @@
 
 //---------------------------------------------------------------------------
 
-inline constexpr int GOALFLAG_OPEN = 1;
-inline constexpr int GOALFLAG_CLOSED = 2;
-inline constexpr int GOALFLAG_AVAILABLE = 4;
-inline constexpr int GOALFLAG_NO_NEIGHBORS = 8;
-inline constexpr int GOALFLAG_MOVER_HERE = 16;
-
-struct _GoalMapNode {
-	short				cost;								// normal cost to travel here, based upon terrain
-	//long				parent;								// where we came from (parent cell)
-	unsigned char		flags;								// CLOSED, OPEN, STEP flags
-	long				g;									// known cost from START to this node
-	//long				hPrime;								// estimated cost from this node to GOAL
-	//long				fPrime;								// = g + hPrime
-
-	void setFlag (unsigned char flag) {
-		flags |= flag;
-	}
-
-	void clearFlag (unsigned char flag) {
-		flags &= (flag ^ 0xFFFFFFFF);
-	}
-}; using GoalMapNode = _GoalMapNode;
+#include "group_goals_core.h"
 
 #include "commander_save_data.h"
 

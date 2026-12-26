@@ -3,6 +3,7 @@
 // HIGH-1219 (Astra triage), logistics UI undefined behaviour on modded content. Pure helpers are proven directly;
 // the call sites are pinned by reading the source slice they live in (each guard is red on the pre-fix source).
 #include "doctest.h"
+#include "file.h"
 #include "logistics_ui_guards.h"
 
 #include <fstream>
@@ -102,6 +103,24 @@ TEST_CASE("ui ub #42: infowindow equipment slots are unsigned bytes") {
     CHECK(fn.find("unsigned char eq[4]") != std::string::npos);
     const auto hdr = readSource("code/infowindow.h");
     CHECK(hdr.find("unsigned char equipment[4]") != std::string::npos);
+}
+
+TEST_CASE("compbas header at the read limit consumes CRLF and keeps the next row") {
+    const auto src = readSource("code/logisticsdata_init.cpp");
+    CHECK(src.find("BYTE line[1025];") != std::string::npos);
+    CHECK(src.find("dataFile.readLine(line, 1024);") != std::string::npos);
+    const auto pilot = readSource("editor/EditorObjects_pilot.cpp");
+    CHECK(pilot.find("char pilotFileName[257];") != std::string::npos);
+    CHECK(pilot.find("readLine( (BYTE*)pilotFileName, 256 )") != std::string::npos);
+    std::string text(1023, 'x');
+    text += "\r\nrow\r\n";
+    File file;
+    REQUIRE(file.open(text.data(), static_cast<int>(text.size())) == NO_ERR);
+    unsigned char line[1025] = {};
+    CHECK(file.readLine(line, 1024) == 1024);
+    CHECK(std::string(reinterpret_cast<char*>(line)) == std::string(1023, 'x'));
+    CHECK(file.readLine(line, 1024) == 4);
+    CHECK(std::string(reinterpret_cast<char*>(line)) == "row");
 }
 
 TEST_CASE("ui ub #54: compbas.csv Ammo[] writes and reads are bounded") {
