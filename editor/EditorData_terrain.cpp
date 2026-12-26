@@ -992,7 +992,7 @@ bool CreateScaledColorMap(long mapWidth, char *localColorMapName, MemoryPtr tmpR
 	if (!replaced)
 		EditorDataTrace("CreateScaledColorMap: WARNING the color map %s was not replaced", (const char*)localColorMapName);
 	EditorDataTrace("CreateScaledColorMap: wrote %s bytes=%ld", localColorMapName, outputBytes + (long)sizeof(TGAFileHeader));
-	return true;
+	return replaced;
 }
 
 //-------------------------------------------------------------------------------------------------
