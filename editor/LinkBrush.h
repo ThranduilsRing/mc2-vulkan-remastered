@@ -90,7 +90,8 @@ class LinkBrush: public Brush
 		std::vector<LinkInfo> changedLinks;
 		std::vector<ChildTeam> childTeams;
 		bool applyNew = false;	// redo() applies newTeam, undo() oldTeam
-		void RecordChildTeam( const EditorObject* child, int oldTeam );
+		void RecordTeams( const EditorObject* object, int depth = 0 );	// object and its descendants, first touch keeps the old team
+		void RefreshNewTeams();
 		void AddToListOnce( const LinkBrush::LinkInfo& info );
 	};
 
