@@ -137,6 +137,17 @@ static mc2::save::Bytes captureFixSection()
 	return mc2::save::encodeFixSection(std::move(fix));
 }
 
+// FitIniFile::create wrote the FITini header twice (open and create both ran afterOpen); the pinned save bytes keep both lines while the name keeps its case.
+static long createSaveFit( FitIniFile& file, const char* name )
+{
+	const long result = file.createWithCase( name );
+	if ( result != NO_ERR )
+		return result;
+	static const char header[] = "FITini \r\n";
+	file.write( reinterpret_cast<MemoryPtr>( const_cast<char*>( header ) ), sizeof( header ) - 1 );
+	return NO_ERR;
+}
+
 void Mission::save (mc2::czstring saveFileName)
 {
 	if (mc2::net::active()) return;
@@ -201,7 +212,7 @@ void Mission::save (mc2::czstring saveFileName)
 	const std::string tmpName = std::string(saveFile.getFilename()) + ".fti";
 	FitIniFile tempFile;
 	const auto ftiBytes = mc2::writeIntermediate( tmpName,
-		[&] { return NO_ERR == tempFile.createWithCase(tmpName.c_str()); },
+		[&] { return NO_ERR == createSaveFit(tempFile, tmpName.c_str()); },
 		[&] {
 	if (eye)
 		eye->save( &tempFile );
@@ -309,7 +320,7 @@ void Mission::save (mc2::czstring saveFileName)
 	// saveStaged keeps the previous save instead of embedding a career-less FIT.
 	long logisticsResult = 0;
 	const auto logBytes = mc2::writeIntermediate( tmpName,
-		[&] { return NO_ERR == tmpSaveFile.createWithCase(tmpName.c_str()); },
+		[&] { return NO_ERR == createSaveFit(tmpSaveFile, tmpName.c_str()); },
 		[&] { mc2::rules::g_savingMission = true; logisticsResult = LogisticsData::instance->save(tmpSaveFile); mc2::rules::g_savingMission = false; },
 		[&] { tmpSaveFile.close(); return !tmpSaveFile.writeFailed() && logisticsResult == 0; } );
 	if ( !logBytes )
