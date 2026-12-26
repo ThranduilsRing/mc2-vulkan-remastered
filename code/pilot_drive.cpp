@@ -840,6 +840,23 @@ static bool s_pilotHint = false;         // presentation copy: "Pilot mode on" h
 static long s_hudTick = 0;               // g.tick snapshot taken with the latch (Main, no tick in flight): the HUD side never reads g.tick itself
 // The one per-frame snapshot of worker-owned pilot state that draw reads (Main, before the kick, no tick in flight): the HUD and renderView never read
 // g.mech / g.view / g.tick / g.relMech themselves, so a tick that possesses, releases or cycles the view mid-draw cannot reach them.
+// updateFrontEnd publishes the camera before zero or more ticks run. Project
+// that same tick's hit in drawHud, even if a turn or jump advanced meanwhile.
+// Main only. Never dereference a saved target pointer after the tick.
+struct FrameSight {
+	const BattleMech* mech = nullptr;
+	View view = View::Tactical;
+	bool hideBody = false, aimValid = false, aimBears = false;
+	glm::vec3 point{};
+	float pitchDeg = 0, yawDeg = 0, aimMeters = 0;
+	unsigned long targetId = 0;
+	const GameObject* target = nullptr;
+	GameObjectPtr aimTarget() const {
+		if (target == g.aimTarget) return g.aimTarget;
+		return targetId && ObjectManager ? ObjectManager->getByWatchID(targetId) : nullptr;
+	}
+};
+static FrameSight s_frame;
 static bool s_snapTaken = false;
 static const BattleMech* s_hudMech = nullptr;          // g.mech at the snapshot
 static const BattleMech* s_cockpitBodyMech = nullptr;  // the mech whose own body the cockpit view culls (null in every other view)
@@ -847,7 +864,7 @@ bool drawReadsLiveSim() {
 	s_snapTaken = true;
 	s_hudTick = g.tick;
 	s_hudMech = g.mech;
-	s_cockpitBodyMech = (enabled() && g.mech && (g.view == View::Cockpit || (g.view == View::Chase && g.insideBody))) ? g.mech : nullptr;
+	s_cockpitBodyMech = s_frame.hideBody ? s_frame.mech : nullptr;
 	s_hudLive = hudReadsLiveSim(enabled(), g.mech != nullptr, releaseTracked(g.relMech != nullptr, g.relTicks));
 	return s_hudLive;
 }
@@ -1606,6 +1623,7 @@ void updateCamera(GameCamera& cam) {
 		else if (!want && s_widened) { Camera::MIN_PERSPECTIVE = s_stockMinPersp; s_widened = false; }
 	}
 	const bool tacticalView = !g.mech || g.view == View::Tactical;
+	s_frame = {};
 	s_obstructions.clear();
 	flightBounds.clear();
 	cam.setPilotEyePlaced(!tacticalView);
@@ -1640,6 +1658,8 @@ void updateCamera(GameCamera& cam) {
 			glm::degrees(std::atan2(-toHit.z, glm::length(glm::vec2(toHit)))));
 		focus = world(camera::cockpitRig(metres(eye), view.yawDeg, -pitch).focus);
 	}
+	s_frame = {g.mech, g.view, g.view == View::Cockpit || g.insideBody, g.aimValid, g.aimBears,
+		g.aimPoint, pitch, view.yawDeg, g.aimMeters, g.aimTarget ? g.aimTarget->getWatchID(false) : 0ul, g.aimTarget};
 	cam.setPositionUnclamped(focus);
 	cam.overrideFocusZ(focus.z);
 	cam.setRotation(glm::vec3(pitch, view.yawDeg, camera::kFocusAheadM * wupm));
@@ -1742,9 +1762,9 @@ static void drawMw4Display(ImDrawList* dl, ImVec2 org, float Wv, float Hv, ImVec
 		mw4DisplayName(r.mech, sizeof r.mech, m->getVariantName() ? m->getVariantName() : "MECH");
 		r.me = m == me; r.dead = m->isDestroyed() || m->isDisabled() || (pl && pl->hasEjected());
 	}
-	GameObjectPtr shown = g.lockTarget ? g.lockTarget : g.aimTarget;
+	GameObjectPtr shown = g.lockTarget ? g.lockTarget : s_frame.aimTarget();
 	f.hasTarget = shown != nullptr; f.targetLocked = g.lockTarget != nullptr;
-	f.targetMeters = g.lockTarget ? g.lockMeters : g.aimMeters;
+	f.targetMeters = g.lockTarget ? g.lockMeters : s_frame.aimMeters;
 	if (shown) {
 		mw4DisplayName(f.targetName, sizeof f.targetName, shown->getName() ? shown->getName() : "TARGET");
 		if (BattleMech* tm = dynamic_cast<BattleMech*>(shown)) {
@@ -1764,7 +1784,7 @@ static void drawMw4Display(ImDrawList* dl, ImVec2 org, float Wv, float Hv, ImVec
 	}
 	f.retX = ret.x; f.retY = ret.y;
 	f.torsoDeg = g.state.torsoDeg; f.torsoLimitDeg = g.torsoLimitDeg; f.pitchNorm = g.pitchNorm;
-	f.aimValid = g.aimValid; f.aimMeters = g.aimMeters; f.aimBears = g.aimBears;
+	f.aimValid = s_frame.aimValid; f.aimMeters = s_frame.aimMeters; f.aimBears = s_frame.aimBears;
 	f.locked = lockOn; f.lockX0 = lockBox.x; f.lockY0 = lockBox.y; f.lockX1 = lockBox.z; f.lockY1 = lockBox.w;
 	f.missileLock = g.mlock.locked; f.noLock = g.tick - g.noLockTick < 20; f.blocked = g.blocked;
 	drawMw4Hud(dl, org.x, org.y, Wv, Hv, f);
@@ -1810,7 +1830,7 @@ void drawHud(GameTacMap* radarSource) {
 	}
 	if (!s_hudLive) return;
 	mc2::overlap::assertSimQuiescent("pilot::drawHud live");   // before any read of g.mech: the live HUD may never overlap a tick (MC2_SIM_OVERLAP_AUDIT=2 fences kick to join)
-	if (!enabled() || !s_hudMech || !g.mech || g.view == View::Tactical || !ImGui::GetCurrentContext() || !eye || mc2::render_view::hud().ended) return;   // the mission has ended: the results screen owns the picture
+	if (!enabled() || !s_hudMech || !g.mech || s_frame.mech != g.mech || s_frame.view == View::Tactical || !ImGui::GetCurrentContext() || !eye || mc2::render_view::hud().ended) return;   // the mission has ended: the results screen owns the picture
 	ImDrawList* dl = ImGui::GetForegroundDrawList();
 	const ImGuiViewport* vp = ImGui::GetMainViewport();
 	const float W = vp->Size.x, H = vp->Size.y;
@@ -1823,7 +1843,7 @@ void drawHud(GameTacMap* radarSource) {
 	const float Hv = std::max(1.0f, (visB - visT) * H);
 	const float u = Hv / 1080.0f;   // HUD scale: authored at 1080p
 	const ImU32 ok = IM_COL32(90, 255, 120, 235), bad = IM_COL32(255, 70, 60, 235), shadow = IM_COL32(0, 0, 0, 170);
-	const ImU32 col = g.aimBears ? ok : bad;
+	const ImU32 col = s_frame.aimBears ? ok : bad;
 	const float fs = 15.0f * u;   // text size scales with the window height like the rest of the HUD (the default font is 13 px)
 	auto text = [&](ImVec2 p, ImU32 cc, std::string_view s) { if (s.empty()) return; dl->AddText(ImGui::GetFont(), fs, ImVec2(p.x + 1, p.y + 1), shadow, s.data(), s.data() + s.size()); dl->AddText(ImGui::GetFont(), fs, p, cc, s.data(), s.data() + s.size()); };
 	auto toScreen = [&](glm::vec3 w, ImVec2& out) {
@@ -1836,12 +1856,18 @@ void drawHud(GameTacMap* radarSource) {
 	// to a point when looking straight up at a helicopter.
 	const auto bracketEnds = [&](GameObjectPtr o, ImVec2& foot, ImVec2& head) {
 		const glm::vec3 c = aimCentre(o);
-		const float p = camera::rad(g.sight.rig.pitchDeg), y = camera::rad(g.sight.rig.yawDeg);
+		const float p = camera::rad(s_frame.pitchDeg), y = camera::rad(s_frame.yawDeg);
 		const glm::vec3 up = flyer(o) ? glm::vec3(std::sin(y)*std::sin(p), -std::cos(y)*std::sin(p), std::cos(p)) : glm::vec3(0,0,1);
 		const glm::vec3 half = up * (0.85f * kMechSphereMeters * worldUnitsPerMeter);
-		return toScreen(c - half, foot) && toScreen(c + half, head);
+		if (toScreen(c - half, foot) && toScreen(c + half, head)) return true;
+		// At point blank the aircraft may span more than the entire window.
+		ImVec2 mid;
+		if (!flyer(o) || !toScreen(c, mid)) return false;
+		foot = ImVec2(mid.x, mid.y + 0.25f * Hv);
+		head = ImVec2(mid.x, mid.y - 0.25f * Hv);
+		return true;
 	};
-	if (g.mech && g.view == View::Chase) {   // proof trace: where the mech's cockpit node lands on screen (fractions of the window) and the eye the engine actually used
+	if (g.mech && s_frame.view == View::Chase) {   // proof trace: where the mech's cockpit node lands on screen (fractions of the window) and the eye the engine actually used
 		ImVec2 ms(0, 0);
 		auto* ap = g.mech->getAppearance();
 		const glm::vec3 n = ap ? ap->getNodeNamePosition("cockpit") : glm::vec3(0.0f);
@@ -1851,7 +1877,7 @@ void drawHud(GameTacMap* radarSource) {
 	}
 	// Reticle: where the shots go (the ray's impact point), so it sits on whatever the mech would hit.
 	ImVec2 c(vp->Pos.x + W * 0.5f, vp->Pos.y + H * 0.5f);
-	if (g.aimValid) toScreen(g.aimPoint, c);
+	if (s_frame.aimValid) toScreen(s_frame.point, c);
 	if (mc2::gate::get<"MC2_DEV">() && userInput) {   // dev proof (F9 toggles): magenta cross = the raw pointer, yellow cross = screen centre (camera axis); reticle position is logged next to them
 		static bool s_on = false, s_prev = false;
 		const bool k = userInput->getKeyDown(KEY_F9);
@@ -1865,7 +1891,7 @@ void drawHud(GameTacMap* radarSource) {
 			cross(ctr, IM_COL32(255, 255, 0, 255));
 			static long s_n = 0;
 			if (++s_n % 20 == 0)
-				mc2::fmt::print_out("[PILOT v1] event=reticle_dbg view={} W={:.0f} H={:.0f} ret={:.1f},{:.1f} mouse={:.1f},{:.1f} axis={:.1f},{:.1f} aimValid={} aimM={:.1f}\n", static_cast<int>(g.view), W, H, c.x - vp->Pos.x, c.y - vp->Pos.y, m.x - vp->Pos.x, m.y - vp->Pos.y, ctr.x - vp->Pos.x, ctr.y - vp->Pos.y, g.aimValid ? 1 : 0, g.aimMeters);
+				mc2::fmt::print_out("[PILOT v1] event=reticle_dbg view={} W={:.0f} H={:.0f} ret={:.1f},{:.1f} mouse={:.1f},{:.1f} axis={:.1f},{:.1f} aimValid={} aimM={:.1f}\n", static_cast<int>(s_frame.view), W, H, c.x - vp->Pos.x, c.y - vp->Pos.y, m.x - vp->Pos.x, m.y - vp->Pos.y, ctr.x - vp->Pos.x, ctr.y - vp->Pos.y, s_frame.aimValid ? 1 : 0, s_frame.aimMeters);
 		}
 	}
 	if (mw4DisplayWanted()) {   // the MechWarrior 4 display replaces the standard panels whole (pilot_hud_mw4.cpp)
@@ -1898,7 +1924,7 @@ void drawHud(GameTacMap* radarSource) {
 		dl->PathStroke(IM_COL32(255, 190, 60, 240), 0, 3.0f * u);
 	}
 	if (g.tick - g.noLockTick < 20) text(ImVec2(c.x - 30.0f * u, c.y + r + arm + 20.0f * u), IM_COL32(255, 190, 60, 240), "NO LOCK");
-	if (!g.aimBears) {   // cannot bear: a slash across the ring and a label
+	if (!s_frame.aimBears) {   // cannot bear: a slash across the ring and a label
 		line2({c.x - r * 0.7f, c.y - r * 0.7f}, {c.x + r * 0.7f, c.y + r * 0.7f}, bad, 3.0f * u);
 		text(ImVec2(c.x - 44.0f * u, c.y + r + arm + 4.0f * u), bad, g.shutdown ? "SHUTDOWN" : "CANNOT BEAR");
 	}
@@ -1957,14 +1983,14 @@ void drawHud(GameTacMap* radarSource) {
 		const HudLayout L = makeHudLayout(Wv, Hv);
 		HudLayout Lp = L;
 		Lp.targetInfo.x += org.x; Lp.targetInfo.y += org.y;
-		GameObjectPtr shown = g.lockTarget ? g.lockTarget : g.aimTarget;
+		GameObjectPtr shown = g.lockTarget ? g.lockTarget : s_frame.aimTarget();
 		HudLayout Lo = L; Lo.ownDoll.x += org.x; Lo.ownDoll.y += org.y;
 		drawOwnPanel(dl, Lo, g.mech, fs, shadow);
 		HudLayout Lr = L; Lr.roster.x += org.x; Lr.roster.y += org.y;
 		drawRoster(dl, Lr, g.mech, fs, shadow);
 		HudLayout Lc = L; Lc.compass.x += org.x; Lc.compass.y += org.y;
 		drawCompass(dl, Lc, g.mech, torsoHeading(g.mech), g.lockTarget, fs, shadow);
-		drawTargetPanel(dl, Lp, shown, g.lockTarget ? g.lockMeters : g.aimMeters, g.lockTarget != nullptr, fs, shadow);
+		drawTargetPanel(dl, Lp, shown, g.lockTarget ? g.lockMeters : s_frame.aimMeters, g.lockTarget != nullptr, fs, shadow);
 		if (g.tick - g.orderMsgTick < 90 && g.orderMsgOrder != LanceOrder::None) {   // the lance order just given, confirmed for 3 s under the compass
 			char msg[96];
 			const char* what = g.orderMsgOrder == LanceOrder::Follow ? "FOLLOW ME" : g.orderMsgOrder == LanceOrder::Move ? "MOVE TO RETICLE" : g.orderMsgOrder == LanceOrder::Attack ? "ATTACK MY LOCK" : g.orderMsgOrder == LanceOrder::Free ? "FREE FIRE" : "HOLD POSITION";
@@ -1978,11 +2004,11 @@ void drawHud(GameTacMap* radarSource) {
 			dl->AddText(ImGui::GetFont(), mfs, p, g.orderMsgSent < 0 ? IM_COL32(255, 130, 100, 245) : IM_COL32(150, 255, 170, 245), msg);
 		}
 	}
-	if (g.aimTarget && g.aimTarget != g.lockTarget) bracketOf(g.aimTarget, IM_COL32(255, 200, 60, 240), "", g.aimMeters);
-	else if (g.aimTarget) {
-	} else if (g.aimValid) {
+	if (auto* contact = s_frame.aimTarget()) {
+		if (contact != g.lockTarget) bracketOf(contact, IM_COL32(255, 200, 60, 240), "", s_frame.aimMeters);
+	} else if (s_frame.aimValid) {
 		char buf[32];
-		std::snprintf(buf, sizeof(buf), "%.0f m", g.aimMeters);
+		std::snprintf(buf, sizeof(buf), "%.0f m", s_frame.aimMeters);
 		text(ImVec2(c.x + 50.0f * u, c.y + 27.0f * u), IM_COL32(150, 255, 170, 230), buf);   // below-right of the group pips (which end at c.x + 45u, c.y + 23u), clear of the ring and the NO LOCK / CANNOT BEAR labels
 	}
 	// Readouts, bottom-left: speed, throttle bar, heat bar, armour.
@@ -2023,7 +2049,7 @@ void drawHud(GameTacMap* radarSource) {
 		const bool jets = g.mech->canJump(), air = g.mech->inJump;
 		text(ImVec2(bx + 90.0f * u, by + 30.0f * u), !jets ? IM_COL32(120, 130, 120, 200) : air ? IM_COL32(240, 170, 50, 240) : IM_COL32(90, 240, 120, 240), !jets ? "JUMP  NO JETS" : air ? "JUMP  IN FLIGHT" : "JUMP  READY  (J)");
 	}
-	const char* vn = g.view == View::Cockpit ? "COCKPIT" : "CHASE";
+	const char* vn = s_frame.view == View::Cockpit ? "COCKPIT" : "CHASE";
 	text(ImVec2(bx, by + 30.0f * u), IM_COL32(150, 255, 170, 230), vn);
 	// Weapon list, right side: per weapon the group marks (1-4, C = chain), name, ammo, recycle bar, and whether it reaches the reticle point.
 	{
@@ -2048,7 +2074,7 @@ void drawHud(GameTacMap* radarSource) {
 			const bool dead = g.mech->inventory[w].disabled || !g.mech->inventory[w].health;
 			const bool lockReq = lockRequired(g.mech, w);
 			const MissileSel ms = lockReq ? pickMissile(g.mech, w) : MissileSel{};
-			const bool reach = lockReq ? ms.src != MissileAim::None && g.mech->weaponInRange(w, ms.meters, MapCellDiagonal) : g.aimValid && g.mech->weaponInRange(w, g.aimMeters, MapCellDiagonal);
+			const bool reach = lockReq ? ms.src != MissileAim::None && g.mech->weaponInRange(w, ms.meters, MapCellDiagonal) : s_frame.aimValid && g.mech->weaponInRange(w, s_frame.aimMeters, MapCellDiagonal);
 			const float rt = mc.getWeaponRecycleTime() > 0.0f ? mc.getWeaponRecycleTime() : 1.0f;
 			const float left = g.mech->inventory[w].readyTime - mc2::render_view::clock().scenarioTime;
 			const float ready = dead ? 0.0f : left <= 0.0f ? 1.0f : std::clamp(1.0f - left / rt, 0.0f, 1.0f);
