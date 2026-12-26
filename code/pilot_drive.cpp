@@ -1526,6 +1526,25 @@ static void updateFoliageFade(bool active, camera::Vec3 eyeM, camera::Vec3 targe
 	g_pilotHiddenTreeCount = n;
 }
 
+// Written on Main with the tick joined. RenderView only compares identities, never
+// follows a pointer back into the simulation or changes a mover's visibility flags.
+static std::vector<const GameObject*> s_obstructions;
+bool hidesObstruction(const GameObject* mover) {
+	return std::find(s_obstructions.begin(), s_obstructions.end(), mover) != s_obstructions.end();
+}
+
+static void collectObstructions(camera::Vec3 eye, const camera::Rig& view) {
+	if (!ObjectManager) return;
+	for (long i = 0, count = ObjectManager->getNumMovers(); i < count; ++i) {
+		MoverPtr o = ObjectManager->getMover(i);
+		if (!o || o == g.mech || !o->getExists() || !o->getAppearance()) continue;
+		const float r = std::max(o->getAppearance()->getRadius() / worldUnitsPerMeter, o->isMech() ? 6.0f : 3.0f);
+		const camera::Blocker body{metres(o->getPosition()), r * 0.85f + 0.5f, r * (o->isMech() ? 1.8f : 1.0f)};
+		if (camera::obscuresPilot(eye, view.slot, view.forward, body, !o->isEnemy(g.mech->getTeam())))
+			s_obstructions.push_back(o);
+	}
+}
+
 void updateCamera(GameCamera& cam) {
 	mc2::overlap::assertSimQuiescent("pilot::updateCamera");   // Main, logic phase (GameCamera::update): reads the possessed mech and the session
 	validateSessionPresentation();
@@ -1540,6 +1559,7 @@ void updateCamera(GameCamera& cam) {
 		else if (!want && s_widened) { Camera::MIN_PERSPECTIVE = s_stockMinPersp; s_widened = false; }
 	}
 	const bool tacticalView = !g.mech || g.view == View::Tactical;
+	s_obstructions.clear();
 	cam.setPilotEyePlaced(!tacticalView);
 	if (tacticalView) {
 		if (g.recenter) {   // back over the mech that was driven, with the tactical camera height, angle and zoom from before F8
@@ -1575,6 +1595,7 @@ void updateCamera(GameCamera& cam) {
 	cam.setPositionUnclamped(focus);
 	cam.overrideFocusZ(focus.z);
 	cam.setRotation(glm::vec3(pitch, view.yawDeg, camera::kFocusAheadM * wupm));
+	collectObstructions(metres(eye), view);
 	updateFoliageFade(true, metres(eye), g.view == View::Chase ? view.slot : metres(eye), wupm);
 	cam.freezeScriptedCameraForCapture();
 	mc2::fmt::print_out("[PILOTCAM v1] tick={} cam={:.3f} pitch={:.3f} eye={:.1f},{:.1f},{:.1f} arm={:.1f}{}{}\n",

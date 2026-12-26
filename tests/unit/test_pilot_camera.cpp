@@ -181,3 +181,16 @@ TEST_CASE("pilot arm closes immediately and opens gradually per tick") {
 	for (int i = 0; i < 4; ++i) { const float n = camera::easeArm(b, 40.0f); CHECK(n > b); CHECK(n <= 40.0f); b = n; }
 	CHECK(b < 25.0f);                                               // still opening: no snap back out
 }
+
+TEST_CASE("pilot fade covers a lance mate, a low vehicle and the near sight but leaves front enemies visible") {
+	const Vec3 eye{7,30,10}, slot{0,0,8}, dir{0,-1,0};
+	CHECK(camera::obscuresPilot(eye, slot, dir, {{4,15,0}, 5, 12}, true));
+	CHECK(camera::obscuresPilot({0,20,2}, {0,0,6}, dir, {{0,15,0}, 3, 4}, true));
+	CHECK(camera::obscuresPilot(eye, slot, dir, {{7,30,0}, 6, 12}, true));
+	CHECK(camera::obscuresPilot(eye, slot, dir, {{7,8,0}, 3, 12}, true));
+	CHECK_FALSE(camera::obscuresPilot(eye, slot, dir, {{20,15,0}, 4, 12}, true));
+	CHECK_FALSE(camera::obscuresPilot(eye, slot, dir, {{7,40,0}, 4, 12}, true));
+	CHECK_FALSE(camera::obscuresPilot(eye, slot, dir, {{7,-1,0}, 8, 12}, false));
+	CHECK_FALSE(camera::obscuresPilot(eye, slot, dir, {{7,-50,0}, 8, 12}, true));
+	CHECK(camera::obscuresPilot(eye, eye, dir, {{7,17,0}, 5, 14}, true));
+}
