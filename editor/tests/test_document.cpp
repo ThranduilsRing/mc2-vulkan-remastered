@@ -351,6 +351,22 @@ TEST_CASE("document/a save to another mission refuses a companion file it does n
     fs::remove_all(dir);
 }
 
+TEST_CASE("document/a save to the same mission by another spelling of its path keeps its companion file")
+{
+    namespace fs = std::filesystem;
+    auto doc = MissionDocument::decode(fixtureFit(), fixturePak(), "spell", {});
+    REQUIRE(doc);
+    const fs::path relative = "scratch/spelling/m";
+    fs::create_directories(relative.parent_path());
+    REQUIRE(doc->save(fs::absolute(relative), {}));
+    auto read = MissionDocument::read(fs::path(relative).concat(".fit"), fs::path(relative).concat(".pak"), {});
+    REQUIRE(read);
+    std::ofstream(fs::path(relative).concat("_ai.fit"), std::ios::binary) << "mine";
+    CHECK(read->save(fs::absolute(relative), {}));
+    CHECK(fs::file_size(fs::path(relative).concat("_ai.fit")) == 4);
+    fs::remove_all(relative.parent_path());
+}
+
 TEST_CASE("document/controller links move with the packet through undo and redo")
 {
     auto doc = MissionDocument::decode(fixtureFit(), fixturePak(), "links", {});

@@ -814,7 +814,10 @@ std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path
         if (ec) return reject("destination_query_failed");
     }
     if (createOnly && (hadFit || hadPak || hadSidecars[0] || hadSidecars[1])) return reject("Mission name already in use");
-    if (mission != mission_ && ((hadSidecars[0] && !brainSidecars_[0]) || (hadSidecars[1] && !brainSidecars_[1]))) return reject("Mission name already in use");
+    std::error_code same;
+    const bool ownPair = mission == mission_ || std::filesystem::equivalent(fit, std::filesystem::path(std::u8string(mission_.begin(), mission_.end())), same) ||
+        std::filesystem::absolute(fit).lexically_normal() == std::filesystem::absolute(std::filesystem::path(std::u8string(mission_.begin(), mission_.end()))).lexically_normal();
+    if (!ownPair && ((hadSidecars[0] && !brainSidecars_[0]) || (hadSidecars[1] && !brainSidecars_[1]))) return reject("Mission name already in use");
     if (!fit.parent_path().empty()) std::filesystem::create_directories(fit.parent_path(), ec);
     if (ec) return reject("staging_directory_failed");
     const auto recovery = recoveryState(fit);
