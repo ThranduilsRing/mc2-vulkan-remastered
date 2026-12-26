@@ -178,7 +178,7 @@ void crNavigable(float3 macroN, float3 dx, float3 dy, float weight, inout float3
 // palette (colormap taps around the face, pulled toward the biome rock tint), the scan's contrast kept as an albedo ratio.
 void crSkin(float3 macroN, float3 wpDx, float3 wpDy, inout float3 N, inout float3 baseColor) {
     float sw = cliffSkinWeight(macroN.z);
-    if (sw <= 0.01) { baseColor = float3(0.0, 0.0, 1.0); return; }   //DBGSW0
+    if (sw <= 0.01) return;
     float3 wp = v_worldPos;
     float4 W = cliffSkinAxisW(macroN.xy);
     float cm = cliffSkinCopyMix(wp);
@@ -212,7 +212,7 @@ void crSkin(float3 macroN, float3 wpDx, float3 wpDy, inout float3 N, inout float
     tone = lerp(lerp(float3(tl), tone, 0.6), rockTint * (tl / max(dot(rockTint, float3(0.299, 0.587, 0.114)), 0.05)), 0.5) * 0.9;
     ah = 0.5 + (ah - 0.5) * 2.2;   // the cooked ratio is soft: scan contrast restored
     float3 rock = tone * (max(ah, 0.05) * 2.0) * lerp(1.0, ao, 1.0);
-    baseColor = float3(sw, abs(macroN.z), 0.0);   //DBGSW
+    baseColor = lerp(baseColor, rock, sw);
     N = normalize(lerp(N, normalize(macroN + tilt * uT.normalCliffStrength * 3.0), sw));
 }
 void crApply(float3 macroN, float3 wpDx, float3 wpDy, float3 planeLod, float blocked, inout float3 N, inout float3 baseColor) {
