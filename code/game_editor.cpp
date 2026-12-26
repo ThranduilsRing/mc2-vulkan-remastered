@@ -152,10 +152,6 @@ bool save(const mc2::missions::Mission& target, bool createOnly = false) {
         status = "Save failed: name conflicts with another mission.";
         return false;
     }
-    if (document->needsMapRebuild()) {
-        status = "Save blocked: the path grid and tactical map are out of date. Undo the terrain or placement changes first.";
-        return false;
-    }
     for (const auto ext : missionExtensions) {
         const auto source = mc2::vfs::lookup(missionKey(target.name, ext));
         if (source && source->provider == mc2::vfs::Provider::Mod && source->mountName != target.modId) {
@@ -203,6 +199,7 @@ bool save(const mc2::missions::Mission& target, bool createOnly = false) {
     todEdited = false;
     sunEdits.clear();
     status = "Saved to " + pak.string();
+    if (document->needsMapRebuild()) status += ". The path grid and small map still show the old ground and placements.";
     return true;
 }
 // A Save here puts a loose copy over a shipped (pak or FST) mission of the campaign.
