@@ -137,10 +137,10 @@ static mc2::save::Bytes captureFixSection()
 	return mc2::save::encodeFixSection(std::move(fix));
 }
 
-// FitIniFile::create wrote the FITini header twice (open and create both ran afterOpen); the pinned save bytes keep both lines while the name keeps its case.
+// FitIniFile::create wrote the FITini header twice (open and create both ran afterOpen); open() writes one, the pinned save bytes keep the second, and the name keeps its case.
 static long createSaveFit( FitIniFile& file, const char* name )
 {
-	const long result = file.createWithCase( name );
+	const long result = file.open( name, CREATE, 50, true );
 	if ( result != NO_ERR )
 		return result;
 	static const char header[] = "FITini \r\n";
