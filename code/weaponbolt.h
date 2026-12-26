@@ -14,6 +14,7 @@
 //---------------------------------------------------------------------------
 // Include Files
 
+#include "pilot_shot.h"
 #include "combat_trace.h"
 #include "combat_retirement.h"
 #ifndef DWEAPONBOLT_H
@@ -351,8 +352,9 @@ class WeaponBolt : public GameObject
 		void setOwner (GameObjectPtr who);
 		void setTarget (GameObjectPtr who);
 		void setTargetPosition (glm::vec3 pos);
+		glm::vec3 impactPoint(GameObjectPtr target) const;
 
-		void connect (GameObjectPtr source, GameObjectPtr dest, WeaponShotInfo* shotInfo = nullptr, long sourceHS = 0, long targetHS = 0, bool expandSalvo = true)
+		void connect (GameObjectPtr source, GameObjectPtr dest, WeaponShotInfo* shotInfo = nullptr, long sourceHS = 0, long targetHS = 0, bool expandSalvo = true, const glm::vec3* sightPoint = nullptr)
 		{
 			salvoId = 0; salvoPlace = salvoSize = 0;
 			ownerWID = source->getWatchID();
@@ -388,6 +390,14 @@ class WeaponBolt : public GameObject
 					targetWID = 0;
 			}
 
+			// Preserve the damage recipient and the normal hotspot RNG draw. The ray
+			// supplies the endpoint, including for every successful round of a salvo.
+			if (sightPoint) {
+				targetHotSpot = mc2::pilot::kSightPoint;
+				setTargetPosition(*sightPoint);
+				if (static_cast<WeaponBoltTypePtr>(getObjectType())->areaEffectDmg > 0.0f)
+					setAimedTarget(dest->getWatchID());
+			}
 			if (expandSalvo) splitSalvo(source, dest, sourceHS, targetHS);
 
 			//Reset Node recycle time to either BASE or beam duration.
@@ -403,6 +413,7 @@ class WeaponBolt : public GameObject
 			salvoId = 0; salvoPlace = salvoSize = 0;
 			ownerWID = source->getWatchID();
 			targetWID = 0;
+			if (targetHotSpot == mc2::pilot::kSightPoint) targetHotSpot = 0;
 			aimedTargetWID = 0;		// Pool reuse must not retain an aimed target.
 			hotSpotNumber = sourceHS;
 			

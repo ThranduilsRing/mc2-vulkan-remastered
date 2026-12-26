@@ -488,7 +488,8 @@ void WeaponBolt::splitSalvo(GameObjectPtr source, GameObjectPtr dest, long sourc
 			glm::vec3 at = *targetPosition + glm::vec3(scatter.x, scatter.y, 0.0f);
 			at.z = TerrainRuntime::groundElevation(at);
 			extra[i]->connect(source, at, &weaponShot, sourceHS, false);
-		} else if (where == mc2::combat::SalvoDest::Target) extra[i]->connect(source, dest, &weaponShot, sourceHS, targetHS, false);
+		} else if (where == mc2::combat::SalvoDest::Target) extra[i]->connect(source, dest, &weaponShot, sourceHS, targetHS, false,
+			targetHotSpot == mc2::pilot::kSightPoint ? targetPosition.get() : nullptr);
 		else extra[i]->connect(source, *targetPosition, &weaponShot, sourceHS, false);
 		// connect() copies the shot through WeaponShotInfo::init, whose 0.25 quantisation truncates a 1/20 share to 0.
 		extra[i]->weaponShot.damage = weaponShot.damage;
@@ -725,7 +726,7 @@ void WeaponBolt::Load (WeaponBoltData *data, GameObjectWatchID savedAimedTarget)
 	targetWID = data->targetWID;
 	targetHotSpot = data->targetHotSpot;
 
-	if ((data->targetPosition.x == data->targetPosition.y) &&
+	if (targetHotSpot != mc2::pilot::kSightPoint && (data->targetPosition.x == data->targetPosition.y) &&
 		(data->targetPosition.x == data->targetPosition.z))
 		targetPosition = nullptr;
 	else

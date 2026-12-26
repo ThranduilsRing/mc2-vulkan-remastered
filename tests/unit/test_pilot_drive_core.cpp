@@ -2,6 +2,7 @@
 #include "pilot_drive_core.h"
 #include "pilot_journal.h"
 #include "pilot_camera.h"
+#include "pilot_shot.h"
 #include "pilot_targeting.h"
 #include "contact_visibility.h"
 #include "fx_fixture_aim.h"
@@ -964,4 +965,10 @@ TEST_CASE("pilot point-blank and overhead rays keep their contacts in front of t
 		const auto down = chaseRig({}, 0, -45, 0, 0, size);
 		CHECK(moverHit(down.eye, down.forward, {0,-6*size,2*size}, 3) > 0);
 	}
+}
+
+TEST_CASE("pilot vertical bolt travels to contact instead of arriving at zero horizontal distance") {
+	CHECK(remainingSquared(kSightPoint, 0,0,80) == 6400);
+	CHECK(remainingSquared(kSightPoint, 0,0,0) == 0);
+	for (int stock : {-1,0,1}) CHECK(remainingSquared(stock, 3,4,80) == 25);
 }
