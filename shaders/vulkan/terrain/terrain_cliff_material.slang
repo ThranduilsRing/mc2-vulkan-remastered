@@ -174,7 +174,48 @@ void crNavigable(float3 macroN, float3 dx, float3 dy, float weight, inout float3
     N = normalize(lerp(N, normalize(macroN + tilt * 0.4 * uT.normalSlopeStrength * reliefK), weight * 0.8));
 #endif
 }
+// CLIFF SKIN fragment (GroundRockLook bit 64): the cliff_side scan projected along the face (terrain_cliff_skin.slang); colour matched to the map's own
+// palette (colormap taps around the face, pulled toward the biome rock tint), the scan's contrast kept as an albedo ratio.
+void crSkin(float3 macroN, float3 wpDx, float3 wpDy, inout float3 N, inout float3 baseColor) {
+    float sw = cliffSkinWeight(macroN.z);
+    if (sw <= 0.01) return;
+    float3 wp = v_worldPos;
+    float4 W = cliffSkinAxisW(macroN.xy);
+    float cm = cliffSkinCopyMix(wp);
+    float3 ah = float3(0.0); float3 tilt = float3(0.0); float ao = 0.0, used = 0.0;
+    for (int k = 0; k < 4; ++k) {
+        if (W[k] < 0.02) continue;
+        float2 ax = cliffSkinAxis(k);
+        for (int c = 0; c < 2; ++c) {
+            float wc = c == 0 ? 1.0 - cm : cm;
+            if (wc < 0.02) continue;
+            float2 uv = cliffSkinUV(wp, ax, c), du = cliffSkinUVd(wpDx, ax, c), dv = cliffSkinUVd(wpDy, ax, c);
+            float4 a = u_concreteDetail.SampleGrad(float3(uv, 2.0), du, dv);
+            float4 b = u_concreteDetail.SampleGrad(float3(uv, 3.0), du, dv);
+            float2 t = b.xy * 2.0 - 1.0;
+            if (c == 1) t.x = -t.x;   // the mirrored copy runs u backwards
+            float wk = W[k] * wc;
+            ah += a.rgb * wk; tilt += float3(ax * t.x, t.y) * wk; ao += b.w * wk; used += wk;
+        }
+    }
+    float inv = 1.0 / max(used, 1e-4); ah *= inv; tilt *= inv; ao *= inv;
+    float3 tone = baseColor;
+    if (TS_colormapReady != 0) {
+        float2 c = float2((wp.x - uT.atlasTopLeftX) * uT.atlasOneOverWorldUnits, (uT.atlasTopLeftY - wp.y) * uT.atlasOneOverWorldUnits);
+        float o = 160.0 * uT.atlasOneOverWorldUnits;
+        tone = 0.25 * (u_colormap.SampleLevel(c + float2(o, o), 0.0).rgb + u_colormap.SampleLevel(c + float2(-o, o), 0.0).rgb
+                     + u_colormap.SampleLevel(c + float2(o, -o), 0.0).rgb + u_colormap.SampleLevel(c + float2(-o, -o), 0.0).rgb);
+        tone *= cliffDelightGain(dot(tone, float3(0.299, 0.587, 0.114)), cliffToneReferenceLuma());
+    }
+    float tl = dot(tone, float3(0.299, 0.587, 0.114));
+    float3 rockTint = float3(uT.tintRockR, uT.tintRockG, uT.tintRockB);
+    tone = lerp(lerp(float3(tl), tone, 0.6), rockTint * (tl / max(dot(rockTint, float3(0.299, 0.587, 0.114)), 0.05)), 0.3) * 0.85;
+    float3 rock = tone * (ah * 2.0) * lerp(1.0, ao, 0.8);
+    baseColor = lerp(baseColor, rock, sw);
+    N = normalize(lerp(N, normalize(macroN + tilt * uT.normalCliffStrength), sw));
+}
 void crApply(float3 macroN, float3 wpDx, float3 wpDy, float3 planeLod, float blocked, inout float3 N, inout float3 baseColor) {
+    if (cliffSkinOn()) { crSkin(macroN, wpDx, wpDy, N, baseColor); return; }
     // A stored cliff sheet (the erosion plane) is rock by its own mask, not by slope alone: flat ledges stay rock.
 #ifdef MC2_HAS_EROSION_PLANE
     const float sheet = eroPresence(v_worldPos.xy);

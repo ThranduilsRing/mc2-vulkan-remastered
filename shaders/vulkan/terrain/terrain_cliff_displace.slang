@@ -13,6 +13,7 @@
 #ifndef MC2_TERRAIN_CLIFF_DISPLACE_SLANG
 #define MC2_TERRAIN_CLIFF_DISPLACE_SLANG
 #include "terrain_cliff_math.slang"   // cliffRockWeight
+#include "terrain_cliff_skin.slang"   // cliff skin (GroundRockLook bit 64)
 
 #define CR_TS uT.normalCliffPeriod
 static const float CLIFF_DISPLACE_R = 3500.0;      // LOCKSTEP-MIRROR: kCliffDisplaceRadius (GameOS/gameos/vulkan_terrain_island_run.cpp)
@@ -134,6 +135,15 @@ float4 cliffDenseClip(TerrainPatchRec uP, int2 loRaw, out float3 worldPos, out f
         push = min(push, (d + 21.0) / max(length(n.xy), 0.001));
         pos += n * push;
         share = w * min(amp / 12.0, 1.0);   // 12 = MATV_CLIFF_POM_DEPTH
+    }
+    if (cliffSkinOn()) {   // CLIFF SKIN relief: 8 wu of the scan height along the macro normal, foot blend 20 wu; v_worldPos (the texture coordinates) stays put
+        float3 n = cliffDisplaceNormal(c, uv);
+        float sw = cliffSkinWeight(n.z) * cliffCornerW(uP, lf / ext) * cliffDisplaceDistFade(worldPos.xy) * smoothstep(0.0, 20.0, d);
+        if (sw > 0.0) {
+            float push = 8.0 * (cliffSkinHeight(worldPos, n.xy, 32.0 / float(D)) - 0.5) * sw;
+            if (push > 0.0) push = min(push, (d + 21.0) / max(length(n.xy), 0.001));
+            pos += n * push;
+        }
     }
     float4 cl = mul(transpose(uT.worldToClipGL), float4(pos, 1.0));
     cl.z += 2.0 * TERRAIN_DEPTH_FUDGE * cl.w;   // FUDGE=0 -> no-op (lockstep with the coarse path)
