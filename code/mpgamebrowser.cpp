@@ -700,7 +700,7 @@ const char* aGameListItem::getText( int which )
 	else if ( which == SORT_ORDER_PLAYERS  )
 		return numPlayers.getText();
 	else if ( which == SORT_ORDER_PING )
-		return numPlayers.getText();
+		return latency.getText();
 	else if ( which == SORT_ORDER_MAP )
 		return mapName.getText();
 
