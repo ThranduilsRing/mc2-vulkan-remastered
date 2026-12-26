@@ -773,6 +773,38 @@ long globalEnemyWeapons[4];
 
 float globalMissionValues[MAX_GLOBAL_MISSION_VALUES];
 
+// These native ABL slots live across solo missions. Keep that state separate
+// from every network mission, including a match that stops during loading.
+namespace {
+struct SoloScriptValues {
+    float values[MAX_GLOBAL_MISSION_VALUES];
+    Timer timers[SCENARIO_TIMER_8 - SCENARIO_TIMER_1 + 1];
+};
+std::optional<SoloScriptValues> soloScriptValues;
+}
+
+void restoreSoloScriptValues() {
+    if (!soloScriptValues) return;
+    std::ranges::copy(soloScriptValues->values, globalMissionValues);
+    if (timerManager)
+        for (int id = SCENARIO_TIMER_1; id <= SCENARIO_TIMER_8; ++id)
+            *timerManager->getTimer(id) = soloScriptValues->timers[id - SCENARIO_TIMER_1];
+    soloScriptValues.reset();
+}
+
+void beginMatchScriptValues() {
+    if (!timerManager) mc2::net::stop("MP scenario timer manager unavailable");
+    if (!soloScriptValues) {
+        auto& saved = soloScriptValues.emplace();
+        std::ranges::copy(globalMissionValues, saved.values);
+        for (int id = SCENARIO_TIMER_1; id <= SCENARIO_TIMER_8; ++id)
+            saved.timers[id - SCENARIO_TIMER_1] = *timerManager->getTimer(id);
+    }
+    std::ranges::fill(globalMissionValues, 0.0f);
+    for (int id = SCENARIO_TIMER_1; id <= SCENARIO_TIMER_8; ++id)
+        timerManager->getTimer(id)->init();
+}
+
 
 unsigned int MultiPlayTeamId = 0xffffffff;
 unsigned int MultiPlayCommanderId = 0xffffffff;
@@ -1266,6 +1298,7 @@ void Mission::destroy (bool initLogistics)
     script_reveal::beginMission();
     mc2::render_view::resetClock();
     mission_phase_mark("mission_destroy");   // the warm-up state and the spare host-memory reservation end with the mission
+    restoreSoloScriptValues();
     mc2::net::endMission();
     colour_grade::endMission();   // a Warm afternoon gain does not stay on the menus
     extern void gosRendererReleaseHudTextures(uint32_t);

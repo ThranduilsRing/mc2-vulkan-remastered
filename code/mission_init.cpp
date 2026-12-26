@@ -123,7 +123,10 @@ void Mission::initPrologue(MissionInitFrame& f) {
         mc2::net::beginMission(missionName, seed);
         // Logistics may already have loaded the local component table. The mission
         // must reload it from the verified match cache before any unit is spawned.
-        if (mc2::net::active()) MasterComponent::freeMasterList();
+        if (mc2::net::active()) {
+            beginMatchScriptValues();
+            MasterComponent::freeMasterList();
+        }
 	}
 
 	neverEndingStory = false;
