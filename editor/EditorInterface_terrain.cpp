@@ -199,9 +199,9 @@ int EditorInterface::SelectSlopes()
 			for ( int i = 0; i < land->realVerticesMapSide; ++i )
 			{
 				left = i > 0 ? i - 1 : 0;
-				right = i < land->realVerticesMapSide ? i + 1 : i;
+				right = i + 1 < land->realVerticesMapSide ? i + 1 : i;
 				top = j > 0 ? j - 1 : 0;
-				bottom = j < land->realVerticesMapSide ? j + 1 : j;
+				bottom = j + 1 < land->realVerticesMapSide ? j + 1 : j;
 
 				centerElv = land->getVertexHeight( j * land->realVerticesMapSide + i );
 				tmpElv = land->getVertexHeight( top * land->realVerticesMapSide + left ); 
