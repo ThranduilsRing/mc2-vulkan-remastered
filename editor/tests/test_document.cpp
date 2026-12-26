@@ -337,6 +337,20 @@ TEST_CASE("document/a save keeps a companion file it did not load")
     fs::remove_all(dir);
 }
 
+TEST_CASE("document/a save to another mission refuses a companion file it does not hold")
+{
+    namespace fs = std::filesystem;
+    auto doc = MissionDocument::decode(fixtureFit(), fixturePak(), "a", {});
+    REQUIRE(doc);
+    const auto dir = fs::temp_directory_path() / ("mc2-other-" +
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    REQUIRE(doc->save(dir / "a", {}));
+    std::ofstream(dir / "b_ai.fit", std::ios::binary) << "mine";
+    CHECK_FALSE(doc->save(dir / "b", {}));
+    CHECK(fs::file_size(dir / "b_ai.fit") == 4);
+    fs::remove_all(dir);
+}
+
 TEST_CASE("document/controller links move with the packet through undo and redo")
 {
     auto doc = MissionDocument::decode(fixtureFit(), fixturePak(), "links", {});

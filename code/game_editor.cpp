@@ -180,7 +180,7 @@ bool save(const mc2::missions::Mission& target, bool createOnly = false) {
     for (std::size_t i = 0; i < missionExtensions.size(); ++i) {
         const auto ext = missionExtensions[i];
         const auto winner = mc2::vfs::resolve(missionKey(target.name, ext));
-        if (!winner && i >= 2 && !document->brainSidecars()[i - 2]) continue;
+        if (i >= 2 && !document->brainSidecars()[i - 2]) continue;
         const auto path = savePath(target, ext);
         std::error_code ec;
         std::fprintf(stderr, "[MISSION_SAVE v1] path=%s winner=%s\n", path.string().c_str(),
@@ -1042,6 +1042,7 @@ void load() {
         const auto stem = saveMission.name + std::string(brainSuffixes[i]);
         const auto source = mc2::vfs::resolve(missionKey(stem, ".fit"));
         if (!source || mc2::vfs::resolve(missionKey(stem, ".pak"))) continue;
+        if (source->provider == mc2::vfs::Provider::Mod && source->mountName != saveMission.modId) continue;
         auto data = readCompanion(*source);
         if (!data) loaded = std::unexpected(LoadError{source->key, "Cannot read " + source->key, 0});
         else sidecars[i] = std::move(*data);
@@ -1156,6 +1157,7 @@ void tick() {
         for (const auto suffix : brainSuffixes) {
             std::error_code ec;
             std::filesystem::remove(std::filesystem::path(static_cast<const char*>(path)).concat(std::string(suffix) + ".fit"), ec);
+            if (ec) { status = "Preview failed: cannot remove the old preview file."; return; }
         }
         auto saved = working.save(std::filesystem::path(static_cast<const char*>(path)), {});
         if (!saved) { status = saved.error().reason; return; }
