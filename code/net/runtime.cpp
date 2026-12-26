@@ -5,6 +5,7 @@
 #ifndef MC2_NET_RUNTIME_TESTS
 #include "../../mclib/file.h"
 #include "../../mclib/inifile.h"
+#include "../../mclib/gosfx/effectlibrary.hpp"
 #include "../../GameOS/gameos/gos_render.h"
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"
@@ -102,6 +103,7 @@ bool matchDataMounted = false;
 std::vector<save::Bytes> lobbyPending;
 std::vector<vfs::Entry> lobbyEntries;
 SimFiles lobbyFiles;
+std::set<std::string> lobbyEffects;
 std::size_t lobbyReadIndex = 0, lobbyReadBytes = 0;
 bool lobbyReading = false;
 bool lobbyMeeting = false;   // internet play: the socket is bound by openForMeeting and nobody is connected to yet
@@ -220,9 +222,26 @@ std::string matchCacheBase() {
 bool testMountThrows = false, testReadThrows = false;
 const char* const testHookText = "test hook: simulated failure";
 #endif
-void readSimFile(const vfs::Entry& entry, SimFiles& files, std::size_t& total) {
+// A vehicle's destruction serial and splash damage depend on Find(), including
+// clones installed by the active mod. Compare the answers for the names the
+// shared appearance files reference, without transferring local effect files.
+save::Digest destructionEffectsHash(const std::set<std::string>& names) {
+    if (names.empty()) return {};
+    save::Archive manifest;
+#ifndef MC2_NET_RUNTIME_TESTS
+    auto* library = gosFX::EffectLibrary::Instance;
+    if (!library) fail("MP effect library unavailable");
+    for (const auto& name : names) {
+        save::Bytes key(name.begin(), name.end());
+        bool present = library->Find(name.c_str()) != nullptr;
+        manifest(key, present);
+    }
+#endif
+    return save::sha256(manifest.bytes());
+}
+void readSimFile(const vfs::Entry& entry, SimFiles& files, std::size_t& total, std::set<std::string>& effects) {
 #ifdef MC2_NET_RUNTIME_TESTS
-    (void)total;
+    (void)total; (void)effects;
     if (testReadThrows && !files.empty()) throw std::runtime_error(testHookText);
     files.emplace(entry.key, save::Bytes{});
 #else
@@ -243,6 +262,16 @@ void readSimFile(const vfs::Entry& entry, SimFiles& files, std::size_t& total) {
             hash.update({chunk.data(), count});
             offset += count;
         }
+        if (entry.key.starts_with("data/tgl/") && entry.key.ends_with(".ini") && size) {
+            // Use the same parser, block and field limit as GVAppearanceType::init.
+            FitIniFile ini;
+            const auto opened = size <= chunk.size()
+                ? ini.open(reinterpret_cast<const char*>(chunk.data()), static_cast<int>(size))
+                : ini.open(entry.key.c_str());
+            char name[60]{};
+            if (opened == 0 && ini.seekBlock("TGLDestructEffect") == 0 &&
+                ini.readIdString("FileName", name, 59) == 0 && name[0]) effects.emplace(name);
+        }
         const auto digest = hash.finish();
         total += digest.size();
         files.emplace(entry.key, save::Bytes(digest.begin(), digest.end()));
@@ -257,12 +286,14 @@ void readSimFile(const vfs::Entry& entry, SimFiles& files, std::size_t& total) {
     files.emplace(entry.key, std::move(bytes));
 #endif
 }
-SimFiles readSimFiles() {
+SimFiles readSimFiles(Identity& identity) {
     SimFiles files;
+    std::set<std::string> effects;
     std::size_t total = 0;
     std::vector<vfs::Entry> entries;
     try { entries = simEntries(); } catch (const std::runtime_error& error) { fail(error.what()); }
-    for (const auto& entry : entries) readSimFile(entry, files, total);
+    for (const auto& entry : entries) readSimFile(entry, files, total, effects);
+    identity.destructionEffects = destructionEffectsHash(effects);
     if (files.empty()) fail("simulation manifest is empty");
     return files;
 }
@@ -553,7 +584,7 @@ void endMission() {
 void closeLobby() {
     lobbyReading = false;
     lobbyMeeting = false;
-    lobbyEntries.clear(); lobbyFiles.clear();
+    lobbyEntries.clear(); lobbyFiles.clear(); lobbyEffects.clear();
     lobbyReadIndex = lobbyReadBytes = 0;
     clearMatchData();
     lobbyTransport.reset();
@@ -672,7 +703,7 @@ void readLobbyBatch(std::chrono::milliseconds budget) {
     const auto minimum = (std::min)(lobbyReadIndex + 8, lobbyEntries.size());
     while (lobbyReadIndex < lobbyEntries.size() &&
            (lobbyReadIndex < minimum || std::chrono::steady_clock::now() - began < budget))
-        readSimFile(lobbyEntries[lobbyReadIndex++], lobbyFiles, lobbyReadBytes);
+        readSimFile(lobbyEntries[lobbyReadIndex++], lobbyFiles, lobbyReadBytes, lobbyEffects);
 }
 bool lobbyDataReady(const Session& transport) {
 #ifdef MC2_NET_RUNTIME_TESTS
@@ -689,6 +720,7 @@ void pumpLobby() {
             readLobbyBatch(std::chrono::milliseconds(6));
             if (lobbyReadIndex == lobbyEntries.size()) {
                 lobbyIdentity.content = simDataHash(lobbyFiles);
+                lobbyIdentity.destructionEffects = destructionEffectsHash(lobbyEffects);
                 lobbyTransport = std::make_unique<Session>();
                 lobbyTransport->useProtocol(protocolNumber);
                 if (lobbyMeeting) lobbyTransport->openForMeeting(lobby.hosting, endpoint, lobbyIdentity, std::move(lobbyFiles), matchCacheBase());
@@ -841,7 +873,7 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
     identity.roster = rosterTargetCount; // both peers must top up the same roster (checkHello refuses a mismatch)
     SimFiles files;
     if (!fromLobby) {
-        files = readSimFiles();
+        files = readSimFiles(identity);
         identity.content = simDataHash(files);
     }
     for (const auto& component : identity.components)
@@ -852,6 +884,8 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
     for (const auto byte : identity.content) trace << std::hex << std::setw(2) << std::setfill('0') << static_cast<unsigned>(byte);
     trace << std::dec << " mission=" << mission << " seed=" << seed << '\n' << std::flush;
     if (fromLobby) {
+        // Leaving the menu can rebuild the effect library after the first hello.
+        identity.destructionEffects = destructionEffectsHash(lobbyEffects);
         identity.syncData = false; // Revalidate the installed match hash, not another transfer.
         applyMatchSettings(identity, session->peerIdentity());
         missionIdentity = identity;

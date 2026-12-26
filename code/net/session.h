@@ -89,6 +89,7 @@ struct Identity {
     bool cpuPhongRetire = true, realLos = true, aoeStyle = true;
     std::uint32_t cameraView = 2;
     float cameraFov = 0.0f; // zero selects the preset lens, for ABL only
+    save::Digest destructionEffects{}; // availability of the TGL destruction effects on this PC
     bool validCamera() const { return cameraView <= 2 && cameraFov >= 0 && cameraFov <= 90; }
     bool operator==(const Identity&) const = default;
 };

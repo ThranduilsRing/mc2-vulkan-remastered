@@ -412,6 +412,16 @@ TEST_CASE("net host terrain, sight and script profile survive the hello with or 
     }
 }
 
+TEST_CASE("net mismatched destruction effect availability stops even a data-sync hello") {
+    net::Identity host{{}, {}, "mc2_01", 7}, guest = host;
+    guest.destructionEffects[0] ^= 1;
+    for (bool sync : {false, true}) {
+        host.syncData = guest.syncData = sync;
+        CHECK(net::checkHello(net::hello(host), guest).find("vehicle destruction effects") != std::string::npos);
+        CHECK_FALSE(net::checkHello(net::hello(guest), host).empty());
+    }
+}
+
 TEST_CASE("net 963 the refusal reaches the guest although its first datagram is lost") {
     net::Session host;
     const net::Identity identity{{}, {}, "mc2_01", 7};
@@ -579,7 +589,7 @@ TEST_CASE("net session handshake accepts only identical protocol/executable/cont
     wrong.resize(8); wrong[4] = 13; // older layout: the header alone explains the refusal
     CHECK(net::checkHello(wrong, id) == olderHost);
     CHECK(packet[0] == 'M'); CHECK(packet[1] == '2');
-    CHECK(packet[packet.size() - 28] == 0x39); // seed precedes sync capability, match rules and component count
+    CHECK(packet[packet.size() - 60] == 0x39); // seed precedes sync capability, match rules, effect digest and component count
 }
 
 TEST_CASE("net session rejects changed heat profile content without data sync") {
