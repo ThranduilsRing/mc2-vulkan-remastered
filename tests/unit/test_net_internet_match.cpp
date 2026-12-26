@@ -177,6 +177,51 @@ TEST_CASE("internet match: a failed meeting leaves the host waiting for the next
     CHECK(r.match.phase() == InternetMatch::Phase::Connected);
     CHECK(r.service.closes == 1);
 }
+TEST_CASE("internet match: list errors show, Closed ends a waiting host, passing errors do not") {
+    Rig l;   // a list error with no match running
+    l.match.setListing(true, 13, l.now);
+    l.step();
+    l.service.events.push_back(error("too_many"));
+    l.step();
+    CHECK(l.match.phase() == InternetMatch::Phase::Idle);
+    CHECK(l.match.listError().find("Too many") != std::string::npos);
+    l.service.events.push_back(error("no_service"));   // not a failed match either
+    l.step();
+    CHECK(l.match.phase() == InternetMatch::Phase::Idle);
+    CHECK(l.match.listError().find("does not answer") != std::string::npos);
+    Rig c;   // the service ends the wait
+    c.hostToWaiting();
+    LobbyEvent closed; closed.kind = LobbyEvent::Kind::Closed;
+    c.service.events.push_back(closed);
+    c.step();
+    CHECK(c.match.phase() == InternetMatch::Phase::Failed);
+    CHECK(c.match.error().find("closed") != std::string::npos);
+    Rig p;   // a rate limit or a bad answer while waiting passes
+    p.hostToWaiting();
+    p.service.events.push_back(error("too_many"));
+    p.step();
+    p.service.events.push_back(error("bad_response"));
+    p.step();
+    CHECK(p.match.phase() == InternetMatch::Phase::Waiting);
+    CHECK_FALSE(p.match.notice().empty());
+}
+TEST_CASE("internet match: a reached meeting leaves the session's nat alone, also at cancel and abandon") {
+    Rig r;
+    r.hostToWaiting();
+    r.service.events.push_back(guests(g1, "203.0.113.9:4000"));
+    r.step(2);
+    r.nat.meeting.state = Meeting::State::Reached;
+    r.step();
+    REQUIRE(r.match.phase() == InternetMatch::Phase::Connected);
+    r.match.cancel();   // the lobby start closes the page's match
+    CHECK(r.nat.cancels == 0);
+    Rig a;   // a destructor at process end: abandon never calls nat, even before the meeting
+    a.hostToWaiting();
+    a.match.abandon();
+    CHECK(a.nat.cancels == 0);
+    CHECK(a.service.closes == 1);
+    CHECK(a.match.phase() == InternetMatch::Phase::Idle);
+}
 TEST_CASE("internet match: cancel at every step stops everything and nothing is sent afterwards") {
     for (int stop = 0; stop <= 8; ++stop) {
         Rig r;

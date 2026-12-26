@@ -84,13 +84,21 @@ void InternetMatch::startGuest(Setup setup, std::uint32_t nowMs) { begin(std::mo
 
 // Stops everything this match started. The close request of a host (also one still being registered) is the one thing sent
 // afterwards; cancel() of the client would drop it.
+// Once the meeting is reached the lobby's session owns the socket, its mapping and the end of both: nothing is done through nat_ then.
 void InternetMatch::release() {
     if (host_ && (registered_ || phase_ == Phase::Registering)) { if (!closed_) service_.closeHosted(); }
     else service_.cancel();
     closed_ = true;
-    if (natOn_) nat_.natCancel();
+    if (natOn_ && phase_ != Phase::Connected) nat_.natCancel();
     natOn_ = false;
     queue_.clear();
+}
+void InternetMatch::abandon() {
+    if (phase_ == Phase::Idle) return;
+    natOn_ = false;   // a destructor at process end: the session behind nat_ may be gone already
+    release();
+    phase_ = Phase::Idle;
+    status_.clear();
 }
 void InternetMatch::cancel() {
     if (phase_ == Phase::Idle) return;
@@ -156,18 +164,23 @@ void InternetMatch::onEvent(const LobbyEvent& event, std::uint32_t) {
     case Kind::Joined:
         if (phase_ == Phase::Joining) startMeeting(event.joined.guest, event.joined.address, event.joined.local);
         break;
-    case Kind::Closed: break;
+    case Kind::Closed:
+        // The service ended the wait of the host (the list is switched off): the code is dead, say so.
+        if (host_ && phase_ == Phase::Waiting) fail(internetErrorText("closed", {}));
+        else if (host_ && phase_ == Phase::Meeting) notice_ = internetErrorText("closed", {});
+        break;
     case Kind::Error: {
         const std::string text = internetErrorText(event.errorCode, event.errorText);
+        // The client retries too_many and bad_response by itself while the host waits.
         const bool transient = event.errorCode == "network" || event.errorCode == "timeout" || event.errorCode == "server" ||
-                               event.errorCode == "no_service";
-        if (event.errorCode == "no_service" || (phase_ == Phase::Registering || phase_ == Phase::Joining)) {
+                               event.errorCode == "no_service" || event.errorCode == "too_many" || event.errorCode == "bad_response";
+        if (phase_ == Phase::Idle) {
+            if (listWanted_) listError_ = text;
+        } else if (event.errorCode == "no_service" || (phase_ == Phase::Registering || phase_ == Phase::Joining)) {
             fail(text);
         } else if (phase_ == Phase::Waiting || phase_ == Phase::Meeting) {
             if (transient) notice_ = text;   // the game list is lost: the meeting itself needs only the other side
             else fail(text);
-        } else if (listWanted_ && phase_ != Phase::Connected) {
-            listError_ = text;
         }
         break;
     }
@@ -177,7 +190,7 @@ void InternetMatch::onEvent(const LobbyEvent& event, std::uint32_t) {
 void InternetMatch::step(std::uint32_t nowMs) {
     if (phase_ == Phase::Idle) {
         // A list answer may arrive while no match is on.
-        for (const auto& event : service_.poll()) if (listWanted_ && event.kind == LobbyEvent::Kind::Games) onEvent(event, nowMs);
+        for (const auto& event : service_.poll()) if (listWanted_ && (event.kind == LobbyEvent::Kind::Games || event.kind == LobbyEvent::Kind::Error)) onEvent(event, nowMs);
         if (listWanted_ && (listNow_ || nowMs - listAt_ >= listEveryMs)) {
             listNow_ = false; listAt_ = nowMs;
             service_.list(listProto_);

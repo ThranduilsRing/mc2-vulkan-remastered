@@ -178,8 +178,9 @@ public:
     // Sends the small packets to at most 8 "ip:port" addresses (given order, local ones first) for at most 10 seconds.
     void meet(std::uint64_t number, std::vector<std::string> partnerAddresses);
     MeetingReport meetingReport() const;
-    // Stops the packets, the STUN questions and the router mapping; the session stays open.
-    void natCancel();
+    // Stops the packets, the STUN questions and the router mapping; the session stays open. keepMapping: the match starts, the
+    // mapping stays until the session ends (a router may drop the live flow together with its rule).
+    void natCancel(bool keepMapping = false);
     // Test only, before open(): this copy of the game says it has another protocol number.
     void useProtocol(std::uint32_t version);
     // Why the two games could not play together, in the player's words. On a host: the last refused visitor, until one is accepted.

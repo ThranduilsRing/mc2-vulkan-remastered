@@ -42,6 +42,7 @@ void pumpLobby();
 void lobbyReady(bool value);
 void lobbyStart();
 std::string takeLobbyStart();
+void onLobbyStart(void (*hook)());   // called when takeLobbyStart returns a mission: the page closes what it started
 bool active();
 MissionOrigin missionOrigin();   // the enum is in match_end.h
 bool& lobbyVisible();

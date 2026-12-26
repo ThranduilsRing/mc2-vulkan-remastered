@@ -885,12 +885,12 @@ Session::MeetingReport Session::meetingReport() const {
     }
     return report;
 }
-void Session::natCancel() {
+void Session::natCancel(bool keepMapping) {
     std::lock_guard lock(impl_->mutex);
     impl_->nat.cancel();
     impl_->wantConnect = false;
     impl_->resolving.reset();
-    impl_->mapper.stop(0);
+    if (!keepMapping) impl_->mapper.stop(0);
 }
 void Session::Impl::service(std::unique_lock<std::mutex>& lock) {
     auto& s = *this;

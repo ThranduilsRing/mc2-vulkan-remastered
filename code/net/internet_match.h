@@ -66,6 +66,8 @@ public:
     void startGuest(Setup setup, std::uint32_t nowMs);
     // Closes the game at the service and stops the meeting; nothing is sent afterwards. Safe at every step and twice.
     void cancel();
+    // As cancel() but touches nothing through the nat interface: for a destructor that may run after the session is gone.
+    void abandon();
     // The list: on while the page is open; refreshes by itself every listEveryMs, and at once with refreshList().
     void setListing(bool on, std::uint32_t proto, std::uint32_t nowMs);
     void refreshList();

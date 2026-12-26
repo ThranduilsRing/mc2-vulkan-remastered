@@ -288,7 +288,7 @@ struct InternetPage {
     std::string handoff;             // the code last written to MC2_MP_CODE_FILE
     ~InternetPage() {
         if (!match) return;
-        match->cancel();
+        match->abandon();   // nothing through the session: it is destroyed before this page
         // The close request of a host goes out on the service's own thread; give it a moment, it is not worth a hang.
         const auto limit = std::chrono::steady_clock::now() + std::chrono::milliseconds(1500);
         while (service && service->busy() && std::chrono::steady_clock::now() < limit) std::this_thread::sleep_for(std::chrono::milliseconds(20));
@@ -353,6 +353,7 @@ void drawInternetPart(int selectedMission, float scale) {
         page.consented = true;
         page.service = mc2::net::makeLobbyService();
         page.match.emplace(*page.service, mc2::net::internetNat());
+        mc2::net::onLobbyStart(&internetClose);
     };
     if (!page.consented && internetProofNames()) consent();   // a scripted proof run has no one to click Continue
     if (!page.consented) {

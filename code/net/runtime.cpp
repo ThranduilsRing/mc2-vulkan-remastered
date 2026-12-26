@@ -118,6 +118,7 @@ Identity missionIdentity, lobbyIdentity;
 bool missionHandshakePending = false, fromLobby = false;
 MissionOrigin origin = MissionOrigin::None;
 bool missionRunning = false, coopOpen = false;
+void (*lobbyStartHook)() = nullptr;
 bool matchDataMounted = false;
 std::vector<save::Bytes> lobbyPending;
 std::vector<vfs::Entry> lobbyEntries;
@@ -532,6 +533,7 @@ void redirectLogs() {
 bool active() { return enabled; }
 MissionOrigin missionOrigin() { return origin; }
 bool& lobbyVisible() { return coopOpen; }
+void onLobbyStart(void (*hook)()) { lobbyStartHook = hook; }
 void endMission() {
     restoreSettings();
     // takeLobbyStart precedes destruction of the empty front-end Mission object.
@@ -785,7 +787,7 @@ void lobbyStart() {
 }
 std::string takeLobbyStart() {
     if (!lobby.started || !lobbyTransport || !lobby.error.empty()) return {};
-    if (lobbyMeeting) lobbyTransport->natCancel();   // the match has started: no more STUN, router mapping or meeting packets
+    if (lobbyMeeting) lobbyTransport->natCancel(true);   // the match has started: no more STUN or meeting packets; the router mapping stays until the session ends
     session = std::move(lobbyTransport);
     session->missionLoading(true);
     hosting = lobby.hosting;
@@ -794,6 +796,7 @@ std::string takeLobbyStart() {
     coopOpen = false;
     auto mission = std::move(lobby.mission);
     lobby = {};
+    if (lobbyStartHook) lobbyStartHook();
     return mission;
 }
 int exitStatus() { return status; }
