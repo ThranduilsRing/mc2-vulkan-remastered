@@ -325,10 +325,11 @@ void TerrainQuad::drawLegacyBottomRight(QuadDrawFrame& f) {
 		DWORD lightRGB0 = vertices[0]->lightRGB; 
 		DWORD lightRGB1 = vertices[1]->lightRGB; 
 		DWORD lightRGB2 = vertices[2]->lightRGB; 
-		bool isCement = Terrain::terrainTextures->isCement(vertices[0]->pVertex->textureData & 0x0000ffff);
+		const DWORD lowTextureWord = vertices[0]->pVertex->textureData & 0x0000ffff;
+		const bool isCement = Terrain::terrainTextures->isCement(lowTextureWord);
 		bool isAlpha = Terrain::terrainTextures->isAlpha(vertices[0]->pVertex->textureData & 0x0000ffff);
 
-		if (Terrain::terrainTextures2 && (!isCement || isAlpha))
+		if (Terrain::terrainTextures2 != nullptr && (!isCement || isAlpha))
 			lightRGB0 = lightRGB1 = lightRGB2 = 0xffffffff;
 
 		lightRGB0 = vertices[0]->pVertex->selected ? SELECTION_COLOR : lightRGB0;
@@ -416,7 +417,6 @@ void TerrainQuad::drawLegacyBottomRight(QuadDrawFrame& f) {
 		if (pzTri1)
 		{
 			{
-				// sebi: beware this will be drawn with alpha blending, so need to make sure that alpha is not zero, because this is a base terrain layer!
 				if(terrainHandle!=0) {
 					mc2::renderSubmissions().addVertices(terrainHandle,gVertex,MC2_ISTERRAIN | MC2_DRAWSOLID);
 					// PatchStream append moved to appendQuad after both pz gates.
@@ -686,9 +686,10 @@ void TerrainQuad::drawLegacyBottomLeft(QuadDrawFrame& f) {
 		DWORD lightRGB0 = vertices[0]->lightRGB;
 		DWORD lightRGB1 = vertices[1]->lightRGB;
 		DWORD lightRGB3 = vertices[3]->lightRGB;
-		bool isCement = Terrain::terrainTextures->isCement(vertices[0]->pVertex->textureData & 0x0000ffff);
+		const DWORD lowTextureWord = vertices[0]->pVertex->textureData & 0x0000ffff;
+		const bool isCement = Terrain::terrainTextures->isCement(lowTextureWord);
 		bool isAlpha = Terrain::terrainTextures->isAlpha(vertices[0]->pVertex->textureData & 0x0000ffff);
-		if (Terrain::terrainTextures2 && (!isCement || isAlpha))
+		if (Terrain::terrainTextures2 != nullptr && (!isCement || isAlpha))
 			lightRGB0 = lightRGB1 = lightRGB3 = 0xffffffff;
 
 		lightRGB0 = vertices[0]->pVertex->selected ? SELECTION_COLOR : lightRGB0;

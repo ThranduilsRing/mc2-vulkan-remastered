@@ -213,7 +213,7 @@ void TreeAppearance::setObjStatus (long oStatus)
 		
 				if (textureOrKtxSidecarExists(textureName))
 				{
-					if (S_strnicmp(txmName,"a_",2) == 0)
+					if (!S_strnicmp(txmName, "a_", 2))
 					{
 						DWORD gosTextureHandle = mc2::textures::load(textureName,gos_Texture_Alpha,gosHint_DisableMipmap | gosHint_DontShrink);
 						gosASSERT(gosTextureHandle != 0xffffffff);

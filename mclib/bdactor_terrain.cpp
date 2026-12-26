@@ -333,17 +333,17 @@ long BldgAppearance::markMoveMap (bool passable, long* lineOfSightRect, bool use
 		return 0;
 	}
 
-	int numCoords = 0;
+	long numCoords = 0;
 	if (cellList) {
 		gosASSERT(!useHeight);
 		// Store the max number of coords allowed in the first cell. Can overwrite it now...
-		int maxCoords = cellList[0];
-		for (int i = 0; i < tempBldgShape->GetNumShapes(); i++) 
+		long maxCoords = cellList[0];
+		for (int i = 0; i < tempBldgShape->GetNumShapes(); ++i)
 		{
 			//Check if the artists meant for this piece to NOT block passability!!
-			if (S_strnicmp(tempBldgShape->GetNodeId(i),"_PAB",4) != 0)
+			if (S_strnicmp(tempBldgShape->GetNodeId(i), "_PAB", 4))
 			{
-				for (int j=0;j<tempBldgShape->GetNumVerticesInShape(i);j++) 
+				for (int j = 0; j < tempBldgShape->GetNumVerticesInShape(i); ++j)
 				{
 					glm::vec3 vertexPos, worldPos;
 					worldPos = tempBldgShape->GetShapeVertexInWorld(i,j,0.0f);
@@ -372,12 +372,12 @@ long BldgAppearance::markMoveMap (bool passable, long* lineOfSightRect, bool use
 	}
 	else 
 	{
-		for (int i=0;i<tempBldgShape->GetNumShapes();i++)
+		for (int i = 0; i < tempBldgShape->GetNumShapes(); ++i)
 		{
 			//Check if the artists meant for this piece to NOT block passability!!
-			if (S_strnicmp(tempBldgShape->GetNodeId(i),"_PAB",4) != 0)
+			if (S_strnicmp(tempBldgShape->GetNodeId(i), "_PAB", 4))
 			{
-				for (int j=0;j<tempBldgShape->GetNumVerticesInShape(i);j++)
+				for (int j = 0; j < tempBldgShape->GetNumVerticesInShape(i); ++j)
 				{
 					glm::vec3 vertexPos, worldPos;
 					worldPos = tempBldgShape->GetShapeVertexInWorld(i,j,0.0f);
@@ -444,10 +444,10 @@ void BldgAppearance::markLOS (bool clearIt)
 		//Check if the artists meant for this piece to NOT block LOS!!
 		// Probably should check for light cones,too!
 		
-		if ((S_strnicmp(tempBldgShape->GetNodeId(i),"LOS_",4) != 0) &&
-			(S_strnicmp(tempBldgShape->GetNodeId(i),"SpotLight_",10) != 0))
+		if (S_strnicmp(tempBldgShape->GetNodeId(i), "LOS_", 4) &&
+			S_strnicmp(tempBldgShape->GetNodeId(i), "SpotLight_", 10))
 		{
-			for (int j=0;j<tempBldgShape->GetNumVerticesInShape(i);j++)
+			for (int j = 0; j < tempBldgShape->GetNumVerticesInShape(i); ++j)
 			{
 				glm::vec3 vertexPos, worldPos;
 				vertexPos = tempBldgShape->GetShapeVertexInEditor(i,j,-rotation);
@@ -503,10 +503,10 @@ void BldgAppearance::calcAdjCell (long& row, long& col)
 			appearType->setAnimation(bldgShape,unitAnim().bdAnimationState);
 	}
 
-	int numVert = 0;
+	long numVert = 0;
 	for (int i=0;i<bldgShape->GetNumShapes();i++)
 	{
-		for (int j=0;j<bldgShape->GetNumVerticesInShape(i);j++)
+		for (int j = 0; j < bldgShape->GetNumVerticesInShape(i); ++j)
 		{
 			glm::vec3 vertexPos, worldPos;
 			vertexPos = bldgShape->GetShapeVertexInWorld(i,j,-rotation);

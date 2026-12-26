@@ -35,7 +35,7 @@
 #endif
 
 #include "platform_str.h"
-#include <stddef.h> // linux offsetof()
+#include <stddef.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <cstdlib>

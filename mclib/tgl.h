@@ -57,7 +57,6 @@ struct _TG_TypeVertex
 using TG_TypeVertexPtr = TG_TypeVertex*;
 
 //-------------------------------------------------------------------------------
-// TG_HWTypeVertex
 //This Structure stores information for each vertex of the shape which DOES NOT CHANGE by instance
 struct _TG_HWTypeVertex
 {
@@ -300,7 +299,7 @@ struct TG_HWLightsData : GpuObjectLights {
 	TG_HWLightsData()
     {
 		memset(static_cast<GpuObjectLights*>(this), 0, sizeof(GpuObjectLights));
-        pad[0] = pad[1] = pad[2] = 13;
+		for (int i = 0; i < 3; ++i) pad[i] = 13;
     }
 };
 
@@ -432,7 +431,7 @@ struct _TG_ShapeRec
 	glm::mat4		localShapeToWorld;		//Matrix to transform this TG_Shape.
 	glm::mat4		shapeToWorld;			//Matrix to transform this TG_Shape.
 	glm::mat4		worldToShape;			//Inverse of above Matrix.
-	int32_t                     calcedThisFrame;		//Turn number this matrix is current for.
+	int32_t					calcedThisFrame;
 	bool						processMe;				//Flag indicating if I should transform/draw this.  Used for arms off.
 	TG_AnimationPtr				currentAnimation;		//Animation data being applied to this shape.  OK if NULL
 	_TG_ShapeRec				*parentNode;			//Parent Node.  OK if NULL but only for ROOT node!
@@ -924,11 +923,11 @@ class TG_Shape
 			isWindow = isSpotlight = false;
 			isLightBillboard = false;
 
-            // sebi: init to not contain garbage
-            fogRGB = 0xFFFFFFFF;
+
+			fogRGB = 0xffffffff;
             instanceTextures_ = nullptr;
             myType = nullptr;
-            lastTurnTransformed = 0;
+			lastTurnTransformed = 0;
             //
 			
 		}

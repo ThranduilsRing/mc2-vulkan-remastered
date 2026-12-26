@@ -38,14 +38,13 @@ long TG_TypeShape::ParseASEFile (BYTE *aseBuffer, mc2::czstring fileName)
 	if (strlen(nodeString) >= TG_NODE_ID)
 	{
 		if (!silentMode)
-			PAUSE(("WARNING: Node ID %s in Shape %s is greater then %d characters!!",nodeString,fileName, TG_NODE_ID-1));
+			PAUSE(("WARNING: Node name \"%s\" exceeds the %d byte limit in Shape %s!", nodeString, TG_NODE_ID - 1, fileName));
 	}
 #endif
 
-	//sebi: ORIG BUG FIX srtrncpy will not add 0 at the end of source string bigger then destination one
-	//strncpy(nodeId,nodeString, 24);
-	strncpy(nodeId,nodeString, TG_NODE_ID-1);
-	nodeId[TG_NODE_ID - 1] = '\0';
+	const size_t idCapacity = sizeof(nodeId);
+	strncpy(nodeId, nodeString, idCapacity - 1);
+	nodeId[idCapacity - 1] = '\0';
 	
 	char* parentName = strstr(nodeName,ASE_NODE_PARENT);
 
@@ -57,7 +56,7 @@ long TG_TypeShape::ParseASEFile (BYTE *aseBuffer, mc2::czstring fileName)
 		parentName += strlen(ASE_NODE_PARENT)+1;
 		GetNameData(parentName,nodeString);
 		
-		strncpy(parentId,nodeString, TG_NODE_ID-1);
+		strncpy(parentId, nodeString, idCapacity - 1);
 		parentId[TG_NODE_ID - 1] = '\0';
 	}
 	else
@@ -93,8 +92,6 @@ long TG_TypeShape::ParseASEFile (BYTE *aseBuffer, mc2::czstring fileName)
 	if (!vertexCount)
 		return refuse(ASE_NUM_VERTEX);
 
-	//sebi: ORIG BUG FIX
-	//vertexCount += strlen(ASE_NUM_FACE)+1;
 	numTypeVertices = atol(vertexCount + strlen(ASE_NUM_VERTEX));
 	if (numTypeVertices == 0)			//NO Data for this node.  WARN and then do NOT allocate anything!
 	{
@@ -532,7 +529,7 @@ long TG_TypeShape::ParseASEFile (BYTE *aseBuffer, mc2::czstring fileName)
 		mc2::fmt::to_buf(vertexID, "{}", mc2::fmt::safe(ASE_VERTEX_NORMAL_ID));
 		char *vertexData = strstr(faceData,vertexID);
 		GetNumberData(vertexData,numberData);
-		int vertexNum = atol(numberData);
+		int vertexNum = static_cast<int>(atol(numberData));
 		vertexNormalCount[vertexNum]++;
 
 		vertexData += strlen(vertexID)+strlen(numberData)+1;

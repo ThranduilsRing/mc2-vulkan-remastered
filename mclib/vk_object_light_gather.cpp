@@ -107,7 +107,7 @@ void GatherLightsParameters(const TG_LightContext& ctx, TG_HWLightsData* lights)
 	static bool s_lightDumpDone = false;
 	const bool doLightTrace = (!s_lightDumpDone && false);
 
-	uint32_t num_lights = 0;
+	unsigned num_lights = 0;
 	// LIGHT-CLAMP-RAISE-STAGE1-1: runtime population now reaches the full GPU ABI
 	// cap (MAX_HW_LIGHTS_IN_WORLD = 32). Stage 0 widened the struct/stride to 32;
 	// this slice "allows putting 32 in the box". Safe because every shader per-light
@@ -150,7 +150,7 @@ void GatherLightsParameters(const TG_LightContext& ctx, TG_HWLightsData* lights)
 			const DWORD type = listOfLights[iLight]->lightType;
 
 			glm::mat4 light2world;
-			if (TG_LIGHT_AMBIENT != type)
+			if (type != TG_LIGHT_AMBIENT)
 				light2world = listOfLights[iLight]->lightToWorld;
 			else
 				light2world = glm::mat4(1.0f);
@@ -203,18 +203,20 @@ void GatherLightsParameters(const TG_LightContext& ctx, TG_HWLightsData* lights)
 
 			glm::vec3 uVec;
 			uVec = mc2::math::localForwardInWorld(light2world);
-			lights->lightDir[num_lights][0] = uVec.x;
-			lights->lightDir[num_lights][1] = uVec.y;
-			lights->lightDir[num_lights][2] = uVec.z;
+			auto& dir = lights->lightDir[num_lights];
+			dir[0] = uVec.x;
+			dir[1] = uVec.y;
+			dir[2] = uVec.z;
 
 			lights->lightDir[num_lights][3] = static_cast<float>(type);
 
-			DWORD startLight = listOfLights[iLight]->GetaRGB();
+			const DWORD packedColor = listOfLights[iLight]->GetaRGB();
 
-			lights->lightColor[num_lights][0] = ((startLight >> 16) & 0x000000ff) / 255.0f;
-			lights->lightColor[num_lights][1] = ((startLight >> 8) & 0x000000ff) / 255.0f;
-			lights->lightColor[num_lights][2] = ((startLight) & 0x000000ff) / 255.0f;
-			lights->lightColor[num_lights][3] = 1.0f;
+			auto& color = lights->lightColor[num_lights];
+			color[0] = ((packedColor >> 16) & 0x000000ffu) / 255.0f;
+			color[1] = ((packedColor >> 8) & 0x000000ffu) / 255.0f;
+			color[2] = (packedColor & 0x000000ffu) / 255.0f;
+			color[3] = 1.0f;
 
 			// Slice 2 (object-offload) — Stage 2.C: per-light falloff fields.
 			// GLSL `GetFalloff` reads .x=closeDistance, .y=farDistance,

@@ -13,13 +13,12 @@
 //-------------------------------------------------------------------------------
 void _TG_Animation::SaveBinaryCopy (File *binFile)
 {
-	if (S_stricmp(nodeId,"NONE") != 0)
+	if (S_stricmp(nodeId, "NONE"))
 	{
-        // sebi: nodeId is not generally TG_NODE_ID bytes long
-        char buf[TG_NODE_ID] = {0};
-        strncpy(buf, nodeId, TG_NODE_ID);
+		char buf[TG_NODE_ID] = {};
+		strncpy(buf, nodeId, sizeof(buf));
 		binFile->write(reinterpret_cast<MemoryPtr>(buf),TG_NODE_ID);
-		binFile->writeInt(-1);			//ShapeIds ALWAYS start with -1.  We will scan on frame 1 please!
+		binFile->writeInt(-1);
 		binFile->writeInt(numFrames);
 		binFile->writeFloat(frameRate);
 		binFile->writeFloat(tickRate);
@@ -51,8 +50,8 @@ bool _TG_Animation::LoadBinaryCopy (File *binFile)
 	frameRate = binFile->readFloat();
 	tickRate = binFile->readFloat();
 	
-	int quatRAM = binFile->readInt();
-	int posRAM = binFile->readInt();		
+	const auto quatRAM = binFile->readInt();
+	const auto posRAM = binFile->readInt();
 
 	// Frame counts and track sizes are file content: a track must be exactly numFrames records, and no animation has this many frames.
 	constexpr DWORD kMaxFrames = 100000;
@@ -99,7 +98,7 @@ long TG_AnimateShape::LoadBinaryCopy (mc2::czstring fileName)
 	if (result != NO_ERR)
 		return -1;
 		
-	int animFileVersion = binFile.readInt();
+	const auto animFileVersion = binFile.readInt();
 	if (animFileVersion == CURRENT_ANIM_VERSION)
 	{
 		count = binFile.readInt();
@@ -147,7 +146,7 @@ void TG_AnimateShape::SaveBinaryCopy (mc2::czstring fileName)
 	int namedTracks = 0;	//A node without animation data has a track named NONE.
 	for (long i=0;i<count;i++)
 	{
-		if (S_stricmp(listOfAnimation[i].nodeId,"NONE") != 0)
+			if (S_stricmp(listOfAnimation[i].nodeId, "NONE"))
 			namedTracks++;
 	}
 
@@ -216,7 +215,7 @@ long TG_AnimateShape::LoadTGMultiShapeAnimationFromASE (mc2::czstring fileName, 
 			}
 			else
 			{
-				int versionId = binFile.readInt();
+				const auto versionId = binFile.readInt();
 				if (versionId != CURRENT_ANIM_VERSION)
 					makeBinary = true;
 			}
