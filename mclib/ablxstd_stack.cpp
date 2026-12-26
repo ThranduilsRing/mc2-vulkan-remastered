@@ -174,6 +174,11 @@ long ABLi_popAnything (ABLStackItem* value) {
 	TypePtr paramTypePtr = execExpression();
 
 	long type = -1;
+	value->type = type;
+	if (!paramTypePtr) {
+		runtimeError(ABL_ERR_RUNTIME_INVALID_FUNCTION_ARGUMENT);
+		return(type);
+	}
 	if (paramTypePtr == IntegerTypePtr) {
 		value->type = type = std::to_underlying(ABLStackItemType::ABL_STACKITEM_INTEGER);
 		value->data.integer = g_ablExec->tos->integer;
@@ -208,6 +213,8 @@ long ABLi_popAnything (ABLStackItem* value) {
 			value->data.booleanPtr = reinterpret_cast<bool*>(g_ablExec->tos->address);
 		}
 	}
+	if (type == -1)
+		runtimeError(ABL_ERR_RUNTIME_INVALID_FUNCTION_ARGUMENT);
 	pop();
 	return(type);
 }
