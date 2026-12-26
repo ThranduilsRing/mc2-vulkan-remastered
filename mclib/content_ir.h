@@ -12,7 +12,11 @@
 #include <vector>
 
 namespace mc2::content {
-inline constexpr uint32_t cookerVersion = 5;  // 5: fastHash replaces byte-wise FNV in keys and digests
+// 5: fastHash replaces byte-wise FNV in keys and digests.
+// 6: padded ASE vertex numbers read from the token end (0.2.0 skipped token length + 1 and read the wrong coordinate).
+// First start after upgrade: each cached model misses once and is re-cooked from its source on first load (one lazy cook
+// per model; shipped precook packs are rebuilt with the release and version-mismatched packs are rejected whole).
+inline constexpr uint32_t cookerVersion = 6;
 struct Material {
     std::string textureName;
     bool alpha = false;
