@@ -12,7 +12,7 @@ namespace mc2::screen_settle {
 struct ScreenCell { const char* name; int x; int y; int page = 0; };
 inline constexpr int kPromotionCell = -4;
 // Options pages share one grid cell; the page tells them apart (0 = the main Graphics rows, also every other screen).
-inline constexpr int kPageAdvanced = 1, kPageControls = 2, kPageAccessibility = 3;
+inline constexpr int kPageAdvanced = 1, kPageControls = 2, kPageAccessibility = 3, kPageTab1 = 4;   // kPageTab1 + 0..2 = the main page on its QUALITY, EFFECTS, PERFORMANCE tab
 inline int g_optionsPage = 0;   // written by OptionsGraphics each frame, read by MainMenu::render for the Options cell
 inline constexpr ScreenCell kScreens[] = {
     {"mainmenu", -1, -1},
@@ -23,6 +23,9 @@ inline constexpr ScreenCell kScreens[] = {
     {"options_advanced", -6, -6, kPageAdvanced},   // Options > Graphics opened on its ADVANCED page
     {"options_controls", -6, -6, kPageControls},   // Options > Graphics opened on its CONTROLS page
     {"options_accessibility", -6, -6, kPageAccessibility},   // ... and on its ACCESSIBILITY page (ACCESS-07)
+    {"options_tab1", -6, -6, kPageTab1},       // ... and the main page on its QUALITY tab (DISPLAY is "options")
+    {"options_tab2", -6, -6, kPageTab1 + 1},   // EFFECTS tab
+    {"options_tab3", -6, -6, kPageTab1 + 2},   // PERFORMANCE tab
     {"loadgame", -3, -3},
     {"loadsave", -3, -3},   // the saved-game Load dialog (MC2_BOOT_TO_SCREEN=loadsave); the campaign picker is loadgame
     {"encyclopedia", -2, -2},
@@ -51,6 +54,12 @@ inline const ScreenCell* findScreen(std::string_view id) {
     for (const ScreenCell& c : kScreens)
         if (!hit && iequals(id, c.name)) hit = &c;
     return hit;
+}
+// The main Graphics page publishes its active tab as a page (tab 0 = page 0); the capture screens above name the other tabs.
+inline constexpr int pageOfTab(int tab) { return tab > 0 ? kPageTab1 + tab - 1 : 0; }
+inline int tabOfScreen(std::string_view id) {
+    const ScreenCell* c = findScreen(id);
+    return c && c->page >= kPageTab1 ? c->page - kPageTab1 + 1 : 0;
 }
 
 struct Spec {
