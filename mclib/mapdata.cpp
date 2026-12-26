@@ -534,9 +534,10 @@ void MapData::calcTransitions()
  			
 			//Insure Base Texture is zero.
 			pVertex1->textureData &= (pVertex1->textureData & 0xffff0000);
-			DWORD txmResult = Terrain::terrainTextures->setTexture(terrainType,overlayType);
+			long txmResult = Terrain::terrainTextures->setTexture(terrainType,overlayType);
 
-			pVertex1->textureData += txmResult;
+			if (txmResult >= 0)
+				pVertex1->textureData += static_cast<DWORD>(txmResult);
 
 			gosASSERT((pVertex1->textureData & 0x0000ffff) != 0xffff);
 
@@ -1209,9 +1210,10 @@ void MapData::setTerrain( long indexY, long indexX, int Type )
 			
 			//Insure Base Texture is zero.
 			pVertex1->textureData &= (pVertex1->textureData & 0xffff0000);
-			DWORD txmResult = Terrain::terrainTextures->setTexture(terrainType,overlayType);
+			long txmResult = Terrain::terrainTextures->setTexture(terrainType,overlayType);
 
-			pVertex1->textureData += txmResult;
+			if (txmResult >= 0)
+				pVertex1->textureData += static_cast<DWORD>(txmResult);
 		}
 	}
 

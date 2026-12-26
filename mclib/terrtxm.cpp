@@ -240,6 +240,16 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 
 	memset(transitions, -1, numTransitions * sizeof(TransitionType));
 
+	auto reportLimit = [&](const char* limitName, long limit) -> long {
+		std::string message = "terrain texture limit ";
+		message += limitName;
+		message += "=";
+		message += std::to_string(limit);
+		message += " reached; terrain textures not loaded";
+		mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(txmFileName), message);
+		return -1;
+	};
+
 	//-----------------------------------
 	// Read in the Base Terrain Textures.
 	{ ZoneScopedN("TerrainTextures::metadata");
@@ -365,6 +375,8 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 			memset(types[i].maskData,0,sizeof(MemoryPtr) * MC_MASK_NUM * MC_MAX_MIP_LEVELS);
 
 			long terrainTextureIndex = initTexture(i);
+			if (terrainTextureIndex < 0)
+				return reportLimit("MaxTerrainTextures", numTxms);
 			types[i].baseTXMIndex = terrainTextureIndex;
 
 			initMask(i);
@@ -379,10 +391,9 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 			
 			if (nextAvailable >= numTxms)
 			{
-				STOP(("Too Many Terrain Textures!  Its at %d right now!",numTxms));
+				STOP(("Too Many Terrain Textures!  MaxTerrainTextures=%d was passed",numTxms));
 				std::free(ourRAM);
-				types[i].baseTXMIndex = -1;
-				continue;
+				return reportLimit("MaxTerrainTextures", numTxms);
 			}
 			textures[nextAvailable].mcTextureNodeIndex = mc2::textures::fromRawPixels(std::bit_cast<DWORD *>(ourRAM),gos_Texture_Solid,gosHint_DisableMipmap | gosHint_DontShrink,16);
 			// textureFromMemoryRaw memcpy's into its own cache block, so this buffer is scratch (BUGS 53: it was never freed, 181 blocks per mission).
@@ -452,6 +463,8 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 		{
 			long overlayTextureIndex = initOverlay(i,j,overlays[i].overlayName);
 			graphics::pump_loading_events();   // a tile read and decode each: the loading screen keeps presenting between them
+			if (overlayTextureIndex < 0)
+				return reportLimit("MaxTerrainTextures", numTxms);
 			if (!j)
 				overlays[i].baseTXMIndex = overlayTextureIndex;
 				
@@ -506,6 +519,8 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 		{
 			long detailTextureIndex = initDetail(i,j);
 			graphics::pump_loading_events();
+			if (detailTextureIndex < 0)
+				return reportLimit("MaxTerrainTextures", numTxms);
 			if (j==0)
 				details[i].baseTXMIndex = detailTextureIndex;
 		}
@@ -553,7 +568,12 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 				}
 			}
 			if (types[i].textureData[0])
-				types[i].baseTXMIndex = textureFromMemoryAlpha(types[i].textureData[0],compositeEdge);
+			{
+				long baseIndex = textureFromMemoryAlpha(types[i].textureData[0],compositeEdge);
+				if (baseIndex < 0)
+					return reportLimit("MaxTerrainTextures", numTxms);
+				types[i].baseTXMIndex = baseIndex;
+			}
 			for (int mask = 0; types[i].maskData && mask < MC_MASK_NUM; ++mask)
 				enlarge(types[i].maskData[mask], 1);
 		}
@@ -628,7 +648,7 @@ long TerrainTextures::textureFromMemoryAlpha (MemoryPtr ourRAM, long mipLevel)
 	}
 	if (nextAvailable >= numTxms)
 	{
-		STOP(("Too Many Terrain Textures!  Its at %d right now!",numTxms));
+		STOP(("Too Many Terrain Textures!  MaxTerrainTextures=%d was passed",numTxms));
 		return -1;
 	}
 	textures[nextAvailable].mcTextureNodeIndex = mc2::textures::fromRawPixels(std::bit_cast<DWORD *>(ourRAM),gos_Texture_Keyed,gosHint_DisableMipmap | gosHint_DontShrink,mipLevel);
@@ -644,7 +664,7 @@ long TerrainTextures::textureFromMemory (MemoryPtr ourRAM, long mipLevel)
 {
 	if (nextAvailable >= numTxms)
 	{
-		STOP(("Too Many Terrain Textures!  Its at %d right now!",numTxms));
+		STOP(("Too Many Terrain Textures!  MaxTerrainTextures=%d was passed",numTxms));
 		return -1;
 	}
 	textures[nextAvailable].mcTextureNodeIndex = mc2::textures::fromRawPixels(std::bit_cast<DWORD *>(ourRAM),gos_Texture_Solid,gosHint_DisableMipmap | gosHint_DontShrink,mipLevel);
@@ -660,7 +680,7 @@ long TerrainTextures::loadTextureMemory (mc2::czstring textureName, long mipSize
 {
 	if (nextAvailable >= numTxms)
 	{
-		STOP(("Too Many Terrain Textures!  Its at %d right now!",numTxms));
+		STOP(("Too Many Terrain Textures!  MaxTerrainTextures=%d was passed",numTxms));
 		return -1;
 	}
 	textures[nextAvailable].mcTextureNodeIndex = mc2::textures::load(textureName,gos_Texture_Solid,gosHint_DisableMipmap | gosHint_DontShrink, 0, 0x1);
@@ -675,7 +695,7 @@ long TerrainTextures::loadDetailMemory (mc2::czstring textureName, long mipSize)
 {
 	if (nextAvailable >= numTxms)
 	{
-		STOP(("Too Many Terrain Textures!  Its at %d right now!",numTxms));
+		STOP(("Too Many Terrain Textures!  MaxTerrainTextures=%d was passed",numTxms));
 		return -1;
 	}
 	textures[nextAvailable].mcTextureNodeIndex = mc2::textures::load(textureName,gos_Texture_Alpha,gosHint_DontShrink, 0, 0x1);
@@ -867,7 +887,7 @@ long TerrainTextures::initOverlay (long overlayNum, long txmNum, char *txmName)
 	static_assert(MC_MAX_MIP_LEVELS == 1);
 	if (nextAvailable >= numTxms)
 	{
-		STOP(("Too Many Terrain Textures!  Its at %d right now!",numTxms));
+		STOP(("Too Many Terrain Textures!  MaxTerrainTextures=%d was passed",numTxms));
 		return -1;
 	}
 	const long slot = nextAvailable;
@@ -1440,6 +1460,13 @@ long TerrainTextures::createTransition (DWORD typeInfo, DWORD overlayInfo)
 	long result = -1;
 	long txmResult = 0;
 
+	if (nextTransition >= MAX_MC2_TRANSITIONS)
+	{
+		STOP(("Too Many Terrain Transitions!  MAX_MC2_TRANSITIONS=%d was passed", MAX_MC2_TRANSITIONS));
+		mc2::content::error(mc2::content::Kind::Texture, "textures.fit", "terrain transition limit MAX_MC2_TRANSITIONS reached; terrain transition not created");
+		return -1;
+	}
+
 	if (nextTransition < MAX_MC2_TRANSITIONS)
 	{
 		//------------------------------------------------------
@@ -1502,9 +1529,14 @@ long TerrainTextures::createTransition (DWORD typeInfo, DWORD overlayInfo)
 				txmFile.close();
 
 				if (cacheRead && bufferSize == (mipSize * mipSize * sizeof(DWORD))) {
-				++txmReuses;
 				long result = textureFromMemoryAlpha(lzBuffer.data(),mipSize);
+				if (result < 0)
+				{
+					mc2::content::error(mc2::content::Kind::Texture, "textures.fit", "terrain texture limit MaxTerrainTextures reached; terrain transition not created");
+					return result;
+				}
 				txmResult = result;
+				++txmReuses;
 
 				transitions[nextTransition].transitionIndex = typeInfo;
 				transitions[nextTransition].baseTXMIndex = txmResult;
@@ -1720,6 +1752,12 @@ long TerrainTextures::createTransition (DWORD typeInfo, DWORD overlayInfo)
 			std::free(ourRAM);
 		}
 
+		if (txmResult < 0)
+		{
+			mc2::content::error(mc2::content::Kind::Texture, "textures.fit", "terrain texture limit MaxTerrainTextures reached; terrain transition not created");
+			return txmResult;
+		}
+
 		++txmRebuilds;
 		txmRebuildMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - rebuildStart).count();
 		transitions[nextTransition].transitionIndex = typeInfo;
@@ -1739,6 +1777,10 @@ long TerrainTextures::setTexture (DWORD typeInfo, DWORD overlayInfo)
 	BYTE v2Type = typeInfo >> 16;
 	BYTE v3Type = typeInfo >> 24;
 
+	const auto validSlot = [this](long slot) {
+		return textures != nullptr && slot >= 0 && slot < numTxms;
+	};
+
 	gosASSERT(v0Type < numTypes);
 	gosASSERT(v1Type < numTypes);
 	gosASSERT(v2Type < numTypes);
@@ -1749,6 +1791,11 @@ long TerrainTextures::setTexture (DWORD typeInfo, DWORD overlayInfo)
 	if ((v0Type == v1Type) && (v2Type == v3Type) && (v1Type == v3Type) && (overlayInfo == 0xffff))
 	{
 		long txmHandle = types[v0Type].baseTXMIndex;
+		if (!validSlot(txmHandle))
+		{
+			mc2::content::error(mc2::content::Kind::Texture, "textures.fit", "terrain texture limit MaxTerrainTextures reached; terrain tile left blank");
+			return -1;
+		}
 
 		if (cementCorners > 0)
 			textures[txmHandle].flags = MC2_TERRAIN_CEMENT_FLAG;		//No ALPHA.  Its a Solid cement texture.
@@ -1768,6 +1815,8 @@ long TerrainTextures::setTexture (DWORD typeInfo, DWORD overlayInfo)
 		if ( (overlayInfo != 0xffff) || (cementCorners > 0) )
 		{
 			txmHandle = createTransition(typeInfo,overlayInfo);
+			if (!validSlot(txmHandle))
+				return -1;
 			if (firstTransition == -1)
 				firstTransition = txmHandle;
 				
@@ -1776,6 +1825,11 @@ long TerrainTextures::setTexture (DWORD typeInfo, DWORD overlayInfo)
 		else
 		{
 			txmHandle = types[v0Type].baseTXMIndex;
+			if (!validSlot(txmHandle))
+			{
+				mc2::content::error(mc2::content::Kind::Texture, "textures.fit", "terrain texture limit MaxTerrainTextures reached; terrain tile left blank");
+				return -1;
+			}
 			textures[txmHandle].flags = 0;
 		}
 			

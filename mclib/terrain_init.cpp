@@ -116,7 +116,7 @@ void Terrain::initTerrainHeap(volatile float& percent, float percentRange) {
 }
 
 // Create the terrain texture set on first load.
-void Terrain::initTerrainTextures(PacketFile* pakFile, volatile float& percent, float percentRange) {
+long Terrain::initTerrainTextures(PacketFile* pakFile, volatile float& percent, float percentRange) {
     ZoneScopedN("Terrain::initTerrainTextures");
 	//-----------------------------------------------------------------
 	// Startup the Terrain Texture Maps
@@ -135,10 +135,12 @@ void Terrain::initTerrainTextures(PacketFile* pakFile, volatile float& percent, 
 
 		terrainTexturesOwner = std::make_unique<TerrainTextures>();
 		terrainTextures = terrainTexturesOwner.get();
-		terrainTextures->init("textures",baseName.c_str());
+		if (terrainTextures->init("textures",baseName.c_str()) != NO_ERR)
+			return -1;
 	}
 
 	percent += percentRange/5.f;
+	return NO_ERR;
 }
 
 // Pick the colour-map name and create the colour map when its image exists.
@@ -1404,7 +1406,8 @@ long Terrain::init( unsigned long verticesPerMapSide, PacketFile* pakFile, unsig
 	if (auto* fields = gos_TerrainFieldStore()) fields->clearSurfaceAsset();
 	initMapExtents(verticesPerMapSide, visibleVertices);
 	initTerrainHeap(percent, percentRange);
-	initTerrainTextures(pakFile, percent, percentRange);
+	if (initTerrainTextures(pakFile, percent, percentRange) != NO_ERR)
+		return -1;
 
 	if ( !pakFile && !realVerticesMapSide )
 		return NO_ERR;
