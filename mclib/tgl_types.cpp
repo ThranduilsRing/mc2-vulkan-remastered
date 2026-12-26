@@ -27,20 +27,23 @@ static bool tgNameContainsCI(mc2::czstring hay, mc2::czstring needle)
 	return false;
 }
 
-void GetNumberData (char *rawData, char *result)
+void GetNumberData (char *rawData, char *result, size_t resultSize)
 {
+	if (!result || resultSize == 0)
+		return;
+
 	long startIndex = 0;
-	long endIndex = 0;
-	while (	(rawData[startIndex] != '+') &&
-			(rawData[startIndex] != '-') &&
-			(rawData[startIndex] != '.') &&
+	while (	rawData[startIndex] != '\0' &&
+			rawData[startIndex] != '+' &&
+			rawData[startIndex] != '-' &&
+			rawData[startIndex] != '.' &&
 			(('0' > rawData[startIndex]) ||
 			('9' < rawData[startIndex])))
 	{
 		startIndex++;
 	}
 
-	endIndex = startIndex;
+	long endIndex = startIndex;
 	while (	(rawData[endIndex] == '+') ||
 			(rawData[endIndex] == '-') ||
 			(rawData[endIndex] == '.') ||
@@ -50,17 +53,20 @@ void GetNumberData (char *rawData, char *result)
 		endIndex++;
 	}
 
-	strncpy(result,&rawData[startIndex],endIndex - startIndex);
-	result[endIndex-startIndex] = 0;
+	size_t length = static_cast<size_t>(endIndex - startIndex);
+	if (length >= resultSize)
+		length = resultSize - 1;
+	memcpy(result,&rawData[startIndex],length);
+	result[length] = 0;
 }
 
 // Text of the first number after key (result: 512 characters). False when the file has no such key or is cut before a number.
-bool GetKeyNumber (char *text, mc2::czstring key, char *result)
+bool GetKeyNumber (char *text, mc2::czstring key, char *result, size_t resultSize)
 {
 	char *at = strstr(text,key);
 	if (!at || !strpbrk(at + strlen(key),"+-.0123456789"))
 		return false;
-	GetNumberData(at + strlen(key),result);
+	GetNumberData(at + strlen(key),result,resultSize);
 	return true;
 }
 
