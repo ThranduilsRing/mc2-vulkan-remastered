@@ -2256,6 +2256,8 @@ bool EnginePresentVk::renderNativeCompositeVisual(float exposure,
         output.highlights[0] * cg.highlights[0], output.highlights[1] * cg.highlights[1], output.highlights[2] * cg.highlights[2], (ro.screenGamma == 1.0f ? 1.0f : 1.0f / ro.screenGamma),   // p6.w: 1/ScreenGamma; 1 skips the pow
         output.topWarmth[0], output.topWarmth[1], output.topWarmth[2], daylightBoost   // p7.w: shadow-weighted lift strength
     };
+    if (std::getenv("MC2_TOY_NOGRADE")) pc[4] = 1.0f;   // lab: composite without the game's grade (linear comparison with Cycles)
+    if (std::getenv("MC2_TOY_GRADELOG")) std::fprintf(stderr, "[GRADE] p0=%g p4=%g,%g,%g,%g p5=%g,%g,%g,%g p6=%g,%g,%g,%g p7=%g,%g,%g,%g\n", pc[0], pc[16], pc[17], pc[18], pc[19], pc[20], pc[21], pc[22], pc[23], pc[24], pc[25], pc[26], pc[27], pc[28], pc[29], pc[30], pc[31]);
     if (s.hdr) { pc[5] = s.peakNits / s.paperNits; pc[6] = s.paperNits; }
     vkCmdPushConstants(cc, s.compositeLayout.get(), VK_SHADER_STAGE_FRAGMENT_BIT,
                        0, sizeof(pc), pc);
