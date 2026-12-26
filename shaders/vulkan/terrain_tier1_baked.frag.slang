@@ -1044,7 +1044,8 @@ void main() {
         float macroNdotL = max(dot(macroN, lightDir), normalLightFloor);
         // Equal normals give exactly one, including when detail is disabled.
         // Bound the grazing/back-facing ratio rather than re-lighting macro relief.
-        float normalLight = clamp(max(dot(N, lightDir), normalLightFloor) / macroNdotL, 0.5, 1.5);
+        const bool labWide = (uT.groundRockLook & 128u) != 0u && ampE.on;   // LAB: on dense rock the relief may swing the sun term 0.35..3x (was 0.5..1.5: a grazing macro face could not show its shape)
+        float normalLight = clamp(max(dot(N, lightDir), normalLightFloor) / macroNdotL, labWide ? 0.35 : 0.5, labWide ? 3.0 : 1.5);
         // The cliff burnin already carries ambient. Only its sun share receives
         // another directional modulation; a back-facing face has no sun to occlude.
         float cliffShare = (1.0 - pureConcrete) * (1.0 - smoothstep(0.55, 0.85, abs(baseNormal.z)));
