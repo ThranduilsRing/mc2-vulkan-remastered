@@ -71,7 +71,7 @@ void InternetMatch::begin(Setup setup, bool host, std::uint32_t nowMs) {
     setup_ = std::move(setup);
     setup_.name = internetPlayerName(setup_.name);
     host_ = host;
-    registered_ = closed_ = natOn_ = false;
+    registered_ = closed_ = natOn_ = serviceClosed_ = false;
     code_.clear(); error_.clear(); notice_.clear();
     tried_.clear(); queue_.clear();
     meetingsFailed_ = 0;
@@ -167,7 +167,7 @@ void InternetMatch::onEvent(const LobbyEvent& event, std::uint32_t) {
     case Kind::Closed:
         // The service ended the wait of the host (the list is switched off): the code is dead, say so.
         if (host_ && phase_ == Phase::Waiting) fail(internetErrorText("closed", {}));
-        else if (host_ && phase_ == Phase::Meeting) notice_ = internetErrorText("closed", {});
+        else if (host_ && phase_ == Phase::Meeting) { notice_ = internetErrorText("closed", {}); serviceClosed_ = true; }
         break;
     case Kind::Error: {
         const std::string text = internetErrorText(event.errorCode, event.errorText);
@@ -271,7 +271,9 @@ void InternetMatch::step(std::uint32_t nowMs) {
         } else if (report.state == Meeting::State::Failed || report.state == Meeting::State::Cancelled) {
             ++meetingsFailed_;
             const std::string reason = (report.reason.empty() ? std::string("The other player could not be reached.") : report.reason) + " " + homeHint;
-            if (host_) {
+            if (host_ && serviceClosed_) {   // the code died during the meeting: waiting again would show a code nobody can use
+                fail(internetErrorText("closed", {}));
+            } else if (host_) {
                 notice_ = reason;
                 phase_ = Phase::Waiting;
                 status_ = "Waiting for the other player ...";

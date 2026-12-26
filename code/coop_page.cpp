@@ -204,7 +204,7 @@ void drawFrame() {
     dl->AddLine(ImVec2(x1, y1), ImVec2(x1 - len, y1), hard, th); dl->AddLine(ImVec2(x1, y1), ImVec2(x1, y1 - len), hard, th);
 }
 // Virtual adapters (a VM host-only net, a link-local address) are of no use to a friend: left out, unless nothing else is left.
-bool virtualAddress(const std::string& address) { return address.starts_with("169.254.") || address.starts_with("192.168.56."); }
+bool virtualAddress(const std::string& address) { return address.starts_with("169.254."); }   // link-local only: a subnet like 192.168.56. can be a real router's
 
 // ---- the parts ----
 void drawInternetBusy(const mc2::net::LobbyState& state, bool& closeLobbyNow) {
@@ -222,13 +222,13 @@ void drawInternetBusy(const mc2::net::LobbyState& state, bool& closeLobbyNow) {
         heading("YOUR GAME CODE");
         const ImVec2 sizeBefore = ImGui::GetContentRegionAvail();
         ImGui::PushFont(look.head);
-        ImGui::SetWindowFontScale(s * 4.2f);
+        ImGui::SetWindowFontScale(4.2f);   // this child already inherits the page's scale s
         const float w = ImGui::CalcTextSize(match.code().c_str()).x;
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, (sizeBefore.x - w) * 0.5f));
         ImGui::PushStyleColor(ImGuiCol_Text, amberHot);
         ImGui::TextUnformatted(match.code().c_str());
         ImGui::PopStyleColor();
-        ImGui::SetWindowFontScale(s);
+        ImGui::SetWindowFontScale(1.f);
         ImGui::PopFont();
         const float copyW = 180 * s;
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, (sizeBefore.x - copyW) * 0.5f));
@@ -541,7 +541,7 @@ void mc2::coop_page::draw() {
     drawFrame();
     const auto& state = mc2::net::lobbyState();
     const bool internetRunning = internetBusy();
-    const bool idleLobby = !state.offered && !mc2::net::lobbyConnected();
+    const bool idleLobby = !state.opened && !state.offered && !mc2::net::lobbyConnected();
 
     // Title row: MULTIPLAYER, the small "experimental" line, the two tabs.
     ImGui::PushFont(title);

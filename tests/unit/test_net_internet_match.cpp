@@ -177,6 +177,20 @@ TEST_CASE("internet match: a failed meeting leaves the host waiting for the next
     CHECK(r.match.phase() == InternetMatch::Phase::Connected);
     CHECK(r.service.closes == 1);
 }
+TEST_CASE("internet match: a code closed during a meeting that then fails ends the host, it does not go back to waiting") {
+    Rig r;
+    r.hostToWaiting();
+    r.service.events.push_back(guests(g1, "203.0.113.9:4000"));
+    r.step(2);
+    LobbyEvent closed; closed.kind = LobbyEvent::Kind::Closed;
+    r.service.events.push_back(closed);
+    r.step();
+    CHECK(r.match.phase() == InternetMatch::Phase::Meeting);
+    r.nat.meeting.state = Meeting::State::Failed;
+    r.step();
+    CHECK(r.match.phase() == InternetMatch::Phase::Failed);
+    CHECK(r.match.error().find("closed") != std::string::npos);
+}
 TEST_CASE("internet match: list errors show, Closed ends a waiting host, passing errors do not") {
     Rig l;   // a list error with no match running
     l.match.setListing(true, 13, l.now);
