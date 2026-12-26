@@ -784,7 +784,7 @@ float CheatHitDamage = 0.0f;
 
 bool neverEndingStory = false;
 
-void GetBlockedDoorCells (int moveLevel, int door, char* openCells);
+auto GetBlockedDoorCells(int, int, char*) -> void;
 void PlaceStationaryMovers (MoveMap* map);
 void PlaceMovers (void);
 //---------------------------------------------------------------------------

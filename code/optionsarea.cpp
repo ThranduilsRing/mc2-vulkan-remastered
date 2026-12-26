@@ -1347,7 +1347,8 @@ void OptionsGraphics::end()
         // Only a selection that moved off the entry the screen showed is a pick (a fresh install shows desktop size, a v0.4-beta file its 800x600):
         // accepting the screen as it opened writes no size, and choosing the listed 800x600 of a fresh install is a pick.
         prefs.selectResolution(sel, shownIndex, resolutionModes[sel].xRes, resolutionModes[sel].yRes);
-        prefs.bitDepth = resolutionModes[sel].bitDepth;
+        const auto& selectedResolution = resolutionModes[sel];
+        prefs.bitDepth = selectedResolution.bitDepth;
 
         /*
 		for ( int i = IDS_RESOLUTION0; i < IDS_RESOLUTION9 + 1; i++ )
@@ -1398,7 +1399,7 @@ void OptionsGraphics::end()
 	}
 
     resolutionModes.reset();
-    for(int i=0;i<numResolutionModes;++i) {
+    for (int i{}; i < numResolutionModes; ++i) {
         resolutionModesStr[i].reset();
         resolutionModesStr[i] = nullptr;
     }
@@ -1406,7 +1407,7 @@ void OptionsGraphics::end()
 
     resolutionModes = nullptr;
     resolutionModesStr = nullptr;
-    numResolutionModes = 0;
+    numResolutionModes = {};
 
 	// The Video card list index is no longer written into Rasterizer (the file keeps its old line); only Vulkan's one adapter exists.
 }
@@ -1430,7 +1431,7 @@ void OptionsGraphics::reset(const CPrefs& newPrefs)
 
     int index{ -1 };
     const auto shown = mc2::earlycfg::effectivePick(newPrefs.resolutionX, newPrefs.resolutionY, newPrefs.resolutionPicked, desktopW, desktopH, newPrefs.fullScreen);
-    for(int i=0;i<numResolutionModes;++i) {
+    for (int i{}; i < numResolutionModes; ++i) {
         if( resolutionModes[i].xRes == shown.w && 
             resolutionModes[i].yRes == shown.h && 
             newPrefs.bitDepth == resolutionModes[i].bitDepth ) {
@@ -2184,7 +2185,8 @@ void OptionsHotKeys::makeKeyString( long newKey, char* keysString )
 	cLoadString( IDS_ALT, alt, 31 );
 
 	long key = newKey;
-	const char* pKey = gos_DescribeKey( (key & 0x000fffff) << 8 );
+	const auto lowKeyBits = key & 1048575u;
+	const char* pKey = gos_DescribeKey(lowKeyBits << 8);
 
 	if ( ((key & SHIFT)) )
 	{

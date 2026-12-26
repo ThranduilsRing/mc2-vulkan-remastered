@@ -640,8 +640,8 @@ void ControlGui::swapResolutions()
 		x_correction = ( resolutionX - 1600 - hiResOffsetX ) / 2;
     }
 	
-	hiResOffsetY += y_correction;
-	hiResOffsetX += x_correction;
+	hiResOffsetY = hiResOffsetY + y_correction;
+	hiResOffsetX = hiResOffsetX + x_correction;
 		
 	infoWnd->init( buttonFile );
 

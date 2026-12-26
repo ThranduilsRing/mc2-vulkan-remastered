@@ -14,8 +14,8 @@ using enum MissionLoadType;
 
 //-----------------------------------------------------------------------------
 
-extern unsigned int MultiPlayTeamId;
-extern unsigned int MultiPlayCommanderId;
+extern unsigned MultiPlayTeamId;
+extern unsigned MultiPlayCommanderId;
 
 int _stdcall Logistics::beginMission(void*, int, void*[])
 {

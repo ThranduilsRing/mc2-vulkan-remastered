@@ -987,7 +987,9 @@ int __cdecl sortWeapon( const void* pW1, const void* pW2 )
 	LogisticsComponent* p1 = *static_cast<LogisticsComponent**>(const_cast<void*>(pW1));
 	LogisticsComponent* p2 = *static_cast<LogisticsComponent**>(const_cast<void*>(pW2));
 
-	return S_stricmp( p1->getName(), p2->getName() );
+	const char* name1 = p1->getName();
+	const char* name2 = p2->getName();
+	return S_stricmp(name1, name2);
 
 }
 

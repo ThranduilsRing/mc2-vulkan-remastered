@@ -817,7 +817,7 @@ void SalvageMechArea::setMech( LogisticsVariant* pMech, long red, long green, lo
 		textObjects[SPEED_TEXTID].setText( text );
 		mc2::fmt::to_buf( text, "{:d}", mc2::fmt::as_i32(pMech->getJumpRange() * 25) );
 		textObjects[JUMP_TEXTID].setText( text );
-		uint32_t tmpColor;
+		uint32_t tmpColor{};
 		textObjects[RANGE_TEXTID].setText( pMech->getOptimalRangeString( tmpColor ) );
 		textObjects[RANGE_TEXTID].setColor( ( tmpColor ) );
 

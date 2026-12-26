@@ -48,7 +48,7 @@ constexpr int STRIPE_RECT = 36;
 
 MPPrefs* MPPrefs::s_instance = nullptr;
 
-static const char* path2insignia = "data" PATH_SEPARATOR "multiplayer" PATH_SEPARATOR "insignia" PATH_SEPARATOR;
+constexpr char path2insignia[] = "data" PATH_SEPARATOR "multiplayer" PATH_SEPARATOR "insignia" PATH_SEPARATOR;
 
 MPPrefs::MPPrefs(  )
 {
@@ -323,7 +323,8 @@ void MPPrefs::update()
 
 	
 		FullPathFileName path;
-		path.init( path2insignia, pName, ".tga" );
+		const char* extension = ".tga";
+		path.init( path2insignia, pName, extension );
 		insigniaBmp.setTexture( path );
 		insigniaBmp.setUVs( 0, 0, 32, 32 );
 		statics[12].setTexture( path );
@@ -685,7 +686,8 @@ int aBmpListItem::setBmp( mc2::czstring pFileName )
 		return 0;
 
 	FullPathFileName path;
-	path.init( path2insignia, pFileName, ".tga" );
+	const char* extension = ".tga";
+	path.init( path2insignia, pFileName, extension );
 
 	TGAFileHeader header = {};
 	File file;

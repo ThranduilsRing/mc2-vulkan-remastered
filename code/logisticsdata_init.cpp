@@ -567,7 +567,7 @@ mc2::prewarm::Sequence LogisticsData::loadVariants()
 		strcpy( variantFullPath, objectPath );
 		strcat( variantFullPath, variantFileName );
 		strcat(  variantFullPath, ".csv" );
-		S_strlwr( variantFullPath );
+		(void)S_strlwr( variantFullPath );
 
 		mechJobs.push_back({ variantFullPath, fitID, scale, chassisID++ });
 		mechJobs.back().freeName = freeName;

@@ -302,7 +302,7 @@ int currentProcessId()
 
 bool decryptFile (mc2::czstring inputFile, mc2::czstring outputFile)
 {
-	PAUSE((""));
+	PAUSE(("%s", ""));
 
 	//Now we decrypt this by lz deCompressing the zlib file created.
 	// Then zlib deCompressing the resulting zlib data into the raw File again.

@@ -79,7 +79,7 @@ void mc2::VkSceneRenderer::renderListsPostObjectsStateRestore (RenderSubmissions
 	// now relocated further down, after Render.TerrainSolid completes.
 
 	// Legacy geometry arrives pretransformed after CPU culling, so leave GPU culling off.
-	gos_SetRenderState(gos_State_Culling, gos_Cull_None);
+	::gos_SetRenderState(gos_State_Culling, gos_Cull_None);
 	} // end RenderLists.PostObjectsStateRestore
 }
 

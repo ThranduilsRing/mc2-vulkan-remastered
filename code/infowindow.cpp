@@ -1544,7 +1544,7 @@ void InfoWindow::drawScrollingStuff()
 	{
 		if ( count[curWeapon] != 255)
 		{
-			uint32_t color = 0xffc29b00;
+			uint32_t color{ 0xFFC29B00u };
 			//Neither the ecm, probe, sensors or JumpJets can ever REALLY be disabled. No matter what the setting is!!
 //			if (pUnit->inventory[count[curWeapon]].disabled) 
 //				color = 0xff7f7f7f;

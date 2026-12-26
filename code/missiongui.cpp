@@ -808,7 +808,8 @@ void MissionInterfaceManager::initTacMap( PacketFile* file, int packet )
 void MissionInterfaceManager::printDebugInfo()
 {
 	if (userInput->isLeftClick() || userInput->isRightClick()) {
-		int row, col;
+		int row{};
+		int col{};
 		land->worldToCell(wPos, row, col);
 		char debugString[256];
 		// Same NULL guard as the prior session's fix at ~line 776 — GlobalMoveMap[1]

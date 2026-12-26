@@ -1024,7 +1024,8 @@ void MissionInterfaceManager::update (void)
 		inverseProjectCacheValid = true;
 	}
 
-	int cellR, cellC;
+	int cellR{};
+	int cellC{};
 	bool passable = 1;
 	bool lineOfSight = 0;
 	{
