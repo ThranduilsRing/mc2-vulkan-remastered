@@ -114,6 +114,11 @@ void LogisticsData::addStock()
 						auto c = getComponent( component );
 						if ( !c || !c->get().isWeapon() || id != component ) continue;
 						price = c->get().getCost();
+						// The first delivery can also seed the company's own spares.
+						// The saved offer cursor consumes it even if all are later sold.
+						long owned = 0;
+						if ( extra.offerStages == 0 && list.readIdLong( std::format( "Owned{}", i ).c_str(), owned ) == NO_ERR && owned > 0 )
+							extra.parts[std::to_string( component )] += std::min( owned, 999L );
 					}
 					auto& o = extra.offers[id];
 					o = { component, std::min( o.count + std::clamp( count, 0L, 999L ), 9999L ), price };   // read() takes 9999 at most
