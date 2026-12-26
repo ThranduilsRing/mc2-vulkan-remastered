@@ -208,9 +208,7 @@ std::string baseFor(std::string_view mod) {
             const auto ext = file.extension().string();
             if (ext != ".fit" && ext != ".abl" && ext != ".abi") continue;
             std::ifstream input(file, std::ios::binary);
-            std::string source(262144, '\0');
-            input.read(source.data(), source.size());
-            source.resize(static_cast<std::size_t>(input.gcount()));
+            std::string source((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
             std::transform(source.begin(), source.end(), source.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
             magic |= source.find("magicattack") != std::string::npos;
             high |= hasHighObjectNumber(source);
