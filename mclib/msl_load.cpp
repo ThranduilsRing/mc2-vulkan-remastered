@@ -681,7 +681,14 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
    			{
    				//-------------------------------------------------------------------------------
    				// add the word Shadow the texture name so we can load shadows if we need to!
-   				strncpy(listOfTextures[i].textureName,listOfTextures[i-(numTextures/2)].textureName,strlen(listOfTextures[i-(numTextures/2)].textureName)-4);
+   				const char *srcName = listOfTextures[i-(numTextures/2)].textureName;
+				size_t stemLen = strlen(srcName);
+				stemLen = (stemLen > 4) ? stemLen - 4 : 0;
+				const size_t maxStem = sizeof(listOfTextures[i].textureName) - sizeof("X.tga");
+				if (stemLen > maxStem)
+					stemLen = maxStem;
+				strncpy(listOfTextures[i].textureName,srcName,stemLen);
+				listOfTextures[i].textureName[stemLen] = '\0';
    				strcat(listOfTextures[i].textureName,"X.tga");
    				listOfTextures[i].mcTextureNodeIndex = 0xffffffff;
 				listOfTextures[i].gosTextureHandle = 0xffffffff;
