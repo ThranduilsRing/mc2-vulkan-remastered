@@ -85,6 +85,18 @@ TEST_CASE("orderDistance: half the band without the key, the content's distance 
     CHECK(mc2::caps::orderDistance(140.f, medium, -8.f) == 140.f);   // no weapons
 }
 
+TEST_CASE("group mates: a zero hole does not hide later slots") {
+    const long mates[12] = {1, 0, 2, 0};
+    long seen[2][2] = {};
+    int n = 0;
+    mc2::caps::forEachGroupMate(mates, 12, 2, [](long) { return true; }, [&](long slot, long mate) {
+        seen[n][0] = slot; seen[n][1] = mate; ++n;
+    });
+    REQUIRE(n == 2);
+    CHECK(seen[0][0] == 0); CHECK(seen[0][1] == 1);
+    CHECK(seen[1][0] == 2); CHECK(seen[1][1] == 2);
+}
+
 TEST_CASE("48b canvasMouseToScreen: the same scaled mouse for tabs and objective buttons, scale not 1") {
     const auto p = mc2::caps::canvasMouseToScreen(400, 300, 2.4f, 1.8f, 0.f, 0.f);
     CHECK(p.x == doctest::Approx(960.f));
