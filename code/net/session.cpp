@@ -834,9 +834,10 @@ void Session::Impl::service(std::unique_lock<std::mutex>& lock) {
             if (!s.error.empty()) break;
         } else if (event.type == ENET_EVENT_TYPE_DISCONNECT) {
             if (event.peer != s.peer) continue;
-            if (s.setup.hosting && s.setup.phase != LinkSetup::Phase::Ready) {
-                // The visitor's game stopped before the match began (at hello, in the transfer or in timing): it refused
-                // this host or cancelled, and only it knows why. The lobby stays open for the next visitor.
+            if (s.setup.hosting && s.setup.phase != LinkSetup::Phase::Ready && !s.transferReady) {
+                // The visitor's game stopped at hello or in the transfer: it refused this host or cancelled, and only it
+                // knows why. The lobby stays open for the next visitor. Once the transfer is done the host's files are
+                // mounted and moved out of it, so that case still ends the session.
                 if (event.data == 1) s.refuse("A player tried to join, but their game ended the connection. The message on their PC says why.");
                 s.peer = nullptr;
                 s.peerIdentity.reset();
