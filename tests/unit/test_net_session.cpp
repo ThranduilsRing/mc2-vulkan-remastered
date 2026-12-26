@@ -326,7 +326,7 @@ constexpr std::string_view olderHost = "The two players have different versions 
 }
 
 TEST_CASE("net 963 a guest that a host refuses for its version names both numbers; close codes do not") {
-    REQUIRE(net::protocolVersion == 12);
+    REQUIRE(net::protocolVersion == 13);
     struct Row { unsigned code; std::string_view text; bool refusal; };
     for (const Row row : {Row{11, olderHost, true}, Row{0, "MP peer disconnected", false}, Row{1, "MP peer disconnected", false},
              Row{7, "MP peer disconnected", false}, Row{net::protocolVersion, "MP peer disconnected", false}}) {

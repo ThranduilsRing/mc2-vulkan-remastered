@@ -88,7 +88,6 @@ TEST_CASE("net lockstep needs both markers and previous matching hashes, delay i
         }
         else { REQUIRE(a.size() == 1); CHECK(a[0].applyTick == 5); CHECK(a[0].sequence == 1); }
         host.finishTick({tick, 2, 3, 4, 5});
-        CHECK_FALSE(host.ready());
         client.finishTick({tick, 2, 3, 4, 5});
         deliver(host, client); deliver(client, host);
         host.seal(); client.seal(); deliver(host, client); deliver(client, host);
@@ -109,7 +108,6 @@ TEST_CASE("net lockstep delayed peer remains identical for 18000 ticks and catch
         host.finishTick({tick, tick * 2, 3, 4, 5});
         deliver(host, client); // remote hash can arrive before local completion
         client.finishTick({tick, tick * 2, 3, 4, tick == 18000 ? 6u : 5u});
-        CHECK_FALSE(host.ready());
         deliver(client, host);
         if (tick < 18000) { REQUIRE(host.error().empty()); REQUIRE(client.error().empty()); }
     }
@@ -222,12 +220,54 @@ TEST_CASE("net lockstep negotiated delays survive loss and jitter without skippi
             host.finishTick({tick}); client.finishTick({tick});
             auto jittered = client.takeOutgoing();
             deliver(host, client);
-            CHECK_FALSE(host.ready()); // No tick escapes while its remote hash is delayed.
             for (const auto& packet : jittered) host.receive(packet);
             host.seal(); client.seal(); deliver(host, client); deliver(client, host);
         }
     }
     CHECK_THROWS(net::Lockstep(0, 2)); CHECK_THROWS(net::Lockstep(1, 13));
+}
+namespace {
+// Runs both games with every checksum of the client held back (the late link); returns the held packets, in order.
+std::vector<save::Bytes> runWithLateClient(net::Lockstep& host, net::Lockstep& client, sim::Tick wanted, sim::Tick differAt) {
+    std::vector<save::Bytes> held;
+    deliver(host, client); deliver(client, host);
+    for (sim::Tick tick = 1; tick <= wanted && host.ready(); ++tick) {
+        if (!client.error().empty()) break;   // it caught the difference from the host's checksum
+        REQUIRE(client.ready());
+        host.beginTick(); client.beginTick();
+        host.finishTick({tick}); client.finishTick({tick, tick == differAt ? 1u : 0u});
+        host.seal(); client.seal();
+        for (auto& packet : client.takeOutgoing()) (packet[0] == 1 ? host.receive(packet) : held.push_back(packet));
+        deliver(host, client);
+    }
+    return held;
+}
+}
+TEST_CASE("net lockstep: a step starts while the other checksum is at most 30 back; late checksums confirm, a late difference names its step") {
+    net::Lockstep host(0), client(1);
+    const auto held = runWithLateClient(host, client, 100, 0);
+    CHECK(host.completed() == 31);   // the 32nd would be 31 behind the last checksum from the other side
+    CHECK_FALSE(host.ready());
+    for (const auto& packet : held) host.receive(packet);
+    CHECK(host.error().empty()); CHECK(host.ready());
+    net::Lockstep late(0), partner(1);
+    const auto lateHeld = runWithLateClient(late, partner, 100, 7);
+    for (const auto& packet : lateHeld) late.receive(packet);
+    CHECK(late.error() == "MP_DESYNC tick=7"); REQUIRE(late.divergence()); CHECK(late.divergence()->tick == 7);
+}
+TEST_CASE("net lockstep: a missing or doubled checksum stops, the match end waits for every step") {
+    net::Lockstep host(0), client(1);
+    const auto held = runWithLateClient(host, client, 5, 0);   // 5 checksums, in order
+    net::Lockstep skipped(0), doubled(0);
+    skipped.receive(held[1]); CHECK_FALSE(skipped.error().empty());
+    doubled.receive(held[0]); CHECK(doubled.error().empty()); doubled.receive(held[0]); CHECK_FALSE(doubled.error().empty());
+    net::Lockstep open(0), other(1);
+    auto tail = runWithLateClient(open, other, 5, 0);
+    open.finishMission(net::Outcome::Won); other.finishMission(net::Outcome::Won);
+    for (auto& packet : other.takeOutgoing()) tail.push_back(packet);
+    for (const auto& packet : open.takeOutgoing()) other.receive(packet);
+    for (std::size_t i = 0; i < tail.size(); ++i) { CHECK_FALSE(open.endAgreed()); open.receive(tail[i]); }
+    CHECK(open.endAgreed()); CHECK(other.endAgreed());
 }
 TEST_CASE("net lockstep ready markers cannot create wall clock credit") {
     for (const auto fps : {30, 60, 144, 240}) {

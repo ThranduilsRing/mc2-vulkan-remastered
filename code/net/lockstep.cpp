@@ -72,7 +72,8 @@ void Lockstep::receive(std::span<const std::uint8_t> packet) {
     sim::Tick tick = 0;
     a(kind, tick);
     // A peer can seal its next batch after receiving our last hash, before we service its hash.
-    if (!a.good() || tick == 0 || tick > completed_ + delay_ + 2) { error_ = "MP invalid tick marker"; return; }
+    // The other game may run up to hashWindow + 1 steps ahead of this one's checksums.
+    if (!a.good() || tick == 0 || tick > completed_ + hashWindow + delay_ + 3) { error_ = "MP invalid tick marker"; return; }
     const auto remote = 1u - slot_;
     if (kind == inputMessage) {
         std::vector<sim::OrderEnvelope> orders;
@@ -100,15 +101,17 @@ void Lockstep::receive(std::span<const std::uint8_t> packet) {
     } else if (kind == hashMessage) {
         StateHash hash{};
         a(hash);
-        if (!a.finish() || tick < completed_ || tick > completed_ + 1 || hashes_[tick][remote]) {
-            error_ = "MP invalid or duplicate state hash"; return;
+        // Checksums come one per step, in order; a missing, repeated or far-ahead one is a fault.
+        if (!a.finish() || tick != remoteHashed_ + 1 || tick > completed_ + hashWindow + 1) {
+            error_ = "MP invalid, missing or duplicate state hash"; return;
         }
+        remoteHashed_ = tick;
         hashes_[tick][remote] = hash;
         compare(tick);
     } else if (kind == endMessage) {
         std::uint32_t outcome = 0;
         a(outcome);
-        if (!a.finish() || remoteEnd_ || !validOutcome(outcome) || tick > completed_ + 1) {
+        if (!a.finish() || remoteEnd_ || !validOutcome(outcome) || tick > completed_ + hashWindow + 1 || tick != remoteHashed_) {
             error_ = "MP invalid match end"; return;
         }
         remoteEnd_ = End{tick, static_cast<Outcome>(outcome)};
@@ -132,22 +135,14 @@ void Lockstep::finishMission(Outcome outcome) {
     compareEnd();
 }
 bool Lockstep::endAgreed() const {
-    if (!error_.empty() || !localEnd_ || !remoteEnd_) return false;
-    const auto found = hashes_.find(completed_);
-    if (found == hashes_.end()) return false;
-    const auto& [local, remote] = found->second;
-    return local && remote && local == remote;
+    // Every step, not only the last, is confirmed by both games.
+    return error_.empty() && localEnd_ && remoteEnd_ && confirmed_ == completed_;
 }
 std::vector<save::Bytes> Lockstep::takeOutgoing() { return std::exchange(outgoing_, {}); }
 bool Lockstep::ready() const {
     if (!error_.empty() || executing_ || localEnd_) return false;
     if (remoteEnd_ && completed_ >= remoteEnd_->tick) return false;   // the other game has no further step
-    if (completed_) {
-        const auto previous = hashes_.find(completed_);
-        if (previous == hashes_.end()) return false;
-        const auto& [tick, peers] = *previous;
-        if (!peers[0] || !peers[1]) return false;
-    }
+    if (completed_ > remoteHashed_ + hashWindow) return false;   // the other checksums are too far behind
     const auto next = frames_.find(completed_ + 1);
     if (next == frames_.end()) return false;
     const auto& [tick, frame] = *next;
@@ -163,16 +158,24 @@ std::vector<sim::OrderEnvelope> Lockstep::beginTick() {
 }
 void Lockstep::compare(sim::Tick tick) {
     const auto& hashes = hashes_.at(tick);
-    if (!hashes[0] || !hashes[1] || hashes[0] == hashes[1]) return;
-    divergence_ = Divergence{tick, *hashes[slot_], *hashes[1u - slot_]};
-    error_ = "MP_DESYNC tick=" + std::to_string(tick);
+    if (!hashes[0] || !hashes[1]) return;
+    if (hashes[0] != hashes[1]) {
+        divergence_ = Divergence{tick, *hashes[slot_], *hashes[1u - slot_]};
+        error_ = "MP_DESYNC tick=" + std::to_string(tick);
+        return;
+    }
+    // Both agree: forget every confirmed step, so only the open window is kept.
+    for (auto open = hashes_.find(confirmed_ + 1); open != hashes_.end() && open->first == confirmed_ + 1 &&
+         open->second[0] && open->second[1] && open->second[0] == open->second[1]; open = hashes_.find(confirmed_ + 1)) {
+        hashes_.erase(open);
+        ++confirmed_;
+    }
 }
 void Lockstep::finishTick(StateHash hash) {
     if (!executing_ || !error_.empty()) throw std::logic_error("MP tick completion without agreed step");
     executing_ = false;
     ++completed_;
     frames_.erase(completed_);
-    hashes_.erase(completed_ - 1);
     hashes_[completed_][slot_] = hash;
     save::Archive a;
     auto kind = hashMessage;
