@@ -190,7 +190,7 @@ void execOrderMoveToObject (void) {
 		return;
 	}
 
-	long result = 1;
+	long result = TACORDER_FAILURE;
 	GameObjectPtr object = nullptr;
 	if ((objectId >= MIN_UNIT_PART_ID) && (objectId <= MAX_UNIT_PART_ID)) {
 		// We have a group.  Act accordingly.
