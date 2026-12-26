@@ -51,7 +51,7 @@ extern CPrefs prefs;
 extern bool invulnerableON;
 extern bool MLRVertexLimitReached;
 extern thread_local float frameLength;
-extern void DEBUGWINS_print (const char* s, long window = 0);
+extern auto DEBUGWINS_print (const char*, long = 0) -> void;
 extern void DEBUGWINS_setGameObject (long debugObj, GameObjectPtr obj);
 extern void DEBUGWINS_toggle (bool* windowsOpen);
 extern void DEBUGWINS_display (bool* windowsOpen);

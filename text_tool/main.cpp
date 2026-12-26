@@ -135,8 +135,8 @@ int main(int argc, char** argv)
         std::printf("Cannot create atlas: %s\n", SDL_GetError());
         for (SDL_Surface* image : images)
             SDL_DestroySurface(image);   // null-safe
-        TTF_CloseFont(font);
-        TTF_Quit();
+        ::TTF_CloseFont(font);
+        ::TTF_Quit();
         SDL_Quit();
         return 1;
     }
@@ -162,8 +162,8 @@ int main(int argc, char** argv)
     SDL_DestroySurface(atlas);
     for (SDL_Surface* image : images)
         SDL_DestroySurface(image);
-    TTF_CloseFont(font);
-    TTF_Quit();
+    ::TTF_CloseFont(font);
+    ::TTF_Quit();
     SDL_Quit();
     return 0;
 }

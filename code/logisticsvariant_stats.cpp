@@ -664,7 +664,7 @@ int	LogisticsVariant::getComponentLocation( LogisticsComponent* pComp, long& x, 
 
 }
 
-int			LogisticsVariant::getOptimalRangeString( uint32_t& color ) const
+auto LogisticsVariant::getOptimalRangeString(uint32_t& color) const -> int
 {
 	float rangeDamage[3];
 
