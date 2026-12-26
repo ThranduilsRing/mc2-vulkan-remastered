@@ -111,7 +111,8 @@ void execObjectChangeSides (void) {
 			    ((newObjectSide == 0) || (newObjectSide == 1))) {
 				changeMc1TurretSide(*object, newObjectSide);
 			}
-			else if (objective_script_bridge::missionIsScriptHeld() && object->getObjectClass() == GATE &&
+			else if (objective_script_bridge::missionIsScriptHeld() &&
+			         (object->getObjectClass() == GATE || object->getObjectClass() == BUILDING) &&
 			         (newObjectSide == 0 || newObjectSide == 1) && object->getTeamId() != newObjectSide)
 				object->setTeamId(newObjectSide, false);
 			else if ((newObjectSide >= 0) && (newObjectSide < MAX_TEAMS))
