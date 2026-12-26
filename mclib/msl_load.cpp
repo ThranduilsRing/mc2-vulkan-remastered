@@ -738,7 +738,7 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 			// Check if NodeName is handle_ or WORLD.  These are bad!
 			// Do not count them!
 			aseScan = strstr(aseScan,ASE_NODE_NAME);
-			gosASSERT(aseScan != nullptr);								//Node must have a NAME, right?
+			if (!aseScan) { mslAssetLoadEvent("parse_fail", "ase", "no_node_name", fileName); return(-1); }								//Node must have a NAME, right?
 			aseScan += strlen(ASE_NODE_NAME)+1;
 	
 			char chkWord[512];
@@ -784,7 +784,7 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 				// Check if NodeName is handle_ or WORLD.  These are bad!
 				// Do not count them!
 				aseScan = strstr(aseScan,ASE_NODE_NAME);
-				gosASSERT(aseScan != nullptr);								//Node must have a NAME, right?
+				if (!aseScan) { mslAssetLoadEvent("parse_fail", "ase", "no_node_name", fileName); return(-1); }								//Node must have a NAME, right?
 				aseScan += strlen(ASE_NODE_NAME)+1;
 	
 				char chkWord[512];
@@ -813,7 +813,7 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 				// Do not count them!
 				char *scanStart = aseScan;
 				scanStart = strstr(scanStart,ASE_NODE_NAME);
-				gosASSERT(scanStart != nullptr);								//Node must have a NAME, right?
+				if (!scanStart) { mslAssetLoadEvent("parse_fail", "ase", "no_node_name", fileName); return(-1); }								//Node must have a NAME, right?
 				scanStart += strlen(ASE_NODE_NAME)+1;
 	
 				char chkWord[512];
