@@ -1,8 +1,5 @@
 #pragma once
 
-#ifndef WINBASEAPI
-#define WINBASEAPI
-#endif
 
 typedef union _LARGE_INTEGER {
     struct {
