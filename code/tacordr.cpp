@@ -494,6 +494,11 @@ long TacticalOrder::pack (MoverGroupPtr group, MoverPtr point) {
 		case TACTICAL_ORDER_REFIT:
 		case TACTICAL_ORDER_RECOVER:
 		case TACTICAL_ORDER_GETFIXED:
+			if (!curTarget) {
+				saveTarget = false;
+				saveLocation = true;
+				break;
+			}
 			saveTarget = true;
 			if (curTarget->isMover())
 				targetType = 0;
