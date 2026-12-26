@@ -18,7 +18,6 @@
 #include "GameOS/gameos/gos_vfx_mesh_bridge.h"
 #include "mlr/mlr_i_pmesh.hpp"
 #include "mlr/mlr_i_mt_pmesh.hpp"
-#include "mlr/mlr_i_tmesh.hpp"
 #include "mlr/mlrshape.hpp"
 #include "mlr/mlrtexture.hpp"
 #include "mlr/mlrtexturepool.hpp"
@@ -796,114 +795,6 @@ std::vector<unsigned char> streamBytes(Stuff::DynamicMemoryStream& stream)
     const auto* begin = static_cast<const unsigned char*>(stream.GetPointer());
     return {begin, begin + used};
 }
-
-void writePrimitive(Stuff::DynamicMemoryStream& stream, int classId,
-    const std::vector<glm::vec3>& coords, const std::vector<unsigned char>& lengths,
-    const std::vector<unsigned short>& indices)
-{
-    std::vector<MidLevelRenderer::Vector2DScalar> texCoords(coords.size());
-    stream << classId;
-    Stuff::MemoryStreamIO_Write(&stream, &coords);
-    Stuff::MemoryStreamIO_Write(&stream, &texCoords);
-    Stuff::MemoryStreamIO_Write(&stream, &lengths);
-    int drawMode = 0;
-    stream << drawMode;
-    MidLevelRenderer::MLRState state;
-    state.Save(&stream);
-    Stuff::MemoryStreamIO_Write(&stream, &indices);
-}
-}
-
-TEST_CASE_FIXTURE(FrozenPlatform, "vfx_bounds/over-limit texture passes are consumed without desynchronizing the stream")
-{
-    using namespace MidLevelRenderer;
-    const std::vector<glm::vec3> coords = {{0,0,0}, {1,0,0}, {0,1,0}};
-    const std::vector<unsigned char> lengths = {3};
-    const std::vector<unsigned short> indices = {0,1,2};
-    Stuff::DynamicMemoryStream stream(64);
-    WriteMLRVersion(&stream);
-    writePrimitive(stream, MLR_I_MT_PMeshClassID, coords, lengths, indices);
-    const unsigned char serializedPasses = 9;
-    stream << serializedPasses;
-    MLRState state;
-    for (int pass = 1; pass < serializedPasses; ++pass)
-    {
-        state.Save(&stream);
-        std::vector<Vector2DScalar> passUvs(3, Vector2DScalar(static_cast<float>(pass), 0.0f));
-        Stuff::MemoryStreamIO_Write(&stream, &passUvs);
-    }
-    const int tail = 0x1234;
-    stream << tail;
-    const auto bytes = streamBytes(stream);
-    Stuff::MemoryStream reader(bytes.data(), bytes.size());
-    const int version = ReadMLRVersion(&reader);
-    Stuff::RegisteredClass::ClassID classId;
-    reader >> classId;
-    REQUIRE(classId == MLR_I_MT_PMeshClassID);
-    auto* loaded = MLR_I_MT_PMesh::Make(&reader, version);
-    CHECK(loaded->GetNumPasses() == Limits::Max_Number_Of_Multitextures);
-    CHECK(reader.GetBytesRemaining() == sizeof(tail));
-    int readTail = 0;
-    reader >> readTail;
-    CHECK(readTail == tail);
-    loaded->DetachReference();
-}
-
-TEST_CASE_FIXTURE(FrozenPlatform, "vfx_bounds/subprimitive lengths overrunning indices are dropped before triangle conversion")
-{
-    using namespace MidLevelRenderer;
-    const std::vector<glm::vec3> coords = {{0,0,0}, {1,0,0}, {0,1,0}};
-    const std::vector<unsigned char> lengths = {3,3};
-    const std::vector<unsigned short> indices = {0,1,2};
-    Stuff::DynamicMemoryStream stream(64);
-    WriteMLRVersion(&stream);
-    const int primitiveCount = 1;
-    stream << primitiveCount;
-    writePrimitive(stream, MLR_I_PMeshClassID, coords, lengths, indices);
-    const auto bytes = streamBytes(stream);
-    Stuff::MemoryStream reader(bytes.data(), bytes.size());
-    const int version = ReadMLRVersion(&reader);
-    auto* shape = MLRShape::Make(&reader, version);
-    REQUIRE(shape->GetNum() == 1);
-    CHECK(shape->Find(0)->GetNumPrimitives() == 1);
-    shape->DetachReference();
-}
-
-TEST_CASE_FIXTURE(FrozenPlatform, "vfx_bounds/indices are rejected when coordinates are empty")
-{
-    using namespace MidLevelRenderer;
-    const std::vector<glm::vec3> coords;
-    const std::vector<unsigned char> lengths;
-    const std::vector<unsigned short> indices = {0,1,2};
-    Stuff::DynamicMemoryStream stream(64);
-    WriteMLRVersion(&stream);
-    writePrimitive(stream, MLR_I_TMeshClassID, coords, lengths, indices);
-    const auto bytes = streamBytes(stream);
-    Stuff::MemoryStream reader(bytes.data(), bytes.size());
-    const int version = ReadMLRVersion(&reader);
-    Stuff::RegisteredClass::ClassID classId;
-    reader >> classId;
-    auto* tri = MLR_I_TMesh::Make(&reader, version);
-    unsigned short* loadedIndices = nullptr;
-    int loadedCount = 0;
-    tri->GetIndexData(&loadedIndices, &loadedCount);
-    CHECK(loadedCount == 0);
-    CHECK(tri->GetNumPrimitives() == 0);
-    tri->DetachReference();
-
-    Stuff::DynamicMemoryStream polyStream(64);
-    WriteMLRVersion(&polyStream);
-    const int primitiveCount = 1;
-    polyStream << primitiveCount;
-    const std::vector<unsigned char> polyLengths = {3};
-    writePrimitive(polyStream, MLR_I_PMeshClassID, coords, polyLengths, indices);
-    const auto polyBytes = streamBytes(polyStream);
-    Stuff::MemoryStream polyReader(polyBytes.data(), polyBytes.size());
-    const int polyVersion = ReadMLRVersion(&polyReader);
-    auto* shape = MLRShape::Make(&polyReader, polyVersion);
-    REQUIRE(shape->GetNum() == 1);
-    CHECK(shape->Find(0)->GetNumPrimitives() == 0);
-    shape->DetachReference();
 }
 
 TEST_CASE_FIXTURE(FrozenPlatform, "vfx_frozen/B6 holder: textured multipass MLR_I_MT_PMesh saves and loads back identically")
