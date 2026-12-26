@@ -398,6 +398,8 @@ void drawConsent(bool& homeTab) {
     if (mcButton("HOME NETWORK", 220 * s, false, true)) homeTab = true;
 }
 
+std::string hostedPort;   // the port the host pressed HOST GAME with, shown with the addresses while the host waits
+void drawAddresses(const std::vector<std::string>& addresses, const std::string& port);
 void drawHomePart(int& selectedMission, const std::vector<std::string>& addresses) {
     static char endpoint[64] = "127.0.0.1:23460";
     const float s = look.s;
@@ -409,7 +411,10 @@ void drawHomePart(int& selectedMission, const std::vector<std::string>& addresse
     ImGui::InputText("##home_address", endpoint, sizeof(endpoint));
     ImGui::SameLine();
     ImGui::TextUnformatted("Type the host's address to join, or the port to host on.");
-    const std::string port = mc2::net::allInterfacesEndpoint(endpoint).substr(std::string_view("0.0.0.0").size());   // ":23460"
+    // A bare number is a port to host on: "24567" means ":24567".
+    const std::string_view typedView(endpoint);
+    const std::string typed = !typedView.empty() && std::ranges::all_of(typedView, [](char c) { return c >= '0' && c <= '9'; }) ? ":" + std::string(typedView) : std::string(typedView);
+    const std::string port = mc2::net::allInterfacesEndpoint(typed).substr(std::string_view("0.0.0.0").size());   // ":23460"
     ImGui::Dummy(ImVec2(0, 6 * s));
     ImGui::TextUnformatted("Mission");
     ImGui::SetNextItemWidth(420 * s);
@@ -423,7 +428,8 @@ void drawHomePart(int& selectedMission, const std::vector<std::string>& addresse
     ImGui::Dummy(ImVec2(0, 10 * s));
     if (mcButton("HOST GAME", 220 * s, false, true)) {
         // The page promises every interface at the typed port; the transport binds exactly the address it is given.
-        mc2::net::openLobby(true, mc2::net::allInterfacesEndpoint(endpoint), stockMissionName(selectedMission));
+        hostedPort = port;
+        mc2::net::openLobby(true, mc2::net::allInterfacesEndpoint(typed), stockMissionName(selectedMission));
         if (mc2::net::lobbyState().error.empty() && mc2_diag::tagRequested("COOP_UI")) std::fprintf(stderr, "[COOP_UI] Listening 0 0\n");
     }
     if (!internetProofNames()) coopProofItem("Host");
@@ -435,6 +441,10 @@ void drawHomePart(int& selectedMission, const std::vector<std::string>& addresse
     ImGui::Dummy(ImVec2(0, 4 * s));
     ImGui::TextUnformatted("FIND GAME looks on this network only. The host presses HOST GAME first.");
     ImGui::Dummy(ImVec2(0, 14 * s));
+    drawAddresses(addresses, port);
+}
+void drawAddresses(const std::vector<std::string>& addresses, const std::string& port) {
+    const float s = look.s;
     std::vector<std::string> shown;
     for (const auto& address : addresses) if (!virtualAddress(address)) shown.push_back(address);
     if (shown.empty()) shown = addresses;
@@ -587,7 +597,7 @@ void mc2::coop_page::draw() {
     // The body: a region of fixed height, so the footer (errors, BACK) sits at the same place on every part.
     const float footerH = 26 * s * 2 + 44 * s;
     const float bodyH = std::max(100 * s, ImGui::GetContentRegionAvail().y - footerH);
-    ImGui::BeginChild("##coop_body", ImVec2(-1, bodyH), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    ImGui::BeginChild("##coop_body", ImVec2(-1, bodyH));   // scrolls when the text is large
     if (idleLobby && !internetRunning) {
         if (homeTab || !hasService) drawHomePart(selected, addresses);
         else if (!internetPage.consented && internetProofNames()) {   // a scripted proof run has no one to click CONTINUE
@@ -605,6 +615,7 @@ void mc2::coop_page::draw() {
         ImGui::Dummy(ImVec2(0, 10 * s));
         heading(state.hosting ? "HOSTING" : "JOINING");
         ImGui::TextUnformatted(state.hosting ? "Waiting for the other player..." : lobbySearch ? "Looking for a game on this network..." : "Connecting...");
+        if (state.hosting) drawAddresses(addresses, hostedPort);
     }
     ImGui::EndChild();
 

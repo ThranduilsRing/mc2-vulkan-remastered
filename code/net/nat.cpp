@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <charconv>
+#include <chrono>
 #include <condition_variable>
 #include <mutex>
 #include <random>
@@ -203,14 +204,31 @@ struct PlumWorker {
     std::condition_variable wake;
     std::shared_ptr<PlumAttempt> wanted;
     bool stopping = false;
+    std::mutex doneMutex;
+    std::condition_variable doneWake;
+    bool done = false;
     std::thread thread{[this] { run(); }};
 
     ~PlumWorker() {
-        { std::lock_guard lock(mutex); stopping = true; }
-        wake.notify_one();
+        requestStop();
         thread.join();
     }
+    void requestStop() {
+        { std::lock_guard lock(mutex); stopping = true; }
+        wake.notify_one();
+    }
+    // True when the thread has ended within the bound.
+    bool waitDone(std::uint32_t boundMs) {
+        std::unique_lock lock(doneMutex);
+        return doneWake.wait_for(lock, std::chrono::milliseconds(boundMs), [&] { return done; });
+    }
     void run() {
+        runLoop();
+        std::lock_guard lock(doneMutex);   // notified under the lock: the owner may destroy this the moment it sees done
+        done = true;
+        doneWake.notify_all();
+    }
+    void runLoop() {
         std::unique_lock lock(mutex);
         for (;;) {
             wake.wait(lock, [&] { return stopping || wanted; });
@@ -270,6 +288,13 @@ private:
     std::shared_ptr<PlumAttempt> attempt_;
 };
 }
-void shutdownPortMapping() { plumWorker.reset(); }
+void shutdownPortMapping() {
+    auto worker = std::move(plumWorker);
+    plumWorker.reset();
+    if (!worker) return;
+    worker->requestStop();
+    // A router that takes the removal but stalls its reply must not hold the game open: past the bound the worker is left to the process end.
+    if (!worker->waitDone(1000)) new std::shared_ptr<PlumWorker>(std::move(worker));
+}
 std::unique_ptr<PortBackend> makePlumBackend() { return std::make_unique<PlumBackend>(); }
 }

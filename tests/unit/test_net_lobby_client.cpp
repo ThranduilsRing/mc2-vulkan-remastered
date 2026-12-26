@@ -210,6 +210,8 @@ TEST_CASE("NetLobbyClient/broken, too long, 404, 429 and wrong answers are plain
     CHECK(firstOf(std::string(200, '[') + std::string(200, ']')).errorCode == "bad_response");
     CHECK(firstOf(R"({"error":"not_found"})", 404).errorCode == "not_found");
     CHECK(firstOf("{}", 302).errorCode == "bad_response");
+    CHECK(firstOf(R"({"error":"closed"})", 503).errorCode == "closed");   // a closed list is not a broken connection
+    CHECK(firstOf("{}", 503).errorCode == "server");
     TestServer server([](const std::string&, const std::string&, const std::string&) { return Reply{429, "{}"}; });
     LobbyClient c(server.url());
     c.list(12);

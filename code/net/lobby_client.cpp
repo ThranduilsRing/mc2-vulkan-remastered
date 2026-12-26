@@ -781,6 +781,7 @@ void LobbyClient::execute(const Job& job, std::uint64_t token) {
     if (!r.error.empty()) return fail(r.error, true);
     if (r.status >= 300 && r.status < 400) return fail("bad_response", true);
     if (r.status == 429) return fail("too_many", true);
+    if (r.status == 503 && answerError(r.body) == "closed") return fail("closed", false);
     if (r.status >= 500) return fail("server", true);
     if (r.status >= 400) {
         std::string code = answerError(r.body);

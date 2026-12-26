@@ -2,7 +2,7 @@
 
 MC2 changes: retain late grants for removal and skip rediscovery on shutdown (client.c),
 exclude carrier shared IPv4 space from direct mode (addr.c), encode PCP lifetimes in
-network order (pcp.c) and release Windows routing tables on success (net.c).
+network order and no refresh maths for a removal answered with a grant (pcp.c) and release Windows routing tables on success (net.c).
 
 [![License: MPL 2.0](https://img.shields.io/badge/License-MPL_2.0-blue.svg)](https://www.mozilla.org/en-US/MPL/2.0/)
 [![Build](https://github.com/paullouisageneau/libplum/actions/workflows/build.yml/badge.svg)](https://github.com/paullouisageneau/libplum/actions/workflows/build.yml)

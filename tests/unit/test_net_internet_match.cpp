@@ -395,3 +395,32 @@ TEST_CASE("internet match: list refresh, game state, player name") {
     CHECK(meetingNumber("00000000000000FF", n)); CHECK(n == 255);
     CHECK_FALSE(meetingNumber("xyz", n));
 }
+TEST_CASE("internet match: a waiting host asks for the outside port again and lists the game at the new one") {
+    Rig r;
+    r.nat.report.routerPort = 51000;
+    r.nat.report.router = PortBackend::State::Open;
+    r.hostToWaiting();
+    r.now += InternetMatch::portRefreshMs;
+    r.step();
+    CHECK(r.service.hosts.size() == 1);   // same port: nothing changes
+    r.nat.report.routerPort = 51777;
+    r.now += InternetMatch::portRefreshMs;
+    r.step();
+    REQUIRE(r.service.hosts.size() == 2);
+    CHECK(r.service.hosts[1].port == 51777);
+    CHECK(r.service.closes == 1);
+    CHECK(r.match.code().empty());
+    r.service.events.push_back(hosted("ABCDEF"));
+    r.step();
+    CHECK(r.match.code() == "ABC-DEF");
+    CHECK(r.match.phase() == InternetMatch::Phase::Waiting);
+}
+TEST_CASE("internet match: a closed list ends the waiting host with no code") {
+    Rig r;
+    r.hostToWaiting();
+    LobbyEvent closed; closed.kind = LobbyEvent::Kind::Closed;
+    r.service.events.push_back(closed);
+    r.step();
+    CHECK(r.match.phase() == InternetMatch::Phase::Failed);
+    CHECK(r.match.code().empty());
+}

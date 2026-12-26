@@ -140,6 +140,25 @@ void InternetMatch::startMeeting(const std::string& guest, const std::string& ad
     nat_.meet(number, std::move(partner));
 }
 
+int InternetMatch::chosenPort(const Session::NatReport& report) const {
+    const auto endpoint = parseEndpoint(report.publicEndpoint);
+    int port = report.routerPort;
+    if (endpoint && (!port || report.router == PortBackend::State::Direct)) port = endpoint->port;
+    return port;
+}
+LobbyHostRequest InternetMatch::hostRequest(int port) const {
+    LobbyHostRequest request;
+    request.proto = setup_.proto;
+    request.build = setup_.build;
+    request.mods = setup_.mods;
+    request.name = setup_.name;
+    request.mission = setup_.mission;
+    request.title = setup_.title;
+    request.isPrivate = setup_.isPrivate;
+    request.port = port;
+    return request;
+}
+
 void InternetMatch::onEvent(const LobbyEvent& event, std::uint32_t) {
     using Kind = LobbyEvent::Kind;
     switch (event.kind) {
@@ -235,22 +254,15 @@ void InternetMatch::step(std::uint32_t nowMs) {
         const bool routerSettled = report.router != PortBackend::State::Pending;
         if (!((report.stunDone && routerSettled) || nowMs - began_ >= publicPortWaitMs)) break;
         publicEndpoint_ = parseEndpoint(report.publicEndpoint);
-        int port = report.routerPort;
-        if (publicEndpoint_ && (!port || report.router == PortBackend::State::Direct)) port = publicEndpoint_->port;
+        const int port = chosenPort(report);
         if (port <= 0 || port > 65535) {
             fail("Your internet address could not be found. Check your internet connection. Typed addresses and the home network button still work.");
             break;
         }
         if (host_) {
-            LobbyHostRequest request;
-            request.proto = setup_.proto;
-            request.build = setup_.build;
-            request.mods = setup_.mods;
-            request.name = setup_.name;
-            request.mission = setup_.mission;
-            request.title = setup_.title;
-            request.isPrivate = setup_.isPrivate;
-            request.port = port;
+            hostedPort_ = port;
+            portAskedAt_ = nowMs;
+            const auto request = hostRequest(port);
             phase_ = Phase::Registering;
             status_ = "Opening your game in the list ...";
             service_.host(request);
@@ -268,6 +280,19 @@ void InternetMatch::step(std::uint32_t nowMs) {
         break;
     }
     case Phase::Waiting:
+        if (host_ && registered_ && nowMs - portAskedAt_ >= portRefreshMs) {
+            // A home router forgets an idle outside port: ask again, and list the game at the new port when it changed.
+            portAskedAt_ = nowMs;
+            const int port = chosenPort(nat_.natReport());
+            if (port > 0 && port <= 65535 && port != hostedPort_) {
+                hostedPort_ = port;
+                service_.closeHosted();
+                registered_ = false;
+                code_.clear();
+                status_ = "Opening your game in the list ...";
+                service_.host(hostRequest(port));
+            }
+        }
         if (!queue_.empty()) {
             const auto guest = queue_.front();
             queue_.erase(queue_.begin());
