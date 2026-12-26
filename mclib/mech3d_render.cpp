@@ -1,4 +1,5 @@
 #include "render_snap.h"
+#include "pilot_flight.h"
 #include "sim_overlap.h"
 #include "mech_texname_derive.h"
 #include "terrain_runtime.h"
@@ -160,8 +161,9 @@ bool Mech3DAppearance::recalcBounds (void)
 	bool wasInView = inView;
 	// Pilot chase camera: a mech in a jump flies its arc in the animation root, far above its ground position, and the camera frames it there. The field-of-view
 	// admission would test the ground point and cull the airborne mech from the frame, so while a pilot view is active the cull point rises with the arc.
-	glm::vec3 cullPos = position;
-	if (g_pilotLiftJumpCull && (isInJump() || isJumpAirborne())) {
+	const auto* flight = mc2::pilot::flightFor(this);
+	glm::vec3 cullPos = flight ? flight->centre : position;
+	if (!flight && g_pilotLiftJumpCull && (isInJump() || isJumpAirborne())) {
 		const glm::vec3 n = getNodeNamePosition("cockpit");
 		if (std::isfinite(n.z) && n.z > cullPos.z) cullPos.z = n.z;
 	}
@@ -306,6 +308,7 @@ bool Mech3DAppearance::recalcBounds (void)
 				boxCoords[7].y = position.y + mechType->typeUpperLeft.y;
 				boxCoords[7].z = position.z + mechType->typeLowerRight.z + baseRootNodeDifference;
 	
+				if (flight) flight->centreBox(boxCoords);
 				mc2snap::liftBoxZ(boxCoords, visualDelta_);   // UNIT-VISUAL-SNAP-2: selection box follows the drawn mesh
 
 				float maxX = 0.0f, maxY = 0.0f;
