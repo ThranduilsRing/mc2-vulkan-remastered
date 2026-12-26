@@ -194,7 +194,7 @@ long TG_TypeNode::MakeFromHelper (BYTE *aseBuffer, mc2::czstring fileName)
 	nodeName += strlen(ASE_NODE_NAME);
 	if (*nodeName)
 		nodeName++;
-	GetNameData(nodeName,nodeString);
+	GetNameData(nodeName,nodeString,sizeof(nodeString));
 	
 #ifdef _DEBUG
 	if (strlen(nodeString) >= TG_NODE_ID)
@@ -217,7 +217,7 @@ long TG_TypeNode::MakeFromHelper (BYTE *aseBuffer, mc2::czstring fileName)
 		parentName += strlen(ASE_NODE_PARENT);
 		if (*parentName)
 			parentName++;
-		GetNameData(parentName,nodeString);
+		GetNameData(parentName,nodeString,sizeof(nodeString));
 		
 		strncpy(parentId, nodeString, sizeof(parentId) - 1);
 		parentId[sizeof(parentId) - 1] = '\0';
@@ -497,7 +497,7 @@ long TG_TypeShape::MakeFromHelper (BYTE *aseBuffer, mc2::czstring fileName)
 	nodeName += strlen(ASE_NODE_NAME);
 	if (*nodeName)
 		nodeName++;
-	GetNameData(nodeName,nodeString);
+	GetNameData(nodeName,nodeString,sizeof(nodeString));
 	
 #ifdef _DEBUG
 	if (strlen(nodeString) >= TG_NODE_ID)
@@ -520,7 +520,7 @@ long TG_TypeShape::MakeFromHelper (BYTE *aseBuffer, mc2::czstring fileName)
 		parentName += strlen(ASE_NODE_PARENT);
 		if (*parentName)
 			parentName++;
-		GetNameData(parentName,nodeString);
+		GetNameData(parentName,nodeString,sizeof(nodeString));
 		
 		strncpy(parentId, nodeString, sizeof(parentId) - 1);
 		parentId[TG_NODE_ID - 1] = '\0';
