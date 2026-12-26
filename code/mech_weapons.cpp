@@ -343,7 +343,7 @@ long BattleMech::fireWeapon (GameObjectPtr target, float targetTime, long weapon
 						weaponFX->setAimedTarget(target->getWatchID());
 				}
 				else {
-					weaponFX->connect(this, *targetPoint, &curShotInfo, sourceHotSpot);
+					weaponFX->connect(this, *targetPoint, &curShotInfo, sourceHotSpot, true, pilotRange.has_value());
 				}
 				printFireWeaponDebugInfo(target, targetPoint, attackChance, aimLocation, hitRoll, &curShotInfo);
 			}
@@ -425,7 +425,7 @@ long BattleMech::fireWeapon (GameObjectPtr target, float targetTime, long weapon
 				}
 				else 
 				{
-					weaponFX->connect(this, *targetPoint, &shotInfo, sourceHotSpot);
+					weaponFX->connect(this, *targetPoint, &shotInfo, sourceHotSpot, true, pilotRange.has_value());
 				}
 				printFireWeaponDebugInfo(target, targetPoint, attackChance, aimLocation, hitRoll, &shotInfo);
 			}

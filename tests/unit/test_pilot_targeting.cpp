@@ -291,17 +291,17 @@ TEST_CASE("pilot missile redirected to the HUD lock keeps no reticle hit section
 	CHECK(missileSectionApplies(false, false));   // direct-fire weapons unchanged
 }
 
-TEST_CASE("pilot dead and disabled units drop off lock and map; close lock fallback") {
+TEST_CASE("pilot dead and disabled units drop off lock and map; a close lock respects manual aim") {
 	CHECK(liveContact(false, false));
 	CHECK_FALSE(liveContact(true, false));
 	CHECK_FALSE(liveContact(false, true));
 	TargetCand live[1] = {{7, 57.0f}};
 	CHECK(pickTarget(0, live, 7, 0) == 7);
 	CHECK(pickTarget(0, std::span<TargetCand>{}, 7, 0) == 0);                // the wreck left the candidate set: lock clears
-	CHECK(closeLockFallback(false, true, 45.0f));
-	CHECK_FALSE(closeLockFallback(false, true, 61.0f));
-	CHECK_FALSE(closeLockFallback(true, true, 45.0f));                       // the ray struck a unit: that unit is the aim
-	CHECK_FALSE(closeLockFallback(false, false, 45.0f));
+	const bool closeLock = pickTarget(0, live, 7, 0) == 7;
+	CHECK_FALSE(aimFallsBackToLock(kAimAssistOff, false, closeLock));
+	CHECK(aimFallsBackToLock(kAimAssistLock, false, closeLock));
+	CHECK_FALSE(aimFallsBackToLock(kAimAssistLock, false, closeLock, true)); // blocked by friendly structure
 }
 
 // MISSILE-1221 item 2: a mover removed by script (objectRemove -> freeMover -> release()) is no lock and has no pilot to notify.

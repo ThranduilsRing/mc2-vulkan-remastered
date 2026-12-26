@@ -408,12 +408,13 @@ class WeaponBolt : public GameObject
 				myOwner->appearance->setWeaponNodeRecycle(sourceHS,BASE_NODE_RECYCLE_TIME);
 		}
 		
-		void connect (GameObjectPtr source, glm::vec3 targetLoc, WeaponShotInfo* shotInfo = nullptr, long sourceHS = 0, bool expandSalvo = true)
+		void connect (GameObjectPtr source, glm::vec3 targetLoc, WeaponShotInfo* shotInfo = nullptr, long sourceHS = 0, bool expandSalvo = true, bool sightPoint = false)
 		{
 			salvoId = 0; salvoPlace = salvoSize = 0;
 			ownerWID = source->getWatchID();
 			targetWID = 0;
-			if (targetHotSpot == mc2::pilot::kSightPoint) targetHotSpot = 0;
+			if (sightPoint) targetHotSpot = mc2::pilot::kSightPoint;
+			else if (targetHotSpot == mc2::pilot::kSightPoint) targetHotSpot = 0;
 			aimedTargetWID = 0;		// Pool reuse must not retain an aimed target.
 			hotSpotNumber = sourceHS;
 			
