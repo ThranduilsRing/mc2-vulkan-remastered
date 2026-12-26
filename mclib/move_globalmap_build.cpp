@@ -224,6 +224,16 @@ long GlobalMap::init (PacketFilePtr packetFile, long whichPacket, bool restoreSa
 	}
 	if (result == 0)
 		Fatal(result, " GlobalMap.init: unable to read areaMap packet ");
+	{
+		for (size_t c = 0; c < static_cast<size_t>(height) * static_cast<size_t>(width); c++) {
+			if (areaMap[c] < -2 || areaMap[c] >= numAreas) {
+				MC2_LOG(Io, Error, "move: global move map areaMap cell {} is {}; the map is not loaded",
+					static_cast<int>(c), static_cast<int>(areaMap[c]));
+				badLoad = true;
+				return(13 + numDoorInfos + (numDoors + NUM_DOOR_OFFSETS) * 2);
+			}
+		}
+	}
 
 	// Same mod-tolerance pattern for areas packet. Carver5O may also have
 	// a larger areas struct size per entry (extended mod schema).
