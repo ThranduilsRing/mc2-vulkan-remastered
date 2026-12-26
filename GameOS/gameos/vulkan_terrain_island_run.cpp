@@ -440,7 +440,6 @@ void fill_frame_ubo(TerrainIsland* s, const Mc2TerrainTier1Feed& feed,
                            const Mc2TerrainTier1Patch& patch,
                            int32_t vkPoolLights, int32_t vkGridDim, TerrainFrameUBO& u) {
     std::memcpy(u.worldToClipGL, feed.worldToClipGL, sizeof(u.worldToClipGL));
-    { static int lab = 0; if (++lab >= 250 && lab <= 253) { std::printf("[LAB_CAM] frame=%d campos=%.3f %.3f %.3f M=", lab, static_cast<double>(feed.cameraPosMC2[0]), static_cast<double>(feed.cameraPosMC2[1]), static_cast<double>(feed.cameraPosMC2[2])); for (int i = 0; i < 16; ++i) std::printf("%.7g ", static_cast<double>(feed.worldToClipGL[i])); std::printf("\n"); std::fflush(stdout); } }
     u.mapSide      = feed.mapSide;
     u.halfMap      = feed.halfMap;
     u.blockOriginX = patch.blockOriginX;
