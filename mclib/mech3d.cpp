@@ -329,8 +329,8 @@ void Mech3DAppearance::copyTo (MechAppearanceData *data)
 
 	// Keep the legacy 10-byte prefix unchanged. ANIM saves the complete counted
 	// tables; Mission::save requires WNOD for tables beyond the old 10-node cap.
-	memcpy(data->nodeUsed,unitAnim().nodeUsed.data(),std::min<size_t>(10,unitAnim().nodeUsed.size()*sizeof(int32_t)));
-	memcpy(data->nodeRecycle,unitAnim().nodeRecycle.data(),std::min<size_t>(10,unitAnim().nodeRecycle.size()*sizeof(float)));
+	memcpy(data->nodeUsed,unitAnim().nodeUsed.data(),std::min<size_t>(10*sizeof(int32_t),unitAnim().nodeUsed.size()*sizeof(int32_t)));
+	memcpy(data->nodeRecycle,unitAnim().nodeRecycle.data(),std::min<size_t>(10*sizeof(float),unitAnim().nodeRecycle.size()*sizeof(float)));
 
 	data->isSmoking = isSmoking;
 	data->isWaking = isWaking;
@@ -376,8 +376,8 @@ void Mech3DAppearance::copyFrom (MechAppearanceData *data)
 	currentLOD = 0; // Camera-derived; legacy saves may name an unavailable LOD.
 
 	// Mirror of copyTo: only 10 bytes were saved, and a table shorter than that must not be over-written.
-	memcpy(unitAnim().nodeUsed.data(),data->nodeUsed,std::min<size_t>(10,unitAnim().nodeUsed.size()*sizeof(int32_t)));
-	memcpy(unitAnim().nodeRecycle.data(),data->nodeRecycle,std::min<size_t>(10,unitAnim().nodeRecycle.size()*sizeof(float)));
+	memcpy(unitAnim().nodeUsed.data(),data->nodeUsed,std::min<size_t>(10*sizeof(int32_t),unitAnim().nodeUsed.size()*sizeof(int32_t)));
+	memcpy(unitAnim().nodeRecycle.data(),data->nodeRecycle,std::min<size_t>(10*sizeof(float),unitAnim().nodeRecycle.size()*sizeof(float)));
 
 	isSmoking = -1;
 	if (data->isSmoking >= 0)
@@ -416,7 +416,8 @@ void Mech3DAppearance::copyFrom (MechAppearanceData *data)
 		localResult = localToWorld * shapeOrigin;
 					
  		gosFX::Effect::ExecuteInfo info(static_cast<Stuff::Time>(scenarioTime),&localResult,nullptr);
-		jumpJetEffect->Start(&info);
+		if (jumpJetEffect)
+			jumpJetEffect->Start(&info);
 	}
 
 	isHelicopter = data->isHelicopter;
