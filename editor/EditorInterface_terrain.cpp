@@ -27,9 +27,9 @@ int EditorInterface::NewHeightMap()
 				gosASSERT(result == NO_ERR);
 
 				struct TGAFileHeader theader;
-				tgaFile.read((MemoryPtr)&theader,sizeof(TGAFileHeader));
-
-				if ((theader.width != land->realVerticesMapSide) || (theader.height != land->realVerticesMapSide))
+				if ((result != NO_ERR) || (tgaFile.fileSize() < sizeof(TGAFileHeader)) ||
+					(tgaFile.read((MemoryPtr)&theader,sizeof(TGAFileHeader)) != (long)sizeof(TGAFileHeader)) ||
+					(theader.width != land->realVerticesMapSide) || (theader.height != land->realVerticesMapSide))
 				{
 					AfxMessageBox(IDS_WRONG_SIZE_HEIGHT_MAP);
 					endFlag = false;
