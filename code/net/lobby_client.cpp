@@ -641,6 +641,13 @@ void LobbyClient::emit(const Job& job, LobbyEvent event, int backOff) {
     } else if (job.kind == Job::Kind::Host) {
         hostPending_ = false;
         closeAfterHost_ = false;
+        if (event.kind == LobbyEvent::Kind::Error) {   // a failed (re-)registration ends the hosting: no wait follows, so the owner is told the code is dead
+            LobbyEvent closed;
+            closed.kind = LobbyEvent::Kind::Closed;
+            events_.push_back(std::move(event));
+            events_.push_back(std::move(closed));
+            return;
+        }
     }
     if (event.kind == LobbyEvent::Kind::Closed && job.kind == Job::Kind::Wait) hosting_ = false;
     events_.push_back(std::move(event));

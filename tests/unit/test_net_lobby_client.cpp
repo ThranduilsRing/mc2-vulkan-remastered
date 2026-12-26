@@ -271,6 +271,27 @@ TEST_CASE("NetLobbyClient/a forgotten game is registered again with a new code")
     CHECK(all[1].hosted.code == "ABC-DEF");
 }
 
+TEST_CASE("NetLobbyClient/a forgotten game that cannot be registered again ends with an error and a Closed") {
+    std::atomic<int> posts{0};
+    TestServer server([&](const std::string&, const std::string& path, const std::string&) {
+        if (path == "/v1/games") return posts++ == 0 ? Reply{200, R"({"id":"g1","code":"K7QF2M","token":"t"})"} : Reply{429, R"({"error":"too_many"})"};
+        if (path == "/v1/games/g1/wait") return Reply{404, R"({"error":"not_found"})"};
+        return Reply{200, R"({"guests":[]})", 100};
+    });
+    setService(server.url());
+    LobbyClient c;
+    LobbyHostRequest h;
+    h.proto = 12; h.build = hex16; h.port = 23460;
+    c.host(h);
+    std::vector<LobbyEvent> all;
+    for (int i = 0; i < 6 && all.size() < 3; ++i) for (auto& e : waitEvents(c)) all.push_back(e);
+    REQUIRE(all.size() >= 3);
+    CHECK(all[0].kind == LobbyEvent::Kind::Hosted);
+    CHECK(all[1].kind == LobbyEvent::Kind::Error);
+    CHECK(all[1].errorCode == "too_many");
+    CHECK(all[2].kind == LobbyEvent::Kind::Closed);
+}
+
 TEST_CASE("NetLobbyClient/cancelling and destroying again and again with a request in flight leaves nothing behind") {
     TestServer server([](const std::string&, const std::string&, const std::string&) { return Reply{200, "{}", 0, true}; });
     setService(server.url());

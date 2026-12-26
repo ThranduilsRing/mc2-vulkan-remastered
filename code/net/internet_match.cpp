@@ -171,7 +171,7 @@ void InternetMatch::onEvent(const LobbyEvent& event, std::uint32_t) {
         break;
     case Kind::Error: {
         const std::string text = internetErrorText(event.errorCode, event.errorText);
-        // The client retries too_many and bad_response by itself while the host waits.
+        // The client retries too_many and bad_response of a wait by itself; a failed registration ends with a Closed from the client.
         const bool transient = event.errorCode == "network" || event.errorCode == "timeout" || event.errorCode == "server" ||
                                event.errorCode == "no_service" || event.errorCode == "too_many" || event.errorCode == "bad_response";
         if (phase_ == Phase::Idle) {
