@@ -580,6 +580,11 @@ int LogisticsVariant::init( CSVFile* file, LogisticsChassis* pChassis, int Varia
 		MC2_LOG(Core, Warn, "logistics: designer variant '{}' lost component {} ({}): {}", variantName, d.name, d.id, d.reason);
 
 	
+	// A single chassis represents several MC1 profiles with different armour and RP.
+	// Anchor stock to the original price, retaining the delta for subsequent refits.
+	long stockPrice = 0;
+	if (!profileID.empty() && file->readLong(22 + offset, 7, stockPrice) == NO_ERR && stockPrice > 0)
+		profileCostAdjustment = stockPrice - getCost();
 	layoutState.version = 2;
 	return 0;
 

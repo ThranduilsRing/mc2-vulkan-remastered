@@ -232,6 +232,7 @@ protected:
 		void inheritProfile( const LogisticsVariant& source ) {
 			profileID = source.profileID;
 			dropTons = source.dropTons;
+			profileCostAdjustment = source.profileCostAdjustment;
 		}
 		const std::string& baseProfile() const { return profileID; }
 		const std::string& saveKey() const { return isDesignerMech() && !profileID.empty() ? profileID : variantName; }
@@ -334,6 +335,7 @@ protected:
 		LogisticsChassis*	chassis;
 		void				releaseChassisRef();	// drop this variant's chassis share
 		std::string profileID, legacyName;
+		int profileCostAdjustment = 0;
 		float dropTons = 0; // optional MC1 profile mass, independent of the donor chassis
 		std::string			variantName;	// in file
 		
