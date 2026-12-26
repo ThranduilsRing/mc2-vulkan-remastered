@@ -64,10 +64,17 @@ inline constexpr IndexEntry kOwn{};
 template <Name n>
 consteval IndexEntry entryOf() noexcept {
     constexpr std::size_t idx = indexOf(n.sv());
-    constexpr IndexEntry e = idx != kNpos ? kIndex[idx] : kOwn<n>;
-    static_assert(!e.name.empty(), "gate: this name is not a setting this file knows. Either it is not in the gate table (Gates/gate_table.cpp), "
-                                   "or it has its own header: #include \"Gates/own/<NAME>.h\" (py -3 tools/gate_gen.py --sync-verified writes it)");
-    return e;
+    if constexpr (idx != kNpos) {
+        constexpr IndexEntry e = kIndex[idx];
+        static_assert(!e.name.empty(), "gate: this name is not a setting this file knows. Either it is not in the gate table (Gates/gate_table.cpp), "
+                                       "or it has its own header: #include \"Gates/own/<NAME>.h\" (py -3 tools/gate_gen.py --sync-verified writes it)");
+        return e;
+    } else {
+        constexpr IndexEntry e = kOwn<n>;
+        static_assert(!e.name.empty(), "gate: this name is not a setting this file knows. Either it is not in the gate table (Gates/gate_table.cpp), "
+                                       "or it has its own header: #include \"Gates/own/<NAME>.h\" (py -3 tools/gate_gen.py --sync-verified writes it)");
+        return e;
+    }
 }
 
 // The index line of gate `n`; naming it for an unknown gate is a compile error.
