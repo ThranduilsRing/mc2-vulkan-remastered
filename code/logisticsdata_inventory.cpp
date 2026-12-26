@@ -203,15 +203,16 @@ std::expected<void, int> LogisticsData::canPurchaseMech( LogisticsVariant* pVar 
 
 
 
-bool LogisticsData::repair( LogisticsMech& m )
+bool LogisticsData::repair( LogisticsMech& m, std::string_view system, int percent )
 {
-	const long cost = repairCost( m );
+	const auto left = m.damage.repaired( system, percent );
+	const long cost = m.damage.cost( campaignInfo().linear().repair, left );
 	if ( !cheatInfiniteMoney() )
 	{
 		if ( cost > getCBills() ) return false;
 		decrementCBills( static_cast<int>( cost ) );
 	}
-	m.damage = {};
+	m.damage = left;
 	return true;
 }
 

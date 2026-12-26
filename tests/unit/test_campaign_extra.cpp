@@ -4,6 +4,34 @@
 
 using namespace mc2::extra;
 
+TEST_CASE( "campaign extra: a condition bar buys only missing points in one system" )
+{
+	Damage d;
+	d.armorFull = 100;
+	d.armor[2] = 11;
+	d.armor[3] = 9;
+	d.structure[4] = 8;
+	d.engine = 2;
+	d.wreck = 1;
+	const Rates rates{ 3, 7, 13 };
+	CHECK( d.repaired( "armor", 75 ) == d );
+	const auto half = d.repaired( "armor", 90 );
+	CHECK( half.armorLost() == 10 );
+	CHECK( d.cost( rates, half ) == 30 );
+	CHECK( half.repaired( "armor", 90 ) == half );
+	CHECK( half.repaired( "internal", 90 ) == half ); // missing maximum
+	const auto structural = half.repaired( "internal", 100 );
+	CHECK( structural.structureLost() == 0 );
+	CHECK( structural.wreck == 1 );
+	CHECK( half.cost( rates, structural ) == 56 );
+	const auto running = structural.repaired( "engine", 100 );
+	CHECK( running.wreck == 0 );
+	CHECK( structural.cost( rates, running ) == 26 );
+	CHECK( running.cost( rates ) == 30 );
+	CHECK_FALSE( running.repaired( "armor", 100 ).any() );
+	CHECK_FALSE( d.repaired( "", 100 ).any() );
+}
+
 TEST_CASE( "campaign extra: damage, wounds and stock come back; a newer build's lines are kept" )
 {
 	State s;

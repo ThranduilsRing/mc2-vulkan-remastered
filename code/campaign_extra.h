@@ -37,9 +37,40 @@ struct Damage
 	int armorLost() const { return sum( armor ); }
 	int structureLost() const { return sum( structure ); }
 	bool any() const { return armorLost() || structureLost() || engine || wreck; }
-	long cost( const Rates& r ) const
+	// A condition bar buys points up to a target, never sells them back. Old saves
+	// without a maximum can still use the right end of the bar for a full repair.
+	Damage repaired( std::string_view system, int percent ) const
 	{
-		const long long c = static_cast<long long>( armorLost() ) * r.armor + static_cast<long long>( structureLost() ) * r.structure + static_cast<long long>( engine ) * r.engine;
+		if ( system.empty() ) return {};
+		Damage left = *this;
+		const auto points = [percent]( int lost, int full ) {
+			if ( percent >= 100 ) return lost;
+			if ( full <= 0 || percent <= 0 ) return 0;
+			return std::max( 0, lost - ( full * ( 100 - percent ) + 99 ) / 100 );
+		};
+		const auto mend = [&]( auto& damage, int full ) {
+			int count = points( sum( damage ), full );
+			for ( int& loss : damage )
+			{
+				const int n = std::min( count, loss );
+				loss -= n;
+				count -= n;
+			}
+		};
+		if ( system == "armor" ) mend( left.armor, armorFull );
+		else if ( system == "internal" ) mend( left.structure, structureFull );
+		else if ( system == "engine" ) left.engine -= points( engine, 3 );
+		else return *this;
+		// The save does not distinguish an engine wreck from a lost critical section.
+		if ( !left.structureLost() && !left.engine && ( structureLost() || engine ) ) left.wreck = 0;
+		return left;
+	}
+	long cost( const Rates& r ) const { return cost( r, {} ); }
+	long cost( const Rates& r, const Damage& left ) const
+	{
+		const long long c = static_cast<long long>( armorLost() - left.armorLost() ) * r.armor
+			+ static_cast<long long>( structureLost() - left.structureLost() ) * r.structure
+			+ static_cast<long long>( engine - left.engine ) * r.engine;
 		return static_cast<long>( std::clamp( c, 0LL, 2'000'000'000LL ) );
 	}
 	bool operator==( const Damage& ) const = default;
