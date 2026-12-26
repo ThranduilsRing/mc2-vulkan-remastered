@@ -147,7 +147,7 @@ class InfoWindow
 		void setScrollPos( int where );
 		void drawName( mc2::czstring name );
 
-		ForceGroupIcon* icon;	// raw: only setUnit() frees it; ~ForceGroupIcon reads its Mover, which may be gone when InfoWindow dies
+		ForceGroupIcon* icon;	// raw: setUnit() and ~InfoWindow free it; ~ForceGroupIcon reads its Mover, which may be gone when InfoWindow dies
 
 		static  long SCROLLLEFT;
 		static  long SCROLLRIGHT;
