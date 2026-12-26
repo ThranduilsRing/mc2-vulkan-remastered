@@ -209,6 +209,7 @@ TEST_CASE("internet match: a host loses the service while waiting, then the serv
     r.service.events.push_back(hosted("ABCDEF"));
     r.step();
     CHECK(r.match.code() == "ABC-DEF");
+    CHECK(r.match.notice().find("started your game again") != std::string::npos);
 }
 TEST_CASE("internet match: a failed replacement loses the old code and explains the error") {
     Rig r;
@@ -414,6 +415,7 @@ TEST_CASE("internet match: a waiting host lists the game anew only when neither 
     r.service.events.push_back(hosted("ABCDEF"));
     r.step();
     CHECK(r.match.code() == "ABC-DEF");
+    CHECK(r.match.notice().find("port changed") != std::string::npos);
     CHECK(r.match.phase() == InternetMatch::Phase::Waiting);
 }
 TEST_CASE("internet match: a slow router that opens a port later does not replace a code that still works") {

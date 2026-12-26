@@ -98,7 +98,7 @@ private:
     InternetNat& nat_;
     Phase phase_ = Phase::Idle;
     Setup setup_;
-    bool host_ = false, registered_ = false, closed_ = false, serviceClosed_ = false, natOn_ = false, listed_ = false, listWanted_ = false, listNow_ = false;
+    bool host_ = false, registered_ = false, closed_ = false, serviceClosed_ = false, natOn_ = false, listed_ = false, listWanted_ = false, listNow_ = false, portChanged_ = false;
     std::uint32_t began_ = 0, listAt_ = 0, listProto_ = 0, meetingsFailed_ = 0, portAskedAt_ = 0;
     int hostedPort_ = 0;
     std::string code_, status_, error_, notice_, listError_, picked_;
