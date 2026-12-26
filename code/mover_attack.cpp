@@ -288,7 +288,10 @@ void Mover::ammoExplosion (long ammoIndex) {
 	Assert(inventory[ammoIndex].ammoIndex < numAmmoTypes,inventory[ammoIndex].ammoIndex," Too Many Ammo Types ");
 	Assert(inventory[ammoIndex].ammoIndex >= 0,inventory[ammoIndex].ammoIndex," not enough Ammo Types ");
 
-	ammoTypeTotal[inventory[ammoIndex].ammoIndex].curAmount -= remainingAmmo;
+	if (inventory[ammoIndex].ammoIndex >= 0 &&
+		inventory[ammoIndex].ammoIndex < numAmmoTypes &&
+		inventory[ammoIndex].ammoIndex < MAX_AMMO_TYPES)
+		ammoTypeTotal[inventory[ammoIndex].ammoIndex].curAmount -= remainingAmmo;
 
 	// We can use the bodyLocation as the hitLocation since the location codes
 	// for all body locations are the same as the armor location codes.
