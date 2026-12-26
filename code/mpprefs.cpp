@@ -87,6 +87,8 @@ int MPPrefs::init( FitIniFile& file )
 	file.seekBlock( "ComboBoxes" );
 	long count = 0;
 	file.readIdLong( "ComboBoxCount", count );
+	if ( count > 3 )
+		count = 3;
 	char blockName[256];
 
 	const char* headers[3] = {"PlayerNameComboBox", "UnitNameComboBox", "UnitInsigniaComboBox" };
