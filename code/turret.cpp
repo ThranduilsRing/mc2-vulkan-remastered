@@ -1140,6 +1140,7 @@ long Turret::updateWeaponFireChunks (long which)
 			{
 				DebugWeaponFireChunk (&chunk, nullptr, this);
 				Assert(FALSE, 0, " Turret.updateWeaponFireChunks: NULL Terrain Target (save wfchunk.dbg file) ");
+				continue;
 			}
 			handleWeaponFire(chunk.weaponIndex,
 							 target,
@@ -1156,6 +1157,7 @@ long Turret::updateWeaponFireChunks (long which)
 			{
 				DebugWeaponFireChunk (&chunk, nullptr, this);
 				Assert(FALSE, 0, " Turret.updateWeaponFireChunks: NULL Special Target (save wfchunk.dbg file) ");
+				continue;
 			}
 			handleWeaponFire(chunk.weaponIndex,
 							 target,
