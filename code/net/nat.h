@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <compare>
 #include <span>
 #include <string>
 #include <string_view>
@@ -15,7 +16,7 @@ namespace mc2::net {
 struct Endpoint {
     std::uint32_t ip = 0;
     std::uint16_t port = 0;
-    bool operator==(const Endpoint&) const = default;
+    auto operator<=>(const Endpoint&) const = default;
 };
 // "a.b.c.d:port"; nothing else (no names, no port 0).
 std::optional<Endpoint> parseEndpoint(std::string_view text);
