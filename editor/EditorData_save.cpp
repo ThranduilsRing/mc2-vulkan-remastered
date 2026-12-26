@@ -375,8 +375,20 @@ bool EditorData::save( const char* fileName, bool quickSave )
 		}
 	}
 
+	// A failed mission load clears the land; saving then would dereference it and rename the files for nothing.
+	if (!land)
+	{
+		const char* msg = "No terrain is loaded, so there is nothing to save.";
+		EditorDataTrace("EditorData::save: refused, %s", msg);
+		printf("[SAVE_REFUSED v1] reason=no_land\n");
+		fflush(stdout);
+		if (!g_cliSuppressModals) AfxMessageBox(msg);
+		EditorInterface::instance()->UnsetBusyMode();
+		return false;
+	}
+
 	setMapName( fileName );
-	
+
 	char path[256];
 	
 	// append ".pak"
@@ -469,6 +481,13 @@ bool EditorData::save( const char* fileName, bool quickSave )
 		//MessageBox( NULL, buffer2, NULL, MB_OK );
 		/*I think MessageBox() would not be modal wrt the application.*/
 		if (!g_cliSuppressModals) AfxMessageBox(buffer2);
+
+		// Put the originals back; the .old copies are never deleted, and a failed restore leaves both in place.
+		if (!MoveFileEx(backupPath, originalPath, MOVEFILE_REPLACE_EXISTING))
+			EditorDataTrace("EditorData::save: create failed and restoring %s from %s failed; both files left", originalPath, backupPath);
+		if (!MoveFileEx(backupFit, newOriginalFit, MOVEFILE_REPLACE_EXISTING))
+			EditorDataTrace("EditorData::save: create failed and restoring %s from %s failed; both files left", (LPCSTR)newOriginalFit, (LPCSTR)backupFit);
+
 		EditorInterface::instance()->UnsetBusyMode();
 		return false;
 	}
