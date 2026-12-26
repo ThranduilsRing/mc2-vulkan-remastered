@@ -798,6 +798,7 @@ private:
 
 	void go( std::string_view to )
 	{
+		if ( to == name_ ) return;
 		for ( const auto& c : kCells )
 			if ( c.name == to ) { g_jump = c.cell; status = JUMP; pull_ = {}; arrow_ = {}; return; }
 	}
@@ -863,7 +864,7 @@ private:
 				focus_.reset();
 				readSaves();
 			}
-			else status = MAINMENU;
+			else refused_ = true;
 		}
 		else if ( verb == "menu" )   // our main menu does it: it has the checks and the messages
 		{
