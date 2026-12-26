@@ -112,11 +112,11 @@ void ControlGui::renderResults()
 		}
 		else
 		{
-			delta = missionResultsMoveInfo[OBJECTVE_MOVE_COUNT - 1].position - missionStatusInfos[0].location[0].y;
+			delta = missionResultsMoveInfo[RESULTS_MOVE_COUNT - 1].position - missionStatusInfos[0].location[0].y;
 			// grey down the screen
 			GUI_RECT rect = { 0, 0, Environment.screenWidth, Environment.screenHeight };
 			drawEmptyRect( rect, 0x44000000 );
-			if ( resultsTime < missionResultsMoveInfo[OBJECTVE_MOVE_COUNT - 1].time + .25 )
+			if ( resultsTime < missionResultsMoveInfo[RESULTS_MOVE_COUNT - 1].time + .25 )
 				startObjectives( 1 );
 		}
 
