@@ -402,7 +402,7 @@ bool EditorData::save( const char* fileName, bool quickSave )
 	strcat( backupPath,".old" );
 	//remove(backupPath);
 	//rename(originalPath, backupPath);
-	MoveFileEx(originalPath, backupPath, MOVEFILE_COPY_ALLOWED | MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+	const bool pakBackedUp = MoveFileEx(originalPath, backupPath, MOVEFILE_COPY_ALLOWED | MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
 
 	CString backupFit;
 	CString newOriginalFit;
@@ -414,7 +414,7 @@ bool EditorData::save( const char* fileName, bool quickSave )
 	backupFit.Replace( ".pak", ".fit" );
 	//remove(backupPath);
 	//rename(originalPath, backupPath);
-	MoveFileEx(newOriginalFit, backupFit, MOVEFILE_COPY_ALLOWED | MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+	const bool fitBackedUp = MoveFileEx(newOriginalFit, backupFit, MOVEFILE_COPY_ALLOWED | MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
 
 	//Don't move the ABL file.  Editor doesn't write one out!!!
 	/*
@@ -482,10 +482,10 @@ bool EditorData::save( const char* fileName, bool quickSave )
 		/*I think MessageBox() would not be modal wrt the application.*/
 		if (!g_cliSuppressModals) AfxMessageBox(buffer2);
 
-		// Put the originals back; the .old copies are never deleted, and a failed restore leaves both in place.
-		if (!MoveFileEx(backupPath, originalPath, MOVEFILE_REPLACE_EXISTING))
+		// Put back only what this save moved away; the .old copies are never deleted, and a failed restore leaves both in place.
+		if (pakBackedUp && !MoveFileEx(backupPath, originalPath, MOVEFILE_REPLACE_EXISTING))
 			EditorDataTrace("EditorData::save: create failed and restoring %s from %s failed; both files left", originalPath, backupPath);
-		if (!MoveFileEx(backupFit, newOriginalFit, MOVEFILE_REPLACE_EXISTING))
+		if (fitBackedUp && !MoveFileEx(backupFit, newOriginalFit, MOVEFILE_REPLACE_EXISTING))
 			EditorDataTrace("EditorData::save: create failed and restoring %s from %s failed; both files left", (LPCSTR)newOriginalFit, (LPCSTR)backupFit);
 
 		EditorInterface::instance()->UnsetBusyMode();
@@ -567,6 +567,11 @@ bool EditorData::save( const char* fileName, bool quickSave )
 		//MessageBox( NULL, buffer2, NULL, MB_OK );
 		/*I think MessageBox() would not be modal wrt the application.*/
 		if (!g_cliSuppressModals) AfxMessageBox(buffer2);
+
+		// The new .pak is already written; put back only the .fit this save moved away.
+		if (fitBackedUp && !MoveFileEx(backupFit, newOriginalFit, MOVEFILE_REPLACE_EXISTING))
+			EditorDataTrace("EditorData::save: fit create failed and restoring %s from %s failed; both files left", (LPCSTR)newOriginalFit, (LPCSTR)backupFit);
+
 		EditorInterface::instance()->UnsetBusyMode();
 		return false;
 	}
