@@ -441,7 +441,17 @@ std::expected<void, long> LogisticsData::validateCampaignSave(FitIniFile& file)
 	}
 
 	LogisticsMissionInfo probe;
-	return probe.load(file);
+	if (auto checked = probe.load(file); !checked)
+		return checked;
+	// A completed company is an archive. Refuse continuation before changing
+	// live state. An appended group leaves savedCampaignFinished() false.
+	if (probe.savedCampaignFinished() && PlayerFrontEnd::activeModId() == "mw4_campaign")
+	{
+		mc2::career::State saved;
+		if (mc2::career::read(file, saved) == mc2::career::Read::bad || !saved.active())
+			return std::unexpected(CAMPAIGN_SAVE_FINISHED);
+	}
+	return {};
 }
 
 std::expected<void, long> LogisticsData::load( FitIniFile& file )
