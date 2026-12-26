@@ -1,3 +1,4 @@
+#include "Gates/match_settings.h"
 #include "steady_ticks.h"
 #include "game_rules.h"
 #include "footprints.h"
@@ -922,15 +923,16 @@ long Mission::render (void)
 //----------------------------------------------------------------------------------
 float applyDifficultySkill (float chance, bool isPlayer)
 {
+	const auto difficulty = mc2::options::simulationDifficulty();
 	if (isPlayer)
 	{
-		switch (GameDifficulty)
+		switch (difficulty)
 		{
 			case 0:			//Easy
 			case 1:			//Medium
 			case 2:			//Hard
 			case 3:			//Really Hard
-				chance *= (static_cast<float>(globalPlayerSkills[GameDifficulty]) / 100.0);
+				chance *= (static_cast<float>(globalPlayerSkills[difficulty]) / 100.0);
 				return(chance);
 				break;
 
@@ -941,13 +943,13 @@ float applyDifficultySkill (float chance, bool isPlayer)
 	}
 	else
 	{
-		switch (GameDifficulty)
+		switch (difficulty)
 		{
 			case 0:			//Easy
 			case 1:			//Medium
 			case 2:			//Hard
 			case 3:			//Really Hard
-				chance *= (static_cast<float>(globalEnemySkills[GameDifficulty]) / 100.0);
+				chance *= (static_cast<float>(globalEnemySkills[difficulty]) / 100.0);
 				return(chance);
 				break;
 
@@ -961,15 +963,16 @@ float applyDifficultySkill (float chance, bool isPlayer)
 //----------------------------------------------------------------------------------
 float applyDifficultyWeapon (float dmg, bool isPlayer)
 {
+	const auto difficulty = mc2::options::simulationDifficulty();
 	if (isPlayer)
 	{
-		switch (GameDifficulty)
+		switch (difficulty)
 		{
 			case 0:			//Easy
 			case 1:			//Medium -- NO CHANGE!
 			case 2:			//Hard
 			case 3:			//Very Hard
-				dmg *= (static_cast<float>(globalPlayerWeapons[GameDifficulty]) / 100.0);
+				dmg *= (static_cast<float>(globalPlayerWeapons[difficulty]) / 100.0);
 				break;
 				
 			default:
@@ -978,13 +981,13 @@ float applyDifficultyWeapon (float dmg, bool isPlayer)
 	}
 	else
 	{
-		switch (GameDifficulty)
+		switch (difficulty)
 		{
 			case 0:			//Easy
 			case 1:			//Medium -- NO CHANGE!
 			case 2:			//Hard
 			case 3:			//Very Hard
-				dmg *= (static_cast<float>(globalEnemyWeapons[GameDifficulty]) / 100.0);
+				dmg *= (static_cast<float>(globalEnemyWeapons[difficulty]) / 100.0);
 				break;
 				
 			default:

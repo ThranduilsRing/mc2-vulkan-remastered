@@ -37,12 +37,12 @@ std::string allInterfacesEndpoint(std::string_view endpoint) {
 namespace {
 constexpr std::uint32_t magic = 0x314e324d; // M2N1, little endian fields
 constexpr std::uint32_t loadedMagic = 0x44414f4c; // LOAD, reserved transport control
-void fields(save::Archive& a, std::uint32_t& tag, std::uint32_t& version, Identity& id) {
-    a(tag, version, id.executable, id.content);
+void fields(save::Archive& a, Identity& id) {
+    a(id.executable, id.content);
     std::vector<std::uint8_t> name(id.mission.begin(), id.mission.end());
     a.sequence(name, 128);
     if (a.reading()) id.mission.assign(name.begin(), name.end());
-    a(id.roster, id.seed, id.syncData, id.difficulty, id.unlimitedAmmo);
+    a(id.roster, id.seed, id.syncData, id.difficulty, id.unlimitedAmmo, id.cpuPhongRetire, id.realLos, id.aoeStyle);
     a.sequence(id.components, 256, [](save::Archive& archive, Identity::Component& component) {
         std::vector<std::uint8_t> name(component.name.begin(), component.name.end());
         archive.sequence(name, 128);
@@ -58,20 +58,14 @@ std::string digestText(const save::Digest& digest) {
     return result;
 }
 namespace {
-constexpr std::string_view phongComponent = "option:CpuPhongRetire";
 constexpr std::string_view buildMismatch = "simulation code version mismatch";
-std::string phongMismatch(std::optional<bool> own, std::optional<bool> other) {
-    const auto word = [](std::optional<bool> value) { return !value ? "not set" : *value ? "TRUE" : "FALSE"; };
-    return std::string("CpuPhongRetire is ") + word(own) + " on this PC and " + word(other) +
-        " on the other PC. Set the same value in options.cfg on both PCs, then restart the game.";
-}
 // Fixed words only: a host never shows text that a visitor sent.
 std::string refusalText(std::string_view mismatch, std::uint32_t version, bool hosting) {
     std::string text(mismatch);
     if (mismatch.starts_with(buildMismatch))
         text = "The two players have different versions of the game (both have number " + std::to_string(version) +
             ", but not the same build). Install the same version on both PCs.";
-    else if (hosting && !mismatch.starts_with("CpuPhongRetire ") && !mismatch.starts_with("The two players "))
+    else if (hosting && !mismatch.starts_with("The two players "))
         text = "The two games do not match.";
     return hosting ? "A player tried to join. " + text : text;
 }
@@ -80,23 +74,12 @@ std::string versionsDiffer(std::uint32_t own, std::uint32_t other) {
     return "The two players have different versions of the game (this PC: " + std::to_string(own) + ", other PC: " +
         std::to_string(other) + "). Install the same version on both PCs.";
 }
-void setCpuPhongRetire(Identity& identity, bool value) {
-    save::Digest digest{};
-    digest[0] = value ? 1 : 0;
-    const auto found = std::ranges::find(identity.components, phongComponent, &Identity::Component::name);
-    if (found == identity.components.end()) identity.components.push_back({std::string(phongComponent), digest});
-    else found->digest = digest;
-}
-std::optional<bool> cpuPhongRetire(const Identity& identity) {
-    const auto found = std::ranges::find(identity.components, phongComponent, &Identity::Component::name);
-    if (found == identity.components.end()) return {};
-    return found->digest[0] != 0;
-}
 save::Bytes hello(const Identity& identity, std::uint32_t version) {
     save::Archive a;
     auto id = identity;
     auto tag = magic;
-    fields(a, tag, version, id);
+    a(tag, version);
+    fields(a, id);
     if (!a.good() || id.mission.empty()) throw std::runtime_error("invalid MP identity");
     return a.bytes();
 }
@@ -113,13 +96,13 @@ std::string checkHello(std::span<const std::uint8_t> packet, const Identity& loc
     save::Archive a(packet);
     Identity remote;
     std::uint32_t tag = 0, version = 0;
-    fields(a, tag, version, remote);
-    if (!a.finish() || tag != magic || remote.mission.empty()) return "malformed handshake";
-    if (version == ownVersion && !validMatchSettings(remote.difficulty, remote.unlimitedAmmo)) return "malformed handshake (match settings)";
-    if (version != ownVersion) return "protocol version mismatch";
+    a(tag, version);
+    if (!a.good() || tag != magic) return "malformed handshake";
+    if (version != ownVersion) return versionsDiffer(ownVersion, version);
+    fields(a, remote);
+    if (!a.finish() || remote.mission.empty()) return "malformed handshake";
+    if (!validMatchSettings(remote.difficulty, remote.unlimitedAmmo)) return "malformed handshake (match settings)";
     if (remote.executable != local.executable) return std::string(buildMismatch) + "; install a compatible simulation build";
-    // Before the block below: the game always joins with syncData, which skips the other components.
-    if (cpuPhongRetire(remote) != cpuPhongRetire(local)) return phongMismatch(cpuPhongRetire(local), cpuPhongRetire(remote));
     if (remote.syncData != local.syncData) return "simulation data sync capability mismatch";
     if (!local.syncData && remote.content != local.content) {
         std::string reason = "content SHA-256 mismatch";

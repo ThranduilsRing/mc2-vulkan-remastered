@@ -25,7 +25,7 @@ void setAll(bool changed)
 	}
 }
 
-void checkAll(bool changed)
+void checkAll(bool changed, bool localLos = true)
 {
 	CHECK(useSensors == !changed);
 	CHECK(useCollisions == !changed);
@@ -34,7 +34,7 @@ void checkAll(bool changed)
 	CHECK(CullPathAreas == changed);
 	CHECK(MaxMoveGoalChecks == (changed ? 5 : 60));
 	CHECK(NumDisableAtStart == (changed ? 3 : 0));
-	CHECK(useRealLOS == !changed);
+	CHECK(useRealLOS == localLos);
 	for (int team = 0; team < MAX_TEAMS; ++team) {
 		CAPTURE(team);
 		CHECK(MechWarrior::brainsEnabled[team] == !changed);
@@ -54,7 +54,7 @@ TEST_CASE("match switches: a match starts with the defaults")
 	Defaults guard;
 	setAll(true);
 	mc2::match::resetLocalSwitches(true);
-	checkAll(false);
+	checkAll(false, false);
 }
 
 TEST_CASE("match switches: a solo mission keeps what the player set")
@@ -62,7 +62,7 @@ TEST_CASE("match switches: a solo mission keeps what the player set")
 	Defaults guard;
 	setAll(true);
 	mc2::match::resetLocalSwitches(false);
-	checkAll(true);
+	checkAll(true, false);
 }
 
 TEST_CASE("match switches: the first solo mission after two matches has the player's own values again")
@@ -71,9 +71,9 @@ TEST_CASE("match switches: the first solo mission after two matches has the play
 	setAll(true);
 	mc2::match::resetLocalSwitches(true);
 	mc2::match::resetLocalSwitches(true);
-	checkAll(false);
+	checkAll(false, false);
 	mc2::match::resetLocalSwitches(false);
-	checkAll(true);
+	checkAll(true, false);
 	setAll(false);                            // changed in solo play afterwards: not put back a second time
 	mc2::match::resetLocalSwitches(false);
 	checkAll(false);
