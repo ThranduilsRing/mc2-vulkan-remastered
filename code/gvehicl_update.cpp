@@ -6,6 +6,7 @@
 #include "gvehicl_internal.h"
 #include "unit_name_slot.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
+#include "pilot_drive.h"
 #include "radar_filter.h"
 #include "hover_name.h"
 #include "tacticaloverview.h"
@@ -802,8 +803,10 @@ void GroundVehicle::renderView (const mc2::render_view::RenderView& view)
 	if (visualSinkDepth >= std::max(32.0f, getExtentRadius() * 2.0f)) return;
 	appearance->contactView = mc2::radar::worldContact(view.contact, getObjectClass(), hasNullSignature());
 	appearance->setSensorLevel(view.contact.sensorLevel());
-	appearance->publishBodyHidden(!view.contact.model);
+	const bool obstructing = mc2::pilot::hidesObstruction(this);
+	appearance->publishBodyHidden(!view.contact.model || obstructing);
 	appearance->settleOffscreenPose(view.position);
+	if (obstructing) return;
 	appearance->setAlphaValue(view.contact.model ? 0xff : 0);
 	using mc2::render_view::Mode;
 	switch (view.mode)

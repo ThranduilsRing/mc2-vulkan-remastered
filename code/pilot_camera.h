@@ -178,6 +178,26 @@ Placement placeChase(Rig r, float size, float previous, const std::vector<Blocke
 	return {placed, arm};
 }
 
+// Only draw-time occlusion. Keep a hostile target in front of the pilot visible even
+// when it fills the sight. A friendly crossing the sight can be just beyond the slot.
+inline bool obscuresPilot(Vec3 eye, Vec3 slot, Vec3 forward, const Blocker& body, bool friendly) {
+	const Vec3 toMech = sub(slot, eye);
+	const float arm = len(toMech);
+	const Vec3 centre = add(body.c, {0, 0, body.h * 0.5f});
+	const float depth = dot(sub(centre, eye), forward);
+	const float mechDepth = dot(toMech, forward);
+	if (!friendly && depth >= mechDepth) return false;
+	const float dx = body.c.x - eye.x, dy = body.c.y - eye.y;
+	if (dx*dx + dy*dy <= body.r * body.r && eye.z >= body.c.z && eye.z <= body.c.z + body.h) return true;
+	if (depth < 0) return false;
+	if (arm > 0.01f) {
+		const float crossing = entryDistance(eye, mul(toMech, 1.0f / arm), body);
+		if (crossing >= 0 && crossing <= arm) return true;
+	}
+	const float sight = entryDistance(eye, forward, body);
+	return sight >= 0 && (sight <= mechDepth || (friendly && sight <= 4.0f * body.r));
+}
+
 // Foliage fade: a tree's leafy crown as an upright cylinder (foot xy, radius, z range in metres). The pilot view hides a whole tree while the line from
 // the eye to the mech (or the eye alone) runs through its crown, so a mech standing in or under foliage stays visible.
 struct Crown { Vec3 foot; float radius = 0.0f; float z0 = 0.0f; float z1 = 0.0f; };
