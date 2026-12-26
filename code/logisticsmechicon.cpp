@@ -12,7 +12,7 @@
 #include "icon_registry.h"
 #include"logisticsmech.h"
 #include"logisticspilot.h"
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 #include"alistbox.h"
 #include"logisticspilotlistbox.h"
 #include"gamesound.h"

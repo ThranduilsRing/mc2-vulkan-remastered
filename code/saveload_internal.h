@@ -107,7 +107,7 @@
 #include"loadscreen.h"
 #endif
 
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 #include<gameos.hpp>
 
 // VPL-deferred item 11 fix: the in-mission-save load path (Mission::load)

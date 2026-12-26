@@ -24,7 +24,7 @@
 #include <mlr\mlr.hpp>
 #include <Stuff\stuff.hpp>
 #include "EditorData.h"
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 #include "EditorResourceCatalog.h"
 #include "MC2Strings.h"
 

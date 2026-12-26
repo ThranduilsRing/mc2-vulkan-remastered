@@ -30,7 +30,7 @@
 #include <filesystem>
 #include <string>
 
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 #include"gameos.hpp"
 #include "Gates/gate.h"
 #include "mc2fmt.h"

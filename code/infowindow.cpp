@@ -15,7 +15,7 @@ InfoWindow.cpp			: Implementation of the InfoWindow component.
 #include"infowindow.h"
 #include"mclib.h"
 #include "warrior.h"
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 #include"mover.h"
 #include"mechicon.h"
 #include"team.h"

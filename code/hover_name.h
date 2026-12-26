@@ -1,7 +1,7 @@
 #pragma once
 
 #include "dcontact.h"
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 #include <algorithm>
 #include <array>
 

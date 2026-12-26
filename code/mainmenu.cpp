@@ -25,7 +25,7 @@ MainMenu.cpp			: Implementation of the MainMenu component.
 #include "../mclib/campaign_mod_catalogue.h"
 #include"abutton.h"
 #include"optionsscreenwrapper.h"
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 #include"mechlopedia.h"
 #include"gamesound.h"
 #include"aanimobject.h"

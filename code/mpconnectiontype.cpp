@@ -11,7 +11,7 @@ MPConnectionType.cpp			: Implementation of the MPConnectionType component.
 #include "mp_ui_guards.h"
 #include"prefs.h"
 #include"inifile.h"
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 #include"multplyr.h"
 #include"mechbayscreen.h"
 #include "mc2fmt.h"

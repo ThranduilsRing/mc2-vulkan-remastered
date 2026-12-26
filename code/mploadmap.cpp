@@ -14,7 +14,7 @@ MPLoadMap.cpp			: Implementation of the MPLoadMap component.
 #include"UiDefs.h"
 #include"prefs.h"
 #include"inifile.h"
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 #include"missionbriefingscreen.h"
 #include "mc2fmt.h"
 #include "vfs.h"

@@ -20,7 +20,7 @@
 #include"logisticsdata.h"
 #include"inifile.h"
 #include"packet.h"
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 #include"objective.h"
 #include"tacmap.h"
 #include"multplyr.h"

@@ -21,7 +21,7 @@ SalvageMechArea.cpp			: Implementation of the SalvageMechArea component.
 #include "economy_rules.h"
 #include "../mclib/campaign_mod_catalogue.h"
 #include "team.h"
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 #include"gamesound.h"
 #include"mc2str.h"
 #include "Platform/StackAllocation.hpp"

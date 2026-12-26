@@ -45,7 +45,7 @@
 #include "../GameOS/gameos/ui_texture.h"
 #include "../GameOS/gameos/gos_render.h"
 #include "../GuiRuntime/GuiRuntime.h"
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 
 namespace mc2::shell {
 namespace {
