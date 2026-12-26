@@ -2999,10 +2999,10 @@ flags:
     verified: true
   - name: MC2_TREE_SUN_RAY
     kind: Int
-    default: 1
+    default: 2
     rule: Std
     owner: props
-    doc: "Tree sun ray look kill-switch: 0=A 16-ray ring, 1=B one hard ray, 2=C movers only; +10*N keeps A within N wu of the camera. Default 1 (B, owner pick 12-19)."
+    doc: "Tree sun ray: 0=A 16-ray ring, 1=B one hard ray, 2=C movers only (default; B changed no pixel, +1.2-1.4 ms at 4K); +10*N keeps A within N wu."
     verified: true
   - name: MC2_UI_COMMAND_FILE
     kind: String
