@@ -551,6 +551,11 @@ long TerrainColorMap::init (char *fileName)
 					}
 				}
 			}
+			else
+			{
+				mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(colorMapName), "colormap not truecolor; flat fallback");
+				return flatFallback();
+			}
 
 			colorMapStarted = true;
 
