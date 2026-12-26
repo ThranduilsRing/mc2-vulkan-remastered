@@ -200,19 +200,31 @@ void
 	Check_Object(this); 
 
 	int i, j, stride, numPrimitives = GetNumPrimitives();
+	int indexCount = static_cast<int>(index.size());
+	int vertexCount = static_cast<int>(coords.size());
 	glm::vec3 v;
 
 	Verify(index.size() > 0);
 
 	for(i=0,j=0;i<numPrimitives;i++)
 	{
+		if(j < 0 || indexCount - j < 3)
+		{
+			break;
+		}
+
 		stride = lengths[i];
 
-		facePlanes[i].buildPlane(
-			coords[index[j]],
-			(coords[index[j+1]]),
-			(coords[index[j+2]])
-		);
+		if(index[j] < vertexCount &&
+			index[j+1] < vertexCount &&
+			index[j+2] < vertexCount)
+		{
+			facePlanes[i].buildPlane(
+				coords[index[j]],
+				(coords[index[j+1]]),
+				(coords[index[j+2]])
+			);
+		}
 
 		j += stride;
 	}
@@ -288,6 +300,8 @@ int
 	Verify(index.size() > 0);
 
 	int ret, i, j, k, stride, len = static_cast<int>(lengths.size());
+	int indexCount = static_cast<int>(index.size());
+	int vertexCount = static_cast<int>(visibleIndexedVertices.size());
 
 	Verify(index.size() > 0);
 	
@@ -297,16 +311,24 @@ int
 
 		Verify(stride >= 3);
 
+		if(j < 0 || j >= indexCount)
+		{
+			break;
+		}
+
 		if(testList[i] == 0)
 		{
 			j += stride;
 			continue;
 		}
 
-		for(k=j;k<j+stride;k++)
+		for(k=j;k<j+stride && k<indexCount;k++)
 		{
-			visibleIndexedVertices[index[k]] = 1;
-			ret++;
+			if(index[k] < vertexCount)
+			{
+				visibleIndexedVertices[index[k]] = 1;
+				ret++;
+			}
 		}
 
 		j += stride;
