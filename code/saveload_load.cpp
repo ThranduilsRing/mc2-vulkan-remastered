@@ -180,11 +180,13 @@ void Mission::loadMovement(MissionLoadFrame& f) {
 				 .areas = f.sections.find(mc2::save::tagMapAreas) != nullptr,
 				 .doors = f.sections.find(mc2::save::tagMapDoors) != nullptr,
 				 .links = f.sections.find(mc2::save::tagDoorLinks) != nullptr});
-			if (!GameMap)
-				STOP((" Mission.Load: the saved move map was refused; the save is damaged."));
+			// MOVE_readData releases GameMap and every global map on refusal: abandon the load, STOP only logs.
+			if (!GameMap || !GlobalMoveMap[0] || !GlobalMoveMap[1] || !GlobalMoveMap[2] || GlobalMoveMap[0]->badLoad) {
+				MC2_LOG(Io, Error, "save: the saved move maps were refused; the load is abandoned");
+				f.incompatibleSave = true;
+				return;
+			}
 			if (land) land->reloadVisualHeightWithPassability(GameMap);
-			if (GlobalMoveMap[0]->badLoad)
-				STOP((" Mission.Load: old version of move data In-Mission Save Obsolete."));
 
 			GameMap->placeMoversCallback = PlaceMovers;
 			GlobalMoveMap[0]->isGateDisabledCallback = IsGateDisabled;
@@ -206,6 +208,8 @@ void Mission::loadMovement(MissionLoadFrame& f) {
 // Restore the mission ABL environment and find the mission brain.
 void Mission::loadMissionScript(MissionLoadFrame& f) {
 	auto& currentPacket = f.currentPacket;
+	if (f.incompatibleSave)
+		return;   // loadMovement already refused the save
 	visualTuning_applyProfile(missionScriptName);
 	terrainMaterials_apply(missionScriptName);
 	const FullPathFileName& dmpName = f.scriptScratch;
