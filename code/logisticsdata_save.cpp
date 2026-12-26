@@ -1032,6 +1032,14 @@ void	LogisticsData::setMissionCompleted( )
 		if ( pObjective->Status(Team::home->objectives) == OS_SUCCESSFUL )
 		{
 			const int beforeObjective = observation ? getCBills() : 0;
+			// A named MW4 grant has no battlefield mover. Each executed site is a
+			// separate saved trigger, even when two sites award the same variant.
+			if ( pObjective->IsHiddenTrigger() && pObjective->Title() == "MW4 grant" &&
+				 PlayerFrontEnd::activeModId() == "mw4_campaign" && missionInfo->linear().saveExtra )
+			{
+				if ( auto grant = getVariant( pObjective->Description().c_str() ) )
+					addMechToInventory( &grant->get(), 0, static_cast<LogisticsPilot*>(nullptr) );
+			}
 			const int payoutBase = pObjective->ResourcePoints();
 			const long payoutPct = mc2::rules::current().cbillMultiplier;
 			const int payoutCredited = mc2::rules::payoutScaled(payoutBase, payoutPct);
