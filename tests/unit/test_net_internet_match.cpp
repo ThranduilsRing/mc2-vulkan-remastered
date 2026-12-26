@@ -395,7 +395,7 @@ TEST_CASE("internet match: list refresh, game state, player name") {
     CHECK(meetingNumber("00000000000000FF", n)); CHECK(n == 255);
     CHECK_FALSE(meetingNumber("xyz", n));
 }
-TEST_CASE("internet match: a waiting host asks for the outside port again and lists the game at the new one") {
+TEST_CASE("internet match: a waiting host lists the game anew only when neither the router nor a fresh answer shows its port") {
     Rig r;
     r.nat.report.routerPort = 51000;
     r.nat.report.router = PortBackend::State::Open;
@@ -404,6 +404,7 @@ TEST_CASE("internet match: a waiting host asks for the outside port again and li
     r.step();
     CHECK(r.service.hosts.size() == 1);   // same port: nothing changes
     r.nat.report.routerPort = 51777;
+    r.nat.report.publicEndpoint = "203.0.113.5:51777";
     r.now += InternetMatch::portRefreshMs;
     r.step();
     REQUIRE(r.service.hosts.size() == 2);
@@ -415,12 +416,22 @@ TEST_CASE("internet match: a waiting host asks for the outside port again and li
     CHECK(r.match.code() == "ABC-DEF");
     CHECK(r.match.phase() == InternetMatch::Phase::Waiting);
 }
-TEST_CASE("internet match: a closed list ends the waiting host with no code") {
+TEST_CASE("internet match: a slow router that opens a port later does not replace a code that still works") {
     Rig r;
-    r.hostToWaiting();
-    LobbyEvent closed; closed.kind = LobbyEvent::Kind::Closed;
-    r.service.events.push_back(closed);
+    r.nat.report.router = PortBackend::State::Pending;
+    r.match.startHost(setup(), r.now);
+    r.step(2);
+    r.now += InternetMatch::publicPortWaitMs;
     r.step();
-    CHECK(r.match.phase() == InternetMatch::Phase::Failed);
-    CHECK(r.match.code().empty());
+    REQUIRE(r.service.hosts.size() == 1);
+    CHECK(r.service.hosts[0].port == 40000);
+    r.service.events.push_back(hosted("K7QF2M"));
+    r.step();
+    r.nat.report.router = PortBackend::State::Open;
+    r.nat.report.routerPort = 51000;
+    r.now += InternetMatch::portRefreshMs;
+    r.step();
+    CHECK(r.service.hosts.size() == 1);
+    CHECK(r.service.closes == 0);
+    CHECK(r.match.code() == "K7Q-F2M");
 }

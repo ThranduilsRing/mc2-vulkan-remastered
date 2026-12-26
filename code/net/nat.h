@@ -46,6 +46,7 @@ public:
     bool onPacket(Endpoint from, std::span<const std::uint8_t> packet);
     State state() const { return state_; }
     void setServer(std::size_t i, Endpoint server) { server_[i] = server; sent_ = false; }
+    Endpoint server(std::size_t i) const { return server_[i]; }
     // The first available answer, also while the other server is pending.
     std::optional<Endpoint> publicEndpoint() const { return mapped_[0] ? mapped_[0] : mapped_[1]; }
     // Done with both answers and two different ports.
@@ -98,6 +99,8 @@ public:
     void setStunServer(std::size_t i, Endpoint server) { if (stun_) stun_->setServer(i, server); }
     void startMeeting(std::uint64_t number, std::vector<Endpoint> partner, std::uint32_t nowMs);
     void cancel();
+    // A finished question is asked again this often while no meeting runs: it keeps the router's idle port open and shows a changed one.
+    static constexpr std::uint32_t stunRefreshMs = 25000;
     // Datagrams to send now.
     std::vector<Datagram> step(std::uint32_t nowMs);
     // True: the datagram was ours; give ENet nothing.
@@ -108,6 +111,7 @@ private:
     std::optional<StunProbe> stun_;
     std::optional<Meeting> meeting_;
     std::vector<Datagram> pending_;
+    std::uint32_t stunAskedAt_ = 0;
 };
 
 // The router's own port for this socket; every call returns at once. Failure is normal.

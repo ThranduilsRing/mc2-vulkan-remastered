@@ -281,10 +281,14 @@ void InternetMatch::step(std::uint32_t nowMs) {
     }
     case Phase::Waiting:
         if (host_ && registered_ && nowMs - portAskedAt_ >= portRefreshMs) {
-            // A home router forgets an idle outside port: ask again, and list the game at the new port when it changed.
-            portAskedAt_ = nowMs;
-            const int port = chosenPort(nat_.natReport());
-            if (port > 0 && port <= 65535 && port != hostedPort_) {
+            // A home router forgets an idle outside port: the NAT agent asks again (about every 25 s). The listed port stays while
+            // the router's grant or the fresh answer still shows it; only a port neither shows any more is listed anew.
+            const auto report = nat_.natReport();
+            const auto seen = parseEndpoint(report.publicEndpoint);
+            const int port = chosenPort(report);
+            const bool alive = hostedPort_ == report.routerPort || (seen && hostedPort_ == seen->port);
+            if (report.stunDone && port > 0 && port <= 65535 && !alive) {
+                portAskedAt_ = nowMs;
                 hostedPort_ = port;
                 service_.closeHosted();
                 registered_ = false;

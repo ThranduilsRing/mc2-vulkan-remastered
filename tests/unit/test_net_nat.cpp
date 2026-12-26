@@ -107,6 +107,22 @@ TEST_CASE("net nat a router that keeps one port is found, its public port is kno
     CHECK_FALSE(node.agent.stun()->symmetric());
     CHECK(node.agent.stun()->publicEndpoint() == Endpoint{router.publicIp, 40000});
 }
+TEST_CASE("net nat a finished STUN question is asked again about every 25 s unless a meeting runs") {
+    NatAgent agent;
+    const auto a = *parseEndpoint("198.51.100.77:3478"), b = *parseEndpoint("198.51.100.78:3478");
+    agent.startStun(a, b, 0, 1);
+    agent.step(0);
+    agent.step(StunProbe::limitMs);   // nobody answered: Failed
+    REQUIRE(agent.stun()->state() == StunProbe::State::Failed);
+    CHECK(agent.step(NatAgent::stunRefreshMs - 1).empty());
+    const auto again = agent.step(NatAgent::stunRefreshMs + 1);
+    CHECK(again.size() == 2);   // a new question to both servers
+    CHECK(agent.stun()->state() == StunProbe::State::Asking);
+    agent.step(NatAgent::stunRefreshMs + 1 + StunProbe::limitMs);
+    agent.startMeeting(7, {a}, NatAgent::stunRefreshMs * 2);
+    agent.step(NatAgent::stunRefreshMs * 4);
+    CHECK(agent.stun()->state() == StunProbe::State::Failed);   // a meeting is on: left alone
+}
 TEST_CASE("net nat a router that picks a port per destination is reported as symmetric") {
     Router router{ep("203.0.113.1:1").ip, true};
     Node node{ep("192.168.1.10:23460"), &router, {}, {}};

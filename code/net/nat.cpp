@@ -157,12 +157,14 @@ bool Meeting::onPacket(Endpoint from, std::span<const std::uint8_t> packet, std:
 }
 void Meeting::cancel() { if (state_ == State::Probing) state_ = State::Cancelled; }
 
-void NatAgent::startStun(Endpoint first, Endpoint second, std::uint32_t nowMs, std::uint64_t seed) { stun_.emplace(first, second, nowMs, seed); }
+void NatAgent::startStun(Endpoint first, Endpoint second, std::uint32_t nowMs, std::uint64_t seed) { stun_.emplace(first, second, nowMs, seed); stunAskedAt_ = nowMs; }
 void NatAgent::startMeeting(std::uint64_t number, std::vector<Endpoint> partner, std::uint32_t nowMs) {
     meeting_.emplace(number, std::move(partner), nowMs, stun_ && stun_->symmetric());
 }
 void NatAgent::cancel() { stun_.reset(); meeting_.reset(); pending_.clear(); }
 std::vector<Datagram> NatAgent::step(std::uint32_t nowMs) {
+    if (stun_ && !meeting_ && stun_->state() != StunProbe::State::Asking && nowMs - stunAskedAt_ >= stunRefreshMs)
+        startStun(stun_->server(0), stun_->server(1), nowMs, std::random_device{}());
     if (stun_) stun_->step(nowMs, pending_);
     if (meeting_) meeting_->step(nowMs, pending_);
     return std::exchange(pending_, {});
