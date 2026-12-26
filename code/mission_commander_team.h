@@ -9,6 +9,8 @@ namespace mission_commander_team {
 
 constexpr int kCommanderSlots = 8;   // MissionInitFrame::commanderPartTeam size
 
+inline constexpr long boundPartId(long id, long count) { return id < -1 ? 0 : id >= count ? count - 1 : id; }
+
 // Record the first [PartN] TeamId seen for a commander; later parts that disagree are ignored (first wins). teamID < 0 is "no team".
 inline void notePartTeam(signed char (&table)[kCommanderSlots], long commanderID, long teamID) {
     if ((commanderID >= 0) && (commanderID < kCommanderSlots) && (teamID >= 0) && (table[commanderID] < 0))
