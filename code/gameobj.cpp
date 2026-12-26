@@ -669,8 +669,8 @@ void WeaponFireChunk::buildCameraDroneTarget (GameObjectPtr target,
 	targetType = WEAPONFIRECHUNK_TARGET_SPECIAL;
 	targetId = target->getPartId();
 
-	targetCell[0] = 128;
-	targetCell[1] = targetId - MIN_CAMERA_DRONE_ID;
+	specialType = WEAPONFIRECHUNK_SPECIAL_CAMERADRONE;
+	specialId = targetId - MIN_CAMERA_DRONE_ID;
 
 	weaponIndex = _weaponIndex;
 	hit = _hit;
@@ -745,10 +745,10 @@ void WeaponFireChunk::pack (GameObjectPtr attacker) {
 			break;
 		case WEAPONFIRECHUNK_TARGET_SPECIAL:
 			data |= entryAngle;
-			data <<= WEAPONFIRECHUNK_CELLPOS_BITS;
-			data |= targetCell[0];
-			data <<= WEAPONFIRECHUNK_CELLPOS_BITS;
-			data |= targetCell[1];
+			data <<= WEAPONFIRECHUNK_SPECIALTYPE_BITS;
+			data |= specialType;
+			data <<= WEAPONFIRECHUNK_SPECIALID_BITS;
+			data |= specialId;
 			if (numMissiles > 0) {
 				//------------------------------
 				// Weapon is a missile weapon...
