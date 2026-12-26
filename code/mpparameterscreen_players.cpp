@@ -691,6 +691,8 @@ int aPlayerParams::handleMessage( unsigned long message, unsigned long who )
 			{
 				
 			 	MC2Player* pInfo = MPlayer->getPlayerInfo( commanderID );
+				if ( !pInfo )
+					break;
 				pInfo->cBills += increment;
 				if ( pInfo->cBills > 1000000 )
 					pInfo->cBills = 1000000;
@@ -708,6 +710,8 @@ int aPlayerParams::handleMessage( unsigned long message, unsigned long who )
 			{
 
 				MC2Player* pInfo = MPlayer->getPlayerInfo( commanderID );
+				if ( !pInfo )
+					break;
 				pInfo->cBills -= increment;
 				if ( pInfo->cBills < 0 )
 					pInfo->cBills = 0;
