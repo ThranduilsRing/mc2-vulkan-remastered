@@ -15,6 +15,9 @@
 #include "pilot_camera.h"
 #include "pilot_shot.h"
 #include "pilot_flight.h"
+#include "../GameOS/gameos/cockpit_frame.h"
+#include "file.h"
+#include "vfs.h"
 #include "command_replay.h"
 #include "net/runtime.h"
 
@@ -1130,8 +1133,7 @@ bool hidesOwnBody(const BattleMech* m) { return ownBodyHiddenFromSnapshot(s_snap
 std::optional<CockpitLens> cockpitLens() {
 	if (!possessing() || g.view != View::Cockpit) return std::nullopt;
 	constexpr float nearCm = 10.0f;
-	constexpr float horizontalFovDeg = 90.0f;
-	return cockpitLensFor(nearCm, horizontalFovDeg, worldUnitsPerMeter);
+	return cockpitLensFor(nearCm, camera::kCockpitFovDeg, worldUnitsPerMeter);
 }
 unsigned long maskDrawFlags(const BattleMech* m, unsigned long f) { return (isPossessed(m) && hidesGui()) ? (f & ~0x07ul) : f; }   // DRAW_BARS | DRAW_TEXT | DRAW_BRACKETS (mclib/appear.h)
 
@@ -2141,8 +2143,43 @@ static void drawMw4Display(ImDrawList* dl, ImVec2 org, float Wv, float Hv, ImVec
 	}
 }
 
+static std::shared_ptr<const cockpit::Model> loadInterior(const std::string& path) {
+	const auto entry = mc2::vfs::lookup(path);
+	if (!entry || entry->provider != mc2::vfs::Provider::Mod) return {};
+	File file;
+	if (file.open(path.c_str()) != NO_ERR || !file.getLength() || file.getLength() > (64u << 20)) return {};
+	std::vector<uint8_t> bytes(file.getLength());
+	if (file.read(bytes.data(), static_cast<long>(bytes.size())) != static_cast<long>(bytes.size())) return {};
+	auto model = cockpit::parseGlb(bytes);
+	if (!model) {
+		mc2::fmt::print_out("[COCKPIT] {} skipped: {}\n", path, model.error());
+		return {};
+	}
+	return std::make_shared<cockpit::Model>(std::move(*model));
+}
+
+static void queueInterior(BattleMech* mech) {
+	// A stand-in type can name a different mech. Use the same override as BattleMech::rederiveHeatCapacity.
+	const char* type = mech->getObjectType() ? mech->getObjectType()->getAppearanceTypeName() : nullptr;
+	static cockpit::InteriorCache cache;
+	const auto& model = cache.resolve(mech->chassisStem, type, mc2::vfs::generation(), loadInterior);
+	if (!model) return;
+
+	const auto light = eye->currentLighting();
+	const auto direction = camera::eyeDirection({light.sunDir[0], light.sunDir[1], light.sunDir[2]}, g.camYaw, g.state.aimPitchDeg);
+	cockpit::Frame frame{model, {direction.x, direction.y, direction.z}};
+	frame.focal = 1.0f / std::tan(camera::rad(camera::kCockpitFovDeg * 0.5f));
+	for (int i = 0; i < 3; ++i) {
+		frame.sun[i] = light.sun[i] / 255.0f;
+		frame.sky[i] = light.amb[i] / 255.0f;
+	}
+	cockpit::queueFrame(std::move(frame));
+}
+
 void drawHud(GameTacMap* radarSource) {
 	if (s_hudLive) validateSessionPresentation();   // without a mech the tick may be in flight (early kick): the session is the tick's
+	if (s_hudLive && s_cockpitBodyMech && s_cockpitBodyMech == g.mech && eye && mc2::options::current().cockpitFrame)
+		queueInterior(g.mech);
 	// The pilot HUD lives in ImGui's foreground draw list, which is drawn after every ImGui window: over the in-mission menu and its
 	// ABORT / EXIT confirm dialog (owner 2026-12-07: "the reticle draws over the exit menu yes/no"). While any of them is up the pilot
 	// yields the screen whole (reticle, lock ring, range text, panels); the menu path already hands keys and pointer back.

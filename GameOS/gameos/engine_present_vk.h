@@ -15,6 +15,7 @@
 
 struct SDL_Window;
 struct ImDrawData;
+namespace mc2::cockpit { struct Frame; }
 
 namespace mc2vk {
 // Main event pump signals the present worker; no Vulkan work on the pump thread.
@@ -192,6 +193,7 @@ public:
     void setMotionVectorsDebug(bool on);
     // False in menus: there is only the clear colour under the HUD, so spatial AA is skipped.
     void setSceneHasWorld(bool on);
+    void setCockpit(mc2::cockpit::Frame frame);
 
     // P13b: the visible GL game window we present onto (borrowed, not owned).
     SDL_Window* window() const { return window_; }

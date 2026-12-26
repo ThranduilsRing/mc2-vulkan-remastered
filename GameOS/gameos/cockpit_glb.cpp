@@ -245,7 +245,15 @@ std::expected<Model, std::string> parseGlbUnchecked(std::span<const std::uint8_t
             if (m.contains("extensions")) {
                 const json& ext = m["extensions"];
                 if (ext.contains("KHR_materials_emissive_strength")) strength = ext["KHR_materials_emissive_strength"].value("emissiveStrength", 1.0f);
-                if (ext.contains("KHR_materials_transmission") && ext["KHR_materials_transmission"].value("transmissionFactor", 0.0f) > 0.0f) mat.glass = true;
+                if (ext.contains("KHR_materials_transmission")) {
+                    const float transmission = ext["KHR_materials_transmission"].value("transmissionFactor", 0.0f);
+                    if (transmission > 0.0f) {
+                        // No refraction target in the post-resolve pass. Approximate transmission
+                        // with coverage and retain a small surface reflection on clear panes.
+                        mat.glass = true;
+                        mat.baseColor[3] *= 1.0f - std::min(0.92f, transmission);
+                    }
+                }
             }
             if (m.value("alphaMode", "OPAQUE") == "BLEND") mat.glass = true;
             if (m.contains("emissiveFactor") && m["emissiveFactor"].size() == 3)

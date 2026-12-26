@@ -19,6 +19,18 @@ inline float clampf(float v, float lo, float hi) { return std::clamp(v, lo, hi);
 inline float deg(float r) { return r * 180.0f / 3.14159265f; }
 inline float rad(float d) { return d * 3.14159265f / 180.0f; }
 
+constexpr float kCockpitFovDeg = 90.0f;
+
+// World to the rigid eye frame (+X left, +Y up, +Z forward). The camera and cage share
+// cockpitEye, including walk/jump translation, so only directions need a transform.
+inline Vec3 eyeDirection(Vec3 world, float torsoYaw, float aimPitch) {
+    const float y = rad(torsoYaw), p = rad(aimPitch);
+    const float forward = world.x * std::sin(y) - world.y * std::cos(y);
+    return {world.x * std::cos(y) + world.y * std::sin(y),
+            world.z * std::cos(p) - forward * std::sin(p),
+            forward * std::cos(p) + world.z * std::sin(p)};
+}
+
 constexpr float kChaseBackM = 30.0f;       // eye behind the mech at neutral aim
 constexpr float kChaseEyeM = 12.0f;        // eye height at neutral aim; with a focus 40 m ahead that is the walking rig's pitch
 constexpr float kAnchorHeightM = 7.77f;     // the framing point beside the cockpit: the walking rig's view axis passed this high over the mech's foot (13.6 m eye lifted by the engine, aimed 40 m ahead)
