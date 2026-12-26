@@ -737,9 +737,16 @@ void TerrainColorMap::burnInShadows (bool doBumpPass, mc2::czstring fileName)
 			}
 			
 			DWORD lightr, lightg, lightb;
-			lightr = eye->getLightRed(lightFactor);
-			lightg = eye->getLightGreen(lightFactor);
-			lightb = eye->getLightBlue(lightFactor);
+			if (eye)
+			{
+				lightr = eye->getLightRed(lightFactor);
+				lightg = eye->getLightGreen(lightFactor);
+				lightb = eye->getLightBlue(lightFactor);
+			}
+			else
+			{
+				lightr = lightg = lightb = 255;
+			}
 			
 			DWORD currentColor = *cMap;
 			
