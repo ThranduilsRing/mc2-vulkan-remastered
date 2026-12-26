@@ -854,6 +854,10 @@ void ABLModule::read (ABLFile* moduleFile, bool values) {
 		if (moduleFile->readString(reinterpret_cast<unsigned char*>(name), sizeof(name)) < 0)
 			return;
 		handle = static_cast<decltype(handle)>(moduleFile->readInt());
+		if (handle < 0 || handle >= NumModulesRegistered) {
+			failAblValueRead("ABL: saved module handle out of range");
+			return;
+		}
 		staticData = nullptr;
 		}
 	else {
