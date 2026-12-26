@@ -128,6 +128,8 @@ bool LinkBrush::paint( glm::vec3& worldPos, int screenX, int screenY )
 			pOldLink->RemoveObject( pObject );
 			pAction->AddToListOnce( LinkInfo( pLink, LinkInfo::EDIT  ));
 		}
+		pAction->AddToListOnce( LinkInfo( pLink, LinkInfo::EDIT ) );	// every child click is its own undo step
+
 		if ( !pLink->AddChild( pObject ) )
 		{
 			SPEW((0,"LinkBrush failed to add a link to a parent\n"));
