@@ -1529,7 +1529,7 @@ void InfoWindow::drawScrollingStuff()
 	//memset( names, 0, sizeof( char* ) * 60 );
 	MemSet(names, 0);
 
-	char count[4];
+	unsigned char count[4];
 	count[0] = hudInfo.equipment[0];
 	count[1] = hudInfo.equipment[1];
 	count[2] = hudInfo.equipment[2];
