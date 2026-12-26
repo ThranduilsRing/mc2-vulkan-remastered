@@ -946,3 +946,40 @@ void execMW4Strength (void) {
 	}
 	ABLi_pushInteger(std::lround(tons * 10.0f));
 }
+
+void execMW4FindTarget (void) {
+	auto* source = getObject(ABLi_popInteger());
+	float best = ABLi_popReal();
+	const int types = ABLi_popInteger();
+	constexpr int vehicle = 1, mech = 2, air = 4, turret = 32, building = 64, unarmed = 128;
+	long part = -1;
+	if (source && source->getTeam()) {
+		const auto consider = [&](GameObjectPtr target, int kind) {
+			if (!target || !(types & kind) || !target->getExists() || target->isDestroyed() || target->isDisabled()
+				|| !source->getTeam()->isEnemy(target->getTeam())) return;
+			const float distance = source->distanceFrom(target->getPosition());
+			if (distance > best || (distance == best && part >= 0)) return;
+			if (!target->isMover() && (!source->lineOfSight(target) || getObject(target->getPartId()) != target)) return;
+			best = distance;
+			part = target->getPartId();
+		};
+		// Keep the existing enemy contact criteria for movers. Unarmed is a
+		// modifier on movers, while FT_BUILDING alone permits buildings.
+		int contacts[MAX_CONTACTS_PER_TEAM]{};
+		const auto count = source->getContacts(contacts, 97, 2);
+		for (long i = 0; i < count; ++i) {
+			auto* obj = ObjectManager->get(contacts[i]);
+			if (!obj || !obj->isMover() || obj->getCommanderId() == 3) continue;
+			auto* mover = static_cast<MoverPtr>(obj);
+			if (!(types & unarmed) && !mover->numWeapons) continue;
+			consider(mover, mover->isMech() ? mech : mover->getMoveType() == MOVETYPE_AIR ? air : vehicle);
+		}
+		if (types & turret)
+			for (long i = 0; i < ObjectManager->getNumTurrets(); ++i)
+				consider(ObjectManager->getTurret(i), turret);
+		if (types & building)
+			for (long i = 0; i < ObjectManager->getNumBuildings(); ++i)
+				consider(ObjectManager->getBuilding(i), building);
+	}
+	ABLi_pushInteger(part);
+}
