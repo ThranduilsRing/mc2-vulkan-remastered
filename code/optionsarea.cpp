@@ -163,7 +163,7 @@ int OptionsXScreen::indexOfButtonWithID(int id)
 	return -1;
 }
 
-void OptionsXScreen::init(FitIniFile* file)
+bool OptionsXScreen::init(FitIniFile* file)
 {
 
 	LogisticsScreen::init( *file, "Static", "Text", "Rect", "Button", "Edit" );
@@ -202,7 +202,7 @@ void OptionsXScreen::init(FitIniFile* file)
 			char error[256];
 			mc2::fmt::to_buf( error, "couldn't open file {}", mc2::fmt::safe(static_cast<const char*>(path)) );
 			Assert( 0, 0, error );
-			return;	
+			return false;	
 		}
 
 		tabAreas[i]->init( tmpFile, "Static", "Text", "Rect", "Button", "Edit" );
@@ -277,6 +277,7 @@ void OptionsXScreen::init(FitIniFile* file)
 	getButton( MSB_TAB0 )->press( true );
 
 	bShowWarning = 0;
+	return true;
 }
 
 void OptionsXScreen::render()
