@@ -261,7 +261,10 @@ void execOrderPowerUp (void) {
 		return;
 	}
 
-	ABLi_pushInteger(CurWarrior->orderPowerUp(false, TacOrderOrigin));
+	long result = TACORDER_FAILURE;
+	if (CurWarrior)
+		result = CurWarrior->orderPowerUp(false, TacOrderOrigin);
+	ABLi_pushInteger(result);
 }
 
 void execOrderAttackObject (void) {
