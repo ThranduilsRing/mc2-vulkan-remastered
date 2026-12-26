@@ -79,6 +79,7 @@ static float3 vFrontArgb;
 static int vLayerOn;
 static float2 vUvScale;
 static float3 vWorldPos;
+static float3 gDWx, gDWy;
 static float3 vSunColor;
 static float4 vHighlight;
 static float3 vMaterialSeed;
@@ -261,6 +262,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
     }
     // Every derivative before the first discard, in uniform control flow.
     float2 uvGradX = ddx(vUv * vUvScale), uvGradY = ddy(vUv * vUvScale);
+    gDWx = ddx(vWorldPos); gDWy = ddy(vWorldPos);   // leaf seen side (lab bit 128): true face normal from the screen derivatives, before any discard
     // Specular AA (player option PropSpecularAA, bit 8 of cameraWorldPos.w clears it): screen-space normal variance for propAuthoredColor.
     float3 geomN = normalize(vNormalStuff + float3(1e-6));
     float3 dNx = ddx(geomN), dNy = ddy(geomN);
@@ -414,6 +416,12 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
         // The ground plate's authored normals do not face the sky: light it as the ground it lies on.
         outputNormalStuff = normalize(lerp(outputNormalStuff, renderToMc2(float3(0.0, 0.0, 1.0)), baseBlend));
         float3 N = normalize(mc2ToRender(outputNormalStuff));
+        if (foliage && (tlBits & 128) != 0) {   // a leaf shows the side the viewer sees: face normal from the derivatives, turned to the viewer; the shading normal follows it (Cycles turns the normal the same way)
+            float3 Ng = normalize(cross(gDWx, gDWy) + float3(1e-12));
+            float3 Vw = uFrame.cameraWorldPos.xyz - vWorldPos;
+            if (dot(Ng, Vw) < 0.0) Ng = -Ng;
+            if (dot(N, Ng) < 0.0) N = -N;
+        }
         float3 Lauth = mul(oneSunAuthFromLive(), uEnv.sunDirLive.xyz);   // authored sun direction (one-sun rule)
         float3 L = Lauth / max(length(Lauth),1e-6);
         float2 uv = float2((vWorldPos.x-uT.atlasTopLeftX)*uT.atlasOneOverWorldUnits,
