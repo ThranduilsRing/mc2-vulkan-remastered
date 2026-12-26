@@ -113,6 +113,8 @@ bool UiDefs::GameOSPage::useSoloMissionFrame(int mountX, int mountY, bool modsPa
         return item == source.end() ? nullptr : &*item;
     };
     for (auto& e : impl->elements) {
+        if (e.key.size() <= impl->key.size() || e.key.compare(0, impl->key.size(), impl->key) != 0 || e.key[impl->key.size()] != '.')
+            continue;
         const auto suffix = e.key.substr(impl->key.size() + 1);
         const UiElement* stock = nullptr;
         // Footer sockets in 800x600 units, left to right: BACK (Load Map's CANCEL), DEFAULTS, PRESET, mods DEFAULTS, LAUNCH (its ACCEPT).
