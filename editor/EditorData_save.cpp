@@ -434,6 +434,19 @@ bool EditorData::save( const char* fileName, bool quickSave )
 		return left.empty() ? left : "\nThe earlier files could not be put back; they are still in:" + left;
 	};
 
+	// An original that exists but could not be set aside (read-only or open .old, folder rights) would be cut in place by the writes
+	// below with no copy left: refuse before anything is written.
+	if ( ( !pakSetAside && GetFileAttributes( originalPath ) != INVALID_FILE_ATTRIBUTES ) ||
+		( !fitSetAside && GetFileAttributes( newOriginalFit ) != INVALID_FILE_ATTRIBUTES ) )
+	{
+		const std::string restoreNote = restoreOriginals();
+		const std::string msg = std::string( "The mission could not be saved: the earlier files could not be set aside, so they are unchanged: " ) + path + restoreNote;
+		EditorDataTrace("EditorData::save: refused, %s", msg.c_str());
+		if (!g_cliSuppressModals) AfxMessageBox(msg.c_str());
+		EditorInterface::instance()->UnsetBusyMode();
+		return false;
+	}
+
 	//Don't move the ABL file.  Editor doesn't write one out!!!
 	/*
 	strcpy( originalPath, base );
@@ -822,7 +835,7 @@ bool EditorData::save( const char* fileName, bool quickSave )
 		// Any failure noticed after the files were written (empty Warriors block, short write, bad packet) puts the originals back
 		// and leaves the mission marked as unsaved.
 		const std::string restoreNote = restoreOriginals();
-		const std::string failMsg = std::string( "The mission could not be saved; the earlier files are unchanged: " ) + path + restoreNote;
+		const std::string failMsg = std::string( restoreNote.empty() ? "The mission could not be saved; the earlier files are unchanged: " : "The mission could not be saved: " ) + path + restoreNote;
 		if (!g_cliSuppressModals) AfxMessageBox(failMsg.c_str());
 		EditorInterface::instance()->UnsetBusyMode();
 		return false;   // the undo history keeps its unsaved state, no save sound
