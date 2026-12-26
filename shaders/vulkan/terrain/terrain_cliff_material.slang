@@ -211,7 +211,7 @@ void crSkin(float3 macroN, float3 wpDx, float3 wpDy, float blocked, inout float3
     float tl = dot(tone, float3(0.299, 0.587, 0.114));
     float3 rockTint = float3(uT.tintRockR, uT.tintRockG, uT.tintRockB);
     tone = lerp(lerp(float3(tl), tone, 0.6), rockTint * (tl / max(dot(rockTint, float3(0.299, 0.587, 0.114)), 0.05)), 0.5) * 0.9;
-    ah = 0.5 + (ah - 0.5) * 2.2;   // the cooked ratio is soft: scan contrast restored
+    ah = 0.5 + (ah - 0.5) * 1.6;   // the cooked ratio is soft: scan contrast restored
     float3 rock = tone * (max(ah, 0.05) * 2.0) * lerp(1.0, ao, 1.0);
     // LAB: a face turned from the sun gets only the prelit colormap's ambient share (grazing sun: cos 0.19 at mc2_24); lift it toward a sky/bounce level
     { const float3 L = normalize(uEnv.sunDirLive.xyz); const float ndl = saturate(dot(normalize(macroN), L)); rock *= lerp(1.9, 1.0, smoothstep(0.1, 0.6, ndl)); }
