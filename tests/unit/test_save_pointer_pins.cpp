@@ -128,3 +128,13 @@ TEST_CASE("source pin: DecodeStockASE gives the ASE file buffer scoped ownership
 	CHECK(body.find("std::unique_ptr<BYTE, decltype(&free)> aseOwner(") != std::string::npos);
 	CHECK(body.find("free(aseContents)") == std::string::npos);
 }
+
+TEST_CASE("source pin: DecodeStockASE advances helper scans from the marker, not from the name cursor")
+{
+	// A final helper ending in *NODE_NAME "p"\n*TM_POS 0 leaves the name cursor 13 bytes before NUL; +15 from there left the buffer.
+	const auto body = functionBody(readSource("mclib/msl_load.cpp"), "long TG_TypeMultiShape::DecodeStockASE (");
+	REQUIRE_FALSE(body.empty());
+	CHECK(body.find("aseScan += strlen(ASE_HELP_OBJECT)") == std::string::npos);
+	CHECK(body.find("aseScan = helperStart + strlen(ASE_HELP_OBJECT)") != std::string::npos);
+	CHECK(body.find("aseScan = strstr(aseScan,ASE_NODE_NAME)") == std::string::npos);
+}
