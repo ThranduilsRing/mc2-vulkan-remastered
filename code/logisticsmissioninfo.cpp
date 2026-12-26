@@ -484,6 +484,16 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file, const mc
 		// probe, before clamping the stage could reopen and repay the last mission.
 		if ( linearRules.partStore && currentStage >= groupCount && picked.empty() )
 			return std::unexpected( CAMPAIGN_SAVE_FINISHED );
+		// The six-contract campaign kept its filename. Two prerequisites were
+		// inserted before its last three selections. Its former end is now open.
+		if ( finalVideoName == "mw4_thark03" && groupCount > 8 &&
+			 objective_text::readPlain( file, "ActiveMod" ).value_or( "" ) == "mw4_campaign" )
+		{
+			if ( currentStage == 6 && picked.empty() ) currentStage = 8;
+			else if ( currentStage == 3 && mc2::str::iequals( picked, "mw4_talon01" ) ) currentStage = 4;
+			else if ( currentStage == 4 && mc2::str::iequals( picked, "mw4_hesp02" ) ) currentStage = 5;
+			else if ( currentStage == 5 && mc2::str::iequals( picked, "mw4_exford03" ) ) currentStage = 7;
+		}
 		const bool inGroup = currentStage >= 0 && currentStage < groupCount &&
 			std::ranges::any_of( groups[currentStage].infos, [&]( const auto& info ) { return mc2::str::iequals( info->fileName, picked ); } );
 		if ( !picked.empty() && !inGroup )
