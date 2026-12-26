@@ -209,7 +209,7 @@ static std::expected<std::vector<std::string>, long> savedChassisNames(FitIniFil
 	return mc2::inventory_restore::savedChassisStems(named);
 }
 
-long	LogisticsData::save( FitIniFile& file )
+long	LogisticsData::save( FitIniFile& file, bool afterMission )
 {
 	// A roster the loader refuses (a count past the cap) is never written: the staged writer keeps the previous save.
 	long customVariants = 0;
@@ -240,6 +240,7 @@ long	LogisticsData::save( FitIniFile& file )
 
 	file.writeBlock( "General" );	
 	
+	if ( afterMission ) file.writeIdLong( "AfterMissionSave", 1 );
 	file.writeIdLong( "VariantCount", variantCount );
 	file.writeIdLong( "PilotCount", static_cast<long>(std::ssize(pilots)) );
 	file.writeIdLong( "InventoryCount", static_cast<long>(std::ssize(inventory)) );
@@ -426,6 +427,9 @@ std::expected<void, long> LogisticsData::validateCampaignSave(FitIniFile& file)
 		PAUSE(("SaveGame is not Version %d.  It was Version %d which is not valid!",SaveGameVersionNumber,testVersionNum));
 		return std::unexpected(-1L);
 	}
+
+	if ( !mc2::logistics_save::completeSave( file ) )
+		return std::unexpected(INVALID_FILE_NAME);
 
 	// An oversized roster count is refused here, before any caller (direct load, cross-mod preflight) mutates live state.
 	file.seekBlock( "General" );

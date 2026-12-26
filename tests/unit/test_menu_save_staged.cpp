@@ -1,6 +1,7 @@
 // Campaign menu save sequence: a failure that only shows up at close (footer write / close latch) must not replace the old save (offline).
 #include "doctest.h"
 #include "../../code/menu_save.h"
+#include "Platform/NativeFile.hpp"
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -46,7 +47,10 @@ struct Fixture {
                 std::error_code ec; fs::rename(from, to, ec); return !ec; },
             [&](const std::string& s) { std::error_code ec; fs::remove(s, ec); });
     }
-    bool scratchExists() const { return fs::exists(target + ".tmp"); }
+    bool scratchExists() const {
+        for (const auto& file : fs::directory_iterator(dir)) if (file.path().extension() == ".tmp") return true;
+        return false;
+    }
 };
 }
 
@@ -54,6 +58,42 @@ TEST_CASE("menu save: success replaces the target") {
     Fixture fx;
     CHECK(fx.run(false));
     CHECK(slurp(fx.target) == "NEWDATAFOOTER");
+    CHECK_FALSE(fx.scratchExists());
+}
+
+TEST_CASE("menu save: an unlisted file or a file arriving after the probe is protected") {
+    Fixture fx;
+    const auto path = (fx.dir / mc2::saveFileName("Day.fit..fit. ")).string();
+    REQUIRE(mc2::saveExists(path) == false);
+    CHECK_FALSE(mc2::saveExists(fx.dir.string()).has_value());
+    FakeFile file;
+    const auto run = [&](bool confirmed) {
+        return mc2::saveLogisticsFile(path, file, [&](FakeFile& f) {
+            if (!confirmed) std::ofstream(path) << "LATE";
+            f.out << "NEW";
+            return 0L;
+        }, [&](const auto& from, const auto& to) { return mc2::platform::ReplaceNativeFile(from, to, confirmed); },
+        [](const auto& scratch) { fs::remove(scratch); });
+    };
+    CHECK_FALSE(run(false));
+    CHECK(slurp(path) == "LATE");
+    CHECK(mc2::saveExists(path) == true);
+    CHECK(run(true));
+    CHECK(slurp(path) == "NEWFOOTER");
+    CHECK_FALSE(fx.scratchExists());
+}
+
+TEST_CASE("menu save: writers for one target have separate scratch files") {
+    Fixture fx;
+    FakeFile first;
+    CHECK(mc2::saveLogisticsFile(fx.target, first, [&](FakeFile& f) {
+        f.out << "FIRST";
+        return 0L;
+    }, [&](const auto& from, const auto& to) {
+        CHECK_FALSE(fx.run(true));
+        CHECK(slurp(from) == "FIRSTFOOTER");
+        return mc2::platform::ReplaceNativeFile(from, to);
+    }, [](const auto& scratch) { fs::remove(scratch); }));
     CHECK_FALSE(fx.scratchExists());
 }
 
@@ -99,15 +139,19 @@ TEST_CASE("save after a mission: a good save leaves the notice empty") {
 TEST_CASE("autosave name: another campaign keeps the earlier campaign's file (1241)") {
     std::map<std::string, mc2::AutosaveOwner> disk;   // name -> who wrote it
     const auto name = [&](bool won, const char* campaign, const char* mod) {
-        return mc2::autosaveName("Auto m1", won, campaign, mod, [&](const std::string& n) { return disk.count(n) ? disk[n] : mc2::AutosaveOwner{}; });
+        return mc2::autosaveName("Auto m1", won, campaign, mod, [&](const std::string& n) { return disk.count(n) ? disk[n] : mc2::AutosaveOwner{}; }).name;
     };
     CHECK(name(true, "data/campaign/campaign.fit", "-") == "Auto m1");   // no file yet
     disk["Auto m1"] = {"data/campaign/campaign.fit", "-", true};
+    CHECK(name(true, "campaign.fit", "-") == "Auto m1_campaign");
+    disk["Auto m1_campaign"] = {"campaign.fit", "-", true, true};
+    CHECK(name(true, "campaign.fit", "-") == "Auto m1_campaign");
+    disk["Auto m1"].marked = true;
     CHECK(name(true, "data/campaign/Campaign.fit", "-") == "Auto m1");   // the same campaign keeps its name
     CHECK(name(true, "data/campaign/Other.fit", "-") == "Auto m1_other");
     CHECK(name(true, "campaign.fit", "modx") == "Auto m1_modx_campaign");
     CHECK(name(false, "data/campaign/Other.fit", "-") == "Auto m1_retry");   // a loss has its own file, free here
-    disk["Auto m1_modx_campaign"] = {"campaign.fit", "modx", true};
+    disk["Auto m1_modx_campaign"] = {"campaign.fit", "modx", true, true};
     CHECK(name(true, "campaign.fit", "modx") == "Auto m1_modx_campaign");   // its own suffixed file
     CHECK(name(true, "campaign.fit", "mody") == "Auto m1_mody_campaign");   // two mods never share a file
     disk["Auto m1"] = {"campaign.fit", "", true};   // an older save without ActiveMod: owner unknown, never replaced
@@ -115,27 +159,31 @@ TEST_CASE("autosave name: another campaign keeps the earlier campaign's file (12
     CHECK(name(true, "campaign.fit", "modz") == "Auto m1_modz_campaign");
     disk["Auto m1"] = {"", "", true};   // a file that cannot be read is not replaced either
     CHECK(name(true, "campaign.fit", "-") == "Auto m1_campaign");
-    disk["Auto m1_x_stock_campaign"] = {"data/campaign/stock_campaign.fit", "x", true};   // a mod "x_stock" lands on the same name: counter
+    disk["Auto m1_x_stock_campaign"] = {"data/campaign/stock_campaign.fit", "x", true, true};   // a mod "x_stock" lands on the same name: counter
     CHECK(name(true, "campaign.fit", "x_stock") == "Auto m1_x_stock_campaign_2");
 }
 
 TEST_CASE("menu save: a typed name loses the characters Windows refuses, before the overwrite question (1189 B1)") {
     const struct { const char* typed; const char* saved; } rows[] = {
-        {"24/12", "2412"},
-        {"Mission 5: night", "Mission 5 night"},
-        {"a\\b*c?d\"e<f>g|h\ti", "abcdefghi"},
-        {"Sch\xC3\xB6n", "Sch\xC3\xB6n"},   // UTF-8 stays as it is
-        {"foo.fit", "foo"},
-        {"bar.FIT", "bar"},
-        {"..", ""},                           // only dots
-        {"/:*", ""},                       // nothing left: the dialog stays open
-        {"a:b", "ab"},
-        {"..\\x", "x"},                    // leading dots that aimed out of the folder go
+        {"24/12", ""},
+        {"Mission 5: night", "Mission 5 night.fit"},
+        {"ab*c?d\"e<f>g|h\ti", "abcdefghi.fit"},
+        {"Sch\xC3\xB6n", "Sch\xC3\xB6n.fit"},
+        {"foo.fit", "foo.fit"},
+        {"bar.FIT", "bar.fit"},
+        {"..", ""},
+        {"/:*", ""},
+        {"a:b", "ab.fit"},
+        {"..\\x", ""},
         {"...", ""},
-        {"name. . ", "name"},              // Windows drops trailing dots and blanks
-        {"foo .fit", "foo"},
-        {"x.fit ", "x"},
-        {"x.fit.", "x"},
+        {"name. . ", "name.fit"},
+        {"foo .fit", "foo.fit"},
+        {"x.fit ", "x.fit"},
+        {"x.fit.", "x.fit"},
+        {" Day.fit.fit.", "Day.fit"},
+        {"Ace.fit..fit", "Ace.fit"},
+        {"Ace.fitness", "Ace.fitness.fit"},
+        {"Day.fit2.fit", "Day.fit2.fit"},
     };
     for (const auto& row : rows) CHECK(mc2::saveFileName(row.typed) == row.saved);
 }

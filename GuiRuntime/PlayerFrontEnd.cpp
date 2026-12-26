@@ -13,6 +13,7 @@
 #include "../GameOS/gameos/diagnostic_trace.h"
 #include "../GameOS/gameos/MC2Strings.h"
 #include "../code/net/user_paths.h"
+#include "../code/atomic_text_write.h"
 #include "GraphicsOptionsWindow.h"
 #include "imgui.h"
 #include "gameos.hpp"
@@ -141,17 +142,6 @@ std::string setCfgValue(std::string cfg, std::string_view key, std::string_view 
     if (cfg.empty()) cfg = kBlankCfg;
     return mc2::options::cfg::setRaw(std::move(cfg), "MechCommander2", key, 's', "\"" + saveModField(value) + "\"");
 }
-// Start-up only, before CPrefs reads options.cfg; later writes go through saveContentSettings so CPrefs keeps them.
-bool writeCfg(std::string_view target, std::string_view cfg) {
-    const std::string path(target);
-    const auto temporary = path + ".tmp";
-    {
-        std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
-        stream << cfg;
-        if (!stream.flush()) return false;
-    }
-    return mc2::platform::ReplaceConfigFile(temporary, path);
-}
 std::vector<fs::path> files(const fs::path& path) {
     std::vector<fs::path> result;
     std::error_code ec;
@@ -229,7 +219,7 @@ void migrateLauncherFile(std::string& cfg) {
     if (settings.empty()) return;
     if (cfg.empty()) cfg = kBlankCfg;
     migrateLegacySettings(settings, cfg);
-    retireEnvKeys(settings, cfg);
+    retireEnvKeys(settings, cfg, mc2::mods::catalogue("mods"));
     if (!mc2::options::cfg::get(cfg, kActiveModKey))
         cfg = setCfgValue(std::move(cfg), kActiveModKey, text(settings, "last_campaign"));
     if (!mc2::options::cfg::get(cfg, kModDepsKey))
@@ -248,12 +238,13 @@ void loadSettings() {
     // Harness runs (MC2_LAUNCHER_ENV_JSON=0) mount what their environment names and never read the player's saved content.
     if (!mc2::gate::get<"MC2_LAUNCHER_ENV_JSON">()) return;
     const auto path = cfgPath();
-    auto cfg = mc2::options::cfg::readTextFile(path.c_str());
-    const auto original = cfg;
+    const auto original = mc2::options::cfg::readForUpdate(path.c_str());
+    if (!original) { error = "Could not read options.cfg."; return; }
+    auto cfg = *original;
     if (!mc2::options::cfg::get(cfg, kActiveModKey)) migrateLauncherFile(cfg);
     // A one-shot start an older build's mod relaunch left behind: content switches in-session now, so it is only cleared.
     if (!cfgValue(cfg, kStartKey).empty()) cfg = setCfgValue(std::move(cfg), kStartKey, "");
-    if (cfg != original && !writeCfg(path, cfg)) error = "Could not update options.cfg.";
+    if (cfg != *original && mc2::io::writeTextFileAtomic(path, cfg)) error = "Could not update options.cfg.";
     if (!env(mc2::gate::name<"MC2_ACTIVE_MOD">())) {
         setEnv(mc2::gate::name<"MC2_ACTIVE_MOD">(), cfgValue(cfg, kActiveModKey));
         if (!env(mc2::gate::name<"MC2_MOD_DEPS">())) setEnv(mc2::gate::name<"MC2_MOD_DEPS">(), cfgValue(cfg, kModDepsKey));

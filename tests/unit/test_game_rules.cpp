@@ -295,7 +295,7 @@ TEST_CASE("game rules: clear resets and a campaign save names its campaign file 
     LogisticsMissionInfo info;
     info.setRules(battleTechPreset());
 
-    const std::string campaign = "game_rules_campaign.fit";
+    const std::string campaign = "game_rules_campaign_" + std::string(55, 'x') + ".fit";
     {
         FitIniFile out;
         REQUIRE(out.create(campaign.c_str()) == NO_ERR);
@@ -338,6 +338,16 @@ TEST_CASE("game rules: clear resets and a campaign save names its campaign file 
     auto expected = battleTechPreset();
     migrateLegacyMods(expected, legacyCampaignMods());
     CHECK(loaded.getRules() == expected);   // the campaign-file path (logisticsmissioninfo.cpp, end of load), not the skirmish early return
+}
+
+TEST_CASE("game rules: a damaged campaign path is not a missing legacy key") {
+    for (const auto& value : {std::string("unquoted"), "\"" + std::string(2001, 'a') + "\""}) {
+        const auto text = "FITini\n[General]\nst CampaignFile = " + value + "\nl Group = 0\nFITend\n";
+        FitIniFile in;
+        REQUIRE(in.open(text.data(), static_cast<int>(text.size())) == NO_ERR);
+        LogisticsMissionInfo info;
+        CHECK_FALSE(info.load(in).has_value());
+    }
 }
 
 TEST_CASE("game rules: the published snapshot defaults and republishes") {

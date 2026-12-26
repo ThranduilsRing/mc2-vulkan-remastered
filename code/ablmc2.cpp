@@ -31,7 +31,7 @@ long ablFileCreateCB (void** file, mc2::czstring fName) {
 
 	auto created = std::make_unique<File>();
 	*file = nullptr;
-	long result = created->create(fName);
+	long result = created->open(fName, CREATE, 50, true);
 	if (result != NO_ERR) {
 		return result;
 	}

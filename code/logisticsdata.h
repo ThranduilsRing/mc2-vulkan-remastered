@@ -144,7 +144,7 @@ public:
 	const char* mechLabSaveRefusal() const;
 
 
-	long				save( FitIniFile& file );
+	long				save( FitIniFile& file, bool afterMission = false );
 	std::expected<void, long> load( FitIniFile& file );
 	static std::expected<void, long> validateCampaignSave(FitIniFile& file);
 	static std::expected<void, long> preflightModCampaignSave(FitIniFile& file);

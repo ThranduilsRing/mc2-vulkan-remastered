@@ -421,8 +421,11 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file, const mc
 		return std::unexpected(-1L);
 	}
 
-	const std::optional<std::string> campaignFileName = objective_text::readPlain( file, "CampaignFile", 63 );
-	if ( !campaignFileName || campaignFileName->empty() )
+	char campaignFileName[objective_text::kMaxTextLength + 1] = {};
+	result = file.readIdString( "CampaignFile", campaignFileName, sizeof(campaignFileName) );
+	if ( result != NO_ERR && result != VARIABLE_NOT_FOUND )
+		return std::unexpected(CAMPAIGN_FILE_UNAVAILABLE);
+	if ( !campaignFileName[0] )
 	{
 		// A skirmish save (or an old one) names no campaign: nothing to restore here, the rest of the logistics data loads as before.
 		MC2_LOG(Io, Warn, "campaign save: the General block names no CampaignFile, the campaign is left as it is");
@@ -432,18 +435,18 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file, const mc
 	}
 
 	FitIniFile campaignFile;
-	if ( NO_ERR != campaignFile.open( campaignFileName->c_str() ) )
+	if ( NO_ERR != campaignFile.open( campaignFileName ) )
 	{
-		MC2_LOG(Io, Error, "campaign save: the campaign file {} of this save cannot be opened, the save is not loaded", *campaignFileName);
+		MC2_LOG(Io, Error, "campaign save: the campaign file {} of this save cannot be opened, the save is not loaded", campaignFileName);
 		return std::unexpected(CAMPAIGN_FILE_UNAVAILABLE);
 	}
 
-	campaignName = *campaignFileName;
+	campaignName = campaignFileName;
 
 	// initialize this with campaign info
 	if ( !init( campaignFile ) )
 	{
-		MC2_LOG(Io, Error, "campaign save: the campaign file {} of this save is broken, the save is not loaded", *campaignFileName);
+		MC2_LOG(Io, Error, "campaign save: the campaign file {} of this save is broken, the save is not loaded", campaignFileName);
 		return std::unexpected(CAMPAIGN_FILE_UNAVAILABLE);
 	}
 	currentMission = 0;

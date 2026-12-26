@@ -23,11 +23,7 @@ static const std::vector<mc2::mods::Addon>& installedAddons() {
     return addons;
 }
 std::string mc2::rules::envModDefaults() {
-    std::string ids;
-    const auto& addons = installedAddons();
-    for (const auto& addon : addons)
-        if (!mc2::mods::compatBase(addon.id) && mc2::mods::selected(mc2::gate::str<"MC2_MOD_DEPS">(), addon.id) &&   // a mounted base is not a rules pick
-            mc2::mods::conflict(addon, addons, ids).empty()) mc2::mods::toggle(ids, addon.id);
+    auto ids = mc2::mods::rememberedAddons(mc2::gate::str<"MC2_MOD_DEPS">(), installedAddons());
     for (const auto& [id, on] : {std::pair{"@faster-weapons", mc2::gate::get<"MC2_DIRECT_FIRE_STRAIGHT">()},
          {"@infinite-money", mc2::gate::get<"MC2_CHEAT_INFINITE_MONEY">()}, {"@salvage-all", mc2::gate::get<"MC2_CHEAT_SALVAGE_ALL">()},
          {"@purchase-all", mc2::gate::get<"MC2_PURCHASE_ALL">()}, {"@jumpjets-all", mc2::gate::get<"MC2_JUMPJETS_ALL">()}})

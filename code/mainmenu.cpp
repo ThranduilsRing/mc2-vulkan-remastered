@@ -55,6 +55,7 @@ MainMenu.cpp			: Implementation of the MainMenu component.
 #include "diagnostic_trace.h"
 #include "utils/mc2log.h"
 #include "menu_save.h"
+#include "logistics_save_version.h"
 #include <map>
 #include <set>
 #include <optional>
@@ -537,6 +538,7 @@ static std::expected<void, long> loadCampaignSave(FitIniFile& file, Mechlopedia*
 	const ModSwitchLoad load("save_load.mount");
 	if (layers != previous)
 	{
+		if (!mc2::logistics_save::completeSave(file)) return std::unexpected(INVALID_FILE_NAME);
 		// The save is checked under its own layers; that mount is kept when it passes (one VFS rebuild), restored when it fails.
 		PlayerFrontEnd::mountLayers(layers);
 		InitModSearchPaths("./mods/");
@@ -1267,24 +1269,11 @@ void MainMenu::update()
 			&& LogisticsSaveDialog::instance()->isDone() )
 		{
 			
-			char name[1024];
-			const std::string& picked = LogisticsSaveDialog::instance()->getExternalPath();
-			bool nameFits = true;
-			if ( !picked.empty() && picked.size() < sizeof(name) )
-				strcpy( name, picked.c_str() );	// LOAD FROM FILE: in place, never copied into the save folder
-			else
-			{
-				std::string typed = std::string( savePath ) + LogisticsSaveDialog::instance()->getFileName();
-				if ( typed.size() < 4 || S_stricmp( typed.c_str() + typed.size() - 4, ".fit" ) != 0 )
-					typed += ".fit";
-				nameFits = typed.size() < sizeof(name);
-				if ( nameFits )
-					strcpy( name, typed.c_str() );
-				else
-					name[0] = 0;
-			}
+			auto* dialog = LogisticsSaveDialog::instance();
+			const std::string path = bSave ? dialog->saveTarget() : !dialog->getExternalPath().empty()
+				? dialog->getExternalPath() : std::string( savePath ) + dialog->getFileName() + ".fit";
+			const char* name = path.size() < 1024 ? path.c_str() : "";
 
-			
 			FitIniFile file;
 			if ( bSave )
 			{
@@ -1293,12 +1282,12 @@ void MainMenu::update()
 
 				// Written beside the target and moved over it only when complete: a failed write never costs the player the save it replaces.
 				bool saveOk = false;
-				if ( !nameFits )
-					MC2_LOG(Io, Error, "save: the file name is too long, nothing was saved");
+				if ( !*name )
+					MC2_LOG(Io, Error, "save: invalid or inaccessible path, nothing was saved");
 				else
 					saveOk = mc2::saveLogisticsFile( name, file,
 						[]( FitIniFile& f ) { return LogisticsData::instance->save( f ); },
-						[]( std::string_view from, std::string_view to ) { return mc2::platform::ReplaceNativeFile( std::filesystem::path( from ), std::filesystem::path( to ) ); },
+						[dialog]( const auto& from, const auto& to ) { return mc2::platform::ReplaceNativeFile( from, std::filesystem::u8path( to ), dialog->overwriteConfirmed() ); },
 						[]( std::string_view s ) { mc2::platform::RemovePath( std::string( s ).c_str() ); } );
 				LogisticsSaveDialog::instance()->end();
 				bSave = bLoad = 0;
@@ -1339,7 +1328,7 @@ void MainMenu::update()
 			}
 			else
 			{
-				const bool openedSave = file.open(name, READ, 50, true) == NO_ERR;
+				const bool openedSave = *name && file.open(name, READ, 50, true) == NO_ERR;
 				if (!openedSave)
 				{
 					char errorStr[1024];

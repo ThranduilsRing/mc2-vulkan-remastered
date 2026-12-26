@@ -1,7 +1,9 @@
 #ifndef LOGISTICS_SAVE_VERSION_H
 #define LOGISTICS_SAVE_VERSION_H
 // MECHLAB-LOC-1: the save/export compatibility boundary for revised chassis layouts. PURE (std only).
+#include <algorithm>
 #include <optional>
+#include <string_view>
 #include <string>
 #include <vector>
 //
@@ -82,6 +84,25 @@ bool savedCountsValid(Reader& file, const char** offender = nullptr) {
         }
     }
     return true;
+}
+
+// Read the same open file the loader will consume, including an embedded logistics packet.
+template<class Reader>
+bool completeSave(Reader& file) {
+    unsigned char tail[64];
+    const auto size = file.getLength();
+    const long n = static_cast<long>(std::min<unsigned long>(size, sizeof(tail)));
+    if (!n || file.read(size - n, tail, n) != n) return false;
+    std::string_view end(reinterpret_cast<const char*>(tail), n);
+    end = end.substr(0, end.find_last_not_of(" \t\r\n") + 1);
+    if (!end.ends_with("\nFITend") && !end.ends_with("\rFITend")) return false;
+    if (file.seekBlock("General") != 0) return false;
+    long count = 0;
+    file.readIdLong("InventoryCount", count);
+    if (clampSavedCount(count).outOfRange) return false;
+    for (long i = 0; i < count; ++i)
+        if (file.seekBlock(("Inventory" + std::to_string(i)).c_str()) != 0) return false;
+    return file.seekBlock("General") == 0;
 }
 
 // The writer's side: a roster the loader would refuse is not written (the previous save stays).

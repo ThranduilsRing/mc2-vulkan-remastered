@@ -546,6 +546,8 @@ void LogisticsSaveDialog::begin()
 	else
 		edits[0].setFocus(true);
 	initDialog(savePath, 0);
+	targetPath.clear();
+	confirmed = false;
 	status = RUNNING;
 	bPromptOverwrite = 0;
 	bDeletePrompt = 0;
@@ -659,8 +661,8 @@ void LogisticsSaveDialog::beginLoad(bool bSkipSaveScan)
 
 void LogisticsSaveDialog::choose( bool load, const std::string& name )
 {
-	if ( load ) beginLoad( true );
-	else begin();
+	if ( !load ) { begin(); requestSave( name ); return; }
+	beginLoad( true );
 	selectedName = name;
 	status = YES;
 	end();
@@ -746,34 +748,19 @@ void LogisticsSaveDialog::initDialog( mc2::czstring path, bool bCampaign )
 	campaignEntries = PlayerFrontEnd::otherModCampaigns();
 	if (bCampaign) { openCampaignGroups.clear(); rebuildCampaignList(); return; }
 
-	if ( !bCampaign )
+	const auto leaves = mc2::platform::GlobLooseFiles( path, "*.fit" );
+	for ( const auto& leaf : leaves )
 	{
-		// Saves are WRITABLE user files: they stay physical (not in the VFS index).
-
-		for (auto& leafName : mc2::platform::GlobLooseFiles(path, "*.fit"))
-		{
-			char* leaf = leafName.data();
-			if (mc2::platform::IsLooseFile((std::string(path) + leaf).c_str()))
-			{
-				auto pEntry = std::make_unique<aLocalizedListItem>();
-				*pEntry = s_instance->templateItem;
-				char* pExt = strstr( leaf, ".fit" );
-				if ( !pExt  )
-				{
-					pExt = (strstr( leaf, ".FIT" ) );
-				}
-				if ( pExt )
-					*pExt = 0;
-
-				if (isCorrectVersionSaveGame(leaf))
-				{
-					pEntry->setText( leaf );
-					pEntry->setHiddenText( leaf );
-					pEntry->setColor( edits[0].getColor() );
-					gameListBox.AddItem( pEntry.release() );
-				}
-			}
-		}
+		const std::string full = std::string( path ) + leaf;
+		if ( leaf.size() <= 4 || !mc2::platform::IsLooseFile( full.c_str() ) || !isCorrectVersionCampaignSave( full ) )
+			continue;
+		const std::string stem = leaf.substr( 0, leaf.size() - 4 );
+		auto entry = std::make_unique<aLocalizedListItem>();
+		*entry = s_instance->templateItem;
+		entry->setText( stem.c_str() );
+		entry->setHiddenText( stem.c_str() );
+		entry->setColor( edits[0].getColor() );
+		gameListBox.AddItem( std::move( entry ) );
 	}
 }
 
@@ -871,34 +858,14 @@ bool isCorrectVersionCampaignSave(std::string_view path)
 	return quickReadSaveVersion(std::filesystem::u8path(path), version) && mc2::logistics_save::saveVersionReadable(version);
 }
 
-// Everything a load-by-path needs before any state is torn down: readable version stamp, the "FITend"
-// terminator (a truncated copy has none), and a full parse that still holds the General block.
 bool validateSaveFileForLoad(std::string_view path)
 {
-	// The menu's load buffer is 1024 bytes: a longer path would silently fall back to savePath + stem and load another save.
-	if ( path.size() >= 1024 )
-        return false;
-    const auto native = std::filesystem::u8path(path);
-    long version = 0;
-    if ( !quickReadSaveVersion(native, version) || !mc2::logistics_save::saveVersionReadable(version) )
+	if ( path.size() >= 1024 || !isCorrectVersionCampaignSave( path ) )
 		return false;
-	{
-		std::ifstream in( mc2::platform::StreamPath(native), std::ios::binary );	// path-audit: loose-only
-		if ( !in )
-			return false;
-		in.seekg( 0, std::ios::end );
-		const std::streamoff size = in.tellg();
-		const std::streamoff window = std::min<std::streamoff>( size, 64 );
-		char tail[64];
-		in.seekg( size - window, std::ios::beg );
-		in.read( tail, window );
-		if ( std::string_view( tail, static_cast<size_t>( in.gcount() ) ).find( "FITend" ) == std::string_view::npos )
-			return false;
-	}
 	FitIniFile file;
 	if ( NO_ERR != file.open( std::string( path ).c_str(), READ, 50, true ) )
 		return false;
-	return NO_ERR == file.seekBlock( "General" );
+	return mc2::logistics_save::completeSave( file );
 }
 
 namespace {
@@ -1021,15 +988,6 @@ void LogisticsSaveDialog::renderLoadFromFile()
 	ImGui::PopStyleVar();
 }
 
-bool LogisticsSaveDialog::isCorrectVersionSaveGame( char* fileName )
-{
-	FullPathFileName path;
-	bool do_not_lower = true;
-	path.init( savePath, fileName, ".fit", do_not_lower );
-
-	return isCorrectVersionCampaignSave(static_cast<const char*>(path));
-}
-
 void LogisticsSaveDialog::readCampaignNameFromFile( mc2::czstring fileName, std::span<char> resultName )
 {
 	FullPathFileName path;
@@ -1147,11 +1105,13 @@ void LogisticsSaveDialog::update()
 		// A campaign of another mod layer: there is no FIT in the mounted files, the start mounts it first.
 		getButton( YES )->disable( false );
 	}
-	else if ( (bLoad || bCampaign) && !fileName.empty() )
+	else if ( bLoad && !bCampaign && !fileName.empty() )
+		getButton( YES )->disable( !mc2::platform::IsLooseFile( (std::string( savePath ) + fileName + ".fit").c_str() ) );
+	else if ( bCampaign && !fileName.empty() )
 	{
 		FullPathFileName path;
 		bool do_not_lower = true;
-		path.init( bCampaign ? campaignPath : savePath, fileName.c_str(), ".fit" , do_not_lower);
+		path.init( campaignPath, fileName.c_str(), ".fit" , do_not_lower);
 
 		if ( fileExists( path ) )
 			getButton( YES )->disable( false );
@@ -1174,6 +1134,7 @@ void LogisticsSaveDialog::update()
 			if ( YES == LogisticsOKDialog::instance()->getStatus() )
 			{
 				status = YES;
+				confirmed = true;
 				bPromptOverwrite = 0;
 				end();
 			}
@@ -1188,7 +1149,7 @@ void LogisticsSaveDialog::update()
 		LogisticsOKDialog::instance()->update();
 		if ( YES == LogisticsOKDialog::instance()->getStatus() )
 		{
-			const std::string name = mc2::save_delete::removalPath( bCampaign ? campaignPath : savePath, deleteTargetName );
+			const std::string name = std::string( bCampaign ? campaignPath : savePath ) + deleteTargetName + ".fit";
 			if ( !deleteTargetName.empty() )
 			{
 				// delete the file
@@ -1371,11 +1332,10 @@ void LogisticsSaveDialog::updateMissionInfo()
     std::string mod;
     if (bCampaign) mod = selectedName.substr(0, selectedName.find("::"));
     else if (!selectedName.empty()) {
-        FullPathFileName path;
-        path.init(savePath, selectedName.c_str(), ".fit", true);
+        const std::string path = std::string(savePath) + selectedName + ".fit";
         FitIniFile save;
         char recorded[256] = {};
-        const bool hasActiveMod = save.open(path) == NO_ERR && save.seekBlock("General") == NO_ERR &&
+        const bool hasActiveMod = save.open(path.c_str(), READ, 50, true) == NO_ERR && save.seekBlock("General") == NO_ERR &&
             save.readIdString("ActiveMod", recorded, 255) == NO_ERR;
         mod = std::string(mc2::saveLabelMod(recorded, hasActiveMod, PlayerFrontEnd::activeModId()));
     }
@@ -1400,11 +1360,10 @@ void LogisticsSaveDialog::updateMissionInfo()
 	}
 
 
-	FullPathFileName fileName;
-	fileName.init( savePath, selectedName.c_str(), ".fit" );
+	const std::string fileName = std::string( savePath ) + selectedName + ".fit";
 
 	FitIniFile file;
-	if ( NO_ERR == file.open( fileName ) )
+	if ( NO_ERR == file.open( fileName.c_str(), READ, 50, true ) )
 	{
 		char tmp[256];
 		char tmp2[256];
@@ -1652,6 +1611,27 @@ void LogisticsSaveDialog::render()
 
 }
 
+void LogisticsSaveDialog::requestSave( std::string name )
+{
+	const std::string leaf = mc2::saveFileName( std::move( name ) );
+	if ( leaf.empty() ) return;
+	confirmed = false;
+	targetPath = std::string( savePath ) + leaf;
+	const auto exists = mc2::saveExists( targetPath );
+	if ( !exists ) targetPath.clear();
+	else if ( *exists )
+	{
+		const auto prompt = mc2msg::message<IDS_DIALOG_OVERWRITE_PROMPT>( leaf.substr( 0, leaf.size() - 4 ) );
+		LogisticsOKDialog::instance()->setText( IDS_DIALOG_QUIT_PROMPT, IDS_DIALOG_NO, IDS_DIALOG_YES );
+		LogisticsOKDialog::instance()->setText( prompt.c_str() );
+		LogisticsOKDialog::instance()->begin();
+		bPromptOverwrite = true;
+		return;
+	}
+	status = YES;
+	end();
+}
+
 int	LogisticsSaveDialog::handleMessage( unsigned long what, unsigned long who )
 {
 	
@@ -1668,43 +1648,13 @@ int	LogisticsSaveDialog::handleMessage( unsigned long what, unsigned long who )
 			str = edits[0].entry();
 		if ( !bLoad && !bCampaign )
 		{
-			str = mc2::saveFileName( std::move( str ) );	// before the overwrite search: the name that is written is the name that is compared
-			if ( str.empty() )
-				return 0;
+			requestSave( std::move( str ) );
+			return 0;
 		}
-		bool bFound = 0;
-
-		// look and see if you are overwriting anything here...
-		for ( int i= 0; i < gameListBox.GetItemCount(); i++ )
-		{
-		 if ( mc2::str::iequals( str, mc2::str::from_c( (static_cast<aLocalizedListItem*>(gameListBox.GetItem( i )))->getText() ) ) )
-		 {
-			 // do prompt here
-			selectedName = mc2::str::from_c( (static_cast<aLocalizedListItem*>(gameListBox.GetItem( i )))->getHiddenText() );
-			const std::string promptString = mc2msg::message<IDS_DIALOG_OVERWRITE_PROMPT>( selectedName );
-			LogisticsOKDialog::instance()->setText( IDS_DIALOG_QUIT_PROMPT,
-				IDS_DIALOG_NO, IDS_DIALOG_YES );
-			LogisticsOKDialog::instance()->setText( promptString.c_str() );
-			LogisticsOKDialog::instance()->begin();
-			bPromptOverwrite = true;
-			bFound = 1;
-			break;
-		 }
-		}
-
-		 if ( (!bFound || bLoad)  )
-		 {
-			status = YES;
-			bPromptOverwrite = 0;
-			if ( bLoad )
-				beginFadeOut( 1.0 );
-
-			//Selected Name is coming back in SAVE with the default savegame.
-			// NOT with what I typed in the box.  Maybe this will fix?  -fs
-			if ( !bCampaign )
-				selectedName = str;
-			end();
-		 }
+		if ( !bCampaign ) selectedName = str;
+		status = YES;
+		beginFadeOut( 1.0 );
+		end();
 	}
 	if ( NO == who )
 	{

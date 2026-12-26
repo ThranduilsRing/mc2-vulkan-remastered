@@ -4,6 +4,8 @@
 // at close, so the replace happens only when writeFailed() is still false after it.
 #include <algorithm>
 #include <cctype>
+#include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 #include <string_view>
@@ -11,22 +13,27 @@
 
 namespace mc2 {
 
-// A typed save name without the characters Windows refuses in a file name; a UTF-8 name stays as it is.
 inline std::string saveFileName(std::string name)
 {
-    const bool hadSeparator = name.find_first_of( "\\/" ) != std::string::npos;
-    std::erase_if( name, []( char c ) { return std::string_view( "\\/:*?\"<>|" ).find( c ) != std::string_view::npos || static_cast<unsigned char>( c ) < 32; } );
-    const auto trimEnd = []( std::string& n ) { while ( !n.empty() && ( n.back() == '.' || n.back() == ' ' ) ) n.pop_back(); };	// Windows drops them: two names would meet in one file
-    trimEnd( name );
-    if ( name.size() >= 4 ) {
-        std::string ext = name.substr( name.size() - 4 );
-        for ( char& c : ext ) if ( c >= 'A' && c <= 'Z' ) c = static_cast<char>( c - 'A' + 'a' );
-        if ( ext == ".fit" ) name.erase( name.size() - 4 );
+    if (name.find_first_of("\\/") != std::string::npos) return {};
+    std::erase_if(name, [](unsigned char c) { return c < 32 || std::string_view(":*?\"<>|").find(c) != std::string_view::npos; });
+    name.erase(0, name.find_first_not_of(' '));
+    for (;;) {
+        name.erase(name.find_last_not_of(". ") + 1);
+        if (name.size() < 4 || !std::equal(name.end() - 4, name.end(), ".fit",
+            [](unsigned char c, char lower) { return std::tolower(c) == lower; })) break;
+        name.resize(name.size() - 4);
     }
-    if ( hadSeparator ) name.erase( 0, name.find_first_not_of( '.' ) );	// "..\x" is "x": no leading dots that aimed out of the folder
-    trimEnd( name );
-    if ( name.find_first_not_of( '.' ) == std::string::npos ) name.clear();	// only dots: no name
-    return name;
+    return name.empty() ? name : name + ".fit";
+}
+
+inline std::optional<bool> saveExists(const std::string& path)
+{
+    std::error_code ec;
+    const auto status = std::filesystem::symlink_status(std::filesystem::u8path(path), ec);
+    if (status.type() == std::filesystem::file_type::not_found) return false;
+    if (ec || !std::filesystem::is_regular_file(status)) return std::nullopt;
+    return true;
 }
 
 // The mod that names a save's money label: the save's own ActiveMod record ("-" or empty = the stock game); a save from before
@@ -64,14 +71,12 @@ inline std::string variantName(std::string_view typed, size_t maxLen, const std:
     return name;
 }
 
-// Who wrote an autosave: the [General] CampaignFile and ActiveMod of the file; present = the file exists.
-struct AutosaveOwner { std::string campaign, mod; bool present = false; };
+struct AutosaveOwner { std::string campaign, mod; bool present = false, marked = false, error = false; };
 
-// The autosave name. A file of the same campaign and mod (or no file) is the target; a file of another owner stays untouched and
-// the save goes to "<name>[_<mod>]_<campaign stem>", then "_2", "_3"... until a free or own file. An older file without ActiveMod has an unknown owner and stays.
-// `readOwner(name)` returns the AutosaveOwner of the file saved under `name`.
+struct AutosaveTarget { std::string name; bool overwrite = false; };
+
 template <class ReadOwner>
-std::string autosaveName(std::string base, bool won, std::string_view runningCampaign, std::string_view runningMod, ReadOwner&& readOwner)
+AutosaveTarget autosaveName(std::string base, bool won, std::string_view runningCampaign, std::string_view runningMod, ReadOwner&& readOwner)
 {
     const auto stemOf = []( std::string_view path ) {
         if ( const auto slash = path.find_last_of( "/\\" ); slash != std::string_view::npos ) path.remove_prefix( slash + 1 );
@@ -82,19 +87,19 @@ std::string autosaveName(std::string base, bool won, std::string_view runningCam
     };
     if ( !won ) base += "_retry";	// a loss never replaces the save of the win
     const std::string runningStem = stemOf( runningCampaign );
-    if ( runningStem.empty() ) return base;
-    const auto owns = [&]( const std::string& name ) {
-        const AutosaveOwner o = readOwner( name );
-        // A file that exists but names no campaign or no ActiveMod has an unknown owner and is never replaced.
-        return !o.present || ( !o.mod.empty() && o.mod == runningMod && stemOf( o.campaign ) == runningStem );
-    };
-    if ( owns( base ) ) return base;
+    if ( runningStem.empty() || base.find_first_of( "\\/" ) != std::string::npos ) return {};
     std::string mod( runningMod == "-" ? std::string_view() : runningMod );
     std::erase_if( mod, []( char c ) { return std::string_view( "\\/:*?\"<>|" ).find( c ) != std::string_view::npos || static_cast<unsigned char>( c ) < 32; } );
     const std::string suffixed = base + ( mod.empty() ? "_" : "_" + mod + "_" ) + runningStem;
-    std::string name = suffixed;
-    for ( int n = 2; !owns( name ); ++n ) name = suffixed + "_" + std::to_string( n );
-    return name;
+    std::string name = base;
+    for ( int n = 1; ; ++n ) {
+        const AutosaveOwner o = readOwner( name );
+        if ( o.error ) return {};
+        if ( !o.present ) return { name, false };
+        if ( o.marked && !o.mod.empty() && o.mod == runningMod && stemOf( o.campaign ) == runningStem )
+            return { name, true };
+        name = n == 1 ? suffixed : suffixed + "_" + std::to_string( n );
+    }
 }
 
 // What the player is told when a save does not complete (the same line as the campaign menu's own save).
@@ -113,6 +118,7 @@ bool saveLogisticsFile(std::string_view name, F& file, Save&& save, Replace&& re
 // A failed save after a mission leaves its line here; Logistics::update shows it in a one-button dialog (once, after any
 // video) on the first screen after the save, whichever screen that is.
 inline std::string pendingSaveNotice;
+std::string saveMissionResult(std::string base, bool won);
 
 // The save after a mission: the same staged sequence, and a failure fills `notice`.
 template <class F, class Save, class Replace, class Remove>

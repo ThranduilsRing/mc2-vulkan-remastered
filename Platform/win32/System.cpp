@@ -468,10 +468,10 @@ bool mc2::platform::ProcessAlive(int pid)
     return alive;
 }
 
-bool mc2::platform::ReplaceNativeFile(const std::filesystem::path& source, const std::filesystem::path& destination)
+bool mc2::platform::ReplaceNativeFile(const std::filesystem::path& source, const std::filesystem::path& destination, bool overwrite)
 {
     // Flush the finished scratch to disk, then move it over the old file (retrying transient sharing errors).
-    const bool replaced = mc2::durableReplace(source.string(), destination.string(),
+    const bool replaced = mc2::durableReplace({}, {},
         [&](std::string_view) {
             const HANDLE file = CreateFileW(source.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
             if (file == INVALID_HANDLE_VALUE) return false;
@@ -480,13 +480,13 @@ bool mc2::platform::ReplaceNativeFile(const std::filesystem::path& source, const
             return flushed;
         },
         [&](std::string_view, std::string_view, unsigned& error) {
-            if (MoveFileExW(source.c_str(), destination.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
+            if (MoveFileExW(source.c_str(), destination.c_str(), MOVEFILE_WRITE_THROUGH | (overwrite ? MOVEFILE_REPLACE_EXISTING : 0))) return true;
             error = GetLastError();
             return false;
         },
         [] { Sleep(mc2::kReplaceRetryMs); });
     if (!replaced)
-        std::fprintf(stderr, "save: durable replace of %s failed (win32 error %lu)\n", destination.string().c_str(), GetLastError());
+        std::fprintf(stderr, "save: durable replace of %ls failed (win32 error %lu)\n", destination.c_str(), GetLastError());
     return replaced;
 }
 

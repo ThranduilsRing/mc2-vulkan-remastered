@@ -175,12 +175,12 @@ void Mission::save (mc2::czstring saveFileName)
 	const std::string campaignName = LogisticsData::instance->getCampaignName();
 	const char *cmpName = campaignName.c_str();
 
-	// The packets go to "<save>.tmp" and replace the previous save only when every write and the close took (File::writeFailed latches
+	// The packets go to a sibling scratch file and replace the previous save only when every write and the close took (File::writeFailed latches
 	// them all, the seek table included); a failed quicksave leaves the old file untouched and no scratch behind.
 	PacketFile saveFile;
 	long result = 0;
 	const bool saved = mc2::saveStaged( saveFileName,
-	[&]( const auto& scratch ) { return NO_ERR == saveFile.create( scratch.c_str() ); },
+	[&]( const auto& scratch ) { return NO_ERR == saveFile.createWithCase( scratch.c_str() ); },
 	[&]() -> long {
 	loadProgress = 1.0f;
 
@@ -198,15 +198,10 @@ void Mission::save (mc2::czstring saveFileName)
 
 	loadProgress = 3.0f;
 
-	char tmpString[2048];
-	(*std::format_to_n(tmpString,sizeof(tmpString) - 1,"{:d}",mc2::fmt::as_i32(mc2::time::ticks32())).out = '\0');
-
-	FullPathFileName tmpName;
-	tmpName.init(savePath,tmpString,".fti");
-
+	const std::string tmpName = std::string(saveFile.getFilename()) + ".fti";
 	FitIniFile tempFile;
-	const auto ftiBytes = mc2::writeIntermediate( std::string(static_cast<const char*>(tmpName)),
-		[&] { return NO_ERR == tempFile.create(tmpName); },
+	const auto ftiBytes = mc2::writeIntermediate( tmpName,
+		[&] { return NO_ERR == tempFile.open(tmpName.c_str(), CREATE, 50, true); },
 		[&] {
 	if (eye)
 		eye->save( &tempFile );
@@ -283,13 +278,10 @@ void Mission::save (mc2::czstring saveFileName)
 
 	loadProgress = 75.0f;
 
-	(*std::format_to_n(tmpString,sizeof(tmpString) - 1,"{:d}",mc2::fmt::as_i32(mc2::time::ticks32())).out = '\0');
-
-	tmpName.init(savePath,tmpString,".abl");
-
+	const std::string ablName = std::string(saveFile.getFilename()) + ".abl";
 	ABLFile ablFile;
-	const auto ablBytes = mc2::writeIntermediate( std::string(static_cast<const char*>(tmpName)),
-		[&] { return ABL_NO_ERR == ablFile.create(tmpName); },
+	const auto ablBytes = mc2::writeIntermediate( ablName,
+		[&] { return ABL_NO_ERR == ablFile.create(ablName.c_str()); },
 		[&] { ABLi_saveEnvironment( &ablFile, true ); },
 		[&] { return 0 == ablFile.close(); } );
 	if ( !ablBytes )
@@ -316,8 +308,8 @@ void Mission::save (mc2::czstring saveFileName)
 	// SAVE-SPECIAL-AREA-STRIDE-1216 (Fable M2): a refused logistics save (invalid career, write error) fails the quicksave, so
 	// saveStaged keeps the previous save instead of embedding a career-less FIT.
 	long logisticsResult = 0;
-	const auto logBytes = mc2::writeIntermediate( std::string(static_cast<const char*>(tmpName)),
-		[&] { return NO_ERR == tmpSaveFile.create(tmpName); },
+	const auto logBytes = mc2::writeIntermediate( tmpName,
+		[&] { return NO_ERR == tmpSaveFile.open(tmpName.c_str(), CREATE, 50, true); },
 		[&] { mc2::rules::g_savingMission = true; logisticsResult = LogisticsData::instance->save(tmpSaveFile); mc2::rules::g_savingMission = false; },
 		[&] { tmpSaveFile.close(); return !tmpSaveFile.writeFailed() && logisticsResult == 0; } );
 	if ( !logBytes )
@@ -587,8 +579,7 @@ static bool savedCampaignLoads(PacketFile& loadFile, int packet, long& savedAi) 
 	if (logisticsFile.open(reinterpret_cast<const char*>(bytes->data()), static_cast<int>(bytes->size())) != NO_ERR)
 		return false;
 	// An oversized roster count refuses the load before the running mission is torn down (LogisticsData::validateCampaignSave rule).
-	logisticsFile.seekBlock("General");
-	const bool countsOk = mc2::logistics_save::savedCountsValid(logisticsFile);
+	const bool countsOk = mc2::logistics_save::completeSave(logisticsFile) && mc2::logistics_save::savedCountsValid(logisticsFile);
 	LogisticsMissionInfo probe;
 	const bool ok = countsOk && probe.load(logisticsFile).has_value();
 	if (ok && probe.rulesHadAi()) savedAi = probe.getRules().ai;
@@ -668,7 +659,7 @@ static std::string savedPacketText(PacketFile& loadFile, int packet) {
 bool Mission::openSaveFile(MissionLoadFrame& f) {
 	auto& loadFileName = f.loadFileName; auto& loadFile = f.loadFile; auto& result = f.result;
 	auto& currentPacket = f.currentPacket;
-	result = loadFile.open(const_cast<char *>(loadFileName));
+	result = loadFile.open(loadFileName, READ, 50, true);
 	if (result != NO_ERR)
 		return true;
 

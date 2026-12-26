@@ -249,7 +249,7 @@ long PacketFile::create (mc2::czstring fName)
 
 long PacketFile::createWithCase(mc2::czstring fName )
 {
-	const long rc = File::createWithCase(fName);
+	const long rc = File::open(fName, CREATE, 50, true);
 	return (rc != NO_ERR) ? rc : afterOpen();
 }
 

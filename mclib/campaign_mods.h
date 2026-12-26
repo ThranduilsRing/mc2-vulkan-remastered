@@ -72,6 +72,13 @@ inline bool legacyAutoMounted(std::string_view id) {
 inline bool stockCompatModels(bool stock, std::string_view id) {
     return stock && (compatBase(id) || id == "compat-core");
 }
+inline std::string rememberedAddons(std::string_view deps, const std::vector<Addon>& addons) {
+    std::string ids;
+    for (const auto& addon : addons)
+        if (!compatBase(addon.id) && selected(deps, addon.id) && conflict(addon, addons, ids).empty())
+            toggle(ids, addon.id);
+    return ids;
+}
 // A campaign's own compat base is the only one mounted: another under it stacks two bases (an MCO session with MC2X picked).
 // No campaign base (stock campaign): the player's pick stays.
 inline std::string withCampaignBase(std::string_view deps, std::string_view campaignBase) {

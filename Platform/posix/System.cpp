@@ -397,13 +397,18 @@ bool mc2::platform::ProcessAlive(int pid)
     return pid > 0 && (kill(static_cast<pid_t>(pid), 0) == 0 || errno != ESRCH);
 }
 
-bool mc2::platform::ReplaceNativeFile(const std::filesystem::path& source, const std::filesystem::path& destination)
+bool mc2::platform::ReplaceNativeFile(const std::filesystem::path& source, const std::filesystem::path& destination, bool overwrite)
 {
     const int fd = open(source.c_str(), O_RDONLY);
     if (fd < 0) return false;
     const bool flushed = fsync(fd) == 0; // data reaches the disk before the old file is replaced
     close(fd);
     if (!flushed) return false;
+    if (!overwrite) {
+        if (link(source.c_str(), destination.c_str()) != 0) return false;
+        unlink(source.c_str());
+        return true;
+    }
     std::error_code ec;
     std::filesystem::rename(source, destination, ec);
     return !ec;

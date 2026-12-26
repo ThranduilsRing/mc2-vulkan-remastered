@@ -876,7 +876,7 @@ private:
 			std::string name = arg == "load" ? selected_.value["file"] : arg == "save" ? vars_["savename"] : std::string();
 			while ( name.ends_with( ' ' ) ) name.pop_back();
 			if ( ( arg == "load" || arg == "save" ) && name.empty() ) { note_ = arg == "load" ? "Pick a saved game." : "Type a name."; return; }
-			if ( arg == "save" && vars_["ask"] != "over" && !savedAs( name ).empty() ) { vars_["ask"] = "over"; return; }
+			if ( arg == "save" && mc2::saveFileName( name ).empty() ) { note_ = "Type a file name without folders."; return; }
 			vars_["ask"].clear();
 			g_menu = { std::string( arg ), std::move( name ) };
 			status = MAINMENU;

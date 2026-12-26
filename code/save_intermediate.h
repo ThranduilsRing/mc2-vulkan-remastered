@@ -42,7 +42,7 @@ std::optional<std::vector<std::uint8_t>> writeIntermediate(std::string_view path
         closed = true;
         if (!closeOk()) return std::nullopt;
         File in;
-        if ((hooks.open ? hooks.open(in, path.c_str()) : in.open(path.c_str())) != NO_ERR) return std::nullopt;
+        if ((hooks.open ? hooks.open(in, path.c_str()) : in.open(path.c_str(), READ, 50, true)) != NO_ERR) return std::nullopt;
         const unsigned long size = in.fileSize();
         if (size == 0) { in.close(); return std::nullopt; }
         if (hooks.allocOk && !hooks.allocOk(size)) { in.close(); return std::nullopt; }

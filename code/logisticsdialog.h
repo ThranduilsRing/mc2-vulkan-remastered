@@ -184,7 +184,7 @@ class LogisticsSaveDialog : public LogisticsDialog
 		virtual void begin();
 		virtual void beginLoad(bool bSkipSaveScan = false);
 		void		 beginCampaign();
-		void		 choose( bool load, const std::string& name );	// opens and closes with YES for this save
+		void		 choose( bool load, const std::string& name );
 
 		virtual void end();
 		virtual void update();
@@ -196,6 +196,8 @@ class LogisticsSaveDialog : public LogisticsDialog
 		const std::string& getFileName( ){ return selectedName; }
 		// Non-empty when the player picked a save with LOAD FROM FILE: load this path in place, not savePath + getFileName().
 		const std::string& getExternalPath() const { return externalPath; }
+		const std::string& saveTarget() const { return targetPath; }
+		bool overwriteConfirmed() const { return confirmed; }
 
 
 
@@ -228,7 +230,9 @@ class LogisticsSaveDialog : public LogisticsDialog
 		void	updateCampaignMissionInfo();
 		void	setMission( mc2::czstring path, const mc2::campaign_preview::Plan* plan = nullptr );
 		void	readCampaignNameFromFile(mc2::czstring fileName, std::span<char> resultName );
-		bool	isCorrectVersionSaveGame( char *fileName );
+		void	requestSave( std::string name );
+		std::string targetPath;
+		bool confirmed = false;
 
 
 
