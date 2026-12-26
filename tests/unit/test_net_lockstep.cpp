@@ -231,6 +231,7 @@ namespace {
 std::vector<save::Bytes> runWithLateClient(net::Lockstep& host, net::Lockstep& client, sim::Tick wanted, sim::Tick differAt) {
     std::vector<save::Bytes> held;
     deliver(host, client); deliver(client, host);
+    host.seal(); client.seal(); deliver(host, client); deliver(client, host);   // batch 4: the first one past the bootstrap
     for (sim::Tick tick = 1; tick <= wanted && host.ready(); ++tick) {
         if (!client.error().empty()) break;   // it caught the difference from the host's checksum
         REQUIRE(client.ready());
