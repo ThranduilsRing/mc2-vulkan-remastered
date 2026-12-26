@@ -929,6 +929,13 @@ void Terrain::amplifyVisualHeight(const unsigned char* keepOut, int keepSide) {
 	const float strength = mc2::gate::get<"MC2_TERRAIN_AMPLIFY">();
 	const int mapSide = static_cast<int>(realVerticesMapSide);
 	loadErosionPlane(terrainName, mapSide, keepOut, keepSide, store && store->visualHeight().size() >= static_cast<size_t>(store->visualSide()) * store->visualSide() ? store->visualHeight().data() : nullptr, store ? store->visualSide() : 0);
+	if (const std::string ld = mc2::gate::str<"MC2_TERRAIN_AMPLIFY_DUMP">(); !ld.empty() && store) {   // LAB: the height as drawn = 32 wu visual grid + the processed 4 wu plane, raw, for the Blender comparison
+		const auto& lp = mc2terrain::amplify::erosionPlane();
+		const int LV = store->visualSide();
+		if (FILE* f = fopen((ld + "/vheight.f32").c_str(), "wb")) { fwrite(store->visualHeight().data(), sizeof(float), static_cast<size_t>(LV) * LV, f); fclose(f); }
+		if (FILE* f = fopen((ld + "/plane_game.i16").c_str(), "wb")) { fwrite(lp.d.data(), sizeof(int16_t), lp.d.size(), f); fclose(f); }
+		if (FILE* f = fopen((ld + "/plane_game.txt").c_str(), "wb")) { fprintf(f, "side=%d unit=%.9f V=%d\n", lp.side, static_cast<double>(lp.unit), LV); fclose(f); }
+	}
 	if (strength <= 0.0f || !store || !mapData || !keepOut || mapSide < 4) return;
 	const int V = store->visualSide();
 	if (V != (mapSide - 1) * 4 + 1 || store->visualHeight().size() < static_cast<size_t>(V) * V) return;
