@@ -25,7 +25,7 @@ std::deque<int> integerArgs;
 bool skipOrder = false;
 long pushedResult = -1;
 
-GameObjectPtr getObject(long id) { return id == 42 ? &validTarget : nullptr; }
+GameObjectPtr getObject(long id) { return id == 1000 ? &validTarget : nullptr; }
 long ABLi_popInteger() {
 	const long value = integerArgs.front();
 	integerArgs.pop_front();
@@ -43,7 +43,7 @@ TEST_CASE("ordermovetoobject with a valid target and no current pilot fails") {
 	using namespace abl_order_move_to_object_slice;
 	CurWarrior = nullptr;
 	skipOrder = false;
-	integerArgs = {42};
+	integerArgs = {1000};
 	pushedResult = -1;
 	execOrderMoveToObject();
 	CHECK(pushedResult == TACORDER_FAILURE);
