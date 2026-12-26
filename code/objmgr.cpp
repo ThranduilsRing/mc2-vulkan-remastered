@@ -840,7 +840,7 @@ void GameObjectManager::addObject (ObjDataLoader *objData, long& curTerrainObjec
 
 		if (obj) {
 			obj->setTerrainPosition(objData->vector, numbers);
-			int cellRow, cellCol;
+			int cellRow{}, cellCol{};
 			obj->getCellPosition(cellRow, cellCol);
 			setPartId(obj, cellRow, cellCol);
 

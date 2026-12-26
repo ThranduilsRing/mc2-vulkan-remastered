@@ -113,8 +113,7 @@ void GameObjectManager::countTerrainObjects (PacketFile* terrainFile, long first
 		data->parentId = record.parentId;
 
 		// convert to block and vertex
-		int tileCol;
-		int tileRow;
+		int tileCol{}, tileRow{};
 
 		land->worldToTile( data->vector, tileRow, tileCol );
 

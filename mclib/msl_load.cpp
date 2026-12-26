@@ -203,8 +203,9 @@ long TG_TypeMultiShape::DecodeStockBinary (std::string_view sourcePath)
 	uint32_t version = static_cast<uint32_t>(binFile.readInt());
 	if (version == CURRENT_SHAPE_VERSION)
 	{
-		numTG_TypeShapes = binFile.readInt();
-		numTextures = binFile.readInt();
+		File &shapeReader = binFile;
+		numTG_TypeShapes = shapeReader.readInt();
+		numTextures = shapeReader.readInt();
 		if (numTG_TypeShapes < 0 || numTG_TypeShapes > kMaxMultiShapeNodes || numTextures < 0 || numTextures > static_cast<int>(kMaxShapeTextures))
 		{
 			MC2_LOG(Io, Error, "[SHAPE_COUNT_BAD] file={} shapes={} textures={} (over {} / {}; multi-shape rejected)", fileName, numTG_TypeShapes, numTextures, kMaxMultiShapeNodes, kMaxShapeTextures);
@@ -234,7 +235,7 @@ long TG_TypeMultiShape::DecodeStockBinary (std::string_view sourcePath)
 		long loadedShapes = 0;
 		for (long i=0;i<numTG_TypeShapes;i++)
 		{
-			int nodeType = binFile.readInt();
+			auto nodeType = binFile.readInt();
 
 			if (nodeType == SHAPE_NODE)
 			{
@@ -442,8 +443,9 @@ void TG_TypeMultiShape::SaveBinaryCopy (mc2::czstring fileName)
 	binFile.create(fileName);
 
 	binFile.writeInt(static_cast<int>(CURRENT_SHAPE_VERSION));
-	binFile.writeInt(numTG_TypeShapes);
-	binFile.writeInt(numTextures);
+	File &shapeWriter = binFile;
+	shapeWriter.writeInt(numTG_TypeShapes);
+	shapeWriter.writeInt(numTextures);
 	
 	//ListOfTextures
 	if (numTextures)

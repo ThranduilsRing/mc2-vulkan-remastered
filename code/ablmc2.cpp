@@ -128,7 +128,7 @@ long ablFileWriteByteCB (void* file, unsigned char byte) {
 	return((static_cast<FilePtr>(file))->writeByte(byte));
 }
 
-long ablFileWriteIntCB (void* file, int32_t value) {
+auto ablFileWriteIntCB(void* file, int32_t value) -> long {
 
 	return((static_cast<FilePtr>(file))->writeInt(value));
 }
@@ -283,13 +283,13 @@ void initABL (void) {
 			  ablFileCloseCB,
 			  ablFileEofCB,
 			  ablFileReadCB,
-			  ablFileReadIntCB,
+			  &ablFileReadIntCB,
 			  ablFileReadLongCB,
 			  ablFileReadStringCB,
 			  ablFileReadLineExCB,
 			  ablFileWriteCB,
 			  ablFileWriteByteCB,
-			  ablFileWriteIntCB,
+			  &ablFileWriteIntCB,
 			  ablFileWriteLongCB,
 			  ablFileWriteStringCB,
 			  ablDebuggerPrintCallback,

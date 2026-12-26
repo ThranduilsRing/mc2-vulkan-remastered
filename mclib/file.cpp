@@ -265,7 +265,7 @@ long File::open (mc2::czstring fName, FileMode _mode, long numChild, bool doNotL
 	// unit-tested normalizer. doNotLower callers (sole caller
 	// data_tools/pak.cpp, which opens the .fst archive itself) keep on-disk
 	// case and get the slash-only fold (fst_normalize_key, in-place safe).
-	if (!doNotLower)
+	if (doNotLower == false)
 		fst_normalize_loose_key_inplace(m_fileName.data());
 	else
 		fst_normalize_key(m_fileName.data(), m_fileName.data());
@@ -992,9 +992,9 @@ short File::readShort (void)
 }
 
 //---------------------------------------------------------------------------
-int File::readInt(void)
+auto File::readInt() -> int
 {
-	int value = 0;
+	int value{};
 	int result = 0;
 
 	if (inRAM && fileImage)	
@@ -1434,7 +1434,7 @@ long File::writeLong (long value)
 	return(result);
 }
 
-long File::writeInt (int value)
+auto File::writeInt(int value) -> long
 {
 	unsigned long result = 0;
 	

@@ -530,7 +530,8 @@ profile = true;
 		aFile->create("ablFile.txt");
 		aFile->writeString("Testing writeString");
 		aFile->writeByte(nullptr);
-		aFile->writeInt(100);
+		const int testValue = 100;
+		aFile->writeInt(testValue);
 		aFile->close();
 	}
 

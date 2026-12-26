@@ -716,7 +716,7 @@ void Artillery::handleStaticCollision (void)
 		
 		getBlockAndVertexNumber(blockNumber,vertexNumber);
 
-		int CellRow, CellCol;
+		int CellRow{}, CellCol{};
 		land->worldToCell(getPosition(), CellRow, CellCol);
 		
 		//-------------------------------------------------------
@@ -812,7 +812,7 @@ void Artillery::setJustCreated (void)
 
 		if (info.strike.sensorRange)
 		{
-			int cellR, cellC;
+			int cellR{}, cellC{};
 			land->worldToCell(position,cellR, cellC);
 			if (GameMap->getDeepWater(cellR, cellC) || GameMap->getShallowWater(cellR, cellC))
 				effectId--;
@@ -1663,13 +1663,13 @@ void Artillery::CopyTo (ArtilleryData *data)
 	data->inView = inView;
 	data->iFacePosition = iFacePosition;
 
-	GameObject::CopyTo(data);
+	this->GameObject::CopyTo(data);
 }
 
 //---------------------------------------------------------------------------
 void Artillery::Load (ArtilleryData *data)
 {
-	GameObject::Load(data);
+	this->GameObject::Load(data);
 
 	artilleryType = data->artilleryType;
 	commanderId = data->commanderId;
