@@ -463,14 +463,16 @@ TEST_CASE("net 1321 a visitor that leaves after the file transfer does not close
     a.content = net::simDataHash(source);
     net::Session host({15000, 30000, 3000, 10000});
     host.open(true, loopbackEndpoint(23497), a, source);
+    CHECK_FALSE(host.tryMountMatchData());   // no visitor yet: nothing to mount, and no throw
     {
         net::Session quitter({15000, 30000, 80});
         quitter.open(false, loopbackEndpoint(23497), a, {{"data/objects/compbas.csv", {9}}});
         REQUIRE(until([&] { return host.dataReady() && quitter.dataReady(); }, [&] { host.pump(); quitter.pump(); }, 10000));
         CHECK(quitter.matchFiles() == source);
-        host.mountMatchData();   // as the game does at once: it moves the files out of the transfer
+        CHECK(host.tryMountMatchData());   // as the game does at once: it moves the files out of the transfer
     }
     until([&] { return false; }, [&] { host.pump(); }, 200);
+    CHECK_FALSE(host.tryMountMatchData());   // the visitor left: not ready again, decided under the mount's own lock
     vfs::clearMatchData();
     CHECK(host.error().empty());
     net::Session guest;

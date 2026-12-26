@@ -287,10 +287,13 @@ void clearMatchData() {
     matchDataMounted = false;
     vfs::clearMatchData();
 }
-void useMatchData(Session& transport, Identity& identity) {
+// False when the data is not ready any more (a visitor left after the transfer): nothing was mounted, wait for the next.
+bool useMatchData(Session& transport, Identity& identity) {
 #ifndef MC2_NET_RUNTIME_TESTS
     // The host content hash was authenticated by the transfer's final manifest.
-    identity.content = transport.mountMatchData();
+    const auto content = transport.tryMountMatchData();
+    if (!content) return false;
+    identity.content = *content;
     const auto phong = cpuPhongRetire(identity);
     identity.components = {{"simulation-data", identity.content}};
     if (phong) setCpuPhongRetire(identity, *phong);
@@ -299,6 +302,7 @@ void useMatchData(Session& transport, Identity& identity) {
     (void)transport; (void)identity;
     if (testMountThrows) throw std::runtime_error(testHookText);
 #endif
+    return true;
 }
 // A --host/--join run has no lobby window: the refusal goes to the log and the trace, once each.
 std::uint32_t refusalsReported = 0;
@@ -664,8 +668,6 @@ void pumpLobby() {
         // mountMatchData re-hashes the cache and throws when a file changed: a lobby error, not an uncaught exception.
         try { useMatchData(*lobbyTransport, lobbyIdentity); }
         catch (const std::exception& error) {
-            // A visitor that left between the check and the mount sends the transfer back to not ready: the lobby waits for the next one.
-            if (!lobbyDataReady(*lobbyTransport) && lobbyTransport->error().empty()) return;
             lobby.error = error.what();
             lobbyTransport.reset(); restoreUserDirectory();
             return;
@@ -837,10 +839,8 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
                     fail("simulation data sync timeout (600 seconds)");
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
             }
-            try { useMatchData(*session, identity); mounted = true; }
-            catch (const std::exception& error) {   // a changed match cache stops the match like open() above
-                if (session->dataReady() || !session->error().empty()) fail(error.what());   // else the visitor left meanwhile: wait for the next
-            }
+            try { mounted = useMatchData(*session, identity); }   // false: the visitor left meanwhile, wait for the next
+            catch (const std::exception& error) { fail(error.what()); }   // a changed match cache stops the match like open() above
         }
         trace << "SIM_DATA verified=" << digestText(identity.content) << '\n' << std::flush;
         applyMatchSettings(identity, *session);
