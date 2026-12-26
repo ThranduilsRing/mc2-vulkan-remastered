@@ -633,12 +633,19 @@ void openLobby(bool host, std::string_view address, std::string_view mission) {
 namespace {
 // MC2_MP_STUN=loopback: two copies on one PC meet on 127.0.0.1 with no STUN server and no router; else MC2_MP_STUN="host:port,host:port"
 // replaces the two built-in STUN servers.
+std::string internetStunSetting() {
+#ifdef MC2_NET_RUNTIME_TESTS
+    return {};   // the unit build has no gate table
+#else
+    return gate::str<"MC2_MP_STUN">();
+#endif
+}
 bool internetLoopback() {
-    return gate::str<"MC2_MP_STUN">() == "loopback";
+    return internetStunSetting() == "loopback";
 }
 std::vector<std::string> internetStunServers() {
     std::vector<std::string> servers;
-    const std::string value = gate::str<"MC2_MP_STUN">();
+    const std::string value = internetStunSetting();
     if (value.empty() || internetLoopback()) return servers;
     std::string_view text(value);
     while (!text.empty() && servers.size() < 3) {
