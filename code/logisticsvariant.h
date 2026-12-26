@@ -198,7 +198,7 @@ protected:
 		bool				named = false;	// the purchase file names this very variant ([Variants]): on sale although its chassis file hides it
 		bool				authored = false;	// listed by the mission's own purchase file (not added by the unlock table)
 		unsigned long	getID() const { return ID; }
-		float			getMaxWeight() const { return chassis->maxWeight; }
+		float			getMaxWeight() const { return dropTons > 0 ? dropTons : chassis->maxWeight; }
 		long			getChassisName() const { return chassis->chassisNameID; }
 		std::string		getChassisDisplayName() const { return chassis->getDisplayName( this ); }
 		const std::string&	getName() const { return variantName; }
@@ -324,6 +324,7 @@ protected:
 		
 		LogisticsChassis*	chassis;
 		void				releaseChassisRef();	// drop this variant's chassis share
+		float dropTons = 0; // optional MC1 profile mass, independent of the donor chassis
 		std::string			variantName;	// in file
 		
 		long				componentCount;
