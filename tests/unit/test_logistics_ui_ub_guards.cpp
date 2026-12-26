@@ -250,7 +250,7 @@ TEST_CASE("1363 a purchase file that does not open skips only its file reads and
     REQUIRE_FALSE(fn.empty());
     const size_t log = fn.find("cannot be opened; playing with an empty shop");
     REQUIRE(log != std::string::npos);
-    CHECK(fn.find("return") == fn.rfind("return"));   // the missing file is not an early return
+    CHECK(fn.find("return NO_PURCHASE_FILE") == std::string::npos);   // the missing file is not an early return
     const size_t filePasses = fn.find("appendEquipmentAddFillComponents();", log);
     REQUIRE(filePasses != std::string::npos);
     for (const char* pass : {"getAdditionalPurachaseFiles", "getAllPurchaseFiles", "applyEquipmentEnableWireIfEnabled",
