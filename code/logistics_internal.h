@@ -82,7 +82,7 @@ extern float loadProgress;
 
 extern bool aborted;
 
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 #include "Gates/gate.h"
 
 // Globals defined in logistics.cpp (or elsewhere in the engine) that the split pieces share.

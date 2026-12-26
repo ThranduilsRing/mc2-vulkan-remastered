@@ -12,7 +12,7 @@
 #include"logisticsdata.h"
 
 #include"warrior.h"
-#include"../res/resource.h"
+#include"../res/strings.res.h"
 #include"mechicon.h"
 #include "icon_registry.h"
 #include"objmgr.h"

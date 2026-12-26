@@ -8,7 +8,7 @@
 // Int takes any integer type, Float any floating type, Str a string_view / const char* / std::string.
 #pragma once
 
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 #include "gameos_resource.hpp"
 #include "utilities.h"
 

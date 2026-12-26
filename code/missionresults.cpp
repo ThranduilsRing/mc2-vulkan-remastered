@@ -22,7 +22,7 @@ MissionResults.cpp			: Implementation of the MissionResults component.
 #include"pilotreviewarea.h"
 #include"screen_settle_capture.h"
 #include"gamesound.h"
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 #include"../GuiRuntime/PlayerFrontEnd.h"
 #include"../GuiRuntime/GuiRuntime.h"   // GetDisplaySize (MECH-ICON-BLANK-1 gui bridge)
 #include"../GameOS/gameos/gos_dev_shell.h"   // RESULTS-CAPTURE-1

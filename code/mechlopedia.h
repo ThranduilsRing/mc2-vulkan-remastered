@@ -23,7 +23,7 @@ mechlopedia.h			: Interface for the mechlopedia component.
 #include"simplecomponentlistbox.h"
 #endif
 
-#include"../res/resource.h"
+#include"../res/strings.res.h"
 
 class LogisticsChassis;
 class LogisticsVehicle;

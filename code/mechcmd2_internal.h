@@ -73,7 +73,7 @@
 
 extern CPrefs prefs;
 
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 
 #include<gameos.hpp>
 #include<toolos.hpp>

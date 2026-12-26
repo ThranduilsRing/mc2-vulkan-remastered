@@ -19,5 +19,4 @@ cmake/
 tools/gpu_abi_gen.py
 CMakeLists.txt
 3rdparty/vcpkg.json
-res/resource.h
 res/strings.res.h

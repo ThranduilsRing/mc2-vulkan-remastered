@@ -15,7 +15,7 @@ MPSetupArea.cpp			: Implementation of the MPSetupArea component.
 #include"prefs.h"
 #include"inifile.h"
 #include"userinput.h"
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 #include "mc2fmt.h"
 
 #ifndef GAMESOUND_H

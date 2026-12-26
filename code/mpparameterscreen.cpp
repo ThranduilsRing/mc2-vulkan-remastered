@@ -15,7 +15,7 @@ MPParameterScreen.cpp			: Implementation of the MPParameterScreen component.
 #include"prefs.h"
 #include"inifile.h"
 #include"userinput.h"
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 #include"assert.h"
 #include"multplyr.h"
 #include"mechbayscreen.h"

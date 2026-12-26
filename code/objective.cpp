@@ -47,7 +47,7 @@ Objective.cpp			: Implementation of the Objective component.
 
 #include"controlgui.h"
 
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 
 #include<assert.h>
 #include "mc2fmt.h"

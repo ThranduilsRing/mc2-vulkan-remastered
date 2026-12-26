@@ -37,7 +37,7 @@ LogisticsDialog.cpp			: Implementation of the LogisticsDialog component.
 #include"inifile.h"
 #include"mclib.h"
 #include"platform_windows.h"
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 #include "resource_messages.h"
 #include"aedit.h"
 #include"logisticsdata.h"

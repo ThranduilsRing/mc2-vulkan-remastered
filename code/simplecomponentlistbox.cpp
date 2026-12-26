@@ -11,7 +11,7 @@ SimpleComponentListBox.cpp			: Implementation of the SimpleComponentListBox comp
 \*************************************************************************************************/
 
 #include"simplecomponentlistbox.h"
-#include"../res/resource.h"
+#include"../res/strings.res.h"
 #include"logisticsvariant.h"
 #include"logisticscomponent.h"
 #include"logisticsdata.h"

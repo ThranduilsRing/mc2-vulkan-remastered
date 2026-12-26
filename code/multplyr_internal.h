@@ -111,7 +111,7 @@
 //#include"version.h"
 //#endif
 
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 
 
 #ifdef USE_LOGISTICS

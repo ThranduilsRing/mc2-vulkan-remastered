@@ -11,7 +11,7 @@
 #include"multplyr.h"
 #include "mp_ui_guards.h"
 #include <iterator>
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 #include "mc2fmt.h"
 
 ChatWindow* ChatWindow::s_instance = nullptr;

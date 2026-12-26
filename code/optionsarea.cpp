@@ -32,7 +32,7 @@ OptionsArea.cpp			: Implementation of the OptionsArea component.
 #include"prefs.h"
 #include"inifile.h"
 #include"userinput.h"
-#include "../res/resource.h"
+#include "../res/strings.res.h"
 #include"prefs.h"
 #include"missiongui.h"
 #include"gamecam.h"
