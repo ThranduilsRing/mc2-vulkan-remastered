@@ -62,6 +62,7 @@ long LogisticsMissionInfo::getCurrentMissions( const char** missions, int& numbe
 
 	MissionGroup* pGroup = &groups[currentStage];
 
+	const int maxOut = missions ? numberOfEm : 0;   // callers ask for the count first, with no array
 	int count = 0;
 	for ( const auto& info : pGroup->infos )
 		if ( !info->hidden )
@@ -74,7 +75,6 @@ long LogisticsMissionInfo::getCurrentMissions( const char** missions, int& numbe
 		return NEED_BIGGER_ARRAY;
 	}
 
-	int maxOut = numberOfEm;
 	int written = 0;
 	for ( const auto& info : pGroup->infos )
 		if ( !info->hidden && written < maxOut )

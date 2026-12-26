@@ -105,6 +105,9 @@ TEST_CASE("campaign missions: a hidden seventh mission is allowed; seven visible
     int count = 8;
     CHECK(hidden.getCurrentMissions(names, count) == 0);
     CHECK(count == 6);
+    count = 0;
+    hidden.getCurrentMissions(nullptr, count);   // the mission page asks for the count first, with no array
+    CHECK(count == 6);
     LogisticsMissionInfo visible;
     CHECK(initFrom(visible, "lmi_guard_visible7", campaign(false).c_str()));
     count = 8;
