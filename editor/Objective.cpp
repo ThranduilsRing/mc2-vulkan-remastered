@@ -389,12 +389,19 @@ bool CObjective::Read( FitIniFile* missionFile, int objectiveNum, int version )
 	if (!EditorFit::readObjectiveModel(*reader, m_modelDefinition).accepted) return false;
 	result = sReadIdWholeNum(missionFile, "NumConditions", numConditions);
 	if (NO_ERR != result) { return false; }
+	const auto readCount = [&](const char* key, int& count) {
+		if (!reader->has(key)) { count = 0; return true; }
+		long parsed = 0;
+		if (!EditorFit::longValue(*missionFile, key, parsed, true) || parsed > 2147483647L) return false;
+		count = static_cast<int>(parsed);
+		return true;
+	};
 	int numActions = 0;
-	result = sReadIdWholeNum(missionFile, "NumActions", numActions);
 	int numFailureConditions = 0;
-	result = sReadIdWholeNum(missionFile, "NumFailureConditions", numFailureConditions);
 	int numFailureActions = 0;
-	result = sReadIdWholeNum(missionFile, "NumFailureActions", numFailureActions);
+	if (!readCount("NumActions", numActions)
+		|| !readCount("NumFailureConditions", numFailureConditions)
+		|| !readCount("NumFailureActions", numFailureActions)) return false;
 
 	{
 		int i;
