@@ -33,6 +33,7 @@
 #include"cident.h"
 #include"inifile.h"
 #include"paths.h"
+#include"tgl.h"
 
 #include<gameos.hpp>
 
@@ -49,6 +50,19 @@
 //---------------------------------------------------------------------------
 // static Globals
 AppearanceTypeListPtr appearanceTypeList = nullptr;
+
+static mc2::tgl::ShapeKind shapeKindForAppearanceClass (unsigned long appearanceClass)
+{
+	switch (appearanceClass)
+	{
+		case MECH_TYPE:          return mc2::tgl::ShapeKind::Mech;
+		case GV_TYPE:            return mc2::tgl::ShapeKind::Vehicle;
+		case BLDG_TYPE:          return mc2::tgl::ShapeKind::Building;
+		case TREED_TYPE:         return mc2::tgl::ShapeKind::Tree;
+		case GENERIC_APPR_TYPE:  return mc2::tgl::ShapeKind::Prop;
+		default:                 return mc2::tgl::ShapeKind::Unknown;
+	}
+}
 
 unsigned currentAppearanceRegistryGeneration (void)
 {
@@ -313,7 +327,10 @@ AppearanceTypePtr AppearanceTypeList::getAppearance (unsigned long apprNum, mc2:
 		appearanceType = fresh.get();
 		appearanceType->appearanceNum = apprNum;
 		appearanceType->matchDataGeneration = matchGeneration;
-		appearanceType->init(appearFile);
+		{
+			mc2::tgl::ShapeLoadKindScope kindScope(shapeKindForAppearanceClass(appearanceClass));
+			appearanceType->init(appearFile);
+		}
 
 		//----------------------------------------
 		// Registered after init, as the list append always was.

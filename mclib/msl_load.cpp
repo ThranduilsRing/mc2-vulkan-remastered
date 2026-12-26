@@ -8,7 +8,109 @@
 #include "vfs.h"
 #include "../GameOS/gameos/load_scope.h"
 #include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <filesystem>
+#include <mutex>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include "Gates/gate.h"
+
+namespace {
+struct EmptyTriangleKindStats {
+	std::uint64_t models = 0, triangles = 0, empty = 0;
+};
+struct EmptyTriangleModelStats {
+	std::uint64_t triangles = 0, empty = 0;
+};
+struct EmptyTriangleCensus {
+	std::mutex lock;
+	EmptyTriangleKindStats byKind[static_cast<int>(mc2::tgl::ShapeKind::Count)]{};
+	std::unordered_map<std::string, EmptyTriangleModelStats> byModel[static_cast<int>(mc2::tgl::ShapeKind::Count)];
+};
+EmptyTriangleCensus& emptyTriangleCensus()
+{
+	static EmptyTriangleCensus census;
+	return census;
+}
+std::string emptyTriangleModelName (std::string_view sourcePath)
+{
+	const std::size_t slash = sourcePath.find_last_of("/\\");
+	std::string_view name = slash == std::string_view::npos ? sourcePath : sourcePath.substr(slash + 1);
+	const std::size_t dot = name.find_last_of('.');
+	if (dot != std::string_view::npos && dot != 0)
+		name = name.substr(0, dot);
+	return std::string(name);
+}
+void emptyTriangleCensusAtExit()
+{
+	auto& census = emptyTriangleCensus();
+	std::lock_guard<std::mutex> lock(census.lock);
+	for (int kind = 1; kind < static_cast<int>(mc2::tgl::ShapeKind::Count); ++kind)
+	{
+		const auto& totals = census.byKind[kind];
+		if (totals.models == 0 && totals.triangles == 0 && totals.empty == 0)
+			continue;
+		std::fprintf(stderr, "[EMPTY_TRIS v1] summary kind=%s models=%llu triangles=%llu empty=%llu\n",
+			mc2::tgl::shapeKindName(static_cast<mc2::tgl::ShapeKind>(kind)),
+			static_cast<unsigned long long>(totals.models),
+			static_cast<unsigned long long>(totals.triangles),
+			static_cast<unsigned long long>(totals.empty));
+	}
+	std::fflush(stderr);
+}
+thread_local mc2::tgl::ShapeKind s_shapeLoadKind = mc2::tgl::ShapeKind::Unknown;
+}
+
+namespace mc2::tgl {
+ShapeLoadKindScope::ShapeLoadKindScope (ShapeKind kind) noexcept : previous(shapeLoadKind())
+{
+	setShapeLoadKind(kind);
+}
+ShapeLoadKindScope::~ShapeLoadKindScope (void)
+{
+	setShapeLoadKind(previous);
+}
+ShapeKind shapeLoadKind (void) noexcept
+{
+	return s_shapeLoadKind;
+}
+void setShapeLoadKind (ShapeKind kind) noexcept
+{
+	s_shapeLoadKind = kind;
+}
+bool emptyTrianglesDiagEnabled (void) noexcept
+{
+	return mc2::gate::get<"MC2_DIAG_VERBOSE">() || mc2::gate::get<"MC2_DEBUG_STATE_DUMP">();
+}
+bool shapeKindDropsEmptyTriangles (ShapeKind kind) noexcept
+{
+	return kind == ShapeKind::Tree;
+}
+void noteShapeTrianglesLoaded (ShapeKind kind, std::string_view sourcePath,
+                               std::uint64_t triangles, std::uint64_t empty)
+{
+	if (kind == ShapeKind::Unknown || kind >= ShapeKind::Count || !emptyTrianglesDiagEnabled())
+		return;
+	const std::string model = emptyTriangleModelName(sourcePath);
+	auto& census = emptyTriangleCensus();
+	static const bool registered = []() { std::atexit(emptyTriangleCensusAtExit); return true; }();
+	(void)registered;
+	std::lock_guard<std::mutex> lock(census.lock);
+	const int index = static_cast<int>(kind);
+	if (!census.byModel[index].try_emplace(model, EmptyTriangleModelStats{triangles, empty}).second)
+		return;
+	auto& totals = census.byKind[index];
+	++totals.models;
+	totals.triangles += triangles;
+	totals.empty += empty;
+	std::fprintf(stderr, "[EMPTY_TRIS v1] event=model kind=%s model=%s triangles=%llu empty=%llu\n",
+		shapeKindName(kind), model.c_str(),
+		static_cast<unsigned long long>(triangles), static_cast<unsigned long long>(empty));
+	std::fflush(stderr);
+}
+}
 
 
 //-------------------------------------------------------------------------------
@@ -99,6 +201,25 @@ long TG_TypeMultiShape::BuildContentIR(mc2::content::Asset&& asset, std::string_
         return -1;
     }
     // Nothing reaches the runtime until the whole selected state/LOD has passed validation.
+    const mc2::tgl::ShapeKind shapeKind = mc2::tgl::shapeLoadKind();
+    const bool countEmpty = mc2::tgl::emptyTrianglesDiagEnabled();
+    const bool dropEmpty = mc2::tgl::shapeKindDropsEmptyTriangles(shapeKind);
+    std::uint64_t totalTriangles = 0, emptyTriangles = 0;
+    if (countEmpty || dropEmpty)
+        for (auto& n : asset.nodes)
+        {
+            if (n.helper) continue;
+            if (countEmpty)
+            {
+                totalTriangles += n.triangles.size();
+                emptyTriangles += mc2::tgl::countEmptyTriangles(
+                    n.triangles.data(), n.triangles.size(), n.vertices.data(), n.vertices.size());
+            }
+            if (dropEmpty)
+                mc2::tgl::removeEmptyTriangles(n.triangles, n.vertices.data(), n.vertices.size());
+        }
+    if (countEmpty)
+        mc2::tgl::noteShapeTrianglesLoaded(shapeKind, sourcePath, totalTriangles, emptyTriangles);
     destroy();
     init();
     contentSockets_ = std::move(asset.sockets);
