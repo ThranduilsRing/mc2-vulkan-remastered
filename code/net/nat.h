@@ -112,6 +112,7 @@ private:
     std::optional<Meeting> meeting_;
     std::vector<Datagram> pending_;
     std::uint32_t stunAskedAt_ = 0;
+    bool symmetric_ = false;   // the last finished question, for a meeting that starts while the next one is asked
 };
 
 // The router's own port for this socket; every call returns at once. Failure is normal.

@@ -286,8 +286,10 @@ void InternetMatch::step(std::uint32_t nowMs) {
             const auto report = nat_.natReport();
             const auto seen = parseEndpoint(report.publicEndpoint);
             const int port = chosenPort(report);
-            const bool alive = hostedPort_ == report.routerPort || (seen && hostedPort_ == seen->port);
-            if (report.stunDone && port > 0 && port <= 65535 && !alive) {
+            const bool routerHolds = (report.router == PortBackend::State::Open || report.router == PortBackend::State::Direct) && hostedPort_ == report.routerPort;
+            // Only a real fresh answer counts: a question that went unanswered says nothing about the listed port.
+            const bool alive = routerHolds || (seen && hostedPort_ == seen->port);
+            if (report.stunDone && seen && port > 0 && port <= 65535 && !alive) {
                 portAskedAt_ = nowMs;
                 hostedPort_ = port;
                 service_.closeHosted();

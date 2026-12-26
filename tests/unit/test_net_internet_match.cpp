@@ -434,4 +434,9 @@ TEST_CASE("internet match: a slow router that opens a port later does not replac
     CHECK(r.service.hosts.size() == 1);
     CHECK(r.service.closes == 0);
     CHECK(r.match.code() == "K7Q-F2M");
+    r.nat.report.publicEndpoint.clear();   // a question nobody answered says nothing about the listed port
+    r.now += InternetMatch::portRefreshMs;
+    r.step();
+    CHECK(r.service.hosts.size() == 1);
+    CHECK(r.match.code() == "K7Q-F2M");
 }
