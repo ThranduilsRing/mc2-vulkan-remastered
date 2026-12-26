@@ -595,11 +595,16 @@ private:
 		long n = 0;
 		if ( !ObjectManager || !Team::home ) return 0;
 		const bool own = which.starts_with( "own" );
-		const auto count = [&]( Mover* m ) { if ( m && ( m->isDisabled() || m->isDestroyed() ) && ( own ? m->getTeam() == Team::home : m->getTeam() && Team::home->isEnemy( m->getTeam() ) ) ) ++n; };
+		const auto lossTeam = []( Mover* m ) { return m->prizeWreck ? m->prizeLossTeam : m->getTeam(); };
+		const auto count = [&]( Mover* m ) {
+			if ( !m || !( m->isDisabled() || m->isDestroyed() ) ) return;
+			auto* team = lossTeam( m );
+			if ( own ? team == Team::home : team && Team::home->isEnemy( team ) ) ++n;
+		};
 		if ( which == "enemypilots" )
 		{
 			for ( int i = 0; i < ObjectManager->numMechs; ++i )
-				if ( BattleMech* m = ObjectManager->getMech( i ); m && m->getTeam() && Team::home->isEnemy( m->getTeam() ) && m->getPilot() && m->getPilot()->getStatus() == WARRIOR_STATUS_DEAD ) ++n;
+				if ( BattleMech* m = ObjectManager->getMech( i ); m && lossTeam( m ) && Team::home->isEnemy( lossTeam( m ) ) && m->getPilot() && m->getPilot()->getStatus() == WARRIOR_STATUS_DEAD ) ++n;
 			return n;
 		}
 		for ( int i = 0; i < ObjectManager->numMechs; ++i ) count( ObjectManager->getMech( i ) );
