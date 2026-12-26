@@ -896,6 +896,7 @@ static void loadErosionPlane(const char* terrainName, int mapSide, const unsigne
 				// passable slope is drawn as fine as a cliff but stays within what the game's own height can carry).
 				std::vector<uint8_t> hardCells(static_cast<size_t>(keepSide) * keepSide), walkCells(hardCells.size());
 				for (size_t i = 0; i < hardCells.size(); ++i) { hardCells[i] = keepOut[i] & 7; walkCells[i] = (keepOut[i] & 8) ? 1 : 0; }
+				const float featherCells = mc2::gate::get<"MC2_TERRAIN_ERODE">() > 1.5f ? 4.0f : 1.2f;   // LAB: ERODE=2 fades the relief into the ground over ~4 cells (128 wu) from an object/road keep-out, not 38 wu: no straight cut at a pad edge
 				const std::vector<float> dist = mc2terrain::amplify::keepDistance(std::span<const uint8_t>(hardCells), keepSide);
 				const std::vector<float> distW = mc2terrain::amplify::keepDistance(std::span<const uint8_t>(walkCells), keepSide);
 				for (int y = 0; y < M; ++y) for (int x = 0; x < M; ++x) {
@@ -903,7 +904,7 @@ static void loadErosionPlane(const char* terrainName, int mapSide, const unsigne
 					const int ix = static_cast<int>(fx), iy = static_cast<int>(fy); const float ax = fx - ix, ay = fy - iy;
 					const float dv = (dist[iy * keepSide + ix] * (1 - ax) + dist[iy * keepSide + ix + 1] * ax) * (1 - ay) + (dist[(iy + 1) * keepSide + ix] * (1 - ax) + dist[(iy + 1) * keepSide + ix + 1] * ax) * ay;
 					const float dw = (distW[iy * keepSide + ix] * (1 - ax) + distW[iy * keepSide + ix + 1] * ax) * (1 - ay) + (distW[(iy + 1) * keepSide + ix] * (1 - ax) + distW[(iy + 1) * keepSide + ix + 1] * ax) * ay;
-					const float k = std::clamp((dv - 0.4f) / 1.2f, 0.0f, 1.0f);
+					const float k = std::clamp((dv - 0.4f) / featherCells, 0.0f, 1.0f);
 					const float kw = std::clamp((dw - 0.4f) / 1.2f, 0.0f, 1.0f);
 					int16_t& e = ep.d[static_cast<size_t>(y) * M + x];
 					const float ef = static_cast<float>(e), capW = (2.5f / ep.unit) * std::tanh(ef * (ep.unit / 2.5f));   // 2.5 wu in plane units
