@@ -293,6 +293,24 @@ TEST_CASE("campaign menu/a failed campaign import is told in words") {
     CHECK(importRunNotice(1, "").text.find("campaign-auto.log") != std::string::npos);
 }
 
+TEST_CASE("campaign menu/a loose mission mod needs no conversion, so no Python notice") {
+    using namespace PlayerFrontEnd;
+    const fs::path root = fs::temp_directory_path() / "mc2_import_source_fixture" / "mods";
+    fs::remove_all(root.parent_path());
+    put(root / "loose" / "data" / "missions" / "solo.fit", "[MissionSettings]\n");
+    CHECK_FALSE(importSourceCandidate(root / "loose"));
+    CHECK_FALSE(importSourcesPresent(root));
+    put(root / "Carver Missions" / "data" / "missions" / "solo.fit", "[MissionSettings]\n");
+    CHECK_FALSE(importSourceCandidate(root / "Carver Missions"));   // a known name with missions is a playable loose mod
+    put(root / "raw" / "data" / "campaign" / "campaign.fit", "[Campaign]\n");
+    CHECK(importSourceCandidate(root / "raw"));
+    CHECK(importSourcesPresent(root));
+    fs::remove_all(root / "raw");
+    put(root / "packed" / "Data" / "campaign" / "campaign.fit", "[Campaign]\n");
+    CHECK(importSourcesPresent(root));
+    fs::remove_all(root.parent_path());
+}
+
 TEST_CASE("campaign menu/a save reloads under the mod it was made under") {
     using namespace PlayerFrontEnd;
     // The record survives the FIT text round trip ("-" stands for none) ...
