@@ -456,6 +456,25 @@ TEST_CASE("net 1275 a silent visitor loses the place, the next real visitor join
     CHECK(host.error().empty());
 }
 
+TEST_CASE("net 1321 a visitor that breaks off at hello, in the setup or when ready does not close the host lobby") {
+    const net::Identity identity{{}, {}, "mc2_01", 7};
+    net::Session host({15000, 30000, 3000, 10000});
+    host.open(true, loopbackEndpoint(23496), identity);
+    for (const unsigned waitMs : {0u, 15u, 60u}) {
+        {
+            net::Session quitter({15000, 30000, 80});
+            quitter.open(false, loopbackEndpoint(23496), identity);
+            until([&] { return false; }, [&] { host.pump(); quitter.pump(); }, waitMs);
+        }
+        until([&] { return false; }, [&] { host.pump(); }, 200);
+        CHECK(host.error().empty());
+    }
+    net::Session guest;
+    guest.open(false, loopbackEndpoint(23496), identity);
+    CHECK(until([&] { return host.connected() && guest.connected(); }, [&] { host.pump(); guest.pump(); }));
+    CHECK(host.error().empty());
+}
+
 TEST_CASE("net disconnect deadline resets a peer that never services teardown") {
     net::Session host({50, 200, 80});
     host.open(true, loopbackEndpoint(23472), {{}, {}, "mc2_01", 7});
