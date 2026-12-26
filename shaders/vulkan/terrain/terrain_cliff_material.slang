@@ -174,16 +174,21 @@ void crNavigable(float3 macroN, float3 dx, float3 dy, float weight, inout float3
     N = normalize(lerp(N, normalize(macroN + tilt * 0.4 * uT.normalSlopeStrength * reliefK), weight * 0.8));
 #endif
 }
-// CLIFF SKIN fragment (GroundRockLook bit 64): the cliff_side scan projected along the face (terrain_cliff_skin.slang); colour matched to the map's own
-// palette (colormap taps around the face, pulled toward the biome rock tint), the scan's contrast kept as an albedo ratio.
-void crSkin(float3 macroN, float3 wpDx, float3 wpDy, float blocked, inout float3 N, inout float3 baseColor) {
-    // by slope as before, AND by the game's own unwalkable cells (the move-blocked flag): a pale 30-40 degree slope the units cannot climb reads as cliff
+// CLIFF SKIN fragment (GroundRockLook bit 64): the cliff_side scan projected along the face (terrain_cliff_skin.slang). Two scales: the STRATA (the scan
+// blurred 4x, kept at all distances) and the GRAIN (scan minus the blur, faded out as a pixel covers more of its tile: no speckle from low down). The
+// big normal is the drawn-shape one (macroN); the scan's tilt only adds on top, weak. Writes the result to globals; crSkinResolve applies it AFTER the
+// amplify revert, so nothing outside the skin mask changes.
+static float g_skinW = 0.0;
+static float3 g_skinRock = float3(0.0);
+static float3 g_skinN = float3(0.0, 0.0, 1.0);
+void crSkin(float3 macroN, float3 wpDx, float3 wpDy, float blocked, float3 baseColor) {
+    g_skinW = 0.0;
     float sw = max(cliffSkinWeight(macroN.z), cliffSkinBlockedWeight(blocked, macroN.z));
     if (sw <= 0.01) return;
     float3 wp = v_worldPos;
     float4 W = cliffSkinAxisW(macroN.xy);
     float cm = cliffSkinCopyMix(wp);
-    float3 ah = float3(0.0); float3 tilt = float3(0.0); float ao = 0.0, used = 0.0;
+    float3 ahLo = float3(0.0), ahHi = float3(0.0); float3 tilt = float3(0.0); float aoLo = 0.0, used = 0.0, fp = 0.0;
     for (int k = 0; k < 4; ++k) {
         if (W[k] < 0.02) continue;
         float2 ax = cliffSkinAxis(k);
@@ -192,14 +197,17 @@ void crSkin(float3 macroN, float3 wpDx, float3 wpDy, float blocked, inout float3
             if (wc < 0.02) continue;
             float2 uv = cliffSkinUV(wp, ax, c), du = cliffSkinUVd(wpDx, ax, c), dv = cliffSkinUVd(wpDy, ax, c);
             float4 a = u_concreteDetail.SampleGrad(float3(uv, 2.0), du, dv);
-            float4 b = u_concreteDetail.SampleGrad(float3(uv, 3.0), du, dv);
+            float4 aL = u_concreteDetail.SampleGrad(float3(uv, 2.0), du * 4.0, dv * 4.0);
+            float4 b = u_concreteDetail.SampleGrad(float3(uv, 3.0), du * 2.0, dv * 2.0);
             float2 t = b.xy * 2.0 - 1.0;
             if (c == 1) t.x = -t.x;   // the mirrored copy runs u backwards
             float wk = W[k] * wc;
-            ah += a.rgb * wk; tilt += float3(ax * t.x, t.y) * wk; ao += b.w * wk; used += wk;
+            ahHi += a.rgb * wk; ahLo += aL.rgb * wk; tilt += float3(ax * t.x, t.y) * wk; aoLo += b.w * wk; used += wk;
+            fp = max(fp, max(length(du), length(dv)));
         }
     }
-    float inv = 1.0 / max(used, 1e-4); ah *= inv; tilt *= inv; ao *= inv;
+    float inv = 1.0 / max(used, 1e-4); ahHi *= inv; ahLo *= inv; tilt *= inv; aoLo *= inv;
+    const float grainFade = 1.0 - smoothstep(0.0012, 0.0045, fp);   // fp: tile fractions per pixel (0.004 = f25 at 1080p)
     float3 tone = baseColor;
     if (TS_colormapReady != 0) {
         float2 c = float2((wp.x - uT.atlasTopLeftX) * uT.atlasOneOverWorldUnits, (uT.atlasTopLeftY - wp.y) * uT.atlasOneOverWorldUnits);
@@ -211,15 +219,17 @@ void crSkin(float3 macroN, float3 wpDx, float3 wpDy, float blocked, inout float3
     float tl = dot(tone, float3(0.299, 0.587, 0.114));
     float3 rockTint = float3(uT.tintRockR, uT.tintRockG, uT.tintRockB);
     tone = lerp(lerp(float3(tl), tone, 0.6), rockTint * (tl / max(dot(rockTint, float3(0.299, 0.587, 0.114)), 0.05)), 0.5) * 0.9;
-    ah = 0.5 + (ah - 0.5) * 1.6;   // the cooked ratio is soft: scan contrast restored
-    float3 rock = tone * (max(ah, 0.05) * 2.0) * lerp(1.0, ao, 1.0);
-    // LAB: a face turned from the sun gets only the prelit colormap's ambient share (grazing sun: cos 0.19 at mc2_24); lift it toward a sky/bounce level
-    { const float3 L = normalize(uEnv.sunDirLive.xyz); const float ndl = saturate(dot(normalize(macroN), L)); rock *= lerp(1.9, 1.0, smoothstep(0.1, 0.6, ndl)); }
-    baseColor = lerp(baseColor, rock, sw);
-    N = normalize(lerp(N, normalize(macroN + tilt * uT.normalCliffStrength * 3.0), sw));
+    float3 ah = 0.5 + (ahLo - 0.5) * 1.5 + (ahHi - ahLo) * 1.6 * grainFade;   // strata strong, grain weak and gone at distance
+    float3 rock = tone * (max(ah, 0.05) * 2.0) * lerp(1.0, aoLo, 0.6);
+    g_skinW = sw; g_skinRock = rock;
+    g_skinN = normalize(macroN + tilt * uT.normalCliffStrength * (1.2 + 1.2 * grainFade));
+}
+void crSkinResolve(inout float3 N, inout float3 baseColor) {
+    if (g_skinW <= 0.0) return;
+    baseColor = lerp(baseColor, g_skinRock, g_skinW);
+    N = normalize(lerp(N, g_skinN, g_skinW));
 }
 void crApply(float3 macroN, float3 wpDx, float3 wpDy, float3 planeLod, float blocked, inout float3 N, inout float3 baseColor) {
-    if (cliffSkinOn()) { crSkin(macroN, wpDx, wpDy, blocked, N, baseColor); return; }
     // A stored cliff sheet (the erosion plane) is rock by its own mask, not by slope alone: flat ledges stay rock.
 #ifdef MC2_HAS_EROSION_PLANE
     const float sheet = eroPresence(v_worldPos.xy);
