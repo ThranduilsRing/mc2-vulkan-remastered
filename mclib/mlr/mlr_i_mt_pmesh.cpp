@@ -64,6 +64,11 @@ MLR_I_MT_PMesh::MLR_I_MT_PMesh(
 
 	*stream >> passes;
 
+	if(passes > Limits::Max_Number_Of_Multitextures)
+	{
+		passes = static_cast<unsigned char>(Limits::Max_Number_Of_Multitextures);
+	}
+
 	for(int i=1;i<passes;i++)
 	{
 		multiReferenceState[i].Load(stream, version);
