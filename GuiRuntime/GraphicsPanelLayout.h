@@ -36,7 +36,7 @@ struct Metrics {
     float labelFrac;   // label share of the column width
 };
 // One column of rows per tab, tight rows so the biggest tab (EFFECTS) fits.
-inline constexpr Metrics kMetrics = {9.2f, 0.9f, 1.1f, 1.0f, 0.42f};
+inline constexpr Metrics kMetrics = {9.2f, 0.65f, 1.1f, 1.0f, 0.42f};
 inline constexpr const Metrics& metrics() { return kMetrics; }
 inline constexpr float framePitch(const Metrics& m) { return m.font + 2.f * m.framePadY + m.spacingY; }   // one label + control row
 inline constexpr float headerPitch(const Metrics& m) { return m.font + m.spacingY + m.headerGap + m.spacingY; }

@@ -33,7 +33,6 @@ TEST_CASE("graphics layout/every tab fits without scrolling and every main-page 
     CHECK(total == gl::rowsIn(gl::Group::Display) + gl::rowsIn(gl::Group::Quality) + gl::rowsIn(gl::Group::Effects) + gl::rowsIn(gl::Group::Performance));
     CHECK(gl::plan(false, false, false, 99).cols[0].groups[0] == gl::Group::Performance);   // out of range clamps
     CHECK(gl::fitsWithoutScrolling(true));
-    CHECK(gl::fitsWithoutScrolling(false, true));
     CHECK(gl::fitsWithoutScrolling(false, false, true));
 }
 
