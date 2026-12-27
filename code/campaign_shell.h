@@ -377,7 +377,7 @@ inline bool shortcutDone( int entryRow, int x, int y, bool horizontal, bool down
 std::unique_ptr<LogisticsScreen> open( std::string_view name, bool lost = false );
 enum class LossChoice { Ask, Retry, Skip };
 LossChoice lossChoice( const LogisticsScreen* page );
-bool settles( const LogisticsScreen* page );   // a result page with Salvage = 1: nothing of ours follows it
+bool settles( const LogisticsScreen* page );   // settlement or retry is handled by this page alone
 LogisticsVariant* salvageVariant( BattleMech* m );   // shared by the MC1 field list and automatic settlement
 void grantStart();                             // units, pilots and money of data/ui/shell/start.fit, block [<first mission>]
 // A debrief can pass the exit check with only the small close icon. Reuse its
@@ -406,6 +406,20 @@ inline void debriefContinue( Page& page )
 	button.text = "Continue"; button.action = action;
 	button.size = 14; button.align = 2; button.shadow = true;
 	page.items.push_back( button );
+}
+
+// Older MW4 imports put the victory transaction on every exit, including Escape.
+// Replace the entire chain before the shell can execute any part of it.
+inline void debriefRetry( Page& page )
+{
+	page.start.clear();  // No on-entry victory actions from an older page.
+	page.escape = "retry;next";
+	for ( Item& it : page.items )
+		if ( it.action == "next" || it.action.ends_with( ";next" ) )
+		{
+			it.action = page.escape;
+			if ( it.kind == Kind::Button ) it.text = "Retry";
+		}
 }
 
 // A page must have a button that leaves it: `next` on the result page, `launch`, `mainmenu` or `go:` on the others.

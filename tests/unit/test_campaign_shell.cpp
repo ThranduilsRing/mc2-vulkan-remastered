@@ -58,6 +58,25 @@ TEST_CASE( "campaign shell: deploy into an empty saved position without hiding a
 	CHECK( mc2::shell::firstFreeSlot( lance, 2 ) == 0 );
 }
 
+TEST_CASE( "MW4 defeat keeps the week and contract across button, close and Escape" )
+{
+	using namespace mc2::shell;
+	Page page;
+	page.width = 800; page.height = 600; page.background = "debrief.png";
+	page.start = "add:keep.week=1";
+	page.escape = "add:keep.week=1;set:keep.taken=;next";
+	auto& close = page.items.emplace_back();
+	close.kind = Kind::Image; close.art = "close.png"; close.action = page.escape;
+	debriefContinue( page );
+	debriefRetry( page );
+	CHECK( page.start.empty() );
+	CHECK( page.escape == "retry;next" );
+	CHECK( page.items.front().action == page.escape );
+	CHECK( page.items.back().action == page.escape );
+	CHECK( page.items.back().text == "Retry" );
+	CHECK( hasWayOut( page, true ) );
+}
+
 TEST_CASE( "campaign shell: a page file is read, a bad one is refused with its reason" )
 {
 	FakeFile f{ { { "Shell", { { "Width", "800" }, { "Height", "600" }, { "Skip", "briefing" } } },

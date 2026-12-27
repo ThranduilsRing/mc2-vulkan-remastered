@@ -326,7 +326,8 @@ public:
 	auto look( const Row* row = nullptr ) { return [this, row]( std::string_view key ) { return value( key, row ); }; }
 	Screen( std::string name, Page page, bool lost ) : name_( std::move( name ) ), page_( std::move( page ) ), home_( page_ ), lost_( lost ) {}
 	LossChoice choice = LossChoice::Ask;
-	bool settles() const { return page_.salvage; }
+	// A retry-only debrief also ends here, without salvage or pilot review.
+	bool settles() const { return page_.salvage || choice == LossChoice::Retry; }
 	static void forgetFilm() { seenFilm_.clear(); }   // a new campaign shows its operation film again
 
 	void begin() override
@@ -344,7 +345,10 @@ public:
 		scroll_.clear();
 		note_.clear();
 		auto* ld = LogisticsData::instance;
-		ld->giveStartParts();   // a part-store campaign opens with its start parts, once
+		// Both legacy Retry and the current conditional buttons can return
+		// to this contract. Do not change the company before that choice.
+		const bool failedContract = lost_ && PlayerFrontEnd::activeModId() == "mw4_campaign";
+		if ( !failedContract ) ld->giveStartParts();   // a part-store campaign opens with its start parts, once
 		if ( name_ != "result" )
 		{
 			const char* missions[64] = {};
@@ -376,7 +380,7 @@ public:
 				g_afterResult = false;
 			}
 		}
-		else g_afterResult = true;
+		else g_afterResult = !failedContract;
 		readMission();
 		if ( name_ == "result" && page_.salvage ) settle();
 		if ( page_.music >= 0 ) soundSystem->playDigitalMusic( page_.music );
@@ -1907,7 +1911,11 @@ std::unique_ptr<LogisticsScreen> open( std::string_view name, bool lost )
 	if ( name == "selection" && PlayerFrontEnd::activeModId() == "mw4_campaign" ) commandCenter( *page );
 	if ( ( name == "briefing" || name == "mechbay" ) && PlayerFrontEnd::activeModId() == "mc1_campaign" ) serviceBars( *page );
 	mc2::fmt::print_out( "[CAMPAIGN_SHELL] screen={} items={}\n", name, page->items.size() );
-	return std::make_unique<Screen>( std::string( name ), std::move( *page ), lost );
+	const bool retry = lost && name == "result" && !page->salvage && PlayerFrontEnd::activeModId() == "mw4_campaign";
+	if ( retry ) debriefRetry( *page );
+	auto screen = std::make_unique<Screen>( std::string( name ), std::move( *page ), lost );
+	if ( retry ) screen->choice = LossChoice::Retry;
+	return screen;
 }
 
 LossChoice lossChoice( const LogisticsScreen* page ) { return page ? static_cast<const Screen*>( page )->choice : LossChoice::Ask; }
