@@ -391,6 +391,12 @@ float targetRangeM(glm::vec3 own, GameObjectPtr o) {
 	return glm::length((flyer(o) ? aimCentre(o) : o->getPosition()) - own) / worldUnitsPerMeter;
 }
 
+float surfaceDistance(camera::Vec3 eye, camera::Vec3 dir, float reach) {
+	return camera::surfaceHit(eye, dir, reach, Terrain::worldUnitsPerVertex / worldUnitsPerMeter,
+		Terrain::waterElevation / worldUnitsPerMeter,
+		[](camera::Vec3 p) { return land->getTerrainElevation(world(p)) / worldUnitsPerMeter; });
+}
+
 // The reticle ray: from the chase eye through the view axis (pitch of the chase rig plus the pilot's aim pitch), marched against the
 // terrain height field and the enemy movers (sphere test). The result is the point the reticle shows and the shots are sent to.
 Aim traceAim(BattleMech* m, float maxMeters) {
@@ -400,27 +406,10 @@ Aim traceAim(BattleMech* m, float maxMeters) {
 	const glm::vec3 eye = world(g.sight.rig.eye);
 	const camera::Vec3 f = g.sight.rig.forward;
 	const glm::vec3 dir(f.x, f.y, f.z);
-	float tBest = maxMeters * wupm;
+	const float surface = surfaceDistance(g.sight.rig.eye, f, maxMeters);
+	float tBest = (surface >= 0 ? surface : maxMeters) * wupm;
 	GameObjectPtr hit = nullptr;
 	glm::vec3 hitCenter(0.0f);
-	// Terrain: step along the ray until it dips under the height field, then bisect.
-	const float step = 3.0f * wupm;
-	float t = 0.0f, tPrev = 0.0f;
-	bool ground_hit = false;
-	for (t = step; t <= tBest; t += step) {
-		const glm::vec3 p = eye + dir * t;
-		if (p.z <= land->getTerrainElevation(p)) {
-			float lo = tPrev, hi = t;
-			for (int i = 0; i < 8; ++i) {
-				const float mid = 0.5f * (lo + hi);
-				const glm::vec3 q = eye + dir * mid;
-				(q.z <= land->getTerrainElevation(q) ? hi : lo) = mid;
-			}
-			tBest = hi; ground_hit = true;
-			break;
-		}
-		tPrev = t;
-	}
 	// Enemy movers in front of the terrain hit.
 	for (long i = 0, n = ObjectManager->getNumMovers(); i < n; ++i) {
 		MoverPtr o = ObjectManager->getMover(i);
@@ -451,7 +440,7 @@ Aim traceAim(BattleMech* m, float maxMeters) {
 	for (long i = 0, n = ObjectManager->getNumBuildings(); i < n; ++i) structure(ObjectManager->getBuilding(i));
 	for (long i = 0, n = ObjectManager->getNumTurrets(); i < n; ++i) structure(ObjectManager->getTurret(i));
 	// Force fire: a ray that strikes nothing (open sky) still names a point, at the reach of the longest weapon, so shots fly where the reticle points.
-	if (!ground_hit && !hit && !a.structureBlock) {
+	if (surface < 0 && !hit && !a.structureBlock) {
 		const float reach = longestRangeM(m, false);
 		tBest = std::min(tBest, camera::skyDistance(g.sight.rig, metres(mp), reach > 0 ? reach : 50.f) * wupm);
 	}

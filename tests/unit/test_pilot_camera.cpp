@@ -182,6 +182,16 @@ TEST_CASE("pilot arm closes immediately and opens gradually per tick") {
 	CHECK(b < 25.0f);                                               // still opening: no snap back out
 }
 
+TEST_CASE("pilot surface trace stops at narrow crests, water and the final partial step") {
+	using namespace camera;
+	const auto ridge = [](Vec3 p) { return 5.f - std::abs(p.x + p.y); };
+	CHECK(surfaceHit({-4,0,4.9f}, {1,0,0}, 9, 25.6f, 0, ridge) == doctest::Approx(3.9f).epsilon(.001));
+	CHECK(surfaceHit({9,-5,4.9f}, {-1,0,0}, 9, 25.6f, 0, ridge) == doctest::Approx(3.9f).epsilon(.001));
+	CHECK(surfaceHit({9,-5,5.1f}, {-1,0,0}, 9, 25.6f, 0, ridge) < 0);
+	CHECK(surfaceHit({0,0,10}, {0,0,-1}, 4.5f, 25.6f, 6, ridge) == doctest::Approx(4).epsilon(.001));
+	CHECK(surfaceHit({0,0,10}, {0,0,1}, 4.5f, 25.6f, 6, ridge) < 0);
+}
+
 TEST_CASE("pilot wheel cannot carry the sight outside a close target at level pitch") {
 	using namespace camera;
 	for (float side : {-7.f, 7.f}) for (float zoom : {kZoomMin, kZoomMax}) {
