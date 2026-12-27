@@ -337,7 +337,7 @@ void TerrainColorMap::burnInShadows (bool doBumpPass, mc2::czstring fileName)
 						float h = Terrain::userMin;
 						if (0.0 != mapMax)
 						{
-							h += (val - mapMin)/mapMax * ( Terrain::userMax - Terrain::userMin );
+							h += (mapMax > mapMin ? (val - mapMin) / static_cast<float>(mapMax - mapMin) : 0.0f) * ( Terrain::userMax - Terrain::userMin );
 							*hMap = h * ShadowEnhance;
    						
 							highPoint = std::max(highPoint, *hMap);
@@ -358,7 +358,7 @@ void TerrainColorMap::burnInShadows (bool doBumpPass, mc2::czstring fileName)
 						float h = Terrain::userMin;
 						if (0.0 != mapMax)
 						{
-							h += (val - mapMin)/mapMax * ( Terrain::userMax - Terrain::userMin );
+							h += (mapMax > mapMin ? (val - mapMin) / static_cast<float>(mapMax - mapMin) : 0.0f) * ( Terrain::userMax - Terrain::userMin );
 							*hMap = h * ShadowEnhance;
 							
 							highPoint = std::max(highPoint, *hMap);
