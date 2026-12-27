@@ -12,6 +12,17 @@
 
 
 namespace {
+// Layouts can come from mods. Keep the slots indexed directly by the HUD even
+// when a count is missing, and don't turn a bad count into thousands of seeks.
+long layoutCount(FitIniFile& file, const char* key, long required = 0) {
+    long count = 0;
+    if (file.readIdLong(key, count) != NO_ERR || count < required || count > 4096) {
+        mc2::fmt::print_err("[LAYOUT_COUNT] invalid {} in {}, using {}\n", key, mc2::fmt::safe(file.getFilename()), required);
+        return required;
+    }
+    return count;
+}
+
 void makeObjectiveMarkerTransparent(StaticInfo& tile) {
     const auto image = mc2::textures::image(tile.textureHandle);
     if (!image || image->vkFormat != 37 || image->width != image->height)
@@ -311,10 +322,8 @@ void ControlGui::initStatics( FitIniFile& file )
 	{
 		ZoneScopedN("ControlGui::initStatics staticsHeader");
 		file.seekBlock( "Statics" );
-		file.readIdLong( "staticCount", staticCount );	
+		staticCount = layoutCount(file, "staticCount", 21);
 	}
-	if ( !staticCount )
-		return;
 
 	staticInfos = std::make_unique_for_overwrite<StaticInfo[]>(staticCount);
 
@@ -374,7 +383,7 @@ void ControlGui::initStatics( FitIniFile& file )
 		Assert( 0, 0, "couldn't find the objective block in the button layout file" );
 	}
 
-	file.readIdLong( "ObjStaticCount", objectiveInfoCount );
+	objectiveInfoCount = layoutCount(file, "ObjStaticCount");
 	file.readIdLong( "ObjectiveLeft", 	OBJECTIVESLEFT );
 	
 	file.readIdLong( "ObjectiveSkip", 	OBJECTIVESSKIP );
@@ -410,7 +419,7 @@ void ControlGui::initStatics( FitIniFile& file )
 	{
 		Assert( 0, 0, "couldn't find th videoWindow block in the button layout file" );
 	}
-	file.readIdLong( "VideoStaticCount", videoInfoCount );
+	videoInfoCount = layoutCount(file, "VideoStaticCount");
 	file.readIdLong( "left", 	videoRect.left );
 	file.readIdLong( "right", 	videoRect.right );
 	file.readIdLong( "top", 	videoRect.top );
@@ -447,7 +456,7 @@ void ControlGui::initStatics( FitIniFile& file )
 		file.readIdLong( "left", 	timerRect.rect.left );
 		file.readIdLong( "top", 	timerRect.rect.top );
 		file.readIdLong( "color", timerRect.color );
-		file.readIdLong( "TimerStaticCount", timerInfoCount );
+		timerInfoCount = layoutCount(file, "TimerStaticCount");
 		timerRect.rect.left += hiResOffsetX;
 		timerRect.rect.right += hiResOffsetX;
 		timerRect.rect.top += hiResOffsetY;
@@ -467,7 +476,7 @@ void ControlGui::initStatics( FitIniFile& file )
 	{
 		ZoneScopedN("ControlGui::initStatics missionResults");
 		file.seekBlock( "MissionResults" );
-		file.readIdLong( "ResultsStaticCount", missionStatusInfoCount );
+		missionStatusInfoCount = layoutCount(file, "ResultsStaticCount", 1);
 		if ( missionStatusInfoCount )
 		{
 			missionStatusInfos = std::make_unique_for_overwrite<StaticInfo[]>(missionStatusInfoCount );
@@ -532,17 +541,21 @@ void ControlGui::initRects( FitIniFile& file )
 	rectInfos = nullptr;
 	rectCount = 0;
 	
-	if ( NO_ERR != file.seekBlock( "Rects" ) )
+	if ( NO_ERR != file.seekBlock( "Rects" ) ) {
+		// Input and the tactical map always read rect zero.
+		rectCount = 1;
+		rectInfos = std::make_unique<RectInfo[]>(rectCount);
 		return;
+	}
 
 	{
 		ZoneScopedN("ControlGui::initRects header");
-		file.readIdLong( "rectCount", rectCount );
+		rectCount = layoutCount(file, "rectCount", 1);
 	}
 
 	if ( rectCount )
 	{
-		rectInfos = std::make_unique_for_overwrite<RectInfo[]>(rectCount);
+		rectInfos = std::make_unique<RectInfo[]>(rectCount);
 		char buffer[32];
 		for ( int i = 0; i < rectCount; i++ )
 		{
@@ -669,9 +682,8 @@ void ControlGui::swapResolutions()
 		Assert( 0, 0, "Control button block not found" );
 	}
 
-	long buttonCount;
-	buttonFile.readIdLong( "ButtonCount", buttonCount );
-	Assert( buttonCount == 20, buttonCount, "wrong number of control buttons" );
+	// These arrays persist across resolution changes and the HUD uses fixed indices.
+	long buttonCount = LAST_COMMAND;
 
 	// clean up old texture memeory
 	if ( buttonData )
@@ -710,8 +722,7 @@ void ControlGui::swapResolutions()
 		 Assert( 0, 0, "No Vehicle Buttons" );
 	 }
 
-	 buttonFile.readIdLong( "ButtonCount", buttonCount );
-	 Assert( buttonCount == 8, buttonCount, "wrong number of vehicle buttons" );
+	 buttonCount = LAST_VEHICLE;
 
 	 if ( !vehicleButtons )
 		vehicleButtons = std::make_unique_for_overwrite<ControlButton[]>(buttonCount);
