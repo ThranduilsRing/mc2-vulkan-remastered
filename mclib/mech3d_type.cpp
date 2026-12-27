@@ -46,6 +46,17 @@ void Mech3DAppearanceType::init (mc2::czstring fileName)
 		*blockIdEnd = '\0';
 
 		result = mechFile.seekBlock(blockId);
+		if (result != NO_ERR)
+		{
+			// No such block: the cursor still sits on the previous gesture, so reading on would copy its timing. Use the defaults.
+			mc2::content::error(mc2::content::Kind::Shape, static_cast<const char*>(mechIniName), std::string("missing mech gesture block ") + blockId + "; defaults used");
+			gestures[i].startVel = gestures[i].endVel = 0.0f;
+			gestures[i].frameStart = 0;
+			gestures[i].reverse = false;
+			gestures[i].rightFootDownFrame0 = gestures[i].rightFootDownFrame1 = 99999;
+			gestures[i].leftFootDownFrame0 = gestures[i].leftFootDownFrame1 = 99999;
+			continue;
+		}
 
 		result = mechFile.readIdFloat("StartVel",gestures[i].startVel);
 
@@ -236,6 +247,9 @@ void Mech3DAppearanceType::init (mc2::czstring fileName)
 			mechShadowShape->LoadFromFile(aseFileName); // TGL-LOAD-EXEMPT(optional shadow; loader-side PART-0 logging; GetNumShapes-checked delete-on-fail below)
 		else
 			mechShadowShape->LoadTGMultiShapeFromASE(gvName); // TGL-LOAD-EXEMPT(optional shadow; loader-side PART-0 logging; GetNumShapes-checked delete-on-fail below)
+
+		if (!mechShadowShape->GetNumShapes())
+			mechShadowShape.reset();
 	}
 
 	char leftArmName[1024];
