@@ -930,14 +930,16 @@ unsigned char File::readByte (void)
 	else if (fastFile)
 	{
 		result = fastFile->readFast(fastFileHandle,reinterpret_cast<char *>(&value),sizeof(value));
-		logicalPosition += sizeof(value);
+		if (result > 0)
+			logicalPosition += result;
 	}
 	else
 	{
 		if (isOpen())
 		{
 			result = mc2::platform::ReadLooseDescriptor(handle,(&value),sizeof(value));
-			logicalPosition += sizeof(value);
+			if (result > 0)
+				logicalPosition += result;
 			
 			if (result != sizeof(value))
 				lastError = errno;
@@ -964,14 +966,16 @@ short File::readWord (void)
 	else if (fastFile)
 	{
 		result = fastFile->readFast(fastFileHandle,reinterpret_cast<char *>(&value),sizeof(value));
-		logicalPosition += sizeof(value);
+		if (result > 0)
+			logicalPosition += result;
 	}
 	else
 	{
 		if (isOpen())
 		{
 			result = mc2::platform::ReadLooseDescriptor(handle,(&value),sizeof(value));
-			logicalPosition += sizeof(value);
+			if (result > 0)
+				logicalPosition += result;
 			
 			if (result != sizeof(value))
 				lastError = errno;
@@ -1004,14 +1008,16 @@ auto File::readInt() -> int
 	else if (fastFile)
 	{
 		result = fastFile->readFast(fastFileHandle,reinterpret_cast<char *>(&value),sizeof(value));
-		logicalPosition += sizeof(value);
+		if (result > 0)
+			logicalPosition += result;
 	}
 	else
 	{
 		if (isOpen())
 		{
 			result = mc2::platform::ReadLooseDescriptor(handle,static_cast<void*>((&value)),sizeof(value));
-			logicalPosition += sizeof(value);
+			if (result > 0)
+				logicalPosition += result;
 
 			if (result != sizeof(value))
 				lastError = errno;
@@ -1034,7 +1040,7 @@ long File::readLong (void)
 float File::readFloat( void )
 {
 	float value = 0;
-	unsigned long result = 0;
+	long result = 0;
 
 	if (inRAM && fileImage)	
 	{
@@ -1043,14 +1049,16 @@ float File::readFloat( void )
 	else if (fastFile)
 	{
 		result = fastFile->readFast(fastFileHandle,reinterpret_cast<char *>(&value),sizeof(value));
-		logicalPosition += sizeof(value);
+		if (result > 0)
+			logicalPosition += result;
 	}
 	else
 	{
 		if (isOpen())
 		{
 			result = mc2::platform::ReadLooseDescriptor(handle,(&value),sizeof(value));
-			logicalPosition += sizeof(value);
+			if (result > 0)
+				logicalPosition += result;
 
 			if (result != sizeof(value))
 				lastError = errno;
@@ -1112,7 +1120,8 @@ long File::read (MemoryPtr buffer, long length)
 	else if (fastFile)
 	{
 		result = fastFile->readFast(fastFileHandle,buffer,length);
-		logicalPosition += result;
+		if (result > 0)
+			logicalPosition += result;
 	}
 	else
 	{
