@@ -3,6 +3,7 @@
 #include "pilot_drive_core.h"
 #include "pilot_journal.h"
 #include "../GameOS/gameos/gos_joystick.h"
+#include "../GameOS/gameos/gos_gamepad.h"
 #include "pilot_weapon_groups.h"
 #include "pilot_targeting.h"
 #include "game_rules.h"
@@ -990,7 +991,7 @@ void sampleFrameInput() {
 	mk.shift = userInput->shift();
 	if (g.mech && g.view == View::Chase) {
 		const int wheel = static_cast<int>(userInput->getMouseWheelDelta());
-		g.pendingWheel = std::clamp(g.pendingWheel + (wheel > 0) - (wheel < 0), -15, 15);
+		g.pendingWheel = std::clamp(g.pendingWheel + std::clamp(wheel, -15, 15), -15, 15);
 	}
 	Input in = inputFromMoveKeys(mk);
 	in.twistKey = axis(userInput->getKeyDown(KEY_Q), userInput->getKeyDown(KEY_E));
@@ -1001,6 +1002,9 @@ void sampleFrameInput() {
 	// A pointer that jumps (window focus, first placement) is not a drag: only small per-frame travel counts.
 	if (s_prevX >= 0.0f && std::fabs(nx - s_prevX) < 0.2f && std::fabs(ny - s_prevY) < 0.2f) { g.mouseAccX += nx - s_prevX; g.mouseAccY += ny - s_prevY; }
 	s_prevX = nx; s_prevY = ny;
+	// The pad feeds relative deltas only. The absolute pointer above never sees them.
+	if (g.mech && g.view != View::Tactical)
+		gos::gamepad::frameInput().addPilotAim(g.mouseAccX, g.mouseAccY);
 	if (g.mech && g.view != View::Tactical && (std::fabs(nx - 0.5f) > 0.25f || std::fabs(ny - 0.5f) > 0.25f)) {   // the pointer is hidden and only its travel counts: bring it back to the middle before it parks at a window edge
 		userInput->setMousePos(0.5f * userInput->logicalW(), 0.5f * userInput->logicalH());   // a no-op under automation (cursor control suppressed)
 		s_prevX = s_prevY = 0.5f;
