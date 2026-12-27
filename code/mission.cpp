@@ -7,6 +7,7 @@
 #include "effect_resources.h"
 #include "render_submissions.h"
 #include "objective_script_bridge.h"
+#include "../GuiRuntime/PlayerFrontEnd.h"
 #include "script_reveal.h"
 //******************************************************************************************
 //	mission.cpp - This file contains the mission class code
@@ -1613,6 +1614,18 @@ ObjectiveType Mission::checkObjectiveType (long objectiveNum)
 //----------------------------------------------------------------------------------
 void Mission::setObjectivePos (long objectiveNum, float realX, float realY, float realZ)
 {
+	if (objective_script_bridge::missionIsScriptHeld() && PlayerFrontEnd::activeModId() == "mc1_campaign") {
+		long i = 0;
+		int primary = 0, secondary = 0;
+		for (auto* goal : Team::home->objectives) {
+			const int ordinal = goal->Priority() == 1 ? ++primary : ++secondary;
+			if (i++ == objectiveNum) {
+				goal->showScriptMarker(realX, realY, ordinal);
+				break;
+			}
+		}
+		return;
+	}
 	gosASSERT((objectiveNum >= 0) && objectiveNum < static_cast<long>(numObjectives));
 		
 	if (objectives)
