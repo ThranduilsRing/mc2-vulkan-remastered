@@ -48,6 +48,10 @@ MLRShape::MLRShape(
 	Check_Object(stream);
 
 	*stream >> numPrimitives;
+	if (numPrimitives < 0)
+		numPrimitives = 0;
+	else if (numPrimitives > 4096)
+		numPrimitives = 4096;
 	int i;
 
 	allPrimitives.resize(numPrimitives);
