@@ -305,19 +305,33 @@ TEST_CASE("load from file: validateSaveFileForLoad accepts a generated good save
 #include "file_pick_state.h"
 TEST_CASE("load from file: a pick never survives the menu that asked for it") {
     mc2::ui::FilePickState pick;
-    pick.put("closed.fit");                       // arrives before any menu opened: ignored
+    pick.finish("closed.fit");                       // arrives before any menu opened: ignored
     pick.arm();
     CHECK_FALSE(pick.take().has_value());
-    pick.put("a.fit");
+    REQUIRE(pick.start());
+    pick.finish("a.fit");
     pick.arm();                                   // menu reopened: the leftover answer is drained
     CHECK_FALSE(pick.take().has_value());
-    pick.put("b.fit");
+    REQUIRE(pick.start());
+    pick.finish("b.fit");
     REQUIRE(pick.take().has_value());
     CHECK_FALSE(pick.take().has_value());         // consumed once
-    pick.put("c.fit");
+    REQUIRE(pick.start());
+    pick.finish("c.fit");
     pick.disarm();                                // menu closed with an answer pending
     CHECK_FALSE(pick.take().has_value());
-    pick.put("late.fit");                         // dialog answers after close: ignored
+    pick.arm();
+    REQUIRE(pick.start());
+    pick.disarm();
+    pick.arm();
+    CHECK_FALSE(pick.start());
+    pick.finish("old-menu.fit");
+    CHECK_FALSE(pick.take().has_value());
+    REQUIRE(pick.start());
+    pick.finish(nullptr);
+    REQUIRE(pick.start());
+    pick.disarm();
+    pick.finish("late.fit");                         // dialog answers after close: ignored
     pick.arm();
     CHECK_FALSE(pick.take().has_value());
 }

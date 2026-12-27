@@ -879,14 +879,12 @@ std::filesystem::path lastLoadDirFile()
 
 void onFilePicked( const char* path )
 {
-	if ( path )
-		g_filePick.put( path );
-	g_filePick.open = false;
+	g_filePick.finish( path );
 }
 
 void openFilePicker()
 {
-	if ( g_filePick.open.exchange( true ) )
+	if ( !g_filePick.start() )
 		return;
 	std::string startDir;
 	if ( const auto file = lastLoadDirFile(); !file.empty() )
