@@ -150,7 +150,7 @@ public:
 	static	long goodCount;
 	static	long badCount;
 
-	const char* 		getName() const { return info->name; }
+	const char* 		getName() const { return ( info && info->name ) ? info->name : ""; }
 	void	setName( const char* );
 
 	// mirror the current catalog match into
