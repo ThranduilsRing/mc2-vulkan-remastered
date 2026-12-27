@@ -1261,11 +1261,19 @@ private:
 			const bool ownSave = arg == "save" && ( mc1 || ld->campaignInfo().linear().packageLab );
 			if ( ownSave )
 			{
-				if ( const auto stored = savedAs( name ); !stored.empty() ) name = stored;
+				// On a case-sensitive disk an unreadable Alpha.fit can coexist with a listed alpha.fit.
+				if ( const auto stored = savedAs( name ); !stored.empty() && stored != name &&
+				     mc2::saveExists( savePathOf( name ) ) == false ) name = stored;
 				const auto path = savePathOf( name );
 				if ( vars_["ask"] != "over" ) overwritePath_.clear();
 				const auto decision = mc2::companySaveDecision( path, overwritePath_ );
-				if ( decision == mc2::SaveDecision::failed ) { note_ = mc2::kSaveFailedText; return; }
+				if ( decision == mc2::SaveDecision::failed )
+				{
+					overwritePath_.clear();
+					vars_["ask"].clear();
+					note_ = mc2::kSaveFailedText;
+					return;
+				}
 				if ( decision == mc2::SaveDecision::ask )
 				{
 					overwritePath_ = path;
@@ -1907,7 +1915,7 @@ bool settles( const LogisticsScreen* page ) { return page && static_cast<const S
 
 LogisticsVariant* salvageVariant( BattleMech* m )
 {
-	if ( !m || m->moveLevel == 2 || !Team::home || !m->getTeam() || !Team::home->isEnemy( m->getTeam() ) ||
+	if ( !m || m->prizeWreck || m->moveLevel == 2 || !Team::home || !m->getTeam() || !Team::home->isEnemy( m->getTeam() ) ||
 		!mc2wreck::salvageable( m->isDisabled(), m->isDestroyed(), m->causeOfDeath, false ) ) return nullptr;
 	auto* ld = LogisticsData::instance;
 	auto v = ld->getVariant( m->variantName );

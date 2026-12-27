@@ -278,9 +278,11 @@ std::string LogisticsData::buyPart( long id )
 	if ( !part ) return "Equipment unavailable.";
 	const auto charge = o.charge( getCBills() );
 	if ( !charge ) return "Insufficient funds.";
+	// The save reader accepts at most 9999 pieces per bin. Reserve the
+	// piece before debiting so a full shared bin cannot cost the player RP.
+	auto& owned = extra.parts[part->get().getName()];
+	if ( !mc2::extra::exchangeWeapon( owned, o.count, true ) ) return "No storage space.";
 	missionInfo->decrementCBills( static_cast<int>( *charge ) );
-	--o.count;
-	++extra.parts[part->get().getName()];
 	return {};
 }
 
