@@ -806,7 +806,8 @@ void ControlGui::render( bool bPaused )
 			}
 		}
 
-		getButton( LAYMINES )->render();
+		if ( auto* mines = getButton( LAYMINES ) )
+			mines->render();
 		renderSimSpeedButton();
 		renderSupportPage2();
 		}
