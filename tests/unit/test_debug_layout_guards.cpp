@@ -107,6 +107,14 @@ TEST_CASE("mech clip fallback: the stock clip path is its own object and not a c
     CHECK(fn.find("stockAnimPath.init(") != std::string::npos);
 }
 
+TEST_CASE("mech nodes: a missing WeaponType on a named mount is a deterministic ANY fallback, not a shape error") {
+    const auto fn = slice(readSource("mclib/mech3d_type.cpp"), "nodeData[i].weaponType = (*parsedNodes)[i].weaponType;", "// Load up sensor textures");
+    REQUIRE_FALSE(fn.empty());
+    CHECK(fn.find("n.name.empty()") != std::string::npos);
+    CHECK(fn.find("missing WeaponType on a named mount") != std::string::npos);
+    CHECK(fn.find("missing its block, name or WeaponType") == std::string::npos);
+}
+
 TEST_CASE("dbg guard #44: F1 does not toggle or pause while the key-help page is refused") {
     const auto fn = slice(readSource("code/missiongui_debugkeys.cpp"), "int MissionInterfaceManager::toggleHotKeys()", "return 1;\n}");
     REQUIRE_FALSE(fn.empty());
