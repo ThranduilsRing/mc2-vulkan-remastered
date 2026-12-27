@@ -321,9 +321,9 @@ std::string lobbyCleanText(std::string_view text, std::size_t maxChars) {
     return out;
 }
 
-bool lobbyProbesIpv6(long curlCode, long httpStatus, long long connectTimeUs, bool viaProxy) {
-    // Only a direct request that failed in the lookup, the connect or a stalled connect (6, 7, 28 with nothing connected), before any answer.
-    return !viaProxy && httpStatus == 0 && connectTimeUs == 0 && (curlCode == CURLE_COULDNT_RESOLVE_HOST || curlCode == CURLE_COULDNT_CONNECT || curlCode == CURLE_OPERATION_TIMEDOUT);
+bool lobbyProbesIpv6(long curlCode, long httpStatus, long long connectTimeUs, bool viaProxy, bool ipv4Reached) {
+    // Never once this client has had an answer over IPv4 (then the line has IPv4 and the failure is a hiccup). Only a direct request that failed in the lookup, the connect or a stalled connect (6, 7, 28 with nothing connected), before any answer.
+    return !viaProxy && !ipv4Reached && httpStatus == 0 && connectTimeUs == 0 && (curlCode == CURLE_COULDNT_RESOLVE_HOST || curlCode == CURLE_COULDNT_CONNECT || curlCode == CURLE_OPERATION_TIMEDOUT);
 }
 
 std::string lobbyFailureCode(long curlCode, bool answersOverIpv6) {
@@ -347,6 +347,7 @@ std::string lobbyNormalizeCode(std::string_view text) {
 struct LobbyClient::Http {
     std::atomic<std::uint64_t> token{0};
     std::mutex hm;
+    std::atomic<bool> ipv4Reached{false};
     void abort() { ++token; }
     struct Ctx { std::string* body; bool tooLong = false; std::atomic<std::uint64_t>* token; std::uint64_t mine; };
     static std::size_t write(char* p, std::size_t sz, std::size_t n, void* user) {
@@ -432,6 +433,7 @@ struct LobbyClient::Http {
         long status = 0;
         curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &status);
         r.status = static_cast<int>(status);
+        if (status != 0) ipv4Reached = true;   // an answer came over IPv4: from now on a failure is no sign of an IPv6-only line
         if (rc != CURLE_OK) {
             curl_off_t connected = 0;
             curl_easy_getinfo(c, CURLINFO_CONNECT_TIME_T, &connected);
@@ -440,7 +442,8 @@ struct LobbyClient::Http {
             curl_easy_getinfo(c, CURLINFO_USED_PROXY, &usedProxy);
 #endif
             const bool viaProxy = usedProxy != 0 || !proxy.empty() || envProxy;
-            r.error = ctx.tooLong ? "too_long" : token.load() != mine ? "aborted" : lobbyFailureCode(rc, lobbyProbesIpv6(rc, r.status, connected, viaProxy) && reachableOverIpv6(u, mine));
+            r.error = ctx.tooLong ? "too_long" : token.load() != mine ? "aborted" : lobbyFailureCode(rc, lobbyProbesIpv6(rc, r.status, connected, viaProxy, ipv4Reached.load()) && reachableOverIpv6(u, mine));
+            if (r.error != "aborted" && token.load() != mine) r.error = "aborted";
             if (r.error != "aborted") std::fprintf(stderr, "lobby: list not reached at %s, curl error %d\n", failedStep(rc, connected), static_cast<int>(rc));
         }
         curl_slist_free_all(headers);
