@@ -254,7 +254,7 @@ public:
 	bool				inStock( const LogisticsVariant* v ) const;
 	long				dropBonus() const;
 	long				repairCost( const LogisticsMech& mech ) const;
-	bool				repair( LogisticsMech& mech );	// false = too expensive
+	bool				repair( LogisticsMech& mech, std::string_view system = {}, int percent = 100 );	// false = too expensive
 	bool				saveExtra( FitIniFile& file );
 	void				readExtra( FitIniFile& file );
 	void				applyExtra( const std::vector<LogisticsMech*>& entries );	// entries = the units by their number in the save

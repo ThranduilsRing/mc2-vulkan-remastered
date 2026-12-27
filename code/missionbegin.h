@@ -114,6 +114,7 @@ class MissionBegin
 		LogisticsScreen*			screens[DIM_SCREEN_X][DIM_SCREEN_Y];	// non-owning grid view
 		LogisticsScreen*			placeHolderScreen;	// raw for the same reason as multiplayerScreens
 
+		int shortcutRow = -1;   // direct shop or bay visit from the campaign selection screen
 		long						curScreenX;
 		long						curScreenY;
 

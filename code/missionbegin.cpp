@@ -9,6 +9,7 @@ MissionBegin.cpp			: Implementation of the MissionBegin component.
 
 #include"missionbegin.h"
 #include "campaign_shell.h"
+#include "../GuiRuntime/PlayerFrontEnd.h"
 #include"mclib.h"
 #include"objmgr.h"
 #include"mech.h"
@@ -748,6 +749,7 @@ void MissionBegin::finishScreens()
 
 void MissionBegin::fillSoloGrid()
 {
+	shortcutRow = -1;
 	for ( int i = 0; i < DIM_SCREEN_X; i++ )
 		for ( int j = 0; j < DIM_SCREEN_Y; ++j )
 		{
@@ -1759,7 +1761,19 @@ void MissionBegin::updateScreenAdvance(LogisticsScreen* pCurScreen, bool& soakFo
 	{
 		soundSystem->stopBettySample(); // don't want to carry droning on to next screen
 		soundSystem->stopSupportSample();
-		if ( pCurScreen->getStatus() == LogisticsScreen::NEXT || soakForceNext )
+		const auto direction = pCurScreen->getStatus();
+		if ( !MPlayer && mc2::shell::shortcutDone( shortcutRow, curScreenX, curScreenY,
+			direction == LogisticsScreen::NEXT || direction == LogisticsScreen::PREVIOUS, direction == LogisticsScreen::DOWN ) )
+		{
+			shortcutRow = -1;
+			for ( auto* slide : { &leftAnim, &rightAnim, &upAnim, &downAnim } ) slide->end();
+			pCurScreen->end();
+			curScreenX = 0;
+			curScreenY = 1;
+			screens[curScreenX][curScreenY]->begin();
+			animJustBegun = true;
+		}
+		else if ( pCurScreen->getStatus() == LogisticsScreen::NEXT || soakForceNext )
 		{
 			if (curScreenX == 3) mc2::fmt::print_out("[LAUNCH_UI] click_ms={}\n", mc2::platform::TicksMilliseconds());
 			pCurScreen->end();
@@ -1839,6 +1853,7 @@ void MissionBegin::updateScreenAdvance(LogisticsScreen* pCurScreen, bool& soakFo
 		else if ( pCurScreen->getStatus() == LogisticsScreen::JUMP )
 		{
 			const mc2::shell::Cell to = mc2::shell::takeJump();
+			shortcutRow = curScreenX == 0 && to.x == 2 && PlayerFrontEnd::activeModId() == "mw4_campaign" ? to.y : -1;
 			// No slide goes on: render() would take its neighbour screen from beside the new cell.
 			for ( auto* slide : { &leftAnim, &rightAnim, &upAnim, &downAnim } ) slide->end();
 			pCurScreen->end();
@@ -1847,6 +1862,15 @@ void MissionBegin::updateScreenAdvance(LogisticsScreen* pCurScreen, bool& soakFo
 				curScreenX = to.x;
 				curScreenY = to.y;
 			}
+			screens[curScreenX][curScreenY]->begin();
+			animJustBegun = true;
+		}
+		else if ( direction == LogisticsScreen::RESTART && shellScreens[curScreenX][curScreenY].get() == pCurScreen )
+		{
+			pCurScreen->end();
+			fillSoloGrid();
+			curScreenX = 0;
+			curScreenY = 1;
 			screens[curScreenX][curScreenY]->begin();
 			animJustBegun = true;
 		}

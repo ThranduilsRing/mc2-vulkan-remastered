@@ -307,7 +307,7 @@ void drawInternetPart(int& selectedMission) {
             if (mc2::net::gameState(game, mc2::net::internetBuildText(), internetModsText()) == mc2::net::GameState::Same) { match.pick(game.id); break; }
     const auto* picked = match.picked();
     const auto pickedState = picked ? mc2::net::gameState(*picked, mc2::net::internetBuildText(), internetModsText()) : mc2::net::GameState::Same;
-    ImGui::BeginDisabled(!picked || pickedState == mc2::net::GameState::OtherVersion);
+    ImGui::BeginDisabled(!picked || pickedState != mc2::net::GameState::Same);
     if (mcButton("JOIN", 160 * s)) {
         mc2::net::openMeetingLobby(false, "mc2_01");
         auto setup = internetSetup({}, {});

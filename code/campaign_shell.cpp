@@ -17,6 +17,7 @@
 #include "logisticsdialog.h"
 #include "save_delete_target.h"
 #include "logisticsdata.h"
+#include "logisticserrors.h"
 #include "menu_save.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
 #include "logisticsmech.h"
@@ -172,7 +173,10 @@ public:
 	{
 		status = RUNNING;
 		page_ = home_;
+		overlay_ = false;
+		confirm_.clear();
 		vars_["ask"].clear();
+		if ( name_ == "selection" && PlayerFrontEnd::activeModId() == "mw4_campaign" ) vars_["view"].clear();
 		selected_ = {};
 		lastMech_ = nullptr;
 		scroll_.clear();
@@ -220,7 +224,8 @@ public:
 		pull_ = {};
 		focus_.reset();
 		film_.reset();
-		if ( !page_.start.empty() && shown( page_.startShow, look() ) ) act( expand( page_.start, look() ) );
+		// Expand each step after the preceding init/set has run, just as for a click.
+		if ( !page_.start.empty() && shown( page_.startShow, look() ) ) act( page_.start );
 	}
 	void end() override { status = DONE; film_.reset(); camera_.setMech( nullptr ); shownModel_.clear(); drag_ = {}; arrow_ = {}; pull_ = {}; }   // a finished page draws nothing behind the next screen
 
@@ -240,9 +245,13 @@ public:
 		if ( film_ ) film_->update();
 		if ( !pull_.key.empty() )
 		{
-			if ( gos_WindowUnfocused() ) { pull_ = {}; return; }
+			if ( gos_WindowUnfocused() || gos_GetKeyStatus( KEY_ESCAPE ) == KEY_PRESSED ) { pull_ = {}; return; }
+			if ( pull_.service )
+			{
+				if ( userInput->getMouseLeftButtonState() != MC2_MOUSE_DOWN ) releaseBar();
+				return;
+			}
 			if ( userInput->getMouseLeftButtonState() != MC2_MOUSE_DOWN ) pull_ = {};
-			else if ( gos_GetKeyStatus( KEY_ESCAPE ) == KEY_PRESSED ) { pull_ = {}; return; }
 			else { pullThumb(); return; }
 		}
 		if ( !drag_.from.empty() ) { follow(); return; }
@@ -292,26 +301,40 @@ private:
 			}
 			else if ( i->kind == Kind::Thumb && over( *i, 0, 0 ) )   // hold the thumb, or one page above or below it
 			{
-				const Rect track = at( i->x, i->y, i->w, i->h );
-				const Rect t = thumb( *i, track, i->source );
-				if ( t.h > 0 && t.has( mouseX_, mouseY_ ) )
-				{
-					pull_ = { i->source, mouseY_ - t.y };
-					arrow_ = {};
-				}
-				else if ( mouseY_ < t.y ) scroll_[i->source] -= seen_[i->source];
-				else if ( mouseY_ >= t.y + t.h ) scroll_[i->source] += seen_[i->source];
+				clickThumb( *i, i->source, 0, 0 );
 				return;
 			}
 			else if ( !i->action.empty() && over( *i, 0, 0 ) )
 			{
 				const std::string action = i->action;
 				const Rect r = at( i->x, i->y, i->w, i->h );
-				act( action );
+				activate( action, r );
 				if ( status == RUNNING ) holdArrow( action, r );
 				return;
 			}
 		}
+	}
+
+	void activate( std::string_view action, Rect r )
+	{
+		if ( !action.starts_with( "mend:" ) ) return act( action );
+		if ( selected_.mech && r.w > 0 && PlayerFrontEnd::activeModId() == "mc1_campaign" )
+		{
+			pull_ = { std::string( action.substr( 5 ) ), 0, r, true };
+			arrow_ = {};
+			if ( keyed_ ) releaseBar( true );
+		}
+	}
+
+	void releaseBar( bool full = false )
+	{
+		const auto bar = std::exchange( pull_, {} );
+		const float amount = ( mouseX_ - bar.track.x ) / std::max( 1.f, bar.track.w - 1.f );
+		const int percent = full ? 100 : static_cast<int>( std::round( 100 * std::clamp( amount, 0.f, 1.f ) ) );
+		auto* ld = LogisticsData::instance;
+		const auto before = ld->getCBills();
+		if ( !ld->repair( *selected_.mech, bar.key, percent ) ) note_ = "You cannot pay for this repair.";
+		else { reselect(); note_ = "Repair: " + std::to_string( before - ld->getCBills() ) + " RP"; }
 	}
 
 	// Calls to( list, entry, its index, x, y ) for every entry in sight, the topmost list first, until one returns true.
@@ -370,15 +393,19 @@ private:
 			return true; } );
 	}
 
-	// A held thumb of a scroll bar follows the mouse until it is let go.
+	// Keep the track of the actual row under the pointer, including its scroll offset.
+	void clickThumb( const Item& it, std::string key, long dx, long dy )
+	{
+		const Rect track = at( it.x + dx, it.y + dy, it.w, it.h );
+		const Rect t = thumb( it, track, key );
+		if ( t.h <= 0 ) return;
+		if ( t.has( mouseX_, mouseY_ ) ) { pull_ = { std::move( key ), mouseY_ - t.y, track }; arrow_ = {}; }
+		else scroll_[key] += mouseY_ < t.y ? -seen_[key] : seen_[key];
+	}
+
 	void pullThumb()
 	{
-		for ( const Item& it : page_.items )
-			if ( it.kind == Kind::Thumb && it.row.empty() && it.source == pull_.key && shown( it.show, look() ) )
-			{
-				scroll_[pull_.key] = thumbScroll( mouseY_, pull_.grab, at( it.x, it.y, it.w, it.h ), seen_[pull_.key], lastLine_[pull_.key] );
-				return;
-			}
+		scroll_[pull_.key] = thumbScroll( mouseY_, pull_.grab, pull_.track, seen_[pull_.key], lastLine_[pull_.key] );
 	}
 
 	void holdArrow( const std::string& action, const Rect& r )
@@ -416,8 +443,27 @@ private:
 	{
 		const auto hit = []( gosEnum_KeyIndex k ) { return gos_GetKeyStatus( k ) == KEY_PRESSED; };
 		if ( std::hypot( mouseX_ - restX_, mouseY_ - restY_ ) > 2 ) { focus_.reset(); restX_ = mouseX_; restY_ = mouseY_; }
-		if ( hit( KEY_ESCAPE ) ) { act( page_.escape ); return true; }
-		if ( !page_.edit.empty() )
+		if ( !confirm_.empty() )
+		{
+			if ( hit( KEY_RETURN ) )
+			{
+				auto* ld = LogisticsData::instance;
+				if ( confirm_ == "quit" ) gos_TerminateApplication();
+				else if ( ld->startNewCampaign( mc2::str::file_stem( ld->getCampaignName() ).c_str() ) ) status = RESTART;
+				else note_ = "Could not start the campaign.";
+				confirm_.clear();
+				return true;
+			}
+			if ( hit( KEY_ESCAPE ) ) { confirm_.clear(); note_.clear(); return true; }
+		}
+		if ( hit( KEY_ESCAPE ) )
+		{
+			if ( !vars_["ask"].empty() ) act( "set:ask=" );
+			else if ( name_ == "selection" && vars_["view"] == "star" ) act( "set:view=" );
+			else act( page_.escape );
+			return true;
+		}
+		if ( !page_.edit.empty() && vars_["ask"].empty() )
 		{
 			std::string& words = vars_[page_.edit];
 			const char c = static_cast<char>( gos_GetKey() & 0xff );
@@ -428,7 +474,9 @@ private:
 		{
 			mouseX_ = focus_->x + focus_->w / 2;
 			mouseY_ = focus_->y + focus_->h / 2;
+			keyed_ = true;
 			click();
+			keyed_ = false;
 			if ( !drag_.from.empty() ) { const Drag was = std::exchange( drag_, {} ); if ( !was.again.empty() ) act( was.again ); }
 			return true;
 		}
@@ -580,7 +628,7 @@ private:
 		if ( key == "bonus" ) return ld->extra.lastBonus ? std::to_string( ld->extra.lastBonus ) : "";
 		if ( key == "repairallcost" )
 		{
-			long sum = 0;
+			long long sum = 0;
 			for ( LogisticsMech* m : ld->getInventory() ) sum += ld->repairCost( *m );
 			return sum ? std::to_string( sum ) : "";
 		}
@@ -687,6 +735,7 @@ private:
 				Row& r = lance ? out[place] : out.emplace_back();
 				r.mech = m;
 				addVariant( r, m->getVariant(), page_.bullet );
+				if ( !group ) r.value["reserve"] = "1";
 				addPilot( r, m->getPilot() );
 				if ( m->damage.any() ) r.value.insert( { { "damaged", "1" }, { "repaircost", std::to_string( ld->repairCost( *m ) ) } } );
 				const auto part = []( int lost, int full ) { return std::to_string( full > 0 ? std::max( 0, 100 - 100 * lost / full ) : 100 ); };
@@ -824,7 +873,8 @@ private:
 
 	void go( std::string_view to )
 	{
-		if ( to == name_ ) return;
+		// A menu can occupy the briefing cell. Return to Game must reopen its home page.
+		if ( to == name_ && !overlay_ ) return;
 		for ( const auto& c : kCells )
 			if ( c.name == to ) { g_jump = c.cell; status = JUMP; pull_ = {}; arrow_ = {}; return; }
 	}
@@ -835,6 +885,39 @@ private:
 		int next = 1;
 		for ( const Row& r : rows( "lance" ) )
 			if ( r.mech ) r.mech->setForceGroup( next++ );
+	}
+
+	// Keep MC1's own menu on screen. Restrict in-place loads to the mounted campaign layers.
+	void companyMenu( std::string_view action, std::string name )
+	{
+		auto* ld = LogisticsData::instance;
+		if ( action == "new" || action == "quit" )
+		{
+			confirm_ = action;
+			note_ = action == "new" ? "Restart campaign? Enter: yes   Esc: no" : "Quit game? Enter: yes   Esc: no";
+		}
+		else if ( action == "save" )
+		{
+			FitIniFile file;
+			mc2::platform::CreateSaveDirectory( savePath );
+			if ( !mc2::saveLogisticsFile( savePathOf( name ), file,
+				[ld]( FitIniFile& f ) { return ld->save( f ); },
+				[]( std::string_view from, std::string_view to ) { return mc2::platform::ReplaceNativeFile( std::filesystem::path( from ), std::filesystem::path( to ) ); },
+				[]( std::string_view s ) { mc2::platform::RemovePath( std::string( s ).c_str() ); } ) )
+				note_ = "Save failed. Earlier save unchanged.";
+			else go( name_ );
+		}
+		else if ( action == "load" )
+		{
+			FitReader f;
+			if ( savedAs( name ).empty() || NO_ERR != f.fit.open( savePathOf( name ).c_str(), READ, 50, true ) || !f.seekBlock( "General" ) )
+				note_ = "Cannot open this save.";
+			else if ( f.str( "ActiveMod" ) != "mc1_campaign" || PlayerFrontEnd::loadModField( f.str( "ModDeps" ) ) != PlayerFrontEnd::activeModDeps() )
+				note_ = "Load other mods from the title screen.";
+			else if ( const auto loaded = ld->load( f.fit ); loaded ) status = RESTART;
+			else note_ = loaded.error() == CAMPAIGN_SAVE_FINISHED ? "Campaign complete. Pick an earlier save." : "Could not load this save.";
+		}
+		else note_ = "Restart the game and use the title screen.";
 	}
 
 	void act( std::string_view what )
@@ -851,18 +934,35 @@ private:
 		what = filled;
 		auto* ld = LogisticsData::instance;
 		const auto colon = what.find( ':' );
-		const std::string_view verb = what.substr( 0, colon ), arg = colon == what.npos ? std::string_view() : what.substr( colon + 1 );
+		const bool mc1 = PlayerFrontEnd::activeModId() == "mc1_campaign";
+		const auto verb = cardAction( what.substr( 0, colon ), mc1 );
+		const std::string_view arg = colon == what.npos ? std::string_view() : what.substr( colon + 1 );
 		note_.clear();
+		confirm_.clear();
 		soundSystem->playDigitalSample( LOG_SELECT );
 		if ( verb == "go" && arg != "loadout" ) go( arg );   // our 'Mech lab opens only for a picked 'Mech, by refit
 		else if ( verb == "next" && name_ == "result" ) status = NEXT;
-		else if ( verb == "mainmenu" ) status = MAINMENU;
+		else if ( verb == "mainmenu" )
+		{
+			if ( mc1 ) act( "page:menu" );
+			else status = MAINMENU;
+		}
 		else if ( verb == "set" || verb == "init" || verb == "add" )
 		{
 			const auto eq = arg.find( '=' );
 			if ( eq == arg.npos ) return;
 			const std::string_view name = arg.substr( 0, eq );
 			std::string now( arg.substr( eq + 1 ) );
+			if ( mc1 && name == "ask" && now == "sell" && ( !selected_.mech || selected_.mech->getForceGroup() ) )
+			{
+				note_ = "Select a reserve unit to sell.";
+				return;
+			}
+			if ( mc1 && name == "ask" && now == "buy" && value( "sel.affordable", nullptr ).empty() )
+			{
+				note_ = "You cannot buy this unit.";
+				return;
+			}
 			const bool keep = name.starts_with( "keep." );   // stays with the campaign and its saves; the others with the page
 			const std::string before = value( keep ? std::string( name ) : "var." + std::string( name ), nullptr );
 			if ( verb == "init" && !before.empty() ) return;
@@ -882,6 +982,10 @@ private:
 			if ( auto next = readWhole( name ) )
 			{
 				page_ = std::move( *next );
+				if ( mc1 && name == "menu" )   // the old message line is behind QUIT
+					for ( Item& it : page_.items )
+						if ( it.text == "{note}" && it.y == 374 ) it.y = 400;
+				overlay_ = true;
 				pull_ = {};
 				arrow_ = {};
 				vars_["ask"].clear();
@@ -898,14 +1002,22 @@ private:
 			while ( name.ends_with( ' ' ) ) name.pop_back();
 			if ( ( arg == "load" || arg == "save" ) && name.empty() ) { note_ = arg == "load" ? "Pick a saved game." : "Type a name."; return; }
 			if ( arg == "save" && mc2::saveFileName( name ).empty() ) { note_ = "Type a file name without folders."; return; }
+			if ( arg == "save" ) name = mc2::saveStem( name );
+			if ( arg == "save" && vars_["ask"] != "over" && !savedAs( name ).empty() ) { vars_["ask"] = "over"; return; }
 			vars_["ask"].clear();
+			if ( mc1 ) return companyMenu( arg, std::move( name ) );
 			g_menu = { std::string( arg ), std::move( name ) };
 			status = MAINMENU;
 		}
 		else if ( verb == "delete" )
 		{
 			const std::string name = savedAs( selected_.value["file"] );
-			if ( vars_["ask"] != "delete" ) { if ( !name.empty() ) vars_["ask"] = "delete"; return; }
+			if ( vars_["ask"] != "delete" )
+			{
+				if ( !name.empty() ) vars_["ask"] = "delete";
+				else note_ = "Pick a saved game.";
+				return;
+			}
 			vars_["ask"].clear();
 			if ( !name.empty() ) mc2::platform::RemovePath( savePathOf( name ).c_str() );
 			selected_ = {};
@@ -919,9 +1031,10 @@ private:
 			note_ = launchRefusal();
 			if ( note_.empty() ) { g_jump = { 4, 1 }; status = JUMP; }
 		}
-		else if ( verb == "mission" && selected_.value.contains( "file" ) )
+		else if ( verb == "mission" )
 		{
-			if ( ld->setCurrentMission( selected_.value["file"].c_str() ) ) readMission();
+			if ( selected_.value.contains( "file" ) && ld->setCurrentMission( selected_.value.at( "file" ).c_str() ) ) readMission();
+			else { refused_ = true; note_ = "Choose an available mission."; }
 		}
 		else if ( verb == "refit" && selected_.mech && !ld->isVehicleUnit( selected_.mech ) )
 		{
@@ -936,9 +1049,11 @@ private:
 		{
 			if ( !ld->purchaseMech( selected_.variant ) ) note_ = "You cannot pay for this unit.";
 		}
-		else if ( verb == "repair" && selected_.mech && selected_.mech->damage.any() )
+		else if ( verb == "repair" && selected_.mech )
 		{
-			if ( ld->repair( *selected_.mech ) ) reselect(); else note_ = "You cannot pay for this repair.";
+			if ( !selected_.mech->damage.any() ) note_ = "No repairs needed.";
+			else if ( ld->repair( *selected_.mech ) ) { reselect(); note_ = "Repairs complete."; }
+			else note_ = "You cannot pay for this repair.";
 		}
 		else if ( verb == "repairall" )
 		{
@@ -946,9 +1061,11 @@ private:
 				if ( m->damage.any() && !ld->repair( *m ) ) note_ = "The money is not enough for every repair.";
 			reselect();
 		}
-		else if ( verb == "sell" && selected_.mech && !selected_.mech->getForceGroup() )
+		else if ( verb == "sell" )
 		{
-			if ( ld->sellMech( selected_.mech ) ) { selected_ = {}; lastMech_ = nullptr; }
+			if ( !selected_.mech ) note_ = "Select a unit you own.";
+			else if ( selected_.mech->getForceGroup() ) note_ = "Remove this unit from its group first.";
+			else if ( ld->sellMech( selected_.mech ) ) { selected_ = {}; lastMech_ = nullptr; }
 		}
 		else if ( verb == "deploy" && selected_.mech && !selected_.mech->getForceGroup() )
 		{
@@ -960,15 +1077,18 @@ private:
 			else if ( !m->getPilot() )
 				for ( const Row& r : rows( "pilots" ) )
 					if ( r.pilot && !r.value.contains( "mech" ) ) { m->setPilot( r.pilot ); break; }   // the first one without a 'Mech
-			addPilot( selected_, m->getPilot() );
+			reselect();
 		}
 		else if ( verb == "remove" && selected_.mech && selected_.mech->getForceGroup() )
 		{
 			(void)ld->removeMechFromForceGroup( selected_.mech, true );
 			closeLance();
+			reselect();
 		}
-		else if ( LogisticsMech* to = dropping_ ? dropMech_ : lastMech_; verb == "assign" && selected_.pilot && to && !ld->isVehicleUnit( to ) )
+		else if ( LogisticsMech* to = dropping_ ? dropMech_ : lastMech_; verb == "assign" && selected_.pilot )
 		{
+			if ( mc1 && name_ == "purchase" ) return;   // old imports: the shop roster is inspection only
+			if ( !to || ld->isVehicleUnit( to ) ) { note_ = "Pick a 'Mech first."; return; }
 			for ( LogisticsMech* m : ld->getInventory() )
 				if ( m->getPilot() == selected_.pilot ) m->setPilot( nullptr );
 			to->setPilot( selected_.pilot );   // the one who sat there stands in the list again
@@ -1025,6 +1145,7 @@ private:
 	bool same( const Row& a ) const
 	{
 		if ( a.offer >= 0 ) return a.offer == selected_.offer;
+		if ( !a.mech && a.value.contains( "part" ) ) return a.value.at( "part" ) == value( "sel.part", nullptr );
 		if ( a.mech || selected_.mech ) return a.mech == selected_.mech;
 		if ( a.variant || selected_.variant ) return a.variant == selected_.variant;
 		if ( a.pilot || selected_.pilot ) return a.pilot == selected_.pilot;
@@ -1039,6 +1160,12 @@ private:
 			long x = 0, y = 0;
 			if ( !cell( list, i, all.size(), x, y ) || !over( list.rowW, list.rowH, x, y ) || !over( list, 0, 0 ) ) continue;
 			const bool again = same( all[i] );
+			for ( const Item& it : page_.items )
+				if ( it.kind == Kind::Thumb && it.row == list.name && over( it, x, y ) && shown( it.show, look( &all[i] ) ) )
+				{
+					clickThumb( it, it.source + "#" + std::to_string( i ), x, y );
+					return true;
+				}
 			pick( all[i] );
 			for ( const Item& it : page_.items )
 				if ( it.row == list.name && !it.action.empty() && over( it, x, y ) && shown( it.show, look( &all[i] ) ) )
@@ -1046,7 +1173,7 @@ private:
 					const bool arrow = it.action.starts_with( "up:" ) || it.action.starts_with( "down:" );
 					const std::string action = arrow ? it.action + "#" + std::to_string( i ) : it.action;   // the text of this entry
 					const Rect r = at( it.x + x, it.y + y, it.w, it.h );
-					act( action );
+					activate( action, r );
 					if ( arrow ) holdArrow( action, r );
 					return true;
 				}
@@ -1377,13 +1504,16 @@ private:
 	struct Marker { float x, y; std::size_t number; };
 	std::string name_;
 	Page page_, home_;                      // home_: the page this screen opens with
+	bool overlay_ = false;
+	std::string confirm_;
 	Fit fit_;
 	float mouseX_ = 0, mouseY_ = 0;
 	Row selected_;
 	struct Drag { std::string from, again, art; Row row; float x = 0, y = 0; bool moving = false; } drag_;
-	struct Pull { std::string key; float grab = 0; } pull_;   // the thumb held by the mouse: its source key and grab offset
+	struct Pull { std::string key; float grab = 0; Rect track; bool service = false; } pull_;
 	struct Arrow { std::string action; Rect at; float next = 0; } arrow_;   // the arrow button held by the mouse
-	std::optional<Rect> focus_;             // what the arrow keys stand on; a moved mouse takes over
+	bool keyed_ = false;                    // Return is clicking the focused place; a mouse click is not
+	std::optional<Rect> focus_;            // what the arrow keys stand on; a moved mouse takes over
 	float restX_ = 0, restY_ = 0;
 	std::size_t entry_ = 0;                 // the list entry being drawn
 	std::map<std::string, long, std::less<>> lastLine_, seen_;   // of every list and text with a name: the last line that can be on top, lines in sight
@@ -1460,6 +1590,8 @@ std::unique_ptr<LogisticsScreen> open( std::string_view name, bool lost )
 	if ( name.empty() || MPlayer || !ld || !ld->hasCampaignRules() || ld->isSingleMission() || ld->career.active() ) return nullptr;
 	auto page = readWhole( name );
 	if ( !page ) return nullptr;
+	if ( name == "selection" && PlayerFrontEnd::activeModId() == "mw4_campaign" ) commandCenter( *page );
+	if ( ( name == "briefing" || name == "mechbay" ) && PlayerFrontEnd::activeModId() == "mc1_campaign" ) serviceBars( *page );
 	mc2::fmt::print_out( "[CAMPAIGN_SHELL] screen={} items={}\n", name, page->items.size() );
 	return std::make_unique<Screen>( std::string( name ), std::move( *page ), lost );
 }

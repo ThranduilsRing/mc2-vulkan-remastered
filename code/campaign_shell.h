@@ -310,6 +310,40 @@ template <class File> std::vector<Letters> readLetters( File& f )
 	return out;
 }
 
+// Old MC1 cards used the generic lab verb. Components and ammo are already restored
+// on deployment. Lost structure can still disable the mounted equipment.
+inline std::string_view cardAction( std::string_view verb, bool mc1 )
+{
+	return mc1 && verb == "refit" ? "repair" : verb;
+}
+
+// The condition bars on earlier MC1 cards have only their display binding.
+inline void serviceBars( Page& page )
+{
+	for ( Item& it : page.items )
+		if ( it.kind == Kind::Bar && it.action.empty() )
+			for ( const std::string system : { "armor", "internal", "engine" } )
+				if ( it.text == "{cond." + system + "}" || it.text == "{sel.cond." + system + "}" )
+					it.action = "mend:" + system;
+}
+
+// Earlier MW4 pages put a second button over each shortcut when no contract was taken.
+inline void commandCenter( Page& page )
+{
+	const auto shortcut = []( const Item& it ) { return it.art == "nav_market.png" || it.art == "nav_mechlab.png"; };
+	std::erase_if( page.items, [&]( const Item& it ) {
+		return shortcut( it ) && it.show == "!{var.view}=star&!{keep.taken}";
+	} );
+	for ( Item& it : page.items )
+		if ( shortcut( it ) && it.show == "!{var.view}=star&{keep.taken}" ) it.show = "!{var.view}=star";
+}
+
+// Only the shortcut's outer screen returns directly. A purchase opened inside the bay still returns to the bay.
+inline bool shortcutDone( int entryRow, int x, int y, bool horizontal, bool down )
+{
+	return x == 2 && y == entryRow && ( ( y == 0 && down ) || ( y == 1 && horizontal ) );
+}
+
 // The screen `name` of the running solo campaign's mod; null when the mod brings none (then ours is used) or its file is bad (logged).
 std::unique_ptr<LogisticsScreen> open( std::string_view name, bool lost = false );
 bool settles( const LogisticsScreen* page );   // a result page with Salvage = 1: nothing of ours follows it
