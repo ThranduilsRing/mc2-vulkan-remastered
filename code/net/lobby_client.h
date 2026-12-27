@@ -51,6 +51,8 @@ struct LobbyEvent {
 std::string lobbyCleanText(std::string_view text, std::size_t maxChars);
 // "k7q f2m" / "K7Q-F2M" -> "K7Q-F2M"; empty when it is not a code (6 characters without 0 O 1 I L).
 std::string lobbyNormalizeCode(std::string_view text);
+// The error code of a failed list request from libcurl's code, and whether the host answered over IPv6 after the IPv4 attempt failed before any answer.
+std::string lobbyFailureCode(long curlCode, bool answersOverIpv6);
 
 class LobbyClient {
 public:

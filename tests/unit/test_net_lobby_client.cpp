@@ -369,3 +369,10 @@ TEST_CASE("NetLobbyClient/cancelling and destroying again and again with a reque
         CHECK(std::chrono::steady_clock::now() - t0 < 1s);
     }   // the destructor aborts a request still in flight
 }
+
+TEST_CASE("NetLobbyClient/a failed IPv4 attempt on a line with only IPv6 keeps the IPv4-only message") {
+    CHECK(lobbyFailureCode(7, true) == "ipv4_only");    // connect failed, the host answers over IPv6
+    CHECK(lobbyFailureCode(6, true) == "ipv4_only");    // no IPv4 address found
+    CHECK(lobbyFailureCode(7, false) == "network");
+    CHECK(lobbyFailureCode(28, false) == "timeout");
+}

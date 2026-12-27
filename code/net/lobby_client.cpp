@@ -251,13 +251,14 @@ bool parseUrl(std::string_view s, Url& u) {
 }
 
 #ifdef _WIN32
-// The user's proxy from the Windows internet settings (what WinHTTP's default used); an automatic script is not followed.
+// The user's manual proxy from the Windows internet settings (brief point 3); none when automatic detection or a script is set (not followed),
+// its bypass list goes to NOPROXY. WinHTTP's own default is the machine setting, which libcurl cannot read the same way.
 // libcurl itself only reads the environment. The text is never logged.
-std::string systemProxy(bool https) {
+std::string systemProxy(bool https, std::string& bypass) {
     WINHTTP_CURRENT_USER_IE_PROXY_CONFIG cfg{};
     std::string out;
     if (!WinHttpGetIEProxyConfigForCurrentUser(&cfg)) return out;
-    if (cfg.lpszProxy) {
+    if (cfg.lpszProxy && !cfg.fAutoDetect && !cfg.lpszAutoConfigUrl) {
         std::wstring all = cfg.lpszProxy;
         std::string pick;
         std::size_t pos = 0;
@@ -272,6 +273,13 @@ std::string systemProxy(bool https) {
             if (part.find(L'=') == std::wstring::npos && pick.empty()) pick.assign(part.begin(), part.end());
         }
         if (!pick.empty() && std::all_of(pick.begin(), pick.end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '.' || c == '-' || c == ':' || c == '/'; })) out = pick;
+        if (!out.empty() && cfg.lpszProxyBypass) {   // "a;b;<local>" -> "a,b"
+            for (wchar_t ch : std::wstring(cfg.lpszProxyBypass)) {
+                if (ch == L';' || ch == L' ') ch = L',';
+                if (ch < 0x80) bypass += static_cast<char>(ch);
+            }
+            for (std::size_t at; (at = bypass.find("<local>")) != std::string::npos;) bypass.erase(at, 7);
+        }
     }
     if (cfg.lpszProxy) GlobalFree(cfg.lpszProxy);
     if (cfg.lpszProxyBypass) GlobalFree(cfg.lpszProxyBypass);
@@ -312,6 +320,11 @@ std::string lobbyCleanText(std::string_view text, std::size_t maxChars) {
     return out;
 }
 
+std::string lobbyFailureCode(long curlCode, bool answersOverIpv6) {
+    if (answersOverIpv6) return "ipv4_only";   // the IPv4 attempt failed before any answer but the host connects over IPv6: a line with only IPv6
+    return curlCode == CURLE_OPERATION_TIMEDOUT ? "timeout" : "network";
+}
+
 std::string lobbyNormalizeCode(std::string_view text) {
     std::string code;
     for (char c : text) {
@@ -341,6 +354,9 @@ struct LobbyClient::Http {
         CURLM* multi = curl_multi_init();
         CURLcode rc = CURLE_FAILED_INIT;
         if (!multi) return rc;
+#if LIBCURL_VERSION_NUM >= 0x081000
+        curl_multi_setopt(multi, CURLMOPT_QUICK_EXIT, 1L);   // do not wait for a name lookup that is still running when we give up
+#endif
         curl_multi_add_handle(multi, c);
         int running = 1;
         while (running > 0 && token.load() == mine) {
@@ -354,11 +370,12 @@ struct LobbyClient::Http {
         curl_multi_cleanup(multi);
         return rc;
     }
-    // After a failed name lookup for IPv4: does the host connect over IPv6? Then the line has only IPv6. Same polled loop, short limit.
-    bool reachableOverIpv6(const std::string& url, std::uint64_t mine) {
+    // After a failed IPv4 attempt: does the host accept a plain TCP connection over IPv6? Then the line has only IPv6 (no TLS, so no revocation
+    // check). Same polled loop, short limit, quick exit; never run for a cancelled request.
+    bool reachableOverIpv6(const Url& u, std::uint64_t mine) {
         CURL* v6 = curl_easy_init();
         if (!v6) return false;
-        curl_easy_setopt(v6, CURLOPT_URL, url.c_str());
+        curl_easy_setopt(v6, CURLOPT_URL, ("http://" + u.host + ":" + std::to_string(u.port) + "/").c_str());
         curl_easy_setopt(v6, CURLOPT_IPRESOLVE, CURL_IPRESOLVE_V6);
         curl_easy_setopt(v6, CURLOPT_CONNECT_ONLY, 1L);
         curl_easy_setopt(v6, CURLOPT_NOSIGNAL, 1L);
@@ -392,8 +409,12 @@ struct LobbyClient::Http {
         curl_easy_setopt(c, CURLOPT_PROTOCOLS, u.https ? CURLPROTO_HTTPS : CURLPROTO_HTTP);
 #endif
 #ifdef _WIN32
-        const std::string proxy = std::getenv("https_proxy") || std::getenv("HTTPS_PROXY") || std::getenv("http_proxy") || std::getenv("HTTP_PROXY") ? std::string() : systemProxy(u.https);
-        if (!proxy.empty()) curl_easy_setopt(c, CURLOPT_PROXY, proxy.c_str());
+        std::string bypass;
+        const std::string proxy = std::getenv("https_proxy") || std::getenv("HTTPS_PROXY") || std::getenv("http_proxy") || std::getenv("HTTP_PROXY") ? std::string() : systemProxy(u.https, bypass);
+        if (!proxy.empty()) {
+            curl_easy_setopt(c, CURLOPT_PROXY, proxy.c_str());
+            if (!bypass.empty()) curl_easy_setopt(c, CURLOPT_NOPROXY, bypass.c_str());
+        }
 #endif
         curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
         curl_easy_setopt(c, CURLOPT_TIMEOUT_MS, static_cast<long>(timeoutSec) * 1000);
@@ -405,8 +426,10 @@ struct LobbyClient::Http {
         curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &status);
         r.status = static_cast<int>(status);
         if (rc != CURLE_OK) {
-            r.error = ctx.tooLong ? "too_long" : token.load() != mine ? "aborted" : rc == CURLE_OPERATION_TIMEDOUT ? "timeout" : "network";
-            if (rc == CURLE_COULDNT_RESOLVE_HOST && r.error == "network" && token.load() == mine && reachableOverIpv6(url, mine)) r.error = "ipv4_only";   // a line with only IPv6: the old message
+            curl_off_t connected = 0;
+            curl_easy_getinfo(c, CURLINFO_CONNECT_TIME_T, &connected);
+            const bool beforeAnswer = r.status == 0 && connected == 0 && (rc == CURLE_COULDNT_RESOLVE_HOST || rc == CURLE_COULDNT_CONNECT || rc == CURLE_OPERATION_TIMEDOUT);
+            r.error = ctx.tooLong ? "too_long" : token.load() != mine ? "aborted" : lobbyFailureCode(rc, beforeAnswer && reachableOverIpv6(u, mine));
             if (r.error != "aborted") std::fprintf(stderr, "lobby: list not reached at %s, curl error %d\n", failedStep(rc), static_cast<int>(rc));
         }
         curl_slist_free_all(headers);
