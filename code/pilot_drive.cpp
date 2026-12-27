@@ -1720,7 +1720,9 @@ float wreckDrop(GameObject* o) {
 		moveLevelForType(static_cast<MoverPtr>(o)->getMoveType()) == 2 || !flyer(o)) return 0;
 	if ((!g.mech || g.view == View::Tactical) && !g.wreckSince.contains(o)) return 0;
 	const float now = mc2::render_view::clock().scenarioTime;
-	const float start = g.wreckSince.try_emplace(o, now).first->second;
+	const auto [it, inserted] = g.wreckSince.try_emplace(o, now);
+	if (inserted) return 0;
+	const auto& [vehicle, start] = *it;
 	const float height = (aimCentre(o).z - o->getPosition().z) / worldUnitsPerMeter;
 	return camera::wreckDrop(height, now - start) * worldUnitsPerMeter;
 }
