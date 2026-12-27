@@ -865,7 +865,8 @@ void MechLabScreen::update()
 		if (locationViewActive() && !mechList.pointInside(userInput->getMouseX(), userInput->getMouseY()) && userInput->isLeftClick())
 			for (int i = 0; i < 5; ++i) if (ml::actionRect(i).contains(static_cast<float>(userInput->getMouseX()), static_cast<float>(userInput->getMouseY()))) {
 				const int id = ml::actionId(i);
-				if (i >= 2 || getButton(id)->isEnabled()) handleMessage(0,id);
+				aButton* pButton = getButton(id);
+				if (i >= 2 || (pButton && pButton->isEnabled())) handleMessage(0,id);
 			}
 	}
 	if ( !MPlayer || !ChatWindow::instance()->pointInside(userInput->getMouseX(), userInput->getMouseY()) )
@@ -3080,7 +3081,8 @@ void MechLabScreen::drawLocationView(float tbSx, float tbSy, float tbOx, float t
 	static constexpr const char* labels[]{"ADD","REMOVE","STRIP ARMOR","MAX ARMOR","STRIP WEAPONS"};
 	for (int i=0; i<5; ++i) {
 		const auto r = ml::actionRect(i); fill(r,0xff000000); frame(r);
-		const bool enabled = i >= 2 || getButton(ml::actionId(i))->isEnabled();
+		aButton* pButton = getButton(ml::actionId(i));
+		const bool enabled = i >= 2 || (pButton && pButton->isEnabled());
 		text({r.x+3,r.y+2,r.w-6,r.h-4},labels[i],enabled ? 0xffc66600 : 0xff808890,11,2);
 	}
 	const auto allocation = pVariant->armorAllocation(MPlayer != nullptr);
