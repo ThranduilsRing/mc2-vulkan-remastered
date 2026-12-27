@@ -293,3 +293,32 @@ TEST_CASE("the mode list of the active display is counted and read on that displ
 	CHECK(onFirst.size() == 2);
 	CHECK(onFirst[0].w == 800);
 }
+
+TEST_CASE("the editor is held to 60 FPS unless the player's own limit is lower")
+{
+	CHECK(editorFrameCap(0) == 60);       // the game's default Off is not a lower limit
+	CHECK(editorFrameCap(120) == 60);
+	CHECK(editorFrameCap(240) == 60);
+	CHECK(editorFrameCap(60) == 60);
+	CHECK(editorFrameCap(30) == 30);      // a lower player limit still wins
+	CHECK(editorFrameCap(59) == 59);
+	CHECK(editorFrameCap(-1) == 60);
+}
+
+TEST_CASE("the editor frame period is rounded up so 60 FPS never runs faster than the cap")
+{
+	CHECK(editorFramePeriodNs(60) == 16666667);
+	CHECK(editorFramePeriodNs(60) * 60 >= 1000000000LL);
+	CHECK(editorFramePeriodNs(30) == 33333334);
+	CHECK(editorFramePeriodNs(0) == 0);
+}
+
+TEST_CASE("the ImGui upload buffer ring covers every frame in flight")
+{
+	CHECK(imguiUploadBufferSlots(0, 1) == 2);   // the backend needs at least two slots
+	CHECK(imguiUploadBufferSlots(1, 3) == 3);   // an offscreen surface has one placeholder image but three frames in flight
+	CHECK(imguiUploadBufferSlots(2, 3) == 3);   // a two-image chain must not wrap inside a three-frame window
+	CHECK(imguiUploadBufferSlots(3, 3) == 3);
+	CHECK(imguiUploadBufferSlots(4, 3) == 4);   // a wider chain keeps its own count
+	CHECK(imguiUploadBufferSlots(1, 0) == 2);
+}

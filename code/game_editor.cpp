@@ -3,6 +3,8 @@
 #include "game_editor.h"
 #include "game_editor_input.h"
 #include "Gates/gate_cold.h"
+#include "Gates/render_options.h"
+#include "../GameOS/gameos/present_surface_policy.h"
 #include "diagnostic_trace.h"
 #include "vk_scene_renderer.h"
 #include "gameplay_pick.h"
@@ -33,10 +35,12 @@
 #include <cmath>
 #include <algorithm>
 #include <bit>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <mdspan>
 #include <string_view>
+#include <thread>
 #include <tuple>
 
 extern float zoomMax;
@@ -1086,6 +1090,27 @@ void reloadScene(std::string_view name) {
     mission->start();
     turn = 2;
 }
+}
+
+void pace() {
+    static std::chrono::steady_clock::time_point last{};
+    if (!GuiRuntime::IsEditorMode()) {
+        last = {};
+        return;
+    }
+    const bool overrideSet = mc2::gate::isSet<"MC2_FPS_CAP">();
+    const int overrideCap = overrideSet
+        ? (mc2::gate::isNonEmpty<"MC2_FPS_CAP">() ? mc2::gate::get<"MC2_FPS_CAP">() : 0)
+        : -1;
+    const auto& options = mc2::options::current();
+    const int playerCap = mc2::options::effectiveFrameCap(options.frameRateLimit, 0, overrideSet, overrideCap, true);
+    const int cap = mc2::present::editorFrameCap(playerCap);
+    const auto now = std::chrono::steady_clock::now();
+    if (last != std::chrono::steady_clock::time_point{}) {
+        const auto due = last + std::chrono::nanoseconds(mc2::present::editorFramePeriodNs(cap));
+        if (now < due) std::this_thread::sleep_until(due);
+    }
+    last = std::chrono::steady_clock::now();
 }
 
 void enter(bool menu) {

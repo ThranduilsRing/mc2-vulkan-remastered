@@ -100,7 +100,7 @@ bool ensureImguiVulkan(EnginePresentVk::Impl& s) {
     info.Queue = s.gfxQ;
     info.RenderPass = s.imguiRenderPass.get();
     info.MinImageCount = 2;
-    info.ImageCount = s.scImages.size() >= 2 ? static_cast<uint32_t>(s.scImages.size()) : 2;
+    info.ImageCount = mc2::present::imguiUploadBufferSlots(static_cast<uint32_t>(s.scImages.size()), s.slotCount);
     info.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
     info.DescriptorPoolSize = 16 + 2 * kImguiTexCap;   // font + live texture sets + retired sets awaiting their frame
     if (!ImGui_ImplVulkan_Init(&info)) {

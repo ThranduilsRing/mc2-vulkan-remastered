@@ -39,6 +39,7 @@
 #include "startup_preload.h"
 #endif
 
+namespace game_editor { void pace(); }
 static std::chrono::steady_clock::time_point s_optionsRefusedAt{};	// the last refused Ctrl+O of a match
 
 #ifdef MC2_IMGUI
@@ -445,6 +446,7 @@ static void returnToMenuAfterStop(mc2::net::StopNotice notice)
 //
 void __stdcall DoGameLogic()
 {
+	game_editor::pace();
 	ZoneScopedN("GameLogic");
 	{
 	

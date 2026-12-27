@@ -119,4 +119,24 @@ std::vector<ListedMode> listDisplayModes(Src& src, int display) {
 	return modes;
 }
 
+// ImGui's backend uploads each frame's vertices and indices into one reusable buffer ring and advances a slot on every draw. The ring must
+// cover the engine's whole in-flight window: the frame ring only waits framesInFlight frames back before overwriting a slot, so a ring
+// sized by the surface image count alone (one placeholder image offscreen, or a two-image chain) can be reused too early.
+constexpr uint32_t imguiUploadBufferSlots(uint32_t swapchainImages, uint32_t framesInFlight) {
+    const uint32_t images = swapchainImages < 2u ? 2u : swapchainImages;   // the backend requires at least two slots
+    return framesInFlight > images ? framesInFlight : images;
+}
+
+// Mission editor frame pacing: the editor redraws the whole map every frame, so it is held to 60 FPS while open. A lower limit the player
+// already chose for the game (MC2_FPS_CAP, or a slow display's rate) still wins; 0 (Off) is not a lower limit. The game's own setting is
+// neither edited nor written to the player's options.
+constexpr int kEditorFrameCap = 60;
+constexpr int editorFrameCap(int playerCap) {
+    return playerCap > 0 && playerCap < kEditorFrameCap ? playerCap : kEditorFrameCap;
+}
+// Whole nanoseconds per editor frame, rounded up so a 60 FPS cap never sleeps to a period shorter than 1/60 s.
+constexpr int64_t editorFramePeriodNs(int cap) {
+    return cap > 0 ? (int64_t{1000000000} + cap - 1) / cap : 0;
+}
+
 } // namespace mc2::present
