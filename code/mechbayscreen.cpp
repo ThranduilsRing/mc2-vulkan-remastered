@@ -80,8 +80,8 @@ void MechBayScreen::init(FitIniFile* file)
 	(void)S_strlwr( path );
 	if ( NO_ERR != iconFile.open( path ) )
 	{
-		gosASSERT( "couldn't open the MCL_GN_DevploymentTeams file" );
-		return;
+		// A half set-up bay (no icons, meters or camera) cannot be made safe: name the stock file instead.
+		STOP(( "couldn't open the stock file %s", path ));
 	}
 	// MechBayStatic48..59 ("dep team combo item N") are the page's twelve deployment slots: the cards sit in them.
 	std::array<std::array<long,4>,12> slots{};
@@ -149,8 +149,12 @@ void MechBayScreen::init(FitIniFile* file)
 	const aButton* back = getButton( MB_MSG_PREV );
 	if ( classicStyle )
 	{
-		difficultyText.moveTo( back->globalX() + static_cast<long>(back->width()) + 14, back->globalY() + 12 );
-		difficultyText.resize( 440, 18 );
+		// A short classic layout has no BACK button: the line stays where the file placed it.
+		if ( back )
+		{
+			difficultyText.moveTo( back->globalX() + static_cast<long>(back->width()) + 14, back->globalY() + 12 );
+			difficultyText.resize( 440, 18 );
+		}
 	}
 	else
 	{
