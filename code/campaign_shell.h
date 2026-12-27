@@ -380,6 +380,22 @@ LossChoice lossChoice( const LogisticsScreen* page );
 bool settles( const LogisticsScreen* page );   // settlement or retry is handled by this page alone
 LogisticsVariant* salvageVariant( BattleMech* m );   // shared by the MC1 field list and automatic settlement
 void grantStart();                             // units, pilots and money of data/ui/shell/start.fit, block [<first mission>]
+
+inline void debriefButton( Page& page, long x, const std::string& label, const std::string& action, const std::string& show = {} )
+{
+	Item button;
+	button.kind = Kind::Rect;
+	button.x = x; button.y = 552; button.w = 135; button.h = 23;
+	button.show = show;
+	button.color = 0xff18302c;
+	page.items.push_back( button );
+	button.kind = Kind::Button;
+	button.color = 0xffffffff;
+	button.text = label; button.action = action;
+	button.size = 14; button.align = 2; button.shadow = true;
+	page.items.push_back( button );
+}
+
 // A debrief can pass the exit check with only the small close icon. Reuse its
 // whole action so the clock and contract selection advance exactly as on Escape.
 inline void debriefContinue( Page& page )
@@ -395,17 +411,7 @@ inline void debriefContinue( Page& page )
 		     it.w > 0 && it.h > 0 && it.x >= 0 && it.y >= 0 && it.x <= page.width - it.w && it.y <= page.height - it.h ) return;
 		if ( action.empty() && it.art == "close.png" && it.show.empty() ) action = it.action;
 	}
-	if ( action.empty() ) return;
-	Item button;
-	button.kind = Kind::Rect;
-	button.x = 646; button.y = 552; button.w = 135; button.h = 23;
-	button.color = 0xff18302c;
-	page.items.push_back( button );
-	button.kind = Kind::Button;
-	button.color = 0xffffffff;
-	button.text = "Continue"; button.action = action;
-	button.size = 14; button.align = 2; button.shadow = true;
-	page.items.push_back( button );
+	if ( !action.empty() ) debriefButton( page, 646, "Continue", action );
 }
 
 // Older MW4 imports put the victory transaction on every exit, including Escape.
@@ -420,6 +426,10 @@ inline void debriefRetry( Page& page )
 			it.action = page.escape;
 			if ( it.kind == Kind::Button ) it.text = "Retry";
 		}
+	// Retry bypasses the usual loss dialog. Keep its unpaid advance available
+	// on the 0.2.0 debrief without running the victory actions on either exit.
+	if ( page.width == 800 && page.height == 600 && page.background == "debrief.png" )
+		debriefButton( page, 501, "Go On (no pay)", "skip;next", "{canskip}" );
 }
 
 // A page must have a button that leaves it: `next` on the result page, `launch`, `mainmenu` or `go:` on the others.

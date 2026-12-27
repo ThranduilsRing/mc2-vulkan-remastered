@@ -67,13 +67,22 @@ TEST_CASE( "MW4 defeat keeps the week and contract across button, close and Esca
 	page.escape = "add:keep.week=1;set:keep.taken=;next";
 	auto& close = page.items.emplace_back();
 	close.kind = Kind::Image; close.art = "close.png"; close.action = page.escape;
+	Item button{ Kind::Button };
+	button.text = "Continue"; button.action = page.escape;
+	button.x = 646; button.y = 552; button.w = 135; button.h = 23;
+	page.items.push_back( button );
 	debriefContinue( page );
 	debriefRetry( page );
 	CHECK( page.start.empty() );
 	CHECK( page.escape == "retry;next" );
 	CHECK( page.items.front().action == page.escape );
-	CHECK( page.items.back().action == page.escape );
-	CHECK( page.items.back().text == "Retry" );
+	CHECK( page.items[1].action == page.escape );
+	CHECK( page.items[1].text == "Retry" );
+	CHECK( page.items.back().action == "skip;next" );
+	CHECK( page.items.back().show == "{canskip}" );
+	CHECK_FALSE( shown( page.items.back().show, []( auto ) { return std::string{}; } ) );
+	CHECK( shown( page.items.back().show, []( auto ) { return std::string( "1" ); } ) );
+	CHECK( page.items.back().x + page.items.back().w <= page.items[1].x );
 	CHECK( hasWayOut( page, true ) );
 }
 
