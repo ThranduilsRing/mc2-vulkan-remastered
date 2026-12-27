@@ -303,9 +303,10 @@ void reportPipereg(std::string_view when) {
     if (!mc2_diag::tagRequested("VK_PIPEREG")) return;   // quiet by default: MC2_DIAG_TAGS=VK_PIPEREG prints the per-island rows
     const std::string whenStr(when);
     for(const auto& i:mc2vk::warm::islandStats())
-        mc2::fmt::print_err("[VK_PIPEREG v1] when={} island={} enumerated={:d} accepted={:d} dropped={:d} duplicate={:d} uncapturable={:d} prewarmed={:d} failed={:d} claimed_by_main={:d} waited_on_worker={:d} runtime_matched={:d}\n",
+        mc2::fmt::print_err("[VK_PIPEREG v1] when={} island={} enumerated={:d} accepted={:d} dropped={:d} duplicate={:d} uncapturable={:d} prewarmed={:d} failed={:d} claimed_by_main={:d} waited_on_worker={:d} runtime_matched={:d} adopted={:d} worker_ms={:.1f} wait_ms={:.1f}\n",
             mc2::fmt::safe(whenStr.c_str()),mc2::fmt::safe(i.name.c_str()),mc2::fmt::as_u32(i.enumerated),mc2::fmt::as_u32(i.accepted),mc2::fmt::as_u32(i.dropped),mc2::fmt::as_u32(i.duplicate),mc2::fmt::as_u32(i.uncapturable),
-            mc2::fmt::as_u32(i.completed),mc2::fmt::as_u32(i.failed),mc2::fmt::as_u32(i.claimedByMain),mc2::fmt::as_u32(i.waited),mc2::fmt::as_u32(i.runtimeMatched));
+            mc2::fmt::as_u32(i.completed),mc2::fmt::as_u32(i.failed),mc2::fmt::as_u32(i.claimedByMain),mc2::fmt::as_u32(i.waited),mc2::fmt::as_u32(i.runtimeMatched),
+            mc2::fmt::as_u32(i.adopted),i.workerMs,i.waitMs);
 }
 
 void init(VkDevice device, VkPhysicalDevice physical, uint32_t extKey) {
@@ -881,15 +882,15 @@ struct CreationFeedback {
         chain[i]={VK_STRUCTURE_TYPE_PIPELINE_CREATION_FEEDBACK_CREATE_INFO,ci.pNext,&pipeline[i],count,stages[i].data()};
         ci.pNext=&chain[i];
     }
-    void report(std::string_view kind,uint32_t n,uint64_t frame,uint64_t baseToken) const {
+    void report(std::string_view kind,uint32_t n,uint64_t frame,uint64_t baseToken,bool adopted) const {
         const std::string loading(::graphics::loading_phase());
         const char* phase=loading.empty()?::graphics::current_main_phase():loading.c_str();
         for(uint32_t i=0;i<n;++i) {
             const bool valid=(pipeline[i].flags&VK_PIPELINE_CREATION_FEEDBACK_VALID_BIT)!=0, hit=(pipeline[i].flags&VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT)!=0;
             std::string perStage; for(const auto& f:stages[i]) { char t[24]; std::snprintf(t,sizeof t,"%s%.2f",perStage.empty()?"":",",f.duration/1e6); perStage+=t; }
             // CreationFeedback is only constructed by the MC2_DIAG_VERBOSE paths below.
-            std::fprintf(stderr,"[VK_PIPE_FB v1] seq=%llu kind=%.*s name=%s ms=%.3f hit=%d valid=%d stages_ms=%s phase=%s frame=%llu\n",static_cast<unsigned long long>(baseToken+1+i),static_cast<int>(kind.size()),kind.data(),names[i].c_str(),pipeline[i].duration/1e6,hit?1:0,valid?1:0,
-                perStage.c_str(),phase,static_cast<unsigned long long>(frame));
+            std::fprintf(stderr,"[VK_PIPE_FB v1] seq=%llu kind=%.*s name=%s ms=%.3f hit=%d valid=%d stages_ms=%s phase=%s frame=%llu adopted=%d\n",static_cast<unsigned long long>(baseToken+1+i),static_cast<int>(kind.size()),kind.data(),names[i].c_str(),pipeline[i].duration/1e6,hit?1:0,valid?1:0,
+                perStage.c_str(),phase,static_cast<unsigned long long>(frame),adopted?1:0);
         }
     }
 };
@@ -941,16 +942,18 @@ static VkResult graphicsImpl(VkDevice dev,uint32_t n,const VkGraphicsPipelineCre
     info=updated.data();
     // The driver compile (the slow part) runs outside the infra mutex so binds and lookups on other threads never wait behind it; the pipeline cache is internally synchronized.
     VkResult result=VK_SUCCESS;
+    bool adopted=optional;
     if(!optional) {
         const VkPipelineCache cache=s.cache; ++s.compiling;
         const uint32_t shadersDone=static_cast<uint32_t>(s.creations+n);
         lock.unlock();
         mc2::load::StatusScope shaderStatus(mc2::load::Step::Shaders,shadersDone,shaderTotal(shadersDone));
-        if(!takeWarm(dev,warmEntries,allocator,out))
+        adopted=takeWarm(dev,warmEntries,allocator,out);
+        if(!adopted)
             ::graphics::loading_work([&] { result=vkCreateGraphicsPipelines(dev,cache,n,info,allocator,out); });
         lock.lock(); if(--s.compiling==0) s.compileIdle.notify_all();
     }
-    if(feedback) { feedback->report("graphics",n,frame,nextPipelineToken); for(uint32_t i=0;i<n;++i) updated[i].pNext=callerNext[i]; }   // the recipe below captures the caller's chain, not the feedback struct
+    if(feedback) { feedback->report("graphics",n,frame,nextPipelineToken,adopted); for(uint32_t i=0;i<n;++i) updated[i].pNext=callerNext[i]; }   // the recipe below captures the caller's chain, not the feedback struct
     if(result!=VK_SUCCESS) { for(uint32_t i=0;i<n;++i) if(out[i]) { vkDestroyPipeline(dev,out[i],allocator); out[i]=VK_NULL_HANDLE; } }
     const double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begin).count(); s.creationMs+=ms; s.creations+=n; s.dirty=true; mc2_hitch2::stats().pipelineCreates.fetch_add(n,std::memory_order_relaxed);
     for(uint32_t i=0;i<n;++i) if(out[i]) { auto r=std::make_unique<Recipe>(); r->original=out[i]; if(feedback) r->diagName=feedback->names[i]; r->capture(info[i]); r->keepCallerModules({caller[i].pStages,caller[i].stageCount});
@@ -982,10 +985,11 @@ VkResult compute(VkDevice dev,VkPipelineCache,uint32_t n,const VkComputePipeline
     lock.unlock();   // compile outside the infra mutex, as in graphics()
     mc2::load::StatusScope shaderStatus(mc2::load::Step::Shaders,shadersDone,shaderTotal(shadersDone));
     VkResult result=VK_SUCCESS;
-    if(!takeWarm(dev,warmEntries,allocator,out))
+    const bool adopted=takeWarm(dev,warmEntries,allocator,out);
+    if(!adopted)
         ::graphics::loading_work([&] { result=vkCreateComputePipelines(dev,cache,n,info,allocator,out); });
     lock.lock(); if(--s.compiling==0) s.compileIdle.notify_all();
-    if(feedback) { feedback->report("compute",n,frame,nextPipelineToken); for(uint32_t i=0;i<n;++i) updated[i].pNext=callerNext[i]; }
+    if(feedback) { feedback->report("compute",n,frame,nextPipelineToken,adopted); for(uint32_t i=0;i<n;++i) updated[i].pNext=callerNext[i]; }
     if(result!=VK_SUCCESS) { for(uint32_t i=0;i<n;++i) if(out[i]) { vkDestroyPipeline(dev,out[i],allocator); out[i]=VK_NULL_HANDLE; } }
     const double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begin).count(); s.creationMs+=ms; s.creations+=n; s.dirty=true; mc2_hitch2::stats().pipelineCreates.fetch_add(n,std::memory_order_relaxed);
     for(uint32_t i=0;i<n;++i) if(out[i]) { auto r=std::make_unique<Recipe>(); r->original=out[i]; if(feedback) r->diagName=feedback->names[i]; r->isCompute=true; r->c=info[i]; r->stage(info[i].stage); r->keepCallerModules({&caller[i].stage,1});

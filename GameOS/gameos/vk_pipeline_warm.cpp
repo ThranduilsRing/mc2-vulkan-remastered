@@ -586,7 +586,12 @@ void workerMain(bool serveRequests) {
         const bool ok = pipe != VK_NULL_HANDLE;
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         {   std::lock_guard l(p.m); job->slot.finish(pipe); ++(ok ? p.st.compiled : p.st.failed); p.st.workerMs += ms;
-            if (job->island >= 0) ++(ok ? p.islands[job->island].completed : p.islands[job->island].failed); }
+            if (job->island >= 0) {
+                auto& island = p.islands[job->island];
+                ++(ok ? island.completed : island.failed);
+                island.workerMs += ms;
+            }
+        }
         p.cv.notify_all();
     }
 }
@@ -635,6 +640,7 @@ static VkPipeline takeMatching(Pool& p, Job& j, Entry& entry) {
     // specialization data. The hash is only an index. recording() checked SPIR-V.
     if (p.stopping || !j.slot.handle || entry.flags || j.e->bytes() != entry.bytes()) return VK_NULL_HANDLE;
     ++p.st.adopted;
+    if (j.island >= 0) ++p.islands[j.island].adopted;
     return j.slot.take();
 }
 
@@ -677,8 +683,9 @@ VkPipeline claim(VkDevice dev, Entry& entry, bool canTake) {
             if (p.cv.wait_for(l, std::chrono::milliseconds(25), [&] { return !j.slot.running(); })) break;
             l.unlock(); pump(); l.lock();   // the pump may redraw the loading screen, which can create pipelines and claim again
         }
-        ++p.st.waitedOnWorker; p.st.waitMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-        if (j.island >= 0) ++p.islands[j.island].waited;
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        ++p.st.waitedOnWorker; p.st.waitMs += ms;
+        if (j.island >= 0) { ++p.islands[j.island].waited; p.islands[j.island].waitMs += ms; }
     }
     return canTake ? takeMatching(p, j, entry) : VK_NULL_HANDLE;
 }

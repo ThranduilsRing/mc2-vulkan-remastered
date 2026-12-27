@@ -59,7 +59,12 @@ void setDeviceCaps(VkPhysicalDevice physical, const DeviceCaps& caps);   // once
 struct RegistryRecipe { std::string island, variant; EntryPtr entry; bool onDemand = false; };
 // Per-island accounting of registry recipes: enumerated is not prewarmed (completed is). claimedByMain = the game needed it before a worker took it (a synchronous
 // compile on the main thread); waited = a worker was mid-compile on it; runtimeMatched = the runtime created a pipeline with the identical content key.
-struct IslandStats { std::string name; uint32_t enumerated = 0, accepted = 0, dropped = 0, duplicate = 0, uncapturable = 0, completed = 0, failed = 0, claimedByMain = 0, waited = 0, runtimeMatched = 0; };
+struct IslandStats {
+    std::string name;
+    uint32_t enumerated = 0, accepted = 0, dropped = 0, duplicate = 0, uncapturable = 0;
+    uint32_t completed = 0, failed = 0, claimedByMain = 0, waited = 0, runtimeMatched = 0, adopted = 0;
+    double workerMs = 0, waitMs = 0;
+};
 std::vector<IslandStats> islandStats();
 void start(VkDevice device, VkPipelineCache cache, const std::filesystem::path& manifest, const std::filesystem::path& seed, uint64_t buildId, bool enabled,
            const std::unordered_set<uint64_t>& currentShaders = {}, std::vector<RegistryRecipe> registry = {}, bool awaitScene = false);
