@@ -62,13 +62,15 @@ inline const char* aimAssistTag(int mode) { return clampAimAssist(mode) == kAimA
 // Report the destination actually tested. A short-range secondary must
 // never mark a volley that can reach as impossible, even during recycle.
 struct Volley {
-	bool reachable = false, sightRange = false, lockRange = false;
+	bool reachable = false, sightRange = false, lockRange = false, masked = false;
 	void check(bool inRange, bool usesLock) {
 		if (inRange) reachable = true;
 		else (usesLock ? lockRange : sightRange) = true;
 	}
 	const char* warning(bool offSight) const {
-		if (reachable || (!sightRange && !lockRange)) return nullptr;
+		if (reachable) return nullptr;
+		if (masked) return "MUZZLE BLOCKED";
+		if (!sightRange && !lockRange) return nullptr;
 		if (sightRange && lockRange) return "OUT OF RANGE";
 		if (lockRange) return "LOCK OUT OF RANGE";
 		return offSight ? "LOCK OFF SIGHT" : "SIGHT OUT OF RANGE";

@@ -332,6 +332,17 @@ float surfaceHit(Vec3 eye, Vec3 dir, float reach, float grid, float water, Heigh
 	return -1;
 }
 
+// Leave both ends open. A missing hardpoint can resolve to the root on
+// the ground, and the terrain hit rounds to the buried side.
+template<class Trace>
+bool surfaceBlocks(Vec3 from, Vec3 to, Trace trace) {
+	const Vec3 delta = sub(to, from);
+	const float distance = len(delta);
+	if (distance <= 0.04f) return false;
+	const auto dir = mul(delta, 1.f / distance);
+	return trace(add(from, mul(dir, 0.02f)), dir, distance - 0.04f) >= 0;
+}
+
 // Only draw-time occlusion. Keep a hostile target in front of the pilot visible even
 // when it fills the sight. A friendly crossing the sight can be just beyond the slot.
 inline bool obscuresPilot(Vec3 eye, Vec3 slot, Vec3 forward, const Blocker& body, bool friendly) {

@@ -19,6 +19,8 @@ TEST_CASE("pilot volley distinguishes manual sight range from a key or missile l
 	Volley guided;
 	guided.check(false, true);
 	CHECK(std::string(guided.warning(true)) == "LOCK OUT OF RANGE");
+	guided.masked = true;
+	CHECK(std::string(guided.warning(true)) == "MUZZLE BLOCKED");
 	guided.check(true, false);
 	CHECK_FALSE(guided.warning(true));
 }
