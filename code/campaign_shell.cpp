@@ -1029,15 +1029,36 @@ private:
 				{
 					float x = ( o->MarkerX() / mapW + 1 ) / 2, y = ( 1 - o->MarkerY() / mapH ) / 2;
 					if ( turned ) TacMap::turn45( x, y );
-					markers_.push_back( { x, y, objectives_.size() } );
+					if ( result && mw4 ) r.value["marker"] = debriefMarker( markers_, x, y );
+					else markers_.push_back( { x, y, objectives_.size() } );
 				}
 			}
 		};
 		markers_.clear();
+		// On the debrief the current contract has already advanced. Read only the
+		// completed map's geometry from disk, keeping the live mission's verdicts.
+		FitIniFile fit;
+		float w = 0, h = 0;
+		long turned = 0;
+		if ( name_ != "result" || mw4 )
+		{
+			const std::string mission = value( "mission", nullptr );
+			FullPathFileName path;
+			path.init( missionPath, mission.c_str(), ".fit" );
+			if ( mission.empty() || NO_ERR != fit.open( path ) )
+			{
+				if ( name_ != "result" ) return;
+			}
+			else
+			{
+				if ( NO_ERR == fit.seekBlock( "Terrain" ) ) { fit.readIdFloat( "TerrainMinX", w ); fit.readIdFloat( "TerrainMinY", h ); }
+				if ( NO_ERR == fit.seekBlock( "TacMap" ) ) fit.readIdLong( "Rotate45", turned );
+			}
+		}
 		if ( name_ == "result" )
 		{
 			for ( const char* key : { "enemy", "enemymechs", "enemypilots", "own", "ownmechs" } ) lost_units_[key] = losses( key );
-			if ( Team::home ) add( Team::home->objectives, 0, 0, true, false );
+			if ( Team::home ) add( Team::home->objectives, std::fabs( w ), std::fabs( h ), true, turned == 1 );
 			if ( mw4 )
 				reward_ = won_ ? LogisticsData::instance->objectivePayment : 0;
 			std::ranges::stable_sort( objectives_, {}, []( const Row& r ) { return r.value.at( "primary" ).empty(); } );
@@ -1049,15 +1070,6 @@ private:
 			}
 			return;
 		}
-		const std::string mission = LogisticsData::instance->getCurrentMission();
-		FullPathFileName path;
-		path.init( missionPath, mission.c_str(), ".fit" );
-		FitIniFile fit;
-		if ( mission.empty() || NO_ERR != fit.open( path ) ) return;
-		float w = 0, h = 0;
-		if ( NO_ERR == fit.seekBlock( "Terrain" ) ) { fit.readIdFloat( "TerrainMinX", w ); fit.readIdFloat( "TerrainMinY", h ); }
-		long turned = 0;
-		if ( NO_ERR == fit.seekBlock( "TacMap" ) ) fit.readIdLong( "Rotate45", turned );
 		if ( NO_ERR != fit.seekBlock( "Team0Objectives" ) ) return;
 		CObjectives all( 0 );
 		all.Read( &fit );
@@ -1768,7 +1780,6 @@ private:
 		}
 	}
 
-	struct Marker { float x, y; std::size_t number; };
 	std::string name_;
 	Page page_, home_;                      // home_: the page this screen opens with
 	bool overlay_ = false;

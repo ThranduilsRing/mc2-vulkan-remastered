@@ -113,6 +113,19 @@ struct Page
 
 struct Rect { float x = 0, y = 0, w = 0, h = 0; bool has( float px, float py ) const { return px >= x && py >= y && px < x + w && py < y + h; } };
 
+struct Marker { float x, y; std::size_t number; };
+
+// Hallor04 assigns two objectives to one nav. Give both rows the same pin
+// before sorting them, so one number cannot paint over another.
+inline std::string debriefMarker( std::vector<Marker>& pins, float x, float y )
+{
+	if ( !( x >= 0 && x <= 1 && y >= 0 && y <= 1 ) ) return {};
+	for ( const auto& pin : pins )
+		if ( pin.x == x && pin.y == y ) return std::to_string( pin.number ) + ". ";
+	pins.push_back( { x, y, pins.size() + 1 } );
+	return std::to_string( pins.back().number ) + ". ";
+}
+
 // Scroll of a thumb pulled to the mouse: `seen` lines in sight and `last` the furthest top line, as thumb() has them
 inline long thumbScroll( float mouseY, float grab, const Rect& track, long seen, long last )
 {

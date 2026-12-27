@@ -16,6 +16,16 @@ struct FakeFile
 };
 }
 
+TEST_CASE( "MW4 debrief numbers places, including a shared nav, and ignores off-map points" )
+{
+	std::vector<mc2::shell::Marker> pins;
+	CHECK( debriefMarker( pins, .3f, .4f ) == "1. " );
+	CHECK( debriefMarker( pins, 1.1f, .2f ).empty() );
+	CHECK( debriefMarker( pins, .7f, .4f ) == "2. " );
+	CHECK( debriefMarker( pins, .3f, .4f ) == "1. " );
+	CHECK( pins.size() == 2 );
+}
+
 TEST_CASE( "MW4 debrief with only a close icon gets one visible exit with the same bookkeeping" )
 {
 	using namespace mc2::shell;
