@@ -119,7 +119,10 @@ std::optional<std::vector<uint8_t>> legacyBytesFromKtx2(const std::vector<uint8_
     if (im.isCompressed && !RenderCore::ktxDecodeBlocksToRgba8(im, 0, decoded)) return std::nullopt;
     const auto px = im.isCompressed ? std::span<const uint8_t>(decoded) : std::span<const uint8_t>(im.pixels);   // mip 0, RGBA
     const auto w = static_cast<uint32_t>(im.width), h = static_cast<uint32_t>(im.height);
-    if (marker->kind == "tga") return encodeTga(px, w, h, marker->n, static_cast<uint8_t>(marker->desc));
+    if (marker->kind == "tga") {
+        if (marker->n != 8 && marker->n != 24 && marker->n != 32) return std::nullopt;   // the marker comes from a modded pack
+        return encodeTga(px, w, h, marker->n, static_cast<uint8_t>(marker->desc));
+    }
     if (marker->n > 4 || px.size() < static_cast<size_t>(w) * h * 4) return std::nullopt;   // both come from the file
     if (marker->kind == "png" || marker->kind == "jpg") return encodePng(px, w, h, marker->n);
     return std::nullopt;
