@@ -127,10 +127,21 @@ MLRShape::MLRShape(
 			{
 
 
-				RegisteredClass::ClassID class_id;
+				RegisteredClass::ClassID class_id = 0;
 				*stream >> class_id;
+				if (static_cast<unsigned>(class_id) >= Stuff::ClassIDCount ||
+					class_id < MLRPrimitiveBaseClassID || class_id > MLRLookUpLightClassID)
+				{
+					numPrimitives = i;
+					break;
+				}
 				MLRPrimitiveBase::ClassData* class_data =
 					Cast_Pointer(MLRPrimitiveBase::ClassData*, FindClassData(class_id));
+				if (!class_data || !class_data->primitiveFactory)
+				{
+					numPrimitives = i;
+					break;
+				}
 				Check_Object(class_data);
 				pt = (*class_data->primitiveFactory)(stream, version);
 				Register_Object(pt);
