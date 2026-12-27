@@ -638,7 +638,7 @@ static bool stageLoadPackets(MissionLoadFrame& f, const mc2::IntermediateHooks& 
 	f.scriptPacket = savedScriptPacket(f.loadFile);
 	f.logisticsPacket = f.saveV2 ? std::optional<long>(static_cast<long>(f.sectionsPacket) - 3) : mc2::savedLogisticsPacket(f.loadFile);
 	(*std::format_to_n(f.tmpString, sizeof(f.tmpString) - 1, "load{:d}", mc2::fmt::as_i32(mc2::time::ticks32())).out = '\0');
-	f.scriptScratch.init(savePath, f.tmpString, ".abl");
+	f.scriptScratch.init(savePath, f.tmpString, ".abl", true);
 	auto staged = f.scriptPacket && f.logisticsPacket
 		? mc2::stageLoadPackets(f.loadFile, {2, *f.scriptPacket, *f.logisticsPacket}, static_cast<const char*>(f.scriptScratch),
 			mc2::save::maxFileBytes, hooks)

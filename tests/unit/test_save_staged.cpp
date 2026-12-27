@@ -348,13 +348,18 @@ TEST_CASE("mission load staged/the logistics packet: v1 two before END past a le
 TEST_CASE("mission load staged/a good save stages every packet before teardown and writes the script whole") {
     for (const bool v2 : {false, true}) {
         Fixture fx;
-        const std::string scratch = (fx.dir / "load.abl").string();
+        fs::create_directory(fx.dir / "SaveDir");
+        const std::string scratch = (fx.dir / "SaveDir" / "load.abl").string();
         auto save = savedGame(v2);
         const auto staged = mc2::stageLoadPackets(save, {2, kScriptPacket, logisticsOf(save, v2)}, scratch, 1u << 20);
         REQUIRE(staged.has_value());
         CHECK(std::string(staged->mission.begin(), staged->mission.end()) == "[MissionSettings]");
         CHECK(std::string(staged->logistics.begin(), staged->logistics.end()) == "[General]");
         CHECK(slurp(scratch) == kScript);
+        auto script = mc2::openScriptScratch(scratch.c_str());
+        REQUIRE(script);
+        CHECK(std::string_view(script->getFilename()).ends_with("SaveDir/load.abl"));
+        script.reset();
         const auto r = runLoad(save, v2, scratch);
         CHECK_FALSE(r.refused);
         CHECK_FALSE(r.running);
