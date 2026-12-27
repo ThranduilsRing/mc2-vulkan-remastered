@@ -30,12 +30,14 @@ struct LobbyHostRequest {
     bool isPrivate = false;
     int port = 0;                         // public UDP port from STUN
     std::vector<std::string> local;       // "ip:port" on the PC's own networks; only private ones are sent, four at most
+    std::string udp;                      // "ip:port" the STUN server saw: a VPN can send web calls and game packets out by different addresses
 };
 struct LobbyJoinRequest {
     std::uint32_t proto = 0;
     std::string build, id, code;          // id or code; a code may use small letters, blanks and hyphen
     int port = 0;
     std::vector<std::string> local;       // as in LobbyHostRequest
+    std::string udp;
 };
 
 struct LobbyEvent {

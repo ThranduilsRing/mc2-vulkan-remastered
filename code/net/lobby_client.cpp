@@ -163,6 +163,10 @@ json homeList(const std::vector<std::string>& local) {
         if (out.size() < 4 && privateAddress(address)) out.push_back(address);
     return out;
 }
+// The service hands this address on instead of the one the web call came from; an older service ignores it.
+void addUdp(json& o, const std::string& endpoint) {
+    if (validAddress(endpoint)) o["udp"] = endpoint.substr(0, endpoint.find(':'));
+}
 bool guestName(const json& o, std::string& out) {
     const auto it = o.find("guest");
     if (it == o.end()) return false;
@@ -722,12 +726,14 @@ void LobbyClient::execute(const Job& job, std::uint64_t token) {
         // The service hands the home addresses on only when both players have the same public address.
         o = {{"v", 1}, {"proto", h.proto}, {"build", h.build}, {"name", textOf(h.name, 24)}, {"mission", textOf(h.mission, 64)}, {"title", textOf(h.title, 48)},
              {"mods", h.mods.empty() ? std::string(16, '0') : h.mods}, {"private", h.isPrivate}, {"port", h.port}, {"local", homeList(h.local)}};
+        addUdp(o, h.udp);
         path = "/v1/games";
         break;
     }
     case Job::Kind::Join: {
         const auto& j = job.join;
         o = {{"v", 1}, {"proto", j.proto}, {"build", j.build}, {"port", j.port}, {"local", homeList(j.local)}};
+        addUdp(o, j.udp);
         if (!j.code.empty()) o["code"] = j.code; else o["id"] = j.id;
         path = "/v1/join";
         break;
