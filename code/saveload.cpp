@@ -6,6 +6,7 @@
 #include "Platform/FileSystem.hpp"
 #include "Platform/NativeFile.hpp"
 #include "save_intermediate.h"
+#include "save_prizes.h"
 #include "../GameOS/gameos/crash_content.h"
 #include "../GameOS/gameos/gos_render.h"
 #include "save_exactness.h"
@@ -266,6 +267,7 @@ void Mission::save (mc2::czstring saveFileName)
 	tempFile.writeIdLong("SkyNumber"							, theSkyNumber);
 	
 	Team::home->objectives.Save( &tempFile );
+	mc2::save::writePrizes(tempFile, *ObjectManager);
 
 	loadProgress = 50.0f;
 

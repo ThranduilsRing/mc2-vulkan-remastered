@@ -977,7 +977,7 @@ public:
 		bool				pathLocks;						//For movers which can be stepped on.  They do NOT lock!
 		bool				isOnGui;						//For movers which start out on player team but not on gui.  Like raven in 0103
 		TeamPtr			prizeLossTeam = nullptr; // team of a prize wreck before the script hands it over
-		bool				prizeWreck = false;				//MW4: a wreck its script gave the player; comes home whole, stays a wreck in the mission. Not saved: exford01/exford03/talon01 set it again every tick at the end; hallor04 marks once (case 3), so a save in the end countdown there loses the prize
+		bool				prizeWreck = false; // A scripted prize stays wrecked until the debrief. PrizeWrecks keeps one-shot transfers across quickload.
 
 		int32_t				conStat;
 		mc2::ContactVisibility contactView{}; // shared by this frame's draw, hover and minimap

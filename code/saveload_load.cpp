@@ -6,6 +6,7 @@
 #include "pilot_drive.h"
 #include "save_archive.h"
 #include "save_intermediate.h"
+#include "save_prizes.h"
 #include "save_sections.h"
 #include "unit_stance.h"
 #include "script_reveal.h"
@@ -532,6 +533,7 @@ void Mission::loadTeamsAndObjects(MissionLoadFrame& f) {
 
 	ObjectManager->registerStaticPropsForMissionLoad();
 	ObjectManager->buildMoverLists();
+	mc2::save::restorePrizes(f.missionFile, *ObjectManager, Team::teams);
 }
 
 // Read the objectives and the commanders and close gamesys.fit.

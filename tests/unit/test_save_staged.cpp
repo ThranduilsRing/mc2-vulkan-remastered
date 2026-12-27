@@ -2,6 +2,7 @@
 #include "doctest.h"
 #include "../../code/save_staged.h"
 #include "../../code/save_intermediate.h"
+#include "../../code/save_prizes.h"
 #include "../../Platform/FileSystem.hpp"
 #include "../../Platform/NativeFile.hpp"
 #include <algorithm>
@@ -331,6 +332,42 @@ mc2::IntermediateHooks fullDisk() {
     h.write = [](File&, const unsigned char*, long) { return -1L; };
     return h;
 }
+}
+
+TEST_CASE("mission save keeps a one-shot prize and its original team across roster reordering") {
+    struct Side { long getId() const { return 1; } } enemy;
+    Side* teams[]{nullptr, &enemy};
+    struct Unit {
+        int id;
+        bool prizeWreck = false;
+        Side* prizeLossTeam = nullptr;
+        int getHandle() const { return id; }
+        bool isDisabled() const { return true; }
+        bool isDestroyed() const { return false; }
+    } prize{7, true, &enemy}, other{5};
+    struct Pool {
+        Unit* units[2];
+        long numMechs = 2;
+        Unit* getMech(long i) { return units[i]; }
+    } pool{{&prize, &other}};
+    Fixture fx;
+    FitIniFile fit;
+    REQUIRE(fit.createWithCase(fx.target.c_str()) == NO_ERR);
+    mc2::save::writePrizes(fit, pool);
+    fit.close();
+    prize = {7};
+    std::swap(pool.units[0], pool.units[1]);
+    REQUIRE(fit.open(fx.target.c_str(), READ, 50, true) == NO_ERR);
+    mc2::save::restorePrizes(fit, pool, teams);
+    CHECK(prize.prizeWreck);
+    CHECK(prize.prizeLossTeam == &enemy);
+    CHECK_FALSE(other.prizeWreck);
+    fit.close();
+    prize = {7};
+    REQUIRE(fit.createWithCase(fx.target.c_str()) == NO_ERR);
+    mc2::save::writePrizes(fit, pool);
+    fit.close();
+    CHECK(slurp(fx.target).find("PrizeWrecks") == std::string::npos);
 }
 
 TEST_CASE("mission load staged/the logistics packet: v1 two before END past a legacy R2 packet, v2 three before the sections") {
