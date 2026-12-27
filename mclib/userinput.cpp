@@ -706,7 +706,9 @@ void UserInput::render (void)						//Last thing rendered.  Draws Mouse.
 	
 			long totalMouseFrames = cursors->getNumFrames(mouseState);
 	
-			if ( totalMouseFrames > 1 )
+			if ( totalMouseFrames > 1 &&
+				cursors->cursorInfos[mouseState].width() > 0 &&
+				cursors->cursorInfos[mouseState].textureWidth >= cursors->cursorInfos[mouseState].width() )
 			{
 				long framesPerRow = cursors->cursorInfos[mouseState].textureWidth/cursors->cursorInfos[mouseState].width();
 				int iIndex = mouseFrame % framesPerRow;
