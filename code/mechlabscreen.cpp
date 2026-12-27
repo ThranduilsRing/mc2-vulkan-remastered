@@ -289,6 +289,8 @@ int MechLabScreen::init( FitIniFile& file )
 	if ( NO_ERR != saveFile.open( path ) )
 	{
 		Assert( 0, 0, "couldn't open MCL_SV.fit" );
+		saveDlg.reset();
+		acceptDlg.reset();
 		return -1;
 	}
 
@@ -298,6 +300,8 @@ int MechLabScreen::init( FitIniFile& file )
 	if ( NO_ERR != acceptFile.open( path ) )
 	{
 		Assert( 0, 0, "couldn't open MCL_SV.fit" );
+		saveDlg.reset();
+		acceptDlg.reset();
 		return -1;
 	}
 
