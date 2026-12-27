@@ -110,7 +110,9 @@ inline void calcAdjNode (long& r, long& c, long direction) {
 	c += colShift[direction];
 }
 
-inline auto inMapBounds (int r, int c, int mapHeight, int mapWidth) -> bool {
+// Group goals also check bounds, with long parameters. Keep the names distinct
+// so mixed int/long calls compile regardless of header order.
+inline auto inMoveMapBounds (int r, int c, int mapHeight, int mapWidth) -> bool {
 
 	return((r >= 0) && (r < mapHeight) && (c >= 0) && (c < mapWidth));
 }
@@ -133,7 +135,7 @@ inline bool MoveMap::adjacentCellOpenJUMP (long r, long c, long dir) {
 	long adjRow = r + cellShift[indexStart];
 	long adjCol = c + cellShift[indexStart + 1];
 
-	if (!inMapBounds(adjRow, adjCol, height, width))
+	if (!inMoveMapBounds(adjRow, adjCol, height, width))
 		return(false);
 
 	if (nodeAt(adjRow, adjCol).flags & MOVEFLAG_MOVER_HERE)
@@ -246,7 +248,7 @@ inline void MoveMap::propogateCostJUMP(mc2_move::SolverScratch& scratch, long r,
 
 				long succRow = r + cellShift[cellOffsetIndex++];
 				long succCol = c + cellShift[cellOffsetIndex++];
-				if (inMapBounds(succRow, succCol, height, width)) {
+				if (inMoveMapBounds(succRow, succCol, height, width)) {
 					MoveMapNodePtr succMapNode = &nodeAt(succRow, succCol);
 					if (succMapNode->cost < COST_BLOCKED)
 						if ((succMapNode->hPrime != HPRIME_NOT_CALCED) && (succMapNode->hPrime < scratch.maxHPrime)) {

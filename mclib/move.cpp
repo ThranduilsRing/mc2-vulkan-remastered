@@ -946,7 +946,7 @@ void MissionMap::spreadState (long cellRow, long cellCol, long radius) {
 
 	// This does a simple depth-first spread from the center. The way it's coded,
 	// it essentially grows a box from the center cell.
-	if (inMapBounds(cellRow, cellCol, height, width) && (radius > 0)) {
+	if (inMoveMapBounds(cellRow, cellCol, height, width) && (radius > 0)) {
 		std::mdspan<MapCell, std::dextents<std::size_t, 2>> mapView(map.data(), static_cast<std::size_t>(height), static_cast<std::size_t>(width));
 		// If we're placing moving objects for this frame only, we'll want to
 		// preserve the cell states of this tile...
