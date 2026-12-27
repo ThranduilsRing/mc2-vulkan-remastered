@@ -1119,10 +1119,10 @@ long File::read (MemoryPtr buffer, long length)
 		if (isOpen())
 		{
 			result = mc2::platform::ReadLooseDescriptor(handle,buffer,length);
+			if (result > 0)
+				logicalPosition += result;
 			if (result != length)
 				lastError = errno;
-			else
-				logicalPosition += result;
 		}
 		else
 		{
