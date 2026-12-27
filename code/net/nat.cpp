@@ -143,10 +143,10 @@ bool Meeting::isPacket(std::span<const std::uint8_t> packet) {
 bool Meeting::onPacket(Endpoint from, std::span<const std::uint8_t> packet, std::vector<Datagram>& out) {
     if (!isPacket(packet)) return false;
     if (state_ == State::Cancelled || state_ == State::Failed) return true;
-    if (std::find(partner_.begin(), partner_.end(), from) == partner_.end()) return true;
     std::uint64_t number = 0;
     for (int i = 0; i < 8; ++i) number = (number << 8) | packet[5 + i];
     if (number != number_) return true;
+    if (std::find(partner_.begin(), partner_.end(), from) == partner_.end()) { ++strangers_; return true; }
     if (!reached_) { reached_ = from; if (state_ == State::Probing) state_ = State::Reached; }
     if (packet[4] == meetingProbe) {
         std::vector<std::uint8_t> reply(packet.begin(), packet.end());

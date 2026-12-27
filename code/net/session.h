@@ -175,6 +175,7 @@ public:
     NatReport natReport() const;
     struct MeetingReport {
         Meeting::State state = Meeting::State::Failed;
+        unsigned strangers = 0;          // Meeting::strangers
         std::string reached, reason;     // reason: the plain sentence, when the state is Failed
         bool active = false;
     };

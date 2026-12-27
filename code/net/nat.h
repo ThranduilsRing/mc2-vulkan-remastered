@@ -81,11 +81,13 @@ public:
     std::optional<Endpoint> reached() const { return reached_; }
     const std::string& reason() const { return reason_; }
     const std::vector<Endpoint>& partner() const { return partner_; }
+    unsigned strangers() const { return strangers_; }   // packets with the right number from an address that was not given
 private:
     std::uint64_t number_;
     std::vector<Endpoint> partner_;
     std::uint32_t begin_, lastSent_;
     bool sent_ = false;
+    unsigned strangers_ = 0;
     State state_ = State::Probing;
     std::optional<Endpoint> reached_;
     std::string reason_, failure_;

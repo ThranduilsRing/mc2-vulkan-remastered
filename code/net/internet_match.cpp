@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <cstdio>
 
 namespace mc2::net {
 namespace {
@@ -134,6 +135,9 @@ void InternetMatch::startMeeting(const std::string& guest, const std::string& ad
     if (peer && publicEndpoint_ && peer->ip == publicEndpoint_->ip) partner = local;
     if (partner.size() > 7) partner.resize(7);
     partner.push_back(address);
+    // For a player's report: which way was tried, never an address.
+    std::fprintf(stderr, "lobby: meeting, same public address %s, %zu home addresses received, %zu addresses tried\n",
+        peer && publicEndpoint_ && peer->ip == publicEndpoint_->ip ? "yes" : "no", local.size(), partner.size());
     tried_.insert(guest);
     phase_ = Phase::Meeting;
     status_ = "Finding the other player ...";
@@ -321,6 +325,7 @@ void InternetMatch::step(std::uint32_t nowMs) {
             if (host_ && registered_ && !closed_) { service_.closeHosted(); closed_ = true; }
         } else if (report.state == Meeting::State::Failed || report.state == Meeting::State::Cancelled) {
             ++meetingsFailed_;
+            std::fprintf(stderr, "lobby: meeting failed, %u packets came from an address that was not given\n", report.strangers);
             const std::string reason = (report.reason.empty() ? std::string("The other player could not be reached.") : report.reason) + " " + homeHint;
             if (host_ && serviceClosed_) {   // the code died during the meeting: waiting again would show a code nobody can use
                 fail(internetErrorText("closed", {}));
