@@ -510,6 +510,7 @@ void Mechlopedia::MechScreen::begin()
 		int count = 256;
 		const LogisticsVariant* pChassis[256];
 		LogisticsData::instance->getEncyclopediaMechs( pChassis, count );
+		count = mc2::logistics_ui::clampListCount( count, 256 );
 
 		for ( int i = 1; i < count; ++i )
 		{
