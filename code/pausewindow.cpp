@@ -875,6 +875,8 @@ void PauseWindow::init( FitIniFile& file )
 		mc2::fmt::print_err("[PAUSE_LAYOUT] file={} negative count\n", mc2::fmt::safe(file.getFilename()));
 	if (buttonCount < 0) buttonCount = 0;
 	if (staticCount < 0) staticCount = 0;
+	if (buttonCount > 64) buttonCount = 64;
+	if (staticCount > 64) staticCount = 64;
 
 	if ( buttons )
 		buttons.reset();
