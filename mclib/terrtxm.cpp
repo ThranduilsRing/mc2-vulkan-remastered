@@ -192,6 +192,18 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 	result = textureFile.readIdLong("MaxTerrainDetails",numDetails);
 	gosASSERT(result == NO_ERR);
 
+	// The counts are file content: they size the tables below. A type table needs type 0 (the others copy it); the rest may be empty.
+	const auto clampCount = [&](const char* name, long& count, long least) {
+		if (count >= least && count <= 4096)
+			return;
+		mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(txmFileName), std::string(name) + " is outside " + std::to_string(least) + ".." + "4096; clamped");
+		count = std::clamp(count, least, 4096L);
+	};
+	clampCount("MaxTerrainTextures", numTxms, 0);
+	clampCount("MaxTerrainTypes", numTypes, 1);
+	clampCount("MaxTerrainOverlays", numOverlays, 0);
+	clampCount("MaxTerrainDetails", numDetails, 0);
+
 	//result = textureFile.readIdLong("MaxTerrainTransitions",numTransitions);
 	//gosASSERT(result == NO_ERR);
 	numTransitions = MAX_MC2_TRANSITIONS;
@@ -262,18 +274,28 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 		mc2::fmt::to_buf(blockName,"TerrainType{:d}",mc2::fmt::as_i32(i));
 
 		result = textureFile.seekBlock(blockName);
+		char tmpy[2048];
+		tmpy[0] = '\0';		// a failed readIdString leaves its buffer as it was
 		if (result == NO_ERR)
 		{
 			result = textureFile.readIdLong("TerrainId",types[i].terrainId);
 			gosASSERT(result == NO_ERR);
-	
-			char tmpy[2048];
+
 			result = textureFile.readIdString("TerrainName",tmpy,2047);
-			gosASSERT(result == NO_ERR);
+			if (result != NO_ERR)
+			{
+				// No name: this block is no terrain type, so it takes the blank entry below.
+				mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(txmFileName), std::string("missing TerrainName in ") + blockName);
+				result = -1;
+			}
+		}
+		if (result == NO_ERR)
+		{
 			types[i].terrainName = static_cast<char *>(std::malloc(strlen(tmpy)+1));
 			gosASSERT(types[i].terrainName != nullptr);
 			strcpy(types[i].terrainName,tmpy);
 	
+			tmpy[0] = '\0';
 			result = textureFile.readIdString("MaskName",tmpy,2047);
 			gosASSERT(result == NO_ERR);
 			types[i].maskName = static_cast<char *>(std::malloc(strlen(tmpy)+1));
@@ -422,7 +444,7 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 		result = textureFile.readIdLong("OverlayId",overlays[i].overlayId);
 		gosASSERT(result == NO_ERR);
 
-		char tmpy[2048];
+		char tmpy[2048] = {};
 		result = textureFile.readIdString("OverlayName",tmpy,2047);
 		gosASSERT(result == NO_ERR);
 		overlays[i].overlayName = static_cast<char *>(std::malloc(strlen(tmpy)+1));
@@ -498,7 +520,7 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 		result = textureFile.readIdLong("DetailId",details[i].detailId);
 		gosASSERT(result == NO_ERR);
 
-		char tmpy[2048];
+		char tmpy[2048] = {};
 		result = textureFile.readIdString("DetailName",tmpy,2047);
 		gosASSERT(result == NO_ERR);
 		details[i].detailName = static_cast<char *>(std::malloc(strlen(tmpy)+1));
@@ -796,15 +818,25 @@ long TerrainTextures::initTexture (long typeNum)
 				continue;
 			}
 
-			struct TGAFileHeader header;
-	
-			tgaFile.read(reinterpret_cast<MemoryPtr>(&header),sizeof(TGAFileHeader));
-	
+			struct TGAFileHeader header{};
+
+			// A cut TGA leaves a garbage header that would size the tile buffer. A mod tile of another square edge is still adopted below.
+			const long headerRead = tgaFile.read(reinterpret_cast<MemoryPtr>(&header),sizeof(TGAFileHeader));
+			if (headerRead != static_cast<long>(sizeof(TGAFileHeader)) || header.width != header.height || header.width < 1 || header.width > 4096)
+			{
+				mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(fileName), "terrain tga is truncated or not a square tile; skipping CPU copy");
+				tgaFile.close();
+				result = loadTextureMemory(fileName,mipSize);
+				if (j==0)
+					txmResult = result;
+				continue;
+			}
+
 			if (mipSize != header.width)
 				mipSize = header.width;
-	
+
 			tgaFile.seek(0);
-	
+
 			MemoryPtr ourRAM = static_cast<MemoryPtr>(std::malloc(mipSize * mipSize * sizeof(DWORD)));
 			gosASSERT(ourRAM != nullptr);
 	
@@ -1800,10 +1832,12 @@ long TerrainTextures::setTexture (DWORD typeInfo, DWORD overlayInfo)
 		return textures != nullptr && slot >= 0 && slot < numTxms;
 	};
 
-	gosASSERT(v0Type < numTypes);
-	gosASSERT(v1Type < numTypes);
-	gosASSERT(v2Type < numTypes);
-	gosASSERT(v3Type < numTypes);
+	// The corner types are map-file bytes: one past the table would index types[] (and createTransition's priority sort) out of bounds.
+	if (v0Type >= numTypes || v1Type >= numTypes || v2Type >= numTypes || v3Type >= numTypes)
+	{
+		mc2::content::error(mc2::content::Kind::Texture, "textures.fit", "map terrain type is not in the terrain type table; terrain tile uses slot 0");
+		return -1;
+	}
 
 	const int cementCorners = isCementType(v0Type) + isCementType(v1Type) + isCementType(v2Type) + isCementType(v3Type);
 
