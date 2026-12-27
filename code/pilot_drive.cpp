@@ -137,6 +137,7 @@ struct Session {
 	bool invertJournaled = false;
 	bool turnedLegs = false;  // the legs were commanded to turn this tick (the stock brake must not hold them still)
 	std::uint8_t prevFire = 0;
+	bool prevAlpha = false;
 	// Target lock: the part id of the locked enemy (0 = none), resolved to the object each sim tick, with its range and the keys edge-held for the sampler.
 	int lockId = 0;
 	MissileLock mlock;                          // LRM / Streak lock: reticle dwell state (derived from the sim each tick, never journaled)
@@ -423,6 +424,14 @@ float surfaceDistance(camera::Vec3 eye, camera::Vec3 dir, float reach) {
 		[](camera::Vec3 p) { return land->getTerrainElevation(world(p)) / worldUnitsPerMeter; });
 }
 
+// A screen capture cannot distinguish a contact outside the ray from a
+// contact behind terrain or a rejected weapon window. Sample at the trigger.
+bool traceTrigger() {
+	return (g.cur.held.fireGroups || g.cur.held.alpha) &&
+		((g.cur.held.fireGroups & ~g.prevFire) || (g.cur.held.alpha && !g.prevAlpha) || g.tick % 15 == 0) &&
+		mc2::gate::get<"MC2_DEV">();
+}
+
 // The reticle ray: from the chase eye through the view axis (pitch of the chase rig plus the pilot's aim pitch), marched against the
 // terrain height field and the enemy movers (sphere test). The result is the point the reticle shows and the shots are sent to.
 Aim traceAim(BattleMech* m, float maxMeters) {
@@ -433,6 +442,12 @@ Aim traceAim(BattleMech* m, float maxMeters) {
 	const camera::Vec3 f = g.sight.rig.forward;
 	const glm::vec3 dir(f.x, f.y, f.z);
 	const float surface = surfaceDistance(g.sight.rig.eye, f, maxMeters);
+	const bool diagnose = traceTrigger();
+	if (diagnose) {
+		const auto e = g.sight.rig.eye;
+		mc2::fmt::print_out("[PILOT v1] tick={} event=sight eye_m={:.3f},{:.3f},{:.3f} dir={:.6f},{:.6f},{:.6f} elevation={:.3f} torso_yaw={:.3f} surface_m={:.3f}\n",
+			g.tick, e.x, e.y, e.z, f.x, f.y, f.z, -g.sight.rig.pitchDeg, m->torsoRotation, surface);
+	}
 	float tBest = (surface >= 0 ? surface : maxMeters) * wupm;
 	GameObjectPtr hit = nullptr;
 	glm::vec3 hitCenter(0.0f);
@@ -444,6 +459,13 @@ Aim traceAim(BattleMech* m, float maxMeters) {
 		const glm::vec3 c = aimCentre(o);
 		const float radiusZ = fallen(o) ? kProneHalfHeightM : kMechSphereMeters;
 		const float th = camera::sightHit(g.sight.rig, metres(c), kMechSphereMeters, radiusZ) * wupm;
+		if (diagnose && flyer(o)) {
+			const auto delta = (c - eye) / wupm;
+			const float depth = glm::dot(delta, dir);
+			mc2::fmt::print_out("[PILOT v1] tick={} event=air part={} centre_m={:.3f},{:.3f},{:.3f} root_z_m={:.3f} depth_m={:.3f} radial_m={:.3f} entry_m={:.3f}\n",
+				g.tick, o->getPartId(), c.x/wupm, c.y/wupm, c.z/wupm, o->getPosition().z/wupm,
+				depth, glm::length(delta - depth * dir), th/wupm);
+		}
 		if (th > 0 && th < tBest) {
 			tBest = th;
 			hit = o;
@@ -506,6 +528,7 @@ void loadGroups(BattleMech* m) {
 		g.groups = makeGroupSet(loadout);
 	}
 	g.prevFire = 0;
+	g.prevAlpha = false;
 }
 void saveGroups(const BattleMech* m) {
 	if (!m) return;
@@ -561,6 +584,12 @@ void fireHeld(BattleMech* m, const Aim& aim) {
 		if (needLock && src == MissileAim::None) { if (g.tick - g.noLockTick >= 20) mc2::fmt::print_out("[PILOT v1] tick={} event=nolock grp={} w={} (lock-required weapon, no lock: refused)\n", g.tick, grp, w); g.noLockTick = g.tick; return false; }   // LRM / Streak: no lock, no shot
 		const float rangeM = needLock && missileTarget ? ms.meters : aim.meters;
 		const bool inRange = m->weaponInRange(w, rangeM, MapCellDiagonal);
+		if (traceTrigger()) {
+			float lo, hi;
+			weaponRangeWindow(m->inventory[w].masterID, lo, hi);
+			mc2::fmt::print_out("[PILOT v1] tick={} event=window w={} dist_m={:.3f} min_m={:.3f} max_m={:.3f} buffer_m={:.3f} inRange={}\n",
+				g.tick, w, rangeM, lo, hi, MapCellDiagonal, inRange);
+		}
 		if (!inRange) { volley.check(false, needLock || aim.lockOnly); return false; }
 		float dmg = 0.0f;
 		glm::vec3 pt = aim.point;
@@ -575,6 +604,7 @@ void fireHeld(BattleMech* m, const Aim& aim) {
 		const long rc = m->fireWeapon(recipient, scenarioTime, w, 0, -1,
 			fixed ? &pt : nullptr, dmg);
 		g.firingRangeM.reset();
+		const int section = g.section;
 		g.section = -1;
 		if (rc == kPilotShotBlocked) volley.masked = true;
 		else volley.check(true, needLock || aim.lockOnly);
@@ -585,7 +615,7 @@ void fireHeld(BattleMech* m, const Aim& aim) {
 		g.heatMilli += mc2::heat::weaponCost(m->getWeaponHeat(w));
 		g.lastFireTick = g.tick;
 		mc2::fmt::print_out("[PILOT v1] tick={} event=fire needlock={} locked={} grp={} w={} target={} dist={:.0f}m frac={:.2f} sect={} dmg={:.1f} heat={}/{}\n", g.tick, needLock ? 1 : 0, g.mlock.locked ? 1 : 0, grp, w,
-			aim.target ? aim.target->getPartId() : 0, aim.meters, aim.heightFrac, aim.target ? (aim.heightFrac > 0.62f ? 0 : aim.heightFrac < 0.33f ? 2 : 1) : -1, dmg, g.heatMilli, cap);
+			recipient ? recipient->getPartId() : 0, rangeM, aim.heightFrac, section, dmg, g.heatMilli, cap);
 		return true;
 	};
 	int list[kMaxWeapons];
@@ -1415,6 +1445,7 @@ void simTickBegin() {
 		}
 		if (shot.valid) fireHeld(g.mech, shot);
 		g.prevFire = g.cur.held.fireGroups;
+		g.prevAlpha = g.cur.held.alpha;
 	}
 	if (g.mech) {
 		const mc2::sim::UnitAnimState& sa = *g.mech->getAppearance()->simulationAnimation();
