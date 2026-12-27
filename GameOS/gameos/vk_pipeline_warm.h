@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <memory>
 #include <unordered_set>
 #include <vector>
@@ -30,6 +31,10 @@ uint64_t keyOf(const Entry&);
 // Take a matching worker result once. Null means the caller still owns creation.
 // Batches and custom allocators participate in scheduling but cannot take a handle.
 VkPipeline claim(VkDevice device, Entry& entry, bool canTake);
+// Optional specializations only. A request queues work once and never waits
+// for a driver call. VK_INCOMPLETE leaves the general pipeline in use.
+VkResult request(VkDevice device, Entry& entry, VkPipeline* out);
+bool canDefer(std::string_view island, std::string_view variant);
 // Called every ~25 ms while claim() waits on a worker, with no lock held, so a loading screen keeps presenting through the wait.
 void setWaitPump(void (*pump)());
 // The pipeline now exists (creation order records criticality for the manifest).
@@ -51,7 +56,7 @@ void setDeviceCaps(VkPhysicalDevice physical, const DeviceCaps& caps);   // once
 // A manifest or seed recorded by an OLDER build (build id differs) is not discarded: its recipes carry their own SPIR-V, so each one whose every stage hash is in
 // `currentShaders` (the content hashes of this build's shipped modules) still names a pipeline this build builds, and is replayed. Empty set = old behaviour (reject).
 // One pipeline the per-island registry (vk_pipeline_registry.h) describes without any recorded run. A null `entry` is a variant whose description could not be replayed.
-struct RegistryRecipe { std::string island, variant; EntryPtr entry; };
+struct RegistryRecipe { std::string island, variant; EntryPtr entry; bool onDemand = false; };
 // Per-island accounting of registry recipes: enumerated is not prewarmed (completed is). claimedByMain = the game needed it before a worker took it (a synchronous
 // compile on the main thread); waited = a worker was mid-compile on it; runtimeMatched = the runtime created a pipeline with the identical content key.
 struct IslandStats { std::string name; uint32_t enumerated = 0, accepted = 0, dropped = 0, duplicate = 0, uncapturable = 0, completed = 0, failed = 0, claimedByMain = 0, waited = 0, runtimeMatched = 0; };

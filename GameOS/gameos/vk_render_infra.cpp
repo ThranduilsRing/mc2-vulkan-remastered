@@ -912,7 +912,7 @@ static bool takeWarm(VkDevice dev, const std::vector<mc2vk::warm::EntryPtr>& ent
     }
     return false;
 }
-VkResult graphics(VkDevice dev,VkPipelineCache,uint32_t n,const VkGraphicsPipelineCreateInfo* info,const VkAllocationCallbacks* allocator,VkPipeline* out,uint64_t frame) {
+static VkResult graphicsImpl(VkDevice dev,uint32_t n,const VkGraphicsPipelineCreateInfo* info,const VkAllocationCallbacks* allocator,VkPipeline* out,uint64_t frame,bool optional) {
     if (frame == UINT64_MAX) frame = getOrCreateEngineVulkanContext().tracker().frameNo();
     auto& s=state(); std::unique_lock lock(s.mutex); const auto begin=std::chrono::steady_clock::now();
     const VkGraphicsPipelineCreateInfo* const caller=info; std::vector<VkGraphicsPipelineCreateInfo> updated(info,info+n);
@@ -925,6 +925,12 @@ VkResult graphics(VkDevice dev,VkPipelineCache,uint32_t n,const VkGraphicsPipeli
     // Describe each pipeline for the background warm-up before the feedback chain is attached; the main thread then waits only on a worker already compiling that same pipeline.
     std::vector<mc2vk::warm::EntryPtr> warmEntries(n);
     for(uint32_t i=0;i<n;++i) warmEntries[i]=mc2vk::warm::captureGraphics(updated[i],warmShaderLookup());
+    if(optional) {
+        *out=VK_NULL_HANDLE;
+        if(!warmEntries[0]) return VK_INCOMPLETE;
+        const auto result=mc2vk::warm::request(dev,*warmEntries[0],out);
+        if(result!=VK_SUCCESS) return result;
+    }
     std::optional<CreationFeedback> feedback; std::vector<const void*> callerNext(n);
     if(s.creationFeedback && mc2::gate::get<"MC2_DIAG_VERBOSE">()) {
         feedback.emplace(n);
@@ -932,14 +938,16 @@ VkResult graphics(VkDevice dev,VkPipelineCache,uint32_t n,const VkGraphicsPipeli
     }
     info=updated.data();
     // The driver compile (the slow part) runs outside the infra mutex so binds and lookups on other threads never wait behind it; the pipeline cache is internally synchronized.
-    const VkPipelineCache cache=s.cache; ++s.compiling;
-    const uint32_t shadersDone=static_cast<uint32_t>(s.creations+n);
-    lock.unlock();
-    mc2::load::StatusScope shaderStatus(mc2::load::Step::Shaders,shadersDone,shaderTotal(shadersDone));
     VkResult result=VK_SUCCESS;
-    if(!takeWarm(dev,warmEntries,allocator,out))
-        ::graphics::loading_work([&] { result=vkCreateGraphicsPipelines(dev,cache,n,info,allocator,out); });
-    lock.lock(); if(--s.compiling==0) s.compileIdle.notify_all();
+    if(!optional) {
+        const VkPipelineCache cache=s.cache; ++s.compiling;
+        const uint32_t shadersDone=static_cast<uint32_t>(s.creations+n);
+        lock.unlock();
+        mc2::load::StatusScope shaderStatus(mc2::load::Step::Shaders,shadersDone,shaderTotal(shadersDone));
+        if(!takeWarm(dev,warmEntries,allocator,out))
+            ::graphics::loading_work([&] { result=vkCreateGraphicsPipelines(dev,cache,n,info,allocator,out); });
+        lock.lock(); if(--s.compiling==0) s.compileIdle.notify_all();
+    }
     if(feedback) { feedback->report("graphics",n,frame,nextPipelineToken); for(uint32_t i=0;i<n;++i) updated[i].pNext=callerNext[i]; }   // the recipe below captures the caller's chain, not the feedback struct
     if(result!=VK_SUCCESS) { for(uint32_t i=0;i<n;++i) if(out[i]) { vkDestroyPipeline(dev,out[i],allocator); out[i]=VK_NULL_HANDLE; } }
     const double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begin).count(); s.creationMs+=ms; s.creations+=n; s.dirty=true; mc2_hitch2::stats().pipelineCreates.fetch_add(n,std::memory_order_relaxed);
@@ -947,6 +955,12 @@ VkResult graphics(VkDevice dev,VkPipelineCache,uint32_t n,const VkGraphicsPipeli
         if(warmEntries[i]) { r->warmKey=mc2vk::warm::keyOf(*warmEntries[i]); mc2vk::warm::created(std::move(warmEntries[i])); } breadcrumb("pipeline","graphics",r->hash,VK_NULL_HANDLE,frame); const uint64_t token=++nextPipelineToken; pipelineTokens()[out[i]]=token; recipes()[token]=std::move(r); }
     if (mc2::gate::get<"MC2_DIAG_VERBOSE">()) mc2::fmt::print_err("[VK_PIPELINE_CREATE v1] kind=graphics count={:d} ms={:.3f} frame={:d}\n",mc2::fmt::as_u32(n),ms,mc2::fmt::as_u64(frame));
     return result;
+}
+VkResult graphics(VkDevice dev,VkPipelineCache,uint32_t n,const VkGraphicsPipelineCreateInfo* info,const VkAllocationCallbacks* allocator,VkPipeline* out,uint64_t frame) {
+    return graphicsImpl(dev,n,info,allocator,out,frame,false);
+}
+VkResult requestGraphics(VkDevice dev,const VkGraphicsPipelineCreateInfo& info,VkPipeline* out,uint64_t frame) {
+    return graphicsImpl(dev,1,&info,nullptr,out,frame,true);
 }
 VkResult compute(VkDevice dev,VkPipelineCache,uint32_t n,const VkComputePipelineCreateInfo* info,const VkAllocationCallbacks* allocator,VkPipeline* out,uint64_t frame) {
     if (frame == UINT64_MAX) frame = getOrCreateEngineVulkanContext().tracker().frameNo();
@@ -1033,7 +1047,7 @@ VkPipeline currentPipeline(uint64_t token) {
 // MC2_DIAG_VERBOSE: one [VK_PIPE_BINDS v1] row per pipeline at destruction/shutdown (seq joins the [VK_PIPE_FB v1] creation row).
 static void dumpBindRow(uint64_t seq,const Recipe& r) {
     if(!mc2::gate::get<"MC2_DIAG_VERBOSE">()) return;
-    std::fprintf(stderr,"[VK_PIPE_BINDS v1] seq=%llu name=%s binds=%llu first_frame=%u\n",static_cast<unsigned long long>(seq),r.diagName.empty()?"?":r.diagName.c_str(),static_cast<unsigned long long>(r.binds),r.firstBindFrame);
+    std::fprintf(stderr,"[VK_PIPE_BINDS v1] seq=%llu name=%s binds=%llu first_frame=%llu\n",static_cast<unsigned long long>(seq),r.diagName.empty()?"?":r.diagName.c_str(),static_cast<unsigned long long>(r.binds),static_cast<unsigned long long>(r.firstBindFrame));
 }
 void dumpPipelineBinds() { std::lock_guard lock(state().mutex); for(const auto& [token,r]:recipes()) dumpBindRow(token,*r); }
 void destroyOwnedPipeline(uint64_t token) {

@@ -34,6 +34,25 @@ TEST_CASE("main claim cancels pending work but never steals a running compile") 
     CHECK(failed.take() == 0);
 }
 
+TEST_CASE("an optional shader consumes no worker until requested, even on repeated polls") {
+    ReplaySlot<int> slot;
+    slot.defer();
+    CHECK_FALSE(slot.pending());
+    CHECK(slot.request());
+    CHECK(slot.pending());
+    CHECK_FALSE(slot.request());
+    slot.begin();
+    CHECK_FALSE(slot.request());
+    slot.finish(17);
+    CHECK_FALSE(slot.request());
+    CHECK(slot.take() == 17);
+    CHECK_FALSE(slot.request());
+    ReplaySlot<int> synchronous;
+    synchronous.defer();
+    CHECK(synchronous.claimPending());
+    CHECK_FALSE(synchronous.request());
+}
+
 static std::vector<uint32_t> header() { return {0x07230203u, 0x00010500u, 0, 100, 0}; }
 static uint32_t ins(uint32_t op, uint32_t words) { return (words << 16) | op; }
 
