@@ -1012,12 +1012,14 @@ private:
 		objectives_.clear();
 		won_ = !lost_;   // the mission's own verdict: a script may end a contract as won with a goal still open
 		reward_ = 0;
-		auto add = [this]( CObjectives& all, float mapW, float mapH, bool result, bool turned )
+		const bool mw4 = PlayerFrontEnd::activeModId() == "mw4_campaign";
+		auto add = [this, mw4]( CObjectives& all, float mapW, float mapH, bool result, bool turned )
 		{
 			for ( CObjective* o : all )
 			{
 				if ( o->IsHiddenTrigger() || !o->IsActive() ) continue;
-				if ( result && o->Priority() != 1 && o->ResourcePoints() == 0 ) continue;   // only a map marker
+				// MW4 pays the contract on a hidden goal. A visible secondary can be worth zero.
+				if ( result && !mw4 && o->Priority() != 1 && o->ResourcePoints() == 0 ) continue;
 				const bool done = result && o->ReportedStatus() == OS_SUCCESSFUL;
 				if ( done ) reward_ += o->ResourcePoints();
 				Row& r = objectives_.emplace_back();
@@ -1036,7 +1038,7 @@ private:
 		{
 			for ( const char* key : { "enemy", "enemymechs", "enemypilots", "own", "ownmechs" } ) lost_units_[key] = losses( key );
 			if ( Team::home ) add( Team::home->objectives, 0, 0, true, false );
-			if ( PlayerFrontEnd::activeModId() == "mw4_campaign" )
+			if ( mw4 )
 				reward_ = won_ ? LogisticsData::instance->objectivePayment : 0;
 			std::ranges::stable_sort( objectives_, {}, []( const Row& r ) { return r.value.at( "primary" ).empty(); } );
 			if ( const auto second = std::ranges::find_if( objectives_, []( const Row& r ) { return r.value.at( "primary" ).empty(); } ); second != objectives_.end() && second != objectives_.begin() )
