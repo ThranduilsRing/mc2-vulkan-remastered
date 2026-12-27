@@ -240,7 +240,18 @@ save::Digest destructionEffectsHash(const std::set<std::string>& names) {
 #endif
     return save::sha256(manifest.bytes());
 }
-void readSimFile(const vfs::Entry& entry, SimFiles& files, std::size_t& total, std::set<std::string>& effects) {
+bool installedImport(const vfs::Entry& entry) {
+    if (entry.provider != vfs::Provider::Mod) return false;
+    auto id = std::string_view(entry.mountName);
+    if (id.ends_with("#scratch")) id.remove_suffix(8);
+    return id == "mc1_campaign" || id == "mw4_campaign" || id == "mw4_mechs" ||
+           id == "mw4_vehicles" || id == "mw4_objects";
+}
+void readSimFile(const vfs::Entry& entry, SimFiles& files, std::size_t& total, std::set<std::string>& effects, Identity& identity) {
+    // Conversions belong on each player's PC. One such provider switches the
+    // entire match to checkHello's exact-content mode before a transfer can open.
+    const bool imported = installedImport(entry);
+    if (imported) identity.syncData = false;
 #ifdef MC2_NET_RUNTIME_TESTS
     (void)total; (void)effects;
     if (testReadThrows && !files.empty()) throw std::runtime_error(testHookText);
@@ -250,7 +261,7 @@ void readSimFile(const vfs::Entry& entry, SimFiles& files, std::size_t& total, s
     File file;
     if (file.open(entry.key.c_str()) != 0) fail("cannot open simulation data: " + entry.key);
     const auto size = file.fileSize();
-    if (localSimAsset(entry.key)) {
+    if (imported || localSimAsset(entry.key)) {
         // Local models and clips never travel, only their SHA-256 does: the per-file and total byte caps
         // belong to the bytes that are transferred, so a large model is hashed in chunks instead of loaded whole.
         if (total > maxSimDataBytes || files.size() >= maxSimFiles) fail("simulation data exceeds transfer limit");
@@ -293,7 +304,7 @@ SimFiles readSimFiles(Identity& identity) {
     std::size_t total = 0;
     std::vector<vfs::Entry> entries;
     try { entries = simEntries(); } catch (const std::runtime_error& error) { fail(error.what()); }
-    for (const auto& entry : entries) readSimFile(entry, files, total, effects);
+    for (const auto& entry : entries) readSimFile(entry, files, total, effects, identity);
     identity.destructionEffects = destructionEffectsHash(effects);
     if (files.empty()) fail("simulation manifest is empty");
     return files;
@@ -705,7 +716,7 @@ void readLobbyBatch(std::chrono::milliseconds budget) {
     const auto minimum = (std::min)(lobbyReadIndex + 8, lobbyEntries.size());
     while (lobbyReadIndex < lobbyEntries.size() &&
            (lobbyReadIndex < minimum || std::chrono::steady_clock::now() - began < budget))
-        readSimFile(lobbyEntries[lobbyReadIndex++], lobbyFiles, lobbyReadBytes, lobbyEffects);
+        readSimFile(lobbyEntries[lobbyReadIndex++], lobbyFiles, lobbyReadBytes, lobbyEffects, lobbyIdentity);
 }
 bool lobbyDataReady(const Session& transport) {
 #ifdef MC2_NET_RUNTIME_TESTS
@@ -912,7 +923,9 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
         trace << "LISTENING\n" << std::flush;
 #ifndef MC2_NET_RUNTIME_TESTS
         for (bool mounted = false; !mounted;) {
-            while (!session->dataReady()) {
+            // An installed import has no transfer or cache to mount. Its
+            // accepted hello already proves that both manifests match.
+            while (identity.syncData ? !session->dataReady() : !session->peerIdentity()) {
                 graphics::pump_loading_events();
                 reportRefusal();
                 if (!session->error().empty()) { reportRefusal(); fail(session->error()); }
@@ -920,9 +933,11 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
                     fail("simulation data sync timeout (600 seconds)");
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
             }
+            if (!identity.syncData) break;
             try { mounted = useMatchData(*session, identity); }   // false: the visitor left meanwhile, wait for the next
             catch (const std::exception& error) { fail(error.what()); }   // a changed match cache stops the match like open() above
         }
+        if (!identity.syncData) trace << "IMPORT local files verified, file transfer disabled\n";
         trace << "SIM_DATA verified=" << digestText(identity.content) << '\n' << std::flush;
         applyMatchSettings(identity, session->peerIdentity());
 #endif
@@ -1405,6 +1420,19 @@ void testContentLoadFailure() {
     }
     content::resetMission();
     status = 0;
+}
+TEST_CASE("NetRuntime/converted game files require identical installs before transfer") {
+    Identity id{{}, {}, "mw4_eaton01", 12345};
+    vfs::Entry e; e.provider = vfs::Provider::Mod; e.key = "data/objects/shared.csv";
+    for (auto owner : {"mc1_campaign", "mw4_campaign", "mw4_mechs", "mw4_objects", "mw4_vehicles#scratch", "community"}) {
+        SimFiles files; std::size_t size = 0; std::set<std::string> effects;
+        e.mountName = owner;
+        id.syncData = true;
+        readSimFile(e, files, size, effects, id);
+        CHECK(id.syncData == (e.mountName == "community"));
+        auto other = id; other.content[0] = 1;
+        CHECK(checkHello(hello(other), id).empty() == id.syncData);
+    }
 }
 void testLobbyReadBatching() {
     // The time budget only changes how many files a frame reads, never which files or the digest over them.
