@@ -375,4 +375,9 @@ TEST_CASE("NetLobbyClient/a failed IPv4 attempt on a line with only IPv6 keeps t
     CHECK(lobbyFailureCode(6, true) == "ipv4_only");    // no IPv4 address found
     CHECK(lobbyFailureCode(7, false) == "network");
     CHECK(lobbyFailureCode(28, false) == "timeout");
+    CHECK(lobbyProbesIpv6(7, 0, 0, false));     // no route over IPv4
+    CHECK(lobbyProbesIpv6(28, 0, 0, false));    // blackholed IPv4 route: timed out before any connect
+    CHECK_FALSE(lobbyProbesIpv6(28, 0, 1500, false));   // connected, then no answer: not an IPv6 matter
+    CHECK_FALSE(lobbyProbesIpv6(7, 0, 0, true));        // through a proxy the probe would take another route
+    CHECK_FALSE(lobbyProbesIpv6(35, 0, 0, false));      // a TLS failure
 }

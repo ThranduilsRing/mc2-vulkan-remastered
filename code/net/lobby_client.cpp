@@ -289,10 +289,11 @@ std::string systemProxy(bool https, std::string& bypass) {
 #endif
 
 // The step of a failed request, for the log: never an address.
-const char* failedStep(CURLcode rc) {
+const char* failedStep(CURLcode rc, curl_off_t connectTime) {
     switch (rc) {
     case CURLE_COULDNT_RESOLVE_HOST: case CURLE_COULDNT_RESOLVE_PROXY: return "name lookup";
     case CURLE_COULDNT_CONNECT: return "connect";
+    case CURLE_OPERATION_TIMEDOUT: return connectTime == 0 ? "connect" : "answer";   // nothing connected yet: the lookup or the connect stalled
     case CURLE_SSL_CONNECT_ERROR: case CURLE_PEER_FAILED_VERIFICATION: case CURLE_SSL_CERTPROBLEM: case CURLE_SSL_CACERT_BADFILE:
     case CURLE_SSL_CIPHER: case CURLE_SSL_ISSUER_ERROR: case CURLE_SSL_CRL_BADFILE: case CURLE_SSL_INVALIDCERTSTATUS: return "TLS";
     default: return "answer";
@@ -318,6 +319,11 @@ std::string lobbyCleanText(std::string_view text, std::size_t maxChars) {
     while (!out.empty() && out.back() == ' ') out.pop_back();
     out.erase(0, out.find_first_not_of(' ') == std::string::npos ? out.size() : out.find_first_not_of(' '));
     return out;
+}
+
+bool lobbyProbesIpv6(long curlCode, long httpStatus, long long connectTimeUs, bool viaProxy) {
+    // Only a direct request that failed in the lookup, the connect or a stalled connect (6, 7, 28 with nothing connected), before any answer.
+    return !viaProxy && httpStatus == 0 && connectTimeUs == 0 && (curlCode == CURLE_COULDNT_RESOLVE_HOST || curlCode == CURLE_COULDNT_CONNECT || curlCode == CURLE_OPERATION_TIMEDOUT);
 }
 
 std::string lobbyFailureCode(long curlCode, bool answersOverIpv6) {
@@ -408,14 +414,15 @@ struct LobbyClient::Http {
 #else
         curl_easy_setopt(c, CURLOPT_PROTOCOLS, u.https ? CURLPROTO_HTTPS : CURLPROTO_HTTP);
 #endif
+        std::string proxy, bypass;
+        const bool envProxy = std::getenv("https_proxy") || std::getenv("HTTPS_PROXY") || std::getenv("http_proxy") || std::getenv("HTTP_PROXY") || std::getenv("all_proxy") || std::getenv("ALL_PROXY");
 #ifdef _WIN32
-        std::string bypass;
-        const std::string proxy = std::getenv("https_proxy") || std::getenv("HTTPS_PROXY") || std::getenv("http_proxy") || std::getenv("HTTP_PROXY") ? std::string() : systemProxy(u.https, bypass);
+        if (!envProxy) proxy = systemProxy(u.https, bypass);
+#endif
         if (!proxy.empty()) {
             curl_easy_setopt(c, CURLOPT_PROXY, proxy.c_str());
             if (!bypass.empty()) curl_easy_setopt(c, CURLOPT_NOPROXY, bypass.c_str());
         }
-#endif
         curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
         curl_easy_setopt(c, CURLOPT_TIMEOUT_MS, static_cast<long>(timeoutSec) * 1000);
         curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT_MS, static_cast<long>(timeoutSec) * 1000);
@@ -428,9 +435,13 @@ struct LobbyClient::Http {
         if (rc != CURLE_OK) {
             curl_off_t connected = 0;
             curl_easy_getinfo(c, CURLINFO_CONNECT_TIME_T, &connected);
-            const bool beforeAnswer = r.status == 0 && connected == 0 && (rc == CURLE_COULDNT_RESOLVE_HOST || rc == CURLE_COULDNT_CONNECT || rc == CURLE_OPERATION_TIMEDOUT);
-            r.error = ctx.tooLong ? "too_long" : token.load() != mine ? "aborted" : lobbyFailureCode(rc, beforeAnswer && reachableOverIpv6(u, mine));
-            if (r.error != "aborted") std::fprintf(stderr, "lobby: list not reached at %s, curl error %d\n", failedStep(rc), static_cast<int>(rc));
+            long usedProxy = 0;
+#if LIBCURL_VERSION_NUM >= 0x080700
+            curl_easy_getinfo(c, CURLINFO_USED_PROXY, &usedProxy);
+#endif
+            const bool viaProxy = usedProxy != 0 || !proxy.empty() || envProxy;
+            r.error = ctx.tooLong ? "too_long" : token.load() != mine ? "aborted" : lobbyFailureCode(rc, lobbyProbesIpv6(rc, r.status, connected, viaProxy) && reachableOverIpv6(u, mine));
+            if (r.error != "aborted") std::fprintf(stderr, "lobby: list not reached at %s, curl error %d\n", failedStep(rc, connected), static_cast<int>(rc));
         }
         curl_slist_free_all(headers);
         curl_easy_cleanup(c);

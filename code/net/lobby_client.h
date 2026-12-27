@@ -53,6 +53,8 @@ std::string lobbyCleanText(std::string_view text, std::size_t maxChars);
 std::string lobbyNormalizeCode(std::string_view text);
 // The error code of a failed list request from libcurl's code, and whether the host answered over IPv6 after the IPv4 attempt failed before any answer.
 std::string lobbyFailureCode(long curlCode, bool answersOverIpv6);
+// Whether the IPv6 probe is worth making: a direct request (not through a proxy) that failed before any answer or connection.
+bool lobbyProbesIpv6(long curlCode, long httpStatus, long long connectTimeUs, bool viaProxy);
 
 class LobbyClient {
 public:
