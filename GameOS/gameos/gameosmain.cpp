@@ -15,6 +15,8 @@
 #include "../../GuiRuntime/GuiRuntime.h"
 #include <memory>
 #include <atomic>
+#include <chrono>
+#include <thread>
 #include <filesystem>
 #include <print>
 #include <stdexcept>
@@ -1172,6 +1174,14 @@ int gameos_main(int argc, char** argv)
     graphics::main_phase("logic_events");
     try { frameThrottleLogicEvents(); }
     catch (const mc2::net::SessionStopped&) { g_exit = true; break; }
+        // Waiting still needs frames for input and link timing. Pace here because headless
+        // skips present and a fixed smoke clock must not turn a real wait into a busy loop.
+        if (mc2::net::waitingForPeer()) {
+            using Clock = std::chrono::steady_clock;
+            static Clock::time_point next{};
+            std::this_thread::sleep_until(next);
+            next = Clock::now() + std::chrono::milliseconds(16);
+        }
         // Logic may have loaded another mission since the frame began.
         const bool completeMissionFrame = traceMissionFrame && g_missionTraceFrames < 5 && !g_missionReadyTrace;
 
