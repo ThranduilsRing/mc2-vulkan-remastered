@@ -121,8 +121,9 @@ void Editor::init( char* loader )
 
 								FitIniFile camFile;
 								long camResult = camFile.open( path );
-								if ( NO_ERR != camResult )
+								if ( NO_ERR == camResult )
 								{
+									eye->init( &camFile );
 								}
 
 								if (EditorInterface::instance())
@@ -132,8 +133,6 @@ void Editor::init( char* loader )
 								else
 								{
 								}
-
-								eye->init( &camFile );
 
 								bOK = EditorData::initTerrainFromTGA( msdlg.mapSize, 0, 0, dlg.terrain );
 
