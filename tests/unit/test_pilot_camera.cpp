@@ -182,6 +182,21 @@ TEST_CASE("pilot arm closes immediately and opens gradually per tick") {
 	CHECK(b < 25.0f);                                               // still opening: no snap back out
 }
 
+TEST_CASE("pilot wheel cannot carry the sight outside a close target at level pitch") {
+	using namespace camera;
+	for (float side : {-7.f, 7.f}) for (float zoom : {kZoomMin, kZoomMax}) {
+		const auto r = placeChase(chaseRig({}, 0, kNeutralPitchDeg, 0, side, 2.2f, zoom),
+			2.2f, -1, {}, [](Vec3) { return 0.f; }).rig;
+		CHECK(moverHit(r.eye, r.forward, {-side, -5, r.slot.z}, 3.f) > 0);
+		CHECK(sightHit(r, {-side, 4, r.slot.z}, 7) < 0);
+		const auto point = add(r.eye, mul(r.forward, sightHit(r, {-side,-4,r.slot.z}, 7)));
+		CHECK(point.y == doctest::Approx(-4));
+		CHECK(len(add(r.eye, mul(r.forward, skyDistance(r, {}, 150)))) == doctest::Approx(150));
+	}
+	const auto up = cockpitRig({0,0,10}, 90, 89.9f);
+	CHECK(skyDistance(up, {}, 150) == doctest::Approx(140));
+}
+
 TEST_CASE("pilot fade covers a lance mate, a low vehicle and the near sight but leaves front enemies visible") {
 	const Vec3 eye{7,30,10}, slot{0,0,8}, dir{0,-1,0};
 	CHECK(camera::obscuresPilot(eye, slot, dir, {{4,15,0}, 5, 12}, true));

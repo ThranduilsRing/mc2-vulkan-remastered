@@ -425,7 +425,7 @@ Aim traceAim(BattleMech* m, float maxMeters) {
 		MoverPtr o = ObjectManager->getMover(i);
 		if (!o || o == m || o->isDestroyed() || o->isDisabled() || !detectedEnemy(o, m)) continue;
 		const glm::vec3 c = aimCentre(o);
-		const float th = camera::moverHit(g.sight.rig.eye, f, metres(c), kMechSphereMeters) * wupm;
+		const float th = camera::sightHit(g.sight.rig, metres(c), kMechSphereMeters) * wupm;
 		if (th > 0 && th < tBest) {
 			tBest = th;
 			hit = o;
@@ -451,8 +451,8 @@ Aim traceAim(BattleMech* m, float maxMeters) {
 	for (long i = 0, n = ObjectManager->getNumTurrets(); i < n; ++i) structure(ObjectManager->getTurret(i));
 	// Force fire: a ray that strikes nothing (open sky) still names a point, at the reach of the longest weapon, so shots fly where the reticle points.
 	if (!ground_hit && !hit && !a.structureBlock) {
-		const float weaponReach = std::max(longestRangeM(m, false), 50.0f) * wupm;
-		tBest = std::min(tBest, weaponReach);
+		const float reach = longestRangeM(m, false);
+		tBest = std::min(tBest, camera::skyDistance(g.sight.rig, metres(mp), reach > 0 ? reach : 50.f) * wupm);
 	}
 	a.eye = eye; a.dir = dir;
 	a.point = eye + dir * tBest;

@@ -42,7 +42,7 @@ constexpr float kMinEyeDistanceM = 8.0f;   // spring arm minimum: the eye stays 
 constexpr float kEyeMarginM = 1.5f;        // the eye stops this far short of a blocker
 
 // Size scaling: the rig above is tuned for a stock medium mech. A bigger mech (an MW5 assault is half again a stock medium's height) is framed
-// like one by scaling the arm, the framing height and the shoulder offset by its size over the reference; a smaller mech keeps the stock rig.
+// like one by scaling the arm and framing height by its size over the reference; a smaller mech keeps the stock rig.
 // `radiusM` is the model's bounding radius (from its box, not its tonnage). The owner's wheel zoom multiplies on top, within sane limits.
 constexpr float kRefRadiusM = 7.5f;  // the stock medium's model radius (7.53 m measured on the possessed mc2_01 stock mech): it frames at scale 1, a bigger mech scales the rig by its radius ratio
 constexpr float kSizeMax = 2.2f;           // largest automatic scale (an assault); the wheel can add on top
@@ -70,7 +70,9 @@ inline Rig chaseRig(Vec3 ground, float yawDeg, float aimPitchDeg, float liftM, f
 	// Zoom changes distance, never the height the pilot shoots over. Bring the shoulder
 	// in near the zenith so even a small target directly above the mech is reachable.
 	const float scale = size * zoom;
-	const float side = shoulderM * scale * clampf(cp * 2.0f, 0.0f, 1.0f);
+	// Scaling the lateral offset too would sweep the sight across nearby
+	// contacts by up to 18 m during a wheel sweep on an assault.
+	const float side = shoulderM * clampf(cp * 2.0f, 0.0f, 1.0f);
 	r.anchor = add(r.slot, Vec3{-std::cos(y) * side, -std::sin(y) * side, 0.0f});
 	r.eye = sub(r.anchor, mul(r.forward, kArmLengthM * scale));
 	r.focus = add(r.eye, mul(r.forward, kFocusAheadM));
@@ -173,9 +175,7 @@ Placement placeChase(Rig r, float size, float previous, const std::vector<Blocke
 		const Vec3 p = add(r.slot, mul(u, d));
 		return p.z >= height(p) + kClearanceM;
 	};
-	// At full zoom an assault's shoulder offset can exceed 27 m, missing a
-	// nearby low target altogether. Ease into a closer over-shoulder view only
-	// for deliberate depression. withArm preserves the mech's angular slot.
+	// Ease into the shoulder for deliberately low shots near the feet.
 	const float down = clampf((r.pitchDeg - 20.0f) / (kPitchMaxDeg - 20.0f), 0.f, 1.f);
 	const float close = down * down * (3.f - 2.f * down);
 	const float framing = nominal + (12.f * size - nominal) * close;
@@ -276,6 +276,25 @@ inline float moverHit(Vec3 eye, Vec3 direction, Vec3 centre, float radius) {
 	if (chord2 < 0) return -1;
 	const float entry = along - std::sqrt(chord2);
 	return entry > 0 ? entry : along;
+}
+
+// A chase camera can see behind its pilot. Start picking at the pilot's
+// depth, so a hidden enemy crossing the arm cannot take the shot, and a
+// close sphere straddling the muzzle plane does not send the bolt backwards.
+inline float sightHit(const Rig& view, Vec3 centre, float radius) {
+	const float start = std::max(0.f, dot(sub(view.slot, view.eye), view.forward));
+	const Vec3 origin = add(view.eye, mul(view.forward, start));
+	const float hit = moverHit(origin, view.forward, centre, radius);
+	return hit > 0 ? start + hit : -1.f;
+}
+
+// A sky miss must end at weapon range measured from the shooter. Counting
+// from the eye loses an arm length in chase and exceeds range looking up.
+inline float skyDistance(const Rig& view, Vec3 shooter, float reach) {
+	const Vec3 delta = sub(shooter, view.eye);
+	const float along = dot(delta, view.forward);
+	const Vec3 side = sub(delta, mul(view.forward, along));
+	return std::max(0.f, along + std::sqrt(std::max(0.f, reach * reach - dot(side, side))));
 }
 
 // Only draw-time occlusion. Keep a hostile target in front of the pilot visible even
