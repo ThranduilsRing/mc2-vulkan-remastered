@@ -55,6 +55,8 @@ void WeaponEffects::init (mc2::czstring effectCSVFileName)
 	numEffects = numStock + numAdd;
 	effects = static_cast<EffectData *>(std::malloc(sizeof(EffectData) * numEffects));
 	gosASSERT(effects != nullptr);
+	if (numEffects > 0)
+		std::memset(effects, 0, sizeof(EffectData) * numEffects);
 
 	auto readRow = [](CSVFile &file, long line, EffectData &row)
 	{
