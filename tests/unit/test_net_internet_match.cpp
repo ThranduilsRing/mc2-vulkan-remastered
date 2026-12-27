@@ -156,7 +156,9 @@ TEST_CASE("internet match: a late DNS answer can be probed alone and cancel drop
     nat.startMeeting(7, {peer}, 400);
     packets = nat.step(400);
     REQUIRE(packets.size() == 1);
-    CHECK(nat.onPacket(peer, packets.front().bytes));
+    NatAgent other;
+    other.startMeeting(7, {peer}, 400);
+    CHECK(nat.onPacket(peer, other.step(400).at(0).bytes));
     REQUIRE(nat.meeting()->reached());
     nat.cancel();
     CHECK_FALSE(nat.meeting());
