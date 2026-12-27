@@ -952,6 +952,9 @@ TEST_CASE("pilot point-blank and overhead rays keep their contacts in front of t
 }
 
 TEST_CASE("pilot vertical bolt travels to contact instead of arriving at zero horizontal distance") {
+	CHECK(impactSurface(90, 0, 4, .02f) == Surface::Air);
+	CHECK(impactSurface(4, 0, 4, .02f) == Surface::Water);
+	CHECK(impactSurface(6.001f, 6, 4, .02f) == Surface::Land);
 	CHECK(remainingSquared(kSightPoint, 0,0,80) == 6400);
 	CHECK(remainingSquared(kSightPoint, 0,0,0) == 0);
 	CHECK_FALSE(reachedSightPoint(remainingSquared(kSightPoint, 0,0,20), 10, false));

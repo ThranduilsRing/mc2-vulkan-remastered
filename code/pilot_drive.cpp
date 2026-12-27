@@ -10,6 +10,7 @@
 #include "mission.h"
 #include "pilot_hud_layout.h"
 #include "pilot_camera.h"
+#include "pilot_shot.h"
 #include "pilot_flight.h"
 #include "command_replay.h"
 #include "net/runtime.h"
@@ -844,6 +845,10 @@ float actualMps(BattleMech* m, float dt);
 std::optional<float> firingRangeM(const GameObject* m) { return m && m == g.mech ? g.firingRangeM : std::nullopt; }
 bool muzzleBlocked(glm::vec3 muzzle, glm::vec3 point) {
 	return camera::surfaceBlocks(metres(muzzle), metres(point), surfaceDistance);
+}
+Surface surfaceAt(glm::vec3 point) {
+	return impactSurface(point.z, land->getTerrainElevation(point), Terrain::waterElevation,
+		0.02f * worldUnitsPerMeter);
 }
 int forcedSection() { return g.section; }
 bool pilotOnly() { return mc2::rules::current().pilotOnly && !mc2::net::active(); }

@@ -56,6 +56,8 @@ std::optional<std::array<float, 2>> pickJump(BattleMech* m);   // goal cell for 
 std::optional<float> firingRangeM(const GameObject* m);   // the same 3D range that admitted this pilot shot
 inline constexpr long kPilotShotBlocked = 5;
 bool muzzleBlocked(glm::vec3 muzzle, glm::vec3 point);
+enum class Surface;
+Surface surfaceAt(glm::vec3 point);
 int forcedSection();                  // MECH_HIT_SECT*: the section a pilot shot strikes (from the ray's impact height), -1 outside a pilot shot
 
 struct DriveOut { int gesture; float throttlePct, rotate, rotateTorso; };
