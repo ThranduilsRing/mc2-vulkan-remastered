@@ -893,6 +893,7 @@ Session::MeetingReport Session::meetingReport() const {
         report.active = true;
         report.state = meeting->state();
         report.reason = meeting->reason();
+        report.strangers = meeting->strangers();
         if (meeting->reached()) report.reached = endpointText(*meeting->reached());
     }
     return report;
