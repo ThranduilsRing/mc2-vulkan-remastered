@@ -202,7 +202,14 @@ bool MissionBegin::reloadCurrentScreenLayout( std::string& infoOut, std::string&
 		case 21: static_cast<MechBayScreen*>(scr)->init( &file );          break;
 		case 31: static_cast<PilotReadyScreen*>(scr)->init( &file );       break;
 		case 20: static_cast<MechPurchaseScreen*>(scr)->init( file );      break;
-		case 22: static_cast<MechLabScreen*>(scr)->init( file );           break;
+		case 22:
+			if ( static_cast<MechLabScreen*>(scr)->init( file ) < 0 )
+			{
+				file.close();
+				errOut = "mech lab layout init failed";
+				return false;
+			}
+			break;
 		case 41: static_cast<LoadScreenWrapper*>(scr)->init( file );       break;
 	}
 	file.close();
@@ -707,7 +714,11 @@ bool MissionBegin::buildScreenStep( int step )
 		ZoneScopedN("MissionBegin::begin mechLab");
 		auto screen = std::make_unique<MechLabScreen>();
 		if ( !openLayout( "mcl_mc.fit" ) ) return false;
-		screen->init( file );
+		if ( screen->init( file ) < 0 )
+		{
+			file.close();
+			return false;
+		}
 		file.close();
 		singlePlayerScreens[2][2] = std::move(screen);
 		break;

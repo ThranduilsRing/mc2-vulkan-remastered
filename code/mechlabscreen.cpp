@@ -355,7 +355,7 @@ int MechLabScreen::init( FitIniFile& file )
 		char errorStr[255];
 		mc2::fmt::to_buf(errorStr, "couldn't open file {}", mc2::fmt::safe(static_cast<const char*>(path)));
 		Assert( 0, 0, errorStr );
-		return 0; // Assert is compiled out in release: do not read the unopened file
+		return -1; // Assert is compiled out in release: do not read the unopened file
 	}
 
 
