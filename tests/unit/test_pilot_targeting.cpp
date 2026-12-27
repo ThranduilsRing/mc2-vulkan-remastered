@@ -1,5 +1,6 @@
 #include "pilot_targeting.h"
 #include "pilot_hud_layout.h"
+#include "field_markers.h"
 #include "pilot_journal.h"
 #include "pilot_weapon_groups.h"
 #include <string>
@@ -23,6 +24,51 @@ TEST_CASE("pilot volley distinguishes manual sight range from a key or missile l
 	CHECK(std::string(guided.warning(true)) == "MUZZLE BLOCKED");
 	guided.check(true, false);
 	CHECK_FALSE(guided.warning(true));
+}
+
+TEST_CASE("field guidance follows only a live detected target and falls back to the selected slot") {
+	mc2::FieldGuide guide;
+	guide.setPoint(33, 0, 0, 1, true, "Invalid");
+	CHECK(guide.points.empty());
+	guide.setPoint(1, 10, 20, 3, false, "Later");
+	guide.setPoint(2, 30, 40, 1, true, "Pass");
+	guide.focus(2, 705);
+	mc2::render_view::HudSnapshot hud;
+	auto& goal = hud.objectives.emplace_back();
+	goal.visible = true;
+	goal.position = {10, 20, 0};
+	goal.points = 42;
+	mc2::render_view::HudMover unit;
+	unit.name = "Scout";
+	unit.active = unit.detected = true;
+	mc2::trackFieldTarget(hud, guide, unit, 705, true);
+	mc2::trackFieldTarget(hud, guide, unit, 706, false);
+	unit.detected = false;
+	mc2::trackFieldTarget(hud, guide, unit, 705, false);
+	mc2::addFieldPoints(hud, guide);
+	REQUIRE(hud.fieldMarkers.size() == 1);
+	REQUIRE(hud.fieldFocus());
+	CHECK(hud.fieldFocus()->description == "Pass");
+	CHECK(hud.fieldFocus()->markerText == ">1");
+	CHECK_FALSE(goal.visible);
+	CHECK(goal.points == 42);
+	hud.clear();
+	unit.detected = true;
+	unit.position = {60, 12, 0};
+	mc2::trackFieldTarget(hud, guide, unit, 705, false);
+	mc2::addFieldPoints(hud, guide);
+	REQUIRE(hud.fieldFocus());
+	CHECK(hud.fieldFocus()->description == "Scout");
+	CHECK(hud.fieldFocus()->position.x == 60);
+	hud.clear();
+	unit.active = false;
+	mc2::trackFieldTarget(hud, guide, unit, 705, false);
+	guide.setPoint(1, 10, 20, 3, true, "Later");
+	guide.focus(1, 0);
+	mc2::addFieldPoints(hud, guide);
+	REQUIRE(hud.fieldFocus());
+	CHECK(hud.fieldFocus()->markerText == ">3");
+	CHECK(hud.objectives.empty());
 }
 
 TEST_CASE("pilot targeting nearest next previous clear") {

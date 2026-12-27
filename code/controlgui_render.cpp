@@ -5,6 +5,7 @@
 #include "sim_overlap.h"
 #include "controlgui_internal.h"
 #include "hud_join.h"
+#include "field_markers.h"
 #include "mission_results_gate.h"
 #include "objective_script_bridge.h"
 #include "order_feedback.h"
@@ -490,6 +491,7 @@ void ControlGui::extractHudSnapshot()
     latchResults();   // the last draw finished and no tick is in flight: resultsDone on the worker reads this
     auto& hud = mc2::render_view::stagingHud();
     hud.movers.clear(); hud.roster.clear(); hud.sensors.clear(); hud.coverage.clear(); hud.objectives.clear();
+    hud.fieldMarkers.clear();
     hud.home = Team::home != nullptr;
     hud.timeLimit = mission ? static_cast<float>(mission->m_timeLimit) : 0;
     hud.resourcePoints = LogisticsData::instance ? LogisticsData::instance->getResourcePoints() : 0;
@@ -511,7 +513,10 @@ void ControlGui::extractHudSnapshot()
         row.object = m; row.position = m->getPosition();
         row.active = m->getExists() && !m->isDestroyed() && !m->isDisabled();
         row.friendly = m->getTeamId() == Team::home->id;
-        if (row.friendly && row.active && fowN < 64 && !fowOff) {
+        // Neutral mission actors can share the home team. Coverage and F7
+        // rings would otherwise disclose them even with no radar dot.
+        const bool suppressed = m->sensorHiddenByScript();
+        if (!suppressed && row.friendly && row.active && fowN < 64 && !fowOff) {
             fow[fowN * 3] = row.position.x; fow[fowN * 3 + 1] = row.position.y; fow[fowN * 3 + 2] = m->lineOfSightRange();
             ++fowN;
         }
@@ -529,10 +534,12 @@ void ControlGui::extractHudSnapshot()
         }
         for (int g = 0; g < 10; ++g) if (m->isInUnitGroup(g)) row.groups |= 1u << g;
         auto* sensor = m->getSensorSystem();
-        row.sensorRange = sensor ? sensor->getRange() : 0;
+        row.sensorRange = sensor && !suppressed ? sensor->getRange() : 0;
         row.sensorBroken = !sensor || sensor->broken;
         row.detected = m->contactView.blip;
-        row.enemyMarker = row.detected && (m->contactView.model
+        if (mission && mission->fieldGuide.target > 0)
+            mc2::trackFieldTarget(hud, mission->fieldGuide, row, m->getPartId(), suppressed);
+        row.enemyMarker = !suppressed && row.detected && (m->contactView.model
             || (!row.shutdown && !m->hasNullSignature() && m->getEcmRange() <= 0));
         m->getWeaponBandsPresent(row.weaponBands);
         glm::vec3 destination;
@@ -570,6 +577,7 @@ void ControlGui::extractHudSnapshot()
         for (int i = 0; i < sys->numSensors; ++i) {
             auto* sensor = sys->sensors[i];
             if (!sensor || sensor->broken || !sensor->owner || sensor->owner->isDestroyed()) continue;
+            if (sensor->owner->isMover() && static_cast<Mover*>(sensor->owner)->sensorHiddenByScript()) continue;
             const float range = sensor->getRange();
             if (range >= 1 && hud.coverage.size() < 256)
                 hud.coverage.push_back({sensor->owner->getPosition(), range, false});
@@ -592,6 +600,7 @@ void ControlGui::extractHudSnapshot()
             && static_cast<int>(2 * (mission->actualTime - objective->ActivationTime())) % 2 == 0)
             row.color = 0xffffffff;
     }
+    if (mission) mc2::addFieldPoints(hud, mission->fieldGuide);
     // Display the status resolved by the tick; Status() evaluates conditions and dispatches actions.
     for (const auto& row : hud.objectives) {
         if (!row.primary) continue;
@@ -715,6 +724,9 @@ void ControlGui::render( bool bPaused )
 				for (const auto& row : mc2::render_view::hud().objectives)
                     CObjective::RenderOverviewMarker(row, eye, markerA);
 		}
+		for (const auto& pin : mc2::render_view::hud().fieldMarkers)
+			if (pin.primary || g_tacticalOverview.active())
+				CObjective::RenderOverviewMarker(pin, eye, 1.0f);
 
 		// slice C site 1 (render dispatch): registry under MC2_HUD_IMGUI_TABS,
 		// legacy if/else chain byte-for-byte otherwise.

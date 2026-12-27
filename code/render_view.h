@@ -195,6 +195,12 @@ struct HudSnapshot {
     std::vector<size_t> roster;
     std::vector<HudSensor> sensors, coverage;
     std::vector<HudObjective> objectives;
+    // Separate from the objective list: these pins have no status, pay or result row.
+    std::vector<HudObjective> fieldMarkers;
+    const HudObjective* fieldFocus() const {
+        for (const auto& pin : fieldMarkers) if (pin.primary) return &pin;
+        return nullptr;
+    }
     std::vector<HudBlip> blips;
     std::vector<HudVtol> vtols;
     bool home = false, ended = false, won = false;
@@ -204,6 +210,7 @@ struct HudSnapshot {
     float timeLimit = 0;
     void clear() {   // keeps vector capacity (recycled frames)
         movers.clear(); roster.clear(); sensors.clear(); coverage.clear(); objectives.clear(); blips.clear(); vtols.clear();
+        fieldMarkers.clear();
         home = ended = won = false; objectiveStatus = objectiveCount = 0; resourcePoints = rpCbills = 0; timeLimit = 0;
     }
     const HudMover& mover(const GameObject* object) const {
