@@ -254,7 +254,42 @@ inline float visualCliffHeight(std::span<const float> source, int side, int x, i
     return cliffFilteredHeight(c, n + s + e + w, at(-2, -2) + at(2, -2) + at(-2, 2) + at(2, 2), rise);
 }
 
-// Fills out[] (side*side, side = min(sourceSide, maskTexels+1)) for the texels in [x0,x1]x[y0,y1]; the one place the sampling arithmetic lives.
+inline float maskBilinear(float h00, float h10, float h01, float h11, float fx, float fy) {
+    const float a = h00 + fx * (h10 - h00);
+    const float b = h01 + fx * (h11 - h01);
+    return a + fy * (b - a);
+}
+
+// A full-resolution visual grid pays the cliff filter and coarse blend four
+// times per interior vertex. Keep two rows and preserve even the last cell's
+// weight-one arithmetic (a direct copy can round differently).
+inline void fullHeightRows(std::span<float> out, int side, int x0, int y0, int x1, int y1, const auto& at) {
+    const int left = (std::min)(x0, side - 2);
+    const int right = (std::min)(x1, side - 2) + 1;
+    std::vector<float> top(right - left + 1), bottom(top.size());
+    const auto fill = [&](auto& row, int y) {
+        for (int x = left; x <= right; ++x) row[x - left] = at(x, y);
+    };
+    int iy = (std::min)(y0, side - 2);
+    fill(top, iy);
+    fill(bottom, iy + 1);
+    for (int y = y0; y <= y1; ++y) {
+        if (y != iy && y < side - 1) {
+            iy = y;
+            top.swap(bottom);
+            fill(bottom, iy + 1);
+        }
+        const float fy = static_cast<float>(y - iy);
+        for (int x = x0; x <= x1; ++x) {
+            const int ix = (std::min)(x, side - 2);
+            const int i = ix - left;
+            out[static_cast<size_t>(y) * side + x] =
+                maskBilinear(top[i], top[i+1], bottom[i], bottom[i+1], static_cast<float>(x - ix), fy);
+        }
+    }
+}
+
+// Fills out[] (side*side, side = min(sourceSide, maskTexels+1)) for the texels in [x0,x1]x[y0,y1].
 inline void maskHeightRows(std::span<float> out, std::span<const float> source, int sourceSide, int side, bool visual, std::span<const float> coarse,
                            float blend, int x0, int y0, int x1, int y1) {
     const double scale = static_cast<double>(sourceSide - 1) / (side - 1);
@@ -272,6 +307,10 @@ inline void maskHeightRows(std::span<float> out, std::span<const float> source, 
         const int edge = (std::min)({x, y, sourceSide - 1 - x, sourceSide - 1 - y});
         return hc + (fine - hc) * std::clamp(blend, 0.0f, 1.0f) * std::clamp(static_cast<float>(edge) * 0.125f, 0.0f, 1.0f);
     };
+    if (visual && side == sourceSide) {
+        fullHeightRows(out, side, x0, y0, x1, y1, at);
+        return;
+    }
     for (int y = y0; y <= y1; ++y) {
         const double gy = y * scale;
         const int iy = (std::min)(static_cast<int>(gy), sourceSide - 2);
@@ -281,9 +320,7 @@ inline void maskHeightRows(std::span<float> out, std::span<const float> source, 
             const int ix = (std::min)(static_cast<int>(gx), sourceSide - 2);
             const float fx = static_cast<float>(gx - ix);
             const float h00 = at(ix, iy), h10 = at(ix + 1, iy), h01 = at(ix, iy + 1), h11 = at(ix + 1, iy + 1);
-            const float a = h00 + fx * (h10 - h00);
-            const float b = h01 + fx * (h11 - h01);
-            out[static_cast<size_t>(y) * side + x] = a + fy * (b - a);
+            out[static_cast<size_t>(y) * side + x] = maskBilinear(h00, h10, h01, h11, fx, fy);
         }
     }
 }
