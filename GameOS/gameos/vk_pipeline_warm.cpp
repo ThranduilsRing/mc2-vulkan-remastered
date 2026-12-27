@@ -15,6 +15,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <system_error>
 #include <thread>
 #include <unordered_map>
 #if defined(PLATFORM_WINDOWS)
@@ -330,7 +331,8 @@ struct Pool {
     std::filesystem::path path; uint64_t buildId = 0; bool running = false, stopping = false;
     bool awaitingScene = false;
     std::deque<Job> jobs;   // publishing scene recipes cannot invalidate a worker or claim's Job reference
-    std::unordered_map<uint64_t, size_t> byKey; size_t next = 0;
+    std::unordered_map<uint64_t, size_t> byKey;
+    std::deque<Job*> work;   // order can change without moving a live job
     std::vector<std::thread> threads; Stats st;
     std::atomic<bool> firstJobLogged{false}; std::chrono::steady_clock::time_point startedAt{};
     // This run: key -> entry, with the order pipelines were first bound.
@@ -549,11 +551,11 @@ void workerMain(bool serveRequests) {
         size_t jobCount = 0;
         {   std::unique_lock l(p.m);
             p.cv.wait(l, [&] {
-                while (p.next < p.jobs.size() && !p.jobs[p.next].slot.pending()) ++p.next;
-                return p.stopping || p.next < p.jobs.size() || (!p.awaitingScene && !serveRequests);
+                while (!p.work.empty() && !p.work.front()->slot.pending()) p.work.pop_front();
+                return p.stopping || !p.work.empty() || (!p.awaitingScene && !serveRequests);
             });
-            if (p.stopping || p.next >= p.jobs.size()) return;
-            job = &p.jobs[p.next++]; job->slot.begin();
+            if (p.stopping || p.work.empty()) return;
+            job = p.work.front(); p.work.pop_front(); job->slot.begin();
             jobCount = p.jobs.size();
         }
         const auto t0 = std::chrono::steady_clock::now();
@@ -632,8 +634,7 @@ VkResult request(VkDevice dev, Entry& entry, VkPipeline* out) {
     if (p.stopping || dev != p.dev || !p.st.workers || it == p.byKey.end()) return VK_INCOMPLETE;
     Job& j = p.jobs[it->second];
     if (j.slot.request()) {
-        // Revisit the skipped slot. Running and finished jobs cannot be taken again.
-        p.next = std::min(p.next, it->second);
+        p.work.push_front(&j);
         p.cv.notify_all();
     }
     if (j.slot.pending() || j.slot.running()) return VK_NOT_READY;
@@ -737,6 +738,8 @@ static void addRegistryRecipes(Pool& p, std::vector<RegistryRecipe>& registry) {
         if (idx < 0) { idx = static_cast<int>(p.islands.size()); IslandStats fresh; fresh.name = r.island; p.islands.push_back(fresh); }
         IslandStats& is = p.islands[idx]; ++is.enumerated;
         if (!r.entry) { ++is.uncapturable; continue; }
+        // A scene can arrive after its first synchronous creation.
+        if (p.session.contains(r.entry->key)) { ++is.duplicate; ++is.runtimeMatched; continue; }
         if (const auto why = validate(*r.entry)) { ++is.dropped; if (mc2_diag::tagRequested("VK_PIPEREG")) std::fprintf(stderr, "[VK_PIPEREG v1] island=%s variant=%s dropped=%s\n", r.island.c_str(), r.variant.c_str(), why); continue; }
         if (const auto found = p.byKey.find(r.entry->key); found != p.byKey.end()) {
             ++is.duplicate;
@@ -749,6 +752,7 @@ static void addRegistryRecipes(Pool& p, std::vector<RegistryRecipe>& registry) {
         }
         p.byKey[r.entry->key] = p.jobs.size(); ++is.accepted; p.jobs.push_back(Job{std::unique_ptr<Entry>(r.entry.release()), {}, false, idx, std::move(r.variant)});
         if (r.onDemand) p.jobs.back().slot.defer();
+        else p.work.push_back(&p.jobs.back());
     }
 }
 
@@ -758,6 +762,9 @@ void publishSceneRecipes(std::vector<RegistryRecipe> registry) {
         std::lock_guard l(p.m);
         if (!p.awaitingScene || p.stopping) return;
         addRegistryRecipes(p, registry);
+        // The scene extent arrives after the seed. Don't put its VFX behind
+        // every recorded pipeline from other missions and quality settings.
+        std::stable_partition(p.work.begin(), p.work.end(), [](const Job* j) { return j->island >= 0; });
         p.awaitingScene = false;
     }
     p.cv.notify_all();
@@ -769,7 +776,7 @@ void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path&
     { std::lock_guard l(p.m);
       // Device recreation follows stop/save. No finished slot or first-bind
       // order from the old device may suppress work on its replacement.
-      p.jobs.clear(); p.byKey.clear(); p.islands.clear(); p.next = 0; p.st = {};
+      p.work.clear(); p.jobs.clear(); p.byKey.clear(); p.islands.clear(); p.st = {};
       p.session.clear(); p.userKeys.clear(); p.bindSeq = 0; p.changed = false; p.firstJobLogged = false;
       p.dev = device_; p.cache = cache; p.path = manifest; p.buildId = buildId; p.running = true; p.stopping = false; }
     if (!origCreateSet || !device().set) return;
@@ -822,20 +829,21 @@ void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path&
             }
             p.byKey[e->key] = p.jobs.size();
             p.jobs.push_back(Job{std::move(e), {}, stale, -1, {}, true});
+            p.work.push_back(&p.jobs.back());
         }
     }
     // Workers leave two cores to the game; with two or fewer cores the warm-up stays off so loading is never slower.
     const unsigned workers = enabled && (!p.jobs.empty() || p.awaitingScene) ? n : 0u;
-    if (mc2::gate::get<"MC2_DIAG_VERBOSE">() || mc2_diag::tagRequested("VK_BG_PIPE"))
-        std::fprintf(stderr, "[VK_BG_PIPE v1] when=start enabled=%d manifest_jobs=%zu user=%u seed=%u older_build=%u dropped=%u workers=%u\n", enabled ? 1 : 0, p.jobs.size(), fromUser, fromSeed, fromOlderBuild, dropped, workers);
     // Thread exhaustion must leave a usable synchronous path.
+    std::lock_guard l(p.m);
     for (unsigned i = 0; i < workers; ++i) {
         // One sleeping worker can still accept an optional variant after load.
         try { p.threads.emplace_back(workerMain, i == 0); }
         catch (const std::system_error&) { break; }
     }
-    std::lock_guard l(p.m);
     p.st.workers = static_cast<uint32_t>(p.threads.size());
+    if (mc2::gate::get<"MC2_DIAG_VERBOSE">() || mc2_diag::tagRequested("VK_BG_PIPE"))
+        std::fprintf(stderr, "[VK_BG_PIPE v1] when=start enabled=%d manifest_jobs=%zu user=%u seed=%u older_build=%u dropped=%u workers=%u\n", enabled ? 1 : 0, p.jobs.size(), fromUser, fromSeed, fromOlderBuild, dropped, p.st.workers);
 }
 void stop() {
     Pool& p = pool();
