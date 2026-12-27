@@ -16,6 +16,28 @@ struct FakeFile
 };
 }
 
+TEST_CASE( "MW4 debrief with only a close icon gets one visible exit with the same bookkeeping" )
+{
+	using namespace mc2::shell;
+	Page page;
+	page.width = 800; page.height = 600; page.background = "debrief.png";
+	debriefContinue( page );
+	CHECK( page.items.empty() );
+	auto& close = page.items.emplace_back();
+	close.kind = Kind::Image; close.art = "close.png"; close.action = "add:keep.week=1;set:keep.taken=;next";
+	page.salvage = true;
+	debriefContinue( page );
+	CHECK( page.items.size() == 1 );
+	page.salvage = false;
+	debriefContinue( page );
+	REQUIRE( page.items.back().kind == Kind::Button );
+	CHECK( page.items.back().action == page.items.front().action );
+	CHECK( page.items.back().y + page.items.back().h <= page.height );
+	const auto count = page.items.size();
+	debriefContinue( page );
+	CHECK( page.items.size() == count );
+}
+
 TEST_CASE( "campaign shell: a page file is read, a bad one is refused with its reason" )
 {
 	FakeFile f{ { { "Shell", { { "Width", "800" }, { "Height", "600" }, { "Skip", "briefing" } } },

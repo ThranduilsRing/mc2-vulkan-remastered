@@ -1817,6 +1817,7 @@ std::optional<Page> readWhole( std::string_view name )
 		return std::nullopt;
 	}
 	include( page, std::move( part ) );
+	if ( name == "result" && PlayerFrontEnd::activeModId() == "mw4_campaign" ) debriefContinue( page );
 	const std::string letters = std::string( kDir ) + "letters.fit";
 	if ( FitReader r; fileExists( letters.c_str() ) && NO_ERR == r.fit.open( letters.c_str() ) ) page.letters = readLetters( r );
 	// A page with holes is worse than ours: every picture it names outright must be there. One with a {key} may be missing for a single entry.

@@ -354,6 +354,34 @@ enum class LossChoice { Ask, Retry, Skip };
 LossChoice lossChoice( const LogisticsScreen* page );
 bool settles( const LogisticsScreen* page );   // a result page with Salvage = 1: nothing of ours follows it
 void grantStart();                             // units, pilots and money of data/ui/shell/start.fit, block [<first mission>]
+// A debrief can pass the exit check with only the small close icon. Reuse its
+// whole action so the clock and contract selection advance exactly as on Escape.
+inline void debriefContinue( Page& page )
+{
+	const auto leaves = []( std::string_view action ) { return action == "next" || action.ends_with( ";next" ); };
+	// Current imports already switch between Continue, Try Again and Go On at this position.
+	if ( page.salvage || page.width != 800 || page.height != 600 || page.background != "debrief.png" ) return;
+	std::string action = leaves( page.escape ) ? page.escape : "";
+	for ( const Item& it : page.items )
+	{
+		if ( !it.row.empty() || !leaves( it.action ) ) continue;
+		if ( it.kind == Kind::Button && it.show.empty() && !it.text.empty() &&
+		     it.w > 0 && it.h > 0 && it.x >= 0 && it.y >= 0 && it.x <= page.width - it.w && it.y <= page.height - it.h ) return;
+		if ( action.empty() && it.art == "close.png" && it.show.empty() ) action = it.action;
+	}
+	if ( action.empty() ) return;
+	Item button;
+	button.kind = Kind::Rect;
+	button.x = 646; button.y = 552; button.w = 135; button.h = 23;
+	button.color = 0xff18302c;
+	page.items.push_back( button );
+	button.kind = Kind::Button;
+	button.color = 0xffffffff;
+	button.text = "Continue"; button.action = action;
+	button.size = 14; button.align = 2; button.shadow = true;
+	page.items.push_back( button );
+}
+
 // A page must have a button that leaves it: `next` on the result page, `launch`, `mainmenu` or `go:` on the others.
 inline bool hasWayOut( const Page& page, bool result )
 {
