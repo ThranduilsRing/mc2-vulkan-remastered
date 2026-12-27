@@ -1061,6 +1061,10 @@ void GlobalMap::addDoor (long area1, long area2, long row, long col, long length
 	[[maybe_unused]] const auto [doorSlot, newDoor] = s_doorKeys.insert(doorKey(row, col, length, dir));
 
 	if (newDoor) {
+		if (numDoors >= MAX_GLOBALMAP_DOORS) {
+			Fatal(numDoors, " Too many Global Doors ");
+			return;
+		}
 		doorBuildList[numDoors].row = row;
 		doorBuildList[numDoors].col = col;
 		doorBuildList[numDoors].length = length;
