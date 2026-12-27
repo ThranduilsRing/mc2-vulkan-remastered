@@ -1693,10 +1693,10 @@ private:
 			if ( view->getChassis()->isVehicle() ) camera_.setVehicle( file.c_str(), prefs.baseColor, prefs.highlightColor, prefs.highlightColor );
 			else camera_.setMech( file.c_str(), prefs.baseColor, prefs.highlightColor, prefs.highlightColor );
 			camera_.setScale( view->getChassis()->getScale() );
+			if ( camera_.hasObject() ) camera_.setFramedPose( 0.8f, -35.f, 15.f );   // like the stock MechLab: front three-quarter, 80% of the panel height, whatever the chassis
 		}
 		if ( !camera_.hasObject() ) return;
 		camera_.setPreviewOffscreen( true );
-		camera_.fitPreviewToPanel();
 		camera_.render();
 		camera_.drawPreviewToPanel( r.x, r.y, r.w, r.h );
 	}
