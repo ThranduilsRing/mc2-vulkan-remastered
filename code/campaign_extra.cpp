@@ -107,7 +107,7 @@ void LogisticsData::addStock()
 					     list.readIdLong( std::format( "Count{}", i ).c_str(), count ) != NO_ERR ||
 					     list.readIdLong( std::format( "Price{}", i ).c_str(), price ) != NO_ERR || price < 0 ) continue;
 					auto& o = extra.offers[id];
-					o = { component, o.count + std::clamp( count, 0L, 999L ), price };
+					o = { component, std::min( o.count + std::clamp( count, 0L, 999L ), 9999L ), price };   // read() takes 9999 at most
 				}
 			}
 	for ( ; extra.stockStages <= missionInfo->stage(); ++extra.stockStages )
