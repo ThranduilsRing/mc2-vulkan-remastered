@@ -183,6 +183,7 @@ TEST_CASE("NetLobbyClient/list, host with a guest, join by code, close") {
     CHECK(ev.back().guests[0].address == "203.0.113.5:23460");
     LobbyJoinRequest j;
     j.proto = 12; j.build = hex16; j.code = "k7q f2m"; j.port = 23460;
+    j.local = {"203.0.113.7:23460", "100.64.0.9:23460", "192.168.1.9:23460", "10.0.0.7:23460"};   // a public and a tunnel address stay here
     c.join(j);
     ev = waitEvents(c);
     while (!ev.empty() && ev[0].kind != LobbyEvent::Kind::Joined) ev = waitEvents(c);
@@ -196,7 +197,7 @@ TEST_CASE("NetLobbyClient/list, host with a guest, join by code, close") {
     for (int i = 0; i < 300 && c.busy(); ++i) std::this_thread::sleep_for(10ms);
     std::lock_guard lk(m);
     CHECK(hostBody.find(R"("local":[])") != std::string::npos);
-    CHECK(joinBody.find(R"("local":[])") != std::string::npos);
+    CHECK(joinBody.find(R"("local":["192.168.1.9:23460","10.0.0.7:23460"])") != std::string::npos);
     CHECK(closed.find(R"("token":"tok-1")") != std::string::npos);
     CHECK(lastWait.find(R"("seen":["x1"])") != std::string::npos);   // a guest already given is named, so it is not sent again
     CHECK(joinBody.find("\"code\":\"K7Q-F2M\"") != std::string::npos);

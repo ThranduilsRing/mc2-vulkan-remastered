@@ -154,12 +154,14 @@ TEST_CASE("internet match: public port from STUN, or after 3 s none is an error"
 TEST_CASE("internet match: guest by code meets the host's address and local ones first") {
     Rig r;
     r.nat.report.publicEndpoint = "203.0.113.9:40000";
+    r.nat.report.home = {"192.168.1.5:40000"};
     auto s = setup(); s.code = "K7QF2M";
     r.match.startGuest(s, r.now);
     r.step(3);
     REQUIRE(r.service.joins.size() == 1);
     CHECK(r.service.joins[0].code == "K7QF2M");
     CHECK(r.service.joins[0].port == 40000);
+    CHECK(r.service.joins[0].local == std::vector<std::string>{"192.168.1.5:40000"});
     r.service.events.push_back(joined(g1));
     r.step();
     REQUIRE(r.nat.meets.size() == 1);
