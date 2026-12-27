@@ -836,6 +836,19 @@ void drawCompass(ImDrawList* dl, const HudLayout& L, BattleMech* me, glm::vec2 h
 	}
 	dl->AddTriangleFilled(ImVec2(r.x + r.w * 0.5f - 5.0f * u, r.y - 2.0f * u), ImVec2(r.x + r.w * 0.5f + 5.0f * u, r.y - 2.0f * u), ImVec2(r.x + r.w * 0.5f, r.y + 7.0f * u), IM_COL32(255, 255, 255, 230));
 	const glm::vec3 mp = me->getPosition();
+	if (const auto* pin = mc2::render_view::hud().fieldFocus()) {
+		const glm::vec2 delta(pin->position - mp);
+		const float angle = relBearingDeg(delta.x, delta.y, heading.x, heading.y);
+		const float fx = std::clamp(angle / span, -1.0f, 1.0f);
+		const float x = r.x + r.w * (0.5f + 0.5f * fx);
+		const ImU32 gold = IM_COL32(255, 225, 60, 255);
+		dl->AddCircleFilled(ImVec2(x, r.y + r.h), 4 * u, gold);
+		char label[96];
+		std::snprintf(label, sizeof label, "%s%s  %.0f m%s", angle < -span ? "< " : "", pin->description.c_str(),
+			glm::length(delta) / worldUnitsPerMeter, angle > span ? " >" : "");
+		const float width = ImGui::GetFont()->CalcTextSizeA(fs, 1e6f, 0, label).x;
+		text(ImVec2(r.x + (r.w - width) / 2, r.y + r.h + 5 * u), gold, label);
+	}
 	for (long i = 0, n = ObjectManager->getNumMovers(); i < n; ++i) {
 		MoverPtr o = ObjectManager->getMover(i);
 		if (!o || o == me || o->isDestroyed() || o->sensorHiddenByScript()) continue;
@@ -1886,7 +1899,20 @@ static void drawMw4Display(ImDrawList* dl, ImVec2 org, float Wv, float Hv, ImVec
 	auto blip = [&](float dx, float dy, char kind) {   // world offsets (units) into the own frame (metres, right / ahead)
 		if (f.nBlips < 96) f.blips[f.nBlips++] = {(dx * rgt.x + dy * rgt.y) / wupm, (dx * hd.x + dy * hd.y) / wupm, kind};
 	};
-	for (const auto& row : mc2::render_view::hud().objectives) {   // the first live, shown objective marker (a primary one first)
+	const auto& hud = mc2::render_view::hud();
+	for (const auto& pin : hud.fieldMarkers) {
+		const float dx = pin.position.x - mp.x, dy = pin.position.y - mp.y;
+		if (f.nBlips < 96) {
+			blip(dx, dy, pin.primary ? 'o' : 'n');
+			f.blips[f.nBlips - 1].label = pin.markerText.c_str();
+		}
+		if (!pin.primary) continue;
+		f.hasObjective = true;
+		f.objRelDeg = relBearingDeg(dx, dy, hd.x, hd.y);
+		f.objMeters = std::sqrt(dx * dx + dy * dy) / wupm;
+		std::snprintf(f.objName, sizeof f.objName, "%s", pin.description.c_str());
+	}
+	if (!f.hasObjective) for (const auto& row : hud.objectives) {   // fallback for missions without a selected field marker
 		if (!row.visible || !row.active || row.hidden || (f.hasObjective && !row.primary)) continue;
 		const float dx = row.position.x - mp.x, dy = row.position.y - mp.y;
 		f.hasObjective = true;

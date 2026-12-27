@@ -123,6 +123,7 @@ void radar(const Pen& d, const Mw4Layout& L, const Mw4Frame& f) {
 	for (int sg = -1; sg <= 1; sg += 2) d.line(cx, cy, cx + std::sin(sg * cone) * R, cy - std::cos(sg * cone) * R, kGreen, 1.5f);
 	for (int i = 0; i < f.nBlips; ++i) {
 		const Mw4Blip& k = f.blips[i];
+		if (k.label) continue;
 		float x = k.right / f.radarRangeM * R, y = -k.fwd / f.radarRangeM * R;
 		const float m = std::sqrt(x * x + y * y);
 		if (m > R) { if (k.kind != 'o') continue; x *= R / m; y *= R / m; }   // an objective beyond the range sits on the rim
@@ -132,6 +133,15 @@ void radar(const Pen& d, const Mw4Layout& L, const Mw4Frame& f) {
 		else d.dl->AddCircleFilled(d.p(cx + x, cy + y), s, c, 10);
 	}
 	d.dl->AddTriangleFilled(d.p(cx - 4.0f * L.u, cy + 5.0f * L.u), d.p(cx + 4.0f * L.u, cy + 5.0f * L.u), d.p(cx, cy - 6.0f * L.u), kYellow);
+	// Contacts can occupy the very point we are trying to label.
+	for (int i = 0; i < f.nBlips; ++i) {
+		const auto& k = f.blips[i];
+		if (!k.label) continue;
+		const float range = std::hypot(k.right, k.fwd);
+		if (range > f.radarRangeM && k.kind != 'o') continue;
+		const float scale = R / std::max(f.radarRangeM, range / 0.9f);
+		d.label(cx + k.right * scale, cy - k.fwd * scale - 8 * L.u, 13, k.kind == 'o' ? kYellow : kBlue, k.label);
+	}
 }
 
 void gauges(const Pen& d, const Mw4Layout& L, const Mw4Frame& f) {
