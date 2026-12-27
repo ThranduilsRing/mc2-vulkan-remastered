@@ -950,6 +950,33 @@ TEST_CASE("net simulation identity includes resolved simulation gates") {
     CHECK(net::simCodeHash() == original);
 }
 
+TEST_CASE("net scheduling and equivalent simulation settings allow the same match") {
+    gate::ScopedOverride<"MC2_CALLED_SHOT_FIX"> defaultShot(nullptr);
+    gate::ScopedOverride<"MC2_PROJECTILE_SPEED_MULT"> defaultSpeed(nullptr);
+    gate::ScopedOverride<"MC2_BRAIN_POLICY"> mission(nullptr);
+    const auto original = net::simCodeHash();
+    gate::ScopedOverride<"MC2_CALLED_SHOT_FIX"> shot("1");
+    gate::ScopedOverride<"MC2_PROJECTILE_SPEED_MULT"> speed("1.000");
+    gate::ScopedOverride<"MC2_BRAIN_POLICY"> automatic("auto");
+    gate::ScopedOverride<"MC2_FRAME_JOBS"> jobs("0");
+    gate::ScopedOverride<"MC2_FRAME_JOBS_BATCH"> batch("3");
+    gate::ScopedOverride<"MC2_FRAME_JOBS_WORKERS"> workers("1");
+    gate::ScopedOverride<"MC2_SIM_OVERLAP"> overlap("0");
+    CHECK(net::simCodeHash() == original);
+    gate::ScopedOverride<"MC2_BRAIN_POLICY"> forced("legacy");
+    CHECK(net::simCodeHash() != original);
+}
+
+TEST_CASE("net explicit defaults that change package or FIT policy still differ") {
+    for (auto name : {"MC2_ASSIMP_MECH_IMPORT", "MC2_EQUIPMENT_ADD", "MC2_MECH_IMPORT_ANIMATE", "MC2_BRAIN_RUNTIME_FORCE_MODE"}) {
+        CAPTURE(name);
+        gate::ScopedEnv unset(name, nullptr);
+        const auto original = net::simCodeHash();
+        gate::ScopedEnv overrideValue(name, std::string_view(name) == "MC2_ASSIMP_MECH_IMPORT" ? "1" : "0");
+        CHECK(net::simCodeHash() != original);
+    }
+}
+
 TEST_CASE("NetLobby/ready crossing committed start preserves the mission transition") {
     net::LobbyState host, client;
     host.hosting = true;

@@ -208,15 +208,41 @@ save::Digest simCodeHash() {
         const auto info = gate::lookupName(name);
         if (!info) throw std::runtime_error("unknown simulation gate");
         save::Bytes key(name.begin(), name.end()); identity(key);
-        // Omit cache bookkeeping; retain the resolved value and classifications
-        // used by presence/state/rule-override readers of the same gate.
-        gate::detail::Slot& slot = *gate::detail::slotData()[info->index];
-        auto value = gate::detail::load(slot) & ((1ull << 50) - 1); identity(value);
+        auto& slot = *gate::detail::slotData()[info->index];
+        auto kind = static_cast<std::uint8_t>(info->kind);
+        identity(kind);
         if (info->kind == gate::Kind::String) {
             const auto text = gate::detail::strRead(slot);
             save::Bytes bytes(text.begin(), text.end()); identity(bytes);
+            continue;
         }
+        // Match gate::get, including presence-rule booleans and exact float bits.
+        // Classification flags describe the spelling, not the resolved value.
+        const auto word = gate::detail::load(slot);
+        auto value = static_cast<std::uint32_t>(word);
+        if (info->kind == gate::Kind::Bool) value = (word & gate::detail::kRowBit) != 0;
+        if (info->kind == gate::Kind::Enum) {
+            // An ordinal could mean a different policy in another release.
+            auto tokens = slot.row->tokens;
+            for (auto i = value; i; --i) {
+                const auto end = tokens.find('|');
+                if (end == tokens.npos) throw std::runtime_error("Unknown simulation policy.");
+                tokens.remove_prefix(end + 1);
+            }
+            auto token = tokens.substr(0, tokens.find('|'));
+            if (name == "MC2_BRAIN_POLICY" && token.empty()) token = "auto";
+            // An explicit invalid mode forces legacy over the per-unit FIT modes.
+            if (name == "MC2_BRAIN_RUNTIME_FORCE_MODE" && token.empty() && gate::isSet<"MC2_BRAIN_RUNTIME_FORCE_MODE">())
+                token = "legacy";
+            save::Bytes bytes(token.begin(), token.end()); identity(bytes);
+        } else identity(value);
     }
+    // These readers also consult overrides independently of get(): forcing import
+    // bypasses mod capability checks, while explicit vetoes disable package defaults.
+    bool forceImport = gate::state<"MC2_ASSIMP_MECH_IMPORT">() == gate::Tri::On;
+    bool blockAnimation = gate::state<"MC2_MECH_IMPORT_ANIMATE">() == gate::Tri::Off;
+    bool blockEquipment = gate::state<"MC2_EQUIPMENT_ADD">() == gate::Tri::Off;
+    identity(forceImport, blockAnimation, blockEquipment);
     if (!identity.good()) throw std::runtime_error("simulation configuration exceeds identity limit");
     return save::sha256(identity.bytes());
 }
