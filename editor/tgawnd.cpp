@@ -107,10 +107,17 @@ void TGAWnd::SetTGAFileData( BYTE* data, int size )
 	m_FileName = "";
 	m_bTGAChanged = true;
 
+	if ( !data || size < static_cast<int>( sizeof( TGAFileHeader ) ) )
+		return;
+
 	TGAFileHeader* header;
 
 	header = (TGAFileHeader*)data;
 
+	if ( header->width <= 0 || header->height <= 0 ||
+		static_cast<long long>( size ) < static_cast<long long>( sizeof( TGAFileHeader ) ) +
+			static_cast<long long>( header->width ) * header->height * 4 )
+		return;
 
 	
 	if ( m_pImage && (m_pBmi->bmiHeader.biWidth != - header->width || m_pBmi->bmiHeader.biHeight != header->height) )
@@ -125,7 +132,7 @@ void TGAWnd::SetTGAFileData( BYTE* data, int size )
 
 	if ( header->image_type == UNC_TRUE )
 	{	
-		memcpy( m_pImage, data + sizeof( TGAFileHeader ), header->width * header->height * 4 );
+		memcpy( m_pImage, data + sizeof( TGAFileHeader ), static_cast<size_t>( header->width ) * header->height * 4 );
 			
 		m_pBmi->bmiHeader.biHeight = -header->height;
 		m_pBmi->bmiHeader.biWidth = header->width;
