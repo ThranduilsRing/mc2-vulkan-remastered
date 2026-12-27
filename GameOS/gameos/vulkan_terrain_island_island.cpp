@@ -29,7 +29,9 @@ bool make_buffer(TerrainIsland* s, mc2vk::OwnedBuffer& out, VkDeviceSize size, V
     aci.usage = hostVisible ? VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE : VMA_MEMORY_USAGE_AUTO;   // host-visible here = CPU-written, GPU-read: ReBAR device-local where available
     aci.flags = hostVisible ? VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT : 0;
     if (hostVisible) aci.requiredFlags = VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;   // callers write with map+memcpy and no flush
-    if (!out.create(s->allocator, s->device, bci, aci, name, i0, i1)) {
+    // A shader reads a device-address buffer with "Aligned 16" (terrain_patch.slang currentPatch); the driver may report less for a host buffer.
+    const VkDeviceSize minAlign = (usage & VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT) ? 16 : 0;
+    if (!out.create(s->allocator, s->device, bci, aci, name, i0, i1, minAlign)) {
         vlog("vmaCreateBuffer failed."); return false;
     }
     return true;
