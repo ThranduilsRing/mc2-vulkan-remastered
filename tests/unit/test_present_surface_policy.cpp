@@ -5,6 +5,13 @@
 
 using namespace mc2::present;
 
+TEST_CASE("ImGui geometry survives every outstanding render tail") {
+    CHECK(imguiBufferCount(1, 3) == 3);
+    CHECK(imguiBufferCount(2, 3) == 3);
+    CHECK(imguiBufferCount(1, 1) == 2);
+    CHECK(imguiBufferCount(4, 3) == 4);
+}
+
 TEST_CASE("zero surface extent skips the frame")
 {
 	CHECK(decideSurfaceAction(false, true, 0, 0) == SurfaceAction::SkipFrame);

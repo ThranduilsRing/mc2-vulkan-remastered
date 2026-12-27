@@ -1300,12 +1300,14 @@ int gameos_main(int argc, char** argv)
     const auto& nativePresent = mc2vk::getOrCreateEnginePresentVk();
     s_vsync_active = nativePresent.valid() && nativePresent.health().present_mode == VK_PRESENT_MODE_FIFO_KHR;
 #endif
-    if (pacing.frameRateLimit == 6 || (s_vsync_active && pacing.frameRateLimit != 0)) {
+    const bool editorOpen = GuiRuntime::IsEditorMode();   // read every frame: the 60 limit ends when the editor returns to the menu
+    if (pacing.frameRateLimit == 6 || (s_vsync_active && (pacing.frameRateLimit != 0 || editorOpen))) {
         if (const auto* mode = SDL_GetDesktopDisplayMode(displayIndex ? displayIndex : SDL_GetPrimaryDisplay())) displayMode = *mode;
     }
     const int displayHz = static_cast<int>(displayMode.refresh_rate + 0.99f);   // 59.94 Hz is 60: truncating capped it one frame low
     const int s_fps_cap_menu = mc2::options::effectiveFrameCap(pacing.frameRateLimit, displayHz, fpsCapIsSet, fpsCapSet, false);
     int s_fps_cap_mission = mc2::options::effectiveFrameCap(pacing.frameRateLimit, displayHz, fpsCapIsSet, fpsCapSet, true);
+    if (editorOpen) s_fps_cap_mission = mc2::options::editorFrameCap(s_fps_cap_mission);   // not written to the player's options
     if (s_vsync_active) s_fps_cap_mission = mc2::options::vsyncFrameCap(s_fps_cap_mission, displayHz, fpsCapIsSet);
     static int lastMenu = -1, lastMission = -1, lastVsync = -1, lastOption = -1;
     if (lastMenu != s_fps_cap_menu || lastMission != s_fps_cap_mission || lastVsync != s_vsync_active || lastOption != pacing.vsync) {

@@ -485,6 +485,8 @@ inline int effectiveFrameCap(int selection, int displayHz, bool overrideSet, int
 }
 // The mission cap while VSync On paces the loop: a chosen limit below the refresh rate still holds. At or above it the display is the limit (a second pacer
 // at the same rate would only miss refreshes), and MC2_FPS_CAP stays without effect as before.
+// The Mission Editor draws the whole map: 60 a second unless the player's limit is lower; 0 means no limit, so it becomes 60.
+inline int editorFrameCap(int missionCap) { return missionCap == 0 || missionCap > 60 ? 60 : missionCap; }
 inline int vsyncFrameCap(int missionCap, int displayHz, bool overrideSet) {
     return overrideSet || (displayHz > 0 && missionCap >= displayHz) ? 0 : missionCap;
 }

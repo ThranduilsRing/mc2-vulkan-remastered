@@ -277,6 +277,9 @@ TEST_CASE("frame pacing/options persist and caps resolve") {
     CHECK(vsyncFrameCap(60, 60, false) == 0);
     CHECK(vsyncFrameCap(0, 144, false) == 0);
     CHECK(vsyncFrameCap(60, 144, true) == 0);
+    CHECK(editorFrameCap(0) == 60);
+    CHECK(editorFrameCap(240) == 60);
+    CHECK(editorFrameCap(30) == 30);
     CHECK(setFromText(defaults, *find("FrameRateLimit"), "7") != Verdict::Ok);
     CHECK(setFromText(defaults, *find("VSync"), "3") != Verdict::Ok);
 }
