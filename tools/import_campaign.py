@@ -170,7 +170,17 @@ def resolve_maps(files, archives, campaigns, layers, source_name, *, staging):
     missions = set()
     for campaign in campaigns:
         text = resolve(f"data/campaign/{campaign['fit']}.fit").decode("latin1")
+        blocks = {m[1].lower(): m[2] for m in re.finditer(
+            r"(?im)^\s*\[(Campaign|Group\d+)\]([^\[]*)", text)}
+
+        def outside(block, field, index):
+            value = re.search(rf"(?im)^\s*(?:\w+\s+)?{field}\s*=\s*(\d+)\b", blocks.get(block, ""))
+            return value is not None and index >= int(value[1])
+
         for section in re.finditer(r"(?im)^\s*\[(Group\d+Mission\d+)\]([^\[]*)", text):
+            group, slot = map(int, re.findall(r"\d+", section[1]))
+            if outside("campaign", "GroupCount", group) or outside(f"group{group}", "MissionCount", slot):
+                continue
             field = re.search(r'(?im)^\s*(?:\w+\s+)?FileName\s*=\s*"([^"/\\]+)"', section[2])
             if not field:
                 raise ValueError(f"{campaign['fit']}: missing [{section[1]}] FileName")

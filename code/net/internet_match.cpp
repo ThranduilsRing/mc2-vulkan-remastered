@@ -85,7 +85,8 @@ void InternetMatch::startHost(Setup setup, std::uint32_t nowMs) { begin(std::mov
 void InternetMatch::startGuest(Setup setup, std::uint32_t nowMs) { begin(std::move(setup), false, nowMs); }
 
 void InternetMatch::release() {
-    if (host_ && (registered_ || phase_ == Phase::Registering)) { if (!closed_) service_.closeHosted(); }
+    // A relist between close and Hosted has registered_ off while the service already holds a request: the phase says so.
+    if (host_ && (registered_ || phase_ == Phase::Registering || phase_ == Phase::Waiting || phase_ == Phase::Meeting)) { if (!closed_) service_.closeHosted(); }
     else service_.cancel();
     closed_ = true;
     code_.clear();
@@ -338,7 +339,7 @@ void InternetMatch::step(std::uint32_t nowMs) {
             code_.clear();
             status_ = "Connecting ...";
             // The game is taken by this guest: the list has no more use for it. natCancel waits for the end of the lobby.
-            if (host_ && registered_ && !closed_) { service_.closeHosted(); closed_ = true; }
+            if (host_ && !closed_) { service_.closeHosted(); closed_ = true; }
         } else if (report.state == Meeting::State::Failed || report.state == Meeting::State::Cancelled) {
             ++meetingsFailed_;
             std::fprintf(stderr, "lobby: meeting failed, %u packets came from an address that was not given\n", report.strangers);
