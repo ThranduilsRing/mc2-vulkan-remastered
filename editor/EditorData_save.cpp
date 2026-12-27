@@ -989,17 +989,13 @@ bool EditorData::saveMissionFitFileStuff( FitIniFile &fitFile )
 
 		if (missionScriptName[0])
 		{
-			strcpy(buf, "Data\\Missions\\");
-			strcat(buf, missionScriptName);
-			strcat(buf, ".abl");
+			snprintf(buf, sizeof buf, "Data\\Missions\\%s.abl", missionScriptName);
 			mapAsset->AddRelationship("ScenarioScript", buf);
 		}
 		
 		if (!EditorData::instance->VideoFilename().empty())
 		{
-			strcpy(buf, "Data\\Movies\\");
-			strcat(buf, EditorData::instance->VideoFilename().c_str());
-			strcat(buf, ".abl");
+			snprintf(buf, sizeof buf, "Data\\Movies\\%s.abl", EditorData::instance->VideoFilename().c_str());
 			mapAsset->AddRelationship("AVIFilename", buf);
 		}
 
