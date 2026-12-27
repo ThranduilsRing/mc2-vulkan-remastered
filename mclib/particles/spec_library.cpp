@@ -10,6 +10,7 @@
 #include "mc2_czstring.h"
 #include "gosfx/gosfxheaders.hpp"
 #include "spec_library.h"
+#include "fx/fx_catalog.h"
 #include "fx_trace/fx_trace.h"
 #include <cctype>
 #include <cstring>
@@ -56,9 +57,15 @@ SpecLibrary::~SpecLibrary()
 void SpecLibrary::Load(Stuff::MemoryStream* stream)
 {
     Verify(m_effects.empty());
+    const auto* bytes = static_cast<const std::uint8_t*>(stream->GetPointer());
+    std::string error;
+    if (!mc2::fx::read_catalog(std::span<const std::uint8_t>(bytes, stream->GetBytesRemaining()), error))
+        return;
     int version = gosFX::ReadGFXVersion(stream);
     unsigned len;
     *stream >> len;
+    if (len > 65536u)
+        return;
     m_effects.resize(len);
     for (unsigned i = 0; i < len; ++i) {
         gosFX::Effect::Specification* pspec =
