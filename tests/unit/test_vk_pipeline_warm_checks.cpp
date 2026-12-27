@@ -5,6 +5,14 @@
 
 using namespace mc2vk::warm;
 
+TEST_CASE("pipeline pool respects affinity, reserves load cores and bounds driver concurrency") {
+    CHECK(workerBudget(0) == 0);
+    CHECK(workerBudget(2) == 0);
+    CHECK(workerBudget(3) == 1);
+    CHECK(workerBudget(6) == 4);
+    CHECK(workerBudget(10) == 8);
+    CHECK(workerBudget(64) == 12);
+}
 static std::vector<uint32_t> header() { return {0x07230203u, 0x00010500u, 0, 100, 0}; }
 static uint32_t ins(uint32_t op, uint32_t words) { return (words << 16) | op; }
 

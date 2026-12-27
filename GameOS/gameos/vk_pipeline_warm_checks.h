@@ -10,6 +10,13 @@
 
 namespace mc2vk::warm {
 
+// The driver may use threads of its own. Bound concurrent driver calls even on a
+// large machine and leave at least two logical CPUs for loading and presentation.
+constexpr unsigned workerBudget(unsigned available) {
+    if (available <= 2) return 0;
+    return available > 14 ? 12 : available - 2;
+}
+
 constexpr uint32_t kStageVertexBit = 0x1u, kStageFragmentBit = 0x10u, kStageComputeBit = 0x20u;   // VkShaderStageFlagBits
 
 struct SpvReq { std::vector<uint32_t> caps; std::vector<std::string> exts; bool ok = true; };   // ok = false: the module's header is malformed

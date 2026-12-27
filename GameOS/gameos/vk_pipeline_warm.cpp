@@ -5,6 +5,7 @@
 #include "diagnostic_trace.h"
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
@@ -16,7 +17,9 @@
 #include <optional>
 #include <thread>
 #include <unordered_map>
-#ifdef __linux__
+#if defined(PLATFORM_WINDOWS)
+#include "platform_windows.h"
+#elif defined(__linux__)
 #include <sched.h>
 #endif
 
@@ -653,7 +656,11 @@ Stats stats() { Pool& p = pool(); std::lock_guard l(p.m); Stats s = p.st; s.mani
 
 // Cores this process may run on (affinity-aware: a pinned or containerised run sees only its own).
 static unsigned usableCores() {
-#ifdef __linux__
+#if defined(PLATFORM_WINDOWS)
+    DWORD_PTR allowed = 0, systemMask = 0;
+    if (GetProcessAffinityMask(GetCurrentProcess(), &allowed, &systemMask) && allowed)
+        return static_cast<unsigned>(std::popcount(allowed));
+#elif defined(__linux__)
     cpu_set_t set; CPU_ZERO(&set);
     if (sched_getaffinity(0, sizeof set, &set) == 0) return static_cast<unsigned>(CPU_COUNT(&set));
 #endif
@@ -725,18 +732,28 @@ void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path&
         std::string r; for (auto& [k, v] : reasons) r += (r.empty() ? "" : ",") + k + ":" + std::to_string(v);
         std::fprintf(stderr, "[VK_BG_PIPE v1] dropped=%u (recipe not runnable on this device: %s) user=%u seed=%u\n", dropped, r.c_str(), fromUser, fromSeed); }
     std::stable_sort(loaded.begin(), loaded.end(), [](const auto& a, const auto& b) { return a->prio < b->prio; });
+    const unsigned n = workerBudget(usableCores());
+    // Start the long water compiles alongside terrain, not behind the entire
+    // props list. On a narrow pool preserve terrain's head start.
+    if (n >= 6) std::stable_partition(registry.begin(), registry.end(), [](const RegistryRecipe& r) {
+        return r.island == "hzb" || (r.island == "water" && (r.variant == "main" || r.variant == "sun"));
+    });
     {   std::lock_guard l(p.m); p.st.dropped = dropped;
         p.awaitingScene = enabled && awaitScene;
         // Device-time recipes have priority over recorded manifest entries.
         addRegistryRecipes(p, registry);
         for (auto& e : loaded) { if (p.byKey.count(e->key)) continue; p.byKey[e->key] = p.jobs.size(); const bool st = staleKeys.count(e->key) != 0; p.jobs.push_back(Job{std::move(e), 0, st, -1, {}, true}); } }
     // Workers leave two cores to the game; with two or fewer cores the warm-up stays off so loading is never slower.
-    const unsigned cores = usableCores(), n = cores > 2 ? std::min(4u, cores - 2) : 0u;
     const unsigned workers = enabled && (!p.jobs.empty() || p.awaitingScene) ? n : 0u;
     if (mc2::gate::get<"MC2_DIAG_VERBOSE">() || mc2_diag::tagRequested("VK_BG_PIPE"))
         std::fprintf(stderr, "[VK_BG_PIPE v1] when=start enabled=%d manifest_jobs=%zu user=%u seed=%u older_build=%u dropped=%u workers=%u\n", enabled ? 1 : 0, p.jobs.size(), fromUser, fromSeed, fromOlderBuild, dropped, workers);
-    p.st.workers = workers;
-    for (unsigned i = 0; i < workers; ++i) p.threads.emplace_back(workerMain);
+    // Thread exhaustion must leave a usable synchronous path.
+    for (unsigned i = 0; i < workers; ++i) {
+        try { p.threads.emplace_back(workerMain); }
+        catch (const std::system_error&) { break; }
+    }
+    std::lock_guard l(p.m);
+    p.st.workers = static_cast<uint32_t>(p.threads.size());
 }
 void stop() {
     Pool& p = pool();
