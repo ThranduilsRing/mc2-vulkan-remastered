@@ -477,6 +477,29 @@ void checkRegionRecompute(bool visual, int px0, int py0, int px1, int py1, float
 }
 }  // namespace
 
+TEST_CASE("shadow bake: visual samples are evaluated once, with the original boundary rounding") {
+    for (int side : {2, 5, 65, 397}) {
+        const auto at = [](int x, int y) { return (x + y) % 3 ? 0.01f * (x - y) : 1.0e6f; };
+        for (const auto r : {TexelRect{0, 0, side-1, side-1}, TexelRect{side-1, side-1, side-1, side-1},
+                             TexelRect{1, 0, side-1, side/2}, TexelRect{0, 1, 0, side-1}}) {
+            std::vector<float> expected(side * side, -1.0f), actual = expected;
+            std::vector<int> samples(side * side);
+            for (int y = r.y0; y <= r.y1; ++y) for (int x = r.x0; x <= r.x1; ++x) {
+                const int i = std::min(x, side - 2), j = std::min(y, side - 2);
+                const float a = at(i,j) + float(x-i) * (at(i+1,j) - at(i,j));
+                const float b = at(i,j+1) + float(x-i) * (at(i+1,j+1) - at(i,j+1));
+                expected[y*side+x] = a + float(y-j) * (b-a);
+            }
+            fullHeightRows(actual, side, r.x0, r.y0, r.x1, r.y1, [&](int x, int y) {
+                ++samples[y*side+x];
+                return at(x,y);
+            });
+            CHECK(std::memcmp(actual.data(), expected.data(), actual.size()*sizeof(float)) == 0);
+            CHECK(*std::max_element(samples.begin(), samples.end()) == 1);
+        }
+    }
+}
+
 TEST_CASE("shadow bake: a region recompute is bit-identical to the full height grid") {
     checkRegionRecompute(false, 5, 6, 9, 8, 1.0f);
     checkRegionRecompute(false, 0, 0, 16, 16, 1.0f);
