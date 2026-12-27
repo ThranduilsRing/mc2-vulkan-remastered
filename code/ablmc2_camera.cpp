@@ -832,6 +832,13 @@ void execRequestHelp (void) {
 	float enemyRadius = ABLi_popReal();
 	long priority = ABLi_popInteger();
 
+	if (!friendlyCenter || !enemyCenter) {
+		if (!friendlyCenter) abl_arg_guard_log("execRequestHelp", "friendlyCenter");
+		if (!enemyCenter) abl_arg_guard_log("execRequestHelp", "enemyCenter");
+		ABLi_pushReal(0.0);
+		return;
+	}
+
 	if (CurWarrior->getTeam()) {
 		glm::vec3 friendlyPos;
 		friendlyPos.x = friendlyCenter[0];
