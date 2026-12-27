@@ -458,6 +458,23 @@ inline bool inFolder( std::string_view file )
 	return file.find( ".." ) == file.npos && file.find( ':' ) == file.npos && !file.starts_with( '/' ) && !file.starts_with( '\\' );
 }
 
+inline long jumpingSkill( auto& skills, const std::string& pilot, auto&& read )
+{
+	// 0.2.0 put the value beside the bay portraits. Cache misses too, so
+	// selecting a pilot never probes the filesystem on every HUD frame.
+	auto [entry, missing] = skills.try_emplace( pilot, 0 );
+	if ( missing && pilot.starts_with( "mc1_" ) && inFolder( pilot ) )
+	{
+		const std::string text = read( "data/ui/shell/jumping_" + pilot + ".txt" );
+		long value = 0;
+		const auto end = text.data() + text.size();
+		const auto parsed = std::from_chars( text.data(), end, value );
+		if ( parsed.ec == std::errc{} && parsed.ptr == end )
+			entry->second = std::clamp( value, 0L, 100L );
+	}
+	return entry->second;
+}
+
 std::string_view nameOfCell( int x, int y );   // logistics grid cell -> screen name, "" = never from a mod
 struct Cell { int x = -1, y = -1; };
 Cell takeJump();                               // where a finished shell screen goes next (LogisticsScreen::JUMP)

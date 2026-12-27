@@ -16,6 +16,21 @@ struct FakeFile
 };
 }
 
+TEST_CASE( "MC1 DATA reads legacy jumping once and respects a current zero" )
+{
+	std::map<std::string, long> skills{ { "mc1_pmw00065", 0 } };
+	int reads = 0;
+	auto read = [&]( const std::string& path ) {
+		++reads;
+		CHECK( path == "data/ui/shell/jumping_mc1_pmw00051.txt" );
+		return std::string( "73" );
+	};
+	for ( int frame = 0; frame < 2; ++frame )
+		CHECK( mc2::shell::jumpingSkill( skills, "mc1_pmw00051", read ) == 73 );
+	CHECK( mc2::shell::jumpingSkill( skills, "mc1_pmw00065", read ) == 0 );
+	CHECK( reads == 1 );
+}
+
 TEST_CASE( "MW4 debrief numbers places, including a shared nav, and ignores off-map points" )
 {
 	std::vector<mc2::shell::Marker> pins;

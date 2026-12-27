@@ -412,9 +412,16 @@ void CampaignHud::render( ControlGui& gui )
 		else if ( it.k == K::Skills && chosen && chosen->unit->getPilot() )   // GUNNERY PILOTING JUMPING SENSORS: the bars' left ends are at X, a bar is W wide at 100
 		{
 			auto* pilot = chosen->unit->getPilot();
-			const auto jump = g_jumping.find( mc2::str::ascii_lower( pilot->getPortraitKey() ) );
+			const auto jump = mc2::shell::jumpingSkill( g_jumping, mc2::str::ascii_lower( pilot->getPortraitKey() ), []( const std::string& path ) {
+				File file;
+				if ( !fileExists( path.c_str() ) || file.open( path.c_str() ) != NO_ERR || file.fileSize() > 12 ) return std::string{};
+				const long size = static_cast<long>( file.fileSize() );
+				unsigned char text[12];
+				if ( size <= 0 || file.read( text, size ) != size ) return std::string{};
+				return std::string( reinterpret_cast<const char*>( text ), size );
+			} );
 			const float v[4] = { pilot->getSkill( MWS_GUNNERY ) / 100.f, pilot->getSkill( MWS_PILOTING ) / 100.f,
-				jump != g_jumping.end() ? jump->second / 100.f : 0.f, pilot->getSkill( MWS_SENSORS ) / 100.f };
+				jump / 100.f, pilot->getSkill( MWS_SENSORS ) / 100.f };
 			for ( int k = 0; k < 4; ++k ) quad( 0, it.at.l, it.at.t + k * it.arg * s, w * std::clamp( v[k], 0.f, 1.f ), h, g_damage[0] );
 		}
 		else if ( it.k == K::Rep && chosen )   // the unit's drawing: the base lines, then its parts in the colour of their armour
