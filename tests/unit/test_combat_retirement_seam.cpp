@@ -130,6 +130,11 @@ TEST_CASE("heat production/real mech Save and Load preserve heat on reused objec
         CHECK(mech.inventory[0].ammoIndex == 0);
         CHECK(mech.heatState.heatMilli == 0); CHECK(mech.heatState.alphaMask.none());
         CHECK(mech.heatState.alphaExpireTick == 0);
+        native.nullSignature = 64; // a 0.2.0 save of a script-hidden mech
+        mech.Load(&native);
+        CHECK(mech.sensorHiddenByScript());
+        mech.setSensorVisible(true);
+        CHECK(mech.nullSignature == 255);
         releaseSensor();
     }
     std::filesystem::remove(path);

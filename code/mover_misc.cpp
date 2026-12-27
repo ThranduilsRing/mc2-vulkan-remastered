@@ -534,8 +534,13 @@ void Mover::Load (MoverData *data)
 	ecm									= data->ecm;                                        		
 	probe 								= data->probe;                                      			
 	jumpJets							= data->jumpJets;                                   		
-	nullSignature 						= data->nullSignature;                              			
-	maxWeaponEffectiveness    			= data->maxWeaponEffectiveness;                     			
+	nullSignature 						= data->nullSignature;
+	// Saves from 0.2.0 and earlier stored a script hide as 64. Mechs and sensor-contact vehicles never carry 64 themselves.
+	if (nullSignature == 64) {
+		const bool inherent = objectClass == GROUNDVEHICLE && getObjectType() && !static_cast<GroundVehicleTypePtr>(getObjectType())->isSensorContact;
+		if (!inherent) nullSignature = hiddenOrdinary;
+	}
+	maxWeaponEffectiveness   			= data->maxWeaponEffectiveness;                     			
 	weaponEffectiveness					= data->weaponEffectiveness;                        		
 																							
 	minRange 								= data->minRange;                                   		

@@ -91,7 +91,7 @@ inline bool writeLoadScratch(std::string_view pathView, std::span<const std::uin
     bool ok = false;
     try {
         File out;
-        if (out.open(path.c_str(), CREATE, 50, true) != NO_ERR) return false;
+        if (out.open(path.c_str(), CREATE, 50, true) != NO_ERR) { removeScratch(); return false; }
         const long wrote = hooks.write ? hooks.write(out, bytes.data(), size)
                                        : out.write(const_cast<unsigned char*>(bytes.data()), bytes.size());
         out.close();

@@ -228,6 +228,7 @@ void Mission::loadMissionScript(MissionLoadFrame& f) {
 	ABLFile ablFile;
 	auto script = mc2::openScriptScratch(dmpName);
 	if (!script) {
+		removeSaveScratchFile(dmpName);
 		f.incompatibleSave = true;
 		return;
 	}
