@@ -69,6 +69,8 @@ std::string refusalText(std::string_view mismatch, std::uint32_t version, bool h
     if (mismatch.starts_with(buildMismatch))
         text = "The two players have different versions of the game (both have number " + std::to_string(version) +
             ", but not the same build). Install the same version on both PCs.";
+    else if (mismatch.starts_with("content SHA-256 mismatch") || mismatch.starts_with("simulation data sync capability mismatch"))
+        text = "The two players have different imported game files (MC1, MW4 or BattleTech). Import the same games on both PCs.";
     else if (hosting && !mismatch.starts_with("The two players "))
         text = "The two games do not match.";
     return hosting ? "A player tried to join. " + text : text;

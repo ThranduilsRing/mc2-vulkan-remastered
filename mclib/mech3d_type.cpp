@@ -534,12 +534,13 @@ void Mech3DAppearanceType::init (mc2::czstring fileName)
 				nodeData[i].setNodeId((*parsedNodes)[i].name.c_str());
 				nodeData[i].weaponType = (*parsedNodes)[i].weaponType;
 			}
-			// Shipped Centurion has six named mounts and five types. Both peers
-			// use the same ANY fallback, so this alone must not abort a match.
-			if (std::ranges::any_of(*parsedNodes, [](const auto& n) { return n.name.empty(); }))
-				mc2::content::error(mc2::content::Kind::Shape, fileName, "[NODES] a declared node is missing its block or name; the slot is kept without a name");
+			// Shipped Centurion has six named mounts and five types, shipped Fortress has smoke nodes
+			// without blocks. Both peers repair them the same way, so only an unnamed weapon mount errors.
+			const auto weapons = parsedNodes->begin() + numSmokeNodes;
+			if (std::any_of(weapons, weapons + numWeaponNodes, [](const auto& n) { return n.name.empty(); }))
+				mc2::content::error(mc2::content::Kind::Shape, fileName, "[NODES] a declared weapon node is missing its block or name; the slot is kept without a name");
 			else if (std::ranges::any_of(*parsedNodes, [](const auto& n) { return n.repaired; }))
-				std::fprintf(stderr, "[NODES] %s: missing WeaponType on a named mount, using any-type\n", fileName);
+				std::fprintf(stderr, "[NODES] %s: a declared node lacks a block, name or WeaponType, using the fallback\n", fileName);
 		}
 	}
 	
