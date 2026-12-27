@@ -27,6 +27,14 @@ inline std::string saveFileName(std::string name)
     return name.empty() ? name : name + ".fit";
 }
 
+// The campaign shell keeps bare names: its save list and savePathOf add ".fit" themselves.
+inline std::string saveStem(std::string name)
+{
+    name = saveFileName(std::move(name));
+    if (!name.empty()) name.resize(name.size() - 4);
+    return name;
+}
+
 inline std::optional<bool> saveExists(const std::string& path)
 {
     std::error_code ec;

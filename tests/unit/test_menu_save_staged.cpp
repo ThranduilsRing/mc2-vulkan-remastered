@@ -216,3 +216,11 @@ TEST_CASE("variant name: a listed name comes back as stored, blank and length in
     CHECK(mc2::variantName("a name of more than 24 chars", 24, listed) == "A name of more than 24 chars");
     CHECK(mc2::variantName("ABCDEFGHIJKLM  ", 24, listed) == "ABCDEFGHIJKLM");
 }
+
+TEST_CASE("the campaign shell gets the bare save name") {
+    CHECK(mc2::saveStem("Day1") == "Day1");
+    CHECK(mc2::saveStem("Day1.fit") == "Day1");
+    CHECK(mc2::saveStem("Day1.FIT. ") == "Day1");
+    CHECK(mc2::saveStem("a/b").empty());
+    CHECK(mc2::saveStem(".fit").empty());
+}

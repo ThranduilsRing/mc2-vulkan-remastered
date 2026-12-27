@@ -322,7 +322,7 @@ private:
 		{
 			pull_ = { std::string( action.substr( 5 ) ), 0, r, true };
 			arrow_ = {};
-			if ( focus_ ) releaseBar( true );
+			if ( keyed_ ) releaseBar( true );
 		}
 	}
 
@@ -474,7 +474,9 @@ private:
 		{
 			mouseX_ = focus_->x + focus_->w / 2;
 			mouseY_ = focus_->y + focus_->h / 2;
+			keyed_ = true;
 			click();
+			keyed_ = false;
 			if ( !drag_.from.empty() ) { const Drag was = std::exchange( drag_, {} ); if ( !was.again.empty() ) act( was.again ); }
 			return true;
 		}
@@ -915,7 +917,7 @@ private:
 			else if ( const auto loaded = ld->load( f.fit ); loaded ) status = RESTART;
 			else note_ = loaded.error() == CAMPAIGN_SAVE_FINISHED ? "Campaign complete. Pick an earlier save." : "Could not load this save.";
 		}
-		else note_ = "Available from the title screen.";
+		else note_ = "Restart the game and use the title screen.";
 	}
 
 	void act( std::string_view what )
@@ -1000,7 +1002,7 @@ private:
 			while ( name.ends_with( ' ' ) ) name.pop_back();
 			if ( ( arg == "load" || arg == "save" ) && name.empty() ) { note_ = arg == "load" ? "Pick a saved game." : "Type a name."; return; }
 			if ( arg == "save" && mc2::saveFileName( name ).empty() ) { note_ = "Type a file name without folders."; return; }
-			if ( arg == "save" ) name = mc2::saveFileName( name );
+			if ( arg == "save" ) name = mc2::saveStem( name );
 			if ( arg == "save" && vars_["ask"] != "over" && !savedAs( name ).empty() ) { vars_["ask"] = "over"; return; }
 			vars_["ask"].clear();
 			if ( mc1 ) return companyMenu( arg, std::move( name ) );
@@ -1510,7 +1512,8 @@ private:
 	struct Drag { std::string from, again, art; Row row; float x = 0, y = 0; bool moving = false; } drag_;
 	struct Pull { std::string key; float grab = 0; Rect track; bool service = false; } pull_;
 	struct Arrow { std::string action; Rect at; float next = 0; } arrow_;   // the arrow button held by the mouse
-	std::optional<Rect> focus_;             // what the arrow keys stand on; a moved mouse takes over
+	bool keyed_ = false;                    // Return is clicking the focused place; a mouse click is not
+	std::optional<Rect> focus_;            // what the arrow keys stand on; a moved mouse takes over
 	float restX_ = 0, restY_ = 0;
 	std::size_t entry_ = 0;                 // the list entry being drawn
 	std::map<std::string, long, std::less<>> lastLine_, seen_;   // of every list and text with a name: the last line that can be on top, lines in sight
