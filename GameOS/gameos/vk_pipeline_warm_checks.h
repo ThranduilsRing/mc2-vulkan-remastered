@@ -21,14 +21,20 @@ constexpr unsigned workerBudget(unsigned available) {
 // All transitions run under the pool lock. The render owner and teardown
 // compete for the same handle, so taking it must also empty the slot.
 template<class Handle> struct ReplaySlot {
-    enum class State { Pending, Running, Finished };
+    enum class State { Dormant, Pending, Running, Finished };
     State state = State::Pending;
     Handle handle{};
 
     bool pending() const { return state == State::Pending; }
     bool running() const { return state == State::Running; }
+    void defer() { state = State::Dormant; }
+    bool request() {
+        if (state != State::Dormant) return false;
+        state = State::Pending;
+        return true;
+    }
     bool claimPending() {
-        if (!pending()) return false;
+        if (!pending() && state != State::Dormant) return false;
         state = State::Finished;
         return true;
     }

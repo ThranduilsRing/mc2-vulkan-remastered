@@ -540,7 +540,7 @@ VkPipeline replay(Pool& p, const Entry& e) {
     for (auto m : modules) vkDestroyShaderModule(p.dev, m, nullptr);
     return ok ? pipe : VK_NULL_HANDLE;
 }
-void workerMain() {
+void workerMain(bool serveRequests) {
     Pool& p = pool();
     mc2::platform::BelowNormalThreadPriority();   // on a few-core CPU the main thread's loading work wins
     for (;;) {
@@ -549,7 +549,7 @@ void workerMain() {
         {   std::unique_lock l(p.m);
             p.cv.wait(l, [&] {
                 while (p.next < p.jobs.size() && !p.jobs[p.next].slot.pending()) ++p.next;
-                return p.stopping || p.next < p.jobs.size() || !p.awaitingScene;
+                return p.stopping || p.next < p.jobs.size() || (!p.awaitingScene && !serveRequests);
             });
             if (p.stopping || p.next >= p.jobs.size()) return;
             job = &p.jobs[p.next++]; job->slot.begin();
@@ -606,6 +606,40 @@ void installHooks() {
 static std::atomic<void (*)()> g_waitPump{nullptr};
 void setWaitPump(void (*pump)()) { g_waitPump.store(pump, std::memory_order_release); }
 
+static VkPipeline takeMatching(Pool& p, Job& j, Entry& entry) {
+    // Compare complete normalized descriptions including layouts, pass and
+    // specialization data. The hash is only an index. recording() checked SPIR-V.
+    if (p.stopping || !j.slot.handle || entry.flags || j.e->bytes() != entry.bytes()) return VK_NULL_HANDLE;
+    ++p.st.adopted;
+    return j.slot.take();
+}
+
+bool canDefer(std::string_view island, std::string_view variant) {
+    Pool& p = pool(); std::lock_guard l(p.m);
+    if (p.stopping || !p.st.workers) return false;
+    for (const Job& job : p.jobs) {
+        if (job.island >= 0 && p.islands[job.island].name == island && job.variant == variant)
+            return job.slot.state != ReplaySlot<VkPipeline>::State::Finished || job.slot.handle;
+    }
+    return false;
+}
+
+VkResult request(VkDevice dev, Entry& entry, VkPipeline* out) {
+    Pool& p = pool(); std::unique_lock l(p.m, std::try_to_lock);
+    if (!l) return VK_NOT_READY;
+    const auto it = p.byKey.find(entry.key);
+    if (p.stopping || dev != p.dev || !p.st.workers || it == p.byKey.end()) return VK_INCOMPLETE;
+    Job& j = p.jobs[it->second];
+    if (j.slot.request()) {
+        // Revisit the skipped slot. Running and finished jobs cannot be taken again.
+        p.next = std::min(p.next, it->second);
+        p.cv.notify_all();
+    }
+    if (j.slot.pending() || j.slot.running()) return VK_NOT_READY;
+    *out = takeMatching(p, j, entry);
+    return *out ? VK_SUCCESS : VK_INCOMPLETE;
+}
+
 VkPipeline claim(VkDevice dev, Entry& entry, bool canTake) {
     Pool& p = pool(); std::unique_lock l(p.m);
     const auto it = p.byKey.find(entry.key);
@@ -623,11 +657,7 @@ VkPipeline claim(VkDevice dev, Entry& entry, bool canTake) {
         ++p.st.waitedOnWorker; p.st.waitMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         if (j.island >= 0) ++p.islands[j.island].waited;
     }
-    // Compare complete normalized descriptions including layouts, pass and
-    // specialization data. The hash is only an index. recording() checked SPIR-V.
-    if (!canTake || p.stopping || !j.slot.handle || entry.flags || j.e->bytes() != entry.bytes()) return VK_NULL_HANDLE;
-    ++p.st.adopted;
-    return j.slot.take();
+    return canTake ? takeMatching(p, j, entry) : VK_NULL_HANDLE;
 }
 // The parts of an entry's key, for finding which part differs between a registry recipe and the runtime pipeline that should equal it.
 static std::string keyParts(const Entry& src) {
@@ -715,6 +745,7 @@ static void addRegistryRecipes(Pool& p, std::vector<RegistryRecipe>& registry) {
             continue;
         }
         p.byKey[r.entry->key] = p.jobs.size(); ++is.accepted; p.jobs.push_back(Job{std::unique_ptr<Entry>(r.entry.release()), {}, false, idx, std::move(r.variant)});
+        if (r.onDemand) p.jobs.back().slot.defer();
     }
 }
 
@@ -772,7 +803,8 @@ void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path&
         std::fprintf(stderr, "[VK_BG_PIPE v1] when=start enabled=%d manifest_jobs=%zu user=%u seed=%u older_build=%u dropped=%u workers=%u\n", enabled ? 1 : 0, p.jobs.size(), fromUser, fromSeed, fromOlderBuild, dropped, workers);
     // Thread exhaustion must leave a usable synchronous path.
     for (unsigned i = 0; i < workers; ++i) {
-        try { p.threads.emplace_back(workerMain); }
+        // One sleeping worker can still accept an optional variant after load.
+        try { p.threads.emplace_back(workerMain, i == 0); }
         catch (const std::system_error&) { break; }
     }
     std::lock_guard l(p.m);

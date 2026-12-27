@@ -53,6 +53,9 @@ void deviceLost();
 // True once any thread saw VK_ERROR_DEVICE_LOST. The device never comes back: callers stop queue work and the host exits at the next frame top.
 bool deviceLostLatched();
 VkResult graphics(VkDevice, VkPipelineCache, uint32_t, const VkGraphicsPipelineCreateInfo*, const VkAllocationCallbacks*, VkPipeline*, uint64_t frame = UINT64_MAX);
+// For draws with an equivalent general pipeline. Only adopt a ready worker
+// result, never compile inline. Retry VK_NOT_READY on a later frame.
+VkResult requestGraphics(VkDevice, const VkGraphicsPipelineCreateInfo&, VkPipeline*, uint64_t frame);
 VkResult compute(VkDevice, VkPipelineCache, uint32_t, const VkComputePipelineCreateInfo*, const VkAllocationCallbacks*, VkPipeline*, uint64_t frame = UINT64_MAX);
 void shader(VkShaderModule, std::string_view path, std::span<const uint32_t> code);
 void forgetShader(VkShaderModule);

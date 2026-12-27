@@ -263,6 +263,29 @@ static bool visit_water_pipelines(WaterIsland* s, VkDriverId waterDrv, bool dept
     return true;
 }
 
+static bool earlyVariant(std::string_view name) {
+    return name == "early" || name == "early-sun";
+}
+
+void requestEarlyWater(WaterIsland* s, VkDriverId driver, bool sun, uint64_t frame) {
+    auto& wanted = sun ? s->pipeEarlySun : s->pipeEarly;
+    auto& next = s->nextEarlyRequest[sun];
+    if (wanted || frame < next) return;
+    // Reconstruct the same description only occasionally during a long compile.
+    // A missing recipe, failed compile or shader reload keeps the general path.
+    next = UINT64_MAX;
+    visit_water_pipelines(s, driver, false, [&](std::string_view, mc2vk::OwnedPipeline& pipe,
+                                                const VkGraphicsPipelineCreateInfo& gp) {
+        if (&pipe != &wanted) return true;
+        // A pending request is normal and must not latch a device creation error.
+        VkPipeline handle = VK_NULL_HANDLE;
+        const VkResult result = mc2vk::infra::requestGraphics(s->device, gp, &handle, frame);
+        if (result == VK_SUCCESS) pipe = mc2vk::OwnedPipeline(s->device, handle);
+        if (result == VK_NOT_READY) next = frame + 16;
+        return true;
+    });
+}
+
 bool init_island(WaterIsland* s, int w, int h) {
     s->w = w; s->h = h; s->sceneGen = mc2SharedSceneColorGeneration();
     s->lowQuality = mc2::options::current().baseQuality < 2;
@@ -384,13 +407,14 @@ bool init_island(WaterIsland* s, int w, int h) {
         const int debugMode = gos_GetWaterFsDebugMode();
         if (!visit_water_pipelines(s, ctx.driverId(), debugMode == 10 || debugMode == 11,
                 [&](std::string_view name, mc2vk::OwnedPipeline& pipe, const VkGraphicsPipelineCreateInfo& gp) {
+            if (earlyVariant(name) && mc2vk::warm::canDefer("water", name)) return true;
             if (mc2vk::create(pipe, s->device, [&](auto* h) { return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &gp, nullptr, h); }))
                 return true;
             vlog("vkCreateGraphicsPipelines failed for water %.*s.", static_cast<int>(name.size()), name.data());
             return false;
         })) return false;
         mc2vk::nameObject(s->device, s->pipe.get(), "water.pipe");
-        mc2vk::nameObject(s->device, s->pipeEarly.get(), "water.pipeEarly");
+        if (s->pipeEarly) mc2vk::nameObject(s->device, s->pipeEarly.get(), "water.pipeEarly");
         // maskCoverage (live-reflection coverage mask) is built by create_mask_coverage when the live reflection resources are.
     }
 
@@ -467,7 +491,7 @@ void mc2vk::pipereg::enumerateWater(const Environment& env, const warm::ShaderFn
     const int debugMode = gos_GetWaterFsDebugMode();
     visit_water_pipelines(&recipe, env.driverId, debugMode == 10 || debugMode == 11,
         [&](std::string_view name, mc2vk::OwnedPipeline&, const VkGraphicsPipelineCreateInfo& gp) {
-            out.push_back({"water", std::string(name), warm::captureGraphics(gp, shaders)});
+            out.push_back({"water", std::string(name), warm::captureGraphics(gp, shaders), earlyVariant(name)});
             return true;
         });
     if (reflect_live_active()) {

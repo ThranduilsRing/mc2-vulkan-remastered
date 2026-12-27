@@ -225,6 +225,8 @@ struct WaterIsland : mc2vk::IslandState {
     // Water receives the movers' ray traced sun shadow (mechs are RT-only): pipe/pipeEarly again with water_geom_rt and the sun TLAS set 2.
     mc2vk::OwnedShaderModule fragSun, fragEarlySun;
     mc2vk::OwnedPipeline pipeSun, pipeEarlySun;
+    // Independent retry clocks because the sun TLAS can become available mid-mission.
+    uint64_t nextEarlyRequest[2]{};
     mc2vk::rt::RayQuerySet sunSets[mc2vk::kMaxFramesInFlight];
     bool sunReady = false;
     mc2vk::OwnedPipeline debugWater[3];
@@ -295,6 +297,7 @@ bool ensure_hdri(WaterIsland* s, uint64_t hdriGeneration);
 bool import_shore_tex(WaterIsland* s, const void* texels, int texelsW, int texelsH, bool isFloat, mc2vk::ResidentTextureRef& texture, bool* real);
 bool ensure_shore(WaterIsland* s);
 bool init_island(WaterIsland* s, int w, int h);
+void requestEarlyWater(WaterIsland* s, VkDriverId driver, bool sun, uint64_t frame);
 }  // namespace vk_water_detail
 
 

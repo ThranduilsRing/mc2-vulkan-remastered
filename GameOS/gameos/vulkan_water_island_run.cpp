@@ -926,14 +926,6 @@ static int run_water(
         mc2vk::infra::setSceneViewport(cb, static_cast<uint32_t>(w), static_cast<uint32_t>(h));
         const VkRect2D sceneScissor{{0, 0}, {static_cast<uint32_t>(w), static_cast<uint32_t>(h)}};
         vkCmdSetScissor(cb, 0, 1, &sceneScissor);
-        // Match the bound terrain UBO: only its GPU-ready fine surface makes discard dead.
-        const bool earlyWater = ground->visualWaterEligible;
-        static int lastEarlyWater = -1;
-        if (lastEarlyWater != static_cast<int>(earlyWater)) {
-            vlog("WATER_MODULE selected=%s uploaded_visual_eligible=%d", earlyWater ? "early" : "standard", static_cast<int>(earlyWater));
-            lastEarlyWater = static_cast<int>(earlyWater);
-        }
-        VkPipeline shadePipe = earlyWater ? s->pipeEarly.get() : s->pipe.get();
         VkDescriptorSet sunSet = VK_NULL_HANDLE;
         if (s->sunReady) {
             const auto sunTlas = mc2vk::rt::scene::sunShadowTlas();
@@ -941,8 +933,21 @@ static int run_water(
                     nat ? std::optional<float>(nat->waterElevation - 32.0f) : std::nullopt)) {
                 s->sunSets[par].writeTlas(s->device, 0, sunTlas);
                 sunSet = s->sunSets[par].set();
-                shadePipe = earlyWater ? s->pipeEarlySun.get() : s->pipeSun.get();
             }
+        }
+        // Early depth changes only the test order. Until ready, shade with the
+        // same sun mode and full fragment shader. The fine surface makes the
+        // shade discard dead, and absorption always keeps its own pipeline.
+        const bool sun = sunSet != VK_NULL_HANDLE;
+        if (ground->visualWaterEligible)
+            requestEarlyWater(s, slotCtx.driverId(), sun, slotCtx.tracker().frameNo());
+        const auto& early = sun ? s->pipeEarlySun : s->pipeEarly;
+        const bool earlyWater = ground->visualWaterEligible && early;
+        const VkPipeline shadePipe = earlyWater ? early.get() : (sun ? s->pipeSun : s->pipe).get();
+        static int lastEarlyWater = -1;
+        if (lastEarlyWater != static_cast<int>(earlyWater)) {
+            vlog("WATER_MODULE selected=%s uploaded_visual_eligible=%d", earlyWater ? "early" : "standard", static_cast<int>(ground->visualWaterEligible));
+            lastEarlyWater = static_cast<int>(earlyWater);
         }
         mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, shadePipe);
         if (profileMode >= 0) {
