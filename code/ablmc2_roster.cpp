@@ -1062,7 +1062,7 @@ void execSetMoveArea (void) {
 
 void execClearTacOrder (void) {
 
-	if (CurObject)
+	if (CurObject && CurObject->getPilot())
 		CurObject->getPilot()->clearCurTacOrder();
 }
 
