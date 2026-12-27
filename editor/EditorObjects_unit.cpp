@@ -283,7 +283,7 @@ bool Unit::load( FitIniFile* file, int warriorNumber )
 	{
 		long tmpOrder = ORDER_NONE;
 		if ( NO_ERR == file->readIdLong( "OrderType", tmpOrder ) )
-			orderType = (int)tmpOrder;
+			{ orderType = (int)tmpOrder; orderAuthored = true; }
 		long tmpStance = 2;
 		if ( NO_ERR == file->readIdLong( "OrderStance", tmpStance ) )
 			stance = (int)tmpStance;
