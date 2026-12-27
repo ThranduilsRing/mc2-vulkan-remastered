@@ -1351,11 +1351,13 @@ void PilotPromotionArea::update()
 		}
 
 		lastCheck = index;
-		areaRight.buttons[0].disable( false );
+		if ( areaRight.buttonCount > 0 )
+			areaRight.buttons[0].disable( false );
 	}
 	else if ( index == -1 )
 	{
-		areaRight.buttons[0].disable( true );
+		if ( areaRight.buttonCount > 0 )
+			areaRight.buttons[0].disable( true );
 	}
 
 	selSkillAnim.update();
