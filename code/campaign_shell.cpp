@@ -9,6 +9,7 @@
 #include <cmath>
 #include <ctime>
 #include <filesystem>
+#include <format>
 #include <limits>
 #include <map>
 #include <optional>
@@ -979,7 +980,17 @@ private:
 				if ( o.count <= 0 || !part ) continue;
 				auto& r = out.emplace_back();
 				r.offer = id;
-				r.value = { { "part", part->get().getName() }, { "count", std::to_string( o.count ) }, { "cost", std::to_string( o.price ) } };
+				// Offers have source prices, but bought pieces share a bin by fitted component.
+				const char* name = part->get().getName();
+				long owned = 0;
+				if ( const auto bin = ld->extra.parts.find( name ); bin != ld->extra.parts.end() )
+				{
+					const auto& [partName, pieces] = *bin;
+					owned = pieces;
+				}
+				r.value = { { "part", name }, { "count", std::to_string( o.count ) }, { "cost", std::to_string( o.price ) },
+					{ "owned", std::to_string( owned ) },
+					{ "weight", std::format( "{}", part->get().getWeight() ) }, { "affordable", ld->getCBills() >= o.price ? "1" : "" } };
 			}
 		}
 		else if ( source == "parts" )
@@ -1310,6 +1321,7 @@ private:
 		else if ( verb == "buypart" && selected_.offer >= 0 )
 		{
 			note_ = ld->buyPart( selected_.offer );
+			if ( mc1 && note_.empty() ) note_ = "Bought 1 for " + selected_.value["cost"] + " RP.";
 			selected_ = {};
 		}
 		else if ( verb == "buy" && selected_.variant && !selected_.mech )
