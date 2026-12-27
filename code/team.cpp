@@ -263,7 +263,8 @@ bool Team::isCapturing (GameObjectWatchID targetWID, GameObjectWatchID exceptWID
 			if (roster[i] == exceptWID)
 				continue;
 			MoverPtr mover = dynamic_cast<MoverPtr>(ObjectManager->getByWatchID(roster[i]));
-			Assert(mover != nullptr, roster[i], " Team.isTargeting: NULL mover ");
+			if (!mover)
+				continue;	// a freed mover can leave its WID in the roster
 			MechWarriorPtr pilot = mover->getPilot();
 			if (pilot && (pilot->getCurTacOrder()->code == TACTICAL_ORDER_CAPTURE)) {
 				GameObjectPtr target = pilot->getCurTacOrder()->getTarget();
@@ -274,7 +275,8 @@ bool Team::isCapturing (GameObjectWatchID targetWID, GameObjectWatchID exceptWID
 	else
 		for (long i = 0; i < rosterSize; i++) {
 			MoverPtr mover = dynamic_cast<MoverPtr>(ObjectManager->getByWatchID(roster[i]));
-			Assert(mover != nullptr, roster[i], " Team.isTargeting: NULL mover ");
+			if (!mover)
+				continue;
 			MechWarriorPtr pilot = mover->getPilot();
 			if (pilot && (pilot->getCurTacOrder()->code == TACTICAL_ORDER_CAPTURE)) {
 				GameObjectPtr target = pilot->getCurTacOrder()->getTarget();
@@ -295,7 +297,8 @@ void Team::statusCount (std::span<int, 9> statusTally) {
 	for (long i = 0; i < rosterSize; i++) 
 	{
 		MoverPtr obj = static_cast<MoverPtr>(ObjectManager->getByWatchID(roster[i]));
-		Assert(obj != nullptr, i, " Team.statusCount: NULL roster object ");
+		if (!obj)
+			continue;	// a freed mover can leave its WID in the roster
 		MechWarriorPtr pilot = obj->getPilot();
 		if (!obj->getExists())
 			statusTally[8]++;
