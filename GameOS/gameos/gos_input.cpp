@@ -627,3 +627,7 @@ void runSDLAcceptance() {
 } // namespace
 
 } // namespace input
+
+const gos::gamepad::Synth& gos::gamepad::frameInput() {
+    return input::s_padSynth;
+}

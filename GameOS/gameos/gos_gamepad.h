@@ -64,7 +64,16 @@ struct Synth {
     float cursorDx = 0, cursorDy = 0;  // tactical cursor motion, window points, +y = down
     float aimDx = 0, aimDy = 0;      // pilot torso twist / aim motion, mouse-delta units
     float wheel = 0;                 // zoom, wheel ticks (may be fractional; caller accumulates)
+
+    // Pilot input records fractions of a window. Use one reference resolution
+    // so that a stick sweep has the same speed on every display.
+    void addPilotAim(float& x, float& y) const {
+        x += aimDx / 1920.0f;
+        y += aimDy / 1080.0f;
+    }
 };
+
+const Synth& frameInput();
 
 // Is a binding source (Source in gamepad_bindings.h: a button, or a trigger past half travel) held in this frame.
 bool sourceDown(const State& s, int source);
