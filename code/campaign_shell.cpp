@@ -15,6 +15,7 @@
 #include <utility>
 #include "Platform/FileSystem.hpp"
 #include "logisticsscreen.h"
+#include "logistics.h"
 #include "logisticsdialog.h"
 #include "save_delete_target.h"
 #include "logisticsdata.h"
@@ -1102,6 +1103,18 @@ private:
 		{
 			confirm_ = action;
 			note_ = action == "new" ? "Restart campaign? Enter: yes   Esc: no" : "Quit game? Enter: yes   Esc: no";
+		}
+		else if ( action == "opening" )
+		{
+			FullPathFileName path;
+			path.init( moviePath, "mc1_opening", ".bik" );
+			if ( !logistics || !fileExists( path ) ) note_ = "Opening movie missing. Reimport with OPENING.SMK.";
+			else
+			{
+				// Logistics owns full-screen playback and returns to this menu on skip or EOF.
+				film_.reset();
+				logistics->playFullScreenVideo( "mc1_opening" );
+			}
 		}
 		else if ( action == "save" )
 		{
