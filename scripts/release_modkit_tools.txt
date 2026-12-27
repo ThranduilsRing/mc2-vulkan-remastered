@@ -1,7 +1,7 @@
 # The campaign converters of the modkit (tools/README-CONVERT.md) live in our tools repo, not here: folder modkit/ of this commit.
 # scripts/build_release.sh and scripts/release_update.py unpack it into modkit/ and stop unless it holds exactly these files.
 # Our code and number tables only: nothing of MechCommander 1 or MechWarrior 4 may come in here.
-commit 88773dff54bb32e6a6adda438366244c31631603
+commit 6674d89633cac6a910d874ff87e9baa1b3edb510
 tools/README-CONVERT.md
 tools/convert_game.py
 tools/convert_lib/__init__.py
