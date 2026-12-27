@@ -81,6 +81,29 @@ static std::string stripLineComment(const std::string& line)
     return line;
 }
 
+static bool hasUnquotedCloseBrace(const std::string& line)
+{
+    bool quoted = false;
+    bool escaped = false;
+    for (char c : line) {
+        if (escaped) {
+            escaped = false;
+            continue;
+        }
+        if (c == '\\') {
+            escaped = true;
+            continue;
+        }
+        if (c == '"') {
+            quoted = !quoted;
+            continue;
+        }
+        if (!quoted && c == '}')
+            return true;
+    }
+    return false;
+}
+
 static std::string unquote(std::string value)
 {
     value = trim(value);
@@ -221,7 +244,7 @@ std::vector<Block> parseTypedFit(const char* path)
             continue;
         }
 
-        if (line.find('}') != std::string::npos) {
+        if (hasUnquotedCloseBrace(line)) {
             blocks.push_back(current);
             current = Block();
             inBlock = false;
