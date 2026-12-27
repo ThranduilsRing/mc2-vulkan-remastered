@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 #include "campaign_shell.h"
+#include "../GuiRuntime/PlayerFrontEnd.h"
 #include "call_in_rp.h"
 #include "controlgui.h"
 #include "forcegroupbar.h"
@@ -442,18 +443,27 @@ void CampaignHud::render( ControlGui& gui )
 			}
 			else
 			{
+				// MC1 settles only enemy 'Mechs. The ordinary salvage screen's
+				// optional vehicle rows never reach this campaign's inventory.
+				const bool mc1 = PlayerFrontEnd::activeModId() == "mc1_campaign" && !LogisticsData::instance->isSingleMission();
 				for ( int i = 0; i < ObjectManager->numMechs; ++i )
 				{
 					BattleMech* m = ObjectManager->getMech( i );
-					LogisticsVariant* v = LogisticsData::instance->getVariant( m->variantName ).transform( []( auto ref ) { return &ref.get(); } ).value_or( nullptr );
-					if ( m->moveLevel != 2 && !m->prizeWreck && mc2wreck::salvageable( m->isDisabled(), m->isDestroyed(), m->causeOfDeath, false ) && !LogisticsData::instance->footHidden( v ) )
+					if ( !m ) continue;
+					if ( mc1 )
 					{
-						std::string d = m->variantName;
-						for ( char& ch : d ) ch = static_cast<char>( std::toupper( static_cast<unsigned char>( ch ) ) );
-						rows.emplace_back( d, g_damage[0] );
+						if ( !mc2::shell::salvageVariant( m ) ) continue;
 					}
+					else
+					{
+						LogisticsVariant* v = LogisticsData::instance->getVariant( m->variantName ).transform( []( auto ref ) { return &ref.get(); } ).value_or( nullptr );
+						if ( m->prizeWreck || m->moveLevel == 2 || !mc2wreck::salvageable( m->isDisabled(), m->isDestroyed(), m->causeOfDeath, false ) || LogisticsData::instance->footHidden( v ) ) continue;
+					}
+					std::string d = m->variantName;
+					for ( char& ch : d ) ch = static_cast<char>( std::toupper( static_cast<unsigned char>( ch ) ) );
+					rows.emplace_back( d, g_damage[0] );
 				}
-				for ( int i = 0; i < ObjectManager->numVehicles; ++i )
+				for ( int i = 0; !mc1 && i < ObjectManager->numVehicles; ++i )
 					if ( LogisticsVariant* v = SalvageMechScreen::vehicleRowVariant( ObjectManager->getVehicle( i ) ) )
 					{
 						std::string d = v->getName();

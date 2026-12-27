@@ -16,6 +16,8 @@
 #include "mc2str.h"
 
 class LogisticsScreen;
+class BattleMech;
+class LogisticsVariant;
 
 namespace mc2::shell {
 
@@ -366,6 +368,7 @@ std::unique_ptr<LogisticsScreen> open( std::string_view name, bool lost = false 
 enum class LossChoice { Ask, Retry, Skip };
 LossChoice lossChoice( const LogisticsScreen* page );
 bool settles( const LogisticsScreen* page );   // a result page with Salvage = 1: nothing of ours follows it
+LogisticsVariant* salvageVariant( BattleMech* m );   // shared by the MC1 field list and automatic settlement
 void grantStart();                             // units, pilots and money of data/ui/shell/start.fit, block [<first mission>]
 // A debrief can pass the exit check with only the small close icon. Reuse its
 // whole action so the clock and contract selection advance exactly as on Escape.

@@ -722,10 +722,8 @@ private:
 		for ( int i = 0; i < ObjectManager->numMechs; ++i )
 		{
 			BattleMech* m = ObjectManager->getMech( i );
-			if ( !m || m->moveLevel == 2 || !Team::home || !m->getTeam() || !Team::home->isEnemy( m->getTeam() ) ||
-				!mc2wreck::salvageable( m->isDisabled(), m->isDestroyed(), m->causeOfDeath, false ) ) continue;
-			LogisticsVariant* v = ld->getVariant( m->variantName ).transform( []( auto ref ) { return &ref.get(); } ).value_or( nullptr );
-			if ( !v || ld->footHidden( v ) ) continue;
+			LogisticsVariant* v = salvageVariant( m );
+			if ( !v ) continue;
 			ld->addMechToInventory( v, static_cast<LogisticsPilot*>( nullptr ), 0 );
 			if ( ld->campaignInfo().linear().damage && !ld->getInventory().empty() ) ld->getInventory().back()->damage = mc2::extra::damageOf( *m );
 			addVariant( salvage_.emplace_back(), v, page_.bullet );
@@ -1878,6 +1876,15 @@ std::unique_ptr<LogisticsScreen> open( std::string_view name, bool lost )
 
 LossChoice lossChoice( const LogisticsScreen* page ) { return page ? static_cast<const Screen*>( page )->choice : LossChoice::Ask; }
 bool settles( const LogisticsScreen* page ) { return page && static_cast<const Screen*>( page )->settles(); }
+
+LogisticsVariant* salvageVariant( BattleMech* m )
+{
+	if ( !m || m->moveLevel == 2 || !Team::home || !m->getTeam() || !Team::home->isEnemy( m->getTeam() ) ||
+		!mc2wreck::salvageable( m->isDisabled(), m->isDestroyed(), m->causeOfDeath, false ) ) return nullptr;
+	auto* ld = LogisticsData::instance;
+	auto v = ld->getVariant( m->variantName );
+	return v && !ld->footHidden( &v->get() ) ? &v->get() : nullptr;
+}
 
 void grantStart()
 {
