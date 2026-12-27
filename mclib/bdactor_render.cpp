@@ -44,6 +44,11 @@ uint32_t captureForcedBuildingHighlight()
 	}();
 	return s_forced;
 }
+
+long clampedRelation(long relation)
+{
+	return relation < 0 ? 0 : (relation > 2 ? 2 : relation);
+}
 }  // namespace
 
 bool BldgAppearance::drawRecordCurrent() const
@@ -59,7 +64,7 @@ void BldgAppearance::commitDrawHighLight()
 	uint32_t highLight{0x007f7f7f};
 	if ((teamId > -1) && (teamId < 8)) {
 		static std::array<unsigned long, 3> highLightTable = {0x00007f00, 0x0000007f, 0x007f0000};
-		highLight = static_cast<uint32_t>(highLightTable[homeTeamRelationship]);
+		highLight = static_cast<uint32_t>(highLightTable[clampedRelation(homeTeamRelationship)]);
 	}
 	uint32_t argb = (selected & DRAW_COLORED) ? highLight : static_cast<uint32_t>(highlightColor);
 	if (drawFlash) argb = flashColor;
@@ -154,7 +159,7 @@ long BldgAppearance::render (long depthFixup)
 		uint32_t color = SD_BLUE;
 		if ((teamId > -1) && (teamId < 8)) {
 			static std::array<uint32_t, 3> colorTable = {SB_GREEN | 0xff000000, SB_BLUE | 0xff000000, SB_RED| 0xff000000};
-			color = colorTable[homeTeamRelationship];
+			color = colorTable[clampedRelation(homeTeamRelationship)];
 		}
 
 		// The highlight (selection colour, damage flash, capture override) is set by the extract commit (commitDrawHighLight)
@@ -650,7 +655,7 @@ long TreeAppearance::render (long depthFixup)
 		long color = SD_BLUE;
 		if ((teamId > -1) && (teamId < 8)) {
 			static std::array<uint32_t, 3> colorTable = {SB_GREEN | 0xff000000, SB_BLUE | 0xff000000, SB_RED | 0xff000000};
-			color = colorTable[homeTeamRelationship];
+			color = colorTable[clampedRelation(homeTeamRelationship)];
 		}
 		bool submittedToGpu = false;
 		{
