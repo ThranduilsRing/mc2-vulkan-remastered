@@ -199,6 +199,10 @@ TEST_CASE("pilot surface trace stops at narrow crests, water and the final parti
 
 TEST_CASE("pilot wheel cannot carry the sight outside a close target at level pitch") {
 	using namespace camera;
+	CHECK(wheelZoom(1, accumulateWheel(0, 100)) == doctest::Approx(1.1f));
+	CHECK(accumulateWheel(1, -300) == -2);
+	CHECK(accumulateWheel(14, 300) == 15);
+	CHECK(accumulateWheel(-14, -300) == -15);
 	for (float side : {-7.f, 7.f}) for (float zoom : {kZoomMin, kZoomMax}) {
 		const auto r = placeChase(chaseRig({}, 0, kNeutralPitchDeg, 0, side, 2.2f, zoom),
 			2.2f, -1, {}, [](Vec3) { return 0.f; }).rig;

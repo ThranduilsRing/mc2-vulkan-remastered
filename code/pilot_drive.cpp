@@ -1032,8 +1032,7 @@ void sampleFrameInput() {
 	mk.d = userInput->getKeyDown(KEY_D); mk.x = userInput->getKeyDown(KEY_X) || userInput->getKeyDown(KEY_BACK);   // Backspace is a second full-stop key (journaled with X)
 	mk.shift = userInput->shift();
 	if (g.mech && g.view == View::Chase) {
-		const int wheel = static_cast<int>(userInput->getMouseWheelDelta());
-		g.pendingWheel = std::clamp(g.pendingWheel + std::clamp(wheel, -15, 15), -15, 15);
+		g.pendingWheel = camera::accumulateWheel(g.pendingWheel, userInput->getMouseWheelDelta());
 	}
 	Input in = inputFromMoveKeys(mk);
 	in.twistKey = axis(userInput->getKeyDown(KEY_Q), userInput->getKeyDown(KEY_E));
