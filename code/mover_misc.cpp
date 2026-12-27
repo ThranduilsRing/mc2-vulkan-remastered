@@ -512,7 +512,8 @@ void Mover::Load (MoverData *data)
 	// An explosion uses the bin's cached pool index. Repair a broken link by the
 	// same master id as mech initialization, without rebuilding the saved totals.
 	const int firstBin = numOther + numWeapons;
-	const int endBin = std::min<int>(firstBin + numAmmos, std::size(inventory));
+	// Ground vehicles never link their bins (the index stays -1): only mechs are repaired.
+	const int endBin = getObjectClass() == BATTLEMECH ? std::min<int>(firstBin + numAmmos, std::size(inventory)) : firstBin;
 	const int pools = std::clamp<int>(numAmmoTypes, 0, MAX_AMMO_TYPES);
 	for (int i = firstBin; i < endBin; ++i) {
 		auto& bin = inventory[i];
