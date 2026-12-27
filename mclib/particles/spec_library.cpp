@@ -71,6 +71,8 @@ void SpecLibrary::Load(Stuff::MemoryStream* stream)
         gosFX::Effect::Specification* pspec =
             gosFX::Effect::Specification::Create(stream, version);
         m_effects[i].reset(pspec);
+        if (!pspec)
+            continue;
         Check_Object(m_effects[i].get());
         m_effects[i]->m_effectID = i;
     }

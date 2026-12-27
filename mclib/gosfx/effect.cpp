@@ -262,11 +262,15 @@ gosFX::Effect__Specification*
 	Check_Object(stream);
 	Stuff::RegisteredClass::ClassID class_id;
 	*stream >> class_id;
+	if (static_cast<unsigned>(class_id) >= Stuff::ClassIDCount)
+		return nullptr;
 	gosFX::Effect::ClassData* class_data =
 		Cast_Pointer(
 			gosFX::Effect::ClassData*,
 			Stuff::RegisteredClass::FindClassData(class_id)
 		);
+	if (!class_data || !class_data->specificationFactory)
+		return nullptr;
 	Check_Object(class_data);
 	Check_Pointer(class_data->specificationFactory);
 	gosFX::Effect__Specification *spec =
