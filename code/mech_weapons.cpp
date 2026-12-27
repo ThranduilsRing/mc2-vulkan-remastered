@@ -163,6 +163,14 @@ long BattleMech::fireWeapon (GameObjectPtr target, float targetTime, long weapon
 		return (3);
 	}
 
+	// The shoulder can see over a ridge that still masks a low arm. Test
+	// the actual surviving hardpoint before rolls, ammo or recycle changes.
+	if (pilotRange && targetPoint && !getWeaponIndirectFire(weaponIndex) &&
+		mc2::pilot::muzzleBlocked(getPositionFromHS(sourceHotSpot), *targetPoint)) {
+		fireGateTrace(getWatchID(false), weaponIndex, "pilot_surface");
+		return mc2::pilot::kPilotShotBlocked;
+	}
+
 	// FIREGATE-REGION-END (checked by check-order-gate-coverage.py) — every
 	// silent early-return ABOVE this sentinel must have a fireGateTrace()
 	// within the 4 preceding lines OR a KNOWN_UNCOVERED entry in the checker.

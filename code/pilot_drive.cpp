@@ -531,21 +531,23 @@ void fireHeld(BattleMech* m, const Aim& aim) {
 		if (needLock && src == MissileAim::None) { if (g.tick - g.noLockTick >= 20) mc2::fmt::print_out("[PILOT v1] tick={} event=nolock grp={} w={} (lock-required weapon, no lock: refused)\n", g.tick, grp, w); g.noLockTick = g.tick; return false; }   // LRM / Streak: no lock, no shot
 		const float rangeM = needLock && missileTarget ? ms.meters : aim.meters;
 		const bool inRange = m->weaponInRange(w, rangeM, MapCellDiagonal);
-		volley.check(inRange, needLock || aim.lockOnly);
-		if (!inRange) return false;
+		if (!inRange) { volley.check(false, needLock || aim.lockOnly); return false; }
 		float dmg = 0.0f;
 		glm::vec3 pt = aim.point;
 		g.section = (aim.target && !aim.lockOnly && missileSectionApplies(needLock, aim.target == missileTarget)) ? (aim.heightFrac > 0.62f ? MECH_HIT_SECTION_TOP : aim.heightFrac < 0.33f ? MECH_HIT_SECTION_BOTTOM : MECH_HIT_SECTION_MIDDLE) : -1;
-		// A shot at a different lock keeps its normal roll. For air targets pass
-		// the airborne point even when the model lacks a named hit node.
+		// Direct assist needs an endpoint for the muzzle check too. Only
+		// the reticle's own contact gets a forced section and guaranteed hit.
 		GameObjectPtr recipient = needLock ? missileTarget : aim.target;
 		const bool directed = !aim.lockOnly && (!needLock || recipient == aim.target);
-		if (!directed && flyer(recipient)) pt = aimCentre(recipient);
+		const bool fixed = directed || !needLock || flyer(recipient);
+		if (!directed && fixed) pt = aimCentre(recipient);
 		g.firingRangeM = rangeM;
 		const long rc = m->fireWeapon(recipient, scenarioTime, w, 0, -1,
-			directed || flyer(recipient) ? &pt : nullptr, dmg);
+			fixed ? &pt : nullptr, dmg);
 		g.firingRangeM.reset();
 		g.section = -1;
+		if (rc == kPilotShotBlocked) volley.masked = true;
+		else volley.check(true, needLock || aim.lockOnly);
 		if (rc != 0) {
 			if (g.tick % 30 == 0) mc2::fmt::print_out("[PILOT v1] tick={} event=nofire grp={} w={} rc={}\n", g.tick, grp, w, rc);
 			return false;
@@ -811,6 +813,9 @@ void drawRoster(ImDrawList* dl, const HudLayout& L, const BattleMech* me, float 
 float actualMps(BattleMech* m, float dt);
 
 std::optional<float> firingRangeM(const GameObject* m) { return m && m == g.mech ? g.firingRangeM : std::nullopt; }
+bool muzzleBlocked(glm::vec3 muzzle, glm::vec3 point) {
+	return camera::surfaceBlocks(metres(muzzle), metres(point), surfaceDistance);
+}
 int forcedSection() { return g.section; }
 bool pilotOnly() { return mc2::rules::current().pilotOnly && !mc2::net::active(); }
 unsigned long onlySeatWatchId() { return pilotOnly() ? g.onlySeatWid : 0; }
@@ -1369,7 +1374,8 @@ void simTickBegin() {
 		}
 		Aim shot = aim;
 		// Even at point-blank range, a manual miss stays on the sight.
-		if (aimFallsBackToLock(g.assistMode, shot.target != nullptr, g.lockTarget != nullptr, shot.structureBlock)) {
+		if (aimFallsBackToLock(g.assistMode, shot.target != nullptr, g.lockTarget != nullptr, shot.structureBlock) &&
+			!camera::surfaceBlocks(g.sight.rig.eye, metres(aimCentre(g.lockTarget)), surfaceDistance)) {
 			shot.target = g.lockTarget;
 			shot.meters = g.lockMeters;
 			shot.lockOnly = true;

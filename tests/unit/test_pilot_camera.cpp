@@ -190,6 +190,11 @@ TEST_CASE("pilot surface trace stops at narrow crests, water and the final parti
 	CHECK(surfaceHit({9,-5,5.1f}, {-1,0,0}, 9, 25.6f, 0, ridge) < 0);
 	CHECK(surfaceHit({0,0,10}, {0,0,-1}, 4.5f, 25.6f, 6, ridge) == doctest::Approx(4).epsilon(.001));
 	CHECK(surfaceHit({0,0,10}, {0,0,1}, 4.5f, 25.6f, 6, ridge) < 0);
+	const auto trace = [&](Vec3 eye, Vec3 dir, float t) { return surfaceHit(eye, dir, t, 25.6f, 0, ridge); };
+	CHECK_FALSE(surfaceBlocks({-4,0,8}, {4,0,4}, trace));
+	CHECK(surfaceBlocks({-4,0,4}, {4,0,4}, trace));
+	CHECK_FALSE(surfaceBlocks({-4,0,4}, {-1,0,4}, trace));
+	CHECK_FALSE(surfaceBlocks({0,0,5}, {0,0,25}, trace));
 }
 
 TEST_CASE("pilot wheel cannot carry the sight outside a close target at level pitch") {
