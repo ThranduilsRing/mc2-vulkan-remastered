@@ -1,6 +1,7 @@
 #pragma once
 #include "../save_archive.h"
 #include "nat.h"
+#include "sim_rules.h"
 #include <memory>
 #include <iosfwd>
 #include <optional>
@@ -24,7 +25,8 @@ inline constexpr std::size_t maxSimDataBytes = 71855778;
 // A stock install with the MCO and MC2X packs lists 16,000 to 18,000 files (14,368 after one campaign).
 inline constexpr std::size_t maxSimFiles = 24576;
 save::Digest simDataHash(const SimFiles& files);
-// Build-generated identity of the legacy simulation's source trees.
+// The source digest is diagnostic. Only the rules, target and simulation settings gate play.
+std::string_view simSourceHash();
 save::Digest simCodeHash();
 // Dotted-quad IPv4 addresses of this machine, read fresh on every call; never touches ENet.
 std::vector<std::string> lanAddresses();

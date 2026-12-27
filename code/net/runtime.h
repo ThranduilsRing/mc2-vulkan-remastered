@@ -34,7 +34,7 @@ void openLobby(bool host, std::string_view endpoint, std::string_view mission);
 void openMeetingLobby(bool host, std::string_view mission);
 class InternetNat;
 InternetNat& internetNat();   // the lobby's session as the meeting uses it; MC2_MP_STUN=loopback for two copies on one PC
-std::string internetBuildText();   // 16 hex digits of this build's simulation code hash
+std::string internetBuildText();   // compatibility hint only, always check the full hello
 void closeLobby();
 const LobbyState& lobbyState();
 bool lobbyConnected();

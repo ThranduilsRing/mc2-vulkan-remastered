@@ -41,6 +41,7 @@ namespace mc2::net {
 namespace {
 bool enabled = false, hosting = false;
 constexpr const char* rngRequired = "Multiplayer needs deterministic random numbers. Remove MC2_DETERMINISTIC_RNG=0 and restart the game.";
+constexpr const char* unsupportedTarget = "Multiplayer has not been verified for this system and compiler.";
 std::uint32_t rosterTargetCount = 0;
 // Everything this PC says about itself, for both ways of joining.
 Identity localIdentity(const save::Digest& code, std::string_view mission) {
@@ -627,6 +628,7 @@ void openLobby(bool host, std::string_view address, std::string_view mission) {
     try {
         if (enabled) throw std::runtime_error("MP mission already active");
         if (!gate::get<"MC2_DETERMINISTIC_RNG">()) throw std::runtime_error(rngRequired);
+        if (!simulationTarget) throw std::runtime_error(unsupportedTarget);
         prepareLobbyDirectory();
         lobbyIdentity = localIdentity(executableHash(), "lobby");
         lobbyEntries = simEntries();
@@ -859,6 +861,7 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
     if (!fromLobby) origin = MissionOrigin::CommandLine;
     // Equal gate settings alone cannot make two wall-clock seeds agree.
     if (!gate::get<"MC2_DETERMINISTIC_RNG">()) fail(rngRequired);
+    if (!simulationTarget) fail(unsupportedTarget);
     // One overall rendezvous cap, including local cold loading and identity work.
     began = lastProgress = std::chrono::steady_clock::now();
     if (session && !fromLobby) fail("MP mission replacement is not supported");
@@ -882,6 +885,7 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
     }
     for (const auto& component : identity.components)
         trace << "CONTENT " << component.name << ' ' << digestText(component.digest) << '\n';
+    trace << "SIMULATION rules=" << simulationRules << " target=" << simulationTarget << " source=" << simSourceHash() << '\n';
     trace << "IDENTITY executable=";
     for (const auto byte : identity.executable) trace << std::hex << std::setw(2) << std::setfill('0') << static_cast<unsigned>(byte);
     trace << " content=";

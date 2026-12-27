@@ -7,8 +7,7 @@ The exe carries its own deploy fingerprint (printed at startup as "[BUILD_FINGER
 survives copies between deploy directories. Runs on EVERY build (add_custom_target in CMakeLists.txt) and rewrites a file only when something
 but the build time changed, so a no-op build stays one. "built=" is therefore the time of the last fingerprint change, not of the last link.
 
-MC2_SIM_CODE_HASH is the multiplayer handshake: two peers with the same hash run the same simulation. This replaced
-cmake/GenerateBuildFingerprint.cmake (6 s per build) and gives the same hash for the same tree.
+MC2_SIM_CODE_HASH identifies sources for replay and diagnostics. Multiplayer checks simulation rules separately.
 """
 import argparse
 import hashlib
@@ -128,8 +127,7 @@ def sim_files(src):
 def sim_header(src):
     rows = "".join(read(p) + "\n" for p in sorted(Path(src, "Gates").glob("gate_rows_*.inc")))
     manifest, names = platform.system() + "\n", ""
-    # Each simulation setting's row (default and attributes) is part of the identity, so changing a default changes the handshake. A
-    # setting without a row in this tree contributes nothing.
+    # Keep the rows in the diagnostic source digest. The handshake reads their effective values.
     for name in SIM_GATES:
         at = rows.find(f'"{name}"')
         if at >= 0:

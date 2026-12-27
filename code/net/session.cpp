@@ -199,10 +199,11 @@ std::string unsafeSimNamesError(const std::vector<std::string>& keys) {
 bool localSimAsset(std::string_view path) {
     return path.starts_with("data/tgl/") || path.starts_with("data/anim_overrides/");
 }
+std::string_view simSourceHash() { return MC2_SIM_CODE_HASH; }
 save::Digest simCodeHash() {
-    constexpr std::string_view version = MC2_SIM_CODE_HASH;
     save::Archive identity;
-    save::Bytes source(version.begin(), version.end()); identity(source);
+    auto rules = simulationRules, target = simulationTarget;
+    identity(rules, target);
     for (const std::string_view name : {MC2_SIM_GATE_NAMES}) {
         const auto info = gate::lookupName(name);
         if (!info) throw std::runtime_error("unknown simulation gate");
