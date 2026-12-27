@@ -47,6 +47,11 @@ constexpr float kEyeMarginM = 1.5f;        // the eye stops this far short of a 
 constexpr float kRefRadiusM = 7.5f;  // the stock medium's model radius (7.53 m measured on the possessed mc2_01 stock mech): it frames at scale 1, a bigger mech scales the rig by its radius ratio
 constexpr float kSizeMax = 2.2f;           // largest automatic scale (an assault); the wheel can add on top
 constexpr float kZoomMin = 0.6f, kZoomMax = 1.8f;   // the wheel's multiplier range
+inline int accumulateWheel(int pending, long delta) {
+	// UserInput multiplies SDL notches by -100 for the legacy GUI. Keep
+	// its direction and fit the count in the journal's four magnitude bits.
+	return std::clamp(pending + static_cast<int>(delta / 100), -15, 15);
+}
 inline float wheelZoom(float zoom, int steps) {
 	for (int i = 0; i < std::abs(steps); ++i)
 		zoom = clampf(zoom * (steps > 0 ? 1.1f : 1.0f / 1.1f), kZoomMin, kZoomMax);
