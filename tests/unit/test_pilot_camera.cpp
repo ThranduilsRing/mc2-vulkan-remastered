@@ -203,8 +203,8 @@ TEST_CASE("pilot wheel cannot carry the sight outside a close target at level pi
 		const auto r = placeChase(chaseRig({}, 0, kNeutralPitchDeg, 0, side, 2.2f, zoom),
 			2.2f, -1, {}, [](Vec3) { return 0.f; }).rig;
 		CHECK(moverHit(r.eye, r.forward, {-side, -5, r.slot.z}, 3.f) > 0);
-		CHECK(sightHit(r, {-side, 4, r.slot.z}, 7) < 0);
-		const auto point = add(r.eye, mul(r.forward, sightHit(r, {-side,-4,r.slot.z}, 7)));
+		CHECK(sightHit(r, {-side, 4, r.slot.z}, 7, 7) < 0);
+		const auto point = add(r.eye, mul(r.forward, sightHit(r, {-side,-4,r.slot.z}, 7, 7)));
 		CHECK(point.y == doctest::Approx(-4));
 		CHECK(len(add(r.eye, mul(r.forward, skyDistance(r, {}, 150)))) == doctest::Approx(150));
 	}
@@ -256,6 +256,7 @@ TEST_CASE("pilot jump uses the chassis standing height and never adds a root ris
 	for (float standing : {6.5f, 14.f}) {
 		camera::JumpHeight h;
 		CHECK(h.sample(standing, false, 6.5f) == 0);
+		CHECK(h.sample(1, false, 6.5f, true) == 0);
 		CHECK(h.sample(standing, true, 6.5f) == 0);
 		for (float root : {0.f, 12.f, 25.f}) {
 			const float lift = h.sample(standing + 25.f - root, true, 6.5f);
@@ -265,4 +266,16 @@ TEST_CASE("pilot jump uses the chassis standing height and never adds a root ris
 		CHECK(h.sample(standing - 1.f, true, 6.5f) == 0);
 		CHECK(h.sample(0, true, 6.5f) == 0);
 	}
+}
+
+TEST_CASE("a jumping contact leaves the ground and a prone contact leaves the standing sight line") {
+	using namespace camera;
+	const auto level = cockpitRig({0,0,7}, 0, 0);
+	CHECK(sightHit(level, {0,-30,2.5f}, 7, 2.5f) < 0);
+	CHECK(sightHit(cockpitRig({0,0,2},0,0), {0,-30,2.5f}, 7, 2.5f) > 0);
+	FlightCentre jump{{0,-30,0}};
+	jump.include({0,-30,37});
+	const auto c = jump.centre(false, 6);
+	CHECK(sightHit(level, c, 7, 7) < 0);
+	CHECK(sightHit(cockpitRig({0,0,7},0,45), c, 7, 7) > 0);
 }

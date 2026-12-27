@@ -106,6 +106,7 @@ struct Session {
 	GameObjectPtr aimTarget = nullptr;          // what the reticle ray struck last tick (HUD bracket + range)
 	float aimMeters = 0.0f;
 	camera::Placement sight;                   // solved by the tick, consumed unchanged by trace and camera
+	glm::vec3 rangeOrigin{};                    // a jumping mech's animated rise can be absent from its map root
 	bool insideBody = false;
 	float zoom = 1.0f;
 	int pendingWheel = 0;
@@ -297,6 +298,23 @@ camera::Vec3 metres(glm::vec3 p) {
 	return {p.x / worldUnitsPerMeter, p.y / worldUnitsPerMeter, p.z / worldUnitsPerMeter};
 }
 
+bool fallen(GameObjectPtr o) {
+	if (!o || !o->isMech() || !o->getAppearance()) return false;
+	// A just-spawned contact need not have indexed its first gesture yet.
+	const long gesture = o->getAppearance()->getCurrentGestureId();
+	if (gesture < 0 || gesture >= MAX_MECH_ANIMATIONS) return false;
+	const auto state = static_cast<BattleMech*>(o)->getBodyState();
+	return state == MECH_STATUSCHUNK_BODYSTATE_FALLEN_FORWARD || state == MECH_STATUSCHUNK_BODYSTATE_FALLEN_BACKWARD;
+}
+
+bool jumpingMech(GameObjectPtr o) {
+	if (!o || !o->isMech() || !o->getAppearance()) return false;
+	const auto& anim = static_cast<const Appearance*>(o->getAppearance())->unitAnim();
+	return anim.inJump || anim.jumpAirborne;
+}
+
+constexpr float kProneHalfHeightM = 2.5f;
+
 // Never consult a presented pose, render LOD, visual terrain bake or frame clock here.
 camera::Placement placeSight(BattleMech* m) {
 	const glm::vec2 heading = torsoHeading(m);
@@ -311,8 +329,7 @@ camera::Placement placeSight(BattleMech* m) {
 	// Mech3DAppearance fixes the model radius at initialization.
 	const float radiusM = app ? app->getRadius() / worldUnitsPerMeter : 0.f;
 	const float size = camera::sizeScale(radiusM);
-	const auto* anim = app ? &static_cast<const Appearance*>(app)->unitAnim() : nullptr;
-	const bool jumping = anim && (anim->inJump || anim->jumpAirborne);
+	const bool prone = fallen(m);
 	camera::FlightCentre nodes{foot};
 	if (pose) {
 		nodes.include(metres(pose->cockpit));
@@ -323,8 +340,10 @@ camera::Placement placeSight(BattleMech* m) {
 		if (!nodes.count) for (const auto& node : pose->shapeNodes) nodes.include(metres(node));
 	}
 	const float fallback = kCockpitEyeHeightMeters * size;
-	camera::Vec3 head = nodes.centre(false, fallback);
-	const float lift = g.jumpHeight.sample(nodes.count ? head.z - foot.z : 0.f, jumping, fallback);
+	camera::Vec3 head = nodes.centre(false, prone ? kProneHalfHeightM : fallback);
+	const float lift = g.jumpHeight.sample(nodes.count ? head.z - foot.z : 0.f, jumpingMech(m), fallback, prone);
+	g.rangeOrigin = m->getPosition();
+	g.rangeOrigin.z += lift * worldUnitsPerMeter;
 	if (g.view == View::Cockpit) {
 		head.z = std::max(head.z, height(head) + camera::kClearanceM);
 		return {camera::cockpitRig(head, yaw, g.state.aimPitchDeg), {}};
@@ -369,10 +388,15 @@ bool flyer(GameObjectPtr o) {
 	return o && o->isMover() && moveLevelForType(static_cast<MoverPtr>(o)->getMoveType()) == 2;
 }
 
+bool animatedCentre(GameObjectPtr o) {
+	return flyer(o) || jumpingMech(o) || fallen(o);
+}
+
 glm::vec3 aimCentre(GameObjectPtr o) {
 	const glm::vec3 p = o->getPosition();
 	constexpr float offset = 0.85f * kMechSphereMeters;
-	if (!flyer(o)) return p + glm::vec3(0, 0, offset * worldUnitsPerMeter);
+	const bool prone = fallen(o);
+	if (!flyer(o) && !jumpingMech(o) && !prone) return p + glm::vec3(0, 0, offset * worldUnitsPerMeter);
 	camera::FlightCentre centre{metres(p)};
 	if (auto* app = o->getAppearance()) {
 		app->settleSimPose();
@@ -384,11 +408,12 @@ glm::vec3 aimCentre(GameObjectPtr o) {
 			if (!centre.count) for (const auto& node : pose.shapeNodes) centre.include(metres(node));
 		}
 	}
-	return world(centre.centre(p.z > land->getTerrainElevation(p) + worldUnitsPerMeter, offset));
+	const float floor = std::max(Terrain::waterElevation, land->getTerrainElevation(p));
+	return world(centre.centre(flyer(o) && p.z > floor + worldUnitsPerMeter, prone ? kProneHalfHeightM : offset));
 }
 
 float targetRangeM(glm::vec3 own, GameObjectPtr o) {
-	return glm::length((flyer(o) ? aimCentre(o) : o->getPosition()) - own) / worldUnitsPerMeter;
+	return glm::length((animatedCentre(o) ? aimCentre(o) : o->getPosition()) - own) / worldUnitsPerMeter;
 }
 
 float surfaceDistance(camera::Vec3 eye, camera::Vec3 dir, float reach) {
@@ -402,7 +427,7 @@ float surfaceDistance(camera::Vec3 eye, camera::Vec3 dir, float reach) {
 Aim traceAim(BattleMech* m, float maxMeters) {
 	Aim a;
 	const float wupm = worldUnitsPerMeter;
-	const glm::vec3 mp = m->getPosition();
+	const glm::vec3 mp = g.rangeOrigin;
 	const glm::vec3 eye = world(g.sight.rig.eye);
 	const camera::Vec3 f = g.sight.rig.forward;
 	const glm::vec3 dir(f.x, f.y, f.z);
@@ -410,16 +435,19 @@ Aim traceAim(BattleMech* m, float maxMeters) {
 	float tBest = (surface >= 0 ? surface : maxMeters) * wupm;
 	GameObjectPtr hit = nullptr;
 	glm::vec3 hitCenter(0.0f);
+	float halfHeight = kMechSphereMeters;
 	// Enemy movers in front of the terrain hit.
 	for (long i = 0, n = ObjectManager->getNumMovers(); i < n; ++i) {
 		MoverPtr o = ObjectManager->getMover(i);
 		if (!o || o == m || o->isDestroyed() || o->isDisabled() || !detectedEnemy(o, m)) continue;
 		const glm::vec3 c = aimCentre(o);
-		const float th = camera::sightHit(g.sight.rig, metres(c), kMechSphereMeters) * wupm;
+		const float radiusZ = fallen(o) ? kProneHalfHeightM : kMechSphereMeters;
+		const float th = camera::sightHit(g.sight.rig, metres(c), kMechSphereMeters, radiusZ) * wupm;
 		if (th > 0 && th < tBest) {
 			tBest = th;
 			hit = o;
-			hitCenter = c - glm::vec3(0, 0, 0.85f * kMechSphereMeters * wupm);
+			halfHeight = radiusZ;
+			hitCenter = c - glm::vec3(0, 0, 0.85f * halfHeight * wupm);
 		}
 	}
 	// Buildings and turrets (hangars, towers, bunkers): they block the ray; one that is not ours is also the target, so a shot at it goes through
@@ -434,6 +462,7 @@ Aim traceAim(BattleMech* m, float maxMeters) {
 		const StructureStrike ss = structureStrike(th, tBest, ours);
 		if (ss == StructureStrike::None) return;
 		tBest = th; hitCenter = p;
+		halfHeight = kMechSphereMeters;
 		hit = ss == StructureStrike::Target ? o : nullptr;
 		a.structureBlock = ss == StructureStrike::Block;
 	};
@@ -448,8 +477,8 @@ Aim traceAim(BattleMech* m, float maxMeters) {
 	a.point = eye + dir * tBest;
 	a.valid = true;
 	a.target = hit;
-	a.meters = flyer(hit) ? targetRangeM(mp, hit) : glm::length(a.point - mp) / wupm;
-	if (hit) a.heightFrac = glm::clamp((a.point.z - hitCenter.z) / (2.0f * kMechSphereMeters * wupm * 0.85f + 1e-3f), 0.0f, 1.0f);
+	a.meters = animatedCentre(hit) ? targetRangeM(mp, hit) : glm::length(a.point - mp) / wupm;
+	if (hit) a.heightFrac = glm::clamp((a.point.z - hitCenter.z) / (2.0f * halfHeight * wupm * 0.85f + 1e-3f), 0.0f, 1.0f);
 	return a;
 }
 
@@ -488,10 +517,10 @@ void saveGroups(const BattleMech* m) {
 struct MissileSel { MissileAim src = MissileAim::None; GameObjectPtr target = nullptr; float meters = 0.0f; };
 MissileSel pickMissile(BattleMech* m, long w) {
 	MissileSel r;
-	const float lockM3 = g.lockTarget ? targetRangeM(m->getPosition(), g.lockTarget) : 0.0f;
+	const float lockM3 = g.lockTarget ? targetRangeM(g.rangeOrigin, g.lockTarget) : 0.0f;
 	r.src = missileAimSource(g.lockTarget != nullptr, g.lockTarget && m->weaponInRange(w, lockM3, MapCellDiagonal), g.mlock.locked);
 	r.target = r.src == MissileAim::TargetLock ? g.lockTarget : g.mlockTarget;
-	r.meters = r.src == MissileAim::TargetLock ? lockM3 : (r.target ? targetRangeM(m->getPosition(), r.target) : 0.0f);
+	r.meters = r.src == MissileAim::TargetLock ? lockM3 : (r.target ? targetRangeM(g.rangeOrigin, r.target) : 0.0f);
 	return r;
 }
 
@@ -539,7 +568,7 @@ void fireHeld(BattleMech* m, const Aim& aim) {
 		// the reticle's own contact gets a forced section and guaranteed hit.
 		GameObjectPtr recipient = needLock ? missileTarget : aim.target;
 		const bool directed = !aim.lockOnly && (!needLock || recipient == aim.target);
-		const bool fixed = directed || !needLock || flyer(recipient);
+		const bool fixed = directed || !needLock || animatedCentre(recipient);
 		if (!directed && fixed) pt = aimCentre(recipient);
 		g.firingRangeM = rangeM;
 		const long rc = m->fireWeapon(recipient, scenarioTime, w, 0, -1,
@@ -1276,7 +1305,7 @@ void simTickBegin() {
 		{   // Target lock: a pure function of the live enemies and this tick's journaled ops; the sim's own current target follows it.
 			std::vector<TargetCand> cand;
 			cand.reserve(ObjectManager->getNumMovers());
-			const glm::vec3 mp = g.mech->getPosition();
+			const glm::vec3 mp = g.rangeOrigin;
 			for (long i = 0, n = ObjectManager->getNumMovers(); i < n; ++i) {
 				MoverPtr o = ObjectManager->getMover(i);
 				if (!o || o == g.mech || !liveContact(o->isDestroyed(), o->isDisabled()) || !detectedEnemy(o, g.mech)) continue;   // a wreck or an enemy that drops off sensors leaves the set: pickTarget clears its lock
@@ -1304,7 +1333,7 @@ void simTickBegin() {
 			LockSample ls;
 			GameObjectPtr acquired = nullptr;   // what a lock completed on this tick (the reticle's target, or the nearest in-cone candidate)
 			if (reach > 0.0f) {
-				const glm::vec3 own = g.mech->getPosition();
+				const glm::vec3 own = g.rangeOrigin;
 				const auto angleTo = [&](const GameObjectPtr& o) {
 					const glm::vec3 toT = aimCentre(o) - aim.eye;
 					const float len = glm::length(toT);
@@ -1631,7 +1660,7 @@ static void collectObstructions(camera::Vec3 eye, const camera::Rig& view) {
 	for (long i = 0, count = ObjectManager->getNumMovers(); i < count; ++i) {
 		MoverPtr o = ObjectManager->getMover(i);
 		if (!o || o == g.mech || !o->getExists() || !o->getAppearance()) continue;
-		if (flyer(o)) {
+		if (flyer(o) || jumpingMech(o)) {
 			const glm::vec3 centre = aimCentre(o);
 			flightBounds.push_back({o->getAppearance(), centre});
 			const camera::Blocker hull{camera::sub(metres(centre), {0, 0, kMechSphereMeters}), kMechSphereMeters, 2 * kMechSphereMeters};
@@ -1906,7 +1935,7 @@ void drawHud(GameTacMap* radarSource) {
 		const glm::vec3 c = aimCentre(o);
 		const float p = camera::rad(s_frame.pitchDeg), y = camera::rad(s_frame.yawDeg);
 		const glm::vec3 up = flyer(o) ? glm::vec3(std::sin(y)*std::sin(p), -std::cos(y)*std::sin(p), std::cos(p)) : glm::vec3(0,0,1);
-		const glm::vec3 half = up * (0.85f * kMechSphereMeters * worldUnitsPerMeter);
+		const glm::vec3 half = up * (0.85f * (fallen(o) ? kProneHalfHeightM : kMechSphereMeters) * worldUnitsPerMeter);
 		if (toScreen(c - half, foot) && toScreen(c + half, head)) return true;
 		// At point blank the aircraft may span more than the entire window.
 		ImVec2 mid;

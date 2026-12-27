@@ -259,8 +259,8 @@ struct FlightCentre {
 // the arm. A rise already carried by the map root is in the rig's base.
 struct JumpHeight {
 	float standing = 0;
-	float sample(float relativeHeight, bool jumping, float fallback) {
-		if (!jumping && relativeHeight > 0.5f) standing = relativeHeight;
+	float sample(float relativeHeight, bool jumping, float fallback, bool fallen = false) {
+		if (!jumping && !fallen && relativeHeight > 0.5f) standing = relativeHeight;
 		return jumping ? std::max(0.f, relativeHeight - (standing > 0 ? standing : fallback)) : 0.f;
 	}
 };
@@ -281,11 +281,20 @@ inline float moverHit(Vec3 eye, Vec3 direction, Vec3 centre, float radius) {
 // A chase camera can see behind its pilot. Start picking at the pilot's
 // depth, so a hidden enemy crossing the arm cannot take the shot, and a
 // close sphere straddling the muzzle plane does not send the bolt backwards.
-inline float sightHit(const Rig& view, Vec3 centre, float radius) {
+inline float sightHit(const Rig& view, Vec3 centre, float radius, float halfHeight) {
 	const float start = std::max(0.f, dot(sub(view.slot, view.eye), view.forward));
 	const Vec3 origin = add(view.eye, mul(view.forward, start));
-	const float hit = moverHit(origin, view.forward, centre, radius);
-	return hit > 0 ? start + hit : -1.f;
+	if (halfHeight == radius) {
+		const float hit = moverHit(origin, view.forward, centre, radius);
+		return hit > 0 ? start + hit : -1.f;
+	}
+	// Flatten the proxy of a fallen mech while retaining its footprint.
+	Vec3 delta = sub(centre, origin), axis = view.forward;
+	delta.z *= radius / halfHeight;
+	axis.z *= radius / halfHeight;
+	const float scale = len(axis);
+	const float hit = moverHit({}, mul(axis, 1.f / scale), delta, radius);
+	return hit > 0 ? start + hit / scale : -1.f;
 }
 
 // A sky miss must end at weapon range measured from the shooter. Counting
