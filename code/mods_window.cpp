@@ -110,6 +110,18 @@ void poll(size_t i) {
 }
 void cancel(size_t i) {
     auto& r = state[i];
+    const std::string game = im::games()[i].key;
+    if (game == "mc1" || game == "mw4") {   // Cancel and the replacing step race for this folder; only its creator goes on
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        const auto work = fs::path("mods") / ("_converting_" + game);
+        if (fs::symlink_status(work, ec).type() != fs::file_type::directory ||
+            !fs::is_regular_file(fs::symlink_status(work / "made-by-convert_game.txt", ec)) ||
+            !fs::create_directory(work / ".finish", ec)) {
+            r.last = "Cannot cancel at this stage. Please wait.";
+            return;
+        }
+    }
     mc2::platform::CancelProcess(r.child);   // the job object ends the whole tree, but not at once
     r.running = false;
     r.cleaning = true;
