@@ -20,18 +20,18 @@ pilot mode: they sort roster pilots for `LogisticsData::getBestPilot`, guard the
 
 ## Views and the camera
 - Three views (`View` in `code/pilot_drive.h`): Tactical, Chase, Cockpit; the chase view sits over the right shoulder or centred (`Session::shoulder`).
-  F7 steps shoulder, centred, cockpit, tactical (`simTickBegin`, event `view`); with "Pilot only" the cockpit is skipped (`ordersLocked`). The option
+  F7 steps shoulder, centred, cockpit, tactical (`simTickBegin`, event `view`); with "Pilot only" the tactical step is skipped (`ordersLocked`). The option
   "Pilot camera" picks the first view on possession (`possess`: Centered, Over shoulder or Cockpit); Z swaps the shoulder side (`kOpShoulderSwap`).
 - Every sim tick in a pilot view `placeSight` places one eye and one optical axis: the yaw is the torso's heading, the pitch comes from `aimPitch`
   (`code/pilot_camera.h`) and the pointer travel (`mouse::pitchGain`). `traceAim` traces the sight along that axis and `updateCamera` draws through
   it, so what is drawn is what is tested; collision may shorten the arm, never turn the aim.
 - Chase rig (`chaseRig`, `placeChase` in `code/pilot_camera.h`): the slot stands 7.77 m above the foot, times the mech's size scale (`sizeScale`:
-  model radius over 7.5 m, at most 2.2), shifted 7 m to the side for the shoulder look (`kShoulderMeters`); the eye sits 30.4 m behind it along the
+  model radius over 7.5 m, at most 2.2); the aim point beside it (`anchor`) is shifted 7 m to the side for the shoulder look (`kShoulderMeters`); the eye sits 30.4 m behind it along the
   view axis, times the size and the wheel zoom (`wheelZoom`, 0.6 to 1.8); the pitch runs from 89.9 degrees up to 50 degrees down, neutral 9.7 degrees down;
   the camera range is 71 m (`kFocusAheadM`).
 - The spring arm (`springArm`, `easeArm`): buildings, turrets and terrain objects near the arm are blockers (`chaseBlockers`; a tree counts as its
   trunk only); the eye stops 1.5 m short of a blocker and never comes nearer than 8 m times the size (0.5 m when a blocker sits right at the slot); the terrain is swept from the slot with 2 m
-  clearance (`placeChase`). The arm closes at once and eases out 15 percent per tick; shots aimed low close the framing to 12 m.
+  clearance (`placeChase`). The arm closes at once and eases out 15 percent per tick; shots aimed low close the framing to 12 m times the size.
 - Cockpit (`cockpitRig`): the eye is the cockpit node, else the hit nodes, else the raised shape nodes (`FlightCentre`), at least 2 m above ground
   or water; the pitch runs from 89.9 degrees up to 65 degrees down. The lens is 90 degrees horizontal with a 10 cm near plane (`cockpitLens`,
   `cockpitLensFor`); the field of view from before comes back on leaving (`CockpitFovRestore`). The mech's own body is not drawn from its own eye,
@@ -63,7 +63,7 @@ pilot mode: they sort roster pilots for `LogisticsData::getBestPilot`, guard the
 |---|---|
 | W | walk forward; released, the setting falls back to the numpad speed or to zero (`step` in `code/pilot_drive_core.h`) |
 | Shift+W | run, when the chassis can |
-| S | slow down; a second press past zero reverses (a detent at zero) |
+| S | slow down; held on, the setting rests one tick at zero and then reverses (a detent at zero) |
 | X or Backspace | full stop |
 | Numpad 0-9 | set the speed to 0, 11 ... 100 percent (`opSetThrottle`, `throttleForStep`); W or S cancels it |
 | A / D | option "Pilot steering" = Keys: turn the legs. = Mouse (default): lean the legs' heading 45 degrees off the aim (`mouseSteerTurn`, `kLeanDeg`): under throttle the legs turn toward the aim; standing, only when the aim leaves the torso twist range; in reverse the lean swaps (`leanFor`) |
@@ -115,14 +115,14 @@ A joystick or HOTAS adds to the keys and the mouse through the same fields and t
 
 ## Displays (`drawHud`; the rectangles in `makeHudLayout`, `code/pilot_hud_layout.h`, authored at 1080p and scaled by the window height)
 - Standard: the reticle and the target label with its range, `LOCK` / `NO LOCK`, `TORSO +n`, `TWIST LIMIT`, `BLOCKED`; the throttle bar (`THROTTLE`, `REVERSE`); the
-  heat bar with `HEAT WARNING` above 80 percent and `HEAT  SHUTDOWN`; the target panel with a damage doll by `dollLevel` (full, scratched, damaged,
-  critical, destroyed); the own panel, the compass and the roster (`drawTargetPanel`, `drawOwnPanel`, `drawCompass`, `drawRoster`). Fire warnings
+  heat bar with `HEAT WARNING` above 80 percent and `HEAT  SHUTDOWN`; the target panel with front and rear views of the stock mech icon, recoloured per
+  location (`drawTargetPanel`); the own panel, the compass and the roster (`drawOwnPanel`, `drawCompass`, `drawRoster`). Fire warnings
   of `Volley::warning`: `MUZZLE BLOCKED`, `OUT OF RANGE`, `LOCK OUT OF RANGE`, `LOCK OFF SIGHT`, `SIGHT OUT OF RANGE`; of `fireHeld`: `SHUTDOWN`, `PARKED`, `FALLEN`.
 - Option "Pilot display" (`mw4DisplayWanted`): Automatic uses the MechWarrior 4 display in the missions of a mod whose campaign group is
   "MechWarrior 4" (`PlayerFrontEnd::scanModCampaigns`), ours elsewhere; Standard and MechWarrior 4 force one. The MechWarrior 4 display is drawn
   with ImDrawList lines and shapes in `code/pilot_hud_mw4.cpp` (`drawMw4Hud`: heading strip, lance, weapon table, radar, gauges, target box, own
   mech, reticle, lock corners) on the rectangles of `makeMw4Layout` (`code/pilot_hud_layout.h`); its values are gathered in `drawMw4Display`
-  (`code/pilot_drive.cpp`). The MechWarrior 4 art is not in the repository; the dolls use the game's mech icons, tinted green (`dollImage`).
+  (`code/pilot_drive.cpp`). The dolls use the game's mech icons, tinted green (`dollImage`).
 
 ## How it differs from the command view
 | | Command view | Pilot view |
@@ -143,6 +143,6 @@ A joystick or HOTAS adds to the keys and the mouse through the same fields and t
   `encodeTick` writes it as hex words, `decodeTick` reads it back, and a replay feeds `simTickBegin` the row of the tick (`mc2::replay::pilotPlayback`).
   A row is written only for gameplay input, or for a take (`journalWorthy`).
 - Not journaled, derived from the simulation each tick: the aim, the target lock candidates and the missile lock (`lockStep`).
-- Logs: `[PILOT v1]` events from `simTickBegin`, `possess` and `fireHeld` (possess, release, switch, view, nomech, lost, target, mlock,
-  mlock_dwell_start, mlock_dwell_lost, fire, nofire, nolock, blocked, shutdown, restart, session_reset, pilot_only_lost, only_seat, steer, assist)
-  plus a row per tick; `[PILOTCAM v1]` per frame from `updateCamera`, and the blockers and the foliage from `placeSight` and `updateFoliageFade`.
+- Logs: `[PILOT v1]` rows from many functions, with events such as possess, release, switch, view, nomech, lost, target, mlock, mlock_dwell_start,
+  mlock_dwell_lost, fire, nofire, nolock, blocked, shutdown, restart, session_reset, pilot_only_lost, only_seat, steer, assist, lance, slid, jump,
+  after_release, hud_hidden, plus a row per tick; `[PILOTCAM v1]` per frame from `updateCamera`, and the blockers and the foliage from `placeSight` and `updateFoliageFade`.

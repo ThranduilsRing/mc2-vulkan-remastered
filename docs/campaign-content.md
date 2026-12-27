@@ -9,11 +9,12 @@ MechWarrior 4 campaign, its own between-mission pages and rules. This page is th
   counts a mod as a campaign when its `mod.json` says `"type": "campaign"`, or has a `campaign` field, or has a `data/campaign` or `data/campaigns`
   folder (`BuildModLayers` in `mclib/vfs.cpp` uses the test to leave campaigns out of the always-mounted packs).
 - `mc2::mods::catalogue` (`mclib/campaign_mod_catalogue.h`) lists the add-ons: every folder with a `mod.json` that is not a campaign, not
-  `hidden`, not `sample_*`, not an auto pack (`autoPack` in `mclib/campaign_mods.h`), not a bundled kit and not a texture pack. `files` and `needs`
-  collect what an add-on and its dependencies ship; `addsUnits` says whether it brings mechs or vehicles.
+  `hidden`, not `sample_*`, not an auto pack (`autoPack` in `mclib/campaign_mods.h`), not a bundled kit and not a texture pack. `files`
+  collects what an add-on and its dependencies ship; `needs` lists the packs it asks for; `addsUnits` says whether it brings mechs or vehicles.
 - `ReadModJson` (`mclib/vfs.cpp`) reads `id`, `name`, `dependencies`, `capabilities`, `type`, `campaign` and `description` with a small string
   reader, not a JSON parser; the file may grow to 1 MB. An `id` that is not one folder name makes the `mod.json` count as missing; such a dependency is dropped.
-- Campaign-free packs that are installed mount in every game (`installedAssets`, through `mc2purchase::mountInstalled`), in name order.
+- Packs that are not a player's pick (`installedAssets`, through `mc2purchase::mountInstalled`) mount under a campaign mod, unless the player chose packs by hand
+  (`@chosen-packs`); in a stock campaign only when chosen in `MC2_MOD_DEPS` or bundled (`mountForStock`, `code/purchase_catalog.h`). In name order.
 
 ## Loaded: one active mod and its layers (`mclib/vfs.cpp`)
 - The engine does not pick a mod when a campaign is chosen: `MC2_ACTIVE_MOD` names the folder. `ActivateCampaignMod`, `ActivateModForMission` and
@@ -32,9 +33,9 @@ MechWarrior 4 campaign, its own between-mission pages and rules. This page is th
 - A stock campaign with packs gets two guards: the stock-AI guard drops every pack `data/missions/*.abx` (the stock brain libraries stay stock),
   and the stock-props guard (`replacesStockProp` in `mclib/campaign_mods.h`) drops pack models of stock buildings and props; a packed pack entry is refused the same way (`refusesPackedStockProp`).
 - The log of a mount: `[mod] load order (lowest to highest priority): base < ... < <active>`, `[1/N] active '<id>': <n> files`,
-  `[i/N] dep '<id>': <n> new files`, `dep '<id>' not found at ..., skipping`, `ready: active='<id>' total=<n> files`, and one `[mod] conflict:` line per finding of `classifyModConflicts` (`mclib/mod_conflict.h`).
-- Who asks: `ResolveModFileSource` gives the loose path of a data file and whether the active mod owns it (`editable`); `LookupModPriority`,
-  `LookupModOwner` and `ModDisplayName` read the same index. `MC2_LOG_FILE_RESOLVE=1` prints each resolution, `=2` also writes a JSONL trace to `MC2_RESOLVE_TRACE_FILE`.
+  `[i/N] dep '<id>': <n> new files`, `dep '<id>' not found at ..., skipping`, `ready: active='<id>' total=<n> files`, and `[mod] conflict:` lines for the findings of `classifyModConflicts` (`mclib/mod_conflict.h`), at most 20, then a count line.
+- Who asks: `ResolveModFileSource` gives the loose path of a data file and whether the active mod owns it (`editable`); `LookupModPriority` and
+  `LookupModOwner` read the same index; `ModDisplayName` reads the mod's `mod.json`. `MC2_LOG_FILE_RESOLVE=1` prints each mod-layer hit, `=2` every resolution and a JSONL trace to `MC2_RESOLVE_TRACE_FILE`.
 - Capabilities: the `capabilities` of each mounted id (`ModHasCapability`, `ModOwnerHasCapability`, `ModCapabilityMounted`); a mod with a `data/defs/equipment` folder also gets `equipment_add`.
 - Private imports: the capability `private_import` marks files made from the player's own copy of MechCommander 1 or MechWarrior 4. `ReadModJson`
   adds it when the description says "converted on this pc from the player's own", "not for redistribution" or "do not share.", and `modHasCapabilityLocked`
@@ -75,7 +76,7 @@ MechWarrior 4 campaign, its own between-mission pages and rules. This page is th
 - What goes in: the damaged 'Mechs (`extra.mechs`: lost armour, structure or engine, with the inventory entry number and the variant key), the
   wounds of hurt pilots (`extra.wounds`), the shop stock (`extra.stock`), the part store (`extra.parts`), the part offers (`extra.offers`,
   `offerStages`), the stock stages, the last weight bonus, the MW4 events, and, built for the save only, the force group slot of every inventory entry
-  (`slots`), the original design of each inventory unit (`profiles`) and of each refit (`refits`).
+  (`slots`), for each inventory unit whose save key differs from its name, that key (`profiles`) and the original design of each refit (`refits`).
 - The lines come from `mc2::extra::write` (`code/campaign_extra.h`): `l Version`, `l StockStages`, `l LastBonus`, `st Event<n>`, `st Profile<n>`,
   `st Refit<n>`, `st Slot<n>`, `st Mech<n>`, `st Pilot<n>`, `st Shop<n>`, `st Store<n>`, `l OfferStages`, `st Offer<n>`, `l StoreGiven`, `st Value<n>`
   (the campaign's own notes; a long one takes several lines), then the lines of a newer build kept as they were (`unread`).
@@ -86,7 +87,7 @@ MechWarrior 4 campaign, its own between-mission pages and rules. This page is th
   the log says "campaign extra: ... lines could not be used"); a line never grows a field, new data gets a new key; no line is longer than 240
   characters; lines this build does not know are written back, up to 64 KB (`maxUnread`), more is dropped with a log line. A save without the block
   starts with every unit whole, every pilot well, and the start parts given once (`LogisticsData::giveStartParts`).
-- Rebuilt campaigns: with `SaveExtra`, `LogisticsMissionInfo::load` accepts a save only when its picked mission (`MissionFileName`) is one of the
+- Rebuilt campaigns: with `SaveExtra`, outside the home campaign, `LogisticsMissionInfo::load` accepts a save only when its picked mission (`MissionFileName`) is one of the
   missions of the save's group (a finished campaign names none), else it is refused with `CAMPAIGN_SAVE_OTHER_LAYOUT`.
 - The mod layers a save ran under are in `[General]`: `LogisticsData::save` writes `ActiveMod` and `ModDeps` (`PlayerFrontEnd::saveModField`,
   `mc2::mods::dependencies`). `LogisticsMissionInfo::load` opens the save's `CampaignFile` and runs `init` on it, so the `[Linear]` rules of the installed campaign file count.
