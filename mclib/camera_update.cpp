@@ -361,7 +361,9 @@ long Camera::update (void)
 	}
 	
 	updateGoalPosition(newPosition);
-	if (inMovieMode && land)
+	// F8 can take the eye during a scripted intro. The pilot's focus is a
+	// point along the sight ray and can legitimately be below the terrain.
+	if (inMovieMode && land && !pilotEyePlaced)
 		newPosition.z = mc2cam::scriptedFocusZ(newPosition.z, std::max(land->getTerrainElevation(newPosition), Terrain::waterElevation));
 	updateGoalRotation();
 	{
@@ -383,7 +385,8 @@ long Camera::update (void)
 	}
 	updateGoalFOV();
 	
-	setPosition(newPosition);		//THIS ALWAYS sets z position for us now!!!!!
+	if (!pilotEyePlaced)
+		setPosition(newPosition);
 
 	// [CAMERA-SMOOTHING-1] ease actual pose toward input-accumulated goals
 	// (edge/keyboard scroll, rotation). No-op when inactive or knob=0.
