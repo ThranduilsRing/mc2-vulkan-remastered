@@ -640,7 +640,9 @@ long Mover::getContactStatus (long scanningTeamID, bool includingAllies) {
 
 	if (getFlag(OBJECT_FLAG_REMOVED))
 		return(CONTACT_NONE);
-	return(getContactInfo()->getContactStatus(scanningTeamID, true));
+	const auto status = getContactInfo()->getContactStatus(scanningTeamID, true);
+	// Cached team contacts can predate the script call. Keep direct sight.
+	return sensorHiddenByScript() && status != CONTACT_VISUAL ? CONTACT_NONE : status;
 }
 
 float Mover::weaponLocked (long weaponIndex, glm::vec3 targetPosition) {

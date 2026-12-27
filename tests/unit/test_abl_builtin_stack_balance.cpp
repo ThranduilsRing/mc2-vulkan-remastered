@@ -8,6 +8,7 @@
 
 #include "doctest.h"
 #include "ablmc2_internal.h"
+#include "contact.h"
 #include "abl.h"
 #include "ablscan.h"
 #include "ablenv.h"
@@ -700,6 +701,95 @@ struct Watches : GameObjectManager {
 	GameObject* entries[2]{};
 	Watches() { watchList = entries; nextWatchID = 2; collisionSystem = nullptr; moverLineOfSightTable = nullptr; }
 };
+
+struct SquadPilot : MechWarrior {
+	void report(unsigned id) { lastTargetWID = id; }
+	void hit(unsigned id, float age) {
+		numAttackers = 1;
+		attackers[0].WID = id;
+		attackers[0].lastTime = scenarioTime - age;
+	}
+};
+
+struct SquadUnit : BattleMech {
+	Team* side = nullptr;
+	Team* getTeam() override { return side; }
+	float distanceFrom(glm::vec3 goal) override { return goal.x; }
+	long getContacts(int* list, int, int) override { list[0] = 3; list[1] = 4; return 2; }
+	void bind(Team& team, float distance, MechWarrior* brain) {
+		side = &team;
+		pilot = brain;
+		position.x = distance;
+		numWeapons = 1;
+		objectClass = BATTLEMECH;
+		setExists(true);
+	}
+};
+
+struct SquadRoster : Watches {
+	SquadRoster() {
+		maxMechs = 4;
+		maxVehicles = 0;
+		objList = entities.reset(5);
+		watchList = objList;
+		nextWatchID = 5;
+	}
+	void add(int i, SquadUnit& unit) {
+		objList[i] = &unit;
+		forcePartId(&unit, 700 + i);
+	}
+};
+}
+
+TEST_CASE("ABL squad focus follows a peer but a shared alert picks the nearest contact") {
+	Fixture fixture;
+	ABLi_addFunction("findgroupcontact", false, "iriIiib", "i", execFindGroupContact);
+	fixture.sources["m.abl"] =
+		"module m : integer;\nvar\neternal integer[4] roster;\nstatic integer focus;\nstatic integer alert;\n"
+		"static integer outside;\nstatic integer missing;\ncode\nroster[1] = 701; roster[2] = 702;\n"
+		"focus = findgroupcontact(701, 200.0, 2, roster, 1, 2, true);\n"
+		"alert = findgroupcontact(701, 200.0, 2, roster, 1, 2, false);\n"
+		"outside = findgroupcontact(701, 50.0, 2, roster, 1, 2, true);\n"
+		"missing = findgroupcontact(701, 200.0, 2, roster, 3, 2, true);\nreturn (0);\nendmodule.\n";
+	ABLModule m;
+	REQUIRE(m.init(ABLi_preProcess("m.abl")) == ABL_NO_ERR);
+	const bool init = std::exchange(GameObject::initialize, true);
+	const auto icon = std::exchange(Mover::holdFireIconHandle, 1ul);
+	SquadRoster objects;
+	auto* previous = std::exchange(ObjectManager, &objects);
+	Team allies, foes;
+	allies.id = 0;
+	foes.id = 1;
+	const char relation = std::exchange(Team::relations[0][1], RELATION_ENEMY);
+	SquadPilot pilot;
+	SquadUnit units[4];
+	for (int i = 0; i < 4; ++i) {
+		units[i].bind(i < 2 ? allies : foes, i == 2 ? 25.0f : 100.0f, i == 1 ? &pilot : nullptr);
+		objects.add(i + 1, units[i]);
+	}
+	pilot.report(4);
+	m.execute();
+	CHECK(m.getStaticData()[0].integer == 704);
+	CHECK(m.getStaticData()[1].integer == 703);
+	CHECK(m.getStaticData()[2].integer == -1);
+	CHECK(m.getStaticData()[3].integer == -1);
+	pilot.report(0);
+	pilot.hit(4, 1.0f);
+	m.execute();
+	CHECK(m.getStaticData()[0].integer == 704);
+	pilot.hit(4, 6.0f);
+	m.execute();
+	CHECK(m.getStaticData()[0].integer == -1);
+	pilot.report(4);
+	units[1].side = &foes;
+	m.execute();
+	CHECK(m.getStaticData()[0].integer == -1);
+	CHECK(m.getStaticData()[1].integer == -1);
+	CHECK(fixture.fatal.empty());
+	Team::relations[0][1] = relation;
+	ObjectManager = previous;
+	Mover::holdFireIconHandle = icon;
+	GameObject::initialize = init;
 }
 
 TEST_CASE("ABL builtin stack balance: the unit steering functions read and set one mech and its pilot")
@@ -749,6 +839,25 @@ TEST_CASE("ABL builtin stack balance: the unit steering functions read and set o
 	CHECK(pilot.getSituationUponFireOnly());
 	CHECK(pilot.getAttackRadius() == 250.0f);
 	CHECK(mech.hasNullSignature());	// no sensor shows it...
+	CHECK(mech.sensorHiddenByScript());
+	ContactInfo cached;
+	auto* info = std::exchange(mech.contactInfo, &cached);
+	cached.contactStatus[0] = CONTACT_SENSOR_QUALITY_3;
+	CHECK(mech.getContactStatus(0, true) == CONTACT_NONE);
+	cached.contactStatus[0] = CONTACT_VISUAL;
+	CHECK(mech.getContactStatus(0, true) == CONTACT_VISUAL);
+	mech.contactInfo = info;
+	mech.setSensorVisible(false);
+	mech.setSensorVisible(true);
+	CHECK_FALSE(mech.hasNullSignature());
+	mech.nullSignature = 64;
+	mech.contactView = mc2::contactVisibility(CONTACT_SENSOR_QUALITY_3);
+	mech.setSensorVisible(false);
+	CHECK_FALSE(mech.contactView.blip);
+	mech.setSensorVisible(true);
+	CHECK_FALSE(mech.sensorHiddenByScript());
+	CHECK(mech.hasNullSignature());
+	mech.nullSignature = 255;
 	CHECK(mech.getFlag(OBJECT_FLAG_SENSOR));	// ...but the visual check, which this flag gates too, still runs
 	CHECK(fixture.fatal.empty());
 

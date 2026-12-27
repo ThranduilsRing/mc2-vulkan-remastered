@@ -1181,6 +1181,22 @@ public:
 		virtual float getEcmRange (void);
 
 		virtual bool hasNullSignature (void);
+		// The saved signature byte normally holds 255 (ordinary) or 64 (inherent
+		// null signature). Retain that distinction across script hide/reveal.
+		static constexpr unsigned char hiddenOrdinary = 254, hiddenNull = 253;
+		bool sensorHiddenByScript() const {
+			return nullSignature == hiddenOrdinary || nullSignature == hiddenNull;
+		}
+		void setSensorVisible(bool visible) {
+			if (visible) {
+				if (sensorHiddenByScript()) nullSignature = nullSignature == hiddenNull ? 64 : 255;
+			} else if (!sensorHiddenByScript()) {
+				nullSignature = nullSignature == 64 ? hiddenNull : hiddenOrdinary;
+				// A held sensor icon must not linger until the next contact scan.
+				displayContactHold = {};
+				if (!contactView.model) contactView = {};
+			}
+		}
 
 		virtual void setSelected (bool set, long newSelectionIndex = 0) {
 			if (set && !mc2::net::selectable(static_cast<std::uint32_t>(getWatchID(false)))) return; // co-op: the other lance is not selectable

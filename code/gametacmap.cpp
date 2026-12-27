@@ -504,7 +504,7 @@ int GameTacMap::extractBlips( unsigned long* colors, unsigned long* ringColors,
 		if (mover && mover->getExists() && !(mover->isDestroyed() || mover->isDisabled()))
 		{
 			// Foot infantry / powered armor: IsSensorContact=FALSE ground vehicles (nullSignature set) and ELEMENTAL class.
-			if (!mc2::radar::listsOnRadar(mover->getObjectClass(), mover->hasNullSignature()))
+			if (mover->sensorHiddenByScript() || !mc2::radar::listsOnRadar(mover->getObjectClass(), mover->hasNullSignature()))
 				continue;
 			SensorSystem* pSensor = mover->getSensorSystem();
 			float range = pSensor ? pSensor->getRange() : 0;

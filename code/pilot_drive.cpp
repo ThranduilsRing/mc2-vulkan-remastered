@@ -838,7 +838,7 @@ void drawCompass(ImDrawList* dl, const HudLayout& L, BattleMech* me, glm::vec2 h
 	const glm::vec3 mp = me->getPosition();
 	for (long i = 0, n = ObjectManager->getNumMovers(); i < n; ++i) {
 		MoverPtr o = ObjectManager->getMover(i);
-		if (!o || o == me || o->isDestroyed()) continue;
+		if (!o || o == me || o->isDestroyed() || o->sensorHiddenByScript()) continue;
 		if (o->isEnemy(me->getTeam()) && !o->contactView.blip) continue;   // an undetected enemy has no marker
 		float fx = 0.0f;
 		if (!compassX(relBearingDeg(o->getPosition().x - mp.x, o->getPosition().y - mp.y, heading.x, heading.y), span, fx)) continue;
@@ -1897,7 +1897,7 @@ static void drawMw4Display(ImDrawList* dl, ImVec2 org, float Wv, float Hv, ImVec
 	}
 	for (long i = 0, n = ObjectManager->getNumMovers(); i < n; ++i) {
 		MoverPtr o = ObjectManager->getMover(i);
-		if (!o || o == me || !liveContact(o->isDestroyed(), o->isDisabled(), o->getExists())) continue;
+		if (!o || o == me || o->sensorHiddenByScript() || !liveContact(o->isDestroyed(), o->isDisabled(), o->getExists())) continue;
 		const bool foe = o->isEnemy(me->getTeam());
 		if (foe && !o->contactView.blip) continue;
 		const float odx = o->getPosition().x - mp.x, ody = o->getPosition().y - mp.y;

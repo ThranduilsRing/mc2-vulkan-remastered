@@ -1067,7 +1067,7 @@ long TeamSensorSystem::getContactStatus (MoverPtr mover, bool includingAllies) {
 
 	if (mover->getFlag(OBJECT_FLAG_REMOVED))
 		return(CONTACT_NONE);
-	return(mover->getContactInfo()->getContactStatus(Team::teams[teamId]->getId(), true));
+	return mover->getContactStatus(Team::teams[teamId]->getId(), true);
 }
 
 //---------------------------------------------------------------------------
