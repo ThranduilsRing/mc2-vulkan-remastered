@@ -412,10 +412,10 @@ void aPlayerParams::update()
 		CBillsSpinnerDownButton.showGUIWindow( 0 );
 		teamNumberDropList.disable( true );
 		factionDropList.disable( true );
-		rects[2].showGUIWindow( 0 );
-		rects[7].showGUIWindow( 0 );
-		rects[8].showGUIWindow( 0 );
-		rects[1].showGUIWindow( 0 );
+		if ( rects && rectCount > 2 ) rects[2].showGUIWindow( 0 );
+		if ( rects && rectCount > 7 ) rects[7].showGUIWindow( 0 );
+		if ( rects && rectCount > 8 ) rects[8].showGUIWindow( 0 );
+		if ( rects && rectCount > 1 ) rects[1].showGUIWindow( 0 );
 
 		return;
 	}
@@ -433,10 +433,10 @@ void aPlayerParams::update()
 		}
 		teamNumberDropList.disable( 0 );
 		factionDropList.disable( 0 );
-		rects[2].showGUIWindow( 1 );
-		rects[7].showGUIWindow( 1 );
-		rects[8].showGUIWindow( 1 );
-		rects[1].showGUIWindow( 1 );
+		if ( rects && rectCount > 2 ) rects[2].showGUIWindow( 1 );
+		if ( rects && rectCount > 7 ) rects[7].showGUIWindow( 1 );
+		if ( rects && rectCount > 8 ) rects[8].showGUIWindow( 1 );
+		if ( rects && rectCount > 1 ) rects[1].showGUIWindow( 1 );
 
 
 	}
@@ -477,7 +477,7 @@ void aPlayerParams::update()
 		// need to check for changes
 		int oldSel = teamNumberDropList.GetSelectedItem();
 		int oldFaction = factionDropList.GetSelectedItem();
-		const char* pText = textObjects[1].text.c_str();
+		const char* pText = ( textObjects && textCount > 1 ) ? textObjects[1].text.c_str() : nullptr;
 		
 		long oldCBills = 0;
 		
@@ -605,7 +605,7 @@ void	aPlayerParams::setData( const _MC2Player* data)
 	if ( ((newColor & 0xff) + ( (newColor & 0xff00)>>8 ) + ( (newColor & 0xff0000)>>16 ))/3 < 85 )
 		textColor = 0xffffffff;
 
-	if ( textObjects )
+	if ( textObjects && textCount > 1 )
 	{
 		textObjects[0].setText( data->name );
 		textObjects[1].setText( data->unitName );
@@ -617,8 +617,10 @@ void	aPlayerParams::setData( const _MC2Player* data)
 			edit.setEntry( text );
 	}
 
-	rects[4].setColor( MPlayer->colors[data->stripeColor] );
-	rects[6].setColor( MPlayer->colors[data->baseColor[BASECOLOR_TEAM]] );
+	if ( rects && rectCount > 4 )
+		rects[4].setColor( MPlayer->colors[data->stripeColor] );
+	if ( rects && rectCount > 6 )
+		rects[6].setColor( MPlayer->colors[data->baseColor[BASECOLOR_TEAM]] );
 
 	// set up the insignia...
 	// I really need to store this... really don't want to allocate a texture every time
@@ -630,8 +632,11 @@ void	aPlayerParams::setData( const _MC2Player* data)
 
 		if ( fileExists( path ) )
 		{
-			statics[0].setTexture( path );
-			statics[0].setUVs( 0, 0, 32, 32 );
+			if ( statics && staticCount > 0 )
+			{
+				statics[0].setTexture( path );
+				statics[0].setUVs( 0, 0, 32, 32 );
+			}
 			insigniaName = mc2::str::from_c(pFileName);
 			MPlayer->insigniaList[data->commanderID] = 1;
 
