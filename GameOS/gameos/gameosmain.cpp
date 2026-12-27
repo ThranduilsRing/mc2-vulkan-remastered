@@ -712,6 +712,9 @@ void graphics::redraw_loading_screen()
 // dispatching game input against the partially constructed mission.
 extern "C" void mission_load_pump()
 {
+    // Phase transitions and individual terrain objects advance a cold load.
+    // Window redraws alone must not keep a stalled loader alive.
+    mc2::net::missionLoadCheckpoint();
     graphics::pump_loading_events();
     if (SmokeMode::state().headless) return;
     static mc2::loadpump::CursorThrottle cursorThrottle;

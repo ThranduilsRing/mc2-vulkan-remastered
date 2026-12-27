@@ -7,7 +7,7 @@
 namespace mc2::net {
 struct SessionStopped {};
 // Why a lobby match ended early, as the player reads it at the main menu. Self = this player chose Leave: no sentence.
-enum class StopReason { Lost, Left, Desync, Version, Fault, Self };
+enum class StopReason { Lost, Left, Desync, Version, Fault, Self, LoadStall };
 struct StopNotice {
     StopReason reason = StopReason::Fault;
     std::string log;   // absolute path of the match's trace, read before the private match folder is given back
@@ -50,6 +50,7 @@ inline bool lobbyFrontEndEligible(bool drawBackground) { return drawBackground; 
 void endMission();
 std::uint32_t localSlot();
 void beginMission(std::string_view mission, std::uint32_t seed);
+void missionLoadCheckpoint();
 std::uint32_t rosterTarget(); // --mp-roster N: co-op proof tops the Team 0 roster up to N movers (0 = mission as authored)
 using GroupLookup = std::function<std::vector<sim::ObjectRef>(std::uint32_t group)>; // commander group -> its movers' order recipients
 void setGroupLookup(GroupLookup lookup);

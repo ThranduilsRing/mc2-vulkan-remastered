@@ -1,6 +1,7 @@
 #pragma once
 #include "../save_archive.h"
 #include "nat.h"
+#include <functional>
 #include <memory>
 #include <iosfwd>
 #include <optional>
@@ -41,7 +42,7 @@ public:
     void restart();
     SimFiles readFiles() const;
     // Throws when a cached file no longer matches the digest it was accepted with (the mount path, which reads from disk).
-    void verifyCache() const;
+    void verifyCache(const std::function<void()>& checkpoint = {}) const;
     std::string cacheRoot;
     std::shared_ptr<void> cacheLease;
     save::Digest contentHash{};
@@ -148,6 +149,7 @@ public:
         std::uint32_t minimum = 15000, maximum = 30000, teardown = 3000;
         // A host gives up a visitor whose hello has not been accepted after this long; an accepted visitor is dropped after 30 s without file data or a message while the transfer runs (Identity phase), never later.
         std::uint32_t join = 10000;
+        std::uint32_t loadIdle = 60000;
     };
     Session();
     explicit Session(Timeouts timeouts);
@@ -215,6 +217,8 @@ public:
     };
     LoadSnapshot loadSnapshot() const;
     virtual void missionLoading(bool loading);
+    void loadCheckpoint();
+    static constexpr const char* loadStalled = "The match stopped because loading made no progress for a minute.";
     std::uint32_t inputDelay() const;
     std::uint32_t rtt() const;
     std::uint32_t jitter() const;
@@ -222,7 +226,7 @@ public:
     std::uint32_t measuredJitter() const;
     virtual std::string error() const;
     // Close codes: the number the ENet disconnect carries to the other side. They stay below 8; larger numbers are protocol versions.
-    static constexpr std::uint32_t closeLost = 0, closeFault = 1, closeLeft = 2, closeDesync = 3;
+    static constexpr std::uint32_t closeLost = 0, closeFault = 1, closeLeft = 2, closeDesync = 3, closeLoadStall = 4;
     // What the other side is told when this session is destroyed (closeLost unless set). A session that already failed told it closeFault.
     virtual void closeWith(std::uint32_t code);
     // The code the other side closed with; closeLost also stands for a silent peer and for "still connected".

@@ -6,11 +6,13 @@
 #include "Platform/Network.hpp"
 #include "Platform/Process.hpp"
 #include "Platform/NativeFile.hpp"
+#include "Platform/Dialog.hpp"
 #include <filesystem>
 #include <fstream>
 #include <enet/enet.h>
 #include <cerrno>
 #include <charconv>
+#include <cstdio>
 #include <cstdlib>
 #include <stdexcept>
 #include <algorithm>
@@ -483,9 +485,12 @@ static save::Bytes readVerified(std::string_view root, const std::string& name, 
     if (save::sha256(bytes) != digest) throw std::runtime_error("match cache file changed after verification: " + name);
     return bytes;
 }
-void SimTransfer::verifyCache() const {
+void SimTransfer::verifyCache(const std::function<void()>& checkpoint) const {
     // Only downloads have disk records. Verify one at a time to bound peak memory.
-    for (const auto& [name, digest] : verifiedDigests_) readVerified(cacheRoot, name, digest);
+    for (const auto& [name, digest] : verifiedDigests_) {
+        readVerified(cacheRoot, name, digest);
+        if (checkpoint) checkpoint();
+    }
 }
 SimFiles SimTransfer::readFiles() const {
     auto result = files;
@@ -628,6 +633,7 @@ struct Session::Impl {
     LinkSetup setup;
     Session::Timeouts timeouts;
     std::chrono::steady_clock::time_point teardownDeadline{}, visitorSince{}, progressAt{};
+    std::chrono::steady_clock::time_point loadProgress{};
     static constexpr std::size_t maxQueuedPackets = 4096;
     static constexpr std::chrono::seconds visitorIdle{30};
     std::uint32_t closeCode = Session::closeLost, peerCloseCode = Session::closeLost;
@@ -639,6 +645,7 @@ struct Session::Impl {
         peer = nullptr;
         peerIdentity.reset();
         transferStarted = transferReady = false;
+        loadProgress = {};
         if (transfer) {
             if (transfer->files.size() != hostFiles.size()) transfer->files = hostFiles;   // mounting moved them out
             transfer->restart();
@@ -667,7 +674,7 @@ struct Session::Impl {
     void start(ENetAddress* bind, ENetAddress* connect, bool meeting);
     void connectTo(const ENetAddress& address);
     void service(std::unique_lock<std::mutex>& lock);
-    save::Digest mountLocked(); // the caller holds the mutex and has checked transferReady
+    save::Digest mountLocked(std::unique_lock<std::mutex>& lock);
     ~Impl() {
         { std::lock_guard lock(mutex); stopping = true; }
         wake.notify_one();
@@ -685,12 +692,12 @@ struct Session::Impl {
         if (host) enet_host_destroy(host);
         if (initialized) enet_deinitialize();
     }
-    void fail(std::string message) {
+    void fail(std::string message, std::uint32_t code = Session::closeFault) {
         if (!error.empty()) return;
         error = std::move(message);
         setup.stop(error);
         teardownDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeouts.teardown);
-        if (peer) { enet_peer_disconnect(peer, Session::closeFault); enet_host_flush(host); }
+        if (peer) { enet_peer_disconnect(peer, code); enet_host_flush(host); }
     }
     void transmit(std::span<const std::uint8_t> bytes, Wire type = Wire::Application) {
         save::Bytes framed{static_cast<std::uint8_t>(type)};
@@ -997,6 +1004,12 @@ void Session::Impl::service(std::unique_lock<std::mutex>& lock) {
             if (!s.error.empty()) break;
         } else if (event.type == ENET_EVENT_TYPE_DISCONNECT) {
             if (event.peer != s.peer) continue;
+            // The other loader can stall before the timing probes even start.
+            if (event.data == Session::closeLoadStall && (s.transferReady || s.setup.phase == LinkSetup::Phase::Ready)) {
+                s.peerCloseCode = event.data;
+                s.fail(Session::loadStalled);
+                break;
+            }
             if (s.setup.hosting && s.setup.phase != LinkSetup::Phase::Ready && !(s.nat.meeting() && s.nat.meeting()->reached())) {
                 // The visitor's game stopped before the match began (at hello, in the transfer or in timing): it refused
                 // this host or cancelled, and only it knows why. The lobby stays open for the next visitor.
@@ -1040,6 +1053,23 @@ void Session::Impl::service(std::unique_lock<std::mutex>& lock) {
             if (chunk.empty()) break;
             s.progressAt = std::chrono::steady_clock::now();   // the guest answers once per file; the host's own streaming is progress
             s.transmit(chunk, Wire::Sync);
+        }
+    }
+    // The main thread cannot time out its own synchronous load. Start only after
+    // transfer, never while waiting for a visitor or for Ready in an idle lobby.
+    const bool mounting = s.transferReady && !s.matchMounted;
+    const bool loading = s.loadEpoch && !s.localLoaded && (!s.transfer || s.transferReady);
+    if (s.error.empty() && s.peer && (mounting || loading)) {
+        const auto now = std::chrono::steady_clock::now();
+        if (s.loadProgress == std::chrono::steady_clock::time_point{}) s.loadProgress = now;
+        if (now - s.loadProgress >= std::chrono::milliseconds(s.timeouts.loadIdle)) {
+            s.fail(Session::loadStalled, Session::closeLoadStall);
+            std::fprintf(stderr, "Multiplayer stopped: %s\n", Session::loadStalled);
+#if defined(_WIN32) && !defined(MC2_NET_RUNTIME_TESTS)
+            if (!gate::isSet<"MC2_SMOKE_MODE">() && !gate::isSet<"MC2_HEARTBEAT">() &&
+                !gate::get<"MC2_WINDOW_OFFSCREEN">() && !gate::isSet<"MC2_NO_LAUNCHER">())
+                platform::PostStallNotice(Session::loadStalled);
+#endif
         }
     }
     if (s.error.empty() && s.setup.phase == LinkSetup::Phase::Ready && s.loadEpoch) {
@@ -1099,21 +1129,32 @@ SimFiles Session::matchFiles() const {
     return impl_->transfer->readFiles();
 }
 save::Digest Session::mountMatchData() {
-    std::lock_guard lock(impl_->mutex);
-    if (!impl_->transfer || !impl_->transferReady) throw std::runtime_error("simulation data not ready");
-    return impl_->mountLocked();
+    if (const auto digest = tryMountMatchData()) return *digest;
+    throw std::runtime_error("simulation data not ready");
 }
 std::optional<save::Digest> Session::tryMountMatchData() {
-    std::lock_guard lock(impl_->mutex);
+    std::unique_lock lock(impl_->mutex);
     if (!impl_->transfer || !impl_->transferReady) return std::nullopt;
-    return impl_->mountLocked();
+    return impl_->mountLocked(lock);
 }
-save::Digest Session::Impl::mountLocked() {
+save::Digest Session::Impl::mountLocked(std::unique_lock<std::mutex>& lock) {
     auto& transfer = *this->transfer;
     // Idempotent: a second mount must not replace the mounted data with the moved-from (empty) file map.
     if (!matchMounted) {
         // Check downloads before publication and again on each subsequent VFS open.
-        transfer.verifyCache();
+        // A published guest transfer is immutable until mount. Only a host can
+        // restart one, and hosts have no disk files. Keep ENet alive during reads.
+        if (!setup.hosting) {
+            lock.unlock();
+            transfer.verifyCache([this] {
+                std::lock_guard guard(mutex);
+                if (!error.empty()) throw std::runtime_error(error);
+                loadProgress = std::chrono::steady_clock::now();
+            });
+            lock.lock();
+            if (!error.empty()) throw std::runtime_error(error);
+            if (matchMounted) return transfer.contentHash;
+        }
         vfs::MatchOpenVerifier verify;
         vfs::MatchDiskLookup onDisk;
         if (!transfer.cacheRoot.empty()) {
@@ -1140,6 +1181,7 @@ save::Digest Session::Impl::mountLocked() {
         vfs::setMatchData(std::move(transfer.files), simDataPath, localSimAsset, transfer.cacheRoot, transfer.cacheLease,
                           std::move(verify), std::move(onDisk));
         matchMounted = true;
+        loadProgress = std::chrono::steady_clock::now();
     }
     return transfer.contentHash;
 }
@@ -1164,9 +1206,14 @@ Session::LoadSnapshot Session::loadSnapshot() const {
 void Session::missionLoading(bool loading) {
     std::lock_guard lock(impl_->mutex);
     if (loading) {
+        impl_->loadProgress = {};
         ++impl_->loadEpoch;
         impl_->localLoaded = impl_->loadedSent = impl_->missionTransportReady = false;
     } else impl_->localLoaded = true;
+}
+void Session::loadCheckpoint() {
+    std::lock_guard lock(impl_->mutex);
+    impl_->loadProgress = std::chrono::steady_clock::now();
 }
 std::uint32_t Session::inputDelay() const { std::lock_guard lock(impl_->mutex); return impl_->setup.delay; }
 std::uint32_t Session::rtt() const { std::lock_guard lock(impl_->mutex); return impl_->peer ? impl_->peer->roundTripTime : 0; }

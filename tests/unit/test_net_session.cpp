@@ -51,6 +51,7 @@ TEST_CASE("NetStop/every stop has one id and one plain sentence, an unknown one 
         {"MP content load errors; see [CONTENT] filenames in the log", 0, StopReason::Fault, "fault", "The match was stopped by a problem.", true},
         {"MP peer stalled (120 seconds without an agreed tick)", 0, StopReason::Fault, "fault", "The match was stopped by a problem.", true},
         {"MP loading timeout (600 seconds)", 0, StopReason::Fault, "fault", "The match was stopped by a problem.", true},
+        {Session::loadStalled, Session::closeLoadStall, StopReason::LoadStall, "load_stall", Session::loadStalled, false},
         {"something new", 0, StopReason::Fault, "fault", "The match was stopped by a problem.", true},
     };
     for (const auto& row : rows) {
@@ -719,6 +720,36 @@ TEST_CASE("net LOADED barrier holds the fast peer until the cold peer finishes")
     settle();
     CHECK(host.connected()); CHECK(client.connected());
     CHECK(host.error().empty()); CHECK(client.error().empty());
+}
+
+TEST_CASE("net load stall ends both sessions even before the guest pumps timing probes") {
+    net::Session host;
+    net::Session::Timeouts limits;
+    limits.loadIdle = 500;
+    net::Session client(limits);
+    net::Identity id{{}, {}, "mc2_01", 12345};
+    id.syncData = true;
+    const net::SimFiles files{{"data/missions/a.fit", {1}}};
+    const auto address = loopbackEndpoint(23504);
+    host.open(true, address, id, files);
+    client.open(false, address, id, files);
+    host.missionLoading(true); client.missionLoading(true);
+    REQUIRE(until([&] { return host.dataReady() && client.dataReady(); }, [&] { host.pump(); }));
+    struct Cleanup { ~Cleanup() { vfs::clearMatchData(); } } cleanup;
+    REQUIRE(host.tryMountMatchData());
+    REQUIRE(client.tryMountMatchData());
+    host.missionLoading(false);
+    // Several checkpoints take longer than one idle interval. No guest frame runs.
+    for (int i = 0; i < 8; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        client.loadCheckpoint();
+        host.pump();
+        REQUIRE(client.error().empty());
+    }
+    REQUIRE(until([&] { return !host.error().empty() && !client.error().empty(); }, [&] { host.pump(); }, 3000));
+    CHECK(client.error() == net::Session::loadStalled);
+    CHECK(host.error() == net::Session::loadStalled);
+    CHECK(host.peerCloseCode() == net::Session::closeLoadStall);
 }
 
 TEST_CASE("net LOADED marker precedes immediate mission input") {
