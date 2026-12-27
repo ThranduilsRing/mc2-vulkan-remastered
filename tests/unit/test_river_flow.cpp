@@ -1,6 +1,7 @@
 // 1093 (owner 12-22): rivers flow in one direction. RenderCore/river_flow.h solves one stream per narrow, long body of still water.
 #include "doctest.h"
 #include "../../RenderCore/river_flow.h"
+#include "../../GameOS/gameos/terrain_height_planes.h"
 #include <cmath>
 #include <cstring>
 #include <string>
@@ -81,6 +82,37 @@ void checkRivers(const mc2::riverflow::Field& f, int side) {
     }
 }
 }   // namespace
+
+TEST_CASE("reflection reuses the exact SSBO planes and rejects stale height or water inputs") {
+    mc2terrain::HeightPlanes cached;
+    for (const auto& map : kMaps) {
+        auto h = decode(map);
+        const auto sea = mc2::openwater::build(h, map.side, 0.5f);
+        const auto flow = flowOf(h, map.side);
+        mc2terrain::HeightPlaneInputs in{1, static_cast<uint32_t>(map.side), std::bit_cast<uint32_t>(0.5f), -1, 0, 4, true};
+        cached.capture(in, h, sea.value, flow.vx, flow.vy);
+        REQUIRE(cached.matches(in, h));
+        std::vector<float> expected(h);
+        for (auto plane : {&sea.value, &flow.vx, &flow.vy})
+            expected.insert(expected.end(), plane->begin(), plane->end());
+        REQUIRE(cached.values.size() == expected.size());
+        CHECK(std::memcmp(cached.values.data(), expected.data(), expected.size() * sizeof(float)) == 0);
+        auto changed = in;
+        ++changed.version; CHECK_FALSE(cached.matches(changed, h));
+        changed = in; ++changed.waterLevelBits; CHECK_FALSE(cached.matches(changed, h));
+        changed = in; ++changed.loads; CHECK_FALSE(cached.matches(changed, h));
+        changed = in; ++changed.openSea; CHECK_FALSE(cached.matches(changed, h));
+        changed = in; ++changed.reverse; CHECK_FALSE(cached.matches(changed, h));
+        cached.capture(in, h, sea.value, {}, {});
+        CHECK_FALSE(cached.matches(in, h));
+        in.flow = false;
+        cached.capture(in, h, sea.value, {}, {});
+        CHECK(cached.matches(in, h));
+        CHECK(cached.values.size() == 2 * h.size());
+        h[h.size()/2] += 0.01f;
+        CHECK_FALSE(cached.matches(in, h));
+    }
+}
 
 TEST_CASE("RiverFlow/every river of the owner's list is one stream from one end to the other") {
     const char* list[] = {"mc2_05", "mc2_11", "mc2_12", "mc2_14", "mc2_16", "mc2_18", "mc2_19", "mc2_22", "mc2_23", "mc2_m02", "mc2_m03", "mc2_m08", "mc2_m10"};
