@@ -154,13 +154,27 @@ static LoadingPumpStats s_loadPumps;
 // pumped waits on a worker or the GPU, so a wait that never ends still reaches the hang dump.
 static std::atomic<Uint64> s_lastLoadPumpMs{0};
 
+void (*loadProgressHook)() = nullptr;
+static std::atomic<Uint64> s_workSinceMs{0};
+// One long single call (a cook, a cache read, a pipeline build) has no checkpoint inside; it counts as progress for this long.
+static constexpr Uint64 kWorkProgressMs = 240'000;
+
 void loading_work(const std::function<void()>& work)
 {
     if (SDL_GetCurrentThreadID() != g_window_thread || s_loadPumps.phase.empty()) {
         work();
         return;
     }
-    mc2vk::present_thread::detail::workPumping(work, loading_live_tick);
+    s_workSinceMs.store(SDL_GetTicks(), std::memory_order_relaxed);
+    // The worker's own file opens and scope ends are progress for a match, but they must not pump the window from that thread.
+    mc2vk::present_thread::detail::workPumping([&] {
+        struct Restore {
+            void (*prev)() = mc2::load::checkpoint;
+            ~Restore() { mc2::load::checkpoint = prev; }
+        } restore;
+        mc2::load::checkpoint = [] { if (loadProgressHook) loadProgressHook(); };
+        work();
+    }, loading_live_tick);
 }
 
 static void show_and_verify_boot(SDL_Window* win);   // below: shows the window and judges a fullscreen start
@@ -191,6 +205,7 @@ void loading_live_tick()
 {
     if (SDL_GetCurrentThreadID() != g_window_thread || s_loadPumps.phase.empty()) return;
     s_lastLoadPumpMs.store(SDL_GetTicks(), std::memory_order_relaxed);   // the load work is still running
+    if (loadProgressHook && SDL_GetTicks() - s_workSinceMs.load(std::memory_order_relaxed) < kWorkProgressMs) loadProgressHook();
     mc2vk::present_thread::pumpWindowMessages();
     // The wait's own thread keeps the screen alive: redraw_loading_screen caps its rate and refuses to nest inside a frame.
     if (!SmokeMode::state().headless && mc2::gate::get<"MC2_LOADING_LIVE">()) redraw_loading_screen();
@@ -200,8 +215,6 @@ std::string_view loading_phase() { return s_loadPumps.phase; }
 
 // The scope/file-open checkpoint: events only. A scope can end inside the GPU submit lock (waitIdle's gpuwait scope), where a redraw
 // would deadlock on it, so only the explicit pump_loading_events() call sites between steps may redraw.
-void (*loadProgressHook)() = nullptr;
-
 static void loading_scope_checkpoint()
 {
     s_lastLoadPumpMs.store(SDL_GetTicks(), std::memory_order_relaxed);
