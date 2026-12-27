@@ -25,6 +25,18 @@ constexpr float kArmLengthM = 30.4376f;    // eye to anchor along the view axis 
 constexpr float kNeutralPitchDeg = 9.7276f;
 constexpr float kPitchMinDeg = -89.9f;    // keep yaw defined directly under a flyer
 constexpr float kPitchMaxDeg = 50.0f;      // explicit downward aim only, short of a top-down view
+constexpr float kCockpitDownDeg = 65.0f;
+
+// Movement can be skipped for a whole jump. Derive elevation from this tick's
+// journal input and current view before firing, independently of locomotion.
+inline float aimPitch(float normalized, bool chase) {
+	const float p = clampf(normalized, -1.f, 1.f);
+	const float neutral = chase ? kNeutralPitchDeg : 0.f;
+	const float down = chase ? kPitchMaxDeg : kCockpitDownDeg;
+	const float limit = p >= 0 ? neutral - kPitchMinDeg : down - neutral;
+	const float fine = std::min(limit, p >= 0 ? 45.f : 35.f);
+	return p * (fine + (limit - fine) * p * p);
+}
 constexpr float kFocusAheadM = 71.0345f;    // sqrt(70^2 + 12^2): the walking rig's eye-to-focus distance, kept as the engine's camera range so its scale factor does not move with the arm
 constexpr float kMinEyeDistanceM = 8.0f;   // spring arm minimum: the eye stays clear of the own mech and its near plane
 constexpr float kEyeMarginM = 1.5f;        // the eye stops this far short of a blocker
@@ -80,7 +92,7 @@ inline Rig withArm(const Rig& r, float distance) {
 inline Rig cockpitRig(Vec3 eye, float yaw, float aimPitch) {
 	Rig r;
 	r.eye = r.slot = r.anchor = eye;
-	r.pitchDeg = clampf(-aimPitch, kPitchMinDeg, 65.0f);
+	r.pitchDeg = clampf(-aimPitch, kPitchMinDeg, kCockpitDownDeg);
 	r.yawDeg = yaw;
 	const float p = rad(r.pitchDeg), y = rad(yaw);
 	r.forward = {std::sin(y) * std::cos(p), -std::cos(y) * std::cos(p), -std::sin(p)};
