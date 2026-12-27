@@ -1,4 +1,5 @@
 #include "Platform/Input.hpp"
+#include "Gates/gate_cold.h"
 #include "mc2_czstring.h"
 #include "utils/mc2log.h"
 //---------------------------------------------------------------------------
@@ -65,7 +66,25 @@ extern volatile bool 	mc2IsInMouseTimer;
 void MouseTimerInit();
 void MouseTimerKill();
 //---------------------------------------------------------------------------
-void MouseCursorData::initCursors (mc2::czstring cursorFileName)
+// A partial import can leave a truncated final block. StaticInfo expects
+// complete geometry and the native cursor allocates one image per frame.
+static bool validPointer(FitIniFile& file, const char* block)
+{
+	char name[32]{}, x{}, y{};
+	long width{}, height{}, u{}, v{}, w{}, h{}, left{}, top{};
+	unsigned long frames{};
+	float duration{};
+	return file.seekBlock(block) == NO_ERR &&
+		!file.readIdString("FileName", name, sizeof name) && std::string_view(name) == "mc1pointers" &&
+		!file.readIdLong("XLocation", left) && left == 0 && !file.readIdLong("YLocation", top) && top == 0 &&
+		!file.readIdLong("Width", width) && width == 32 && !file.readIdLong("Height", height) && height == 32 &&
+		!file.readIdLong("UWidth", w) && w == width && !file.readIdLong("VHeight", h) && h == height &&
+		!file.readIdLong("UNormal", u) && u >= 0 && u <= 480 && !file.readIdLong("VNormal", v) && v >= 0 && v <= 480 &&
+		!file.readIdChar("HotSpotX", x) && x >= 0 && x < 32 && !file.readIdChar("HotSpotY", y) && y >= 0 && y < 32 &&
+		!file.readIdULong("NumFrames", frames) && frames == 1 && !file.readIdFloat("FrameLength", duration) && duration > 0;
+}
+
+void MouseCursorData::initCursors (mc2::czstring cursorFileName, bool mc1)
 {
 	ZoneScopedN("MouseCursorData::initCursors");
 	//New
@@ -108,6 +127,10 @@ void MouseCursorData::initCursors (mc2::czstring cursorFileName)
 		return;
 	}
 
+	// Replace just the states present in the import. The stock file still owns
+	// the state count and the animations for commands MC1 did not have.
+	FitIniFile pointers;
+	const bool overrides = mc1 && pointers.open("data/art/mc1pointers.fit") == NO_ERR;
 	cursorInfos = std::make_unique<StaticInfo[]>(numCursors);
 		
 	//----------------------------------------------
@@ -119,16 +142,17 @@ void MouseCursorData::initCursors (mc2::czstring cursorFileName)
 	{
 		ZoneScopedN("MouseCursorData::initCursors cursor");
 		mc2::fmt::to_buf(blockName, "Cursor{:d}", mc2::fmt::as_i32(i));
+		auto& source = overrides && validPointer(pointers, blockName) ? pointers : cursorFile;
 		{
 			ZoneScopedN("MouseCursorData::initCursors staticInfo");
-			cursorInfos[i].init( cursorFile, blockName,0,0,0x1,gos_Texture_Keyed);
+			cursorInfos[i].init( source, blockName,0,0,0x1,gos_Texture_Keyed);
 		}
 		{
 			ZoneScopedN("MouseCursorData::initCursors metadata");
-			cursorFile.readIdChar( "HotSpotX", mouseHS[i][0] );
-			cursorFile.readIdChar( "HotSpotY", mouseHS[i][1] );
-			cursorFile.readIdULong( "NumFrames", numFrames[i] );
-			cursorFile.readIdFloat( "FrameLength", frameLengths[i] );
+			source.readIdChar( "HotSpotX", mouseHS[i][0] );
+			source.readIdChar( "HotSpotY", mouseHS[i][1] );
+			source.readIdULong( "NumFrames", numFrames[i] );
+			source.readIdFloat( "FrameLength", frameLengths[i] );
 		}
 
 	}
@@ -558,6 +582,9 @@ void UserInput::initMouseCursors (mc2::czstring mouseFile)
 	static std::string loadedFile;
 	std::string requestedFile = std::string(artPath) + mouseFile;
 	if (Environment.screenWidth <= 800) requestedFile += 'a';
+	const bool mc1 = mc2::gate::str<"MC2_ACTIVE_MOD">() == "mc1_campaign" &&
+		fileExists("data/art/mc1pointers.fit") && fileExists("data/art/mc1pointers.tga");
+	if (mc1) requestedFile += ":mc1";
 	if (cursors && loadedOwner == this && loadedFile == requestedFile) {
 		mouseFrame = 0;
 		syncNativeCursor();
@@ -578,7 +605,7 @@ void UserInput::initMouseCursors (mc2::czstring mouseFile)
 	
 	{
 		ZoneScopedN("UserInput::initMouseCursors initCursors");
-		cursors->initCursors(mouseFile);
+		cursors->initCursors(mouseFile, mc1);
 	}
 	loadedOwner = this;
 	loadedFile = std::move(requestedFile);

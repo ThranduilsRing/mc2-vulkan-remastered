@@ -1,4 +1,5 @@
 #include "doctest.h"
+#include "Gates/gate_cold.h"
 #include "RenderCore/CursorMap.h"
 #include "RenderCore/CursorImage.h"
 #include "RenderCore/HudCanvasRemap.h"
@@ -8,11 +9,13 @@
 #include <string>
 
 namespace cursorReload {
-namespace mc2 { using czstring = const char*; }
+namespace mc2 { using czstring = const char*; namespace gate = ::mc2::gate; }
 const char* artPath = "art/";
 struct { int screenWidth = 1920; } Environment;
 int loads = 0;
-struct MouseCursorData { void destroy() {} void initCursors(const char*) { ++loads; } };
+bool hasFit = false, hasSheet = false, imported = false;
+bool fileExists(std::string path) { return path.ends_with(".fit") ? hasFit : hasSheet; }
+struct MouseCursorData { void destroy() {} void initCursors(const char*, bool mc1) { ++loads; imported = mc1; } };
 struct UserInput {
     std::unique_ptr<MouseCursorData> cursors;
     int mouseFrame = 0;
@@ -27,6 +30,7 @@ struct UserInput {
 }
 TEST_CASE("cursor reload: reuse same art, reload on size, path, name or reset") {
     using namespace cursorReload;
+    ::mc2::gate::ScopedOverride<"MC2_ACTIVE_MOD"> stock("");
     loads = 0; UserInput input;
     input.initMouseCursors("cursors");
     for (int i = 0; i < 10; ++i) input.initMouseCursors("cursors");
@@ -37,6 +41,15 @@ TEST_CASE("cursor reload: reuse same art, reload on size, path, name or reset") 
     input.initMouseCursors("other"); CHECK(loads == 4);
     input.cursors.reset(); input.initMouseCursors("other"); CHECK(loads == 5);
     Environment.screenWidth = 1920; artPath = "art/";
+    {
+        ::mc2::gate::ScopedOverride<"MC2_ACTIVE_MOD"> campaign("mc1_campaign");
+        hasFit = true; input.initMouseCursors("cursors"); CHECK_FALSE(imported);
+        hasSheet = true; input.initMouseCursors("cursors"); CHECK(imported);
+        input.initMouseCursors("cursors"); CHECK(loads == 7);
+    }
+    // A return to stock must drop the overrides even if the files are still present.
+    input.initMouseCursors("cursors"); CHECK_FALSE(imported); CHECK(loads == 8);
+    hasFit = hasSheet = false;
 }
 
 TEST_CASE("cursor size: factors, nearest enlarge keeps hard edges and the hotspot pixel") {

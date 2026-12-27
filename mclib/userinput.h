@@ -192,7 +192,7 @@ class MouseCursorData
 		}
 		
 				
-		void initCursors (mc2::czstring cursorFile);
+		void initCursors (mc2::czstring cursorFile, bool mc1);
 };
 
 //---------------------------------------------------------------------------
