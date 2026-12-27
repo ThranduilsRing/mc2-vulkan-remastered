@@ -614,6 +614,31 @@ TEST_CASE("ABLSave/tagged restore applies initialization and name to an existing
     delete module;
 }
 
+TEST_CASE("ABLSave/legacy counts and marker stop even when fatal returns") {
+    CompileFixture fixture(true);
+    // The fixture allows 10 libraries and 20 registered modules.
+    const int32_t headers[][4] = {{-1,0,0,999}, {11,11,11,999}, {0,21,0,999}, {0,0,21,999}, {1,0,0,999}, {0,0,0,998}};
+    for (const auto& header : headers) {
+        fixture.sources["bad.sav"] = std::string(reinterpret_cast<const char*>(header), sizeof(header));
+        ABLFile file;
+        REQUIRE(file.open("bad.sav") == 0);
+        CHECK_NOTHROW(ABLi_loadEnvironment(&file, true, false));
+        CHECK(ABLi_environmentLoadFailed());
+        CHECK(file.remaining() == (header[3] == 999 ? 4 : 0));
+        file.close();
+    }
+    extern int32_t NumModules;
+    const int32_t badHandle[] = {0, 0, 1, 999};
+    fixture.sources["bad.sav"] = std::string(reinterpret_cast<const char*>(badHandle), sizeof(badHandle))
+        + std::string(5, '\0'); // empty name and handle zero with no registered files
+    ABLFile file;
+    REQUIRE(file.open("bad.sav") == 0);
+    CHECK_NOTHROW(ABLi_loadEnvironment(&file, true, false));
+    CHECK(ABLi_environmentLoadFailed());
+    CHECK(NumModules == 0);
+    file.close();
+}
+
 TEST_CASE("ABLSave/corrupt value records stop with a returning fatal callback") {
     using namespace mc2::save;
     CompileFixture fixture(true);
