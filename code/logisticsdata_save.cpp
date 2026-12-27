@@ -575,7 +575,9 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 		mc2::fmt::to_buf(tmp, "Pilot{:d}", mc2::fmt::as_i32(i));
 		if ( NO_ERR != file.seekBlock( tmp ) )
 		{
-			gosASSERT( 0 );
+			restoreReport.pilots.push_back( "Pilot " + std::to_string( i ) );
+			MC2_LOG(Core, Error, "logistics: saved pilot block {} is missing", tmp);
+			continue;
 		}
 
 		// A pilot block without a FileName matches no pilot.
