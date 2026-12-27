@@ -484,7 +484,7 @@ if [ -n "$PRIOR_ZIPS" ]; then
 fi
 if [ "$SEED_MANIFEST" = "AUTO" ]; then
     SEED_MANIFEST="$(mktemp -d)/pipeline_recipes.bin"
-    py -3 "$REPO/tools/record_pipeline_seed.py" --install "$DEPLOY" --out "$SEED_MANIFEST" || { echo "[seed] FAIL: could not record the seed (needs a GPU on this machine); set MC2_RELEASE_NO_SEED=1 to ship without one"; exit 1; }
+    py -3 "$REPO/tools/record_pipeline_seed.py" --install "$DEPLOY" --missions mc2_01,mc2_10,mc2_24 --out "$SEED_MANIFEST" || { echo "[seed] FAIL: could not record the seed (needs a GPU on this machine); set MC2_RELEASE_NO_SEED=1 to ship without one"; exit 1; }
 fi
 if [ -n "$SEED_MANIFEST" ]; then
     py -3 "$REPO/tools/make_pipeline_seed.py" --manifest "$SEED_MANIFEST" --exe "$STAGE/engine/mc2.exe"         --shaders "$STAGE/engine/shaders/vulkan" --force-validate --install "$STAGE/engine/shaders/vulkan"         || { echo "[seed] FAIL: the manifest does not belong to this mc2.exe; record a new one (see --help)"; exit 1; }
@@ -617,6 +617,8 @@ fi
 echo "[pack] filling mc2-base-ptN.zip"
 py -3 "$REPO/scripts/release_packer.py" base --stage "$STAGE" --out "$OUTDIR"
 py -3 "$REPO/scripts/release_packer.py" guides --out "$OUTDIR"
+# Check the actual player parts before promotion, including incremental cuts.
+bash "$REPO/scripts/verify_startup_payload.sh" "$STAGE/engine" "$OUTDIR"
 for archive in "$OUTDIR"/*.zip; do
     bytes=$(wc -c < "$archive")
     if [ "$bytes" -ge 2147483648 ]; then
