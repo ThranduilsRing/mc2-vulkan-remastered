@@ -2350,7 +2350,7 @@ static bool parseBrainSpecialBody_FitIni(mc2::czstring fitPath, BrainSpecialBody
     // truncated. The RawScan/brace-block path uses std::string (no cap); only this legacy
     // FitIni reader had the fixed buffer.
     char verbBuf[256];
-    for (int i = 0; i < 64; ++i) {
+    for (int i = 0; i < kMaxVerbsPerBody; ++i) {
         (*std::format_to_n(keyBuf, (sizeof(keyBuf)) - 1, "DO{:d}", mc2::fmt::as_i32(i)).out = '\0');
         verbBuf[0] = '\0';
         long result = fit.readIdString(keyBuf, verbBuf, static_cast<unsigned long>((sizeof(verbBuf) - 1)));
