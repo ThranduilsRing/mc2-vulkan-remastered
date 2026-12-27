@@ -1477,6 +1477,7 @@ void Mechlopedia::BuildingScreen::begin()
 	LogisticsData::Building* pBldgs[256];
 	int count = 255;
 	LogisticsData::instance->getBuildings( pBldgs, count );
+	count = mc2::logistics_ui::clampListCount( count, 255 );
 	for (  int i = 0; i < count; i++ )
 	{
 		char tmp[256];
