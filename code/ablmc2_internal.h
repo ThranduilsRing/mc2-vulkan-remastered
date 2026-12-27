@@ -282,6 +282,8 @@ void execMW4Difficulty (void);
 void execMW4Strength (void);
 void execMW4FindTarget (void);
 void execFindGroupContact (void);
+void execSetFieldPoint (void);
+void execSetFieldFocus (void);
 void execGetAttackers (void);
 void execGetAttackerInfo (void);
 void execSetChallenger (void);

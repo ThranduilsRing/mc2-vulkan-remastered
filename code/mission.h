@@ -13,6 +13,7 @@
 #include "save_archive.h"
 #include "mc2_czstring.h"
 #include "combat_retirement.h"
+#include "field_guide.h"
 #include "tactical_order_queue.h"
 #include <algorithm>
 #include <memory>
@@ -495,6 +496,7 @@ private:
 
 		bool calcComplexDropZones (char* missionName, char dropZoneList[MAX_MC_PLAYERS]);
 		void resetOrderIngress();
+		mc2::FieldGuide fieldGuide;
 		void advanceCombatClock(float seconds);
 		void resetCombatClock() { combatClock = {}; }
 		const mc2::combat::CombatClock& getCombatClock() const { return combatClock; }

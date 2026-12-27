@@ -205,6 +205,7 @@ bool authoredOrderEvidence(const char*, std::string& data, std::string& error) {
 }
 
 void Mission::resetOrderIngress() {
+    fieldGuide = {};
     missionTest = {};
     orderRecipients.clear();
     authoredMissionText.clear();

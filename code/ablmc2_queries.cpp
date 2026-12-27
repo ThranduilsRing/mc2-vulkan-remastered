@@ -3,6 +3,7 @@
 #include "objective_script_bridge.h"
 #include "ablmc2_internal.h"
 #include "abl_script_events.h"
+#include "net/runtime.h"
 #include "Gates/preferences_values.h"
 #include <cmath>
 #include <algorithm>
@@ -1036,4 +1037,20 @@ void execFindGroupContact (void) {
 	// Focus instead follows the first eligible report in stable roster order.
 	ABLi_pushInteger(reports.empty() ? -1 : focus ? contactTarget(source, range, types, reports)
 		: contactTarget(source, range, types));
+}
+
+void execSetFieldPoint (void) {
+	const int slot = ABLi_popInteger();
+	const float x = ABLi_popReal();
+	const float y = ABLi_popReal();
+	const int number = ABLi_popInteger();
+	const bool visible = ABLi_popBoolean();
+	const auto label = ABLi_popCharBuf();
+	if (mission && !MPlayer && !mc2::net::active()) mission->fieldGuide.setPoint(slot, x, y, number, visible, label);
+}
+
+void execSetFieldFocus (void) {
+	const int slot = ABLi_popInteger();
+	const int part = ABLi_popInteger();
+	if (mission && !MPlayer && !mc2::net::active()) mission->fieldGuide.focus(slot, part);
 }

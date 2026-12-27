@@ -616,6 +616,8 @@ void initABL (void) {
 	ABLi_addFunction("mw4strength", false, nullptr, "i", execMW4Strength);
 	ABLi_addFunction("mw4findtarget", false, "iri", "i", execMW4FindTarget);
 	ABLi_addFunction("findgroupcontact", false, "iriIiib", "i", execFindGroupContact);
+	ABLi_addFunction("setfieldpoint", false, "irribC", nullptr, execSetFieldPoint);
+	ABLi_addFunction("setfieldfocus", false, "ii", nullptr, execSetFieldFocus);
 
 	logAblFunctionTableCapacity();
 }
