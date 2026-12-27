@@ -87,6 +87,13 @@ inline Mw4Layout makeMw4Layout(float w, float h, int weaponRows) {
 
 // Centre of a text of half-width `half` kept inside [lo, hi] (the objective name stays inside the heading strip).
 inline float mw4KeepInside(float centre, float half, float lo, float hi) { return centre < lo + half ? lo + half : centre > hi - half ? hi - half : centre; }
+bool mw4SensorMission();
+
+// A failed or absent sensor still has a map for objectives and shared contacts.
+inline float radarRange(bool mw4, float metres, bool broken) {
+	return mw4 && !broken && metres >= 10.0f && metres <= 100000.0f ? metres : 600.0f;
+}
+
 // A radar slot is only taken by a contact inside the range (metres): the 96 slots then go to what the radar can show.
 inline bool mw4BlipInRange(float rightM, float fwdM, float rangeM) { return rightM * rightM + fwdM * fwdM <= rangeM * rangeM; }
 

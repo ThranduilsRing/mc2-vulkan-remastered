@@ -1,4 +1,6 @@
 #include "pilot_drive.h"
+#include "pilot_hud_layout.h"
+#include "GuiRuntime/PlayerFrontEnd.h"
 #include "sim_overlap.h"
 #include "render_view.h"
 #include "hover_name.h"
@@ -58,13 +60,29 @@ extern long g_hoverTipNameID; // missiongui_update.cpp; refreshed at frame extra
 			"None"	//MC_NONE_TYPE
 		};
 
+// The interface lives for one mission. Resolution swaps must not undo
+// a commander's F7 choice or carry the initial MW4 view into MC2.
+extern bool g_sensorViewOn;
+static std::optional<bool> previousSensorView;
+
+bool mc2::pilot::mw4SensorMission() { return previousSensorView.has_value(); }
+
 MissionInterfaceManager::MissionInterfaceManager (void)
 {
 	init();
+	const auto mod = PlayerFrontEnd::activeModId();
+	if (!MPlayer && (mod == "mw4_campaign" || mod == "mw4_battles")) {
+		previousSensorView = g_sensorViewOn;
+		g_sensorViewOn = true;
+	}
 }
 
 MissionInterfaceManager::~MissionInterfaceManager (void)
 {
+	if (previousSensorView) {
+		g_sensorViewOn = *previousSensorView;
+		previousSensorView.reset();
+	}
 	destroy();
 	// extractRenderFrame() reads instance() after the mission deletes this object; a stale pointer is a use-after-free.
 	if (s_instance == this)

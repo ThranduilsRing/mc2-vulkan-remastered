@@ -837,6 +837,10 @@ TEST_CASE("F8 routing: plain F8 possesses only with pilot mode in force (900 r8)
 }
 
 TEST_CASE("MW4 display: a far contact takes no radar slot, a long objective name stays inside the strip (1171)") {
+	CHECK(radarRange(false, 900, false) == 600);
+	CHECK(radarRange(true, 900, false) == 900);
+	CHECK(radarRange(true, 900, true) == 600);
+	CHECK(radarRange(true, 0, false) == 600);
 	CHECK(mw4BlipInRange(100.0f, 0.0f, 600.0f));
 	CHECK(mw4BlipInRange(-300.0f, 500.0f, 600.0f));
 	CHECK_FALSE(mw4BlipInRange(500.0f, 500.0f, 600.0f));

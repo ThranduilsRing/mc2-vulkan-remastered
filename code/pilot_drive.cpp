@@ -1868,10 +1868,16 @@ static float armorFrac(const BattleMech* m, int loc) {
 	return a.maxArmor > 0 ? static_cast<float>(a.curArmor) / static_cast<float>(a.maxArmor) : 0.0f;
 }
 
+static float pilotRadarRange(const BattleMech* mech) {
+	const auto& row = mc2::render_view::hud().mover(mech);
+	return radarRange(mw4SensorMission(), row.sensorRange, row.sensorBroken);
+}
+
 // The MechWarrior 4 display: reads the same values the standard panels read and hands them to pilot_hud_mw4.cpp as plain numbers.
 static void drawMw4Display(ImDrawList* dl, ImVec2 org, float Wv, float Hv, ImVec2 ret, bool lockOn, ImVec4 lockBox) {
 	BattleMech* me = g.mech;
 	Mw4Frame f;
+	f.radarRangeM = pilotRadarRange(me);
 	const glm::vec2 hd = torsoHeading(me);
 	const glm::vec3 mp = me->getPosition();
 	const float wupm = worldUnitsPerMeter;
@@ -2140,7 +2146,7 @@ void drawHud(GameTacMap* radarSource) {
 	if (g.lockTarget) bracketOf(g.lockTarget, IM_COL32(255, 70, 60, 245), "LOCK ", g.lockMeters);
 	if (radarSource) {   // bottom-centre radar: the tactical map rotated heading-up with a view cone (the torso heading is up, the cone is the aim arc)
 		const HudRect& rr = makeHudLayout(Wv, Hv).radar;
-		radarSource->drawPilotRadar(dl, org.x + rr.x, org.y + rr.y, rr.w, g.mech->getPosition(), torsoHeading(g.mech), 600.0f, 35.0f);
+		radarSource->drawPilotRadar(dl, org.x + rr.x, org.y + rr.y, rr.w, g.mech->getPosition(), torsoHeading(g.mech), pilotRadarRange(g.mech), 35.0f);
 	}
 	{   // top-right target panel
 		const HudLayout L = makeHudLayout(Wv, Hv);
