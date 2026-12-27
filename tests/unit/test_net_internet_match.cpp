@@ -174,6 +174,7 @@ TEST_CASE("internet match: guest by code meets the host's address and local ones
     CHECK(r.service.joins[0].code == "K7QF2M");
     CHECK(r.service.joins[0].port == 40000);
     CHECK(r.service.joins[0].local == std::vector<std::string>{"192.168.1.5:40000"});
+    CHECK(r.service.joins[0].udp == "203.0.113.9:40000");
     r.service.events.push_back(joined(g1));
     r.step();
     REQUIRE(r.nat.meets.size() == 1);
