@@ -708,9 +708,10 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 				textureData++;
 			GetWordData(textureData,numberData);
 	
+			long added = 0;
 			if (strstr(numberData,"Standard"))
 			{
-				numTextures++;
+				added = 1;
 			}
 			else if (strstr(numberData,"Multi"))
 			{
@@ -727,9 +728,18 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 				textureData += strlen(ASE_SUBMATERIAL_COUNT);
 				GetNumberData(textureData,numberData);
 	
-				numTextures += atol(numberData);
+				added = std::strtol(numberData, nullptr, 10);
 			}
 	
+			// Every material also needs a shadow slot. Check before adding so a large
+			// submaterial count cannot wrap the total or exceed the binary loader's limit.
+			if (added < 0 || added > static_cast<long>(kMaxShapeTextures / 2) - numTextures)
+			{
+				mslAssetLoadEvent("parse_fail", "ase", "texture_count_out_of_range", fileName);
+				numTextures = 0;
+				return -1;
+			}
+			numTextures += static_cast<int>(added);
 			aseBuffer = reinterpret_cast<unsigned char *>(textureData);
 		}
 
