@@ -4,6 +4,7 @@
 // slot-to-eye segment, but must never rotate the pilot's aim or move the sight off that axis.
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <vector>
 
 namespace mc2::pilot::camera {
@@ -329,12 +330,12 @@ inline float shotElevation(Vec3 muzzle, Vec3 point) {
 // Between consecutive edge crossings both ray and ground are linear. A fixed
 // stride alone can jump right over a crest, even on a very broad hill.
 template<class Height>
-float surfaceHit(Vec3 eye, Vec3 dir, float reach, float grid, float water, Height ground) {
+std::optional<float> surfaceHit(Vec3 eye, Vec3 dir, float reach, float grid, float water, Height ground) {
 	const auto buried = [&](float d) {
 		const Vec3 p = add(eye, mul(dir, d));
 		return p.z <= water || p.z <= ground(p);
 	};
-	if (buried(0)) return 0;
+	if (buried(0)) return 0.f;
 	struct Edge { float next, stride; };
 	const auto edge = [&](float x, float v) -> Edge {
 		if (std::abs(v) < 1.e-8f) return {reach, reach};
@@ -357,7 +358,7 @@ float surfaceHit(Vec3 eye, Vec3 dir, float reach, float grid, float water, Heigh
 		for (auto& e : edges) if (e.next <= hi) e.next += e.stride;
 		lo = hi;
 	}
-	return -1;
+	return std::nullopt;
 }
 
 // Leave both ends open. A missing hardpoint can resolve to the root on
@@ -368,7 +369,7 @@ bool surfaceBlocks(Vec3 from, Vec3 to, Trace trace) {
 	const float distance = len(delta);
 	if (distance <= 0.04f) return false;
 	const auto dir = mul(delta, 1.f / distance);
-	return trace(add(from, mul(dir, 0.02f)), dir, distance - 0.04f) >= 0;
+	return trace(add(from, mul(dir, 0.02f)), dir, distance - 0.04f).has_value();
 }
 
 // Only draw-time occlusion. Keep a hostile target in front of the pilot visible even

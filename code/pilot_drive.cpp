@@ -418,7 +418,7 @@ float targetRangeM(glm::vec3 own, GameObjectPtr o) {
 	return glm::length((animatedCentre(o) ? aimCentre(o) : o->getPosition()) - own) / worldUnitsPerMeter;
 }
 
-float surfaceDistance(camera::Vec3 eye, camera::Vec3 dir, float reach) {
+std::optional<float> surfaceDistance(camera::Vec3 eye, camera::Vec3 dir, float reach) {
 	return camera::surfaceHit(eye, dir, reach, Terrain::worldUnitsPerVertex / worldUnitsPerMeter,
 		Terrain::waterElevation / worldUnitsPerMeter,
 		[](camera::Vec3 p) { return land->getTerrainElevation(world(p)) / worldUnitsPerMeter; });
@@ -441,14 +441,14 @@ Aim traceAim(BattleMech* m, float maxMeters) {
 	const glm::vec3 eye = world(g.sight.rig.eye);
 	const camera::Vec3 f = g.sight.rig.forward;
 	const glm::vec3 dir(f.x, f.y, f.z);
-	const float surface = surfaceDistance(g.sight.rig.eye, f, maxMeters);
+	const auto surface = surfaceDistance(g.sight.rig.eye, f, maxMeters);
 	const bool diagnose = traceTrigger();
 	if (diagnose) {
 		const auto e = g.sight.rig.eye;
 		mc2::fmt::print_out("[PILOT v1] tick={} event=sight eye_m={:.3f},{:.3f},{:.3f} dir={:.6f},{:.6f},{:.6f} elevation={:.3f} torso_yaw={:.3f} surface_m={:.3f}\n",
-			g.tick, e.x, e.y, e.z, f.x, f.y, f.z, -g.sight.rig.pitchDeg, m->torsoRotation, surface);
+			g.tick, e.x, e.y, e.z, f.x, f.y, f.z, -g.sight.rig.pitchDeg, m->torsoRotation, surface.value_or(-1.f));
 	}
-	float tBest = (surface >= 0 ? surface : maxMeters) * wupm;
+	float tBest = surface.value_or(maxMeters) * wupm;
 	GameObjectPtr hit = nullptr;
 	glm::vec3 hitCenter(0.0f);
 	float halfHeight = kMechSphereMeters;
@@ -492,7 +492,7 @@ Aim traceAim(BattleMech* m, float maxMeters) {
 	for (long i = 0, n = ObjectManager->getNumBuildings(); i < n; ++i) structure(ObjectManager->getBuilding(i));
 	for (long i = 0, n = ObjectManager->getNumTurrets(); i < n; ++i) structure(ObjectManager->getTurret(i));
 	// Force fire: a ray that strikes nothing (open sky) still names a point, at the reach of the longest weapon, so shots fly where the reticle points.
-	if (surface < 0 && !hit && !a.structureBlock) {
+	if (!surface && !hit && !a.structureBlock) {
 		const float reach = longestRangeM(m, false);
 		tBest = std::min(tBest, camera::skyDistance(g.sight.rig, metres(mp), reach > 0 ? reach : 50.f) * wupm);
 	}
