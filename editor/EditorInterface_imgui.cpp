@@ -1115,7 +1115,7 @@ void EditorInterface::renderMissionToolsImGui()
 			if (FILE* jf = fopen(jsonPath, "wb"))
 			{
 				// Minimal hand-written JSON (no json dep in the editor). Paths use
-				// forward slashes already; no escaping needed for these fields.
+				// backslashes and quotes are escaped in the fields below.
 				fprintf(jf,
 				    "{\n"
 				    "  \"timestamp\": \"%s\",\n"
@@ -1127,7 +1127,7 @@ void EditorInterface::renderMissionToolsImGui()
 				    "  \"exitCode\": %d,\n"
 				    "  \"logPath\": \"%s\"\n"
 				    "}\n",
-				    ts, missionSnap.c_str(), gameExeSnap.c_str(),
+				    ts, [](const std::string& s){ std::string o; for (char c : s) { if (c == '\\' || c == '"') o += '\\'; o += c; } return o; }(missionSnap).c_str(), [](const std::string& s){ std::string o; for (char c : s) { if (c == '\\' || c == '"') o += '\\'; o += c; } return o; }(gameExeSnap).c_str(),
 				    gameMtimeTicks, staleSnap ? "true" : "false",
 				    modSnap.c_str(), r.exitCode, logPath);
 				fclose(jf);
