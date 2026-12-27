@@ -379,6 +379,10 @@ void execSetCameraRotation (void) {
 	//		RETURN: NONE
 
 	float* camRot = ABLi_popRealPtr();
+	if (!camRot) {
+		abl_arg_guard_log("execSetCameraRotation", "camRot");
+		return;
+	}
 
 	glm::vec3 result(0.0,0.0,0.0);
 	
