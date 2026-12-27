@@ -166,8 +166,8 @@ long BattleMech::fireWeapon (GameObjectPtr target, float targetTime, long weapon
 
 	// The shoulder can see over a ridge that still masks a low arm. Test
 	// the actual surviving hardpoint before rolls, ammo or recycle changes.
-	if (pilotRange && targetPoint && !getWeaponIndirectFire(weaponIndex) &&
-		mc2::pilot::muzzleBlocked(getPositionFromHS(sourceHotSpot), *targetPoint)) {
+	if (pilotRange && !getWeaponIndirectFire(weaponIndex) &&
+		mc2::pilot::muzzleBlocked(getPositionFromHS(sourceHotSpot), target, targetPoint)) {
 		fireGateTrace(getWatchID(false), weaponIndex, "pilot_surface");
 		return mc2::pilot::kPilotShotBlocked;
 	}
