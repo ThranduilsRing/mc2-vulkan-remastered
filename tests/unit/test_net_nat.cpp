@@ -193,8 +193,12 @@ TEST_CASE("net nat the meeting writes to the given addresses only, at most 8, ev
     CHECK(targets.count(partner[8]) == 0);
     CHECK(meeting.state() == Meeting::State::Failed);
     Meeting live(5, {ep("10.0.0.1:1000")}, 0);
-    std::vector<Datagram> out; live.step(0, out);
-    auto packet = out.at(0).bytes;
+    std::vector<Datagram> out, theirs; live.step(0, out);
+    CHECK(live.onPacket(ep("10.0.0.1:1000"), out.at(0).bytes, out));   // its own probe, back from a given address that is this PC
+    CHECK_FALSE(live.reached());
+    CHECK(out.size() == 1);
+    Meeting other(5, {ep("10.0.0.9:1000")}, 0); other.step(0, theirs);
+    auto packet = theirs.at(0).bytes;
     CHECK(live.onPacket(ep("10.0.0.2:1000"), packet, out));   // someone else: kept away from ENet, not believed, not answered
     CHECK(out.size() == 1);
     auto wrong = packet; wrong[12] ^= 1;

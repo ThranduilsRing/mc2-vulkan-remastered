@@ -68,7 +68,7 @@ class Meeting {
 public:
     static constexpr std::size_t maxAddresses = 8;
     static constexpr std::uint32_t intervalMs = 100, limitMs = 10000;
-    static constexpr std::size_t packetBytes = 13;
+    static constexpr std::size_t packetBytes = 17;   // magic 4, kind 1, number 8, the asking side's mark 4
     enum class State { Probing, Reached, Failed, Cancelled };
     Meeting(std::uint64_t number, std::vector<Endpoint> partner, std::uint32_t nowMs, bool localSymmetric = false);
     void step(std::uint32_t nowMs, std::vector<Datagram>& out);
@@ -86,6 +86,7 @@ private:
     std::uint64_t number_;
     std::vector<Endpoint> partner_;
     std::uint32_t begin_, lastSent_;
+    std::uint32_t mark_;   // a probe that carries it is our own: some given address belongs to this PC
     bool sent_ = false;
     unsigned strangers_ = 0;
     State state_ = State::Probing;

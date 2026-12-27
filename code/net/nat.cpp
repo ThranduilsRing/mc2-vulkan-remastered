@@ -117,7 +117,7 @@ std::string meetingFailureText(bool localSymmetric) {
     return "The other player did not answer within 10 seconds. Are you on the same home network, using a VPN, or is a router port closed?";
 }
 Meeting::Meeting(std::uint64_t number, std::vector<Endpoint> partner, std::uint32_t nowMs, bool localSymmetric)
-    : number_(number), partner_(std::move(partner)), begin_(nowMs), lastSent_(nowMs) {
+    : number_(number), partner_(std::move(partner)), begin_(nowMs), lastSent_(nowMs), mark_(std::random_device{}()) {
     if (partner_.size() > maxAddresses) partner_.resize(maxAddresses);
     if (partner_.empty()) { state_ = State::Failed; reason_ = "There is no address of the other player to try."; }
     failure_ = meetingFailureText(localSymmetric);
@@ -134,6 +134,7 @@ void Meeting::step(std::uint32_t nowMs, std::vector<Datagram>& out) {
     std::vector<std::uint8_t> packet(meetingMagic.begin(), meetingMagic.end());
     packet.push_back(meetingProbe);
     for (int shift = 56; shift >= 0; shift -= 8) packet.push_back(static_cast<std::uint8_t>(number_ >> shift));
+    for (int shift = 24; shift >= 0; shift -= 8) packet.push_back(static_cast<std::uint8_t>(mark_ >> shift));
     for (const auto& to : partner_) out.push_back({to, packet});
 }
 bool Meeting::isPacket(std::span<const std::uint8_t> packet) {
@@ -146,6 +147,9 @@ bool Meeting::onPacket(Endpoint from, std::span<const std::uint8_t> packet, std:
     std::uint64_t number = 0;
     for (int i = 0; i < 8; ++i) number = (number << 8) | packet[5 + i];
     if (number != number_) return true;
+    std::uint32_t mark = 0;
+    for (int i = 0; i < 4; ++i) mark = (mark << 8) | packet[13 + i];
+    if (packet[4] == meetingProbe && mark == mark_) return true;   // our own probe came back
     if (std::find(partner_.begin(), partner_.end(), from) == partner_.end()) { ++strangers_; return true; }
     if (!reached_) { reached_ = from; if (state_ == State::Probing) state_ = State::Reached; }
     if (packet[4] == meetingProbe) {
