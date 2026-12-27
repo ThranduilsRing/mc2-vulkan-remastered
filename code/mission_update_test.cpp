@@ -152,7 +152,8 @@ struct State {
     int waypoint = -1;
     Task previous;
     bool previousBuilding = false;
-    Point waypointPosition;
+    Point waypointPosition, scout;
+    int scoutUntil = 0;
     std::vector<int> active;
     int tick = 0, next = 0;
     long focus = 0, capturer = 0;
@@ -1067,19 +1068,35 @@ void Mission::updateMissionTest(bool report) {
         }
     }
 
-    auto task = selectTask(bot, goals, tasks, centre, speed);
-    const bool extracting = task.act == Action::Extract;
-    const bool captureObjective = task.act == Action::Capture;
-    GameObjectPtr objectiveTarget = task.target ? objects.at(task.target) : nullptr;
-    // Keep only movement produced by the current decision. If no position is known,
-    // cancel the old pursuit through the same admission path, never walk to (0,0).
-    auto location = world(task.point);
     const auto passable = [](glm::vec3 point) {
         if (!Terrain::IsGameSelectTerrainPosition(point)) return false;
         int row, col;
         land->worldToCell(point, row, col);
         return GameMap->getPassable(row, col);
     };
+    auto task = selectTask(bot, goals, tasks, centre, speed);
+    // A disclosed primary with no contact or marker needs reconnaissance.
+    // Hold a local destination between decisions. Never query a hidden subject.
+    if (task.act == Action::Wait && gotoSpec.empty() && tasks.empty() &&
+        std::ranges::any_of(goals, [](const Goal& g) { return g.open && g.ready && g.required; })) {
+        if (tick >= bot.scoutUntil || centre.distance(bot.scout) < 100.f) {
+            bot.scout = {};
+            const float angle = std::atan2(-centre.y, -centre.x) + (tick / (30 * hz)) * 1.57f;
+            for (int i = 0; i < 8; ++i) {
+                const float a = angle + i * 0.785398f;
+                Point p{centre.x + 1200.f * std::cos(a), centre.y + 1200.f * std::sin(a)};
+                if (p.known() && passable(world(p))) { bot.scout = p; break; }
+            }
+            bot.scoutUntil = tick + 30 * hz;
+        }
+        if (bot.scout.known()) task = {Action::Move, -1, 0, bot.scout};
+    } else bot.scoutUntil = 0;
+    const bool extracting = task.act == Action::Extract;
+    const bool captureObjective = task.act == Action::Capture;
+    GameObjectPtr objectiveTarget = task.target ? objects.at(task.target) : nullptr;
+    // Keep only movement produced by the current decision. If no position is known,
+    // cancel the old pursuit through the same admission path, never walk to (0,0).
+    auto location = world(task.point);
     bot.previous = task;
     bot.previousBuilding = objectiveTarget && !objectiveTarget->isMover();
     bot.waypoint = waypointFor(task, routeSize);
@@ -1088,8 +1105,11 @@ void Mission::updateMissionTest(bool report) {
         auto& progress = bot.navigation[bot.waypoint];
         progress.lastSample = tick;
         if (progress.alternate()) {
-            for (glm::vec3 shift : {glm::vec3(160, 0, 0), glm::vec3(-160, 0, 0), glm::vec3(0, 160, 0)}) {
-                if (passable(location + shift)) { location += shift; break; }
+            // A passable cell can still have no long-range path. Try a different approach on retry.
+            const glm::vec3 shifts[] = {{160, 0, 0}, {-160, 0, 0}, {0, 160, 0}, {0, -160, 0}};
+            for (int i = 0; i < 4; ++i) {
+                const auto candidate = location + shifts[progress.attempts ? 3 - i : i];
+                if (passable(candidate)) { location = candidate; break; }
             }
         }
     }
