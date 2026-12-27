@@ -68,10 +68,11 @@ struct Rig {
 
 TEST_CASE("internet match: host path to a reached meeting") {
     Rig r;
-    r.nat.report.routerPort = 51000;   // the router's port is better than the STUN one
+    r.nat.report.router = PortBackend::State::Open;
+    r.nat.report.routerPort = 51000;   // a VPN on this PC: the home router's port is not the one at the public address
     r.hostToWaiting();
     REQUIRE(r.service.hosts.size() == 1);
-    CHECK(r.service.hosts[0].port == 51000);
+    CHECK(r.service.hosts[0].port == 40000);
     CHECK(r.service.hosts[0].isPrivate);
     CHECK(r.match.phase() == InternetMatch::Phase::Waiting);
     CHECK(r.match.code() == "K7Q-F2M");
@@ -104,6 +105,17 @@ TEST_CASE("internet match: a reached guest must connect, a transfer can take lon
     CHECK(r.match.error().find("HOST GAME") != std::string::npos);
     CHECK(r.nat.cancels == 1);
     CHECK(r.service.closes == 1);
+}
+TEST_CASE("internet match: the router's own port is listed when it picks a port per destination, or when no STUN answer came") {
+    for (const bool answered : {true, false}) {
+        Rig r;
+        r.nat.report.router = PortBackend::State::Open;
+        r.nat.report.routerPort = 51000;
+        r.nat.report.symmetric = answered;
+        if (!answered) r.nat.report.publicEndpoint.clear();
+        r.hostToWaiting();
+        CHECK(r.service.hosts.at(0).port == 51000);
+    }
 }
 TEST_CASE("internet match: one STUN answer beats a direct port at the deadline") {
     Rig r;

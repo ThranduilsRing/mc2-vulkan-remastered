@@ -136,8 +136,10 @@ void InternetMatch::startMeeting(const std::string& guest, const std::string& ad
     if (partner.size() > 7) partner.resize(7);
     partner.push_back(address);
     // For a player's report: which way was tried, never an address.
-    std::fprintf(stderr, "lobby: meeting, same public address %s, %zu home addresses received, %zu addresses tried\n",
-        peer && publicEndpoint_ && peer->ip == publicEndpoint_->ip ? "yes" : "no", local.size(), partner.size());
+    const auto report = nat_.natReport();
+    std::fprintf(stderr, "lobby: meeting, same public address %s, %zu home addresses received, %zu addresses tried, router port %s\n",
+        !publicEndpoint_ ? "unknown" : peer && peer->ip == publicEndpoint_->ip ? "yes" : "no", local.size(), partner.size(),
+        !report.routerPort ? "none" : publicEndpoint_ && publicEndpoint_->port == report.routerPort ? "the same as seen outside" : "another than seen outside");
     tried_.insert(guest);
     phase_ = Phase::Meeting;
     status_ = "Finding the other player ...";
@@ -146,9 +148,10 @@ void InternetMatch::startMeeting(const std::string& guest, const std::string& ad
 
 int InternetMatch::chosenPort(const Session::NatReport& report) const {
     const auto endpoint = parseEndpoint(report.publicEndpoint);
-    int port = report.routerPort;
-    if (endpoint && (!port || report.router == PortBackend::State::Direct)) port = endpoint->port;
-    return port;
+    // The port a server on the internet saw goes with the address the list service sees. The router's own port can belong to another way
+    // out (a VPN on this PC, a router behind a router), so it counts only when no answer came or the router picks a port per destination.
+    const bool routerOnly = report.router == PortBackend::State::Open && report.routerPort && report.symmetric;
+    return endpoint && !routerOnly ? endpoint->port : report.routerPort;
 }
 LobbyHostRequest InternetMatch::hostRequest(int port) const {
     LobbyHostRequest request;
