@@ -39,6 +39,13 @@ TEST_CASE( "MW4 debrief numbers places, including a shared nav, and ignores off-
 	CHECK( debriefMarker( pins, .7f, .4f ) == "2. " );
 	CHECK( debriefMarker( pins, .3f, .4f ) == "1. " );
 	CHECK( pins.size() == 2 );
+	using namespace mc2::shell;
+	Page page;
+	page.width = 800; page.height = 600; page.background = "debrief.png";
+	auto& goal = page.items.emplace_back();
+	goal.kind = Kind::Text; goal.row = "goals"; goal.text = "{name}";
+	debriefContinue( page );
+	CHECK( page.items.front().text == "{marker}{name}" );
 }
 
 TEST_CASE( "MW4 debrief with only a close icon gets one visible exit with the same bookkeeping" )

@@ -403,6 +403,13 @@ inline void debriefContinue( Page& page )
 	const auto leaves = []( std::string_view action ) { return action == "next" || action.ends_with( ";next" ); };
 	// Current imports already switch between Continue, Try Again and Go On at this position.
 	if ( page.salvage || page.width != 800 || page.height != 600 || page.background != "debrief.png" ) return;
+	// Both colours of the 0.2.0 goal label predate the numbered map. Use
+	// the pin shared by co-located goals, not the row's position after sorting.
+	for ( Item& it : page.items )
+	{
+		if ( it.kind == Kind::Text && it.row == "goals" && it.text == "{name}" )
+			it.text = "{marker}{name}";
+	}
 	std::string action = leaves( page.escape ) ? page.escape : "";
 	for ( const Item& it : page.items )
 	{
