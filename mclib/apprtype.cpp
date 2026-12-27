@@ -128,47 +128,49 @@ void AppearanceType::init (mc2::czstring fileName)
 		return;
 	}
 		
+	designerTypeBounds = false;
 	result = iniFile.seekBlock("3DBounds");
 	if (result == NO_ERR)
 	{
-		designerTypeBounds = true;
+		bool ok = true;
 		
 		long tmpy;
-		result = iniFile.readIdLong("UpperLeftX",tmpy);
+		result = iniFile.readIdLong("UpperLeftX",tmpy); if (result != NO_ERR) ok = false;
 		if (result != NO_ERR)
 			mc2::content::error(mc2::content::Kind::Shape, static_cast<const char*>(iniName), "missing 3DBounds.UpperLeftX; default bounds");
 		else
 			typeUpperLeft.x = tmpy;
 			
-		result = iniFile.readIdLong("UpperLeftY",tmpy);
+		result = iniFile.readIdLong("UpperLeftY",tmpy); if (result != NO_ERR) ok = false;
 		if (result != NO_ERR)
 			mc2::content::error(mc2::content::Kind::Shape, static_cast<const char*>(iniName), "missing 3DBounds.UpperLeftY; default bounds");
 		else
 			typeUpperLeft.y = tmpy;
   			
-		result = iniFile.readIdLong("UpperLeftZ",tmpy);
+		result = iniFile.readIdLong("UpperLeftZ",tmpy); if (result != NO_ERR) ok = false;
 		if (result != NO_ERR)
 			mc2::content::error(mc2::content::Kind::Shape, static_cast<const char*>(iniName), "missing 3DBounds.UpperLeftZ; default bounds");
 		else
 			typeUpperLeft.z = tmpy;
 			
-  		result = iniFile.readIdLong("LowerRightX",tmpy);
+  		result = iniFile.readIdLong("LowerRightX",tmpy); if (result != NO_ERR) ok = false;
 		if (result != NO_ERR)
 			mc2::content::error(mc2::content::Kind::Shape, static_cast<const char*>(iniName), "missing 3DBounds.LowerRightX; default bounds");
  		else
 			typeLowerRight.x = tmpy;
     		
-		result = iniFile.readIdLong("LowerRightY",tmpy);
+		result = iniFile.readIdLong("LowerRightY",tmpy); if (result != NO_ERR) ok = false;
 		if (result != NO_ERR)
 			mc2::content::error(mc2::content::Kind::Shape, static_cast<const char*>(iniName), "missing 3DBounds.LowerRightY; default bounds");
  		else
 			typeLowerRight.y = tmpy;
 			
-		result = iniFile.readIdLong("LowerRightZ",tmpy);
+		result = iniFile.readIdLong("LowerRightZ",tmpy); if (result != NO_ERR) ok = false;
 		if (result != NO_ERR)
 			mc2::content::error(mc2::content::Kind::Shape, static_cast<const char*>(iniName), "missing 3DBounds.LowerRightZ; default bounds");
  		else
 			typeLowerRight.z = tmpy;
+		if (ok) designerTypeBounds = true;
     }
  
 	iniFile.close();   
@@ -196,47 +198,49 @@ void AppearanceType::reinit (void)
 		return;
 	}
 		
+	designerTypeBounds = false;
 	result = iniFile.seekBlock("3DBounds");
 	if (result == NO_ERR)
 	{
-		designerTypeBounds = true;
+		bool ok = true;
 		
 		long tmpy;
-		result = iniFile.readIdLong("UpperLeftX",tmpy);
+		result = iniFile.readIdLong("UpperLeftX",tmpy); if (result != NO_ERR) ok = false;
 		if (result != NO_ERR)
 			mc2::content::error(mc2::content::Kind::Shape, static_cast<const char*>(iniName), "missing 3DBounds.UpperLeftX; default bounds");
 		else
 			typeUpperLeft.x = tmpy;
 			
-		result = iniFile.readIdLong("UpperLeftY",tmpy);
+		result = iniFile.readIdLong("UpperLeftY",tmpy); if (result != NO_ERR) ok = false;
 		if (result != NO_ERR)
 			mc2::content::error(mc2::content::Kind::Shape, static_cast<const char*>(iniName), "missing 3DBounds.UpperLeftY; default bounds");
 		else
 			typeUpperLeft.y = tmpy;
   			
-		result = iniFile.readIdLong("UpperLeftZ",tmpy);
+		result = iniFile.readIdLong("UpperLeftZ",tmpy); if (result != NO_ERR) ok = false;
 		if (result != NO_ERR)
 			mc2::content::error(mc2::content::Kind::Shape, static_cast<const char*>(iniName), "missing 3DBounds.UpperLeftZ; default bounds");
 		else
 			typeUpperLeft.z = tmpy;
 			
-  		result = iniFile.readIdLong("LowerRightX",tmpy);
+  		result = iniFile.readIdLong("LowerRightX",tmpy); if (result != NO_ERR) ok = false;
 		if (result != NO_ERR)
 			mc2::content::error(mc2::content::Kind::Shape, static_cast<const char*>(iniName), "missing 3DBounds.LowerRightX; default bounds");
  		else
 			typeLowerRight.x = tmpy;
     		
-		result = iniFile.readIdLong("LowerRightY",tmpy);
+		result = iniFile.readIdLong("LowerRightY",tmpy); if (result != NO_ERR) ok = false;
 		if (result != NO_ERR)
 			mc2::content::error(mc2::content::Kind::Shape, static_cast<const char*>(iniName), "missing 3DBounds.LowerRightY; default bounds");
  		else
 			typeLowerRight.y = tmpy;
 			
-		result = iniFile.readIdLong("LowerRightZ",tmpy);
+		result = iniFile.readIdLong("LowerRightZ",tmpy); if (result != NO_ERR) ok = false;
 		if (result != NO_ERR)
 			mc2::content::error(mc2::content::Kind::Shape, static_cast<const char*>(iniName), "missing 3DBounds.LowerRightZ; default bounds");
  		else
 			typeLowerRight.z = tmpy;
+		if (ok) designerTypeBounds = true;
     }
  
 	iniFile.close();   
