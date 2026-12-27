@@ -23,7 +23,7 @@ plus bundled MC2X and MCO community campaigns. See the
 
 ## Install
 
-Version 0.2.0 is an update. New players also need `mc2-base-pt1.zip`, `mc2-base-pt2.zip`, and optionally `mc2-campaigns-pt1.zip` and `mc2-campaigns-pt2.zip` from the [0.2.0 page](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/tag/vulkan-0.2.0), extracted in that order, then the update last.
+Version 0.2.1 is an update. New players also need `mc2-base-pt1.zip`, `mc2-base-pt2.zip`, and optionally `mc2-campaigns-pt1.zip` and `mc2-campaigns-pt2.zip` from the [0.2.0 page](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/tag/vulkan-0.2.0), extracted in that order, then the update last.
 Finish your mission or save the campaign before you update: quick saves made in 0.1.4 may be refused.
 
 Download all @BASE_COUNT@ base archives (required), the campaign archives if you want the community campaigns
@@ -107,6 +107,8 @@ RAlt+5 works for every player. The other keys in this table, and the developer a
   The host sends its mission files to the other PC. Play with people you know.
 - **Second campaign:** autosaves are named after the mission, so a second campaign can replace those of the first.
   Before you start a second campaign, save the first one under your own name.
+- **Mission Editor:** on some NVIDIA cards it can lock up the PC when the map appears (issue #65, cause not found yet).
+  Save your work in other programs before you open it.
 - **Widescreen**: the 3D scene renders at the window's native aspect ratio.
 - Imported-campaign cosmetic edge cases (deploy-screen skill/rank icon
   scale on some campaigns, `<missing-string>` labels on a few MC2X
