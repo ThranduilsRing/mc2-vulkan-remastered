@@ -704,6 +704,10 @@ void __stdcall InitializeGameEngine()
 				result = optsFile.readIdLong("Difficulty",GameDifficulty);
 				if (result != NO_ERR)
 					GameDifficulty = 1;
+				if (GameDifficulty < 0)
+					GameDifficulty = 0;
+				else if (GameDifficulty > 3)
+					GameDifficulty = 3;
 					
 				result = optsFile.readIdBoolean("UnlimitedAmmo",useUnlimitedAmmo);
 				if (result != NO_ERR)
