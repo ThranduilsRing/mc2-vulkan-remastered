@@ -788,7 +788,10 @@ void __stdcall InitializeGameEngine()
 				if (result != NO_ERR)
 					TERRAIN_TXM_SIZE = 64;
                 else {
-                    TERRAIN_TXM_SIZE = static_cast<int>(tmp);
+                    const long terrainRes = tmp <= 0 ? 64 : (tmp >= 256 ? 256 : (tmp >= 128 ? 128 : 64));
+                    if (terrainRes != tmp)
+                        MC2_LOG(Io, Warn, "TerrainTextureRes={} is not a shipped tier (64/128/256); using {}", tmp, terrainRes);
+                    TERRAIN_TXM_SIZE = static_cast<int>(terrainRes);
                 }
 	
 				result = prefsFile.readIdLong("ObjectTextureRes", tmp);
