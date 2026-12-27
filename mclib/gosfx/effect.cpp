@@ -172,6 +172,8 @@ gosFX::Effect__Specification::Effect__Specification(
 	//
 	unsigned event_count;
 	*stream >> event_count;
+	if (event_count > stream->GetBytesRemaining())
+		event_count = static_cast<unsigned>(stream->GetBytesRemaining());
 	m_events.reserve(event_count);
 	while (event_count-- > 0)
 	{
