@@ -288,6 +288,10 @@ void execSetCameraPosition(void) {
 	//		RETURN: NONE
 
 	float* camPos = ABLi_popRealPtr();
+	if (!camPos) {
+		abl_arg_guard_log("execSetCameraPosition", "camPos");
+		return;
+	}
 
 	glm::vec3 result(0.0,0.0,0.0);
 	result.x = camPos[0];
