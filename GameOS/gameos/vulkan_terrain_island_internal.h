@@ -16,6 +16,7 @@
 #include "vk_owned.h"
 #include "vk_rt_descriptors.h"
 #include "vulkan_terrain_spec_key.h"
+#include "terrain_height_planes.h"
 #include "vk_texture_residency.h"
 #include "vk_gpu_timestamps.h"   // VK-DRAW-PERF-1: MC2_VK_GPU_TIMESTAMPS GPU segment timers
 #include "vulkan_context.h"
@@ -238,6 +239,7 @@ struct TerrainIsland : mc2vk::IslandState {
     // Terrain-shape AO bake of the mission's field, reused across height patches (craters) while the sampled field key matches.
     std::vector<float> groundAo;
     uint64_t      groundAoKey = 0;
+    mc2terrain::HeightPlanes reflectionHeights;
 
     // VK-TERRAIN-VISUALDISPLACE-FAR-1 (rung 5): VK-owned snapshot of the GL 4x visual
     // heightfield bake (GL binding 26 -> here binding 10). Version-gated mission-load

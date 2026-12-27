@@ -65,6 +65,50 @@ bool snapshot_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
     // The AO bake is per mission: a strided fingerprint of the field tells a new map from a crater patch on the same one.
     const std::span<const float> heights{feed.heightCpu, static_cast<size_t>(feed.heightBytes) / sizeof(float)};
     const uint32_t side = static_cast<uint32_t>(feed.mapSide);
+    if (heights.size_bytes() != feed.heightBytes) return false;
+    const mc2terrain::HeightPlaneInputs inputs{feed.heightVersion, side, std::bit_cast<uint32_t>(waterLevel), openSea,
+        gos_GetWaterRiverReverse(), openSeaLoads, mc2::gate::get<"MC2_RIVER_FLOW">() > 0};
+    const auto prepareBuffer = [&](VkDeviceSize bytes) {
+        if (!ensure_height_capacity(s, bytes)) return false;
+        // Prior submissions may still read this view's old buffer. Retire it
+        // on the open-frame ticket even when the CPU payload was shared.
+        return s->heightVersionCopied == UINT64_MAX ||
+            replace_host_buffer(s, s->heightBuf, s->heightCapBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "terrain.heightBuf");
+    };
+    const auto publish = [&] {
+        s->heightVersionCopied = feed.heightVersion;
+        s->openSeaLevel = waterLevel;
+        s->openSeaOverride = openSea;
+        s->openSeaLoads = openSeaLoads;
+        s->riverReverse = inputs.reverse;
+        ++g_health.heightSnapshots;
+        return true;
+    };
+    if (s->planar) {
+        const auto* main = parkedIsland();
+        if (main && main->inited && !main->disabled && main->macroGradientTexture &&
+            main->reflectionHeights.matches(inputs, heights)) {
+            // borrow_terrain_images already selects this exact gradient before
+            // drawing. Don't cook and upload a second image just to replace it.
+            auto& textures = mc2vk::getOrCreateEngineVulkanContext().textures();
+            auto gradient = textures.retain(main->macroGradientTexture.get());
+            if (gradient) {
+                const auto& data = main->reflectionHeights.values;
+                const size_t bytes = data.size() * sizeof(float);
+                if (!prepareBuffer(bytes) || !create_colormap_sampler(s)) return false;
+                s->macroGradientTexture = std::move(gradient);
+                write_descriptors(s);
+                void* mapped = nullptr;
+                if (vmaMapMemory(s->allocator, s->heightBuf.allocation(), &mapped) != VK_SUCCESS) return false;
+                std::memcpy(mapped, data.data(), bytes);
+                vmaUnmapMemory(s->allocator, s->heightBuf.allocation());
+                return publish();
+            }
+        }
+    } else {
+        // A failed refresh may already have replaced the gradient.
+        s->reflectionHeights.values.clear();
+    }
     uint64_t aoKey = 14695981039346656037ull ^ side;
     for (size_t i = 0, stride = std::max<size_t>(1, heights.size() / 4099) | 1; i < heights.size(); i += stride)
         aoKey = (aoKey ^ std::bit_cast<uint32_t>(heights[i])) * 1099511628211ull;
@@ -98,8 +142,8 @@ bool snapshot_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
     const VkDeviceSize planeOffset = static_cast<VkDeviceSize>(side) * side * sizeof(float);
     // 1093: with MC2_RIVER_FLOW on, the world flow (vx, then vy) follows the open-sea plane; off, the buffer is as before.
     mc2::riverflow::Field flow;
-    if (hasPlane && fullGrid && mc2::gate::get<"MC2_RIVER_FLOW">() > 0)
-        flow = mc2::riverflow::build(heights, static_cast<int>(side), waterLevel, openField, gos_GetWaterRiverReverse() != 0);
+    if (hasPlane && fullGrid && inputs.flow)
+        flow = mc2::riverflow::build(heights, static_cast<int>(side), waterLevel, openField, inputs.reverse != 0);
     const bool hasFlow = flow.vx.size() == openField.value.size() && flow.vy.size() == flow.vx.size() && hasPlane && !flow.vx.empty();
     const VkDeviceSize heightBufBytes = hasPlane ? planeOffset + (hasFlow ? 3 : 1) * openField.value.size() * sizeof(float) : static_cast<VkDeviceSize>(feed.heightBytes);
     if (fullGrid && !s->planar) {
@@ -108,11 +152,7 @@ bool snapshot_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
                                 mc2::openwater::describe(openField, static_cast<int>(side), openSea));
         }
     }
-    if (!ensure_height_capacity(s, std::max(heightBufBytes, static_cast<VkDeviceSize>(feed.heightBytes)))) return false;
-    // The height SSBO is version-gated (rare rewrite: mission load / crater deform) and a prior terrain submit may still read it.
-    // A rewrite (crater deform) replaces the buffer instead: the old one retires on the open-frame ticket and the descriptors repoint lazily per parity.
-    if (s->heightVersionCopied != UINT64_MAX &&
-        !replace_host_buffer(s, s->heightBuf, s->heightCapBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "terrain.heightBuf")) return false;
+    if (!prepareBuffer(std::max(heightBufBytes, static_cast<VkDeviceSize>(feed.heightBytes)))) return false;
     if (!create_colormap_sampler(s) || !upload_sampled_image(s, s->macroGradientTexture,
             VK_FORMAT_R32G32B32A32_SFLOAT, gradients->side, gradients->side, packed.data(),
             packed.size() * sizeof(packed[0]))) return false;
@@ -128,18 +168,13 @@ bool snapshot_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
     }
     vmaUnmapMemory(s->allocator, s->heightBuf.allocation());
     if (!s->planar) {
+        s->reflectionHeights.capture(inputs, heights, openField.value, flow.vx, flow.vy);
         // Replace the reference on every snapshot, even if the new upload cannot start.
         // Fog uses the current SSBO until the matching full-size image is resident.
         s->fogHeightTexture = mc2vk::getOrCreateEngineVulkanContext().textures().acquirePixels(
             side, side, VK_FORMAT_R32_SFLOAT, feed.heightCpu, static_cast<size_t>(feed.heightBytes), false);
     }
-    s->heightVersionCopied = feed.heightVersion;
-    s->openSeaLevel = waterLevel;
-    s->openSeaOverride = openSea;
-    s->openSeaLoads = openSeaLoads;
-    s->riverReverse = gos_GetWaterRiverReverse();
-    ++g_health.heightSnapshots;
-    return true;
+    return publish();
 }
 
 // ---------------------------------------------------------------------------
