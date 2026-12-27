@@ -339,7 +339,7 @@ struct Pool {
     std::atomic<bool> firstJobLogged{false}; std::chrono::steady_clock::time_point startedAt{};
     // This run: key -> entry, with the order pipelines were first bound.
     std::map<uint64_t, std::unique_ptr<Entry>> session; uint64_t bindSeq = 0; bool changed = false;
-    std::unordered_set<uint64_t> userKeys;
+    std::unordered_map<uint64_t, uint64_t> userPriority;
     std::vector<IslandStats> islands;   // registry accounting, indexed by Job::island
 };
 Pool& pool() { static auto* p = new Pool; return *p; }
@@ -717,12 +717,16 @@ void created(EntryPtr entry) {
     entry->prio = UINT64_MAX; p.session[key] = std::unique_ptr<Entry>(entry.release());
     // A registry or shipped seed hit says nothing about the user file. In
     // particular the release recorder starts with that file deliberately absent.
-    if (!p.userKeys.contains(key)) p.changed = true;
+    if (!p.userPriority.contains(key)) p.changed = true;
 }
 void firstBound(uint64_t key) {
     Pool& p = pool(); std::lock_guard l(p.m);
     const auto it = p.session.find(key); if (it == p.session.end() || it->second->prio != UINT64_MAX) return;
     it->second->prio = ++p.bindSeq;
+    // Mission prewarm saves before the first play frame. Persist a newly
+    // observed bind on shutdown even if every pipeline was already created.
+    auto previous = p.userPriority.find(key);
+    if (previous == p.userPriority.end() || previous->second == UINT64_MAX) p.changed = true;
 }
 std::vector<IslandStats> islandStats() { Pool& p = pool(); std::lock_guard l(p.m); return p.islands; }
 Stats stats() { Pool& p = pool(); std::lock_guard l(p.m); Stats s = p.st; s.manifest = static_cast<uint32_t>(p.jobs.size()); return s; }
@@ -798,14 +802,15 @@ void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path&
       // Device recreation follows stop/save. No finished slot or first-bind
       // order from the old device may suppress work on its replacement.
       p.work.clear(); p.jobs.clear(); p.byKey.clear(); p.islands.clear(); p.st = {};
-      p.session.clear(); p.userKeys.clear(); p.bindSeq = 0; p.changed = false; p.firstJobLogged = false;
+      p.session.clear(); p.userPriority.clear(); p.bindSeq = 0; p.changed = false; p.firstJobLogged = false;
       p.dev = device_; p.cache = cache; p.path = manifest; p.buildId = buildId; p.running = true; p.stopping = false; }
     if (!origCreateSet || !device().set) return;
     // A recipe recorded by this same device and configuration is trusted; anything else must pass validate().
     std::vector<std::unique_ptr<Entry>> loaded;
     uint32_t fromUser = 0, fromSeed = 0, dropped = 0, fromOlderBuild = 0;
     std::map<std::string, uint32_t> reasons;
-    std::unordered_set<uint64_t> freshKeys, userKeys;
+    std::unordered_set<uint64_t> freshKeys;
+    std::unordered_map<uint64_t, uint64_t> userPriority;
     for (int pass = 0; pass < 2; ++pass) {
         std::vector<std::unique_ptr<Entry>> raw; bool stale = false;
         const auto capsHash = loadManifest(p, pass ? seed : manifest, raw, currentShaders, stale);
@@ -813,7 +818,7 @@ void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path&
         const bool trusted = !pass && !stale && *capsHash == device().capsHash;
         for (auto& e : raw) {
             if (const auto why = trusted ? structuralProblem(*e) : validate(*e)) { ++dropped; ++reasons[why]; continue; }
-            if (!pass && !stale) userKeys.insert(e->key);
+            if (!pass && !stale) userPriority.emplace(e->key, e->prio);
             (pass ? fromSeed : fromUser) += 1;
             if (stale) ++fromOlderBuild;
             else freshKeys.insert(e->key);
@@ -831,7 +836,7 @@ void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path&
         return r.island == "hzb" || (r.island == "water" && (r.variant == "main" || r.variant == "sun"));
     });
     {   std::lock_guard l(p.m); p.st.dropped = dropped;
-        p.userKeys = std::move(userKeys);
+        p.userPriority = std::move(userPriority);
         p.awaitingScene = enabled && awaitScene;
         // Device-time recipes have priority over recorded manifest entries.
         addRegistryRecipes(p, registry);
@@ -899,14 +904,19 @@ void save() {
     uint64_t capsHash = device().capsHash;
     a.pod(magic); a.pod(ver); a.pod(build); a.pod(capsHash); a.pod(nShaders); a.pod(nEntries);
     for (auto& [h, code] : used) { uint64_t hh = h; std::vector<uint32_t> c(*code); a.pod(hh); a.vec(c); }
-    for (const Entry* e : order) { Entry copy = *e; uint64_t prio = e->prio; copy.ser(a); a.pod(prio); }
+    // A prewarm save on a different map must not erase a previous first use.
+    const auto priority = [&](const Entry* e) {
+        auto old = p.userPriority.find(e->key);
+        return e->prio == UINT64_MAX && old != p.userPriority.end() ? old->second : e->prio;
+    };
+    for (const Entry* e : order) { Entry copy = *e; uint64_t prio = priority(e); copy.ser(a); a.pod(prio); }
     const auto tmp = std::filesystem::path(p.path).concat(".tmp");
     { std::ofstream f(tmp, std::ios::binary | std::ios::trunc); if (!f) return; f.write(reinterpret_cast<const char*>(out.data()), static_cast<std::streamsize>(out.size())); if (!f) return; }
     std::error_code ec; std::filesystem::rename(tmp, p.path, ec);
     if (ec) { std::filesystem::remove(p.path, ec); std::filesystem::rename(tmp, p.path, ec); }
     if (!ec) {
         p.changed = false;
-        for (const auto* entry : order) p.userKeys.insert(entry->key);
+        for (const auto* entry : order) p.userPriority[entry->key] = priority(entry);
     }
 }
 std::vector<uint8_t> serializeForTest(const Entry& e) { std::vector<uint8_t> b; Ar a{true, &b}; Entry c = e; c.ser(a); return b; }
