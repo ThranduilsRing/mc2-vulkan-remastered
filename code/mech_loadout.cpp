@@ -526,7 +526,7 @@ long BattleMech::initFromChassis(DWORD variantNum, std::string_view chassis)
 		mechFile.readUChar(114 + (97 * variantNum), stupidNewSageColumns[curLocation], internalStructure);
 		body[curLocation].curInternalStructure = internalStructure;
 
-		float damageLevel = static_cast<float>(body[curLocation].curInternalStructure) / body[curLocation].maxInternalStructure;
+		float damageLevel = (body[curLocation].maxInternalStructure > 0 ? static_cast<float>(body[curLocation].curInternalStructure) / body[curLocation].maxInternalStructure : 0.0f);
 
 		if (damageLevel <= 0.0)
 			body[curLocation].damageState = IS_DAMAGE_DESTROYED;
