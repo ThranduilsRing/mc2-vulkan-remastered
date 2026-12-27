@@ -2,6 +2,7 @@
 // See brain_missionfit_oporbd.h. Raw line scan — FitIniFile cannot see brace-blocks.
 #include "mc2_czstring.h"
 #include "brain_missionfit_oporbd.h"
+#include "warrior_types.h"
 
 #include <cctype>
 #include <cstdlib>
@@ -245,8 +246,8 @@ void brainResetRecord(MissionFitBrain& b, int warrior) {
     b.returnToPost        = -1;
     b.wakeOnAttack        = -1;
     b.poweredDown         = -1;
-    b.posX                = -1.0f;
-    b.posY                = -1.0f;
+    b.posX                = -1e9f;
+    b.posY                = -1e9f;
     slotReset(b.primary);
     slotReset(b.secondary);
     slotReset(b.tertiary);
@@ -304,7 +305,7 @@ int parseMissionFitBrains(mc2::czstring text, MissionFitBrain* out, int maxOut) 
     bool inBrain = false;
     // [PartN] positions collected in a pass-independent table (a Part block may appear before OR
     // after its Warrior brain block), assigned onto the brain records by index at the end.
-    static const int kMaxPart = 128;
+    static const int kMaxPart = MAX_WARRIORS;
     float partX[kMaxPart], partY[kMaxPart];
     for (int i = 0; i < kMaxPart; ++i) { partX[i] = -1e9f; partY[i] = -1e9f; }
     bool haveRecord = false;
