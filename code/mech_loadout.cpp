@@ -151,7 +151,7 @@ long BattleMech::initFromChassis(DWORD variantNum, std::string_view chassis)
 
 	// CSV file open.  Variant Num controls offsets to data in the file.	
 	// Same rules as before,  Rows start at one.  Columns start at zero.
-	char thisMechName[128];
+	char thisMechName[128] = {0};
 	mechFile.readString(3,2,thisMechName,127);
 	strncpy(name, thisMechName, MAXLEN_MOVER_NAME - 1);
 	name[MAXLEN_MOVER_NAME-1] = '\0';
