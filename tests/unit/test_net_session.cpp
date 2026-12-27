@@ -372,12 +372,16 @@ TEST_CASE("net 963 the host says which visitor it refused, keeps listening and f
     REQUIRE(until([&] { return host.lastRefusal()->count == 2; }, [] {}));   // the same visitor again is a second refusal
     auto otherBuild = identity; otherBuild.executable[0] ^= 1;
     auto otherSeed = identity; ++otherSeed.seed;
+    auto otherFiles = identity; otherFiles.content[0] ^= 1;
     struct Row { net::Identity identity; std::string_view host, guest, raw; };
     unsigned count = 2;
     for (const auto& row : {
              Row{otherBuild, "A player tried to join. The two players have different versions of the game (both have number 14, but not the same build). Install the same version on both PCs.",
                  "The two players have different versions of the game (both have number 14, but not the same build). Install the same version on both PCs.",
                  "simulation code version mismatch; install a compatible simulation build"},
+             Row{otherFiles, "A player tried to join. The two players have different game files. Install the same mods and imported games (MC1, MW4, BattleTech, MechWarrior 5) on both PCs.",
+                 "The two players have different game files. Install the same mods and imported games (MC1, MW4, BattleTech, MechWarrior 5) on both PCs.",
+                 "content SHA-256 mismatch"},
              Row{otherSeed, "A player tried to join. The two games do not match.", "seed mismatch", "seed mismatch"}}) {
         CAPTURE(row.raw);
         net::Session guest;
