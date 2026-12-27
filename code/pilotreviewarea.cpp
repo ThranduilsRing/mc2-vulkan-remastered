@@ -1393,7 +1393,7 @@ void PilotPromotionArea::setPilot( LogisticsPilot* pPilot, PilotIcon* pIcon )
 
 
 	long rank = pPilot->getRank();
-	for ( int i = 12; i < 17; i++  )
+	for ( int i = 12; i < 17 && i < areaLeft.staticCount; i++  )
 	{
 		if ( i - 12 == rank )
 			areaLeft.statics[i].showGUIWindow( true );
