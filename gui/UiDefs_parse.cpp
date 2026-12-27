@@ -111,9 +111,10 @@ static std::string unquote(std::string value)
 bool parseInt(const std::string& s, int& out)
 {
     try {
+        const std::string t = trim(s);
         std::size_t pos = 0;
-        long v = std::stol(trim(s), &pos, 0);
-        if (pos == 0)
+        long v = std::stol(t, &pos, 0);
+        if (pos == 0 || pos != t.size())
             return false;
         out = static_cast<int>(v);
         return true;
