@@ -245,7 +245,7 @@ bool installedImport(const vfs::Entry& entry) {
     auto id = std::string_view(entry.mountName);
     if (id.ends_with("#scratch")) id.remove_suffix(8);
     return id == "mc1_campaign" || id == "mw4_campaign" || id == "mw4_mechs" ||
-           id == "mw4_vehicles" || id == "mw4_objects" || id == "bt2018_mechs" || id == "mw5_mechs";
+           id == "mw4_vehicles" || id == "mw4_objects" || id == "bt2018_mechs" || id == "mw5_mechs" || id == "mw5-vehicles";
 }
 void readSimFile(const vfs::Entry& entry, SimFiles& files, std::size_t& total, std::set<std::string>& effects, Identity& identity) {
     // Conversions belong on each player's PC. One such provider switches the
@@ -1424,7 +1424,7 @@ void testContentLoadFailure() {
 void testImportedFiles() {
     Identity id{{}, {}, "mw4_eaton01", 12345};
     vfs::Entry e; e.provider = vfs::Provider::Mod; e.key = "data/objects/shared.csv";
-    for (auto owner : {"mc1_campaign", "mw4_campaign", "mw4_mechs", "mw4_objects", "mw4_vehicles#scratch", "bt2018_mechs", "community"}) {
+    for (auto owner : {"mc1_campaign", "mw4_campaign", "mw4_mechs", "mw4_objects", "mw4_vehicles#scratch", "bt2018_mechs", "mw5-vehicles", "community"}) {
         SimFiles files; std::size_t size = 0; std::set<std::string> effects;
         e.mountName = owner;
         id.syncData = true;
