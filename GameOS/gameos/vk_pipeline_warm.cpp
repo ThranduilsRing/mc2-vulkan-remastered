@@ -335,6 +335,7 @@ struct Pool {
     std::atomic<bool> firstJobLogged{false}; std::chrono::steady_clock::time_point startedAt{};
     // This run: key -> entry, with the order pipelines were first bound.
     std::map<uint64_t, std::unique_ptr<Entry>> session; uint64_t bindSeq = 0; bool changed = false;
+    std::unordered_set<uint64_t> userKeys;
     std::vector<IslandStats> islands;   // registry accounting, indexed by Job::island
 };
 Pool& pool() { static auto* p = new Pool; return *p; }
@@ -692,7 +693,9 @@ void created(EntryPtr entry) {
         }
     }
     entry->prio = UINT64_MAX; p.session[key] = std::unique_ptr<Entry>(entry.release());
-    if (!p.byKey.count(key) || p.jobs[p.byKey.at(key)].stale) p.changed = true;   // a pipeline the manifest lacks, or one it only has from an older build
+    // A registry or shipped seed hit says nothing about the user file. In
+    // particular the release recorder starts with that file deliberately absent.
+    if (!p.userKeys.contains(key)) p.changed = true;
 }
 void firstBound(uint64_t key) {
     Pool& p = pool(); std::lock_guard l(p.m);
@@ -767,19 +770,26 @@ void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path&
       // Device recreation follows stop/save. No finished slot or first-bind
       // order from the old device may suppress work on its replacement.
       p.jobs.clear(); p.byKey.clear(); p.islands.clear(); p.next = 0; p.st = {};
-      p.session.clear(); p.bindSeq = 0; p.changed = false; p.firstJobLogged = false;
+      p.session.clear(); p.userKeys.clear(); p.bindSeq = 0; p.changed = false; p.firstJobLogged = false;
       p.dev = device_; p.cache = cache; p.path = manifest; p.buildId = buildId; p.running = true; p.stopping = false; }
     if (!origCreateSet || !device().set) return;
     // A recipe recorded by this same device and configuration is trusted; anything else must pass validate().
-    std::vector<std::unique_ptr<Entry>> loaded; uint32_t fromUser = 0, fromSeed = 0, dropped = 0, fromOlderBuild = 0; std::map<std::string, uint32_t> reasons; std::unordered_set<uint64_t> staleKeys;
+    std::vector<std::unique_ptr<Entry>> loaded;
+    uint32_t fromUser = 0, fromSeed = 0, dropped = 0, fromOlderBuild = 0;
+    std::map<std::string, uint32_t> reasons;
+    std::unordered_set<uint64_t> freshKeys, userKeys;
     for (int pass = 0; pass < 2; ++pass) {
         std::vector<std::unique_ptr<Entry>> raw; bool stale = false;
         const auto capsHash = loadManifest(p, pass ? seed : manifest, raw, currentShaders, stale);
         if (!capsHash) continue;
-        const bool trusted = *capsHash == device().capsHash;
+        const bool trusted = !pass && !stale && *capsHash == device().capsHash;
         for (auto& e : raw) {
             if (const auto why = trusted ? structuralProblem(*e) : validate(*e)) { ++dropped; ++reasons[why]; continue; }
-            (pass ? fromSeed : fromUser) += 1; if (stale) { ++fromOlderBuild; staleKeys.insert(e->key); } loaded.push_back(std::move(e));
+            if (!pass && !stale) userKeys.insert(e->key);
+            (pass ? fromSeed : fromUser) += 1;
+            if (stale) ++fromOlderBuild;
+            else freshKeys.insert(e->key);
+            loaded.push_back(std::move(e));
         }
     }
     if (dropped && (mc2::gate::get<"MC2_DIAG_VERBOSE">() || mc2_diag::tagRequested("VK_BG_PIPE"))) {
@@ -793,10 +803,27 @@ void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path&
         return r.island == "hzb" || (r.island == "water" && (r.variant == "main" || r.variant == "sun"));
     });
     {   std::lock_guard l(p.m); p.st.dropped = dropped;
+        p.userKeys = std::move(userKeys);
         p.awaitingScene = enabled && awaitScene;
         // Device-time recipes have priority over recorded manifest entries.
         addRegistryRecipes(p, registry);
-        for (auto& e : loaded) { if (p.byKey.count(e->key)) continue; p.byKey[e->key] = p.jobs.size(); const bool st = staleKeys.count(e->key) != 0; p.jobs.push_back(Job{std::move(e), {}, st, -1, {}, true}); } }
+        for (auto& e : loaded) {
+            const bool stale = !freshKeys.contains(e->key);
+            if (const auto it = p.byKey.find(e->key); it != p.byKey.end()) {
+                // Keep the first-use order and coverage of earlier maps even
+                // when the registry already scheduled their pipelines.
+                auto& job = p.jobs[it->second];
+                if (!stale) {
+                    job.recorded = true;
+                    job.stale = false;
+                    job.e->prio = std::min(job.e->prio, e->prio);
+                }
+                continue;
+            }
+            p.byKey[e->key] = p.jobs.size();
+            p.jobs.push_back(Job{std::move(e), {}, stale, -1, {}, true});
+        }
+    }
     // Workers leave two cores to the game; with two or fewer cores the warm-up stays off so loading is never slower.
     const unsigned workers = enabled && (!p.jobs.empty() || p.awaitingScene) ? n : 0u;
     if (mc2::gate::get<"MC2_DIAG_VERBOSE">() || mc2_diag::tagRequested("VK_BG_PIPE"))
@@ -845,7 +872,10 @@ void save() {
     { std::ofstream f(tmp, std::ios::binary | std::ios::trunc); if (!f) return; f.write(reinterpret_cast<const char*>(out.data()), static_cast<std::streamsize>(out.size())); if (!f) return; }
     std::error_code ec; std::filesystem::rename(tmp, p.path, ec);
     if (ec) { std::filesystem::remove(p.path, ec); std::filesystem::rename(tmp, p.path, ec); }
-    if (!ec) p.changed = false;
+    if (!ec) {
+        p.changed = false;
+        for (const auto* entry : order) p.userKeys.insert(entry->key);
+    }
 }
 std::vector<uint8_t> serializeForTest(const Entry& e) { std::vector<uint8_t> b; Ar a{true, &b}; Entry c = e; c.ser(a); return b; }
 EntryPtr deserializeForTest(const std::vector<uint8_t>& b) {
