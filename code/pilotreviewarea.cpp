@@ -1252,7 +1252,7 @@ void PilotPromotionArea::render()
 
 	areaLeft.render(xOffset, yOffset );
 
-	if ( pilotIcon )
+	if ( pilotIcon && areaLeft.rectCount > 3 )
 	{
 		const long l = areaLeft.rects[3].left() + xOffset + 1, t = areaLeft.rects[3].top() + yOffset + 1;
 		const long r = areaLeft.rects[3].right() + xOffset - 1, b = areaLeft.rects[3].bottom() + yOffset - 1;
@@ -1448,8 +1448,9 @@ void PilotPromotionArea::setPilot( LogisticsPilot* pPilot, PilotIcon* pIcon )
 	leftInfo.begin();
 	rightInfo.begin();
 	bDone = 0;
-	skillListBox.init( areaRight.rects[2].left(), areaRight.rects[2].top(), 
-		areaRight.rects[2].width(), areaRight.rects[2].height() );
+	if ( areaRight.rectCount > 2 )
+		skillListBox.init( areaRight.rects[2].left(), areaRight.rects[2].top(), 
+			areaRight.rects[2].width(), areaRight.rects[2].height() );
 	skillListBox.setSpaceBetweenItems( 5 );
 
 	skillListBox.setScrollPos( 0 );
