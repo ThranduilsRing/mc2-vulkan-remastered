@@ -235,17 +235,27 @@ void MPPrefs::begin()
 		}
 	}
 
+	aButton* baseButton = getButton( MP_PREFS_BASE );
+	aButton* stripeButton = getButton( MP_PREFS_STRIPE );
 	if ( !bMostSenior )
 	{
-		getButton( MP_PREFS_BASE )->press( 0 );
-		getButton( MP_PREFS_BASE )->disable( true );
-		getButton( MP_PREFS_STRIPE )->press( true );
+		if ( baseButton )
+		{
+			baseButton->press( 0 );
+			baseButton->disable( true );
+		}
+		if ( stripeButton )
+			stripeButton->press( true );
 	}
 	else
 	{
-		getButton( MP_PREFS_BASE )->disable( false );
-		getButton( MP_PREFS_BASE )->press( true );
-		getButton( MP_PREFS_STRIPE )->press( 0 );
+		if ( baseButton )
+		{
+			baseButton->disable( false );
+			baseButton->press( true );
+		}
+		if ( stripeButton )
+			stripeButton->press( 0 );
 	}
 
 	
@@ -283,12 +293,8 @@ void MPPrefs::update()
 		}
 	}
 
-	if ( !bMostSenior )
-	{
-		getButton( MP_PREFS_BASE )->disable( true );
-	}
-	else
-		getButton( MP_PREFS_BASE )->disable( false );
+	if ( aButton* baseButton = getButton( MP_PREFS_BASE ) )
+		baseButton->disable( !bMostSenior );
 	
 
 	if ( !ChatWindow::instance()->pointInside(userInput->getMouseX(), userInput->getMouseY()) )
@@ -351,7 +357,7 @@ void MPPrefs::update()
 			{
 				// OK, figure out if this is remotely viable....
 				// x out colors that are already taken
-				if ( getButton(MP_PREFS_BASE )->isPressed() )
+				if ( aButton* baseButton = getButton(MP_PREFS_BASE ); baseButton && baseButton->isPressed() )
 				{
 
 					setColor( rects[j].getColor() );
@@ -425,7 +431,7 @@ char MPPrefs::getColorIndex( unsigned long color )
 void MPPrefs::updateBaseColors( std::span<const MC2Player> players, bool bDrawRect )
 {
 
-	if ( getButton(MP_PREFS_BASE )->isPressed() )
+	if ( aButton* baseButton = getButton(MP_PREFS_BASE ); baseButton && baseButton->isPressed() )
 	{
 		for(const auto & player : players)
 		{
@@ -470,7 +476,7 @@ void MPPrefs::updateBaseColors( std::span<const MC2Player> players, bool bDrawRe
 
 void MPPrefs::updateStripeColors(std::span<const MC2Player> players, bool bDrawRect)
 {
-	if ( getButton(MP_PREFS_STRIPE )->isPressed() )
+	if ( aButton* stripeButton = getButton(MP_PREFS_STRIPE ); stripeButton && stripeButton->isPressed() )
 	{
 		for(const auto & player : players)
 		{
@@ -588,10 +594,12 @@ int			MPPrefs::handleMessage( unsigned long message, unsigned long who )
 	case MP_PREFS_BASE:
 	case MP_PREFS_STRIPE:
 		{
-			getButton( MP_PREFS_BASE )->press( 0 );
-			getButton( MP_PREFS_STRIPE )->press( 0 );
-			getButton( who )->press( 1 );
-
+			if ( aButton* baseButton = getButton( MP_PREFS_BASE ) )
+				baseButton->press( 0 );
+			if ( aButton* stripeButton = getButton( MP_PREFS_STRIPE ) )
+				stripeButton->press( 0 );
+			if ( aButton* pressedButton = getButton( who ) )
+				pressedButton->press( 1 );
 		}
 		break;
 
