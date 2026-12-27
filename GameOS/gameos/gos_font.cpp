@@ -226,7 +226,7 @@ bool parse_v4(FILE* f, gosGlyphInfo& gi, gosD3FAtlas& atlas)
         g.v       = bY[c];
         g.valid   = (w > 0) ? 1 : 0;
 
-        if(g.valid && static_cast<uint32_t>(adv) > max_adv) max_adv = static_cast<uint32_t>(adv);
+        if(g.valid && adv > static_cast<int>(max_adv)) max_adv = static_cast<uint32_t>(adv);
     }
     gi.max_advance_ = max_adv ? max_adv : dwFontHeight;
 
@@ -307,7 +307,7 @@ bool parse_v1(FILE* f, gosGlyphInfo& gi, gosD3FAtlas& atlas)
         g.v       = dwY[c];
         g.valid   = (w > 0) ? 1 : 0;
 
-        if(g.valid && static_cast<uint32_t>(adv) > max_adv) max_adv = static_cast<uint32_t>(adv);
+        if(g.valid && adv > static_cast<int>(max_adv)) max_adv = static_cast<uint32_t>(adv);
 
         bX[c] = static_cast<uint8_t>((dwX[c] & 0xFF));
         bY[c] = static_cast<uint8_t>((dwY[c] & 0xFF));
