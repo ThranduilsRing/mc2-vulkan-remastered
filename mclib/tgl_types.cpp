@@ -268,9 +268,11 @@ bool TG_TypeNode::LoadBinaryCopy (File &binFile)
 	relativeNodeCenter.x = binFile.readFloat();
 	relativeNodeCenter.y = binFile.readFloat();
 	relativeNodeCenter.z = binFile.readFloat();
-	
+
 	binFile.read(reinterpret_cast<MemoryPtr>(nodeId),TG_NODE_ID);
 	binFile.read(reinterpret_cast<MemoryPtr>(parentId),TG_NODE_ID);
+	nodeId[TG_NODE_ID - 1] = '\0';		// file content: a full 25-byte id has no NUL
+	parentId[TG_NODE_ID - 1] = '\0';
 	return true;
 }
 
@@ -408,6 +410,8 @@ bool TG_TypeShape::LoadBinaryCopy (File &binFile)
 
 	binFile.read(reinterpret_cast<MemoryPtr>(nodeId),TG_NODE_ID);
 	binFile.read(reinterpret_cast<MemoryPtr>(parentId),TG_NODE_ID);
+	nodeId[TG_NODE_ID - 1] = '\0';		// file content: a full 25-byte id has no NUL
+	parentId[TG_NODE_ID - 1] = '\0';
 	return true;
 }
 
