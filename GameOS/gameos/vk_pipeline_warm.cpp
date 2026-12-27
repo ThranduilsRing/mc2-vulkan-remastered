@@ -333,6 +333,8 @@ struct Pool {
     std::deque<Job> jobs;   // publishing scene recipes cannot invalidate a worker or claim's Job reference
     std::unordered_map<uint64_t, size_t> byKey;
     std::deque<Job*> work;   // order can change without moving a live job
+    struct Module { std::once_flag once; VkShaderModule handle = VK_NULL_HANDLE; };
+    std::unordered_map<uint64_t, Module> modules;   // stable references until stop joins every worker
     std::vector<std::thread> threads; Stats st;
     std::atomic<bool> firstJobLogged{false}; std::chrono::steady_clock::time_point startedAt{};
     // This run: key -> entry, with the order pipelines were first bound.
@@ -468,16 +470,36 @@ const char* validate(const Entry& e) {
     return nullptr;
 }
 
+// Variants share their vertex or fragment code. Serialize creation only for
+// identical SPIR-V, keeping driver calls outside the queue and blob locks.
+static VkShaderModule replayModule(Pool& p, uint64_t hash) {
+    auto& module = [&]() -> Pool::Module& {
+        std::lock_guard l(p.m);
+        return p.modules[hash];
+    }();
+    std::call_once(module.once, [&] {
+        std::shared_ptr<const std::vector<uint32_t>> code;
+        {
+            auto& s = store(); std::lock_guard l(s.m);
+            const auto it = s.byHash.find(hash);
+            if (it == s.byHash.end()) return;
+            code = it->second;
+        }
+        VkShaderModuleCreateInfo ci{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+        ci.codeSize = code->size() * sizeof(uint32_t);
+        ci.pCode = code->data();
+        VkShaderModule h = VK_NULL_HANDLE;
+        if (vkCreateShaderModule(p.dev, &ci, nullptr, &h) == VK_SUCCESS) module.handle = h;
+    });
+    return module.handle;
+}
+
 VkPipeline replay(Pool& p, const Entry& e) {
-    std::vector<VkShaderModule> modules; std::vector<VkDescriptorSetLayout> sets; VkPipelineLayout pl = VK_NULL_HANDLE; VkPipeline pipe = VK_NULL_HANDLE; VkRenderPass rp = VK_NULL_HANDLE; bool ok = true;
-    std::vector<std::shared_ptr<const std::vector<uint32_t>>> codes;
-    {   auto& s = store(); std::lock_guard l(s.m);
-        for (auto& st : e.stages) { const auto it = s.byHash.find(st.hash); if (it == s.byHash.end()) ok = false; else codes.push_back(std::get<1>(*it)); } }
+    std::vector<VkDescriptorSetLayout> sets; VkPipelineLayout pl = VK_NULL_HANDLE; VkPipeline pipe = VK_NULL_HANDLE; VkRenderPass rp = VK_NULL_HANDLE; bool ok = true;
     std::vector<VkPipelineShaderStageCreateInfo> stages(e.stages.size()); std::vector<VkSpecializationInfo> specs(e.stages.size());
     for (size_t i = 0; ok && i < e.stages.size(); ++i) {
-        VkShaderModuleCreateInfo ci{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO}; ci.codeSize = codes[i]->size() * 4; ci.pCode = codes[i]->data();
-        VkShaderModule m = VK_NULL_HANDLE; if (vkCreateShaderModule(p.dev, &ci, nullptr, &m) != VK_SUCCESS) { ok = false; break; }
-        modules.push_back(m);
+        const VkShaderModule m = replayModule(p, e.stages[i].hash);
+        if (!m) { ok = false; break; }
         auto& d = e.stages[i]; stages[i] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO}; stages[i].flags = d.flags; stages[i].stage = static_cast<VkShaderStageFlagBits>(d.stage);
         stages[i].module = m; stages[i].pName = "main";
         if (!d.map.empty()) { specs[i] = {static_cast<uint32_t>(d.map.size()), d.map.data(), d.data.size(), d.data.data()}; stages[i].pSpecializationInfo = &specs[i]; }
@@ -540,7 +562,6 @@ VkPipeline replay(Pool& p, const Entry& e) {
     if (rp) origDestroyPass(p.dev, rp, nullptr);
     if (pl) origDestroyLayout(p.dev, pl, nullptr);
     for (auto l : sets) origDestroySet(p.dev, l, nullptr);
-    for (auto m : modules) vkDestroyShaderModule(p.dev, m, nullptr);
     return ok ? pipe : VK_NULL_HANDLE;
 }
 void workerMain(bool serveRequests) {
@@ -857,6 +878,9 @@ void stop() {
     { std::lock_guard l(p.m);
       for (auto& job : p.jobs) if (auto h = job.slot.take()) unused.push_back(h); }
     for (auto h : unused) vkDestroyPipeline(p.dev, h, nullptr);
+    for (const auto& [hash, module] : p.modules)
+        if (module.handle) vkDestroyShaderModule(p.dev, module.handle, nullptr);
+    p.modules.clear();
 }
 void save() {
     Pool& p = pool(); std::lock_guard l(p.m);
