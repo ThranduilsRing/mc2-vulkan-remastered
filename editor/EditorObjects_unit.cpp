@@ -309,7 +309,7 @@ bool Unit::load( FitIniFile* file, int warriorNumber )
 
 	char blockId[256];
 	sprintf(blockId,"Warrior%d",warriorNumber);
-	file->seekBlock(blockId);
+	if (file->seekBlock(blockId) != NO_ERR) return EditorFit::reject("Part Warrior block");
 	pilot.load( file, appearance()->teamId == EDITOR_TEAM1 ? 1 : 0 );
 
 	brain.load( file, warriorNumber);
