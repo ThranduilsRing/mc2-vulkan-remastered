@@ -185,11 +185,12 @@ TEST_CASE("pilot arm closes immediately and opens gradually per tick") {
 TEST_CASE("pilot surface trace stops at narrow crests, water and the final partial step") {
 	using namespace camera;
 	const auto ridge = [](Vec3 p) { return 5.f - std::abs(p.x + p.y); };
-	CHECK(surfaceHit({-4,0,4.9f}, {1,0,0}, 9, 25.6f, 0, ridge) == doctest::Approx(3.9f).epsilon(.001));
-	CHECK(surfaceHit({9,-5,4.9f}, {-1,0,0}, 9, 25.6f, 0, ridge) == doctest::Approx(3.9f).epsilon(.001));
-	CHECK(surfaceHit({9,-5,5.1f}, {-1,0,0}, 9, 25.6f, 0, ridge) < 0);
-	CHECK(surfaceHit({0,0,10}, {0,0,-1}, 4.5f, 25.6f, 6, ridge) == doctest::Approx(4).epsilon(.001));
-	CHECK(surfaceHit({0,0,10}, {0,0,1}, 4.5f, 25.6f, 6, ridge) < 0);
+	CHECK(surfaceHit({-4,0,4.9f}, {1,0,0}, 9, 25.6f, 0, ridge).value() == doctest::Approx(3.9f).epsilon(.001));
+	CHECK(surfaceHit({9,-5,4.9f}, {-1,0,0}, 9, 25.6f, 0, ridge).value() == doctest::Approx(3.9f).epsilon(.001));
+	CHECK_FALSE(surfaceHit({9,-5,5.1f}, {-1,0,0}, 9, 25.6f, 0, ridge));
+	CHECK(surfaceHit({0,0,10}, {0,0,-1}, 4.5f, 25.6f, 6, ridge).value() == doctest::Approx(4).epsilon(.001));
+	CHECK_FALSE(surfaceHit({0,0,10}, {0,0,1}, 4.5f, 25.6f, 6, ridge));
+	CHECK(surfaceHit({0,0,5}, {0,0,1}, 4.5f, 25.6f, 6, ridge).value() == 0);
 	const auto trace = [&](Vec3 eye, Vec3 dir, float t) { return surfaceHit(eye, dir, t, 25.6f, 0, ridge); };
 	CHECK_FALSE(surfaceBlocks({-4,0,8}, {4,0,4}, trace));
 	CHECK(surfaceBlocks({-4,0,4}, {4,0,4}, trace));
