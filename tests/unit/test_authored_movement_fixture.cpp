@@ -1460,7 +1460,7 @@ TEST_CASE("AuthoredOrderProduction/a bad global map area cell refuses move data 
     in.close(); std::remove(path.c_str());
     MOVE_buildData(180, 180, nullptr, 0, nullptr); REQUIRE(GameMap != nullptr);
     GlobalPathStep globalPath[MAX_GLOBAL_PATH]; const long start = GlobalMoveMap[0]->calcArea(90, 40), goal = GlobalMoveMap[0]->calcArea(90, 140);
-    CHECK(start >= 0 && goal >= 0 && GlobalMoveMap[0]->calcPath(start, goal, globalPath, 90, 40, 90, 140) > 0);
+    CHECK((start >= 0 && goal >= 0 && GlobalMoveMap[0]->calcPath(start, goal, globalPath, 90, 40, 90, 140) > 0));
 }
 
 TEST_CASE("AuthoredOrderProduction/an old mission path graph keeps the validated grid and rebuilds all three maps") {
