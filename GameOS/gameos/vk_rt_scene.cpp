@@ -4,6 +4,7 @@
 #include "vk_rt_scene.h"
 #include "../../mclib/anim_freeze.h"   // MC2_SMOKE_FREEZE_ANIM: tree sway holds still for pixel self-floors
 #include "vk_rt_descriptors.h"
+#include "vk_pipeline_registry.h"
 #include "visual_tuning_profile.h"
 #ifdef MC2_RT_RAY_CENSUS
 #include "rt_ray_census.h"   // PERF-52 ray census build only
@@ -1396,11 +1397,12 @@ static std::vector<uint32_t> invalidateSunChunks(State& s, float halfMap, uint32
     return clear;
 }
 
-// The slot's descriptor set and the shared compute pipeline; false when either cannot be built.
-static bool ensureSunBakeSlot(VulkanContext& ctx, TerrainSunBake& bake, SunBakeSlot& slot) {
-    const VkDevice dev = ctx.device();
+// The layout needs the device, but none of the map's acceleration structures.
+// Describe it at scene publication so the first sun bake can take the worker result.
+static bool withSunBakeInfo(const VulkanContext& ctx, SunBakeSlot& slot, bool pipelineReady, const auto& use) {
     if (!slot.set.set() && !slot.set.create(ctx, kSunBakeBindings, sizeof(SunChunkPush))) return false;
-    if (bake.pipeline) return true;
+    if (pipelineReady) return true;
+    const VkDevice dev = ctx.device();
     OwnedShaderModule shader(dev, vk_island_util::loadSpv(dev, vk_island_util::spvDir() + "rt_terrain_sun_bake.comp.spv", nullptr));
     VkComputePipelineCreateInfo ci{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
     ci.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
@@ -1408,7 +1410,15 @@ static bool ensureSunBakeSlot(VulkanContext& ctx, TerrainSunBake& bake, SunBakeS
     ci.stage.module = shader.get();
     ci.stage.pName = "main";
     ci.layout = slot.set.pipelineLayout();
-    return shader && mc2vk::create(bake.pipeline, dev, [&](VkPipeline* p) { return infra::compute(dev, VK_NULL_HANDLE, 1, &ci, nullptr, p); });
+    return shader && use(ci);
+}
+
+static bool ensureSunBakeSlot(VulkanContext& ctx, TerrainSunBake& bake, SunBakeSlot& slot) {
+    return withSunBakeInfo(ctx, slot, static_cast<bool>(bake.pipeline), [&](const VkComputePipelineCreateInfo& ci) {
+        return mc2vk::create(bake.pipeline, ctx.device(), [&](VkPipeline* p) {
+            return infra::compute(ctx.device(), VK_NULL_HANDLE, 1, &ci, nullptr, p);
+        });
+    });
 }
 
 bool prewarmTerrainSun() {
@@ -2644,3 +2654,14 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
 }
 
 }  // namespace mc2vk::rt::scene
+
+void mc2vk::pipereg::enumerateTerrainSun(const Environment&, const VulkanContext& ctx, const warm::ShaderFn& shaders,
+                                        std::vector<warm::RegistryRecipe>& out) {
+    rt::scene::SunBakeSlot slot;
+    warm::EntryPtr entry;
+    rt::scene::withSunBakeInfo(ctx, slot, false, [&](const VkComputePipelineCreateInfo& ci) {
+        entry = warm::captureCompute(ci, shaders);
+        return entry != nullptr;
+    });
+    out.push_back({"terrain-sun", "bake", std::move(entry)});
+}

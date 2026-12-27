@@ -55,6 +55,7 @@ void enumerateHzb(const Environment&, const warm::ShaderFn&, std::vector<warm::R
 // Water's scene pipelines. VFX particles and indexed geometry need the real scene extent for their static scissor.
 void enumerateWater(const Environment&, const warm::ShaderFn&, std::vector<warm::RegistryRecipe>& out);
 void enumerateVfx(const Environment&, const VulkanContext&, int width, int height, const warm::ShaderFn&, std::vector<warm::RegistryRecipe>& out);
+void enumerateTerrainSun(const Environment&, const VulkanContext&, const warm::ShaderFn&, std::vector<warm::RegistryRecipe>& out);
 
 // All device-time islands, in a fixed order.
 std::vector<warm::RegistryRecipe> enumerateAll(const Environment&, const warm::ShaderFn&);
