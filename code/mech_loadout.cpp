@@ -876,7 +876,10 @@ bool BattleMech::resetComponents (long totalComponents, long *componentList, boo
 
 	for (long newItems = 0;newItems < totalComponents;newItems++)
 	{
-		switch (MasterComponent::masterList[componentList[newItems]].getForm())
+		const long componentId = componentList[newItems];
+		if (componentId < 0 || componentId >= MasterComponent::numComponents || componentId == 255)
+			continue;
+		switch (MasterComponent::masterList[componentId].getForm())
 		{
 			case COMPONENT_FORM_HEATSINK:
 				continue;
@@ -948,7 +951,10 @@ bool BattleMech::resetComponents (long totalComponents, long *componentList, boo
 
 	for (long i = 0; i < totalComponents; ++i)
 	{
-		auto& item = MasterComponent::masterList[componentList[i]];
+		const long componentId = componentList[i];
+		if (componentId < 0 || componentId >= MasterComponent::numComponents || componentId == 255)
+			continue;
+		auto& item = MasterComponent::masterList[componentId];
 		const auto form = item.getForm();
 		if (form != COMPONENT_FORM_WEAPON && form != COMPONENT_FORM_WEAPON_ENERGY &&
 			form != COMPONENT_FORM_WEAPON_BALLISTIC && form != COMPONENT_FORM_WEAPON_MISSILE &&
@@ -956,7 +962,7 @@ bool BattleMech::resetComponents (long totalComponents, long *componentList, boo
 			continue;
 		const long location = i < numPendingComponentLocations ? pendingComponentLocations[i] : -1;
 		const auto ammo = item.getWeaponAmmoMasterId();
-		if (!mountWeaponAmmo(componentList[i], location) || (ammo && !mountWeaponAmmo(ammo, location)))
+		if (!mountWeaponAmmo(componentId, location) || (ammo && !mountWeaponAmmo(ammo, location)))
 			return false;
 	}
 
