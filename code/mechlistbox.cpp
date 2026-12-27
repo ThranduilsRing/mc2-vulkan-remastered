@@ -164,14 +164,14 @@ MechListBoxItem::MechListBoxItem( LogisticsMech* pRefMech, long count, bool show
 
 	bIncludeForceGroup = 0;
 	bOrange = 0;
-	if ( s_templateItem )
-	{
-		*this = *s_templateItem;
-	}
-
+	memset( animationIDs, 0, sizeof( animationIDs ) );
 	animTime = 0.f;
-
 	drawCBills = showCBills;
+	pMech = nullptr;
+	if ( !s_templateItem )
+		return;
+	*this = *s_templateItem;
+
 	pMech = pRefMech;
 	if ( !pMech )
 		return;
@@ -508,6 +508,8 @@ void MechListBoxItem::doAdd()
 
 bool MechListBox::initIcon( LogisticsMech* pMech, aObject& mechIcon )
 {
+	if ( !MechListBoxItem::s_templateItem )
+		return false;
 	mechIcon = (MechListBoxItem::s_templateItem->mechIcon);
 
     return unit_icons::apply(mechIcon, MechListBoxItem::s_templateItem->mechIcon, pMech->getIconIndex(), unit_icons::subjectOf(*pMech->getVariant()));
