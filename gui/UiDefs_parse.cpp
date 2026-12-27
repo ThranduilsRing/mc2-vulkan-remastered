@@ -126,9 +126,12 @@ bool parseInt(const std::string& s, int& out)
 static bool parseUInt(const std::string& s, unsigned int& out)
 {
     try {
+        const std::string t = trim(s);
+        if (!t.empty() && t.front() == '-')
+            return false;
         std::size_t pos = 0;
-        unsigned long v = std::stoul(trim(s), &pos, 0);
-        if (pos == 0)
+        unsigned long v = std::stoul(t, &pos, 0);
+        if (pos == 0 || pos != t.size())
             return false;
         out = static_cast<unsigned int>(v);
         return true;
