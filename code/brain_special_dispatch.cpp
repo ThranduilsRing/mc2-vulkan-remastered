@@ -1112,13 +1112,15 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
                     while (*wargs == ' ' || *wargs == '\t') ++wargs;
                     char* wend = nullptr;
                     float sec = std::strtof(wargs, &wend);
-                    if (wend == wargs || sec < 0.0f || std::isnan(sec)) {
+                    if (wend == wargs || !std::isfinite(sec) || sec < 0.0f) {
                         std::fprintf(stderr, "[BRAIN_FLOW_WAIT_PARSE_FAIL] verb=%s wid=%d (opens; malformed)\n",
                                      vp, wid);
                         std::fflush(stderr);
                         ws->satisfied = 1;   // soft-fail OPEN
                         continue;
                     }
+                    if (sec > 4294967.0f)
+                        sec = 4294967.0f;
                     ws->armed      = 1;
                     ws->deadlineMs = getBrainTimeMs() + static_cast<uint32_t>((sec * 1000.0f));
                     std::fprintf(stderr, "[BRAIN_FLOW_WAIT_ARM] idx=%d sec=%g deadline=%u now=%u wid=%d\n",
