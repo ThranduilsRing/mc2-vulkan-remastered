@@ -260,7 +260,7 @@ void reticle(const Pen& d, float u, const Mw4Frame& f) {
 	if (f.aimValid) {
 		char b[16];
 		std::snprintf(b, sizeof b, "%.0fm", f.aimMeters);
-		d.label(x, y - g - a - 26.0f * u, 15.0f, f.locked ? kRed : kGreen, b, 1);
+		d.label(x, y - g - a - 26.0f * u, 15.0f, c, b, 1);
 	}
 	const float lim = f.torsoLimitDeg > 1.0f ? f.torsoLimitDeg : 90.0f, tw = std::clamp(f.torsoDeg / lim, -1.0f, 1.0f) * 30.0f * u;
 	const float ty = y + g + a + 14.0f * u;
