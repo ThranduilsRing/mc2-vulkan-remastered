@@ -486,6 +486,7 @@ struct LogisticsVariant {
         unsigned layoutHardpoint = 0;
     };
     long componentCount = 0;
+    int profileCostAdjustment = 0;
     ComponentInfo components[54];
     Chassis* chassis = nullptr;
     mc2pkg::LocationVariant layoutState;
