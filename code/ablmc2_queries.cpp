@@ -4,6 +4,7 @@
 #include "ablmc2_internal.h"
 #include "abl_script_events.h"
 #include "net/runtime.h"
+#include "utils/mc2log.h"
 #include "Gates/preferences_values.h"
 #include <cmath>
 #include <algorithm>
@@ -1037,6 +1038,25 @@ void execFindGroupContact (void) {
 	// Focus instead follows the first eligible report in stable roster order.
 	ABLi_pushInteger(reports.empty() ? -1 : focus ? contactTarget(source, range, types, reports)
 		: contactTarget(source, range, types));
+}
+
+void execFieldPointVisible (void) {
+	const int slot = ABLi_popInteger();
+	ABLi_pushBoolean(mission && !MPlayer && !mc2::net::active() && mission->fieldGuide.revealed(slot));
+}
+
+void execSetGroupMode (void) {
+	const int group = ABLi_popInteger();
+	const int mode = ABLi_popInteger();
+	if (!mission || MPlayer || mc2::net::active() || group < 0 || group >= std::ssize(mission->fieldGuide.modes)) return;
+	mission->fieldGuide.modes[group] = mode;
+	MC2_LOG(Sim, Info, "MW4 group order group={} mode={}", group, mode);
+}
+
+void execGetGroupMode (void) {
+	const int group = ABLi_popInteger();
+	ABLi_pushInteger(mission && !MPlayer && !mc2::net::active() && group >= 0 && group < std::ssize(mission->fieldGuide.modes)
+		? mission->fieldGuide.modes[group] : 0);
 }
 
 void execSetFieldPoint (void) {

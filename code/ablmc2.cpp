@@ -619,6 +619,10 @@ void initABL (void) {
 	ABLi_addFunction("setfieldpoint", false, "irribC", nullptr, execSetFieldPoint);
 	ABLi_addFunction("setfieldfocus", false, "ii", nullptr, execSetFieldFocus);
 
+	ABLi_addFunction("fieldpointvisible", false, "i", "b", execFieldPointVisible);
+	ABLi_addFunction("setgroupmode", false, "ii", nullptr, execSetGroupMode);
+	ABLi_addFunction("getgroupmode", false, "i", "i", execGetGroupMode);
+
 	logAblFunctionTableCapacity();
 }
 

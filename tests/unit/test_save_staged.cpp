@@ -3,6 +3,7 @@
 #include "../../code/save_staged.h"
 #include "../../code/save_intermediate.h"
 #include "../../code/save_prizes.h"
+#include "../../code/field_guide.h"
 #include "../../Platform/FileSystem.hpp"
 #include "../../Platform/NativeFile.hpp"
 #include <algorithm>
@@ -332,6 +333,42 @@ mc2::IntermediateHooks fullDisk() {
     h.write = [](File&, const unsigned char*, long) { return -1L; };
     return h;
 }
+}
+
+TEST_CASE("MW4 route, moving focus and group orders survive FIT reload without new ABL variables") {
+    Fixture fx;
+    FitIniFile fit;
+    mc2::FieldGuide guide;
+    guide.setPoint(32, 10.25f, -75, -1, true, "Bridge");
+    guide.setPoint(32, 10.25f, -75, 5, false, "Bridge");
+    guide.setPoint(2, -300, 120, 2, false, "Later");
+    guide.focus(32, 0);
+    guide.focus(-1, 750);
+    guide.modes[63] = 4002;
+    REQUIRE(fit.createWithCase(fx.target.c_str()) == NO_ERR);
+    guide.save(fit);
+    fit.close();
+    guide = {};
+    REQUIRE(fit.open(fx.target.c_str(), READ, 50, true) == NO_ERR);
+    guide.load(fit);
+    fit.close();
+    CHECK(guide.modes[63] == 4002);
+    CHECK(guide.selected == 32);
+    CHECK(guide.target == 750);
+    CHECK_FALSE(guide.revealed(2));
+    REQUIRE(guide.revealed(32));
+    CHECK(guide.points.at(31).number == 5);
+    CHECK(guide.points.at(31).x == 10.25f);
+    CHECK(guide.points.at(31).label == "Bridge");
+    REQUIRE(fit.createWithCase(fx.target.c_str()) == NO_ERR);
+    fit.writeBlock("Script");
+    fit.close();
+    REQUIRE(fit.open(fx.target.c_str(), READ, 50, true) == NO_ERR);
+    guide.load(fit);
+    fit.close();
+    CHECK(guide.revealed(2));
+    CHECK(guide.points.empty());
+    CHECK(guide.modes[63] == 0);
 }
 
 TEST_CASE("mission save keeps a one-shot prize and its original team across roster reordering") {

@@ -268,6 +268,9 @@ void Mission::save (mc2::czstring saveFileName)
 	
 	Team::home->objectives.Save( &tempFile );
 	mc2::save::writePrizes(tempFile, *ObjectManager);
+	const auto mod = PlayerFrontEnd::activeModId();
+	if (mod == "mw4_campaign" || mod == "mw4_battles")
+		fieldGuide.save(tempFile);
 
 	loadProgress = 50.0f;
 
@@ -1122,6 +1125,9 @@ void Mission::loadMissionSettings(MissionLoadFrame& f) {
 			theSkyNumber = DEFAULT_SKY;
 	}
 		
+	const auto mod = PlayerFrontEnd::activeModId();
+	if (mod == "mw4_campaign" || mod == "mw4_battles")
+		fieldGuide.load(missionFile);
 	result = missionFile.seekBlock( "Script" );
 	if (result != NO_ERR)
 		STOP(("Mission ABL Script missing from In-Mission Save"));
