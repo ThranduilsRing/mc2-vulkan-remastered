@@ -59,6 +59,22 @@ inline bool aimFallsBackToLock(int mode, bool rayStruckUnit, bool haveLock, bool
 }
 inline const char* aimAssistTag(int mode) { return clampAimAssist(mode) == kAimAssistLock ? "FIRE: LOCK ASSIST" : "FIRE: MANUAL AIM"; }
 
+// Report the destination actually tested. A short-range secondary must
+// never mark a volley that can reach as impossible, even during recycle.
+struct Volley {
+	bool reachable = false, sightRange = false, lockRange = false;
+	void check(bool inRange, bool usesLock) {
+		if (inRange) reachable = true;
+		else (usesLock ? lockRange : sightRange) = true;
+	}
+	const char* warning(bool offSight) const {
+		if (reachable || (!sightRange && !lockRange)) return nullptr;
+		if (sightRange && lockRange) return "OUT OF RANGE";
+		if (lockRange) return "LOCK OUT OF RANGE";
+		return offSight ? "LOCK OFF SIGHT" : "SIGHT OUT OF RANGE";
+	}
+};
+
 // A unit that still counts as a target or a map contact: a destroyed or disabled wreck is neither (stock tactical map rule, gametacmap.cpp extractBlips).
 // A mover freed by objectRemove (getExists() false) has no pilot and stale flags: it is no contact either.
 inline bool liveContact(bool destroyed, bool disabled, bool exists = true) { return exists && !destroyed && !disabled; }

@@ -7,6 +7,22 @@
 
 using namespace mc2::pilot;
 
+TEST_CASE("pilot volley distinguishes manual sight range from a key or missile lock") {
+	Volley v;
+	CHECK_FALSE(v.warning(true));
+	v.check(false, false);
+	CHECK(std::string(v.warning(true)) == "LOCK OFF SIGHT");
+	CHECK(std::string(v.warning(false)) == "SIGHT OUT OF RANGE");
+	v.check(true, false);
+	v.check(false, true);
+	CHECK_FALSE(v.warning(true));
+	Volley guided;
+	guided.check(false, true);
+	CHECK(std::string(guided.warning(true)) == "LOCK OUT OF RANGE");
+	guided.check(true, false);
+	CHECK_FALSE(guided.warning(true));
+}
+
 TEST_CASE("pilot targeting nearest next previous clear") {
 	TargetCand c[3] = {{7, 300.0f}, {3, 100.0f}, {9, 200.0f}};   // order by range: 3, 9, 7
 	CHECK(pickTarget(kOpTargetNearest, c, 0, 0) == 3);

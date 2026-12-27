@@ -98,7 +98,8 @@ struct Session {
 	std::optional<float> firingRangeM;           // active only inside the pilot's fireWeapon call
 	bool aimValid = false;
 	glm::vec3 aimPoint{0.0f};
-	bool aimBears = true;
+	const char* fireWarning = nullptr;
+	float directMeters = 0.f;
 	long lastFireTick = -1000;
 	float mouseAccX = 0.0f, mouseAccY = 0.0f;   // pointer travel (fraction of the window) since the last sim tick
 	float pitchNorm = 0.0f;                     // aim pitch, -1..1 of the chassis limit
@@ -514,20 +515,35 @@ void fireHeld(BattleMech* m, const Aim& aim) {
 		g.shutdown = true; g.state.throttle = 0.0f;
 		mc2::fmt::print_out("[PILOT v1] tick={} event=shutdown heat={}/{}\n", g.tick, g.heatMilli, cap);
 	}
-	g.aimBears = true;
+	g.fireWarning = nullptr;
+	g.directMeters = aim.meters;
 	if (!g.cur.held.alpha && !g.cur.held.fireGroups) return;
-	if (g.shutdown) { g.aimBears = false; return; }
+	if (g.shutdown) { g.fireWarning = "SHUTDOWN"; return; }
+	const auto body = m->getBodyState();
+	if (body == MECH_STATUSCHUNK_BODYSTATE_PARKED) { g.fireWarning = "PARKED"; return; }
+	if (body == MECH_STATUSCHUNK_BODYSTATE_FALLEN_FORWARD || body == MECH_STATUSCHUNK_BODYSTATE_FALLEN_BACKWARD) {
+		g.fireWarning = "FALLEN";
+		return;
+	}
+	Volley volley;
 	// One weapon through the same sim fire path every shot of the possessed mech uses; false when the sim refused (recycling etc.).
 	auto tryFire = [&](int i, int grp) -> bool {
 		const long w = m->numOther + i;
+		if (m->inventory[w].disabled || !m->inventory[w].health || m->getWeaponShots(w) == 0) return false;
 		const bool needLock = lockRequired(m, w);
 		// A lock-required missile goes to the HUD target lock when it is in reach (arcing, so rocks on the way never catch it), else to the reticle-dwell lock.
 		const MissileSel ms = needLock ? pickMissile(m, w) : MissileSel{};
 		const MissileAim src = ms.src;
 		GameObjectPtr const missileTarget = ms.target;
+		if (needLock && src == MissileAim::None && g.lockTarget) {
+			volley.check(false, true);
+			return false;
+		}
 		if (needLock && src == MissileAim::None) { if (g.tick - g.noLockTick >= 20) mc2::fmt::print_out("[PILOT v1] tick={} event=nolock grp={} w={} (lock-required weapon, no lock: refused)\n", g.tick, grp, w); g.noLockTick = g.tick; return false; }   // LRM / Streak: no lock, no shot
 		const float rangeM = needLock && missileTarget ? ms.meters : aim.meters;
-		if (!m->weaponInRange(w, rangeM, MapCellDiagonal)) { g.aimBears = false; return false; }   // reticle shows the group cannot bear
+		const bool inRange = m->weaponInRange(w, rangeM, MapCellDiagonal);
+		volley.check(inRange, needLock || aim.lockOnly);
+		if (!inRange) return false;
 		float dmg = 0.0f;
 		glm::vec3 pt = aim.point;
 		g.section = (aim.target && !aim.lockOnly && missileSectionApplies(needLock, aim.target == missileTarget)) ? (aim.heightFrac > 0.62f ? MECH_HIT_SECTION_TOP : aim.heightFrac < 0.33f ? MECH_HIT_SECTION_BOTTOM : MECH_HIT_SECTION_MIDDLE) : -1;
@@ -568,6 +584,7 @@ void fireHeld(BattleMech* m, const Aim& aim) {
 		for (int k = 0; k < nc; ++k)
 			if (tryFire(cand[k], q + 1)) { chainFired(g.groups, q, cand[k], g.tick); break; }
 	}
+	g.fireWarning = volley.warning(g.lockTarget && !aim.target && !aim.structureBlock);
 }
 
 // ---- Lance orders ----
@@ -865,7 +882,9 @@ static long s_hudTick = 0;               // g.tick snapshot taken with the latch
 struct FrameSight {
 	const BattleMech* mech = nullptr;
 	View view = View::Tactical;
-	bool hideBody = false, aimValid = false, aimBears = false;
+	bool hideBody = false, aimValid = false;
+	const char* fireWarning = nullptr;
+	float directMeters = 0.f;
 	glm::vec3 point{};
 	float pitchDeg = 0, yawDeg = 0, aimMeters = 0;
 	unsigned long targetId = 0;
@@ -1674,7 +1693,7 @@ void updateCamera(GameCamera& cam) {
 	const glm::vec3 eye = world(view.eye);
 	const glm::vec3 focus = world(view.focus);
 	const float pitch = view.pitchDeg;
-	s_frame = {g.mech, g.view, g.view == View::Cockpit || g.insideBody, g.aimValid, g.aimBears,
+	s_frame = {g.mech, g.view, g.view == View::Cockpit || g.insideBody, g.aimValid, g.fireWarning, g.directMeters,
 		g.aimPoint, pitch, view.yawDeg, g.aimMeters, g.aimTarget ? g.aimTarget->getWatchID(false) : 0ul, g.aimTarget};
 	cam.setPositionUnclamped(focus);
 	cam.overrideFocusZ(focus.z);
@@ -1818,7 +1837,7 @@ static void drawMw4Display(ImDrawList* dl, ImVec2 org, float Wv, float Hv, ImVec
 	}
 	f.retX = ret.x; f.retY = ret.y;
 	f.torsoDeg = g.state.torsoDeg; f.torsoLimitDeg = g.torsoLimitDeg; f.pitchNorm = g.pitchNorm;
-	f.aimValid = s_frame.aimValid; f.aimMeters = s_frame.aimMeters; f.aimBears = s_frame.aimBears;
+	f.aimValid = s_frame.aimValid; f.aimMeters = s_frame.aimMeters; f.fireWarning = s_frame.fireWarning;
 	f.locked = lockOn; f.lockX0 = lockBox.x; f.lockY0 = lockBox.y; f.lockX1 = lockBox.z; f.lockY1 = lockBox.w;
 	f.missileLock = g.mlock.locked; f.noLock = g.tick - g.noLockTick < 20; f.blocked = g.blocked;
 	drawMw4Hud(dl, org.x, org.y, Wv, Hv, f);
@@ -1877,7 +1896,7 @@ void drawHud(GameTacMap* radarSource) {
 	const float Hv = std::max(1.0f, (visB - visT) * H);
 	const float u = Hv / 1080.0f;   // HUD scale: authored at 1080p
 	const ImU32 ok = IM_COL32(90, 255, 120, 235), bad = IM_COL32(255, 70, 60, 235), shadow = IM_COL32(0, 0, 0, 170);
-	const ImU32 col = s_frame.aimBears ? ok : bad;
+	const ImU32 col = s_frame.fireWarning ? bad : ok;
 	const float fs = 15.0f * u;   // text size scales with the window height like the rest of the HUD (the default font is 13 px)
 	auto text = [&](ImVec2 p, ImU32 cc, std::string_view s) { if (s.empty()) return; dl->AddText(ImGui::GetFont(), fs, ImVec2(p.x + 1, p.y + 1), shadow, s.data(), s.data() + s.size()); dl->AddText(ImGui::GetFont(), fs, p, cc, s.data(), s.data() + s.size()); };
 	auto toScreen = [&](glm::vec3 w, ImVec2& out) {
@@ -1960,9 +1979,10 @@ void drawHud(GameTacMap* radarSource) {
 		dl->PathStroke(IM_COL32(255, 190, 60, 240), 0, 3.0f * u);
 	}
 	if (g.tick - g.noLockTick < 20) text(ImVec2(c.x - 30.0f * u, c.y + r + arm + 20.0f * u), IM_COL32(255, 190, 60, 240), "NO LOCK");
-	if (!s_frame.aimBears) {   // cannot bear: a slash across the ring and a label
+	if (s_frame.fireWarning) {
 		line2({c.x - r * 0.7f, c.y - r * 0.7f}, {c.x + r * 0.7f, c.y + r * 0.7f}, bad, 3.0f * u);
-		text(ImVec2(c.x - 44.0f * u, c.y + r + arm + 4.0f * u), bad, g.shutdown ? "SHUTDOWN" : "CANNOT BEAR");
+		const float width = ImGui::GetFont()->CalcTextSizeA(fs, 1e9f, 0.f, s_frame.fireWarning).x;
+		text(ImVec2(c.x - width * 0.5f, c.y + r + arm + 4.0f * u), bad, s_frame.fireWarning);
 	}
 	{   // range ticks round the ring, and a ready pip per weapon group (lit = every member recycled and working, amber = recycling, dim = empty group)
 		for (int k = 0; k < 12; ++k) {
@@ -2045,7 +2065,7 @@ void drawHud(GameTacMap* radarSource) {
 	} else if (s_frame.aimValid) {
 		char buf[32];
 		std::snprintf(buf, sizeof(buf), "%.0f m", s_frame.aimMeters);
-		text(ImVec2(c.x + 50.0f * u, c.y + 27.0f * u), IM_COL32(150, 255, 170, 230), buf);   // below-right of the group pips (which end at c.x + 45u, c.y + 23u), clear of the ring and the NO LOCK / CANNOT BEAR labels
+		text(ImVec2(c.x + (s_frame.fireWarning ? 90.f : 50.f) * u, c.y + 27.0f * u), IM_COL32(150, 255, 170, 230), buf);   // clear the group pips and longer range warnings
 	}
 	// Readouts, bottom-left: speed, throttle bar, heat bar, armour.
 	const float bw = 250.0f * u, bh = 20.0f * u, bx = org.x + Wv * 0.5f - bw - 150.0f * u, by = org.y + Hv - 110.0f * u;   // speed block: left of the (future) bottom-centre radar, as in the owner's layout reference
@@ -2110,7 +2130,7 @@ void drawHud(GameTacMap* radarSource) {
 			const bool dead = g.mech->inventory[w].disabled || !g.mech->inventory[w].health;
 			const bool lockReq = lockRequired(g.mech, w);
 			const MissileSel ms = lockReq ? pickMissile(g.mech, w) : MissileSel{};
-			const bool reach = lockReq ? ms.src != MissileAim::None && g.mech->weaponInRange(w, ms.meters, MapCellDiagonal) : s_frame.aimValid && g.mech->weaponInRange(w, s_frame.aimMeters, MapCellDiagonal);
+			const bool reach = lockReq ? ms.src != MissileAim::None && g.mech->weaponInRange(w, ms.meters, MapCellDiagonal) : s_frame.aimValid && g.mech->weaponInRange(w, s_frame.directMeters, MapCellDiagonal);
 			const float rt = mc.getWeaponRecycleTime() > 0.0f ? mc.getWeaponRecycleTime() : 1.0f;
 			const float left = g.mech->inventory[w].readyTime - mc2::render_view::clock().scenarioTime;
 			const float ready = dead ? 0.0f : left <= 0.0f ? 1.0f : std::clamp(1.0f - left / rt, 0.0f, 1.0f);
