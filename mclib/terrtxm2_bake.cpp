@@ -378,6 +378,11 @@ void TerrainColorMap::burnInShadows (bool doBumpPass, mc2::czstring fileName)
 					flipTopToBottom(reinterpret_cast<MemoryPtr>(heightMap),32,heightMapInfo.width,heightMapInfo.height);
 				}
 			}
+			else
+			{
+				mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(heightName), "unsupported height map type; flat fallback");
+				return;
+			}
 		}
 	}
 	else
