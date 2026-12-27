@@ -5,7 +5,7 @@ Files: volk.h + volk.c (the complete volk distribution; volk is header + one .c)
 VOLK_HEADER_VERSION: 343   (grep '#define VOLK_HEADER_VERSION' volk.h)
 
 Source on disk (copied verbatim, no network fetch):
-  C:/Users/user/AppData/Local/rdc/renderdoc-build/renderdoc/util/test/demos/3rdparty/volk/
+  ~/AppData/Local/rdc/renderdoc-build/renderdoc/util/test/demos/3rdparty/volk/
   (a vendored volk copy inside the local RenderDoc build tree; timestamped 2026-05-25)
 
 Version reconciliation with the installed Vulkan SDK:

@@ -20,7 +20,7 @@ RAM sizing: min(14 build cores, floor((31 GB - 3 GB link reserve) / 1.3 GB/TU))
 
 ## Asset provenance
 
-Stock source: WSL `/home/user/mc2-installs/linux-port`, streamed by Windows SSH
+Stock source: WSL `~/mc2-installs/linux-port`, streamed by Windows SSH
 with `mods/` excluded. The PC source is unchanged.
 Parity source: read-only `A:/Games/mc2-opengl/mc2-win64-v0.4`.
 The exact set is the 423 keys of `scripts/intentional-asset-changes.json`, as specified
