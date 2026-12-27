@@ -676,6 +676,7 @@ struct Session::Impl {
     bool wantConnect = false;   // a meeting guest: connect to the first address that answered
     struct Resolving { std::mutex mutex; int done = 0; std::array<Endpoint, 2> found{}; };
     std::shared_ptr<Resolving> resolving;
+    std::vector<std::string> home;   // NatReport::home, asked once per natStart
     static inline thread_local Impl* serviced = nullptr;
     static int intercept(ENetHost* enet, ENetEvent*) {
         if (!serviced) return 0;
@@ -829,6 +830,7 @@ void Session::Impl::natPump() {
     }
 }
 void Session::natStart(std::vector<std::string> stunServers, bool routerPort) {
+    const auto addresses = lanAddresses();   // a name lookup: before the lock
     std::lock_guard lock(impl_->mutex);
     if (!impl_->host || impl_->resolving || impl_->nat.stun()) return;
     if (stunServers.size() != 2) stunServers = {"stun.cloudflare.com:3478", "stun.l.google.com:19302"};
@@ -853,9 +855,11 @@ void Session::natStart(std::vector<std::string> stunServers, bool routerPort) {
         }).detach();
     }
     impl_->resolving = shared;
-    if (routerPort) {
-        ENetAddress bound{};
-        if (enet_socket_get_address(impl_->host->socket, &bound) == 0 && bound.port) impl_->mapper.start(static_cast<std::uint16_t>(bound.port));
+    ENetAddress bound{};
+    impl_->home.clear();
+    if (enet_socket_get_address(impl_->host->socket, &bound) == 0 && bound.port) {
+        for (const auto& address : addresses) impl_->home.push_back(address + ":" + std::to_string(bound.port));
+        if (routerPort) impl_->mapper.start(static_cast<std::uint16_t>(bound.port));
     }
 }
 Session::NatReport Session::natReport() const {
@@ -863,6 +867,7 @@ Session::NatReport Session::natReport() const {
     NatReport report;
     report.router = impl_->mapper.state();
     report.routerPort = impl_->mapper.externalPort();
+    report.home = impl_->home;
     if (const auto* stun = impl_->nat.stun()) {
         report.stunDone = stun->state() != StunProbe::State::Asking;
         if (const auto endpoint = stun->publicEndpoint()) report.publicEndpoint = endpointText(*endpoint);

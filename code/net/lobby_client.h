@@ -29,11 +29,13 @@ struct LobbyHostRequest {
     std::string name, mission, title;     // name max 24 and title max 48 characters; cleaned and cut here
     bool isPrivate = false;
     int port = 0;                         // public UDP port from STUN
+    std::vector<std::string> local;       // "ip:port" on the PC's own networks; only private ones are sent, four at most
 };
 struct LobbyJoinRequest {
     std::uint32_t proto = 0;
     std::string build, id, code;          // id or code; a code may use small letters, blanks and hyphen
     int port = 0;
+    std::vector<std::string> local;       // as in LobbyHostRequest
 };
 
 struct LobbyEvent {

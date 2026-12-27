@@ -156,6 +156,13 @@ bool localList(const json& o, std::vector<std::string>& out) {
     }
     return true;
 }
+// Two players behind one router meet at these: most routers do not send a packet for their own public address back inside.
+json homeList(const std::vector<std::string>& local) {
+    json out = json::array();
+    for (const auto& address : local)
+        if (out.size() < 4 && privateAddress(address)) out.push_back(address);
+    return out;
+}
 bool guestName(const json& o, std::string& out) {
     const auto it = o.find("guest");
     if (it == o.end()) return false;
@@ -712,15 +719,15 @@ void LobbyClient::execute(const Job& job, std::uint64_t token) {
         break;
     case Job::Kind::Host: {
         const auto& h = job.host;
-        // The peer's public IP is unknown until the service answers.
+        // The service hands the home addresses on only when both players have the same public address.
         o = {{"v", 1}, {"proto", h.proto}, {"build", h.build}, {"name", textOf(h.name, 24)}, {"mission", textOf(h.mission, 64)}, {"title", textOf(h.title, 48)},
-             {"mods", h.mods.empty() ? std::string(16, '0') : h.mods}, {"private", h.isPrivate}, {"port", h.port}, {"local", json::array()}};
+             {"mods", h.mods.empty() ? std::string(16, '0') : h.mods}, {"private", h.isPrivate}, {"port", h.port}, {"local", homeList(h.local)}};
         path = "/v1/games";
         break;
     }
     case Job::Kind::Join: {
         const auto& j = job.join;
-        o = {{"v", 1}, {"proto", j.proto}, {"build", j.build}, {"port", j.port}, {"local", json::array()}};
+        o = {{"v", 1}, {"proto", j.proto}, {"build", j.build}, {"port", j.port}, {"local", homeList(j.local)}};
         if (!j.code.empty()) o["code"] = j.code; else o["id"] = j.id;
         path = "/v1/join";
         break;

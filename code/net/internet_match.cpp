@@ -156,6 +156,7 @@ LobbyHostRequest InternetMatch::hostRequest(int port) const {
     request.title = setup_.title;
     request.isPrivate = setup_.isPrivate;
     request.port = port;
+    request.local = nat_.natReport().home;
     return request;
 }
 
@@ -274,6 +275,7 @@ void InternetMatch::step(std::uint32_t nowMs) {
             request.id = setup_.id;
             request.code = setup_.code;
             request.port = port;
+            request.local = report.home;
             phase_ = Phase::Joining;
             status_ = "Asking the list for the game ...";
             service_.join(request);
