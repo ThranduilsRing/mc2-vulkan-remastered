@@ -829,8 +829,24 @@ void Session::Impl::natPump() {
         }
     }
 }
+namespace {
+// The address of the adapter the system would send to the internet from (a connected UDP socket sends nothing), "" when unknown.
+std::string defaultRouteAddress() {
+    std::string out;
+    const ENetSocket probe = enet_socket_create(ENET_SOCKET_TYPE_DATAGRAM);
+    if (probe == ENET_SOCKET_NULL) return out;
+    ENetAddress far{ENET_HOST_TO_NET_32(0x08080808u), 53}, mine{};
+    if (enet_socket_connect(probe, &far) == 0 && enet_socket_get_address(probe, &mine) == 0 && mine.host != 0)
+        out = endpointText(Endpoint{ENET_NET_TO_HOST_32(mine.host), 0});
+    enet_socket_destroy(probe);
+    return out.substr(0, out.find(':'));
+}
+}
 void Session::natStart(std::vector<std::string> stunServers, bool routerPort) {
-    const auto addresses = lanAddresses();   // a name lookup: before the lock
+    auto addresses = lanAddresses();   // a name lookup: before the lock
+    // Only four go to the list service: the adapter of the default route (the one the router is on) must be among them.
+    if (const auto first = defaultRouteAddress(); !first.empty())
+        if (const auto at = std::ranges::find(addresses, first); at != addresses.end()) std::rotate(addresses.begin(), at, at + 1);
     std::lock_guard lock(impl_->mutex);
     if (!impl_->host || impl_->resolving || impl_->nat.stun()) return;
     if (stunServers.size() != 2) stunServers = {"stun.cloudflare.com:3478", "stun.l.google.com:19302"};

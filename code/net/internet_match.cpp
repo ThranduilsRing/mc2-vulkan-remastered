@@ -132,11 +132,21 @@ void InternetMatch::startMeeting(const std::string& guest, const std::string& ad
     if (!meetingNumber(guest, number)) { fail("The game list sent something this game does not understand."); return; }
     std::vector<std::string> partner;
     const auto peer = parseEndpoint(address);
-    if (peer && publicEndpoint_ && peer->ip == publicEndpoint_->ip) partner = local;
+    const auto report = nat_.natReport();
+    if (peer && publicEndpoint_ && peer->ip == publicEndpoint_->ip) {
+        // An address of this PC (a VirtualBox or Docker adapter many PCs share) would reach this PC itself, never the partner.
+        for (const auto& text : local) {
+            const auto home = parseEndpoint(text);
+            const bool own = home && std::ranges::any_of(report.home, [&](const std::string& mine) {
+                const auto ours = parseEndpoint(mine);
+                return ours && ours->ip == home->ip;
+            });
+            if (!own) partner.push_back(text);
+        }
+    }
     if (partner.size() > 7) partner.resize(7);
     partner.push_back(address);
     // For a player's report: which way was tried, never an address.
-    const auto report = nat_.natReport();
     std::fprintf(stderr, "lobby: meeting, same public address %s, %zu home addresses received, %zu addresses tried, router port %s\n",
         !publicEndpoint_ ? "unknown" : peer && peer->ip == publicEndpoint_->ip ? "yes" : "no", local.size(), partner.size(),
         !report.routerPort ? "none" : publicEndpoint_ && publicEndpoint_->port == report.routerPort ? "the same as seen outside" : "another than seen outside");

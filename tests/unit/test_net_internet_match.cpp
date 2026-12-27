@@ -70,8 +70,11 @@ TEST_CASE("internet match: host path to a reached meeting") {
     Rig r;
     r.nat.report.router = PortBackend::State::Open;
     r.nat.report.routerPort = 51000;   // a VPN on this PC: the home router's port is not the one at the public address
+    r.nat.report.home = {"192.168.1.5:40000"};
     r.hostToWaiting();
     REQUIRE(r.service.hosts.size() == 1);
+    CHECK(r.service.hosts[0].local == std::vector<std::string>{"192.168.1.5:40000"});
+    CHECK(r.service.hosts[0].udp == "203.0.113.5:40000");
     CHECK(r.service.hosts[0].port == 40000);
     CHECK(r.service.hosts[0].isPrivate);
     CHECK(r.match.phase() == InternetMatch::Phase::Waiting);
@@ -87,6 +90,18 @@ TEST_CASE("internet match: host path to a reached meeting") {
     CHECK(r.match.phase() == InternetMatch::Phase::Connected);
     CHECK(r.nat.meets.size() == 1);
     CHECK(r.service.closes == 1);
+}
+TEST_CASE("internet match: a home address this PC has itself is never tried") {
+    Rig r;
+    r.nat.report.home = {"192.168.56.1:40000"};
+    r.hostToWaiting();
+    LobbyEvent e;
+    e.kind = LobbyEvent::Kind::Guests;
+    e.guests.push_back({g1, "203.0.113.5:4000", {"192.168.56.1:40000", "192.168.1.9:4000"}});   // the same public address as this PC
+    r.service.events.push_back(e);
+    r.step(2);
+    REQUIRE(r.nat.meets.size() == 1);
+    CHECK(r.nat.meets[0].second == std::vector<std::string>{"192.168.1.9:4000", "203.0.113.5:4000"});
 }
 TEST_CASE("internet match: a reached guest must connect, a transfer can take longer") {
     Rig r;
