@@ -4,6 +4,7 @@
 #include "../../GuiRuntime/PlayerSettings.h"
 #include <cstring>
 #include <map>
+#include <sstream>
 
 TEST_CASE("content selection/relaunch keeps enabled add-ons, base, texture pack and their dependencies") {
     using namespace PlayerFrontEnd;
@@ -207,6 +208,14 @@ TEST_CASE("player settings/named legacy values win and malformed types disappear
         PlayerFrontEnd::migrateLegacySettings(settings, cfg);
         CHECK(settings.empty());
     }
+}
+
+TEST_CASE("campaign compatibility reads late hints, stopping at a decisive magic call") {
+    bool high = false;
+    std::istringstream input(std::string(300000, '\n') + "ul ObjectNumber = 1337\r\nMagicAttack()\nmore");
+    CHECK(PlayerFrontEnd::usesMagicAttack(input, high));
+    CHECK(high);
+    CHECK(input.peek() == 'm');
 }
 
 TEST_CASE("player settings/object numbers stay signed and on their assignment line") {

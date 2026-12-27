@@ -193,20 +193,17 @@ std::string baseFor(std::string_view mod) {
         for (const auto& dep : pack.dependencies) if (dep == "mco-compat" || dep == "mc2x-compat") return dep;
     }
     for (const auto& pack : packs) if (pack.id == mod && pack.kind == "assets") return {};
-    bool high = false, magic = false;
+    bool high = false;
     const auto missions = fs::path("mods") / mod / "data" / "missions";
     for (const auto& dir : {missions, missions / "warriors"}) {
         for (const auto& file : files(dir)) {
             const auto ext = file.extension().string();
             if (ext != ".fit" && ext != ".abl" && ext != ".abi") continue;
             std::ifstream input(file, std::ios::binary);
-            std::string source((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
-            std::transform(source.begin(), source.end(), source.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-            magic |= source.find("magicattack") != std::string::npos;
-            high |= hasHighObjectNumber(source);
+            if (usesMagicAttack(input, high)) return "mco-compat";
         }
     }
-    return magic ? "mco-compat" : high ? "mc2x-compat" : "";
+    return high ? "mc2x-compat" : "";
 }
 void autoBase() { base = baseFor(campaign); }
 std::string dependencies() {

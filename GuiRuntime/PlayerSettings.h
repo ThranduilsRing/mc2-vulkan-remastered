@@ -473,8 +473,9 @@ inline bool hasHighObjectNumber(std::string_view source) {
          at = source.find("objectnumber", at + 12)) {
         const auto lineStart = source.rfind('\n', at);
         const auto start = lineStart == std::string_view::npos ? 0 : lineStart + 1;
-        const auto comment = source.find_first_of(";/", start);
-        if (comment < at || (at > start && (std::isalnum(static_cast<unsigned char>(source[at - 1])) || source[at - 1] == '_'))) continue;
+        const auto prefix = source.substr(start, at - start);
+        if (prefix.find_first_of(";/") != std::string_view::npos ||
+            (!prefix.empty() && (std::isalnum(static_cast<unsigned char>(prefix.back())) || prefix.back() == '_'))) continue;
         auto value = source.substr(at + 12, source.find_first_of("\r\n", at) - (at + 12));
         const auto equal = value.find_first_not_of(" \t");
         if (equal == std::string_view::npos || value[equal] != '=') continue;
@@ -485,6 +486,18 @@ inline bool hasHighObjectNumber(std::string_view source) {
         int id = 0;
         const auto parsed = std::from_chars(value.data(), value.data() + value.size(), id);
         if (parsed.ec == std::errc{} && id > 1188) return true;
+    }
+    return false;
+}
+
+// Both hints are line-local. Read past large terrain sections without keeping a copy
+// of the whole FIT. Magic takes priority even when a high object ID was found first.
+inline bool usesMagicAttack(std::istream& input, bool& high) {
+    std::string line;
+    while (std::getline(input, line)) {
+        std::transform(line.begin(), line.end(), line.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (line.find("magicattack") != std::string::npos) return true;
+        if (!high) high = hasHighObjectNumber(line);
     }
     return false;
 }
