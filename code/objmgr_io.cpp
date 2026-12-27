@@ -285,7 +285,7 @@ void GameObjectManager::loadTerrainObjects (PacketFile* terrainFile,
 				controlBuilding->listID = numTurretControls;
 				turretControls[numTurretControls++] = controlBuilding;
 			}
-			else if (!cellObject)
+			else if (!controlBuilding) // A new turret would otherwise capture the unrelated object on its first update.
 			{
 				glm::vec3 worldPos;
 				if (land)
@@ -313,7 +313,7 @@ void GameObjectManager::loadTerrainObjects (PacketFile* terrainFile,
 			}
 			else if (controlBuilding && !controlBuilding->getFlag(OBJECT_FLAG_CONTROLBUILDING))
 				std::fprintf(stderr, "[OBJ_LIST v1] list=gateControls full=%d, building skipped\n", MAX_GATE_CONTROLS);
-	   		else if (!cellObject)
+			else if (!controlBuilding) // Only a building can be a new gate controller.
 	   		{
 	   			PAUSE(("Gate tried to link to building at Row %d, Col %d.  No Bldg there!",(gates[i]->parentId>>16),(gates[i]->parentId & 0x0000ffff)));
 				gates[i]->parentId = 0xffffffff;
