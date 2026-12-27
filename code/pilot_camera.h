@@ -268,6 +268,20 @@ struct FlightCentre {
 	}
 };
 
+// Some imported helicopters use the ground path map. Their skeleton is
+// suspended above the map anchor. Ignore the anchor itself and require a
+// raised cluster, so a tank's antenna alone cannot move its hit volume.
+inline bool raisedHull(const auto& nodes, float rootZ, float diameter) {
+	int raised = 0;
+	for (const auto& node : nodes) {
+		const float dz = node.z - rootZ;
+		if (!std::isfinite(dz) || dz <= 0.0f) continue;
+		if (dz < diameter) return false;
+		++raised;
+	}
+	return raised >= 2;
+}
+
 // Only the animated rise above this chassis's standing pose belongs on
 // the arm. A rise already carried by the map root is in the rig's base.
 struct JumpHeight {
