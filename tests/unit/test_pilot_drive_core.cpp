@@ -920,14 +920,14 @@ TEST_CASE("pilot can point at, select and dwell-lock a close high contact in bot
 				1, -1, {}, [](Vec3 p) { return p.y * 0.7f; }).rig;
 		CHECK(r.forward.z > 0.99f);
 		CHECK(r.eye.z >= 0);
-		CHECK(sightHit(r, airborne, 7, 7) > 0);
-		CHECK(sightHit(r, base, 7, 7) < 0);
+		CHECK(sightHit(r, airborne, 7, 7).has_value());
+		CHECK_FALSE(sightHit(r, base, 7, 7).has_value());
 		TargetCand cand[] = {{31, range}, {8, 45}};
 		CHECK(pickTarget(kOpTargetReticle, cand, 0, 31) == 31);
 		for (auto contact : {CONTACT_NONE, CONTACT_SENSOR_QUALITY_1, CONTACT_VISUAL}) {
 			MissileLock lock;
 			const bool seen = mc2::contactVisibility(contact).blip;
-			const bool hit = seen && sightHit(r, airborne, 7, 7) > 0;
+			const bool hit = seen && sightHit(r, airborne, 7, 7).has_value();
 			for (int i = 0; i < kLockDwellTicks; ++i) lock = lockStep(lock, {hit ? 31u : 0u, true});
 			CHECK(lock.locked == (contact != CONTACT_NONE));
 			if (lock.locked) {
@@ -941,13 +941,13 @@ TEST_CASE("pilot can point at, select and dwell-lock a close high contact in bot
 TEST_CASE("pilot point-blank and overhead rays keep their contacts in front of the eye") {
 	using namespace camera;
 	CHECK(moverHit({}, {0,0,1}, {0,0,3}, 7) == 3);
-	CHECK(moverHit({}, {0,0,1}, {0,0,-3}, 7) < 0);
+	CHECK_FALSE(moverHit({}, {0,0,1}, {0,0,-3}, 7).has_value());
 	for (float size : {1.f, 2.2f}) {
 		const auto up = placeChase(chaseRig({}, 0, 100, 0, 7, size, kZoomMax),
 			size, -1, {}, [](Vec3) { return 0.f; }).rig;
-		CHECK(sightHit(up, {0,0,120}, 7, 7) > 0);
+		CHECK(sightHit(up, {0,0,120}, 7, 7).has_value());
 		const auto down = chaseRig({}, 0, -45, 0, 0, size);
-		CHECK(sightHit(down, {0,-6*size,2*size}, 3, 3) > 0);
+		CHECK(sightHit(down, {0,-6*size,2*size}, 3, 3).has_value());
 	}
 }
 
@@ -962,10 +962,10 @@ TEST_CASE("pilot scripted 140 px sweep and full sweep have different helicopter 
 	FlightCentre aircraft{{}};
 	aircraft.include({-2,0,89}); aircraft.include({2,0,91});
 	const auto c = aircraft.centre(false, 5.95f);
-	CHECK(sightHit(low, c, 7, 7) < 0);
+	CHECK_FALSE(sightHit(low, c, 7, 7).has_value());
 	const auto t = sightHit(high, c, 7, 7);
-	REQUIRE(t > 0);
-	const auto hit = add(high.eye, mul(high.forward, t));
+	REQUIRE(t.has_value());
+	const auto hit = add(high.eye, mul(high.forward, *t));
 	CHECK(hit.z == doctest::Approx(83.0012f));
 	CHECK(shotElevation({0,0,7.77f}, hit) == doctest::Approx(89.9f).epsilon(.001));
 	CHECK(shotElevation({3,-1,6}, hit) == doctest::Approx(87.66f).epsilon(.001));

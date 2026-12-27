@@ -294,13 +294,13 @@ struct JumpHeight {
 
 // The camera can start inside the proxy at point-blank range. Aim through the
 // nearest point on the ray in that case rather than dropping the contact.
-inline float moverHit(Vec3 eye, Vec3 direction, Vec3 centre, float radius) {
+inline std::optional<float> moverHit(Vec3 eye, Vec3 direction, Vec3 centre, float radius) {
 	const Vec3 delta = sub(centre, eye);
 	const float along = dot(delta, direction);
-	if (along <= 0) return -1;
+	if (along <= 0) return std::nullopt;
 	const Vec3 miss = sub(delta, mul(direction, along));
 	const float chord2 = radius * radius - dot(miss, miss);
-	if (chord2 < 0) return -1;
+	if (chord2 < 0) return std::nullopt;
 	const float entry = along - std::sqrt(chord2);
 	return entry > 0 ? entry : along;
 }
@@ -308,20 +308,18 @@ inline float moverHit(Vec3 eye, Vec3 direction, Vec3 centre, float radius) {
 // A chase camera can see behind its pilot. Start picking at the pilot's
 // depth, so a hidden enemy crossing the arm cannot take the shot, and a
 // close sphere straddling the muzzle plane does not send the bolt backwards.
-inline float sightHit(const Rig& view, Vec3 centre, float radius, float halfHeight) {
+inline std::optional<float> sightHit(const Rig& view, Vec3 centre, float radius, float halfHeight) {
 	const float start = std::max(0.f, dot(sub(view.slot, view.eye), view.forward));
 	const Vec3 origin = add(view.eye, mul(view.forward, start));
 	if (halfHeight == radius) {
-		const float hit = moverHit(origin, view.forward, centre, radius);
-		return hit > 0 ? start + hit : -1.f;
+		return moverHit(origin, view.forward, centre, radius).transform([start](float t) { return start + t; });
 	}
 	// Flatten the proxy of a fallen mech while retaining its footprint.
 	Vec3 delta = sub(centre, origin), axis = view.forward;
 	delta.z *= radius / halfHeight;
 	axis.z *= radius / halfHeight;
 	const float scale = len(axis);
-	const float hit = moverHit({}, mul(axis, 1.f / scale), delta, radius);
-	return hit > 0 ? start + hit / scale : -1.f;
+	return moverHit({}, mul(axis, 1.f / scale), delta, radius).transform([start, scale](float t) { return start + t / scale; });
 }
 
 // A sky miss must end at weapon range measured from the shooter. Counting

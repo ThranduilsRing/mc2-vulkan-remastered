@@ -464,16 +464,16 @@ Aim traceAim(BattleMech* m, float maxMeters) {
 		if (!o || o == m || o->isDestroyed() || o->isDisabled() || !detectedEnemy(o, m)) continue;
 		const glm::vec3 c = aimCentre(o);
 		const float radiusZ = fallen(o) ? kProneHalfHeightM : kMechSphereMeters;
-		const float th = camera::sightHit(g.sight.rig, metres(c), kMechSphereMeters, radiusZ) * wupm;
+		const auto entry = camera::sightHit(g.sight.rig, metres(c), kMechSphereMeters, radiusZ);
 		if (diagnose && flyer(o)) {
 			const auto delta = (c - eye) / wupm;
 			const float depth = glm::dot(delta, dir);
 			mc2::fmt::print_out("[PILOT v1] tick={} event=air part={} centre_m={:.3f},{:.3f},{:.3f} root_z_m={:.3f} depth_m={:.3f} radial_m={:.3f} entry_m={:.3f}\n",
 				g.tick, o->getPartId(), c.x/wupm, c.y/wupm, c.z/wupm, o->getPosition().z/wupm,
-				depth, glm::length(delta - depth * dir), th/wupm);
+				depth, glm::length(delta - depth * dir), entry.value_or(-1.f));
 		}
-		if (th > 0 && th < tBest) {
-			tBest = th;
+		if (entry && *entry * wupm < tBest) {
+			tBest = *entry * wupm;
 			hit = o;
 			halfHeight = radiusZ;
 			hitCenter = c - glm::vec3(0, 0, 0.85f * halfHeight * wupm);
