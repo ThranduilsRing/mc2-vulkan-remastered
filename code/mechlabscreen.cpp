@@ -579,25 +579,17 @@ void MechLabScreen::begin()
 		originalCost = pVariant->getCost();
 
 
-		char path[256];
-		strcpy( path, artPath );
-		strcat( path, "MCL_MC_" );
-		char mechName[64];
-		_splitpath( pVariant->getFileName().c_str(), nullptr, nullptr, mechName, nullptr );
-		strcat( path, mechName );
-		strcat( path, "_B.tga" );
-		CharLower( path );
+		const std::string mechArtBase = std::string( artPath ) + "MCL_MC_" + mc2::str::file_stem( pVariant->getFileName() );
+		std::string path = mechArtBase + "_B.tga";
+		CharLower( path.data() );
 
 		for ( int i = 51; i < 54; i++ )
-			statics[i].setTexture( path );
+			statics[i].setTexture( path.c_str() );
 
-		strcpy( path, artPath );
-		strcat( path, "MCL_MC_" );
-		strcat( path, mechName );
-		strcat( path, "_A.tga" );
-		CharLower( path );
+		path = mechArtBase + "_A.tga";
+		CharLower( path.data() );
 
-		statics[50].setTexture( path );
+		statics[50].setTexture( path.c_str() );
 
 		// MECHLAB-3D-1: pose the real model; a chassis with no model keeps the silhouette statics.
 		mechCamera.setMech( mc2::str::file_stem( pVariant->getFileName() ).c_str(), prefs.baseColor, prefs.highlightColor, prefs.highlightColor );
