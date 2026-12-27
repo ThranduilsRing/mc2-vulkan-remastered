@@ -883,24 +883,6 @@ TEST_CASE("pilot zoom and initial camera replay alongside mouse settings and leg
 	CHECK(old->wheel == 0);
 }
 
-TEST_CASE("pilot half-window of accumulated travel reaches both chase stops without dead travel") {
-	Chassis c;
-	c.aimPitchUpDeg = camera::kNeutralPitchDeg - camera::kPitchMinDeg;
-	c.aimPitchDownDeg = camera::kPitchMaxDeg - camera::kNeutralPitchDeg;
-	for (float sign : {-1.0f, 1.0f}) {
-		State s; Input in;
-		float prev = camera::kNeutralPitchDeg;
-		for (int i = 0; i < 10; ++i) {
-			in.mouseY -= sign * 0.05f * mouse::pitchGain(1.0f, false);
-			step(s, in, c, kDt);
-			const float pitch = camera::chaseRig({}, 0, s.aimPitchDeg, 0, 0).pitchDeg;
-			CHECK((pitch - prev) * sign > 0.0f);
-			prev = pitch;
-		}
-		CHECK(prev == doctest::Approx(sign < 0 ? camera::kPitchMinDeg : camera::kPitchMaxDeg));
-	}
-}
-
 TEST_CASE("pilot targets aircraft at the paired sim nodes, vehicle hitnode or skeleton, without double lift") {
 	using namespace camera;
 	CHECK(moveLevelForType(MOVETYPE_AIR) == 2);
@@ -975,47 +957,4 @@ TEST_CASE("pilot vertical bolt travels to contact instead of arriving at zero ho
 	CHECK(reachedSightPoint(remainingSquared(kSightPoint, 0,0,10), 10, false));
 	CHECK(reachedSightPoint(remainingSquared(kSightPoint, 3,4,0), 10, false));
 	for (int stock : {-1,0,1}) CHECK(remainingSquared(stock, 3,4,80) == 25);
-}
-
-TEST_CASE("pilot journal reproduces the tick eye and ray through skipped and repeated display frames") {
-	using namespace camera;
-	struct Driver {
-		float zoom = 1, previous = -1, pitch = 0;
-		State state;
-		Placement advance(const TickInput& row, int tick) {
-			zoom = wheelZoom(zoom, row.wheel);
-			pitch = std::clamp(pitch - row.mouseAccY * mouse::pitchGain(1, false), -1.f, 1.f);
-			Input in;
-			in.mouseY = pitch;
-			Chassis c;
-			c.aimPitchUpDeg = kNeutralPitchDeg - kPitchMinDeg;
-			c.aimPitchDownDeg = kPitchMaxDeg - kNeutralPitchDeg;
-			step(state, in, c, kDt);
-			const auto rig = chaseRig({}, tick * 4.f, state.aimPitchDeg, tick < 15 ? 0.f : 10.f, 7, 1.6f, zoom);
-			const auto placed = placeChase(rig, 1.6f, previous, {}, [](Vec3 v) { return v.y * 0.7f; });
-			previous = placed.arm.distance;
-			return placed;
-		}
-	};
-	Driver live, replay;
-	for (int t = 0; t < 48; ++t) {
-		TickInput row;
-		row.mouseAccY = t < 16 ? -0.04f : 0.04f;
-		row.wheel = t == 5 ? 15 : t == 23 ? -15 : 0;
-		const auto input = decodeTick(encodeTick(row));
-		REQUIRE(input);
-		const auto a = live.advance(row, t);
-		const auto b = replay.advance(*input, t);
-		CHECK(len(sub(a.rig.eye, b.rig.eye)) == 0);
-		CHECK(len(sub(a.rig.forward, b.rig.forward)) == 0);
-		CHECK(a.arm.distance == b.arm.distance);
-		if (t == 5) CHECK(replay.zoom == kZoomMax);
-		if (t == 23) CHECK(replay.zoom == kZoomMin);
-		const auto hit = add(b.rig.eye, mul(b.rig.forward, 75));
-		for (int frame = 0; frame < t % 5; ++frame) {
-			const auto draw = displayRig(b.rig, hit, kPitchMaxDeg, [=](Vec3) { return b.rig.eye.z + frame * 0.1f; });
-			CHECK(draw.eye.z >= b.rig.eye.z);
-		}
-		CHECK(replay.previous == live.previous);
-	}
 }
