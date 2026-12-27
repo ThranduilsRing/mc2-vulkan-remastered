@@ -847,7 +847,8 @@ void LogisticsVehicle::init( FitIniFile& file )
 	unsigned char pts = 0;
 	for (auto & part : parts)
 	{
-		file.seekBlock( part );
+		if ( NO_ERR != file.seekBlock( part ) )
+			continue;
 		file.readIdUChar( "MaxArmorPoints", pts );
 		baseArmor += pts;
 		file.readIdUChar( "CurInternalStructure", pts );
