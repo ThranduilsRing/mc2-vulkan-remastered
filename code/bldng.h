@@ -320,7 +320,8 @@ class Building : public TerrainObject
 
 		virtual bool isPowerSource(void)
 		{
-			return (static_cast<BuildingTypePtr>(getObjectType()))->powerSource;
+			ObjectTypePtr type = getObjectType();
+			return type && type->getObjectTypeClass() == BUILDING_TYPE && static_cast<BuildingTypePtr>(type)->powerSource;
 		}
 		
 		virtual bool isLit (void)
@@ -334,7 +335,10 @@ class Building : public TerrainObject
 		virtual bool isSpecialBuilding(void)
 		{
 			// The save loader decides with the same rule which buildings are collidable (objmgr_io.cpp, twice): keep them equal.
-			const auto* type = static_cast<BuildingTypePtr>(getObjectType());
+			ObjectTypePtr objType = getObjectType();
+			if (!objType || objType->getObjectTypeClass() != BUILDING_TYPE)
+				return false;
+			const auto* type = static_cast<BuildingTypePtr>(objType);
 			const bool isPerimeterAlarm = (type->perimeterAlarmRange > 0.0f) && (type->perimeterAlarmTimer > 0.0f);
 			return isPerimeterAlarm || (type->lookoutTowerRange > 0.0f) || (type->sensorRange > 0.0f);
 		}
