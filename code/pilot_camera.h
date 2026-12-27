@@ -297,6 +297,41 @@ inline float skyDistance(const Rig& view, Vec3 shooter, float reach) {
 	return std::max(0.f, along + std::sqrt(std::max(0.f, reach * reach - dot(side, side))));
 }
 
+// MapData interpolates triangles on an XY grid, split along either diagonal.
+// Between consecutive edge crossings both ray and ground are linear. A fixed
+// stride alone can jump right over a crest, even on a very broad hill.
+template<class Height>
+float surfaceHit(Vec3 eye, Vec3 dir, float reach, float grid, float water, Height ground) {
+	const auto buried = [&](float d) {
+		const Vec3 p = add(eye, mul(dir, d));
+		return p.z <= water || p.z <= ground(p);
+	};
+	if (buried(0)) return 0;
+	struct Edge { float next, stride; };
+	const auto edge = [&](float x, float v) -> Edge {
+		if (std::abs(v) < 1.e-8f) return {reach, reach};
+		const float boundary = v > 0 ? std::floor(x / grid) + 1 : std::ceil(x / grid) - 1;
+		return {(boundary * grid - x) / v, grid / std::abs(v)};
+	};
+	Edge edges[] = {edge(eye.x, dir.x), edge(eye.y, dir.y),
+		edge(eye.x + eye.y, dir.x + dir.y), edge(eye.x - eye.y, dir.x - dir.y)};
+	float lo = 0;
+	while (lo < reach) {
+		float hi = std::min(reach, lo + 3.f);   // retain sampling for legacy curved surfaces
+		for (auto e : edges) hi = std::min(hi, e.next);
+		if (buried(hi)) {
+			for (int i = 0; i < 12; ++i) {
+				const float mid = (lo + hi) * 0.5f;
+				(buried(mid) ? hi : lo) = mid;
+			}
+			return hi;
+		}
+		for (auto& e : edges) if (e.next <= hi) e.next += e.stride;
+		lo = hi;
+	}
+	return -1;
+}
+
 // Only draw-time occlusion. Keep a hostile target in front of the pilot visible even
 // when it fills the sight. A friendly crossing the sight can be just beyond the slot.
 inline bool obscuresPilot(Vec3 eye, Vec3 slot, Vec3 forward, const Blocker& body, bool friendly) {
