@@ -10,6 +10,7 @@
 //===========================================================================//
 
 #include "weaponbolt_internal.h"
+#include "Gates/gate.h"
 #include "soft_splash.h"
 #include "salvo_roll.h"
 #include "mech.h"
@@ -509,6 +510,13 @@ void WeaponBolt::submitDamage(GameObjectPtr target)
     } else {
         traceCombat("damage", "direct", target, &weaponShot);
         target->handleWeaponHit(&weaponShot);
+        // A launch records intended damage. Report the recipient's state
+        // after the impact as well, including beams that end on a later tick.
+        if (targetHotSpot == mc2::pilot::kSightPoint && mc2::gate::get<"MC2_DEV">()) {
+            const auto at = *targetPosition / worldUnitsPerMeter;
+            mc2::fmt::print_out("[PILOT v1] event=impact turn={} part={} master={} at_m={:.3f},{:.3f},{:.3f} dmg={:.2f} disabled={} destroyed={}\n",
+                turn, target->getPartId(), weaponShot.masterId, at.x, at.y, at.z, weaponShot.damage, target->isDisabled(), target->isDestroyed());
+        }
     }
 }
 
