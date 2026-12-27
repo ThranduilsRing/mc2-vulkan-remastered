@@ -4,6 +4,18 @@
 
 using namespace mc2::extra;
 
+TEST_CASE( "campaign parts: infinite money waives the price but not stock or validity" )
+{
+	Offer o{ 12, 1, 75 };
+	CHECK( o.charge( 75, false ) == 75 );
+	CHECK_FALSE( o.charge( 74, false ) );
+	CHECK( o.charge( 0, true ) == 0 );
+	o.count = 0;
+	CHECK_FALSE( o.charge( 75, true ) );
+	o = { 12, 1, -1 };
+	CHECK_FALSE( o.charge( 0, true ) );
+}
+
 TEST_CASE( "campaign extra: a condition bar buys only missing points in one system" )
 {
 	Damage d;

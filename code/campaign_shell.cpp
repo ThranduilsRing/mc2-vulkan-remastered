@@ -990,7 +990,7 @@ private:
 				}
 				r.value = { { "part", name }, { "count", std::to_string( o.count ) }, { "cost", std::to_string( o.price ) },
 					{ "owned", std::to_string( owned ) },
-					{ "weight", std::format( "{}", part->get().getWeight() ) }, { "affordable", ld->getCBills() >= o.price ? "1" : "" } };
+					{ "weight", std::format( "{}", part->get().getWeight() ) }, { "affordable", o.charge( ld->getCBills() ) ? "1" : "" } };
 			}
 		}
 		else if ( source == "parts" )
@@ -1334,8 +1334,9 @@ private:
 		}
 		else if ( verb == "buypart" && selected_.offer >= 0 )
 		{
+			const auto before = ld->getCBills();
 			note_ = ld->buyPart( selected_.offer );
-			if ( mc1 && note_.empty() ) note_ = "Bought 1 for " + selected_.value["cost"] + " RP.";
+			if ( mc1 && note_.empty() ) note_ = "Bought 1 for " + std::to_string( before - ld->getCBills() ) + " RP.";
 			selected_ = {};
 		}
 		else if ( verb == "buy" && selected_.variant && !selected_.mech )

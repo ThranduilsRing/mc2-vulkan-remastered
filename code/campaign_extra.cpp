@@ -1,6 +1,7 @@
 // The game side of campaign_extra.h: what a mission leaves on a 'Mech and its pilot, what the next one starts with, and the save block.
 #include "campaign_extra_game.h"
 #include "career_archive.h"
+#include "game_rules.h"
 #include "inifile.h"
 #include "logisticsdata_internal.h"
 #include "logisticserrors.h"
@@ -263,6 +264,11 @@ void LogisticsData::giveStartParts()
 	}
 }
 
+std::optional<long> mc2::extra::Offer::charge( long balance ) const
+{
+	return charge( balance, mc2::rules::campaignToggle( "@infinite-money", mc2::gate::get<"MC2_CHEAT_INFINITE_MONEY">() ) );
+}
+
 std::string LogisticsData::buyPart( long id )
 {
 	auto it = extra.offers.find( id );
@@ -270,8 +276,9 @@ std::string LogisticsData::buyPart( long id )
 	auto& o = it->second;
 	auto part = getComponent( o.component );
 	if ( !part ) return "Equipment unavailable.";
-	if ( o.price < 0 || getCBills() < o.price ) return "Insufficient funds.";
-	missionInfo->decrementCBills( o.price );
+	const auto charge = o.charge( getCBills() );
+	if ( !charge ) return "Insufficient funds.";
+	missionInfo->decrementCBills( static_cast<int>( *charge ) );
 	--o.count;
 	++extra.parts[part->get().getName()];
 	return {};
