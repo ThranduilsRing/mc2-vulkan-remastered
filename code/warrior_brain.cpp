@@ -1016,7 +1016,11 @@ long MechWarrior::loadBrainParameters (FitIniFile* brainFile, long warriorId) {
 				if (result != NO_ERR)
 					return(result);
 
-				brain->setStaticInteger(varName, value);
+				result = brain->setStaticInteger(varName, value);
+				if (result != 0) {
+					mc2::fmt::print_out("[BRAIN] ERROR setStaticInteger '{}' failed ({})\n", mc2::fmt::safe(varName), result);
+					return(668);
+				}
 				}
 				break;
 			case 1: {
@@ -1026,7 +1030,11 @@ long MechWarrior::loadBrainParameters (FitIniFile* brainFile, long warriorId) {
 				if (result != NO_ERR)
 					return(result);
 
-				brain->setStaticReal(varName, value);
+				result = brain->setStaticReal(varName, value);
+				if (result != 0) {
+					mc2::fmt::print_out("[BRAIN] ERROR setStaticReal '{}' failed ({})\n", mc2::fmt::safe(varName), result);
+					return(668);
+				}
 				}
 				break;
 			case 2: {
@@ -1045,7 +1053,11 @@ long MechWarrior::loadBrainParameters (FitIniFile* brainFile, long warriorId) {
 				if (result != NO_ERR)
 					return(result);
 
-				brain->setStaticIntegerArray(varName, numValues, values);
+				result = brain->setStaticIntegerArray(varName, numValues, values);
+				if (result != 0) {
+					mc2::fmt::print_out("[BRAIN] ERROR setStaticIntegerArray '{}' failed ({})\n", mc2::fmt::safe(varName), result);
+					return(668);
+				}
 				}
 				break;
 			case 3: {
@@ -1064,7 +1076,11 @@ long MechWarrior::loadBrainParameters (FitIniFile* brainFile, long warriorId) {
 				if (result != NO_ERR)
 					return(result);
 
-				brain->setStaticRealArray(varName, numValues, values);
+				result = brain->setStaticRealArray(varName, numValues, values);
+				if (result != 0) {
+					mc2::fmt::print_out("[BRAIN] ERROR setStaticRealArray '{}' failed ({})\n", mc2::fmt::safe(varName), result);
+					return(668);
+				}
 				}
 				break;
 			default:
