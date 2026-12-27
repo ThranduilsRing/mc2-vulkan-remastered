@@ -875,6 +875,12 @@ void execRequestTarget (void) {
 	float* center = ABLi_popRealPtr();
 	float radius = ABLi_popReal();
 
+	if (!center) {
+		abl_arg_guard_log("execRequestTarget", "center");
+		ABLi_pushInteger(0);
+		return;
+	}
+
 	if (CurWarrior && CurWarrior->getTeam()) {
 		glm::vec3 friendlyPos;
 		friendlyPos.x = center[0];
