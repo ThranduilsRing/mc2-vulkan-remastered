@@ -835,8 +835,8 @@ std::string defaultRouteAddress() {
     std::string out;
     const ENetSocket probe = enet_socket_create(ENET_SOCKET_TYPE_DATAGRAM);
     if (probe == ENET_SOCKET_NULL) return out;
-    ENetAddress far{ENET_HOST_TO_NET_32(0x08080808u), 53}, mine{};
-    if (enet_socket_connect(probe, &far) == 0 && enet_socket_get_address(probe, &mine) == 0 && mine.host != 0)
+    ENetAddress outside{ENET_HOST_TO_NET_32(0x08080808u), 53}, mine{};
+    if (enet_socket_connect(probe, &outside) == 0 && enet_socket_get_address(probe, &mine) == 0 && mine.host != 0)
         out = endpointText(Endpoint{ENET_NET_TO_HOST_32(mine.host), 0});
     enet_socket_destroy(probe);
     return out.substr(0, out.find(':'));
