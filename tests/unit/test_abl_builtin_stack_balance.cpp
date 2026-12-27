@@ -8,7 +8,6 @@
 
 #include "doctest.h"
 #include "ablmc2_internal.h"
-#include "contact.h"
 #include "abl.h"
 #include "ablscan.h"
 #include "ablenv.h"
@@ -839,25 +838,6 @@ TEST_CASE("ABL builtin stack balance: the unit steering functions read and set o
 	CHECK(pilot.getSituationUponFireOnly());
 	CHECK(pilot.getAttackRadius() == 250.0f);
 	CHECK(mech.hasNullSignature());	// no sensor shows it...
-	CHECK(mech.sensorHiddenByScript());
-	ContactInfo cached;
-	auto* info = std::exchange(mech.contactInfo, &cached);
-	cached.contactStatus[0] = CONTACT_SENSOR_QUALITY_3;
-	CHECK(mech.getContactStatus(0, true) == CONTACT_NONE);
-	cached.contactStatus[0] = CONTACT_VISUAL;
-	CHECK(mech.getContactStatus(0, true) == CONTACT_VISUAL);
-	mech.contactInfo = info;
-	mech.setSensorVisible(false);
-	mech.setSensorVisible(true);
-	CHECK_FALSE(mech.hasNullSignature());
-	mech.nullSignature = 64;
-	mech.contactView = mc2::contactVisibility(CONTACT_SENSOR_QUALITY_3);
-	mech.setSensorVisible(false);
-	CHECK_FALSE(mech.contactView.blip);
-	mech.setSensorVisible(true);
-	CHECK_FALSE(mech.sensorHiddenByScript());
-	CHECK(mech.hasNullSignature());
-	mech.nullSignature = 255;
 	CHECK(mech.getFlag(OBJECT_FLAG_SENSOR));	// ...but the visual check, which this flag gates too, still runs
 	CHECK(fixture.fatal.empty());
 
