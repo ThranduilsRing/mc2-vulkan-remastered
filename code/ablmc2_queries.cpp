@@ -3,6 +3,8 @@
 #include "objective_script_bridge.h"
 #include "ablmc2_internal.h"
 #include "abl_script_events.h"
+#include "Gates/preferences_values.h"
+#include <cmath>
 #include <algorithm>
 #include <iterator>
 #include <span>
@@ -880,4 +882,104 @@ void execGetLastTacOrder(void) {
 
 	ABLi_pushInteger(code);
 	abl::copyIntArray(output, {paramList, count}, "getlasttacorder_truncated");
-}	
+}
+
+// Movers record a watch ID, turrets record a terrain part ID. Never infer
+// ownership from the victim's contacts or team.
+static GameObjectPtr mw4Shooter(unsigned id) {
+	if (id < MIN_TERRAIN_PART_ID)
+		return ObjectManager->getByWatchID(id);
+	auto* turret = getObject(id);
+	return turret && turret->getObjectClass() == TURRET ? turret : nullptr;
+}
+
+void execMW4LastAttacker (void) {
+	auto* pilot = getSteerablePilot(ABLi_popInteger());
+	const float seconds = ABLi_popReal();
+	unsigned ids[MAX_ATTACKERS]{};
+	const long n = pilot ? pilot->getAttackers(ids, seconds) : 0;
+	long part = -1;
+	float newest = -1.0f;
+	for (long i = 0; i < n; ++i) {
+		auto* record = pilot->getAttackerInfo(ids[i]);
+		if (!record || record->lastTime < newest) continue;
+		newest = record->lastTime;
+		auto* shooter = mw4Shooter(ids[i]);
+		part = !shooter ? -1 : shooter->isMover() && shooter->getCommanderId() == 0 ? 512 : shooter->getPartId();
+	}
+	ABLi_pushInteger(part);
+}
+
+void execMW4NewStrikes (void) {
+	// The full attacker list is append-only. The saved ABL array belongs to
+	// this spectator, so two simultaneous shooters have independent clocks.
+	const auto seen = ABLi_popRealBuf();
+	unsigned ids[MAX_ATTACKERS]{};
+	const long n = CurWarrior ? CurWarrior->getAttackers(ids, scenarioTime + 1.0f) : 0;
+	int strikes = 0;
+	for (long i = 0; i < n && static_cast<size_t>(i) < seen.size(); ++i) {
+		const auto* record = CurWarrior->getAttackerInfo(ids[i]);
+		if (!record || record->lastTime < scenarioTime - 5.0f) continue;
+		// Store negative time, reserving zero for an unused slot.
+		const float stamp = -record->lastTime - 1.0f;
+		if (stamp >= seen[i]) continue;
+		seen[i] = stamp;
+		auto* shooter = mw4Shooter(ids[i]);
+		if (shooter && shooter->isMover() && shooter->getCommanderId() == 0) ++strikes;
+	}
+	ABLi_pushInteger(strikes);
+}
+
+void execMW4Difficulty (void) {
+	ABLi_pushInteger(std::clamp(mc2::options::runtimePreferences().GameDifficulty, 0L, 3L));
+}
+
+void execMW4Strength (void) {
+	// Approximate MW4's rating in tenths of a ton, so that 1200 and
+	// 2100 are both reachable under their converted contract drop limits.
+	float tons = 0;
+	for (long i = 0; ObjectManager && i < ObjectManager->getNumMovers(); ++i) {
+		auto* unit = ObjectManager->getMover(i);
+		if (unit && unit->getExists() && unit->isMech() && unit->getCommanderId() == 0 &&
+			!unit->isDestroyed() && !unit->isDisabled())
+			tons += unit->getTonnage();
+	}
+	ABLi_pushInteger(std::lround(tons * 10.0f));
+}
+
+void execMW4FindTarget (void) {
+	auto* source = getObject(ABLi_popInteger());
+	float best = ABLi_popReal();
+	const int types = ABLi_popInteger();
+	constexpr int vehicle = 1, mech = 2, air = 4, turret = 32, building = 64, unarmed = 128;
+	long part = -1;
+	if (source && source->getTeam()) {
+		const auto consider = [&](GameObjectPtr target, int kind) {
+			if (!target || !(types & kind) || !target->getExists() || target->isDestroyed() || target->isDisabled()
+				|| !source->getTeam()->isEnemy(target->getTeam())) return;
+			const float distance = source->distanceFrom(target->getPosition());
+			if (distance > best || (distance == best && part >= 0)) return;
+			if (!target->isMover() && (!source->lineOfSight(target) || getObject(target->getPartId()) != target)) return;
+			best = distance;
+			part = target->getPartId();
+		};
+		// Keep the existing enemy contact criteria for movers. Unarmed is a
+		// modifier on movers, while FT_BUILDING alone permits buildings.
+		int contacts[MAX_CONTACTS_PER_TEAM]{};
+		const auto count = source->getContacts(contacts, 97, 2);
+		for (long i = 0; i < count; ++i) {
+			auto* obj = ObjectManager->get(contacts[i]);
+			if (!obj || !obj->isMover() || obj->getCommanderId() == 3) continue;
+			auto* mover = static_cast<MoverPtr>(obj);
+			if (!(types & unarmed) && !mover->numWeapons) continue;
+			consider(mover, mover->isMech() ? mech : mover->getMoveType() == MOVETYPE_AIR ? air : vehicle);
+		}
+		if (types & turret)
+			for (long i = 0; i < ObjectManager->getNumTurrets(); ++i)
+				consider(ObjectManager->getTurret(i), turret);
+		if (types & building)
+			for (long i = 0; i < ObjectManager->getNumBuildings(); ++i)
+				consider(ObjectManager->getBuilding(i), building);
+	}
+	ABLi_pushInteger(part);
+}

@@ -1,5 +1,6 @@
 #pragma once
 #include "Gates/gate_cold.h"
+#include "../code/game_rules.h"
 #include "Gates/render_options_cfg.h"
 #include "Gates/render_options_legacy_env.h"
 #include "../3rdparty/include/nlohmann/json.hpp"
@@ -173,7 +174,7 @@ inline void migrateLegacySettings(nlohmann::json& settings, std::string& cfg) {
 // The retired launcher's launcher_env.json, migrated once: its MC2_* gate keys and dead option names are dropped. What the player
 // actually chose survives: the cheat gates and Faster weapons become their rule toggles (GameRulesMods in options.cfg) and
 // MC2_FPS_CAP becomes FrameRateLimit.
-inline void retireEnvKeys(nlohmann::json& settings, std::string& cfg) {
+inline void retireEnvKeys(nlohmann::json& settings, std::string& cfg, const std::vector<mc2::mods::Addon>& addons = {}) {
     static constexpr std::pair<const char*, const char*> kCheats[] = {{"MC2_CHEAT_INFINITE_MONEY", "@infinite-money"},
         {"MC2_CHEAT_SALVAGE_ALL", "@salvage-all"}, {"MC2_PURCHASE_ALL", "@purchase-all"}, {"MC2_JUMPJETS_ALL", "@jumpjets-all"},
         {"last_faster_weapons", "@faster-weapons"}};
@@ -181,16 +182,25 @@ inline void retireEnvKeys(nlohmann::json& settings, std::string& cfg) {
         const auto it = settings.find(key);
         return it != settings.end() && it->is_string() && !it->get<std::string>().empty() && it->get<std::string>() != "0";
     };
-    std::string missing;
-    for (const auto& [gate, addon] : kCheats)
-        if (on(gate) && cfg.find(addon) == std::string::npos) missing += std::string(",") + addon;
-    if (!missing.empty()) {
-        std::string selected = mc2::options::cfg::get(cfg, "GameRulesMods").value_or("");
-        if (selected.size() >= 2 && selected.front() == '"' && selected.back() == '"')
-            selected = selected.substr(1, selected.size() - 2);
-        cfg = mc2::options::cfg::setRaw(std::move(cfg), "MechCommander2", "GameRulesMods", 's',
-                                        "\"" + selected + (selected.empty() ? missing.substr(1) : missing) + "\"");
+    const auto stored = mc2::options::cfg::get(cfg, "GameRulesMods");
+    std::string selected = stored.value_or("");
+    if (selected.size() >= 2 && selected.front() == '"' && selected.back() == '"')
+        selected = selected.substr(1, selected.size() - 2);
+    if (!stored) {
+        auto deps = mc2::options::cfg::get(cfg, "ModDeps").value_or(savedDependencies(settings));
+        if (deps.size() >= 2 && deps.front() == '"' && deps.back() == '"') deps = deps.substr(1, deps.size() - 2);
+        selected = mc2::mods::rememberedAddons(deps, addons);
+        for (const auto& id : mc2::mods::split(mc2::rules::newCampaignDefaults().mods))
+            if (!contains(selected, id)) mc2::mods::toggle(selected, id);
     }
+    bool changed = false;
+    for (const auto& [gate, addon] : kCheats)
+        if (on(gate) && !contains(selected, addon)) {
+            mc2::mods::toggle(selected, addon);
+            changed = true;
+        }
+    if (changed)
+        cfg = mc2::options::cfg::setRaw(std::move(cfg), "MechCommander2", "GameRulesMods", 's', "\"" + selected + "\"");
     if (const auto it = settings.find("MC2_FPS_CAP"); it != settings.end() && it->is_string()) {
         const std::string cap = it->get<std::string>();
         constexpr const char* caps[] = {"", "60", "120", "144", "165", "240"};

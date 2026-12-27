@@ -5,5 +5,5 @@
 
 namespace mc2::gate::detail {
 template <>
-inline constexpr IndexEntry kOwn<"MC2_TERRAIN_CLIFF_DISPLACE"> = {"MC2_TERRAIN_CLIFF_DISPLACE", Kind::Bool, Rule::Lead0Kill, {}};
+inline constexpr IndexEntry kOwn<"MC2_TERRAIN_CLIFF_DISPLACE"> = {"MC2_TERRAIN_CLIFF_DISPLACE", Kind::Bool, Rule::Lead0, {}};
 }

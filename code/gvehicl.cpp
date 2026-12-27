@@ -8,6 +8,8 @@
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include "mech_load_bounds.h"
 #include "gvehicl_internal.h"
+#include "unit_name_slot.h"
+#include "../GuiRuntime/PlayerFrontEnd.h"
 #include "target_move_row.h"
 #include "mc2fmt.h"
 #include "world/visibility_input.h"
@@ -779,11 +781,15 @@ long GroundVehicle::init (FitIniFile* vehicleFile)
 	if (result != NO_ERR)
 		return(result);
 
+	displayDescID = 0;
 	if (vehicleFile->readIdInt("DescIndex", descID) != NO_ERR)
 		descID = -1;
 	else
 	{
 		cLoadString( descID, name, MAXLEN_MOVER_NAME );
+		if (!name[0] && PlayerFrontEnd::activeModId() == "mw4_campaign" &&
+		    vehicleFile->readIdString("Name", name, MAXLEN_MOVER_NAME - 1) == NO_ERR)
+			displayDescID = mc2::names::displaySlot(descID, name);
 		char buffer[256];
 
 		cLoadString( IDS_MFDVEHICLE_PRINTSTRING, buffer, 256 );

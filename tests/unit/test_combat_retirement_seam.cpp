@@ -249,6 +249,13 @@ TEST_CASE("save load: a refused saved move map marks the save incompatible inste
     std::remove(path.c_str());
 }
 
+TEST_CASE("save list: all rows beyond the old 128 limit can be selected") {
+    aListBox list;
+    for (int i = 0; i < 130; ++i) CHECK(list.AddItem(std::make_unique<aListItem>()) == i);
+    CHECK(list.GetItem(129) != nullptr);
+    list.removeAllItems(true);
+}
+
 // LOAD FROM FILE: the load-by-path entry takes the known-good save and refuses damaged copies before any teardown.
 TEST_CASE("load from file: validateSaveFileForLoad accepts a generated good save, rejects junk, missing, truncated and over-long paths") {
     const auto dir = std::filesystem::temp_directory_path() / "mc2_load_from_file_test";
@@ -262,6 +269,14 @@ TEST_CASE("load from file: validateSaveFileForLoad accepts a generated good save
     const auto good = dir / "good.fit";
     { std::ofstream(good) << "FITini\n\n[Version]\nl VersionNumber = 10004\n\n[General]\nst Name = \"fixture\"\nl Funds = 100\n\nFITend\n"; }
     CHECK(validateSaveFileForLoad(good.string()));
+    const auto roster = dir / "roster.fit";
+    const std::string prefix = "FITini\n[Version]\nl VersionNumber = 10005\n[General]\nl InventoryCount = 2\n[Inventory0]\nst Variant = \"X\"\n";
+    for (const auto* tail : {"FITend\n", "[Inventory1]\nst Variant = \"FITend\"\n", "[Inventory1]\nFITend\njunk"}) {
+        std::ofstream(roster) << prefix << tail;
+        CHECK_FALSE(validateSaveFileForLoad(roster.string()));
+    }
+    std::ofstream(roster) << prefix << "[Inventory1]\nst Variant = \"Y\"\nFITend \n";
+    CHECK(validateSaveFileForLoad(roster.string()));
     const auto unicode = dir / u8"Jos\u00e9-\u4fdd\u5b58.fit";
     std::filesystem::copy_file(good, unicode, std::filesystem::copy_options::overwrite_existing);
     const auto utf8 = unicode.u8string();
@@ -273,7 +288,6 @@ TEST_CASE("load from file: validateSaveFileForLoad accepts a generated good save
         std::filesystem::resize_file(cut, keep);
         CHECK_FALSE(validateSaveFileForLoad(cut.string()));
     }
-    // The menu copies the path into a 1024-byte buffer and otherwise falls back to savePath + stem (another save): refuse early.
     CHECK_FALSE(validateSaveFileForLoad(std::string(1024, 'a')));
     CHECK_FALSE(validateSaveFileForLoad(good.string() + std::string(1024, ' ')));
     std::filesystem::remove_all(dir);
@@ -1229,7 +1243,9 @@ TEST_CASE("CombatRetirementProduction/blast loops bound chunks including restore
                 {10,0,2}, {10,-1,2}, {10,nan,2}, {10,inf,2}, {10,1e-7f,2},
                 {250,0.0001f,50}, {2e8f,5,30000}, {1e9f,5,30000}, {inf,5,0},
                 {20,10,2}, {3,0.1f,31}}) {
-            CAPTURE(damage, chunk, target.objectClass);
+            CAPTURE(damage);
+            CAPTURE(chunk);
+            CAPTURE(target.objectClass);
             blast.setExplDmg(damage); blast.info.explosion.chunkSize = chunk;
             target.hits = 0; target.damage = 0;
             CHECK_NOTHROW(type.handleCollision(&blast, &target));

@@ -68,10 +68,14 @@ struct Rig {
 
 TEST_CASE("internet match: host path to a reached meeting") {
     Rig r;
-    r.nat.report.routerPort = 51000;   // the router's port is better than the STUN one
+    r.nat.report.router = PortBackend::State::Open;
+    r.nat.report.routerPort = 51000;   // a VPN on this PC: the home router's port is not the one at the public address
+    r.nat.report.home = {"192.168.1.5:40000"};
     r.hostToWaiting();
     REQUIRE(r.service.hosts.size() == 1);
-    CHECK(r.service.hosts[0].port == 51000);
+    CHECK(r.service.hosts[0].local == std::vector<std::string>{"192.168.1.5:40000"});
+    CHECK(r.service.hosts[0].udp == "203.0.113.5:40000");
+    CHECK(r.service.hosts[0].port == 40000);
     CHECK(r.service.hosts[0].isPrivate);
     CHECK(r.match.phase() == InternetMatch::Phase::Waiting);
     CHECK(r.match.code() == "K7Q-F2M");
@@ -86,6 +90,18 @@ TEST_CASE("internet match: host path to a reached meeting") {
     CHECK(r.match.phase() == InternetMatch::Phase::Connected);
     CHECK(r.nat.meets.size() == 1);
     CHECK(r.service.closes == 1);
+}
+TEST_CASE("internet match: a home address this PC has itself is never tried") {
+    Rig r;
+    r.nat.report.home = {"192.168.56.1:40000"};
+    r.hostToWaiting();
+    LobbyEvent e;
+    e.kind = LobbyEvent::Kind::Guests;
+    e.guests.push_back({g1, "203.0.113.5:4000", {"192.168.56.1:40000", "192.168.1.9:4000"}});   // the same public address as this PC
+    r.service.events.push_back(e);
+    r.step(2);
+    REQUIRE(r.nat.meets.size() == 1);
+    CHECK(r.nat.meets[0].second == std::vector<std::string>{"192.168.1.9:4000", "203.0.113.5:4000"});
 }
 TEST_CASE("internet match: a reached guest must connect, a transfer can take longer") {
     Rig r;
@@ -104,6 +120,17 @@ TEST_CASE("internet match: a reached guest must connect, a transfer can take lon
     CHECK(r.match.error().find("HOST GAME") != std::string::npos);
     CHECK(r.nat.cancels == 1);
     CHECK(r.service.closes == 1);
+}
+TEST_CASE("internet match: the router's own port is listed when it picks a port per destination, or when no STUN answer came") {
+    for (const bool answered : {true, false}) {
+        Rig r;
+        r.nat.report.router = PortBackend::State::Open;
+        r.nat.report.routerPort = 51000;
+        r.nat.report.symmetric = answered;
+        if (!answered) r.nat.report.publicEndpoint.clear();
+        r.hostToWaiting();
+        CHECK(r.service.hosts.at(0).port == 51000);
+    }
 }
 TEST_CASE("internet match: one STUN answer beats a direct port at the deadline") {
     Rig r;
@@ -129,7 +156,9 @@ TEST_CASE("internet match: a late DNS answer can be probed alone and cancel drop
     nat.startMeeting(7, {peer}, 400);
     packets = nat.step(400);
     REQUIRE(packets.size() == 1);
-    CHECK(nat.onPacket(peer, packets.front().bytes));
+    NatAgent other;
+    other.startMeeting(7, {peer}, 400);
+    CHECK(nat.onPacket(peer, other.step(400).at(0).bytes));
     REQUIRE(nat.meeting()->reached());
     nat.cancel();
     CHECK_FALSE(nat.meeting());
@@ -154,12 +183,15 @@ TEST_CASE("internet match: public port from STUN, or after 3 s none is an error"
 TEST_CASE("internet match: guest by code meets the host's address and local ones first") {
     Rig r;
     r.nat.report.publicEndpoint = "203.0.113.9:40000";
+    r.nat.report.home = {"192.168.1.5:40000"};
     auto s = setup(); s.code = "K7QF2M";
     r.match.startGuest(s, r.now);
     r.step(3);
     REQUIRE(r.service.joins.size() == 1);
     CHECK(r.service.joins[0].code == "K7QF2M");
     CHECK(r.service.joins[0].port == 40000);
+    CHECK(r.service.joins[0].local == std::vector<std::string>{"192.168.1.5:40000"});
+    CHECK(r.service.joins[0].udp == "203.0.113.9:40000");
     r.service.events.push_back(joined(g1));
     r.step();
     REQUIRE(r.nat.meets.size() == 1);
@@ -209,6 +241,7 @@ TEST_CASE("internet match: a host loses the service while waiting, then the serv
     r.service.events.push_back(hosted("ABCDEF"));
     r.step();
     CHECK(r.match.code() == "ABC-DEF");
+    CHECK(r.match.notice().find("started your game again") != std::string::npos);
 }
 TEST_CASE("internet match: a failed replacement loses the old code and explains the error") {
     Rig r;
@@ -394,4 +427,50 @@ TEST_CASE("internet match: list refresh, game state, player name") {
     std::uint64_t n = 0;
     CHECK(meetingNumber("00000000000000FF", n)); CHECK(n == 255);
     CHECK_FALSE(meetingNumber("xyz", n));
+}
+TEST_CASE("internet match: a waiting host lists the game anew only when neither the router nor a fresh answer shows its port") {
+    Rig r;
+    r.nat.report.routerPort = 51000;
+    r.nat.report.router = PortBackend::State::Open;
+    r.hostToWaiting();
+    r.now += InternetMatch::portRefreshMs;
+    r.step();
+    CHECK(r.service.hosts.size() == 1);   // same port: nothing changes
+    r.nat.report.routerPort = 51777;
+    r.nat.report.publicEndpoint = "203.0.113.5:51777";
+    r.now += InternetMatch::portRefreshMs;
+    r.step();
+    REQUIRE(r.service.hosts.size() == 2);
+    CHECK(r.service.hosts[1].port == 51777);
+    CHECK(r.service.closes == 1);
+    CHECK(r.match.code().empty());
+    r.service.events.push_back(hosted("ABCDEF"));
+    r.step();
+    CHECK(r.match.code() == "ABC-DEF");
+    CHECK(r.match.notice().find("port changed") != std::string::npos);
+    CHECK(r.match.phase() == InternetMatch::Phase::Waiting);
+}
+TEST_CASE("internet match: a slow router that opens a port later does not replace a code that still works") {
+    Rig r;
+    r.nat.report.router = PortBackend::State::Pending;
+    r.match.startHost(setup(), r.now);
+    r.step(2);
+    r.now += InternetMatch::publicPortWaitMs;
+    r.step();
+    REQUIRE(r.service.hosts.size() == 1);
+    CHECK(r.service.hosts[0].port == 40000);
+    r.service.events.push_back(hosted("K7QF2M"));
+    r.step();
+    r.nat.report.router = PortBackend::State::Open;
+    r.nat.report.routerPort = 51000;
+    r.now += InternetMatch::portRefreshMs;
+    r.step();
+    CHECK(r.service.hosts.size() == 1);
+    CHECK(r.service.closes == 0);
+    CHECK(r.match.code() == "K7Q-F2M");
+    r.nat.report.publicEndpoint.clear();   // a question nobody answered says nothing about the listed port
+    r.now += InternetMatch::portRefreshMs;
+    r.step();
+    CHECK(r.service.hosts.size() == 1);
+    CHECK(r.match.code() == "K7Q-F2M");
 }

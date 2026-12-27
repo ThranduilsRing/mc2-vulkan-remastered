@@ -107,6 +107,25 @@ TEST_CASE("net nat a router that keeps one port is found, its public port is kno
     CHECK_FALSE(node.agent.stun()->symmetric());
     CHECK(node.agent.stun()->publicEndpoint() == Endpoint{router.publicIp, 40000});
 }
+TEST_CASE("net nat a finished STUN question is asked again about every 25 s unless a meeting runs") {
+    NatAgent agent;
+    const auto a = *parseEndpoint("198.51.100.77:3478"), b = *parseEndpoint("198.51.100.78:3478");
+    agent.startStun(a, b, 0, 1);
+    agent.step(0);
+    agent.step(StunProbe::limitMs);   // nobody answered: Failed
+    REQUIRE(agent.stun()->state() == StunProbe::State::Failed);
+    CHECK(agent.step(NatAgent::stunRefreshMs - 1).empty());
+    const auto again = agent.step(NatAgent::stunRefreshMs + 1);
+    CHECK(again.size() == 2);   // a new question to both servers
+    CHECK(agent.stun()->state() == StunProbe::State::Asking);
+    agent.step(NatAgent::stunRefreshMs + 1 + StunProbe::limitMs);
+    agent.startMeeting(7, {a}, NatAgent::stunRefreshMs * 2);
+    agent.step(NatAgent::stunRefreshMs * 2 + 5000);
+    CHECK(agent.stun()->state() == StunProbe::State::Failed);   // a meeting is probing: left alone
+    agent.step(NatAgent::stunRefreshMs * 2 + Meeting::limitMs);
+    agent.step(NatAgent::stunRefreshMs * 4);                      // the meeting failed long ago: the host waits again and asks again
+    CHECK(agent.stun()->state() == StunProbe::State::Asking);
+}
 TEST_CASE("net nat a router that picks a port per destination is reported as symmetric") {
     Router router{ep("203.0.113.1:1").ip, true};
     Node node{ep("192.168.1.10:23460"), &router, {}, {}};
@@ -174,8 +193,12 @@ TEST_CASE("net nat the meeting writes to the given addresses only, at most 8, ev
     CHECK(targets.count(partner[8]) == 0);
     CHECK(meeting.state() == Meeting::State::Failed);
     Meeting live(5, {ep("10.0.0.1:1000")}, 0);
-    std::vector<Datagram> out; live.step(0, out);
-    auto packet = out.at(0).bytes;
+    std::vector<Datagram> out, theirs; live.step(0, out);
+    CHECK(live.onPacket(ep("10.0.0.1:1000"), out.at(0).bytes, out));   // its own probe, back from a given address that is this PC
+    CHECK_FALSE(live.reached());
+    CHECK(out.size() == 1);
+    Meeting other(5, {ep("10.0.0.9:1000")}, 0); other.step(0, theirs);
+    auto packet = theirs.at(0).bytes;
     CHECK(live.onPacket(ep("10.0.0.2:1000"), packet, out));   // someone else: kept away from ENet, not believed, not answered
     CHECK(out.size() == 1);
     auto wrong = packet; wrong[12] ^= 1;

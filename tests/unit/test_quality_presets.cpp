@@ -148,11 +148,23 @@ TEST_CASE("player settings/migration from an empty options.cfg creates GameRules
     nlohmann::json settings = {{"last_faster_weapons", "1"}, {"MC2_CHEAT_SALVAGE_ALL", "1"}, {"MC2_FPS_CAP", "165"}};
     std::string cfg = "FITini \r\n\r\n[MechCommander2]\r\n\r\nFITend \r\n";
     PlayerFrontEnd::retireEnvKeys(settings, cfg);
-    CHECK(mc2::options::cfg::get(cfg, "GameRulesMods") == std::string("\"@salvage-all,@faster-weapons\""));
+    CHECK(mc2::options::cfg::get(cfg, "GameRulesMods") == std::string("\"compat-core,@salvage-all,@faster-weapons\""));
     mc2::options::RenderOptions options;
     mc2::options::cfg::loadFromText(options, cfg);
     CHECK(options.frameRateLimit == 4);
     CHECK_FALSE(settings.contains("MC2_CHEAT_SALVAGE_ALL"));
+}
+
+TEST_CASE("player settings/migration retains eligible add-ons and respects explicit selections") {
+    const std::vector<mc2::mods::Addon> addons{{"core_unlocks"}, {"mco-compat"}};
+    nlohmann::json settings = {{"last_faster_weapons", "1"}, {"last_addons", "core_unlocks,mco-compat,texture"}};
+    std::string cfg = "[MechCommander2]\n";
+    PlayerFrontEnd::retireEnvKeys(settings, cfg, addons);
+    CHECK(mc2::options::cfg::get(cfg, "GameRulesMods") == "\"core_unlocks,compat-core,@faster-weapons\"");
+    cfg = "[MechCommander2]\ns GameRulesMods = \"mine\"\n";
+    PlayerFrontEnd::retireEnvKeys(settings, cfg, addons);
+    CHECK(mc2::options::cfg::get(cfg, "GameRulesMods") == "\"mine,@faster-weapons\"");
+    CHECK_FALSE(mc2::options::cfg::readForUpdate(".").has_value());
 }
 
 TEST_CASE("player settings/legacy migration consumes invalid and unknown entries") {

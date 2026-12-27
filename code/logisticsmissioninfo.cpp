@@ -421,8 +421,11 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file, const mc
 		return std::unexpected(-1L);
 	}
 
-	const std::optional<std::string> campaignFileName = objective_text::readPlain( file, "CampaignFile", 63 );
-	if ( !campaignFileName || campaignFileName->empty() )
+	char campaignFileName[objective_text::kMaxTextLength + 1] = {};
+	result = file.readIdString( "CampaignFile", campaignFileName, sizeof(campaignFileName) );
+	if ( result != NO_ERR && result != VARIABLE_NOT_FOUND )
+		return std::unexpected(CAMPAIGN_FILE_UNAVAILABLE);
+	if ( !campaignFileName[0] )
 	{
 		// A skirmish save (or an old one) names no campaign: nothing to restore here, the rest of the logistics data loads as before.
 		MC2_LOG(Io, Warn, "campaign save: the General block names no CampaignFile, the campaign is left as it is");
@@ -432,18 +435,18 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file, const mc
 	}
 
 	FitIniFile campaignFile;
-	if ( NO_ERR != campaignFile.open( campaignFileName->c_str() ) )
+	if ( NO_ERR != campaignFile.open( campaignFileName ) )
 	{
-		MC2_LOG(Io, Error, "campaign save: the campaign file {} of this save cannot be opened, the save is not loaded", *campaignFileName);
+		MC2_LOG(Io, Error, "campaign save: the campaign file {} of this save cannot be opened, the save is not loaded", campaignFileName);
 		return std::unexpected(CAMPAIGN_FILE_UNAVAILABLE);
 	}
 
-	campaignName = *campaignFileName;
+	campaignName = campaignFileName;
 
 	// initialize this with campaign info
 	if ( !init( campaignFile ) )
 	{
-		MC2_LOG(Io, Error, "campaign save: the campaign file {} of this save is broken, the save is not loaded", *campaignFileName);
+		MC2_LOG(Io, Error, "campaign save: the campaign file {} of this save is broken, the save is not loaded", campaignFileName);
 		return std::unexpected(CAMPAIGN_FILE_UNAVAILABLE);
 	}
 	currentMission = 0;
@@ -477,6 +480,20 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file, const mc
 	if ( linearRules.saveExtra && !isHomeCampaign() )
 	{
 		const std::string picked = objective_text::readPlain( file, "MissionFileName", 1023 ).value_or( std::string() );
+		// A final MC1 save is an archive. Refuse continuation during the non-mutating
+		// probe, before clamping the stage could reopen and repay the last mission.
+		if ( linearRules.partStore && currentStage >= groupCount && picked.empty() )
+			return std::unexpected( CAMPAIGN_SAVE_FINISHED );
+		// The six-contract campaign kept its filename. Two prerequisites were
+		// inserted before its last three selections. Its former end is now open.
+		if ( finalVideoName == "mw4_thark03" && groupCount > 8 &&
+			 objective_text::readPlain( file, "ActiveMod" ).value_or( "" ) == "mw4_campaign" )
+		{
+			if ( currentStage == 6 && picked.empty() ) currentStage = 8;
+			else if ( currentStage == 3 && mc2::str::iequals( picked, "mw4_talon01" ) ) currentStage = 4;
+			else if ( currentStage == 4 && mc2::str::iequals( picked, "mw4_hesp02" ) ) currentStage = 5;
+			else if ( currentStage == 5 && mc2::str::iequals( picked, "mw4_exford03" ) ) currentStage = 7;
+		}
 		const bool inGroup = currentStage >= 0 && currentStage < groupCount &&
 			std::ranges::any_of( groups[currentStage].infos, [&]( const auto& info ) { return mc2::str::iequals( info->fileName, picked ); } );
 		if ( !picked.empty() && !inGroup )

@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <format>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -46,15 +47,23 @@ struct Damage
 
 struct MechRow { long entry = 0; std::string variant; Damage damage; };   // entry = the unit's number among the save's inventory blocks
 
+struct Offer { long component = 0, count = 0, price = 0; };
+
 struct State
 {
 	long version = blockVersion;
+	std::set<std::string> mw4Events;
+	std::map<long, std::string> profiles;   // saved inventory entry -> original design
+	std::map<std::string, std::string> refits;   // custom design name -> original design
+	std::map<long, long> slots;   // inventory entry -> force group slot, including zero for reserve
 	std::vector<MechRow> mechs;                       // only damaged ones; built for the save, used up by the load
 	std::map<std::string, long, std::less<>> wounds;  // pilot file -> points, only hurt ones; as mechs
 	std::map<std::string, long, std::less<>> stock;   // variant name -> pieces left in the shop
 	std::map<std::string, std::string, std::less<>> values;   // the campaign's own notes, such as week = 3 (set())
 	std::map<std::string, long, std::less<>> parts;   // part name -> pieces in the company's own store (PartStore campaigns)
 	bool partsGiven = false;                          // the start parts are in the store; without it a load gives them once
+	std::map<long, Offer> offers; // source ID -> mapped component, remaining pieces, RP
+	long offerStages = 0;
 	long stockStages = 0;                            // so many stages of the campaign have added their pieces to the stock
 	long lastBonus = 0;
 	std::string unread;                               // lines of a newer build
@@ -103,6 +112,20 @@ inline std::string write( const State& s )
 	std::string out = std::format( "l Version = {}\r\nl StockStages = {}\r\nl LastBonus = {}\r\n", std::max( s.version, blockVersion ), s.stockStages, s.lastBonus );
 	const auto add = [&out]( const std::string& line ) { if ( line.size() <= maxLine ) out += line; };
 	int n = 0;
+	for ( const auto& name : s.mw4Events )
+		add( std::format( "st Event{} = \"{}\"\r\n", n++, name ) );
+	n = 0;
+	for ( const auto& [entry, id] : s.profiles )
+		add( std::format( "st Profile{} = \"{} {}\"\r\n", entry, entry, id ) );
+	for ( const auto& [name, id] : s.refits )
+	{
+		std::string encoded;
+		for ( const unsigned char c : name ) encoded += detail::escaped( c );
+		add( std::format( "st Refit{} = \"{} {}\"\r\n", n++, id, encoded ) );
+	}
+	n = 0;
+	for ( const auto& [entry, slot] : s.slots )
+		add( std::format( "st Slot{} = \"{} {}\"\r\n", entry, entry, slot ) );
 	for ( const MechRow& m : s.mechs )
 	{
 		std::string line = std::format( "st Mech{} = \"{}", n++, m.entry );
@@ -116,6 +139,9 @@ inline std::string write( const State& s )
 	for ( const auto& [name, count] : s.stock ) add( std::format( "st Shop{} = \"{} {}\"\r\n", n++, count, name ) );
 	n = 0;
 	for ( const auto& [name, count] : s.parts ) if ( count > 0 ) add( std::format( "st Store{} = \"{} {}\"\r\n", n++, count, name ) );
+	if ( s.offerStages ) out += std::format( "l OfferStages = {}\r\n", s.offerStages );
+	for ( const auto& [id, o] : s.offers )
+		add( std::format( "st Offer{} = \"{} {} {} {}\"\r\n", id, id, o.component, o.count, o.price ) );
 	if ( s.partsGiven ) out += "l StoreGiven = 1\r\n";
 	n = 0;
 	for ( const auto& [name, value] : s.values )   // a long note takes several lines of the same name
@@ -174,6 +200,32 @@ inline State read( std::string_view body )
 		if ( key == "Version" ) number( blockVersion, 1'000'000, s.version );
 		else if ( key == "LastBonus" ) number( 0, 100'000'000, s.lastBonus );
 		else if ( key == "StockStages" ) number( 0, 9999, s.stockStages );
+		else if ( detail::numbered( key, "Event" ) )
+		{
+			if ( !text || value.empty() || value.size() > 60 || value.find_first_not_of( "abcdefghijklmnopqrstuvwxyz0123456789_" ) != value.npos )
+				++s.bad;
+			else s.mw4Events.emplace( value );
+		}
+		else if ( detail::numbered( key, "Profile" ) )
+		{
+			if ( !text || !detail::take( value, 0, 1'000'000, n ) || value.empty() ) { ++s.bad; continue; }
+			s.profiles[n] = value;
+		}
+		else if ( detail::numbered( key, "Refit" ) )
+		{
+			const auto gap = value.find( ' ' );
+			std::string name;
+			if ( !text || gap == value.npos || !gap || !detail::unescape( value.substr( gap + 1 ), name ) || name.empty() ) { ++s.bad; continue; }
+			s.refits[name] = value.substr( 0, gap );
+		}
+		else if ( detail::numbered( key, "Slot" ) )
+		{
+			long entry = 0, slot = 0;
+			if ( !text || !detail::take( value, 0, 1'000'000, entry ) ) { ++s.bad; continue; }
+			const int bad = s.bad;
+			number( 0, 12, slot );
+			if ( bad == s.bad ) s.slots[entry] = slot;
+		}
 		else if ( detail::numbered( key, "Mech" ) )
 		{
 			MechRow m;
@@ -186,6 +238,17 @@ inline State read( std::string_view body )
 			if ( !ok || value.empty() ) { ++s.bad; continue; }
 			m.variant = value;
 			s.mechs.push_back( std::move( m ) );
+		}
+		else if ( key == "OfferStages" ) number( 0, 9999, s.offerStages );
+		else if ( detail::numbered( key, "Offer" ) )
+		{
+			long id = 0;
+			Offer o;
+			if ( !text || !detail::take( value, 0, 65535, id ) || !detail::take( value, 0, 65535, o.component )
+				|| !detail::take( value, 0, 9999, o.count ) ) { ++s.bad; continue; }
+			const int bad = s.bad;
+			number( 0, 100'000'000, o.price );
+			if ( bad == s.bad ) s.offers[id] = o;
 		}
 		else if ( key == "StoreGiven" ) { long given = 0; number( 0, 1, given ); s.partsGiven = given != 0; }
 		else if ( detail::numbered( key, "Store" ) )

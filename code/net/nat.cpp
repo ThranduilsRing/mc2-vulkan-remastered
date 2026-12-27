@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <charconv>
+#include <chrono>
 #include <condition_variable>
 #include <mutex>
 #include <random>
@@ -116,7 +117,7 @@ std::string meetingFailureText(bool localSymmetric) {
     return "The other player did not answer within 10 seconds. Are you on the same home network, using a VPN, or is a router port closed?";
 }
 Meeting::Meeting(std::uint64_t number, std::vector<Endpoint> partner, std::uint32_t nowMs, bool localSymmetric)
-    : number_(number), partner_(std::move(partner)), begin_(nowMs), lastSent_(nowMs) {
+    : number_(number), partner_(std::move(partner)), begin_(nowMs), lastSent_(nowMs), mark_(std::random_device{}()) {
     if (partner_.size() > maxAddresses) partner_.resize(maxAddresses);
     if (partner_.empty()) { state_ = State::Failed; reason_ = "There is no address of the other player to try."; }
     failure_ = meetingFailureText(localSymmetric);
@@ -133,6 +134,7 @@ void Meeting::step(std::uint32_t nowMs, std::vector<Datagram>& out) {
     std::vector<std::uint8_t> packet(meetingMagic.begin(), meetingMagic.end());
     packet.push_back(meetingProbe);
     for (int shift = 56; shift >= 0; shift -= 8) packet.push_back(static_cast<std::uint8_t>(number_ >> shift));
+    for (int shift = 24; shift >= 0; shift -= 8) packet.push_back(static_cast<std::uint8_t>(mark_ >> shift));
     for (const auto& to : partner_) out.push_back({to, packet});
 }
 bool Meeting::isPacket(std::span<const std::uint8_t> packet) {
@@ -142,10 +144,13 @@ bool Meeting::isPacket(std::span<const std::uint8_t> packet) {
 bool Meeting::onPacket(Endpoint from, std::span<const std::uint8_t> packet, std::vector<Datagram>& out) {
     if (!isPacket(packet)) return false;
     if (state_ == State::Cancelled || state_ == State::Failed) return true;
-    if (std::find(partner_.begin(), partner_.end(), from) == partner_.end()) return true;
     std::uint64_t number = 0;
     for (int i = 0; i < 8; ++i) number = (number << 8) | packet[5 + i];
     if (number != number_) return true;
+    std::uint32_t mark = 0;
+    for (int i = 0; i < 4; ++i) mark = (mark << 8) | packet[13 + i];
+    if (packet[4] == meetingProbe && mark == mark_) return true;   // our own probe came back
+    if (std::find(partner_.begin(), partner_.end(), from) == partner_.end()) { ++strangers_; return true; }
     if (!reached_) { reached_ = from; if (state_ == State::Probing) state_ = State::Reached; }
     if (packet[4] == meetingProbe) {
         std::vector<std::uint8_t> reply(packet.begin(), packet.end());
@@ -156,12 +161,17 @@ bool Meeting::onPacket(Endpoint from, std::span<const std::uint8_t> packet, std:
 }
 void Meeting::cancel() { if (state_ == State::Probing) state_ = State::Cancelled; }
 
-void NatAgent::startStun(Endpoint first, Endpoint second, std::uint32_t nowMs, std::uint64_t seed) { stun_.emplace(first, second, nowMs, seed); }
+void NatAgent::startStun(Endpoint first, Endpoint second, std::uint32_t nowMs, std::uint64_t seed) { stun_.emplace(first, second, nowMs, seed); stunAskedAt_ = nowMs; }
 void NatAgent::startMeeting(std::uint64_t number, std::vector<Endpoint> partner, std::uint32_t nowMs) {
-    meeting_.emplace(number, std::move(partner), nowMs, stun_ && stun_->symmetric());
+    meeting_.emplace(number, std::move(partner), nowMs, stun_ && (stun_->state() == StunProbe::State::Asking ? symmetric_ : stun_->symmetric()));
 }
 void NatAgent::cancel() { stun_.reset(); meeting_.reset(); pending_.clear(); }
 std::vector<Datagram> NatAgent::step(std::uint32_t nowMs) {
+    const bool meetingOn = meeting_ && (meeting_->state() == Meeting::State::Probing || meeting_->state() == Meeting::State::Reached);
+    if (stun_ && !meetingOn && stun_->state() != StunProbe::State::Asking && nowMs - stunAskedAt_ >= stunRefreshMs) {
+        symmetric_ = stun_->symmetric();
+        startStun(stun_->server(0), stun_->server(1), nowMs, std::random_device{}());
+    }
     if (stun_) stun_->step(nowMs, pending_);
     if (meeting_) meeting_->step(nowMs, pending_);
     return std::exchange(pending_, {});
@@ -203,14 +213,31 @@ struct PlumWorker {
     std::condition_variable wake;
     std::shared_ptr<PlumAttempt> wanted;
     bool stopping = false;
+    std::mutex doneMutex;
+    std::condition_variable doneWake;
+    bool done = false;
     std::thread thread{[this] { run(); }};
 
     ~PlumWorker() {
-        { std::lock_guard lock(mutex); stopping = true; }
-        wake.notify_one();
+        requestStop();
         thread.join();
     }
+    void requestStop() {
+        { std::lock_guard lock(mutex); stopping = true; }
+        wake.notify_one();
+    }
+    // True when the thread has ended within the bound.
+    bool waitDone(std::uint32_t boundMs) {
+        std::unique_lock lock(doneMutex);
+        return doneWake.wait_for(lock, std::chrono::milliseconds(boundMs), [&] { return done; });
+    }
     void run() {
+        runLoop();
+        std::lock_guard lock(doneMutex);   // notified under the lock: the owner may destroy this the moment it sees done
+        done = true;
+        doneWake.notify_all();
+    }
+    void runLoop() {
         std::unique_lock lock(mutex);
         for (;;) {
             wake.wait(lock, [&] { return stopping || wanted; });
@@ -270,6 +297,13 @@ private:
     std::shared_ptr<PlumAttempt> attempt_;
 };
 }
-void shutdownPortMapping() { plumWorker.reset(); }
+void shutdownPortMapping() {
+    auto worker = std::move(plumWorker);
+    plumWorker.reset();
+    if (!worker) return;
+    worker->requestStop();
+    // A router that takes the removal but stalls its reply must not hold the game open: past the bound the worker is left to the process end.
+    if (!worker->waitDone(1000)) new std::shared_ptr<PlumWorker>(std::move(worker));
+}
 std::unique_ptr<PortBackend> makePlumBackend() { return std::make_unique<PlumBackend>(); }
 }

@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include "gvehicl_internal.h"
+#include "unit_name_slot.h"
+#include "../GuiRuntime/PlayerFrontEnd.h"
 #include "radar_filter.h"
 #include "hover_name.h"
 #include "tacticaloverview.h"
@@ -753,7 +755,7 @@ void GroundVehicle::extractRenderView (mc2::render_view::RenderView& view)
 			view.mode = Mode::Full;
 			view.barColor = color;
 			view.barStatus = getTotalEffectiveness();
-			view.nameId = descID;
+			view.nameId = getDescription();
 		}
 		else if ((cStat == CONTACT_SENSOR_QUALITY_1) || (cStat == CONTACT_SENSOR_QUALITY_2))
 		{
@@ -762,12 +764,12 @@ void GroundVehicle::extractRenderView (mc2::render_view::RenderView& view)
 		else if (cStat == CONTACT_SENSOR_QUALITY_3)
 		{
 			view.mode = Mode::SensorText;
-			view.nameId = mc2::hoverNameId(cStat, tonnage, descID, true);
+			view.nameId = mc2::hoverNameId(cStat, tonnage, getDescription(), true);
 		}
 		else if (cStat == CONTACT_SENSOR_QUALITY_4)
 		{
 			view.mode = Mode::SensorText;
-			view.nameId = mc2::hoverNameId(cStat, tonnage, descID, true);
+			view.nameId = mc2::hoverNameId(cStat, tonnage, getDescription(), true);
 		}
 	}
 	else
@@ -789,7 +791,7 @@ void GroundVehicle::extractRenderView (mc2::render_view::RenderView& view)
 		view.mode = Mode::Own;
 		view.barColor = color;
 		view.barStatus = getTotalEffectiveness();
-		view.nameId = descID;
+		view.nameId = getDescription();
 		if ( attackRange == FIRERANGE_CURRENT && !isDisabled() )
 			view.flags |= mc2::render_view::FireIcon;
 	}
@@ -984,7 +986,8 @@ void GroundVehicle::Load (GroundVehicleData *data)
 													 
 	battleRating 			 = data->battleRating;        	
 													 
-	descID 					 = data->descID;              		
+	descID 					 = data->descID;
+	displayDescID = PlayerFrontEnd::activeModId() == "mw4_campaign" ? mc2::names::displaySlot(descID, name) : 0;
 													 
 	timeInCurrent 			 = data->timeInCurrent;       		
 													 

@@ -6,6 +6,7 @@
 #include <stuff/stuff.hpp>
 #include "mathfunc.h"
 #include "Gates/gate.h"
+#include "Gates/match_settings.h"
 #include "Gates/render_options.h"
 #include "mc2fmt.h"
 #include "doctest.h"

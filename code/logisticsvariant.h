@@ -198,7 +198,7 @@ protected:
 		bool				named = false;	// the purchase file names this very variant ([Variants]): on sale although its chassis file hides it
 		bool				authored = false;	// listed by the mission's own purchase file (not added by the unlock table)
 		unsigned long	getID() const { return ID; }
-		float			getMaxWeight() const { return chassis->maxWeight; }
+		float			getMaxWeight() const { return dropTons > 0 ? dropTons : chassis->maxWeight; }
 		long			getChassisName() const { return chassis->chassisNameID; }
 		std::string		getChassisDisplayName() const { return chassis->getDisplayName( this ); }
 		const std::string&	getName() const { return variantName; }
@@ -229,6 +229,16 @@ protected:
 		std::expected<void, int> removeComponent( long xCoord, long yCoord );
 		int				addComponent( LogisticsComponent*, long& xCoord, long& yCoord );
 		inline			bool canDelete( ) const { return !isDesignerMech(); }
+		void inheritProfile( const LogisticsVariant& source ) {
+			profileID = source.profileID;
+			dropTons = source.dropTons;
+			profileCostAdjustment = source.profileCostAdjustment;
+		}
+		const std::string& baseProfile() const { return profileID; }
+		const std::string& saveKey() const { return isDesignerMech() && !profileID.empty() ? profileID : variantName; }
+		bool matchesKey( std::string_view key ) const {
+			return key == variantName || key == saveKey() || (isDesignerMech() && !legacyName.empty() && legacyName == key);
+		}
 		inline			bool isDesignerMech() const { return bDesignerMech; }
 		int				getComponents( long& count, long* array );
 		// MECH-LOCATION-MOUNTS-1: validated mech-lab body location of each component, getComponents() order (-1 = none).
@@ -324,6 +334,9 @@ protected:
 		
 		LogisticsChassis*	chassis;
 		void				releaseChassisRef();	// drop this variant's chassis share
+		std::string profileID, legacyName;
+		int profileCostAdjustment = 0;
+		float dropTons = 0; // optional MC1 profile mass, independent of the donor chassis
 		std::string			variantName;	// in file
 		
 		long				componentCount;

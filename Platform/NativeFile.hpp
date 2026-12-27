@@ -67,7 +67,7 @@ std::filesystem::path StreamPath(const std::filesystem::path& path);
 // Exclusively stage, flush, then replace. Returns the failed operation, or nullptr.
 std::FILE* OpenTraceFile(const std::filesystem::path& path);
 std::string ReadReplaceableFile(const std::filesystem::path& path);
-bool ReplaceNativeFile(const std::filesystem::path& source, const std::filesystem::path& destination);
+bool ReplaceNativeFile(const std::filesystem::path& source, const std::filesystem::path& destination, bool overwrite = true);
 bool ReplaceConfigFile(const std::string& source, const std::string& destination);
 const char* WriteStagedFile(const std::filesystem::path& path, std::span<const unsigned char> bytes);
 

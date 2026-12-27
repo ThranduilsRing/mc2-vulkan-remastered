@@ -1,8 +1,12 @@
 #pragma once
-// Staged save: the file is written beside the target ("<final>.tmp") and moved over it only when complete, so a failed create,
+// Staged save: the file is written beside the target and moved over it only when complete, so a failed create,
 // write or replace never costs the player the save it would have replaced. The steps are passed in so the sequence is testable
 // without game state; call sites pass createWithCase / LogisticsData::save / ReplaceNativeFile / RemovePath.
+#include <cerrno>
+#include <chrono>
+#include <cstdio>
 #include <exception>
+#include "Platform/Process.hpp"
 #include <string>
 #include <string_view>
 #include "utils/mc2log.h"
@@ -15,9 +19,21 @@ namespace mc2 {
 template <class Create, class Write, class Close, class Replace, class Remove>
 bool saveStaged(std::string_view finalPath, Create&& create, Write&& write, Close&& close, Replace&& replace, Remove&& remove)
 {
-    std::string scratch( finalPath ); scratch += ".tmp";
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const std::string prefix = std::string(finalPath.substr(0, finalPath.find_last_of("/\\") + 1)) +
+        "mc2-" + std::to_string(platform::ProcessId()) + "-" + std::to_string(stamp);
+    std::string scratch;
+    for (int i = 0; ; ++i) {
+        scratch = prefix + "-" + std::to_string(i) + ".tmp";
+        if (auto* reserved = std::fopen(scratch.c_str(), "wbx")) {
+            if (std::fclose(reserved) != 0) { remove(scratch); return false; }
+            break;
+        }
+        if (errno != EEXIST || i == 63) return false;
+    }
     if (!create(scratch))
     {
+        remove(scratch);
         MC2_LOG(Io, Error, "save: couldn't open {}; the previous save is untouched", mc2::fmt::safe(scratch.c_str()));
         return false;
     }

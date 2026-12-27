@@ -31,7 +31,7 @@ long ablFileCreateCB (void** file, mc2::czstring fName) {
 
 	auto created = std::make_unique<File>();
 	*file = nullptr;
-	long result = created->create(fName);
+	long result = created->open(fName, CREATE, 50, true);
 	if (result != NO_ERR) {
 		return result;
 	}
@@ -606,6 +606,15 @@ void initABL (void) {
 	ABLi_addFunction("getcurtacordertime",   false, nullptr,  "r",  execGetCurTacOrderTime);
 	ABLi_addFunction("clearmoveorders",      false, nullptr,  nullptr, execClearMoveOrdersOmni);
 	addUnitSteeringFunctions();
+	ABLi_addFunction("mw4face", false, "ii", "b", execMW4Face);
+	ABLi_addFunction("mw4lastattacker", false, "ir", "i", execMW4LastAttacker);
+	ABLi_addFunction("mw4newstrikes", false, "R", "i", execMW4NewStrikes);
+	ABLi_addFunction("mw4event", false, "C", "b", execMW4Event);
+	ABLi_addFunction("mw4showgoal", false, "i", nullptr, execMW4ShowGoal);
+	ABLi_addFunction("mw4hidegoal", false, "i", nullptr, execMW4HideGoal);
+	ABLi_addFunction("mw4difficulty", false, nullptr, "i", execMW4Difficulty);
+	ABLi_addFunction("mw4strength", false, nullptr, "i", execMW4Strength);
+	ABLi_addFunction("mw4findtarget", false, "iri", "i", execMW4FindTarget);
 
 	logAblFunctionTableCapacity();
 }

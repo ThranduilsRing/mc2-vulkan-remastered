@@ -7,6 +7,9 @@
 #include "ablmc2_internal.h"
 #include "abl_script_events.h"
 #include "objective_script_bridge.h"
+#include "../GuiRuntime/PlayerFrontEnd.h"
+#include "logisticsdata.h"
+#include "logisticsmissioninfo.h"
 #include <algorithm>
 #include <iterator>
 #include <span>
@@ -195,6 +198,19 @@ void execTeleportToPoint (void) {
 	}
 }
 
+// MW4 scripts transfer units in play, including disabled salvage. Change
+// the sensor and roster ownership together, once per actual transfer.
+void moveMW4Unit(MoverPtr mover, long teamId, long commander) {
+	if (commander < 0 || commander >= MAX_COMMANDERS) return;
+	if (mover->getTeamId() != teamId || mover->getCommanderId() != commander) {
+		if (auto* group = mover->getGroup()) group->remove(mover);
+		mover->setTeamId(teamId, true);
+		mover->setCommanderId(commander);
+		Team::teams[teamId]->addToRoster(mover);
+		ObjectManager->buildMoverLists();
+	}
+}
+
 void execAddMoverToPlayer (void) {
 
 	//Transfer a mover (or mover-group) to a new team/commander (Omnitech).
@@ -214,9 +230,14 @@ void execAddMoverToPlayer (void) {
 	// MW4: a single wrecked 'mech handed over in a script-held mission is a prize; setMissionCompleted brings it home whole.
 	const auto markPrize = [](MoverPtr m) {
 		if (m->getObjectType()->getObjectTypeClass() == BATTLEMECH_TYPE && (m->isDestroyed() || m->isDisabled()))
+		{
+			if (!m->prizeWreck)
+				m->prizeLossTeam = m->getTeam();
 			m->prizeWreck = true;
+		}
 	};
 	const bool scriptHeld = objective_script_bridge::missionIsScriptHeld();
+	const bool mw4 = scriptHeld && PlayerFrontEnd::activeModId() == "mw4_campaign";
 
 	if (isUnitId(partId)) {
 		long numObjects = getMovers(partId, moverList);
@@ -226,6 +247,10 @@ void execAddMoverToPlayer (void) {
 				continue;
 			if (scriptHeld && numObjects == 1)
 				markPrize(m);
+			if (mw4) {
+				moveMW4Unit(m, teamId, cmdrId);
+				continue;
+			}
 			m->setTeam(team);
 			m->setCommanderId(cmdrId);
 			team->addToRoster(m);
@@ -236,6 +261,10 @@ void execAddMoverToPlayer (void) {
 		if (obj && obj->isMover()) {
 			if (scriptHeld)
 				markPrize(static_cast<MoverPtr>(obj));
+			if (mw4) {
+				moveMW4Unit(static_cast<MoverPtr>(obj), teamId, cmdrId);
+				return;
+			}
 			obj->setTeam(team);
 			obj->setCommanderId(cmdrId);
 			team->addToRoster(static_cast<MoverPtr>(obj));
@@ -1144,4 +1173,10 @@ void execSetKeepMoving (void) {
 		(static_cast<MoverPtr>(CurObject))->getPilot()->setKeepMoving(setting);
 	}
 	ABLi_pushBoolean(oldSetting);
+}
+
+void execMW4Event (void) {
+	const char* name = ABLi_popCharPtr();
+	const auto* data = LogisticsData::instance;
+	ABLi_pushBoolean(name && data && data->hasCampaignRules() && data->campaignInfo().linear().saveExtra && data->extra.mw4Events.contains(name));
 }

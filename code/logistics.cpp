@@ -20,8 +20,6 @@
 #include "save_staged.h"
 #include "menu_save.h"
 #include "logisticsdialog.h"
-#include "Platform/FileSystem.hpp"
-#include "Platform/NativeFile.hpp"
 #include <string_view>
 #include "Gates/preferences_values.h"
 #include "career_preview.h"
@@ -389,14 +387,8 @@ void Logistics::closeCampaign (void)
 	{
 		char tmp[256];
 		cLoadString( IDS_FINAL_MISSION, tmp, 255 );
-		FullPathFileName path;
-		path.init( savePath, tmp, ".fit" );
-		FitIniFile file;
-		std::string notice;
-		if ( !mc2::saveAfterMission( std::string( path ), file,
-				[]( FitIniFile& f ) { return LogisticsData::instance->save( f ); },
-				[]( const auto& from, const auto& to ) { return mc2::platform::ReplaceNativeFile( from, to ); },
-				[]( const auto& scratch ) { mc2::platform::RemovePath( scratch.c_str() ); }, notice ) )
+		const auto notice = mc2::saveMissionResult( tmp, true );
+		if ( !notice.empty() )
 			mc2::pendingSaveNotice = notice;	// opened below once the final video is over
 	}
 	active = true;

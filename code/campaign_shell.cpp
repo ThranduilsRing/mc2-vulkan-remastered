@@ -79,6 +79,7 @@ struct Row
 	LogisticsVariant* variant = nullptr;
 	LogisticsMech* mech = nullptr;
 	LogisticsPilot* pilot = nullptr;
+	long offer = -1;
 };
 
 void addPilot( Row& r, LogisticsPilot* p )
@@ -594,11 +595,16 @@ private:
 		long n = 0;
 		if ( !ObjectManager || !Team::home ) return 0;
 		const bool own = which.starts_with( "own" );
-		const auto count = [&]( Mover* m ) { if ( m && ( m->isDisabled() || m->isDestroyed() ) && ( own ? m->getTeam() == Team::home : m->getTeam() && Team::home->isEnemy( m->getTeam() ) ) ) ++n; };
+		const auto lossTeam = []( Mover* m ) { return m->prizeWreck ? m->prizeLossTeam : m->getTeam(); };
+		const auto count = [&]( Mover* m ) {
+			if ( !m || !( m->isDisabled() || m->isDestroyed() ) ) return;
+			auto* team = lossTeam( m );
+			if ( own ? team == Team::home : team && Team::home->isEnemy( team ) ) ++n;
+		};
 		if ( which == "enemypilots" )
 		{
 			for ( int i = 0; i < ObjectManager->numMechs; ++i )
-				if ( BattleMech* m = ObjectManager->getMech( i ); m && m->getTeam() && Team::home->isEnemy( m->getTeam() ) && m->getPilot() && m->getPilot()->getStatus() == WARRIOR_STATUS_DEAD ) ++n;
+				if ( BattleMech* m = ObjectManager->getMech( i ); m && lossTeam( m ) && Team::home->isEnemy( lossTeam( m ) ) && m->getPilot() && m->getPilot()->getStatus() == WARRIOR_STATUS_DEAD ) ++n;
 			return n;
 		}
 		for ( int i = 0; i < ObjectManager->numMechs; ++i ) count( ObjectManager->getMech( i ) );
@@ -710,6 +716,17 @@ private:
 					}
 			}
 		}
+		else if ( source == "partshop" && ld->partsByWeight() )
+		{
+			for ( const auto& [id, o] : ld->extra.offers )
+			{
+				auto part = ld->getComponent( o.component );
+				if ( o.count <= 0 || !part ) continue;
+				auto& r = out.emplace_back();
+				r.offer = id;
+				r.value = { { "part", part->get().getName() }, { "count", std::to_string( o.count ) }, { "cost", std::to_string( o.price ) } };
+			}
+		}
 		else if ( source == "parts" )
 		{
 			int count = 0;
@@ -762,6 +779,8 @@ private:
 		{
 			for ( const char* key : { "enemy", "enemymechs", "enemypilots", "own", "ownmechs" } ) lost_units_[key] = losses( key );
 			if ( Team::home ) add( Team::home->objectives, 0, 0, true, false );
+			if ( PlayerFrontEnd::activeModId() == "mw4_campaign" )
+				reward_ = won_ ? LogisticsData::instance->objectivePayment : 0;
 			std::ranges::stable_sort( objectives_, {}, []( const Row& r ) { return r.value.at( "primary" ).empty(); } );
 			if ( const auto second = std::ranges::find_if( objectives_, []( const Row& r ) { return r.value.at( "primary" ).empty(); } ); second != objectives_.end() && second != objectives_.begin() )
 			{
@@ -792,6 +811,8 @@ private:
 		auto* ld = LogisticsData::instance;
 		const auto lance = ld->getForceGroup();
 		if ( lance.empty() ) return "Deploy at least one unit.";
+		if ( ld->campaignInfo().linear().saveExtra && std::ssize( lance ) > ld->getPlaces() )
+			return "Too many units for this mission. Move some to reserve.";
 		if ( ld->isOverDropLimit() ) return "The drop weight is over the limit.";
 		for ( LogisticsMech* m : lance )
 		{
@@ -876,7 +897,7 @@ private:
 			std::string name = arg == "load" ? selected_.value["file"] : arg == "save" ? vars_["savename"] : std::string();
 			while ( name.ends_with( ' ' ) ) name.pop_back();
 			if ( ( arg == "load" || arg == "save" ) && name.empty() ) { note_ = arg == "load" ? "Pick a saved game." : "Type a name."; return; }
-			if ( arg == "save" && vars_["ask"] != "over" && !savedAs( name ).empty() ) { vars_["ask"] = "over"; return; }
+			if ( arg == "save" && mc2::saveFileName( name ).empty() ) { note_ = "Type a file name without folders."; return; }
 			vars_["ask"].clear();
 			g_menu = { std::string( arg ), std::move( name ) };
 			status = MAINMENU;
@@ -905,6 +926,11 @@ private:
 		else if ( verb == "refit" && selected_.mech && !ld->isVehicleUnit( selected_.mech ) )
 		{
 			if ( ld->setMechToModify( selected_.mech ) ) go( "loadout" );
+		}
+		else if ( verb == "buypart" && selected_.offer >= 0 )
+		{
+			note_ = ld->buyPart( selected_.offer );
+			selected_ = {};
 		}
 		else if ( verb == "buy" && selected_.variant && !selected_.mech )
 		{
@@ -998,6 +1024,7 @@ private:
 
 	bool same( const Row& a ) const
 	{
+		if ( a.offer >= 0 ) return a.offer == selected_.offer;
 		if ( a.mech || selected_.mech ) return a.mech == selected_.mech;
 		if ( a.variant || selected_.variant ) return a.variant == selected_.variant;
 		if ( a.pilot || selected_.pilot ) return a.pilot == selected_.pilot;
@@ -1372,7 +1399,7 @@ private:
 	std::map<std::string, long, std::less<>> lost_units_;
 	std::vector<Marker> markers_;
 	bool won_ = true, lost_ = false;
-	long reward_ = 0;
+	long long reward_ = 0;
 	mc2::TextureRef map_;
 	std::string mapMission_, note_, shownModel_, hover_;
 	std::map<std::string, std::vector<Entry>, std::less<>> tables_;

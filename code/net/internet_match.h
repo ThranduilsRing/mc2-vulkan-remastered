@@ -60,7 +60,7 @@ public:
         bool isPrivate = true;
         std::string id, code;    // guest: one of them
     };
-    static constexpr std::uint32_t listEveryMs = 10000, publicPortWaitMs = 3000;
+    static constexpr std::uint32_t listEveryMs = 10000, publicPortWaitMs = 3000, portRefreshMs = 25000;
     InternetMatch(InternetService& service, InternetNat& nat) : service_(service), nat_(nat) {}
     void startHost(Setup setup, std::uint32_t nowMs);
     void startGuest(Setup setup, std::uint32_t nowMs);
@@ -92,12 +92,15 @@ private:
     void onEvent(const LobbyEvent& event, std::uint32_t nowMs);
     void startMeeting(const std::string& guest, const std::string& address, const std::vector<std::string>& local);
     void clearList();
+    int chosenPort(const Session::NatReport& report) const;
+    LobbyHostRequest hostRequest(int port) const;
     InternetService& service_;
     InternetNat& nat_;
     Phase phase_ = Phase::Idle;
     Setup setup_;
-    bool host_ = false, registered_ = false, closed_ = false, serviceClosed_ = false, natOn_ = false, listed_ = false, listWanted_ = false, listNow_ = false;
-    std::uint32_t began_ = 0, listAt_ = 0, listProto_ = 0, meetingsFailed_ = 0;
+    bool host_ = false, registered_ = false, closed_ = false, serviceClosed_ = false, natOn_ = false, listed_ = false, listWanted_ = false, listNow_ = false, portChanged_ = false;
+    std::uint32_t began_ = 0, listAt_ = 0, listProto_ = 0, meetingsFailed_ = 0, portAskedAt_ = 0;
+    int hostedPort_ = 0;
     std::string code_, status_, error_, notice_, listError_, picked_;
     std::optional<Endpoint> publicEndpoint_;
     std::set<std::string> tried_;

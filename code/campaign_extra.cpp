@@ -92,6 +92,24 @@ bool LogisticsData::inStock( const LogisticsVariant* v ) const
 void LogisticsData::addStock()
 {
 	if ( !missionInfo->linear().stock ) return;
+	// Separate cursor lets a pre-shop save catch up without replenishing units.
+	if ( partsByWeight() )
+		for ( ; extra.offerStages <= missionInfo->stage(); ++extra.offerStages )
+			for ( const auto& name : missionInfo->purchaseFilesOf( extra.offerStages ) )
+			{
+				FitIniFile list;
+				if ( list.open( name.c_str() ) != NO_ERR || list.seekBlock( "LooseParts" ) != NO_ERR ) continue;
+				for ( int i = 0; i < 64; ++i )
+				{
+					long id, component, count, price;
+					if ( list.readIdLong( std::format( "Source{}", i ).c_str(), id ) != NO_ERR ) break;
+					if ( list.readIdLong( std::format( "Component{}", i ).c_str(), component ) != NO_ERR ||
+					     list.readIdLong( std::format( "Count{}", i ).c_str(), count ) != NO_ERR ||
+					     list.readIdLong( std::format( "Price{}", i ).c_str(), price ) != NO_ERR || price < 0 ) continue;
+					auto& o = extra.offers[id];
+					o = { component, std::min( o.count + std::clamp( count, 0L, 999L ), 9999L ), price };   // read() takes 9999 at most
+				}
+			}
 	for ( ; extra.stockStages <= missionInfo->stage(); ++extra.stockStages )
 		for ( const std::string& name : missionInfo->purchaseFilesOf( extra.stockStages ) )
 		{
@@ -115,14 +133,32 @@ bool LogisticsData::saveExtra( FitIniFile& file )
 	extra.mechs.clear();
 	extra.wounds.clear();
 	for ( std::size_t i = 0; i < inventory.size(); ++i )
-		if ( inventory[i]->damage.any() ) extra.mechs.push_back( { static_cast<long>( i ), inventory[i]->getName(), inventory[i]->damage } );
+		if ( inventory[i]->damage.any() ) extra.mechs.push_back( { static_cast<long>( i ), inventory[i]->getVariant()->saveKey(), inventory[i]->damage } );
 	for ( const LogisticsPilot& p : pilots )
 		if ( p.wounds > 0 && !p.isDead() ) extra.wounds[p.getFileName()] = p.wounds;
-	std::string body = mc2::extra::write( extra );
+	// Keep the live shop keyed by the names in purchase FITs. Only the save uses stable IDs.
+	auto saved = extra;
+	saved.slots.clear();
+	saved.profiles.clear();
+	saved.refits.clear();
+	for ( std::size_t i = 0; i < inventory.size(); ++i )
+	{
+		const auto entry = static_cast<long>( i );
+		saved.slots[entry] = inventory[i]->getForceGroup();
+		const auto* v = inventory[i]->getVariant();
+		if ( v->saveKey() != v->getName() ) saved.profiles[entry] = v->saveKey();
+	}
+	for ( const auto& v : variants )
+		if ( !v->isDesignerMech() && !v->baseProfile().empty() )
+			saved.refits[v->getName()] = v->baseProfile();
+		else if ( v->saveKey() != v->getName() )
+			if ( auto node = saved.stock.extract( v->getName() ); node )
+				saved.stock[v->saveKey()] += node.mapped();
+	std::string body = mc2::extra::write( saved );
 	return file.writeBlock( kBlock ) > 0 && file.write( reinterpret_cast<unsigned char*>( body.data() ), static_cast<unsigned long>( body.size() ) ) == static_cast<long>( body.size() );
 }
 
-void LogisticsData::loadExtra( FitIniFile& file, const std::vector<LogisticsMech*>& entries )
+void LogisticsData::readExtra( FitIniFile& file )
 {
 	extra = {};
 	if ( !missionInfo->linear().saveExtra ) return;
@@ -134,12 +170,42 @@ void LogisticsData::loadExtra( FitIniFile& file, const std::vector<LogisticsMech
 		return;
 	}
 	extra = mc2::extra::read( *raw );
+	for ( const auto& v : variants )
+	{
+		if ( v->isDesignerMech() ) continue;
+		const auto base = extra.refits.find( v->getName() );
+		if ( base == extra.refits.end() ) continue;
+		for ( const auto& design : variants )
+			if ( design->isDesignerMech() && design->getChassis() == v->getChassis() && design->baseProfile() == base->second )
+			{
+				v->inheritProfile( *design );
+				break;
+			}
+	}
+	decltype(extra.stock) stock;
+	for ( const auto& [key, count] : extra.stock )
+	{
+		const auto v = std::ranges::find_if( variants, [&](const auto& design) {
+			return design->saveKey() != design->getName() && design->matchesKey( key );
+		} );
+		stock[v == variants.end() ? key : (*v)->getName()] += count;
+	}
+	extra.stock = std::move( stock );
 	giveStartParts();   // a save made before the store has the parts of the start, once
+}
+
+void LogisticsData::applyExtra( const std::vector<LogisticsMech*>& entries )
+{
+	if ( !missionInfo->linear().saveExtra ) return;
+	// No slot in a legacy save: keep the deployment inferred from its pilots.
+	for ( const auto& [i, slot] : extra.slots )
+		if ( i < std::ssize( entries ) && entries[i] && !footHidden( entries[i]->getVariant() ) )
+			entries[i]->setForceGroup( slot );
 	int skipped = extra.bad;
 	for ( const MechRow& row : extra.mechs )
 	{
 		LogisticsMech* m = row.entry < static_cast<long>( entries.size() ) ? entries[row.entry] : nullptr;
-		if ( m && mc2::str::iequals( m->getName(), row.variant ) ) m->damage = row.damage;
+		if ( m && ( m->getVariant()->matchesKey( row.variant ) || mc2::str::iequals( m->getName(), row.variant ) ) ) m->damage = row.damage;
 		else ++skipped;
 	}
 	for ( LogisticsPilot& p : pilots )
@@ -183,9 +249,25 @@ void LogisticsData::giveStartParts()
 	}
 }
 
+std::string LogisticsData::buyPart( long id )
+{
+	auto it = extra.offers.find( id );
+	if ( !partsByWeight() || it == extra.offers.end() || it->second.count <= 0 ) return "Sold out.";
+	auto& o = it->second;
+	auto part = getComponent( o.component );
+	if ( !part ) return "Equipment unavailable.";
+	if ( o.price < 0 || getCBills() < o.price ) return "Insufficient funds.";
+	missionInfo->decrementCBills( o.price );
+	--o.count;
+	++extra.parts[part->get().getName()];
+	return {};
+}
+
 std::string LogisticsData::movePart( LogisticsMech* from, LogisticsMech* to, std::string_view part )
 {
 	if ( !partsByWeight() ) return "This campaign has no part store.";
+	if ( ( from && isVehicleUnit( from ) ) || ( to && isVehicleUnit( to ) ) )
+		return "Vehicle equipment is fixed.";
 	if ( from == to ) return {};
 	LogisticsComponent* c = nullptr;
 	long x = -1, y = -1;

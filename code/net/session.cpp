@@ -676,6 +676,7 @@ struct Session::Impl {
     bool wantConnect = false;   // a meeting guest: connect to the first address that answered
     struct Resolving { std::mutex mutex; int done = 0; std::array<Endpoint, 2> found{}; };
     std::shared_ptr<Resolving> resolving;
+    std::vector<std::string> home;   // NatReport::home, asked once per natStart
     static inline thread_local Impl* serviced = nullptr;
     static int intercept(ENetHost* enet, ENetEvent*) {
         if (!serviced) return 0;
@@ -828,7 +829,24 @@ void Session::Impl::natPump() {
         }
     }
 }
+namespace {
+// The address of the adapter the system would send to the internet from (a connected UDP socket sends nothing), "" when unknown.
+std::string defaultRouteAddress() {
+    std::string out;
+    const ENetSocket probe = enet_socket_create(ENET_SOCKET_TYPE_DATAGRAM);
+    if (probe == ENET_SOCKET_NULL) return out;
+    ENetAddress outside{ENET_HOST_TO_NET_32(0x08080808u), 53}, mine{};
+    if (enet_socket_connect(probe, &outside) == 0 && enet_socket_get_address(probe, &mine) == 0 && mine.host != 0)
+        out = endpointText(Endpoint{ENET_NET_TO_HOST_32(mine.host), 0});
+    enet_socket_destroy(probe);
+    return out.substr(0, out.find(':'));
+}
+}
 void Session::natStart(std::vector<std::string> stunServers, bool routerPort) {
+    auto addresses = lanAddresses();   // a name lookup: before the lock
+    // Only four go to the list service: the adapter of the default route must be among them, and moves only when it would be cut.
+    if (const auto first = defaultRouteAddress(); !first.empty())
+        if (const auto at = std::ranges::find(addresses, first); at != addresses.end() && at - addresses.begin() >= 4) std::rotate(addresses.begin(), at, at + 1);
     std::lock_guard lock(impl_->mutex);
     if (!impl_->host || impl_->resolving || impl_->nat.stun()) return;
     if (stunServers.size() != 2) stunServers = {"stun.cloudflare.com:3478", "stun.l.google.com:19302"};
@@ -853,9 +871,11 @@ void Session::natStart(std::vector<std::string> stunServers, bool routerPort) {
         }).detach();
     }
     impl_->resolving = shared;
-    if (routerPort) {
-        ENetAddress bound{};
-        if (enet_socket_get_address(impl_->host->socket, &bound) == 0 && bound.port) impl_->mapper.start(static_cast<std::uint16_t>(bound.port));
+    ENetAddress bound{};
+    impl_->home.clear();
+    if (enet_socket_get_address(impl_->host->socket, &bound) == 0 && bound.port) {
+        for (const auto& address : addresses) impl_->home.push_back(address + ":" + std::to_string(bound.port));
+        if (routerPort) impl_->mapper.start(static_cast<std::uint16_t>(bound.port));
     }
 }
 Session::NatReport Session::natReport() const {
@@ -863,6 +883,7 @@ Session::NatReport Session::natReport() const {
     NatReport report;
     report.router = impl_->mapper.state();
     report.routerPort = impl_->mapper.externalPort();
+    report.home = impl_->home;
     if (const auto* stun = impl_->nat.stun()) {
         report.stunDone = stun->state() != StunProbe::State::Asking;
         if (const auto endpoint = stun->publicEndpoint()) report.publicEndpoint = endpointText(*endpoint);
@@ -888,6 +909,7 @@ Session::MeetingReport Session::meetingReport() const {
         report.active = true;
         report.state = meeting->state();
         report.reason = meeting->reason();
+        report.strangers = meeting->strangers();
         if (meeting->reached()) report.reached = endpointText(*meeting->reached());
     }
     return report;

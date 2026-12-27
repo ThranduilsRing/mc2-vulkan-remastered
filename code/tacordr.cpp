@@ -64,6 +64,7 @@
 #ifndef TEAM_H
 #include"team.h"
 #endif
+#include "objective_script_bridge.h"
 
 #ifndef MISSION_H
 #include"mission.h"
@@ -1239,6 +1240,8 @@ long TacticalOrder::execute (MechWarriorPtr warrior, long& message) {
 							target->setTeamId(warrior->getTeam()->getId(),false);
 
 							result = TACORDER_SUCCESS;
+							if (objective_script_bridge::missionIsScriptHeld())
+								target->setCaptured(true);
 							warrior->radioMessage(RADIO_CAPTURED_BUILDING, TRUE);
 							break;
 
@@ -1818,6 +1821,8 @@ long TacticalOrder::status (MechWarriorPtr warrior) {
 							target->setCommanderId(warrior->getVehicle()->getCommanderId());
 							target->setTeamId(warrior->getTeam()->getId(),false);
 							result = TACORDER_SUCCESS;
+							if (objective_script_bridge::missionIsScriptHeld())
+								target->setCaptured(true);
 							warrior->radioMessage(RADIO_CAPTURED_BUILDING, TRUE);
 							break;
 

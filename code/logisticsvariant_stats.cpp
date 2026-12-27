@@ -29,7 +29,7 @@ int LogisticsVariant::getCost( ) const
 		cost += components[i].component->getCost();
 	}
 
-	return cost;
+	return profileCostAdjustment ? std::max(0, cost + profileCostAdjustment) : cost;
 }
 
 int LogisticsVariant::getWeight() const

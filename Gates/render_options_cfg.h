@@ -9,7 +9,9 @@
 
 #include "render_options.h"
 
+#include <cerrno>
 #include <cstdio>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -165,16 +167,25 @@ inline int loadFromText(RenderOptions& o, std::string_view text, std::vector<Rej
     return applied;
 }
 
-// The whole file at `path`, or an empty string when it cannot be opened.
-inline std::string readTextFile(const char* path) {
-    std::string text;
-    if (std::FILE* f = std::fopen(path, "rb")) {
-        char chunk[4096];
-        std::size_t got = 0;
-        while ((got = std::fread(chunk, 1, sizeof(chunk), f)) > 0) text.append(chunk, got);
-        std::fclose(f);
+// A missing file can be created. A failed read must never become a replacement config.
+inline std::optional<std::string> readForUpdate(const char* path) {
+    std::FILE* f = std::fopen(path, "rb");
+    if (!f) {
+        std::error_code ec;
+        if (errno == ENOENT && std::filesystem::symlink_status(path, ec).type() == std::filesystem::file_type::not_found)
+            return std::string{};
+        return std::nullopt;
     }
+    std::string text;
+    char chunk[4096];
+    while (const auto got = std::fread(chunk, 1, sizeof(chunk), f)) text.append(chunk, got);
+    const bool failed = std::ferror(f) != 0;
+    if (std::fclose(f) != 0 || failed) return std::nullopt;
     return text;
+}
+
+inline std::string readTextFile(const char* path) {
+    return readForUpdate(path).value_or("");
 }
 
 }  // namespace mc2::options::cfg

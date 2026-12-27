@@ -70,6 +70,39 @@ TEST_CASE( "campaign extra: a damaged or oversized block gives defaults, never a
 	CHECK( dropped.lastBonus == 5 );
 }
 
+TEST_CASE( "campaign extra: events, profiles, refits, slots and offers come back; a 0.2.0 block has none" )
+{
+	State s;
+	s.mw4Events = { "styk01_done", "talon_won" };
+	s.profiles = { { 0, "PM208100" }, { 5, "PM208200" } };
+	s.refits = { { "Raven [A]=x \"b\" 100%", "PM208100" }, { "plain", "PM208200" } };
+	s.slots = { { 0, 0 }, { 3, 0 }, { 5, 12 } };   // zero = reserve
+	s.offers = { { 7, { 11, 9999, 4000 } }, { 9, { 2, 1, 0 } } };
+	s.offerStages = 4;
+	const std::string text = write( s );
+	CHECK( text.find( '[' ) == text.npos );
+	const State back = read( text );
+	CHECK( back.bad == 0 );
+	CHECK( back.mw4Events == s.mw4Events );
+	CHECK( back.profiles == s.profiles );
+	CHECK( back.refits == s.refits );
+	CHECK( back.slots == s.slots );
+	CHECK( back.offerStages == 4 );
+	REQUIRE( back.offers.size() == 2 );
+	CHECK( back.offers.at( 7 ).count == 9999 );
+	CHECK( back.offers.at( 7 ).price == 4000 );
+	CHECK( back.offers.at( 9 ).component == 2 );
+	CHECK( write( back ) == text );
+	const State old = read( "l Version = 1\r\nl StockStages = 2\r\nl LastBonus = 100\r\nst Shop0 = \"3 Raven RVN-3L\"\r\n" );
+	CHECK( old.bad == 0 );
+	CHECK( old.mw4Events.empty() );
+	CHECK( old.profiles.empty() );
+	CHECK( old.refits.empty() );
+	CHECK( old.slots.empty() );
+	CHECK( old.offers.empty() );
+	CHECK( old.offerStages == 0 );
+}
+
 TEST_CASE( "campaign extra: the part store comes back, an old block has none, an unused store adds no line" )
 {
 	State plain;

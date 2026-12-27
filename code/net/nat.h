@@ -46,6 +46,7 @@ public:
     bool onPacket(Endpoint from, std::span<const std::uint8_t> packet);
     State state() const { return state_; }
     void setServer(std::size_t i, Endpoint server) { server_[i] = server; sent_ = false; }
+    Endpoint server(std::size_t i) const { return server_[i]; }
     // The first available answer, also while the other server is pending.
     std::optional<Endpoint> publicEndpoint() const { return mapped_[0] ? mapped_[0] : mapped_[1]; }
     // Done with both answers and two different ports.
@@ -67,7 +68,7 @@ class Meeting {
 public:
     static constexpr std::size_t maxAddresses = 8;
     static constexpr std::uint32_t intervalMs = 100, limitMs = 10000;
-    static constexpr std::size_t packetBytes = 13;
+    static constexpr std::size_t packetBytes = 17;   // magic 4, kind 1, number 8, the asking side's mark 4
     enum class State { Probing, Reached, Failed, Cancelled };
     Meeting(std::uint64_t number, std::vector<Endpoint> partner, std::uint32_t nowMs, bool localSymmetric = false);
     void step(std::uint32_t nowMs, std::vector<Datagram>& out);
@@ -80,11 +81,14 @@ public:
     std::optional<Endpoint> reached() const { return reached_; }
     const std::string& reason() const { return reason_; }
     const std::vector<Endpoint>& partner() const { return partner_; }
+    unsigned strangers() const { return strangers_; }   // packets with the right number from an address that was not given
 private:
     std::uint64_t number_;
     std::vector<Endpoint> partner_;
     std::uint32_t begin_, lastSent_;
+    std::uint32_t mark_;   // a probe that carries it is our own: some given address belongs to this PC
     bool sent_ = false;
+    unsigned strangers_ = 0;
     State state_ = State::Probing;
     std::optional<Endpoint> reached_;
     std::string reason_, failure_;
@@ -98,6 +102,8 @@ public:
     void setStunServer(std::size_t i, Endpoint server) { if (stun_) stun_->setServer(i, server); }
     void startMeeting(std::uint64_t number, std::vector<Endpoint> partner, std::uint32_t nowMs);
     void cancel();
+    // A finished question is asked again this often while no meeting runs: it keeps the router's idle port open and shows a changed one.
+    static constexpr std::uint32_t stunRefreshMs = 25000;
     // Datagrams to send now.
     std::vector<Datagram> step(std::uint32_t nowMs);
     // True: the datagram was ours; give ENet nothing.
@@ -108,6 +114,8 @@ private:
     std::optional<StunProbe> stun_;
     std::optional<Meeting> meeting_;
     std::vector<Datagram> pending_;
+    std::uint32_t stunAskedAt_ = 0;
+    bool symmetric_ = false;   // the last finished question, for a meeting that starts while the next one is asked
 };
 
 // The router's own port for this socket; every call returns at once. Failure is normal.

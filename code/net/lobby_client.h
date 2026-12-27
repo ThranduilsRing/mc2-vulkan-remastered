@@ -29,11 +29,15 @@ struct LobbyHostRequest {
     std::string name, mission, title;     // name max 24 and title max 48 characters; cleaned and cut here
     bool isPrivate = false;
     int port = 0;                         // public UDP port from STUN
+    std::vector<std::string> local;       // "ip:port" on the PC's own networks; only private ones are sent, four at most
+    std::string udp;                      // "ip:port" the STUN server saw: a VPN can send web calls and game packets out by different addresses
 };
 struct LobbyJoinRequest {
     std::uint32_t proto = 0;
     std::string build, id, code;          // id or code; a code may use small letters, blanks and hyphen
     int port = 0;
+    std::vector<std::string> local;       // as in LobbyHostRequest
+    std::string udp;
 };
 
 struct LobbyEvent {
@@ -51,6 +55,10 @@ struct LobbyEvent {
 std::string lobbyCleanText(std::string_view text, std::size_t maxChars);
 // "k7q f2m" / "K7Q-F2M" -> "K7Q-F2M"; empty when it is not a code (6 characters without 0 O 1 I L).
 std::string lobbyNormalizeCode(std::string_view text);
+// The error code of a failed list request from libcurl's code, and whether the host answered over IPv6 after the IPv4 attempt failed before any answer.
+std::string lobbyFailureCode(long curlCode, bool answersOverIpv6);
+// Whether the IPv6 probe is worth making: a direct request (not through a proxy) that failed before any answer or connection.
+bool lobbyProbesIpv6(long curlCode, long httpStatus, long long connectTimeUs, bool viaProxy, bool ipv4Reached);
 
 class LobbyClient {
 public:

@@ -35,6 +35,7 @@ MissionResults.cpp			: Implementation of the MissionResults component.
 #include "mission_shot.h"
 #include "save_staged.h"
 #include "menu_save.h"
+#include "objective_text.h"
 #include "Platform/FileSystem.hpp"
 #include "Platform/NativeFile.hpp"
 #include "Gates/own/MC2_SOAK_SCRIPTED_RESULTS.h"
@@ -190,41 +191,56 @@ void MissionResults::end()
 
 	if ( !pMissionName.empty() && !LogisticsData::instance->isSingleMission() && !LogisticsData::instance->campaignOver() && !MPlayer )
 	{
-		FitIniFile file;
 		char name[256];
 		cLoadString( IDS_AUTOSAVE_NAME, name, 255 );
 		char fullName[256];
 		snprintf( fullName, sizeof(fullName), name, pMissionName.c_str() );
-		// Another campaign or mod than the one in the existing file keeps that file and saves under its own suffix.
-		const auto readOwner = []( const std::string& saved ) {
-			mc2::AutosaveOwner owner;
-			FullPathFileName existing;
-			existing.init( savePath, saved.c_str(), ".fit" );
-			FitIniFile old;
-			char buf[256] = {};
-			owner.present = std::filesystem::exists( static_cast<const char*>( existing ) );
-			if ( owner.present && old.open( existing ) == NO_ERR && old.seekBlock( "General" ) == NO_ERR )
-			{
-				if ( old.readIdString( "CampaignFile", buf, 255 ) == NO_ERR ) owner.campaign = buf;
-				buf[0] = 0;
-				if ( old.readIdString( "ActiveMod", buf, 255 ) == NO_ERR ) owner.mod = buf;
-			}
-			return owner;
-		};
-		// a loss never replaces the save of the win: getLastMission still names the won mission (autosaveName adds _retry)
-		const std::string finalName = mc2::autosaveName( fullName, won,
-			LogisticsData::instance->getCampaignName(), PlayerFrontEnd::saveModField( PlayerFrontEnd::activeModId() ), readOwner );
-		FullPathFileName path;
-		path.init( savePath, finalName.c_str(), ".fit" );
-		mc2::platform::CreateSaveDirectory( savePath );
-		std::string notice;
-		mc2::saveAfterMission( std::string( path ), file,
-			[]( FitIniFile& f ) { return LogisticsData::instance->save( f ); },
-			[]( const auto& from, const auto& to ) { return mc2::platform::ReplaceNativeFile( from, to ); },
-			[]( const auto& scratch ) { mc2::platform::RemovePath( scratch.c_str() ); }, notice );
-		if ( !notice.empty() )
-			mc2::pendingSaveNotice = notice;	// shown by Logistics::update on the first screen after the results
+		const auto notice = mc2::saveMissionResult( fullName, won );
+		if ( !notice.empty() ) mc2::pendingSaveNotice = notice;
 	}
+}
+
+std::string mc2::saveMissionResult( std::string base, bool won )
+{
+	platform::CreateSaveDirectory( savePath );
+	const auto pathOf = []( const std::string& saved ) { return std::string( savePath ) + saved + ".fit"; };
+	const auto readOwner = [&]( const std::string& saved ) {
+		AutosaveOwner owner;
+		const auto path = pathOf( saved );
+		const auto exists = saveExists( path );
+		if ( !exists ) { owner.error = true; return owner; }
+		owner.present = *exists;
+		FitIniFile old;
+		long mark = 0;
+		if ( owner.present && old.open( path.c_str(), READ, 50, true ) == NO_ERR && old.seekBlock( "General" ) == NO_ERR &&
+			old.readIdLong( "AfterMissionSave", mark ) == NO_ERR && mark == 1 )
+		{
+			owner.marked = true;
+			owner.campaign = objective_text::readPlain( old, "CampaignFile" ).value_or( "" );
+			owner.mod = objective_text::readPlain( old, "ActiveMod" ).value_or( "" );
+		}
+		return owner;
+	};
+	CharLower( base.data() );
+	const auto choose = [&] {
+		return autosaveName( base, won, LogisticsData::instance->getCampaignName(),
+			PlayerFrontEnd::saveModField( PlayerFrontEnd::activeModId() ), readOwner );
+	};
+	const auto target = choose();
+	if ( target.name.empty() ) return kSaveFailedText;
+	FitIniFile file;
+	std::string notice;
+	saveAfterMission( pathOf( target.name ), file,
+		[]( FitIniFile& f ) { return LogisticsData::instance->save( f, true ); },
+		[&]( const auto& from, const auto& to ) {
+			if ( target.overwrite ) {
+				const auto now = choose();
+				if ( !now.overwrite || now.name != target.name ) return false;
+			}
+			return platform::ReplaceNativeFile( from, std::filesystem::u8path( to ), target.overwrite );
+		},
+		[]( const auto& scratch ) { platform::RemovePath( scratch.c_str() ); }, notice );
+	return notice;
 }
 
 void MissionResults::update()

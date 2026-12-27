@@ -144,7 +144,7 @@ public:
 	const char* mechLabSaveRefusal() const;
 
 
-	long				save( FitIniFile& file );
+	long				save( FitIniFile& file, bool afterMission = false );
 	std::expected<void, long> load( FitIniFile& file );
 	static std::expected<void, long> validateCampaignSave(FitIniFile& file);
 	static std::expected<void, long> preflightModCampaignSave(FitIniFile& file);
@@ -180,6 +180,7 @@ public:
 	mc2::economy::ScriptMoney scriptMoney;      // a script-held SaveExtra mission's addmoney: paid once on a win, 0 at a mission start and after a loss; saved only by an in-mission save
 	bool				addScriptMoney( long amount );   // false: this mission's addmoney is not held back (the caller adds RP as before)
 	long				pendingSalaries = 0, pendingMaintenance = 0;   // deployed mission's fees, settled in setMissionCompleted
+	long long objectivePayment = 0; // last win, after per-objective scaling, including hidden rewards
 	std::set<std::string> hiredPilots;
 
 	int					comparePilots( LogisticsPilot* p1, LogisticsPilot* p2, long weight );
@@ -193,7 +194,7 @@ public:
 	bool				canRefundDropWeight() const;		// something bought AND the lance fits the limit without the last step
 	long				refundDropWeight();					// -5 T: undo the last step bought, refund what it cost; returns the C-Bills (0 = refused)
 
-	std::expected<void, long> loadMech( FitIniFile& file, int& count );
+	std::expected<void, long> loadMech( FitIniFile& file, int& count, long entry );
 
 	// A saved variant whose loadout changed on load because the chassis layout moved on (code/mechlab_loc_layout.h
 	// migrateLoadout). `refund` is the C-bills credited for the dropped components (cost x owned mechs of the variant).
@@ -255,12 +256,14 @@ public:
 	long				repairCost( const LogisticsMech& mech ) const;
 	bool				repair( LogisticsMech& mech );	// false = too expensive
 	bool				saveExtra( FitIniFile& file );
-	void				loadExtra( FitIniFile& file, const std::vector<LogisticsMech*>& entries );	// entries = the units by their number in the save
+	void				readExtra( FitIniFile& file );
+	void				applyExtra( const std::vector<LogisticsMech*>& entries );	// entries = the units by their number in the save
 	void				addStock();
 	// The company's part store (campaign rule PartStore, campaign_extra.cpp): a 'Mech takes what its weight allows; from/to null = the store.
 	// The refusal as a sentence, empty = moved. Nothing moves on a refusal; the sum of store and 'Mech parts is the same before and after.
 	bool				partsByWeight() const;
 	void				giveStartParts();	// once: a new campaign and an older save get the campaign's StartParts
+	std::string buyPart( long id );
 	std::string			movePart( LogisticsMech* from, LogisticsMech* to, std::string_view part );
 	const LogisticsMissionInfo&	campaignInfo() const { return *missionInfo; }
 	std::expected<void, int> purchaseMech( LogisticsVariant* pVar );

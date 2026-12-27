@@ -167,6 +167,7 @@ public:
         bool symmetric = false;          // the router chose another port for the second server
         PortBackend::State router = PortBackend::State::Idle;
         std::uint16_t routerPort = 0;    // the router's own UDP port for this socket, when it gave one
+        std::vector<std::string> home;   // "ip:port" of this socket on the PC's own networks: a partner behind the same router needs them
         std::string reason;
     };
     // Asks the STUN servers ("host:port" or "ip:port"; none given = the two built in) and, when asked, the router for a port.
@@ -174,6 +175,7 @@ public:
     NatReport natReport() const;
     struct MeetingReport {
         Meeting::State state = Meeting::State::Failed;
+        unsigned strangers = 0;          // Meeting::strangers
         std::string reached, reason;     // reason: the plain sentence, when the state is Failed
         bool active = false;
     };

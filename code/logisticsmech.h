@@ -30,7 +30,7 @@ class LogisticsMech
 		const std::string&	getFileName() const { return pVariant->chassis->fileName; }
 		inline bool		isAvailable() const { return pVariant->availableToUser; }
 		unsigned long	getID() const { return pVariant->ID; }
-		float			getMaxWeight() const { return pVariant->chassis->maxWeight; }
+		float			getMaxWeight() const { return pVariant->getMaxWeight(); }
 		long			getChassisName() const { return pVariant->chassis->chassisNameID; }
 		std::string		getChassisDisplayName() const { return pVariant->getChassisDisplayName(); }
 		const std::string&	getName() const { return pVariant->variantName; }

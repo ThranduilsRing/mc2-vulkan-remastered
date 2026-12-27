@@ -1130,7 +1130,9 @@ endif()
 target_link_libraries(mc2 enet plum-static)
 target_sources(mc2 PRIVATE code/net/session.cpp code/net/nat.cpp code/net/lockstep.cpp code/net/runtime.cpp code/net/lobby_client.cpp code/net/internet_match.cpp)
 if(WIN32)
-    target_link_libraries(mc2 winhttp)   # the list service client: WinHTTP on Windows, libcurl elsewhere
+    # The list service client is libcurl everywhere (CURLOPT_IPRESOLVE_V4); on Windows a static build of 3rdparty/curl with Schannel.
+    include(${CMAKE_SOURCE_DIR}/3rdparty/curl/mc2_curl.cmake)
+    target_link_libraries(mc2 CURL::libcurl)
 else()
     find_package(CURL REQUIRED)
     target_link_libraries(mc2 CURL::libcurl)

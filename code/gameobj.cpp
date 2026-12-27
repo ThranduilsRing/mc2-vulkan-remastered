@@ -37,6 +37,7 @@ static_assert(sizeof(std::unique_ptr<Appearance>) == sizeof(Appearance*), "appea
 #ifndef TEAM_H
 #include"team.h"
 #endif
+#include "objective_script_bridge.h"
 
 #ifndef OBJTYPE_H
 #include"objtype.h"
@@ -2132,7 +2133,8 @@ MechClass GameObject::getMechClass(void) {
 static bool canBlockCapture (GameObjectPtr target, MoverPtr unit) {
 
 	return(!unit->isMarine() && (unit->numWeapons > 0) &&
-		(target->distanceFrom(unit->getPosition()) < GameObject::blockCaptureRange) && !unit->isDisabled() && unit->getAwake());
+		(target->distanceFrom(unit->getPosition()) < GameObject::blockCaptureRange) && !unit->isDisabled() &&
+		(unit->getExistsAndAwake() || (unit->getAwake() && !objective_script_bridge::missionIsScriptHeld())));
 }
 
 //---------------------------------------------------------------------------

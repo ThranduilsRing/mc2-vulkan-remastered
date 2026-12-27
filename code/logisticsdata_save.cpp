@@ -209,7 +209,7 @@ static std::expected<std::vector<std::string>, long> savedChassisNames(FitIniFil
 	return mc2::inventory_restore::savedChassisStems(named);
 }
 
-long	LogisticsData::save( FitIniFile& file )
+long	LogisticsData::save( FitIniFile& file, bool afterMission )
 {
 	// A roster the loader refuses (a count past the cap) is never written: the staged writer keeps the previous save.
 	long customVariants = 0;
@@ -240,6 +240,7 @@ long	LogisticsData::save( FitIniFile& file )
 
 	file.writeBlock( "General" );	
 	
+	if ( afterMission ) file.writeIdLong( "AfterMissionSave", 1 );
 	file.writeIdLong( "VariantCount", variantCount );
 	file.writeIdLong( "PilotCount", static_cast<long>(std::ssize(pilots)) );
 	file.writeIdLong( "InventoryCount", static_cast<long>(std::ssize(inventory)) );
@@ -427,6 +428,9 @@ std::expected<void, long> LogisticsData::validateCampaignSave(FitIniFile& file)
 		return std::unexpected(-1L);
 	}
 
+	if ( !mc2::logistics_save::completeSave( file ) )
+		return std::unexpected(INVALID_FILE_NAME);
+
 	// An oversized roster count is refused here, before any caller (direct load, cross-mod preflight) mutates live state.
 	file.seekBlock( "General" );
 	const char* offender = nullptr;
@@ -437,7 +441,17 @@ std::expected<void, long> LogisticsData::validateCampaignSave(FitIniFile& file)
 	}
 
 	LogisticsMissionInfo probe;
-	return probe.load(file);
+	if (auto checked = probe.load(file); !checked)
+		return checked;
+	// A completed company is an archive. Refuse continuation before changing
+	// live state. An appended group leaves savedCampaignFinished() false.
+	if (probe.savedCampaignFinished() && PlayerFrontEnd::activeModId() == "mw4_campaign")
+	{
+		mc2::career::State saved;
+		if (mc2::career::read(file, saved) == mc2::career::Read::bad || !saved.active())
+			return std::unexpected(CAMPAIGN_SAVE_FINISHED);
+	}
+	return {};
 }
 
 std::expected<void, long> LogisticsData::load( FitIniFile& file )
@@ -586,6 +600,7 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 		}
 	}
 
+	readExtra( file );   // resolve saved profiles before matching the inventory
 	// load inventory: a mech that cannot come back as saved is reported, never dropped silently
 	int count = 0;
 	std::vector<LogisticsMech*> byEntry( static_cast<std::size_t>( inventoryCount ) );
@@ -600,10 +615,10 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 		}
 
 		const auto had = inventory.size();
-		(void)loadMech( file, count );   // the outcome is recorded in restoreReport
+		(void)loadMech( file, count, i );   // the outcome is recorded in restoreReport
 		if ( inventory.size() > had ) byEntry[i] = inventory.back().get();
 	}
-	loadExtra( file, byEntry );
+	applyExtra( byEntry );
 	restoreReport.inventoryEntries = inventoryCount;
 	restoreReport.loaded = static_cast<long>( std::ssize( inventory ) );
 	MC2_LOG(Core, Info, "logistics: save inventory restored entries={} loaded={}", inventoryCount, restoreReport.loaded);
@@ -903,7 +918,7 @@ std::expected<void, long> LogisticsData::readSavedVariant(
 	return {};
 }
 
-std::expected<void, long> LogisticsData::loadMech( FitIniFile& file, int& count )
+std::expected<void, long> LogisticsData::loadMech( FitIniFile& file, int& count, long entry )
 {
 	namespace ir = mc2::inventory_restore;
 	ir::Saved saved;
@@ -913,6 +928,17 @@ std::expected<void, long> LogisticsData::loadMech( FitIniFile& file, int& count 
 	bool designerFlag = false;
 	if ( file.readIdBoolean( "Designer", designerFlag ) == NO_ERR )
 		saved.designer = designerFlag;
+	if ( missionInfo->linear().saveExtra && saved.designer.value_or( true ) )
+	{
+		const auto profile = extra.profiles.find( entry );
+		const auto& key = profile == extra.profiles.end() ? saved.variant : profile->second;
+		for ( const auto& v : variants )
+			if ( v->saveKey() != v->getName() && v->matchesKey( key ) && ir::sameChassis( v->getFileName(), saved.chassis ) )
+			{
+				saved.variant = v->getName();
+				break;
+			}
+	}
 	std::vector<ir::Candidate> candidates;
 	candidates.reserve( variants.size() );
 	for ( const auto& v : variants )
@@ -1002,6 +1028,7 @@ void	LogisticsData::setMissionCompleted( )
 		observation->Emit("resolve", 0, std::format("{{\"scope\":\"cbills\",\"stage\":\"mission\",\"old\":{},\"new\":{}}}", beforeMission, getCBills()));
 	}
 
+	objectivePayment = 0;
 	rpJustAdded = 0;
 	if ( extra.lastBonus ) addCBills( static_cast<int>( extra.lastBonus ) );
 	if ( const long found = scriptMoney.take(); found > 0 ) addCBills( static_cast<int>( found ) );
@@ -1013,14 +1040,31 @@ void	LogisticsData::setMissionCompleted( )
 
 	for ( CObjective* pObjective : Team::home->objectives )
 	{
+		if (pObjective->IsHiddenTrigger() && pObjective->Title() == "MW4 event" && missionInfo->linear().saveExtra &&
+			PlayerFrontEnd::activeModId() == "mw4_campaign") {
+			const auto& name = pObjective->Description();
+			if (pObjective->Status(Team::home->objectives) == OS_SUCCESSFUL)
+				extra.mw4Events.insert(name);
+			else
+				extra.mw4Events.erase(name);
+		}
 		if ( pObjective->Status(Team::home->objectives) == OS_SUCCESSFUL )
 		{
 			const int beforeObjective = observation ? getCBills() : 0;
+			// A named MW4 grant has no battlefield mover. Each executed site is a
+			// separate saved trigger, even when two sites award the same variant.
+			if ( pObjective->IsHiddenTrigger() && pObjective->Title() == "MW4 grant" &&
+				 PlayerFrontEnd::activeModId() == "mw4_campaign" && missionInfo->linear().saveExtra )
+			{
+				if ( auto grant = getVariant( pObjective->Description().c_str() ) )
+					addMechToInventory( &grant->get(), 0, static_cast<LogisticsPilot*>(nullptr) );
+			}
 			const int payoutBase = pObjective->ResourcePoints();
 			const long payoutPct = mc2::rules::current().cbillMultiplier;
 			const int payoutCredited = mc2::rules::payoutScaled(payoutBase, payoutPct);
 			if (mc2_diag::tagRequested("GAME_RULES")) MC2_LOG(Core, Info, "[GAME_RULES] payout base={} pct={} credited={}", payoutBase, payoutPct, payoutCredited);
 			addCBills( payoutCredited );
+			objectivePayment += payoutCredited;
 			if (observation) {
 				pObjective->ObserveCBills(beforeObjective, getCBills());
 			}
@@ -1214,6 +1258,8 @@ bool LogisticsData::skipLostMission()
 {
 	if ( !maySkipLostMission() || !missionInfo->skipMission() )
 		return false;
+	if ( PlayerFrontEnd::activeModId() == "mw4_campaign" )
+		extra.set( "taken", "" );  // Go On bypasses the result page exit action. Retry keeps the accepted contract.
 	rpLedger.discard();							// as after any loss
 	scriptMoney.held = 0;
 	rpJustAdded = 0;

@@ -183,6 +183,8 @@ TEST_CASE("NetLobbyClient/list, host with a guest, join by code, close") {
     CHECK(ev.back().guests[0].address == "203.0.113.5:23460");
     LobbyJoinRequest j;
     j.proto = 12; j.build = hex16; j.code = "k7q f2m"; j.port = 23460;
+    j.local = {"203.0.113.7:23460", "100.64.0.9:23460", "192.168.1.9:23460", "10.0.0.7:23460"};   // a public and a tunnel address stay here
+    j.udp = "203.0.113.7:23460";
     c.join(j);
     ev = waitEvents(c);
     while (!ev.empty() && ev[0].kind != LobbyEvent::Kind::Joined) ev = waitEvents(c);
@@ -196,10 +198,12 @@ TEST_CASE("NetLobbyClient/list, host with a guest, join by code, close") {
     for (int i = 0; i < 300 && c.busy(); ++i) std::this_thread::sleep_for(10ms);
     std::lock_guard lk(m);
     CHECK(hostBody.find(R"("local":[])") != std::string::npos);
-    CHECK(joinBody.find(R"("local":[])") != std::string::npos);
+    CHECK(joinBody.find(R"("local":["192.168.1.9:23460","10.0.0.7:23460"])") != std::string::npos);
     CHECK(closed.find(R"("token":"tok-1")") != std::string::npos);
     CHECK(lastWait.find(R"("seen":["x1"])") != std::string::npos);   // a guest already given is named, so it is not sent again
     CHECK(joinBody.find("\"code\":\"K7Q-F2M\"") != std::string::npos);
+    CHECK(joinBody.find(R"("udp":"203.0.113.7")") != std::string::npos);
+    CHECK(hostBody.find("udp") == std::string::npos);   // no STUN answer: nothing to say
 }
 
 TEST_CASE("NetLobbyClient/broken, too long, 404, 429 and wrong answers are plain errors") {
@@ -210,6 +214,8 @@ TEST_CASE("NetLobbyClient/broken, too long, 404, 429 and wrong answers are plain
     CHECK(firstOf(std::string(200, '[') + std::string(200, ']')).errorCode == "bad_response");
     CHECK(firstOf(R"({"error":"not_found"})", 404).errorCode == "not_found");
     CHECK(firstOf("{}", 302).errorCode == "bad_response");
+    CHECK(firstOf(R"({"error":"closed"})", 503).errorCode == "closed");   // a closed list is not a broken connection
+    CHECK(firstOf("{}", 503).errorCode == "server");
     TestServer server([](const std::string&, const std::string&, const std::string&) { return Reply{429, "{}"}; });
     LobbyClient c(server.url());
     c.list(12);
@@ -366,4 +372,17 @@ TEST_CASE("NetLobbyClient/cancelling and destroying again and again with a reque
         }
         CHECK(std::chrono::steady_clock::now() - t0 < 1s);
     }   // the destructor aborts a request still in flight
+}
+
+TEST_CASE("NetLobbyClient/a failed IPv4 attempt on a line with only IPv6 keeps the IPv4-only message") {
+    CHECK(lobbyFailureCode(7, true) == "ipv4_only");    // connect failed, the host answers over IPv6
+    CHECK(lobbyFailureCode(6, true) == "ipv4_only");    // no IPv4 address found
+    CHECK(lobbyFailureCode(7, false) == "network");
+    CHECK(lobbyFailureCode(28, false) == "timeout");
+    CHECK(lobbyProbesIpv6(7, 0, 0, false, false));     // no route over IPv4
+    CHECK(lobbyProbesIpv6(28, 0, 0, false, false));    // blackholed IPv4 route: timed out before any connect
+    CHECK_FALSE(lobbyProbesIpv6(28, 0, 1500, false, false));   // connected, then no answer: not an IPv6 matter
+    CHECK_FALSE(lobbyProbesIpv6(7, 0, 0, true, false));        // through a proxy the probe would take another route
+    CHECK_FALSE(lobbyProbesIpv6(35, 0, 0, false, false));      // a TLS failure
+    CHECK_FALSE(lobbyProbesIpv6(7, 0, 0, false, true));   // IPv4 answered before: a hiccup, never "only IPv6"
 }
