@@ -282,6 +282,12 @@ inline bool raisedHull(const auto& nodes, float rootZ, float diameter) {
 	return raised >= 2;
 }
 
+// The map anchor is already on the ground. Lose only the height built
+// into the model, and use mission seconds so pause also freezes the fall.
+inline float wreckDrop(float height, float seconds) {
+	return seconds > 0 ? std::min(height, 4.905f * seconds * seconds) : 0.f;
+}
+
 // Only the animated rise above this chassis's standing pose belongs on
 // the arm. A rise already carried by the map root is in the rig's base.
 struct JumpHeight {

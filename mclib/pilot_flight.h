@@ -3,8 +3,11 @@
 #include <vector>
 
 class Appearance;
+class GameObject;
 
 namespace mc2::pilot {
+float wreckDrop(GameObject* vehicle);  // presentation translation in world units
+
 // Main publishes these with the camera before the bounds pass. The map anchor
 // of an air mover can be far outside the frustum below the aircraft.
 struct FlightBounds {

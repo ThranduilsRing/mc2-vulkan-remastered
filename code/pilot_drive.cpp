@@ -72,6 +72,7 @@ float clamp01(float v) { return v < -1.0f ? -1.0f : v > 1.0f ? 1.0f : v; }
 constexpr float kCockpitEyeHeightMeters = 6.5f; // rough head height; replaced by the "cockpit" node when it resolves
 
 struct Session {
+	std::unordered_map<const GameObject*, float> wreckSince;
 	BattleMech* mech = nullptr;
 	View view = View::Tactical;
 	State state;
@@ -1710,13 +1711,28 @@ bool hidesObstruction(const GameObject* mover) {
 	return std::find(s_obstructions.begin(), s_obstructions.end(), mover) != s_obstructions.end();
 }
 
+// A ground-path helicopter has no altitude for the vehicle death physics
+// to lose. Lower only its drawn hull and bounds. Leave native flyers with
+// their own crash animation and keep an existing fall going on leaving F8.
+float wreckDrop(GameObject* o) {
+	if (!g.mech && g.wreckSince.empty()) return 0;
+	if (!o->isDestroyed() || o->getObjectClass() != GROUNDVEHICLE ||
+		moveLevelForType(static_cast<MoverPtr>(o)->getMoveType()) == 2 || !flyer(o)) return 0;
+	if ((!g.mech || g.view == View::Tactical) && !g.wreckSince.contains(o)) return 0;
+	const float now = mc2::render_view::clock().scenarioTime;
+	const float start = g.wreckSince.try_emplace(o, now).first->second;
+	const float height = (aimCentre(o).z - o->getPosition().z) / worldUnitsPerMeter;
+	return camera::wreckDrop(height, now - start) * worldUnitsPerMeter;
+}
+
 static void collectObstructions(camera::Vec3 eye, const camera::Rig& view) {
 	if (!ObjectManager) return;
 	for (long i = 0, count = ObjectManager->getNumMovers(); i < count; ++i) {
 		MoverPtr o = ObjectManager->getMover(i);
 		if (!o || o == g.mech || !o->getExists() || !o->getAppearance()) continue;
 		if (flyer(o) || jumpingMech(o)) {
-			const glm::vec3 centre = aimCentre(o);
+			glm::vec3 centre = aimCentre(o);
+			centre.z -= wreckDrop(o);
 			flightBounds.push_back({o->getAppearance(), centre});
 			const camera::Blocker hull{camera::sub(metres(centre), {0, 0, kMechSphereMeters}), kMechSphereMeters, 2 * kMechSphereMeters};
 			if (camera::obscuresPilot(eye, view.slot, view.forward, hull, !o->isEnemy(g.mech->getTeam())))

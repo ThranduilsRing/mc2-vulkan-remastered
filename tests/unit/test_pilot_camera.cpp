@@ -288,6 +288,9 @@ TEST_CASE("a jumping contact leaves the ground and a prone contact leaves the st
 TEST_CASE("ground-path helicopter carries its hull above the map anchor") {
 	std::vector<Vec3> nodes{{0,0,91}, {0,0,111}, {2,0,112}};
 	CHECK(camera::raisedHull(nodes, 91, 14));
+	CHECK(camera::wreckDrop(20, -1) == 0);
+	CHECK(camera::wreckDrop(20, 1) == doctest::Approx(4.905f));
+	CHECK(camera::wreckDrop(20, 3) == 20);
 	nodes[1].z = 92;
 	CHECK_FALSE(camera::raisedHull(nodes, 91, 14));
 	nodes[1].z = 91;
