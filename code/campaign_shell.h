@@ -21,6 +21,16 @@ class LogisticsVariant;
 
 namespace mc2::shell {
 
+// A restored lance can have a hole where a pack update removed a chassis.
+// Preserve the other saved positions, even when the list is out of slot order.
+inline int firstFreeSlot( const auto& lance, int places )
+{
+	for ( int slot = 1; slot <= places; ++slot )
+		if ( std::ranges::none_of( lance, [slot]( auto* unit ) { return unit->getForceGroup() == slot; } ) )
+			return slot;
+	return 0;
+}
+
 enum class Kind { Bad, Image, Text, Button, List, Bar, Map, Model, Rect, Movie, Thumb };   // Thumb: the moving part of a scroll bar, for the list or text named by Source
 
 struct Item

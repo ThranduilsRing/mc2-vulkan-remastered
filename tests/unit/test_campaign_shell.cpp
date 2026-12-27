@@ -48,6 +48,16 @@ TEST_CASE( "MW4 debrief with only a close icon gets one visible exit with the sa
 	CHECK( page.items.size() == count );
 }
 
+TEST_CASE( "campaign shell: deploy into an empty saved position without hiding another unit" )
+{
+	struct Unit { int slot; int getForceGroup() const { return slot; } } a{ 3 }, b{ 1 };
+	const std::array lance{ &a, &b };
+	CHECK( mc2::shell::firstFreeSlot( lance, 4 ) == 2 );
+	a.slot = 2;
+	CHECK( mc2::shell::firstFreeSlot( lance, 4 ) == 3 );
+	CHECK( mc2::shell::firstFreeSlot( lance, 2 ) == 0 );
+}
+
 TEST_CASE( "campaign shell: a page file is read, a bad one is refused with its reason" )
 {
 	FakeFile f{ { { "Shell", { { "Width", "800" }, { "Height", "600" }, { "Skip", "briefing" } } },

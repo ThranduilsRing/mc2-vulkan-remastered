@@ -1371,8 +1371,8 @@ private:
 				note_ = "Drop on an open place. The lance fills in order.";
 				return;
 			}
-			const int slot = static_cast<int>( ld->getForceGroup().size() ) + 1;
-			if ( slot > kLanceSlots || !ld->canAddMechToForceGroup( m ) ) { note_ = static_cast<int>( ld->getForceGroup().size() ) >= ld->getPlaces() ? "No place is free in this mission." : "The drop weight limit does not allow this unit."; return; }
+			const int slot = firstFreeSlot( ld->getForceGroup(), std::min( kLanceSlots, ld->getPlaces() ) );
+			if ( !slot || !ld->canAddMechToForceGroup( m ) ) { note_ = !slot ? "No place is free in this mission." : "The drop weight limit does not allow this unit."; return; }
 			(void)ld->addMechToForceGroup( m, slot );
 			if ( !m->getPilot() && ld->isVehicleUnit( m ) ) m->setPilot( ld->getVehiclePilot() );
 			else if ( !m->getPilot() )
