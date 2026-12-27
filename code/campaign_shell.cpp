@@ -1763,6 +1763,7 @@ private:
 		}
 		if ( !camera_.hasObject() ) return;
 		camera_.setPreviewOffscreen( true );
+		if ( LogisticsData::instance->campaignInfo().linear().packageLab ) camera_.fitPreviewToPanel();
 		camera_.render();
 		camera_.drawPreviewToPanel( r.x, r.y, r.w, r.h );
 	}

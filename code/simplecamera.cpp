@@ -405,7 +405,8 @@ void SimpleCamera::render(long xOffset, long yOffset)
 				const float offsetY = (bounds[1] + bounds[3] - viewMulY) / 2.f + fudgeY;
 				tglView.SetViewport(viewMulX,viewMulY,offsetX,offsetY);
 				auto view = getViewUniforms();
-				if ( fitToPanel_ )
+				// Keep the initial lens sweep independent of the final viewport correction.
+				if ( fitToPanel_ && !fitting() )
 				{
 					g_previewCaptureBounds = g_previewBoundsOnly = true;
 					g_previewBoundsMinX = g_previewBoundsMinY = 1e9f;
@@ -414,8 +415,16 @@ void SimpleCamera::render(long xOffset, long yOffset)
 					g_previewCaptureBounds = g_previewBoundsOnly = false;
 					if (g_previewBoundsMaxX >= g_previewBoundsMinX && g_previewBoundsMaxY >= g_previewBoundsMinY)
 					{
-						const float scale = briefingPreviewFitScale(g_previewBoundsMaxX - g_previewBoundsMinX,
-							g_previewBoundsMaxY - g_previewBoundsMinY, bounds[2] - bounds[0], bounds[3] - bounds[1]);
+						const float w = g_previewBoundsMaxX - g_previewBoundsMinX, h = g_previewBoundsMaxY - g_previewBoundsMinY;
+						const float pw = bounds[2] - bounds[0], ph = bounds[3] - bounds[1];
+						float scale = briefingPreviewFitScale(w, h, pw, ph);
+						// A walking chassis changes height as it turns, and a page can reuse it in a
+						// different panel. Fit the current pose before either renderer draws it.
+						if ( framed_ && w > 1.f && h > 1.f && pw > 0.f && ph > 0.f )
+						{
+							scale = std::min( fillFrac_ * ph / h, 0.94f * pw / w );
+							floorY_ = ( bounds[1] + bounds[3] + h * scale ) * 0.5f;
+						}
 						const float cx = (g_previewBoundsMinX + g_previewBoundsMaxX) * 0.5f;
 						const float cy = (g_previewBoundsMinY + g_previewBoundsMaxY) * 0.5f;
 						view.SetViewport(viewMulX * scale, viewMulY * scale,
