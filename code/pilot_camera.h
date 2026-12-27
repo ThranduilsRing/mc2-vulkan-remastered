@@ -61,6 +61,13 @@ inline float sizeScale(float radiusM) { return radiusM > 0.0f ? clampf(radiusM /
 
 struct Rig { Vec3 anchor, slot, eye, focus, forward; float pitchDeg = 0.0f; float yawDeg = 0.0f; };
 
+// Both bracket ends need the same depth. At point blank a world-vertical
+// diameter can put one end behind the near plane, even for a ground unit.
+inline Vec3 screenUp(float pitch, float yaw) {
+	const float p = rad(pitch), y = rad(yaw);
+	return {std::sin(y)*std::sin(p), -std::cos(y)*std::sin(p), std::cos(p)};
+}
+
 // The chase rig for a mech at `ground` (metres), camera yaw `yawDeg` (MC2 convention: the view runs along (sin, -cos)), aim pitch
 // `aimPitchDeg` (+ up), `liftM` over the standing pose (a jump) and `shoulderM` (signed: the axis passes this far beside the cockpit).
 // slot: the point over the mech the view axis is aimed beside; the spring arm runs from it to the nominal eye.

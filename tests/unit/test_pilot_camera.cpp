@@ -283,3 +283,14 @@ TEST_CASE("a jumping contact leaves the ground and a prone contact leaves the st
 	CHECK(sightHit(level, c, 7, 7) < 0);
 	CHECK(sightHit(cockpitRig({0,0,7},0,45), c, 7, 7) > 0);
 }
+
+TEST_CASE("pilot brackets stay at the target depth even inside one radius") {
+	using namespace camera;
+	for (float elevation : {-65.f, 0.f, 89.9f}) {
+		const auto view = cockpitRig({}, 127, elevation);
+		const Vec3 up = screenUp(view.pitchDeg, view.yawDeg);
+		CHECK(len(up) == doctest::Approx(1));
+		for (float end : {-6.f, 6.f})
+			CHECK(dot(add(view.forward, mul(up, end)), view.forward) == doctest::Approx(1));
+	}
+}

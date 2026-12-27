@@ -914,7 +914,7 @@ struct FrameSight {
 	const char* fireWarning = nullptr;
 	float directMeters = 0.f;
 	glm::vec3 point{};
-	float pitchDeg = 0, yawDeg = 0, aimMeters = 0;
+	float pitchDeg = 0, yawDeg = 0, pitchNorm = 0, aimMeters = 0;
 	unsigned long targetId = 0;
 	const GameObject* target = nullptr;
 	GameObjectPtr aimTarget() const {
@@ -1722,7 +1722,7 @@ void updateCamera(GameCamera& cam) {
 	const glm::vec3 focus = world(view.focus);
 	const float pitch = view.pitchDeg;
 	s_frame = {g.mech, g.view, g.view == View::Cockpit || g.insideBody, g.aimValid, g.fireWarning, g.directMeters,
-		g.aimPoint, pitch, view.yawDeg, g.aimMeters, g.aimTarget ? g.aimTarget->getWatchID(false) : 0ul, g.aimTarget};
+		g.aimPoint, pitch, view.yawDeg, g.pitchNorm, g.aimMeters, g.aimTarget ? g.aimTarget->getWatchID(false) : 0ul, g.aimTarget};
 	cam.setPositionUnclamped(focus);
 	cam.overrideFocusZ(focus.z);
 	const glm::vec3 rot(pitch, view.yawDeg, camera::kFocusAheadM * wupm);
@@ -1864,7 +1864,7 @@ static void drawMw4Display(ImDrawList* dl, ImVec2 org, float Wv, float Hv, ImVec
 		if (kRear[i] >= 0) f.armorRear[i] = armorFrac(me, kRear[i]);
 	}
 	f.retX = ret.x; f.retY = ret.y;
-	f.torsoDeg = g.state.torsoDeg; f.torsoLimitDeg = g.torsoLimitDeg; f.pitchNorm = g.pitchNorm;
+	f.torsoDeg = g.state.torsoDeg; f.torsoLimitDeg = g.torsoLimitDeg; f.pitchNorm = s_frame.pitchNorm;
 	f.aimValid = s_frame.aimValid; f.aimMeters = s_frame.aimMeters; f.fireWarning = s_frame.fireWarning;
 	f.locked = lockOn; f.lockX0 = lockBox.x; f.lockY0 = lockBox.y; f.lockX1 = lockBox.z; f.lockY1 = lockBox.w;
 	f.missileLock = g.mlock.locked; f.noLock = g.tick - g.noLockTick < 20; f.blocked = g.blocked;
@@ -1937,13 +1937,13 @@ void drawHud(GameTacMap* radarSource) {
 	// to a point when looking straight up at a helicopter.
 	const auto bracketEnds = [&](GameObjectPtr o, ImVec2& foot, ImVec2& head) {
 		const glm::vec3 c = aimCentre(o);
-		const float p = camera::rad(s_frame.pitchDeg), y = camera::rad(s_frame.yawDeg);
-		const glm::vec3 up = flyer(o) ? glm::vec3(std::sin(y)*std::sin(p), -std::cos(y)*std::sin(p), std::cos(p)) : glm::vec3(0,0,1);
-		const glm::vec3 half = up * (0.85f * (fallen(o) ? kProneHalfHeightM : kMechSphereMeters) * worldUnitsPerMeter);
+		const auto up = camera::screenUp(s_frame.pitchDeg, s_frame.yawDeg);
+		const glm::vec3 half = world(camera::mul(up, 0.85f * (fallen(o) ? kProneHalfHeightM : kMechSphereMeters)));
 		if (toScreen(c - half, foot) && toScreen(c + half, head)) return true;
-		// At point blank the aircraft may span more than the entire window.
+		// A close hull can span the window. Only the actual ray contact
+		// can supply a fallback when even the centre is outside the view.
 		ImVec2 mid;
-		if (!flyer(o) || !toScreen(c, mid)) return false;
+		if (!toScreen(c, mid) && (o != s_frame.aimTarget() || !toScreen(s_frame.point, mid))) return false;
 		foot = ImVec2(mid.x, mid.y + 0.25f * Hv);
 		head = ImVec2(mid.x, mid.y - 0.25f * Hv);
 		return true;
