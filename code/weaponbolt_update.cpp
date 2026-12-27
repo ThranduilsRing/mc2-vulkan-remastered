@@ -45,10 +45,29 @@ static float directFireSpeedMult (void)
 	return mc2::rules::g_published ? (mc2::mods::selected(mc2::rules::current().mods, "@faster-weapons") ? 2.0f : 1.0f) : s;
 }
 
+// A targeted pilot shot keeps its traced point even when the engine would
+// normally replace it with a randomly chosen target node.
+glm::vec3 WeaponBolt::impactPoint(GameObjectPtr target) const {
+	if (!target || targetHotSpot == mc2::pilot::kSightPoint) return *targetPosition;
+	if (!target->isMech()) return target->getPositionFromHS(targetHotSpot);
+	return targetHotSpot ? target->appearance->getHitNodeLeft() : target->appearance->getHitNodeRight();
+}
+
+// Use the same surface as the pilot trace, including at a shoreline where
+// the cell's centre can be on the other side of the water line.
+static mc2::pilot::Surface missSurface(glm::vec3 point, bool fixedPoint) {
+	using mc2::pilot::Surface;
+	if (fixedPoint) return mc2::pilot::surfaceAt(point);
+	int row, col;
+	land->worldToCell(point, row, col);
+	return GameMap->getDeepWater(row, col) || GameMap->getShallowWater(row, col) ? Surface::Water : Surface::Land;
+}
+
 long WeaponBolt::update (void)
 {
 	ZoneScopedN("GameLogic.Projectile.Update");
 	const bool missile = isMissileMaster();
+	const bool fixedPoint = targetHotSpot == mc2::pilot::kSightPoint;
 
 	glm::vec3 laserDirection;
 	
@@ -84,15 +103,9 @@ long WeaponBolt::update (void)
 
 		glm::vec3 targetPos;
 		targetPos = glm::vec3(0.0f);
-		if (target)
+		if (target && !fixedPoint)
 		{
-			glm::vec3 aim;
-			if (!target->isMech())
-				aim = target->getPositionFromHS(targetHotSpot);
-			else if (targetHotSpot)
-				aim = target->appearance->getHitNodeLeft();
-			else
-				aim = target->appearance->getHitNodeRight();
+			glm::vec3 aim = impactPoint(target);
 
 			// Lead once at launch; missiles and straight direct fire do not re-track.
 			WeaponBoltTypePtr bt = static_cast<WeaponBoltTypePtr>(getObjectType());
@@ -140,7 +153,7 @@ long WeaponBolt::update (void)
 
 		glm::vec3 laserVelocity;
 		laserVelocity = targetPos - ownerPosition;
-		float distance = laserVelocity.x * laserVelocity.x + laserVelocity.y * laserVelocity.y;
+		float distance = mc2::pilot::remainingSquared(targetHotSpot, laserVelocity.x, laserVelocity.y, laserVelocity.z);
 		distanceToTarget = distance;
 		halfDistanceToTarget = distance / 2.0f;
 		mc2::pilot::noteBolt(ObjectManager->getByWatchID(ownerWID), ownerPosition.x, ownerPosition.y, ownerPosition.z, targetPos.x, targetPos.y, targetPos.z);
@@ -168,21 +181,9 @@ long WeaponBolt::update (void)
 	WeaponBoltTypePtr boltType = static_cast<WeaponBoltTypePtr>(getObjectType());
 	const bool directStraight =
 		missile || (directFireStraightEnabled() && !boltType->arcEffect && !boltType->isBeam);
-	if (target && (!hitTarget || boltType->isBeam) && !directStraight)
-	{
-		if (!target->isMech())
-		{
-			setTargetPosition(target->getPositionFromHS(targetHotSpot));
-		}
-		else
-		{
-			if (targetHotSpot)
-				setTargetPosition(target->appearance->getHitNodeLeft());
-			else
-				setTargetPosition(target->appearance->getHitNodeRight());
-		}
-	}
-		
+	if (target && !fixedPoint && (!hitTarget || boltType->isBeam) && !directStraight)
+		setTargetPosition(impactPoint(target));
+
 	if (targetPosition)
 	{
 		targetPos = *targetPosition;
@@ -199,7 +200,7 @@ long WeaponBolt::update (void)
 		velMag *= directFireSpeedMult();
 
 	laserVelocity = targetPos - ownerPosition;
-	float distance = laserVelocity.x * laserVelocity.x + laserVelocity.y * laserVelocity.y;
+	float distance = mc2::pilot::remainingSquared(targetHotSpot, laserVelocity.x, laserVelocity.y, laserVelocity.z);
 	
 	bool isArcing = false;
 	if ((static_cast<WeaponBoltTypePtr>(getObjectType()))->arcEffect)
@@ -232,7 +233,7 @@ long WeaponBolt::update (void)
 #endif
 			distanceToTarget = distance;
 			
-			if (lastDistanceMoved >= distance)
+			if (fixedPoint ? mc2::pilot::reachedSightPoint(distance, velMag, isArcing) : lastDistanceMoved >= distance)
 			{
 				if (target && target->isMover() && isMissileMaster() &&
 					static_cast<MoverPtr>(target)->interceptMissile()) {
@@ -248,29 +249,18 @@ long WeaponBolt::update (void)
 				hitLeft = (static_cast<WeaponBoltTypePtr>(getObjectType()))->afterHitTime;
 
 				// Arrival is authoritative; visual impact starts from the completed snapshot.
+				const auto surface = target ? mc2::pilot::Surface::Air : missSurface(*targetPosition, fixedPoint);
 
 				if (target)
 				{
-					glm::vec3 hotSpot = target->getPositionFromHS(targetHotSpot);
-
-					if (target->isMech())
-					{
-						if (targetHotSpot)
-							hotSpot = target->appearance->getHitNodeLeft();
-						else
-							hotSpot = target->appearance->getHitNodeRight(); 
-
-					}
-
+					const glm::vec3 hotSpot = impactPoint(target);
 					emitImpact(boltType, weaponShot, ownerPosition, hotSpot, targetWID);   // projectile arrival
 					laserPosition = hotSpot;
 				}
 				else
 				{
 					glm::vec3 hotSpot = *targetPosition;
-					int cellR{}, cellC{};
-					land->worldToCell(hotSpot,cellR, cellC);
-					if (GameMap->getDeepWater(cellR, cellC) || GameMap->getShallowWater(cellR, cellC))
+					if (surface == mc2::pilot::Surface::Water)
 					{
 						traceCombat("impact", "water_miss");
 
@@ -278,7 +268,7 @@ long WeaponBolt::update (void)
 					else
 					{
 						traceCombat("impact", "miss");
-						emitImpact(boltType, weaponShot, ownerPosition, hotSpot, 0);   // projectile ground miss
+						if (surface == mc2::pilot::Surface::Land) emitImpact(boltType, weaponShot, ownerPosition, hotSpot, 0);
 					}
 
 					laserPosition = hotSpot;
@@ -332,10 +322,10 @@ long WeaponBolt::update (void)
 					}
 					applySoftSplash(laserPosition, targetWID);
 				}
-				else if (targetPosition)
+				else if (targetPosition && (aimedTargetWID || surface != mc2::pilot::Surface::Air))
 				{
 
-					{
+					if (!fixedPoint || surface == mc2::pilot::Surface::Land) {
 						int cellRow{}, cellCol{};
 		
 						land->worldToCell(*targetPosition, cellRow, cellCol);
@@ -375,27 +365,17 @@ long WeaponBolt::update (void)
 				hitTarget = TRUE;
 				if (target) traceCombat("impact", "hit");
 
-					// The beam head must not remain visible through the impact tail.
+				const auto surface = target ? mc2::pilot::Surface::Air : missSurface(*targetPosition, fixedPoint);
 
 				if (target)
 				{
-					glm::vec3 hotSpot = target->getPositionFromHS(targetHotSpot);
-					if (target->isMech())
-					{
-						if (targetHotSpot)
-							hotSpot = target->appearance->getHitNodeLeft();
-						else
-							hotSpot = target->appearance->getHitNodeRight();
-					}
-
+					const glm::vec3 hotSpot = impactPoint(target);
 					emitImpact(boltType, weaponShot, position, hotSpot, targetWID);   // beam end on the target
 				}
 				else
 				{
 					glm::vec3 hotSpot = *targetPosition;
-					int cellR{}, cellC{};
-					land->worldToCell(hotSpot,cellR, cellC);
-					if (GameMap->getDeepWater(cellR, cellC) || GameMap->getShallowWater(cellR, cellC))
+					if (surface == mc2::pilot::Surface::Water)
 					{
 						traceCombat("impact", "water_miss");
 
@@ -403,7 +383,7 @@ long WeaponBolt::update (void)
 					else
 					{
 						traceCombat("impact", "miss");
-						emitImpact(boltType, weaponShot, position, hotSpot, 0);   // beam end on the ground
+						if (surface == mc2::pilot::Surface::Land) emitImpact(boltType, weaponShot, position, hotSpot, 0);
 					}
 
 				}
@@ -446,6 +426,7 @@ long WeaponBolt::update (void)
 														isMissileMaster()
 														? weaponShot.damage : (static_cast<WeaponBoltTypePtr>(getObjectType()))->areaEffectDmg,
 														(static_cast<WeaponBoltTypePtr>(getObjectType()))->areaEffectRad);
+						if (fixedPoint) deliverAimedAreaHit(blast);
 						if (blast) blast->hitAttackerWID = weaponShot.attackerWID;	// ACCESS-12 DamageTaken: neighbours are this weapon's hit
 					}
 					else
@@ -453,10 +434,10 @@ long WeaponBolt::update (void)
 						submitDamage(target);
 					}
 				}
-				else if (targetPosition) 
+				else if (targetPosition && (aimedTargetWID || surface != mc2::pilot::Surface::Air))
 				{
 
-					{
+					if (!fixedPoint || surface == mc2::pilot::Surface::Land) {
 						int cellRow{}, cellCol{};
 		
 						land->worldToCell(*targetPosition, cellRow, cellCol);
@@ -478,6 +459,7 @@ long WeaponBolt::update (void)
 														isMissileMaster()
 														? weaponShot.damage : (static_cast<WeaponBoltTypePtr>(getObjectType()))->areaEffectDmg,
 														(static_cast<WeaponBoltTypePtr>(getObjectType()))->areaEffectRad);
+						if (fixedPoint) deliverAimedAreaHit(blast);
 						if (blast) blast->hitAttackerWID = weaponShot.attackerWID;	// ACCESS-12 DamageTaken: neighbours are this weapon's hit
 					}
 				}
@@ -539,9 +521,7 @@ void WeaponBolt::updatePresentation()
 	visualPosition = laserPosition;
 	glm::vec3 visualTarget = *targetPosition;
 	if (missile) {
-		if (target) visualTarget = target->isMech()
-			? (targetHotSpot ? target->appearance->getHitNodeLeft() : target->appearance->getHitNodeRight())
-			: target->getPositionFromHS(targetHotSpot);
+		visualTarget = impactPoint(target);
 		visualPosition = hitTarget ? visualTarget
 			: missilePresentationPosition(laserPosition, position, *targetPosition, visualTarget);
 		visualPosition.z = std::max(visualPosition.z, TerrainRuntime::groundElevation(visualPosition) + 1.0f);
@@ -565,8 +545,7 @@ void WeaponBolt::updatePresentation()
 	if (hitTarget && !presentationImpactStarted) {
 		presentationImpactStarted = true;
 		mc2::tick::releaseEffect(gosEffect);
-		int row, col; land->worldToCell(*targetPosition, row, col);
-		const bool water = GameMap->getDeepWater(row, col) || GameMap->getShallowWater(row, col);
+		const bool water = !target && missSurface(*targetPosition, targetHotSpot == mc2::pilot::kSightPoint) == mc2::pilot::Surface::Water;
 		if (target) {
 			mc2::tick::releaseEffect(missEffect); mc2::tick::releaseEffect(waterMissEffect); start(hitEffect, visualPosition);
 		} else if (water) {
@@ -688,24 +667,10 @@ void WeaponBolt::updatePresentation()
 	}
 	else if (!hitTarget && (static_cast<WeaponBoltTypePtr>(getObjectType()))->isBeam)
 	{
-   		hsPos = *targetPosition;
-   		if (target)
-		{
-			if (!target->isMech())
-			{
-				hsPos = target->getPositionFromHS(targetHotSpot);
-			}
-			else
-			{
-				if (targetHotSpot)
-					hsPos = target->appearance->getHitNodeLeft();
-				else
-					hsPos = target->appearance->getHitNodeRight(); 
-			}
-		}
+		hsPos = impactPoint(target);
 
 		float beamWiggle = (static_cast<WeaponBoltTypePtr>(getObjectType()))->beamWiggle;
-		hsPos += beamWiggleOffset(beamWiggle);
+		if (targetHotSpot != mc2::pilot::kSightPoint) hsPos += beamWiggleOffset(beamWiggle);
 
 		buildBeamVertices(laserVertices, laserSide, position, hsPos, laserDirection,
 			(static_cast<WeaponBoltTypePtr>(getObjectType()))->bulgeWidth);
@@ -747,21 +712,7 @@ void WeaponBolt::updatePresentation()
 		
 		if (hitEffect && hitEffect->IsExecuted())
 		{
-			glm::vec3 hotSpot = *targetPosition;
-			if (target)
-			{
-				if (!target->isMech())
-				{
-					hotSpot = target->getPositionFromHS(targetHotSpot);
-				}
-				else
-				{
-					if (targetHotSpot)
-						hotSpot = target->appearance->getHitNodeLeft();
-					else
-						hotSpot = target->appearance->getHitNodeRight(); 
-				}
-			}
+			glm::vec3 hotSpot = impactPoint(target);
 				
 			glm::vec3 tPosition;
 			mc2ToRender(tPosition, hotSpot);
@@ -815,21 +766,7 @@ void WeaponBolt::updatePresentation()
 		
 		if (missEffect && missEffect->IsExecuted())
 		{
-			glm::vec3 hotSpot = *targetPosition;
-			if (target)
-			{
-				if (!target->isMech())
-				{
-					hotSpot = target->getPositionFromHS(targetHotSpot);
-				}
-				else
-				{
-					if (targetHotSpot)
-						hotSpot = target->appearance->getHitNodeLeft();
-					else
-						hotSpot = target->appearance->getHitNodeRight(); 
-				}
-			}
+			glm::vec3 hotSpot = impactPoint(target);
 				
 			glm::vec3 tPosition;
 			mc2ToRender(tPosition, hotSpot);
@@ -883,21 +820,7 @@ void WeaponBolt::updatePresentation()
 		
 		if (waterMissEffect && waterMissEffect->IsExecuted())
 		{
-			glm::vec3 hotSpot = *targetPosition;
-			if (target)
-			{
-				if (!target->isMech())
-				{
-					hotSpot = target->getPositionFromHS(targetHotSpot);
-				}
-				else
-				{
-					if (targetHotSpot)
-						hotSpot = target->appearance->getHitNodeLeft();
-					else
-						hotSpot = target->appearance->getHitNodeRight(); 
-				}
-			}
+			glm::vec3 hotSpot = impactPoint(target);
 				
 			glm::vec3 tPosition;
 			tPosition.x = -hotSpot.x;

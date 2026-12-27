@@ -2,6 +2,7 @@
 #include "doctest.h"
 
 #include "gos_gamepad.h"
+#include <ostream>
 
 using namespace gos::gamepad;
 
@@ -48,6 +49,16 @@ TEST_CASE("pilot bindings") {
     CHECK(o.mouse[1]);       // RB -> middle mouse
     CHECK(o.aimDx > 0.0f);
     CHECK(o.cursorDx == 0.0f);
+    s.ry = 0.5f;
+    float x = 0.1f, y = 0.0f;
+    synthesize(s, true, 2.0f, 0.05f, &o);
+    o.addPilotAim(x, y);
+    o.addPilotAim(x, y);
+    CHECK(x == doctest::Approx(0.1f + 140.0f / 1920));
+    CHECK(y == doctest::Approx(-70.0f / 1080));
+    synthesize(s, false, 1.0f, 0.1f, &o);
+    o.addPilotAim(x, y);
+    CHECK(y == doctest::Approx(-70.0f / 1080));
 }
 
 TEST_CASE("tactical bindings scale the cursor with the UI scale") {

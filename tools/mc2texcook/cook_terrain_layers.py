@@ -175,7 +175,7 @@ def validate_manifest(manifest):
         if height is not None and not isinstance(height, str):
             errors.append(f'layer "{channel}": "maps.height" must be a string or null')
 
-        source_dir = entry.get('source_dir', '')
+        source_dir = os.path.expanduser(entry.get('source_dir', ''))
         if source_dir and not os.path.exists(source_dir):
             errors.append(f'layer "{channel}": source_dir does not exist on disk: {source_dir}')
 
@@ -207,7 +207,7 @@ def cook_channel(channel, entry, out_dir, ktx_exe, output_size, force, dry_run):
     Returns a dict: {'albedo': (path, ok, size_bytes), 'normal': (...)}.
     """
     maps = entry['maps']
-    source_dir = entry['source_dir']
+    source_dir = os.path.expanduser(entry['source_dir'])
     results = {}
 
     albedo_out = os.path.join(out_dir, f'{channel}_albedo.ktx2')

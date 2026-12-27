@@ -6,6 +6,13 @@
 
 namespace mc2::present {
 
+// ImGui rotates its mapped vertex/index buffers once per recorded UI pass. The render tail
+// can have three frames outstanding even on a two-image surface or without a swapchain.
+constexpr uint32_t imguiBufferCount(uint32_t imageCount, uint32_t renderSlots) {
+    const auto count = imageCount < renderSlots ? renderSlots : imageCount;
+    return count < 2 ? 2 : count;   // ImGui's minimum
+}
+
 constexpr uint32_t kSurfaceExtentUndefined = 0xFFFFFFFFu;   // VkSurfaceCapabilitiesKHR::currentExtent "size decided by the swapchain"
 
 // True when the surface reports a real extent of zero on either axis (minimized / zero drawable).

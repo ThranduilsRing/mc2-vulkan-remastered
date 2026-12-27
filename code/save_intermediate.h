@@ -6,6 +6,7 @@
 #include <cstring>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -70,6 +71,15 @@ std::optional<std::vector<std::uint8_t>> readWholePacket(Packets& file, long pac
     return bytes;
 }
 
+// The save directory is a native path. ABL's normal script lookup folds archive
+// names to lower case, which can select another directory on a case-sensitive disk.
+inline std::unique_ptr<File> openScriptScratch(const char* path)
+{
+    auto file = std::make_unique<File>();
+    if (file->open(path, READ, 50, true) != NO_ERR) return {};
+    return file;
+}
+
 // A load scratch file for a reader that takes a file name (ABL): written whole, closed, and read back the same. Any short or
 // failed step removes the file and returns false, so the caller refuses the load before the running mission is torn down.
 inline bool writeLoadScratch(std::string_view pathView, std::span<const std::uint8_t> bytes, const IntermediateHooks& hooks = {})
@@ -81,13 +91,13 @@ inline bool writeLoadScratch(std::string_view pathView, std::span<const std::uin
     bool ok = false;
     try {
         File out;
-        if (out.create(path.c_str()) != NO_ERR) { removeScratch(); return false; }
+        if (out.open(path.c_str(), CREATE, 50, true) != NO_ERR) { removeScratch(); return false; }
         const long wrote = hooks.write ? hooks.write(out, bytes.data(), size)
                                        : out.write(const_cast<unsigned char*>(bytes.data()), bytes.size());
         out.close();
         if (wrote == size && !out.writeFailed()) {
             File in;
-            if ((hooks.open ? hooks.open(in, path.c_str()) : in.open(path.c_str())) == NO_ERR) {
+            if ((hooks.open ? hooks.open(in, path.c_str()) : in.open(path.c_str(), READ, 50, true)) == NO_ERR) {
                 if (in.fileSize() == static_cast<unsigned long>(size)) {
                     std::vector<std::uint8_t> back(bytes.size());
                     const long got = hooks.read ? hooks.read(in, back.data(), size) : in.read(back.data(), size);

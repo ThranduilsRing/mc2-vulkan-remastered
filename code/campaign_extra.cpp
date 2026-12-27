@@ -1,9 +1,11 @@
 // The game side of campaign_extra.h: what a mission leaves on a 'Mech and its pilot, what the next one starts with, and the save block.
 #include "campaign_extra_game.h"
 #include "career_archive.h"
+#include "game_rules.h"
 #include "inifile.h"
 #include "logisticsdata_internal.h"
 #include "logisticserrors.h"
+#include "logistics_save_version.h"
 #include "mc2str.h"
 #include "mech.h"
 #include "mech_internal.h"
@@ -93,7 +95,7 @@ void LogisticsData::addStock()
 {
 	if ( !missionInfo->linear().stock ) return;
 	// Separate cursor lets a pre-shop save catch up without replenishing units.
-	if ( partsByWeight() )
+	if ( partsByWeight() || missionInfo->linear().packageLab )
 		for ( ; extra.offerStages <= missionInfo->stage(); ++extra.offerStages )
 			for ( const auto& name : missionInfo->purchaseFilesOf( extra.offerStages ) )
 			{
@@ -106,6 +108,19 @@ void LogisticsData::addStock()
 					if ( list.readIdLong( std::format( "Component{}", i ).c_str(), component ) != NO_ERR ||
 					     list.readIdLong( std::format( "Count{}", i ).c_str(), count ) != NO_ERR ||
 					     list.readIdLong( std::format( "Price{}", i ).c_str(), price ) != NO_ERR || price < 0 ) continue;
+					if ( missionInfo->linear().packageLab )
+					{
+						// Use the same component cost as a whole unit. A cheaper price here
+						// would let a player profit by mounting a gun and selling the unit.
+						auto c = getComponent( component );
+						if ( !c || !c->get().isWeapon() || id != component ) continue;
+						price = c->get().getCost();
+						// The first delivery can also seed the company's own spares.
+						// The saved offer cursor consumes it even if all are later sold.
+						long owned = 0;
+						if ( extra.offerStages == 0 && list.readIdLong( std::format( "Owned{}", i ).c_str(), owned ) == NO_ERR && owned > 0 )
+							extra.parts[std::to_string( component )] += std::min( owned, 999L );
+					}
 					auto& o = extra.offers[id];
 					o = { component, std::min( o.count + std::clamp( count, 0L, 999L ), 9999L ), price };   // read() takes 9999 at most
 				}
@@ -249,6 +264,11 @@ void LogisticsData::giveStartParts()
 	}
 }
 
+std::optional<long> mc2::extra::Offer::charge( long balance ) const
+{
+	return charge( balance, mc2::rules::campaignToggle( "@infinite-money", mc2::gate::get<"MC2_CHEAT_INFINITE_MONEY">() ) );
+}
+
 std::string LogisticsData::buyPart( long id )
 {
 	auto it = extra.offers.find( id );
@@ -256,10 +276,13 @@ std::string LogisticsData::buyPart( long id )
 	auto& o = it->second;
 	auto part = getComponent( o.component );
 	if ( !part ) return "Equipment unavailable.";
-	if ( o.price < 0 || getCBills() < o.price ) return "Insufficient funds.";
-	missionInfo->decrementCBills( o.price );
-	--o.count;
-	++extra.parts[part->get().getName()];
+	const auto charge = o.charge( getCBills() );
+	if ( !charge ) return "Insufficient funds.";
+	// The save reader accepts at most 9999 pieces per bin. Reserve the
+	// piece before debiting so a full shared bin cannot cost the player RP.
+	auto& owned = extra.parts[part->get().getName()];
+	if ( !mc2::extra::exchangeWeapon( owned, o.count, true ) ) return "No storage space.";
+	missionInfo->decrementCBills( static_cast<int>( *charge ) );
 	return {};
 }
 
@@ -328,3 +351,65 @@ std::string LogisticsData::movePart( LogisticsMech* from, LogisticsMech* to, std
 }
 
 long LogisticsData::repairCost( const LogisticsMech& m ) const { return m.damage.cost( missionInfo->linear().repair ); }
+
+std::string LogisticsData::tradeWeapon( int id, bool buy )
+{
+	if ( !missionInfo->linear().packageLab ) return "No weapon market.";
+	const auto offer = extra.offers.find( id );
+	auto c = getComponent( id );
+	if ( !c || !c->get().isWeapon() || offer == extra.offers.end() || offer->second.component != id )
+		return "Weapon unavailable.";
+	const int price = c->get().getCost();
+	if ( price <= 0 ) return "No price for this weapon.";
+	if ( buy && getCBills() < price ) return "Insufficient funds.";
+	const auto key = std::to_string( id );
+	long have = extra.parts.contains( key ) ? extra.parts.at( key ) : 0;
+	if ( !exchangeWeapon( have, offer->second.count, buy ) ) return "No stock or no storage space.";
+	extra.parts[key] = have;
+	addCBills( buy ? -price : price / 2 );
+	return {};
+}
+
+std::string LogisticsData::saveRefit( LogisticsMech* unit, LogisticsVariant& draft )
+{
+	if ( !missionInfo->linear().packageLab || !unit ||
+	     !std::ranges::any_of( inventory, [unit]( const auto& m ) { return m.get() == unit; } ) ||
+	     unit->getVariant()->getChassis() != draft.getChassis() || !draft.getChassis()->getPackage() )
+		return "Select a unit in your bay.";
+	if ( const char* reason = draft.mechLabSaveRefusal() ) return reason;
+	const auto weapons = []( LogisticsVariant& v ) {
+		LogisticsComponent* items[64];
+		long count = 64;
+		std::vector<int> ids;
+		if ( v.getComponents( count, items ) == 0 )
+			for ( long i = 0; i < count; ++i ) if ( items[i]->isWeapon() ) ids.push_back( items[i]->getID() );
+		return ids;
+	};
+	auto* old = unit->getVariant();
+	const auto fitted = weapons( draft );
+	if ( fitted.empty() ) return "Fit a weapon before saving.";
+	auto stock = extra.parts;
+	if ( !transferLoadout( stock, weapons( *old ), fitted ) ) return "The weapon inventory changed.";
+	// Keep the same identity for subsequent edits of a private design.
+	if ( !old->isDesignerMech() && std::ranges::count_if( inventory, [old]( const auto& m ) { return m->getVariant() == old; } ) == 1 )
+	{
+		if ( !old->restoreLocationRecord( draft.locationRecord() ) ) return "Invalid loadout.";
+	}
+	else
+	{
+		if ( std::ranges::count_if( variants, []( const auto& v ) { return !v->isDesignerMech(); } ) >= mc2::logistics_save::kMaxSavedVariants )
+			return "No space for another saved design.";
+		std::string name;
+		for ( int n = 1; ; ++n )
+		{
+			name = std::format( "{} #{}", draft.getChassisDisplayName().substr( 0, 24 ), n );
+			if ( std::ranges::none_of( variants, [&]( const auto& v ) { return mc2::str::iequals( name, v->getName() ); } ) ) break;
+		}
+		auto copy = std::make_unique<LogisticsVariant>( draft );
+		copy->setName( name );
+		variants.push_back( std::move( copy ) );
+		unit->setVariant( variants.back().get() );
+	}
+	extra.parts.swap( stock );
+	return {};
+}

@@ -7,6 +7,7 @@
 #include "../mclib/sim_overlap.h"
 #include "impact_presentation.h"
 #include "pilot_drive.h"
+#include "pilot_flight.h"
 #include "pilot_drive_core.h"
 
 
@@ -848,6 +849,8 @@ void GameObjectManager::updateAppearancesOnly( bool terrain, bool movers, bool o
 					presentationPose(vehicles[i], pos, rot);
 					if (vehicles[i]->visualSinkDepth > 0.0f)
 						pos.z = std::min(pos.z, Terrain::waterElevation) - vehicles[i]->visualSinkDepth;
+					if (vehicles[i]->isDestroyed())
+						pos.z -= mc2::pilot::wreckDrop(vehicles[i]);
 					bool selected = vehicles[i]->isSelected();
 					int teamID = vehicles[i]->getTeamId();
 					vehicles[i]->getAppearance()->setObjectParameters(pos, rot, vehicles[i]->drawFlags, teamID, Team::getRelation(teamID, Team::home->getId()));

@@ -73,6 +73,7 @@ void InternetMatch::begin(Setup setup, bool host, std::uint32_t nowMs) {
     setup_.name = internetPlayerName(setup_.name);
     host_ = host;
     registered_ = closed_ = natOn_ = serviceClosed_ = false;
+    relist_ = Relist::service;
     publicEndpoint_.reset();
     code_.clear(); error_.clear(); notice_.clear();
     tried_.clear(); queue_.clear();
@@ -85,7 +86,8 @@ void InternetMatch::startHost(Setup setup, std::uint32_t nowMs) { begin(std::mov
 void InternetMatch::startGuest(Setup setup, std::uint32_t nowMs) { begin(std::move(setup), false, nowMs); }
 
 void InternetMatch::release() {
-    if (host_ && (registered_ || phase_ == Phase::Registering)) { if (!closed_) service_.closeHosted(); }
+    // A relist between close and Hosted has registered_ off while the service already holds a request: the phase says so.
+    if (host_ && (registered_ || phase_ == Phase::Registering || phase_ == Phase::Waiting || phase_ == Phase::Meeting)) { if (!closed_) service_.closeHosted(); }
     else service_.cancel();
     closed_ = true;
     code_.clear();
@@ -200,8 +202,12 @@ void InternetMatch::onEvent(const LobbyEvent& event, std::uint32_t) {
         if (phase_ == Phase::Registering || phase_ == Phase::Waiting || phase_ == Phase::Meeting) {
             code_ = codeText(event.hosted.code);
             registered_ = true;
-            if (phase_ != Phase::Registering) notice_ = portChanged_ ? "Your internet port changed. The new code is shown." : "The game list started your game again. The new code is shown.";
-            portChanged_ = false;
+            if (phase_ != Phase::Registering) {
+                if (relist_ == Relist::address) notice_ = "Your internet address changed. The new code is shown.";
+                else if (relist_ == Relist::port) notice_ = "Your internet port changed. The new code is shown.";
+                else notice_ = "The game list started your game again. The new code is shown.";
+            }
+            relist_ = Relist::service;
             if (phase_ != Phase::Meeting) { phase_ = Phase::Waiting; status_ = "Waiting for the other player ..."; }
         }
         break;
@@ -310,15 +316,18 @@ void InternetMatch::step(std::uint32_t nowMs) {
             const auto seen = parseEndpoint(report.publicEndpoint);
             const int port = chosenPort(report);
             const bool routerHolds = (report.router == PortBackend::State::Open || report.router == PortBackend::State::Direct) && hostedPort_ == report.routerPort;
-            // Only a real fresh answer counts: a question that went unanswered says nothing about the listed port.
+            // A router can keep its port across a WAN address change. Guests still need the new IP,
+            // and local peers must be compared with the same address we advertise.
+            const bool moved = seen && publicEndpoint_ && seen->ip != publicEndpoint_->ip;
             const bool alive = routerHolds || (seen && hostedPort_ == seen->port);
-            if (report.stunDone && seen && port > 0 && port <= 65535 && !alive) {
+            if (report.stunDone && seen && port > 0 && port <= 65535 && (moved || !alive)) {
+                publicEndpoint_ = seen;
                 portAskedAt_ = nowMs;
                 hostedPort_ = port;
                 service_.closeHosted();
                 registered_ = false;
                 code_.clear();
-                portChanged_ = true;
+                relist_ = moved ? Relist::address : Relist::port;
                 status_ = "Opening your game in the list ...";
                 service_.host(hostRequest(port));
             }
@@ -338,7 +347,7 @@ void InternetMatch::step(std::uint32_t nowMs) {
             code_.clear();
             status_ = "Connecting ...";
             // The game is taken by this guest: the list has no more use for it. natCancel waits for the end of the lobby.
-            if (host_ && registered_ && !closed_) { service_.closeHosted(); closed_ = true; }
+            if (host_ && !closed_) { service_.closeHosted(); closed_ = true; }
         } else if (report.state == Meeting::State::Failed || report.state == Meeting::State::Cancelled) {
             ++meetingsFailed_;
             std::fprintf(stderr, "lobby: meeting failed, %u packets came from an address that was not given\n", report.strangers);

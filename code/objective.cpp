@@ -2060,6 +2060,8 @@ bool CObjective::RenderMarkers(const mc2::render_view::HudObjective& row, GameTa
 			}
 			else
 			{
+				// A script can supply pins even when no objective loaded the marker font.
+				if (!s_markerFont) return false;
 				color = 0xffff0000;
 				gos_VERTEX pos;
 				tacMap->worldToTacMap(objectivePos, pos);

@@ -1,4 +1,6 @@
+#include <ostream>
 #include "doctest.h"
+#include "../../code/campaign_mounts.h"
 #include "../../code/campaign_shell.h"
 #include <map>
 #include <ostream>
@@ -12,6 +14,98 @@ struct FakeFile
 	std::string str( std::string_view key ) { const auto f = blocks[at].find( key ); return f == blocks[at].end() ? "" : f->second; }
 	long num( std::string_view key, long fallback ) { const std::string v = str( key ); return v.empty() ? fallback : std::stol( v ); }
 };
+}
+
+TEST_CASE( "MC1 DATA reads legacy jumping once and respects a current zero" )
+{
+	std::map<std::string, long> skills{ { "mc1_pmw00065", 0 } };
+	int reads = 0;
+	auto read = [&]( const std::string& path ) {
+		++reads;
+		CHECK( path == "data/ui/shell/jumping_mc1_pmw00051.txt" );
+		return std::string( "73" );
+	};
+	for ( int frame = 0; frame < 2; ++frame )
+		CHECK( mc2::shell::jumpingSkill( skills, "mc1_pmw00051", read ) == 73 );
+	CHECK( mc2::shell::jumpingSkill( skills, "mc1_pmw00065", read ) == 0 );
+	CHECK( reads == 1 );
+}
+
+TEST_CASE( "MW4 debrief numbers places, including a shared nav, and ignores off-map points" )
+{
+	std::vector<mc2::shell::Marker> pins;
+	CHECK( debriefMarker( pins, .3f, .4f ) == "1. " );
+	CHECK( debriefMarker( pins, 1.1f, .2f ).empty() );
+	CHECK( debriefMarker( pins, .7f, .4f ) == "2. " );
+	CHECK( debriefMarker( pins, .3f, .4f ) == "1. " );
+	CHECK( pins.size() == 2 );
+	using namespace mc2::shell;
+	Page page;
+	page.width = 800; page.height = 600; page.background = "debrief.png";
+	auto& goal = page.items.emplace_back();
+	goal.kind = Kind::Text; goal.row = "goals"; goal.text = "{name}";
+	debriefContinue( page );
+	CHECK( page.items.front().text == "{marker}{name}" );
+}
+
+TEST_CASE( "MW4 debrief with only a close icon gets one visible exit with the same bookkeeping" )
+{
+	using namespace mc2::shell;
+	Page page;
+	page.width = 800; page.height = 600; page.background = "debrief.png";
+	debriefContinue( page );
+	CHECK( page.items.empty() );
+	auto& close = page.items.emplace_back();
+	close.kind = Kind::Image; close.art = "close.png"; close.action = "add:keep.week=1;set:keep.taken=;next";
+	page.salvage = true;
+	debriefContinue( page );
+	CHECK( page.items.size() == 1 );
+	page.salvage = false;
+	debriefContinue( page );
+	REQUIRE( page.items.back().kind == Kind::Button );
+	CHECK( page.items.back().action == page.items.front().action );
+	CHECK( page.items.back().y + page.items.back().h <= page.height );
+	const auto count = page.items.size();
+	debriefContinue( page );
+	CHECK( page.items.size() == count );
+}
+
+TEST_CASE( "campaign shell: deploy into an empty saved position without hiding another unit" )
+{
+	struct Unit { int slot; int getForceGroup() const { return slot; } } a{ 3 }, b{ 1 };
+	const std::array lance{ &a, &b };
+	CHECK( mc2::shell::firstFreeSlot( lance, 4 ) == 2 );
+	a.slot = 2;
+	CHECK( mc2::shell::firstFreeSlot( lance, 4 ) == 3 );
+	CHECK( mc2::shell::firstFreeSlot( lance, 2 ) == 0 );
+}
+
+TEST_CASE( "MW4 defeat keeps the week and contract across button, close and Escape" )
+{
+	using namespace mc2::shell;
+	Page page;
+	page.width = 800; page.height = 600; page.background = "debrief.png";
+	page.start = "add:keep.week=1";
+	page.escape = "add:keep.week=1;set:keep.taken=;next";
+	auto& close = page.items.emplace_back();
+	close.kind = Kind::Image; close.art = "close.png"; close.action = page.escape;
+	Item button{ Kind::Button };
+	button.text = "Continue"; button.action = page.escape;
+	button.x = 646; button.y = 552; button.w = 135; button.h = 23;
+	page.items.push_back( button );
+	debriefContinue( page );
+	debriefRetry( page );
+	CHECK( page.start.empty() );
+	CHECK( page.escape == "retry;next" );
+	CHECK( page.items.front().action == page.escape );
+	CHECK( page.items[1].action == page.escape );
+	CHECK( page.items[1].text == "Retry" );
+	CHECK( page.items.back().action == "skip;next" );
+	CHECK( page.items.back().show == "{canskip}" );
+	CHECK_FALSE( shown( page.items.back().show, []( auto ) { return std::string{}; } ) );
+	CHECK( shown( page.items.back().show, []( auto ) { return std::string( "1" ); } ) );
+	CHECK( page.items.back().x + page.items.back().w <= page.items[1].x );
+	CHECK( hasWayOut( page, true ) );
 }
 
 TEST_CASE( "campaign shell: a page file is read, a bad one is refused with its reason" )
@@ -177,4 +271,67 @@ TEST_CASE( "campaign shop: a hidden variant that one purchase file names stays o
 	REQUIRE( bare.sells( hidden, all ) );
 	bare.mark( hidden );
 	CHECK( hidden.named );
+}
+
+TEST_CASE( "campaign lab: never pool small banks, prefer typed slots, preserve a refusal" )
+{
+	using namespace mc2::shell;
+	std::vector<Bank> banks{ { "LeftArm", "pod", "Omni", 2 }, { "LeftArm", "arm", "Energy", 2 },
+		{ "RightArm", "arm", "Ballistic", 5 } };
+	CHECK( occupy( banks, "LeftArm", "Energy", 3 ) == -1 );
+	CHECK( occupy( banks, "LeftArm", "Energy", 1 ) == 1 );
+	CHECK( occupy( banks, "LeftArm", "Missile", 2 ) == 0 );
+	CHECK( occupy( banks, "LeftArm", "Ballistic", 1 ) == -1 );
+	CHECK( occupy( banks, "RightArm", "Energy", 1 ) == -1 );
+	CHECK( occupy( banks, "RightArm", "Ballistic", 0 ) == -1 );
+	CHECK( occupy( banks, "RightArm", "Ballistic", 5 ) == 2 );
+	CHECK( banks[1].used == 1 );
+	CHECK( banks[2].used == 5 );
+}
+
+TEST_CASE( "campaign result: settlement without free recovery, a reachable exit and all font sizes" )
+{
+	using namespace mc2::shell;
+	FakeFile f;
+	f.blocks["Shell"] = { { "Salvage", "1" }, { "Recover", "0" } };
+	f.blocks["Item0"] = { { "Type", "button" }, { "Action", "retry;next" }, { "W", "135" }, { "H", "23" } };
+	Page page;
+	std::string why;
+	REQUIRE( readPage( f, page, why ) );
+	CHECK( page.salvage );
+	CHECK_FALSE( page.recover );
+	CHECK( hasWayOut( page, true ) );
+	for ( int i = 0; i < 18; ++i )
+		f.blocks["Letters" + std::to_string( i )] = { { "Name", "plain" }, { "Cell", "72" }, { "Height", std::to_string( 10 + i * 3 ) }, { "Art", "font.png" } };
+	page.letters = readLetters( f );
+	REQUIRE( page.letters.size() == 18 );
+	CHECK( page.face( 60, "plain" )->height == 61 );
+	for ( int k : { 1, 2 } )
+	{
+		const auto fit = fitPage( 800, 600, 1920.f * k, 1080.f * k );
+		CHECK( fit.ox == doctest::Approx( 240 * k ) );
+		CHECK( fit.oy == doctest::Approx( 0 ) );
+		CHECK( fit.at( 646, 552, 135, 23 ).has( 1520.f * k, 1015.f * k ) );
+	}
+}
+
+TEST_CASE( "campaign workshop: drop rules distinguish the source list and a portrait, and both market tabs are reachable" )
+{
+	using namespace mc2::shell;
+	CHECK( dropAction( "reserve>deploy;alpha.face>swap", "alpha" ).empty() );
+	CHECK( dropAction( "reserve>deploy;alpha.face>swap", "alpha.face" ) == "swap" );
+	CHECK( dropAction( "spares>mount", "spares" ) == "mount" );
+	CHECK( dropAction( "offers>trade:weapons", "offers" ) == "trade:weapons" );
+	const auto tab = []( std::string_view k ) { return std::string( k == "var.market" ? "guns" : "" ); };
+	CHECK( shown( "{var.market}=guns&!{note}", tab ) );
+	CHECK_FALSE( shown( "!{var.market}=guns", tab ) );
+	FakeFile f;
+	f.blocks["Shell"] = { { "Workshop", "1" }, { "Escape", "page:mechbay" } };
+	f.blocks["Item0"] = { { "Type", "button" }, { "W", "135" }, { "H", "23" }, { "Action", "page:mechbay" } };
+	Page page;
+	std::string why;
+	REQUIRE( readPage( f, page, why ) );
+	CHECK( page.workshop );
+	CHECK( hasWayOut( page, false ) );
+	CHECK( page.escape == "page:mechbay" );
 }

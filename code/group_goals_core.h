@@ -118,7 +118,7 @@ inline long calcMoveGoals (GoalMapNode* goalMap, int goalRow, int goalCol, long 
 			static long cellShift[4][2] = {{-1, 0}, {0, 1}, {1, 0}, {0, -1}};
 			long succRow = curRow + cellShift[dir][0];
 			long succCol = curCol + cellShift[dir][1];
-			if (inMapBounds(succRow, succCol, GOALMAP_DIM, GOALMAP_DIM)) {
+			if (inMapBounds(succRow, succCol, long{GOALMAP_DIM}, long{GOALMAP_DIM})) {
 				GoalMapNode* succMapNode = &nodeAt(succRow, succCol);
 				if (succMapNode->cost < blockedCost) {
 					long succNodeG = bestNodeG + succMapNode->cost;

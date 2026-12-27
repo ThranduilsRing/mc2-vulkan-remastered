@@ -1,6 +1,13 @@
 // Trigger paths: code/pilot_drive_core.h, code/pilot_journal.h.
 #include "pilot_drive_core.h"
 #include "pilot_journal.h"
+#include "pilot_camera.h"
+#include "pilot_shot.h"
+#include "pilot_targeting.h"
+#include "contact_visibility.h"
+#include "fx_fixture_aim.h"
+#include "mover_move_type.h"
+#include "Gates/pilot_mouse.h"
 #include "pilot_hud_layout.h"
 #include "vehicle_crush.h"
 #include "doctest.h"
@@ -162,12 +169,17 @@ TEST_CASE("pilot Mouse steering: aim heading stays put while the legs turn, unti
 	CHECK(legs + t.torsoDeg > 0.0f);                // the aim heading now moves with the legs
 }
 
-TEST_CASE("pilot aim pitch follows the pointer within its limit") {
-	State s; Chassis c; Input in; in.mouseY = 0.5f; step(s, in, c, kDt);
-	CHECK(s.aimPitchDeg == doctest::Approx(22.5f));
-	in.mouseY = 9.0f; step(s, in, c, kDt); CHECK(s.aimPitchDeg == doctest::Approx(45.0f));   // up to +45
-	in.mouseY = -9.0f; step(s, in, c, kDt); CHECK(s.aimPitchDeg == doctest::Approx(-35.0f));   // down to -35 in the cockpit
-	c.aimPitchDownDeg = 45.0f; step(s, in, c, kDt); CHECK(s.aimPitchDeg == doctest::Approx(-45.0f));   // chase looks further down
+TEST_CASE("pilot pitch has fine control near level and reaches near-vertical aircraft and low targets") {
+	using namespace camera;
+	CHECK(aimPitch(0.1f, false) < 6.f);
+	CHECK(aimPitch(9, false) == doctest::Approx(89.9f));
+	CHECK(aimPitch(-9, false) == -65.f);
+	TickInput jump;
+	jump.held.jump = true;
+	jump.mouseAccY = -0.5f;
+	const float p = -decodeTick(encodeTick(jump))->mouseAccY * mouse::pitchGain(1, false);
+	CHECK(chaseRig({}, 0, aimPitch(p, true), 25, 7).pitchDeg == doctest::Approx(-89.9f));
+	CHECK(chaseRig({}, 0, aimPitch(-p, true), 25, 7).pitchDeg == doctest::Approx(50.f));
 }
 
 TEST_CASE("pilot step is deterministic") {
@@ -789,6 +801,16 @@ TEST_CASE("jump edge: possess clears only the pending press; a key held through 
 	}
 }
 
+TEST_CASE("pilot cooling: only working converted sinks get extra dissipation") {
+	CHECK(coolingCapacity(53000, 49, 100) == 53000);
+	CHECK(coolingCapacity(53000, 49, 150) == 55000);
+	CHECK(coolingCapacity(56000, 40, 200) == 72000);
+	CHECK(coolingCapacity(44000, 40, 200) == 48000);
+	CHECK(coolingCapacity(40000, 40, 200) == 40000);
+	CHECK(coolingCapacity(30000, 0, 200) == 30000);
+	CHECK(coolingCapacity(std::numeric_limits<int>::max(), 1, 200) == std::numeric_limits<int>::max());
+}
+
 TEST_CASE("heat per mech: a switch hands the next mech no heat, and Tab, Tab does not clear a shutdown (900 r8)") {
 	const HeatSlot hot{10000, true, 100};
 	const HeatSlot fresh{};                                                    // mech B was never possessed: possess() starts it cool and running
@@ -815,6 +837,10 @@ TEST_CASE("F8 routing: plain F8 possesses only with pilot mode in force (900 r8)
 }
 
 TEST_CASE("MW4 display: a far contact takes no radar slot, a long objective name stays inside the strip (1171)") {
+	CHECK(radarRange(false, 900, false) == 600);
+	CHECK(radarRange(true, 900, false) == 900);
+	CHECK(radarRange(true, 900, true) == 600);
+	CHECK(radarRange(true, 0, false) == 600);
 	CHECK(mw4BlipInRange(100.0f, 0.0f, 600.0f));
 	CHECK(mw4BlipInRange(-300.0f, 500.0f, 600.0f));
 	CHECK_FALSE(mw4BlipInRange(500.0f, 500.0f, 600.0f));
@@ -852,4 +878,89 @@ TEST_CASE("MW4 display layout: no two panels overlap and all stay inside the win
 			}
 		}
 	}
+}
+
+TEST_CASE("pilot zoom and initial camera replay alongside mouse settings and legacy rows") {
+	for (int wheel : {-15, -1, 0, 1, 15}) {
+		TickInput row;
+		row.wheel = wheel;
+		CHECK(journalWorthy(row, true) == (wheel != 0));
+		row.toggle = true; row.camera = 3; row.mouseSet = true; row.mouseSens = 2.0f; row.invertY = true;
+		const auto replay = decodeTick(encodeTick(row));
+		REQUIRE(replay);
+		CHECK(replay->wheel == wheel);
+		CHECK(replay->camera == 3);
+		CHECK(replay->invertY);
+		CHECK(replay->mouseSens == 2.0f);
+	}
+	const auto old = decodeTick("10 0 0 0 0 0 0");
+	REQUIRE(old);
+	CHECK(old->camera == 0);
+	CHECK(old->wheel == 0);
+}
+
+TEST_CASE("pilot targets aircraft at the paired sim nodes, vehicle hitnode or skeleton, without double lift") {
+	using namespace camera;
+	CHECK(moveLevelForType(MOVETYPE_AIR) == 2);
+	CHECK(moveLevelForType(MOVETYPE_DRONE) == 2);
+	CHECK(moveLevelForType(MOVETYPE_GROUND) != 2);
+	FlightCentre aircraft{{20, 3, 8}};
+	aircraft.include({18,3,70}); aircraft.include({22,3,72});
+	const Vec3 c = aircraft.centre(false, 6);
+	CHECK(c.x == 20); CHECK(c.z == 71);
+	FlightCentre vehicle{{20, 3, 8}};
+	vehicle.include({20,3,8}); vehicle.include({0,0,0});
+	vehicle.include({20,3,std::numeric_limits<float>::quiet_NaN()});
+	CHECK(vehicle.centre(false, 6).z == 14);
+	CHECK(vehicle.centre(true, 6).z == 8);
+	vehicle.include({20,3,83});
+	CHECK(vehicle.centre(false, 6).z == 83);
+}
+
+TEST_CASE("pilot can point at, select and dwell-lock a close high contact in both views at either zoom") {
+	using namespace camera;
+	const Vec3 base{0,-6,0}, airborne{0,-6,90};
+	const float range = len(airborne);
+	CHECK_FALSE(mc2_fx_aim::weaponRangeAccepts(30,100,len(base),0));
+	CHECK(mc2_fx_aim::weaponRangeAccepts(30,100,range,0));
+	CHECK_FALSE(mc2_fx_aim::weaponRangeAccepts(30,80,range,0));
+	for (float zoom : {kZoomMin, kZoomMax})
+	for (bool cockpit : {false, true})
+	for (float lift : {0.f, 20.f}) {
+		const float h = (cockpit ? 6.5f : kAnchorHeightM) + lift;
+		const float elevation = deg(std::atan2(airborne.z - h, -airborne.y));
+		const Rig r = cockpit ? cockpitRig({0,0,h}, 0, elevation) :
+			placeChase(chaseRig({}, 0, elevation + kNeutralPitchDeg, lift, 7, 1, zoom),
+				1, -1, {}, [](Vec3 p) { return p.y * 0.7f; }).rig;
+		CHECK(r.forward.z > 0.99f);
+		CHECK(r.eye.z >= 0);
+		CHECK(sightHit(r, airborne, 7, 7).has_value());
+		CHECK_FALSE(sightHit(r, base, 7, 7).has_value());
+		TargetCand cand[] = {{31, range}, {8, 45}};
+		CHECK(pickTarget(kOpTargetReticle, cand, 0, 31) == 31);
+		for (auto contact : {CONTACT_NONE, CONTACT_SENSOR_QUALITY_1, CONTACT_VISUAL}) {
+			MissileLock lock;
+			const bool seen = mc2::contactVisibility(contact).blip;
+			const bool hit = seen && sightHit(r, airborne, 7, 7).has_value();
+			for (int i = 0; i < kLockDwellTicks; ++i) lock = lockStep(lock, {hit ? 31u : 0u, true});
+			CHECK(lock.locked == (contact != CONTACT_NONE));
+			if (lock.locked) {
+				CHECK(missileAimSource(false, false, lock.locked) == MissileAim::ReticleLock);
+				CHECK_FALSE(lockStep(lock, {}).locked);
+			}
+		}
+	}
+}
+
+TEST_CASE("pilot vertical bolt travels to contact instead of arriving at zero horizontal distance") {
+	CHECK(impactSurface(90, 0, 4, .02f) == Surface::Air);
+	CHECK(impactSurface(4, 0, 4, .02f) == Surface::Water);
+	CHECK(impactSurface(6.001f, 6, 4, .02f) == Surface::Land);
+	CHECK(remainingSquared(kSightPoint, 0,0,80) == 6400);
+	CHECK(remainingSquared(kSightPoint, 0,0,0) == 0);
+	CHECK_FALSE(reachedSightPoint(remainingSquared(kSightPoint, 0,0,20), 10, false));
+	CHECK_FALSE(reachedSightPoint(remainingSquared(kSightPoint, 0,0,10), 10, true));
+	CHECK(reachedSightPoint(remainingSquared(kSightPoint, 0,0,10), 10, false));
+	CHECK(reachedSightPoint(remainingSquared(kSightPoint, 3,4,0), 10, false));
+	for (int stock : {-1,0,1}) CHECK(remainingSquared(stock, 3,4,80) == 25);
 }

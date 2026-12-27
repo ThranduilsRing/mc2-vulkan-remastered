@@ -88,6 +88,8 @@ struct PackageChassis {
     std::vector<Hardpoint> hardpoints;
     std::vector<int> antiPersonnelOrdinals;   // component ordinals that may use AntiPersonnel mounts
 
+    int pilotSinkPercent = 100;   // heat removal only, independent of the lab and alpha-strike capacity
+
     const Hardpoint* hardpointByKey(unsigned int key) const {
         for (const Hardpoint& h : hardpoints) if (h.key == key) return &h;
         return nullptr;

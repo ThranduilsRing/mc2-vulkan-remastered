@@ -16,8 +16,20 @@
 #include "mc2str.h"
 
 class LogisticsScreen;
+class BattleMech;
+class LogisticsVariant;
 
 namespace mc2::shell {
+
+// A restored lance can have a hole where a pack update removed a chassis.
+// Preserve the other saved positions, even when the list is out of slot order.
+inline int firstFreeSlot( const auto& lance, int places )
+{
+	for ( int slot = 1; slot <= places; ++slot )
+		if ( std::ranges::none_of( lance, [slot]( auto* unit ) { return unit->getForceGroup() == slot; } ) )
+			return slot;
+	return 0;
+}
 
 enum class Kind { Bad, Image, Text, Button, List, Bar, Map, Model, Rect, Movie, Thumb };   // Thumb: the moving part of a scroll bar, for the list or text named by Source
 
@@ -94,6 +106,8 @@ inline std::string_view dropAction( std::string_view rules, std::string_view fro
 struct Page
 {
 	long width = 640, height = 480, music = -1;
+	bool recover = true;                   // allow automatic salvage when this page settles
+	bool workshop = false;                 // one page-local equipment transaction
 	bool salvage = false;                   // result: the page settles the mission itself, our salvage and pilot pages stay away
 	std::string background, skip, include, font = "roboto", escape = "mainmenu";
 	std::string edit;                       // typed letters go into this `var.`
@@ -110,6 +124,19 @@ struct Page
 };
 
 struct Rect { float x = 0, y = 0, w = 0, h = 0; bool has( float px, float py ) const { return px >= x && py >= y && px < x + w && py < y + h; } };
+
+struct Marker { float x, y; std::size_t number; };
+
+// Hallor04 assigns two objectives to one nav. Give both rows the same pin
+// before sorting them, so one number cannot paint over another.
+inline std::string debriefMarker( std::vector<Marker>& pins, float x, float y )
+{
+	if ( !( x >= 0 && x <= 1 && y >= 0 && y <= 1 ) ) return {};
+	for ( const auto& pin : pins )
+		if ( pin.x == x && pin.y == y ) return std::to_string( pin.number ) + ". ";
+	pins.push_back( { x, y, pins.size() + 1 } );
+	return std::to_string( pins.back().number ) + ". ";
+}
 
 // Scroll of a thumb pulled to the mouse: `seen` lines in sight and `last` the furthest top line, as thumb() has them
 inline long thumbScroll( float mouseY, float grab, const Rect& track, long seen, long last )
@@ -251,6 +278,8 @@ template <class File> bool readPage( File& f, Page& page, std::string& why )
 	page.width = f.num( "Width", 640 );
 	page.height = f.num( "Height", 480 );
 	page.music = f.num( "Music", -1 );
+	page.recover = f.num( "Recover", 1 ) != 0;
+	page.workshop = f.num( "Workshop", 0 ) != 0;
 	page.salvage = f.num( "Salvage", 0 ) != 0;
 	page.background = f.str( "Background" );
 	page.skip = f.str( "Skip" );
@@ -290,7 +319,7 @@ template <class File> bool readPage( File& f, Page& page, std::string& why )
 template <class File> std::vector<Letters> readLetters( File& f )
 {
 	std::vector<Letters> out;
-	for ( int i = 0; i < 16 && f.seekBlock( "Letters" + std::to_string( i ) ); ++i )
+	for ( int i = 0; i < 32 && f.seekBlock( "Letters" + std::to_string( i ) ); ++i )
 	{
 		Letters l;
 		l.height = f.num( "Height", 0 );
@@ -346,8 +375,70 @@ inline bool shortcutDone( int entryRow, int x, int y, bool horizontal, bool down
 
 // The screen `name` of the running solo campaign's mod; null when the mod brings none (then ours is used) or its file is bad (logged).
 std::unique_ptr<LogisticsScreen> open( std::string_view name, bool lost = false );
-bool settles( const LogisticsScreen* page );   // a result page with Salvage = 1: nothing of ours follows it
+enum class LossChoice { Ask, Retry, Skip };
+LossChoice lossChoice( const LogisticsScreen* page );
+bool settles( const LogisticsScreen* page );   // settlement or retry is handled by this page alone
+LogisticsVariant* salvageVariant( BattleMech* m );   // shared by the MC1 field list and automatic settlement
 void grantStart();                             // units, pilots and money of data/ui/shell/start.fit, block [<first mission>]
+
+inline void debriefButton( Page& page, long x, const std::string& label, const std::string& action, const std::string& show = {} )
+{
+	Item button;
+	button.kind = Kind::Rect;
+	button.x = x; button.y = 552; button.w = 135; button.h = 23;
+	button.show = show;
+	button.color = 0xff18302c;
+	page.items.push_back( button );
+	button.kind = Kind::Button;
+	button.color = 0xffffffff;
+	button.text = label; button.action = action;
+	button.size = 14; button.align = 2; button.shadow = true;
+	page.items.push_back( button );
+}
+
+// A debrief can pass the exit check with only the small close icon. Reuse its
+// whole action so the clock and contract selection advance exactly as on Escape.
+inline void debriefContinue( Page& page )
+{
+	const auto leaves = []( std::string_view action ) { return action == "next" || action.ends_with( ";next" ); };
+	// Current imports already switch between Continue, Try Again and Go On at this position.
+	if ( page.salvage || page.width != 800 || page.height != 600 || page.background != "debrief.png" ) return;
+	// Both colours of the 0.2.0 goal label predate the numbered map. Use
+	// the pin shared by co-located goals, not the row's position after sorting.
+	for ( Item& it : page.items )
+	{
+		if ( it.kind == Kind::Text && it.row == "goals" && it.text == "{name}" )
+			it.text = "{marker}{name}";
+	}
+	std::string action = leaves( page.escape ) ? page.escape : "";
+	for ( const Item& it : page.items )
+	{
+		if ( !it.row.empty() || !leaves( it.action ) ) continue;
+		if ( it.kind == Kind::Button && it.show.empty() && !it.text.empty() &&
+		     it.w > 0 && it.h > 0 && it.x >= 0 && it.y >= 0 && it.x <= page.width - it.w && it.y <= page.height - it.h ) return;
+		if ( action.empty() && it.art == "close.png" && it.show.empty() ) action = it.action;
+	}
+	if ( !action.empty() ) debriefButton( page, 646, "Continue", action );
+}
+
+// Older MW4 imports put the victory transaction on every exit, including Escape.
+// Replace the entire chain before the shell can execute any part of it.
+inline void debriefRetry( Page& page )
+{
+	page.start.clear();  // No on-entry victory actions from an older page.
+	page.escape = "retry;next";
+	for ( Item& it : page.items )
+		if ( it.action == "next" || it.action.ends_with( ";next" ) )
+		{
+			it.action = page.escape;
+			if ( it.kind == Kind::Button ) it.text = "Retry";
+		}
+	// Retry bypasses the usual loss dialog. Keep its unpaid advance available
+	// on the 0.2.0 debrief without running the victory actions on either exit.
+	if ( page.width == 800 && page.height == 600 && page.background == "debrief.png" )
+		debriefButton( page, 501, "Go On (no pay)", "skip;next", "{canskip}" );
+}
+
 // A page must have a button that leaves it: `next` on the result page, `launch`, `mainmenu` or `go:` on the others.
 inline bool hasWayOut( const Page& page, bool result )
 {
@@ -372,6 +463,23 @@ struct NamedVariants
 inline bool inFolder( std::string_view file )
 {
 	return file.find( ".." ) == file.npos && file.find( ':' ) == file.npos && !file.starts_with( '/' ) && !file.starts_with( '\\' );
+}
+
+inline long jumpingSkill( auto& skills, const std::string& pilot, auto&& read )
+{
+	// 0.2.0 put the value beside the bay portraits. Cache misses too, so
+	// selecting a pilot never probes the filesystem on every HUD frame.
+	auto [entry, missing] = skills.try_emplace( pilot, 0 );
+	if ( missing && pilot.starts_with( "mc1_" ) && inFolder( pilot ) )
+	{
+		const std::string text = read( "data/ui/shell/jumping_" + pilot + ".txt" );
+		long value = 0;
+		const auto end = text.data() + text.size();
+		const auto parsed = std::from_chars( text.data(), end, value );
+		if ( parsed.ec == std::errc{} && parsed.ptr == end )
+			entry->second = std::clamp( value, 0L, 100L );
+	}
+	return entry->second;
 }
 
 std::string_view nameOfCell( int x, int y );   // logistics grid cell -> screen name, "" = never from a mod

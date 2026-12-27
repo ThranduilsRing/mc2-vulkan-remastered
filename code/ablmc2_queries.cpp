@@ -3,6 +3,8 @@
 #include "objective_script_bridge.h"
 #include "ablmc2_internal.h"
 #include "abl_script_events.h"
+#include "net/runtime.h"
+#include "utils/mc2log.h"
 #include "Gates/preferences_values.h"
 #include <cmath>
 #include <algorithm>
@@ -886,7 +888,7 @@ void execGetLastTacOrder(void) {
 
 // Movers record a watch ID, turrets record a terrain part ID. Never infer
 // ownership from the victim's contacts or team.
-static GameObjectPtr mw4Shooter(unsigned id) {
+static GameObjectPtr recordedShooter(unsigned id) {
 	if (id < MIN_TERRAIN_PART_ID)
 		return ObjectManager->getByWatchID(id);
 	auto* turret = getObject(id);
@@ -904,7 +906,7 @@ void execMW4LastAttacker (void) {
 		auto* record = pilot->getAttackerInfo(ids[i]);
 		if (!record || record->lastTime < newest) continue;
 		newest = record->lastTime;
-		auto* shooter = mw4Shooter(ids[i]);
+		auto* shooter = recordedShooter(ids[i]);
 		part = !shooter ? -1 : shooter->isMover() && shooter->getCommanderId() == 0 ? 512 : shooter->getPartId();
 	}
 	ABLi_pushInteger(part);
@@ -924,7 +926,7 @@ void execMW4NewStrikes (void) {
 		const float stamp = -record->lastTime - 1.0f;
 		if (stamp >= seen[i]) continue;
 		seen[i] = stamp;
-		auto* shooter = mw4Shooter(ids[i]);
+		auto* shooter = recordedShooter(ids[i]);
 		if (shooter && shooter->isMover() && shooter->getCommanderId() == 0) ++strikes;
 	}
 	ABLi_pushInteger(strikes);
@@ -947,20 +949,22 @@ void execMW4Strength (void) {
 	ABLi_pushInteger(std::lround(tons * 10.0f));
 }
 
-void execMW4FindTarget (void) {
-	auto* source = getObject(ABLi_popInteger());
-	float best = ABLi_popReal();
-	const int types = ABLi_popInteger();
+// Reports can narrow a search, never bypass contact, allegiance, range or type checks.
+static long contactTarget(GameObjectPtr source, float best, int types, std::span<GameObjectPtr> reports = {}) {
 	constexpr int vehicle = 1, mech = 2, air = 4, turret = 32, building = 64, unarmed = 128;
 	long part = -1;
+	auto priority = reports.end();
 	if (source && source->getTeam()) {
 		const auto consider = [&](GameObjectPtr target, int kind) {
 			if (!target || !(types & kind) || !target->getExists() || target->isDestroyed() || target->isDisabled()
 				|| !source->getTeam()->isEnemy(target->getTeam())) return;
 			const float distance = source->distanceFrom(target->getPosition());
-			if (distance > best || (distance == best && part >= 0)) return;
+			if (distance > best || (reports.empty() && distance == best && part >= 0)) return;
+			const auto rank = std::find(reports.begin(), priority, target);
+			if (!reports.empty() && rank == priority) return;
 			if (!target->isMover() && (!source->lineOfSight(target) || getObject(target->getPartId()) != target)) return;
-			best = distance;
+			if (reports.empty()) best = distance;
+			else priority = rank;
 			part = target->getPartId();
 		};
 		// Keep the existing enemy contact criteria for movers. Unarmed is a
@@ -981,5 +985,92 @@ void execMW4FindTarget (void) {
 			for (long i = 0; i < ObjectManager->getNumBuildings(); ++i)
 				consider(ObjectManager->getBuilding(i), building);
 	}
-	ABLi_pushInteger(part);
+	return part;
+}
+
+void execMW4FindTarget (void) {
+	auto* source = getObject(ABLi_popInteger());
+	const float range = ABLi_popReal();
+	ABLi_pushInteger(contactTarget(source, range, ABLi_popInteger()));
+}
+
+void execFindGroupContact (void) {
+	const int unit = ABLi_popInteger();
+	const float range = ABLi_popReal();
+	const int types = ABLi_popInteger();
+	const auto roster = ABLi_popIntBuf();
+	const int first = ABLi_popInteger();
+	const int count = ABLi_popInteger();
+	const bool focus = ABLi_popBoolean();
+	auto* source = ObjectManager ? getObject(unit, true) : nullptr;
+	if (!source || !source->isMover() || !source->getTeam() || source->isDisabled() || source->isDestroyed()
+		|| !std::isfinite(range) || range <= 0 || first < 0 || count < 2 || count > MAX_MOVERS
+		|| first > roster.size() || count > roster.size() - first) {
+		ABLi_pushInteger(-1);
+		return;
+	}
+	const auto group = roster.subspan(first, count);
+	if (std::ranges::find(group, source->getPartId()) == group.end()) {
+		ABLi_pushInteger(-1);
+		return;
+	}
+	// Read the script's current roster on demand. A removed or captured member
+	// cannot keep directing its old squad, and no second roster needs saving.
+	std::vector<GameObjectPtr> reports;
+	for (int id : group) {
+		if (id < MIN_MOVER_PART_ID || id > MAX_MOVER_PART_ID) continue;
+		auto* peer = getObject(id, true);
+		if (!peer || peer == source || !peer->isMover() || peer->getTeam() != source->getTeam()
+			|| peer->isDisabled() || peer->isDestroyed() || peer->getStatus() == OBJECT_STATUS_SHUTDOWN) continue;
+		auto* pilot = peer->getPilot();
+		if (!pilot) continue;
+		const auto report = [&](GameObjectPtr enemy) {
+			if (enemy && enemy->getExists() && !enemy->isDisabled() && !enemy->isDestroyed()
+				&& source->getTeam()->isEnemy(enemy->getTeam())) reports.push_back(enemy);
+		};
+		report(ObjectManager->getByWatchID(pilot->reportedTarget()));
+		unsigned ids[MAX_ATTACKERS]{};
+		const long n = pilot->getAttackers(ids, 5.0f);
+		for (long i = 0; i < n; ++i) report(recordedShooter(ids[i]));
+		if (!focus && !reports.empty()) break;
+	}
+	// A shared alert lets each member choose its own nearest eligible contact.
+	// Focus instead follows the first eligible report in stable roster order.
+	ABLi_pushInteger(reports.empty() ? -1 : focus ? contactTarget(source, range, types, reports)
+		: contactTarget(source, range, types));
+}
+
+void execFieldPointVisible (void) {
+	const int slot = ABLi_popInteger();
+	ABLi_pushBoolean(mission && !MPlayer && !mc2::net::active() && mission->fieldGuide.revealed(slot));
+}
+
+void execSetGroupMode (void) {
+	const int group = ABLi_popInteger();
+	const int mode = ABLi_popInteger();
+	if (!mission || MPlayer || mc2::net::active() || group < 0 || group >= std::ssize(mission->fieldGuide.modes)) return;
+	mission->fieldGuide.modes[group] = mode;
+	MC2_LOG(Sim, Info, "MW4 group order group={} mode={}", group, mode);
+}
+
+void execGetGroupMode (void) {
+	const int group = ABLi_popInteger();
+	ABLi_pushInteger(mission && !MPlayer && !mc2::net::active() && group >= 0 && group < std::ssize(mission->fieldGuide.modes)
+		? mission->fieldGuide.modes[group] : 0);
+}
+
+void execSetFieldPoint (void) {
+	const int slot = ABLi_popInteger();
+	const float x = ABLi_popReal();
+	const float y = ABLi_popReal();
+	const int number = ABLi_popInteger();
+	const bool visible = ABLi_popBoolean();
+	const auto label = ABLi_popCharBuf();
+	if (mission && !MPlayer && !mc2::net::active()) mission->fieldGuide.setPoint(slot, x, y, number, visible, label);
+}
+
+void execSetFieldFocus (void) {
+	const int slot = ABLi_popInteger();
+	const int part = ABLi_popInteger();
+	if (mission && !MPlayer && !mc2::net::active()) mission->fieldGuide.focus(slot, part);
 }

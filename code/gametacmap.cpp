@@ -382,6 +382,8 @@ void GameTacMap::render()
 	for ( const auto& ping : refreshAlertPings() )
 		drawPing( ping );
 
+	for (const auto& pin : mc2::render_view::hud().fieldMarkers)
+		CObjective::RenderMarkers(pin, this, false);
 }
 
 // factored VERBATIM from the legacy render() (slice E) — shared by the legacy
@@ -504,7 +506,7 @@ int GameTacMap::extractBlips( unsigned long* colors, unsigned long* ringColors,
 		if (mover && mover->getExists() && !(mover->isDestroyed() || mover->isDisabled()))
 		{
 			// Foot infantry / powered armor: IsSensorContact=FALSE ground vehicles (nullSignature set) and ELEMENTAL class.
-			if (!mc2::radar::listsOnRadar(mover->getObjectClass(), mover->hasNullSignature()))
+			if (mover->sensorHiddenByScript() || !mc2::radar::listsOnRadar(mover->getObjectClass(), mover->hasNullSignature()))
 				continue;
 			SensorSystem* pSensor = mover->getSensorSystem();
 			float range = pSensor ? pSensor->getRange() : 0;
@@ -737,6 +739,17 @@ bool GameTacMap::renderImGui()
 		}
 	}
 
+	for (const auto& pin : mc2::render_view::hud().fieldMarkers) {
+		gos_VERTEX v;
+		auto pos = pin.position;
+		worldToTacMap(pos, v);
+		const ImVec2 at = toPanel(v.x, v.y);
+		const char* label = pin.markerText.c_str();
+		const auto size = ImGui::CalcTextSize(label);
+		const ImVec2 p(at.x - size.x * 0.5f, at.y - size.y * 0.5f);
+		dl->AddText(ImVec2(p.x + 1, p.y + 1), IM_COL32_BLACK, label);
+		dl->AddText(p, pin.primary ? IM_COL32(255, 225, 60, 255) : IM_COL32(110, 210, 255, 255), label);
+	}
 	dl->PopClipRect();
 
 	// ---- 4) interactions: ImGui-native hit-testing, same dispatch calls as
@@ -1035,7 +1048,7 @@ void GameTacMap::drawPilotRadar( ImDrawList* dl, float x, float y, float size, c
 		for ( long i = 0, n = ObjectManager->getNumMovers(); i < n; ++i )
 		{
 			MoverPtr m = ObjectManager->getMover( i );
-			if ( !m || !mc2::pilot::liveContact( m->isDestroyed(), m->isDisabled() ) ) continue;   // wrecks drop off, as on the stock tactical map
+			if ( !m || m->sensorHiddenByScript() || !mc2::pilot::liveContact( m->isDestroyed(), m->isDisabled() ) ) continue;
 			const bool ours = m->getTeamId() == Team::home->id;
 			if ( !ours && !m->contactView.blip ) continue;   // an enemy shows only while a sensor holds it
 			const float dx = m->getPosition().x - centre.x, dy = m->getPosition().y - centre.y;
@@ -1045,6 +1058,16 @@ void GameTacMap::drawPilotRadar( ImDrawList* dl, float x, float y, float size, c
 			const float s = size * 0.025f + 1.5f;
 			dl->AddRectFilled( ImVec2( p.x - s, p.y - s ), ImVec2( p.x + s, p.y + s ), ours ? IM_COL32( 90, 240, 120, 255 ) : IM_COL32( 255, 60, 50, 255 ) );
 		}
+	for (const auto& pin : mc2::render_view::hud().fieldMarkers) {
+		const glm::vec2 delta(pin.position - centre);
+		const float right = glm::dot(delta, rgt) / R, ahead = glm::dot(delta, fwd) / R;
+		const float extent = std::max(std::abs(right), std::abs(ahead));
+		if (extent > 1 && !pin.primary) continue;
+		const float scale = reach * 0.88f / std::max(0.88f, extent);
+		const auto label = ImGui::CalcTextSize(pin.markerText.c_str());
+		dl->AddText(ImVec2(mid.x + right * scale - label.x / 2, mid.y - ahead * scale - label.y / 2),
+			pin.primary ? IM_COL32(255, 225, 60, 255) : IM_COL32(110, 210, 255, 255), pin.markerText.c_str());
+	}
 	dl->PopClipRect();
 	const float a = size * 0.045f;
 	dl->AddTriangleFilled( ImVec2( mid.x, mid.y - a * 1.4f ), ImVec2( mid.x - a, mid.y + a ), ImVec2( mid.x + a, mid.y + a ), IM_COL32( 255, 255, 255, 255 ) );

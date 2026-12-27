@@ -152,7 +152,8 @@ struct State {
     int waypoint = -1;
     Task previous;
     bool previousBuilding = false;
-    Point waypointPosition;
+    Point waypointPosition, scout;
+    int scoutUntil = 0;
     std::vector<int> active;
     int tick = 0, next = 0;
     long focus = 0, capturer = 0;
@@ -756,9 +757,12 @@ void Mission::updateMissionTest(bool report) {
         }
     }
     const bool timeout = scenarioTime >= mc2::gate::get<"MC2_PLAY_MISSION_SECONDS">();
-    const bool ended = scenarioResult != mis_PLAYING || terminationResult == 9999;
+    // Headless runs have no results UI. Read the engine's decision on the
+    // first countdown tick, before the next mission script can overwrite it.
+    const auto result = SmokeMode::state().headless && scenarioResult == mis_PLAYING ? getStatus() : scenarioResult;
+    const bool ended = result != mis_PLAYING || terminationResult == 9999;
     if (ended || timeout) {
-        const bool won = scenarioResult == mis_PLAYER_WIN_BIG || scenarioResult == mis_PLAYER_WIN_SMALL;
+        const bool won = result == mis_PLAYER_WIN_BIG || result == mis_PLAYER_WIN_SMALL;
         int losses = 0, survivors = 0;
         for (long i = 0; i < Team::home->getRosterSize(); ++i) {
             auto* unit = Team::home->getMover(i);
@@ -783,7 +787,7 @@ void Mission::updateMissionTest(bool report) {
         // A process cannot certify its own exit or the wrapper verdict. The offline check
         // joins this receipt to the wrapper's final PASS and rejects missing evidence.
         mc2::fmt::print_err("[MISSION_AUDIT v1] engine={} result={} termination={} timeout={} errors={} assisted={} invulnerable={} forced={} skip={} soak={} diagnostic={} overrides={} required={} passed={} failed={} optional_passed={} optional_failed={} optional_pending={} inconsistent={} seed={} tick={} eligible={} harness={} fair={}\n",
-            won ? "WIN" : ended ? "LOSS_OR_ABORT" : "TIMEOUT", scenarioResult, terminationResult, timeout, errors,
+            won ? "WIN" : ended ? "LOSS_OR_ABORT" : "TIMEOUT", result, terminationResult, timeout, errors,
             proof.assisted, bot.immune, bot.forced, bot.skip, bot.soak, !gotoSpec.empty(), bot.overrides,
             required, completed, requiredFailed, passed - completed, failed - requiredFailed,
             pending - required + completed + requiredFailed, proof.inconsistent(), SmokeMode::state().seed, tick,
@@ -841,9 +845,9 @@ void Mission::updateMissionTest(bool report) {
         auto* unit = ObjectManager->getMover(i);
         if (visible(unit)) observe(unit);
     }
-    // Only inspect structures at briefed points. A marker can guide movement through fog,
-    // but it cannot identify a target or reveal a transfer.
-    auto buildingAt = [&](Point point) -> long {
+    // Only the assisted batch can approach an undisclosed subject of an active objective.
+    const bool assistedBatch = gotoSpec.empty() && mc2::gate::get<"MC2_PLAY_MISSION_INVULNERABLE">();
+    auto buildingAt = [&](Point point, bool captureSite = false) -> long {
         if (!point.known()) return 0;
         long key = 0;
         float best = 32;
@@ -851,8 +855,8 @@ void Mission::updateMissionTest(bool report) {
             auto* building = ObjectManager->getBuilding(i);
             if (!building || !building->getExists()) continue;
             const float d = point.distance(xy(building->getPosition()));
-            if (d > best || (building->getTeam() != Team::home &&
-                !Team::home->teamLineOfSight(building->getPosition(), 0.f))) continue;
+            if (d > best || (!(captureSite && assistedBatch) && building->getTeam() != Team::home &&
+                !Team::home->teamLineOfSight(building->getLOSPosition(), building->getAppearRadius()))) continue;
             observe(building);
             key = keyOf(building);
             best = d;
@@ -935,12 +939,13 @@ void Mission::updateMissionTest(bool report) {
             if (auto* flag = dynamic_cast<CBooleanFlagIsSet*>(condition))
                 flags.push_back({flag->Status() == OS_SUCCESSFUL, flag->FlagID(), flag->FlagValue()});
         if (auto index = mc2::player::flagProducer(flags, producers)) destination = objectives[*index];
+        Point scout;
         auto subject = [&](CObjectiveCondition* condition) -> long {
             if (auto* specific = dynamic_cast<CSpecificUnitObjectiveCondition*>(condition)) {
                 auto* object = ObjectManager->getByWatchID(specific->UnitWatchID());
                 if (object && object->isMover() && visible(static_cast<Mover*>(object))) return keyOf(object);
             } else if (dynamic_cast<CSpecificStructureObjectiveCondition*>(condition)) {
-                return buildingAt(xy(condition->GetObjectivePosition()));
+                return buildingAt(xy(condition->GetObjectivePosition()), condition->Species() == CAPTURE_STRUCTURE);
             }
             return 0;
         };
@@ -969,6 +974,12 @@ void Mission::updateMissionTest(bool report) {
             if (!key) {
                 if (dynamic_cast<CSpecificStructureObjectiveCondition*>(condition))
                     tasks.push_back({Action::Move, g, 0, xy(condition->GetObjectivePosition())});
+                else if (!scout.known() && assistedBatch) {
+                    // Assisted runs can scout an unmarked objective. Attacks still require contact.
+                    auto* specific = dynamic_cast<CSpecificUnitObjectiveCondition*>(condition);
+                    auto* unit = specific ? ObjectManager->getByWatchID(specific->UnitWatchID()) : nullptr;
+                    if (unit && unit->getExists()) scout = xy(unit->getPosition());
+                }
                 continue;
             }
             const auto& c = seen.at(key);
@@ -987,6 +998,7 @@ void Mission::updateMissionTest(bool report) {
         if (before == tasks.size()) {
             Point marker{destination->MarkerX(), destination->MarkerY()};
             if (destination->DisplayMarker() && marker.known()) tasks.push_back({Action::Move, g, 0, marker});
+            else if (scout.known()) tasks.push_back({Action::Move, g, 0, scout});
             else mc2::fmt::print_err("[PLAYER_BLOCKED] tick={} goal={} missing=visible_subject_or_marker\n", tick, g);
         }
     }
@@ -1056,19 +1068,35 @@ void Mission::updateMissionTest(bool report) {
         }
     }
 
-    auto task = selectTask(bot, goals, tasks, centre, speed);
-    const bool extracting = task.act == Action::Extract;
-    const bool captureObjective = task.act == Action::Capture;
-    GameObjectPtr objectiveTarget = task.target ? objects.at(task.target) : nullptr;
-    // Keep only movement produced by the current decision. If no position is known,
-    // cancel the old pursuit through the same admission path, never walk to (0,0).
-    auto location = world(task.point);
     const auto passable = [](glm::vec3 point) {
         if (!Terrain::IsGameSelectTerrainPosition(point)) return false;
         int row, col;
         land->worldToCell(point, row, col);
         return GameMap->getPassable(row, col);
     };
+    auto task = selectTask(bot, goals, tasks, centre, speed);
+    // A disclosed primary with no contact or marker needs reconnaissance.
+    // Hold a local destination between decisions. Never query a hidden subject.
+    if (task.act == Action::Wait && gotoSpec.empty() && tasks.empty() &&
+        std::ranges::any_of(goals, [](const Goal& g) { return g.open && g.ready && g.required; })) {
+        if (tick >= bot.scoutUntil || centre.distance(bot.scout) < 100.f) {
+            bot.scout = {};
+            const float angle = std::atan2(-centre.y, -centre.x) + (tick / (30 * hz)) * 1.57f;
+            for (int i = 0; i < 8; ++i) {
+                const float a = angle + i * 0.785398f;
+                Point p{centre.x + 1200.f * std::cos(a), centre.y + 1200.f * std::sin(a)};
+                if (p.known() && passable(world(p))) { bot.scout = p; break; }
+            }
+            bot.scoutUntil = tick + 30 * hz;
+        }
+        if (bot.scout.known()) task = {Action::Move, -1, 0, bot.scout};
+    } else bot.scoutUntil = 0;
+    const bool extracting = task.act == Action::Extract;
+    const bool captureObjective = task.act == Action::Capture;
+    GameObjectPtr objectiveTarget = task.target ? objects.at(task.target) : nullptr;
+    // Keep only movement produced by the current decision. If no position is known,
+    // cancel the old pursuit through the same admission path, never walk to (0,0).
+    auto location = world(task.point);
     bot.previous = task;
     bot.previousBuilding = objectiveTarget && !objectiveTarget->isMover();
     bot.waypoint = waypointFor(task, routeSize);
@@ -1077,8 +1105,11 @@ void Mission::updateMissionTest(bool report) {
         auto& progress = bot.navigation[bot.waypoint];
         progress.lastSample = tick;
         if (progress.alternate()) {
-            for (glm::vec3 shift : {glm::vec3(160, 0, 0), glm::vec3(-160, 0, 0), glm::vec3(0, 160, 0)}) {
-                if (passable(location + shift)) { location += shift; break; }
+            // A passable cell can still have no long-range path. Try a different approach on retry.
+            const glm::vec3 shifts[] = {{160, 0, 0}, {-160, 0, 0}, {0, 160, 0}, {0, -160, 0}};
+            for (int i = 0; i < 4; ++i) {
+                const auto candidate = location + shifts[progress.attempts ? 3 - i : i];
+                if (passable(candidate)) { location = candidate; break; }
             }
         }
     }

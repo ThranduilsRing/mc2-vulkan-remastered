@@ -1283,6 +1283,12 @@ class Camera
 			return position;
 		}
 
+		// The pilot has already swept the eye against terrain. The tactical soft
+		// floor would lift it again and rotate the centre ray off the aim point.
+		void setPilotEyePlaced(bool placed) { pilotEyePlaced = placed; }
+	private:
+		bool pilotEyePlaced = false;
+	public:
 		float getCameraShiftZ (void) { return cameraShiftZ; }
 		// Pilot cockpit view: the focus height is normally the terrain under the focus; a first-person eye needs it pinned.
 		void overrideFocusZ (float z) { cameraShiftZ = goalPositionZ = position.z = z; }

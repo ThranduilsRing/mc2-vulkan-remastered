@@ -1456,22 +1456,23 @@ TEST_CASE("AuthoredOrderProduction/a bad global map area cell refuses move data 
     std::vector<short> cells(180 * 180, -1); cells[0] = 99; cells[10 * 180 + 10] = 0; cells[20 * 180 + 20] = 1;
     REQUIRE(out.writePacket(14, reinterpret_cast<MemoryPtr>(cells.data()), static_cast<long>(cells.size() * sizeof(short))) > 0);
     out.close(); PacketFile in; REQUIRE(in.open(path.c_str()) == NO_ERR);
-    CHECK(MOVE_readData(&in, 0) == 0); CHECK(GameMap == nullptr && !GlobalMoveMap[0] && !GlobalMoveMap[1] && !GlobalMoveMap[2]);
+    CHECK(MOVE_readData(&in, 0) == 0); CHECK((GameMap == nullptr && !GlobalMoveMap[0] && !GlobalMoveMap[1] && !GlobalMoveMap[2]));
     in.close(); std::remove(path.c_str());
     MOVE_buildData(180, 180, nullptr, 0, nullptr); REQUIRE(GameMap != nullptr);
+    GlobalMoveMap[0]->isGateDisabledCallback = [](int) { return false; }; GlobalMoveMap[0]->isGateOpenCallback = [](int) { return true; };
     GlobalPathStep globalPath[MAX_GLOBAL_PATH]; const long start = GlobalMoveMap[0]->calcArea(90, 40), goal = GlobalMoveMap[0]->calcArea(90, 140);
-    CHECK(start >= 0 && goal >= 0 && GlobalMoveMap[0]->calcPath(start, goal, globalPath, 90, 40, 90, 140) > 0);
+    CHECK((start >= 0 && goal >= 0 && GlobalMoveMap[0]->calcPath(start, goal, globalPath, 90, 40, 90, 140) > 0));
 }
 
 TEST_CASE("AuthoredOrderProduction/an old mission path graph keeps the validated grid and rebuilds all three maps") {
     MovementWorld world; MOVE_init(21);
     const std::string path = (std::filesystem::temp_directory_path() / "mc2_old_path_graph.pak").string();
-    MissionMap map; map.init(360, 360);
+    MissionMap map; map.init(180, 180); // Must fit MovementWorld's 60 terrain vertices per side.
     for (auto& cell : map.map) cell.data = 0x400u; // passable interior
     map.cellAt(120, 172).data = 0x2f2u;             // m0101's impassable cell
     PacketFile out; REQUIRE(out.create(path.c_str()) == NO_ERR); out.reserve(4 + 3 * 17 + 2);
     REQUIRE(map.write(&out, 0, false) == 4);
-    int32_t header[]{0x022511, 360, 360, 30, 12, 12, 1, 0, 0, 0};
+    int32_t header[]{0x022511, 180, 180, 30, 6, 6, 1, 0, 0, 0};
     int32_t zero = 0;
     for (int mapIndex = 0; mapIndex < 3; ++mapIndex) {
         for (int i = 0; i < 10; ++i) REQUIRE(out.writePacket(4 + mapIndex * 17 + i, reinterpret_cast<MemoryPtr>(&header[i]), sizeof(header[i])) > 0);
@@ -1483,8 +1484,8 @@ TEST_CASE("AuthoredOrderProduction/an old mission path graph keeps the validated
     CHECK(MOVE_readData(&in, 0) == 4 + 3 * 17 + 2);
     in.close(); std::remove(path.c_str());
     REQUIRE(GameMap != nullptr);
-    CHECK(GameMap->width == 360); CHECK(GameMap->height == 360);
-    CHECK(GameMap->cellAt(120, 172).data == 0x2f2u);
+    CHECK(GameMap->width == 180); CHECK(GameMap->height == 180);
+    CHECK(GameMap->cellAt(120, 172).data == (0x2f2u & ~MAPCELL_MOVER_MASK)); // Untagged mission cells discard stale occupants.
     for (int level = 0; level < 3; ++level) { REQUIRE(GlobalMoveMap[level] != nullptr); CHECK_FALSE(GlobalMoveMap[level]->badLoad); }
     CHECK(GlobalMoveMap[0]->numAreas > 0);
     CHECK(GlobalMoveMap[0]->numOffMapAreas > 0);

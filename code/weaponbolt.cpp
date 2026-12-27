@@ -10,6 +10,7 @@
 //===========================================================================//
 
 #include "weaponbolt_internal.h"
+#include "Gates/gate.h"
 #include "soft_splash.h"
 #include "salvo_roll.h"
 #include "mech.h"
@@ -488,8 +489,9 @@ void WeaponBolt::splitSalvo(GameObjectPtr source, GameObjectPtr dest, long sourc
 			glm::vec3 at = *targetPosition + glm::vec3(scatter.x, scatter.y, 0.0f);
 			at.z = TerrainRuntime::groundElevation(at);
 			extra[i]->connect(source, at, &weaponShot, sourceHS, false);
-		} else if (where == mc2::combat::SalvoDest::Target) extra[i]->connect(source, dest, &weaponShot, sourceHS, targetHS, false);
-		else extra[i]->connect(source, *targetPosition, &weaponShot, sourceHS, false);
+		} else if (where == mc2::combat::SalvoDest::Target) extra[i]->connect(source, dest, &weaponShot, sourceHS, targetHS, false,
+			targetHotSpot == mc2::pilot::kSightPoint ? targetPosition.get() : nullptr);
+		else extra[i]->connect(source, *targetPosition, &weaponShot, sourceHS, false, targetHotSpot == mc2::pilot::kSightPoint);
 		// connect() copies the shot through WeaponShotInfo::init, whose 0.25 quantisation truncates a 1/20 share to 0.
 		extra[i]->weaponShot.damage = weaponShot.damage;
 		extra[i]->salvoId = salvoId;
@@ -508,6 +510,13 @@ void WeaponBolt::submitDamage(GameObjectPtr target)
     } else {
         traceCombat("damage", "direct", target, &weaponShot);
         target->handleWeaponHit(&weaponShot);
+        // A launch records intended damage. Report the recipient's state
+        // after the impact as well, including beams that end on a later tick.
+        if (targetHotSpot == mc2::pilot::kSightPoint && mc2::gate::get<"MC2_DEV">()) {
+            const auto at = *targetPosition / worldUnitsPerMeter;
+            mc2::fmt::print_out("[PILOT v1] event=impact turn={} part={} master={} at_m={:.3f},{:.3f},{:.3f} dmg={:.2f} disabled={} destroyed={}\n",
+                turn, target->getPartId(), weaponShot.masterId, at.x, at.y, at.z, weaponShot.damage, target->isDisabled(), target->isDestroyed());
+        }
     }
 }
 
@@ -725,7 +734,7 @@ void WeaponBolt::Load (WeaponBoltData *data, GameObjectWatchID savedAimedTarget)
 	targetWID = data->targetWID;
 	targetHotSpot = data->targetHotSpot;
 
-	if ((data->targetPosition.x == data->targetPosition.y) &&
+	if (targetHotSpot != mc2::pilot::kSightPoint && (data->targetPosition.x == data->targetPosition.y) &&
 		(data->targetPosition.x == data->targetPosition.z))
 		targetPosition = nullptr;
 	else

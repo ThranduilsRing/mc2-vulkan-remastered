@@ -2,6 +2,7 @@
 // A saved inventory mech comes back on the current catalog or is reported; it is never lost silently (Gulag 0.5.1 save, 11 mechs).
 #include "doctest.h"
 #include "career_home.h"
+#include "career_archive.h"
 #include "inventory_restore.h"
 #include "test_repo_root.h"
 #include <fstream>
@@ -205,6 +206,8 @@ TEST_CASE("inventory_restore/a save asks the catalog for each chassis it names o
 // To run RED, retain this test and CMakeLists and restore the production files
 // from origin/main; the optional new helper slices are empty on that revision.
 namespace refused_campaign {
+constexpr long CAMPAIGN_SAVE_FINISHED = -3;
+namespace PlayerFrontEnd { std::string_view activeModId() { return "mw4_campaign"; } }
 constexpr long NO_ERR = 0, INVALID_FILE_NAME = -1, BAD_WRITE_ERR = -2;
 std::vector<std::string> messages;
 template<class... Args>
@@ -228,7 +231,16 @@ struct FitIniFile {
         current = name;
         return blocks.contains(current) ? NO_ERR : INVALID_FILE_NAME;
     }
-    long readIdLong(const char* key, long& out) {
+    long readIdString(std::string_view key, char* out, std::size_t size) {
+        const auto& row = blocks.at(current);
+        const auto it = row.find(std::string(key));
+        if (it == row.end() || it->second.size() >= size) return INVALID_FILE_NAME;
+        std::ranges::copy(it->second, out);
+        out[it->second.size()] = 0;
+        return NO_ERR;
+    }
+    long readIdLong(std::string_view name, long& out) {
+        const std::string key(name);
         const auto block = blocks.find(current);
         if (block == blocks.end()) return INVALID_FILE_NAME;
         const auto value = block->second.find(key);
@@ -322,11 +334,14 @@ struct Campaign {
     bool operator==(const Campaign&) const = default;
 };
 struct LogisticsMissionInfo {
+    bool finished = false;
+    bool savedCampaignFinished() const { return finished; }
     int loads = 0;   // the live object counts the loads it ran; a refused file must never reach it
     std::string contract;   // the map the loaded file left in the home slot
     bool contractIs(const std::string& mission) const { return contract == mission; }
     std::expected<void, long> load(FitIniFile& file, const mc2::career::HomeSlot& = {}) {
         ++loads;
+        finished = file.blocks.contains("Completed");
         if (file.missionFails) return std::unexpected(INVALID_FILE_NAME);
         return {};
     }
@@ -467,6 +482,15 @@ FitIniFile saved(std::string chassis, bool custom = true) {
     file.blocks["Inventory0"] = {{"Chassis", chassis}};
     if (custom) file.blocks["Variant0"] = {{"Chassis", chassis}, {"VariantName", "Custom"}};
     return file;
+}
+
+TEST_CASE("MW4: a retry save is resumable, a completed company stays archived") {
+    Fixture f;
+    auto file = saved("stock", false);
+    CHECK(f.live.validateCampaignSave(file).has_value());
+    file.blocks["Completed"] = {};
+    CHECK(f.live.validateCampaignSave(file) == std::unexpected(CAMPAIGN_SAVE_FINISHED));
+    CHECK(f.live.commits == 0);
 }
 
 TEST_CASE("refused campaign: missing chassis variant preserves every campaign field") {

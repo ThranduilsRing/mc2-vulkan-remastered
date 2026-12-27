@@ -107,9 +107,12 @@ std::vector<Entry> enumerate(std::string_view dirKey, std::string_view ext = {},
 // verifyOpen (disk cache only): called with the key and the freshly opened descriptor (position 0) of every served file; false
 // refuses the open (the verifier logs why), so a cache file changed after acceptance never reaches the sim.
 using MatchOpenVerifier = std::function<bool(std::string_view key, int fd)>;
+// Mixed snapshots keep matching installed bytes in memory. An empty file can live
+// in either store, so the size of its byte vector cannot select the store.
+using MatchDiskLookup = std::function<bool(const std::string&)>;
 void setMatchData(std::map<std::string, std::vector<uint8_t>> files, bool (*owns)(std::string_view),
                   bool (*localOnly)(std::string_view) = nullptr, std::string diskRoot = {}, std::shared_ptr<void> lease = {},
-                  MatchOpenVerifier verifyOpen = {});
+                  MatchOpenVerifier verifyOpen = {}, MatchDiskLookup onDisk = {});
 void clearMatchData();
 bool matchDataActive();
 

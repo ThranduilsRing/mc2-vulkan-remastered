@@ -118,9 +118,23 @@ TEST_CASE("heat production/real mech Save and Load preserve heat on reused objec
         releaseSensor();
         MechData native = saved.value; // native legacy ABI, without an extension
         mech.heatState.heatMilli = 123; mech.heatState.alphaMask.set(); mech.heatState.alphaExpireTick = 9;
+        native.moveLevel = 3;
+        native.numArmorLocations = MAX_MOVER_ARMOR_LOCATIONS + 1;
+        native.numAmmos = native.numAmmoTypes = 1;
+        native.inventory[0].masterID = native.ammoTypeTotal[0].masterId = 0;
+        native.inventory[0].amount = 2;
+        native.inventory[0].ammoIndex = -1;
         mech.Load(&native);
+        CHECK(mech.getMoveLevel() == 0);
+        CHECK(mech.numArmorLocations == MAX_MOVER_ARMOR_LOCATIONS);
+        CHECK(mech.inventory[0].ammoIndex == 0);
         CHECK(mech.heatState.heatMilli == 0); CHECK(mech.heatState.alphaMask.none());
         CHECK(mech.heatState.alphaExpireTick == 0);
+        native.nullSignature = 64; // a 0.2.0 save of a script-hidden mech
+        mech.Load(&native);
+        CHECK(mech.sensorHiddenByScript());
+        mech.setSensorVisible(true);
+        CHECK(mech.nullSignature == 255);
         releaseSensor();
     }
     std::filesystem::remove(path);
@@ -296,19 +310,33 @@ TEST_CASE("load from file: validateSaveFileForLoad accepts a generated good save
 #include "file_pick_state.h"
 TEST_CASE("load from file: a pick never survives the menu that asked for it") {
     mc2::ui::FilePickState pick;
-    pick.put("closed.fit");                       // arrives before any menu opened: ignored
+    pick.finish("closed.fit");                       // arrives before any menu opened: ignored
     pick.arm();
     CHECK_FALSE(pick.take().has_value());
-    pick.put("a.fit");
+    REQUIRE(pick.start());
+    pick.finish("a.fit");
     pick.arm();                                   // menu reopened: the leftover answer is drained
     CHECK_FALSE(pick.take().has_value());
-    pick.put("b.fit");
+    REQUIRE(pick.start());
+    pick.finish("b.fit");
     REQUIRE(pick.take().has_value());
     CHECK_FALSE(pick.take().has_value());         // consumed once
-    pick.put("c.fit");
+    REQUIRE(pick.start());
+    pick.finish("c.fit");
     pick.disarm();                                // menu closed with an answer pending
     CHECK_FALSE(pick.take().has_value());
-    pick.put("late.fit");                         // dialog answers after close: ignored
+    pick.arm();
+    REQUIRE(pick.start());
+    pick.disarm();
+    pick.arm();
+    CHECK_FALSE(pick.start());
+    pick.finish("old-menu.fit");
+    CHECK_FALSE(pick.take().has_value());
+    REQUIRE(pick.start());
+    pick.finish(nullptr);
+    REQUIRE(pick.start());
+    pick.disarm();
+    pick.finish("late.fit");                         // dialog answers after close: ignored
     pick.arm();
     CHECK_FALSE(pick.take().has_value());
 }

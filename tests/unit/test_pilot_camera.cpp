@@ -17,7 +17,7 @@ TEST_CASE("pilot chase rig at neutral aim is the walking rig: 30 m behind the me
 
 TEST_CASE("pilot chase rig pitch stays in the pilot range at both aim limits") {
 	CHECK(camera::chaseRig({0, 0, 0}, 0.0f, -45.0f, 0.0f, 0.0f).pitchDeg == doctest::Approx(camera::kPitchMaxDeg));
-	CHECK(camera::chaseRig({0, 0, 0}, 0.0f, 45.0f, 0.0f, 0.0f).pitchDeg == doctest::Approx(camera::kPitchMinDeg));
+	CHECK(camera::chaseRig({0, 0, 0}, 0.0f, 100.0f, 0.0f, 0.0f).pitchDeg == doctest::Approx(camera::kPitchMinDeg));
 	CHECK(camera::chaseRig({0, 0, 0}, 0.0f, -20.0f, 0.0f, 0.0f).pitchDeg == doctest::Approx(29.7276f).epsilon(kEps));
 	for (float aim = -45.0f; aim <= 45.0f; aim += 5.0f) {
 		const float p = camera::chaseRig({0, 0, 0}, 37.0f, aim, 0.0f, 0.0f).pitchDeg;
@@ -78,25 +78,61 @@ TEST_CASE("pilot spring arm: never nearer than the minimum distance; the eye is 
 	CHECK(camera::entryDistance(a, u, around) == doctest::Approx(-1.0f));
 }
 
-TEST_CASE("pilot rig under the engine's floor lift: the view turns in pitch by the angle the mech dropped, so the mech keeps its place") {
-	for (float lift : {0.0f, 1.2f, 11.0f})
-		for (float aim : {30.0f, 0.0f, -40.0f}) {
-			const camera::Rig r = camera::chaseRig({100.0f, -50.0f, 7.0f}, 123.0f, aim, 0.0f, 7.0f);
-			for (float d : {camera::len(camera::sub(r.eye, r.slot)), 8.0f}) {
-				const camera::Rig e = camera::liftedRig(r, d, lift);
-				const Vec3 toSlot = camera::sub(r.slot, e.eye), was = camera::sub(r.slot, camera::withArm(r, d).eye);
-				const float horiz = std::sqrt(toSlot.x * toSlot.x + toSlot.y * toSlot.y);
-				const float under = camera::deg(std::atan2(e.eye.z - r.slot.z, horiz)), before = camera::deg(std::atan2(e.eye.z - lift - r.slot.z, horiz));
-				CHECK(e.eye.z == doctest::Approx(r.slot.z - was.z + lift).epsilon(kEps));                              // the eye sits where the engine put it
-				CHECK(e.pitchDeg == doctest::Approx(r.pitchDeg + under - before).epsilon(1.0e-2f));                     // the slot's angle under the horizon is what the view turns by
-				CHECK(std::fabs(e.forward.x * r.forward.y - e.forward.y * r.forward.x) < 1.0e-4f);                      // only the pitch turns: the heading is the rig's
-				CHECK(camera::len(camera::sub(e.focus, e.eye)) == doctest::Approx(camera::kFocusAheadM).epsilon(kEps));
-			}
+// Project a traced point in the basis reconstructed by the engine from yaw, pitch and focus.
+static void checkSight(const camera::Rig& view, Vec3 hit) {
+	const float y = camera::rad(view.yawDeg), p = camera::rad(view.pitchDeg);
+	const Vec3 axis{std::sin(y)*std::cos(p), -std::cos(y)*std::cos(p), -std::sin(p)};
+	const Vec3 up{std::sin(y)*std::sin(p), -std::cos(y)*std::sin(p), std::cos(p)};
+	const Vec3 right{std::cos(y), std::sin(y), 0};
+	const Vec3 eye = camera::sub(view.focus, camera::mul(axis, camera::kFocusAheadM));
+	const Vec3 point = camera::sub(hit, eye);
+	const float height = 2 * camera::dot(point, axis) * std::tan(camera::rad(20)); // 40 degree vertical field
+	REQUIRE(height > 0);
+	CHECK(std::fabs(camera::dot(point, up)) < 0.01f * height);
+	CHECK(std::fabs(camera::dot(point, right)) < 0.01f * height);
+}
+
+TEST_CASE("pilot sight stays within one percent of screen height on grades at either zoom stop, jumping and obstructed") {
+	for (int slope : {-35, -25, -15, -10, 0, 10, 15, 25, 35})
+	for (float size : {1.0f, 2.2f})
+	for (float zoom : {0.6f, 1.0f, 1.8f})
+	for (float lift : {0.0f, 25.0f})
+	for (float shoulder : {-7.f, 0.f, 7.f})
+	for (float aim : {-45.f, 0.f, 30.f, 60.f, 99.6f}) {
+		const auto floor = [=](Vec3 v) { return 8.f + (v.y - 40.f) * std::tan(camera::rad(float(slope))); };
+		const auto r = camera::chaseRig({-50,40,8}, 0, aim, lift, shoulder, size, zoom);
+		const Vec3 arm = camera::sub(r.eye, r.slot);
+		const Vec3 obstacle = camera::add(r.slot, camera::mul(arm, 0.7f));
+		for (bool blocked : {false, true}) {
+			std::vector<camera::Blocker> bs;
+			if (blocked) bs.push_back({obstacle, 2, 0});
+			const auto placed = camera::placeChase(r, size, -1, bs, floor);
+			const auto& v = placed.rig;
+			if (blocked) CHECK(placed.arm.distance < 0.7f * camera::len(arm));
+			CHECK(v.eye.z >= floor(v.eye) + camera::kClearanceM - kEps);
+			CHECK(v.pitchDeg == r.pitchDeg);
+			CHECK(v.pitchDeg <= 50);
+			CHECK(v.slot.z == doctest::Approx(8 + 7.77f * size + lift));
+			const Vec3 slot = camera::sub(v.slot, v.eye);
+			CHECK(camera::dot(slot, v.forward) / camera::len(slot) ==
+				doctest::Approx(-camera::dot(arm, r.forward) / camera::len(arm)).epsilon(kEps));
+			for (float t : {4.f, 26.f, 1500.f})
+				checkSight(v, camera::add(v.eye, camera::mul(v.forward, t)));
 		}
-	const camera::Rig r = camera::chaseRig({0.0f, 0.0f, 0.0f}, 0.0f, 0.0f, 0.0f, 0.0f);
-	const camera::Rig e = camera::liftedRig(r, camera::len(camera::sub(r.eye, r.slot)), 0.0f);
-	CHECK(e.forward.z == doctest::Approx(r.forward.z).epsilon(kEps));   // no lift: the rig's own view
-	CHECK(e.eye.z == doctest::Approx(r.eye.z).epsilon(kEps));
+	}
+}
+
+TEST_CASE("pilot aims above a crest without turning down and the cockpit follows the same optical axis") {
+	const auto crest = [](Vec3 p) { return p.y > 11 && p.y < 15 ? 12.f : 0.f; };
+	const auto r = camera::chaseRig({}, 0, camera::kNeutralPitchDeg, 0, 7);
+	const auto placed = camera::placeChase(r, 1, 30, {}, crest);
+	CHECK(placed.rig.eye.y <= 11);
+	CHECK(placed.rig.forward.z == 0);
+	for (float pitch : {89.9f, 75.f, -65.f}) {
+		const auto c = camera::cockpitRig({1,2,6}, 134, pitch);
+		CHECK(c.pitchDeg == doctest::Approx(-pitch));
+		checkSight(c, camera::add(c.eye, camera::mul(c.forward, 8)));
+	}
 }
 
 TEST_CASE("pilot blockers: upright cylinders (trunks, canopies) are entered exactly") {
@@ -138,11 +174,38 @@ TEST_CASE("pilot size scaling: a stock medium keeps the rig, an assault is frame
 	CHECK(big.pitchDeg < 60.0f);                                    // pulled back, never top-down
 }
 
-TEST_CASE("pilot arm easing: closes fast, opens slowly, never overshoots the target") {
-	float a = 40.0f;
-	for (int i = 0; i < 4; ++i) { const float n = camera::easeArm(a, 10.0f); CHECK(n < a); CHECK(n >= 10.0f); a = n; }
-	CHECK(a < 14.0f);                                               // nearly there after four frames
+TEST_CASE("pilot arm closes immediately and opens gradually per tick") {
+	CHECK(camera::easeArm(40, 10) == 10);
+	CHECK(camera::easeArm(-1, 25) == 25);
 	float b = 10.0f;
 	for (int i = 0; i < 4; ++i) { const float n = camera::easeArm(b, 40.0f); CHECK(n > b); CHECK(n <= 40.0f); b = n; }
-	CHECK(b < 20.0f);                                               // still opening: no snap back out
+	CHECK(b < 25.0f);                                               // still opening: no snap back out
+}
+
+TEST_CASE("pilot surface trace stops at narrow crests, water and the final partial step") {
+	using namespace camera;
+	const auto ridge = [](Vec3 p) { return 5.f - std::abs(p.x + p.y); };
+	CHECK(surfaceHit({-4,0,4.9f}, {1,0,0}, 9, 25.6f, 0, ridge).value() == doctest::Approx(3.9f).epsilon(.001));
+	CHECK(surfaceHit({9,-5,4.9f}, {-1,0,0}, 9, 25.6f, 0, ridge).value() == doctest::Approx(3.9f).epsilon(.001));
+	CHECK_FALSE(surfaceHit({9,-5,5.1f}, {-1,0,0}, 9, 25.6f, 0, ridge));
+	CHECK(surfaceHit({0,0,10}, {0,0,-1}, 4.5f, 25.6f, 6, ridge).value() == doctest::Approx(4).epsilon(.001));
+	CHECK_FALSE(surfaceHit({0,0,10}, {0,0,1}, 4.5f, 25.6f, 6, ridge));
+	CHECK(surfaceHit({0,0,5}, {0,0,1}, 4.5f, 25.6f, 6, ridge).value() == 0);
+	const auto trace = [&](Vec3 eye, Vec3 dir, float t) { return surfaceHit(eye, dir, t, 25.6f, 0, ridge); };
+	CHECK_FALSE(surfaceBlocks({-4,0,8}, {4,0,4}, trace));
+	CHECK(surfaceBlocks({-4,0,4}, {4,0,4}, trace));
+	CHECK_FALSE(surfaceBlocks({-4,0,4}, {-1,0,4}, trace));
+	CHECK_FALSE(surfaceBlocks({0,0,5}, {0,0,25}, trace));
+}
+
+TEST_CASE("ground-path helicopter carries its hull above the map anchor") {
+	std::vector<Vec3> nodes{{0,0,91}, {0,0,111}, {2,0,112}};
+	CHECK(camera::raisedHull(nodes, 91, 14));
+	CHECK(camera::wreckDrop(20, -1) == 0);
+	CHECK(camera::wreckDrop(20, 1) == doctest::Approx(4.905f));
+	CHECK(camera::wreckDrop(20, 3) == 20);
+	nodes[1].z = 92;
+	CHECK_FALSE(camera::raisedHull(nodes, 91, 14));
+	nodes[1].z = 91;
+	CHECK_FALSE(camera::raisedHull(nodes, 91, 14));
 }

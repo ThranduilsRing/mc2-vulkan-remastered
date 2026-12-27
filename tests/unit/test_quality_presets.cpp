@@ -4,6 +4,7 @@
 #include "../../GuiRuntime/PlayerSettings.h"
 #include <cstring>
 #include <map>
+#include <sstream>
 
 TEST_CASE("content selection/relaunch keeps enabled add-ons, base, texture pack and their dependencies") {
     using namespace PlayerFrontEnd;
@@ -209,6 +210,14 @@ TEST_CASE("player settings/named legacy values win and malformed types disappear
     }
 }
 
+TEST_CASE("campaign compatibility reads late hints, stopping at a decisive magic call") {
+    bool high = false;
+    std::istringstream input(std::string(300000, '\n') + "ul ObjectNumber = 1337\r\nMagicAttack()\nmore");
+    CHECK(PlayerFrontEnd::usesMagicAttack(input, high));
+    CHECK(high);
+    CHECK(input.peek() == 'm');
+}
+
 TEST_CASE("player settings/object numbers stay signed and on their assignment line") {
     CHECK(PlayerFrontEnd::hasHighObjectNumber("ul objectnumber = 2000\n"));
     CHECK_FALSE(PlayerFrontEnd::hasHighObjectNumber("objectnumber = -2000\n"));
@@ -277,6 +286,9 @@ TEST_CASE("frame pacing/options persist and caps resolve") {
     CHECK(vsyncFrameCap(60, 60, false) == 0);
     CHECK(vsyncFrameCap(0, 144, false) == 0);
     CHECK(vsyncFrameCap(60, 144, true) == 0);
+    CHECK(editorFrameCap(0) == 60);
+    CHECK(editorFrameCap(240) == 60);
+    CHECK(editorFrameCap(30) == 30);
     CHECK(setFromText(defaults, *find("FrameRateLimit"), "7") != Verdict::Ok);
     CHECK(setFromText(defaults, *find("VSync"), "3") != Verdict::Ok);
 }

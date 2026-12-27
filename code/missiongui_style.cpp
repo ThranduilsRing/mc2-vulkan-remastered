@@ -1414,6 +1414,7 @@ int MissionInterfaceManager::update( bool leftClickedClick, bool rightClickedCli
 		for (long i = 0; i < pTeam->getRosterSize(); i++)
 		{
 			Mover* pMover = static_cast<Mover*>(pTeam->getMover( i ));
+			if (!pMover) continue; // A restored roster entry can name a missing watch id.
 			if (mc2::net::active() && pMover->isSelected() && commanderIsHome(pMover->getCommander())) {
 				// Submit after the clicks, even when their queue changes have not arrived yet.
 				TacticalOrder tacOrder;

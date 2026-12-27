@@ -832,7 +832,6 @@ void ABLModule::read (ABLFile* moduleFile, bool values) {
 				failAblValueRead("ABL: too many module instances");
 				return;
 			}
-			id = NumModules++;
 			handle = record.handle;
 			staticData = nullptr;
 		}
@@ -848,9 +847,10 @@ void ABLModule::read (ABLFile* moduleFile, bool values) {
 			failAblValueRead("ABL: too many module instances");
 			return;
 		}
-		id = NumModules++;
-		if (moduleFile->readString(reinterpret_cast<unsigned char*>(name), sizeof(name)) < 0)
+		if (moduleFile->readString(reinterpret_cast<unsigned char*>(name), sizeof(name)) < 0) {
+			failAblValueRead("ABL: invalid legacy module string");
 			return;
+		}
 		handle = static_cast<decltype(handle)>(moduleFile->readInt());
 		if (handle < 0 || handle >= NumModulesRegistered) {
 			failAblValueRead("ABL: saved module handle out of range");
@@ -860,23 +860,29 @@ void ABLModule::read (ABLFile* moduleFile, bool values) {
 		}
 	else {
 		char tempName[1024];
-		if (moduleFile->readString(reinterpret_cast<unsigned char*>(tempName), sizeof(tempName)) < 0)
+		if (moduleFile->readString(reinterpret_cast<unsigned char*>(tempName), sizeof(tempName)) < 0) {
+			failAblValueRead("ABL: invalid legacy module string");
 			return;
+		}
 		(void)moduleFile->readInt();
 	}
 
 	if (!values) {
 	char stateName[256];
 	memset(stateName,0,256);
-	if (moduleFile->readString(reinterpret_cast<unsigned char*>(stateName), sizeof(stateName)) < 0)
+	if (moduleFile->readString(reinterpret_cast<unsigned char*>(stateName), sizeof(stateName)) < 0) {
+		failAblValueRead("ABL: invalid legacy module string");
 		return;
+	}
 	prevState = nullptr;
 	if (strcmp(stateName, "NULLPrevState"))
 		prevState = findState(stateName);
 	
 	memset(stateName,0,256);
-	if (moduleFile->readString(reinterpret_cast<unsigned char*>(stateName), sizeof(stateName)) < 0)
+	if (moduleFile->readString(reinterpret_cast<unsigned char*>(stateName), sizeof(stateName)) < 0) {
+		failAblValueRead("ABL: invalid legacy module string");
 		return;
+	}
 	state = nullptr;
 	if (strcmp(stateName, "NULLState"))
 		state = findState(stateName);
@@ -966,6 +972,8 @@ void ABLModule::read (ABLFile* moduleFile, bool values) {
 		quarantine.reset();
 	}
 	if (fresh) {
+		// A failed read never joins the registry, so destroy() cannot give its id back.
+		id = NumModules++;
 		ModuleRegistry[handle].numInstances++;
 		initCalled = savedInitCalled;
 
@@ -1783,14 +1791,20 @@ void ABLi_loadEnvironment (ABLFile* ablFile, bool malloc, bool values) {
 	long numLibs = values ? static_cast<long>(record.libraries) : ablFile->readInt();
 	long numModsRegistered = values ? static_cast<long>(record.files.size()) : ablFile->readInt();
 	long numMods = values ? static_cast<long>(record.modules) : ablFile->readInt();
+	// Libraries occupy the first slots in both the file table and the instance table.
+	if (numLibs < 0 || numLibs > MaxLibraries || (malloc && numLibs > MaxLibraries - numLibrariesLoaded) ||
+		numModsRegistered < numLibs ||
+		numModsRegistered > MaxModules || numMods < numLibs || numMods > MaxModules ||
+		(!malloc && (numLibs > numLibrariesLoaded || numMods > NumModuleInstances))) {
+		failAblValueRead("ABL: invalid saved environment counts");
+		return;
+	}
 
 	for (int i = 0; i < numLibs; ++i) {
 		unsigned char fileName[1024];
 		long result = values ? static_cast<long>(record.files[i].size()) : ablFile->readString(fileName, sizeof(fileName));
 		if (values) std::memcpy(fileName, record.files[i].c_str(), record.files[i].size() + 1);
-		if (result < 0)
-			return;
-		if (!result) {
+		if (result <= 0) {
 			char err[255];
 			mc2::fmt::to_buf(err, "ABLi_loadEnvironment: Unable to read filename [Module {:d}]", mc2::fmt::as_i32(i));
 			failAblValueRead(err);
@@ -1813,9 +1827,7 @@ void ABLi_loadEnvironment (ABLFile* ablFile, bool malloc, bool values) {
 		const auto fileIndex = numLibs + i;
 		long result = values ? static_cast<long>(record.files[fileIndex].size()) : ablFile->readString(fileName, sizeof(fileName));
 		if (values) std::memcpy(fileName, record.files[fileIndex].c_str(), record.files[fileIndex].size() + 1);
-		if (result < 0)
-			return;
-		if (!result) {
+		if (result <= 0) {
 			char err[255];
 			mc2::fmt::to_buf(err, "ABLi_loadEnvironment: Unable to read filename [Module {:d}]", mc2::fmt::as_i32(i));
 			failAblValueRead(err);
@@ -1841,7 +1853,8 @@ void ABLi_loadEnvironment (ABLFile* ablFile, bool malloc, bool values) {
 		char msg[255];
 		mc2::fmt::to_buf(msg, "ABLi_loadEnvironment: environment marker mismatch, wanted {:d} but read {:d}\n",
 			mc2::fmt::as_i32(ABL_ENV_MARK), mc2::fmt::as_i32(foundMark));
-		ABL_Fatal(0, msg);
+		failAblValueRead(msg);
+		return;
 	}
 	for (int i = 0; i < eternalOffset; i++) {
 		StackItemPtr dataPtr = reinterpret_cast<StackItemPtr>(stack) + i;

@@ -1543,6 +1543,9 @@ class MechWarrior {
 
 		GameObjectPtr getLastTarget (void);
 
+		// Observers must not run getLastTarget's order cancellation on another pilot.
+		GameObjectWatchID reportedTarget() const { return lastTargetWID; }
+
 		void setLastTarget (GameObjectPtr target, bool obliterate = false, bool conserveAmmo = 0);
 
 		float getLastTargetTime (void) {

@@ -54,7 +54,7 @@ void MoveMap::init (long maxW, long maxH) {
 				int indexStart = d * 2;
 				int adjRow = r + cellShift[indexStart];
 				int adjCol = c + cellShift[indexStart + 1];
-				if (inMapBounds(adjRow, adjCol, height, width))
+				if (inMoveMapBounds(adjRow, adjCol, height, width))
 					map[mapCellIndex].adjCells[d] = adjRow * maxWidth + adjCol;
 				else
 					map[mapCellIndex].adjCells[d] = -1;

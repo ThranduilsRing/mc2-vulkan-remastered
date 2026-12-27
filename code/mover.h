@@ -977,7 +977,7 @@ public:
 		bool				pathLocks;						//For movers which can be stepped on.  They do NOT lock!
 		bool				isOnGui;						//For movers which start out on player team but not on gui.  Like raven in 0103
 		TeamPtr			prizeLossTeam = nullptr; // team of a prize wreck before the script hands it over
-		bool				prizeWreck = false;				//MW4: a wreck its script gave the player; comes home whole, stays a wreck in the mission. Not saved: exford01/exford03/talon01 set it again every tick at the end; hallor04 marks once (case 3), so a save in the end countdown there loses the prize
+		bool				prizeWreck = false; // A scripted prize stays wrecked until the debrief. PrizeWrecks keeps one-shot transfers across quickload.
 
 		int32_t				conStat;
 		mc2::ContactVisibility contactView{}; // shared by this frame's draw, hover and minimap
@@ -1181,6 +1181,22 @@ public:
 		virtual float getEcmRange (void);
 
 		virtual bool hasNullSignature (void);
+		// The saved signature byte normally holds 255 (ordinary) or 64 (inherent
+		// null signature). Retain that distinction across script hide/reveal.
+		static constexpr unsigned char hiddenOrdinary = 254, hiddenNull = 253;
+		bool sensorHiddenByScript() const {
+			return nullSignature == hiddenOrdinary || nullSignature == hiddenNull;
+		}
+		void setSensorVisible(bool visible) {
+			if (visible) {
+				if (sensorHiddenByScript()) nullSignature = nullSignature == hiddenNull ? 64 : 255;
+			} else if (!sensorHiddenByScript()) {
+				nullSignature = nullSignature == 64 ? hiddenNull : hiddenOrdinary;
+				// A held sensor icon must not linger until the next contact scan.
+				displayContactHold = {};
+				if (!contactView.model) contactView = {};
+			}
+		}
 
 		virtual void setSelected (bool set, long newSelectionIndex = 0) {
 			if (set && !mc2::net::selectable(static_cast<std::uint32_t>(getWatchID(false)))) return; // co-op: the other lance is not selectable

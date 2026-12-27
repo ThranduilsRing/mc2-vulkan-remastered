@@ -508,8 +508,7 @@ void Mech3DAppearanceType::init (mc2::czstring fileName)
 		numFootNodes = 0;
 
 	{
-		// HIGH-1219 [108][109]: counts are range-checked before they size or index the table, and a declared node that lacks
-		// its block, name or WeaponType rejects the whole table (no node data) instead of consuming uninitialised values.
+		// Validate counts before allocating. Repairs retain the authored indices.
 		struct IniReader {
 			FitIniFile& f;
 			bool seekBlock(std::string_view b) { return f.seekBlock(std::string(b).c_str()) == NO_ERR; }
@@ -535,8 +534,10 @@ void Mech3DAppearanceType::init (mc2::czstring fileName)
 				nodeData[i].setNodeId((*parsedNodes)[i].name.c_str());
 				nodeData[i].weaponType = (*parsedNodes)[i].weaponType;
 			}
-			if (std::any_of(parsedNodes->begin(), parsedNodes->end(), [](const auto& n) { return n.repaired; }))
-				mc2::content::error(mc2::content::Kind::Shape, fileName, "[NODES] a declared smoke/weapon/jumpjet/foot node is missing its block, name or WeaponType; the slot is kept without a name or as any-type");
+			// Shipped Centurion has six named mounts and five types, Fortress has smoke nodes without blocks,
+			// Mad Dog has a broken WeaponNode2 header. Both peers repair them the same way, so a repair never errors.
+			if (std::ranges::any_of(*parsedNodes, [](const auto& n) { return n.repaired; }))
+				std::fprintf(stderr, "[NODES] %s: a declared node lacks a block, name or WeaponType, using the fallback\n", fileName);
 		}
 	}
 	

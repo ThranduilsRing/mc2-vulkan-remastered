@@ -5,6 +5,8 @@
 #include "steady_ticks.h"
 #include "pilot_drive.h"
 #include "save_archive.h"
+#include "save_intermediate.h"
+#include "save_prizes.h"
 #include "save_sections.h"
 #include "unit_stance.h"
 #include "script_reveal.h"
@@ -224,7 +226,13 @@ void Mission::loadMissionScript(MissionLoadFrame& f) {
 	currentPacket++;
 
 	ABLFile ablFile;
-	ablFile.open(dmpName);
+	auto script = mc2::openScriptScratch(dmpName);
+	if (!script) {
+		removeSaveScratchFile(dmpName);
+		f.incompatibleSave = true;
+		return;
+	}
+	ablFile.set(script.release()); // ablFileCloseCB owns the File from here.
 
 #ifdef USE_ABL_LOAD
 	ABLi_loadEnvironment(&ablFile, true, f.sections.find(mc2::save::tagAblEnvironment) != nullptr);
@@ -526,6 +534,7 @@ void Mission::loadTeamsAndObjects(MissionLoadFrame& f) {
 
 	ObjectManager->registerStaticPropsForMissionLoad();
 	ObjectManager->buildMoverLists();
+	mc2::save::restorePrizes(f.missionFile, *ObjectManager, Team::teams);
 }
 
 // Read the objectives and the commanders and close gamesys.fit.

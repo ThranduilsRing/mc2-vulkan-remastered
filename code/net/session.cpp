@@ -6,11 +6,13 @@
 #include "Platform/Network.hpp"
 #include "Platform/Process.hpp"
 #include "Platform/NativeFile.hpp"
+#include "Platform/Dialog.hpp"
 #include <filesystem>
 #include <fstream>
 #include <enet/enet.h>
 #include <cerrno>
 #include <charconv>
+#include <cstdio>
 #include <cstdlib>
 #include <stdexcept>
 #include <algorithm>
@@ -67,6 +69,9 @@ std::string refusalText(std::string_view mismatch, std::uint32_t version, bool h
     if (mismatch.starts_with(buildMismatch))
         text = "The two players have different versions of the game (both have number " + std::to_string(version) +
             ", but not the same build). Install the same version on both PCs.";
+    else if (mismatch.starts_with("content SHA-256 mismatch") || mismatch.starts_with("simulation data sync capability mismatch"))
+        // The same actionable notice fits both peers without the generic host prefix.
+        return "The two players have different game files, so install the same mods and imported games on both PCs.";
     else if (hosting && !mismatch.starts_with("The two players "))
         text = "The two games do not match.";
     return hosting ? "A player tried to join. " + text : text;
@@ -416,20 +421,10 @@ save::Bytes SimTransfer::receive(std::span<const std::uint8_t> packet) {
             if (local != files.end()) {
                 auto& [name, bytes] = *local;
                 missing = bytes.size() != entry.size || installedDigests_.at(name) != entry.digest;
-                if (!missing) {
-                    if (localSimAsset(name)) accepted_.emplace(name, std::move(bytes));
-                    else {
-                        const auto path = cacheFile(cacheRoot, name);
-                        std::filesystem::create_directories(path.parent_path());
-                        std::ofstream output(path, std::ios::binary); // path-audit: loose-only; private match cache
-                        output.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
-                        output.flush();
-                        if (!output) { error = "cannot write match cache"; return {}; }
-                        accepted_.emplace(name, save::Bytes{});
-                        verifiedDigests_.emplace(name, entry.digest);
-                    }
-                }
-                save::Bytes{}.swap(bytes);
+                // Keep the exact bytes we hashed. Spooling even identical installs to a
+                // slow proof drive used to block startup on thousands of writes and reopens.
+                if (!missing) accepted_.emplace(name, std::move(bytes));
+                else save::Bytes{}.swap(bytes);
             }
             // These legacy decoders are not a network trust boundary. Never
             // request their input unless the installed bytes already match.
@@ -483,33 +478,26 @@ save::Bytes SimTransfer::receive(std::span<const std::uint8_t> packet) {
         error = "simulation cache failure: " + std::string(exception.what()); return {};
     }
 }
-void SimTransfer::verifyCache() const {
-    // Streamed so a mount does not hold the whole sim set in memory twice.
-    for (const auto& [name, bytes] : files) {
-        if (cacheRoot.empty() || localSimAsset(name)) continue;
-        const auto expected = verifiedDigests_.find(name);
-        if (expected == verifiedDigests_.end()) throw std::runtime_error("match cache file was never verified: " + name);
-        std::ifstream input(cacheFile(cacheRoot, name), std::ios::binary); // path-audit: loose-only; private match cache
-        if (!input) throw std::runtime_error("cannot read match cache: " + name);
-        save::Bytes data{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
-        const auto& [expectedName, expectedDigest] = *expected;
-        if (save::sha256(data) != expectedDigest) throw std::runtime_error("match cache file changed after verification: " + name);
+static save::Bytes readVerified(std::string_view root, const std::string& name, const save::Digest& digest) {
+    std::ifstream input(cacheFile(root, name), std::ios::binary | std::ios::ate); // path-audit: loose-only; private match cache
+    const auto size = input.tellg();
+    if (size < 0 || size > static_cast<std::streamoff>(save::maxFileBytes)) throw std::runtime_error("invalid match cache file");
+    save::Bytes bytes(static_cast<std::size_t>(size));
+    input.seekg(0);
+    if (!input.read(reinterpret_cast<char*>(bytes.data()), bytes.size())) throw std::runtime_error("cannot read match cache: " + name);
+    if (save::sha256(bytes) != digest) throw std::runtime_error("match cache file changed after verification: " + name);
+    return bytes;
+}
+void SimTransfer::verifyCache(const std::function<void()>& checkpoint) const {
+    // Only downloads have disk records. Verify one at a time to bound peak memory.
+    for (const auto& [name, digest] : verifiedDigests_) {
+        readVerified(cacheRoot, name, digest);
+        if (checkpoint) checkpoint();
     }
 }
 SimFiles SimTransfer::readFiles() const {
     auto result = files;
-    if (!cacheRoot.empty()) for (auto& [name, bytes] : result) {
-        if (localSimAsset(name)) continue;
-        std::ifstream input(cacheFile(cacheRoot, name), std::ios::binary | std::ios::ate); // path-audit: loose-only; private match cache
-        if (!input || input.tellg() < 0 || input.tellg() > static_cast<std::streamoff>(save::maxFileBytes)) throw std::runtime_error("invalid match cache file");
-        bytes.resize(static_cast<std::size_t>(input.tellg())); input.seekg(0);
-        if (!input.read(reinterpret_cast<char*>(bytes.data()), bytes.size())) throw std::runtime_error("cannot read match cache");
-        // The cache is only trusted for what it held when it was verified.
-        const auto expected = verifiedDigests_.find(name);
-        if (expected == verifiedDigests_.end()) throw std::runtime_error("match cache file was never verified: " + name);
-        const auto& [verifiedName, verifiedDigest] = *expected;
-        if (save::sha256(bytes) != verifiedDigest) throw std::runtime_error("match cache file changed after verification: " + verifiedName);
-    }
+    for (const auto& [name, digest] : verifiedDigests_) result.at(name) = readVerified(cacheRoot, name, digest);
     return result;
 }
 bool LobbyState::isPacket(std::span<const std::uint8_t> packet) {
@@ -648,6 +636,7 @@ struct Session::Impl {
     LinkSetup setup;
     Session::Timeouts timeouts;
     std::chrono::steady_clock::time_point teardownDeadline{}, visitorSince{}, progressAt{};
+    std::chrono::steady_clock::time_point loadProgress{};
     static constexpr std::size_t maxQueuedPackets = 4096;
     static constexpr std::chrono::seconds visitorIdle{30};
     std::uint32_t closeCode = Session::closeLost, peerCloseCode = Session::closeLost;
@@ -659,6 +648,7 @@ struct Session::Impl {
         peer = nullptr;
         peerIdentity.reset();
         transferStarted = transferReady = false;
+        loadProgress = {};
         if (transfer) {
             if (transfer->files.size() != hostFiles.size()) transfer->files = hostFiles;   // mounting moved them out
             transfer->restart();
@@ -687,7 +677,7 @@ struct Session::Impl {
     void start(ENetAddress* bind, ENetAddress* connect, bool meeting);
     void connectTo(const ENetAddress& address);
     void service(std::unique_lock<std::mutex>& lock);
-    save::Digest mountLocked(); // the caller holds the mutex and has checked transferReady
+    save::Digest mountLocked(std::unique_lock<std::mutex>& lock);
     ~Impl() {
         { std::lock_guard lock(mutex); stopping = true; }
         wake.notify_one();
@@ -705,12 +695,12 @@ struct Session::Impl {
         if (host) enet_host_destroy(host);
         if (initialized) enet_deinitialize();
     }
-    void fail(std::string message) {
+    void fail(std::string message, std::uint32_t code = Session::closeFault) {
         if (!error.empty()) return;
         error = std::move(message);
         setup.stop(error);
         teardownDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeouts.teardown);
-        if (peer) { enet_peer_disconnect(peer, Session::closeFault); enet_host_flush(host); }
+        if (peer) { enet_peer_disconnect(peer, code); enet_host_flush(host); }
     }
     void transmit(std::span<const std::uint8_t> bytes, Wire type = Wire::Application) {
         save::Bytes framed{static_cast<std::uint8_t>(type)};
@@ -1017,6 +1007,12 @@ void Session::Impl::service(std::unique_lock<std::mutex>& lock) {
             if (!s.error.empty()) break;
         } else if (event.type == ENET_EVENT_TYPE_DISCONNECT) {
             if (event.peer != s.peer) continue;
+            // The other loader can stall before the timing probes even start.
+            if (event.data == Session::closeLoadStall && (s.transferReady || s.setup.phase == LinkSetup::Phase::Ready)) {
+                s.peerCloseCode = event.data;
+                s.fail(Session::loadStalled);
+                break;
+            }
             if (s.setup.hosting && s.setup.phase != LinkSetup::Phase::Ready && !(s.nat.meeting() && s.nat.meeting()->reached())) {
                 // The visitor's game stopped before the match began (at hello, in the transfer or in timing): it refused
                 // this host or cancelled, and only it knows why. The lobby stays open for the next visitor.
@@ -1060,6 +1056,23 @@ void Session::Impl::service(std::unique_lock<std::mutex>& lock) {
             if (chunk.empty()) break;
             s.progressAt = std::chrono::steady_clock::now();   // the guest answers once per file; the host's own streaming is progress
             s.transmit(chunk, Wire::Sync);
+        }
+    }
+    // The main thread cannot time out its own synchronous load. Start only after
+    // transfer, never while waiting for a visitor or for Ready in an idle lobby.
+    const bool mounting = s.transferReady && !s.matchMounted;
+    const bool loading = s.loadEpoch && !s.localLoaded && (!s.transfer || s.transferReady);
+    if (s.error.empty() && s.peer && (mounting || loading)) {
+        const auto now = std::chrono::steady_clock::now();
+        if (s.loadProgress == std::chrono::steady_clock::time_point{}) s.loadProgress = now;
+        if (now - s.loadProgress >= std::chrono::milliseconds(s.timeouts.loadIdle)) {
+            s.fail(Session::loadStalled, Session::closeLoadStall);
+            std::fprintf(stderr, "Multiplayer stopped: %s\n", Session::loadStalled);
+#if defined(_WIN32) && !defined(MC2_NET_RUNTIME_TESTS)
+            if (!gate::isSet<"MC2_SMOKE_MODE">() && !gate::isSet<"MC2_HEARTBEAT">() &&
+                !gate::get<"MC2_WINDOW_OFFSCREEN">() && !gate::isSet<"MC2_NO_LAUNCHER">())
+                platform::PostStallNotice(Session::loadStalled);
+#endif
         }
     }
     if (s.error.empty() && s.setup.phase == LinkSetup::Phase::Ready && s.loadEpoch) {
@@ -1119,26 +1132,40 @@ SimFiles Session::matchFiles() const {
     return impl_->transfer->readFiles();
 }
 save::Digest Session::mountMatchData() {
-    std::lock_guard lock(impl_->mutex);
-    if (!impl_->transfer || !impl_->transferReady) throw std::runtime_error("simulation data not ready");
-    return impl_->mountLocked();
+    if (const auto digest = tryMountMatchData()) return *digest;
+    throw std::runtime_error("simulation data not ready");
 }
 std::optional<save::Digest> Session::tryMountMatchData() {
-    std::lock_guard lock(impl_->mutex);
+    std::unique_lock lock(impl_->mutex);
     if (!impl_->transfer || !impl_->transferReady) return std::nullopt;
-    return impl_->mountLocked();
+    return impl_->mountLocked(lock);
 }
-save::Digest Session::Impl::mountLocked() {
+save::Digest Session::Impl::mountLocked(std::unique_lock<std::mutex>& lock) {
     auto& transfer = *this->transfer;
     // Idempotent: a second mount must not replace the mounted data with the moved-from (empty) file map.
     if (!matchMounted) {
-        // The VFS serves these files from disk with no further check: re-hash them against the digests they were accepted with.
-        transfer.verifyCache();
+        // Check downloads before publication and again on each subsequent VFS open.
+        // A published guest transfer is immutable until mount. Only a host can
+        // restart one, and hosts have no disk files. Keep ENet alive during reads.
+        if (!setup.hosting) {
+            lock.unlock();
+            transfer.verifyCache([this] {
+                std::lock_guard guard(mutex);
+                if (!error.empty()) throw std::runtime_error(error);
+                loadProgress = std::chrono::steady_clock::now();
+            });
+            lock.lock();
+            if (!error.empty()) throw std::runtime_error(error);
+            if (matchMounted) return transfer.contentHash;
+        }
         vfs::MatchOpenVerifier verify;
-        if (!transfer.cacheRoot.empty())   // disk cache: hash each file on the VFS open, not only at mount (the files stay writable by anyone)
-            verify = [digests = std::make_shared<const std::map<std::string, save::Digest>>(transfer.verifiedDigests())](std::string_view name, int fd) {
+        vfs::MatchDiskLookup onDisk;
+        if (!transfer.cacheRoot.empty()) {
+            auto digests = std::make_shared<const std::map<std::string, save::Digest>>(transfer.verifiedDigests());
+            onDisk = [digests](const std::string& name) { return digests->contains(name); };
+            verify = [digests](std::string_view name, int fd) {
                 const auto expected = digests->find(std::string(name));
-                if (expected == digests->end()) return true;   // a local-only asset: never cached
+                if (expected == digests->end()) return false;
                 save::Sha256 hash;
                 std::vector<std::uint8_t> chunk(1u << 20);
                 for (;;) {
@@ -1153,8 +1180,11 @@ save::Digest Session::Impl::mountLocked() {
                 std::fprintf(stderr, "Multiplayer stopped: match cache file changed after verification: %.*s\n", static_cast<int>(name.size()), name.data());
                 return false;
             };
-        vfs::setMatchData(std::move(transfer.files), simDataPath, localSimAsset, transfer.cacheRoot, transfer.cacheLease, std::move(verify));
+        }
+        vfs::setMatchData(std::move(transfer.files), simDataPath, localSimAsset, transfer.cacheRoot, transfer.cacheLease,
+                          std::move(verify), std::move(onDisk));
         matchMounted = true;
+        loadProgress = std::chrono::steady_clock::now();
     }
     return transfer.contentHash;
 }
@@ -1179,9 +1209,14 @@ Session::LoadSnapshot Session::loadSnapshot() const {
 void Session::missionLoading(bool loading) {
     std::lock_guard lock(impl_->mutex);
     if (loading) {
+        impl_->loadProgress = {};
         ++impl_->loadEpoch;
         impl_->localLoaded = impl_->loadedSent = impl_->missionTransportReady = false;
     } else impl_->localLoaded = true;
+}
+void Session::loadCheckpoint() {
+    std::lock_guard lock(impl_->mutex);
+    impl_->loadProgress = std::chrono::steady_clock::now();
 }
 std::uint32_t Session::inputDelay() const { std::lock_guard lock(impl_->mutex); return impl_->setup.delay; }
 std::uint32_t Session::rtt() const { std::lock_guard lock(impl_->mutex); return impl_->peer ? impl_->peer->roundTripTime : 0; }

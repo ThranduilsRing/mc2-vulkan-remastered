@@ -4,6 +4,18 @@
 
 using namespace mc2::extra;
 
+TEST_CASE( "campaign parts: infinite money waives the price but not stock or validity" )
+{
+	Offer o{ 12, 1, 75 };
+	CHECK( o.charge( 75, false ) == 75 );
+	CHECK_FALSE( o.charge( 74, false ) );
+	CHECK( o.charge( 0, true ) == 0 );
+	o.count = 0;
+	CHECK_FALSE( o.charge( 75, true ) );
+	o = { 12, 1, -1 };
+	CHECK_FALSE( o.charge( 0, true ) );
+}
+
 TEST_CASE( "campaign extra: a condition bar buys only missing points in one system" )
 {
 	Damage d;
@@ -154,4 +166,29 @@ TEST_CASE( "campaign extra: the part store comes back, an old block has none, an
 	const State odd = read( "st Store0 = \"x Laser\"\r\nst Store1 = \"-2 Laser\"\r\n" );
 	CHECK( odd.bad >= 1 );
 	for ( const auto& [name, count] : odd.parts ) CHECK( count == 0 );   // a damaged line never gives a part
+}
+
+TEST_CASE( "package lab: buying, fitting duplicates, refusing an overdraw and selling survive a save" )
+{
+	State s;
+	s.parts["101"] = 1;
+	s.offers[140] = { 140, 2, 500 };
+	s.offerStages = 1;
+	auto& count = s.offers.at( 140 ).count;
+	REQUIRE( exchangeWeapon( s.parts["140"], count, true ) );
+	REQUIRE( transferLoadout( s.parts, { 140, 145 }, { 140, 140 } ) );
+	CHECK_FALSE( transferLoadout( s.parts, { 140, 140 }, { 145, 145 } ) );
+	auto back = read( write( s ) );
+	CHECK( back.bad == 0 );
+	CHECK( back.offerStages == 1 );
+	CHECK( back.parts.at( "101" ) == 1 );
+	CHECK( back.parts.at( "145" ) == 1 );
+	CHECK_FALSE( back.parts.contains( "140" ) );
+	CHECK( back.offers.at( 140 ).count == 1 );
+	auto& remaining = back.offers.at( 140 ).count;
+	REQUIRE( exchangeWeapon( back.parts["145"], remaining, false ) );
+	CHECK_FALSE( exchangeWeapon( back.parts["145"], remaining, false ) );
+	CHECK( remaining == 2 );
+	CHECK_FALSE( exchangeWeapon( remaining, back.parts["145"] = 9999, false ) );
+	CHECK( remaining == 2 );
 }

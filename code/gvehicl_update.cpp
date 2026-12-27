@@ -6,6 +6,7 @@
 #include "gvehicl_internal.h"
 #include "unit_name_slot.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
+#include "pilot_drive.h"
 #include "radar_filter.h"
 #include "hover_name.h"
 #include "tacticaloverview.h"
@@ -722,6 +723,26 @@ void GroundVehicle::renderShadows (void)
 }	
 
 
+// Script-hidden civilians can share our team. A team-wide LOS test would
+// let the boats spot themselves. Query the player's sight without filling
+// the simulation's mover-to-mover LOS cache from the render pass.
+static bool inPlayerSight(GroundVehicle& target)
+{
+	for (long i = 0; i < Team::home->getRosterSize(); ++i)
+	{
+		auto* observer = Team::home->getMover(i);
+		if (!observer || observer->getCommanderId() != Commander::home->getId()
+			|| !observer->getExists() || observer->isDisabled() || observer->isDestroyed()
+			|| observer->getStatus() == OBJECT_STATUS_SHUTDOWN)
+			continue;
+		if (glm::distance(observer->getPosition(), target.getPosition()) <= observer->lineOfSightRange()
+			&& Team::lineOfSight(observer->getLOSPosition(), target.getLOSPosition(),
+				Team::home->getId(), target.getAppearRadius()))
+			return true;
+	}
+	return false;
+}
+
 // G7b K3: the old render() split at the render extract. Contact status, team, effectiveness, tonnage and the fire range
 // are read here; renderView keeps the main-only parts (GPU readback lag, appearance, icons).
 void GroundVehicle::extractRenderView (mc2::render_view::RenderView& view)
@@ -729,12 +750,16 @@ void GroundVehicle::extractRenderView (mc2::render_view::RenderView& view)
 	using mc2::render_view::Mode;
 	GameObject::extractRenderView(view);
 	view.value[0] = mc2::render_view::groundFootprintRadius(getExtentRadius(), false, getMoveType() == MOVETYPE_AIR);
+	const bool home = getTeamId() == Team::home->getId();
+	const bool concealed = home && sensorHiddenByScript() && getCommanderId() != Commander::home->getId();
 	const mc2::ContactVisibility rawContact = mc2::contactVisibility(getContactStatus(Team::home->getId(), true),
-		getTeamId() == Team::home->getId() || isDestroyed() || isDisabled() || ShowMovers
+		(home && (!concealed || inPlayerSight(*this))) || isDestroyed() || isDisabled() || ShowMovers
 		|| (MPlayer && MPlayer->allUnitsDestroyed[MPlayer->commanderID]));
 	contactView = displayContactHold.update(rawContact, scenarioTime);
 	traceDisplayContact(rawContact);
 	view.contact = contactView;
+	if (concealed && !contactView.model)
+		return;
 	if (!Terrain::IsGameSelectTerrainPosition(position))
 		return;
 	if (teamId != Team::home->getId())
@@ -802,8 +827,10 @@ void GroundVehicle::renderView (const mc2::render_view::RenderView& view)
 	if (visualSinkDepth >= std::max(32.0f, getExtentRadius() * 2.0f)) return;
 	appearance->contactView = mc2::radar::worldContact(view.contact, getObjectClass(), hasNullSignature());
 	appearance->setSensorLevel(view.contact.sensorLevel());
-	appearance->publishBodyHidden(!view.contact.model);
+	const bool obstructing = mc2::pilot::hidesObstruction(this);
+	appearance->publishBodyHidden(!view.contact.model || obstructing);
 	appearance->settleOffscreenPose(view.position);
+	if (obstructing) return;
 	appearance->setAlphaValue(view.contact.model ? 0xff : 0);
 	using mc2::render_view::Mode;
 	switch (view.mode)

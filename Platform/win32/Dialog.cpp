@@ -26,6 +26,16 @@ DWORD WINAPI fatalMessageThread(LPVOID text) {
 }
 }  // namespace
 
+void PostStallNotice(const char* staticText) {
+    // A modal dialog on the transport thread would hold up delivery of the disconnect.
+    auto notify = [](LPVOID text) -> DWORD {
+        MessageBoxA(nullptr, static_cast<const char*>(text), "MechCommander 2", MB_OK | MB_ICONWARNING | MB_TOPMOST);
+        return 0;
+    };
+    if (HANDLE thread = CreateThread(nullptr, 0, notify, const_cast<char*>(staticText), 0, nullptr))
+        CloseHandle(thread);
+}
+
 void ShowNativeFatalDialog(const char* text) {
     EnumWindows(hideOwnWindow, 0);
     if (HANDLE thread = CreateThread(nullptr, 0, fatalMessageThread, const_cast<char*>(text), 0, nullptr)) {

@@ -6,6 +6,7 @@
 #include "Platform/FileSystem.hpp"
 #include "Platform/NativeFile.hpp"
 #include "save_intermediate.h"
+#include "save_prizes.h"
 #include "../GameOS/gameos/crash_content.h"
 #include "../GameOS/gameos/gos_render.h"
 #include "save_exactness.h"
@@ -266,6 +267,10 @@ void Mission::save (mc2::czstring saveFileName)
 	tempFile.writeIdLong("SkyNumber"							, theSkyNumber);
 	
 	Team::home->objectives.Save( &tempFile );
+	mc2::save::writePrizes(tempFile, *ObjectManager);
+	const auto mod = PlayerFrontEnd::activeModId();
+	if (mod == "mw4_campaign" || mod == "mw4_battles")
+		fieldGuide.save(tempFile);
 
 	loadProgress = 50.0f;
 
@@ -638,7 +643,7 @@ static bool stageLoadPackets(MissionLoadFrame& f, const mc2::IntermediateHooks& 
 	f.scriptPacket = savedScriptPacket(f.loadFile);
 	f.logisticsPacket = f.saveV2 ? std::optional<long>(static_cast<long>(f.sectionsPacket) - 3) : mc2::savedLogisticsPacket(f.loadFile);
 	(*std::format_to_n(f.tmpString, sizeof(f.tmpString) - 1, "load{:d}", mc2::fmt::as_i32(mc2::time::ticks32())).out = '\0');
-	f.scriptScratch.init(savePath, f.tmpString, ".abl");
+	f.scriptScratch.init(savePath, f.tmpString, ".abl", true);
 	auto staged = f.scriptPacket && f.logisticsPacket
 		? mc2::stageLoadPackets(f.loadFile, {2, *f.scriptPacket, *f.logisticsPacket}, static_cast<const char*>(f.scriptScratch),
 			mc2::save::maxFileBytes, hooks)
@@ -1120,6 +1125,9 @@ void Mission::loadMissionSettings(MissionLoadFrame& f) {
 			theSkyNumber = DEFAULT_SKY;
 	}
 		
+	const auto mod = PlayerFrontEnd::activeModId();
+	if (mod == "mw4_campaign" || mod == "mw4_battles")
+		fieldGuide.load(missionFile);
 	result = missionFile.seekBlock( "Script" );
 	if (result != NO_ERR)
 		STOP(("Mission ABL Script missing from In-Mission Save"));

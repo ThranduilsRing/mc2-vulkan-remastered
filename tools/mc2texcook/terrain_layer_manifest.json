@@ -10,7 +10,7 @@
   "layers": {
     "rock": {
       "source_pack": "rocks_ground_02_4k.blend.zip",
-      "source_dir": "C:/Users/user/Downloads/GameAsset/Terrain/rocks_ground_02_4k.blend.zip",
+      "source_dir": "~/Downloads/GameAsset/Terrain/rocks_ground_02_4k.blend.zip",
       "format": "polyhaven",
       "maps": {
         "albedo":    "textures/rocks_ground_02_col_4k.jpg",
@@ -25,7 +25,7 @@
     },
     "grass": {
       "source_pack": "Grass001_2K-PNG.zip",
-      "source_dir": "C:/Users/user/Downloads/GameAsset/Terrain/Grass001_2K-PNG.zip",
+      "source_dir": "~/Downloads/GameAsset/Terrain/Grass001_2K-PNG.zip",
       "format": "ambientcg",
       "maps": {
         "albedo":    "Grass001_2K-PNG_Color.png",
@@ -40,7 +40,7 @@
     },
     "dirt": {
       "source_pack": "dirt_aerial_03_2k.blend.zip",
-      "source_dir": "C:/Users/user/Downloads/GameAsset/Terrain/dirt_aerial_03_2k.blend.zip",
+      "source_dir": "~/Downloads/GameAsset/Terrain/dirt_aerial_03_2k.blend.zip",
       "format": "polyhaven",
       "maps": {
         "albedo":    "textures/dirt_aerial_03_diff_2k.jpg",
@@ -55,7 +55,7 @@
     },
     "concrete": {
       "source_pack": "concrete_layers_02_2k.blend.zip",
-      "source_dir": "C:/Users/user/Downloads/GameAsset/Terrain/concrete_layers_02_2k.blend.zip",
+      "source_dir": "~/Downloads/GameAsset/Terrain/concrete_layers_02_2k.blend.zip",
       "format": "polyhaven",
       "maps": {
         "albedo":    "textures/concrete_layers_02_diff_2k.jpg",
@@ -70,7 +70,7 @@
     },
     "snow": {
       "source_pack": "snow_field_aerial_2k.blend.zip",
-      "source_dir": "C:/Users/user/Downloads/GameAsset/Terrain/snow_field_aerial_2k.blend.zip",
+      "source_dir": "~/Downloads/GameAsset/Terrain/snow_field_aerial_2k.blend.zip",
       "format": "polyhaven",
       "maps": {
         "albedo":    "textures/snow_field_aerial_col_2k.jpg",
@@ -85,7 +85,7 @@
     },
     "cliff": {
       "source_pack": "marble_cliff_01_2k.gltf.zip",
-      "source_dir": "C:/Users/user/Downloads/GameAsset/Terrain/marble_cliff_01_2k.gltf.zip",
+      "source_dir": "~/Downloads/GameAsset/Terrain/marble_cliff_01_2k.gltf.zip",
       "format": "polyhaven_arm",
       "maps": {
         "albedo":    "textures/marble_cliff_01_diff_2k.jpg",
@@ -100,7 +100,7 @@
     },
     "shore_sand": {
       "source_pack": "aerial_beach_01_2k.blend.zip",
-      "source_dir": "C:/Users/user/Downloads/GameAsset/Terrain/aerial_beach_01_2k.blend.zip",
+      "source_dir": "~/Downloads/GameAsset/Terrain/aerial_beach_01_2k.blend.zip",
       "format": "polyhaven",
       "maps": {
         "albedo":    "textures/aerial_beach_01_diff_2k.jpg",
@@ -115,7 +115,7 @@
     },
     "wet_rock": {
       "source_pack": "dry_riverbed_rock_2k.blend.zip",
-      "source_dir": "C:/Users/user/Downloads/GameAsset/Terrain/dry_riverbed_rock_2k.blend.zip",
+      "source_dir": "~/Downloads/GameAsset/Terrain/dry_riverbed_rock_2k.blend.zip",
       "format": "polyhaven",
       "maps": {
         "albedo":    "textures/dry_riverbed_rock_diff_2k.jpg",

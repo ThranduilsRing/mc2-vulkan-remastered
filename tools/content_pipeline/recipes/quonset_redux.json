@@ -25,8 +25,8 @@
           "provider": "ambientCG",
           "license": "CC0",
           "sourceUrl": "https://ambientcg.com/view?id=CorrugatedSteel009",
-          "normal": "C:\\Users\\user\\Downloads\\GameAsset\\Materials\\CorrugatedSteel009_1K-PNG\\CorrugatedSteel009_1K-PNG_NormalGL.png",
-          "roughnessMap": "C:\\Users\\user\\Downloads\\GameAsset\\Materials\\CorrugatedSteel009_1K-PNG\\CorrugatedSteel009_1K-PNG_Roughness.png",
+          "normal": "~\\Downloads\\GameAsset\\Materials\\CorrugatedSteel009_1K-PNG\\CorrugatedSteel009_1K-PNG_NormalGL.png",
+          "roughnessMap": "~\\Downloads\\GameAsset\\Materials\\CorrugatedSteel009_1K-PNG\\CorrugatedSteel009_1K-PNG_Roughness.png",
           "metallic": 0,
           "roughness": 1,
           "normalStrength": 0.35,
@@ -44,7 +44,7 @@
             ]
           ],
           "reviewNote": "Owner selected rusty quonset. Stock atlas viewed: only upper corrugated roof strip receives detail; doors, windows, pallets and end wall excluded. All rust is dielectric, no colour-inferred metal. Restrained visual trial, not accepted for default use: gameplay improvement remains inconclusive.",
-          "ao": "C:\\Users\\user\\Downloads\\GameAsset\\Materials\\CorrugatedSteel009_1K-PNG\\CorrugatedSteel009_1K-PNG_AmbientOcclusion.png",
+          "ao": "~\\Downloads\\GameAsset\\Materials\\CorrugatedSteel009_1K-PNG\\CorrugatedSteel009_1K-PNG_AmbientOcclusion.png",
           "roughnessRange": [
             0.95,
             1

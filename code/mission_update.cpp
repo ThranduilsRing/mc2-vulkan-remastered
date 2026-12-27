@@ -14,6 +14,7 @@
 // Declared in the class headers; shared names in mission_internal.h.
 #include "mission_internal.h"
 #include "objective_script_bridge.h"
+#include "../GuiRuntime/PlayerFrontEnd.h"
 #include "sim_world_trace.h"
 #include "sim_tick_clock.h"
 #include "../mclib/sim_overlap.h"
@@ -32,6 +33,16 @@
 #include "Gates/own/MC2_SOAK_LOSE_MISSION.h"
 
 void applyAgreedMovieSkip (void);   // ablmc2_camera.cpp
+
+static bool countsForPlayerSurvival(MoverPtr mover)
+{
+	if (mover->isDisabled() || mover->isDestroyed() || !mover->isOnGUI())
+		return false;
+	// MC1 may reserve GUI slots for units that have never entered play
+	// (DM09 parts 55-57). They count normally once objectCreate runs.
+	return mover->getExists() || !objective_script_bridge::missionIsScriptHeld()
+		|| PlayerFrontEnd::activeModId() != "mc1_campaign";
+}
 
 // FREEZE-MOVERS-1: ONE predicate for "the simulation tick is suspended".
 //
@@ -527,7 +538,7 @@ void Mission::updateTermination() {
 		{
 			MoverPtr mover = ObjectManager->getMover(i);
 			if (mover->getCommanderId() == Commander::home->getId())
-				if (!mover->isDisabled() && !mover->isDestroyed() && mover->isOnGUI()) {
+				if (countsForPlayerSurvival(mover)) {
 					playerForceAllDead = false;
 					break;
 				}
@@ -566,7 +577,7 @@ void Mission::updateTermination() {
 				{
 					MoverPtr mover = ObjectManager->getMover(i);
 					if (mover->getCommanderId() == Commander::home->getId())
-						if (!mover->isDisabled() && !mover->isDestroyed() && mover->isOnGUI()) {
+						if (countsForPlayerSurvival(mover)) {
 							playerForceAllDead = false;
 							break;
 						}

@@ -15,6 +15,8 @@
 #include "../../GuiRuntime/GuiRuntime.h"
 #include <memory>
 #include <atomic>
+#include <chrono>
+#include <thread>
 #include <filesystem>
 #include <print>
 #include <stdexcept>
@@ -710,6 +712,9 @@ void graphics::redraw_loading_screen()
 // dispatching game input against the partially constructed mission.
 extern "C" void mission_load_pump()
 {
+    // Phase transitions and individual terrain objects advance a cold load.
+    // Window redraws alone must not keep a stalled loader alive.
+    mc2::net::missionLoadCheckpoint();
     graphics::pump_loading_events();
     if (SmokeMode::state().headless) return;
     static mc2::loadpump::CursorThrottle cursorThrottle;
@@ -751,6 +756,7 @@ extern "C" void mission_phase_begin()
     mc2::vfs::resetPakIo();
     if (!graphics::loading_phase().empty())   // a load that returned early (a multiplayer drop) never reached mission_phase_report
         graphics::end_loading_events();
+    graphics::loadProgressHook = &mc2::net::missionLoadCheckpoint;
     graphics::begin_loading_events();
     mc2::loadpump::meter.mission.begin(SDL_GetTicks(), "mission_load_start", SmokeMode::state().headless);
     mission_load_pump();
@@ -1172,6 +1178,14 @@ int gameos_main(int argc, char** argv)
     graphics::main_phase("logic_events");
     try { frameThrottleLogicEvents(); }
     catch (const mc2::net::SessionStopped&) { g_exit = true; break; }
+        // Waiting still needs frames for input and link timing. Pace here because headless
+        // skips present and a fixed smoke clock must not turn a real wait into a busy loop.
+        if (mc2::net::waitingForPeer()) {
+            using Clock = std::chrono::steady_clock;
+            static Clock::time_point next{};
+            std::this_thread::sleep_until(next);
+            next = Clock::now() + std::chrono::milliseconds(16);
+        }
         // Logic may have loaded another mission since the frame began.
         const bool completeMissionFrame = traceMissionFrame && g_missionTraceFrames < 5 && !g_missionReadyTrace;
 
@@ -1286,12 +1300,14 @@ int gameos_main(int argc, char** argv)
     const auto& nativePresent = mc2vk::getOrCreateEnginePresentVk();
     s_vsync_active = nativePresent.valid() && nativePresent.health().present_mode == VK_PRESENT_MODE_FIFO_KHR;
 #endif
-    if (pacing.frameRateLimit == 6 || (s_vsync_active && pacing.frameRateLimit != 0)) {
+    const bool editorOpen = GuiRuntime::IsEditorMode();   // read every frame: the 60 limit ends when the editor returns to the menu
+    if (pacing.frameRateLimit == 6 || (s_vsync_active && (pacing.frameRateLimit != 0 || editorOpen))) {
         if (const auto* mode = SDL_GetDesktopDisplayMode(displayIndex ? displayIndex : SDL_GetPrimaryDisplay())) displayMode = *mode;
     }
     const int displayHz = static_cast<int>(displayMode.refresh_rate + 0.99f);   // 59.94 Hz is 60: truncating capped it one frame low
     const int s_fps_cap_menu = mc2::options::effectiveFrameCap(pacing.frameRateLimit, displayHz, fpsCapIsSet, fpsCapSet, false);
     int s_fps_cap_mission = mc2::options::effectiveFrameCap(pacing.frameRateLimit, displayHz, fpsCapIsSet, fpsCapSet, true);
+    if (editorOpen) s_fps_cap_mission = mc2::options::editorFrameCap(s_fps_cap_mission);   // not written to the player's options
     if (s_vsync_active) s_fps_cap_mission = mc2::options::vsyncFrameCap(s_fps_cap_mission, displayHz, fpsCapIsSet);
     static int lastMenu = -1, lastMission = -1, lastVsync = -1, lastOption = -1;
     if (lastMenu != s_fps_cap_menu || lastMission != s_fps_cap_mission || lastVsync != s_vsync_active || lastOption != pacing.vsync) {

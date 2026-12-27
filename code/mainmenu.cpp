@@ -176,6 +176,12 @@ bool switchModLayers(const PlayerFrontEnd::ModLayers& layers, Mechlopedia*& mech
     if (weaponEffects) { weaponEffects->destroy(); weaponEffects->init("Effects"); }   // kept from boot into the next mission
     modSwitchStage("mod_switch.textures");
     mc2::textures::flushSources(false);
+    // A campaign can change the cursor sheet without a resolution change.
+    if (userInput) {
+        const bool visible = UserInput::drawMouse;
+        userInput->initMouseCursors("cursors");
+        if (visible) userInput->mouseOn();
+    }
     modSwitchStage("mod_switch.logistics");
     if (LogisticsData::instance) LogisticsData::instance->reloadForModLayers();
     modSwitchStage("mod_switch.screens");

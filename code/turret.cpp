@@ -158,15 +158,15 @@ long TurretType::init (FilePtr objFile, unsigned long fileSize) {
 		return(result);
 	damageLevel = static_cast<float>(dmgLevel);
 
-	bldgFile.readIdULong("BlownEffectId",blownEffectId);
+	result = bldgFile.readIdULong("BlownEffectId",blownEffectId);
 	if (result != NO_ERR)
 		blownEffectId = -1;
 		
-	bldgFile.readIdULong("NormalEffectId",normalEffectId);
+	result = bldgFile.readIdULong("NormalEffectId",normalEffectId);
 	if (result != NO_ERR)
 		normalEffectId = -1;
 		
-	bldgFile.readIdULong("DamageEffectId",damageEffectId);
+	result = bldgFile.readIdULong("DamageEffectId",damageEffectId);
 	if (result != NO_ERR)
 		damageEffectId = -1;
 
@@ -607,7 +607,7 @@ long Turret::update (void)
 	// turrets occasionally failing to engage). Guard with an explicit
 	// non-negative check. Caught by finding #4 in docs/asan-follow-ups.md.
 	const long tid = getTeamId();
-	if (tid < 0 || !turretsEnabled[tid]) {
+	if (tid < 0 || tid >= MAX_TEAMS || !turretsEnabled[tid]) {
 		targetWID = 0;
 	}
 
@@ -2286,7 +2286,8 @@ void Turret::Load (TurretData *data)
 {
 	TerrainObject::Load(data);	// first: it restores the object and allocates its cells
 
-	teamId = data->teamId;
+	// A restored turret can consult team relations before its first targeting pass.
+	teamId = data->teamId >= 0 && data->teamId < MAX_TEAMS ? data->teamId : -1;
 	turretRotation = data->turretRotation;
 
 	//Always FALSE on a load because we need to recalc the matrices to insure good LOS!!

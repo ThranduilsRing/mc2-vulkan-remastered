@@ -1204,6 +1204,6 @@ void execSetUnitSensorVisible (void) {
 	// SensorSystem::calcContactStatus and hides the sensor-only marks; saved with the mover (mover_misc.cpp).
 	// OBJECT_FLAG_SENSOR would hide it from sight too: that flag gates the visual check as well.
 	if (set)
-		static_cast<MoverPtr>(obj)->nullSignature = visible ? 255 : 64;	// 64: a vehicle that is no sensor contact (gvehicl.cpp)
+		static_cast<MoverPtr>(obj)->setSensorVisible(visible);
 	ABLi_pushInteger(set ? 0 : -1);
 }

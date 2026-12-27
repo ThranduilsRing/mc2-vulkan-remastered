@@ -29,6 +29,7 @@ void testLobbyReadBatching();
 void testContentLoadFailure();
 void testMissionLifecycle();
 void testTerminalRow();
+void testImportedFiles();
 void testUserDirectoryLifecycle();
 }
 TEST_CASE("NetLobby/front-end eligibility rejects campaign logistics") {
@@ -51,6 +52,7 @@ TEST_CASE("NetStop/every stop has one id and one plain sentence, an unknown one 
         {"MP content load errors; see [CONTENT] filenames in the log", 0, StopReason::Fault, "fault", "The match was stopped by a problem.", true},
         {"MP peer stalled (120 seconds without an agreed tick)", 0, StopReason::Fault, "fault", "The match was stopped by a problem.", true},
         {"MP loading timeout (600 seconds)", 0, StopReason::Fault, "fault", "The match was stopped by a problem.", true},
+        {Session::loadStalled, Session::closeLoadStall, StopReason::LoadStall, "load_stall", Session::loadStalled, false},
         {"something new", 0, StopReason::Fault, "fault", "The match was stopped by a problem.", true},
     };
     for (const auto& row : rows) {
@@ -123,6 +125,7 @@ TEST_CASE("NetLobby/match-data mount failure ends the lobby with an error and re
 TEST_CASE("NetLobby/mid-batch read failure clears lobby read state and restores the user directory") { net::testLobbyReadFailure(); }
 TEST_CASE("NetRuntime/content load errors abort before LOADED or a simulation tick") { net::testContentLoadFailure(); }
 TEST_CASE("NetRuntime/terminal T row once per mission after the last H row") { net::testTerminalRow(); }
+TEST_CASE("NetRuntime/converted game files require identical installs before transfer") { net::testImportedFiles(); }
 TEST_CASE("NetRuntime/lobby MP teardown SP teardown second MP has no retained mission state") { net::testMissionLifecycle(); }
 namespace {
 struct RawPeer {
@@ -369,12 +372,16 @@ TEST_CASE("net 963 the host says which visitor it refused, keeps listening and f
     REQUIRE(until([&] { return host.lastRefusal()->count == 2; }, [] {}));   // the same visitor again is a second refusal
     auto otherBuild = identity; otherBuild.executable[0] ^= 1;
     auto otherSeed = identity; ++otherSeed.seed;
+    auto otherFiles = identity; otherFiles.content[0] ^= 1;
     struct Row { net::Identity identity; std::string_view host, guest, raw; };
     unsigned count = 2;
     for (const auto& row : {
              Row{otherBuild, "A player tried to join. The two players have different versions of the game (both have number 14, but not the same build). Install the same version on both PCs.",
                  "The two players have different versions of the game (both have number 14, but not the same build). Install the same version on both PCs.",
                  "simulation code version mismatch; install a compatible simulation build"},
+             Row{otherFiles, "The two players have different game files, so install the same mods and imported games on both PCs.",
+                 "The two players have different game files, so install the same mods and imported games on both PCs.",
+                 "content SHA-256 mismatch"},
              Row{otherSeed, "A player tried to join. The two games do not match.", "seed mismatch", "seed mismatch"}}) {
         CAPTURE(row.raw);
         net::Session guest;
@@ -721,6 +728,36 @@ TEST_CASE("net LOADED barrier holds the fast peer until the cold peer finishes")
     CHECK(host.error().empty()); CHECK(client.error().empty());
 }
 
+TEST_CASE("net load stall ends both sessions even before the guest pumps timing probes") {
+    net::Session host;
+    net::Session::Timeouts limits;
+    limits.loadIdle = 500;
+    net::Session client(limits);
+    net::Identity id{{}, {}, "mc2_01", 12345};
+    id.syncData = true;
+    const net::SimFiles files{{"data/missions/a.fit", {1}}};
+    const auto address = loopbackEndpoint(23504);
+    host.open(true, address, id, files);
+    client.open(false, address, id, files);
+    host.missionLoading(true); client.missionLoading(true);
+    REQUIRE(until([&] { return host.dataReady() && client.dataReady(); }, [&] { host.pump(); }));
+    struct Cleanup { ~Cleanup() { vfs::clearMatchData(); } } cleanup;
+    REQUIRE(host.tryMountMatchData());
+    REQUIRE(client.tryMountMatchData());
+    host.missionLoading(false);
+    // Several checkpoints take longer than one idle interval. No guest frame runs.
+    for (int i = 0; i < 8; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        client.loadCheckpoint();
+        host.pump();
+        REQUIRE(client.error().empty());
+    }
+    REQUIRE(until([&] { return !host.error().empty() && !client.error().empty(); }, [&] { host.pump(); }, 3000));
+    CHECK(client.error() == net::Session::loadStalled);
+    CHECK(host.error() == net::Session::loadStalled);
+    CHECK(host.peerCloseCode() == net::Session::closeLoadStall);
+}
+
 TEST_CASE("net LOADED marker precedes immediate mission input") {
     net::Session host, client;
     const net::Identity identity{{}, {}, "mc2_01", 12345};
@@ -880,6 +917,8 @@ TEST_CASE("net simulation transfer syncs changed missing and empty data and hide
     }
     CHECK(host.ready); CHECK(client.ready);
     CHECK(client.readFiles() == source); CHECK(installed.at("data/objects/compbas.csv") == save::Bytes{9});
+    CHECK(client.files.at("data/missions/mc2_01.fit") == source.at("data/missions/mc2_01.fit"));
+    CHECK_FALSE(std::filesystem::exists(std::filesystem::path(client.cacheRoot) / "data/missions/mc2_01.fit"));
     CHECK(net::simDataHash(client.readFiles()) == net::simDataHash(source));
     CHECK(client.files.at("data/objects/compbas.csv").empty());
     CHECK(std::filesystem::file_size(std::filesystem::path(client.cacheRoot) / "data/objects/compbas.csv") == 150000);
@@ -1420,11 +1459,13 @@ TEST_CASE("net session mounts received simulation data once and only after it is
     net::Session host, client;
     net::Identity a{net::simCodeHash(), {}, "mc2_01", 12345};
     a.syncData = true;
-    const net::SimFiles source{{"data/objects/compbas.csv", save::Bytes(2048, 42)}};
+    const net::SimFiles source{{"data/objects/compbas.csv", save::Bytes(2048, 42)},
+        {"data/missions/a.fit", {17}}, {"data/missions/empty.abl", {}}};
     a.content = net::simDataHash(source);
     auto b = a; b.content[0] ^= 1;
     host.open(true, loopbackEndpoint(23496), a, source);
-    client.open(false, loopbackEndpoint(23496), b, {{"data/objects/compbas.csv", {9}}});
+    client.open(false, loopbackEndpoint(23496), b, {{"data/objects/compbas.csv", {9}},
+        {"data/missions/a.fit", {17}}, {"data/missions/empty.abl", {}}});
     CHECK_THROWS(client.matchFiles());                // nothing transferred yet
     CHECK_THROWS(client.mountMatchData());
     REQUIRE(until([&] { return host.dataReady() && client.dataReady(); }, [&] { host.pump(); client.pump(); }, 10000));
@@ -1437,6 +1478,12 @@ TEST_CASE("net session mounts received simulation data once and only after it is
     unsigned char byte = 0;
     REQUIRE(file.read(&byte, 1) == 1);
     CHECK(byte == 42);
+    const auto same = vfs::openRead("data/missions/a.fit", nullptr, false);
+    REQUIRE(same.pakBytes);
+    CHECK(*same.pakBytes == save::Bytes{17});
+    const auto empty = vfs::openRead("data/missions/empty.abl", nullptr, false);
+    REQUIRE(empty.pakBytes);
+    CHECK(empty.pakBytes->empty());
     CHECK_THROWS(client.matchFiles());                // the files moved into the VFS snapshot
 }
 

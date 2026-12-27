@@ -44,6 +44,16 @@ inline std::optional<bool> saveExists(const std::string& path)
     return true;
 }
 
+// Campaign lists hide incompatible saves. Only the path in the question may be replaced.
+enum class SaveDecision { create, ask, replace, failed };
+inline SaveDecision companySaveDecision(const std::string& path, std::string_view confirmedPath)
+{
+    const auto exists = saveExists(path);
+    if (!exists) return SaveDecision::failed;
+    if (!*exists) return SaveDecision::create;
+    return path == confirmedPath ? SaveDecision::replace : SaveDecision::ask;
+}
+
 // The mod that names a save's money label: the save's own ActiveMod record ("-" or empty = the stock game); a save from before
 // the record ran under the mounted mod (same rule as PlayerFrontEnd::saveLoadMod).
 inline std::string_view saveLabelMod(std::string_view recordedActiveMod, bool hasActiveMod, std::string_view runningMod)

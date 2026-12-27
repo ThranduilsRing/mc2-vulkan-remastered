@@ -612,6 +612,14 @@ public:
 	const char* MarkerText() const { return m_markerText; }  // read-only (slice E ImGui tac map)
 	int DisplayMarker() { return m_displayMarker; }
 	void DisplayMarker(int displayMarker) { m_displayMarker = displayMarker; }
+	void showScriptMarker(float x, float y, int ordinal) {
+		m_markerX = x;
+		m_markerY = y;
+		m_displayMarker = NUMERIC;
+		const std::string label = m_priority == 1 ? std::to_string(ordinal) : std::string(1, static_cast<char>('a' + ordinal - 1));
+		label.copy(m_markerText, sizeof(m_markerText) - 1);
+		m_markerText[std::min(label.size(), sizeof(m_markerText) - 1)] = 0;
+	}
 	float MarkerX() { return m_markerX; }
 	void MarkerX(float markerX) { m_markerX = markerX; }
 	float MarkerY() { return m_markerY; }

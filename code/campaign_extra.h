@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <format>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -78,7 +79,41 @@ struct Damage
 
 struct MechRow { long entry = 0; std::string variant; Damage damage; };   // entry = the unit's number among the save's inventory blocks
 
-struct Offer { long component = 0, count = 0, price = 0; };
+struct Offer
+{
+	long component = 0, count = 0, price = 0;
+	// Infinite money waives the price, never the stock limit or an invalid offer.
+	std::optional<long> charge( long balance ) const;
+	std::optional<long> charge( long balance, bool infinite ) const
+	{
+		if ( price < 0 || count <= 0 ) return std::nullopt;
+		if ( infinite ) return 0;
+		if ( balance < price ) return std::nullopt;
+		return price;
+	}
+};
+
+// Stable ordinals in a package lab avoid collisions between equally named parts.
+// Only apply a complete exchange. Both columns have to fit the save format.
+inline bool exchangeWeapon( long& store, long& market, bool buy )
+{
+	auto& from = buy ? market : store;
+	auto& to = buy ? store : market;
+	if ( from <= 0 || to >= 9999 ) return false;
+	--from;
+	++to;
+	return true;
+}
+using Store = std::map<std::string, long, std::less<>>;
+inline bool transferLoadout( Store& store, const std::vector<int>& before, const std::vector<int>& after )
+{
+	auto copy = store;
+	for ( int id : before ) ++copy[std::to_string( id )];
+	for ( int id : after ) --copy[std::to_string( id )];
+	for ( const auto& [key, n] : copy ) if ( n < 0 || n > 9999 ) return false;
+	store.swap( copy );
+	return true;
+}
 
 struct State
 {

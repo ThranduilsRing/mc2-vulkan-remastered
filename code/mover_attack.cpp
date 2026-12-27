@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "mover_internal.h"
+#include "pilot_drive.h"
 #include "Gates/gate.h"
 #include "called_shot_floor.h"
 #include "game_rules.h"
@@ -56,7 +57,8 @@ float Mover::calcAttackChance (GameObjectPtr target, long aimLocation, float tar
 	else if (!MPlayer && (getCommanderId() != Commander::home->getId()))	//Up the gunnery Skill by the difficulty modifier
 		attackChance = applyDifficultySkill(attackChance,FALSE);
 
-	float distanceToTarget = distanceFrom(targetPosition);
+	const auto pilotRange = mc2::pilot::firingRangeM(this);
+	const float distanceToTarget = pilotRange.value_or(distanceFrom(targetPosition));
 	if (range) 
 	{
 		if (distanceToTarget <= WeaponRange[FIRERANGE_SHORT])
@@ -70,7 +72,8 @@ float Mover::calcAttackChance (GameObjectPtr target, long aimLocation, float tar
 	float weaponMinRange = 0.0f, weaponLongRange = 0.0f;
 	weaponRangeWindow(inventory[weaponIndex].masterID, weaponMinRange, weaponLongRange);   // the band's window, or the Advanced rules' per-class reach
 
-	if (distanceToTarget <= (weaponMinRange - MapCellDiagonal))
+	// The pilot gate has already accepted the inclusive lower bound in 3D.
+	if (!pilotRange && distanceToTarget <= (weaponMinRange - MapCellDiagonal))
 		return(-1.0);
 		
 	if (distanceToTarget > (weaponLongRange + MapCellDiagonal)) {
