@@ -82,7 +82,8 @@ int Mechlopedia::init()
 	LogisticsScreen::init( file, "Static", "Text", "Rect", "Button" );
 	defsHelpTextKey = "game.mcl_en.text.help_text";
 
-	buttons[buttonCount-1].setMessageOnRelease();
+	if ( buttonCount > 0 )
+		buttons[buttonCount-1].setMessageOnRelease();
 
 	listBox.init( rects[0].left(), rects[0].top(), rects[0].width(), rects[0].height() );
 	listBox.setOrange(true);
