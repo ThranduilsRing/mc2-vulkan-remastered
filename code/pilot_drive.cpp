@@ -387,7 +387,13 @@ bool detectedEnemy(MoverPtr o, BattleMech* me) {
 }
 
 bool flyer(GameObjectPtr o) {
-	return o && o->isMover() && moveLevelForType(static_cast<MoverPtr>(o)->getMoveType()) == 2;
+	if (!o || !o->isMover()) return false;
+	if (moveLevelForType(static_cast<MoverPtr>(o)->getMoveType()) == 2) return true;
+	// The MW4 Renegade has no MoveType. Only the pilot needs its elevated
+	// hull here, never change its pathfinding, orders or saved move type.
+	if (o->getObjectClass() != GROUNDVEHICLE || !o->getAppearance()) return false;
+	const auto& pose = *o->getAppearance()->simPose;
+	return pose.ready && camera::raisedHull(pose.shapeNodes, pose.root.z, 2 * kMechSphereMeters * worldUnitsPerMeter);
 }
 
 bool animatedCentre(GameObjectPtr o) {

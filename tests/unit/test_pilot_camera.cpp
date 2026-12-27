@@ -285,6 +285,15 @@ TEST_CASE("a jumping contact leaves the ground and a prone contact leaves the st
 	CHECK(sightHit(cockpitRig({0,0,7},0,45), c, 7, 7) > 0);
 }
 
+TEST_CASE("ground-path helicopter carries its hull above the map anchor") {
+	std::vector<Vec3> nodes{{0,0,91}, {0,0,111}, {2,0,112}};
+	CHECK(camera::raisedHull(nodes, 91, 14));
+	nodes[1].z = 92;
+	CHECK_FALSE(camera::raisedHull(nodes, 91, 14));
+	nodes[1].z = 91;
+	CHECK_FALSE(camera::raisedHull(nodes, 91, 14));
+}
+
 TEST_CASE("pilot brackets stay at the target depth even inside one radius") {
 	using namespace camera;
 	for (float elevation : {-65.f, 0.f, 89.9f}) {
