@@ -1,6 +1,7 @@
 // BattleMech: fireGateTrace, fireWeapon and handleWeaponFire (kept together: the order-gate contract reads both).
 // Declared in the class headers; shared names in mech_internal.h.
 #include "pilot_drive.h"
+#include "pilot_shot.h"
 #include "mc2_czstring.h"
 #include "mech_internal.h"
 #include "Gates/gate.h"
@@ -328,7 +329,7 @@ long BattleMech::fireWeapon (GameObjectPtr target, float targetTime, long weapon
 				curShotInfo.damage = dmgDone;
 				if (target)
 					target->handleWeaponHit(&curShotInfo, MPlayer != nullptr);
-				else if (targetPoint) 
+				else if (targetPoint && (!pilotRange || mc2::pilot::surfaceAt(*targetPoint) == mc2::pilot::Surface::Land))
 				{
 					int cellRow = 0, cellCol = 0;
 					land->worldToCell(*targetPoint, cellRow, cellCol);
@@ -413,7 +414,7 @@ long BattleMech::fireWeapon (GameObjectPtr target, float targetTime, long weapon
 			{
 				if (target)
 					target->handleWeaponHit(&shotInfo, MPlayer != nullptr);
-				else if (targetPoint)
+				else if (targetPoint && (!pilotRange || mc2::pilot::surfaceAt(*targetPoint) == mc2::pilot::Surface::Land))
 				{
 					int cellRow, cellCol;
 

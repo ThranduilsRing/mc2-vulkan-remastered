@@ -53,6 +53,16 @@ glm::vec3 WeaponBolt::impactPoint(GameObjectPtr target) const {
 	return targetHotSpot ? target->appearance->getHitNodeLeft() : target->appearance->getHitNodeRight();
 }
 
+// Use the same surface as the pilot trace, including at a shoreline where
+// the cell's centre can be on the other side of the water line.
+static mc2::pilot::Surface missSurface(glm::vec3 point, bool fixedPoint) {
+	using mc2::pilot::Surface;
+	if (fixedPoint) return mc2::pilot::surfaceAt(point);
+	int row, col;
+	land->worldToCell(point, row, col);
+	return GameMap->getDeepWater(row, col) || GameMap->getShallowWater(row, col) ? Surface::Water : Surface::Land;
+}
+
 long WeaponBolt::update (void)
 {
 	ZoneScopedN("GameLogic.Projectile.Update");
@@ -239,6 +249,7 @@ long WeaponBolt::update (void)
 				hitLeft = (static_cast<WeaponBoltTypePtr>(getObjectType()))->afterHitTime;
 
 				// Arrival is authoritative; visual impact starts from the completed snapshot.
+				const auto surface = target ? mc2::pilot::Surface::Air : missSurface(*targetPosition, fixedPoint);
 
 				if (target)
 				{
@@ -249,9 +260,7 @@ long WeaponBolt::update (void)
 				else
 				{
 					glm::vec3 hotSpot = *targetPosition;
-					int cellR{}, cellC{};
-					land->worldToCell(hotSpot,cellR, cellC);
-					if (GameMap->getDeepWater(cellR, cellC) || GameMap->getShallowWater(cellR, cellC))
+					if (surface == mc2::pilot::Surface::Water)
 					{
 						traceCombat("impact", "water_miss");
 
@@ -259,7 +268,7 @@ long WeaponBolt::update (void)
 					else
 					{
 						traceCombat("impact", "miss");
-						emitImpact(boltType, weaponShot, ownerPosition, hotSpot, 0);   // projectile ground miss
+						if (surface == mc2::pilot::Surface::Land) emitImpact(boltType, weaponShot, ownerPosition, hotSpot, 0);
 					}
 
 					laserPosition = hotSpot;
@@ -313,10 +322,10 @@ long WeaponBolt::update (void)
 					}
 					applySoftSplash(laserPosition, targetWID);
 				}
-				else if (targetPosition)
+				else if (targetPosition && (aimedTargetWID || surface != mc2::pilot::Surface::Air))
 				{
 
-					{
+					if (!fixedPoint || surface == mc2::pilot::Surface::Land) {
 						int cellRow{}, cellCol{};
 		
 						land->worldToCell(*targetPosition, cellRow, cellCol);
@@ -356,7 +365,7 @@ long WeaponBolt::update (void)
 				hitTarget = TRUE;
 				if (target) traceCombat("impact", "hit");
 
-					// The beam head must not remain visible through the impact tail.
+				const auto surface = target ? mc2::pilot::Surface::Air : missSurface(*targetPosition, fixedPoint);
 
 				if (target)
 				{
@@ -366,9 +375,7 @@ long WeaponBolt::update (void)
 				else
 				{
 					glm::vec3 hotSpot = *targetPosition;
-					int cellR{}, cellC{};
-					land->worldToCell(hotSpot,cellR, cellC);
-					if (GameMap->getDeepWater(cellR, cellC) || GameMap->getShallowWater(cellR, cellC))
+					if (surface == mc2::pilot::Surface::Water)
 					{
 						traceCombat("impact", "water_miss");
 
@@ -376,7 +383,7 @@ long WeaponBolt::update (void)
 					else
 					{
 						traceCombat("impact", "miss");
-						emitImpact(boltType, weaponShot, position, hotSpot, 0);   // beam end on the ground
+						if (surface == mc2::pilot::Surface::Land) emitImpact(boltType, weaponShot, position, hotSpot, 0);
 					}
 
 				}
@@ -427,10 +434,10 @@ long WeaponBolt::update (void)
 						submitDamage(target);
 					}
 				}
-				else if (targetPosition) 
+				else if (targetPosition && (aimedTargetWID || surface != mc2::pilot::Surface::Air))
 				{
 
-					{
+					if (!fixedPoint || surface == mc2::pilot::Surface::Land) {
 						int cellRow{}, cellCol{};
 		
 						land->worldToCell(*targetPosition, cellRow, cellCol);
@@ -538,8 +545,7 @@ void WeaponBolt::updatePresentation()
 	if (hitTarget && !presentationImpactStarted) {
 		presentationImpactStarted = true;
 		mc2::tick::releaseEffect(gosEffect);
-		int row, col; land->worldToCell(*targetPosition, row, col);
-		const bool water = GameMap->getDeepWater(row, col) || GameMap->getShallowWater(row, col);
+		const bool water = !target && missSurface(*targetPosition, targetHotSpot == mc2::pilot::kSightPoint) == mc2::pilot::Surface::Water;
 		if (target) {
 			mc2::tick::releaseEffect(missEffect); mc2::tick::releaseEffect(waterMissEffect); start(hitEffect, visualPosition);
 		} else if (water) {
