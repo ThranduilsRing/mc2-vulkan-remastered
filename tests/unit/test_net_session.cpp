@@ -880,6 +880,8 @@ TEST_CASE("net simulation transfer syncs changed missing and empty data and hide
     }
     CHECK(host.ready); CHECK(client.ready);
     CHECK(client.readFiles() == source); CHECK(installed.at("data/objects/compbas.csv") == save::Bytes{9});
+    CHECK(client.files.at("data/missions/mc2_01.fit") == source.at("data/missions/mc2_01.fit"));
+    CHECK_FALSE(std::filesystem::exists(std::filesystem::path(client.cacheRoot) / "data/missions/mc2_01.fit"));
     CHECK(net::simDataHash(client.readFiles()) == net::simDataHash(source));
     CHECK(client.files.at("data/objects/compbas.csv").empty());
     CHECK(std::filesystem::file_size(std::filesystem::path(client.cacheRoot) / "data/objects/compbas.csv") == 150000);
@@ -1420,11 +1422,13 @@ TEST_CASE("net session mounts received simulation data once and only after it is
     net::Session host, client;
     net::Identity a{net::simCodeHash(), {}, "mc2_01", 12345};
     a.syncData = true;
-    const net::SimFiles source{{"data/objects/compbas.csv", save::Bytes(2048, 42)}};
+    const net::SimFiles source{{"data/objects/compbas.csv", save::Bytes(2048, 42)},
+        {"data/missions/a.fit", {17}}, {"data/missions/empty.abl", {}}};
     a.content = net::simDataHash(source);
     auto b = a; b.content[0] ^= 1;
     host.open(true, loopbackEndpoint(23496), a, source);
-    client.open(false, loopbackEndpoint(23496), b, {{"data/objects/compbas.csv", {9}}});
+    client.open(false, loopbackEndpoint(23496), b, {{"data/objects/compbas.csv", {9}},
+        {"data/missions/a.fit", {17}}, {"data/missions/empty.abl", {}}});
     CHECK_THROWS(client.matchFiles());                // nothing transferred yet
     CHECK_THROWS(client.mountMatchData());
     REQUIRE(until([&] { return host.dataReady() && client.dataReady(); }, [&] { host.pump(); client.pump(); }, 10000));
@@ -1437,6 +1441,12 @@ TEST_CASE("net session mounts received simulation data once and only after it is
     unsigned char byte = 0;
     REQUIRE(file.read(&byte, 1) == 1);
     CHECK(byte == 42);
+    const auto same = vfs::openRead("data/missions/a.fit", nullptr, false);
+    REQUIRE(same.pakBytes);
+    CHECK(*same.pakBytes == save::Bytes{17});
+    const auto empty = vfs::openRead("data/missions/empty.abl", nullptr, false);
+    REQUIRE(empty.pakBytes);
+    CHECK(empty.pakBytes->empty());
     CHECK_THROWS(client.matchFiles());                // the files moved into the VFS snapshot
 }
 

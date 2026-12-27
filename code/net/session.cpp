@@ -416,20 +416,10 @@ save::Bytes SimTransfer::receive(std::span<const std::uint8_t> packet) {
             if (local != files.end()) {
                 auto& [name, bytes] = *local;
                 missing = bytes.size() != entry.size || installedDigests_.at(name) != entry.digest;
-                if (!missing) {
-                    if (localSimAsset(name)) accepted_.emplace(name, std::move(bytes));
-                    else {
-                        const auto path = cacheFile(cacheRoot, name);
-                        std::filesystem::create_directories(path.parent_path());
-                        std::ofstream output(path, std::ios::binary); // path-audit: loose-only; private match cache
-                        output.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
-                        output.flush();
-                        if (!output) { error = "cannot write match cache"; return {}; }
-                        accepted_.emplace(name, save::Bytes{});
-                        verifiedDigests_.emplace(name, entry.digest);
-                    }
-                }
-                save::Bytes{}.swap(bytes);
+                // Keep the exact bytes we hashed. Spooling even identical installs to a
+                // slow proof drive used to block startup on thousands of writes and reopens.
+                if (!missing) accepted_.emplace(name, std::move(bytes));
+                else save::Bytes{}.swap(bytes);
             }
             // These legacy decoders are not a network trust boundary. Never
             // request their input unless the installed bytes already match.
@@ -483,33 +473,23 @@ save::Bytes SimTransfer::receive(std::span<const std::uint8_t> packet) {
         error = "simulation cache failure: " + std::string(exception.what()); return {};
     }
 }
+static save::Bytes readVerified(std::string_view root, const std::string& name, const save::Digest& digest) {
+    std::ifstream input(cacheFile(root, name), std::ios::binary | std::ios::ate); // path-audit: loose-only; private match cache
+    const auto size = input.tellg();
+    if (size < 0 || size > static_cast<std::streamoff>(save::maxFileBytes)) throw std::runtime_error("invalid match cache file");
+    save::Bytes bytes(static_cast<std::size_t>(size));
+    input.seekg(0);
+    if (!input.read(reinterpret_cast<char*>(bytes.data()), bytes.size())) throw std::runtime_error("cannot read match cache: " + name);
+    if (save::sha256(bytes) != digest) throw std::runtime_error("match cache file changed after verification: " + name);
+    return bytes;
+}
 void SimTransfer::verifyCache() const {
-    // Streamed so a mount does not hold the whole sim set in memory twice.
-    for (const auto& [name, bytes] : files) {
-        if (cacheRoot.empty() || localSimAsset(name)) continue;
-        const auto expected = verifiedDigests_.find(name);
-        if (expected == verifiedDigests_.end()) throw std::runtime_error("match cache file was never verified: " + name);
-        std::ifstream input(cacheFile(cacheRoot, name), std::ios::binary); // path-audit: loose-only; private match cache
-        if (!input) throw std::runtime_error("cannot read match cache: " + name);
-        save::Bytes data{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
-        const auto& [expectedName, expectedDigest] = *expected;
-        if (save::sha256(data) != expectedDigest) throw std::runtime_error("match cache file changed after verification: " + name);
-    }
+    // Only downloads have disk records. Verify one at a time to bound peak memory.
+    for (const auto& [name, digest] : verifiedDigests_) readVerified(cacheRoot, name, digest);
 }
 SimFiles SimTransfer::readFiles() const {
     auto result = files;
-    if (!cacheRoot.empty()) for (auto& [name, bytes] : result) {
-        if (localSimAsset(name)) continue;
-        std::ifstream input(cacheFile(cacheRoot, name), std::ios::binary | std::ios::ate); // path-audit: loose-only; private match cache
-        if (!input || input.tellg() < 0 || input.tellg() > static_cast<std::streamoff>(save::maxFileBytes)) throw std::runtime_error("invalid match cache file");
-        bytes.resize(static_cast<std::size_t>(input.tellg())); input.seekg(0);
-        if (!input.read(reinterpret_cast<char*>(bytes.data()), bytes.size())) throw std::runtime_error("cannot read match cache");
-        // The cache is only trusted for what it held when it was verified.
-        const auto expected = verifiedDigests_.find(name);
-        if (expected == verifiedDigests_.end()) throw std::runtime_error("match cache file was never verified: " + name);
-        const auto& [verifiedName, verifiedDigest] = *expected;
-        if (save::sha256(bytes) != verifiedDigest) throw std::runtime_error("match cache file changed after verification: " + verifiedName);
-    }
+    for (const auto& [name, digest] : verifiedDigests_) result.at(name) = readVerified(cacheRoot, name, digest);
     return result;
 }
 bool LobbyState::isPacket(std::span<const std::uint8_t> packet) {
@@ -1132,13 +1112,16 @@ save::Digest Session::Impl::mountLocked() {
     auto& transfer = *this->transfer;
     // Idempotent: a second mount must not replace the mounted data with the moved-from (empty) file map.
     if (!matchMounted) {
-        // The VFS serves these files from disk with no further check: re-hash them against the digests they were accepted with.
+        // Check downloads before publication and again on each subsequent VFS open.
         transfer.verifyCache();
         vfs::MatchOpenVerifier verify;
-        if (!transfer.cacheRoot.empty())   // disk cache: hash each file on the VFS open, not only at mount (the files stay writable by anyone)
-            verify = [digests = std::make_shared<const std::map<std::string, save::Digest>>(transfer.verifiedDigests())](std::string_view name, int fd) {
+        vfs::MatchDiskLookup onDisk;
+        if (!transfer.cacheRoot.empty()) {
+            auto digests = std::make_shared<const std::map<std::string, save::Digest>>(transfer.verifiedDigests());
+            onDisk = [digests](const std::string& name) { return digests->contains(name); };
+            verify = [digests](std::string_view name, int fd) {
                 const auto expected = digests->find(std::string(name));
-                if (expected == digests->end()) return true;   // a local-only asset: never cached
+                if (expected == digests->end()) return false;
                 save::Sha256 hash;
                 std::vector<std::uint8_t> chunk(1u << 20);
                 for (;;) {
@@ -1153,7 +1136,9 @@ save::Digest Session::Impl::mountLocked() {
                 std::fprintf(stderr, "Multiplayer stopped: match cache file changed after verification: %.*s\n", static_cast<int>(name.size()), name.data());
                 return false;
             };
-        vfs::setMatchData(std::move(transfer.files), simDataPath, localSimAsset, transfer.cacheRoot, transfer.cacheLease, std::move(verify));
+        }
+        vfs::setMatchData(std::move(transfer.files), simDataPath, localSimAsset, transfer.cacheRoot, transfer.cacheLease,
+                          std::move(verify), std::move(onDisk));
         matchMounted = true;
     }
     return transfer.contentHash;
