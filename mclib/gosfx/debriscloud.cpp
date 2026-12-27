@@ -181,6 +181,7 @@ void
 
 	mlrVersion = MidLevelRenderer::ReadMLRVersion(stream);
 	*stream >> nrOfParticles;
+	nrOfParticles = std::clamp(nrOfParticles, 0, 4096);
 
 	debrisPieces.resize(nrOfParticles);
 	debrisPositions.resize(nrOfParticles);
