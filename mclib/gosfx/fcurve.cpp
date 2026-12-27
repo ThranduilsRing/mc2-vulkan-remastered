@@ -1702,7 +1702,7 @@ gosFX::ComplexCurve::Load(
 	Min_Clamp(dt, 0.0f);
 	Stuff::Scalar low, hi;
 	key->ComputeRange(&low, &hi, dt);
-	if (low < 0.0f)
+	if (low < 0.0f && dt > Stuff::SMALL)
 	{
 		key->SetLinearKey(
 			key->m_time,
