@@ -1456,7 +1456,7 @@ TEST_CASE("AuthoredOrderProduction/a bad global map area cell refuses move data 
     std::vector<short> cells(180 * 180, -1); cells[0] = 99; cells[10 * 180 + 10] = 0; cells[20 * 180 + 20] = 1;
     REQUIRE(out.writePacket(14, reinterpret_cast<MemoryPtr>(cells.data()), static_cast<long>(cells.size() * sizeof(short))) > 0);
     out.close(); PacketFile in; REQUIRE(in.open(path.c_str()) == NO_ERR);
-    CHECK(MOVE_readData(&in, 0) == 0); CHECK(GameMap == nullptr && !GlobalMoveMap[0] && !GlobalMoveMap[1] && !GlobalMoveMap[2]);
+    CHECK(MOVE_readData(&in, 0) == 0); CHECK((GameMap == nullptr && !GlobalMoveMap[0] && !GlobalMoveMap[1] && !GlobalMoveMap[2]));
     in.close(); std::remove(path.c_str());
     MOVE_buildData(180, 180, nullptr, 0, nullptr); REQUIRE(GameMap != nullptr);
     GlobalPathStep globalPath[MAX_GLOBAL_PATH]; const long start = GlobalMoveMap[0]->calcArea(90, 40), goal = GlobalMoveMap[0]->calcArea(90, 140);
