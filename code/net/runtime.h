@@ -12,6 +12,7 @@ struct StopNotice {
     StopReason reason = StopReason::Fault;
     std::string log;   // absolute path of the match's trace, read before the private match folder is given back
     std::chrono::steady_clock::time_point at{};
+    std::string refusal; // a local explanation from the mission hello
 };
 StopReason stopReason(std::string_view error, std::uint32_t peerCloseCode);   // unknown texts are Fault
 const char* stopReasonId(StopReason reason);                                  // the word in the [MP_STOP v1] row

@@ -9,7 +9,7 @@
 #include <deque>
 
 namespace mc2::net {
-inline constexpr std::uint32_t protocolVersion = 14;
+inline constexpr std::uint32_t protocolVersion = 15;
 // The host refuses a visitor with another number by closing the connection with its own number. Smaller numbers are close codes:
 // the refusal exists since version 8, so no copy of the game that refuses this way has a smaller number.
 inline constexpr std::uint32_t firstVersionCode = 8;
@@ -25,7 +25,8 @@ inline constexpr std::size_t maxSimDataBytes = 71855778;
 // A stock install with the MCO and MC2X packs lists 16,000 to 18,000 files (14,368 after one campaign).
 inline constexpr std::size_t maxSimFiles = 24576;
 save::Digest simDataHash(const SimFiles& files);
-// The source digest is diagnostic. Only the rules, target and simulation settings gate play.
+// The source digest is diagnostic. The settings digest includes the target;
+// rules travel separately so a peer can offer more than one rules number.
 std::string_view simSourceHash();
 save::Digest simCodeHash();
 // Dotted-quad IPv4 addresses of this machine, read fresh on every call; never touches ENet.
@@ -74,11 +75,21 @@ private:
     void prepareChunk();
     static void entryFields(save::Archive& archive, Entry& entry);
 };
+inline constexpr std::uint32_t maxRosterTarget = 16;
+struct Capabilities {
+    // Masks advertise supported operations. Unknown bits never satisfy a requirement.
+    static constexpr std::uint32_t installed = 1, manifest = 2;
+    static constexpr std::uint32_t authored = 1, topUp = 2;
+    std::uint32_t minRules = simulationRules, maxRules = simulationRules;
+    std::uint32_t maxPlayers = 2;
+    std::uint32_t transfers = installed | manifest, rosters = authored | topUp;
+    bool operator==(const Capabilities&) const = default;
+};
 struct Identity {
     save::Digest executable{}, content{};
     std::string mission;
     std::uint32_t seed = 0;
-    bool syncData = false;
+    bool syncData = false; // required for this phase, never silently downgraded to installed data
     struct Component {
         std::string name;
         save::Digest digest{};
@@ -92,13 +103,14 @@ struct Identity {
     std::uint32_t cameraView = 2;
     float cameraFov = 0.0f; // zero selects the preset lens, for ABL only
     save::Digest destructionEffects{}; // availability of the TGL destruction effects on this PC
+    Capabilities capabilities;
     bool validCamera() const { return cameraView <= 2 && cameraFov >= 0 && cameraFov <= 90; }
     bool operator==(const Identity&) const = default;
 };
 save::Bytes hello(const Identity& identity, std::uint32_t version = protocolVersion);
 std::string digestText(const save::Digest& digest);
-// Returns the specific incompatible field, or empty on an exact match.
-// On success *accepted (when given) receives the peer's parsed identity.
+// On success *accepted receives the peer's identity with capabilities narrowed
+// to the rules and operations selected for this match. Failure leaves it untouched.
 std::string checkHello(std::span<const std::uint8_t> packet, const Identity& local, Identity* accepted = nullptr,
     std::uint32_t version = protocolVersion);
 // The player's sentence for two copies of the game with different numbers.
