@@ -55,7 +55,7 @@ bool takeJumpRequest(const BattleMech* m);   // the jump key went down this tick
 std::optional<std::array<float, 2>> pickJump(BattleMech* m);   // goal cell for that jump, from the torso heading, the reticle distance and passability
 std::optional<float> firingRangeM(const GameObject* m);   // the same 3D range that admitted this pilot shot
 inline constexpr long kPilotShotBlocked = 5;
-bool muzzleBlocked(glm::vec3 muzzle, glm::vec3 point);
+bool muzzleBlocked(glm::vec3 muzzle, GameObject* target, const glm::vec3* point);
 enum class Surface;
 Surface surfaceAt(glm::vec3 point);
 int forcedSection();                  // MECH_HIT_SECT*: the section a pilot shot strikes (from the ray's impact height), -1 outside a pilot shot

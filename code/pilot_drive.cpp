@@ -873,8 +873,22 @@ void drawRoster(ImDrawList* dl, const HudLayout& L, const BattleMech* me, float 
 float actualMps(BattleMech* m, float dt);
 
 std::optional<float> firingRangeM(const GameObject* m) { return m && m == g.mech ? g.firingRangeM : std::nullopt; }
-bool muzzleBlocked(glm::vec3 muzzle, glm::vec3 point) {
-	return camera::surfaceBlocks(metres(muzzle), metres(point), surfaceDistance);
+bool muzzleBlocked(glm::vec3 muzzle, GameObject* target, const glm::vec3* point) {
+	// A direct-fire tracking missile can have a key lock without a fixed
+	// sight point. Check its launch path without freezing the tracked bolt.
+	glm::vec3 end;
+	if (point) end = *point;
+	else if (target && target->isMover()) end = aimCentre(target);
+	else if (target) {
+		const auto volume = structureVolume(target);
+		end = {volume.centre[0], volume.centre[1], volume.centre[2]};
+	} else return false;
+	const auto from = metres(muzzle), to = metres(end);
+	const bool blocked = camera::surfaceBlocks(from, to, surfaceDistance);
+	if (traceTrigger())
+		mc2::fmt::print_out("[PILOT v1] tick={} event=muzzle from_m={:.3f},{:.3f},{:.3f} to_m={:.3f},{:.3f},{:.3f} elevation={:.3f} blocked={}\n",
+			g.tick, from.x, from.y, from.z, to.x, to.y, to.z, camera::shotElevation(from, to), blocked);
+	return blocked;
 }
 Surface surfaceAt(glm::vec3 point) {
 	return impactSurface(point.z, land->getTerrainElevation(point), Terrain::waterElevation,

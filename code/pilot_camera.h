@@ -315,7 +315,14 @@ inline float skyDistance(const Rig& view, Vec3 shooter, float reach) {
 	const Vec3 delta = sub(shooter, view.eye);
 	const float along = dot(delta, view.forward);
 	const Vec3 side = sub(delta, mul(view.forward, along));
-	return std::max(0.f, along + std::sqrt(std::max(0.f, reach * reach - dot(side, side))));
+	const float halfChord = std::sqrt(std::max(0.f, reach * reach - dot(side, side)));
+	return std::max(0.f, along + halfChord);
+}
+
+// Required elevation at the firing node, independent of the chase arm.
+inline float shotElevation(Vec3 muzzle, Vec3 point) {
+	const auto d = sub(point, muzzle);
+	return deg(std::atan2(d.z, std::hypot(d.x, d.y)));
 }
 
 // MapData interpolates triangles on an XY grid, split along either diagonal.

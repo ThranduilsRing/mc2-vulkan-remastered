@@ -967,6 +967,8 @@ TEST_CASE("pilot scripted 140 px sweep and full sweep have different helicopter 
 	REQUIRE(t > 0);
 	const auto hit = add(high.eye, mul(high.forward, t));
 	CHECK(hit.z == doctest::Approx(83.0012f));
+	CHECK(shotElevation({0,0,7.77f}, hit) == doctest::Approx(89.9f).epsilon(.001));
+	CHECK(shotElevation({3,-1,6}, hit) == doctest::Approx(87.66f).epsilon(.001));
 	CHECK(mc2_fx_aim::weaponRangeAccepts(60, 180, len(c), 12.1f));
 	CHECK_FALSE(mc2_fx_aim::weaponRangeAccepts(0, 60, len(c), 12.1f));
 }
