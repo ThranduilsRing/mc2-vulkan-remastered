@@ -7,8 +7,7 @@ The exe carries its own deploy fingerprint (printed at startup as "[BUILD_FINGER
 survives copies between deploy directories. Runs on EVERY build (add_custom_target in CMakeLists.txt) and rewrites a file only when something
 but the build time changed, so a no-op build stays one. "built=" is therefore the time of the last fingerprint change, not of the last link.
 
-MC2_SIM_CODE_HASH is the multiplayer handshake: two peers with the same hash run the same simulation. This replaced
-cmake/GenerateBuildFingerprint.cmake (6 s per build) and gives the same hash for the same tree.
+MC2_SIM_CODE_HASH identifies sources for replay and diagnostics. Multiplayer checks simulation rules separately.
 """
 import argparse
 import hashlib
@@ -46,13 +45,13 @@ SIM_GATES = """
     MC2_BRAIN_MISSION_SEED MC2_BRAIN_POLICY MC2_BRAIN_RUNTIME_FORCE_MODE MC2_BRAIN_SPECIAL_FIT
     MC2_BRIDGE_MOVER_STATE MC2_CALLED_SHOT_FIX MC2_DETERMINISTIC_RNG MC2_DIRECT_FIRE_STRAIGHT
     MC2_EQUIPMENT_ADD MC2_EQUIPMENT_DEFINITION_SOURCE MC2_FIXTURE_ORDER_LIVENESS
-    MC2_FORCE_ALL_VISIBLE MC2_FRAME_JOBS MC2_FRAME_JOBS_BATCH MC2_FRAME_JOBS_WORKERS
+    MC2_FORCE_ALL_VISIBLE
     MC2_GLTF_AXIS MC2_GLTF_YAW_DEG MC2_JUMPJETS_ALL
     MC2_MECH_IMPORT_ANIMATE MC2_MECH_IMPORT_FORCE_BONE MC2_MECH_IMPORT_FORCE_CLIP
     MC2_MECH_IMPORT_FORCE_FRAME MC2_MECH_IMPORT_FORCE_POSE MC2_MECH_SKEL_HEIGHT
     MC2_MISSION_SPLIT MC2_MOVER_FIXTURE MC2_PLAY_MISSION_GOTO MC2_PLAY_MISSION_INVULNERABLE
     MC2_PLAY_MISSION_SKIP_CINEMATICS MC2_PROJECTILE_SPEED_MULT MC2_RNG_SEED
-    MC2_SIM_OVERLAP MC2_SIM_SPEED MC2_SMOKE_FREEZE_ANIM MC2_SMOKE_MODE
+    MC2_SIM_SPEED MC2_SMOKE_FREEZE_ANIM MC2_SMOKE_MODE
     MC2_SOAK_AUTOWIN MC2_SOAK_AUTOWIN_COUNTDOWN MC2_SOAK_KILL_ENEMY MC2_SOAK_PILOT_PROMOTE
     MC2_SOAK_SALVAGE_TRADEMOVER MC2_SOAK_WIN_AFTER_SEC MC2_TACTIC_WEIGHTS
     MC2_UNIT_DEFINITION_SOURCE MC2_UNIT_PROFILE_DATA""".split()
@@ -128,8 +127,7 @@ def sim_files(src):
 def sim_header(src):
     rows = "".join(read(p) + "\n" for p in sorted(Path(src, "Gates").glob("gate_rows_*.inc")))
     manifest, names = platform.system() + "\n", ""
-    # Each simulation setting's row (default and attributes) is part of the identity, so changing a default changes the handshake. A
-    # setting without a row in this tree contributes nothing.
+    # Keep the rows in the diagnostic source digest. The handshake reads their effective values.
     for name in SIM_GATES:
         at = rows.find(f'"{name}"')
         if at >= 0:

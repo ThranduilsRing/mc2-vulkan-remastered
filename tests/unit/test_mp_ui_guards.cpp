@@ -140,7 +140,7 @@ TEST_CASE("mp start #228 a network game loads the smoke mission it was asked for
 	CHECK(cpp.find("SmokeMode::state().mission.c_str()", net) < net + 600);
 	CHECK(has(cpp, "strcpy(missionName, \"mc2_01\")")); // no smoke mission: still mc2_01
 	const auto session = source("code/net/session.cpp");
-	CHECK(has(session, "remote.mission != local.mission) return \"mission mismatch\"")); // different missions are refused
+	CHECK(has(session, "remote.mission != local.mission) return \"The two players chose different missions.\"")); // different missions are refused
 }
 
 TEST_CASE("rewritten address validation preserves empty middle octets")

@@ -36,8 +36,8 @@ GameState gameState(const LobbyGame& game, std::string_view build, std::string_v
 }
 const char* gameStateText(GameState state) {
     switch (state) {
-    case GameState::Same: return "same version";
-    case GameState::OtherVersion: return "other version";
+    case GameState::Same: return "available";
+    case GameState::OtherVersion: return "different setup";
     case GameState::OtherMods: return "other mods";
     }
     return "";
@@ -45,7 +45,7 @@ const char* gameStateText(GameState state) {
 std::string internetErrorText(const std::string& code, const std::string& fallback) {
     if (code == "full") return "That game already has a second player.";
     if (code == "not_found") return "That game is not open any more.";
-    if (code == "old_version") return "The other player has another version of the game, so the two games cannot play together.";
+    if (code == "old_version") return "These games use incompatible multiplayer protocols or simulation settings.";
     if (code == "closed") return "The game list is closed for now. Use the home network button or type the address.";
     if (code == "too_many") return "Too many tries. Wait a minute and try again.";
     if (code == "ipv4_only") return "This needs an IPv4 internet connection, and yours has only IPv6. Type the address instead.";

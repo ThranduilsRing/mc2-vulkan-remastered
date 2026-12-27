@@ -209,7 +209,7 @@ TEST_CASE("internet match: wrong version, lost service and a failed meeting of a
     r.service.events.push_back(error("old_version"));
     r.step();
     CHECK(r.match.phase() == InternetMatch::Phase::Failed);
-    CHECK(r.match.error().find("another version") != std::string::npos);
+    CHECK(r.match.error().find("incompatible multiplayer") != std::string::npos);
     Rig q;   // the service is lost while registering
     q.match.startHost(setup(), q.now);
     q.step(3);

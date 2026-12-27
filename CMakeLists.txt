@@ -743,6 +743,7 @@ set(_fingerprint "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/cmake/gen_build_fi
     --out "${MC2_BUILD_FINGERPRINT_H}" --cpp-out "${MC2_BUILD_FINGERPRINT_CPP}" --src "${CMAKE_SOURCE_DIR}")
 execute_process(COMMAND ${_fingerprint} COMMAND_ERROR_IS_FATAL ANY)
 add_custom_target(build_fingerprint
+    COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_SOURCE_DIR}/cmake/CheckSimulationRules.cmake"
     COMMAND ${_fingerprint}
     BYPRODUCTS "${MC2_BUILD_FINGERPRINT_H}" "${MC2_BUILD_FINGERPRINT_CPP}" "${CMAKE_BINARY_DIR}/generated/sim_code_identity.h"
     COMMENT "Refreshing build fingerprint (one translation unit)"

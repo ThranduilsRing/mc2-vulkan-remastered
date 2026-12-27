@@ -46,8 +46,8 @@ TEST_CASE("NetStop/every stop has one id and one plain sentence, an unknown one 
         {"MP peer disconnected", Session::closeDesync, StopReason::Desync, "desync", "The two games no longer matched", true},
         {"MP_DESYNC tick=600", Session::closeLost, StopReason::Desync, "desync", "The two games no longer matched", true},
         {"MP terminal step or outcome mismatch", Session::closeLost, StopReason::Desync, "desync", "The two games no longer matched", true},
-        {"protocol version mismatch", 0, StopReason::Version, "version", "The two players have different versions", false},
-        {"simulation code version mismatch; install a compatible simulation build", 0, StopReason::Version, "version", "The two players have different versions", false},
+        {"protocol version mismatch", 0, StopReason::Version, "version", "The two games cannot use the same multiplayer rules.", false},
+        {"The two players have no game rules in common.", 0, StopReason::Version, "version", "The two games cannot use the same multiplayer rules.", false},
         {"MP content load errors; see [CONTENT] filenames in the log", 0, StopReason::Fault, "fault", "The match was stopped by a problem.", true},
         {"MP peer stalled (120 seconds without an agreed tick)", 0, StopReason::Fault, "fault", "The match was stopped by a problem.", true},
         {"MP loading timeout (600 seconds)", 0, StopReason::Fault, "fault", "The match was stopped by a problem.", true},
@@ -243,7 +243,7 @@ TEST_CASE("net listener survives incompatible joins and closes a normal session 
         net::Session incompatible;
         incompatible.open(false, loopbackEndpoint(23477), different);
         REQUIRE(until([&] { return !incompatible.error().empty(); }, [] {}));
-        CHECK(incompatible.error() == "seed mismatch");
+        CHECK(incompatible.error() == "The two players need the same mission seed.");
         CHECK(host.error().empty());
     }
     {
@@ -322,13 +322,13 @@ struct CloseLosingRelay {
         }
     }
 };
-constexpr std::string_view olderHost = "The two players have different versions of the game (this PC: 14, other PC: 13). Install the same version on both PCs.";
+constexpr std::string_view olderHost = "The two players have different multiplayer protocols (this PC: 15, other PC: 14). Use games with matching multiplayer support.";
 }
 
 TEST_CASE("net 963 a guest that a host refuses for its version names both numbers; close codes do not") {
-    REQUIRE(net::protocolVersion == 14);
+    REQUIRE(net::protocolVersion == 15);
     struct Row { unsigned code; std::string_view text; bool refusal; };
-    for (const Row row : {Row{13, olderHost, true}, Row{0, "MP peer disconnected", false}, Row{1, "MP peer disconnected", false},
+    for (const Row row : {Row{14, olderHost, true}, Row{0, "MP peer disconnected", false}, Row{1, "MP peer disconnected", false},
              Row{7, "MP peer disconnected", false}, Row{net::protocolVersion, "MP peer disconnected", false}}) {
         CAPTURE(row.code);
         RawHost host(23481);
@@ -360,34 +360,34 @@ TEST_CASE("net 963 the host says which visitor it refused, keeps listening and f
     host.open(true, loopbackEndpoint(23483), identity);
     CHECK_FALSE(host.lastRefusal());
     unsigned closedWith = 0;
-    visitUntilClosed(23483, 13, closedWith);
+    visitUntilClosed(23483, 14, closedWith);
     CHECK(closedWith == net::protocolVersion);
     REQUIRE(host.lastRefusal());
     CHECK(host.lastRefusal()->text == "A player tried to join. " + std::string(olderHost));
     CHECK(host.lastRefusal()->count == 1);
-    visitUntilClosed(23483, 13, closedWith);
+    visitUntilClosed(23483, 14, closedWith);
     REQUIRE(until([&] { return host.lastRefusal()->count == 2; }, [] {}));   // the same visitor again is a second refusal
     auto otherBuild = identity; otherBuild.executable[0] ^= 1;
     auto otherSeed = identity; ++otherSeed.seed;
-    struct Row { net::Identity identity; std::string_view host, guest, raw; };
+    auto solo = identity; solo.capabilities.maxPlayers = 1;
+    struct Row { net::Identity identity; std::string reason; };
     unsigned count = 2;
     for (const auto& row : {
-             Row{otherBuild, "A player tried to join. The two players have different versions of the game (both have number 14, but not the same build). Install the same version on both PCs.",
-                 "The two players have different versions of the game (both have number 14, but not the same build). Install the same version on both PCs.",
-                 "simulation code version mismatch; install a compatible simulation build"},
-             Row{otherSeed, "A player tried to join. The two games do not match.", "seed mismatch", "seed mismatch"}}) {
-        CAPTURE(row.raw);
+             Row{otherBuild, "The two players have different simulation settings or incompatible builds."},
+             Row{solo, "The two players need support for a two-player match."},
+             Row{otherSeed, "The two players need the same mission seed."}}) {
+        CAPTURE(row.reason);
         net::Session guest;
         guest.open(false, loopbackEndpoint(23483), row.identity);
         REQUIRE(until([&] { return !guest.error().empty(); }, [] {}));
-        CHECK(guest.error() == row.raw);
+        CHECK(guest.error() == row.reason);
         REQUIRE(guest.lastRefusal());
-        CHECK(guest.lastRefusal()->text == row.guest);
+        CHECK(guest.lastRefusal()->text == row.reason);
         // Which side hears the other first is a race: the host may only learn that the visitor's game ended the connection.
         REQUIRE(until([&] { return host.lastRefusal() && host.lastRefusal()->count > count; }, [] {}));
         count = host.lastRefusal()->count;
         const auto text = host.lastRefusal()->text;
-        CHECK((text == row.host || text == "A player tried to join, but their game ended the connection. The message on their PC says why."));
+        CHECK((text == "A player tried to join. " + row.reason || text == "A player tried to join, but their game ended the connection. The message on their PC says why."));
         CHECK(host.error().empty());
     }
     net::Session player;
@@ -405,6 +405,8 @@ TEST_CASE("net host terrain, sight and script profile survive the hello with or 
     CHECK_FALSE(net::checkHello(net::hello(invalid), guest).empty());
     for (bool sync : {true, false}) {
         host.syncData = guest.syncData = sync;
+        host.capabilities.transfers = guest.capabilities.transfers = sync ? net::Capabilities::manifest : net::Capabilities::installed;
+        host.capabilities.rosters = guest.capabilities.rosters = net::Capabilities::authored;
         CHECK(net::checkHello(net::hello(host), guest, &seen).empty());
         CHECK(seen == host);
         CHECK(net::checkHello(net::hello(guest), host, &seen).empty());
@@ -428,11 +430,11 @@ TEST_CASE("net 963 the refusal reaches the guest although its first datagram is 
     host.open(true, loopbackEndpoint(23484), identity);
     CloseLosingRelay relay(23484, 23485);
     net::Session guest;
-    guest.useProtocol(13);
+    guest.useProtocol(14);
     guest.open(false, loopbackEndpoint(23485), identity);
     REQUIRE(until([&] { return !guest.error().empty(); }, [&] { relay.step(); }, 5000));
     CHECK(relay.lost == 1);
-    CHECK(guest.error() == "The two players have different versions of the game (this PC: 13, other PC: 14). Install the same version on both PCs.");
+    CHECK(guest.error() == net::versionsDiffer(14, 15));
     REQUIRE(host.lastRefusal());
     CHECK(host.lastRefusal()->text == "A player tried to join. " + std::string(olderHost));
     CHECK(host.error().empty());
@@ -565,7 +567,7 @@ auto settled(net::LinkSetup& host, net::LinkSetup& client, std::uint32_t now) {
     return host.frame(now + 31);
 }
 
-TEST_CASE("net session handshake accepts only identical protocol/executable/content/mission/seed") {
+TEST_CASE("net session handshake accepts only identical protocol/settings/content/mission/seed") {
     net::Identity id;
     id.mission = "mc2_01";
     id.seed = 12345;
@@ -574,26 +576,70 @@ TEST_CASE("net session handshake accepts only identical protocol/executable/cont
     CHECK(net::checkHello(packet, id).empty());
     auto remote = id;
     remote.executable[0] ^= 1;
-    CHECK(net::checkHello(net::hello(remote), id).find("simulation code version mismatch") != std::string::npos);
+    CHECK(net::checkHello(net::hello(remote), id).find("different simulation settings") != std::string::npos);
     remote = id; remote.content[0] ^= 1;
     CHECK(net::checkHello(net::hello(remote), id) == "content SHA-256 mismatch");
     remote = id; remote.mission = "mc2_10";
-    CHECK(net::checkHello(net::hello(remote), id) == "mission mismatch");
+    CHECK(net::checkHello(net::hello(remote), id) == "The two players chose different missions.");
     remote = id; ++remote.seed;
-    CHECK(net::checkHello(net::hello(remote), id) == "seed mismatch");
+    CHECK(net::checkHello(net::hello(remote), id) == "The two players need the same mission seed.");
     remote = id; remote.roster = 8;   // host --mp-roster 8, client without it (Astra HIGH 12-19 #126)
-    CHECK(net::checkHello(net::hello(remote), id) == "MP roster mismatch");
-    CHECK(net::checkHello(net::hello(id), remote) == "MP roster mismatch");
+    CHECK(net::checkHello(net::hello(remote), id) == "The two players need the same starting unit count, up to 16.");
+    CHECK(net::checkHello(net::hello(id), remote) == "The two players need the same starting unit count, up to 16.");
     auto wrong = packet; wrong[4] = net::protocolVersion + 1;
-    CHECK(net::checkHello(wrong, id) == net::versionsDiffer(14, 15));
-    wrong.resize(8); wrong[4] = 13; // older layout: the header alone explains the refusal
+    CHECK(net::checkHello(wrong, id) == net::versionsDiffer(15, 16));
+    wrong.resize(8); wrong[4] = 14; // older layout: the header alone explains the refusal
     CHECK(net::checkHello(wrong, id) == olderHost);
     CHECK(packet[0] == 'M'); CHECK(packet[1] == '2');
     CHECK(packet[packet.size() - 60] == 0x39); // seed precedes sync capability, match rules, effect digest and component count
 }
 
+TEST_CASE("net hello selects the same required operations on both sides and ignores optional extensions") {
+    using C = net::Capabilities;
+    net::Identity a{net::simCodeHash(), {}, "lobby", 0}, seen;
+    a.syncData = true;
+    auto b = a;
+    b.capabilities = {1, net::simulationRules + 1, 8, C::installed | C::manifest | 4, C::authored | 8};
+    for (const auto& peer : {a, b}) {
+        REQUIRE(net::checkHello(net::hello(peer), peer == a ? b : a, &seen).empty());
+        CHECK((seen.capabilities == C{net::simulationRules, net::simulationRules, 2, C::installed | C::manifest, C::authored}));
+    }
+    a.mission = b.mission = "mc2_01";
+    a.roster = b.roster = 8;
+    b.capabilities.rosters = C::topUp;
+    b.capabilities.transfers = C::manifest;
+    REQUIRE(net::checkHello(net::hello(b), a, &seen).empty());
+    CHECK(seen.capabilities.rosters == C::topUp);
+    CHECK(seen.capabilities.transfers == C::manifest);
+}
+
+TEST_CASE("net missing capabilities refuse in either direction before acceptance") {
+    using C = net::Capabilities;
+    net::Identity a{{}, {}, "lobby", 0}, seen;
+    a.syncData = true;
+    auto refuses = [&](C caps, std::string_view why) {
+        auto b = a; b.capabilities = caps;
+        CHECK(net::checkHello(net::hello(b), a, &seen).find(why) != std::string::npos);
+        CHECK(net::checkHello(net::hello(a), b, &seen).find(why) != std::string::npos);
+        CHECK(seen.mission.empty());
+    };
+    refuses({.minRules = 0}, "rules");
+    refuses({.minRules = net::simulationRules + 1}, "rules");
+    refuses({.minRules = net::simulationRules + 1, .maxRules = net::simulationRules + 2}, "rules");
+    refuses({.maxPlayers = 0}, "two-player");
+    refuses({.transfers = C::installed}, "transferring");
+    refuses({.transfers = C::manifest}, "checking installed");
+    refuses({.rosters = C::topUp}, "original");
+    a.roster = 8;
+    refuses({.rosters = C::authored}, "extra");
+    a.mission = "mc2_01"; a.syncData = false;
+    refuses({.transfers = C::manifest}, "checking installed");
+    a.roster = 17;
+    refuses({}, "up to 16");
+}
+
 TEST_CASE("net session rejects changed heat profile content without data sync") {
-    CHECK(net::protocolVersion == 14);
+    CHECK(net::protocolVersion == 15);
     net::Identity local, remote;
     local.mission = "mc2_01";
     const save::Bytes heatFit{1, 20, 60, 0};
@@ -690,7 +736,7 @@ TEST_CASE("net transport services identity while both mission threads are loadin
     // Neither peer calls pump: the main threads are occupied by cold loading.
     while (host.error().empty() && client.error().empty() && std::chrono::steady_clock::now() < deadline)
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    CHECK((host.error() == "seed mismatch" || client.error() == "seed mismatch"));
+    CHECK((host.error() == "The two players need the same mission seed." || client.error() == "The two players need the same mission seed."));
 }
 
 TEST_CASE("net LOADED barrier holds the fast peer until the cold peer finishes") {
@@ -948,6 +994,33 @@ TEST_CASE("net simulation identity includes resolved simulation gates") {
     CHECK(net::simCodeHash() == original);
     gate::ScopedOverride<"MC2_DIAGNOSTIC_TRACE_FILE"> path("peer-specific.jsonl");
     CHECK(net::simCodeHash() == original);
+}
+
+TEST_CASE("net scheduling and equivalent simulation settings allow the same match") {
+    gate::ScopedOverride<"MC2_CALLED_SHOT_FIX"> defaultShot(nullptr);
+    gate::ScopedOverride<"MC2_PROJECTILE_SPEED_MULT"> defaultSpeed(nullptr);
+    gate::ScopedOverride<"MC2_BRAIN_POLICY"> mission(nullptr);
+    const auto original = net::simCodeHash();
+    gate::ScopedOverride<"MC2_CALLED_SHOT_FIX"> shot("1");
+    gate::ScopedOverride<"MC2_PROJECTILE_SPEED_MULT"> speed("1.000");
+    gate::ScopedOverride<"MC2_BRAIN_POLICY"> automatic("auto");
+    gate::ScopedOverride<"MC2_FRAME_JOBS"> jobs("0");
+    gate::ScopedOverride<"MC2_FRAME_JOBS_BATCH"> batch("3");
+    gate::ScopedOverride<"MC2_FRAME_JOBS_WORKERS"> workers("1");
+    gate::ScopedOverride<"MC2_SIM_OVERLAP"> overlap("0");
+    CHECK(net::simCodeHash() == original);
+    gate::ScopedOverride<"MC2_BRAIN_POLICY"> forced("legacy");
+    CHECK(net::simCodeHash() != original);
+}
+
+TEST_CASE("net explicit defaults that change package or FIT policy still differ") {
+    for (auto name : {"MC2_ASSIMP_MECH_IMPORT", "MC2_EQUIPMENT_ADD", "MC2_MECH_IMPORT_ANIMATE", "MC2_BRAIN_RUNTIME_FORCE_MODE"}) {
+        CAPTURE(name);
+        gate::ScopedEnv unset(name, nullptr);
+        const auto original = net::simCodeHash();
+        gate::ScopedEnv overrideValue(name, std::string_view(name) == "MC2_ASSIMP_MECH_IMPORT" ? "1" : "0");
+        CHECK(net::simCodeHash() != original);
+    }
 }
 
 TEST_CASE("NetLobby/ready crossing committed start preserves the mission transition") {

@@ -41,6 +41,7 @@ namespace mc2::net {
 namespace {
 bool enabled = false, hosting = false;
 constexpr const char* rngRequired = "Multiplayer needs deterministic random numbers. Remove MC2_DETERMINISTIC_RNG=0 and restart the game.";
+constexpr const char* unsupportedTarget = "Multiplayer has not been verified for this system and compiler.";
 std::uint32_t rosterTargetCount = 0;
 // Everything this PC says about itself, for both ways of joining.
 Identity localIdentity(const save::Digest& code, std::string_view mission) {
@@ -63,12 +64,16 @@ bool skipAgreedNow = false;
 [[noreturn]] void fail(std::string_view reason);
 // The host's values drive the match on both peers; the joining peer reads them from the host's accepted hello.
 void applyMatchSettings(Identity& own, const std::optional<Identity>& peer) {
-    if (!hosting) {
+    // Both sides carry the same selection into the mission recheck.
+    if (!peer) {
 #ifdef MC2_NET_RUNTIME_TESTS
-        if (!peer) return;
+        return; // RecordedSession has no transport hello.
 #else
-        if (!peer) fail("MP host settings were not received");
+        fail("The other player left before the match rules were confirmed.");
 #endif
+    }
+    own.capabilities = peer->capabilities;
+    if (!hosting) {
         own.difficulty = peer->difficulty;
         own.unlimitedAmmo = peer->unlimitedAmmo;
         own.cpuPhongRetire = peer->cpuPhongRetire;
@@ -156,7 +161,10 @@ void recordStop(StopReason reason) {
     const bool lobbyMatch = origin == MissionOrigin::Lobby;
     const auto why = stopReason(reason, session ? session->peerCloseCode() : Session::closeLost);
     if (session) session->closeWith(why == StopReason::Desync ? Session::closeDesync : Session::closeFault);
-    if (lobbyMatch) recordStop(why);
+    if (lobbyMatch) {
+        recordStop(why);
+        if (reason.starts_with("The two players ")) stopNotice->refusal = reason;
+    }
     fromLobby = false;
     endMission();
     restoreUserDirectory();
@@ -517,7 +525,7 @@ void configure(int argc, char** argv) {
             if (given) ++i;
         } else if (arg == "--mp-roster") {
             if (i + 1 == argc) throw std::runtime_error("missing MP argument value");
-            rosterTargetCount = static_cast<std::uint32_t>(std::clamp(std::atoi(argv[++i]), 0, 16));
+            rosterTargetCount = static_cast<std::uint32_t>(std::clamp(std::atoi(argv[++i]), 0, static_cast<int>(maxRosterTarget)));
         } else if (arg == "--mp-user-dir") {
             if (i + 1 == argc) throw std::runtime_error("missing MP argument value");
             if (!ownsUserDirectory) explicitUserDirectory = true;
@@ -627,6 +635,7 @@ void openLobby(bool host, std::string_view address, std::string_view mission) {
     try {
         if (enabled) throw std::runtime_error("MP mission already active");
         if (!gate::get<"MC2_DETERMINISTIC_RNG">()) throw std::runtime_error(rngRequired);
+        if (!simulationTarget) throw std::runtime_error(unsupportedTarget);
         prepareLobbyDirectory();
         lobbyIdentity = localIdentity(executableHash(), "lobby");
         lobbyEntries = simEntries();
@@ -800,7 +809,7 @@ std::string takeLobbyStart() {
 int exitStatus() { return status; }
 StopReason stopReason(std::string_view error, std::uint32_t peerCloseCode) {
     if (error.starts_with("MP_DESYNC") || error.starts_with("MP terminal step or outcome")) return StopReason::Desync;
-    if (error.starts_with("The two players have different versions") || error.starts_with("protocol version mismatch") || error.starts_with("simulation code version mismatch")) return StopReason::Version;
+    if (error.starts_with("The two players ") || error.starts_with("protocol version mismatch")) return StopReason::Version;
     if (error != "MP peer disconnected") return StopReason::Fault;
     switch (peerCloseCode) {
     case Session::closeLost: return StopReason::Lost;
@@ -821,11 +830,12 @@ const char* stopReasonId(StopReason reason) {
     return "fault";
 }
 std::string stopSentence(const StopNotice& notice) {
+    if (!notice.refusal.empty()) return notice.refusal;
     switch (notice.reason) {
     case StopReason::Lost: return "The connection to the other player was lost.";
     case StopReason::Left: return "The other player left the match.";
     case StopReason::Desync: return "The two games no longer matched, so the match was stopped. Details: " + notice.log;
-    case StopReason::Version: return "The two players have different versions of the game.";
+    case StopReason::Version: return "The two games cannot use the same multiplayer rules.";
     case StopReason::Self: return {};
     case StopReason::Fault: break;
     }
@@ -859,6 +869,7 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
     if (!fromLobby) origin = MissionOrigin::CommandLine;
     // Equal gate settings alone cannot make two wall-clock seeds agree.
     if (!gate::get<"MC2_DETERMINISTIC_RNG">()) fail(rngRequired);
+    if (!simulationTarget) fail(unsupportedTarget);
     // One overall rendezvous cap, including local cold loading and identity work.
     began = lastProgress = std::chrono::steady_clock::now();
     if (session && !fromLobby) fail("MP mission replacement is not supported");
@@ -882,12 +893,14 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
     }
     for (const auto& component : identity.components)
         trace << "CONTENT " << component.name << ' ' << digestText(component.digest) << '\n';
+    trace << "SIMULATION rules=" << simulationRules << " target=" << simulationTarget << " source=" << simSourceHash() << '\n';
     trace << "IDENTITY executable=";
     for (const auto byte : identity.executable) trace << std::hex << std::setw(2) << std::setfill('0') << static_cast<unsigned>(byte);
     trace << " content=";
     for (const auto byte : identity.content) trace << std::hex << std::setw(2) << std::setfill('0') << static_cast<unsigned>(byte);
     trace << std::dec << " mission=" << mission << " seed=" << seed << '\n' << std::flush;
     if (fromLobby) {
+        if (identity.executable != simCodeHash()) fail("The two players must reconnect after changing simulation settings.");
         // Leaving the menu can rebuild the effect library after the first hello.
         identity.destructionEffects = destructionEffectsHash(lobbyEffects);
         identity.syncData = false; // Revalidate the installed match hash, not another transfer.
@@ -921,6 +934,9 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
         applyMatchSettings(identity, session->peerIdentity());
 #endif
     }
+    const auto& selected = identity.capabilities;
+    trace << "CAPABILITIES rules=" << selected.maxRules << " players=" << selected.maxPlayers
+          << " transfers=" << selected.transfers << " roster=" << selected.rosters << '\n';
     trace << "SETTINGS difficulty=" << identity.difficulty << " unlimited_ammo=" << identity.unlimitedAmmo
           << " cpu_phong_retire=" << identity.cpuPhongRetire << " real_los=" << identity.realLos
           << " aoe_style=" << identity.aoeStyle << '\n' << std::flush;
@@ -1496,6 +1512,13 @@ static std::string testScratch(std::string_view name) {
     return std::string(name) + "-" + std::to_string(mc2::platform::ProcessId());
 }
 void testUserDirectoryLifecycle() {
+    if constexpr (!simulationTarget) {
+        openLobby(true, "", "mc2_01");
+        CHECK(lobby.error == unsupportedTarget);
+        CHECK_FALSE(lobbyTransport);
+        closeLobby();
+        return;
+    }
     const auto previous = userDirectory;
     const auto previousExe = executable;
     const auto previousExplicit = explicitUserDirectory;
@@ -1596,6 +1619,7 @@ void testUserDirectoryLifecycle() {
     }
     SUBCASE("handoff keeps isolation until actual mission teardown") {
         redirect(); const auto isolated = userDirectory;
+        lobbyIdentity.executable = simCodeHash();
         std::vector<save::Bytes> sent;
         lobbyTransport = std::make_unique<RecordedSession>(sent);
         lobby.started = true; lobby.mission = "mc2_01";
@@ -1685,6 +1709,14 @@ void testTerminalRow() {
     CHECK_FALSE(trace.is_open());
 }
 void testMissionLifecycle() {
+    if constexpr (!simulationTarget) {
+        enabled = true;
+        CHECK_THROWS_AS(beginMission("mc2_01", 12345), SessionStopped);
+        CHECK_FALSE(session);
+        CHECK_FALSE(active());
+        status = 0;
+        return;
+    }
     const auto previousDirectory = userDirectory;
     userDirectory = std::filesystem::current_path() / testScratch("net-runtime-test");
     std::filesystem::create_directories(userDirectory);
@@ -1700,6 +1732,7 @@ void testMissionLifecycle() {
     unsigned callbacks = 0;
     std::vector<save::Bytes> firstSent, secondSent;
     auto launch = [&](std::vector<save::Bytes>& sent) {
+        lobbyIdentity.executable = simCodeHash();
         lobbyTransport = std::make_unique<RecordedSession>(sent);
         lobby.hosting = lobby.offered = lobby.localReady = lobby.peerReady = lobby.started = true;
         lobby.mission = "mc2_01";
@@ -1753,6 +1786,16 @@ void testMissionLifecycle() {
     // 219: two lobby matches in one folder keep two traces.
     CHECK(std::filesystem::is_regular_file(userFile("session.trace")));
     CHECK(std::filesystem::is_regular_file(userFile("session-2.trace")));
+    // A peer dropping verification after the lobby cannot send even the first input.
+    launch(firstSent);
+    auto incompatible = missionIdentity;
+    incompatible.capabilities.transfers = Capabilities::manifest;
+    static_cast<RecordedSession*>(session.get())->incoming.push_back(hello(incompatible));
+    bindQueue(queue, std::make_unique<RuntimeAdmission>(), {}, {});
+    CHECK_THROWS_AS(prepareTick(true), SessionStopped);
+    REQUIRE(stopNotice);
+    CHECK(stopSentence(*takeStopNotice()).find("checking installed") != std::string::npos);
+    clean();
     // A stopped lobby match: exit code stays 0, and one notice names the reason and the trace (227).
     status = 0;
     struct Case { const char* error; std::uint32_t remote; StopReason want; std::uint32_t told; };

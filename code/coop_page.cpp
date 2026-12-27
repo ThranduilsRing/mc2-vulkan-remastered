@@ -320,7 +320,7 @@ void drawInternetPart(int& selectedMission) {
     ImGui::SameLine();
     if (mcButton("REFRESH", 160 * s)) match.refreshList();
     if (pickedState == mc2::net::GameState::OtherVersion)
-        wrapped("This game has another version of MechCommander 2 than yours: the two cannot play together.", red);
+        wrapped("This game uses different simulation settings or an incompatible build.", red);
     else if (pickedState == mc2::net::GameState::OtherMods)
         wrapped("This game uses other mods than yours.", amberHot);
     else ImGui::Dummy(ImVec2(0, lineH));
@@ -368,7 +368,7 @@ void drawInternetPart(int& selectedMission) {
     if (mcButton("ONLY WITH CODE", -1.f, page.hostMode == 0)) page.hostMode = 0;
     if (mcButton("SHOW IN THE OPEN LIST", -1.f, page.hostMode == 1)) page.hostMode = 1;
     if (internetProofNames()) coopProofItem("HostOpen");
-    wrapped(page.hostMode == 0 ? "Only a player who has your code can join." : "Every player with this version can see and join your game.", amberDim);
+    wrapped(page.hostMode == 0 ? "Only a player who has your code can join." : "Your game will appear in the public list.", amberDim);
     ImGui::Dummy(ImVec2(0, 10 * s));
     if (mcButton("HOST GAME", -1.f, false, true)) {
         const std::string mission = stockMissionName(selectedMission);
@@ -404,7 +404,7 @@ void drawHomePart(int& selectedMission, const std::vector<std::string>& addresse
     static char endpoint[64] = "127.0.0.1:23460";
     const float s = look.s;
     heading("HOME NETWORK");
-    ImGui::TextUnformatted("Two PCs in the same house, or on a VPN. Both players need the same version of the game.");
+    ImGui::TextUnformatted("Two PCs in the same house, or on a VPN. Both games need compatible rules.");
     ImGui::Dummy(ImVec2(0, 8 * s));
     ImGui::TextUnformatted("Address");
     ImGui::SetNextItemWidth(300 * s);
