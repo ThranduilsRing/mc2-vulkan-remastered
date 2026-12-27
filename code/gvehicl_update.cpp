@@ -1027,7 +1027,11 @@ void GroundVehicle::Load (GroundVehicleData *data)
 
 	isVehiclePilot			 = data->isVehiclePilot;
 
-	if (data->sensorOK)
+	if (data->sensorOK
+	 && sensor < MAX_MOVER_INVENTORY_ITEMS
+	 && MasterComponent::masterList
+	 && MasterComponent::numComponents > 0
+	 && static_cast<long>(inventory[sensor].masterID) < MasterComponent::numComponents)
 	{
 		sensorSystem = SensorManager->newSensor();
 		sensorSystem->setOwner(this);
