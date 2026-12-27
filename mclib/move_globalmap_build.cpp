@@ -90,7 +90,7 @@ void GlobalMap::init (long w, long h) {
 
 	gosASSERT(((width % SECTOR_DIM) == 0) && ((height % SECTOR_DIM) == 0));
 	sectorWidth = w / SECTOR_DIM;
-	sectorHeight = w / SECTOR_DIM;
+	sectorHeight = h / SECTOR_DIM;
 
 	numAreas = 0;
 	areas = nullptr;
