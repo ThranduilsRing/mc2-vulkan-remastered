@@ -804,6 +804,8 @@ void MechWarrior::clear (void) {
 	status = WARRIOR_STATUS_NORMAL;
 	escapesThruEjection = false;
 	radioLog.lastMessage = -1;
+	radioLog.lastMessageType = RADIO_MESSAGE_COUNT;
+	radioLog.lastMessageTime = -1000.0f;
 	radioLog.lastUnderFire = -1000.0;
 	radioLog.weaponsIneffective = false;
 	radioLog.weaponsOut = false;
