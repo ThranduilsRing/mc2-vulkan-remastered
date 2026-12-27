@@ -49,7 +49,7 @@ static std::optional<float> extractJsonNumber(const std::string& text, std::stri
 	needle += "\"";
 	size_t p = text.find(needle);
 	if (p == std::string::npos)
-		return fallback;
+		{ (void)fallback; return std::nullopt; }
 	p = text.find(':', p + needle.size());
 	if (p == std::string::npos)
 		return std::nullopt;
