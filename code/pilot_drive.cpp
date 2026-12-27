@@ -1228,6 +1228,8 @@ void simTickBegin() {
 	if (g.mech && g.view != View::Tactical) {
 		g.mech->setDrawBars(false); g.mech->setDrawBrackets(false); g.mech->setDrawText(false);   // the HUD replaces the tactical selection bar and brackets
 		if (g.cur.wops & kOpShoulderSwap) g.shoulderSide = -g.shoulderSide;
+		g.pitchNorm = clamp01(g.pitchNorm - g.cur.mouseAccY * mouse::pitchGain(g.mouseSens, g.invertY));
+		g.state.aimPitchDeg = camera::aimPitch(g.pitchNorm, g.view == View::Chase);
 		g.sight = placeSight(g.mech);
 		const Aim aim = traceAim(g.mech, std::max(1500.0f, longestRangeM(g.mech, false) + 150.0f));
 		g.aimValid = aim.valid; g.aimPoint = aim.point; g.aimTarget = aim.target; g.aimMeters = aim.meters;
@@ -1486,10 +1488,6 @@ DriveOut driveStep(float turnRate, float torsoLimit, float torsoRate, float tors
 	c.torsoYawLimitDeg = torsoLimit;
 	c.torsoYawRateDegPerSec = torsoRate;
 	c.canRun = canRun;
-	if (g.view == View::Chase) {
-		c.aimPitchUpDeg = camera::kNeutralPitchDeg - camera::kPitchMinDeg;
-		c.aimPitchDownDeg = camera::kPitchMaxDeg - camera::kNeutralPitchDeg;
-	}
 	g.torsoLimitDeg = torsoLimit;
 	g.state.torsoDeg = torsoDeg;   // the model's own torso angle is the truth; the core integrates from it
 	Input in = g.cur.held;
@@ -1499,8 +1497,6 @@ DriveOut driveStep(float turnRate, float torsoLimit, float torsoRate, float tors
 	in.steerByMouse = g.steerMode == 0 && g.view != View::Tactical;
 	// The settings in force this tick (simTickBegin): the options live, read per tick so they apply at once; the journal's under replay.
 	in.mouseX = clamp01(-g.cur.mouseAccX * mc2::pilot::mouse::twistGain(g.mouseSens));
-	g.pitchNorm = clamp01(g.pitchNorm - g.cur.mouseAccY * mc2::pilot::mouse::pitchGain(g.mouseSens, g.invertY));
-	in.mouseY = g.pitchNorm;
 	if (g.shutdown) { in.fullStop = true; in.fullThrottle = false; in.throttleKey = 0.0f; }   // a shut-down mech coasts to a halt
 	{   // Blocked: the sim's collision stop, or no translation for a while although the throttle asks for it. Drop the setting and stand.
 		const bool wants = g.state.throttle != 0.0f && !g.shutdown && g.view != View::Tactical;
@@ -1672,7 +1668,7 @@ void updateCamera(GameCamera& cam) {
 	// The tick already placed the eye. No second yaw chase, lift or eased arm can
 	// separate the drawn centre from the point tested by traceAim.
 	const auto view = camera::displayRig(g.sight.rig, metres(g.aimPoint),
-		g.view == View::Chase ? camera::kPitchMaxDeg : 65.0f, [=](camera::Vec3 p) {
+		g.view == View::Chase ? camera::kPitchMaxDeg : camera::kCockpitDownDeg, [=](camera::Vec3 p) {
 			return TerrainRuntime::sampleVisibleGroundHeight(world(p)) / wupm + 0.5f;
 		});
 	const glm::vec3 eye = world(view.eye);

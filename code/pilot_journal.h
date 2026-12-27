@@ -17,7 +17,7 @@
 namespace mc2::pilot {
 
 struct TickInput {
-	Input held;                       // keys; mouseX/mouseY are unused (the pointer travel below is the mouse)
+	Input held;                       // held controls, with pointer travel stored separately below
 	float mouseAccX = 0.0f, mouseAccY = 0.0f;
 	bool toggle = false, view = false;   // possess/release and view-cycle requests taken this tick
 	int camera = 0;                      // initial view + 1 on possession, zero for legacy rows

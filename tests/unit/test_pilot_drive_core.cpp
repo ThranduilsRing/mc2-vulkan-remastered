@@ -170,14 +170,16 @@ TEST_CASE("pilot Mouse steering: aim heading stays put while the legs turn, unti
 }
 
 TEST_CASE("pilot pitch has fine control near level and reaches near-vertical aircraft and low targets") {
-	State s; Chassis c; Input in;
-	in.mouseY = 0.1f; step(s, in, c, kDt);
-	CHECK(s.aimPitchDeg < 6.0f);
-	in.mouseY = 9.0f; step(s, in, c, kDt);
-	CHECK(s.aimPitchDeg >= 89.8f);
-	CHECK(s.aimPitchDeg < 90.0f);
-	in.mouseY = -9.0f; step(s, in, c, kDt);
-	CHECK(s.aimPitchDeg <= -60.0f);
+	using namespace camera;
+	CHECK(aimPitch(0.1f, false) < 6.f);
+	CHECK(aimPitch(9, false) == doctest::Approx(89.9f));
+	CHECK(aimPitch(-9, false) == -65.f);
+	TickInput jump;
+	jump.held.jump = true;
+	jump.mouseAccY = -0.5f;
+	const float p = -decodeTick(encodeTick(jump))->mouseAccY * mouse::pitchGain(1, false);
+	CHECK(chaseRig({}, 0, aimPitch(p, true), 25, 7).pitchDeg == doctest::Approx(-89.9f));
+	CHECK(chaseRig({}, 0, aimPitch(-p, true), 25, 7).pitchDeg == doctest::Approx(50.f));
 }
 
 TEST_CASE("pilot step is deterministic") {

@@ -27,8 +27,6 @@ struct Chassis {
 	float turnRateDegPerSec = 40.0f;      // tonnageTurnRate[tonnage]
 	float torsoYawLimitDeg = 90.0f;       // dynamics.max.mech.torsoYaw
 	float torsoYawRateDegPerSec = 90.0f;  // dynamics.max.mech.torsoYawRate
-	float aimPitchUpDeg = 89.9f;          // short of the pole so yaw stays defined
-	float aimPitchDownDeg = 65.0f;        // cockpit. Chase subtracts its neutral depression from its cap.
 	bool canRun = true;
 };
 
@@ -43,7 +41,6 @@ struct Input {
 	bool steerByMouse = false;  // Mouse steering: the legs turn toward the aim under throttle (see mouseSteerTurn)
 	float twistKey = 0.0f;      // keyboard twist (+1 left), for scripted runs
 	float mouseX = 0.0f;        // torso twist rate
-	float mouseY = 0.0f;        // aim pitch target (+1 = up)
 	std::uint8_t fireGroups = 0;  // bit0..2 groups 1..3
 	bool alpha = false;
 	bool jump = false;
@@ -231,11 +228,6 @@ inline Output step(State& s, const Input& in, const Chassis& c, float dt) {
 	o.rotateTorso = target - s.torsoDeg;
 	s.torsoDeg = target;
 
-	// Preserve fine adjustment near level. Spend the extra elevation at the ends of the sweep.
-	const float pn = clampf(in.mouseY, -1.0f, 1.0f);
-	const float limit = pn >= 0.0f ? c.aimPitchUpDeg : c.aimPitchDownDeg;
-	const float fine = std::min(limit, pn >= 0.0f ? 45.0f : 35.0f);
-	s.aimPitchDeg = pn * (fine + (limit - fine) * pn * pn);
 	return o;
 }
 
