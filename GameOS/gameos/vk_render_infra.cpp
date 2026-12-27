@@ -425,7 +425,7 @@ void dumpPipelineBinds();
 static void warmReport(std::string_view when) {
     if(!mc2::gate::get<"MC2_DIAG_VERBOSE">()) return;
     const auto w=mc2vk::warm::stats();
-    mc2::fmt::print_err("[VK_BG_PIPE v1] when={} workers={:d} dropped={:d} manifest={:d} compiled={:d} failed={:d} claimed_by_main={:d} waited_on_worker={:d} worker_ms={:.1f} wait_ms={:.1f}\n",when,mc2::fmt::as_u32(w.workers),mc2::fmt::as_u32(w.dropped),mc2::fmt::as_u32(w.manifest),mc2::fmt::as_u32(w.compiled),mc2::fmt::as_u32(w.failed),mc2::fmt::as_u32(w.claimedByMain),mc2::fmt::as_u32(w.waitedOnWorker),w.workerMs,w.waitMs);
+    mc2::fmt::print_err("[VK_BG_PIPE v1] when={} workers={:d} dropped={:d} manifest={:d} compiled={:d} failed={:d} claimed_by_main={:d} waited_on_worker={:d} worker_ms={:.1f} wait_ms={:.1f} adopted={:d}\n",when,mc2::fmt::as_u32(w.workers),mc2::fmt::as_u32(w.dropped),mc2::fmt::as_u32(w.manifest),mc2::fmt::as_u32(w.compiled),mc2::fmt::as_u32(w.failed),mc2::fmt::as_u32(w.claimedByMain),mc2::fmt::as_u32(w.waitedOnWorker),w.workerMs,w.waitMs,mc2::fmt::as_u32(w.adopted));
 }
 void shutdown() { dumpPipelineBinds(); auto& s=state();
     mc2vk::warm::stop(); warmReport("shutdown"); reportPipereg("shutdown"); mc2vk::warm::save();   // workers joined before the cache and device go
@@ -900,6 +900,18 @@ static const mc2vk::warm::ShaderFn& warmShaderLookup() {
 }
 // The "N / total" the loading screen shows while shaders compile: the total is the recipe manifest (what earlier runs built), unknown (0) on a first-ever run.
 static uint32_t shaderTotal(uint32_t done) { const uint32_t m=mc2vk::warm::stats().manifest; return m ? (std::max)(m,done) : 0; }
+// Keep the normal recipe, owner token and reload path even on a worker hit.
+// Driver batches can refer to prior elements by index and must stay intact.
+static bool takeWarm(VkDevice dev, const std::vector<mc2vk::warm::EntryPtr>& entries,
+                     const VkAllocationCallbacks* allocator, VkPipeline* out) {
+    for (auto& w : entries) if (w) {
+        if (auto h = mc2vk::warm::claim(dev, *w, !allocator && entries.size() == 1)) {
+            *out = h;
+            return true;
+        }
+    }
+    return false;
+}
 VkResult graphics(VkDevice dev,VkPipelineCache,uint32_t n,const VkGraphicsPipelineCreateInfo* info,const VkAllocationCallbacks* allocator,VkPipeline* out,uint64_t frame) {
     if (frame == UINT64_MAX) frame = getOrCreateEngineVulkanContext().tracker().frameNo();
     auto& s=state(); std::unique_lock lock(s.mutex); const auto begin=std::chrono::steady_clock::now();
@@ -924,9 +936,9 @@ VkResult graphics(VkDevice dev,VkPipelineCache,uint32_t n,const VkGraphicsPipeli
     const uint32_t shadersDone=static_cast<uint32_t>(s.creations+n);
     lock.unlock();
     mc2::load::StatusScope shaderStatus(mc2::load::Step::Shaders,shadersDone,shaderTotal(shadersDone));
-    for(auto& w:warmEntries) if(w) mc2vk::warm::claim(mc2vk::warm::keyOf(*w));
-    VkResult result;
-    ::graphics::loading_work([&] { result=vkCreateGraphicsPipelines(dev,cache,n,info,allocator,out); });
+    VkResult result=VK_SUCCESS;
+    if(!takeWarm(dev,warmEntries,allocator,out))
+        ::graphics::loading_work([&] { result=vkCreateGraphicsPipelines(dev,cache,n,info,allocator,out); });
     lock.lock(); if(--s.compiling==0) s.compileIdle.notify_all();
     if(feedback) { feedback->report("graphics",n,frame,nextPipelineToken); for(uint32_t i=0;i<n;++i) updated[i].pNext=callerNext[i]; }   // the recipe below captures the caller's chain, not the feedback struct
     if(result!=VK_SUCCESS) { for(uint32_t i=0;i<n;++i) if(out[i]) { vkDestroyPipeline(dev,out[i],allocator); out[i]=VK_NULL_HANDLE; } }
@@ -953,9 +965,9 @@ VkResult compute(VkDevice dev,VkPipelineCache,uint32_t n,const VkComputePipeline
     const uint32_t shadersDone=static_cast<uint32_t>(s.creations+n);
     lock.unlock();   // compile outside the infra mutex, as in graphics()
     mc2::load::StatusScope shaderStatus(mc2::load::Step::Shaders,shadersDone,shaderTotal(shadersDone));
-    for(auto& w:warmEntries) if(w) mc2vk::warm::claim(mc2vk::warm::keyOf(*w));
-    VkResult result;
-    ::graphics::loading_work([&] { result=vkCreateComputePipelines(dev,cache,n,info,allocator,out); });
+    VkResult result=VK_SUCCESS;
+    if(!takeWarm(dev,warmEntries,allocator,out))
+        ::graphics::loading_work([&] { result=vkCreateComputePipelines(dev,cache,n,info,allocator,out); });
     lock.lock(); if(--s.compiling==0) s.compileIdle.notify_all();
     if(feedback) { feedback->report("compute",n,frame,nextPipelineToken); for(uint32_t i=0;i<n;++i) updated[i].pNext=callerNext[i]; }
     if(result!=VK_SUCCESS) { for(uint32_t i=0;i<n;++i) if(out[i]) { vkDestroyPipeline(dev,out[i],allocator); out[i]=VK_NULL_HANDLE; } }
