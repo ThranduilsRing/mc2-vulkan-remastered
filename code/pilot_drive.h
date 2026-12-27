@@ -31,6 +31,7 @@ bool isPossessed(const BattleMech* m);
 glm::vec3 moveVector(const BattleMech* m);   // translation direction of the possessed mech: the torso (camera) ground heading
 bool holdsBrake(const BattleMech* m);   // the appearance brake: on for every mech but a possessed one that is under throttle
 View view();
+bool hidesObstruction(const GameObject* mover);   // render snapshot only, never affects contacts or collision
 bool hidesOwnBody(const BattleMech* m);   // the possessed mech seen from its own cockpit eye: its body is not drawn (render only)
 std::optional<CockpitLens> cockpitLens();   // the cockpit view is up: its lens (pilot_drive_core.h cockpitLensFor); none in every other view
 unsigned long maskDrawFlags(const BattleMech* m, unsigned long drawFlags);   // the possessed mech wears no tactical bar, brackets or name in pilot views (hover and selection set them every frame)
@@ -52,6 +53,11 @@ void noteBolt(const GameObject* owner, float mx, float my, float mz, float tx, f
 void setFoliageFade(bool on);          // proof fixture: the pilot views hide the foliage on the eye-to-mech line (default on)
 bool takeJumpRequest(const BattleMech* m);   // the jump key went down this tick for the possessed mech (consumed on read)
 std::optional<std::array<float, 2>> pickJump(BattleMech* m);   // goal cell for that jump, from the torso heading, the reticle distance and passability
+std::optional<float> firingRangeM(const GameObject* m);   // the same 3D range that admitted this pilot shot
+inline constexpr long kPilotShotBlocked = 5;
+bool muzzleBlocked(glm::vec3 muzzle, GameObject* target, const glm::vec3* point);
+enum class Surface;
+Surface surfaceAt(glm::vec3 point);
 int forcedSection();                  // MECH_HIT_SECT*: the section a pilot shot strikes (from the ray's impact height), -1 outside a pilot shot
 
 struct DriveOut { int gesture; float throttlePct, rotate, rotateTorso; };

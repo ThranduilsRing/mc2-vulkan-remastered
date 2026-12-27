@@ -145,7 +145,8 @@ struct Mw4Frame {
 	bool hasTarget = false, targetLocked = false; char targetName[40] = {}; float targetMeters = 0.0f; Mw4Doll targetDoll;
 	Mw4Weapon targetWeapons[8]; int nTargetWeapons = 0;
 	char ownName[40] = {}; Mw4Doll ownFront, ownRear; float armorFront[8] = {}, armorRear[8] = {};   // HD CT LT RT LA RA LL RL, 0..1
-	float retX = 0.0f, retY = 0.0f, torsoDeg = 0.0f, torsoLimitDeg = 0.0f, pitchNorm = 0.0f, aimMeters = 0.0f; bool aimValid = false, aimBears = true;
+	float retX = 0.0f, retY = 0.0f, torsoDeg = 0.0f, torsoLimitDeg = 0.0f, pitchNorm = 0.0f, aimMeters = 0.0f; bool aimValid = false;
+	const char* fireWarning = nullptr;
 	bool locked = false; float lockX0 = 0, lockY0 = 0, lockX1 = 0, lockY1 = 0;   // the locked target's screen box, when on screen
 	bool missileLock = false, noLock = false, blocked = false;
 };

@@ -254,13 +254,13 @@ void ownMech(const Pen& d, const Mw4Layout& L, const Mw4Frame& f) {
 // Reticle: crosshair with a gap, range above, a twist mark under it (the tick moves with the torso twist) and a tilt mark beside it.
 void reticle(const Pen& d, float u, const Mw4Frame& f) {
 	const float x = f.retX, y = f.retY, g = 7.0f * u, a = 15.0f * u;
-	const ImU32 c = f.aimBears ? kGreen : kRed;
+	const ImU32 c = f.fireWarning ? kRed : kGreen;
 	d.line(x - g - a, y, x - g, y, c, 2.0f); d.line(x + g, y, x + g + a, y, c, 2.0f);
 	d.line(x, y - g - a, x, y - g, c, 2.0f); d.line(x, y + g, x, y + g + a, c, 2.0f);
 	if (f.aimValid) {
 		char b[16];
 		std::snprintf(b, sizeof b, "%.0fm", f.aimMeters);
-		d.label(x, y - g - a - 26.0f * u, 15.0f, f.locked ? kRed : kGreen, b, 1);
+		d.label(x, y - g - a - 26.0f * u, 15.0f, c, b, 1);
 	}
 	const float lim = f.torsoLimitDeg > 1.0f ? f.torsoLimitDeg : 90.0f, tw = std::clamp(f.torsoDeg / lim, -1.0f, 1.0f) * 30.0f * u;
 	const float ty = y + g + a + 14.0f * u;
@@ -275,7 +275,7 @@ void reticle(const Pen& d, float u, const Mw4Frame& f) {
 	auto warn = [&](const char* t, ImU32 c) { d.label(x, wy, 15.0f, c, t, 1); wy += 24.0f * u; };
 	if (f.missileLock) warn("LOCK", kRed);
 	if (f.noLock) warn("NO LOCK", kYellow);
-	if (!f.aimBears) warn(f.shutdown ? "SHUTDOWN" : "CANNOT BEAR", kRed);
+	if (f.fireWarning) warn(f.fireWarning, kRed);
 	if (f.blocked) warn("BLOCKED", kRed);
 	if (f.torsoLimitDeg > 1.0f && std::fabs(f.torsoDeg) >= f.torsoLimitDeg - 1.0f) warn("TWIST LIMIT", kYellow);
 }

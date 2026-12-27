@@ -1,6 +1,7 @@
 // BattleMech: fireGateTrace, fireWeapon and handleWeaponFire (kept together: the order-gate contract reads both).
 // Declared in the class headers; shared names in mech_internal.h.
 #include "pilot_drive.h"
+#include "pilot_shot.h"
 #include "mc2_czstring.h"
 #include "mech_internal.h"
 #include "Gates/gate.h"
@@ -114,6 +115,9 @@ long BattleMech::fireWeapon (GameObjectPtr target, float targetTime, long weapon
 		return(4);
 	}
 
+	// distanceFrom flattens Z and can reject a nearby high target at minimum range.
+	const auto pilotRange = mc2::pilot::firingRangeM(this);
+	if (pilotRange) distanceToTarget = *pilotRange;
 	bool inRange = weaponInRange(weaponIndex, distanceToTarget, MapCellDiagonal);
 
 	if (MPlayer)
@@ -158,6 +162,14 @@ long BattleMech::fireWeapon (GameObjectPtr target, float targetTime, long weapon
 	{
 		fireGateTrace(getWatchID(false), weaponIndex, "node_recycle");	// ISSUE-17
 		return (3);
+	}
+
+	// The shoulder can see over a ridge that still masks a low arm. Test
+	// the actual surviving hardpoint before rolls, ammo or recycle changes.
+	if (pilotRange && !getWeaponIndirectFire(weaponIndex) &&
+		mc2::pilot::muzzleBlocked(getPositionFromHS(sourceHotSpot), target, targetPoint)) {
+		fireGateTrace(getWatchID(false), weaponIndex, "pilot_surface");
+		return mc2::pilot::kPilotShotBlocked;
 	}
 
 	// FIREGATE-REGION-END (checked by check-order-gate-coverage.py) — every
@@ -317,7 +329,7 @@ long BattleMech::fireWeapon (GameObjectPtr target, float targetTime, long weapon
 				curShotInfo.damage = dmgDone;
 				if (target)
 					target->handleWeaponHit(&curShotInfo, MPlayer != nullptr);
-				else if (targetPoint) 
+				else if (targetPoint && (!pilotRange || mc2::pilot::surfaceAt(*targetPoint) == mc2::pilot::Surface::Land))
 				{
 					int cellRow = 0, cellCol = 0;
 					land->worldToCell(*targetPoint, cellRow, cellCol);
@@ -331,7 +343,7 @@ long BattleMech::fireWeapon (GameObjectPtr target, float targetTime, long weapon
 			else {
 				if (target)
 				{
-					weaponFX->connect(this, target, &curShotInfo, sourceHotSpot, targetHotSpot);
+					weaponFX->connect(this, target, &curShotInfo, sourceHotSpot, targetHotSpot, true, pilotRange ? targetPoint : nullptr);
                     // ISSUE-9 S2 (MC2_CALLED_SHOT_FIX, default ON; =0 restores stock): successful AIMED
 					// missile shot — flag the bolt so an area-effect (LRM) arrival
 					// honors the called location (curShotInfo.hitLocation ==
@@ -340,7 +352,7 @@ long BattleMech::fireWeapon (GameObjectPtr target, float targetTime, long weapon
 						weaponFX->setAimedTarget(target->getWatchID());
 				}
 				else {
-					weaponFX->connect(this, *targetPoint, &curShotInfo, sourceHotSpot);
+					weaponFX->connect(this, *targetPoint, &curShotInfo, sourceHotSpot, true, pilotRange.has_value());
 				}
 				printFireWeaponDebugInfo(target, targetPoint, attackChance, aimLocation, hitRoll, &curShotInfo);
 			}
@@ -402,7 +414,7 @@ long BattleMech::fireWeapon (GameObjectPtr target, float targetTime, long weapon
 			{
 				if (target)
 					target->handleWeaponHit(&shotInfo, MPlayer != nullptr);
-				else if (targetPoint)
+				else if (targetPoint && (!pilotRange || mc2::pilot::surfaceAt(*targetPoint) == mc2::pilot::Surface::Land))
 				{
 					int cellRow, cellCol;
 
@@ -418,11 +430,11 @@ long BattleMech::fireWeapon (GameObjectPtr target, float targetTime, long weapon
 			{
 				if (target) 
 				{
-					weaponFX->connect(this, target, &shotInfo, sourceHotSpot, targetHotSpot);
+					weaponFX->connect(this, target, &shotInfo, sourceHotSpot, targetHotSpot, true, pilotRange ? targetPoint : nullptr);
 				}
 				else 
 				{
-					weaponFX->connect(this, *targetPoint, &shotInfo, sourceHotSpot);
+					weaponFX->connect(this, *targetPoint, &shotInfo, sourceHotSpot, true, pilotRange.has_value());
 				}
 				printFireWeaponDebugInfo(target, targetPoint, attackChance, aimLocation, hitRoll, &shotInfo);
 			}

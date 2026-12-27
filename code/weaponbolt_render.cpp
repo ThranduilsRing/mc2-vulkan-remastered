@@ -48,27 +48,6 @@
 // tail.
 // G7b K3: the sim-written fields render reads (flags, positions, beam geometry, target hot spot, owner facing) are
 // copied here at the render extract, while the sim is quiescent.
-static glm::vec3 boltTargetHotSpot (const glm::vec3& raw, GameObjectWatchID targetWID, int32_t targetHotSpot)
-{
-	glm::vec3 hotSpot = raw;
-	GameObjectPtr target = ObjectManager->getByWatchID(targetWID);
-	if (target)
-	{
-		if (!target->isMech())
-		{
-			hotSpot = target->getPositionFromHS(targetHotSpot);
-		}
-		else
-		{
-			if (targetHotSpot)
-				hotSpot = target->appearance->getHitNodeLeft();
-			else
-				hotSpot = target->appearance->getHitNodeRight();
-		}
-	}
-	return hotSpot;
-}
-
 void WeaponBolt::extractFxPacket (mc2::render_view::RenderList& list)
 {
 	mc2::render_view::FxPacket& view = list.fx.emplace_back();
@@ -94,7 +73,7 @@ void WeaponBolt::extractFxPacket (mc2::render_view::RenderList& list)
 	if (targetPosition)
 	{
 		view.aux[2] = *targetPosition;
-		view.aux[1] = boltTargetHotSpot(*targetPosition, targetWID, targetHotSpot);
+		view.aux[1] = impactPoint(ObjectManager->getByWatchID(targetWID));
 	}
 	// Draw with the same flight heading as Execute, not GameObject's base facing.
 	const bool missile = isMissileMaster();

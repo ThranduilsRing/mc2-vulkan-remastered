@@ -474,7 +474,7 @@ void Camera::setCameraOrigin (void)
 			// When clamped, recompute the rotation to look FROM the lifted
 			// position TOWARD the focus — prevents the lifted camera from
 			// aiming into the ground with the pre-lift pitch.
-			if (land)
+			if (land && !pilotEyePlaced)
 			{
 				// Fixed bilinear samples keep the visual floor continuous across bake cells.
 				float terrainAtCam = Terrain::waterElevation;

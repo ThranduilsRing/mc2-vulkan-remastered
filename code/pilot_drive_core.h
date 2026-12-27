@@ -27,8 +27,6 @@ struct Chassis {
 	float turnRateDegPerSec = 40.0f;      // tonnageTurnRate[tonnage]
 	float torsoYawLimitDeg = 90.0f;       // dynamics.max.mech.torsoYaw
 	float torsoYawRateDegPerSec = 90.0f;  // dynamics.max.mech.torsoYawRate
-	float aimPitchUpDeg = 45.0f;          // reticle elevation limit up; MC2 models have no torso pitch, only the aim ray moves
-	float aimPitchDownDeg = 35.0f;        // and down (cockpit; the chase view is given more because its rig already looks down)
 	bool canRun = true;
 };
 
@@ -43,7 +41,6 @@ struct Input {
 	bool steerByMouse = false;  // Mouse steering: the legs turn toward the aim under throttle (see mouseSteerTurn)
 	float twistKey = 0.0f;      // keyboard twist (+1 left), for scripted runs
 	float mouseX = 0.0f;        // torso twist rate
-	float mouseY = 0.0f;        // aim pitch target (+1 = up)
 	std::uint8_t fireGroups = 0;  // bit0..2 groups 1..3
 	bool alpha = false;
 	bool jump = false;
@@ -231,7 +228,6 @@ inline Output step(State& s, const Input& in, const Chassis& c, float dt) {
 	o.rotateTorso = target - s.torsoDeg;
 	s.torsoDeg = target;
 
-	{ const float pn = clampf(in.mouseY, -1.0f, 1.0f); s.aimPitchDeg = pn >= 0.0f ? pn * c.aimPitchUpDeg : pn * c.aimPitchDownDeg; }
 	return o;
 }
 
