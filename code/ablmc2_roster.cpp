@@ -1085,6 +1085,10 @@ void execSetWillHelp (void) {
 
 	bool willHelp = ABLi_popBoolean();
 
+	if (!CurWarrior) {
+		ABLi_pushInteger(0);
+		return;
+	}
 	bool wasHelping = CurWarrior->getWillHelp();
 	CurWarrior->setWillHelp(willHelp);
 
@@ -1093,6 +1097,10 @@ void execSetWillHelp (void) {
 
 void execGetLastScan (void) {
 
+	if (!CurWarrior) {
+		ABLi_pushInteger(0);
+		return;
+	}
 	GameObjectPtr lastScanTarget = ObjectManager->getByWatchID(CurWarrior->getCoreScanTargetWID());
 	long lastScanTargetID = 0;
 	if (lastScanTarget)
