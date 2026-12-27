@@ -240,7 +240,7 @@ void drawWindow() {
         ImGui::TextWrapped("%s", n.text.c_str());
         if (n.python) {
             if (ImGui::TextLink("Get Python (python.org)")) mc2::platform::OpenUrl("https://www.python.org/downloads/");
-            ImGui::TextWrapped("Then, in a Command Prompt: py -3 -m pip install Pillow");
+            ImGui::TextWrapped("%s", importInstallHelp(mc2::platform::PythonCommand().front()));
         }
         const bool again = ImGui::Button("Try again");
         ImGui::SameLine();

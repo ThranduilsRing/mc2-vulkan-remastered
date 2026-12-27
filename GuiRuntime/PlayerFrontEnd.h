@@ -21,6 +21,11 @@ void loadSettings();
 void drawMainMenu(bool showCredits);
 // Why campaigns in mods/ were not converted; empty text = nothing to tell.
 struct ImportNotice { std::string text; bool python = false; };
+// Pillow has to be installed for the interpreter that runs auto-import.
+inline const char* importInstallHelp(std::string_view launcher) {
+    if (launcher == "py") return "In a Command Prompt, run py -3 -m pip install Pillow";
+    return "Install Pillow for the python3 on the game's PATH. In a virtual environment, run python3 -m pip install Pillow and start the game from that environment.";
+}
 inline ImportNotice importLaunchNotice(int code) {   // the program could not be started at all
     if (code == 0) return {};
     return {std::string("The campaigns in your mods folder were not converted, because ") +

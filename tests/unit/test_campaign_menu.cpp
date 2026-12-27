@@ -285,6 +285,8 @@ TEST_CASE("campaign menu/Solo groups, call-in gate and art share the campaign id
 TEST_CASE("campaign menu/a failed campaign import is told in words") {
     using namespace PlayerFrontEnd;
     CHECK(importLaunchNotice(0).text.empty());
+    CHECK(std::string_view(importInstallHelp("py")).contains("py -3 -m pip"));
+    CHECK(std::string_view(importInstallHelp("python3")).contains("python3 -m pip"));
     CHECK(importLaunchNotice(2).text.find("Python was not found") != std::string::npos);
     CHECK(importLaunchNotice(5).text.find("could not be started") != std::string::npos);
     const auto old = importRunNotice(1, "x\nImport failed: Python 3.14 or newer is required (this is 3.11)\r\n");
