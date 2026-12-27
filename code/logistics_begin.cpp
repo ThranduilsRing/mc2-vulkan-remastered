@@ -270,7 +270,7 @@ int _stdcall Logistics::beginMission(void*, int, void*[])
 				for (int i = pTeam->getRosterSize() - 1; i > -1; i-- )
 				{
 					Mover* pMover = static_cast<Mover*>(pTeam->getMover( i ));
-					if ( pMover && commanderIsHome(pMover->getCommander()) )
+					if ( pMover && pMover->getPilot() && commanderIsHome(pMover->getCommander()) )
 					{
 						LogisticsPilot* pPilot = LogisticsData::instance->getPilot( pMover->getPilot()->getName() ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
 						if ( pPilot )
@@ -470,6 +470,8 @@ void Logistics::initializeLogData()
 		for ( int i = pTeam->getRosterSize() - 1; i > -1; i-- )
 		{
 			Mover* pMover = static_cast<Mover*>(pTeam->getMover( i ));
+			if (!pMover || !pMover->getPilot())
+				continue;
 			LogisticsPilot* pPilot = LogisticsData::instance->getPilot(pMover->getPilot()->getName()).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
 
 			DWORD base, highlight1, highlight2;
