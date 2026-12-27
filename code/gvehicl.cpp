@@ -847,6 +847,8 @@ long GroundVehicle::init (FitIniFile* vehicleFile)
 		result = vehicleFile->readIdUChar("MasterID", inventory[curItem].masterID);
 		if (result != NO_ERR)
 			return(result);
+		if (static_cast<long>(inventory[curItem].masterID) >= MasterComponent::numComponents)
+			return(-1);
 		inventory[curItem].health = MasterComponent::masterList[inventory[curItem].masterID].getHealth();
 		inventory[curItem].disabled = false;
 		inventory[curItem].amount = 1;
@@ -899,6 +901,8 @@ long GroundVehicle::init (FitIniFile* vehicleFile)
 		result = vehicleFile->readIdUChar("MasterID", inventory[curItem].masterID);
 		if (result != NO_ERR)
 			return(result);
+		if (static_cast<long>(inventory[curItem].masterID) >= MasterComponent::numComponents)
+			return(-1);
 
 		inventory[curItem].health = MasterComponent::masterList[inventory[curItem].masterID].getHealth();
 		inventory[curItem].disabled = false;
@@ -927,6 +931,8 @@ long GroundVehicle::init (FitIniFile* vehicleFile)
 		result = vehicleFile->readIdUChar("MasterID", inventory[curItem].masterID);
 		if (result != NO_ERR)
 			return(result);
+		if (static_cast<long>(inventory[curItem].masterID) >= MasterComponent::numComponents)
+			return(-1);
 
 		//-----------------------------------------------------------------------
 		// Ammo is always full.
