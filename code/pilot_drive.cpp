@@ -26,6 +26,7 @@
 #include "mover.h"
 #include "terrain.h"
 #include "heat_model.h"
+#include "package_chassis.h"
 #include "../GameOS/gameos/debug_renderer.h"
 #include "mech.h"
 #include "mechicon.h"
@@ -95,6 +96,7 @@ struct Session {
 	long tick = 0;
 	// Stage 2: pilot-only heat (the MC2 sim has none that is not alpha-gated), the last aim result and the section of the shot in flight.
 	std::int32_t heatMilli = 0;
+	int sinkPercent = 100;
 	bool shutdown = false;
 	int section = -1;
 	std::optional<float> firingRangeM;           // active only inside the pilot's fireWeapon call
@@ -555,10 +557,16 @@ MissileSel pickMissile(BattleMech* m, long w) {
 	return r;
 }
 
+// Heat capacity tracks refits and damage. Use the same integer tick for
+// a mech being driven and for one cooling while another seat is occupied.
+int cooledHeat(const BattleMech* m, int heat, int cap) {
+	return mc2::heat::dissipate(heat, coolingCapacity(cap, m->chassisHeatPoints, g.sinkPercent), 20);
+}
+
 // Fire what the held group buttons ask for at the current aim point; heat is charged per shot, shutdown at capacity.
 void fireHeld(BattleMech* m, const Aim& aim) {
 	const int cap = m->heatState.capacity > 0 ? m->heatState.capacity : mc2::heat::capacityMilli(30, 0);
-	g.heatMilli = mc2::heat::dissipate(g.heatMilli, cap, 20);
+	g.heatMilli = cooledHeat(m, g.heatMilli, cap);
 	if (g.shutdown && g.heatMilli <= cap / 2) { g.shutdown = false; mc2::fmt::print_out("[PILOT v1] tick={} event=restart heat={}\n", g.tick, g.heatMilli); }
 	if (!g.shutdown && g.heatMilli >= cap) {
 		g.shutdown = true; g.state.throttle = 0.0f;
@@ -1195,9 +1203,11 @@ void possess(BattleMech* m) {
 	g.blocked = false; g.stalled = 0; g.collided = false; g.pitchNorm = 0.0f;   // per-mech: the last mech's block and aim pitch must not carry over
 	{   // heat and shutdown stay with the mech: a fresh mech runs cool, a mech come back to has cooled for the ticks away
 		const int cap = m->heatState.capacity > 0 ? m->heatState.capacity : mc2::heat::capacityMilli(30, 0);
+		const auto* package = m->chassisStem.empty() ? packageChassisByTypeNum(m->getTypeHandle()) : packageChassisByStem(m->chassisStem);
+		g.sinkPercent = package ? package->pilotSinkPercent : 100;
 		const auto it = g.savedHeat.find(m->getPartId());
 		HeatSlot h;
-		if (it != g.savedHeat.end()) h = heatAfterAway(it->second, g.tick, cap - mc2::heat::dissipate(cap, cap, 20), cap);
+		if (it != g.savedHeat.end()) h = heatAfterAway(it->second, g.tick, cap - cooledHeat(m, cap, cap), cap);
 		g.heatMilli = h.heatMilli; g.shutdown = h.shutdown;
 	}
 	g.previousArm = -1.0f;

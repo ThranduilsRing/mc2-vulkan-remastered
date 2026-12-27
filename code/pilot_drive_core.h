@@ -8,10 +8,20 @@
 #include <algorithm>
 #include <array>
 #include <optional>
+#include <limits>
 #include <cmath>
 #include <cstdint>
 
 namespace mc2::pilot {
+
+// The lab already counted each working sink once. Apply only the additional
+// cooling from a converted double sink, never to the chassis or shutdown limit.
+inline int coolingCapacity(int capacity, int chassisPoints, int percent) {
+	if (percent <= 100 || chassisPoints <= 0) return capacity;
+	const auto sinks = std::max<std::int64_t>(0, capacity - std::int64_t{chassisPoints} * 1000);
+	const auto bonus = sinks * (std::min(percent, 200) - 100) / 100;
+	return static_cast<int>(std::min<std::int64_t>(capacity + bonus, std::numeric_limits<int>::max()));
+}
 
 // MECH_STATE_* values (mclib/mech3d.h); mirrored here so the core links without the engine.
 inline constexpr int kGestureStanding = 1, kGestureWalking = 2, kGestureRunning = 3, kGestureReverse = 4;

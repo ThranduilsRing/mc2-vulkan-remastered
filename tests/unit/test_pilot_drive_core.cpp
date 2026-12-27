@@ -801,6 +801,16 @@ TEST_CASE("jump edge: possess clears only the pending press; a key held through 
 	}
 }
 
+TEST_CASE("pilot cooling: only working converted sinks get extra dissipation") {
+	CHECK(coolingCapacity(53000, 49, 100) == 53000);
+	CHECK(coolingCapacity(53000, 49, 150) == 55000);
+	CHECK(coolingCapacity(56000, 40, 200) == 72000);
+	CHECK(coolingCapacity(44000, 40, 200) == 48000);
+	CHECK(coolingCapacity(40000, 40, 200) == 40000);
+	CHECK(coolingCapacity(30000, 0, 200) == 30000);
+	CHECK(coolingCapacity(std::numeric_limits<int>::max(), 1, 200) == std::numeric_limits<int>::max());
+}
+
 TEST_CASE("heat per mech: a switch hands the next mech no heat, and Tab, Tab does not clear a shutdown (900 r8)") {
 	const HeatSlot hot{10000, true, 100};
 	const HeatSlot fresh{};                                                    // mech B was never possessed: possess() starts it cool and running

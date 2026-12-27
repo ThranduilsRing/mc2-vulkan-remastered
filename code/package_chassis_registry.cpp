@@ -59,6 +59,8 @@ std::optional<mc2pkg::PackageChassis> parse(std::string_view path) {
     out.stem = readStr(f, "Stem");
     out.balanceProfile = readStr(f, "BalanceProfile");
     out.hudIcon = readStr(f, "HudIcon");
+    const long efficiency = readLong(f, "PilotSinkPercent", 100);
+    if (efficiency >= 100 && efficiency <= 200) out.pilotSinkPercent = static_cast<int>(efficiency);
     out.scale = readFloat(f, "Scale", 1.0f);
     out.tonnage = readFloat(f, "Tonnage", 0.0f);
     out.emptyMass = readFloat(f, "EmptyMass", 0.0f);
