@@ -127,9 +127,12 @@ int Mechlopedia::init()
 
 	for ( int i = ENCYCLO_MECHS; i < ENCYCLO_MM; i++ )
 	{
-		getButton( i )->setPressFX( LOG_VIDEOBUTTONS );
-		getButton( i )->setHighlightFX( LOG_DIGITALHIGHLIGHT );
-		getButton( i )->setDisabledFX( -1 );
+		if ( aButton* pButton = getButton( i ) )
+		{
+			pButton->setPressFX( LOG_VIDEOBUTTONS );
+			pButton->setHighlightFX( LOG_DIGITALHIGHLIGHT );
+			pButton->setDisabledFX( -1 );
+		}
 	}
 
 	return true;
@@ -158,7 +161,8 @@ int			Mechlopedia::handleMessage( unsigned long, unsigned long who)
 {
 	// unpress all the others
 	for ( int i = ENCYCLO_MECHS; i < ENCYCLO_MM; i++ )
-		getButton( i )->press( 0 );
+		if ( aButton* pButton = getButton( i ) )
+			pButton->press( 0 );
 
 	if ( getButton( who ) )
 		getButton( who )->press( true );
@@ -339,14 +343,16 @@ void Mechlopedia::begin()
 
 	if ( bootTab )
 	{
-		getButton( bootTab )->press( true );
+		if ( aButton* pButton = getButton( bootTab ) )
+			pButton->press( true );
 		handleMessage( 0, bootTab );
 		listBox.setScrollPos( 0 );
 	}
 	else
 	{
 		// every sub screen end() ran on exit (camera cleared): re-enter through the mechs tab even when currentScreen != 0
-		getButton( ENCYCLO_MECHS )->press( true );
+		if ( aButton* pButton = getButton( ENCYCLO_MECHS ) )
+			pButton->press( true );
 		handleMessage( 0, ENCYCLO_MECHS );
 
 		listBox.setScrollPos( 0 );
