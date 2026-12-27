@@ -920,14 +920,14 @@ TEST_CASE("pilot can point at, select and dwell-lock a close high contact in bot
 				1, -1, {}, [](Vec3 p) { return p.y * 0.7f; }).rig;
 		CHECK(r.forward.z > 0.99f);
 		CHECK(r.eye.z >= 0);
-		CHECK(moverHit(r.eye, r.forward, airborne, 7) > 0);
-		CHECK(moverHit(r.eye, r.forward, base, 7) < 0);
+		CHECK(sightHit(r, airborne, 7, 7) > 0);
+		CHECK(sightHit(r, base, 7, 7) < 0);
 		TargetCand cand[] = {{31, range}, {8, 45}};
 		CHECK(pickTarget(kOpTargetReticle, cand, 0, 31) == 31);
 		for (auto contact : {CONTACT_NONE, CONTACT_SENSOR_QUALITY_1, CONTACT_VISUAL}) {
 			MissileLock lock;
 			const bool seen = mc2::contactVisibility(contact).blip;
-			const bool hit = seen && moverHit(r.eye, r.forward, airborne, 7) > 0;
+			const bool hit = seen && sightHit(r, airborne, 7, 7) > 0;
 			for (int i = 0; i < kLockDwellTicks; ++i) lock = lockStep(lock, {hit ? 31u : 0u, true});
 			CHECK(lock.locked == (contact != CONTACT_NONE));
 			if (lock.locked) {
@@ -945,10 +945,30 @@ TEST_CASE("pilot point-blank and overhead rays keep their contacts in front of t
 	for (float size : {1.f, 2.2f}) {
 		const auto up = placeChase(chaseRig({}, 0, 100, 0, 7, size, kZoomMax),
 			size, -1, {}, [](Vec3) { return 0.f; }).rig;
-		CHECK(moverHit(up.eye, up.forward, {0,0,120}, 7) > 0);
+		CHECK(sightHit(up, {0,0,120}, 7, 7) > 0);
 		const auto down = chaseRig({}, 0, -45, 0, 0, size);
-		CHECK(moverHit(down.eye, down.forward, {0,-6*size,2*size}, 3) > 0);
+		CHECK(sightHit(down, {0,-6*size,2*size}, 3, 3) > 0);
 	}
+}
+
+TEST_CASE("pilot scripted 140 px sweep and full sweep have different helicopter geometry") {
+	using namespace camera;
+	const auto view = [](float travel) {
+		const float pitch = aimPitch(travel / 600 * mouse::pitchGain(1, false), true);
+		return placeChase(chaseRig({}, 0, pitch, 0, 7), 1, -1, {}, [](Vec3) { return 0.f; }).rig;
+	};
+	const auto low = view(140), high = view(300);
+	CHECK(-low.pitchDeg == doctest::Approx(16.82418f));
+	FlightCentre aircraft{{}};
+	aircraft.include({-2,0,89}); aircraft.include({2,0,91});
+	const auto c = aircraft.centre(false, 5.95f);
+	CHECK(sightHit(low, c, 7, 7) < 0);
+	const auto t = sightHit(high, c, 7, 7);
+	REQUIRE(t > 0);
+	const auto hit = add(high.eye, mul(high.forward, t));
+	CHECK(hit.z == doctest::Approx(83.0012f));
+	CHECK(mc2_fx_aim::weaponRangeAccepts(60, 180, len(c), 12.1f));
+	CHECK_FALSE(mc2_fx_aim::weaponRangeAccepts(0, 60, len(c), 12.1f));
 }
 
 TEST_CASE("pilot vertical bolt travels to contact instead of arriving at zero horizontal distance") {
