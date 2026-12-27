@@ -143,6 +143,8 @@ void addVariant( Row& r, LogisticsVariant* v, const std::string& bullet )
 	r.value["speed"] = std::to_string( v->getSpeed() );
 	r.value["jump"] = std::to_string( v->getJumpRange() );
 	r.value["class"] = v->getMechClass();
+	// The display class can be translated or a weight class even for a vehicle CSV.
+	r.value["isvehicle"] = v->getChassis()->isVehicle() ? "1" : "";
 	r.value["variant"] = std::to_string( pictureVariant( v ) );
 	r.value["load"] = std::to_string( v->getWeight() ) + "/" + whole( v->getMaxWeight() );
 	LogisticsComponent* parts[256];
