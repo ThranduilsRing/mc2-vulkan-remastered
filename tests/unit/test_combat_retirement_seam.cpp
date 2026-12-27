@@ -118,7 +118,16 @@ TEST_CASE("heat production/real mech Save and Load preserve heat on reused objec
         releaseSensor();
         MechData native = saved.value; // native legacy ABI, without an extension
         mech.heatState.heatMilli = 123; mech.heatState.alphaMask.set(); mech.heatState.alphaExpireTick = 9;
+        native.moveLevel = 3;
+        native.numArmorLocations = MAX_MOVER_ARMOR_LOCATIONS + 1;
+        native.numAmmos = native.numAmmoTypes = 1;
+        native.inventory[0].masterID = native.ammoTypeTotal[0].masterId = 0;
+        native.inventory[0].amount = 2;
+        native.inventory[0].ammoIndex = -1;
         mech.Load(&native);
+        CHECK(mech.getMoveLevel() == 0);
+        CHECK(mech.numArmorLocations == MAX_MOVER_ARMOR_LOCATIONS);
+        CHECK(mech.inventory[0].ammoIndex == 0);
         CHECK(mech.heatState.heatMilli == 0); CHECK(mech.heatState.alphaMask.none());
         CHECK(mech.heatState.alphaExpireTick == 0);
         releaseSensor();

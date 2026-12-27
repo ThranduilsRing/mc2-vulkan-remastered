@@ -479,7 +479,8 @@ void Mover::Load (MoverData *data)
 	creationTime							= data->creationTime;                               
 																						
 	moveType                              	= data->moveType;                                   
-	moveLevel                             	= data->moveLevel;                                  
+	// Legacy and vehicle records can bypass the mech decoder. Keep every map lookup in range.
+	moveLevel = data->moveLevel >= 0 && data->moveLevel < std::ssize(GlobalMoveMap) ? data->moveLevel : 0;
 	followRoads                           	= data->followRoads;                                
 																							
 	memcpy(lastMapCell, data->lastMapCell, sizeof(lastMapCell));
@@ -497,7 +498,7 @@ void Mover::Load (MoverData *data)
 																							
 	memcpy(armor,data->armor, sizeof(ArmorLocation) * MAX_MOVER_ARMOR_LOCATIONS);
 
-	numArmorLocations                     = data->numArmorLocations;                          
+	numArmorLocations = static_cast<char>(std::clamp<int>(data->numArmorLocations, 0, MAX_MOVER_ARMOR_LOCATIONS));
 
 	memcpy(longName,data->longName, sizeof(char) * MAXLEN_MECH_LONGNAME);
 																							
@@ -507,7 +508,22 @@ void Mover::Load (MoverData *data)
 	numWeapons                            = data->numWeapons;                                 
 	numAmmos                              = data->numAmmos;                                   
 	memcpy(ammoTypeTotal,data->ammoTypeTotal,sizeof(AmmoTally) * MAX_AMMO_TYPES);
-	numAmmoTypes		   		        = data->numAmmoTypes;                               
+	numAmmoTypes		   		        = data->numAmmoTypes;
+	// An explosion uses the bin's cached pool index. Repair a broken link by the
+	// same master id as mech initialization, without rebuilding the saved totals.
+	const int firstBin = numOther + numWeapons;
+	const int endBin = std::min<int>(firstBin + numAmmos, std::size(inventory));
+	const int pools = std::clamp<int>(numAmmoTypes, 0, MAX_AMMO_TYPES);
+	for (int i = firstBin; i < endBin; ++i) {
+		auto& bin = inventory[i];
+		if (bin.amount <= 0 || (bin.ammoIndex >= 0 && bin.ammoIndex < pools)) continue;
+		for (short pool = 0; pool < pools; ++pool) {
+			if (ammoTypeTotal[pool].masterId == bin.masterID) {
+				bin.ammoIndex = pool;
+				break;
+			}
+		}
+	}
 	pilotHandle                           = data->pilotHandle;                                
 																							
 	cockpit 							= data->cockpit;                                    		
