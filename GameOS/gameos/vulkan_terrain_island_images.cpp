@@ -936,6 +936,7 @@ std::shared_ptr<const RenderCore::KtxImage> concrete_bc7_array(const std::vector
     std::vector<RenderCore::KtxImage> layers;
     for (const char* f : files) {
         std::string source(f);
+        if (!source.ends_with(".ktx2")) return {};   // a biome's CliffNra can be empty or short
         source.replace(source.size() - 5, 5, ".tga");   // the sidecar loader resolves <name>.ktx2 and lets a mod TGA win
         auto img = mc2::textures::loadCookedSidecar(source);
         if (!img) return {};
