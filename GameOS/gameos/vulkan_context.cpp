@@ -888,6 +888,18 @@ bool VulkanContext::init(bool wantPresent) {
     }
     VkPhysicalDeviceVulkan13Features en13{};
     en13.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
+    // maintenance4: a pipeline may be used after the layout it was created with is destroyed (the warm-up replay and the
+    // pipeline caches rely on it); without the feature that is a spec violation.
+    bool maintenance4On = false;
+    if (caps.usableApi() >= profile::kUseApi13) {
+        VkPhysicalDeviceVulkan13Features q13m{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+        VkPhysicalDeviceFeatures2 q13f{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+        q13f.pNext = &q13m;
+        vkGetPhysicalDeviceFeatures2(phys_, &q13f);
+        maintenance4On = q13m.maintenance4 == VK_TRUE;
+    }
+    if (maintenance4On) en13.maintenance4 = VK_TRUE;
+    else ctxlog("maintenance4 is not offered by this device; pipelines used after their layout is destroyed are not allowed");
     // Scene debug view Wireframe (RenderCore::ViewMode::Wireframe): line-fill pipelines need fillModeNonSolid. Enabled where the
     // device has it; RenderCore hides the option elsewhere.
     VkPhysicalDeviceFeatures debugViewAvail{};
@@ -930,7 +942,7 @@ bool VulkanContext::init(bool wantPresent) {
         auto chain = [&](auto& s) { *tail = &s; tail = &s.pNext; };
         chain(en11);
         chain(en12);
-        if (drCore || s2Core) chain(en13);
+        if (drCore || s2Core || maintenance4On) chain(en13);
         if (featureEnabled("dynamicRendering") && !drCore) chain(enDr);
         if (featureEnabled("synchronization2") && !s2Core) chain(enS2);
         if (featureEnabled("presentModeFifoLatestReady")) chain(enLatest);
