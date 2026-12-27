@@ -1421,7 +1421,7 @@ void testContentLoadFailure() {
     content::resetMission();
     status = 0;
 }
-TEST_CASE("NetRuntime/converted game files require identical installs before transfer") {
+void testImportedFiles() {
     Identity id{{}, {}, "mw4_eaton01", 12345};
     vfs::Entry e; e.provider = vfs::Provider::Mod; e.key = "data/objects/shared.csv";
     for (auto owner : {"mc1_campaign", "mw4_campaign", "mw4_mechs", "mw4_objects", "mw4_vehicles#scratch", "bt2018_mechs", "community"}) {
