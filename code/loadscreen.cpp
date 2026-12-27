@@ -296,8 +296,8 @@ void LoadScreen::changeRes( FitIniFile& outFile )
 
 	if ( !progressBackground )
 	{
-		char progressPath[256];
-		char progressBackgroundPath[256];
+		char progressPath[256] = {};
+		char progressBackgroundPath[256] = {};
 
 
 
@@ -306,8 +306,9 @@ void LoadScreen::changeRes( FitIniFile& outFile )
 
 		outFile.readIdLong( "XLocation", xProgressLoc );
 		outFile.readIdLong( "YLocation", yProgressLoc );
-		outFile.readIdString( "FileName", progressPath, 255 );
-		outFile.readIdString( "BackgroundFileName", progressBackgroundPath, 255);
+		if ( NO_ERR != outFile.readIdString( "FileName", progressPath, 255 ) ||
+			NO_ERR != outFile.readIdString( "BackgroundFileName", progressBackgroundPath, 255) )
+			return;
 
 
 		File tgaFile;
@@ -369,7 +370,19 @@ void LoadScreen::changeRes( FitIniFile& outFile )
 
 		s_waitingForPlayersBuf = std::make_unique<char[]>(size);
 		waitingForPlayersMemory = reinterpret_cast<TGAFileHeader*>(s_waitingForPlayersBuf.get());
-		tgaFile.read( reinterpret_cast<unsigned char*>(waitingForPlayersMemory), tgaFile.fileSize() );
+		const long bytesRead = tgaFile.read( reinterpret_cast<unsigned char*>(waitingForPlayersMemory), tgaFile.fileSize() );
+		tgaFile.close();
+
+		// A truncated or corrupt header must not drive flipTopToBottom past the buffer.
+		const auto& header = *waitingForPlayersMemory;
+		const long pixelBytes = header.pixel_depth / 8;
+		if ( bytesRead != size || header.width <= 0 || header.height <= 0 || size < static_cast<long>(sizeof(TGAFileHeader)) || ( header.pixel_depth != 24 && header.pixel_depth != 32 ) ||
+			static_cast<long long>(header.width) * header.height * pixelBytes > size - static_cast<long>(sizeof(TGAFileHeader)) )
+		{
+			s_waitingForPlayersBuf.reset();
+			waitingForPlayersMemory = nullptr;
+			return;
+		}
 
 		flipTopToBottom( reinterpret_cast<BYTE*>((waitingForPlayersMemory + 1)), waitingForPlayersMemory->pixel_depth,
 			waitingForPlayersMemory->width, waitingForPlayersMemory->height );
