@@ -974,12 +974,10 @@ void SimpleCamera::setVehicle(mc2::czstring fileName,long base, long highlight, 
 
 	std::string NoPathFileName = stemOfPath(fileName);
 
-	char testName[256];
-	strcpy( testName, fileName );
-	strcat( testName, "enc" );
+	std::string testName = std::string( fileName ) + "enc";
 
 	FullPathFileName path;
-	path.init( tglPath, testName, ".ini" );
+	path.init( tglPath, testName.c_str(), ".ini" );
 
 	//MUST ALWAYS CALL GET, EVEN IF WE HAVE AN APPEARANCE TYPE OR REFERENCE COUNT DOES NOT INCREASE!
 	GVAppearanceType* appearanceType = nullptr;
@@ -988,7 +986,7 @@ void SimpleCamera::setVehicle(mc2::czstring fileName,long base, long highlight, 
 	bool encyclopediaModel = false;
 	appearanceType = choosePreviewType(encExists, encyclopediaModel,
 		[&](bool enc) { return static_cast<GVAppearanceType*>(appearanceTypeList->getAppearance(
-			GV_TYPE << 24, enc ? testName : NoPathFileName.data())); },
+			GV_TYPE << 24, enc ? testName.data() :NoPathFileName.data())); },
 		[&](GVAppearanceType* type) { appearanceTypeList->removeAppearance(type); });
 	if (encExists && !encyclopediaModel)
 		MC2_LOG(Assets, Warn, "Preview enc model failed: {}; trying plain INI", NoPathFileName);
@@ -1048,16 +1046,14 @@ void SimpleCamera::setComponent(mc2::czstring fileName )
 		return;
 	}
 
-	char testName[256];
-	strcpy( testName, fileName );
-	strcat( testName, "enc" );
+	std::string testName = std::string( fileName ) + "enc";
 
 	FullPathFileName path;
-	path.init( tglPath, testName, ".ini" );
+	path.init( tglPath, testName.c_str(), ".ini" );
 	BldgAppearanceType* appearanceType = nullptr;
 	if ( fileExists( path ) )
 	{
-		appearanceType = static_cast<BldgAppearanceType*>(appearanceTypeList->getAppearance( BLDG_TYPE << 24, static_cast<char*>(testName) ));
+		appearanceType = static_cast<BldgAppearanceType*>(appearanceTypeList->getAppearance( BLDG_TYPE << 24, testName.data() ));
 	}
 	else
 		appearanceType = static_cast<BldgAppearanceType*>(appearanceTypeList->getAppearance( BLDG_TYPE << 24, const_cast<char*>(fileName) ));
