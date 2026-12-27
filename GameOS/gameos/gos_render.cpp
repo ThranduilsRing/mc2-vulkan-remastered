@@ -200,9 +200,12 @@ std::string_view loading_phase() { return s_loadPumps.phase; }
 
 // The scope/file-open checkpoint: events only. A scope can end inside the GPU submit lock (waitIdle's gpuwait scope), where a redraw
 // would deadlock on it, so only the explicit pump_loading_events() call sites between steps may redraw.
+void (*loadProgressHook)() = nullptr;
+
 static void loading_scope_checkpoint()
 {
     s_lastLoadPumpMs.store(SDL_GetTicks(), std::memory_order_relaxed);
+    if (loadProgressHook) loadProgressHook();
     pump_window_events();
 }
 
@@ -234,6 +237,7 @@ void end_loading_events()
 void pump_loading_events()
 {
     s_lastLoadPumpMs.store(SDL_GetTicks(), std::memory_order_relaxed);
+    if (loadProgressHook && !s_loadPumps.phase.empty()) loadProgressHook();
     pump_window_events();
     // Every load checkpoint (each load scope's end and the explicit pumps between steps) also keeps the loading screen presenting; the redraw
     // caps its own rate, so a dense run of checkpoints costs nothing.

@@ -756,6 +756,7 @@ extern "C" void mission_phase_begin()
     mc2::vfs::resetPakIo();
     if (!graphics::loading_phase().empty())   // a load that returned early (a multiplayer drop) never reached mission_phase_report
         graphics::end_loading_events();
+    graphics::loadProgressHook = &mc2::net::missionLoadCheckpoint;
     graphics::begin_loading_events();
     mc2::loadpump::meter.mission.begin(SDL_GetTicks(), "mission_load_start", SmokeMode::state().headless);
     mission_load_pump();

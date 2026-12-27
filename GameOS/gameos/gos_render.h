@@ -130,6 +130,8 @@ struct HangLoadScope {
     HangLoadScope& operator=(const HangLoadScope&) = delete;
 };
 void begin_loading_events();
+// Called by every load step checkpoint (scope end, file open, explicit pump) of a running load: a multiplayer match uses it as progress.
+extern void (*loadProgressHook)();
 void loading_events_phase(std::string_view phase);
 void end_loading_events();
 void loading_work(const std::function<void()>& work);
