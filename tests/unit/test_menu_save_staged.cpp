@@ -54,6 +54,18 @@ struct Fixture {
 };
 }
 
+TEST_CASE("MC1 checks the actual save even when the list omits it") {
+    Fixture fx;
+    using enum mc2::SaveDecision;
+    const auto second = (fx.dir / "second.fit").string();
+    CHECK(mc2::companySaveDecision(fx.target, {}) == ask);
+    CHECK(mc2::companySaveDecision(fx.target, fx.target) == replace);
+    CHECK(mc2::companySaveDecision(second, fx.target) == create);
+    std::ofstream(second) << "ANOTHER";
+    CHECK(mc2::companySaveDecision(second, fx.target) == ask);
+    CHECK(mc2::companySaveDecision(fx.dir.string(), {}) == failed);
+}
+
 TEST_CASE("menu save: success replaces the target") {
     Fixture fx;
     CHECK(fx.run(false));

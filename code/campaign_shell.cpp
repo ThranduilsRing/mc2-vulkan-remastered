@@ -1118,8 +1118,8 @@ private:
 			if ( r.mech ) r.mech->setForceGroup( next++ );
 	}
 
-	// Keep MC1's own menu on screen. Restrict in-place loads to the mounted campaign layers.
-	void companyMenu( std::string_view action, std::string name )
+	// Keep the campaign's own menu on screen. Restrict in-place loads to the mounted campaign layers.
+	void companyMenu( std::string_view action, std::string name, bool overwrite )
 	{
 		auto* ld = LogisticsData::instance;
 		if ( action == "new" || action == "quit" )
@@ -1145,7 +1145,7 @@ private:
 			mc2::platform::CreateSaveDirectory( savePath );
 			if ( !mc2::saveLogisticsFile( savePathOf( name ), file,
 				[ld]( FitIniFile& f ) { return ld->save( f ); },
-				[]( std::string_view from, std::string_view to ) { return mc2::platform::ReplaceNativeFile( std::filesystem::path( from ), std::filesystem::path( to ) ); },
+				[overwrite]( const auto& from, const auto& to ) { return mc2::platform::ReplaceNativeFile( std::filesystem::u8path( from ), std::filesystem::u8path( to ), overwrite ); },
 				[]( std::string_view s ) { mc2::platform::RemovePath( std::string( s ).c_str() ); } ) )
 				note_ = "Save failed. Earlier save unchanged.";
 			else go( name_ );
@@ -1256,14 +1256,28 @@ private:
 			if ( ( arg == "load" || arg == "save" ) && name.empty() ) { note_ = arg == "load" ? "Pick a saved game." : "Type a name."; return; }
 			if ( arg == "save" && mc2::saveFileName( name ).empty() ) { note_ = "Type a file name without folders."; return; }
 			if ( arg == "save" ) name = mc2::saveStem( name );
-			if ( arg == "save" && ( vars_["ask"] != "over" || ( ld->campaignInfo().linear().packageLab && vars_["confirmedName"] != name ) ) && !savedAs( name ).empty() )
+			bool overwrite = false;
+			// The main menu asks again. Save directly from either campaign that has its own prompt.
+			const bool ownSave = arg == "save" && ( mc1 || ld->campaignInfo().linear().packageLab );
+			if ( ownSave )
 			{
-				vars_["confirmedName"] = name;
-				vars_["ask"] = "over";
-				return;
+				if ( const auto stored = savedAs( name ); !stored.empty() ) name = stored;
+				const auto path = savePathOf( name );
+				if ( vars_["ask"] != "over" ) overwritePath_.clear();
+				const auto decision = mc2::companySaveDecision( path, overwritePath_ );
+				if ( decision == mc2::SaveDecision::failed ) { note_ = mc2::kSaveFailedText; return; }
+				if ( decision == mc2::SaveDecision::ask )
+				{
+					overwritePath_ = path;
+					vars_["savename"] = name;
+					vars_["ask"] = "over";
+					return;
+				}
+				overwrite = decision == mc2::SaveDecision::replace;
+				overwritePath_.clear();
 			}
 			vars_["ask"].clear();
-			if ( mc1 ) return companyMenu( arg, std::move( name ) );
+			if ( mc1 || ownSave ) return companyMenu( arg, std::move( name ), overwrite );
 			g_menu = { std::string( arg ), std::move( name ) };
 			status = MAINMENU;
 		}
@@ -1794,6 +1808,7 @@ private:
 	Page page_, home_;                      // home_: the page this screen opens with
 	bool overlay_ = false;
 	std::string confirm_;
+	std::string overwritePath_;
 	Fit fit_;
 	float mouseX_ = 0, mouseY_ = 0;
 	Row selected_, dropRow_;
