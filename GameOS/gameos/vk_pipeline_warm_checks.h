@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace mc2vk::warm {
@@ -16,6 +17,25 @@ constexpr unsigned workerBudget(unsigned available) {
     if (available <= 2) return 0;
     return available > 14 ? 12 : available - 2;
 }
+
+// All transitions run under the pool lock. The render owner and teardown
+// compete for the same handle, so taking it must also empty the slot.
+template<class Handle> struct ReplaySlot {
+    enum class State { Pending, Running, Finished };
+    State state = State::Pending;
+    Handle handle{};
+
+    bool pending() const { return state == State::Pending; }
+    bool running() const { return state == State::Running; }
+    bool claimPending() {
+        if (!pending()) return false;
+        state = State::Finished;
+        return true;
+    }
+    void begin() { state = State::Running; }
+    void finish(Handle value) { handle = value; state = State::Finished; }
+    Handle take() { return std::exchange(handle, Handle{}); }
+};
 
 constexpr uint32_t kStageVertexBit = 0x1u, kStageFragmentBit = 0x10u, kStageComputeBit = 0x20u;   // VkShaderStageFlagBits
 

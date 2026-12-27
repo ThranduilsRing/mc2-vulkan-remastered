@@ -175,7 +175,8 @@ struct Entry {
         a.pod(rs); a.pod(ms); a.vec(sampleMask); a.pod(ds); a.pod(blend); a.vec(attachments); a.pod(dyn); a.vec(dynamics); a.pod(rendering); a.vec(formats);
         if (has & H_PASS) { pass.ser(a); a.pod(subpass); }
     }
-    void finish() { std::vector<uint8_t> b; Ar a{true, &b}; ser(a); key = fnv(b.data(), b.size()); }
+    std::vector<uint8_t> bytes() { std::vector<uint8_t> b; Ar a{true, &b}; ser(a); return b; }
+    void finish() { const auto b = bytes(); key = fnv(b.data(), b.size()); }
 };
 void EntryDeleter::operator()(Entry* e) const { delete e; }
 uint64_t keyOf(const Entry& e) { return e.key; }
@@ -245,7 +246,10 @@ ShaderFn recording(const ShaderFn& inner) {
     return [&inner](VkShaderModule m, uint64_t& h, const uint32_t*& code, size_t& words) {
         if (!inner(m, h, code, words)) return false;
         auto& s = store(); std::lock_guard l(s.m);
-        if (!s.byHash.count(h)) s.byHash[h] = std::make_shared<const std::vector<uint32_t>>(code, code + words);
+        // File-supplied hashes alone cannot authorize binding a worker's shader.
+        if (const auto it = s.byHash.find(h); it != s.byHash.end())
+            return it->second->size() == words && std::equal(it->second->begin(), it->second->end(), code);
+        s.byHash[h] = std::make_shared<const std::vector<uint32_t>>(code, code + words);
         return true;
     };
 }
@@ -312,7 +316,14 @@ EntryPtr captureCompute(const VkComputePipelineCreateInfo& in, const ShaderFn& s
 
 namespace {
 // ---- session + manifest + workers ----
-struct Job { std::unique_ptr<Entry> e; int state = 0; bool stale = false; int island = -1; std::string variant{}; bool recorded = false; };   // island >= 0: described by the pipeline registry (not from a manifest)   // 0 pending, 1 in flight, 2 done or claimed by the main thread
+struct Job {
+    std::unique_ptr<Entry> e;
+    ReplaySlot<VkPipeline> slot;
+    bool stale = false;
+    int island = -1;
+    std::string variant{};
+    bool recorded = false;
+};
 struct Pool {
     std::mutex m; std::condition_variable cv;
     VkDevice dev = VK_NULL_HANDLE; VkPipelineCache cache = VK_NULL_HANDLE;
@@ -454,7 +465,7 @@ const char* validate(const Entry& e) {
     return nullptr;
 }
 
-bool replay(Pool& p, const Entry& e) {
+VkPipeline replay(Pool& p, const Entry& e) {
     std::vector<VkShaderModule> modules; std::vector<VkDescriptorSetLayout> sets; VkPipelineLayout pl = VK_NULL_HANDLE; VkPipeline pipe = VK_NULL_HANDLE; VkRenderPass rp = VK_NULL_HANDLE; bool ok = true;
     std::vector<std::shared_ptr<const std::vector<uint32_t>>> codes;
     {   auto& s = store(); std::lock_guard l(s.m);
@@ -522,12 +533,12 @@ bool replay(Pool& p, const Entry& e) {
         if (e.has & H_DYN) g.pDynamicState = &dyn;
         if (ok) ok = vkCreateGraphicsPipelines(p.dev, p.cache, 1, &g, nullptr, &pipe) == VK_SUCCESS;
     }
-    if (pipe) vkDestroyPipeline(p.dev, pipe, nullptr);
+    if (!ok && pipe) vkDestroyPipeline(p.dev, pipe, nullptr);
     if (rp) origDestroyPass(p.dev, rp, nullptr);
     if (pl) origDestroyLayout(p.dev, pl, nullptr);
     for (auto l : sets) origDestroySet(p.dev, l, nullptr);
     for (auto m : modules) vkDestroyShaderModule(p.dev, m, nullptr);
-    return ok;
+    return ok ? pipe : VK_NULL_HANDLE;
 }
 void workerMain() {
     Pool& p = pool();
@@ -537,19 +548,20 @@ void workerMain() {
         size_t jobCount = 0;
         {   std::unique_lock l(p.m);
             p.cv.wait(l, [&] {
-                while (p.next < p.jobs.size() && p.jobs[p.next].state != 0) ++p.next;
+                while (p.next < p.jobs.size() && !p.jobs[p.next].slot.pending()) ++p.next;
                 return p.stopping || p.next < p.jobs.size() || !p.awaitingScene;
             });
             if (p.stopping || p.next >= p.jobs.size()) return;
-            job = &p.jobs[p.next++]; job->state = 1;
+            job = &p.jobs[p.next++]; job->slot.begin();
             jobCount = p.jobs.size();
         }
         const auto t0 = std::chrono::steady_clock::now();
         if (!p.firstJobLogged.exchange(true) && (mc2::gate::get<"MC2_DIAG_VERBOSE">() || mc2_diag::tagRequested("VK_BG_PIPE")))
             std::fprintf(stderr, "[VK_BG_PIPE v1] first_worker_job_ms_after_device_init=%.1f jobs=%zu\n", std::chrono::duration<double, std::milli>(t0 - p.startedAt).count(), jobCount);
-        const bool ok = replay(p, *job->e);
+        const VkPipeline pipe = replay(p, *job->e);
+        const bool ok = pipe != VK_NULL_HANDLE;
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-        {   std::lock_guard l(p.m); job->state = 2; ++(ok ? p.st.compiled : p.st.failed); p.st.workerMs += ms;
+        {   std::lock_guard l(p.m); job->slot.finish(pipe); ++(ok ? p.st.compiled : p.st.failed); p.st.workerMs += ms;
             if (job->island >= 0) ++(ok ? p.islands[job->island].completed : p.islands[job->island].failed); }
         p.cv.notify_all();
     }
@@ -594,22 +606,28 @@ void installHooks() {
 static std::atomic<void (*)()> g_waitPump{nullptr};
 void setWaitPump(void (*pump)()) { g_waitPump.store(pump, std::memory_order_release); }
 
-void claim(uint64_t key) {
+VkPipeline claim(VkDevice dev, Entry& entry, bool canTake) {
     Pool& p = pool(); std::unique_lock l(p.m);
-    const auto it = p.byKey.find(key); if (it == p.byKey.end()) return;
+    const auto it = p.byKey.find(entry.key);
+    if (p.stopping || dev != p.dev || it == p.byKey.end()) return VK_NULL_HANDLE;
     Job& j = p.jobs[std::get<1>(*it)];   // deque references survive publication of scene recipes during an unlocked pump
-    if (j.state == 0) { j.state = 2; ++p.st.claimedByMain; if (j.island >= 0) ++p.islands[j.island].claimedByMain; return; }
-    if (j.state == 1) {
+    if (j.slot.claimPending()) { ++p.st.claimedByMain; if (j.island >= 0) ++p.islands[j.island].claimedByMain; return VK_NULL_HANDLE; }
+    if (j.slot.running()) {
         const auto t0 = std::chrono::steady_clock::now();
         const auto pump = g_waitPump.load(std::memory_order_acquire);
-        if (!pump) p.cv.wait(l, [&] { return j.state != 1; });
-        else while (j.state == 1) {
-            if (p.cv.wait_for(l, std::chrono::milliseconds(25), [&] { return j.state != 1; })) break;
+        if (!pump) p.cv.wait(l, [&] { return !j.slot.running(); });
+        else while (j.slot.running()) {
+            if (p.cv.wait_for(l, std::chrono::milliseconds(25), [&] { return !j.slot.running(); })) break;
             l.unlock(); pump(); l.lock();   // the pump may redraw the loading screen, which can create pipelines and claim again
         }
         ++p.st.waitedOnWorker; p.st.waitMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         if (j.island >= 0) ++p.islands[j.island].waited;
     }
+    // Compare complete normalized descriptions including layouts, pass and
+    // specialization data. The hash is only an index. recording() checked SPIR-V.
+    if (!canTake || p.stopping || !j.slot.handle || entry.flags || j.e->bytes() != entry.bytes()) return VK_NULL_HANDLE;
+    ++p.st.adopted;
+    return j.slot.take();
 }
 // The parts of an entry's key, for finding which part differs between a registry recipe and the runtime pipeline that should equal it.
 static std::string keyParts(const Entry& src) {
@@ -696,7 +714,7 @@ static void addRegistryRecipes(Pool& p, std::vector<RegistryRecipe>& registry) {
             }
             continue;
         }
-        p.byKey[r.entry->key] = p.jobs.size(); ++is.accepted; p.jobs.push_back(Job{std::unique_ptr<Entry>(r.entry.release()), 0, false, idx, std::move(r.variant)});
+        p.byKey[r.entry->key] = p.jobs.size(); ++is.accepted; p.jobs.push_back(Job{std::unique_ptr<Entry>(r.entry.release()), {}, false, idx, std::move(r.variant)});
     }
 }
 
@@ -714,7 +732,12 @@ void publishSceneRecipes(std::vector<RegistryRecipe> registry) {
 void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path& manifest, const std::filesystem::path& seed, uint64_t buildId, bool enabled, const std::unordered_set<uint64_t>& currentShaders, std::vector<RegistryRecipe> registry, bool awaitScene) {
     Pool& p = pool();
     p.startedAt = std::chrono::steady_clock::now();
-    { std::lock_guard l(p.m); p.dev = device_; p.cache = cache; p.path = manifest; p.buildId = buildId; p.running = true; p.stopping = false; }
+    { std::lock_guard l(p.m);
+      // Device recreation follows stop/save. No finished slot or first-bind
+      // order from the old device may suppress work on its replacement.
+      p.jobs.clear(); p.byKey.clear(); p.islands.clear(); p.next = 0; p.st = {};
+      p.session.clear(); p.bindSeq = 0; p.changed = false; p.firstJobLogged = false;
+      p.dev = device_; p.cache = cache; p.path = manifest; p.buildId = buildId; p.running = true; p.stopping = false; }
     if (!origCreateSet || !device().set) return;
     // A recipe recorded by this same device and configuration is trusted; anything else must pass validate().
     std::vector<std::unique_ptr<Entry>> loaded; uint32_t fromUser = 0, fromSeed = 0, dropped = 0, fromOlderBuild = 0; std::map<std::string, uint32_t> reasons; std::unordered_set<uint64_t> staleKeys;
@@ -742,7 +765,7 @@ void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path&
         p.awaitingScene = enabled && awaitScene;
         // Device-time recipes have priority over recorded manifest entries.
         addRegistryRecipes(p, registry);
-        for (auto& e : loaded) { if (p.byKey.count(e->key)) continue; p.byKey[e->key] = p.jobs.size(); const bool st = staleKeys.count(e->key) != 0; p.jobs.push_back(Job{std::move(e), 0, st, -1, {}, true}); } }
+        for (auto& e : loaded) { if (p.byKey.count(e->key)) continue; p.byKey[e->key] = p.jobs.size(); const bool st = staleKeys.count(e->key) != 0; p.jobs.push_back(Job{std::move(e), {}, st, -1, {}, true}); } }
     // Workers leave two cores to the game; with two or fewer cores the warm-up stays off so loading is never slower.
     const unsigned workers = enabled && (!p.jobs.empty() || p.awaitingScene) ? n : 0u;
     if (mc2::gate::get<"MC2_DIAG_VERBOSE">() || mc2_diag::tagRequested("VK_BG_PIPE"))
@@ -761,6 +784,12 @@ void stop() {
     p.cv.notify_all();
     for (auto& t : p.threads) if (t.joinable()) t.join();
     p.threads.clear();
+    // A seed may include missions the player never visits. Only unclaimed
+    // results still belong to this device's pool after the workers join.
+    std::vector<VkPipeline> unused;
+    { std::lock_guard l(p.m);
+      for (auto& job : p.jobs) if (auto h = job.slot.take()) unused.push_back(h); }
+    for (auto h : unused) vkDestroyPipeline(p.dev, h, nullptr);
 }
 void save() {
     Pool& p = pool(); std::lock_guard l(p.m);

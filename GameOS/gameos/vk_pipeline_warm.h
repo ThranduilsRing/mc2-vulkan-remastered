@@ -2,7 +2,7 @@
 // Background pipeline warm-up. WHAT: a worker pool that replays the pipelines a previous run created (the "recipe manifest": full
 // create state, layouts and SPIR-V) into the VkPipelineCache while the game sits in the intro and menu, in the order the game first
 // bound them. WHY: a driver-cold first mission load spends tens of seconds compiling ~110 pipelines on the main thread; replayed
-// early on other threads, the mission-load creations are cache hits.
+// early on other threads, single creations can take the actual handle and other calls benefit from the driver cache.
 #include <volk.h>
 #include <cstdint>
 #include <filesystem>
@@ -27,8 +27,9 @@ void installHooks();
 EntryPtr captureGraphics(const VkGraphicsPipelineCreateInfo& info, const ShaderFn& shaders);
 EntryPtr captureCompute(const VkComputePipelineCreateInfo& info, const ShaderFn& shaders);
 uint64_t keyOf(const Entry&);
-// Called before the main thread compiles `key`: blocks only while a worker is compiling that very pipeline; a pending one is claimed so no worker repeats it.
-void claim(uint64_t key);
+// Take a matching worker result once. Null means the caller still owns creation.
+// Batches and custom allocators participate in scheduling but cannot take a handle.
+VkPipeline claim(VkDevice device, Entry& entry, bool canTake);
 // Called every ~25 ms while claim() waits on a worker, with no lock held, so a loading screen keeps presenting through the wait.
 void setWaitPump(void (*pump)());
 // The pipeline now exists (creation order records criticality for the manifest).
@@ -62,7 +63,7 @@ void publishSceneRecipes(std::vector<RegistryRecipe> registry);
 void save();   // merge this run's pipelines into the user manifest when the set changed
 void stop();   // joins the workers; call before the pipeline cache and device go away
 // Counters for the diagnostic row.
-struct Stats { uint32_t manifest = 0, compiled = 0, claimedByMain = 0, waitedOnWorker = 0, failed = 0, dropped = 0, workers = 0; double workerMs = 0, waitMs = 0; };
+struct Stats { uint32_t manifest = 0, compiled = 0, claimedByMain = 0, waitedOnWorker = 0, failed = 0, dropped = 0, workers = 0, adopted = 0; double workerMs = 0, waitMs = 0; };
 Stats stats();
 // Test hooks: serialise one entry to bytes and read it back (round-trip check); returns the key.
 std::vector<uint8_t> serializeForTest(const Entry&);

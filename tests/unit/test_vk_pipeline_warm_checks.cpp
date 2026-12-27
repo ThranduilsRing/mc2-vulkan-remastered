@@ -13,6 +13,27 @@ TEST_CASE("pipeline pool respects affinity, reserves load cores and bounds drive
     CHECK(workerBudget(10) == 8);
     CHECK(workerBudget(64) == 12);
 }
+TEST_CASE("main claim cancels pending work but never steals a running compile") {
+    ReplaySlot<int> queued, worker;
+    CHECK(queued.claimPending());
+    CHECK_FALSE(queued.pending());
+    CHECK_FALSE(queued.claimPending());
+    CHECK(queued.take() == 0);
+    worker.begin();
+    CHECK_FALSE(worker.claimPending());
+    CHECK(worker.running());
+    worker.finish(42);
+    CHECK_FALSE(worker.running());
+    CHECK_FALSE(worker.pending());
+    CHECK(worker.take() == 42);
+    CHECK(worker.take() == 0);
+    ReplaySlot<int> failed;
+    failed.begin();
+    failed.finish(0);
+    CHECK_FALSE(failed.running());
+    CHECK(failed.take() == 0);
+}
+
 static std::vector<uint32_t> header() { return {0x07230203u, 0x00010500u, 0, 100, 0}; }
 static uint32_t ins(uint32_t op, uint32_t words) { return (words << 16) | op; }
 
