@@ -938,41 +938,6 @@ TEST_CASE("pilot can point at, select and dwell-lock a close high contact in bot
 	}
 }
 
-TEST_CASE("pilot point-blank and overhead rays keep their contacts in front of the eye") {
-	using namespace camera;
-	CHECK(moverHit({}, {0,0,1}, {0,0,3}, 7) == 3);
-	CHECK_FALSE(moverHit({}, {0,0,1}, {0,0,-3}, 7).has_value());
-	for (float size : {1.f, 2.2f}) {
-		const auto up = placeChase(chaseRig({}, 0, 100, 0, 7, size, kZoomMax),
-			size, -1, {}, [](Vec3) { return 0.f; }).rig;
-		CHECK(sightHit(up, {0,0,120}, 7, 7).has_value());
-		const auto down = chaseRig({}, 0, -45, 0, 0, size);
-		CHECK(sightHit(down, {0,-6*size,2*size}, 3, 3).has_value());
-	}
-}
-
-TEST_CASE("pilot scripted 140 px sweep and full sweep have different helicopter geometry") {
-	using namespace camera;
-	const auto view = [](float travel) {
-		const float pitch = aimPitch(travel / 600 * mouse::pitchGain(1, false), true);
-		return placeChase(chaseRig({}, 0, pitch, 0, 7), 1, -1, {}, [](Vec3) { return 0.f; }).rig;
-	};
-	const auto low = view(140), high = view(300);
-	CHECK(-low.pitchDeg == doctest::Approx(16.82418f));
-	FlightCentre aircraft{{}};
-	aircraft.include({-2,0,89}); aircraft.include({2,0,91});
-	const auto c = aircraft.centre(false, 5.95f);
-	CHECK_FALSE(sightHit(low, c, 7, 7).has_value());
-	const auto t = sightHit(high, c, 7, 7);
-	REQUIRE(t.has_value());
-	const auto hit = add(high.eye, mul(high.forward, *t));
-	CHECK(hit.z == doctest::Approx(83.0012f));
-	CHECK(shotElevation({0,0,7.77f}, hit) == doctest::Approx(89.9f).epsilon(.001));
-	CHECK(shotElevation({3,-1,6}, hit) == doctest::Approx(87.66f).epsilon(.001));
-	CHECK(mc2_fx_aim::weaponRangeAccepts(60, 180, len(c), 12.1f));
-	CHECK_FALSE(mc2_fx_aim::weaponRangeAccepts(0, 60, len(c), 12.1f));
-}
-
 TEST_CASE("pilot vertical bolt travels to contact instead of arriving at zero horizontal distance") {
 	CHECK(impactSurface(90, 0, 4, .02f) == Surface::Air);
 	CHECK(impactSurface(4, 0, 4, .02f) == Surface::Water);

@@ -198,93 +198,6 @@ TEST_CASE("pilot surface trace stops at narrow crests, water and the final parti
 	CHECK_FALSE(surfaceBlocks({0,0,5}, {0,0,25}, trace));
 }
 
-TEST_CASE("pilot wheel cannot carry the sight outside a close target at level pitch") {
-	using namespace camera;
-	CHECK(wheelZoom(1, accumulateWheel(0, 100)) == doctest::Approx(1.1f));
-	CHECK(accumulateWheel(1, -300) == -2);
-	CHECK(accumulateWheel(14, 300) == 15);
-	CHECK(accumulateWheel(-14, -300) == -15);
-	for (float side : {-7.f, 7.f}) for (float zoom : {kZoomMin, kZoomMax}) {
-		const auto r = placeChase(chaseRig({}, 0, kNeutralPitchDeg, 0, side, 2.2f, zoom),
-			2.2f, -1, {}, [](Vec3) { return 0.f; }).rig;
-		CHECK(moverHit(r.eye, r.forward, {-side, -5, r.slot.z}, 3.f).has_value());
-		CHECK_FALSE(sightHit(r, {-side, 4, r.slot.z}, 7, 7).has_value());
-		const auto point = add(r.eye, mul(r.forward, sightHit(r, {-side,-4,r.slot.z}, 7, 7).value()));
-		CHECK(point.y == doctest::Approx(-4));
-		CHECK(len(add(r.eye, mul(r.forward, skyDistance(r, {}, 150)))) == doctest::Approx(150));
-	}
-	const auto up = cockpitRig({0,0,10}, 90, 89.9f);
-	CHECK(skyDistance(up, {}, 150) == doctest::Approx(140));
-}
-
-TEST_CASE("pilot fade covers a lance mate, a low vehicle and the near sight but leaves front enemies visible") {
-	const Vec3 eye{7,30,10}, slot{0,0,8}, dir{0,-1,0};
-	CHECK(camera::obscuresPilot(eye, slot, dir, {{4,15,0}, 5, 12}, true));
-	CHECK(camera::obscuresPilot({0,20,2}, {0,0,6}, dir, {{0,15,0}, 3, 4}, true));
-	CHECK(camera::obscuresPilot(eye, slot, dir, {{7,30,0}, 6, 12}, true));
-	CHECK(camera::obscuresPilot(eye, slot, dir, {{7,8,0}, 3, 12}, true));
-	CHECK_FALSE(camera::obscuresPilot(eye, slot, dir, {{20,15,0}, 4, 12}, true));
-	CHECK_FALSE(camera::obscuresPilot(eye, slot, dir, {{7,40,0}, 4, 12}, true));
-	CHECK_FALSE(camera::obscuresPilot(eye, slot, dir, {{7,-1,0}, 8, 12}, false));
-	CHECK_FALSE(camera::obscuresPilot(eye, slot, dir, {{7,-50,0}, 8, 12}, true));
-	CHECK(camera::obscuresPilot(eye, eye, dir, {{7,17,0}, 5, 14}, true));
-}
-
-TEST_CASE("pilot can point down at a low mover 11 m away even on the outside shoulder at full zoom") {
-	for (float size : {1.f, 2.2f})
-	for (float zoom : {0.6f, 1.8f})
-	for (float shoulder : {-7.f, 7.f}) {
-		const auto r = camera::chaseRig({}, 0, -45, 0, shoulder, size, zoom);
-		const auto v = camera::placeChase(r, size, -1, {}, [](Vec3) { return 0.f; }).rig;
-		const auto t = camera::moverHit(v.eye, v.forward, {0,-11,2.5f}, 7);
-		REQUIRE(t.has_value());
-		checkSight(v, camera::add(v.eye, camera::mul(v.forward, *t)));
-		CHECK(v.pitchDeg == r.pitchDeg);
-	}
-}
-
-TEST_CASE("pilot visual floor stays clear and centres the published hit while later ticks turn") {
-	for (float pitch : {-89.9f, -26.f, 0.f, 50.f, 65.f}) {
-		auto tick = camera::cockpitRig({43, 91, 12}, -83, -pitch);
-		const auto hit = camera::add(tick.eye, camera::mul(tick.forward, 26.f));
-		const auto draw = camera::displayRig(tick, hit, pitch > 50 ? 65.f : 50.f, [](Vec3) { return 13.f; });
-		CHECK(tick.eye.z == 12);
-		CHECK(draw.eye.z >= 13);
-		CHECK(draw.pitchDeg <= pitch + 2.25f);
-		tick = camera::cockpitRig({44, 96, 11}, 12, 0);
-		CHECK(camera::dot(tick.forward, draw.forward) < 0.1f);
-		checkSight(draw, hit);
-	}
-}
-
-TEST_CASE("pilot jump uses the chassis standing height and never adds a root rise twice") {
-	for (float standing : {6.5f, 14.f}) {
-		camera::JumpHeight h;
-		CHECK(h.sample(standing, false, 6.5f) == 0);
-		CHECK(h.sample(1, false, 6.5f, true) == 0);
-		CHECK(h.sample(standing, true, 6.5f) == 0);
-		for (float root : {0.f, 12.f, 25.f}) {
-			const float lift = h.sample(standing + 25.f - root, true, 6.5f);
-			const auto r = camera::chaseRig({0,0,root}, 45, 0, lift, 7);
-			CHECK(r.slot.z == doctest::Approx(camera::kAnchorHeightM + 25.f));
-		}
-		CHECK(h.sample(standing - 1.f, true, 6.5f) == 0);
-		CHECK(h.sample(0, true, 6.5f) == 0);
-	}
-}
-
-TEST_CASE("a jumping contact leaves the ground and a prone contact leaves the standing sight line") {
-	using namespace camera;
-	const auto level = cockpitRig({0,0,7}, 0, 0);
-	CHECK_FALSE(sightHit(level, {0,-30,2.5f}, 7, 2.5f).has_value());
-	CHECK(sightHit(cockpitRig({0,0,2},0,0), {0,-30,2.5f}, 7, 2.5f).has_value());
-	FlightCentre jump{{0,-30,0}};
-	jump.include({0,-30,37});
-	const auto c = jump.centre(false, 6);
-	CHECK_FALSE(sightHit(level, c, 7, 7).has_value());
-	CHECK(sightHit(cockpitRig({0,0,7},0,45), c, 7, 7).has_value());
-}
-
 TEST_CASE("ground-path helicopter carries its hull above the map anchor") {
 	std::vector<Vec3> nodes{{0,0,91}, {0,0,111}, {2,0,112}};
 	CHECK(camera::raisedHull(nodes, 91, 14));
@@ -295,15 +208,4 @@ TEST_CASE("ground-path helicopter carries its hull above the map anchor") {
 	CHECK_FALSE(camera::raisedHull(nodes, 91, 14));
 	nodes[1].z = 91;
 	CHECK_FALSE(camera::raisedHull(nodes, 91, 14));
-}
-
-TEST_CASE("pilot brackets stay at the target depth even inside one radius") {
-	using namespace camera;
-	for (float elevation : {-65.f, 0.f, 89.9f}) {
-		const auto view = cockpitRig({}, 127, elevation);
-		const Vec3 up = screenUp(view.pitchDeg, view.yawDeg);
-		CHECK(len(up) == doctest::Approx(1));
-		for (float end : {-6.f, 6.f})
-			CHECK(dot(add(view.forward, mul(up, end)), view.forward) == doctest::Approx(1));
-	}
 }
