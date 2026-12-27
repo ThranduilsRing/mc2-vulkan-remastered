@@ -48,6 +48,7 @@ struct Fit
 std::vector<It> g_items;
 std::vector<mc2::shell::Letters> g_font;
 std::map<std::string, mc2::TextureRef> g_tex;
+std::map<std::string, long, std::less<>> g_jumping;
 bool g_on = false, g_known = false;
 int g_scale = 1, g_tab = 0, g_sub = 0, g_scroll = 0;   // the tab (MAP DATA BRIEFING SALVAGE), the DATA view (ARMOR FRONT PAYLOAD REAR), the first line shown in a list
 bool g_open = false;   // the command palette
@@ -126,17 +127,32 @@ static std::string chassisName( Mover* unit )
 	return name;
 }
 
-// The colour of armour part i (head, three torsos, two arms, two legs) of a 'Mech, or of the whole unit when it is no 'Mech: 0 teal ... 3 red, 4 destroyed.
-static int partLevel( Mover* unit, int i, bool rear )
+// Both MC1 vehicle sheets use the engine's Front, Left, Right, Rear, Turret order.
+// The mech front faces us, so the first silhouette of each pair is its right.
+enum class Facing { Both, Front, Rear };
+
+static int partLevel( Mover* unit, int i, Facing view )
 {
-	float left = std::clamp( mc2::render_view::hud().mover( unit ).health, 0.f, 1.f );
+	float left;
 	bool gone = false;
-	if ( unit->getObjectType()->getObjectTypeClass() == BATTLEMECH_TYPE )
+	const bool mech = unit->getObjectClass() == BATTLEMECH;
+	if ( mech || ( unit->getObjectClass() == GROUNDVEHICLE && i < NUM_GROUNDVEHICLE_LOCATIONS ) )
 	{
-		const auto& a = unit->armor[rear && i >= 1 && i <= 3 ? i + 7 : i];
-		left = a.maxArmor > 0 ? static_cast<float>( a.curArmor ) / static_cast<float>( a.maxArmor ) : 0.f;
+		if ( mech && view != Facing::Rear && i >= 2 ) i ^= 1;
+		const auto fraction = [unit]( int part ) {
+			const auto& a = unit->armor[part];
+			return a.maxArmor > 0 ? static_cast<float>( a.curArmor ) / static_cast<float>( a.maxArmor ) : 0.f;
+		};
+		left = fraction( i );
+		if ( mech && i >= 1 && i <= 3 )
+		{
+			// ARMOR and the squad picture summarise both facings like MechIcon.
+			if ( view == Facing::Rear ) left = fraction( i + 7 );
+			else if ( view == Facing::Both && unit->armor[i + 7].maxArmor > 0 ) left = ( left + fraction( i + 7 ) ) * 0.5f;
+		}
 		gone = unit->body[i].damageState == IS_DAMAGE_DESTROYED;
 	}
+	else left = std::clamp( mc2::render_view::hud().mover( unit ).health, 0.f, 1.f );
 	return gone ? 4 : left >= 0.76f ? 0 : left >= 0.51f ? 1 : left >= 0.26f ? 2 : 3;
 }
 
@@ -152,7 +168,7 @@ static void damagePicture( ForceGroupIcon& ic, Mover* unit, float x, float y, fl
 		ic.renderUnitIcon( x * g_fx, y * g_fy, ( x + 25 * s ) * g_fx, ( y + 30 * s ) * g_fy );
 		return;
 	}
-	for ( int i = 0; i < 8; ++i ) quad( t, x, y, 25 * s, 30 * s, g_damage[partLevel( unit, i, false )], i / 8.f, 0, ( i + 1 ) / 8.f, 1 );
+	for ( int i = 0; i < 8; ++i ) quad( t, x, y, 25 * s, 30 * s, g_damage[partLevel( unit, i, Facing::Both )], i / 8.f, 0, ( i + 1 ) / 8.f, 1 );
 }
 
 // The width of words in the small font, in 1x pixels, and a text cut into lines of at most `wide` of them.
@@ -192,6 +208,8 @@ bool CampaignHud::active() { return g_on; }
 void CampaignHud::load()
 {
 	g_on = false; g_items.clear(); g_font.clear(); g_hot.clear(); g_damage.clear(); g_tab = g_sub = g_scroll = 0; g_open = false;
+	g_jumping.clear();
+	g_tex.clear();   // a previous campaign can have cached a miss for this chassis
 	if ( !wanted() ) return;
 	Fit f;
 	if ( NO_ERR != f.f.open( ( std::string( kDir ) + "hud.fit" ).c_str() ) ) return;
@@ -211,6 +229,8 @@ void CampaignHud::load()
 			it.down = f.str( "ArtDown" ); it.words = f.str( "Text" ); it.tab = f.str( "Tab" ); it.color = static_cast<std::uint32_t>( f.num( "Color", 0xffffffff ) );
 		g_items.push_back( std::move( it ) );
 	}
+	for ( int i = 0; i < 1024 && f.seekBlock( "Skill" + std::to_string( i ) ); ++i )
+		g_jumping[f.str( "Pilot" )] = std::clamp( f.num( "Jumping", 0 ), 0L, 100L );
 	Fit l;
 	if ( f.seekBlock( "Hud" ) )
 			for ( std::size_t at = 0, e = 0; at < f.str( "Damage" ).size(); at = e + 1 )
@@ -392,8 +412,9 @@ void CampaignHud::render( ControlGui& gui )
 		else if ( it.k == K::Skills && chosen && chosen->unit->getPilot() )   // GUNNERY PILOTING JUMPING SENSORS: the bars' left ends are at X, a bar is W wide at 100
 		{
 			auto* pilot = chosen->unit->getPilot();
+			const auto jump = g_jumping.find( mc2::str::ascii_lower( pilot->getPortraitKey() ) );
 			const float v[4] = { pilot->getSkill( MWS_GUNNERY ) / 100.f, pilot->getSkill( MWS_PILOTING ) / 100.f,
-				mc2::render_view::hud().mover( chosen->unit ).canJump ? pilot->getSkill( MWS_PILOTING ) / 100.f : 0.f, pilot->getSkill( MWS_SENSORS ) / 100.f };
+				jump != g_jumping.end() ? jump->second / 100.f : 0.f, pilot->getSkill( MWS_SENSORS ) / 100.f };
 			for ( int k = 0; k < 4; ++k ) quad( 0, it.at.l, it.at.t + k * it.arg * s, w * std::clamp( v[k], 0.f, 1.f ), h, g_damage[0] );
 		}
 		else if ( it.k == K::Rep && chosen )   // the unit's drawing: the base lines, then its parts in the colour of their armour
@@ -410,7 +431,7 @@ void CampaignHud::render( ControlGui& gui )
 				quad( base, it.at.l, it.at.t, w, h );
 				if ( const DWORD t = tex( "repp_" + name + ".png" ) )
 					for ( int i = 0; i < 8; ++i )   // a whole part stays the line colour, as in MC1; only hurt parts take theirs
-						if ( const int lv = partLevel( chosen->unit, i, g_sub == 3 ) ) quad( t, it.at.l, it.at.t, w, h, g_damage[lv], i / 8.f, 0, ( i + 1 ) / 8.f, 1 );
+						if ( const int lv = partLevel( chosen->unit, i, g_sub == 3 ? Facing::Rear : g_sub == 1 ? Facing::Front : Facing::Both ) ) quad( t, it.at.l, it.at.t, w, h, g_damage[lv], i / 8.f, 0, ( i + 1 ) / 8.f, 1 );
 			}
 		}
 		else if ( it.k == K::List )   // BRIEFING: the objectives with their state; SALVAGE: what the mission has left to take
