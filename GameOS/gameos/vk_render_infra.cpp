@@ -293,6 +293,8 @@ void warmScenePipelines(int width, int height, VkFormat color, VkFormat normal, 
     env.sceneDepth = depth;
     env.spvDir = vk_island_util::spvDir();
     std::vector<mc2vk::warm::RegistryRecipe> recipes;
+    if (ctx.rt().accel && ctx.rt().rayQuery && !mc2::gate::get<"MC2_BG_PIPELINE_TEST_NO_RT">())
+        mc2vk::pipereg::enumerateTerrainSun(env, ctx, registryShaderLookup(), recipes);
     mc2vk::pipereg::enumerateVfx(env, ctx, width, height, registryShaderLookup(), recipes);
     mc2vk::warm::publishSceneRecipes(std::move(recipes));
     reportPipereg("scene");
