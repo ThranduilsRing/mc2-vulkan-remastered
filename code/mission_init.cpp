@@ -240,6 +240,8 @@ void Mission::initGameSystemRanges(MissionInitFrame& f) {
 	loadSpan("Medium", WEAPON_RANGE_MEDIUM);
 	loadSpan("Long", WEAPON_RANGE_LONG);
 
+	// A short "f[n]" line leaves the tail untouched: clear it first so no previous mission's value stays.
+	std::fill_n(OptimalRangePoints, 5, 0.0f);
 	result = gameSystemFile->readIdFloatArray("OptimalRangePoints", OptimalRangePoints, 5);
 	MC2_VERIFY(result == NO_ERR, "Mission::init: [WeaponRanges] missing OptimalRangePoints");
 
@@ -272,6 +274,11 @@ void Mission::initGameSystemRanges(MissionInitFrame& f) {
 	if (result != NO_ERR)
 		MaxTreeLOSCellBlock = 5;
 
+	// Same for a short line: pre-fill with the compiled-in fire ranges (mover.cpp).
+	{
+		static constexpr float kDefaultFireRange[NUM_FIRERANGES] = {250.0f, 500.0f, 1000.0f, 0.0f};
+		std::copy_n(kDefaultFireRange, NUM_FIRERANGES, WeaponRange);
+	}
 	result = gameSystemFile->readIdFloatArray("WeaponRange", WeaponRange, NUM_FIRERANGES);
 	MC2_VERIFY(result == NO_ERR, "Mission::init: [General] missing WeaponRange");
 
@@ -577,6 +584,11 @@ void Mission::initTeamsAndCommanders(MissionLoadType loadType, glm::vec3* dropZo
 		{
 			mc2::content::error(mc2::content::Kind::MissionData, missionFileName, "missing NumParts; no parts loaded");
 			numParts = 0;
+		}
+		// A file-supplied count must not loop billions of failed seeks or overflow partName.
+		if (numParts > 4096) {
+			mc2::content::error(mc2::content::Kind::MissionData, missionFileName, "NumParts out of range; clamped to 4096");
+			numParts = 4096;
 		}
 		if (numParts)
 			for (int i = 1; i < static_cast<long>(numParts + 1); i++) {
