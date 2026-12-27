@@ -844,9 +844,9 @@ std::string defaultRouteAddress() {
 }
 void Session::natStart(std::vector<std::string> stunServers, bool routerPort) {
     auto addresses = lanAddresses();   // a name lookup: before the lock
-    // Only four go to the list service: the adapter of the default route (the one the router is on) must be among them.
+    // Only four go to the list service: the adapter of the default route must be among them, and moves only when it would be cut.
     if (const auto first = defaultRouteAddress(); !first.empty())
-        if (const auto at = std::ranges::find(addresses, first); at != addresses.end()) std::rotate(addresses.begin(), at, at + 1);
+        if (const auto at = std::ranges::find(addresses, first); at != addresses.end() && at - addresses.begin() >= 4) std::rotate(addresses.begin(), at, at + 1);
     std::lock_guard lock(impl_->mutex);
     if (!impl_->host || impl_->resolving || impl_->nat.stun()) return;
     if (stunServers.size() != 2) stunServers = {"stun.cloudflare.com:3478", "stun.l.google.com:19302"};

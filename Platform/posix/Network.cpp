@@ -1,27 +1,24 @@
 #include "../Network.hpp"
 #include <arpa/inet.h>
-#include <netdb.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
-#include <unistd.h>
 #include <algorithm>
-#include <string_view>
 
+// The adapters themselves: many Linux systems give the PC's own name only 127.0.1.1.
 std::vector<std::string> mc2::platform::LocalIpv4Addresses()
 {
     std::vector<std::string> result;
-    char hostname[256]{};
-    addrinfo hints{}, *addresses = nullptr;
-    hints.ai_family = AF_INET;
-    hints.ai_socktype = SOCK_DGRAM;
-    if (gethostname(hostname, sizeof(hostname)) == 0 && getaddrinfo(hostname, nullptr, &hints, &addresses) == 0) {
-        for (auto* entry = addresses; entry; entry = entry->ai_next) {
-            if (entry->ai_family != AF_INET || !entry->ai_addr) continue;
-            char ip[INET_ADDRSTRLEN]{};
-            if (inet_ntop(AF_INET, &reinterpret_cast<const sockaddr_in*>(entry->ai_addr)->sin_addr, ip, sizeof(ip)) &&
-                std::string_view(ip).substr(0, 4) != "127." && std::ranges::find(result, ip) == result.end()) result.emplace_back(ip);
-        }
-        freeaddrinfo(addresses);
+    ifaddrs* adapters = nullptr;
+    if (getifaddrs(&adapters) != 0) return result;
+    for (const auto* entry = adapters; entry; entry = entry->ifa_next) {
+        if (!entry->ifa_addr || entry->ifa_addr->sa_family != AF_INET) continue;
+        if (!(entry->ifa_flags & IFF_UP) || (entry->ifa_flags & IFF_LOOPBACK)) continue;
+        char ip[INET_ADDRSTRLEN]{};
+        if (inet_ntop(AF_INET, &reinterpret_cast<const sockaddr_in*>(entry->ifa_addr)->sin_addr, ip, sizeof(ip)) &&
+            std::ranges::find(result, ip) == result.end()) result.emplace_back(ip);
     }
+    freeifaddrs(adapters);
     return result;
 }
