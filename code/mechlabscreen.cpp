@@ -282,9 +282,6 @@ int MechLabScreen::init( FitIniFile& file )
 
 	componentListBox.setHighlightFX( -1 ); // want to do this by hand.
 	
-	saveDlg = std::make_unique_for_overwrite<LogisticsVariantDialog>();
-	acceptDlg = std::make_unique_for_overwrite<LogisticsAcceptVariantDialog>();
-
 	FitIniFile saveFile;
 	FullPathFileName path;
 	path.init( artPath, "MCL_SV", ".fit" );
@@ -295,18 +292,22 @@ int MechLabScreen::init( FitIniFile& file )
 		return -1;
 	}
 
-	saveDlg->init( saveFile );
-	saveFile.close();
-
+	FitIniFile acceptFile;
 	path.init( artPath, "mcl_sv_acceptchanges", ".fit" );
 
-	if ( NO_ERR != saveFile.open( path ) )
+	if ( NO_ERR != acceptFile.open( path ) )
 	{
 		Assert( 0, 0, "couldn't open MCL_SV.fit" );
 		return -1;
 	}
 
-	acceptDlg->init( saveFile );
+	saveDlg = std::make_unique_for_overwrite<LogisticsVariantDialog>();
+	acceptDlg = std::make_unique_for_overwrite<LogisticsAcceptVariantDialog>();
+
+	saveDlg->init( saveFile );
+	saveFile.close();
+	acceptDlg->init( acceptFile );
+	acceptFile.close();
 
 
 	payloadIcon.init( &file, "PayloadUnit" );	  
