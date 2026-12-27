@@ -569,25 +569,43 @@ void __stdcall InitializeGameEngine()
 				if (result != NO_ERR)
 					Camera::MAX_PERSPECTIVE = 88.0f;
 
-				Camera::MAX_PERSPECTIVE = std::min(Camera::MAX_PERSPECTIVE, 90.0f);
+				Camera::MAX_PERSPECTIVE = std::max(0.0f, std::min(Camera::MAX_PERSPECTIVE, 90.0f));
 
 				result = systemFile.readIdFloat("MinPerspective",Camera::MIN_PERSPECTIVE);
 				if (result != NO_ERR)
 					Camera::MIN_PERSPECTIVE = 18.0f;
 
-				Camera::MIN_PERSPECTIVE = std::max(Camera::MIN_PERSPECTIVE, -89.0f);
+				Camera::MIN_PERSPECTIVE = std::max(-89.0f, std::min(Camera::MIN_PERSPECTIVE, 90.0f));
+				if (Camera::MIN_PERSPECTIVE > Camera::MAX_PERSPECTIVE) {
+					const float tmpPerspective = Camera::MIN_PERSPECTIVE;
+					Camera::MIN_PERSPECTIVE = Camera::MAX_PERSPECTIVE;
+					Camera::MAX_PERSPECTIVE = tmpPerspective;
+				}
+				if (Camera::MIN_PERSPECTIVE >= Camera::MAX_PERSPECTIVE)
+					Camera::MIN_PERSPECTIVE = Camera::MAX_PERSPECTIVE - 1.0f;
 
 				result = systemFile.readIdFloat("MaxOrtho",Camera::MAX_ORTHO);
 				if (result != NO_ERR)
 					Camera::MAX_ORTHO = 88.0f;
 
-				Camera::MAX_ORTHO = std::min(Camera::MAX_ORTHO, 90.0f);
+				Camera::MAX_ORTHO = std::max(0.0f, std::min(Camera::MAX_ORTHO, 90.0f));
 
 				result = systemFile.readIdFloat("MinOrtho",Camera::MIN_ORTHO);
 				if (result != NO_ERR)
 					Camera::MIN_ORTHO = 18.0f;
 
-				Camera::MIN_ORTHO = std::max(Camera::MIN_ORTHO, 0.0f);
+				Camera::MIN_ORTHO = std::max(0.0f, std::min(Camera::MIN_ORTHO, 90.0f));
+				if (Camera::MIN_ORTHO > Camera::MAX_ORTHO) {
+					const float tmpOrtho = Camera::MIN_ORTHO;
+					Camera::MIN_ORTHO = Camera::MAX_ORTHO;
+					Camera::MAX_ORTHO = tmpOrtho;
+				}
+				if (Camera::MIN_ORTHO >= Camera::MAX_ORTHO) {
+					if (Camera::MAX_ORTHO > 0.0f)
+						Camera::MIN_ORTHO = Camera::MAX_ORTHO - 1.0f;
+					else
+						Camera::MAX_ORTHO = 1.0f;
+				}
 
 				result = systemFile.readIdFloat("AltitudeMinimum",Camera::AltitudeMinimum);
 				if (result != NO_ERR)
