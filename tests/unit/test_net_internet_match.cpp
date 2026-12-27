@@ -450,6 +450,20 @@ TEST_CASE("internet match: a waiting host lists the game anew only when neither 
     CHECK(r.match.notice().find("port changed") != std::string::npos);
     CHECK(r.match.phase() == InternetMatch::Phase::Waiting);
 }
+TEST_CASE("internet match: a new public IP with the same port changes both listing and home match") {
+    Rig r;
+    r.hostToWaiting();
+    r.nat.report.publicEndpoint = "203.0.113.9:40000";
+    r.now += InternetMatch::portRefreshMs;
+    r.step();
+    REQUIRE(r.service.hosts.size() == 2);
+    CHECK(r.service.hosts.back().udp == r.nat.report.publicEndpoint);
+    r.service.events = {hosted("ABCDEF"), guests(g1, "203.0.113.9:4000")};
+    r.step();
+    REQUIRE(r.nat.meets.size() == 1);
+    CHECK(r.nat.meets.front().second.front() == "10.0.0.7:5000");
+}
+
 TEST_CASE("internet match: a host cancelled while it lists the game anew still closes it") {
     Rig r;
     r.nat.report.routerPort = 51000;
