@@ -401,7 +401,7 @@ std::filesystem::path resolveAssetPath(const std::string& value)
     thread_local std::vector<std::filesystem::path> roots;
     if (rootsKey != cachedRootsKey) {
         roots.clear();
-        auto addRoot = [&roots](std::filesystem::path p) {
+        auto addRoot = [](std::filesystem::path p) {
             std::error_code ec;
             p = std::filesystem::weakly_canonical(p, ec);
             if (ec)
