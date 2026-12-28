@@ -192,6 +192,9 @@ void GameTacMap::render()
 	if (mc2::render_view::clock().turn < 2)		//Terrain not setup yet.  Left,Right,Top,Bottom are poopy!
 		return;
 
+	if (bmpWidth <= 0 || bmpHeight <= 0)
+		return;
+
 	if ( usingImGui() && renderImGui() )
 	{
 		// The legacy path leaves the GPU in a known-good sticky state (the
