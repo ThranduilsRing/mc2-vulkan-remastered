@@ -639,7 +639,7 @@ void Mover::Load (MoverData *data)
 	lowestWeaponNodeID                    = data->lowestWeaponNodeID;                         
 
 	//OK.  Must get pilotPtr back.
-	pilot = MechWarrior::warriorList[pilotHandle];
+	pilot = (pilotHandle >= 0 && pilotHandle < MAX_WARRIORS) ? MechWarrior::warriorList[pilotHandle] : nullptr;
 	if (!pilot)
 		STOP(("Could not find pilot for mover after in-mission load"));
 
