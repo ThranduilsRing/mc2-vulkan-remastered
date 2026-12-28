@@ -19,6 +19,7 @@
 #include <filesystem>
 #include <unordered_map>
 #include <set>
+#include <future>
 #include <bit>
 #include <array>
 
@@ -221,10 +222,20 @@ void init(std::string first = {}, int cw = 25, int ch = 30) {
     uint64_t decodeKey = iconDecodeVersion;
     bool cacheable = true;
     { MC2_LOAD_SCOPE("icons.key");
-      for (const auto& path : loose) {
-        const auto digest = mc2::vfs::contentDigest(path);
-        cacheable = cacheable && digest != 0;
-        decodeKey = iconDecodeKey(decodeKey, path, digest, LookupModPriority(path.c_str()));
+      // Each digest is a memo hit that costs stat calls (file AV scans); they run on four threads, the fold below stays in path order.
+      const std::vector<std::string> paths(loose.begin(), loose.end());
+      std::vector<uint64_t> digests(paths.size());
+      constexpr size_t kLanes = 4;
+      std::vector<std::future<void>> lanes;
+      for (size_t lane = 1; lane < kLanes; ++lane)
+          lanes.push_back(std::async(std::launch::async, [&, lane] {
+              for (size_t i = lane; i < paths.size(); i += kLanes) digests[i] = mc2::vfs::contentDigest(paths[i]);
+          }));
+      for (size_t i = 0; i < paths.size(); i += kLanes) digests[i] = mc2::vfs::contentDigest(paths[i]);
+      for (auto& lane : lanes) lane.get();
+      for (size_t i = 0; i < paths.size(); ++i) {
+        cacheable = cacheable && digests[i] != 0;
+        decodeKey = iconDecodeKey(decodeKey, paths[i], digests[i], LookupModPriority(paths[i].c_str()));
       }
     }
     // These are exact decoded source pixels, independent of resolution, sheet
