@@ -46,10 +46,10 @@ TEST_CASE("alert pings: the same pilot restarts its ping, the list is bounded") 
 
 TEST_CASE("alert pings: requests are bounded and ignore null pilots") {
     pendingPilots().clear();
-    request(nullptr);
+    request(nullptr, 0.f, 0.f, 0.f, 0.0);
     CHECK(pendingPilots().empty());
     int pilot = 0;
-    for (int i = 0; i < 100; ++i) request(&pilot);
+    for (int i = 0; i < 100; ++i) request(&pilot, 0.f, 0.f, 0.f, 0.0);
     CHECK(pendingPilots().size() == 64);
     pendingPilots().clear();
 }

@@ -987,13 +987,17 @@ const std::vector<mc2::alerts::Ping>& GameTacMap::refreshAlertPings()
 	if ( !pending.empty() )
 	{
 		const auto& movers = mc2::render_view::hud().movers;
-		for ( const void* pilot : pending )
+		for ( const auto& req : pending )
+		{
+			if ( now - req.when >= mc2::alerts::kLifeSeconds )   // ran out while the map was closed
+				continue;
 			for ( const auto& row : movers )
-				if ( row.pilot == pilot && row.friendly )   // the radio hook asks for home-team pilots only
+				if ( row.pilot == req.pilot && row.friendly )   // the radio hook asks for home-team pilots only
 				{
-					pings.push( pilot, row.position.x, row.position.y, row.position.z, now );
+					pings.push( req.pilot, req.x, req.y, req.z, req.when );
 					break;
 				}
+		}
 		pending.clear();
 	}
 	pings.expire( now );
