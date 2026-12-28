@@ -377,8 +377,13 @@ typedef struct _MoverInitData {
 				case BATTLEMECH: 
 					{
 						ZoneScopedN("Mission.AddMover.Variant");
-						if (chassis.empty()) mover->init(moverSpec->variant);
-						else static_cast<BattleMech*>(mover)->initFromChassis(moverSpec->variant, chassis);
+						const long variantResult = chassis.empty() ? mover->init(moverSpec->variant)
+							: static_cast<BattleMech*>(mover)->initFromChassis(moverSpec->variant, chassis);
+						if (variantResult != NO_ERR) {
+							mc2::content::error(mc2::content::Kind::ObjectType, std::to_string(moverSpec->objNumber).c_str(), std::string("mech chassis data failed to load; skipped (mission ") + missionFileName + ")");
+							ObjectManager->freeMover(mover);
+							return 0;
+						}
 					}
 					break;
 				case GROUNDVEHICLE:
