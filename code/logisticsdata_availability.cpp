@@ -4,7 +4,6 @@
 // Declared in the class headers; shared names in logisticsdata_internal.h.
 #include "logisticsdata_internal.h"
 #include "campaign_shell.h"
-#include "../GuiRuntime/PlayerFrontEnd.h"
 #include "mc2fmt.h"
 #include "mc2str.h"
 #include "package_chassis.h"
@@ -260,9 +259,10 @@ long LogisticsData::updateAvailability()
 	}
 
 	// Stock additions follow the purchase-file mission; a community campaign adds pack mechs only with Purchase All.
+	// The running campaign's own file names its source, not the menu's present mod choice.
 	const auto& unlocks = mc2purchase::unitTable().unlocks;
 	const int purchaseMission = mc2purchase::missionNumber(purchaseFileName);
-	const bool stockCampaign = PlayerFrontEnd::activeModId().empty();
+	const bool stockCampaign = LookupModOwner( getCampaignName().c_str() ) == nullptr;
 	for (auto & variant : variants)
 	{
 		const auto stem = std::filesystem::path(variant->getFileName()).stem().string();

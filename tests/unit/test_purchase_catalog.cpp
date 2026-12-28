@@ -266,9 +266,19 @@ TEST_CASE("purchase_catalog/community campaign sells pack mechs only with Purcha
     CHECK_FALSE(mc2purchase::supplementalSold("atlas", true, 1, table.unlocks, false, false, false));    // Carver V mission 1: not the author's
     CHECK(mc2purchase::supplementalSold("atlas", true, 1, table.unlocks, false, true, false));           // Purchase All sells the packs
     CHECK_FALSE(mc2purchase::supplementalSold("atlas", true, 1, table.unlocks, false, true, true));      // OnlyThese keeps the author list
+    CHECK_FALSE(mc2purchase::supplementalSold("battlemaster", true, 4, table.unlocks, false, false, false));   // a table unlock stays out of a community shop
     CHECK(mc2purchase::supplementalSold("hunchbackiic", true, 1, table.unlocks, true, false, false));    // stock campaign unchanged
     CHECK_FALSE(mc2purchase::supplementalSold("battlemaster", true, 3, table.unlocks, true, false, false));
     CHECK(mc2purchase::supplementalSold("battlemaster", true, 4, table.unlocks, true, false, false));
+}
+
+TEST_CASE("purchase_catalog/shop kind follows the running campaign's own file source") {
+    std::ifstream in(std::filesystem::path(MC2_REPO_ROOT) / "code/logisticsdata_availability.cpp", std::ios::binary);
+    const std::string text{std::istreambuf_iterator<char>(in), {}};
+    REQUIRE_FALSE(text.empty());
+    CHECK(text.find("LookupModOwner( getCampaignName().c_str() ) == nullptr") != std::string::npos);
+    CHECK(text.find("activeModId") == std::string::npos);
+    CHECK(text.find("GuiRuntime/PlayerFrontEnd.h") == std::string::npos);
 }
 
 TEST_CASE("purchase_catalog/list shows only units the player can buy now") {
