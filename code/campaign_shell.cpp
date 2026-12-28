@@ -497,7 +497,9 @@ private:
 	void releaseBar( bool full = false )
 	{
 		const auto bar = std::exchange( pull_, {} );
-		const float amount = ( mouseX_ - bar.track.x ) / std::max( 1.f, bar.track.w - 1.f );
+		const float amount = bar.track.h > bar.track.w
+			? ( bar.track.y + bar.track.h - mouseY_ ) / std::max( 1.f, bar.track.h - 1.f )
+			: ( mouseX_ - bar.track.x ) / std::max( 1.f, bar.track.w - 1.f );
 		const int percent = full ? 100 : static_cast<int>( std::round( 100 * std::clamp( amount, 0.f, 1.f ) ) );
 		auto* ld = LogisticsData::instance;
 		const auto before = ld->getCBills();
