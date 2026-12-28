@@ -48,6 +48,42 @@ static const char* const kMpMapInfoKey      = "game.mcl_mp_loadmap.text.map_info
 static const char* const kMpMapKey          = "game.mcl_mp_loadmap.image.this_static_is_for_the_tac_map";
 static constexpr auto kMapGroupKey = "game.mcl_mp_loadmap_list0.combo.campaign_pack";
 
+static void setMapNameToFileName( mc2::czstring pFileName, std::span<char> missionName )
+{
+	mc2::fmt::to_buf_n( missionName.data(), missionName.size(), "{}", mc2::fmt::safe(static_cast<const char*>(pFileName)) );
+}
+
+static void readMapNameFromFile( FitIniFile& file, mc2::czstring pFileName, std::span<char> missionName )
+{
+	missionName[0] = 0;
+	long result = file.seekBlock( "MissionSettings" );
+	if ( NO_ERR != result )
+	{
+		setMapNameToFileName( pFileName, missionName );
+		return;
+	}
+
+	bool bRes = 0;
+
+	result = file.readIdBoolean( "MissionNameUseResourceString", bRes );
+	//Assert( result == NO_ERR, 0, "couldn't find the MissionNameUseResourceString" );
+	if ( bRes )
+	{
+		unsigned long lRes;
+		result = file.readIdULong( "MissionNameResourceStringID", lRes );
+		if ( NO_ERR != result )
+			setMapNameToFileName( pFileName, missionName );
+		else
+			cLoadString( lRes, missionName.data(), static_cast<long>(missionName.size()) );
+	}
+	else
+	{
+		result = file.readIdString( "MissionName", missionName.data(), static_cast<long>(missionName.size()) );
+		if ( NO_ERR != result || missionName[0] == 0 )
+			setMapNameToFileName( pFileName, missionName );
+	}
+}
+
 MPLoadMap::MPLoadMap()
 {
 	bDone = 0;
@@ -256,7 +292,7 @@ void MPLoadMap::addFile( mc2::czstring pFileName, bool bSeedSingle )
 				pEntry->setHiddenText( mapKey.c_str() );
 				char missionDisplayName[256];
 				strcpy(missionDisplayName, "");
-				getMapNameFromFile(mapKey.c_str(), std::span(missionDisplayName).first(255) );
+				readMapNameFromFile(tmp, mapKey.c_str(), std::span(missionDisplayName).first(255) );
 				if (0 == strcmp("", missionDisplayName))
 				{
 					strcpy(missionDisplayName, mapKey.c_str());
@@ -743,43 +779,14 @@ void MPLoadMap::getMapNameFromFile( mc2::czstring pFileName, std::span<char> mis
 	FitIniFile file;
 
 	// Mod and FST lists can include a .fit that is not a mission or has no name: show the file name instead of asserting.
-	auto useFileName = [&]() {
-		mc2::fmt::to_buf_n( missionName.data(), missionName.size(), "{}", mc2::fmt::safe(static_cast<const char*>(pFileName)) );
-	};
-
 	missionName[0] = 0;
 	if ( NO_ERR != file.open( static_cast<const char*>(path) ) )
 	{
-		useFileName();
+		setMapNameToFileName( pFileName, missionName );
 		return;
 	}
 
-	long result = file.seekBlock( "MissionSettings" );
-	if ( NO_ERR != result )
-	{
-		useFileName();
-		return;
-	}
-
-	bool bRes = 0;
-
-	result = file.readIdBoolean( "MissionNameUseResourceString", bRes );
-	//Assert( result == NO_ERR, 0, "couldn't find the MissionNameUseResourceString" );
-	if ( bRes )
-	{
-		unsigned long lRes;
-		result = file.readIdULong( "MissionNameResourceStringID", lRes );
-		if ( NO_ERR != result )
-			useFileName();
-		else
-			cLoadString( lRes, missionName.data(), static_cast<long>(missionName.size()) );
-	}
-	else
-	{
-		result = file.readIdString( "MissionName", missionName.data(), static_cast<long>(missionName.size()) );
-		if ( NO_ERR != result || missionName[0] == 0 )
-			useFileName();
-	}
+	readMapNameFromFile( file, pFileName, missionName );
 }
 
 
