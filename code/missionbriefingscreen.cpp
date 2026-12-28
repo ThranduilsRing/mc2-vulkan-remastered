@@ -842,7 +842,8 @@ void MissionBriefingScreen::begin()
 	}
 
 
-	addLBItem( blurb, 0xff005392, -1 );
+	if ( blurb[0] )	// a missing or empty Blurb adds no blank row
+		addLBItem( blurb, 0xff005392, -1 );
 
 	// MCO's extra briefing text: Blurb3 / Blurb4 / Blurb5 (story continuation, tactical information, story). Stock missions have none.
 	auto readBlurb = [&]( std::string_view key ) -> std::string
