@@ -162,6 +162,8 @@ class TerrainTextures
 
 		long initTexture (long typeNum);
 		void initMask (long typeNum);
+		void readMasks (long typeNum, long edge, bool hash, bool decode);
+		void loadDeferredMasks ();
 		long initDetail (long typeNum, long detailNum);
 		long initOverlay (long overlayNum, long txmNum, char *txmName);
 
