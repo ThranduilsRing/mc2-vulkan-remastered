@@ -131,8 +131,7 @@ bool parseArgs(Args& a) {
         else { LocalFree(argv); return false; }
     }
     LocalFree(argv);
-    const bool versionOk = !a.version.empty() && a.version.size() <= 16 && std::all_of(a.version.begin(), a.version.end(), [](char c) { return (c >= '0' && c <= '9') || c == '.'; });
-    return !a.game.empty() && !a.zip.empty() && versionOk;
+    return !a.game.empty() && !a.zip.empty() && up::versionParts(a.version);
 }
 
 int work(const Args& a) {
@@ -163,7 +162,20 @@ int work(const Args& a) {
     switch (r.result) {
     case up::Result::Done: code = end("done", r.reason, L"Done. The game starts again."); break;
     case up::Result::RolledBack: code = end("rolledback", r.reason, L"The update was undone. The game is as before."); break;
-    default: code = end("failed", r.reason, L"The update failed. The game is as before."); break;
+    default: {
+        // A journal that is begun but not closed: the game folder may be half way. Stay at applying so the next start of the game
+        // starts this helper again to finish or undo it.
+        const auto j = up::readJournal(up::workFolder(a.game, a.version));
+        if (j && j->unfinished()) {
+            up::writeState(a.game, "applying", r.reason);
+            up::writeLog(a.game, "unfinished: " + r.reason);
+            say(L"The update stopped half way. Start the game again to finish it.");
+            code = 1;
+        } else {
+            code = end("failed", r.reason, L"The update failed. The game is as before.");
+        }
+        break;
+    }
     }
     if (a.restart && (r.result == up::Result::Done || r.result == up::Result::RolledBack)) startGame(a.game);
     return code;

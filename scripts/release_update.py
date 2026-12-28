@@ -480,7 +480,7 @@ def source_bytes(source) -> bytes:
 
 
 def check_engine(engine: Path) -> str:
-    """The engine exes are all there and carry one clean build fingerprint; returns its sha."""
+    """The engine exes are all there; mc2.exe and the editor carry one clean build fingerprint, the other staged exes are the release tree's own build; returns the sha."""
     import check_release_editor
     import exe_fingerprint
     for name in ENGINE_FILES:

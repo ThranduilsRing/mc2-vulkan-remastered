@@ -242,11 +242,46 @@ TEST_CASE("updater: the game restarts an update cut off while applying") {
     write(workFolder(game, "0.2.2") / "mc2_updater.exe", "helper");
     const auto cmd = resumeCommand(game, 7);
     REQUIRE(cmd.size() == 10);
-    CHECK(cmd[0] == (workFolder(game, "0.2.2") / "mc2_updater.exe").string());
+    CHECK(cmd[0] == toUtf8(workFolder(game, "0.2.2") / "mc2_updater.exe"));
     CHECK(cmd[6] == "0.2.2");
     CHECK(cmd[8] == "7");
     writeState(game, "done", "updated to 0.2.2");
     CHECK(resumeCommand(game, 7).empty());
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: only an unfinished journal is resumed, the newest by number, and a finish is recorded once") {
+    const auto game = scratch("resume2");
+    auto o = install(game);
+    REQUIRE(apply(o).result == Result::Done);   // 0.2.2: committed and finished
+    write(workFolder(game, "0.2.2") / "mc2_updater.exe", "helper");
+    write(workFolder(game, "0.2.3") / "mc2_updater.exe", "helper");   // 0.2.3 was cut off while unpacking: no journal yet
+    writeState(game, "applying", "version 0.2.3");
+    CHECK(resumeCommand(game, 7).empty());
+    write(game / "system.cfg", "the player edited this later");
+    const auto j = readJournal(workFolder(game, "0.2.2"));
+    REQUIRE(j);
+    CHECK(j->finished);
+    finish(o, *j);   // a second finish must not record the player's later edit as the factory copy
+    CHECK(read(game / ".mc2-factory/system.cfg") != "the player edited this later");
+    for (const char* v : {"0.2.9", "0.2.10"}) {
+        const auto w = workFolder(game, v);
+        write(w / "mc2_updater.exe", "helper");
+        write(w / "journal.txt", "mc2-update-journal 1\nversion 0\nbegin\n");
+    }
+    const auto cmd = resumeCommand(game, 7);
+    REQUIRE(cmd.size() == 10);
+    CHECK(cmd[6] == "0.2.10");
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: a version that is not X.Y.Z names no folder") {
+    CHECK(versionParts("0.2.10"));
+    for (const char* v : {"", "..", "0.2", "0.2.", "0..2", "1.2.3.4", "0.2.x", "0.2.1234567", "../x.1.2"}) CHECK_FALSE(versionParts(v));
+    const auto game = scratch("dots");
+    auto o = install(game);
+    o.version = "..";
+    CHECK(apply(o).result == Result::Failed);
     fs::remove_all(game);
 }
 

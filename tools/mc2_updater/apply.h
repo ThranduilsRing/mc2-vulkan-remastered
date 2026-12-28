@@ -18,6 +18,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -41,7 +42,19 @@ namespace mc2::updater {
 namespace fs = std::filesystem;
 
 inline fs::path fromUtf8(std::string_view s) { return fs::path(std::u8string(reinterpret_cast<const char8_t*>(s.data()), s.size())); }
-inline std::string toUtf8(const fs::path& p) { const auto u = p.generic_u8string(); return std::string(reinterpret_cast<const char*>(u.data()), u.size()); }
+inline std::string toUtf8(const fs::path& p) { const auto u = p.u8string(); return std::string(reinterpret_cast<const char*>(u.data()), u.size()); }
+
+// "X.Y.Z" with numbers of up to 5 digits each, nothing else: the only form of a version that names a working folder.
+inline std::optional<std::array<unsigned long, 3>> versionParts(std::string_view v) {
+    std::array<unsigned long, 3> out{};
+    std::size_t at = 0;
+    for (std::size_t k = 0; k < 3; ++k) {
+        std::size_t digits = 0;
+        for (; at < v.size() && v[at] >= '0' && v[at] <= '9' && digits < 6; ++at, ++digits) out[k] = out[k] * 10 + static_cast<unsigned long>(v[at] - '0');
+        if (digits == 0 || digits > 5 || (k < 2 ? (at >= v.size() || v[at++] != '.') : at != v.size())) return std::nullopt;
+    }
+    return out;
+}
 
 inline fs::path workRoot(const fs::path& game) { return game / ".mc2-update"; }
 inline fs::path workFolder(const fs::path& game, std::string_view version) { return workRoot(game) / fromUtf8(version); }
@@ -268,6 +281,19 @@ inline bool factorySetting(std::string_view name) {
     return n == "system.cfg" || n == "hiprefs.cfg" || n == "minprefs.cfg";
 }
 
+// The factory settings of 0.2.1 (size and CRC-32 of res/system.cfg and res/hiprefs.cfg at vulkan-0.2.1), as install.sh does for 0.1.4:
+// 0.2.1 wrote no .mc2-factory record. minprefs.cfg of 0.2.1 is not listed: it stays the player's and ours goes beside it.
+inline bool isStock021(const fs::path& file, std::string_view name) {
+    const auto n = foldCase(name);
+    const std::uint64_t size = n == "system.cfg" ? 1356 : n == "hiprefs.cfg" ? 3028 : 0;
+    const std::uint32_t sum = n == "system.cfg" ? 0xa1f93a3cu : 0x865ac5bfu;
+    std::error_code ec;
+    if (!size || fs::file_size(file, ec) != size || ec) return false;
+    std::ifstream in(file, std::ios::binary);
+    std::string data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    return crc32(crc32(0L, Z_NULL, 0), reinterpret_cast<const Bytef*>(data.data()), static_cast<uInt>(data.size())) == sum;
+}
+
 // The player changed a factory setting when theirs differs from ours and from the factory copy the last update recorded
 // (<game>/.mc2-factory/<name>, the rule of scripts/unix/install.sh). Then theirs stays and ours goes beside it as <name>.new.
 inline std::string targetFor(const fs::path& game, const fs::path& work, const std::string& source) {
@@ -277,6 +303,7 @@ inline std::string targetFor(const fs::path& game, const fs::path& work, const s
     if (!fs::exists(theirs, ec) || sameBytes(theirs, work / "new" / fromUtf8(source))) return source;
     const auto factory = game / ".mc2-factory" / fromUtf8(source);
     if (fs::exists(factory, ec) && sameBytes(factory, theirs)) return source;
+    if (isStock021(theirs, source)) return source;   // an untouched 0.2.1 file: no record of it exists
     return source + ".new";
 }
 
@@ -313,7 +340,8 @@ inline bool durableAppend(const fs::path& path, std::string_view line) {
 struct Journal {
     std::string version;
     std::vector<Step> plan;
-    bool begun = false, committed = false, undone = false;
+    bool begun = false, committed = false, undone = false, finished = false;
+    bool unfinished() const { return begun && !committed && !undone; }   // a kill or a power cut stopped it: go on or undo
 };
 inline std::optional<Journal> readJournal(const fs::path& work) {
     std::ifstream in(work / "journal.txt", std::ios::binary);
@@ -331,6 +359,7 @@ inline std::optional<Journal> readJournal(const fs::path& work) {
         else if (line == "begin") j.begun = true;
         else if (line == "commit") j.committed = true;
         else if (line == "undone") j.undone = true;
+        else if (line == "finished") j.finished = true;
     }
     return j;
 }
@@ -386,15 +415,18 @@ inline bool undo(const Options& o, const Journal& j) {
 }
 
 // After commit: record the factory settings as shipped, remove the emptied new folder. `old` stays until the game reached its menu (1559).
+// Once only (a "finished" line): a second run would record the player's later edits as the factory copy.
 inline void finish(const Options& o, const Journal& j) {
     const fs::path work = workFolder(o.game, j.version);
     std::error_code ec;
+    if (j.finished) return;
     for (const auto& s : j.plan) {
         if (!factorySetting(s.source)) continue;
         fs::create_directories(o.game / ".mc2-factory", ec);
         fs::copy_file(o.game / fromUtf8(s.target), o.game / ".mc2-factory" / fromUtf8(s.source), fs::copy_options::overwrite_existing, ec);
     }
     fs::remove_all(work / "new", ec);
+    durableAppend(work / "journal.txt", "finished");
 }
 
 inline Outcome runPlan(const Options& o, const Journal& j) {
@@ -484,6 +516,7 @@ inline Outcome unpack(const Options& o, std::vector<ZipEntry>& entries) {
 
 // The whole update: a journal from an earlier start is finished or undone first; a finished-and-undone one is started again.
 inline Outcome apply(const Options& o) {
+    if (!versionParts(o.version)) return {Result::Failed, "the version is not of the form X.Y.Z"};
     const fs::path work = workFolder(o.game, o.version);
     std::error_code ec;
     if (const auto j = readJournal(work)) {
@@ -512,15 +545,21 @@ inline std::vector<std::string> resumeCommand(const fs::path& game, int gamePid)
     std::string word;
     if (!std::getline(state, word) || (word != "applying" && word != "applying\r")) return {};
     std::error_code ec;
-    std::vector<fs::path> folders;
-    for (const auto& e : fs::directory_iterator(workRoot(game), ec))
-        if (e.is_directory(ec) && fs::exists(e.path() / "journal.txt", ec) && fs::exists(e.path() / "mc2_updater.exe", ec)) folders.push_back(e.path());
-    if (folders.empty()) return {};
-    std::sort(folders.begin(), folders.end());
-    const fs::path work = folders.back();
+    // Only a folder whose journal is unfinished (an earlier finished or undone one is none of our business); the newest version by number.
+    fs::path work;
+    std::array<unsigned long, 3> best{};
+    for (const auto& e : fs::directory_iterator(workRoot(game), ec)) {
+        const auto parts = versionParts(toUtf8(e.path().filename()));
+        if (!parts || !e.is_directory(ec) || !fs::exists(e.path() / "mc2_updater.exe", ec)) continue;
+        const auto j = readJournal(e.path());
+        if (!j || !j->unfinished() || (!work.empty() && *parts <= best)) continue;
+        work = e.path();
+        best = *parts;
+    }
+    if (work.empty()) return {};
     const std::string version = toUtf8(work.filename());
-    return {(work / "mc2_updater.exe").string(), "--game", game.string(), "--zip", (work / ("mc2-update-" + version + ".zip")).string(),
-            "--version", version, "--wait-pid", std::to_string(gamePid), "--restart"};
+    return {toUtf8(work / "mc2_updater.exe"), "--game", toUtf8(game), "--zip", toUtf8(work / ("mc2-update-" + version + ".zip")),
+            "--version", version, "--wait-pid", std::to_string(gamePid), "--restart"};   // UTF-8, as the other strings of the contract
 }
 
 }   // namespace mc2::updater
