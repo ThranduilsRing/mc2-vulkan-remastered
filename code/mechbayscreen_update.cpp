@@ -6,7 +6,6 @@
 #include <filesystem>
 #include <format>
 #include <system_error>
-#include "Platform/FileSystem.hpp"
 #include "dropweight_rules.h"
 #include "rules_switch.h"
 #include "../GameOS/gameos/utils/mc2log.h"
@@ -175,12 +174,6 @@ void MechBayScreen::update()
 					}
 					else
 					{
-						if ( freeName )
-						{
-							// Only the file this call created: a half-written scratch save would show in the Load list.
-							file.close();
-							mc2::platform::RemovePath( static_cast<const char*>( path ) );
-						}
 						LogisticsData::instance->setRules( before );   // nothing was switched: keep the campaign as it was
 						MC2_LOG( Io, Error, "rules switch: could not write the scratch save {}; the rules are unchanged", mc2::fmt::safe( static_cast<const char*>( path ) ) );
 						LogisticsOneButtonDialog::instance()->setText( "The rules could not be changed: the game could not write to the save folder." );
