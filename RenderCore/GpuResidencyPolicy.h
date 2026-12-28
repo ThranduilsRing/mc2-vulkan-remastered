@@ -77,4 +77,15 @@ constexpr bool terrainCacheMemoryEligible(int appliedShadowQuality, int textureT
 constexpr bool gpuFits(uint64_t limit, uint64_t live, uint64_t pending, uint64_t bytes) {
     return live <= limit && pending <= limit - live && bytes <= limit - live - pending;
 }
+// The part of the game's limit a new texture may fill. A texture can be shown smaller, the per-frame lists (prop instances, skinned mechs,
+// terrain heights, TLAS) cannot: keep a sixteenth of the limit for them, 64..256 MiB, never more than a quarter of the limit.
+constexpr uint64_t gpuTextureLimit(uint64_t limit) {
+    const uint64_t reserve = (std::min)((std::clamp)(limit / 16, 64 * gpuMiB, 256 * gpuMiB), limit / 4);
+    return limit - reserve;
+}
+// Whether `bytes` of new texture fit below gpuTextureLimit, given the ledger's headroom (limit - live - pending).
+constexpr bool gpuTextureFits(uint64_t limit, uint64_t headroom, uint64_t bytes) {
+    const uint64_t used = limit > headroom ? limit - headroom : 0;
+    return gpuFits(gpuTextureLimit(limit), used, 0, bytes);
+}
 }

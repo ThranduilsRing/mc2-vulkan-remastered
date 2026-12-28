@@ -86,6 +86,18 @@ TEST_CASE("GPU residency: physical headroom, preset ceiling and overlap admissio
     CHECK_FALSE(gpuFits(512,400,0,UINT64_MAX));
 }
 
+TEST_CASE("GPU residency: textures leave a reserve of the limit for per-frame lists") {
+    using namespace RenderCore;
+    CHECK(gpuTextureLimit(1280*gpuMiB)==1200*gpuMiB);            // a sixteenth: 80 MiB (MC2_GPU_BUDGET_MB=1280)
+    CHECK(gpuTextureLimit(512*gpuMiB)==448*gpuMiB);              // at least 64 MiB
+    CHECK(gpuTextureLimit(128*gpuMiB)==96*gpuMiB);               // never more than a quarter
+    CHECK(gpuTextureLimit(6144*gpuMiB)==5888*gpuMiB);            // at most 256 MiB
+    CHECK(gpuTextureLimit(24*1024*gpuMiB)==24*1024*gpuMiB-256*gpuMiB);
+    CHECK(gpuTextureFits(1280*gpuMiB,81*gpuMiB,gpuMiB));
+    CHECK_FALSE(gpuTextureFits(1280*gpuMiB,80*gpuMiB,1));          // Steam Deck: textures stop where the reserve begins
+    CHECK(gpuTextureFits(1280*gpuMiB,1280*gpuMiB,1200*gpuMiB));
+}
+
 namespace {
 Vec3 sunAt(float altDeg, float azDeg) {
     const float a = altDeg * 0.01745329252f, z = azDeg * 0.01745329252f;
