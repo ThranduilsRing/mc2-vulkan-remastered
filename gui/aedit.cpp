@@ -26,6 +26,10 @@ constexpr float ENTRY_MARGIN = 4.f;
 static long acp = 0;
 static bool g_bUseLangDll;
 static gosIME_Appearance g_ia;
+static int g_editTextInputFocus = 0;
+
+extern void __stdcall gos_StartScreenTextInput( int left, int top, int right, int bottom );
+extern void __stdcall gos_StopScreenTextInput();
 
 #include "sound.h"
 
@@ -404,6 +408,9 @@ void aEdit::render()
 		}
 	}
 
+	if ( bFocus )
+		gos_StartScreenTextInput( (int)globalX(), (int)globalY(), (int)(globalX() + width()), (int)(globalY() + height()) );
+
 	if ( bFocus && bAllowIME )
 	{
 		gos_TextSetRegion( globalX() + ENTRY_MARGIN, globalY(), globalX() + width(), globalY() + height() - 1 );
@@ -445,6 +452,14 @@ void aEdit::setFocus(bool bHasFocus)
 	bFocus = bHasFocus;
 	gos_KeyboardFlush();
 
+	if ( bHasFocus && !bFocusSave )
+		g_editTextInputFocus = mc2::gui::editTextInputFocusNext( g_editTextInputFocus, true );
+	else if ( !bHasFocus && bFocusSave )
+	{
+		g_editTextInputFocus = mc2::gui::editTextInputFocusNext( g_editTextInputFocus, false );
+		if ( g_editTextInputFocus == 0 )
+			gos_StopScreenTextInput();
+	}
 
 	if ( bAllowIME && bHasFocus )
 	{

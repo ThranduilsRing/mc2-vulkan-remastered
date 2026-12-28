@@ -24,6 +24,15 @@ inline constexpr int ES_EDITUPPER = 0x00100000;  //Entry field convert to upperc
 inline constexpr int ES_EDITREADONLY = 0x00200000;  //Read only
 inline constexpr int ES_EDITNOBLANK = 0x00400000;	//Ignore ' '
 
+namespace mc2::gui
+{
+	// Counts focused legacy edit fields so the screen keyboard starts on the first and stops after the last.
+	inline int editTextInputFocusNext( int focused, bool gained )
+	{
+		return gained ? focused + 1 : ( focused > 0 ? focused - 1 : 0 );
+	}
+}
+
 /**************************************************************************************************
 CLASS DESCRIPTION
 aEdit:

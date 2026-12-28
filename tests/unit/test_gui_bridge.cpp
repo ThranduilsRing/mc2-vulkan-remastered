@@ -50,3 +50,15 @@ TEST_CASE("widget text: const char* overload exists for null-safe forwarding")
 {
 	CHECK(TakesNullCString<aText>);
 }
+
+TEST_CASE("edit text input focus: counts focused fields until the last loses it")
+{
+	int focused = 0;
+	focused = mc2::gui::editTextInputFocusNext(focused, true);
+	CHECK(focused == 1);
+	focused = mc2::gui::editTextInputFocusNext(focused, true);
+	CHECK(focused == 2);
+	CHECK(mc2::gui::editTextInputFocusNext(focused, false) == 1);
+	CHECK(mc2::gui::editTextInputFocusNext(1, false) == 0);
+	CHECK(mc2::gui::editTextInputFocusNext(0, false) == 0);
+}
