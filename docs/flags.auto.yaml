@@ -411,6 +411,14 @@ flags:
     owner: mech
     doc: ""
     verified: true
+  - name: MC2_CLIFF_READS_PROBE
+    kind: Bool
+    default: false
+    rule: Std
+    owner: terrain
+    doc: "Measuring switch: replaces crApply's cliff scan reads with one constant colour, normal and height; spoils the picture."
+    smoke_passthrough: true
+    verified: true
   - name: MC2_CLOUD_SHADOW
     kind: Bool
     default: true

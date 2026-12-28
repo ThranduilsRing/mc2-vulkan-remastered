@@ -15,6 +15,7 @@
 
 
 #include <bit>
+#include "Gates/own/MC2_CLIFF_READS_PROBE.h"
 #include "Gates/own/MC2_GROUND_SKIP_DETAIL.h"
 
 namespace vk_water_detail { bool reflect_live_active(); }
@@ -621,6 +622,7 @@ void terrain_fill_pipeline(TerrainPipelineBuild& B, const TerrainPipelineRecipe&
     }
     if (!mc2::gate::get<"MC2_TERRAIN_TAP_CULL">()) add(36, 0);   // TERRAIN-READS-2: every terrain texture read, as before
     if (mc2::gate::get<"MC2_GROUND_SKIP_DETAIL">()) add(39, 1);   // 1490: skip the stored detail read where live detail fully replaces it
+    if (mc2::gate::get<"MC2_CLIFF_READS_PROBE">()) add(40, 1);   // 1490: measuring only: crApply scan is one constant (flat cliffs)
     // TERRAIN-CACHE-PROTO: the main patches sample the material cache; skirts and the reflected pass keep the live material.
     if (!r.planar && !r.skirt && r.cache) add(35, terrainCacheMode() == 2 ? 3 : 1);
     if (key) {
