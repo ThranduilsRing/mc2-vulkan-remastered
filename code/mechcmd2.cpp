@@ -85,6 +85,7 @@ std::unique_ptr<GameSoundSystem> ownedSoundSystem;
 
 
 // NS3: fastFiles/numFastFiles/maxFastFiles defined in mclib/fastfile.cpp (engine boundary).
+extern long ffLastError;
 
 long FilterState = gos_FilterNone;
 bool quitGame = FALSE;
@@ -524,7 +525,8 @@ void __stdcall InitializeGameEngine()
 					while (systemFile.readIdString(fastFileId,fileName,99) == NO_ERR)
 					{
 						bool result = FastFileInit(fileName);
-						if (!result)
+						// An absent file (ffLastError 2) is normal in the pak release: system.cfg lists FSTs it does not ship.
+						if (!result && ffLastError != 2)
 							STOP(("Unable to startup fastfiles.  Probably an old one in the directory!!"));
 	
 						fileNum++;
