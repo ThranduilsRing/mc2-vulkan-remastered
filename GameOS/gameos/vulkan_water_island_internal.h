@@ -204,6 +204,7 @@ struct WaterIsland : mc2vk::IslandState {
     int reflectionDivisor = 1;
     bool reflectionValid = false;
     bool reflectionLive = false;
+    bool mirrorRefused = false;   // the live mirror's memory was refused: sky reflection until the quality changes or the island is rebuilt
     bool reflectionInitialized = false;
     bool planarDepthInitialized = false;
     bool mapHasWater = false;

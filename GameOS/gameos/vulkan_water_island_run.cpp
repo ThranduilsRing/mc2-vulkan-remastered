@@ -407,7 +407,7 @@ extern "C" int mc2_vk_water_island_prewarm(int w,int h) {
     if (mc2_diag::tagRequested("VK_WATER_MISSION")) vlog("[VK_WATER_MISSION v1] recipes=%u cpu_recipes=%u", g_health.recipeCount, WaterStream::GetRecipeCount());
     // The live planar islands are otherwise created inside the first drawn frame (prepareProps/prepareTerrain create them on first need, e.g. after a
     // reflection-quality switch); dry maps and Off/Low/baked reflections never record them, so they are not compiled at load.
-    if (s->mapHasWater && reflect_live_active()) {
+    if (s->mapHasWater && reflect_live_active() && !s->mirrorRefused) {
         if (![&] { MC2_LOAD_SCOPE("water.planarProps"); return mc2::waterplanar::prewarmProps(s->planarProps, w, h); }()) return 0;
         MC2_LOAD_SCOPE("water.planarTerrain"); (void)mc2::waterplanar::prewarmTerrain(s->planarTerrain, w, h);
     }
@@ -657,7 +657,8 @@ static int run_water(
 
     // Live tier switch (Low/Medium <-> High): swap the reflection colour image before this frame's descriptors are written,
     // so the frame never samples a retired bake or a stale-size image.
-    if (s->mapHasWater && s->reflectionLive != reflect_live_active() && !init_reflection(s)) { setFallback("reflection_init_failed"); s->disabled = true; return 0; }
+    if (s->mirrorRefused && !reflect_live_active()) s->mirrorRefused = false;   // the quality changed: the next High tries the mirror again
+    if (s->mapHasWater && s->reflectionLive != (reflect_live_active() && !s->mirrorRefused) && !init_reflection(s)) { setFallback("reflection_init_failed"); s->disabled = true; return 0; }
     refresh_hdri_sampler(s);
     const std::array<VkImageView,4> views{s->hdriTexture.view(),s->shHTexture.view(),s->shMTexture.view(),s->maskView};
     if (s->imageDescriptorsDirty[par] || s->boundTextures[par]!=views) {
@@ -707,7 +708,7 @@ static int run_water(
         // Conservative superset of the GPU cull: false means it admits no water triangle. Also bounds the live reflection walk.
         waterInView = patchLighting || (s->mapHasWater && WaterStream::AnyWaterChunkInFrustum(*nat));
         reflectThisFrame=!patchLighting && waterInView && gos_GetWaterReflectionQuality()==2 && mc2::options::current().reflectionQuality>0
-            && !reflect_bake_active() && WaterStream::NativeWaterInFrustum(*nat,shoreSdf,bounds);
+            && !reflect_bake_active() && s->reflectionLive && WaterStream::NativeWaterInFrustum(*nat,shoreSdf,bounds);
         const auto coveragePixels=mc2::waterplanar::paddedPixels(bounds,w,h);
         s->reflectionCoverageScissor={{coveragePixels[0],coveragePixels[1]},
             {static_cast<uint32_t>(coveragePixels[2]-coveragePixels[0]),static_cast<uint32_t>(coveragePixels[3]-coveragePixels[1])}};
