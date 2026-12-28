@@ -1,0 +1,507 @@
+// The update notice's rules and its network thread. See update_check.h.
+#include "update_check.h"
+#include "save_archive.h"
+#include "../3rdparty/include/nlohmann/json.hpp"
+#include "../Gates/render_options_cfg.h"
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <fstream>
+#include <curl/curl.h>
+
+namespace mc2::update {
+using json = nlohmann::json;
+namespace fs = std::filesystem;
+
+namespace {
+bool digits(std::string_view s, std::size_t maxLen) {
+    return !s.empty() && s.size() <= maxLen && std::all_of(s.begin(), s.end(), [](char c) { return c >= '0' && c <= '9'; });
+}
+bool isHex64(std::string_view s) {
+    return s.size() == 64 && std::all_of(s.begin(), s.end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); });
+}
+std::string lower(std::string s) {
+    for (auto& c : s) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    return s;
+}
+std::FILE* openFile(const fs::path& path, bool append) {
+#ifdef _WIN32
+    return _wfopen(path.c_str(), append ? L"ab" : L"wb");   // the game folder may have a name outside the ANSI page
+#else
+    return std::fopen(path.c_str(), append ? "ab" : "wb");
+#endif
+}
+bool endsWith(std::string_view s, std::string_view tail) { return s.size() >= tail.size() && s.substr(s.size() - tail.size()) == tail; }
+bool hostAllowed(std::string_view host) {
+    return host == "github.com" || endsWith(host, ".github.com") || host == "githubusercontent.com" || endsWith(host, ".githubusercontent.com");
+}
+// Nesting deeper than 16 is never a release answer: refused before the parser sees it (as code/net/lobby_client.cpp).
+bool nestingOk(std::string_view s) {
+    int depth = 0;
+    bool inString = false, escape = false;
+    for (char c : s) {
+        if (inString) { if (escape) escape = false; else if (c == '\\') escape = true; else if (c == '"') inString = false; continue; }
+        if (c == '"') inString = true;
+        else if (c == '{' || c == '[') { if (++depth > 16) return false; }
+        else if (c == '}' || c == ']') --depth;
+    }
+    return true;
+}
+}   // namespace
+
+std::optional<Version> parseVersion(std::string_view text) {
+    Version v;
+    int* parts[3] = {&v.major, &v.minor, &v.patch};
+    for (int k = 0; k < 3; ++k) {
+        const auto dot = k < 2 ? text.find('.') : text.size();
+        if (dot == std::string_view::npos) return std::nullopt;
+        const auto part = text.substr(0, dot);
+        if (!digits(part, 4) || (part.size() > 1 && part[0] == '0')) return std::nullopt;
+        *parts[k] = std::stoi(std::string(part));
+        text.remove_prefix(k < 2 ? dot + 1 : dot);
+    }
+    if (!text.empty()) return std::nullopt;
+    return v;
+}
+
+std::optional<Version> tagVersion(std::string_view tag) {
+    constexpr std::string_view prefix = "vulkan-";
+    if (tag.substr(0, prefix.size()) != prefix) return std::nullopt;
+    return parseVersion(tag.substr(prefix.size()));
+}
+
+std::string versionText(const Version& v) {
+    return std::to_string(v.major) + "." + std::to_string(v.minor) + "." + std::to_string(v.patch);
+}
+
+Platform thisPlatform() {
+#if defined(_WIN32)
+    return Platform::Windows;
+#elif defined(__APPLE__)
+    return Platform::Mac;
+#else
+    return Platform::Linux;
+#endif
+}
+
+std::vector<std::string> wantedFiles(Platform platform, const Version& v) {
+    std::vector<std::string> out{"mc2-update-" + versionText(v) + ".zip"};
+    if (platform == Platform::Linux) out.push_back("mc2-linux-x86_64.tar.gz");
+    if (platform == Platform::Mac) out.push_back("mc2-macos-arm64.zip");
+    return out;
+}
+
+bool allowedUrl(std::string_view url, bool devLocal) {
+    bool https = true;
+    if (url.substr(0, 8) == "https://") url.remove_prefix(8);
+    else if (devLocal && url.substr(0, 7) == "http://") { https = false; url.remove_prefix(7); }
+    else return false;
+    const auto end = url.find_first_of("/?#");
+    const std::string_view authority = url.substr(0, end);
+    if (authority.empty() || authority.find('@') != std::string_view::npos) return false;
+    if (std::any_of(url.begin(), url.end(), [](char c) { return static_cast<unsigned char>(c) <= 0x20 || c == '\\' || c == 0x7F; })) return false;
+    const auto colon = authority.find(':');
+    const std::string host = lower(std::string(authority.substr(0, colon)));
+    const std::string_view port = colon == std::string_view::npos ? std::string_view() : authority.substr(colon + 1);
+    if (!https) return host == "127.0.0.1" && digits(port, 5);
+    if (!port.empty() && port != "443") return false;
+    return hostAllowed(host);
+}
+
+std::uint64_t Release::totalBytes() const {
+    std::uint64_t total = 0;
+    for (const auto& f : files) total += f.size;
+    return total;
+}
+
+std::optional<Release> parseRelease(std::string_view body, const Version& current, Platform platform, bool devLocal) {
+    if (body.size() > maxReleaseBytes || !nestingOk(body)) return std::nullopt;
+    const json doc = json::parse(body.begin(), body.end(), nullptr, false);
+    if (doc.is_discarded() || !doc.is_object()) return std::nullopt;
+    const auto flag = [&](const char* key) { const auto it = doc.find(key); return it != doc.end() && it->is_boolean() && it->get<bool>(); };
+    if (flag("draft") || flag("prerelease")) return std::nullopt;
+    const auto tag = doc.find("tag_name");
+    if (tag == doc.end() || !tag->is_string()) return std::nullopt;
+    const auto version = tagVersion(tag->get_ref<const std::string&>());
+    if (!version || !(*version > current)) return std::nullopt;
+    const auto assets = doc.find("assets");
+    if (assets == doc.end() || !assets->is_array() || assets->size() > 200) return std::nullopt;
+    Release r;
+    r.version = *version;
+    r.page = std::string(releasesPage) + "/tag/vulkan-" + versionText(*version);
+    auto names = wantedFiles(platform, *version);
+    names.push_back(sumsName);
+    for (const auto& name : names) {
+        const json* found = nullptr;
+        for (const auto& a : *assets) {
+            if (!a.is_object()) return std::nullopt;
+            const auto n = a.find("name");
+            if (n == a.end() || !n->is_string() || n->get_ref<const std::string&>() != name) continue;
+            if (found) return std::nullopt;   // the same name twice: which one is meant cannot be known
+            found = &a;
+        }
+        if (!found) return std::nullopt;
+        const auto url = found->find("browser_download_url");
+        const auto size = found->find("size");
+        if (url == found->end() || !url->is_string() || !allowedUrl(url->get_ref<const std::string&>(), devLocal)) return std::nullopt;
+        if (size == found->end() || !size->is_number_unsigned()) return std::nullopt;
+        const std::uint64_t bytes = size->get<std::uint64_t>();
+        if (bytes == 0 || bytes > (name == sumsName ? maxSumsBytes : maxAssetBytes)) return std::nullopt;
+        r.files.push_back({name, url->get<std::string>(), bytes});
+    }
+    return r;
+}
+
+std::optional<std::map<std::string, std::string>> parseSums(std::string_view text) {
+    std::map<std::string, std::string> out;
+    if (text.size() > maxSumsBytes) return std::nullopt;
+    for (std::size_t pos = 0; pos < text.size();) {
+        auto end = text.find('\n', pos);
+        if (end == std::string_view::npos) end = text.size();
+        std::string_view line = text.substr(pos, end - pos);
+        pos = end + 1;
+        if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
+        if (line.empty() || line[0] == '#') continue;
+        if (line.size() < 67 || !isHex64(line.substr(0, 64)) || line[64] != ' ' || (line[65] != ' ' && line[65] != '*')) return std::nullopt;
+        const std::string name(line.substr(66));
+        const std::string sum = lower(std::string(line.substr(0, 64)));
+        if (name.empty() || name.find_first_of("/\\") != std::string::npos) return std::nullopt;
+        const auto [it, added] = out.emplace(name, sum);
+        if (!added && it->second != sum) return std::nullopt;
+    }
+    return out;
+}
+
+Resume resumeFrom(std::uint64_t have, std::uint64_t want) {
+    if (have > want) return {0, true, false};
+    if (have == want) return {want, false, true};
+    return {have, false, false};
+}
+
+Answer resumeAnswer(int status, std::uint64_t from, std::uint64_t want) {
+    if (status == 206) return from > 0 ? Answer::Append : Answer::Restart;
+    if (status == 200) return Answer::Restart;
+    if (status == 416 && from == want) return Answer::Complete;
+    return Answer::Refuse;
+}
+
+std::uint64_t neededSpace(std::uint64_t downloadBytes) { return 3 * downloadBytes + spareBytes; }
+
+std::string hexDigest(const std::uint8_t* digest, std::size_t n) {
+    static const char* hex = "0123456789abcdef";
+    std::string out;
+    for (std::size_t i = 0; i < n; ++i) { out += hex[digest[i] >> 4]; out += hex[digest[i] & 15]; }
+    return out;
+}
+
+std::string fileSha256(const fs::path& path, const std::atomic<bool>* cancel) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return {};
+    save::Sha256 sha;
+    std::vector<std::uint8_t> chunk(1 << 20);
+    while (in) {
+        if (cancel && cancel->load()) return {};
+        in.read(reinterpret_cast<char*>(chunk.data()), static_cast<std::streamsize>(chunk.size()));
+        const auto got = static_cast<std::size_t>(in.gcount());
+        if (got) sha.update(std::span<const std::uint8_t>(chunk.data(), got));
+    }
+    if (in.bad()) return {};
+    const auto d = sha.finish();
+    return hexDigest(d.data(), d.size());
+}
+
+std::optional<State> parseState(std::string_view text) {
+    State s;
+    const auto end = text.find('\n');
+    std::string_view word = text.substr(0, end);
+    if (!word.empty() && word.back() == '\r') word.remove_suffix(1);
+    while (!word.empty() && word.back() == ' ') word.remove_suffix(1);
+    if (word != "ready" && word != "applying" && word != "done" && word != "rolledback" && word != "failed") return std::nullopt;
+    s.word = std::string(word);
+    if (end != std::string_view::npos) {
+        std::string_view reason = text.substr(end + 1);
+        reason = reason.substr(0, reason.find('\n'));
+        if (!reason.empty() && reason.back() == '\r') reason.remove_suffix(1);
+        for (char c : reason.substr(0, 200)) if (static_cast<unsigned char>(c) >= 0x20) s.reason += c;
+    }
+    return s;
+}
+
+bool updateCheckOn(std::string_view optionsText) {
+    const auto v = mc2::options::cfg::get(optionsText, "UpdateCheck");
+    if (!v) return true;
+    const std::string value = lower(*v);
+    return !(value == "false" || value == "0");
+}
+
+bool checkAllowed(bool optionOn, bool smoke, bool scripted) { return optionOn && !smoke && !scripted; }
+
+fs::path workRoot(const fs::path& game) { return game / ".mc2-update"; }
+fs::path workFolder(const fs::path& game, const Version& v) { return workRoot(game) / versionText(v); }
+
+std::string helperName(Platform platform) { return platform == Platform::Windows ? "mc2_updater.exe" : "apply_update.sh"; }
+
+fs::path helperSource(Platform platform, const fs::path& game, const fs::path& programDir) {
+    return (platform == Platform::Windows ? game : programDir) / helperName(platform);
+}
+
+std::vector<std::string> helperCommand(const HelperArgs& a) {
+    const std::string version = versionText(a.version);
+    const auto file = [&](const std::string& name) { return (a.work / name).string(); };
+    const auto names = wantedFiles(a.platform, a.version);
+    if (a.platform == Platform::Windows)
+        return {a.helper.string(), "--game", a.game.string(), "--zip", file(names[0]), "--version", version, "--wait-pid", std::to_string(a.pid), "--restart"};
+    std::vector<std::string> out{"/bin/sh", a.helper.string(), "--game", a.game.string(), "--package", file(names[1]), "--update", file(names[0]),
+                                 "--version", version, "--wait-pid", std::to_string(a.pid)};
+    if (a.platform == Platform::Mac && !a.app.empty()) { out.push_back("--app"); out.push_back(a.app.string()); }
+    return out;
+}
+
+// ---- network ----
+
+struct Updater::Net {
+    struct Sink {
+        CURL* curl = nullptr;
+        std::string* text = nullptr;        // the answer in memory, or
+        std::FILE* file = nullptr;          // the partial file
+        fs::path path;
+        std::uint64_t from = 0, want = 0, got = 0, limit = 0;
+        bool decided = false, keep = false, tooLong = false, ioError = false;
+        std::atomic<std::uint64_t>* progress = nullptr;
+    };
+    static std::size_t write(char* p, std::size_t size, std::size_t n, void* user) {
+        auto* s = static_cast<Sink*>(user);
+        const std::size_t bytes = size * n;
+        if (!s->decided) {   // the first body bytes: the status line is known, so is what to do with them
+            s->decided = true;
+            long status = 0;
+            curl_easy_getinfo(s->curl, CURLINFO_RESPONSE_CODE, &status);
+            s->keep = status == 200 || status == 206;
+            if (s->file && s->keep && resumeAnswer(static_cast<int>(status), s->from, s->want) == Answer::Restart && s->from > 0) {
+                std::fclose(s->file);   // the server sends the whole file: start the partial again
+                s->file = openFile(s->path, false);
+                s->from = 0;
+                s->limit = s->want;
+                if (!s->file) { s->ioError = true; return 0; }
+            }
+        }
+        if (!s->keep) return bytes;   // a redirect's or an error's body: read and dropped
+        if (s->got + bytes > s->limit) { s->tooLong = true; return 0; }
+        if (s->text) s->text->append(p, bytes);
+        else if (std::fwrite(p, 1, bytes, s->file) != bytes) { s->ioError = true; return 0; }
+        s->got += bytes;
+        if (s->progress) *s->progress = s->from + s->got;
+        return bytes;
+    }
+    struct Result { CURLcode rc = CURLE_FAILED_INIT; int status = 0; std::string location; };
+    // One transfer on a multi handle polled every 50 ms, so a quit or CANCEL is seen at once (as LobbyClient::Http::pump).
+    static Result fetch(const std::string& url, Sink& sink, bool devLocal, bool longTransfer, const std::atomic<bool>& stop, const std::atomic<bool>& cancel,
+                        const std::string& agent) {
+        static std::once_flag once;
+        std::call_once(once, [] { curl_global_init(CURL_GLOBAL_DEFAULT); });
+        Result r;
+        CURL* c = curl_easy_init();
+        if (!c) return r;
+        sink.curl = c;
+        const bool https = url.rfind("https://", 0) == 0;
+        curl_slist* headers = curl_slist_append(nullptr, "Accept: application/vnd.github+json, application/octet-stream");
+        curl_easy_setopt(c, CURLOPT_URL, url.c_str());
+        curl_easy_setopt(c, CURLOPT_HTTPHEADER, headers);
+        curl_easy_setopt(c, CURLOPT_USERAGENT, agent.c_str());   // the program name and version, nothing else
+        curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 0L);         // each redirect is checked by allowedUrl()
+        curl_easy_setopt(c, CURLOPT_SSL_VERIFYPEER, 1L);
+        curl_easy_setopt(c, CURLOPT_SSL_VERIFYHOST, 2L);
+#ifdef _WIN32
+        curl_easy_setopt(c, CURLOPT_SSL_OPTIONS, static_cast<long>(CURLSSLOPT_REVOKE_BEST_EFFORT));
+#endif
+#if LIBCURL_VERSION_NUM >= 0x075500
+        curl_easy_setopt(c, CURLOPT_PROTOCOLS_STR, https || !devLocal ? "https" : "http");
+#else
+        curl_easy_setopt(c, CURLOPT_PROTOCOLS, https || !devLocal ? CURLPROTO_HTTPS : CURLPROTO_HTTP);
+#endif
+        curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
+        curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT_MS, longTransfer ? 15000L : 5000L);
+        if (longTransfer) {   // no limit on the whole: a slow line still finishes; a stalled one ends after 30 s
+            curl_easy_setopt(c, CURLOPT_LOW_SPEED_LIMIT, 1L);
+            curl_easy_setopt(c, CURLOPT_LOW_SPEED_TIME, 30L);
+        } else curl_easy_setopt(c, CURLOPT_TIMEOUT_MS, 10000L);
+        if (sink.from > 0) curl_easy_setopt(c, CURLOPT_RESUME_FROM_LARGE, static_cast<curl_off_t>(sink.from));
+        curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, &Net::write);
+        curl_easy_setopt(c, CURLOPT_WRITEDATA, &sink);
+        if (CURLM* multi = curl_multi_init()) {
+#if LIBCURL_VERSION_NUM >= 0x081000
+            curl_multi_setopt(multi, CURLMOPT_QUICK_EXIT, 1L);
+#endif
+            curl_multi_add_handle(multi, c);
+            int running = 1;
+            while (running > 0 && !stop.load() && !cancel.load()) {
+                if (curl_multi_perform(multi, &running) != CURLM_OK) break;
+                if (running > 0 && curl_multi_poll(multi, nullptr, 0, 50, nullptr) != CURLM_OK) break;
+            }
+            r.rc = CURLE_ABORTED_BY_CALLBACK;
+            int left = 0;
+            while (CURLMsg* msg = curl_multi_info_read(multi, &left)) if (msg->msg == CURLMSG_DONE) r.rc = msg->data.result;
+            curl_multi_remove_handle(multi, c);
+            curl_multi_cleanup(multi);
+        }
+        long status = 0;
+        curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &status);
+        r.status = static_cast<int>(status);
+        char* location = nullptr;
+        if (curl_easy_getinfo(c, CURLINFO_REDIRECT_URL, &location) == CURLE_OK && location) r.location = location;
+        curl_slist_free_all(headers);
+        curl_easy_cleanup(c);
+        return r;
+    }
+};
+
+Updater::Updater(std::string address, Version current, Platform platform, bool devLocal)
+    : address_(std::move(address)), current_(current), platform_(platform), devLocal_(devLocal) {}
+
+Updater::~Updater() {
+    stop_ = true;
+    cancel_ = true;
+    if (thread_.joinable()) thread_.join();   // the pump sees stop_ within 50 ms
+}
+
+Updater::Status Updater::status() const {
+    std::lock_guard lk(m_);
+    return status_;
+}
+
+void Updater::check() {
+    std::lock_guard lk(m_);
+    if (status_.phase != Phase::Idle) return;
+    status_.phase = Phase::Checking;
+    thread_ = std::thread([this] { run(0, {}); });
+}
+
+void Updater::download(const fs::path& game) {
+    std::lock_guard lk(m_);
+    if (status_.phase != Phase::Available && status_.phase != Phase::Failed) return;
+    if (!status_.release) return;
+    if (thread_.joinable()) thread_.join();   // the check (or the failed download) has ended
+    cancel_ = false;
+    status_.phase = Phase::Downloading;
+    status_.error.clear();
+    status_.folderRefused = false;
+    status_.doneBytes = 0;
+    status_.totalBytes = status_.release->totalBytes();
+    thread_ = std::thread([this, game] { run(1, game); });
+}
+
+void Updater::cancel() { cancel_ = true; }
+
+void Updater::fail(std::string text, bool folderRefused) {
+    std::lock_guard lk(m_);
+    status_.phase = Phase::Failed;
+    status_.error = std::move(text);
+    status_.folderRefused = folderRefused;
+}
+
+void Updater::run(int job, fs::path game) {
+    const std::string agent = "mc2-vulkan-remastered/" + versionText(current_);
+    // GET with redirects that allowedUrl() accepts (at most 5).
+    const auto get = [&](std::string url, Net::Sink& sink, bool longTransfer) {
+        Net::Result r;
+        for (int hop = 0; hop < 6; ++hop) {
+            if (!allowedUrl(url, devLocal_)) return Net::Result{};
+            sink.decided = false;
+            r = Net::fetch(url, sink, devLocal_, longTransfer, stop_, cancel_, agent);
+            if (r.status < 300 || r.status >= 400 || r.location.empty()) return r;
+            url = r.location;
+        }
+        return Net::Result{};
+    };
+    if (job == 0) {
+        std::string body;
+        Net::Sink sink;
+        sink.text = &body;
+        sink.limit = maxReleaseBytes;
+        const auto r = get(address_, sink, false);
+        std::optional<Release> release;
+        if (r.rc == CURLE_OK && r.status == 200 && !sink.tooLong) release = parseRelease(body, current_, platform_, devLocal_);
+        std::lock_guard lk(m_);
+        status_.phase = release ? Phase::Available : Phase::None;   // no internet, an error, a slow answer: nothing visible
+        status_.release = std::move(release);
+        return;
+    }
+    Release release;
+    {
+        std::lock_guard lk(m_);
+        release = *status_.release;
+    }
+    const fs::path work = workFolder(game, release.version);
+    std::error_code ec;
+    fs::create_directories(work, ec);
+    if (ec || !fs::is_directory(work, ec)) return fail("The game folder cannot be written. Get the update from the release page.", true);
+    const auto space = fs::space(work, ec);
+    if (!ec && space.available < neededSpace(release.totalBytes()))
+        return fail("Not enough free disk space. The update needs " + std::to_string(neededSpace(release.totalBytes()) >> 20) + " MB.");
+    std::uint64_t finished = 0;
+    for (const auto& asset : release.files) {
+        const fs::path final = work / asset.name;   // asset.name is one of our own names (parseRelease)
+        const fs::path part = work / (asset.name + ".part");
+        if (fs::file_size(final, ec) == asset.size && !ec) { finished += asset.size; continue; }
+        fs::remove(final, ec);
+        const std::uint64_t have = fs::exists(part, ec) ? fs::file_size(part, ec) : 0;
+        const Resume resume = resumeFrom(ec ? 0 : have, asset.size);
+        if (!resume.complete) {
+            std::atomic<std::uint64_t> progress{resume.from};
+            Net::Sink sink;
+            sink.path = part;
+            sink.from = resume.from;
+            sink.want = asset.size;
+            sink.limit = asset.size - resume.from;
+            sink.progress = &progress;
+            sink.file = openFile(part, !(resume.restart || resume.from == 0));
+            if (!sink.file) return fail("The game folder cannot be written. Get the update from the release page.", true);
+            std::atomic<bool> done{false};
+            std::thread meter([&] {   // progress in MB for the window, while the transfer runs
+                while (!done.load()) {
+                    { std::lock_guard lk(m_); status_.doneBytes = finished + progress.load(); }
+                    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                }
+            });
+            const auto r = get(asset.url, sink, true);
+            done = true;
+            meter.join();
+            if (sink.file) std::fclose(sink.file);
+            if (stop_ || cancel_) return fail("Download stopped. UPDATE goes on where it stopped.");
+            if (sink.ioError) return fail("The game folder cannot be written. Get the update from the release page.", true);
+            if (sink.tooLong) { fs::remove(part, ec); return fail("A download was larger than the release says. Try again later."); }
+            if (r.rc == CURLE_RANGE_ERROR) { fs::remove(part, ec); return fail("The server cannot resume the download. UPDATE starts it again."); }   // libcurl refuses a 200 to a Range request
+            const Answer answer = resumeAnswer(r.status, sink.from, asset.size);
+            if (answer == Answer::Refuse || (r.rc != CURLE_OK && answer != Answer::Complete))
+                return fail("The download did not finish. UPDATE goes on where it stopped.");
+        }
+        if (fs::file_size(part, ec) != asset.size || ec) { fs::remove(part, ec); return fail("A download has the wrong size. Try again."); }
+        fs::rename(part, final, ec);
+        if (ec) return fail("The game folder cannot be written. Get the update from the release page.", true);
+        finished += asset.size;
+        std::lock_guard lk(m_);
+        status_.doneBytes = finished;
+    }
+    // Every file is checked against SHA256SUMS.txt before anything starts; a file that does not match is removed so the next try fetches it again.
+    std::string sumsText;
+    {
+        std::ifstream in(work / sumsName, std::ios::binary);
+        sumsText.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    const auto sums = parseSums(sumsText);
+    if (!sums) { fs::remove(work / sumsName, ec); return fail("The checksum list is damaged. Try again."); }
+    for (const auto& name : wantedFiles(platform_, release.version)) {
+        const auto it = sums->find(name);
+        const std::string got = fileSha256(work / name, &cancel_);
+        if (cancel_ || stop_) return fail("Download stopped. UPDATE goes on where it stopped.");
+        if (it == sums->end() || got != it->second) {
+            fs::remove(work / name, ec);
+            return fail("A downloaded file is damaged and was removed. Try again.");
+        }
+    }
+    std::lock_guard lk(m_);
+    status_.phase = Phase::Ready;
+    status_.doneBytes = status_.totalBytes;
+}
+
+}   // namespace mc2::update

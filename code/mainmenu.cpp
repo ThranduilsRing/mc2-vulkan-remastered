@@ -18,6 +18,7 @@ MainMenu.cpp			: Implementation of the MainMenu component.
 #include "career_preview.h"
 #include "career_dialog.h"
 #include "mods_window.h"
+#include "update_check.h"
 #include "coop_page.h"
 #include "prewarm.h"
 #include"logisticsdialog.h"
@@ -1958,6 +1959,7 @@ void MainMenu::render()
 				CareerDialog::drawEntry(*this, textObjects[1].font.getTempHandle());
 				if (CareerDialog::entryClicked(*this)) CareerDialog::instance()->begin();
 			}
+			if (mc2::update::menu::draw(true)) gos_TerminateApplication();   // 1559: the update notice; true = its helper runs, quit
 			mc2::modsmenu::drawWindow();
 		}
 		const auto* button = getButton(MM_MSG_MULTIPLAYER);
