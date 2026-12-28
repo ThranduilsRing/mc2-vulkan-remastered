@@ -443,7 +443,9 @@ void MPLoadMap::seedFromCampaign()
 
 		 if ( newest.valid() )
 		 {
-			 if ( strlen( campaignFileName ) && ( newest.group || newest.missions ) )
+			 long group = newest.group;
+			 long missions = newest.missions;
+			 if ( strlen( campaignFileName ) && ( group || missions ) )
 			 {
 				FitIniFile campaignFile;
 				if ( NO_ERR != campaignFile.open( campaignFileName ) )
