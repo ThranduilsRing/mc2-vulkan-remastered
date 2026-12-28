@@ -825,6 +825,7 @@ extern "C" void mission_phase_report()
         graphics::main_phase("mission_load_warmup_arm");
         mc2::warmup::arm(g_loadingDraw, SDL_GetPerformanceCounter());
     }
+    graphics::main_phase("mission_load_report");
     graphics::set_loading_draw(nullptr);
     if (g_sdl_window)
         graphics::apply_os_cursor_policy("mission_ready", !g_focus_lost);
@@ -856,6 +857,7 @@ extern "C" void mission_phase_report()
     // Mission load is over: the GPU memory every later frame starts from (the smoke report's load-end VRAM line).
     mc2::gpumem::log("load_end");
     g_missionReadyTrace = SDL_GetPerformanceCounter();
+    graphics::main_phase("mission_start_after_report");
 }
 
 #if !defined(DISABLE_GAMEOS_MAIN)
