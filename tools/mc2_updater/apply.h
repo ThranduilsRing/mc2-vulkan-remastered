@@ -219,14 +219,15 @@ inline bool extractEntry(const fs::path& zip, const ZipEntry& z, const fs::path&
         if (z.method == 0) { emit(inBuf.data(), take); continue; }
         s.next_in = inBuf.data();
         s.avail_in = static_cast<uInt>(take);
-        while (s.avail_in > 0 && !ended) {
+        while (!ended) {   // zlib may hold output after the input is used up: go on while the output buffer came back full
             s.next_out = outBuf.data();
             s.avail_out = static_cast<uInt>(outBuf.size());
             const int rc = inflate(&s, Z_NO_FLUSH);
-            if (rc != Z_OK && rc != Z_STREAM_END) { ok = false; break; }
+            if (rc != Z_OK && rc != Z_STREAM_END && !(rc == Z_BUF_ERROR && s.avail_in == 0)) { ok = false; break; }
             emit(outBuf.data(), outBuf.size() - s.avail_out);
             if (rc == Z_STREAM_END) ended = true;
             if (written > z.size) { ok = false; break; }
+            if (s.avail_out != 0 && s.avail_in == 0) break;   // wants more input
         }
     }
     if (z.method == 8) inflateEnd(&s);
@@ -307,12 +308,25 @@ inline std::string targetFor(const fs::path& game, const fs::path& work, const s
     return source + ".new";
 }
 
+// The player's own files (the list of install.sh and mc2_setup.py): a copy in the zip never replaces one that exists.
+inline bool playerFile(std::string_view name) {
+    const auto n = foldCase(name);
+    const auto top = n.substr(0, n.find('/'));
+    if (n.rfind("data/savegame", 0) == 0) return true;
+    if (top == "options.cfg" || top == "orgprefs.cfg" || top == "mods.cfg" || top == "mods_active.cfg" || top == "imgui.ini" || top == "launcher_env.json" ||
+        top == "saved_bookmarks" || top == "editor_recent.txt" || top == "savegame" || top == "saves" || top == "cache" || top == "crashes" || top == "logs" ||
+        top == "debug_state" || top == "pipeline-warm")
+        return true;
+    return top.rfind("prefs", 0) == 0 && top.size() > 4 && top.compare(top.size() - 4, 4, ".cfg") == 0;
+}
+
 inline std::vector<Step> makePlan(const fs::path& game, const fs::path& work, const std::vector<ZipEntry>& entries) {
     std::vector<Step> plan;
     std::optional<Step> exe;
     std::error_code ec;
     for (const auto& z : entries) {
         if (z.dir()) continue;
+        if (playerFile(z.name) && fs::exists(fs::symlink_status(game / fromUtf8(z.name), ec))) continue;   // theirs stays
         Step s{z.name, targetFor(game, work, z.name), false};
         s.hadOld = fs::exists(fs::symlink_status(game / fromUtf8(s.target), ec));
         if (foldCase(z.name) == "mc2.exe") exe = s; else plan.push_back(s);
@@ -552,7 +566,7 @@ inline std::vector<std::string> resumeCommand(const fs::path& game, int gamePid)
         const auto parts = versionParts(toUtf8(e.path().filename()));
         if (!parts || !e.is_directory(ec) || !fs::exists(e.path() / "mc2_updater.exe", ec)) continue;
         const auto j = readJournal(e.path());
-        if (!j || !j->unfinished() || (!work.empty() && *parts <= best)) continue;
+        if (!j || !(j->unfinished() || (j->committed && !j->finished)) || (!work.empty() && *parts <= best)) continue;   // cut off, or committed but not recorded
         work = e.path();
         best = *parts;
     }

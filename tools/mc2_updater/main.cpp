@@ -136,6 +136,9 @@ bool parseArgs(Args& a) {
 
 int work(const Args& a) {
     const auto end = [&](std::string_view word, const std::string& reason, const wchar_t* shown) {
+        // A resumed run that stops early (the game still open, a scanner on the folder) must not hide a half-done journal: stay at applying.
+        const auto j = up::readJournal(up::workFolder(a.game, a.version));
+        if (word != "done" && j && (j->unfinished() || (j->committed && !j->finished))) word = "applying";
         up::writeState(a.game, word, reason);
         up::writeLog(a.game, std::string(word) + ": " + reason);
         say(shown);

@@ -16,16 +16,31 @@ void put16(std::string& s, std::uint64_t v) { s += static_cast<char>(v & 0xFF); 
 void put32(std::string& s, std::uint64_t v) { put16(s, v & 0xFFFF); put16(s, (v >> 16) & 0xFFFF); }
 
 // A stored zip. external = the central directory's external attributes (a link: 0xA1FF << 16 with madeBy 3 << 8).
-std::string makeZip(const Files& files, std::uint64_t madeBy = 20, std::uint64_t external = 0) {
+std::string rawDeflate(const std::string& data) {
+    z_stream s{};
+    deflateInit2(&s, 9, Z_DEFLATED, -MAX_WBITS, 8, Z_DEFAULT_STRATEGY);
+    std::string out(deflateBound(&s, static_cast<uLong>(data.size())), '\0');
+    s.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(data.data()));
+    s.avail_in = static_cast<uInt>(data.size());
+    s.next_out = reinterpret_cast<Bytef*>(out.data());
+    s.avail_out = static_cast<uInt>(out.size());
+    deflate(&s, Z_FINISH);
+    out.resize(s.total_out);
+    deflateEnd(&s);
+    return out;
+}
+std::string makeZip(const Files& files, std::uint64_t madeBy = 20, std::uint64_t external = 0, bool deflated = false) {
     std::string out, cd;
-    for (const auto& [name, data] : files) {
-        const auto crc = crc32(0L, reinterpret_cast<const Bytef*>(data.data()), static_cast<uInt>(data.size()));
+    for (const auto& [name, plain] : files) {
+        const auto crc = crc32(0L, reinterpret_cast<const Bytef*>(plain.data()), static_cast<uInt>(plain.size()));
+        const std::string data = deflated ? rawDeflate(plain) : plain;
+        const auto method = deflated ? 8 : 0;
         const auto offset = out.size();
-        put32(out, 0x04034b50); put16(out, 20); put16(out, 0); put16(out, 0); put16(out, 0); put16(out, 0);
-        put32(out, crc); put32(out, data.size()); put32(out, data.size()); put16(out, name.size()); put16(out, 0);
+        put32(out, 0x04034b50); put16(out, 20); put16(out, 0); put16(out, method); put16(out, 0); put16(out, 0);
+        put32(out, crc); put32(out, data.size()); put32(out, plain.size()); put16(out, name.size()); put16(out, 0);
         out += name; out += data;
-        put32(cd, 0x02014b50); put16(cd, madeBy); put16(cd, 20); put16(cd, 0); put16(cd, 0); put16(cd, 0); put16(cd, 0);
-        put32(cd, crc); put32(cd, data.size()); put32(cd, data.size()); put16(cd, name.size()); put16(cd, 0); put16(cd, 0);
+        put32(cd, 0x02014b50); put16(cd, madeBy); put16(cd, 20); put16(cd, 0); put16(cd, method); put16(cd, 0); put16(cd, 0);
+        put32(cd, crc); put32(cd, data.size()); put32(cd, plain.size()); put16(cd, name.size()); put16(cd, 0); put16(cd, 0);
         put16(cd, 0); put16(cd, 0); put32(cd, external); put32(cd, offset);
         cd += name;
     }
@@ -130,6 +145,33 @@ TEST_CASE("updater: the zip directory is read and each file checked by CRC") {
     write(o.zip, bytes);
     CHECK_FALSE(extractEntry(o.zip, list[1], game / "y.txt", error));
     CHECK_FALSE(fs::exists(game / "y.txt"));
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: deflated files of any length extract, also when zlib holds output after the last input") {
+    const auto game = scratch("deflate");
+    auto o = install(game);
+    for (std::size_t n = 65530; n < 65545; ++n) {   // zero padding at the end of a file around the size of the output buffer
+        const std::string data(n + 130000, '\0');   // zlib holds output after the last input byte
+        write(o.zip, makeZip({{"mc2.exe", data}}, 20, 0, true));
+        std::vector<ZipEntry> list;
+        std::string error;
+        REQUIRE(readZipDirectory(o.zip, list, error));
+        CAPTURE(n);
+        CHECK(extractEntry(o.zip, list[0], game / "d.bin", error));
+        CHECK(read(game / "d.bin") == data);
+    }
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: the player's own files in the zip never replace theirs") {
+    const auto game = scratch("player");
+    auto o = install(game);
+    write(o.zip, makeZip({{"mc2.exe", newExe}, {"options.cfg", "zip options"}, {"prefs.cfg", "zip prefs"}, {"data/a.txt", "a new"}}));
+    REQUIRE(apply(o).result == Result::Done);
+    CHECK(read(game / "options.cfg") == "[MechCommander2]\nb UpdateCheck = TRUE\n");
+    CHECK(read(game / "prefs.cfg") == "zip prefs");   // none before: ours
+    CHECK(read(game / "data/a.txt") == "a new");
     fs::remove_all(game);
 }
 
@@ -264,6 +306,10 @@ TEST_CASE("updater: only an unfinished journal is resumed, the newest by number,
     CHECK(j->finished);
     finish(o, *j);   // a second finish must not record the player's later edit as the factory copy
     CHECK(read(game / ".mc2-factory/system.cfg") != "the player edited this later");
+    write(workFolder(game, "0.2.4") / "mc2_updater.exe", "helper");   // committed, cut off before the factory settings were recorded
+    write(workFolder(game, "0.2.4") / "journal.txt", "mc2-update-journal 1\nversion 0\nbegin\ncommit\n");
+    REQUIRE(resumeCommand(game, 7).size() == 10);
+    CHECK(resumeCommand(game, 7)[6] == "0.2.4");
     for (const char* v : {"0.2.9", "0.2.10"}) {
         const auto w = workFolder(game, v);
         write(w / "mc2_updater.exe", "helper");
@@ -273,6 +319,14 @@ TEST_CASE("updater: only an unfinished journal is resumed, the newest by number,
     REQUIRE(cmd.size() == 10);
     CHECK(cmd[6] == "0.2.10");
     fs::remove_all(game);
+}
+
+TEST_CASE("updater: the 0.2.1 factory settings are known by size and CRC") {
+    const fs::path res = fs::path(MC2_UPDATE_SOURCE_ROOT) / "res";   // unchanged since vulkan-0.2.1
+    CHECK(isStock021(res / "system.cfg", "system.cfg"));
+    CHECK(isStock021(res / "hiprefs.cfg", "hiprefs.cfg"));
+    CHECK_FALSE(isStock021(res / "system.cfg", "hiprefs.cfg"));
+    CHECK_FALSE(isStock021(res / "system.cfg", "minprefs.cfg"));
 }
 
 TEST_CASE("updater: a version that is not X.Y.Z names no folder") {

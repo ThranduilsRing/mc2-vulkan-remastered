@@ -1242,6 +1242,7 @@ set_source_files_properties(test_results_ui_canvas.cpp PROPERTIES COMPILE_DEFINI
 set_source_files_properties(test_colour_grade.cpp PROPERTIES COMPILE_DEFINITIONS "MC2_COLOUR_SOURCE_ROOT=\"${MC2_WORKTREE_ROOT}\"")
 set_source_files_properties(test_missiongui_input_fixes.cpp PROPERTIES COMPILE_DEFINITIONS "MC2_MISSIONGUI_SOURCE_ROOT=\"${MC2_WORKTREE_ROOT}\"")
 set_source_files_properties(test_canon_variants.cpp PROPERTIES COMPILE_DEFINITIONS "MC2_CANON_SOURCE_ROOT=\"${MC2_WORKTREE_ROOT}\"")
+set_source_files_properties(test_update_apply.cpp PROPERTIES COMPILE_DEFINITIONS "MC2_UPDATE_SOURCE_ROOT=\"${MC2_WORKTREE_ROOT}\"")
 set_source_files_properties(test_chassis_layout.cpp PROPERTIES
     INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}"
     COMPILE_DEFINITIONS "MC2_LAYOUT_SOURCE_ROOT=\"${MC2_WORKTREE_ROOT}\"")
