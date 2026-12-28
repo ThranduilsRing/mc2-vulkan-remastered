@@ -63,6 +63,7 @@ extern uint32_t g_mc2RenderFrame;   // mclib/tgl.cpp
 #include "vk_pipeline_registry.h"   // PERF-32: the props island enumerates its main-set pipelines at device init
 #include "texture_decode.h"
 #include "vk_texture_residency.h"
+#include "vk_texture_pending.h"
 #include "vk_vegetation_ground.h"
 #include "vulkan_mover_shadow.h"
 #include "Gates/render_options.h"
@@ -1874,8 +1875,16 @@ static bool prepare_mission_resources(ColorPropIsland* s) {
                 if (!cp_import_authored(s, &mf))
                     vlog("authored material upload failed; keeping legacy packet routing.");
             }
+            auto& textures = mc2vk::getOrCreateEngineVulkanContext().textures();
+            const auto bucketsHeld = [&textures](const auto& list, uint32_t count) {
+                for (uint32_t b = 0; b < count; ++b)
+                    if (!list[b] || mc2vk::residentTextureLost(list[b], [&](auto h) { return textures.contains(h); })) return false;
+                return true;
+            };
+            const bool offHeld = bucketsHeld(s->albedoTexture, s->albedoOffBuckets);
+            const bool onHeld = bucketsHeld(s->albedoOnTexture, s->albedoOnBuckets);
             if (s->materialReady && s->materialReadyOn &&
-                s->albedoGlTexImported == mf.arrayKeyOff && s->albedoOnGlTexImported == mf.arrayKeyOn) return true;
+                s->albedoGlTexImported == mf.arrayKeyOff && s->albedoOnGlTexImported == mf.arrayKeyOn && offHeld && onHeld) return true;
             bool changed = false;
             // The night emission colours of the type table, once per map (like the material arrays).
             if (!s->hotReady && mf.typeHotColors && mf.typeCount > 0) {
@@ -1886,7 +1895,7 @@ static bool prepare_mission_resources(ColorPropIsland* s) {
                 }
             }
             // ---- alpha-OFF (class 0): textured layer per type -> s_texArrayOff. ----
-            if (!s->materialReady || s->albedoGlTexImported != mf.arrayKeyOff) {
+            if (!s->materialReady || s->albedoGlTexImported != mf.arrayKeyOff || !offHeld) {
                 std::vector<int32_t> layerTbl(mf.typeCount, -1);
                 for (uint32_t t = 0; t < mf.typeCount; ++t) {
                     if (mf.typeAlphaClass[t] == 0 && mf.typeAlbedoLayer[t] >= 0)
@@ -1942,7 +1951,7 @@ static bool prepare_mission_resources(ColorPropIsland* s) {
             // ---- alpha-ON (class 1): the alpha-MIXED buildings. typeAlbedoLayer[t] is
             // ALREADY group-relative into s_texArrayOn for class-1 types, so the same
             // table shape works with the alpha-ON array + a 0.5 alpha-test in the FS. ----
-            if ((!s->materialReadyOn || s->albedoOnGlTexImported != mf.arrayKeyOn) && mf.arrayKeyOn != 0) {
+            if ((!s->materialReadyOn || s->albedoOnGlTexImported != mf.arrayKeyOn || !onHeld) && mf.arrayKeyOn != 0) {
                 std::vector<int32_t> layerOnTbl(mf.typeCount, -1);
                 for (uint32_t t = 0; t < mf.typeCount; ++t) {
                     if (mf.typeAlphaClass[t] == 1 && mf.typeAlbedoLayer[t] >= 0)
