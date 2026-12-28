@@ -899,10 +899,24 @@ void OptionsGraphics::drawPanel()
 		const gl::Plan lp = gl::plan(advancedPage, controlsPage, accessPage, graphicsTab);
 		const bool fullWidth = !lp.tabs || smallScreen;
 		const float colW = fullWidth ? (ImGui::GetContentRegionAvail().x - static_cast<float>(lp.columns - 1) * colGap) / static_cast<float>(lp.columns) : gl::kTabColW * kx;
-		const float labelW = colW * lm.labelFrac;
 		const float rowTop0 = ImGui::GetCursorPosY();
 		for (int col = 0; col < lp.columns; ++col)
 		{
+			float labelW = colW * lm.labelFrac;
+			if (smallScreen)
+			{
+				// Controls get at least half the column; only a longer label may push them right.
+				float need = 0.f;
+				const auto note = [&](const char* s) { need = std::max(need, ImGui::CalcTextSize(s).x); };
+				for (int gi = 0; gi < lp.cols[col].count; ++gi)
+				{
+					const gl::Group gg = lp.cols[col].groups[gi];
+					if (gg == gl::Group::Display) { note("Resolution"); note("Video card"); note("Monitor"); note("Display mode"); note("Classic look"); }
+					if (gg == gl::Group::Gamepad) { for (int a = 0; a < gos::gamepad::kActionCount; ++a) note(gos::gamepad::kActionNames[a]); note("Gamepad"); note("JOYSTICK / HOTAS (EXPERIMENTAL)"); }
+					for (const gp::Row& row : gp::kRows) if (gl::rowGroup(row) == gg) note(row.label);
+				}
+				labelW = std::min(colW - gl::kMinControlW * kx, std::max(colW * 0.5f, need + 6.f * kx));
+			}
 			ImGui::SetCursorPos(ImVec2(ImGui::GetStyle().WindowPadding.x + col * (colW + colGap), rowTop0));
 			ImGui::BeginGroup();
 			for (int gi = 0; gi < lp.cols[col].count; ++gi)

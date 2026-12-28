@@ -56,7 +56,7 @@ inline Metrics metricsFor(float drawableHeight, float ky) {
     if (s == 1.f) return kMetrics;
     Metrics m = kMetrics;
     m.font *= s; m.framePadY *= s; m.spacingY *= s; m.headerGap *= s;
-    m.labelFrac = std::min(0.74f, m.labelFrac * s);
+    m.labelFrac = std::min(0.5f, m.labelFrac * s);
     return m;
 }
 

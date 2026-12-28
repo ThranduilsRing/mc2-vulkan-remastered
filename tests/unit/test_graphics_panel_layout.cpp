@@ -173,4 +173,6 @@ TEST_CASE("graphics layout/small screens grow rows to readable pixels and keep 1
     CHECK(gl::metricsFor(1080.f, 1.8f).font == gl::metrics().font);
     CHECK(gl::metricsFor(1440.f, 2.4f).spacingY == gl::metrics().spacingY);
     CHECK(gl::uiFontPx(gl::metricsFor(800.f, 0.75f).font, 0.75f) == gl::uiFontPx(small.font, 1.2f));
+    CHECK(small.labelFrac <= 0.5f);
+    CHECK(gl::columnWidth(gl::plan(false, false, false, 0)) * (1.f - small.labelFrac) >= gl::columnWidth(gl::plan(false, false, false, 0)) * 0.5f);
 }
