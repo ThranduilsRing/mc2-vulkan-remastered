@@ -61,15 +61,21 @@ inline fs::path workFolder(const fs::path& game, std::string_view version) { ret
 
 // ---- state.txt and update.log ----
 
-inline void writeState(const fs::path& game, std::string_view word, std::string_view reason) {
+inline bool syncFile(const fs::path& path);
+
+// false = state.txt is not on disk as written: the caller must not go on with "applying".
+inline bool writeState(const fs::path& game, std::string_view word, std::string_view reason) {
     std::error_code ec;
     fs::create_directories(workRoot(game), ec);
     const auto tmp = workRoot(game) / "state.tmp";
     {
         std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
         out << word << "\n" << reason << "\n";
+        if (!out) return false;
     }
+    if (!syncFile(tmp)) return false;
     fs::rename(tmp, workRoot(game) / "state.txt", ec);
+    return !ec;
 }
 inline void writeLog(const fs::path& game, std::string_view line) {
     std::ofstream out(workRoot(game) / "update.log", std::ios::binary | std::ios::app);
@@ -430,17 +436,17 @@ inline bool undo(const Options& o, const Journal& j) {
 
 // After commit: record the factory settings as shipped, remove the emptied new folder. `old` stays until the game reached its menu (1559).
 // Once only (a "finished" line): a second run would record the player's later edits as the factory copy.
-inline void finish(const Options& o, const Journal& j) {
+inline bool finish(const Options& o, const Journal& j) {
     const fs::path work = workFolder(o.game, j.version);
     std::error_code ec;
-    if (j.finished) return;
+    if (j.finished) return true;
     for (const auto& s : j.plan) {
         if (!factorySetting(s.source)) continue;
         fs::create_directories(o.game / ".mc2-factory", ec);
         fs::copy_file(o.game / fromUtf8(s.target), o.game / ".mc2-factory" / fromUtf8(s.source), fs::copy_options::overwrite_existing, ec);
     }
     fs::remove_all(work / "new", ec);
-    durableAppend(work / "journal.txt", "finished");
+    return durableAppend(work / "journal.txt", "finished");
 }
 
 inline Outcome runPlan(const Options& o, const Journal& j) {
@@ -484,7 +490,7 @@ inline Outcome runPlan(const Options& o, const Journal& j) {
     }
     if (o.beforeStep && !o.beforeStep(step)) return {Result::Killed, {}};
     if (!durableAppend(journal, "commit")) return {Result::Failed, "the working folder cannot be written"};
-    finish(o, j);
+    if (!finish(o, j)) return {Result::Failed, "the factory settings could not be recorded; the next start tries again"};
     return {Result::Done, "updated to " + j.version};
 }
 
@@ -493,13 +499,13 @@ inline Outcome recover(const Options& o) {
     const fs::path work = workFolder(o.game, o.version);
     const auto j = readJournal(work);
     if (!j) return {Result::Failed, "the journal is damaged"};
-    if (j->committed) { finish(o, *j); return {Result::Done, "updated to " + j->version}; }
+    if (j->committed) return finish(o, *j) ? Outcome{Result::Done, "updated to " + j->version} : Outcome{Result::Failed, "the factory settings could not be recorded; the next start tries again"};
     if (j->undone || !j->begun) return {Result::RolledBack, "the update was stopped before it changed the game"};
     std::error_code ec;
     const bool exeNew = !fs::exists(work / "new" / "mc2.exe", ec) && fs::exists(o.game / "mc2.exe", ec);
     if (exeNew) {   // mc2.exe goes last: every other file is new already
         if (!durableAppend(work / "journal.txt", "commit")) return {Result::Failed, "the working folder cannot be written"};
-        finish(o, *j);
+        if (!finish(o, *j)) return {Result::Failed, "the factory settings could not be recorded; the next start tries again"};
         return {Result::Done, "updated to " + j->version};
     }
     if (!undo(o, *j)) return {Result::Failed, "could not undo the stopped update; the next start tries again"};
@@ -556,22 +562,19 @@ inline Outcome apply(const Options& o) {
 // working folder again; it finishes or undoes and starts the game. Empty = nothing to do. The caller quits after starting it.
 inline std::vector<std::string> resumeCommand(const fs::path& game, int gamePid) {
     std::ifstream state(workRoot(game) / "state.txt", std::ios::binary);
-    std::string word;
+    std::string word, reason;
     if (!std::getline(state, word) || (word != "applying" && word != "applying\r")) return {};
+    std::getline(state, reason);
+    // Only the version state.txt names ("version X.Y.Z", written with every applying) and only while its journal is unfinished (cut off, or
+    // committed but not recorded): a finished or undone folder of an earlier update is none of our business.
+    while (!reason.empty() && (reason.back() == '\r' || reason.back() == ' ')) reason.pop_back();
+    if (reason.rfind("version ", 0) != 0 || !versionParts(reason.substr(8))) return {};
+    const std::string version = reason.substr(8);
+    const fs::path work = workFolder(game, version);
     std::error_code ec;
-    // Only a folder whose journal is unfinished (an earlier finished or undone one is none of our business); the newest version by number.
-    fs::path work;
-    std::array<unsigned long, 3> best{};
-    for (const auto& e : fs::directory_iterator(workRoot(game), ec)) {
-        const auto parts = versionParts(toUtf8(e.path().filename()));
-        if (!parts || !e.is_directory(ec) || !fs::exists(e.path() / "mc2_updater.exe", ec)) continue;
-        const auto j = readJournal(e.path());
-        if (!j || !(j->unfinished() || (j->committed && !j->finished)) || (!work.empty() && *parts <= best)) continue;   // cut off, or committed but not recorded
-        work = e.path();
-        best = *parts;
-    }
-    if (work.empty()) return {};
-    const std::string version = toUtf8(work.filename());
+    if (!fs::exists(work / "mc2_updater.exe", ec)) return {};
+    const auto j = readJournal(work);
+    if (!j || !(j->unfinished() || (j->committed && !j->finished))) return {};
     return {toUtf8(work / "mc2_updater.exe"), "--game", toUtf8(game), "--zip", toUtf8(work / ("mc2-update-" + version + ".zip")),
             "--version", version, "--wait-pid", std::to_string(gamePid), "--restart"};   // UTF-8, as the other strings of the contract
 }

@@ -139,7 +139,7 @@ int work(const Args& a) {
         // A resumed run that stops early (the game still open, a scanner on the folder) must not hide a half-done journal: stay at applying.
         const auto j = up::readJournal(up::workFolder(a.game, a.version));
         if (word != "done" && j && (j->unfinished() || (j->committed && !j->finished))) word = "applying";
-        up::writeState(a.game, word, reason);
+        up::writeState(a.game, word, word == "applying" ? "version " + a.version : reason);   // applying always names its version (resumeCommand)
         up::writeLog(a.game, std::string(word) + ": " + reason);
         say(shown);
         return word == "done" ? 0 : 1;
@@ -154,7 +154,7 @@ int work(const Args& a) {
         ShellExecuteW(nullptr, L"open", releasePage, nullptr, nullptr, SW_SHOWNORMAL);
         return end("failed", "the game folder cannot be written", L"The game folder cannot be written. Get the update from the release page.");
     }
-    up::writeState(a.game, "applying", "version " + a.version);
+    if (!up::writeState(a.game, "applying", "version " + a.version)) return end("failed", "state.txt cannot be written", L"The update was not started. The game is as before.");
     up::Options o;
     o.game = a.game;
     o.zip = a.zip;
@@ -170,7 +170,7 @@ int work(const Args& a) {
         // starts this helper again to finish or undo it.
         const auto j = up::readJournal(up::workFolder(a.game, a.version));
         if (j && j->unfinished()) {
-            up::writeState(a.game, "applying", r.reason);
+            up::writeState(a.game, "applying", "version " + a.version);
             up::writeLog(a.game, "unfinished: " + r.reason);
             say(L"The update stopped half way. Start the game again to finish it.");
             code = 1;
