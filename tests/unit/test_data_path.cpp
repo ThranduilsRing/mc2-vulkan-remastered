@@ -123,6 +123,8 @@ TEST_CASE("data_path/stock check: paks present, FSTs present, or neither")
     CHECK(message.find("stock.mc2pak") != std::string::npos);
     CHECK(message.find("tgl.fst") != std::string::npos);
     CHECK(message.find(t.root.string()) != std::string::npos);
+    CHECK(message.find("paks/sound.mc2pak (in mc2-base-pt1.zip)") != std::string::npos); // every absent base archive, with its zip
+    CHECK(message.find("paks/loose.mc2pak (in mc2-base-pt1.zip)") != std::string::npos);
 
     // The release layout: engine config, both paks, no FST at all. Re-cased names must be found too.
     TempTree paks("stockpaks");
