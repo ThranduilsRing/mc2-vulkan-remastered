@@ -888,7 +888,6 @@ bool ShadowBake::recordBake(VkCommandBuffer cb, const ShadowBakeInputs& in) {
     mc2_hitch2::Scope recEnsure("shadow.rec.ensure");
     if (recordedMask_ && !(warm ? ensureEncoder() : ensureTransients())) return false;
     recEnsure.end();
-    if (recordedMask_ && warm) { prewarmPending_ = !incParams_; prewarmStep_ = prewarmPar_ = 0; prewarmOffset_ = 0; }   // the dirty path's setup follows in steps
     mc2_hitch2::Scope recUploads("shadow.rec.uploads");
     const uint32_t tileCount = static_cast<uint32_t>(tiles_.size());
     if (!makeHostBuffer(casterUbo_, allocator_, device_, (tileCount + 1) * kSlice, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, "shadow.bake.casterUbo") ||
@@ -980,6 +979,8 @@ bool ShadowBake::recordBake(VkCommandBuffer cb, const ShadowBakeInputs& in) {
         stamp(0);
         if (!recordWarmUpload(cb, *cached)) return false;
         stamp(1);
+        // The dirty path's setup follows in steps. Only the bake that sees the first event is armed: the no-trees bake would hold a second set.
+        if (!excludeTrees_ && !incParams_) { prewarmPending_ = true; prewarmStep_ = prewarmPar_ = 0; prewarmOffset_ = 0; }
     } else if (recordedMask_) {
         MC2_VK_GPU_SCOPE(gpuScope, cb, "VKIsl.Shadow.Bake");
         // The mask's every level becomes a transfer target (its last bake, if any, was read by fragment shaders); the scratch images become GENERAL.
@@ -1320,7 +1321,7 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
         }
         const uint64_t idleFrames=startHold_?kStartHoldFrames:mc2shadow::shadowQuality().level==0?60:kDirtyIdleFrames;
         if (prewarmPending_ && !incActive_) prewarmStep();
-        if (!incActive_ && incParams_ && !prewarmHeld_ && epoch >= lastIncEpoch_ + idleFrames) {
+        if (!incActive_ && incParams_ && !prewarmPending_ && !prewarmHeld_ && epoch >= lastIncEpoch_ + idleFrames) {
             startHold_ = false;
             releaseTransients();
             releaseIncremental();
