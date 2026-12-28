@@ -327,8 +327,22 @@ bool UiDefs::GameOSPage::load(const char* path)
     // Resolve authored art and queue decode here, not on the first visible draw.
     if (mc2::textures::ready()) {
         ZoneScopedN("UiDefs.PreloadTextures");
+        struct CachedTexture { int node = 0, width = 0, height = 0; };
+        std::unordered_map<std::string, CachedTexture> resolved;
         for (auto& element : impl->elements) {
-            ensureTexture(element);
+            if (!element.texturePath.empty()) {
+                const std::string cacheKey = element.texturePath + '\n' + element.legacyTexture;
+                const auto found = resolved.find(cacheKey);
+                if (found != resolved.end()) {
+                    element.textureNode = found->second.node;
+                    element.textureWidth = found->second.width;
+                    element.textureHeight = found->second.height;
+                    element.textureNodeAssigned = true;
+                } else {
+                    ensureTexture(element);
+                    resolved.emplace(cacheKey, CachedTexture{element.textureNode, element.textureWidth, element.textureHeight});
+                }
+            }
             if (element.textureNode) (void)mc2::textures::uiId(element.textureNode);
         }
     }

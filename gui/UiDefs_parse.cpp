@@ -394,26 +394,30 @@ std::filesystem::path resolveAssetPath(const std::string& value)
     if (raw.is_absolute())
         return resolveCaseInsensitive(raw);
 
-    std::vector<std::filesystem::path> roots;
-    auto addRoot = [&roots](std::filesystem::path p) {
-        std::error_code ec;
-        p = std::filesystem::weakly_canonical(p, ec);
-        if (ec)
-            p = p.lexically_normal();
-        if (std::find(roots.begin(), roots.end(), p) == roots.end())
-            roots.push_back(p);
-    };
-
     std::filesystem::path cwd = std::filesystem::current_path();
     std::filesystem::path exe = executableDirectory();
-
-    for (int i = 0; i < 8; ++i) {
-        addRoot(cwd);
-        addRoot(exe);
-        if (!cwd.has_parent_path() && !exe.has_parent_path())
-            break;
-        cwd = cwd.parent_path();
-        exe = exe.parent_path();
+    const std::string rootsKey = cwd.generic_string() + '\n' + exe.generic_string();
+    thread_local std::string cachedRootsKey;
+    thread_local std::vector<std::filesystem::path> roots;
+    if (rootsKey != cachedRootsKey) {
+        roots.clear();
+        auto addRoot = [&roots](std::filesystem::path p) {
+            std::error_code ec;
+            p = std::filesystem::weakly_canonical(p, ec);
+            if (ec)
+                p = p.lexically_normal();
+            if (std::find(roots.begin(), roots.end(), p) == roots.end())
+                roots.push_back(p);
+        };
+        for (int i = 0; i < 8; ++i) {
+            addRoot(cwd);
+            addRoot(exe);
+            if (!cwd.has_parent_path() && !exe.has_parent_path())
+                break;
+            cwd = cwd.parent_path();
+            exe = exe.parent_path();
+        }
+        cachedRootsKey = rootsKey;
     }
 
     for (const std::filesystem::path& root : roots) {
