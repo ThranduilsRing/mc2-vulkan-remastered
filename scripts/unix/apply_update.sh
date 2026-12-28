@@ -32,7 +32,9 @@ log="$state_dir/update.log"
 mkdir -p "$state_dir" 2>/dev/null
 
 note() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$log" 2>/dev/null; return 0; }
+final=
 state() {   # word, reason: replaced by rename, so a reader sees the old or the new file
+    case $1 in done|failed|rolledback) final=1 ;; esac
     { printf '%s\n' "$1"; [ -z "${2:-}" ] || printf '%s\n' "$2"; } > "$state_dir/state.tmp" 2>/dev/null \
         && mv -f "$state_dir/state.tmp" "$state_dir/state.txt" 2>/dev/null
     note "state $1 ${2:-}"
@@ -63,6 +65,7 @@ fail() {   # reason
 }
 installer=
 # The installer is stopped first: it runs in the background, and the game must not find "failed" (and clear the folder) under it.
+trap '[ -n "$final" ] || state failed "the update stopped unexpectedly"' EXIT
 trap 'if [ -n "$installer" ]; then kill "$installer" 2>/dev/null; wait "$installer" 2>/dev/null; fi; state failed "the update was stopped"; exit 1' INT TERM HUP
 
 # Checks that change nothing.
@@ -75,6 +78,9 @@ rm -f "$state_dir/.write-test"
 note "update $version, game $game, package $package"
 [ -f "$package" ] || fail "the package file is missing: download the update again."
 [ -f "$update" ] || fail "the update data file is missing: download the update again."
+# The file names must carry exactly this version (0.2.2 is not 0.2.21 nor 10.2.2).
+named() { printf '%s\n' "${1##*/}" | grep -Eq "(^|[^0-9.])$(printf '%s' "$version" | sed 's/\./\\./g')(\.?[^0-9.]|\$)"; }
+named "$update" || fail "the update file is not named for version $version: download the update for this version."
 if [ -n "$mac" ]; then
     case $app in
         *.app|*.app/) app=${app%/} ;;
@@ -119,9 +125,37 @@ fi
 # The data zip is found by the name PACKAGE.txt gives it.
 zipname=$(sed -n 's/^update=//p' "$engine/PACKAGE.txt")
 [ -n "$zipname" ] || fail "the package is damaged: download the update again."
+named "$zipname.zip" || fail "the package asks for $zipname.zip, which is not version $version: download the update again."
 ln -s "$update" "$work/zips/$zipname.zip" 2>/dev/null || cp "$update" "$work/zips/$zipname.zip" || fail "the working folder cannot be written."
 
-# install.sh copies the program beside the old one and puts it in place by rename (mc2 last); a stop leaves a program that starts.
+if [ -n "$mac" ]; then
+    # The app comes first: the new one is copied beside the old and checked there, then swapped in. The folder is updated after it,
+    # and an app that finds its folder not updated (a stop here) installs it at its next start (launch.sh). The old app is kept
+    # as .previous until the new one has been running for a while (launch.sh removes it).
+    base=$(basename -- "$app")
+    side="$appdir/.$base.new"
+    prev="$appdir/.$base.previous"
+    rm -rf "$side" "$prev"
+    ditto "$newapp" "$side" >> "$log" 2>&1 || { rm -rf "$side"; fail "the new app could not be copied: is there room beside it?"; }
+    codesign --verify --deep --strict "$side" >> "$log" 2>&1 || { rm -rf "$side"; fail "the new app failed its signature check: download the update again."; }
+    # One exchange of the two names (the new app's launcher asks the system for it) never leaves the name empty; without it, two renames.
+    swapper=$(find "$side/Contents/MacOS" -type f -perm -u+x 2>/dev/null | head -n 1)
+    if [ -n "$swapper" ] && "$swapper" --exchange "$side" "$app" >> "$log" 2>&1; then mv "$side" "$prev" || true
+    else
+        trap '' INT TERM HUP
+        mv "$app" "$prev" || { rm -rf "$side"; fail "move the app to Applications"; }
+        if ! mv "$side" "$app"; then
+            mv "$prev" "$app"; rm -rf "$side"
+            state rolledback "the old app is back; the new one could not be put in place."
+            tell "The update could not be installed; the old version is back."
+            exit 1
+        fi
+        trap 'if [ -n "$installer" ]; then kill "$installer" 2>/dev/null; wait "$installer" 2>/dev/null; fi; state failed "the update was stopped"; exit 1' INT TERM HUP
+    fi
+fi
+
+# install.sh copies the program and data beside the old ones and puts them in place by rename (mc2 last); a stop leaves a game
+# that starts, or one that the next start finishes.
 rc=0
 # Its pid goes into helper.pid too: it keeps running when only this script is killed, and the game must not settle under it.
 sh "$engine/install.sh" --game "$game" --zips "$work/zips" --no-menu >> "$log" 2>&1 &
@@ -130,36 +164,18 @@ echo "$installer" >> "$state_dir/helper.pid" 2>/dev/null
 wait "$installer" || rc=$?
 if [ "$rc" -ne 0 ]; then
     if [ -f "$game/.mc2-new/.ready" ]; then sh "$engine/install.sh" --finish --game "$game" >> "$log" 2>&1; fi
-    if [ "$rc" -eq 3 ]; then fail "the update data is missing: download the update again."; fi
-    fail "$(tail -n 1 "$log" | sed 's/^install: //')"
+    why="$(tail -n 1 "$log" | sed 's/^install: //')"; [ "$rc" -ne 3 ] || why="the update data is missing: download the update again."
+    if [ -n "$mac" ] && [ ! -e "$game/.mc2-new/.ready" ] && ! cmp -s "$engine/PACKAGE.txt" "$game/.mc2-engine"; then
+        # The folder is still the old one: the old app goes back, so that app and folder belong together.
+        if rm -rf "$side.bad"; mv "$app" "$side.bad" && { mv "$prev" "$app" || { mv "$side.bad" "$app"; false; }; }; then rm -rf "$side.bad"; state rolledback "$why"; tell "The update failed; the old version is back."; exit 1; fi
+    fi
+    fail "$why"
 fi
 
 if [ -n "$mac" ]; then
-    # The new app is copied beside the old one, checked there, then swapped in by rename; the old one stays until the new one has
-    # started once (launch.sh removes it), so a new app that cannot start can be undone.
-    base=$(basename -- "$app")
-    side="$appdir/.$base.new"
-    prev="$appdir/.$base.previous"
-    rm -rf "$side" "$prev"
-    ditto "$newapp" "$side" >> "$log" 2>&1 || { rm -rf "$side"; fail "the new app could not be copied: is there room beside it?"; }
-    codesign --verify --deep --strict "$side" >> "$log" 2>&1 || { rm -rf "$side"; fail "the new app failed its signature check: download the update again."; }
-    mv "$app" "$prev" || { rm -rf "$side"; fail "move the app to Applications"; }
-    if ! mv "$side" "$app"; then
-        mv "$prev" "$app"
-        rm -rf "$side"
-        state rolledback "the old app is back; the new one could not be put in place."
-        tell "The update could not be installed; the old version is back."
-        exit 1
-    fi
     opened=
     if [ -n "${MC2_GAME_DIR:-}" ]; then open --env "MC2_GAME_DIR=$MC2_GAME_DIR" "$app" >> "$log" 2>&1 && opened=1; fi
-    [ -n "$opened" ] || open "$app" >> "$log" 2>&1 && opened=1
-    if [ -z "$opened" ]; then
-        rm -rf "$side.bad"; mv "$app" "$side.bad" && mv "$prev" "$app" && rm -rf "$side.bad"
-        state rolledback "the new app would not open; the old one is back."
-        tell "The update could not be started; the old version is back."
-        exit 1
-    fi
+    [ -n "$opened" ] || open "$app" >> "$log" 2>&1 || fail "the new app would not open; start it by hand, it finishes the update itself."
 else
     [ -x "$game/run-mc2" ] || fail "run-mc2 is missing in the game folder."
     ( cd -- "$game" && if command -v setsid >/dev/null 2>&1; then setsid "$game/run-mc2" >/dev/null 2>&1 < /dev/null & else nohup "$game/run-mc2" >/dev/null 2>&1 < /dev/null & fi )

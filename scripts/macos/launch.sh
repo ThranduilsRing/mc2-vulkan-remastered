@@ -21,6 +21,13 @@ EOF
 }
 
 zips="${MC2_ZIPS_DIR:-$HOME/Downloads}"
+# An update that stopped after the new app was in place left its data zip in .mc2-update: use it, the player need not find it again.
+if [ -z "${MC2_ZIPS_DIR:-}" ]; then
+    want=$(sed -n 's/^update=//p' "$engine/PACKAGE.txt" 2>/dev/null)
+    for d in "$game"/.mc2-update/*/zips; do
+        if [ -n "$want" ] && [ -e "$d/$want.zip" ]; then zips=$d; break; fi
+    done
+fi
 # An update that was interrupted after its files were copied is finished first (install.sh puts each file in place by rename).
 if [ -f "$game/.mc2-new/.ready" ]; then
     finisher="$game/.mc2-new/install.sh"; [ -f "$finisher" ] || finisher="$engine/install.sh"
@@ -57,10 +64,15 @@ $(tail -n 4 "$log")" "Quit" >/dev/null
     break
 done
 
-# Started once: the old app that apply_update.sh kept beside this one is not needed any more.
+# The old app that apply_update.sh kept beside this one goes only when this one has run for a minute (it reached its menu); a new
+# app that dies at once leaves the old one to go back to. The program replaces this shell by exec, so $$ stays the game's pid.
 app=${engine%/Contents/Resources/engine}
 prev="$(dirname -- "$app")/.$(basename -- "$app").previous"
-[ ! -d "$prev" ] || rm -rf "$prev"
+me=$$
+if [ -d "$prev" ]; then
+    ( n=0; while [ "$n" -lt 60 ] && kill -0 "$me" 2>/dev/null; do sleep 1; n=$((n + 1)); done
+      ! kill -0 "$me" 2>/dev/null || rm -rf "$prev" ) >/dev/null 2>&1 &
+fi
 # Program and libraries run from the app, which macOS has approved as a whole; the working folder is the game folder.
 cd -- "$game" || exit 1
 export DYLD_LIBRARY_PATH="$engine/lib"

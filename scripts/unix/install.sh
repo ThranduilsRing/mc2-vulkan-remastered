@@ -17,39 +17,84 @@ while [ $# -gt 0 ]; do
     esac
 done
 say() { printf '%s\n' "$*"; }
-die() { printf 'install: %s\n' "$*" >&2; exit 1; }
+swap_lock= new_open=
+release_lock() { [ -z "$swap_lock" ] || rm -rf "$swap_lock"; swap_lock=; }
+die() { printf 'install: %s\n' "$*" >&2; release_lock; [ -z "$new_open" ] || rm -rf "$new_open"; exit 1; }
+# One finisher at a time: the lock is a folder holding its owner's pid. The lock of a dead owner is moved away (one mv wins) and retaken.
+take_lock() {
+    tl_lock="$1/.mc2-swap.lock"; tl_wait=0; tl_nopid=0
+    until mkdir "$tl_lock" 2>/dev/null; do
+        tl_pid=$(cat "$tl_lock/pid" 2>/dev/null || true)
+        if [ -z "$tl_pid" ]; then tl_nopid=$((tl_nopid + 1)); else tl_nopid=0; fi
+        if { [ -n "$tl_pid" ] && ! kill -0 "$tl_pid" 2>/dev/null; } || [ "$tl_nopid" -ge 5 ]; then
+            # a lock that turns out to be a live one is not harmful: the swap below is repeatable and deletes nothing unproven
+            mv "$tl_lock" "$tl_lock.dead.$$" 2>/dev/null && rm -rf "$tl_lock.dead.$$"
+            continue
+        fi
+        tl_wait=$((tl_wait + 1)); [ "$tl_wait" -le 600 ] || die "another update step is still running; start the game again in a minute."
+        sleep 1
+    done
+    printf '%s\n' "$$" > "$tl_lock/pid"
+    swap_lock=$tl_lock
+    trap 'release_lock; exit 1' INT TERM HUP
+}
+sync_disk() { if command -v sync >/dev/null 2>&1; then sync; fi; }
+# Nothing is put in place or deleted through a link: lib and shaders must be real folders.
+no_links() { for nl_d in lib shaders shaders/vulkan; do [ ! -L "$1/$nl_d" ] || return 1; done; }
 # Puts the files of $1/.mc2-new in place, each by rename (the old file stays whole until its new one stands there), in the order
-# of .mc2-new/.list: run-mc2 first, mc2 and the stamp last. Running it again continues where it was stopped.
+# of .mc2-new/.list: run-mc2 first, mc2 and the stamps last. Running it again continues where it was stopped; two at once are safe.
 finish_swap() {
     fs_new="$1/.mc2-new"
     [ -f "$fs_new/.ready" ] || return 0
-    while IFS= read -r fs_file; do
+    take_lock "$1"
+    [ -f "$fs_new/.ready" ] || { release_lock; return 0; }      # the finisher that held the lock before us did it
+    if ! no_links "$1"; then rm -rf "$fs_new"; die "lib or shaders in $1 is a symbolic link; the update does not follow links. Make it a real folder, then update again."; fi
+    fs_list=$(cat "$fs_new/.list" 2>/dev/null) || fs_list=
+    case "
+$fs_list
+" in *"
+.mc2-engine
+"*) ;; *) rm -rf "$fs_new"; die "the update list is empty or damaged; nothing was changed. Update again." ;; esac
+    fs_ifs=$IFS; IFS='
+'
+    set -f
+    fs_dir=
+    for fs_file in $fs_list; do
         [ -e "$fs_new/$fs_file" ] || [ -L "$fs_new/$fs_file" ] || continue
-        mkdir -p "$1/$(dirname -- "$fs_file")"
-        mv -f "$fs_new/$fs_file" "$1/$fs_file" || die "putting the new program in place failed."
-    done < "$fs_new/.list"
-    # Shaders and libraries of the old program that the new one does not have.
-    for fs_old in "$1"/shaders/vulkan/*.spv "$1"/lib/*; do
-        [ -e "$fs_old" ] || [ -L "$fs_old" ] || continue
-        grep -qxF -- "${fs_old#"$1"/}" "$fs_new/.list" || rm -f "$fs_old" 2>/dev/null || true
+        case $fs_file in */*) fs_to=${fs_file%/*} ;; *) fs_to= ;; esac
+        [ "$fs_to" = "$fs_dir" ] || { mkdir -p "$1/$fs_to"; fs_dir=$fs_to; }
+        mv -f "$fs_new/$fs_file" "$1/$fs_file" || { IFS=$fs_ifs; set +f; die "putting the new program in place failed."; }
     done
+    # Shaders and libraries that an earlier version shipped and this one does not (.mc2-shipped is that earlier list; a game
+    # without it is pruned by the old rule). A file goes only when the name was searched for and found in no line.
+    if [ -f "$1/.mc2-shipped" ]; then fs_cands=$(cat "$1/.mc2-shipped") || fs_cands=
+    else fs_cands=$(cd -- "$1" && set +f && for fs_g in shaders/vulkan/*.spv lib/*; do if [ -e "$fs_g" ] || [ -L "$fs_g" ]; then printf '%s\n' "$fs_g"; fi; done); fi
+    for fs_file in $fs_cands; do
+        case $fs_file in shaders/vulkan/*.spv|lib/*) ;; *) continue ;; esac
+        fs_rc=0; printf '%s\n' "$fs_list" | grep -qxF -- "$fs_file" || fs_rc=$?
+        [ "$fs_rc" -eq 1 ] || continue
+        rm -f "$1/$fs_file" 2>/dev/null || true
+    done
+    IFS=$fs_ifs; set +f
+    printf '%s\n' "$fs_list" > "$1/.mc2-shipped.tmp" && mv -f "$1/.mc2-shipped.tmp" "$1/.mc2-shipped"
     rm -f "$fs_new/.ready"
     rm -rf "$fs_new"
+    release_lock
 }
 # A relative game or zip folder is taken from where the installer was started; ~/ is the home folder.
 absolute() { case $1 in "~") printf '%s' "$HOME" ;; "~/"*) printf '%s' "$HOME/${1#"~/"}" ;; /*) printf '%s' "$1" ;; *) printf '%s' "$PWD/$1" ;; esac; }
 game=$(absolute "$game")
 [ -z "$zips" ] || zips=$(absolute "$zips")
 [ -z "$finishonly" ] || { finish_swap "$game"; exit 0; }
+[ -n "$check" ] || finish_swap "$game"      # an unfinished swap is finished first
 update=$(sed -n 's/^update=//p' "$engine/PACKAGE.txt")
 [ -n "$update" ] || die "PACKAGE.txt is damaged; extract the package again."
 base="mc2-base-pt1 mc2-base-pt2"
 campaigns="mc2-campaigns-pt1 mc2-campaigns-pt2"
-busy="$game/.mc2-base-unfinished"      # there while the base zips are unpacked: an interrupted install starts over
 
 # What is still to do. A 0.1.4 install has the stock pak and no stamp: it needs the update only.
 data_ok= engine_ok= need_base=1
-[ -f "$game/paks/stock.mc2pak" ] && [ ! -e "$busy" ] && need_base=
+[ -f "$game/paks/stock.mc2pak" ] && need_base=
 [ -z "$need_base" ] && [ "$(sed -n 1p "$game/.mc2-data" 2>/dev/null)" = "$update" ] && data_ok=1
 cmp -s "$engine/PACKAGE.txt" "$game/.mc2-engine" && engine_ok=1
 # Line 2 of .mc2-data says the campaign zips are unpacked. Campaign zips downloaded later are found and unpacked on a later run.
@@ -102,68 +147,69 @@ if [ "$(uname -s)" = Linux ] && [ -x "$engine/mc2" ] && [ -x "$engine/run-mc2" ]
 fi
 
 # Never unpack over a folder that holds something else.
-if [ -n "$need_base" ] && [ ! -e "$busy" ] && [ -d "$game" ] && [ "$(cd -- "$game" && pwd -P)" != "$engine" ] \
-        && [ -n "$(ls -A "$game")" ]; then
+if [ -n "$need_base" ] && [ -d "$game" ] && [ "$(cd -- "$game" && pwd -P)" != "$engine" ] \
+        && [ -n "$(ls -A "$game" | grep -v -e '^\.mc2-new$' -e '^\.mc2-swap\.lock$' || true)" ]; then
     die "$game is not empty and holds no game. Choose another folder with --game."
 fi
 mkdir -p "$game"
 game=$(cd -- "$game" && pwd -P)
-busy="$game/.mc2-base-unfinished"
+no_links "$game" || die "lib or shaders in $game is a symbolic link; the update does not follow links. Make it a real folder, then update again."
+new="$game/.mc2-new"
 
+# Everything (data and program) is unpacked or copied into .mc2-new, checked, and only then put in place by finish_swap: a stop,
+# a full disk or a bad zip leaves the game as it was.
 unpack() {
     say "Unpacking $1 ..."
     if [ -f "$zips/$1.zip" ]; then
         rc=0
         # Some unzip builds (WILD_STOP_AT_DIR) need ** to reach into subfolders; for the others it is the same as *.
-        unzip -oq "$zips/$1.zip" 'data/**' 'paks/**' 'mods/**' 'art/**' -d "$game" 2>"$game/install.log" || rc=$?
+        unzip -oq "$zips/$1.zip" 'data/**' 'paks/**' 'mods/**' 'art/**' -d "$new" 2>"$new/.unzip.log" || rc=$?
         # 1 = a warning, 11 = this zip lacks one of the four folders
-        case $rc in 0|1|11) ;; *) cat "$game/install.log" >&2; die "$1.zip could not be unpacked (error $rc): download it again, or free some disk space." ;; esac
+        case $rc in 0|1|11) ;; *) cat "$new/.unzip.log" >&2; die "$1.zip could not be unpacked (error $rc): download it again, or free some disk space." ;; esac
     else
         for d in data paks mods art; do
-            [ ! -d "$zips/$1/$d" ] || cp -R "$zips/$1/$d" "$game/" || die "copying $1 failed."
+            [ ! -d "$zips/$1/$d" ] || cp -R "$zips/$1/$d" "$new/" || die "copying $1 failed."
         done
     fi
 }
+free_gb() { df -Pk "$game" | awk 'NR==2 {print int($4 / 1048576)}'; }
 
+data_list= stamp=
 if [ -z "$data_ok" ]; then
     want=2; [ -n "$need_base" ] && want=5          # GB, unpacked; the campaigns add 6
     more=
     if has "$zips" mc2-campaigns-pt1 && has "$zips" mc2-campaigns-pt2; then more=1; want=$((want + 6)); fi
-    free=$(df -Pk "$game" | awk 'NR==2 {print int($4 / 1048576)}')
+    free=$(free_gb)
     [ "$free" -ge "$want" ] || die "about $want GB free are needed in $game; there are $free GB."
-    if [ -n "$need_base" ]; then
-        : > "$busy"
-        for z in $base; do unpack "$z"; done
-        [ -f "$game/paks/stock.mc2pak" ] || die "the base zips hold no game data: download them again."
-        rm -f "$busy"
-    fi
-    [ -z "$more" ] || for z in $campaigns; do unpack "$z"; done
-    unpack "$update"                               # last: it replaces files of the zips above
+    data_list=$update; [ -z "$more" ] || data_list="$campaigns $data_list"; [ -z "$need_base" ] || data_list="$base $data_list"   # the update last: it replaces files of the zips above
     [ -z "$more" ] || camp_have=1
-    printf '%s\n' "$update" > "$game/.mc2-data"
-    [ -z "$camp_have" ] || printf 'campaigns\n' >> "$game/.mc2-data"
-fi
-
-# Campaign zips that came after the first install: unpack them, then the update again (it replaces files of the campaigns).
-if [ -n "$camp_dir" ]; then
+    stamp=$update; [ -z "$camp_have" ] || stamp="$update
+campaigns"
+elif [ -n "$camp_dir" ]; then
+    # Campaign zips that came after the first install: unpack them, then the update again (it replaces files of the campaigns).
     command -v unzip >/dev/null 2>&1 || die "the program unzip is missing; install it with your package manager."
-    free=$(df -Pk "$game" | awk 'NR==2 {print int($4 / 1048576)}')
+    free=$(free_gb)
     [ "$free" -ge 8 ] || die "about 8 GB free are needed in $game; there are $free GB."
     zips=$camp_dir
-    for z in $campaigns; do unpack "$z"; done
-    unpack "$update"
-    printf '%s\ncampaigns\n' "$update" > "$game/.mc2-data"
+    data_list="$campaigns $update"
+    stamp="$update
+campaigns"
 fi
 
-if [ "$game" != "$engine" ] && [ -z "$engine_ok" ]; then
-    say "Copying the program ..."
+new_engine=; [ "$game" != "$engine" ] && [ -z "$engine_ok" ] && new_engine=1
+if [ -n "$new_engine" ] || [ -n "$data_list" ]; then
+    [ -n "$data_list" ] || [ "$(free_gb)" -ge 1 ] || die "about 1 GB free is needed in $game; there are $(free_gb) GB."
+    rm -rf "$new"
+    mkdir -p "$new/.mc2-factory"
+    new_open=$new
+    for z in $data_list; do unpack "$z"; done
+    [ -z "$need_base" ] || [ -z "$data_list" ] || [ -f "$new/paks/stock.mc2pak" ] || die "the base zips hold no game data: download them again."
+    [ -z "$stamp" ] || printf '%s\n' "$stamp" > "$new/.mc2-data"
+    [ -z "$new_engine" ] || say "Copying the program ..."
     # Program and shaders belong together and a running program is never written to: the new files are copied beside the old
     # ones into .mc2-new first, then each is put in place by rename, mc2 last (finish_swap). An interrupted swap is finished by
     # run-mc2 and launch.sh at the next start.
-    new="$game/.mc2-new"
-    rm -rf "$new"
-    mkdir -p "$new/.mc2-factory"
-    for item in "$engine"/* "$engine"/.[!.]*; do
+    [ -z "$new_engine" ] || for item in "$engine"/* "$engine"/.[!.]*; do
         [ -e "$item" ] || continue
         name=${item##*/}
         # The player's own files stay as they are; the factory settings are handled below.
@@ -175,7 +221,7 @@ if [ "$game" != "$engine" ] && [ -z "$engine_ok" ]; then
         cp -R "$item" "$new/" || { rm -rf "$new"; die "copying the program failed."; }
     done
     # Factory settings: replaced when the player never changed them, otherwise kept, with the new one beside it.
-    for name in system.cfg hiprefs.cfg minprefs.cfg; do
+    [ -z "$new_engine" ] || for name in system.cfg hiprefs.cfg minprefs.cfg; do
         [ -f "$engine/$name" ] || continue
         rm -f "$game/$name.new"
         if [ ! -f "$game/$name" ]; then cp "$engine/$name" "$new/$name"
@@ -190,16 +236,20 @@ if [ "$game" != "$engine" ] && [ -z "$engine_ok" ]; then
         cp "$engine/$name" "$new/.mc2-factory/$name"
     done
     cp "$engine/PACKAGE.txt" "$new/.mc2-engine"
-    # The list: run-mc2 first, mc2 and the stamp last (then install.sh, the finisher itself). The swap starts once the list and .ready stand there.
-    ( cd -- "$new" && find . \( -type f -o -type l \) | sed 's|^\./||' | LC_ALL=C sort | grep -vxF -e run-mc2 -e mc2 -e .mc2-engine -e install.sh ) > "$game/.mc2-list.tmp" || true
-    { [ ! -e "$new/run-mc2" ] || echo run-mc2; cat "$game/.mc2-list.tmp"; [ ! -e "$new/mc2" ] || echo mc2; echo .mc2-engine; [ ! -e "$new/install.sh" ] || echo install.sh; } > "$new/.list.tmp"
-    rm -f "$game/.mc2-list.tmp"
+    # The list: run-mc2 first, mc2 and the stamps last (then install.sh, the finisher itself). A list that cannot be built stops the update.
+    ( cd -- "$new" && find . \( -type f -o -type l \) ) > "$new/.list.raw" || die "the list of new files could not be built."
+    [ -s "$new/.list.raw" ] || die "the list of new files is empty."
+    sed 's|^\./||' "$new/.list.raw" | LC_ALL=C sort | grep -vxF -e run-mc2 -e mc2 -e .mc2-engine -e .mc2-data -e install.sh -e .list.raw -e .unzip.log > "$new/.list.body" || [ $? -eq 1 ]
+    { [ ! -e "$new/run-mc2" ] || echo run-mc2; cat "$new/.list.body"; [ ! -e "$new/mc2" ] || echo mc2; [ ! -e "$new/.mc2-data" ] || echo .mc2-data; echo .mc2-engine; [ ! -e "$new/install.sh" ] || echo install.sh; } > "$new/.list.tmp"
+    rm -f "$new/.list.raw" "$new/.list.body"
     mv "$new/.list.tmp" "$new/.list"
+    sync_disk                                          # the new files and the list reach the disk before .ready says they are whole
     : > "$new/.ready.tmp"
     mv "$new/.ready.tmp" "$new/.ready"
+    sync_disk
+    new_open=
     finish_swap "$game"
 fi
-cp "$engine/PACKAGE.txt" "$game/.mc2-engine"
 rm -f "$game/install.log"
 
 if [ -n "$menu" ] && [ "$(uname -s)" = Linux ]; then

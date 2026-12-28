@@ -1,6 +1,7 @@
 #!/bin/sh
-# Checks install.sh's program swap and apply_update.sh: a stop after every step of the swap leaves a whole old or new program,
-# the next start finishes it, the player's files never change, and a wrong package changes nothing.
+# Checks install.sh's swap of program and data (a real zip is unpacked) and apply_update.sh: a stop after every step leaves a whole old
+# or new game, the next start finishes it, two finishers at once lose nothing, a bad list or a linked lib deletes nothing, the player's
+# files never change, a wrong package changes nothing, and the Mac app is swapped before the folder.
 set -eu
 repo=$(cd -- "$(dirname -- "$0")" && pwd -P)
 work=$(mktemp -d)
@@ -19,10 +20,15 @@ printf '#!/bin/sh\nexit 0\n' > "$pkg/run-mc2"; chmod +x "$pkg/run-mc2"
 printf '#!/bin/sh\n# new\n' > "$pkg/mc2"; chmod +x "$pkg/mc2"
 printf 'new\n' > "$pkg/shaders/vulkan/a.spv"; printf 'new\n' > "$pkg/lib/libnew.so"; printf 'factory new\n' > "$pkg/system.cfg"
 printf 'player new\n' > "$pkg/options.cfg"
+# the data zip: x.txt and the pak are new, bad.txt lies outside the four folders and must stay out
+mkdir -p "$work/z/data" "$work/z/paks" "$work/zips"; printf 'new\n' > "$work/z/data/x.txt"; printf 'new\n' > "$work/z/paks/new.mc2pak"; : > "$work/z/bad.txt"
+zipf=$work/zips/mc2-update-2.0.0.zip
+( cd "$work/z" && { zip -qr "$zipf" . 2>/dev/null || python3 -m zipfile -c "$zipf" data paks bad.txt 2>/dev/null || python -m zipfile -c "$zipf" data paks bad.txt; } ) || { echo "FAIL no zip or python to make a data zip"; exit 1; }
+n=0; while [ $n -lt 6 ]; do printf 'new\n' > "$pkg/shaders/vulkan/s$n.spv"; n=$((n + 1)); done
 
 mkgame() {   # a 0.2.1 game folder with the player's files
     rm -rf "$1"; mkdir -p "$1/shaders/vulkan" "$1/lib" "$1/paks" "$1/saves" "$1/.mc2-factory"
-    : > "$1/paks/stock.mc2pak"; printf 'mc2-update-2.0.0\n' > "$1/.mc2-data"; printf 'version=1.0.0\n' > "$1/.mc2-engine"
+    : > "$1/paks/stock.mc2pak"; printf 'mc2-update-1.0.0\n' > "$1/.mc2-data"; mkdir "$1/data"; printf 'old\n' > "$1/data/x.txt"; printf 'version=1.0.0\n' > "$1/.mc2-engine"
     printf '#!/bin/sh\nexit 0\n' > "$1/run-mc2"; chmod +x "$1/run-mc2"; printf '#!/bin/sh\n# old\n' > "$1/mc2"; chmod +x "$1/mc2"
     printf 'old\n' > "$1/shaders/vulkan/a.spv"; printf 'old\n' > "$1/shaders/vulkan/gone.spv"; printf 'old\n' > "$1/lib/libold.so"
     printf 'factory old\n' > "$1/system.cfg"; printf 'factory old\n' > "$1/.mc2-factory/system.cfg"
@@ -31,8 +37,11 @@ mkgame() {   # a 0.2.1 game folder with the player's files
 mine() { cat "$1/options.cfg" "$1/saves/s1.sav"; }
 whole() {   # old or new program, complete
     case $(tail -n 1 "$1/mc2") in "# old") ;; "# new") ;; *) return 1 ;; esac
-    [ -x "$1/mc2" ] && [ -x "$1/run-mc2" ] && [ -f "$1/shaders/vulkan/a.spv" ]
+    [ -x "$1/mc2" ] && [ -x "$1/run-mc2" ] && [ -f "$1/shaders/vulkan/a.spv" ] || return 1
+    # data and program of one generation, unless a swap is pending (the next start finishes it)
+    [ -f "$1/.mc2-new/.ready" ] || { { [ "$(tail -n 1 "$1/mc2")" = "# new" ] && [ -f "$1/paks/new.mc2pak" ]; } || { [ "$(tail -n 1 "$1/mc2")" = "# old" ] && [ ! -e "$1/paks/new.mc2pak" ]; }; }
 }
+tree() { (cd "$1" && find . -type f | LC_ALL=C sort | while read -r f; do cksum "$f"; done); }   # a whole folder by hash
 
 # A stop (a failing mv) after N steps of the swap, for every N.
 mkdir "$work/bin"
@@ -48,16 +57,16 @@ n=0; done_clean=
 while [ "$n" -le 40 ] && [ -z "$done_clean" ]; do
     g=$work/game; mkgame "$g"; : > "$work/count"
     rc=0
-    env PATH="$work/bin:$PATH" STOP_COUNT="$work/count" STOP_AFTER=$n sh "$pkg/install.sh" --game "$g" --no-menu >/dev/null 2>&1 || rc=$?
+    env PATH="$work/bin:$PATH" STOP_COUNT="$work/count" STOP_AFTER=$n sh "$pkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 || rc=$?
     whole "$g" || bad "stop $n: the program is not whole"
     [ "$(mine "$g")" = "$before" ] || bad "stop $n: a player file changed"
     if [ "$rc" -eq 0 ]; then done_clean=1
     elif [ -f "$g/.mc2-new/.ready" ]; then   # as run-mc2 does: the staged install.sh, or the one already in place
         f=$g/.mc2-new/install.sh; [ -f "$f" ] || f=$g/install.sh
         sh "$f" --finish --game "$g" || bad "stop $n: finish failed"
-    else sh "$pkg/install.sh" --game "$g" --no-menu >/dev/null 2>&1 || bad "stop $n: a new run failed"; fi
+    else sh "$pkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 || bad "stop $n: a new run failed"; fi
     [ "$(tail -n 1 "$g/mc2")" = "# new" ] && [ ! -e "$g/shaders/vulkan/gone.spv" ] && [ ! -e "$g/lib/libold.so" ] && [ -f "$g/lib/libnew.so" ] \
-        && [ ! -e "$g/.mc2-new" ] && cmp -s "$pkg/PACKAGE.txt" "$g/.mc2-engine" || bad "stop $n: the update is not complete afterwards"
+        && [ ! -e "$g/.mc2-new" ] && cmp -s "$pkg/PACKAGE.txt" "$g/.mc2-engine" && [ "$(cat "$g/data/x.txt")" = new ] && [ ! -e "$g/bad.txt" ] && [ "$(sed -n 1p "$g/.mc2-data")" = mc2-update-2.0.0 ] || bad "stop $n: the update is not complete afterwards"
     [ "$(mine "$g")" = "$before" ] || bad "stop $n: a player file changed afterwards"
     n=$((n + 1))
 done
@@ -65,22 +74,67 @@ done
 
 # apply_update.sh: the whole path, and a wrong package changes nothing.
 tar -czf "$work/pkg.tar.gz" -C "$pkg" .
-: > "$work/update.zip"
 g=$work/game2; mkgame "$g"
-sh "$pkg/apply_update.sh" --game "$g" --package "$work/pkg.tar.gz" --update "$work/update.zip" --version 2.0.0 --wait-pid 999999 >/dev/null 2>&1 || bad "apply_update failed: $(cat "$g/.mc2-update/state.txt")"
+sh "$pkg/apply_update.sh" --game "$g" --package "$work/pkg.tar.gz" --update "$zipf" --version 2.0.0 --wait-pid 999999 >/dev/null 2>&1 || bad "apply_update failed: $(cat "$g/.mc2-update/state.txt")"
 [ "$(sed -n 1p "$g/.mc2-update/state.txt")" = done ] && [ "$(tail -n 1 "$g/mc2")" = "# new" ] || bad "apply_update did not finish"
 [ "$(mine "$g")" = "$before" ] || bad "apply_update changed a player file"
 [ "$(grep -c '^[0-9][0-9]*$' "$g/.mc2-update/helper.pid" 2>/dev/null)" = 2 ] || bad "helper.pid must name the helper and its install.sh, one pid per line"
 g=$work/game3; mkgame "$g"
-sh "$pkg/apply_update.sh" --game "$g" --package "$work/pkg.tar.gz" --update "$work/update.zip" --version 2.0.1 --wait-pid 999999 >/dev/null 2>&1 && bad "a wrong version was installed"
+sh "$pkg/apply_update.sh" --game "$g" --package "$work/pkg.tar.gz" --update "$zipf" --version 2.0.1 --wait-pid 999999 >/dev/null 2>&1 && bad "a wrong version was installed"
 [ "$(sed -n 1p "$g/.mc2-update/state.txt")" = failed ] && [ "$(tail -n 1 "$g/mc2")" = "# old" ] || bad "a wrong version changed the game or no failed state"
 # A stop (SIGTERM) of the helper stops its install.sh too, before "failed" is written.
 g=$work/game4; mkgame "$g"; pkg2=$work/pkg2; cp -R "$pkg" "$pkg2"
 printf '#!/bin/sh\nexec sleep 30\n' > "$pkg2/install.sh"; tar -czf "$work/pkg2.tar.gz" -C "$pkg2" .
-sh "$pkg/apply_update.sh" --game "$g" --package "$work/pkg2.tar.gz" --update "$work/update.zip" --version 2.0.0 --wait-pid 999999 >/dev/null 2>&1 &
+sh "$pkg/apply_update.sh" --game "$g" --package "$work/pkg2.tar.gz" --update "$zipf" --version 2.0.0 --wait-pid 999999 >/dev/null 2>&1 &
 helper=$!; n=0
 while [ "$(grep -c '^[0-9]' "$g/.mc2-update/helper.pid" 2>/dev/null || echo 0)" -lt 2 ] && [ $n -lt 100 ]; do sleep 0.1; n=$((n + 1)); done
 inst=$(sed -n 2p "$g/.mc2-update/helper.pid" 2>/dev/null); kill -TERM "$helper"; wait "$helper" 2>/dev/null || true
 case $inst in ""|*[!0-9]*) bad "the stop test never saw the installer start" ;; *) ! kill -0 "$inst" 2>/dev/null || { kill "$inst" 2>/dev/null; bad "a stopped helper left its install.sh running"; } ;; esac
 [ "$(sed -n 1p "$g/.mc2-update/state.txt")" = failed ] || bad "a stopped helper left no failed state"
+# A pending swap (stopped after one file) for the cases below; the staged install.sh finishes it, as run-mc2 does.
+bigpkg=$work/bigpkg; cp -R "$pkg" "$bigpkg"; n=0; while [ $n -lt 150 ]; do printf 'new\n' > "$bigpkg/shaders/vulkan/b$n.spv"; n=$((n + 1)); done
+pend=$work/pend; mkgame "$pend"; printf 'old\n' > "$pend/shaders/vulkan/b0.spv"; : > "$work/count"
+env PATH="$work/bin:$PATH" STOP_COUNT="$work/count" STOP_AFTER=4 sh "$bigpkg/install.sh" --game "$pend" --zips "$work/zips" --no-menu >/dev/null 2>&1 || true
+[ -f "$pend/.mc2-new/.ready" ] || bad "no pending swap to test with"
+cp -R "$pend" "$work/one"; sh "$work/one/.mc2-new/install.sh" --finish --game "$work/one"; ref=$(tree "$work/one")
+[ "$(ls "$work/one/shaders/vulkan" | grep -c '^b')" = 150 ] || bad "a lone finisher lost shaders"
+i=0; while [ $i -lt 25 ]; do   # two finishers started together, as two starts of the game do
+    rm -rf "$work/two"; cp -R "$pend" "$work/two"
+    sh "$work/two/.mc2-new/install.sh" --finish --game "$work/two" & p1=$!; sh "$work/two/.mc2-new/install.sh" --finish --game "$work/two" & p2=$!
+    wait "$p1" "$p2" || true
+    [ "$(tree "$work/two")" = "$ref" ] || { bad "two finishers: try $i left another folder than one finisher"; break; }
+    i=$((i + 1))
+done
+# a lock of a dead owner is taken over
+rm -rf "$work/two"; cp -R "$pend" "$work/two"; mkdir "$work/two/.mc2-swap.lock"; echo 999999 > "$work/two/.mc2-swap.lock/pid"
+sh "$work/two/.mc2-new/install.sh" --finish --game "$work/two" >/dev/null 2>&1; [ "$(tree "$work/two")" = "$ref" ] || bad "a dead owner's lock was not taken over"
+# a list that is empty or lacks .mc2-engine is refused and nothing is deleted
+for l in "" "mc2"; do
+    g=$work/emp; mkgame "$g"; mkdir "$g/.mc2-new"; printf '%s' "$l" > "$g/.mc2-new/.list"; : > "$g/.mc2-new/.ready"
+    sh "$pkg/install.sh" --finish --game "$g" >/dev/null 2>&1 && bad "list '$l' was accepted"
+    [ "$(tree "$g" | grep -c 'spv\|libold')" = 3 ] && [ "$(tail -n 1 "$g/mc2")" = "# old" ] || bad "list '$l' deleted or changed files"
+done
+# lib as a link to a folder outside: nothing is written or deleted there
+g=$work/lnk; mkgame "$g"; mkdir "$work/outside"; printf 'keep\n' > "$work/outside/libkeep.so"; rm -rf "$g/lib"; ln -s "$work/outside" "$g/lib"
+if [ -L "$g/lib" ]; then
+    sh "$pkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 && bad "a linked lib was accepted"
+    [ "$(cat "$work/outside/libkeep.so")" = keep ] && [ ! -e "$work/outside/libnew.so" ] || bad "a linked lib was written or deleted through"
+fi
+# the update file must carry exactly the version
+cp "$zipf" "$work/mc2-update-2.0.01.zip"; g=$work/game5; mkgame "$g"
+sh "$pkg/apply_update.sh" --game "$g" --package "$work/pkg.tar.gz" --update "$work/mc2-update-2.0.01.zip" --version 2.0.0 --wait-pid 999999 >/dev/null 2>&1 && bad "a wrongly named update file was accepted"
+# Mac (tools stubbed): the new app is copied and swapped in before the folder; a failure leaves app and folder old together
+ms=$work/macstub; mkdir "$ms"; printf '#!/bin/sh\necho Darwin\n' > "$ms/uname"; printf '#!/bin/sh\nexit 0\n' > "$ms/codesign"; cp "$ms/codesign" "$ms/open"; cp "$ms/codesign" "$ms/osascript"
+printf '#!/bin/sh\n[ "$1" = -x ] && exec tar -xzf "$3" -C "$4"\n[ -z "$DITTO_FAIL" ] || exit 1\nexec cp -R "$1" "$2"\n' > "$ms/ditto"; chmod +x "$ms"/*
+mkapp() { rm -rf "$work/mp"; mkdir -p "$work/mp/M.app/Contents/MacOS" "$work/mp/M.app/Contents/Resources"; cp -R "$pkg" "$work/mp/M.app/Contents/Resources/engine"
+          printf '#!/bin/sh\nexit 1\n' > "$work/mp/M.app/Contents/MacOS/launcher"; chmod +x "$work/mp/M.app/Contents/MacOS/launcher"
+          [ -z "${1:-}" ] || printf '#!/bin/sh\necho "install: boom" >&2\nexit 1\n' > "$work/mp/M.app/Contents/Resources/engine/install.sh"
+          tar -czf "$work/mac.tar.gz" -C "$work/mp" .; rm -rf "$work/apps"; mkdir -p "$work/apps/M.app"; : > "$work/apps/M.app/old.txt"; }
+mrun() { env PATH="$ms:$PATH" DITTO_FAIL=$2 sh "$pkg/apply_update.sh" --game "$1" --package "$work/mac.tar.gz" --update "$zipf" --version 2.0.0 --wait-pid 999999 --app "$work/apps/M.app" >/dev/null 2>&1; }
+oldboth() { [ -f "$work/apps/M.app/old.txt" ] && [ "$(tail -n 1 "$g/mc2")" = "# old" ] && [ ! -e "$g/paks/new.mc2pak" ]; }
+g=$work/mac1; mkgame "$g"; mkapp; mrun "$g" 1 && bad "mac: a failed app copy was accepted"; oldboth || bad "mac: a failed app copy changed the folder or the app"
+g=$work/mac2; mkgame "$g"; mkapp boom; mrun "$g" "" && bad "mac: a failed folder update was accepted"; oldboth || bad "mac: a failed folder update left the new app with the old folder"
+[ "$(sed -n 1p "$g/.mc2-update/state.txt")" = rolledback ] || bad "mac: no rolledback state"
+g=$work/mac3; mkgame "$g"; mkapp; mrun "$g" "" || bad "mac: the update failed: $(cat "$g/.mc2-update/state.txt")"
+[ ! -e "$work/apps/M.app/old.txt" ] && [ -d "$work/apps/.M.app.previous" ] && [ "$(tail -n 1 "$g/mc2")" = "# new" ] && [ -f "$g/paks/new.mc2pak" ] || bad "mac: app or folder not new, or the old app not kept"
 exit $code
