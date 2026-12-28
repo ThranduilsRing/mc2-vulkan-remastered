@@ -821,6 +821,10 @@ void MechLabScreen::update()
 	if ( pDragComponent && userInput->getKeyDown( KEY_ESCAPE ) )
 		escapeUsedByDrag = true;
 	const bool escapeReleased = gos_GetKeyStatus( KEY_ESCAPE ) == KEY_RELEASED;
+	if ( escapeUsedByDrag && !escapeReleased && !userInput->getKeyDown( KEY_ESCAPE ) )
+		escapeUsedByDrag = false;	// the release went to another window (Alt+Tab): the next Escape is a fresh one
+	if ( escapeReleased && ( variantList.collapse() | mechList.collapse() ) )
+		return;	// an open list takes this Escape; the refit stays
 	if ( escapeReleased && escapeUsedByDrag )
 		escapeUsedByDrag = false;
 	else if ( escapeReleased && !pDragComponent )

@@ -535,6 +535,15 @@ void aComboBox::render()
 	}
 }
 
+bool aComboBox::collapse()
+{
+	if ( !listBox.isShowing() )
+		return false;
+	listBox.showGUIWindow(false);
+	rects[2].showGUIWindow(false);
+	return true;
+}
+
 void aComboBox::update()
 {
 	if ( showWindow )
