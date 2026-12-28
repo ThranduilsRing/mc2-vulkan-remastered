@@ -368,7 +368,7 @@ void LoadScreen::changeRes( FitIniFile& outFile )
 
 		size = tgaFile.fileSize();
 
-		s_waitingForPlayersBuf = std::make_unique<char[]>(size);
+		s_waitingForPlayersBuf = std::make_unique<char[]>(size > static_cast<long>(sizeof(TGAFileHeader)) ? size : static_cast<long>(sizeof(TGAFileHeader)));
 		waitingForPlayersMemory = reinterpret_cast<TGAFileHeader*>(s_waitingForPlayersBuf.get());
 		const long bytesRead = tgaFile.read( reinterpret_cast<unsigned char*>(waitingForPlayersMemory), tgaFile.fileSize() );
 		tgaFile.close();
