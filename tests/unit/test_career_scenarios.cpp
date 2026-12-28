@@ -17,6 +17,8 @@
 #include "paths.h"
 #include "vfs.h"
 #include "prefs.h"
+#include "game_rules.h"
+#include "campaign_mods.h"
 #include "Gates/gate_name.h"
 #include "Gates/gate_cold.h"
 #include "career_content.h"
@@ -1140,7 +1142,12 @@ TEST_CASE("S41 no mod, the map of a pack: the company stays in its save, comes b
     REQUIRE(acceptContract(data, offer).empty());
     const auto roster = data.careerRoster();
     const std::string home = saveFile(data);
+    const bool companyPurchaseAll = mc2::mods::selected(data.rules().mods, "@purchase-all");
+    const auto optionsRules = prefs.gameRules;
+    prefs.gameRules.mods = companyPurchaseAll ? "" : "@purchase-all";   // options.cfg disagrees with the company on Purchase All
     REQUIRE(cr::leaveHome(data, tripHost(data)).empty());
+    prefs.gameRules = optionsRules;
+    CHECK(mc2::mods::selected(mc2::rules::current().mods, "@purchase-all") == companyPurchaseAll);   // the trip's shop is built under the company's rules
     const std::string left = fileBytes(home);
     CHECK(PlayerFrontEnd::activeModId() == offer.source.mod);
     CHECK(data.isSingleMission());

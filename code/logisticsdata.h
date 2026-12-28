@@ -239,7 +239,7 @@ public:
 
 	const std::string&	getCurrentMission() const;
 	const std::string&	getLastMission() const;
-	void				setSingleMission( mc2::czstring pName );
+	void				setSingleMission( mc2::czstring pName, const mc2::rules::GameRules* rules = nullptr );   // rules: what the mission plays under (default options.cfg)
 	bool				isSingleMission();
 	bool				startedAsSolo();	// the pause menu's question: a solo mission, not a campaign of one mission
 	std::optional<long> getCurrentMissionTune();

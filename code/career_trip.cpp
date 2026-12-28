@@ -50,8 +50,7 @@ std::string leaveHome(LogisticsData& data, const TripHost& host) {
         std::string back = returnHome(data, host);
         return refuse(data.careerTrip ? back : "the mounted pack serves other files for this map (" + mounted.reason + ")");
     }
-    data.setSingleMission(trip.mission.c_str());
-    data.setRules(rules);   // the company's own: a solo mission starts with those of options.cfg
+    data.setSingleMission(trip.mission.c_str(), &rules);   // the company's own rules, published before the shop is built: a solo mission otherwise takes options.cfg's
     data.careerTrip = std::move(trip);
     return {};
 }

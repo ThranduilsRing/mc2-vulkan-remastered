@@ -162,7 +162,9 @@ TEST_CASE("game rules: a save records the running AI mode, and a save without it
         running.ai = ai;
         publish(running);
         LogisticsMissionInfo info;   // its own rules stay default: the running mode must still be saved
+        g_savingMission = true;      // inside a mission; between missions the campaign's own AI is kept (next case)
         const std::string path = saveToFile(info, "game_rules_ai_mode");
+        g_savingMission = false;
         LogisticsMissionInfo loaded;
         FitIniFile in;
         REQUIRE(in.open(path.c_str()) == NO_ERR);
@@ -171,6 +173,21 @@ TEST_CASE("game rules: a save records the running AI mode, and a save without it
         std::remove(path.c_str());
         CHECK(loaded.rulesHadAi());
         CHECK(loaded.getRules().ai == ai);
+    }
+    {   // a save between missions keeps the AI chosen in the bay, not the last mission's published one
+        GameRules last;
+        last.ai = 1;
+        publish(last);
+        LogisticsMissionInfo chosen;
+        GameRules campaign;
+        campaign.ai = 0;
+        chosen.setRules(campaign);
+        const std::string between = saveToFile(chosen, "game_rules_ai_between");
+        FitIniFile back;
+        REQUIRE(back.open(between.c_str()) == NO_ERR);
+        CHECK(readFit(back).ai == 0);
+        back.close();
+        std::remove(between.c_str());
     }
     g_published = false;   // a save from before the mode was recorded
     LogisticsMissionInfo info;

@@ -592,18 +592,19 @@ bool				LogisticsData::showChooseMission()
 	return missionInfo->showChooseMission();
 }
 
-void	LogisticsData::setSingleMission( mc2::czstring pName )
+void	LogisticsData::setSingleMission( mc2::czstring pName, const mc2::rules::GameRules* rules )
 {
+	const mc2::rules::GameRules soloRules = rules ? *rules : prefs.gameRules;   // a career trip plays under its company's rules
 	campaignChosen = false;
 	careerTrip.reset();   // leaveHome sets it after this call
 	missionInfo->setSingleMission( pName );
-	missionInfo->setRules( prefs.gameRules );	// after clear(): solo remembers the last-used rules (options.cfg)
+	missionInfo->setRules( soloRules );	// after clear(): solo remembers the last-used rules (options.cfg)
 	resetCampaignRoster();
 	career = {};   // a solo mission is not the loaded career's: its saves must not carry that company or kept career block
 	careerRaw.clear();
 	careerRawLost = false;
 	// Availability reads the published rules: publish the solo ones first, and rebuild a catalog made under another Purchase All (as a campaign start does).
-	mc2::rules::publish( prefs.gameRules );
+	mc2::rules::publish( soloRules );
 	ensureMechBayDataLoaded("single-mission");
 	if ( mc2::inventory_restore::catalogNeedsRebuild( catalogBuild, purchaseAllNow() ) )
 	{
