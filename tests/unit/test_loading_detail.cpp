@@ -27,7 +27,8 @@ TEST_CASE("loading detail: stage, memory and settings lines") {
 TEST_CASE("load status: text per step, counts only where known, step changes dwell") {
     using namespace mc2::load;
     CHECK(statusText({Step::None, 0, 0}).empty());
-    CHECK(statusText({Step::Shaders, 37, 108}) == "Preparing shaders for your graphics card (first time only)  37 / 108");
+    CHECK(statusText({Step::Shaders, 37, 108}) == "Preparing graphics for your card: 37 of 108. Only the first time.");
+    CHECK(statusText({Step::Shaders, 3, 0}) == "Preparing graphics for your card. Only the first time.");
     CHECK(statusText({Step::Textures, 5, 0}) == "Loading textures");
     CHECK(statusText({Step::Shadows, 9, 4}) == "Preparing shadows  4 / 4");   // a count never reads past its total
     CHECK(statusText({Step::Sky, 0, 0}) == "Loading sky");
@@ -40,17 +41,17 @@ TEST_CASE("load status: text per step, counts only where known, step changes dwe
     CHECK(dwell.show("terrain_data_ready", 1000) == "Building terrain");   // no explicit step: the phase names it
     setStatus(Step::Shaders, 1, 108);
     CHECK(dwell.show("terrain_data_ready", 1100) == "Building terrain");   // inside the dwell: the old line stays
-    CHECK(dwell.show("terrain_data_ready", 1800).find("Preparing shaders") == 0);
+    CHECK(dwell.show("terrain_data_ready", 1800).find("Preparing graphics") == 0);
     setStatus(Step::Shaders, 2, 108);
-    CHECK(dwell.show("terrain_data_ready", 1810).find("2 / 108") != std::string::npos);   // counts move at once
+    CHECK(dwell.show("terrain_data_ready", 1810).find("2 of 108") != std::string::npos);   // counts move at once
     setStatus(Step::None);
 }
 
 TEST_CASE("loading detail: the status line goes last and only when set") {
     Info i;
     const auto plain = format(i);
-    i.status = "Preparing shaders for your graphics card (first time only)  37 / 108";
-    CHECK(format(i) == plain + "\nPreparing shaders for your graphics card (first time only)  37 / 108");
+    i.status = "Preparing graphics for your card: 37 of 108. Only the first time.";
+    CHECK(format(i) == plain + "\nPreparing graphics for your card: 37 of 108. Only the first time.");
 }
 
 TEST_CASE("loading detail: unknown values read n/a and a level past its table falls back to the first") {

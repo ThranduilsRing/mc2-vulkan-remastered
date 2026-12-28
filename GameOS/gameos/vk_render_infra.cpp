@@ -309,6 +309,17 @@ void reportPipereg(std::string_view when) {
             mc2::fmt::as_u32(i.adopted),i.workerMs,i.waitMs);
 }
 
+// The wait pump while a claim waits on a worker: the shader line's N follows the workers, then the screen redraws.
+static void warmWaitPump() {
+    const auto st=mc2::load::status();
+    if(st.step==mc2::load::Step::Shaders) {
+        const auto w=mc2vk::warm::stats();
+        const uint32_t done=(std::max)(st.done,w.compiled+w.failed+w.claimedByMain);
+        mc2::load::setStatus(mc2::load::Step::Shaders,done,w.manifest ? (std::max)(w.manifest,done) : 0);
+    }
+    ::graphics::loading_live_tick();
+}
+
 void init(VkDevice device, VkPhysicalDevice physical, uint32_t extKey) {
     mc2vk::warm::installHooks();   // before any layout is created: layouts are described by content for the warm-up manifest
     auto& s=state(); s.dev=device; s.phys=physical;
@@ -389,7 +400,7 @@ void init(VkDevice device, VkPhysicalDevice physical, uint32_t extKey) {
     if(vkCreatePipelineCache(device,&ci,nullptr,&s.cache)!=VK_SUCCESS) { ci.initialDataSize=0; ci.pInitialData=nullptr; status="driver_rejected"; vkCreatePipelineCache(device,&ci,nullptr,&s.cache); }
     if (mc2::gate::get<"MC2_DIAG_VERBOSE">()) mc2::fmt::print_err("[VK_PIPELINE_CACHE v1] status={} initial_bytes={:d} {}\n",mc2::fmt::safe(status),mc2::fmt::as_size(data.size()),mc2::fmt::safe(s.driver));
     // Background warm-up: replay last run's pipelines into the cache while the intro and menu run (the manifest is written at shutdown).
-    mc2vk::warm::setWaitPump(&::graphics::loading_live_tick);   // a claim that waits on a worker keeps the loading screen presenting
+    mc2vk::warm::setWaitPump(&warmWaitPump);   // a claim that waits on a worker keeps the loading screen presenting
     {   // The seed ships beside the SPIR-V (tools/make_pipeline_seed.py writes it at release time); the user manifest wins where both name a pipeline.
         // The workers start in startWarmup(), after the per-island registry has described the pipelines it can name without any recorded run.
         g_pendingWarm.manifest=cacheDir/"pipeline_recipes.bin";
@@ -903,6 +914,8 @@ static const mc2vk::warm::ShaderFn& warmShaderLookup() {
 }
 // The "N / total" the loading screen shows while shaders compile: the total is the recipe manifest (what earlier runs built), unknown (0) on a first-ever run.
 static uint32_t shaderTotal(uint32_t done) { const uint32_t m=mc2vk::warm::stats().manifest; return m ? (std::max)(m,done) : 0; }
+// The "N" of that line: pipelines the workers finished plus the ones the main thread took itself, so the count moves while the main thread waits.
+static uint32_t shaderDone(uint32_t created) { const auto w=mc2vk::warm::stats(); return (std::max)(created,w.compiled+w.failed+w.claimedByMain); }
 // Keep the normal recipe, owner token and reload path even on a worker hit.
 // Driver batches can refer to prior elements by index and must stay intact.
 static bool takeWarm(VkDevice dev, const std::vector<mc2vk::warm::EntryPtr>& entries,
@@ -947,7 +960,8 @@ static VkResult graphicsImpl(VkDevice dev,uint32_t n,const VkGraphicsPipelineCre
         const VkPipelineCache cache=s.cache; ++s.compiling;
         const uint32_t shadersDone=static_cast<uint32_t>(s.creations+n);
         lock.unlock();
-        mc2::load::StatusScope shaderStatus(mc2::load::Step::Shaders,shadersDone,shaderTotal(shadersDone));
+        const uint32_t shown=shaderDone(shadersDone);
+        mc2::load::StatusScope shaderStatus(mc2::load::Step::Shaders,shown,shaderTotal(shown));
         adopted=takeWarm(dev,warmEntries,allocator,out);
         if(!adopted)
             ::graphics::loading_work([&] { result=vkCreateGraphicsPipelines(dev,cache,n,info,allocator,out); });
@@ -983,7 +997,8 @@ VkResult compute(VkDevice dev,VkPipelineCache,uint32_t n,const VkComputePipeline
     const VkPipelineCache cache=s.cache; ++s.compiling;
     const uint32_t shadersDone=static_cast<uint32_t>(s.creations+n);
     lock.unlock();   // compile outside the infra mutex, as in graphics()
-    mc2::load::StatusScope shaderStatus(mc2::load::Step::Shaders,shadersDone,shaderTotal(shadersDone));
+    const uint32_t shown=shaderDone(shadersDone);
+    mc2::load::StatusScope shaderStatus(mc2::load::Step::Shaders,shown,shaderTotal(shown));
     VkResult result=VK_SUCCESS;
     const bool adopted=takeWarm(dev,warmEntries,allocator,out);
     if(!adopted)
