@@ -162,6 +162,10 @@ private:
     mc2shadow::Rect grownForDirty(mc2shadow::Rect r) const;
     bool updateIncremental(VkCommandBuffer cb, uint64_t epoch, const ShadowBakeInputs& in);
     bool ensureIncremental();
+    void armPrewarm(uint64_t epoch);
+    void releasePrewarm();
+    bool prewarmStep(uint64_t epoch, double budgetMs);
+    void finishPrewarm(uint64_t epoch);
     bool uploadIncHeights(uint32_t par);
     void writeIncrementalSets(uint32_t par);
     void retireIncremental(uint64_t epoch);
@@ -278,6 +282,32 @@ private:
     bool incQueryUsed_[mc2vk::kMaxFramesInFlight] = {false, false};
     OwnedBuffer incParams_, incCasterUbo_, incPass_, incInstances_, incHeights_[mc2vk::kMaxFramesInFlight];
     VkDeviceSize incHeightsBytes_[mc2vk::kMaxFramesInFlight] = {};   // the size incHeights_[par] was made for: an equal-size height change uploads in place
+    // Dirty-path prewarm: after a mask bake retires, the transients, encoder and dirty buffers are built a step a frame, one
+    // resource (or one bounded copy chunk) per frame, and publish only when complete, so the first caster event does not
+    // allocate them all in its frame. The pending set is the same one ensureTransients/ensureIncremental make; nothing extra is held.
+    struct DirtyPrewarm {
+        OwnedImage window, scratch[4], tileR8;
+        OwnedImageView windowView, scratchView[4], tileR8View;
+        OwnedBuffer staging, params, casterUbo, pass, instances;
+        OwnedQueryPool queries;
+        OwnedBuffer heights[mc2vk::kMaxFramesInFlight];
+        VkDeviceSize heightsBytes[mc2vk::kMaxFramesInFlight] = {};
+        uint64_t heightsGen[mc2vk::kMaxFramesInFlight] = {};
+        void reset() {
+            windowView.reset(); window.reset();
+            for (int i = 0; i < 4; ++i) { scratchView[i].reset(); scratch[i].reset(); }
+            tileR8View.reset(); tileR8.reset(); staging.reset();
+            params.reset(); casterUbo.reset(); pass.reset(); instances.reset(); queries.reset();
+            for (auto& h : heights) h.reset();
+            for (auto& b : heightsBytes) b = 0;
+            for (auto& g : heightsGen) g = 0;
+        }
+    };
+    DirtyPrewarm prewarm_;
+    bool prewarmActive_ = false;
+    uint32_t prewarmNext_ = 0, prewarmScratch_ = 0, prewarmParity_ = 0;
+    VkDeviceSize prewarmHeightBytes_ = 0, prewarmHeightOff_ = 0;
+    uint64_t prewarmHeightsGen_ = 0, prewarmEpoch_ = ~0ull;
     // A dirty batch's CPU arrays, reused batch to batch (cleared at the start of each batch; capacity kept).
     std::vector<InstRun> incRuns_;
     std::vector<GpuStaticPropInstance> incInst_;

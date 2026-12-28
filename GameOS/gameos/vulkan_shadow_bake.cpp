@@ -51,6 +51,7 @@ float mc2ShadowMinSunAltDeg();
 namespace mc2vk {
 
 using namespace shadow_bake_detail;
+static_assert(sizeof(GpuStaticPropInstance) == mc2shadow::kDirtyInstanceBytes, "dirty instance ring size");
 
 bool ShadowBake::init(VkDevice device, VmaAllocator allocator, VkPhysicalDevice phys, VkDescriptorSetLayout alphaDsl, std::string_view spvDir) {
     device_ = device;
@@ -248,6 +249,7 @@ void ShadowBake::invalidate() {
     cacheLoad_ = {};
     cacheLoadKey_ = 0; cacheLoadInputKey_ = 0;
     releaseTransients();
+    releasePrewarm();
     objectView_.reset(); objectImage_.reset();
     maskView_.reset(); maskImage_.reset();
     topR8View_.reset(); topR8_.reset();
@@ -394,27 +396,47 @@ bool ShadowBake::ensureTransients() {
         OwnedImage window, scratch[4], tile;
         OwnedImageView windowView, scratchView[4], tileView;
         OwnedBuffer staging;
-        if (!makeImage(window, windowView, allocator_, device_, kWindowFmt, mc2shadow::shadowQuality().windowSide, 1,
-                       VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_DEPTH_BIT, "shadow.bake.window")) {
-            blog("caster window creation failed.");
-            return false;
+        {
+#ifdef MC2_VULKAN
+            mc2_hitch2::Scope scope("shadow.inc.window");
+#endif
+            if (!makeImage(window, windowView, allocator_, device_, kWindowFmt, mc2shadow::shadowQuality().windowSide, 1,
+                           VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_DEPTH_BIT, "shadow.bake.window")) {
+                blog("caster window creation failed.");
+                return false;
+            }
         }
-        const VkFormat fmts[4] = {VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R32_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R32_SFLOAT};
-        const char* names[4] = {"shadow.bake.props", "shadow.bake.terrain", "shadow.bake.blur", "shadow.bake.combined"};
-        for (int i = 0; i < 4; ++i)
-            if (!makeImage(scratch[i], scratchView[i], allocator_, device_, fmts[i], mc2shadow::kRegionTexels, 1, VK_IMAGE_USAGE_STORAGE_BIT,
-                           VK_IMAGE_ASPECT_COLOR_BIT, names[i])) { blog("scratch image creation failed."); return false; }
-        VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-        bci.size = static_cast<VkDeviceSize>(mc2shadow::kTileTexels) * mc2shadow::kTileTexels + 16 +
-                   8 * static_cast<VkDeviceSize>(mc2shadow::kRegionTexels) * mc2shadow::kRegionTexels;
-        bci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
-        VmaAllocationCreateInfo aci{};
-        aci.usage = VMA_MEMORY_USAGE_AUTO;
-        if (!staging.create(allocator_, device_, bci, aci, "shadow.bake.staging")) { blog("staging buffer failed."); return false; }
-        if (!makeImage(tile, tileView, allocator_, device_, kWorkFmt, mc2shadow::kTileTexels, kTileLevels,
-                       VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT, "shadow.bake.tileLevels")) {
-            blog("tile level image creation failed.");
-            return false;
+        {
+#ifdef MC2_VULKAN
+            mc2_hitch2::Scope scope("shadow.inc.scratch");
+#endif
+            const VkFormat fmts[4] = {VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R32_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R32_SFLOAT};
+            const char* names[4] = {"shadow.bake.props", "shadow.bake.terrain", "shadow.bake.blur", "shadow.bake.combined"};
+            for (int i = 0; i < 4; ++i)
+                if (!makeImage(scratch[i], scratchView[i], allocator_, device_, fmts[i], mc2shadow::kRegionTexels, 1, VK_IMAGE_USAGE_STORAGE_BIT,
+                               VK_IMAGE_ASPECT_COLOR_BIT, names[i])) { blog("scratch image creation failed."); return false; }
+        }
+        {
+#ifdef MC2_VULKAN
+            mc2_hitch2::Scope scope("shadow.inc.staging");
+#endif
+            VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+            bci.size = static_cast<VkDeviceSize>(mc2shadow::kTileTexels) * mc2shadow::kTileTexels + 16 +
+                       8 * static_cast<VkDeviceSize>(mc2shadow::kRegionTexels) * mc2shadow::kRegionTexels;
+            bci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
+            VmaAllocationCreateInfo aci{};
+            aci.usage = VMA_MEMORY_USAGE_AUTO;
+            if (!staging.create(allocator_, device_, bci, aci, "shadow.bake.staging")) { blog("staging buffer failed."); return false; }
+        }
+        {
+#ifdef MC2_VULKAN
+            mc2_hitch2::Scope scope("shadow.inc.tile");
+#endif
+            if (!makeImage(tile, tileView, allocator_, device_, kWorkFmt, mc2shadow::kTileTexels, kTileLevels,
+                           VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT, "shadow.bake.tileLevels")) {
+                blog("tile level image creation failed.");
+                return false;
+            }
         }
         windowView_ = std::move(windowView);
         windowImage_ = std::move(window);
@@ -430,6 +452,10 @@ bool ShadowBake::ensureTransients() {
     const VkDeviceSize region = static_cast<VkDeviceSize>(mc2shadow::kRegionTexels) * mc2shadow::kRegionTexels;
     transientBytes_ = static_cast<VkDeviceSize>(mc2shadow::shadowQuality().windowSide) * mc2shadow::shadowQuality().windowSide * 4 + region * (8 + 4 + 8 + 4) +
                       static_cast<VkDeviceSize>(mc2shadow::kTileTexels) * mc2shadow::kTileTexels * 7 / 3;
+    if (blockStaging_ && bc4Params_) return true;
+#ifdef MC2_VULKAN
+    mc2_hitch2::Scope scope("shadow.inc.encoder");
+#endif
     return ensureEncoder();
 }
 
@@ -610,7 +636,12 @@ void ShadowBake::retire(uint64_t epoch) {
     recordedMask_ = false;
     // Object-only rebuilds share the dirty path's retained window/encoder images.
     // BLOB-REVERT (owner 12-11): the load-bake start hold (3b6a84ccee) stamped a repeated per-tile shadow on mc2_01's concrete; reverted.
-    if (completedMask) releaseTransients();
+    // A completed mask bake arms the stepped dirty-path prewarm: the transients and dirty buffers are built a unit a frame
+    // instead of inside the first caster event's frame (the hold is never used before its encoder is bound to the tile image).
+    if (completedMask) {
+        releaseTransients();
+        armPrewarm(epoch);
+    }
 }
 
 bool ShadowBake::readHeightGrid() {
@@ -885,7 +916,10 @@ bool ShadowBake::recordBake(VkCommandBuffer cb, const ShadowBakeInputs& in) {
     // Uploads.
     recRest.end();
     mc2_hitch2::Scope recEnsure("shadow.rec.ensure");
-    if (recordedMask_ && !(warm ? ensureEncoder() : ensureTransients())) return false;
+    if (recordedMask_) {
+        releasePrewarm();   // a real bake's transients replace any partial prewarm; the warm path is an upload and needs no encoder
+        if (!warm && !ensureTransients()) return false;
+    }
     recEnsure.end();
     mc2_hitch2::Scope recUploads("shadow.rec.uploads");
     const uint32_t tileCount = static_cast<uint32_t>(tiles_.size());
@@ -1193,6 +1227,10 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
     // The island asks once per pass, several times a frame: one batch per frame (a second would rewrite descriptor sets this frame already bound).
     if (incRecordedEpoch_ == epoch) return false;
     retireIncremental(epoch);
+    if (prewarmActive_ && prewarmEpoch_ != epoch) {
+        prewarmEpoch_ = epoch;
+        prewarmStep(epoch, mc2shadow::kPrewarmStepBudgetMs);   // one bounded unit a frame
+    }
     const uint32_t par = static_cast<uint32_t>(epoch % kMaxFramesInFlight);
     constexpr uint32_t queryStride = 2 + kQueriesPerTile * kSubTilesPerFrame;
     if (timed_ && incQueryUsed_[par]) {
@@ -1334,6 +1372,12 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
         if (!readHeightGrid()) return false;
     }
     if (liveStale_) { ZoneScopedN("ShadowBake.Dirty.RebuildLive"); mc2_hitch2::Scope liveScope("shadow.inc.rebuildLive"); rebuildLive(); }
+    // A caster event arriving before the stepped prewarm is through finishes it here, so the first destroyed object's
+    // shadow clears in the same frame as before.
+    if (prewarmActive_) {
+        if (heightsGen_ == prewarmHeightsGen_) finishPrewarm(epoch);
+        else releasePrewarm();   // heights moved under the prewarm: let ensure make the copies from the new grid
+    }
     { mc2_hitch2::Scope ensureScope("shadow.inc.ensure"); if (!ensureTransients() || !ensureIncremental()) return false; }
     mc2_hitch2::Scope planScope("shadow.inc.planRecord");
     mc2shadow::DirtyBatch pendingBatch(dirty_, kSubTilesPerFrame);
@@ -1423,6 +1467,205 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
     return true;
 }
 
+// After a mask bake retires at the end of the load, the dirty path's transients, encoder and buffers are built one unit
+// a frame. A unit is one image/buffer allocation or a bounded slice of the height copies; the pending set publishes into
+// the final members only when complete, so the first caster event's frame finds them ready instead of allocating ~96 MiB
+// (the 22 MB dirty instance ring among it) plus the height copies in one frame, and a refusal leaves nothing half-built.
+void ShadowBake::armPrewarm(uint64_t epoch) {
+    releasePrewarm();
+    prewarmActive_ = true;
+    prewarmHeightsGen_ = heightsGen_;
+    prewarmEpoch_ = epoch;
+}
+
+void ShadowBake::releasePrewarm() {
+    prewarm_.reset();
+    prewarmActive_ = false;
+    prewarmNext_ = 0;
+    prewarmScratch_ = 0;
+    prewarmParity_ = 0;
+    prewarmHeightBytes_ = 0;
+    prewarmHeightOff_ = 0;
+    prewarmHeightsGen_ = 0;
+    prewarmEpoch_ = ~0ull;
+}
+
+void ShadowBake::finishPrewarm(uint64_t epoch) {
+    while (prewarmActive_) prewarmStep(epoch, 1e9);
+}
+
+bool ShadowBake::prewarmStep(uint64_t epoch, double budgetMs) {
+    using clk = std::chrono::steady_clock;
+    if (!prewarmActive_) return true;
+    auto failed = [this](std::string_view what) {
+        blog(what);
+        releasePrewarm();
+        return false;
+    };
+    switch (prewarmNext_) {
+    case 0: {
+        mc2_hitch2::Scope scope("shadow.inc.prewarm.window");
+        if (!makeImage(prewarm_.window, prewarm_.windowView, allocator_, device_, kWindowFmt, mc2shadow::shadowQuality().windowSide, 1,
+                       VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_DEPTH_BIT, "shadow.bake.window"))
+            return failed("caster window prewarm failed.");
+        prewarmNext_ = 1;
+        prewarmScratch_ = 0;
+        return true;
+    }
+    case 1: {
+        mc2_hitch2::Scope scope("shadow.inc.prewarm.scratch");
+        const VkFormat fmts[4] = {VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R32_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R32_SFLOAT};
+        const char* names[4] = {"shadow.bake.props", "shadow.bake.terrain", "shadow.bake.blur", "shadow.bake.combined"};
+        const uint32_t i = prewarmScratch_;
+        if (!makeImage(prewarm_.scratch[i], prewarm_.scratchView[i], allocator_, device_, fmts[i], mc2shadow::kRegionTexels, 1,
+                       VK_IMAGE_USAGE_STORAGE_BIT, VK_IMAGE_ASPECT_COLOR_BIT, names[i]))
+            return failed("scratch image prewarm failed.");
+        if (++prewarmScratch_ >= 4) prewarmNext_ = 2;
+        return true;
+    }
+    case 2: {
+        mc2_hitch2::Scope scope("shadow.inc.prewarm.staging");
+        VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+        bci.size = static_cast<VkDeviceSize>(mc2shadow::kTileTexels) * mc2shadow::kTileTexels + 16 +
+                   8 * static_cast<VkDeviceSize>(mc2shadow::kRegionTexels) * mc2shadow::kRegionTexels;
+        bci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
+        VmaAllocationCreateInfo aci{};
+        aci.usage = VMA_MEMORY_USAGE_AUTO;
+        if (!prewarm_.staging.create(allocator_, device_, bci, aci, "shadow.bake.staging")) return failed("staging buffer prewarm failed.");
+        prewarmNext_ = 3;
+        return true;
+    }
+    case 3: {
+        mc2_hitch2::Scope scope("shadow.inc.prewarm.tile");
+        if (!makeImage(prewarm_.tileR8, prewarm_.tileR8View, allocator_, device_, kWorkFmt, mc2shadow::kTileTexels, kTileLevels,
+                       VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT, "shadow.bake.tileLevels"))
+            return failed("tile level image prewarm failed.");
+        prewarmNext_ = 4;
+        return true;
+    }
+    case 4: {
+        mc2_hitch2::Scope scope("shadow.inc.prewarm.transients");
+        windowView_ = std::move(prewarm_.windowView);
+        windowImage_ = std::move(prewarm_.window);
+        for (int i = 0; i < 4; ++i) {
+            scratchView_[i] = std::move(prewarm_.scratchView[i]);
+            scratch_[i] = std::move(prewarm_.scratch[i]);
+        }
+        staging_ = std::move(prewarm_.staging);
+        tileR8View_ = std::move(prewarm_.tileR8View);
+        tileR8_ = std::move(prewarm_.tileR8);
+        tileGeneral_ = false;
+        const VkDeviceSize region = static_cast<VkDeviceSize>(mc2shadow::kRegionTexels) * mc2shadow::kRegionTexels;
+        transientBytes_ = static_cast<VkDeviceSize>(mc2shadow::shadowQuality().windowSide) * mc2shadow::shadowQuality().windowSide * 4 + region * (8 + 4 + 8 + 4) +
+                          static_cast<VkDeviceSize>(mc2shadow::kTileTexels) * mc2shadow::kTileTexels * 7 / 3;
+        {
+            mc2_hitch2::Scope encScope("shadow.inc.prewarm.encoder");
+            if (!ensureEncoder()) { releasePrewarm(); return false; }
+        }
+        if (incParams_) { releasePrewarm(); return true; }   // the dirty buffers survived a mask rebake: only the transients were released
+        prewarmNext_ = 5;
+        return true;
+    }
+    case 5: {
+        mc2_hitch2::Scope scope("shadow.inc.prewarm.params");
+        if (!makeGpuReadBuffer(prewarm_.params, allocator_, device_, kMaxFramesInFlight * kSubTilesPerFrame * kSlice, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, "shadow.bake.dirtyParams"))
+            return failed("dirty-update buffers failed.");
+        prewarmNext_ = 6;
+        return true;
+    }
+    case 6: {
+        mc2_hitch2::Scope scope("shadow.inc.prewarm.casterUbo");
+        if (!makeGpuReadBuffer(prewarm_.casterUbo, allocator_, device_, kMaxFramesInFlight * kSubTilesPerFrame * kSlice, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, "shadow.bake.dirtyCasterUbo"))
+            return failed("dirty-update buffers failed.");
+        prewarmNext_ = 7;
+        return true;
+    }
+    case 7: {
+        mc2_hitch2::Scope scope("shadow.inc.prewarm.pass");
+        std::vector<uint8_t> pp3(3 * kSlice, 0);
+        for (int32_t m = 0; m < 3; ++m) {
+            const int32_t pass[4] = {m, mc2shadow::shadowQuality().level, 0, 0};
+            std::memcpy(pp3.data() + m * kSlice, pass, sizeof(pass));
+        }
+        if (!makeGpuReadBuffer(prewarm_.pass, allocator_, device_, 3 * kSlice, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, "shadow.bake.dirtyPass") ||
+            !prewarm_.pass.upload(pp3.data(), pp3.size()))
+            return failed("dirty-update buffers failed.");
+        prewarmNext_ = 8;
+        return true;
+    }
+    case 8: {
+        mc2_hitch2::Scope scope("shadow.inc.prewarm.instances");
+        if (!makeGpuReadBuffer(prewarm_.instances, allocator_, device_, kMaxFramesInFlight * mc2shadow::kDirtyInstanceCapacity * sizeof(GpuStaticPropInstance), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "shadow.bake.dirtyInstances"))
+            return failed("dirty-update buffers failed.");
+        prewarmNext_ = 9;
+        return true;
+    }
+    case 9: {
+        mc2_hitch2::Scope scope("shadow.inc.prewarm.queryPool");
+        VkQueryPoolCreateInfo qci{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+        qci.queryType = VK_QUERY_TYPE_TIMESTAMP;
+        qci.queryCount = (2 + kQueriesPerTile * kSubTilesPerFrame) * kMaxFramesInFlight;
+        if (!create(prewarm_.queries, device_, [&](auto* h) { return vkCreateQueryPool(device_, &qci, nullptr, h); }))
+            return failed("dirty query pool prewarm failed.");
+        prewarmNext_ = 10;
+        prewarmParity_ = 0;
+        prewarmHeightBytes_ = 0;
+        prewarmHeightOff_ = 0;
+        return true;
+    }
+    case 10: {
+        mc2_hitch2::Scope scope("shadow.inc.prewarm.heights");
+        const auto start = clk::now();
+        const VkDeviceSize bytes = heights_.size() * sizeof(float);
+        while (prewarmParity_ < kMaxFramesInFlight && bytes > 0) {
+            const uint32_t par = prewarmParity_;
+            if (!prewarm_.heights[par]) {
+                if (!makeGpuReadBuffer(prewarm_.heights[par], allocator_, device_, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "shadow.bake.dirtyHeights"))
+                    return failed("shadow height copy prewarm failed.");
+                prewarmHeightBytes_ = bytes;
+                prewarmHeightOff_ = 0;
+            }
+            const VkDeviceSize chunk = (std::min)(static_cast<VkDeviceSize>(mc2shadow::kPrewarmHeightChunkBytes), prewarmHeightBytes_ - prewarmHeightOff_);
+            const auto* src = reinterpret_cast<const uint8_t*>(heights_.data());
+            if (!prewarm_.heights[par].upload(src + prewarmHeightOff_, chunk, prewarmHeightOff_)) return failed("shadow height copy prewarm failed.");
+            prewarmHeightOff_ += chunk;
+            if (prewarmHeightOff_ >= prewarmHeightBytes_) {
+                prewarm_.heightsBytes[par] = prewarmHeightBytes_;
+                prewarm_.heightsGen[par] = prewarmHeightsGen_;
+                ++prewarmParity_;
+                prewarmHeightBytes_ = 0;
+                prewarmHeightOff_ = 0;
+            }
+            if (std::chrono::duration<double, std::milli>(clk::now() - start).count() >= budgetMs) return true;
+        }
+        prewarmNext_ = 11;
+        return true;
+    }
+    case 11: {
+        mc2_hitch2::Scope scope("shadow.inc.prewarm.publish");
+        incInstanceCap_ = mc2shadow::kDirtyInstanceCapacity;
+        for (auto& gen : incHeightsGen_) gen = 0;
+        for (auto& used : incQueryUsed_) used = false;
+        for (uint32_t par = 0; par < kMaxFramesInFlight; ++par) {
+            incHeights_[par] = std::move(prewarm_.heights[par]);
+            incHeightsBytes_[par] = prewarm_.heightsBytes[par];
+            incHeightsGen_[par] = prewarm_.heightsGen[par];
+        }
+        incCasterUbo_ = std::move(prewarm_.casterUbo);
+        incPass_ = std::move(prewarm_.pass);
+        incInstances_ = std::move(prewarm_.instances);
+        incQueries_ = std::move(prewarm_.queries);
+        incParams_ = std::move(prewarm_.params);
+        lastIncEpoch_ = epoch;
+        releasePrewarm();
+        return true;
+    }
+    default:
+        releasePrewarm();
+        return true;
+    }
+}
+
 // The incremental path's own buffers and descriptor sets: per-parity slices of the region parameters, caster matrices and casters, and a set per parity
 // (rewritten only on its own parity's frame, after the island waited that parity's fence).
 bool ShadowBake::ensureIncremental() {
@@ -1432,24 +1675,55 @@ bool ShadowBake::ensureIncremental() {
     // otherwise incParams_ alone skips creation of the remaining resources.
     OwnedBuffer params, casterUbo, passBuffer, instances;
     incInstanceCap_ = 65536;
-    if (!makeGpuReadBuffer(params, allocator_, device_, kMaxFramesInFlight * kSubTilesPerFrame * kSlice, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, "shadow.bake.dirtyParams") ||
-        !makeGpuReadBuffer(casterUbo, allocator_, device_, kMaxFramesInFlight * kSubTilesPerFrame * kSlice, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, "shadow.bake.dirtyCasterUbo") ||
-        !makeGpuReadBuffer(passBuffer, allocator_, device_, 3 * kSlice, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, "shadow.bake.dirtyPass") ||
-        !makeGpuReadBuffer(instances, allocator_, device_, kMaxFramesInFlight * incInstanceCap_ * sizeof(GpuStaticPropInstance), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "shadow.bake.dirtyInstances")) {
-        blog("dirty-update buffers failed.");
-        return false;
+    {
+#ifdef MC2_VULKAN
+        mc2_hitch2::Scope scope("shadow.inc.params");
+#endif
+        if (!makeGpuReadBuffer(params, allocator_, device_, kMaxFramesInFlight * kSubTilesPerFrame * kSlice, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, "shadow.bake.dirtyParams"))
+            { blog("dirty-update buffers failed."); return false; }
     }
-    std::vector<uint8_t> pp3(3 * kSlice, 0);
-    for (int32_t m = 0; m < 3; ++m) {
-        const int32_t pass[4]={m,mc2shadow::shadowQuality().level,0,0};
-        std::memcpy(pp3.data()+m*kSlice,pass,sizeof(pass));
+    {
+#ifdef MC2_VULKAN
+        mc2_hitch2::Scope scope("shadow.inc.casterUbo");
+#endif
+        if (!makeGpuReadBuffer(casterUbo, allocator_, device_, kMaxFramesInFlight * kSubTilesPerFrame * kSlice, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, "shadow.bake.dirtyCasterUbo"))
+            { blog("dirty-update buffers failed."); return false; }
     }
-    if (!passBuffer.upload(pp3.data(), pp3.size())) return false;
-    if (!incQueries_) {
-        VkQueryPoolCreateInfo qci{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
-        qci.queryType = VK_QUERY_TYPE_TIMESTAMP;
-        qci.queryCount = (2 + kQueriesPerTile * kSubTilesPerFrame) * kMaxFramesInFlight;
-        if (!create(incQueries_, device_, [&](auto* h) { return vkCreateQueryPool(device_, &qci, nullptr, h); })) { blog("dirty query pool failed."); return false; }
+    {
+#ifdef MC2_VULKAN
+        mc2_hitch2::Scope scope("shadow.inc.pass");
+#endif
+        if (!makeGpuReadBuffer(passBuffer, allocator_, device_, 3 * kSlice, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, "shadow.bake.dirtyPass"))
+            { blog("dirty-update buffers failed."); return false; }
+    }
+    {
+#ifdef MC2_VULKAN
+        mc2_hitch2::Scope scope("shadow.inc.instances");
+#endif
+        if (!makeGpuReadBuffer(instances, allocator_, device_, kMaxFramesInFlight * incInstanceCap_ * sizeof(GpuStaticPropInstance), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "shadow.bake.dirtyInstances"))
+            { blog("dirty-update buffers failed."); return false; }
+    }
+    {
+#ifdef MC2_VULKAN
+        mc2_hitch2::Scope scope("shadow.inc.passUpload");
+#endif
+        std::vector<uint8_t> pp3(3 * kSlice, 0);
+        for (int32_t m = 0; m < 3; ++m) {
+            const int32_t pass[4]={m,mc2shadow::shadowQuality().level,0,0};
+            std::memcpy(pp3.data()+m*kSlice,pass,sizeof(pass));
+        }
+        if (!passBuffer.upload(pp3.data(), pp3.size())) return false;
+    }
+    {
+#ifdef MC2_VULKAN
+        mc2_hitch2::Scope scope("shadow.inc.queryPool");
+#endif
+        if (!incQueries_) {
+            VkQueryPoolCreateInfo qci{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+            qci.queryType = VK_QUERY_TYPE_TIMESTAMP;
+            qci.queryCount = (2 + kQueriesPerTile * kSubTilesPerFrame) * kMaxFramesInFlight;
+            if (!create(incQueries_, device_, [&](auto* h) { return vkCreateQueryPool(device_, &qci, nullptr, h); })) { blog("dirty query pool failed."); return false; }
+        }
     }
     for (auto& gen : incHeightsGen_) gen = 0;
     for (auto& used : incQueryUsed_) used = false;
@@ -1459,9 +1733,14 @@ bool ShadowBake::ensureIncremental() {
     incParams_ = std::move(params);
     // The height-grid copy of every frame-in-flight parity is made now. Made lazily, the third parity's first copy landed in the third
     // frame of the mission and cost 80-100 ms (first touch of a fresh GPU-read memory block); here it is behind the loading screen.
-    if (!heights_.empty())
-        for (uint32_t par = 0; par < mc2vk::kMaxFramesInFlight; ++par)
-            if (!uploadIncHeights(par)) break;   // a refusal leaves that parity's generation stale: its first batch makes it, as before
+    {
+#ifdef MC2_VULKAN
+        mc2_hitch2::Scope scope("shadow.inc.heights");
+#endif
+        if (!heights_.empty())
+            for (uint32_t par = 0; par < mc2vk::kMaxFramesInFlight; ++par)
+                if (!uploadIncHeights(par)) break;   // a refusal leaves that parity's generation stale: its first batch makes it, as before
+    }
     return true;
 }
 

@@ -18,6 +18,29 @@ namespace mc2shadow {
 
 inline constexpr int kSubTileTexels = 128;
 
+// The dirty path's prewarm plan and memory set: after a mask bake retires its transients, encoder and dirty buffers are built
+// one bounded unit a frame instead of inside the first caster event's frame. The prewarm publishes the same set the first
+// destroyed object allocated before, so play holds at most this much more per map (named by dirtyPathBytes).
+inline constexpr uint32_t kDirtyFramesInFlight = 3;
+inline constexpr uint32_t kDirtyInstanceCapacity = 65536;
+inline constexpr uint64_t kDirtyInstanceBytes = 112;   // sizeof(GpuStaticPropInstance), static_assert in vulkan_shadow_bake.cpp
+inline constexpr uint64_t kDirtyParamBytes = 2ull * kDirtyFramesInFlight * 2 * 256;   // params + casterUbo rings (kSlice 256)
+inline constexpr uint64_t kDirtyPassBytes = static_cast<uint64_t>(kDirtyFramesInFlight) * 256;
+inline constexpr uint64_t kDirtyInstanceRingBytes = static_cast<uint64_t>(kDirtyFramesInFlight) * kDirtyInstanceCapacity * kDirtyInstanceBytes;
+inline constexpr double kPrewarmStepBudgetMs = 1.5;   // under the 4 ms main-thread ceiling with surrounding bookkeeping
+inline constexpr uint64_t kPrewarmHeightChunkBytes = 512ull * 1024;
+inline uint32_t prewarmHeightChunks(uint64_t heightBytes) {
+    return heightBytes == 0 ? 0u : static_cast<uint32_t>((heightBytes + kPrewarmHeightChunkBytes - 1) / kPrewarmHeightChunkBytes);
+}
+struct DirtyPathBytes {
+    uint64_t dirtyBuffers = 0;   // params + casterUbo + pass + the frames-in-flight instance ring
+    uint64_t heightCopies = 0;   // the frames-in-flight copies of one height grid
+    uint64_t total() const { return dirtyBuffers + heightCopies; }
+};
+inline constexpr DirtyPathBytes dirtyPathBytes(uint64_t heightBytes) {
+    return {kDirtyParamBytes + kDirtyPassBytes + kDirtyInstanceRingBytes, static_cast<uint64_t>(kDirtyFramesInFlight) * heightBytes};
+}
+
 struct SubTile {
     int x = 0, y = 0;   // in sub-tiles, row 0 north
     bool operator==(const SubTile& o) const { return x == o.x && y == o.y; }

@@ -9,6 +9,10 @@
 
 #include <algorithm>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
 
 #include <cmath>
 
@@ -256,6 +260,64 @@ TEST_CASE("shadow bake dirty tiles: the queue keeps each sub-tile once, in order
     CHECK(q.add({{1, 1}}) == 1);   // taken tiles can be queued again
     CHECK(q.take(4).size() == 2);
     CHECK(q.empty());
+}
+
+TEST_CASE("shadow bake dirty path: ensure parts and prewarm steps are named and wired") {
+    std::ifstream in(std::filesystem::path(MC2_REPO_ROOT) / "GameOS/gameos/vulkan_shadow_bake.cpp", std::ios::binary);
+    REQUIRE(in.good());
+    const std::string src{std::istreambuf_iterator<char>(in), {}};
+    // The parts of ensure carry names so a [HITCH v2] line says which allocation took the frame.
+    for (const char* scope : {"shadow.inc.window", "shadow.inc.scratch", "shadow.inc.staging", "shadow.inc.tile", "shadow.inc.encoder",
+                              "shadow.inc.params", "shadow.inc.casterUbo", "shadow.inc.pass", "shadow.inc.instances", "shadow.inc.queryPool",
+                              "shadow.inc.heights"})
+        CHECK_MESSAGE(src.find(scope) != std::string::npos, scope);
+    // A completed mask bake arms the stepped prewarm; the dirty path steps it one bounded unit a frame and finishes
+    // any remainder before an event's ensure, so a destroy before the steps are through still clears its shadow that frame.
+    const auto retire = src.find("void ShadowBake::retire(");
+    REQUIRE(retire != std::string::npos);
+    CHECK(src.find("armPrewarm(epoch)", retire) != std::string::npos);
+    const auto update = src.find("bool ShadowBake::updateIncremental(");
+    REQUIRE(update != std::string::npos);
+    const auto step = src.find("prewarmStep(epoch, mc2shadow::kPrewarmStepBudgetMs)", update);
+    const auto finish = src.find("finishPrewarm(epoch)", update);
+    const auto ensure = src.find("shadow.inc.ensure", update);
+    REQUIRE(step != std::string::npos);
+    REQUIRE(finish != std::string::npos);
+    REQUIRE(ensure != std::string::npos);
+    CHECK(step < ensure);
+    CHECK(finish < ensure);
+    CHECK(src.find("bool ShadowBake::prewarmStep(uint64_t epoch, double budgetMs)") != std::string::npos);
+}
+
+TEST_CASE("shadow bake dirty prewarm: bounded height chunks and the named memory set") {
+    std::ifstream header(std::filesystem::path(MC2_REPO_ROOT) / "GameOS/gameos/shadow_dirty_tiles.h", std::ios::binary);
+    REQUIRE(header.good());
+    const std::string hsrc{std::istreambuf_iterator<char>(header), {}};
+    CHECK(hsrc.find("kPrewarmStepBudgetMs = 1.5") != std::string::npos);
+    CHECK(hsrc.find("kPrewarmHeightChunkBytes = 512ull * 1024") != std::string::npos);
+    CHECK(hsrc.find("dirtyPathBytes") != std::string::npos);
+    // The dirty buffers the first destroyed object allocated and the prewarm reproduces: params + casterUbo rings
+    // (2 x 3 x 2 x 256 B), the pass ring (3 x 256 B) and the frames-in-flight instance ring (3 x 65536 x 112 B).
+    constexpr uint64_t frames = 3, instanceCap = 65536, instanceBytes = 112, slice = 256, subTiles = 2;
+    constexpr uint64_t dirty = frames * (2 * subTiles * slice + slice) + frames * instanceCap * instanceBytes;
+    CHECK(frames * instanceCap * instanceBytes == 22020096);   // 21.0 MiB, the 22 MB of instances
+    CHECK(dirty == 22023936);
+    // mc2_07/08-sized grid 397^2 x 2 float planes = 1,260,872 B per parity; three copies = 3,782,616 B.
+    const uint64_t heights397 = uint64_t(2) * 397 * 397 * sizeof(float);
+    CHECK(heights397 == 1260872);
+    CHECK(dirty + frames * heights397 == 25806552);             // 24.6 MiB: the prewarm's whole dirty-path set
+    // A full-resolution 1201^2 visual grid: 3 x 11,539,208 B = 34,617,624 B of height copies.
+    const uint64_t heights1201 = uint64_t(2) * 1201 * 1201 * sizeof(float);
+    CHECK(heights1201 == 11539208);
+    CHECK(dirty + frames * heights1201 == 56641560);
+    // Height copies are uploaded in bounded 512 KiB chunks under the per-frame budget, never one whole grid in a frame.
+    const auto chunks = [](uint64_t bytes) {
+        constexpr uint64_t chunk = 512 * 1024;
+        return bytes == 0 ? uint64_t(0) : (bytes + chunk - 1) / chunk;
+    };
+    CHECK(chunks(0) == 0);
+    CHECK(chunks(heights397) == 3);
+    CHECK(chunks(heights1201) == 23);
 }
 
 #include "shadow_quality.h"
