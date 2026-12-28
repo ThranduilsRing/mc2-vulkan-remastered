@@ -695,6 +695,7 @@ struct Options {
     std::string fxTune;   // --fx-tune FILE: "key=value" lines, including optional shot.root_seed and shot.muzzle_seed
     std::string reload;   // shader group to recompile after the scene is up
     int reloadAt = 20;
+    bool weaponView = false;   // --weapon-view: the --mech mech with a named marker on each weapon node, one missile / machine gun / beam shot per node, fired from the live node
     std::string nodeTable, nodeOnly;   // --node-table FILE [--node-only a,b]: the weapon-node table of every stock mech (or the named ones), then exit
 };
 
@@ -741,6 +742,7 @@ bool parseArgs(int argc, char** argv, Options& o) {
         else if (a == "--node-only") { if (!value(o.nodeOnly)) return false; }
         else if (a == "--mech-mode") { if (!number(o.mechMode, 0, 2)) return false; }
         else if (a == "--no-eye") o.noEye = true;
+        else if (a == "--weapon-view") o.weaponView = true;
         else if (a == "--bare") o.bare = true;
         else if (a == "--beams-only") o.beamsOnly = true;
         else if (a == "--focus-muzzle") o.focusMuzzle = true;
@@ -1248,6 +1250,44 @@ int main(int argc, char** argv) {
         std::printf("toy_scene fx shots=%zu (%s)\n", fxShots.size(), options.fx.c_str());
         if (!options.beamsOnly) std::printf("toy_scene fx effects=%d\n", toy_fx::initEffects() ? 1 : 0);
     }
+    // --weapon-view: one marker per weapon node of the mech (a node the shape lacks is drawn from the node the game falls back to, as
+    // Mech3DAppearance does), and one shot per missile / ballistic node plus the first energy node, each fired from its live node.
+    struct WeaponMark { std::string name; long idx; int type; ImU32 rgb; glm::vec3 at; };
+    std::vector<WeaponMark> marks;
+    std::vector<int> shotCycle;
+    if (options.weaponView && atlas) {
+        auto mtype = std::make_unique<Mech3DAppearanceType>();
+        mtype->init(mechName.c_str());
+        static const ImU32 palette[] = {IM_COL32(255, 48, 48, 255), IM_COL32(48, 255, 48, 255), IM_COL32(64, 128, 255, 255), IM_COL32(255, 255, 48, 255),
+                                        IM_COL32(255, 48, 255, 255), IM_COL32(48, 255, 255, 255), IM_COL32(255, 160, 48, 255), IM_COL32(255, 255, 255, 255)};
+        std::vector<std::string> names;
+        for (long i = 0; i < mtype->numWeaponNodes; ++i) names.emplace_back(mtype->nodeData[mtype->numSmokeNodes + i].nodeId);
+        bool energyShot = false;
+        for (long i = 0; i < mtype->numWeaponNodes; ++i) {
+            const auto& nd = mtype->nodeData[mtype->numSmokeNodes + i];
+            long idx = atlas->GetNodeNameId(nd.nodeId);
+            std::string label = std::to_string(i) + " " + nd.nodeId;
+            if (idx < 0) {
+                const std::string fb = weaponNodeFallback(nd.nodeId, names, [&](const std::string& n) { return atlas->GetNodeNameId(n.c_str()) >= 0; });
+                label += " (from " + (fb.empty() ? std::string("unit") : fb) + ")";
+                if (!fb.empty()) idx = atlas->GetNodeNameId(fb.c_str());
+            }
+            marks.push_back({label, idx, int(nd.weaponType), palette[i % 8], mechSpot});
+            const char* preset = nd.weaponType == 1 ? "missile" : nd.weaponType == 2 ? "mg" : (!energyShot ? "mlaser" : nullptr);
+            if (nd.weaponType != 1 && nd.weaponType != 2) energyShot = true;
+            if (!preset) continue;
+            for (auto shot : toy_fx::loadShots(preset)) {
+                shot.node = int(marks.size()) - 1;
+                shot.lineIndex = size_t(i);
+                shot.period = 3.5f;
+                shot.live = true;
+                fxShots.push_back(shot);
+            }
+        }
+        shotCycle.assign(fxShots.size(), -1);
+        std::printf("toy_scene weapon_view mech=%s nodes=%zu shots=%zu effects=%d\n", mechName.c_str(), marks.size(), fxShots.size(), toy_fx::initEffects() ? 1 : 0);
+        for (const auto& m : marks) std::printf("toy_scene weapon_view node %s type=%d found_idx=%ld\n", m.name.c_str(), m.type, m.idx);
+    }
     if (options.hasCamTarget) camera.target = {options.camTarget[0], options.camTarget[1], groundAt(heights, options.camTarget[0], options.camTarget[1]) + options.camTarget[2]};
     bool captureFrameReached = false;   // set when the loop renders --capture-at: the screenshot is only this run's proof if it got there
     while (running) {
@@ -1525,6 +1565,32 @@ int main(int argc, char** argv) {
                 rotY = mechYawSign * d;
             }
             pose(rotY);
+            if (!marks.empty()) {
+                const glm::vec3 v = glm::angleAxis(rotY, glm::vec3(0, 1, 0)) * glm::vec3(0, 0, -1);   // the mech's forward in render space (-z at yaw 0)
+                const glm::vec3 forward(-v.x, v.z, v.y);
+                for (auto& m : marks) m.at = m.idx >= 0 ? nodePositionMc2(atlas.get(), m.idx) : mechAt;
+                for (size_t i = 0; i < fxShots.size(); ++i) {
+                    auto& s = fxShots[i];
+                    if (s.node < 0) continue;
+                    s.liveAt = marks[size_t(s.node)].at;
+                    const int cycle = int(std::floor(elapsed / s.period));
+                    if (cycle != shotCycle[i]) {   // a new shot: the simulated launch point and the aim point are fixed at the fire
+                        shotCycle[i] = cycle;
+                        const glm::vec3 aim = mechAt + forward * 260.f;
+                        s.target = {aim.x, aim.y, groundAt(heights, aim.x, aim.y) + 6.f};
+                        s.muzzle = s.launch = s.liveAt;
+                    }
+                    if (s.beam) s.muzzle = s.liveAt;
+                }
+                auto* overlay = ImGui::GetForegroundDrawList();
+                for (const auto& m : marks) {
+                    const glm::vec4 c = toyCamera.worldToClipM() * glm::vec4(-m.at.x, m.at.z, m.at.y, 1.f);
+                    if (c.w <= 0.f) continue;
+                    const ImVec2 p((c.x / c.w * .5f + .5f) * float(gW), (.5f - c.y / c.w * .5f) * float(gH));
+                    overlay->AddCircleFilled(p, 4.f, m.rgb);
+                    overlay->AddText(ImVec2(p.x + 7.f, p.y - 7.f), m.rgb, m.name.c_str());
+                }
+            }
             GpuMechSubmitDesc mech{};
             mech.mechShape = atlas.get();
             mech.slot0TexHandle = atlasTexture;

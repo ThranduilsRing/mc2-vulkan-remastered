@@ -33,6 +33,9 @@ struct Shot {
     bool loop = false;     // the effect loops (smoke) instead of playing out once per period
     int effectRow = -1;    // data/objects/effects.csv row: names the muzzle flash, hit and miss gosFX effects (-1: none)
     bool water = false;    // the target is on water: the water-miss puff replaces the ground hit (set by the scene)
+    bool live = false;     // the gun moves (a mech's weapon node): liveAt is its hardpoint this frame; flash and beam follow it as WeaponBolt::updatePresentation does
+    glm::vec3 liveAt{0.0f};
+    int node = -1;         // the weapon node the scene fires this shot from
 };
 
 // Parses "laser,pulse" or "all"; returns the shots that loaded (empty if the pak is missing).

@@ -55,6 +55,7 @@ constexpr StaticPreset kStaticPresets[] = {
     {"explosion", MECH_EXPLOSION_ID, false, 3.0f, 0, 0, nullptr}, {"smoke", MECH_SMOKE_ID, true, 1000.0f, 0, 0, nullptr},
     {"ppc", 4, false, 3.0f, 1.0f, 467, nullptr}, {"missile", 8, false, 3.5f, 1.0f, 14, "SRM6 Pack"},
     {"streak", 8, false, 3.5f, 1.0f, 14, "Streak SRM Pack"},
+    {"mg", 11, false, 3.5f, 1.0f, 192, nullptr},
 };
 
 unsigned bgrToRgb(unsigned c) { return ((c & 0x00ff0000u) >> 16) + (c & 0x0000ff00u) + ((c & 0x000000ffu) << 16); }   // the game's bgrTorgb
@@ -224,7 +225,7 @@ void retire(gosFX::EffectPtr& e) { if (e) { e->Kill(); e.reset(); } }
 
 // The matrices of weaponbolt_update.cpp: a muzzle flash sits on the hardpoint turned to the firing heading; impacts sit on the hit point.
 glm::mat4 muzzleOrigin(const Shot& s) {
-    const auto frame = muzzlePresentationFrame(nullptr, s.muzzle, s.target, 0.0f);
+    const auto frame = muzzlePresentationFrame(s.live ? &s.liveAt : nullptr, s.muzzle, s.target, 0.0f);
     glm::vec3 at;
     mc2ToRender(at, frame.at);
     glm::mat4 origin(1.0f);
@@ -323,7 +324,7 @@ void stepEffects(const std::vector<Shot>& shots, float time) {
                 gosFX::Effect::ExecuteInfo info(cycleStart, &origin, nullptr, g_rootSeed);
                 if (st.gos) st.gos->Start(&info);
                 if (st.muzzle) {
-                    mc2ToRender(at, s.muzzle);
+                    mc2ToRender(at, s.live ? s.liveAt : s.muzzle);
                     mc2::math::buildTranslation(origin, at);
                     info.m_seed = g_muzzleSeed;
                     st.muzzle->Start(&info);
@@ -357,6 +358,7 @@ void stepEffects(const std::vector<Shot>& shots, float time) {
                     gosFX::Effect::ExecuteInfo info(t, &st.gosOrigin, &bounds);
                     if (!st.gos->Execute(&info)) retire(st.gos);
                 }
+                if (s.live) st.muzzleOrigin = muzzleOrigin(s);   // the flash rides the moving gun
                 if (st.muzzle) { gosFX::Effect::ExecuteInfo info(t, &st.muzzleOrigin, &bounds); if (!st.muzzle->Execute(&info)) retire(st.muzzle); }
                 for (gosFX::EffectPtr* e : {&st.miss, &st.water})
                     if (*e && st.hitFired) { gosFX::Effect::ExecuteInfo info(t, &st.impactOrigin, &bounds); if (!(*e)->Execute(&info)) retire(*e); }
@@ -428,9 +430,9 @@ void recordBolt(mc2::render_view::RenderList& list, const Shot& s, size_t index,
     packet.kind = rv::FxPacket::Kind::Bolt;
     packet.watchId = 1000u + unsigned(index);
     packet.flags = rv::Visible | rv::BoltGeometry | (hit ? rv::HitTarget : 0u);
-    packet.position = s.muzzle;
+    packet.position = s.live ? s.liveAt : s.muzzle;
     packet.aux[1] = packet.aux[2] = s.target;
-    const auto frame = muzzlePresentationFrame(nullptr, s.muzzle, s.target, 0.0f);
+    const auto frame = muzzlePresentationFrame(s.live ? &s.liveAt : nullptr, s.muzzle, s.target, 0.0f);
     glm::vec3 from = s.muzzle, to = s.target;
     if (fx) from = fx->head;
     packet.value[0] = -world_angle_between(from, to);
@@ -463,7 +465,7 @@ void recordBolt(mc2::render_view::RenderList& list, const Shot& s, size_t index,
         const float len = std::max(glm::length(dir), 1e-4f);
         dir /= len;
         const glm::vec3 wiggle = fx ? fx->wiggle : glm::vec3(0);
-        mc2::fx_packet::buildBeamVertices(b.laserVertices, b.laserSide, s.muzzle, s.target + wiggle, dir, s.bulge);
+        mc2::fx_packet::buildBeamVertices(b.laserVertices, b.laserSide, s.live ? s.liveAt : s.muzzle, s.target + wiggle, dir, s.bulge);
         b.beamPayload = mc2::fx_packet::beamPayload(s.texture, b.startUV, s.unitLength, s.uvRepeat, b.laserVertices[0] + s.missionOrigin);
         b.energyLight = true;
     } else {
