@@ -315,7 +315,7 @@ public:
     std::vector<CasterBox> moverBoxes;
     bool moverBoxesOk = false;   // every box is a bound; false = no mask
     uint64_t moverBoxesGen = 0, maskGen = 0, maskBoxesGen = ~0ull, groundVersion = ~0ull, sunWriteFrame = ~0ull;
-    float maskSun[4] = {}, maskTan = 0.0f, groundMin = -1e4f;
+    float maskSun[4] = {}, maskTan = 0.0f, maskMinZ = 0.0f, groundMin = -1e4f;
     std::vector<uint32_t> maskWords;
     std::vector<uint32_t*> maskPtrs;   // the mask copies written this frame (sunParamsFrame), for a late movers TLAS
 #ifdef MC2_RT_RAY_CENSUS
@@ -1304,9 +1304,10 @@ bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ) {
         }
         // The shader's own disk (moversPresent >> 8, 1/128 degree) with one percent over; the water and the roof receivers sit above s.groundMin, or the shader traces.
         const float tanT = std::tan(static_cast<float>(moversPresent >> 8) * (0.017453293f / 128.0f)) * 1.01f;
-        if (s.maskBoxesGen != s.moverBoxesGen || tanT != s.maskTan || !std::equal(sunNow, sunNow + 4, s.maskSun)) {
+        if (s.maskBoxesGen != s.moverBoxesGen || tanT != s.maskTan || s.groundMin != s.maskMinZ || !std::equal(sunNow, sunNow + 4, s.maskSun)) {
             s.maskBoxesGen = s.moverBoxesGen;
             s.maskTan = tanT;
+            s.maskMinZ = s.groundMin;
             std::copy(sunNow, sunNow + 4, s.maskSun);
             ++s.maskGen;
             s.maskWords.assign(kMaskWords, 0u);
@@ -1314,11 +1315,12 @@ bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ) {
         }
     } else {
         s.maskWords.assign(kMaskWords, ~0u);
+        s.maskBoxesGen = ~0ull;   // the next frame with a mask redraws it
     }
     const uint32_t edgeRays = mc2::gate::get<"MC2_SUN_EDGE_RAYS">() < 16 ? 1u : 0u;   // the shader's edge flag: 8 rays (rt_sun_shadow kSunEdgeFlag)
     const std::array<uint32_t, kSunParamWords> params = {static_cast<uint32_t>(s.propVbo), static_cast<uint32_t>(s.propVbo >> 32), s.propStride, moversPresent,
         std::bit_cast<uint32_t>(sway), treesPresent, lampShadows ? 1u : 0u, lampMoverMask, std::bit_cast<uint32_t>(treeTopZ(s)),
-        edgeRays, std::bit_cast<uint32_t>(s.groundMin),
+        edgeRays, std::bit_cast<uint32_t>(maskOk ? s.maskMinZ : s.groundMin),
         maskOk ? std::bit_cast<uint32_t>(sunNow[0]) : 0u, maskOk ? std::bit_cast<uint32_t>(sunNow[1]) : 0u,
         maskOk ? std::bit_cast<uint32_t>(sunNow[2]) : 0u, maskOk ? std::bit_cast<uint32_t>(sunNow[3]) : 0u};
     constexpr size_t kMaskBytes = kMaskWords * sizeof(uint32_t);

@@ -33,7 +33,7 @@ public:
             float p[3];
             std::memcpy(p, v, 12);
             const uint8_t *bi = v + 24, *bw = v + 28;
-            if (bw[0] + bw[1] + bw[2] + bw[3] != 255) r.ok = false;   // not a convex blend: no bound
+            if (bw[0] + bw[1] + bw[2] + bw[3] != 255 || (bw[0] != 0) + (bw[1] != 0) + (bw[2] != 0) + (bw[3] != 0) != 1) r.ok = false;   // a blend can leave every bone's box: no bound
             for (int k = 0; k < 4; ++k) {
                 if (bw[k] == 0) continue;
                 auto b = std::find_if(r.bones.begin(), r.bones.end(), [&](const BoneBox& x) { return x.bone == bi[k]; });

@@ -787,3 +787,26 @@ TEST_CASE("sun mask: a mover box marks the cells a receiver below its shadow liv
     rasterMask(std::span(&big, 1), sun, 0.0f, 0.0f, words);
     CHECK(std::all_of(words.begin(), words.end(), [](uint32_t w) { return w == ~0u; }));
 }
+
+TEST_CASE("sun mask: a lower ground reaches further across the sun, and a blended vertex gives no bound") {
+    const float sun[4] = {1.0f, 0.0f, 1.0f, 0.0f};
+    float L[3], T[3], B[3];
+    sunBasis(sun, L, T, B);
+    std::vector<uint32_t> words(kMaskWords);
+    CasterBox b{}; b.c[2] = 10.0f; for (int a = 0; a < 3; ++a) b.ax[a][a] = 4.0f;
+    auto marked = [&](float y) {
+        const int64_t cx = static_cast<int64_t>(std::floor(y * T[1] / kMaskCell));
+        const uint32_t bit = static_cast<uint32_t>(cx & (kMaskN - 1));
+        return ((words[bit >> 5] >> (bit & 31u)) & 1u) != 0u;
+    };
+    rasterMask(std::span(&b, 1), sun, 0.1f, 0.0f, words);
+    CHECK_FALSE(marked(60.0f));
+    rasterMask(std::span(&b, 1), sun, 0.1f, -500.0f, words);
+    CHECK(marked(60.0f));
+    uint8_t vbo[80] = {};
+    vbo[28] = 128; vbo[29] = 127;
+    vbo[40 + 28] = 255;
+    RunBoneCache cache;
+    CHECK_FALSE(cache.get(vbo, 2, 1, 0, 1).ok);   // two bones on one vertex
+    CHECK(cache.get(vbo, 2, 1, 1, 1).ok);         // one bone
+}
