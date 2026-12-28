@@ -29,6 +29,16 @@ TEST_CASE("terrain fine height bake equals per-tap cliffVisualHeight on the apro
     CHECK(border == 4 * V + 4);      // p = -1 and p = side rings
 }
 
+TEST_CASE("terrain fine height apron covers every vertex read; any other grid width is refused") {
+    for (int mapSide : {2, 3, 65, 129, 193, 257, 385, 513}) {
+        const int V = (mapSide - 1) * 4 + 1;
+        CHECK(terrain_fine_height::vertexReadsInsideApron(mapSide, V));
+        CHECK_FALSE(terrain_fine_height::vertexReadsInsideApron(mapSide, V - 1));
+        CHECK_FALSE(terrain_fine_height::vertexReadsInsideApron(mapSide, V + 1));
+    }
+    CHECK_FALSE(terrain_fine_height::vertexReadsInsideApron(1, 1));
+}
+
 TEST_CASE("terrain fine gradients equal filtered central differences after edits and map replacement") {
     for (const int side : {37, 6}) {
         std::vector<float> raw(static_cast<size_t>(side) * side, 20.0f);

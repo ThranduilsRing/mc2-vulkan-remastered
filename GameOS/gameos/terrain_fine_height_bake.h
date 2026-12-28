@@ -12,6 +12,10 @@ namespace terrain_fine_height {
 
 inline size_t apronCount(int side) { return static_cast<size_t>(side + 2) * static_cast<size_t>(side + 2); }
 
+// terrain_hires_near_vs.slang reads the apron without a bounds test: its fine vertices are clamped to [0, (mapSide-1)*4]
+// and cliffFineGrad steps one beyond, so the grid must be exactly (mapSide-1)*4+1 wide for every read to land in -1..side.
+inline bool vertexReadsInsideApron(int mapSide, int visualSide) { return mapSide >= 2 && visualSide == (mapSide - 1) * 4 + 1; }
+
 inline void bake(const float* raw, int side, float* out) {
     const auto tap = [raw, side](int x, int y) {
         return raw[static_cast<size_t>(std::clamp(y, 0, side - 1)) * static_cast<size_t>(side) + static_cast<size_t>(std::clamp(x, 0, side - 1))];

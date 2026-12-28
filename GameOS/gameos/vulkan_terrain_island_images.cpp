@@ -828,6 +828,7 @@ bool snapshot_visual_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
     // Planes: [V*V visual][2*V*V shore][(V+2)^2 filtered heights][2*V*V fine gradients][4*V*V the coast for the surf].
     const int side = feed.visualSide;
     if (side < 2 || feed.visualHeightBytes != static_cast<uint64_t>(side) * static_cast<uint64_t>(side) * sizeof(float)) return false;
+    if (!terrain_fine_height::vertexReadsInsideApron(feed.mapSide, side)) return false;   // the vertex shader has no bounds test on the apron
     const VkDeviceSize filteredBytes = static_cast<VkDeviceSize>(terrain_fine_height::apronCount(side) * sizeof(float));
     const VkDeviceSize gradientOffset = 3 * static_cast<VkDeviceSize>(feed.visualHeightBytes) + filteredBytes;
     const VkDeviceSize surfOffset = gradientOffset + 2 * static_cast<VkDeviceSize>(feed.visualHeightBytes);   // shore_surf.slang ssShore indexes it

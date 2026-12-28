@@ -502,9 +502,7 @@ void main() {
                     // Cook stores vertex-corner coverage as maskId = cfg-1 (neighbour words would invent corner wedges).
                     int cfg = int((cw >> 24u) & 63u) + 1;
                     float alpha = 0.0;
-                    if (cfg == 0) {
-                        alpha = 0.0;
-                    } else if (cfg == 15) {
+                    if (cfg == 15) {
                         alpha = 1.0;
                     } else if (cfg == 8) {        // cTL only
                         alpha = cCutLt(u + v, cFu + cFv);
@@ -1108,15 +1106,6 @@ void main() {
                 float aboveFade = smoothstep(0.0, 1.5, horizDist);
                 slWet  *= aboveFade;
                 slFoam *= aboveFade;
-                bool reviewShore = TS_shorelineOn > 1;
-                if (reviewShore) {
-                    float phase = uT.shorelineTime * uT.shoreSwashSpeed + dot(v_worldPos.xy, float2(0.003, 0.002));
-                    // The wet tail lags the swash so dark sand remains exposed on retreat.
-                    float reach = 46.0 + 18.0 * sin(phase - 0.9);
-                    slWet = (1.0 - smoothstep(reach, reach + 32.0, horizDistJ))
-                          * smoothstep(0.0, 2.0, horizDist);
-                    slFoam = 0.0;
-                }
                 if (TS_shorelineHasMask != 0) {
                     float2 slUV = float2((v_worldPos.x - uT.shorelineBoundsX) / max(uT.shorelineBoundsW, 1e-5),
                                      (uT.shorelineBoundsY - v_worldPos.y) / max(uT.shorelineBoundsH, 1e-5));
@@ -1134,14 +1123,8 @@ void main() {
                 float shoreAffinity = smoothstep(0.08, 0.26, litLuma) * clamp(1.0 - slW.x - slSnow, 0.0, 1.0);
                 if (slWet > 0.001 && !cementHit && slopeAtten > 0.0 && shoreAffinity > 0.001) {
                     float wetAmt = clamp(slWet, 0.0, 1.0) * (1.0 - F3pc) * slopeAtten * shoreAffinity * uT.shorelineStrength;
-                    float3 wetSand = reviewShore ? lit * float3(0.62, 0.68, 0.70)
-                                              : float3(1.16, 1.06, 0.78) * (litLuma * 0.90);
+                    float3 wetSand = float3(1.16, 1.06, 0.78) * (litLuma * 0.90);
                     lit = lerp(lit, wetSand, clamp(wetAmt, 0.0, 1.0) * 0.85);
-                    if (reviewShore) {
-                        float3 eye = normalize(mc2ToRender(uT.cameraPosMC2.xyz) - v_worldPos);
-                        float sheen = pow(1.0 - clamp(abs(dot(eye, macroN)), 0.0, 1.0), 5.0);
-                        lit += prelitBase * wetAmt * sheen * 0.28;
-                    }
                 }
                 if (slFoam > 0.001 && slopeAtten > 0.0 && shoreAffinity > 0.001) {
                     float foamScroll = fbm(v_worldPos.xy * 0.09 + uT.shorelineTime * 0.15, 3) * 0.5 + 0.5;
