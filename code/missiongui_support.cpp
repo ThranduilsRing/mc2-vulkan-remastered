@@ -30,7 +30,10 @@ gos::gamepad::Hotkey gamepadCommandHotkey(int command)
 [[maybe_unused]] const bool s_gamepadHotkeyHooked = (gos::gamepad::g_commandHotkey = &gamepadCommandHotkey, true);
 bool gamepadTacticalLive()
 {
-	return mission && mission->isActive();
+	if (!mission || !mission->isActive()) return false;
+	// The quit/abort question owns the pad: a tactical binding on Ctrl+Enter must not confirm it.
+	const PauseWindow* pw = controlGui.getPauseWnd();
+	return !(pw && pw->confirmDialogUp());
 }
 [[maybe_unused]] const bool s_gamepadTacticalHooked = (gos::gamepad::g_tacticalLive = &gamepadTacticalLive, true);
 }
