@@ -520,13 +520,21 @@ void WeaponBolt::updatePresentation()
 	auto* target = ObjectManager->getByWatchID(targetWID);
 	visualPosition = laserPosition;
 	glm::vec3 visualTarget = *targetPosition;
+	// The drawn hardpoint is the owner's live presentation pose; the simulated launch point (a missing node falls back to the
+	// unit position there) only paces flight and damage. The trail leaves the drawn hardpoint and settles onto the course.
+	const glm::vec3 hardpoint = myOwner ? myOwner->getPositionFromHS(hotSpotNumber) : position;
+	visualOrigin = hardpoint;
+	hasVisualOrigin = myOwner != nullptr;
+	if (!presentationStarted) launchDrawOffset = hardpoint - position;
 	if (missile) {
 		visualTarget = impactPoint(target);
 		visualPosition = hitTarget ? visualTarget
 			: missilePresentationPosition(laserPosition, position, *targetPosition, visualTarget);
 		visualPosition.z = std::max(visualPosition.z, TerrainRuntime::groundElevation(visualPosition) + 1.0f);
 	}
-	glm::vec3 laserDirection = visualTarget - (hitTarget ? position : visualPosition);
+	if (!hitTarget && !static_cast<WeaponBoltTypePtr>(getObjectType())->isBeam)
+		visualPosition += launchOffsetRemaining(launchDrawOffset, laserPosition, position, *targetPosition);
+	glm::vec3 laserDirection = visualTarget - (hitTarget ? hardpoint : visualPosition);
 	if (glm::length(laserDirection) > 0.0f) laserDirection = glm::normalize(laserDirection);
 	bool inView = true;
 	const auto start = [&](gosFX::EffectPtr& effect, const glm::vec3& at) {
@@ -540,7 +548,7 @@ void WeaponBolt::updatePresentation()
 		presentationStarted = true;
 		createPresentationResources();
 		start(gosEffect, visualPosition);
-		start(muzzleEffect, position);
+		start(muzzleEffect, hardpoint);
 	}
 	if (hitTarget && !presentationImpactStarted) {
 		presentationImpactStarted = true;
@@ -600,7 +608,6 @@ void WeaponBolt::updatePresentation()
    	if (muzzleEffect && muzzleEffect->IsExecuted())
    	{
 		// The bolt's own position freezes when gameplay retires it; the flash keeps following the gun.
-		const glm::vec3 hardpoint = myOwner ? myOwner->getPositionFromHS(hotSpotNumber) : position;
 		const auto muzzle = muzzlePresentationFrame(myOwner ? &hardpoint : nullptr, position, visualTarget,
 			myOwner ? myOwner->getRotation() : 0.0f);
 		static const bool s_mgFxTrace = mc2_diag::tagRequested("MG_FX");
@@ -672,7 +679,7 @@ void WeaponBolt::updatePresentation()
 		float beamWiggle = (static_cast<WeaponBoltTypePtr>(getObjectType()))->beamWiggle;
 		if (targetHotSpot != mc2::pilot::kSightPoint) hsPos += beamWiggleOffset(beamWiggle);
 
-		buildBeamVertices(laserVertices, laserSide, position, hsPos, laserDirection,
+		buildBeamVertices(laserVertices, laserSide, hardpoint, hsPos, laserDirection,
 			(static_cast<WeaponBoltTypePtr>(getObjectType()))->bulgeWidth);
  	}
 

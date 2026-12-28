@@ -52,7 +52,7 @@ void WeaponBolt::extractFxPacket (mc2::render_view::RenderList& list)
 {
 	mc2::render_view::FxPacket& view = list.fx.emplace_back();
 	view.kind = mc2::render_view::FxPacket::Kind::Bolt;
-	view.position = position;
+	view.position = hasVisualOrigin ? visualOrigin : position;
 	view.watchId = getWatchID(false);
 	view.salvoId = salvoId; view.salvoPlace = salvoPlace; view.salvoSize = salvoSize;
 	view.shooterWatchId = static_cast<uint32_t>(ownerWID);
@@ -127,7 +127,7 @@ void WeaponBolt::extractFxPacket (mc2::render_view::RenderList& list)
 			const long count = mc2::missile_model::rocketCountForName(master.getName());
 			// A missile bolt travels at twice the type's velocity: its flight time paces the ripple fire.
 			// The packet carries where it left the launcher: the live hard point moves on with the firing unit.
-			view.missileLaunch = glm::dot(launchPoint, launchPoint) > 0.0f ? launchPoint : position;
+			view.missileLaunch = glm::dot(launchPoint, launchPoint) > 0.0f ? launchPoint + launchDrawOffset : view.position;
 			view.missileFlight = mc2::fx_packet::missileFlightSeconds(view.missileLaunch, view.aux[2], type->velocity);
 			view.missileLanded = hitTarget ? std::max(type->afterHitTime - hitLeft, 0.0f) : 0.0f;
 			view.missileKind = static_cast<int8_t>(kind);

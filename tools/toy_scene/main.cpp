@@ -44,6 +44,7 @@
 #include "mclib/camera.h"
 #include "mclib/mover_lamps.h"
 #include "mclib/mech3d.h"
+#include "code/missile_presentation.h"
 #include "mclib/cone_glow.h"
 #include "code/render_view.h"
 #include "mclib/spotlight_diag.h"
@@ -863,8 +864,18 @@ int writeNodeTable(const std::string& outPath, const std::string& only) {
             const bool found = shape->GetNodeNameId(nd.nodeId) >= 0;
             std::string marks, nearest = "-";
             char fwd[32] = "-", side[32] = "-", up[32] = "-";
-            if (!found) { marks = "MARK missing node (fires from the ground between the feet)"; }
-            else {
+            if (!found) {
+                std::vector<std::string> weaponNodes;
+                for (long w = 0; w < type->numWeaponNodes; ++w) weaponNodes.emplace_back(type->nodeData[type->numSmokeNodes + w].nodeId);
+                const std::string fb = weaponNodeFallback(nd.nodeId, weaponNodes, [&](const std::string& n) { return shape->GetNodeNameId(n.c_str()) >= 0; });
+                if (fb.empty()) marks = "MARK missing node, no fallback (the ground between the feet)";
+                else {
+                    marks = "missing node, drawn from " + fb;
+                    const glm::vec3 p = nodePositionMc2(shape.get(), shape->GetNodeNameId(fb.c_str()));
+                    std::snprintf(fwd, sizeof(fwd), "%.1f", -p.y); std::snprintf(side, sizeof(side), "%.1f", -p.x); std::snprintf(up, sizeof(up), "%.1f", p.z);
+                }
+            }
+            if (found) {
                 const long idx = shape->GetNodeNameId(nd.nodeId);
                 const glm::vec3 p = nodePositionMc2(shape.get(), idx);
                 std::snprintf(fwd, sizeof(fwd), "%.1f", -p.y);
@@ -872,12 +883,12 @@ int writeNodeTable(const std::string& outPath, const std::string& only) {
                 std::snprintf(up, sizeof(up), "%.1f", p.z);
                 float best = 1e30f;
                 for (const auto& b : body) { const float d = glm::distance(b.second, p); if (d < best) { best = d; nearest = b.first; } }
-                if (p.z < 1.5f) marks += "MARK on the ground; ";
-                if (p.y > 0.f) marks += "MARK behind the origin; ";
+                if (p.z < 8.f) marks += "MARK below knee height; ";
+                if (-p.y < -2.f) marks += "MARK behind the back plate; ";
             }
             out << "| " << name << " | " << i << " | " << nd.nodeId << " | " << nd.weaponType << " | " << (found ? "yes" : "NO") << " | "
                 << fwd << " | " << side << " | " << up << " | " << nearest << " | " << marks << " |\n";
-            ++rows; if (!marks.empty()) ++marked;
+            ++rows; if (marks.find("MARK") != std::string::npos) ++marked;
         }
         if (!only.empty()) {
             out << "\nshape nodes of " << name << ":\n";

@@ -9,6 +9,9 @@
 #include "doctest.h"
 #include "weapon_presentation_resolve.h"
 #include "missile_presentation.h"
+#include <string>
+#include <vector>
+#include <algorithm>
 
 TEST_CASE("missile presentation: moving target correction leaves flight and timing unchanged") {
     const glm::vec3 launch(0, 0, 10), aim(100, 0, 10), moved(100, 40, 20);
@@ -108,4 +111,23 @@ TEST_CASE("resolve: zero effect id is present and invalid muzzle falls back to O
     p.setEventAsset(WeaponEvent::OnFire, WeaponAssetKind::Vfx, "7");
     CHECK(resolveWeaponFireEffectType(p, 4, fromData) == 7);
     CHECK(fromData);
+}
+
+TEST_CASE("a weapon node the shape lacks is drawn from a node of the same side, then the torso, never the ground") {
+    const std::vector<std::string> bushwacker = {"weapon_rightarm", "weapon_leftarm", "weapon_righttorso", "weapon_centertorso",
+        "weapon_lefttorso", "weapon_centertorso2", "weapon_lefttorso2"};
+    const auto has = [](std::vector<std::string> in) { return [in](const std::string& n) { return std::find(in.begin(), in.end(), n) != in.end(); }; };
+    const auto shape = has({"weapon_rightarm", "weapon_leftarm", "weapon_righttorso", "weapon_centertorso", "weapon_lefttorso", "joint_torso"});
+    CHECK(weaponNodeFallback("weapon_lefttorso2", bushwacker, shape) == "weapon_lefttorso");
+    CHECK(weaponNodeFallback("weapon_centertorso2", bushwacker, shape) == "weapon_centertorso");
+    CHECK(weaponNodeFallback("weapon_leftwing", {"weapon_leftarm", "weapon_leftwing"}, shape) == "weapon_leftarm");
+    CHECK(weaponNodeFallback("weapon_belly", {"weapon_belly"}, shape) == "joint_torso");
+    CHECK(weaponNodeFallback("weapon_belly", {"weapon_belly"}, has({})).empty());
+}
+
+TEST_CASE("the launch offset fades out along the course") {
+    const glm::vec3 off(0, 0, 30), launch(0, 0, 0), aim(100, 0, 0);
+    CHECK(launchOffsetRemaining(off, launch, launch, aim).z == doctest::Approx(30));
+    CHECK(launchOffsetRemaining(off, glm::vec3(50, 0, 0), launch, aim).z == doctest::Approx(15));
+    CHECK(launchOffsetRemaining(off, aim, launch, aim).z == doctest::Approx(0));
 }

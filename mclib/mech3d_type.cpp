@@ -14,6 +14,7 @@
 #include <set>
 #include <vector>
 #include "arm_node_remap.h"
+#include "../code/missile_presentation.h"
 
 constexpr int MAX_ANIMATION_FILES = 25;
 
@@ -813,9 +814,25 @@ glm::vec3 Mech3DAppearance::getWeaponNodePosition (long nodeId)
 
 	mechShape->SetNodeRotation(rotationalNodeIndex,&torsoRot);
 
+	// Drawing only: a weapon node the shape lacks is drawn from the nearest right body part, not from the ground between the feet.
+	// The simulated pose keeps the unit position there, so launch, flight and damage do not move.
+	std::string drawName = mechType->nodeData[nodeId].nodeId;
+	if (!pv_.sim && mechShape->GetNodeNameId(drawName.c_str()) < 0)
+	{
+		std::vector<std::string> weaponNodes;
+		for (long w = 0; w < mechType->numWeaponNodes; w++)
+			weaponNodes.emplace_back(mechType->nodeData[mechType->numSmokeNodes + w].nodeId);
+		const std::string fallback = weaponNodeFallback(drawName, weaponNodes, [&](const std::string& n) { return mechShape->GetNodeNameId(n.c_str()) >= 0; });
+		static std::set<std::string> logged;
+		if (logged.insert(std::format("{}/{}", static_cast<const void*>(mechType), drawName)).second)
+			std::fprintf(stderr, "[WEAPON_NODE] mech type %p: node '%s' is not in the shape, drawn from '%s'
+", static_cast<const void*>(mechType), drawName.c_str(), fallback.empty() ? "(unit position)" : fallback.c_str());
+		if (!fallback.empty()) drawName = fallback;
+	}
+
 	result = mc2snap::unliftNodeZ(pv_.sim
 		? mechShape->GetTransformedNodePosition(&xlatPosition,&qRotation,simAnchorNodeIndices_[nodeId])
-		: mechShape->GetTransformedNodePosition(&xlatPosition,&qRotation,mechType->nodeData[nodeId].nodeId), pv_.lift);
+		: mechShape->GetTransformedNodePosition(&xlatPosition,&qRotation,drawName.c_str()), pv_.lift);
 
 	if ((result.x == 0.0f) &&
 		(result.y == 0.0f) && 
