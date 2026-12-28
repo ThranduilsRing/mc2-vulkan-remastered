@@ -52,7 +52,10 @@ static int updateKeyboardFocus(int& focus, std::vector<UiElement>& elements, Log
         editing = target->edits[i].hasFocus();
     for (const UiElement& e : elements)
         editing = editing || (e.kind == UiElement::EditBox && e.editBoxActive);
-    if (!mc2::options::current().keyboardMenus || mc2::menufocus::pageHasOwnKeyboard(pageKey.c_str()) || comboOpen || editing) {
+    // Tab starts the focus before "Keyboard menus" was ever switched on, so the options that hold the switch can be reached by key; the
+    // option off and no focus yet, every other key is left alone.
+    const bool tabStart = gos_GetKeyStatus(KEY_TAB) == KEY_PRESSED;
+    if (!(mc2::options::current().keyboardMenus || focus >= 0 || tabStart) || mc2::menufocus::pageHasOwnKeyboard(pageKey.c_str()) || comboOpen || editing) {
         focus = -1;
     } else {
         std::vector<mc2::menufocus::Item> items(elements.size());
@@ -989,7 +992,7 @@ void UiDefs::GameOSPage::update(LogisticsScreen* target, int xOffset, int yOffse
         for (long i = 0; target && i < target->editCount && !textInUse; ++i)
             textInUse = target->edits[i].hasFocus();
         const bool pageOwn = mc2::menufocus::pageHasOwnKeyboard(impl->key.c_str());
-        const bool menuFocusActive = mc2::options::current().keyboardMenus && !pageOwn && !comboOpen && !textInUse;
+        const bool menuFocusActive = (mc2::options::current().keyboardMenus || impl->keyboardFocus >= 0) && !pageOwn && !comboOpen && !textInUse;
         if (!textInUse && !menuFocusActive) {
             const bool up = gos_GetKeyStatus(KEY_UP) == KEY_RELEASED;
             const bool down = gos_GetKeyStatus(KEY_DOWN) == KEY_RELEASED;
