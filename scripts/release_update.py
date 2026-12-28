@@ -56,6 +56,9 @@ UPDATE_STEM = "mc2-update"
 EXTRAS_PAK = "paks/extras.mc2pak"
 ENGINE_FILES = ("mc2.exe", "crashpad_handler.exe", "Mission Editor.exe")
 GUIDES = ("INSTALL.txt", "RELEASE_README.md")
+# Beside mc2.exe: an update extracted without the base game fails in the Windows loader (SDL3.dll missing), before the game can say why.
+UPDATE_NOTE = "READ ME FIRST.txt"
+UPDATE_NOTE_SOURCE = "READ_ME_FIRST_UPDATE.txt"
 # Read through File / the VFS, so a pak member is as good as a loose file. Everything else under data/ stays loose.
 PACK_EXT = {".ktx2", ".glb", ".gltf", ".tga", ".ase"}
 NOT_PACKED = ("data/missions/", "data/model_overrides/")
@@ -341,7 +344,7 @@ def junk(name: str) -> bool:
 
 def regenerated(name: str) -> bool:
     low = name.casefold()
-    return low in {g.casefold() for g in GUIDES} or low in {e.casefold() for e in ENGINE_FILES} or low == "credits.txt" \
+    return low in {g.casefold() for g in GUIDES} or low == UPDATE_NOTE.casefold() or low in {e.casefold() for e in ENGINE_FILES} or low == "credits.txt" \
         or low.startswith("modkit/")
 
 
@@ -563,6 +566,7 @@ def build(args) -> int:
         entries = {name: source_bytes(source) for name, source in plan.loose.items()}
         for notice in release_packer.notice_entries(args.repo):
             entries[notice.name] = notice.path.read_bytes()
+        entries[UPDATE_NOTE] = (args.repo / "release" / UPDATE_NOTE_SOURCE).read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
         if extras is not None:
             entries[EXTRAS_PAK] = extras
         # The guides quote the zip's size, which they change: render until the size stops moving.
@@ -647,7 +651,7 @@ def leftover_allowed(key: str, member: Member, prior: dict[str, Member], head: d
         return True
     # modkit/ is not exempt as a whole: the update ships only the modkit files still at HEAD (the head clause).
     return key in NOTICES or key.startswith("licenses/") or key == EXTRAS_PAK or key in DROPPED_UNREAD \
-        or key in {name.casefold() for name in (*GUIDES, *ENGINE_FILES, "CREDITS.txt", *head)}
+        or key in {name.casefold() for name in (*GUIDES, UPDATE_NOTE, *ENGINE_FILES, "CREDITS.txt", *head)}
 
 
 def verify_update(prior: dict[str, Member], current: dict[str, Member], update: Path, head: dict[str, bytes], installed_updates=()) -> list[str]:
