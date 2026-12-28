@@ -51,11 +51,17 @@ constexpr const char* kDetailNormalNames[9] = {
 };
 
 // The sources the material block asks for on the usual path (stock files: grass and dirt take their alt sources, then the forest and
-// beach layers and the baked set). A mission biome file may replace the rock normal and disables the baked set, so those stay inline.
+// beach layers and the baked set). A biome file with AuthoredOnly replaces the rock normal and disables the baked set, so those stay
+// inline; a biome file without it (mc2_09, 14, ...) changes nothing here, the same test as the material block's.
 // Any source not started here loads inline when asked for.
 void startDetailPrefetch(SidecarPrefetch& prefetch, std::string_view fileName) {
     const std::string biomePath = "data/missions/" + std::string(fileName) + ".biome.fit";
-    const bool biome = fileExists(biomePath.c_str()) != 0;
+    bool biome = false;
+    {
+        FitIniFile biomeFile;
+        biome = biomeFile.open(biomePath.c_str()) == NO_ERR && biomeFile.seekBlock("TerrainMaterials") == NO_ERR &&
+            biomeFile.readIdBoolean("AuthoredOnly", biome) == NO_ERR && biome;
+    }
     FullPathFileName grassPath, dirtPath, rockPath;
     grassPath.init(texturePath, kDetailNormalNames[1], ".tga");
     dirtPath.init(texturePath, kDetailNormalNames[2], ".tga");
