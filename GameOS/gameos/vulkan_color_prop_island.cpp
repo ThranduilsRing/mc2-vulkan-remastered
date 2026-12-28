@@ -1881,8 +1881,10 @@ static bool prepare_mission_resources(ColorPropIsland* s) {
                     if (!list[b] || mc2vk::residentTextureLost(list[b], [&](auto h) { return textures.contains(h); })) return false;
                 return true;
             };
-            const bool offHeld = bucketsHeld(s->albedoTexture, s->albedoOffBuckets);
-            const bool onHeld = bucketsHeld(s->albedoOnTexture, s->albedoOnBuckets);
+            static uint32_t lostReimports = 0;   // a bucket whose upload was dropped is imported again a few times, never every frame
+            bool offHeld = bucketsHeld(s->albedoTexture, s->albedoOffBuckets);
+            bool onHeld = bucketsHeld(s->albedoOnTexture, s->albedoOnBuckets);
+            if (s->materialReady && s->materialReadyOn && (!offHeld || !onHeld) && lostReimports++ >= 3) offHeld = onHeld = true;
             if (s->materialReady && s->materialReadyOn &&
                 s->albedoGlTexImported == mf.arrayKeyOff && s->albedoOnGlTexImported == mf.arrayKeyOn && offHeld && onHeld) return true;
             bool changed = false;

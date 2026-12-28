@@ -254,7 +254,8 @@ std::shared_ptr<TextureResidency::Image> TextureResidency::upload(const RenderCo
             return upload(reduced,useMips,async,layers,arrayView,vegetation,memoryRefused);
         }
         if (!overLimit && memoryRefused) *memoryRefused = true;
-        mc2::fmt::print_err("[VK_RESIDENCY v1] refused=texture extent={:d}x{:d} bytes={:d} fallback=placeholder\n",mc2::fmt::as_u32(w),mc2::fmt::as_u32(h),mc2::fmt::as_size(expected));
+        static std::atomic<uint64_t> waitLogs{0};   // a texture that waits for room is retried every pump: log the first waits only
+        if (overLimit || !memoryRefused || waitLogs.fetch_add(1) < 40) mc2::fmt::print_err("[VK_RESIDENCY v1] refused=texture extent={:d}x{:d} bytes={:d} fallback=placeholder\n",mc2::fmt::as_u32(w),mc2::fmt::as_u32(h),mc2::fmt::as_size(expected));
         return {};
     }
     OwnedBuffer staging;

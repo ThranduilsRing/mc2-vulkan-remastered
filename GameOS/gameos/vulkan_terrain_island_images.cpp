@@ -1137,11 +1137,11 @@ static bool rock_array_height_varies(const RenderCore::KtxImage& array) {
 void import_concrete_detail(TerrainIsland* s) {
     if (!mc2::options::terrainImages()) return; // No unused 2K detail residency on shared DDR4.
     auto& tx = mc2vk::getOrCreateEngineVulkanContext().textures();
-    bool acquireFailed = false;
+    static uint32_t lostRetries = 0;                     // a dropped upload is retried a few times, never every frame
     if (s->concreteDetailPending) {                      // the upload is asynchronous: until it lands the residency service hands out a placeholder view
         if (mc2vk::residentTextureLost(s->concreteDetailPending, [&](auto h) { return tx.contains(h); })) {
             s->concreteDetailPending = {};
-            s->concreteDetailTried = false;              // a dropped upload is retried, not left as the base look for good
+            if (lostRetries++ < 3) s->concreteDetailTried = false;   // a dropped upload is retried, not left as the base look for good
         } else if (!tx.ready(s->concreteDetailPending.get())) return;
         else {
             s->concreteDetailTexture = std::move(s->concreteDetailPending);
@@ -1200,7 +1200,6 @@ void import_concrete_detail(TerrainIsland* s) {
                 if (!rock) vlog("CLIFF-ROCK: rock set absent or unusable; steep faces keep the base look.");
                 return;
             }
-            acquireFailed = true;
         }
     }
     std::vector<uint8_t> px;
@@ -1242,8 +1241,7 @@ void import_concrete_detail(TerrainIsland* s) {
         s->concreteDetailPendingRockHeight = rockHeight;
         s->concreteDetailPendingRockKey = rock ? loadedRockKey : std::string();
         vlog("CONCRETE-DETAIL: imported pad + road%s detail array %dx%d x%u layers.", rock ? " + cliff rock" : "", w, h, layers);
-    } else acquireFailed = true;
-    if (acquireFailed && !s->concreteDetailPending) s->concreteDetailTried = false;
+    }
 }
 
 
