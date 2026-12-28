@@ -1082,6 +1082,7 @@ extern long NumGameObjectsToDisplay;
 
 void Mission::start (void)
 {
+	const graphics::MainPhaseRestore callerPhase;
 	graphics::main_phase("mission_start");
 	missionTest = {};
 	if (mc2::net::active()) {

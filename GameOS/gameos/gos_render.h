@@ -198,7 +198,15 @@ void                note_window_pumped      ();   // the window thread just serv
 void                note_real_pump          ();   // ... through SDL_PumpEvents/SDL_PollEvent (HUNG real_pump_gap_ms)
 void                main_phase              (std::string_view literal);   // main-loop breadcrumb named in MAIN_STALL/HUNG (a string literal)
 const char*         current_main_phase      ();
-void                end_frame_phases        (uint64_t frameMs, uint32_t frame, bool asyncPresent, bool parked);   // SLOW_FRAME row past 500 ms
+// Puts the breadcrumb the caller had back when a load step returns, so a freeze after it is not blamed on its last mark.
+struct MainPhaseRestore {
+    const char* prev = current_main_phase();
+    MainPhaseRestore() = default;
+    ~MainPhaseRestore() { if (prev) main_phase(prev); }
+    MainPhaseRestore(const MainPhaseRestore&) = delete;
+    MainPhaseRestore& operator=(const MainPhaseRestore&) = delete;
+};
+void                end_frame_phases       (uint64_t frameMs, uint32_t frame, bool asyncPresent, bool parked);   // SLOW_FRAME row past 500 ms
 // Independent lazy logistics scope; includes entry and exit gaps.
 void                begin_variant_load      ();
 void                end_variant_load        ();

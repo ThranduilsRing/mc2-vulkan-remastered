@@ -20,6 +20,7 @@ extern unsigned MultiPlayCommanderId;
 int _stdcall Logistics::beginMission(void*, int, void*[])
 {
 	const graphics::HangLoadScope missionLoad;
+	const graphics::MainPhaseRestore callerPhase;
 	graphics::main_phase("mission_load_begin");
 
 	if (MPlayer)
