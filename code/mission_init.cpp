@@ -1121,6 +1121,8 @@ void Mission::init (mc2::czstring missionName, MissionLoadType loadType, long dr
 	{ ZoneScopedN("init.initTriggerAndDropZone"); MC2_LOAD_SCOPE("init.initTriggerAndDropZone"); initTriggerAndDropZone(f); }
 	{ ZoneScopedN("init.initMissionSettings"); MC2_LOAD_SCOPE("init.initMissionSettings"); initMissionSettings(f); }
 	graphics::pump_loading_events();
+	// The mech chassis, components and variant tables the first mech needs: stepped in the terrain steps' waits instead of at the first mech.
+	if (LogisticsData::instance) LogisticsData::instance->prepareMechBayData();
 	{ ZoneScopedN("init.initTerrain"); MC2_LOAD_SCOPE("init.initTerrain"); initTerrain(f); }
 	graphics::pump_loading_events();
 	{ ZoneScopedN("init.initPathfinding"); MC2_LOAD_SCOPE("init.initPathfinding"); initPathfinding(f); }

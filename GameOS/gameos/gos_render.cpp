@@ -9,6 +9,7 @@
 #include "loading_pump_meter.h"
 #include "load_scope.h"
 #include "load_status.h"
+#include "../../mclib/prewarm.h"
 #include "gos_smoke.h"
 #include "mc2fmt.h"
 #include "utils/Image.h"
@@ -205,6 +206,7 @@ void loading_live_tick()
 {
     if (SDL_GetCurrentThreadID() != g_window_thread || s_loadPumps.phase.empty()) return;
     s_lastLoadPumpMs.store(SDL_GetTicks(), std::memory_order_relaxed);   // the load work is still running
+    mc2::prewarm::pumpMain(4.0, mc2::prewarm::Screen::LoadScreen, false);   // the main thread waits on a worker here: the mech-bay data steps run in that time
     if (loadProgressHook && SDL_GetTicks() - s_workSinceMs.load(std::memory_order_relaxed) < kWorkProgressMs) loadProgressHook();
     mc2vk::present_thread::pumpWindowMessages();
     // The wait's own thread keeps the screen alive: redraw_loading_screen caps its rate and refuses to nest inside a frame.
