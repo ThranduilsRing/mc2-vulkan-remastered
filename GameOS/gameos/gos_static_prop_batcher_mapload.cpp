@@ -450,7 +450,9 @@ void GpuStaticPropBatcher::registerType(TG_TypeShape* typeShape, TG_TypeMultiSha
     blob.triangles = s_meshoptTris - trianglesBefore;
     blob.missesBefore = s_meshoptMissesBefore - before; blob.missesAfter = s_meshoptMissesAfter - after;
     auto bytes = mc2_prop::cache::encode(blobKey, blob);
-    if (!bytes.empty()) mc2cache::writeEntry(mc2_prop::cache::kDirectory, mc2_prop::cache::kKind, blobKey, bytes);
+    if (!bytes.empty() && !mc2cache::writeEntry(mc2_prop::cache::kDirectory, mc2_prop::cache::kKind, blobKey, bytes))
+        mc2::fmt::print_err("[PROP_CACHE] write failed dir={} key={:016x} bytes={:d}; the mesh will be cooked again\n",
+            mc2_prop::cache::kDirectory, blobKey, mc2::fmt::as_size(bytes.size()));
     }
     if (laps) {
         ++s_propStagingLaps.types;
