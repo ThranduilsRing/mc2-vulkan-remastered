@@ -134,6 +134,14 @@ TEST_CASE("update: a broken download goes on where it stopped") {
     CHECK(resumeFrom(140, 100).restart);   // longer than the release says: start again
 }
 
+TEST_CASE("update: a partial answer must start where the request did") {
+    CHECK(contentRangeStart("Content-Range: bytes 40-99/100\r\n") == 40);
+    CHECK(contentRangeStart("content-range: bytes 0-9/10") == 0);
+    CHECK_FALSE(contentRangeStart("Content-Length: 60\r\n"));
+    CHECK_FALSE(contentRangeStart("Content-Range: bytes */100\r\n"));
+    CHECK_FALSE(contentRangeStart("Content-Range: bytes x-9/10\r\n"));
+}
+
 TEST_CASE("update: the server's answer to a resumed request") {
     CHECK(resumeAnswer(206, 40, 100) == Answer::Append);
     CHECK(resumeAnswer(200, 40, 100) == Answer::Restart);   // no ranges: the whole file again

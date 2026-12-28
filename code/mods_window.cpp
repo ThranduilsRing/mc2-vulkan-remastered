@@ -222,6 +222,7 @@ bool suppressMenuUpdate() {
     windowDrawn = false;
     return ImGui::GetCurrentContext() && ImGui::GetIO().WantCaptureMouse;
 }
+bool isOpen() { return windowOpen; }
 void closeWindow() { windowOpen = windowDrawn = loaded = false; }
 
 void drawWindow() {

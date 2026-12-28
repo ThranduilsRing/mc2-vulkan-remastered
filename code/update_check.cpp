@@ -172,6 +172,15 @@ std::optional<std::map<std::string, std::string>> parseSums(std::string_view tex
     return out;
 }
 
+std::optional<long long> contentRangeStart(std::string_view line) {
+    constexpr std::string_view key = "content-range: bytes ";
+    if (line.size() <= key.size() || lower(std::string(line.substr(0, key.size()))) != key) return std::nullopt;
+    const auto rest = line.substr(key.size());
+    const auto dash = rest.find('-');
+    if (dash == std::string_view::npos || !digits(rest.substr(0, dash), 18)) return std::nullopt;
+    return std::stoll(std::string(rest.substr(0, dash)));
+}
+
 Resume resumeFrom(std::uint64_t have, std::uint64_t want) {
     if (have > want) return {0, true, false};
     if (have == want) return {want, false, true};
@@ -266,9 +275,17 @@ struct Updater::Net {
         std::FILE* file = nullptr;          // the partial file
         fs::path path;
         std::uint64_t from = 0, want = 0, got = 0, limit = 0;
-        bool decided = false, keep = false, tooLong = false, ioError = false;
+        bool decided = false, keep = false, tooLong = false, ioError = false, wrongRange = false;
+        long long rangeStart = -1;   // from "Content-Range: bytes N-M/T" of the last answer
         std::atomic<std::uint64_t>* progress = nullptr;
     };
+    static std::size_t header(char* p, std::size_t size, std::size_t n, void* user) {
+        auto* s = static_cast<Sink*>(user);
+        const std::string_view line(p, size * n);
+        if (line.substr(0, 1) == "H") s->rangeStart = -1;   // a new status line: the answer of the next hop
+        if (const auto start = contentRangeStart(line)) s->rangeStart = *start;
+        return size * n;
+    }
     static std::size_t write(char* p, std::size_t size, std::size_t n, void* user) {
         auto* s = static_cast<Sink*>(user);
         const std::size_t bytes = size * n;
@@ -277,6 +294,7 @@ struct Updater::Net {
             long status = 0;
             curl_easy_getinfo(s->curl, CURLINFO_RESPONSE_CODE, &status);
             s->keep = status == 200 || status == 206;
+            if (status == 206 && s->rangeStart != static_cast<long long>(s->from)) { s->wrongRange = true; return 0; }   // not the bytes asked for
             if (s->file && s->keep && resumeAnswer(static_cast<int>(status), s->from, s->want) == Answer::Restart && s->from > 0) {
                 std::fclose(s->file);   // the server sends the whole file: start the partial again
                 s->file = openFile(s->path, false);
@@ -325,7 +343,11 @@ struct Updater::Net {
             curl_easy_setopt(c, CURLOPT_LOW_SPEED_LIMIT, 1L);
             curl_easy_setopt(c, CURLOPT_LOW_SPEED_TIME, 30L);
         } else curl_easy_setopt(c, CURLOPT_TIMEOUT_MS, 10000L);
-        if (sink.from > 0) curl_easy_setopt(c, CURLOPT_RESUME_FROM_LARGE, static_cast<curl_off_t>(sink.from));
+        // CURLOPT_RANGE, not RESUME_FROM: libcurl fails a 3xx answer to a resume before the redirect is read, and refuses a 200 (whole file).
+        const std::string range = std::to_string(sink.from) + "-";
+        if (sink.from > 0) curl_easy_setopt(c, CURLOPT_RANGE, range.c_str());
+        curl_easy_setopt(c, CURLOPT_HEADERFUNCTION, &Net::header);
+        curl_easy_setopt(c, CURLOPT_HEADERDATA, &sink);
         curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, &Net::write);
         curl_easy_setopt(c, CURLOPT_WRITEDATA, &sink);
         if (CURLM* multi = curl_multi_init()) {
@@ -470,7 +492,7 @@ void Updater::run(int job, fs::path game) {
             if (stop_ || cancel_) return fail("Download stopped. UPDATE goes on where it stopped.");
             if (sink.ioError) return fail("The game folder cannot be written. Get the update from the release page.", true);
             if (sink.tooLong) { fs::remove(part, ec); return fail("A download was larger than the release says. Try again later."); }
-            if (r.rc == CURLE_RANGE_ERROR) { fs::remove(part, ec); return fail("The server cannot resume the download. UPDATE starts it again."); }   // libcurl refuses a 200 to a Range request
+            if (sink.wrongRange) { fs::remove(part, ec); return fail("The server sent the wrong part of a file. UPDATE starts it again."); }
             const Answer answer = resumeAnswer(r.status, sink.from, asset.size);
             if (answer == Answer::Refuse || (r.rc != CURLE_OK && answer != Answer::Complete))
                 return fail("The download did not finish. UPDATE goes on where it stopped.");

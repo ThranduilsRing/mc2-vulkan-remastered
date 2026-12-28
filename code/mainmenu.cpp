@@ -1959,7 +1959,7 @@ void MainMenu::render()
 				CareerDialog::drawEntry(*this, textObjects[1].font.getTempHandle());
 				if (CareerDialog::entryClicked(*this)) CareerDialog::instance()->begin();
 			}
-			if (mc2::update::menu::draw(true)) gos_TerminateApplication();   // 1559: the update notice; true = its helper runs, quit
+			if (mc2::update::menu::draw(!mc2::modsmenu::isOpen())) gos_TerminateApplication();   // 1559: the update notice; true = its helper runs, quit
 			mc2::modsmenu::drawWindow();
 		}
 		const auto* button = getButton(MM_MSG_MULTIPLAYER);

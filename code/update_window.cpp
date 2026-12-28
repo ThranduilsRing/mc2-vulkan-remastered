@@ -160,7 +160,11 @@ bool draw(bool menuFree) {
     switch (s.phase) {
     case Updater::Phase::Available:
         ImGui::Text("Version %s is available", version.c_str());
-        if (ImGui::Button("UPDATE")) updater->download(gameFolder());
+        if (ImGui::Button("UPDATE")) {
+            std::error_code ec;   // no helper on this system: the release page at once, not after a download nothing can apply
+            if (fs::is_regular_file(helperSource(thisPlatform(), gameFolder(), mc2::platform::CurrentExecutable().parent_path()), ec)) updater->download(gameFolder());
+            else { mc2::platform::OpenUrl(r.page.c_str()); hidden = true; }
+        }
         ImGui::SameLine();
         if (ImGui::Button("WHAT IS NEW")) mc2::platform::OpenUrl(r.page.c_str());
         ImGui::SameLine();
