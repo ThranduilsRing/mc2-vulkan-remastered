@@ -487,8 +487,8 @@ void OptionsGraphics::init(long xOffset, long yOffset)
     const std::vector<mc2::present::ListedMode> listed = mc2::present::listDisplayModes(displays, displayIndex);
     const int num_modes = static_cast<int>(listed.size());
     gosASSERT( resolutionModes == nullptr && resolutionModesStr == nullptr );
-    resolutionModes = std::make_unique_for_overwrite<ResModes[]>(num_modes + 1);
-    resolutionModesStr = std::make_unique_for_overwrite<std::unique_ptr<char[]>[]>(num_modes + 1);
+    resolutionModes = std::make_unique_for_overwrite<ResModes[]>(num_modes + 2);
+    resolutionModesStr = std::make_unique_for_overwrite<std::unique_ptr<char[]>[]>(num_modes + 2);
 
     // RES-LIST-DEDUPE-1: SDL enumerates one mode per refresh-rate/pixel-format,
     // so every WxH showed up ~4x in the combo. Keep the first occurrence of
@@ -505,15 +505,26 @@ void OptionsGraphics::init(long xOffset, long yOffset)
         bool dup = false;
         for ( int j = 0; j < unique; j++ ) {
             if ( resolutionModes[j].xRes == m.xRes &&
-                 resolutionModes[j].yRes == m.yRes &&
-                 resolutionModes[j].bitDepth == m.bitDepth ) { dup = true; break; }
+                 resolutionModes[j].yRes == m.yRes ) { dup = true; break; }
         }
         if ( dup ) continue;
         resolutionModes[unique] = m;
         resolutionModesStr[unique] = std::make_unique_for_overwrite<char[]>(256);
-        S_snprintf(resolutionModesStr[unique].get(), 256, "%dx%dx%d", m.xRes, m.yRes, m.bitDepth);
+        S_snprintf(resolutionModesStr[unique].get(), 256, "%dx%d", m.xRes, m.yRes);
         resolutionList.AddItem( resolutionModesStr[unique].get(), 0xffffffff );
         ++unique;
+    }
+    if ( deskW > 0 && deskH > 0 ) {
+        bool have = false;
+        for ( int j = 0; j < unique; ++j )
+            if ( resolutionModes[j].xRes == deskW && resolutionModes[j].yRes == deskH ) { have = true; break; }
+        if ( !have ) {
+            resolutionModes[unique] = { deskW, deskH, 0 };
+            resolutionModesStr[unique] = std::make_unique_for_overwrite<char[]>(256);
+            S_snprintf(resolutionModesStr[unique].get(), 256, "%dx%d", deskW, deskH);
+            resolutionList.AddItem( resolutionModesStr[unique].get(), 0xffffffff );
+            ++unique;
+        }
     }
     numResolutionModes = unique;
     desktopW = deskW; desktopH = deskH;
@@ -711,12 +722,15 @@ void OptionsGraphics::drawPanel()
 	if (!ImGui::GetCurrentContext())
 		return;
 	mc2::screen_settle::g_optionsPage = accessPage ? mc2::screen_settle::kPageAccessibility : advancedPage ? mc2::screen_settle::kPageAdvanced : controlsPage ? mc2::screen_settle::kPageControls : mc2::screen_settle::pageOfTab(graphicsTab);
-	const gl::Metrics& lm = gl::metrics();
 	float rx, ry, rw, rh;
 	if (!getDefsElementScreenRect("game.mcl_optionsgraphics.text.help_text", rx, ry, rw, rh) || rw <= 0.f || rh <= 0.f)
 		return;
 	// The help text sits at page-local (51,306,505,55); the tab area is page-local (0,0,610,297).
 	const float kx = rw / 505.f, ky = rh / 55.f;
+	float drawW = 0.f, drawH = 0.f;
+	const float drawableH = GuiRuntime::GetDisplaySize(drawW, drawH) && drawH > 0.f ? drawH : static_cast<float>(Environment.screenHeight);
+	const gl::Metrics lm = gl::metricsFor(drawableH, ky);
+	const float uiS = gl::smallScreenScale(drawableH, ky);
 	const float px = rx - 51.f * kx, py = ry - 306.f * ky, pw = 610.f * kx, ph = gl::panelHeight(advancedPage || controlsPage || accessPage) * ky;   // ends above DEFAULT
 
 	ImGui::SetNextWindowPos(ImVec2(px, py));
@@ -740,8 +754,8 @@ void OptionsGraphics::drawPanel()
 	ImGui::PushStyleColor(ImGuiCol_Separator, amberDim);
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.f * kx, 2.f * ky));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
-	ImGui::PushStyleVar(ImGuiStyleVar_GrabMinSize, 4.f * kx);
-	const float sc = gl::tabsSpacingScale(advancedPage, controlsPage, accessPage, ky);   // small windows: the real font is bigger than the model's, so TABS tightens its rows to stay scroll-free
+	ImGui::PushStyleVar(ImGuiStyleVar_GrabMinSize, std::max(4.f * kx, 6.f * uiS));
+	const float sc = drawableH < gl::kStockFrom ? 1.f : gl::tabsSpacingScale(advancedPage, controlsPage, accessPage, ky);   // small screens scroll instead of squeezing readable rows
 	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3.f * kx, lm.framePadY * ky * sc));
 	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.f * kx, lm.spacingY * ky * sc));
 	ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.f);
@@ -776,7 +790,9 @@ void OptionsGraphics::drawPanel()
 		const char* help = nullptr;
 
 		// Presets row (main page) with the ACCESSIBILITY and ADVANCED buttons; each of those pages shows only its title and BACK.
-		const float advW = gl::kPageBtnW * kx, accW = gl::kAccW * kx;
+		const float fontPx = static_cast<float>(gl::uiFontPx(lm.font, ky));
+		const float advW = std::max(gl::kPageBtnW * kx, 8.f * gl::kAvgGlyphEm * fontPx + 8.f * kx);
+		const float accW = std::max(gl::kAccW * kx, 13.f * gl::kAvgGlyphEm * fontPx + 8.f * kx);
 		const float btnGap = gl::kPageBtnGap * kx;
 		const auto pageButton = [&]() {
 			if (advancedPage || controlsPage || accessPage)
@@ -817,7 +833,7 @@ void OptionsGraphics::drawPanel()
 			const gp::Preset active = shown.preset;
 			ImGui::AlignTextToFramePadding();
 			ImGui::TextUnformatted("PRESETS");
-			const float bw = gl::kPresetW * kx;
+			const float bw = std::max(gl::kPresetW * kx, 6.f * gl::kAvgGlyphEm * fontPx + 8.f * kx);
 			for (int i = 0; i < 5; ++i)
 			{
 				ImGui::SameLine(i == 0 ? gl::kPresetX0 * kx : 0.f, i == 0 ? -1.f : gl::kPresetGap * kx);
@@ -850,17 +866,17 @@ void OptionsGraphics::drawPanel()
 		}
 
 		const bool tabbed = !(advancedPage || controlsPage || accessPage);
+		// Tab strip: mouse, Left / Right keys while no control is being edited, or the pad's LB / RB. The chosen tab is not saved.
+		const uint32_t padNow = gos::gamepad::state().buttons, padNew = padNow & ~padTabButtons;   // edge: pressed this frame
+		padTabButtons = padNow;
 		if (tabbed)
 		{
-			// Tab strip: mouse, Left / Right keys while no control is being edited, or the pad's LB / RB. The chosen tab is not saved.
-			const uint32_t padNow = gos::gamepad::state().buttons, padNew = padNow & ~padTabButtons;   // edge: pressed this frame
-			padTabButtons = padNow;
 			if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsAnyItemActive() && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
 			{
 				if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow) || (padNew & gos::gamepad::BTN_LB)) graphicsTab = (graphicsTab + gl::kTabCount - 1) % gl::kTabCount;
 				if (ImGui::IsKeyPressed(ImGuiKey_RightArrow) || (padNew & gos::gamepad::BTN_RB)) graphicsTab = (graphicsTab + 1) % gl::kTabCount;
 			}
-			const float tabW = 104.f * kx;
+			const float tabW = std::max(104.f * kx, 11.f * gl::kAvgGlyphEm * fontPx + 8.f * kx);
 			for (int i = 0; i < gl::kTabCount; ++i)
 			{
 				if (i > 0) ImGui::SameLine(0.f, 4.f * kx);
@@ -1213,6 +1229,14 @@ void OptionsGraphics::drawPanel()
 			ImGui::EndGroup();
 		}
 
+		if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsAnyItemActive() && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
+		{
+			const float step = gl::framePitch(lm) * ky;
+			float dy = 0.f;
+			if (ImGui::IsKeyPressed(ImGuiKey_DownArrow) || (padNew & gos::gamepad::BTN_DDOWN)) dy += step;
+			if (ImGui::IsKeyPressed(ImGuiKey_UpArrow) || (padNew & gos::gamepad::BTN_DUP)) dy -= step;
+			if (dy != 0.f) ImGui::SetScrollY(std::clamp(ImGui::GetScrollY() + dy, 0.f, ImGui::GetScrollMaxY()));
+		}
 		if (changed)
 		{
 			if (PlayerFrontEnd::saveRenderOptions && PlayerFrontEnd::saveRenderOptions(opts))
@@ -1433,10 +1457,11 @@ void OptionsGraphics::reset(const CPrefs& newPrefs)
     int index{ -1 };
     const auto shown = mc2::earlycfg::effectivePick(newPrefs.resolutionX, newPrefs.resolutionY, newPrefs.resolutionPicked, desktopW, desktopH, newPrefs.fullScreen);
     int shownW = static_cast<int>(shown.w), shownH = static_cast<int>(shown.h);
+    float drawW = 0.f, drawH = 0.f;
+    if (GuiRuntime::GetDisplaySize(drawW, drawH) && drawW > 0.f && drawH > 0.f) { shownW = static_cast<int>(drawW); shownH = static_cast<int>(drawH); }
     for (int i{}; i < numResolutionModes; ++i) {
-        if( resolutionModes[i].xRes == shown.w && 
-            resolutionModes[i].yRes == shown.h && 
-            newPrefs.bitDepth == resolutionModes[i].bitDepth ) {
+        if( resolutionModes[i].xRes == shownW &&
+            resolutionModes[i].yRes == shownH ) {
             index = i;
             break;
         }
@@ -1446,20 +1471,17 @@ void OptionsGraphics::reset(const CPrefs& newPrefs)
         // The saved size is not offered here (bigger than the display): show the size the game actually runs at.
         std::vector<mc2::displayfit::Mode> offered;
         for(int i=0;i<numResolutionModes;++i) offered.push_back({resolutionModes[i].xRes, resolutionModes[i].yRes, resolutionModes[i].bitDepth});
-        const auto pick = mc2::displayfit::chooseStartup(shown.w, shown.h, offered, desktopW, desktopH);
+        const auto pick = mc2::displayfit::chooseStartup(shownW, shownH, offered, desktopW, desktopH);
         shownW = pick.w; shownH = pick.h;
         for(int i=0;i<numResolutionModes;++i)
-            if(resolutionModes[i].xRes == pick.w && resolutionModes[i].yRes == pick.h && resolutionModes[i].bitDepth == newPrefs.bitDepth) { index = i; break; }
-        if(index==-1)
-            for(int i=0;i<numResolutionModes;++i)
-                if(resolutionModes[i].xRes == pick.w && resolutionModes[i].yRes == pick.h) { index = i; break; }
+            if(resolutionModes[i].xRes == pick.w && resolutionModes[i].yRes == pick.h) { index = i; break; }
     }
     if (index == -1 && shownW > 0 && shownH > 0) {
         resolutionModes[numResolutionModes].xRes = shownW;
         resolutionModes[numResolutionModes].yRes = shownH;
         resolutionModes[numResolutionModes].bitDepth = newPrefs.bitDepth;
         resolutionModesStr[numResolutionModes] = std::make_unique_for_overwrite<char[]>(256);
-        S_snprintf(resolutionModesStr[numResolutionModes].get(), 256, "%dx%dx%d", shownW, shownH, static_cast<int>(newPrefs.bitDepth));
+        S_snprintf(resolutionModesStr[numResolutionModes].get(), 256, "%dx%d", shownW, shownH);
         resolutionList.AddItem(resolutionModesStr[numResolutionModes].get(), 0xffffffff);
         index = numResolutionModes++;
     }
@@ -2013,6 +2035,9 @@ void OptionsHotKeys::refreshHotKeyList()
 		rows.push_back(std::move(row));
 	}
 	setDefsListItems(kListKey, rows);
+	float dw = 0.f, dh = 0.f;
+	const bool smallScreen = GuiRuntime::GetDisplaySize(dw, dh) && dh > 0.f && dh < 1000.f;
+	setDefsListItemColors(kListKey, smallScreen ? std::vector<unsigned int>(rows.size(), 0xff96744bu) : std::vector<unsigned int>{});
 }
 
 void OptionsHotKeys::render()

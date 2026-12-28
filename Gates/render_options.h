@@ -24,7 +24,7 @@ enum class ShorelineLook { Current, FoamFirst, RealWaves };
 
 // Defaults here ARE the shipped defaults: a missing key, a missing file, and a tool that never loads options.cfg all behave alike.
 struct RenderOptions {
-    int frameRateLimit = 0; // 0 Off, 1..5: 60/120/144/165/240, 6 Match display
+    int frameRateLimit = 0; // 0 Off, 1..5: 60/120/144/165/240, 6 Match display, 7..9: 30/40/45
     int vsync = 2; // 0 Off (uncapped, tears), 1 On (FIFO), 2 Fast (the default: newest frame at each refresh, no tearing where the driver can)
     int backgroundMode = 0; // a window that is not visible (minimized/hidden/cloaked) skips presents; 0 keep running, 1 also pause the mission when unfocused
     int cameraView = 2; // 0 Stock, 1 Closer, 2 Wide
@@ -194,7 +194,7 @@ constexpr Option floatOpt(const char* k, float RenderOptions::*m, double lo, dou
 }  // namespace detail
 
 inline constexpr Option kOptions[] = {
-    detail::longOpt ("FrameRateLimit", &RenderOptions::frameRateLimit, 0, 6),
+    detail::longOpt ("FrameRateLimit", &RenderOptions::frameRateLimit, 0, 9),
     detail::longOpt ("VSync", &RenderOptions::vsync, 0, 2),
     detail::longOpt ("BackgroundMode", &RenderOptions::backgroundMode, 0, 1),
     detail::boolOpt ("RemasteredBuildings",           &RenderOptions::remasteredBuildings),
@@ -479,9 +479,9 @@ inline const RenderOptions& current(std::source_location where = std::source_loc
 inline int effectiveFrameCap(int selection, int displayHz, bool overrideSet, int overrideCap, bool inMission) {
     if (overrideSet) return overrideCap;
     if (!inMission) return 90;
-    constexpr int caps[] = {0, 60, 120, 144, 165, 240};
+    constexpr int caps[] = {0, 60, 120, 144, 165, 240, 0, 30, 40, 45};
     if (selection == 6) return displayHz > 0 ? displayHz : 60;
-    return selection >= 0 && selection < 6 ? caps[selection] : 0;
+    return selection >= 0 && selection < 10 ? caps[selection] : 0;
 }
 // The mission cap while VSync On paces the loop: a chosen limit below the refresh rate still holds. At or above it the display is the limit (a second pacer
 // at the same rate would only miss refreshes), and MC2_FPS_CAP stays without effect as before.

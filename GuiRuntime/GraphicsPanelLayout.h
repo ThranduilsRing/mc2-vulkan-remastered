@@ -41,6 +41,25 @@ inline constexpr const Metrics& metrics() { return kMetrics; }
 inline constexpr float framePitch(const Metrics& m) { return m.font + 2.f * m.framePadY + m.spacingY; }   // one label + control row
 inline constexpr float headerPitch(const Metrics& m) { return m.font + m.spacingY + m.headerGap + m.spacingY; }
 
+// Small screens (1558): below 1000 px of drawable height rows grow so a row is at least 24 px, letters 10 px and a check box 20 px.
+// 1080 px and up keeps the shipped metrics exactly.
+inline constexpr float kReadableBelow = 1000.f, kStockFrom = 1080.f, kSmallRowPx = 28.f;
+inline float smallScreenScale(float drawableHeight, float ky) {
+    if (drawableHeight >= kStockFrom || ky <= 0.f) return 1.f;
+    const float need = kSmallRowPx / (framePitch(kMetrics) * ky);
+    const float target = need > 1.f ? need : 1.f;
+    if (drawableHeight < kReadableBelow) return target;
+    return 1.f + (target - 1.f) * (kStockFrom - drawableHeight) / (kStockFrom - kReadableBelow);
+}
+inline Metrics metricsFor(float drawableHeight, float ky) {
+    const float s = smallScreenScale(drawableHeight, ky);
+    if (s == 1.f) return kMetrics;
+    Metrics m = kMetrics;
+    m.font *= s; m.framePadY *= s; m.spacingY *= s; m.headerGap *= s;
+    m.labelFrac = std::min(0.74f, m.labelFrac * s);
+    return m;
+}
+
 struct Column {
     Group groups[3];
     int count;

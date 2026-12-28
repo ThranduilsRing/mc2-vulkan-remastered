@@ -162,3 +162,15 @@ TEST_CASE("graphics layout/the renderer's clamped font is what the fit check bud
     for (const float ky : {1.8f, 2.0f, 2.13f})
         CHECK(gl::tabsSpacingScale(false, false, false, ky) == 1.f);
 }
+
+TEST_CASE("graphics layout/small screens grow rows to readable pixels and keep 1080 unchanged") {
+    CHECK(gl::smallScreenScale(1080.f, 1.8f) == 1.f);
+    CHECK(gl::smallScreenScale(1440.f, 2.4f) == 1.f);
+    const gl::Metrics small = gl::metricsFor(800.f, 1.2f);
+    CHECK(gl::framePitch(small) * 1.2f >= 24.f);
+    CHECK(gl::uiFontPx(small.font, 1.2f) >= 10);
+    CHECK(gl::uiFontPx(small.font, 1.2f) + 2.f * small.framePadY * 1.2f >= 20.f);
+    CHECK(gl::metricsFor(1080.f, 1.8f).font == gl::metrics().font);
+    CHECK(gl::metricsFor(1440.f, 2.4f).spacingY == gl::metrics().spacingY);
+    CHECK(gl::uiFontPx(gl::metricsFor(800.f, 0.75f).font, 0.75f) == gl::uiFontPx(small.font, 1.2f));
+}
