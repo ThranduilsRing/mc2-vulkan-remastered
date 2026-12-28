@@ -55,6 +55,7 @@ TEST_CASE("menu focus/arrows move to the nearest button that way, skip disabled 
 
 TEST_CASE("menu focus/the Game Rules page keeps its own keys; the option ships off on the ACCESSIBILITY page") {
     CHECK(mf::pageHasOwnKeyboard("game.mcl_gamerules"));
+    CHECK(mf::pageHasOwnKeyboard("game.mcl_campaign_options"));   // its own focus row: Enter must not also press the generic focus (Back)
     CHECK_FALSE(mf::pageHasOwnKeyboard("game.mcl_mainmenu"));
     CHECK_FALSE(mf::pageHasOwnKeyboard(nullptr));
     const mc2::options::RenderOptions d;
