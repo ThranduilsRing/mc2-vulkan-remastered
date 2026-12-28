@@ -275,6 +275,16 @@ bool resize_keep(WaterIsland* s, int w, int h) {
 
 bool init_reflection(WaterIsland* s) {
     ZoneScopedN("VKIsl.Water.init_reflection"); MC2_HITCH_CAUSE("VKIsl.Water.init_reflection");
+    if (!s->reflectionSampler) {
+        VkSamplerCreateInfo sci{};
+        sci.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+        sci.magFilter = VK_FILTER_LINEAR; sci.minFilter = VK_FILTER_LINEAR;
+        sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+        sci.addressModeU = sci.addressModeV = sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        sci.maxLod = VK_LOD_CLAMP_NONE;
+        sci.mipLodBias = 0.0f;
+        if (!mc2vk::create(s->reflectionSampler, s->device, [&](VkSampler* h) { return vkCreateSampler(s->device, &sci, nullptr, h); })) return false;
+    }
     VkImageCreateInfo image{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     image.imageType=VK_IMAGE_TYPE_2D; image.format=VK_FORMAT_R16G16B16A16_SFLOAT;
     // Only High allocates the live planar attachments.

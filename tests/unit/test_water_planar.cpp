@@ -265,6 +265,12 @@ TEST_CASE("water planar: fast bounded dilation composes to the whole lookup reac
     CHECK(legacy.find("wp_rim_pixels")!=std::string::npos);
 }
 
+TEST_CASE("water planar: live reflection binds its own unbiased sampler") {
+    const auto host=planarSource("GameOS/gameos/vulkan_water_island.cpp");
+    CHECK(host.find("{s->reflectionSampler.get(),(s->reflectionMipView")!=std::string::npos);
+    CHECK(host.find("{s->hdriSampler.get(),(s->reflectionMipView")==std::string::npos);
+}
+
 TEST_CASE("water planar: shader clamps complete shifts before mapping to the rim") {
     const auto shader=planarSource("shaders/vulkan/water_geom.frag.slang");
     CHECK(shader.find("screenUV + clamp(shift, -reach, reach)")!=std::string::npos);

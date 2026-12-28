@@ -166,11 +166,11 @@ void write_descriptors(WaterIsland* s, int only) {
         surfaceWrite.descriptorCount = 1; surfaceWrite.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         surfaceWrite.pBufferInfo = &surfaceInfo;
         if (surfaceInfo.buffer) vkUpdateDescriptorSets(s->device, 1, &surfaceWrite, 0, nullptr);
-        if (s->reflectionView && s->hdriSampler) {
+        if (s->reflectionView && s->reflectionSampler) {
             const VkDescriptorImageInfo images[]{
-                {s->hdriSampler.get(),(s->reflectionMipView ? s->reflectionMipView.get() : s->reflectionView.get()),VK_IMAGE_LAYOUT_GENERAL},
+                {s->reflectionSampler.get(),(s->reflectionMipView ? s->reflectionMipView.get() : s->reflectionView.get()),VK_IMAGE_LAYOUT_GENERAL},
                 {VK_NULL_HANDLE,s->reflectionView.get(),VK_IMAGE_LAYOUT_GENERAL},
-                {s->hdriSampler.get(),(s->reflectionMipView ? s->reflectionMipView.get() : s->reflectionView.get()),VK_IMAGE_LAYOUT_GENERAL}};
+                {s->reflectionSampler.get(),(s->reflectionMipView ? s->reflectionMipView.get() : s->reflectionView.get()),VK_IMAGE_LAYOUT_GENERAL}};
             VkWriteDescriptorSet writes[3]{};
             for (int k=0;k<3;++k) {
                 writes[k].sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; writes[k].dstSet=s->set[i];

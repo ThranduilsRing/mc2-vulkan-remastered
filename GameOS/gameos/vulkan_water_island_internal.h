@@ -218,6 +218,7 @@ struct WaterIsland : mc2vk::IslandState {
     bool hdriSourceReal=false,shHSourceReal=false,shMSourceReal=false;
     mc2vk::ResidentTextureRef hdriTexture;
     mc2vk::OwnedSampler   hdriSampler;
+    mc2vk::OwnedSampler   reflectionSampler;   // live mirror sampler: fixed mipLodBias 0, independent of the player's texture LOD bias
     float                 sampBias = 0.0f;   // mip bias hdriSampler was built with
     mc2vk::ResidentTextureRef shHTexture;
     mc2vk::ResidentTextureRef foamTexture;
