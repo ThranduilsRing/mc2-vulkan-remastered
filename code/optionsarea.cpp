@@ -731,7 +731,9 @@ void OptionsGraphics::drawPanel()
 	const float drawableH = GuiRuntime::GetDisplaySize(drawW, drawH) && drawH > 0.f ? drawH : static_cast<float>(Environment.screenHeight);
 	const gl::Metrics lm = gl::metricsFor(drawableH, ky);
 	const float uiS = gl::smallScreenScale(drawableH, ky);
-	const float px = rx - 51.f * kx, py = ry - 306.f * ky, pw = 610.f * kx, ph = gl::panelHeight(advancedPage || controlsPage || accessPage) * ky;   // ends above DEFAULT
+	const bool smallScreen = uiS > 1.f;
+	const bool subpage = advancedPage || controlsPage || accessPage;
+	const float px = rx - 51.f * kx, py = ry - 306.f * ky, pw = 610.f * kx, ph = gl::panelHeight(subpage || smallScreen) * ky;   // ends above DEFAULT
 
 	ImGui::SetNextWindowPos(ImVec2(px, py));
 	ImGui::SetNextWindowSize(ImVec2(pw, ph));
@@ -767,7 +769,7 @@ void OptionsGraphics::drawPanel()
 	hoveredHelp = nullptr;
 	if (open)
 	{
-		const gl::Rect hole = gl::inputHole(advancedPage || controlsPage || accessPage);   // DEFAULT must receive its own clicks
+		const gl::Rect hole = gl::inputHole(subpage || smallScreen);   // DEFAULT must receive its own clicks
 		if (hole.w > 0.f)
 		{
 			// Whole pixels, rounded outward from the window's real position (ImGui truncates the hole to shorts).
@@ -895,7 +897,8 @@ void OptionsGraphics::drawPanel()
 		const float colGap = 8.f * kx;
 		// Column plan (GuiRuntime/GraphicsPanelLayout.h): the main page is the active tab's single column; ADVANCED column 0 Texture filtering, column 1 Shading.
 		const gl::Plan lp = gl::plan(advancedPage, controlsPage, accessPage, graphicsTab);
-		const float colW = lp.tabs ? gl::kTabColW * kx : (ImGui::GetContentRegionAvail().x - static_cast<float>(lp.columns - 1) * colGap) / static_cast<float>(lp.columns);
+		const bool fullWidth = !lp.tabs || smallScreen;
+		const float colW = fullWidth ? (ImGui::GetContentRegionAvail().x - static_cast<float>(lp.columns - 1) * colGap) / static_cast<float>(lp.columns) : gl::kTabColW * kx;
 		const float labelW = colW * lm.labelFrac;
 		const float rowTop0 = ImGui::GetCursorPosY();
 		for (int col = 0; col < lp.columns; ++col)
