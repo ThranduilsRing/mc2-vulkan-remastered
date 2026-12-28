@@ -21,6 +21,11 @@ EOF
 }
 
 zips="${MC2_ZIPS_DIR:-$HOME/Downloads}"
+# An update that was interrupted after its files were copied is finished first (install.sh puts each file in place by rename).
+if [ -f "$game/.mc2-new/.ready" ]; then
+    finisher="$game/.mc2-new/install.sh"; [ -f "$finisher" ] || finisher="$engine/install.sh"
+    sh "$finisher" --finish --game "$game" >/dev/null 2>&1 || true
+fi
 while :; do
     text=$(sh "$engine/install.sh" --check --game "$game" --zips "$zips" 2>&1)
     case $? in
@@ -52,6 +57,10 @@ $(tail -n 4 "$log")" "Quit" >/dev/null
     break
 done
 
+# Started once: the old app that apply_update.sh kept beside this one is not needed any more.
+app=${engine%/Contents/Resources/engine}
+prev="$(dirname -- "$app")/.$(basename -- "$app").previous"
+[ ! -d "$prev" ] || rm -rf "$prev"
 # Program and libraries run from the app, which macOS has approved as a whole; the working folder is the game folder.
 cd -- "$game" || exit 1
 export DYLD_LIBRARY_PATH="$engine/lib"

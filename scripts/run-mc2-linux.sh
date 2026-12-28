@@ -2,6 +2,11 @@
 # Starts MechCommander 2 from the folder this script sits in; needs no Python.
 set -eu
 cd -- "$(dirname -- "$0")"
+# An update that was interrupted after its files were copied is finished first (install.sh puts each file in place by rename).
+if [ "${1:-}" != "--check-system" ] && [ -f .mc2-new/.ready ]; then
+    finisher=.mc2-new/install.sh; [ -f "$finisher" ] || finisher=install.sh
+    sh "$finisher" --finish --game "$PWD" >/dev/null 2>&1 || true
+fi
 if [ ! -x ./mc2 ]; then
     echo "run-mc2: ./mc2 is missing or not executable (extract the whole tarball and keep its permissions)." >&2
     exit 1
