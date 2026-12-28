@@ -133,6 +133,14 @@ TEST_CASE("rt scene: live props are their own movers-TLAS mask so the sun gives 
     CHECK(sunMoversPresentBits(true, false, 0, 0) == 0u);
 }
 
+TEST_CASE("rt scene: mover mask requires the movers TLAS built this frame") {
+    CHECK(moverMaskReady(true, false, true, 2, true, 41, 41));
+    CHECK_FALSE(moverMaskReady(true, false, true, 2, true, 40, 41));   // old TLAS boxes: all-set mask
+    CHECK_FALSE(moverMaskReady(true, true, true, 2, true, 41, 41));
+    CHECK_FALSE(moverMaskReady(false, false, true, 2, true, 41, 41));
+    CHECK_FALSE(moverMaskReady(true, false, true, 0, true, 41, 41));
+}
+
 TEST_CASE("rt scene: the alpha-cut set is its own instance mask, disjoint from the opaque prop set") {
     CHECK(kMaskSunProp == 0x04);
     CHECK(kMaskCutout == 0x08);

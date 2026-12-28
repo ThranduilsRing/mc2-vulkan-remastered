@@ -87,6 +87,10 @@ constexpr uint32_t sunMoversPresentBits(bool haveTlas, bool dirty, uint32_t move
     return dirty ? (kSunMoversMech | kSunMoversLiveProp)   // rebuilt this frame: membership not known yet
         : (moverInstances != 0 ? kSunMoversMech : 0u) | (livePropInstances != 0 ? kSunMoversLiveProp : 0u);
 }
+// A mover mask comes only from boxes of the movers TLAS built for this frame; before that TLAS is current the receiver takes the all-set mask.
+constexpr bool moverMaskReady(bool haveTlas, bool dirty, bool boxesOk, uint32_t moverInstances, bool sunRead, uint64_t tlasFrame, uint64_t frame) {
+    return haveTlas && !dirty && boxesOk && moverInstances != 0 && sunRead && tlasFrame == frame;
+}
 static_assert((kMaskSunProp & kMaskCutout) == 0);
 
 // PERF-55 S1: which receiver cells a sun ray from z >= floorZ can reach a static caster from, so a water pixel elsewhere skips its prop rays

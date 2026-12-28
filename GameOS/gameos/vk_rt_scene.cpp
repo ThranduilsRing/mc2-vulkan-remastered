@@ -314,10 +314,9 @@ public:
     // The sun mask (mover_sun_mask.h): the boxes of everything in the last built movers TLAS, and the mask raster of them across the sun.
     std::vector<CasterBox> moverBoxes;
     bool moverBoxesOk = false;   // every box is a bound; false = no mask
-    uint64_t moverBoxesGen = 0, maskGen = 0, maskBoxesGen = ~0ull, groundVersion = ~0ull, sunWriteFrame = ~0ull;
+    uint64_t moverBoxesGen = 0, maskGen = 0, maskBoxesGen = ~0ull, groundVersion = ~0ull;
     float maskSun[4] = {}, maskTan = 0.0f, maskMinZ = 0.0f, groundMin = -1e4f;
     std::vector<uint32_t> maskWords;
-    std::vector<uint32_t*> maskPtrs;   // the mask copies written this frame (sunParamsFrame), for a late movers TLAS
 #ifdef MC2_RT_RAY_CENSUS
     // PERF-52 ray census (rt_ray_census.h): one host-visible counter buffer bound at kBinding of every sun set; the GPU only adds to it.
     OwnedBuffer rayCensus;
@@ -1275,7 +1274,6 @@ bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ) {
     const uint64_t frame = ctx->frameContext().frame;
     if (s.sunParamsFrame != frame) {
         s.sunParams.clear();
-        s.maskPtrs.clear();
         s.sunParamsFrame = frame;
 #ifdef MC2_RT_RAY_CENSUS
         censusTick(*ctx, s, frame);
@@ -1293,10 +1291,10 @@ bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ) {
     const float sway = mc2::animationsFrozen() ? 0.0f : std::max(0.0f, clock.scenarioTime - (1.0f - clock.alpha) * mc2::sim::kTickSecondsF);
     const uint32_t treesPresent = s.tlas && s.treesPresent && mc2::options::current().rtTreeShadows &&
         !mc2_static_prop_has_gpu_tree_lods() ? 1u : 0u;
-    // The mover mask (mover_sun_mask.h): only for the movers TLAS the boxes were made from, with a mover in it and a sun the shader will match; else every bit set (every ray traces).
-    s.sunWriteFrame = frame;
+    // The mover mask (mover_sun_mask.h): only for this frame's movers TLAS the boxes were made from, with a mover in it and a sun the shader will match; else every bit set (every ray traces).
     float sunNow[4]{};
-    const bool maskOk = s.moverTlas && !s.moverTlasDirty && s.moverBoxesOk && s.moverLive != 0 && readMoverShadowSun(sunNow);
+    const bool sunRead = s.moverTlas && !s.moverTlasDirty && s.moverBoxesOk && s.moverLive != 0 && readMoverShadowSun(sunNow);
+    const bool maskOk = moverMaskReady(static_cast<bool>(s.moverTlas), s.moverTlasDirty, s.moverBoxesOk, s.moverLive, sunRead, s.moverTlasFrame, frame);
     if (maskOk) {
         if (const auto* store = gos_TerrainFieldStore(); store && store->heightVersion() != s.groundVersion) {
             s.groundVersion = store->heightVersion();
@@ -1337,7 +1335,6 @@ bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ) {
         std::memcpy(slice.ptr, params.data(), sizeof(params));
         std::memcpy(static_cast<uint8_t*>(slice.ptr) + sizeof(params), s.maskWords.data(), kMaskBytes);
         s.sunParams.push_back({params, maskGen, slice});
-        s.maskPtrs.push_back(reinterpret_cast<uint32_t*>(static_cast<uint8_t*>(slice.ptr) + sizeof(params)));
     }
     FrameAlloc waterSlice;   // the params plus the occupancy tail (PERF-55); every other receiver keeps the bare params (empty tail: trace)
     if (waterFloorZ) {
@@ -1349,7 +1346,6 @@ bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ) {
             std::memcpy(waterSlice.ptr, params.data(), sizeof(params));
             std::memcpy(static_cast<uint8_t*>(waterSlice.ptr) + sizeof(params), s.maskWords.data(), kMaskBytes);
             std::memcpy(static_cast<uint8_t*>(waterSlice.ptr) + sizeof(params) + kMaskBytes, s.waterOcc.data(), tail);
-            s.maskPtrs.push_back(reinterpret_cast<uint32_t*>(static_cast<uint8_t*>(waterSlice.ptr) + sizeof(params)));
         }
     }
     const FrameAlloc& paramSlice = waterSlice ? waterSlice : slice;
@@ -2403,7 +2399,6 @@ void invalidateProps() {
     s.typeTarget.clear();
     s.propStride = 0;
     s.sunParams.clear();
-    s.maskPtrs.clear();
     s.liveProps.clear();
     s.matWait = s.matProbeWait = 0;
     s.matProbed = false;
@@ -2716,9 +2711,6 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
     if (!ok && s.moverTlas) ctx->retire(std::move(s.moverTlas));   // never leave a TLAS whose build was not recorded this frame
     s.moverTlasDirty = !ok;
     if (ok) s.moverTlasFrame = frame;
-    // A receiver of this frame wrote its sun params before this TLAS: its mask is of the boxes before. Every bit set, in place (the copies are this frame's).
-    if (s.sunWriteFrame == frame && s.sunParamsFrame == frame)
-        for (uint32_t* mask : s.maskPtrs) std::fill(mask, mask + kMaskWords, ~0u);
     s.moverScratch.retireStale(*ctx);
     logMoverLedger(*ctx, s, frame, ok ? count : 0);
 }
