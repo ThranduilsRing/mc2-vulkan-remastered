@@ -167,9 +167,19 @@ void LogisticsData::ensureMechBayDataLoaded( mc2::czstring trigger )
 		std::printf("[PREWARM_LOGISTICS v1] trigger=%s max_step_ms=%.3f\n", trigger ? trigger : "?", m_phaseBJob->maxStepMs);
 }
 
+// The catalog build publishes the weapon table and the equipment ADD rows (globals no layer switch takes back) when this is true.
+static bool equipmentAddPublishes()
+{
+	return equipmentPackageAccessAllowed(
+		mc2UnitProfileDataEnabled() && mc2EquipmentAddEnabled(),
+		ModCapabilityMounted("equipment_add"),
+		mc2::gate::state<"MC2_EQUIPMENT_ADD">() == mc2::gate::Tri::Off);
+}
+
 void LogisticsData::prepareMechBayData()
 {
-	if ( !s_smartLoad || m_phaseBComplete || m_phaseBJob ) return;
+	// With equipment_add mounted the build waits for the click: the menu must not publish those globals before the layers are final.
+	if ( !s_smartLoad || m_phaseBComplete || m_phaseBJob || equipmentAddPublishes() ) return;
 	initPhaseA();
 	startPhaseB();
 }
@@ -292,10 +302,7 @@ mc2::prewarm::Sequence LogisticsData::loadComponents()
 	// Cold logistics constructs variants before Mission::init. Materialize ADD
 	// rows now using the same table, sensor scale and overlay order as missions.
 	// Without an ADD-enabled package (or explicit legacy gates), stock is untouched.
-	const bool equipmentAdd = equipmentPackageAccessAllowed(
-		mc2UnitProfileDataEnabled() && mc2EquipmentAddEnabled(),
-		ModCapabilityMounted("equipment_add"),
-		mc2::gate::state<"MC2_EQUIPMENT_ADD">() == mc2::gate::Tri::Off);
+	const bool equipmentAdd = equipmentAddPublishes();
 	if (equipmentAdd && !MasterComponent::masterList)
 	{
 		FullPathFileName gameSystemPath;
