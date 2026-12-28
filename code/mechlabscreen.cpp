@@ -277,6 +277,13 @@ int MechLabScreen::init( FitIniFile& file )
 	LogisticsScreen::init( file, "Static", "Text", "Rect", "Button" );
 	defsHelpTextKey = "game.mcl_mc.text.help_text";
 
+	// A mod's reduced mcl_mc.fit is padded with ID -1 buttons; the lab dereferences these three unchecked.
+	for ( long id : { COMPONENT_FORM_WEAPON_BALLISTIC, MB_MSG_ADD, MB_MSG_REMOVE } )
+	{
+		if ( !getButton( id ) )
+			return -1;
+	}
+
 	// The stock list is x 548 (231 wide); the defs overlay may or may not have narrowed it, so place it absolutely.
 	componentListBox.init( 548 + ml::kDx, rects[2].top(), 231 - ml::kDx, rects[2].height() );
 
