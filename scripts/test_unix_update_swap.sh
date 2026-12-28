@@ -70,6 +70,7 @@ g=$work/game2; mkgame "$g"
 sh "$pkg/apply_update.sh" --game "$g" --package "$work/pkg.tar.gz" --update "$work/update.zip" --version 2.0.0 --wait-pid 999999 >/dev/null 2>&1 || bad "apply_update failed: $(cat "$g/.mc2-update/state.txt")"
 [ "$(sed -n 1p "$g/.mc2-update/state.txt")" = done ] && [ "$(tail -n 1 "$g/mc2")" = "# new" ] || bad "apply_update did not finish"
 [ "$(mine "$g")" = "$before" ] || bad "apply_update changed a player file"
+case $(cat "$g/.mc2-update/helper.pid" 2>/dev/null) in ""|*[!0-9]*) bad "apply_update left no helper.pid for the game" ;; esac
 g=$work/game3; mkgame "$g"
 sh "$pkg/apply_update.sh" --game "$g" --package "$work/pkg.tar.gz" --update "$work/update.zip" --version 2.0.1 --wait-pid 999999 >/dev/null 2>&1 && bad "a wrong version was installed"
 [ "$(sed -n 1p "$g/.mc2-update/state.txt")" = failed ] && [ "$(tail -n 1 "$g/mc2")" = "# old" ] || bad "a wrong version changed the game or no failed state"

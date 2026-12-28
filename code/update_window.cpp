@@ -81,7 +81,10 @@ void readLastState() {
     auto state = parseState(readText(root / "state.txt", 1024));
     if (state && state->word == "applying" && thisPlatform() != Platform::Windows) {   // Linux/Mac: run-mc2 finished the swap, nobody wrote the end
         std::error_code e2;
-        state = settleApplying(fs::exists(gameFolder() / ".mc2-new" / ".ready", e2), fs::is_directory(root / MC2_RELEASE_VERSION, e2));
+        const std::string pidText = readText(root / "helper.pid", 16);
+        const int helperPid = std::atoi(pidText.c_str());
+        state = settleApplying(helperPid > 0 && mc2::platform::ProcessAlive(helperPid), fs::exists(gameFolder() / ".mc2-new" / ".ready", e2),
+                               fs::is_directory(root / MC2_RELEASE_VERSION, e2));
     }
     if (!state || state->word == "ready" || state->word == "applying") return;   // the helper's own business (it finishes or undoes at its next start)
     lastState = *state;

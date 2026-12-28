@@ -95,6 +95,7 @@ while kill -0 "$pid" 2>/dev/null; do
     sleep 1; waited=$((waited + 1))
 done
 
+echo "$$" > "$state_dir/helper.pid" 2>/dev/null   # the game settles an "applying" that nobody finished only when this process is gone
 state applying
 rm -rf "$work/pkg" "$work/zips"
 mkdir -p "$work/pkg" "$work/zips" || fail "the working folder cannot be written."

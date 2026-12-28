@@ -249,10 +249,10 @@ bool scriptedCheckAllowed(bool dev, std::string_view url) {
     return dev && url.substr(0, 7) == "http://" && allowedUrl(url, true);
 }
 
-std::optional<State> settleApplying(bool swapPending, bool newVersionRuns) {
-    if (swapPending) return std::nullopt;
+std::optional<State> settleApplying(bool helperAlive, bool swapPending, bool newVersionRuns) {
+    if (helperAlive || swapPending) return std::nullopt;
     if (newVersionRuns) return State{"done", {}};
-    return State{"rolledback", "The update was not finished."};
+    return State{"failed", "The update was interrupted. Install it again."};
 }
 
 fs::path workRoot(const fs::path& game) { return game / ".mc2-update"; }

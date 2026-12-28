@@ -205,11 +205,13 @@ TEST_CASE("update: a scripted start asks only a local test server in developer m
 }
 
 TEST_CASE("update: an update stopped at applying is settled from what stands in the folder") {
-    CHECK_FALSE(settleApplying(true, true));
-    CHECK_FALSE(settleApplying(true, false));
-    CHECK(settleApplying(false, true)->word == "done");
-    CHECK(settleApplying(false, false)->word == "rolledback");
-    CHECK_FALSE(settleApplying(false, false)->reason.empty());
+    CHECK_FALSE(settleApplying(true, false, false));   // the helper still runs: its folder is not ours
+    CHECK_FALSE(settleApplying(true, false, true));
+    CHECK_FALSE(settleApplying(false, true, true));
+    CHECK_FALSE(settleApplying(false, true, false));
+    CHECK(settleApplying(false, false, true)->word == "done");
+    CHECK(settleApplying(false, false, false)->word == "failed");
+    CHECK_FALSE(settleApplying(false, false, false)->reason.empty());
 }
 
 TEST_CASE("update: the helper command lines of the shared contract") {
