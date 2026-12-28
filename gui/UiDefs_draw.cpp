@@ -3,6 +3,7 @@
 // UiDefs: page scaling and per-element drawing.
 // Declared in UiDefs_internal.h.
 #include "UiDefs_internal.h"
+#include "../GuiRuntime/GraphicsPanelLayout.h"
 #include "../GameOS/gameos/tune_mode_state.h"
 #include "../mclib/ui_chrome_sheets.h"
 #include <array>
@@ -377,6 +378,14 @@ bool drawUiImageElement(UiElement& e, int xOffset, int yOffset, const PageScale&
                                    e.alphaTest);
 }
 
+static bool readableOptionsMainText(const std::string& key)
+{
+    if (key == "game.mcl_options.text.help_text")
+        return true;
+    return key.rfind("game.mcl_options.button.", 0) == 0 && key.size() >= 4 &&
+           key.compare(key.size() - 4, 4, "_tab") == 0;
+}
+
 void renderTextElement(UiElement& e, int xOffset, int yOffset, unsigned int color, const PageScale& s)
 {
     if (e.key.starts_with("game.mcl_mm.")) color = mc2::ui_chrome::menuElementColor(color, e.kind == UiElement::Button);
@@ -385,6 +394,14 @@ void renderTextElement(UiElement& e, int xOffset, int yOffset, unsigned int colo
 
     const Rect& local = e.hasTextRect ? e.textRect : e.rect;
     const FRect r = scaledRect(local, xOffset, yOffset, s);
+    int fontPx = scaledFontSize(e.fontSize, s);
+    if (readableOptionsMainText(e.key)) {
+        float dw = 0.0f, dh = 0.0f;
+        if (GuiRuntime::GetDisplaySize(dw, dh) && dh > 0.0f) {
+            const float uiS = mc2::options::gfxpanel::layout::smallScreenScale(dh, s.sy);
+            if (uiS > 1.0f) fontPx = static_cast<int>(std::lround(static_cast<float>(e.fontSize) * s.sy * uiS));
+        }
+    }
 
     if (!GuiRuntime::DrawUiText(r.x,
                                 r.y,
@@ -392,7 +409,7 @@ void renderTextElement(UiElement& e, int xOffset, int yOffset, unsigned int colo
                                 r.h,
                                 e.text.c_str(),
                                 color,
-                                scaledFontSize(e.fontSize, s),
+                                fontPx,
                                 e.textAlign,
                                 e.fontPath.c_str())) {
         static bool s_loggedMissingImGuiText = false;
