@@ -75,6 +75,9 @@ inline IRect growTo(IRect r, int minW, int minH, int dirX = 0) {
     if (r.h < minH) { r.y -= (minH - r.h) / 2; r.h = minH; }
     return r;
 }
+// Gameplay colour swatches sit 19 page units apart: a grown swatch stops one unit before the next one, so its click area and selection frame stay off it.
+inline constexpr int kSwatchPitch = 19;
+inline int swatchWidth(int w, int unitW) { return std::min(std::max(w, unitW), kSwatchPitch - 1); }
 
 struct Column {
     Group groups[3];

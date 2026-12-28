@@ -188,3 +188,8 @@ TEST_CASE("graphics layout/audio, gameplay and hotkeys pages: 27 px click areas,
     CHECK(gl::pageFontPx(17, 1.2f, 2.f) == gl::pageFontPx(12, 1.2f, 2.f));   // the 14 / 17 unit fonts are capped at 12 units
     CHECK(gl::smallScreenScale(1080.f, 1.8f) == 1.f);
 }
+
+TEST_CASE("graphics layout/grown colour swatch ends before the next at kx 1.28") {
+    const int w = gl::swatchWidth(16, gl::unitsFor(gl::kClickPx, 1.28f));
+    CHECK(w > 16 && 140 + w <= 159);
+}

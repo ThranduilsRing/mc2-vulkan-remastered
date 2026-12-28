@@ -1920,7 +1920,7 @@ void OptionsGamePlay::layoutSmallPage()
 		std::snprintf(k, sizeof(k), "game.mcl_optionsgameplay.rect.color_rect_row_%d_col%d", i / 8 + 1, i % 8 + 1);
 		long x, y, w, h;
 		if (!getDefsElementBaseRect(k, x, y, w, h)) continue;
-		const long nw = p.isSmall ? std::max<long>(w, p.unitW) : w;
+		const long nw = p.isSmall ? rl::swatchWidth(static_cast<int>(w), p.unitW) : w;
 		if (p.isSmall) setDefsElementRect(k, x, y, nw, h);
 		if (rects[4 + i].width() != static_cast<float>(nw)) rects[4 + i].resize(nw, h);
 	}
