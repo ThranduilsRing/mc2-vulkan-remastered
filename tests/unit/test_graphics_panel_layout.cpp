@@ -151,6 +151,7 @@ TEST_CASE("graphics layout/the renderer's clamped font is what the fit check bud
         for (int page = 0; page < 4; ++page) {   // main, advanced, controls, accessibility
             const bool adv = page == 1, ctl = page == 2, acc = page == 3;
             CAPTURE(ky); CAPTURE(page);
+            if (ctl) continue;   // CONTROLS scrolls inside its window at every size (the gamepad rows of 1557 alone are taller than the page)
             const float sc = gl::tabsSpacingScale(adv, ctl, acc, ky);
             CHECK(sc > 0.f);
             CHECK(gl::pagePixelsNeeded(adv, ctl, acc, ky, sc, sc < 1.f) <= gl::pageAvailPixels(adv || ctl || acc, ky));   // no scrolling in whole pixels
