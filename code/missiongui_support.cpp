@@ -737,6 +737,9 @@ int MissionInterfaceManager::togglePause()
 		if (userInput->getKeyDown(KEY_ESCAPE)) mc2::net::leaveQuestion.escape();
 		return 0;
 	}
+	// The quit/abort question answers Escape on its release: resuming on the press would leave it up for the next pause.
+	if ( bPaused && !bPausedWithoutMenu && controlGui.getPauseWnd() && controlGui.getPauseWnd()->confirmDialogUp() )
+		return 0;
 	if ( !bPausedWithoutMenu )
 	{
 		bPaused ^= 1;
