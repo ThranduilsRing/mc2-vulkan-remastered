@@ -29,6 +29,7 @@
 #include "build_identity.h"  // Stable build identity declarations
 #include "mc2fmt.h"
 #include <filesystem>
+#include <vector>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -753,8 +754,11 @@ static void show_previous_session_notice()
 static void record_orphaned_sessions(const std::filesystem::path& dir)
 {
     std::error_code ec;
-    for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
-        const auto& path = entry.path();
+    // Snapshot first: the loop deletes entries of the directory it would otherwise still be walking.
+    std::vector<std::filesystem::path> entries;
+    for (const auto& entry : std::filesystem::directory_iterator(dir, ec))
+        entries.push_back(entry.path());
+    for (const auto& path : entries) {
         if (path.extension() != ".open") continue;
         std::string text;
         if (FILE* f = _wfopen(path.c_str(), L"rb")) {
