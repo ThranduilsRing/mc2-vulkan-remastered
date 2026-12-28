@@ -650,3 +650,20 @@ TEST_CASE("terrain shape AO: flat and uniform slope stay open, a bowl darkens it
     for (float v : b->ao) { CHECK(v >= 0.0f); CHECK(v <= 1.0f); }
     CHECK(mc2terrain::cookSurfaceGradients(bowl, side, false)->ao.empty());   // a height patch keeps the mission's earlier bake
 }
+
+TEST_CASE("surface cook on all cores: every texel equals the single-texel evaluator, bytes unchanged") {
+    std::vector<uint8_t> rgba(64 * 48 * 4);
+    for (size_t i = 0; i < rgba.size(); ++i) rgba[i] = static_cast<uint8_t>((i * 37 + (i >> 5) * 11) & 255);
+    mc2terrain::SurfaceCookInput in;
+    in.rgba = rgba; in.srgb = true; in.colorWidth = 64; in.colorHeight = 48;
+    in.topLeftX = -1000; in.topLeftY = 1000; in.worldSpan = 2000;
+    in.staticBreakup = true; in.outputWidth = 1024; in.outputHeight = 1027;   // >= 1M texels: the threaded path, a row count off the band size
+    const auto cooked = mc2terrain::cookSurface(in);
+    REQUIRE(cooked);
+    for (uint32_t y = 0; y < in.outputHeight; y += 7) for (uint32_t x = 0; x < in.outputWidth; x += 5) {
+        const auto want = mc2terrain::evaluateSurfaceMacro(in, (x + 0.5f) / in.outputWidth, (y + 0.5f) / in.outputHeight);
+        CHECK(std::memcmp(want.data(), cooked->macroColor[static_cast<size_t>(y) * in.outputWidth + x].data(), sizeof(want)) == 0);
+    }
+    const auto last = mc2terrain::evaluateSurfaceMacro(in, (in.outputWidth - 0.5f) / in.outputWidth, (in.outputHeight - 0.5f) / in.outputHeight);
+    CHECK(std::memcmp(cooked->macroColor.back().data(), last.data(), sizeof(last)) == 0);
+}

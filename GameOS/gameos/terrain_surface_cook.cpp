@@ -1,6 +1,7 @@
 #include "terrain_surface_cook.h"
 
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <cmath>
 #include <cstring>
@@ -396,9 +397,21 @@ std::optional<SurfaceAsset> cookSurface(const SurfaceCookInput& in) {
             }
     };
     if (candidate.macroColor.size() >= 1024u*1024u && candidate.height > 1) {
-        // At most two cook workers, both within the caller's CPU reservation. Rows have disjoint outputs.
-        std::jthread worker(rows, 0u, candidate.height/2);
-        rows(candidate.height/2,candidate.height);
+        // Every texel is a pure function of its own inputs and rows have disjoint outputs, so any worker count and
+        // any row order give the same bytes. Workers (the caller is one) take 8-row bands from a shared counter;
+        // the load waits on this cook, so it may use all but one hardware thread.
+        const unsigned lanes = std::clamp(std::thread::hardware_concurrency(), 2u, 16u) - 1u;
+        std::atomic<uint32_t> nextBand{0};
+        constexpr uint32_t kBand = 8;
+        const auto drain = [&] {
+            for (uint32_t b; (b = nextBand.fetch_add(1, std::memory_order_relaxed)) * kBand < candidate.height;)
+                rows(b * kBand, std::min(candidate.height, (b + 1) * kBand));
+        };
+        {
+            std::vector<std::jthread> pool;
+            for (unsigned w = 1; w < lanes; ++w) pool.emplace_back(drain);
+            drain();
+        }
     } else rows(0,candidate.height);
     if (!validSurfaceAsset(candidate, source)) return {};
     return candidate;
