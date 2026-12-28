@@ -48,6 +48,8 @@ void Mover::getWeaponBandsPresent( bool present[3] )
 	total = std::min(total, MAX_MOVER_INVENTORY_ITEMS);
 	for ( int j = 0; j < total; j++ )
 	{
+		if ( static_cast<long>(inventory[j].masterID) >= MasterComponent::numComponents )
+			continue;
 		MasterComponent& mc = MasterComponent::masterList[inventory[j].masterID];
 		ComponentFormType f = mc.getForm();
 		if ( f < COMPONENT_FORM_WEAPON || f > COMPONENT_FORM_WEAPON_MISSILE )
