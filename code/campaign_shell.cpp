@@ -1464,7 +1464,7 @@ private:
 	{
 		if ( a.value.contains( "cell" ) ) return a.value.at( "cell" ) == value( "sel.cell", nullptr );
 		if ( a.offer >= 0 ) return a.offer == selected_.offer && ( !a.value.contains( "side" ) || a.value.at( "side" ) == value( "sel.side", nullptr ) );
-		if ( !a.mech && a.value.contains( "part" ) ) return a.value.at( "part" ) == value( "sel.part", nullptr );
+		if ( !selected_.mech && !a.mech && a.value.contains( "part" ) ) return a.value.at( "part" ) == value( "sel.part", nullptr );
 		if ( a.mech || selected_.mech ) return a.mech == selected_.mech;
 		if ( a.variant || selected_.variant ) return a.variant == selected_.variant;
 		if ( a.pilot || selected_.pilot ) return a.pilot == selected_.pilot;
