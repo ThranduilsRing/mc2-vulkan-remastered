@@ -37,6 +37,12 @@ constexpr uint64_t gpuBudget(uint64_t available, uint64_t ceiling) {
     const uint64_t margin = (std::min)((std::max)(256 * gpuMiB, available / 10), available / 4);
     return (std::min)(ceiling, available > margin ? available - margin : 0);
 }
+// Part of the game's limit textures may use: the reserve left for the lists, ground and buildings every frame needs is
+// one sixteenth of the limit, at least 64 MiB, at most 256 MiB, never more than a quarter of a small limit.
+constexpr uint64_t textureResidencyBudget(uint64_t limit) {
+    const uint64_t reserve = (std::min)((std::min)((std::max)(64 * gpuMiB, limit / 16), 256 * gpuMiB), limit / 4);
+    return limit > reserve ? limit - reserve : 0;
+}
 // Bytes of the device-local heap the ledger may plan against. With VK_EXT_memory_budget the driver's live budget/usage is
 // authoritative. Without it nothing says what other apps hold, so assume half the heap. A unified-memory device (iGPU: the
 // "device" heap is system RAM) may use half of that heap with the extension, a quarter without it or on Apple GPUs.

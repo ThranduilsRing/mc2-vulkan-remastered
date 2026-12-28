@@ -79,6 +79,14 @@ TEST_CASE("GPU residency: physical headroom, preset ceiling and overlap admissio
     CHECK(textureUploadCap(gpuResidencyPolicy(2),2,7*1024*gpuMiB)>=2*172*gpuMiB);   // a 24 GB card admits the 16K BC6H HDRI (171 MiB + staging)
     CHECK(textureUploadCap(gpuResidencyPolicy(1),1,7*1024*gpuMiB)==gpuResidencyPolicy(1).textureUpload);   // lower tiers keep the fixed preset
     CHECK(textureUploadCap(gpuResidencyPolicy(2),2,512*gpuMiB)==256*gpuMiB);   // a small card never goes below the floor
+    // Textures leave a reserve for the per-frame lists: 1/16 of the limit, 64..256 MiB, at most a quarter of a small limit.
+    CHECK(textureResidencyBudget(128*gpuMiB)==96*gpuMiB);
+    CHECK(textureResidencyBudget(512*gpuMiB)==512*gpuMiB-64*gpuMiB);
+    CHECK(textureResidencyBudget(1024*gpuMiB)==1024*gpuMiB-64*gpuMiB);
+    CHECK(textureResidencyBudget(2*1024*gpuMiB)==2*1024*gpuMiB-128*gpuMiB);
+    CHECK(textureResidencyBudget(6*1024*gpuMiB)==6*1024*gpuMiB-256*gpuMiB);
+    CHECK(textureResidencyBudget(8*1024*gpuMiB)==8*1024*gpuMiB-256*gpuMiB);
+    CHECK(textureResidencyBudget(0)==0);
     CHECK(gpuFits(512,400,80,32));
     CHECK_FALSE(gpuFits(512,400,80,33));
     CHECK_FALSE(gpuFits(512,513,0,1));
