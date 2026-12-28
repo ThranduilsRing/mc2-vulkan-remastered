@@ -117,7 +117,7 @@ void LogisticsData::publishRules() const
 }*/
 
 
-bool				LogisticsData::startNewCampaign( mc2::czstring fileName, bool ownStart )
+bool				LogisticsData::startNewCampaign( mc2::czstring fileName, bool ownStart, const mc2::rules::GameRules* rules )
 {
 	// A missing or unreadable campaign file is reported and refused BEFORE any state is cleared; it used to be a STOP (fatal).
 	ActivateCampaignMod(fileName);
@@ -155,7 +155,8 @@ bool				LogisticsData::startNewCampaign( mc2::czstring fileName, bool ownStart )
 		}
 	}
 
-	mc2::rules::publish( prefs.gameRules );
+	const mc2::rules::GameRules campaignRules = rules ? *rules : prefs.gameRules;
+	mc2::rules::publish( campaignRules );
 	ensureMechBayDataLoaded("campaign-start");
 	// A catalog of an earlier campaign of this session was built with that campaign's Purchase All.
 	if ( mc2::inventory_restore::catalogNeedsRebuild( catalogBuild, purchaseAllNow() ) )
@@ -188,7 +189,7 @@ bool				LogisticsData::startNewCampaign( mc2::czstring fileName, bool ownStart )
 		MC2_LOG(Io, Error, "campaign: file {} could not be initialized as a campaign", static_cast<const char*>(path));
 		return false;
 	}
-	missionInfo->setRules( prefs.gameRules );	// the last-used rules from options.cfg (defaults until the rules dialog saves some)
+	missionInfo->setRules( campaignRules );	// the chosen rules, or the last-used rules from options.cfg
 
 	// temporary, just so we can test
 	int count = 32;

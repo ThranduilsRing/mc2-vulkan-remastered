@@ -4,6 +4,7 @@
 // Declared in the class headers; shared names in logisticsdata_internal.h.
 #include "logisticsdata_internal.h"
 #include "campaign_shell.h"
+#include "../GuiRuntime/PlayerFrontEnd.h"
 #include "mc2fmt.h"
 #include "mc2str.h"
 #include "package_chassis.h"
@@ -258,15 +259,17 @@ long LogisticsData::updateAvailability()
 		}
 	}
 
-	// Stock additions follow the purchase-file mission; MW5 chassis are always available.
+	// Stock additions follow the purchase-file mission; a community campaign adds pack mechs only with Purchase All.
 	const auto& unlocks = mc2purchase::unitTable().unlocks;
 	const int purchaseMission = mc2purchase::missionNumber(purchaseFileName);
+	const bool stockCampaign = PlayerFrontEnd::activeModId().empty();
 	for (auto & variant : variants)
 	{
 		const auto stem = std::filesystem::path(variant->getFileName()).stem().string();
 		variant->authored = variant->isAvailable();
-		if ( variant->isAvailable() || onlyThese || !(s_purchaseAll || mc2purchase::supplementalAvailable(stem,
-			!mc2purchase::chassisSource(variant->getFileName()).empty(), purchaseMission, unlocks)) )
+		if ( variant->isAvailable() || !mc2purchase::supplementalSold(stem,
+			!mc2purchase::chassisSource(variant->getFileName()).empty(), purchaseMission, unlocks,
+			stockCampaign, s_purchaseAll, onlyThese) )
 			continue;
 		variant->setAvailable( true );
 		if ( !(variant->getID() >> 16) )

@@ -261,6 +261,16 @@ TEST_CASE("purchase_catalog/compat chassis unlock by weight class along the stoc
     for (const auto& row : table.unlocks) CHECK(row.mission >= 1);
 }
 
+TEST_CASE("purchase_catalog/community campaign sells pack mechs only with Purchase All") {
+    const auto table = shippedTable();
+    CHECK_FALSE(mc2purchase::supplementalSold("atlas", true, 1, table.unlocks, false, false, false));    // Carver V mission 1: not the author's
+    CHECK(mc2purchase::supplementalSold("atlas", true, 1, table.unlocks, false, true, false));           // Purchase All sells the packs
+    CHECK_FALSE(mc2purchase::supplementalSold("atlas", true, 1, table.unlocks, false, true, true));      // OnlyThese keeps the author list
+    CHECK(mc2purchase::supplementalSold("hunchbackiic", true, 1, table.unlocks, true, false, false));    // stock campaign unchanged
+    CHECK_FALSE(mc2purchase::supplementalSold("battlemaster", true, 3, table.unlocks, true, false, false));
+    CHECK(mc2purchase::supplementalSold("battlemaster", true, 4, table.unlocks, true, false, false));
+}
+
 TEST_CASE("purchase_catalog/list shows only units the player can buy now") {
     const auto table = shippedTable();
     const auto never = [&](const char* chassis) { return mc2purchase::neverSold(table, chassis); };

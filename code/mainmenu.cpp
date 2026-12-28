@@ -1248,7 +1248,7 @@ void MainMenu::update()
 				switchModLayers( PlayerFrontEnd::rulesLayers( chosen, std::exchange( rulesFrom, std::nullopt ).value_or( mounted ) ), mechlopedia );	// + the MODS rows' add-ons; also mounts a staged cross-mod pick
 				stagedCampaign.cancel();
 				modSwitchStage( "campaign_start.catalog" );
-				if ( LogisticsData::instance->startNewCampaign( rulesCampaign.c_str() ) )
+				if ( LogisticsData::instance->startNewCampaign( rulesCampaign.c_str(), true, &chosen ) )
 				{
 					LogisticsData::instance->setRules( chosen );
 					status = endResult = RESTART;

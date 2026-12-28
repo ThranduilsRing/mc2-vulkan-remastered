@@ -316,7 +316,7 @@ public:
 	std::expected<void, long> setCurrentMissionAnyStage( mc2::czstring missionName );
 
 	// false (and a logged error) when the campaign file is missing or unusable; missing file: no state change
-	bool				startNewCampaign( mc2::czstring fileName = "campaign", bool ownStart = true );
+	bool				startNewCampaign( mc2::czstring fileName = "campaign", bool ownStart = true, const mc2::rules::GameRules* rules = nullptr );
 	// The campaign the player started or loaded on the mounted layers, as its file's stem; "" = none: a layer switch, a solo mission and
 	// multiplayer drop it, and the career's own campaign is no choice.
 	std::string			chosenCampaign() const;
