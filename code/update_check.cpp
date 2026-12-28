@@ -567,7 +567,7 @@ void Updater::run(int job, fs::path game) {
         if (cancel_ || stop_) return fail("Download stopped. UPDATE goes on where it stopped.");
         if (it == sums->end() || got != it->second) {
             for (const auto& gone : removeOnBadSum(name, listFetchedNow)) fs::remove(work / gone, ec);
-            return fail("A downloaded file is damaged and was removed. Try again.");
+            return fail("A downloaded file is damaged. It is fetched again: try again.");
         }
     }
     std::lock_guard lk(m_);

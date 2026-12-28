@@ -626,7 +626,8 @@ inline Outcome apply(const Options& o) {
     const fs::path work = workFolder(o.game, o.version);
     std::error_code ec;
     if (const auto j = readJournal(work)) {
-        if (j->committed || (j->begun && !j->undone)) return recover(o);
+        // A finished journal kept in the folder (a done that was not cleaned, the game put back by hand) must not make this a no-op.
+        if (!j->finished && (j->committed || (j->begun && !j->undone))) return recover(o);
         fs::remove(work / "journal.txt", ec);
         fs::remove_all(work / "old", ec);
     }

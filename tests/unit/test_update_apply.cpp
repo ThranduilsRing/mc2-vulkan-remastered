@@ -244,6 +244,16 @@ TEST_CASE("updater: a factory setting that cannot be read counts as changed and 
 }
 
 #ifdef _WIN32
+TEST_CASE("updater: a finished journal left in the working folder does not make the next update of that version a no-op") {
+    const auto game = scratch("finished-kept");
+    auto o = install(game);
+    REQUIRE(apply(o).result == Result::Done);
+    write(game / "mc2.exe", oldExe);   // the old version put back by hand; .mc2-update/0.2.2 still holds its finished journal
+    REQUIRE(apply(o).result == Result::Done);
+    CHECK(snapshot(game).at("mc2.exe") == newExe);
+    fs::remove_all(game);
+}
+
 TEST_CASE("updater: a restart Windows refuses is reported, not taken as started") {
     const auto game = scratch("restart");
     fs::create_directories(game);
