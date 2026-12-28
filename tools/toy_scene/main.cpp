@@ -695,7 +695,7 @@ struct Options {
     std::string fxTune;   // --fx-tune FILE: "key=value" lines, including optional shot.root_seed and shot.muzzle_seed
     std::string reload;   // shader group to recompile after the scene is up
     int reloadAt = 20;
-    bool weaponView = false;   // --weapon-view: the --mech mech with a named marker on each weapon node, one missile / machine gun / beam shot per node, fired from the live node
+    bool weaponView = false, weaponFrozen = false;   // --weapon-view: the --mech mech with a named marker on each weapon node, one missile / machine gun / beam shot per node, fired from the live node
     std::string nodeTable, nodeOnly;   // --node-table FILE [--node-only a,b]: the weapon-node table of every stock mech (or the named ones), then exit
 };
 
@@ -743,6 +743,7 @@ bool parseArgs(int argc, char** argv, Options& o) {
         else if (a == "--mech-mode") { if (!number(o.mechMode, 0, 2)) return false; }
         else if (a == "--no-eye") o.noEye = true;
         else if (a == "--weapon-view") o.weaponView = true;
+        else if (a == "--weapon-frozen") o.weaponFrozen = true;   // the draw before the repair: flash and beam stay on the launch place
         else if (a == "--bare") o.bare = true;
         else if (a == "--beams-only") o.beamsOnly = true;
         else if (a == "--focus-muzzle") o.focusMuzzle = true;
@@ -1280,7 +1281,7 @@ int main(int argc, char** argv) {
                 shot.node = int(marks.size()) - 1;
                 shot.lineIndex = size_t(i);
                 shot.period = 3.5f;
-                shot.live = true;
+                shot.live = !options.weaponFrozen;
                 fxShots.push_back(shot);
             }
         }
@@ -1580,13 +1581,13 @@ int main(int argc, char** argv) {
                         s.target = {aim.x, aim.y, groundAt(heights, aim.x, aim.y) + 6.f};
                         s.muzzle = s.launch = s.liveAt;
                     }
-                    if (s.beam) s.muzzle = s.liveAt;
+                    if (s.beam && s.live) s.muzzle = s.liveAt;
                 }
                 auto* overlay = ImGui::GetForegroundDrawList();
                 for (const auto& m : marks) {
-                    const glm::vec4 c = toyCamera.worldToClipM() * glm::vec4(-m.at.x, m.at.z, m.at.y, 1.f);
-                    if (c.w <= 0.f) continue;
-                    const ImVec2 p((c.x / c.w * .5f + .5f) * float(gW), (.5f - c.y / c.w * .5f) * float(gH));
+                    const glm::vec4 c = glm::vec4(-m.at.x, m.at.z, m.at.y, 1.f) * toyCamera.worldToClipM();   // row-vector clip: the orbit focus lands on (0.5, 0.5) of w
+                    if (c.w == 0.f) continue;
+                    const ImVec2 p(c.x / c.w * float(gW), c.y / c.w * float(gH));
                     overlay->AddCircleFilled(p, 4.f, m.rgb);
                     overlay->AddText(ImVec2(p.x + 7.f, p.y - 7.f), m.rgb, m.name.c_str());
                 }
