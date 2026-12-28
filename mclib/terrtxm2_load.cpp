@@ -227,6 +227,102 @@ long TerrainColorMap::init (char *fileName)
 	// The detail-layer reads overlap the colour map and water loads below; the material block consumes them in its original order.
 	SidecarPrefetch prefetch;
 	startDetailPrefetch(prefetch, fileName);
+	// The material arrays need no colour map data: their worker starts here and the block below joins it, so the colour map and water loads run beside it.
+	const char* const* const normalNames = kDetailNormalNames;
+	bool usedCooked = false;
+	g_terrainAuthoredDetailNormal = false;
+	std::future<void> materialJob;
+	if (auto* fields = gos_TerrainFieldStore()) {
+		materialJob = std::async(std::launch::async, [&, fields] {
+				// Authored-only biomes can replace the rock normal without borrowing earth materials.
+				FitIniFile biome;
+				char detailPath[256] = {};
+				bool authoredOnly = false;
+				const std::string biomePath = "data/missions/" + std::string(fileName) + ".biome.fit";
+				if (biome.open(biomePath.c_str()) == NO_ERR && biome.seekBlock("TerrainMaterials") == NO_ERR &&
+					biome.readIdBoolean("AuthoredOnly", authoredOnly) == NO_ERR && authoredOnly)
+					biome.readIdString("DetailNormal", detailPath, sizeof(detailPath));
+				auto authoredNormal = detailPath[0] ? mc2::textures::loadCookedSidecar(detailPath)
+					: decltype(mc2::textures::loadCookedSidecar(detailPath)){};
+				MC2_LOAD_SCOPE("materialArrays.loadCookedNormals");
+				std::vector<RenderCore::KtxImage> cooked(8);
+				FullPathFileName grassPath, dirtPath;
+				grassPath.init(texturePath, normalNames[1], ".tga");
+				dirtPath.init(texturePath, normalNames[2], ".tga");
+				bool turf = false, sand = false;
+				std::array<std::string, 8> layerFile;   // the file each loaded layer came from, to name a rejected one
+				std::array<bool, 8> reported{};
+				usedCooked = mc2::terrain::loadCookedNormals(std::span(cooked), LookupModOwner(grassPath) != nullptr, LookupModOwner(dirtPath) != nullptr,
+					[&](int mat, bool alt) {
+						if (mat == 0 && authoredNormal) return authoredNormal;
+						FullPathFileName nmPath;
+						nmPath.init(texturePath, normalNames[mat], ".tga");
+						const char* source = alt ? (mat == 7 ? mc2::terrain::kBeachSandSource : mat == 6 ? mc2::terrain::kForestFloorSource : mat == 1 ? mc2::terrain::kGrassTurfSource : mc2::terrain::kDirtSandSource) : static_cast<const char*>(nmPath);
+						std::optional<RenderCore::KtxImage> layer;
+						// GroundRockLook bit 2: the aerial_grass_rock ground rock (tools/mc2texcook/cook_rock_aerial.py); a missing file keeps the stock layer.
+						if (mat == 0 && (mc2::options::current().groundRockLook & 2) != 0) {
+							layer = mc2::textures::loadCookedSidecar("data/terrain_layers/rock_aerial_grass_rock_normal.tga");
+							if (layer) source = "data/terrain_layers/rock_aerial_grass_rock_normal.tga";
+							else { static bool warned = false; if (!warned) { warned = true; mc2::fmt::print_out("[GroundRockLook] WARN: data/terrain_layers/rock_aerial_grass_rock_normal.ktx2 missing; stock rock layer kept\n"); } }
+						}
+						if (!layer) layer = prefetch.take(source);
+						if (mat >= 0 && mat < 8) layerFile[static_cast<size_t>(mat)] = source;
+						if (mat == 1) turf = alt && layer.has_value();
+						if (mat == 2) sand = alt && layer.has_value();
+						return layer;
+					},
+					[&](std::span<const RenderCore::KtxImage> layers) {
+						MC2_LOAD_SCOPE("materialArrays.setMaterialNormals");
+						const bool ok = fields->setMaterialNormals(layers);
+						if (!ok)
+							if (const auto bad = mc2::terrain::firstLayerMismatch(layers); bad && bad->index < 8 && !reported[bad->index]) {
+								reported[bad->index] = true;   // the stack is retried with fewer layers: say it once
+								mc2::fmt::print_out("[MOD] ERROR terrain detail layer {:d} '{}' not used: {}. Layers must match the stock 2048x2048 layers; the game falls back to its own.\n",
+									mc2::fmt::as_i32(static_cast<int>(bad->index)), mc2::fmt::safe(layerFile[bad->index].c_str()), mc2::fmt::safe(bad->text.c_str()));
+								std::fflush(stdout);
+							}
+						return ok;
+					});
+				if (!usedCooked) fields->setMaterialNormals({});
+				g_terrainAuthoredDetailNormal = usedCooked && authoredNormal.has_value();
+				if (g_terrainAuthoredDetailNormal)
+					mc2::fmt::print_out("[TerrainMaterials] authored detail normal={}\n", mc2::fmt::safe(detailPath));
+				fields->setGrassSourceAo(usedCooked && turf);
+				{
+					// TERRAIN-BAKE: the baked ground detail is derived from the stock rock/turf/sand/forest sources; any other source set
+					// (mod, biome, authored-only) keeps the old taps. All ten layers or none.
+					bool baked = false;
+					FullPathFileName rockPath;
+					rockPath.init(texturePath, normalNames[0], ".tga");
+					if (usedCooked && turf && sand && !authoredNormal && fields->materialNormals().layers >= 7 && !LookupModOwner(rockPath)) {
+						MC2_LOAD_SCOPE("materialArrays.bakedDetail");
+						static const char* const kBaked[10] = {"grass_L", "dirt_L", "rock_L", "forest_L", "grass_D", "dirt_D", "rock_D", "forest_D", "grass_F", "dirt_F"};
+						std::vector<RenderCore::KtxImage> layers;
+						for (const char* name : kBaked) {
+							MC2_LOAD_SCOPE("materialArrays.bakedDetail.layer");
+							const std::string source = std::string("data/terrain_layers/baked/") + name + ".tga";
+							// GroundRockLook bit 2: the rock pair baked from aerial_grass_rock; missing -> the stock pair.
+							std::optional<RenderCore::KtxImage> layer;
+							if ((mc2::options::current().groundRockLook & 2) != 0 && name[0] == 'r')
+								layer = mc2::textures::loadCookedSidecar(std::string("data/terrain_layers/baked_agr/") + name + ".tga");
+							if ((mc2::options::current().groundRockLook & 2) != 0 && name[0] == 'r' && !layer) {
+								static bool warned = false;
+								if (!warned) { warned = true; mc2::fmt::print_out("[GroundRockLook] WARN: data/terrain_layers/baked_agr/rock_L and rock_D .ktx2 missing; stock baked rock kept\n"); }
+							}
+							if (!layer) layer = prefetch.take(source);
+							if (!layer) break;
+							layers.push_back(std::move(*layer));
+						}
+						MC2_LOAD_SCOPE("materialArrays.bakedDetail.set");
+						baked = layers.size() == 10 && fields->setBakedDetail(layers);
+					}
+					if (!baked) fields->setBakedDetail({});
+					mc2::fmt::print_out("[SPLATTING] baked ground detail: {}\n", baked ? "on" : "off (old taps)");
+				}
+				mc2::fmt::print_out("[SPLATTING] cooked detail normals: {}{}\n", usedCooked ? "cooked sidecars" : "absent, TGA import",
+					usedCooked && turf ? ", grass layer = grass_turf_normal" : "");
+		});
+	}
 	auto flatFallback = [&] {
 		releaseColorMapScratch();
 		if (cpuColorMap) free(cpuColorMap);
@@ -714,104 +810,11 @@ long TerrainColorMap::init (char *fileName)
 	mc2::fmt::print_out("[SPLATTING] starting material array load\n");
 	{
 		ZoneScopedN("TerrainColorMap::init materialArrays"); MC2_LOAD_SCOPE("TerrainColorMap::init materialArrays");
-		const char* const* const normalNames = kDetailNormalNames;
 		const unsigned char* normalLayers[9] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
 		// The decoded layers; the pointers above view these until the block ends.
 		std::vector<unsigned char> normalStore[9];
 		int arrayWidth = 0;
-		bool usedCooked = false;
-		g_terrainAuthoredDetailNormal = false;
-		if (auto* fields = gos_TerrainFieldStore()) {
-			graphics::loading_work([&] {
-			// Authored-only biomes can replace the rock normal without borrowing earth materials.
-			FitIniFile biome;
-			char detailPath[256] = {};
-			bool authoredOnly = false;
-			const std::string biomePath = "data/missions/" + std::string(fileName) + ".biome.fit";
-			if (biome.open(biomePath.c_str()) == NO_ERR && biome.seekBlock("TerrainMaterials") == NO_ERR &&
-				biome.readIdBoolean("AuthoredOnly", authoredOnly) == NO_ERR && authoredOnly)
-				biome.readIdString("DetailNormal", detailPath, sizeof(detailPath));
-			auto authoredNormal = detailPath[0] ? mc2::textures::loadCookedSidecar(detailPath)
-				: decltype(mc2::textures::loadCookedSidecar(detailPath)){};
-			MC2_LOAD_SCOPE("materialArrays.loadCookedNormals");
-			std::vector<RenderCore::KtxImage> cooked(8);
-			FullPathFileName grassPath, dirtPath;
-			grassPath.init(texturePath, normalNames[1], ".tga");
-			dirtPath.init(texturePath, normalNames[2], ".tga");
-			bool turf = false, sand = false;
-			std::array<std::string, 8> layerFile;   // the file each loaded layer came from, to name a rejected one
-			std::array<bool, 8> reported{};
-			usedCooked = mc2::terrain::loadCookedNormals(std::span(cooked), LookupModOwner(grassPath) != nullptr, LookupModOwner(dirtPath) != nullptr,
-				[&](int mat, bool alt) {
-					if (mat == 0 && authoredNormal) return authoredNormal;
-					FullPathFileName nmPath;
-					nmPath.init(texturePath, normalNames[mat], ".tga");
-					const char* source = alt ? (mat == 7 ? mc2::terrain::kBeachSandSource : mat == 6 ? mc2::terrain::kForestFloorSource : mat == 1 ? mc2::terrain::kGrassTurfSource : mc2::terrain::kDirtSandSource) : static_cast<const char*>(nmPath);
-					std::optional<RenderCore::KtxImage> layer;
-					// GroundRockLook bit 2: the aerial_grass_rock ground rock (tools/mc2texcook/cook_rock_aerial.py); a missing file keeps the stock layer.
-					if (mat == 0 && (mc2::options::current().groundRockLook & 2) != 0) {
-						layer = mc2::textures::loadCookedSidecar("data/terrain_layers/rock_aerial_grass_rock_normal.tga");
-						if (layer) source = "data/terrain_layers/rock_aerial_grass_rock_normal.tga";
-						else { static bool warned = false; if (!warned) { warned = true; mc2::fmt::print_out("[GroundRockLook] WARN: data/terrain_layers/rock_aerial_grass_rock_normal.ktx2 missing; stock rock layer kept\n"); } }
-					}
-					if (!layer) layer = prefetch.take(source);
-					if (mat >= 0 && mat < 8) layerFile[static_cast<size_t>(mat)] = source;
-					if (mat == 1) turf = alt && layer.has_value();
-					if (mat == 2) sand = alt && layer.has_value();
-					return layer;
-				},
-				[&](std::span<const RenderCore::KtxImage> layers) {
-					MC2_LOAD_SCOPE("materialArrays.setMaterialNormals");
-					const bool ok = fields->setMaterialNormals(layers);
-					if (!ok)
-						if (const auto bad = mc2::terrain::firstLayerMismatch(layers); bad && bad->index < 8 && !reported[bad->index]) {
-							reported[bad->index] = true;   // the stack is retried with fewer layers: say it once
-							mc2::fmt::print_out("[MOD] ERROR terrain detail layer {:d} '{}' not used: {}. Layers must match the stock 2048x2048 layers; the game falls back to its own.\n",
-								mc2::fmt::as_i32(static_cast<int>(bad->index)), mc2::fmt::safe(layerFile[bad->index].c_str()), mc2::fmt::safe(bad->text.c_str()));
-							std::fflush(stdout);
-						}
-					return ok;
-				});
-			if (!usedCooked) fields->setMaterialNormals({});
-			g_terrainAuthoredDetailNormal = usedCooked && authoredNormal.has_value();
-			if (g_terrainAuthoredDetailNormal)
-				mc2::fmt::print_out("[TerrainMaterials] authored detail normal={}\n", mc2::fmt::safe(detailPath));
-			fields->setGrassSourceAo(usedCooked && turf);
-			{
-				// TERRAIN-BAKE: the baked ground detail is derived from the stock rock/turf/sand/forest sources; any other source set
-				// (mod, biome, authored-only) keeps the old taps. All ten layers or none.
-				bool baked = false;
-				FullPathFileName rockPath;
-				rockPath.init(texturePath, normalNames[0], ".tga");
-				if (usedCooked && turf && sand && !authoredNormal && fields->materialNormals().layers >= 7 && !LookupModOwner(rockPath)) {
-					MC2_LOAD_SCOPE("materialArrays.bakedDetail");
-					static const char* const kBaked[10] = {"grass_L", "dirt_L", "rock_L", "forest_L", "grass_D", "dirt_D", "rock_D", "forest_D", "grass_F", "dirt_F"};
-					std::vector<RenderCore::KtxImage> layers;
-					for (const char* name : kBaked) {
-						MC2_LOAD_SCOPE("materialArrays.bakedDetail.layer");
-						const std::string source = std::string("data/terrain_layers/baked/") + name + ".tga";
-						// GroundRockLook bit 2: the rock pair baked from aerial_grass_rock; missing -> the stock pair.
-						std::optional<RenderCore::KtxImage> layer;
-						if ((mc2::options::current().groundRockLook & 2) != 0 && name[0] == 'r')
-							layer = mc2::textures::loadCookedSidecar(std::string("data/terrain_layers/baked_agr/") + name + ".tga");
-						if ((mc2::options::current().groundRockLook & 2) != 0 && name[0] == 'r' && !layer) {
-							static bool warned = false;
-							if (!warned) { warned = true; mc2::fmt::print_out("[GroundRockLook] WARN: data/terrain_layers/baked_agr/rock_L and rock_D .ktx2 missing; stock baked rock kept\n"); }
-						}
-						if (!layer) layer = prefetch.take(source);
-						if (!layer) break;
-						layers.push_back(std::move(*layer));
-					}
-					MC2_LOAD_SCOPE("materialArrays.bakedDetail.set");
-					baked = layers.size() == 10 && fields->setBakedDetail(layers);
-				}
-				if (!baked) fields->setBakedDetail({});
-				mc2::fmt::print_out("[SPLATTING] baked ground detail: {}\n", baked ? "on" : "off (old taps)");
-			}
-			mc2::fmt::print_out("[SPLATTING] cooked detail normals: {}{}\n", usedCooked ? "cooked sidecars" : "absent, TGA import",
-				usedCooked && turf ? ", grass layer = grass_turf_normal" : "");
-			});
-		}
+		if (materialJob.valid()) graphics::loading_work([&] { materialJob.get(); });
 
 		MC2_LOAD_SCOPE("materialArrays.dispAlphaTga");
 		const bool allLoaded = mc2::terrain::loadNormalSources(usedCooked, [&](int mat)
