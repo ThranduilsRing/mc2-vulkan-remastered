@@ -82,8 +82,8 @@ void WeaponBolt::extractFxPacket (mc2::render_view::RenderList& list)
 	view.value[1] = myOwner ? myOwner->getRotation() : 0.0f;
 	for (int i = 0; i < 4; i++)
 	{
-		view.bolt.laserVertices[i] = laserVertices[i];
-		view.bolt.laserSide[i] = laserSide[i];
+		view.bolt.laserVertices[i] = hasVisualOrigin ? drawVertices[i] : laserVertices[i];
+		view.bolt.laserSide[i] = hasVisualOrigin ? drawSide[i] : laserSide[i];
 	}
 	view.bolt.ppcArcs = gpu_trail_kind == mc2::particles::GpuTrailKind::PpcBolt;
 	view.bolt.startUV = startUV;
@@ -99,7 +99,7 @@ void WeaponBolt::extractFxPacket (mc2::render_view::RenderList& list)
 	if (type->isBeam)	// stock sprites draw as a procedural tube in the VFX island; mod sprites keep the classic textured ribbon
 	{
 		view.bolt.beamPayload = mc2::fx_packet::beamPayload(type->textureName.get() ? std::string_view(type->textureName.get()) : std::string_view(),
-			startUV, type->unitLength, type->uvRepeat, laserVertices[0]);
+			startUV, type->unitLength, type->uvRepeat, view.bolt.laserVertices[0]);
 	}
 	const int masterId = weaponShot.masterId;
 	view.bolt.energyLight = type->isBeam ||

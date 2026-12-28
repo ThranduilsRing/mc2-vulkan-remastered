@@ -480,6 +480,8 @@ class WeaponBolt : public GameObject
 		glm::vec3 launchPoint = glm::vec3(0.0f);   // where the bolt left the launcher (render only; not saved)
 		glm::vec3 visualOrigin = glm::vec3(0.0f);       // the owner's live hardpoint this presentation frame (render only; not saved)
 		glm::vec3 launchDrawOffset = glm::vec3(0.0f);   // live hardpoint minus the simulated launch point when drawing began (render only; not saved)
+		glm::vec3 drawVertices[4] = {};                 // laserVertices built from the drawn hardpoint (render only; the saved laserVertices keep the simulated origin)
+		glm::vec3 drawSide[4] = {};
 		bool hasVisualOrigin = false;
         void armRetireDeadline();
         void traceRetireDeadline(std::string_view reason, std::string_view metadata);

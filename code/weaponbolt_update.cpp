@@ -532,10 +532,14 @@ void WeaponBolt::updatePresentation()
 			: missilePresentationPosition(laserPosition, position, *targetPosition, visualTarget);
 		visualPosition.z = std::max(visualPosition.z, TerrainRuntime::groundElevation(visualPosition) + 1.0f);
 	}
+	// The saved laserVertices/laserSide keep the simulated origin (save bytes do not move); drawVertices/drawSide carry the drawn one.
+	const glm::vec3 savedVisual = visualPosition;
 	if (!hitTarget && !static_cast<WeaponBoltTypePtr>(getObjectType())->isBeam)
 		visualPosition += launchOffsetRemaining(launchDrawOffset, laserPosition, position, *targetPosition);
 	glm::vec3 laserDirection = visualTarget - (hitTarget ? hardpoint : visualPosition);
 	if (glm::length(laserDirection) > 0.0f) laserDirection = glm::normalize(laserDirection);
+	glm::vec3 savedDirection = visualTarget - (hitTarget ? position : savedVisual);
+	if (glm::length(savedDirection) > 0.0f) savedDirection = glm::normalize(savedDirection);
 	bool inView = true;
 	const auto start = [&](gosFX::EffectPtr& effect, const glm::vec3& at) {
 		if (!effect) return;
@@ -656,7 +660,9 @@ void WeaponBolt::updatePresentation()
 		// LaserVertices[1] is bottom vertex of bulge, laservertices[2] is back of projectile,
 		// and laservertices[3] is the middle of the bulge.	
 		const auto* type = static_cast<WeaponBoltTypePtr>(getObjectType());
-		buildProjectileVertices(laserVertices, visualPosition, laserDirection, type->bulgeWidth,
+		buildProjectileVertices(laserVertices, savedVisual, savedDirection, type->bulgeWidth,
+			type->bulgeLength, type->projLength);
+		buildProjectileVertices(drawVertices, visualPosition, laserDirection, type->bulgeWidth,
 			type->bulgeLength, type->projLength);
 	
 		if (allowLight && (static_cast<WeaponBoltTypePtr>(getObjectType()))->lightSource && !pointLight && (lightId != -1))
@@ -679,7 +685,9 @@ void WeaponBolt::updatePresentation()
 		float beamWiggle = (static_cast<WeaponBoltTypePtr>(getObjectType()))->beamWiggle;
 		if (targetHotSpot != mc2::pilot::kSightPoint) hsPos += beamWiggleOffset(beamWiggle);
 
-		buildBeamVertices(laserVertices, laserSide, hardpoint, hsPos, laserDirection,
+		buildBeamVertices(laserVertices, laserSide, position, hsPos, savedDirection,
+			(static_cast<WeaponBoltTypePtr>(getObjectType()))->bulgeWidth);
+		buildBeamVertices(drawVertices, drawSide, hardpoint, hsPos, laserDirection,
 			(static_cast<WeaponBoltTypePtr>(getObjectType()))->bulgeWidth);
  	}
 
