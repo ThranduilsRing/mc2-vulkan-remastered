@@ -29,6 +29,8 @@ TEST_CASE("vfx_frozen/fresh processes cover MLR and the GPU harvest gate vectors
         CHECK(runContractChild(executable, {"--no-breaks", "--test-case=vfx_frozen/*"}) == 0);
     }
     CHECK(runContractChild(executable, {"--no-breaks", "--test-case=vfx_mesh/*"}) == 0);
+    // Cases of that program which nothing else starts.
+    CHECK(runContractChild(executable, {"--no-breaks", "--test-case=vfx_bounds/*,carbon_mclib/*,gos_image_pool/*,fx_clone/*,fx_playback/spec*"}) == 0);
     {
         ContractEnvironment nativePert{mc2::gate::name<"MC2_VFX_ORACLE_SHAPE">(), "1"};
         ContractEnvironment gpu{mc2::gate::name<"MC2_GPU_PARTICLES">(), "1"};
