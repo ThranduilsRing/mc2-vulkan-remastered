@@ -12,7 +12,7 @@ RWTexture2DArray<float4> uLevel[10];   // constant indices only, as in hzb_reduc
 struct Params { float4 v[23]; };                      // WaterFsParams (vulkan_water_island.h)
 [[vk::binding(1, 0)]] ConstantBuffer<Params> P;
 struct Pass { int column; };                          // 0 = rows, 1 = columns
-[[vk::push_constant]] ConstantBuffer<Pass> PC;
+[[vk::push_constant]] Pass PC;
 #define WT_TIME (P.v[1].x)                            // f0.x, the shader clock
 #define WT_ROW  (P.v[0].w > 1.5 ? 1 : 0)              // fog_color.w, the host's WaveTiles (water_atoll_bake.h): 2 = the atoll sea
 
