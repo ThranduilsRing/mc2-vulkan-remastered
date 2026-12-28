@@ -154,6 +154,24 @@ TEST_CASE("ABL builtin stack balance: callfunction and setstate consume their ar
 
 #endif
 
+TEST_CASE("ABL builtin stack balance: a refused callback consumes its arguments and the next statement still runs")
+{
+	static int notCode = 0;
+	Fixture fixture;
+	ABLi_addFunction("probe", false, nullptr, "i", probe);
+	ABLi_addFunction("tbarbad", false, "ii", "i", reinterpret_cast<void (*)()>(&notCode));
+	fixture.sources["m.abl"] = "module m : integer;\nvar\nstatic integer result;\nstatic integer after;\ncode\n"
+		"result = tbarbad(3, 4);\nafter = 5;\nreturn (after);\nendmodule.\n";
+	const int handle = ABLi_preProcess("m.abl");
+	REQUIRE(handle >= 0);
+	ABLModule m;
+	REQUIRE(m.init(handle) == ABL_NO_ERR);
+	m.execute();
+	CHECK(m.getStaticData()[0].integer == 0);
+	CHECK(m.getStaticData()[1].integer == 5);
+	CHECK(fixture.fatal.empty());
+}
+
 // isgateopen contract (HUNT-021-05): the REAL binding (registered "i" -> "b") must pop the id and push the gate state; an absent gate
 // reads false. Id -1 names CurObject, null here, so the lookup misses without needing an object manager.
 TEST_CASE("ABL gate query: the real isgateopen consumes its id; compound expressions and later statements stay correct")
