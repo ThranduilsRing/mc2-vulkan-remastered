@@ -73,9 +73,9 @@ WtTerm wtTerm(TileWave w, float time, int size, int mirror) {
     t.coef = wtMul(e, w.slope) * (0.5 * wtKeep(w.turns, size));
     return t;
 }
-// Radix-2 in place: cell c is loaded at wtRev(c, bits). In the stage with hf = 1, 2, 4 .. size / 2, butterfly b (0 .. size / 2 - 1) joins lo and lo + hf:
+// Radix-2 in place: cell c is loaded at wtRev(c, bits). In the stage lg = 0, 1 .. (hf = 1 << lg = 1, 2 .. size / 2), butterfly b (0 .. size / 2 - 1) joins lo and lo + hf:
 // lo = u + t v, hi = u - t v, t = wtTwiddle. The result stands in natural order.
 int wtRev(int i, int bits) { int r = 0; for (int b = 0; b < bits; ++b) r = (r << 1) | ((i >> b) & 1); return r; }
-int wtLo(int b, int hf) { return (b / hf) * hf * 2 + b % hf; }
-float2 wtTwiddle(int b, int hf) { const float a = 3.14159265 * float(b % hf) / float(hf); return float2(cos(a), sin(a)); }
+int wtLo(int b, int lg) { return ((b >> lg) << (lg + 1)) | (b & ((1 << lg) - 1)); }
+float2 wtTwiddle(int b, int lg) { const int h = 1 << lg; const float a = 3.14159265 * float(b & (h - 1)) / float(h); return float2(cos(a), sin(a)); }
 #endif

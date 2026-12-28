@@ -22,7 +22,12 @@ groupshared float2 gSpec[2 * WT_SIZE];                // pass 1: two columns; pa
 groupshared int    gTermRC[2 * WT_WAVES];             // the cells of all waves: row << 16 | column, and amplitude, two per wave
 groupshared float2 gTermCoef[2 * WT_WAVES];
 groupshared int    gCount;
-// 15 KiB of the 16 portable: 8 + 2 + 4 + 2
+groupshared float2 gTw[128];                         // e^(i pi j / 256), j < 128: the first quarter of the twiddles of the largest stage
+float2 twiddle(int b, int lg) {                        // = wtTwiddle(b, lg)
+    const int j = (b & ((1 << lg) - 1)) << (8 - lg);
+    return j < 128 ? gTw[j] : float2(-gTw[j - 128].y, gTw[j - 128].x);
+}
+// 15 KiB of the 16 portable: 8 + 2 + 4 + 1
 
 float4 loadLevel(int mip, int3 q) {
     switch (mip) { case 0: return uLevel[0][q]; case 1: return uLevel[1][q]; default: return uLevel[2][q]; }
@@ -34,12 +39,13 @@ void listSet(int s, int t) { if ((s & 1) == 0) gSpec[WT_SIZE + (s >> 1)].x = asf
 int  listGet(int s) { return asint((s & 1) == 0 ? gSpec[WT_SIZE + (s >> 1)].x : gSpec[WT_SIZE + (s >> 1)].y); }
 // size / 2 butterflies per stage for 256 threads, over `cols` signals that stand WT_SIZE apart in gSpec.
 void transform(int size, int index, int cols) {
-    for (int hf = 1; hf < size; hf *= 2) {
+    for (int lg = 0; (1 << lg) < size; ++lg) {
+        const int hf = 1 << lg;
         float2 lo0 = float2(0.0), hi0 = float2(0.0), lo1 = float2(0.0), hi1 = float2(0.0);
         int a = 0;
         if (index < size / 2) {
-            a = wtLo(index, hf);
-            const float2 tw = wtTwiddle(index, hf), u0 = gSpec[a], v0 = wtMul(tw, gSpec[a + hf]);
+            a = wtLo(index, lg);
+            const float2 tw = twiddle(index, lg), u0 = gSpec[a], v0 = wtMul(tw, gSpec[a + hf]);
             lo0 = u0 + v0; hi0 = u0 - v0;
             if (cols > 1) {
                 const float2 u1 = gSpec[WT_SIZE + a], v1 = wtMul(tw, gSpec[WT_SIZE + a + hf]);
@@ -58,6 +64,8 @@ void transform(int size, int index, int cols) {
 [numthreads(256, 1, 1)]
 void main(uint3 group : SV_GroupID, uint index : SV_GroupIndex) {
     const int i = int(index);
+    if (i < 128) gTw[i] = wtTwiddle(i, 8);
+    GroupMemoryBarrierWithGroupSync();
     if (PC.column != 0) {
         // group.x counts through the levels: 256 pairs of columns for 512 texels, then 128, then 64.
         int g = int(group.x), mip = 0;
