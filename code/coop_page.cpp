@@ -625,7 +625,13 @@ void mc2::coop_page::draw() {
     logCoopLobby(state);
     ImGui::SetCursorPosY(ImGui::GetWindowHeight() - ImGui::GetStyle().WindowPadding.y - 40 * s);
     const bool back = mcButton("BACK  (ESC)", 220 * s);
-    if (back || ImGui::IsKeyPressed(ImGuiKey_Escape) || userInput->getKeyDown(KEY_ESCAPE)) coopOpen = false;
+    // A field or open list takes the Escape that ends its edit; that press is not the page's until it is released.
+    static bool escapeOwned = false, fieldOwnsInput = false;
+    const bool escapeDown = ImGui::IsKeyDown(ImGuiKey_Escape) || userInput->getKeyDown(KEY_ESCAPE);
+    if (!escapeDown) escapeOwned = false;
+    else if (fieldOwnsInput) escapeOwned = true;
+    fieldOwnsInput = ImGui::IsAnyItemActive() || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId);
+    if (back || (escapeDown && !escapeOwned)) coopOpen = false;
     ImGui::PopFont();
     ImGui::End();
     ImGui::PopStyleVar(11);
