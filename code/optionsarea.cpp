@@ -1530,7 +1530,7 @@ void OptionsGraphics::reset(const CPrefs& newPrefs)
 namespace {
 namespace rl = mc2::options::gfxpanel::layout;
 
-struct SmallPage { float kx = 1.f, ky = 1.f, uiS = 1.f; int unitW = 0, unitH = 0; bool small = false; };
+struct SmallPage { float kx = 1.f, ky = 1.f, uiS = 1.f; int unitW = 0, unitH = 0; bool isSmall = false; };
 
 // The DEFAULT button of all three pages is page-local (449,254,150,32) and never moves: it gives the page scale.
 SmallPage smallPageOf(LogisticsScreen& scr, const char* resetKey)
@@ -1543,7 +1543,7 @@ SmallPage smallPageOf(LogisticsScreen& scr, const char* resetKey)
 	float drawW = 0.f, drawH = 0.f;
 	const float drawableH = GuiRuntime::GetDisplaySize(drawW, drawH) && drawH > 0.f ? drawH : static_cast<float>(Environment.screenHeight);
 	p.uiS = rl::smallScreenScale(drawableH, p.ky);
-	p.small = p.uiS > 1.f;
+	p.isSmall = p.uiS > 1.f;
 	p.unitW = rl::unitsFor(rl::kClickPx, p.kx);
 	p.unitH = rl::unitsFor(rl::kClickPx, p.ky);
 	return p;
@@ -1615,8 +1615,8 @@ void OptionsAudio::drawExtraRows()
 	const float kx = rw / 150.f, ky = rh / 32.f;   // the reset button is page-local (449,254,150,32)
 	const float px = rx - 449.f * kx, py = ry - 254.f * ky;
 	const SmallPage sp = smallPageOf(*this, "game.mcl_optionsaudio.button.reset_button");
-	const float fontReq = sp.small ? static_cast<float>(rl::pageFontPx(11, ky, sp.uiS)) : 11.f * ky;
-	const float padY = sp.small ? std::max(5.f * ky, (rl::kClickPx - fontReq) * 0.5f) : 5.f * ky;   // a row is at least 27 px
+	const float fontReq = sp.isSmall ? static_cast<float>(rl::pageFontPx(11, ky, sp.uiS)) : 11.f * ky;
+	const float padY = sp.isSmall ? std::max(5.f * ky, (rl::kClickPx - fontReq) * 0.5f) : 5.f * ky;   // a row is at least 27 px
 	const ImVec4 amber(1.f, 0.54f, 0.f, 1.f), amberDim(1.f, 0.54f, 0.f, 0.45f), field(0.055f, 0.08f, 0.13f, 1.f);
 	ImGui::SetNextWindowPos(ImVec2(px + 385.f * kx, py + 32.f * ky));
 	ImGui::SetNextWindowSize(ImVec2(215.f * kx, 120.f * ky));
@@ -1641,7 +1641,7 @@ void OptionsAudio::drawExtraRows()
 	{
 		ImFont* const font = static_cast<ImFont*>(GuiRuntime::FindUiFont("agency", static_cast<int>(fontReq)));
 		ImGui::PushFont(font);
-		const float labelW = sp.small ? std::max(70.f * kx, ImGui::CalcTextSize("Output device").x + 8.f * kx) : 70.f * kx, comboW = 215.f * kx - labelW - 8.f * kx;
+		const float labelW = sp.isSmall ? std::max(70.f * kx, ImGui::CalcTextSize("Output device").x + 8.f * kx) : 70.f * kx, comboW = 215.f * kx - labelW - 8.f * kx;
 		const auto comboOpen = [&](const auto id, const auto preview) {
 			if (!ImGui::BeginCombo(id, preview)) return false;
 			ImGui::PushFont(font);
@@ -1682,7 +1682,7 @@ void OptionsAudio::drawExtraRows()
 static void layoutAudioPage(LogisticsScreen& scr)
 {
 	const SmallPage p = smallPageOf(scr, "game.mcl_optionsaudio.button.reset_button");
-	if (!p.small) { scr.restoreDefsElementRects(); return; }
+	if (!p.isSmall) { scr.restoreDefsElementRects(); return; }
 	static const char* const kRow[5] = { "master_digital", "music", "sfx", "radio", "computer_message" };
 	static const char* const kBar[5] = { "master_volume", "music_volume", "sfx_volume", "radio_volume", "computer_message_volume" };
 	static const char* const kLabel[5] = { "master_digital_volume", "music_volume", "sfx_volume", "radio_volume", "computer_volume" };
@@ -1891,12 +1891,12 @@ int		OptionsGamePlay::handleMessage( unsigned long message, unsigned long fromWh
 void OptionsGamePlay::layoutSmallPage()
 {
 	const SmallPage p = smallPageOf(*this, "game.mcl_optionsgameplay.button.reset_button");
-	if (!p.small) { restoreDefsElementRects(); }
+	if (!p.isSmall) { restoreDefsElementRects(); }
 	const std::string pre = "game.mcl_optionsgameplay.";
 	const int g = std::max(12, rl::unitsFor(20.f, p.ky));   // check / radio glyph: 20 px
 	const int pitch = std::max(20, p.unitH);
 	static const char* const kRadio[4] = { "green", "regular", "veteran", "elite" };
-	if (p.small)
+	if (p.isSmall)
 	{
 		for (int j = 0; j < 4; ++j)
 		{
@@ -1920,8 +1920,8 @@ void OptionsGamePlay::layoutSmallPage()
 		std::snprintf(k, sizeof(k), "game.mcl_optionsgameplay.rect.color_rect_row_%d_col%d", i / 8 + 1, i % 8 + 1);
 		long x, y, w, h;
 		if (!getDefsElementBaseRect(k, x, y, w, h)) continue;
-		const long nw = p.small ? std::max<long>(w, p.unitW) : w;
-		if (p.small) setDefsElementRect(k, x, y, nw, h);
+		const long nw = p.isSmall ? std::max<long>(w, p.unitW) : w;
+		if (p.isSmall) setDefsElementRect(k, x, y, nw, h);
 		if (rects[4 + i].width() != static_cast<float>(nw)) rects[4 + i].resize(nw, h);
 	}
 }
@@ -2169,7 +2169,7 @@ void OptionsHotKeys::render()
 {
 	{
 		const SmallPage p = smallPageOf(*this, "game.mcl_optionshotkeys.button.reset_button");
-		if (!p.small) restoreDefsElementRects();
+		if (!p.isSmall) restoreDefsElementRects();
 		else for (const char* k : { "command_header", "hotkey_header" })
 			relayout(*this, std::string("game.mcl_optionshotkeys.text.") + k, false, [&](rl::IRect r) { r.y = 1; r.h = p.unitH - 1; return r; });
 	}
