@@ -602,6 +602,15 @@ void	LogisticsData::setSingleMission( mc2::czstring pName )
 	career = {};   // a solo mission is not the loaded career's: its saves must not carry that company or kept career block
 	careerRaw.clear();
 	careerRawLost = false;
+	// Availability reads the published rules: publish the solo ones first, and rebuild a catalog made under another Purchase All (as a campaign start does).
+	mc2::rules::publish( prefs.gameRules );
+	ensureMechBayDataLoaded("single-mission");
+	if ( mc2::inventory_restore::catalogNeedsRebuild( catalogBuild, purchaseAllNow() ) )
+	{
+		savedChassisWanted.clear();   // no save is behind a solo mission
+		reloadForModLayers();
+		ensureMechBayDataLoaded("single-mission");
+	}
 	updateAvailability();
 }
 
