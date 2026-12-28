@@ -593,6 +593,9 @@ void LobbyClient::cancel() {
 
 void LobbyClient::cancelLocked() {
     ++gen_;
+    backoff_ = 0;   // a cancelled match's error backoff must not delay the next match
+    nextAllowed_ = Clock::now();
+    reregAllowed_ = nextAllowed_;
     std::erase_if(jobs_, [](const Job& j) { return j.kind != Job::Kind::Close; });
     events_.clear();
     hosting_ = listPending_ = false;
