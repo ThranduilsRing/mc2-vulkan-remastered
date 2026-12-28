@@ -472,6 +472,7 @@ add_executable(mc2_tests
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/terrain_surface_asset.cpp
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/cook_cache.cpp
     test_precook_pack.cpp  # pre-cooked content packs: hit, stale source, foreign cooker version, damaged blob, emit mode
+    test_content_ir_decode.cpp  # cooked node blocks decode byte for byte; a truncated block is refused
     ${MC2_WORKTREE_ROOT}/mclib/content_ir.cpp
     test_prop_mesh_cache.cpp
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/prop_mesh_cache.cpp

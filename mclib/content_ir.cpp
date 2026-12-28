@@ -110,15 +110,20 @@ std::optional<Asset> decodeBlob(std::span<const uint8_t> bytes, const Asset& wan
         Node n; n.name = r.string(); n.parent = r.string();
         n.center = r.get<glm::vec3>(); n.relativeCenter = r.get<glm::vec3>(); n.helper = r.get<bool>();
         const auto nv = r.get<uint32_t>(), nt = r.get<uint32_t>();
-        if (nv > kMaxShapeVertices || nt > kMaxShapeTriangles || static_cast<uint64_t>(nv) * 28 + static_cast<uint64_t>(nt) * 56 > r.data.size() - r.pos)
-            return std::nullopt;
+        if (!r.ok || nv > kMaxShapeVertices || nt > kMaxShapeTriangles) return std::nullopt;
+        constexpr size_t vertexBytes = sizeof(glm::vec3) * 2 + sizeof(DWORD);
+        constexpr size_t triangleBytes = sizeof(DWORD) * 5 + sizeof(TG_UVData) + sizeof(glm::vec3);
+        static_assert(sizeof(TG_TypeVertex) == vertexBytes && sizeof(TG_TypeTriangle) == triangleBytes);
+        const size_t vertexBlock = static_cast<size_t>(nv) * vertexBytes;
+        const size_t triangleBlock = static_cast<size_t>(nt) * triangleBytes;
+        if (vertexBlock + triangleBlock > r.data.size() - r.pos) return std::nullopt;
+        const size_t blockStart = r.pos;
         n.vertices.resize(nv); n.triangles.resize(nt);
-        for (auto& v : n.vertices) { v.position = r.get<glm::vec3>(); v.normal = r.get<glm::vec3>(); v.aRGBLight = r.get<DWORD>(); }
-        for (auto& t : n.triangles) {
-            for (auto& v : t.Vertices) v = r.get<DWORD>();
-            t.localTextureHandle = r.get<DWORD>(); t.renderStateFlags = r.get<DWORD>();
-            t.uvdata = r.get<TG_UVData>(); t.faceNormal = r.get<glm::vec3>();
-        }
+        if (vertexBlock) std::memcpy(n.vertices.data(), r.data.data() + r.pos, vertexBlock);
+        r.pos += vertexBlock;
+        if (triangleBlock) std::memcpy(n.triangles.data(), r.data.data() + r.pos, triangleBlock);
+        r.pos += triangleBlock;
+        if ((blockStart >> 16) != (r.pos >> 16) && mc2::load::checkpoint) mc2::load::checkpoint();
         decoded.nodes.push_back(std::move(n));
     }
     if (!r.ok || r.pos != r.data.size()) return std::nullopt;
