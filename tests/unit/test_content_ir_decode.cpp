@@ -37,9 +37,11 @@ TEST_CASE("content_ir decode copies cooked node blocks byte for byte and refuses
     mc2::content::Asset loaded;
     loaded.parameters = "axis:2";
     REQUIRE(mc2::content::loadCached(loaded, source));
-    REQUIRE(loaded.nodes.size() == 1 && loaded.materials.size() == 1);
+    REQUIRE(loaded.nodes.size() == 1);
+    REQUIRE(loaded.materials.size() == 1);
     const auto& a = original.nodes[0]; const auto& b = loaded.nodes[0];
-    REQUIRE(a.vertices.size() == b.vertices.size() && a.triangles.size() == b.triangles.size());
+    REQUIRE(a.vertices.size() == b.vertices.size());
+    REQUIRE(a.triangles.size() == b.triangles.size());
     CHECK(std::memcmp(a.vertices.data(), b.vertices.data(), a.vertices.size() * sizeof(TG_TypeVertex)) == 0);
     CHECK(std::memcmp(a.triangles.data(), b.triangles.data(), a.triangles.size() * sizeof(TG_TypeTriangle)) == 0);
     const uint64_t digest = mc2::vfs::contentDigest(source);
