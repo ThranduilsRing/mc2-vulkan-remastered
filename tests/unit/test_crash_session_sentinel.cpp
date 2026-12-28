@@ -71,6 +71,15 @@ TEST_CASE("system notes: only known fields, empty ones left out, a repeat report
     CHECK(formatSystemNotes(s) == "windows=10.0.19045\ncard=Card A, driver 1\nmods=none\n");
 }
 
+TEST_CASE("system notes: a wine version is a known field between windows and card") {
+    SystemNotes s;
+    CHECK(setSystemNote(s, "wine", "9.0"));
+    CHECK_FALSE(setSystemNote(s, "wine", "9.0"));
+    CHECK(setSystemNote(s, "windows", "10.0.19045"));
+    CHECK(setSystemNote(s, "card", "Card A, driver 1"));
+    CHECK(formatSystemNotes(s) == "windows=10.0.19045\nwine=9.0\ncard=Card A, driver 1\n");
+}
+
 TEST_CASE("vk record close: the filter path never waits on a held lock and still removes the file") {
     std::mutex m;
     std::atomic<bool> closed{false};

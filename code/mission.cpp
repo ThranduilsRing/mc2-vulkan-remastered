@@ -43,6 +43,7 @@
 #include <imgui.h>
 #include "../GameOS/gameos/hitch_stats.h"
 #include "../GameOS/gameos/utils/colour_grade.h"
+#include "../GameOS/gameos/gos_render.h"
 
 namespace {
 struct MissionOrderAccess {
@@ -1081,6 +1082,7 @@ extern long NumGameObjectsToDisplay;
 
 void Mission::start (void)
 {
+	graphics::main_phase("mission_start");
 	missionTest = {};
 	if (mc2::net::active()) {
         std::vector<mc2::sim::ObjectRef> roster;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <SDL3/SDL.h>
+#include <cstdint>
 #include <string_view>
 #include <functional>
 #include <algorithm>
@@ -143,6 +144,9 @@ void loading_live_tick();
 // Records one loading-screen present for the max-gap log.
 void note_loading_present();
 std::string_view loading_phase();
+// Watchdog-thread-safe snapshots for the hang report: atomics and string literals only, no shared std::string.
+const char*         current_loading_phase       ();
+std::uint64_t       current_loading_phase_since_ms ();
 constexpr unsigned loading_dots(Uint64 milliseconds) { return (milliseconds * 3 / 1000) % 4; }
 constexpr std::string_view loading_label(std::string_view phase) {
     if (phase == "mission_ready" || phase == "render_prewarm_ready") return "Ready";
@@ -193,6 +197,7 @@ void                note_window_pumped      ();   // the window thread just serv
 void                note_real_pump          ();   // ... through SDL_PumpEvents/SDL_PollEvent (HUNG real_pump_gap_ms)
 void                main_phase              (std::string_view literal);   // main-loop breadcrumb named in MAIN_STALL/HUNG (a string literal)
 const char*         current_main_phase      ();
+std::uint64_t       current_main_phase_since_ms ();
 void                end_frame_phases        (uint64_t frameMs, uint32_t frame, bool asyncPresent, bool parked);   // SLOW_FRAME row past 500 ms
 // Independent lazy logistics scope; includes entry and exit gaps.
 void                begin_variant_load      ();

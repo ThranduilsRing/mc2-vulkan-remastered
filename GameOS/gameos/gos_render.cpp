@@ -12,6 +12,7 @@
 #include "../../mclib/prewarm.h"
 #include "gos_smoke.h"
 #include "mc2fmt.h"
+#include "steady_ticks.h"
 #include "utils/Image.h"
 
 #if defined(PLATFORM_WINDOWS)
@@ -151,6 +152,9 @@ void set_native_cursor(SDL_Cursor* cursor, bool visible)
 }
 
 static LoadingPumpStats s_loadPumps;
+// Watchdog-thread snapshot of the load step: the literal and when it was set (steady ticks). Never the std::string_view above.
+static std::atomic<const char*> s_loadPhaseLiteral{nullptr};
+static std::atomic<std::uint64_t> s_loadPhaseSinceMs{0};
 // The hang watchdog's load clock: a load keeps the frame counter still on purpose. Only load checkpoints stamp it, never the
 // pumped waits on a worker or the GPU, so a wait that never ends still reaches the hang dump.
 static std::atomic<Uint64> s_lastLoadPumpMs{0};
@@ -228,16 +232,26 @@ void begin_loading_events()
 {
     mc2::load::checkpoint = loading_scope_checkpoint;
     s_loadPumps.begin(SDL_GetTicks());   // a mission load holds the hang dump off through its checkpoints (s_lastLoadPumpMs), not g_openLoads
+    s_loadPhaseLiteral.store("mission_load_start", std::memory_order_relaxed);
+    s_loadPhaseSinceMs.store(mc2::time::ticks64(), std::memory_order_relaxed);
     s_loadPresents.begin(SDL_GetTicks());
     mc2::load::setStatus(mc2::load::Step::None);
 }
 
 void loading_events_phase(std::string_view phase) {
-    if (!s_loadPumps.phase.empty()) s_loadPumps.phase = phase;
+    if (s_loadPumps.phase.empty()) return;
+    if (s_loadPhaseLiteral.load(std::memory_order_relaxed) != phase.data())
+        s_loadPhaseSinceMs.store(mc2::time::ticks64(), std::memory_order_relaxed);
+    s_loadPumps.phase = phase;
+    s_loadPhaseLiteral.store(phase.data(), std::memory_order_relaxed);   // a string literal, as the pump's rows assume
 }
+
+const char* current_loading_phase() { return s_loadPhaseLiteral.load(std::memory_order_relaxed); }
+std::uint64_t current_loading_phase_since_ms() { return s_loadPhaseSinceMs.load(std::memory_order_relaxed); }
 
 void end_loading_events()
 {
+    main_phase("end_loading_events");
     mc2::load::checkpoint = nullptr;
     pump_loading_events();
     mc2::fmt::print_out("[LOAD_PUMP] max_gap_ms={} phase={}\n", s_loadPumps.maxGap,
@@ -247,6 +261,8 @@ void end_loading_events()
         s_loadPresents.count, s_loadPresents.maxGap, s_loadPresents.maxPhase.empty() ? "none" : s_loadPresents.maxPhase);
     mc2::load::setStatus(mc2::load::Step::None);
     s_loadPumps.phase = {};
+    s_loadPhaseLiteral.store(nullptr, std::memory_order_relaxed);
+    s_loadPhaseSinceMs.store(0, std::memory_order_relaxed);
 }
 
 void pump_loading_events()

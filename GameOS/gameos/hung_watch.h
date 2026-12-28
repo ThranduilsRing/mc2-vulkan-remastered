@@ -1,6 +1,8 @@
 #pragma once
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <string_view>
 
 // WHAT: the HUNG v1 trace rows: edges of Windows' own "not responding" verdict (IsHungAppWindow) sampled by the hang watchdog, and how
@@ -85,4 +87,18 @@ struct PhaseClock {
     void enter(std::string_view phase, double nowMs) { charge(nowMs); current = phase.data(); }   // a literal: compared by address
     void clear() { count = 0; }   // after charge(now) and reading names/ms at the frame end
 };
+
+// The hang report's named step: how long the newer of the load-step and main-phase stamps has held, in whole seconds.
+inline std::uint64_t stepSeconds(std::uint64_t nowMs, std::uint64_t mainSinceMs, std::uint64_t loadSinceMs) {
+    const std::uint64_t since = (std::max)(mainSinceMs, loadSinceMs);
+    return since != 0 && nowMs > since ? (nowMs - since) / 1000 : 0;
+}
+
+// "Load step: <loading_phase or none>, main phase: <breadcrumb>, for N s" for hang_dump_body's reason text.
+inline int formatStepLine(char* out, std::size_t cap, const char* loadingPhase, const char* mainPhase, std::uint64_t seconds) {
+    return std::snprintf(out, cap, "Load step: %s, main phase: %s, for %llu s",
+        loadingPhase && loadingPhase[0] ? loadingPhase : "none",
+        mainPhase && mainPhase[0] ? mainPhase : "none",
+        static_cast<unsigned long long>(seconds));
+}
 }

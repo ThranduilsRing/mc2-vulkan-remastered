@@ -17,9 +17,11 @@
 
 #include "Platform/Crash.hpp"
 #include "gos_crashpad.h"
+#include "hung_watch.h"
 #include "render_backend_select.h"
 #include "mclib/sim_overlap.h"
 #include <atomic>
+#include <cstdint>
 #include "crash_content.h"
 #ifdef _WIN32
 #include "Platform/win32/CrashContentWriter.hpp"
@@ -62,7 +64,13 @@ bool gos_NoUserPresentRequested();
 
 // Ring buffer: gos_crashbundle_ring.cpp.
 void crashbundle_ring_write(void* fileHandle);
-namespace graphics { void write_main_phase_history(void* fileHandle); }
+namespace graphics {
+void write_main_phase_history(void* fileHandle);
+const char* current_main_phase();
+std::uint64_t current_main_phase_since_ms();
+const char* current_loading_phase();
+std::uint64_t current_loading_phase_since_ms();
+}
 
 // NS3 boundary: missionName canonical def moved here so gameos_editor (which
 // lacks code/mechcmd2.cpp) can link cleanly. All consumers extern-declare it.
@@ -355,6 +363,17 @@ static void note_windows_version()
     char text[64];
     const int n = snprintf(text, sizeof text, "%lu.%lu.%lu", v.dwMajorVersion, v.dwMinorVersion, v.dwBuildNumber);
     if (n > 0) crashbundle_note_system("windows", text);
+}
+
+// Wine/Proton exports these from ntdll; real Windows has no such export, so no line is written there.
+static void note_wine_version()
+{
+    using Fn = const char* (__cdecl*)();
+    const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    const auto getVersion = ntdll ? reinterpret_cast<Fn>(GetProcAddress(ntdll, "wine_get_version")) : nullptr;
+    if (!getVersion) return;
+    const char* version = getVersion();
+    if (version && version[0]) crashbundle_note_system("wine", version);
 }
 
 // ---------------------------------------------------------------------------
@@ -958,9 +977,13 @@ static void archive_hang_symbols()
 static void hang_dump_body(std::string_view why)
 {
     build_crash_folder();
+    char stepLine[320];
+    mc2::hung::formatStepLine(stepLine, sizeof stepLine,
+        graphics::current_loading_phase(), graphics::current_main_phase(),
+        mc2::hung::stepSeconds(mc2::time::ticks64(), graphics::current_main_phase_since_ms(), graphics::current_loading_phase_since_ms()));
     char reason[3072];
-    const int bytes = mc2::fmt::to_buf(reason, "Reason: main-thread hang watchdog: {}\nFingerprint: {}\nLast Vulkan state:\n{}\nSystem:\n{}",
-                                       why, mc2::fmt::safe(MC2_BUILD_FP_LITERAL), mc2::fmt::safe(g_vkStateText), mc2::fmt::safe(g_systemText));
+    const int bytes = mc2::fmt::to_buf(reason, "Reason: main-thread hang watchdog: {}\nFingerprint: {}\n{}\nLast Vulkan state:\n{}\nSystem:\n{}",
+                                       why, mc2::fmt::safe(MC2_BUILD_FP_LITERAL), mc2::fmt::safe(stepLine), mc2::fmt::safe(g_vkStateText), mc2::fmt::safe(g_systemText));
     if (bytes > 0) write_file_all(g_crash_txtA, reason, DWORD(bytes));
     write_ring_snapshot();
     const auto path = (std::filesystem::path(g_crash_folderA) / "frame_phases.txt").string();
@@ -1077,6 +1100,7 @@ extern "C" void crashbundle_init(void)
             if (!exeDir.empty() && exeDir.size() < sizeof(g_cfg.exe_dir)) memcpy(g_cfg.exe_dir, exeDir.c_str(), exeDir.size() + 1);
         }
         note_windows_version();
+        note_wine_version();
         const auto journalDir = std::filesystem::path(g_cfg.exe_dir) / "debug_state";
         std::error_code journalEc;
         std::filesystem::create_directories(journalDir, journalEc);

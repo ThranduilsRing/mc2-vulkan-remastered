@@ -336,6 +336,8 @@ void loading_work(const std::function<void()>& work) {
 }
 // The editor never opens a game-load phase (its loads are not the game's staged mission load), so shared code that asks sees idle.
 std::string_view loading_phase() { return {}; }
+const char* current_loading_phase() { return nullptr; }
+std::uint64_t current_loading_phase_since_ms() { return 0; }
 
 
 void set_verbose(bool is_verbose)

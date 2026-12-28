@@ -2,6 +2,9 @@
 #include "doctest.h"
 #include "../../GameOS/gameos/hung_watch.h"
 #include "../../GameOS/gameos/focus_regain_meter.h"
+#include <fstream>
+#include <iterator>
+#include <string>
 
 using mc2::hung::Edge;
 using mc2::hung::Watch;
@@ -94,6 +97,61 @@ TEST_CASE("hang dump: load progress renews the hold but a stuck load still dumps
     CHECK(hold.stamp(80500, 2, 1234) == 80500);   // a new scope gets a fresh cap
     // one scope closes and the next opens between two samples: the new one still gets its own cap
     CHECK(hold.stamp(80500 + mc2::hung::LoadHold::kCapMs + 500, 3, 1234) == 80500 + mc2::hung::LoadHold::kCapMs + 500);
+}
+
+TEST_CASE("hang report: names the load step, main phase and seconds in the newer one") {
+    char line[160];
+    mc2::hung::formatStepLine(line, sizeof line, "render_prewarm_ready", "logistics_add_mechs", 58);
+    CHECK(std::string(line) == "Load step: render_prewarm_ready, main phase: logistics_add_mechs, for 58 s");
+    mc2::hung::formatStepLine(line, sizeof line, nullptr, "draw", 0);
+    CHECK(std::string(line) == "Load step: none, main phase: draw, for 0 s");
+    mc2::hung::formatStepLine(line, sizeof line, "", nullptr, 12);
+    CHECK(std::string(line) == "Load step: none, main phase: none, for 12 s");
+    CHECK(mc2::hung::stepSeconds(100000, 40000, 0) == 60);
+    CHECK(mc2::hung::stepSeconds(100000, 40000, 95000) == 5);
+    CHECK(mc2::hung::stepSeconds(100000, 0, 0) == 0);
+    CHECK(mc2::hung::stepSeconds(500, 0, 900) == 0);
+}
+
+namespace {
+std::string read_repo_source(const char* rel) {
+    std::ifstream in(std::string(MC2_REPO_ROOT) + "/" + rel, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+bool crumb_before(const std::string& src, const char* marker, const char* crumb, std::size_t maxGap) {
+    const auto m = src.find(marker);
+    if (m == std::string::npos) return false;
+    const auto c = src.rfind(crumb, m);
+    return c != std::string::npos && m - c <= maxGap;
+}
+}
+
+TEST_CASE("hang report: the steps after render_prewarm_ready carry a main-phase breadcrumb") {
+    const std::string logistics = read_repo_source("code/logistics_begin.cpp");
+    CHECK(crumb_before(logistics, "ObjectManager->numMechs = 0;", "graphics::main_phase(\"logistics_add_mechs\")", 200));
+    CHECK(crumb_before(logistics, "for (auto & iter : list) {", "graphics::main_phase(\"logistics_add_mechs\")", 200));
+
+    const std::string mission = read_repo_source("code/mission.cpp");
+    const auto start = mission.find("void Mission::start (void)");
+    const auto startCrumb = mission.find("graphics::main_phase(\"mission_start\")", start);
+    const auto ready = mission.find("mission_phase_mark(\"mission_ready\")", start);
+    CHECK(start != std::string::npos);
+    CHECK(startCrumb != std::string::npos && ready != std::string::npos && startCrumb < ready);
+
+    const std::string render = read_repo_source("GameOS/gameos/gos_render.cpp");
+    const auto endEvents = render.find("void end_loading_events()");
+    const auto endCrumb = render.find("main_phase(\"end_loading_events\")", endEvents);
+    const auto endWork = render.find("mc2::load::checkpoint = nullptr;", endEvents);
+    CHECK(endEvents != std::string::npos);
+    CHECK(endCrumb != std::string::npos && endWork != std::string::npos && endCrumb < endWork);
+
+    const std::string main = read_repo_source("GameOS/gameos/gameosmain.cpp");
+    CHECK(crumb_before(main, "ctx->reserveSpareHostBlock()", "graphics::main_phase(\"reserve_spare_host_block\")", 200));
+    CHECK(crumb_before(main, "mc2::warmup::arm(", "graphics::main_phase(\"warmup_arm\")", 200));
+
+    const std::string crash = read_repo_source("Platform/win32/Crash.cpp");
+    CHECK(crash.find("mc2::hung::formatStepLine") != std::string::npos);
+    CHECK(crash.find("note_wine_version") != std::string::npos);
 }
 
 // merge-1223-121700, saveload-mc2_01: one frame held an 8.1 s quick load and a 5.2 s save after it; the game ran on.

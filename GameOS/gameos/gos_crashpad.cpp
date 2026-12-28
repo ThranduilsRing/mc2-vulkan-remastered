@@ -3,6 +3,7 @@
 #include "gos_render.h"
 #include "hung_watch.h"
 #include "diagnostic_trace.h"
+#include "steady_ticks.h"
 #include "mc2fmt.h"
 #include <SDL3/SDL.h>
 #include <atomic>
@@ -93,6 +94,7 @@ extern std::atomic<uint32_t> g_mc2FrameCounter;
 
 namespace graphics {
 static std::atomic<const char*> s_mainPhase{"start"};
+static std::atomic<std::uint64_t> s_mainPhaseSinceMs{0};
 struct PhaseMark {
     std::atomic<uint64_t> sequence{0};
     std::atomic<const char*> phase{nullptr};
@@ -105,6 +107,7 @@ static mc2::hung::PhaseClock s_phaseClock;   // main thread only
 static double phase_now_ms() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 void main_phase(std::string_view literal) {   // literals only: NUL-terminated, static
     s_mainPhase.store(literal.data(), std::memory_order_relaxed);
+    s_mainPhaseSinceMs.store(mc2::time::ticks64(), std::memory_order_relaxed);
     const auto serial = s_phaseSerial.load(std::memory_order_relaxed);
     auto& mark = s_phaseHistory[serial % 64];
     mark.sequence.store(serial * 2 + 1);
@@ -149,4 +152,5 @@ void end_frame_phases(uint64_t frameMs, uint32_t frame, bool asyncPresent, bool 
 }
 
 const char* current_main_phase() { return s_mainPhase.load(std::memory_order_relaxed); }
+std::uint64_t current_main_phase_since_ms() { return s_mainPhaseSinceMs.load(std::memory_order_relaxed); }
 } // namespace graphics
