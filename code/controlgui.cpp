@@ -485,6 +485,8 @@ void ControlGui::setRange( int Range )
 	for ( int i = 0; i < pTeam->getRosterSize(); ++i )
 	{
 		Mover* pMover = pTeam->getMover( i );
+		if ( !pMover )
+			continue;
 		if ( pMover->isSelected() && commanderIsHome(pMover->getCommander()) )
 		{
 			pMover->attackRange = Range;
@@ -502,6 +504,8 @@ int		ControlGui::getCurrentRange()
 	for ( int i = 0; i < pTeam->getRosterSize(); ++i )
 	{
 		Mover* pMover = pTeam->getMover( i );
+		if ( !pMover )
+			continue;
 		if ( pMover->isSelected() && commanderIsHome(pMover->getCommander()) )
 		{
 			if ( range != -1 && range != pMover->attackRange )
