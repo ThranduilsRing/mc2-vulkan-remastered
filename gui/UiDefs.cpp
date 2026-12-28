@@ -338,6 +338,10 @@ bool UiDefs::GameOSPage::load(const char* path)
                     element.textureWidth = found->second.width;
                     element.textureHeight = found->second.height;
                     element.textureNodeAssigned = true;
+                    if (element.textureNode) {   // ensureTexture's tail: an element without its own sub-rect takes the whole texture
+                        if (element.uvW == 0) element.uvW = element.textureWidth;
+                        if (element.uvH == 0) element.uvH = element.textureHeight;
+                    }
                 } else {
                     ensureTexture(element);
                     resolved.emplace(cacheKey, CachedTexture{element.textureNode, element.textureWidth, element.textureHeight});
