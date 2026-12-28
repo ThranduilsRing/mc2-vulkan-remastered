@@ -103,6 +103,7 @@ add_executable(mc2_tests
     test_update_check.cpp   # 1559: version compare, release answer, checksum list, resume, refusals
     ${MC2_WORKTREE_ROOT}/code/update_check.cpp
     test_net_internet_match.cpp
+    test_update_apply.cpp   # 1560: the Windows update helper's journal, refusals and a kill after every step (tools/mc2_updater/apply.h, header-only)
     ${MC2_WORKTREE_ROOT}/code/net/internet_match.cpp
     test_fog_policy.cpp
     test_water_reactive.cpp

@@ -1,0 +1,526 @@
+// mc2_updater (1560): puts a downloaded update zip in place and can always go back. Header-only so tests/unit/test_update_apply.cpp runs the
+// same code with a kill after every journal step. main.cpp adds the Windows parts (waiting for the game, the window, the restart).
+//
+// Contract shared with 1559 (the game) and 1561 (Linux and Mac): the working folder is <game>/.mc2-update/<version>/, the helper runs from a
+// copy in there, it writes <game>/.mc2-update/state.txt (one word: ready, applying, done, rolledback, failed, then a reason line) and update.log.
+//
+// Putting in place: the zip is unpacked whole into <work>/new and checked (names, CRC, mc2.exe's version) before the game folder changes. A
+// journal (<work>/journal.txt) holds the plan and is flushed before each step. Each file: the old one is renamed into <work>/old, the new one
+// renamed in (same drive, no copying). mc2.exe goes last: the old one is kept by a hard link, the new one replaces it in one rename, so there is
+// always an mc2.exe. A start with an unfinished journal goes on when mc2.exe is already new (every other file is new too), else it undoes.
+#pragma once
+#include <zlib.h>
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <thread>
+#include <vector>
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
+
+namespace mc2::updater {
+namespace fs = std::filesystem;
+
+inline fs::path fromUtf8(std::string_view s) { return fs::path(std::u8string(reinterpret_cast<const char8_t*>(s.data()), s.size())); }
+inline std::string toUtf8(const fs::path& p) { const auto u = p.generic_u8string(); return std::string(reinterpret_cast<const char*>(u.data()), u.size()); }
+
+inline fs::path workRoot(const fs::path& game) { return game / ".mc2-update"; }
+inline fs::path workFolder(const fs::path& game, std::string_view version) { return workRoot(game) / fromUtf8(version); }
+
+// ---- state.txt and update.log ----
+
+inline void writeState(const fs::path& game, std::string_view word, std::string_view reason) {
+    std::error_code ec;
+    fs::create_directories(workRoot(game), ec);
+    const auto tmp = workRoot(game) / "state.tmp";
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        out << word << "\n" << reason << "\n";
+    }
+    fs::rename(tmp, workRoot(game) / "state.txt", ec);
+}
+inline void writeLog(const fs::path& game, std::string_view line) {
+    std::ofstream out(workRoot(game) / "update.log", std::ios::binary | std::ios::app);
+    out << line << "\n";
+}
+
+// ---- zip (no Zip64) ----
+
+struct ZipEntry {
+    std::string name;
+    std::uint16_t madeBy = 0, flags = 0, method = 0;
+    std::uint32_t crc = 0, packed = 0, size = 0, external = 0, offset = 0;
+    bool dir() const { return !name.empty() && name.back() == '/'; }
+    bool link() const {
+        const bool unixLink = (madeBy >> 8) == 3 && ((external >> 16) & 0xF000) == 0xA000;
+        return unixLink || (external & 0x400) != 0;   // a symbolic link, or a Windows reparse point
+    }
+};
+
+inline std::uint16_t le16(const unsigned char* p) { return static_cast<std::uint16_t>(p[0] | (p[1] << 8)); }
+inline std::uint32_t le32(const unsigned char* p) { return static_cast<std::uint32_t>(p[0]) | (static_cast<std::uint32_t>(p[1]) << 8) | (static_cast<std::uint32_t>(p[2]) << 16) | (static_cast<std::uint32_t>(p[3]) << 24); }
+
+inline bool readZipDirectory(const fs::path& zip, std::vector<ZipEntry>& out, std::string& error) {
+    std::ifstream in(zip, std::ios::binary | std::ios::ate);
+    if (!in) { error = "the update zip cannot be read"; return false; }
+    const auto size = static_cast<std::uint64_t>(in.tellg());
+    const std::uint64_t tail = std::min<std::uint64_t>(size, 22 + 65535);
+    std::vector<unsigned char> buf(static_cast<std::size_t>(tail));
+    in.seekg(static_cast<std::streamoff>(size - tail));
+    in.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(tail));
+    if (!in || tail < 22) { error = "the update zip is damaged"; return false; }
+    std::size_t at = std::string::npos;
+    for (std::size_t i = buf.size() - 22 + 1; i-- > 0;) if (le32(&buf[i]) == 0x06054b50) { at = i; break; }
+    if (at == std::string::npos) { error = "the update zip is damaged"; return false; }
+    const unsigned char* e = &buf[at];
+    const std::uint16_t count = le16(e + 10);
+    const std::uint32_t cdSize = le32(e + 12), cdOffset = le32(e + 16);
+    if (le16(e + 4) != 0 || le16(e + 6) != 0 || count == 0xFFFF || cdSize == 0xFFFFFFFF || cdOffset == 0xFFFFFFFF) { error = "the update zip is a kind this helper cannot read"; return false; }
+    if (static_cast<std::uint64_t>(cdOffset) + cdSize > size) { error = "the update zip is damaged"; return false; }
+    std::vector<unsigned char> cd(cdSize);
+    in.clear();
+    in.seekg(cdOffset);
+    in.read(reinterpret_cast<char*>(cd.data()), cdSize);
+    if (!in) { error = "the update zip is damaged"; return false; }
+    std::size_t p = 0;
+    for (std::uint16_t k = 0; k < count; ++k) {
+        if (p + 46 > cd.size() || le32(&cd[p]) != 0x02014b50) { error = "the update zip is damaged"; return false; }
+        ZipEntry z;
+        z.madeBy = le16(&cd[p + 4]);
+        z.flags = le16(&cd[p + 8]);
+        z.method = le16(&cd[p + 10]);
+        z.crc = le32(&cd[p + 16]);
+        z.packed = le32(&cd[p + 20]);
+        z.size = le32(&cd[p + 24]);
+        const std::uint16_t nameLen = le16(&cd[p + 28]), extraLen = le16(&cd[p + 30]), commentLen = le16(&cd[p + 32]);
+        z.external = le32(&cd[p + 38]);
+        z.offset = le32(&cd[p + 42]);
+        if (p + 46 + nameLen + extraLen + commentLen > cd.size()) { error = "the update zip is damaged"; return false; }
+        z.name.assign(reinterpret_cast<const char*>(&cd[p + 46]), nameLen);
+        if (z.packed == 0xFFFFFFFF || z.size == 0xFFFFFFFF || z.offset == 0xFFFFFFFF) { error = "the update zip is a kind this helper cannot read"; return false; }
+        out.push_back(std::move(z));
+        p += 46 + nameLen + extraLen + commentLen;
+    }
+    return true;
+}
+
+inline std::string foldCase(std::string_view s) {
+    std::string out(s);
+    for (auto& c : out) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    return out;
+}
+
+// Empty = the names may be unpacked. Refused: absolute names, .., drive letters, links, two names equal without regard to case, a zip
+// without mc2.exe, encrypted or unknown packing.
+inline std::string checkNames(const std::vector<ZipEntry>& entries) {
+    std::vector<std::string> seen;
+    bool hasExe = false;
+    for (const auto& z : entries) {
+        const std::string_view n = z.name;
+        if (n.empty()) return "the update zip has an empty name";
+        if (n[0] == '/' || n[0] == '\\' || n.find('\\') != std::string_view::npos) return "the update zip has an absolute name: " + z.name;
+        if (n.find(':') != std::string_view::npos) return "the update zip has a drive letter or stream name: " + z.name;
+        if (std::any_of(n.begin(), n.end(), [](char c) { return static_cast<unsigned char>(c) < 0x20; })) return "the update zip has a name with control characters";
+        const std::string_view body = z.dir() ? n.substr(0, n.size() - 1) : n;
+        for (std::size_t pos = 0; pos <= body.size();) {
+            const auto end = std::min(body.find('/', pos), body.size());
+            const auto part = body.substr(pos, end - pos);
+            if (part.empty() || part == "." || part == "..") return "the update zip has a name that leaves its folder: " + z.name;
+            if (part.back() == '.' || part.back() == ' ') return "the update zip has a name Windows cannot hold: " + z.name;
+            pos = end + 1;
+        }
+        if (z.link()) return "the update zip has a link: " + z.name;
+        if (z.flags & 1) return "the update zip is encrypted";
+        if (!z.dir() && z.method != 0 && z.method != 8) return "the update zip uses a packing this helper cannot read: " + z.name;
+        const std::string key = foldCase(body);
+        if (std::find(seen.begin(), seen.end(), key) != seen.end()) return "the update zip has two names that differ only in case: " + z.name;
+        seen.push_back(key);
+        if (!z.dir() && key == "mc2.exe") hasExe = true;
+    }
+    if (!hasExe) return "the update zip has no mc2.exe";
+    return {};
+}
+
+// Data of a finished file to the disk: a power cut after the journal says "new in place" must not leave an empty file there.
+inline bool syncFile(const fs::path& path) {
+#ifdef _WIN32
+    std::FILE* f = _wfopen(path.c_str(), L"ab");
+    if (!f) return false;
+    const bool ok = std::fflush(f) == 0 && _commit(_fileno(f)) == 0;
+#else
+    std::FILE* f = std::fopen(path.c_str(), "ab");
+    if (!f) return false;
+    const bool ok = std::fflush(f) == 0 && fsync(fileno(f)) == 0;
+#endif
+    return std::fclose(f) == 0 && ok;
+}
+
+// Streams one entry to `out`, checking size and CRC.
+inline bool extractEntry(const fs::path& zip, const ZipEntry& z, const fs::path& out, std::string& error, const std::function<void(std::uint64_t)>& progress = {}) {
+    std::ifstream in(zip, std::ios::binary);
+    unsigned char local[30];
+    in.seekg(z.offset);
+    in.read(reinterpret_cast<char*>(local), 30);
+    if (!in || le32(local) != 0x04034b50) { error = "the update zip is damaged at " + z.name; return false; }
+    in.seekg(static_cast<std::streamoff>(z.offset) + 30 + le16(local + 26) + le16(local + 28));
+    std::error_code ec;
+    fs::create_directories(out.parent_path(), ec);
+    std::ofstream file(out, std::ios::binary | std::ios::trunc);
+    if (!file) { error = "the working folder cannot be written"; return false; }
+    std::vector<unsigned char> inBuf(1 << 16), outBuf(1 << 16);
+    std::uint32_t crc = crc32(0L, Z_NULL, 0);
+    std::uint64_t left = z.packed, written = 0;
+    z_stream s{};
+    if (z.method == 8 && inflateInit2(&s, -MAX_WBITS) != Z_OK) { error = "out of memory"; return false; }
+    bool ok = true, ended = z.method != 8;
+    const auto emit = [&](const unsigned char* p, std::size_t n) {
+        crc = crc32(crc, p, static_cast<uInt>(n));
+        written += n;
+        file.write(reinterpret_cast<const char*>(p), static_cast<std::streamsize>(n));
+        if (progress) progress(n);
+    };
+    while (ok && left > 0) {
+        const auto take = static_cast<std::size_t>(std::min<std::uint64_t>(left, inBuf.size()));
+        in.read(reinterpret_cast<char*>(inBuf.data()), static_cast<std::streamsize>(take));
+        if (static_cast<std::size_t>(in.gcount()) != take) { ok = false; break; }
+        left -= take;
+        if (z.method == 0) { emit(inBuf.data(), take); continue; }
+        s.next_in = inBuf.data();
+        s.avail_in = static_cast<uInt>(take);
+        while (s.avail_in > 0 && !ended) {
+            s.next_out = outBuf.data();
+            s.avail_out = static_cast<uInt>(outBuf.size());
+            const int rc = inflate(&s, Z_NO_FLUSH);
+            if (rc != Z_OK && rc != Z_STREAM_END) { ok = false; break; }
+            emit(outBuf.data(), outBuf.size() - s.avail_out);
+            if (rc == Z_STREAM_END) ended = true;
+            if (written > z.size) { ok = false; break; }
+        }
+    }
+    if (z.method == 8) inflateEnd(&s);
+    file.close();
+    if (!ok || !ended || !file || written != z.size || crc != z.crc) {
+        fs::remove(out, ec);
+        error = "the update zip is damaged at " + z.name + " (CRC or size)";
+        return false;
+    }
+    if (!syncFile(out)) { error = "the working folder cannot be written"; return false; }
+    return true;
+}
+
+// mc2.exe carries "MechCommander 2 Vulkan <version>" (gameosmain.cpp kReleaseName) followed by its terminating zero.
+inline bool exeHasVersion(const fs::path& exe, std::string_view version) {
+    const std::string needle = std::string("MechCommander 2 Vulkan ") + std::string(version) + std::string(1, '\0');
+    std::ifstream in(exe, std::ios::binary);
+    std::string carry;
+    std::vector<char> chunk(1 << 20);
+    while (in) {
+        in.read(chunk.data(), static_cast<std::streamsize>(chunk.size()));
+        std::string window = carry + std::string(chunk.data(), static_cast<std::size_t>(in.gcount()));
+        if (window.find(needle) != std::string::npos) return true;
+        carry = window.size() > needle.size() ? window.substr(window.size() - needle.size()) : window;
+    }
+    return false;
+}
+
+// ---- the plan and the journal ----
+
+struct Step {
+    std::string source;   // name in the zip (and under <work>/new)
+    std::string target;   // name in the game folder: source, or source + ".new" for a factory setting the player changed
+    bool hadOld = false;  // the game folder had `target` before
+};
+
+inline bool sameBytes(const fs::path& a, const fs::path& b) {
+    std::error_code ec;
+    if (fs::file_size(a, ec) != fs::file_size(b, ec) || ec) return false;
+    std::ifstream x(a, std::ios::binary), y(b, std::ios::binary);
+    std::vector<char> bx(1 << 16), by(1 << 16);
+    while (x && y) {
+        x.read(bx.data(), static_cast<std::streamsize>(bx.size()));
+        y.read(by.data(), static_cast<std::streamsize>(by.size()));
+        if (x.gcount() != y.gcount() || !std::equal(bx.begin(), bx.begin() + x.gcount(), by.begin())) return false;
+    }
+    return !x.bad() && !y.bad();
+}
+
+inline bool factorySetting(std::string_view name) {
+    const auto n = foldCase(name);
+    return n == "system.cfg" || n == "hiprefs.cfg" || n == "minprefs.cfg";
+}
+
+// The player changed a factory setting when theirs differs from ours and from the factory copy the last update recorded
+// (<game>/.mc2-factory/<name>, the rule of scripts/unix/install.sh). Then theirs stays and ours goes beside it as <name>.new.
+inline std::string targetFor(const fs::path& game, const fs::path& work, const std::string& source) {
+    if (!factorySetting(source)) return source;
+    std::error_code ec;
+    const auto theirs = game / fromUtf8(source);
+    if (!fs::exists(theirs, ec) || sameBytes(theirs, work / "new" / fromUtf8(source))) return source;
+    const auto factory = game / ".mc2-factory" / fromUtf8(source);
+    if (fs::exists(factory, ec) && sameBytes(factory, theirs)) return source;
+    return source + ".new";
+}
+
+inline std::vector<Step> makePlan(const fs::path& game, const fs::path& work, const std::vector<ZipEntry>& entries) {
+    std::vector<Step> plan;
+    std::optional<Step> exe;
+    std::error_code ec;
+    for (const auto& z : entries) {
+        if (z.dir()) continue;
+        Step s{z.name, targetFor(game, work, z.name), false};
+        s.hadOld = fs::exists(fs::symlink_status(game / fromUtf8(s.target), ec));
+        if (foldCase(z.name) == "mc2.exe") exe = s; else plan.push_back(s);
+    }
+    if (exe) plan.push_back(*exe);   // last
+    return plan;
+}
+
+inline bool durableAppend(const fs::path& path, std::string_view line) {
+#ifdef _WIN32
+    std::FILE* f = _wfopen(path.c_str(), L"ab");
+#else
+    std::FILE* f = std::fopen(path.c_str(), "ab");
+#endif
+    if (!f) return false;
+    bool ok = std::fwrite(line.data(), 1, line.size(), f) == line.size() && std::fputc('\n', f) != EOF && std::fflush(f) == 0;
+#ifdef _WIN32
+    ok = ok && _commit(_fileno(f)) == 0;
+#else
+    ok = ok && fsync(fileno(f)) == 0;
+#endif
+    return std::fclose(f) == 0 && ok;
+}
+
+struct Journal {
+    std::string version;
+    std::vector<Step> plan;
+    bool begun = false, committed = false, undone = false;
+};
+inline std::optional<Journal> readJournal(const fs::path& work) {
+    std::ifstream in(work / "journal.txt", std::ios::binary);
+    if (!in) return std::nullopt;
+    Journal j;
+    std::string line;
+    if (!std::getline(in, line) || line != "mc2-update-journal 1") return std::nullopt;
+    while (std::getline(in, line)) {
+        if (line.rfind("version ", 0) == 0) j.version = line.substr(8);
+        else if (line.rfind("plan\t", 0) == 0) {
+            const auto a = line.find('\t', 5), b = a == std::string::npos ? a : line.find('\t', a + 1);
+            if (b == std::string::npos) return std::nullopt;
+            j.plan.push_back({line.substr(b + 1), line.substr(a + 1, b - a - 1), line.substr(5, a - 5) == "1"});
+        }
+        else if (line == "begin") j.begun = true;
+        else if (line == "commit") j.committed = true;
+        else if (line == "undone") j.undone = true;
+    }
+    return j;
+}
+
+// ---- moving files ----
+
+struct Options {
+    fs::path game, zip;
+    std::string version;
+    std::chrono::milliseconds retry{10000};       // a file held open by a scanner: try again this long
+    std::function<bool(int step)> beforeStep;     // tests: false = the helper is killed here
+    std::function<void(double part, const std::string& text)> progress;
+};
+
+inline bool moveFile(const fs::path& from, const fs::path& to, std::chrono::milliseconds retry) {
+    const auto due = std::chrono::steady_clock::now() + retry;
+    for (;;) {
+#ifdef _WIN32
+        if (MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
+#else
+        std::error_code ec;
+        fs::rename(from, to, ec);
+        if (!ec) return true;
+#endif
+        if (std::chrono::steady_clock::now() >= due) return false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+}
+
+enum class Result { Done, RolledBack, Failed, Killed };
+struct Outcome {
+    Result result = Result::Failed;
+    std::string reason;
+};
+
+// Undo in reverse order; each file by what is on disk, so a second undo after a kill finds the same end.
+inline bool undo(const Options& o, const Journal& j) {
+    const fs::path work = workFolder(o.game, j.version);
+    std::error_code ec;
+    for (auto it = j.plan.rbegin(); it != j.plan.rend(); ++it) {
+        const auto game = o.game / fromUtf8(it->target), fresh = work / "new" / fromUtf8(it->source), old = work / "old" / fromUtf8(it->target);
+        const bool newIn = !fs::exists(fresh, ec);
+        if (foldCase(it->source) == "mc2.exe") {
+            if (newIn && fs::exists(old, ec)) { if (!moveFile(old, game, o.retry)) return false; }   // one replacing rename back
+            else if (newIn) { if (fs::exists(game, ec) && !moveFile(game, fresh, o.retry)) return false; }   // there was none before
+            else fs::remove(old, ec);                                                                     // only the kept link
+            continue;
+        }
+        if (newIn && fs::exists(game, ec) && !moveFile(game, fresh, o.retry)) return false;
+        if (it->hadOld && fs::exists(old, ec) && !moveFile(old, game, o.retry)) return false;
+    }
+    return durableAppend(work / "journal.txt", "undone");
+}
+
+// After commit: record the factory settings as shipped, remove the emptied new folder. `old` stays until the game reached its menu (1559).
+inline void finish(const Options& o, const Journal& j) {
+    const fs::path work = workFolder(o.game, j.version);
+    std::error_code ec;
+    for (const auto& s : j.plan) {
+        if (!factorySetting(s.source)) continue;
+        fs::create_directories(o.game / ".mc2-factory", ec);
+        fs::copy_file(o.game / fromUtf8(s.target), o.game / ".mc2-factory" / fromUtf8(s.source), fs::copy_options::overwrite_existing, ec);
+    }
+    fs::remove_all(work / "new", ec);
+}
+
+inline Outcome runPlan(const Options& o, const Journal& j) {
+    const fs::path work = workFolder(o.game, j.version), journal = work / "journal.txt";
+    std::error_code ec;
+    int step = 0;
+    const auto next = [&](std::string_view what) {
+        if (o.beforeStep && !o.beforeStep(step)) return false;
+        return durableAppend(journal, "step " + std::to_string(step++) + " " + std::string(what));
+    };
+    const auto rollBack = [&](const std::string& why) {
+        writeLog(o.game, "undo: " + why);
+        if (!undo(o, j)) return Outcome{Result::Failed, "could not undo after: " + why + "; the next start tries again"};
+        return Outcome{Result::RolledBack, why};
+    };
+    if (!durableAppend(journal, "begin")) return {Result::Failed, "the working folder cannot be written"};
+    for (std::size_t i = 0; i < j.plan.size(); ++i) {
+        const Step& s = j.plan[i];
+        const auto game = o.game / fromUtf8(s.target), fresh = work / "new" / fromUtf8(s.source), old = work / "old" / fromUtf8(s.target);
+        if (o.progress) o.progress(0.5 + 0.5 * static_cast<double>(i) / static_cast<double>(j.plan.size()), "Putting the new files in place");
+        fs::create_directories(old.parent_path(), ec);
+        fs::create_directories(game.parent_path(), ec);
+        if (foldCase(s.source) == "mc2.exe") {
+            if (s.hadOld) {
+                if (!next("keep mc2.exe")) return {Result::Killed, {}};
+                fs::remove(old, ec);
+                fs::create_hard_link(game, old, ec);
+                if (ec) { ec.clear(); fs::copy_file(game, old, fs::copy_options::overwrite_existing, ec); }
+                if (ec) return rollBack("the old mc2.exe could not be kept");
+            }
+            if (!next("replace mc2.exe")) return {Result::Killed, {}};
+            if (!moveFile(fresh, game, o.retry)) return rollBack("mc2.exe is held by another program");
+            continue;
+        }
+        if (s.hadOld) {
+            if (!next("old " + s.target)) return {Result::Killed, {}};
+            if (fs::exists(game, ec) && !moveFile(game, old, o.retry)) return rollBack(s.target + " is held by another program");
+        }
+        if (!next("new " + s.target)) return {Result::Killed, {}};
+        if (!moveFile(fresh, game, o.retry)) return rollBack(s.target + " could not be put in place");
+    }
+    if (o.beforeStep && !o.beforeStep(step)) return {Result::Killed, {}};
+    if (!durableAppend(journal, "commit")) return {Result::Failed, "the working folder cannot be written"};
+    finish(o, j);
+    return {Result::Done, "updated to " + j.version};
+}
+
+// A start that finds a journal: finished, or goes on (mc2.exe already new), or undoes.
+inline Outcome recover(const Options& o) {
+    const fs::path work = workFolder(o.game, o.version);
+    const auto j = readJournal(work);
+    if (!j) return {Result::Failed, "the journal is damaged"};
+    if (j->committed) { finish(o, *j); return {Result::Done, "updated to " + j->version}; }
+    if (j->undone || !j->begun) return {Result::RolledBack, "the update was stopped before it changed the game"};
+    std::error_code ec;
+    const bool exeNew = !fs::exists(work / "new" / "mc2.exe", ec) && fs::exists(o.game / "mc2.exe", ec);
+    if (exeNew) {   // mc2.exe goes last: every other file is new already
+        if (!durableAppend(work / "journal.txt", "commit")) return {Result::Failed, "the working folder cannot be written"};
+        finish(o, *j);
+        return {Result::Done, "updated to " + j->version};
+    }
+    if (!undo(o, *j)) return {Result::Failed, "could not undo the stopped update; the next start tries again"};
+    return {Result::RolledBack, "the update was stopped and undone"};
+}
+
+// Unpack and check the whole zip into <work>/new. Nothing in the game folder changes here.
+inline Outcome unpack(const Options& o, std::vector<ZipEntry>& entries) {
+    const fs::path work = workFolder(o.game, o.version);
+    std::error_code ec;
+    std::string error;
+    if (!readZipDirectory(o.zip, entries, error)) return {Result::Failed, error};
+    if (const auto why = checkNames(entries); !why.empty()) return {Result::Failed, why};
+    fs::remove_all(work / "new", ec);
+    std::uint64_t total = 0, done = 0;
+    for (const auto& z : entries) total += z.size;
+    for (const auto& z : entries) {
+        if (z.dir()) continue;
+        if (!extractEntry(o.zip, z, work / "new" / fromUtf8(z.name), error, [&](std::uint64_t n) {
+                done += n;
+                if (o.progress && total) o.progress(0.5 * static_cast<double>(done) / static_cast<double>(total), "Unpacking the update");
+            }))
+            return {Result::Failed, error};
+    }
+    if (!exeHasVersion(work / "new" / "mc2.exe", o.version)) return {Result::Failed, "the mc2.exe in the update zip is not version " + o.version};
+    return {Result::Done, {}};
+}
+
+// The whole update: a journal from an earlier start is finished or undone first; a finished-and-undone one is started again.
+inline Outcome apply(const Options& o) {
+    const fs::path work = workFolder(o.game, o.version);
+    std::error_code ec;
+    if (const auto j = readJournal(work)) {
+        if (j->committed || (j->begun && !j->undone)) return recover(o);
+        fs::remove(work / "journal.txt", ec);
+        fs::remove_all(work / "old", ec);
+    }
+    std::vector<ZipEntry> entries;
+    if (auto u = unpack(o, entries); u.result != Result::Done) return u;
+    Journal j;
+    j.version = o.version;
+    j.plan = makePlan(o.game, work, entries);
+    fs::remove_all(work / "old", ec);
+    fs::create_directories(work / "old", ec);
+    std::string text = "mc2-update-journal 1\nversion " + o.version;
+    for (const auto& s : j.plan) text += std::string("\nplan\t") + (s.hadOld ? "1" : "0") + "\t" + s.target + "\t" + s.source;
+    fs::remove(work / "journal.txt", ec);
+    if (!durableAppend(work / "journal.txt", text)) return {Result::Failed, "the working folder cannot be written"};
+    return runPlan(o, j);
+}
+
+// For the game (1559): state.txt says applying = an update was cut off (a kill, a power cut). The command to start the helper copy of the
+// working folder again; it finishes or undoes and starts the game. Empty = nothing to do. The caller quits after starting it.
+inline std::vector<std::string> resumeCommand(const fs::path& game, int gamePid) {
+    std::ifstream state(workRoot(game) / "state.txt", std::ios::binary);
+    std::string word;
+    if (!std::getline(state, word) || (word != "applying" && word != "applying\r")) return {};
+    std::error_code ec;
+    std::vector<fs::path> folders;
+    for (const auto& e : fs::directory_iterator(workRoot(game), ec))
+        if (e.is_directory(ec) && fs::exists(e.path() / "journal.txt", ec) && fs::exists(e.path() / "mc2_updater.exe", ec)) folders.push_back(e.path());
+    if (folders.empty()) return {};
+    std::sort(folders.begin(), folders.end());
+    const fs::path work = folders.back();
+    const std::string version = toUtf8(work.filename());
+    return {(work / "mc2_updater.exe").string(), "--game", game.string(), "--zip", (work / ("mc2-update-" + version + ".zip")).string(),
+            "--version", version, "--wait-pid", std::to_string(gamePid), "--restart"};
+}
+
+}   // namespace mc2::updater
