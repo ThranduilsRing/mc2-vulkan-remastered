@@ -34,6 +34,7 @@ struct UiDefs::GameOSPage::Impl {
     bool hasRendered = false;
     int  lastRenderDrawCount = 0;
     bool zeroDrawLogged = false;
+    bool keyboardFocusMoved = false;   // this frame's key moved the focus: the widget it landed on does not also act on that key
     int keyboardFocus = -1;   // ACCESS-10: element index holding the keyboard focus, -1 none
     std::unordered_map<std::string, UiDefs::WheelRows> listWheel;
     std::vector<UiElement> elements;
@@ -806,7 +807,9 @@ void UiDefs::GameOSPage::update(LogisticsScreen* target, int xOffset, int yOffse
         Rect{ openCombo->rect.x, openCombo->rect.y + openCombo->rect.h, openCombo->rect.w, openCombo->popupHeight },
         static_cast<float>(mx), static_cast<float>(my));
 
+    const int focusBefore = impl->keyboardFocus;
     const int keyboardActivate = updateKeyboardFocus(impl->keyboardFocus, impl->elements, target, impl->key, openCombo != nullptr, clicked);
+    impl->keyboardFocusMoved = !mc2::menufocus::widgetActs(focusBefore, impl->keyboardFocus);
     for (UiElement& e : impl->elements) {
         if (e.kind != UiElement::Button)
             continue;
@@ -939,7 +942,7 @@ void UiDefs::GameOSPage::update(LogisticsScreen* target, int xOffset, int yOffse
     }
 
     // A keyboard-focused slider: Left/Right move it a twentieth of its range.
-    if (impl->keyboardFocus >= 0 && impl->keyboardFocus < static_cast<int>(impl->elements.size())) {
+    if (!impl->keyboardFocusMoved && impl->keyboardFocus >= 0 && impl->keyboardFocus < static_cast<int>(impl->elements.size())) {
         UiElement& e = impl->elements[impl->keyboardFocus];
         const int dir = (gos_GetKeyStatus(KEY_RIGHT) == KEY_PRESSED ? 1 : 0) - (gos_GetKeyStatus(KEY_LEFT) == KEY_PRESSED ? 1 : 0);
         if (e.kind == UiElement::Slider && dir != 0)
@@ -1009,14 +1012,16 @@ void UiDefs::GameOSPage::update(LogisticsScreen* target, int xOffset, int yOffse
         const int fi = impl->keyboardFocus;
         const UiElement* focusedEl = fi >= 0 && fi < static_cast<int>(impl->elements.size()) ? &impl->elements[fi] : nullptr;
         const bool listFocused = focusedEl && focusedEl->kind == UiElement::List;
+        const bool listActs = listFocused && !impl->keyboardFocusMoved;
         const bool menuFocusActive = (mc2::options::current().keyboardMenus || impl->keyboardFocus >= 0) && !pageOwn && !comboOpen && !textInUse && !listFocused;
         if (!textInUse && !menuFocusActive) {
-            const bool up = gos_GetKeyStatus(KEY_UP) == KEY_RELEASED;
-            const bool down = gos_GetKeyStatus(KEY_DOWN) == KEY_RELEASED;
-            const bool pageUp = gos_GetKeyStatus(KEY_PRIOR) == KEY_RELEASED;
-            const bool pageDown = gos_GetKeyStatus(KEY_NEXT) == KEY_RELEASED;
-            const bool home = gos_GetKeyStatus(KEY_HOME) == KEY_RELEASED;
-            const bool end = gos_GetKeyStatus(KEY_END) == KEY_RELEASED;
+            const gosEnum_KeyStatus edge = listFocused ? KEY_PRESSED : KEY_RELEASED;   // a focused list moves on the press, once, like the focus keys
+            const bool up = !(listFocused && !listActs) && gos_GetKeyStatus(KEY_UP) == edge;
+            const bool down = !(listFocused && !listActs) && gos_GetKeyStatus(KEY_DOWN) == edge;
+            const bool pageUp = !(listFocused && !listActs) && gos_GetKeyStatus(KEY_PRIOR) == edge;
+            const bool pageDown = !(listFocused && !listActs) && gos_GetKeyStatus(KEY_NEXT) == edge;
+            const bool home = !(listFocused && !listActs) && gos_GetKeyStatus(KEY_HOME) == edge;
+            const bool end = !(listFocused && !listActs) && gos_GetKeyStatus(KEY_END) == edge;
             if (up || down || pageUp || pageDown || home || end) {
                 for (UiElement& e : impl->elements) {
                     if (e.kind != UiElement::List || !e.visible || e.items.empty())
@@ -1048,7 +1053,7 @@ void UiDefs::GameOSPage::update(LogisticsScreen* target, int xOffset, int yOffse
                         e.scrollOffset = e.selectedIndex - visibleRows + 1;
                     e.scrollOffset = std::clamp(e.scrollOffset, 0, maxScroll);
                     if (listFocused)   // the screen's own key poll (a hotkey row waits for its new key) must not read the move
-                        while (gos_GetKey()) {}
+                        gos_KeyboardFlush();
                     break;
                 }
             }

@@ -90,6 +90,9 @@ inline bool widgetKeepsKey(bool onList, bool onSlider, Key key) {
     return (onList && (key == Key::Up || key == Key::Down)) || (onSlider && (key == Key::Left || key == Key::Right));
 }
 
+// One key press acts once: the press that moved the focus onto a list or slider does not also move that widget.
+inline bool widgetActs(int focusBefore, int focusAfter) { return focusAfter >= 0 && focusBefore == focusAfter; }
+
 // ENTER/SPACE OWNERSHIP (review 12-19): one key cycle (press, hold, release) may act once. The focused button acts on RELEASE, the same
 // edge the native dialogs use (code/logisticsdialog.cpp), and the screen holding a keyboard focus owns Enter: its native YES handler stands
 // down for the whole cycle, so a press/release can never send both the focused button's message and YES.

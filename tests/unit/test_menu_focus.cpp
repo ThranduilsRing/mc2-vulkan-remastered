@@ -149,6 +149,9 @@ TEST_CASE("menu focus/a focused list keeps Up/Down, a focused slider Left/Right;
     CHECK_FALSE(mf::widgetKeepsKey(false, true, K::Down));
     CHECK_FALSE(mf::widgetKeepsKey(true, false, K::Next));
     CHECK_FALSE(mf::widgetKeepsKey(false, false, K::Up));   // a button has the arrows: they move the focus
+    CHECK_FALSE(mf::widgetActs(2, 5));   // the press that moved the focus onto a slider/list leaves its value alone
+    CHECK(mf::widgetActs(5, 5));
+    CHECK_FALSE(mf::widgetActs(-1, -1));
 }
 
 TEST_CASE("menu focus/keyboard activation hand-off reaches only the owning screen, once") {
