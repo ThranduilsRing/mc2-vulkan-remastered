@@ -157,7 +157,9 @@ void ControlGui::renderSimSpeedButton()
 	{
 		const float speed = simSpeedGetMultiplier();
 		const bool down = ImGui::GetIO().KeyShift || ImGui::IsItemClicked(ImGuiMouseButton_Right);
-		const float next = mc2::sim::speedCycle(speed, down, disabled, mc2::options::runtimePreferences().slowSpeeds);
+		const bool slow = mc2::options::runtimePreferences().slowSpeeds;
+		// Faster wraps from 4x to the floor; slower stops at the floor like the minus key, never jumps to 4x.
+		const float next = down ? mc2::sim::speedKeyStep(speed, true, disabled, slow) : mc2::sim::speedCycle(speed, false, disabled, slow);
 		simSpeedSetMultiplier(next);
 	}
 	auto* draw = ImGui::GetWindowDrawList();
