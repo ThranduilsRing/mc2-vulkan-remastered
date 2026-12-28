@@ -13,6 +13,7 @@ Do this first:
    replace the files that exist.
 3) Start mc2.exe from that folder.
 
-If you already extracted this update somewhere else, move the whole
-folder content on top of the base game, or extract the base zips on top
-of it. INSTALL.txt next to this file has the full steps.
+If you already extracted this update somewhere else, extract the base
+zips into a new, empty folder, then extract this update into it again,
+LAST: a base zip extracted over the update puts the old mc2.exe back.
+INSTALL.txt next to this file has the full steps.

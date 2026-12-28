@@ -80,6 +80,10 @@ Answer resumeAnswer(int status, std::uint64_t from, std::uint64_t want);
 
 std::uint64_t neededSpace(std::uint64_t downloadBytes);   // 3 times the download plus 1 GB
 
+// A file that SHA256SUMS.txt does not list or whose sum differs: what to remove. The list always (one of the right size is never fetched
+// again otherwise), the file only when the list was fetched in this attempt (an old list may be the damaged one).
+std::vector<std::string> removeOnBadSum(const std::string& file, bool listFetchedNow);
+
 std::string hexDigest(const std::uint8_t* digest, std::size_t n);
 // The SHA-256 of a file (save::Sha256 stream), lower-case hex; empty when it cannot be read or `cancel` was set.
 std::string fileSha256(const std::filesystem::path& path, const std::atomic<bool>* cancel = nullptr);
@@ -90,6 +94,12 @@ struct State {
     std::string reason;
 };
 std::optional<State> parseState(std::string_view text);
+// A "done" belongs to this copy only when the working folder of the running version is here and a reason "updated to X.Y.Z" (Windows)
+// names that version: a done synced from another copy, or of another version, is not announced and cleans nothing.
+bool doneIsOurs(const State& s, const Version& running, bool ownFolderExists);
+// What our done removes from <game>/.mc2-update: its files and the folders of the running version and older ones; anything else (the
+// download of a newer version) stays.
+bool removedWhenDone(const std::string& name, bool folder, const Version& running);
 
 // The options.cfg switch: b UpdateCheck = FALSE (or 0) turns the check off; missing = on.
 bool updateCheckOn(std::string_view optionsText);
@@ -118,6 +128,9 @@ std::vector<std::string> helperCommand(const HelperArgs& a);
 // Where the helper ships: Windows <game>/mc2_updater.exe, Linux and Mac apply_update.sh beside the program.
 std::filesystem::path helperSource(Platform platform, const std::filesystem::path& game, const std::filesystem::path& programDir);
 std::string helperName(Platform platform);
+// The helper can put the update in place: it ships, and on the Mac the game runs from its app (a start from ./run-mc2 has no app to
+// swap): otherwise UPDATE opens the release page.
+bool helperCanRun(Platform platform, bool helperShipped, const std::filesystem::path& app);
 
 // The network side. One check per start, one download at a time; every call returns at once, the thread is stopped (not waited for) at quit.
 class Updater {

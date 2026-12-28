@@ -289,17 +289,19 @@ inline bool matchesPlan(const fs::path& file, const Step& s) {
     return !in.bad() && crc == s.crc;
 }
 
+// Same only when both were opened and read to the end: a file a scanner holds is not the same (an edit taken for ours would be replaced).
 inline bool sameBytes(const fs::path& a, const fs::path& b) {
     std::error_code ec;
     if (fs::file_size(a, ec) != fs::file_size(b, ec) || ec) return false;
     std::ifstream x(a, std::ios::binary), y(b, std::ios::binary);
+    if (!x.is_open() || !y.is_open()) return false;
     std::vector<char> bx(1 << 16), by(1 << 16);
     while (x && y) {
         x.read(bx.data(), static_cast<std::streamsize>(bx.size()));
         y.read(by.data(), static_cast<std::streamsize>(by.size()));
         if (x.gcount() != y.gcount() || !std::equal(bx.begin(), bx.begin() + x.gcount(), by.begin())) return false;
     }
-    return !x.bad() && !y.bad();
+    return x.eof() && y.eof() && !x.bad() && !y.bad();
 }
 
 inline bool factorySetting(std::string_view name) {
@@ -695,6 +697,18 @@ inline std::wstring lockName(const wchar_t* kind, const fs::path& game) {
     wchar_t hex[17];
     swprintf(hex, 17, L"%016llx", static_cast<unsigned long long>(h));
     return std::wstring(L"Local\\mc2-") + kind + L"-" + hex;
+}
+
+// The restart after the update. False = Windows did not start mc2.exe (a scanner, a policy): the helper says so, never "starts again".
+inline bool startGame(const fs::path& game) {
+    std::wstring cmd = L"\"" + (game / "mc2.exe").wstring() + L"\"";
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessW((game / "mc2.exe").c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, game.c_str(), &si, &pi)) return false;
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return true;
 }
 #endif
 

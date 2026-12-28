@@ -221,6 +221,37 @@ TEST_CASE("updater: an unchanged factory setting is replaced") {
     fs::remove_all(game);
 }
 
+TEST_CASE("updater: a factory setting that cannot be read counts as changed and stays") {
+    const auto game = scratch("unreadable");
+    install(game);
+    const auto work = workFolder(game, "0.2.2");
+    write(work / "new/system.cfg", "system factory 0.2.2");
+    write(game / "system.cfg", "system factory 0.2.3");   // one digit changed by the player: the same size as ours
+#ifdef _WIN32
+    HANDLE held = CreateFileW((game / "system.cfg").c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);   // a scanner
+    REQUIRE(held != INVALID_HANDLE_VALUE);
+    CHECK(targetFor(game, work, "system.cfg") == "system.cfg.new");
+    CloseHandle(held);
+#else
+    fs::permissions(game / "system.cfg", fs::perms::none);
+    if (!std::ifstream(game / "system.cfg")) CHECK(targetFor(game, work, "system.cfg") == "system.cfg.new");   // root reads it anyway
+    fs::permissions(game / "system.cfg", fs::perms::owner_all);
+#endif
+    CHECK(targetFor(game, work, "system.cfg") == "system.cfg.new");   // readable: the digit differs
+    write(game / "system.cfg", "system factory 0.2.2");
+    CHECK(targetFor(game, work, "system.cfg") == "system.cfg");
+    fs::remove_all(game);
+}
+
+#ifdef _WIN32
+TEST_CASE("updater: a restart Windows refuses is reported, not taken as started") {
+    const auto game = scratch("restart");
+    fs::create_directories(game);
+    CHECK_FALSE(startGame(game));   // no mc2.exe there
+    fs::remove_all(game);
+}
+#endif
+
 TEST_CASE("updater: a stop at any step, a scanner taking files from new/, then the restart path leaves the complete old or new folder") {
     const auto reference = scratch("reference");
     auto ro = install(reference);

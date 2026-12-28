@@ -97,8 +97,17 @@ void readLastState() {
                                fs::is_directory(root / MC2_RELEASE_VERSION, e2));
     }
     if (!state || state->word == "ready" || state->word == "applying") return;   // the helper's own business (it finishes or undoes at its next start)
+    if (state->word == "done") {   // the new version reached its main menu: `old` and its downloads go, a newer download stays
+        const auto running = parseVersion(MC2_RELEASE_VERSION);
+        if (!running || !doneIsOurs(*state, *running, fs::is_directory(root / MC2_RELEASE_VERSION, ec))) return;   // another copy's done
+        std::vector<fs::path> gone;
+        for (const auto& e : fs::directory_iterator(root, ec)) {
+            std::error_code e2;
+            if (removedWhenDone(e.path().filename().string(), e.is_directory(e2), *running)) gone.push_back(e.path());
+        }
+        for (const auto& p : gone) fs::remove_all(p, ec);
+    }
     lastState = *state;
-    if (state->word == "done") fs::remove_all(root, ec);   // the new version reached its main menu: `old` and the downloads go
 }
 void dismissLastState() {
     std::error_code ec;
@@ -129,6 +138,7 @@ bool startHelper(const Release& release) {
     args.version = release.version;
     args.pid = mc2::platform::ProcessId();
     if (platform == Platform::Mac) args.app = appBundle(program);
+    if (!helperCanRun(platform, true, args.app)) return false;
     fs::copy_file(source, args.helper, fs::copy_options::overwrite_existing, ec);
     if (ec) return false;
     auto child = mc2::platform::SpawnBackground(helperCommand(args), (workRoot(game) / "helper-start.log").string().c_str(), false, false);
@@ -179,8 +189,10 @@ bool draw(bool menuFree) {
     case Updater::Phase::Available:
         ImGui::Text("Version %s is available", version.c_str());
         if (ImGui::Button("UPDATE")) {
-            std::error_code ec;   // no helper on this system: the release page at once, not after a download nothing can apply
-            if (fs::is_regular_file(helperSource(thisPlatform(), gameFolder(), mc2::platform::CurrentExecutable().parent_path()), ec)) updater->download(gameFolder());
+            std::error_code ec;   // no helper on this system (or a Mac start outside the app): the release page at once, not after a download nothing can apply
+            const fs::path program = mc2::platform::CurrentExecutable();
+            if (helperCanRun(thisPlatform(), fs::is_regular_file(helperSource(thisPlatform(), gameFolder(), program.parent_path()), ec), appBundle(program)))
+                updater->download(gameFolder());
             else { mc2::platform::OpenUrl(r.page.c_str()); hidden = true; }
         }
         ImGui::SameLine();
