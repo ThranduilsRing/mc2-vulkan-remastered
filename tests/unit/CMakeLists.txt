@@ -1333,7 +1333,7 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/hud_frame_bake.inc" CONTENT "$
 target_sources(mc2_tests PRIVATE test_hud_frame.cpp)
 set_source_files_properties(test_hud_frame.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 mc2_height_slice(objectives_canvas GameOS/gameos/gameos_graphics_params.cpp
-    "static bool computeUiCanvas16x9(" "bool __stdcall gos_ComputeUiCanvasBox(")
+    "static bool computeUiCanvas(" "bool __stdcall gos_ComputeUiCanvasBox(")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/objectives_canvas.inc" CONTENT "${objectives_canvas}")
 file(READ "${MC2_WORKTREE_ROOT}/GameOS/gameos/gameos_graphics_debug.cpp" debug_keys_source)
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/debug_keys.inc" CONTENT "${debug_keys_source}")

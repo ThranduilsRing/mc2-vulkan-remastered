@@ -67,16 +67,25 @@ void __stdcall gos_SetHudRosterStrip(int group, float fMechL, float fDiv, float 
 float  g_hudPostOffsetFx = 0.0f, g_hudPostOffsetFy = 0.0f;
 void __stdcall gos_SetHudPostOffset(float fx, float fy) { g_hudPostOffsetFx = fx; g_hudPostOffsetFy = fy; }
 
-// Pure rect math: centered 16:9 canvas inside w x h. Returns true when the
-// canvas differs from the full surface.
-static bool computeUiCanvas16x9(int w, int h, int* ox, int* oy, int* obw, int* obh)
+// Pure rect math: UI canvas inside w x h. Between 16:10 and 16:9 the whole
+// window is used; taller windows get a centred 16:10 canvas and wider windows
+// a centred 16:9 canvas. Returns true when the canvas differs from the full
+// surface.
+static bool computeUiCanvas(int w, int h, int* ox, int* oy, int* obw, int* obh)
 {
     int cw = w, ch = h;
     if (w > 0 && h > 0)
     {
-        cw = (h * 16) / 9;
-        ch = h;
-        if (cw > w) { cw = w; ch = (w * 9) / 16; }
+        if (w * 10 < h * 16)
+        {
+            cw = w;
+            ch = (w * 10) / 16;
+        }
+        else if (w * 9 > h * 16)
+        {
+            ch = h;
+            cw = (h * 16) / 9;
+        }
     }
     if (ox)  *ox  = (w - cw) / 2;
     if (oy)  *oy  = (h - ch) / 2;
@@ -95,7 +104,7 @@ bool __stdcall gos_ComputeUiCanvasBox(int w, int h, int* ox, int* oy, int* obw, 
         if (obh) *obh = h;
         return false;
     }
-    return computeUiCanvas16x9(w, h, ox, oy, obw, obh);
+    return computeUiCanvas(w, h, ox, oy, obw, obh);
 }
 
 // The mission HUD canvas on the part of the window the player can see: the one source for the box, the scale fit and the option panel.

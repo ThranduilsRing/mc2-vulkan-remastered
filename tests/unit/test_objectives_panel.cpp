@@ -30,7 +30,7 @@ TEST_CASE("cursor map: window and drawable canvas round trip") {
         for (float dpi : {1.0f, 1.25f, 2.0f}) {
             const int dw = static_cast<int>(w * dpi), dh = static_cast<int>(h * dpi);
             int bx, by, bw, bh;
-            computeUiCanvas16x9(dw, dh, &bx, &by, &bw, &bh);
+            computeUiCanvas(dw, dh, &bx, &by, &bw, &bh);
             const auto draw = mc2::makeCursorMap(800, 600, bx, by, bw, bh, dw, dh, w, h);
             const auto input = mc2::makeCursorMap(1, 1, bx, by, bw, bh, dw, dh, w, h);
             for (float x : {0.0f, 19.0f, w * 0.5f, w - 1.0f})
@@ -60,15 +60,23 @@ TEST_CASE("objectives panel: a slide rests at the scaled last keyframe") {
 TEST_CASE("objectives panel: all aspect classes use the usable canvas height") {
     struct Case { int width, height; float expected; };
     for (const auto& test : {Case{1024,768,1.f}, Case{1920,1080,1.f},
-             Case{2560,1440,0.8660254f}, Case{2560,1600,0.8660254f},
+             Case{2560,1440,0.8660254f}, Case{2560,1600,0.8215838f},
              Case{3440,1440,0.8660254f}, Case{5120,1440,0.8660254f},
-             Case{3840,2160,0.7071068f}, Case{3840,2400,0.7071068f},
-             Case{2880,2160,0.8164966f}}) {
+             Case{3840,2160,0.7071068f}, Case{3840,2400,0.6708204f},
+             Case{2880,2160,0.7745967f}}) {
         int x, y, width, height;
-        computeUiCanvas16x9(test.width, test.height, &x, &y, &width, &height);
+        computeUiCanvas(test.width, test.height, &x, &y, &width, &height);
         CHECK(mc2::objectives_panel::scaleForCanvasHeight(height)
             == doctest::Approx(test.expected));
     }
+}
+
+TEST_CASE("ui canvas: whole window between 16:10 and 16:9, 16:10 letterbox below") {
+    int x, y, w, h;
+    CHECK_FALSE(computeUiCanvas(1280, 800, &x, &y, &w, &h));
+    CHECK_FALSE(computeUiCanvas(1920, 1080, &x, &y, &w, &h));
+    CHECK(computeUiCanvas(1024, 768, &x, &y, &w, &h));
+    CHECK(w == 1024 && h == 640 && y == 64);
 }
 
 TEST_CASE("objectives panel: complete batch scales text and tiles once without leaking") {
