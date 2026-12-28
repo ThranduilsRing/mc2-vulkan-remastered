@@ -38,8 +38,8 @@ inline constexpr int kAppleTerrainLadder = 61;
 
 // Data behind the thresholds: Intel HD 630 ran mc2_01 at 42 fps and Apple M1 at 30-43 fps on High; a GTX 1050 Ti (4 GB) ran 120-146 fps on High.
 // Integrated and unified-memory GPUs with enough memory therefore stay on High (Ultra adds texture tier 3, soft + lit particles and sharpening).
-// Under 2.9 GiB High does not fit (a mission takes about 2 GiB) and the game would end at mission load: those start on Low. The game may use a
-// quarter of shared memory (RenderCore::gpuHeapAvailable), so that quarter is the size of an integrated GPU.
+// Under 2.9 GiB High does not fit (a mission takes about 2 GiB) and the game would end at mission load: those start on Low. The automatic choice
+// keeps dividing shared memory by four (the Steam Deck must stay on Low); the renderer's residency budget now allows half of a unified heap.
 inline Pick pickPreset(const DeviceInfo& d) {
     if (!d.known) return {Tier::Unknown, gp::Preset::High, false, "device unknown"};
     if (d.type == 4) return {Tier::Software, gp::Preset::Low, false, "software device"};

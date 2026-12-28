@@ -345,11 +345,15 @@ void init(VkDevice device, VkPhysicalDevice physical, uint32_t extKey) {
     const auto& mp=memory.memoryProperties; uint64_t available=0;
     // Unified memory: integrated/virtual device, or a single heap that is both the device and the host heap.
     const bool uma=p.deviceType==VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU || p.deviceType==VK_PHYSICAL_DEVICE_TYPE_CPU || mp.memoryHeapCount==1;
-    uint64_t total=0;   // the card's size, independent of what other programs hold at launch
+    const bool apple=p.vendorID==0x106B || std::strncmp(p.deviceName,"Apple",5)==0;   // 0x106B is Apple's PCI vendor id
+    uint64_t total=0, heapTotal=0;   // the card's size, independent of what other programs hold at launch
     for(uint32_t i=0;i<mp.memoryHeapCount;++i) if(mp.memoryHeaps[i].flags&VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) {
-        available+=RenderCore::gpuHeapAvailable(mp.memoryHeaps[i].size,memoryBudget?mb.heapBudget[i]:0,memoryBudget?mb.heapUsage[i]:0,memoryBudget,uma);
-        total+=RenderCore::gpuHeapAvailable(mp.memoryHeaps[i].size,mp.memoryHeaps[i].size,0,true,uma);
+        heapTotal+=mp.memoryHeaps[i].size;
+        available+=RenderCore::gpuHeapAvailable(mp.memoryHeaps[i].size,memoryBudget?mb.heapBudget[i]:0,memoryBudget?mb.heapUsage[i]:0,memoryBudget,uma,apple);
+        total+=RenderCore::gpuHeapAvailable(mp.memoryHeaps[i].size,mp.memoryHeaps[i].size,0,true,uma,apple);
     }
+    // Half of a 4 GiB shared heap is 2 GiB, which would step texture tier Auto from Medium to High; keep its old quarter (1 GiB).
+    if(uma && !apple && heapTotal <= 4096 * RenderCore::gpuMiB) total = heapTotal / 4;
     s.physicalBudget=RenderCore::gpuBudget(available,UINT64_MAX);
     // Texture tier Auto (Gates/render_options.h) follows the card, not the free memory at launch: a program holding VRAM must not drop a player a tier.
     mc2::options::g_deviceVramBytes=total;

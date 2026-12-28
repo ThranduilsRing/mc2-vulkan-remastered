@@ -54,9 +54,12 @@ TEST_CASE("GPU residency: physical headroom, preset ceiling and overlap admissio
         CHECK(gpuHeapAvailable(heap, 0, 0, false, false)==heap/2);                    // no extension: heap/2
         CHECK(gpuBudget(gpuHeapAvailable(heap, 0, 0, false, false), UINT64_MAX) < heap/2);
         CHECK(gpuHeapAvailable(heap, heap-heap/8, heap/8, true, false)==heap-heap/4); // extension: budget minus usage
-        CHECK(gpuHeapAvailable(heap, heap, 0, false, true)==heap/4);                  // UMA caps further
-        CHECK(gpuHeapAvailable(heap, heap, 0, true, true)==heap/4);
+        CHECK(gpuHeapAvailable(heap, heap, 0, false, true)==heap/4);                  // UMA without extension: quarter
+        CHECK(gpuHeapAvailable(heap, heap, 0, true, true)==heap/2);                   // UMA with extension: half
+        CHECK(gpuHeapAvailable(heap, heap, 0, true, true, true)==heap/4);             // Apple keeps the quarter
     }
+    CHECK(gpuHeapAvailable(6*1024*gpuMiB, (6*1024*gpuMiB)*95/100, 0, true, true, false)==3*1024*gpuMiB);   // 6 GiB shared heap, 5.7 GiB budget
+    CHECK(gpuHeapAvailable(4*1024*gpuMiB, 1024*gpuMiB, 0, true, true, false)==1024*gpuMiB);   // budget caps below half
     CHECK(gpuHeapAvailable(4096*gpuMiB, 1024*gpuMiB, 2048*gpuMiB, true, false)==0);   // over-committed
     CHECK(gpuBudget(gpuHeapAvailable(4096*gpuMiB, 0, 0, false, false), 8192*gpuMiB) + 0 >= 1536*gpuMiB); // 4 GiB card still gets >=1.5 GiB
     CHECK(gpuBudget(24*1024*gpuMiB,512*gpuMiB)==512*gpuMiB);
