@@ -949,7 +949,7 @@ void save() {
     };
     for (const Entry* e : order) { Entry copy = *e; uint64_t prio = priority(e); copy.ser(a); a.pod(prio); }
     const auto tmp = std::filesystem::path(p.path).concat(".tmp");
-    { std::ofstream f(tmp, std::ios::binary | std::ios::trunc); if (!f) { mc2::fmt::print_err("[VK_PIPE_WARM] manifest not saved: cannot write {}\n", mc2::fmt::safe(tmp.string().c_str())); std::fflush(stderr); return; } f.write(reinterpret_cast<const char*>(out.data()), static_cast<std::streamsize>(out.size())); if (!f) { std::error_code rm; std::filesystem::remove(tmp, rm); mc2::fmt::print_err("[VK_PIPE_WARM] manifest not saved: write failed for {} ({:d} bytes)\n", mc2::fmt::safe(tmp.string().c_str()), mc2::fmt::as_size(out.size())); std::fflush(stderr); return; } }
+    { std::ofstream f(tmp, std::ios::binary | std::ios::trunc); if (!f) { mc2::fmt::print_err("[VK_PIPE_WARM] manifest not saved: cannot write {}\n", mc2::fmt::safe(tmp.string().c_str())); std::fflush(stderr); return; } f.write(reinterpret_cast<const char*>(out.data()), static_cast<std::streamsize>(out.size())); f.close(); if (!f) { std::error_code rm; std::filesystem::remove(tmp, rm); mc2::fmt::print_err("[VK_PIPE_WARM] manifest not saved: write failed for {} ({:d} bytes)\n", mc2::fmt::safe(tmp.string().c_str()), mc2::fmt::as_size(out.size())); std::fflush(stderr); return; } }
     std::error_code ec; std::filesystem::rename(tmp, p.path, ec);
     if (ec) {
         const auto old = std::filesystem::path(p.path).concat(".old");

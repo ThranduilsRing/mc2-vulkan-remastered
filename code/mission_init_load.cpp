@@ -108,11 +108,12 @@ void Mission::loadWarriors(MissionInitFrame& f) {
 		
 			long result = pilotFile.open(pilotFullFileName);
 			// MC2_VERIFY reclassified from gosASSERT (slice MC2-VERIFY-LIVE-1)
+			const bool profileOpened = pilotFile.isOpen();
 			if (!MC2_VERIFY(result == NO_ERR, "Mission::init: warrior profile open failed: %s",
 					static_cast<const char*>(pilotFullFileName)))
 				mc2::content::error(mc2::content::Kind::MissionData, static_cast<const char*>(pilotFullFileName),
-					"warrior profile open failed; pilot uses defaults");
-			else {
+					profileOpened ? "warrior profile has a bad block header" : "warrior profile open failed; pilot uses defaults");
+			if (profileOpened) {
 				result = pilot->init(&pilotFile);
 				// MC2_VERIFY reclassified from gosASSERT (slice MC2-VERIFY-LIVE-1)
 				if (!MC2_VERIFY(result == NO_ERR, "Mission::init: warrior init failed: %s",
