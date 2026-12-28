@@ -24,10 +24,10 @@ inline void downmixToMono(float* pcm, int samples, int channels) {
 }
 
 // The interface sounds (mclib/sounds.h "GUI SFX", *_GUI, window, group select, logistics LOG_*), not the battle: weapons, impacts,
-// footsteps, ambience, alarms and the unit power-up/down cues stay on the effects volume.
+// footsteps, ambience, alarms (the perimeter buzzer, BUZZER1) and the unit power-up/down cues stay on the effects volume.
 inline bool isUiSound(unsigned long id) {
     switch (id) {
-    case BUTTON5: case BUTTON7: case BUTTON6: case BUZZER1:
+    case BUTTON5: case BUTTON7: case BUTTON6:
     case INVALID_GUI: case ZOOM_GUI: case FORCE_GUI: case SENSOR_GUI: case MAPPLACE_GUI: case MAPBUTTONS_GUI: case CLICKOFF_GUI:
     case CLICKON_GUI: case FOLDER_GUI: case OUTSIDESELECT_GUI: case PAGEGUI: case SELECT_GUI: case STARTMISSION_GUI: case TAB_GUI:
     case WINDOW_OPEN: case WINDOW_CLOSE: case START_GROUPSELECT: case END_GROUPSELECT:
