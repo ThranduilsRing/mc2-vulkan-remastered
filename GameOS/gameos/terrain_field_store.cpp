@@ -305,6 +305,9 @@ bool TerrainFieldStore::setMaterialNormals(std::span<const RenderCore::KtxImage>
     array->width = array->height = first.width;
     array->vkFormat = first.vkFormat; array->isCompressed = !rgba8; array->blockSizeBytes = rgba8 ? 0 : 16;
     array->mipCount = fullChain;
+    size_t arrayBytes = 0;   // one allocation: growing the array level by level re-copied it on every doubling
+    for (int level = 0; level < fullChain; ++level) arrayBytes += levelBytes(first.width, level) * layers.size();
+    array->pixels.reserve(arrayBytes);
     for (int level = 0; level < fullChain; ++level) {
         array->mipByteOffsets.push_back(array->pixels.size());
         const size_t bytes = levelBytes(first.width, level);
@@ -350,6 +353,9 @@ bool TerrainFieldStore::setBakedDetail(std::span<const RenderCore::KtxImage> lay
     array->width = array->height = first.width;
     array->vkFormat = first.vkFormat; array->isCompressed = true; array->blockSizeBytes = 16;
     array->mipCount = fullChain;
+    size_t arrayBytes = 0;
+    for (int level = 0; level < fullChain; ++level) arrayBytes += levelBytes(first.width, level) * layers.size();
+    array->pixels.reserve(arrayBytes);
     for (int level = 0; level < fullChain; ++level) {
         array->mipByteOffsets.push_back(array->pixels.size());
         const size_t bytes = levelBytes(first.width, level);
