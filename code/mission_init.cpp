@@ -670,6 +670,8 @@ void Mission::initTeamsAndCommanders(MissionLoadType loadType, glm::vec3* dropZo
 			"Mission::init: maxCommanderID %ld >= MAX_COMMANDERS %d -- bounding (Commander::commanders[] write overflow)",
 			maxCommanderID, MAX_COMMANDERS))
 		maxCommanderID = MAX_COMMANDERS - 1;
+	maxTeamID = std::max<long>(maxTeamID, 0);
+	maxCommanderID = std::max<long>(maxCommanderID, 0);
 	for (int i = 0; i <= maxTeamID; i++) {
 		Team::teams[i] = new Team;
 		Team::teams[i]->init(i);
