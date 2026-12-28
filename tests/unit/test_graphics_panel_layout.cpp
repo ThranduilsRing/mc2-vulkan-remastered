@@ -191,5 +191,6 @@ TEST_CASE("graphics layout/audio, gameplay and hotkeys pages: 27 px click areas,
 
 TEST_CASE("graphics layout/grown colour swatch ends before the next at kx 1.28") {
     const int w = gl::swatchWidth(16, gl::unitsFor(gl::kClickPx, 1.28f));
-    CHECK(w > 16 && 140 + w <= 159);
+    CHECK(w > 16);
+    CHECK(140 + w <= 159);
 }
