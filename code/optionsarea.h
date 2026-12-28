@@ -53,6 +53,7 @@ private:
 	std::unique_ptr<CPrefs>	openedPrefs;	// the settings when the screen opened: CANCEL puts them back
 	int						curTab;
 	bool			bShowWarning;
+	bool			escapeInTab = false;	// the last Escape press belonged to the Graphics tab's DEFAULT question or open list
 
 
 };
@@ -112,6 +113,8 @@ public:
 	void cancel();
 	void reset( const CPrefs& newPrefs);
 	const char* helpText() const { return hoveredHelp ? hoveredHelp : "Changes show at once. ACCEPT keeps them, CANCEL brings the old ones back."; }
+	bool ownsEscape() { return resetPrompt || listOpen || resolutionList.IsExpanded(); }   // Escape closes the DEFAULT question or the open list
+	bool sizePicked = false;   // end(): the player picked a list size; ACCEPT applies it even when it is the saved one (a window resized by hand)
 
 	int		handleMessage( unsigned long message, unsigned long fromWho ) override;
 
@@ -126,6 +129,7 @@ private:
 	bool fullScreenSel = false;
 	bool legacyHidden = false;
 	const char* hoveredHelp = nullptr;
+	bool listOpen = false;   // drawPanel: a list popup was open at the end of the last frame
 	bool controlsPage = false;   // CONTROLS graphics page (camera, pilot, game rows)
 	std::string openGpuUuid, openMonitor;   // Video card and Monitor at screen open: the Restart tags compare to them
 	bool padWaitReleased = false;   // every pad button was up since the rebind click

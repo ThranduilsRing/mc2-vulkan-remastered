@@ -346,7 +346,8 @@ int	OptionsXScreen::handleMessage( unsigned long message, unsigned long who)
 				prefs.save();
 				prefs.applyPrefs(0);
 				LoadScreenWrapper::changeRes();
-				if (mc2::earlycfg::optionsApplyNeeded(sizeBefore, prefs.sizeFields()))
+				// A pick applies also when it equals the saved size: a window resized by hand goes back to it.
+				if (static_cast<OptionsGraphics*>(tabAreas[0].get())->sizePicked || mc2::earlycfg::optionsApplyNeeded(sizeBefore, prefs.sizeFields()))
 					gos_ApplyOptionsResolution(prefs.resolutionX, prefs.resolutionY);
 
 				int newDepth = prefs.bitDepth;
@@ -412,7 +413,10 @@ void OptionsXScreen::update()
 		return;
 	}
 
-	if ( curTab != 3 && gos_GetKeyStatus( KEY_ESCAPE ) == KEY_RELEASED )
+	// An Escape pressed while the DEFAULT question or a list is open closes that one only; the release must not cancel the screen.
+	if ( gos_GetKeyStatus( KEY_ESCAPE ) == KEY_PRESSED )
+		escapeInTab = curTab == 0 && static_cast<OptionsGraphics*>(tabAreas[0].get())->ownsEscape();
+	if ( curTab != 3 && gos_GetKeyStatus( KEY_ESCAPE ) == KEY_RELEASED && !escapeInTab )
 	{
 		handleMessage( aMSG_LEFTMOUSEDOWN, NO );
 		return;
@@ -1156,7 +1160,8 @@ void OptionsGraphics::drawPanel()
 						changed = true;   // one save writes the key
 					}
 					padWaitReleased = gpad::g_heldSource < 0;
-					gpad::g_capturing = padRebind >= 0;
+					// The button just bound stays out of the game until it is released: held, it would act as its new action (Menu on X = Escape, CANCEL).
+					gpad::g_capturing = padRebind >= 0 || (gpad::g_capturing && gpad::g_heldSource >= 0);
 					for (int a = 0; a < gpad::kActionCount; ++a)
 					{
 						beginRow(gpad::kActionNames[a], "Click, then press the pad button for this action. Click again to cancel. Sticks are fixed: left stick moves, right stick aims or moves the cursor.");
@@ -1268,6 +1273,7 @@ void OptionsGraphics::drawPanel()
 		hoveredHelp = help;
 		ImGui::PopFont();
 	}
+	listOpen = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);   // Resolution, Video card or another list is open
 	ImGui::End();
 	ImGui::PopStyleVar(8);
 	ImGui::PopStyleColor(16);
@@ -1385,6 +1391,7 @@ void OptionsGraphics::end()
 	prefs.fullScreen = fullScreenSel;
 
 	int sel = resolutionList.GetSelectedItem();
+	sizePicked = sel > -1 && mc2::earlycfg::selectionIsPick(sel, shownIndex);
 	if ( sel > -1 )
 	{
 		long actualSel = -1;
@@ -2161,6 +2168,7 @@ void OptionsHotKeys::refreshHotKeyList()
 		row += keysString;
 		rows.push_back(std::move(row));
 	}
+	setDefsListKeyboard(kListKey, false, true);   // a changed key keeps the list where it was, so the new key shows in its row
 	setDefsListItems(kListKey, rows);
 	setDefsListItemColors(kListKey, {});   // small screens: the list draws the bright orange itself (UiDefs_draw.cpp)
 }

@@ -953,7 +953,9 @@ TEST_CASE("FullscreenRes/Options shows and compares the size in effect: desktop 
     CHECK(has(bodyOf(options, "void OptionsGraphics::end("), "prefs.selectResolution(sel, shownIndex, resolutionModes[sel].xRes, resolutionModes[sel].yRes);"));
     const std::string yes = bodyOf(options, "OptionsXScreen::handleMessage(");
     CHECK(has(yes, "const auto sizeBefore = prefs.sizeFields();"));
-    CHECK(has(yes, "if (mc2::earlycfg::optionsApplyNeeded(sizeBefore, prefs.sizeFields()))\n\t\t\t\t\tgos_ApplyOptionsResolution(prefs.resolutionX, prefs.resolutionY);"));
+    CHECK(has(yes, "if (static_cast<OptionsGraphics*>(tabAreas[0].get())->sizePicked || mc2::earlycfg::optionsApplyNeeded(sizeBefore, prefs.sizeFields()))\n\t\t\t\t\tgos_ApplyOptionsResolution(prefs.resolutionX, prefs.resolutionY);"));
+    CHECK(has(bodyOf(options, "void OptionsGraphics::end("), "sizePicked = sel > -1 && mc2::earlycfg::selectionIsPick(sel, shownIndex);"));
+    CHECK_FALSE(mc2::earlycfg::optionsApplyNeeded({1280, 800, true}, mc2::earlycfg::selectedSize({1280, 800, true}, 2, 5, 1280, 800)));
     CHECK(has(bodyOf(options, "void OptionsGraphics::reset("), "shownIndex = index;"));
     CHECK(has(bodyOf(options, "void OptionsGraphics::reset("), "resolutionList.SelectItem(index);"));
 }
@@ -1002,6 +1004,17 @@ TEST_CASE("Options Graphics/the DEFAULT confirm box hides the ImGui panel so its
     const std::string render = bodyOf(sourceOf("code/optionsarea.cpp"), "void OptionsGraphics::render()");
     CHECK(has(render, "else if (!resetPrompt)\n\t\tdrawPanel();"));
     CHECK(has(render, "if (resetPrompt)\n\t\tLogisticsOKDialog::instance()->render();"));
+}
+
+TEST_CASE("Options/1576: Escape in the DEFAULT question or a list, a pad rebind, a changed hotkey") {
+    const std::string options = sourceOf("code/optionsarea.cpp");
+    const std::string screen = bodyOf(options, "void OptionsXScreen::update()");
+    CHECK(has(screen, "escapeInTab = curTab == 0 && static_cast<OptionsGraphics*>(tabAreas[0].get())->ownsEscape();"));
+    CHECK(has(screen, "gos_GetKeyStatus( KEY_ESCAPE ) == KEY_RELEASED && !escapeInTab"));
+    CHECK(has(sourceOf("code/optionsarea.h"), "return resetPrompt || listOpen || resolutionList.IsExpanded();"));
+    CHECK(has(bodyOf(options, "void OptionsGraphics::drawPanel()"), "listOpen = ImGui::IsPopupOpen("));
+    CHECK(has(bodyOf(options, "void OptionsGraphics::drawPanel()"), "gpad::g_capturing = padRebind >= 0 || (gpad::g_capturing && gpad::g_heldSource >= 0);"));
+    CHECK(has(bodyOf(options, "void OptionsHotKeys::refreshHotKeyList()"), "setDefsListKeyboard(kListKey, false, true);"));
 }
 
 TEST_CASE("One-button dialog/its own button label survives setting only the message text") {
