@@ -85,6 +85,11 @@ inline int navigate(const std::vector<Item>& items, int current, Key key) {
     }
 }
 
+// A focused list keeps Up/Down for its rows and a focused slider Left/Right for its value; the other arrows (and Tab) still move the focus.
+inline bool widgetKeepsKey(bool onList, bool onSlider, Key key) {
+    return (onList && (key == Key::Up || key == Key::Down)) || (onSlider && (key == Key::Left || key == Key::Right));
+}
+
 // ENTER/SPACE OWNERSHIP (review 12-19): one key cycle (press, hold, release) may act once. The focused button acts on RELEASE, the same
 // edge the native dialogs use (code/logisticsdialog.cpp), and the screen holding a keyboard focus owns Enter: its native YES handler stands
 // down for the whole cycle, so a press/release can never send both the focused button's message and YES.

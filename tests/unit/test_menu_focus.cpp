@@ -141,6 +141,16 @@ TEST_CASE("menu focus/one owner: parent and tab page share one ring through rout
     CHECK(mf::route(&tabPage, page, -1, K::Next) == 0);   // a lone page moves as before
 }
 
+TEST_CASE("menu focus/a focused list keeps Up/Down, a focused slider Left/Right; Tab and the other arrows still move the focus") {
+    CHECK(mf::widgetKeepsKey(true, false, K::Up));
+    CHECK(mf::widgetKeepsKey(true, false, K::Down));
+    CHECK_FALSE(mf::widgetKeepsKey(true, false, K::Left));
+    CHECK(mf::widgetKeepsKey(false, true, K::Right));
+    CHECK_FALSE(mf::widgetKeepsKey(false, true, K::Down));
+    CHECK_FALSE(mf::widgetKeepsKey(true, false, K::Next));
+    CHECK_FALSE(mf::widgetKeepsKey(false, false, K::Up));   // a button has the arrows: they move the focus
+}
+
 TEST_CASE("menu focus/keyboard activation hand-off reaches only the owning screen, once") {
     int missionPage = 0, other = 0;
     unsigned long id = 0;

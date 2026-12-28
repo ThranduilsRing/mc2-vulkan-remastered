@@ -73,7 +73,7 @@ static int updateKeyboardFocus(int& focus, std::vector<UiElement>& elements, Log
                     : pressed(KEY_LEFT) ? K::Left : pressed(KEY_RIGHT) ? K::Right : K::None;
         const bool onList = focus >= 0 && focus < static_cast<int>(elements.size()) && elements[focus].kind == UiElement::List;
         const bool onSlider = focus >= 0 && focus < static_cast<int>(elements.size()) && elements[focus].kind == UiElement::Slider;
-        if ((onList && (key == K::Up || key == K::Down)) || (onSlider && (key == K::Left || key == K::Right))) key = K::None;
+        if (mc2::menufocus::widgetKeepsKey(onList, onSlider, key)) key = K::None;
         if (clicked) focus = -1;
         else if (key != K::None || mc2::menufocus::inGroup(target)) focus = mc2::menufocus::route(target, items, focus, key);
         if (focus >= static_cast<int>(items.size()) || (focus >= 0 && !items[focus].enabled)) focus = -1;
