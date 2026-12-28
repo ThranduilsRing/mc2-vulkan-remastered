@@ -56,6 +56,8 @@
 #include <chrono>
 #include <thread>
 #include <memory>
+#include <map>
+#include <string>
 #include <mutex>
 #include <vector>
 #include "../../mclib/battle_bench_wait.h"
@@ -1435,7 +1437,15 @@ bool VulkanContext::wait(const GpuTicket& t, uint64_t timeoutNs, std::string_vie
     // whose acquire semaphore signals late) cannot freeze the message loop into Windows' "not responding" (unfocused-not-responding).
     const VkResult r = [&] {
         MC2_LOAD_SCOPE("gpuwait.timeline");
-        mc2::load::Scope byWhy(mc2::load::entry(why));   // one row per caller; every `why` is a string literal, so the view stays valid
+        // One row per caller, named "gpuwait.<why>" so it stays a gpu_wait row; the names live in a map node, so the view stays valid.
+        static std::mutex byWhyMutex;
+        static std::map<std::string, std::string, std::less<>> byWhyNames;
+        std::string_view byWhyName;
+        { const std::scoped_lock byWhyLock(byWhyMutex);
+          auto it = byWhyNames.find(why);
+          if (it == byWhyNames.end()) it = byWhyNames.emplace(std::string(why), "gpuwait." + std::string(why)).first;
+          byWhyName = it->second; }
+        mc2::load::Scope byWhy(mc2::load::entry(byWhyName));
         if (present_thread::onWorker()) return vkWaitSemaphores(device_, &wi, timeoutNs);
         constexpr uint64_t kSliceNs = 50ull * 1000 * 1000;
         for (uint64_t left = timeoutNs;;) {
