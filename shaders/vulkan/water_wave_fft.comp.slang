@@ -3,7 +3,7 @@
 //   pass 0: a workgroup takes ROWS rows of one level. It works out the cells of all waves once, then for each row gathers the cells that lie in it,
 //           transforms them over x and stores the complex result at rg of the level's texels (px, r); it also stores the slope variances (z = what the
 //           level no longer shows, w = what it had), the same for every texel of a level and layer;
-//   pass 1: one workgroup per column px reads its texels, transforms over y and stores slope x, slope y at rg (b, a stay).
+//   pass 1: a workgroup takes two neighbouring columns px (one read of a cache line serves both), transforms them over y and stores slope x, slope y at rg (b, a stay).
 // A row without a wave is written as zeros and not transformed. Both slopes ride in one complex signal: re = x, im = y.
 #include "include/water_wave_tile.slang"
 [[vk::image_format("rgba16f")]]
@@ -18,13 +18,11 @@ struct Pass { int column; };                          // 0 = rows, 1 = columns
 #define WT_ROW  (P.v[0].w > 1.5 ? 1 : 0)              // fog_color.w, the host's WaveTiles (water_atoll_bake.h): 2 = the atoll sea
 #define ROWS 4                                        // rows per workgroup in pass 0 (the host dispatches 224 of them: 128 + 64 + 32)
 
-groupshared float2 gSpec[WT_SIZE];                    // one row or column
-groupshared int    gTermRow[2 * WT_WAVES];            // the cells of all waves: row, column and amplitude, two per wave
-groupshared int    gTermCol[2 * WT_WAVES];
+groupshared float2 gSpec[2 * WT_SIZE];                // pass 1: two columns; pass 0: one row, and from WT_SIZE on the list of the row at hand (two ints per float2)
+groupshared int    gTermRC[2 * WT_WAVES];             // the cells of all waves: row << 16 | column, and amplitude, two per wave
 groupshared float2 gTermCoef[2 * WT_WAVES];
-groupshared int    gList[2 * WT_WAVES];               // the cells of the row at hand
 groupshared int    gCount;
-groupshared float2 gSum[256];                         // (all, seen) per thread, then added up
+// 15 KiB of the 16 portable: 8 + 2 + 4 + 2
 
 float4 loadLevel(int mip, int3 q) {
     switch (mip) { case 0: return uLevel[0][q]; case 1: return uLevel[1][q]; default: return uLevel[2][q]; }
@@ -32,18 +30,27 @@ float4 loadLevel(int mip, int3 q) {
 void storeLevel(int mip, int3 q, float4 o) {
     switch (mip) { case 0: uLevel[0][q] = o; break; case 1: uLevel[1][q] = o; break; default: uLevel[2][q] = o; break; }
 }
-// size / 2 butterflies per stage for 256 threads.
-void transform(int size, int index) {
+void listSet(int s, int t) { if ((s & 1) == 0) gSpec[WT_SIZE + (s >> 1)].x = asfloat(t); else gSpec[WT_SIZE + (s >> 1)].y = asfloat(t); }
+int  listGet(int s) { return asint((s & 1) == 0 ? gSpec[WT_SIZE + (s >> 1)].x : gSpec[WT_SIZE + (s >> 1)].y); }
+// size / 2 butterflies per stage for 256 threads, over `cols` signals that stand WT_SIZE apart in gSpec.
+void transform(int size, int index, int cols) {
     for (int hf = 1; hf < size; hf *= 2) {
-        float2 lo = float2(0.0), hi = float2(0.0);
+        float2 lo0 = float2(0.0), hi0 = float2(0.0), lo1 = float2(0.0), hi1 = float2(0.0);
         int a = 0;
         if (index < size / 2) {
             a = wtLo(index, hf);
-            const float2 u = gSpec[a], v = wtMul(wtTwiddle(index, hf), gSpec[a + hf]);
-            lo = u + v; hi = u - v;
+            const float2 tw = wtTwiddle(index, hf), u0 = gSpec[a], v0 = wtMul(tw, gSpec[a + hf]);
+            lo0 = u0 + v0; hi0 = u0 - v0;
+            if (cols > 1) {
+                const float2 u1 = gSpec[WT_SIZE + a], v1 = wtMul(tw, gSpec[WT_SIZE + a + hf]);
+                lo1 = u1 + v1; hi1 = u1 - v1;
+            }
         }
         GroupMemoryBarrierWithGroupSync();
-        if (index < size / 2) { gSpec[a] = lo; gSpec[a + hf] = hi; }
+        if (index < size / 2) {
+            gSpec[a] = lo0; gSpec[a + hf] = hi0;
+            if (cols > 1) { gSpec[WT_SIZE + a] = lo1; gSpec[WT_SIZE + a + hf] = hi1; }
+        }
         GroupMemoryBarrierWithGroupSync();
     }
 }
@@ -52,17 +59,19 @@ void transform(int size, int index) {
 void main(uint3 group : SV_GroupID, uint index : SV_GroupIndex) {
     const int i = int(index);
     if (PC.column != 0) {
-        // group.x counts through the levels: 512 columns for 512 texels, then 256, then 128.
+        // group.x counts through the levels: 256 pairs of columns for 512 texels, then 128, then 64.
         int g = int(group.x), mip = 0;
-        while (g >= (WT_SIZE >> mip)) { g -= WT_SIZE >> mip; ++mip; }
+        while (g >= (WT_SIZE >> mip) / 2) { g -= (WT_SIZE >> mip) / 2; ++mip; }
         const int size = WT_SIZE >> mip, layer = int(group.y), bits = 9 - mip;
-        for (int c = i; c < size; c += 256) gSpec[wtRev(c, bits)] = loadLevel(mip, int3(g, c, layer)).xy;
+        for (int c = i; c < size; c += 256)
+            for (int k = 0; k < 2; ++k) gSpec[k * WT_SIZE + wtRev(c, bits)] = loadLevel(mip, int3(2 * g + k, c, layer)).xy;
         GroupMemoryBarrierWithGroupSync();
-        transform(size, i);
-        for (int c = i; c < size; c += 256) {
-            const int3 q = int3(g, c, layer);
-            storeLevel(mip, q, float4(gSpec[c], loadLevel(mip, q).zw));
-        }
+        transform(size, i, 2);
+        for (int c = i; c < size; c += 256)
+            for (int k = 0; k < 2; ++k) {
+                const int3 q = int3(2 * g + k, c, layer);
+                storeLevel(mip, q, float4(gSpec[k * WT_SIZE + c], loadLevel(mip, q).zw));
+            }
         return;
     }
 
@@ -77,26 +86,26 @@ void main(uint3 group : SV_GroupID, uint index : SV_GroupIndex) {
         mine += float2(v, v * keep * keep);
         for (int m = 0; m < 2; ++m) {
             const WtTerm t = wtTerm(w, WT_TIME, size, m);
-            gTermRow[2 * n + m] = t.row; gTermCol[2 * n + m] = t.col; gTermCoef[2 * n + m] = t.coef;
+            gTermRC[2 * n + m] = (t.row << 16) | t.col; gTermCoef[2 * n + m] = t.coef;
         }
     }
-    gSum[i] = mine;
+    gSpec[i] = mine;   // added up in the place of the row
     GroupMemoryBarrierWithGroupSync();
     for (int s = 128; s > 0; s >>= 1) {
-        if (i < s) gSum[i] += gSum[i + s];
+        if (i < s) gSpec[i] += gSpec[i + s];
         GroupMemoryBarrierWithGroupSync();
     }
-    const float2 zw = float2(gSum[0].x - gSum[0].y, gSum[0].x);
+    const float2 zw = float2(gSpec[0].x - gSpec[0].y, gSpec[0].x);
     const int terms = 2 * WT_COUNT[layer];
     for (int r = 0; r < ROWS; ++r) {
         const int line = g * ROWS + r;
         if (i == 0) gCount = 0;
         GroupMemoryBarrierWithGroupSync();
         for (int t = i; t < terms; t += 256)
-            if (gTermRow[t] == line) {
+            if ((gTermRC[t] >> 16) == line) {
                 int slot;
                 InterlockedAdd(gCount, 1, slot);
-                gList[slot] = t;
+                listSet(slot, t);
             }
         GroupMemoryBarrierWithGroupSync();
         const int count = gCount;
@@ -107,11 +116,11 @@ void main(uint3 group : SV_GroupID, uint index : SV_GroupIndex) {
         }
         for (int c = i; c < size; c += 256) {
             float2 sum = float2(0.0);
-            for (int e = 0; e < count; ++e) if (gTermCol[gList[e]] == c) sum += gTermCoef[gList[e]];
+            for (int e = 0; e < count; ++e) { const int t = listGet(e); if ((gTermRC[t] & 0xffff) == c) sum += gTermCoef[t]; }
             gSpec[wtRev(c, bits)] = sum;
         }
         GroupMemoryBarrierWithGroupSync();
-        transform(size, i);
+        transform(size, i, 1);
         for (int c = i; c < size; c += 256) storeLevel(mip, int3(c, line, layer), float4(gSpec[c], zw));
         GroupMemoryBarrierWithGroupSync();   // gSpec is loaded again for the next row
     }

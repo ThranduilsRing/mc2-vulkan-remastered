@@ -8,7 +8,7 @@
 namespace vk_water_detail {
 namespace {
 struct WaveField : mc2vk::IslandState {
-    static constexpr uint32_t kSize = 512, kLevels = 10, kLayers = 3, kGroups = 5464, kFftRowGroups = 224, kFftColumns = 896, kDirectFrom = 3, kDirectGroups = 88;   // 8 x 8 groups over all levels, over the levels from 3 on; (512 + 256 + 128) / 4 row groups and 512 + 256 + 128 columns (sizes: water_wave_tile.slang)
+    static constexpr uint32_t kSize = 512, kLevels = 10, kLayers = 3, kGroups = 5464, kFftRowGroups = 224, kFftColumns = 448, kDirectFrom = 3, kDirectGroups = 88;   // 8 x 8 groups over all levels, over the levels from 3 on; (512 + 256 + 128) / 4 row groups and (512 + 256 + 128) / 2 column pairs (sizes: water_wave_tile.slang)
     bool bound[mc2vk::kMaxFramesInFlight]{};
     VkBuffer ring[mc2vk::kMaxFramesInFlight]{};
     VkDescriptorSet sets[mc2vk::kMaxFramesInFlight]{};
