@@ -285,11 +285,17 @@ void ObjectiveDlg::LoadDialogValues() {
 
 	if ( modelID != -1 )
 	{
-		unsigned long ulGroup, ulIndex;
-		EditorObjectMgr::instance()->getBuildingFromID( modelID, ulGroup, ulIndex, true);
-		m_modelGroup.SetCurSel( ulGroup );
-		OnSelchangeGroup();
-		m_Mech.SetCurSel( ulIndex );
+		unsigned long ulGroup = 0, ulIndex = 0;
+		if ( EditorObjectMgr::instance()->getBuildingFromID( modelID, ulGroup, ulIndex, true) )
+		{
+			m_modelGroup.SetCurSel( ulGroup );
+			OnSelchangeGroup();
+			m_Mech.SetCurSel( ulIndex );
+		}
+		else
+		{
+			m_ModifiedObjective.ModelID( -1 );	// unknown model: saving must not write item 0's id over it
+		}
 	}
 
 	UpdateData(FALSE);
