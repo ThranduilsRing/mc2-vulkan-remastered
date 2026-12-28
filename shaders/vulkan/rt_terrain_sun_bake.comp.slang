@@ -27,9 +27,17 @@ float heightAt(float2 grid, int side, bool fine) {
     int2 a = int2(p);
     int2 b = min(a + 1, int2(side - 1));
     int4 ix = int4(a.x, b.x, a.x, b.x) + side * int4(a.y, a.y, b.y, b.y);
-    float4 h = fine ? float4(cliffVisualHeight(a), cliffVisualHeight(int2(b.x, a.y)),
-                         cliffVisualHeight(int2(a.x, b.y)), cliffVisualHeight(b))
-                  : float4(heights[ix.x], heights[ix.y], heights[ix.z], heights[ix.w]);
+    float4 h = 0.0;
+    if (fine) {
+        // One nine-tap filter in the module. Preserve the clamped last
+        // row and column as well as the order used by the diagonal split.
+        [loop] for (int i = 0; i < 4; ++i) {
+            int2 q = int2((i & 1) != 0 ? b.x : a.x, i >= 2 ? b.y : a.y);
+            h = float4(h.yzw, cliffVisualHeight(q));
+        }
+    } else {
+        h = float4(heights[ix.x], heights[ix.y], heights[ix.z], heights[ix.w]);
+    }
     float2 f = frac(p);
     // Terrain patch quads are split on the northwest/southeast diagonal.
     return h.x + (h.y - h.x) * max(f.x - f.y, 0.0) + (h.z - h.x) * max(f.y - f.x, 0.0)
