@@ -289,7 +289,7 @@ void MechBayScreen::begin()
 
 	if ( !pCurMech || !bCurMechIsValid )
 	{
-		pCurMech = nullptr;
+		setMech( nullptr );
 		if ( !selectFirstFGItem() )
 		{
 			if ( !selectFirstViableLBMech() )
