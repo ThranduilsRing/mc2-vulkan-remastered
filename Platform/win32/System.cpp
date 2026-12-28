@@ -56,41 +56,33 @@ namespace {
 std::vector<AblCodeRange> LoadedImageCodeRanges()
 {
     std::vector<AblCodeRange> ranges;
-    const HANDLE process = GetCurrentProcess();
-    std::vector<HMODULE> modules(256);
-    DWORD needed = 0;
-    for (;;) {
-        if (!EnumProcessModules(process, modules.data(), static_cast<DWORD>(modules.size() * sizeof(HMODULE)), &needed)) return ranges;
-        const std::size_t count = needed / sizeof(HMODULE);
-        if (count <= modules.size()) { modules.resize(count); break; }
-        modules.resize(count);
-    }
-    for (const HMODULE module : modules) {
-        MODULEINFO info{};
-        if (!GetModuleInformation(process, module, &info, sizeof(info)) || !info.lpBaseOfDll || !info.SizeOfImage) continue;
-        const auto base = reinterpret_cast<std::uintptr_t>(info.lpBaseOfDll);
-        const auto imageSize = static_cast<std::uintptr_t>(info.SizeOfImage);
-        if (imageSize < sizeof(IMAGE_DOS_HEADER)) continue;
-        const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
-        if (dos->e_magic != IMAGE_DOS_SIGNATURE || dos->e_lfanew < 0) continue;
-        const auto ntOffset = static_cast<std::uintptr_t>(dos->e_lfanew);
-        if (ntOffset > imageSize || imageSize - ntOffset < sizeof(IMAGE_NT_HEADERS)) continue;
-        const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + ntOffset);
-        if (nt->Signature != IMAGE_NT_SIGNATURE) continue;
-        const auto& file = nt->FileHeader;
-        const auto optionalSize = static_cast<std::uintptr_t>(file.SizeOfOptionalHeader);
-        if (optionalSize < sizeof(IMAGE_OPTIONAL_HEADER)) continue;
-        const auto sectionsOffset = ntOffset + offsetof(IMAGE_NT_HEADERS, OptionalHeader) + optionalSize;
-        if (sectionsOffset > imageSize || file.NumberOfSections > (imageSize - sectionsOffset) / sizeof(IMAGE_SECTION_HEADER)) continue;
-        const auto* sections = reinterpret_cast<const IMAGE_SECTION_HEADER*>(base + sectionsOffset);
-        for (unsigned i = 0; i < file.NumberOfSections; ++i) {
-            const auto& section = sections[i];
-            if (!(section.Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
-            const auto offset = static_cast<std::uintptr_t>(section.VirtualAddress);
-            const auto length = static_cast<std::uintptr_t>((std::max)(section.Misc.VirtualSize, section.SizeOfRawData));
-            if (offset >= imageSize || length == 0 || length > imageSize - offset) continue;
-            ranges.push_back({base + offset, base + offset + length});
-        }
+    // The exe's own image: registered callbacks are game code linked into it, and its
+    // handle cannot fail or go away, unlike a walk over the loader list.
+    const HMODULE module = GetModuleHandleW(nullptr);
+    MODULEINFO info{};
+    if (!module || !GetModuleInformation(GetCurrentProcess(), module, &info, sizeof(info)) || !info.lpBaseOfDll || !info.SizeOfImage) return ranges;
+    const auto base = reinterpret_cast<std::uintptr_t>(info.lpBaseOfDll);
+    const auto imageSize = static_cast<std::uintptr_t>(info.SizeOfImage);
+    if (imageSize < sizeof(IMAGE_DOS_HEADER)) return ranges;
+    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE || dos->e_lfanew < 0) return ranges;
+    const auto ntOffset = static_cast<std::uintptr_t>(dos->e_lfanew);
+    if (ntOffset > imageSize || imageSize - ntOffset < sizeof(IMAGE_NT_HEADERS)) return ranges;
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + ntOffset);
+    if (nt->Signature != IMAGE_NT_SIGNATURE) return ranges;
+    const auto& file = nt->FileHeader;
+    const auto optionalSize = static_cast<std::uintptr_t>(file.SizeOfOptionalHeader);
+    if (optionalSize < sizeof(IMAGE_OPTIONAL_HEADER)) return ranges;
+    const auto sectionsOffset = ntOffset + offsetof(IMAGE_NT_HEADERS, OptionalHeader) + optionalSize;
+    if (sectionsOffset > imageSize || file.NumberOfSections > (imageSize - sectionsOffset) / sizeof(IMAGE_SECTION_HEADER)) return ranges;
+    const auto* sections = reinterpret_cast<const IMAGE_SECTION_HEADER*>(base + sectionsOffset);
+    for (unsigned i = 0; i < file.NumberOfSections; ++i) {
+        const auto& section = sections[i];
+        if (!(section.Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
+        const auto offset = static_cast<std::uintptr_t>(section.VirtualAddress);
+        const auto length = static_cast<std::uintptr_t>((std::max)(section.Misc.VirtualSize, section.SizeOfRawData));
+        if (offset >= imageSize || length == 0 || length > imageSize - offset) continue;
+        ranges.push_back({base + offset, base + offset + length});
     }
     return ranges;
 }
