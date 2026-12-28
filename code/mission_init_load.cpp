@@ -57,7 +57,7 @@ void Mission::initWarriorsHeader(MissionInitFrame& f) {
 	// MC2_VERIFY reclassified from gosASSERT (slice MC2-VERIFY-LIVE-1): the
 	// 1-based warrior loops below index warriorList[numWarriors] -- a
 	// file-supplied count >= MAX_WARRIORS reads past the static array.
-	if (!MC2_VERIFY(static_cast<long>(numWarriors) < MAX_WARRIORS,
+	if (!MC2_VERIFY(numWarriors < static_cast<unsigned long>(MAX_WARRIORS),
 			"Mission::init: NumWarriors %lu exceeds MAX_WARRIORS-1 (%d) -- bounding",
 			numWarriors, MAX_WARRIORS - 1))
 		numWarriors = MAX_WARRIORS - 1;
