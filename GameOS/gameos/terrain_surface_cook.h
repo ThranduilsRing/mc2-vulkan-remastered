@@ -1,6 +1,9 @@
 // Shared offline and mission-load evaluator of the existing terrain macro-color response.
 #pragma once
 #include "terrain_surface_asset.h"
+#include <atomic>
+#include <functional>
+#include <memory>
 
 namespace mc2terrain {
 struct SurfaceCookInput {
@@ -35,7 +38,39 @@ std::array<float, 6> terrainPatchHeightErrors(std::span<const float> heights, ui
 std::vector<float> cookTerrainShapeAo(std::span<const float> heights, uint32_t side, float cellWorld);
 // bakeAo = false leaves SurfaceGradients::ao empty (a height patch keeps the mission's earlier bake).
 std::optional<SurfaceGradients> cookSurfaceGradients(std::span<const float> heights, uint32_t side, bool bakeAo = true);
-std::optional<SurfaceAsset> cookSurface(const SurfaceCookInput& input);
+// A cook that runs beside the load: `cancel` set stops it at the next band (nothing is returned), belowNormal lowers its workers.
+struct SurfaceCookControl {
+    const std::atomic<bool>* cancel = nullptr;
+    bool belowNormal = false;
+};
+std::optional<SurfaceAsset> cookSurface(const SurfaceCookInput& input, const SurfaceCookControl& control = {});
+void setCurrentThreadBelowNormal();
+
+// What a cook started early hands to the island: the packed-cache hit, or the cooked asset with its packed RGBA8 colours.
+struct EarlyCookResult {
+    uint64_t key = 0;   // packedSurfaceSourceHash of the inputs the job was given
+    std::optional<PackedSurfaceAsset> packed;
+    std::optional<SurfaceAsset> cooked;
+    std::vector<uint32_t> colors;
+    const char* origin = "none";
+};
+// One early cook at a time, on its own thread. The job owns every byte it reads. take() joins and hands the result over only when
+// its key is the one the caller computed from the final inputs; abandon() and a new start() cancel and join, and drop the result.
+class EarlyCookSlot {
+public:
+    using Job = std::function<std::optional<EarlyCookResult>(const std::atomic<bool>& cancel)>;
+    EarlyCookSlot() = default;
+    EarlyCookSlot(const EarlyCookSlot&) = delete;
+    EarlyCookSlot& operator=(const EarlyCookSlot&) = delete;
+    ~EarlyCookSlot() { abandon(); }
+    void start(Job job);
+    std::optional<EarlyCookResult> take(uint64_t key);
+    void abandon();
+    bool running() const { return state_ != nullptr; }
+private:
+    struct State;
+    std::unique_ptr<State> state_;
+};
 // RGBA8 = grass, dirt, snow, concrete; rock is the remaining weight. Terrain
 // material indices and authored control weights override the legacy color import.
 std::vector<uint8_t> cookSurfaceMaterials(const SurfaceAsset& surface,

@@ -15,8 +15,12 @@
 #include "gos_render.h"
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <chrono>
+#include <memory>
+#include <optional>
+#include <thread>
 #include <span>
 #include <filesystem>
 #include <string>
@@ -252,11 +256,63 @@ bool ensure_dummy_colormap(TerrainIsland* s) {
 // Copy-once import of the colormap atlas from the terrain field store (RGBA8 texels or BC7 blocks, the bytes GL uploaded), again
 // whenever the store's version changes (a per-mission rebuild). Sets s->colormapReady on success. Fail-soft: leaves the dummy
 // bound (colormapReady=false) so the FS falls back to olive.
-void import_colormap(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
-    if (!feed.colormapBytes || feed.colormapVersion == 0) return;                          // atlas not built yet -> stay olive
-    const std::array<float, 9> params = {feed.atlasTopLeftX, feed.atlasTopLeftY, feed.atlasOneOverWorldUnits,
+// The cook parameters the macro colour depends on, and the cook input built from them: one source for the prewarm and the early start.
+std::array<float, 9> colormap_cook_params(const Mc2TerrainTier1Feed& feed) {
+    return {feed.atlasTopLeftX, feed.atlasTopLeftY, feed.atlasOneOverWorldUnits,
         feed.shoreFieldBounds[0], feed.shoreFieldBounds[1], feed.shoreFieldBounds[2], feed.shoreFieldBounds[3],
         feed.shorelineWaterElev, static_cast<float>(feed.shoreFieldIsSdf != 0 && feed.shoreFieldTexels != nullptr)};
+}
+
+// `shore` points into the feed's bytes; rgba is left to the caller.
+void fill_macro_cook_input(mc2terrain::SurfaceCookInput& input, const Mc2TerrainTier1Feed& feed, const mc2terrain::ColormapAtlas& atlas,
+                           const std::array<float, 9>& params) {
+    input.srgb = atlas.vkFormat == mc2terrain::ColormapAtlas::kBc7Srgb || atlas.vkFormat == mc2terrain::ColormapAtlas::kRgba8Srgb;
+    input.colorWidth = static_cast<uint32_t>(atlas.width); input.colorHeight = static_cast<uint32_t>(atlas.height);
+    input.topLeftX = feed.atlasTopLeftX; input.topLeftY = feed.atlasTopLeftY;
+    input.worldSpan = feed.atlasOneOverWorldUnits > 0 ? 1.0f / feed.atlasOneOverWorldUnits : 0;
+    input.outputWidth = std::min(input.colorWidth * 2, mc2terrain::SurfaceAsset::kMaxSide);
+    input.outputHeight = std::min(input.colorHeight * 2, mc2terrain::SurfaceAsset::kMaxSide);
+    input.followCoast = params[8] != 0 && feed.shoreFieldW > 1 && feed.shoreFieldH > 1;
+    if (input.followCoast) {
+        input.shore = {feed.shoreFieldTexels, static_cast<size_t>(feed.shoreFieldW) * static_cast<size_t>(feed.shoreFieldH)};
+        input.shoreWidth = static_cast<uint32_t>(feed.shoreFieldW); input.shoreHeight = static_cast<uint32_t>(feed.shoreFieldH);
+        std::copy(feed.shoreFieldBounds, feed.shoreFieldBounds + 4, input.shoreBounds.begin());
+    }
+    input.waterElevation = feed.shorelineWaterElev;
+    input.staticBreakup = true;
+}
+
+// The cooked colours as the RGBA8 the sampler reads. The cook output comes from an 8-bit atlas and is only ever sampled at LOD 0, so
+// RGBA8 holds it: sRGB sources store the sRGB-encoded rgb (the sampler decodes to the same linear values the cook computed, with sRGB's
+// dark-end precision); alpha is the cooked breakup in [0,1]. Half the VRAM of the former R16G16B16A16_SFLOAT upload.
+// Each texel is a pure function of its own cooked value, so any rows, on any thread, give the same bytes.
+void pack_macro_rows(const mc2terrain::SurfaceAsset& surface, bool srgb, uint32_t* packed, size_t beginRow, size_t endRow) {
+    const auto toByte = [](float v) { return static_cast<uint8_t>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f)); };
+    const auto encode = [&](float v) {
+        v = std::clamp(v, 0.0f, 1.0f);
+        return toByte(srgb ? (v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(v, 1.0f / 2.4f) - 0.055f) : v);
+    };
+    for (size_t i = beginRow * surface.width; i < endRow * surface.width; ++i) {
+        const auto& c = surface.macroColor[i];
+        packed[i] = static_cast<uint32_t>(encode(c[0])) | static_cast<uint32_t>(encode(c[1])) << 8 | static_cast<uint32_t>(encode(c[2])) << 16 |
+                    static_cast<uint32_t>(toByte(c[3])) << 24;
+    }
+}
+
+std::string terrain_cache_dir() {
+    std::array<char, 1024> userDir{};
+    if (!gos_GetUserDataDirectory(userDir)) return {};
+    return (std::filesystem::path(userDir.data()) / "cache" / "terrain").generic_string();
+}
+
+mc2terrain::EarlyCookSlot& early_colormap_slot() {
+    static mc2terrain::EarlyCookSlot slot;
+    return slot;
+}
+
+void import_colormap(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
+    if (!feed.colormapBytes || feed.colormapVersion == 0) return;                          // atlas not built yet -> stay olive
+    const std::array<float, 9> params = colormap_cook_params(feed);
     if (feed.colormapVersion == s->colormapVersionImported && s->colormapReady &&
         feed.shoreFieldVersion == s->colormapShoreVersionImported && params == s->colormapCookParams) return;
     s->colormapReady = false; // a failed mission replacement must never reuse the previous mission's color
@@ -267,26 +323,9 @@ void import_colormap(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
     if (auto* fields = gos_TerrainFieldStore(); fields && fields->colormapAtlas().version == feed.colormapVersion) {
         const auto& atlas = fields->colormapAtlas();
         mc2terrain::SurfaceCookInput input;
-        input.srgb = atlas.vkFormat == mc2terrain::ColormapAtlas::kBc7Srgb || atlas.vkFormat == mc2terrain::ColormapAtlas::kRgba8Srgb;
-        input.colorWidth = static_cast<uint32_t>(atlas.width); input.colorHeight = static_cast<uint32_t>(atlas.height);
-        input.topLeftX = feed.atlasTopLeftX; input.topLeftY = feed.atlasTopLeftY;
-        input.worldSpan = feed.atlasOneOverWorldUnits > 0 ? 1.0f / feed.atlasOneOverWorldUnits : 0;
-        input.outputWidth = std::min(input.colorWidth * 2, mc2terrain::SurfaceAsset::kMaxSide);
-        input.outputHeight = std::min(input.colorHeight * 2, mc2terrain::SurfaceAsset::kMaxSide);
-        input.followCoast = params[8] != 0 && feed.shoreFieldW > 1 && feed.shoreFieldH > 1;
-        if (input.followCoast) {
-            input.shore = {feed.shoreFieldTexels, static_cast<size_t>(feed.shoreFieldW) * static_cast<size_t>(feed.shoreFieldH)};
-            input.shoreWidth = static_cast<uint32_t>(feed.shoreFieldW); input.shoreHeight = static_cast<uint32_t>(feed.shoreFieldH);
-            std::copy(feed.shoreFieldBounds, feed.shoreFieldBounds + 4, input.shoreBounds.begin());
-        }
-        input.waterElevation = feed.shorelineWaterElev;
-        input.staticBreakup = true;
+        fill_macro_cook_input(input, feed, atlas, params);
         // Write-through cache under the user data dir, keyed by source hash: stock, FST and mod maps alike.
-        std::string cacheDir;
-        {
-            std::array<char, 1024> userDir{};
-            if (gos_GetUserDataDirectory(userDir)) cacheDir = (std::filesystem::path(userDir.data()) / "cache" / "terrain").generic_string();
-        }
+        const std::string cacheDir = terrain_cache_dir();
         const char* cookOrigin = "none";
         const auto resolveT0 = std::chrono::steady_clock::now();
         uint64_t key = 0;
@@ -294,16 +333,24 @@ void import_colormap(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
             MC2_LOAD_SCOPE("cook.terrain.macroKey");
             key = mc2terrain::packedSurfaceSourceHash(input, atlas.bytes, atlas.vkFormat);
         }
+        // A cook started while the mission loaded is taken only when its key is this one; any other result is dropped, the cook runs below.
+        std::optional<mc2terrain::EarlyCookResult> early;
+        if (early_colormap_slot().running()) {
+            MC2_LOAD_SCOPE("wait.terrain.macroEarly");
+            graphics::loading_work([&] { early = early_colormap_slot().take(key); });
+        }
         std::optional<mc2terrain::PackedSurfaceAsset> packed;
-        {
+        if (early) packed = std::move(early->packed);
+        else {
             MC2_LOAD_SCOPE("io.terrain.packedSurface");
             // A multi-second cache read: the loading screen keeps presenting while a worker does it.
             graphics::loading_work([&] { packed = mc2terrain::loadCachedPackedSurface(cacheDir, key, input.srgb); });
         }
         auto cooked = packed ? std::optional<mc2terrain::SurfaceAsset>{std::move(packed->materials)} :
             std::optional<mc2terrain::SurfaceAsset>{};
+        if (early && early->cooked) { cooked = std::move(early->cooked); cookOrigin = early->origin; }
         std::vector<uint8_t> decoded;
-        if (!packed) {
+        if (!packed && !cooked) {
             input.rgba = atlas.bytes;
             if (atlas.vkFormat == mc2terrain::ColormapAtlas::kBc7Unorm || atlas.vkFormat == mc2terrain::ColormapAtlas::kBc7Srgb) {
                 MC2_LOAD_SCOPE("decode.terrain.macroAtlas");
@@ -324,35 +371,23 @@ void import_colormap(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
             const auto uploadHeight = packed ? packed->height : cooked->height;
             if (fields->setSurfaceAsset(std::move(*cooked), source)) {
                 const auto& surface = fields->surfaceAsset();
-                // The cook output comes from an 8-bit atlas and is only ever sampled at LOD 0, so RGBA8 holds it:
-                // sRGB sources store the sRGB-encoded rgb (the sampler decodes to the same linear values the cook
-                // computed, with sRGB's dark-end precision); alpha is the cooked breakup in [0,1]. Half the VRAM
-                // of the former R16G16B16A16_SFLOAT upload (64 MB vs 128 MB at 4096^2).
                 const auto packStart = std::chrono::steady_clock::now();
-                const auto toByte = [](float v) { return static_cast<uint8_t>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f)); };
-                const auto encode = [&](float v) {
-                    v = std::clamp(v, 0.0f, 1.0f);
-                    return toByte(input.srgb ? (v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(v, 1.0f / 2.4f) - 0.055f) : v);
-                };
+                const bool packedEarly = early && !early->colors.empty() && early->colors.size() == surface.macroColor.size();
                 std::vector<uint32_t> packedColors;
-                if (!packed) {
+                if (packedEarly) packedColors = std::move(early->colors);   // packed and stored beside the load
+                else if (!packed) {
                     MC2_LOAD_SCOPE("cook.terrain.packMacro");
                     packedColors.resize(surface.macroColor.size());
-                    // Each texel is a pure function of its own cooked value, so rows pack on the job pool (same bytes at any width).
                     const size_t rowTexels = surface.width;
                     const int rows = rowTexels ? static_cast<int>(packedColors.size() / rowTexels) : 0;
                     mc2::jobs::parallel_for(mc2::jobs::Domain::Render, rows, 16, 400000, [&](int begin, int end) {
-                        for (size_t i = static_cast<size_t>(begin) * rowTexels; i < static_cast<size_t>(end) * rowTexels; ++i) {
-                            const auto& c = surface.macroColor[i];
-                            packedColors[i] = static_cast<uint32_t>(encode(c[0])) | static_cast<uint32_t>(encode(c[1])) << 8 | static_cast<uint32_t>(encode(c[2])) << 16 |
-                                              static_cast<uint32_t>(toByte(c[3])) << 24;
-                        }
+                        pack_macro_rows(surface, input.srgb, packedColors.data(), static_cast<size_t>(begin), static_cast<size_t>(end));
                     });
                 }
                 const double packMs = std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-packStart).count();
                 const std::span<const uint8_t> upload = packed ? std::span<const uint8_t>(packed->rgba) :
                     std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(packedColors.data()), packedColors.size() * sizeof(uint32_t));
-                if (!packed) {
+                if (!packed && !packedEarly) {
                     MC2_LOAD_SCOPE("io.terrain.storePackedSurface");
                     mc2terrain::storeCachedPackedSurface(cacheDir, surface, input.srgb, upload);
                 }
@@ -407,6 +442,88 @@ void import_colormap(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
              feed.colormapWidth, feed.colormapHeight, feed.colormapVkFormat, static_cast<unsigned long long>(feed.colormapVersion));
     }
     // On failure the dummy stays bound (colormapReady=false) -> FS uses olive.
+}
+
+// The macro-colour cook, started once the mission's atlas, shore field, water level and map bounds are final (after the recipe build in
+// primeMissionTerrainCache), so it runs beside the rest of the load instead of in front of the first frame. The job owns copies of every
+// byte it reads and never touches the store; import_colormap computes the key from the inputs of that moment and takes the result only
+// when the keys are equal, so a changed input costs the time of a normal cook and never a wrong picture.
+struct EarlyColormapInputs {
+    mc2terrain::SurfaceCookInput input;
+    std::vector<uint8_t> atlas;
+    std::vector<float> shore;
+    uint32_t format = 0;
+    std::string cacheDir;
+};
+
+std::optional<mc2terrain::EarlyCookResult> run_early_colormap(const EarlyColormapInputs& own, const std::atomic<bool>& cancel) {
+    auto input = own.input;
+    const uint64_t key = mc2terrain::packedSurfaceSourceHash(input, own.atlas, own.format);
+    if (key == 0 || cancel.load()) return {};
+    mc2terrain::EarlyCookResult result;
+    result.key = key;
+    if (auto packed = mc2terrain::loadCachedPackedSurface(own.cacheDir, key, input.srgb)) {
+        result.packed = std::move(packed);
+        return result;
+    }
+    std::vector<uint8_t> decoded;
+    input.rgba = own.atlas;
+    if (own.format == mc2terrain::ColormapAtlas::kBc7Unorm || own.format == mc2terrain::ColormapAtlas::kBc7Srgb) {
+        decoded = mc2tex::decodeBc7(own.atlas, input.colorWidth, input.colorHeight);
+        input.rgba = decoded;
+    }
+    const uint64_t source = mc2terrain::surfaceCookSourceHash(input);
+    if (source == 0 || cancel.load()) return {};
+    // The steps of resolveSurfaceAsset without the precooked candidate (a mission with one never starts early).
+    auto cooked = mc2terrain::loadCachedSurfaceAsset(own.cacheDir, source);
+    result.origin = "cache";
+    if (!cooked) {
+        cooked = mc2terrain::cookSurface(input, {&cancel, true});
+        result.origin = "cooked";
+        if (cooked && !cancel.load() && !own.cacheDir.empty() && mc2terrain::storeCachedSurfaceAsset(own.cacheDir, *cooked)) result.origin = "cooked+stored";
+    }
+    if (!cooked || cancel.load()) return {};
+    cooked->sourceHash = key;
+    result.colors.resize(cooked->macroColor.size());
+    const uint32_t rows = cooked->height;
+    constexpr uint32_t kBand = 64;
+    std::atomic<uint32_t> next{0};
+    const auto drain = [&] {
+        for (uint32_t b; !cancel.load(std::memory_order_relaxed) && (b = next.fetch_add(1, std::memory_order_relaxed)) * kBand < rows;)
+            pack_macro_rows(*cooked, input.srgb, result.colors.data(), b * kBand, std::min(rows, (b + 1) * kBand));
+    };
+    {
+        std::vector<std::jthread> pool;
+        const unsigned lanes = std::clamp(std::thread::hardware_concurrency(), 2u, 16u) - 1u;
+        for (unsigned w = 1; w < lanes; ++w) pool.emplace_back([&] { mc2terrain::setCurrentThreadBelowNormal(); drain(); });
+        drain();
+    }
+    if (cancel.load()) return {};
+    // The packed entry is written here, beside the load (temporary file, then rename: a quit leaves no half file).
+    mc2terrain::storeCachedPackedSurface(own.cacheDir, *cooked, input.srgb,
+        {reinterpret_cast<const uint8_t*>(result.colors.data()), result.colors.size() * sizeof(uint32_t)});
+    result.cooked = std::move(cooked);
+    return result;
+}
+
+void start_early_colormap() {
+    auto& slot = early_colormap_slot();
+    slot.abandon();
+    auto* fields = gos_TerrainFieldStore();
+    Mc2TerrainTier1Feed feed{};
+    if (!fields || !mc2_terrain_tier1_get_load_feed(&feed) || !feed.colormapBytes || feed.colormapVersion == 0) return;
+    const auto& atlas = fields->colormapAtlas();
+    if (atlas.version != feed.colormapVersion || !mc2terrain::surfaceMissionCook().empty()) return;
+    auto own = std::make_shared<EarlyColormapInputs>();
+    fill_macro_cook_input(own->input, feed, atlas, colormap_cook_params(feed));
+    own->atlas = atlas.bytes;
+    own->format = atlas.vkFormat;
+    own->cacheDir = terrain_cache_dir();
+    if (own->input.followCoast) {
+        own->shore.assign(own->input.shore.begin(), own->input.shore.end());
+        own->input.shore = own->shore;
+    }
+    slot.start([own](const std::atomic<bool>& cancel) { return run_early_colormap(*own, cancel); });
 }
 
 // ---------------------------------------------------------------------------
@@ -1141,3 +1258,7 @@ void refresh_biased_samplers(TerrainIsland* s) {
 
 } // namespace
 
+
+// Called from mclib/terrain.cpp: after the dense recipe build (every cook input is final) and from Terrain::destroy (a load given up).
+extern "C" void mc2_vk_terrain_colormap_early_start() { vk_terrain_detail::start_early_colormap(); }
+extern "C" void mc2_vk_terrain_colormap_early_abandon() { vk_terrain_detail::early_colormap_slot().abandon(); }

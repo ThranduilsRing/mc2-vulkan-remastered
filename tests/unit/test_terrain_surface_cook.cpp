@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <thread>
 #define STB_IMAGE_STATIC
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_JPEG
@@ -693,4 +694,47 @@ TEST_CASE("surface cook on all cores: every texel equals the single-texel evalua
     }
     const auto last = mc2terrain::evaluateSurfaceMacro(in, (in.outputWidth - 0.5f) / in.outputWidth, (in.outputHeight - 0.5f) / in.outputHeight);
     CHECK(std::memcmp(cooked->macroColor.back().data(), last.data(), sizeof(last)) == 0);
+}
+
+TEST_CASE("early cook slot: a matching key hands the result over, a mismatch or a given-up load never does") {
+    using mc2terrain::EarlyCookResult;
+    const auto done = [](uint64_t key) {
+        return [key](const std::atomic<bool>&) { EarlyCookResult r; r.key = key; r.origin = "cooked"; return std::optional<EarlyCookResult>(std::move(r)); };
+    };
+    mc2terrain::EarlyCookSlot slot;
+    CHECK_FALSE(slot.take(7));                       // nothing started
+    slot.start(done(7));
+    const auto hit = slot.take(7);                   // match: the result is handed over once
+    REQUIRE(hit); CHECK(hit->key == 7);
+    CHECK_FALSE(slot.running()); CHECK_FALSE(slot.take(7));
+    slot.start(done(7));
+    CHECK_FALSE(slot.take(8));                       // mismatch: an input changed after the start, the result is thrown away
+    CHECK_FALSE(slot.running());
+    slot.start(done(0));
+    CHECK_FALSE(slot.take(0));                       // key 0 is "no valid input", never a hit
+    // Abandoned: the job sees the cancel and ends, nothing is kept; a second start cancels the first.
+    std::atomic<int> saw{0};
+    const auto waits = [&saw](const std::atomic<bool>& cancel) {
+        while (!cancel.load()) std::this_thread::yield();
+        saw.fetch_add(1);
+        return std::optional<EarlyCookResult>();
+    };
+    slot.start(waits);
+    slot.abandon();
+    CHECK(saw.load() == 1); CHECK_FALSE(slot.running()); CHECK_FALSE(slot.take(7));
+    slot.start(waits);
+    slot.start(done(9));
+    CHECK(saw.load() == 2);
+    CHECK(slot.take(9));
+    // A cancelled cook returns nothing, so a given-up load never publishes a part-filled asset; an uncancelled one keeps its bytes.
+    std::vector<uint8_t> rgba(64 * 48 * 4, 90);
+    mc2terrain::SurfaceCookInput in;
+    in.rgba = rgba; in.colorWidth = 64; in.colorHeight = 48; in.topLeftX = -1000; in.topLeftY = 1000; in.worldSpan = 2000;
+    in.outputWidth = 1024; in.outputHeight = 1024;
+    std::atomic<bool> cancel{true};
+    CHECK_FALSE(mc2terrain::cookSurface(in, {&cancel, true}));
+    cancel = false;
+    const auto whole = mc2terrain::cookSurface(in, {&cancel, true});
+    REQUIRE(whole);
+    CHECK(mc2terrain::encodeSurfaceAsset(*whole) == mc2terrain::encodeSurfaceAsset(*mc2terrain::cookSurface(in)));
 }

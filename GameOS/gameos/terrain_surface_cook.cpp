@@ -12,8 +12,51 @@
 #if defined(_M_X64) || defined(__SSE2__)
 #include <emmintrin.h>
 #endif
+#ifdef _WIN32
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
 
 namespace mc2terrain {
+void setCurrentThreadBelowNormal() {
+#ifdef _WIN32
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+#endif
+}
+
+struct EarlyCookSlot::State {
+    std::atomic<bool> cancel{false};
+    std::optional<EarlyCookResult> result;   // written by the thread before it ends, read after the join
+    std::thread thread;
+};
+
+void EarlyCookSlot::start(Job job) {
+    abandon();
+    auto state = std::make_unique<State>();
+    State* raw = state.get();
+    state->thread = std::thread([raw, job = std::move(job)] {
+        setCurrentThreadBelowNormal();
+        raw->result = job(raw->cancel);
+    });
+    state_ = std::move(state);
+}
+
+std::optional<EarlyCookResult> EarlyCookSlot::take(uint64_t key) {
+    if (!state_) return {};
+    const auto state = std::move(state_);
+    state->thread.join();
+    if (key == 0 || !state->result || state->result->key != key || state->cancel.load()) return {};
+    return std::move(state->result);
+}
+
+void EarlyCookSlot::abandon() {
+    if (!state_) return;
+    state_->cancel.store(true);
+    state_->thread.join();
+    state_.reset();
+}
+
 std::array<float, 6> terrainPatchHeightErrors(std::span<const float> heights, uint32_t side,
     uint32_t originX, uint32_t originY, uint32_t quadsX, uint32_t quadsY) {
     std::array<float, 6> errors;
@@ -485,9 +528,11 @@ bool coastBlockClear(const SurfaceCookInput& in, float u0, float u1, float v0, f
 } // namespace
 #endif
 
-std::optional<SurfaceAsset> cookSurface(const SurfaceCookInput& in) {
+std::optional<SurfaceAsset> cookSurface(const SurfaceCookInput& in, const SurfaceCookControl& control) {
     const uint64_t source = surfaceCookSourceHash(in);
     if (source == 0) return {};
+    const auto cancelled = [&] { return control.cancel && control.cancel->load(std::memory_order_relaxed); };
+    if (cancelled()) return {};
     SurfaceAsset candidate;
     candidate.width = in.outputWidth; candidate.height = in.outputHeight; candidate.sourceHash = source;
     candidate.macroColor.resize(static_cast<size_t>(candidate.width) * candidate.height);
@@ -573,16 +618,16 @@ std::optional<SurfaceAsset> cookSurface(const SurfaceCookInput& in) {
         std::atomic<uint32_t> nextBand{0};
         constexpr uint32_t kBand = 8;
         const auto drain = [&] {
-            for (uint32_t b; (b = nextBand.fetch_add(1, std::memory_order_relaxed)) * kBand < candidate.height;)
+            for (uint32_t b; !cancelled() && (b = nextBand.fetch_add(1, std::memory_order_relaxed)) * kBand < candidate.height;)
                 rows(b * kBand, std::min(candidate.height, (b + 1) * kBand));
         };
         {
             std::vector<std::jthread> pool;
-            for (unsigned w = 1; w < lanes; ++w) pool.emplace_back(drain);
+            for (unsigned w = 1; w < lanes; ++w) pool.emplace_back([&] { if (control.belowNormal) setCurrentThreadBelowNormal(); drain(); });
             drain();
         }
     } else rows(0,candidate.height);
-    if (!validSurfaceAsset(candidate, source)) return {};
+    if (cancelled() || !validSurfaceAsset(candidate, source)) return {};
     return candidate;
 }
 
