@@ -496,6 +496,9 @@ struct TerrainPipelineRecipe {
     bool cache = false;
     // PERF-54 A1 (gate MC2_TERRAIN_DEPTH_PREPASS): depthOnly = vertex stage only, colour masked, depth written; depthEqual = the colour pipeline at depth EQUAL, no write.
     bool depthOnly = false, depthEqual = false;
+    // Snapshot on the render owner. Looking up the context on a planar
+    // compile worker would wait for presentation and assert render ownership.
+    VkDriverId driver = VK_DRIVER_ID_MAX_ENUM;
 };
 mc2vk::OwnedPipeline build_terrain_pipeline(const TerrainPipelineRecipe& recipe,
     const mc2::terrain::TerrainSpecKey* key = nullptr);

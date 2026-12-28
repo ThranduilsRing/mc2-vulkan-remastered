@@ -647,8 +647,7 @@ void terrain_fill_pipeline(TerrainPipelineBuild& B, const TerrainPipelineRecipe&
 mc2vk::OwnedPipeline build_terrain_pipeline(const TerrainPipelineRecipe& r,
     const mc2::terrain::TerrainSpecKey* key) {
     TerrainPipelineBuild b;
-    const auto driver = r.planar ? mc2vk::getOrCreateEngineVulkanContext().driverId() : VK_DRIVER_ID_MAX_ENUM;
-    terrain_fill_pipeline(b, r, key, driver);
+    terrain_fill_pipeline(b, r, key, r.driver);
     // PERF-54 (MC2_DIAG_TAGS=TERRAIN_SPEC only): every specialisation (id=value), the data size and FNV-1a, the create flags and the recipe
     // fields of each terrain pipeline, so a cold compile and a pipeline-cache hit can be compared line by line. Off by default; no image change.
     if (mc2_diag::tagRequested("TERRAIN_SPEC")) {
@@ -888,6 +887,7 @@ bool init_island(TerrainIsland* s, int w, int h) {
         const int32_t csmDebugSpec = std::atoi(mc2::gate::str<"MC2_SHADOW_DEBUG_MODE">().c_str());
         TerrainPipelineRecipe recipe{s->device, s->vert.get(), s->frag.get(), s->playout.get(),
             s->colorRes->format, s->normalRes->format, s->depthRes->format, csmDebugSpec};
+        recipe.driver = ctx.driverId();
         recipe.cache = cache;
         const bool prepass = !s->planar && mc2::gate::get<"MC2_TERRAIN_DEPTH_PREPASS">();   // PERF-54 A1
         recipe.depthEqual = prepass;

@@ -333,6 +333,7 @@ struct Pool {
     std::deque<Job> jobs;   // publishing scene recipes cannot invalidate a worker or claim's Job reference
     std::unordered_map<uint64_t, size_t> byKey;
     std::deque<Job*> work;   // order can change without moving a live job
+    std::packaged_task<void()> specialization;
     struct Module { std::once_flag once; VkShaderModule handle = VK_NULL_HANDLE; };
     std::unordered_map<uint64_t, Module> modules;   // stable references until stop joins every worker
     std::vector<std::thread> threads; Stats st;
@@ -573,8 +574,16 @@ void workerMain(bool serveRequests) {
         {   std::unique_lock l(p.m);
             p.cv.wait(l, [&] {
                 while (!p.work.empty() && !p.work.front()->slot.pending()) p.work.pop_front();
-                return p.stopping || !p.work.empty() || (!p.awaitingScene && !serveRequests);
+                return p.stopping || !p.work.empty() || p.specialization.valid() || (!p.awaitingScene && !serveRequests);
             });
+            if (!p.stopping && p.work.empty() && p.specialization.valid()) {
+                // Compilation re-enters infra and may claim a replayed recipe.
+                // Never hold the pool lock across either call.
+                auto task = std::move(p.specialization);
+                l.unlock();
+                task();
+                continue;
+            }
             if (p.stopping || p.work.empty()) return;
             job = p.work.front(); p.work.pop_front(); job->slot.begin();
             jobCount = p.jobs.size();
@@ -642,6 +651,17 @@ static VkPipeline takeMatching(Pool& p, Job& j, Entry& entry) {
     ++p.st.adopted;
     if (j.island >= 0) ++p.islands[j.island].adopted;
     return j.slot.take();
+}
+
+bool trySpecialization(std::packaged_task<void()> task) {
+    Pool& p = pool();
+    std::unique_lock l(p.m, std::try_to_lock);
+    // Leave first-use work ahead of optional compiles. One waiting slot
+    // bounds the backlog when both terrain views change together.
+    if (!l || p.stopping || !p.st.workers || !p.work.empty() || p.specialization.valid()) return false;
+    p.specialization = std::move(task);
+    p.cv.notify_all();   // claim waiters share this condition variable
+    return true;
 }
 
 bool canDefer(std::string_view island, std::string_view variant) {
@@ -880,7 +900,13 @@ void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path&
 }
 void stop() {
     Pool& p = pool();
-    { std::lock_guard l(p.m); p.stopping = true; }
+    {
+        std::lock_guard l(p.m);
+        p.stopping = true;
+        // Break an unstarted task's promise so its owner can drain. Running
+        // tasks finish before the join below releases any Vulkan objects.
+        p.specialization = {};
+    }
     p.cv.notify_all();
     for (auto& t : p.threads) if (t.joinable()) t.join();
     p.threads.clear();

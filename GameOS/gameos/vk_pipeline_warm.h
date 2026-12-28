@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <string>
 #include <string_view>
 #include <memory>
@@ -35,6 +36,9 @@ VkPipeline claim(VkDevice device, Entry& entry, bool canTake);
 // for a driver call. VK_INCOMPLETE leaves the general pipeline in use.
 VkResult request(VkDevice device, Entry& entry, VkPipeline* out);
 bool canDefer(std::string_view island, std::string_view variant);
+// Only for optimizations with a complete general pipeline. The caller
+// retains its inputs until the associated future is ready or abandoned.
+bool trySpecialization(std::packaged_task<void()> task);
 // Called every ~25 ms while claim() waits on a worker, with no lock held, so a loading screen keeps presenting through the wait.
 void setWaitPump(void (*pump)());
 // The pipeline now exists (creation order records criticality for the manifest).

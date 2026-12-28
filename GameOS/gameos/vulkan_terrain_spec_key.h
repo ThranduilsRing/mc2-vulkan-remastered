@@ -74,8 +74,8 @@ public:
     }
     bool compiling() const { return pending_.valid(); }
     bool failed() const { return failed_; }
-    template<class Compile, class Retire>
-    Pipe* select(TerrainSpecKey key, bool enabled, Compile compile, Retire retire) {
+    template<class Compile, class Retire, class Launch>
+    Pipe* select(TerrainSpecKey key, bool enabled, Compile compile, Retire retire, Launch launch) {
         ++clock_;
         if (pending_.valid() && pending_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
             try {
@@ -98,9 +98,12 @@ public:
         if (stable_ >= 30 && !failed_ && !pending_.valid()) {
             const auto generation = generation_;
             try {
-                pending_ = std::async(std::launch::async, [key, generation, compile = std::move(compile)]() mutable {
+                pending_ = launch([key, generation, compile = std::move(compile)]() mutable {
                     return Result{key, generation, compile()};
                 });
+                // A busy or disabled pool leaves the general shader active.
+                // Back off instead of allocating a fresh task on every draw.
+                if (!pending_.valid()) stable_ = 1;
             } catch (...) { failed_ = true; }
         }
         return nullptr;
