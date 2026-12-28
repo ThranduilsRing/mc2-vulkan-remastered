@@ -3,6 +3,7 @@
 #include "Platform/DataPath.hpp"
 #include "Platform/FileSystem.hpp"
 #include "UiDefs_internal.h"
+#include <cstdint>
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"   // str<>()
 
@@ -150,9 +151,15 @@ static bool parseUInt(const std::string& s, unsigned int& out)
 {
     try {
         const std::string t = trim(s);
-        if (!t.empty() && t.front() == '-')
-            return false;
         std::size_t pos = 0;
+        if (!t.empty() && t.front() == '-') {
+            // signed 32-bit colours wrap as in 0.2.1 (-16711680 -> 0xFF010000)
+            const long long sv = std::stoll(t, &pos, 0);
+            if (pos == 0 || pos != t.size() || sv < INT32_MIN)
+                return false;
+            out = static_cast<unsigned int>(static_cast<std::int32_t>(sv));
+            return true;
+        }
         unsigned long v = std::stoul(t, &pos, 0);
         if (pos == 0 || pos != t.size())
             return false;

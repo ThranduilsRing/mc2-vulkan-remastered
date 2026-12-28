@@ -136,3 +136,23 @@ TEST_CASE("list scroll: only save/load lists keep their place when items change"
     CHECK(UiDefs::listScrollAfterItemsChange(12, true, 60, 10) == 12);
     CHECK(UiDefs::listScrollAfterItemsChange(50, true, 20, 10) == 10);
 }
+
+// parseUInt sliced from gui/UiDefs_parse.cpp: signed legacyColor wraps as in 0.2.1 (quit dialog pane -16711680)
+#include <cstdint>
+#include <string>
+namespace ui_parse_uint_test {
+static std::string trim(const std::string& s) { return s; }
+#include "ui_parse_uint.inc"
+TEST_CASE("parseUInt: signed 32-bit colour wraps, out of range and junk rejected") {
+    unsigned int v = 7;
+    CHECK(parseUInt("-16711680", v));
+    CHECK(v == 0xFF010000u);
+    v = 7;
+    CHECK(parseUInt("0xFF000000", v));
+    CHECK(v == 0xFF000000u);
+    v = 7;
+    CHECK_FALSE(parseUInt("-4294967296", v));
+    CHECK_FALSE(parseUInt("-12x", v));
+    CHECK(v == 7u);
+}
+}

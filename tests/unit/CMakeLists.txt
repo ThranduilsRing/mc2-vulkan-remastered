@@ -1155,8 +1155,11 @@ mc2_height_slice(broken_mod_shared_button gui/logisticsscreen.cpp
 foreach(slice validate_scene shared_layout shared_button)
     file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/broken_mod_${slice}.inc" CONTENT "${broken_mod_${slice}}")
 endforeach()
+mc2_height_slice(ui_parse_uint gui/UiDefs_parse.cpp
+    "static bool parseUInt(" "unsigned int parseColor(")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ui_parse_uint.inc" CONTENT "${ui_parse_uint}")
 target_sources(mc2_tests PRIVATE test_broken_mod_shared.cpp)
-set_source_files_properties(test_broken_mod_shared.cpp PROPERTIES
+set_source_files_properties(test_broken_mod_shared.cpp test_ui_defs_lockstep.cpp PROPERTIES
     INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 file(READ "${MC2_WORKTREE_ROOT}/mclib/camera.h" camera_source)
 string(REPLACE ";" "@SC@" camera_source "${camera_source}")
