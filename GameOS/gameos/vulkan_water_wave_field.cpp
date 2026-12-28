@@ -147,17 +147,19 @@ void record_wave_field(WaterIsland* s, VkCommandBuffer cb, uint32_t par, uint32_
     }
     if (b.fft) {   // rows write the complex rows, columns read them back: both in the levels' own texels
         mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_COMPUTE, b.fft.get());
-        for (int32_t column = 0; column < 2; ++column) {
-            vkCmdPushConstants(cb, b.layout.get(), VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(column), &column);
-            {
-                MC2_VK_GPU_SCOPE(fftScope, cb, column ? "VKIsl.Water.WaveField.Columns" : "VKIsl.Water.WaveField.Rows");
-                vkCmdDispatch(cb, column ? WaveField::kFftColumns : WaveField::kFftRowGroups, WaveField::kLayers, 1);
-            }
-            if (column == 0)
-                mc2vk::sync::cmdImageBarrier(ctx, cb, b.image.get(), kWaveRange, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                    VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+        int32_t pass = 0;
+        vkCmdPushConstants(cb, b.layout.get(), VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pass), &pass);
+        {
+            MC2_VK_GPU_SCOPE(rowScope, cb, "VKIsl.Water.WaveField.Rows");
+            vkCmdDispatch(cb, WaveField::kFftRowGroups, WaveField::kLayers, 1);
         }
+        mc2vk::sync::cmdImageBarrier(ctx, cb, b.image.get(), kWaveRange, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+            VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+            VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+        pass = 1;
+        vkCmdPushConstants(cb, b.layout.get(), VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pass), &pass);
+        MC2_VK_GPU_SCOPE(columnScope, cb, "VKIsl.Water.WaveField.Columns");
+        vkCmdDispatch(cb, WaveField::kFftColumns, WaveField::kLayers, 1);
     }
     mc2vk::sync::cmdImageBarrier(ctx, cb, b.image.get(), kWaveRange, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
         VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
