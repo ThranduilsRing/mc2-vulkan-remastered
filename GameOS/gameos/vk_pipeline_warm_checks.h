@@ -12,9 +12,12 @@
 namespace mc2vk::warm {
 
 // The driver may use threads of its own. Bound concurrent driver calls even on a
-// large machine and leave at least two logical CPUs for loading and presentation.
+// large machine and leave two logical CPUs for loading and presentation. With two or fewer
+// CPUs one worker (below-normal priority) still runs: otherwise every shader compiles on the
+// main thread at first use and the loading picture stands still.
 constexpr unsigned workerBudget(unsigned available) {
-    if (available <= 2) return 0;
+    if (available == 0) return 0;
+    if (available <= 2) return 1;
     return available > 14 ? 12 : available - 2;
 }
 

@@ -865,7 +865,7 @@ void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path&
             p.work.push_back(&p.jobs.back());
         }
     }
-    // Workers leave two cores to the game; with two or fewer cores the warm-up stays off so loading is never slower.
+    // Workers leave two cores to the game; with two or fewer cores one below-normal worker still compiles ahead of first use.
     const unsigned workers = enabled && (!p.jobs.empty() || p.awaitingScene) ? n : 0u;
     // Thread exhaustion must leave a usable synchronous path.
     std::lock_guard l(p.m);

@@ -7,7 +7,8 @@ using namespace mc2vk::warm;
 
 TEST_CASE("pipeline pool respects affinity, reserves load cores and bounds driver concurrency") {
     CHECK(workerBudget(0) == 0);
-    CHECK(workerBudget(2) == 0);
+    CHECK(workerBudget(1) == 1);   // a small PC still gets one worker, never all compiles on the main thread
+    CHECK(workerBudget(2) == 1);
     CHECK(workerBudget(3) == 1);
     CHECK(workerBudget(6) == 4);
     CHECK(workerBudget(10) == 8);
