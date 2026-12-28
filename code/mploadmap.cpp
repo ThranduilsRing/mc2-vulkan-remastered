@@ -371,10 +371,10 @@ void MPLoadMap::seedFromFile( mc2::czstring pFileName )
 
 void MPLoadMap::seedFromCampaign()
 {
-		FullPathFileName findPath;
-
 		mc2::NewestSave newest;	// order-independent: (group, completedMissions, name) -- see save_select.h
 		FitIniFile tmpFile;
+		char campaignFileName[256];
+		campaignFileName[0] = 0;
 
 		for (auto& leafName : mc2::platform::GlobLooseFiles(savePath, "*.fit"))
 		{
@@ -391,6 +391,11 @@ void MPLoadMap::seedFromCampaign()
 
 					tmpFile.readIdLong( "Group ", group );
 					tmpFile.readIdLong( "CompletedMissions", missions );
+					if (newest.beats(group, missions, leaf))
+					{
+						campaignFileName[0] = 0;
+						tmpFile.readIdString( "CampaignFile", campaignFileName, 255 );
+					}
 					newest.consider( group, missions, leaf );
 				 }
 
@@ -402,23 +407,7 @@ void MPLoadMap::seedFromCampaign()
 
 		 if ( newest.valid() )
 		 {
-			 findPath.init( savePath, newest.name.c_str(), ".fit" );
-			 FitIniFile file;
-			 long group = 0;
-			 long missions = 0;
-			 char campaignFileName[256];
-			 campaignFileName[0] = 0;
-			 if ( NO_ERR == file.open( findPath ) )
-			 {
-				 if ( NO_ERR == file.seekBlock( "General" ) )
-				 {
-					file.readIdLong( "Group ", group );
-					file.readIdLong( "CompletedMissions", missions );
-					file.readIdString( "CampaignFile", campaignFileName, 255 );
-				 }
-			 }
-
-			 if ( strlen( campaignFileName ) && ( group || missions ) )
+			 if ( strlen( campaignFileName ) && ( newest.group || newest.missions ) )
 			 {
 				FitIniFile campaignFile;
 				if ( NO_ERR == campaignFile.open( campaignFileName ) )
