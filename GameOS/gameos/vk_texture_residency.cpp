@@ -214,10 +214,10 @@ std::shared_ptr<TextureResidency::Image> TextureResidency::upload(const RenderCo
     const auto policy=RenderCore::gpuResidencyPolicy(mediumHdri ? 2 : mc2::options::current().shadowQuality);
     const auto maxEdge=std::min(floating?policy.terrainEdge:policy.textureEdge,deviceProps.limits.maxImageDimension2D);
     const bool placeholder=static_cast<uint64_t>(w)*h<=4;
-    const uint64_t need=static_cast<uint64_t>(expected)*2 + 128*1024;
+    const uint64_t admitBytes=static_cast<uint64_t>(expected)*2 + 128*1024;
     const uint64_t limit=infra::budget();
-    const bool textureFits=placeholder || RenderCore::gpuFits(RenderCore::textureResidencyBudget(limit),limit-infra::headroom(),0,need);
-    if (w>maxEdge || h>maxEdge || static_cast<uint64_t>(expected)*2>RenderCore::textureUploadCap(policy,mc2::options::current().shadowQuality,infra::physicalBudget()) || !textureFits || !infra::admit(need)) {
+    const bool textureFits=placeholder || RenderCore::gpuFits(RenderCore::textureResidencyBudget(limit),limit-infra::headroom(),0,admitBytes);
+    if (w>maxEdge || h>maxEdge || static_cast<uint64_t>(expected)*2>RenderCore::textureUploadCap(policy,mc2::options::current().shadowQuality,infra::physicalBudget()) || !textureFits || !infra::admit(admitBytes)) {
         if (image.mipCount>1) {
             RenderCore::KtxImage reduced=image;
             const size_t skip=image.mipByteOffsets[1];
