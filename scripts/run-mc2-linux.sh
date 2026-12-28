@@ -14,7 +14,6 @@ if [ "${1:-}" = "--check-system" ]; then
 fi
 
 ldd_cmd=${MC2_LDD:-ldd}
-ldconfig_cmd=${MC2_LDCONFIG:-ldconfig}
 notify_cmd=${MC2_NOTIFY_SEND:-notify-send}
 os_release=${MC2_OS_RELEASE:-/etc/os-release}
 drm_dir=${MC2_DRM_DIR:-/sys/class/drm}
@@ -78,21 +77,24 @@ if [ -n "$glibc_needed" ]; then
     fail "this system is too old to run the game: it needs glibc $glibc_needed, found glibc ${glibc_have:-unknown}. Ubuntu 24.04, Debian 13, Fedora 39 or newer work, or run the Windows version through Proton."
 fi
 
+if [ -n "$gpu" ]; then card="your $gpu card"; else card="your graphics card"; fi
+# The loader result comes from ldd, which sees LD_LIBRARY_PATH like the game does.
+if printf '%s\n' "$ldd_out" | grep -q 'libvulkan\.so\.1.*not found'; then
+    fail "no Vulkan driver: the Vulkan loader (libvulkan.so.1) was not found for $card. Install it with: $(vulkan_cmd)"
+fi
+
+# Driver files are searched where the Vulkan loader searches; a miss only warns, the loader has the last word.
 have_icd=
 if [ -n "${VK_DRIVER_FILES:-}" ] && [ -e "${VK_DRIVER_FILES%%:*}" ]; then have_icd=1; fi
 if [ -n "${VK_ICD_FILENAMES:-}" ] && [ -e "${VK_ICD_FILENAMES%%:*}" ]; then have_icd=1; fi
 if [ -z "$have_icd" ]; then
-    for d in $icd_dirs; do
-        if ls "$d"/*.json >/dev/null 2>&1; then have_icd=1; break; fi
+    search="${XDG_DATA_HOME:-${HOME:-/nonexistent}/.local/share}:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}:${XDG_CONFIG_HOME:-${HOME:-/nonexistent}/.config}:${XDG_CONFIG_DIRS:-/etc/xdg}"
+    for d in $icd_dirs $(printf '%s' "$search" | tr ':' ' '); do
+        if ls "$d"/*.json >/dev/null 2>&1 || ls "$d"/vulkan/icd.d/*.json >/dev/null 2>&1; then have_icd=1; break; fi
     done
 fi
-have_loader=1
-if command -v ${ldconfig_cmd%% *} >/dev/null 2>&1 && ! $ldconfig_cmd -p 2>/dev/null | grep -q 'libvulkan\.so\.1'; then
-    have_loader=
-fi
-if [ -z "$have_icd" ] || [ -z "$have_loader" ]; then
-    if [ -n "$gpu" ]; then card="your $gpu card"; else card="your graphics card"; fi
-    fail "no Vulkan driver was found for $card. Install it with: $(vulkan_cmd)"
+if [ -z "$have_icd" ]; then
+    printf 'run-mc2: no Vulkan driver file was found for %s. If the game does not start, install it with: %s\n' "$card" "$(vulkan_cmd)" >&2
 fi
 
 missing=$(printf '%s\n' "$ldd_out" | awk '/not found/ {print $1}' | sort -u | tr '\n' ' ')

@@ -15,10 +15,6 @@ cat > "$work/ldd.sh" <<'EOF'
 #!/bin/sh
 if [ "${1:-}" = "--version" ]; then echo "ldd (GNU libc) 2.35"; else printf '%s\n' "$FAKE_LDD"; fi
 EOF
-cat > "$work/ldconfig.sh" <<'EOF'
-#!/bin/sh
-echo "libvulkan.so.1 (libc6,x86-64) => /lib/libvulkan.so.1"
-EOF
 cat > "$work/notify.sh" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$2" > "$NOTIFY_OUT"
@@ -30,7 +26,7 @@ check() { # os-release text | ldd output | has ICD | expected words (space list)
     rm -f "$work/icd/driver.json"; mkdir -p "$work/icd"; [ "$3" = no ] || printf '{}\n' > "$work/icd/driver.json"
     rm -f "$work/notify.txt"
     rc=0
-    env MC2_LDD="sh $work/ldd.sh" MC2_LDCONFIG="sh $work/ldconfig.sh" MC2_NOTIFY_SEND="sh $work/notify.sh" \
+    env MC2_LDD="sh $work/ldd.sh" MC2_NOTIFY_SEND="sh $work/notify.sh" \
         MC2_OS_RELEASE="$work/os-release" MC2_VULKAN_ICD_DIRS="$work/icd" MC2_DRM_DIR="$work/drm" \
         FAKE_LDD="$(cat "$work/ldd.out")" NOTIFY_OUT="$work/notify.txt" \
         sh "$pkg/run-mc2-linux.sh" 2>"$work/err.txt" || rc=$?
@@ -57,9 +53,24 @@ check 'ID=arch
 ' 'libcurl.so.4 => not found
 ' yes "missing libraries libcurl.so.4 sudo pacman vulkan-icd-loader gcc-libs mesa"
 check 'ID=ubuntu
-' '' no "no Vulkan driver AMD sudo apt libvulkan1 mesa-vulkan-drivers"
+' 'libvulkan.so.1 => not found
+' yes "no Vulkan driver AMD sudo apt libvulkan1 mesa-vulkan-drivers"
 check 'ID=fedora
-' '' no "no Vulkan driver AMD sudo dnf vulkan-loader mesa-vulkan-drivers"
+' 'libvulkan.so.1 => not found
+' yes "no Vulkan driver AMD sudo dnf vulkan-loader mesa-vulkan-drivers"
 check 'ID=arch
-' '' no "no Vulkan driver AMD sudo pacman vulkan-icd-loader mesa"
+' 'libvulkan.so.1 => not found
+' yes "no Vulkan driver AMD sudo pacman vulkan-icd-loader mesa"
+# A working system passes, also with the driver file only under the user's XDG_DATA_HOME, and a missing driver file only warns.
+printf 'ID=ubuntu\n' > "$work/os-release"
+rm -f "$work/icd/driver.json"
+mkdir -p "$work/xdg/vulkan/icd.d"; printf '{}\n' > "$work/xdg/vulkan/icd.d/driver.json"
+for xdg in "$work/xdg" "$work/nothing"; do
+    rc=0
+    env MC2_LDD="sh $work/ldd.sh" MC2_NOTIFY_SEND="sh $work/notify.sh" MC2_OS_RELEASE="$work/os-release" \
+        MC2_VULKAN_ICD_DIRS="$work/icd" MC2_DRM_DIR="$work/drm" XDG_DATA_HOME="$xdg" XDG_DATA_DIRS="$work/nothing" \
+        FAKE_LDD="" NOTIFY_OUT="$work/notify.txt" sh "$pkg/run-mc2-linux.sh" --check-system 2>"$work/err.txt" || rc=$?
+    [ "$rc" -eq 0 ] || { echo "FAIL working system refused: $(cat "$work/err.txt")"; code=1; }
+done
+grep -q "no Vulkan driver file" "$work/err.txt" || { echo "FAIL no warning without driver file"; code=1; }
 exit $code
