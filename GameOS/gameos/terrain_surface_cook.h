@@ -59,10 +59,10 @@ struct EarlyCookResult {
 class EarlyCookSlot {
 public:
     using Job = std::function<std::optional<EarlyCookResult>(const std::atomic<bool>& cancel)>;
-    EarlyCookSlot() = default;
+    EarlyCookSlot();
     EarlyCookSlot(const EarlyCookSlot&) = delete;
     EarlyCookSlot& operator=(const EarlyCookSlot&) = delete;
-    ~EarlyCookSlot() { abandon(); }
+    ~EarlyCookSlot();
     void start(Job job);
     std::optional<EarlyCookResult> take(uint64_t key);
     void abandon();

@@ -31,6 +31,9 @@ struct EarlyCookSlot::State {
     std::thread thread;
 };
 
+EarlyCookSlot::EarlyCookSlot() = default;
+EarlyCookSlot::~EarlyCookSlot() { abandon(); }
+
 void EarlyCookSlot::start(Job job) {
     abandon();
     auto state = std::make_unique<State>();
