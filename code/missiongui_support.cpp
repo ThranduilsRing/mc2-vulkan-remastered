@@ -32,7 +32,7 @@ bool gamepadTacticalLive()
 {
 	if (!mission || !mission->isActive()) return false;
 	// The quit/abort question owns the pad: a tactical binding on Ctrl+Enter must not confirm it.
-	const PauseWindow* pw = controlGui.getPauseWnd();
+	const PauseWindow* pw = ControlGui::instance ? ControlGui::instance->getPauseWnd() : nullptr;
 	return !(pw && pw->confirmDialogUp());
 }
 [[maybe_unused]] const bool s_gamepadTacticalHooked = (gos::gamepad::g_tacticalLive = &gamepadTacticalLive, true);
