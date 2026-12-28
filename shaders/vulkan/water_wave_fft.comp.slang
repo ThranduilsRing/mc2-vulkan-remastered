@@ -71,15 +71,16 @@ void main(uint3 group : SV_GroupID, uint index : SV_GroupIndex) {
         int g = int(group.x), mip = 0;
         while (g >= (WT_SIZE >> mip) / 2) { g -= (WT_SIZE >> mip) / 2; ++mip; }
         const int size = WT_SIZE >> mip, layer = int(group.y), bits = 9 - mip;
-        for (int c = i; c < size; c += 256)
-            for (int k = 0; k < 2; ++k) gSpec[k * WT_SIZE + wtRev(c, bits)] = loadLevel(mip, int3(2 * g + k, c, layer)).xy;
+        // All reads of a thread are asked for before the first is used; the variances are the same in every texel of the level.
+        const int c1 = i + 256, k0 = i < size ? i : 0, k1 = c1 < size ? c1 : 0;
+        const float4 l00 = loadLevel(mip, int3(2 * g, k0, layer)), l10 = loadLevel(mip, int3(2 * g + 1, k0, layer));
+        const float4 l01 = loadLevel(mip, int3(2 * g, k1, layer)), l11 = loadLevel(mip, int3(2 * g + 1, k1, layer));
+        if (i < size) { gSpec[wtRev(i, bits)] = l00.xy; gSpec[WT_SIZE + wtRev(i, bits)] = l10.xy; }
+        if (c1 < size) { gSpec[wtRev(c1, bits)] = l01.xy; gSpec[WT_SIZE + wtRev(c1, bits)] = l11.xy; }
         GroupMemoryBarrierWithGroupSync();
         transform(size, i, 2);
-        for (int c = i; c < size; c += 256)
-            for (int k = 0; k < 2; ++k) {
-                const int3 q = int3(2 * g + k, c, layer);
-                storeLevel(mip, q, float4(gSpec[k * WT_SIZE + c], loadLevel(mip, q).zw));
-            }
+        if (i < size) { storeLevel(mip, int3(2 * g, i, layer), float4(gSpec[i], l00.zw)); storeLevel(mip, int3(2 * g + 1, i, layer), float4(gSpec[WT_SIZE + i], l10.zw)); }
+        if (c1 < size) { storeLevel(mip, int3(2 * g, c1, layer), float4(gSpec[c1], l01.zw)); storeLevel(mip, int3(2 * g + 1, c1, layer), float4(gSpec[WT_SIZE + c1], l11.zw)); }
         return;
     }
 
