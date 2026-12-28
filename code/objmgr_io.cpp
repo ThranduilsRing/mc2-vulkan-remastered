@@ -1518,7 +1518,7 @@ long GameObjectManager::Load (PacketFilePtr file, long packetNum, bool managerVa
 	// if the player is NOT looking at them!!
 	for (i=0;i<numBuildings;i++)
 	{
-		if (buildings[i]->getExists() && buildings[i]->isSpecialBuilding())
+		if (buildings[i]->isSpecialBuilding())
 		{
 			if (mc2_saved_objects::listHasRoom(numSpecialBuildings, MAX_SPECIAL_BUILDINGS))
 				specialBuildings[numSpecialBuildings++] = buildings[i];
@@ -1531,7 +1531,7 @@ long GameObjectManager::Load (PacketFilePtr file, long packetNum, bool managerVa
 	//Now, lets point every lit building to at least one power generator.
 	for (i=0;i<numBuildings;i++)
 	{
-		if (buildings[i]->getExists() && buildings[i]->isPowerSource())
+		if (buildings[i]->isPowerSource())
 		{
 			if (mc2_saved_objects::listHasRoom(numPowerGenerators, MAX_POWER_GENERATORS))
 				powerGenerators[numPowerGenerators++] = buildings[i];
