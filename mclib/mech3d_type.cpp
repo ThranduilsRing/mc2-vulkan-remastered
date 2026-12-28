@@ -825,8 +825,7 @@ glm::vec3 Mech3DAppearance::getWeaponNodePosition (long nodeId)
 		const std::string fallback = weaponNodeFallback(drawName, weaponNodes, [&](const std::string& n) { return mechShape->GetNodeNameId(n.c_str()) >= 0; });
 		static std::set<std::string> logged;
 		if (logged.insert(std::format("{}/{}", static_cast<const void*>(mechType), drawName)).second)
-			std::fprintf(stderr, "[WEAPON_NODE] mech type %p: node '%s' is not in the shape, drawn from '%s'
-", static_cast<const void*>(mechType), drawName.c_str(), fallback.empty() ? "(unit position)" : fallback.c_str());
+			std::fprintf(stderr, "[WEAPON_NODE] mech type %p: node '%s' is not in the shape, drawn from '%s'\n", static_cast<const void*>(mechType), drawName.c_str(), fallback.empty() ? "(unit position)" : fallback.c_str());
 		if (!fallback.empty()) drawName = fallback;
 	}
 
