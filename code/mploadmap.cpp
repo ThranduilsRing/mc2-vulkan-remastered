@@ -629,6 +629,7 @@ void MPLoadMap::update()
 	if ( bIsSingle && packScan.valid() && packScan.wait_for(std::chrono::seconds(0)) == std::future_status::ready )
 	{
 		packRows = packScan.get();
+		cachedLists.clear(); // groups cached before the scan finished may lack pack missions
 		for ( const auto& row : packRows )
 			if ( std::find(groups.begin(), groups.end(), row.group) == groups.end() )
 				groups.push_back(row.group);
