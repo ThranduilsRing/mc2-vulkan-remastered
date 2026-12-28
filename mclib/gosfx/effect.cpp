@@ -174,9 +174,9 @@ gosFX::Effect__Specification::Effect__Specification(
 	*stream >> event_count;
 	if (event_count > stream->GetBytesRemaining())
 	{
-		// More events than bytes: refuse. No events, stream at its end so the rest reads as zeros.
-		event_count = 0;
+		// More events than bytes: refuse. No events, stream at its end, the rest of the record is not read.
 		stream->SetPointer(static_cast<DWORD>(stream->GetSize()));
+		return;
 	}
 	m_events.reserve(event_count);
 	while (event_count-- > 0)
