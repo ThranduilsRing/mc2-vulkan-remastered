@@ -163,9 +163,10 @@ void TextureResidency::beginFrame(uint64_t frame, uint32_t frameSlot) {
     descriptorTable_->beginFrame(frameSlot);
 }
 
-std::shared_ptr<TextureResidency::Image> TextureResidency::upload(const RenderCore::KtxImage& image, bool useMips, Upload* async, uint32_t layers, bool arrayView, bool vegetation) {
+std::shared_ptr<TextureResidency::Image> TextureResidency::upload(const RenderCore::KtxImage& image, bool useMips, Upload* async, uint32_t layers, bool arrayView, bool vegetation, bool* memoryRefused) {
     ZoneScopedN("TextureResidency.Upload");
     ZoneValue(image.pixels.size());
+    if (memoryRefused) *memoryRefused = false;
     const bool rgba=image.vkFormat==37 || image.vkFormat==43 || image.vkFormat==VK_FORMAT_R8_UNORM;
     const bool floating=image.vkFormat==97 || image.vkFormat==100 || image.vkFormat==VK_FORMAT_R32G32_SFLOAT || image.vkFormat==VK_FORMAT_R32G32B32A32_SFLOAT;
     const size_t stride=image.vkFormat==VK_FORMAT_R8_UNORM ? 1u : image.vkFormat==VK_FORMAT_R32G32B32A32_SFLOAT ? 16u : (image.vkFormat==97 || image.vkFormat==VK_FORMAT_R32G32_SFLOAT) ? 8u : 4u;
@@ -194,7 +195,7 @@ std::shared_ptr<TextureResidency::Image> TextureResidency::upload(const RenderCo
         static std::atomic<uint64_t> loggedFormats{0};   // one line per unsupported format, not per texture
         const uint64_t bit=1ull<<(image.vkFormat&63u);
         if (!(loggedFormats.fetch_or(bit)&bit)) std::fprintf(stderr,"[VK_RESIDENCY v1] bc_unsupported vkFormat=%u fallback=rgba8 (logged once per format)\n",image.vkFormat);
-        return upload(*decoded,useMips,async,layers,arrayView,vegetation);
+        return upload(*decoded,useMips,async,layers,arrayView,vegetation,memoryRefused);
     }
     std::vector<VkBufferImageCopy> copies;
     size_t expected=0;
@@ -217,8 +218,9 @@ std::shared_ptr<TextureResidency::Image> TextureResidency::upload(const RenderCo
     const uint64_t admitBytes=static_cast<uint64_t>(expected)*2 + 128*1024;
     const uint64_t limit=infra::budget();
     const bool textureFits=placeholder || RenderCore::gpuFits(RenderCore::textureResidencyBudget(limit),limit-infra::headroom(),0,admitBytes);
-    if (w>maxEdge || h>maxEdge || static_cast<uint64_t>(expected)*2>RenderCore::textureUploadCap(policy,mc2::options::current().shadowQuality,infra::physicalBudget()) || !textureFits || !infra::admit(admitBytes)) {
-        if (image.mipCount>1) {
+    const bool overLimit=textureExceedsPolicy(w,h,static_cast<uint64_t>(expected)*2,maxEdge,RenderCore::textureUploadCap(policy,mc2::options::current().shadowQuality,infra::physicalBudget()));
+    if (overLimit || !textureFits || !infra::admit(admitBytes)) {
+        if (overLimit && image.mipCount>1) {
             RenderCore::KtxImage reduced=image;
             const size_t skip=image.mipByteOffsets[1];
             reduced.width=std::max(1u,w/2);
@@ -227,9 +229,9 @@ std::shared_ptr<TextureResidency::Image> TextureResidency::upload(const RenderCo
             reduced.mipByteOffsets.erase(reduced.mipByteOffsets.begin());
             for(auto& offset:reduced.mipByteOffsets) offset-=skip;
             mc2::fmt::print_err("[VK_RESIDENCY v1] refused=texture extent={:d}x{:d} fallback=mip_{:d}x{:d}\n",mc2::fmt::as_u32(w),mc2::fmt::as_u32(h),mc2::fmt::as_u32(reduced.width),mc2::fmt::as_u32(reduced.height));
-            return upload(reduced,useMips,async,layers,arrayView,vegetation);
+            return upload(reduced,useMips,async,layers,arrayView,vegetation,memoryRefused);
         }
-        if(!blocks && (w>1 || h>1)) {
+        if(overLimit && !blocks && (w>1 || h>1)) {
             RenderCore::KtxImage reduced=image;
             reduced.width=std::max(1u,w/2);
             reduced.height=std::max(1u,h/2);
@@ -249,8 +251,9 @@ std::shared_ptr<TextureResidency::Image> TextureResidency::upload(const RenderCo
                 }
             }
             mc2::fmt::print_err("[VK_RESIDENCY v1] refused=texture extent={:d}x{:d} fallback=resample_{:d}x{:d}\n",mc2::fmt::as_u32(w),mc2::fmt::as_u32(h),mc2::fmt::as_u32(reduced.width),mc2::fmt::as_u32(reduced.height));
-            return upload(reduced,useMips,async,layers,arrayView,vegetation);
+            return upload(reduced,useMips,async,layers,arrayView,vegetation,memoryRefused);
         }
+        if (!overLimit && memoryRefused) *memoryRefused = true;
         mc2::fmt::print_err("[VK_RESIDENCY v1] refused=texture extent={:d}x{:d} bytes={:d} fallback=placeholder\n",mc2::fmt::as_u32(w),mc2::fmt::as_u32(h),mc2::fmt::as_size(expected));
         return {};
     }
@@ -345,6 +348,7 @@ void TextureResidency::pump() {
                                        [this](GpuTicket ticket) { return ctx_.isComplete(ticket); }); }
     const size_t firstNew = uploading_.size();
     std::deque<Pending> batch;
+    bool memoryRefused = false;
     pumpPendingTextureUploads(pending_,uploading_,batch,budget_,[this](const Pending& p) {
         auto it=residents_.find(p.handle.raw());
         if (it==residents_.end() || !service_.isLive(p.handle)) return false;
@@ -355,15 +359,15 @@ void TextureResidency::pump() {
         // frames instead of draining the decoded queue on its first render.
         // Always allow one image so large textures still make progress.
         return uploading_.size()>firstNew && std::chrono::steady_clock::now()-started>std::chrono::milliseconds(2);
-    },[this](const Pending& p, Upload& next) {
+    },[this,&memoryRefused](const Pending& p, Upload& next) {
         const auto& r=residents_.at(p.handle.raw());
-        return static_cast<bool>(upload(*p.image,r.useMips,&next,r.layers,r.arrayView,r.vegetation));
+        return static_cast<bool>(upload(*p.image,r.useMips,&next,r.layers,r.arrayView,r.vegetation,&memoryRefused));
     },[this](const Pending& p) {
         // A missing resident is terminal failure, distinct from a queued upload.
         // Retained handles may reacquire, and dynamic pages may submit newer pixels.
         residents_.erase(p.handle.raw());
         mc2::fmt::print_err("[VK_RESIDENCY v1] dropped=upload handle={:d} attempts={:d} fallback=placeholder\n",mc2::fmt::as_u32(p.handle.raw()),mc2::fmt::as_u32(p.attempts));
-    });
+    },[&memoryRefused](const Pending&) { return memoryRefused; });
     if (uploading_.size() > firstNew) {
         ZoneScopedN("TextureResidency.SubmitBatch");
         mc2_hitch2::Scope hitchResidency("residency.submit");
