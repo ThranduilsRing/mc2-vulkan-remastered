@@ -62,3 +62,13 @@ TEST_CASE("edit text input focus: counts focused fields until the last loses it"
 	CHECK(mc2::gui::editTextInputFocusNext(1, false) == 0);
 	CHECK(mc2::gui::editTextInputFocusNext(0, false) == 0);
 }
+
+TEST_CASE("edit text input focus: a focused field destroyed releases its hold")
+{
+	{
+		mc2::gui::EditTextInputFocus field;
+		CHECK_FALSE(field.set(true));
+		CHECK(mc2::gui::editTextInputFocusCount() == 1);
+	}
+	CHECK(mc2::gui::editTextInputFocusCount() == 0);
+}

@@ -31,6 +31,32 @@ namespace mc2::gui
 	{
 		return gained ? focused + 1 : ( focused > 0 ? focused - 1 : 0 );
 	}
+	inline int& editTextInputFocusCount()
+	{
+		static int count = 0;
+		return count;
+	}
+	// One edit field's hold on the screen text input: counted while focused and released when it
+	// loses focus or is destroyed, so the next page starts without a keyboard.
+	class EditTextInputFocus
+	{
+	public:
+		EditTextInputFocus() = default;
+		EditTextInputFocus( const EditTextInputFocus& ) = delete;
+		EditTextInputFocus& operator=( const EditTextInputFocus& ) = delete;
+		~EditTextInputFocus() { set( false ); }
+		// True when this field just released the last focused field.
+		bool set( bool focused )
+		{
+			if ( focused == focused_ )
+				return false;
+			focused_ = focused;
+			editTextInputFocusCount() = editTextInputFocusNext( editTextInputFocusCount(), focused );
+			return !focused && editTextInputFocusCount() == 0;
+		}
+	private:
+		bool focused_ = false;
+	};
 }
 
 /**************************************************************************************************
@@ -145,6 +171,7 @@ class aEdit: public aObject
 		bool	bWierdChars;
 
 		bool bIMEInitialized;
+		mc2::gui::EditTextInputFocus	textInputFocus;
 
 };
 
