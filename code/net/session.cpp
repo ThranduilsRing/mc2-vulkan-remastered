@@ -1013,7 +1013,7 @@ void Session::Impl::service(std::unique_lock<std::mutex>& lock) {
                 s.fail(Session::loadStalled);
                 break;
             }
-            if (s.setup.hosting && s.setup.phase != LinkSetup::Phase::Ready && !(s.nat.meeting() && s.nat.meeting()->reached())) {
+            if (s.setup.hosting && (s.setup.phase != LinkSetup::Phase::Ready || (s.loadEpoch == 0 && !s.missionTransportReady)) && !(s.nat.meeting() && s.nat.meeting()->reached())) {
                 // The visitor's game stopped before the match began (at hello, in the transfer or in timing): it refused
                 // this host or cancelled, and only it knows why. The lobby stays open for the next visitor.
                 if (event.data == 1) s.refuse("A player tried to join, but their game ended the connection. The message on their PC says why.");
