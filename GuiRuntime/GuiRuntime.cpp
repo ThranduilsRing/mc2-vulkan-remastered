@@ -556,6 +556,24 @@ void GuiRuntime::NewFrame() {
             io.AddMouseButtonEvent(button, scriptButtons[button]);
         }
     }
+    // The pad's menu pointer and its A button reach ImGui too; who owns the press is decided by
+    // WantCaptureMouse (a page it owns takes it, otherwise the legacy menu does), never both.
+    {
+        static bool s_padDown = false;
+        float padX = 0.f, padY = 0.f;
+        bool padDown = false;
+        const bool padActive = input::padPointerNorm(&padX, &padY, &padDown);
+        if (padActive || s_padDown) {
+            ImGuiIO& io = ImGui::GetIO();
+            if (padActive) {
+                io.AddMousePosEvent(padX * io.DisplaySize.x, padY * io.DisplaySize.y);
+                io.AddMouseButtonEvent(0, padDown);
+            } else {
+                io.AddMouseButtonEvent(0, false);
+            }
+            s_padDown = padActive && padDown;
+        }
+    }
     ImGui::GetIO().MouseDrawCursor = false;
     // NoMouse only protects the SDL backend (capture/warp) above. A scripted
     // pointer must hit-test like a real one, so lift it for NewFrame only.
