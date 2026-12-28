@@ -179,6 +179,14 @@ void update_set(Island* s) {
     vkUpdateDescriptorSets(s->device, 1, &w, 0, nullptr);
 }
 
+struct EarlyHdri {
+    bool valid = false;
+    uint64_t generation = 0;
+    mc2vk::SharedHdri hdri;
+};
+EarlyHdri g_earlyHdri;
+void dropEarlyHdri() { g_earlyHdri = {}; }
+
 // HDRI import: the sky and water islands share ONE resident image per load generation (vk_hdri_source.h acquireSharedHdri; the residency
 // dedupes on the key). Called before recording. On failure/absence a 1x1 black dummy is bound (sky = black, the same as GL's "no HDRI" baseline).
 bool ensure_hdri(Island* s, uint64_t generation) {
@@ -188,7 +196,15 @@ bool ensure_hdri(Island* s, uint64_t generation) {
     auto& ctx = mc2vk::getOrCreateEngineVulkanContext();
     if (s->hdriTex) { ctx.waitIdle("hdri_replace"); s->hdriTex = {}; }
     const char* reason = "";
-    mc2vk::SharedHdri hdri = [&] { MC2_LOAD_SCOPE("sky.hdri.acquire"); return mc2vk::acquireSharedHdri(s->phys, generation, &reason); }();
+    mc2vk::SharedHdri hdri;
+    if (g_earlyHdri.valid && g_earlyHdri.generation == generation) {
+        hdri = std::move(g_earlyHdri.hdri);
+        g_earlyHdri.valid = false;
+        g_earlyHdri.generation = 0;
+    } else {
+        if (g_earlyHdri.valid) dropEarlyHdri();
+        hdri = [&] { MC2_LOAD_SCOPE("sky.hdri.acquire"); return mc2vk::acquireSharedHdri(s->phys, generation, &reason); }();
+    }
     if (generation != 0 && !hdri.real) vlog("HDRI not imported (%s) -- black sky.", reason);
     if (!hdri.texture) return false;
     // Load-only barrier: decode, upload and publish before the first sky frame.
@@ -292,6 +308,23 @@ void mc2vk::pipereg::enumerateSky(const Environment& env, const warm::ShaderFn& 
 }
 
 extern "C" int mc2_vk_sky_island_enabled(void) { return g_sessionDeclined ? 0 : 1; }
+
+extern "C" void mc2_vk_sky_acquire_hdri_early(void) {
+    auto& ctx = mc2vk::getOrCreateEngineVulkanContext();
+    if (!ctx.valid()) return;
+    const uint64_t generation = mc2vk::hdriCpuGeneration();
+    if (generation == 0) { dropEarlyHdri(); return; }
+    if (g_earlyHdri.valid && g_earlyHdri.generation == generation) return;
+    dropEarlyHdri();
+    const char* reason = "";
+    mc2vk::SharedHdri hdri = [&] { MC2_LOAD_SCOPE("sky.hdri.acquire"); return mc2vk::acquireSharedHdri(ctx.physicalDevice(), generation, &reason); }();
+    if (!hdri.real || !hdri.texture) return;
+    g_earlyHdri.generation = generation;
+    g_earlyHdri.hdri = std::move(hdri);
+    g_earlyHdri.valid = true;
+}
+
+extern "C" void mc2_vk_sky_drop_hdri_early(void) { dropEarlyHdri(); }
 
 extern "C" void mc2_vk_sky_submit(const float* invProj16, const float* invViewRot9, float skyYaw, uint64_t hdriGeneration) {
     if (!invProj16 || !invViewRot9) return;
@@ -405,6 +438,7 @@ extern "C" int mc2_vk_sky_island_run(int w, int h) {
 
 extern "C" void mc2_vk_sky_island_destroy(void) {
     vlog("used_vulkan=%lu fallback_reason=\"%s\"", g_health.usedVulkan, g_health.fallbackReason);
+    dropEarlyHdri();
     mc2vk::getOrCreateEngineVulkanContext().retireIsland(mc2vk::IslandSlot::Sky);
 }
 

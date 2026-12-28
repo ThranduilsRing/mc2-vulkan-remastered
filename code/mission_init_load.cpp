@@ -33,6 +33,9 @@
 #include "mission_input_guard.h"
 #include "../GameOS/gameos/load_scope.h"
 
+extern "C" void mc2_vk_sky_acquire_hdri_early(void);
+extern "C" void mc2_vk_sky_drop_hdri_early(void);
+
 using enum MissionLoadType;
 
 // Read the warrior count and set up the brain-load counters.
@@ -1135,6 +1138,8 @@ void Mission::initFinalizeGeometry() {
     // Camera activation selects this same source later. Select it before the
     // load barrier so sky/water upload the mission HDRI rather than the boot sky.
     GameAdapters::SkyWeather::missionLoaded(static_cast<int>(theSkyNumber));
+    struct EarlyHdriGuard { ~EarlyHdriGuard() { mc2_vk_sky_drop_hdri_early(); } } earlyHdriGuard;
+    mc2_vk_sky_acquire_hdri_early();
     // The load barrier bakes the static shadows (F1); they key on the terrain sun, which the first frame's camera sets. Set the same one now.
     // Bake reference = the state at load (Camera::bakeReferenceLighting): the forest bake and the shadow bake read the load-time sun.
     { const glm::vec3 sun = eye->sunDirection(); gos_SetTerrainLightDir(sun.x, sun.y, sun.z);
