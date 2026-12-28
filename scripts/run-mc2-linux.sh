@@ -6,14 +6,100 @@ if [ ! -x ./mc2 ]; then
     echo "run-mc2: ./mc2 is missing or not executable (extract the whole tarball and keep its permissions)." >&2
     exit 1
 fi
-# The game is Vulkan only and the host supplies the loader; say so plainly instead of dying on a linker error.
-if command -v ldconfig >/dev/null 2>&1 && ! ldconfig -p 2>/dev/null | grep -q 'libvulkan\.so\.1'; then
-    echo "run-mc2: the Vulkan loader (libvulkan.so.1) was not found; install your distribution's vulkan loader and GPU driver package." >&2
+
+check_only=
+if [ "${1:-}" = "--check-system" ]; then
+    check_only=1
+    shift
 fi
-missing=$(ldd ./mc2 2>/dev/null | awk '/not found/ {print $1}' | sort -u)
-if [ -n "$missing" ]; then
-    echo "run-mc2: these system libraries are missing; install them with your package manager:" $missing >&2
-    ! command -v notify-send >/dev/null 2>&1 || notify-send "MechCommander 2" "Missing system libraries: $missing" || true
+
+ldd_cmd=${MC2_LDD:-ldd}
+ldconfig_cmd=${MC2_LDCONFIG:-ldconfig}
+notify_cmd=${MC2_NOTIFY_SEND:-notify-send}
+os_release=${MC2_OS_RELEASE:-/etc/os-release}
+drm_dir=${MC2_DRM_DIR:-/sys/class/drm}
+icd_dirs=${MC2_VULKAN_ICD_DIRS:-/usr/share/vulkan/icd.d /etc/vulkan/icd.d /usr/local/share/vulkan/icd.d}
+
+fail() {
+    printf 'run-mc2: %s\n' "$1" >&2
+    if command -v ${notify_cmd%% *} >/dev/null 2>&1; then
+        $notify_cmd "MechCommander 2" "$1" >/dev/null 2>&1 || true
+    fi
     exit 1
+}
+
+distro_id=$(sed -n 's/^ID=//p' "$os_release" 2>/dev/null | tr -d '"' | head -n1)
+distro_like=$(sed -n 's/^ID_LIKE=//p' "$os_release" 2>/dev/null | tr -d '"' | head -n1)
+case " $distro_id $distro_like " in
+    *" ubuntu "*|*" debian "*|*" linuxmint "*|*" pop "*) family=apt ;;
+    *" fedora "*|*" rhel "*|*" centos "*|*" rocky "*) family=dnf ;;
+    *" arch "*|*" manjaro "*) family=pac ;;
+    *) family= ;;
+esac
+
+gpu=
+vendor=$(cat "$drm_dir"/card*/device/vendor 2>/dev/null | head -n1 || true)
+case $vendor in
+    0x1002*) gpu=AMD ;;
+    0x10de*) gpu=NVIDIA ;;
+    0x8086*) gpu=Intel ;;
+esac
+case $family:$gpu in
+    apt:NVIDIA) driver=nvidia-driver ;;
+    apt:*) driver=mesa-vulkan-drivers ;;
+    dnf:NVIDIA) driver=akmod-nvidia ;;
+    dnf:*) driver=mesa-vulkan-drivers ;;
+    pac:NVIDIA) driver=nvidia ;;
+    pac:*) driver=mesa ;;
+    *) driver="your GPU driver" ;;
+esac
+
+package_cmd() {
+    case $family in
+        apt) printf 'sudo apt install libvulkan1 libcurl4t64 libatomic1 %s' "$driver" ;;
+        dnf) printf 'sudo dnf install vulkan-loader libcurl libatomic %s' "$driver" ;;
+        pac) printf 'sudo pacman -S --needed vulkan-icd-loader curl gcc-libs %s' "$driver" ;;
+        *) printf 'install the Vulkan loader, libcurl, libatomic and %s' "$driver" ;;
+    esac
+}
+vulkan_cmd() {
+    case $family in
+        apt) printf 'sudo apt install libvulkan1 %s' "$driver" ;;
+        dnf) printf 'sudo dnf install vulkan-loader %s' "$driver" ;;
+        pac) printf 'sudo pacman -S --needed vulkan-icd-loader %s' "$driver" ;;
+        *) printf 'install the Vulkan loader and %s' "$driver" ;;
+    esac
+}
+
+ldd_out=$($ldd_cmd ./mc2 2>&1 || true)
+glibc_needed=$(printf '%s\n' "$ldd_out" | sed -n "s/.*GLIBC_\([0-9][0-9.]*\)' not found.*/\1/p" | sort -V -u | tail -n1)
+if [ -n "$glibc_needed" ]; then
+    glibc_have=$($ldd_cmd --version 2>/dev/null | awk 'NR==1 {print $NF}' || true)
+    fail "this system is too old to run the game: it needs glibc $glibc_needed, found glibc ${glibc_have:-unknown}. Ubuntu 24.04, Debian 13, Fedora 39 or newer work, or run the Windows version through Proton."
 fi
+
+have_icd=
+if [ -n "${VK_DRIVER_FILES:-}" ] && [ -e "${VK_DRIVER_FILES%%:*}" ]; then have_icd=1; fi
+if [ -n "${VK_ICD_FILENAMES:-}" ] && [ -e "${VK_ICD_FILENAMES%%:*}" ]; then have_icd=1; fi
+if [ -z "$have_icd" ]; then
+    for d in $icd_dirs; do
+        if ls "$d"/*.json >/dev/null 2>&1; then have_icd=1; break; fi
+    done
+fi
+have_loader=1
+if command -v ${ldconfig_cmd%% *} >/dev/null 2>&1 && ! $ldconfig_cmd -p 2>/dev/null | grep -q 'libvulkan\.so\.1'; then
+    have_loader=
+fi
+if [ -z "$have_icd" ] || [ -z "$have_loader" ]; then
+    if [ -n "$gpu" ]; then card="your $gpu card"; else card="your graphics card"; fi
+    fail "no Vulkan driver was found for $card. Install it with: $(vulkan_cmd)"
+fi
+
+missing=$(printf '%s\n' "$ldd_out" | awk '/not found/ {print $1}' | sort -u | tr '\n' ' ')
+missing=${missing% }
+if [ -n "$missing" ]; then
+    fail "missing system libraries: $missing. Install them with: $(package_cmd)"
+fi
+
+if [ -n "$check_only" ]; then exit 0; fi
 exec ./mc2 "$@"

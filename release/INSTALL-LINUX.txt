@@ -39,7 +39,23 @@ REQUIREMENTS
      sudo apt install unzip libvulkan1 mesa-vulkan-drivers vulkan-tools libatomic1 libcurl4t64
 
   (mesa-vulkan-drivers is for AMD and Intel GPUs; NVIDIA users install the NVIDIA driver instead.)
-  SDL3, FFmpeg and the C++ runtime come with the game. run-mc2 names any library that is missing.
+  A desktop session (X11 or Wayland) provides the window system libraries.
+  SDL3, FFmpeg and the C++ runtime come with the game.
+
+IF THE GAME DOES NOT START
+--------------------------
+
+run-mc2 and install.sh print the reason and also show it as a desktop notification.
+
+- System too old: it names the glibc version needed and the one found. Ubuntu 24.04, Debian 13,
+  Fedora 39 or newer work; on an older system use the Windows version through Proton.
+- Libraries missing: it names them and prints the install command for your distribution, for
+  example on Ubuntu:
+
+     sudo apt install libvulkan1 libcurl4t64 libatomic1 mesa-vulkan-drivers
+
+- No Vulkan driver: it names the driver package for your card maker (Mesa for AMD and Intel,
+  the NVIDIA driver for NVIDIA). Check with:  vulkaninfo --summary
 
 YOUR OWN MECHCOMMANDER 1 OR MECHWARRIOR 4
 -----------------------------------------

@@ -76,6 +76,11 @@ if [ -z "$data_ok" ]; then
     command -v unzip >/dev/null 2>&1 || die "the program unzip is missing; install it with your package manager."
 fi
 
+# A system that cannot run the game is told why before gigabytes are unpacked.
+if [ "$(uname -s)" = Linux ] && [ -x "$engine/mc2" ] && [ -x "$engine/run-mc2" ]; then
+    "$engine/run-mc2" --check-system || exit 1
+fi
+
 # Never unpack over a folder that holds something else.
 if [ -n "$need_base" ] && [ ! -e "$busy" ] && [ -d "$game" ] && [ "$(cd -- "$game" && pwd -P)" != "$engine" ] \
         && [ -n "$(ls -A "$game")" ]; then
