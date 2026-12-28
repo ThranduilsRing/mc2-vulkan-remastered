@@ -959,6 +959,8 @@ void save() {
             std::filesystem::rename(tmp, p.path, ec);
             if (ec) { std::error_code back; std::filesystem::rename(old, p.path, back); }
             else { std::error_code rm; std::filesystem::remove(old, rm); }
+        } else {
+            std::filesystem::rename(tmp, p.path, ec);
         }
     }
     if (ec) {
