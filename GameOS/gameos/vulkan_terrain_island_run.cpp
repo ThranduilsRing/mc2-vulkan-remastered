@@ -1345,6 +1345,15 @@ bool prewarmTerrain(std::unique_ptr<mc2vk::IslandState>& state, int w, int h) {
 bool prepareTerrain(std::unique_ptr<mc2vk::IslandState>& state, Target& target, mc2vk::VulkanContext::RecordFn& record) {
     if (!prewarmTerrain(state, target.w, target.h)) return false;
     auto* s = static_cast<PlanarTerrain*>(state.get());
+    // This island never goes through ensure_island_ready: after a render scale change its scene pointers name freed resources (the pipeline
+    // formats are read from them). Same formats: re-point; else decline, the caller rebuilds the reflection owners.
+    if (s->sceneGen != mc2SharedSceneColorGeneration()) {
+        VkImageResource* const color = mc2SharedSceneColorGetResource(MC2_SHARED_SCENE_COLOR0);
+        VkImageResource* const normal = mc2SharedSceneColorGetResource(MC2_SHARED_SCENE_NORMAL);
+        VkImageResource* const depth = mc2SharedSceneDepthGetResource();
+        if (!color || !normal || !depth || color->format != s->sceneFmts[0] || normal->format != s->sceneFmts[1] || depth->format != s->sceneFmts[2]) return false;
+        s->colorRes = color; s->normalRes = normal; s->depthRes = depth; s->sceneGen = mc2SharedSceneColorGeneration();
+    }
     const auto rect = target.scissorNdc();
     if (!prepareTerrainView(s->view, target.mainWorldToClip, target.water, rect ? &*rect : nullptr)) return false;
     auto feed = s->view.feed();
