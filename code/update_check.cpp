@@ -282,7 +282,7 @@ struct Updater::Net {
     static std::size_t header(char* p, std::size_t size, std::size_t n, void* user) {
         auto* s = static_cast<Sink*>(user);
         const std::string_view line(p, size * n);
-        if (line.substr(0, 1) == "H") s->rangeStart = -1;   // a new status line: the answer of the next hop
+        if (line.substr(0, 5) == "HTTP/") s->rangeStart = -1;   // a new status line: the answer of the next hop
         if (const auto start = contentRangeStart(line)) s->rangeStart = *start;
         return size * n;
     }

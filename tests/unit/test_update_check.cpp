@@ -157,7 +157,7 @@ TEST_CASE("update: free disk space is 3 times the download plus 1 GB") {
 }
 
 TEST_CASE("update: a file's SHA-256, and a changed byte is refused") {
-    const auto dir = std::filesystem::temp_directory_path() / "mc2_test_update_check";
+    const auto dir = std::filesystem::temp_directory_path() / ("mc2_test_update_check_" + std::to_string(reinterpret_cast<std::uintptr_t>(&abcSum) ^ static_cast<std::uintptr_t>(std::filesystem::file_time_type::clock::now().time_since_epoch().count())));
     std::filesystem::create_directories(dir);
     const auto file = dir / "a.bin";
     { std::ofstream(file, std::ios::binary) << "abc"; }

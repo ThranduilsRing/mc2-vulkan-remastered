@@ -56,7 +56,7 @@ void begin() {
     if (asked) return;
     asked = true;
     const bool smoke = mc2::gate::get<"MC2_SMOKE_MODE">();
-    const bool scripted = !mc2::gate::str<"MC2_INPUT_SCRIPT">().empty() || gos_UnattendedRunRequested();
+    const bool scripted = !mc2::gate::str<"MC2_INPUT_SCRIPT">().empty() || gos_NoUserPresentRequested();
     const bool on = updateCheckOn(mc2::options::cfg::readTextFile(mc2::net::userFile("options.cfg").c_str()));
     if (!checkAllowed(on, smoke, scripted)) return;
     const auto current = parseVersion(MC2_RELEASE_VERSION);
