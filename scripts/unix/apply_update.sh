@@ -121,7 +121,11 @@ ln -s "$update" "$work/zips/$zipname.zip" 2>/dev/null || cp "$update" "$work/zip
 
 # install.sh copies the program beside the old one and puts it in place by rename (mc2 last); a stop leaves a program that starts.
 rc=0
-sh "$engine/install.sh" --game "$game" --zips "$work/zips" --no-menu >> "$log" 2>&1 || rc=$?
+# Its pid goes into helper.pid too: it keeps running when only this script is killed, and the game must not settle under it.
+sh "$engine/install.sh" --game "$game" --zips "$work/zips" --no-menu >> "$log" 2>&1 &
+installer=$!
+echo "$installer" >> "$state_dir/helper.pid" 2>/dev/null
+wait "$installer" || rc=$?
 if [ "$rc" -ne 0 ]; then
     if [ -f "$game/.mc2-new/.ready" ]; then sh "$engine/install.sh" --finish --game "$game" >> "$log" 2>&1; fi
     if [ "$rc" -eq 3 ]; then fail "the update data is missing: download the update again."; fi

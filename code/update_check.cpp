@@ -5,6 +5,7 @@
 #include "../Gates/render_options_cfg.h"
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <cstdio>
 #include <fstream>
 #include <curl/curl.h>
@@ -247,6 +248,20 @@ bool checkAllowed(bool optionOn, bool smoke, bool scripted) { return optionOn &&
 
 bool scriptedCheckAllowed(bool dev, std::string_view url) {
     return dev && url.substr(0, 7) == "http://" && allowedUrl(url, true);
+}
+
+std::vector<int> parsePids(std::string_view text) {
+    std::vector<int> pids;
+    while (!text.empty()) {
+        const auto end = text.find_first_of("\r\n");
+        const std::string_view line = text.substr(0, end);
+        text = end == std::string_view::npos ? std::string_view() : text.substr(end + 1);
+        if (!line.empty() && line.size() <= 9 && std::all_of(line.begin(), line.end(), [](char c) { return c >= '0' && c <= '9'; })) {
+            const int pid = std::atoi(std::string(line).c_str());
+            if (pid > 0) pids.push_back(pid);
+        }
+    }
+    return pids;
 }
 
 std::optional<State> settleApplying(bool helperAlive, bool swapPending, bool newVersionRuns) {

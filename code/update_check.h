@@ -100,6 +100,7 @@ bool scriptedCheckAllowed(bool dev, std::string_view url);
 // A Linux/Mac update stopped at "applying": nothing wrote the end state. A helper still running or a swap still pending stays the
 // helper's business (empty); otherwise the new version runs (done) or the update was cut off (failed: the data may be half new,
 // so the old version is not claimed whole).
+std::vector<int> parsePids(std::string_view text);   // helper.pid: one pid per line (the helper, then its install.sh); junk lines are skipped
 std::optional<State> settleApplying(bool helperAlive, bool swapPending, bool newVersionRuns);
 
 std::filesystem::path workRoot(const std::filesystem::path& game);                 // <game>/.mc2-update

@@ -214,6 +214,12 @@ TEST_CASE("update: an update stopped at applying is settled from what stands in 
     CHECK_FALSE(settleApplying(false, false, false)->reason.empty());
 }
 
+TEST_CASE("update: helper.pid names the helper and its installer, one pid per line") {
+    CHECK(parsePids("123\n456\n") == std::vector<int>{123, 456});
+    CHECK(parsePids("123\r\n  \nabc\n0\n99999999999\n7") == std::vector<int>{123, 7});
+    CHECK(parsePids("").empty());
+}
+
 TEST_CASE("update: the helper command lines of the shared contract") {
     HelperArgs a;
     a.platform = Platform::Windows;
