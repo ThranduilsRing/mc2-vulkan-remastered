@@ -739,9 +739,8 @@ uint64_t contentDigest(std::string_view path, bool verify, std::vector<uint8_t>*
             if (!input || input.tellg() < 0 || input.tellg() > 64 * 1024 * 1024) return 0;
             std::vector<uint8_t> data(static_cast<std::size_t>(input.tellg())); input.seekg(0);
             if (!input.read(reinterpret_cast<char*>(data.data()), data.size())) return 0;
-            const uint64_t digest = mc2::content::fastHash(data);
-            if (captured) *captured = std::move(data);
-            return digest;
+            // No capture: a disk-backed match file must reach the decoder through the checked open (matchVerifyOpen).
+            return mc2::content::fastHash(data);
         }
     }
 	// Memo-hit fast path for loose/mod files: pick the winner with a stat-only readability probe so a hit never opens the
@@ -866,6 +865,7 @@ uint64_t contentDigest(std::string_view path, bool verify, std::vector<uint8_t>*
 		File input;
 		if (input.open(k.c_str()) != NO_ERR) return fail();
 		unsigned long left = input.fileSize();
+		if (captured) captured->resize(left); // the member's own size; stamp.size is the whole archive
 		size_t at = 0;
 		while (left) {
 			const auto count = std::min<unsigned long>(left, captured ? left : static_cast<unsigned long>(chunk.size()));
