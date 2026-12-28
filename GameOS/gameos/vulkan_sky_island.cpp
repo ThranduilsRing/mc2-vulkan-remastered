@@ -188,11 +188,11 @@ bool ensure_hdri(Island* s, uint64_t generation) {
     auto& ctx = mc2vk::getOrCreateEngineVulkanContext();
     if (s->hdriTex) { ctx.waitIdle("hdri_replace"); s->hdriTex = {}; }
     const char* reason = "";
-    mc2vk::SharedHdri hdri = mc2vk::acquireSharedHdri(s->phys, generation, &reason);
+    mc2vk::SharedHdri hdri = [&] { MC2_LOAD_SCOPE("sky.hdri.acquire"); return mc2vk::acquireSharedHdri(s->phys, generation, &reason); }();
     if (generation != 0 && !hdri.real) vlog("HDRI not imported (%s) -- black sky.", reason);
     if (!hdri.texture) return false;
     // Load-only barrier: decode, upload and publish before the first sky frame.
-    if (!ctx.textures().ready(hdri.texture.get())) ctx.textures().finishLoading();
+    if (!ctx.textures().ready(hdri.texture.get())) { MC2_LOAD_SCOPE("sky.hdri.finishLoading"); ctx.textures().finishLoading(); }
     if (!ctx.textures().ready(hdri.texture.get()) || hdri.texture.view() == VK_NULL_HANDLE) { vlog("HDRI image not resident -- no sky this frame."); s->hdriAttempted = false; return false; }
     s->hdriTex = std::move(hdri.texture);
     s->hdriReal = hdri.real;
