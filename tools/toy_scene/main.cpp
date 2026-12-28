@@ -859,6 +859,12 @@ int writeNodeTable(const std::string& outPath, const std::string& only) {
             body.emplace_back(s, p);
         }
         (void)footTop; (void)torsoTop;
+        bool anyFound = false;
+        for (long i = 0; i < type->numWeaponNodes; ++i) anyFound = anyFound || shape->GetNodeNameId(type->nodeData[type->numSmokeNodes + i].nodeId) >= 0;
+        if (!anyFound) {   // no weapon node at all: the install holds a placeholder for this shape (a lean seed), so nothing is measured
+            out << "| " << name << " | | | | | | | | | MARK NOT MEASURED: this install has no stock shape for " << name << " (placeholder) |\n";
+            ++marked; continue;
+        }
         for (long i = 0; i < type->numWeaponNodes; ++i) {
             const auto& nd = type->nodeData[type->numSmokeNodes + i];
             const bool found = shape->GetNodeNameId(nd.nodeId) >= 0;
