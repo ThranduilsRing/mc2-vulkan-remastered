@@ -15,6 +15,7 @@
 #include <optional>
 #include <tracy/Tracy.hpp>
 #include "armor_alloc.h"
+#include "../GameOS/gameos/load_scope.h"
 
 
 constexpr float ARMOR_POINTS_PER_NEWARMOR = 32.0f;
@@ -789,7 +790,7 @@ long BattleMech::initFromChassis(DWORD variantNum, std::string_view chassis)
 	chassisClass = std::to_underlying(getMechClass());
 
 	// logistics data needs to be initialized if you're going to get values
-	LogisticsData::instance->init();
+	{ MC2_LOAD_SCOPE("spawn.mech.initVariant.logisticsInit"); LogisticsData::instance->init(); }
 
 	cBills = 10;
 	LogisticsVariant* mechVariant = LogisticsData::instance->getVariant(variantName).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
