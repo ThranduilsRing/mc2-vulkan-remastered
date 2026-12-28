@@ -24,6 +24,12 @@ struct MissionPartArchiveTest {
         for (int i = 0; i < 12; ++i) commanders[i][0] = commanders[i][1] = static_cast<char>(i < 8 ? i : -1);
         mission.initPartsLoad(MissionLoadType::MISSION_LOAD_MP_QUICKSTART, -1, nullptr, commanders, 12, frame);
     }
+    static unsigned long header(Mission& mission, FitIniFile& file) {
+        mission.missionFile = &file;
+        MissionInitFrame frame{};
+        mission.initPartsHeader(frame);
+        return mission.numParts;
+    }
     static void release(Mission& mission) {
         if (mission.parts) std::free(mission.parts);
         mission.parts = nullptr;
@@ -349,5 +355,14 @@ TEST_CASE("MP quickstart parts with CommanderId 200 clamp into the commander tab
     Mission mission;
     MissionPartArchiveTest::loadQuickstart(mission, fit);
     CHECK(mission.getPart(1)->commanderID == MAX_COMMANDERS - 1); CHECK(mission.getPart(1)->teamId == 1); MissionPartArchiveTest::release(mission);
+}
+
+TEST_CASE("NumParts of -1 is held to the 4096 limit by the load pass too") {
+    FitIniFile fit; const std::string content = "FITini\n[Parts]\nul NumParts = -1\nFITend\n";
+    REQUIRE(fit.open(content.data(), static_cast<int>(content.size())) == NO_ERR);
+    Mission mission;
+    const unsigned long count = MissionPartArchiveTest::header(mission, fit);
+    CHECK(count <= 4096);
+    CHECK(count + 1 > count);
 }
 }

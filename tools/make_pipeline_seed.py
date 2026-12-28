@@ -62,6 +62,121 @@ def exe_def_candidates(exe, shader_dir):
     return {definition_fingerprint(digest, h.decode()) for h in hashes}
 
 
+class _Reader:
+    """Mirror of the Ar reader and Entry::ser in GameOS/gameos/vk_pipeline_warm.cpp (x64 Vulkan struct sizes)."""
+    VEC_MAX = 1 << 22
+
+    def __init__(self, data, pos):
+        self.data, self.pos = data, pos
+
+    def raw(self, n):
+        if self.pos + n > len(self.data):
+            raise ValueError('truncated')
+        b = self.data[self.pos:self.pos + n]
+        self.pos += n
+        return b
+
+    def u32(self):
+        return struct.unpack('<I', self.raw(4))[0]
+
+    def u64(self):
+        return struct.unpack('<Q', self.raw(8))[0]
+
+    def vec(self, size):
+        n = self.u32()
+        if n > self.VEC_MAX:
+            raise ValueError('array of %d elements' % n)
+        return [self.raw(size) for _ in range(n)]
+
+    def count(self, limit):
+        n = self.u32()
+        if n > limit:
+            raise ValueError('%d nested records' % n)
+        return n
+
+
+def _u32(b, off):
+    return struct.unpack_from('<I', b, off)[0]
+
+
+def _u64(b, off):
+    return struct.unpack_from('<Q', b, off)[0]
+
+
+def _check_entry(r):
+    """Reads one recipe and applies recordProblem(): no stored pointer, every count equal to its array, every index inside its table."""
+    r.raw(1)                                     # compute
+    r.u32()                                      # flags
+    has = r.u32()
+    r.u32(); r.vec(12)                           # layout flags, push constant ranges
+    for _ in range(r.count(32)):
+        r.u32(); has_bf = r.u32()
+        bindings, bf = r.vec(24), r.vec(4)
+        if any(_u64(b, 16) for b in bindings):
+            raise ValueError('a stored immutable sampler pointer')
+        if has_bf and bf and len(bf) != len(bindings):
+            raise ValueError('binding flag count')
+    for _ in range(r.count(8)):
+        r.u32(); r.u32(); r.u64()
+        spec_map, spec_data = r.vec(16), r.vec(1)
+        for m in spec_map:
+            off, size = _u32(m, 4), _u64(m, 8)
+            if off > len(spec_data) or size > len(spec_data) - off:
+                raise ValueError('specialization constant outside its data')
+    vi = r.raw(48); vib, via = r.vec(12), r.vec(16)
+    ia, tess = r.raw(32), r.raw(24)
+    vp = r.raw(48); viewports, scissors = r.vec(24), r.vec(16)
+    rs, ms = r.raw(64), r.raw(48); sample_mask = r.vec(4)
+    ds, blend = r.raw(104), r.raw(56); attachments = r.vec(32)
+    dyn = r.raw(32); dynamics = r.vec(4)
+    rendering = r.raw(40); formats = r.vec(4)
+    pointers = [_u64(vi, 8), _u64(vi, 24), _u64(vi, 40), _u64(ia, 8), _u64(tess, 8), _u64(vp, 8), _u64(vp, 24), _u64(vp, 40),
+                _u64(rs, 8), _u64(ms, 8), _u64(ms, 32), _u64(ds, 8), _u64(blend, 8), _u64(blend, 32), _u64(dyn, 8), _u64(dyn, 24),
+                _u64(rendering, 8), _u64(rendering, 24)]
+    if any(pointers):
+        raise ValueError('a stored pointer')
+    arrays = [(_u32(vi, 20), len(vib), False), (_u32(vi, 32), len(via), False), (_u32(vp, 20), len(viewports), True),
+              (_u32(vp, 32), len(scissors), True), ((_u32(ms, 20) + 31) // 32, len(sample_mask), True),
+              (_u32(blend, 28), len(attachments), False), (_u32(dyn, 20), len(dynamics), False), (_u32(rendering, 20), len(formats), False)]
+    if any(count != stored and not (omittable and stored == 0) for count, stored, omittable in arrays):
+        raise ValueError('a count that differs from its array')
+    if has & 1024:                               # H_PASS: the legacy render pass description
+        r.u32(); pass_attachments = r.vec(36); r.vec(28)
+        fits = lambda i: i == 0xFFFFFFFF or i < len(pass_attachments)
+        for _ in range(r.count(16)):
+            r.u32(); r.u32(); has_depth = r.u32(); depth = r.raw(8)
+            inputs, colors, resolves, preserve = r.vec(8), r.vec(8), r.vec(8), r.vec(4)
+            if resolves and len(resolves) != len(colors):
+                raise ValueError('resolve count')
+            refs = [_u32(a, 0) for a in inputs + colors + resolves] + ([_u32(depth, 0)] if has_depth else [])
+            if not all(fits(i) for i in refs) or any(_u32(p, 0) >= len(pass_attachments) for p in preserve):
+                raise ValueError('an attachment index past the pass')
+        r.u32()                                  # subpass
+    r.u64()                                      # first-bind priority
+
+
+def check_records(data, n_shaders, n_entries):
+    """Reads every declared shader and recipe the way the game's loader does, so a file the game refuses never becomes a seed."""
+    if n_shaders > 1 << 16 or n_entries > 1 << 16:
+        raise ValueError('recipe manifest is damaged: %d shaders, %d recipes declared' % (n_shaders, n_entries))
+    r = _Reader(data, 32)
+    try:
+        for i in range(n_shaders):
+            h = r.u64()
+            n = r.u32()
+            if n > _Reader.VEC_MAX:
+                raise ValueError('shader of %d words' % n)
+            if _fnv(r.raw(n * 4)) != h:
+                raise ValueError('shader %d bytes do not give its id %016x' % (i, h))
+        for i in range(n_entries):
+            try:
+                _check_entry(r)
+            except ValueError as e:
+                raise ValueError('recipe %d: %s' % (i, e)) from None
+    except ValueError as e:
+        raise ValueError('recipe manifest is damaged (the game refuses it): %s' % e) from None
+
+
 def read_manifest(path):
     data = pathlib.Path(path).read_bytes()
     if len(data) < 32:
@@ -71,6 +186,7 @@ def read_manifest(path):
         raise ValueError('not a version-%d recipe manifest' % VERSION)
     if n_entries == 0 or len(data) <= 32:
         raise ValueError('recipe manifest has no recipes (empty or truncated after the header): record a longer run')
+    check_records(data, n_shaders, n_entries)
     return data, build, n_shaders, n_entries
 
 

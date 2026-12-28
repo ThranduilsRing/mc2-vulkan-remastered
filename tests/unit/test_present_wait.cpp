@@ -184,6 +184,23 @@ TEST_CASE("present wait: bounded, pumping every slice, lock held on return") {
     CHECK(lock.owns_lock());
 }
 
+TEST_CASE("present wait: each finished step restarts the limit, a stand-still still ends") {
+    std::mutex m;
+    std::condition_variable cv;
+    std::unique_lock lock(m);
+    uint64_t steps = 0;
+    const auto t0 = d::Clock::now();
+    // 30 steps of 5 ms each: 150 ms of work against a 40 ms limit, then no step at all.
+    const bool ok = d::waitPumping(lock, cv, [] { return false; }, [&] {
+        if (steps < 30) { std::this_thread::sleep_for(5ms); ++steps; }
+    }, 40ms, 2ms, [&] { return steps; });
+    const auto took = d::Clock::now() - t0;
+    CHECK_FALSE(ok);
+    CHECK(steps == 30);
+    CHECK(took >= 150ms);
+    CHECK(took < 5s);
+}
+
 TEST_CASE("present wait: an already-true predicate returns without pumping") {
     std::mutex m;
     std::condition_variable cv;

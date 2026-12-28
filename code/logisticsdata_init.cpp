@@ -108,12 +108,14 @@ void LogisticsData::init()
 //*************************************************************************************************
 // SMART-LOAD-1: Phase A only -- loads campaign tree (missionInfo), skips mech-bay data.
 // Gate OFF falls through to full init().
+static bool equipmentAddPublishes();
 void LogisticsData::initFast()
 {
 	if ( !s_smartLoad ) { init(); return; }
 	SMART_LOAD_TRACE_LOG("initFast: Phase A only");
 	initPhaseA();
-	startPhaseB();
+	// Same guard as prepareMechBayData: with equipment_add mounted the catalog waits for its first accessor, under final layers.
+	if ( !equipmentAddPublishes() ) startPhaseB();
 }
 
 void LogisticsData::initPhaseA()

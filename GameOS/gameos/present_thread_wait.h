@@ -36,13 +36,18 @@ void workPumping(Work&& work, Pump&& pump) {
     result.get();
 }
 
+struct NoProgress { constexpr uint64_t operator()() const { return 0; } };
+
 // Wait for pred() with `lock` held on entry and on return. Returns false only when `limit` passed with pred() still false.
-template <class Pred, class Pump>
+// `limit` counts from the last change of progress(): a wait whose other side keeps finishing steps is not a stand-still.
+template <class Pred, class Pump, class Progress = NoProgress>
 bool waitPumping(std::unique_lock<std::mutex>& lock, std::condition_variable& cv, Pred pred, Pump&& pump, Clock::duration limit,
-                 Clock::duration slice = std::chrono::milliseconds(2)) {
-    const auto end = Clock::now() + limit;
+                 Clock::duration slice = std::chrono::milliseconds(2), Progress progress = {}) {
+    auto end = Clock::now() + limit;
+    auto seen = progress();
     while (!pred()) {
         const auto now = Clock::now();
+        if (const auto step = progress(); step != seen) { seen = step; end = now + limit; }
         if (now >= end) return false;
         if (cv.wait_for(lock, (end - now) < slice ? (end - now) : slice, pred)) return true;
         lock.unlock();
