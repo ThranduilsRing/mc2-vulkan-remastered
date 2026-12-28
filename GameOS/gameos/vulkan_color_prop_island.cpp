@@ -2893,7 +2893,14 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
         mc2vk::VulkanContext::RecordFn record;
         mc2_hitch2::Scope recScope("props.recordProps");
         if (!record_props({s, VK_NULL_HANDLE, w, h, par, nDyn, dynOffsets, ground, hzbCulled, instanceCount, runs}, typeRunsRec, record, target)) {
-            if (s->bufferRefused) { s->bufferRefused = false; setFallback("buffer_refused"); return 0; }   // a refused allocation is retried next frame
+            if (s->bufferRefused) {   // a refused allocation is retried next frame: the reset buffers are recreated by the upload block, which must run again
+                s->bufferRefused = false;
+                s->lateCount[0] = s->lateCount[1] = 0;
+                s->gpu[par].uploaded.reset();
+                s->gpu[par].cmdsDispatched = false;
+                setFallback("buffer_refused");
+                return 0;
+            }
             setFallback("record_failed"); s->disabled = true; return 0;
         }
         if (target) { *reflectedRecord = std::move(record); return 1; }
