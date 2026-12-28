@@ -2559,7 +2559,7 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
     int poolN = (haveLightFeed && lightFeed.poolLights48 && lightFeed.numPoolLights > 0) ? lightFeed.numPoolLights : 0;
     poolN = std::min(poolN, kMaxPoolLights);
     const mc2vk::FrameAlloc mainSpan = rctx.frameAlloc(mc2vk::alignUp(sizeof(ColorFrameUBO), ringAlign));
-    if (!mainSpan) { setFallback("frame_ring_alloc_failed"); s->disabled = true; return 0; }
+    if (!mainSpan) { setFallback("frame_ring_alloc_failed"); return 0; }   // a full slot / refused growth skips this frame and retries next frame, keeping the island
     uint8_t* const mainPtr = static_cast<uint8_t*>(mainSpan.ptr);
 
     const clk::time_point tFence0 = clk::now();
