@@ -1234,6 +1234,7 @@ mc2_height_slice(layout_stock_mounts code/logisticsvariant.cpp
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/layout_stock_mounts.inc" CONTENT "${layout_stock_mounts}")
 set_source_files_properties(test_results_ui_canvas.cpp PROPERTIES COMPILE_DEFINITIONS "MC2_RESULTS_SOURCE_ROOT=\"${MC2_WORKTREE_ROOT}\"")
 set_source_files_properties(test_colour_grade.cpp PROPERTIES COMPILE_DEFINITIONS "MC2_COLOUR_SOURCE_ROOT=\"${MC2_WORKTREE_ROOT}\"")
+set_source_files_properties(test_sky_hdri_early_upload.cpp PROPERTIES COMPILE_DEFINITIONS "MC2_SKY_SOURCE_ROOT=\"${MC2_WORKTREE_ROOT}\"")
 set_source_files_properties(test_missiongui_input_fixes.cpp PROPERTIES COMPILE_DEFINITIONS "MC2_MISSIONGUI_SOURCE_ROOT=\"${MC2_WORKTREE_ROOT}\"")
 set_source_files_properties(test_canon_variants.cpp PROPERTIES COMPILE_DEFINITIONS "MC2_CANON_SOURCE_ROOT=\"${MC2_WORKTREE_ROOT}\"")
 set_source_files_properties(test_chassis_layout.cpp PROPERTIES
@@ -1538,6 +1539,7 @@ target_sources(mc2_tests PRIVATE test_radio_playback.cpp)
 set_source_files_properties(test_radio_playback.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 # Mission-load exclusive accounting (standalone header).
 target_sources(mc2_tests PRIVATE test_load_scope.cpp)
+target_sources(mc2_tests PRIVATE test_sky_hdri_early_upload.cpp)
 target_sources(mc2_tests PRIVATE test_tree_texture_bindings.cpp)
 mc2_height_slice(gv_get_hit_node mclib/gvactor_geometry.cpp
     "glm::vec3 GVAppearance::getHitNode (void)" "// The tick's entry to the sim half")

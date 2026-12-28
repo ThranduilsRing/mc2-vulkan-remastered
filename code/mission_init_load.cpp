@@ -33,6 +33,10 @@
 #include "mission_input_guard.h"
 #include "../GameOS/gameos/load_scope.h"
 
+// 1484: early Vulkan sky HDRI acquisition and its release (GameOS/gameos/vulkan_sky_island.cpp).
+extern "C" void mc2_vk_sky_hdri_request_early(void);
+extern "C" void mc2_vk_sky_hdri_early_release(void);
+
 using enum MissionLoadType;
 
 // Read the warrior count and set up the brain-load counters.
@@ -1135,6 +1139,15 @@ void Mission::initFinalizeGeometry() {
     // Camera activation selects this same source later. Select it before the
     // load barrier so sky/water upload the mission HDRI rather than the boot sky.
     GameAdapters::SkyWeather::missionLoaded(static_cast<int>(theSkyNumber));
+    // 1484: the decoded CPU copy is ready now. Ask for its Vulkan image in this load step and let the loading screen's
+    // presents upload it beside the steps below; the sky prewarm adopts it, and its finishLoading barrier stays as the
+    // fallback when the upload has not finished. The guard releases the reference if the load unwinds before the prewarm.
+    struct EarlySkyHdri {
+        EarlySkyHdri() { mc2_vk_sky_hdri_request_early(); }
+        ~EarlySkyHdri() { mc2_vk_sky_hdri_early_release(); }
+        EarlySkyHdri(const EarlySkyHdri&) = delete;
+        EarlySkyHdri& operator=(const EarlySkyHdri&) = delete;
+    } earlySkyHdri;
     // The load barrier bakes the static shadows (F1); they key on the terrain sun, which the first frame's camera sets. Set the same one now.
     // Bake reference = the state at load (Camera::bakeReferenceLighting): the forest bake and the shadow bake read the load-time sun.
     { const glm::vec3 sun = eye->sunDirection(); gos_SetTerrainLightDir(sun.x, sun.y, sun.z);

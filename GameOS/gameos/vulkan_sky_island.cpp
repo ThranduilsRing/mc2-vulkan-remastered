@@ -188,7 +188,11 @@ bool ensure_hdri(Island* s, uint64_t generation) {
     auto& ctx = mc2vk::getOrCreateEngineVulkanContext();
     if (s->hdriTex) { ctx.waitIdle("hdri_replace"); s->hdriTex = {}; }
     const char* reason = "";
-    mc2vk::SharedHdri hdri = [&] { MC2_LOAD_SCOPE("sky.hdri.acquire"); return mc2vk::acquireSharedHdri(s->phys, generation, &reason); }();
+    mc2vk::SharedHdri hdri;
+    if (!mc2vk::takeEarlyHdri(generation, hdri, reason)) {
+        MC2_LOAD_SCOPE("sky.hdri.acquire");
+        hdri = mc2vk::acquireSharedHdri(s->phys, generation, &reason);
+    }
     if (generation != 0 && !hdri.real) vlog("HDRI not imported (%s) -- black sky.", reason);
     if (!hdri.texture) return false;
     // Load-only barrier: decode, upload and publish before the first sky frame.
@@ -300,6 +304,20 @@ extern "C" void mc2_vk_sky_submit(const float* invProj16, const float* invViewRo
     g_pending.yaw = skyYaw; g_pending.hdriGeneration = hdriGeneration; g_pending.valid = true;
 }
 
+// 1484: ask for the sky HDRI's shared image as soon as its decoded CPU copy exists, without waiting for the upload: the loading
+// screen's presents pump it beside the rest of the load and ensure_hdri() adopts the reference at the sky prewarm.
+extern "C" void mc2_vk_sky_hdri_request_early(void) {
+    mc2vk::VulkanContext* const ctx = mc2vk::engineVulkanContextIfValid();
+    if (!ctx) return;
+    MC2_LOAD_SCOPE("sky.hdri.acquire");
+    mc2vk::requestEarlySharedHdri(ctx->physicalDevice(), mc2vk::hdriCpuGeneration());
+}
+
+// 1484: releases the early reference (cancelled load, or teardown before the prewarm adopted it).
+extern "C" void mc2_vk_sky_hdri_early_release(void) {
+    mc2vk::releaseEarlyHdri();
+}
+
 extern "C" int mc2_vk_sky_island_prewarm(int w,int h) {
     auto& ctx=mc2vk::getOrCreateEngineVulkanContext();
     if(!ctx.valid() || w<=0 || h<=0) return 0;
@@ -405,6 +423,7 @@ extern "C" int mc2_vk_sky_island_run(int w, int h) {
 
 extern "C" void mc2_vk_sky_island_destroy(void) {
     vlog("used_vulkan=%lu fallback_reason=\"%s\"", g_health.usedVulkan, g_health.fallbackReason);
+    mc2vk::releaseEarlyHdri();
     mc2vk::getOrCreateEngineVulkanContext().retireIsland(mc2vk::IslandSlot::Sky);
 }
 

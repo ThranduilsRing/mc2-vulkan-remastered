@@ -121,5 +121,48 @@ inline SharedHdri acquireSharedHdri(VkPhysicalDevice phys, uint64_t generation, 
     return out;
 }
 
+// 1484: the sky HDRI asked for before the sky prewarm, held from the decoded copy (mission_init_load.cpp) until ensure_hdri() adopts it.
+// Holding this reference keeps the residency entry alive and the upload queued; the loading screen's presents pump it beside the load.
+struct EarlyHdri { bool asked = false; uint64_t generation = 0; const char* reason = ""; SharedHdri hdri; };
+inline EarlyHdri& earlyHdri() {
+    static EarlyHdri held;
+    return held;
+}
+
+// Drops the early reference (a cancelled load, an obsolete generation, island teardown): with no other holder the residency retires it.
+inline void releaseEarlyHdri() {
+    EarlyHdri& early = earlyHdri();
+    early.hdri = {};
+    early.asked = false;
+    early.generation = 0;
+    early.reason = "";
+}
+
+// Asks once per generation; an earlier generation's early reference is released before the new image is built.
+inline void requestEarlySharedHdri(VkPhysicalDevice phys, uint64_t generation) {
+    EarlyHdri& early = earlyHdri();
+    if (early.asked && early.generation == generation) return;
+    releaseEarlyHdri();
+    const char* reason = "";
+    SharedHdri hdri = acquireSharedHdri(phys, generation, &reason);
+    early.hdri = std::move(hdri);
+    early.generation = generation;
+    early.reason = reason;
+    early.asked = true;
+}
+
+// ensure_hdri() adopts the held image for this generation; one held for another generation is stale and dropped, never bound.
+inline bool takeEarlyHdri(uint64_t generation, SharedHdri& out, const char*& reason) {
+    EarlyHdri& early = earlyHdri();
+    if (!early.asked) return false;
+    if (early.generation != generation) { releaseEarlyHdri(); return false; }
+    out = std::move(early.hdri);
+    reason = early.reason;
+    early.asked = false;
+    early.generation = 0;
+    early.reason = "";
+    return true;
+}
+
 }  // namespace mc2vk
 
