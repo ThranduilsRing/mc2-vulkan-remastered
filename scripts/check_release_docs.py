@@ -26,10 +26,15 @@ SIZED = re.compile(r"(" + NAME.pattern + r")\s*\(([\d.]+) MB\)")
 COUNT = re.compile(r"(?:ALL|all) (\d+) (?:zips|archives)")
 GUIDES = ("INSTALL.txt", "RELEASE_README.md")
 PREVIOUS = re.compile(r"mc2-(?:base|campaigns)-pt\d+\.zip")
+PLATFORM = re.compile(r"mc2-(?:linux|macos)-[A-Za-z0-9_]+\.(?:zip|tar\.gz)")   # the Linux and Mac packages: in SHA256SUMS.txt, not in the Windows guides
+
+
+def windows_zips(files: dict[str, int]) -> dict[str, int]:
+    return {name: size for name, size in files.items() if name.endswith(".zip") and not PLATFORM.fullmatch(name)}
 
 
 def update_only(files: dict[str, int]) -> bool:
-    zips = [name for name in files if name.endswith(".zip")]
+    zips = windows_zips(files)
     return bool(zips) and all(name.startswith("mc2-update-") for name in zips)
 
 
@@ -51,7 +56,7 @@ def guide_texts(zip_dir: Path) -> dict[str, str]:
 
 def check_doc(label: str, text: str, files: dict[str, int], *, must_list: bool) -> list[str]:
     problems = []
-    zips = {name: size for name, size in files.items() if name.endswith(".zip")}
+    zips = windows_zips(files) if label in GUIDES else {name: size for name, size in files.items() if name.endswith(".zip")}
     named = set(NAME.findall(text))
     previous = {n for n in named if update_only(files) and PREVIOUS.fullmatch(n)}   # the previous release's zips: named, not uploaded here
     problems += [f"{label}: names {name}, which is not in the upload set" for name in sorted(named - files.keys() - previous)]

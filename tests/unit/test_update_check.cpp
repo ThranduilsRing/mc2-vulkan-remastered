@@ -151,6 +151,11 @@ TEST_CASE("update: the server's answer to a resumed request") {
     CHECK(resumeAnswer(404, 0, 100) == Answer::Refuse);
 }
 
+TEST_CASE("update: a checksum mismatch removes the list, and the file only when the list is fresh") {
+    CHECK(removeOnBadSum("mc2-update-0.2.2.zip", false) == std::vector<std::string>{"SHA256SUMS.txt"});   // the kept list may be the bad one
+    CHECK(removeOnBadSum("mc2-update-0.2.2.zip", true) == std::vector<std::string>{"SHA256SUMS.txt", "mc2-update-0.2.2.zip"});
+}
+
 TEST_CASE("update: free disk space is 3 times the download plus 1 GB") {
     CHECK(neededSpace(0) == (1ull << 30));
     CHECK(neededSpace(556ull << 20) == 3 * (556ull << 20) + (1ull << 30));
@@ -212,6 +217,27 @@ TEST_CASE("update: an update stopped at applying is settled from what stands in 
     CHECK(settleApplying(false, false, true)->word == "done");
     CHECK(settleApplying(false, false, false)->word == "failed");
     CHECK_FALSE(settleApplying(false, false, false)->reason.empty());
+}
+
+TEST_CASE("update: only a done of the running version is announced, and it cleans only its own") {
+    const Version v{0, 2, 3};
+    CHECK(doneIsOurs({"done", "updated to 0.2.3"}, v, true));
+    CHECK(doneIsOurs({"done", ""}, v, true));                     // Linux and Mac write no reason
+    CHECK_FALSE(doneIsOurs({"done", "updated to 0.2.4"}, v, true));   // synced from a copy that runs 0.2.4
+    CHECK_FALSE(doneIsOurs({"done", ""}, v, false));              // no working folder of 0.2.3 here
+    CHECK(removedWhenDone("state.txt", false, v));
+    CHECK(removedWhenDone("0.2.3", true, v));
+    CHECK(removedWhenDone("0.2.2", true, v));
+    CHECK_FALSE(removedWhenDone("0.2.4", true, v));               // a download of a newer version
+    CHECK_FALSE(removedWhenDone("other", true, v));
+}
+
+TEST_CASE("update: a Mac start outside the app opens the release page instead of downloading") {
+    CHECK(helperCanRun(Platform::Mac, true, "/Applications/MechCommander 2.app"));
+    CHECK_FALSE(helperCanRun(Platform::Mac, true, {}));   // ./run-mc2 from the terminal
+    CHECK(helperCanRun(Platform::Windows, true, {}));
+    CHECK(helperCanRun(Platform::Linux, true, {}));
+    CHECK_FALSE(helperCanRun(Platform::Linux, false, {}));
 }
 
 TEST_CASE("update: helper.pid names the helper and its installer, one pid per line") {

@@ -197,6 +197,11 @@ Answer resumeAnswer(int status, std::uint64_t from, std::uint64_t want) {
 
 std::uint64_t neededSpace(std::uint64_t downloadBytes) { return 3 * downloadBytes + spareBytes; }
 
+std::vector<std::string> removeOnBadSum(const std::string& file, bool listFetchedNow) {
+    if (listFetchedNow) return {sumsName, file};
+    return {sumsName};
+}
+
 std::string hexDigest(const std::uint8_t* digest, std::size_t n) {
     static const char* hex = "0123456789abcdef";
     std::string out;
@@ -235,6 +240,18 @@ std::optional<State> parseState(std::string_view text) {
         for (char c : reason.substr(0, 200)) if (static_cast<unsigned char>(c) >= 0x20) s.reason += c;
     }
     return s;
+}
+
+bool doneIsOurs(const State& s, const Version& running, bool ownFolderExists) {
+    constexpr std::string_view prefix = "updated to ";
+    if (s.word != "done" || !ownFolderExists) return false;
+    return s.reason.rfind(prefix, 0) != 0 || s.reason.substr(prefix.size()) == versionText(running);
+}
+
+bool removedWhenDone(const std::string& name, bool folder, const Version& running) {
+    if (!folder) return true;
+    const auto v = parseVersion(name);
+    return v && !(*v > running);
 }
 
 bool updateCheckOn(std::string_view optionsText) {
@@ -277,6 +294,10 @@ std::string helperName(Platform platform) { return platform == Platform::Windows
 
 fs::path helperSource(Platform platform, const fs::path& game, const fs::path& programDir) {
     return (platform == Platform::Windows ? game : programDir) / helperName(platform);
+}
+
+bool helperCanRun(Platform platform, bool helperShipped, const fs::path& app) {
+    return helperShipped && (platform != Platform::Mac || !app.empty());
 }
 
 std::vector<std::string> helperCommand(const HelperArgs& a) {
@@ -486,6 +507,7 @@ void Updater::run(int job, fs::path game) {
     if (!ec && space.available < neededSpace(release.totalBytes()))
         return fail("Not enough free disk space. The update needs " + std::to_string(neededSpace(release.totalBytes()) >> 20) + " MB.");
     std::uint64_t finished = 0;
+    bool listFetchedNow = false;   // SHA256SUMS.txt came over the network in this attempt (not a kept copy from an earlier one)
     for (const auto& asset : release.files) {
         const fs::path final = work / asset.name;   // asset.name is one of our own names (parseRelease)
         const fs::path part = work / (asset.name + ".part");
@@ -525,11 +547,13 @@ void Updater::run(int job, fs::path game) {
         if (fs::file_size(part, ec) != asset.size || ec) { fs::remove(part, ec); return fail("A download has the wrong size. Try again."); }
         fs::rename(part, final, ec);
         if (ec) return fail("The game folder cannot be written. Get the update from the release page.", true);
+        if (asset.name == sumsName) listFetchedNow = true;
         finished += asset.size;
         std::lock_guard lk(m_);
         status_.doneBytes = finished;
     }
-    // Every file is checked against SHA256SUMS.txt before anything starts; a file that does not match is removed so the next try fetches it again.
+    // Every file is checked against SHA256SUMS.txt before anything starts; on a mismatch the list goes (and the file, when the list is
+    // fresh), so the next try fetches the list again before it judges the file (removeOnBadSum).
     std::string sumsText;
     {
         std::ifstream in(work / sumsName, std::ios::binary);
@@ -542,7 +566,7 @@ void Updater::run(int job, fs::path game) {
         const std::string got = fileSha256(work / name, &cancel_);
         if (cancel_ || stop_) return fail("Download stopped. UPDATE goes on where it stopped.");
         if (it == sums->end() || got != it->second) {
-            fs::remove(work / name, ec);
+            for (const auto& gone : removeOnBadSum(name, listFetchedNow)) fs::remove(work / gone, ec);
             return fail("A downloaded file is damaged and was removed. Try again.");
         }
     }

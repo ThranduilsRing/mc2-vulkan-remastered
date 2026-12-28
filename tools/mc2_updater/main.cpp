@@ -99,17 +99,6 @@ bool folderWritable(const fs::path& game) {
     return true;
 }
 
-void startGame(const fs::path& game) {
-    std::wstring cmd = L"\"" + (game / "mc2.exe").wstring() + L"\"";
-    STARTUPINFOW si{};
-    si.cb = sizeof(si);
-    PROCESS_INFORMATION pi{};
-    if (CreateProcessW((game / "mc2.exe").c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, game.c_str(), &si, &pi)) {
-        CloseHandle(pi.hThread);
-        CloseHandle(pi.hProcess);
-    }
-}
-
 struct Args {
     fs::path game, zip;
     std::string version;
@@ -184,7 +173,13 @@ int work(const Args& a) {
         break;
     }
     }
-    if (a.restart && (r.result == up::Result::Done || r.result == up::Result::RolledBack)) startGame(a.game);
+    if (a.restart && (r.result == up::Result::Done || r.result == up::Result::RolledBack) && !up::startGame(a.game)) {
+        const DWORD error = GetLastError();
+        up::writeLog(a.game, "restart failed: error " + std::to_string(error));
+        const wchar_t* text = L"The game could not be started again. Start mc2.exe from the game folder yourself.";
+        say(text);
+        MessageBoxW(window, text, L"MechCommander 2 update", MB_OK | MB_ICONWARNING);
+    }
     return code;
 }
 
