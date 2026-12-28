@@ -231,6 +231,7 @@ struct ColorPropIsland : mc2vk::IslandState {
     // Caster/color geometry (VK-owned copies of the shared static-prop VBO/IBO).
     uint32_t      vertexStride = 0;
     bool          geomUploaded = false;
+    bool          bufferRefused = false;   // a per-frame buffer was refused (device budget): the frame skips the draw, the island stays enabled
 
     std::vector<Mc2ShadowPacket> packets;
     std::vector<TypeRun>         typeRuns;
@@ -2314,7 +2315,7 @@ static bool record_props(const PropRecordIn& in, unsigned long& typeRunsOut, std
             if (buf && need <= cap) return true;
             const VkDeviceSize cp = std::max<VkDeviceSize>(need + need / 2, 4096);
             buf.reset();
-            if (!make_buffer(s, buf, cp, usage, host, name.data(), static_cast<int>(par))) return false;
+            if (!make_buffer(s, buf, cp, usage, host, name.data(), static_cast<int>(par))) { s->bufferRefused = true; return false; }
             cap = cp; rebound = true;
             return true;
         };
@@ -2601,7 +2602,7 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
                 g.instanceCap = std::max<VkDeviceSize>(instBytes + instBytes / 2, sizeof(GpuStaticPropInstance));
                 if (!make_buffer(s, g.instances, g.instanceCap, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true,
                                  "colorprop.instances", static_cast<int>(par))) {
-                    setFallback("instance_buffer_failed"); s->disabled = true; return 0;
+                    setFallback("instance_buffer_refused"); return 0;   // the budget is full this frame (late types, mirror, ray scene): retry next frame, keep the island
                 }
                 s->ringBound[par][1] = VK_NULL_HANDLE; // allocator may recycle the same VkBuffer handle
             }
@@ -2891,7 +2892,10 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
         unsigned long typeRunsRec = 0;
         mc2vk::VulkanContext::RecordFn record;
         mc2_hitch2::Scope recScope("props.recordProps");
-        if (!record_props({s, VK_NULL_HANDLE, w, h, par, nDyn, dynOffsets, ground, hzbCulled, instanceCount, runs}, typeRunsRec, record, target)) { setFallback("record_failed"); s->disabled = true; return 0; }
+        if (!record_props({s, VK_NULL_HANDLE, w, h, par, nDyn, dynOffsets, ground, hzbCulled, instanceCount, runs}, typeRunsRec, record, target)) {
+            if (s->bufferRefused) { s->bufferRefused = false; setFallback("buffer_refused"); return 0; }   // a refused allocation is retried next frame
+            setFallback("record_failed"); s->disabled = true; return 0;
+        }
         if (target) { *reflectedRecord = std::move(record); return 1; }
         g_health.typeRuns = typeRunsRec;
 
