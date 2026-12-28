@@ -545,10 +545,11 @@ int GameTacMap::extractBlips( unsigned long* colors, unsigned long* ringColors,
 				&&	(mover->getEcmRange() <= 0.0f) ) ))	//Do not draw sensor-only ECM mechs.
 			{
 				//Not on our side.  Draw by contact status
-				relation = mc2::iff::Relation::Enemy;
-				colorBlip = mc2::iff::blipColor(mc2::iff::Relation::Enemy, mover->getSelected(), palette);
-				colorRing = mc2::iff::ringColor(mc2::iff::Relation::Enemy, palette);
-				
+				// A neutral vehicle seen as a contact keeps the neutral look, as in the sensor branch above.
+				relation = (mover->getTeam() && mover->getTeam()->isNeutral(Team::home)) ? mc2::iff::Relation::Neutral : mc2::iff::Relation::Enemy;
+				colorBlip = mc2::iff::blipColor(relation, mover->getSelected(), palette);
+				colorRing = mc2::iff::ringColor(relation, palette);
+
 			}
 			else
 				continue;
