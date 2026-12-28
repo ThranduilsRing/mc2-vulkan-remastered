@@ -4,6 +4,12 @@ set -u
 engine=$(cd -- "$(dirname -- "$0")" && pwd -P)/engine
 game="${MC2_GAME_DIR:-$HOME/Games/MC2-Remastered}"
 log="${TMPDIR:-/tmp}/mechcommander2-install.log"
+# An update (scripts/unix/apply_update.sh): a program swap that was cut off is finished first, and the app that ran before it goes once this
+# one has started.
+[ ! -f "$game/.mc2-engine-new/.mc2-swap/complete" ] || sh "$engine/install.sh" --finish --game "$game" >/dev/null 2>&1 || true
+app=$(cd -- "$(dirname -- "$0")/../.." && pwd -P)
+previous="$(dirname -- "$app")/MechCommander 2 (previous).app"
+[ "$app" = "$previous" ] || [ ! -d "$previous" ] || rm -rf -- "$previous"
 
 ask() {   # text, buttons separated by commas (the last one is the default); prints the chosen button
     osascript - "$1" "$2" <<'EOF' 2>/dev/null

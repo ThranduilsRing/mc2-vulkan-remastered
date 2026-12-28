@@ -2,6 +2,12 @@
 # Starts MechCommander 2 from the folder this script sits in; needs no Python.
 set -eu
 cd -- "$(dirname -- "$0")"
+# A program swap that was cut off (scripts/unix/install.sh) is finished before anything else.
+if [ -f .mc2-engine-new/.mc2-swap/complete ]; then
+    installer=./install.sh
+    if [ -f .mc2-engine-new/install.sh ]; then installer=.mc2-engine-new/install.sh; fi
+    if [ -f "$installer" ]; then sh "$installer" --finish --game "$PWD" || true; fi
+fi
 if [ ! -x ./mc2 ]; then
     echo "run-mc2: ./mc2 is missing or not executable (extract the whole tarball and keep its permissions)." >&2
     exit 1

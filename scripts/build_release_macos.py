@@ -58,7 +58,7 @@ ENGINE_TARBALL = "mc2-macos-arm64-experimental.tar.gz"
 BUNDLE_TARBALL = "mc2-macos-arm64-experimental-bundle.tar.gz"
 APP_ZIP = "mc2-macos-arm64.zip"
 MINIMUM_MACOS = "26.0"   # the KosmicKrisp driver needs Metal 4
-EXECUTABLES = ("mc2", "crashpad_handler", "run-mc2", "install.sh")
+EXECUTABLES = ("mc2", "crashpad_handler", "run-mc2", "install.sh", "apply_update.sh")
 MACHO_MAGICS = (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe")
 SYSTEM_PREFIXES = ("/usr/lib/", "/System/")
 # Names that other platforms' engine content carries and a macOS tarball must not.
@@ -79,6 +79,9 @@ def stage_installer(stage: Path, zip_order: list[str]) -> None:
     (stage / "PACKAGE.txt").write_bytes(f"version={project_version()}\nupdate={updates[-1]}\nmc2={digest}\n".encode())
     script = (REPO / "scripts" / "unix" / "install.sh").read_bytes().replace(b"\r\n", b"\n")
     (stage / "install.sh").write_bytes(script)
+    # the update helper the game copies into .mc2-update/<version>/ and starts (1561)
+    helper = (REPO / "scripts" / "unix" / "apply_update.sh").read_bytes().replace(b"\r\n", b"\n")
+    (stage / "apply_update.sh").write_bytes(helper)
 
 
 # Windows-only engine zip members: binaries, runtime DLLs, launchers and the Windows player guides.

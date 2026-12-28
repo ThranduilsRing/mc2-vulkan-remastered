@@ -1,17 +1,19 @@
 #!/bin/sh
 # Installs or updates MechCommander 2 Remastered from this package and the downloaded data zips. No root, no Python.
 #   ./install.sh [--zips FOLDER] [--game FOLDER] [--check] [--no-menu]
+#   ./install.sh --finish --game FOLDER   (run-mc2 and launch.sh: finish a program swap that was cut off)
 # Exit: 0 done, 1 failed (with --check: something is to be done), 2 wrong use, 3 a data zip is missing (names are printed).
 set -eu
 engine=$(cd -- "$(dirname -- "$0")" && pwd -P)
 game="$HOME/Games/MC2-Remastered"
-zips= check= menu=1
+zips= check= menu=1 finish=
 while [ $# -gt 0 ]; do
     case $1 in
         --zips) zips=${2:?--zips needs a folder}; shift 2 ;;
         --game) game=${2:?--game needs a folder}; shift 2 ;;
         --check) check=1; shift ;;
         --no-menu) menu=; shift ;;
+        --finish) finish=1; shift ;;
         *) echo "usage: ./install.sh [--zips FOLDER] [--game FOLDER] [--check] [--no-menu]" >&2; exit 2 ;;
     esac
 done
@@ -21,6 +23,46 @@ die() { printf 'install: %s\n' "$*" >&2; exit 1; }
 absolute() { case $1 in "~") printf '%s' "$HOME" ;; "~/"*) printf '%s' "$HOME/${1#"~/"}" ;; /*) printf '%s' "$1" ;; *) printf '%s' "$PWD/$1" ;; esac; }
 game=$(absolute "$game")
 [ -z "$zips" ] || zips=$(absolute "$zips")
+
+# The program is never deleted first. The new one is copied whole beside the old one (.mc2-engine-new, with the list of its files), then
+# put in place file by file, each by one replacing rename with the old file kept in .mc2-engine-old, mc2 last; then the old pieces the new
+# program does not have go (no old library or shader stays to be written over). An interrupted copy starts over and leaves the old program
+# whole; an interrupted swap is finished by the next start of run-mc2 or launch.sh (--finish) or by the next install.
+staged="$game/.mc2-engine-new"
+aside="$game/.mc2-engine-old"
+stop_after=${MC2_SWAP_STOP_AFTER:-}   # tests only: the swap ends after this many renames, as a kill would
+moved=0
+step() { moved=$((moved + 1)); [ -z "$stop_after" ] || [ "$moved" -lt "$stop_after" ] || exit 9; }
+keep_old() {   # the old file stays reachable in .mc2-engine-old until the swap is complete
+    { [ -e "$game/$1" ] || [ -L "$game/$1" ]; } || return 0
+    [ ! -e "$aside/$1" ] || return 0
+    mkdir -p "$aside/$(dirname -- "$1")"
+    ln -- "$game/$1" "$aside/$1" 2>/dev/null || cp -P -p -- "$game/$1" "$aside/$1"
+}
+finish_swap() {
+    [ -f "$staged/.mc2-swap/complete" ] || return 0
+    while IFS= read -r rel; do
+        [ "$rel" != mc2 ] || continue
+        { [ -e "$staged/$rel" ] || [ -L "$staged/$rel" ]; } || continue   # already in place
+        keep_old "$rel"
+        mkdir -p "$game/$(dirname -- "$rel")"
+        mv -f -- "$staged/$rel" "$game/$rel"; step
+    done < "$staged/.mc2-swap/files"
+    if [ -e "$staged/mc2" ]; then
+        keep_old mc2
+        mv -f -- "$staged/mc2" "$game/mc2"; step   # one replacing rename: there is always an mc2
+    fi
+    for item in "$game"/lib/* "$game"/shaders/vulkan/*.spv "$game/crashpad_handler" "$game/run-mc2"; do
+        { [ -e "$item" ] || [ -L "$item" ]; } || continue
+        grep -qxF -- "${item#"$game/"}" "$staged/.mc2-swap/files" || rm -f -- "$item"
+    done
+    rm -rf -- "$staged" "$aside"
+}
+if [ -n "$finish" ]; then
+    [ -d "$game" ] || die "$game does not exist."
+    finish_swap
+    exit 0
+fi
 update=$(sed -n 's/^update=//p' "$engine/PACKAGE.txt")
 [ -n "$update" ] || die "PACKAGE.txt is damaged; extract the package again."
 base="mc2-base-pt1 mc2-base-pt2"
@@ -137,9 +179,11 @@ fi
 
 if [ "$game" != "$engine" ] && [ -z "$engine_ok" ]; then
     say "Copying the program ..."
-    # Program and shaders belong together: drop the old ones, never write into a running program.
-    rm -f "$game/mc2" "$game/crashpad_handler" "$game/run-mc2" "$game/.mc2-engine" "$game"/shaders/vulkan/*.spv "$game"/lib/*
-    mkdir -p "$game/.mc2-factory"
+    # Program and shaders belong together: the new ones replace the old ones as a whole (see finish_swap), never written into a running program.
+    finish_swap   # a swap an earlier run left unfinished
+    rm -rf -- "$staged" "$aside"
+    rm -f "$game/.mc2-engine"
+    mkdir -p "$game/.mc2-factory" "$staged/.mc2-swap"
     for item in "$engine"/* "$engine"/.[!.]*; do
         [ -e "$item" ] || continue
         name=${item##*/}
@@ -149,8 +193,15 @@ if [ "$game" != "$engine" ] && [ -z "$engine_ok" ]; then
                 [ ! -e "$game/$name" ] || continue ;;
             system.cfg|hiprefs.cfg|minprefs.cfg) continue ;;
         esac
-        cp -R "$item" "$game/" || die "copying the program failed."
+        cp -R "$item" "$staged/" || die "copying the program failed."
     done
+    # install.sh and run-mc2 go first: from then on the next start of the game can finish a cut-off swap.
+    (cd -- "$staged" && find . ! -type d ! -path './.mc2-swap/*' | sed 's|^\./||' | LC_ALL=C sort) > "$staged/.mc2-swap/all" \
+        || die "copying the program failed."
+    { grep -xE 'install\.sh|run-mc2' "$staged/.mc2-swap/all" || true; grep -vxE 'install\.sh|run-mc2' "$staged/.mc2-swap/all" || true; } \
+        > "$staged/.mc2-swap/files"
+    : > "$staged/.mc2-swap/complete"
+    finish_swap
     # Factory settings: replaced when the player never changed them, otherwise kept, with the new one beside it.
     for name in system.cfg hiprefs.cfg minprefs.cfg; do
         [ -f "$engine/$name" ] || continue

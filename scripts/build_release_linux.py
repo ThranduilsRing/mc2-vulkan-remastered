@@ -31,7 +31,7 @@ BUNDLE_TARBALL = "mc2-linux-x86_64-bundle.tar.gz"
 # Windows-only engine zip members: binaries, runtime DLLs, launchers and the Windows player guides.
 WINDOWS_ONLY_SUFFIXES = (".exe", ".dll", ".bat", ".pdb")
 WINDOWS_ONLY_NAMES = {"INSTALL.txt", "RELEASE_README.md"}
-LINUX_EXECUTABLES = ("mc2", "crashpad_handler", "Mission Editor Shell", "run-mc2", "run-editor", "install.sh")
+LINUX_EXECUTABLES = ("mc2", "crashpad_handler", "Mission Editor Shell", "run-mc2", "run-editor", "install.sh", "apply_update.sh")
 EDITOR_LAUNCHER = '#!/bin/sh\nset -eu\ncd -- "$(dirname -- "$0")"\nexec "./Mission Editor Shell" "$@"\n'
 MIN_ELF = b"\x7fELF"
 
