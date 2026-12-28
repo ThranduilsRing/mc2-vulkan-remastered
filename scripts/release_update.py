@@ -15,7 +15,7 @@ published (players who have them keep them; new players download them from that 
                    update on that base. A file ships when it differs from the base alone or from the base plus any of these
         --base-version, --base-url  how the guides name the base zips' version, and the release page that hosts them
         --current  a full cut of this release (build_release.sh output; its base zips supply every new or changed data file)
-        --engine   the release build's install: mc2.exe, crashpad_handler.exe and "Mission Editor.exe" are taken from here
+        --engine   the release build's install: mc2.exe, crashpad_handler.exe, "Mission Editor.exe" and mc2_updater.exe are taken from here
                    (they must carry one clean build fingerprint); its shaders/ must equal the cut's
   release_update.py verify --prior DIR [--installed-update ZIP]... --current DIR --update ZIP [--repo DIR]
         base + update, and base + each installed update + update, == the full cut, member by member (CRC and size), except the
@@ -54,7 +54,8 @@ import release_packer  # noqa: E402
 
 UPDATE_STEM = "mc2-update"
 EXTRAS_PAK = "paks/extras.mc2pak"
-ENGINE_FILES = ("mc2.exe", "crashpad_handler.exe", "Mission Editor.exe")
+# mc2_updater.exe: the Windows helper that puts the next update in place (1560); the game starts it from its copy in .mc2-update/.
+ENGINE_FILES = ("mc2.exe", "crashpad_handler.exe", "Mission Editor.exe", "mc2_updater.exe")
 GUIDES = ("INSTALL.txt", "RELEASE_README.md")
 # Beside mc2.exe: an update extracted without the base game fails in the Windows loader (SDL3.dll missing), before the game can say why.
 UPDATE_NOTE = "READ ME FIRST.txt"
@@ -479,7 +480,7 @@ def source_bytes(source) -> bytes:
 
 
 def check_engine(engine: Path) -> str:
-    """The three exes carry one clean build fingerprint; returns its sha."""
+    """The engine exes are all there and carry one clean build fingerprint; returns its sha."""
     import check_release_editor
     import exe_fingerprint
     for name in ENGINE_FILES:

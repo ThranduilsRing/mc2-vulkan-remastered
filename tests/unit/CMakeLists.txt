@@ -101,6 +101,7 @@ add_executable(mc2_tests
     test_net_lobby_client.cpp
     ${MC2_WORKTREE_ROOT}/code/net/lobby_client.cpp
     test_net_internet_match.cpp
+    test_update_apply.cpp   # 1560: the Windows update helper's journal, refusals and a kill after every step (tools/mc2_updater/apply.h, header-only)
     ${MC2_WORKTREE_ROOT}/code/net/internet_match.cpp
     test_fog_policy.cpp
     test_water_reactive.cpp

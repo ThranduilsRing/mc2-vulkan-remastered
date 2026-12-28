@@ -166,6 +166,10 @@ echo "[editor] building the editor launcher at $(git -C "$REPO" rev-parse --shor
 # launcher over v0.4's Mission Editor.exe, which left the install manifest and its seed disagreeing with the exe on disk.
 [ ! -e "$DEPLOY/.deployed_manifest.csv" ] || { echo "[editor] FAIL: DEPLOY is a deployed dev install ($DEPLOY has .deployed_manifest.csv); stage a release lane and point DEPLOY at it"; exit 1; }
 cp "$REPO/build64-release/out/tools/editor_launcher/Mission Editor Launcher.exe" "$DEPLOY/Mission Editor.exe"
+# 1560: the update helper the game starts (from its copy in .mc2-update/<version>/), built from the same commit, shipped beside mc2.exe.
+echo "[updater] building mc2_updater at $(git -C "$REPO" rev-parse --short=12 HEAD)"
+(cd "$REPO" && MC2_COMPILE_CACHE=0 MC2_NINJA_TREE=build64-release py -3 scripts/ninja_build.py mc2_updater)
+cp "$REPO/build64-release/out/tools/mc2_updater/mc2_updater.exe" "$DEPLOY/mc2_updater.exe"
 # This also refuses a staged mc2.exe that build64-release did not make: a release never holds objects of the shared compile cache.
 py -3 "$REPO/scripts/check_release_editor.py" "$DEPLOY"
 # $DEPLOY (never a dev install, checked above) plays for the pipeline seed below: it must hold the baked ground the release
@@ -536,6 +540,7 @@ if [ -f "$DEPLOY/Mission Editor.exe" ]; then
     cp "$DEPLOY/Mission Editor.exe" "$STAGE/engine/"
 fi
 cp "$DEPLOY/crashpad_handler.exe" "$STAGE/engine/"
+cp "$DEPLOY/mc2_updater.exe" "$STAGE/engine/"
 if [ -f "$STAGE/engine/Mission Editor.exe" ]; then
     printf '%s\r\n' '@echo off' 'cd /d "%~dp0" || exit /b 1' '"mc2.exe" --editor %* 2>editor-stderr.log' > "$STAGE/engine/run-editor.bat"
 fi
@@ -599,6 +604,8 @@ for required_cfg in hiprefs.cfg minprefs.cfg orgprefs.cfg prefs.cfg system.cfg; 
         echo "[engine] FAIL - $required_cfg missing from the engine stage (sniffer-loop regression)"; exit 1
     fi
 done
+# Sanity: the update helper ships beside mc2.exe (1560); the game opens the release page without it.
+[ -s "$STAGE/engine/mc2_updater.exe" ] || { echo "[engine] FAIL - mc2_updater.exe missing from the engine stage"; exit 1; }
 # Sanity: editor binary + launcher must ship (2026-05-25 editor+game shared install). Skip if DEPLOY doesn't have the
 # editor yet (allows running this script against a game-only install during dev).
 if [ -f "$DEPLOY/Mission Editor.exe" ]; then

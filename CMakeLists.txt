@@ -450,6 +450,7 @@ if(WIN32 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/asset_viewer/CMakeLists.t
 endif()
 if(WIN32)
     add_subdirectory("./tools/editor_launcher" "./out/tools/editor_launcher")   # the shipped "Mission Editor.exe"
+    add_subdirectory("./tools/mc2_updater" "./out/tools/mc2_updater")           # 1560: the update helper the game starts
 endif()
 # mc2fx — standalone gosFX .fx blob inspector (opt-in; curated game-free target).
 if(ENABLE_MC2FX AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/mc2fx/CMakeLists.txt")
