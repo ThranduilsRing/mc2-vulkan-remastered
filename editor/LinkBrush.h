@@ -48,6 +48,7 @@ class LinkBrush: public Brush
 	bool					bLink;
 
 
+	void dropStaleParent();
 	bool unPaint( glm::vec3& worldPos, int screenX, int screenY  );
 	bool canUnPaint( glm::vec3& worldPos, int screenX, int screenY, int flags );
 
