@@ -979,10 +979,13 @@ float curTorso, maxTorso, armorTorso, pilotEffect;
 		1.0,0.95f,0.85f,0.75f,0.50f,0.30f,0.00
 	};
 	
-	unsigned long pilotWounds = float2long(getPilot()->getWounds());
-	pilotWounds = std::min(pilotWounds, 6UL);
-		
-	pilotEffect = pilotWoundTable[pilotWounds];
+	pilotEffect = 1.0f;
+	if (MechWarriorPtr pilot = getPilot())
+	{
+		unsigned long pilotWounds = float2long(pilot->getWounds());
+		pilotWounds = std::min(pilotWounds, 6UL);
+		pilotEffect = pilotWoundTable[pilotWounds];
+	}
 	
 	result = weaponEffect * armorEffect * pilotEffect;
 	return result;
