@@ -833,10 +833,12 @@ void OptionsGraphics::drawPanel()
 			const gp::Preset active = shown.preset;
 			ImGui::AlignTextToFramePadding();
 			ImGui::TextUnformatted("PRESETS");
+			const float presetStart = ImGui::GetItemRectMax().x - (ImGui::GetWindowPos().x - ImGui::GetScrollX()) + 4.f * kx;
+			const float presetX0 = std::max(gl::kPresetX0 * kx, presetStart);
 			const float bw = std::max(gl::kPresetW * kx, 6.f * gl::kAvgGlyphEm * fontPx + 8.f * kx);
 			for (int i = 0; i < 5; ++i)
 			{
-				ImGui::SameLine(i == 0 ? gl::kPresetX0 * kx : 0.f, i == 0 ? -1.f : gl::kPresetGap * kx);
+				ImGui::SameLine(i == 0 ? presetX0 : 0.f, i == 0 ? -1.f : gl::kPresetGap * kx);
 				const bool on = (static_cast<int>(active) == i);
 				ImGui::PushStyleColor(ImGuiCol_Button, on ? ImVec4(0.6f, 0.32f, 0.f, 1.f) : field);
 				ImGui::PushStyleColor(ImGuiCol_Text, on ? ImVec4(1.f, 1.f, 1.f, 1.f) : amber);
@@ -853,7 +855,9 @@ void OptionsGraphics::drawPanel()
 					             : "Shown when your options do not match a preset exactly.";
 			}
 			// An automatic choice says so until the player saves a setting from this screen.
-			if (aq::g_chosen.active && active == aq::g_chosen.pick.preset)
+			const float noteRight = ImGui::GetItemRectMax().x + gl::kHdrNoteGap * kx + ImGui::CalcTextSize("chosen for your card").x;
+			if (aq::g_chosen.active && active == aq::g_chosen.pick.preset &&
+				noteRight <= ImGui::GetWindowPos().x + ImGui::GetContentRegionMax().x - advW * 2.f - accW - 2.f * btnGap)
 			{
 				ImGui::SameLine(0.f, gl::kHdrNoteGap * kx);
 				ImGui::AlignTextToFramePadding();
