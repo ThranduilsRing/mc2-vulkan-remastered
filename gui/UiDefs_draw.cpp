@@ -386,6 +386,26 @@ static bool readableOptionsMainText(const std::string& key)
            key.compare(key.size() - 4, 4, "_tab") == 0;
 }
 
+// The Audio, Gameplay and Hotkeys pages (1567): on a small screen their text takes the graphics rows' size and bright orange; not the DEFAULT button.
+static bool readableOptionsPageKey(const std::string& key)
+{
+    return (key.rfind("game.mcl_optionsaudio.", 0) == 0 || key.rfind("game.mcl_optionsgameplay.", 0) == 0 || key.rfind("game.mcl_optionshotkeys.", 0) == 0) &&
+           !key.ends_with(".reset_button") && !key.ends_with(".text.help_text");
+}
+
+static float smallScreenUiScale(const PageScale& s)
+{
+    float dw = 0.0f, dh = 0.0f;
+    return GuiRuntime::GetDisplaySize(dw, dh) && dh > 0.0f ? mc2::options::gfxpanel::layout::smallScreenScale(dh, s.sy) : 1.0f;
+}
+
+int listScrollbarW(const UiElement& e, const PageScale& s)
+{
+    if (!e.key.starts_with("game.mcl_optionshotkeys.") || smallScreenUiScale(s) <= 1.0f)
+        return kScrollbarLocalW;
+    return mc2::options::gfxpanel::layout::unitsFor(mc2::options::gfxpanel::layout::kClickPx, s.sx);   // a bar you can hit
+}
+
 void renderTextElement(UiElement& e, int xOffset, int yOffset, unsigned int color, const PageScale& s)
 {
     if (e.key.starts_with("game.mcl_mm.")) color = mc2::ui_chrome::menuElementColor(color, e.kind == UiElement::Button);
@@ -395,7 +415,15 @@ void renderTextElement(UiElement& e, int xOffset, int yOffset, unsigned int colo
     const Rect& local = e.hasTextRect ? e.textRect : e.rect;
     const FRect r = scaledRect(local, xOffset, yOffset, s);
     int fontPx = scaledFontSize(e.fontSize, s);
-    if (readableOptionsMainText(e.key)) {
+    if (readableOptionsPageKey(e.key)) {
+        const float uiS = smallScreenUiScale(s);
+        if (uiS > 1.0f) {
+            fontPx = mc2::options::gfxpanel::layout::pageFontPx(e.fontSize, s.sy, uiS);
+            const unsigned int rgb = color & 0x00ffffffu;
+            if (rgb == 0xc66600u || rgb == 0x846643u || rgb == 0x96744bu)
+                color = (color & 0xff000000u) | (mc2::options::gfxpanel::layout::kBrightOrange & 0x00ffffffu);
+        }
+    } else if (readableOptionsMainText(e.key)) {
         float dw = 0.0f, dh = 0.0f;
         if (GuiRuntime::GetDisplaySize(dw, dh) && dh > 0.0f) {
             const float uiS = mc2::options::gfxpanel::layout::smallScreenScale(dh, s.sy);
@@ -455,7 +483,7 @@ void drawUiListElement(UiElement& e, int xOffset, int yOffset, const PageScale& 
     // Scrollbar: kScrollbarLocalW-unit track on right edge when content overflows.
     // Using local units keeps the bar proportionally sized across display resolutions.
     const bool needScrollbar = (maxScroll > 0);
-    const int sbLocalW = needScrollbar ? kScrollbarLocalW : 0;
+    const int sbLocalW = needScrollbar ? listScrollbarW(e, s) : 0;
     const float sbScreenW = needScrollbar ? static_cast<float>(sbLocalW) * s.sx : 0.0f;
 
     UiElement row = e;

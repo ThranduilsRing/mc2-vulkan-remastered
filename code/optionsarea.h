@@ -206,6 +206,7 @@ public:
 	void resetCamera();
 
 	private:
+	void layoutSmallPage();   // small screens: readable rows and click areas (1567)
 
 	SimpleCamera	camera;
 	long aiChoice = 0;

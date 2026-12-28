@@ -1525,6 +1525,44 @@ void OptionsGraphics::reset(const CPrefs& newPrefs)
 
 //////////////////////////////////////////////
 
+// Audio, Gameplay and Hotkeys on a small screen (1567): text and controls grow to the graphics rows' readable sizes; the rects move in the defs
+// page, which draws AND hit-tests them, so a click lands on what is drawn. A larger window restores the authored rects (pixel for pixel).
+namespace {
+namespace rl = mc2::options::gfxpanel::layout;
+
+struct SmallPage { float kx = 1.f, ky = 1.f, uiS = 1.f; int unitW = 0, unitH = 0; bool small = false; };
+
+// The DEFAULT button of all three pages is page-local (449,254,150,32) and never moves: it gives the page scale.
+SmallPage smallPageOf(LogisticsScreen& scr, const char* resetKey)
+{
+	SmallPage p;
+	float rx, ry, rw, rh;
+	if (!scr.getDefsElementScreenRect(resetKey, rx, ry, rw, rh) || rw <= 0.f || rh <= 0.f)
+		return p;
+	p.kx = rw / 150.f; p.ky = rh / 32.f;
+	float drawW = 0.f, drawH = 0.f;
+	const float drawableH = GuiRuntime::GetDisplaySize(drawW, drawH) && drawH > 0.f ? drawH : static_cast<float>(Environment.screenHeight);
+	p.uiS = rl::smallScreenScale(drawableH, p.ky);
+	p.small = p.uiS > 1.f;
+	p.unitW = rl::unitsFor(rl::kClickPx, p.kx);
+	p.unitH = rl::unitsFor(rl::kClickPx, p.ky);
+	return p;
+}
+
+// Moves one element (or its text rect) from its authored rect.
+template <class F>
+void relayout(LogisticsScreen& scr, const std::string& key, bool textRect, F&& f)
+{
+	long x, y, w, h;
+	if (!scr.getDefsElementBaseRect(key, x, y, w, h, textRect))
+		return;
+	const rl::IRect r = f(rl::IRect{static_cast<int>(x), static_cast<int>(y), static_cast<int>(w), static_cast<int>(h)});
+	scr.setDefsElementRect(key, r.x, r.y, r.w, r.h, textRect);
+}
+// A text rect tall enough for the readable font.
+rl::IRect taller(rl::IRect r, int h) { r.y -= (h - r.h) / 2; r.h = h; return r; }
+}   // namespace
+
 void OptionsAudio::init(long xOffset, long yOffset)
 {
 	getButton( MSG_RESET )->setMessageOnRelease();
@@ -1576,6 +1614,9 @@ void OptionsAudio::drawExtraRows()
 		return;
 	const float kx = rw / 150.f, ky = rh / 32.f;   // the reset button is page-local (449,254,150,32)
 	const float px = rx - 449.f * kx, py = ry - 254.f * ky;
+	const SmallPage sp = smallPageOf(*this, "game.mcl_optionsaudio.button.reset_button");
+	const float fontReq = sp.small ? static_cast<float>(rl::pageFontPx(11, ky, sp.uiS)) : 11.f * ky;
+	const float padY = sp.small ? std::max(5.f * ky, (rl::kClickPx - fontReq) * 0.5f) : 5.f * ky;   // a row is at least 27 px
 	const ImVec4 amber(1.f, 0.54f, 0.f, 1.f), amberDim(1.f, 0.54f, 0.f, 0.45f), field(0.055f, 0.08f, 0.13f, 1.f);
 	ImGui::SetNextWindowPos(ImVec2(px + 385.f * kx, py + 32.f * ky));
 	ImGui::SetNextWindowSize(ImVec2(215.f * kx, 120.f * ky));
@@ -1591,16 +1632,16 @@ void OptionsAudio::drawExtraRows()
 	ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.45f, 0.25f, 0.f, 1.f));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(2.f * kx, 2.f * ky));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
-	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3.f * kx, 5.f * ky));
+	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3.f * kx, padY));
 	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.f * kx, 27.f * ky));
 	ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 0.f);
 	if (ImGui::Begin("##options_audio_extra", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus))
 	{
-		ImFont* const font = static_cast<ImFont*>(GuiRuntime::FindUiFont("agency", static_cast<int>(11.f * ky)));
+		ImFont* const font = static_cast<ImFont*>(GuiRuntime::FindUiFont("agency", static_cast<int>(fontReq)));
 		ImGui::PushFont(font);
-		const float labelW = 70.f * kx, comboW = 215.f * kx - labelW - 8.f * kx;
+		const float labelW = sp.small ? std::max(70.f * kx, ImGui::CalcTextSize("Output device").x + 8.f * kx) : 70.f * kx, comboW = 215.f * kx - labelW - 8.f * kx;
 		const auto comboOpen = [&](const auto id, const auto preview) {
 			if (!ImGui::BeginCombo(id, preview)) return false;
 			ImGui::PushFont(font);
@@ -1638,8 +1679,32 @@ void OptionsAudio::drawExtraRows()
 	ImGui::PopStyleColor(10);
 }
 
+static void layoutAudioPage(LogisticsScreen& scr)
+{
+	const SmallPage p = smallPageOf(scr, "game.mcl_optionsaudio.button.reset_button");
+	if (!p.small) { scr.restoreDefsElementRects(); return; }
+	static const char* const kRow[5] = { "master_digital", "music", "sfx", "radio", "computer_message" };
+	static const char* const kBar[5] = { "master_volume", "music_volume", "sfx_volume", "radio_volume", "computer_message_volume" };
+	static const char* const kLabel[5] = { "master_digital_volume", "music_volume", "sfx_volume", "radio_volume", "computer_volume" };
+	static const char* const kLow[5] = { "low_for_master_digital_volume", "low_for_music_vol", "low_for_sfx_vol", "low_for_radio", "low_for_computer" };
+	static const char* const kHigh[5] = { "high_for_master_digital_volume", "high_for_music_vol", "high_for_sfx_vol", "high_for_radio", "high_for_computer" };
+	const std::string pre = "game.mcl_optionsaudio.";
+	for (int i = 0; i < 5; ++i)
+	{
+		rl::IRect lo{}, hi{};
+		relayout(scr, pre + "button." + kRow[i] + "_low_vol", false, [&](rl::IRect r) { return lo = rl::growTo(r, p.unitW, p.unitH, -1); });
+		relayout(scr, pre + "button." + kRow[i] + "_high_vol", false, [&](rl::IRect r) { return hi = rl::growTo(r, p.unitW, p.unitH, 1); });
+		relayout(scr, pre + "slider." + kRow[i], false, [&](rl::IRect r) { return rl::growTo(r, 0, p.unitH); });
+		relayout(scr, pre + "image." + kBar[i] + "_slider_bar", false, [&](rl::IRect r) { r = rl::growTo(r, 0, p.unitH); r.w = hi.x + hi.w - lo.x + 1; r.x = lo.x - 1; return r; });
+		relayout(scr, pre + "text." + kLabel[i], false, [&](rl::IRect r) { return taller(r, p.unitH - 2); });
+		relayout(scr, pre + "text." + kLow[i], false, [&](rl::IRect r) { r = taller(r, p.unitH - 2); r.w = lo.x - r.x - 2; return r; });
+		relayout(scr, pre + "text." + kHigh[i], false, [&](rl::IRect r) { r = taller(r, p.unitH - 2); r.x = hi.x + hi.w + 2; return r; });
+	}
+}
+
 void OptionsAudio::render()
 {
+	layoutAudioPage(*this);
 	LogisticsScreen::render();
 	if ( hasDefsUiPage() )
 		drawExtraRows();
@@ -1821,8 +1886,49 @@ int		OptionsGamePlay::handleMessage( unsigned long message, unsigned long fromWh
 	return 1;
 }
 
+// Gameplay: rows of 27 px, check and radio boxes with a row-high click area, swatches 27 px wide (the legacy rects take the same width, they
+// hit-test the colour pick), the AI button inside the page (it overlapped the help box).
+void OptionsGamePlay::layoutSmallPage()
+{
+	const SmallPage p = smallPageOf(*this, "game.mcl_optionsgameplay.button.reset_button");
+	if (!p.small) { restoreDefsElementRects(); }
+	const std::string pre = "game.mcl_optionsgameplay.";
+	const int g = std::max(12, rl::unitsFor(20.f, p.ky));   // check / radio glyph: 20 px
+	const int pitch = std::max(20, p.unitH);
+	static const char* const kRadio[4] = { "green", "regular", "veteran", "elite" };
+	if (p.small)
+	{
+		for (int j = 0; j < 4; ++j)
+		{
+			const std::string k = pre + "button.difficulty_level_radio_" + kRadio[j];
+			relayout(*this, k, false, [&](rl::IRect r) { r.y += j * (pitch - 20); return rl::growTo(r, g, g); });
+			relayout(*this, k, true, [&](rl::IRect r) { r.y += j * (pitch - 20); return rl::growTo(r, 0, p.unitH); });
+		}
+		for (const char* c : { "check_box_unlimited_ammo", "check_box_left_click_right_click" })
+		{
+			relayout(*this, pre + "button." + c, false, [&](rl::IRect r) { return rl::growTo(r, g, g); });
+			relayout(*this, pre + "button." + c, true, [&](rl::IRect r) { return rl::growTo(r, 0, p.unitH); });
+		}
+		relayout(*this, pre + "text.difficulty_level_header_for_radio_buttons", false, [&](rl::IRect r) { return taller(r, p.unitH - 2); });
+		relayout(*this, pre + "text.unit_colors_header_for_color_picker", false, [&](rl::IRect r) { return taller(r, p.unitH - 2); });
+		relayout(*this, pre + "button.ai", false, [&](rl::IRect r) { r.y = 84; return r; });   // right of the difficulty rows, above the unit colours
+		relayout(*this, pre + "button.ai", true, [&](rl::IRect r) { r.y = 84; return r; });
+	}
+	for (int i = 0; i < 32; ++i)
+	{
+		char k[96];
+		std::snprintf(k, sizeof(k), "game.mcl_optionsgameplay.rect.color_rect_row_%d_col%d", i / 8 + 1, i % 8 + 1);
+		long x, y, w, h;
+		if (!getDefsElementBaseRect(k, x, y, w, h)) continue;
+		const long nw = p.small ? std::max<long>(w, p.unitW) : w;
+		if (p.small) setDefsElementRect(k, x, y, nw, h);
+		if (rects[4 + i].width() != static_cast<float>(nw)) rects[4 + i].resize(nw, h);
+	}
+}
+
 void OptionsGamePlay::render()
 {
+	layoutSmallPage();
 
 	LogisticsScreen::render();
 
@@ -2056,13 +2162,17 @@ void OptionsHotKeys::refreshHotKeyList()
 		rows.push_back(std::move(row));
 	}
 	setDefsListItems(kListKey, rows);
-	float dw = 0.f, dh = 0.f;
-	const bool smallScreen = GuiRuntime::GetDisplaySize(dw, dh) && dh > 0.f && dh < 1000.f;
-	setDefsListItemColors(kListKey, smallScreen ? std::vector<unsigned int>(rows.size(), 0xff96744bu) : std::vector<unsigned int>{});
+	setDefsListItemColors(kListKey, {});   // small screens: the list draws the bright orange itself (UiDefs_draw.cpp)
 }
 
 void OptionsHotKeys::render()
 {
+	{
+		const SmallPage p = smallPageOf(*this, "game.mcl_optionshotkeys.button.reset_button");
+		if (!p.small) restoreDefsElementRects();
+		else for (const char* k : { "command_header", "hotkey_header" })
+			relayout(*this, std::string("game.mcl_optionshotkeys.text.") + k, false, [&](rl::IRect r) { r.y = 1; r.h = p.unitH - 1; return r; });
+	}
 	if (!hasDefsUiPage())
 		hotKeyList.render();
 	LogisticsScreen::render();

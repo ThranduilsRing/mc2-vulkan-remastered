@@ -60,6 +60,22 @@ inline Metrics metricsFor(float drawableHeight, float ky) {
     return m;
 }
 
+// Audio, Gameplay and Hotkeys pages (1567): their elements keep the authored page units; on a small screen text grows to the size of the
+// graphics rows (font 9.2 * the small-screen scale, bright orange), controls and rows to kClickPx whole pixels, and the hotkeys scroll bar to a
+// click target. The same arithmetic draws the text (UiDefs_draw.cpp) and moves the rects (optionsarea.cpp), so what is drawn is what is hit.
+inline constexpr float kClickPx = 27.f;
+inline constexpr unsigned kBrightOrange = 0xffff8a00u;
+struct IRect { int x, y, w, h; };
+inline int unitsFor(float px, float scale) { return scale > 0.f ? static_cast<int>(px / scale + 0.999f) : 0; }   // page units that cover px pixels
+// Font pixels of an authored font size (capped at 12 units: the 14 and 17 unit buttons must not outgrow their boxes) at small-screen scale uiS.
+inline int pageFontPx(int fontSize, float sy, float uiS) { return static_cast<int>(static_cast<float>(fontSize < 12 ? fontSize : 12) * sy * uiS * (kMetrics.font / 11.f) + 0.5f); }
+// r grown to at least minW x minH page units: dirX -1 grows to the left, +1 to the right, 0 around the middle; always around the vertical middle.
+inline IRect growTo(IRect r, int minW, int minH, int dirX = 0) {
+    if (r.w < minW) { r.x -= dirX < 0 ? minW - r.w : dirX == 0 ? (minW - r.w) / 2 : 0; r.w = minW; }
+    if (r.h < minH) { r.y -= (minH - r.h) / 2; r.h = minH; }
+    return r;
+}
+
 struct Column {
     Group groups[3];
     int count;

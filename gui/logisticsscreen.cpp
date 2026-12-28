@@ -1345,6 +1345,21 @@ bool LogisticsScreen::setDefsElementShiftY(const std::string& key, int shiftY)
 	return defsUiPage->setElementShiftY(key, shiftY);
 }
 
+bool LogisticsScreen::setDefsElementRect(const std::string& key, long x, long y, long w, long h, bool textRect)
+{
+	return defsUiPage && defsUiPage->isLoaded() && defsUiPage->setElementRect(key, x, y, w, h, textRect);
+}
+
+bool LogisticsScreen::getDefsElementBaseRect(const std::string& key, long& x, long& y, long& w, long& h, bool textRect)
+{
+	return defsUiPage && defsUiPage->isLoaded() && defsUiPage->getElementBaseRect(key, x, y, w, h, textRect);
+}
+
+void LogisticsScreen::restoreDefsElementRects()
+{
+	if (defsUiPage && defsUiPage->isLoaded()) defsUiPage->restoreElementRects();
+}
+
 bool LogisticsScreen::setDefsElementTexture(const std::string& key, const std::string& texturePath)
 {
 	if (!defsUiPage || !defsUiPage->isLoaded()) return false;

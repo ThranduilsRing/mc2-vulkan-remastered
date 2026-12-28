@@ -161,6 +161,11 @@ public:
     bool setElementVisible(const std::string& key, bool visible);
     // Absolute vertical shift from the authored position (page pixels); idempotent.
     bool setElementShiftY(const std::string& key, int shiftY);
+    // Small-screen relayout: moves an element's rect (or its text rect) to an absolute page rect. The authored rects are
+    // kept: getElementBaseRect returns them, restoreElementRects puts every moved element back.
+    bool setElementRect(const std::string& key, long x, long y, long w, long h, bool textRect = false);
+    bool getElementBaseRect(const std::string& key, long& x, long& y, long& w, long& h, bool textRect = false) const;
+    void restoreElementRects();
 
     // Sets the texture path on a GuiImage element at runtime.
     // Clears the cached texture handle so it reloads on the next render frame.

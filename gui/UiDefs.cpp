@@ -448,6 +448,39 @@ bool UiDefs::GameOSPage::setElementShiftY(const std::string& elementKey, int shi
     return false;
 }
 
+bool UiDefs::GameOSPage::setElementRect(const std::string& key, long x, long y, long w, long h, bool textRect)
+{
+    if (!isLoaded()) return false;
+    for (UiElement& e : impl->elements) {
+        if (e.key != key) continue;
+        if (!e.hasRect0) { e.rect0 = e.rect; e.textRect0 = e.textRect; e.hasRect0 = true; }
+        Rect& r = textRect ? e.textRect : e.rect;
+        r = { static_cast<int>(x), static_cast<int>(y), static_cast<int>(w), static_cast<int>(h) };
+        if (textRect) e.hasTextRect = true;
+        return true;
+    }
+    return false;
+}
+
+bool UiDefs::GameOSPage::getElementBaseRect(const std::string& key, long& x, long& y, long& w, long& h, bool textRect) const
+{
+    if (!isLoaded()) return false;
+    for (const UiElement& e : impl->elements) {
+        if (e.key != key) continue;
+        const Rect& r = e.hasRect0 ? (textRect ? e.textRect0 : e.rect0) : (textRect ? e.textRect : e.rect);
+        x = r.x; y = r.y; w = r.w; h = r.h;
+        return true;
+    }
+    return false;
+}
+
+void UiDefs::GameOSPage::restoreElementRects()
+{
+    if (!isLoaded()) return;
+    for (UiElement& e : impl->elements)
+        if (e.hasRect0) { e.rect = e.rect0; e.textRect = e.textRect0; e.hasRect0 = false; }
+}
+
 bool UiDefs::GameOSPage::setElementTexture(const std::string& key, const std::string& texturePath)
 {
     if (!isLoaded()) return false;
@@ -824,6 +857,7 @@ void UiDefs::GameOSPage::update(LogisticsScreen* target, int xOffset, int yOffse
     }
 
     // Use the same thumb geometry as drawUiListElement; retain the grab point.
+    const PageScale listScale = currentPageScale(impl->localWidth, impl->localHeight);
     for (UiElement& e : impl->elements) {
         if (e.kind != UiElement::List || e.items.empty()) continue;
         if (released) e.scrollDragging = false;
@@ -832,11 +866,11 @@ void UiDefs::GameOSPage::update(LogisticsScreen* target, int xOffset, int yOffse
         const int maxScroll = std::max(0, static_cast<int>(e.items.size()) - rows);
         if (rows <= 0 || maxScroll == 0) { e.scrollDragging = false; continue; }
         const float thumbH = std::min(static_cast<float>(e.rect.h), std::max(
-            static_cast<float>(kScrollbarLocalW), static_cast<float>(e.rect.h * rows) / e.items.size()));
+            static_cast<float>(listScrollbarW(e, listScale)), static_cast<float>(e.rect.h * rows) / e.items.size()));
         const float travel = e.rect.h - thumbH;
         const float thumbY = e.rect.y + travel * e.scrollOffset / maxScroll;
         if (clicked && !clickConsumed && pointInRect(e.rect, mx, my) &&
-            mx >= e.rect.x + e.rect.w - kScrollbarLocalW) {
+            mx >= e.rect.x + e.rect.w - listScrollbarW(e, listScale)) {
             if (my >= thumbY && my < thumbY + thumbH) {
                 e.scrollDragging = true;
                 e.scrollGrabY = my - thumbY;
@@ -1407,7 +1441,7 @@ bool UiDefs::GameOSPage::wrapListItemText(const std::string& elementKey,
         // reserved when content overflows; assume it IS present (paragraph
         // producers overflow by definition) -- a conservatively narrower wrap
         // can only wrap earlier, never overlap.
-        const int itemW = std::max(0, e.rect.w - 2 * e.itemOffsetX - kScrollbarLocalW);
+        const int itemW = std::max(0, e.rect.w - 2 * e.itemOffsetX - listScrollbarW(e, s));
         const float wrapWidth = static_cast<float>(itemW) * s.sx;
         return GuiRuntime::CalcUiTextWrapLines(text.c_str(), wrapWidth,
                                                scaledFontSize(e.fontSize, s),

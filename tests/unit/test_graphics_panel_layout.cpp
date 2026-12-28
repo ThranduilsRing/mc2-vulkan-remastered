@@ -177,3 +177,14 @@ TEST_CASE("graphics layout/small screens grow rows to readable pixels and keep 1
     CHECK(small.labelFrac <= 0.5f);
     CHECK(gl::columnWidth(gl::plan(false, false, false, 0)) * (1.f - small.labelFrac) >= gl::columnWidth(gl::plan(false, false, false, 0)) * 0.5f);
 }
+
+TEST_CASE("graphics layout/audio, gameplay and hotkeys pages: 27 px click areas, readable font, larger windows untouched (1567)") {
+    CHECK(gl::unitsFor(gl::kClickPx, 1.2f) * 1.2f >= gl::kClickPx);
+    CHECK(gl::unitsFor(gl::kClickPx, 1.6f) * 1.6f >= gl::kClickPx);
+    const gl::IRect lowArrow = gl::growTo({73, 52, 11, 19}, 17, 23, -1), highArrow = gl::growTo({255, 52, 11, 19}, 17, 23, 1);
+    CHECK((lowArrow.x + lowArrow.w == 84 && lowArrow.y == 50 && lowArrow.h == 23 && highArrow.x == 255 && highArrow.w == 17));   // grows away from the slider, around the middle
+    CHECK(gl::growTo({10, 10, 40, 40}, 17, 23).x == 10);   // never shrinks
+    CHECK(gl::pageFontPx(11, 1.2f, gl::smallScreenScale(800.f, 1.2f)) >= 20);
+    CHECK(gl::pageFontPx(17, 1.2f, 2.f) == gl::pageFontPx(12, 1.2f, 2.f));   // the 14 / 17 unit fonts are capped at 12 units
+    CHECK(gl::smallScreenScale(1080.f, 1.8f) == 1.f);
+}

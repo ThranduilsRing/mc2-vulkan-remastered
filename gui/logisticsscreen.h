@@ -173,6 +173,10 @@ class LogisticsScreen : public aObject
 	// showGUIWindow onto the equivalent defs element).
 	bool setDefsElementVisible(const std::string& key, bool visible);
 	bool setDefsElementShiftY(const std::string& key, int shiftY);
+	// Small-screen relayout of a defs element (page units), from its authored rect; restore puts all moved elements back.
+	bool setDefsElementRect(const std::string& key, long x, long y, long w, long h, bool textRect = false);
+	bool getDefsElementBaseRect(const std::string& key, long& x, long& y, long& w, long& h, bool textRect = false);
+	void restoreDefsElementRects();
 
 	// Sets the texture path on a GuiImage element at runtime.
 	bool setDefsElementTexture(const std::string& key, const std::string& texturePath);
