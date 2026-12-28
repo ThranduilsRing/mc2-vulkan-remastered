@@ -324,8 +324,6 @@ extern "C" void mc2_vk_sky_acquire_hdri_early(void) {
     g_earlyHdri.valid = true;
 }
 
-extern "C" void mc2_vk_sky_drop_hdri_early(void) { dropEarlyHdri(); }
-
 extern "C" void mc2_vk_sky_submit(const float* invProj16, const float* invViewRot9, float skyYaw, uint64_t hdriGeneration) {
     if (!invProj16 || !invViewRot9) return;
     std::memcpy(g_pending.invProj, invProj16, sizeof(g_pending.invProj));
