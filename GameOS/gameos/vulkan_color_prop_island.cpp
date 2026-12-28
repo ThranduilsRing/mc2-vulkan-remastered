@@ -2371,10 +2371,12 @@ static bool record_props(const PropRecordIn& in, unsigned long& typeRunsOut, std
             }
         }
     }
-    plan.views[0] = reinterpret_cast<VkImageResource*>(s->t1_colorRes)->view.get();
-    plan.views[1] = reinterpret_cast<VkImageResource*>(s->t1_normalRes)->view.get();
-    plan.views[2] = s->t1_haveId ? reinterpret_cast<VkImageResource*>(s->t1_idRes)->view.get() : VK_NULL_HANDLE;
-    plan.depthView = reinterpret_cast<VkImageResource*>(s->t1_depthRes)->view.get(); plan.depthFmt = s->t1_depthFmt;
+    if (!target) {
+        plan.views[0] = reinterpret_cast<VkImageResource*>(s->t1_colorRes)->view.get();
+        plan.views[1] = reinterpret_cast<VkImageResource*>(s->t1_normalRes)->view.get();
+        plan.views[2] = s->t1_haveId ? reinterpret_cast<VkImageResource*>(s->t1_idRes)->view.get() : VK_NULL_HANDLE;
+        plan.depthView = reinterpret_cast<VkImageResource*>(s->t1_depthRes)->view.get(); plan.depthFmt = s->t1_depthFmt;
+    }
     plan.cullPipe = s->cullPipe.get(); plan.opaquePipe = s->t1_opaquePipe.get(); plan.corePipe = s->t1_pipe.get(); plan.fringePipe = s->t1_fringePipe.get();
     plan.opaqueDblPipe = s->t1_opaqueDblPipe.get(); plan.coreDblPipe = s->t1_dblPipe.get(); plan.fringeDblPipe = s->t1_fringeDblPipe.get();
     plan.depthPipe = s->t1_depthPipe.get(); plan.depthDblPipe = s->t1_depthDblPipe.get();
