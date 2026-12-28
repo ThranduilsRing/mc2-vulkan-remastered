@@ -810,6 +810,12 @@ void MechLabScreen::update()
 	if ( !pVariant || status != RUNNING )
 		return;
 
+	if ( userInput->getKeyDown( KEY_ESCAPE ) && !pDragComponent )
+	{
+		handleMessage( 0, MB_MSG_PREV );
+		return;
+	}
+
 	
 	const int previewHit = mechCamera.hasObject() && !pDragComponent ? previewButton(mechCamera) : -1;
 	const bool previewDown = userInput->getMouseLeftButtonState() == MC2_MOUSE_DOWN;

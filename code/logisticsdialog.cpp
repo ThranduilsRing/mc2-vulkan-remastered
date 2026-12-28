@@ -269,7 +269,8 @@ void LogisticsDialog::update(bool dismissOnOutsideClick)
 				if ( getButton( NO )->isEnabled() )
 					handleMessage( aMSG_LEFTMOUSEDOWN, NO );
 			}
-
+			else
+				handleMessage( aMSG_LEFTMOUSEDOWN, NO );
 		}
 	
 
