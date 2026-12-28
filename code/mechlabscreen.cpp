@@ -705,7 +705,6 @@ void MechLabScreen::update()
 	// setComponent/update*, and the defs page suppresses the legacy textObjects).
 	// textObjects[N] <-> MechLabTextEntryN <-> the defs key below.
 	static const struct { int idx; const char* key; } s_textDefsMap[] = {
-		{  3, "game.mcl_mc.text.mech_name" },
 		{  5, "game.mcl_mc.text.cost_of_changes_readout" },
 		{  6, "game.mcl_mc.text.weapon_info_header" },
 		{  7, "game.mcl_mc.text.weapon_info_range_readout" },
@@ -1329,7 +1328,7 @@ void MechLabScreen::render(int xOffset, int yOffset)
 		}
 	}
 
-	for (int i : {6, 7, 8, 9, 10, 13, 15, 16}) textObjects[i].showGUIWindow(false);
+	for (int i : {3, 6, 7, 8, 9, 10, 13, 15, 16}) textObjects[i].showGUIWindow(false);
 	// Bounded by the FIT's StaticCount (56 in the shipped mcl_mc.fit); statics[55] is the heat icon the update path shows.
 	for (int i : {16, 22, 23, 24, 26, 29, 30, 31, 34, 47, 48, 49, 50, 51, 52, 53, 54, 55})
 		if (i < staticCount) statics[i].showGUIWindow(false);
