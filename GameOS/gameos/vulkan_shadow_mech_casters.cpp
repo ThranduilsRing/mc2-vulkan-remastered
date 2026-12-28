@@ -9,6 +9,7 @@
 
 #include "diagnostic_trace.h"
 #include "mc2fmt.h"
+#include "mc2_diag_verbose.h"
 #include "vk_depth_caster_pipeline.h"
 #include "vk_gpu_profile.h"   // VK-GPU-ZONES: MC2_VK_GPU_SCOPE
 #include "vk_island_util.h"
@@ -258,6 +259,12 @@ void ShadowMechCasters::stage(uint64_t epoch) {
 void ShadowMechCasters::recordSkin(VkCommandBuffer cb) {
     if (!skin_.active() || !hasCasters() || !geomUploaded_) return;
     MC2_VK_GPU_SCOPE(skinScope, cb, "VKIsl.Shadow.Skin");
+    if (mc2DiagVerbose()) {
+        static uint32_t counted = 0;
+        if (counted++ % 120 == 0)
+            mc2::fmt::print_err("[MECH_SKIN_COUNT] shadow runs {} staged {} skinned {} jobs {} vertices {} maxJob {} dispatches 1 barriers 1.\n", runs_.size(), stagedInstances_, skin_.plannedInstances(),
+                                skin_.jobCount(), mc2::fmt::as_u64(skin_.skinnedVertices()), skin_.maxJobVertices());
+    }
     skin_.record(cb, vertexBuf_, skinVboBytes_, boneBuf_[skinParity_].get(), VK_WHOLE_SIZE, 0);
 }
 
