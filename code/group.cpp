@@ -203,6 +203,8 @@ void MoverGroup::statusCount (std::span<int, 9> statusTally) {
 
 	for (long i = 0; i < numMovers; i++) {
 		MoverPtr mover = getMover(i);
+		if (!mover)
+			continue;
 		MechWarriorPtr pilot = mover->getPilot();
 		if (!mover->getExists())
 			statusTally[8]++;
