@@ -593,8 +593,11 @@ void workerMain(bool serveRequests) {
             std::fprintf(stderr, "[VK_BG_PIPE v1] first_worker_job_ms_after_device_init=%.1f jobs=%zu\n", std::chrono::duration<double, std::milli>(t0 - p.startedAt).count(), jobCount);
         const VkPipeline pipe = replay(p, *job->e);
         const bool ok = pipe != VK_NULL_HANDLE;
+        // The worker only fills the pipeline cache. Its pipeline is made with its own short-lived layouts, which NVIDIA drivers still read when the
+        // pipeline is bound (crash in record_terrain_cmds on two cards): it is never handed to the game.
+        if (ok) vkDestroyPipeline(p.dev, pipe, nullptr);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-        {   std::lock_guard l(p.m); job->slot.finish(pipe); ++(ok ? p.st.compiled : p.st.failed); p.st.workerMs += ms;
+        {   std::lock_guard l(p.m); job->slot.finish(VK_NULL_HANDLE); ++(ok ? p.st.compiled : p.st.failed); p.st.workerMs += ms;
             if (job->island >= 0) {
                 auto& island = p.islands[job->island];
                 ++(ok ? island.completed : island.failed);
