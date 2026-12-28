@@ -186,14 +186,14 @@ long BattleMech::initFromChassis(DWORD variantNum, std::string_view chassis)
 	readStandInTypeRows(&mechFile);
 
 	result = mechFile.readString( 23 + ( 97 * variantNum ), 2, variantName, 63 );
-	if (result != NO_ERR)
+	if (result == 1)
 	{
 		variantName[0] = '\0';
 		mc2::content::error(mc2::content::Kind::ObjectType, static_cast<const char*>(csvName), "missing variant; using variant zero");
 		variantNum = 0;
 		variantID = 0;
 		result = mechFile.readString( 23 + ( 97 * variantNum ), 2, variantName, 63 );
-		if (result != NO_ERR)
+		if (result == 1)
 		{
 			variantName[0] = '\0';
 			mc2::content::error(mc2::content::Kind::ObjectType, static_cast<const char*>(csvName), "missing variant zero");

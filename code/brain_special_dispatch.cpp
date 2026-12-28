@@ -1122,7 +1122,7 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
                     if (sec > 4294967.0f)
                         sec = 4294967.0f;
                     ws->armed      = 1;
-                    ws->deadlineMs = getBrainTimeMs() + static_cast<uint32_t>((sec * 1000.0f));
+                    ws->deadlineMs = brainWaitDeadlineMs(getBrainTimeMs(), sec);
                     std::fprintf(stderr, "[BRAIN_FLOW_WAIT_ARM] idx=%d sec=%g deadline=%u now=%u wid=%d\n",
                                  verbIdx, sec, ws->deadlineMs, getBrainTimeMs(), wid);
                     std::fflush(stderr);
