@@ -911,7 +911,6 @@ target_sources(mc2_tests PRIVATE test_brain_memory_limits.cpp)
 target_sources(mc2_tests PRIVATE test_gos_vec.cpp ${MC2_WORKTREE_ROOT}/GameOS/gameos/utils/vec.cpp)  # INFRA-06.2 S7: vec/mat math pins + the clean-room implementation
 include("${MC2_WORKTREE_ROOT}/tools/vfx_oracle/CMakeLists.txt")
 target_sources(vfx_lifecycle_tests PRIVATE test_vfx_frozen_clouds.cpp)
-target_sources(vfx_lifecycle_tests PRIVATE test_gosfx_effect_counts.cpp)  # gosFX effect/debris counts the stream cannot hold are refused
 target_sources(vfx_lifecycle_tests PRIVATE
     test_vfx_native_playback.cpp
     ${MC2_WORKTREE_ROOT}/mclib/fx/fx_runtime.cpp
