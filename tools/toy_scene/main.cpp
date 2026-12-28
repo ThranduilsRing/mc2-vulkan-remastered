@@ -43,6 +43,7 @@
 #include "mclib/lighting_state.h"
 #include "mclib/camera.h"
 #include "mclib/mover_lamps.h"
+#include "mclib/mech3d.h"
 #include "mclib/cone_glow.h"
 #include "code/render_view.h"
 #include "mclib/spotlight_diag.h"
@@ -693,6 +694,7 @@ struct Options {
     std::string fxTune;   // --fx-tune FILE: "key=value" lines, including optional shot.root_seed and shot.muzzle_seed
     std::string reload;   // shader group to recompile after the scene is up
     int reloadAt = 20;
+    std::string nodeTable, nodeOnly;   // --node-table FILE [--node-only a,b]: the weapon-node table of every stock mech (or the named ones), then exit
 };
 
 bool parseArgs(int argc, char** argv, Options& o) {
@@ -734,6 +736,8 @@ bool parseArgs(int argc, char** argv, Options& o) {
         else if (a == "--toggle-shadow-quality") { if (!number(o.toggleShadowQuality, 1, 100000)) return false; }
         else if (a == "--no-glow") o.glow = false;
         else if (a == "--mech") { if (!value(o.mech)) return false; }
+        else if (a == "--node-table") { if (!value(o.nodeTable)) return false; }
+        else if (a == "--node-only") { if (!value(o.nodeOnly)) return false; }
         else if (a == "--mech-mode") { if (!number(o.mechMode, 0, 2)) return false; }
         else if (a == "--no-eye") o.noEye = true;
         else if (a == "--bare") o.bare = true;
@@ -807,6 +811,84 @@ bool parseArgs(int argc, char** argv, Options& o) {
 }
 }
 
+// The weapon-node table of the stock mechs: each [WeaponNodeN] name of the ini, whether the shape has that node, its type and where the
+// game's own lookup (the shape's GetTransformedNodePosition, the call Mech3DAppearance::getWeaponNodePosition makes) puts it for a mech at
+// the origin facing yaw 0 in the rest pose. fwd/side/up are metres-scale world units: forward is MC2 -y at yaw 0, side positive to the mech's right.
+// "nearest" is the shape node (not a weapon, smoke, jump or dust node) closest to the weapon node.
+int writeNodeTable(const std::string& outPath, const std::string& only) {
+    std::vector<std::string> names;
+    for (const auto& e : std::filesystem::directory_iterator("data/tgl")) {
+        if (e.path().extension() != ".ini") continue;
+        std::string stem = e.path().stem().string();
+        for (auto& c : stem) c = char(std::tolower(static_cast<unsigned char>(c)));
+        if (!only.empty()) {
+            std::string list = "," + only + ",";
+            if (list.find("," + stem + ",") == std::string::npos) continue;
+        }
+        FitIniFile f;
+        if (f.open(e.path().generic_string().c_str()) != NO_ERR) continue;
+        long feet = 0;
+        const bool mech = f.seekBlock("Nodes") == NO_ERR && f.readIdLong("NumFeet", feet) == NO_ERR && feet == 2;
+        f.close();
+        if (mech) names.push_back(stem);
+    }
+    std::sort(names.begin(), names.end());
+    std::ofstream out(outPath);
+    out << "# Weapon nodes of the stock mechs (rest pose, yaw 0)\n\n"
+           "Columns: mech, node index, ini name, WeaponType (0 any, 1 missile, 2 ballistic, 3 non-energy, 4 energy, 5 direct), found in shape,\n"
+           "fwd / side (+ = mech right) / up from the mech origin, nearest body node, marks. up is height above the ground between the feet.\n\n"
+           "| mech | # | node | type | found | fwd | side | up | nearest | marks |\n|---|---|---|---|---|---|---|---|---|---|\n";
+    int rows = 0, marked = 0;
+    for (const auto& name : names) {
+        auto type = std::make_unique<Mech3DAppearanceType>();
+        type->init(name.c_str());
+        if (!type->mechShape[0] || type->mechShape[0]->GetNumShapes() <= 0) { out << "| " << name << " | | | | NO SHAPE | | | | | MARK no shape |\n"; ++marked; continue; }
+        std::unique_ptr<TG_MultiShape> shape(type->mechShape[0]->CreateFrom());
+        glm::vec3 pos = mc2ToRender(glm::vec3(0.f));
+        glm::quat rot(1.f, 0.f, 0.f, 0.f);
+        shape->TransformMultiShape_HierarchyOnly(&pos, &rot);
+        float footTop = 1e9f, torsoTop = -1e9f;
+        std::vector<std::pair<std::string, glm::vec3>> body;
+        for (long i = 0; i < shape->GetNumShapes(); ++i) {
+            const char* id = shape->GetNodeId(i);
+            if (!id) continue;
+            const std::string s = id;
+            const glm::vec3 p = nodePositionMc2(shape.get(), i);
+            if (s.rfind("weapon_", 0) == 0 || s.rfind("smoke", 0) == 0 || s.rfind("jumpjet", 0) == 0 || s.rfind("dust_", 0) == 0 || s.rfind("SpotLight", 0) == 0) continue;
+            body.emplace_back(s, p);
+        }
+        (void)footTop; (void)torsoTop;
+        for (long i = 0; i < type->numWeaponNodes; ++i) {
+            const auto& nd = type->nodeData[type->numSmokeNodes + i];
+            const bool found = shape->GetNodeNameId(nd.nodeId) >= 0;
+            std::string marks, nearest = "-";
+            char fwd[32] = "-", side[32] = "-", up[32] = "-";
+            if (!found) { marks = "MARK missing node (fires from the ground between the feet)"; }
+            else {
+                const long idx = shape->GetNodeNameId(nd.nodeId);
+                const glm::vec3 p = nodePositionMc2(shape.get(), idx);
+                std::snprintf(fwd, sizeof(fwd), "%.1f", -p.y);
+                std::snprintf(side, sizeof(side), "%.1f", -p.x);
+                std::snprintf(up, sizeof(up), "%.1f", p.z);
+                float best = 1e30f;
+                for (const auto& b : body) { const float d = glm::distance(b.second, p); if (d < best) { best = d; nearest = b.first; } }
+                if (p.z < 1.5f) marks += "MARK on the ground; ";
+                if (p.y > 0.f) marks += "MARK behind the origin; ";
+            }
+            out << "| " << name << " | " << i << " | " << nd.nodeId << " | " << nd.weaponType << " | " << (found ? "yes" : "NO") << " | "
+                << fwd << " | " << side << " | " << up << " | " << nearest << " | " << marks << " |\n";
+            ++rows; if (!marks.empty()) ++marked;
+        }
+        if (!only.empty()) {
+            out << "\nshape nodes of " << name << ":\n";
+            for (const auto& b : body) out << "- " << b.first << " fwd " << -b.second.y << " side " << -b.second.x << " up " << b.second.z << "\n";
+        }
+    }
+    out << "\nmechs " << names.size() << ", weapon node rows " << rows << ", marked " << marked << "\n";
+    std::printf("toy_scene node_table mechs=%zu rows=%d marked=%d -> %s\n", names.size(), rows, marked, outPath.c_str());
+    return 0;
+}
+
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);   // a crash must not eat the diagnostics
     const auto start = std::chrono::steady_clock::now();
@@ -866,6 +948,7 @@ int main(int argc, char** argv) {
     visualTuning_applyProfile(options.mission.c_str());   // the per-mission lighting/tuning profile a mission load applies
     context.beginFrame();
     StockArchives archives;
+    if (!options.nodeTable.empty()) return writeNodeTable(options.nodeTable, options.nodeOnly);
     const auto* sceneInfo = toy_scene::findScene(options.scene);
     const auto sceneKind = sceneInfo->kind;
     const bool synthetic = sceneKind != toy_scene::SceneKind::Patch;
