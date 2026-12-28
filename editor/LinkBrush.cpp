@@ -67,16 +67,8 @@ Action* LinkBrush::endPaint()
 	return nullptr;
 }
 
-// The first-click parent can be deleted by Erase or an undo while the tool stays armed: drop it when nothing stands there any more.
-void LinkBrush::dropStaleParent()
-{
-	if ( parent && EditorObjectMgr::instance()->getObjectAtLocation( parentPos.x, parentPos.y ) != parent )
-		parent = nullptr;
-}
-
 bool LinkBrush::paint( glm::vec3& worldPos, int screenX, int screenY )
 {
-	dropStaleParent();
 	if ( !bLink )
 		return unPaint( worldPos, screenX, screenY );
 	
@@ -159,9 +151,8 @@ bool LinkBrush::paint( glm::vec3& worldPos, int screenX, int screenY )
 }
 
 
-bool LinkBrush::canPaint( glm::vec3& pos, int x, int y, int flags )
-{
-	dropStaleParent();
+bool LinkBrush::canPaint( glm::vec3& pos, int x, int y, int flags ) 
+{ 
 	if ( !bLink )
 		return canUnPaint( pos, x, y, flags );
 	
@@ -418,7 +409,6 @@ m_LinkCopy( *pOriginal )
 
 void LinkBrush::render( int screenX, int screenY )
 {
-	dropStaleParent();
 
 	if ( parent )
 	{
