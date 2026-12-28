@@ -167,6 +167,18 @@ void LogisticsData::ensureMechBayDataLoaded( mc2::czstring trigger )
 		std::printf("[PREWARM_LOGISTICS v1] trigger=%s max_step_ms=%.3f\n", trigger ? trigger : "?", m_phaseBJob->maxStepMs);
 }
 
+// The menu builds the catalog before any campaign or mod is chosen. A switch of the mounted layers must not keep what that build
+// published (weapon table, equipment ADD rows): the rebuild then loads the new layers' own.
+static std::optional<EquipmentAddFillSnapshot> s_beforeCatalog;
+
+void LogisticsData::dropMenuPublishedTables()
+{
+	if ( !s_beforeCatalog ) return;
+	MasterComponent::freeMasterList();
+	equipmentRestoreAddFill( std::move( *s_beforeCatalog ) );
+	s_beforeCatalog.reset();
+}
+
 void LogisticsData::prepareMechBayData()
 {
 	if ( !s_smartLoad || m_phaseBComplete || m_phaseBJob ) return;
@@ -298,6 +310,8 @@ mc2::prewarm::Sequence LogisticsData::loadComponents()
 		mc2::gate::state<"MC2_EQUIPMENT_ADD">() == mc2::gate::Tri::Off);
 	if (equipmentAdd && !MasterComponent::masterList)
 	{
+		// This catalog build publishes the weapon table and the ADD rows: dropMenuPublishedTables puts them back when the layers change.
+		s_beforeCatalog = equipmentSnapshotAddFill();
 		FullPathFileName gameSystemPath;
 		gameSystemPath.init(missionPath, "gamesys", ".fit");
 		FitIniFile gameSystem;

@@ -367,6 +367,7 @@ void LogisticsData::reloadForModLayers()
 {
 	mc2::prewarm::service().cancelMain( m_phaseBJob );
 	m_phaseBJob.reset();
+	dropMenuPublishedTables();
 	resetCampaignRoster();
 	modifiedVariant.reset();
 	oldVariant = nullptr;
