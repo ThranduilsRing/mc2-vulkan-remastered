@@ -4,6 +4,7 @@
 #include "vulkan_terrain_island_internal.h"
 #include "gos_terrain_indirect.h"
 #include "vk_one_shot.h"
+#include "vk_texture_pending.h"
 #include "texture_decode.h"
 #include "load_scope.h"
 #include "terrain_field_store.h"
@@ -1135,17 +1136,23 @@ static bool rock_array_height_varies(const RenderCore::KtxImage& array) {
 
 void import_concrete_detail(TerrainIsland* s) {
     if (!mc2::options::terrainImages()) return; // No unused 2K detail residency on shared DDR4.
+    auto& tx = mc2vk::getOrCreateEngineVulkanContext().textures();
+    bool acquireFailed = false;
     if (s->concreteDetailPending) {                      // the upload is asynchronous: until it lands the residency service hands out a placeholder view
-        auto& tx = mc2vk::getOrCreateEngineVulkanContext().textures();
-        if (!tx.ready(s->concreteDetailPending.get())) return;
-        s->concreteDetailTexture = std::move(s->concreteDetailPending);
-        s->concreteDetailReady = true;
-        s->concreteDetailRockKey = std::move(s->concreteDetailPendingRockKey);   // the rock flags follow the bound array, not the upload
-        s->cliffRockPresent = s->concreteDetailPendingCliffRock;
-        s->cliffRockHasHeight = s->concreteDetailPendingRockHeight;
-        write_descriptors(s);
-        vlog("CONCRETE-DETAIL: the pad + road detail array is resident and bound.");
-        return;
+        if (mc2vk::residentTextureLost(s->concreteDetailPending, [&](auto h) { return tx.contains(h); })) {
+            s->concreteDetailPending = {};
+            s->concreteDetailTried = false;              // a dropped upload is retried, not left as the base look for good
+        } else if (!tx.ready(s->concreteDetailPending.get())) return;
+        else {
+            s->concreteDetailTexture = std::move(s->concreteDetailPending);
+            s->concreteDetailReady = true;
+            s->concreteDetailRockKey = std::move(s->concreteDetailPendingRockKey);   // the rock flags follow the bound array, not the upload
+            s->cliffRockPresent = s->concreteDetailPendingCliffRock;
+            s->cliffRockHasHeight = s->concreteDetailPendingRockHeight;
+            write_descriptors(s);
+            vlog("CONCRETE-DETAIL: the pad + road detail array is resident and bound.");
+            return;
+        }
     }
     // TERRAIN-BIOME: the mission's biome names its own cliff rock pair; a mission that wants another pair than the resident one re-imports.
     const std::string biomeRock = g_terrainBiomeCliffAh.empty() ? std::string() : g_terrainBiomeCliffAh + "|" + g_terrainBiomeCliffNra;
@@ -1183,7 +1190,7 @@ void import_concrete_detail(TerrainIsland* s) {
             key.format = array->vkFormat; key.hints = gosHint_MipmapFilter0;
             const uint32_t w = static_cast<uint32_t>(array->width), n = static_cast<uint32_t>(files.size());
             const int mips = array->mipCount;
-            if (auto tex = mc2vk::getOrCreateEngineVulkanContext().textures().acquire(key, std::move(array), {w, w, w, w}, n, true)) {
+            if (auto tex = tx.acquire(key, std::move(array), {w, w, w, w}, n, true)) {
                 s->concreteDetailPending = std::move(tex);
                 s->concreteDetailPendingCliffRock = rock;
                 s->concreteDetailPendingRockHeight = rockHeight;
@@ -1193,6 +1200,7 @@ void import_concrete_detail(TerrainIsland* s) {
                 if (!rock) vlog("CLIFF-ROCK: rock set absent or unusable; steep faces keep the base look.");
                 return;
             }
+            acquireFailed = true;
         }
     }
     std::vector<uint8_t> px;
@@ -1227,14 +1235,15 @@ void import_concrete_detail(TerrainIsland* s) {
     const bool rockHeight = rock && px.size() >= concreteBytes + static_cast<size_t>(w) * h * 4 &&
         mc2terrain::rockHeightVaries(std::span<const uint8_t>(px.data() + concreteBytes, static_cast<size_t>(w) * h * 4));   // layer 2 of the array
     if (rock && !rockHeight) vlog("CLIFF-ROCK: rock layer has no height; cliffs keep the flat mesh and full parallax.");
-    auto tex = mc2vk::getOrCreateEngineVulkanContext().textures().acquirePixels(static_cast<uint32_t>(w), static_cast<uint32_t>(h), VK_FORMAT_R8G8B8A8_UNORM, px.data(), px.size(), true, layers, true);
+    auto tex = tx.acquirePixels(static_cast<uint32_t>(w), static_cast<uint32_t>(h), VK_FORMAT_R8G8B8A8_UNORM, px.data(), px.size(), true, layers, true);
     if (tex) {
         s->concreteDetailPending = std::move(tex);
         s->concreteDetailPendingCliffRock = rock;
         s->concreteDetailPendingRockHeight = rockHeight;
         s->concreteDetailPendingRockKey = rock ? loadedRockKey : std::string();
         vlog("CONCRETE-DETAIL: imported pad + road%s detail array %dx%d x%u layers.", rock ? " + cliff rock" : "", w, h, layers);
-    }
+    } else acquireFailed = true;
+    if (acquireFailed && !s->concreteDetailPending) s->concreteDetailTried = false;
 }
 
 
