@@ -19,6 +19,7 @@
 #include "vfs.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
 #include "package_chassis.h"
+#include "ui_profile_registry.h"
 #include "unit_display_name.h"
 #include "chassis_vehicle_detect.h"
 #include "../GameOS/gameos/gos_render.h"
@@ -679,6 +680,18 @@ mc2::prewarm::Sequence LogisticsData::loadVariants()
 	// variant got the 10 C-Bill fallback in Mech::init (mc2_16 save, BUGS-FOUND-FIXED).
 	const auto parseStart = std::chrono::steady_clock::now();
 	using Clock = std::chrono::steady_clock;
+	// The first chassis init builds the tables it reads once (unit table, UI profiles, string table): each in a step of its own, so the
+	// menu slice that pays for it is named in the log and no later step carries it.
+	const auto warmLap = [](const char* what, const Clock::time_point since) {
+		MC2_LOG(Io, Info, "logistics: warm {} {} ms", what, std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - since).count());
+	};
+	co_yield 0;
+	{ const auto t = Clock::now(); (void)mc2purchase::unitTable(); warmLap("unit table", t); }
+	co_yield 0;
+	{ const auto t = Clock::now(); (void)uiProfileForChassis("warm.csv"); warmLap("ui profiles", t); }
+	co_yield 0;
+	{ const auto t = Clock::now(); (void)cLoadString(IDS_VERY_LIGHT, 256); warmLap("string table", t); }
+	co_yield 0;
 	struct ParseLaps { Clock::duration open{}, chassis{}, variants{}, maxStep{}; int files = 0; };
 	ParseLaps laps[2]; // Stock and package timings remain separately attributable.
 	auto& pumpScope = mc2::loadpump::meter.variants;
