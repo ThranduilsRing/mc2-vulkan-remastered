@@ -62,6 +62,7 @@ public:
 	void			initFast();
 	// Null trigger means an unspecified diagnostic source.
 	void			ensureMechBayDataLoaded(mc2::czstring trigger = nullptr);
+	void			prepareMechBayData();   // the main menu stands: starts Phase B, which the menu pumps in small steps (no-op when started or done)
 	bool			mechBayDataReady() const;   // the mech and price tables are complete (no accessor builds them)
 
 	bool			rpJustAdded;

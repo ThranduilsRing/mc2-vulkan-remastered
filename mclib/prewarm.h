@@ -90,9 +90,9 @@ public:
                 if (result->error) std::rethrow_exception(result->error);
                 if (result->adopt) result->adopt();
                 result->adopt = {};
-            } else if (screen == Screen::LoadScreen && !main_.empty()) {
-                // CSV opens and variant construction have no bounded resume cost.
-                // Keep the entire sequence for the campaign click/load screen.
+            } else if ((screen == Screen::LoadScreen || screen == Screen::MainMenu) && !main_.empty()) {
+                // The main menu runs steps only while the caller's budget lasts (one step each, the logistics steps are
+                // short); the load screen and finish() run the rest.
                 auto job = main_.front(); main_.pop_front();
                 const auto begin = std::chrono::steady_clock::now();
                 bool more = false;
