@@ -172,11 +172,12 @@ inline bool takeActivated(const void* screen, unsigned long& messageId) {
     return true;
 }
 
-// Pages whose screen already drives the keyboard itself (Game Rules: arrows nudge sliders, Tab moves rows, Enter launches); the generic
+// Pages whose screen already drives the keyboard itself (Game Rules: arrows nudge sliders, Tab moves rows, Enter launches; Campaign Options
+// keeps its own focus row, so Enter there must not also press the generic focus, which can sit on Back); the generic
 // focus stays off there so a key never acts twice.
 inline bool pageHasOwnKeyboard(const char* pageKey) {
     if (!pageKey) return false;
-    static constexpr const char* kOwn[] = {"game.mcl_gamerules"};
+    static constexpr const char* kOwn[] = {"game.mcl_gamerules", "game.mcl_campaign_options"};
     for (const char* own : kOwn) {
         std::size_t n = 0;
         while (own[n]) ++n;
