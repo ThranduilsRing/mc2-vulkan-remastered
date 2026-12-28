@@ -809,7 +809,14 @@ void MechLabScreen::update()
 	if ( !pVariant || status != RUNNING )
 		return;
 
-	if ( userInput->getKeyDown( KEY_ESCAPE ) && !pDragComponent )
+	// Release edge, as every other screen: the press that cancels a component drag must not also leave the lab.
+	static bool escapeUsedByDrag = false;
+	if ( pDragComponent && userInput->getKeyDown( KEY_ESCAPE ) )
+		escapeUsedByDrag = true;
+	const bool escapeReleased = gos_GetKeyStatus( KEY_ESCAPE ) == KEY_RELEASED;
+	if ( escapeReleased && escapeUsedByDrag )
+		escapeUsedByDrag = false;
+	else if ( escapeReleased && !pDragComponent )
 	{
 		handleMessage( 0, MB_MSG_PREV );
 		return;
