@@ -1105,7 +1105,8 @@ void MainMenu::update()
 	else
 		getButton( MM_MSG_SAVE )->disable( false );
 
-	getButton( MM_MSG_MULTIPLAYER )->disable( !mc2::net::lobbyFrontEndEligible(bDrawBackground) );
+	if ( auto* mpButton = getButton( MM_MSG_MULTIPLAYER ) )
+		mpButton->disable( !mc2::net::lobbyFrontEndEligible(bDrawBackground) );
 	getButton( MM_MSG_RETURN_TO_GAME )->disable( bDrawBackground );
 
 	if ( introMovie )
@@ -1957,7 +1958,7 @@ void MainMenu::render()
 			mc2::modsmenu::drawWindow();
 		}
 		const auto* button = getButton(MM_MSG_MULTIPLAYER);
-		float x = button->globalLeft(), y = button->globalTop(), w = button->width(), h = button->height();
+		float x = button ? button->globalLeft() : 0, y = button ? button->globalTop() : 0, w = button ? button->width() : 0, h = button ? button->height() : 0;
 		float width = Environment.screenWidth, height = Environment.screenHeight;
 		// Defs rectangles use the actual display, which can differ from the legacy screen mode.
 		if (getDefsElementScreenRect("game.mcl_mm.button.multiplayer", x, y, w, h))
