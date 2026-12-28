@@ -482,7 +482,7 @@ void uploadMechGeometryVbo() {
     std::vector<uint32_t> dibo = s_stagingIbo;
     // Every soup corner has exactly one index: a mismatch means the staging was written while it was read.
     if (work.size() / kStride != dibo.size())
-        MC2_DIAGFE(stderr, "[MECHBATCHER v1] event=FAULT soup_corners_ne_indices soup_verts=%zu indices=%zu\n",
+        std::fprintf(stderr, "[MECHBATCHER v1] event=FAULT soup_corners_ne_indices soup_verts=%zu indices=%zu\n",
             work.size() / kStride, dibo.size());
     std::vector<int32_t> pktBase(s_packets.size(), 0);
     std::vector<uint32_t> pktCount(s_packets.size(), 0);
