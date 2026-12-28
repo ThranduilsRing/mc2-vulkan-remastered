@@ -32,6 +32,7 @@ class LogisticsVariant;
 class LogisticsComponent;
 class LogisticsVariantDialog;
 class LogisticsAcceptVariantDialog;
+namespace mc2::mechlab_loc { template <class State> class UndoHistory; }
 //*************************************************************************************************
 
 /**************************************************************************************************
@@ -151,6 +152,15 @@ class MechLabScreen: public LogisticsScreen
 		void	endDragLocation();
 		void	setLocationView( bool on );
 		void	applyLocationView( bool on );
+
+		// MECHLAB-UNDO-1: snapshot history, stock reset and the hovered list part's projected heat/weight.
+		void	undoLastChange();
+		void	resetToStockFit();
+		void	finishDragUndo();
+		std::unique_ptr<mc2::mechlab_loc::UndoHistory<LogisticsVariant>> undoHistory_;
+		std::unique_ptr<LogisticsVariant> dragUndoBefore_;
+		LogisticsComponent* pListHover = nullptr;
+		bool	ctrlZWasDown = false;
 
 		// HELPER FUNCTIONS
 		bool fixedPart( const LogisticsComponent* pComp ) const;

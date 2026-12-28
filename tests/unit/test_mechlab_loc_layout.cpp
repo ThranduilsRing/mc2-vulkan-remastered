@@ -6,7 +6,10 @@
 #include "doctest.h"
 #include "chassis_layout.h"
 #include "mechlab_loc_layout.h"
+#include <array>
+#include <cstddef>
 #include <ostream>
+#include <random>
 
 using namespace mc2::mechlab_loc;
 
@@ -426,4 +429,63 @@ TEST_CASE("mechlab loc #82: migration keeps both weapons when first-fit region c
     CHECK(r.kept[0]);
     CHECK(r.kept[1]);
     checkInvariants(c, in, r);
+}
+
+TEST_CASE("mechlab undo: fifty random edits undo back to the entry parts, places and money") {
+    struct Part { int id, x, y; bool operator==(const Part& o) const { return id == o.id && x == o.x && y == o.y; } };
+    struct Fit {
+        std::vector<Part> parts; std::array<int, 11> armor{}; long money = 0;
+        bool operator==(const Fit& o) const { return parts == o.parts && armor == o.armor && money == o.money; }
+    };
+    UndoHistory<Fit> history;
+    Fit start; start.parts = {{1, 0, 0}, {2, 3, 0}}; start.armor[0] = 4; start.money = 100000;
+    Fit cur = start;
+    std::mt19937 rng(1586);
+    for (int step = 0; step < 50; ++step) {
+        history.record(cur);
+        const int op = cur.parts.empty() ? 0 : static_cast<int>(rng() % 4);
+        if (op == 0) {
+            const Part p{10 + static_cast<int>(rng() % 5), static_cast<int>(rng() % 6), static_cast<int>(rng() % 6)};
+            cur.parts.push_back(p); cur.money -= 100 + (p.id % 3) * 50;
+        } else if (op == 1) {
+            const size_t i = rng() % cur.parts.size();
+            cur.money += 100 + (cur.parts[i].id % 3) * 50;
+            cur.parts.erase(cur.parts.begin() + static_cast<std::ptrdiff_t>(i));
+        } else if (op == 2) {
+            Part& p = cur.parts[rng() % cur.parts.size()];
+            p.x = static_cast<int>(rng() % 6); p.y = static_cast<int>(rng() % 6);
+        } else {
+            const int loc = static_cast<int>(rng() % 11);
+            const int d = (rng() % 2) ? 1 : -1;
+            cur.armor[loc] += d; cur.money -= d * 16;
+        }
+    }
+    REQUIRE(history.size() == 50);
+    for (int step = 0; step < 50; ++step) {
+        auto prev = history.undo();
+        REQUIRE(prev.has_value());
+        cur = *prev;
+    }
+    CHECK(cur == start);
+    CHECK_FALSE(history.canUndo());
+}
+
+TEST_CASE("mechlab hover: adding a part projects the heat, max heat and weight after it") {
+    const auto gun = projectAfterAdding(10, 20, 30.f, 5, 0, 4.f);
+    CHECK(gun.heat == 15); CHECK(gun.maxHeat == 20); CHECK(gun.weight == doctest::Approx(34.f));
+    const auto sink = projectAfterAdding(10, 20, 30.f, -1, 1, 1.5f);
+    CHECK(sink.heat == 9); CHECK(sink.maxHeat == 21); CHECK(sink.weight == doctest::Approx(31.5f));
+}
+
+TEST_CASE("mechlab reset: stock parts must be owned or payable, else it names what is missing") {
+    const std::vector<ResetPart> now = {{1, "PPC", true}, {2, "Heat Sink", true}};
+    const std::vector<ResetPart> stock = {{1, "PPC", true}, {3, "ER Laser", true}};
+    CHECK(checkStockReset(now, stock, 100, 150).ok);
+    const auto poor = checkStockReset(now, stock, 100, 40);
+    CHECK_FALSE(poor.ok); CHECK(poor.shortfall == 60); CHECK(poor.message.find("60") != std::string::npos);
+    const std::vector<ResetPart> locked = {{3, "ER Laser", false}};
+    const auto missing = checkStockReset(now, locked, 0, 999);
+    CHECK_FALSE(missing.ok); CHECK(missing.message.find("ER Laser") != std::string::npos);
+    CHECK_FALSE(checkStockReset(now, locked, 0, 0, true).ok);
+    CHECK(checkStockReset(now, {{1, "PPC", false}}, 0, 0).ok);
 }

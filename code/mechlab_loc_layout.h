@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <optional>
 #include <cstdio>
 #include <functional>
@@ -117,6 +118,11 @@ inline Rect itemRowRect(int p, int k, int) {
 }// LOCATIONS | CLASSIC switch, above the panels.
 inline Rect toggleRect() { return {252, 16, 174, 15}; }   // right end of the title bar, clear of the C-bills icon
 inline Rect actionRect(int i) { return {195.f + (i % 2) * 69, 59.f + (i / 2) * 18, 66, 17}; }
+// UNDO / RESET sit in the free rows below the five location-view actions; the defs buttons use the same rects
+// in both layouts (visible, so keyboard and gamepad focus reach them) and route legacy ids 63/64.
+inline constexpr int kUndoButtonId = 63, kResetButtonId = 64;
+inline Rect undoButtonRect() { return {195, 113, 66, 17}; }
+inline Rect resetButtonRect() { return {264, 113, 66, 17}; }
 // Notice box under the lab: the drop-refusal message and the Sarna BV readout share it (legacy 800x600 canvas).
 inline constexpr Rect noticeRect() { return {145.f, 540.f, 510.f, 48.f}; }
 inline int actionId(int i) { static constexpr int ids[]{52,53,60,61,62}; return ids[i]; }
@@ -406,6 +412,77 @@ inline std::string reasonText(const Explained& e, mc2pkg::Mount m, const mc2pkg:
         }
     }
     return "";
+}
+
+// ---- undo / reset / hover preview --------------------------------------------------------------
+// One snapshot before each edit; undo restores them in reverse order down to the state on entry.
+template <class State>
+class UndoHistory {
+public:
+    void clear() { past_.clear(); }
+    void record(const State& before) { past_.push_back(before); }
+    bool empty() const { return past_.empty(); }
+    bool canUndo() const { return !past_.empty(); }
+    std::size_t size() const { return past_.size(); }
+    std::optional<State> undo() {
+        if (past_.empty()) return std::nullopt;
+        State s = past_.back();
+        past_.pop_back();
+        return s;
+    }
+    void discardLastIfEquals(const State& current) {
+        if (!past_.empty() && past_.back() == current) past_.pop_back();
+    }
+private:
+    std::vector<State> past_;
+};
+
+// The 'Mech totals shown while pointing at a list part: the value after adding it. A heat sink also raises max heat.
+struct ProjectedStats { int heat = 0, maxHeat = 0; float weight = 0.0f; };
+inline ProjectedStats projectAfterAdding(int heat, int maxHeat, float weight,
+                                         int partHeat, int partCooling, float partWeight) {
+    return { heat + partHeat, maxHeat + partCooling, weight + partWeight };
+}
+
+struct ResetPart { int id = 0; std::string name; bool available = true; };
+struct ResetCheck {
+    bool ok = false;
+    std::string missingParts;   // "2 x ER PPC": needed parts neither installed nor purchasable
+    long shortfall = 0;         // C-bills still needed after selling the current fit
+    std::string message;
+};
+// Installed copies of a stock part are owned; every other stock part must be purchasable, and the net cost
+// (stock fit cost - current fit cost, as ACCEPT charges it) must be covered by C-bills.
+inline ResetCheck checkStockReset(const std::vector<ResetPart>& current,
+                                  const std::vector<ResetPart>& stock,
+                                  long costDelta, long cbills, bool freeMoney = false) {
+    ResetCheck r;
+    std::map<int, int> owned, deficit;
+    for (const ResetPart& p : current) ++owned[p.id];
+    for (const ResetPart& p : stock) {
+        auto it = owned.find(p.id);
+        if (it != owned.end() && it->second > 0) --it->second;
+        else ++deficit[p.id];
+    }
+    for (const ResetPart& p : stock) {
+        auto d = deficit.find(p.id);
+        if (d == deficit.end() || d->second <= 0) continue;
+        if (!p.available) {
+            if (!r.missingParts.empty()) r.missingParts += ", ";
+            r.missingParts += std::to_string(d->second) + " x " + p.name;
+        }
+        d->second = 0;
+    }
+    r.shortfall = freeMoney ? 0 : std::max<long>(0, costDelta - cbills);
+    r.ok = r.missingParts.empty() && r.shortfall == 0;
+    if (!r.ok) {
+        if (!r.missingParts.empty()) r.message = "Missing parts: " + r.missingParts;
+        if (r.shortfall > 0) {
+            if (!r.message.empty()) r.message += "; ";
+            r.message += "need " + std::to_string(r.shortfall) + " more C-bills for stock fit";
+        }
+    }
+    return r;
 }
 
 } // namespace mc2::mechlab_loc

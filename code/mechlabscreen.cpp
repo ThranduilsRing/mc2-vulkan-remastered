@@ -54,6 +54,55 @@ static bool cheatInfiniteMoney() { const bool on = mc2::rules::campaignToggle("@
 #include "../GameOS/gameos/input_capture_policy.h"
 
 namespace ml = mc2::mechlab_loc;
+static ml::ProjectedStats labProjection(const LogisticsVariant* v, const LogisticsComponent* hover)
+{
+	if (!v) return {};
+	const int partHeat = hover ? static_cast<int>(hover->getHeat()) : 0;
+	const int partCooling = (hover && hover->getType() == COMPONENT_FORM_HEATSINK) ? static_cast<int>(hover->getDamage()) : 0;
+	const float partWeight = hover ? hover->getWeight() : 0.f;
+	return ml::projectAfterAdding(v->getHeat(), v->getMaxHeat(), static_cast<float>(v->getWeight()),
+		partHeat, partCooling, partWeight);
+}
+static LogisticsVariant* findStockFit(const LogisticsVariant* working)
+{
+	if (!working || !working->getChassis() || !LogisticsData::instance) return nullptr;
+	const LogisticsChassis* chassis = working->getChassis();
+	int count = 0;
+	LogisticsData::instance->getChassisVariants(chassis, nullptr, count);
+	std::vector<LogisticsVariant*> variants(static_cast<std::size_t>(std::max(0, count)));
+	if (count > 0)
+	{
+		LogisticsVariant** raw = variants.data();
+		LogisticsData::instance->getChassisVariants(chassis, raw, count);
+	}
+	LogisticsVariant* firstDesigner = nullptr;
+	for (int i = 0; i < count && i < static_cast<int>(variants.size()); ++i)
+	{
+		LogisticsVariant* v = variants[i];
+		if (!v || !v->isDesignerMech() || v->getChassis() != chassis) continue;
+		if (!firstDesigner) firstDesigner = v;
+		if (mc2::str::iequals(v->getName(), working->getName())) return v;
+	}
+	return firstDesigner;
+}
+static void gatherResetParts(LogisticsVariant* v, std::vector<ml::ResetPart>& out)
+{
+	out.clear();
+	if (!v) return;
+	long n = 54;
+	LogisticsComponent* comps[54];
+	if (v->getComponents(n, comps) != 0) return;
+	for (long i = 0; i < n; ++i)
+	{
+		LogisticsComponent* c = comps[i];
+		if (!c) continue;
+		ml::ResetPart part;
+		part.id = c->getID();
+		part.name = c->getName();
+		part.available = c->isAvailable() || LogisticsData::instance->hasRecoveredWeapon(c);
+		out.push_back(std::move(part));
+	}
+}
 // The weapon's real range as numbers, "min - max" in game units (MC2X shows e.g. "20 - 280"): its range class's span from
 // gamesys.fit [WeaponRanges], read again when other content is mounted: the last mission's bands may be another campaign's.
 #include "weapon_ranges.h"
@@ -239,6 +288,7 @@ MechLabScreen::MechLabScreen(  )
 	bDragLeft = 0;
 
 	selRect = nullptr;
+	undoHistory_ = std::make_unique<ml::UndoHistory<LogisticsVariant>>();
 
 }
 
@@ -463,6 +513,10 @@ void MechLabScreen::begin()
 	canonStockNames.clear();
 	canonStem.clear();
 	dragCancelled = false;
+	if (undoHistory_) undoHistory_->clear();
+	dragUndoBefore_.reset();
+	pListHover = nullptr;
+	ctrlZWasDown = false;
 	previewPaused = false;
 	previewHeld = -1;
 	componentCount = 0;
@@ -686,12 +740,16 @@ void MechLabScreen::begin()
 void MechLabScreen::end()
 {
 	locResetViewState();
+	if (undoHistory_) undoHistory_->clear();
+	dragUndoBefore_.reset();
+	pListHover = nullptr;
 	mechCamera.setMech( nullptr );
 	pVariant = nullptr;
 }
 void MechLabScreen::update()
 {
 	dropRefusalTime = std::max(0.f, dropRefusalTime - frameLength);
+	pListHover = nullptr;
 	if (userInput->getMouseLeftButtonState() != MC2_MOUSE_DOWN) dragCancelled = false;
 	// Headless proof hook (MC2_SOAK_CHECK_SCREENS walk): open the SAVE VARIANT
 	// dialog once on the first mech lab update so the -5 capture shows it.
@@ -833,6 +891,17 @@ void MechLabScreen::update()
 		return;
 	}
 
+	{
+		const bool ctrlZ = userInput->getKeyDown( KEY_Z ) && userInput->ctrl();
+		if ( ctrlZ && !ctrlZWasDown && !pDragComponent )
+		{
+			ctrlZWasDown = true;
+			undoLastChange();
+			return;
+		}
+		ctrlZWasDown = ctrlZ;
+	}
+
 	
 	const int previewHit = mechCamera.hasObject() && !pDragComponent ? previewButton(mechCamera) : -1;
 	const bool previewDown = userInput->getMouseLeftButtonState() == MC2_MOUSE_DOWN;
@@ -870,6 +939,8 @@ void MechLabScreen::update()
 	}
 	for (const char* key : {"game.mcl_mc.button.add_component_button", "game.mcl_mc.button.remove_component_button", "game.mcl_mc.image.mcl_mc_3", "game.mcl_mc.image.for_remove_arrow"})
 		setDefsElementVisible(key, !locationViewActive());
+	setDefsElementDisabled("game.mcl_mc.button.undo_button", !undoHistory_ || !undoHistory_->canUndo());
+	setDefsElementDisabled("game.mcl_mc.button.reset_button", !pVariant);
 	// Both layouts pick the mech from the same dropdown (owner 12-03); it stands where the chassis name was.
 	setDefsElementVisible("game.mcl_mc.text.mech_name", false);
 	{
@@ -956,6 +1027,20 @@ void MechLabScreen::update()
 	if ( userInput->isLeftClick() && componentListBox.pointInside(userInput->getMouseX(), userInput->getMouseY()) )
 		pInspectedComponent = nullptr;
 	componentListBox.update();
+	pListHover = nullptr;
+	if ( pVariant && !pDragComponent && !bSaveDlg && !bErrorDlg && !bLayoutConfirm && status == RUNNING
+		&& componentListBox.pointInside( userInput->getMouseX(), userInput->getMouseY() ) )
+	{
+		for ( int i = 0; i < componentListBox.GetItemCount(); ++i )
+		{
+			aListItem* item = componentListBox.GetItem( i );
+			if ( item && item->pointInside( userInput->getMouseX(), userInput->getMouseY() ) )
+			{
+				pListHover = static_cast<ComponentListItem*>( item )->getComponent();
+				break;
+			}
+		}
+	}
 	int newSel = componentListBox.GetSelectedItem();
 
 	if ( oldSel != newSel && !pDragComponent )
@@ -1059,6 +1144,7 @@ void MechLabScreen::updateDiagramInput()
 		pDragComponent = nullptr;
 		bDragLeft = false;
 		dragCancelled = true;
+		dragUndoBefore_.reset();
 		updateDiagram();
 		return;
 	}
@@ -1500,6 +1586,15 @@ void MechLabScreen::render(int xOffset, int yOffset)
 
 	if ( pVariant )
 		drawLocationView( tbSx, tbSy, tbOx, tbOy, xOffset, yOffset );
+	if ( pVariant && !locOn )
+	{
+		const ml::ProjectedStats projected = labProjection( pVariant, pListHover );
+		const std::string weight = std::format( "WEIGHT {:.1f} / {:.1f} t",
+			static_cast<double>( projected.weight ), static_cast<double>( pVariant->getMaxWeight() ) );
+		GuiRuntime::DrawUiText( (350 + xOffset) * tbSx + tbOx, (497 + yOffset) * tbSy + tbOy,
+			250.f * tbSx, 18.f * tbSy, weight.c_str(), 0xffff8a0d,
+			std::max( 8, static_cast<int>( 14 * tbSy ) ), 0, "Agency Regular" );
+	}
 	if ( gridBridge )
 		aObject::endGuiBridge();
 	if (!xOffset && !yOffset && mechCamera.hasObject())
@@ -1586,10 +1681,18 @@ void MechLabScreen::updateHeatMeter()
 	long maxHeat = pVariant->getMaxHeat();
 	long curHeat = pVariant->getHeat();
 	float fCurHeat = curHeat;
+	const bool preview = pListHover != nullptr;
+	if ( preview )
+	{
+		const ml::ProjectedStats p = labProjection( pVariant, pListHover );
+		curHeat = p.heat;
+		maxHeat = p.maxHeat;
+		fCurHeat = static_cast<float>( p.heat );
+	}
 
 	bool bShowDenom = true;
 	
-	if ( heatTime )
+	if ( !preview && heatTime )
 	{
 		if ( heatTime < .6 )
 		{
@@ -1699,6 +1802,9 @@ void MechLabScreen::updateArmorMeter()
 void MechLabScreen::swapVariant()
 {
 	locResetViewState();
+	if ( undoHistory_ ) undoHistory_->clear();
+	dragUndoBefore_.reset();
+	pListHover = nullptr;
 	// variant changed
 	const std::string previousName = varName;
 	varName = variantList.EditBox().entry();
@@ -1731,6 +1837,68 @@ void MechLabScreen::swapVariant()
 	if ( pNewVariant ) setCanonReadoutFor( pNewVariant->getName() ); else canonReadout.clear();
 	updateDiagram();
 	selectFirstDiagramComponent();
+}
+
+void MechLabScreen::undoLastChange()
+{
+	if ( !pVariant || !undoHistory_ || !undoHistory_->canUndo() )
+		return;
+	const long heatBefore = pVariant->getHeat();
+	const long armorBefore = pVariant->getArmor();
+	auto restored = undoHistory_->undo();
+	if ( !restored )
+		return;
+	*pVariant = *restored;
+	pSelectedComponent = nullptr;
+	pInspectedComponent = nullptr;
+	selI = selJ = -1;
+	if ( heatBefore != pVariant->getHeat() ) { oldHeat = heatBefore; heatTime = .0001f; }
+	if ( armorBefore != pVariant->getArmor() ) { oldArmor = armorBefore; armorTime = .0001f; }
+	updateDiagram();
+	if ( -1 == selectFirstDiagramComponent() )
+		selectFirstLBComponent();
+}
+
+void MechLabScreen::resetToStockFit()
+{
+	if ( !pVariant || !LogisticsData::instance )
+		return;
+	LogisticsVariant* stock = findStockFit( pVariant );
+	if ( !stock )
+	{
+		showDropRefusal( "No stock fit available" );
+		if ( soundSystem ) soundSystem->playDigitalSample( LOG_WRONGBUTTON );
+		return;
+	}
+	std::vector<ml::ResetPart> current, wanted;
+	gatherResetParts( pVariant, current );
+	gatherResetParts( stock, wanted );
+	const long costDelta = static_cast<long>( stock->getCost() ) - static_cast<long>( pVariant->getCost() );
+	const ml::ResetCheck check = ml::checkStockReset( current, wanted, costDelta,
+		static_cast<long>( LogisticsData::instance->getCBills() ), cheatInfiniteMoney() );
+	if ( !check.ok )
+	{
+		showDropRefusal( check.message );
+		if ( soundSystem ) soundSystem->playDigitalSample( LOG_WRONGBUTTON );
+		return;
+	}
+	const long heatBefore = pVariant->getHeat();
+	const long armorBefore = pVariant->getArmor();
+	const auto undoBefore = std::make_unique<LogisticsVariant>( *pVariant );
+	const std::string keepName = pVariant->getName();
+	*pVariant = *stock;
+	pVariant->materializeElectronics();
+	pVariant->setName( keepName );
+	if ( undoHistory_ )
+		undoHistory_->record( *undoBefore );
+	pSelectedComponent = nullptr;
+	pInspectedComponent = nullptr;
+	selI = selJ = -1;
+	if ( heatBefore != pVariant->getHeat() ) { oldHeat = heatBefore; heatTime = .0001f; }
+	if ( armorBefore != pVariant->getArmor() ) { oldArmor = armorBefore; armorTime = .0001f; }
+	updateDiagram();
+	if ( -1 == selectFirstDiagramComponent() )
+		selectFirstLBComponent();
 }
 
 int	MechLabScreen::handleMessage( unsigned long msg, unsigned long who)
@@ -1800,6 +1968,9 @@ int	MechLabScreen::handleMessage( unsigned long msg, unsigned long who)
 			break;
 		case MB_MSG_PREV: // actually cancel
 			LogisticsData::instance->cancelMechModfications();
+			if ( undoHistory_ ) undoHistory_->clear();
+			dragUndoBefore_.reset();
+			pListHover = nullptr;
 			pVariant = nullptr;
 			status = UP;
 			break;
@@ -1869,16 +2040,26 @@ int	MechLabScreen::handleMessage( unsigned long msg, unsigned long who)
 				}
 				const long heatBefore = pVariant->getHeat();
 				const long armorBefore = pVariant->getArmor();
+				const auto undoBefore = std::make_unique<LogisticsVariant>( *pVariant );
 				if ( who == MB_MSG_STRIP_ARMOR ) pVariant->stripArmor();
 				else if ( who == MB_MSG_MAX_ARMOR ) pVariant->fillArmor();
 				else if ( fixedElectronics_ ) stripWeaponsKeepingElectronics( pVariant );
 				else pVariant->stripWeapons();
+				if ( undoHistory_ && !( *pVariant == *undoBefore ) ) undoHistory_->record( *undoBefore );
 				pSelectedComponent = nullptr;
 				selI = selJ = -1;
 				if ( heatBefore != pVariant->getHeat() ) { oldHeat = heatBefore; heatTime = .0001f; }
 				if ( armorBefore != pVariant->getArmor() ) { oldArmor = armorBefore; armorTime = .0001f; }
 				updateDiagram();
 			}
+			break;
+
+		case ml::kUndoButtonId:
+			undoLastChange();
+			break;
+
+		case ml::kResetButtonId:
+			resetToStockFit();
 			break;
 
 		case MB_MSG_MAINMENU:
@@ -2238,8 +2419,13 @@ int MechLabScreen::addComponent( LogisticsComponent* pComponent, long& x, long& 
 		armorTime = .0001f;
 	}
 	
+	std::unique_ptr<LogisticsVariant> undoBefore;
+	if ( !pDragComponent && pVariant && undoHistory_ )
+		undoBefore = std::make_unique<LogisticsVariant>( *pVariant );
 	if ( pComponent )
 		retVal = panel >= 0 && !isPackageChassis(pVariant) ? pVariant->addComponentAtLocation(pComponent,x,y,panel) : pVariant->addComponent(pComponent,x,y);
+	if ( retVal == NO_ERR && undoBefore && undoHistory_ )
+		undoHistory_->record( *undoBefore );
 
 	// Every entry (drop, double-click, Add button) says why it was refused.
 	if ( retVal != NO_ERR )
@@ -2257,6 +2443,8 @@ void MechLabScreen::beginDrag( LogisticsComponent* pComponent )
 	pInspectedComponent = nullptr;
 	if ( !pDragComponent && !dragCancelled )
 	{
+		if ( pVariant && !dragUndoBefore_ )
+			dragUndoBefore_ = std::make_unique<LogisticsVariant>( *pVariant );
 		pDragComponent = pComponent;
 
 		if ( pDragComponent )
@@ -2339,8 +2527,15 @@ void MechLabScreen::endDrag( )
 
 	pDragComponent = nullptr;
 	bDragLeft = 0;
+	finishDragUndo();
+}
 
-	
+
+void MechLabScreen::finishDragUndo()
+{
+	if ( dragUndoBefore_ && pVariant && undoHistory_ && !( *pVariant == *dragUndoBefore_ ) )
+		undoHistory_->record( *dragUndoBefore_ );
+	dragUndoBefore_.reset();
 }
 
 // The dedicated Classic slot of the n-th installed electronics part (sensor, ECM, probe): a row above the weapon grid, inside the diagram's input rect.
@@ -2599,7 +2794,12 @@ void MechLabScreen::removeComponent( long i, long j )
 	}
 	long tmpHeat = pVariant->getHeat();
 	long tmpArmor = pVariant->getArmor();
+	std::unique_ptr<LogisticsVariant> undoBefore;
+	if ( !pDragComponent && pVariant && undoHistory_ )
+		undoBefore = std::make_unique<LogisticsVariant>( *pVariant );
 	const auto removed = pVariant->removeComponent( i, j );
+	if ( removed.has_value() && undoBefore && undoHistory_ )
+		undoHistory_->record( *undoBefore );
 	MC2_LOG(Ui, Info, "mechlab: part removed id={} name={} ok={}", pComp ? pComp->getID() : -1, pComp ? pComp->getName() : "none", removed.has_value());
 
 	if ( tmpHeat != pVariant->getHeat() )
@@ -2893,6 +3093,7 @@ void MechLabScreen::endDragLocation()
 	pDragComponent = nullptr;
 	bDragLeft = 0;
 	dragBodyLocation = -1;
+	finishDragUndo();
 }
 
 void MechLabScreen::updateLocationInput()
@@ -2913,6 +3114,7 @@ void MechLabScreen::updateLocationInput()
 		bDragLeft = false;
 		dragBodyLocation = -1;
 		dragCancelled = true;
+		dragUndoBefore_.reset();
 		updateDiagram();
 		return;
 	}
@@ -2933,13 +3135,18 @@ void MechLabScreen::updateLocationInput()
 		if (!enabled) showDropRefusal(MPlayer ? "Armor editing disabled in multiplayer" : "Armor display-only: invalid chassis data");
 		if (enabled && userInput->isLeftClick()) {
 			armorHeld = hitArmor; armorHoldTime = armorRepeatTime = 0.f;
-			pVariant->stepArmor(hitArmor/2,hitArmor%2 ? 1 : -1);
+			const auto undoBefore = std::make_unique<LogisticsVariant>( *pVariant );
+			if ( pVariant->stepArmor(hitArmor/2,hitArmor%2 ? 1 : -1) && undoHistory_ )
+				undoHistory_->record( *undoBefore );
 		}
 		if (enabled && down && armorHeld == hitArmor) {
 			const float dt = std::clamp(frameLength,0.f,0.1f);
 			armorHoldTime += dt; armorRepeatTime += dt;
 			if (armorHoldTime > .3f && armorRepeatTime > .06f) {
-				pVariant->stepArmor(hitArmor/2,hitArmor%2 ? 1 : -1); armorRepeatTime = 0.f;
+				const auto undoBefore = std::make_unique<LogisticsVariant>( *pVariant );
+				if ( pVariant->stepArmor(hitArmor/2,hitArmor%2 ? 1 : -1) && undoHistory_ )
+					undoHistory_->record( *undoBefore );
+				armorRepeatTime = 0.f;
 			}
 		}
 		return;
@@ -3060,6 +3267,7 @@ void MechLabScreen::updateLocationInput()
 void MechLabScreen::drawLocationView(float tbSx, float tbSy, float tbOx, float tbOy, int xOffset, int yOffset)
 {
 	if (!pVariant) return;
+	const ml::ProjectedStats projected = labProjection(pVariant, pListHover);
 	const ml::Canvas cv{tbSx,tbSy,tbOx,tbOy};
 	const auto* pc = locPackage(pVariant);
 	auto screen = [&](ml::Rect r) { r.x += xOffset; r.y += yOffset; return ml::toScreen(r,cv); };
@@ -3222,10 +3430,11 @@ void MechLabScreen::drawLocationView(float tbSx, float tbSy, float tbOx, float t
 	int special = 0; for (const auto& item : placed) if (item.x<0 || item.y<0) ++special;
 	// Package chassis: PAYLOAD = placed components (incl. armor plating) vs tonnage minus empty mass.
 	// Stock: EQUIPMENT = placed components only; TOTAL adds the chassis base mass and is what OVERWEIGHT tests.
-	char mass[112]; int mn = pc ? std::snprintf(mass,sizeof mass,"PAYLOAD %.1f / %.1f t",static_cast<double>(mc2pkg::massUsed(placed)),static_cast<double>(pc->payload))
-		: std::snprintf(mass,sizeof mass,"EQUIPMENT %.1f t",static_cast<double>(mc2pkg::massUsed(placed)));
-	if (mn > 0) std::snprintf(mass+mn,sizeof mass-mn," | TOTAL %.1f / %.1f t",static_cast<double>(pVariant->getWeight()),static_cast<double>(pVariant->getMaxWeight()));
+	const float usedMass = mc2pkg::massUsed(placed) + (pListHover ? pListHover->getWeight() : 0.f);
+	char mass[112]; int mn = pc ? std::snprintf(mass,sizeof mass,"PAYLOAD %.1f / %.1f t",static_cast<double>(usedMass),static_cast<double>(pc->payload))
+		: std::snprintf(mass,sizeof mass,"EQUIPMENT %.1f t",static_cast<double>(usedMass));
+	if (mn > 0) std::snprintf(mass+mn,sizeof mass-mn," | TOTAL %.1f / %.1f t",static_cast<double>(projected.weight),static_cast<double>(pVariant->getMaxWeight()));
 	text(strip,std::string(mass)+(special ? " | "+std::to_string(special)+" special: CLASSIC" : ""),0xffffd060,9,2);
 	text({240,491,50,15},std::format("{}/{}",mc2::armor::total(allocation),pool),0xffc66600,11);	// beside the armor and heat icons
-	text({240,509,50,15},std::format("{}/{}",pVariant->getHeat(),pVariant->getMaxHeat()),0xffc66600,11);
+	text({240,509,50,15},std::format("{}/{}",projected.heat,projected.maxHeat),0xffc66600,11);
 }
