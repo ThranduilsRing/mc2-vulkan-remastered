@@ -4,14 +4,21 @@
 #include <atomic>
 #include <bit>
 #include <cmath>
+#include <condition_variable>
 #include <cstring>
 #include <mdspan>
 #include <limits>
 #include <memory>
+#include <mutex>
+#include <string>
+#include <system_error>
 #include <thread>
 #if defined(_M_X64) || defined(__SSE2__)
 #include <emmintrin.h>
 #endif
+
+#include "Platform/Thread.hpp"
+#include "load_scope.h"
 
 namespace mc2terrain {
 std::array<float, 6> terrainPatchHeightErrors(std::span<const float> heights, uint32_t side,
@@ -485,9 +492,10 @@ bool coastBlockClear(const SurfaceCookInput& in, float u0, float u1, float v0, f
 } // namespace
 #endif
 
-std::optional<SurfaceAsset> cookSurface(const SurfaceCookInput& in) {
+namespace {
+std::optional<SurfaceAsset> cookSurfaceImpl(const SurfaceCookInput& in, const std::atomic<bool>* abort) {
     const uint64_t source = surfaceCookSourceHash(in);
-    if (source == 0) return {};
+    if (source == 0 || (abort && abort->load(std::memory_order_relaxed))) return {};
     SurfaceAsset candidate;
     candidate.width = in.outputWidth; candidate.height = in.outputHeight; candidate.sourceHash = source;
     candidate.macroColor.resize(static_cast<size_t>(candidate.width) * candidate.height);
@@ -497,7 +505,8 @@ std::optional<SurfaceAsset> cookSurface(const SurfaceCookInput& in) {
     for (uint32_t y=0; y<candidate.height; ++y)
         ys[y]=axisSamples((static_cast<float>(y)+0.5f)/static_cast<float>(candidate.height),in.colorHeight,1);
     const auto rowsScalar = [&](uint32_t first, uint32_t end) {
-        for (uint32_t y=first; y<end; ++y)
+        for (uint32_t y=first; y<end; ++y) {
+            if (abort && abort->load(std::memory_order_relaxed)) return;
             for (uint32_t x=0; x<candidate.width; ++x) {
                 candidate.macroColor[static_cast<size_t>(y)*candidate.width+x]=followCoast(in,filteredColor(in,xs[x],ys[y]),
                     (static_cast<float>(x)+0.5f)/static_cast<float>(candidate.width),(static_cast<float>(y)+0.5f)/static_cast<float>(candidate.height));
@@ -505,6 +514,7 @@ std::optional<SurfaceAsset> cookSurface(const SurfaceCookInput& in) {
                     in.topLeftX + (static_cast<float>(x)+0.5f)/static_cast<float>(candidate.width)*in.worldSpan,
                     in.topLeftY - (static_cast<float>(y)+0.5f)/static_cast<float>(candidate.height)*in.worldSpan);
             }
+        }
     };
 #if defined(_M_X64) || defined(__SSE2__)
     // Bands of rows: the source rows a band reads are converted once to float pixels (sRGB table lookups no longer
@@ -512,6 +522,7 @@ std::optional<SurfaceAsset> cookSurface(const SurfaceCookInput& in) {
     constexpr size_t kRowBufferLimit = 96u << 20;   // bytes of converted source rows one worker may hold; larger bands go scalar
     const bool breakupVector = !in.staticBreakup || (std::abs(in.topLeftX) + in.worldSpan < 1.0e7f && std::abs(in.topLeftY) + in.worldSpan < 1.0e7f);
     const auto rows = [&](uint32_t first, uint32_t end) {
+        if (abort && abort->load(std::memory_order_relaxed)) return;
         uint32_t rmin = 0, rmax = 0;
         const float* pix = nullptr;
         std::unique_ptr<float[]> converted;
@@ -536,10 +547,12 @@ std::optional<SurfaceAsset> cookSurface(const SurfaceCookInput& in) {
         const float fw = static_cast<float>(candidate.width), fh = static_cast<float>(candidate.height);
         constexpr uint32_t kBlock = 64;
         for (uint32_t x0 = 0; x0 < candidate.width; x0 += kBlock) {
+            if (abort && abort->load(std::memory_order_relaxed)) return;
             const uint32_t x1 = std::min(candidate.width, x0 + kBlock);
             const bool clear = coastBlockClear(in, (static_cast<float>(x0)+0.5f)/fw, (static_cast<float>(x1-1)+0.5f)/fw,
                                                (static_cast<float>(first)+0.5f)/fh, (static_cast<float>(end-1)+0.5f)/fh);
             for (uint32_t y = first; y < end; ++y) {
+                if (abort && abort->load(std::memory_order_relaxed)) return;
                 auto* out = &candidate.macroColor[static_cast<size_t>(y)*candidate.width];
                 const float v = (static_cast<float>(y)+0.5f)/fh;
                 for (uint32_t x = x0; x < x1; ++x) {
@@ -573,7 +586,7 @@ std::optional<SurfaceAsset> cookSurface(const SurfaceCookInput& in) {
         std::atomic<uint32_t> nextBand{0};
         constexpr uint32_t kBand = 8;
         const auto drain = [&] {
-            for (uint32_t b; (b = nextBand.fetch_add(1, std::memory_order_relaxed)) * kBand < candidate.height;)
+            for (uint32_t b; !(abort && abort->load(std::memory_order_relaxed)) && (b = nextBand.fetch_add(1, std::memory_order_relaxed)) * kBand < candidate.height;)
                 rows(b * kBand, std::min(candidate.height, (b + 1) * kBand));
         };
         {
@@ -582,8 +595,14 @@ std::optional<SurfaceAsset> cookSurface(const SurfaceCookInput& in) {
             drain();
         }
     } else rows(0,candidate.height);
+    if (abort && abort->load(std::memory_order_relaxed)) return {};
     if (!validSurfaceAsset(candidate, source)) return {};
     return candidate;
+}
+} // namespace
+
+std::optional<SurfaceAsset> cookSurface(const SurfaceCookInput& input) {
+    return cookSurfaceImpl(input, nullptr);
 }
 
 std::optional<SurfaceAsset> resolveSurfaceAsset(const SurfaceCookInput& input, std::span<const uint8_t> candidate,
@@ -598,6 +617,187 @@ std::optional<SurfaceAsset> resolveSurfaceAsset(const SurfaceCookInput& input, s
     if (origin) *origin = "cooked";
     if (cooked && !cacheDir.empty() && storeCachedSurfaceAsset(cacheDir, *cooked) && origin) *origin = "cooked+stored";
     return cooked;
+}
+
+namespace {
+struct EarlySurfaceCookJob {
+    std::mutex mutex;
+    std::condition_variable doneCv;
+    bool done = false;
+    bool cancelled = false;
+    uint64_t key = 0;
+    EarlySurfaceCookInput input;
+    std::optional<EarlySurfaceCookResult> result;
+    std::atomic<bool> abort{false};
+};
+std::mutex g_earlyMutex;
+std::shared_ptr<EarlySurfaceCookJob> g_earlyJob;
+
+SurfaceCookInput earlyCookView(const EarlySurfaceCookInput& in) {
+    SurfaceCookInput cook;
+    cook.rgba = in.rgba;
+    cook.srgb = in.srgb;
+    cook.colorWidth = in.colorWidth; cook.colorHeight = in.colorHeight;
+    cook.topLeftX = in.topLeftX; cook.topLeftY = in.topLeftY; cook.worldSpan = in.worldSpan;
+    cook.shore = in.shore; cook.shoreWidth = in.shoreWidth; cook.shoreHeight = in.shoreHeight;
+    cook.shoreBounds = in.shoreBounds; cook.waterElevation = in.waterElevation;
+    cook.followCoast = in.followCoast; cook.staticBreakup = in.staticBreakup;
+    cook.outputWidth = in.outputWidth; cook.outputHeight = in.outputHeight;
+    return cook;
+}
+
+uint8_t macroChannelByte(float value, bool srgb) {
+    const auto toByte = [](float v) { return static_cast<uint8_t>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f)); };
+    value = std::clamp(value, 0.0f, 1.0f);
+    return toByte(srgb ? (value <= 0.0031308f ? value * 12.92f : 1.055f * std::pow(value, 1.0f / 2.4f) - 0.055f) : value);
+}
+
+bool packMacroRgba8(const SurfaceAsset& surface, bool srgb, const std::atomic<bool>* abort, std::vector<uint8_t>& out) {
+    if (!validSurfaceAsset(surface, surface.sourceHash)) return false;
+    out.resize(surface.macroColor.size() * 4);
+    const auto packRows = [&](uint32_t first, uint32_t end) {
+        for (uint32_t y = first; y < end; ++y) {
+            if (abort && abort->load(std::memory_order_relaxed)) return;
+            const size_t base = static_cast<size_t>(y) * surface.width;
+            for (uint32_t x = 0; x < surface.width; ++x) {
+                const auto& c = surface.macroColor[base + x];
+                uint8_t* p = out.data() + (base + x) * 4;
+                p[0] = macroChannelByte(c[0], srgb); p[1] = macroChannelByte(c[1], srgb);
+                p[2] = macroChannelByte(c[2], srgb); p[3] = macroChannelByte(c[3], false);
+            }
+        }
+    };
+    if (surface.macroColor.size() >= 1024u * 1024u && surface.height > 1) {
+        const unsigned lanes = std::clamp(std::thread::hardware_concurrency(), 2u, 16u) - 1u;
+        std::atomic<uint32_t> nextBand{0};
+        constexpr uint32_t kBand = 8;
+        const auto drain = [&] {
+            for (uint32_t b; !(abort && abort->load(std::memory_order_relaxed)) && (b = nextBand.fetch_add(1, std::memory_order_relaxed)) * kBand < surface.height;)
+                packRows(b * kBand, std::min(surface.height, (b + 1) * kBand));
+        };
+        {
+            std::vector<std::jthread> pool;
+            for (unsigned w = 1; w < lanes; ++w) pool.emplace_back(drain);
+            drain();
+        }
+    } else packRows(0, surface.height);
+    return !(abort && abort->load(std::memory_order_relaxed));
+}
+
+void runEarlySurfaceCook(std::shared_ptr<EarlySurfaceCookJob> job) {
+    mc2::platform::BelowNormalThreadPriority();   // the load's own work keeps the CPU
+    EarlySurfaceCookResult result;
+    bool produced = false;
+    const EarlySurfaceCookInput& in = job->input;
+    if (!job->abort.load(std::memory_order_relaxed) && !in.cacheDir.empty()) {
+        if (auto cached = loadCachedPackedSurface(in.cacheDir, job->key, in.srgb)) {
+            result.packed = std::move(*cached);
+            result.fromCache = true;
+            produced = true;
+        }
+    }
+    if (!produced && !job->abort.load(std::memory_order_relaxed)) {
+        const auto view = earlyCookView(in);
+        if (validSurfaceCookInput(view)) {
+            bool fromTsfCache = false;
+            std::optional<SurfaceAsset> cooked;
+            if (!in.cacheDir.empty()) {
+                const uint64_t source = surfaceCookSourceHash(view);
+                if (source != 0) {
+                    MC2_LOAD_SCOPE("io.terrain.macroCache");
+                    if (auto cached = loadCachedSurfaceAsset(in.cacheDir, source)) {
+                        cooked = std::move(*cached);
+                        fromTsfCache = true;
+                    }
+                }
+            }
+            if (!cooked && !job->abort.load(std::memory_order_relaxed)) {
+                MC2_LOAD_SCOPE("cook.terrain.macroSurface");
+                cooked = cookSurfaceImpl(view, &job->abort);
+            }
+            if (cooked && !job->abort.load(std::memory_order_relaxed)) {
+                const uint64_t cookSourceHash = fromTsfCache ? 0 : cooked->sourceHash;
+                std::vector<uint8_t> rgba;
+                bool packed = false;
+                {
+                    MC2_LOAD_SCOPE("cook.terrain.packMacro");
+                    packed = packMacroRgba8(*cooked, in.srgb, &job->abort, rgba);
+                }
+                if (packed && !job->abort.load(std::memory_order_relaxed)) {
+                    result.cookSourceHash = cookSourceHash;
+                    result.packed.width = cooked->width;
+                    result.packed.height = cooked->height;
+                    result.packed.rgba = std::move(rgba);
+                    cooked->sourceHash = job->key;
+                    result.packed.materials = std::move(*cooked);
+                    produced = true;
+                }
+            }
+        }
+    }
+    {
+        std::lock_guard lock(job->mutex);
+        job->input = EarlySurfaceCookInput{};
+        if (!job->cancelled && !job->abort.load(std::memory_order_relaxed) && produced)
+            job->result = std::move(result);
+        job->done = true;
+    }
+    job->doneCv.notify_all();
+}
+} // namespace
+
+bool startEarlySurfaceCook(EarlySurfaceCookInput input, uint64_t key) {
+    if (key == 0 || input.rgba.empty() || input.colorWidth == 0 || input.colorHeight == 0 ||
+        input.outputWidth == 0 || input.outputHeight == 0) return false;
+    cancelEarlySurfaceCook();
+    auto job = std::make_shared<EarlySurfaceCookJob>();
+    job->key = key;
+    job->input = std::move(input);
+    {
+        std::lock_guard lock(g_earlyMutex);
+        g_earlyJob = job;
+    }
+    try {
+        std::thread([job] { runEarlySurfaceCook(job); }).detach();
+    } catch (const std::system_error&) {
+        std::lock_guard lock(g_earlyMutex);
+        if (g_earlyJob == job) g_earlyJob.reset();
+        return false;
+    }
+    return true;
+}
+
+std::optional<EarlySurfaceCookResult> takeEarlySurfaceCook(uint64_t key) {
+    std::shared_ptr<EarlySurfaceCookJob> job;
+    {
+        std::lock_guard lock(g_earlyMutex);
+        if (!g_earlyJob) return {};
+        job.swap(g_earlyJob);
+    }
+    if (key == 0 || job->key != key) {
+        job->abort.store(true, std::memory_order_relaxed);
+        std::lock_guard lock(job->mutex);
+        job->cancelled = true;
+        return {};
+    }
+    std::unique_lock lock(job->mutex);
+    job->doneCv.wait(lock, [&] { return job->done; });
+    if (!job->result) return {};
+    auto result = std::move(*job->result);
+    job->result.reset();
+    return result;
+}
+
+void cancelEarlySurfaceCook() {
+    std::shared_ptr<EarlySurfaceCookJob> job;
+    {
+        std::lock_guard lock(g_earlyMutex);
+        job.swap(g_earlyJob);
+    }
+    if (!job) return;
+    job->abort.store(true, std::memory_order_relaxed);
+    std::lock_guard lock(job->mutex);
+    job->cancelled = true;
 }
 
 std::vector<uint8_t> cookSurfaceMaterials(const SurfaceAsset& surface,

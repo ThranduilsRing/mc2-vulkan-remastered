@@ -2,8 +2,10 @@
 // Declared in the class headers; shared names in terrtxm2_internal.h.
 #include "Platform/DataPath.hpp"
 #include "mc2_czstring.h"
+#include <algorithm>
 #include <array>
 #include <bit>
+#include <filesystem>
 #include <future>
 #include <map>
 #include <optional>
@@ -17,6 +19,10 @@
 #include "terrain_normal_load.h"
 #include "Gates/render_options.h"
 #include "../GameOS/gameos/terrain_field_store.h"
+#include "../GameOS/gameos/terrain_surface_cook.h"
+#include "../GameOS/gameos/texture_decode.h"
+#include "../GameOS/gameos/gos_terrain_indirect.h"
+#include "../GameOS/gameos/gos_terrain_lod_chunk.h"
 #include "../GameOS/gameos/gos_render.h"
 #include "../GameOS/gameos/load_scope.h"
 
@@ -74,6 +80,87 @@ void startDetailPrefetch(SidecarPrefetch& prefetch, std::string_view fileName) {
         static const char* const kBakedNames[10] = {"grass_L", "dirt_L", "rock_L", "forest_L", "grass_D", "dirt_D", "rock_D", "forest_D", "grass_F", "dirt_F"};
         for (const char* name : kBakedNames) prefetch.start(std::string("data/terrain_layers/baked/") + name + ".tga");
     }
+}
+}
+
+namespace {
+// Starts cook + pack on a below-normal worker once the macro-colour inputs are final:
+//  - colour picture: the loaded cpuColorMap (mclib/terrtxm2_load.cpp:585-601 jpg, :748-763 TGA) or the .burnin.ktx2
+//    sidecar path (:767-780);
+//    the atlas the field store receives at BuildColormapAtlas (gos_terrain_indirect_atlas.cpp:236/273) is a copy of this;
+//  - shore field: Terrain::lodWaterShore (mclib/terrain_init.cpp:780 -> gos_TerrainLodChunk_UploadWaterShoreSdf,
+//    gos_terrain_lod_chunk_upload.cpp:154-163), before TerrainColorMap::init at mclib/terrain_init.cpp:1437;
+//  - water elevation: [Water] Elevation from the mission fit (mclib/terrtxm2_load.cpp:516-522), the value Terrain::load
+//    sets at mclib/terrain.cpp:947-950;
+//  - bounds: Terrain::mapTopLeft3d / oneOverWorldUnitsMapSide (mclib/terrain_init.cpp:94-98, 183-184) and the shore bounds
+//    (gos_terrain_lod_chunk_upload.cpp:150-151), copied to g_atlas* at gos_terrain_indirect_atlas.cpp:295-299.
+// The key is recomputed from the final inputs at the prewarm; a mismatch discards this work and cooks as before.
+void startEarlyMacroSurfaceCook(TerrainColorMap& cm, float waterElevation) {
+    auto* fields = gos_TerrainFieldStore();
+    if (!fields || !(gos_terrain_indirect::IsEnabled() || gos_terrain_indirect::IsParityCheckEnabled())) return;
+    mc2terrain::EarlySurfaceCookInput in;
+    uint32_t format = 0;
+    std::vector<uint8_t> rawAtlas;   // the store's atlas bytes (the packed key covers these); freed once started
+    if (cm.cpuColorMap && useKtx2Colormap() && cm.ktx2ColormapPath[0] != '\0') {
+        RenderCore::KtxImage img;
+        if (RenderCore::ktxLoadRgba8(cm.ktx2ColormapPath, img) && img.isCompressed &&
+            (img.vkFormat == mc2terrain::ColormapAtlas::kBc7Unorm || img.vkFormat == mc2terrain::ColormapAtlas::kBc7Srgb)) {
+            const size_t mip0Bytes = (img.mipCount > 1 && img.mipByteOffsets.size() > 1) ? img.mipByteOffsets[1] : img.pixels.size();
+            rawAtlas.assign(img.pixels.begin(), img.pixels.begin() + mip0Bytes);
+            in.colorWidth = static_cast<uint32_t>(img.width);
+            in.colorHeight = static_cast<uint32_t>(img.height);
+            format = img.vkFormat;
+            in.rgba = mc2tex::decodeBc7(rawAtlas, in.colorWidth, in.colorHeight);
+            if (in.rgba.empty()) return;
+        }
+    }
+    if (format == 0) {
+        if (!cm.cpuColorMap || cm.cpuColorMapSize <= 0) return;
+        const size_t texels = static_cast<size_t>(cm.cpuColorMapSize) * static_cast<size_t>(cm.cpuColorMapSize);
+        in.rgba.resize(texels * 4);
+        for (size_t i = 0; i < texels; ++i) {
+            in.rgba[i * 4 + 0] = cm.cpuColorMap[i * 4 + 2];
+            in.rgba[i * 4 + 1] = cm.cpuColorMap[i * 4 + 1];
+            in.rgba[i * 4 + 2] = cm.cpuColorMap[i * 4 + 0];
+            in.rgba[i * 4 + 3] = cm.cpuColorMap[i * 4 + 3];
+        }
+        in.colorWidth = in.colorHeight = static_cast<uint32_t>(cm.cpuColorMapSize);
+        format = mc2terrain::ColormapAtlas::kRgba8;
+    }
+    in.srgb = format == mc2terrain::ColormapAtlas::kRgba8Srgb || format == mc2terrain::ColormapAtlas::kBc7Srgb;
+    in.topLeftX = Terrain::mapTopLeft3d.x;
+    in.topLeftY = Terrain::mapTopLeft3d.y;
+    in.worldSpan = Terrain::oneOverWorldUnitsMapSide > 0.0f ? 1.0f / Terrain::oneOverWorldUnitsMapSide : 0.0f;
+    in.outputWidth = std::min(in.colorWidth * 2u, static_cast<uint32_t>(mc2terrain::SurfaceAsset::kMaxSide));
+    in.outputHeight = std::min(in.colorHeight * 2u, static_cast<uint32_t>(mc2terrain::SurfaceAsset::kMaxSide));
+    const auto& sf = fields->waterShoreHeight();
+    in.followCoast = gos_WaterShoreMode() == 3 && fields->waterShoreHeightKind() == mc2terrain::WaterShoreHeightKind::ShoreSdf &&
+        !sf.texels.empty() && sf.width > 1 && sf.height > 1;
+    if (in.followCoast) {
+        in.shore = sf.texels;
+        in.shoreWidth = static_cast<uint32_t>(sf.width);
+        in.shoreHeight = static_cast<uint32_t>(sf.height);
+        if (const float* b = gos_TerrainLodChunk_WaterShoreHeightBounds())
+            for (size_t i = 0; i < 4; ++i) in.shoreBounds[i] = b[i];
+    }
+    in.waterElevation = waterElevation;
+    in.staticBreakup = true;
+    {
+        std::array<char, 1024> userDir{};
+        if (gos_GetUserDataDirectory(userDir))
+            in.cacheDir = (std::filesystem::path(userDir.data()) / "cache" / "terrain").generic_string();
+    }
+    mc2terrain::SurfaceCookInput keyInput;
+    keyInput.srgb = in.srgb;
+    keyInput.colorWidth = in.colorWidth; keyInput.colorHeight = in.colorHeight;
+    keyInput.topLeftX = in.topLeftX; keyInput.topLeftY = in.topLeftY; keyInput.worldSpan = in.worldSpan;
+    keyInput.shore = in.shore; keyInput.shoreWidth = in.shoreWidth; keyInput.shoreHeight = in.shoreHeight;
+    keyInput.shoreBounds = in.shoreBounds; keyInput.waterElevation = in.waterElevation;
+    keyInput.followCoast = in.followCoast; keyInput.staticBreakup = in.staticBreakup;
+    keyInput.outputWidth = in.outputWidth; keyInput.outputHeight = in.outputHeight;
+    const std::span<const uint8_t> keyAtlas = rawAtlas.empty() ? std::span<const uint8_t>(in.rgba) : std::span<const uint8_t>(rawAtlas);
+    const uint64_t key = mc2terrain::packedSurfaceSourceHash(keyInput, keyAtlas, format);
+    if (key != 0) mc2terrain::startEarlySurfaceCook(std::move(in), key);
 }
 }
 
@@ -224,6 +311,10 @@ static long sReadIdFloat(FitIniFile* missionFile, mc2::czstring varName, float &
 long TerrainColorMap::init (char *fileName)
 {
 	ZoneScopedN("TerrainColorMap::init"); MC2_LOAD_SCOPE("TerrainColorMap::init");
+	// A new mission load or editor reset ends the previous load's early cook (it owns its inputs and stops at the next band).
+	const bool startingColorMap = !colorMapStarted;
+	float earlyWaterElevation = 0.0f;
+	if (startingColorMap) mc2terrain::cancelEarlySurfaceCook();
 	// The detail-layer reads overlap the colour map and water loads below; the material block consumes them in its original order.
 	SidecarPrefetch prefetch;
 	startDetailPrefetch(prefetch, fileName);
@@ -429,6 +520,8 @@ long TerrainColorMap::init (char *fileName)
 				result = sReadIdFloat(&missionFitIni, "DetailTextureTilingFactor", detailTextureTilingFactor);
 				result = sReadIdFloat(&missionFitIni, "WaterTextureTilingFactor", waterTextureTilingFactor);
 				result = sReadIdFloat(&missionFitIni, "WaterDetailTilingFactor", waterDetailTilingFactor);
+				if (missionFitIni.seekBlock("Water") == NO_ERR)
+					sReadIdFloat(&missionFitIni, "Elevation", earlyWaterElevation);
 				missionFitIni.close();
 			}
 		}
@@ -692,6 +785,11 @@ long TerrainColorMap::init (char *fileName)
 	{
 		ZoneScopedN("TerrainColorMap::init colorMap cleanup"); MC2_LOAD_SCOPE("TerrainColorMap::init colorMap cleanup");
 		releaseColorMapScratch();
+	}
+
+	if (startingColorMap) {
+		MC2_LOAD_SCOPE("cook.terrain.macroStartAhead");
+		startEarlyMacroSurfaceCook(*this, earlyWaterElevation);
 	}
 
 	//----------------------------------------------------------------------

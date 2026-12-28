@@ -41,6 +41,7 @@
 #include <vector>
 #include <string>
 #include <chrono>
+#include <thread>
 #include <unordered_map>
 #include <memory>
 #include <tracy/Tracy.hpp>   // VK-FLIP-FIELD-REPORT-1: coarse per-region frame zones
@@ -263,6 +264,8 @@ struct TerrainIsland : mc2vk::IslandState {
     bool          colormapReady = false;     // set once the sampled image is live
     bool          colormapBreakup = false;
     mc2vk::ResidentTextureRef macroGradientTexture;
+    // Packed macro-colour store write of the last prewarm, off the load path (temporary file then rename); joined before a new one starts and at teardown.
+    std::thread surfaceStore;
 
     // CEMENT/ROAD atlas sub-slice: VK-owned copy-once import of the GL cement atlas
     // (g_cementAtlasGLTex, runtime RGBA8). Sampled image + view + REPEAT sampler; binding
@@ -405,7 +408,7 @@ struct TerrainIsland : mc2vk::IslandState {
     TerrainIsland() = default;
     // retireIsland waits for GPU idle before reset (vulkan_context.cpp); failed
     // initialization also waits before fresh.reset (vulkan_terrain_island_run.cpp).
-    ~TerrainIsland() override { sunVariants.drain(); specVariants.drain(); gpuTimer.destroy(); }
+    ~TerrainIsland() override { if (surfaceStore.joinable()) surfaceStore.join(); sunVariants.drain(); specVariants.drain(); gpuTimer.destroy(); }
 };
 
 const uint32_t kOvlTexPerPool = 480;   // textures per pool of the overlay's descriptor chain

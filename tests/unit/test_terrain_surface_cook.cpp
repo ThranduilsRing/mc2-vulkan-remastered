@@ -694,3 +694,118 @@ TEST_CASE("surface cook on all cores: every texel equals the single-texel evalua
     const auto last = mc2terrain::evaluateSurfaceMacro(in, (in.outputWidth - 0.5f) / in.outputWidth, (in.outputHeight - 0.5f) / in.outputHeight);
     CHECK(std::memcmp(cooked->macroColor.back().data(), last.data(), sizeof(last)) == 0);
 }
+
+TEST_CASE("surface cook ahead: matching key hands over cooked and packed bytes, mismatch and abandoned work hand nothing over") {
+    namespace fs = std::filesystem;
+    constexpr uint32_t cw = 16, ch = 12;
+    std::vector<uint8_t> atlas(cw * ch * 4);
+    for (size_t i = 0; i < atlas.size(); ++i) atlas[i] = static_cast<uint8_t>((i * 53 + (i >> 4) * 7) & 255);
+    std::vector<float> shore(8 * 6);
+    for (int y = 0; y < 6; ++y) for (int x = 0; x < 8; ++x) shore[size_t(y) * 8 + x] = float(x - 3) * 9.0f + float(y % 3) * 0.5f;
+    const auto makeInput = [&](bool srgb, bool follow, bool breakup, float water) {
+        mc2terrain::EarlySurfaceCookInput in;
+        in.rgba = atlas; in.srgb = srgb;
+        in.colorWidth = cw; in.colorHeight = ch;
+        in.topLeftX = -400; in.topLeftY = 300; in.worldSpan = 800;
+        in.outputWidth = 31; in.outputHeight = 23;
+        in.followCoast = follow; in.staticBreakup = breakup; in.waterElevation = water;
+        if (follow) { in.shore = shore; in.shoreWidth = 8; in.shoreHeight = 6; in.shoreBounds = {-350, 280, 700, 650}; }
+        return in;
+    };
+    const auto asCook = [](const mc2terrain::EarlySurfaceCookInput& e) {
+        mc2terrain::SurfaceCookInput c;
+        c.rgba = e.rgba; c.srgb = e.srgb; c.colorWidth = e.colorWidth; c.colorHeight = e.colorHeight;
+        c.topLeftX = e.topLeftX; c.topLeftY = e.topLeftY; c.worldSpan = e.worldSpan;
+        c.shore = e.shore; c.shoreWidth = e.shoreWidth; c.shoreHeight = e.shoreHeight; c.shoreBounds = e.shoreBounds;
+        c.waterElevation = e.waterElevation; c.followCoast = e.followCoast; c.staticBreakup = e.staticBreakup;
+        c.outputWidth = e.outputWidth; c.outputHeight = e.outputHeight;
+        return c;
+    };
+    const auto keyFor = [&](const mc2terrain::EarlySurfaceCookInput& e) {
+        return mc2terrain::packedSurfaceSourceHash(asCook(e), e.rgba, e.srgb ? 43u : 37u);
+    };
+    const auto pack = [](const mc2terrain::SurfaceAsset& s, bool srgb) {
+        const auto toByte = [](float v) { return static_cast<uint8_t>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f)); };
+        std::vector<uint8_t> out(s.macroColor.size() * 4);
+        for (size_t i = 0; i < s.macroColor.size(); ++i) {
+            const auto& c = s.macroColor[i];
+            for (size_t k = 0; k < 4; ++k) {
+                float v = std::clamp(c[k], 0.0f, 1.0f);
+                if (k < 3 && srgb) v = v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(v, 1.0f / 2.4f) - 0.055f;
+                out[i * 4 + k] = toByte(v);
+            }
+        }
+        return out;
+    };
+
+    // Match: the job cooks and packs the same bytes as the synchronous path; the hand-over is taken once.
+    for (bool srgb : {false, true}) for (bool follow : {false, true}) {
+        const auto in = makeInput(srgb, follow, true, 2.75f);
+        const auto key = keyFor(in);
+        REQUIRE(key != 0);
+        REQUIRE(mc2terrain::startEarlySurfaceCook(in, key));
+        auto taken = mc2terrain::takeEarlySurfaceCook(key);
+        REQUIRE(taken.has_value());
+        const auto ref = mc2terrain::cookSurface(asCook(in));
+        REQUIRE(ref.has_value());
+        CHECK_FALSE(taken->fromCache);
+        CHECK(taken->cookSourceHash == ref->sourceHash);
+        CHECK(taken->packed.width == ref->width); CHECK(taken->packed.height == ref->height);
+        CHECK(taken->packed.materials.sourceHash == key);
+        CHECK(taken->packed.materials.macroColor == ref->macroColor);
+        CHECK(taken->packed.rgba == pack(*ref, srgb));
+        CHECK_FALSE(mc2terrain::takeEarlySurfaceCook(key).has_value());
+    }
+
+    // Full store: the early worker returns the packed cache entry without cooking.
+    {
+        const auto dir = surfaceCacheTestDir("mc2_early_surface_cache_test");
+        fs::remove_all(dir);
+        auto in = makeInput(false, true, true, 2.75f);
+        const auto key = keyFor(in);
+        const auto ref = mc2terrain::cookSurface(asCook(in));
+        REQUIRE(ref.has_value());
+        auto stored = *ref; stored.sourceHash = key;
+        REQUIRE(mc2terrain::storeCachedPackedSurface(dir.string(), stored, false, pack(*ref, false)));
+        in.cacheDir = dir.string();
+        REQUIRE(mc2terrain::startEarlySurfaceCook(in, key));
+        const auto taken = mc2terrain::takeEarlySurfaceCook(key);
+        REQUIRE(taken.has_value());
+        CHECK(taken->fromCache);
+        CHECK(taken->packed.rgba == pack(*ref, false));
+        CHECK(taken->packed.materials.macroColor == ref->macroColor);
+        fs::remove_all(dir);
+    }
+
+    // Mismatch: a different water elevation gives another key; the early job is thrown away and not handed over later.
+    {
+        const auto in = makeInput(false, true, true, 2.75f);
+        const auto key = keyFor(in);
+        auto changed = in; changed.waterElevation += 1.0f;
+        const auto otherKey = keyFor(changed);
+        REQUIRE(otherKey != key);
+        REQUIRE(mc2terrain::startEarlySurfaceCook(in, key));
+        CHECK_FALSE(mc2terrain::takeEarlySurfaceCook(otherKey).has_value());
+        CHECK_FALSE(mc2terrain::takeEarlySurfaceCook(key).has_value());
+    }
+
+    // Abandoned: cancel, and a second load replacing the job, both leave no stale result.
+    {
+        const auto first = makeInput(true, true, true, 2.75f);
+        const auto firstKey = keyFor(first);
+        REQUIRE(mc2terrain::startEarlySurfaceCook(first, firstKey));
+        mc2terrain::cancelEarlySurfaceCook();
+        CHECK_FALSE(mc2terrain::takeEarlySurfaceCook(firstKey).has_value());
+        REQUIRE(mc2terrain::startEarlySurfaceCook(first, firstKey));
+        auto second = first; second.staticBreakup = false; second.topLeftX += 8;
+        const auto secondKey = keyFor(second);
+        REQUIRE(secondKey != firstKey);
+        REQUIRE(mc2terrain::startEarlySurfaceCook(second, secondKey));
+        CHECK_FALSE(mc2terrain::takeEarlySurfaceCook(firstKey).has_value());
+        auto taken = mc2terrain::takeEarlySurfaceCook(secondKey);
+        REQUIRE(taken.has_value());
+        const auto ref = mc2terrain::cookSurface(asCook(second));
+        REQUIRE(ref.has_value());
+        CHECK(taken->packed.materials.macroColor == ref->macroColor);
+    }
+}

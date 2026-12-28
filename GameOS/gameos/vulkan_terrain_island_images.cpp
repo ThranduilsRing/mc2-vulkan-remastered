@@ -25,6 +25,7 @@
 #include "../../mclib/texture_assets.h"
 #include "Gates/gate_cold.h"
 #include "terrain_surface_cook.h"
+#include "Platform/Thread.hpp"
 #include "Gates/render_options.h"
 #include "../../code/job_system.h"
 #include "../../RenderCore/surf_shore.h"
@@ -253,7 +254,7 @@ bool ensure_dummy_colormap(TerrainIsland* s) {
 // whenever the store's version changes (a per-mission rebuild). Sets s->colormapReady on success. Fail-soft: leaves the dummy
 // bound (colormapReady=false) so the FS falls back to olive.
 void import_colormap(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
-    if (!feed.colormapBytes || feed.colormapVersion == 0) return;                          // atlas not built yet -> stay olive
+    if (!feed.colormapBytes || feed.colormapVersion == 0) { mc2terrain::cancelEarlySurfaceCook(); return; }   // atlas not built yet -> stay olive
     const std::array<float, 9> params = {feed.atlasTopLeftX, feed.atlasTopLeftY, feed.atlasOneOverWorldUnits,
         feed.shoreFieldBounds[0], feed.shoreFieldBounds[1], feed.shoreFieldBounds[2], feed.shoreFieldBounds[3],
         feed.shorelineWaterElev, static_cast<float>(feed.shoreFieldIsSdf != 0 && feed.shoreFieldTexels != nullptr)};
@@ -295,10 +296,23 @@ void import_colormap(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
             key = mc2terrain::packedSurfaceSourceHash(input, atlas.bytes, atlas.vkFormat);
         }
         std::optional<mc2terrain::PackedSurfaceAsset> packed;
+        bool packedFromCache = false;
+        uint64_t cookedSourceHash = 0;
         {
             MC2_LOAD_SCOPE("io.terrain.packedSurface");
-            // A multi-second cache read: the loading screen keeps presenting while a worker does it.
-            graphics::loading_work([&] { packed = mc2terrain::loadCachedPackedSurface(cacheDir, key, input.srgb); });
+            // The early job started in TerrainColorMap::init owns its inputs; it already checked the packed cache
+            // and computed the same packed key. Only a matching key is taken, and the wait joins the remaining cook.
+            if (auto ahead = mc2terrain::takeEarlySurfaceCook(key)) {
+                packed = std::move(ahead->packed);
+                packedFromCache = ahead->fromCache;
+                cookedSourceHash = ahead->cookSourceHash;
+                cookOrigin = ahead->fromCache ? "packed-cache" : "cooked";
+            } else {
+                // A multi-second cache read: the loading screen keeps presenting while a worker does it.
+                graphics::loading_work([&] { packed = mc2terrain::loadCachedPackedSurface(cacheDir, key, input.srgb); });
+                packedFromCache = packed.has_value();
+                if (packed) cookOrigin = "packed-cache";
+            }
         }
         auto cooked = packed ? std::optional<mc2terrain::SurfaceAsset>{std::move(packed->materials)} :
             std::optional<mc2terrain::SurfaceAsset>{};
@@ -316,7 +330,6 @@ void import_colormap(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
             });
             if (cooked) cooked->sourceHash = key;
         }
-        if (packed) cookOrigin = "packed-cache";
         const double resolveMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - resolveT0).count();
         if (cooked) {
             const auto source = cooked->sourceHash;
@@ -334,32 +347,32 @@ void import_colormap(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
                     v = std::clamp(v, 0.0f, 1.0f);
                     return toByte(input.srgb ? (v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(v, 1.0f / 2.4f) - 0.055f) : v);
                 };
-                std::vector<uint32_t> packedColors;
+                std::vector<uint8_t> packedBytes;
                 if (!packed) {
                     MC2_LOAD_SCOPE("cook.terrain.packMacro");
-                    packedColors.resize(surface.macroColor.size());
+                    packedBytes.resize(surface.macroColor.size() * 4);
                     // Each texel is a pure function of its own cooked value, so rows pack on the job pool (same bytes at any width).
                     const size_t rowTexels = surface.width;
-                    const int rows = rowTexels ? static_cast<int>(packedColors.size() / rowTexels) : 0;
+                    const int rows = rowTexels ? static_cast<int>(surface.macroColor.size() / rowTexels) : 0;
                     mc2::jobs::parallel_for(mc2::jobs::Domain::Render, rows, 16, 400000, [&](int begin, int end) {
                         for (size_t i = static_cast<size_t>(begin) * rowTexels; i < static_cast<size_t>(end) * rowTexels; ++i) {
                             const auto& c = surface.macroColor[i];
-                            packedColors[i] = static_cast<uint32_t>(encode(c[0])) | static_cast<uint32_t>(encode(c[1])) << 8 | static_cast<uint32_t>(encode(c[2])) << 16 |
-                                              static_cast<uint32_t>(toByte(c[3])) << 24;
+                            uint8_t* out = packedBytes.data() + i * 4;
+                            out[0] = encode(c[0]); out[1] = encode(c[1]); out[2] = encode(c[2]); out[3] = toByte(c[3]);
                         }
                     });
                 }
                 const double packMs = std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-packStart).count();
                 const std::span<const uint8_t> upload = packed ? std::span<const uint8_t>(packed->rgba) :
-                    std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(packedColors.data()), packedColors.size() * sizeof(uint32_t));
-                if (!packed) {
-                    MC2_LOAD_SCOPE("io.terrain.storePackedSurface");
-                    mc2terrain::storeCachedPackedSurface(cacheDir, surface, input.srgb, upload);
-                }
+                    std::span<const uint8_t>(packedBytes);
                 const auto uploadStart = std::chrono::steady_clock::now();
-                MC2_LOAD_SCOPE("upload.terrain.macroSurface");
-                if (upload_colormap_image(s, input.srgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM, uploadWidth, uploadHeight,
-                        upload.data(), upload.size())) {
+                bool uploaded = false;
+                {
+                    MC2_LOAD_SCOPE("upload.terrain.macroSurface");
+                    uploaded = upload_colormap_image(s, input.srgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM, uploadWidth, uploadHeight,
+                            upload.data(), upload.size());
+                }
+                if (uploaded) {
                     s->colormapVersionImported = feed.colormapVersion;
                     s->colormapShoreVersionImported = feed.shoreFieldVersion;
                     s->colormapCookParams = params;
@@ -376,11 +389,29 @@ void import_colormap(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
                              static_cast<unsigned>(atlas.vkFormat), atlas.width, atlas.height, n ? sum[0] / n : 0.0, n ? sum[1] / n : 0.0, n ? sum[2] / n : 0.0,
                              input.srgb ? "R8G8B8A8_SRGB" : "R8G8B8A8_UNORM");
                     }
-                    return;
                 }
+                if (!packedFromCache && !cacheDir.empty()) {
+                    // The store write goes to a below-normal worker after the upload consumed the bytes; mc2cache writes a
+                    // temporary file and renames it, so a quit in between leaves no partial entry. The job owns its copies.
+                    if (s->surfaceStore.joinable()) s->surfaceStore.join();
+                    mc2terrain::SurfaceAsset stored = surface;
+                    std::vector<uint8_t> storeBytes = packed ? std::move(packed->rgba) : std::move(packedBytes);
+                    s->surfaceStore = std::thread([dir = cacheDir, stored = std::move(stored), srgb = input.srgb,
+                                                   bytes = std::move(storeBytes), cookedSourceHash, source]() mutable {
+                        mc2::platform::BelowNormalThreadPriority();
+                        if (cookedSourceHash != 0) {
+                            stored.sourceHash = cookedSourceHash;
+                            mc2terrain::storeCachedSurfaceAsset(dir, stored);
+                        }
+                        stored.sourceHash = source;
+                        mc2terrain::storeCachedPackedSurface(dir, stored, srgb, bytes);
+                    });
+                }
+                if (uploaded) return;
             }
         }
     }
+    mc2terrain::cancelEarlySurfaceCook();   // a job from a load whose atlas was never built (or lacked a field store) is stale
     // Malformed/unsupported sources still cover the full map through the original raw atlas.
     // This is an import failure fallback; normal stock and mod missions always use the shared cook.
     VkFormat fmt;
