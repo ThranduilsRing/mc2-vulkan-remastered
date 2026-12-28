@@ -812,6 +812,7 @@ static void warmupProbe(const char* edge)
 // for the first mark), so the numbers sum to the final mark's total.
 extern "C" void mission_phase_report()
 {
+    mc2::vfs::flushContentDigests();   // digests taken after the terrain-objects flush (later load phases) stay for the next start
     mc2::vfs::reportPakIo();
     graphics::main_phase("mission_load_end_events");
     graphics::end_loading_events();
