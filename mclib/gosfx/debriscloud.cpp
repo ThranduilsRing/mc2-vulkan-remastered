@@ -181,7 +181,12 @@ void
 
 	mlrVersion = MidLevelRenderer::ReadMLRVersion(stream);
 	*stream >> nrOfParticles;
-	nrOfParticles = std::clamp(nrOfParticles, 0, 4096);
+	if (nrOfParticles < 0 || nrOfParticles > 4096)
+	{
+		// Refuse: no pieces, stream at its end so the records that follow are not read as something else.
+		nrOfParticles = 0;
+		stream->SetPointer(static_cast<DWORD>(stream->GetSize()));
+	}
 
 	debrisPieces.resize(nrOfParticles);
 	debrisPositions.resize(nrOfParticles);

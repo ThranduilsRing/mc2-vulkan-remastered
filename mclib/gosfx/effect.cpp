@@ -173,7 +173,11 @@ gosFX::Effect__Specification::Effect__Specification(
 	unsigned event_count;
 	*stream >> event_count;
 	if (event_count > stream->GetBytesRemaining())
-		event_count = static_cast<unsigned>(stream->GetBytesRemaining());
+	{
+		// More events than bytes: refuse. No events, stream at its end so the rest reads as zeros.
+		event_count = 0;
+		stream->SetPointer(static_cast<DWORD>(stream->GetSize()));
+	}
 	m_events.reserve(event_count);
 	while (event_count-- > 0)
 	{
