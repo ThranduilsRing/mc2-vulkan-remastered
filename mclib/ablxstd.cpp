@@ -207,11 +207,12 @@ TypePtr execStandardRoutineCall (SymTableNodePtr routineIdPtr, bool skipOrder) {
 			SkipOrder = skipOrder;
 			// Guard: FunctionCallbackTable slots can hold non-NULL uninitialized
 			// garbage (e.g. 0x00000000DDFD690B — low 16 bits repeat across runs,
-			// upper bits are heap noise). NULL check alone is insufficient. Valid
-			// code pointers on 64-bit Windows live in the high 2^47 range
-			// (0x00007F...); anything below 0x0000_7F00_0000_0000 is bogus. On
-			// bogus, skip the call, log key+module+line, synthesize a default
-			// return so ABL stack stays balanced and FSM execution continues.
+			// upper bits are heap noise). NULL check alone is insufficient. An
+			// address is accepted only when it lies in an executable section of a
+			// loaded image of this process, so the Wine/Proton image address
+			// (0x00006FFF...) dispatches while heap noise and data addresses are
+			// refused. On bogus, skip the call, log key+module+line, synthesize a
+			// default return so ABL stack stays balanced and FSM execution continues.
 			{
 				void (*cb)(void) = FunctionCallbackTable[key];
 				// Belt-and-suspenders: root cause was MAX_STANDARD_FUNCTIONS=256
