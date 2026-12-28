@@ -1784,10 +1784,12 @@ int LogisticsVariantDialog::init( FitIniFile& file )
 void LogisticsVariantDialog::begin()
 {
 	edits[0].allowIME( false );
-	edits[0].setFocus(true);
 	setEntryText( "" );
+	// Only the editor that is on screen takes focus: a hidden one keeps it after the player leaves the field, and Enter then goes nowhere.
 	if ( hasDefsEditBox() )
 		requestDefsEditFocus( kSvVariantEditKey );
+	else
+		edits[0].setFocus(true);
 	setDefsElementText( kSvVariantTitleKey, "SAVE VARIANT" );
 	setDefsElementText( kSvVariantPromptKey, "ENTER VARIANT NAME" );
 
