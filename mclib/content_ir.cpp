@@ -42,14 +42,14 @@ void text(std::vector<uint8_t>& bytes, std::string_view s) {
 }
 bool finite(const glm::vec3& v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
 
-uint64_t sourceKey(const Asset& asset, std::string_view sourcePath) {
+uint64_t sourceKey(const Asset& asset, std::string_view sourcePath, std::vector<uint8_t>* sourceBytes = nullptr) {
     const std::string sourceStorage(sourcePath);
     const char* source = sourceStorage.empty() ? nullptr : sourceStorage.c_str();
     if (!source) return 0;
     uint64_t key = precookParamHash(asset);
     // Content identity comes from the VFS: the digest of the bytes the winning candidate serves, memoised by
     // (path, size, mtime) and cleared on every VFS rebuild; never by path+size alone.
-    const uint64_t digest = mc2::vfs::contentDigest(sourceStorage);
+    const uint64_t digest = mc2::vfs::contentDigest(sourceStorage, false, sourceBytes);
     if (!digest) return 0;
     key = hash(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(&digest), sizeof(digest)), key);
     return key ? key : 1;
@@ -370,6 +370,7 @@ void addLap(std::string_view name, uint64_t ns) {
 }
 
 bool loadCached(Asset& asset, std::string_view sourcePath) {
+    mc2::vfs::clearOpenedBytes();
     const std::string sourceStorage(sourcePath);
     const char* source = sourceStorage.empty() ? nullptr : sourceStorage.c_str();
     // glTF may have external buffers: its decoded IR contributes to the key after
@@ -405,7 +406,8 @@ bool loadCached(Asset& asset, std::string_view sourcePath) {
         }
     }
     const uint64_t t1 = nowNs();
-    const auto key = sourceKey(asset, sourcePath);
+    std::vector<uint8_t> sourceBytes;
+    const auto key = sourceKey(asset, sourcePath, &sourceBytes);
     const uint64_t t2 = nowNs();
     g_laps.digest += t2 - t1;
     if (!key) return false;
@@ -413,10 +415,16 @@ bool loadCached(Asset& asset, std::string_view sourcePath) {
     if (!bytes) bytes = mc2cache::readEntry("data/model_overrides/cooked", kind, key);
     const uint64_t t3 = nowNs();
     g_laps.read += t3 - t2;
-    if (!bytes) return false;
+    if (!bytes) {
+        if (!sourceBytes.empty()) mc2::vfs::provideOpenedBytes(sourcePath, std::move(sourceBytes));
+        return false;
+    }
     struct DecodeTimer { uint64_t t; ~DecodeTimer() { g_laps.decode += nowNs() - t; } } decodeTimer{t3};
     auto decoded = decodeBlob(*bytes, asset);
-    if (!decoded) return false;
+    if (!decoded) {
+        if (!sourceBytes.empty()) mc2::vfs::provideOpenedBytes(sourcePath, std::move(sourceBytes));
+        return false;
+    }
     decoded->verifiedCacheKey = key;
     asset = std::move(*decoded);
     g_laps.hits++;
@@ -424,6 +432,7 @@ bool loadCached(Asset& asset, std::string_view sourcePath) {
 }
 
 bool cook(Asset& asset, std::string_view sourcePath) {
+    mc2::vfs::clearOpenedBytes();
     g_laps.cooks++;
     struct CookTimer { uint64_t t; ~CookTimer() { g_laps.cookTotal += nowNs() - t; } } cookTimer{nowNs()};
     const std::string sourceStorage(sourcePath);

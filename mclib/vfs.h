@@ -97,7 +97,11 @@ std::optional<Entry> resolve(std::string_view logicalKey, bool (*readable)(const
 // verify bypasses both memos, including a same-size same-mtime edit. Rebuild drops the in-memory snapshot.
 // Hash cost: one read per stamp miss, stats only on a hit. Never derived from
 // ComputeModDataSignature (file count + max mtime), which is a cache-staleness hint only.
-uint64_t contentDigest(std::string_view path, bool verify = false);
+// captured, when given, receives the exact bytes hashed on a cold read (empty on a memo hit).
+uint64_t contentDigest(std::string_view path, bool verify = false, std::vector<uint8_t>* captured = nullptr);
+// One-shot in-memory bytes for the next File::open(path): a cold digest read handed to its decoder.
+void provideOpenedBytes(std::string_view path, std::vector<uint8_t> bytes);
+void clearOpenedBytes();
 void setDigestBuildKey(uint64_t key); // the running build's id: a memo written by another build is a miss (size+mtime alone can outlive a byte change)
 void flushContentDigests(); // atomic snapshot beside the cook caches; failure only costs another hash next run
 // Direct children of dirKey ("data/missions/") whose name ends in ext (".fit", case-insensitive; empty = all),
