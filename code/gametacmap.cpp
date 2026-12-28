@@ -192,9 +192,6 @@ void GameTacMap::render()
 	if (mc2::render_view::clock().turn < 2)		//Terrain not setup yet.  Left,Right,Top,Bottom are poopy!
 		return;
 
-	if (bmpWidth <= 0 || bmpHeight <= 0)
-		return;
-
 	if ( usingImGui() && renderImGui() )
 	{
 		// The legacy path leaves the GPU in a known-good sticky state (the
@@ -252,8 +249,12 @@ void GameTacMap::render()
 	corners[2].v = 128.f/static_cast<float>(bmpHeight);
 	corners[1].v = 2.f/static_cast<float>(bmpWidth);
 	
-	gos_DrawTriangles( corners, 3 );
-	gos_DrawTriangles( &corners[1], 3 );
+	// Missing map art leaves the bitmap size at zero: skip only the background, keep the overlays.
+	if (bmpWidth > 0 && bmpHeight > 0)
+	{
+		gos_DrawTriangles( corners, 3 );
+		gos_DrawTriangles( &corners[1], 3 );
+	}
 
 
 	//-----------------------------------------------------------

@@ -962,7 +962,7 @@ static long contactTarget(GameObjectPtr source, float best, int types, std::span
 			if (distance > best || (reports.empty() && distance == best && part >= 0)) return;
 			const auto rank = std::find(reports.begin(), priority, target);
 			if (!reports.empty() && rank == priority) return;
-			if (!target->isMover() && !source->lineOfSight(target)) return;
+			if (!target->isMover() && (!source->lineOfSight(target) || getObject(target->getPartId()) != target)) return;
 			if (reports.empty()) best = distance;
 			else priority = rank;
 			part = target->getPartId();
