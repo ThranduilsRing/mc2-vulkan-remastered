@@ -812,11 +812,11 @@ void ControlGui::render( bool bPaused )
 		renderSupportPage2();
 		}
 
-		renderCaptions();
-
-
 		RenderObjectives();
 	}
+
+	// ImGui overlay, drawn with the tactical HUD hidden too (pilot view): the call is spoken whatever the HUD shows.
+	renderCaptions();
 
 	if ( moviePlaying && bMovie)
 	{

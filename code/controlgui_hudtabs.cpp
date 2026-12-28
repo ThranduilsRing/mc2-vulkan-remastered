@@ -114,7 +114,7 @@ void ControlGui::renderCaptions()
 		return;
 	}
 	const auto* line = queue.current();
-	if (!line || !drawGUIOn || gos::visual_capture::cleanFrame()) return;
+	if (!line || gos::visual_capture::cleanFrame()) return;
 	const std::string text = mc2::captions::label(*line);
 	ImFont* font = ImGui::GetFont();
 	const float px = ImGui::GetFontSize() * 1.25f;
