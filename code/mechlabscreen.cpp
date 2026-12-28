@@ -278,7 +278,7 @@ int MechLabScreen::init( FitIniFile& file )
 	defsHelpTextKey = "game.mcl_mc.text.help_text";
 
 	// A mod's reduced mcl_mc.fit is padded with ID -1 buttons; the lab dereferences these three unchecked.
-	for ( long id : { COMPONENT_FORM_WEAPON_BALLISTIC, MB_MSG_ADD, MB_MSG_REMOVE } )
+	for ( long id : std::initializer_list<long>{ COMPONENT_FORM_WEAPON_BALLISTIC, MB_MSG_ADD, MB_MSG_REMOVE } )
 	{
 		if ( !getButton( id ) )
 			return -1;
