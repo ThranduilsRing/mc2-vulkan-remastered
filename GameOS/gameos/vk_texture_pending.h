@@ -68,6 +68,6 @@ void pumpPendingTextureUploads(Pending& pending, Uploads& uploads, Pending& batc
 template<class Pending, class Uploads, class Budget, class Live, class Full, class Upload, class Drop>
 void pumpPendingTextureUploads(Pending& pending, Uploads& uploads, Pending& batch, Budget& budget,
                                Live live, Full full, Upload upload, Drop drop) {
-    pumpPendingTextureUploads(pending, uploads, batch, budget, live, full, upload, drop, [](const Pending&) { return false; });
+    pumpPendingTextureUploads(pending, uploads, batch, budget, live, full, upload, drop, [](const auto&) { return false; });
 }
 } // namespace mc2vk
