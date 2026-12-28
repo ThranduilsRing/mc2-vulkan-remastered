@@ -7,6 +7,7 @@
 #include <cstring>
 #include <mdspan>
 #include <limits>
+#include <memory>
 #include <thread>
 #if defined(_M_X64) || defined(__SSE2__)
 #include <emmintrin.h>
@@ -375,6 +376,115 @@ std::optional<SurfaceGradients> cookSurfaceGradients(std::span<const float> heig
     return result;
 }
 
+#if defined(_M_X64) || defined(__SSE2__)
+namespace {
+// Four texels of a row per vector. Every lane runs the scalar simplex()/evaluateSurfaceBreakup() operations in the
+// same order with no fused multiply-add, so the bytes stay equal. floor() is truncate-and-correct (SSE2 has no
+// roundps); it matches std::floor for |x| < 2^31, which cookSurface checks for the world span before using it.
+inline __m128 floorV(__m128 x) {
+    const __m128 t = _mm_cvtepi32_ps(_mm_cvttps_epi32(x));
+    return _mm_sub_ps(t, _mm_and_ps(_mm_cmpgt_ps(t, x), _mm_set1_ps(1.0f)));
+}
+inline __m128 mod289V(__m128 a) {
+    return _mm_sub_ps(a, _mm_mul_ps(floorV(_mm_mul_ps(a, _mm_set1_ps(1.0f / 289.0f))), _mm_set1_ps(289.0f)));
+}
+inline __m128 permuteV(__m128 a) {
+    return mod289V(_mm_mul_ps(_mm_add_ps(_mm_mul_ps(a, _mm_set1_ps(34.0f)), _mm_set1_ps(1.0f)), a));
+}
+__m128 simplexV(__m128 vx, __m128 vy) {
+    const __m128 c0 = _mm_set1_ps(0.211324865405187f), c1 = _mm_set1_ps(0.366025403784439f);
+    const __m128 c2 = _mm_set1_ps(-0.577350269189626f), c3 = _mm_set1_ps(0.024390243902439f);
+    const __m128 one = _mm_set1_ps(1.0f), half = _mm_set1_ps(0.5f);
+    const __m128 skew = _mm_mul_ps(_mm_add_ps(vx, vy), c1);
+    __m128 ix = floorV(_mm_add_ps(vx, skew)), iy = floorV(_mm_add_ps(vy, skew));
+    const __m128 unskew = _mm_mul_ps(_mm_add_ps(ix, iy), c0);
+    const __m128 x = _mm_add_ps(_mm_sub_ps(vx, ix), unskew), y = _mm_add_ps(_mm_sub_ps(vy, iy), unskew);
+    const __m128 gt = _mm_cmpgt_ps(x, y);
+    const __m128 i1x = _mm_and_ps(gt, one), i1y = _mm_andnot_ps(gt, one);
+    ix = mod289V(ix); iy = mod289V(iy);
+    const __m128 xs[3] = {x, _mm_sub_ps(_mm_add_ps(x, c0), i1x), _mm_add_ps(x, c2)};
+    const __m128 ys[3] = {y, _mm_sub_ps(_mm_add_ps(y, c0), i1y), _mm_add_ps(y, c2)};
+    const __m128 oxs[3] = {_mm_setzero_ps(), i1x, one}, oys[3] = {_mm_setzero_ps(), i1y, one};
+    const __m128 signMask = _mm_set1_ps(-0.0f);
+    __m128 value = _mm_setzero_ps();
+    for (int k = 0; k < 3; ++k) {
+        const __m128 p = permuteV(_mm_add_ps(_mm_add_ps(permuteV(_mm_add_ps(iy, oys[k])), ix), oxs[k]));
+        __m128 m = _mm_max_ps(_mm_sub_ps(half, _mm_add_ps(_mm_mul_ps(xs[k], xs[k]), _mm_mul_ps(ys[k], ys[k]))), _mm_setzero_ps());
+        m = _mm_mul_ps(m, m); m = _mm_mul_ps(m, m);
+        const __m128 pc = _mm_mul_ps(p, c3);
+        const __m128 a = _mm_sub_ps(_mm_mul_ps(_mm_set1_ps(2.0f), _mm_sub_ps(pc, floorV(pc))), one);
+        const __m128 h = _mm_sub_ps(_mm_andnot_ps(signMask, a), half);
+        const __m128 a0 = _mm_sub_ps(a, floorV(_mm_add_ps(a, half)));
+        m = _mm_mul_ps(m, _mm_sub_ps(_mm_set1_ps(1.79284291400159f),
+            _mm_mul_ps(_mm_set1_ps(0.85373472095314f), _mm_add_ps(_mm_mul_ps(a0, a0), _mm_mul_ps(h, h)))));
+        value = _mm_add_ps(value, _mm_mul_ps(m, _mm_add_ps(_mm_mul_ps(a0, xs[k]), _mm_mul_ps(h, ys[k]))));
+    }
+    return _mm_mul_ps(_mm_set1_ps(130.0f), value);
+}
+__m128 fbmV(__m128 x, __m128 y, int octaves) {
+    __m128 value = _mm_setzero_ps();
+    float amplitude = 0.5f, frequency = 1;
+    for (int i = 0; i < octaves; ++i) {
+        value = _mm_add_ps(value, _mm_mul_ps(_mm_set1_ps(amplitude),
+            simplexV(_mm_mul_ps(x, _mm_set1_ps(frequency)), _mm_mul_ps(y, _mm_set1_ps(frequency)))));
+        frequency *= 2; amplitude *= 0.5f;
+    }
+    return value;
+}
+__m128 breakupV(__m128 wx, __m128 wy) {
+    const __m128 half = _mm_set1_ps(0.5f);
+    const __m128 low = _mm_add_ps(_mm_mul_ps(fbmV(_mm_mul_ps(wx, _mm_set1_ps(0.0035f)), _mm_mul_ps(wy, _mm_set1_ps(0.0035f)), 3), half), half);
+    const __m128 high = _mm_add_ps(_mm_mul_ps(fbmV(_mm_mul_ps(wx, _mm_set1_ps(0.018f)), _mm_mul_ps(wy, _mm_set1_ps(0.018f)), 2), half), half);
+    return _mm_add_ps(_mm_mul_ps(low, _mm_set1_ps(1.0f - 0.55f)), _mm_mul_ps(high, _mm_set1_ps(0.55f)));
+}
+
+// The same nine-tap filter as filteredColor, over float pixels: pixel (row r, column c) is at
+// pix[((r - firstRow) * colorWidth + c) * 4].
+SurfaceColor filteredColorRows(const float* pix, uint32_t firstRow, uint32_t colorWidth, const AxisSamples& xs, const AxisSamples& ys) {
+    const auto at = [&](size_t pixel) { return _mm_loadu_ps(pix + pixel * 4); };
+    const auto blend = [](__m128 a, __m128 b, float t) {
+        return _mm_add_ps(_mm_mul_ps(a, _mm_set1_ps(1.0f - t)), _mm_mul_ps(b, _mm_set1_ps(t)));
+    };
+    auto sum = _mm_setzero_ps();
+    for (size_t k = 0; k < xs.size(); ++k) {
+        const auto& x = xs[k]; const auto& y = ys[k];
+        const size_t a = static_cast<size_t>(y.lo - firstRow) * colorWidth, b = static_cast<size_t>(y.hi - firstRow) * colorWidth;
+        const auto c = blend(blend(at(a + x.lo), at(a + x.hi), x.t), blend(at(b + x.lo), at(b + x.hi), x.t), y.t);
+        sum = _mm_add_ps(sum, c);
+    }
+    SurfaceColor result;
+    _mm_storeu_ps(result.data(), _mm_div_ps(sum, _mm_set1_ps(9.0f)));
+    result[3] = 1;
+    return result;
+}
+
+// True when followCoast returns its base colour for every texel whose uv lies in [u0,u1] x [v0,v1]: outside the shore
+// field, or |thick| > 24 over the whole footprint. Catmull-Rom weights sum to 1 and their absolute sum is at most
+// 1.25 per axis, so a 2D sample stays within 0.3 * range of the control points' range; one more unit of margin.
+bool coastBlockClear(const SurfaceCookInput& in, float u0, float u1, float v0, float v1) {
+    if (!in.followCoast) return true;
+    const float wxa = in.topLeftX + u0 * in.worldSpan, wxb = in.topLeftX + u1 * in.worldSpan;
+    const float wya = in.topLeftY - v0 * in.worldSpan, wyb = in.topLeftY - v1 * in.worldSpan;
+    const float bw = std::max(in.shoreBounds[2], 1e-5f), bh = std::max(in.shoreBounds[3], 1e-5f);
+    const float hx0 = (std::min(wxa, wxb) - in.shoreBounds[0]) / bw - 1e-4f, hx1 = (std::max(wxa, wxb) - in.shoreBounds[0]) / bw + 1e-4f;
+    const float hy0 = (in.shoreBounds[1] - std::max(wya, wyb)) / bh - 1e-4f, hy1 = (in.shoreBounds[1] - std::min(wya, wyb)) / bh + 1e-4f;
+    if (hx1 < 0 || hx0 > 1 || hy1 < 0 || hy0 > 1) return true;
+    const auto cell = [](float h, uint32_t extent, int pad) {
+        return std::clamp(static_cast<int>(std::floor(std::clamp(h, 0.0f, 1.0f) * static_cast<float>(extent - 1))) + pad, 0, static_cast<int>(extent) - 1);
+    };
+    const int cx0 = cell(hx0, in.shoreWidth, -2), cx1 = cell(hx1, in.shoreWidth, 3);
+    const int cy0 = cell(hy0, in.shoreHeight, -2), cy1 = cell(hy1, in.shoreHeight, 3);
+    float mn = std::numeric_limits<float>::max(), mx = std::numeric_limits<float>::lowest();
+    for (int y = cy0; y <= cy1; ++y) for (int x = cx0; x <= cx1; ++x) {
+        const float h = in.shore[static_cast<size_t>(y) * in.shoreWidth + x];
+        mn = std::min(mn, h); mx = std::max(mx, h);
+    }
+    const float over = 0.3f * (mx - mn) + 1.0f;
+    return in.waterElevation - (mx + over) > 24.0f || in.waterElevation - (mn - over) < -24.0f;
+}
+} // namespace
+#endif
+
 std::optional<SurfaceAsset> cookSurface(const SurfaceCookInput& in) {
     const uint64_t source = surfaceCookSourceHash(in);
     if (source == 0) return {};
@@ -386,7 +496,7 @@ std::optional<SurfaceAsset> cookSurface(const SurfaceCookInput& in) {
         xs[x]=axisSamples((static_cast<float>(x)+0.5f)/static_cast<float>(candidate.width),in.colorWidth,0);
     for (uint32_t y=0; y<candidate.height; ++y)
         ys[y]=axisSamples((static_cast<float>(y)+0.5f)/static_cast<float>(candidate.height),in.colorHeight,1);
-    const auto rows = [&](uint32_t first, uint32_t end) {
+    const auto rowsScalar = [&](uint32_t first, uint32_t end) {
         for (uint32_t y=first; y<end; ++y)
             for (uint32_t x=0; x<candidate.width; ++x) {
                 candidate.macroColor[static_cast<size_t>(y)*candidate.width+x]=followCoast(in,filteredColor(in,xs[x],ys[y]),
@@ -396,6 +506,65 @@ std::optional<SurfaceAsset> cookSurface(const SurfaceCookInput& in) {
                     in.topLeftY - (static_cast<float>(y)+0.5f)/static_cast<float>(candidate.height)*in.worldSpan);
             }
     };
+#if defined(_M_X64) || defined(__SSE2__)
+    // Bands of rows: the source rows a band reads are converted once to float pixels (sRGB table lookups no longer
+    // run 36 times per texel), the breakup runs four texels per vector, and blocks away from the shore skip followCoast.
+    constexpr size_t kRowBufferLimit = 96u << 20;   // bytes of converted source rows one worker may hold; larger bands go scalar
+    const bool breakupVector = !in.staticBreakup || (std::abs(in.topLeftX) + in.worldSpan < 1.0e7f && std::abs(in.topLeftY) + in.worldSpan < 1.0e7f);
+    const auto rows = [&](uint32_t first, uint32_t end) {
+        uint32_t rmin = 0, rmax = 0;
+        const float* pix = nullptr;
+        std::unique_ptr<float[]> converted;
+        if (!breakupVector) return rowsScalar(first, end);
+        if (in.rgba.empty()) pix = in.color.data()->data();
+        else {
+            rmin = in.colorHeight; rmax = 0;
+            for (uint32_t y = first; y < end; ++y) for (const auto& s : ys[y]) { rmin = std::min(rmin, s.lo); rmax = std::max(rmax, s.hi); }
+            const size_t count = static_cast<size_t>(rmax - rmin + 1) * in.colorWidth;
+            if (count * 16 > kRowBufferLimit) return rowsScalar(first, end);
+            converted.reset(new float[count * 4]);
+            const auto& table = srgbTable();
+            const uint8_t* src = in.rgba.data() + static_cast<size_t>(rmin) * in.colorWidth * 4;
+            float* dst = converted.get();
+            for (size_t i = 0; i < count; ++i, src += 4, dst += 4) {
+                if (in.srgb) { dst[0] = table[src[0]]; dst[1] = table[src[1]]; dst[2] = table[src[2]]; }
+                else { dst[0] = static_cast<float>(src[0]) / 255.0f; dst[1] = static_cast<float>(src[1]) / 255.0f; dst[2] = static_cast<float>(src[2]) / 255.0f; }
+                dst[3] = 1;
+            }
+            pix = converted.get();
+        }
+        const float fw = static_cast<float>(candidate.width), fh = static_cast<float>(candidate.height);
+        constexpr uint32_t kBlock = 64;
+        for (uint32_t x0 = 0; x0 < candidate.width; x0 += kBlock) {
+            const uint32_t x1 = std::min(candidate.width, x0 + kBlock);
+            const bool clear = coastBlockClear(in, (static_cast<float>(x0)+0.5f)/fw, (static_cast<float>(x1-1)+0.5f)/fw,
+                                               (static_cast<float>(first)+0.5f)/fh, (static_cast<float>(end-1)+0.5f)/fh);
+            for (uint32_t y = first; y < end; ++y) {
+                auto* out = &candidate.macroColor[static_cast<size_t>(y)*candidate.width];
+                const float v = (static_cast<float>(y)+0.5f)/fh;
+                for (uint32_t x = x0; x < x1; ++x) {
+                    out[x] = filteredColorRows(pix, rmin, in.colorWidth, xs[x], ys[y]);
+                    if (!clear) out[x] = followCoast(in, out[x], (static_cast<float>(x)+0.5f)/fw, v);
+                }
+                if (!in.staticBreakup) continue;
+                const __m128 wy = _mm_set1_ps(in.topLeftY - v*in.worldSpan);
+                uint32_t x = x0;
+                for (; x + 4 <= x1; x += 4) {
+                    const __m128 xf = _mm_add_ps(_mm_set1_ps(static_cast<float>(x)), _mm_setr_ps(0.0f, 1.0f, 2.0f, 3.0f));
+                    const __m128 wx = _mm_add_ps(_mm_set1_ps(in.topLeftX),
+                        _mm_mul_ps(_mm_div_ps(_mm_add_ps(xf, _mm_set1_ps(0.5f)), _mm_set1_ps(fw)), _mm_set1_ps(in.worldSpan)));
+                    float b[4];
+                    _mm_storeu_ps(b, breakupV(wx, wy));
+                    for (uint32_t n = 0; n < 4; ++n) out[x + n][3] = b[n];
+                }
+                for (; x < x1; ++x) out[x][3] = evaluateSurfaceBreakup(
+                    in.topLeftX + (static_cast<float>(x)+0.5f)/fw*in.worldSpan, in.topLeftY - v*in.worldSpan);
+            }
+        }
+    };
+#else
+    const auto& rows = rowsScalar;
+#endif
     if (candidate.macroColor.size() >= 1024u*1024u && candidate.height > 1) {
         // Every texel is a pure function of its own inputs and rows have disjoint outputs, so any worker count and
         // any row order give the same bytes. Workers (the caller is one) take 8-row bands from a shared counter;

@@ -278,6 +278,33 @@ TEST_CASE("surface cook: large raster publishes complete rows with the same refe
     }
 }
 
+TEST_CASE("surface cook: banded vector cook equals the scalar evaluator texel by texel, breakup and coast included") {
+    constexpr uint32_t cw = 70, ch = 50;
+    std::vector<uint8_t> rgba(cw * ch * 4);
+    for (uint32_t y = 0; y < ch; ++y) for (uint32_t x = 0; x < cw; ++x) {
+        const bool water = x + y / 3 < 30;
+        const uint8_t px[4] = {water ? uint8_t(30 + y) : uint8_t(110 + x), water ? uint8_t(96 + x) : uint8_t(90 + y), water ? uint8_t(120 + y) : uint8_t(50 + x), 255};
+        std::memcpy(&rgba[(size_t(y) * cw + x) * 4], px, 4);
+    }
+    std::vector<float> heights(40 * 30);
+    for (int y = 0; y < 30; ++y) for (int x = 0; x < 40; ++x) heights[size_t(y) * 40 + x] = float(x - 12) * 7.5f + float(y % 5);
+    for (bool srgb : {false, true}) for (bool breakup : {false, true}) {
+        SurfaceCookInput in;
+        in.rgba = rgba; in.srgb = srgb; in.colorWidth = cw; in.colorHeight = ch;
+        in.topLeftX = -3100; in.topLeftY = 2900; in.worldSpan = 6200;
+        in.shore = heights; in.shoreWidth = 40; in.shoreHeight = 30; in.shoreBounds = {-2900, 2700, 5800, 5400};
+        in.waterElevation = 3.5f; in.followCoast = true; in.staticBreakup = breakup;
+        in.outputWidth = 157; in.outputHeight = 19;   // wider than one 64-texel block and not a multiple of 4
+        const auto cooked = mc2terrain::cookSurface(in);
+        REQUIRE(cooked);
+        size_t different = 0;
+        for (uint32_t y = 0; y < in.outputHeight; ++y) for (uint32_t x = 0; x < in.outputWidth; ++x)
+            different += cooked->macroColor[size_t(y) * in.outputWidth + x] !=
+                mc2terrain::evaluateSurfaceMacro(in, (float(x) + 0.5f) / float(in.outputWidth), (float(y) + 0.5f) / float(in.outputHeight));
+        CHECK(different == 0);
+    }
+}
+
 TEST_CASE("surface cook: filtered gradients match independent bilinear height differences including the clamp halo") {
     constexpr uint32_t side = 13;
     std::vector<float> heights(side * side);
