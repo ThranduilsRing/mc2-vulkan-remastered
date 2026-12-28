@@ -346,6 +346,7 @@ struct Pool {
     std::vector<IslandStats> islands;   // registry accounting, indexed by Job::island
 };
 Pool& pool() { static auto* p = new Pool; return *p; }
+std::atomic<void (*)()> g_cacheFilled{nullptr};
 constexpr uint32_t kMagic = 0x57324D43;
 constexpr uint32_t kVersion = 2;
 
@@ -361,6 +362,34 @@ const char* structuralProblem(const Entry& e) {
     std::vector<uint32_t> st; st.reserve(e.stages.size());
     for (auto& s : e.stages) st.push_back(static_cast<uint32_t>(s.stage));
     return stageShapeProblem(e.compute, st);
+}
+// What capture never writes, so only a damaged file holds it: a pointer in a stored struct, a count that differs from the array beside it, an index past its table.
+// Checked before either trust path: replay hands all of it to the driver.
+const char* recordProblem(const Entry& e) {
+    if (const auto bad = recordShapeProblem({e.vi.pNext, e.vi.pVertexBindingDescriptions, e.vi.pVertexAttributeDescriptions, e.ia.pNext, e.tess.pNext,
+            e.vp.pNext, e.vp.pViewports, e.vp.pScissors, e.rs.pNext, e.ms.pNext, e.ms.pSampleMask, e.ds.pNext, e.blend.pNext, e.blend.pAttachments,
+            e.dyn.pNext, e.dyn.pDynamicStates, e.rendering.pNext, e.rendering.pColorAttachmentFormats},
+            {{e.vi.vertexBindingDescriptionCount, e.vib.size()}, {e.vi.vertexAttributeDescriptionCount, e.via.size()},
+             {e.vp.viewportCount, e.viewports.size(), true}, {e.vp.scissorCount, e.scissors.size(), true},
+             {(static_cast<uint64_t>(e.ms.rasterizationSamples) + 31) / 32, e.sampleMask.size(), true},
+             {e.blend.attachmentCount, e.attachments.size()}, {e.dyn.dynamicStateCount, e.dynamics.size()},
+             {e.rendering.colorAttachmentCount, e.formats.size()}}))
+        return bad;
+    for (auto& s : e.layout.sets) {
+        for (auto& b : s.bindings) if (b.pImmutableSamplers) return "serialized_pointer";
+        if (s.hasBf && !s.bf.empty() && s.bf.size() != s.bindings.size()) return "array_count";
+    }
+    for (auto& st : e.stages) if (!specializationFits(st.map, st.data.size())) return "specialization";
+    const size_t n = e.pass.attachments.size();
+    for (auto& sp : e.pass.subpasses) {
+        if (!sp.resolve.empty() && sp.resolve.size() != sp.color.size()) return "array_count";
+        if (sp.hasDepth && !attachmentFits(sp.depth.attachment, n)) return "attachment_index";
+        for (const auto* refs : {&sp.input, &sp.color, &sp.resolve})
+            for (auto& r : *refs) if (!attachmentFits(r.attachment, n)) return "attachment_index";
+        for (const uint32_t i : sp.preserve) if (i >= n) return "attachment_index";
+    }
+    if ((e.has & H_PASS) && e.subpass >= e.pass.subpasses.size()) return "render_pass";
+    return nullptr;
 }
 // nullptr when the device can run the recipe, else the reason (fail closed: anything not recognised is a reason).
 const char* validate(const Entry& e) {
@@ -607,32 +636,42 @@ void workerMain(bool serveRequests) {
             }
         }
         p.cv.notify_all();
+        if (const auto mark = g_cacheFilled.load(std::memory_order_acquire); ok && mark) mark();
     }
 }
-std::optional<uint64_t> loadManifest(Pool& p, const std::filesystem::path& file, std::vector<std::unique_ptr<Entry>>& out, const std::unordered_set<uint64_t>& current, bool& stale) {
-    stale = false;
+// `damaged`: a manifest of this format that does not read clean (truncated, a shader whose bytes are not its id, a record capture never writes). Nothing of it is used.
+std::optional<uint64_t> loadManifest(Pool& p, const std::filesystem::path& file, std::vector<std::unique_ptr<Entry>>& out, const std::unordered_set<uint64_t>& current, bool& stale, bool& damaged) {
+    stale = false; damaged = false;
     std::ifstream in(file, std::ios::binary | std::ios::ate); if (!in) return std::nullopt; // data-path-seam: own cache/seed manifest file, not game data
-    const auto size = static_cast<size_t>(in.tellg()); if (size < 24 || size > (256u << 20)) return std::nullopt;
+    const auto size = static_cast<size_t>(in.tellg()); if (size < 8 || size > (256u << 20)) return std::nullopt;
     std::vector<uint8_t> buf(size); in.seekg(0); in.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(size)); if (!in) return std::nullopt;
     Ar a{false, &buf}; uint32_t magic = 0, ver = 0, nShaders = 0, nEntries = 0; uint64_t build = 0, capsHash = 0;
-    a.pod(magic); a.pod(ver); a.pod(build); a.pod(capsHash); a.pod(nShaders); a.pod(nEntries);
-    if (a.bad || magic != kMagic || ver != kVersion || nShaders > (1u << 16) || nEntries > (1u << 16)) return std::nullopt;
+    a.pod(magic); a.pod(ver);
+    if (magic != kMagic || ver != kVersion) return std::nullopt;
+    a.pod(build); a.pod(capsHash); a.pod(nShaders); a.pod(nEntries);
+    if (a.bad || nShaders > (1u << 16) || nEntries > (1u << 16)) { damaged = true; return std::nullopt; }
     stale = build != p.buildId;
     if (stale && current.empty()) return std::nullopt;
-    auto& s = store(); std::lock_guard l(s.m);
+    // Shaders reach the shared store only once the whole file has read clean.
+    std::unordered_map<uint64_t, std::shared_ptr<const std::vector<uint32_t>>> shaders;
     for (uint32_t i = 0; i < nShaders && !a.bad; ++i) {
         uint64_t h = 0; std::vector<uint32_t> code; a.pod(h); a.vec(code);
+        if (a.bad) break;
+        if (spvId(code) != h) { damaged = true; return std::nullopt; }
         if (stale && !current.count(h)) continue;   // a module this build no longer ships: its recipes are dropped below
-        if (!a.bad && !s.byHash.count(h)) s.byHash[h] = std::make_shared<const std::vector<uint32_t>>(std::move(code));
+        shaders.try_emplace(h, std::make_shared<const std::vector<uint32_t>>(std::move(code)));
     }
+    auto& s = store(); std::lock_guard l(s.m);
     for (uint32_t i = 0; i < nEntries && !a.bad; ++i) {
         auto e = std::make_unique<Entry>(); e->ser(a); a.pod(e->prio);
         if (a.bad) break;
-        if (stale) { bool all = true; for (auto& st : e->stages) all = all && current.count(st.hash) && s.byHash.count(st.hash); if (!all) continue; }
+        if (recordProblem(*e)) { damaged = true; return std::nullopt; }
+        if (stale) { bool all = true; for (auto& st : e->stages) all = all && current.count(st.hash) && (shaders.count(st.hash) || s.byHash.count(st.hash)); if (!all) continue; }
         if (!e->compute) normalizeGraphicsState(*e);
         e->finish(); out.push_back(std::move(e));
     }
-    if (a.bad) return std::nullopt;
+    if (a.bad) { damaged = true; return std::nullopt; }
+    for (auto& [h, code] : shaders) s.byHash.try_emplace(h, std::move(code));
     return stale ? 0 : capsHash;   // a stale recipe is never trusted as this device's own: it goes through validate()
 }
 }  // namespace
@@ -648,6 +687,7 @@ void installHooks() {
 
 static std::atomic<void (*)()> g_waitPump{nullptr};
 void setWaitPump(void (*pump)()) { g_waitPump.store(pump, std::memory_order_release); }
+void setCacheFilled(void (*mark)()) { g_cacheFilled.store(mark, std::memory_order_release); }
 
 static VkPipeline takeMatching(Pool& p, Job& j, Entry& entry) {
     // Compare complete normalized descriptions including layouts, pass and
@@ -844,8 +884,16 @@ void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path&
     std::unordered_set<uint64_t> freshKeys;
     std::unordered_map<uint64_t, uint64_t> userPriority;
     for (int pass = 0; pass < 2; ++pass) {
-        std::vector<std::unique_ptr<Entry>> raw; bool stale = false;
-        const auto capsHash = loadManifest(p, pass ? seed : manifest, raw, currentShaders, stale);
+        std::vector<std::unique_ptr<Entry>> raw; bool stale = false, damaged = false;
+        const auto capsHash = loadManifest(p, pass ? seed : manifest, raw, currentShaders, stale, damaged);
+        if (damaged) {
+            // The user file is set aside once, so it is not refused again at every start; the shipped seed is never moved.
+            const auto aside = std::filesystem::path(manifest).concat(".bad");
+            std::error_code ec;
+            if (!pass) std::filesystem::rename(manifest, aside, ec);
+            mc2::fmt::print_err("[VK_PIPE_WARM] damaged recipe file refused: {}{}\n", mc2::fmt::safe((pass ? seed : manifest).string().c_str()),
+                mc2::fmt::safe(pass ? "" : ec ? " (could not be moved)" : " (moved to .bad)"));
+        }
         if (!capsHash) continue;
         const bool trusted = !pass && !stale && *capsHash == device().capsHash;
         for (auto& e : raw) {

@@ -171,6 +171,19 @@ TEST_CASE("Career hub (astra r8 HIGH): both load paths build and open the dialog
     CHECK(menu.find("mc2::career::previewOpen = true;") == std::string::npos);   // no other way to open it without the dialog
 }
 
+TEST_CASE("Campaign switch (1574 MED 5): pack A's weapons never reach pack B's shop") {
+    // switchModLayers takes back the weapon table and the ADD rows before the catalog reload, which fills them only when empty.
+    const std::string sw = body(readSource("/code/mainmenu.cpp"), "bool switchModLayers(");
+    const auto reload = sw.find("LogisticsData::instance->reloadForModLayers();");
+    REQUIRE(reload != std::string::npos);
+    CHECK(sw.find("MasterComponent::freeMasterList();") < reload);
+    CHECK(sw.find("equipmentRestoreAddFill({});") < reload);
+    // The splash's initFast no longer builds the catalog early under equipment_add, like prepareMechBayData.
+    const std::string fast = body(readSource("/code/logisticsdata_init.cpp"), "void LogisticsData::initFast()");
+    const std::string fastBody = fast.substr(0, fast.find("\n}"));
+    CHECK(fastBody.find("if ( !equipmentAddPublishes() ) startPhaseB();") != std::string::npos);
+}
+
 TEST_CASE("Career hub (astra r8 HIGH): the dialog runs board entry before the offers, and wires CANCEL and ORDER to the adapter") {
     const std::string dialog = readSource("/code/career_dialog.cpp");
     const auto refresh = dialog.find("void CareerDialog::refresh()");

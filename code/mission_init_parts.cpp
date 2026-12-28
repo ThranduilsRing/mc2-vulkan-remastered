@@ -45,6 +45,11 @@ void Mission::initPartsHeader(MissionInitFrame& f) {
 	// numParts sizes std::malloc(sizeof(Part)*(numParts+1)) below and
 	// bounds every part loop; a failed read leaves it uninitialized.
 	MC2_VERIFY(result == NO_ERR, "Mission::init: [Parts] NumParts read failed (load pass)");
+	// Same limit as initTeamsAndCommanders (which reports it): NumParts = -1 reads as ULONG_MAX and numParts + 1 wraps to 0.
+	if (result != NO_ERR)
+		numParts = 0;
+	else if (numParts > 4096)
+		numParts = 4096;
 
 	//--------------------------------------------------------------------------------
 	// IMPORTANT NOTE: mission parts should always start with Part 1.
@@ -67,7 +72,10 @@ void Mission::initPartsLoad(MissionLoadType loadType, long dropZoneID, glm::vec3
 		//-----------------------------------------------------
 		// Since we leave part 0 unused, malloc numParts + 1...
 		parts = static_cast<PartPtr>(std::malloc(sizeof(Part) * (numParts + 1)));
-		gosASSERT(parts != nullptr);
+		if (!MC2_VERIFY(parts != nullptr, "Mission::init: parts allocation failed (%lu)", numParts)) {
+			numParts = 0;
+			return;
+		}
 
 		memset(parts,0,sizeof(Part) * (numParts + 1));
 

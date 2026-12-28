@@ -76,6 +76,7 @@ extern bool justStartMission;
 #include "texture_assets.h"
 #include "../GameOS/gameos/gos_render.h"
 #include "weaponfx.h"
+#include "equipment_registry.h"
 
 namespace {
 bool& coopOpen = mc2::net::lobbyVisible();
@@ -184,6 +185,9 @@ bool switchModLayers(const PlayerFrontEnd::ModLayers& layers, Mechlopedia*& mech
         if (visible) userInput->mouseOn();
     }
     modSwitchStage("mod_switch.logistics");
+    // The weapon table and the equipment ADD rows are globals the catalog rebuild only fills when empty: the old layers' must go first.
+    MasterComponent::freeMasterList();
+    equipmentRestoreAddFill({});
     if (LogisticsData::instance) LogisticsData::instance->reloadForModLayers();
     modSwitchStage("mod_switch.screens");
     if (logistics) logistics->buildScreensForModLayers();

@@ -2649,6 +2649,8 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
     }
     ZoneScopedN("VKIsl.Present.Frame");   // VK-ISLAND-TRACY-1: presentFrame total (CPU)
     Impl& s = *impl_;
+    // Each finished step restarts main's hang clock: a slow rebuild that keeps moving is not a stand-still.
+    const auto step = [](bool done) { if (done) present_thread::noteStep(); return done; };
 
     // Drawable dimensions are captured by main; the worker never pumps SDL. Minimized: present nothing and keep any WSI result pending,
     // so the swapchain is rebuilt for the restored size instead of failing a zero-extent rebuild here.
@@ -2675,12 +2677,12 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
         const VkPresentModeKHR previousMode = s.presentMode;
         const uint32_t previousGen = s.swapchainGeneration;
         std::string reason;
-        bool ok = chooseQueuesAndPresentMode(s, reason) && rebuildSwapchain(s, drawableW, drawableH, health_, reason);
+        bool ok = chooseQueuesAndPresentMode(s, reason) && step(rebuildSwapchain(s, drawableW, drawableH, health_, reason));
         if (!ok) {
             plog("[PRESENT_GEN v1] gen=%u apply FAILED (%s); reverting to mode=%s", previousGen, reason.c_str(), presentModeName(previousMode));
             s.presentMode = previousMode;
             std::string revertReason;
-            if (!rebuildSwapchain(s, drawableW, drawableH, health_, revertReason)) {
+            if (!step(rebuildSwapchain(s, drawableW, drawableH, health_, revertReason))) {
                 health_.fallback_reason = reason + "; revert failed: " + revertReason;
                 return false;
             }
@@ -2694,7 +2696,7 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
             drainReadbackBeforeImageDestroy();
             s.compositePending = false;
             std::string stackReason;
-            if (!buildSharedImage(s, drawableW, drawableH, stackReason) || !prewarmPipelines()) {
+            if (!step(buildSharedImage(s, drawableW, drawableH, stackReason)) || !prewarmPipelines()) {
                 health_.fallback_reason = "HDR swapchain prewarm: " + stackReason; return false;
             }
             return true;
@@ -2748,14 +2750,14 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
                 return true;
             }
             std::string reason;
-            if (!rebuildSwapchain(s, drawableW, drawableH, health_, reason)) {
+            if (!step(rebuildSwapchain(s, drawableW, drawableH, health_, reason))) {
                 health_.fallback_reason = reason;
                 return false;
             }
             if (mc2::present::swapchainRebuildNeedsPresentStack(s.hdr, s.sharedImg.format != s.presentFmt)) {
                 drainReadbackBeforeImageDestroy();
                 s.compositePending = false;
-                if (!buildSharedImage(s, drawableW, drawableH, reason) || !prewarmPipelines()) {
+                if (!step(buildSharedImage(s, drawableW, drawableH, reason)) || !prewarmPipelines()) {
                     health_.fallback_reason = "HDR swapchain prewarm: " + reason; return false;
                 }
                 return true;
@@ -2799,17 +2801,19 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
         }
         drainReadbackBeforeImageDestroy();   // a pending image->buffer copy reads the shared image buildSharedImage is about to destroy
         s.compositePending = false;
+        // Each finished step restarts main's hang clock: a slow resize that keeps moving is not a stand-still.
+        present_thread::noteStep();
         // Live apply, transactional like the vsync path: a size that cannot be built is reverted to the previous extent (logged FAILED) and held,
         // so a refused resolution keeps the working chain instead of tearing the present stack down.
         const uint32_t resizeGen = s.swapchainGeneration;
         const uint32_t prevW = s.imgW, prevH = s.imgH;
         std::string r;
-        if (!(rebuildSwapchain(s, drawableW, drawableH, health_, r) && buildSharedImage(s, drawableW, drawableH, r) && prewarmPipelines())) {
+        if (!(step(rebuildSwapchain(s, drawableW, drawableH, health_, r)) && step(buildSharedImage(s, drawableW, drawableH, r)) && prewarmPipelines())) {
             plog("[PRESENT_GEN v1] gen=%u resize %ux%u FAILED (%s); reverting to %ux%u", resizeGen, drawableW, drawableH, r.c_str(), prevW, prevH);
             s.failedResize.onFailed(drawableW, drawableH);
             std::string revertReason;
-            if (prevW == 0 || prevH == 0 || !rebuildSwapchain(s, prevW, prevH, health_, revertReason) ||
-                !buildSharedImage(s, prevW, prevH, revertReason) || !prewarmPipelines()) {
+            if (prevW == 0 || prevH == 0 || !step(rebuildSwapchain(s, prevW, prevH, health_, revertReason)) ||
+                !step(buildSharedImage(s, prevW, prevH, revertReason)) || !prewarmPipelines()) {
                 health_.fallback_reason = "resize: " + r + "; revert failed: " + revertReason; return false;
             }
             return true;

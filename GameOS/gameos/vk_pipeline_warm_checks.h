@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <initializer_list>
 #include <string>
 #include <utility>
 #include <vector>
@@ -78,5 +79,30 @@ inline const char* stageShapeProblem(bool compute, const std::vector<uint32_t>& 
     for (const uint32_t s : stages) if (s & kStageComputeBit) return "stage_mix";
     return nullptr;
 }
+
+// The id a shader module has everywhere (vk_render_infra.cpp hashBytes): FNV-1a 64 over its bytes. A file's shader whose bytes do not give its id is damaged.
+inline uint64_t spvId(const std::vector<uint32_t>& words) {
+    uint64_t h = 14695981039346656037ull;
+    const auto* b = reinterpret_cast<const unsigned char*>(words.data());
+    for (size_t i = 0; i < words.size() * sizeof(uint32_t); ++i) { h ^= b[i]; h *= 1099511628211ull; }
+    return h;
+}
+
+// One array a recipe stores beside the Vulkan struct whose count names it. Replay wires the array in and the driver reads `count` elements, so both must agree;
+// `omittable`: the state may leave the array out (a dynamic viewport list has a count and no elements).
+struct ArrayShape { uint64_t count; size_t stored; bool omittable = false; };
+// nullptr when a recipe read from a file carries no pointer (capture always nulls them) and every count equals its array.
+inline const char* recordShapeProblem(std::initializer_list<const void*> pointers, std::initializer_list<ArrayShape> arrays) {
+    for (const void* p : pointers) if (p) return "serialized_pointer";
+    for (const ArrayShape& a : arrays) if (a.count != a.stored && !(a.omittable && a.stored == 0)) return "array_count";
+    return nullptr;
+}
+// Every specialization constant lies inside the data the driver is handed.
+template<class MapEntry> inline bool specializationFits(const std::vector<MapEntry>& map, size_t dataSize) {
+    for (const MapEntry& m : map) if (m.offset > dataSize || m.size > dataSize - m.offset) return false;
+    return true;
+}
+// An attachment reference names an attachment of the pass, or none (VK_ATTACHMENT_UNUSED).
+inline constexpr bool attachmentFits(uint32_t index, size_t attachments) { return index == ~0u || index < attachments; }
 
 }  // namespace mc2vk::warm

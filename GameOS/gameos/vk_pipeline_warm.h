@@ -42,6 +42,8 @@ bool canDefer(std::string_view island, std::string_view variant);
 bool trySpecialization(std::packaged_task<void()> task);
 // Called every ~25 ms while claim() waits on a worker, with no lock held, so a loading screen keeps presenting through the wait.
 void setWaitPump(void (*pump)());
+// Called by a worker, no lock held, after a replay filled the pipeline cache: the cache owner marks it for saving.
+void setCacheFilled(void (*mark)());
 // The pipeline now exists (creation order records criticality for the manifest).
 void created(EntryPtr entry);
 // First bind of the pipeline with this key: the bind order is the priority order of the next run.

@@ -2,8 +2,39 @@
 #include "doctest.h"
 
 #include "vk_pipeline_warm_checks.h"
+#include "test_repo_root.h"
+
+#include <fstream>
+#include <iterator>
+#include <string>
 
 using namespace mc2vk::warm;
+
+namespace {
+std::string readSource(const char* rel) {
+    std::ifstream in(std::string(MC2_REPO_ROOT) + rel, std::ios::binary);
+    REQUIRE(in.good());
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+}
+
+TEST_CASE("late replay (1574 MED 7): a worker's filled cache is marked for the shutdown save") {
+    // The worker and the cache owner need Vulkan, so this pins the wiring: infra registers a mark that sets its dirty flag under its mutex,
+    // and the worker calls it after a successful replay, outside the pool lock.
+    const std::string infra = readSource("/GameOS/gameos/vk_render_infra.cpp");
+    const auto hook = infra.find("mc2vk::warm::setCacheFilled([] {");
+    REQUIRE(hook != std::string::npos);
+    const std::string mark = infra.substr(hook, infra.find('\n', hook) - hook);
+    CHECK(mark.find("std::lock_guard l(st.mutex); st.dirty=true;") != std::string::npos);
+    const std::string warm = readSource("/GameOS/gameos/vk_pipeline_warm.cpp");
+    const auto replay = warm.find("const VkPipeline pipe = replay(p, *job->e);");
+    REQUIRE(replay != std::string::npos);
+    const auto notify = warm.find("p.cv.notify_all();", replay);
+    const auto call = warm.find("ok && mark) mark();", replay);
+    REQUIRE(call != std::string::npos);
+    CHECK(notify < call);   // after the pool lock's scope closed
+    CHECK(call < warm.find("std::optional<uint64_t> loadManifest(", replay));   // still inside the worker loop
+}
 
 TEST_CASE("pipeline pool respects affinity, reserves load cores and bounds driver concurrency") {
     CHECK(workerBudget(0) == 0);
@@ -96,6 +127,31 @@ TEST_CASE("stage shape: a compute recipe needs exactly one compute stage") {
     CHECK(stageShapeProblem(true, {kStageComputeBit, kStageComputeBit}) != nullptr);
     CHECK(stageShapeProblem(true, {kStageVertexBit}) != nullptr);
     CHECK(stageShapeProblem(true, {kStageComputeBit}) == nullptr);
+}
+
+TEST_CASE("damaged recipe: a stored pointer or a count past its array is refused") {
+    const int live = 0;
+    CHECK(recordShapeProblem({nullptr, nullptr}, {{2, 2}, {0, 0}}) == nullptr);
+    CHECK(recordShapeProblem({nullptr, &live}, {{2, 2}}) != nullptr);     // a rasterization pNext from the file
+    CHECK(recordShapeProblem({nullptr}, {{3, 2}}) != nullptr);           // three vertex attributes, two stored
+    CHECK(recordShapeProblem({nullptr}, {{4, 0, true}}) == nullptr);     // a dynamic viewport list: count, no elements
+    CHECK(recordShapeProblem({nullptr}, {{4, 1, true}}) != nullptr);
+    struct Map { uint32_t constantID, offset; size_t size; };
+    CHECK(specializationFits(std::vector<Map>{{0, 0, 4}, {1, 4, 4}}, 8));
+    CHECK_FALSE(specializationFits(std::vector<Map>{{0, 6, 4}}, 8));
+    CHECK_FALSE(specializationFits(std::vector<Map>{{0, 4, SIZE_MAX}}, 8));
+    CHECK(attachmentFits(~0u, 0));
+    CHECK(attachmentFits(1, 2));
+    CHECK_FALSE(attachmentFits(2, 2));
+}
+
+TEST_CASE("damaged recipe: shader bytes must give their id") {
+    CHECK(spvId({}) == 14695981039346656037ull);   // FNV-1a 64 offset basis, as vk_render_infra.cpp hashBytes
+    const std::vector<uint32_t> code = header();
+    auto flipped = code;
+    flipped[3] ^= 1u;
+    CHECK(spvId(code) == spvId(header()));
+    CHECK(spvId(code) != spvId(flipped));
 }
 
 TEST_CASE("stage shape: a graphics recipe needs a stage and no compute stage") {

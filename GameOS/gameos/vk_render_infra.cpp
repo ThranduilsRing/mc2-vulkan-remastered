@@ -405,6 +405,8 @@ void init(VkDevice device, VkPhysicalDevice physical, uint32_t extKey) {
     if (mc2::gate::get<"MC2_DIAG_VERBOSE">()) mc2::fmt::print_err("[VK_PIPELINE_CACHE v1] status={} initial_bytes={:d} {}\n",mc2::fmt::safe(status),mc2::fmt::as_size(data.size()),mc2::fmt::safe(s.driver));
     // Background warm-up: replay last run's pipelines into the cache while the intro and menu run (the manifest is written at shutdown).
     mc2vk::warm::setWaitPump(&warmWaitPump);   // a claim that waits on a worker keeps the loading screen presenting
+    // A replay fills the cache without a runtime creation: without this, work finishing after the last save is lost at shutdown.
+    mc2vk::warm::setCacheFilled([] { auto& st=state(); std::lock_guard l(st.mutex); st.dirty=true; });
     {   // The seed ships beside the SPIR-V (tools/make_pipeline_seed.py writes it at release time); the user manifest wins where both name a pipeline.
         // The workers start in startWarmup(), after the per-island registry has described the pipelines it can name without any recorded run.
         g_pendingWarm.manifest=cacheDir/"pipeline_recipes.bin";
