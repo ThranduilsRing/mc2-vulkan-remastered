@@ -426,6 +426,8 @@ bool rebuildSwapchain(EnginePresentVk::Impl& s, uint32_t w, uint32_t h,
     s.ctx->waitIdle("present_swapchain_rebuild");
 
     mc2vk::OwnedSwapchain old = std::move(s.swapchain);
+    // The old chain is destroyed by the end of this rebuild whichever attempt wins: release its reservation so the replacement is counted within the limit.
+    if (old) mc2vk::infra::release(reinterpret_cast<uint64_t>(old.get()));
     std::vector<mc2vk::OwnedSemaphore> oldSems = std::move(s.renderSems);
     s.renderSems.clear();
     s.scImages.clear();
