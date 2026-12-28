@@ -690,6 +690,13 @@ void Mech3DAppearanceType::init (mc2::czstring fileName)
 
 void Mech3DAppearanceType::destroy (void)
 {
+	// A type the sim worker queued with the batcher and the render thread has not staged yet must not be staged after this.
+	GpuMechBatcher::dropQueuedType(this);
+	for (auto& lodShape : mechShape) GpuMechBatcher::dropQueuedType(lodShape.get());
+	GpuMechBatcher::dropQueuedType(rightArm.get());
+	GpuMechBatcher::dropQueuedType(leftArm.get());
+	GpuMechBatcher::dropQueuedType(mechForwardDmgShape.get());
+	GpuMechBatcher::dropQueuedType(mechBackwardDmgShape.get());
 	AppearanceType::destroy();
 
 	long i=0;

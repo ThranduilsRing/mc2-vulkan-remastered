@@ -206,6 +206,9 @@ bool   s_geometryFinalized = false;
 // consumes it to rebuild the shared VBO/IBO from the (retained) staging.
 bool   s_pendingLateTypes = false;
 uint32_t s_lateStagedCount = 0;  // late (type,lod) regs since last finalizePending
+// Leaked on purpose: a type's destroy() can run during static teardown, after a function-local static would be gone.
+MechLateQueue& lateQueue() { static MechLateQueue* q = new MechLateQueue; return *q; }
+void GpuMechBatcher::dropQueuedType(const void* typeOrShape) { lateQueue().drop(typeOrShape); }
 
 // Staging buffers. RETAINED for the whole mission (NOT freed at
 // finalizeGeometry) so finalizePending() can append a late-registered
@@ -336,6 +339,7 @@ void GpuMechBatcher::onMapLoad() {
     s_typeLodRecords.clear();
     s_packets.clear();
     s_typeLodIndex.clear();
+    lateQueue().clear();   // queued types and the ready set belong to the map being left
     s_stagingVbo.clear();
     s_stagingIbo.clear();
     s_vkVboNativeCopy.clear();   // VK-MECH-FEED-NATIVE-1: geometry rebuilt per map
@@ -400,6 +404,7 @@ void GpuMechBatcher::onMapUnload() {
             static_cast<unsigned long long>(staleRows), static_cast<unsigned long long>(oobRows));
     }
     s_geometryFinalized = false;
+    lateQueue().clear();
     s_pendingSubmits.clear();
     s_pendingPacketTex.clear();
     s_pendingBones.clear();

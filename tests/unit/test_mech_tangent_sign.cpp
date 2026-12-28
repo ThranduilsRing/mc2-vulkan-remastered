@@ -41,3 +41,36 @@ TEST_CASE("mechTangentSign: zero normal or zero bitangent stays +1")
     CHECK(mechTangentSign(t, z, n) == 1.0f);
     CHECK(mechTangentSign(t, t, z) == 1.0f);
 }
+
+#include "../../GameOS/gameos/mech_late_queue.h"
+
+TEST_CASE("MechLateQueue: arrival order, duplicates, drop, clear, ready")
+{
+    MechLateQueue q;
+    int a, b, c, sa, sb, sc;
+    CHECK(q.push(&a, &sa, 0));
+    CHECK(q.push(&b, &sb, 0));
+    CHECK_FALSE(q.push(&a, &sa, 0));      // duplicate (key, lod)
+    CHECK(q.push(&a, &sa, 1));            // another lod of the same type is its own entry
+    CHECK(q.push(&c, &sc, 0));
+    CHECK(q.size() == 4);
+    q.drop(&sb);                          // a shape freed before staging: its entry goes
+    q.drop(&c);                           // a type freed before staging: matched by key
+    q.drop(nullptr);
+    const auto out = q.take();
+    REQUIRE(out.size() == 2);
+    CHECK(out[0].key == &a); CHECK(out[0].lod == 0);
+    CHECK(out[1].key == &a); CHECK(out[1].lod == 1);
+    CHECK_FALSE(q.pending());
+    CHECK(q.take().empty());
+    q.markReady(&a, 0);
+    CHECK(q.isReady(&a, 0));
+    CHECK_FALSE(q.isReady(&a, 1));
+    CHECK_FALSE(q.push(&a, &sa, 0));      // finalized already: not queued again
+    CHECK(q.push(&b, &sb, 0));
+    CHECK(q.pending());
+    q.clear();                            // map load / unload
+    CHECK_FALSE(q.pending());
+    CHECK_FALSE(q.isReady(&a, 0));
+    CHECK(q.take().empty());
+}
