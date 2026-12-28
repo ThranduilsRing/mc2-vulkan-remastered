@@ -946,6 +946,7 @@ static VkResult graphicsImpl(VkDevice dev,uint32_t n,const VkGraphicsPipelineCre
         if(!warmEntries[0]) return VK_INCOMPLETE;
         const auto result=mc2vk::warm::request(dev,*warmEntries[0],out);
         if(result!=VK_SUCCESS) return result;
+        optional=*out!=VK_NULL_HANDLE;   // nothing handed over: create it below from the filled cache
     }
     std::optional<CreationFeedback> feedback; std::vector<const void*> callerNext(n);
     if(s.creationFeedback && mc2::gate::get<"MC2_DIAG_VERBOSE">()) {

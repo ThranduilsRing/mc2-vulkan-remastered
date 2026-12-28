@@ -34,6 +34,7 @@ uint64_t keyOf(const Entry&);
 VkPipeline claim(VkDevice device, Entry& entry, bool canTake);
 // Optional specializations only. A request queues work once and never waits
 // for a driver call. VK_INCOMPLETE leaves the general pipeline in use.
+// VK_SUCCESS without a handle: the pipeline cache holds it, the caller creates it.
 VkResult request(VkDevice device, Entry& entry, VkPipeline* out);
 bool canDefer(std::string_view island, std::string_view variant);
 // Only for optimizations with a complete general pipeline. The caller

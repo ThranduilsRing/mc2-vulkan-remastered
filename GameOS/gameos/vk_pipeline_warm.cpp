@@ -324,6 +324,7 @@ struct Job {
     int island = -1;
     std::string variant{};
     bool recorded = false;
+    bool cached = false;   // a worker compiled it: creating it again reads the pipeline cache
 };
 struct Pool {
     std::mutex m; std::condition_variable cv;
@@ -597,7 +598,7 @@ void workerMain(bool serveRequests) {
         // pipeline is bound (crash in record_terrain_cmds on two cards): it is never handed to the game.
         if (ok) vkDestroyPipeline(p.dev, pipe, nullptr);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-        {   std::lock_guard l(p.m); job->slot.finish(VK_NULL_HANDLE); ++(ok ? p.st.compiled : p.st.failed); p.st.workerMs += ms;
+        {   std::lock_guard l(p.m); job->slot.finish(VK_NULL_HANDLE); job->cached = ok; ++(ok ? p.st.compiled : p.st.failed); p.st.workerMs += ms;
             if (job->island >= 0) {
                 auto& island = p.islands[job->island];
                 ++(ok ? island.completed : island.failed);
@@ -689,7 +690,7 @@ VkResult request(VkDevice dev, Entry& entry, VkPipeline* out) {
     }
     if (j.slot.pending() || j.slot.running()) return VK_NOT_READY;
     *out = takeMatching(p, j, entry);
-    return *out ? VK_SUCCESS : VK_INCOMPLETE;
+    return *out || j.cached ? VK_SUCCESS : VK_INCOMPLETE;
 }
 
 VkPipeline claim(VkDevice dev, Entry& entry, bool canTake) {
