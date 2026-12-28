@@ -2628,6 +2628,14 @@ flags:
     owner: terrain
     doc: ""
     verified: true
+  - name: MC2_SUN_EDGE_RAYS
+    kind: Int
+    default: 8
+    rule: Prefix
+    owner: post
+    doc: "Sun shadow rays at a soft edge pixel: 16 = all sixteen, 8 = the first four plus four chosen from their answers (fitted tables). The baked sun map keeps 16."
+    range: {lo: 8, hi: 16, style: clamp}
+    verified: true
   - name: MC2_TACTICAL_ARC_OVERLAY
     kind: Bool
     default: false

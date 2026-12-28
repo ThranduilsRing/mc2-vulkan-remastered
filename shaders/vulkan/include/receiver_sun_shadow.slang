@@ -11,6 +11,10 @@ struct SunVboParams {
     uint sunLampShadows;     // night and the player's ray-traced lamp shadow option (lpa_rtLampVisibility)
     uint sunLampMoverMask;   // movers a lamp ray traces (mechs included at night), 0 without a mover TLAS
     float sunMaxTreeTopZ;    // world z above which no tree geometry exists (static tree AABB tops incl. sway padding); 1e9 = unbounded
+    uint sunEdgeFlags;       // bit 0: eight rays at a soft edge (MC2_SUN_EDGE_RAYS = 8)
+    float sunMoverMaskMinZ;  // the lowest receiver z the mover mask holds for (mover_sun_mask.h); below it every mover ray traces
+    uint sunMoverMaskSun[4]; // the bits of moverFrame.sun the mask was made for; any other sun traces
+    uint sunMoverMask[2048]; // kMaskN x kMaskN bits across the sun, wrapped (mover_sun_mask.h); all set = trace
     uint sunWaterOcc[];      // water-only runtime occupancy tail, empty for other receivers
 };
 #ifdef MC2_TERRAIN_RT_TREE_RECEIVER
@@ -337,11 +341,39 @@ float3 rtSunRayDir(SunRing g, int i) {
     float r = sqrt((float(i) + 0.5) / float(kSunRays));
     return normalize(g.L + g.tanT * r * (cos(a) * g.T + sin(a) * g.B));
 }
+// After the first four rays gave a mixed answer, four more chosen from that answer and the covered share per outcome (rt_sun_edge_tables.glsl).
+#include "rt_sun_edge_tables.glsl"
+static const float kMoverEdgeDir[128] = {MC2_MOVER_EDGE_DIR};
+static const uint kMoverEdgeShare[64] = {MC2_MOVER_EDGE_SHARE};
+static const float kPropEdgeDir[128] = {MC2_PROP_EDGE_DIR};
+static const uint kPropEdgeShare[64] = {MC2_PROP_EDGE_SHARE};
+float2 rtSunMoverEdgeDir(uint i) { return float2(kMoverEdgeDir[2u * i], kMoverEdgeDir[2u * i + 1u]); }
+float2 rtSunPropEdgeDir(uint i) { return float2(kPropEdgeDir[2u * i], kPropEdgeDir[2u * i + 1u]); }
+float3 rtSunDiskDir(SunRing g, float2 d) {
+    float c = cos(g.rot), n = sin(g.rot);
+    return normalize(g.L + g.tanT * ((c * d.x - n * d.y) * g.T + (n * d.x + c * d.y) * g.B));
+}
 float rtSunVisibilityRing(SunRing g, float floorFactor, float ceiling) {
     float blocked = 0.0;
+    uint pattern = 0u;
+    bool whole = true;   // no see-through (fence) ray so far
     for (int k = 0; k < kSunRays; ++k) {
-        blocked += rtSunRayOcclusion(g.origin, rtSunRayDir(g, kSunRayOrder[k]));
+        float hit = rtSunRayOcclusion(g.origin, rtSunRayDir(g, kSunRayOrder[k]));
+        blocked += hit;
+        whole = whole && (hit == 0.0 || hit == 1.0);
+        if (k < 4 && hit > 0.5) pattern |= 1u << k;
         if (k == 3 && (blocked == 0.0 || blocked == 4.0)) return blocked == 0.0 ? 1.0 : 0.0;
+#ifndef MC2_RT_SUN_BAKE   // the baked sun map keeps all sixteen
+        if (k == 3 && whole && (sunParams.sunEdgeFlags & 1u) != 0u) {
+            uint o = 0u;
+            for (int y = 0; y < 4 && whole; ++y) {
+                hit = rtSunRayOcclusion(g.origin, rtSunDiskDir(g, rtSunPropEdgeDir(pattern * 4u + uint(y))));
+                whole = hit == 0.0 || hit == 1.0;
+                if (hit > 0.5) o |= 1u << y;
+            }
+            if (whole) return 1.0 - float((kPropEdgeShare[pattern * 4u + (o >> 2)] >> (8u * (o & 3u))) & 255u) / 255.0;
+        }
+#endif
         // From the fourth ray on, after every ray: even if every remaining ray hits, the result cannot beat the ceiling.
         // k + 1 - blocked rays are unblocked so far and stay so; at k == 3 this is the old (4 - blocked) test.
         if (k >= 3 && lerp(floorFactor, 1.0, (float(k + 1) - blocked) / float(kSunRays)) >= ceiling) return 1.0;
@@ -443,15 +475,32 @@ float rtSunMoverHardVisibility(SunRing g) { return rtSunMoverRayBlocked(g.origin
 // caster (owner 12-23, superseding the 11-28 one-hard-ray rule): rays on the fixed 16-ray sun disk, of MC2_SHADOW_MOVER_SOFT degrees half-angle (not a factor on the
 // sun cone), so the edge is as wide as caster-distance * disk and sharp at the feet. Four rays decide fully lit or fully dark; only an edge pixel pays for
 // the other twelve. selfHard (a mech receiving its own shadow, owner 12-08) and a gate of 0 keep the one hard ray along the true sun direction.
+// False only where no ray of the mover disk from g.origin can meet anything in the movers TLAS (mover_sun_mask.h; its cell is 16, n is 256).
+// A receiver below the lowest ground, or a sun the mask is not of, traces.
+bool rtSunMoverMayHit(SunRing g) {
+    if (any(asuint(moverFrame.sun) != uint4(sunParams.sunMoverMaskSun[0], sunParams.sunMoverMaskSun[1], sunParams.sunMoverMaskSun[2], sunParams.sunMoverMaskSun[3])) || g.origin.z < sunParams.sunMoverMaskMinZ) return true;
+    int2 c = int2(floor(float2(dot(g.origin, g.T), dot(g.origin, g.B)) * (1.0 / 16.0))) & 255;
+    uint bit = uint(c.x) + uint(c.y) * 256u;
+    return ((sunParams.sunMoverMask[bit >> 5] >> (bit & 31u)) & 1u) != 0u;
+}
 float rtSunMoverVisibilityEx(SunRing g, bool selfHard) {
     uint mask = ((sunParams.sunMoversPresent & 1u) != 0u ? 0x02u : 0u) | ((sunParams.sunMoversPresent & 2u) != 0u ? 0x20u : 0u);
-    if (mask == 0u) return 1.0;
+    if (mask == 0u || !rtSunMoverMayHit(g)) return 1.0;
     if (selfHard || (sunParams.sunMoversPresent >> 8) == 0u) return rtSunMoverRayBlockedMask(g.origin, g.L, mask) ? 0.0 : 1.0;
     g.tanT = tan(float(sunParams.sunMoversPresent >> 8) * (0.017453293 / 128.0));   // the half-angle of the mover sun disk, 1/128 degree
     float blocked = 0.0;
+    uint pattern = 0u;
     for (int k = 0; k < kSunRays; ++k) {
-        blocked += rtSunMoverRayBlockedMask(g.origin, rtSunRayDir(g, kMoverRayOrder[k]), mask) ? 1.0 : 0.0;
+        bool hit = rtSunMoverRayBlockedMask(g.origin, rtSunRayDir(g, kMoverRayOrder[k]), mask);
+        blocked += hit ? 1.0 : 0.0;
+        if (hit && k < 4) pattern |= 1u << k;
         if (k == 3 && (blocked == 0.0 || blocked == 4.0)) return blocked == 0.0 ? 1.0 : 0.0;
+        if (k == 3 && (sunParams.sunEdgeFlags & 1u) != 0u) {
+            uint o = 0u;
+            for (int y = 0; y < 4; ++y)
+                if (rtSunMoverRayBlockedMask(g.origin, rtSunDiskDir(g, rtSunMoverEdgeDir(pattern * 4u + uint(y))), mask)) o |= 1u << y;
+            return 1.0 - float((kMoverEdgeShare[pattern * 4u + (o >> 2)] >> (8u * (o & 3u))) & 255u) / 255.0;
+        }
     }
     return 1.0 - blocked / float(kSunRays);
 }

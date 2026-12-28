@@ -22,6 +22,7 @@
 // =============================================================================
 
 
+#include <deque>
 #include <volk.h>
 #include "../../mclib/battle_bench_wait.h"
 #include "Gates/gate.h"
@@ -842,6 +843,10 @@ static void record_ray_movers(MechIsland* s, VkCommandBuffer cb, uint32_t par, c
     const VkDeviceAddress skinned = s->skin.skinnedAddress(), ibo = s->ibo ? s->ibo.deviceAddress() : 0;
     if (!s->skin.active() || skinned == 0 || ibo == 0 || feed.motionKeys == nullptr || feed.runs == nullptr) return;
     std::vector<mc2vk::rt::scene::MoverGeometry> geos;
+    static mc2vk::rt::scene::RunBoneCache runBones;   // the sun mask's bounds (mover_sun_mask.h)
+    std::deque<std::vector<mc2vk::rt::scene::CasterBox>> boxes;
+    Mc2MechGeomFeed geom{};
+    const bool haveGeom = mc2_mech_island_get_geometry_feed(&geom) != 0 && geom.vboCpu && geom.vertexStride == 40;
     const auto* inst = static_cast<const uint8_t*>(feed.instances64);
     const auto* bones = static_cast<const uint8_t*>(feed.bones64);
     for (uint32_t r = 0; r < feed.runCount; ++r) {
@@ -860,6 +865,12 @@ static void record_ray_movers(MechIsland* s, VkCommandBuffer cb, uint32_t par, c
             g.vertexCount = run.vertexCount;
             g.indices = ibo + static_cast<uint64_t>(run.firstIndex) * 4u;
             g.triangleCount = run.indexCount / 3;
+            if (haveGeom && bones) {
+                const auto& rb = runBones.get(geom.vboCpu, geom.vboBytes / 40, geom.geomGen, run.baseVertex, run.vertexCount);
+                boxes.emplace_back();
+                if (mc2vk::rt::scene::runBoxes(rb, reinterpret_cast<const float*>(bones), feed.boneCount, static_cast<const GpuMechInstance*>(feed.instances64)[i].baseBoneOffset, boxes.back()))
+                    g.boxes = boxes.back();
+            }
             if (inst && bones) mc2vk::rt::scene::moverAnchor(inst, bones, feed.instanceCount, feed.boneCount, i, g.anchor);
             g.pose = mc2vk::rt::scene::moverPoseRun(mc2vk::rt::scene::moverPoseId(inst, bones, feed.instanceCount, feed.boneCount, i), static_cast<uint32_t>(run.baseVertex),
                                                      run.vertexCount, run.firstIndex, run.indexCount, s->geomGen);

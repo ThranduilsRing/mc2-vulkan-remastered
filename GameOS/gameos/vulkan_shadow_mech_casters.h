@@ -93,6 +93,8 @@ private:
     std::vector<uint8_t> skinInstances_; // the instance records uploaded this epoch (the feed copy plus the pre-skin flags)
     std::vector<uint32_t> moverKeys_;    // per staged instance: its mover key (0 = none)
     std::vector<uint64_t> poseIds_;      // per staged instance: moverPoseId (0 = unknown)
+    mc2vk::rt::scene::RunBoneCache runBones_;                                    // the sun mask's bounds (mover_sun_mask.h)
+    std::vector<std::vector<std::vector<mc2vk::rt::scene::CasterBox>>> runBoxes_;   // per run, per instance
     std::vector<float> moverAnchors_;    // per staged instance: its root in MC2 world (xyz)
     VkDeviceAddress indexAddress_ = 0;   // the shared IBO's device address: the mover BLASes' index input
     uint32_t skinParity_ = 0;

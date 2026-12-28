@@ -45,8 +45,8 @@ float2 planarLookupUV(float2 screenUV, float2 shift, float2 screenSize, float2 i
 #include "include/receiver_sun_shadow.slang"
 // PERF-55 S1: false only where no sun-cone ray from p can reach a static caster's box, so the prop rays could only answer "lit".
 bool waterSunPropMayHit(float3 p) {
-    // Runtime SSBO length, identical to GLSL sunWaterOcc.length(); member 8 starts at byte 36.
-    uint occupancyWords = spirv_asm { result : $$uint = OpArrayLength $sunParams 8 };
+    // Runtime SSBO length, identical to GLSL sunWaterOcc.length(); member 12 starts at byte 60 + 8192 (the 15 header words, the mover mask).
+    uint occupancyWords = spirv_asm { result : $$uint = OpArrayLength $sunParams 12 };
     if (occupancyWords < 10) return true;
     if (any(asuint(moverFrame.sun) != uint4(sunParams.sunWaterOcc[0], sunParams.sunWaterOcc[1], sunParams.sunWaterOcc[2], sunParams.sunWaterOcc[3]))) return true;
     if (p.z < asfloat(sunParams.sunWaterOcc[9])) return true;

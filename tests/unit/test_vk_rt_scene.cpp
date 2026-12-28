@@ -764,3 +764,26 @@ TEST_CASE("rt scene: mover pose id follows the actor's bone palette and the run,
     CHECK_FALSE(moverPoseUnchanged(true, true, 0, 0));       // never built / unknown pose
     CHECK_FALSE(moverPoseUnchanged(true, true, r, r + 1));
 }
+
+TEST_CASE("sun mask: a mover box marks the cells a receiver below its shadow lives in, at the map edge, outside the map and larger than the map") {
+    const float sun[4] = {0.0f, 0.0f, 1.0f, 0.0f};   // straight up: T = +y, B = -x
+    float L[3], T[3], B[3];
+    sunBasis(sun, L, T, B);
+    std::vector<uint32_t> words(kMaskWords);
+    auto marked = [&](float x, float y) {
+        const int64_t cx = static_cast<int64_t>(std::floor((x * T[0] + y * T[1]) / kMaskCell)), cy = static_cast<int64_t>(std::floor((x * B[0] + y * B[1]) / kMaskCell));
+        const uint32_t bit = static_cast<uint32_t>(cx & (kMaskN - 1)) + static_cast<uint32_t>(cy & (kMaskN - 1)) * kMaskN;
+        return ((words[bit >> 5] >> (bit & 31u)) & 1u) != 0u;
+    };
+    auto box = [](float x, float y, float half) { CasterBox b{}; b.c[0] = x; b.c[1] = y; b.c[2] = 10.0f; for (int a = 0; a < 3; ++a) b.ax[a][a] = half; return b; };
+    const float edge = 0.5f * kMaskCell * static_cast<float>(kMaskN);   // half the wrap period
+    for (const CasterBox& b : {box(edge - 4.0f, -edge + 4.0f, 4.0f), box(3.0f * edge, 5.0f * edge, 4.0f)}) {   // at the map edge, then far outside it
+        rasterMask(std::span(&b, 1), sun, 0.0f, 0.0f, words);
+        CHECK(marked(b.c[0], b.c[1]));
+        CHECK(marked(b.c[0] + 4.0f + 0.5f * kMaskCell, b.c[1]));   // one cell of margin
+        CHECK_FALSE(marked(b.c[0] + 4.0f + 3.0f * kMaskCell, b.c[1]));
+    }
+    const CasterBox big = box(0.0f, 0.0f, 3.0f * edge);   // wider than the grid: every cell
+    rasterMask(std::span(&big, 1), sun, 0.0f, 0.0f, words);
+    CHECK(std::all_of(words.begin(), words.end(), [](uint32_t w) { return w == ~0u; }));
+}

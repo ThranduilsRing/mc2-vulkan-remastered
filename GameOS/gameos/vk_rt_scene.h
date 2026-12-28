@@ -37,6 +37,7 @@ namespace mc2vk::rt {
 class RayQuerySet;
 }
 
+#include "mover_sun_mask.h"
 namespace mc2vk::rt::scene {
 
 enum class Kind : uint8_t { Terrain = 0, StaticProp = 1, Mover = 2 };
@@ -456,6 +457,7 @@ struct MoverGeometry {
     float anchor[3] = {};
     bool vehicle = false;
     uint64_t pose = 0;   // moverPoseId of this run (0 = unknown: always refit)
+    std::span<const CasterBox> boxes;   // this pose's bounds, one per bone; empty = unknown
 };
 // A live rigid prop (a turret, a demoted static owner) at this frame's pose: an instance of its type's shared prop BLAS in the movers-only TLAS (mask
 // kMaskLiveProp: one hard sun ray like a mech), with the type's own material rows so cutout geometry keeps its alpha test.
