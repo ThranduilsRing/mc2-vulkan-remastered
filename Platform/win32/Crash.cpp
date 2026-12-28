@@ -20,6 +20,7 @@
 #include "render_backend_select.h"
 #include "mclib/sim_overlap.h"
 #include <atomic>
+#include <cstdint>
 #include "crash_content.h"
 #ifdef _WIN32
 #include "Platform/win32/CrashContentWriter.hpp"
@@ -62,7 +63,13 @@ bool gos_NoUserPresentRequested();
 
 // Ring buffer: gos_crashbundle_ring.cpp.
 void crashbundle_ring_write(void* fileHandle);
-namespace graphics { void write_main_phase_history(void* fileHandle); }
+namespace graphics {
+void write_main_phase_history(void* fileHandle);
+const char* current_main_phase();
+const char* current_loading_phase();
+std::uint64_t current_main_phase_ms();
+std::uint64_t current_loading_phase_ms();
+}
 
 // NS3 boundary: missionName canonical def moved here so gameos_editor (which
 // lacks code/mechcmd2.cpp) can link cleanly. All consumers extern-declare it.
@@ -958,9 +965,16 @@ static void archive_hang_symbols()
 static void hang_dump_body(std::string_view why)
 {
     build_crash_folder();
+    const char* const loadStep = graphics::current_loading_phase();
+    const char* const mainPhase = graphics::current_main_phase();
+    const std::uint64_t phaseMs = loadStep ? graphics::current_loading_phase_ms() : graphics::current_main_phase_ms();
     char reason[3072];
-    const int bytes = mc2::fmt::to_buf(reason, "Reason: main-thread hang watchdog: {}\nFingerprint: {}\nLast Vulkan state:\n{}\nSystem:\n{}",
-                                       why, mc2::fmt::safe(MC2_BUILD_FP_LITERAL), mc2::fmt::safe(g_vkStateText), mc2::fmt::safe(g_systemText));
+    const int bytes = mc2::fmt::to_buf(reason,
+        "Reason: main-thread hang watchdog: {}\nLoad step: {}, main phase: {}, for {} s\nFingerprint: {}\nLast Vulkan state:\n{}\nSystem:\n{}",
+        why, mc2::fmt::safe(loadStep && loadStep[0] ? loadStep : "none"),
+        mc2::fmt::safe(mainPhase && mainPhase[0] ? mainPhase : "none"),
+        static_cast<unsigned long long>(phaseMs / 1000),
+        mc2::fmt::safe(MC2_BUILD_FP_LITERAL), mc2::fmt::safe(g_vkStateText), mc2::fmt::safe(g_systemText));
     if (bytes > 0) write_file_all(g_crash_txtA, reason, DWORD(bytes));
     write_ring_snapshot();
     const auto path = (std::filesystem::path(g_crash_folderA) / "frame_phases.txt").string();

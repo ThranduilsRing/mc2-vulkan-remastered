@@ -228,12 +228,16 @@ void begin_loading_events()
 {
     mc2::load::checkpoint = loading_scope_checkpoint;
     s_loadPumps.begin(SDL_GetTicks());   // a mission load holds the hang dump off through its checkpoints (s_lastLoadPumpMs), not g_openLoads
+    note_loading_phase("mission_load_start");
     s_loadPresents.begin(SDL_GetTicks());
     mc2::load::setStatus(mc2::load::Step::None);
 }
 
 void loading_events_phase(std::string_view phase) {
-    if (!s_loadPumps.phase.empty()) s_loadPumps.phase = phase;
+    if (!s_loadPumps.phase.empty()) {
+        s_loadPumps.phase = phase;
+        note_loading_phase(phase.empty() ? nullptr : phase.data());
+    }
 }
 
 void end_loading_events()
@@ -247,6 +251,7 @@ void end_loading_events()
         s_loadPresents.count, s_loadPresents.maxGap, s_loadPresents.maxPhase.empty() ? "none" : s_loadPresents.maxPhase);
     mc2::load::setStatus(mc2::load::Step::None);
     s_loadPumps.phase = {};
+    note_loading_phase(nullptr);
 }
 
 void pump_loading_events()

@@ -5,6 +5,7 @@
 #include <functional>
 #include <algorithm>
 #include <atomic>
+#include <cstdint>
 
 // SMOKE-NO-CURSOR-STEAL-1: true when this process must NOT touch the OS cursor
 // (no SDL_WarpMouseInWindow, no window mouse-grab, no Win32 ClipCursor).
@@ -143,6 +144,10 @@ void loading_live_tick();
 // Records one loading-screen present for the max-gap log.
 void note_loading_present();
 std::string_view loading_phase();
+void note_loading_phase(const char* literal);
+const char* current_loading_phase();
+std::uint64_t current_main_phase_ms();
+std::uint64_t current_loading_phase_ms();
 constexpr unsigned loading_dots(Uint64 milliseconds) { return (milliseconds * 3 / 1000) % 4; }
 constexpr std::string_view loading_label(std::string_view phase) {
     if (phase == "mission_ready" || phase == "render_prewarm_ready") return "Ready";

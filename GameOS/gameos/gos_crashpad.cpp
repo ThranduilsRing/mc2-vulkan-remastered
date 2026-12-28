@@ -6,6 +6,7 @@
 #include "mc2fmt.h"
 #include <SDL3/SDL.h>
 #include <atomic>
+#include <cstdint>
 #include <format>
 #include <iterator>
 #include <sentry.h>
@@ -93,6 +94,9 @@ extern std::atomic<uint32_t> g_mc2FrameCounter;
 
 namespace graphics {
 static std::atomic<const char*> s_mainPhase{"start"};
+static std::atomic<std::uint64_t> s_mainPhaseSinceMs{0};
+static std::atomic<const char*> s_loadingPhase{nullptr};
+static std::atomic<std::uint64_t> s_loadingPhaseSinceMs{0};
 struct PhaseMark {
     std::atomic<uint64_t> sequence{0};
     std::atomic<const char*> phase{nullptr};
@@ -105,6 +109,7 @@ static mc2::hung::PhaseClock s_phaseClock;   // main thread only
 static double phase_now_ms() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 void main_phase(std::string_view literal) {   // literals only: NUL-terminated, static
     s_mainPhase.store(literal.data(), std::memory_order_relaxed);
+    s_mainPhaseSinceMs.store(SDL_GetTicks(), std::memory_order_relaxed);
     const auto serial = s_phaseSerial.load(std::memory_order_relaxed);
     auto& mark = s_phaseHistory[serial % 64];
     mark.sequence.store(serial * 2 + 1);
@@ -149,4 +154,17 @@ void end_frame_phases(uint64_t frameMs, uint32_t frame, bool asyncPresent, bool 
 }
 
 const char* current_main_phase() { return s_mainPhase.load(std::memory_order_relaxed); }
+void note_loading_phase(const char* literal) {
+    s_loadingPhase.store(literal, std::memory_order_relaxed);
+    s_loadingPhaseSinceMs.store(SDL_GetTicks(), std::memory_order_relaxed);
+}
+const char* current_loading_phase() { return s_loadingPhase.load(std::memory_order_relaxed); }
+std::uint64_t current_main_phase_ms() {
+    const Uint64 since = s_mainPhaseSinceMs.load(std::memory_order_relaxed);
+    return since ? SDL_GetTicks() - since : 0;
+}
+std::uint64_t current_loading_phase_ms() {
+    const Uint64 since = s_loadingPhaseSinceMs.load(std::memory_order_relaxed);
+    return since ? SDL_GetTicks() - since : 0;
+}
 } // namespace graphics
