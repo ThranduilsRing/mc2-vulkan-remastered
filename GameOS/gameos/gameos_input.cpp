@@ -13,6 +13,9 @@
 #include "RenderCore/EdgePanReach.h"
 #include "WindowInput.hpp"
 #include "mc2fmt.h"
+#ifdef MC2_IMGUI
+#include "imgui.h"
+#endif
 #include "tune_mode_state.h"
 
 // SMOKE-NO-CURSOR-STEAL-1 -----------------------------------------------------
