@@ -39,6 +39,9 @@ template<class Ubo> TerrainSpecKey terrainSpecKey(const Ubo& u, bool planar = fa
     if (u.concreteDetail < 0 || (u.concreteDetail & ~32) > 31) return {uint64_t{1} << 25}; // only the known concrete flag bits are carried
     for (unsigned i = 0; i < v.size(); ++i) {
         if (v[i] < 0 || v[i] > 3) return {uint64_t{1} << 25}; // generic preserves unsupported values
+        // Both terrain fragments read ID 31 only inside shorelineOn == 1.
+        // Keep validating unsupported values before folding this dead input.
+        if (i == 11 && u.shorelineOn != 1) continue;
         key.bits |= static_cast<uint64_t>(v[i]) << (2 * i);
     }
     key.quality = (u.bakedDetail != 0 ? 1u : 0u) | (u.groundAoShape > 0.0f ? 2u : 0u) | (u.groundAoMaterial > 0.0f ? 4u : 0u) | ((u.concreteDetail & 32) != 0 ? 8u : 0u) | (static_cast<uint32_t>((u.concreteDetail >> 2) & 7) << 4) | (debugView ? 128u : 0u);

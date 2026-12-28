@@ -88,6 +88,14 @@ TEST_CASE("terrain_spec/every concrete flag combination is valid and round trips
     u.concreteDetail = 64; CHECK_FALSE(terrainSpecKey(u).valid());
     u.concreteDetail = -1; CHECK_FALSE(terrainSpecKey(u).valid());
 }
+TEST_CASE("terrain_spec/only the legacy shore band consumes the mask") {
+    auto u = shipping();
+    for (int mode : {0, 1, 2, 3}) {
+        u.shorelineOn = mode;
+        auto masked = u; masked.shorelineHasMask = 1;
+        CHECK((terrainSpecKey(u) != terrainSpecKey(masked)) == (mode == 1));
+    }
+}
 TEST_CASE("terrain_spec/key separates every shader state and round trips") {
     auto u = shipping();
     const auto key = terrainSpecKey(u);
