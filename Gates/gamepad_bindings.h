@@ -53,6 +53,8 @@ inline constexpr int commandForAction(int action) {
 // (code/missiongui_support.cpp); tests/tools leave it null and gos_gamepad.cpp falls back to the shipped keys.
 struct Hotkey { int scancode = -1; bool shift = false, ctrl = false, alt = false; };
 inline Hotkey (*g_commandHotkey)(int command) = nullptr;
+// True while a mission's tactical view is live (published in code/missiongui_support.cpp); tests/tools leave it null (always live).
+inline bool (*g_tacticalLive)() = nullptr;
 
 inline int sourceFromToken(std::string_view t) {
     for (int i = 0; i < kSourceCount; ++i) if (t == kSourceTokens[i]) return i;
@@ -64,10 +66,10 @@ inline int actionFromToken(std::string_view t) {
 }
 inline constexpr unsigned actionModes(int action) {
     switch (action) {
-        case kFire1: case kFire2: case kFire3: case kChangeView: case kTakeMech: case kJump: case kTargetLock: return 1u;
+        case kFire1: case kFire2: case kFire3: case kChangeView: case kJump: case kTargetLock: return 1u;
         case kSelect: case kCommand: case kRotateLeft: case kRotateRight: return 2u;
         case kTactSelectAll: case kTactPause: case kTactRangeShort: case kTactRangeMedium: case kTactRangeLong: case kTactStop: case kTactJump: return 2u;
-        case kMenu: return 3u;
+        case kTakeMech: case kMenu: return 3u;
         default: return 0u;
     }
 }

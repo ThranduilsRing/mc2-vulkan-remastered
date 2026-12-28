@@ -163,7 +163,7 @@ void synthesize(const State& s, bool pilot, float uiScale, float dt, Synth* out,
     auto down = [&](Action a) { return sourceDown(s, b.src[a]); };
     auto mouse = [&](int i, bool v) { if (v) { out->mouse[i] = true; out->any = true; } };
     auto commandKey = [&](Action a, bool v) {
-        if (!v) return;
+        if (!v || (g_tacticalLive && !g_tacticalLive())) return;
         const int cmd = commandForAction(a);
         if (cmd < 0) return;
         Hotkey h;
@@ -223,7 +223,10 @@ void synthesize(const State& s, bool pilot, float uiScale, float dt, Synth* out,
     }
     const int take = b.src[kTakeMech];
     const bool takeTactical = take != kSrcLT && take != kSrcRT && take != b.src[kSelect] && take != b.src[kCommand] &&
-                              take != b.src[kRotateLeft] && take != b.src[kRotateRight] && take != b.src[kMenu];
+                              take != b.src[kRotateLeft] && take != b.src[kRotateRight] && take != b.src[kMenu] &&
+                              take != b.src[kTactSelectAll] && take != b.src[kTactPause] && take != b.src[kTactRangeShort] &&
+                              take != b.src[kTactRangeMedium] && take != b.src[kTactRangeLong] && take != b.src[kTactStop] &&
+                              take != b.src[kTactJump];
     key(SDL_SCANCODE_F8, down(kTakeMech) && (pilot || takeTactical));
     key(SDL_SCANCODE_ESCAPE, down(kMenu));
     if (out->cursorDx != 0.0f || out->cursorDy != 0.0f || out->aimDx != 0.0f || out->aimDy != 0.0f) out->any = true;

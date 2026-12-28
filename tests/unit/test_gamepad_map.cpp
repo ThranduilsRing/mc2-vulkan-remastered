@@ -204,3 +204,21 @@ TEST_CASE("gamepad tactical actions parse old saves and press the player's curre
     synthesize(s, false, 1.0f, 0.016f, &o); g_commandHotkey = nullptr;
     CHECK(o.key[SDL_SCANCODE_K]); CHECK(o.key[SDL_SCANCODE_LSHIFT]); CHECK_FALSE(o.key[SDL_SCANCODE_E]);
 }
+
+TEST_CASE("gamepad tactical commands stop for a saved TAKE and outside a live mission") {
+    using namespace gos::gamepad;
+    const Bindings b = parseBindings("TAKE=X");
+    State s; s.connected = true; s.buttons = BTN_X; Synth o;
+    synthesize(s, false, 1.0f, 0.016f, &o, b);
+    CHECK(o.key[SDL_SCANCODE_F8]); CHECK_FALSE(o.key[SDL_SCANCODE_E]);
+    for (int a = kTactSelectAll; a < kActionCount; ++a) {
+        Bindings m; m.src[kTakeMech] = m.src[a];
+        State held; held.connected = true; held.buttons = 1u << m.src[a];
+        synthesize(held, false, 1.0f, 0.016f, &o, m);
+        CHECK_FALSE(o.key[SDL_SCANCODE_F8]);
+    }
+    g_tacticalLive = [] { return false; };
+    synthesize(s, false, 1.0f, 0.016f, &o);
+    g_tacticalLive = nullptr;
+    CHECK_FALSE(o.any);
+}

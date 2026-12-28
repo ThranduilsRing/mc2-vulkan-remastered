@@ -28,6 +28,11 @@ gos::gamepad::Hotkey gamepadCommandHotkey(int command)
 	return h;
 }
 [[maybe_unused]] const bool s_gamepadHotkeyHooked = (gos::gamepad::g_commandHotkey = &gamepadCommandHotkey, true);
+bool gamepadTacticalLive()
+{
+	return mission && mission->isActive();
+}
+[[maybe_unused]] const bool s_gamepadTacticalHooked = (gos::gamepad::g_tacticalLive = &gamepadTacticalLive, true);
 }
 
 extern void preloadSupportRadioArchive(std::string_view name);
