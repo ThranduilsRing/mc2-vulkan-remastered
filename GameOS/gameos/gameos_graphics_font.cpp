@@ -156,6 +156,8 @@ gosFont* gosFont::load(const char* fontFile) {
     gosFont* font = new gosFont();   // ref-counted, private dtor: stays raw (destroy())
     const bool glyphsLoaded = gos_load_glyphs(glyphName, font->gi_);
     if (!glyphsLoaded) {
+        if (tex_id != INVALID_TEXTURE_ID)
+            gosRendererDeleteTexture(tex_id);   // font->tex_id_ is still 0: the destructor would not give it back
         delete std::exchange(font, nullptr);
         STOP(("Failed to load font glyphs: %s\n", glyphPath.c_str()));
         return nullptr;
