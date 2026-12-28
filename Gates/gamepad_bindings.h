@@ -66,10 +66,10 @@ inline int actionFromToken(std::string_view t) {
 }
 inline constexpr unsigned actionModes(int action) {
     switch (action) {
-        case kFire1: case kFire2: case kFire3: case kChangeView: case kJump: case kTargetLock: return 1u;
+        case kFire1: case kFire2: case kFire3: case kChangeView: case kTakeMech: case kJump: case kTargetLock: return 1u;
         case kSelect: case kCommand: case kRotateLeft: case kRotateRight: return 2u;
         case kTactSelectAll: case kTactPause: case kTactRangeShort: case kTactRangeMedium: case kTactRangeLong: case kTactStop: case kTactJump: return 2u;
-        case kTakeMech: case kMenu: return 3u;
+        case kMenu: return 3u;
         default: return 0u;
     }
 }
@@ -94,8 +94,10 @@ inline Bindings parseBindings(std::string_view text) {
         if (saved[static_cast<size_t>(a)]) continue;
         for (int o = 0; o < kActionCount; ++o) {
             if (!saved[static_cast<size_t>(o)]) continue;
+            // A saved take-mech also clears a new tactical default on its button (synthesize() presses F8 in both views for it).
+            const bool takeVsNew = o == kTakeMech && a >= kTactSelectAll;
             if (b.src[static_cast<size_t>(o)] == b.src[static_cast<size_t>(a)] &&
-                (actionModes(a) & actionModes(o)) != 0) {
+                ((actionModes(a) & actionModes(o)) != 0 || takeVsNew)) {
                 b.src[static_cast<size_t>(a)] = -1;
                 break;
             }

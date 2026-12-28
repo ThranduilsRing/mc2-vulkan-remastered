@@ -222,3 +222,17 @@ TEST_CASE("gamepad tactical commands stop for a saved TAKE and outside a live mi
     g_tacticalLive = nullptr;
     CHECK_FALSE(o.any);
 }
+
+TEST_CASE("gamepad saved TAKE and saved old tactical actions keep sharing a button as on main") {
+    using namespace gos::gamepad;
+    Bindings b = parseBindings("TAKE=A");
+    CHECK(b.src[kSelect] == kSrcA);
+    State s; s.connected = true; s.buttons = BTN_A; Synth o;
+    synthesize(s, false, 1.0f, 0.016f, &o, b);
+    CHECK(o.mouse[0]); CHECK_FALSE(o.key[SDL_SCANCODE_F8]);
+    b = parseBindings("SELECT=BACK");
+    CHECK(b.src[kTakeMech] == kSrcBack);
+    s.buttons = BTN_BACK;
+    synthesize(s, true, 1.0f, 0.016f, &o, b);
+    CHECK(o.key[SDL_SCANCODE_F8]);
+}
