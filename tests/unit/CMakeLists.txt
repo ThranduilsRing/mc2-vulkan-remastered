@@ -100,6 +100,8 @@ add_executable(mc2_tests
     ${MC2_WORKTREE_ROOT}/code/net/runtime.cpp
     test_net_lobby_client.cpp
     ${MC2_WORKTREE_ROOT}/code/net/lobby_client.cpp
+    test_update_check.cpp   # 1559: version compare, release answer, checksum list, resume, refusals
+    ${MC2_WORKTREE_ROOT}/code/update_check.cpp
     test_net_internet_match.cpp
     ${MC2_WORKTREE_ROOT}/code/net/internet_match.cpp
     test_fog_policy.cpp

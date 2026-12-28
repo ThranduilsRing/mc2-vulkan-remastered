@@ -1,0 +1,202 @@
+// The update box on the main menu (1559). See update_check.h.
+#include "update_check.h"
+#include "imgui.h"
+#include "Platform/Process.hpp"
+#include "Platform/ContractProcess.hpp"
+#include "net/user_paths.h"
+#include "Gates/gate.h"
+#include "Gates/gate_cold.h"   // str<>()
+#include "Gates/render_options_cfg.h"
+#include "../GameOS/gameos/gos_render.h"
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+
+#ifndef MC2_RELEASE_VERSION
+#define MC2_RELEASE_VERSION "0.0.0"
+#endif
+
+namespace mc2::update::menu {
+namespace fs = std::filesystem;
+namespace {
+std::unique_ptr<Updater> updater;
+bool asked = false, startRead = false, closing = false, started = false, pageOpened = false, hidden = false;
+State lastState;   // what the helper left at the last start; word empty = nothing to say
+
+fs::path gameFolder() {
+    std::error_code ec;
+    return fs::absolute(".", ec).lexically_normal();
+}
+std::string readText(const fs::path& path, std::size_t limit) {
+    std::ifstream in(path, std::ios::binary);
+    std::string text(limit, '\0');
+    in.read(text.data(), static_cast<std::streamsize>(limit));
+    text.resize(static_cast<std::size_t>(in.gcount()));
+    return text;
+}
+// LATER: quiet until a newer version than the one put off.
+fs::path laterFile() { return mc2::net::userFile("update_later.txt"); }
+bool putOff(const Version& v) {
+    const std::string text = readText(laterFile(), 32);
+    const auto later = parseVersion(std::string_view(text).substr(0, text.find_first_of("\r\n")));
+    return later && !(v > *later);
+}
+void remember(const Version& v) {
+    std::ofstream out(laterFile(), std::ios::binary | std::ios::trunc);
+    out << versionText(v) << "\n";
+}
+
+void begin() {
+    if (asked) return;
+    asked = true;
+    const bool smoke = mc2::gate::get<"MC2_SMOKE_MODE">();
+    const bool scripted = !mc2::gate::str<"MC2_INPUT_SCRIPT">().empty() || gos_UnattendedRunRequested();
+    const bool on = updateCheckOn(mc2::options::cfg::readTextFile(mc2::net::userFile("options.cfg").c_str()));
+    if (!checkAllowed(on, smoke, scripted)) return;
+    const auto current = parseVersion(MC2_RELEASE_VERSION);
+    if (!current) return;
+    std::string address = releaseApi;
+    bool devLocal = false;
+    if (mc2::gate::get<"MC2_DEV">()) {   // the test source: a small server on 127.0.0.1; ignored without MC2_DEV
+        if (const char* url = std::getenv("MC2_UPDATE_URL"); url && *url) { address = url; devLocal = true; }
+    }
+    updater = std::make_unique<Updater>(std::move(address), *current, thisPlatform(), devLocal);
+    updater->check();
+}
+
+// The helper's state from the last start: done = the new version runs, remove the working folder; rolledback / failed = say so once.
+void readLastState() {
+    if (startRead) return;
+    startRead = true;
+    const fs::path root = workRoot(gameFolder());
+    std::error_code ec;
+    if (!fs::is_directory(fs::symlink_status(root, ec))) return;
+    const auto state = parseState(readText(root / "state.txt", 1024));
+    if (!state || state->word == "ready" || state->word == "applying") return;   // the helper's own business (it finishes or undoes at its next start)
+    lastState = *state;
+    if (state->word == "done") fs::remove_all(root, ec);   // the new version reached its main menu: `old` and the downloads go
+}
+void dismissLastState() {
+    std::error_code ec;
+    if (lastState.word != "done") fs::remove_all(workRoot(gameFolder()), ec);
+    lastState = {};
+}
+
+fs::path appBundle(const fs::path& program) {
+    for (fs::path p = program.parent_path(); !p.empty() && p != p.parent_path(); p = p.parent_path())
+        if (p.extension() == ".app") return p;
+    return {};
+}
+
+// Copy the helper into the working folder and start it detached. False = no helper (the window opens the release page).
+bool startHelper(const Release& release) {
+    const Platform platform = thisPlatform();
+    const fs::path game = gameFolder();
+    const fs::path program = mc2::platform::CurrentExecutable();
+    const fs::path work = workFolder(game, release.version);
+    const fs::path source = helperSource(platform, game, program.parent_path());
+    std::error_code ec;
+    if (!fs::is_regular_file(source, ec)) return false;
+    HelperArgs args;
+    args.platform = platform;
+    args.helper = work / helperName(platform);   // never run from the place it replaces
+    args.game = game;
+    args.work = work;
+    args.version = release.version;
+    args.pid = mc2::platform::ProcessId();
+    if (platform == Platform::Mac) args.app = appBundle(program);
+    fs::copy_file(source, args.helper, fs::copy_options::overwrite_existing, ec);
+    if (ec) return false;
+    auto child = mc2::platform::SpawnBackground(helperCommand(args), (workRoot(game) / "helper-start.log").string().c_str(), false, false);
+    return child.process != nullptr;   // not managed: it outlives the game, which quits now
+}
+
+ImVec2 boxPos(const ImGuiViewport* v, float scale) { return ImVec2(v->WorkPos.x + v->WorkSize.x - 12 * scale, v->WorkPos.y + v->WorkSize.y - 12 * scale); }
+}   // namespace
+
+bool draw(bool menuFree) {
+    if (!ImGui::GetCurrentContext() || !menuFree) return false;   // never in a mission, never in front of another window
+    readLastState();
+    begin();
+    const auto* viewport = ImGui::GetMainViewport();
+    const float scale = std::max(1.0f, viewport->WorkSize.y / 1080.0f);
+    const auto open = [&](const char* title) {
+        ImGui::SetNextWindowPos(boxPos(viewport, scale), ImGuiCond_Always, ImVec2(1, 1));
+        ImGui::SetNextWindowSize(ImVec2(380 * scale, 0), ImGuiCond_Always);
+        ImGui::Begin(title, nullptr, ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize);
+        ImGui::SetWindowFontScale(scale);
+    };
+    if (!lastState.word.empty()) {
+        open("Update");
+        bool close = false;
+        if (lastState.word == "done") {
+            ImGui::Text("Updated to %s", MC2_RELEASE_VERSION);
+            close = ImGui::Button("OK");
+        } else {
+            ImGui::TextWrapped("%s", lastState.word == "rolledback" ? "The update was undone. The game is as before." : "The update failed.");
+            if (!lastState.reason.empty()) ImGui::TextWrapped("%s", lastState.reason.c_str());
+            if (ImGui::Button("OPEN PAGE")) mc2::platform::OpenUrl(releasesPage);
+            ImGui::SameLine();
+            close = ImGui::Button("OK");
+        }
+        ImGui::End();
+        if (close) dismissLastState();
+        return false;
+    }
+    if (!updater || hidden) return false;
+    const auto s = updater->status();
+    if (!s.release || s.phase == Updater::Phase::None || s.phase == Updater::Phase::Checking) return false;
+    const Release& r = *s.release;
+    if (s.phase == Updater::Phase::Available && putOff(r.version)) return false;
+    const std::string version = versionText(r.version);
+    bool quit = false;
+    open("Update available");
+    switch (s.phase) {
+    case Updater::Phase::Available:
+        ImGui::Text("Version %s is available", version.c_str());
+        if (ImGui::Button("UPDATE")) updater->download(gameFolder());
+        ImGui::SameLine();
+        if (ImGui::Button("WHAT IS NEW")) mc2::platform::OpenUrl(r.page.c_str());
+        ImGui::SameLine();
+        if (ImGui::Button("LATER")) { remember(r.version); hidden = true; }
+        break;
+    case Updater::Phase::Downloading: {
+        const double mb = 1024.0 * 1024.0;
+        const float part = s.totalBytes ? static_cast<float>(static_cast<double>(s.doneBytes) / static_cast<double>(s.totalBytes)) : 0.0f;
+        ImGui::Text("Downloading version %s", version.c_str());
+        char text[64];
+        std::snprintf(text, sizeof text, "%.0f of %.0f MB (%d%%)", s.doneBytes / mb, s.totalBytes / mb, static_cast<int>(part * 100));
+        ImGui::ProgressBar(part, ImVec2(-1, 0), text);
+        if (ImGui::Button("CANCEL")) updater->cancel();
+        break;
+    }
+    case Updater::Phase::Failed:
+        ImGui::TextWrapped("%s", s.error.c_str());
+        if (s.folderRefused && !pageOpened) { pageOpened = true; mc2::platform::OpenUrl(r.page.c_str()); }   // say so and open the release page, once
+        if (!s.folderRefused && ImGui::Button("UPDATE")) updater->download(gameFolder());
+        if (!s.folderRefused) ImGui::SameLine();
+        if (ImGui::Button("OPEN PAGE")) mc2::platform::OpenUrl(r.page.c_str());
+        ImGui::SameLine();
+        if (ImGui::Button("LATER")) hidden = true;
+        break;
+    case Updater::Phase::Ready:
+        ImGui::TextWrapped("The game closes, updates itself and starts again.");
+        if (!closing) {   // one frame with the text on screen, then the helper and the normal quit
+            closing = true;
+        } else if (started || startHelper(r)) {
+            started = true;   // once: the frames until the quit takes effect start nothing more
+            quit = true;
+        } else {
+            mc2::platform::OpenUrl(r.page.c_str());
+            hidden = true;
+        }
+        break;
+    default:
+        break;
+    }
+    ImGui::End();
+    return quit;
+}
+
+}   // namespace mc2::update::menu
