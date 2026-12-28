@@ -385,7 +385,7 @@ TEST_CASE("purchase_catalog/1004 the part list compares the catalog number befor
 TEST_CASE("purchase_catalog/1004 a new campaign compares the shop after its rules are published and before its roster is made") {
     std::ifstream in(std::filesystem::path(MC2_REPO_ROOT) / "code/logisticsdata.cpp", std::ios::binary);
     const std::string text(std::istreambuf_iterator<char>(in), {});
-    const auto publish = text.find("mc2::rules::publish( prefs.gameRules );");
+    const auto publish = text.find("mc2::rules::publish( campaignRules );");
     const auto compare = text.find("catalogNeedsRebuild( catalogBuild, purchaseAllNow() )");
     REQUIRE(publish != std::string::npos);
     REQUIRE(compare != std::string::npos);
