@@ -175,6 +175,14 @@ void EditorInterface::handleMouseMove( int PosX, int PosY )
 	// occupied, in which case the object simply stays put.
 	if ( m_pDragObject )
 	{
+		if ( ::GetCapture() != m_hWnd )
+		{
+			delete m_pDragAction;
+			m_pDragAction = nullptr;
+			m_pDragObject = nullptr;
+			m_dragObjMoved = false;
+			return;
+		}
 		// Require a deliberate drag before moving: until the cursor leaves a small
 		// tolerance around the press point, treat the gesture as a click (select),
 		// not a drag. Without this, a click that merely grazed an object nudged it
