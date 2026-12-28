@@ -395,12 +395,24 @@ The tree combines code from several origins. [LICENSES.md](release/notices/LICEN
 - **Community creators:** [MechCommander Omnitech by magic](https://www.moddb.com/mods/mechcommander-omnitech) and [MC2X by Wolfman](https://mc2x.net/), who have kept this game alive for more than 20 years. Their credit files list the many people who have contributed over the years.
 - **/u/Night_Thastus:** excellent play-test feedback and bug reports.
 - **Remaster and engine work:** [ThranduilsRing](https://github.com/ThranduilsRing).
-- **Development:** built with [Claude Code](https://claude.ai/code) (Anthropic).
+- **Development:** built with the help of many [AI models](#ai-models-used).
 
 ### Contributors
 
 - **[Methuselas](https://github.com/Methuselas):** TechBrain AI, the UI, Mission Editor and UI Editor.
 - **[Alexbeav](https://github.com/Alexbeav)** ([MechCommander2-Restoration-Project](https://github.com/Alexbeav/MechCommander2-Restoration-Project)): D3F font loader, multi-monitor mouse grab, SDL window-event dispatch fix, FMV reference.
+
+### AI models used
+
+ThranduilsRing directs the project and decides what goes in. Many AI models have written, reviewed or tested code for it:
+
+- **Anthropic:** Claude Opus, Sonnet, Haiku and Fable (4.5 to 5.5), through [Claude Code](https://claude.ai/code)
+- **OpenAI:** GPT-6 to GPT-6.3 (Sol, Astra and Luna), through Codex
+- **DeepSeek:** V4.1 Flash
+- **Z.ai:** GLM-5.3, GLM-5.3 Flash and GLM-5.4
+- **Google:** Gemini 4 Carbon and Gemini 4 Neon
+- **Alibaba:** Qwen4-Max, and Qwen3.8-27B on a local PC
+- **Others:** Hy4 Flash, Intellect-4, and Inkling-2-Mini on a local PC
 
 ### Thank you
 
