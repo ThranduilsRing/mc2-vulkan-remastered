@@ -5,9 +5,10 @@
 // copy in there, it writes <game>/.mc2-update/state.txt (one word: ready, applying, done, rolledback, failed, then a reason line) and update.log.
 //
 // Putting in place: the zip is unpacked whole into <work>/new and checked (names, CRC, mc2.exe's version) before the game folder changes. A
-// journal (<work>/journal.txt) holds the plan and is flushed before each step. Each file: the old one is renamed into <work>/old, the new one
-// renamed in (same drive, no copying). mc2.exe goes last: the old one is kept by a hard link, the new one replaces it in one rename, so there is
-// always an mc2.exe. A start with an unfinished journal goes on when mc2.exe is already new (every other file is new too), else it undoes.
+// journal (<work>/journal.txt) holds the plan (with size and CRC of each file) and is flushed before each step. Each file that existed: the old
+// one is kept under <work>/old by a hard link (a flushed copy where links are not possible), then ONE replacing rename puts the new one in (same
+// drive, no copying), so no file is ever missing. mc2.exe goes last. A start with an unfinished journal goes on when every planned file is in
+// place with the size and checksum the plan recorded, else it undoes, by what is really there and not by what is missing from new/.
 #pragma once
 #include <zlib.h>
 #include <algorithm>
@@ -15,6 +16,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -268,7 +270,24 @@ struct Step {
     std::string source;   // name in the zip (and under <work>/new)
     std::string target;   // name in the game folder: source, or source + ".new" for a factory setting the player changed
     bool hadOld = false;  // the game folder had `target` before
+    bool hasSum = false;  // size and crc below are the plan's (an older journal has none: its end state cannot be proven)
+    std::uint64_t size = 0;
+    std::uint32_t crc = 0;
 };
+
+// Size and CRC-32 of a file: the new file is in place only when both are what the plan recorded.
+inline bool matchesPlan(const fs::path& file, const Step& s) {
+    std::error_code ec;
+    if (!s.hasSum || fs::file_size(file, ec) != s.size || ec) return false;
+    std::ifstream in(file, std::ios::binary);
+    std::vector<char> buf(1 << 16);
+    std::uint32_t crc = crc32(0L, Z_NULL, 0);
+    while (in) {
+        in.read(buf.data(), static_cast<std::streamsize>(buf.size()));
+        crc = crc32(crc, reinterpret_cast<const Bytef*>(buf.data()), static_cast<uInt>(in.gcount()));
+    }
+    return !in.bad() && crc == s.crc;
+}
 
 inline bool sameBytes(const fs::path& a, const fs::path& b) {
     std::error_code ec;
@@ -333,7 +352,7 @@ inline std::vector<Step> makePlan(const fs::path& game, const fs::path& work, co
     for (const auto& z : entries) {
         if (z.dir()) continue;
         if (playerFile(z.name) && fs::exists(fs::symlink_status(game / fromUtf8(z.name), ec))) continue;   // theirs stays
-        Step s{z.name, targetFor(game, work, z.name), false};
+        Step s{z.name, targetFor(game, work, z.name), false, true, z.size, z.crc};
         s.hadOld = fs::exists(fs::symlink_status(game / fromUtf8(s.target), ec));
         if (foldCase(z.name) == "mc2.exe") exe = s; else plan.push_back(s);
     }
@@ -361,7 +380,9 @@ struct Journal {
     std::string version;
     std::vector<Step> plan;
     bool begun = false, committed = false, undone = false, finished = false;
+    std::vector<std::string> started;   // "step N <what>" lines: what the helper began (the rename itself may not have happened)
     bool unfinished() const { return begun && !committed && !undone; }   // a kill or a power cut stopped it: go on or undo
+    bool began(const std::string& what) const { return std::find(started.begin(), started.end(), what) != started.end(); }
 };
 inline std::optional<Journal> readJournal(const fs::path& work) {
     std::ifstream in(work / "journal.txt", std::ios::binary);
@@ -371,14 +392,29 @@ inline std::optional<Journal> readJournal(const fs::path& work) {
     if (!std::getline(in, line) || line != "mc2-update-journal 1") return std::nullopt;
     while (std::getline(in, line)) {
         if (line.rfind("version ", 0) == 0) j.version = line.substr(8);
-        else if (line.rfind("plan\t", 0) == 0) {
-            const auto a = line.find('\t', 5), b = a == std::string::npos ? a : line.find('\t', a + 1);
-            if (b == std::string::npos) return std::nullopt;
-            j.plan.push_back({line.substr(b + 1), line.substr(a + 1, b - a - 1), line.substr(5, a - 5) == "1"});
+        else if (line.rfind("plan\t", 0) == 0) {   // plan <hadOld> <target> <source> [<size> <crc>]
+            std::vector<std::string> f;
+            for (std::size_t at = 0, end = 0; end != std::string::npos; at = end + 1) {
+                end = line.find('\t', at);
+                f.push_back(line.substr(at, end == std::string::npos ? end : end - at));
+            }
+            if (f.size() != 4 && f.size() != 6) return std::nullopt;
+            Step s{f[3], f[2], f[1] == "1", false, 0, 0};
+            if (f.size() == 6) {
+                char* e1 = nullptr; char* e2 = nullptr;
+                s.size = std::strtoull(f[4].c_str(), &e1, 10);
+                s.crc = static_cast<std::uint32_t>(std::strtoul(f[5].c_str(), &e2, 10));
+                s.hasSum = !f[4].empty() && !f[5].empty() && *e1 == '\0' && *e2 == '\0';
+            }
+            j.plan.push_back(std::move(s));
+        }
+        else if (line.rfind("step ", 0) == 0) {
+            const auto sp = line.find(' ', 5);
+            if (sp != std::string::npos) j.started.push_back(line.substr(sp + 1));
         }
         else if (line == "begin") j.begun = true;
         else if (line == "commit") j.committed = true;
-        else if (line == "undone") j.undone = true;
+        else if (line == "undone") { j.undone = true; j.committed = false; }   // an undo that followed a commit that was not flushed wins
         else if (line == "finished") j.finished = true;
     }
     return j;
@@ -394,9 +430,32 @@ struct Options {
     std::function<void(double part, const std::string& text)> progress;
 };
 
+// A read-only file is replaced like any other: the attribute is cleared on the file that goes away (a kept copy is made first and keeps it).
+#ifdef _WIN32
+inline bool isReadOnly(const fs::path& p) {
+    const DWORD a = GetFileAttributesW(p.c_str());
+    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_READONLY) != 0;
+}
+inline void setReadOnly(const fs::path& p, bool on) {
+    DWORD a = GetFileAttributesW(p.c_str());
+    if (a == INVALID_FILE_ATTRIBUTES) return;
+    a = on ? (a | FILE_ATTRIBUTE_READONLY) : (a & ~static_cast<DWORD>(FILE_ATTRIBUTE_READONLY));
+    SetFileAttributesW(p.c_str(), a ? a : FILE_ATTRIBUTE_NORMAL);
+}
+#else
+inline bool isReadOnly(const fs::path&) { return false; }
+inline void setReadOnly(const fs::path&, bool) {}
+#endif
+inline void removeFile(const fs::path& p) {
+    std::error_code ec;
+    if (isReadOnly(p)) setReadOnly(p, false);
+    fs::remove(p, ec);
+}
+
 inline bool moveFile(const fs::path& from, const fs::path& to, std::chrono::milliseconds retry) {
     const auto due = std::chrono::steady_clock::now() + retry;
     for (;;) {
+        if (isReadOnly(to)) setReadOnly(to, false);
 #ifdef _WIN32
         if (MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
 #else
@@ -419,17 +478,30 @@ struct Outcome {
 inline bool undo(const Options& o, const Journal& j) {
     const fs::path work = workFolder(o.game, j.version);
     std::error_code ec;
+    const auto written = readJournal(work);   // what the journal says was begun (j may be the plan held in memory)
     for (auto it = j.plan.rbegin(); it != j.plan.rend(); ++it) {
         const auto game = o.game / fromUtf8(it->target), fresh = work / "new" / fromUtf8(it->source), old = work / "old" / fromUtf8(it->target);
-        const bool newIn = !fs::exists(fresh, ec);
-        if (foldCase(it->source) == "mc2.exe") {
-            if (newIn && fs::exists(old, ec)) { if (!moveFile(old, game, o.retry)) return false; }   // one replacing rename back
-            else if (newIn) { if (fs::exists(game, ec) && !moveFile(game, fresh, o.retry)) return false; }   // there was none before
-            else fs::remove(old, ec);                                                                     // only the kept link
+        // "Missing from new/" is not "installed" (a scanner removes files there). Installed = the new file is gone from new/ and what lies in
+        // the game folder is the new file: by size and checksum of the plan, or (an older journal) by the journal having begun that rename.
+        const bool placedLogged = written && (written->began("replace " + it->target) || written->began("new " + it->target));
+        const bool placed = !fs::exists(fresh, ec) && fs::exists(game, ec) && (it->hasSum ? matchesPlan(game, *it) : placedLogged);
+        if (!it->hadOld) {
+            if (!placed) continue;   // nothing of ours there: whatever is in the game folder is not ours to touch
+            fs::create_directories(fresh.parent_path(), ec);
+            if (!moveFile(game, fresh, o.retry)) return false;
             continue;
         }
-        if (newIn && fs::exists(game, ec) && !moveFile(game, fresh, o.retry)) return false;
-        if (it->hadOld && fs::exists(old, ec) && !moveFile(old, game, o.retry)) return false;
+        if (!fs::exists(old, ec)) continue;   // no kept copy: the file in the game folder is never touched
+        if (placed) {
+            if (!sameBytes(old, game) && !moveFile(old, game, o.retry)) return false;   // one replacing rename back
+            if (fs::exists(old, ec) && sameBytes(old, game)) removeFile(old);
+        } else if (!fs::exists(game, ec)) {
+            if (!moveFile(old, game, o.retry)) return false;   // an older journal moved it away
+        } else if (sameBytes(old, game)) {
+            const bool readOnly = isReadOnly(old);   // only the kept link or copy
+            removeFile(old);
+            if (readOnly) setReadOnly(game, true);
+        }
     }
     return durableAppend(work / "journal.txt", "undone");
 }
@@ -453,14 +525,17 @@ inline Outcome runPlan(const Options& o, const Journal& j) {
     const fs::path work = workFolder(o.game, j.version), journal = work / "journal.txt";
     std::error_code ec;
     int step = 0;
-    const auto next = [&](std::string_view what) {
-        if (o.beforeStep && !o.beforeStep(step)) return false;
-        return durableAppend(journal, "step " + std::to_string(step++) + " " + std::string(what));
-    };
     const auto rollBack = [&](const std::string& why) {
         writeLog(o.game, "undo: " + why);
         if (!undo(o, j)) return Outcome{Result::Failed, "could not undo after: " + why + "; the next start tries again"};
         return Outcome{Result::RolledBack, why};
+    };
+    // nullopt = go on; a kill (tests) stops here; a journal line that cannot be written (full disk) is an undo, never a stop with a half folder
+    const auto next = [&](const std::string& what) -> std::optional<Outcome> {
+        if (o.beforeStep && !o.beforeStep(step)) return Outcome{Result::Killed, {}};
+        if (!durableAppend(journal, "step " + std::to_string(step) + " " + what)) return rollBack("the working folder cannot be written");
+        ++step;
+        return std::nullopt;
     };
     if (!durableAppend(journal, "begin")) return {Result::Failed, "the working folder cannot be written"};
     for (std::size_t i = 0; i < j.plan.size(); ++i) {
@@ -469,27 +544,32 @@ inline Outcome runPlan(const Options& o, const Journal& j) {
         if (o.progress) o.progress(0.5 + 0.5 * static_cast<double>(i) / static_cast<double>(j.plan.size()), "Putting the new files in place");
         fs::create_directories(old.parent_path(), ec);
         fs::create_directories(game.parent_path(), ec);
-        if (foldCase(s.source) == "mc2.exe") {
-            if (s.hadOld) {
-                if (!next("keep mc2.exe")) return {Result::Killed, {}};
-                fs::remove(old, ec);
-                fs::create_hard_link(game, old, ec);
-                if (ec) { ec.clear(); fs::copy_file(game, old, fs::copy_options::overwrite_existing, ec); }
-                if (ec) return rollBack("the old mc2.exe could not be kept");
-            }
-            if (!next("replace mc2.exe")) return {Result::Killed, {}};
-            if (!moveFile(fresh, game, o.retry)) return rollBack("mc2.exe is held by another program");
-            continue;
-        }
+        // Every file that existed is kept like mc2.exe: the old one stays in the game folder until ONE replacing rename puts the new one there,
+        // so a stop never leaves a file missing. The keeper is a hard link, or a flushed copy (links impossible, or a read-only file: the
+        // attribute is shared by links, and the copy must keep it).
         if (s.hadOld) {
-            if (!next("old " + s.target)) return {Result::Killed, {}};
-            if (fs::exists(game, ec) && !moveFile(game, old, o.retry)) return rollBack(s.target + " is held by another program");
+            if (const auto stop = next("keep " + s.target)) return *stop;
+            removeFile(old);
+            const bool readOnly = isReadOnly(game);
+            ec.clear();
+            if (!readOnly) fs::create_hard_link(game, old, ec);
+            if (readOnly || ec) {
+                ec.clear();
+                fs::copy_file(game, old, fs::copy_options::overwrite_existing, ec);
+                if (!ec) {
+                    const bool copyReadOnly = isReadOnly(old);
+                    if (copyReadOnly) setReadOnly(old, false);
+                    if (!syncFile(old)) ec = std::make_error_code(std::errc::io_error);
+                    if (copyReadOnly) setReadOnly(old, true);
+                }
+            }
+            if (ec) return rollBack("the old " + s.target + " could not be kept");
         }
-        if (!next("new " + s.target)) return {Result::Killed, {}};
-        if (!moveFile(fresh, game, o.retry)) return rollBack(s.target + " could not be put in place");
+        if (const auto stop = next((s.hadOld ? "replace " : "new ") + s.target)) return *stop;
+        if (!moveFile(fresh, game, o.retry)) return rollBack(s.target + (s.hadOld ? " is held by another program" : " could not be put in place"));
     }
     if (o.beforeStep && !o.beforeStep(step)) return {Result::Killed, {}};
-    if (!durableAppend(journal, "commit")) return {Result::Failed, "the working folder cannot be written"};
+    if (!durableAppend(journal, "commit")) return rollBack("the working folder cannot be written");
     if (!finish(o, j)) return {Result::Failed, "the factory settings could not be recorded; the next start tries again"};
     return {Result::Done, "updated to " + j.version};
 }
@@ -501,10 +581,15 @@ inline Outcome recover(const Options& o) {
     if (!j) return {Result::Failed, "the journal is damaged"};
     if (j->committed) return finish(o, *j) ? Outcome{Result::Done, "updated to " + j->version} : Outcome{Result::Failed, "the factory settings could not be recorded; the next start tries again"};
     if (j->undone || !j->begun) return {Result::RolledBack, "the update was stopped before it changed the game"};
-    std::error_code ec;
-    const bool exeNew = !fs::exists(work / "new" / "mc2.exe", ec) && fs::exists(o.game / "mc2.exe", ec);
-    if (exeNew) {   // mc2.exe goes last: every other file is new already
-        if (!durableAppend(work / "journal.txt", "commit")) return {Result::Failed, "the working folder cannot be written"};
+    // Goes on only when every planned file is really in place with the size and checksum the plan recorded; a journal without them
+    // (older helper) or a file a scanner took away proves nothing: undo.
+    bool complete = !j->plan.empty();
+    for (const auto& s : j->plan) complete = complete && matchesPlan(o.game / fromUtf8(s.target), s);
+    if (complete) {
+        if (!durableAppend(work / "journal.txt", "commit")) {
+            if (!undo(o, *j)) return {Result::Failed, "could not undo the stopped update; the next start tries again"};
+            return {Result::RolledBack, "the working folder cannot be written"};
+        }
         if (!finish(o, *j)) return {Result::Failed, "the factory settings could not be recorded; the next start tries again"};
         return {Result::Done, "updated to " + j->version};
     }
@@ -552,7 +637,8 @@ inline Outcome apply(const Options& o) {
     fs::remove_all(work / "old", ec);
     fs::create_directories(work / "old", ec);
     std::string text = "mc2-update-journal 1\nversion " + o.version;
-    for (const auto& s : j.plan) text += std::string("\nplan\t") + (s.hadOld ? "1" : "0") + "\t" + s.target + "\t" + s.source;
+    for (const auto& s : j.plan)
+        text += std::string("\nplan\t") + (s.hadOld ? "1" : "0") + "\t" + s.target + "\t" + s.source + "\t" + std::to_string(s.size) + "\t" + std::to_string(s.crc);
     fs::remove(work / "journal.txt", ec);
     if (!durableAppend(work / "journal.txt", text)) return {Result::Failed, "the working folder cannot be written"};
     return runPlan(o, j);
@@ -578,5 +664,39 @@ inline std::vector<std::string> resumeCommand(const fs::path& game, int gamePid)
     return {toUtf8(work / "mc2_updater.exe"), "--game", toUtf8(game), "--zip", toUtf8(work / ("mc2-update-" + version + ".zip")),
             "--version", version, "--wait-pid", std::to_string(gamePid), "--restart"};   // UTF-8, as the other strings of the contract
 }
+
+// At most one resume per start of the game and two failed ones in all: the game counts a try before it starts the helper, the helper clears the
+// count when it ends with anything but "applying". The game says so once at the third start and then starts as usual.
+constexpr int maxResumeTries = 2;
+inline int resumeTries(const fs::path& game) {
+    std::ifstream in(workRoot(game) / "resume-tries.txt", std::ios::binary);
+    int n = 0;
+    if (!(in >> n) || n < 0) return 0;
+    return n;
+}
+inline bool noteResumeTry(const fs::path& game) {
+    const int n = resumeTries(game) + 1;
+    std::ofstream out(workRoot(game) / "resume-tries.txt", std::ios::binary | std::ios::trunc);
+    out << n << "\n";
+    return static_cast<bool>(out);
+}
+inline void clearResumeTries(const fs::path& game) {
+    std::error_code ec;
+    fs::remove(workRoot(game) / "resume-tries.txt", ec);
+}
+
+#ifdef _WIN32
+// A name for a lock that belongs to one game folder: "Local\mc2-<kind>-<hash of the folder>".
+inline std::wstring lockName(const wchar_t* kind, const fs::path& game) {
+    std::uint64_t h = 1469598103934665603ull;
+    std::string text = foldCase(toUtf8(game.lexically_normal()));
+    std::replace(text.begin(), text.end(), '\\', '/');
+    while (text.size() > 1 && text.back() == '/') text.pop_back();
+    for (const unsigned char c : text) h = (h ^ c) * 1099511628211ull;
+    wchar_t hex[17];
+    swprintf(hex, 17, L"%016llx", static_cast<unsigned long long>(h));
+    return std::wstring(L"Local\\mc2-") + kind + L"-" + hex;
+}
+#endif
 
 }   // namespace mc2::updater

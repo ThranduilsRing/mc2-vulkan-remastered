@@ -221,7 +221,7 @@ TEST_CASE("updater: an unchanged factory setting is replaced") {
     fs::remove_all(game);
 }
 
-TEST_CASE("updater: a kill after every journal step leaves the complete old or the complete new folder") {
+TEST_CASE("updater: a stop at any step, a scanner taking files from new/, then the restart path leaves the complete old or new folder") {
     const auto reference = scratch("reference");
     auto ro = install(reference);
     const Snapshot oldFolder = snapshot(reference);
@@ -231,13 +231,22 @@ TEST_CASE("updater: a kill after every journal step leaves the complete old or t
     const Snapshot newFolder = snapshot(reference);
     REQUIRE(steps > 8);
     int sawOld = 0, sawNew = 0;
+    for (const bool lose : {false, true})   // true: a scanner removes every file still in new/ while the helper is stopped
     for (int kill = 0; kill < steps; ++kill) {
         CAPTURE(kill);
+        CAPTURE(lose);
         const auto game = scratch("kill");
         auto o = install(game);
         o.beforeStep = [kill](int step) { return step != kill; };
         REQUIRE(apply(o).result == Result::Killed);
-        // the next start of the helper: no hook, it goes on or undoes
+        for (const auto& file : oldFolder) CHECK_MESSAGE(fs::exists(game / file.first), file.first << " is missing after a stop");   // the game can still start
+        const auto work = workFolder(game, "0.2.2");
+        std::error_code ec;
+        if (lose) fs::remove_all(work / "new", ec);
+        // the restart path: the game starts, finds the cut-off update, starts the helper copy, which finishes or undoes
+        writeState(game, "applying", "version 0.2.2");
+        write(work / "mc2_updater.exe", "helper");
+        CHECK(resumeCommand(game, 7).size() == 10);
         Options again = o;
         again.beforeStep = {};
         const auto r = apply(again);
@@ -249,7 +258,7 @@ TEST_CASE("updater: a kill after every journal step leaves the complete old or t
         sawOld += isOld;
         sawNew += isNew;
         // the journal is closed: a third start of the same helper finds nothing unfinished
-        const auto j = readJournal(workFolder(game, "0.2.2"));
+        const auto j = readJournal(work);
         REQUIRE(j);
         CHECK((j->committed || j->undone));
     }
@@ -258,6 +267,72 @@ TEST_CASE("updater: a kill after every journal step leaves the complete old or t
     std::error_code ec;
     fs::remove_all(scratch("kill"), ec);
     fs::remove_all(reference, ec);
+}
+
+TEST_CASE("updater: a journal line that cannot be written (full disk) undoes the update") {
+    const auto game = scratch("full");
+    auto o = install(game);
+    const auto before = snapshot(game);
+    const auto journal = workFolder(game, "0.2.2") / "journal.txt";
+    o.beforeStep = [&](int step) {   // the journal can no longer be appended to
+        if (step == 4) { std::error_code ec; fs::remove(journal, ec); fs::create_directory(journal, ec); }
+        return true;
+    };
+    const auto r = apply(o);
+    CHECK(r.result != Result::Killed);
+    CHECK(snapshot(game) == before);
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: a journal without sizes and checksums cannot prove a finished update: undone") {
+    const auto game = scratch("nosum");
+    auto o = install(game);
+    const Snapshot before = snapshot(game);
+    int last = 0;
+    o.beforeStep = [&](int step) { last = step; return true; };
+    REQUIRE(apply(o).result == Result::Done);
+    o = install(game);
+    o.beforeStep = [&](int step) { return step != last; };   // every file in place, the commit missing
+    REQUIRE(apply(o).result == Result::Killed);
+    const auto journal = workFolder(game, "0.2.2") / "journal.txt";
+    std::string text = read(journal), cut;
+    for (std::size_t at = 0; at < text.size();) {   // the plan lines as an older helper wrote them
+        const auto end = text.find('\n', at);
+        std::string line = text.substr(at, end - at);
+        if (line.rfind("plan\t", 0) == 0) for (int k = 0; k < 2; ++k) line.resize(line.rfind('\t'));
+        cut += line + "\n";
+        at = end + 1;
+    }
+    write(journal, cut);
+    o.beforeStep = {};
+    CHECK(apply(o).result == Result::RolledBack);
+    CHECK(snapshot(game) == before);
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: read-only files are replaced and the kept copy stays read-only") {
+    const auto game = scratch("readonly");
+    auto o = install(game);
+    for (const char* name : {"mc2.exe", "data/a.txt"}) fs::permissions(game / name, fs::perms::owner_write, fs::perm_options::remove);
+    REQUIRE(apply(o).result == Result::Done);
+    CHECK(read(game / "mc2.exe") == newExe);
+    CHECK(read(game / "data/a.txt") == "a new");
+    CHECK(read(workFolder(game, "0.2.2") / "old/data/a.txt") == "a old");
+    CHECK((fs::status(workFolder(game, "0.2.2") / "old/mc2.exe").permissions() & fs::perms::owner_write) == fs::perms::none);
+    std::error_code ec;
+    fs::remove_all(game, ec);
+}
+
+TEST_CASE("updater: the game starts the helper at most twice for one stopped update") {
+    const auto game = scratch("tries");
+    install(game);
+    CHECK(resumeTries(game) == 0);
+    REQUIRE(noteResumeTry(game));
+    REQUIRE(noteResumeTry(game));
+    CHECK(resumeTries(game) == maxResumeTries);
+    clearResumeTries(game);
+    CHECK(resumeTries(game) == 0);
+    fs::remove_all(game);
 }
 
 TEST_CASE("updater: a file that cannot be put in place undoes everything") {

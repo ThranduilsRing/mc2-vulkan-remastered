@@ -140,10 +140,14 @@ int work(const Args& a) {
         const auto j = up::readJournal(up::workFolder(a.game, a.version));
         if (word != "done" && j && (j->unfinished() || (j->committed && !j->finished))) word = "applying";
         up::writeState(a.game, word, word == "applying" ? "version " + a.version : reason);   // applying always names its version (resumeCommand)
+        if (word != "applying") up::clearResumeTries(a.game);   // the game counts its restarts of this helper; an end that is no stop resets it
         up::writeLog(a.game, std::string(word) + ": " + reason);
         say(shown);
         return word == "done" ? 0 : 1;
     };
+    // One helper per game folder: the game does not start a second one while this lock exists (a second start of the game during the wait).
+    static HANDLE lock = CreateMutexW(nullptr, FALSE, up::lockName(L"updater", a.game).c_str());
+    if (lock && GetLastError() == ERROR_ALREADY_EXISTS) { up::writeLog(a.game, "another helper runs for this folder"); return 1; }
     up::writeLog(a.game, "start version " + a.version);
     if (!waitForGame(a.pid, a.game)) return end("failed", "the game was not closed", L"The update was not started.");
     while (otherRunning(a.game)) {

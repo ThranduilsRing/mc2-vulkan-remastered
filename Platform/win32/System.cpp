@@ -251,8 +251,18 @@ ChildProcess SpawnBackground(const std::vector<std::string>& args, const char* l
     ChildProcess::Handle output(CreateFileW(wide(log).c_str(), GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
     if (output.value == INVALID_HANDLE_VALUE) return {nullptr, nullptr, static_cast<int>(GetLastError())};
     ChildProcess::Handle input(CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
-    STARTUPINFOW si{}; si.cb = sizeof(si); si.dwFlags = STARTF_USESTDHANDLES;
+    STARTUPINFOEXW sx{}; STARTUPINFOW& si = sx.StartupInfo; si.cb = sizeof(sx); si.dwFlags = STARTF_USESTDHANDLES;
     si.hStdOutput = output.value; si.hStdError = output.value; si.hStdInput = input.value;
+    // The child inherits only its own three standard handles, not every inheritable handle the game holds open (precooked.mc2pc, paks):
+    // a child that keeps one open stops a file replace of the updater and keeps a mod folder locked.
+    SIZE_T listSize = 0;
+    InitializeProcThreadAttributeList(nullptr, 1, 0, &listSize);
+    std::vector<char> listBuffer(listSize);
+    auto* list = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(listBuffer.data());
+    HANDLE inherited[2] = {input.value, output.value};   // distinct handles only; stderr is the same handle as stdout
+    const bool listed = listSize && InitializeProcThreadAttributeList(list, 1, 0, &listSize);
+    const bool listSet = listed && UpdateProcThreadAttribute(list, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited, sizeof(inherited), nullptr, nullptr);
+    sx.lpAttributeList = listSet ? list : nullptr;
     PROCESS_INFORMATION pi{};
     ChildProcess::Handle job(managed ? CreateJobObjectW(nullptr, nullptr) : nullptr);
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{}; limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
@@ -260,9 +270,11 @@ ChildProcess SpawnBackground(const std::vector<std::string>& args, const char* l
     std::wstring cmd;
     for (const auto& arg : args) { if (!cmd.empty()) cmd += L' '; cmd += quote(wide(arg)); }
     // background-launch: redirected trusted tool, no console; managed children cannot escape their job during startup.
-    bool ok = ready && CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, TRUE,
-        CREATE_NO_WINDOW | (idle ? IDLE_PRIORITY_CLASS : BELOW_NORMAL_PRIORITY_CLASS) | (managed ? CREATE_SUSPENDED : 0), nullptr, nullptr, &si, &pi);
+    bool ok = ready && listSet && CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, TRUE,
+        CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT | (idle ? IDLE_PRIORITY_CLASS : BELOW_NORMAL_PRIORITY_CLASS) | (managed ? CREATE_SUSPENDED : 0), nullptr, nullptr, &si, &pi);
     int error = ok ? 0 : static_cast<int>(GetLastError());
+    if (!ok && error == 0) error = ERROR_INVALID_PARAMETER;
+    if (listed) DeleteProcThreadAttributeList(list);
     if (ok && managed) {
         if (!AssignProcessToJobObject(job.value, pi.hProcess)) {
             error = static_cast<int>(GetLastError()); TerminateProcess(pi.hProcess, error); CloseHandle(pi.hProcess); ok = false;

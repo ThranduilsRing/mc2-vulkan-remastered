@@ -18,6 +18,12 @@
 #include <chrono>
 #include <thread>
 #include <filesystem>
+#if defined(PLATFORM_WINDOWS) && !defined(DISABLE_GAMEOS_MAIN)
+#include <cstdlib>
+#include <cstring>
+#include "../../tools/mc2_updater/apply.h"   // 1570: resumeCommand at the very start of the game
+#include "Platform/Process.hpp"
+#endif
 #include <print>
 #include <stdexcept>
 #include <string_view>
@@ -870,8 +876,44 @@ namespace {
 // The early-exit checks, the gate invalidation, the [CONFIG v1] dump and every other ordering-critical statement stay
 // here in their original order; the large self-contained blocks are the file-static helpers above, called at the
 // same points.
+#if defined(PLATFORM_WINDOWS) && !defined(DISABLE_GAMEOS_MAIN)
+// 1570: an update that was cut off (a kill, a power cut) leaves state.txt at "applying". Before anything opens a game file: start the helper copy
+// of the working folder, which finishes or undoes it and starts the game again, and quit. True = the game quits. A helper that cannot be
+// started never stops the game. Not in tests, lane or editor starts, not while another game or a helper of this folder runs, and at most
+// maxResumeTries helper starts in all (the helper clears the count when it ends), so game and helper never loop.
+static bool resumeStoppedUpdate(int argc, char** argv)
+{
+    namespace up = mc2::updater;
+    for (int i = 1; i < argc; ++i)
+        if (!std::strcmp(argv[i], "--editor") || !std::strcmp(argv[i], "--headless")) return false;
+    for (const char* name : {"MC2_DEV", "MC2_SMOKE_MODE", "MC2_INPUT_SCRIPT"})
+        if (const char* v = std::getenv(name); v && *v) return false;
+    std::error_code ec;
+    const std::filesystem::path game = std::filesystem::absolute(".", ec).lexically_normal();
+    if (ec) return false;
+    if (!std::filesystem::exists(up::workRoot(game) / "state.txt", ec)) return false;
+    if (const auto others = mc2::platform::OtherGameProcesses(); !others || *others > 0) return false;   // a second running game
+    if (HANDLE helper = OpenMutexW(SYNCHRONIZE, FALSE, up::lockName(L"updater", game).c_str())) { CloseHandle(helper); return false; }
+    const auto command = up::resumeCommand(game, mc2::platform::ProcessId());
+    if (command.empty()) return false;
+    const int tries = up::resumeTries(game);
+    if (tries >= up::maxResumeTries) {
+        if (tries == up::maxResumeTries && up::noteResumeTry(game))   // said once; later starts are quiet
+            MessageBoxW(nullptr, L"A game update was stopped half way and the update helper could not finish it in two tries. The game starts now. "
+                                 L"If it does not run, get the game again from the release page.", L"MechCommander 2", MB_OK | MB_ICONWARNING);
+        return false;
+    }
+    if (!up::noteResumeTry(game)) return false;
+    const auto child = mc2::platform::SpawnBackground(command, (up::workRoot(game) / "helper-start.log").string().c_str(), false, false);
+    return child.process != nullptr;
+}
+#endif
+
 int gameos_main(int argc, char** argv)
 {
+#if defined(PLATFORM_WINDOWS) && !defined(DISABLE_GAMEOS_MAIN)
+    if (resumeStoppedUpdate(argc, argv)) return 0;
+#endif
     const bool playerLog = mc2::platform::UsePlayerLog();
     if (!playerLog) {
         setvbuf(stdout, nullptr, _IONBF, 0);
