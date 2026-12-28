@@ -219,10 +219,16 @@ bool missionFitOpordApplies(const MissionFitBrain& brain, unsigned long numWarri
 void Mission::loadMissionFitOpord(MissionInitFrame& f) {
 	auto& missionFileName = f.missionFileName; auto& numWarriors = f.numWarriors;
 	const bool opordEnabled = mc2::brainpolicy::techBrain();
+	bool authoredLoaded = false;
 	File authoredFile;
 	if (authoredFile.open(missionFileName) == NO_ERR) {
-		authoredMissionText.resize(authoredFile.getLength());
-		authoredFile.read(reinterpret_cast<MemoryPtr>(authoredMissionText.data()), static_cast<long>(authoredMissionText.size()));
+		const unsigned long authoredSize = authoredFile.getLength();
+		authoredMissionText.resize(authoredSize);
+		authoredLoaded = authoredFile.read(reinterpret_cast<MemoryPtr>(authoredMissionText.data()), static_cast<long>(authoredSize)) == static_cast<long>(authoredSize);
+		if (!authoredLoaded) {
+			authoredMissionText.clear();
+			mc2::content::error(mc2::content::Kind::MissionData, static_cast<const char*>(missionFileName), "mission file read failed; order data unavailable");
+		}
 	}
 	// BRAIN-MISSIONFIT-OPORD-CONSUMER-1: drive declarative patrol from the inline Brain{}
 	// PrimaryOPORD blocks in mission.fit (carver_v_enhanced format). FitIniFile cannot see
@@ -230,16 +236,14 @@ void Mission::loadMissionFitOpord(MissionInitFrame& f) {
 	// NOT fopen). Gate MC2_BRAIN_MISSIONFIT_OPORD (default OFF). Populates the existing
 	// MechBrainRuntime patrol structures (BRAIN-OPORD-COREPATROL-1); the brain bundle drives them
 	// (the patrol FIELDS persist through later _ai.fit/tactic loaders, which only touch mode).
-	if (opordEnabled) {
-		File mfFile;
-		if (mfFile.open(missionFileName) == NO_ERR) {
-			unsigned long mfSz = mfFile.getLength();
-			char* mfBuf = static_cast<char*>(malloc(mfSz + 1));
-			if (mfBuf) {
-				mfFile.read(reinterpret_cast<MemoryPtr>(mfBuf), static_cast<long>(mfSz));
-				mfBuf[mfSz] = '\0';
-				MissionFitBrain* mfBrains = static_cast<MissionFitBrain*>(malloc(sizeof(MissionFitBrain) * 128));
-				int mfN = mfBrains ? parseMissionFitBrains(mfBuf, mfBrains, 128) : 0;
+	if (opordEnabled && authoredLoaded) {
+		{
+			MissionFitBrain* mfBrains = static_cast<MissionFitBrain*>(malloc(sizeof(MissionFitBrain) * 128));
+			if (!mfBrains) {
+				mc2::content::error(mc2::content::Kind::MissionData, static_cast<const char*>(missionFileName), "mission order block allocation failed; AI orders not loaded");
+			}
+			if (mfBrains) {
+				int mfN = parseMissionFitBrains(authoredMissionText.c_str(), mfBrains, 128);
 				int mfPatrol = 0, mfGuard = 0, mfSentry = 0, mfEscort = 0, mfOther = 0;
 				for (int r = 0; r < mfN; ++r) {
 					const MissionFitBrain& b = mfBrains[r];
@@ -363,10 +367,8 @@ void Mission::loadMissionFitOpord(MissionInitFrame& f) {
 						authoredOpordPilots.push_back(static_cast<std::uint32_t>(b.warriorIndex));
 				}
 				mc2::fmt::print_err("[MISSIONFIT_OPORD] parsed {:d} Brain{{}} record(s): patrol={:d} guard={:d} sentry={:d} escort={:d} other={:d}\n", mc2::fmt::as_i32(mfN), mc2::fmt::as_i32(mfPatrol), mc2::fmt::as_i32(mfGuard), mc2::fmt::as_i32(mfSentry), mc2::fmt::as_i32(mfEscort), mc2::fmt::as_i32(mfOther));
-				if (mfBrains) free(mfBrains);
-				free(mfBuf);
+				free(mfBrains);
 			}
-			mfFile.close();
 		}
 	}
 }
