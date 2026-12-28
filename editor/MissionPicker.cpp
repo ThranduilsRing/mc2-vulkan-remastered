@@ -239,15 +239,17 @@ protected:
 		}
 		const std::string name = m->name;
 		std::error_code ec;
-		for (const char* ext : {".pak", ".fit"})
+		// The .fit goes first: a failure after the .pak is gone would leave a shipped pak mixed with an edited fit.
+		for (const char* ext : {".fit", ".pak"})
 		{
 			fs::remove(overridePath(InstallRoot(), *m, ext), ec);
 			if (ec)
 			{
 				mc2::vfs::invalidate();
 				const std::string error = "Revert failed: " + ec.message();
-				SetDlgItemText(IDC_MP_INFO, error.c_str());
 				SetStatus(error);
+				refresh();   // resets the armed button; the list shows what is left
+				SetDlgItemText(IDC_MP_INFO, error.c_str());
 				return;
 			}
 		}
