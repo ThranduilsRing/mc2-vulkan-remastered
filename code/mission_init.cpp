@@ -3,6 +3,7 @@
 #include "content_error.h"
 #include "footprints.h"
 #include "../GameOS/gameos/gos_render.h"
+#include "../GameOS/gameos/gos_hdri.h"
 // Mission: Mission::init, the mission load sequence.
 // Declared in the class headers; shared names in mission_internal.h.
 #include "mission_internal.h"
@@ -490,7 +491,8 @@ void Mission::initSkyAndTeamReset(MissionInitFrame& f) {
 		if ((theSkyNumber < 1) || (theSkyNumber > 21))
 			theSkyNumber = DEFAULT_SKY;
 	}
-		
+	gos_PrefetchSkyNumber(static_cast<int>(theSkyNumber));   // the decode runs on the worker until missionLoaded takes it
+
 	loadProgress = 10.0f;
 
 	result = missionFile->seekBlock("Teams");

@@ -98,6 +98,15 @@ void gosPostProcess::setSkyNumber(int skyNumber)
     }
 }
 
+void gosPostProcess::prefetchSkyNumber(int skyNumber)
+{
+    if (!hdriEnabled_ || skyNumber < 1 || skyNumber > 21) return;
+    const char* newPath = RenderCore::lookupHdriForSkyNumber(skyNumber, mc2::options::current().brightDaySky).exrPath;
+    if (std::strncmp(hdriCurrentPath_, newPath, sizeof(hdriCurrentPath_)) == 0) return;
+    char tierPath[256];
+    (void)prefetchHdriSource(RenderCore::hdriTierPath(newPath, RenderCore::kHdriTierK[0], tierPath) ? tierPath : newPath);
+}
+
 void gosPostProcess::loadHdri(mc2::czstring path, float* outSunAz, bool* outSunValid)
 {
     hdriCpu_.reset();

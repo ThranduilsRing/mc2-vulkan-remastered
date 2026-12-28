@@ -27,6 +27,8 @@ bool decodeHdriSource(mc2::czstring path, float* outSunAzGL, bool* outSunValid, 
 // Start decoding the default menu sky on the prewarm worker now, so the first frame adopts it instead of waiting for it.
 // WHY: the menu sky decode is seconds of CPU; started at the first frame it blocks the intro, started during engine init it overlaps the load zones.
 void gos_PrefetchDefaultSky();
+// The same for the mission sky as soon as its number is known (mission file or save): the decode runs while the rest of the load does.
+void gos_PrefetchSkyNumber(int skyNumber);
 // The prefetch itself: false when one is already pending.
 bool prefetchHdriSource(mc2::czstring path);
 

@@ -259,6 +259,11 @@ void gos_PrefetchDefaultSky()
     if (gosPostProcess* pp = getGosPostProcess()) pp->prefetchDefaultSky();
 }
 
+void gos_PrefetchSkyNumber(int skyNumber)
+{
+    if (gosPostProcess* pp = getGosPostProcess()) pp->prefetchSkyNumber(skyNumber);
+}
+
 bool prefetchHdriSource(mc2::czstring path)
 {
     if (!path || !*path || g_hdriPrefetch.job) return false;
