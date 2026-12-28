@@ -8,7 +8,7 @@
 namespace vk_water_detail {
 namespace {
 struct WaveField : mc2vk::IslandState {
-    static constexpr uint32_t kSize = 512, kLevels = 10, kLayers = 3, kGroups = 5464, kFftLines = 896, kDirectFrom = 3, kDirectGroups = 88;   // 8 x 8 groups over all levels, over the levels from 3 on; 512 + 256 + 128 lines (sizes: water_wave_tile.slang)
+    static constexpr uint32_t kSize = 512, kLevels = 10, kLayers = 3, kGroups = 5464, kFftRowGroups = 224, kFftColumns = 896, kDirectFrom = 3, kDirectGroups = 88;   // 8 x 8 groups over all levels, over the levels from 3 on; (512 + 256 + 128) / 4 row groups and 512 + 256 + 128 columns (sizes: water_wave_tile.slang)
     bool bound[mc2vk::kMaxFramesInFlight]{};
     VkBuffer ring[mc2vk::kMaxFramesInFlight]{};
     VkDescriptorSet sets[mc2vk::kMaxFramesInFlight]{};
@@ -141,12 +141,18 @@ void record_wave_field(WaterIsland* s, VkCommandBuffer cb, uint32_t par, uint32_
     vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, b.layout.get(), 0, 1, &b.sets[par], 1, &frameOffset);
     const int32_t from = b.fft ? static_cast<int32_t>(WaveField::kDirectFrom) : 0;
     vkCmdPushConstants(cb, b.layout.get(), VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(from), &from);
-    vkCmdDispatch(cb, b.fft ? WaveField::kDirectGroups : WaveField::kGroups, WaveField::kLayers, 1);
+    {
+        MC2_VK_GPU_SCOPE(directScope, cb, "VKIsl.Water.WaveField.Direct");
+        vkCmdDispatch(cb, b.fft ? WaveField::kDirectGroups : WaveField::kGroups, WaveField::kLayers, 1);
+    }
     if (b.fft) {   // rows write the complex rows, columns read them back: both in the levels' own texels
         mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_COMPUTE, b.fft.get());
         for (int32_t column = 0; column < 2; ++column) {
             vkCmdPushConstants(cb, b.layout.get(), VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(column), &column);
-            vkCmdDispatch(cb, WaveField::kFftLines, WaveField::kLayers, 1);
+            {
+                MC2_VK_GPU_SCOPE(fftScope, cb, column ? "VKIsl.Water.WaveField.Columns" : "VKIsl.Water.WaveField.Rows");
+                vkCmdDispatch(cb, column ? WaveField::kFftColumns : WaveField::kFftRowGroups, WaveField::kLayers, 1);
+            }
             if (column == 0)
                 mc2vk::sync::cmdImageBarrier(ctx, cb, b.image.get(), kWaveRange, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                     VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
