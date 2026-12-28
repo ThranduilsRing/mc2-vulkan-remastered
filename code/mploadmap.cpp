@@ -371,6 +371,8 @@ void MPLoadMap::addFile( mc2::czstring pFileName, bool bSeedSingle )
 			}
 		}
 	}
+	else
+		mc2::fmt::print_err("[MP_LOADMAP] map file open failed: {}\n", mc2::fmt::safe(static_cast<const char*>(path)));
 }
 
 void MPLoadMap::seedFromFile( mc2::czstring pFileName )
@@ -381,6 +383,7 @@ void MPLoadMap::seedFromFile( mc2::czstring pFileName )
 	CSVFile file;
 	if ( NO_ERR != file.open( path ) )
 	{
+		mc2::fmt::print_err("[MP_LOADMAP] mission list open failed: {}\n", mc2::fmt::safe(static_cast<const char*>(path)));
 		Assert( 0, 0, "couldn't open multiplayer mission .csv file" );
 		return;
 	}
@@ -443,7 +446,9 @@ void MPLoadMap::seedFromCampaign()
 			 if ( strlen( campaignFileName ) && ( newest.group || newest.missions ) )
 			 {
 				FitIniFile campaignFile;
-				if ( NO_ERR == campaignFile.open( campaignFileName ) )
+				if ( NO_ERR != campaignFile.open( campaignFileName ) )
+					mc2::fmt::print_err("[MP_LOADMAP] campaign file open failed: {}\n", mc2::fmt::safe(campaignFileName));
+				else
 				{
 					for ( int i = 0; i < group+1; i++ )
 					{
