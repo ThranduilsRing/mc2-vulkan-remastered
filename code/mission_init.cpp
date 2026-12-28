@@ -670,6 +670,8 @@ void Mission::initTeamsAndCommanders(MissionLoadType loadType, glm::vec3* dropZo
 			"Mission::init: maxCommanderID %ld >= MAX_COMMANDERS %d -- bounding (Commander::commanders[] write overflow)",
 			maxCommanderID, MAX_COMMANDERS))
 		maxCommanderID = MAX_COMMANDERS - 1;
+	// Decide "no parts" before the raise below; the raise only protects the arrays.
+	const bool missionHasNoParts = (maxTeamID < 0) || (maxCommanderID < 0);
 	maxTeamID = std::max<long>(maxTeamID, 0);
 	maxCommanderID = std::max<long>(maxCommanderID, 0);
 	for (int i = 0; i <= maxTeamID; i++) {
@@ -701,10 +703,10 @@ void Mission::initTeamsAndCommanders(MissionLoadType loadType, glm::vec3* dropZo
 		// aligned with the existing CRASH-HARDEN STOP (b71702ba) below -- in
 		// fatal mode the verify stops first with the same message; in log/off
 		// mode the legacy STOP path is preserved unchanged.
-		MC2_VERIFY((Team::teams[0] != nullptr) && (Commander::commanders[0] != nullptr),
+		MC2_VERIFY(!missionHasNoParts && (Team::teams[0] != nullptr) && (Commander::commanders[0] != nullptr),
 			"mission has no commanders -- invalid mission data (no [Parts] with TeamId/CommanderId): %s",
 			missionName ? missionName : "(null)");
-		if ((Team::teams[0] == nullptr) || (Commander::commanders[0] == nullptr))
+		if (missionHasNoParts || (Team::teams[0] == nullptr) || (Commander::commanders[0] == nullptr))
 			STOP(("mission has no commanders -- invalid mission data (no [Parts] with TeamId/CommanderId): %s",
 			      missionName ? missionName : "(null)"));
 		Team::home = Team::teams[0];
