@@ -313,7 +313,7 @@ TEST_CASE("updater: a journal without sizes and checksums cannot prove a finishe
 TEST_CASE("updater: read-only files are replaced and the kept copy stays read-only") {
     const auto game = scratch("readonly");
     auto o = install(game);
-    for (const char* name : {"mc2.exe", "data/a.txt"}) fs::permissions(game / name, fs::perms::owner_write, fs::perm_options::remove);
+    for (const char* name : {"mc2.exe", "data/a.txt"}) fs::permissions(game / name, fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write, fs::perm_options::remove);
     REQUIRE(apply(o).result == Result::Done);
     CHECK(read(game / "mc2.exe") == newExe);
     CHECK(read(game / "data/a.txt") == "a new");

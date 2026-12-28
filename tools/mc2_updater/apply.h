@@ -557,10 +557,9 @@ inline Outcome runPlan(const Options& o, const Journal& j) {
                 ec.clear();
                 fs::copy_file(game, old, fs::copy_options::overwrite_existing, ec);
                 if (!ec) {
-                    const bool copyReadOnly = isReadOnly(old);
-                    if (copyReadOnly) setReadOnly(old, false);
+                    setReadOnly(old, false);   // to flush it; the kept copy gets the game file's attribute back below
                     if (!syncFile(old)) ec = std::make_error_code(std::errc::io_error);
-                    if (copyReadOnly) setReadOnly(old, true);
+                    if (readOnly) setReadOnly(old, true);
                 }
             }
             if (ec) return rollBack("the old " + s.target + " could not be kept");
