@@ -1435,6 +1435,7 @@ bool VulkanContext::wait(const GpuTicket& t, uint64_t timeoutNs, std::string_vie
     // whose acquire semaphore signals late) cannot freeze the message loop into Windows' "not responding" (unfocused-not-responding).
     const VkResult r = [&] {
         MC2_LOAD_SCOPE("gpuwait.timeline");
+        mc2::load::Scope byWhy(mc2::load::entry(why));   // one row per caller; every `why` is a string literal, so the view stays valid
         if (present_thread::onWorker()) return vkWaitSemaphores(device_, &wi, timeoutNs);
         constexpr uint64_t kSliceNs = 50ull * 1000 * 1000;
         for (uint64_t left = timeoutNs;;) {
