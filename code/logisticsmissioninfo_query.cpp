@@ -382,6 +382,8 @@ bool LogisticsMissionInfo::	showChooseMission()
 
 bool	LogisticsMissionInfo::canHaveSalavageCraft()
 {
+	if ( !groups || currentStage < 0 || currentStage >= groupCount )
+		return false;
 	MissionGroup* pGroup = &groups[currentStage]; 
 	return pGroup->mission(currentMission)->enableSalavageCraft;
 
@@ -389,31 +391,43 @@ bool	LogisticsMissionInfo::canHaveSalavageCraft()
 
 bool LogisticsMissionInfo::canHaveRepairTruck()
 {
+	if ( !groups || currentStage < 0 || currentStage >= groupCount )
+		return false;
 	MissionGroup* pGroup = &groups[currentStage]; 
 	return pGroup->mission(currentMission)->enableRepairTruck;
 }
 bool	LogisticsMissionInfo::canHaveScoutCopter()
 {
+	if ( !groups || currentStage < 0 || currentStage >= groupCount )
+		return false;
 	MissionGroup* pGroup = &groups[currentStage]; 
 	return pGroup->mission(currentMission)->enableScoutCopter;
 }
 bool	LogisticsMissionInfo::canHaveArtilleryPiece()
 {
+	if ( !groups || currentStage < 0 || currentStage >= groupCount )
+		return false;
 	MissionGroup* pGroup = &groups[currentStage]; 
 	return pGroup->mission(currentMission)->enableArtilleryPiece;
 }
 bool	LogisticsMissionInfo::canHaveAirStrike()
 {
+	if ( !groups || currentStage < 0 || currentStage >= groupCount )
+		return false;
 	MissionGroup* pGroup = &groups[currentStage]; 
 	return pGroup->mission(currentMission)->enableAirStrike;
 }
 bool	LogisticsMissionInfo::canHaveSensorStrike()
 {
+	if ( !groups || currentStage < 0 || currentStage >= groupCount )
+		return false;
 	MissionGroup* pGroup = &groups[currentStage]; 
 	return pGroup->mission(currentMission)->enableSensorStrike;
 }
 bool	LogisticsMissionInfo::canHaveMineLayer()
 {
+	if ( !groups || currentStage < 0 || currentStage >= groupCount )
+		return false;
 	MissionGroup* pGroup = &groups[currentStage]; 
 	return pGroup->mission(currentMission)->enableMineLayer;
 }
