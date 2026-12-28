@@ -292,10 +292,7 @@ void ObjectiveDlg::LoadDialogValues() {
 			OnSelchangeGroup();
 			m_Mech.SetCurSel( ulIndex );
 		}
-		else
-		{
-			m_ModifiedObjective.ModelID( -1 );	// unknown model: saving must not write item 0's id over it
-		}
+		// An unknown id leaves the combos unset: the dialog no longer shows or saves item 0 for it.
 	}
 
 	UpdateData(FALSE);
