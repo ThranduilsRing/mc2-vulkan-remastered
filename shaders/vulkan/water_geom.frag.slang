@@ -1394,7 +1394,7 @@ void main([[vk::location(0)]] float4 Color,
                     }
                 } else {
                     clamped = any(abs(lookupShift) > float2(WP_REACH_X, WP_REACH_Y));
-                    geometry=u_waterReflection.Sample(planarLookupUV(reflectionUV, lookupShift, u_waterScreenSize, imageSize));
+                    geometry=u_waterReflection.SampleLevel(planarLookupUV(reflectionUV, lookupShift, u_waterScreenSize, imageSize), 0.0);
                 }
                 // 1083 proof views, drawn as a dither so a row's share of lit pixels is its mean through any tonemap: 8 the mirror's alpha,
                 // 9 the alpha of one tap without ripple or shift, 10 the pixels the reach clamp moves.

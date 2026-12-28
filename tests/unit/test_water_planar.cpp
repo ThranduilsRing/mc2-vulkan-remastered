@@ -272,6 +272,8 @@ TEST_CASE("water planar: shader clamps complete shifts before mapping to the rim
     CHECK(shader.find("float2 shiftReach = float2(WP_REACH_X, WP_REACH_Y - 3.5 * 0.0125);")!=std::string::npos);
     CHECK(shader.find("clamp(lookupShift + rip, -shiftReach, shiftReach)")!=std::string::npos);
     CHECK(shader.find("planarLookupUV(reflectionUV, shift + float2(0.0, smear * at)")!=std::string::npos);
+    CHECK(shader.find("SampleLevel(planarLookupUV(reflectionUV, shift + float2(0.0, smear * at), u_waterScreenSize, imageSize), tapLod)")!=std::string::npos);
+    CHECK(shader.find("SampleLevel(planarLookupUV(reflectionUV, lookupShift, u_waterScreenSize, imageSize), 0.0)")!=std::string::npos);
     CHECK(shader.find("clamp(reflectionUV + rip")==std::string::npos);
     CHECK(shader.find("float smear = kLowWater != 0 ? min(0.0125, 4.0 * halfTexel.y) : 0.0125;")==std::string::npos);
     CHECK(shader.find("float calmSmear = min(0.0125, 2.0 * halfTexel.y);")!=std::string::npos);
