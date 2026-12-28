@@ -198,6 +198,7 @@ void MPLoadMap::beginSingleMission()
 	group = 0;
 	groups = {"Stock MC2", "Loose maps"};
 	packRows.clear();
+	cachedLists.clear();
 	if ( !packScan.valid() )
 		packScan = PlayerFrontEnd::scanPackMissions();
 	if ( mapListPage )
@@ -214,6 +215,24 @@ void MPLoadMap::beginSingleMission()
 void MPLoadMap::seedDialog( bool bSeedSingle )
 {
 	mapList.removeAllItems( true );
+
+	if ( bSeedSingle && group >= 0 && group < static_cast<int>( cachedLists.size() ) && cachedLists[group].built )
+	{
+		for ( const auto& row : cachedLists[group].rows )
+		{
+			aLocalizedListItem* pEntry = new aLocalizedListItem();
+			*pEntry = templateItem;
+			pEntry->resize( row.width, pEntry->height() );
+			pEntry->setHiddenText( row.hidden.c_str() );
+			pEntry->setText( row.text.c_str() );
+			pEntry->sizeToText();
+			mapList.AddItem( pEntry );
+		}
+		setDefsElementTextureNode( kMpMapKey, 0 );
+		mapList.SelectItem( 0 );
+		updateMapInfo();
+		return;
+	}
 
 	// Maps come from the merged VFS index (mods + loose + FST), so a mod-only or FST-only map
 	// is listed. Enumerated at menu time only; sorted by key, one entry per name.
@@ -256,6 +275,20 @@ void MPLoadMap::seedDialog( bool bSeedSingle )
 	else 
 	{
 		seedFromFile( "Multi" );
+	}
+
+	if ( bSeedSingle )
+	{
+		if ( group >= static_cast<int>( cachedLists.size() ) )
+			cachedLists.resize( group + 1 );
+		auto& cache = cachedLists[group];
+		cache.built = true;
+		cache.rows.clear();
+		for ( long i = 0; i < mapList.GetItemCount(); i++ )
+		{
+			const auto* item = static_cast<const aLocalizedListItem*>( mapList.GetItem( i ) );
+			cache.rows.push_back( { item->getHiddenText(), item->getText(), static_cast<long>( item->width() ) } );
+		}
 	}
 
 	setDefsElementTextureNode( kMpMapKey, 0 );
@@ -456,6 +489,7 @@ void MPLoadMap::seedFromCampaign()
 void MPLoadMap::end()
 {
 	LogisticsDialog::end();
+	cachedLists.clear();
 	setDefsElementTextureNode( kMpMapKey, 0 );
 	setDefsElementTextureNode( kMpMapKey, 0 );
 }
