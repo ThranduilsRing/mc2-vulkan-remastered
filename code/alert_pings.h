@@ -73,7 +73,11 @@ inline std::vector<Request>& pendingPilots() {
 }
 inline void request(const void* pilot, float x, float y, float z, double when) {
     auto& pending = pendingPilots();
-    if (pilot && pending.size() < 64) pending.push_back(Request{pilot, x, y, z, when});
+    if (!pilot) return;
+    // Requests pile up while the map is closed: drop the ones already run out, and the oldest when still full, so a fresh call is never refused.
+    std::erase_if(pending, [when](const Request& r) { return when - r.when >= kLifeSeconds; });
+    if (pending.size() >= 64) pending.erase(pending.begin());
+    pending.push_back(Request{pilot, x, y, z, when});
 }
 inline PingList& hudPings() {
     static PingList list;

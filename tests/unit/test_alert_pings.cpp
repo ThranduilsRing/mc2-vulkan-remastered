@@ -51,5 +51,9 @@ TEST_CASE("alert pings: requests are bounded and ignore null pilots") {
     int pilot = 0;
     for (int i = 0; i < 100; ++i) request(&pilot, 0.f, 0.f, 0.f, 0.0);
     CHECK(pendingPilots().size() == 64);
+    request(&pilot, 1.f, 2.f, 3.f, 10.0);   // the 64 queued calls ran out: the fresh one is kept, and alone
+    REQUIRE(pendingPilots().size() == 1);
+    CHECK(pendingPilots()[0].x == 1.f);
+    CHECK(pendingPilots()[0].when == 10.0);
     pendingPilots().clear();
 }
