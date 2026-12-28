@@ -188,10 +188,10 @@ TEST_CASE("WaterWaves/fft: the transform of the three finest levels equals the d
         int bits = 0; while ((1 << bits) < size) ++bits;
         std::vector<float2> in = v;
         for (int c = 0; c < size; ++c) v[wtRev(c, bits)] = in[c];
-        for (int hf = 1; hf < size; hf *= 2)
+        for (int lg = 0, hf = 1; hf < size; ++lg, hf *= 2)
             for (int b = 0; b < size / 2; ++b) {
-                const int lo = wtLo(b, hf);
-                const float2 u = v[lo], t = wtMul(wtTwiddle(b, hf), v[lo + hf]);
+                const int lo = wtLo(b, lg);
+                const float2 u = v[lo], t = wtMul(wtTwiddle(b, lg), v[lo + hf]);
                 v[lo] = u + t; v[lo + hf] = u - t;
             }
     };
