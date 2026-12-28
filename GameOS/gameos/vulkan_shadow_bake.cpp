@@ -575,7 +575,7 @@ void ShadowBake::retire(uint64_t epoch) {
         const uint32_t tail = static_cast<uint32_t>(tiles * kQueriesPerTile);
         const uint32_t first = recordedMask_ ? 0u : tail + 2;
         std::vector<uint64_t> ts(queryCount_, 0);
-        if (vkGetQueryPoolResults(device_, queries_.get(), first, queryCount_ - first, (queryCount_ - first) * sizeof(uint64_t), ts.data() + first,
+        if (mc2vk::infra::queryPoolResults(device_, queries_.get(), first, queryCount_ - first, (queryCount_ - first) * sizeof(uint64_t), ts.data() + first,
                                   sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
             const double ms = timestampPeriodNs_ * 1e-6;
             auto span = [&](uint32_t a, uint32_t b) { return static_cast<double>(ts[b] - ts[a]) * ms; };
@@ -1201,7 +1201,7 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
     if (timed_ && incQueryUsed_[par]) {
         uint64_t ts[queryStride] = {};
         const uint32_t count = 2 + incQueryRegions_[par] * kQueriesPerTile;
-        if (vkGetQueryPoolResults(device_, incQueries_.get(), par * queryStride, count, count * sizeof(uint64_t), ts, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
+        if (mc2vk::infra::queryPoolResults(device_, incQueries_.get(), par * queryStride, count, count * sizeof(uint64_t), ts, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
             const double scale = timestampPeriodNs_ * 1e-6;
             const double ms = static_cast<double>(ts[1] - ts[0]) * scale;
             incMaxGpuMs_ = (std::max)(incMaxGpuMs_, ms); incSumGpuMs_ += ms; ++incTimed_;

@@ -182,7 +182,7 @@ namespace {
 // not-VK-owned decline is structural: both are fatal. Anything else tears the present stack down and re-enters the deferred-init retry.
 void recoverPresentFailure(mc2vk::EnginePresentVk& vkpres, std::string_view fr) {
     vkpres.logHealth();
-    if (mc2vk::infra::deviceLostLatched()) mc2::fatalBackendFailure(("Vulkan device lost: " + std::string(fr)).c_str());
+    if (mc2vk::infra::deviceLostLatched()) mc2vk::infra::deviceLost();
     if (fr.find("not VK-owned") != std::string_view::npos) mc2::fatalBackendFailure(std::string(fr).c_str());
     mc2::fmt::print_out("[VK_PRESENT] present failure treated as transient: {} -- tearing down and retrying init (session stays VK).\n",
            fr.empty() ? std::string_view("(unspecified)") : fr);
@@ -195,7 +195,7 @@ void recoverPresentFailure(mc2vk::EnginePresentVk& vkpres, std::string_view fr) 
 void recoverAsyncPresentFailure() {
 #ifdef MC2_VULKAN
     // A loss seen by any submit (not only the present) ends the session before main records on the lost device again.
-    if (mc2vk::infra::deviceLostLatched()) mc2::fatalBackendFailure("Vulkan device lost");
+    if (mc2vk::infra::deviceLostLatched()) mc2vk::infra::deviceLost();
     std::string reason;
     if (!mc2vk::present_thread::takeFailure(reason)) return;
     mc2vk::EnginePresentVk& vkpres = mc2vk::getOrCreateEnginePresentVk();
@@ -217,6 +217,8 @@ void presentOrSwap(graphics::RenderWindowHandle win, unsigned long frameCounter)
     // Outside the Vulkan block so a request expires on a run whose Vulkan present is down or never entered.
     gos::screenshot::tick();
 #ifdef MC2_VULKAN
+    // Loading redraws and the standalone editor bypass the main loop's frame-top check.
+    if (mc2vk::infra::deviceLostLatched()) mc2vk::infra::deviceLost();
     // VK-P13 T3: present intercept. When MC2_RENDER_BACKEND=vulkan AND
     // the VK present path is up, present the finished GL frame (FBO-0,
     // post-HUD/composite/pillarbox) through the hidden-window VK
@@ -317,6 +319,7 @@ void presentOrSwap(graphics::RenderWindowHandle win, unsigned long frameCounter)
             }
             vkpres.setCaptureFrame(g_mc2RenderFrame, g_mc2FxFireCaptureFrame);
             if (vkpres.presentFrame(static_cast<uint32_t>(pdw), static_cast<uint32_t>(pdh), verify)) {
+                if (mc2vk::infra::deviceLostLatched()) mc2vk::infra::deviceLost();
                 vkPresented = true;
                 static unsigned long s_vkHealthCadence = 0;
                 if ((s_vkHealthCadence++ % 300) == 0) { ZoneScopedN("Host.PresentHealth"); vkpres.logHealth(); }

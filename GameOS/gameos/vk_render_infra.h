@@ -49,9 +49,15 @@ void frame();
 void prewarm(int width, int height);
 void saveCache();
 VkPipelineCache cacheHandle();
-void deviceLost();
-// True once any thread saw VK_ERROR_DEVICE_LOST. The device never comes back: callers stop queue work and the host exits at the next frame top.
+// Pass a string literal. WSI only publishes the failure. The render owner captures it and exits.
+VkResult checkDeviceResult(VkResult result, const char* operation);
+[[noreturn]] void deviceLost();
 bool deviceLostLatched();
+// A timing sample may be missing. A lost device reported by that same read ends the session.
+inline VkResult queryPoolResults(VkDevice device, VkQueryPool pool, uint32_t first, uint32_t count, size_t bytes,
+                                 void* data, VkDeviceSize stride, VkQueryResultFlags flags) {
+    return checkDeviceResult(vkGetQueryPoolResults(device, pool, first, count, bytes, data, stride, flags), "vkGetQueryPoolResults");
+}
 VkResult graphics(VkDevice, VkPipelineCache, uint32_t, const VkGraphicsPipelineCreateInfo*, const VkAllocationCallbacks*, VkPipeline*, uint64_t frame = UINT64_MAX);
 // For draws with an equivalent general pipeline. Only adopt a ready worker
 // result, never compile inline. Retry VK_NOT_READY on a later frame.

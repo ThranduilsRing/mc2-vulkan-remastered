@@ -2570,7 +2570,7 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
         if (s->coreStats[par]) {
             uint64_t values[6]{}; // query 0 = core colour pass, query 1 = opaque list; result order follows the statistic bit order: IA primitives, clipping primitives, FS invocations (colour pass only: fragment_invocations excludes the depth pre-pass)
             // invocations_per_pixel divides by the whole framebuffer (w*h), not the covered/visible pixels; field name is pinned by the log tag baseline.
-            if (s->coreStatsRecorded[par] && vkGetQueryPoolResults(s->device, s->coreStats[par].get(), 0, 2, sizeof(values), values, 3 * sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS &&
+            if (s->coreStatsRecorded[par] && mc2vk::infra::queryPoolResults(s->device, s->coreStats[par].get(), 0, 2, sizeof(values), values, 3 * sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS &&
                 g_mc2RenderFrame % 120 == 0 && mc2_diag::tagRequested("PROP_CORE_STATS")) {
                 mc2::fmt::print_err("[PROP_OPAQUE_STATS] frame={} slot={} ia_primitives={} raster_triangles={} fragment_invocations={} invocations_per_pixel={:.3f}\n",
                     g_mc2RenderFrame, par, values[3], values[4], values[5], static_cast<double>(values[5]) / (w * static_cast<double>(h)));

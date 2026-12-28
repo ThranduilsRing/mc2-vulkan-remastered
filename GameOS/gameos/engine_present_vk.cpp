@@ -108,6 +108,7 @@ bool waitCompositeSlot(EnginePresentVk::Impl& s, EnginePresentHealth& health) {
     const VkFence fence = s.curInFlight().get();
     if (fence == VK_NULL_HANDLE) return false;   // a refused submit whose replacement fence failed to create
     const VkResult result = vkWaitForFences(s.dev, 1, &fence, VK_TRUE, 5ull * 1000 * 1000 * 1000);
+    infra::checkDeviceResult(result, "vkWaitForFences (composite)");
     health.composite_wait_us_last = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count();
     if (!present_thread::onWorker()) mc2_hitch::RecordFenceWait(health.composite_wait_us_last / 1000.0);
     // The slot ledger and the slot-wait split count the composite fence on either thread (the present worker is the default).
@@ -298,6 +299,10 @@ bool buildSwapchain(EnginePresentVk::Impl& s, uint32_t w, uint32_t h,
     if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(s.phys, s.surface.get(), &caps) != VK_SUCCESS) {
         reason = "vkGetPhysicalDeviceSurfaceCapabilitiesKHR failed"; return false;
     }
+    // A positive minimum must not turn a minimized surface into a drawable one.
+    if (mc2::present::surfaceExtentIsZero(caps.currentExtent.width, caps.currentExtent.height)) {
+        reason = "zero surface extent (window minimized?)"; return false;
+    }
     uint32_t fmtCount = 0;
     vkGetPhysicalDeviceSurfaceFormatsKHR(s.phys, s.surface.get(), &fmtCount, nullptr);
     std::vector<VkSurfaceFormatKHR> fmts(fmtCount);
@@ -344,6 +349,7 @@ bool buildSwapchain(EnginePresentVk::Impl& s, uint32_t w, uint32_t h,
     if(!admission) plog("swapchain is over the memory limit; created anyway (required)");   // the driver decides
     const VkResult createResult = mc2vk::createChecked(s.swapchain, s.dev, [&](auto* h) { return vkCreateSwapchainKHR(s.dev, &sci, nullptr, h); });
     if (createResult != VK_SUCCESS) {
+        infra::checkDeviceResult(createResult, "vkCreateSwapchainKHR");
         reason = "vkCreateSwapchainKHR failed (VkResult=" + std::to_string(static_cast<int>(createResult)) + ")";
         return false;
     }
@@ -366,19 +372,30 @@ bool buildSwapchain(EnginePresentVk::Impl& s, uint32_t w, uint32_t h,
     s.scExtent = extent;
     s.scTransform = caps.currentTransform;
 
+    // A retry without oldSwapchain needs the window released even if creation succeeded.
+    const auto discard = [&](const char* why) {
+        reason = why;
+        destroySwapchainOnly(s);
+        return false;
+    };
     uint32_t n = 0;
-    vkGetSwapchainImagesKHR(s.dev, s.swapchain.get(), &n, nullptr);
+    if (vkGetSwapchainImagesKHR(s.dev, s.swapchain.get(), &n, nullptr) != VK_SUCCESS || !n) {
+        return discard("vkGetSwapchainImagesKHR returned no image count");
+    }
     if(n>chargedImages) {
         std::fprintf(stderr,"[VK_RESIDENCY v1] refused=swapchain images=%u admitted=%u fallback=skip_present\n",n,chargedImages);
-        reason="swapchain exceeds admitted image count"; s.swapchain.reset(); return false;
+        return discard("swapchain exceeds admitted image count");
     }
     s.scImages.resize(n);
-    vkGetSwapchainImagesKHR(s.dev, s.swapchain.get(), &n, s.scImages.data());
+    // The blit indexes both arrays with the acquired image index. Never publish a partial list.
+    if (vkGetSwapchainImagesKHR(s.dev, s.swapchain.get(), &n, s.scImages.data()) != VK_SUCCESS || n != s.scImages.size()) {
+        return discard("vkGetSwapchainImagesKHR returned an incomplete image list");
+    }
     s.renderSems.resize(n);
     for (uint32_t i = 0; i < n; ++i) {
         VkSemaphoreCreateInfo semci{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
         if (!mc2vk::create(s.renderSems[i], s.dev, [&](auto* h) { return vkCreateSemaphore(s.dev, &semci, nullptr, h); })) {
-            reason = "per-image render semaphore create failed"; return false;
+            return discard("per-image render semaphore create failed");
         }
     }
     ++s.swapchainGeneration;
@@ -2742,7 +2759,7 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
                 return true;
             }
         } else {
-            if (previous == VK_ERROR_DEVICE_LOST) infra::deviceLost();
+            infra::checkDeviceResult(previous, "vkQueuePresentKHR");
             health_.fallback_reason = "vkQueuePresentKHR failed (" + std::to_string(static_cast<int>(previous)) + ")";
             return false;
         }
@@ -2772,6 +2789,7 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
             s.ctx->poll();   // vk-sync-arch: flush the deferred submit batch before the image goes away
             for (uint32_t i = 0; i < s.slotCount; ++i) fences[i] = s.inFlights[i].get();
             VkResult done = vkWaitForFences(s.dev, s.slotCount, fences, VK_TRUE, 5ull * 1000 * 1000 * 1000);
+            infra::checkDeviceResult(done, "vkWaitForFences (resize)");
             // A timeout proves nothing: the in-flight frame may still read the image. Only an idle device proves it; a failed idle (device lost) leaves
             // the image alone and fails the present, so buildSharedImage never destroys an image the GPU may still use.
             if (done != VK_SUCCESS) { s.ctx->waitIdle("resize"); done = mc2vk::infra::deviceLostLatched() ? VK_ERROR_DEVICE_LOST : VK_SUCCESS; }
@@ -2967,7 +2985,8 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
     // Blit resources are not in the Render ticket. One-slot reuse still waits their own last use.
     if (!present_thread::detail::prepareBlitSlot(slot, [&](uint32_t) {
         ZoneScopedN("VKIsl.Present.BlitSlot.Wait");
-        return vkWaitForFences(dev, 1, &blitFence, VK_TRUE, 5ull * 1000 * 1000 * 1000) == VK_SUCCESS;
+        const auto result = vkWaitForFences(dev, 1, &blitFence, VK_TRUE, 5ull * 1000 * 1000 * 1000);
+        return infra::checkDeviceResult(result, "vkWaitForFences (blit)") == VK_SUCCESS;
     }, [&](uint32_t capturedSlot) {
         ZoneScopedN("VKIsl.Present.BlitSlot.Reset");
         return vkResetCommandPool(dev, s.blitPools[capturedSlot].get(), 0) == VK_SUCCESS;
@@ -2999,7 +3018,7 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
         return true;
     }
     if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) {
-        if (r == VK_ERROR_DEVICE_LOST) mc2vk::infra::deviceLost();
+        infra::checkDeviceResult(r, "vkAcquireNextImageKHR");
         health_.fallback_reason = "acquire failed (" + std::to_string(static_cast<int>(r)) + ")";
         return false;
     }

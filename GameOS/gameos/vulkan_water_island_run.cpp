@@ -509,9 +509,9 @@ static int run_water(
         const int mode = s->profilePending[par] - 1;
         uint64_t fragments = 0, samples = 0, ticks[2]{};
         const auto flags = VK_QUERY_RESULT_64_BIT;
-        if (vkGetQueryPoolResults(s->device, s->profileSamples.get(), par, 1, sizeof(samples), &samples, sizeof(uint64_t), flags) != VK_SUCCESS ||
-            vkGetQueryPoolResults(s->device, s->profileStats.get(), par, 1, sizeof(fragments), &fragments, sizeof(uint64_t), flags) != VK_SUCCESS ||
-            vkGetQueryPoolResults(s->device, s->profileTimes.get(), 2 * par, 2, sizeof(ticks), ticks, sizeof(uint64_t), flags) != VK_SUCCESS) {
+        if (mc2vk::infra::queryPoolResults(s->device, s->profileSamples.get(), par, 1, sizeof(samples), &samples, sizeof(uint64_t), flags) != VK_SUCCESS ||
+            mc2vk::infra::queryPoolResults(s->device, s->profileStats.get(), par, 1, sizeof(fragments), &fragments, sizeof(uint64_t), flags) != VK_SUCCESS ||
+            mc2vk::infra::queryPoolResults(s->device, s->profileTimes.get(), 2 * par, 2, sizeof(ticks), ticks, sizeof(uint64_t), flags) != VK_SUCCESS) {
             vlog("WATER_PROFILE FAIL query results mode=%d", mode);
             gos_RequestWaterProfile(false); s->profileIssued = 2400;
             gos_SetWaterFsDebugMode(0);

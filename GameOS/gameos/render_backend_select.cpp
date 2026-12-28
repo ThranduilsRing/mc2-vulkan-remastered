@@ -52,12 +52,14 @@ void (*g_fatalSink)(std::string_view) = nullptr;
 void setFatalBackendSink(void (*sink)(std::string_view)) { g_fatalSink = sink; }
 
 
-void fatalBackendFailure(const char* reason) {
+void fatalBackendFailure(const char* reason, void (*writeBundle)()) {
     static std::atomic_flag entered = ATOMIC_FLAG_INIT;
     if (entered.test_and_set()) { for (;;) std::this_thread::sleep_for(std::chrono::hours(24)); }
 
     const char* why = reason && reason[0] ? reason : "(unspecified)";
-    mc2::fmt::print_out("[RENDER_BACKEND] FATAL: Vulkan could not be started: {}. There is no OpenGL fallback; exiting.\n", mc2::fmt::safe(why));
+    const bool lost = std::strstr(why, "device lost") != nullptr;
+    if (lost) mc2::fmt::print_out("[RENDER_BACKEND] FATAL: {} (VK_ERROR_DEVICE_LOST). Exiting.\n", mc2::fmt::safe(why));
+    else mc2::fmt::print_out("[RENDER_BACKEND] FATAL: Vulkan could not be started: {}. There is no OpenGL fallback; exiting.\n", mc2::fmt::safe(why));
     std::fflush(stdout);
     std::fflush(stderr);
     // stdout/stderr are NUL in normal play and the exit leaves no WER entry: this bundle is the only durable record of the exit.
@@ -66,9 +68,10 @@ void fatalBackendFailure(const char* reason) {
                            mc2::gate::isSet<"MC2_SMOKE_SEED">() || mc2::gate::isSet<"MC2_HEARTBEAT">() ||
                            mc2::gate::get<"MC2_CRASH_FAST_EXIT">();
     static std::string text;
-    if (std::strstr(why, "device lost")) {
-        text = "The graphics driver stopped responding. Update the driver and remove any overclock.\n\n";
+    if (lost) {
+        text = "The graphics driver stopped responding. MechCommander 2 will close.\n\n";
         text += why;
+        text += "\n\nFor support, keep the newest folder in crashes next to mc2.exe.";
     } else {
         text = "MechCommander 2 could not start the Vulkan renderer:\n\n";
         text += why;
@@ -77,7 +80,8 @@ void fatalBackendFailure(const char* reason) {
     }
     // An unattended crash sink can terminate immediately: log the dialog before entering it.
     if (automated) mc2::platform::ShowFatalDialog(text.c_str(), true);
-    if (auto* sink = g_fatalSink) { g_fatalSink = nullptr; sink(why); }
+    if (writeBundle) writeBundle();
+    else if (auto* sink = g_fatalSink) { g_fatalSink = nullptr; sink(why); }
     if (!automated) mc2::platform::ShowFatalDialog(text.c_str(), false);
     std::fflush(stdout);
     std::fflush(stderr);

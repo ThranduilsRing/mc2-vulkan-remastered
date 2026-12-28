@@ -1597,7 +1597,7 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
     auto& slot = bake.slots[ctx->frameContext().slot % bake.slots.size()];
     if (slot.batch) {
         uint64_t ticks[2]{};
-        if (vkGetQueryPoolResults(dev, slot.timings.get(), 0, 2, sizeof(ticks), ticks, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS)
+        if (mc2vk::infra::queryPoolResults(dev, slot.timings.get(), 0, 2, sizeof(ticks), ticks, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS)
             MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "bake_frame={} chunks={} gpu_ms={:.3f}", slot.batch, slot.chunks,
                       static_cast<double>(ticks[1] - ticks[0]) * bake.timestampNs / 1.0e6);
         slot.batch = 0;

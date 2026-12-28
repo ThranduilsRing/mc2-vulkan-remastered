@@ -303,7 +303,7 @@ bool prepare_reflect_bake(WaterIsland* s, float water) {
     }, "water reflection bake") || !recorded) return false;
     double ms = -1.0;   // untimed: the log line only; the bake never fails over timing
     uint64_t timestamps[2]{};
-    if (b.timed && vkGetQueryPoolResults(s->device, b.queries.get(), 0, 2, sizeof(timestamps), timestamps, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
+    if (b.timed && mc2vk::infra::queryPoolResults(s->device, b.queries.get(), 0, 2, sizeof(timestamps), timestamps, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
         VkPhysicalDeviceProperties properties{}; vkGetPhysicalDeviceProperties(s->phys, &properties);
         ms = static_cast<double>((timestamps[1] - timestamps[0]) & b.timeMask) * properties.limits.timestampPeriod / 1.0e6;
     }

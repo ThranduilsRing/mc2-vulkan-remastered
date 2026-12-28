@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include "vk_render_infra.h"
+#include "vk_device_loss.h"
 #include "../../mclib/sim_overlap.h"
 #include "build_identity.h"
 #include "hitch_stats.h"
@@ -219,7 +220,7 @@ struct State {
     std::array<Crumb,128> identities; volatile LONG identityCursor=0;
     std::array<Crumb,256> resources; volatile LONG resourceCursor=0;
     bool checkpoints=false;
-    std::atomic_bool lossReported=false;
+    DeviceLoss loss;
     VkBuffer marker=VK_NULL_HANDLE; VkDeviceMemory markerMemory=VK_NULL_HANDLE; volatile uint32_t* markerMap=nullptr;
 };
 State* statePtr=nullptr;
@@ -1166,8 +1167,14 @@ void prewarm(int width,int height) {
     s.prewarmCreations=s.creations; s.firstFrames.clear(); s.measureFrames=true; s.firstFrameStarted=false;
     if (mc2::gate::get<"MC2_DIAG_VERBOSE">()) std::fprintf(stderr,"[VK_PIPELINE_PREWARM v1] ready=%d families=9 pipelines=%llu ms=%.3f size=%dx%d\n",ready,s.creations-before,std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begin).count(),width,height);
 }
-// VK_EXT_device_fault: reads the description, faulting addresses and vendor information into the state that
-// crashSnapshot copies into every bundle. Only the thread that first latched the loss reads; the device lives until the bundles are written.
+VkResult checkDeviceResult(VkResult result, const char* operation) {
+    static_assert(DeviceLoss::lost == VK_ERROR_DEVICE_LOST);
+    if (result == VK_ERROR_DEVICE_LOST && state().loss.observe(result, operation, mc2::overlap::isOwner(mc2::overlap::Owner::Render)))
+        deviceLost();
+    return result;
+}
+
+// Only the render owner may read the context here. A WSI failure reaches it through the latch.
 static void takeDeviceFault() {
     auto& s=state();
     const VulkanContext& ctx=getOrCreateEngineVulkanContext();
@@ -1204,8 +1211,12 @@ static void takeDeviceFault() {
 }
 void deviceLost() {
     auto& s=state();
-    if(s.lossReported.exchange(true)) return;
-    breadcrumb("device_lost","graphics_queue");
+    const char* operation = s.loss.first();
+    if (!operation) operation = "graphics queue";
+    const std::string reason = std::string("Vulkan device lost at ") + operation;
+    // Leave the cause in the session record even if the driver never returns the optional diagnostics.
+    crashbundle_note_vk("device", std::string("VK_ERROR_DEVICE_LOST at ") + operation);
+    breadcrumb("device_lost",reason);
     takeDeviceFault();
     if(s.checkpoints && vkGetQueueCheckpointDataNV) {
         std::array<VkCheckpointDataNV,64> checkpoints{};
@@ -1222,10 +1233,9 @@ void deviceLost() {
     }
     std::error_code ec; std::filesystem::create_directories("debug_state",ec); crashSnapshot("debug_state");
     mc2::fmt::print_err("[VK_BREADCRUMBS v1] device_lost snapshot=debug_state/gpu_breadcrumbs.txt\n");
-    crashbundle_note_vk("device", "VK_ERROR_DEVICE_LOST latched");
-    crashbundle_device_lost();
+    mc2::fatalBackendFailure(reason.c_str(), crashbundle_device_lost);
 }
-bool deviceLostLatched() { return state().lossReported.load(); }
+bool deviceLostLatched() { return state().loss.first() != nullptr; }
 }
 void mc2PrewarmMissionPipelines() {
     if(auto* post=getGosPostProcess()) mc2vk::infra::prewarm(post->getWidth(),post->getHeight());
