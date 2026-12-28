@@ -76,7 +76,9 @@ TEST_CASE("ui canvas: whole window between 16:10 and 16:9, 16:10 letterbox below
     CHECK_FALSE(computeUiCanvas(1280, 800, &x, &y, &w, &h));
     CHECK_FALSE(computeUiCanvas(1920, 1080, &x, &y, &w, &h));
     CHECK(computeUiCanvas(1024, 768, &x, &y, &w, &h));
-    CHECK(w == 1024 && h == 640 && y == 64);
+    CHECK(w == 1024);
+    CHECK(h == 640);
+    CHECK(y == 64);
 }
 
 TEST_CASE("objectives panel: complete batch scales text and tiles once without leaking") {
