@@ -393,8 +393,17 @@ The tree combines code from several origins. [LICENSES.md](release/notices/LICEN
 - **Original game:** Microsoft and FASA Interactive (2001), and Microsoft for the shared-source release that makes all of this possible.
 - **alariq** ([alariq/mc2](https://github.com/alariq/mc2)): thank you. This project would not have started without that port.
 - **Community creators:** [MechCommander Omnitech by magic](https://www.moddb.com/mods/mechcommander-omnitech) and [MC2X by Wolfman](https://mc2x.net/), who have kept this game alive for more than 20 years. Their credit files list the many people who have contributed over the years.
-- **[Alexbeav](https://github.com/Alexbeav)** ([MechCommander2-Restoration-Project](https://github.com/Alexbeav/MechCommander2-Restoration-Project)): D3F font loader, multi-monitor mouse grab, SDL window-event dispatch fix, FMV reference.
-- **[Methuselas](https://github.com/Methuselas):** TechBrain AI, the UI, Mission Editor and UI Editor.
 - **/u/Night_Thastus:** excellent play-test feedback and bug reports.
-- **Remaster and engine work:** ThranduilsRing.
+- **Remaster and engine work:** [ThranduilsRing](https://github.com/ThranduilsRing).
 - **Development:** built with [Claude Code](https://claude.ai/code) (Anthropic).
+
+### Contributors
+
+- **[Methuselas](https://github.com/Methuselas):** TechBrain AI, the UI, Mission Editor and UI Editor.
+- **[Alexbeav](https://github.com/Alexbeav)** ([MechCommander2-Restoration-Project](https://github.com/Alexbeav/MechCommander2-Restoration-Project)): D3F font loader, multi-monitor mouse grab, SDL window-event dispatch fix, FMV reference.
+
+### Thank you
+
+Thank you to everyone who has opened an issue. These reports found real bugs and made the game better:
+
+[av8tr1](https://github.com/av8tr1), [barry-denby](https://github.com/barry-denby), [Boomstick183](https://github.com/Boomstick183), [carson-nr](https://github.com/carson-nr), [HighDiceRoller](https://github.com/HighDiceRoller), [hobbityhob](https://github.com/hobbityhob), [ILyaCyclone](https://github.com/ILyaCyclone), [me93-ghb](https://github.com/me93-ghb), [Methuselas](https://github.com/Methuselas), [Oblibibrator](https://github.com/Oblibibrator), [RRR784](https://github.com/RRR784), [trayuslord](https://github.com/trayuslord) and [Tyler799](https://github.com/Tyler799).
