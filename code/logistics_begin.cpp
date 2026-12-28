@@ -203,6 +203,7 @@ int _stdcall Logistics::beginMission(void*, int, void*[])
 	
 			ObjectManager->numMechs = 0;
 			ObjectManager->numVehicles = 0;
+			graphics::main_phase("mission_load_add_mechs");
 			for (long i = 0; i < MAX_MC_PLAYERS; i++) {
 				if (MPlayer->mechDataReceived[i]) {
 					for (long j = 0; j < 12; j++) {
@@ -337,6 +338,7 @@ int _stdcall Logistics::beginMission(void*, int, void*[])
 			if ( mech.getPilot()->wounds )
 				if ( auto* mover = static_cast<Mover*>( ObjectManager->get( handle ) ); mover && mover->getPilot() ) mover->getPilot()->setWounds( static_cast<float>( mech.getPilot()->wounds ) );
 		};
+		graphics::main_phase("mission_load_add_mechs");
 		for (auto & iter : list) {
 			scaled = vector;
 			scaled *= 128.;

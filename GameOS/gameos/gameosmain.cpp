@@ -813,13 +813,16 @@ static void warmupProbe(const char* edge)
 extern "C" void mission_phase_report()
 {
     mc2::vfs::reportPakIo();
+    graphics::main_phase("mission_load_end_events");
     graphics::end_loading_events();
     if (!SmokeMode::state().headless && g_loadingWindow) {
         // The frames from here are rendered behind the loading screen, sim paused, until they run steady (mission_warmup.h).
         // The reservation comes first: its ~100 ms is not a warm frame's time.
         warmupProbe("before_reserve");
+        graphics::main_phase("mission_load_reserve_spare");
         if (auto* ctx = mc2vk::engineVulkanContextIfValid()) ctx->reserveSpareHostBlock();
         warmupProbe("arm");   // a new memory block mid-play is a ~90 ms frame
+        graphics::main_phase("mission_load_warmup_arm");
         mc2::warmup::arm(g_loadingDraw, SDL_GetPerformanceCounter());
     }
     graphics::set_loading_draw(nullptr);

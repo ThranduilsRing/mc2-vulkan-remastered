@@ -38,6 +38,7 @@
 #include <chrono>
 
 #include "../GameOS/gameos/gos_dev_shell.h"
+#include "../GameOS/gameos/gos_render.h"
 #include <algorithm>
 #include <limits>
 #include <imgui.h>
@@ -1081,6 +1082,7 @@ extern long NumGameObjectsToDisplay;
 
 void Mission::start (void)
 {
+	graphics::main_phase("mission_start");
 	missionTest = {};
 	if (mc2::net::active()) {
         std::vector<mc2::sim::ObjectRef> roster;
