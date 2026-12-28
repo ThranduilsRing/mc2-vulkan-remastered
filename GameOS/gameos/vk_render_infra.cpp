@@ -352,8 +352,7 @@ void init(VkDevice device, VkPhysicalDevice physical, uint32_t extKey) {
         available+=RenderCore::gpuHeapAvailable(mp.memoryHeaps[i].size,memoryBudget?mb.heapBudget[i]:0,memoryBudget?mb.heapUsage[i]:0,memoryBudget,uma,apple);
         total+=RenderCore::gpuHeapAvailable(mp.memoryHeaps[i].size,mp.memoryHeaps[i].size,0,true,uma,apple);
     }
-    // Half of a 4 GiB shared heap is 2 GiB, which would step texture tier Auto from Medium to High; keep its old quarter (1 GiB).
-    if(uma && !apple && heapTotal <= 4096 * RenderCore::gpuMiB) total = heapTotal / 4;
+    total=RenderCore::gpuDeviceTextureBytes(heapTotal,total,uma,apple,memoryBudget);
     s.physicalBudget=RenderCore::gpuBudget(available,UINT64_MAX);
     // Texture tier Auto (Gates/render_options.h) follows the card, not the free memory at launch: a program holding VRAM must not drop a player a tier.
     mc2::options::g_deviceVramBytes=total;

@@ -47,6 +47,11 @@ constexpr uint64_t gpuHeapAvailable(uint64_t size, uint64_t budget, uint64_t usa
     else if (uma) avail = (std::min)(avail, size / (haveBudgetExt ? 2 : 4));
     return avail;
 }
+// The card's size for texture tier Auto. A shared heap keeps the old quarter without the budget extension (the residency budget stays a quarter
+// there) and up to 4 GiB (half of it would step the tier up); otherwise it is what the heaps report.
+constexpr uint64_t gpuDeviceTextureBytes(uint64_t heapTotal, uint64_t reported, bool uma, bool apple, bool haveBudgetExt) {
+    return uma && !apple && (!haveBudgetExt || heapTotal <= 4096 * gpuMiB) ? heapTotal / 4 : reported;
+}
 // Device-resident bytes of a vegetation population (the model above). The upload also holds a transient staging copy of the
 // instances and regions (vegetationStagingBytes).
 constexpr uint64_t vegetationBytes(uint64_t instances, uint64_t regions) {

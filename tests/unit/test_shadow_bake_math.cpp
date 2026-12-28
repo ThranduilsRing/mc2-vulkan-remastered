@@ -60,6 +60,10 @@ TEST_CASE("GPU residency: physical headroom, preset ceiling and overlap admissio
     }
     CHECK(gpuHeapAvailable(6*1024*gpuMiB, (6*1024*gpuMiB)*95/100, 0, true, true, false)==3*1024*gpuMiB);   // 6 GiB shared heap, 5.7 GiB budget
     CHECK(gpuHeapAvailable(4*1024*gpuMiB, 1024*gpuMiB, 0, true, true, false)==1024*gpuMiB);   // budget caps below half
+    CHECK(gpuDeviceTextureBytes(6144*gpuMiB, 3072*gpuMiB, true, false, false)==1536*gpuMiB);   // shared, no extension: quarter
+    CHECK(gpuDeviceTextureBytes(4096*gpuMiB, 2048*gpuMiB, true, false, true)==1024*gpuMiB);    // 4 GiB shared keeps its tier
+    CHECK(gpuDeviceTextureBytes(6144*gpuMiB, 3072*gpuMiB, true, false, true)==3072*gpuMiB);    // 6 GiB shared with extension: half
+    CHECK(gpuDeviceTextureBytes(8192*gpuMiB, 8192*gpuMiB, false, false, false)==8192*gpuMiB);  // discrete: as reported
     CHECK(gpuHeapAvailable(4096*gpuMiB, 1024*gpuMiB, 2048*gpuMiB, true, false)==0);   // over-committed
     CHECK(gpuBudget(gpuHeapAvailable(4096*gpuMiB, 0, 0, false, false), 8192*gpuMiB) + 0 >= 1536*gpuMiB); // 4 GiB card still gets >=1.5 GiB
     CHECK(gpuBudget(24*1024*gpuMiB,512*gpuMiB)==512*gpuMiB);
