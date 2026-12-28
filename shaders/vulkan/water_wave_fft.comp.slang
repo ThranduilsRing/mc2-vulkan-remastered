@@ -72,7 +72,8 @@ void main(uint3 group : SV_GroupID, uint index : SV_GroupIndex) {
         while (g >= (WT_SIZE >> mip) / 2) { g -= (WT_SIZE >> mip) / 2; ++mip; }
         const int size = WT_SIZE >> mip, layer = int(group.y), bits = 9 - mip;
         // All reads of a thread are asked for before the first is used; the variances are the same in every texel of the level.
-        const int c1 = i + 256, k0 = i < size ? i : 0, k1 = c1 < size ? c1 : 0;
+        const int c1 = i + 256;
+        const int k0 = i < size ? i : 0, k1 = c1 < size ? c1 : 0;
         const float4 l00 = loadLevel(mip, int3(2 * g, k0, layer)), l10 = loadLevel(mip, int3(2 * g + 1, k0, layer));
         const float4 l01 = loadLevel(mip, int3(2 * g, k1, layer)), l11 = loadLevel(mip, int3(2 * g + 1, k1, layer));
         if (i < size) { gSpec[wtRev(i, bits)] = l00.xy; gSpec[WT_SIZE + wtRev(i, bits)] = l10.xy; }
