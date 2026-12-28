@@ -1358,7 +1358,7 @@ void main([[vk::location(0)]] float4 Color,
             bool clamped = false;
             if (all(reflectionUV > float2(0)) && all(reflectionUV < float2(1))) {
                 float2 imageSize = float2(texSize2D(u_waterReflection));
-                // Low water's tap spacing stays in screen texels, whatever the rim.
+                // Measure the mirror texel in screen UV before adding the rim.
                 float2 halfTexel = 0.5 / ceil(u_waterScreenSize / float(WP_LIVE_DIVISOR));
                 if (wv >= 3) {
                     // The reflected scene shifts against the slope: a world shift of the hit point, projected to screen pixels (so it scales with
@@ -1372,20 +1372,25 @@ void main([[vk::location(0)]] float4 Color,
                     lookupShift += pxOff / u_waterScreenSize;
                 }
                 if (wv == 5) {
-                    // A rippled sea smears a hill's image down the screen and breaks its edge up: eight taps along the smear (a bell weight, so no
-                    // stacked copies of the edge), all moved by the ripple under this pixel.
+                    // The ripple under this pixel moves the whole bell, so it cannot hide gaps between taps on a still surface.
                     static const float kBell[4] = { 0.17, 0.15, 0.11, 0.07 };
                     float2 rip = float2(waveSlope.x, 2.2 * waveSlope.y) * (atoll ? 0.08 : 0.16);
-                    // Low water has no ripples that hide the taps: there they lie two texels apart, so they blend instead of showing as stacked copies.
-                    float smear = kLowWater != 0 ? min(0.0125, 4.0 * halfTexel.y) : 0.0125;
+                    // At two mirror texels per step even a one-row ledge gives eight peaks. Adjacent rows make the bilinear taps
+                    // overlap on lakes, rivers and Low. Keep the sea's spread tied to the whole wave field, independent of pixel LOD.
+                    float calmSmear = min(0.0125, 2.0 * halfTexel.y);
+                    float rippleMove = 2.2 * (atoll ? 0.08 : 0.16) * sqrt(max(wind.seen + wind.lost, 0.0));   // RMS vertical shift of the picture
+                    float seaSmear = kLowWater != 0 ? 0.0 : openSea * smoothstep(0.2, 0.4, rippleMove / 0.0125);
+                    float smear = lerp(calmSmear, 0.0125, seaSmear);
                     // Hit shift plus ripple stay inside the reach less the outer tap, so the smear keeps its shape at any wave.
                     float2 shiftReach = float2(WP_REACH_X, WP_REACH_Y - 3.5 * 0.0125);
                     float2 shift = clamp(lookupShift + rip, -shiftReach, shiftReach);
                     clamped = any(shift != lookupShift + rip);
                     geometry = float4(0.0);
+                    // Open sea: a mirror level whose texel is as wide as the tap distance, so the eight taps join into one ramp.
+                    const float tapLod = seaSmear * wp_tap_lod(smear, int(u_waterScreenSize.y));
                     [unroll] for (int tap = 0; tap < 8; ++tap) {
                         float at = float(tap) - 3.5, w = kBell[int(abs(at))];
-                        geometry += w * u_waterReflection.SampleLevel(planarLookupUV(reflectionUV, shift + float2(0.0, smear * at), u_waterScreenSize, imageSize), 0.0);
+                        geometry += w * u_waterReflection.SampleLevel(planarLookupUV(reflectionUV, shift + float2(0.0, smear * at), u_waterScreenSize, imageSize), tapLod);
                     }
                 } else {
                     clamped = any(abs(lookupShift) > float2(WP_REACH_X, WP_REACH_Y));

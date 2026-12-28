@@ -40,6 +40,15 @@ WP_INLINE int wp_live_size(int size, int axis, int mode) {
     return ((size + WP_LIVE_DIVISOR - 1) / WP_LIVE_DIVISOR) * WP_LIVE_DIVISOR + 2 * wp_rim_pixels(size, axis, mode);
 }
 
+// The sea's eight taps sit `smear` screen heights apart. Reading a mirror level whose texel is that wide makes the smear continuous.
+// Levels above the image's own count are clamped by the sampler.
+const int WP_MIP_LEVELS = 5;
+WP_INLINE float wp_tap_lod(float smear, int screenHeight) {
+    float texels = smear * float((screenHeight + WP_LIVE_DIVISOR - 1) / WP_LIVE_DIVISOR);
+    float lod = texels <= 1.0f ? 0.0f : log2(texels);
+    return lod > float(WP_MIP_LEVELS - 1) ? float(WP_MIP_LEVELS - 1) : lod;
+}
+
 WP_INLINE float wp_mirror_z(float worldZ, float waterElevation) {
     return 2.0f * waterElevation - worldZ;
 }

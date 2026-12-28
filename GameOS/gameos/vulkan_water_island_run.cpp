@@ -68,8 +68,10 @@ bool vk_water_detail::record_reflection(WaterIsland* s, VkCommandBuffer cb, bool
     };
     // Keep the statically used water sampler valid even in Off/Sky-only mode.
     if (!s->reflectionInitialized) {
-        barrier(s->reflectionImage.get(),VK_IMAGE_ASPECT_COLOR_BIT,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_GENERAL,
-            VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,0,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,VK_ACCESS_SHADER_READ_BIT);
+        mc2vk::sync::cmdImageBarrier(mc2vk::getOrCreateEngineVulkanContext(),cb,s->reflectionImage.get(),
+            VkImageSubresourceRange{VK_IMAGE_ASPECT_COLOR_BIT,0,s->reflectionMips,0,1},
+            VK_IMAGE_LAYOUT_UNDEFINED,VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,0,
+            VK_IMAGE_LAYOUT_GENERAL,VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,VK_ACCESS_2_SHADER_READ_BIT);
         s->reflectionInitialized=true;
     }
     if (!enabled) return true;
@@ -290,9 +292,38 @@ bool vk_water_detail::record_reflection(WaterIsland* s, VkCommandBuffer cb, bool
     s->planarDepthInitialized = true;
     if (!s->planarTerrainRecord || !s->planarTerrainRecord(cb)) return false;
     if (s->planarPropsRecord && !s->planarPropsRecord(cb)) return false;
-    barrier(s->reflectionImage.get(),VK_IMAGE_ASPECT_COLOR_BIT,VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,VK_IMAGE_LAYOUT_GENERAL,
-        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
-        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,VK_ACCESS_SHADER_READ_BIT);
+    if (s->reflectionMips <= 1) {
+        barrier(s->reflectionImage.get(),VK_IMAGE_ASPECT_COLOR_BIT,VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,VK_IMAGE_LAYOUT_GENERAL,
+            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,VK_ACCESS_SHADER_READ_BIT);
+        return true;
+    }
+    // Mip chain of the mirror image: each level is the 2x2 mean of the one above. The image holds premultiplied colour, so the mean
+    // is already weighted by alpha and leaves no dark rim. Everything stays in GENERAL; only memory dependencies separate the steps.
+    MC2_VK_GPU_SCOPE(mipScope,cb,"VKIsl.Water.Reflection.Mips");
+    auto& mipCtx = mc2vk::getOrCreateEngineVulkanContext();
+    const auto levelBarrier = [&](uint32_t level, VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
+                                  VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess, VkImageLayout from) {
+        mc2vk::sync::cmdImageBarrier(mipCtx,cb,s->reflectionImage.get(),VkImageSubresourceRange{VK_IMAGE_ASPECT_COLOR_BIT,level,1,0,1},
+            from,srcStage,srcAccess,VK_IMAGE_LAYOUT_GENERAL,dstStage,dstAccess);
+    };
+    levelBarrier(0,VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+        VK_PIPELINE_STAGE_2_TRANSFER_BIT,VK_ACCESS_2_TRANSFER_READ_BIT,VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    for (uint32_t level = 1; level < s->reflectionMips; ++level) {
+        const auto size = [&](uint32_t v) { return static_cast<int32_t>((std::max)(1u, v >> (level - 1))); };
+        const auto half = [&](uint32_t v) { return static_cast<int32_t>((std::max)(1u, v >> level)); };
+        VkImageBlit blit{};
+        blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT,level - 1,0,1};
+        blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT,level,0,1};
+        blit.srcOffsets[1] = {size(s->reflectionSize.width),size(s->reflectionSize.height),1};
+        blit.dstOffsets[1] = {half(s->reflectionSize.width),half(s->reflectionSize.height),1};
+        vkCmdBlitImage(cb,s->reflectionImage.get(),VK_IMAGE_LAYOUT_GENERAL,s->reflectionImage.get(),VK_IMAGE_LAYOUT_GENERAL,1,&blit,VK_FILTER_LINEAR);
+        levelBarrier(level,VK_PIPELINE_STAGE_2_TRANSFER_BIT,VK_ACCESS_2_TRANSFER_WRITE_BIT,
+            VK_PIPELINE_STAGE_2_TRANSFER_BIT,VK_ACCESS_2_TRANSFER_READ_BIT,VK_IMAGE_LAYOUT_GENERAL);
+    }
+    mc2vk::sync::cmdImageBarrier(mipCtx,cb,s->reflectionImage.get(),VkImageSubresourceRange{VK_IMAGE_ASPECT_COLOR_BIT,0,s->reflectionMips,0,1},
+        VK_IMAGE_LAYOUT_GENERAL,VK_PIPELINE_STAGE_2_TRANSFER_BIT,VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT,
+        VK_IMAGE_LAYOUT_GENERAL,VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,VK_ACCESS_2_SHADER_READ_BIT);
     return true;
 }
 

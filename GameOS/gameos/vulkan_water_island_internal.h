@@ -180,7 +180,10 @@ struct WaterIsland : mc2vk::IslandState {
     // Independent full-resolution reverse-Z depth; never aliases main scene depth.
     mc2vk::OwnedImage planarDepthImage;
     mc2vk::OwnedImageView planarDepthView;
-    mc2vk::OwnedImageView reflectionView;
+    mc2vk::OwnedImageView reflectionView;      // level 0: colour attachment and storage image
+    mc2vk::OwnedImageView reflectionMipView;   // all levels: the water shader's sampler
+    uint32_t reflectionMips = 1;
+    VkExtent2D reflectionSize{1, 1};
     mc2vk::OwnedImage coverageImage;
     mc2vk::OwnedImageView coverageView;
     mc2vk::OwnedBuffer maskHorizontal, maskDepth;
