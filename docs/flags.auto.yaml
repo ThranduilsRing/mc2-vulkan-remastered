@@ -1053,6 +1053,14 @@ flags:
     doc: "Ground-cover look preset name (data/vegetation/presets/<name>.json); turns the vegetation cards on."
     smoke_passthrough: true
     verified: true
+  - name: MC2_GROUND_SKIP_DETAIL
+    kind: Bool
+    default: false
+    rule: Std
+    owner: terrain
+    doc: "Skip the stored terrain cache detail read where the live detail normal and occlusion fully replace it; 0 = read it as before."
+    smoke_passthrough: true
+    verified: true
   - name: MC2_HDRI_SKY
     kind: Bool
     default: true

@@ -604,15 +604,22 @@ void main() {
     TerrainCacheSample tc = (TerrainCacheSample)0;
     float2 tcDx = float2(0.0), tcDy = float2(0.0);
     float tcSand = 0.0;
+    bool tcDetailPending = false;
     if (cached) {
         tcDx = ddx(v_worldPos.xy); tcDy = ddy(v_worldPos.xy);
-        tc = terrainCacheSample(v_worldPos.xy + seabedOffset, tcDx, tcDy);
+        if (kGroundSkipDetail != 0) tc = terrainCacheSamplePart(v_worldPos.xy + seabedOffset, tcDx, tcDy, false);
+        else tc = terrainCacheSample(v_worldPos.xy + seabedOffset, tcDx, tcDy);
         base = tc.albedo.rgb;
         pureConcrete = saturate(tc.albedo.a * 2.0 - 1.0);
         tcSand = saturate(1.0 - tc.albedo.a * 2.0);
         cementHit = pureConcrete > 0.5;
-        cdRoad = tc.detail.a;
-        roadCoverage = pureConcrete * tc.detail.a;   // the road relief weight
+        if (kGroundSkipDetail != 0 && pureConcrete == 0.0 && TS_lightingEnabled != 0 && TS_detailEnabled != 0 && !TERRAIN_CUT_DETAIL && TS_detailReady != 0 && uT.detailStrength != 0.0)
+            tcDetailPending = true;
+        else {
+            if (kGroundSkipDetail != 0) tc.detail = terrainCacheSamplePart(v_worldPos.xy + seabedOffset, tcDx, tcDy, true).detail;
+            cdRoad = tc.detail.a;
+            roadCoverage = pureConcrete * tc.detail.a;   // the road relief weight
+        }
     }
     float3 prelitBase = base;
     float delitShare = (1.0 - pureConcrete) * (1.0 - smoothstep(0.55, 0.85, abs(baseNormal.z)));
@@ -844,7 +851,7 @@ void main() {
         bool resolveLampNormal = false;
         float3 dbgBaseN = float3(0.0, 0.0, 1.0); float3 dbgDN = float3(0.0);  // CSM-BLACKOUT-RECON-1 taps
         float cacheSrcAoW = 0.0;
-        float cacheAo = cached ? tc.detail.b : 1.0;   // TERRAIN-CACHE-PROTO: cached material AO, plus the near high-pass below
+        float cacheAo = cached && !tcDetailPending ? tc.detail.b : 1.0;   // TERRAIN-CACHE-PROTO: cached material AO, plus the near high-pass below
         if (TS_detailEnabled != 0 && pureConcrete < 1.0) {
             float3 baseN = baseNormal;
             float4 detailW = mv_groundDetailWeights(materialW, baseN.z);
@@ -852,12 +859,22 @@ void main() {
             if ((uT.groundRockLook & 4) != 0 && !TS_authoredMaterialsOnly && !TERRAIN_CUT_DETAIL && TS_detailReady != 0 && detailW.x > 0.02)
                 mv_groundPomShift = mv_groundParallax(v_worldPos.xy + seabedOffset, max(log2(max(mv_detailTexelGM, 1e-6)), 0.0)) * detailW.x;
             float liveShare = 0.0;   // mode 2: share of the live detail normal and material AO over the cached ones
+            bool skipStoredDetail = false;
             if (cached && !TERRAIN_CUT_DETAIL && TS_detailReady != 0) {
                 // Both detail paths take source AO only from turf above the layer cutoff.
                 float turf = detailW.y * (1.0 - mv_forestMix) * (1.0 - mv_sandW);
                 if (uT.detailStrength != 0.0 && turf > 0.01) cacheSrcAoW = turf;
                 if (uCache.level[0].w > 1.5 && uT.detailStrength != 0.0)   // full once a texel spans 2 pixels on the finer axis, none at 1
                     liveShare = saturate((uCache.level[1].w > 1.5 ? uCache.level[2].x : uCache.level[1].w > 0.5 ? uCache.level[1].x : uCache.level[0].x) / max(min(length(tcDx), length(tcDy)), 1e-4) - 1.0);   // level[1].w: reach the live detail out to the level 1 (1) or level 2 (2) texel (MC2_TERRAIN_CACHE_LIVE_REACH)
+                if (tcDetailPending) {
+                    skipStoredDetail = liveShare == 1.0 && !any(mv_groundPomShift != float2(0.0));
+                    if (!skipStoredDetail) {
+                        tc.detail = terrainCacheSamplePart(v_worldPos.xy + seabedOffset, tcDx, tcDy, true).detail;
+                        cacheAo = tc.detail.b;
+                        cdRoad = tc.detail.a;
+                    }
+                    tcDetailPending = false;
+                }
                 float2 n2 = tc.detail.rg;
                 if (any(mv_groundPomShift != float2(0.0)))   // the parallax shift moves the normal lookup only
                     n2 = terrainCacheSample(v_worldPos.xy + seabedOffset + mv_groundPomShift, tcDx, tcDy).detail.rg;
@@ -874,8 +891,11 @@ void main() {
                     if (cached) {
                         float liveAo = 1.0 - 0.45 * clamp(length(mv_cavityNormal.xy * uT.detailStrength) * 1.2, 0.0, 1.0);
                         liveAo = lerp(liveAo, lerp(liveAo, mv_srcAoSum / max(mv_srcAoW, 1e-4), clamp(mv_srcAoW, 0.0, 1.0)), uT.groundAoSource);
-                        cacheAo = lerp(cacheAo, liveAo, liveShare);
-                        dN = lerp(dN, live, liveShare);
+                        if (skipStoredDetail) { cacheAo = liveAo; dN = live; }
+                        else {
+                            cacheAo = lerp(cacheAo, liveAo, liveShare);
+                            dN = lerp(dN, live, liveShare);
+                        }
                     } else dN = live;
                 } else {
                     resolveLampNormal = true;

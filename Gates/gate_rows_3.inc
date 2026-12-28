@@ -137,6 +137,7 @@ P("MC2_TERRAIN_CACHE_TEXEL", Int, 50, "terrain", "", "TERRAIN-CACHE-PROTO: fines
 // Render-only; off by default since 12-26 (owner); =1 turns it on at amplitude 60. history: docs/gate-history.md#MC2_TERRAIN_CLIFF_DISPLACE (the old GL tess spike reused the name).
 L(Lead0, "MC2_TERRAIN_CLIFF_DISPLACE", Bool, false, "terrain", "", "TERRAIN-CLIFF-DISPLACE S1: vertex relief on impassable cliffs within 2500 wu (dense LOD0 mesh, 8 wu a vertex). Main view only.", verified),
 P("MC2_TERRAIN_CLIFF_DISPLACE_AMP", Float, 60.0, "terrain", "", "TERRAIN-CLIFF-DISPLACE S1: outward cliff relief amplitude, world units (0 = off).", passthrough | clampRange(0.0, 64.0) | verified),
+G("MC2_GROUND_SKIP_DETAIL", Bool, false, "terrain", "", "Skip the stored terrain cache detail read where the live detail normal and occlusion fully replace it; 0 = read it as before.", passthrough | verified),
 // GATE-REGISTRATION-BACKFILL-1 (terrain-V2 catch-up): register terrain-V2
 // arc gates flagged UNREGISTERED by check-new-gates / check-env-registry.
 // TERRAIN-CONTROLMAP-SAMPLE-1: authored RGBA control-map override replacing
