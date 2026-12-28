@@ -61,7 +61,9 @@ fail() {   # reason
     tell "The update failed: $1"
     exit 1
 }
-trap 'state failed "the update was stopped"; exit 1' INT TERM HUP
+installer=
+# The installer is stopped first: it runs in the background, and the game must not find "failed" (and clear the folder) under it.
+trap 'if [ -n "$installer" ]; then kill "$installer" 2>/dev/null; wait "$installer" 2>/dev/null; fi; state failed "the update was stopped"; exit 1' INT TERM HUP
 
 # Checks that change nothing.
 if ! : > "$state_dir/.write-test" 2>/dev/null; then

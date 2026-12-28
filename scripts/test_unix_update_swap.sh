@@ -74,4 +74,13 @@ sh "$pkg/apply_update.sh" --game "$g" --package "$work/pkg.tar.gz" --update "$wo
 g=$work/game3; mkgame "$g"
 sh "$pkg/apply_update.sh" --game "$g" --package "$work/pkg.tar.gz" --update "$work/update.zip" --version 2.0.1 --wait-pid 999999 >/dev/null 2>&1 && bad "a wrong version was installed"
 [ "$(sed -n 1p "$g/.mc2-update/state.txt")" = failed ] && [ "$(tail -n 1 "$g/mc2")" = "# old" ] || bad "a wrong version changed the game or no failed state"
+# A stop (SIGTERM) of the helper stops its install.sh too, before "failed" is written.
+g=$work/game4; mkgame "$g"; pkg2=$work/pkg2; cp -R "$pkg" "$pkg2"
+printf '#!/bin/sh\nexec sleep 30\n' > "$pkg2/install.sh"; tar -czf "$work/pkg2.tar.gz" -C "$pkg2" .
+sh "$pkg/apply_update.sh" --game "$g" --package "$work/pkg2.tar.gz" --update "$work/update.zip" --version 2.0.0 --wait-pid 999999 >/dev/null 2>&1 &
+helper=$!; n=0
+while [ "$(grep -c '^[0-9]' "$g/.mc2-update/helper.pid" 2>/dev/null || echo 0)" -lt 2 ] && [ $n -lt 100 ]; do sleep 0.1; n=$((n + 1)); done
+inst=$(sed -n 2p "$g/.mc2-update/helper.pid" 2>/dev/null); kill -TERM "$helper"; wait "$helper" 2>/dev/null || true
+case $inst in ""|*[!0-9]*) bad "the stop test never saw the installer start" ;; *) ! kill -0 "$inst" 2>/dev/null || { kill "$inst" 2>/dev/null; bad "a stopped helper left its install.sh running"; } ;; esac
+[ "$(sed -n 1p "$g/.mc2-update/state.txt")" = failed ] || bad "a stopped helper left no failed state"
 exit $code

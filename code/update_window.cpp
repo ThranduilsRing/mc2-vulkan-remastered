@@ -72,6 +72,17 @@ void begin() {
     updater->check();
 }
 
+// The helper or its install.sh runs (killing only the script leaves install.sh going). A pid file older than a day is from before a
+// reboot or crash: its pids may name strangers now.
+bool helperRunning(const fs::path& root) {
+    std::error_code ec;
+    const auto age = fs::file_time_type::clock::now() - fs::last_write_time(root / "helper.pid", ec);
+    if (ec || age >= std::chrono::hours(24)) return false;
+    for (const int pid : parsePids(readText(root / "helper.pid", 64)))
+        if (mc2::platform::ProcessAlive(pid)) return true;
+    return false;
+}
+
 // The helper's state from the last start: done = the new version runs, remove the working folder; rolledback / failed = say so once.
 void readLastState() {
     if (startRead) return;
@@ -82,13 +93,7 @@ void readLastState() {
     auto state = parseState(readText(root / "state.txt", 1024));
     if (state && state->word == "applying" && thisPlatform() != Platform::Windows) {   // Linux/Mac: run-mc2 finished the swap, nobody wrote the end
         std::error_code e2;
-        // Alive = the helper or its install.sh runs (killing only the script leaves install.sh going). A pid file older than a day is
-        // from before a reboot or crash: its pids may name strangers now.
-        bool alive = false;
-        const auto age = fs::file_time_type::clock::now() - fs::last_write_time(root / "helper.pid", e2);
-        if (!e2 && age < std::chrono::hours(24))
-            for (const int pid : parsePids(readText(root / "helper.pid", 64))) alive = alive || mc2::platform::ProcessAlive(pid);
-        state = settleApplying(alive, fs::exists(gameFolder() / ".mc2-new" / ".ready", e2),
+        state = settleApplying(helperRunning(root), fs::exists(gameFolder() / ".mc2-new" / ".ready", e2),
                                fs::is_directory(root / MC2_RELEASE_VERSION, e2));
     }
     if (!state || state->word == "ready" || state->word == "applying") return;   // the helper's own business (it finishes or undoes at its next start)
@@ -97,7 +102,7 @@ void readLastState() {
 }
 void dismissLastState() {
     std::error_code ec;
-    if (lastState.word != "done") fs::remove_all(workRoot(gameFolder()), ec);
+    if (lastState.word != "done" && !helperRunning(workRoot(gameFolder()))) fs::remove_all(workRoot(gameFolder()), ec);   // never under a live installer
     lastState = {};
 }
 
