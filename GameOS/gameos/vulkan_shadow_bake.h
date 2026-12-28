@@ -161,7 +161,8 @@ private:
     std::optional<mc2shadow::Rect> leavesFootprint(const std::vector<GpuStaticPropInstance>& leaves) const;
     mc2shadow::Rect grownForDirty(mc2shadow::Rect r) const;
     bool updateIncremental(VkCommandBuffer cb, uint64_t epoch, const ShadowBakeInputs& in);
-    bool ensureIncremental();
+    bool ensureIncremental(bool withHeights = true);
+    void prewarmStep();
     bool uploadIncHeights(uint32_t par);
     void writeIncrementalSets(uint32_t par);
     void retireIncremental(uint64_t epoch);
@@ -265,6 +266,12 @@ private:
     bool liveStale_ = true;
     uint32_t liveRebuilds_ = 0;
     double cpuStage_[3] = {0, 0, 0};   // cold bake CPU ms: resolve, content key, tile planning
+    static constexpr VkDeviceSize kPrewarmChunk = 1u << 20;   // bytes of a height copy written in one prewarm step
+    bool prewarmPending_ = false, prewarmHeld_ = false;       // the warm load's dirty-path setup is under way / done and kept until the first batch
+    uint32_t prewarmStep_ = 0, prewarmPar_ = 0;
+    VkDeviceSize prewarmOffset_ = 0;
+    uint64_t prewarmGen_ = 0;
+    OwnedBuffer prewarmHeights_;                              // the parity's height copy while it is being filled
     bool startHold_ = false, startHeldOnce_ = false;   // the load bake kept its transients so the caster events of the first frames do not allocate them mid-frame
     bool incActive_ = false, heightsMoved_ = false, eventsSinceDrain_ = false, objectDirty_ = false;
     uint64_t objectMapRecords_ = 0, dirtyBatches_ = 0, localTileRebakes_ = 0, statsEpoch_ = 0;
