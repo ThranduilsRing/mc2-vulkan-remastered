@@ -11,6 +11,8 @@ if command -v shellcheck >/dev/null 2>&1; then shellcheck -S error "$repo/unix/i
 grep -q -- '--finish' "$repo/run-mc2-linux.sh" && grep -q -- '--finish' "$repo/macos/launch.sh" || { echo "FAIL a launcher does not finish an interrupted swap"; exit 1; }
 code=0
 bad() { echo "FAIL $*"; code=1; }
+# On a Mac the Linux cases must see Linux: a uname stub first on PATH (the Mac cases below put their own Darwin stub before it).
+if [ "$(uname -s)" = Darwin ]; then mkdir "$work/lx"; printf '#!/bin/sh\necho Linux\n' > "$work/lx/uname"; chmod +x "$work/lx/uname"; PATH=$work/lx:$PATH; export PATH; fi
 
 pkg=$work/pkg
 mkdir -p "$pkg/shaders/vulkan" "$pkg/lib"
