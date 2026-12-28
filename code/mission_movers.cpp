@@ -625,6 +625,8 @@ long Mission::addMover (MoverInitData* moveSpec, LogisticsMech* mechData)
 			std::vector<unsigned int> weaponKeys;
 			for ( long i = 0; i < keyCount; i++ )
 			{
+				if ( componentList[i] < 0 || componentList[i] >= MasterComponent::numComponents )
+					continue;
 				const long form = MasterComponent::masterList[componentList[i]].getForm();
 				if ( form == COMPONENT_FORM_WEAPON || form == COMPONENT_FORM_WEAPON_ENERGY ||
 					 form == COMPONENT_FORM_WEAPON_BALLISTIC || form == COMPONENT_FORM_WEAPON_MISSILE )
