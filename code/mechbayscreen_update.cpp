@@ -147,8 +147,10 @@ void MechBayScreen::update()
 				const mc2::rules::GameRules before = LogisticsData::instance->rules();
 				LogisticsData::instance->setRules( dlg->rules() );	// saved with the campaign; published at the next mission start
 				// A changed MODS row changes the mounted weapon and gamesys data: the campaign goes through a scratch save and the main
-				// menu reloads it under the new layers, removing what no longer fits (rules_switch.h). The AI and the built-in rows need none.
-				if ( mc2::mods::layerSelectionDiffers( before.mods, dlg->rules().mods ) )
+				// menu reloads it under the new layers, removing what no longer fits (rules_switch.h). The AI and the other built-in rows need none;
+				// Purchase All decides what the catalog and the shop hold, and the reload is what republishes it.
+				if ( mc2::mods::layerSelectionDiffers( before.mods, dlg->rules().mods )
+					|| mc2::mods::selected( before.mods, "@purchase-all" ) != mc2::mods::selected( dlg->rules().mods, "@purchase-all" ) )
 				{
 					FullPathFileName path;
 					// Never a name a player save could hold: the main menu deletes this path after the reload.
