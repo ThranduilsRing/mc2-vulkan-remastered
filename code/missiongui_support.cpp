@@ -11,6 +11,24 @@
 #include <string_view>
 #include "tick_commit.h"
 #include "diagnostic_trace.h"
+#include "../Gates/gamepad_bindings.h"
+#include "../Platform/WindowInput.hpp"
+
+namespace {
+gos::gamepad::Hotkey gamepadCommandHotkey(int command)
+{
+	gos::gamepad::Hotkey h;
+	const MissionInterfaceManager::Command* commands = MissionInterfaceManager::getCommands();
+	if (!commands || command < 0 || command >= MAX_COMMAND) return h;
+	const long key = commands[command].key;
+	h.scancode = mc2::platform::ScancodeFromGameKey(static_cast<int>(key & 0xFF));
+	h.shift = (key & SHIFT) != 0;
+	h.ctrl = (key & CTRL) != 0;
+	h.alt = (key & ALT) != 0;
+	return h;
+}
+[[maybe_unused]] const bool s_gamepadHotkeyHooked = (gos::gamepad::g_commandHotkey = &gamepadCommandHotkey, true);
+}
 
 extern void preloadSupportRadioArchive(std::string_view name);
 extern void preloadSupportSample(unsigned id);

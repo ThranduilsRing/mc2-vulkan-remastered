@@ -193,3 +193,14 @@ TEST_CASE("gamepad bindings: a rebound fire button fires and the old one does no
     s.rt = 0.0f; s.buttons = BTN_DLEFT;
     CHECK(firstSourceDown(s) == kSrcDLeft);
 }
+
+TEST_CASE("gamepad tactical actions parse old saves and press the player's current hotkeys") {
+    using namespace gos::gamepad;
+    const Bindings old = parseBindings("FIRE1=X;VIEW=B");   // saved before the tactical actions existed
+    CHECK(old.src[kFire1] == kSrcX); CHECK(old.src[kChangeView] == kSrcB);
+    for (int a = kTactSelectAll; a < kActionCount; ++a) CHECK(old.src[a] == kDefaultBindings.src[a]);
+    State s; s.connected = true; s.buttons = BTN_X; Synth o;
+    g_commandHotkey = [](int) { return Hotkey{SDL_SCANCODE_K, true, false, false}; };
+    synthesize(s, false, 1.0f, 0.016f, &o); g_commandHotkey = nullptr;
+    CHECK(o.key[SDL_SCANCODE_K]); CHECK(o.key[SDL_SCANCODE_LSHIFT]); CHECK_FALSE(o.key[SDL_SCANCODE_E]);
+}

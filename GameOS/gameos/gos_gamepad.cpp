@@ -162,6 +162,28 @@ void synthesize(const State& s, bool pilot, float uiScale, float dt, Synth* out,
     auto key = [&](SDL_Scancode k, bool v) { if (v) { out->key[k] = true; out->any = true; } };
     auto down = [&](Action a) { return sourceDown(s, b.src[a]); };
     auto mouse = [&](int i, bool v) { if (v) { out->mouse[i] = true; out->any = true; } };
+    auto commandKey = [&](Action a, bool v) {
+        if (!v) return;
+        const int cmd = commandForAction(a);
+        if (cmd < 0) return;
+        Hotkey h;
+        if (g_commandHotkey) h = g_commandHotkey(cmd);
+        else switch (cmd) {   // no game hook (unit tests/tools): the shipped keys
+            case kCmdSelectVisible: h.scancode = SDL_SCANCODE_E; break;
+            case kCmdPause: h.scancode = SDL_SCANCODE_ESCAPE; break;
+            case kCmdShortRange: h.scancode = SDL_SCANCODE_S; break;
+            case kCmdMediumRange: h.scancode = SDL_SCANCODE_M; break;
+            case kCmdLongRange: h.scancode = SDL_SCANCODE_L; break;
+            case kCmdStop: h.scancode = SDL_SCANCODE_BACKSPACE; break;
+            case kCmdJump: h.scancode = SDL_SCANCODE_J; break;
+            default: break;
+        }
+        if (h.scancode < 0 || h.scancode >= kKeyCount) return;
+        if (h.shift) key(SDL_SCANCODE_LSHIFT, true);
+        if (h.ctrl) key(SDL_SCANCODE_LCTRL, true);
+        if (h.alt) key(SDL_SCANCODE_LALT, true);
+        key(static_cast<SDL_Scancode>(h.scancode), true);
+    };
 
     if (pilot) {
         key(SDL_SCANCODE_W, s.ly > kStickKey);
@@ -191,6 +213,13 @@ void synthesize(const State& s, bool pilot, float uiScale, float dt, Synth* out,
         key(SDL_SCANCODE_LSHIFT, down(kRotateLeft) || down(kRotateRight));
         out->wheel = (s.rt - s.lt) * kZoomRate * dt;
         if (out->wheel != 0.0f) out->any = true;
+        commandKey(kTactSelectAll, down(kTactSelectAll));
+        commandKey(kTactPause, down(kTactPause));
+        commandKey(kTactRangeShort, down(kTactRangeShort));
+        commandKey(kTactRangeMedium, down(kTactRangeMedium));
+        commandKey(kTactRangeLong, down(kTactRangeLong));
+        commandKey(kTactStop, down(kTactStop));
+        commandKey(kTactJump, down(kTactJump));
     }
     const int take = b.src[kTakeMech];
     const bool takeTactical = take != kSrcLT && take != kSrcRT && take != b.src[kSelect] && take != b.src[kCommand] &&

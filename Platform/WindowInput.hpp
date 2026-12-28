@@ -38,6 +38,8 @@ const char* DescribeKey(std::uint32_t key);
 void KeyboardFlush();
 // gos_GetKeyStatus: gosEnum_KeyStatus value for a gosEnum_KeyIndex (mouse buttons are keys 1..5).
 int GetKeyStatus(int keyIndex);
+// SDL scancode for a gosEnum_KeyIndex, or -1 when the key has none.
+int ScancodeFromGameKey(int keyIndex);
 
 // Termination: sets the exit flag and logs the caller (MC2_TRACE_EXIT adds a stack).
 void RequestExit(const char* caller);

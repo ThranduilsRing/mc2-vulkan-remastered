@@ -151,6 +151,13 @@ SDL_Scancode scancodeFromGameKey(int key)
 
 } // namespace
 
+int ScancodeFromGameKey(int keyIndex)
+{
+    SDL_Scancode scancode = SDL_SCANCODE_UNKNOWN;
+    if (!findScancode(keyIndex & 0xFF, scancode)) return -1;
+    return static_cast<int>(scancode);
+}
+
 std::uint32_t GetKey()
 {
     const input::KeyboardInfo* keyboard = input::getKeyboardInfo();
