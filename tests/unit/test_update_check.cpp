@@ -195,6 +195,23 @@ TEST_CASE("update: options.cfg switches the check off, test runs never ask") {
     CHECK_FALSE(checkAllowed(true, false, true));
 }
 
+TEST_CASE("update: a scripted start asks only a local test server in developer mode") {
+    CHECK(scriptedCheckAllowed(true, "http://127.0.0.1:8080/latest"));
+    CHECK_FALSE(scriptedCheckAllowed(false, "http://127.0.0.1:8080/latest"));
+    CHECK_FALSE(scriptedCheckAllowed(true, ""));
+    CHECK_FALSE(scriptedCheckAllowed(true, "http://example.com/latest"));
+    CHECK_FALSE(scriptedCheckAllowed(true, "https://api.github.com/repos/x/releases/latest"));
+    CHECK_FALSE(scriptedCheckAllowed(true, "http://127.0.0.1.evil.com/"));
+}
+
+TEST_CASE("update: an update stopped at applying is settled from what stands in the folder") {
+    CHECK_FALSE(settleApplying(true, true));
+    CHECK_FALSE(settleApplying(true, false));
+    CHECK(settleApplying(false, true)->word == "done");
+    CHECK(settleApplying(false, false)->word == "rolledback");
+    CHECK_FALSE(settleApplying(false, false)->reason.empty());
+}
+
 TEST_CASE("update: the helper command lines of the shared contract") {
     HelperArgs a;
     a.platform = Platform::Windows;

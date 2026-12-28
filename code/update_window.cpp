@@ -58,14 +58,15 @@ void begin() {
     const bool smoke = mc2::gate::get<"MC2_SMOKE_MODE">();
     const bool scripted = !mc2::gate::str<"MC2_INPUT_SCRIPT">().empty() || gos_NoUserPresentRequested();
     const bool on = updateCheckOn(mc2::options::cfg::readTextFile(mc2::net::userFile("options.cfg").c_str()));
-    if (!checkAllowed(on, smoke, scripted)) return;
+    const bool dev = mc2::gate::get<"MC2_DEV">();
+    const char* testUrl = dev ? std::getenv("MC2_UPDATE_URL") : nullptr;
+    const bool testServer = testUrl && *testUrl;
+    if (!checkAllowed(on, smoke, scripted && !(testServer && scriptedCheckAllowed(dev, testUrl)))) return;
     const auto current = parseVersion(MC2_RELEASE_VERSION);
     if (!current) return;
     std::string address = releaseApi;
     bool devLocal = false;
-    if (mc2::gate::get<"MC2_DEV">()) {   // the test source: a small server on 127.0.0.1; ignored without MC2_DEV
-        if (const char* url = std::getenv("MC2_UPDATE_URL"); url && *url) { address = url; devLocal = true; }
-    }
+    if (testServer) { address = testUrl; devLocal = true; }   // the test source: a small server on 127.0.0.1; ignored without MC2_DEV
     updater = std::make_unique<Updater>(std::move(address), *current, thisPlatform(), devLocal);
     updater->check();
 }
@@ -77,7 +78,11 @@ void readLastState() {
     const fs::path root = workRoot(gameFolder());
     std::error_code ec;
     if (!fs::is_directory(fs::symlink_status(root, ec))) return;
-    const auto state = parseState(readText(root / "state.txt", 1024));
+    auto state = parseState(readText(root / "state.txt", 1024));
+    if (state && state->word == "applying" && thisPlatform() != Platform::Windows) {   // Linux/Mac: run-mc2 finished the swap, nobody wrote the end
+        std::error_code e2;
+        state = settleApplying(fs::exists(gameFolder() / ".mc2-new" / ".ready", e2), fs::is_directory(root / MC2_RELEASE_VERSION, e2));
+    }
     if (!state || state->word == "ready" || state->word == "applying") return;   // the helper's own business (it finishes or undoes at its next start)
     lastState = *state;
     if (state->word == "done") fs::remove_all(root, ec);   // the new version reached its main menu: `old` and the downloads go

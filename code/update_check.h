@@ -95,6 +95,11 @@ std::optional<State> parseState(std::string_view text);
 bool updateCheckOn(std::string_view optionsText);
 // Test runs never ask: smoke mode, a scripted run, an unattended run.
 bool checkAllowed(bool optionOn, bool smoke, bool scripted);
+// A scripted or hidden start may still ask, but only a test server: MC2_DEV on and MC2_UPDATE_URL = http://127.0.0.1:<port>/...
+bool scriptedCheckAllowed(bool dev, std::string_view url);
+// A Linux/Mac update stopped at "applying": nothing wrote the end state. A swap still pending stays the helper's business (empty);
+// otherwise the new version runs (done) or the old one is still in place (rolledback, with a reason).
+std::optional<State> settleApplying(bool swapPending, bool newVersionRuns);
 
 std::filesystem::path workRoot(const std::filesystem::path& game);                 // <game>/.mc2-update
 std::filesystem::path workFolder(const std::filesystem::path& game, const Version& v);   // <game>/.mc2-update/<version>

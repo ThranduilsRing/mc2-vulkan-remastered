@@ -245,6 +245,16 @@ bool updateCheckOn(std::string_view optionsText) {
 
 bool checkAllowed(bool optionOn, bool smoke, bool scripted) { return optionOn && !smoke && !scripted; }
 
+bool scriptedCheckAllowed(bool dev, std::string_view url) {
+    return dev && url.substr(0, 7) == "http://" && allowedUrl(url, true);
+}
+
+std::optional<State> settleApplying(bool swapPending, bool newVersionRuns) {
+    if (swapPending) return std::nullopt;
+    if (newVersionRuns) return State{"done", {}};
+    return State{"rolledback", "The update was not finished."};
+}
+
 fs::path workRoot(const fs::path& game) { return game / ".mc2-update"; }
 fs::path workFolder(const fs::path& game, const Version& v) { return workRoot(game) / versionText(v); }
 
