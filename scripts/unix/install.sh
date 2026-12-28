@@ -66,8 +66,11 @@ $fs_list
         mv -f "$fs_new/$fs_file" "$1/$fs_file" || { IFS=$fs_ifs; set +f; die "putting the new program in place failed."; }
     done
     # Shaders and libraries that an earlier version shipped and this one does not (.mc2-shipped is that earlier list; a game
-    # without it is pruned by the old rule). A file goes only when the name was searched for and found in no line.
-    if [ -f "$1/.mc2-shipped" ]; then fs_cands=$(cat "$1/.mc2-shipped") || fs_cands=
+    # without it is pruned by the old rule). A file goes only when the name was searched for and found in no line. Only a swap
+    # that carries a program (.prune) prunes: a data-only swap has no shader list to compare with.
+    fs_cands=
+    if [ ! -f "$fs_new/.prune" ]; then :
+    elif [ -f "$1/.mc2-shipped" ]; then fs_cands=$(cat "$1/.mc2-shipped") || fs_cands=
     else fs_cands=$(cd -- "$1" && set +f && for fs_g in shaders/vulkan/*.spv lib/*; do if [ -e "$fs_g" ] || [ -L "$fs_g" ]; then printf '%s\n' "$fs_g"; fi; done); fi
     for fs_file in $fs_cands; do
         case $fs_file in shaders/vulkan/*.spv|lib/*) ;; *) continue ;; esac
@@ -76,7 +79,7 @@ $fs_list
         rm -f "$1/$fs_file" 2>/dev/null || true
     done
     IFS=$fs_ifs; set +f
-    printf '%s\n' "$fs_list" > "$1/.mc2-shipped.tmp" && mv -f "$1/.mc2-shipped.tmp" "$1/.mc2-shipped"
+    if [ -f "$fs_new/.prune" ]; then printf '%s\n' "$fs_list" > "$1/.mc2-shipped.tmp" && mv -f "$1/.mc2-shipped.tmp" "$1/.mc2-shipped"; fi
     rm -f "$fs_new/.ready"
     rm -rf "$fs_new"
     release_lock
@@ -94,7 +97,7 @@ campaigns="mc2-campaigns-pt1 mc2-campaigns-pt2"
 
 # What is still to do. A 0.1.4 install has the stock pak and no stamp: it needs the update only.
 data_ok= engine_ok= need_base=1
-[ -f "$game/paks/stock.mc2pak" ] && need_base=
+[ -f "$game/paks/stock.mc2pak" ] && [ ! -e "$game/.mc2-base-unfinished" ] && need_base=   # the marker is left by an older installer that stopped half way
 [ -z "$need_base" ] && [ "$(sed -n 1p "$game/.mc2-data" 2>/dev/null)" = "$update" ] && data_ok=1
 cmp -s "$engine/PACKAGE.txt" "$game/.mc2-engine" && engine_ok=1
 # Line 2 of .mc2-data says the campaign zips are unpacked. Campaign zips downloaded later are found and unpacked on a later run.
@@ -147,7 +150,7 @@ if [ "$(uname -s)" = Linux ] && [ -x "$engine/mc2" ] && [ -x "$engine/run-mc2" ]
 fi
 
 # Never unpack over a folder that holds something else.
-if [ -n "$need_base" ] && [ -d "$game" ] && [ "$(cd -- "$game" && pwd -P)" != "$engine" ] \
+if [ -n "$need_base" ] && [ ! -e "$game/.mc2-base-unfinished" ] && [ -d "$game" ] && [ "$(cd -- "$game" && pwd -P)" != "$engine" ] \
         && [ -n "$(ls -A "$game" | grep -v -e '^\.mc2-new$' -e '^\.mc2-swap\.lock$' || true)" ]; then
     die "$game is not empty and holds no game. Choose another folder with --game."
 fi
@@ -236,10 +239,11 @@ if [ -n "$new_engine" ] || [ -n "$data_list" ]; then
         cp "$engine/$name" "$new/.mc2-factory/$name"
     done
     cp "$engine/PACKAGE.txt" "$new/.mc2-engine"
+    [ -z "$new_engine" ] || : > "$new/.prune"
     # The list: run-mc2 first, mc2 and the stamps last (then install.sh, the finisher itself). A list that cannot be built stops the update.
     ( cd -- "$new" && find . \( -type f -o -type l \) ) > "$new/.list.raw" || die "the list of new files could not be built."
     [ -s "$new/.list.raw" ] || die "the list of new files is empty."
-    sed 's|^\./||' "$new/.list.raw" | LC_ALL=C sort | grep -vxF -e run-mc2 -e mc2 -e .mc2-engine -e .mc2-data -e install.sh -e .list.raw -e .unzip.log > "$new/.list.body" || [ $? -eq 1 ]
+    sed 's|^\./||' "$new/.list.raw" | LC_ALL=C sort | grep -vxF -e run-mc2 -e mc2 -e .mc2-engine -e .mc2-data -e install.sh -e .list.raw -e .unzip.log -e .prune > "$new/.list.body" || [ $? -eq 1 ]
     { [ ! -e "$new/run-mc2" ] || echo run-mc2; cat "$new/.list.body"; [ ! -e "$new/mc2" ] || echo mc2; [ ! -e "$new/.mc2-data" ] || echo .mc2-data; echo .mc2-engine; [ ! -e "$new/install.sh" ] || echo install.sh; } > "$new/.list.tmp"
     rm -f "$new/.list.raw" "$new/.list.body"
     mv "$new/.list.tmp" "$new/.list"
@@ -249,6 +253,7 @@ if [ -n "$new_engine" ] || [ -n "$data_list" ]; then
     sync_disk
     new_open=
     finish_swap "$game"
+    rm -f "$game/.mc2-base-unfinished"                 # the base data stands whole now
 fi
 rm -f "$game/install.log"
 

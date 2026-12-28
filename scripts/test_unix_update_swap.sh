@@ -122,6 +122,14 @@ if [ -L "$g/lib" ]; then
     sh "$pkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 && bad "a linked lib was accepted"
     [ "$(cat "$work/outside/libkeep.so")" = keep ] && [ ! -e "$work/outside/libnew.so" ] || bad "a linked lib was written or deleted through"
 fi
+# a data-only swap (the program is current) prunes no shader or library
+g=$work/donly; mkgame "$g"; cp "$pkg/PACKAGE.txt" "$g/.mc2-engine"
+sh "$pkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 || bad "a data-only update failed"
+[ -f "$g/paks/new.mc2pak" ] && [ -f "$g/shaders/vulkan/gone.spv" ] && [ -f "$g/shaders/vulkan/a.spv" ] && [ -f "$g/lib/libold.so" ] || bad "a data-only swap pruned shaders or libraries"
+# a first install an older installer left unfinished (.mc2-base-unfinished) is not taken for a whole one
+g=$work/unfin; mkgame "$g"; : > "$g/.mc2-base-unfinished"
+sh "$pkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 && bad "an unfinished base install was accepted"
+[ "$(sed -n 1p "$g/.mc2-data")" = mc2-update-1.0.0 ] && [ -f "$g/.mc2-base-unfinished" ] || bad "an unfinished base install was stamped as whole"
 # the update file must carry exactly the version
 cp "$zipf" "$work/mc2-update-2.0.01.zip"; g=$work/game5; mkgame "$g"
 sh "$pkg/apply_update.sh" --game "$g" --package "$work/pkg.tar.gz" --update "$work/mc2-update-2.0.01.zip" --version 2.0.0 --wait-pid 999999 >/dev/null 2>&1 && bad "a wrongly named update file was accepted"
