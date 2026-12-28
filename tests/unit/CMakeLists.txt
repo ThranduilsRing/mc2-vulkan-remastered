@@ -1779,6 +1779,9 @@ if(MC2_UNIT_STANDALONE)
         get_filename_component(stem "${source}" NAME_WE)
         add_executable(mc2_${stem} EXCLUDE_FROM_ALL ${source})
         target_link_libraries(mc2_${stem} PRIVATE mc2_unit_main)
+        if(stem STREQUAL "test_vk_rt_scene")   # the Vulkan-free half of the RT scene it tests
+            target_sources(mc2_${stem} PRIVATE ${MC2_WORKTREE_ROOT}/GameOS/gameos/vk_rt_scene_math.cpp)
+        endif()
     endforeach()
 endif()
 

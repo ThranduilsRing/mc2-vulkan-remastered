@@ -1039,7 +1039,7 @@ TEST_CASE_FIXTURE(FrozenPlatform, "vfx_bounds/PointLight that was never started 
 }
 
 // gosFX spec readers refuse a count the stream cannot hold: nothing is built from it and the stream is left at its end.
-TEST_CASE_FIXTURE(FrozenPlatform, "gosfx_counts/effect event count: good, too large, cut off")
+TEST_CASE_FIXTURE(FrozenPlatform, "vfx_frozen/gosfx counts: effect event count: good, too large, cut off")
 {
     gosFX::Effect__Specification spec;
     spec.BuildDefaults();
@@ -1075,7 +1075,7 @@ TEST_CASE_FIXTURE(FrozenPlatform, "gosfx_counts/effect event count: good, too la
     }
 }
 
-TEST_CASE_FIXTURE(FrozenPlatform, "gosfx_counts/debris count: good, too large, negative")
+TEST_CASE_FIXTURE(FrozenPlatform, "vfx_frozen/gosfx counts: debris count: good, too large, negative")
 {
     struct Row { const char* what; int count; size_t remaining; };
     const Row rows[] = {{"good empty", 0, 16}, {"too large", 5000, 0}, {"negative", -1, 0}};
