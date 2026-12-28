@@ -733,6 +733,7 @@ long TerrainColorMap::init (char *fileName)
 				biome.readIdString("DetailNormal", detailPath, sizeof(detailPath));
 			auto authoredNormal = detailPath[0] ? mc2::textures::loadCookedSidecar(detailPath)
 				: decltype(mc2::textures::loadCookedSidecar(detailPath)){};
+			MC2_LOAD_SCOPE("materialArrays.loadCookedNormals");
 			std::vector<RenderCore::KtxImage> cooked(8);
 			FullPathFileName grassPath, dirtPath;
 			grassPath.init(texturePath, normalNames[1], ".tga");
@@ -787,6 +788,7 @@ long TerrainColorMap::init (char *fileName)
 					static const char* const kBaked[10] = {"grass_L", "dirt_L", "rock_L", "forest_L", "grass_D", "dirt_D", "rock_D", "forest_D", "grass_F", "dirt_F"};
 					std::vector<RenderCore::KtxImage> layers;
 					for (const char* name : kBaked) {
+						MC2_LOAD_SCOPE("materialArrays.bakedDetail.layer");
 						const std::string source = std::string("data/terrain_layers/baked/") + name + ".tga";
 						// GroundRockLook bit 2: the rock pair baked from aerial_grass_rock; missing -> the stock pair.
 						std::optional<RenderCore::KtxImage> layer;
@@ -800,6 +802,7 @@ long TerrainColorMap::init (char *fileName)
 						if (!layer) break;
 						layers.push_back(std::move(*layer));
 					}
+					MC2_LOAD_SCOPE("materialArrays.bakedDetail.set");
 					baked = layers.size() == 10 && fields->setBakedDetail(layers);
 				}
 				if (!baked) fields->setBakedDetail({});

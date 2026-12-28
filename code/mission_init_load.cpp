@@ -710,7 +710,8 @@ void Mission::initSpawnActors(MissionLoadType loadType) {
 				if (parts[i].commanderID == -1)
 					loadEm = false;
 			if (loadEm) {
-				ObjectTypePtr objType = ObjectManager->getObjectType(parts[i].objNumber);
+				ObjectTypePtr objType;
+					{ MC2_LOAD_SCOPE("spawn.getObjectType"); objType = ObjectManager->getObjectType(parts[i].objNumber); }
 				if (objType)
 					switch (objType->getObjectTypeClass()) 
 					{
