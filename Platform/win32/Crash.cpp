@@ -364,6 +364,18 @@ static void note_windows_version()
     if (n > 0) crashbundle_note_system("windows", text);
 }
 
+// Wine/Proton exports its version from ntdll; real Windows has no such export, so it leaves no note.
+static void note_wine_version()
+{
+    using Fn = const char* (__cdecl*)();
+    const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    const auto get = ntdll ? reinterpret_cast<Fn>(GetProcAddress(ntdll, "wine_get_version")) : nullptr;
+    if (!get) return;
+    const char* version = nullptr;
+    __try { version = get(); } __except (EXCEPTION_EXECUTE_HANDLER) { version = nullptr; }
+    if (version && version[0]) crashbundle_note_system("wine", version);
+}
+
 // ---------------------------------------------------------------------------
 // Stack walk into a stack buffer (produces the crash.txt body)
 // ---------------------------------------------------------------------------
@@ -1091,6 +1103,7 @@ extern "C" void crashbundle_init(void)
             if (!exeDir.empty() && exeDir.size() < sizeof(g_cfg.exe_dir)) memcpy(g_cfg.exe_dir, exeDir.c_str(), exeDir.size() + 1);
         }
         note_windows_version();
+        note_wine_version();
         const auto journalDir = std::filesystem::path(g_cfg.exe_dir) / "debug_state";
         std::error_code journalEc;
         std::filesystem::create_directories(journalDir, journalEc);
