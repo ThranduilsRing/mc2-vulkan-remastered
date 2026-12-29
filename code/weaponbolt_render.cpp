@@ -21,6 +21,7 @@
 #include "../GameOS/gameos/gos_postprocess.h"      // getGosPostProcess
 #include "../GameOS/gameos/vulkan_vfx_island.h"
 #include "../Gates/render_options.h"
+#include "access_flash.h"
 #include "beam_clip.h"
 #include "missile_model.h"
 #include "missile_salvo_gpu.h"
@@ -466,7 +467,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 							const float a = rockets[r].age;
 							if (a < 0.09f)
 							{
-								const float f = 1.0f - a / 0.09f;
+								const float f = (1.0f - a / 0.09f) * mc2::access::flashScale(mc2::options::current().reduceFlashes);
 								const glm::vec3 mouth = mm::rocketAt(rocketInputs[r], rockets[r].index, 0.0f) + rockets[r].dir * (1.5f * d);
 								glowDisc(mouth, d * (1.3f + 1.6f * a / 0.09f), d * (2.6f + 3.2f * a / 0.09f), hot * f, orange * f);
 							}
