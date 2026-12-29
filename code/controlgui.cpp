@@ -402,7 +402,7 @@ void ControlGui::initMechs(bool preserveSelection)
 
 bool ControlGui::getRun( )
 {
-	return curOrder == RUN;
+	return (curOrder & RUN) != 0;   // Run and Guard can both be on
 }
 void ControlGui::toggleJump( )
 {
@@ -474,7 +474,7 @@ void ControlGui::toggleGuard( )
 }
 bool ControlGui::getGuard( )
 {
-	return curOrder == GUARD;
+	return (curOrder & GUARD) != 0;   // Run and Guard can both be on
 }
 
 void ControlGui::setRange( int Range )
