@@ -237,7 +237,9 @@ sh "$pkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 &
 [ -f "$g/.mc2-new/data/part" ] && [ "$(tail -n 1 "$g/mc2")" = "# old" ] || bad "a second installation deleted the first one's staging"
 kill "$stand_pid" 2>/dev/null || true
 echo 999999 > "$g/.mc2-new/.owner"; echo 999999 > "$g/.mc2-install.lock/pid"
-sh "$pkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 || bad "a dead installation's lock stopped the next one"
+sh "$pkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 && bad "a dead installation's lock was taken over"
+rm -rf "$g/.mc2-install.lock"
+sh "$pkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 || bad "the installation failed after the dead lock was removed"
 [ "$(tail -n 1 "$g/mc2")" = "# new" ] && [ ! -e "$g/.mc2-install.lock" ] || bad "the installation did not finish or left its lock"
 # bundled mods: an unchanged one is replaced, a changed one stays with the new beside it, one without a record is replaced and the old kept beside it
 sha() { printf '%s\n' "$1" | { sha256sum 2>/dev/null || shasum -a 256; } | awk '{print $1}'; }
@@ -281,7 +283,7 @@ mkdir -p "$work/once"; printf '#!/bin/sh\ncase "$*" in *.mc2-new/lib/libnew.so*)
 g=$work/retry; mkgame "$g"
 env PATH="$work/once:$PATH" ONCE_FLAG="$work/once.flag" sh "$pkg/apply_update.sh" --game "$g" --package "$work/pkg.tar.gz" --update "$zipf" --version 2.0.0 --wait-pid 999999 >/dev/null 2>&1 || bad "a swap completed by the finish retry was reported as failed: $(cat "$g/.mc2-update/state.txt")"
 [ -e "$work/once.flag" ] && [ "$(sed -n 1p "$g/.mc2-update/state.txt")" = done ] && [ "$(tail -n 1 "$g/mc2")" = "# new" ] && [ ! -e "$g/.mc2-new" ] || bad "the finish retry did not leave state done and the new game"
-# the installation lock (an abandoned one with no pid, over a minute old, is taken over) and recovery under it
+# recovery under the installation lock
 # recovery runs under the installation lock: with another installer holding it, a pending swap is neither finished nor deleted
 g=$work/miss2; rm -rf "$g"; cp -R "$pend" "$g"; mkdir -p "$work/scr" "$g/.mc2-install.lock"; stand "$work/scr" 30; echo "$stand_pid" > "$g/.mc2-install.lock/pid"
 sh "$pkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 && bad "an installer went on while another held the lock"
@@ -291,14 +293,15 @@ g=$work/stolen; mkgame "$g"; mkdir -p "$g/.mc2-new/data"; : > "$g/.mc2-new/data/
 sh "$pkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 && bad "an installer unpacked over a live installer's staging"
 [ -f "$g/.mc2-new/data/part" ] || bad "an installer deleted a live installer's staging"
 # a reclaim guard of a live owner stays however old; one of a dead owner goes
-g=$work/guard; mkgame "$g"; mkdir "$g/.mc2-install.lock" "$g/.mc2-install.lock.reclaim"; echo 999999 > "$g/.mc2-install.lock/pid"; echo "$stand_pid" > "$g/.mc2-install.lock.reclaim/pid"; touch -t 200001010000 "$g/.mc2-install.lock.reclaim"
-sh "$pkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 && bad "a live reclaim guard was removed by its age"
-[ -d "$g/.mc2-install.lock.reclaim" ] && [ "$(tail -n 1 "$g/mc2")" = "# old" ] || bad "a live reclaim guard was lost or the game changed"
-echo 999999 > "$g/.mc2-install.lock.reclaim/pid"
-sh "$pkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 || bad "a dead reclaim guard stopped the installation"
+# a lock whose owner is gone (or has no pid) is never taken from it: the installer stops, changes and deletes nothing, and goes on once the player removes the lock
 kill "$stand_pid" 2>/dev/null || true
-g=$work/nopid; mkgame "$g"; mkdir "$g/.mc2-install.lock"; touch -t 200001010000 "$g/.mc2-install.lock"
-sh "$pkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 || bad "an old lock without a pid stopped the installation"
-[ "$(tail -n 1 "$g/mc2")" = "# new" ] && [ ! -e "$g/.mc2-install.lock" ] && [ ! -e "$g/.mc2-install.lock.reclaim" ] || bad "the installation after an old pid-less lock did not finish or left a lock"
+for pidline in 999999 ""; do
+    g=$work/deadlock; mkgame "$g"; mkdir "$g/.mc2-install.lock"; [ -z "$pidline" ] || echo "$pidline" > "$g/.mc2-install.lock/pid"; touch -t 200001010000 "$g/.mc2-install.lock"
+    sh "$pkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 && bad "a lock of a gone owner ('$pidline') was taken over"
+    [ -d "$g/.mc2-install.lock" ] && [ "$(cat "$g/.mc2-install.lock/pid" 2>/dev/null || true)" = "$pidline" ] && [ "$(tail -n 1 "$g/mc2")" = "# old" ] || bad "a lock of a gone owner ('$pidline') was deleted or the game changed"
+    rm -rf "$g/.mc2-install.lock"
+    sh "$pkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 || bad "the installation failed after the lock was removed"
+    [ "$(tail -n 1 "$g/mc2")" = "# new" ] && [ ! -e "$g/.mc2-install.lock" ] || bad "the installation after the lock was removed did not finish or left a lock"
+done
 # 1731 end
 exit $code

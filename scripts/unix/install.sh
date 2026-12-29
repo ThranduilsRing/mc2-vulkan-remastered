@@ -21,39 +21,22 @@ swap_lock= new_open= install_lock=
 release_lock() { [ -z "$swap_lock" ] || rm -rf "$swap_lock"; swap_lock=; }
 release_install() { [ -z "$install_lock" ] || [ "$(cat "$install_lock/pid" 2>/dev/null || true)" != "$$" ] || rm -rf "$install_lock"; install_lock=; }
 die() { printf 'install: %s\n' "$*" >&2; release_lock; [ -z "$new_open" ] || rm -rf "$new_open"; release_install; exit 1; }
-# One installation per game folder: it holds this lock from before .mc2-new is made until the swap is done. A dead owner's lock is moved away.
+# One installation per game folder: it holds this lock from before any look at .mc2-new until the swap is done. A lock is never taken
+# from another owner: where its owner is gone, the installer stops and says so (the swap lock below is repeatable, this one is not).
 take_install_lock() {   # game
     [ -z "$install_lock" ] || return 0
     ti_lock="$1/.mc2-install.lock"; ti_try=0
     until mkdir "$ti_lock" 2>/dev/null; do
-        ti_try=$((ti_try + 1)); [ "$ti_try" -le 12 ] || die "the installation lock in $1 cannot be taken; check that the folder can be written, then start again in a minute. If this stays, delete .mc2-install.lock and .mc2-install.lock.reclaim in that folder."
+        ti_try=$((ti_try + 1))
         ti_pid=$(cat "$ti_lock/pid" 2>/dev/null || true)
         if [ -n "$ti_pid" ] && kill -0 "$ti_pid" 2>/dev/null; then die "another installation into $1 is running; nothing was changed. Start again when it is done."; fi
-        reclaim_install_lock "$ti_lock" "$ti_pid"
-        if [ -d "$ti_lock" ]; then sleep 1; fi
+        if [ ! -d "$ti_lock" ]; then [ "$ti_try" -le 3 ] || die "the game folder $1 cannot be written; nothing was changed. Make it writable, then start again."; continue; fi
+        if [ -n "$ti_pid" ] || [ "$ti_try" -gt 5 ]; then die "an earlier installation into $1 was stopped without ending; nothing was changed. Delete the folder .mc2-install.lock in the game folder, then start again."; fi
+        sleep 1   # a lock without a pid yet: its owner is just starting
     done
     printf '%s\n' "$$" > "$ti_lock/pid"
     install_lock=$ti_lock
     trap release_install EXIT
-}
-# Removes a lock whose owner $2 is dead (or, with no pid, a lock over a minute old), one remover at a time: under .reclaim the pid is read
-# again, so a lock that another installer took meanwhile is never removed.
-reclaim_install_lock() {   # lock, observed pid
-    rl_dir="$1.reclaim"
-    if ! mkdir "$rl_dir" 2>/dev/null; then
-        # a guard goes only when its owner is dead; time alone never removes one
-        rl_gp=$(cat "$rl_dir/pid" 2>/dev/null || true)
-        if [ -n "$rl_gp" ] && ! kill -0 "$rl_gp" 2>/dev/null; then rm -rf "$rl_dir"; fi
-        return 0
-    fi
-    printf '%s\n' "$$" > "$rl_dir/pid"
-    rl_now=$(cat "$1/pid" 2>/dev/null || true)
-    if [ "$rl_now" = "$2" ]; then
-        if [ -n "$2" ]; then ! kill -0 "$2" 2>/dev/null && rm -rf "$1"
-        elif [ -n "$(find "$1" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then rm -rf "$1"; fi
-    fi
-    rm -rf "$rl_dir"
-    return 0
 }
 # One finisher at a time: the lock is a folder holding its owner's pid. The lock of a dead owner is moved away (one mv wins) and retaken.
 take_lock() {
