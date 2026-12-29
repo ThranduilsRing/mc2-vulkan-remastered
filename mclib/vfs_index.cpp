@@ -2,6 +2,7 @@
 // vfs_index.cpp -- the mc2::vfs mount table and merged index, split from vfs.cpp (file-size ratchet; pure move).
 // The mod layer (InitModSearchPaths and its state) stays in vfs.cpp and is read through vfs_internal.h.
 #include "Platform/FileSystem.hpp"
+#include "Platform/DataPath.hpp"
 #include "vfs.h"
 #include "file.h"
 #include "ffile.h"
@@ -287,10 +288,13 @@ void buildLocked()
 	// later source must never jump over an earlier FST that has since gained the same key.
 	std::error_code pakEc;
 	std::shared_ptr<PakZip> soundPak;
-	if (std::filesystem::is_regular_file("paks/sound.mc2pak", pakEc))
-		soundPak = std::make_shared<PakZip>("paks/sound.mc2pak");
-	if (mc2::gate::get<"MC2_PAK">() && std::filesystem::is_regular_file("paks/stock.mc2pak", pakEc)) {
-		auto pak = std::make_shared<PakZip>("paks/stock.mc2pak");
+	// Archive names are matched without regard to case on a case-sensitive filesystem, as the startup check does.
+	const std::string soundPakPath = mc2::platform::ResolveDataPath("paks/sound.mc2pak");
+	const std::string stockPakPath = mc2::platform::ResolveDataPath("paks/stock.mc2pak");
+	if (std::filesystem::is_regular_file(soundPakPath, pakEc))
+		soundPak = std::make_shared<PakZip>(soundPakPath);
+	if (mc2::gate::get<"MC2_PAK">() && std::filesystem::is_regular_file(stockPakPath, pakEc)) {
+		auto pak = std::make_shared<PakZip>(stockPakPath);
 		if (pak->valid()) {
 			std::map<std::string, bool> eligible;
 			for (const auto& src : pak->sources()) {
@@ -378,8 +382,9 @@ void buildLocked()
 		}
 		// A pack named in a mod's .release-packs that is not on disk would otherwise drop that mod's assets without a trace.
 		std::set<std::string> reportedMissing;
-		auto mountPack = [&](const std::filesystem::path& file, Provider prov, std::string_view mount, bool sound = false, bool declared = false) {
+		auto mountPack = [&](const std::filesystem::path& asked, Provider prov, std::string_view mount, bool sound = false, bool declared = false) {
 			auto pak = sound ? soundPak : std::shared_ptr<PakZip>{};
+			const std::filesystem::path file = sound ? asked : std::filesystem::path(mc2::platform::ResolveDataPath(asked.string()));
 			if (!sound) {
 				std::error_code ec;
 				if (!std::filesystem::is_regular_file(file, ec)) {
@@ -450,7 +455,8 @@ void buildLocked()
 		auto mountParts = [&](const std::filesystem::path& file, Provider prov, std::string_view mount) {
 			mountPack(file, prov, mount);
 			for (unsigned part = 2; ; ++part) {
-				const auto next = file.parent_path() / (file.stem().string() + "-" + std::to_string(part) + ".mc2pak");
+				const auto next = std::filesystem::path(mc2::platform::ResolveDataPath(
+					(file.parent_path() / (file.stem().string() + "-" + std::to_string(part) + ".mc2pak")).string()));
 				std::error_code ec;
 				if (!std::filesystem::is_regular_file(next, ec)) break;
 				mountPack(next, prov, mount);
