@@ -91,7 +91,29 @@ class Timer
 		{
 			return currentTime;
 		}
-};		
+
+		// Every field a running timer carries, for a quicksave to keep and restore exactly.
+		struct State
+		{
+			float startTime = 0.0f;
+			float currentTime = 0.0f;
+			bool expired = true;
+			bool updateWhilePaused = false;
+		};
+
+		State snapshot (void) const
+		{
+			return { startTime, currentTime, expired, updateWhilePaused };
+		}
+
+		void restore (const State& s)
+		{
+			startTime = s.startTime;
+			currentTime = s.currentTime;
+			expired = s.expired;
+			updateWhilePaused = s.updateWhilePaused;
+		}
+};
 
 using TimerPtr = Timer*;
 //----------------------------------------------------------------------------------
