@@ -34,4 +34,9 @@ TEST_CASE("AtollBake/waves: the tiles hold the atoll's waves only where the shad
     CHECK(waveTilesFor(5, false, 0, 2, true) == WaveTiles::Sea);      // every other map
     for (const float variety : {0.0f, 1.0f, 4.0f, 6.0f}) CHECK(waveTilesFor(variety, false, 1, 2, true) == WaveTiles::None);
     for (const float strength : {0.0f, 1.0f}) CHECK(waveTilesFor(5, true, strength, 2, true) == WaveTiles::None);   // Low draws no waves
+    // No water tile in view: the frame skips the wave pass and the shader must not sample its empty image (fog_color.w = 0).
+    for (const float shoreLook : {0.0f, 1.0f, 2.0f}) {
+        CHECK(waveTilesFor(5, false, 1, shoreLook, true, false) == WaveTiles::None);
+        CHECK(waveTilesFor(5, false, 1, shoreLook, true, true) == (shoreLook == 2.0f ? WaveTiles::Atoll : WaveTiles::Sea));
+    }
 }

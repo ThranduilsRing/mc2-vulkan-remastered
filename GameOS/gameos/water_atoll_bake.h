@@ -25,8 +25,9 @@ inline float atollStrength(const AtollBake& baked, float key) { return baked.on 
 // water_geom.frag.slang shades the atoll sea (`atoll` there), so the arguments are what it reads: F.foam.w, low base quality or low water detail
 // (either draws no waves), F.hazeHorizon.w, F.f3.w and the terrain's visual field.
 enum class WaveTiles { None = 0, Sea = 1, Atoll = 2 };
-inline WaveTiles waveTilesFor(float variety, bool noWaves, float strength, float shoreLook, bool visualField) {
-    if (static_cast<int>(variety + 0.5f) != 5 || noWaves) return WaveTiles::None;
+// waterInView false skips the wave pass: no water pixel is in the view (the frame's tiles hold no content and the shader keeps the ripple map).
+inline WaveTiles waveTilesFor(float variety, bool noWaves, float strength, float shoreLook, bool visualField, bool waterInView = true) {
+    if (static_cast<int>(variety + 0.5f) != 5 || noWaves || !waterInView) return WaveTiles::None;
     return strength > 0.0f && visualField && static_cast<int>(shoreLook + 0.5f) == 2 ? WaveTiles::Atoll : WaveTiles::Sea;
 }
 

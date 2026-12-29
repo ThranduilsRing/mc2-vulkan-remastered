@@ -607,6 +607,7 @@ static int run_water(
     const WaterStream::VkNativeInputs* nat = nullptr;   // STEP 3.4P: set in the feed block when the native producers run this frame
     bool reflectThisFrame=false;
     bool waterInView=true;
+    bool waterSeen=true;   // a water tile is in view: the frame needs the waves
     {
     ZoneScopedN("VKIsl.Water.Feed");   // VK-ISLAND-TRACY-1: recipe/thin/UBO staging (steps 1-3)
     // ---- 1) Upload recipe SSBO once (mission-static), into device-local memory (the cull compute reads it every frame). ----
@@ -707,8 +708,14 @@ static int run_water(
         float bounds[4]{};
         // Conservative superset of the GPU cull: false means it admits no water triangle. Also bounds the live reflection walk.
         waterInView = patchLighting || (s->mapHasWater && WaterStream::AnyWaterChunkInFrustum(*nat));
-        reflectThisFrame=!patchLighting && waterInView && gos_GetWaterReflectionQuality()==2 && mc2::options::current().reflectionQuality>0
-            && !reflect_bake_active() && s->reflectionLive && WaterStream::NativeWaterInFrustum(*nat,shoreSdf,bounds);
+        // The water pass's per-tile view test (conservative by the tile and the wave height |frameCos|): false means no water can be shaded.
+        // The debug/profile paths and the lighting patch keep the waves as before. The first frame with water in view already computes them.
+        const bool reflectRequested = !patchLighting && waterInView && gos_GetWaterReflectionQuality()==2 && mc2::options::current().reflectionQuality>0
+            && !reflect_bake_active() && s->reflectionLive;
+        const bool waterTilesInView = !patchLighting && waterInView
+            && WaterStream::NativeWaterInFrustum(*nat, shoreSdf, reflectRequested ? bounds : nullptr);
+        waterSeen = patchLighting || waterTilesInView || gos_GetWaterFsDebugMode() != 0 || profileMode >= 0;
+        reflectThisFrame = reflectRequested && waterTilesInView;
         const auto coveragePixels=mc2::waterplanar::paddedPixels(bounds,w,h);
         s->reflectionCoverageScissor={{coveragePixels[0],coveragePixels[1]},
             {static_cast<uint32_t>(coveragePixels[2]-coveragePixels[0]),static_cast<uint32_t>(coveragePixels[3]-coveragePixels[1])}};
@@ -820,7 +827,7 @@ static int run_water(
         wavesOk = prepare_wave_packets(s, par, patchHalfMap);
     }
     if (!wavesOk) { setFallback("wave_packet_bake_failed"); return 0; }
-    prepare_wave_field(s, par, uboSpan.buffer, ground->visualWaterEligible, *reinterpret_cast<WaterFsParams*>(static_cast<uint8_t*>(uboSpan.ptr) + fsUboOff));
+    prepare_wave_field(s, par, uboSpan.buffer, ground->visualWaterEligible, waterSeen, *reinterpret_cast<WaterFsParams*>(static_cast<uint8_t*>(uboSpan.ptr) + fsUboOff));
     bool bakeOk;
     { ZoneScopedN("VKIsl.Water.ReflectBake"); mc2_hitch2::Scope hsRb("water.reflectBake"); bakeOk = prepare_reflect_bake(s, nat->waterElevation); }
     if (!bakeOk) setFallback("reflection_bake_failed");

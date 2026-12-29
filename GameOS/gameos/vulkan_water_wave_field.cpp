@@ -1,5 +1,5 @@
 // VK water island: the wind waves of shore variety 5 (shaders/vulkan/water_wave_field.comp.slang). Three tiles of 512 x 512 slopes with all their mip
-// levels are added up once per drawn frame, inside the water's own command buffer; the water shader reads them at binding 20.
+// levels are added up once per frame with water in view, inside the water's own command buffer; the water shader reads them at binding 20.
 #include "vulkan_water_island_internal.h"
 #include "vk_barrier_batch_vk.h"
 #include "vk_gpu_profile.h"
@@ -106,7 +106,7 @@ void ensure_wave_field(WaterIsland* s) {
     s->waveField = std::move(b);
 }
 
-void prepare_wave_field(WaterIsland* s, uint32_t par, VkBuffer ringBuffer, bool visualField, WaterFsParams& params) {
+void prepare_wave_field(WaterIsland* s, uint32_t par, VkBuffer ringBuffer, bool visualField, bool waterInView, WaterFsParams& params) {
     ensure_wave_field(s);
     auto& b = *static_cast<WaveField*>(s->waveField.get());
     if (s->waveFieldImage && !b.bound[par]) {   // without the image prepare_wave_packets keeps binding 20 valid
@@ -123,7 +123,7 @@ void prepare_wave_field(WaterIsland* s, uint32_t par, VkBuffer ringBuffer, bool 
     }
     // fog_color.w tells both shaders which waves this frame has.
     const bool noWaves = s->lowQuality || params.debug[1] >= 0.5f;   // kLowWater and F.debug.y of the water shader
-    const auto tiles = b.pipe ? mc2::water::waveTilesFor(params.foam[3], noWaves, params.hazeHorizon[3], params.f3[3], visualField)
+    const auto tiles = b.pipe ? mc2::water::waveTilesFor(params.foam[3], noWaves, params.hazeHorizon[3], params.f3[3], visualField, waterInView)
                               : mc2::water::WaveTiles::None;
     s->waveFieldOn = tiles != mc2::water::WaveTiles::None;
     params.fog_color[3] = static_cast<float>(tiles);
