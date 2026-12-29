@@ -361,20 +361,19 @@ def validate(pack, dump=None, log=None):
 def publish_mw5(pack, target, log):
     """Merge into a sibling staging dir, validate the whole result, then swap it in: a full disk or a kill during the copy
     leaves the installed pack as it was (swap_dir keeps a .bak that the next run restores)."""
-    from tools.bt2018_mechs.build_pack import recover_dir, swap_dir
-    recover_dir(target)
-    stage = target.parent / f".{target.name}.new-{os.getpid()}"   # one stage per importer process: two runs never share it
-    if stage.exists():
-        shutil.rmtree(stage)
-    try:
-        if target.exists():
-            shutil.copytree(target, stage)
-        shutil.copytree(pack, stage, dirs_exist_ok=True)
-        validate(stage, log=log)
-        swap_dir(stage, target)
-    except BaseException:
-        shutil.rmtree(stage, ignore_errors=True)   # after a good swap there is no stage left
-        raise
+    from tools.bt2018_mechs.build_pack import recover_dir, swap_dir, target_lock
+    with target_lock(target):   # a second importer is refused; recover, stage, validate and swap never interleave
+        recover_dir(target)
+        stage = target.parent / f".{target.name}.new-{os.getpid()}"
+        try:
+            if target.exists():
+                shutil.copytree(target, stage)
+            shutil.copytree(pack, stage, dirs_exist_ok=True)
+            validate(stage, log=log)
+            swap_dir(stage, target)
+        except BaseException:
+            shutil.rmtree(stage, ignore_errors=True)   # after a good swap there is no stage left
+            raise
 
 
 def mercs(game, install, work, env, recipes, report):
@@ -509,19 +508,18 @@ def publish_bt(game, install, work, env, rows, conv, tex, dump):
          "--out", pack, "--only", ",".join(row["btname"] for row in rows)], work / "build.log", env)
     validate(pack, dump)
     target = install / "mods/bt2018_mechs"
-    from tools.bt2018_mechs.build_pack import recover_dir, swap_dir
-    recover_dir(target)   # an earlier run killed mid-swap left the last good pack as .bak: merge into it, do not drop it
-    if target.exists():
-        pack = merge_bt_pack(pack, target)
-    stage = target.parent / f".{target.name}.new-{os.getpid()}"   # one stage per importer process: two runs never share it
-    if stage.exists():
-        shutil.rmtree(stage)
-    try:
-        shutil.copytree(pack, stage)
-    except BaseException:
-        shutil.rmtree(stage, ignore_errors=True)
-        raise
-    swap_dir(stage, target)
+    from tools.bt2018_mechs.build_pack import recover_dir, swap_dir, target_lock
+    with target_lock(target):   # a second importer is refused; recover, merge, stage and swap never interleave
+        recover_dir(target)   # an earlier run killed mid-swap left the last good pack as .bak: merge into it, do not drop it
+        if target.exists():
+            pack = merge_bt_pack(pack, target)
+        stage = target.parent / f".{target.name}.new-{os.getpid()}"
+        try:
+            shutil.copytree(pack, stage)
+            swap_dir(stage, target)
+        except BaseException:
+            shutil.rmtree(stage, ignore_errors=True)
+            raise
 
 
 def main(argv=None):

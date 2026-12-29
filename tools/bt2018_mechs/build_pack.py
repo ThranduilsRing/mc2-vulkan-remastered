@@ -17,10 +17,12 @@ builds into a temp dir and compares hashes with the existing mod (reproducibilit
 from __future__ import annotations
 
 import argparse
+import contextlib
 import csv
 import hashlib
 import io
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -131,6 +133,33 @@ def swap_dir(new: Path, out: Path):
         raise
     if had_old:
         shutil.rmtree(bak, ignore_errors=True)
+
+
+@contextlib.contextmanager
+def target_lock(out: Path):
+    """One importer at a time may recover, stage and swap `out`: the lock dies with its process, so a killed run leaves none behind.
+    A second importer is refused with a message; stages of killed runs (.<name>.new-*) are removed once the lock is held."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    handle = open(out.parent / f".{out.name}.lock", "a+b")
+    try:
+        if os.path.getsize(handle.name) == 0:   # a locked byte must exist; reading it while another importer holds it is refused
+            handle.write(b"x")
+            handle.flush()
+        handle.seek(0)
+        try:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise RuntimeError(f"another import is replacing {out.name}; wait for it to finish, then import again") from None
+        for stale in out.parent.glob(f".{out.name}.new-*"):
+            shutil.rmtree(stale, ignore_errors=True)
+        yield
+    finally:
+        handle.close()
 
 
 def build(args, out: Path):
