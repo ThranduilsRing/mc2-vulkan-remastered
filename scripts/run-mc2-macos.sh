@@ -29,6 +29,7 @@ if :; then
         [ "$waited" -ne 5 ] || echo "run-mc2: the update is still running; waiting for it to finish." >&2
         sleep 1; waited=$((waited + 1))
     done
+    [ -f .mc2-new/.ready ] || rm -rf .mc2-new   # a killed unpacking left only a partial .mc2-new
 fi
 # An update that was interrupted after its files were copied is finished first (install.sh puts each file in place by rename).
 if [ -f .mc2-new/.ready ] || [ "$(sed -n 1p .mc2-update/state.txt 2>/dev/null)" = applying ]; then

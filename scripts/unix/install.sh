@@ -104,8 +104,31 @@ settle_state() {   # game, rc of the finish
 The update was interrupted. Install it again."; fi
     printf '%s\n' "$ss_text" > "$ss_root/state.tmp" && mv -f "$ss_root/state.tmp" "$ss_root/state.txt" || true
 }
-[ -z "$finishonly" ] || { ss_rc=0; if ! (set -e; finish_swap "$game"); then ss_rc=1; fi; settle_state "$game" "$ss_rc"; exit "$ss_rc"; }
+# A partial .mc2-new without .ready comes from a killed unpacking. The next update or start removes it, but never under a live helper.
+helper_alive() {   # game
+    ha_file="$1/.mc2-update/helper.pid"
+    [ -n "$(find "$ha_file" -mmin -1440 2>/dev/null)" ] || return 1
+    for ha_pid in $(cat "$ha_file" 2>/dev/null); do
+        case $ha_pid in ""|*[!0-9]*) continue ;; esac
+        kill -0 "$ha_pid" 2>/dev/null || continue
+        ha_args=$(ps -o args= -p "$ha_pid" 2>/dev/null || true)
+        case $ha_args in
+            *apply_update*|*install.sh*) return 0 ;;
+            "") return 0 ;;   # no answer from ps: the pid is taken for the helper
+        esac
+    done
+    return 1
+}
+clear_stale_new() {   # game
+    cs_new="$1/.mc2-new"
+    [ -d "$cs_new" ] || return 0
+    [ ! -f "$cs_new/.ready" ] || return 0
+    if helper_alive "$1"; then return 0; fi
+    rm -rf "$cs_new"
+}
+[ -z "$finishonly" ] || { ss_rc=0; if ! (set -e; finish_swap "$game"); then ss_rc=1; fi; settle_state "$game" "$ss_rc"; clear_stale_new "$game"; exit "$ss_rc"; }
 [ -n "$check" ] || finish_swap "$game"      # an unfinished swap is finished first
+clear_stale_new "$game"
 update=$(sed -n 's/^update=//p' "$engine/PACKAGE.txt")
 [ -n "$update" ] || die "PACKAGE.txt is damaged; extract the package again."
 base="mc2-base-pt1 mc2-base-pt2"
