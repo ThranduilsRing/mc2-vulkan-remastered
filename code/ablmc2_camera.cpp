@@ -9,7 +9,6 @@
 #include "../GameOS/gameos/utils/mc2log.h"
 #include "score_sort.h"
 #include "tick_commit.h"
-#include "controlgui.h"
 #include <algorithm>
 #include <climits>
 #include <cstdint>
@@ -808,7 +807,7 @@ void execIsPlayingVoiceOver(void)
 		ABLi_pushBoolean(playing);
 	}
 	else
-		ABLi_pushBoolean(soundSystem->isPlayingVoiceOver() || g_missionFilmActive.load(std::memory_order_relaxed));
+		ABLi_pushBoolean(soundSystem->isPlayingVoiceOver());
 }
 
 void execStopVoiceOver(void)

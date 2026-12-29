@@ -162,7 +162,6 @@ void ControlGui::update( bool bPaused, bool bLOS )
 		if (result)
 		{
 			moviePlaying = false;
-			g_missionFilmActive.store(false, std::memory_order_relaxed);
 			bMovie.reset();
 			bMovie = nullptr;
 		}

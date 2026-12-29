@@ -8,10 +8,7 @@ ControlGui.h			: Interface for the ControlGui component.  This thing holds the t
 //===========================================================================//
 \*************************************************************************************************/
 
-extern std::atomic<bool> g_missionFilmActive;
-
 #ifndef GAMETACMAP_H
-#include <atomic>
 #include <memory>
 #include <vector>
 #include"gametacmap.h"

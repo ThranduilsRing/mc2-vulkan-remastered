@@ -82,7 +82,6 @@ void ControlGui::playMovie( const char* fileName )
 	if (mc2::tick::collecting())
 	{
 		std::string name( fileName ? fileName : "" );
-		g_missionFilmActive.store(true, std::memory_order_relaxed);
 		if (mc2::tick::defer( mc2::tick::Queue::MoverUi, [this, name = std::move( name )] { playMovie( name.c_str() ); } ))
 			return;
 	}
@@ -98,7 +97,6 @@ void ControlGui::playMovie( const char* fileName )
 	{
 		MC2_EVENT(Core, "VIDEO", 1, "event=skip name={} reason=boot_to_bay", mc2::str::from_c( fileName ));
 		objectiveObservationSink("movie", "gui", "boot_to_bay", fileName);
-		g_missionFilmActive.store(false, std::memory_order_relaxed);
 		return;
 	}
 
@@ -124,13 +122,11 @@ void ControlGui::playMovie( const char* fileName )
 	if (bMovie->isPlaying())
 	{
 		moviePlaying = true;
-		g_missionFilmActive.store(true, std::memory_order_relaxed);
 		objectiveObservationSink("movie", "gui", "accepted", movieName);
 	}
 	else
 	{
 		moviePlaying = false;
-		g_missionFilmActive.store(false, std::memory_order_relaxed);
 		bMovie.reset();
 		bMovie = nullptr;
 		objectiveObservationSink("movie", "gui", "rejected", movieName);

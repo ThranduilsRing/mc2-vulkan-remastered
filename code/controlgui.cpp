@@ -10,9 +10,6 @@ controlGui.cpp			: Implementation of the controlGui component.
 #include "controlgui_internal.h"
 #include "../mclib/texture_assets.h"
 #include "../GameOS/gameos/utils/mc2log.h"
-
-// Published for the sim worker: a mission film is requested or playing (set at request time, before the main-thread start).
-std::atomic<bool> g_missionFilmActive{false};
 #include "mc2fmt.h"
 #include <algorithm>
 #include <span>
@@ -126,7 +123,6 @@ ControlGui::ControlGui()
 
 	bMovie = nullptr;
 	moviePlaying = 0;
-	g_missionFilmActive.store(false, std::memory_order_relaxed);
 
 	helpTextHeaderID = 0;
 	helpTextID = 0;
@@ -243,7 +239,6 @@ ControlGui::~ControlGui()
 		bMovie.reset();
 		bMovie = nullptr;
 	}
-	g_missionFilmActive.store(false, std::memory_order_relaxed);
 }
 
 bool ControlGui::pushButton (long buttonId)
