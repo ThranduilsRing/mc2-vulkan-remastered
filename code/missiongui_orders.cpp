@@ -195,7 +195,11 @@ void MissionInterfaceManager::issueAttack(GameObject& tgt, std::span<Mover* cons
 			if (tacOrder.attackParams.range == FIRERANGE_CURRENT)
 				tacOrder.attackParams.pursue = false;
 			else if (controlGui.getFireFromCurrentPos())
+			{
+				// Explicit hold-position intent travels as FIRERANGE_CURRENT so a unit stance cannot turn it back into pursuit.
+				tacOrder.attackParams.range = FIRERANGE_CURRENT;
 				tacOrder.attackParams.pursue = false;
+			}
 			else
 				tacOrder.attackParams.pursue = true;
 			tacOrder.pack(nullptr, nullptr);
