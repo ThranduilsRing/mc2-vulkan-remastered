@@ -323,7 +323,7 @@ TEST_CASE("1657 storage rows keep hide-price settings and grouped prices") {
     const auto ctor = slice(readSource("code/mechlistbox.cpp"), "MechListBoxItem::MechListBoxItem(", "\nMechListBoxItem::~MechListBoxItem()");
     const size_t guard = ctor.find("if ( !s_templateItem )"), copy = ctor.find("*this = *s_templateItem;");
     const size_t draw = ctor.find("drawCBills = showCBills;"), anim = ctor.find("animTime = 0.f;");
-    CHECK(guard != std::string::npos && copy != std::string::npos && draw != std::string::npos && anim != std::string::npos);
+    for (const size_t pos : {guard, copy, draw, anim}) CHECK(pos != std::string::npos);
     CHECK(guard < copy);
     CHECK(copy < draw);
     CHECK(copy < anim);
