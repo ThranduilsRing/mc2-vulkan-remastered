@@ -5,6 +5,8 @@
 
 
 #include "mc2_czstring.h"
+#include "imgui.h"
+#include <algorithm>
 #include "gos_postprocess_internal.h"
 #include "mc2fmt.h"
 #include "sim_overlap.h"
@@ -429,8 +431,11 @@ void gosPostProcess::endScene()
         y = outputHeight_ - (y + h);
     int editorX=0, editorY=0, editorW=0, editorH=0;
     if (GuiRuntime::EditorSceneRect(editorX,editorY,editorW,editorH)) {
-        x=editorX; w=editorW; h=editorH;
-        y=editorY; // Vulkan viewport and ImGui dock coordinates are top-left based.
+        // The dock rect is in ImGui points; the composite wants drawable pixels (2x on Retina).
+        const ImVec2 dockSize = ImGui::GetMainViewport()->Size;
+        const float scaleX = dockSize.x > 0 ? outputWidth_ / dockSize.x : 1.f, scaleY = dockSize.y > 0 ? outputHeight_ / dockSize.y : 1.f;
+        x=static_cast<int>(editorX*scaleX); w=std::max(1, static_cast<int>(editorW*scaleX)); h=std::max(1, static_cast<int>(editorH*scaleY));
+        y=static_cast<int>(editorY*scaleY); // Vulkan viewport and ImGui dock coordinates are top-left based.
     }
     int mode=gos_GetSelectedViewMode();
     if (mode==1 && !sceneObjectIdReady()) mode=0;

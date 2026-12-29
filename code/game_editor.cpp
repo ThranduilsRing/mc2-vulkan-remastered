@@ -1398,17 +1398,22 @@ void draw() {
             sceneKeyboard = scene && !io.WantCaptureMouse && !popupOpen;
     }
     if (popupOpen) sceneKeyboard = false;
+    // The dock rect is in ImGui points; the camera viewport is in drawable pixels (2x on a Retina display).
+    float viewMulX = 0, viewMulY = 0, viewAddX = 0, viewAddY = 0;
+    gos_GetViewport(&viewMulX, &viewMulY, &viewAddX, &viewAddY);
+    const long pickX = static_cast<long>((io.MousePos.x - x) * (viewMulX > 0 ? viewMulX / w : 1.f));
+    const long pickY = static_cast<long>((io.MousePos.y - y) * (viewMulY > 0 ? viewMulY / h : 1.f));
     if (scene && !io.WantCaptureMouse) {
         if (placementArmed && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
             glm::vec3 hit;
-            if (eye->pickTerrainRay(io.MousePos.x - x, io.MousePos.y - y, hit, nullptr, true)) placeObject(hit);
+            if (eye->pickTerrainRay(pickX, pickY, hit, nullptr, true)) placeObject(hit);
         } else if (waypointPick.value && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
             const auto* entity = document->entity(selected);
             if (!entity || !entity->exportedPart) {
                 waypointPick = {};
             } else {
                 glm::vec3 hit;
-                if (eye->pickTerrainRay(io.MousePos.x - x, io.MousePos.y - y, hit, nullptr, true)) {
+                if (eye->pickTerrainRay(pickX, pickY, hit, nullptr, true)) {
                     if (!route) route = PatrolPath{*entity->exportedPart, "Patrol"};
                     std::uint32_t id = 1;
                     while (std::ranges::find(route->points, id, &PatrolPoint::id) != route->points.end()) ++id;
@@ -1419,13 +1424,13 @@ void draw() {
             }
         } else if (areaPick.value && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
             glm::vec3 hit;
-            if (eye->pickTerrainRay(io.MousePos.x - x, io.MousePos.y - y, hit, nullptr, true)) {
+            if (eye->pickTerrainRay(pickX, pickY, hit, nullptr, true)) {
                 result(history->setObjectiveAreaCenter(areaPick, hit.x, hit.y));
                 areaPick = {};
             }
         } else if (!placementArmed && !areaPick.value && terrainBrush != TerrainBrush::select && land && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
             glm::vec3 hit;
-            if (eye->pickTerrainRay(io.MousePos.x - x, io.MousePos.y - y, hit, nullptr, true))
+            if (eye->pickTerrainRay(pickX, pickY, hit, nullptr, true))
                 paintTerrain(hit, ImGui::IsMouseClicked(ImGuiMouseButton_Left));
         } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGuizmo::IsOver()) {
             auto* picked = pickGameplaySelection(userInput->getMouseX(), userInput->getMouseY());
