@@ -214,15 +214,18 @@ bool draw(bool menuFree) {
     bool quit = false, update = false;
     open("Update available");
     switch (s.phase) {
-    case Updater::Phase::Available:
+    case Updater::Phase::Available: {
         ImGui::Text("Version %s is available", version.c_str());
+        std::error_code ec;
+        const fs::path program = mc2::platform::CurrentExecutable();
+        const bool canInstall = helperCanRun(thisPlatform(), fs::is_regular_file(helperSource(thisPlatform(), gameFolder(), program.parent_path()), ec), appBundle(program));
+        if (!canInstall)
+            ImGui::TextWrapped("This system cannot run the update helper, so UPDATE opens the release page.");
         ImGui::BeginDisabled(cleaning);   // not while .mc2-update is being cleaned
         update = ImGui::Button("UPDATE");
         ImGui::EndDisabled();
         if (update) {
-            std::error_code ec;   // no helper on this system (or a Mac start outside the app): the release page at once, not after a download nothing can apply
-            const fs::path program = mc2::platform::CurrentExecutable();
-            if (helperCanRun(thisPlatform(), fs::is_regular_file(helperSource(thisPlatform(), gameFolder(), program.parent_path()), ec), appBundle(program)))
+            if (canInstall)
                 updater->download(gameFolder());
             else { mc2::platform::OpenUrl(r.page.c_str()); hidden = true; }
         }
@@ -231,6 +234,7 @@ bool draw(bool menuFree) {
         ImGui::SameLine();
         if (ImGui::Button("LATER")) { remember(r.version); hidden = true; }
         break;
+    }
     case Updater::Phase::Downloading: {
         const double mb = 1024.0 * 1024.0;
         const float part = s.totalBytes ? static_cast<float>(static_cast<double>(s.doneBytes) / static_cast<double>(s.totalBytes)) : 0.0f;
