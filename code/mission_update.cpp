@@ -253,7 +253,7 @@ void Mission::updateDevHotkeys() {
 			for (int mi = 0; mi < ObjectManager->numMechs; ++mi)
 			{
 				BattleMech* pM = ObjectManager->getMech(mi);
-				if (!pM) continue;
+				if (!pM || !pM->getExists()) continue;
 				if (pM->isDisabled() || pM->isDestroyed()) continue;
 				if (Team::home && pM->getTeamId() == Team::home->id) continue;  // skip friendlies
 				pM->setStatus(OBJECT_STATUS_DISABLED, /*force=*/true);
@@ -841,7 +841,7 @@ void Mission::updateSoakKillEnemy() {
 			for (int mi = 0; mi < ObjectManager->numMechs; ++mi)
 			{
 				BattleMech* pM = ObjectManager->getMech(mi);
-				if (!pM) continue;
+				if (!pM || !pM->getExists()) continue;
 				if (pM->isDisabled() || pM->isDestroyed()) continue;
 				if (Team::home && pM->getTeamId() == Team::home->id) continue;
 				// OBJECT_STATUS_DISABLED: salvage screen keeps it (isDisabled
@@ -891,7 +891,7 @@ void Mission::updateSoakKillEnemy() {
 			for (int mi = 0; mi < ObjectManager->numMechs; ++mi)
 			{
 				BattleMech* pM = ObjectManager->getMech(mi);
-				if (!pM) continue;
+				if (!pM || !pM->getExists()) continue;
 				if (!pM->isDisabled() || pM->isDestroyed()) continue;
 				if (Team::home && pM->getTeamId() == Team::home->id) continue;
 				// Prefer the mech Phase 1 recorded so Phase 3's load-bay
@@ -952,7 +952,7 @@ void Mission::updateSoakKillEnemy() {
 				for (int mi = 0; mi < ObjectManager->numMechs; ++mi)
 				{
 					BattleMech* pM = ObjectManager->getMech(mi);
-					if (!pM) continue;
+					if (!pM || !pM->getExists()) continue;
 					if (!pM->isDisabled() || pM->isDestroyed()) continue;
 					if (Team::home && pM->getTeamId() == Team::home->id) continue;
 					LogisticsVariant* pVar =
@@ -999,7 +999,7 @@ void Mission::updateOrderLiveness(bool final) {
 			for (int mi = 0; mi < ObjectManager->numMechs; ++mi)
 			{
 				BattleMech* pM = ObjectManager->getMech(mi);
-				if (!pM || pM->isDisabled() || pM->isDestroyed()) continue;
+				if (!pM || !pM->getExists() || pM->isDisabled() || pM->isDestroyed()) continue;
 				if (!Team::home || pM->getTeamId() != Team::home->id) continue;
 				MechWarriorPtr olPilot = pM->getPilot();
 				if (!olPilot || pM->numWeapons <= 0 || !pM->canFireWeapons())
@@ -1041,7 +1041,7 @@ void Mission::updateOrderLiveness(bool final) {
 				 s_olIssuedMove < kOrderLivenessCap; ++mi)
 			{
 				BattleMech* pM = ObjectManager->getMech(mi);
-				if (!pM || pM->isDisabled() || pM->isDestroyed()) continue;
+				if (!pM || !pM->getExists() || pM->isDisabled() || pM->isDestroyed()) continue;
 				if (!Team::home || pM->getTeamId() != Team::home->id) continue;
 				MechWarriorPtr olPilot = pM->getPilot();
 				if (!olPilot) continue;
