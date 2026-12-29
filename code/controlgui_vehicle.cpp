@@ -731,12 +731,15 @@ bool ControlGui::showSupportPage( int page )
 {
 	if ( page == 2 && supportPage2.empty() )
 		return false;
+	if ( !getButton( VEHICLE_TAB ) )
+		return false;		// a layout without the support tab has no page to show
 	if ( hudTabsGateOn() && hudTabRegistry.indexOfButton( VEHICLE_TAB ) >= 0 )
 		setActiveHudTab( hudTabRegistry.indexOfButton( VEHICLE_TAB ), "support-page" );
 	else
 	{
 		for ( int i = TACMAP_TAB; i < TACMAP_TAB + 3; ++i )
-			getButton( i )->press( false );
+			if ( ControlButton* tab = getButton( i ) )
+				tab->press( false );
 		getButton( VEHICLE_TAB )->press( true );
 	}
 	page2Active = page == 2;
