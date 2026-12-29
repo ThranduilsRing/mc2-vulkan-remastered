@@ -379,9 +379,14 @@ bool buildSwapchain(EnginePresentVk::Impl& s, uint32_t w, uint32_t h,
         return false;
     };
     uint32_t n = 0;
-    if (vkGetSwapchainImagesKHR(s.dev, s.swapchain.get(), &n, nullptr) != VK_SUCCESS || !n) {
-        return discard("vkGetSwapchainImagesKHR returned no image count");
+    const VkResult countResult = vkGetSwapchainImagesKHR(s.dev, s.swapchain.get(), &n, nullptr);
+    if (countResult != VK_SUCCESS) {
+        infra::checkDeviceResult(countResult, "vkGetSwapchainImagesKHR");
+        reason = "vkGetSwapchainImagesKHR failed (VkResult=" + std::to_string(static_cast<int>(countResult)) + ")";
+        destroySwapchainOnly(s);
+        return false;
     }
+    if (!n) return discard("vkGetSwapchainImagesKHR returned no image count");
     if(n>chargedImages) {
         std::fprintf(stderr,"[VK_RESIDENCY v1] refused=swapchain images=%u admitted=%u fallback=skip_present\n",n,chargedImages);
         return discard("swapchain exceeds admitted image count");
