@@ -184,7 +184,7 @@ def requirements(kinds):
     """Every piece the named games need, found or not: (piece, games that need it, where it was found or None, how to get it)."""
     kinds = tuple(kinds)
     unreal = tuple(k for k in kinds if k in ("mw5", "clans"))
-    pip = f"{sys.executable} -m pip install"
+    pip = subprocess.list2cmdline([sys.executable, "-m", "pip", "install"])   # quoted: a path with spaces is pasted into Command Prompt
     # 3.14 reads the release's Zstandard stock.mc2pak (zipfile ZIP_ZSTANDARD).
     rows = [("Python 3.14 or newer", kinds, sys.version_info >= (3, 14) and platform.python_version(),
              f"Install Python 3.14 from https://www.python.org/downloads/ ; this is {platform.python_version()}")]
@@ -194,7 +194,7 @@ def requirements(kinds):
     if "bt" in kinds:
         unitypy, pin = unitypy_version()
         rows.append((f"Python package UnityPy {pin}", ("bt",), unitypy == pin and "installed",
-                     f"Install bundle reader: {pip} -r {ROOT / 'tools/bt2018_import/requirements.txt'}"
+                     f"Install bundle reader: {pip} -r {subprocess.list2cmdline([str(ROOT / 'tools/bt2018_import/requirements.txt')])}"
                      + (f" (this Python has UnityPy {unitypy})" if unitypy else "")))
     ktx, ktx_version = ktx_tool()
     rows.append(("KTX-Software 4.4+ (ktx)", kinds, ktx, KTX_HOW + (f" (this ktx is {ktx_version})" if ktx_version else "")))
