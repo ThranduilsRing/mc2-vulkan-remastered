@@ -50,6 +50,7 @@
 #include "../GameOS/gameos/gos_render.h"
 #include "../GuiRuntime/GuiRuntime.h"
 #include "../res/strings.res.h"
+#include "loading_detail.h"
 
 namespace mc2::shell {
 namespace {
@@ -1091,6 +1092,7 @@ private:
 		if ( NO_ERR != fit.seekBlock( "Team0Objectives" ) ) return;
 		CObjectives all( 0 );
 		all.Read( &fit );
+		mc2::loaddetail::cacheGoalsFrom( all, value( "mission", nullptr ) );
 		add( all, w != 0 ? std::fabs( w ) : 120.f * 128, h != 0 ? std::fabs( h ) : 120.f * 128, false, turned == 1 );
 	}
 

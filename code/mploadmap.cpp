@@ -17,6 +17,7 @@ MPLoadMap.cpp			: Implementation of the MPLoadMap component.
 #include "../res/strings.res.h"
 #include"missionbriefingscreen.h"
 #include "mc2fmt.h"
+#include "loading_detail.h"
 #include "vfs.h"
 #include "save_select.h"
 #include "campaign_preview.h"
@@ -758,6 +759,9 @@ void MPLoadMap::updateMapInfo()
 			}
 
 			setDefsElementText( kMpMapInfoKey, blurb );
+			CObjectives all( 0 );
+			if ( NO_ERR == file.seekBlock( "Team0Objectives" ) ) all.Read( &file );
+			mc2::loaddetail::cacheGoalsFrom( all, packed ? stem : selMapName );
 
   
 

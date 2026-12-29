@@ -77,3 +77,32 @@ TEST_CASE("loading detail: unknown values read n/a and a level past its table fa
     named.mission = "Scouting Patrol";
     CHECK(format(named).starts_with("Mission: Scouting Patrol\n"));
 }
+
+TEST_CASE("loading detail: mission goals are cached per mission and list visible primary goals first") {
+    struct Goal {
+        bool hidden = false, active = true;
+        int priority = 2;
+        std::string text;
+        bool IsHiddenTrigger() const { return hidden; }
+        bool IsActive() const { return active; }
+        int Priority() const { return priority; }
+        std::string LocalizedDescription() const { return text; }
+    };
+    Goal hidden{true, true, 1, "Hidden"}, done{false, false, 1, "Inactive"}, second{false, true, 2, "Secondary"}, first{false, true, 1, "Primary"};
+    struct Goals { std::vector<Goal*> items; auto begin() const { return items.begin(); } auto end() const { return items.end(); } } goals{{&hidden, &done, &second, &first}};
+    using namespace mc2::loaddetail;
+    cacheGoalsFrom(goals, "MC2_07.fit");
+    CHECK(goalsFor("mc2_07") == (std::vector<std::string>{"Primary", "Secondary"}));
+    CHECK(goalsFor("mc2_08").empty());
+    setGoals("mc2_08", {});
+    CHECK(goalsFor("mc2_08").empty());
+    CHECK(goalsFor("mc2_07").empty());
+}
+
+TEST_CASE("loading detail: goal text grows with the detail size") {
+    using mc2::loaddetail::goalFontSize;
+    CHECK(goalFontSize(11) >= 17);
+    CHECK(goalFontSize(11) <= 22);
+    CHECK(goalFontSize(22) > goalFontSize(11));
+    CHECK(goalFontSize(1) >= 8);
+}

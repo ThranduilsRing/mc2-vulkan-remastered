@@ -1,11 +1,54 @@
 #pragma once
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <iterator>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace mc2::loaddetail {
+
+inline std::string goalKey(std::string_view mission) {
+    std::string key(mission);
+    if (key.size() > 4 && key.compare(key.size() - 4, 4, ".fit") == 0) key.resize(key.size() - 4);
+    for (char& c : key)
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    return key;
+}
+
+inline std::string& cachedGoalsMission() { static std::string key; return key; }
+inline std::vector<std::string>& cachedGoalLines() { static std::vector<std::string> goals; return goals; }
+
+inline void setGoals(std::string_view mission, std::vector<std::string> goals) {
+    cachedGoalsMission() = goalKey(mission);
+    cachedGoalLines() = std::move(goals);
+}
+
+inline const std::vector<std::string>& goalsFor(std::string_view mission) {
+    static const std::vector<std::string> none;
+    const std::string key = goalKey(mission);
+    return !key.empty() && key == cachedGoalsMission() ? cachedGoalLines() : none;
+}
+
+// Visible goals (active, not hidden triggers), primary objectives first in their list order, then the rest.
+template <class Objectives>
+inline void cacheGoalsFrom(const Objectives& objectives, std::string_view mission) {
+    std::vector<std::string> primary, secondary;
+    for (auto* objective : objectives) {
+        if (!objective || objective->IsHiddenTrigger() || !objective->IsActive()) continue;
+        (objective->Priority() == 1 ? primary : secondary).push_back(objective->LocalizedDescription());
+    }
+    primary.insert(primary.end(), std::make_move_iterator(secondary.begin()), std::make_move_iterator(secondary.end()));
+    setGoals(mission, std::move(primary));
+}
+
+// Mission name and goals read at about 1.75x the detail text, scaling with resolution and clamped to the UI font range.
+inline int goalFontSize(int detailSize) {
+    return std::clamp(static_cast<int>(static_cast<float>(detailSize) * 1.75f + 0.5f), 8, 48);
+}
 
 struct Info {
     std::string_view stage;                      // display label of the load phase; empty = none
