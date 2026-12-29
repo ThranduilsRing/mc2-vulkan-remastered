@@ -132,6 +132,7 @@ struct EnginePresentVk::Impl {
     // upscaler = the provider that resolved last frame (deactivated when it stops being used); upscalerSet is the
     // composite set with its output as the scene.
     RenderCore::IUpscalerProvider* upscaler = nullptr;
+    bool upscalerHistoryStale = false;   // frames without a world skipped the provider: reset its history before the next dispatch
     VkDescriptorSet upscalerSet = VK_NULL_HANDLE;
     VkImageView upscalerSetView = VK_NULL_HANDLE;
     // Shared scene-target generation upscalerSet was written against: binding 1 names the object-id (or scene) view,

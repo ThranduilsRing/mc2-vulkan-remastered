@@ -2199,9 +2199,19 @@ bool EnginePresentVk::renderNativeCompositeVisual(float exposure,
     RenderCore::UpscalerFrame upFrame{};
     mc2_hitch2::Scope hsUp("comp.upscaler");
     // Below native the provider (when the engine mode is on) upscales scene -> swapchain size, replacing the spatial upscale.
-    RenderCore::IUpscalerProvider* const up = mc2vk::selectUpscaler(
+    RenderCore::IUpscalerProvider* up = mc2vk::selectUpscaler(
         s.upscaler, *scene, upDepth, scaledImg ? mc2vk::fsrBelowNative() : mc2::options::current().temporalAA(), s.captureFrame, upFrame,
         scaledImg ? s.imgW : 0, scaledImg ? s.imgH : 0);
+    // Camera motion vectors (temporal track, docs/plans/2026-11-06-temporal-aa.md), before the composite. Demand-driven: the only consumers are the
+    // debug inset in the present tail and a resolve, so the pass (and its image) cost nothing until one asks for it.
+    RenderCore::temporal::objectMotionWanted().store(s.showMotionVectorsDebug || up, std::memory_order_relaxed);   // mech island reads it next run
+    const bool mvOk = (s.showMotionVectorsDebug || up) && upDepth && upDepth->image && upDepth->w && upDepth->h &&
+                      s.motionVectors.prepare(*s.ctx, *upDepth);
+    if (up && !mvOk) {   // no motion vectors, no temporal reconstruction: drop the activation (jitter off, spatial AA and sharpening back) until they exist
+        RenderCore::switchActiveUpscaler(s.upscaler, nullptr, RenderCore::temporal::consumerCount());   // history resets when the provider is activated again
+        RenderCore::temporal::providerPhases().store(0);
+        up = nullptr;
+    }
     const bool scaled = scaledImg && !up;   // with a provider the composite runs at display size straight into the shared image
     hsUp.end();
     mc2vk::infra::materialBiasTick();   // provider failure / AA toggle: log the effective bias; material owners rebuild stale samplers
@@ -2220,12 +2230,6 @@ bool EnginePresentVk::renderNativeCompositeVisual(float exposure,
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     { mc2_hitch2::Scope hs("comp.begin"); if (vkBeginCommandBuffer(cc, &bi) != VK_SUCCESS) return false; }
 
-    // Camera motion vectors (temporal track, docs/plans/2026-11-06-temporal-aa.md), before the
-    // composite. Demand-driven: the only consumer so far is the debug inset in the present tail,
-    // so the pass (and its image) cost nothing until that inset or a resolve asks for it.
-    RenderCore::temporal::objectMotionWanted().store(s.showMotionVectorsDebug || up, std::memory_order_relaxed);   // mech island reads it next run
-    const bool mvOk = (s.showMotionVectorsDebug || up) && upDepth && upDepth->image && upDepth->w && upDepth->h &&
-                      s.motionVectors.prepare(*s.ctx, *upDepth);
     if (mvOk) s.motionVectors.record(cc, *upDepth, s.captureFrame, mc2_vk_mech_island_object_motion_written() != 0);   // present-side copy of the scene's g_mc2RenderFrame
 
     barrier(cc, scene->image.get(),
@@ -2241,7 +2245,11 @@ bool EnginePresentVk::renderNativeCompositeVisual(float exposure,
 
     // Upscaler resolve between the scene and the composite; the composite then tonemaps the resolved image once.
     VkDescriptorSet sceneSet = s.compositeSet;
-    if (up && mvOk && mc2vk::dispatchUpscaler(*up, upFrame, cc, s.motionVectors.image(), s.motionVectors.reactiveImage())) {
+    // Cleared frames (Options, menus) never reach the provider: its history would blend them into the next mission image, so the first world
+    // frame after them starts the history over.
+    if (up && !s.sceneHasWorld) s.upscalerHistoryStale = true;
+    else if (up && s.upscalerHistoryStale && mvOk) { up->resetHistory(); s.upscalerHistoryStale = false; }
+    if (up && mvOk && s.sceneHasWorld && mc2vk::dispatchUpscaler(*up, upFrame, cc, s.motionVectors.image(), s.motionVectors.reactiveImage())) {
         const VkImageView upView = reinterpret_cast<VkImageView>(up->output().view);
         // Rewrite when either bound view may have moved: the provider output, or the shared targets (binding 1) were recreated.
         const unsigned long long targetsGen = mc2SharedSceneColorGeneration();
