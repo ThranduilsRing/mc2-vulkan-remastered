@@ -1017,6 +1017,8 @@ TEST_CASE("Options/1591: a failed options.cfg save keeps the page open and says 
     CHECK(has(branch, "LogisticsData::instance->setRules(rulesBefore);"));
     CHECK(has(branch, "std::copy(commandsBefore.begin(), commandsBefore.end(), MissionInterfaceManager::getCommands());"));
     CHECK(has(branch, "tabAreas[3]->begin();"));
+    CHECK(branch.find("tabAreas[3]->begin();") < branch.find("std::copy("));   // the hotkey list is rebuilt from the player's keys first
+    CHECK(has(branch, "play.restorePreview();"));
     CHECK_FALSE(has(branch, "tabArea->begin();"));
     CHECK(has(bodyOf(options, "void OptionsXScreen::update()"), "if ( bShowWarning || bSaveError || bDone )"));
     CHECK(has(bodyOf(options, "void OptionsXScreen::update()"), "if (bSaveError) bSaveError = false;\n\t\t\telse bDone = true;"));

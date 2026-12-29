@@ -354,8 +354,13 @@ int	OptionsXScreen::handleMessage( unsigned long message, unsigned long who)
 					// Keep the page open so the player can retry: put back everything end() changed outside the widgets, so a retry (and CANCEL) start from the opening state.
 					prefs = prefsBefore;
 					if (keepRules) LogisticsData::instance->setRules(rulesBefore);
+					tabAreas[3]->begin();   // end() emptied the hotkey list: rebuild it from the player's keys, still in commands[], before the table goes back
 					std::copy(commandsBefore.begin(), commandsBefore.end(), MissionInterfaceManager::getCommands());
-					tabAreas[3]->begin();   // end() emptied the hotkey list; the other tabs keep their drafts
+					if (!(mission && strlen( mission->getMissionFileName() )))   // end() cleared the preview mech; the colour rects still hold the draft
+					{
+						auto & play = static_cast<OptionsGamePlay&>(*tabAreas[2]);
+						play.restorePreview();
+					}
 					LogisticsOneButtonDialog::instance()->setText( IDS_DIALOG_OK, IDS_DIALOG_OK, IDS_DIALOG_OK );
 					LogisticsOneButtonDialog::instance()->setText( "Could not save options.cfg. Your changes were not saved." );
 					LogisticsOneButtonDialog::instance()->begin();
@@ -1822,6 +1827,12 @@ void OptionsAudio::reset(const CPrefs& newPrefs)
 }
 
 //////////////////////////////////////////////
+void OptionsGamePlay::restorePreview()
+{
+	camera.setMech( "Bushwacker", rects[36].getColor(), rects[37].getColor(), rects[37].getColor() );
+	camera.setFramedPose( 0.9f, -35.f, 15.f );
+}
+
 void OptionsGamePlay::resetCamera()
 {
 	//Do NOT setup a camera in mission.

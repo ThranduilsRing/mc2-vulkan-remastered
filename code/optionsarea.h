@@ -209,6 +209,7 @@ public:
 	int		handleMessage( unsigned long message, unsigned long fromWho ) override;
 
 	void resetCamera();
+	void restorePreview();	// a failed ACCEPT: end() cleared the mech preview, the page stays open
 	bool ownsEscape() const { return colorPanelOpen; }   // Escape closes the CUSTOM COLOR panel, not Options behind it
 
 	private:
