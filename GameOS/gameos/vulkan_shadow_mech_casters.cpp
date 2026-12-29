@@ -252,7 +252,9 @@ void ShadowMechCasters::stage(uint64_t epoch) {
             const auto& bones = runBones_.get(feed.vboCpu, vertexCount, feed.geomGen, run.baseVertex, run.vertexCount);
             runBoxes_[r].resize(run.instanceCount);
             for (uint32_t k = 0; k < run.instanceCount; ++k) {
-                const uint32_t base = static_cast<const GpuMechInstance*>(feed.instances64)[run.instanceBase + k].baseBoneOffset;
+                const uint32_t i = run.instanceBase + k;
+                if (i >= moverKeys_.size() || moverKeys_[i] == 0) continue;
+                const uint32_t base = static_cast<const GpuMechInstance*>(feed.instances64)[i].baseBoneOffset;
                 if (!mc2vk::rt::scene::runBoxes(bones, static_cast<const float*>(feed.bones64), feed.boneCount, base, runBoxes_[r][k])) runBoxes_[r][k].clear();
             }
         }
