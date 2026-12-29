@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 #include <algorithm>
+#include <map>
 
 TEST_CASE("missile presentation: moving target correction leaves flight and timing unchanged") {
     const glm::vec3 launch(0, 0, 10), aim(100, 0, 10), moved(100, 40, 20);
@@ -123,6 +124,23 @@ TEST_CASE("a weapon node the shape lacks is drawn from a node of the same side, 
     CHECK(weaponNodeFallback("weapon_leftwing", {"weapon_leftarm", "weapon_leftwing"}, shape) == "weapon_leftarm");
     CHECK(weaponNodeFallback("weapon_belly", {"weapon_belly"}, shape) == "joint_torso");
     CHECK(weaponNodeFallback("weapon_belly", {"weapon_belly"}, has({})).empty());
+}
+
+TEST_CASE("a weapon place keeps good mounts and replaces missing, low or behind ones by side and slot") {
+    const std::vector<std::string> declared = {"weapon_leftleg", "weapon_rightback", "weapon_centertorso", "weapon_belly",
+        "weapon_rightarm", "weapon_leftarm"};
+    const std::vector<std::string> shape = {"joint_torso", "weapon_leftleg", "weapon_rightback", "weapon_rightarm", "weapon_leftarm"};
+    const std::map<std::string, glm::vec3> pos = {{"joint_torso", {0, 20, 0}}, {"weapon_leftleg", {-2, 4, 0}},
+        {"weapon_rightback", {2, 22, 5}}, {"weapon_rightarm", {3, 25, -4}}, {"weapon_leftarm", {-3, 25, -4}}};
+    const auto has = [&](const std::string& n) { return pos.count(n) != 0; };
+    const auto at = [&](const std::string& n, glm::vec3& out) { auto it = pos.find(n); if (it == pos.end()) return false; out = it->second; return true; };
+    CHECK(weaponNodePlace("weapon_rightarm", declared, shape, has, at, 4) == "weapon_rightarm");
+    CHECK(weaponNodePlace("weapon_leftleg", declared, shape, has, at, 0) == "weapon_leftarm");
+    CHECK(weaponNodePlace("weapon_rightback", declared, shape, has, at, 1) == "weapon_rightarm");
+    CHECK(weaponNodePlace("weapon_centertorso", declared, shape, has, at, 2) == "weapon_rightarm");
+    CHECK(weaponNodePlace("weapon_belly", declared, shape, has, at, 3) == "weapon_leftarm");
+    CHECK(weaponNodePlace("weapon_absent", {"weapon_absent"}, {"joint_torso", "weapon_absent"}, has, at, 0) == "joint_torso");
+    CHECK(weaponNodePlace("weapon_absent", {"weapon_absent"}, {"weapon_absent"}, has, at, 0).empty());
 }
 
 TEST_CASE("the launch offset fades out along the course") {

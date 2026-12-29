@@ -862,30 +862,36 @@ int writeNodeTable(const std::string& outPath, const std::string& only) {
             body.emplace_back(s, p);
         }
         (void)footTop; (void)torsoTop;
+        std::vector<std::string> weaponNodes, shapeNodes;
+        for (long w = 0; w < type->numWeaponNodes; ++w) weaponNodes.emplace_back(type->nodeData[type->numSmokeNodes + w].nodeId);
+        for (long s = 0; s < shape->GetNumShapes(); ++s) { const char* id = shape->GetNodeId(s); if (id && id[0]) shapeNodes.emplace_back(id); }
+        const auto has = [&](const std::string& n) { return shape->GetNodeNameId(n.c_str()) >= 0; };
+        const auto restPosition = [&](const std::string& n, glm::vec3& out) -> bool {
+            const long idx = shape->GetNodeNameId(n.c_str());
+            if (idx < 0) return false;
+            const TG_ShapeRec* rec = shape->GetShapeRec(static_cast<int>(idx));
+            if (!rec || !rec->node || !rec->node->GetMyType()) return false;
+            out = rec->node->GetMyType()->GetNodeCenter();
+            return true;
+        };
         bool anyFound = false;
-        for (long i = 0; i < type->numWeaponNodes; ++i) anyFound = anyFound || shape->GetNodeNameId(type->nodeData[type->numSmokeNodes + i].nodeId) >= 0;
+        for (const auto& n : weaponNodes) anyFound = anyFound || has(n);
+        if (!anyFound) for (const auto& n : shapeNodes) anyFound = anyFound || weaponNodeLower(n).rfind("weapon_", 0) == 0;
         if (!anyFound) {   // no weapon node at all: the install holds a placeholder for this shape (a lean seed), so nothing is measured
             out << "| " << name << " | | | | | | | | | MARK NOT MEASURED: this install has no stock shape for " << name << " (placeholder) |\n";
             ++marked; continue;
         }
         for (long i = 0; i < type->numWeaponNodes; ++i) {
             const auto& nd = type->nodeData[type->numSmokeNodes + i];
-            const bool found = shape->GetNodeNameId(nd.nodeId) >= 0;
+            const bool found = has(nd.nodeId);
+            const std::string placed = weaponNodePlace(nd.nodeId, weaponNodes, shapeNodes, has, restPosition, i);
             std::string marks, nearest = "-";
             char fwd[32] = "-", side[32] = "-", up[32] = "-";
-            if (!found) {
-                std::vector<std::string> weaponNodes;
-                for (long w = 0; w < type->numWeaponNodes; ++w) weaponNodes.emplace_back(type->nodeData[type->numSmokeNodes + w].nodeId);
-                const std::string fb = weaponNodeFallback(nd.nodeId, weaponNodes, [&](const std::string& n) { return shape->GetNodeNameId(n.c_str()) >= 0; });
-                if (fb.empty()) marks = "MARK missing node, no fallback (the ground between the feet)";
-                else {
-                    marks = "missing node, drawn from " + fb;
-                    const glm::vec3 p = nodePositionMc2(shape.get(), shape->GetNodeNameId(fb.c_str()));
-                    std::snprintf(fwd, sizeof(fwd), "%.1f", -p.y); std::snprintf(side, sizeof(side), "%.1f", -p.x); std::snprintf(up, sizeof(up), "%.1f", p.z);
-                }
-            }
-            if (found) {
-                const long idx = shape->GetNodeNameId(nd.nodeId);
+            if (placed.empty()) marks = "MARK no usable node (the ground between the feet)";
+            else {
+                if (placed != nd.nodeId)
+                    marks = std::string(found ? "at the feet or behind, drawn from " : "missing node, drawn from ") + placed;
+                const long idx = shape->GetNodeNameId(placed.c_str());
                 const glm::vec3 p = nodePositionMc2(shape.get(), idx);
                 std::snprintf(fwd, sizeof(fwd), "%.1f", -p.y);
                 std::snprintf(side, sizeof(side), "%.1f", -p.x);
@@ -1261,18 +1267,25 @@ int main(int argc, char** argv) {
         mtype->init(mechName.c_str());
         static const ImU32 palette[] = {IM_COL32(255, 48, 48, 255), IM_COL32(48, 255, 48, 255), IM_COL32(64, 128, 255, 255), IM_COL32(255, 255, 48, 255),
                                         IM_COL32(255, 48, 255, 255), IM_COL32(48, 255, 255, 255), IM_COL32(255, 160, 48, 255), IM_COL32(255, 255, 255, 255)};
-        std::vector<std::string> names;
+        std::vector<std::string> names, shapeNames;
         for (long i = 0; i < mtype->numWeaponNodes; ++i) names.emplace_back(mtype->nodeData[mtype->numSmokeNodes + i].nodeId);
+        for (long s = 0; s < atlas->GetNumShapes(); ++s) { const char* id = atlas->GetNodeId(s); if (id && id[0]) shapeNames.emplace_back(id); }
+        const auto has = [&](const std::string& n) { return atlas->GetNodeNameId(n.c_str()) >= 0; };
+        const auto restPosition = [&](const std::string& n, glm::vec3& out) -> bool {
+            const long at = atlas->GetNodeNameId(n.c_str());
+            if (at < 0) return false;
+            const TG_ShapeRec* rec = atlas->GetShapeRec(static_cast<int>(at));
+            if (!rec || !rec->node || !rec->node->GetMyType()) return false;
+            out = rec->node->GetMyType()->GetNodeCenter();
+            return true;
+        };
         bool energyShot = false;
         for (long i = 0; i < mtype->numWeaponNodes; ++i) {
             const auto& nd = mtype->nodeData[mtype->numSmokeNodes + i];
-            long idx = atlas->GetNodeNameId(nd.nodeId);
+            const std::string placed = weaponNodePlace(nd.nodeId, names, shapeNames, has, restPosition, i);
+            const long idx = placed.empty() ? -1 : atlas->GetNodeNameId(placed.c_str());
             std::string label = std::to_string(i) + " " + nd.nodeId;
-            if (idx < 0) {
-                const std::string fb = weaponNodeFallback(nd.nodeId, names, [&](const std::string& n) { return atlas->GetNodeNameId(n.c_str()) >= 0; });
-                label += " (from " + (fb.empty() ? std::string("unit") : fb) + ")";
-                if (!fb.empty()) idx = atlas->GetNodeNameId(fb.c_str());
-            }
+            if (placed != nd.nodeId) label += " (from " + (placed.empty() ? std::string("unit") : placed) + ")";
             marks.push_back({label, idx, int(nd.weaponType), palette[i % 8], mechSpot});
             const char* preset = nd.weaponType == 1 ? "missile" : nd.weaponType == 2 ? "mg" : (!energyShot ? "mlaser" : nullptr);
             if (nd.weaponType != 1 && nd.weaponType != 2) energyShot = true;
