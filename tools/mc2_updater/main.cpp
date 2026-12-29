@@ -147,11 +147,15 @@ int work(const Args& a) {
         ShellExecuteW(nullptr, L"open", releasePage, nullptr, nullptr, SW_SHOWNORMAL);
         return end("failed", "the game folder cannot be written", L"The game folder cannot be written. Get the update from the release page.");
     }
+    std::string priorState;
+    { std::ifstream prior(up::workRoot(a.game) / "state.txt", std::ios::binary); std::getline(prior, priorState); }
+    const bool resumed = priorState == "applying" || priorState == "applying\r";   // an earlier helper was cut off
     if (!up::writeState(a.game, "applying", "version " + a.version)) return end("failed", "state.txt cannot be written", L"The update was not started. The game is as before.");
     up::Options o;
     o.game = a.game;
     o.zip = a.zip;
     o.version = a.version;
+    o.resumed = resumed;
     o.progress = [](double p, const std::string& text) { part = p; say(wide(text)); };
     const auto r = up::apply(o);
     int code = 1;

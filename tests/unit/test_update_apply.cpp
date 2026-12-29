@@ -254,6 +254,42 @@ TEST_CASE("updater: a retried factory record never takes the player's edit made 
     fs::remove_all(game);
 }
 
+TEST_CASE("updater: a cut before any journal header ends as stopped; a read-only record is replaced") {
+    const auto game = scratch("no-journal");
+    auto o = install(game);
+    o.resumed = true;   // state.txt said applying
+    CHECK(apply(o).result == Result::RolledBack);
+    CHECK(snapshot(game).at("mc2.exe") == oldExe);
+    o.resumed = false;
+    write(game / "system.cfg", "system factory 0.2.1");
+    write(game / ".mc2-factory/system.cfg", "system factory 0.2.1");
+    fs::permissions(game / ".mc2-factory/system.cfg", fs::perms::owner_read);
+    CHECK(apply(o).result == Result::Done);
+    CHECK(read(game / ".mc2-factory/system.cfg") == "system factory 0.2.2");
+    fs::permissions(game / ".mc2-factory/system.cfg", fs::perms::owner_all);
+    fs::remove_all(game);
+}
+
+#ifdef _WIN32
+TEST_CASE("updater: a factory file held by a scanner at the first finish is not finished, and is recorded later") {
+    const auto game = scratch("factory-held");
+    auto o = install(game);
+    write(game / "system.cfg", "system factory 0.2.1");
+    write(game / ".mc2-factory/system.cfg", "system factory 0.2.1");
+    REQUIRE(apply(o).result == Result::Done);
+    const auto j = readJournal(workFolder(game, "0.2.2"));
+    REQUIRE(j);
+    HANDLE held = CreateFileW((game / "system.cfg").c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    REQUIRE(held != INVALID_HANDLE_VALUE);
+    Journal open = *j;
+    open.finished = false;
+    CHECK_FALSE(finish(o, open));   // unreadable: waits, never finished
+    CloseHandle(held);
+    CHECK(finish(o, open));
+    fs::remove_all(game);
+}
+#endif
+
 TEST_CASE("updater: a cut during unpacking leaves a journal the next start closes as stopped") {
     const auto game = scratch("cut-unpack");
     auto o = install(game);
@@ -480,7 +516,7 @@ TEST_CASE("updater: only an unfinished journal is resumed, the newest by number,
     write(workFolder(game, "0.2.2") / "mc2_updater.exe", "helper");
     write(workFolder(game, "0.2.3") / "mc2_updater.exe", "helper");   // 0.2.3 was cut off while unpacking: no journal yet
     writeState(game, "applying", "version 0.2.3");
-    CHECK(resumeCommand(game, 7).empty());
+    CHECK(resumeCommand(game, 7).size() == 10);   // no journal header reached the disk: the helper ends it as stopped
     write(game / "system.cfg", "the player edited this later");
     const auto j = readJournal(workFolder(game, "0.2.2"));
     REQUIRE(j);

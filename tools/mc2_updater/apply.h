@@ -289,6 +289,24 @@ inline bool matchesPlan(const fs::path& file, const Step& s) {
     return !in.bad() && crc == s.crc;
 }
 
+// 0 = the file is the one the plan recorded, 1 = read to the end and different, 2 = could not be read (a scanner, an error): says nothing.
+inline int planState(const fs::path& file, const Step& s) {
+    if (!s.hasSum) return 1;
+    std::error_code ec;
+    const auto size = fs::file_size(file, ec);
+    if (ec) return 2;
+    std::ifstream in(file, std::ios::binary);
+    if (!in.is_open()) return 2;
+    std::vector<char> buf(1 << 16);
+    std::uint32_t crc = crc32(0L, Z_NULL, 0);
+    while (in) {
+        in.read(buf.data(), static_cast<std::streamsize>(buf.size()));
+        crc = crc32(crc, reinterpret_cast<const Bytef*>(buf.data()), static_cast<uInt>(in.gcount()));
+    }
+    if (in.bad()) return 2;
+    return size == s.size && crc == s.crc ? 0 : 1;
+}
+
 // Same only when both were opened and read to the end: a file a scanner holds is not the same (an edit taken for ours would be replaced).
 inline bool sameBytes(const fs::path& a, const fs::path& b) {
     std::error_code ec;
@@ -422,12 +440,20 @@ inline std::optional<Journal> readJournal(const fs::path& work) {
     return j;
 }
 
+// No journal, or one shorter than its first line (a header cut off by a kill): nothing was planned, nothing moved.
+inline bool journalAbsent(const fs::path& work) {
+    std::error_code ec;
+    const auto size = fs::file_size(work / "journal.txt", ec);
+    return ec || size < std::string_view("mc2-update-journal 1\n").size();
+}
+
 // ---- moving files ----
 
 struct Options {
     fs::path game, zip;
     std::string version;
     std::chrono::milliseconds retry{10000};       // a file held open by a scanner: try again this long
+    bool resumed = false;                         // state.txt said "applying" before this run: an earlier helper was cut off
     std::function<bool(int step)> beforeStep;     // tests: false = the helper is killed here
     std::function<void(double part, const std::string& text)> progress;
 };
@@ -517,7 +543,13 @@ inline bool finish(const Options& o, const Journal& j) {
     for (const auto& s : j.plan) {
         if (!factorySetting(s.source)) continue;
         // A retry after a failed copy: the file must still be ours, never the player's edit made in between (the old record stays then).
-        if (!matchesPlan(o.game / fromUtf8(s.target), s)) {
+        // A file that cannot be read says nothing (a scanner holds it): no record, no "finished", the next start tries again.
+        const int state = planState(o.game / fromUtf8(s.target), s);
+        if (state == 2) {
+            writeLog(o.game, "the factory record of " + s.source + " waits: " + s.target + " could not be read; the next start tries again");
+            return false;
+        }
+        if (state == 1) {
             writeLog(o.game, "the factory record of " + s.source + " is not taken: " + s.target + " is no longer the shipped file; the old record stays");
             continue;
         }
@@ -528,10 +560,11 @@ inline bool finish(const Options& o, const Journal& j) {
         ec.clear();
         fs::create_directories(o.game / ".mc2-factory", ec);
         if (!ec) fs::copy_file(o.game / fromUtf8(s.target), temp, fs::copy_options::overwrite_existing, ec);
-        if (!ec) fs::rename(temp, record, ec);
+        const bool copied = !ec;
+        if (copied && !moveFile(temp, record, o.retry)) ec = std::make_error_code(std::errc::permission_denied);   // read-only or held record
         if (ec) {
             const std::string why = ec.message();
-            fs::remove(temp, ec);
+            if (copied) fs::remove(temp, ec);
             writeLog(o.game, "the factory record of " + s.source + " could not be written (" + why + "); the old record stays, the next start tries again");
             return false;
         }
@@ -651,6 +684,8 @@ inline Outcome apply(const Options& o) {
         if (!j->finished && !j->undone) return recover(o);   // a journal without begin is a cut (a failed unpack closes its own with undone)
         fs::remove(work / "journal.txt", ec);
         fs::remove_all(work / "old", ec);
+    } else if (o.resumed && journalAbsent(work)) {
+        return {Result::RolledBack, "the update was stopped before it changed the game"};   // cut off before the journal header reached the disk
     }
     // The header goes first: a cut during the long unpacking leaves a journal without "begin", which the next start closes as stopped.
     fs::create_directories(work, ec);
@@ -689,6 +724,9 @@ inline std::vector<std::string> resumeCommand(const fs::path& game, int gamePid)
     std::error_code ec;
     if (!fs::exists(work / "mc2_updater.exe", ec)) return {};
     const auto j = readJournal(work);
+    if (!j && journalAbsent(work))   // cut off before the journal header reached the disk: the helper ends it as stopped
+        return {toUtf8(work / "mc2_updater.exe"), "--game", toUtf8(game), "--zip", toUtf8(work / ("mc2-update-" + version + ".zip")),
+                "--version", version, "--wait-pid", std::to_string(gamePid), "--restart"};
     // A journal without "begin" (cut off while unpacked and planned, nothing moved) is resumed too: the helper closes it as stopped.
     if (!j || !(j->unfinished() || (j->committed && !j->finished) || (!j->begun && !j->undone && !j->finished))) return {};
     return {toUtf8(work / "mc2_updater.exe"), "--game", toUtf8(game), "--zip", toUtf8(work / ("mc2-update-" + version + ".zip")),
