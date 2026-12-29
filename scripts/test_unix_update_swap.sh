@@ -6,9 +6,9 @@ set -eu
 repo=$(cd -- "$(dirname -- "$0")" && pwd -P)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-for f in unix/install.sh unix/apply_update.sh macos/launch.sh run-mc2-linux.sh; do sh -n "$repo/$f"; done
+for f in unix/install.sh unix/apply_update.sh macos/launch.sh run-mc2-linux.sh run-mc2-macos.sh; do sh -n "$repo/$f"; done
 if command -v shellcheck >/dev/null 2>&1; then shellcheck -S error "$repo/unix/install.sh" "$repo/unix/apply_update.sh" || exit 1; fi
-grep -q -- '--finish' "$repo/run-mc2-linux.sh" && grep -q -- '--finish' "$repo/macos/launch.sh" || { echo "FAIL a launcher does not finish an interrupted swap"; exit 1; }
+grep -q -- '--finish' "$repo/run-mc2-linux.sh" && grep -q -- '--finish' "$repo/macos/launch.sh" && grep -q -- '--finish' "$repo/run-mc2-macos.sh" || { echo "FAIL a launcher does not finish an interrupted swap"; exit 1; }
 # launch.sh must not settle state.txt: its install loop runs after the finish (the game settles Mac); a settle there ends "failed" under a good update
 ! grep -q "state.txt" "$repo/macos/launch.sh" || { echo "FAIL launch.sh settles state.txt before its install loop"; exit 1; }
 code=0
@@ -46,6 +46,13 @@ whole() {   # old or new program, complete
     [ -f "$1/.mc2-new/.ready" ] || { { [ "$(tail -n 1 "$1/mc2")" = "# new" ] && [ -f "$1/paks/new.mc2pak" ]; } || { [ "$(tail -n 1 "$1/mc2")" = "# old" ] && [ ! -e "$1/paks/new.mc2pak" ]; }; }
 }
 tree() { (cd "$1" && find . -type f | LC_ALL=C sort | while read -r f; do cksum "$f"; done); }   # a whole folder by hash
+
+# the Mac start script refuses to start a mixed folder when finishing the interrupted update fails
+mg=$work/mstart; mkgame "$mg"; cp "$repo/run-mc2-macos.sh" "$mg/run-mc2"
+printf '#!/bin/sh\ntouch started\n' > "$mg/mc2"; chmod +x "$mg/mc2"
+mkdir -p "$mg/.mc2-new"; printf '#!/bin/sh\nexit 1\n' > "$mg/.mc2-new/install.sh"; : > "$mg/.mc2-new/.ready"
+rc=0; sh "$mg/run-mc2" >/dev/null 2>"$work/mstart.err" || rc=$?
+[ "$rc" = 1 ] && [ -s "$work/mstart.err" ] && [ ! -e "$mg/started" ] || bad "mac start did not refuse a failed finish"
 
 # A stop (a failing mv) after N steps of the swap, for every N.
 mkdir "$work/bin"

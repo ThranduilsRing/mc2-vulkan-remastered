@@ -31,7 +31,10 @@ fi
 # An update that was interrupted after its files were copied is finished first (install.sh puts each file in place by rename).
 if [ -f "$game/.mc2-new/.ready" ]; then   # the state is not settled here: the install loop below may still run; the game settles "applying" after it
     finisher="$game/.mc2-new/install.sh"; [ -f "$finisher" ] || finisher="$engine/install.sh"
-    sh "$finisher" --finish --game "$game" >/dev/null 2>&1 || true
+    if ! sh "$finisher" --finish --game "$game" >/dev/null 2>&1; then
+        echo "launch: the interrupted update could not be finished, so the game was not started." >&2
+        exit 1
+    fi
 fi
 while :; do
     text=$(sh "$engine/install.sh" --check --game "$game" --zips "$zips" 2>&1)
