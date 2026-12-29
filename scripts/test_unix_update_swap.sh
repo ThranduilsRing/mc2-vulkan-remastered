@@ -274,5 +274,11 @@ env PATH="$work/robin:$PATH" sh "$g/.mc2-new/install.sh" --finish --game "$g" >/
 n=0; while kill -0 "$ro" 2>/dev/null && [ $n -lt 150 ]; do sleep 0.2; n=$((n + 1)); done
 if kill -0 "$ro" 2>/dev/null; then kill "$ro" 2>/dev/null; bad "a lock that cannot be removed made the finish hang"; fi
 wait "$ro" 2>/dev/null && bad "a lock that cannot be removed was reported as finished"
+# one rename fails once; the helper's finish retry completes the update: that is done (and restarts), not failed
+mkdir -p "$work/once"; printf '#!/bin/sh\ncase "$*" in *.mc2-new/lib/libnew.so*) [ -e "$ONCE_FLAG" ] || { : > "$ONCE_FLAG"; exit 1; } ;; esac\nexec /bin/mv "$@"\n' > "$work/once/mv"; chmod +x "$work/once/mv"
+[ -f "$work/pkg.tar.gz" ] || tar -czf "$work/pkg.tar.gz" -C "$pkg" .
+g=$work/retry; mkgame "$g"
+env PATH="$work/once:$PATH" ONCE_FLAG="$work/once.flag" sh "$pkg/apply_update.sh" --game "$g" --package "$work/pkg.tar.gz" --update "$zipf" --version 2.0.0 --wait-pid 999999 >/dev/null 2>&1 || bad "a swap completed by the finish retry was reported as failed: $(cat "$g/.mc2-update/state.txt")"
+[ -e "$work/once.flag" ] && [ "$(sed -n 1p "$g/.mc2-update/state.txt")" = done ] && [ "$(tail -n 1 "$g/mc2")" = "# new" ] && [ ! -e "$g/.mc2-new" ] || bad "the finish retry did not leave state done and the new game"
 # 1731 end
 exit $code

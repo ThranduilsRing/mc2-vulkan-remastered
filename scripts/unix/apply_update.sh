@@ -180,8 +180,11 @@ sh "$engine/install.sh" --game "$game" --zips "$work/zips" --no-menu >> "$log" 2
 installer=$!
 echo "$installer" >> "$state_dir/helper.pid" 2>/dev/null
 wait "$installer" || rc=$?
+# A failed step that the finisher then completes is a success: the swap is gone and both stamps are the package's.
+if [ "$rc" -ne 0 ] && [ -f "$game/.mc2-new/.ready" ]; then
+    if sh "$engine/install.sh" --finish --game "$game" >> "$log" 2>&1 && [ ! -e "$game/.mc2-new/.ready" ] && cmp -s "$engine/PACKAGE.txt" "$game/.mc2-engine" && [ "$(sed -n 1p "$game/.mc2-data" 2>/dev/null)" = "$zipname" ]; then rc=0; note "the finisher completed the update after a failed step"; fi
+fi
 if [ "$rc" -ne 0 ]; then
-    if [ -f "$game/.mc2-new/.ready" ]; then sh "$engine/install.sh" --finish --game "$game" >> "$log" 2>&1; fi
     why="$(tail -n 1 "$log" | sed 's/^install: //')"; [ "$rc" -ne 3 ] || why="the update data is missing: download the update again."
     if [ -n "$mac" ] && [ ! -e "$game/.mc2-new/.ready" ] && ! cmp -s "$engine/PACKAGE.txt" "$game/.mc2-engine"; then
         # The folder is still the old one: the old app goes back, so that app and folder belong together.
