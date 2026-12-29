@@ -16,6 +16,13 @@ TEST_CASE("pilot handle from a FIT part must be 0 or a populated in-range warrio
     CHECK_FALSE(pilotHandleUsable(-3, 1025, true));
 }
 
+TEST_CASE("a destroyed part takes the same branch on both PCs of a match")
+{
+    CHECK(destroyedPartShutsDown(false, 3, 3));
+    CHECK_FALSE(destroyedPartShutsDown(false, 3, 4));
+    CHECK(destroyedPartShutsDown(true, 3, 3) == destroyedPartShutsDown(true, 3, 4));   // part of A, home A on one PC and B on the other
+}
+
 TEST_CASE("a placed object outside the map goes to the edge block, one inside keeps its block")
 {
     // Side 130: 6 blocks a side, the last 10 columns and rows are the strip past the last whole block.

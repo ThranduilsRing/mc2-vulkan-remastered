@@ -191,10 +191,8 @@ bool Mission::createPartObject (long partIndex, MoverPtr mover) {
 
 		if (parts[partIndex].destroyed) 
 		{
-			// Commander::home is this PC's own commander: in a match both PCs must pick the same branch for the same part.
-			const bool mine = MPlayer ? parts[partIndex].commanderID == MPlayer->commanderID
-									  : mover->getCommanderId() == Commander::home->getId();
-			if (mine)
+			// Commander::home is this PC's own commander (MPlayer->commanderID), so in a match both PCs must pick one branch for every part.
+			if (mc2::mission_input::destroyedPartShutsDown(MPlayer != nullptr, mover->getCommanderId(), Commander::home->getId()))
 			{
 				mover->setStatus(OBJECT_STATUS_SHUTDOWN);
 				mover->startDisabled = false;

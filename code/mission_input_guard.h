@@ -12,6 +12,13 @@ constexpr bool pilotHandleUsable(long handle, long tableSize, bool slotPopulated
     return handle > 0 && handle < tableSize && slotPopulated;
 }
 
+// A part placed destroyed goes to shutdown (waits to be joined) or disabled. Commander::home is this PC's own commander, so in a match
+// the same part would take a different branch on each PC: a match gives every destroyed part the one (disabled) branch.
+constexpr bool destroyedPartShutsDown(bool multiplayer, long partCommander, long homeCommander)
+{
+    return !multiplayer && partCommander == homeCommander;
+}
+
 // Test-fixture "hurt"/"wound" amounts: finite, non-negative and bounded.
 inline bool fixtureAmountOk(float amount, float maxAmount)
 {
