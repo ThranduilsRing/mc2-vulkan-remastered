@@ -920,6 +920,22 @@ long SoundSystem::playDigitalSample (unsigned long sampleId, glm::vec3 pos, bool
 			return(-1);
 
 		long ourChannel = findOpenChannel(1, SUPPORT_CHANNEL);
+		if (ourChannel == -1 && sampleId == INCOMING_AIRSTRIKE)
+		{
+			// The critical warning replaces an ordinary effect; speech and music channels are outside this range.
+			for (long ch = 1; ch < SUPPORT_CHANNEL; ++ch)
+			{
+				if (channelSampleId[ch] != INCOMING_AIRSTRIKE)
+				{
+					gosAudio_SetChannelPlayMode(ch, gosAudio_Stop);
+					fadeDown[ch] = FALSE;
+					channelSampleId[ch] = -1;
+					channelInUse[ch] = FALSE;
+					ourChannel = ch;
+					break;
+				}
+			}
+		}
 		if (ourChannel != -1)
 		{
 			float distanceVolume = 1.0f;
