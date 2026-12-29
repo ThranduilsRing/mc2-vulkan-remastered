@@ -411,6 +411,17 @@ TEST_CASE("campaign script variables (1755): all sixteen are written, and restor
     CHECK(loadFn.find("returnstd::unexpected", read) == std::string::npos);
 }
 
+TEST_CASE("quickload (1755): saved variants are read against the live catalogue while staging, before any teardown (source pin)") {
+    const std::string stage = between(readSource("code/saveload.cpp"), "staticboolstageLoadPackets(MissionLoadFrame&f", "//Apacket'stext");
+    const auto probe = stage.find("LogisticsData::probeSavedVariants(");
+    REQUIRE(probe != std::string::npos);
+    CHECK(stage.find("returnfalse;", probe) != std::string::npos);   // v1 and v2 both stage here; a refusal keeps the running mission
+    CHECK(stage.find("f.logisticsText=", probe) != std::string::npos);   // the text is handed on only after the probe passed
+    const std::string probeFn = between(readSource("code/logisticsdata_save.cpp"), "LogisticsData::probeSavedVariants(", "LogisticsData::preflightModCampaignSave(FitIniFile&file){");
+    CHECK(probeFn.find("scratchVariants") != std::string::npos);   // throwaway destinations: the live catalogue is not touched
+    CHECK(probeFn.find("reloadForModLayers") == std::string::npos);
+}
+
 TEST_CASE("campaign name (1755): the imported MW4 contracts file shows its own title, a stock NameID elsewhere is untouched") {
     const std::string body = "[Campaign]\r\nl NameID = 60021\r\nst CampaignName = \"MechWarrior 4\"\r\nl GroupCount = 1\r\nl CBills = 0\r\n"
                              "[Group0]\r\nl NumberToComplete = 1\r\nl MissionCount = 0\r\n";

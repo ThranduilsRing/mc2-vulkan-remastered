@@ -671,6 +671,13 @@ static bool stageLoadPackets(MissionLoadFrame& f, const mc2::IntermediateHooks& 
 			f.scriptPacket.value_or(-1), f.logisticsPacket.value_or(-1));
 		return false;
 	}
+	// A custom variant naming a component the mounted catalogue lacks would fail the campaign load after the teardown: refuse it now.
+	FitIniFile logisticsProbe;
+	if (logisticsProbe.open(reinterpret_cast<const char*>(staged->logistics.data()), static_cast<int>(staged->logistics.size())) == NO_ERR &&
+		!LogisticsData::probeSavedVariants(logisticsProbe)) {
+		MC2_LOG(Io, Warn, "save: a saved custom variant does not fit the mounted equipment catalogue; the load is refused and the running mission stays");
+		return false;
+	}
 	f.missionText = std::move(staged->mission);
 	f.logisticsText = std::move(staged->logistics);
 	return true;

@@ -763,6 +763,24 @@ std::expected<void, long> LogisticsData::readSavedVariants(
 
 bool equipmentAddPublishes();   // logisticsdata_init.cpp
 
+std::expected<void, long> LogisticsData::probeSavedVariants(FitIniFile& file)
+{
+	if (!instance)
+		return {};
+	LogisticsData& live = *instance;
+	const auto wanted = savedChassisNames(file);
+	if (!wanted)
+		return {};   // load() reports an unreadable chassis list itself
+	const bool missing = std::ranges::any_of(*wanted, [&](std::string_view stem) {
+		return std::ranges::none_of(live.variants, [&](const auto& v) { return mc2purchase::sameStem(std::filesystem::path(v->getFileName()).stem().string(), stem); });
+	});
+	if (missing || mc2::inventory_restore::catalogNeedsRebuild(live.catalogBuild, savedPurchaseAll(file)))
+		return {};   // load() rebuilds the catalogue first; its own preflight covers that path
+	VARIANT_LIST scratchVariants;
+	std::vector<LayoutNote> scratchNotes;
+	return live.readSavedVariants(file, scratchVariants, scratchNotes);
+}
+
 std::expected<void, long> LogisticsData::preflightModCampaignSave(FitIniFile& file)
 {
 	if (auto validated = validateCampaignSave(file); !validated)
