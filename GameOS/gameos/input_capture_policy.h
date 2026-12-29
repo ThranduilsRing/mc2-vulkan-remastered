@@ -116,10 +116,13 @@ struct PointerCapture {
 
     void claim() { blocked |= pressed; }
     // The current frame's capture says ImGui does not want the pointer: a press that began this frame was refused by last frame's value
-    // (the pointer left a panel and pressed in the same frame), so it goes to the game. It reads as a press on the next sample.
-    void yield() {
+    // (the pointer left a panel and pressed in the same frame), so it goes to the game. Returns the handed-over buttons: the caller
+    // publishes them as Pressed for this frame, so a release at the next sample is a Released edge and the click is not lost.
+    unsigned yield() {
+        const unsigned handed = stale & blocked;
         blocked &= ~stale;
         stale = 0;
+        return handed;
     }
 
     void setFocus(bool value) {

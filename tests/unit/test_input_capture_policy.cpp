@@ -279,6 +279,37 @@ TEST_CASE("input_capture_policy: a press from a panel onto the game in one frame
     CHECK(away.sample(1, true) == 0);
 }
 
+// Table: owner before | NewFrame yield | button now | button next sample | published now | published next
+//  ImGui (stale)            | hands over  | down | down | Pressed | Held
+//  ImGui (stale)            | hands over  | down | up   | Pressed | Released
+//  ImGui (still wants)      | no yield    | down | up   | Free    | Free
+//  ImGui (focus quarantine) | hands over  | down | up   | Free    | Free
+//  game                     | nothing stale | down | up | Pressed by the ordinary edge | Released
+TEST_CASE("input_capture_policy: a handed-over press is Pressed this frame and released one sample later") {
+    for (const bool nextDown : {true, false}) {
+        PointerCapture pointer;
+        pointer.sample(0, false);
+        CHECK(pointer.sample(1, false) == 0);
+        CHECK(pointer.yield() == 1);
+        const Edge now = Edge::Pressed;                          // what setImguiWantsMouse publishes
+        CHECK(pointer.edge(now, 1, pointer.sample(nextDown ? 1 : 0, true)) == (nextDown ? Edge::Held : Edge::Released));
+    }
+    PointerCapture inside;
+    inside.sample(0, false); inside.sample(1, false); inside.claim();
+    CHECK(inside.yield() == 0);
+    CHECK(inside.edge(Edge::Free, 1, inside.sample(0, true)) == Edge::Free);
+    PointerCapture away;
+    away.setFocus(false); away.setFocus(true);
+    away.sample(1, false);
+    CHECK(away.yield() == 0);
+    CHECK(away.edge(Edge::Free, 1, away.sample(0, true)) == Edge::Free);
+    PointerCapture game;
+    game.sample(0, true);
+    CHECK(game.sample(1, true) == 1);
+    CHECK(game.yield() == 0);
+    CHECK(game.edge(Edge::Pressed, 1, game.sample(0, true)) == Edge::Released);
+}
+
 TEST_CASE("input_capture_policy: the pad keeps the menu pointer through an idle stick until the mouse moves") {
     input::capture::PadPointerKeep keep;
     CHECK_FALSE(keep.active(false, false));   // nothing done yet: the mouse owns the pointer

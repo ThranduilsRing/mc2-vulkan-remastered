@@ -314,7 +314,11 @@ void beginUpdateMouseState() {
 }
 void setImguiWantsMouse(bool v) {
     s_imguiWantsMouse = v;
-    if (!v) g_pointer_capture.yield();   // a press refused by last frame's capture, now over the game: it is the game's
+    if (!v) {   // a press refused by last frame's capture, now over the game: it is the game's, pressed for this frame
+        const unsigned handed = g_pointer_capture.yield();
+        for (int i = 0; i < MouseInfo::NUM_BUTTONS; ++i)
+            if (handed & SDL_BUTTON_MASK(i + 1)) g_mouse_info.button_state_[i] = KS_PRESSED;
+    }
     if (v && !s_gameModalActive) {
         g_pointer_capture.claim();
         // NewFrame claims after sampling, before game logic consumes the edges.
