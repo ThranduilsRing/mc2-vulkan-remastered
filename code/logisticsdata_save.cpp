@@ -209,6 +209,9 @@ static std::expected<std::vector<std::string>, long> savedChassisNames(FitIniFil
 	return mc2::inventory_restore::savedChassisStems(named);
 }
 
+void saveCampaignGlobalVars(int (&out)[16]);   // ablmc2_roster.cpp (mission.h)
+void restoreCampaignGlobalVars(const int (&in)[16]);
+
 long	LogisticsData::save( FitIniFile& file, bool afterMission )
 {
 	// A roster the loader refuses (a count past the cap) is never written: the staged writer keeps the previous save.
@@ -302,6 +305,13 @@ long	LogisticsData::save( FitIniFile& file, bool afterMission )
 		}
 
 	if ( !saveExtra( file ) ) return BAD_WRITE_ERR;
+	{
+		int vars[16];
+		saveCampaignGlobalVars( vars );
+		file.writeBlock( "CampaignGlobalVars" );
+		for ( int i = 0; i < 16; ++i )
+			file.writeIdLong( std::format( "Var{}", i ).c_str(), vars[i] );
+	}
 	if ( file.writeFailed() ) return BAD_WRITE_ERR;   // a refused or short write above (the sub-saves' results are not returned)
 
 	switch (mc2::career::save(file, career, careerRaw, careerRawLost))
@@ -702,8 +712,18 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 				career.completed.push_back( std::move( mission ) );
 
 
-	//Start finding the Leaks
-	//systemHeap->dumpRecordLog();
+	// The campaign script variables (ablmc2_roster.cpp). Read into a zeroed copy and applied only here, after the load took: an
+	// older save has no block and starts every slot at zero.
+	{
+		int vars[16] = {};
+		if ( NO_ERR == file.seekBlock( "CampaignGlobalVars" ) )
+			for ( int i = 0; i < 16; ++i )
+			{
+				long v = 0;
+				if ( NO_ERR == file.readIdLong( std::format( "Var{}", i ), v ) ) vars[i] = static_cast<int>( v );
+			}
+		restoreCampaignGlobalVars( vars );
+	}
 
 	return {};
 }
