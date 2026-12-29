@@ -221,4 +221,10 @@ printf '#!/bin/sh\necho "Filesystem 1024-blocks Used Available Capacity Mounted 
 g=$work/full2; mkgame "$g"
 env PATH="$work/fullbin:$PATH" sh "$pkg/apply_update.sh" --game "$g" --package "$work/pkg.tar.gz" --update "$zipf" --version 2.0.0 --wait-pid 999999 >/dev/null 2>&1 && bad "tar out of space was accepted"
 grep -q 'disk is full' "$g/.mc2-update/state.txt" && [ "$(tail -n 1 "$g/mc2")" = "# old" ] || bad "tar out of space: $(cat "$g/.mc2-update/state.txt")"
+# 1731 begin
+# a staged file that is missing counts as installed only when the installed file is the recorded one
+g=$work/miss; rm -rf "$g"; cp -R "$pend" "$g"; rm -f "$g/.mc2-new/mc2"
+sh "$g/.mc2-new/install.sh" --finish --game "$g" >/dev/null 2>&1 && bad "a missing staged mc2 was accepted as installed"
+[ "$(tail -n 1 "$g/mc2")" = "# old" ] && [ -f "$g/.mc2-new/.ready" ] && [ "$(sed -n 's/^version=//p' "$g/.mc2-engine")" = 1.0.0 ] || bad "a missing staged mc2 let the swap go on or deleted the staging"
+# 1731 end
 exit $code

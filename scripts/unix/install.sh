@@ -41,6 +41,15 @@ take_lock() {
 sync_disk() { if command -v sync >/dev/null 2>&1; then sync; fi; }
 # Nothing is put in place or deleted through a link: lib and shaders must be real folders.
 no_links() { for nl_d in lib shaders shaders/vulkan; do [ ! -L "$1/$nl_d" ] || return 1; done; }
+# .sums holds one line per staged file: "crc size name" (cksum of the new file), or "- - name" for a link.
+placed() {   # game, file, sums
+    pl_rec=$(FILE=$2 awk '{ k = $1 " " $2; sub(/^[^ ]+ [^ ]+ /, ""); if ($0 == ENVIRON["FILE"]) { print k; exit } }' "$3" 2>/dev/null) || return 1
+    case $pl_rec in
+        "") return 1 ;;
+        "- -") [ -L "$1/$2" ] ;;
+        *) [ ! -L "$1/$2" ] && [ -f "$1/$2" ] && [ "$(cksum < "$1/$2")" = "$pl_rec" ] ;;
+    esac
+}
 # Puts the files of $1/.mc2-new in place, each by rename (the old file stays whole until its new one stands there), in the order
 # of .mc2-new/.list: run-mc2 first, mc2 and the stamps last. Running it again continues where it was stopped; two at once are safe.
 finish_swap() {
@@ -60,7 +69,12 @@ $fs_list
     set -f
     fs_dir=
     for fs_file in $fs_list; do
-        [ -e "$fs_new/$fs_file" ] || [ -L "$fs_new/$fs_file" ] || continue
+        if [ ! -e "$fs_new/$fs_file" ] && [ ! -L "$fs_new/$fs_file" ]; then
+            # Put in place by an earlier run, or lost: it counts only when the installed file is the recorded one (.sums).
+            placed "$1" "$fs_file" "$fs_new/.sums" && continue
+            IFS=$fs_ifs; set +f
+            die "the new file $fs_file is missing and the installed one is not the new one; everything was kept. Download the update again and start the game again."
+        fi
         case $fs_file in */*) fs_to=${fs_file%/*} ;; *) fs_to= ;; esac
         [ "$fs_to" = "$fs_dir" ] || { mkdir -p "$1/$fs_to"; fs_dir=$fs_to; }
         mv -f "$fs_new/$fs_file" "$1/$fs_file" || { IFS=$fs_ifs; set +f; die "putting the new program in place failed."; }
@@ -294,6 +308,9 @@ if [ -n "$new_engine" ] || [ -n "$data_list" ]; then
     sed 's|^\./||' "$new/.list.raw" | LC_ALL=C sort | grep -vxF -e run-mc2 -e mc2 -e .mc2-engine -e .mc2-data -e install.sh -e .list.raw -e .unzip.log -e .owner -e .prune > "$new/.list.body" || [ $? -eq 1 ]
     { [ ! -e "$new/run-mc2" ] || echo run-mc2; cat "$new/.list.body"; [ ! -e "$new/mc2" ] || echo mc2; [ ! -e "$new/.mc2-data" ] || echo .mc2-data; echo .mc2-engine; [ ! -e "$new/install.sh" ] || echo install.sh; } > "$new/.list.tmp"
     rm -f "$new/.list.raw" "$new/.list.body"
+    ( cd -- "$new" && while IFS= read -r sum_name; do
+        if [ -L "$sum_name" ]; then printf '%s %s\n' "- -" "$sum_name"; else printf '%s %s\n' "$(cksum < "$sum_name")" "$sum_name"; fi
+    done < .list.tmp ) > "$new/.sums" || die "the checksums of the new files could not be built."
     mv "$new/.list.tmp" "$new/.list"
     sync_disk                                          # the new files and the list reach the disk before .ready says they are whole
     : > "$new/.ready.tmp"
