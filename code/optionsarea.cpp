@@ -362,7 +362,7 @@ int	OptionsXScreen::handleMessage( unsigned long message, unsigned long who)
 						play.restorePreview();
 					}
 					LogisticsOneButtonDialog::instance()->setText( IDS_DIALOG_OK, IDS_DIALOG_OK, IDS_DIALOG_OK );
-					LogisticsOneButtonDialog::instance()->setText( "Could not save options.cfg. Graphics changes were saved; your other changes were not saved." );
+					LogisticsOneButtonDialog::instance()->setText( "Could not save options.cfg. Render settings already applied were kept; your other changes, including screen size, were not saved." );
 					LogisticsOneButtonDialog::instance()->begin();
 					bSaveError = true;
 					return 1;

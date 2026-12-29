@@ -48,7 +48,6 @@ if :; then
         sleep 1; waited=$((waited + 1))
     done
 fi
-[ -f "$game/.mc2-new/.ready" ] || rm -rf "$game/.mc2-new"   # a killed unpacking left only a partial .mc2-new
 # An update that stopped after the new app was in place left its data zip in .mc2-update: use it, the player need not find it again.
 if [ -z "${MC2_ZIPS_DIR:-}" ]; then
     want=$(sed -n 's/^update=//p' "$engine/PACKAGE.txt" 2>/dev/null)

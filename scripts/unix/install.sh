@@ -124,7 +124,18 @@ clear_stale_new() {   # game
     [ -d "$cs_new" ] || return 0
     [ ! -f "$cs_new/.ready" ] || return 0
     if helper_alive "$1"; then return 0; fi
-    rm -rf "$cs_new"
+    # The unpacking writes its pid to .owner: a live owner keeps the folder; without .owner only a day-old folder goes.
+    cs_pid=$(cat "$cs_new/.owner" 2>/dev/null || true)
+    if [ -n "$cs_pid" ]; then
+        case $cs_pid in *[!0-9]*) return 0 ;; esac
+        ! kill -0 "$cs_pid" 2>/dev/null || return 0
+    else
+        [ -n "$(find "$cs_new" -maxdepth 0 -mmin +1440 2>/dev/null)" ] || return 0
+    fi
+    cs_gone="$1/.mc2-new.stale.$$"   # one mv, then .ready is looked at again: a .ready that came meanwhile puts the folder back
+    mv "$cs_new" "$cs_gone" 2>/dev/null || return 0
+    if [ -f "$cs_gone/.ready" ]; then mv "$cs_gone" "$cs_new" 2>/dev/null || true; return 0; fi
+    rm -rf "$cs_gone"
 }
 [ -z "$finishonly" ] || { ss_rc=0; if ! (set -e; finish_swap "$game"); then ss_rc=1; fi; settle_state "$game" "$ss_rc"; clear_stale_new "$game"; exit "$ss_rc"; }
 [ -n "$check" ] || finish_swap "$game"      # an unfinished swap is finished first
@@ -244,6 +255,7 @@ if [ -n "$new_engine" ] || [ -n "$data_list" ]; then
     rm -rf "$new"
     mkdir -p "$new/.mc2-factory"
     new_open=$new
+    printf '%s\n' "$$" > "$new/.owner"
     for z in $data_list; do unpack "$z"; done
     [ -z "$need_base" ] || [ -z "$data_list" ] || [ -f "$new/paks/stock.mc2pak" ] || die "the base zips hold no game data: download them again."
     [ -z "$stamp" ] || printf '%s\n' "$stamp" > "$new/.mc2-data"
@@ -282,7 +294,7 @@ if [ -n "$new_engine" ] || [ -n "$data_list" ]; then
     # The list: run-mc2 first, mc2 and the stamps last (then install.sh, the finisher itself). A list that cannot be built stops the update.
     ( cd -- "$new" && find . \( -type f -o -type l \) ) > "$new/.list.raw" || die "the list of new files could not be built."
     [ -s "$new/.list.raw" ] || die "the list of new files is empty."
-    sed 's|^\./||' "$new/.list.raw" | LC_ALL=C sort | grep -vxF -e run-mc2 -e mc2 -e .mc2-engine -e .mc2-data -e install.sh -e .list.raw -e .unzip.log -e .prune > "$new/.list.body" || [ $? -eq 1 ]
+    sed 's|^\./||' "$new/.list.raw" | LC_ALL=C sort | grep -vxF -e run-mc2 -e mc2 -e .mc2-engine -e .mc2-data -e install.sh -e .list.raw -e .unzip.log -e .owner -e .prune > "$new/.list.body" || [ $? -eq 1 ]
     { [ ! -e "$new/run-mc2" ] || echo run-mc2; cat "$new/.list.body"; [ ! -e "$new/mc2" ] || echo mc2; [ ! -e "$new/.mc2-data" ] || echo .mc2-data; echo .mc2-engine; [ ! -e "$new/install.sh" ] || echo install.sh; } > "$new/.list.tmp"
     rm -f "$new/.list.raw" "$new/.list.body"
     mv "$new/.list.tmp" "$new/.list"

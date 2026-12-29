@@ -145,7 +145,9 @@ rm -f "$work/st2/.mc2-update/helper.pid"; sh "$work/st2/.mc2-new/install.sh" --f
 g=$work/st3; mkgame "$g"; mkdir -p "$g/.mc2-update"; echo applying > "$g/.mc2-update/state.txt"; sh "$pkg/install.sh" --finish --game "$g"
 [ "$(sed -n 1p "$g/.mc2-update/state.txt")" = failed ] || bad "a killed unpacking left state.txt at applying"
 # a killed unpacking's partial .mc2-new without .ready is removed by the next update or start when no helper is alive
-g=$work/stale; mkgame "$g"; mkdir -p "$g/.mc2-new/data"; : > "$g/.mc2-new/data/part"
+g=$work/stale; mkgame "$g"; mkdir -p "$g/.mc2-new/data"; : > "$g/.mc2-new/data/part"; echo "$$" > "$g/.mc2-new/.owner"
+sh "$pkg/install.sh" --check --game "$g" >/dev/null 2>&1 || true; [ -d "$g/.mc2-new" ] || bad "a live unpacking's .mc2-new was removed"
+echo 999999 > "$g/.mc2-new/.owner"
 sh "$pkg/install.sh" --check --game "$g" >/dev/null 2>&1 || true; [ ! -e "$g/.mc2-new" ] || bad "a killed unpacking's partial .mc2-new stayed"
 i=0; while [ $i -lt 25 ]; do   # two finishers started together, as two starts of the game do
     rm -rf "$work/two"; cp -R "$pend" "$work/two"
