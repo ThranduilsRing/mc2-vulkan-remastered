@@ -989,14 +989,14 @@ bool EditorData::saveMissionFitFileStuff( FitIniFile &fitFile )
 
 		if (missionScriptName[0])
 		{
-			snprintf(buf, sizeof buf, "Data\\Missions\\%s.abl", missionScriptName);
-			mapAsset->AddRelationship("ScenarioScript", buf);
+			const std::string script = std::string("Data\\Missions\\") + missionScriptName + ".abl";   // a string: a long name is never cut in the saved file
+			mapAsset->AddRelationship("ScenarioScript", script.c_str());
 		}
 		
 		if (!EditorData::instance->VideoFilename().empty())
 		{
-			snprintf(buf, sizeof buf, "Data\\Movies\\%s.abl", EditorData::instance->VideoFilename().c_str());
-			mapAsset->AddRelationship("AVIFilename", buf);
+			const std::string video = "Data\\Movies\\" + EditorData::instance->VideoFilename() + ".abl";
+			mapAsset->AddRelationship("AVIFilename", video.c_str());
 		}
 
 	}
