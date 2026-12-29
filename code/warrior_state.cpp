@@ -338,6 +338,11 @@ long MechWarrior::calcTacOrder (long goalAction,
 		newTacOrder.attackParams.range = FIRERANGE_OPTIMAL;
 		newTacOrder.attackParams.tactic = newestTacOrder.attackParams.tactic;
 		newTacOrder.attackParams.pursue = true;
+		// The same target under a scripted attack keeps that attack's pursuit and range (a stationary coreAttack stays at its post).
+		if ((newestTacOrder.code == TACTICAL_ORDER_ATTACK_OBJECT) && (newestTacOrder.targetWID == newTacOrder.targetWID)) {
+			newTacOrder.attackParams.range = newestTacOrder.attackParams.range;
+			newTacOrder.attackParams.pursue = newestTacOrder.attackParams.pursue;
+		}
 		newTacOrder.moveParams.wayPath.mode[0] = newestTacOrder.moveParams.wayPath.mode[0];
 		newTacOrder.moveParams.jump = newestTacOrder.moveParams.jump;
 		newTacOrder.moveParams.keepMoving = newestTacOrder.moveParams.keepMoving;
