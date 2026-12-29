@@ -314,6 +314,7 @@ void beginUpdateMouseState() {
 }
 void setImguiWantsMouse(bool v) {
     s_imguiWantsMouse = v;
+    if (!v) g_pointer_capture.yield();   // a press refused by last frame's capture, now over the game: it is the game's
     if (v && !s_gameModalActive) {
         g_pointer_capture.claim();
         // NewFrame claims after sampling, before game logic consumes the edges.

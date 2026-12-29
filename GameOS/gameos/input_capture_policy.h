@@ -112,14 +112,22 @@ struct PointerCapture {
     unsigned held = 0;
     unsigned pressed = 0;
     unsigned blocked = 0;
+    unsigned stale = 0;   // new presses blocked only by the PREVIOUS frame's capture, which the current frame may overturn
 
     void claim() { blocked |= pressed; }
+    // The current frame's capture says ImGui does not want the pointer: a press that began this frame was refused by last frame's value
+    // (the pointer left a panel and pressed in the same frame), so it goes to the game. It reads as a press on the next sample.
+    void yield() {
+        blocked &= ~stale;
+        stale = 0;
+    }
 
     void setFocus(bool value) {
         if (focused != value) quarantine = true;
         focused = value;
     }
     unsigned sample(unsigned buttons, bool allowPress) {
+        stale = focused && !quarantine && !allowPress ? buttons & ~held & ~blocked : 0;
         if (!focused || quarantine) blocked |= buttons;
         if (!allowPress) blocked |= buttons & ~held;
         blocked &= buttons;

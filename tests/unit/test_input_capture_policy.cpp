@@ -261,6 +261,24 @@ TEST_CASE("input_capture_policy: press while captured is Free through release") 
     CHECK(pointer.edge(Edge::Free, 1, pointer.sample(0, false)) == Edge::Free);
 }
 
+TEST_CASE("input_capture_policy: a press from a panel onto the game in one frame is not lost to the old capture") {
+    PointerCapture pointer;
+    pointer.sample(0, false);                                    // the pointer rests in an ImGui panel: capture was true
+    CHECK(pointer.sample(1, false) == 0);                        // it moves onto a legacy control and presses A in the same frame
+    pointer.yield();                                             // NewFrame: ImGui does not want the pointer now
+    CHECK(pointer.sample(1, true) == 1);                         // the held press reaches the game
+    CHECK(pointer.edge(Edge::Free, 1, 1) == Edge::Pressed);
+    PointerCapture inside;
+    inside.sample(1, false);                                     // a press that ImGui does want stays blocked through release
+    inside.claim();                                              // the current frame still wants the pointer: no yield
+    CHECK(inside.sample(1, true) == 0);
+    PointerCapture away;                                         // focus regain still quarantines
+    away.setFocus(false); away.setFocus(true);
+    away.sample(1, false);
+    away.yield();
+    CHECK(away.sample(1, true) == 0);
+}
+
 TEST_CASE("input_capture_policy: the pad keeps the menu pointer through an idle stick until the mouse moves") {
     input::capture::PadPointerKeep keep;
     CHECK_FALSE(keep.active(false, false));   // nothing done yet: the mouse owns the pointer
