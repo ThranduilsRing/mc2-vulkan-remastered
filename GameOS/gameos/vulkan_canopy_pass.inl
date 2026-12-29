@@ -145,7 +145,10 @@ struct CanopyPass {
 
 static bool canDrawCanopy(ColorPropIsland* s, const Mc2ShadowGeomFeed& feed) {
     const auto& options=mc2::options::current();
+    // The pass draws only with a sun TLAS, which exists only while ray traced sun shadows are on: without them the
+    // ID images, slot buffers and atlas would hold graphics memory for a pass that never runs.
     if (!options.updatedTrees || !options.restoredLeaves || s->imageSource || !s->sunReady ||
+        !options.rtSunShadows || !mc2::options::runtimePreferences().useShadows ||
         !mc2vk::getOrCreateEngineVulkanContext().canopyEnabled() || s->triFilterPipe ||
         feed.vertexStride!=40 || s->debugViewBuilt || s->w<=0 || s->h<=0) return false;
     const auto types=canopyTypes();
