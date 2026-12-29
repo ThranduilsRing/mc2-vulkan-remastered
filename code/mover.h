@@ -1467,7 +1467,7 @@ public:
 
 //		virtual void getDamageClass (long& damageClass, bool& shutDown);
 
-		virtual bool refit (float pointsAvailable, float& pointsUsed, bool ammoOnly = false);
+		virtual bool refit (float pointsAvailable, float& pointsUsed, bool ammoOnly = false, int source = REFIT_VEHICLE);	// source: REFIT_BAY prices a repair bay
 
 		float calcRecoverPrice (void);
 

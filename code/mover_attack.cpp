@@ -409,7 +409,7 @@ bool Mover::isWithdrawing (void) {
 	return(pilot->getCurTacOrder()->code == TACTICAL_ORDER_WITHDRAW);
 }
 
-bool Mover::refit (float pointsAvailable, float& pointsUsed, bool ammoOnly) {
+bool Mover::refit (float pointsAvailable, float& pointsUsed, bool ammoOnly, int source) {
 
 	bool result = false;
 	float refitPoints = pointsAvailable;
@@ -446,11 +446,11 @@ bool Mover::refit (float pointsAvailable, float& pointsUsed, bool ammoOnly) {
 			if (armor[i].curArmor < armor[i].maxArmor) {
 				float pointsToUse = areaMax / repairCount;
 				pointsToUse = std::min(pointsToUse, refitPoints);
-				float repairValue = pointsToUse * refitCostArray[ARMOR_REFIT_COST][REFIT_VEHICLE];
+				float repairValue = pointsToUse * refitCostArray[ARMOR_REFIT_COST][source];
 
 				if ((armor[i].curArmor + repairValue) > armor[i].maxArmor) {
 					repairValue = armor[i].maxArmor - armor[i].curArmor;
-					pointsToUse = repairValue / refitCostArray[ARMOR_REFIT_COST][REFIT_VEHICLE];
+					pointsToUse = repairValue / refitCostArray[ARMOR_REFIT_COST][source];
 				}
 
 				armor[i].curArmor += repairValue;
@@ -459,10 +459,10 @@ bool Mover::refit (float pointsAvailable, float& pointsUsed, bool ammoOnly) {
 			if ((i < numBodyLocations) && (body[i].curInternalStructure < body[i].maxInternalStructure)) {
 				float pointsToUse = areaMax / repairCount;
 				pointsToUse = std::min(pointsToUse, refitPoints);
-				float repairValue = pointsToUse * refitCostArray[INTERNAL_REFIT_COST][REFIT_VEHICLE];
+				float repairValue = pointsToUse * refitCostArray[INTERNAL_REFIT_COST][source];
 				if ((body[i].curInternalStructure + repairValue) > body[i].maxInternalStructure) {
 					repairValue = body[i].maxInternalStructure - body[i].curInternalStructure;
-					pointsToUse = repairValue / refitCostArray[INTERNAL_REFIT_COST][REFIT_VEHICLE];
+					pointsToUse = repairValue / refitCostArray[INTERNAL_REFIT_COST][source];
 				}
 				
 				body[i].curInternalStructure += repairValue;
@@ -492,10 +492,10 @@ bool Mover::refit (float pointsAvailable, float& pointsUsed, bool ammoOnly) {
 				bool recalc = (ammoTypeTotal[i].curAmount == 0);
 				float pointsToUse = areaMax / rearmCount;
 				pointsToUse = std::min(pointsToUse, refitPoints);
-				float repairValue = pointsToUse * refitCostArray[AMMO_REFIT_COST][REFIT_VEHICLE] * MasterComponent::masterList[ammoTypeTotal[i].masterId].getAmmoPerTon();
+				float repairValue = pointsToUse * refitCostArray[AMMO_REFIT_COST][source] * MasterComponent::masterList[ammoTypeTotal[i].masterId].getAmmoPerTon();
 				if ((ammoTypeTotal[i].curAmount + repairValue) > ammoTypeTotal[i].maxAmount) {
 					repairValue = ammoTypeTotal[i].maxAmount - ammoTypeTotal[i].curAmount;
-					pointsToUse = repairValue / (refitCostArray[AMMO_REFIT_COST][REFIT_VEHICLE] * MasterComponent::masterList[ammoTypeTotal[i].masterId].getAmmoPerTon());
+					pointsToUse = repairValue / (refitCostArray[AMMO_REFIT_COST][source] * MasterComponent::masterList[ammoTypeTotal[i].masterId].getAmmoPerTon());
 				}
 				ammoTypeTotal[i].curAmount += repairValue;
 				refitPoints -= pointsToUse;

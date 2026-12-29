@@ -1167,7 +1167,8 @@ long TacticalOrder::execute (MechWarriorPtr warrior, long& message) {
 				BuildingPtr repairBuilding = static_cast<BuildingPtr>(target);
 				if ((repairBuilding->getRefitPoints() > 0.0) &&
 					(repairBuilding->refitBuddyWID == 0) &&
-					((warrior->getVehicle()->getObjectClass() == BATTLEMECH && repairBuilding->getFlag(OBJECT_FLAG_MECHBAY)) ||
+					((warrior->getVehicle()->getObjectClass() == BATTLEMECH && repairBuilding->getFlag(OBJECT_FLAG_MECHBAY) &&
+					  warrior->getVehicle()->needsRefit()) ||	// a healthy mech must not reserve the bay
 					 (warrior->getVehicle()->getObjectClass() == GROUNDVEHICLE && !repairBuilding->getFlag(OBJECT_FLAG_MECHBAY))))
 				{
 					unsigned long params = TACORDER_PARAM_FACE_OBJECT;
@@ -1608,7 +1609,17 @@ long TacticalOrder::status (MechWarriorPtr warrior) {
 				switch(stage) {
 					case 1:	// move
 						if (warrior->getMovePath()->numStepsWhenNotPaused == 0 && warrior->getMovePathRequest() == nullptr)
-							stage++;
+						{
+							// Repairs need the mech at the bay: a path that ended elsewhere (jump in flight, replaced move) releases the bay.
+							if (warrior->getVehicle()->distanceFrom(target->getPosition()) < Mover::refitRange)
+								stage++;
+							else
+							{
+								(static_cast<BuildingPtr>(target))->refitBuddyWID = 0;
+								warrior->getVehicle()->refitBuddyWID = 0;
+								result = TACORDER_SUCCESS;
+							}
+						}
 						break;
 					case 2: // power-down (or other cool animation...)
 						if (time == 0)
@@ -1628,7 +1639,7 @@ long TacticalOrder::status (MechWarriorPtr warrior) {
 						{
 							float pointsUsed = 0;
 							float pointsAvailable = target->getRefitPoints();
-							long result = warrior->getVehicle()->refit(pointsAvailable, pointsUsed);
+							long result = warrior->getVehicle()->refit(pointsAvailable, pointsUsed, false, REFIT_BAY);
 							target->burnRefitPoints(pointsUsed);
 							if (MPlayer) 
 							{

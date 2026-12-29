@@ -886,6 +886,8 @@ int MissionInterfaceManager::handleOrders( TacticalOrder& order)
 		Mover* pMover = static_cast<Mover*>(pTeam->getMover( i ));
 		if ( pMover->isSelected() && commanderIsHome(pMover->getCommander()) )
 		{
+			if (order.code == TACTICAL_ORDER_GETFIXED && !pMover->needsRefit())
+				continue;	// only damaged mechs queue for the bay
 			if (isMoveOrder ) {
 				order.setWayPoint(0, moveGoals[numMovers++]);
 				order.pack(nullptr, nullptr);
