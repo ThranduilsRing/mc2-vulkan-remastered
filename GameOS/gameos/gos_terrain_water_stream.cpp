@@ -512,8 +512,12 @@ bool AnyWaterChunkInFrustum(const VkNativeInputs& f) {
     return mc2::waterfrustum::anyChunkInView(f.mvp,g_waterChunks,f.waterElevation,std::abs(f.frameCos));
 }
 
+static WaterHit g_lastWaterHit{};
+const WaterHit& LastWaterHit() { return g_lastWaterHit; }
+
 bool NativeWaterInFrustum(const VkNativeInputs& f, bool shoreFieldActive, float* ndcBounds) {
     bool found=false;
+    g_lastWaterHit={};
     if (ndcBounds) { ndcBounds[0]=ndcBounds[1]=1; ndcBounds[2]=ndcBounds[3]=-1; }
     if (!f.mapSide) return false;
     const float threshold=f.waterElevation+f.shoreExt;
@@ -565,6 +569,7 @@ bool NativeWaterInFrustum(const VkNativeInputs& f, bool shoreFieldActive, float*
                 if (trace) std::fprintf(stderr,"[WATER_VIS v1] wet_recipe=%u bounds=%.1f/%.1f/%.1f/%.1f\n",id,
                     static_cast<double>(box[0]),static_cast<double>(box[1]),static_cast<double>(box[2]),static_cast<double>(box[3]));
                 if (!ndcBounds) return true;
+                if (!found) g_lastWaterHit={static_cast<uint32_t>(c),id,r.waterBits,std::min({r.v0e,r.v1e,r.v2e,r.v3e}),(r.flags&kFlagBitVisualWet)!=0,true};
                 found=true; break;
             }
             const float x[4]={r.v0x,r.v1x,r.v2x,r.v3x}, y[4]={r.v0y,r.v1y,r.v2y,r.v3y};
@@ -577,6 +582,7 @@ bool NativeWaterInFrustum(const VkNativeInputs& f, bool shoreFieldActive, float*
                 if (trace) std::fprintf(stderr,"[WATER_VIS v1] visible_recipe=%u xy=%.1f/%.1f min_elev=%.3f bits=0x%x masks=%u/%u/%u/%u\n",
                     id,static_cast<double>(r.v0x),static_cast<double>(r.v0y),static_cast<double>(std::min({r.v0e,r.v1e,r.v2e,r.v3e})),r.waterBits,clips[0],clips[1],clips[2],clips[3]);
                 if (!ndcBounds) return true;
+                if (!found) g_lastWaterHit={static_cast<uint32_t>(c),id,r.waterBits,std::min({r.v0e,r.v1e,r.v2e,r.v3e}),(r.flags&kFlagBitVisualWet)!=0,false};
                 found=true; break;
             }
         }

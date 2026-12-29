@@ -711,6 +711,16 @@ static int run_water(
         // Per-tile boxes at the wave height: false means no water tile is in view, so the wave pass is skipped (debug/profile/patch stay unsure).
         const bool nativeInView = !patchLighting && s->mapHasWater && WaterStream::NativeWaterInFrustum(*nat,shoreSdf,bounds);
         waveInView = patchLighting || gos_GetWaterFsDebugMode() != 0 || profileMode >= 0 || nativeInView;
+        if (waveInView && mc2DiagVerbose()) {   // why the waves are computed this frame: the reader, or the first tile that counts as seen
+            const auto& hit = WaterStream::LastWaterHit();
+            if (nativeInView && !patchLighting && gos_GetWaterFsDebugMode() == 0 && profileMode < 0)
+                mc2::fmt::print_err("[WATER_WAVES v1] reason=tile chunk={:d} recipe={:d} minElev={:.2f} waterBits=0x{:x} visualWet={:d} field={:d} water={:.2f} shoreExt={:.2f} frameCos={:.2f}\n",
+                    mc2::fmt::as_i32(static_cast<int32_t>(hit.chunk)), mc2::fmt::as_i32(static_cast<int32_t>(hit.recipe)), static_cast<double>(hit.minElev), mc2::fmt::as_u32(hit.waterBits),
+                    mc2::fmt::as_i32(hit.visualWet), mc2::fmt::as_i32(hit.field), static_cast<double>(nat->waterElevation), static_cast<double>(nat->shoreExt), static_cast<double>(nat->frameCos));
+            else
+                mc2::fmt::print_err("[WATER_WAVES v1] reason={} debugMode={:d} profileMode={:d}\n", mc2::fmt::safe(patchLighting ? "patchLighting" : "debug_or_profile"),
+                    mc2::fmt::as_i32(gos_GetWaterFsDebugMode()), mc2::fmt::as_i32(profileMode));
+        }
         reflectThisFrame=!patchLighting && waterInView && gos_GetWaterReflectionQuality()==2 && mc2::options::current().reflectionQuality>0
             && !reflect_bake_active() && s->reflectionLive && nativeInView;
         const auto coveragePixels=mc2::waterplanar::paddedPixels(bounds,w,h);

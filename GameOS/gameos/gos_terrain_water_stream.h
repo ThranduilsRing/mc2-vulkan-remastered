@@ -145,6 +145,9 @@ bool GetVkNativeInputs(VkNativeInputs& out);
 // Current-camera, conservative water visibility. Static chunk bounds only;
 // no GPU readback, previous-frame visibility, or reflection history.
 bool NativeWaterInFrustum(const VkNativeInputs& frame, bool shoreFieldActive, float* ndcBounds = nullptr);
+// MC2_DIAG_VERBOSE: the tile that made the last NativeWaterInFrustum call true (chunk, recipe, lowest corner height, waterBits, visual-wet flag).
+struct WaterHit { uint32_t chunk, recipe, waterBits; float minElev; bool visualWet, field; };
+const WaterHit& LastWaterHit();
 // True when any non-empty water chunk's box (water elevation +/- |frameCos|) is not wholly outside the view. A superset of
 // the GPU water cull, with no shore-field or per-recipe refinement: false means the cull admits nothing.
 bool AnyWaterChunkInFrustum(const VkNativeInputs& frame);
