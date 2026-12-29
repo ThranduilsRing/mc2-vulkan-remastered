@@ -398,6 +398,19 @@ TEST_CASE("campaign skip (1755): a quicksave and reload keeps the mission's bonu
     CHECK_FALSE(hasPurchaseFile(again, "PurBonus11"));
 }
 
+TEST_CASE("campaign script variables (1755): all sixteen are written, and restored only at the end of a load that took (source pin)") {
+    const std::string src = readSource("code/logisticsdata_save.cpp");
+    const std::string saveFn = between(src, "LogisticsData::save(FitIniFile&file,boolafterMission)", "LogisticsData::resetCampaignRoster");
+    CHECK(saveFn.find("saveCampaignGlobalVars(vars)") != std::string::npos);
+    CHECK(saveFn.find("\"CampaignGlobalVars\"") != std::string::npos);
+    const std::string loadFn = between(src, "LogisticsData::load(FitIniFile&file)", "LogisticsData::loadVariant");
+    const auto read = loadFn.find("intvars[16]={};");
+    REQUIRE(read != std::string::npos);
+    CHECK(loadFn.find("restoreCampaignGlobalVars(vars)", read) != std::string::npos);
+    CHECK(loadFn.find("restoreCampaignGlobalVars") == loadFn.rfind("restoreCampaignGlobalVars"));   // one call, none on a failing path
+    CHECK(loadFn.find("returnstd::unexpected", read) == std::string::npos);
+}
+
 TEST_CASE("campaign name (1755): the imported MW4 contracts file shows its own title, a stock NameID elsewhere is untouched") {
     const std::string body = "[Campaign]\r\nl NameID = 60021\r\nst CampaignName = \"MechWarrior 4\"\r\nl GroupCount = 1\r\nl CBills = 0\r\n"
                              "[Group0]\r\nl NumberToComplete = 1\r\nl MissionCount = 0\r\n";
