@@ -241,7 +241,7 @@ bool draw(bool menuFree) {
             ImGui::ProgressBar(done, ImVec2(-1, 0), text);
         } else {
             ImGui::Text("Downloading version %s", version.c_str());
-            std::snprintf(text, sizeof text, "%.0f of %.0f MB (%d%%)", s.doneBytes / mb, s.totalBytes / mb, static_cast<int>(part * 100));
+            std::snprintf(text, sizeof text, "%llu of %llu MB (%d%%)", static_cast<unsigned long long>(s.doneBytes / mb), static_cast<unsigned long long>(s.totalBytes / mb), static_cast<int>(part * 100));
             ImGui::ProgressBar(part, ImVec2(-1, 0), text);
         }
         if (ImGui::Button("CANCEL")) updater->cancel();
