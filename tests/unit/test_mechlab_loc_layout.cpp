@@ -6,6 +6,7 @@
 #include "doctest.h"
 #include "chassis_layout.h"
 #include "mechlab_loc_layout.h"
+#include <array>
 #include <ostream>
 
 using namespace mc2::mechlab_loc;
@@ -426,4 +427,50 @@ TEST_CASE("mechlab loc #82: migration keeps both weapons when first-fit region c
     CHECK(r.kept[0]);
     CHECK(r.kept[1]);
     checkInvariants(c, in, r);
+}
+
+// Item 1586: UNDO walks back every step of a lab session; parts, places and money end where they began.
+namespace {
+struct LabState {
+    std::vector<std::array<int, 3>> parts;   // id, x, y
+    long money = 0;
+    bool operator==(const LabState& o) const { return parts == o.parts && money == o.money; }
+};
+}
+TEST_CASE("mechlab undo: 50 random steps undone one by one return to the entry state") {
+    LabState lab;
+    lab.parts = {{1, 0, 0}, {2, 1, 0}};
+    lab.money = 1000;
+    UndoHistory<LabState> history;
+    history.reset(lab);
+    const LabState entry = lab;
+    std::vector<LabState> before;
+    unsigned seed = 12345;
+    auto next = [&](unsigned n) { seed = seed * 1103515245u + 12345u; return (seed >> 16) % n; };
+    for (int step = 0; step < 50; ++step) {
+        const LabState was = lab;
+        switch (next(4)) {
+            case 0: lab.parts.push_back({static_cast<int>(next(9)), static_cast<int>(next(4)), static_cast<int>(next(6))}); lab.money -= 100; break;
+            case 1: if (!lab.parts.empty()) { lab.parts.erase(lab.parts.begin() + next(static_cast<unsigned>(lab.parts.size()))); lab.money += 100; } break;
+            case 2: if (!lab.parts.empty()) lab.parts[next(static_cast<unsigned>(lab.parts.size()))][1] += 1; break;
+            default: break;   // a refused edit changes nothing
+        }
+        history.observe(lab);
+        if (!(was == lab)) before.push_back(was);
+    }
+    CHECK(history.depth() == before.size());
+    while (!before.empty()) {
+        const auto back = history.undo();
+        REQUIRE(back.has_value());
+        CHECK(*back == before.back());
+        before.pop_back();
+    }
+    CHECK_FALSE(history.canUndo());
+    CHECK(*history.entry() == entry);
+    // an edit made after UNDO starts a new step from the restored state
+    lab = entry; lab.money -= 5; history.observe(lab);
+    CHECK(history.undo()->money == entry.money);
+    // the two buttons stand under the five of the experimental layout, clear of the record-sheet panels
+    for (const Rect r : {undoRect(), resetRect()})
+        for (int p = 0; p < kPanelCount; ++p) CHECK_FALSE(panelRect(p).contains(r.x, r.y + r.h - 1));
 }

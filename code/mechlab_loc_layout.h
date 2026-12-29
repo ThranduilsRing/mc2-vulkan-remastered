@@ -14,6 +14,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <utility>
 #include <optional>
 #include <cstdio>
 #include <functional>
@@ -387,6 +389,46 @@ struct LocViewState {
     std::string dollKey;
     void reset() { for (int& s : scroll) s = 0; dollKey.clear(); }
     bool needsIcon(std::string_view key) const { return dollKey != key; }
+};
+
+// ---- undo history (mech lab UNDO / RESET) --------------------------------------------------------
+// Message ids of the defs-only UNDO and RESET buttons (mcl_mc.fit legacyId). In the experimental layout UNDO stands in
+// the 6th cell of the 2-column action grid and RESET beside it, in the free third column of the same row.
+inline constexpr int kUndoId = 64, kResetId = 65;
+inline Rect undoRect() { return actionRect(5); }
+inline Rect resetRect() { return {333.f, 95.f, 66.f, 17.f}; }
+inline constexpr std::size_t kUndoDepth = 200;
+
+// Snapshots of an edited state. observe() is called once per frame while no part is in the hand: a state that
+// differs from the last one seen closes a step (the one before it is kept), so an add, a remove, a drag-move, an
+// armour step and a variant swap are each one step whichever function made them. undo() returns the state before the
+// newest step. State needs copy and operator==.
+template <class State>
+class UndoHistory {
+public:
+    void reset(const State& s) { past_.clear(); seen_ = s; }
+    void clear() { past_.clear(); seen_.reset(); }
+    void observe(const State& s) {
+        if (!seen_) { seen_ = s; return; }
+        if (*seen_ == s) return;
+        past_.push_back(*seen_);
+        if (past_.size() > kUndoDepth) past_.erase(past_.begin());
+        seen_ = s;
+    }
+    bool canUndo() const { return !past_.empty(); }
+    std::optional<State> undo() {
+        if (past_.empty()) return std::nullopt;
+        State s = std::move(past_.back());
+        past_.pop_back();
+        seen_ = s;
+        return s;
+    }
+    // The state the history starts from: the one on entry to the lab.
+    const State* entry() const { return !past_.empty() ? &past_.front() : seen_ ? &*seen_ : nullptr; }
+    std::size_t depth() const { return past_.size(); }
+private:
+    std::vector<State> past_;
+    std::optional<State> seen_;
 };
 
 // One short line for a panel (101 legacy px wide at ~10 px text: keep under ~22 characters).
