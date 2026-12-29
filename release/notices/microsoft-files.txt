@@ -1,11 +1,5 @@
 Files that came from Microsoft's MechCommander 2 source release or contain lines of it.
 They are under the Microsoft Shared Source Limited Permissive License (EULA.txt), our changes in them included.
-<<<<<<< 13528055328bdc447a165094cd1ec5696ce8c9e6
-Every other source file outside 3rdparty/ is our own code and under the MIT license (LICENSE).
-Made from the line history of the repository (git blame, spaces ignored, moved and copied lines followed).
-
-GameOS/gameos/CMakeLists.txt
-=======
 Every other source file outside 3rdparty/ is our own code and under the MIT license (LICENSE), except the scripts
 whose own header credits another author (see LICENSES.md).
 Made from the line history of the repository (git blame, spaces ignored, moved and copied lines followed),
@@ -14,7 +8,6 @@ and checked against the source files whose own header names Microsoft as the cop
 GameOS/gameos/CMakeLists.txt
 GameOS/gameos/MC2Strings.cpp
 GameOS/gameos/MC2Strings.h
->>>>>>> e497f3cc572c16729dc31c59ff9d25190336817a
 GameOS/gameos/gameos.cpp
 GameOS/gameos/gameos_graphics_capi.cpp
 GameOS/gameos/gameos_input.cpp
@@ -120,10 +113,7 @@ code/gametacmap.h
 code/gate.cpp
 code/gate.h
 code/ground_contact_blob.cpp
-<<<<<<< 13528055328bdc447a165094cd1ec5696ce8c9e6
-=======
 code/ground_contact_blob.h
->>>>>>> e497f3cc572c16729dc31c59ff9d25190336817a
 code/group.cpp
 code/group.h
 code/group_goals.cpp
@@ -310,10 +300,7 @@ code/pilotreviewarea.cpp
 code/pilotreviewarea.h
 code/prefs.cpp
 code/prefs.h
-<<<<<<< 13528055328bdc447a165094cd1ec5696ce8c9e6
-=======
 code/prefs_io.cpp
->>>>>>> e497f3cc572c16729dc31c59ff9d25190336817a
 code/radio.cpp
 code/radio.h
 code/salvagemecharea.cpp
@@ -364,9 +351,6 @@ code/weaponbolt_render.cpp
 code/weaponbolt_update.cpp
 code/weather.cpp
 code/weather.h
-<<<<<<< 13528055328bdc447a165094cd1ec5696ce8c9e6
-editor/mfcplatform.hpp
-=======
 editor/Action.cpp
 editor/Action.h
 editor/BooleanFlagIsSetDialog.cpp
@@ -509,7 +493,6 @@ editor/sunDlg.cpp
 editor/tacMapTGA.cpp
 editor/terrainBrush.cpp
 editor/tgawnd.cpp
->>>>>>> e497f3cc572c16729dc31c59ff9d25190336817a
 gui/CMakeLists.txt
 gui/UiDefs_parse.cpp
 gui/aanim.cpp
@@ -914,8 +897,5 @@ mclib/vport.cpp
 mclib/vport.h
 mclib/weaponfx.cpp
 mclib/weaponfx.h
-<<<<<<< 13528055328bdc447a165094cd1ec5696ce8c9e6
-=======
 res/res_conv/strings.res.cpp
->>>>>>> e497f3cc572c16729dc31c59ff9d25190336817a
 tools/toy_scene/main.cpp

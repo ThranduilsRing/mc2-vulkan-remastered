@@ -77,11 +77,7 @@ if [ "$(uname -s)" = Darwin ]; then
     mkdir -p "$STAGE/data" && cp -R "$REPO/data/defs" "$STAGE/data/defs"
     cp "$REPO/release/RELEASE_README_MACOS.md" "$STAGE/README.md"
     cp "$REPO/LICENSE" "$REPO/release/notices/CREDITS.txt" "$REPO/release/notices/EULA.txt" \
-<<<<<<< 13528055328bdc447a165094cd1ec5696ce8c9e6
-       "$REPO/release/notices/LICENSES.md" "$REPO/release/notices/microsoft-files.txt" "$REPO/release/notices/THIRD_PARTY_NOTICES.md" "$STAGE/"
-=======
        "$REPO/release/notices/LICENSES.md" "$REPO/release/notices/microsoft-files.txt" "$REPO/release/notices/THIRD_PARTY_NOTICES.md" "$REPO/release/notices/THIRD_PARTY_NOTICES.txt" "$STAGE/"
->>>>>>> e497f3cc572c16729dc31c59ff9d25190336817a
     cp -r "$REPO/release/licenses" "$STAGE/licenses"
     ditto -c -k "$STAGE" "$OUTDIR/mc2-remastered-engine-macos-arm64.zip"
     exit 0

@@ -103,10 +103,6 @@ TROUBLESHOOTING
 LICENSES
 --------
 
-<<<<<<< 13528055328bdc447a165094cd1ec5696ce8c9e6
-See LICENSE, EULA.txt, LICENSES.md, THIRD_PARTY_NOTICES.md and licenses/. The bundled FFmpeg is an
-=======
 See LICENSE, EULA.txt, LICENSES.md, THIRD_PARTY_NOTICES.md and licenses/ (licenses/libunwind-COPYING.txt and
 licenses/lss-LICENSE.txt are the libunwind and Linux Syscall Support notices). The bundled FFmpeg is an
->>>>>>> e497f3cc572c16729dc31c59ff9d25190336817a
 LGPL 2.1+ build without GPL parts; its shared libraries in lib/ can be replaced with API-compatible builds.
