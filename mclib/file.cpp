@@ -1155,9 +1155,10 @@ long File::readRAW (DWORD* &buffer)
 		buffer = static_cast<DWORD*>(std::malloc(lzSizeNeeded));
 
 		result = fastFile->readFastRAW(fastFileHandle,buffer,lzSizeNeeded);
-		logicalPosition += result;
+		if (result > 0)
+			logicalPosition += result;
 	}
-	
+
 	return result;
 }
 
