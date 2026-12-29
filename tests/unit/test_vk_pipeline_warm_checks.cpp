@@ -166,6 +166,6 @@ TEST_CASE("warm recipes: empty binding flags are never chained; a recorded defer
     CHECK(warm.find("if (s.hasBf && s.bf.size() != s.bindings.size())") != std::string::npos);
     CHECK(warm.find("if (sd.hasBf && !sd.bf.empty())") != std::string::npos);
     CHECK(warm.find("if (job.slot.request()) p.work.push_back(&job);") != std::string::npos);
-    CHECK(warm.find("origCreateSet = origDestroySet = origCreateLayout = origDestroyLayout = origCreatePass = origDestroyPass = nullptr;") != std::string::npos);
+    CHECK(warm.find("origCreateSet = nullptr; origDestroySet = nullptr; origCreateLayout = nullptr; origDestroyLayout = nullptr; origCreatePass = nullptr; origDestroyPass = nullptr;") != std::string::npos);
     CHECK(warm.find("[VK_BG_PIPE v1] hook install skipped: missing Vulkan entry point") != std::string::npos);
 }
