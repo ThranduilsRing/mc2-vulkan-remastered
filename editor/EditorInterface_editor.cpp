@@ -1194,6 +1194,18 @@ int EditorInterface::PromptAndSaveIfNecessary()
 	return res;
 }
 
+// reset() leaves the old map's mission view and zoom; start from defaults, then take cameras.fit when present.
+static void loadNewMapCamera()
+{
+	eye->init();
+	char camPath[256];
+	strcpy( camPath, cameraPath );
+	strcat( camPath, "cameras.fit" );
+	FitIniFile camFile;
+	if ( NO_ERR == camFile.open( camPath ) )
+		eye->init( &camFile );
+}
+
 int EditorInterface::New()
 {
 	int res = PromptAndSaveIfNecessary();
@@ -1213,6 +1225,7 @@ int EditorInterface::New()
 			{
 				SetBusyMode();
 				eye->reset();
+				loadNewMapCamera();
 				bOK = EditorData::initTerrainFromTGA( msdlg.mapSize, 0, 0, dlg.terrain );
 				UnsetBusyMode();
 				if ( !bOK )
@@ -1260,6 +1273,7 @@ int EditorInterface::NewGeneratedMission()
 
 	SetBusyMode();
 	eye->reset();
+	loadNewMapCamera();
 	bool bOK = EditorData::generateMission( msdlg.mapSize, dlg.terrain, (unsigned long)mc2::time::ticks32() );
 	UnsetBusyMode();
 
