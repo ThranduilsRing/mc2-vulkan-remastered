@@ -92,7 +92,9 @@ TROUBLESHOOTING
 - A message about Vulkan, or nothing happens: install the GPU driver and the
   Vulkan loader, then check vulkaninfo --summary.
 - To capture a log:   MC2_LOG=1 ./run-mc2 > mc2.log 2>&1
-- A crash leaves a minidump under crashes/ in the install folder.
+- A crash leaves a minidump under crashes/crashpad in the game's data folder: MC2_USER_DIR if
+  you set it to an absolute path, otherwise $XDG_DATA_HOME/mechcommander2 or
+  ~/.local/share/mechcommander2.
 - File names in data, mods and campaigns are matched without regard to case, so
   content made on Windows works as it is.
 - Saves, replays and multiplayer are same-platform for now: a Windows save does
