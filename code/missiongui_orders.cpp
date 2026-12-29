@@ -255,8 +255,15 @@ int MissionInterfaceManager::alphaStrike(GameObjectPtr alphaTarget)
 		for (long i = 0; Team::home && i < Team::home->getRosterSize(); ++i) {
 			auto* mover = Team::home->getMover(i);
 			if (mover->isSelected() && commanderIsHome(mover->getCommander()) && mover->getPilot()) {
-				alphaTarget = mover->getPilot()->getCurTacOrder()->getTarget();
-				if (alphaTarget) { fallback = true; break; }
+				// Only an active attack order supplies a fallback; a Guard order also stores a target.
+				auto* cur = mover->getPilot()->getCurTacOrder();
+				if (cur->code != TACTICAL_ORDER_ATTACK_OBJECT) continue;
+				GameObjectPtr candidate = cur->getTarget();
+				if (!candidate || candidate->isDestroyed() || candidate->isDisabled() ||
+					mover->isFriendly(candidate->getTeam())) continue;
+				alphaTarget = candidate;
+				fallback = true;
+				break;
 			}
 		}
 	}
