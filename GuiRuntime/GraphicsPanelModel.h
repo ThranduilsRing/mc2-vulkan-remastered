@@ -5,6 +5,7 @@
 // maps to values, each row has a real config key, and no player option is left without a row. Header-only like render_options.h.
 #pragma once
 #include "../Gates/render_options.h"
+#include <cmath>
 #include <string_view>
 
 namespace mc2::options::gfxpanel {
@@ -182,6 +183,15 @@ inline constexpr PresetValues kPresets[4] = {
     {2, 2, 1, 3, 3, 1, 2, 2, 2, true, true, true, true, true, true, true, true, 1.f},           // Ultra
 };
 
+// The render scale each Upscaler mode needs (FSR Quality 0.67, FSR Balanced 0.59); Spatial (0) has none and leaves Render resolution alone.
+inline constexpr float upscalerScale(int mode) { return mode == 1 ? 0.67f : mode == 2 ? 0.59f : 0.f; }
+// An FSR mode owns its render scale: when a preset or a manual edit replaces that scale, the mode goes back to Spatial (the renderer would run
+// native SMAA at the new scale while the row still read FSR). A scale that still equals the mode's ratio keeps the selection.
+inline void reconcileUpscaler(RenderOptions& r) {
+    const float need = upscalerScale(r.upscaler);
+    if (need > 0.f && !(std::fabs(r.renderScale - need) < 1e-4f)) r.upscaler = 0;
+}
+
 inline void applyPreset(Preset p, RenderOptions& r, Toggles& t) {
     if (p == Preset::Custom) return;
     const PresetValues& v = kPresets[static_cast<int>(p)];
@@ -190,6 +200,7 @@ inline void applyPreset(Preset p, RenderOptions& r, Toggles& t) {
     r.valleyFog = v.valleyFog; r.impactDecals = v.impactDecals; r.rtSunShadows = v.rtSunShadows; r.groundAo = v.groundAo;
     r.postCas = v.postCas;   // Soft and Lit particles are not applied by the Vulkan renderer: no preset touches them (the cfg keys still load) r.renderScale = v.renderScale;
     t.objectShadows = v.objectShadows; t.nonWeaponFx = v.nonWeaponFx; t.highObjectDetail = v.highObjectDetail;
+    reconcileUpscaler(r);
 }
 
 // CLASSIC LOOK: every LOOK row back to the original game's value, in one table so the owner can edit the list. Performance rows are not in it.
@@ -280,11 +291,29 @@ inline int rowValue(const Row& row, const RenderOptions& r, const Toggles& t) {
     if (row.tb) return t.*row.tb ? 1 : 0;
     return 0;
 }
-// The render scale each Upscaler mode needs (FSR Quality 0.67, FSR Balanced 0.59); Spatial (0) has none and leaves Render resolution alone.
-inline constexpr float upscalerScale(int mode) { return mode == 1 ? 0.67f : mode == 2 ? 0.59f : 0.f; }
+// The FSR temporal provider exists only in the Windows build (Platform/win32/FsrProvider.cpp; the POSIX stub returns none), so only there are the
+// FSR upscaling modes and FSR native AA offered. Elsewhere the renderer runs Spatial and SMAA.
+#if defined(_WIN32)
+inline constexpr bool kTemporalProvider = true;
+#else
+inline constexpr bool kTemporalProvider = false;
+#endif
+inline constexpr bool choiceAvailable(const Row& row, int v, bool provider = kTemporalProvider) {
+    if (provider) return true;
+    if (row.ri == &RenderOptions::upscaler) return v == 0;
+    if (row.ri == &RenderOptions::spatialAA) return v != 4;
+    return true;
+}
+// Imported or saved settings that name an unavailable temporal mode show what the renderer runs: Spatial and SMAA. The render scale is kept as saved.
+inline void resolveUnavailable(RenderOptions& r, bool provider = kTemporalProvider) {
+    if (provider) return;
+    if (r.upscaler != 0) r.upscaler = 0;
+    if (r.spatialAA == 4) r.spatialAA = 1;
+}
 inline void setRowValue(const Row& row, RenderOptions& r, Toggles& t, int v) {
     if (row.rb) r.*row.rb = v != 0;
     else if (row.ri) {
+        if (!choiceAvailable(row, v)) return;
         r.*row.ri = v;
         if (row.ri == &RenderOptions::upscaler && upscalerScale(v) > 0.f) r.renderScale = upscalerScale(v);   // picking FSR sets the scale it needs
     }

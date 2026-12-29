@@ -1154,7 +1154,7 @@ void OptionsGraphics::drawPanel()
 						if (comboOpen("##v", choiceText(idx)))
 						{
 							for (int c = 0; c < row.count; ++c)
-								if (ImGui::Selectable(choiceText(c), c == idx)) { gp::setRowValue(row, opts, toggles, row.first + c); changed = true; }
+								if (gp::choiceAvailable(row, row.first + c) && ImGui::Selectable(choiceText(c), c == idx)) { gp::setRowValue(row, opts, toggles, row.first + c); changed = true; }
 							comboClose();
 						}
 					}
@@ -1184,9 +1184,14 @@ void OptionsGraphics::drawPanel()
 								else std::snprintf( out, size, "%.0f nits", static_cast<double>( value ) );
 							} );
 						else
-							changed |= sliderFloat( v, row.lo, row.hi, [hi = row.hi]( float value, char* out, std::size_t size ) {
+						{
+							const bool moved = sliderFloat( v, row.lo, row.hi, [hi = row.hi]( float value, char* out, std::size_t size ) {
 								std::snprintf( out, size, hi > 10.f ? "%.0f" : "%.2f", static_cast<double>( value ) );
 							} );
+							changed |= moved;
+							if ( moved && std::string_view(row.key) == "RenderScale" )
+								gp::reconcileUpscaler( opts );   // a new scale replaces the FSR ratio: back to Spatial
+						}
 					}
 					if (showApplies)
 					{

@@ -139,6 +139,7 @@ int CPrefs::load(mc2::czstring name) {
             if (!mc2::mods::selected(gameRules.mods, id)) mc2::mods::toggle(gameRules.mods, id);
     }
     autoPickGraphics();
+    mc2::options::gfxpanel::resolveUnavailable(render);   // a temporal mode this build has no provider for shows what the renderer runs
     loadedValues_ = snapshotValues();
     // Startup reads these before SoundSystem exists; loading the defaults-screen draft must not publish it.
     if (this == &prefs) mc2::options::runtimePreferences() = static_cast<const mc2::options::Preferences&>(*this);
