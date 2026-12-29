@@ -379,6 +379,42 @@ TEST_CASE("campaign skip (1196): a skipped mission hands out no bonus file, not 
     CHECK_FALSE(hasPurchaseFile(again, "PurBonus11"));   // the load fills in passed missions' awards, never a skipped one's
 }
 
+TEST_CASE("campaign skip (1755): a quicksave and reload keeps the mission's bonus boundary, so a skip drops only its file") {
+    Campaign c(true);
+    LogisticsMissionInfo info;
+    Campaign::init(info);
+    REQUIRE(info.setNextMission("mc2_11").has_value());
+    info.addBonusPurchaseFile("PurHeld");
+    info.markPurchaseFilesAtMissionStart();
+    info.addBonusPurchaseFile("PurBonus11");
+    Campaign::save(info);
+
+    LogisticsMissionInfo again;
+    Campaign::load(again);
+    REQUIRE(hasPurchaseFile(again, "PurBonus11"));
+    REQUIRE(again.currentMissionName == "mc2_11");
+    REQUIRE(again.skipMission());
+    CHECK(hasPurchaseFile(again, "PurHeld"));
+    CHECK_FALSE(hasPurchaseFile(again, "PurBonus11"));
+}
+
+TEST_CASE("campaign name (1755): the imported MW4 contracts file shows its own title, a stock NameID elsewhere is untouched") {
+    const std::string body = "[Campaign]\r\nl NameID = 60021\r\nst CampaignName = \"MechWarrior 4\"\r\nl GroupCount = 1\r\nl CBills = 0\r\n"
+                             "[Group0]\r\nl NumberToComplete = 1\r\nl MissionCount = 0\r\n";
+    writeText("mw4_contracts.fit", body);
+    writeText(kCampaign, body);
+    LogisticsMissionInfo mw4, other;
+    FitIniFile a, b;
+    REQUIRE(a.open("mw4_contracts.fit") == NO_ERR);
+    mw4.init(a);
+    REQUIRE(b.open(kCampaign) == NO_ERR);
+    other.init(b);
+    CHECK(mw4.campaignDisplayName == "MechWarrior 4");
+    CHECK(other.campaignDisplayName != "MechWarrior 4");
+    std::remove("mw4_contracts.fit");
+    std::remove(kCampaign);
+}
+
 TEST_CASE("campaign skip (1196): the keys are optional, a count out of range is harmless, and a save without them leaves no old list") {
     Campaign c;
     writeSave("l SkippedMissions = 2000000000\r\nst Skipped0 = \"m0\"\r\n");   // one entry under a bogus count
