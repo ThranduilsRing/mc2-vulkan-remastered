@@ -118,7 +118,9 @@ inline Rect itemRowRect(int p, int k, int) {
     return {r.x+2,r.y+equipmentY(p)+k*(torso(p) ? 9.f : kRowItemH),r.w-4,torso(p) ? 9.f : kRowItemH};
 }// LOCATIONS | CLASSIC switch, above the panels.
 inline Rect toggleRect() { return {252, 16, 174, 15}; }   // right end of the title bar, clear of the C-bills icon
-inline Rect actionRect(int i) { return {195.f + (i % 2) * 69, 59.f + (i / 2) * 18, 66, 17}; }
+// Experimental-layout action grid: ADD/REMOVE in row 1, the defs UNDO/RESET in row 2, STRIP ARMOR/MAX ARMOR in row 3, STRIP WEAPONS in row 4.
+inline Rect actionCellRect(int cell) { return {195.f + (cell % 2) * 69, 59.f + (cell / 2) * 18, 66, 17}; }
+inline Rect actionRect(int i) { static constexpr int cell[]{0, 1, 4, 5, 6}; return actionCellRect(i >= 0 && i < 5 ? cell[i] : 0); }
 // Notice box under the lab: the drop-refusal message and the Sarna BV readout share it (legacy 800x600 canvas).
 inline constexpr Rect noticeRect() { return {145.f, 540.f, 510.f, 48.f}; }
 inline int actionId(int i) { static constexpr int ids[]{52,53,60,61,62}; return ids[i]; }
@@ -392,11 +394,11 @@ struct LocViewState {
 };
 
 // ---- undo history (mech lab UNDO / RESET) --------------------------------------------------------
-// Message ids of the defs-only UNDO and RESET buttons (mcl_mc.fit legacyId). In the experimental layout UNDO stands in
-// the 6th cell of the 2-column action grid and RESET beside it, in the free third column of the same row.
+// Message ids of the defs-only UNDO and RESET buttons (mcl_mc.fit legacyId). In the experimental layout they fill
+// row 2 of the two-column action grid, under ADD and REMOVE.
 inline constexpr int kUndoId = 64, kResetId = 65;
-inline Rect undoRect() { return actionRect(5); }
-inline Rect resetRect() { return {333.f, 95.f, 66.f, 17.f}; }
+inline Rect undoRect() { return actionCellRect(2); }
+inline Rect resetRect() { return actionCellRect(3); }
 inline constexpr std::size_t kUndoDepth = 200;
 
 // Snapshots of an edited state. observe() is called once per frame while no part is in the hand: a state that
