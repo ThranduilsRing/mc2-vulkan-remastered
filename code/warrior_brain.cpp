@@ -675,8 +675,10 @@ long MechWarrior::mainDecisionTree (void) {
 			executeTacOrderQueue();
 			playerOrderQueued = newTacOrderReceived[ORDERSTATE_PLAYER];
 		}
+		// An alarm order that completes hands the pending player order to clearCurTacOrder, which installs it: it is not pending after that.
+		const bool consumedByClear = (orderState == ORDERSTATE_ALARM);
 		clearCurTacOrder();
-		newTacOrderReceived[ORDERSTATE_PLAYER] = playerOrderQueued;
+		newTacOrderReceived[ORDERSTATE_PLAYER] = playerOrderQueued && !consumedByClear;
 	}
 
 	// If we're without orders now, let's record the time...
