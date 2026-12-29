@@ -346,6 +346,8 @@ int	OptionsXScreen::handleMessage( unsigned long message, unsigned long who)
 				const bool keepRules = LogisticsData::instance && !MPlayer && !mc2::net::active();
 				const mc2::rules::GameRules rulesBefore = keepRules ? LogisticsData::instance->rules() : mc2::rules::GameRules{};
 				const std::vector<MissionInterfaceManager::Command> commandsBefore(MissionInterfaceManager::getCommands(), MissionInterfaceManager::getCommands() + MAX_COMMAND);
+				// end() empties the hotkey list: keep the edited rows for a retry.
+				const auto draftKeys = static_cast<OptionsHotKeys&>(*tabAreas[3]).draftKeys();
 				for (const auto & tabArea : tabAreas)
 					tabArea->end();
 
@@ -355,7 +357,8 @@ int	OptionsXScreen::handleMessage( unsigned long message, unsigned long who)
 					prefs = prefsBefore;
 					if (keepRules) LogisticsData::instance->setRules(rulesBefore);
 					std::copy(commandsBefore.begin(), commandsBefore.end(), MissionInterfaceManager::getCommands());
-					tabAreas[3]->begin();   // end() emptied the hotkey list: rebuild it from the player's keys, now restored in commands[]
+					tabAreas[3]->begin();   // end() emptied the hotkey list: rebuild it from the live keys, now restored in commands[] ...
+					static_cast<OptionsHotKeys&>(*tabAreas[3]).restoreDraftKeys( draftKeys );   // ... then lay the edited rows over it
 					if (!(mission && strlen( mission->getMissionFileName() )))   // end() cleared the preview mech; the colour rects still hold the draft
 					{
 						auto & play = static_cast<OptionsGamePlay&>(*tabAreas[2]);
@@ -2958,6 +2961,35 @@ void OptionsHotKeys::end()
 	HK_TRACE("event=screen_end_done");
 //	MissionInterfaceManager::setHotKey(
 }
+std::vector<std::pair<int, long>> OptionsHotKeys::draftKeys() const
+{
+	std::vector<std::pair<int, long>> draft;
+	auto& list = const_cast<aListBox&>( hotKeyList );
+	for ( int i = 0; i < list.GetItemCount(); i++ )
+		if ( auto* pItem = static_cast<HotKeyListItem*>(list.GetItem( i )) )
+			draft.emplace_back( pItem->getCommand(), pItem->getHotKey() );
+	return draft;
+}
+
+void OptionsHotKeys::restoreDraftKeys( const std::vector<std::pair<int, long>>& draft )
+{
+	for ( int i = 0; i < hotKeyList.GetItemCount(); i++ )
+	{
+		auto* pItem = static_cast<HotKeyListItem*>(hotKeyList.GetItem( i ));
+		for ( const auto& [command, key] : draft )
+		{
+			if ( !pItem || pItem->getCommand() != command || pItem->getHotKey() == key )
+				continue;
+			char keysString[128];
+			keysString[0] = 0;
+			makeKeyString( key, keysString );
+			pItem->setHotKey( key );
+			pItem->setKey( keysString );
+		}
+	}
+	refreshHotKeyList();
+}
+
 void OptionsHotKeys::reset( bool useOld )
 {
 

@@ -182,6 +182,8 @@ public:
 		void end() override;
 		void reset(bool bUseOld);
 		bool isShowingDialog() const { return bShowDlg; }
+		std::vector<std::pair<int, long>> draftKeys() const;   // command and key of every row, as edited
+		void restoreDraftKeys( const std::vector<std::pair<int, long>>& draft );   // a failed ACCEPT: put the edited rows back on the rebuilt list
 
 		int		handleMessage( unsigned long message, unsigned long fromWho ) override;
 
