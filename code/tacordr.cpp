@@ -1945,6 +1945,9 @@ bool TacticalOrder::equals (TacticalOrder* tacOrder) {
 		case TACTICAL_ORDER_EJECT:
 			break;
 		case TACTICAL_ORDER_ATTACK_OBJECT:
+			// A conserving-ammo and an ordinary attack on the same target are different orders (setLastTarget refreshes the stored state).
+			if (attackParams.type != tacOrder->attackParams.type)
+				return(false);
 			if (attackParams.method != tacOrder->attackParams.method)
 				return(false);
 			if (attackParams.range != tacOrder->attackParams.range)
