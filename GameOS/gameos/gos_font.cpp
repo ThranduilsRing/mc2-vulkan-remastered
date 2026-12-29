@@ -27,6 +27,13 @@ bool gos_load_glyphs(mc2::czstring glyphFile, gosGlyphInfo& gi) {
 
     const auto [count, first, advance, ascent, spacing] = header;
 
+    // Every failure after the header leaves an empty table behind.
+    const auto reject = [&gi]() -> bool {
+        gi.glyphs_.reset();
+        gi.num_glyphs_ = uint32_t{0};
+        return false;
+    };
+
     // The record table must be non-empty and fit in the bytes that follow the header; a bogus count
     // would otherwise hand back a zero-length table or throw out of the allocation below.
     const long bodyPos = std::ftell(file.get());
@@ -39,8 +46,7 @@ bool gos_load_glyphs(mc2::czstring glyphFile, gosGlyphInfo& gi) {
     if (!countFits) {
         MC2_LOG(Core, Debug, "gos_load_glyphs: bad header in {} (num_glyphs {:d})",
                 mc2::fmt::safe(glyphFile), mc2::fmt::as_u32(count));
-        gi.num_glyphs_ = 0;
-        return false;
+        return reject();
     }
 
     auto glyphs = std::make_unique_for_overwrite<gosGlyphMetrics[]>(count);
@@ -49,9 +55,7 @@ bool gos_load_glyphs(mc2::czstring glyphFile, gosGlyphInfo& gi) {
         MC2_LOG(Core, Debug, "gos_load_glyphs: short read on {}, expected {:d} glyphs, got {:d}",
                 mc2::fmt::safe(glyphFile), mc2::fmt::as_u32(count),
                 mc2::fmt::as_u32(static_cast<uint32_t>(read)));
-        gi.glyphs_.reset();
-        gi.num_glyphs_ = 0;
-        return false;
+        return reject();
     }
 
     gi.num_glyphs_ = count;
@@ -69,9 +73,7 @@ bool gos_load_glyphs(mc2::czstring glyphFile, gosGlyphInfo& gi) {
         if (u > INT32_MAX || v > INT32_MAX) {
             MC2_LOG(Core, Debug, "gos_load_glyphs: origin overflows in {} at record {:d}",
                     mc2::fmt::safe(glyphFile), mc2::fmt::as_u32(i));
-            gi.glyphs_.reset();
-            gi.num_glyphs_ = 0;
-            return false;
+            return reject();
         }
         if (u < 0 || v < 0) {
             MC2_LOG(Core, Debug, "gos_load_glyphs: negative origin in {} at record {:d} (u {:d}, minx {:d}, v {:d}, maxy {:d}, ascent {:d})",
