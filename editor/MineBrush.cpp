@@ -67,9 +67,9 @@ bool MineBrush::paint( glm::vec3& worldPos, int screenX, int screenY  )
 	}
 
 	MineAction::CTileMineInfo info;
-	info.row = tileR;
-	info.column = tileC;
-	info.mineState = GameMap->getMine( tileR, tileC);
+	info.cellRow = cellRow;
+	info.cellCol = cellCol;
+	info.mineState = GameMap->getMine( cellRow, cellCol );
 	pAction->AddChangedTileMineInfo( info );
 	GameMap->setMine(cellRow, cellCol, 1);
 
@@ -99,8 +99,8 @@ Action* MineBrush::applyToSelection()
 			if ( land->isVertexSelected( j, i ) )
 			{
 				MineAction::CTileMineInfo info;
-				info.row = j;
-				info.column = i;
+				info.cellRow = j;
+				info.cellCol = i;
 				info.mineState = GameMap->getMine( j, i );
 				pRetAction->AddChangedTileMineInfo( info );
 				GameMap->setMine( j, i, 1 );
@@ -118,8 +118,8 @@ bool MineBrush::MineAction::undo()
 
 	for (auto& info : mineInfoList)
 	{
-		unsigned long lMineState = GameMap->getMine( info.row, info.column );
-		GameMap->setMine( info.row, info.column, info.mineState );
+		unsigned long lMineState = GameMap->getMine( info.cellRow, info.cellCol );
+		GameMap->setMine( info.cellRow, info.cellCol, info.mineState );
 		info.mineState = lMineState;
 	}
 
@@ -135,7 +135,7 @@ void MineBrush::MineAction::AddChangedTileMineInfo( CTileMineInfo& info )
 {
 	for (const auto& existing : mineInfoList)
 	{
-		if ( info.row == existing.row && info.column == existing.column )
+		if ( info.cellRow == existing.cellRow && info.cellCol == existing.cellCol )
 			return;
 	}
 

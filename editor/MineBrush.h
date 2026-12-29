@@ -49,8 +49,8 @@ class MineBrush: public Brush
 			virtual bool undo();
 
 			struct CTileMineInfo {
-				int row;
-				int column;
+				int cellRow;
+				int cellCol;
 				unsigned long mineState;
 			};
 			std::vector<CTileMineInfo> mineInfoList;
