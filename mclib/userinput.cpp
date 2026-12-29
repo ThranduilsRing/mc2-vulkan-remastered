@@ -550,7 +550,7 @@ void UserInput::update (void)
 	{
 		//-------------------------------------------------------------------------------
 		// We just clicked down.  If mouseUpTime is < threshold, this was a double click
-		if (mouseMiddleUpTime < mouseDblClickThreshold)
+		if (mouseMiddleUpTime > 0.0 && mouseMiddleUpTime < mouseDblClickThreshold)
 			middleDoubleClick = true;
 		else
 			middleClick = true;
