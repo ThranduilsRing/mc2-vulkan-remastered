@@ -301,7 +301,7 @@ bool buildSwapchain(EnginePresentVk::Impl& s, uint32_t w, uint32_t h,
     }
     // A positive minimum must not turn a minimized surface into a drawable one.
     if (mc2::present::surfaceExtentIsZero(caps.currentExtent.width, caps.currentExtent.height)) {
-        reason = "zero surface extent (window minimized?)"; return false;
+        reason = "zero surface extent (window minimized?)"; s.rebuildDeferred = true; return false;
     }
     uint32_t fmtCount = 0;
     vkGetPhysicalDeviceSurfaceFormatsKHR(s.phys, s.surface.get(), &fmtCount, nullptr);
@@ -321,7 +321,7 @@ bool buildSwapchain(EnginePresentVk::Impl& s, uint32_t w, uint32_t h,
     extent.height = std::clamp(extent.height, caps.minImageExtent.height, caps.maxImageExtent.height);
     if (extent.width == 0 || extent.height == 0) {
         // Minimized / zero drawable: skip (fail-soft, retry next frame).
-        reason = "zero surface extent (window minimized?)"; return false;
+        reason = "zero surface extent (window minimized?)"; s.rebuildDeferred = true; return false;
     }
 
     uint32_t imgCount = caps.minImageCount + 1;
@@ -458,6 +458,22 @@ bool rebuildSwapchain(EnginePresentVk::Impl& s, uint32_t w, uint32_t h,
         // one is exactly the NATIVE_WINDOW_IN_USE we are fixing.
         VkSwapchainKHR chainArg = (attempt == 0) ? old.get() : VK_NULL_HANDLE;
         ok = buildSwapchain(s, w, h, chainArg, reason);
+        if (!ok && s.rebuildDeferred) {
+            // Minimized between the guard and the build: the build refused before creating anything, so the old chain is intact. Put it back.
+            bool restored = false;
+            if (attempt == 0 && old) {
+                s.swapchain = std::move(old);
+                s.renderSems = std::move(oldSems);
+                uint32_t n = 0;
+                restored = vkGetSwapchainImagesKHR(s.dev, s.swapchain.get(), &n, nullptr) == VK_SUCCESS && n > 0;
+                if (restored) {
+                    s.scImages.resize(n);
+                    restored = vkGetSwapchainImagesKHR(s.dev, s.swapchain.get(), &n, s.scImages.data()) == VK_SUCCESS && n == s.scImages.size();
+                }
+            }
+            s.rebuildDeferred = restored;
+            if (restored) { reason = "surface minimized: rebuild deferred"; return false; }
+        }
         if (ok) {
             if (attempt > 0) ++health.resize_recreate_retries;
             break;
