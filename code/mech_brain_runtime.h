@@ -97,7 +97,10 @@ struct BrainWaitState {
 
 // WAIT deadline: 64-bit sum saturated at UINT32_MAX, so a huge WAIT stays a wait instead of wrapping to a past deadline.
 inline uint32_t brainWaitDeadlineMs(uint32_t nowMs, float sec) {
-    const uint64_t d = static_cast<uint64_t>(nowMs) + static_cast<uint64_t>(static_cast<double>(sec) * 1000.0);
+    double ms = static_cast<double>(sec) * 1000.0;   // limited before the whole-number turn: negative and not-a-number give 0, huge gives the top
+    if (!(ms > 0.0)) ms = 0.0;
+    else if (ms > static_cast<double>(UINT32_MAX)) ms = static_cast<double>(UINT32_MAX);
+    const uint64_t d = static_cast<uint64_t>(nowMs) + static_cast<uint64_t>(ms);
     return d > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(d);
 }
 

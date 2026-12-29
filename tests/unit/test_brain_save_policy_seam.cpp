@@ -368,4 +368,7 @@ TEST_CASE("WAIT deadline saturates instead of wrapping to a past time") {
     CHECK(brainWaitDeadlineMs(1000u, 2.0f) == 3000u);
     CHECK(brainWaitDeadlineMs(500u, 4294967.0f) == UINT32_MAX);
     CHECK(brainWaitDeadlineMs(5000u, 9999999.0f) > 5000u);
+    CHECK(brainWaitDeadlineMs(5000u, -3.0f) == 5000u);
+    CHECK(brainWaitDeadlineMs(5000u, std::numeric_limits<float>::quiet_NaN()) == 5000u);
+    CHECK(brainWaitDeadlineMs(5000u, 3.4e38f) == UINT32_MAX);
 }
