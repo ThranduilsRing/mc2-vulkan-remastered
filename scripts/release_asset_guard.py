@@ -567,7 +567,7 @@ def _scan_tar(path: Path, violations: list[str], allowed) -> None:
                 if name.lower().endswith(".mc2pak"):
                     with tempfile.TemporaryFile() as seekable:
                         shutil.copyfileobj(stream, seekable, CHUNK_SIZE)
-                        violations.extend(_scan_file(name, seekable))
+                        violations.extend(_scan_file(name, seekable, trees))
                     continue
                 peek = _Head(stream)
                 violations.extend(_scan_member(name, peek, trees))
