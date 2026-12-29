@@ -189,6 +189,19 @@ void synthesize(const State& s, bool pilot, float uiScale, float dt, Synth* out,
         if (h.alt) key(SDL_SCANCODE_LALT, true);
         key(static_cast<SDL_Scancode>(h.scancode), true);
     };
+    // Camera pan and rotate follow the player's keys only while the tactical map is live; in menus and over a confirmation question they stay the shipped
+    // arrow keys (a rebound camera key such as Enter must never answer YES to a question).
+    auto cameraKey = [&](int cmd, bool v) {
+        if (!v) return;
+        if (g_tacticalLive && !g_tacticalLive()) {
+            const bool rotate = cmd == kCmdRotateLeft || cmd == kCmdRotateRight;
+            const bool left = cmd == kCmdScrollLeft || cmd == kCmdRotateLeft;
+            key(cmd == kCmdScrollUp ? SDL_SCANCODE_UP : cmd == kCmdScrollDown ? SDL_SCANCODE_DOWN : left ? SDL_SCANCODE_LEFT : SDL_SCANCODE_RIGHT, true);
+            key(SDL_SCANCODE_LSHIFT, rotate);
+            return;
+        }
+        pressCommand(cmd, true);
+    };
     auto commandKey = [&](Action a, bool v) {
         if (!v || (g_tacticalLive && !g_tacticalLive())) return;
         pressCommand(commandForAction(a), true);
@@ -208,17 +221,17 @@ void synthesize(const State& s, bool pilot, float uiScale, float dt, Synth* out,
         key(SDL_SCANCODE_SPACE, down(kJump));
         key(SDL_SCANCODE_T, down(kTargetLock));
     } else {
-        pressCommand(kCmdScrollUp, s.ly > kStickKey);
-        pressCommand(kCmdScrollDown, s.ly < -kStickKey);
-        pressCommand(kCmdScrollLeft, s.lx < -kStickKey);
-        pressCommand(kCmdScrollRight, s.lx > kStickKey);
+        cameraKey(kCmdScrollUp, s.ly > kStickKey);
+        cameraKey(kCmdScrollDown, s.ly < -kStickKey);
+        cameraKey(kCmdScrollLeft, s.lx < -kStickKey);
+        cameraKey(kCmdScrollRight, s.lx > kStickKey);
         out->cursorDx = s.rx * kCursorSpeed * uiScale * dt;
         out->cursorDy = -s.ry * kCursorSpeed * uiScale * dt;
         mouse(0, down(kSelect));
         mouse(2, down(kCommand));
         // Rotate: the player's current rotate keys (Shift + Left/Right as shipped).
-        pressCommand(kCmdRotateLeft, down(kRotateLeft));
-        pressCommand(kCmdRotateRight, down(kRotateRight));
+        cameraKey(kCmdRotateLeft, down(kRotateLeft));
+        cameraKey(kCmdRotateRight, down(kRotateRight));
         out->wheel = (s.rt - s.lt) * kZoomRate * dt;
         if (out->wheel != 0.0f) out->any = true;
         commandKey(kTactSelectAll, down(kTactSelectAll));

@@ -1087,6 +1087,17 @@ TEST_CASE("Options hotkeys warn that a bare digit already selects a unit group")
     CHECK(has(update, "This digit already selects a unit group. Bind it anyway?"));
 }
 
+TEST_CASE("Options hotkeys refuse a hidden-alias duplicate before the swap question, and the first launch keeps saved object toggles") {
+    const std::string update = bodyOf(sourceOf("code/optionsarea.cpp"), "void OptionsHotKeys::update()");
+    const auto alias = update.find("hiddenAliasDuplicates"), ask = update.find("Swap the two keys?");
+    REQUIRE((alias != std::string::npos && ask != std::string::npos));
+    CHECK(alias < ask);   // the swap dialog cannot commit a duplicate action and chord
+    const std::string pick = bodyOf(sourceOf("code/prefs_io.cpp"), "void CPrefs::autoPickGraphics()");
+    CHECK(has(pick, "cfg::get(sourceText_, \"Shadows\")"));   // Options ACCEPT writes a toggle with no render key: the pick must not undo it
+    const std::string apply = bodyOf(sourceOf("code/prefs.cpp"), "int CPrefs::applyPrefs(");
+    CHECK(has(apply, "prefs.sourceText_.empty()"));   // a Video-card-only first save creates options.cfg without the graphics keys
+}
+
 TEST_CASE("Options/1674: page layout runs only when size, text size or elements change") {
     const std::string options = sourceOf("code/optionsarea.cpp");
     CHECK(has(bodyOf(options, "void OptionsAudio::render()"), "if (layoutCacheNeeds(*this, cache, p))"));

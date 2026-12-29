@@ -244,4 +244,9 @@ TEST_CASE("gamepad camera pan and rotate press the player's rebound camera keys"
     synthesize(s, false, 1.0f, 0.016f, &o); g_commandHotkey = nullptr;
     CHECK(o.key[SDL_SCANCODE_B]); CHECK(o.key[SDL_SCANCODE_LCTRL]); CHECK(o.key[SDL_SCANCODE_I]);
     CHECK_FALSE(o.key[SDL_SCANCODE_UP]); CHECK_FALSE(o.key[SDL_SCANCODE_LEFT]);
+    // Not live (menus, a confirmation question): the shipped arrows, never the rebound key.
+    g_commandHotkey = [](int) { return Hotkey{SDL_SCANCODE_RETURN, false, false, false}; };
+    g_tacticalLive = [] { return false; };
+    synthesize(s, false, 1.0f, 0.016f, &o); g_commandHotkey = nullptr; g_tacticalLive = nullptr;
+    CHECK_FALSE(o.key[SDL_SCANCODE_RETURN]); CHECK(o.key[SDL_SCANCODE_UP]); CHECK(o.key[SDL_SCANCODE_LEFT]); CHECK(o.key[SDL_SCANCODE_LSHIFT]);
 }

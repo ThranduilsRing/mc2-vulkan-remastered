@@ -2672,6 +2672,18 @@ void OptionsHotKeys::render()
 	LogisticsScreen::render();
 }
 
+// True when a hidden shortcut (a command with no row in the list) already runs `command`'s action on `key`: the chord would fire it twice in one frame.
+static bool hiddenAliasDuplicates( long command, long key )
+{
+	const auto* commands = MissionInterfaceManager::getCommands();
+	if ( command < 0 || command >= MAX_COMMAND )
+		return false;
+	for ( int c = 0; c < MAX_COMMAND; ++c )
+		if ( c != command && commands[c].hotKeyDescriptionText == -1 && commands[c].key == key && commands[c].function == commands[command].function )
+			return true;
+	return false;
+}
+
 void OptionsHotKeys::update()
 {
 	static const std::string kListKey = "game.mcl_optionshotkeys.list.hotkeys";
@@ -2799,6 +2811,20 @@ void OptionsHotKeys::update()
 				if ( 0 != makeInputKeyString( tmpKey, hotKeyString ) )
 					return;
 
+				// A chord that a hidden shortcut already uses for this action (or, in a swap, for the partner's action) is refused before any question.
+				{
+					bool duplicate = hiddenAliasDuplicates( pItem->getCommand(), tmpKey );
+					for ( int i = 0; i < hotKeyList.GetItemCount() && !duplicate; ++i )
+					{
+						HotKeyListItem* pOther = static_cast<HotKeyListItem*>(hotKeyList.GetItem( i ));
+						if ( pOther->getHotKey() == tmpKey && pOther != pItem )
+							duplicate = hiddenAliasDuplicates( pOther->getCommand(), pItem->getHotKey() )
+								|| hiddenAliasDuplicates( pOther->getCommand(), MissionInterfaceManager::getOldKeys()[pOther->getCommand()] );
+					}
+					if ( duplicate )
+						break;
+				}
+
 				curHotKey = tmpKey;
 				HK_TRACE("event=poll_input curHotKey=0x%08lx pItem=%p index=%d",
 					static_cast<unsigned long>(curHotKey), static_cast<void*>(pItem), index);
@@ -2821,21 +2847,6 @@ void OptionsHotKeys::update()
 						break;
 					}
 
-				}
-
-				// A hidden shortcut (no row in the list) that already runs this same action on this chord would fire it twice in one frame: refuse the binding.
-				if ( !bShowDlg )
-				{
-					const auto* commands = MissionInterfaceManager::getCommands();
-					const auto action = commands[pItem->getCommand()].function;
-					for ( int c = 0; c < MAX_COMMAND; ++c )
-						if ( commands[c].hotKeyDescriptionText == -1 && commands[c].key == curHotKey && commands[c].function == action )
-						{
-							tmpKey = 0;
-							break;
-						}
-					if ( !tmpKey )
-						break;
 				}
 
 				// Bare digits select a unit group (missiongui_style.cpp), so they are taken even with no command row on the key.

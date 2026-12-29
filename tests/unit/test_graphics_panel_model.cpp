@@ -61,7 +61,8 @@ TEST_CASE("graphics panel/no player option without a row") {
         "WaterReflections", "ShorelineLegacySuppress", "CpuPhongRetire", "StaticPropAmbient",
         "StaticPropIblSh", "StaticPropIblSunRotate", "StaticPropIblSunRotateFloor", "StaticPropPbr", "SunAxisFix", "SunElevationFix",
         "MechLabLocations", "MechBayExperimental", "LastGameSpeed", "TerrainLadder", "TerrainLowKeep", "GroundRockLook",
-        "BrightDaySky", "DaylightBoost"};   // look candidates awaiting the owner OK; they get a row when accepted
+        "BrightDaySky", "DaylightBoost",
+        "VfxSoftParticles", "VfxLitParticles"};   // the Vulkan renderer never applies them: no row, the keys still load   // look candidates awaiting the owner OK; they get a row when accepted
     std::set<std::string> rowKeys;
     for (const auto& row : gp::kRows) rowKeys.insert(row.key);
     for (const auto& o : mo::kOptions) CHECK((rowKeys.count(o.key) == 1 || notPlayerFacing.count(o.key) == 1));
@@ -167,7 +168,8 @@ TEST_CASE("graphics panel/rows round-trip through the value accessors") {
     mo::RenderOptions r; gp::Toggles t;
     for (const auto& row : gp::kRows) {
         if (row.rf || row.tf) continue;
-        const int top = row.rb || row.tb ? 1 : row.first + row.count - 1;
+        int top = row.rb || row.tb ? 1 : row.first + row.count - 1;
+        while (top > row.first && !gp::choiceAvailable(row, top)) --top;   // the highest choice this build offers
         gp::setRowValue(row, r, t, top);
         CHECK(gp::rowValue(row, r, t) == top);
     }
@@ -378,6 +380,10 @@ TEST_CASE("graphics panel/Upscaling: FSR picks set the render scale they need, S
     gp::Toggles t;
     r.renderScale = 0.8f;
     gp::setRowValue(*row, r, t, 1);
+    if (!gp::kTemporalProvider) {   // POSIX: no FSR provider, the pick is refused before it changes the scale
+        CHECK(r.upscaler == 0); CHECK(r.renderScale == doctest::Approx(0.8f));
+        return;
+    }
     CHECK(r.upscaler == 1);
     CHECK(r.renderScale == doctest::Approx(0.67f));
     gp::setRowValue(*row, r, t, 2);

@@ -165,7 +165,11 @@ void CPrefs::autoPickGraphics() {
     if (!std::strcmp(source, "first_launch")) {
         pick = aq::pickPreset(dev);
         aq::applyPick(pick, render, t);
-        useShadows = t.objectShadows; useNonWeaponEffects = t.nonWeaponFx; useHighObjectDetail = t.highObjectDetail;
+        // A toggle the player already saved (Options ACCEPT writes it without any render key) stays theirs.
+        namespace cfg = mc2::options::cfg;
+        if (!cfg::get(sourceText_, "Shadows")) useShadows = t.objectShadows;
+        if (!cfg::get(sourceText_, "UseNonWeaponEffects")) useNonWeaponEffects = t.nonWeaponFx;
+        if (!cfg::get(sourceText_, "HighObjectDetail")) useHighObjectDetail = t.highObjectDetail;
         aq::g_chosen = {true, pick};
     }
     if (!report || !(mc2::gate::get<"MC2_DIAG_VERBOSE">() || mc2_diag::tagRequested("AUTO_QUALITY"))) return;
