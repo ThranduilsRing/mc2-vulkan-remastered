@@ -9,6 +9,8 @@ trap 'rm -rf "$work"' EXIT
 for f in unix/install.sh unix/apply_update.sh macos/launch.sh run-mc2-linux.sh; do sh -n "$repo/$f"; done
 if command -v shellcheck >/dev/null 2>&1; then shellcheck -S error "$repo/unix/install.sh" "$repo/unix/apply_update.sh" || exit 1; fi
 grep -q -- '--finish' "$repo/run-mc2-linux.sh" && grep -q -- '--finish' "$repo/macos/launch.sh" || { echo "FAIL a launcher does not finish an interrupted swap"; exit 1; }
+# launch.sh must not settle state.txt: its install loop runs after the finish (the game settles Mac); a settle there ends "failed" under a good update
+! grep -q "state.txt" "$repo/macos/launch.sh" || { echo "FAIL launch.sh settles state.txt before its install loop"; exit 1; }
 code=0
 bad() { echo "FAIL $*"; code=1; }
 # On a Mac the Linux cases must see Linux: a uname stub first on PATH (the Mac cases below put their own Darwin stub before it).

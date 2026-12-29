@@ -29,7 +29,7 @@ if [ -z "${MC2_ZIPS_DIR:-}" ]; then
     done
 fi
 # An update that was interrupted after its files were copied is finished first (install.sh puts each file in place by rename).
-if [ -f "$game/.mc2-new/.ready" ] || [ "$(sed -n 1p "$game/.mc2-update/state.txt" 2>/dev/null)" = applying ]; then
+if [ -f "$game/.mc2-new/.ready" ]; then   # the state is not settled here: the install loop below may still run; the game settles "applying" after it
     finisher="$game/.mc2-new/install.sh"; [ -f "$finisher" ] || finisher="$engine/install.sh"
     sh "$finisher" --finish --game "$game" >/dev/null 2>&1 || true
 fi
