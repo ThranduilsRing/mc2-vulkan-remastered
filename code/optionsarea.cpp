@@ -828,7 +828,8 @@ void OptionsGraphics::drawPanel()
 		const float advW = std::max(gl::kPageBtnW * kx, 8.f * gl::kAvgGlyphEm * fontPx + 8.f * kx);
 		const float accW = std::max(gl::kAccW * kx, 13.f * gl::kAvgGlyphEm * fontPx + 8.f * kx);
 		const float btnGap = gl::kPageBtnGap * kx;
-		const auto pageButton = [&]() {
+		const float groupW = advW * 2.f + accW + 2.f * btnGap;
+		const auto pageButton = [&](bool ownRow = false) {
 			if (advancedPage || controlsPage || accessPage)
 			{
 				ImGui::SameLine(ImGui::GetContentRegionMax().x - advW);
@@ -841,7 +842,10 @@ void OptionsGraphics::drawPanel()
 					help = "Back to the main graphics options.";
 				return;
 			}
-			ImGui::SameLine(ImGui::GetContentRegionMax().x - advW * 2.f - accW - 2.f * btnGap);
+			if (ownRow)   // the presets leave no room: the page buttons take their own row, right-aligned
+				ImGui::SetCursorPosX(std::max(0.f, ImGui::GetContentRegionMax().x - groupW));
+			else
+				ImGui::SameLine(ImGui::GetContentRegionMax().x - groupW);
 			if (ImGui::Button("ACCESSIBILITY", ImVec2(accW, 0.f)))
 				accessPage = true;
 			if (ImGui::IsItemHovered())
@@ -892,9 +896,11 @@ void OptionsGraphics::drawPanel()
 					             : "Shown when your options do not match a preset exactly.";
 			}
 			// An automatic choice says so until the player saves a setting from this screen.
+			const float presetEnd = ImGui::GetItemRectMax().x - (ImGui::GetWindowPos().x - ImGui::GetScrollX());
+			const bool pageOwnRow = !gl::presetRowFitsPageButtons(presetEnd, ImGui::GetContentRegionMax().x, groupW, btnGap);
 			const float noteRight = ImGui::GetItemRectMax().x + gl::kHdrNoteGap * kx + ImGui::CalcTextSize("chosen for your card").x;
 			if (aq::g_chosen.active && active == aq::g_chosen.pick.preset &&
-				noteRight <= ImGui::GetWindowPos().x + ImGui::GetContentRegionMax().x - advW * 2.f - accW - 2.f * btnGap)
+				noteRight <= ImGui::GetWindowPos().x + ImGui::GetContentRegionMax().x - (pageOwnRow ? 0.f : groupW))
 			{
 				ImGui::SameLine(0.f, gl::kHdrNoteGap * kx);
 				ImGui::AlignTextToFramePadding();
@@ -903,7 +909,7 @@ void OptionsGraphics::drawPanel()
 					help = shown.textureAuto ? "Ultra (textures: Auto), chosen for your graphics card. Pick any preset or change a row to make your own choice."
 					                         : "Chosen for your graphics card. Pick any preset or change a row to make your own choice.";
 			}
-			pageButton();
+			pageButton(pageOwnRow);
 		}
 
 		const bool tabbed = !(advancedPage || controlsPage || accessPage);
@@ -2152,9 +2158,14 @@ void OptionsGamePlay::drawUnitColors()
 	ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 0.f);
+	// Larger text makes the slider frames taller than the row pitch: the rows spread (grow page units per row), the lower controls follow,
+	// and the panel scrolls when they no longer fit the region.
+	const float estFramePx = static_cast<float>(gl::uiFontPx(gl::metrics().font, ky)) + 2.f * gl::metrics().framePadY * ky;
+	const float grow = colorPanelOpen ? gl::colorRowGrow(estFramePx, ky) : 0.f;
+	const bool scrolls = grow > 0.f;
 	const bool open = ImGui::Begin("##options_gameplay_colors", nullptr,
 		ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings |
-		ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoCollapse);
+		(scrolls ? 0 : (ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) | ImGuiWindowFlags_NoCollapse);
 	if (open)
 	{
 		if (!ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
@@ -2163,7 +2174,9 @@ void OptionsGamePlay::drawUnitColors()
 		ImFont* const font = static_cast<ImFont*>(GuiRuntime::FindUiFont("agency", gl::uiFontPx(gl::metrics().font, ky)));
 		ImGui::PushFont(font);
 		ImDrawList* const dl = ImGui::GetWindowDrawList();
-		const auto P = [&](float x, float y) { return ImVec2(px + x * kx, py + y * ky); };
+		const float scrollY = ImGui::GetScrollY();
+		const auto P = [&](float x, float y) { return ImVec2(px + x * kx, py + y * ky - scrollY); };
+		const auto Pfixed = [&](float x, float y) { return ImVec2(px + x * kx, py + y * ky); };
 		const auto S = [&](float w, float h) { return ImVec2(w * kx, h * ky); };
 		const ImU32 amberU = IM_COL32(255, 138, 0, 255), amberDimU = IM_COL32(255, 138, 0, 115);
 		const float lineW = std::max(1.f, kx), fontPx = ImGui::GetFontSize();
@@ -2232,11 +2245,12 @@ void OptionsGamePlay::drawUnitColors()
 		}
 		else
 		{
-			const ImVec2 ra = P(reg.x, reg.y), rb = P(reg.x + reg.w, reg.y + reg.h);
+			const float low = 4.f * grow;   // page units the controls below the Hex row move down
+			const ImVec2 ra = Pfixed(reg.x, reg.y), rb = Pfixed(reg.x + reg.w, reg.y + reg.h);
 			dl->AddRectFilled(ra, rb, IM_COL32(8, 10, 18, 250));
 			dl->AddRect(ra, rb, amberU, 0.f, 0, std::max(1.5f, 1.5f * kx));
 			dl->AddLine(P(reg.x + 4.f, 167.f), P(reg.x + reg.w - 4.f, 167.f), amberDimU, lineW);
-			dl->AddLine(P(reg.x + 4.f, 254.f), P(reg.x + reg.w - 4.f, 254.f), amberDimU, lineW);
+			dl->AddLine(P(reg.x + 4.f, 254.f + low), P(reg.x + reg.w - 4.f, 254.f + low), amberDimU, lineW);
 			const char* const tabLabel[2] = { "BASE", "STRIPE" };
 			for (int t = 0; t < 2; ++t)
 			{
@@ -2279,8 +2293,8 @@ void OptionsGamePlay::drawUnitColors()
 
 			const auto sliderRow = [&](int row, const char* label, float& value, float lo, float hi, const char* fmt)
 			{
-				const int y = gl::kColorRowY + row * gl::kColorRowPitch;
-				dl->AddText(P(static_cast<float>(gl::kColorControlsX), static_cast<float>(y) + (frameH - fontPx) * 0.5f / ky), amberU, label);
+				const float y = static_cast<float>(gl::kColorRowY + row * gl::kColorRowPitch) + row * grow;
+				dl->AddText(P(static_cast<float>(gl::kColorControlsX), y + (frameH - fontPx) * 0.5f / ky), amberU, label);
 				ImGui::SetCursorScreenPos(P(static_cast<float>(gl::kColorControlsX + gl::kColorLabelW), static_cast<float>(y)));
 				ImGui::SetNextItemWidth(static_cast<float>(gl::kColorControlsW - gl::kColorLabelW) * kx);
 				ImGui::PushID(500 + row);
@@ -2307,8 +2321,9 @@ void OptionsGamePlay::drawUnitColors()
 			const long cur = rects[colorTab == 0 ? 36 : 37].getColor();
 			if (!colorHexEditing)
 				std::snprintf(colorHex, sizeof(colorHex), "%02X%02X%02X", colorChan(cur, 16), colorChan(cur, 8), colorChan(cur, 0));
-			dl->AddText(P(static_cast<float>(gl::kColorControlsX), static_cast<float>(gl::kColorHexY) + (frameH - fontPx) * 0.5f / ky), amberU, "HEX #");
-			ImGui::SetCursorScreenPos(P(static_cast<float>(gl::kColorControlsX + gl::kColorLabelW), static_cast<float>(gl::kColorHexY)));
+			const float hexY = static_cast<float>(gl::kColorHexY) + 3.f * grow;
+			dl->AddText(P(static_cast<float>(gl::kColorControlsX), hexY + (frameH - fontPx) * 0.5f / ky), amberU, "HEX #");
+			ImGui::SetCursorScreenPos(P(static_cast<float>(gl::kColorControlsX + gl::kColorLabelW), hexY));
 			ImGui::SetNextItemWidth(static_cast<float>(gl::kColorControlsW - gl::kColorLabelW) * kx);
 			ImGui::PushID(77);
 			const bool hexChanged = ImGui::InputText("##hex", colorHex, sizeof(colorHex),
@@ -2327,28 +2342,32 @@ void OptionsGamePlay::drawUnitColors()
 				pushPanelColor();
 			}
 
-			dl->AddText(P(static_cast<float>(gl::kColorOldSwatch.x), static_cast<float>(gl::kColorOldLabelY)), amberU, "OLD");
-			dl->AddText(P(static_cast<float>(gl::kColorNewSwatch.x), static_cast<float>(gl::kColorOldLabelY)), amberU, "NEW");
+			dl->AddText(P(static_cast<float>(gl::kColorOldSwatch.x), static_cast<float>(gl::kColorOldLabelY) + low), amberU, "OLD");
+			dl->AddText(P(static_cast<float>(gl::kColorNewSwatch.x), static_cast<float>(gl::kColorOldLabelY) + low), amberU, "NEW");
 			const gl::IRect sw[2] = { gl::kColorOldSwatch, gl::kColorNewSwatch };
 			const long swCol[2] = { colorOpenColor[colorTab], rects[colorTab == 0 ? 36 : 37].getColor() };
 			for (int i = 0; i < 2; ++i) {
-				const ImVec2 a = P(static_cast<float>(sw[i].x), static_cast<float>(sw[i].y));
-				const ImVec2 b = P(static_cast<float>(sw[i].x + sw[i].w), static_cast<float>(sw[i].y + sw[i].h));
+				const ImVec2 a = P(static_cast<float>(sw[i].x), static_cast<float>(sw[i].y) + low);
+				const ImVec2 b = P(static_cast<float>(sw[i].x + sw[i].w), static_cast<float>(sw[i].y + sw[i].h) + low);
 				dl->AddRectFilled(a, b, colorToImU32(swCol[i]));
 				dl->AddRect(a, b, amberDimU, 0.f, 0, lineW);
 			}
-			ImGui::SetCursorScreenPos(P(static_cast<float>(gl::kColorOkButton.x), static_cast<float>(gl::kColorOkButton.y)));
+			ImGui::SetCursorScreenPos(P(static_cast<float>(gl::kColorOkButton.x), static_cast<float>(gl::kColorOkButton.y) + low));
 			ImGui::PushID(400);
 			if (ImGui::Button("OK", S(static_cast<float>(gl::kColorOkButton.w), static_cast<float>(gl::kColorOkButton.h)))) {
 				colorPanelOpen = false;
 				colorHexEditing = false;
 			}
 			ImGui::PopID();
-			ImGui::SetCursorScreenPos(P(static_cast<float>(gl::kColorCancelButton.x), static_cast<float>(gl::kColorCancelButton.y)));
+			ImGui::SetCursorScreenPos(P(static_cast<float>(gl::kColorCancelButton.x), static_cast<float>(gl::kColorCancelButton.y) + low));
 			ImGui::PushID(401);
 			if (ImGui::Button("CANCEL", S(static_cast<float>(gl::kColorCancelButton.w), static_cast<float>(gl::kColorCancelButton.h))))
 				cancelColorPanel();
 			ImGui::PopID();
+			if (scrolls) {   // the extent the scrolling window measures
+				ImGui::SetCursorScreenPos(P(static_cast<float>(gl::kColorCancelButton.x), static_cast<float>(gl::kColorCancelButton.y + gl::kColorCancelButton.h + 2) + low));
+				ImGui::Dummy(ImVec2(1.f, 1.f));
+			}
 		}
 		ImGui::PopFont();
 	}

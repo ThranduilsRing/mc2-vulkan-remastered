@@ -300,6 +300,18 @@ inline constexpr int kColorPanelTabStep = 66;
 inline constexpr IRect kColorWheel{16, 169, 104, 90};
 inline constexpr int kColorControlsX = 128, kColorControlsW = 164, kColorLabelW = 48;
 inline constexpr int kColorRowY = 169, kColorRowPitch = 14, kColorHexY = 210;
+// The preset row and the ACCESSIBILITY / CONTROLS / ADVANCED group share one line only when both fit with a gap between: the group is
+// measured with the presets (each has its own minimum width), and moves to the next row when they cannot.
+inline constexpr bool presetRowFitsPageButtons(float presetEndX, float contentMaxX, float groupW, float gap) {
+    return presetEndX + gap <= contentMaxX - groupW;
+}
+
+// Custom Color rows are kColorRowPitch apart for a frame of the stock text size; larger text grows the pitch by this many page units per row
+// (frame height and the 1.5 spacing in pixels, ky = pixels per page unit). The hex row follows three pitches down, the lower controls four.
+inline constexpr float colorRowGrow(float framePx, float ky) {
+    const float grow = (framePx + 1.5f * ky) / ky - static_cast<float>(kColorRowPitch);
+    return grow > 0.f ? grow : 0.f;
+}
 inline constexpr int kColorOldLabelY = 223, kColorSwatchY = 233, kColorSwatchH = 18;
 inline constexpr IRect kColorOldSwatch{128, 233, 78, 18}, kColorNewSwatch{214, 233, 78, 18};
 inline constexpr IRect kColorOkButton{128, 257, 78, 20}, kColorCancelButton{214, 257, 78, 20};
