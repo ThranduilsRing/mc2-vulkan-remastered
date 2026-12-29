@@ -115,7 +115,8 @@ TEST_CASE("jump offsets beyond the rated horizontal range are rejected")
 	scratch.jumpRangeCellsSq = (640.0f / cell) * (640.0f / cell);
 	CHECK_FALSE(scratch.jumpOffsetInRange(15, 15));
 	CHECK(scratch.jumpOffsetInRange(15, 0));
+	CHECK_FALSE(scratch.jumpOffsetInRange(12, 12));
 	scratch.jumpRangeCellsSq = (768.0f / cell) * (768.0f / cell); // Long Jump adds a jet
-	CHECK(scratch.jumpOffsetInRange(15, 15));
+	CHECK(scratch.jumpOffsetInRange(12, 12));
 	CHECK_FALSE(scratch.jumpOffsetInRange(19, 0));
 }
