@@ -263,7 +263,7 @@ TEST_CASE("updater: a cut during unpacking leaves a journal the next start close
     write(workFolder(game, "0.2.2") / "mc2_updater.exe", "helper");
     writeState(game, "applying", "version 0.2.2");
     CHECK(resumeCommand(game, 7).size() == 10);
-    CHECK(recover(o).result == Result::RolledBack);
+    CHECK(apply(o).result == Result::RolledBack);   // what the resumed helper calls
     CHECK(snapshot(game).at("mc2.exe") == oldExe);
     CHECK(resumeCommand(game, 7).empty());
     fs::remove_all(game);
@@ -277,7 +277,7 @@ TEST_CASE("updater: a cut off before the journal says begin is resumed and ends 
     write(work / "mc2_updater.exe", "helper");
     writeState(game, "applying", "version 0.2.2");
     CHECK(resumeCommand(game, 7).size() == 10);
-    const auto r = recover(o);
+    const auto r = apply(o);   // what the resumed helper calls
     CHECK(r.result == Result::RolledBack);
     CHECK(r.reason == "the update was stopped before it changed the game");
     CHECK(snapshot(game).at("mc2.exe") == oldExe);

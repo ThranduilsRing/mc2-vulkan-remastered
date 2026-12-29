@@ -648,7 +648,7 @@ inline Outcome apply(const Options& o) {
     std::error_code ec;
     if (const auto j = readJournal(work)) {
         // A finished journal kept in the folder (a done that was not cleaned, the game put back by hand) must not make this a no-op.
-        if (!j->finished && (j->committed || (j->begun && !j->undone))) return recover(o);
+        if (!j->finished && !j->undone) return recover(o);   // a journal without begin is a cut (a failed unpack closes its own with undone)
         fs::remove(work / "journal.txt", ec);
         fs::remove_all(work / "old", ec);
     }
@@ -657,7 +657,10 @@ inline Outcome apply(const Options& o) {
     fs::remove(work / "journal.txt", ec);
     if (!durableAppend(work / "journal.txt", "mc2-update-journal 1\nversion " + o.version)) return {Result::Failed, "the working folder cannot be written"};
     std::vector<ZipEntry> entries;
-    if (auto u = unpack(o, entries); u.result != Result::Done) return u;
+    if (auto u = unpack(o, entries); u.result != Result::Done) {
+        durableAppend(work / "journal.txt", "undone");   // not a cut: a refusal or a failure, nothing changed
+        return u;
+    }
     Journal j;
     j.version = o.version;
     j.plan = makePlan(o.game, work, entries);
