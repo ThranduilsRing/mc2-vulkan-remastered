@@ -924,7 +924,6 @@ public:
 		float				markDistanceMoved;				//Used to track distance object has moved since last mark of terrain visible.
 
 		GameObjectWatchID	refitBuddyWID;
-		bool				repairShutdownByTruck = false;	// a repair truck started this mech's shutdown; not saved
 		GameObjectWatchID	recoverBuddyWID;
 
 		decltype(MoverData::crashAvoidSelf) crashAvoidSelf;
