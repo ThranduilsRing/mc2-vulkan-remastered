@@ -139,6 +139,13 @@ std::vector<std::string> MissingStockFiles(const fs::path& root)
     const fs::path tgl = index.Resolve((root / "data/tgl/128").generic_string());
     const bool tglLoose = fs::is_directory(tgl, ec) && fs::directory_iterator(tgl, ec) != fs::directory_iterator();
     if (!tglLoose && !present("paks/loose.mc2pak")) missing.emplace_back("data/tgl/128/ (building and tree textures)");
+    // A packaged install keeps its sound in paks/sound.mc2pak; the archive loader skips an absent one silently. Loose data/sound
+    // (a classic install, or a pak install that unpacked it) also serves the sound.
+    if (stockPak && !present("paks/sound.mc2pak")) {
+        const fs::path sound = index.Resolve((root / "data/sound").generic_string());
+        const bool soundLoose = fs::is_directory(sound, ec) && fs::directory_iterator(sound, ec) != fs::directory_iterator();
+        if (!soundLoose) missing.emplace_back("paks/sound.mc2pak (the game sound; in mc2-base-pt1.zip)");
+    }
     return missing;
 }
 

@@ -131,7 +131,17 @@ TEST_CASE("data_path/stock check: paks present, FSTs present, or neither")
     paks.File("SYSTEM.CFG");
     paks.File("Paks/Stock.MC2PAK");
     paks.File("Paks/Loose.MC2PAK");
+    const auto noSound = mc2::platform::MissingStockFiles(paks.root); // only the sound archive is absent: still reported
+    REQUIRE(noSound.size() == 1);
+    CHECK(noSound[0].find("sound.mc2pak") != std::string::npos);
+    paks.File("Paks/Sound.MC2PAK");
     CHECK(mc2::platform::MissingStockFiles(paks.root).empty());
+    TempTree looseSound("stocklooseSound"); // a packaged install with loose data/sound needs no sound archive
+    looseSound.File("system.cfg");
+    looseSound.File("paks/stock.mc2pak");
+    looseSound.File("paks/loose.mc2pak");
+    looseSound.File("Data/Sound/a.wav");
+    CHECK(mc2::platform::MissingStockFiles(looseSound.root).empty());
 
     // A classic install: every FST plus loose tgl textures, no pak.
     TempTree fst("stockfst");
@@ -166,5 +176,5 @@ TEST_CASE("data_path/stock message: an update zip alone or base part 1 alone nam
         CHECK(message.find(t->root.string()) != std::string::npos);
     }
     CHECK(mc2::platform::MissingStockFiles(update.root).size() == 3);
-    CHECK(mc2::platform::MissingStockFiles(part1.root).size() == 1); // data/tgl/128 or loose.mc2pak: the part-2 content
+    CHECK(mc2::platform::MissingStockFiles(part1.root).size() == 2); // data/tgl/128 or loose.mc2pak, and sound.mc2pak: the part-2 content
 }
