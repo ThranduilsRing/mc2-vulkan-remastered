@@ -2711,7 +2711,13 @@ void MechLabScreen::undoEdit()
 		{
 			const auto* item = dynamic_cast<aTextListItem*>( variantList.ListBox().GetItem( row ) );
 			if ( item && mc2::str::iequals( item->getText(), varName ) )
+			{
 				variantList.SelectItem( row );
+				// SelectItem leaves a pending pick that aComboBox::update() sends as aMSG_SELCHANGED: swapVariant would
+				// then put the catalog variant over the restored parts. Only the shown row moves.
+				variantList.ListBox().SelectItem( -1 );
+				break;
+			}
 		}
 		LogisticsVariant* named = LogisticsData::instance->getVariant( varName.c_str() ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
 		if ( named ) setCanonReadoutFor( named->getName() ); else canonReadout.clear();
