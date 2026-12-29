@@ -38,14 +38,6 @@ TEST_CASE("import ModDeps toggle") {
     CHECK(depsToggled("a,c", "c", true) == "a,c");
     CHECK(depsToggled("tex;mw4_mechs", "mw4_mechs", false) == "tex");
     CHECK(depsToggled("tex;mw4_mechs", "mw4_mechs", true) == "tex,mw4_mechs");
-    // a pack that mounts by itself: off must stick, and the other automatic packs stay on
-    CHECK(switchedOn("", "bt2018_mechs"));
-    CHECK_FALSE(switchedOn("@chosen-packs", "bt2018_mechs"));
-    const auto off = switchedDeps("tex", "bt2018_mechs", false, {"bt2018_mechs", "mw5_mechs", "tex"});
-    CHECK(off == "tex,@chosen-packs,mw5_mechs");
-    CHECK_FALSE(switchedOn(off, "bt2018_mechs"));
-    CHECK(switchedOn(off, "mw5_mechs"));
-    CHECK(switchedDeps(off, "bt2018_mechs", true, {}) == off + ",bt2018_mechs");
 }
 
 namespace {

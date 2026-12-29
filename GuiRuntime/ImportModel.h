@@ -7,7 +7,6 @@
 #include <string>
 #include <string_view>
 #include <vector>
-#include "../mclib/campaign_mods.h"
 
 namespace PlayerFrontEnd::importmodel {
 // mods: the mod ids it writes, comma separated. A row with shown = false stays in the table and is not drawn.
@@ -90,20 +89,5 @@ inline std::string depsToggled(std::string_view deps, std::string_view id, bool 
     }
     if (on) { if (!out.empty()) out += ','; out += id; }
     return out;
-}
-// The switch of a pack the game mounts by itself (mods::autoPack: BattleTech, MechWarrior 5): on when named, or when the selection has no
-// kChosenPacks (then every installed one mounts, as purchase_catalog.h and campaign_choices.h read it).
-inline bool switchedOn(std::string_view deps, std::string_view id) {
-    return mc2::mods::selected(deps, id) || (mc2::mods::autoPack(id) && !mc2::mods::selected(deps, mc2::mods::kChosenPacks));
-}
-// The ModDeps after the switch: an automatically mounted pack first gets kChosenPacks and the other installed automatic packs named,
-// so that switching one off leaves the others on; the choice is then written out like any other.
-inline std::string switchedDeps(std::string_view deps, std::string_view id, bool on, const std::vector<std::string>& installed) {
-    std::string out(deps);
-    if (mc2::mods::autoPack(id) && !mc2::mods::selected(out, mc2::mods::kChosenPacks)) {
-        out = depsToggled(out, mc2::mods::kChosenPacks, true);
-        for (const auto& other : installed) if (mc2::mods::autoPack(other)) out = depsToggled(out, other, true);
-    }
-    return depsToggled(out, id, on);
 }
 }
