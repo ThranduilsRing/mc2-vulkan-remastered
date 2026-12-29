@@ -965,12 +965,14 @@ void bind() {
     std::unordered_set<GameObject*> used;
     for (const auto& entity : document->entities()) {
         GameObject* match = nullptr;
-        if (entity.exportedPart) match = ObjectManager->findByPartId(static_cast<long>(*entity.exportedPart));
-        if (!match) {
+        if (entity.exportedPart) {
+            match = mission->getPartObject(static_cast<long>(*entity.exportedPart));
+            if (match && used.count(match)) match = nullptr;
+        } else {
             double best = 1.0;
             for (long handle = 1; handle <= ObjectManager->getMaxObjects(); ++handle) {
                 auto* candidate = ObjectManager->get(handle);
-                if (!candidate || !candidate->getExists() || used.count(candidate)) continue;
+                if (!candidate || !candidate->getExists() || used.count(candidate) || candidate->isMover()) continue;
                 const auto position = candidate->getPosition();
                 const double distance = std::hypot(position.x - entity.position[0], position.y - entity.position[1]);
                 if (distance >= best) continue;
