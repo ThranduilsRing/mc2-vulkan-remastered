@@ -1373,7 +1373,7 @@ enet_protocol_check_timeouts (ENetHost * host, ENetPeer * peer, ENetEvent * even
 
        if (peer -> earliestTimeout != 0 &&
              (ENET_TIME_DIFFERENCE (host -> serviceTime, peer -> earliestTimeout) >= peer -> timeoutMaximum ||
-               ((1 << (outgoingCommand -> sendAttempts - 1)) >= peer -> timeoutLimit &&
+               ((1 << (outgoingCommand -> sendAttempts > 31 ? 30 : outgoingCommand -> sendAttempts - 1)) >= peer -> timeoutLimit &&
                  ENET_TIME_DIFFERENCE (host -> serviceTime, peer -> earliestTimeout) >= peer -> timeoutMinimum)))
        {
           enet_protocol_notify_disconnect (host, peer, event);
@@ -1383,7 +1383,19 @@ enet_protocol_check_timeouts (ENetHost * host, ENetPeer * peer, ENetEvent * even
 
        ++ peer -> packetsLost;
 
-       outgoingCommand -> roundTripTimeout *= 2;
+       /* MC2 change: the resend wait doubles as upstream, but never past 2 x rtt + 4 x variance
+          (at least 100 ms, at most 500 ms): lockstep sends nothing new while a step is missing, so an
+          unbounded doubling (0.5, 1, 2, 4, 8 s) froze the match. A wait already above the bound is kept;
+          the silence rules (timeoutMinimum / timeoutMaximum) are unchanged. */
+       {
+          enet_uint32 cap = 2 * peer -> roundTripTime + 4 * peer -> roundTripTimeVariance;
+
+          if (cap < 100) cap = 100;
+          if (cap > 500) cap = 500;
+          outgoingCommand -> roundTripTimeout *= 2;
+          if (outgoingCommand -> roundTripTimeout > cap)
+            outgoingCommand -> roundTripTimeout = outgoingCommand -> roundTripTimeout / 2 > cap ? outgoingCommand -> roundTripTimeout / 2 : cap;
+       }
 
        if (outgoingCommand -> packet != NULL)
        {
