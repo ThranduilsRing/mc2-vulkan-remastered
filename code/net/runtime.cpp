@@ -638,7 +638,7 @@ std::string lobbyReadText(const char* what) {
 bool lobbyConnected() { return lobbyTransport && lobbyTransport->connected() && lobby.error.empty(); }
 namespace {
 // Removes the stamp folders of earlier lobbies. Only a plain folder named by digits (our own stamp) directly in mp-sessions, never a link or
-// junction, and never one touched within a day (a second running game keeps writing its logs there).
+// junction, never one whose owner.pid names a live process (a second running game, idle or not), and never one touched within a day.
 void pruneOldLobbyDirectories() {
     namespace fs = std::filesystem;
     std::error_code ec;
@@ -646,10 +646,12 @@ void pruneOldLobbyDirectories() {
     if (ec || fs::symlink_status(root, ec).type() != fs::file_type::directory) return;
     const auto cutoff = fs::file_time_type::clock::now() - std::chrono::hours(24);
     for (fs::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
-        const auto name = it->path().filename().string();
-        if (name.empty() || name.find_first_not_of("0123456789") != name.npos) continue;
+        const auto name = it->path().filename().native();
+        if (name.empty() || !std::all_of(name.begin(), name.end(), [](auto c) { return c >= '0' && c <= '9'; })) continue;
         std::error_code entryError;
         if (fs::symlink_status(it->path(), entryError).type() != fs::file_type::directory || entryError) continue;
+        int ownerPid = 0;
+        if (std::ifstream pidFile(it->path() / "owner.pid"); pidFile >> ownerPid && ownerPid > 0 && mc2::platform::ProcessAlive(ownerPid)) continue;
         auto newest = fs::last_write_time(it->path(), entryError);
         bool linked = false;
         for (fs::directory_iterator child(it->path(), entryError), childEnd; !entryError && child != childEnd; child.increment(entryError)) {
@@ -674,6 +676,7 @@ void prepareLobbyDirectory() {
         std::string option = "--mp-user-dir";
         char* args[] = {exe.data(), option.data(), directory.data()};
         configure(3, args);
+        std::ofstream(std::filesystem::path(directory) / "owner.pid") << mc2::platform::ProcessId();   // pruneOldLobbyDirectories: this folder is in use
     } else {
         // --mp-user-dir keeps one folder for the whole process, and endMission() dropped the last match's rows: read them again.
         scripted.clear();
@@ -1623,18 +1626,29 @@ void testUserDirectoryLifecycle() {
     SUBCASE("a new lobby removes only old digit-named session folders") {
         namespace fs = std::filesystem;
         const auto old = fs::file_time_type::clock::now() - std::chrono::hours(48);
-        for (const auto* name : {"111", "222", "keepme"}) {
+        for (const auto* name : {"111", "222", "333", "444", "555", "keepme"}) {
             fs::create_directories(root / "mp-sessions" / name);
             std::ofstream(root / "mp-sessions" / name / "stdout.log") << "x";
         }
-        for (const auto* name : {"111", "keepme"}) {
-            fs::last_write_time(root / "mp-sessions" / name / "stdout.log", old);
+        std::ofstream(root / "mp-sessions" / "333" / "owner.pid") << mc2::platform::ProcessId();   // an idle lobby of a live process
+        fs::create_directories(root / "outside");
+        std::error_code linkError;
+        fs::create_directory_symlink(root / "outside", root / "mp-sessions" / "444" / "link", linkError);
+        for (const auto* name : {"111", "333", "444", "555", "keepme"}) {
+            for (const auto& file : fs::directory_iterator(root / "mp-sessions" / name))
+                if (!fs::is_directory(file.symlink_status())) fs::last_write_time(file.path(), old);
             fs::last_write_time(root / "mp-sessions" / name, old);
         }
+        std::ofstream(root / "mp-sessions" / "555" / "new.log") << "x";   // old folder, one recent file
         redirect();
         CHECK_FALSE(fs::exists(root / "mp-sessions" / "111"));
         CHECK(fs::exists(root / "mp-sessions" / "222"));
+        CHECK(fs::exists(root / "mp-sessions" / "333"));
+        if (!linkError) CHECK(fs::exists(root / "mp-sessions" / "444"));   // a link inside: kept, and the link's target untouched
+        CHECK(fs::exists(root / "outside"));
+        CHECK(fs::exists(root / "mp-sessions" / "555"));
         CHECK(fs::exists(root / "mp-sessions" / "keepme"));
+        CHECK(fs::exists(userDirectory / "owner.pid"));
         closeLobby(); restored();
     }
     SUBCASE("lobby file IO is deferred and pending loads cancel or fail cleanly") {
