@@ -2019,10 +2019,56 @@ static bool prepare_mission_resources(ColorPropIsland* s) {
     return true;
 }
 
+enum class ParkedFit { Fits, Missing, Retire };
+// A parked island keeps borrowed scene attachments across missions and resizes. Re-resolve them from the live
+// shared scene before anything reads their usage or extent: prewarm (the canopy test) and every prop frame.
+static ParkedFit reconcile_parked(ColorPropIsland* parked, int w, int h) {
+    bool incompatible = false;
+    if (parked->tier1) {
+        // Scene resize deletes the old resource objects. Resolve live attachments without
+        // dereferencing those borrowed pointers; command recording snapshots their views.
+        auto* color = mc2SharedSceneColorGetResource(MC2_SHARED_SCENE_COLOR0);
+        auto* normal = mc2SharedSceneColorGetResource(MC2_SHARED_SCENE_NORMAL);
+        auto* depth = mc2SharedSceneDepthGetResource();
+        auto* id = mc2SharedSceneColorGetResource(MC2_SHARED_SCENE_OBJECT_ID);
+        if (!color || !normal || !depth || !color->view || !normal->view || !depth->view ||
+            color->w != static_cast<uint32_t>(w) || color->h != static_cast<uint32_t>(h)) return ParkedFit::Missing;
+        const bool haveId = id && id->view;
+        incompatible = color->format != parked->t1_fmts[0] || normal->format != parked->t1_fmts[1] ||
+            depth->format != parked->t1_depthFmt || haveId != parked->t1_haveId ||
+            (haveId && id->format != parked->t1_fmts[2]);
+        parked->t1_colorRes = color;
+        parked->t1_normalRes = normal;
+        parked->t1_depthRes = depth;
+        parked->t1_idRes = id;
+    } else {
+        incompatible = parked->w != w || parked->h != h;
+    }
+    if (parked->canopy && (parked->w!=w || parked->h!=h)) incompatible=true;
+    if (parked->debugViewBuilt != RenderCore::sceneDebugShaderActive()) incompatible = true;   // debug view toggled: rebuild the specialized pipelines
+    if (incompatible) return ParkedFit::Retire;
+    if (parked->w != w || parked->h != h) {
+        parked->w = w;
+        parked->h = h;
+        vlog("viewport resized: %dx%d; mission resources retained.", w, h);
+    }
+    return ParkedFit::Fits;
+}
+
 extern "C" int mc2_vk_color_prop_island_prewarm(int w,int h) {
     auto& ctx=mc2vk::getOrCreateEngineVulkanContext();
     if(!ctx.valid() || w<=0 || h<=0) return 0;
     auto& slot=ctx.islandSlot(mc2vk::IslandSlot::ColorProp);
+    if(slot) {
+        auto* parked=static_cast<ColorPropIsland*>(slot.get());
+        const ParkedFit fit=reconcile_parked(parked,w,h);
+        if(fit==ParkedFit::Retire) {
+            ctx.retireIsland(mc2vk::IslandSlot::Water);
+            ctx.retireIsland(mc2vk::IslandSlot::ColorProp);
+        } else if(fit==ParkedFit::Missing) {
+            parked->t1_depthRes=nullptr;   // never leave a freed depth image for the canopy test below
+        }
+    }
     if(!slot) {
         auto fresh=std::make_unique<ColorPropIsland>();
         if(!init_island(fresh.get(),w,h)) { ctx.waitIdle("color_prop_prewarm_failure"); return 0; }
@@ -2565,37 +2611,12 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
     // Viewport/scissor are dynamic. Keep map geometry, material residency and pipelines across resizes.
     mc2vk::VulkanContext& slotCtx = mc2vk::getOrCreateEngineVulkanContext();
     if (!supplied) if (ColorPropIsland* parked = parkedIsland()) {
-        bool incompatible = false;
-        if (parked->tier1) {
-            // Scene resize deletes the old resource objects. Resolve live attachments without
-            // dereferencing those borrowed pointers; command recording snapshots their views.
-            auto* color = mc2SharedSceneColorGetResource(MC2_SHARED_SCENE_COLOR0);
-            auto* normal = mc2SharedSceneColorGetResource(MC2_SHARED_SCENE_NORMAL);
-            auto* depth = mc2SharedSceneDepthGetResource();
-            auto* id = mc2SharedSceneColorGetResource(MC2_SHARED_SCENE_OBJECT_ID);
-            if (!color || !normal || !depth || !color->view || !normal->view || !depth->view ||
-                color->w != static_cast<uint32_t>(w) || color->h != static_cast<uint32_t>(h)) return 0;
-            const bool haveId = id && id->view;
-            incompatible = color->format != parked->t1_fmts[0] || normal->format != parked->t1_fmts[1] ||
-                depth->format != parked->t1_depthFmt || haveId != parked->t1_haveId ||
-                (haveId && id->format != parked->t1_fmts[2]);
-            parked->t1_colorRes = color;
-            parked->t1_normalRes = normal;
-            parked->t1_depthRes = depth;
-            parked->t1_idRes = id;
-        } else {
-            incompatible = parked->w != w || parked->h != h;
-        }
-        if (parked->canopy && (parked->w!=w || parked->h!=h)) incompatible=true;
-        if (parked->debugViewBuilt != RenderCore::sceneDebugShaderActive()) incompatible = true;   // debug view toggled: rebuild the specialized pipelines
-        if (incompatible) {
+        const ParkedFit fit = reconcile_parked(parked, w, h);
+        if (fit == ParkedFit::Missing) return 0;
+        if (fit == ParkedFit::Retire) {
             // An attachment format change still requires compatible pipelines.
             slotCtx.retireIsland(mc2vk::IslandSlot::Water);
             slotCtx.retireIsland(mc2vk::IslandSlot::ColorProp);
-        } else if (parked->w != w || parked->h != h) {
-            parked->w = w;
-            parked->h = h;
-            vlog("viewport resized: %dx%d; mission resources retained.", w, h);
         }
     }
     if (!supplied && !islandSlot()) {
