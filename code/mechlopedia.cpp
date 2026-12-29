@@ -693,6 +693,8 @@ void Mechlopedia::MechScreen::setVehicle( LogisticsVehicle* pVehicle )
 
 	camera.setVehicle( pVehicle->getFileName().c_str(), prefs.baseColor, prefs.highlightColor, prefs.highlightColor );
 	camera.setScale( pVehicle->getScale() );
+	if ( camera.hasObject() )
+		camera.setFramedPose( 0.8f, -35.f, 15.f, 0.8f );	// fill 80% of the frame in either axis, whatever the unit's size or turn
 
 	statsListBox.removeAllItems( true );
 
@@ -809,6 +811,8 @@ void Mechlopedia::MechScreen::setMech( LogisticsVariant* pChassis, bool bShowJum
 	// from the same SimpleCamera). THEIRS did not touch this call at all; no
 	// actual collision, kept as-is.
 	camera.setScale( pChassis->getChassis()->getScale() );
+	if ( camera.hasObject() )
+		camera.setFramedPose( 0.8f, -35.f, 15.f, 0.8f );	// fill 80% of the frame in either axis, whatever the chassis or turn
 	// ENCYCLO-3D-2 diagnostic: is the chassis scale real here on fresh boot?
 	if ( mc2::gate::get<"MC2_LOG_PREVIEW">() )
 	{
@@ -1531,6 +1535,8 @@ void Mechlopedia::BuildingScreen::select( aTextListItem* pEntry )
 
 		camera.setBuilding( pBldg->fileName );
 		camera.setScale( pBldg->scale );
+		if ( camera.hasObject() )
+			camera.setFramedPose( 0.8f, -35.f, 15.f, 0.8f );	// same camera and framing as the unit tabs
 
 		if ( !hasDefsUiPage() )
 		{

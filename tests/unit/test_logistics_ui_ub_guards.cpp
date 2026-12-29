@@ -329,3 +329,33 @@ TEST_CASE("1657 storage rows keep hide-price settings and grouped prices") {
     CHECK(copy < anim);
     CHECK(ctor.find("costText.setText( mc2::shell::grouped( std::to_string( pMech->getCost() ) ) );") != std::string::npos);
 }
+
+TEST_CASE("1673 encyclopedia previews fill 80% of their frame, turning included") {
+    const auto src = readSource("code/mechlopedia.cpp");
+    const auto mech = slice(src, "void Mechlopedia::MechScreen::setMech(", "statsListBox.removeAllItems");
+    const auto vehicle = slice(src, "void Mechlopedia::MechScreen::setVehicle(", "statsListBox.removeAllItems");
+    const auto building = slice(src, "void Mechlopedia::BuildingScreen::select(", "LogisticsComponent* pComps[4];");
+    REQUIRE_FALSE(mech.empty());
+    REQUIRE_FALSE(vehicle.empty());
+    REQUIRE_FALSE(building.empty());
+    for (const std::string* body : {&mech, &vehicle, &building}) {
+        const size_t scale = body->find("camera.setScale(");
+        const size_t guard = body->find("if ( camera.hasObject() )");
+        const size_t framed = body->find("setFramedPose( 0.8f, -35.f, 15.f, 0.8f )");
+        REQUIRE(scale != std::string::npos);
+        REQUIRE(guard != std::string::npos);
+        CHECK(framed != std::string::npos);
+        CHECK(scale < guard);
+        CHECK(guard < framed);
+    }
+    const auto weapon = slice(src, "void Mechlopedia::WeaponScreen::setWeapon (", "\n//*****");
+    REQUIRE_FALSE(weapon.empty());
+    CHECK(weapon.find("setComponent(") != std::string::npos);
+    CHECK(weapon.find("setFramedPose") == std::string::npos);
+    const auto header = readSource("code/simplecamera.h");
+    CHECK(header.find("float widthFrac = 0.94f") != std::string::npos);
+    const auto camera = readSource("code/simplecamera.cpp");
+    CHECK(camera.find("0.94f") == std::string::npos);
+    CHECK(camera.find("0.47f") == std::string::npos);
+    CHECK(camera.find("widthFrac_") != std::string::npos);
+}
