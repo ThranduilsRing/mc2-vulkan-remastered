@@ -651,7 +651,12 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
         const long aseFileSize = static_cast<long>(aseFile.fileSize());
         std::unique_ptr<BYTE, decltype(&free)> aseOwner(
             static_cast<BYTE*>(malloc(aseFileSize + 1)), &free);
-        gosASSERT(aseOwner != nullptr);
+        if (!aseOwner)
+        {
+            aseFile.close();
+            mslAssetLoadEvent("parse_fail", "ase", "alloc_failed", fileName);
+            return -1;
+        }
         BYTE* aseContents = aseOwner.get();
         const long dataRead = aseFile.read(aseContents, aseFileSize);
         aseFile.close();
@@ -907,7 +912,13 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 		// keeps the padding zero for legacy scans without allocating and zeroing the whole file per node.
 		std::unique_ptr<char, decltype(&free)> aseScratchOwner(
 			static_cast<char *>(malloc(aseFileSize+1)), &free);
-		gosASSERT(aseScratchOwner != nullptr);
+		if (!aseScratchOwner)
+		{
+			// Partial model state is released so the same model can be loaded again.
+			destroy();
+			mslAssetLoadEvent("parse_fail", "ase", "alloc_failed", fileName);
+			return -1;
+		}
 		char * const aseData = aseScratchOwner.get();
 		ZeroMemory(aseData, aseFileSize+1);
 	
