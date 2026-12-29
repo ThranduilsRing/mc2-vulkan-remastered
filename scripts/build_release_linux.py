@@ -39,6 +39,19 @@ MIN_ELF = b"\x7fELF"
 SPV_MANIFEST = "shaders/vulkan/SPV-MANIFEST.txt"
 STOCK_PAK = "paks/stock.mc2pak"
 MAX_ELF_BYTES = 120 * 1024 * 1024   # a release executable is stripped of debug info (about 30 MB for mc2)
+REQUIRED_FFMPEG = ("libavcodec.so.63", "libavformat.so.63", "libavutil.so.61", "libswresample.so.7", "libswscale.so.10")
+
+
+def missing_ffmpeg(tarball: Path) -> list[str]:
+    """The required FFmpeg libraries that the finished archive lacks or carries as something other than an x86-64 ELF."""
+    found = set()
+    with tarfile.open(tarball, "r:gz") as archive:
+        for member in archive:
+            if member.isfile() and member.name in {f"lib/{name}" for name in REQUIRED_FFMPEG}:
+                head = archive.extractfile(member).read(20)
+                if len(head) == 20 and head[:4] == MIN_ELF and head[4] == 2 and head[5] == 1 and head[18:20] == b"\x3e\x00":
+                    found.add(member.name[4:])
+    return [name for name in REQUIRED_FFMPEG if name not in found]
 
 
 def is_elf(path: Path) -> bool:
@@ -124,6 +137,9 @@ def stage_linux_files(stage: Path, install: Path, editor: Path | None, shaders: 
             raise SystemExit(f"[linux-release] non-ELF {library}")
         (stage / "lib").mkdir(exist_ok=True)
         shutil.copyfile(library, stage / "lib" / library.name)
+    absent_libs = [name for name in REQUIRED_FFMPEG if not (stage / "lib" / name).is_file()]
+    if absent_libs:
+        raise SystemExit(f"[linux-release] {install / 'lib'} lacks the required FFmpeg libraries: {', '.join(absent_libs)}")
     spirv =sorted((install / "shaders" / "vulkan").glob("*.spv"))
     have = {item.name for item in spirv}
     absent = [name for name in shaders if name not in have]
@@ -240,6 +256,7 @@ def main() -> int:
         violations = release_asset_guard.scan(partial, extra_executables=())
         if args.bundle_data and STOCK_PAK not in {path for path, _, _ in rows}:
             violations.append(f"{STOCK_PAK}: a data-included bundle must carry the stock pak")
+        violations += [f"lib/{name}: the archive lacks this required FFmpeg library" for name in missing_ffmpeg(partial)]
         for violation in violations:
             print(f"[linux-release] guard: {violation}")
         if violations:

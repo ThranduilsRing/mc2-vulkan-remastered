@@ -105,6 +105,12 @@ vulkan_cmd() {
     esac
 }
 
+for bundled in libavcodec.so.63 libavformat.so.63 libavutil.so.61 libswresample.so.7 libswscale.so.10; do
+    if [ ! -s "lib/$bundled" ]; then
+        fail "the bundled library lib/$bundled is missing. Extract the whole tarball again into an empty folder."
+    fi
+done
+
 ldd_out=$($ldd_cmd ./mc2 2>&1 || true)
 glibc_needed=$(printf '%s\n' "$ldd_out" | sed -n "s/.*GLIBC_\([0-9][0-9.]*\)' not found.*/\1/p" | sort -V -u | tail -n1)
 if [ -n "$glibc_needed" ]; then
