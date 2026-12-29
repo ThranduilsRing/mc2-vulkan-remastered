@@ -236,3 +236,12 @@ TEST_CASE("gamepad saved TAKE and saved old tactical actions keep sharing a butt
     synthesize(s, true, 1.0f, 0.016f, &o, b);
     CHECK(o.key[SDL_SCANCODE_F8]);
 }
+
+TEST_CASE("gamepad camera pan and rotate press the player's rebound camera keys") {
+    using namespace gos::gamepad;
+    State s; s.connected = true; s.buttons = BTN_LB; s.ly = 1.f; Synth o;
+    g_commandHotkey = [](int cmd) { return cmd == kCmdRotateLeft ? Hotkey{SDL_SCANCODE_B, false, true, false} : Hotkey{SDL_SCANCODE_I, false, false, false}; };
+    synthesize(s, false, 1.0f, 0.016f, &o); g_commandHotkey = nullptr;
+    CHECK(o.key[SDL_SCANCODE_B]); CHECK(o.key[SDL_SCANCODE_LCTRL]); CHECK(o.key[SDL_SCANCODE_I]);
+    CHECK_FALSE(o.key[SDL_SCANCODE_UP]); CHECK_FALSE(o.key[SDL_SCANCODE_LEFT]);
+}
