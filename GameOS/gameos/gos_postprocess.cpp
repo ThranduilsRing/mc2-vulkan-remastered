@@ -95,6 +95,7 @@ void gosPostProcess::setSkyNumber(int skyNumber)
     } else {
         // Load failed — keep hdriReady_=false so sky renders black rather than crash.
         hdriReady_ = false;
+        hdriCurrentPath_[0] = '\0';   // the image was cleared: the old path must not read as loaded, or a return to that sky never reloads
         MC2_DIAGFE(stderr,
             "[HDRI_SKY v1] setSkyNumber sky=%d load_failed path=%s\n",
             skyNumber, newPath);
