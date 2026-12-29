@@ -267,6 +267,7 @@ void Mission::topUpCoopRoster() {
         if (!object || !object->isMover() || !object->getExists()) continue;
         auto* mover = static_cast<MoverPtr>(object);
         if (mover->getTeamId() != 0 || mover->getCommanderId() != 0) continue;
+        if (!mover->isOnGUI()) continue;   // a hidden link-up unit is not a playable unit yet (same test as the result box)
         if (!templatePart && mover->getObjectClass() == BATTLEMECH) templatePart = partId;
         ++count;
     }
@@ -1092,6 +1093,7 @@ void Mission::start (void)
         std::vector<mc2::sim::ObjectRef> roster;
         std::vector<std::uint32_t> watchIds;
         for (auto* mover : playerUnits()) {
+            if (!mover->isOnGUI()) continue;   // hidden link-up units are handed out when they join: runtime additions belong to slot 0 on both PCs
             const auto binding = std::ranges::find(orderRecipients, mover, &OrderRecipientBinding::mover);
             if (binding != orderRecipients.end() && resolveOrderRecipient(binding->ref)) {
                 roster.push_back(binding->ref);
