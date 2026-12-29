@@ -322,8 +322,8 @@ TEST_CASE("static caster set: an object destroyed between a bake attempt and its
     CHECK(leaves.size() == 2);
     set.ownerInvalidated(&bldg, 2);   // destroyed before the first mask completes
     set.settleLoadSnapshot();         // the retry settles again: must not forget the destruction
-    CHECK(set.resolveForBake(0, leaves) != key);   // a fresh resolve sees the edit; the bake keeps the pair its cache lookup used (pendingCasterHash_)
-    CHECK(leaves.size() == 1);
+    CHECK(set.resolveForBake(0, leaves) == key);   // the mask keys and renders the snapshot the cache lookup used
+    CHECK(leaves.size() == 2);
     CHECK(set.hasEvents());           // and the destruction reaches the dirty path once the mask lands
     CHECK(set.takeEvents().size() == 1);
 }
