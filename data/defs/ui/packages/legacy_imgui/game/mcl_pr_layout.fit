@@ -3396,7 +3396,7 @@ GuiText {
     legacyFontComment = "arialnarrow8"
     font = "Agency Regular"
     fontStyle = "Regular"
-    fontSize = 11
+    fontSize = 8
     bold = false
     italic = false
     textAlign = "left"
