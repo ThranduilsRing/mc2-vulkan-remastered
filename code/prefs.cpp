@@ -87,10 +87,13 @@ int CPrefs::applyPrefs(bool applyRes) {
             // Ray tracing the card cannot do is forced off in what the game reads, never in the file: keep the saved choice for an RT card.
             if (!mc2::options::rtSupported()) { prefs.render.rtSunShadows = previous.rtSunShadows; prefs.render.rtTreeShadows = previous.rtTreeShadows; }
             // The first save from the options screen writes every graphics key, so an automatic choice becomes the player's saved choice.
-            if (aq::g_chosen.active)
-                std::erase_if(prefs.loadedValues_, [](const auto& v) { return mc2::options::find(v.key) != nullptr; });
+            // A save that leaves every render value as it was (the Video card pick) keeps the automatic choice live: it is not the player's graphics choice yet.
+            const bool firstExplicit = aq::g_chosen.active && !(prefs.render == previous);
+            if (firstExplicit)   // the object toggles live in Preferences, not RenderOptions: an automatic Low must be written with them too
+                std::erase_if(prefs.loadedValues_, [](const auto& v) {
+                    return mc2::options::find(v.key) != nullptr || v.key == "HighObjectDetail" || v.key == "UseNonWeaponEffects" || v.key == "Shadows"; });
             if (!prefs.save()) { prefs.render = previous; prefs.loadedValues_ = previousLoaded; return false; }
-            aq::g_chosen = {};
+            if (firstExplicit) aq::g_chosen = {};
             return true;
         };
         PlayerFrontEnd::saveContentSettings = [](const std::vector<std::pair<std::string, std::string>>& values) {
