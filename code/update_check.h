@@ -86,7 +86,8 @@ std::vector<std::string> removeOnBadSum(const std::string& file, bool listFetche
 
 std::string hexDigest(const std::uint8_t* digest, std::size_t n);
 // The SHA-256 of a file (save::Sha256 stream), lower-case hex; empty when it cannot be read or `cancel` was set.
-std::string fileSha256(const std::filesystem::path& path, const std::atomic<bool>* cancel = nullptr);
+// `progress`, when given, counts the bytes read so far.
+std::string fileSha256(const std::filesystem::path& path, const std::atomic<bool>* cancel = nullptr, std::atomic<std::uint64_t>* progress = nullptr);
 
 // <game>/.mc2-update/state.txt as the helpers write it: one word, then a reason line.
 struct State {
@@ -142,6 +143,8 @@ public:
         std::uint64_t doneBytes = 0, totalBytes = 0;
         std::string error;   // a player text when Failed
         bool folderRefused = false;   // the game folder cannot be written: the window opens the release page
+        bool checking = false;        // Downloading with every byte here: the files are being checked against the list
+        std::uint64_t checkedBytes = 0;   // of the files, while checking
     };
     // address: the release answer to ask (releaseApi, or MC2_UPDATE_URL in developer mode); devLocal allows 127.0.0.1 over http.
     Updater(std::string address, Version current, Platform platform, bool devLocal);
@@ -152,6 +155,7 @@ public:
     void download(const std::filesystem::path& game);
     void cancel();
     Status status() const;
+    Phase phase() const;   // cheap: the box asks every frame and must not copy the release
 private:
     struct Net;
     void run(int job, std::filesystem::path game);
@@ -163,6 +167,7 @@ private:
     mutable std::mutex m_;
     Status status_;
     std::atomic<bool> stop_{false}, cancel_{false};
+    std::atomic<std::uint64_t> checked_{0};
     std::thread thread_;
 };
 

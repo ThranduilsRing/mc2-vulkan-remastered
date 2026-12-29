@@ -209,7 +209,7 @@ std::string hexDigest(const std::uint8_t* digest, std::size_t n) {
     return out;
 }
 
-std::string fileSha256(const fs::path& path, const std::atomic<bool>* cancel) {
+std::string fileSha256(const fs::path& path, const std::atomic<bool>* cancel, std::atomic<std::uint64_t>* progress) {
     std::ifstream in(path, std::ios::binary);
     if (!in) return {};
     save::Sha256 sha;
@@ -219,6 +219,7 @@ std::string fileSha256(const fs::path& path, const std::atomic<bool>* cancel) {
         in.read(reinterpret_cast<char*>(chunk.data()), static_cast<std::streamsize>(chunk.size()));
         const auto got = static_cast<std::size_t>(in.gcount());
         if (got) sha.update(std::span<const std::uint8_t>(chunk.data(), got));
+        if (progress) progress->fetch_add(got);
     }
     if (in.bad()) return {};
     const auto d = sha.finish();
@@ -434,7 +435,14 @@ Updater::~Updater() {
 
 Updater::Status Updater::status() const {
     std::lock_guard lk(m_);
-    return status_;
+    Status s = status_;
+    s.checkedBytes = checked_.load();
+    return s;
+}
+
+Updater::Phase Updater::phase() const {
+    std::lock_guard lk(m_);
+    return status_.phase;
 }
 
 void Updater::check() {
@@ -454,6 +462,8 @@ void Updater::download(const fs::path& game) {
     status_.error.clear();
     status_.folderRefused = false;
     status_.doneBytes = 0;
+    status_.checking = false;
+    checked_ = 0;
     status_.totalBytes = status_.release->totalBytes();
     thread_ = std::thread([this, game] { run(1, game); });
 }
@@ -560,10 +570,11 @@ void Updater::run(int job, fs::path game) {
         sumsText.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
     }
     const auto sums = parseSums(sumsText);
+    { std::lock_guard lk(m_); status_.checking = true; }   // the window says "checking", not a stuck 0 %
     if (!sums) { fs::remove(work / sumsName, ec); return fail("The checksum list is damaged. Try again."); }
     for (const auto& name : wantedFiles(platform_, release.version)) {
         const auto it = sums->find(name);
-        const std::string got = fileSha256(work / name, &cancel_);
+        const std::string got = fileSha256(work / name, &cancel_, &checked_);
         if (cancel_ || stop_) return fail("Download stopped. UPDATE goes on where it stopped.");
         if (it == sums->end() || got != it->second) {
             for (const auto& gone : removeOnBadSum(name, listFetchedNow)) fs::remove(work / gone, ec);

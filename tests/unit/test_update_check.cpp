@@ -172,6 +172,9 @@ TEST_CASE("update: a file's SHA-256, and a changed byte is refused") {
     std::atomic<bool> stop{true};
     CHECK(fileSha256(file, &stop).empty());
     CHECK(fileSha256(dir / "missing.bin").empty());
+    std::atomic<std::uint64_t> read{0};   // 1599: the box shows how far the check is
+    CHECK(fileSha256(file, nullptr, &read) != abcSum);
+    CHECK(read.load() == 3);
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
 }

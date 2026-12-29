@@ -9,10 +9,12 @@
 #include "Gates/render_options_cfg.h"
 #include "../GameOS/gameos/gos_render.h"
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <thread>
 
 #ifndef MC2_RELEASE_VERSION
 #define MC2_RELEASE_VERSION "0.0.0"
@@ -24,6 +26,9 @@ namespace {
 std::unique_ptr<Updater> updater;
 bool asked = false, startRead = false, closing = false, started = false, pageOpened = false, hidden = false;
 State lastState;   // what the helper left at the last start; word empty = nothing to say
+std::atomic<bool> cleaning{false};   // a background delete of .mc2-update runs: no new download into it meanwhile
+std::atomic<int> helperJob{0};       // the helper copy and start: 0 not yet, 1 running, 2 started, 3 no helper
+bool quiet = false;                  // the newest version is the one put off: nothing to draw, nothing to ask
 
 fs::path gameFolder() {
     std::error_code ec;
@@ -100,18 +105,31 @@ void readLastState() {
     if (state->word == "done") {   // the new version reached its main menu: `old` and its downloads go, a newer download stays
         const auto running = parseVersion(MC2_RELEASE_VERSION);
         if (!running || !doneIsOurs(*state, *running, fs::is_directory(root / MC2_RELEASE_VERSION, ec))) return;   // another copy's done
-        std::vector<fs::path> gone;
-        for (const auto& e : fs::directory_iterator(root, ec)) {
-            std::error_code e2;
-            if (removedWhenDone(e.path().filename().string(), e.is_directory(e2), *running)) gone.push_back(e.path());
-        }
-        for (const auto& p : gone) fs::remove_all(p, ec);
+        // Off the drawing thread (600 MB, thousands of files). Leaving the game cuts it short: state.txt goes with the rest, and what is
+        // left is deleted by the same rule at a later start or stays harmlessly inside .mc2-update.
+        cleaning = true;
+        std::thread([root, running = *running] {
+            std::error_code e1;
+            std::vector<fs::path> gone;
+            for (const auto& e : fs::directory_iterator(root, e1)) {
+                std::error_code e2;
+                if (removedWhenDone(e.path().filename().string(), e.is_directory(e2), running)) gone.push_back(e.path());
+            }
+            for (const auto& p : gone) fs::remove_all(p, e1);
+            cleaning = false;
+        }).detach();
     }
     lastState = *state;
 }
 void dismissLastState() {
-    std::error_code ec;
-    if (lastState.word != "done" && !helperRunning(workRoot(gameFolder()))) fs::remove_all(workRoot(gameFolder()), ec);   // never under a live installer
+    if (lastState.word != "done" && !helperRunning(workRoot(gameFolder()))) {   // never under a live installer
+        cleaning = true;
+        std::thread([root = workRoot(gameFolder())] {   // off the drawing thread; the same one path as before
+            std::error_code ec;
+            fs::remove_all(root, ec);
+            cleaning = false;
+        }).detach();
+    }
     lastState = {};
 }
 
@@ -139,10 +157,15 @@ bool startHelper(const Release& release) {
     args.pid = mc2::platform::ProcessId();
     if (platform == Platform::Mac) args.app = appBundle(program);
     if (!helperCanRun(platform, true, args.app)) return false;
-    fs::copy_file(source, args.helper, fs::copy_options::overwrite_existing, ec);
-    if (ec) return false;
-    auto child = mc2::platform::SpawnBackground(helperCommand(args), (workRoot(game) / "helper-start.log").string().c_str(), false, false);
-    return child.process != nullptr;   // not managed: it outlives the game, which quits now
+    helperJob = 1;
+    std::thread([source, args, log = workRoot(game) / "helper-start.log"] {   // the copy off the drawing thread; draw() polls helperJob
+        std::error_code e;
+        fs::copy_file(source, args.helper, fs::copy_options::overwrite_existing, e);
+        bool ok = !e;
+        if (ok) ok = mc2::platform::SpawnBackground(helperCommand(args), log.string().c_str(), false, false).process != nullptr;   // not managed: it outlives the game, which quits now
+        helperJob = ok ? 2 : 3;
+    }).detach();
+    return true;
 }
 
 ImVec2 boxPos(const ImGuiViewport* v, float scale) { return ImVec2(v->WorkPos.x + v->WorkSize.x - 12 * scale, v->WorkPos.y + v->WorkSize.y - 12 * scale); }
@@ -178,17 +201,20 @@ bool draw(bool menuFree) {
         return false;
     }
     if (!updater || hidden) return false;
+    const auto phase = updater->phase();   // the whole status (with the release) is copied only when a box is drawn
+    if (phase == Updater::Phase::Idle || phase == Updater::Phase::None || phase == Updater::Phase::Checking) return false;
+    if (phase == Updater::Phase::Available && quiet) return false;
     const auto s = updater->status();
-    if (!s.release || s.phase == Updater::Phase::None || s.phase == Updater::Phase::Checking) return false;
+    if (!s.release) return false;
     const Release& r = *s.release;
-    if (s.phase == Updater::Phase::Available && putOff(r.version)) return false;
+    if (s.phase == Updater::Phase::Available && putOff(r.version)) { quiet = true; return false; }
     const std::string version = versionText(r.version);
     bool quit = false;
     open("Update available");
     switch (s.phase) {
     case Updater::Phase::Available:
         ImGui::Text("Version %s is available", version.c_str());
-        if (ImGui::Button("UPDATE")) {
+        if (ImGui::Button("UPDATE") && !cleaning) {   // not while .mc2-update is being cleaned
             std::error_code ec;   // no helper on this system (or a Mac start outside the app): the release page at once, not after a download nothing can apply
             const fs::path program = mc2::platform::CurrentExecutable();
             if (helperCanRun(thisPlatform(), fs::is_regular_file(helperSource(thisPlatform(), gameFolder(), program.parent_path()), ec), appBundle(program)))
@@ -203,17 +229,24 @@ bool draw(bool menuFree) {
     case Updater::Phase::Downloading: {
         const double mb = 1024.0 * 1024.0;
         const float part = s.totalBytes ? static_cast<float>(static_cast<double>(s.doneBytes) / static_cast<double>(s.totalBytes)) : 0.0f;
-        ImGui::Text("Downloading version %s", version.c_str());
         char text[64];
-        std::snprintf(text, sizeof text, "%.0f of %.0f MB (%d%%)", s.doneBytes / mb, s.totalBytes / mb, static_cast<int>(part * 100));
-        ImGui::ProgressBar(part, ImVec2(-1, 0), text);
+        if (s.checking) {   // every byte is here: the files are read once more and checked (about 25 s for 600 MB)
+            const float done = s.totalBytes ? static_cast<float>(std::min(1.0, static_cast<double>(s.checkedBytes) / static_cast<double>(s.totalBytes))) : 0.0f;
+            ImGui::Text("Checking version %s", version.c_str());
+            std::snprintf(text, sizeof text, "Checking files: %.0f of %.0f MB", s.checkedBytes / mb, s.totalBytes / mb);
+            ImGui::ProgressBar(done, ImVec2(-1, 0), text);
+        } else {
+            ImGui::Text("Downloading version %s", version.c_str());
+            std::snprintf(text, sizeof text, "%.0f of %.0f MB (%d%%)", s.doneBytes / mb, s.totalBytes / mb, static_cast<int>(part * 100));
+            ImGui::ProgressBar(part, ImVec2(-1, 0), text);
+        }
         if (ImGui::Button("CANCEL")) updater->cancel();
         break;
     }
     case Updater::Phase::Failed:
         ImGui::TextWrapped("%s", s.error.c_str());
         if (s.folderRefused && !pageOpened) { pageOpened = true; mc2::platform::OpenUrl(r.page.c_str()); }   // say so and open the release page, once
-        if (!s.folderRefused && ImGui::Button("UPDATE")) updater->download(gameFolder());
+        if (!s.folderRefused && ImGui::Button("UPDATE") && !cleaning) updater->download(gameFolder());
         if (!s.folderRefused) ImGui::SameLine();
         if (ImGui::Button("OPEN PAGE")) mc2::platform::OpenUrl(r.page.c_str());
         ImGui::SameLine();
@@ -223,10 +256,13 @@ bool draw(bool menuFree) {
         ImGui::TextWrapped("The game closes, updates itself and starts again.");
         if (!closing) {   // one frame with the text on screen, then the helper and the normal quit
             closing = true;
-        } else if (started || startHelper(r)) {
+        } else if (!started && helperJob == 0 && !startHelper(r)) {
+            mc2::platform::OpenUrl(r.page.c_str());
+            hidden = true;
+        } else if (helperJob == 2) {
             started = true;   // once: the frames until the quit takes effect start nothing more
             quit = true;
-        } else {
+        } else if (helperJob == 3) {
             mc2::platform::OpenUrl(r.page.c_str());
             hidden = true;
         }
