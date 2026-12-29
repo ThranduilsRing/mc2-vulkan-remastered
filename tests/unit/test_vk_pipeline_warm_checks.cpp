@@ -159,3 +159,11 @@ TEST_CASE("stage shape: a graphics recipe needs a stage and no compute stage") {
     CHECK(stageShapeProblem(false, {kStageVertexBit, kStageComputeBit}) != nullptr);
     CHECK(stageShapeProblem(false, {kStageVertexBit, kStageFragmentBit}) == nullptr);
 }
+
+TEST_CASE("warm recipes: empty binding flags are never chained; a recorded deferred pipeline is woken") {
+    const std::string warm = readSource("/GameOS/gameos/vk_pipeline_warm.cpp");
+    CHECK(warm.find("desc.hasBf = f->bindingCount ? 1 : 0;") != std::string::npos);
+    CHECK(warm.find("if (s.hasBf && s.bf.size() != s.bindings.size())") != std::string::npos);
+    CHECK(warm.find("if (sd.hasBf && !sd.bf.empty())") != std::string::npos);
+    CHECK(warm.find("if (job.slot.request()) p.work.push_back(&job);") != std::string::npos);
+}

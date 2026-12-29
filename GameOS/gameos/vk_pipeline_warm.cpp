@@ -117,7 +117,7 @@ VKAPI_ATTR VkResult VKAPI_CALL hookCreateSet(VkDevice d, const VkDescriptorSetLa
     for (const auto* p = static_cast<const VkBaseInStructure*>(ci->pNext); p; p = p->pNext) {
         if (p->sType == VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO) {
             const auto* f = reinterpret_cast<const VkDescriptorSetLayoutBindingFlagsCreateInfo*>(p);
-            desc.hasBf = 1; if (f->bindingCount) desc.bf.assign(f->pBindingFlags, f->pBindingFlags + f->bindingCount);
+            desc.hasBf = f->bindingCount ? 1 : 0; if (f->bindingCount) desc.bf.assign(f->pBindingFlags, f->pBindingFlags + f->bindingCount);
         } else ok = false;
     }
     auto& t = tables(); std::lock_guard l(t.m);
@@ -377,7 +377,7 @@ const char* recordProblem(const Entry& e) {
         return bad;
     for (auto& s : e.layout.sets) {
         for (auto& b : s.bindings) if (b.pImmutableSamplers) return "serialized_pointer";
-        if (s.hasBf && !s.bf.empty() && s.bf.size() != s.bindings.size()) return "array_count";
+        if (s.hasBf && s.bf.size() != s.bindings.size()) return "array_count";
     }
     for (auto& st : e.stages) if (!specializationFits(st.map, st.data.size())) return "specialization";
     const size_t n = e.pass.attachments.size();
@@ -540,7 +540,7 @@ VkPipeline replay(Pool& p, const Entry& e) {
         auto& sd = e.layout.sets[i];
         VkDescriptorSetLayoutBindingFlagsCreateInfo bfi{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO}; bfi.bindingCount = static_cast<uint32_t>(sd.bf.size()); bfi.pBindingFlags = sd.bf.data();
         VkDescriptorSetLayoutCreateInfo ci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO}; ci.flags = sd.flags; ci.bindingCount = static_cast<uint32_t>(sd.bindings.size()); ci.pBindings = sd.bindings.data();
-        if (sd.hasBf) ci.pNext = &bfi;
+        if (sd.hasBf && !sd.bf.empty()) ci.pNext = &bfi;
         VkDescriptorSetLayout l = VK_NULL_HANDLE; if (origCreateSet(p.dev, &ci, nullptr, &l) != VK_SUCCESS) { ok = false; break; } sets.push_back(l);
     }
     if (ok) {
@@ -930,6 +930,7 @@ void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path&
                     job.recorded = true;
                     job.stale = false;
                     job.e->prio = std::min(job.e->prio, e->prio);
+                    if (job.slot.request()) p.work.push_back(&job);
                 }
                 continue;
             }
