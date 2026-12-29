@@ -163,19 +163,22 @@ def target_lock(out: Path):
 
 
 def build(args, out: Path):
-    """Build into a sibling temp dir, validate, then swap it in; on any failure `out` is untouched."""
-    if out.exists() and (not out.is_dir() or (any(out.iterdir()) and not (out / "content" / "report.json").is_file())):
-        sys.exit(f"refusing to replace {out}: not a bt2018 pack (no content/report.json)")
-    stage = out.parent / f".{out.name}.new"
-    if stage.exists():
-        shutil.rmtree(stage)
-    try:
-        report = _build_into(args, stage)
-    except BaseException:           # includes the sys.exit() validation failures
-        shutil.rmtree(stage, ignore_errors=True)
-        raise
-    swap_dir(stage, out)
-    return report
+    """Build into a sibling temp dir, validate, then swap it in; on any failure `out` is untouched.
+    The whole run holds the target lock: a second builder is refused, it never deletes or promotes this one's stage."""
+    with target_lock(out):
+        recover_dir(out)
+        if out.exists() and (not out.is_dir() or (any(out.iterdir()) and not (out / "content" / "report.json").is_file())):
+            sys.exit(f"refusing to replace {out}: not a bt2018 pack (no content/report.json)")
+        stage = out.parent / f".{out.name}.new"
+        if stage.exists():
+            shutil.rmtree(stage)
+        try:
+            report = _build_into(args, stage)
+        except BaseException:           # includes the sys.exit() validation failures
+            shutil.rmtree(stage, ignore_errors=True)
+            raise
+        swap_dir(stage, out)
+        return report
 
 
 def _build_into(args, out: Path):
