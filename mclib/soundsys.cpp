@@ -420,6 +420,7 @@ void SoundSystem::update (void)
 	
 			gosAudio_SetChannelSlider(ourChannel,gosAudio_Panning, 0.0);
 			float vol = sounds[isRaining].volume;
+			channelBaseGain[ourChannel] = vol;
 			gosAudio_SetChannelSlider(ourChannel,gosAudio_Volume, (digitalMasterVolume * vol * SFXVolume));
 			channelSampleId[ourChannel] = isRaining;
 			channelInUse[ourChannel] = TRUE;
@@ -965,6 +966,7 @@ long SoundSystem::playDigitalSample (unsigned long sampleId, glm::vec3 pos, bool
 				preloadSoundBite(sampleId);
 
 			gosAudio_SetChannelSlider(ourChannel,gosAudio_Panning, panVolume);
+			channelBaseGain[ourChannel] = vol;
 			float sampleVolume = digitalMasterVolume * vol * SFXVolume;
 			gosAudio_SetChannelSlider(ourChannel,gosAudio_Volume, sampleVolume) ;
 			channelSampleId[ourChannel] = sampleId;
@@ -1064,12 +1066,32 @@ void SoundSystem::stopBettySample (void)
 
 
 //---------------------------------------------------------------------------
+// Effects and speech already playing take a changed master, effects or speech volume at once.
+// The UI gain scale lives beside the slider in the backend, so it stays applied.
+void SoundSystem::refreshActiveGains()
+{
+	for (long i = 1; i < MAX_DIGITAL_SAMPLES; i++)
+	{
+		if (channelInUse[i] && channelSampleId[i] >= 0 && !fadeDown[i] && channelBaseGain[i] > 0.0f &&
+			gosAudio_GetChannelPlayMode(i) != gosAudio_Stop)
+			gosAudio_SetChannelSlider(i, gosAudio_Volume, digitalMasterVolume * channelBaseGain[i] * SFXVolume);
+	}
+	if (stream3Handle)
+		gosAudio_SetChannelSlider(STREAM3CHANNEL, gosAudio_Volume, digitalMasterVolume * bettyVolume);
+	if (bettyHandle)
+		gosAudio_SetChannelSlider(BETTY_CHANNEL, gosAudio_Volume, digitalMasterVolume * bettyVolume);
+	if (supportHandle)
+		gosAudio_SetChannelSlider(SUPPORT_CHANNEL, gosAudio_Volume, digitalMasterVolume * bettyVolume);
+}
+
+//---------------------------------------------------------------------------
 void SoundSystem::setDigitalMasterVolume (byte volume)
 {
 	if (useSound)
 	{
 		DigitalMasterVolume = volume;
 		digitalMasterVolume = static_cast<float>(DigitalMasterVolume) / 256.0f;
+		refreshActiveGains();
 	}
 }
 
@@ -1091,6 +1113,7 @@ void SoundSystem::setSFXVolume(unsigned char volume)
 	{
 		sfxVolume = volume;
 		SFXVolume = static_cast<float>(sfxVolume) / 256.0f;
+		refreshActiveGains();
 	}
 }
 
@@ -1162,6 +1185,7 @@ void SoundSystem::setBettyVolume(unsigned char volume)
 	{
 		BettyVolume = volume;
 		bettyVolume = static_cast<float>(BettyVolume) / 256.0f;
+		refreshActiveGains();
 	}
 }
 
