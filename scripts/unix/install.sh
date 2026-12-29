@@ -88,7 +88,23 @@ $fs_list
 absolute() { case $1 in "~") printf '%s' "$HOME" ;; "~/"*) printf '%s' "$HOME/${1#"~/"}" ;; /*) printf '%s' "$1" ;; *) printf '%s' "$PWD/$1" ;; esac; }
 game=$(absolute "$game")
 [ -z "$zips" ] || zips=$(absolute "$zips")
-[ -z "$finishonly" ] || { finish_swap "$game"; exit 0; }
+# A swap that run-mc2 or launch.sh finished, or an unpacking that was killed, leaves state.txt at "applying" with nobody to end it:
+# written here (done: the folder holds the version whose working folder is here; failed: anything else). A live helper is left alone.
+settle_state() {   # game, rc of the finish
+    ss_root="$1/.mc2-update"
+    [ "$(sed -n 1p "$ss_root/state.txt" 2>/dev/null)" = applying ] || return 0
+    for ss_pid in $(cat "$ss_root/helper.pid" 2>/dev/null); do
+        case $ss_pid in ""|*[!0-9]*) continue ;; esac
+        ! kill -0 "$ss_pid" 2>/dev/null || return 0
+    done
+    [ ! -f "$1/.mc2-new/.ready" ] || return 0
+    ss_ver=$(sed -n 's/^version=//p' "$1/.mc2-engine" 2>/dev/null)
+    if [ "$2" -eq 0 ] && [ -n "$ss_ver" ] && [ -d "$ss_root/$ss_ver" ]; then ss_text=done
+    else ss_text="failed
+The update was interrupted. Install it again."; fi
+    printf '%s\n' "$ss_text" > "$ss_root/state.tmp" && mv -f "$ss_root/state.tmp" "$ss_root/state.txt" || true
+}
+[ -z "$finishonly" ] || { ss_rc=0; (finish_swap "$game") || ss_rc=$?; settle_state "$game" "$ss_rc"; exit 0; }
 [ -n "$check" ] || finish_swap "$game"      # an unfinished swap is finished first
 update=$(sed -n 's/^update=//p' "$engine/PACKAGE.txt")
 [ -n "$update" ] || die "PACKAGE.txt is damaged; extract the package again."
