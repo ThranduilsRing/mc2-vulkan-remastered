@@ -235,7 +235,9 @@ bool canRevert() {
     return loose || std::filesystem::exists(savePath(saveMission, "_ai.fit"), error) ||
         std::filesystem::exists(savePath(saveMission, "_specials.fit"), error);
 }
+void settleTerrainStroke();
 void requestExit() {
+    settleTerrainStroke();
     if (game_editor::exitNeedsConfirm(hasEdits())) confirmExit = true;
     else leaving = true;
 }
@@ -922,6 +924,11 @@ void finishTerrainStroke() {
     terrainTouched.clear();
 }
 
+// A stroke still held down is committed first, so exit and close see the edit; no further stroke starts until a new click.
+void settleTerrainStroke() {
+    if (land && land->mapData && !terrainBeforeStroke.empty()) finishTerrainStroke();
+}
+
 void sync() {
     if (revision == document->revision()) return;
     for (const auto& [id, object] : objects) {
@@ -1097,7 +1104,9 @@ void enter(bool menu) {
     if (defaultedMission) std::strcpy(missionName, "mc2_01");
 }
 bool confirmWindowClose(std::string_view reason) {
-    if (!GuiRuntime::IsEditorMode() || !hasEdits()) return false;
+    if (!GuiRuntime::IsEditorMode()) return false;
+    settleTerrainStroke();
+    if (!hasEdits()) return false;
     exitConfirmation.requestClose(reason);
     confirmExit = true;
     return true;
