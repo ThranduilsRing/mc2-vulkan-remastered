@@ -306,13 +306,13 @@ static void route_event(const SDL_Event& event)
 #endif
                 }
             }
-            graphics::refresh_mouse_grab();
+            graphics::mouse_grab(graphics::MouseGrab::Reapply);
             graphics::apply_os_cursor_policy("resize", !g_focus_lost);
             MC2_LOG(Core, Debug, "resize event: w: {:f} h:{:f}", w, h);
             return;
         }
         case SDL_EVENT_WINDOW_MOVED:
-            graphics::refresh_mouse_grab();
+            graphics::mouse_grab(graphics::MouseGrab::Reapply);
             return;
         case SDL_EVENT_WINDOW_FOCUS_GAINED:
             graphics::main_phase("focus_gained");
@@ -321,7 +321,7 @@ static void route_event(const SDL_Event& event)
             graphics::window_checkpoint("focus_gained_before");
             graphics::window_checkpoint("focus_gained_after", true);
             graphics::apply_pending_fullscreen(graphics::getSDLWindow());
-            graphics::set_mouse_grab(true);
+            graphics::mouse_grab(graphics::MouseGrab::Take);
             graphics::apply_os_cursor_policy("focus_gained", true);
             g_focus_lost = false;
             input::setInputFocus(true);
@@ -334,8 +334,8 @@ static void route_event(const SDL_Event& event)
             s_focusMeter.lost(SDL_GetTicks());
             mc2::platform::NoteWindowRequest(mc2::platform::WindowRequest::FocusLost);
             graphics::window_checkpoint("focus_lost");
-            // Release grab so Alt-Tab and other windows behave cleanly.
-            graphics::set_mouse_grab(false);
+            // Release the grab so switching to another window works.
+            graphics::mouse_grab(graphics::MouseGrab::Release);
             graphics::apply_os_cursor_policy("focus_lost", false);
             ::g_focus_lost = true;
             input::setInputFocus(false);
@@ -366,12 +366,8 @@ void process_events( void ) {
 #endif
         // An unplugged headset must be noticed in the background too.
         if (event.type == SDL_EVENT_AUDIO_DEVICE_REMOVED) gosAudio_DeviceRemoved(event.adevice.which, SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK);
-        // While unfocused, drop input events but let window events through
-        // so FOCUS_GAINED can reach route_event and clear the flag.
-        // The prior form compared event.type against a subevent value
-        // (SDL_EVENT_WINDOW_FOCUS_GAINED, always .window.event never .type),
-        // which could never match and would have jammed this loop if the
-        // FOCUS_LOST handler had ever actually fired.
+        // While unfocused, input events are dropped but window events still pass,
+        // so that gaining focus is seen and clears the flag.
         // Closing always works: SDL_EVENT_QUIT (WM_CLOSE, taskbar close) is never input.
         if (g_focus_lost && !(event.type >= SDL_EVENT_WINDOW_FIRST && event.type <= SDL_EVENT_WINDOW_LAST) && event.type != SDL_EVENT_QUIT
             && event.type != SDL_EVENT_GAMEPAD_ADDED && event.type != SDL_EVENT_GAMEPAD_REMOVED

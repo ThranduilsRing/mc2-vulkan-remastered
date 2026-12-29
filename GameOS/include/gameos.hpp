@@ -913,17 +913,9 @@ void __stdcall gos_TextDrawBackground( int Left, int Top, int Right, int Bottom,
 void __stdcall gos_TextStringLength( DWORD* Width, DWORD* Height, mc2::czstring Message );
 
 //
-// Returns max line width and visual ink bounds (Top/Bottom relative to
-// gos_TextSetPosition's y coordinate). Use for vertically centering
-// labels in fixed frames where line-skip-based centering biases ALL
-// CAPS text low. Top is signed — extended glyphs (Ä Ö Ü) can sit
-// above the trimmed band.
-//
-// Multi-line: Top is the first line's top, Bottom is
-// (lines − 1) * line_skip + last line's bottom.
-//
-// Falls back to line-skip-based geometry for legacy .glyph fonts that
-// lack per-glyph ink data; centering then matches gos_TextStringLength.
+// Returns the width of the widest line and the vertical bounds of the text in the current font.
+// Top and Bottom are inclusive offsets relative to the y passed to gos_TextSetPosition; callers
+// use them to centre labels in fixed frames. Today the bounds are derived from the line spacing.
 //
 void __stdcall gos_TextVisualBounds( DWORD* Width, int* Top, int* Bottom, mc2::czstring Message );
 
@@ -2811,8 +2803,8 @@ void __stdcall gos_UnLockTexture( DWORD Handle );
 
 //
 // Returns the underlying GL texture id for a gosTexture handle, or 0 if
-// the handle is invalid. Used by the D3F font loader to bind atlases via
-// raw GL calls rather than the gos texture-state machine.
+// the handle is invalid. Used to bind atlases via raw GL calls rather than
+// the gos texture-state machine.
 //
 
 

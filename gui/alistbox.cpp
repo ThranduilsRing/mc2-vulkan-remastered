@@ -695,14 +695,13 @@ void aTextListItem::render()
 	if ( y > tmpHeight && font.height( text.c_str(), width() ) <= tmpHeight
 		&& !bForceToTop )
 	{
-		// Centered branch — use visual ink bounds so the visible text
-		// sits at true vertical center of the row, not the line-skip
-		// midpoint. Top-aligned (else) branch left untouched.
+		// Only the centred branch uses the visual bounds, to put the text in the
+		// middle of the row; the top-aligned branch below does not.
 		DWORD w;
 		int   visTop, visBot;
 		gos_TextSetAttributes( font.getTempHandle(), location[0].argb, font.getSize(), true, true, false, false, alignment );
 		gos_TextVisualBounds( &w, &visTop, &visBot, text.c_str() );
-		y = (location[2].y + location[0].y)/2.f - (visTop + visBot + 1)/2.f;
+		y = ( location[0].y + location[2].y ) * 0.5f - ( visTop + visBot + 1 ) * 0.5f;
 	}
 	else
 		y = location[0].y + tmpHeight/4.f;

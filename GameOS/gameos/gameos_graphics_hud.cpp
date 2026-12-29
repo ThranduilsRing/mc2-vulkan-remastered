@@ -244,13 +244,9 @@ void gosRenderer::drawText(mc2::czstring text, bool singleLine) {
 
             const char c = line[i];
 
-            // Skip non-printable control chars. findTextBreak still
-            // includes the trailing '\n' in num_chars to drive line
-            // advance below; we just must not
-            // emit a quad for it. Legacy .glyph files had a zero-width
-            // entry at index 10, so the old path drew nothing visible;
-            // D3F atlases ship a placeholder glyph there that would
-            // appear as a square at end-of-line and on \n\n blank lines.
+            // Control characters get no quad. The line splitter still counts the trailing
+            // newline in a line's length so the next line advances; .glyph files give
+            // code 10 an entry of zero width.
             if(static_cast<unsigned char>(c) < 0x20) {
                 continue;
             }
@@ -1007,90 +1003,32 @@ void __stdcall gos_TextStringLength( DWORD* Width, DWORD* Height, const char *fm
     *Height = static_cast<DWORD>(lines * font->getMaxCharHeight());
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Visual ink bounds for the active font + text. Width matches
-// gos_TextStringLength (max line width across \n). Top/Bottom are signed
-// pixel offsets from the gos_TextSetPosition y coordinate to the topmost
-// / bottommost inked pixel that would render — independent of line_skip
-// padding. Use for vertically centering labels in fixed frames where
-// line-skip-based centering biases ALL CAPS text low.
-//
-// Negative Top is legitimate for extended glyphs (Ä Ö Ü etc.) that sit
-// above the ASCII-trimmed band — those would render slightly clipped at
-// the top under the current renderer, but the bounds still reflect
-// where ink would conceptually appear.
-//
-// Multi-line: Top is the first line's top, Bottom is
-// (num_lines − 1) * font_line_skip + last line's bottom. Single-line
-// callers (buttons / list items) get the obvious answer.
-//
-// Legacy .glyph fonts (no per-glyph ink data) fall back to
-// Top=0, Bottom=line-skip-equivalent — centering math degrades to the
-// existing line-skip-based behavior, no improvement but no regression.
-void __stdcall gos_TextVisualBounds( DWORD* Width, int* Top, int* Bottom, const char *fmt )
+// Visual bounds of a string in the current font, used by callers to centre labels in fixed frames.
+void __stdcall gos_TextVisualBounds( DWORD* Width, int* Top, int* Bottom, const char* text )
 {
     gosASSERT(Width && Top && Bottom);
 
-    char text[4096];
-    std::snprintf(text, sizeof(text), "%s", fmt ? fmt : "");
+    // Copy first (longer text is cut), before the renderer is touched.
+    char buffer[4096];
+    std::snprintf(buffer, sizeof(buffer), "%s", text ? text : "");
 
     const gosFont* const font = g_gos_renderer->getTextAttributes().FontHandle;
-    if(!font) {   // no font could be loaded (see gos_LoadFont): nothing to measure
-        *Width = 0;
-        *Top = 0;
-        *Bottom = 0;
-        return;
-    }
+    if(!font) { *Width = 0; *Top = 0; *Bottom = 0; return; }   // no font could be loaded (see gos_LoadFont)
 
-    const gosGlyphInfo& gi = font->getGlyphInfo();
-    const int line_skip = font->getMaxCharHeight();
-
-    int max_width = 0, cur_width = 0;   // widest line so far; advance sum of the current line
-    int line_index = 0;
-    int min_top = INT_MAX;
-    int max_bot = INT_MIN;
-    bool any_ink = false;
-
-    // Per-glyph: project each ink position into the multi-line block's
-    // y coordinate as `line_index * line_skip + ink_offset`. Tracking
-    // min/max globally avoids a leading-empty-lines bug where
-    // first-line-ink bookkeeping would otherwise emit a Top that
-    // ignores the line offset.
-    for(const char* p = text; ; ++p) {
-        unsigned char c = static_cast<unsigned char>(*p);
-        if(c == '\n' || c == '\0') {
-            max_width = std::max(max_width, cur_width);
-            if(c == '\0') break;
-            line_index++;
-            cur_width = 0;
-            continue;
-        }
-        cur_width += font->getCharAdvance(c);
-        if(gi.ink_valid_ && c < gi.num_glyphs_ && gi.ink_valid_[c]) {
-            int base = line_index * line_skip;
-            int t = base + static_cast<int>(gi.ink_top_[c]);
-            int b = base + static_cast<int>(gi.ink_bot_[c]);
-            min_top = std::min(min_top, t);
-            max_bot = std::max(max_bot, b);
-            any_ink = true;
+    int widest = 0, current = 0;   // widest line so far; advance sum of the current line
+    int lines = 1;
+    for(const char* p = buffer; *p; ++p) {
+        if(*p == '\n') {
+            widest = std::max(widest, current);
+            current = 0;
+            ++lines;
+        } else {
+            current += font->getCharAdvance(static_cast<unsigned char>(*p));
         }
     }
+    widest = std::max(widest, current);
 
-    *Width = static_cast<DWORD>(max_width);
-
-    if(any_ink) {
-        *Top    = min_top;
-        *Bottom = max_bot;
-    } else if(gi.ink_valid_) {
-        // Whitespace-only or empty — degenerate, no ink to center on.
-        *Top    = 0;
-        *Bottom = 0;
-    } else {
-        // Legacy .glyph fallback — line-skip-based geometry under the
-        // inclusive-bounds convention callers use ((Top+Bottom+1)/2).
-        // The `- 1` makes (0 + (lines*ls - 1) + 1)/2 = lines*ls/2,
-        // matching gos_TextStringLength's height/2 centering result.
-        *Top    = 0;
-        *Bottom = (line_index + 1) * line_skip - 1;
-    }
+    *Width = static_cast<DWORD>(widest);
+    *Top = 0;
+    *Bottom = lines * static_cast<int>(font->getMaxCharHeight()) - 1;
 }

@@ -186,8 +186,8 @@ bool                resize_window           (RenderWindowHandle rw_handle, int w
 struct PixelExtent { int width = 0; int height = 0; };
 PixelExtent drawable_extent(RenderWindowHandle window);
 bool                is_window_fullscreen    (RenderWindowHandle rw_handle);   // the real SDL state, not the request
-void                set_mouse_grab          (bool grabbed);
-void                refresh_mouse_grab      ();
+enum class MouseGrab { Take, Release, Reapply };   // Reapply repeats the last Take or Release
+void                mouse_grab              (MouseGrab wish);
 void                apply_pending_fullscreen(SDL_Window* window);
 void                apply_os_cursor_policy  (std::string_view why, bool focused);
 void                set_native_cursor       (SDL_Cursor* cursor, bool visible);

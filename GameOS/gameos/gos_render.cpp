@@ -44,7 +44,6 @@ extern std::atomic<uint32_t> g_mc2FrameCounter;   // gameosmain.cpp; global scop
 
 // The one live SDL window; other translation units reach it through graphics::getSDLWindow().
 SDL_Window* g_sdl_window = nullptr;
-static bool g_mouse_grabbed = false;
 static bool g_fullscreen_pending = false;
 static mc2::present::FsState g_fs;   // the saved fullscreen size, the leave size, the failure relay and the boot state (fullscreen_transition.h)
 static bool g_show_deferred = false;   // a player boot keeps its window hidden until the first image is ready (show_window)
@@ -81,19 +80,25 @@ static bool report_sdl_failure(std::string_view label)
     return false;
 }
 
-static void apply_mouse_grab(SDL_Window* window, bool grabbed)
+void mouse_grab(MouseGrab wish)
 {
     // CURSOR-GRAB-FIX-1 -- THE CHOKEPOINT.
     //
     // Every path that can arm the grab funnels through here:
-    //   SDL_EVENT_WINDOW_FOCUS_GAINED -> set_mouse_grab(true)    [gameosmain]
-    //   SDL_EVENT_WINDOW_MOVED / RESIZED / SIZE_CHANGED -> refresh_mouse_grab()
-    //   resize_window() / set_window_fullscreen() -> refresh_mouse_grab()
+    //   SDL_EVENT_WINDOW_FOCUS_GAINED -> mouse_grab(MouseGrab::Take)    [gameosmain]
+    //   SDL_EVENT_WINDOW_MOVED / RESIZED / SIZE_CHANGED -> mouse_grab(MouseGrab::Reapply)
+    //   resize_window() / set_window_fullscreen() -> mouse_grab(MouseGrab::Reapply)
     // so guarding HERE closes all of them at once and, critically, keeps them
     // closed: the guard is re-evaluated on every single call, which is what the
-    // FOCUS_GAINED re-arm defeats in any startup-only fix. The state variable
-    // g_mouse_grabbed records the engine's INTENT, never the decision -- so if a
-    // window legitimately becomes visible again, the next refresh re-applies.
+    // FOCUS_GAINED re-arm defeats in any startup-only fix. wished records the
+    // engine's INTENT, never the decision -- so if a window legitimately
+    // becomes visible again, the next Reapply applies it.
+    //
+    static bool wished = false;
+    if (wish == MouseGrab::Take)         wished = true;
+    else if (wish == MouseGrab::Release) wished = false;
+    SDL_Window* window = g_sdl_window;
+    bool grabbed = wished;
     //
     // SMOKE-NO-CURSOR-STEAL-1 gated only on gos_CursorControlSuppressed(), which
     // an MC2_WINDOW_OFFSCREEN run does not set. The result was a shown window at
@@ -113,12 +118,6 @@ static void apply_mouse_grab(SDL_Window* window, bool grabbed)
     }
 
     mc2::platform::SetWindowGrab(window, grabbed);
-}
-
-void set_mouse_grab(bool grabbed)
-{
-    g_mouse_grabbed = grabbed;
-    apply_mouse_grab(g_sdl_window, grabbed);
 }
 
 static SDL_Cursor* s_nativeCursor = nullptr;
@@ -400,10 +399,6 @@ void end_variant_load()
             scope.maxGap, scope.worst, scope.attempted ? "attempted-pump" : "actual-service", scope.services);
 }
 
-void refresh_mouse_grab()
-{
-    apply_mouse_grab(g_sdl_window, g_mouse_grabbed);
-}
 
 // NOFOCUS-HARDEN-1 -- correct-at-creation offscreen geometry.
 //
@@ -799,7 +794,7 @@ bool resize_window(RenderWindowHandle handle, int width, int height, bool fullsc
     // prefs.applyPrefs() -> gos_SetScreenMode lands here and used to undo a one-shot park).
     apply_offscreen_position(win);
     if (win == g_sdl_window) {
-        refresh_mouse_grab();
+        mouse_grab(MouseGrab::Reapply);
         apply_os_cursor_policy("window_mode", (SDL_GetWindowFlags(win) & SDL_WINDOW_INPUT_FOCUS) != 0);
     }
     return applied;
@@ -828,7 +823,7 @@ bool set_window_fullscreen(RenderWindowHandle handle, bool wantFullscreen) {
     window_checkpoint("mode_after", wantFullscreen);
 
     if (win == g_sdl_window) {
-        refresh_mouse_grab();
+        mouse_grab(MouseGrab::Reapply);
         apply_os_cursor_policy("window_mode", (SDL_GetWindowFlags(win) & SDL_WINDOW_INPUT_FOCUS) != 0);
     }
     return ok;
@@ -876,7 +871,7 @@ PixelExtent drawable_extent(RenderWindowHandle window)
 void destroy_window(RenderWindowHandle handle) {
     SDL_Window* const win = handle->sdlWindow;
     if (win == g_sdl_window)
-        set_mouse_grab(false);
+        mouse_grab(MouseGrab::Release);
     mc2::platform::ShowCursor(true);
     SDL_DestroyWindow(win);
     delete handle;

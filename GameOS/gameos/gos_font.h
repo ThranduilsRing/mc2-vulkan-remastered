@@ -24,22 +24,9 @@ struct gosGlyphInfo
     std::uint32_t font_ascent_ = 0;
     std::uint32_t font_line_skip_ = 0;
 
-    // D3F glyphs also carry signed ink offsets relative to the draw quad.
-    // The validity array distinguishes a one-row glyph from an empty glyph.
-    std::unique_ptr<std::int8_t[]> ink_top_;
-    std::unique_ptr<std::int8_t[]> ink_bot_;
-    std::unique_ptr<std::uint8_t[]> ink_valid_;
 }; // gosGlyphInfo
 
-// The D3F loader returns an 8-bit alpha image alongside the glyph metrics.
-struct gosD3FAtlas {
-    std::unique_ptr<uint8_t[]> pixels;
-    int      width;
-    int      height;
-};
-
 bool gos_load_glyphs(mc2::czstring glyphFile, gosGlyphInfo& gi);
-bool gos_load_d3f(mc2::czstring d3fFile, gosGlyphInfo& gi, gosD3FAtlas& atlas);
 
-// Sibling file (.d3f, .bmp, .glyph) of a font request split by _splitpath: dir is empty or ends in a separator.
+// Sibling file (.bmp, .glyph) of a font request split by _splitpath: dir is empty or ends in a separator.
 std::string gos_font_sibling_path(mc2::czstring dir, mc2::czstring name, mc2::czstring ext);

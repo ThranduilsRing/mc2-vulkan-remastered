@@ -86,12 +86,7 @@ namespace graphics {
     // EditRel uses EditorGosRender.cpp instead so the editor can own its MFC
     // window/message pump.  For the editor, grabbing the mouse is unsafe and
     // unnecessary, so these are intentionally harmless no-ops.
-    void set_mouse_grab(bool /*grab*/)
-    {
-        // No-op for the MFC editor shell.
-    }
-
-    void refresh_mouse_grab(void)
+    void mouse_grab(MouseGrab /*wish*/)
     {
         // No-op for the MFC editor shell.
     }

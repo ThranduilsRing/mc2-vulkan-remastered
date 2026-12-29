@@ -23,6 +23,6 @@ constexpr void CountRequest(WindowRequestCounts& c, WindowRequest kind) {
 }
 // PLATFORMS-06 slice 2: a GRAB is issued only when the window is not grabbed yet. The focus and move handlers
 // re-request the grab on every event, and each real request is a ClipCursor the overlay can see. A RELEASE always
-// goes through: it also undoes a clip a previous build left behind (gos_render.cpp apply_mouse_grab).
+// goes through: it also undoes a clip a previous build left behind (gos_render.cpp mouse_grab).
 constexpr bool NeedsGrabRequest(bool currentlyGrabbed, bool want) { return !want || !currentlyGrabbed; }
 }
