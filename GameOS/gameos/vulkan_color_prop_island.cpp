@@ -1921,7 +1921,6 @@ static bool prepare_mission_resources(ColorPropIsland* s) {
                     imported = cp_import_albedo_array(s, cp_target_off(s, b), mf.arrayKeyOff, &mf.albedoOff[b]);
                 }
                 s->materialReady = imported;
-                if (!imported) s->retryOff.fail();
                 if (imported) {
                     s->albedoOffBuckets = buckets;
                     for (uint32_t b = buckets; b < mc2::prop_buckets::kMaxBuckets; ++b) s->albedoTexture[b] = {};
@@ -1979,7 +1978,6 @@ static bool prepare_mission_resources(ColorPropIsland* s) {
                     imported = cp_import_albedo_array(s, cp_target_on(s, b), mf.arrayKeyOn, &mf.albedoOn[b]);
                 }
                 s->materialReadyOn = imported;
-                if (!imported) s->retryOn.fail();
                 if (imported) {
                     s->albedoOnBuckets = buckets;
                     for (uint32_t b = buckets; b < mc2::prop_buckets::kMaxBuckets; ++b) s->albedoOnTexture[b] = {};

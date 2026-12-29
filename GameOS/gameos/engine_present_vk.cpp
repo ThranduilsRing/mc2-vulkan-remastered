@@ -425,10 +425,21 @@ bool buildSwapchain(EnginePresentVk::Impl& s, uint32_t w, uint32_t h,
 // old happy path (create with oldSwapchain=old, then destroy old) -> no gate.
 bool rebuildSwapchain(EnginePresentVk::Impl& s, uint32_t w, uint32_t h,
                       EnginePresentHealth& health, std::string& reason) {
+    s.rebuildDeferred = false;
     if (s.offscreen) { s.scExtent = {w, h}; return true; }
     // Full quiesce: no present/blit submit may still reference the old swapchain
     // when we retire it, and the surface must be settled before recreate.
     s.ctx->waitIdle("present_swapchain_rebuild");
+    // A minimize during the idle wait: keep the working chain; a rebuild would exhaust its attempts and tear presentation down.
+    {
+        VkSurfaceCapabilitiesKHR caps{};
+        const bool capsOk = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(s.phys, s.surface.get(), &caps) == VK_SUCCESS;
+        if (mc2::present::decideSurfaceAction(false, capsOk, caps.currentExtent.width, caps.currentExtent.height) == mc2::present::SurfaceAction::SkipFrame) {
+            s.rebuildDeferred = true;
+            reason = "surface minimized: rebuild deferred";
+            return false;
+        }
+    }
 
     mc2vk::OwnedSwapchain old = std::move(s.swapchain);
     // The old chain is destroyed by the end of this rebuild whichever attempt wins: release its reservation so the replacement is counted within the limit.
@@ -2687,7 +2698,14 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
         const VkPresentModeKHR previousMode = s.presentMode;
         const uint32_t previousGen = s.swapchainGeneration;
         std::string reason;
+        const int previousRequested = s.requestedVsync;
         bool ok = chooseQueuesAndPresentMode(s, reason) && step(rebuildSwapchain(s, drawableW, drawableH, health_, reason));
+        if (s.rebuildDeferred) {   // minimized during the rebuild's idle wait: the chain is untouched, the option stays unapplied
+            s.rebuildDeferred = false;
+            s.presentMode = previousMode;
+            s.requestedVsync = previousRequested;
+            return true;
+        }
         if (!ok) {
             plog("[PRESENT_GEN v1] gen=%u apply FAILED (%s); reverting to mode=%s", previousGen, reason.c_str(), presentModeName(previousMode));
             s.presentMode = previousMode;
@@ -2761,6 +2779,7 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
             }
             std::string reason;
             if (!step(rebuildSwapchain(s, drawableW, drawableH, health_, reason))) {
+                if (s.rebuildDeferred) { s.rebuildDeferred = false; s.lastWsiResult = VK_ERROR_OUT_OF_DATE_KHR; return true; }
                 health_.fallback_reason = reason;
                 return false;
             }
@@ -2819,6 +2838,7 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
         const uint32_t prevW = s.imgW, prevH = s.imgH;
         std::string r;
         if (!(step(rebuildSwapchain(s, drawableW, drawableH, health_, r)) && step(buildSharedImage(s, drawableW, drawableH, r)) && prewarmPipelines())) {
+            if (s.rebuildDeferred) { s.rebuildDeferred = false; return true; }   // minimized: the old chain and image stay, the resize is seen again next frame
             plog("[PRESENT_GEN v1] gen=%u resize %ux%u FAILED (%s); reverting to %ux%u", resizeGen, drawableW, drawableH, r.c_str(), prevW, prevH);
             s.failedResize.onFailed(drawableW, drawableH);
             std::string revertReason;
