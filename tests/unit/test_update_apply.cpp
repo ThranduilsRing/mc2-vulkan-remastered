@@ -525,7 +525,7 @@ TEST_CASE("updater: only an unfinished journal is resumed, the newest by number,
     CHECK(read(game / ".mc2-factory/system.cfg") != "the player edited this later");
     write(workFolder(game, "0.2.4") / "mc2_updater.exe", "helper");   // committed, cut off before the factory settings were recorded
     write(workFolder(game, "0.2.4") / "journal.txt", "mc2-update-journal 1\nversion 0\nbegin\ncommit\n");
-    CHECK(resumeCommand(game, 7).empty());   // state.txt names 0.2.3, not this folder
+    CHECK(resumeCommand(game, 7)[6] == "0.2.3");   // state.txt names 0.2.3, not this folder
     writeState(game, "applying", "version 0.2.4");
     REQUIRE(resumeCommand(game, 7).size() == 10);
     CHECK(resumeCommand(game, 7)[6] == "0.2.4");
