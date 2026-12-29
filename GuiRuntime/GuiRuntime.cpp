@@ -559,26 +559,15 @@ void GuiRuntime::NewFrame() {
     // The pad's menu pointer and its A button reach ImGui too; who owns the press is decided by
     // WantCaptureMouse (a page it owns takes it, otherwise the legacy menu does), never both.
     {
-        static bool s_padDown = false;   // ImGui owns the press started on this pad button
-        static bool s_padHeld = false;   // the pad button was down last frame
+        static gui_window_policy::PadPointer s_pad;
         float padX = 0.f, padY = 0.f;
         bool padDown = false;
         const bool padActive = input::padPointerNorm(&padX, &padY, &padDown);
-        if (padActive || s_padDown || s_padHeld) {
-            ImGuiIO& io = ImGui::GetIO();
-            if (padActive) {
-                io.AddMousePosEvent(padX * io.DisplaySize.x, padY * io.DisplaySize.y);
-                // The game gates its copy of this press with the same WantCaptureMouse value.
-                if (!padDown) s_padDown = false;
-                else if (!s_padHeld) s_padDown = io.WantCaptureMouse;
-                io.AddMouseButtonEvent(0, s_padDown);
-                s_padHeld = padDown;
-            } else {
-                io.AddMouseButtonEvent(0, false);
-                s_padDown = false;
-                s_padHeld = false;
-            }
-        }
+        ImGuiIO& io = ImGui::GetIO();
+        // The game gates its copy of this press with the same WantCaptureMouse value.
+        const auto step = s_pad.step(padActive, padX, padY, padDown, io.WantCaptureMouse);
+        if (step.movePos) io.AddMousePosEvent(step.x * io.DisplaySize.x, step.y * io.DisplaySize.y);
+        if (step.sendButton) io.AddMouseButtonEvent(0, step.buttonDown);
     }
     ImGui::GetIO().MouseDrawCursor = false;
     // NoMouse only protects the SDL backend (capture/warp) above. A scripted

@@ -260,3 +260,18 @@ TEST_CASE("input_capture_policy: press while captured is Free through release") 
     CHECK(pointer.edge(Edge::Free, 1, pointer.sample(1, false)) == Edge::Free);
     CHECK(pointer.edge(Edge::Free, 1, pointer.sample(0, false)) == Edge::Free);
 }
+
+TEST_CASE("gui_window_policy: the pad cursor keeps its place through the release of A") {
+    gui_window_policy::PadPointer pad;
+    auto s = pad.step(true, 0.25f, 0.5f, true, true);   // press over a page ImGui owns
+    CHECK((s.movePos && s.buttonDown));
+    s = pad.step(false, 0.f, 0.f, false, true);          // stick idle, A released: the pointer is inactive
+    CHECK(s.movePos);
+    CHECK(s.x == 0.25f);
+    CHECK(s.y == 0.5f);
+    CHECK((s.sendButton && !s.buttonDown));
+    s = pad.step(false, 0.f, 0.f, false, true);          // nothing more to send
+    CHECK_FALSE((s.movePos || s.sendButton));
+    s = pad.step(true, 0.7f, 0.7f, true, false);         // a press over the legacy menu is not ImGui's
+    CHECK_FALSE(s.buttonDown);
+}
