@@ -397,6 +397,41 @@ void EditorInterface::runWorkflowSmoke(const char* campaignPath)
 		EditorInterface::frameSelectedObjects();
 	}
 	EditorSmokePanelFact("teams_abl", "PatrolRoute", routeSaved);
+	{
+		const Forest* source = nullptr;
+		long sourceJ = 0, sourceI = 0;
+		for (auto* building : mgr->getBuildings())
+			if (building && building->getForestID() >= 0)
+			{
+				source = mgr->getForest(building->getForestID());
+				if (source)
+				{
+					building->getCells(sourceJ, sourceI);
+					break;
+				}
+			}
+		bool forestEditReady = false;
+		if (source)
+		{
+			mgr->unselectAll();
+			land->unselectAll();
+			long forestId = mgr->createForest(*source);
+			Forest edited = *mgr->getForest(forestId);
+			const int row = static_cast<int>(sourceJ / 3), col = static_cast<int>(sourceI / 3);
+			const int side = static_cast<int>(land->realVerticesMapSide);
+			for (int dr = -4; dr <= 4; ++dr)
+				for (int dc = -4; dc <= 4; ++dc)
+					if (row + dr >= 0 && row + dr < side && col + dc >= 0 && col + dc < side)
+						land->selectVertex(row + dr, col + dc, true);
+			mgr->editForest(forestId, edited);
+			forestEditReady = true;
+			for (auto* building : mgr->getBuildings())
+				if (building && building->getForestID() == forestId)
+					forestEditReady = false;
+			mgr->removeForest(*mgr->getForest(forestId));
+		}
+		EditorSmokePanelFact("terrain_paint", "ForestEdit", forestEditReady);
+	}
 	MapGeneratorDialog::Close();
 	ObjectivesSummaryPanel::Close();
 	CampaignSummaryPanel::Close();

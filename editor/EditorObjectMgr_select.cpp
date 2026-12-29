@@ -317,6 +317,7 @@ long EditorObjectMgr::createForest( const Forest& forest )
 
 void EditorObjectMgr::editForest( long& oldID, const Forest& forest )
 {
+	land->unselectAll();
 	unselectAll();
 
 	for (size_t index = buildings.size(); index > 0; )
