@@ -577,7 +577,13 @@ void Updater::run(int job, fs::path game) {
         const std::string got = fileSha256(work / name, &cancel_, &checked_);
         if (cancel_ || stop_) return fail("Download stopped. UPDATE goes on where it stopped.");
         if (it == sums->end() || got != it->second) {
-            for (const auto& gone : removeOnBadSum(name, listFetchedNow)) fs::remove(work / gone, ec);
+            bool kept = false;   // a damaged file that cannot be removed (a scanner holds it) would fail the same way on every try
+            for (const auto& gone : removeOnBadSum(name, listFetchedNow)) {
+                std::error_code removeEc;
+                fs::remove(work / gone, removeEc);
+                if (removeEc) kept = true;
+            }
+            if (kept) return fail("A downloaded file is damaged and cannot be removed. Close any program that holds it, or get the update from the release page.", true);
             return fail(listFetchedNow ? "A downloaded file is damaged. It is fetched again: try again."
                                        : "A downloaded file does not match the checksum list. The list is fetched again: try again.");
         }
