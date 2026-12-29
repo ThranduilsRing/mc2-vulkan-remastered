@@ -3,6 +3,7 @@
 #include "doctest.h"
 #include "../../tools/mc2_updater/apply.h"
 #include <map>
+#include <sstream>
 #include <string>
 #include <vector>
 using namespace mc2::updater;
@@ -556,11 +557,40 @@ TEST_CASE("updater: only an unfinished journal is resumed, the newest by number,
 }
 
 TEST_CASE("updater: the 0.2.1 factory settings are known by size and CRC") {
-    const fs::path res = fs::path(MC2_UPDATE_SOURCE_ROOT) / "res";   // unchanged since vulkan-0.2.1
-    CHECK(isStock021(res / "system.cfg", "system.cfg"));
+    const fs::path res = fs::path(MC2_UPDATE_SOURCE_ROOT) / "res";   // hiprefs.cfg is unchanged since vulkan-0.2.1
+    // res/system.cfg lost five lines after vulkan-0.2.1 (6eeb87ff35): put them back before the line each preceded, to get the shipped text.
+    const std::pair<const char*, const char*> removed[] = {
+        {"ul soundHeapSize", "ul logisticsHeapSize = 16777215\n"},
+        {"st savePath", "st paletteName = \"palette\"\nst palettePath = \"data/palette/\"\n"},
+        {"st tilePath", "st tile90Path = \"data/tiles/\"\n"},
+        {"st missionPath", "st missionName = \"MechCmdr1\"\n"}};
+    std::istringstream today(read(res / "system.cfg"));
+    std::string shipped, line;
+    while (std::getline(today, line)) {
+        for (const auto& [before, extra] : removed)
+            if (line.rfind(before, 0) == 0) shipped += extra;
+        shipped += line + "\n";
+    }
+    const auto game = scratch("stock021");
+    write(game / "system.cfg", shipped);
+    CHECK(isStock021(game / "system.cfg", "system.cfg"));
     CHECK(isStock021(res / "hiprefs.cfg", "hiprefs.cfg"));
-    CHECK_FALSE(isStock021(res / "system.cfg", "hiprefs.cfg"));
-    CHECK_FALSE(isStock021(res / "system.cfg", "minprefs.cfg"));
+    CHECK_FALSE(isStock021(game / "system.cfg", "hiprefs.cfg"));
+    CHECK_FALSE(isStock021(game / "system.cfg", "minprefs.cfg"));
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: a 0.2.1 factory system.cfg is replaced by today's, a changed one is kept") {
+    const auto game = scratch("stock021plan");
+    const fs::path res = fs::path(MC2_UPDATE_SOURCE_ROOT) / "res";
+    const auto work = game / ".mc2-update" / "0.2.2";
+    write(work / "new/system.cfg", "system factory 0.2.2");
+    write(work / "new/hiprefs.cfg", "hiprefs factory 0.2.2");
+    write(game / "hiprefs.cfg", read(res / "hiprefs.cfg"));   // the 0.2.1 hiprefs.cfg, untouched
+    CHECK(targetFor(game, work, "hiprefs.cfg") == "hiprefs.cfg");
+    write(game / "hiprefs.cfg", read(res / "hiprefs.cfg") + " ");
+    CHECK(targetFor(game, work, "hiprefs.cfg") == "hiprefs.cfg.new");
+    fs::remove_all(game);
 }
 
 TEST_CASE("updater: a version that is not X.Y.Z names no folder") {
