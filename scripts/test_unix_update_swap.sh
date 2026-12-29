@@ -54,6 +54,19 @@ mkdir -p "$mg/.mc2-new"; printf '#!/bin/sh\nexit 1\n' > "$mg/.mc2-new/install.sh
 rc=0; sh "$mg/run-mc2" >/dev/null 2>"$work/mstart.err" || rc=$?
 [ "$rc" = 1 ] && [ -s "$work/mstart.err" ] && [ ! -e "$mg/started" ] || bad "mac start did not refuse a failed finish"
 
+# a start while the update helper still lives waits for it (and never finishes under it); a dead helper leaves no wait
+for s in run-mc2-macos.sh run-mc2-linux.sh; do
+    wg=$work/wait-$s; mkgame "$wg"; cp "$repo/$s" "$wg/run-mc2"
+    printf '#!/bin/sh\ntouch started\n' > "$wg/mc2"; chmod +x "$wg/mc2"
+    mkdir -p "$wg/.mc2-new" "$wg/.mc2-update"; printf '#!/bin/sh\ntouch finished\n' > "$wg/.mc2-new/install.sh"; : > "$wg/.mc2-new/.ready"
+    sleep 30 >/dev/null 2>&1 & slow=$!; echo "$slow" > "$wg/.mc2-update/helper.pid"
+    rc=0; MC2_LDD=true MC2_UPDATE_WAIT=2 sh "$wg/run-mc2" >/dev/null 2>"$work/wait.err" || rc=$?
+    [ "$rc" = 1 ] && [ -s "$work/wait.err" ] && [ ! -e "$wg/started" ] && [ ! -e "$wg/finished" ] || bad "$s: a living helper did not stop the start"
+    ( sleep 2; kill "$slow" ) >/dev/null 2>&1 & wait "$slow" 2>/dev/null || true
+    rc=0; MC2_LDD=true MC2_UPDATE_WAIT=20 sh "$wg/run-mc2" >/dev/null 2>&1 || rc=$?
+    [ "$rc" = 0 ] && [ -e "$wg/started" ] && [ -e "$wg/finished" ] || bad "$s: a dead helper left a wait or no start"
+done
+
 # A stop (a failing mv) after N steps of the swap, for every N.
 mkdir "$work/bin"
 cat > "$work/bin/mv" <<'EOF'

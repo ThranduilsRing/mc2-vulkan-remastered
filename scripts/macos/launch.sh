@@ -30,6 +30,23 @@ if [ -z "${MC2_ZIPS_DIR:-}" ]; then
 fi
 # An update that was interrupted after its files were copied is finished first (install.sh puts each file in place by rename).
 if [ -f "$game/.mc2-new/.ready" ]; then   # the state is not settled here: the install loop below may still run; the game settles "applying" after it
+    # A helper that is still at work on the update is waited for (a note after 5 s, MC2_UPDATE_WAIT seconds at most, 600 by default): the
+    # game never starts, nor is a file put in place, under a living helper. A helper that has died leaves no wait.
+    waited=0
+    while :; do
+        live=
+        for hp in $(cat "$game"/.mc2-update/helper.pid 2>/dev/null); do
+            case $hp in ""|*[!0-9]*) continue ;; esac
+            if kill -0 "$hp" 2>/dev/null; then live=1; fi
+        done
+        [ -n "$live" ] || break
+        if [ "$waited" -ge "${MC2_UPDATE_WAIT:-600}" ]; then
+            echo "launch: the update is still running, so the game was not started. Start it again when the update has finished." >&2
+            exit 1
+        fi
+        [ "$waited" -ne 5 ] || echo "launch: the update is still running; waiting for it to finish." >&2
+        sleep 1; waited=$((waited + 1))
+    done
     finisher="$game/.mc2-new/install.sh"; [ -f "$finisher" ] || finisher="$engine/install.sh"
     if ! sh "$finisher" --finish --game "$game" >/dev/null 2>&1; then
         echo "launch: the interrupted update could not be finished, so the game was not started." >&2
