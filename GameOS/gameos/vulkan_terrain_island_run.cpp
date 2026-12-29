@@ -597,7 +597,7 @@ struct TerrainRecordState {
         uint32_t base = 0, total = 0;            // the patch's whole index set in the arena, any order: what the full shader draws until it is sorted
         uint64_t epoch = 0, work = 0; int mx = 0, cursor = 0;   // epoch: what the classes are for; work, cursor: the sort in progress
     };
-    std::array<uint64_t, 9> leanKey{}; uint64_t leanEpoch = 0; float leanFloorZ = 0.0f; uint64_t leanFloorVersion = UINT64_MAX; double leanMaxUs = 0.0;
+    std::array<uint64_t, 8> leanKey{}; uint64_t leanEpoch = 0; float leanFloorZ = 0.0f; uint64_t leanFloorVersion = UINT64_MAX; double leanMaxUs = 0.0;
     std::unordered_map<uint64_t, LeanPatch> leanPatches; mc2vk::OwnedBuffer leanArena; uint32_t leanUsed = 0, leanCap = 0, leanSorts = 0;
     double leanCpuUs = 0.0; uint32_t leanFrames = 0;
     uint64_t uploadedGen[mc2vk::kMaxFramesInFlight] = {UINT64_MAX, UINT64_MAX, UINT64_MAX};
@@ -1324,7 +1324,14 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
                     auto pipe = build_terrain_pipeline(specRecipe, &leanKey);
                     vlog("[TERRAIN_LEAN] compile key=%llu lean=%d ok=%d", static_cast<unsigned long long>(leanKey.bits), leanKey.lean(), static_cast<bool>(pipe));
                     return pipe;
-                }, [&rctx](mc2vk::OwnedPipeline&& pipe) { rctx.retire(std::move(pipe)); });
+                }, [&rctx](mc2vk::OwnedPipeline&& pipe) { rctx.retire(std::move(pipe)); },
+                [](auto work) {   // the same affinity-limited replay pool as the full ground pipeline above
+                    std::packaged_task task(std::move(work));
+                    auto future = task.get_future();
+                    if (!mc2vk::warm::trySpecialization(std::packaged_task<void()>(std::move(task))))
+                        return decltype(future){};
+                    return future;
+                });
             if (lv) s->leanSelected[c] = lv->get();
         }
     }
