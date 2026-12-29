@@ -488,7 +488,7 @@ if [ -n "$PRIOR_ZIPS" ]; then
 fi
 if [ "$SEED_MANIFEST" = "AUTO" ]; then
     SEED_MANIFEST="$(mktemp -d)/pipeline_recipes.bin"
-    py -3 "$REPO/tools/record_pipeline_seed.py" --install "$DEPLOY" --missions mc2_01,mc2_10,mc2_24 --out "$SEED_MANIFEST" || { echo "[seed] FAIL: could not record the seed (needs a GPU on this machine); set MC2_RELEASE_NO_SEED=1 to ship without one"; exit 1; }
+    py -3 "$REPO/tools/record_pipeline_seed.py" --install "$DEPLOY" --missions mc2_01,mc2_03,mc2_05,mc2_10,mc2_12,mc2_17,mc2_23,mc2_24,mc2_01:low,mc2_10:low,mc2_01:medium,mc2_10:medium --options high --pilot mc2_01:high --out "$SEED_MANIFEST" || { echo "[seed] FAIL: could not record the seed (needs a GPU on this machine); set MC2_RELEASE_NO_SEED=1 to ship without one"; exit 1; }
 fi
 if [ -n "$SEED_MANIFEST" ]; then
     py -3 "$REPO/tools/make_pipeline_seed.py" --manifest "$SEED_MANIFEST" --exe "$STAGE/engine/mc2.exe"         --shaders "$STAGE/engine/shaders/vulkan" --force-validate --install "$STAGE/engine/shaders/vulkan"         || { echo "[seed] FAIL: the manifest does not belong to this mc2.exe; record a new one (see --help)"; exit 1; }
