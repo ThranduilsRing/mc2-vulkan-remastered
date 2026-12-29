@@ -782,6 +782,7 @@ namespace {
 struct SoloScriptValues {
     float values[MAX_GLOBAL_MISSION_VALUES];
     Timer timers[SCENARIO_TIMER_8 - SCENARIO_TIMER_1 + 1];
+    int campaignVars[16];
 };
 std::optional<SoloScriptValues> soloScriptValues;
 }
@@ -789,6 +790,7 @@ std::optional<SoloScriptValues> soloScriptValues;
 void restoreSoloScriptValues() {
     if (!soloScriptValues) return;
     std::ranges::copy(soloScriptValues->values, globalMissionValues);
+    restoreCampaignGlobalVars(soloScriptValues->campaignVars);
     if (timerManager)
         for (int id = SCENARIO_TIMER_1; id <= SCENARIO_TIMER_8; ++id)
             *timerManager->getTimer(id) = soloScriptValues->timers[id - SCENARIO_TIMER_1];
@@ -800,6 +802,7 @@ void beginMatchScriptValues() {
     if (!soloScriptValues) {
         auto& saved = soloScriptValues.emplace();
         std::ranges::copy(globalMissionValues, saved.values);
+        saveCampaignGlobalVars(saved.campaignVars);
         for (int id = SCENARIO_TIMER_1; id <= SCENARIO_TIMER_8; ++id)
             saved.timers[id - SCENARIO_TIMER_1] = *timerManager->getTimer(id);
     }
