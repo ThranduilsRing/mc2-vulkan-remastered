@@ -462,6 +462,11 @@ struct MoverGeometry {
     bool vehicle = false;
     uint64_t pose = 0;   // moverPoseId of this run (0 = unknown: always refit)
     std::span<const CasterBox> boxes;   // this pose's bounds, one per bone; empty = unknown
+    // Deferred bounds (the island leaves boxes empty): recordMovers computes them only when the actor's pose changed.
+    const RunBones* runBones = nullptr;
+    const float* bones = nullptr;
+    uint32_t boneCount = 0;
+    uint32_t baseBone = 0;
 };
 // A live rigid prop (a turret, a demoted static owner) at this frame's pose: an instance of its type's shared prop BLAS in the movers-only TLAS (mask
 // kMaskLiveProp: one hard sun ray like a mech), with the type's own material rows so cutout geometry keeps its alpha test.

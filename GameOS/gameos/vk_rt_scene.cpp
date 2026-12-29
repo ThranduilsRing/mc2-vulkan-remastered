@@ -2464,9 +2464,10 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
         uint64_t pose;   // combined moverPoseId of the actor's runs (0 = unknown)
     };
     std::vector<TriangleGeometry> tris;
-    std::vector<std::span<const CasterBox>> triBoxes;   // parallel to tris
+    std::vector<const MoverGeometry*> triSrc;   // parallel to tris
     std::vector<Actor> actors;
     tris.reserve(geos.size());
+    triSrc.reserve(geos.size());
     for (size_t i : order) {
         const MoverGeometry& g = geos[i];
         if (g.key == 0 || g.vertices == 0 || g.indices == 0 || g.vertexCount == 0 || g.triangleCount == 0) continue;
@@ -2482,7 +2483,7 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
         t.indices = g.indices;
         t.triangleCount = g.triangleCount;
         tris.push_back(t);
-        triBoxes.push_back(g.boxes);
+        triSrc.push_back(&g);
         ++actors.back().count;
     }
 
@@ -2534,12 +2535,6 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
         m.lastSeen = frame;
         m.vehicle = a.vehicle;
         std::copy(a.anchor, a.anchor + 3, m.anchor);
-        m.boxes.clear();
-        m.boxesOk = true;
-        for (size_t t = a.start; t < a.start + a.count; ++t) {
-            if (triBoxes[t].empty()) m.boxesOk = false;
-            m.boxes.insert(m.boxes.end(), triBoxes[t].begin(), triBoxes[t].end());
-        }
         const std::span<const TriangleGeometry> g(tris.data() + a.start, a.count);
         sigs.clear();
         for (const TriangleGeometry& t : g) sigs.push_back(signatureOf(t));
@@ -2547,6 +2542,21 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
         if (act == RefitAction::Refit && moverPoseUnchanged(poseSkip, static_cast<bool>(m.blas), m.pose, a.pose)) {   // same skin input as the last good build: the BLAS holds this pose
             ++s.moverPoseSkips;
             continue;
+        }
+        m.boxes.clear();
+        m.boxesOk = true;
+        for (size_t t = a.start; t < a.start + a.count; ++t) {
+            const MoverGeometry& src = *triSrc[t];
+            if (src.runBones) {
+                std::vector<CasterBox> runBox;
+                if (runBoxes(*src.runBones, src.bones, src.boneCount, src.baseBone, runBox))
+                    m.boxes.insert(m.boxes.end(), runBox.begin(), runBox.end());
+                else
+                    m.boxesOk = false;
+            } else {
+                if (src.boxes.empty()) m.boxesOk = false;
+                m.boxes.insert(m.boxes.end(), src.boxes.begin(), src.boxes.end());
+            }
         }
         BlasJob j;
         j.geometries = g;
