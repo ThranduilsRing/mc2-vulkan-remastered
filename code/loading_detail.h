@@ -13,9 +13,9 @@ namespace mc2::loaddetail {
 
 inline std::string goalKey(std::string_view mission) {
     std::string key(mission);
-    if (key.size() > 4 && key.compare(key.size() - 4, 4, ".fit") == 0) key.resize(key.size() - 4);
     for (char& c : key)
         if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    if (key.size() > 4 && key.compare(key.size() - 4, 4, ".fit") == 0) key.resize(key.size() - 4);
     return key;
 }
 

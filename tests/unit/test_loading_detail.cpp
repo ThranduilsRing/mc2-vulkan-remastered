@@ -88,6 +88,7 @@ TEST_CASE("loading detail: mission goals are cached per mission and list visible
     using namespace mc2::loaddetail;
     cacheGoalsFrom(goals, "MC2_07.fit");
     CHECK(goalsFor("mc2_07") == (std::vector<std::string>{"Primary", "Secondary"}));
+    CHECK(goalKey("MC2_07.FIT") == "mc2_07");
     CHECK(goalsFor("mc2_08").empty());
     setGoals("mc2_08", {});
     CHECK(goalsFor("mc2_08").empty());
