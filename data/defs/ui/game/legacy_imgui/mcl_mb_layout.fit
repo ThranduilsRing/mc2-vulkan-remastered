@@ -3684,7 +3684,7 @@ GuiText {
     legacyFontId = 27322
     font = "Liberation Sans"
     fontStyle = "Regular"
-    fontSize = 8
+    fontSize = 11
     bold = false
     italic = false
     textAlign = "left"
