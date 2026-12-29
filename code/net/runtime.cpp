@@ -35,8 +35,8 @@
 #include "Gates/own/MC2_MP_STUN.h"
 #ifdef MC2_NET_RUNTIME_TESTS
 #include "doctest.h"
-#include "Platform/Process.hpp"
 #endif
+#include "Platform/Process.hpp"
 
 #ifndef MC2_NET_RUNTIME_TESTS
 extern bool useRealLOS;
