@@ -29,6 +29,7 @@ void gos_GetTerrainChunkGridInfo(int* mapSide, float* halfMap);
 #include "../../RenderCore/water_reactive.h"
 #include "water_rock_feed.h"
 #include "../../mclib/timing.h"
+#include "../../code/render_view.h"
 #include "vk_water_planar.h"
 #include "Gates/render_options.h"
 #include "water_planar_view.h"
@@ -791,8 +792,10 @@ static int run_water(
         auto& reactive = *reinterpret_cast<mc2::waterreactive::GpuFrame*>(base + reactiveOff);
         mc2::waterreactive::buffer().setMode(mc2::gate::get<"MC2_WATER_WAKE">());   // 0 = A (main), 1 = B, 2 = C
         static mc2::waterrocks::Feed rockFeed;   // WATER-SHORE-REDO: rocks and wrecks standing in the water; only the shore redo draws them
-        mc2::waterreactive::buffer().snapshot(scenarioTime, reactive,
-            shoreVariety >= 5 ? rockFeed.rocks(scenarioTime, nat->waterElevation, fsLocal.f7[3]) : std::span<const mc2::waterreactive::Rock>{}, fsLocal.f0[1], fsLocal.f0[2]);
+        // One extracted tick for both consumers: the live scenarioTime global can advance on the sim worker mid-frame.
+        const float extractedTime = mc2::render_view::clock().scenarioTime;
+        mc2::waterreactive::buffer().snapshot(extractedTime, reactive,
+            shoreVariety >= 5 ? rockFeed.rocks(extractedTime, nat->waterElevation, fsLocal.f7[3]) : std::span<const mc2::waterreactive::Rock>{}, fsLocal.f0[1], fsLocal.f0[2]);
         {
             static auto lastLog = clk::now() - std::chrono::seconds(2);
             static const bool logStats = mc2_diag::tagRequested("WATER_REACTIVE");   // MC2_DIAG_TAGS=WATER_REACTIVE
