@@ -1555,7 +1555,7 @@ void OptionsGraphics::reset(const CPrefs& newPrefs)
 namespace {
 namespace rl = mc2::options::gfxpanel::layout;
 
-struct SmallPage { float kx = 1.f, ky = 1.f, uiS = 1.f; int unitW = 0, unitH = 0; bool isSmall = false; };
+struct SmallPage { float kx = 1.f, ky = 1.f, uiS = 1.f; int unitW = 0, unitH = 0; bool isSmall = false; float drawW = 0.f, drawH = 0.f; };
 
 // The DEFAULT button of all three pages is page-local (449,254,150,32) and never moves: it gives the page scale.
 SmallPage smallPageOf(LogisticsScreen& scr, const char* resetKey)
@@ -1571,6 +1571,7 @@ SmallPage smallPageOf(LogisticsScreen& scr, const char* resetKey)
 	p.isSmall = p.uiS > 1.f;
 	p.unitW = rl::unitsFor(rl::kClickPx, p.kx);
 	p.unitH = rl::unitsFor(rl::kClickPx, p.ky);
+	p.drawW = drawW; p.drawH = drawH;
 	return p;
 }
 
@@ -1586,6 +1587,65 @@ void relayout(LogisticsScreen& scr, const std::string& key, bool textRect, F&& f
 }
 // A text rect tall enough for the readable font.
 rl::IRect taller(rl::IRect r, int h) { r.y -= (h - r.h) / 2; r.h = h; return r; }
+
+struct PageLayoutCache {
+	bool valid = false, small = false;
+	float kx = 0.f, ky = 0.f, uiS = 0.f, drawW = 0.f, drawH = 0.f;
+	int unitW = 0, unitH = 0, textScale = 0;
+	long screenW = 0, screenH = 0;
+	bool hasStamp = false;
+	std::string stampKey;
+	long stampX = 0, stampY = 0, stampW = 0, stampH = 0;
+	long baseX = 0, baseY = 0, baseW = 0, baseH = 0;
+};
+
+const char* const kAudioStampKeys[] = { "game.mcl_optionsaudio.slider.master_digital", "game.mcl_optionsaudio.button.master_digital_low_vol" };
+const char* const kGamePlayStampKeys[] = { "game.mcl_optionsgameplay.button.ai", "game.mcl_optionsgameplay.button.difficulty_level_radio_green" };
+const char* const kHotKeysStampKeys[] = { "game.mcl_optionshotkeys.text.command_header", "game.mcl_optionshotkeys.text.hotkey_header" };
+
+bool layoutCacheNeeds(LogisticsScreen& scr, PageLayoutCache& c, const SmallPage& p)
+{
+	if (!scr.hasDefsUiPage()) { c.valid = false; return false; }
+	const int ts = mc2::options::current().textScale;
+	if (!c.valid || c.small != p.isSmall || c.kx != p.kx || c.ky != p.ky || c.uiS != p.uiS ||
+		c.unitW != p.unitW || c.unitH != p.unitH || c.drawW != p.drawW || c.drawH != p.drawH ||
+		c.screenW != Environment.screenWidth || c.screenH != Environment.screenHeight || c.textScale != ts)
+		return true;
+	if (!c.hasStamp)
+		return false;
+	long x = 0, y = 0, w = 0, h = 0, bx = 0, by = 0, bw = 0, bh = 0;
+	return !scr.getDefsElementPageRect(c.stampKey, x, y, w, h) ||
+		!scr.getDefsElementBaseRect(c.stampKey, bx, by, bw, bh) ||
+		x != c.stampX || y != c.stampY || w != c.stampW || h != c.stampH ||
+		bx != c.baseX || by != c.baseY || bw != c.baseW || bh != c.baseH;
+}
+
+template <int N>
+void rememberLayout(LogisticsScreen& scr, PageLayoutCache& c, const SmallPage& p, const char* const (&stampKeys)[N])
+{
+	c = PageLayoutCache{};
+	c.valid = true;
+	c.small = p.isSmall;
+	c.kx = p.kx; c.ky = p.ky; c.uiS = p.uiS;
+	c.unitW = p.unitW; c.unitH = p.unitH;
+	c.drawW = p.drawW; c.drawH = p.drawH;
+	c.screenW = Environment.screenWidth; c.screenH = Environment.screenHeight;
+	c.textScale = mc2::options::current().textScale;
+	for (const char* key : stampKeys)
+	{
+		long bx = 0, by = 0, bw = 0, bh = 0, x = 0, y = 0, w = 0, h = 0;
+		if (!scr.getDefsElementBaseRect(key, bx, by, bw, bh) || !scr.getDefsElementPageRect(key, x, y, w, h))
+			continue;
+		if (x != bx || y != by || w != bw || h != bh)
+		{
+			c.hasStamp = true;
+			c.stampKey = key;
+			c.stampX = x; c.stampY = y; c.stampW = w; c.stampH = h;
+			c.baseX = bx; c.baseY = by; c.baseW = bw; c.baseH = bh;
+			break;
+		}
+	}
+}
 }   // namespace
 
 void OptionsAudio::init(long xOffset, long yOffset)
@@ -1729,7 +1789,13 @@ static void layoutAudioPage(LogisticsScreen& scr)
 
 void OptionsAudio::render()
 {
-	layoutAudioPage(*this);
+	static PageLayoutCache cache;
+	const SmallPage p = smallPageOf(*this, "game.mcl_optionsaudio.button.reset_button");
+	if (layoutCacheNeeds(*this, cache, p))
+	{
+		layoutAudioPage(*this);
+		rememberLayout(*this, cache, p, kAudioStampKeys);
+	}
 	LogisticsScreen::render();
 	if ( hasDefsUiPage() )
 		drawExtraRows();
@@ -2282,7 +2348,13 @@ void OptionsGamePlay::drawUnitColors()
 
 void OptionsGamePlay::render()
 {
-	layoutSmallPage();
+	static PageLayoutCache cache;
+	const SmallPage p = smallPageOf(*this, "game.mcl_optionsgameplay.button.reset_button");
+	if (layoutCacheNeeds(*this, cache, p))
+	{
+		layoutSmallPage();
+		rememberLayout(*this, cache, p, kGamePlayStampKeys);
+	}
 
 	const bool guiColors = hasDefsUiPage() && ImGui::GetCurrentContext() != nullptr;
 	if (guiColors)
@@ -2537,11 +2609,14 @@ void OptionsHotKeys::refreshHotKeyList()
 
 void OptionsHotKeys::render()
 {
+	static PageLayoutCache cache;
+	const SmallPage p = smallPageOf(*this, "game.mcl_optionshotkeys.button.reset_button");
+	if (layoutCacheNeeds(*this, cache, p))
 	{
-		const SmallPage p = smallPageOf(*this, "game.mcl_optionshotkeys.button.reset_button");
 		if (!p.isSmall) restoreDefsElementRects();
 		else for (const char* k : { "command_header", "hotkey_header" })
 			relayout(*this, std::string("game.mcl_optionshotkeys.text.") + k, false, [&](rl::IRect r) { r.y = 1; r.h = p.unitH - 1; return r; });
+		rememberLayout(*this, cache, p, kHotKeysStampKeys);
 	}
 	if (!hasDefsUiPage())
 		hotKeyList.render();

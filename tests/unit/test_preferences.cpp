@@ -1079,3 +1079,15 @@ TEST_CASE("Options hotkeys warn that a bare digit already selects a unit group")
     CHECK(has(update, "This digit already selects a unit group. Bind it anyway?"));
 }
 
+TEST_CASE("Options/1674: page layout runs only when size, text size or elements change") {
+    const std::string options = sourceOf("code/optionsarea.cpp");
+    CHECK(has(bodyOf(options, "void OptionsAudio::render()"), "if (layoutCacheNeeds(*this, cache, p))"));
+    CHECK(has(bodyOf(options, "void OptionsGamePlay::render()"), "if (layoutCacheNeeds(*this, cache, p))"));
+    CHECK(has(bodyOf(options, "void OptionsHotKeys::render()"), "if (layoutCacheNeeds(*this, cache, p))"));
+    const std::string needs = bodyOf(options, "bool layoutCacheNeeds(");
+    CHECK(has(needs, "c.textScale != ts"));
+    CHECK(has(needs, "c.drawW != p.drawW"));
+    CHECK(has(needs, "getDefsElementPageRect(c.stampKey"));
+    CHECK(has(needs, "getDefsElementBaseRect(c.stampKey"));
+}
+
