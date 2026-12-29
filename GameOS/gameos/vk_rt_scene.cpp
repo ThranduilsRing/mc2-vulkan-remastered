@@ -62,6 +62,7 @@
 #include "vulkan_mover_shadow.h"
 #include "vulkan_shadow_island_live.h"
 #include "vulkan_terrain_island.h"
+#include "vulkan_terrain_lean.h"
 #include "Gates/own/MC2_SHADOW_MOVER_SOFT.h"
 #include "Gates/own/MC2_SUN_EDGE_RAYS.h"
 
@@ -1752,8 +1753,7 @@ bool sunReachRects(float floorZ, std::vector<std::array<float, 4>>& statics, std
     const float rise = len > 0.0f ? sun[2] / len - std::abs(sun[3]) : 0.0f;
     if (!(rise > 0.01f)) return false;
     const auto add = [&](std::vector<std::array<float, 4>>& out, float x0, float y0, float x1, float y1, float zTop) {
-        const float reach = std::min(512.0f, std::max(0.0f, zTop - floorZ) / rise) + 16.0f;
-        out.push_back({x0 - reach, y0 - reach, x1 + reach, y1 + reach});
+        out.push_back(vk_terrain_detail::lean::reachRect(x0, y0, x1, y1, zTop, floorZ, rise));
     };
     for (const auto& instance : s.staticInst) {
         if (!(instance.mask & (kMaskSunProp | kMaskCutout | kMaskTree))) continue;

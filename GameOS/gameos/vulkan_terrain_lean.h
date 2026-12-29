@@ -24,6 +24,15 @@ inline uint8_t classOf(uint32_t allowed) {
     return 0;
 }
 
+// Mover shadows are known (the ground may drop its mover terms) only when the ray scene lists every mover box and the raster mover map has no caster.
+inline bool leanMoversKnown(bool rectsKnown, bool rasterCasters) { return rectsKnown && !rasterCasters; }
+
+// The ground rectangle {x0, y0, x1, y1} a caster box can shadow: the box grown by the ray reach (512 wu, less when it is low) and 16 wu.
+inline std::array<float, 4> reachRect(float x0, float y0, float x1, float y1, float zTop, float floorZ, float rise) {
+    const float reach = std::min(512.0f, std::max(0.0f, zTop - floorZ) / rise) + 16.0f;
+    return {x0 - reach, y0 - reach, x1 + reach, y1 + reach};
+}
+
 struct Inputs {
     const float* heights = nullptr; int side = 0; float halfMap = 0.0f;   // one height per vertex, row = vertex y
     const float* visual = nullptr; int visSide = 0;                         // the 4x bake (optional), (side-1)*4+1 per axis

@@ -786,7 +786,7 @@ static bool lean_prepare(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, Terr
         st.leanFloorVersion = feed.heightVersion;
     }
     static std::vector<std::array<float, 4>> statics, movers;
-    const bool known = mc2vk::rt::scene::sunReachRects(st.leanFloorZ, statics, movers);
+    const bool known = lean::leanMoversKnown(mc2vk::rt::scene::sunReachRects(st.leanFloorZ, statics, movers), mc2_vk_shadow_island_raster_casters() != 0);
     uint64_t staticHash = known ? 1469598103934665603ull : 0ull;
     for (const auto& r : statics)
         for (float v : r) staticHash = (staticHash ^ std::bit_cast<uint32_t>(v)) * 1099511628211ull;
