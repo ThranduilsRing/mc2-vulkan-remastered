@@ -613,7 +613,7 @@ TEST_CASE("net 1777 the same reliable packet lost five times in a row is sent ag
     MESSAGE("1777 lost sends: " << lossScript.dropped << ", longest gap " << longest << " ms");
     CHECK(lossScript.dropped == 5);
     CHECK_FALSE(disconnected);
-    CHECK(longest <= 500);
+    CHECK(longest <= 550);   // the 500 ms cap plus one service tick
     CHECK(longest >= 300);   // the 2 x rtt bound (400 ms) is what holds the waits, not a lucky small value
     enet_host_destroy(sender); enet_host_destroy(receiver);
     enet_deinitialize();
