@@ -128,6 +128,7 @@ struct NewPool {
     std::vector<std::thread> threads;
 };
 
+std::atomic<uint64_t> g_poolGeneration{0};
 NewPool* g_np[2]{}; // independent dispatch state for overlapping render and sim work
 
 inline void runBlock(NewPool* p, int idx) {
@@ -251,8 +252,11 @@ void stopPool() {
         for (auto& t : p->threads) t.join();
         delete p;
         p = nullptr;
+        g_poolGeneration.fetch_add(1, std::memory_order_release);   // after the join: no old worker can record any more
     }
 }
+
+uint64_t poolGeneration() { return g_poolGeneration.load(std::memory_order_acquire); }
 
 bool enabled()     { return workerCount() > 0; }
 int  workerCount() { return g_np[0] ? g_np[0]->numWorkers + g_np[1]->numWorkers : 0; }

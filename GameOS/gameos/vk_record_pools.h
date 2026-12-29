@@ -39,6 +39,9 @@ public:
         return count_++;
     }
     uint32_t count() const { std::lock_guard<std::mutex> lock(mu_); return count_; }
+    // Main thread, the old worker pool joined and no recording in flight: every identity is free again. Lanes keep their command buffers and their
+    // `used` counts, so a new thread that takes an old index continues the lane and nothing is handed out twice before its slot restarts.
+    void recycle() { std::lock_guard<std::mutex> lock(mu_); count_ = 0; ids_ = {}; }
 
 private:
     mutable std::mutex mu_;
@@ -80,6 +83,7 @@ public:
         return lane.cbs[lane.used++];
     }
 
+    void recycleParticipants() { registry_.recycle(); }
     uint32_t participantOfCaller() { return registry_.index(); }
     uint32_t participants() const { return registry_.count(); }
     uint32_t used(uint32_t slot, uint32_t participant) const { return lanes_[slot % kSlots][participant].used; }
