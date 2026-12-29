@@ -308,6 +308,13 @@ inline int planState(const fs::path& file, const Step& s) {
     return size == s.size && crc == s.crc ? 0 : 1;
 }
 
+// Every planned file lies in the game folder with the size and checksum the plan recorded (shared by the normal end and the recovery).
+inline bool planInPlace(const fs::path& game, const std::vector<Step>& plan) {
+    for (const auto& s : plan)
+        if (!matchesPlan(game / fromUtf8(s.target), s)) return false;
+    return true;
+}
+
 // Same only when both were opened and read to the end: a file a scanner holds is not the same (an edit taken for ours would be replaced).
 inline bool sameBytes(const fs::path& a, const fs::path& b) {
     std::error_code ec;
@@ -328,12 +335,30 @@ inline bool factorySetting(std::string_view name) {
     return n == "system.cfg" || n == "hiprefs.cfg" || n == "minprefs.cfg";
 }
 
+// A shipped mod file (mods/magic-*): the player edits these too, and they follow the same rule as the settings.
+inline bool factoryFile(std::string_view name) {
+    return factorySetting(name) || foldCase(name).rfind("mods/", 0) == 0;
+}
+
 // The factory settings of 0.2.1 (size and CRC-32 of res/system.cfg and res/hiprefs.cfg at vulkan-0.2.1), as install.sh does for 0.1.4:
 // 0.2.1 wrote no .mc2-factory record. minprefs.cfg of 0.2.1 is not listed: it stays the player's and ours goes beside it.
 inline bool isStock021(const fs::path& file, std::string_view name) {
     const auto n = foldCase(name);
-    const std::uint64_t size = n == "system.cfg" ? 1356 : n == "hiprefs.cfg" ? 3028 : 0;
-    const std::uint32_t sum = n == "system.cfg" ? 0xa1f93a3cu : 0x865ac5bfu;
+    // The shipped mods of 0.2.1 (size and CRC-32 at vulkan-0.2.1): they too have no record.
+    static const struct { const char* name; std::uint64_t size; std::uint32_t sum; } mods[] = {
+        {"mods/magic-ballistic-weapons/readme.txt", 1311, 0xa6ec2699u},
+        {"mods/magic-ballistic-weapons/data/objects/compbas.csv", 28352, 0xb0c3e667u},
+        {"mods/magic-ballistic-weapons/data/objects/effects.csv", 5032, 0xe190cedbu},
+        {"mods/magic-ballistic-weapons/mod.json", 490, 0x873e9b2eu},
+        {"mods/magic-brain-1.45/data/missions/corebrain.abx", 43212, 0x4f796592u},
+        {"mods/magic-brain-1.45/mod.json", 309, 0xc6589a4au},
+        {"mods/magic-gamesys-tweaks/readme.txt", 944, 0x31a271eeu},
+        {"mods/magic-gamesys-tweaks/data/missions/gamesys.fit", 39248, 0xe362eaadu},
+        {"mods/magic-gamesys-tweaks/mod.json", 571, 0x0a132116u}};
+    std::uint64_t size = n == "system.cfg" ? 1356 : n == "hiprefs.cfg" ? 3028 : 0;
+    std::uint32_t sum = n == "system.cfg" ? 0xa1f93a3cu : 0x865ac5bfu;
+    for (const auto& m : mods)
+        if (n == m.name) { size = m.size; sum = m.sum; }
     std::error_code ec;
     if (!size || fs::file_size(file, ec) != size || ec) return false;
     std::ifstream in(file, std::ios::binary);
@@ -344,14 +369,20 @@ inline bool isStock021(const fs::path& file, std::string_view name) {
 // The player changed a factory setting when theirs differs from ours and from the factory copy the last update recorded
 // (<game>/.mc2-factory/<name>, the rule of scripts/unix/install.sh). Then theirs stays and ours goes beside it as <name>.new.
 inline std::string targetFor(const fs::path& game, const fs::path& work, const std::string& source) {
-    if (!factorySetting(source)) return source;
+    if (!factoryFile(source)) return source;
     std::error_code ec;
     const auto theirs = game / fromUtf8(source);
     if (!fs::exists(theirs, ec) || sameBytes(theirs, work / "new" / fromUtf8(source))) return source;
     const auto factory = game / ".mc2-factory" / fromUtf8(source);
     if (fs::exists(factory, ec) && sameBytes(factory, theirs)) return source;
     if (isStock021(theirs, source)) return source;   // an untouched 0.2.1 file: no record of it exists
-    return source + ".new";
+    // Beside theirs, never over a file that is there: an earlier .new may hold the player's edit; only our own bytes are reused.
+    const auto ours = work / "new" / fromUtf8(source);
+    for (int n = 1;; ++n) {
+        const std::string name = source + (n == 1 ? ".new" : ".new" + std::to_string(n));
+        const auto beside = game / fromUtf8(name);
+        if (!fs::exists(fs::symlink_status(beside, ec)) || sameBytes(beside, ours)) return name;
+    }
 }
 
 // The player's own files (the list of install.sh and mc2_setup.py): a copy in the zip never replaces one that exists.
@@ -549,7 +580,7 @@ inline bool finish(const Options& o, const Journal& j) {
     std::error_code ec;
     if (j.finished) return true;
     for (const auto& s : j.plan) {
-        if (!factorySetting(s.source)) continue;
+        if (!factoryFile(s.source)) continue;
         // A retry after a failed copy: the file must still be ours, never the player's edit made in between (the old record stays then).
         // A file that cannot be read says nothing (a scanner holds it): no record, no "finished", the next start tries again.
         const int state = planState(o.game / fromUtf8(s.target), s);
@@ -566,7 +597,7 @@ inline bool finish(const Options& o, const Journal& j) {
         const auto record = o.game / ".mc2-factory" / fromUtf8(s.source);
         const auto temp = o.game / ".mc2-factory" / fromUtf8(s.source + ".tmp");
         ec.clear();
-        fs::create_directories(o.game / ".mc2-factory", ec);
+        fs::create_directories(record.parent_path(), ec);
         if (!ec) fs::copy_file(o.game / fromUtf8(s.target), temp, fs::copy_options::overwrite_existing, ec);
         const bool copied = !ec;
         if (copied && !moveFile(temp, record, o.retry)) ec = std::make_error_code(std::errc::permission_denied);   // read-only or held record
@@ -628,6 +659,8 @@ inline Outcome runPlan(const Options& o, const Journal& j) {
         if (!moveFile(fresh, game, o.retry)) return rollBack(s.target + (s.hadOld ? " is held by another program" : " could not be put in place"));
     }
     if (o.beforeStep && !o.beforeStep(step)) return {Result::Killed, {}};
+    // A scanner may have taken a placed file (mc2.exe above all) since its rename: success only when the whole plan is really in place.
+    if (!planInPlace(o.game, j.plan)) return rollBack("a new file went missing or changed before the update was complete");
     if (!durableAppend(journal, "commit")) return rollBack("the working folder cannot be written");
     if (!finish(o, j)) return {Result::Failed, "the factory settings could not be recorded; the next start tries again"};
     return {Result::Done, "updated to " + j.version};
@@ -646,9 +679,7 @@ inline Outcome recover(const Options& o) {
     }
     // Goes on only when every planned file is really in place with the size and checksum the plan recorded; a journal without them
     // (older helper) or a file a scanner took away proves nothing: undo.
-    bool complete = !j->plan.empty();
-    for (const auto& s : j->plan) complete = complete && matchesPlan(o.game / fromUtf8(s.target), s);
-    if (complete) {
+    if (!j->plan.empty() && planInPlace(o.game, j->plan)) {
         if (!durableAppend(work / "journal.txt", "commit")) {
             if (!undo(o, *j)) return {Result::Failed, "could not undo the stopped update; the next start tries again"};
             return {Result::RolledBack, "the working folder cannot be written"};

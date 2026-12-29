@@ -625,3 +625,44 @@ TEST_CASE("updater: mc2.exe must carry the version it is installed as") {
     CHECK_FALSE(exeHasVersion(game / "mc2.exe", "0.2.1"));
     fs::remove_all(game);
 }
+
+TEST_CASE("updater: a shipped mod file the player edited stays, ours goes beside it without replacing any .new") {
+    const std::string mod = "mods/magic-x/data/objects/compbas.csv";
+    const auto game = scratch("modfile");
+    auto o = install(game, makeZip({{"mc2.exe", newExe}, {mod, "ours 0.2.2"}}));
+    write(game / mod, "edited by the player");   // no record: an unknown edit
+    write(game / (mod + ".new"), "an earlier edit kept beside");
+    REQUIRE(apply(o).result == Result::Done);
+    CHECK(read(game / mod) == "edited by the player");
+    CHECK(read(game / (mod + ".new")) == "an earlier edit kept beside");
+    CHECK(read(game / (mod + ".new2")) == "ours 0.2.2");
+    CHECK(read(game / ".mc2-factory" / mod) == "ours 0.2.2");   // the record of a nested path
+    // the next update: an unchanged file (the record says it was ours) is replaced
+    auto o2 = install(game, makeZip({{"mc2.exe", newExe}, {mod, "ours 0.2.3"}}));
+    write(game / mod, "ours 0.2.2");
+    write(game / ".mc2-factory" / mod, "ours 0.2.2");
+    REQUIRE(apply(o2).result == Result::Done);
+    CHECK(read(game / mod) == "ours 0.2.3");
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: a new file that is gone before the commit is rolled back, never reported as done") {
+    const auto game = scratch("vanished");
+    auto o = install(game);
+    int steps = 0;
+    {
+        auto count = install(scratch("vanished-ref"));
+        count.beforeStep = [&](int step) { steps = std::max(steps, step + 1); return true; };
+        REQUIRE(apply(count).result == Result::Done);
+        fs::remove_all(scratch("vanished-ref"));
+    }
+    o.beforeStep = [&](int step) {
+        if (step == steps - 1) fs::remove(game / "mc2.exe");   // the scanner quarantines it after the last rename
+        return true;
+    };
+    const auto r = apply(o);
+    CHECK(r.result == Result::RolledBack);
+    CHECK(read(game / "mc2.exe") == oldExe);
+    CHECK(read(game / "data/a.txt") == "a old");
+    fs::remove_all(game);
+}
