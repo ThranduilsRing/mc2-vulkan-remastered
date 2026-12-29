@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include "call_in_rp.h"
 #include "hover_name.h"
@@ -179,6 +180,59 @@ void ControlGui::renderVehicleTab()
 
 	const bool page2Showing = !supportPage2.empty();   // the cells are drawn by renderSupportPage2
 	const mc2::StrikeCounts& strikes = LogisticsData::instance->strikes;
+	static long s_labelHeader[LAST_VEHICLE] = {};
+	static long s_labelScreen = -1;
+	static char s_label[LAST_VEHICLE][32] = {};
+	static long s_labelWidth[LAST_VEHICLE] = {};
+	if ( s_labelScreen != Environment.screenWidth )
+	{
+		s_labelScreen = Environment.screenWidth;
+		for ( auto& id : s_labelHeader ) id = 0;
+	}
+	auto labelFor = [&]( int i ) -> const char*
+	{
+		// Short names come from the text table so a translation can change them; the small strike wears the airstrike name.
+		const long id = i <= IDS_SUPPORT_NAME_SALVAGE - IDS_SUPPORT_NAME_AIRSTRIKE ? IDS_SUPPORT_NAME_AIRSTRIKE + ( strikes.on && i == 1 ? 0 : i ) : 0;
+		if ( id != s_labelHeader[i] )
+		{
+			s_label[i][0] = 0;
+			if ( id ) cLoadString( id, s_label[i], sizeof( s_label[i] ) );
+			s_labelWidth[i] =static_cast<long>( vehicleFont.width( s_label[i] ) );
+			s_labelHeader[i] = id;
+		}
+		return s_label[i];
+	};
+	const long fontH = static_cast<long>( vehicleFont.height() );
+	// One text size for every price: fit the widest shown price into the narrowest price box, and use that same
+	// size for all of them ("7000" and "10000" no longer mix two sizes).
+	// PERF-03.4: format the cost label only when the number changes (draw below is per frame).
+	static mc2gui::CostTextCache<64> s_costText;
+	struct CostLabel { bool active = false; char text[64] = {}; long width = 0; };
+	CostLabel costLabels[LAST_VEHICLE] = {};
+	long maxCostWidth = 0;
+	long minCostBox = 0;
+	for ( int i = 0; i < LAST_VEHICLE && !page2Showing; i++ )
+	{
+		if ( !strikes.shows( i ) || !vehicleCosts[i] )
+			continue;
+		const long boxW = float2long( vehicleButtons[i].location[2].x ) - float2long( vehicleButtons[i].location[0].x );
+		if ( boxW > 0 && ( minCostBox == 0 || boxW < minCostBox ) )
+			minCostBox = boxW;
+		char* costText = s_costText.get( static_cast<size_t>(i), vehicleCosts[i], buffer, [&]( char* dst ) {
+			mc2::fmt::to_buf_n(dst, mc2gui::CostTextCache<64>::kTextCap, "{:d}", mc2::fmt::as_i32(vehicleCosts[i]));
+		} );
+		if ( strikes.on )
+		{
+			std::snprintf( buffer, sizeof(buffer), "%s %ld", strikes.label( i ), strikes.left[i] );
+			costText = buffer;
+		}
+		std::snprintf( costLabels[i].text, sizeof( costLabels[i].text ), "%s", costText );
+		costLabels[i].width = static_cast<long>( vehicleFont.width( costLabels[i].text ) );
+		costLabels[i].active = true;
+		maxCostWidth = std::max( maxCostWidth, costLabels[i].width );
+	}
+	const float costScale = maxCostWidth > 0 && minCostBox > 0
+		? std::min( 1.f, static_cast<float>( minCostBox ) / static_cast<float>( maxCostWidth ) ) : 1.f;
 	for ( int i = 0; i < LAST_VEHICLE && !page2Showing; i++ )
 	{
 		if ( !strikes.shows( i ) )
@@ -215,15 +269,23 @@ void ControlGui::renderVehicleTab()
 			long top = float2long(vehicleButtons[i].location[2].y + textSkip());
 			long right = float2long(vehicleButtons[i].location[2].x);
 			long bottom = float2long(vehicleButtons[i].location[2].y + 30 + textSkip());
+			const char* label = labelFor( i );
+			const long nameW = ( right - left ) * 3 / 2;	// the picture columns are about 1.5 pictures apart
+			if ( label[0] && mc2gui::supportNameReadable( static_cast<int>( nameW ), static_cast<int>( s_labelWidth[i] ), static_cast<int>( fontH ) ) )
+			{
+				// The name hugs the picture and the price follows it, so the price stays clear of the next row's pictures.
+				const long skip = float2long( textSkip() );
+				vehicleFont.render( label, left - ( nameW - ( right - left ) ) / 2, top - skip, nameW, fontH + 2, color, 0, 2 );
+				top += fontH - skip;
+				bottom += fontH - skip;
+			}
 
-			// PERF-03.4: format the cost label only when the number changes (draw below is per frame).
-			static mc2gui::CostTextCache<64> s_costText;
-			char* costText = s_costText.get( static_cast<size_t>(i), vehicleCosts[i], buffer, [&]( char* dst ) {
-				mc2::fmt::to_buf_n(dst, mc2gui::CostTextCache<64>::kTextCap, "{:d}", mc2::fmt::as_i32(vehicleCosts[i]));
-			} );
-			if ( strikes.on )
-				std::snprintf( costText = buffer, sizeof(buffer), "%s %ld", strikes.label( i ), strikes.left[i] );
-			vehicleFont.render( costText, left, top, right - left, bottom - top, color, 0, 2 );
+			if ( costLabels[i].active )
+			{
+				const long drawW = std::max( 1L, static_cast<long>( std::lround( static_cast<float>( costLabels[i].width ) * costScale ) ) );
+				const long center = ( left + right ) / 2;
+				vehicleFont.render( costLabels[i].text, center - drawW / 2, top, drawW, bottom - top, color, 0, 2 );
+			}
 		}
 	}
 
@@ -240,9 +302,10 @@ void ControlGui::renderVehicleTab()
 	const long points = mc2::render_view::hud().resourcePoints;
 	std::snprintf( buffer, sizeof(buffer), originalStr, points );
 	const auto drawRp = [&] {
-		// The tactical map and support tab share the same panel interior.
+		// The tactical map and support tab share the same panel interior; keep a margin so even six digits
+		// stay clear of the box's right edge.
 		const auto& panel = rectInfos[0].rect;
-		const long right = panel.right - 2;
+		const long right = panel.right - 8;
 		if ( char* value = std::strstr( originalStr, "%ld" ) )
 		{
 			while ( value > originalStr && value[-1] == ' ' &&

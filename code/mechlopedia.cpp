@@ -142,6 +142,22 @@ int Mechlopedia::init()
 // ENCYCLO-UNDEFINED-FILTER-1: data rows without a resolved display name come
 // through as "undefined" (missing string ids / placeholder variants); hide
 // them from every encyclopedia list.
+// One style for the stat lines: "SPEED: 54 km/h", no space before the colon, one colon per line ("ARMOR: MEDIUM 170").
+static std::string statLine( std::string s )
+{
+	const auto first = s.find( " : " );
+	if ( first != std::string::npos )
+	{
+		s.replace( first, 3, ": " );
+		const auto second = s.find( " : ", first );
+		if ( second != std::string::npos )
+			s.replace( second, 3, " " );
+	}
+	if ( const auto k = s.find( "Km/h" ); k != std::string::npos )
+		s.replace( k, 4, "km/h" );
+	return s;
+}
+
 static bool mc2IsUndefinedName( mc2::czstring n )
 {
 	return !mc2::names::usable( std::string_view( mc2::str::from_c( n ) ) );
@@ -693,6 +709,8 @@ void Mechlopedia::MechScreen::setVehicle( LogisticsVehicle* pVehicle )
 
 	camera.setVehicle( pVehicle->getFileName().c_str(), prefs.baseColor, prefs.highlightColor, prefs.highlightColor );
 	camera.setScale( pVehicle->getScale() );
+	if ( camera.hasObject() )
+		camera.setFramedPose( 0.8f, -35.f, 15.f, 0.8f );	// fill 80% of the frame in either axis, whatever the unit's size or turn
 
 	statsListBox.removeAllItems( true );
 
@@ -714,7 +732,7 @@ void Mechlopedia::MechScreen::setVehicle( LogisticsVehicle* pVehicle )
 	// add weight stats
 	formatText = mc2msg::message<IDS_EN_WEIGHT>( pVehicle->getMaxWeight() );
 	
-	pItem->setText( formatText );
+	pItem->setText( statLine( formatText ) );
 	pItem->setColor( color );
 	statsListBox.AddItem( pItem.release() );
 
@@ -723,7 +741,7 @@ void Mechlopedia::MechScreen::setVehicle( LogisticsVehicle* pVehicle )
 
 	formatText = mc2msg::message<IDS_EN_CLASS>( pVehicle->getMechClass() );
 	
-	pItem->setText( formatText );
+	pItem->setText( statLine( formatText ) );
 	pItem->setColor( color );
 	statsListBox.AddItem( pItem.release() );
 
@@ -732,7 +750,7 @@ void Mechlopedia::MechScreen::setVehicle( LogisticsVehicle* pVehicle )
 
 	formatText = mc2msg::message<IDS_EN_ARMOR>( loadResourceString( pVehicle->getArmorClass() ), static_cast<long>(pVehicle->getArmor()) );
 	
-	pItem->setText( formatText );
+	pItem->setText( statLine( formatText ) );
 	pItem->setColor( color );
 	statsListBox.AddItem( pItem.release() );
 
@@ -742,7 +760,7 @@ void Mechlopedia::MechScreen::setVehicle( LogisticsVehicle* pVehicle )
 
 	formatText = mc2msg::message<IDS_EN_SPEED>( static_cast<long>(pVehicle->getDisplaySpeed().value_or(-1)) );
 
-	pItem->setText( formatText );
+	pItem->setText( statLine( formatText ) );
 	pItem->setColor( color );
 	statsListBox.AddItem( pItem.release() );
 
@@ -751,6 +769,9 @@ void Mechlopedia::MechScreen::setVehicle( LogisticsVehicle* pVehicle )
 		std::string descText = loadResourceString( descID );
 		cleanLegacyDescription( descText );
 		setDefsElementText( "game.mcl_en_mechs.text.description", descText );
+		// The vehicle page shares the mech page layout, whose heading says MECH STATS.
+		setDefsElementText( "game.mcl_en_mechs.text.mech_stats_header", loadResourceString( IDS_VEHICLE_STATS ) );
+		setDefsElementText( "game.mcl_en_mechs.text.mech_or_vehicle_name_header", tmpStr );	// named as the list has it
 
 		std::vector<std::string> statsItems;
 		for ( int i = 0; i < statsListBox.GetItemCount(); i++ )
@@ -809,6 +830,8 @@ void Mechlopedia::MechScreen::setMech( LogisticsVariant* pChassis, bool bShowJum
 	// from the same SimpleCamera). THEIRS did not touch this call at all; no
 	// actual collision, kept as-is.
 	camera.setScale( pChassis->getChassis()->getScale() );
+	if ( camera.hasObject() )
+		camera.setFramedPose( 0.8f, -35.f, 15.f, 0.8f );	// fill 80% of the frame in either axis, whatever the chassis or turn
 	// ENCYCLO-3D-2 diagnostic: is the chassis scale real here on fresh boot?
 	if ( mc2::gate::get<"MC2_LOG_PREVIEW">() )
 	{
@@ -833,7 +856,7 @@ void Mechlopedia::MechScreen::setMech( LogisticsVariant* pChassis, bool bShowJum
 		long houseID = pChassis->getHouseID();
 		formatText = mc2msg::message<IDS_EN_HOUSE>( loadResourceString( IDS_HOUSE0 + houseID ) );
 
-		pItem->setText( formatText );
+		pItem->setText( statLine( formatText ) );
 		pItem->setColor( color );
 		statsListBox.AddItem( pItem.release() );
 	}
@@ -842,7 +865,7 @@ void Mechlopedia::MechScreen::setMech( LogisticsVariant* pChassis, bool bShowJum
 	// add weight stats
 	formatText = mc2msg::message<IDS_EN_WEIGHT>( pChassis->getMaxWeight() );
 	
-	pItem->setText( formatText );
+	pItem->setText( statLine( formatText ) );
 	pItem->setColor( color );
 	statsListBox.AddItem( pItem.release() );
 
@@ -851,7 +874,7 @@ void Mechlopedia::MechScreen::setMech( LogisticsVariant* pChassis, bool bShowJum
 
 	formatText = mc2msg::message<IDS_EN_CLASS>( pChassis->getMechClass() );
 	
-	pItem->setText( formatText );
+	pItem->setText( statLine( formatText ) );
 	pItem->setColor( color );
 	statsListBox.AddItem( pItem.release() );
 
@@ -860,7 +883,7 @@ void Mechlopedia::MechScreen::setMech( LogisticsVariant* pChassis, bool bShowJum
 
 	formatText = mc2msg::message<IDS_EN_ARMOR>( loadResourceString( pChassis->getArmorClass() ), static_cast<long>(pChassis->getArmor()) );
 	
-	pItem->setText( formatText );
+	pItem->setText( statLine( formatText ) );
 	pItem->setColor( color );
 	statsListBox.AddItem( pItem.release() );
 
@@ -870,7 +893,7 @@ void Mechlopedia::MechScreen::setMech( LogisticsVariant* pChassis, bool bShowJum
 
 	formatText = mc2msg::message<IDS_EN_SPEED>( static_cast<long>(pChassis->getDisplaySpeed().value_or(-1)) );
 	
-	pItem->setText( formatText );
+	pItem->setText( statLine( formatText ) );
 	pItem->setColor( color );
 	statsListBox.AddItem( pItem.release() );
 
@@ -881,7 +904,7 @@ void Mechlopedia::MechScreen::setMech( LogisticsVariant* pChassis, bool bShowJum
 
 		formatText = mc2msg::message<IDS_EN_JUMP>( static_cast<long>(pChassis->getJumpRange()) * 25 );
 		
-		pItem->setText( formatText );
+		pItem->setText( statLine( formatText ) );
 		pItem->setColor( color );
 		statsListBox.AddItem( pItem.release() );
 	}
@@ -891,6 +914,8 @@ void Mechlopedia::MechScreen::setMech( LogisticsVariant* pChassis, bool bShowJum
 		std::string descText = loadResourceString( descID );
 		cleanLegacyDescription( descText );
 		setDefsElementText( "game.mcl_en_mechs.text.description", descText );
+		setDefsElementText( "game.mcl_en_mechs.text.mech_stats_header", loadResourceString( IDS_MECH_STATS ) );
+		setDefsElementText( "game.mcl_en_mechs.text.mech_or_vehicle_name_header", upper );	// named as the list has it
 
 		std::vector<std::string> statsItems;
 		for ( int i = 0; i < statsListBox.GetItemCount(); i++ )
@@ -1531,6 +1556,8 @@ void Mechlopedia::BuildingScreen::select( aTextListItem* pEntry )
 
 		camera.setBuilding( pBldg->fileName );
 		camera.setScale( pBldg->scale );
+		if ( camera.hasObject() )
+			camera.setFramedPose( 0.8f, -35.f, 15.f, 0.8f );	// same camera and framing as the unit tabs
 
 		if ( !hasDefsUiPage() )
 		{

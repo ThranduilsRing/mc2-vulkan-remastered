@@ -82,6 +82,9 @@ void aScrollBar::destroy()
 
 void aScrollBar::render()
 {
+	// Nothing to scroll: no empty frame in the list or wherever the list sits.
+	if ( !isShowing() || scrollMax <= 0 )
+		return;
 
 	topButton.moveTo( globalX() + 2, topButton.globalY() );
 	bottomButton.moveTo( globalX() + 2, bottomButton.globalY() );

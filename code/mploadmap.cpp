@@ -46,12 +46,23 @@ static const char* const kMpMaxPlayersKey  = "game.mcl_mp_loadmap.text.maximum_p
 static const char* const kMpMapNameKey     = "game.mcl_mp_loadmap.text.map_name_header";
 static const char* const kMpMissionTypeKey = "game.mcl_mp_loadmap.text.mission_type";
 static const char* const kMpMapInfoKey      = "game.mcl_mp_loadmap.text.map_info";
+static const char* const kMpMainHeaderKey   = "game.mcl_mp_loadmap.text.main_header";
+static const char* const kMpOverviewKey     = "game.mcl_mp_loadmap.rect.overview";
+static const char* const kMpInfoOutlineKey  = "game.mcl_mp_loadmap.rect.outline_rect_for_map_info_text";
 static const char* const kMpMapKey          = "game.mcl_mp_loadmap.image.this_static_is_for_the_tac_map";
 static constexpr auto kMapGroupKey = "game.mcl_mp_loadmap_list0.combo.campaign_pack";
 
 static void setMapNameToFileName( mc2::czstring pFileName, std::span<char> missionName )
 {
 	mc2::fmt::to_buf_n( missionName.data(), missionName.size(), "{}", mc2::fmt::safe(static_cast<const char*>(pFileName)) );
+}
+
+// Labels keep their value glued to the colon: "MAP NAME: x", not "MAP NAME : x".
+static std::string colonLabel( std::string s )
+{
+	for ( std::size_t p = s.find( " :" ); p != std::string::npos; p = s.find( " :", p ) )
+		s.erase( p, 1 );
+	return s;
 }
 
 static void readMapNameFromFile( FitIniFile& file, mc2::czstring pFileName, std::span<char> missionName )
@@ -182,6 +193,10 @@ void MPLoadMap::begin()
 	bIsSingle = false;
 	if ( mapListPage )
 		mapListPage->setElementVisible( kMapGroupKey, false );
+	setDefsElementText( kMpMainHeaderKey, "LOAD MAP" );
+	setDefsElementVisible( kMpMaxPlayersKey, true );
+	for ( const auto* key : {kMpOverviewKey, kMpInfoOutlineKey, kMpMapInfoKey} )
+		setDefsElementShiftY( key, 0 );
 	seedDialog( 0 );
 	setDefsElementVisible( kMpRulesButtonKey, false );
 
@@ -196,6 +211,10 @@ void MPLoadMap::beginSingleMission()
 	LogisticsDialog::begin();
 
 	bIsSingle = true;
+	setDefsElementText( kMpMainHeaderKey, "SOLO MISSION" );
+	setDefsElementVisible( kMpMaxPlayersKey, false );
+	for ( const auto* key : {kMpOverviewKey, kMpInfoOutlineKey, kMpMapInfoKey} )
+		setDefsElementShiftY( key, -18 );
 	group = 0;
 	groups = {"Stock MC2", "Loose maps"};
 	packRows.clear();
@@ -687,6 +706,8 @@ void MPLoadMap::updateMapInfo()
 	selMapName.clear();
 	for ( const auto* key : {kMpMapNameKey, kMpMissionTypeKey, kMpMaxPlayersKey, kMpMapInfoKey} )
 		setDefsElementText( key, "" );
+	setDefsElementVisible( kMpMaxPlayersKey, !bIsSingle );
+	setDefsElementVisible( kMpInfoOutlineKey, !bIsSingle );	// the single page frames the description only when there is one
 	setDefsElementTextureNode( kMpMapKey, 0 );
 	int sel = mapList.GetSelectedItem();
 	if ( sel != -1 )
@@ -725,22 +746,22 @@ void MPLoadMap::updateMapInfo()
 				packed ? stem.c_str() : selMapName.c_str(), true, packed ? &preview : nullptr );
 			setDefsElementTextureNode( kMpMapKey, textureHandle );
  
-			setDefsElementText( kMpMapNameKey, mc2msg::message<IDS_MP_LM_MAP_LIST_MAP_NAME>(
-				missionName[0] ? missionName : (packed ? stem.c_str() : selMapName.c_str()) ) );
+			const char* title = missionName[0] ? missionName : (packed ? stem.c_str() : selMapName.c_str());
+			setDefsElementText( kMpMapNameKey, colonLabel( mc2msg::message<IDS_MP_LM_MAP_LIST_MAP_NAME>( title ) ) );
 
 			unsigned long type = 0;
 			if ( NO_ERR == file.readIdULong( "MissionType", type ) && type <= IDS_MP_LM_TYPE9 - IDS_MP_LM_TYPE0 )
 			{
-				setDefsElementText( kMpMissionTypeKey, mc2msg::message<IDS_MP_LM_MAP_LIST_TYPE>(
-					loadResourceString( IDS_MP_LM_TYPE0 + type ) ) );
+				setDefsElementText( kMpMissionTypeKey, colonLabel( mc2msg::message<IDS_MP_LM_MAP_LIST_TYPE>(
+					loadResourceString( IDS_MP_LM_TYPE0 + type ) ) ) );
 			}
 			unsigned long numPlayers = 0;
-			if ( bIsSingle )
-				numPlayers = 1;
-			else
+			if ( !bIsSingle )
+			{
 				file.readIdULong( "MaximumNumberOfPlayers", numPlayers );
-			if ( numPlayers > 0 )
-				setDefsElementText( kMpMaxPlayersKey, mc2msg::message<IDS_MP_LM_MAP_LIST_MAX_PLAYERS>( numPlayers ) );
+				if ( numPlayers > 0 )
+					setDefsElementText( kMpMaxPlayersKey, mc2msg::message<IDS_MP_LM_MAP_LIST_MAX_PLAYERS>( numPlayers ) );
+			}
 
 			char blurb[1024];
 			blurb[0] = 0;
@@ -758,6 +779,18 @@ void MPLoadMap::updateMapInfo()
 				}
 			}
 
+			if ( bIsSingle )
+			{
+				auto trim = []( std::string_view s ) {
+					while ( !s.empty() && ( s.front() == ' ' || s.front() == '\t' || s.front() == '\r' || s.front() == '\n' ) ) s.remove_prefix( 1 );
+					while ( !s.empty() && ( s.back() == ' ' || s.back() == '\t' || s.back() == '\r' || s.back() == '\n' ) ) s.remove_suffix( 1 );
+					return s;
+				};
+				const std::string_view b = trim( blurb );
+				if ( !b.empty() && mc2::str::iequals( b, trim( title ) ) )
+					blurb[0] = 0;
+				setDefsElementVisible( kMpInfoOutlineKey, blurb[0] && !b.empty() );
+			}
 			setDefsElementText( kMpMapInfoKey, blurb );
 			CObjectives all( 0 );
 			if ( NO_ERR == file.seekBlock( "Team0Objectives" ) ) all.Read( &file );

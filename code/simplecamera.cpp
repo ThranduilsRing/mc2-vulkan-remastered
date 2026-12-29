@@ -422,7 +422,7 @@ void SimpleCamera::render(long xOffset, long yOffset)
 						// different panel. Fit the current pose before either renderer draws it.
 						if ( framed_ && w > 1.f && h > 1.f && pw > 0.f && ph > 0.f )
 						{
-							scale = std::min( fillFrac_ * ph / h, 0.94f * pw / w );
+							scale = std::min( fillFrac_ * ph / h, widthFrac_ * pw / w );
 							floorY_ = ( bounds[1] + bounds[3] + h * scale ) * 0.5f;
 						}
 						const float cx = (g_previewBoundsMinX + g_previewBoundsMaxX) * 0.5f;
@@ -660,7 +660,7 @@ long SimpleCamera::update()
 				{
 					// Size ~ 1/tan(fov/2) at a fixed distance (a long lens: moving the camera in distorts the
 					// model and pushes it into the near plane); then centre across and vertically.
-					const float su = std::max(h / (fillFrac_ * rh), w / (0.94f * rw));	// unclamped: the converged size
+					const float su = std::max(h / (fillFrac_ * rh), w / (widthFrac_ * rw));	// unclamped: the converged size
 					const float s = std::clamp(su, 0.5f, 2.f);
 					floorY_ = 0.5f * ( bounds[1] + bounds[3] ) + 0.5f * h / su;	// predicted feet row after this fit step (centred, scaled by 1/s)
 					framedFov_ = 2.f * std::atan(std::tan(framedFov_ * 0.5f * DEGREES_TO_RADS) * s) / DEGREES_TO_RADS;
@@ -675,11 +675,17 @@ long SimpleCamera::update()
 				if ( fitIters_ > 0 )
 					--fitIters_;
 				const float cx = 0.5f * (bounds[0] + bounds[2]), rw = bounds[2] - bounds[0];
-				const float half = std::max(cx - drawn_[0], drawn_[2] - cx);
+				// Vehicles and buildings stand still (their origin is off the middle, so a swing would carry them out of the
+				// frame): keep them centred across and widen only for a manual turn.
+				const bool still = !dynamic_cast<Mech3DAppearance*>(pObject.get());
+				const float half = still ? 0.5f * (drawn_[2] - drawn_[0]) : std::max(cx - drawn_[0], drawn_[2] - cx);
+				if ( still )
+					fudgeX += cx - 0.5f * (drawn_[0] + drawn_[2]);
 				maxHalf_ = std::max(maxHalf_, half);
-				if (half > 0.47f * rw)
+				const float swayHalf = 0.5f * widthFrac_;
+				if (half > swayHalf * rw && !( still && fitIters_ > 0 ))
 				{
-					const float s = std::min(half / (0.47f * rw), 2.f);
+					const float s = std::min(half / (swayHalf * rw), 2.f);
 					framedFov_ = 2.f * std::atan(std::tan(framedFov_ * 0.5f * DEGREES_TO_RADS) * s) / DEGREES_TO_RADS;
 					fudgeY += ( bounds[1] + bounds[3] ) * 0.5f - ( drawn_[1] + drawn_[3] ) * 0.5f;
 					++widens_;
@@ -727,7 +733,7 @@ long SimpleCamera::update()
 		{
 			// Idle turntable once the fit has settled; the clock keeps running while paused so a drag does not bank a jump.
 			const double now = std::chrono::duration<double>( std::chrono::steady_clock::now().time_since_epoch() ).count();
-			if ( fitIters_ == 0 && !turntablePaused_ && turntableLastT_ > 0.0 )
+			if ( fitIters_ == 0 && !turntablePaused_ && turntableLastT_ > 0.0 && dynamic_cast<Mech3DAppearance*>(pObject.get()) )
 			{
 				const float step = 10.f * static_cast<float>(std::min(now - turntableLastT_, 0.1));
 				swayPhase_ += step / 30.f; rotation = swayBase_ + 30.f * std::sin(swayPhase_);	// +-30 deg swing, peak 10 deg/s
@@ -736,7 +742,7 @@ long SimpleCamera::update()
 				if (previousTurn < 360.f && turnAccum_ >= 360.f)
 					if (mc2_diag::tagRequested("MECH_PREVIEW_FIT"))
 						MC2_LOG(Ui, Info, "[MECH_PREVIEW_FIT] chassis={} maxHalfW={} limit={} rectHalf={} widens={} fov={}",
-							fitChassis_, maxHalf_, 0.47f * (bounds[2] - bounds[0]), 0.5f * (bounds[2] - bounds[0]), widens_, framedFov_);
+							fitChassis_, maxHalf_, 0.5f * widthFrac_ * (bounds[2] - bounds[0]), 0.5f * (bounds[2] - bounds[0]), widens_, framedFov_);
 			}
 			turntableLastT_ = now;
 			pObject->rotation = this->rotation;

@@ -6,6 +6,10 @@
 #include "mc2format.h"
 #include <cstring>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
 
 namespace {
 // Verbatim shape of the old per-frame code.
@@ -56,4 +60,23 @@ TEST_CASE("support panel cost cache: hit formats nothing, miss formats once, slo
     CHECK(std::strcmp(cache.get(9, 7, scratch, fmtFn(7)), "7") == 0);
     cache.get(9, 7, scratch, fmtFn(7));
     CHECK(formats == before + 2);
+}
+
+TEST_CASE("support names: readable when the fitted name stays 9 px high")
+{
+    CHECK(mc2gui::supportNameReadable(40, 40, 9));
+    CHECK(mc2gui::supportNameReadable(40, 45, 11));
+    CHECK_FALSE(mc2gui::supportNameReadable(40, 80, 11));
+}
+
+TEST_CASE("support page: every price uses the widest price's size and RP keeps clear of the box edge")
+{
+    const auto path = std::filesystem::path(MC2_REPO_ROOT) / "code" / "controlgui_vehicle.cpp";
+    std::ifstream in(path, std::ios::binary);
+    REQUIRE(in.good());
+    const std::string src((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    CHECK(src.find("const float costScale = maxCostWidth > 0 && minCostBox > 0") != std::string::npos);
+    CHECK(src.find("vehicleFont.render( costLabels[i].text, center - drawW / 2, top, drawW, bottom - top, color, 0, 2 );") != std::string::npos);
+    CHECK(src.find("vehicleFont.render( costText, left, top, right - left, bottom - top, color, 0, 2 );") == std::string::npos);
+    CHECK(src.find("const long right = panel.right - 8;") != std::string::npos);
 }

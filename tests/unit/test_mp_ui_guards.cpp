@@ -169,3 +169,45 @@ TEST_CASE("multiplayer directories include their trailing separator")
     CHECK(multiplayerFolder("transcripts", "/") == "data/multiplayer/transcripts/");
     CHECK(multiplayerFolder("insignia", "\\") == "data\\multiplayer\\insignia\\");
 }
+TEST_CASE("solo mission page drops multiplayer wording")
+{
+    const auto cpp = source("code/mploadmap.cpp");
+    CHECK(has(cpp, "setDefsElementText( kMpMainHeaderKey, \"SOLO MISSION\" );"));
+    CHECK(has(cpp, "setDefsElementVisible( kMpMaxPlayersKey, !bIsSingle );"));
+    CHECK(has(cpp, "mc2::str::iequals( b, trim( title ) )"));
+}
+TEST_CASE("solo mission list closes its background seams and labels have no space before the colon")
+{
+    const auto cpp = source("code/mploadmap.cpp");
+    CHECK(has(cpp, "static std::string colonLabel( std::string s )"));
+    CHECK(has(cpp, "colonLabel( mc2msg::message<IDS_MP_LM_MAP_LIST_MAP_NAME>( title ) )"));
+    CHECK(has(cpp, "colonLabel( mc2msg::message<IDS_MP_LM_MAP_LIST_TYPE>"));
+    const char* lists[] = {
+        "data/defs/ui/game/legacy_imgui/mcl_mp_loadmap_list0.fit",
+        "data/defs/ui/packages/legacy_imgui/game/mcl_mp_loadmap_list0.fit",
+        "data/defs/ui/packages/default/game/mcl_mp_loadmap_list0.fit",
+    };
+    for (const char* rel : lists)
+    {
+        const auto fit = source(rel);
+        CHECK_FALSE(has(fit, "125,133,231,327"));
+        CHECK(has(fit, "125,133,232,328"));
+    }
+    const char* pages[] = {
+        "data/defs/ui/game/legacy_imgui/mcl_mp_loadmap.fit",
+        "data/defs/ui/packages/legacy_imgui/game/mcl_mp_loadmap.fit",
+        "data/defs/ui/packages/default/game/mcl_mp_loadmap.fit",
+    };
+    for (const char* rel : pages)
+    {
+        const auto fit = source(rel);
+        CHECK_FALSE(has(fit, "125,461,232,11"));
+        CHECK_FALSE(has(fit, "357,133,327,339"));
+        CHECK(has(fit, "125,460,232,12"));
+        CHECK(has(fit, "356,133,328,339"));
+        CHECK_FALSE(has(fit, "MAP NAME : %s"));
+        CHECK_FALSE(has(fit, "MISSION TYPE : %s"));
+        CHECK(has(fit, "MAP NAME: %s"));
+        CHECK(has(fit, "MISSION TYPE: %s"));
+    }
+}
