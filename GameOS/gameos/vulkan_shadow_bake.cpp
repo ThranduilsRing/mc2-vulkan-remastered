@@ -1480,7 +1480,8 @@ void ShadowBake::prewarmStep() {
     mc2_hitch2::Scope stepScope("shadow.inc.prewarm");
     const auto stop = [this] { prewarmPending_ = false; prewarmHeights_.reset(); };
     if (prewarmStep_ == 0) { if (!ensureTransients()) stop(); ++prewarmStep_; return; }
-    if (prewarmStep_ == 1) { if (!ensureIncremental(false)) stop(); ++prewarmStep_; return; }
+    // Idle cleanup needs incParams_, which a failed buffer allocation never publishes: give the step-0 transients back here.
+    if (prewarmStep_ == 1) { if (!ensureIncremental(false)) { releaseTransients(); stop(); } ++prewarmStep_; return; }
     if (prewarmStep_ == 2) { if (heights_.empty() && !readHeightGrid()) stop(); ++prewarmStep_; return; }
     const VkDeviceSize bytes = heights_.size() * sizeof(float);
     while (prewarmPar_ < mc2vk::kMaxFramesInFlight && (bytes == 0 || incHeights_[prewarmPar_] || incHeightsGen_[prewarmPar_] == heightsGen_)) {
