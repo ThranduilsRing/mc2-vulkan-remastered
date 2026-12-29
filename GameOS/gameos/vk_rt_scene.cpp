@@ -1743,9 +1743,9 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
 bool sunReachRects(float floorZ, std::vector<std::array<float, 4>>& statics, std::vector<std::array<float, 4>>& movers) {
     statics.clear();
     movers.clear();
-    if (!State::exists()) return true;   // no ray scene: no ray shadow anywhere
+    if (!State::exists()) return false;   // no ray scene: the raster mover map casts the mech shadows and its casters are not listed here
     State& s = State::instance();
-    if (!s.tlas) return true;
+    if (!s.tlas) return false;
     float sun[4]{};
     if (!readMoverShadowSun(sun)) return false;
     const float len = std::sqrt(sun[0] * sun[0] + sun[1] * sun[1] + sun[2] * sun[2]);
@@ -1774,10 +1774,15 @@ bool sunReachRects(float floorZ, std::vector<std::array<float, 4>>& statics, std
         add(statics, lo[0], lo[1], hi[0], hi[1], hi[2]);
     }
     if (s.moverTlasDirty && s.instStage.empty() && s.moverLive != 0) return false;
-    for (const auto& instance : s.instStage) {   // live movers and rigid props: a generous box around the instance origin (a mech, its limbs and its weapons)
-        const float x = instance.transform.matrix[0][3], y = instance.transform.matrix[1][3];
-        if (!std::isfinite(x + y)) return false;
-        add(movers, x - 256.0f, y - 256.0f, x + 256.0f, y + 256.0f, floorZ + 512.0f);
+    // Casters that only the raster mover map draws (sway props, types without a BLAS, movers without one) have no box here: unknown.
+    if (s.liveSway != 0 || s.liveNoBlas != 0 || !s.moverBoxesOk) return false;
+    for (const Mover& m : s.movers)
+        if (!m.blas) return false;
+    for (const CasterBox& b : s.moverBoxes) {   // the world boxes the mover mask is built from (the mech instances' own transforms are the identity)
+        float half[3];
+        for (int axis = 0; axis < 3; ++axis) half[axis] = std::abs(b.ax[0][axis]) + std::abs(b.ax[1][axis]) + std::abs(b.ax[2][axis]);
+        if (!std::isfinite(b.c[0] + b.c[1] + b.c[2] + half[0] + half[1] + half[2])) return false;
+        add(movers, b.c[0] - half[0], b.c[1] - half[1], b.c[0] + half[0], b.c[1] + half[1], b.c[2] + half[2]);
     }
     return true;
 }
