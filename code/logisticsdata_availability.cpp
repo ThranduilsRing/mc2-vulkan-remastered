@@ -241,6 +241,7 @@ long LogisticsData::updateAvailability()
 					LogisticsComponent* pComp = getComponent(componentArray[i]).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
 					if ( !pComp || !pComp->isAvailable() ) // unavailable componets
 					{
+						MC2_LOG(Ui, Info, "[PURCHASE_HIDDEN] {} not sold: part {:d} {} is not in the purchase file", mc2::fmt::safe(variant->getName().c_str()), mc2::fmt::as_i32(componentArray[i]), mc2::fmt::safe(pComp ? pComp->getName() : "(no such part)"));
 						bRight= false;
 						break;
 					}
