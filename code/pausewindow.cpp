@@ -48,6 +48,8 @@ extern unsigned long scenarioResult;
 extern bool loadInMissionSave;
 extern bool saveInMissionSave;
 
+static constexpr long kPauseBindShift = 0x01000000, kPauseBindCtrl = 0x10000000, kPauseBindAlt = 0x00100000;
+
 bool aborted = false;
 
 MoveInfo PauseWindow::moveInfo[8] = 
@@ -833,9 +835,65 @@ void PauseWindow::render()
 	drawRect( backgrounds[0], 0xff000000 );
 	drawRect( backgrounds[1], 0xff000000 );
 
+	char shift[32], control[32], alt[32];
+	cLoadString( IDS_SHIFT, shift, 31 );
+	cLoadString( IDS_CONTROL, control, 31 );
+	cLoadString( IDS_ALT, alt, 31 );
+	auto keyText = [&]( long key )
+	{
+		std::string s;
+		if ( key & kPauseBindShift ) { s += shift; s += '+'; }
+		if ( key & kPauseBindCtrl ) { s += control; s += '+'; }
+		if ( key & kPauseBindAlt ) { s += alt; s += '+'; }
+		const char* name = gos_DescribeKey( ( key & 0x000fffff ) << 8 );
+		name = name ? name : "?";
+		s += std::string( name ) == "Escape" ? "ESC" : name;
+		return s;
+	};
+	const auto* cmds = MissionInterfaceManager::getCommands();
+	const MissionInterfaceManager::COMMAND objectiveCmd = static_cast<MissionInterfaceManager::COMMAND>( &MissionInterfaceManager::showObjectives );
+	const MissionInterfaceManager::COMMAND pauseCmd = &MissionInterfaceManager::togglePause;
+	long objectiveKey = 0, returnKey = 0;
+	for ( int i = 0; i < MAX_COMMAND; ++i )
+	{
+		if ( cmds[i].function == objectiveCmd )
+			objectiveKey = cmds[i].key;
+		else if ( cmds[i].function == pauseCmd && cmds[i].hotKeyDescriptionText != -1 )
+			returnKey = cmds[i].key;
+	}
+	std::string hints[7];
+	if ( objectiveKey ) hints[OBJECTIVES] = " (" + keyText( objectiveKey ) + ")";
+	if ( returnKey ) hints[RETURN] = " (" + keyText( returnKey ) + ")";
+	hints[OPTIONS] = " (" + std::string( control ) + "+O)";
 	for ( int i = 0; i < buttonCount; i++ )
 	{
+		ButtonData* bd = buttons[i].data;
+		const int id = buttons[i].ID;
+		const char* hint = ( id >= 0 && id < 7 ) ? hints[id].c_str() : "";
+		if ( !bd || !bd->textID || !hint[0] )
+		{
+			buttons[i].render();
+			continue;
+		}
+		char base[256] = {}, label[256] = {};
+		cLoadString( bd->textID, base, sizeof( base ) );
+		std::snprintf( label, sizeof( label ), "%s%s", base, hint );
+		const long textID = bd->textID;
+		bd->textID = 0;
 		buttons[i].render();
+		bd->textID = textID;
+		if ( buttons[i].state != ControlButton::HIDDEN )
+		{
+			const unsigned long color = bd->textColors[buttons[i].state];
+			gos_TextSetAttributes( bd->textFont.getTempHandle(), color, bd->textFont.getSize(), true, true, false, false, 2 );
+			DWORD width; int visTop, visBot;
+			gos_TextVisualBounds( &width, &visTop, &visBot, label );
+			bd->textFont.render( label, buttons[i].location[0].x,
+				( buttons[i].location[0].y + buttons[i].location[2].y ) / 2 - ( visTop + visBot + 1 ) / 2,
+				buttons[i].location[2].x - buttons[i].location[0].x,
+				buttons[i].location[2].y - buttons[i].location[0].y,
+				color, 0, 2 );
+		}
 	}
 
 	for (int i = 0; i < staticCount; i++ )
@@ -904,6 +962,24 @@ void PauseWindow::init( FitIniFile& file )
 		for ( int i = 0; i < buttonCount; i++ )
 		{
 			buttons[i].move( 0, -ControlGui::hiResOffsetY );
+		}
+	}
+
+	ControlButton* firstPause = buttonById(OBJECTIVES);
+	ControlButton* lastPause = buttonById(RETURN);
+	if ( firstPause && lastPause && firstPause->location[0].y < lastPause->location[2].y )
+	{
+		const float h = firstPause->location[2].y - firstPause->location[0].y;
+		const float gaps = lastPause->location[2].y - firstPause->location[0].y - 7.f * h;
+		const float big = 10.f, small = gaps > 2.f * big ? ( gaps - 2.f * big ) * 0.25f : gaps / 6.f;
+		float y = firstPause->location[0].y;
+		for ( int id = OBJECTIVES; id <= RETURN; ++id )
+		{
+			ControlButton* b = buttonById( id );
+			if ( !b )
+				continue;
+			b->move( 0, y - b->location[0].y );
+			y += h + ( ( id == OPTIONS || id == EXIT ) ? big : small );
 		}
 	}
 
