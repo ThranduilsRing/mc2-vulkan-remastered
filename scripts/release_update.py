@@ -64,7 +64,7 @@ UPDATE_NOTE_SOURCE = "READ_ME_FIRST_UPDATE.txt"
 PACK_EXT = {".ktx2", ".glb", ".gltf", ".tga", ".ase"}
 NOT_PACKED = ("data/missions/", "data/model_overrides/")
 # Notice files every zip carries; never a difference between releases.
-NOTICES = {"license.txt", "eula.txt", "licenses.md", "third_party_notices.md", "third_party_notices.txt"}
+NOTICES = {"license", "eula.txt", "licenses.md", "microsoft-files.txt","third_party_notices.md", "third_party_notices.txt"}
 # Files the 0.1.4 update put on a player's disk that this release no longer ships, and that nothing reads any more. A zip cannot delete,
 # so each stays on disk: only these exact names (casefolded, no pattern) may, every other left-over file still fails verify.
 # Proof of "no reader" (12-24): the engine loads shaders/vulkan/<name>.spv only (loadSpv / spv_dir() call sites in GameOS/gameos);

@@ -314,8 +314,8 @@ def package(args: argparse.Namespace) -> int:
                 copy_zip(archive, stage, lambda n: engine_skip(n) or is_data(n))
         shutil.copytree(runtime, stage, dirs_exist_ok=True)
         shutil.copyfile(REPO / "scripts" / "run-mc2-macos.sh", stage / "run-mc2")
-        for notice in ("CREDITS.txt", "EULA.txt", "license.txt", "LICENSES.md", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.txt"):
-            shutil.copyfile(REPO / notice if notice == "license.txt" else REPO / "release" / "notices" / notice, stage / notice)
+        for notice in ("CREDITS.txt", "EULA.txt", "LICENSE", "LICENSES.md", "microsoft-files.txt", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.txt"):
+            shutil.copyfile(REPO / notice if notice == "LICENSE" else REPO / "release" / "notices" / notice, stage / notice)
         shutil.copytree(REPO / "release" / "licenses", stage / "licenses", dirs_exist_ok=True)
         if args.bundle_data:
             for archive in data_zips(args.zip_dir):
