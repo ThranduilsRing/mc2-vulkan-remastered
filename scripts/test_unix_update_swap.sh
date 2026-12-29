@@ -164,4 +164,15 @@ g=$work/mac2; mkgame "$g"; mkapp boom; mrun "$g" "" && bad "mac: a failed folder
 [ "$(sed -n 1p "$g/.mc2-update/state.txt")" = rolledback ] || bad "mac: no rolledback state"
 g=$work/mac3; mkgame "$g"; mkapp; mrun "$g" "" || bad "mac: the update failed: $(cat "$g/.mc2-update/state.txt")"
 [ ! -e "$work/apps/M.app/old.txt" ] && [ -d "$work/apps/.M.app.previous" ] && [ "$(tail -n 1 "$g/mc2")" = "# new" ] && [ -f "$g/paks/new.mc2pak" ] || bad "mac: app or folder not new, or the old app not kept"
+# A full disk while unpacking says so and leaves the old game: too little free space, and tar itself reporting no space.
+realtar=$(command -v tar); mkdir -p "$work/fullbin"
+printf '#!/bin/sh\necho "Filesystem 1024-blocks Used Available Capacity Mounted on"\necho "x 100 99 1 99%% /"\n' > "$work/fullbin/df"; chmod +x "$work/fullbin/df"
+g=$work/full1; mkgame "$g"
+env PATH="$work/fullbin:$PATH" sh "$pkg/apply_update.sh" --game "$g" --package "$work/pkg.tar.gz" --update "$zipf" --version 2.0.0 --wait-pid 999999 >/dev/null 2>&1 && bad "a full disk was accepted"
+grep -q 'disk is full' "$g/.mc2-update/state.txt" && grep -Eq 'needs [0-9]+ MB' "$g/.mc2-update/state.txt" && [ "$(tail -n 1 "$g/mc2")" = "# old" ] || bad "full disk check: $(cat "$g/.mc2-update/state.txt")"
+printf '#!/bin/sh\ncase "$1" in -x*) echo "tar: No space left on device" >&2; exit 2;; esac\nexec "%s" "$@"\n' "$realtar" > "$work/fullbin/tar"; chmod +x "$work/fullbin/tar"
+printf '#!/bin/sh\necho "Filesystem 1024-blocks Used Available Capacity Mounted on"\necho "x 100 0 99999999 0%% /"\n' > "$work/fullbin/df"
+g=$work/full2; mkgame "$g"
+env PATH="$work/fullbin:$PATH" sh "$pkg/apply_update.sh" --game "$g" --package "$work/pkg.tar.gz" --update "$zipf" --version 2.0.0 --wait-pid 999999 >/dev/null 2>&1 && bad "tar out of space was accepted"
+grep -q 'disk is full' "$g/.mc2-update/state.txt" && [ "$(tail -n 1 "$g/mc2")" = "# old" ] || bad "tar out of space: $(cat "$g/.mc2-update/state.txt")"
 exit $code

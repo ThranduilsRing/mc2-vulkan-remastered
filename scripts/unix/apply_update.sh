@@ -107,9 +107,24 @@ echo "$$" > "$state_dir/helper.pid" 2>/dev/null   # the game settles an "applyin
 state applying
 rm -rf "$work/pkg" "$work/zips"
 mkdir -p "$work/pkg" "$work/zips" || fail "the working folder cannot be written."
-if [ -n "$mac" ]; then ditto -x -k "$package" "$work/pkg" >> "$log" 2>&1 || fail "the package could not be unpacked: download the update again."
-else tar -xzf "$package" -C "$work/pkg" >> "$log" 2>&1 || fail "the package could not be unpacked: download the update again."
+# Say plainly when the disk is full: check the room the unpacked package needs, and also catch an unpack that runs out of space.
+if [ -n "$mac" ]; then
+    need_kb=$(unzip -l "$package" 2>/dev/null | awk 'END {print $1}')
+else
+    need_kb=$(LC_ALL=C tar -tzvf "$package" 2>/dev/null | awk '{ for (i = 2; i < NF; i++) if ($(i + 1) ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/ || $(i + 1) ~ /^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)$/) { if ($i ~ /^[0-9]+$/) s += $i; break } } END { print s }')
 fi
+case $need_kb in ''|*[!0-9]*) need_kb= ;; esac
+free_kb=$(df -Pk "$work" 2>/dev/null | awk 'NR == 2 {print $4}')
+case $free_kb in ''|*[!0-9]*) free_kb= ;; esac
+full="the disk is full: the update needs more free space."
+[ -z "$need_kb" ] || full="the disk is full: the update needs $(( (need_kb + 1048575) / 1048576 )) MB free."
+if [ -n "$need_kb" ] && [ -n "$free_kb" ] && [ "$need_kb" -gt $((free_kb * 1024)) ]; then fail "$full"; fi
+if [ -n "$mac" ]; then
+    unpack_err=$(ditto -x -k "$package" "$work/pkg" 2>&1) || { printf '%s\n' "$unpack_err" >> "$log" 2>/dev/null; case $unpack_err in *[Nn]o\ space*|*not\ enough\ space*) fail "$full" ;; esac; fail "the package could not be unpacked: download the update again."; }
+else
+    unpack_err=$(tar -xzf "$package" -C "$work/pkg" 2>&1) || { printf '%s\n' "$unpack_err" >> "$log" 2>/dev/null; case $unpack_err in *[Nn]o\ space*|*not\ enough\ space*) fail "$full" ;; esac; fail "the package could not be unpacked: download the update again."; }
+fi
+[ -z "$unpack_err" ] || printf '%s\n' "$unpack_err" >> "$log" 2>/dev/null
 
 if [ -n "$mac" ]; then
     newapp=$(find "$work/pkg" -maxdepth 2 -name '*.app' -type d | head -n 1)
