@@ -620,7 +620,7 @@ TEST_CASE("net 1777 the same reliable packet lost five times in a row is sent ag
 }
 namespace {
 std::uint32_t blackoutUntil = 0;
-int dropEverythingUntil(ENetHost*, ENetEvent*) { return ENET_TIME_LESS(enet_time_get(), blackoutUntil) ? 1 : 0; }
+int dropEverythingUntil(ENetHost*, ENetEvent*) { return static_cast<std::int32_t>(enet_time_get() - blackoutUntil) < 0 ? 1 : 0; }
 }
 
 TEST_CASE("net 1777 a silent line is not given up earlier than before the resend cap") {
