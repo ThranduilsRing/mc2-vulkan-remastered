@@ -81,8 +81,9 @@ void begin() {
 // reboot or crash: its pids may name strangers now.
 bool helperRunning(const fs::path& root) {
     std::error_code ec;
-    const auto age = fs::file_time_type::clock::now() - fs::last_write_time(root / "helper.pid", ec);
-    if (ec || age >= std::chrono::hours(24)) return false;
+    const auto written = fs::last_write_time(root / "helper.pid", ec);
+    if (ec) return false;
+    if (fs::file_time_type::clock::now() - written >= std::chrono::hours(24)) return false;
     for (const int pid : parsePids(readText(root / "helper.pid", 64)))
         if (mc2::platform::ProcessAlive(pid)) return true;
     return false;
