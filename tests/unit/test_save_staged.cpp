@@ -15,6 +15,7 @@
 #include "file.h"
 #include "inifile.h"
 #include "packet.h"
+#include "timing.h"
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -469,4 +470,26 @@ TEST_CASE("mission load staged/a short or empty packet refuses the load before t
             expectLoadRefused(v2, save);
         }
     }
+}
+
+TEST_CASE("scenario timer snapshot restores every field, expired, paused-updating and running alike") {
+    Timer running, expired, paused;
+    running.setTimer(50.1f);
+    expired.setTimer(0.0f);
+    paused.setTimer(12.25f);
+    paused.setUpdateWhilePaused(true);
+    const Timer::State a = running.snapshot(), b = expired.snapshot(), c = paused.snapshot();
+    running.setTimer(1.0f);
+    expired.setTimer(99.5f);
+    paused.init();
+    running.restore(a);
+    expired.restore(b);
+    paused.restore(c);
+    CHECK(running.getCurrentTime() == 50.1f);
+    CHECK(running.snapshot().startTime == 50.1f);
+    CHECK(expired.isExpired());
+    CHECK(expired.getCurrentTime() == 0.0f);
+    CHECK(paused.getCurrentTime() == 12.25f);
+    CHECK(paused.snapshot().updateWhilePaused);
+    CHECK(Timer().snapshot().expired);   // a legacy save's default timer
 }

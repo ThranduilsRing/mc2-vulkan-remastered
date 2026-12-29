@@ -48,6 +48,7 @@
 #include "../GameAdapters/MechRenderAdapter.h"
 #include "../GameOS/gameos/gpu_memory_report.h"
 extern float MaxExtractUnitDistance;
+extern bool GeneralAlarm;
 // Old readers must reject extended warrior packets before reading their native prefix.
 static constexpr char orderSaveVersion[] = "MC2SAVE.WQT2";  // v1 stamp; v2 saves write mc2::save::saveStampV2
 // The mission clocks accumulate float ticks; the legacy "{:f}" text keeps six decimals, which is coarser than one ulp below
@@ -243,6 +244,22 @@ void Mission::save (mc2::czstring saveFileName)
 	tempFile.writeIdFloat("DropZoneX"							, dropZone.x);
 	tempFile.writeIdFloat("DropZoneY"							, dropZone.y);
 	tempFile.writeIdFloat("DropZoneZ"							, dropZone.z);
+
+	// Script-visible state a resumed mission continues from: the alarm, the native mission values and the eight scenario timers.
+	// A save without these keys (older builds) leaves the live values as the load found them.
+	tempFile.writeIdBoolean("ScriptStateSaved", true);
+	tempFile.writeIdBoolean("GeneralAlarm", GeneralAlarm);
+	for (int i = 0; i < MAX_GLOBAL_MISSION_VALUES; ++i)
+		writeIdFloatExact(&tempFile, std::format("MissionValue{}", i), globalMissionValues[i]);
+	if (timerManager)
+		for (int id = SCENARIO_TIMER_1; id <= SCENARIO_TIMER_8; ++id) {
+			const Timer::State s = timerManager->getTimer(id)->snapshot();
+			const int n = id - SCENARIO_TIMER_1 + 1;
+			writeIdFloatExact(&tempFile, std::format("Timer{}Start", n), s.startTime);
+			writeIdFloatExact(&tempFile, std::format("Timer{}Current", n), s.currentTime);
+			tempFile.writeIdBoolean(std::format("Timer{}Expired", n).c_str(), s.expired);
+			tempFile.writeIdBoolean(std::format("Timer{}UpdateWhilePaused", n).c_str(), s.updateWhilePaused);
+		}
 
 	tempFile.writeBlock("Parts");
 	tempFile.writeIdULong("NumParts",numParts);
@@ -1112,6 +1129,29 @@ void Mission::loadMissionSettings(MissionLoadFrame& f) {
 	result = missionFile.readIdFloat("DropZoneZ"						, dropZone.z);
 	if (result != NO_ERR)
 		STOP(("DropZoneZ missing from IN-Mission Save"));
+
+	// The script state of a save from this build (see Mission::save); an older save has no flag and keeps what the load left.
+	bool scriptStateSaved = false;
+	if (missionFile.readIdBoolean("ScriptStateSaved", scriptStateSaved) == NO_ERR && scriptStateSaved) {
+		bool alarm = false;
+		missionFile.readIdBoolean("GeneralAlarm", alarm);
+		GeneralAlarm = alarm;
+		for (int i = 0; i < MAX_GLOBAL_MISSION_VALUES; ++i) {
+			float v = 0.0f;
+			missionFile.readIdFloat(std::format("MissionValue{}", i).c_str(), v);
+			globalMissionValues[i] = v;
+		}
+		if (timerManager)
+			for (int id = SCENARIO_TIMER_1; id <= SCENARIO_TIMER_8; ++id) {
+				const int n = id - SCENARIO_TIMER_1 + 1;
+				Timer::State s;
+				missionFile.readIdFloat(std::format("Timer{}Start", n).c_str(), s.startTime);
+				missionFile.readIdFloat(std::format("Timer{}Current", n).c_str(), s.currentTime);
+				missionFile.readIdBoolean(std::format("Timer{}Expired", n).c_str(), s.expired);
+				missionFile.readIdBoolean(std::format("Timer{}UpdateWhilePaused", n).c_str(), s.updateWhilePaused);
+				timerManager->getTimer(id)->restore(s);
+			}
+	}
 
 	result = missionFile.seekBlock("TheSky");
 	if (result != NO_ERR)
