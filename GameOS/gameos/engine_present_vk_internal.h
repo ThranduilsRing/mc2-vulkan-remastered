@@ -178,6 +178,7 @@ struct EnginePresentVk::Impl {
     mc2vk::OwnedRenderPass    hudColorRenderPass;
     mc2vk::OwnedFramebuffer   hudColorFramebuffer;
     mc2vk::OwnedPipelineLayout hudColorLayout;
+    int                       hudPipelinesHdr = -1;   // s.hdr when the HUD pipelines were built: their blend state depends on it
     mc2vk::OwnedPipeline      hudColorTriPipe;
     mc2vk::OwnedPipeline      hudColorTriOneInvAlphaPipe; // VK-FIELD-VFX-3: additive untextured effect ribbons
     mc2vk::OwnedPipeline      hudColorTriOneOnePipe;      // VK-FIELD-VFX-7: pure-additive (ONE,ONE) effect ribbons

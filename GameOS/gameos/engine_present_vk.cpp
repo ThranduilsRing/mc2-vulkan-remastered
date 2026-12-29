@@ -1144,7 +1144,15 @@ bool createHostBuffer(EnginePresentVk::Impl& s, VkDeviceSize bytes, VkBufferUsag
 }
 
 bool ensureHudColorObjects(EnginePresentVk::Impl& s) {
-    if (s.hudColorTriPipe.get() && s.hudColorLinePipe.get() &&
+    // The additive and opaque pipelines differ between SDR and HDR (alpha factors, opaque write): a mode change retires them for a rebuild.
+    if (s.hudPipelinesHdr >= 0 && s.hudPipelinesHdr != (s.hdr ? 1 : 0)) {
+        s.ctx->waitIdle("hud_pipeline_hdr");
+        s.hudColorTriPipe.reset(); s.hudColorLinePipe.reset(); s.hudColorTriOpaquePipe.reset(); s.hudColorLineOpaquePipe.reset();
+        s.hudColorTriOneInvAlphaPipe.reset(); s.hudColorTriOneOnePipe.reset();
+        s.hudTexPipe.reset(); s.hudTexOpaquePipe.reset(); s.hudTexOneInvAlphaPipe.reset(); s.hudTexOneOnePipe.reset();
+        s.hudPipelinesHdr = -1;
+    }
+    if (s.hudColorTriPipe.get() &&s.hudColorLinePipe.get() &&
         s.hudColorTriOpaquePipe.get() && s.hudColorLineOpaquePipe.get() &&
         s.hudColorTriOneInvAlphaPipe.get() && s.hudColorTriOneOnePipe.get() &&
         s.hudColorFramebuffer.get())
@@ -1278,6 +1286,7 @@ VkRenderPassCreateInfo rp{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
     mc2vk::nameObject(s.dev, s.hudColorLineOpaquePipe.get(), "present.hudColorLineOpaquePipe");
     mc2vk::nameObject(s.dev, s.hudColorTriOneInvAlphaPipe.get(), "present.hudColorTriOneInvAlphaPipe");
     mc2vk::nameObject(s.dev, s.hudColorTriOneOnePipe.get(), "present.hudColorTriOneOnePipe");
+    s.hudPipelinesHdr = s.hdr ? 1 : 0;
     return true;
 }
 
@@ -1402,6 +1411,7 @@ bool ensureHudTexObjects(EnginePresentVk::Impl& s) {
     mc2vk::nameObject(s.dev, s.hudTexOpaquePipe.get(), "present.hudTexOpaquePipe");
     mc2vk::nameObject(s.dev, s.hudTexOneInvAlphaPipe.get(), "present.hudTexOneInvAlphaPipe");
     mc2vk::nameObject(s.dev, s.hudTexOneOnePipe.get(), "present.hudTexOneOnePipe");
+    s.hudPipelinesHdr = s.hdr ? 1 : 0;
     return true;
 }
 
