@@ -87,9 +87,37 @@ WINDOWS_ONLY_SUFFIXES = (".exe", ".dll", ".bat", ".pdb")
 WINDOWS_ONLY_NAMES = {"INSTALL.txt", "RELEASE_README.md"}
 
 
+# The three default packs that ship with the engine; every other mods/ tree (the Magic Expansion campaign) is campaign data.
+ENGINE_MODS = ("mods/magic-brain-1.45/", "mods/magic-ballistic-weapons/", "mods/magic-gamesys-tweaks/")
+SPV_MANIFEST = "shaders/vulkan/SPV-MANIFEST.txt"
+SHORE_FOAM_BYTES = 1048576
+
+
 def is_data(name: str) -> bool:
-    """Game data that every platform shares; the default Magic packs under mods/ ship with the engine."""
-    return name.startswith(("data/", "paks/", "art/")) or (name.startswith("mods/") and not name.startswith("mods/magic-"))
+    """Game data that every platform shares; only the three default engine packs under mods/ ship with the engine."""
+    return name.startswith(("data/", "paks/", "art/")) or (name.startswith("mods/") and not name.startswith(ENGINE_MODS))
+
+
+def stage_shore_foam(stage: Path) -> None:
+    """shaders/shore_foam.rgba (the water's foam texture, read loose) and its PROVENANCE, from the repository."""
+    foam = REPO / "shaders" / "shore_foam.rgba"
+    if not foam.is_file() or foam.stat().st_size != SHORE_FOAM_BYTES:
+        raise SystemExit(f"[macos-release] {foam} must hold exactly {SHORE_FOAM_BYTES} bytes")
+    (stage / "shaders").mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(foam, stage / "shaders" / "shore_foam.rgba")
+    shutil.copyfile(REPO / "shaders" / "PROVENANCE", stage / "shaders" / "PROVENANCE")
+
+
+def required_shaders(zip_dir: Path | None, runtime: Path) -> list[str]:
+    """The .spv names of the newest release SPV-MANIFEST.txt (the zips', else the one the runtime carries); none found fails closed."""
+    import test_release_zip_install as zip_install
+    for archive in sorted(zip_dir.glob("*.zip"), reverse=True) if zip_dir else []:
+        with zipfile.ZipFile(archive) as package:
+            if SPV_MANIFEST in package.namelist():
+                return sorted(zip_install.parse_spv_manifest(package.read(SPV_MANIFEST).decode("utf-8")))
+    if (runtime / SPV_MANIFEST).is_file():
+        return sorted(zip_install.parse_spv_manifest((runtime / SPV_MANIFEST).read_text(encoding="utf-8")))
+    raise SystemExit(f"[macos-release] no {SPV_MANIFEST} in the release zips or the runtime directory")
 
 
 def engine_skip(name: str) -> bool:
@@ -214,7 +242,7 @@ def bundle(args: argparse.Namespace) -> int:
     if not spirv or any(item.stat().st_size == 0 for item in spirv):
         raise SystemExit(f"[macos-release] missing baked Vulkan SPIR-V in {args.install / 'shaders' / 'vulkan'}")
     (out / "shaders" / "vulkan").mkdir(parents=True)
-    for item in spirv:
+    for item in [*spirv, *(args.install / "shaders" / "vulkan").glob("SPV-MANIFEST.txt")]:   # the manifest rides along when the install has one
         shutil.copyfile(item, out / "shaders" / "vulkan" / item.name)
     # Vulkan loader (thinned: the SDK ships a universal binary) and the KosmicKrisp driver it will find through the ICD file.
     sdk_lib = args.vulkan_sdk / "lib"
@@ -300,6 +328,10 @@ def package(args: argparse.Namespace) -> int:
     for dylib in ("libvulkan.1.dylib", "libvulkan_kosmickrisp.dylib"):   # the loader and the driver that icd.d names: without them the game cannot start
         if not (runtime / "lib" / dylib).is_file():
             raise SystemExit(f"[macos-release] runtime directory lacks lib/{dylib}; run the bundle step on the Mac first")
+    names = required_shaders(args.zip_dir, runtime)
+    bad = [n for n in names if not (runtime / "shaders" / "vulkan" / n).is_file() or (runtime / "shaders" / "vulkan" / n).stat().st_size == 0]
+    if not names or bad:
+        raise SystemExit(f"[macos-release] runtime SPIR-V is incomplete: {len(bad)} missing or empty ({', '.join(bad[:5])})")
     for path in [runtime / "mc2", runtime / "crashpad_handler", *(runtime / "lib").glob("*.dylib")]:
         if path.read_bytes()[:4] not in MACHO_MAGICS:
             raise SystemExit(f"[macos-release] {path} is not a Mach-O image")
@@ -316,6 +348,7 @@ def package(args: argparse.Namespace) -> int:
             for archive in zips:
                 copy_zip(archive, stage, lambda n: engine_skip(n) or is_data(n))
         shutil.copytree(runtime, stage, dirs_exist_ok=True)
+        stage_shore_foam(stage)
         shutil.copyfile(REPO / "scripts" / "run-mc2-macos.sh", stage / "run-mc2")
         for notice in ("CREDITS.txt", "EULA.txt", "LICENSE", "LICENSES.md", "microsoft-files.txt", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.txt"):
             shutil.copyfile(REPO / notice if notice == "LICENSE" else REPO / "release" / "notices" / notice, stage / notice)

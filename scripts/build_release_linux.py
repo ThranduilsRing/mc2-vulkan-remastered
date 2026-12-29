@@ -95,8 +95,8 @@ def copy_zip(archive: Path, stage: Path, skip) -> int:
 
 
 def is_data(name: str) -> bool:
-    """Game data that Windows and Linux share; the default Magic packs under mods/ ship with the engine."""
-    return name.startswith(("data/", "paks/", "art/")) or (name.startswith("mods/") and not name.startswith("mods/magic-"))
+    """Game data that Windows and Linux share; only the three default engine packs under mods/ ship with the engine."""
+    return build_release_macos.is_data(name)
 
 
 def zip_names(archive: Path) -> list[str]:
@@ -150,12 +150,16 @@ def stage_linux_files(stage: Path, install: Path, editor: Path | None, shaders: 
     (stage / "shaders" / "vulkan").mkdir(parents=True, exist_ok=True)
     for item in spirv:
         shutil.copyfile(item, stage / "shaders" / "vulkan" / item.name)
+    build_release_macos.stage_shore_foam(stage)
     (stage / "run-mc2").write_bytes(lf_bytes((REPO / "scripts" / "run-mc2-linux.sh").read_bytes()))
     for name in ("CREDITS.txt", "EULA.txt", "LICENSE", "LICENSES.md", "microsoft-files.txt", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.txt"):
         shutil.copyfile(REPO / name if name == "LICENSE" else REPO / "release" / "notices" / name, stage / name)
     shutil.copytree(REPO / "release" / "licenses", stage / "licenses", dirs_exist_ok=True)
     # libc++, libc++abi and libunwind are linked into the Linux mc2 statically: ship their licence with it
     shutil.copyfile(REPO / "scripts" / "linux" / "LLVM-libcxx.txt", stage / "licenses" / "LLVM-libcxx.txt")
+    # the vendored libunwind and Linux Syscall Support (crashpad) notices, byte for byte
+    shutil.copyfile(REPO / "3rdparty" / "sentry-native" / "vendor" / "libunwind" / "COPYING", stage / "licenses" / "libunwind-COPYING.txt")
+    shutil.copyfile(REPO / "3rdparty" / "sentry-native" / "external" / "crashpad" / "third_party" / "lss" / "lss" / "LICENSE", stage / "licenses" / "lss-LICENSE.txt")
     # the shared notices name only the Windows DLLs and the macOS dylibs: the Linux FFmpeg needs its own source offer
     shutil.copyfile(REPO / "scripts" / "linux" / "FFmpeg-Linux.txt", stage / "licenses" / "FFmpeg-Linux.txt")
     (stage / "icons").mkdir(exist_ok=True)   # the engine sets the window icon from icons/mc2.png (gos_render.cpp)
