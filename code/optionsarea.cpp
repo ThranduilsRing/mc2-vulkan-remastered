@@ -354,15 +354,15 @@ int	OptionsXScreen::handleMessage( unsigned long message, unsigned long who)
 					// Keep the page open so the player can retry: put back everything end() changed outside the widgets, so a retry (and CANCEL) start from the opening state.
 					prefs = prefsBefore;
 					if (keepRules) LogisticsData::instance->setRules(rulesBefore);
-					tabAreas[3]->begin();   // end() emptied the hotkey list: rebuild it from the player's keys, still in commands[], before the table goes back
 					std::copy(commandsBefore.begin(), commandsBefore.end(), MissionInterfaceManager::getCommands());
+					tabAreas[3]->begin();   // end() emptied the hotkey list: rebuild it from the player's keys, now restored in commands[]
 					if (!(mission && strlen( mission->getMissionFileName() )))   // end() cleared the preview mech; the colour rects still hold the draft
 					{
 						auto & play = static_cast<OptionsGamePlay&>(*tabAreas[2]);
 						play.restorePreview();
 					}
 					LogisticsOneButtonDialog::instance()->setText( IDS_DIALOG_OK, IDS_DIALOG_OK, IDS_DIALOG_OK );
-					LogisticsOneButtonDialog::instance()->setText( "Could not save options.cfg. Your changes were not saved." );
+					LogisticsOneButtonDialog::instance()->setText( "Could not save options.cfg. Graphics changes were saved; your other changes were not saved." );
 					LogisticsOneButtonDialog::instance()->begin();
 					bSaveError = true;
 					return 1;
