@@ -734,7 +734,8 @@ void WeaponBolt::Load (WeaponBoltData *data, GameObjectWatchID savedAimedTarget)
 	targetWID = data->targetWID;
 	targetHotSpot = data->targetHotSpot;
 
-	if (targetHotSpot != mc2::pilot::kSightPoint && (data->targetPosition.x == data->targetPosition.y) &&
+	// A sight-point marker keeps a zero endpoint for a live shot aimed at the origin; a retired bolt saved it as "absent".
+	if ((targetHotSpot != mc2::pilot::kSightPoint || !getExists()) && (data->targetPosition.x == data->targetPosition.y) &&
 		(data->targetPosition.x == data->targetPosition.z))
 		targetPosition = nullptr;
 	else
