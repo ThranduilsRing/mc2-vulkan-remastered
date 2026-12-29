@@ -297,6 +297,9 @@ def package(args: argparse.Namespace) -> int:
     for required in ("mc2", "crashpad_handler", "lib", "vulkan/icd.d/libkosmickrisp_icd.json", "shaders/vulkan"):
         if not (runtime / required).exists():
             raise SystemExit(f"[macos-release] runtime directory lacks {required}; run the bundle step on the Mac first")
+    for dylib in ("libvulkan.1.dylib", "libvulkan_kosmickrisp.dylib"):   # the loader and the driver that icd.d names: without them the game cannot start
+        if not (runtime / "lib" / dylib).is_file():
+            raise SystemExit(f"[macos-release] runtime directory lacks lib/{dylib}; run the bundle step on the Mac first")
     for path in [runtime / "mc2", runtime / "crashpad_handler", *(runtime / "lib").glob("*.dylib")]:
         if path.read_bytes()[:4] not in MACHO_MAGICS:
             raise SystemExit(f"[macos-release] {path} is not a Mach-O image")
