@@ -57,13 +57,13 @@ finish_swap() {
     [ -f "$fs_new/.ready" ] || return 0
     take_lock "$1"
     [ -f "$fs_new/.ready" ] || { release_lock; return 0; }      # the finisher that held the lock before us did it
-    if ! no_links "$1"; then rm -rf "$fs_new"; die "lib or shaders in $1 is a symbolic link; the update does not follow links. Make it a real folder, then update again."; fi
+    if ! no_links "$1"; then die "lib or shaders in $1 is a symbolic link; the update does not follow links. Make it a real folder, then start the game again; the update files are kept."; fi
     fs_list=$(cat "$fs_new/.list" 2>/dev/null) || fs_list=
     case "
 $fs_list
 " in *"
 .mc2-engine
-"*) ;; *) rm -rf "$fs_new"; die "the update list is empty or damaged; nothing was changed. Update again." ;; esac
+"*) ;; *) die "the update list cannot be read or is damaged; nothing was changed and the update files are kept. Make .mc2-new/.list readable, or delete the folder .mc2-new in the game folder, then start the game again." ;; esac
     fs_ifs=$IFS; IFS='
 '
     set -f

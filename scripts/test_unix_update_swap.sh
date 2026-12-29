@@ -226,5 +226,9 @@ grep -q 'disk is full' "$g/.mc2-update/state.txt" && [ "$(tail -n 1 "$g/mc2")" =
 g=$work/miss; rm -rf "$g"; cp -R "$pend" "$g"; rm -f "$g/.mc2-new/mc2"
 sh "$g/.mc2-new/install.sh" --finish --game "$g" >/dev/null 2>&1 && bad "a missing staged mc2 was accepted as installed"
 [ "$(tail -n 1 "$g/mc2")" = "# old" ] && [ -f "$g/.mc2-new/.ready" ] && [ "$(sed -n 's/^version=//p' "$g/.mc2-engine")" = 1.0.0 ] || bad "a missing staged mc2 let the swap go on or deleted the staging"
+# a swap list that cannot be read keeps .ready and the staged files, twice over
+g=$work/nolist; rm -rf "$g"; cp -R "$pend" "$g"; rm -f "$g/.mc2-new/.list"; mkdir "$g/.mc2-new/.list"
+for t in 1 2; do sh "$g/.mc2-new/install.sh" --finish --game "$g" >/dev/null 2>&1 && bad "an unreadable list was accepted ($t)"; done
+[ -f "$g/.mc2-new/.ready" ] && [ -f "$g/.mc2-new/mc2" ] && [ "$(tail -n 1 "$g/mc2")" = "# old" ] || bad "an unreadable list cost the staged files or .ready"
 # 1731 end
 exit $code
