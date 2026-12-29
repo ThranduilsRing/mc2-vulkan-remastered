@@ -15,6 +15,7 @@ await \[SOAK\] parked screen=2,1 400
 wait 150
 shot {out}/01_bay.tga
 click 684 269
-wait 150
+wait 400
 shot {out}/02_shop.tga
+wait 60
 mark done
