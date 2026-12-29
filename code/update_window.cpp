@@ -115,6 +115,7 @@ void readLastState() {
                 std::error_code e2;
                 if (removedWhenDone(e.path().filename().string(), e.is_directory(e2), running)) gone.push_back(e.path());
             }
+            std::stable_partition(gone.begin(), gone.end(), [](const fs::path& p) { return p.filename() != "state.txt"; });   // state.txt last: cut short, the done notice is not shown twice
             for (const auto& p : gone) fs::remove_all(p, e1);
             cleaning = false;
         }).detach();
@@ -214,7 +215,10 @@ bool draw(bool menuFree) {
     switch (s.phase) {
     case Updater::Phase::Available:
         ImGui::Text("Version %s is available", version.c_str());
-        if (ImGui::Button("UPDATE") && !cleaning) {   // not while .mc2-update is being cleaned
+        ImGui::BeginDisabled(cleaning);   // not while .mc2-update is being cleaned
+        const bool update = ImGui::Button("UPDATE");
+        ImGui::EndDisabled();
+        if (update) {
             std::error_code ec;   // no helper on this system (or a Mac start outside the app): the release page at once, not after a download nothing can apply
             const fs::path program = mc2::platform::CurrentExecutable();
             if (helperCanRun(thisPlatform(), fs::is_regular_file(helperSource(thisPlatform(), gameFolder(), program.parent_path()), ec), appBundle(program)))
@@ -246,7 +250,11 @@ bool draw(bool menuFree) {
     case Updater::Phase::Failed:
         ImGui::TextWrapped("%s", s.error.c_str());
         if (s.folderRefused && !pageOpened) { pageOpened = true; mc2::platform::OpenUrl(r.page.c_str()); }   // say so and open the release page, once
-        if (!s.folderRefused && ImGui::Button("UPDATE") && !cleaning) updater->download(gameFolder());
+        if (!s.folderRefused) {
+            ImGui::BeginDisabled(cleaning);
+            if (ImGui::Button("UPDATE")) updater->download(gameFolder());
+            ImGui::EndDisabled();
+        }
         if (!s.folderRefused) ImGui::SameLine();
         if (ImGui::Button("OPEN PAGE")) mc2::platform::OpenUrl(r.page.c_str());
         ImGui::SameLine();
