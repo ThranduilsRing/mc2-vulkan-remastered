@@ -318,3 +318,28 @@ TEST_CASE("logistics: an empty File Name cell is skipped and a mech already in i
     const std::string add = slice(readSource("code/logisticsdata_inventory.cpp"), "LogisticsData::addMechToForceGroup( LogisticsMech* pMech, int slot )", "\nstd::expected<void, int> LogisticsData::removeMechFromForceGroup(");
     CHECK(add.find("if ( pMech->getForceGroup() == slot )") != std::string::npos);
 }
+
+TEST_CASE("1657 storage rows set drawCBills and animTime after the template copy") {
+    const auto ctor = slice(readSource("code/mechlistbox.cpp"), "MechListBoxItem::MechListBoxItem(", "\nMechListBoxItem::~MechListBoxItem()");
+    REQUIRE_FALSE(ctor.empty());
+    const size_t guard = ctor.find("if ( !s_templateItem )");
+    const size_t copy = ctor.find("*this = *s_templateItem;");
+    const size_t draw = ctor.find("drawCBills = showCBills;");
+    const size_t anim = ctor.find("animTime = 0.f;");
+    REQUIRE(guard != std::string::npos);
+    REQUIRE(copy != std::string::npos);
+    REQUIRE(draw != std::string::npos);
+    REQUIRE(anim != std::string::npos);
+    CHECK(guard < copy);
+    CHECK(copy < draw);
+    CHECK(copy < anim);
+}
+
+TEST_CASE("1657 mech list prices use the shared grouping helper (16,450)") {
+    const auto ctor = slice(readSource("code/mechlistbox.cpp"), "MechListBoxItem::MechListBoxItem(", "\nMechListBoxItem::~MechListBoxItem()");
+    REQUIRE_FALSE(ctor.empty());
+    const auto price = slice(ctor, "costText.setText(", ");");
+    REQUIRE_FALSE(price.empty());
+    CHECK(price.find("mc2::shell::grouped") != std::string::npos);
+    CHECK(price.find("getCost()") != std::string::npos);
+}

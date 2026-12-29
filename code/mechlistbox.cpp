@@ -32,6 +32,7 @@ static bool cheatInfiniteMoney() { const bool on = mc2::rules::campaignToggle("@
 #include"render_submissions.h"
 #include "mc2fmt.h"
 #include "mc2str.h"
+#include "campaign_shell.h"
 
 std::unique_ptr<MechListBoxItem> MechListBoxItem::s_templateItem = nullptr;
 
@@ -165,13 +166,13 @@ MechListBoxItem::MechListBoxItem( LogisticsMech* pRefMech, long count, bool show
 	bIncludeForceGroup = 0;
 	bOrange = 0;
 	memset( animationIDs, 0, sizeof( animationIDs ) );
-	animTime = 0.f;
-	drawCBills = showCBills;
 	pMech = nullptr;
 	if ( !s_templateItem )
 		return;
 	*this = *s_templateItem;
 
+	animTime = 0.f;
+	drawCBills = showCBills;
 	pMech = pRefMech;
 	if ( !pMech )
 		return;
@@ -191,10 +192,9 @@ MechListBoxItem::MechListBoxItem( LogisticsMech* pRefMech, long count, bool show
 
 	chassisName.setText( pMech->getChassisDisplayName().c_str() );
 	
-	char text[32];
-	mc2::fmt::to_buf(text, "{:d}", mc2::fmt::as_i32(pMech->getCost()));
-	costText.setText( text );
+	costText.setText( mc2::shell::grouped( std::to_string( pMech->getCost() ) ) );
 
+	char text[32];
 	mechCount = LogisticsData::instance->getVariantsInInventory( pRefMech->getVariant(), bIncludeForceGroup );
 	mc2::fmt::to_buf(text, "{:d}", mc2::fmt::as_i32(mechCount));
 	countText.setText( text );
