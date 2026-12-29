@@ -172,9 +172,11 @@ gosFX::Effect__Specification::Effect__Specification(
 	//
 	unsigned event_count;
 	*stream >> event_count;
-	if (event_count > stream->GetBytesRemaining())
+	const size_t eventBytes = sizeof(Stuff::Scalar) + 2 * sizeof(unsigned) + 12 * sizeof(float);
+	if (event_count > stream->GetBytesRemaining() / eventBytes)
 	{
-		// More events than bytes: refuse. No events, stream at its end, the rest of the record is not read.
+		// More events than the stream can hold: refuse the whole spec; Create drops it from the library.
+		m_valid = false;
 		stream->SetPointer(static_cast<DWORD>(stream->GetSize()));
 		return;
 	}
@@ -279,6 +281,10 @@ gosFX::Effect__Specification*
 	Check_Pointer(class_data->specificationFactory);
 	gosFX::Effect__Specification *spec =
 		(*class_data->specificationFactory)(stream, gfx_version);
+	if (!spec || !spec->m_valid) {
+		delete spec;
+		return nullptr;
+	}
 	Register_Object(spec);
 	return spec;
 }

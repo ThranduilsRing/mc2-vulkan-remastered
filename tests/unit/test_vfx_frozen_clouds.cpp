@@ -1056,11 +1056,11 @@ TEST_CASE_FIXTURE(FrozenPlatform, "vfx_frozen/gosfx counts: effect event count: 
     spec.Save(&out);
     const auto good = streamBytes(out);
 
-    struct Row { const char* what; unsigned count; size_t size; size_t events; };
+    struct Row { const char* what; unsigned count; size_t size; size_t events; bool valid; };
     const Row rows[] = {
-        {"good", 1, good.size(), 1},
-        {"too large", 0x7fffffffu, good.size(), 0},
-        {"cut off", 1, off + sizeof(unsigned), 0},
+        {"good", 1, good.size(), 1, true},
+        {"too large", 0x7fffffffu, good.size(), 0, false},
+        {"cut off", 1, off + sizeof(unsigned), 0, false},
     };
     for (const Row& r : rows) {
         CAPTURE(r.what);
@@ -1068,10 +1068,9 @@ TEST_CASE_FIXTURE(FrozenPlatform, "vfx_frozen/gosfx counts: effect event count: 
         std::memcpy(bytes.data() + off, &r.count, sizeof r.count);
         Stuff::MemoryStream in(bytes.data(), r.size);
         std::unique_ptr<gosFX::Effect__Specification> loaded(gosFX::Effect__Specification::Create(&in, 15));
-        REQUIRE(loaded != nullptr);
-        CHECK(loaded->m_events.size() == r.events);
-        if (r.events == 0)
-            CHECK(in.GetBytesRemaining() == 0);
+        if (r.valid) REQUIRE(loaded != nullptr); else CHECK(loaded == nullptr);
+        if (loaded) CHECK(loaded->m_events.size() == r.events);
+        if (!r.valid) CHECK(in.GetBytesRemaining() == 0);
     }
 }
 
