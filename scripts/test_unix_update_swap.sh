@@ -30,7 +30,7 @@ n=0; while [ $n -lt 6 ]; do printf 'new\n' > "$pkg/shaders/vulkan/s$n.spv"; n=$(
 
 mkgame() {   # a 0.2.1 game folder with the player's files
     rm -rf "$1"; mkdir -p "$1/shaders/vulkan" "$1/lib" "$1/paks" "$1/saves" "$1/.mc2-factory"
-    : > "$1/paks/stock.mc2pak"; printf 'mc2-update-1.0.0\n' > "$1/.mc2-data"; mkdir "$1/data"; printf 'old\n' > "$1/data/x.txt"; printf 'version=1.0.0\n' > "$1/.mc2-engine"
+    : > "$1/paks/stock.mc2pak"; : > "$1/paks/loose.mc2pak"; printf 'mc2-update-1.0.0\n' > "$1/.mc2-data"; mkdir "$1/data"; printf 'old\n' > "$1/data/x.txt"; printf 'version=1.0.0\n' > "$1/.mc2-engine"
     printf '#!/bin/sh\nexit 0\n' > "$1/run-mc2"; chmod +x "$1/run-mc2"; printf '#!/bin/sh\n# old\n' > "$1/mc2"; chmod +x "$1/mc2"
     printf 'old\n' > "$1/shaders/vulkan/a.spv"; printf 'old\n' > "$1/shaders/vulkan/gone.spv"; printf 'old\n' > "$1/lib/libold.so"
     printf 'factory old\n' > "$1/system.cfg"; printf 'factory old\n' > "$1/.mc2-factory/system.cfg"
@@ -251,5 +251,15 @@ sh "$modpkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&
 [ "$(cat "$g/mods/magic/c.fit")" = mine-c ] && [ "$(cat "$g/mods/magic/c.fit.new")" = new-c ] || bad "a changed bundled mod was overwritten or the new one not laid beside it"
 [ "$(cat "$g/mods/magic/a.fit")" = new-a ] && [ "$(cat "$g/mods/magic/a.fit.old")" = mine-a ] || bad "a bundled mod without a record was replaced without keeping the old one"
 [ "$(cat "$g/mods/mine/x.fit")" = own ] && grep -q "$(sha new-c)  mods/magic/c.fit" "$g/.mc2-mods.sha" || bad "an own mod changed or the shipped record was not written"
+# base archives (folders, as Safari leaves them): one without paks/loose.mc2pak is not stamped as installed; a stamp without the pak is not believed
+dz=$work/dz; mkdir -p "$dz/mc2-base-pt1/data" "$dz/mc2-base-pt2/paks" "$dz/mc2-update-2.0.0/data"; : > "$dz/mc2-base-pt2/paks/stock.mc2pak"
+g=$work/base1; rm -rf "$g"
+sh "$pkg/install.sh" --game "$g" --zips "$dz" --no-menu >/dev/null 2>&1 && bad "an incomplete base archive was accepted"
+[ ! -e "$g/.mc2-data" ] && [ ! -e "$g/mc2" ] || bad "an incomplete base archive was stamped as installed"
+mkdir "$dz/mc2-base-pt1/paks"; : > "$dz/mc2-base-pt1/paks/loose.mc2pak"
+sh "$pkg/install.sh" --game "$g" --zips "$dz" --no-menu >/dev/null 2>&1 || bad "a complete base archive failed"
+[ -f "$g/paks/loose.mc2pak" ] && [ "$(sed -n 1p "$g/.mc2-data")" = mc2-update-2.0.0 ] || bad "a complete base archive was not stamped"
+rm -f "$g/paks/loose.mc2pak"; rc=0; sh "$pkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 || rc=$?
+[ "$rc" = 3 ] || bad "a stamp over a missing loose.mc2pak was believed (rc $rc)"
 # 1731 end
 exit $code
