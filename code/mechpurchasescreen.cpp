@@ -50,6 +50,7 @@ MechPurchaseScreen::MechPurchaseScreen(  )
 	pDragMech = nullptr;
 	dragStartLeft = 0;
 	helpTextArrayID = 4; 
+	defsHelpTextKey = "game.mcl_mdollar.text.help_text";
 	inventoryListBox.setID( INVENTORY_ID );
 
 	countDownTime = .5;
@@ -173,18 +174,21 @@ void MechPurchaseScreen::update()
 	// disable the sell button
 	buttons[2].disable( pCurSell ? 0 : 1);
 
-	if ( pCurBuy )
-	{
-		if ( !cheatInfiniteMoney() && pCurBuy->getCost() > LogisticsData::instance->getCBills() )
-		{
-			pCurBuy = nullptr;
-		}
+	if ( pCurBuy && !cheatInfiniteMoney() && pCurBuy->getCost() > LogisticsData::instance->getCBills() )
+		pCurBuy = nullptr;
 
-		setMech( pCurBuy );
-		
-	}
-	else if ( pCurSell )
-		setMech( pCurSell );
+	// Detail comparison reference: the selected storage 'Mech, else the heaviest owned one.
+	const auto inventory = LogisticsData::instance->getInventory();
+	const int heaviest = mc2::logistics_ui::heaviestOwnedIndex( static_cast<int>( inventory.size() ),
+		[&]( int i ) { return inventory[static_cast<std::size_t>( i )]->getMaxWeight(); } );
+	const LogisticsMech* pReference = pCurSell;
+	if ( !pReference && heaviest >= 0 )
+		pReference = inventory[static_cast<std::size_t>( heaviest )];
+	mechDisplay.setReferenceMech( pReference );
+
+	LogisticsMech* pShown = purchaseSelection ? purchaseSelection : pCurSell;
+	if ( pShown )
+		setMech( pShown );
 
 	buttons[1].disable( pCurBuy ? 0 : 1 );
 	std::string buyReason;
@@ -193,6 +197,21 @@ void MechPurchaseScreen::update()
 		buyReason = mc2msg::message<IDS_DISABLED_MISSING_CBILLS>(
 			static_cast<long>( purchaseSelection->getCost() - LogisticsData::instance->getCBills() ) );
 	setDefsElementHelpReason( "game.mcl_mdollar.button.buy_button", buyReason );
+
+	// The help line says the selected unit's price and the money left; hovered control help keeps its text.
+	const bool hoverHelpShown = defsHelpHovered || !textObjects[helpTextArrayID].textString().empty();
+	if ( !hoverHelpShown )
+	{
+		const std::string helpLine = pShown
+			? mc2::logistics_ui::shopPriceHelpLine( pShown->getCost(), LogisticsData::instance->getCBills() )
+			: std::string();
+		const bool defsLine = !defsHelpTextKey.empty() && setDefsElementText( defsHelpTextKey, helpLine );
+		if ( !defsHelpTextKey.empty() )
+			setDefsElementVisible( defsHelpTextKey, !helpLine.empty() );
+		textObjects[helpTextArrayID].setText( defsLine ? std::string() : helpLine );
+	}
+	else if ( !defsHelpTextKey.empty() )
+		setDefsElementVisible( defsHelpTextKey, true );
 	if ( !pCurBuy &&
 		userInput->isLeftClick() && buttons[1].pointInside( userInput->getMouseX(), userInput->getMouseY() ) )
 	{
@@ -326,6 +345,8 @@ void MechPurchaseScreen::begin()
 		if ( !mechElem->getForceGroup() )
 			prevInventory.push_back( *mechElem );
 	purchaseCategory = mc2purchase::Category::All;
+	shopSort = {};
+	mechDisplay.setReferenceMech( nullptr );
 	fillStorageList();
 
 	MechListBoxItem* item = static_cast<MechListBoxItem*>(inventoryListBox.GetItem( 0 ));
@@ -416,7 +437,9 @@ void MechPurchaseScreen::end()
 	inventoryListBox.removeAllItems(true);
 
 	mechDisplay.setMech( nullptr );
+	mechDisplay.setReferenceMech( nullptr );
 	purchaseSelection = nullptr;
+	shopSort = {};
 	purchaseMechs.clear();
 	purchaseGroups.clear();
 	purchaseGroupNames.clear();
@@ -571,6 +594,9 @@ void MechPurchaseScreen::addMech( LogisticsMech* pMech )
 		flashTime = .0001f;
 		return;
 	}
+	// Keep the purchased 'Mech on the detail panel even when the purchase spends the last C-Bills.
+	purchaseSelection = pMech;
+	setMech(pMech);
 
 		for ( int i = 0; i < inventoryListBox.GetItemCount(); i++ )
 		{
@@ -643,15 +669,25 @@ void MechPurchaseScreen::renderPurchaseGroups(int xOffset, int yOffset)
 	aObject::getCanvasTransform(sx, sy, ox, oy);
 	ImGui::SetNextWindowPos(ImVec2((rects[1].left() + xOffset) * sx + ox, (rects[1].top() + yOffset) * sy + oy));
 	ImGui::SetNextWindowSize(ImVec2(rects[1].width() * sx, rects[1].height() * sy));
+	auto pageColor = [](std::uint32_t argb) {
+		return ImVec4(((argb >> 16) & 0xff) / 255.f, ((argb >> 8) & 0xff) / 255.f,
+			(argb & 0xff) / 255.f, ((argb >> 24) & 0xff) / 255.f);
+	};
 	ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.025f, 0.04f, 0.06f, 1));
-	ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.85f, 0.9f, 0.94f, 1));
-	ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.0f, 0.18f, 0.32f, 1));
-	ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.0f, 0.3f, 0.5f, 1));
-	ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0.0f, 0.4f, 0.6f, 1));
+	ImGui::PushStyleColor(ImGuiCol_Text, pageColor(mc2::logistics_ui::kShopTextColor));
+	ImGui::PushStyleColor(ImGuiCol_Header, pageColor(mc2::logistics_ui::kShopSelectionColor));
+	ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.23f, 0.56f, 0.85f, 1));
+	ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0.36f, 0.59f, 0.76f, 1));
+	ImGui::PushStyleColor(ImGuiCol_Button, pageColor(mc2::logistics_ui::kShopSelectionColor));
+	ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.23f, 0.56f, 0.85f, 1));
+	ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.36f, 0.59f, 0.76f, 1));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(3 * sx, 3 * sy));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0);
-	if (ImGui::Begin("##purchase_sources", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove |
-		ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse))
+	ImFont* pageFont = static_cast<ImFont*>(GuiRuntime::FindUiFont(mc2::logistics_ui::kShopFontFamily, mc2::logistics_ui::kShopFontSize));
+	const bool purchaseWindowOpen = ImGui::Begin("##purchase_sources", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove |
+		ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse);
+	if (purchaseWindowOpen && pageFont) ImGui::PushFont(pageFont);
+	if (purchaseWindowOpen)
 	{
 		// The font atlas already follows display DPI; scale only relative to the 1080p canvas.
 		ImGui::SetWindowFontScale(sy * .75f * 1080.f / ImGui::GetIO().DisplaySize.y);
@@ -671,10 +707,74 @@ void MechPurchaseScreen::renderPurchaseGroups(int xOffset, int yOffset)
 			}
 			if (active) ImGui::PopStyleColor();
 		}
-		// The rows a group shows: its valid items in the active category (F7 cycles them, the header counts them).
+		ImGui::NewLine();
+
+		// Shared column geometry: chassis icon, name, tons, armour, speed, price. The scrollbar width is reserved
+		// so the heading row stays lined up with the rows when the list grows a scrollbar.
+		const float lineH = ImGui::GetTextLineHeight();
+		const float iconH = lineH * 2.f, iconW = iconH * 0.85f;
+		const float gap = ImGui::GetStyle().ItemSpacing.x;
+		const float contentW = std::max(1.f, ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ScrollbarSize);
+		const float leftSkip = iconW + gap;
+		const float rest = std::max(1.f, contentW - leftSkip);
+		static constexpr float kColFrac[5] = { 0.32f, 0.13f, 0.15f, 0.15f, 0.25f };
+		float colX[5] = { leftSkip, 0.f, 0.f, 0.f, 0.f }, colW[5] = {};
+		for (int c = 0; c < 5; ++c)
+		{
+			if (c) colX[c] = colX[c - 1] + colW[c - 1];
+			colW[c] = rest * kColFrac[c];
+		}
+		const auto fitCellText = []( std::string text, float width ) {
+			ImFont* font = ImGui::GetFont();
+			const float size = ImGui::GetFontSize();
+			if ( !font || width <= 0.f ) return text;
+			if ( font->CalcTextSizeA( size, FLT_MAX, 0.f, text.c_str() ).x <= width ) return text;
+			while ( text.size() > 1 && font->CalcTextSizeA( size, FLT_MAX, 0.f, ( text + ".." ).c_str() ).x > width )
+				text.pop_back();
+			text += "..";
+			return text;
+		};
+		// Heading row: MECH label + the four clickable column headings (first click sorts, second reverses).
+		{
+			const ImVec2 headPos = ImGui::GetCursorScreenPos();
+			const float headerH = ImGui::GetFrameHeight();
+			ImDrawList* dl = ImGui::GetWindowDrawList();
+			dl->AddText( ImVec2( headPos.x + colX[0], headPos.y + ( headerH - lineH ) * 0.5f ),
+				ImGui::GetColorU32( pageColor( mc2::logistics_ui::kShopHeaderColor ) ), "MECH" );
+			for ( int c = 0; c < mc2::logistics_ui::kShopDataColumnCount; ++c )
+			{
+				const auto column = static_cast<mc2::logistics_ui::ShopColumn>( c );
+				const bool activeColumn = shopSort.active && shopSort.column == column;
+				std::string label = mc2::logistics_ui::shopColumnLabel( column );
+				if ( activeColumn ) label += shopSort.descending ? "v" : "^";
+				ImGui::SetCursorScreenPos( ImVec2( headPos.x + colX[c + 1], headPos.y ) );
+				ImGui::PushID( "##shop_col" );
+				ImGui::PushID( c );
+				ImGui::PushStyleColor( ImGuiCol_Text, pageColor( activeColumn ? mc2::logistics_ui::kShopTextColor : mc2::logistics_ui::kShopNameColor ) );
+				if ( ImGui::Button( fitCellText( label, std::max( 1.f, colW[c + 1] - 4.f ) ).c_str(),
+					ImVec2( std::max( 1.f, colW[c + 1] - 2.f ), headerH ) ) )
+					shopSort = mc2::logistics_ui::shopSortAfterClick( shopSort, column );
+				ImGui::PopStyleColor();
+				ImGui::PopID();
+				ImGui::PopID();
+			}
+			ImGui::SetCursorScreenPos( ImVec2( headPos.x, headPos.y + headerH + gap * 0.5f ) );
+		}
+
+		// The rows a group shows: its valid items in the active category, in the chosen sort order (F7 cycles them).
 		const auto shown = [&](const mc2purchase::Group& group) {
 			auto items = mc2purchase::validItems(group, purchaseMechs.size());
 			std::erase_if(items, [&](std::size_t i) { return !matchesCategory(purchaseMechs[i].get()); });
+			if (shopSort.active && items.size() > 1)
+			{
+				const auto keyOf = [&](std::size_t i) {
+					const auto* m = purchaseMechs[i].get();
+					return mc2::logistics_ui::ShopRowKey{ m->getMaxWeight(), m->getArmor(), m->getDisplaySpeed().value_or(-1), m->getCost() };
+				};
+				std::stable_sort(items.begin(), items.end(), [&](std::size_t a, std::size_t b) {
+					return mc2::logistics_ui::shopRowLess(keyOf(a), keyOf(b), shopSort);
+				});
+			}
 			return items;
 		};
 		// F6 source / Space open-close / F7 next mech / F8 buy: keyboard-only, no on-screen hint.
@@ -721,12 +821,9 @@ void MechPurchaseScreen::renderPurchaseGroups(int xOffset, int yOffset)
 				auto* mech = purchaseMechs[i].get();
 				ImGui::PushID(static_cast<int>(i));
 				const bool buyable = LogisticsData::instance->canPurchaseMech(mech->getVariant()).has_value();
-				// The row carries the chassis icon the legacy list drew; the label sits right of it.
-				const float iconH = ImGui::GetTextLineHeight() * 2.f, iconW = iconH * 0.85f;
+				const bool selected = purchaseSelection == mech;
 				const ImVec2 rowPos = ImGui::GetCursorScreenPos();
-				const std::string label = std::format("{}  {}\n{:.0f} t   {} C-Bills", mech->getChassisDisplayName(), mech->getName(), mech->getMaxWeight(), mech->getCost());
-				if (!buyable) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.5f, 0.5f, 0.5f, 1));
-				const bool picked = ImGui::Selectable("##row", purchaseSelection == mech, ImGuiSelectableFlags_AllowDoubleClick, ImVec2(0, iconH));
+				const bool picked = ImGui::Selectable("##row", selected, ImGuiSelectableFlags_AllowDoubleClick, ImVec2(contentW, iconH));
 				{
 					aObject icon;
 					MechListBox::initIcon(mech, icon);
@@ -736,7 +833,28 @@ void MechPurchaseScreen::renderPurchaseGroups(int xOffset, int yOffset)
 					const uint64_t tex = sourceId && sourceId != 0xffffffff ? gos_GetUiTextureId(sourceId) : 0;
 					auto* dl = ImGui::GetWindowDrawList();
 					if (tex) dl->AddImage(static_cast<ImTextureID>(static_cast<intptr_t>(tex)), rowPos, ImVec2(rowPos.x + iconW, rowPos.y + iconH), ImVec2(u0, v0), ImVec2(u1, v1));
-					dl->AddText(ImVec2(rowPos.x + iconW + 4.f, rowPos.y), ImGui::GetColorU32(ImGuiCol_Text), label.c_str());
+					const float textY = rowPos.y + (iconH - lineH) * 0.5f;
+					auto cell = [&]( int columnIndex, const std::string& text, std::uint32_t color, bool alignRight, float y ) {
+						const float x = rowPos.x + colX[columnIndex];
+						const float w = colW[columnIndex] - gap * 0.5f;
+						if (w <= 0.f) return;
+						const std::string fitted = fitCellText(text, w);
+						const float textW = ImGui::GetFont()->CalcTextSizeA(ImGui::GetFontSize(), FLT_MAX, 0.f, fitted.c_str()).x;
+						const float drawX = alignRight ? x + std::max(0.f, w - textW) : x;
+						dl->PushClipRect(ImVec2(x, rowPos.y), ImVec2(x + w, rowPos.y + iconH), true);
+						dl->AddText(ImVec2(drawX, y), ImGui::GetColorU32(pageColor(color)), fitted.c_str());
+						dl->PopClipRect();
+					};
+					const std::uint32_t nameColor = !buyable ? mc2::logistics_ui::kShopDimColor
+						: selected ? mc2::logistics_ui::kShopTextColor : mc2::logistics_ui::kShopNameColor;
+					const std::uint32_t valueColor = !buyable ? mc2::logistics_ui::kShopDimColor : mc2::logistics_ui::kShopTextColor;
+					cell(0, mech->getChassisDisplayName(), nameColor, false, rowPos.y);
+					cell(0, mech->getName(), !buyable ? mc2::logistics_ui::kShopDimColor
+						: selected ? mc2::logistics_ui::kShopTextColor : mc2::logistics_ui::kShopHeaderColor, false, rowPos.y + lineH);
+					cell(1, std::format("{:.0f} t", mech->getMaxWeight()), valueColor, true, textY);
+					cell(2, std::to_string(mech->getArmor()), valueColor, true, textY);
+					cell(3, std::to_string(mech->getDisplaySpeed().value_or(-1)), valueColor, true, textY);
+					cell(4, mc2::shell::grouped(std::to_string(mech->getCost())), valueColor, true, textY);
 				}
 				if (picked)
 				{
@@ -745,7 +863,6 @@ void MechPurchaseScreen::renderPurchaseGroups(int xOffset, int yOffset)
 					setMech(mech);
 					if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) addMech(mech);
 				}
-				if (!buyable) ImGui::PopStyleColor();
 				if (ImGui::IsItemFocused() && ImGui::IsKeyPressed(ImGuiKey_Enter)) addMech(mech);
 				if (buyable && ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) beginDrag(mech);
 				ImGui::PopID();
@@ -754,9 +871,10 @@ void MechPurchaseScreen::renderPurchaseGroups(int xOffset, int yOffset)
 			ImGui::PopID();
 		}
 	}
+	if (purchaseWindowOpen && pageFont) ImGui::PopFont();
 	ImGui::End();
 	ImGui::PopStyleVar(2);
-	ImGui::PopStyleColor(5);
+	ImGui::PopStyleColor(8);
 }
 
 

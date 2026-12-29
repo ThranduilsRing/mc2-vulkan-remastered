@@ -6,6 +6,7 @@
 #include "file.h"
 #include "logistics_ui_guards.h"
 
+#include <cmath>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -188,10 +189,68 @@ TEST_CASE("ui ub #61 rangeTextColor: a part without a range gets the fallback co
     CHECK(rangeTextColor(-1, kFallback) == kFallback);
     CHECK(rangeTextColor(4, kFallback) == kFallback);
     CHECK(rangeTextColor(0x7fffffff, kFallback) == kFallback);
-    CHECK(rangeTextColor(0, kFallback) == 0xff6e7c00u);        // short
-    CHECK(rangeTextColor(1, kFallback) == 0xff005392u);        // medium
-    CHECK(rangeTextColor(2, kFallback) == 0xffa21600u);        // long
+    CHECK(rangeTextColor(0, kFallback) == 0xff9bb800u);        // short
+    CHECK(rangeTextColor(1, kFallback) == 0xff3a8fd9u);        // medium
+    CHECK(rangeTextColor(2, kFallback) == 0xffff5c33u);        // long
     CHECK(rangeTextColor(kNoRange, 0x12345678u) == 0x12345678u);
+    // 1583: every range tone is readable on black (WCAG AA 4.5:1) and the three stay distinct.
+    const auto contrastOnBlack = [](std::uint32_t argb) {
+        const auto ch = [](std::uint32_t v) { const double s = (v & 0xffu) / 255.0; return s <= 0.04045 ? s / 12.92 : std::pow((s + 0.055) / 1.055, 2.4); };
+        return (0.2126 * ch(argb >> 16) + 0.7152 * ch(argb >> 8) + 0.0722 * ch(argb) + 0.05) / 0.05;
+    };
+    for (int range = 0; range < 3; ++range)
+        CHECK(contrastOnBlack(rangeTextColor(range, kFallback)) >= 4.5);
+}
+TEST_CASE("1583 one range colour table, S/M/L letters and legend") {
+    const auto list = readSource("code/simplecomponentlistbox.cpp");
+    const auto stats = readSource("code/logisticsvariant_stats.cpp");
+    const auto info = readSource("code/infowindow.cpp");
+    CHECK(readSource("code/logistics_ui_guards.h").find("kWeaponRangeColors") != std::string::npos);
+    CHECK(list.find("kWeaponRangeColors") != std::string::npos);
+    CHECK(stats.find("kWeaponRangeColors") != std::string::npos);
+    CHECK(info.find("rangeTextColor") != std::string::npos);
+    for (const auto* range : {"6e7c00", "6E7C00", "a21600", "A21600"}) {
+        CHECK(list.find(range) == std::string::npos); CHECK(stats.find(range) == std::string::npos);
+        CHECK(info.find(range) == std::string::npos);
+    }
+    CHECK(list.find("weaponRangePrefixedName") != std::string::npos);
+    CHECK(info.find("weaponRangePrefixedName") != std::string::npos);
+    CHECK(info.find("kWeaponRangeLegend") != std::string::npos);
+}
+TEST_CASE("1583 shop sort, owned reference, stat diff and price help line") {
+    using namespace mc2::logistics_ui;
+    ShopSort s;
+    CHECK_FALSE(s.active);
+    s = shopSortAfterClick(s, ShopColumn::Price);
+    CHECK((s.active && s.column == ShopColumn::Price && !s.descending));
+    s = shopSortAfterClick(s, ShopColumn::Price);
+    CHECK(s.descending);
+    s = shopSortAfterClick(s, ShopColumn::Armor);
+    CHECK((s.column == ShopColumn::Armor && !s.descending));
+    const ShopRowKey a{35.f, 80, 8, 900}, b{90.f, 240, 4, 4000};
+    CHECK(shopRowLess(a, b, ShopSort{ShopColumn::Tons, false, true}));
+    CHECK(shopRowLess(b, a, ShopSort{ShopColumn::Tons, true, true}));
+    CHECK(shopRowLess(a, b, ShopSort{ShopColumn::Armor, false, true}));
+    CHECK(shopRowLess(b, a, ShopSort{ShopColumn::Speed, false, true}));
+    CHECK(shopRowLess(a, b, ShopSort{ShopColumn::Price, false, true}));
+    CHECK(std::string(shopColumnLabel(ShopColumn::Price)) == "PRICE");
+    const float tons[] = {30.f, 80.f, 55.f};
+    CHECK(heaviestOwnedIndex(3, [&](int i) { return tons[i]; }) == 1);
+    CHECK(heaviestOwnedIndex(0, [&](int) { return 0.f; }) == -1);
+    CHECK(statDifference(120, 105) == "+15");
+    CHECK(statDifference(120, 128) == "-8");
+    CHECK(statDifference(120, 120) == "0");
+    CHECK(shopPriceHelpLine(1250, 5000).find("3750") != std::string::npos);
+    CHECK(shopPriceHelpLine(1250, 1000).find("250") != std::string::npos);
+    const auto shop = readSource("code/mechpurchasescreen.cpp");
+    for (const auto* key : {"shopSortAfterClick", "FindUiFont(", "heaviestOwnedIndex", "shopPriceHelpLine"})
+        CHECK(shop.find(key) != std::string::npos);
+    const auto disp = readSource("code/logisticsmechdisplay.cpp");
+    CHECK(disp.find("statDifference") != std::string::npos);
+    CHECK(disp.find("setReferenceMech") != std::string::npos);
+    const auto fit = readSource("data/defs/ui/packages/default/game/mcl_mechinfo.fit");
+    CHECK(fit.find("for_mech_armor_vs_owned") != std::string::npos);
+    CHECK(fit.find("for_mech_speed_vs_owned") != std::string::npos);
 }
 
 TEST_CASE("1043 isShippingCampaign: only the stock campaign file with no mod mounted earns the house medals") {

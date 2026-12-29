@@ -44,9 +44,13 @@ class LogisticsMechDisplay : public LogisticsScreen
 		virtual void		render(int xOffset, int yOffset);
 		int					init( );
 		void				setMech( LogisticsMech* pMech, bool bFromLB = 0 );
+		void				setReferenceMech( const LogisticsMech* pMech );
 
 private:
+		void				updateStatTexts();
+
 		LogisticsMech*		pCurMech;
+		const LogisticsMech* pReferenceMech = nullptr;
 		AttributeMeter		attributeMeters[3];
 		SimpleCamera		mechCamera;
 		ComponentListBox	componentListBox;

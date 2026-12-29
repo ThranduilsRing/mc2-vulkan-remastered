@@ -16,6 +16,7 @@
 #include "economy_rules.h"
 #include "icon_registry.h"
 #include "dobjtype.h"
+#include "logistics_ui_guards.h"
 
 
 int LogisticsVariant::getCost( ) const 
@@ -668,7 +669,7 @@ int			LogisticsVariant::getOptimalRangeString(std::uint32_t& color) const
 {
 	float rangeDamage[3];
 
-	std::array<uint32_t, 3> rangeColors = {0xff6e7c00, 0xff005392,0xffa21600  };
+	const auto& rangeColors = mc2::logistics_ui::kWeaponRangeColors;
 
 
 	memset( rangeDamage, 0, sizeof ( float ) * 3 );

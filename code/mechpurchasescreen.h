@@ -19,6 +19,7 @@ MechPurchaseScreen.h			: Interface for the MechPurchaseScreen component.
 #include"logisticsmech.h"
 #include"logisticsmechdisplay.h"
 #include "purchase_catalog.h"
+#include "logistics_ui_guards.h"
 
 class LogisticsMech;
 
@@ -67,6 +68,7 @@ class MechPurchaseScreen: public LogisticsScreen
 		bool				acceptPressed;
 
 		mc2purchase::Category	purchaseCategory = mc2purchase::Category::All;	// the active unit-type filter (both lists)
+		mc2::logistics_ui::ShopSort shopSort;	// the active column heading sort (inactive = catalog order)
 		bool				matchesCategory( const LogisticsMech* pMech ) const;
 		void				fillStorageList();
 

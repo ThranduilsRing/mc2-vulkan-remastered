@@ -1066,6 +1066,92 @@ GuiText {
     borderColorArgb = "0x00000000"
 }
 
+GuiText {
+    key = "game.mcl_mechinfo.text.for_mech_armor_vs_owned"
+    pageKey = "game.mcl_mechinfo"
+    legacySection = "Text8"
+    legacyComment = "armor difference to the owned reference mech"
+    role = "text"
+    layer = "text"
+    aliasOverride = "for mech armor vs owned"
+    sourceControlType = "Text8"
+    rect = "85,519,108,20"
+    legacyLocalRect = "85,519,108,20"
+    legacyRectSource = "xywh"
+    uiPackage = "default"
+    rectModel = "legacy_imgui.modern_rect_v1"
+    controlRect = "85,519,108,20"
+    textRect = "85,519,108,20"
+    textRectMode = "control_rect_fallback"
+    textOffset = "0,0"
+    textLegacyId = 0
+    visible = false
+    textKey = "legacy.strings.ids_undefined_string_sebi"
+    textLegacySymbol = "IDS_undefined_string_sebi"
+    textSource = "strings.res.h"
+    textMissing = true
+    textMissingReason = "symbol_only_from_strings_res_h"
+    legacyFontId = 27221
+    legacyFontComment = "agencyfb14"
+    font = "Agency Regular"
+    fontStyle = "Regular"
+    fontSize = 12
+    bold = false
+    italic = false
+    textAlign = "left"
+    textAnchor = "upper_left"
+    wrapText = false
+    colorArgb = "0xffc8e100"
+    legacyColor = -3612416
+    outline = "FALSE"
+    legacyAlignment = 0
+    legacyFontComment = "agencyfb14"
+    borderColorArgb = "0x00000000"
+}
+
+GuiText {
+    key = "game.mcl_mechinfo.text.for_mech_speed_vs_owned"
+    pageKey = "game.mcl_mechinfo"
+    legacySection = "Text9"
+    legacyComment = "speed difference to the owned reference mech"
+    role = "text"
+    layer = "text"
+    aliasOverride = "for mech speed vs owned"
+    sourceControlType = "Text9"
+    rect = "195,519,108,20"
+    legacyLocalRect = "195,519,108,20"
+    legacyRectSource = "xywh"
+    uiPackage = "default"
+    rectModel = "legacy_imgui.modern_rect_v1"
+    controlRect = "195,519,108,20"
+    textRect = "195,519,108,20"
+    textRectMode = "control_rect_fallback"
+    textOffset = "0,0"
+    textLegacyId = 0
+    visible = false
+    textKey = "legacy.strings.ids_undefined_string_sebi"
+    textLegacySymbol = "IDS_undefined_string_sebi"
+    textSource = "strings.res.h"
+    textMissing = true
+    textMissingReason = "symbol_only_from_strings_res_h"
+    legacyFontId = 27221
+    legacyFontComment = "agencyfb14"
+    font = "Agency Regular"
+    fontStyle = "Regular"
+    fontSize = 12
+    bold = false
+    italic = false
+    textAlign = "left"
+    textAnchor = "upper_left"
+    wrapText = false
+    colorArgb = "0xffc8e100"
+    legacyColor = -3612416
+    outline = "FALSE"
+    legacyAlignment = 0
+    legacyFontComment = "agencyfb14"
+    borderColorArgb = "0x00000000"
+}
+
 GuiMetadata {
     key = "game.mcl_mechinfo.metadata.meters_for_the_mech_info_area_of_mech_purchasing"
     pageKey = "game.mcl_mechinfo"

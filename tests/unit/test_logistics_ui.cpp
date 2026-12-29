@@ -3,6 +3,7 @@
 #include "../../code/preview_choice.h"
 #include "../../code/layout_index.h"
 #include "../../code/loadout_list_lines.h"
+#include "../../code/logistics_ui_guards.h"
 #include "mc2fmt.h"
 #include "platform_str.h"
 #include "memfunc.h" // also lets the characterization harness compile the old grouping implementation
@@ -191,10 +192,10 @@ TEST_CASE("LogisticsUI/component rows: counted per component, ordered by range c
     ComponentListBox box;
     box.setComponents(5, input);
     REQUIRE(box.rows.size() == 3);
-    CHECK(box.rows[0]->text == "2/2 A");
-    CHECK(box.rows[1]->text == "1/1 B");
+    CHECK(box.rows[0]->text == "2/2 S A");
+    CHECK(box.rows[1]->text == "1/1 S B");
     CHECK(box.rows[2]->text == "C");
-    CHECK(box.rows[0]->color == 0xff6E7C00);
+    CHECK(box.rows[0]->color == 0xff9BB800);
     CHECK(box.rows[2]->color == 0xffC29B00);
     CHECK(box.rows[1]->helpID == 5002);
 
@@ -211,6 +212,22 @@ TEST_CASE("LogisticsUI/component rows: more than 64 different components in one 
     ComponentListBox box;
     box.setComponents(static_cast<long>(input.size()), input.data());
     REQUIRE(box.rows.size() == 65);
-    CHECK(box.rows.back()->text == "1/1 64");
-    CHECK(box.rows.back()->color == 0xff005392);
+    CHECK(box.rows.back()->text == "1/1 M 64");
+    CHECK(box.rows.back()->color == 0xff3A8FD9);
+}
+TEST_CASE("LogisticsUI/weapon range letters: S/M/L before the name, long and no-range stay distinct") {
+    using namespace mc2::logistics_ui;
+    CHECK(weaponRangeLetter(0) == 'S');
+    CHECK(weaponRangeLetter(1) == 'M');
+    CHECK(weaponRangeLetter(2) == 'L');
+    CHECK(weaponRangeLetter(3) == '\0');
+    CHECK(weaponRangePrefixedName(0, "Small Laser") == "S Small Laser");
+    CHECK(weaponRangePrefixedName(2, "Gauss Rifle") == "L Gauss Rifle");
+    CHECK(weaponRangePrefixedName(3, "Armor") == "Armor");
+    CHECK(kWeaponRangeLegend.find('S') != std::string_view::npos);
+    CHECK(kWeaponRangeLegend.find('M') != std::string_view::npos);
+    CHECK(kWeaponRangeLegend.find('L') != std::string_view::npos);
+    CHECK(rangeTextColor(0, 0) != rangeTextColor(1, 0));
+    CHECK(rangeTextColor(1, 0) != rangeTextColor(2, 0));
+    CHECK(rangeTextColor(3, 0xffc29b00u) == 0xffc29b00u);
 }

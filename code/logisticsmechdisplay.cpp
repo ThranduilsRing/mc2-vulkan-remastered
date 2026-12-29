@@ -15,6 +15,7 @@ LogisticsMechDisplay.cpp			: Implementation of the LogisticsMechDisplay componen
 #include "mc2str.h"
 #include "mc2_czstring.h"
 #include "bounded_text.h"
+#include "logistics_ui_guards.h"
 
 LogisticsMechDisplay::LogisticsMechDisplay(  )
 {
@@ -128,6 +129,77 @@ int	LogisticsMechDisplay::init( )
 
 //-------------------------------------------------------------------------------------------------
 
+void LogisticsMechDisplay::setReferenceMech( const LogisticsMech* pMech )
+{
+	if ( pMech == pReferenceMech )
+		return;
+	pReferenceMech = pMech;
+	if ( pCurMech )
+		updateStatTexts();
+}
+
+void LogisticsMechDisplay::updateStatTexts()
+{
+	if ( !pCurMech )
+		return;
+
+	char text[64];
+	char tmpStr[64];
+	cLoadString( IDS_MB_MECH_WEIGHT, tmpStr, 63 );
+	mc2::text::formatTruncated( text, tmpStr, pCurMech->getMaxWeight(), pCurMech->getMechClass().c_str() );
+	textObjects[3].setText( text );
+	setDefsElementText( "game.mcl_mechinfo.text.for_mech_weight", text );
+
+	uint32_t tmpColor = 0xff000000;
+	int rangeID = pCurMech->getVariant()->getOptimalRangeString( tmpColor );
+	textObjects[2].setText( rangeID );
+	textObjects[2].setColor( tmpColor );
+	char rangeBuf[128];
+	cLoadString( rangeID, rangeBuf, sizeof( rangeBuf ) - 1 );
+	setDefsElementText( "game.mcl_mechinfo.text.for_mech_range", rangeBuf );
+
+	const int armor = static_cast<int>( pCurMech->getArmor() );
+	const int speed = pCurMech->getDisplaySpeed().value_or(-1);
+	std::string armorText = std::to_string( armor );
+	std::string speedText = std::to_string( speed );
+	std::string armorDiff, speedDiff;
+	if ( pReferenceMech )
+	{
+		const int referenceArmor = static_cast<int>( pReferenceMech->getArmor() );
+		armorDiff = "ARMOR " + mc2::logistics_ui::statDifference( armor, referenceArmor );
+		const int referenceSpeed = pReferenceMech->getDisplaySpeed().value_or(-1);
+		if ( speed >= 0 && referenceSpeed >= 0 )
+			speedDiff = "SPEED " + mc2::logistics_ui::statDifference( speed, referenceSpeed );
+	}
+	// New comparison boxes beside the detail panel; a layout without them keeps a compact suffix on the value.
+	const bool armorDiffElement = setDefsElementText( "game.mcl_mechinfo.text.for_mech_armor_vs_owned", armorDiff );
+	if ( armorDiffElement )
+		setDefsElementVisible( "game.mcl_mechinfo.text.for_mech_armor_vs_owned", !armorDiff.empty() );
+	else if ( pReferenceMech )
+		armorText += " " + mc2::logistics_ui::statDifference( armor, static_cast<int>( pReferenceMech->getArmor() ) );
+	const bool speedDiffElement = setDefsElementText( "game.mcl_mechinfo.text.for_mech_speed_vs_owned", speedDiff );
+	if ( speedDiffElement )
+		setDefsElementVisible( "game.mcl_mechinfo.text.for_mech_speed_vs_owned", !speedDiff.empty() );
+	else if ( pReferenceMech && speed >= 0 )
+	{
+		const int referenceSpeed = pReferenceMech->getDisplaySpeed().value_or(-1);
+		if ( referenceSpeed >= 0 )
+			speedText += " " + mc2::logistics_ui::statDifference( speed, referenceSpeed );
+	}
+	textObjects[4].setText( armorText.c_str() );
+	setDefsElementText( "game.mcl_mechinfo.text.for_mech_armor", armorText.c_str() );
+	textObjects[5].setText( speedText.c_str() );
+	setDefsElementText( "game.mcl_mechinfo.text.for_mech_speed", speedText.c_str() );
+
+	mc2::fmt::to_buf(text, "{:d}", mc2::fmt::as_i32(pCurMech->getJumpRange() * 25));
+	textObjects[6].setText( text );
+	setDefsElementText( "game.mcl_mechinfo.text.for_mech_jump_range", text );
+
+	attributeMeters[0].setValue( pCurMech->getArmor()/MAX_ARMOR_RANGE);
+	attributeMeters[1].setValue( pCurMech->getSpeed()/MAX_SPEED_RANGE);
+	attributeMeters[2].setValue( pCurMech->getJumpRange() * 25 / MAX_JUMP_RANGE);
+}
+
 void LogisticsMechDisplay::setMech( LogisticsMech* pMech, bool bFromLB )
 {
 		if ( pMech != pCurMech )
@@ -142,38 +214,8 @@ void LogisticsMechDisplay::setMech( LogisticsMech* pMech, bool bFromLB )
 			setDefsElementText( "game.mcl_mechinfo.text.mech_info_name_header_above_mech_animation", chassisName.c_str() );
 				setDefsElementText( "game.mcl_mechinfo.text.variant_name_header_above_weapon_rect", pCurMech->getName().c_str() );
 
-				char text[64];
-				char tmpStr[64];
-				cLoadString( IDS_MB_MECH_WEIGHT, tmpStr, 63 );
-				mc2::text::formatTruncated( text, tmpStr, pCurMech->getMaxWeight(), pCurMech->getMechClass().c_str() );
-				textObjects[3].setText( text );
-				setDefsElementText( "game.mcl_mechinfo.text.for_mech_weight", text );
+				updateStatTexts();
 
-				uint32_t tmpColor = 0xff000000;
-				int rangeID = pCurMech->getVariant()->getOptimalRangeString( tmpColor );
-				textObjects[2].setText( rangeID );
-				textObjects[2].setColor( tmpColor );
-				char rangeBuf[128];
-				cLoadString( rangeID, rangeBuf, sizeof( rangeBuf ) - 1 );
-				setDefsElementText( "game.mcl_mechinfo.text.for_mech_range", rangeBuf );
-
-				mc2::fmt::to_buf(text, "{:d}", mc2::fmt::as_i32(pCurMech->getArmor()));
-				textObjects[4].setText( text );
-				setDefsElementText( "game.mcl_mechinfo.text.for_mech_armor", text );
-
-				mc2::fmt::to_buf(text, "{:d}", mc2::fmt::as_i32(pCurMech->getDisplaySpeed().value_or(-1)));
-				textObjects[5].setText( text );
-				setDefsElementText( "game.mcl_mechinfo.text.for_mech_speed", text );
-
-				mc2::fmt::to_buf(text, "{:d}", mc2::fmt::as_i32(pCurMech->getJumpRange() * 25));
-				textObjects[6].setText( text );
-				setDefsElementText( "game.mcl_mechinfo.text.for_mech_jump_range", text );
-
-				attributeMeters[0].setValue( pCurMech->getArmor()/MAX_ARMOR_RANGE);
-				attributeMeters[1].setValue( pCurMech->getSpeed()/MAX_SPEED_RANGE);
-				attributeMeters[2].setValue( pCurMech->getJumpRange() * 25 / MAX_JUMP_RANGE);
-
-				
 				const auto* chassis = pMech->getVariant()->getChassis();
 				if (chassis->isVehicle() && !chassis->getPackage())
 					mechCamera.setVehicle(mc2::str::file_stem(pMech->getFileName()).c_str(), prefs.baseColor, prefs.highlightColor, prefs.highlightColor);
@@ -198,6 +240,10 @@ void LogisticsMechDisplay::setMech( LogisticsMech* pMech, bool bFromLB )
 				setDefsElementText( "game.mcl_mechinfo.text.for_mech_armor", "" );
 				setDefsElementText( "game.mcl_mechinfo.text.for_mech_speed", "" );
 				setDefsElementText( "game.mcl_mechinfo.text.for_mech_jump_range", "" );
+				setDefsElementText( "game.mcl_mechinfo.text.for_mech_armor_vs_owned", "" );
+				setDefsElementText( "game.mcl_mechinfo.text.for_mech_speed_vs_owned", "" );
+				setDefsElementVisible( "game.mcl_mechinfo.text.for_mech_armor_vs_owned", false );
+				setDefsElementVisible( "game.mcl_mechinfo.text.for_mech_speed_vs_owned", false );
 
 				attributeMeters[0].setValue( 0 );
 				attributeMeters[1].setValue( 0 );

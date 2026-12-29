@@ -1305,16 +1305,15 @@ int InfoWindow::extractWeaponRows( unsigned char names[60], char disabledCount[6
 }
 
 // INFO-IMGUI-SLICE-1: build the formatted loadout list for the ImGui panel.
-// Mirrors drawScrollingStuff's text: weapon rows "N/M  NAME" grouped by range
-// (textColors[]), each optional "shots left" ammo row, then the ecm/probe/jump/
-// sensor equipment rows (0xffc29b00). Weapon enumeration is the shared helper.
+// Mirrors drawScrollingStuff's text: weapon rows "N/M  S NAME" grouped by range
+// (shared range colours), each optional "shots left" ammo row, one range legend
+// line, then the ecm/probe/jump/sensor equipment rows (gold). Weapon enumeration
+// is the shared helper.
 void InfoWindow::extractLoadoutRows( std::vector<InfoLoadoutRow>& out ) const
 {
 	out.clear();
 	if ( !pUnit )
 		return;
-
-	static const uint32_t textColors[4] = { 0xff6E7C00u, 0xff005392u, 0xffA21600u, 0x00000000u };
 
 	char disabledCount[60][2];
 	long ammo[60];
@@ -1338,7 +1337,8 @@ void InfoWindow::extractLoadoutRows( std::vector<InfoLoadoutRow>& out ) const
 
 			char tmpName[256];
 			loadComponentAbbr( names[k], tmpName, 255 );
-			out.push_back( { std::format( "{:d}/{:d}  {}", mc2::fmt::as_i32( disabledCount[k][0] ), mc2::fmt::as_i32( disabledCount[k][1] ), mc2::fmt::safe( tmpName ) ), textColors[j] } );
+			out.push_back( { std::format( "{:d}/{:d}  {}", mc2::fmt::as_i32( disabledCount[k][0] ), mc2::fmt::as_i32( disabledCount[k][1] ),
+				mc2::logistics_ui::weaponRangePrefixedName( j, tmpName ) ), mc2::logistics_ui::rangeTextColor( j, 0 ) } );
 
 			if ( ammo[k] != -1 )
 			{
@@ -1346,10 +1346,12 @@ void InfoWindow::extractLoadoutRows( std::vector<InfoLoadoutRow>& out ) const
 				char tmpNumber2[64];
 				cLoadString( IDS_MISSION_SHOTSLEFT, tmpNumber, 63 );
 				sprintf( tmpNumber2, tmpNumber, ammo[k] );
-				out.push_back( { std::string( tmpNumber2 ), textColors[j] } );
+				out.push_back( { std::string( tmpNumber2 ), mc2::logistics_ui::rangeTextColor( j, 0 ) } );
 			}
 		}
 	}
+	if ( bDraw[0] || bDraw[1] || bDraw[2] )
+		out.push_back( { std::string( mc2::logistics_ui::kWeaponRangeLegend ), mc2::logistics_ui::kEquipmentTextColor } );
 
 	// equipment: ecm / probe / jumpJets / sensor (same enumeration as legacy).
 	unsigned char eq[4];
@@ -1364,7 +1366,7 @@ void InfoWindow::extractLoadoutRows( std::vector<InfoLoadoutRow>& out ) const
 		{
 			char tmpName[256];
 			loadComponentAbbr( pUnit->inventory[eqElem].masterID, tmpName, 255 );
-			out.push_back( { std::string( tmpName ), 0xffc29b00u } );
+			out.push_back( { std::string( tmpName ), mc2::logistics_ui::kEquipmentTextColor } );
 		}
 	}
 }
@@ -1453,9 +1455,6 @@ void InfoWindow::drawScrollingStuff()
 
 	}
 
-	static const uint32_t textColors[4] = { 0xff6E7C00u, 0xff005392u, 0xffA21600u, 0x00000000u };
-	
-
 	char disabledCount[60][2];
 	long ammo[60];
 	char ranges[60];
@@ -1517,8 +1516,10 @@ void InfoWindow::drawScrollingStuff()
 					}
 					else
 						loadComponentAbbr( names[i], tmpName, 255 );
-					capHeader = std::format( "{:d}/{:d}  {}", mc2::fmt::as_i32( disabledCount[i][0] ), mc2::fmt::as_i32( disabledCount[i][1] ), mc2::fmt::safe( tmpName ) );
-					componentFont.render( capHeader.c_str(), COMPONENTLEFT, curY, SCROLLLEFT - COMPONENTLEFT, height, textColors[j], 0, 0 );
+					capHeader = std::format( "{:d}/{:d}  {}", mc2::fmt::as_i32( disabledCount[i][0] ), mc2::fmt::as_i32( disabledCount[i][1] ),
+						mc2::logistics_ui::weaponRangePrefixedName( j, tmpName ) );
+					componentFont.render( capHeader.c_str(), COMPONENTLEFT, curY, SCROLLLEFT - COMPONENTLEFT, height,
+						mc2::logistics_ui::rangeTextColor( j, 0 ), 0, 0 );
 				}
 				curY += height;	
 
@@ -1531,7 +1532,8 @@ void InfoWindow::drawScrollingStuff()
 						char tmpNumber2[64];
 						cLoadString( IDS_MISSION_SHOTSLEFT, tmpNumber, 63 );
 						sprintf( tmpNumber2, tmpNumber, ammo[i] );
-						componentFont.render( tmpNumber2, COMPONENTLEFT, curY, SCROLLLEFT - COMPONENTLEFT, height,  textColors[j], 0, 0 );	
+						componentFont.render( tmpNumber2, COMPONENTLEFT, curY, SCROLLLEFT - COMPONENTLEFT, height,
+							mc2::logistics_ui::rangeTextColor( j, 0 ), 0, 0 );
 				
 					}
 					curY += height;
@@ -1547,6 +1549,15 @@ void InfoWindow::drawScrollingStuff()
 
 		curY += SECTIONSKIP;
 
+	}
+
+	if ( bDraw[0] || bDraw[1] || bDraw[2] )
+	{
+		if ( curY > NAMETOP )
+			componentFont.render( std::string( mc2::logistics_ui::kWeaponRangeLegend ).c_str(), COMPONENTLEFT, curY,
+				SCROLLLEFT - COMPONENTLEFT, height, mc2::logistics_ui::kEquipmentTextColor, 0, 0 );
+		curY += height;
+		curY += SECTIONSKIP;
 	}
 
 	memset( names, 0, sizeof( unsigned char ) * 60 );
