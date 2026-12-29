@@ -195,7 +195,7 @@ Answer resumeAnswer(int status, std::uint64_t from, std::uint64_t want) {
     return Answer::Refuse;
 }
 
-std::uint64_t neededSpace(std::uint64_t downloadBytes, std::uint64_t heldBytes) { return 3 * downloadBytes + spareBytes - std::min(heldBytes, downloadBytes); }
+std::uint64_t neededSpace(std::uint64_t downloadBytes, std::uint64_t heldBytes) { return 3 * downloadBytes + spareBytes - (std::min)(heldBytes, downloadBytes); }
 
 std::string pathUtf8(const fs::path& p) {
     const auto u = p.u8string();
@@ -525,7 +525,7 @@ void Updater::run(int job, fs::path game) {
         const auto done = fs::file_size(work / asset.name, e);
         if (!e && done == asset.size) { held += asset.size; continue; }
         const auto partial = fs::file_size(work / (asset.name + ".part"), e);
-        if (!e) held += std::min(partial, asset.size);
+        if (!e) held += (std::min)(partial, asset.size);
     }
     const std::uint64_t needed = neededSpace(release.totalBytes(), held);
     const auto space = fs::space(work, ec);
