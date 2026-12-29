@@ -230,5 +230,14 @@ sh "$g/.mc2-new/install.sh" --finish --game "$g" >/dev/null 2>&1 && bad "a missi
 g=$work/nolist; rm -rf "$g"; cp -R "$pend" "$g"; rm -f "$g/.mc2-new/.list"; mkdir "$g/.mc2-new/.list"
 for t in 1 2; do sh "$g/.mc2-new/install.sh" --finish --game "$g" >/dev/null 2>&1 && bad "an unreadable list was accepted ($t)"; done
 [ -f "$g/.mc2-new/.ready" ] && [ -f "$g/.mc2-new/mc2" ] && [ "$(tail -n 1 "$g/mc2")" = "# old" ] || bad "an unreadable list cost the staged files or .ready"
+# a second installation into the same folder leaves the first one's staging alone; a dead owner's lock is taken over
+g=$work/twice; mkgame "$g"; mkdir -p "$g/.mc2-new/data" "$g/.mc2-install.lock"; : > "$g/.mc2-new/data/part"
+mkdir -p "$work/scr"; stand "$work/scr" 30; echo "$stand_pid" > "$g/.mc2-new/.owner"; echo "$stand_pid" > "$g/.mc2-install.lock/pid"
+sh "$pkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 && bad "a second installation ran under a live one"
+[ -f "$g/.mc2-new/data/part" ] && [ "$(tail -n 1 "$g/mc2")" = "# old" ] || bad "a second installation deleted the first one's staging"
+kill "$stand_pid" 2>/dev/null || true
+echo 999999 > "$g/.mc2-new/.owner"; echo 999999 > "$g/.mc2-install.lock/pid"
+sh "$pkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 || bad "a dead installation's lock stopped the next one"
+[ "$(tail -n 1 "$g/mc2")" = "# new" ] && [ ! -e "$g/.mc2-install.lock" ] || bad "the installation did not finish or left its lock"
 # 1731 end
 exit $code

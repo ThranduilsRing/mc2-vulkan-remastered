@@ -17,9 +17,23 @@ while [ $# -gt 0 ]; do
     esac
 done
 say() { printf '%s\n' "$*"; }
-swap_lock= new_open=
+swap_lock= new_open= install_lock=
 release_lock() { [ -z "$swap_lock" ] || rm -rf "$swap_lock"; swap_lock=; }
-die() { printf 'install: %s\n' "$*" >&2; release_lock; [ -z "$new_open" ] || rm -rf "$new_open"; exit 1; }
+release_install() { [ -z "$install_lock" ] || rm -rf "$install_lock"; install_lock=; }
+die() { printf 'install: %s\n' "$*" >&2; release_lock; [ -z "$new_open" ] || rm -rf "$new_open"; release_install; exit 1; }
+# One installation per game folder: it holds this lock from before .mc2-new is made until the swap is done. A dead owner's lock is moved away.
+take_install_lock() {   # game
+    ti_lock="$1/.mc2-install.lock"; ti_try=0
+    until mkdir "$ti_lock" 2>/dev/null; do
+        ti_try=$((ti_try + 1)); [ "$ti_try" -le 10 ] || die "the installation lock in $1 cannot be taken; check that the folder can be written, then start again."
+        ti_pid=$(cat "$ti_lock/pid" 2>/dev/null || true)
+        if [ -z "$ti_pid" ]; then sleep 1; continue; fi
+        ! kill -0 "$ti_pid" 2>/dev/null || die "another installation into $1 is running; nothing was changed. Start again when it is done."
+        mv "$ti_lock" "$ti_lock.dead.$$" 2>/dev/null && rm -rf "$ti_lock.dead.$$"
+    done
+    printf '%s\n' "$$" > "$ti_lock/pid"
+    install_lock=$ti_lock
+}
 # One finisher at a time: the lock is a folder holding its owner's pid. The lock of a dead owner is moved away (one mv wins) and retaken.
 take_lock() {
     tl_lock="$1/.mc2-swap.lock"; tl_wait=0; tl_nopid=0
@@ -36,7 +50,7 @@ take_lock() {
     done
     printf '%s\n' "$$" > "$tl_lock/pid"
     swap_lock=$tl_lock
-    trap 'release_lock; exit 1' INT TERM HUP
+    trap 'release_lock; release_install; exit 1' INT TERM HUP
 }
 sync_disk() { if command -v sync >/dev/null 2>&1; then sync; fi; }
 # Nothing is put in place or deleted through a link: lib and shaders must be real folders.
@@ -212,7 +226,7 @@ fi
 
 # Never unpack over a folder that holds something else.
 if [ -n "$need_base" ] && [ ! -e "$game/.mc2-base-unfinished" ] && [ -d "$game" ] && [ "$(cd -- "$game" && pwd -P)" != "$engine" ] \
-        && [ -n "$(ls -A "$game" | grep -v -e '^\.mc2-new$' -e '^\.mc2-swap\.lock$' || true)" ]; then
+        && [ -n "$(ls -A "$game" | grep -v -e '^\.mc2-new$' -e '^\.mc2-swap\.lock$' -e '^\.mc2-install\.lock$' || true)" ]; then
     die "$game is not empty and holds no game. Choose another folder with --game."
 fi
 mkdir -p "$game"
@@ -263,6 +277,7 @@ fi
 new_engine=; [ "$game" != "$engine" ] && [ -z "$engine_ok" ] && new_engine=1
 if [ -n "$new_engine" ] || [ -n "$data_list" ]; then
     [ -n "$data_list" ] || [ "$(free_gb)" -ge 1 ] || die "about 1 GB free is needed in $game; there are $(free_gb) GB."
+    take_install_lock "$game"
     rm -rf "$new"
     mkdir -p "$new/.mc2-factory"
     new_open=$new
@@ -319,6 +334,7 @@ if [ -n "$new_engine" ] || [ -n "$data_list" ]; then
     new_open=
     finish_swap "$game"
     rm -f "$game/.mc2-base-unfinished"                 # the base data stands whole now
+    release_install
 fi
 rm -f "$game/install.log"
 
