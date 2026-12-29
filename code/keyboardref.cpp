@@ -48,7 +48,7 @@ int KeyboardRef::init()
 	clear();
 
 	// The first layout at least as wide as the canvas wins; a wider canvas gets the 1600 page, the largest one with a defs page.
-	constexpr int pageWidths[] = {640, 1024, 1280, 1600, 1920};
+	constexpr int pageWidths[] = {640, 1024, 1280, 1600};
 	const int canvasWidth = Environment.screenWidth;
 	const auto page = std::ranges::find_if(pageWidths,
 		[canvasWidth](int width) { return width >= canvasWidth; });
@@ -151,74 +151,97 @@ void KeyboardRef::reseed( MissionInterfaceManager::Command* commands )
 	cLoadString( IDS_CONTROL, control, 31 );
 	cLoadString( IDS_ALT, alt, 31 );
 
-	// first count the number of hotTexts
-	long count = 0;
-	for ( int i = 0; i < MAX_COMMAND; i++ )
-	{
-		if ( commands[i].hotKeyDescriptionText != -1 )
-		{
-			count++;
-		}
-	}
-
 	// WASD layout: a pan row, plus the two moved commands that have no stock help text, so every moved key is listed.
 	const bool wasdOn = mc2::options::current().wasdLayout;
-	for (int i = 0; i <= (wasdOn ? MAX_COMMAND + 3 : MAX_COMMAND); i++ )
+	const int last = wasdOn ? MAX_COMMAND + 3 : MAX_COMMAND;
+	static const char* const kHeadings[] = { "UNITS", "ORDERS", "CAMERA", "VIEW", "GAME" };
+	int order[160], orderCount = 0;
+	for ( int g = 0; g < 5; ++g )
 	{
+		order[orderCount++] = -1 - g;
+		for ( int i = 0; i <= last; ++i )
+		{
+			const bool wheel = i == MAX_COMMAND;
+			const bool pan = i == MAX_COMMAND + 1;
+			const bool extra = i >= MAX_COMMAND + 2 && i <= MAX_COMMAND + 3;
+			if ( !wheel && !pan && !extra && commands[i].hotKeyDescriptionText == -1 )
+				continue;
+			const int group =
+				( wheel || pan || ( i >= 30 && i <= 33 ) || ( i >= 38 && i <= 41 ) ) ? 2 :
+				( i == 10 || ( i >= 25 && i <= 27 ) || i == 67 ) ? 0 :
+				( i == 61 || i == 71 ) ? 3 :
+				( i == 34 || i == 36 || i == 62 || i == 99 || i == 100 ) ? 4 : 1;
+			if ( group == g )
+				order[orderCount++] = i;
+		}
+	}
+	const bool twoCols = listBox.width() >= 1100.f;
+	const long colStep = twoCols ? static_cast<long>( listBox.width() / 2.f ) : 0;
+	long colY[2] = { static_cast<long>( listBox.top() ), static_cast<long>( listBox.top() ) };
+	int col = 0;
+
+	for ( int s = 0; s < orderCount; ++s )
+	{
+		const int i = order[s];
+		if ( i < 0 )
+			col = twoCols && -1 - i >= 2 ? 1 : 0;
+		const long x = static_cast<long>( listBox.left() ) + col * colStep;
+		const long y = colY[col];
+		aTextListItem* item = new aTextListItem( IDS_KEYBOARD_REF_FONT );
+		if ( i < 0 )
+		{
+			*item = listItemTemplate2;
+			item->setText( kHeadings[-1 - i] );
+			item->setAlignment( 0 );
+			item->setColor( 0xffc66600 );
+			listBox.AddItem( item );
+			item->moveTo( x + 7, y );
+			colY[col] += 23;
+			continue;
+		}
 		const bool wheel = i == MAX_COMMAND;
 		const bool pan = i == MAX_COMMAND + 1;
 		const int extraCmd = i == MAX_COMMAND + 2 ? mc2::wasdkeys::kDefaultAttack : i == MAX_COMMAND + 3 ? mc2::wasdkeys::kConserveAmmo : -1;
 		const bool noKey = wheel || pan;
-		if ( wheel || pan || extraCmd >= 0 || commands[i].hotKeyDescriptionText != -1 )
+		if (wheel) strcpy(descText, "Zoom in / out (mouse wheel only)");
+		else if (pan) strcpy(descText, "Pan camera (arrow keys too)");
+		else if (extraCmd >= 0) strcpy(descText, extraCmd == mc2::wasdkeys::kDefaultAttack ? "Default attack" : "Conserve ammo");
+		else cLoadString( commands[i].hotKeyDescriptionText, descText, 127 );
+		long key = noKey ? 0 : commands[extraCmd >= 0 ? extraCmd : i].key;
+		const char* pKey = wheel ? "Mouse wheel" : pan ? "W / A / S / D" : gos_DescribeKey( (key & 0x000fffff) << 8 );
+		strcpy( keysString, pKey );
+
+		if ( ((key & SHIFT)) )
 		{
-			if (wheel) strcpy(descText, "Zoom in / out (mouse wheel only)");
-			else if (pan) strcpy(descText, "Pan camera (arrow keys too)");
-			else if (extraCmd >= 0) strcpy(descText, extraCmd == mc2::wasdkeys::kDefaultAttack ? "Default attack" : "Conserve ammo");
-			else cLoadString( commands[i].hotKeyDescriptionText, descText, 127 );
-			long key = noKey ? 0 : commands[extraCmd >= 0 ? extraCmd : i].key;
-			const char* pKey = wheel ? "Mouse wheel" : pan ? "W / A / S / D" : gos_DescribeKey( (key & 0x000fffff) << 8 );
-			strcpy( keysString, pKey );
-
-			if ( ((key & SHIFT)) )
-			{
-				strcat( keysString, " + " );
-				strcat( keysString, shift );
-			}
-		
-			if ( ((key & CTRL)) )
-			{
-				strcat( keysString, " + " );
-				strcat( keysString, control );
-			}
-				
-			if ( ((key & ALT)) )
-			{
-				strcat( keysString, " + " );
-				strcat( keysString, alt );
-			}
-
-			aTextListItem* item = new aTextListItem( IDS_KEYBOARD_REF_FONT );
-			*item = listItemTemplate;
-			item->setText( keysString );
-			item->setAlignment( 1 );
-
-			listBox.AddItem( item );
-
-			long yVal = item->y();
-
-			item = new aTextListItem( IDS_KEYBOARD_REF_FONT );
-			*item = listItemTemplate2;
-			long xVal = listItemTemplate2.left();
-			item->setText( descText );
-			item->setAlignment( 0 );
-
-			listBox.AddItem( item );
-
-			item->moveTo( xVal + listBox.left(), yVal );
-
-
-
+			strcat( keysString, " + " );
+			strcat( keysString, shift );
 		}
+	
+		if ( ((key & CTRL)) )
+		{
+			strcat( keysString, " + " );
+			strcat( keysString, control );
+		}
+			
+		if ( ((key & ALT)) )
+		{
+			strcat( keysString, " + " );
+			strcat( keysString, alt );
+		}
+
+		*item = listItemTemplate;
+		item->setText( keysString );
+		item->setAlignment( 1 );
+		listBox.AddItem( item );
+		item->moveTo( x + 7, y );
+
+		item = new aTextListItem( IDS_KEYBOARD_REF_FONT );
+		*item = listItemTemplate2;
+		item->setText( descText );
+		item->setAlignment( 0 );
+		listBox.AddItem( item );
+		item->moveTo( x + 203, y );
+		colY[col] += 23;
 	}
 }
 
