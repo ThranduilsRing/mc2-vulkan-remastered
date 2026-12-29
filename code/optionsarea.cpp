@@ -2741,6 +2741,18 @@ void OptionsHotKeys::update()
 			HotKeyListItem* pItem = static_cast<HotKeyListItem*>(hotKeyList.GetItem( index ));
 			tmpKey = gos_GetKey();
 
+			// Tab moves the keyboard focus off the list: it is navigation, not a binding, and the pending selection goes with the focus.
+			if ( tmpKey && ((tmpKey >> 8) & 0x01ff) == KEY_TAB )
+			{
+				const bool shiftTab = gos_GetKeyStatus( KEY_LSHIFT ) != KEY_FREE || gos_GetKeyStatus( KEY_RSHIFT ) != KEY_FREE;
+				if ( mc2::menufocus::leavesList( shiftTab ? mc2::menufocus::Key::Prev : mc2::menufocus::Key::Next ) )
+				{
+					hotKeyList.SelectItem( -1 );
+					setDefsListSelection(kListKey, -1);
+					break;
+				}
+			}
+
 			if ( tmpKey )
 			{
 				char hotKeyString[256];

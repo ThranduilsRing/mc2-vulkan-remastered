@@ -90,6 +90,10 @@ inline bool widgetKeepsKey(bool onList, bool onSlider, Key key) {
     return (onList && (key == Key::Up || key == Key::Down)) || (onSlider && (key == Key::Left || key == Key::Right));
 }
 
+// Tab / Shift+Tab move the focus out of a list: a list that captures the next key (the hotkey list) takes it as navigation, never as a binding,
+// and drops its pending selection.
+inline bool leavesList(Key key) { return key == Key::Next || key == Key::Prev; }
+
 // One key press acts once: the press that moved the focus onto a list or slider does not also move that widget.
 inline bool widgetActs(int focusBefore, int focusAfter) { return focusAfter >= 0 && focusBefore == focusAfter; }
 

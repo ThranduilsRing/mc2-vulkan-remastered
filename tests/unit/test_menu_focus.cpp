@@ -174,3 +174,10 @@ TEST_CASE("menu focus/the focus ring is the one keyboard owner while a group is 
     mf::setGroup(&parent, &tabPage, false);
     CHECK_FALSE(mf::legacyOwnsKeyboard());
 }
+
+TEST_CASE("menu focus/Tab leaves a capturing list, the arrows do not") {
+    CHECK(mf::leavesList(K::Next));
+    CHECK(mf::leavesList(K::Prev));
+    CHECK_FALSE(mf::leavesList(K::Up));
+    CHECK_FALSE(mf::leavesList(K::None));
+}
