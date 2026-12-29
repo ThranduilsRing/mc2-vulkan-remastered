@@ -96,6 +96,8 @@ else
 fi
 command -v unzip >/dev/null 2>&1 || fail "the program unzip is missing; install it with your package manager (the package is called unzip), then update again: $(basename -- "$package")"
 
+# A start of the game waits for this process from here on, also while it waits for the old game to close.
+echo "$$" > "$state_dir/helper.pid" 2>/dev/null   # the game settles an "applying" that nobody finished only when this process is gone
 # The game must be gone before a file is touched.
 waited=0
 while kill -0 "$pid" 2>/dev/null; do
@@ -103,7 +105,6 @@ while kill -0 "$pid" 2>/dev/null; do
     sleep 1; waited=$((waited + 1))
 done
 
-echo "$$" > "$state_dir/helper.pid" 2>/dev/null   # the game settles an "applying" that nobody finished only when this process is gone
 state applying
 rm -rf "$work/pkg" "$work/zips"
 mkdir -p "$work/pkg" "$work/zips" || fail "the working folder cannot be written."

@@ -54,17 +54,31 @@ mkdir -p "$mg/.mc2-new"; printf '#!/bin/sh\nexit 1\n' > "$mg/.mc2-new/install.sh
 rc=0; sh "$mg/run-mc2" >/dev/null 2>"$work/mstart.err" || rc=$?
 [ "$rc" = 1 ] && [ -s "$work/mstart.err" ] && [ ! -e "$mg/started" ] || bad "mac start did not refuse a failed finish"
 
-# a start while the update helper still lives waits for it (and never finishes under it); a dead helper leaves no wait
-for s in run-mc2-macos.sh run-mc2-linux.sh; do
-    wg=$work/wait-$s; mkgame "$wg"; cp "$repo/$s" "$wg/run-mc2"
-    printf '#!/bin/sh\ntouch started\n' > "$wg/mc2"; chmod +x "$wg/mc2"
-    mkdir -p "$wg/.mc2-new" "$wg/.mc2-update"; printf '#!/bin/sh\ntouch finished\n' > "$wg/.mc2-new/install.sh"; : > "$wg/.mc2-new/.ready"
-    sleep 30 >/dev/null 2>&1 & slow=$!; echo "$slow" > "$wg/.mc2-update/helper.pid"
-    rc=0; MC2_LDD=true MC2_UPDATE_WAIT=2 sh "$wg/run-mc2" >/dev/null 2>"$work/wait.err" || rc=$?
+# a start while the update helper lives waits for it, whatever the files say, and never finishes under it; a dead or stranger pid leaves no wait
+stand() {   # a living stand-in for the helper: its command line names $3 (apply_update.sh by default)
+    printf '#!/bin/sh\nsleep %s\n' "$2" > "$1/${3:-apply_update.sh}"; ( trap - EXIT; exec sh "$1/${3:-apply_update.sh}" ) >/dev/null 2>&1 & stand_pid=$!   # no copy of the test's cleanup trap in the stand-in
+}
+for s in run-mc2-macos.sh run-mc2-linux.sh launch; do
+    wg=$work/wait-$s; mkgame "$wg"; mkdir -p "$wg/.mc2-new" "$wg/.mc2-update"; echo applying > "$wg/.mc2-update/state.txt"
+    printf '#!/bin/sh\ntouch started\n' > "$wg/mc2"; chmod +x "$wg/mc2"; printf '#!/bin/sh\ntouch finished\n' > "$wg/.mc2-new/install.sh"
+    case $s in launch) cp "$repo/macos/launch.sh" "$wg/run-mc2" ;; *) cp "$repo/$s" "$wg/run-mc2" ;; esac
+    go() { MC2_GAME_DIR=$wg MC2_LDD=true MC2_UPDATE_WAIT=$1 sh "$wg/run-mc2" >/dev/null 2>"$work/wait.err"; }
+    mkdir -p "$work/scr"; stand "$work/scr" 30; echo "$stand_pid" > "$wg/.mc2-update/helper.pid"
+    rc=0; go 2 || rc=$?   # no .ready yet (the helper still unpacks): the start still waits and stops
     [ "$rc" = 1 ] && [ -s "$work/wait.err" ] && [ ! -e "$wg/started" ] && [ ! -e "$wg/finished" ] || bad "$s: a living helper did not stop the start"
-    ( sleep 2; kill "$slow" ) >/dev/null 2>&1 & wait "$slow" 2>/dev/null || true
-    rc=0; MC2_LDD=true MC2_UPDATE_WAIT=20 sh "$wg/run-mc2" >/dev/null 2>&1 || rc=$?
-    [ "$rc" = 0 ] && [ -e "$wg/started" ] && [ -e "$wg/finished" ] || bad "$s: a dead helper left a wait or no start"
+    : > "$wg/.mc2-new/.ready"; stand "$work/scr" 2; echo "$stand_pid" > "$wg/.mc2-update/helper.pid"
+    if [ "$s" != launch ]; then   # the helper ends while the start waits: then the swap is finished and the game starts
+        rc=0; go 20 || rc=$?
+        [ "$rc" = 0 ] && [ -e "$wg/started" ] && [ -e "$wg/finished" ] || bad "$s: the start did not wait for the helper to end"
+    fi
+    kill "$stand_pid" 2>/dev/null || true
+    # a pid that is no update script (a stranger that got the old pid) and a helper.pid over a day old leave no wait
+    rm -f "$wg/started" "$wg/finished"; : > "$wg/.mc2-new/.ready"; stand "$work/scr" 30 stranger.sh; other=$stand_pid; echo "$other" > "$wg/.mc2-update/helper.pid"
+    stand "$work/scr" 30; old=$stand_pid; ps -o args= -p $$ > "$work/ps.out" 2>/dev/null || true; [ -s "$work/ps.out" ] || continue   # the stranger rows need a ps that prints the command line
+    if [ "$s" != launch ]; then rc=0; go 2 || rc=$?; [ "$rc" = 0 ] && [ -e "$wg/finished" ] || bad "$s: a stranger's pid made the start wait"; fi
+    echo "$old" > "$wg/.mc2-update/helper.pid"; touch -t 200001010000 "$wg/.mc2-update/helper.pid"; : > "$wg/.mc2-new/.ready"; rm -f "$wg/finished"
+    if [ "$s" != launch ]; then rc=0; go 2 || rc=$?; [ "$rc" = 0 ] && [ -e "$wg/finished" ] || bad "$s: an old helper.pid made the start wait"; fi
+    kill "$other" "$old" 2>/dev/null || true
 done
 
 # A stop (a failing mv) after N steps of the swap, for every N.
