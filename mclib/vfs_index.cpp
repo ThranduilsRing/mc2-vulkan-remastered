@@ -100,6 +100,7 @@ uint32_t g_digestBuildKey = 0;
 uint32_t digestVersion() { return 1u ^ g_digestBuildKey; }
 thread_local std::string g_providedKey;
 thread_local std::vector<uint8_t> g_providedBytes;
+thread_local uint64_t g_providedGeneration = 0;
 
 // One bounded, checksummed snapshot. A partial or incompatible snapshot is a miss in its entirety.
 void loadDigestsLocked()
@@ -948,6 +949,7 @@ void provideOpenedBytes(std::string_view path, std::vector<uint8_t> bytes) {
 	if (bytes.empty()) return;
 	g_providedKey = key(path);
 	g_providedBytes = std::move(bytes);
+	g_providedGeneration = g_generation.load(std::memory_order_relaxed);
 }
 void clearOpenedBytes() {
 	g_providedKey.clear();
@@ -958,6 +960,11 @@ OpenedFile openRead(const char* path, const char* req, bool probeOnly)
 	OpenedFile r;
 	if (!path || !path[0]) return r;
 	const std::string k = key(path);
+	// Bytes provided before a mod or match change are stale: drop them.
+	if (!g_providedKey.empty() && g_providedGeneration != g_generation.load(std::memory_order_relaxed)) {
+		g_providedKey.clear();
+		g_providedBytes.clear();
+	}
 	if (!probeOnly && !g_providedKey.empty() && g_providedKey == k && !g_providedBytes.empty()) {
 		r.pakBytes = std::move(g_providedBytes);
 		g_providedKey.clear();

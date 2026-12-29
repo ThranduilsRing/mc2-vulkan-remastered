@@ -163,6 +163,19 @@ TEST_CASE("persistent digest snapshot hits, verifies, and rejects damaged files"
 	}
 }
 
+TEST_CASE("bytes provided before invalidate are dropped, openRead serves the real file")
+{
+	LooseScratch scratch;
+	writeFile(kLooseKey, "real-bytes");
+	mc2::vfs::rebuild();
+	mc2::vfs::provideOpenedBytes(kLooseKey, std::vector<uint8_t>{'o', 'l', 'd'});
+	mc2::vfs::invalidate();
+	const auto opened = mc2::vfs::openRead(kLooseKey);
+	const std::string got(opened.pakBytes.begin(), opened.pakBytes.end());
+	CHECK(got != "old");
+	mc2::vfs::clearOpenedBytes();
+}
+
 TEST_CASE("mod override outranks loose and the digest follows the winner")
 {
 	_putenv_s(kEnvRebuildCache, "1");
