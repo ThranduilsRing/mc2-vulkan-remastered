@@ -870,9 +870,9 @@ bool EditorData::reassignHeightsFromTGA( const char* fileName, int min, int max 
 				float val = (float)(*pTmp);
 				pTmp += countIncrement;
 				float h = MinVal;
-				if (0.0 != mapMax)
+				if (mapMax > mapMin)
 				{
-					h += (val - mapMin)/mapMax * ( MaxVal - MinVal );
+					h += (val - mapMin)/(mapMax - mapMin) * ( MaxVal - MinVal );
 				}
 				land->setVertexHeight( j * land->realVerticesMapSide + i, h );
 			}
