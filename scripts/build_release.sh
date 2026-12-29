@@ -71,9 +71,13 @@ if [ "$(uname -s)" = Darwin ]; then
     cp "$DEPLOY/mc2" "$DEPLOY/crashpad_handler" "$STAGE/"
     mkdir -p "$STAGE/shaders/vulkan" "$OUTDIR"
     cp "$DEPLOY"/shaders/vulkan/*.spv "$STAGE/shaders/vulkan/"
+    # the water's loose foam texture and its provenance, and the remaster string catalogue the menus and pause screen read
+    [ "$(wc -c < "$REPO/shaders/shore_foam.rgba")" -eq 1048576 ] || { echo "shaders/shore_foam.rgba must be 1048576 bytes"; exit 1; }
+    cp "$REPO/shaders/shore_foam.rgba" "$REPO/shaders/PROVENANCE" "$STAGE/shaders/"
+    mkdir -p "$STAGE/data" && cp -R "$REPO/data/defs" "$STAGE/data/defs"
     cp "$REPO/release/RELEASE_README_MACOS.md" "$STAGE/README.md"
     cp "$REPO/LICENSE" "$REPO/release/notices/CREDITS.txt" "$REPO/release/notices/EULA.txt" \
-       "$REPO/release/notices/LICENSES.md" "$REPO/release/notices/microsoft-files.txt" "$REPO/release/notices/THIRD_PARTY_NOTICES.md" "$STAGE/"
+       "$REPO/release/notices/LICENSES.md" "$REPO/release/notices/microsoft-files.txt" "$REPO/release/notices/THIRD_PARTY_NOTICES.md" "$REPO/release/notices/THIRD_PARTY_NOTICES.txt" "$STAGE/"
     cp -r "$REPO/release/licenses" "$STAGE/licenses"
     ditto -c -k "$STAGE" "$OUTDIR/mc2-remastered-engine-macos-arm64.zip"
     exit 0

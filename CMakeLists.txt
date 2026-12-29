@@ -903,7 +903,7 @@ file(GLOB _game_loose_art "${CMAKE_CURRENT_SOURCE_DIR}/data/art/mc2_component_*.
 install(FILES ${_game_loose_art} DESTINATION data/art COMPONENT Game)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     install(PROGRAMS scripts/run-mc2-linux.sh DESTINATION "." RENAME run-mc2 COMPONENT LinuxBeta)
-    install(FILES release/notices/EULA.txt LICENSE release/notices/LICENSES.md release/notices/microsoft-files.txt release/notices/THIRD_PARTY_NOTICES.md DESTINATION "." COMPONENT LinuxBeta)
+    install(FILES release/notices/EULA.txt LICENSE release/notices/LICENSES.md release/notices/microsoft-files.txt release/notices/THIRD_PARTY_NOTICES.md release/notices/THIRD_PARTY_NOTICES.txt DESTINATION "." COMPONENT LinuxBeta)
     install(DIRECTORY release/licenses DESTINATION "." COMPONENT LinuxBeta)
 endif()
 
