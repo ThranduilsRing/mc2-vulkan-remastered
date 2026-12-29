@@ -674,7 +674,7 @@ void publishGraphics( const mc2::options::RenderOptions& opts )
 
 void OptionsGraphics::resetGraphics()
 {
-	// DEFAULT is the High preset (the shipped defaults). Resolution, display and frame pacing stay as the player set them.
+	// DEFAULT is the preset this device starts on (High for most). Resolution, display and frame pacing stay as the player set them.
 	// On the ADVANCED and ACCESSIBILITY pages DEFAULT resets that page's rows only.
 	auto opts = mc2::options::current();
 	if ( advancedPage )
@@ -697,7 +697,11 @@ void OptionsGraphics::resetGraphics()
 		gos::joystick::g_bindings = gos::joystick::Bindings{};
 	}
 	else
-		mc2::options::gfxpanel::applyPreset( mc2::options::gfxpanel::Preset::High, opts, toggles );
+	{
+		// The first-launch pick of this device (Steam Deck: Medium at 75%), as the menu promises; High where the device is unknown.
+		namespace aq = mc2::options::autoquality;
+		aq::applyPick( aq::pickPreset( mc2::options::g_device ), opts, toggles );
+	}
 	if ( PlayerFrontEnd::saveRenderOptions && PlayerFrontEnd::saveRenderOptions( opts ) )
 		publishGraphics( opts );
 }
