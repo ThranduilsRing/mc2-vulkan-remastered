@@ -860,7 +860,6 @@ uint64_t contentDigest(std::string_view path, bool verify, std::vector<uint8_t>*
 	const auto looseMissBegin = ioNow();
 	uint64_t digest = 14695981039346656037ull;
 	std::vector<uint8_t> chunk(captured ? 0 : 64 * 1024);
-	if (captured) captured->resize(static_cast<size_t>(stamp.size));
 	const auto fail = [&]() { if (captured) captured->clear(); return 0; };
 	if (fst) {
 		File input;
@@ -877,6 +876,7 @@ uint64_t contentDigest(std::string_view path, bool verify, std::vector<uint8_t>*
 			left -= count;
 		}
 	} else {
+		if (captured) captured->resize(static_cast<size_t>(stamp.size));
 		std::ifstream in(physical, std::ios::binary);
 		if (!in) return fail();
 		uint64_t total = 0;
@@ -953,7 +953,7 @@ void provideOpenedBytes(std::string_view path, std::vector<uint8_t> bytes) {
 }
 void clearOpenedBytes() {
 	g_providedKey.clear();
-	g_providedBytes.clear();
+	std::vector<uint8_t>().swap(g_providedBytes);
 }
 OpenedFile openRead(const char* path, const char* req, bool probeOnly)
 {
@@ -963,12 +963,12 @@ OpenedFile openRead(const char* path, const char* req, bool probeOnly)
 	// Bytes provided before a mod or match change are stale: drop them.
 	if (!g_providedKey.empty() && g_providedGeneration != g_generation.load(std::memory_order_relaxed)) {
 		g_providedKey.clear();
-		g_providedBytes.clear();
+		std::vector<uint8_t>().swap(g_providedBytes);
 	}
 	if (!probeOnly && !g_providedKey.empty() && g_providedKey == k && !g_providedBytes.empty()) {
 		r.pakBytes = std::move(g_providedBytes);
 		g_providedKey.clear();
-		g_providedBytes.clear();
+		std::vector<uint8_t>().swap(g_providedBytes);
 		r.layer = "base-loose";
 		r.owner = "loose";
 		return r;

@@ -279,6 +279,9 @@ TEST_CASE("duplicate FST key keeps registration order as authority order")
 		CHECK(chain[1].mountName.find("dup_b") != std::string::npos);
 		CHECK(chain[0].source.authorityRank == 0);
 		CHECK(chain[1].source.authorityRank == 1);
+		std::vector<uint8_t> captured;
+		CHECK(mc2::vfs::contentDigest(entry, true, &captured) == digestOf("from-first-archive"));
+		CHECK(captured.capacity() < fs::file_size(a));
 		CHECK(mc2::vfs::contentDigest(entry) == digestOf("from-first-archive"));
 		mc2::vfs::flushContentDigests();
 		mc2::vfs::rebuild();
