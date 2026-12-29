@@ -240,6 +240,35 @@ TEST_CASE("updater: a factory record that cannot be written keeps the old record
     fs::remove_all(game);
 }
 
+TEST_CASE("updater: a retried factory record never takes the player's edit made after the failed copy") {
+    const auto game = scratch("factory-edit");
+    auto o = install(game);
+    write(game / "system.cfg", "system factory 0.2.1");
+    write(game / ".mc2-factory/system.cfg", "system factory 0.2.1");
+    fs::create_directories(game / ".mc2-factory/system.cfg.tmp");
+    CHECK(apply(o).result == Result::Failed);
+    fs::remove_all(game / ".mc2-factory/system.cfg.tmp");
+    write(game / "system.cfg", "the player edited this");
+    apply(o);
+    CHECK(read(game / ".mc2-factory/system.cfg") == "system factory 0.2.1");   // old record kept: the edit stays theirs at the next update
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: a cut during unpacking leaves a journal the next start closes as stopped") {
+    const auto game = scratch("cut-unpack");
+    auto o = install(game);
+    o.progress = [](double, const std::string&) { throw 1; };   // the kill, inside the unpacking
+    CHECK_THROWS(apply(o));
+    o.progress = nullptr;
+    write(workFolder(game, "0.2.2") / "mc2_updater.exe", "helper");
+    writeState(game, "applying", "version 0.2.2");
+    CHECK(resumeCommand(game, 7).size() == 10);
+    CHECK(recover(o).result == Result::RolledBack);
+    CHECK(snapshot(game).at("mc2.exe") == oldExe);
+    CHECK(resumeCommand(game, 7).empty());
+    fs::remove_all(game);
+}
+
 TEST_CASE("updater: a cut off before the journal says begin is resumed and ends as stopped before it changed the game") {
     const auto game = scratch("pre-begin");
     auto o = install(game);

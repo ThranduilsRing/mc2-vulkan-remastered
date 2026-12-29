@@ -162,7 +162,7 @@ int work(const Args& a) {
         // A journal that is begun but not closed: the game folder may be half way. Stay at applying so the next start of the game
         // starts this helper again to finish or undo it.
         const auto j = up::readJournal(up::workFolder(a.game, a.version));
-        if (j && j->unfinished()) {
+        if (j && (j->unfinished() || (j->committed && !j->finished))) {   // committed but the factory record failed: the folder is new, the game finishes it
             up::writeState(a.game, "applying", "version " + a.version);
             up::writeLog(a.game, "unfinished: " + r.reason);
             say(L"The update stopped half way. Start the game again to finish it.");

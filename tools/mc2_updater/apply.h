@@ -516,6 +516,11 @@ inline bool finish(const Options& o, const Journal& j) {
     if (j.finished) return true;
     for (const auto& s : j.plan) {
         if (!factorySetting(s.source)) continue;
+        // A retry after a failed copy: the file must still be ours, never the player's edit made in between (the old record stays then).
+        if (!matchesPlan(o.game / fromUtf8(s.target), s)) {
+            writeLog(o.game, "the factory record of " + s.source + " is not taken: " + s.target + " is no longer the shipped file; the old record stays");
+            continue;
+        }
         // A copy that fails must not end as finished: the next update would take our untouched setting for one the player changed. The old record
         // stays (the copy goes to a temp name first); no "finished" line, so the next start tries again.
         const auto record = o.game / ".mc2-factory" / fromUtf8(s.source);
@@ -643,10 +648,14 @@ inline Outcome apply(const Options& o) {
     std::error_code ec;
     if (const auto j = readJournal(work)) {
         // A finished journal kept in the folder (a done that was not cleaned, the game put back by hand) must not make this a no-op.
-        if (!j->finished && (j->committed || !j->undone)) return recover(o);
+        if (!j->finished && (j->committed || (j->begun && !j->undone))) return recover(o);
         fs::remove(work / "journal.txt", ec);
         fs::remove_all(work / "old", ec);
     }
+    // The header goes first: a cut during the long unpacking leaves a journal without "begin", which the next start closes as stopped.
+    fs::create_directories(work, ec);
+    fs::remove(work / "journal.txt", ec);
+    if (!durableAppend(work / "journal.txt", "mc2-update-journal 1\nversion " + o.version)) return {Result::Failed, "the working folder cannot be written"};
     std::vector<ZipEntry> entries;
     if (auto u = unpack(o, entries); u.result != Result::Done) return u;
     Journal j;
@@ -654,11 +663,10 @@ inline Outcome apply(const Options& o) {
     j.plan = makePlan(o.game, work, entries);
     fs::remove_all(work / "old", ec);
     fs::create_directories(work / "old", ec);
-    std::string text = "mc2-update-journal 1\nversion " + o.version;
+    std::string text;
     for (const auto& s : j.plan)
-        text += std::string("\nplan\t") + (s.hadOld ? "1" : "0") + "\t" + s.target + "\t" + s.source + "\t" + std::to_string(s.size) + "\t" + std::to_string(s.crc);
-    fs::remove(work / "journal.txt", ec);
-    if (!durableAppend(work / "journal.txt", text)) return {Result::Failed, "the working folder cannot be written"};
+        text += std::string(text.empty() ? "" : "\n") + "plan\t" + (s.hadOld ? "1" : "0") + "\t" + s.target + "\t" + s.source + "\t" + std::to_string(s.size) + "\t" + std::to_string(s.crc);
+    if (!text.empty() && !durableAppend(work / "journal.txt", text)) return {Result::Failed, "the working folder cannot be written"};
     return runPlan(o, j);
 }
 
