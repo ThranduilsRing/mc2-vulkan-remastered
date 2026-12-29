@@ -1338,6 +1338,8 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
         if (!readHeightGrid()) return false;
     }
     if (liveStale_) { ZoneScopedN("ShadowBake.Dirty.RebuildLive"); mc2_hitch2::Scope liveScope("shadow.inc.rebuildLive"); rebuildLive(); }
+    // A half-copied warm-up height buffer would sit beside the parity's own allocation below: end the warm-up and free it first.
+    if (prewarmPending_) { prewarmPending_ = false; prewarmHeights_.reset(); }
     { mc2_hitch2::Scope ensureScope("shadow.inc.ensure"); if (!ensureTransients() || !ensureIncremental()) return false; }
     mc2_hitch2::Scope planScope("shadow.inc.planRecord");
     mc2shadow::DirtyBatch pendingBatch(dirty_, kSubTilesPerFrame);
