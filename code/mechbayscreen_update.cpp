@@ -11,6 +11,7 @@
 #include "../GameOS/gameos/utils/mc2log.h"
 #include "campaign_mods.h"
 #include "paths.h"
+#include "Platform/FileSystem.hpp"
 #include "logistics_battle_value.h"
 #include "Gates/gate.h"
 
@@ -177,6 +178,9 @@ void MechBayScreen::update()
 					else
 					{
 						LogisticsData::instance->setRules( before );   // nothing was switched: keep the campaign as it was
+						file.close();   // a half-written scratch save must not stay in the Load list
+						if ( freeName )
+							mc2::platform::RemovePath( static_cast<const char*>( path ) );
 						MC2_LOG( Io, Error, "rules switch: could not write the scratch save {}; the rules are unchanged", mc2::fmt::safe( static_cast<const char*>( path ) ) );
 						LogisticsOneButtonDialog::instance()->setText( "The rules could not be changed: the game could not write to the save folder." );
 						LogisticsOneButtonDialog::instance()->begin();
