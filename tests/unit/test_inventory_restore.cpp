@@ -214,6 +214,8 @@ TEST_CASE("inventory_restore/a save asks the catalog for each chassis it names o
 // from origin/main; the optional new helper slices are empty on that revision.
 namespace refused_campaign {
 constexpr long CAMPAIGN_SAVE_FINISHED = -3;
+constexpr long CAMPAIGN_SAVE_PACK_MISSING = -5;
+std::string& missingPackName() { static std::string name; return name; }
 namespace PlayerFrontEnd { std::string_view activeModId() { return "mw4_campaign"; } }
 constexpr long NO_ERR = 0, INVALID_FILE_NAME = -1, BAD_WRITE_ERR = -2;
 std::vector<std::string> messages;
