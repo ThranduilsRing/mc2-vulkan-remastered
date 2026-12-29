@@ -39,6 +39,7 @@
 #include "startup_preload.h"
 #endif
 
+static bool s_optionsOwnsPause = false;	// this Options session took the mission pause, so closing releases it
 static std::chrono::steady_clock::time_point s_optionsRefusedAt{};	// the last refused Ctrl+O of a match
 
 #ifdef MC2_IMGUI
@@ -618,8 +619,8 @@ void __stdcall DoGameLogic()
 						optionsScreenWrapper = std::make_unique_for_overwrite<OptionsScreenWrapper>();
 						optionsScreenWrapper->init();
 					}
-					if (mission && mission->missionInterface && !mission->missionInterface->isPaused())
-						mission->missionInterface->togglePauseWithoutMenu();
+					s_optionsOwnsPause = mission && mission->missionInterface && !mission->missionInterface->isPaused() &&
+						mission->missionInterface->togglePauseWithoutMenu() == 1;
 					optionsScreenWrapper->begin();
 				}
 			}
@@ -690,8 +691,10 @@ void __stdcall DoGameLogic()
 				if (result == OptionsScreenWrapper::opt_DONE)
 				{
 					optionsScreenWrapper->end();
-					if (mission && mission->missionInterface && mission->missionInterface->isPaused())
+					// Release the pause only when this Options session took it (an automatic or manual pause stays).
+					if (s_optionsOwnsPause && mission && mission->missionInterface && mission->missionInterface->isPaused())
 						mission->missionInterface->togglePauseWithoutMenu();
+					s_optionsOwnsPause = false;
 				}
 			}
 
