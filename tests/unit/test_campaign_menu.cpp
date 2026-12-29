@@ -239,13 +239,9 @@ TEST_CASE("campaign menu/a mixed-case campaign FIT, mission FIT and declared pac
     const fs::path root = fs::temp_directory_path() / "mc2_case_fixture" / "mods";
     fs::remove_all(root.parent_path());
     put(root / "mixed" / "mod.json", "{\"id\":\"mixed\",\"type\":\"campaign\"}");
-    put(root / "mixed" / "data" / "campaign" / "Main.Fit", "[Campaign]
-st CampaignName = \"Mixed\"
-");
-    put(root / "mixed" / "data" / "missions" / "m1.Fit", "[MissionSettings]
-");
-    put(root / "mixed" / ".release-packs", "mod.mc2pak
-");
+    put(root / "mixed" / "data" / "campaign" / "Main.Fit", "[Campaign]\nst CampaignName = \"Mixed\"\n");
+    put(root / "mixed" / "data" / "missions" / "m1.Fit", "[MissionSettings]\n");
+    put(root / "mixed" / ".release-packs", "mod.mc2pak\n");
     put(root / "mixed" / "Mod.MC2PAK", "x");
     const auto mods = scanModCampaigns(root, true);
     REQUIRE(mods.size() == 1);
