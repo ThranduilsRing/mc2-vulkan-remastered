@@ -98,13 +98,11 @@ inline constexpr Row kRows[] = {
     {Section::Effects, "Sky and weather", "Atmospheric haze, volumetric cloud shadows and authored mission weather. Off gives the classic sky, cloud shadows and rain; the mission lighting stays as it is.", Ctl::Check, "SkyWeather", &RenderOptions::skyWeather},
     {Section::Effects, "Fog of war darkening", "Terrain outside the visual range of your units is slightly darker. Off shows the whole map evenly lit.", Ctl::Check, "FogOfWarDarkening", &RenderOptions::fogOfWarDarkening},
     {Section::Effects, "Impact decals", "Scorch marks from weapon impacts. Low keeps fewer and no unit scars.", Ctl::Choice, "ImpactDecals", nullptr, &RenderOptions::impactDecals, nullptr, nullptr, 0, 3, {"Off", "Low", "Full"}},
-    {Section::Effects, "Soft particles", "Smoke and dust fade where they meet the scene.", Ctl::Check, "VfxSoftParticles", &RenderOptions::vfxSoftParticles},
     {Section::Effects, "Beam lighting", "Laser beams and their impacts light the ground and nearby mechs, continuously along the beam. Off keeps the earlier, sparser beam light.", Ctl::Check, "BeamLighting", &RenderOptions::beamLighting},
     {Section::Effects, "Procedural laser beams", "Laser beams drawn sharp at your display resolution, hidden behind terrain and buildings. Off uses the original sprite beams.", Ctl::Check, "ProceduralBeams", &RenderOptions::proceduralBeams},
     {Section::Effects, "Missile models", "Missile salvos fly as real missile models with exhaust glow. Off flies the original single bolt.", Ctl::Check, "MissileModels", &RenderOptions::missileModels},
     {Section::Effects, "Missile trail", "Thickness of the smoke trail behind missiles. Stock is the thickest.", Ctl::Choice, "MissileTrail", nullptr, &RenderOptions::missileTrail, nullptr, nullptr, 0, 3, {"Stock", "Slim", "Slimmer"}},
     {Section::Effects, "Missile arc", "Flight path of missile salvos. Stock flies low and flat; Lofted arcs up and over.", Ctl::Choice, "MissileArc", nullptr, &RenderOptions::missileArc, nullptr, nullptr, 0, 2, {"Stock low", "Lofted"}},
-    {Section::Effects, "Lit particles", "Smoke and dust take the scene lighting.", Ctl::Check, "VfxLitParticles", &RenderOptions::vfxLitParticles},
     {Section::Pilot, "Pilot mode", "Drive and aim one of your mechs yourself. F8 takes or releases the first lance mech (Shift+F8 shows the weapon range rings); F7 changes the view; W/S throttle, A/D turn, Q/E twist the torso, mouse aims, left/right/middle button fire weapon groups. Applies at once.", Ctl::Check, "PilotMode", &RenderOptions::pilotMode},
     {Section::Pilot, "Pilot aim assist", "Piloted fire. Off: a shot only connects if your aim ray strikes a unit. Lock assist: a shot whose ray strikes nothing goes at the locked target with the normal to-hit roll. Applies at once.", Ctl::Choice, "PilotAimAssist", nullptr, &RenderOptions::pilotAimAssist, nullptr, nullptr, 0, 2, {"Off", "Lock assist"}},
     {Section::Pilot, "Pilot camera", "View on taking a mech in pilot mode. F7 cycles the views afterwards, Z swaps the shoulder.", Ctl::Choice, "PilotCamera", nullptr, &RenderOptions::pilotCamera, nullptr, nullptr, 0, 3, {"Centered", "Over shoulder", "Cockpit"}},
@@ -190,7 +188,7 @@ inline void applyPreset(Preset p, RenderOptions& r, Toggles& t) {
     r.shadowQuality = v.shadowQuality; r.baseQuality = v.baseQuality; r.spatialAA = v.spatialAA; r.textureQuality = v.textureQuality;
     r.reflectionQuality = v.reflectionQuality; r.waterDetail = v.waterDetail; r.atmosphereQuality = v.atmosphereQuality;
     r.valleyFog = v.valleyFog; r.impactDecals = v.impactDecals; r.rtSunShadows = v.rtSunShadows; r.groundAo = v.groundAo;
-    r.vfxSoftParticles = v.vfxSoft; r.vfxLitParticles = v.vfxLit; r.postCas = v.postCas; r.renderScale = v.renderScale;
+    r.postCas = v.postCas;   // Soft and Lit particles are not applied by the Vulkan renderer: no preset touches them (the cfg keys still load) r.renderScale = v.renderScale;
     t.objectShadows = v.objectShadows; t.nonWeaponFx = v.nonWeaponFx; t.highObjectDetail = v.highObjectDetail;
 }
 
