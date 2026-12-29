@@ -1785,13 +1785,21 @@ void Building::Load (BuildingData *data, const short* extendedCells)
 {
 	TerrainObject::Load(data, extendedCells);
 
+	// Init registered the sensor with the type's team: take it off that network, then register it with the saved team.
+	// No capture reward, announcement or flash: this is a restore, not a capture.
+	if (sensorSystem && teamId > -1)
+		SensorManager->removeTeamSensor(teamId, sensorSystem);
 	teamId = data->teamId;
+	if (sensorSystem && teamId > -1)
+		SensorManager->addTeamSensor(teamId, sensorSystem);
 	baseTileId = 0;
 	commanderId = data->commanderId;
 	refitBuddyWID = data->refitBuddyWID;
 	parentId = data->parentId;
 	parent = data->parent;
-	listID = data->listID;
+	// Controller membership is derived: the object-manager reconstruction loops assign flag and index afresh.
+	listID = 255;
+	setFlag(OBJECT_FLAG_CONTROLBUILDING, false);
 	captureTime = data->captureTime;
 
 	moverInProximity = data->moverInProximity;
