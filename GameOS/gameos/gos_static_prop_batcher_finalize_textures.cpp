@@ -49,6 +49,7 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
         DWORD  nodeIdx;   // legacy texture manager node index for KTX2 sidecar lookup
         std::shared_ptr<const std::vector<uint8_t>> rgba;
         bool tree = false;
+        bool authored = false;
         // The cooked BC7 chain the layer came from, set only when it needs no per-texel edit: no clear texel, authored mips present.
         std::shared_ptr<const std::vector<uint8_t>> blocks;
     };
@@ -73,7 +74,7 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
         std::vector<DWORD> newlyPinnedThisBuild;
 
         std::vector<UniqueTex> uniques;             // unique textures in this group
-        std::unordered_map<uint32_t, int32_t> sourceToLayer;
+        std::unordered_map<uint64_t, int32_t> sourceToLayer;
         // Track packets that landed in this group, for the second-pass uvScale
         // assignment. Each entry: { globalPacketIdx, layer }.
         std::vector<std::pair<uint32_t, int32_t>> packetsInGroup;
@@ -130,7 +131,8 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
 
                 const uint32_t sourceHandle = static_cast<uint32_t>(gosHandle);
 
-                auto it = sourceToLayer.find(sourceHandle);
+                const uint64_t key = sourceHandle | (uint64_t(type.canopy != nullptr) << 32);
+                auto it = sourceToLayer.find(key);
                 if (it != sourceToLayer.end()) {
                     const auto& [srcKey, srcLayer] = *it;
                     uniques[srcLayer].tree |= type.treeCanopy[1] > 0.0f;
@@ -206,8 +208,8 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
             // Array allocation uses max(W,H) across all uniques.
             const int32_t layer = static_cast<int32_t>(uniques.size());
             const bool treeLayer = type.treeCanopy[1] > 0.0f;
-            uniques.push_back({sourceHandle, W, H, nodeIdx, std::move(rgba), treeLayer, treeLayer ? nullptr : std::move(blocks)});
-            sourceToLayer[sourceHandle] = layer;
+            uniques.push_back({sourceHandle, W, H, nodeIdx, std::move(rgba), treeLayer, type.canopy != nullptr, treeLayer ? nullptr : std::move(blocks)});
+            sourceToLayer[key] = layer;
             layerForPacket[globalPktIdx] = layer;
             if (layerForType[typeID] < 0) layerForType[typeID] = layer; // VK-P11: first-valid wins
             packetsInGroup.emplace_back(globalPktIdx, layer);
@@ -287,7 +289,7 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
           arrayKey = mc2::content::fastHash(fields);
           for (size_t k : members) {
               fields.clear();
-              for (uint32_t v : {static_cast<uint32_t>(uniques[k].w), static_cast<uint32_t>(uniques[k].h), static_cast<uint32_t>(uniques[k].tree)})
+              for (uint32_t v : {static_cast<uint32_t>(uniques[k].w), static_cast<uint32_t>(uniques[k].h), uniques[k].authored ? 2u : static_cast<uint32_t>(uniques[k].tree)})
                   mc2cache::putLE(fields, v, 4);
               if (rotorWindowTextures.count(uniques[k].sourceHandle)) mc2cache::putLE(fields, 0x726f746fu, 4);   // glass fill skipped: a different bake
               arrayKey = mc2::content::fastHash(fields, arrayKey);
@@ -338,7 +340,7 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
             graphics::pump_loading_events();
             const auto& u = uniques[members[k]];
             blitRows(layerTexels[k], cpuArray.width, u.rgba->data(), static_cast<uint32_t>(u.w), static_cast<uint32_t>(u.h));
-            if (u.tree) mc2::vegetation::toneFoliageRgb(layerTexels[k], kTreeFoliageTone);
+            if (u.tree && !u.authored) mc2::vegetation::toneFoliageRgb(layerTexels[k], kTreeFoliageTone);
         }
         // PROP-ALPHA-MIP-1: a solid cutout layer of the alpha-ON group (canopy, alpha-mixed wall) keeps its coverage at the
         // shader's per-mip cut instead of box-filtering down to mid alpha, which the rising cut sends to the thin blended fringe

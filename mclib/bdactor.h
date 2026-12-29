@@ -630,6 +630,7 @@ class BldgAppearance : public ObjectAppearance
 // TreeAppearanceType
 //
 //***********************************************************************
+namespace mc2::canopy { struct Chain; }
 class TreeAppearanceType : public AppearanceType
 {
 	public:
@@ -652,7 +653,11 @@ class TreeAppearanceType : public AppearanceType
             std::array<std::unique_ptr<TG_TypeMultiShape>, 4> shapes;
             std::array<const ModelOverrideRecord*, 4> materials;
             unsigned weight;
+            std::shared_ptr<const mc2::canopy::Chain> canopy{};
+            bool snag = false;
+            bool varied() const { return snag || canopy; }
         };
+        std::shared_ptr<const mc2::canopy::Chain> canopy;
         std::vector<TreeMakerChain> treeMakerChains;
         uint32_t treeMakerMeshHash = 0;
         const TreeMakerChain* chooseTreeMaker(const glm::vec3& position) const;

@@ -54,6 +54,9 @@ extern uint32_t g_mc2RenderFrame;   // mclib/tgl.cpp
 #include "gos_postprocess.h"
 #include "gos_static_prop_registry.h"   // OBJECT-ID-1: getRecipeIndexForType
 #include "gos_static_prop_batcher.h"
+#include "../../RenderCore/TreeCanopy.h"
+#include "Gates/canopy_status.h"
+#include "Platform/DataPath.hpp"
 #include "../../RenderWorld/RenderWorld.h"   // OBJECT-ID-1: IsObjectIdBufferEnabled, objectIdRawForStaticPropRecipe
 #include "vulkan_color_prop_island.h"
 #include "prop_lit_core.h"   // WINDOWS-1221: packFringeGlass
@@ -197,7 +200,9 @@ static_assert(sizeof(TriFilterPush) == 16);
 constexpr float kTriFilterMinPx = 0.5f;
 constexpr VkDeviceSize kPropCmdHeader = kListCount * 4;   // the list counts precede the commands
 
+struct CanopyPass;
 struct ColorPropIsland : mc2vk::IslandState {
+    std::unique_ptr<CanopyPass> canopy;
     mc2vk::OwnedQueryPool coreStats[mc2vk::kMaxFramesInFlight];
     bool coreStatsRecorded[mc2vk::kMaxFramesInFlight]{};
     const ColorPropIsland* imageSource = nullptr; // main island; planar retires with it on resize
@@ -1671,12 +1676,13 @@ bool init_island(ColorPropIsland* s, int w, int h) {
     return true;
 }
 
-// Copy the shared static-prop VBO/IBO into VK-owned buffers ONCE per map, reusing the
-// shadow island's geometry feed (SAME shared buffers). Returns false if unavailable.
+#include "vulkan_canopy_pass.inl"
+
 static const ColorPropIsland& geometrySource(const ColorPropIsland* s) {
     return s->imageSource ? *s->imageSource : *s;
 }
 
+// Keep a single copy of the map geometry for the main and reflected views.
 bool upload_geometry_once(ColorPropIsland* s) {
     if (s->imageSource && !s->imageSource->geomUploaded) return false;
     if (s->geomUploaded) return true;
@@ -1727,11 +1733,12 @@ bool upload_geometry_once(ColorPropIsland* s) {
         // The RT scene (vk_rt_scene.h) builds the static-prop BLASes straight from this VBO.
         const VkBufferUsageFlags rtBuildInput = mc2vk::getOrCreateEngineVulkanContext().rt().accel
             ? VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR : 0;
+        const VkBufferUsageFlags pull=canDrawCanopy(s,feed) ? VK_BUFFER_USAGE_STORAGE_BUFFER_BIT : 0;
         if (!stageVertices.createFilled(s->allocator, s->device, vboCpu, vboBytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, "colorprop.stage.vertices") ||
             !stageIndices.createFilled(s->allocator, s->device, iboUpload, iboBytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, "colorprop.stage.indices") ||
-            !s->vbo.createDeviceLocal(s->allocator, s->device, vboBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | rtBuildInput,
+            !s->vbo.createDeviceLocal(s->allocator, s->device, vboBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | rtBuildInput | pull,
                                       "colorprop.vbo") ||
-            !s->ibo.createDeviceLocal(s->allocator, s->device, iboBytes, VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, "colorprop.ibo") ||
+            !s->ibo.createDeviceLocal(s->allocator, s->device, iboBytes, VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | pull, "colorprop.ibo") ||
             (tableBytes && (!stageTable.createFilled(s->allocator, s->device, filterTable.data(), tableBytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, "colorprop.stage.trifilter") ||
                             !s->triTable.createDeviceLocal(s->allocator, s->device, tableBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, "colorprop.trifilter")))) {
             vlog("geometry upload failed (buffer creation or map); retrying next frame.");
@@ -1752,8 +1759,10 @@ bool upload_geometry_once(ColorPropIsland* s) {
                                               VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
             }
             mc2vk::sync::cmdMemoryBarrier(ctx, cb, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                                          VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT | VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
-                                          VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_2_INDEX_READ_BIT);
+                                          VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT | VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT |
+                                          (pull ? VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT : 0),
+                                          VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_2_INDEX_READ_BIT |
+                                          (pull ? VK_ACCESS_2_SHADER_STORAGE_READ_BIT : 0));
         }, "colorprop_geometry_upload")) {
             vlog("geometry upload failed (copy submit); retrying next frame.");
             s->vbo.reset();
@@ -1762,6 +1771,15 @@ bool upload_geometry_once(ColorPropIsland* s) {
             return false;
         }
 
+        if (pull) s->canopy=makeCanopy(s,feed,vboCpu,iboCpu);
+        if (mc2::canopy::available && mc2::options::current().restoredLeaves && mc2::options::current().updatedTrees) {
+            using namespace mc2::canopy;
+            const auto types=canopyTypes();
+            const bool content=std::any_of(types.begin(),types.end(),[](auto& t){ return t.canopyLeaves; });
+            status = !content ? State::Missing : !pull ? State::Incompatible :
+                     !s->canopy ? State::Resources : State::Ordinary;
+            vlog("restored leaves: %s",reason(status.load()));
+        }
     }
 
     s->packets.assign(feed.packets, feed.packets + feed.packetCount);
@@ -1800,6 +1818,10 @@ extern "C" void mc2_vk_color_prop_island_invalidate_geometry() {
     if (s->vbo) mc2vk::getOrCreateEngineVulkanContext().retire(std::move(s->vbo));
     if (s->ibo) mc2vk::getOrCreateEngineVulkanContext().retire(std::move(s->ibo));
     if (s->triTable) { mc2vk::getOrCreateEngineVulkanContext().retire(std::move(s->triTable)); for (VkBuffer& b : s->triTableBound) b = VK_NULL_HANDLE; }
+    if (s->canopy) {
+        mc2::canopy::status=mc2::canopy::State::Waiting;
+        mc2vk::getOrCreateEngineVulkanContext().retire(std::move(s->canopy));
+    }
     s->geomUploaded = false;
     s->packets.clear();
     s->lateCount[0] = s->lateCount[1] = 0;
@@ -2024,7 +2046,7 @@ extern "C" int mc2_vk_color_prop_island_prewarm(int w,int h) {
 struct PropRecordIn {
     ColorPropIsland* s; VkCommandBuffer cb; int w, h; uint32_t par;
     uint32_t nDyn; const uint32_t* dynOffsets; const Mc2GroundLightingFrame* ground;
-    bool hzbCulled; uint32_t instanceCount; std::span<const PropInstanceRun> runs;
+    bool hzbCulled; uint32_t instanceCount; std::span<const PropInstanceRun> runs; const float* clip;
 };
 // The props LOAD pass: colour0 + normal + object id (a NULL view while the id buffer is off) + shared depth/stencil, all LOAD then STORE. The
 // memory barrier is the external dependency of the VkRenderPass this replaced. Both the main pass and the late fringe pass use it. The views
@@ -2043,6 +2065,7 @@ static void t1_begin_pass(ColorPropIsland* s, VkCommandBuffer cb, uint32_t w, ui
 // Prepared view-local draw state. A reflected view must supply its own descriptors,
 // compaction buffers, attachments and compatible pipelines; never reuse main-view HZB results.
 struct PropRecPlan {
+    CanopyPlan canopy;
     VkQueryPool coreStats = VK_NULL_HANDLE;
     VkRect2D scissor{};
     bool embedded = false;
@@ -2166,6 +2189,21 @@ static bool record_props_cmds(const PropRecPlan& plan, VkCommandBuffer cb) {
         if (plan.coreStats) vkCmdEndQuery(cb, plan.coreStats, 0);
     }
     {
+        if (plan.canopy.layout) {
+            const auto& trees=plan.canopy;
+            auto& ctx=mc2vk::engineVulkanContextNoWait();
+            mc2vk::dynrender::end(ctx,cb);
+            drawCanopy(cb,trees,plan.cmdBuf,plan.depthView,plan.depthFmt,scissor,plan.direct);
+            t1_begin_pass(plan.views,plan.depthView,plan.depthFmt,cb,uint32_t(plan.w),uint32_t(plan.h));
+            mc2vk::infra::bind(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,trees.resolve);
+            const PropPacketPush size{0,uint32_t(plan.w),uint32_t(plan.h)};
+            vkCmdPushConstants(cb,trees.layout,CanopyPass::stages,0,sizeof(size),&size);
+            VkViewport full{0,0,float(plan.w),float(plan.h),0,1};
+            vkCmdSetViewport(cb,0,1,&full);
+            vkCmdDraw(cb,3,1,0,0);
+            vkCmdSetViewport(cb,0,1,&vp);
+            vkCmdBindIndexBuffer(cb,plan.ibo,0,VK_INDEX_TYPE_UINT32);
+        }
         MC2_VK_GPU_SCOPE(fringeScope, cb, "VKIsl.Props.Fringe");
         for (uint32_t d = 0; d < 2; ++d) drawList(d ? plan.fringeDblPipe : plan.fringePipe, plan.listStart[kListFringe + d], plan.counts[kListFringe + d], kListFringe + d);
         if (plan.embedded)
@@ -2187,6 +2225,29 @@ static bool record_props(const PropRecordIn& in, unsigned long& typeRunsOut, std
     ColorPropIsland* s = in.s; VkCommandBuffer cb = in.cb; const int w = in.w, h = in.h; const uint32_t par = in.par;
     const uint32_t nDyn = in.nDyn; const uint32_t* dynOffsets = in.dynOffsets; const Mc2GroundLightingFrame* ground = in.ground;
     const bool hzbCulled = in.hzbCulled; const uint32_t instanceCount = in.instanceCount;
+    PropRecPlan plan{};
+    s->sunSetNow = VK_NULL_HANDLE;
+    if (!target && s->sunReady) {
+        const auto sunTlas = mc2vk::rt::scene::sunShadowTlas();
+        if (sunTlas && mc2vk::rt::scene::writeSunCutouts(s->sunSets[par])) {
+            s->sunSets[par].writeTlas(s->device, 0, sunTlas);
+            s->sunSetNow = plan.sunSet = s->sunSets[par].set();
+        }
+    }
+    auto runs=in.runs;
+    std::vector<PropInstanceRun> ordinary;
+    std::vector<PropRunRow> extra;
+    if (s->canopy && mc2::canopy::canSplit(target!=nullptr,plan.sunSet!=VK_NULL_HANDLE,s->hotReady)) {
+        CanopyPlan candidate;
+        if (splitCanopy(s,par,in.clip,instanceCount,in.runs,candidate,ordinary,extra)) {
+            plan.canopy=std::move(candidate);
+            runs=ordinary;
+            s->recorded.reset();
+            s->gpu[par].uploaded.reset();
+        }
+    }
+    if (!target && s->canopy)
+        mc2::canopy::status = plan.canopy.layout ? mc2::canopy::State::Active : mc2::canopy::State::Ordinary;
     // Metadata is independent of the camera/UBO and GPU HZB visibility. Keep it
     // until a scene, material or resource generation changes; commands still
     // record each frame with current dynamic offsets and compaction results.
@@ -2201,7 +2262,7 @@ static bool record_props(const PropRecordIn& in, unsigned long& typeRunsOut, std
         ZoneScopedN("VKIsl.Props.PatchInstances");
         s->cachedLeaves = 0;
         size_t run = 0;
-        for (const auto& [tid, first, count] : in.runs) {
+        for (const auto& [tid, first, count] : runs) {
             if (run < s->runScratch.size() && s->runScratch[run].metadata.typeId == tid) {
                 auto& rr = s->runScratch[run++];
                 patchPropRun(rr, s->cmdScratch, listStart, first, count);
@@ -2234,7 +2295,7 @@ static bool record_props(const PropRecordIn& in, unsigned long& typeRunsOut, std
     unsigned long typeRuns = 0;
     uint64_t nativeLeaves = 0;
     {
-        for (const auto& [tid, i, instCount] : in.runs) {
+        for (const auto& [tid, i, instCount] : runs) {
             if (tid < s->typeRuns.size()) {
                 const TypeRun& tr = s->typeRuns[tid];
                 PropRunRow rr{i, instCount, {}, {}};
@@ -2318,7 +2379,18 @@ static bool record_props(const PropRecordIn& in, unsigned long& typeRunsOut, std
     s->recorded = s->recordKey;
     s->recordedTopology = s->typeSource.topology;
     }
-    const uint32_t cmdTotal = listStart[kListCount];
+    // Tail commands have exclusive slot ranges. HZB patches their instance
+    // counts via range 7, but the Late draw count excludes the entire tail.
+    const uint32_t tail=listStart[kListCount];
+    if (plan.canopy.layout) {
+        plan.canopy.first=tail;
+        for (auto rr : extra) {
+            rr.range[kListCount-1][0]+=tail;
+            s->runScratch.push_back(rr);
+        }
+        s->recorded.reset();
+    }
+    const uint32_t cmdTotal = tail+static_cast<uint32_t>(plan.canopy.draws.size());
     for (uint32_t d = 0; d < 2; ++d) { s->lateStart[d] = listStart[kListLate + d]; s->lateCount[d] = counts[kListLate + d]; }
     if (mc2::battlebench::output) mc2::battlebench::nativePropLeaves += s->cachedLeaves;
 
@@ -2368,15 +2440,19 @@ static bool record_props(const PropRecordIn& in, unsigned long& typeRunsOut, std
             if (!cmds.empty()) ok = g.cmd.upload(cmds.data(), cmds.size() * sizeof(PropDrawCmd), cOff) && ok;
             pOff += rows.size() * sizeof(PropPacketRow); cOff += cmds.size() * sizeof(PropDrawCmd);
         }
+        for (auto& draw : plan.canopy.draws) {
+            ok=g.cmd.upload(&draw.command,sizeof(PropDrawCmd),cOff) && ok;
+            cOff+=sizeof(PropDrawCmd);
+        }
         if (!s->runScratch.empty()) ok = g.run.upload(s->runScratch.data(), s->runScratch.size() * sizeof(PropRunRow), 0) && ok;
         if (!ok) return false;
-        g.uploaded = s->recordKey;
+        if (!plan.canopy.layout) g.uploaded = s->recordKey;
     }
     const VkBuffer cmdBuf = s->gpu[par].cmd.get();
 
     // Everything the recording reads is copied out here, on main: the callback runs later on a Render-pool worker (VulkanContext::submitRecorded) and
     // touches only these values and handles, never the island (cmdScratch/runScratch/gpu[] are rewritten by the next prepare).
-    PropRecPlan plan{};
+
     if (!target && propPerfGateRequested()) {
         plan.coreStats = s->coreStats[par].get();
         if (g_mc2RenderFrame % 120 == 0) {
@@ -2401,16 +2477,10 @@ static bool record_props(const PropRecordIn& in, unsigned long& typeRunsOut, std
     plan.opaqueDblPipe = s->t1_opaqueDblPipe.get(); plan.coreDblPipe = s->t1_dblPipe.get(); plan.fringeDblPipe = s->t1_fringeDblPipe.get();
     plan.depthPipe = s->t1_depthPipe.get(); plan.depthDblPipe = s->t1_depthDblPipe.get();
     plan.opaqueDepthPipe = s->t1_opaqueDepthPipe.get(); plan.opaqueDepthDblPipe = s->t1_opaqueDepthDblPipe.get();
-    s->sunSetNow = VK_NULL_HANDLE;
-    if (!target && s->sunReady) {
-        const auto sunTlas = mc2vk::rt::scene::sunShadowTlas();
-        if (sunTlas && mc2vk::rt::scene::writeSunCutouts(s->sunSets[par])) {
-            s->sunSets[par].writeTlas(s->device, 0, sunTlas);
-            s->sunSetNow = plan.sunSet = s->sunSets[par].set();
-            plan.opaquePipe = s->t1_sunPipes[0].get(); plan.opaqueDblPipe = s->t1_sunPipes[1].get();
-            plan.corePipe = s->t1_sunPipes[2].get(); plan.coreDblPipe = s->t1_sunPipes[3].get();
-            plan.fringePipe = s->t1_sunPipes[4].get(); plan.fringeDblPipe = s->t1_sunPipes[5].get();
-        }
+    if (plan.sunSet) {
+        plan.opaquePipe = s->t1_sunPipes[0].get(); plan.opaqueDblPipe = s->t1_sunPipes[1].get();
+        plan.corePipe = s->t1_sunPipes[2].get(); plan.coreDblPipe = s->t1_sunPipes[3].get();
+        plan.fringePipe = s->t1_sunPipes[4].get(); plan.fringeDblPipe = s->t1_sunPipes[5].get();
     }
     if (!target && s->triFilterPipe && s->triTable) {
         if (s->triTableBound[par] != s->triTable.get()) {   // the table lives as long as the map's geometry; each parity's set is pointed at it once
@@ -2516,6 +2586,7 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
         } else {
             incompatible = parked->w != w || parked->h != h;
         }
+        if (parked->canopy && (parked->w!=w || parked->h!=h)) incompatible=true;
         if (parked->debugViewBuilt != RenderCore::sceneDebugShaderActive()) incompatible = true;   // debug view toggled: rebuild the specialized pipelines
         if (incompatible) {
             // An attachment format change still requires compatible pipelines.
@@ -2914,7 +2985,7 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
         unsigned long typeRunsRec = 0;
         mc2vk::VulkanContext::RecordFn record;
         mc2_hitch2::Scope recScope("props.recordProps");
-        if (!record_props({s, VK_NULL_HANDLE, w, h, par, nDyn, dynOffsets, ground, hzbCulled, instanceCount, runs}, typeRunsRec, record, target)) {
+        if (!record_props({s, VK_NULL_HANDLE, w, h, par, nDyn, dynOffsets, ground, hzbCulled, instanceCount, runs, feed.worldToClipGL}, typeRunsRec, record, target)) {
             if (s->bufferRefused) {   // a refused allocation is retried next frame: the reset buffers are recreated by the upload block, which must run again
                 s->bufferRefused = false;
                 s->lateCount[0] = s->lateCount[1] = 0;

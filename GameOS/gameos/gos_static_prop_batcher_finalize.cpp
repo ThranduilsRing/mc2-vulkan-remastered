@@ -19,6 +19,10 @@
 #include "cook_cache.h"
 #include <bit>
 
+std::span<const GpuStaticPropType> canopyTypes() {
+    return gos_static_prop_batcher_detail::s_types;
+}
+
 static uint64_t s_geometryGeneration = 0;   // counts finalized geometries; never goes back
 
 // Does a packet alpha-test: its own flag, or its texture slot carrying alpha on the type source (null/released texture list reads as no alpha).
@@ -70,7 +74,7 @@ void GpuStaticPropBatcher::publishGeometry() {
             unpack(yellow, perTypeBlob[i].hotYellowRGB);
             unpack(green,  perTypeBlob[i].hotGreenRGB);
             perTypeBlob[i].hotPinkRGB[3] = s_types[i].treeCanopy[0];
-            perTypeBlob[i].hotYellowRGB[3] = s_types[i].treeCanopy[1];
+            perTypeBlob[i].hotYellowRGB[3] = s_types[i].canopy ? -4096.f - s_types[i].treeCanopy[1] : s_types[i].treeCanopy[1];
             perTypeBlob[i].hotGreenRGB[3] = s_types[i].treeCanopy[2];
         }
         // The Vulkan prop island reads the same table from this CPU copy.

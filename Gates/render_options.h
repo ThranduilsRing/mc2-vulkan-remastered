@@ -37,6 +37,7 @@ struct RenderOptions {
     bool iffShapes = false; // ACCESS-02: tactical-map shape cues: enemy blips get a diamond, neutral a bar (default OFF = stock map)
     bool remasteredBuildings = false; // bundled building art (default OFF = Classic, owner 2026-11-13); Classic leaves campaign/mod assets intact
     bool updatedTrees = false;
+    bool restoredLeaves = false;
     int menuStyle = 0; // main-menu frame and buttons: 0 Classic (default until the owner picks), 1 Remastered clean, 2 Remastered worn; applies at the next launch
     int pilotAimAssist = 0; // piloted fire: 0 Off (pure manual aim, default), 1 Lock assist (a shot whose ray strikes nothing goes at the locked target); 2 reserved (widen this range and the panel row to add it)
     int pilotCamera = 1; // piloted view on taking a mech: 0 Centered chase, 1 Over the shoulder (default), 2 Cockpit
@@ -279,7 +280,8 @@ inline constexpr Option kOptions[] = {
     detail::floatOpt("TexMipBias",                    &RenderOptions::texMipBias, -1.0, 1.0),
     detail::boolOpt ("PropSpecularAA",                &RenderOptions::propSpecularAA),
     detail::floatOpt("RenderScale",                   &RenderOptions::renderScale, 0.5, 1.0),
-    detail::boolOpt ("UpdatedTrees",                  &RenderOptions::updatedTrees),
+    detail::boolOpt ("RestoredLeaves",                &RenderOptions::restoredLeaves),
+    detail::boolOpt ("UpdatedTrees",                &RenderOptions::updatedTrees),
     detail::boolOpt ("BeamLighting",                  &RenderOptions::beamLighting),
     detail::boolOpt ("AnimatedMenuPlanet",            &RenderOptions::animatedMenuPlanet),
     detail::longOpt ("MenuStyle",                     &RenderOptions::menuStyle, 0, 2),

@@ -161,6 +161,7 @@ public:
     // True when the optional features FidelityFX FSR needs were enabled (shaderInt16, shaderFloat16, 16-bit storage, separateDepthStencilLayouts).
     bool temporalFeaturesEnabled() const { return temporalFeatures_; }
     // True when shaderInt64 was enabled (the Slang terrain shaders build a pointer from a device address); the terrain keeps its GLSL shaders otherwise.
+    bool canopyEnabled() const { return canopyEnabled_; }
     bool shaderInt64Enabled() const { return shaderInt64_; }
     profile::Route route(std::string_view item) const { return profile::routeOf(profile_, item); }
 
@@ -360,6 +361,7 @@ private:
     uint8_t          luid_[8]           = {0, 0, 0, 0, 0, 0, 0, 0};
     bool             luidValid_         = false;
     bool             temporalFeatures_  = false;   // see temporalFeaturesEnabled()
+    bool             canopyEnabled_     = false;
     bool             shaderInt64_       = false;   // see shaderInt64Enabled()
 
     EngineContextHealth health_;

@@ -1,0 +1,14 @@
+{
+  "defines": [],
+  "descriptors": [
+    {"array": [], "binding": 5, "class": "textures", "name": "pictures", "set": 3, "type": "sampler2DArray"}
+  ],
+  "outputs": [
+    {"location": 0, "name": "entryPointParam_main", "type": "uint"}
+  ],
+  "shader": "shaders/vulkan/canopy_id.frag",
+  "ssbos": [],
+  "stage": "frag",
+  "ubos": [],
+  "variant": "default"
+}

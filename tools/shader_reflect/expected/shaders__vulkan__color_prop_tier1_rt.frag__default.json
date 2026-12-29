@@ -39,7 +39,7 @@
     },
     {
       "array": [
-        1107
+        1246
       ],
       "binding": 13,
       "class": "textures",
@@ -200,7 +200,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_1086"
+          "type": "_1225"
         }
       ],
       "name": "uPropMaterials",
@@ -238,7 +238,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_1935"
+          "type": "_2101"
         }
       ],
       "name": "poolLights",
@@ -295,7 +295,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_2856"
+          "type": "_3022"
         }
       ],
       "name": "sunRows",
@@ -561,7 +561,7 @@
           "name": "albedoExtent",
           "offset": 160,
           "row_major": false,
-          "type": "_565"
+          "type": "_631"
         }
       ],
       "name": "ColorFrameUBO_std140",
@@ -632,7 +632,7 @@
           "name": "coverage",
           "offset": 144,
           "row_major": false,
-          "type": "_4784"
+          "type": "_5014"
         }
       ],
       "name": "MoverShadowFrame_std140",
@@ -1665,7 +1665,7 @@
           "name": "shDiffuse",
           "offset": 0,
           "row_major": false,
-          "type": "_709"
+          "type": "_784"
         },
         {
           "array": [],
@@ -1701,7 +1701,7 @@
           "name": "sunAuthFromLive",
           "offset": 192,
           "row_major": false,
-          "type": "_711"
+          "type": "_786"
         },
         {
           "array": [],

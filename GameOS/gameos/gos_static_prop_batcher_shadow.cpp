@@ -12,6 +12,7 @@
 #include "shadow_mover_feed.h"
 #include "../../RenderCore/StaticPropOrigin.h"
 #include "../../RenderCore/PropListRoute.h"
+#include "../../RenderCore/TreeCanopy.h"
 #include "../../RenderCore/PropRecordCache.h"
 #include "gos_static_prop_tier_slots.h"
 
@@ -224,9 +225,11 @@ extern "C" int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out) {
                          const size_t* slots, const auto& outputs, float& maxDistance,
                          uint8_t* snapshots = nullptr, bool staticOnly = false) {
             std::array<float, kMaxPropLods> lower{}, upper{};
+            const bool authored = g.tree && s_types[g.target[0]].canopy;
             if (staticOnly) for (int tier = 1; tier < g.count; ++tier) {
-                lower[tier] = g.dist[tier] * (1.0f - kBand);
-                upper[tier] = g.dist[tier] * (1.0f + kBand);
+                lower[tier] = g.dist[tier] * (authored ? 1.f : 1.0f - kBand);
+                upper[tier] = g.dist[tier] * (authored ? 1.06f : 1.0f + kBand);
+                if (authored && tier+1 < g.count) upper[tier] = (std::min)(upper[tier],g.dist[tier+1]);
             }
             const bool useProjectedDistance = g.tree && rowY > 1e-6f;
             for (; b != e; ++b) {
@@ -246,7 +249,7 @@ extern "C" int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out) {
                 if (staticOnly) {
                     for (int tier = 1; tier < g.count; ++tier) {
                         const float lo = lower[tier], hi = upper[tier];
-                        if (d > lo && d < hi) {
+                        if ((authored ? d >= lo : d > lo) && d < hi) {
                             blendTier = tier;
                             blend = (d - lo) / (hi - lo);
                             break;
@@ -264,12 +267,13 @@ extern "C" int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out) {
                 if (blendTier >= 0) {
                     // fogRGB.w is unused by Vulkan props. Values outside [0,1] encode
                     // complementary spatial coverage; dynamic submissions never get it.
-                    inst.typeID = g.target[blendTier - 1]; inst.fogRGB[3] = -2.0f - blend;
+                    inst.typeID = g.target[blendTier - 1]; inst.fogRGB[3] = authored ? 5.f-blend : -2.0f - blend;
                     outputs[blendTier - 1]->push_back(inst);
-                    inst.typeID = g.target[blendTier]; inst.fogRGB[3] = 2.0f + blend;
+                    inst.typeID = g.target[blendTier]; inst.fogRGB[3] = authored ? 4.f+blend : 2.0f + blend;
                     outputs[blendTier]->push_back(inst);
                     continue;
                 }
+                if (authored && staticOnly) inst.fogRGB[3] = mc2::canopy::staticRow;
                 inst.typeID = g.target[lod];
                 outputs[lod]->push_back(inst);
             }
@@ -314,7 +318,11 @@ extern "C" int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out) {
                               blendOutputs, cache.maxDistance, snapshots.data(), true);
                         cache.exact.refresh(std::span<const GpuStaticPropInstance>(stVec), rebound,
                             [&](size_t i) { return snapshots[i]; },
-                            [&](GpuStaticPropInstance inst, uint8_t tier) { inst.typeID = g.target[tier]; return inst; });
+                            [&](GpuStaticPropInstance inst, uint8_t tier) {
+                                inst.typeID = g.target[tier];
+                                if (s_types[inst.typeID].canopy) inst.fogRGB[3] = mc2::canopy::staticRow;
+                                return inst;
+                            });
                         cache.projection = projection;
                         cache.reusable = reusable;
                     }

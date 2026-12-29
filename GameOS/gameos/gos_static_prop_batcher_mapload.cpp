@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstring>
 #include "gos_static_prop_batcher_internal.h"
+#include "../../RenderCore/TreeCanopy.h"
 #include "gos_render.h"
 #include "static_caster_set.h"
 #include "gos_static_prop_selflit.h"
@@ -523,7 +524,8 @@ static void publishLodGroup(uint32_t base, const PropLodGroup& g, bool tree) {
 }
 // Publish end.
 
-void GpuStaticPropBatcher::registerLodGroup(std::span<TG_TypeMultiShape* const> shapes, std::span<const float> distances, bool tree, std::string_view modelName) {
+void GpuStaticPropBatcher::registerLodGroup(std::span<TG_TypeMultiShape* const> shapes, std::span<const float> distances, bool tree, std::string_view modelName,
+                                            const std::shared_ptr<const mc2::canopy::Chain>& canopy) {
     const int count = static_cast<int>(std::min(shapes.size(), distances.size()));
     if (shapes.empty() || !shapes[0] || count < 2) return;
     struct Lap {
@@ -559,6 +561,41 @@ void GpuStaticPropBatcher::registerLodGroup(std::span<TG_TypeMultiShape* const> 
         mc2::fmt::print_err("[{}] error: {} LOD levels exceed the limit {}; no LOD group registered\n", tag, mc2::fmt::as_i32(count), mc2::fmt::as_i32(kMaxPropLods));
         return;
     }
+    // Compare the actual post-import draw order. An importer or mesh-cache
+    // change must never pair a winning primitive with another triangle.
+    auto bind = [&] {
+        if (!canopy || !resolved || count < 4 || base.empty()) return false;
+        for (int k = 0; k < 4; ++k) {
+            const auto& ids = k ? lods[k] : base;
+            if (ids.size() != base.size()) return false;
+            for (auto id : ids) if (id >= s_types.size()) return false;
+            if (k >= 2) continue;
+            for (const auto& row : canopy->packets[k]) {
+                if (row.node >= ids.size()) return false;
+                const auto& type = s_types[ids[row.node]];
+                if (type.packetCount != 1 || type.firstPacket >= s_packets.size()) return false;
+                const auto& p = s_packets[type.firstPacket];
+                if (p.baseVertex < 0 || size_t(p.baseVertex) > s_stagingVbo.size()/40 ||
+                    uint64_t(p.firstIndex)+p.indexCount > s_stagingIbo.size() ||
+                    !mc2::canopy::matchesPacket(row, p.textureSlot, std::span(s_stagingVbo).subspan(size_t(p.baseVertex)*40),
+                                                std::span(s_stagingIbo).subspan(p.firstIndex,p.indexCount))) return false;
+            }
+        }
+        for (int k = 0; k < 4; ++k) {
+            const auto& ids = k ? lods[k] : base;
+            for (auto id : ids) {
+                s_types[id].canopy = canopy;
+                s_types[id].canopyLevel = static_cast<uint8_t>(k);
+            }
+            if (k < 2) for (auto& row : canopy->packets[k]) {
+                auto& type = s_types[ids[row.node]];
+                type.canopyLeaves = row.leaves;
+                type.canopyWood = !row.leaves;
+            }
+        }
+        return true;
+    };
+    const bool authored = bind();
     // Dark vertices (RGB tag all zero) of a shape: a LOD that is darker than LOD0 would draw black.
     auto darkVerts = [](TG_TypeMultiShape* ms) {
         uint64_t dark = 0, total = 0;
@@ -571,11 +608,11 @@ void GpuStaticPropBatcher::registerLodGroup(std::span<TG_TypeMultiShape* const> 
         }
         return std::pair<uint64_t, uint64_t>(dark, total);
     };
-    const auto [dark0, total0] = tree ? darkVerts(shapes[0]) : std::pair<uint64_t, uint64_t>(0, 0);
+    const auto [dark0, total0] = tree && !authored ? darkVerts(shapes[0]) : std::pair<uint64_t, uint64_t>(0, 0);
     std::vector<bool> lodDark(count, false);
     for (int k = 1; k < count; ++k) {
         if (shapes[k] && shapes[k] != shapes[0] && distances[k] > 0.0f) {
-            if (tree) {
+            if (tree && !authored) {
                 const auto [dark, total] = darkVerts(shapes[k]);
                 lodDark[k] = total && dark * total0 > (dark0 + total0 / 100) * total;   // dark fraction over LOD0's by more than 1%
                 if (lodDark[k]) mc2::fmt::print_err("[TREE_LOD] error: lod {} has {}/{} dark light-tag vertices (lod0 {}/{}); chain ends before it\n", mc2::fmt::as_i32(k), mc2::fmt::as_u64(dark), mc2::fmt::as_u64(total), mc2::fmt::as_u64(dark0), mc2::fmt::as_u64(total0));
@@ -589,7 +626,7 @@ void GpuStaticPropBatcher::registerLodGroup(std::span<TG_TypeMultiShape* const> 
     // Tree chains switch where the finer level would exceed one triangle per covered pixel (silhouette = LOD0 box side).
     std::array<float, kMaxPropLods> budgeted{};
     for (int k = 0; k < count; ++k) budgeted[k] = distances[k];
-    if (tree) {
+    if (tree && !authored) {
         std::array<uint64_t, kMaxPropLods> tris{};
         for (int k = 0; k < count; ++k)
             for (long i = 0, n = shapes[k] ? shapes[k]->GetNumShapes() : 0; i < n; ++i)

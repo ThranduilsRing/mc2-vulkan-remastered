@@ -43,6 +43,7 @@
 #include "vk_one_shot.h"
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"   // str<>()
+#include "Gates/canopy_status.h"
 #include "Gates/render_options.h"   // setDevice: the picked card, for the automatic quality pick and the RT-unsupported rule
 
 #include "vk_mem_alloc.h"
@@ -858,6 +859,14 @@ bool VulkanContext::init(bool wantPresent) {
     // without this core feature retain ordinary raster clipping.
     VkPhysicalDeviceFeatures optionalWaterFeatures{};
     vkGetPhysicalDeviceFeatures(phys_, &optionalWaterFeatures);
+    // PrimitiveId in a fragment shader requires geometryShader, even
+    // though the pipeline itself contains no geometry stage.
+    const auto& treeOptions = mc2::options::current();
+    if (treeOptions.updatedTrees && treeOptions.restoredLeaves && rtSel_.rayQuery &&
+        optionalWaterFeatures.geometryShader && optionalWaterFeatures.robustBufferAccess) {
+        enableFeatures.features.geometryShader = VK_TRUE;
+        enableFeatures.features.robustBufferAccess = VK_TRUE;
+    }
     enableFeatures.features.depthClamp = optionalWaterFeatures.depthClamp;
     enableFeatures.features.pipelineStatisticsQuery = optionalWaterFeatures.pipelineStatisticsQuery;
     enableFeatures.features.occlusionQueryPrecise = optionalWaterFeatures.occlusionQueryPrecise;
@@ -1043,7 +1052,13 @@ bool VulkanContext::init(bool wantPresent) {
         r = createDevice();
     }
     if (r != VK_SUCCESS) { device_ = VK_NULL_HANDLE; return fail("vkCreateDevice failed"); }
+    canopyEnabled_ = enableFeatures.features.geometryShader && enableFeatures.features.robustBufferAccess &&
+        en11.shaderDrawParameters && en12.runtimeDescriptorArray && en12.descriptorBindingPartiallyBound &&
+        en12.shaderSampledImageArrayNonUniformIndexing && en12.bufferDeviceAddress && en12.drawIndirectCount &&
+        enableFeatures.features.multiDrawIndirect && enableFeatures.features.drawIndirectFirstInstance && enRq.rayQuery;
 
+    mc2::canopy::available = canopyEnabled_;
+    mc2::canopy::status = mc2::canopy::startup(treeOptions.updatedTrees,treeOptions.restoredLeaves,canopyEnabled_,enRq.rayQuery);
     // NOTE (R2): volkLoadDevice writes the PROCESS-GLOBAL volk device dispatch
     // table. The R2 interlock in gameosmain guarantees no postprocess-interop
     // island is active in the same session, so this device is the sole owner of

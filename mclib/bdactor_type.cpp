@@ -16,7 +16,9 @@
 #include <unordered_map>
 #include "gos_profiler.h"
 #include "Gates/render_options.h"
+#include "Gates/canopy_status.h"
 #include "../RenderCore/PropLodState.h"
+#include "../RenderCore/TreeCanopy.h"
 
 extern char missionName[];
 
@@ -155,7 +157,7 @@ static bool importOverrideRenderShape(const ModelOverrideRecord& ov, std::string
 		{
 			if (treeMaker)
 				LoadOverrideRenderShapeTextures(shape, root);
-			else if (root.starts_with("mods/"))   // a mod's textures may sit beside its model, and a missing one is logged loudly
+			else if (ov.canopyOnly || ov.overrideClass == "snag" || root.starts_with("mods/"))
 				LoadOverrideRenderShapeTexturesFrom(shape, modelOverrideTextureDirs(ov, relPath), overridePath);
 			else   // the install's own records keep data/tgl/128 only
 				LoadOverrideRenderShapeTextures(shape);
@@ -900,20 +902,83 @@ void TreeAppearanceType::init (mc2::czstring fileName)
 			mc2::fmt::print_err("[MODOVERRIDE_TRACE] tree '{}'\n", mc2::fmt::safe(treeBaseName));
 		const ModelOverrideRecord* ov =
 			ModelOverrideRegistry::instance().resolve("tree", treeBaseName);
-		const auto variants = (!ov || ov->manifestDir == "data/model_overrides")
-			? ModelOverrideRegistry::resolveTreeMaker(fileName, treeBaseName, missionName)
-			: std::vector<ModelOverrideRegistry::TreeMakerVariant>{};
+        extern bool InEditor;
+        const auto& options = mc2::options::current();
+        if (options.updatedTrees && options.restoredLeaves && mc2::canopy::available && !InEditor && ov &&
+            ModelOverrideRegistry::instance().selectedCondition(missionName, treeBaseName).empty())
+            canopy = ModelOverrideRegistry::readCanopy(*ov, missionName);
+        if (ov && ov->canopyOnly) {
+            // Reuse the position-based variant choice. Unlike tree maker,
+            // the cooked geometry must keep its exact packet coordinates.
+            auto add = [&](const ModelOverrideRecord& record,
+                           std::shared_ptr<const mc2::canopy::Chain> chain, unsigned weight) {
+                if (!chain || !mc2::canopy::species[chain->kind].solidBudget) return;
+                TreeMakerChain variant{};
+                variant.weight = weight;
+                variant.canopy = std::move(chain);
+                for (size_t i = 0; i < variant.shapes.size(); ++i) {
+                    const auto& path = i ? record.lods[i-1].sourceRelPath : record.sourceRelPath;
+                    auto& shape = variant.shapes[i];
+                    shape = std::make_unique<TG_TypeMultiShape>();
+                    if (!importOverrideRenderShape(record, path, treeBaseName, "canopy", shape.get())) return;
+                    shape->SetAlphaTest(true);
+                    shape->SetFilter(true);
+                    variant.materials[i] = &record;
+                }
+                treeMakerChains.push_back(std::move(variant));
+            };
+            // Weight 16 to 1 per listed poplar: 4 of 20 placements, picked by the same position hash.
+            const auto mix = ModelOverrideRegistry::readCanopyMix(*ov, missionName);
+            add(*ov, canopy, mix.empty() ? 2 : 16);
+            if (!treeMakerChains.empty()) {
+                for (const auto& name : mix) {
+                    const auto& registry = ModelOverrideRegistry::instance();
+                    const auto* other = registry.resolve("tree", name.c_str());
+                    if (other && other->manifestDir == ov->manifestDir && other->canopyOnly &&
+                        registry.selectedCondition(missionName, other->appearanceName).empty())
+                        add(*other, registry.readCanopy(*other, missionName), 1);
+                }
+                const auto& profile = mc2::canopy::species[canopy->kind];
+                for (size_t i = 1; i < 4; ++i) renderLodDistance[i] = float(profile.distances[i-1]);
+                if (!profile.alternate.empty()) {
+                    const auto& registry = ModelOverrideRegistry::instance();
+                    const auto* other = registry.resolve("tree", profile.alternate.data());
+                    if (other && other->manifestDir == ov->manifestDir && other->canopyOnly &&
+                        registry.selectedCondition(missionName, other->appearanceName).empty())
+                        add(*other, registry.readCanopy(*other, missionName), 1);
+                }
+            } else {
+                // An unselected mission must not re-import these as ordinary
+                // global overrides when the companion or either switch is off.
+                canopy.reset();
+                ov = nullptr;
+            }
+        }
+        // Bare wood uses ordinary opaque meshes and needs no leaf pass.
+        // As with Tree Maker, the stock shape remains the simulation authority.
+        std::vector<ModelOverrideRegistry::TreeMakerVariant> variants;
+        if (!ov && options.updatedTrees && !InEditor && !baseShapeLoadFailed)
+            variants = ModelOverrideRegistry::instance().resolveSnags(treeBaseName);
+        if (variants.empty() && (!ov || (!canopy && ov->manifestDir == "data/model_overrides")))
+            variants = ModelOverrideRegistry::resolveTreeMaker(fileName, treeBaseName, missionName);
         for (const auto& variant : variants) {
             const auto& maker = variant.levels;
+            const bool snag = maker[0]->overrideClass == "snag";
 			std::array<std::unique_ptr<TG_TypeMultiShape>, 4> shapes;
 			for (size_t lod = 0; lod < shapes.size(); ++lod) {
 				shapes[lod] = std::make_unique<TG_TypeMultiShape>();
-				if (!importOverrideRenderShape(*maker[lod], maker[lod]->sourceRelPath, treeBaseName, "tree maker", shapes[lod].get())) {
+				const auto& source = snag && lod ? maker[0]->lods[lod-1].sourceRelPath : maker[lod]->sourceRelPath;
+				if (!importOverrideRenderShape(*maker[lod], source, treeBaseName, snag ? "snag" : "tree maker", shapes[lod].get())) {
 					shapes[lod].reset();
 					break;
 				}
 				shapes[lod]->SetAlphaTest(true);
 				shapes[lod]->SetFilter(true);
+			}
+			// A missing file must not reroll the surviving variants.
+			if (snag && !shapes.back()) {
+				treeMakerChains.clear();
+				break;
 			}
 			if (shapes.back()) {
 				const float stockHeight = treeShape[0]->maxBox.y - treeShape[0]->minBox.y;
@@ -943,7 +1008,7 @@ void TreeAppearanceType::init (mc2::czstring fileName)
 					mc2::fmt::print_err("[TREE_MAKER] {} -> {} stock_height={} remastered_height={} remastered_base={}\n",
 						treeBaseName, maker[0]->appearanceName, stockHeight,
 						shapes[0]->maxBox.y - shapes[0]->minBox.y, shapes[0]->minBox.y);
-                treeMakerChains.push_back({std::move(shapes), maker, variant.weight});
+                treeMakerChains.push_back({std::move(shapes), maker, variant.weight, {}, snag});
 			}
 		}
         treeMakerMeshHash = 2166136261u;
@@ -1027,6 +1092,13 @@ void TreeAppearanceType::init (mc2::czstring fileName)
 	for (const auto& chain : treeMakerChains) for (const auto& shape : chain.shapes) draws(shape);
 	draws(treeDmgShape);
 	draws(treeDmgRenderShape);
+    if (!treeMakerChains.empty() && treeMakerChains.front().varied()) {
+        // The any-turn cull already encloses yaw. Include the largest
+        // visual stretch without touching the stock collision box.
+        drawnBox.mn *= 1.1f;
+        drawnBox.mx *= 1.1f;
+        drawnBox.part *= 1.1f;
+    }
 }
 
 const TreeAppearanceType::TreeMakerChain* TreeAppearanceType::chooseTreeMaker(const glm::vec3& position) const
@@ -1060,10 +1132,11 @@ void TreeAppearanceType::registerRenderShapes()
                     if (auto* node = shapes[lod]->GetTypeNode(i); node && node->GetNodeType() == SHAPE_NODE)
                         tris[lod] += static_cast<TG_TypeShape*>(node)->GetNumTypeTriangles();
             }
-            const size_t levels = propLodCountWithoutBareCross(tris);
+            const size_t levels = chain.canopy ? shapes.size() : propLodCountWithoutBareCross(tris);
             for (size_t lod = 0; lod < levels; ++lod)
                 GpuStaticPropBatcher::instance().registerMultiShape(shapes[lod], true, chain.materials[lod], true);
-            GpuStaticPropBatcher::instance().registerLodGroup(std::span(shapes).first(levels), renderLodDistance, true, lodModelName(chain.materials[0]));
+            GpuStaticPropBatcher::instance().registerLodGroup(std::span(shapes).first(levels), renderLodDistance,
+                true, lodModelName(chain.materials[0]), chain.canopy);
         }
         GpuStaticPropBatcher::instance().registerMultiShape(treeDmgShape.get(), false, nullptr, true);
         return;
@@ -1082,7 +1155,7 @@ void TreeAppearanceType::registerRenderShapes()
             dists[lod] = renderLodDistance[lod];
         }
         GpuStaticPropBatcher::instance().registerLodGroup(std::span<TG_TypeMultiShape* const>(shapes, MAX_TREE_RENDER_LODS),
-            std::span<const float>(dists, MAX_TREE_RENDER_LODS), true, lodModelName(propMaterialSource));
+            std::span<const float>(dists, MAX_TREE_RENDER_LODS), true, lodModelName(propMaterialSource), canopy);
     }
     GpuStaticPropBatcher::instance().registerMultiShape(getTreeDamageRenderShape(), treeDmgRenderShape != nullptr,
         treeDmgRenderShape ? propMaterialSource : nullptr, true);
@@ -1107,6 +1180,7 @@ void TreeAppearanceType::destroy (void)
 	}
 	treeRenderShapeLodCount = 0;
     treeMakerChains.clear();
+    canopy.reset();
 
 	treeDmgShape.reset();
 	

@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <array>
 #include <span>
+#include <memory>
 #include <atomic>
 #include <vector>
 #include <unordered_map>
@@ -94,6 +95,7 @@ bool mc2SupportCraftTraceType(uint32_t typeID);
 // Substrate-coalesce fields (instanceCap, coalesceByteOffsetWithinGroup,
 // lastSeenGosHandle, alphaClass) are populated by finalizeGeometry() and
 // are UNDEFINED before then. Step group 1.1 of plan v3.8.
+namespace mc2::canopy { struct Chain; }
 struct GpuStaticPropType {
     uint32_t firstPacket;
     uint32_t packetCount;
@@ -113,8 +115,15 @@ struct GpuStaticPropType {
     bool     isOverride;
     bool     stockAlphaLighting = false; // retain stock light floor, independent of remake coverage
     const ModelOverrideRecord* materialSource = nullptr;
+    std::shared_ptr<const mc2::canopy::Chain> canopy; // resize can outlive the appearance
+    uint8_t canopyLevel = 0;
+    bool canopyLeaves = false;
+    bool canopyWood = false;
     float treeCanopy[3]{}; // local crown Y, radius, signed half height; zero for other props
 };
+
+// Map-load only. The returned span expires with the geometry feed.
+std::span<const GpuStaticPropType> canopyTypes();
 
 // Forward declaration needed for flush() signature (v2.3).
 // Full definition in render_snapshot.h; batcher.cpp includes it directly.
@@ -162,7 +171,8 @@ public:
     // distances[k] is the camera distance from which LOD k draws. Shape nodes pair up by index; a LOD whose node
     // count differs is ignored. Call after registerMultiShape for every shape. Model-override statics only.
     // tree: an override tree chain (up to kMaxPropLods levels); a bad level prints a [TREE_LOD] error line and ends the chain.
-    void registerLodGroup(std::span<TG_TypeMultiShape* const> shapes, std::span<const float> distances, bool tree = false, std::string_view modelName = {});
+    void registerLodGroup(std::span<TG_TypeMultiShape* const> shapes, std::span<const float> distances, bool tree = false, std::string_view modelName = {},
+                          const std::shared_ptr<const mc2::canopy::Chain>& canopy = {});
     const mc2prop::MaterialSources& materialSources() const { return materialSources_; }
 
     // Called at end of registration to upload the immutable VBO/IBO.

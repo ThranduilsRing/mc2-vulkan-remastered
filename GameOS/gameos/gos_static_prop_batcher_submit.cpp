@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cmath>
 #include "gos_static_prop_batcher_internal.h"
+#include "../../RenderCore/TreeVariation.h"
 #include "prop_lit_core.h"
 #include "mc2fmt.h"
 #include "../../mclib/battle_bench_sink.h"
@@ -472,29 +473,12 @@ bool GpuStaticPropBatcher::submitMultiShape(TG_MultiShape* multi,
     }
 
     // Position-only render variation; the registry retains this same matrix/tint for reflections and shadows.
-    glm::mat4 variation(1.0f);
+    mc2::TreeVariation variation;
     uint32_t treePaint[3]{};
     if (pop == GpuStaticPropPopulation::Tree) {
-    uint32_t treeSeed = 0;
-    for (int axis = 0; axis < 3; ++axis) {
-        uint32_t bits = 0;
-        std::memcpy(&bits, &multi->walkOrigin_[axis][3], sizeof(bits));
-        treeSeed = (treeSeed ^ bits) * 16777619u;
-    }
-    auto treeRandom = [&treeSeed]() {
-        treeSeed ^= treeSeed >> 16; treeSeed *= 0x7feb352du;
-        treeSeed ^= treeSeed >> 15; treeSeed *= 0x846ca68bu; treeSeed ^= treeSeed >> 16;
-        return static_cast<float>(treeSeed & 65535u) / 65535.0f;
-    };
-    const float angle = treeRandom() * 6.283185307f;
-    const float width = 0.9f + 0.2f * treeRandom(), height = 0.9f + 0.2f * treeRandom();
-    const float depth = 0.9f + 0.2f * treeRandom();
-    variation[0][0] = std::cos(angle)*width; variation[0][2] = std::sin(angle)*depth;
-    variation[2][0] = -std::sin(angle)*width; variation[2][2] = std::cos(angle)*depth;
-    variation[1][1] = height;
-    const float value = 0.94f + 0.12f * treeRandom(), hue = (treeRandom()-0.5f)*0.03f;
-    const float treeTint[3] = {value*(1.0f+hue), value, value*(1.0f-hue)};
-    std::memcpy(treePaint, treeTint, sizeof(treePaint));
+        const auto& m = multi->walkOrigin_;
+        variation = mc2::treeVariation({m[0][3], m[1][3], m[2][3]});
+        std::memcpy(treePaint, variation.tint.data(), sizeof(treePaint));
     }
     // Second pass: submit each eligible child, silently skipping those the
     // CPU path would also skip (helpers, untransformed, daytime spotlights).
@@ -570,7 +554,7 @@ bool GpuStaticPropBatcher::submitMultiShape(TG_MultiShape* multi,
         glm::mat4 xform = glm::mat4(rec.shapeToWorld);
         const bool varyTree = pop == GpuStaticPropPopulation::Tree && s_types[s_typeIndex.at(child->myType->stableId())].isOverride;
         if (varyTree) {
-            xform = xform * glm::inverse(multi->walkOrigin_) * variation * multi->walkOrigin_;
+            xform = xform * glm::inverse(multi->walkOrigin_) * variation.local * multi->walkOrigin_;
             flags |= 128u; // fogRGB.xyz carries multiplicative tree tint instead of team paint.
         }
         if (callerName && !std::strcmp(callerName, "karnov") && mc2_diag::tagRequested("SUPPORT_CRAFT")) {

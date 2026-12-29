@@ -258,8 +258,11 @@ void TreeAppearance::setObjectParameters (const glm::vec3 &pos, float Rot, long 
                 treeShape = treeShapeOwner_.get();
             }
         }
-        if (const auto* stock = appearType->getTreeCollisionShape(0))
-            if (stock->extentRadius > OBBRadius) OBBRadius = stock->extentRadius;
+        // Varied trees share the original stock box from init(). Do
+        // not pin the intact extent over the smaller damage shape later.
+        if (!treeMakerChain->varied())
+            if (const auto* stock = appearType->getTreeCollisionShape(0))
+                if (stock->extentRadius > OBBRadius) OBBRadius = stock->extentRadius;
     }
 
 	if (actualRotation != Rot) actualRotation = Rot;
@@ -616,9 +619,12 @@ void TreeAppearance::markLOS (bool clearIt)
 	// follows the camera and its damage swap is deferred to presentation).
 	TG_MultiShapePtr los = treeShape;
 	std::unique_ptr<TG_MultiShape> stockLos;
-	if (simulationOwned())
+	if (simulationOwned() || (treeMakerChain && treeMakerChain->snag))
 	{
-		const bool wrecked = simStatus_ == OBJECT_STATUS_DESTROYED || simStatus_ == OBJECT_STATUS_DISABLED;
+		// Outside a deferred simulation pass the damage swap is immediate.
+		// Neither path should stamp the much denser twig mesh into the grid.
+		const auto state = simulationOwned() ? simStatus_ : status;
+		const bool wrecked = state == OBJECT_STATUS_DESTROYED || state == OBJECT_STATUS_DISABLED;
 		TG_TypeMultiShape* source = (wrecked && appearType->treeDmgShape) ? appearType->treeDmgShape.get() : appearType->treeShape[0].get();
 		stockLos.reset(source->CreateFrom());
 		los = stockLos.get();
