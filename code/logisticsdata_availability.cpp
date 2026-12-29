@@ -262,7 +262,9 @@ long LogisticsData::updateAvailability()
 	// The running campaign's own file names its source, not the menu's present mod choice.
 	const auto& unlocks = mc2purchase::unitTable().unlocks;
 	const int purchaseMission = mc2purchase::missionNumber(purchaseFileName);
-	const bool stockCampaign = LookupModOwner( getCampaignName().c_str() ) == nullptr;
+	// A solo mission has no campaign file: its purchase file names the source.
+	const std::string& campaignFile = getCampaignName();
+	const bool stockCampaign = LookupModOwner( ( campaignFile.empty() ? purchaseFileName : campaignFile ).c_str() ) == nullptr;
 	for (auto & variant : variants)
 	{
 		const auto stem = std::filesystem::path(variant->getFileName()).stem().string();

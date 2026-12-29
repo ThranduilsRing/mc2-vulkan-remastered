@@ -276,8 +276,9 @@ TEST_CASE("purchase_catalog/shop kind follows the running campaign's own file so
     std::ifstream in(std::filesystem::path(MC2_REPO_ROOT) / "code/logisticsdata_availability.cpp", std::ios::binary);
     const std::string text{std::istreambuf_iterator<char>(in), {}};
     REQUIRE_FALSE(text.empty());
-    CHECK(text.find("LookupModOwner( getCampaignName().c_str() ) == nullptr") != std::string::npos);
+    CHECK(text.find("LookupModOwner( ( campaignFile.empty()") != std::string::npos);
     CHECK(text.find("activeModId") == std::string::npos);
+    CHECK(text.find("campaignFile.empty() ? purchaseFileName : campaignFile") != std::string::npos);   // solo: the purchase file names the source
     CHECK(text.find("GuiRuntime/PlayerFrontEnd.h") == std::string::npos);
 }
 

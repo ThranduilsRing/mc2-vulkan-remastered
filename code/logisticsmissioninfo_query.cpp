@@ -240,6 +240,7 @@ std::vector<std::string> LogisticsMissionInfo::lastGroupMissionNames() const
 void		LogisticsMissionInfo::setMultiplayer()
 {
 	clear();
+	campaignName.clear();   // a match must not inherit the last campaign's file name (the shop rule reads it)
 	bMultiplayer = true;
 	groups = std::make_unique_for_overwrite<MissionGroup[]>(1);
 
