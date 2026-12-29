@@ -969,15 +969,18 @@ void bind() {
             match = mission->getPartObject(static_cast<long>(*entity.exportedPart));
             if (match && used.count(match)) match = nullptr;
         } else {
-            double best = 1.0;
+            // Positional matching only for a non-mover of the same object type; two such candidates in reach are ambiguous and stay unbound.
+            int inReach = 0;
             for (long handle = 1; handle <= ObjectManager->getMaxObjects(); ++handle) {
                 auto* candidate = ObjectManager->get(handle);
                 if (!candidate || !candidate->getExists() || used.count(candidate) || candidate->isMover()) continue;
+                const auto* type = candidate->getObjectType();
+                if (!type || static_cast<std::uint32_t>(type->getObjTypeNum()) != entity.objectNumber) continue;
                 const auto position = candidate->getPosition();
-                const double distance = std::hypot(position.x - entity.position[0], position.y - entity.position[1]);
-                if (distance >= best) continue;
-                best = std::min(best, distance); match = candidate;
+                if (std::hypot(position.x - entity.position[0], position.y - entity.position[1]) >= 1.0) continue;
+                ++inReach; match = candidate;
             }
+            if (inReach != 1) match = nullptr;
         }
         if (match) {
             objects.emplace(entity.id.value, match);

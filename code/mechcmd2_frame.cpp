@@ -88,8 +88,10 @@ void __stdcall UpdateRenderers()
 #ifdef MC2_IMGUI
             int x=0,y=0,w=0,h=0;
             // The dock rect is in ImGui points: normalize by the ImGui viewport, not by the drawable pixels (2x on Retina).
-            const ImVec2 dockSize = ImGui::GetMainViewport()->Size;
-            if (GuiRuntime::EditorSceneRect(x,y,w,h) && dockSize.x>0 && dockSize.y>0)
+            // With MC2_IMGUI=0 there is no ImGui context: the viewport is read only once the editor rect exists.
+            ImVec2 dockSize(0, 0);
+            if (GuiRuntime::EditorSceneRect(x,y,w,h)) dockSize = ImGui::GetMainViewport()->Size;
+            if (dockSize.x>0 && dockSize.y>0)
                 gos_SetupViewport(1,1.0,1,bColor, y/dockSize.y,x/dockSize.x,(y+h)/dockSize.y,(x+w)/dockSize.x);
             else
 #endif
