@@ -1367,7 +1367,12 @@ void MainMenu::update()
 					LogisticsSaveDialog::instance()->end();
 					bSave = bLoad = 0;
 					file.close();
-					showCampaignRefusal( bHostLeftDlg, savedLoad.error() == CAMPAIGN_SAVE_FINISHED
+					static std::string packRefusal;   // the dialog keeps the pointer
+					if ( savedLoad.error() == CAMPAIGN_SAVE_PACK_MISSING )
+						packRefusal = "This saved game needs the pack folder '" + missingPackName() + "', which is not installed. Install it and load again. The save was not changed.";
+					showCampaignRefusal( bHostLeftDlg, savedLoad.error() == CAMPAIGN_SAVE_PACK_MISSING
+						? packRefusal.c_str()
+						: savedLoad.error() == CAMPAIGN_SAVE_FINISHED
 						? "This campaign is complete. Its final save is an archive. Choose an earlier save to play again."
 						: savedLoad.error() == CAMPAIGN_SAVE_OTHER_LAYOUT
 						? "This saved game was made with an older layout of this campaign and cannot be continued. Start the campaign again."

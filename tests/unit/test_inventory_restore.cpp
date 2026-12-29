@@ -194,6 +194,13 @@ TEST_CASE("inventory_restore/old pack names resolve to the shared compat layer, 
     CHECK_FALSE(ir::samePack("", "compat-core"));
 }
 
+TEST_CASE("inventory_restore/an owned mech of an uninstalled pack names that pack (1737)") {
+    const auto installed = [](const std::string& p) { return p == "mw4_mechs"; };
+    CHECK(ir::firstMissingPack({"mw4_mechs", "bt2018_mechs"}, installed) == "bt2018_mechs");
+    CHECK(ir::firstMissingPack({"", "mc2x-compat", "mw4_mechs"}, installed).empty());
+    CHECK(ir::firstMissingPack({}, installed).empty());
+}
+
 TEST_CASE("inventory_restore/a save asks the catalog for each chassis it names once") {
     const auto stems = ir::savedChassisStems({"data/objects/madcatmkiii.csv", "DATA\\OBJECTS\\MadCatMkIII.CSV", "data/objects/atlas.csv", ""});
     REQUIRE(stems.size() == 2);

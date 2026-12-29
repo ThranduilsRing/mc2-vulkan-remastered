@@ -1,5 +1,6 @@
 #ifndef LOGISTICSERRORS_H
 #define LOGISTICSERRORS_H
+#include <string>
 /*************************************************************************************************\
 LogisticsErrors.h	error codes for logistics
 //---------------------------------------------------------------------------//
@@ -16,6 +17,8 @@ inline constexpr int NEED_BIGGER_ARRAY = 1003;
 inline constexpr long CAMPAIGN_FILE_UNAVAILABLE = -2;
 inline constexpr long CAMPAIGN_SAVE_FINISHED = -4;
 inline constexpr long CAMPAIGN_SAVE_OTHER_LAYOUT = -3;   // the campaign file has other groups than the one this save was made with
+inline constexpr long CAMPAIGN_SAVE_PACK_MISSING = -5;   // the save needs a mod pack folder that is not installed; its name is in missingPackName()
+inline std::string& missingPackName() { static std::string name; return name; }
 inline constexpr int INVALID_SKILL = 1004;
 inline constexpr int WRONG_PARAMS = 1005;
 inline constexpr int NOT_ENOUGH_RESOURCE_POINTS = 1006;
