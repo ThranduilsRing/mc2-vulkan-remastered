@@ -20,6 +20,7 @@
 #include "render_backend_select.h"
 #include "mclib/sim_overlap.h"
 #include <atomic>
+#include <cstdint>
 #include "crash_content.h"
 #ifdef _WIN32
 #include "Platform/win32/CrashContentWriter.hpp"
@@ -29,6 +30,7 @@
 #include "build_identity.h"  // Stable build identity declarations
 #include "mc2fmt.h"
 #include <filesystem>
+#include <vector>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -61,7 +63,13 @@ bool gos_NoUserPresentRequested();
 
 // Ring buffer: gos_crashbundle_ring.cpp.
 void crashbundle_ring_write(void* fileHandle);
-namespace graphics { void write_main_phase_history(void* fileHandle); }
+namespace graphics {
+void write_main_phase_history(void* fileHandle);
+const char* current_main_phase();
+const char* current_loading_phase();
+std::uint64_t current_main_phase_ms();
+std::uint64_t current_loading_phase_ms();
+}
 
 // NS3 boundary: missionName canonical def moved here so gameos_editor (which
 // lacks code/mechcmd2.cpp) can link cleanly. All consumers extern-declare it.
@@ -354,6 +362,18 @@ static void note_windows_version()
     char text[64];
     const int n = snprintf(text, sizeof text, "%lu.%lu.%lu", v.dwMajorVersion, v.dwMinorVersion, v.dwBuildNumber);
     if (n > 0) crashbundle_note_system("windows", text);
+}
+
+// Wine/Proton exports its version from ntdll; real Windows has no such export, so it leaves no note.
+static void note_wine_version()
+{
+    using Fn = const char* (__cdecl*)();
+    const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    const auto get = ntdll ? reinterpret_cast<Fn>(GetProcAddress(ntdll, "wine_get_version")) : nullptr;
+    if (!get) return;
+    const char* version = nullptr;
+    __try { version = get(); } __except (EXCEPTION_EXECUTE_HANDLER) { version = nullptr; }
+    if (version && version[0]) crashbundle_note_system("wine", version);
 }
 
 // ---------------------------------------------------------------------------
@@ -753,8 +773,11 @@ static void show_previous_session_notice()
 static void record_orphaned_sessions(const std::filesystem::path& dir)
 {
     std::error_code ec;
-    for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
-        const auto& path = entry.path();
+    // Snapshot first: the loop deletes entries of the directory it would otherwise still be walking.
+    std::vector<std::filesystem::path> entries;
+    for (const auto& entry : std::filesystem::directory_iterator(dir, ec))
+        entries.push_back(entry.path());
+    for (const auto& path : entries) {
         if (path.extension() != ".open") continue;
         std::string text;
         if (FILE* f = _wfopen(path.c_str(), L"rb")) {
@@ -954,9 +977,23 @@ static void archive_hang_symbols()
 static void hang_dump_body(std::string_view why)
 {
     build_crash_folder();
+    const char* const loadStep = graphics::current_loading_phase();
+    const char* const mainPhase = graphics::current_main_phase();
+    const bool inLoad = loadStep && loadStep[0];
+    const std::uint64_t phaseMs = inLoad ? graphics::current_loading_phase_ms() : graphics::current_main_phase_ms();
+    const auto seconds = static_cast<unsigned long long>(phaseMs / 1000);
+    const auto phaseName = mc2::fmt::safe(inLoad ? loadStep : "none");
+    const auto mainName = mc2::fmt::safe(mainPhase && mainPhase[0] ? mainPhase : "none");
+    char phaseText[768];
+    if (inLoad)
+        mc2::fmt::to_buf(phaseText, "Load step: {} for {} s, main phase: {}", phaseName, seconds, mainName);
+    else
+        mc2::fmt::to_buf(phaseText, "Load step: {}, main phase: {} for {} s", phaseName, mainName, seconds);
     char reason[3072];
-    const int bytes = mc2::fmt::to_buf(reason, "Reason: main-thread hang watchdog: {}\nFingerprint: {}\nLast Vulkan state:\n{}\nSystem:\n{}",
-                                       why, mc2::fmt::safe(MC2_BUILD_FP_LITERAL), mc2::fmt::safe(g_vkStateText), mc2::fmt::safe(g_systemText));
+    const int bytes = mc2::fmt::to_buf(reason,
+        "Reason: main-thread hang watchdog: {}\n{}\nFingerprint: {}\nLast Vulkan state:\n{}\nSystem:\n{}",
+        why, mc2::fmt::safe(phaseText),
+        mc2::fmt::safe(MC2_BUILD_FP_LITERAL), mc2::fmt::safe(g_vkStateText), mc2::fmt::safe(g_systemText));
     if (bytes > 0) write_file_all(g_crash_txtA, reason, DWORD(bytes));
     write_ring_snapshot();
     const auto path = (std::filesystem::path(g_crash_folderA) / "frame_phases.txt").string();
@@ -1073,6 +1110,7 @@ extern "C" void crashbundle_init(void)
             if (!exeDir.empty() && exeDir.size() < sizeof(g_cfg.exe_dir)) memcpy(g_cfg.exe_dir, exeDir.c_str(), exeDir.size() + 1);
         }
         note_windows_version();
+        note_wine_version();
         const auto journalDir = std::filesystem::path(g_cfg.exe_dir) / "debug_state";
         std::error_code journalEc;
         std::filesystem::create_directories(journalDir, journalEc);

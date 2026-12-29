@@ -616,6 +616,10 @@ bool ArtilleryType::handleCollision (GameObjectPtr collidee, GameObjectPtr colli
 		long numHits = artilleryType->nominalMajorHits; 
 		if (!isMajorHit)
 			numHits = artilleryType->nominalMinorHits;
+		if (numHits < 0)
+			numHits = 0;
+		if (numHits > 32)
+			numHits = 32;
 			
 		for (long i = 0; i < numHits; i++) 
 		{

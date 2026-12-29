@@ -169,28 +169,76 @@ TEST_CASE(".glyph pre-fold: u + minx past INT32_MAX is rejected, not wrapped (#1
 	CHECK(gi.num_glyphs_ == 0);
 }
 
-namespace
-{
-Bytes d3fV1(int32_t nA0)
+TEST_CASE(".glyph origin conversion: u adds minx and v adds ascent - maxy")
 {
 	Bytes b;
-	put32(b, 0x46443344u); put32(b, 4); put32(b, 4); put32(b, 4);
-	for (int i = 0; i < 256; ++i) put32(b, 0);                  // dwX
-	for (int i = 0; i < 256; ++i) put32(b, 0);                  // dwY
-	for (int i = 0; i < 256; ++i) put32(b, i == 0 ? 1 : 0);     // widths
-	for (int i = 0; i < 256; ++i) put32(b, i == 0 ? static_cast<uint32_t>(nA0) : 0);
-	for (int i = 0; i < 256; ++i) put32(b, 0);                  // nC
-	b.insert(b.end(), 16, 0xFF);
-	return b;
-}
+	put32(b, 1); put32(b, 0); put32(b, 8); put32(b, 8); put32(b, 9);  // count first advance ascent spacing
+	put32(b, 2);           // minx
+	put32(b, 9);           // maxx
+	put32(b, 0);           // miny
+	put32(b, 6);           // maxy
+	put32(b, 8);           // advance
+	put32(b, 1);           // valid
+	put32(b, 10);          // u
+	put32(b, 20);          // v
+	gosGlyphInfo gi;
+	REQUIRE(gos_load_glyphs(writeTemp("mc2-glyph-origin.glyph", b).c_str(), gi));
+	REQUIRE(gi.num_glyphs_ == 1);
+	REQUIRE(gi.glyphs_ != nullptr);
+	CHECK(gi.glyphs_[0].u == 12u);
+	CHECK(gi.glyphs_[0].v == 22u);
 }
 
-TEST_CASE(".d3f v1: bearing + width past INT32_MAX is rejected, a sane font loads (#14)")
+TEST_CASE(".glyph origin conversion: a negative u is clamped to zero")
 {
-	gosGlyphInfo gi; gosD3FAtlas atlas;
-	CHECK(gos_load_d3f(writeTemp("mc2-img-ok.d3f", d3fV1(1)).c_str(), gi, atlas));
-	gosGlyphInfo gi2; gosD3FAtlas atlas2;
-	CHECK_FALSE(gos_load_d3f(writeTemp("mc2-img-overflow.d3f", d3fV1(0x7FFFFFFF)).c_str(), gi2, atlas2));
+	Bytes b;
+	put32(b, 1); put32(b, 0); put32(b, 8); put32(b, 8); put32(b, 9);
+	put32(b, static_cast<uint32_t>(-5));  // minx
+	put32(b, 4);           // maxx
+	put32(b, 0);           // miny
+	put32(b, 6);           // maxy
+	put32(b, 8);           // advance
+	put32(b, 1);           // valid
+	put32(b, 1);           // u
+	put32(b, 20);          // v
+	gosGlyphInfo gi;
+	REQUIRE(gos_load_glyphs(writeTemp("mc2-glyph-negative-u.glyph", b).c_str(), gi));
+	REQUIRE(gi.num_glyphs_ == 1);
+	REQUIRE(gi.glyphs_ != nullptr);
+	CHECK(gi.glyphs_[0].u == 0u);
+	CHECK(gi.glyphs_[0].v == 22u);
+}
+
+TEST_CASE(".glyph origin conversion: a negative v is clamped to zero")
+{
+	Bytes b;
+	put32(b, 1); put32(b, 0); put32(b, 8); put32(b, 2); put32(b, 9);  // ascent 2
+	put32(b, 2);           // minx
+	put32(b, 9);           // maxx
+	put32(b, 0);           // miny
+	put32(b, 9);           // maxy
+	put32(b, 8);           // advance
+	put32(b, 1);           // valid
+	put32(b, 10);          // u
+	put32(b, 0);           // v
+	gosGlyphInfo gi;
+	REQUIRE(gos_load_glyphs(writeTemp("mc2-glyph-negative-v.glyph", b).c_str(), gi));
+	REQUIRE(gi.num_glyphs_ == 1);
+	REQUIRE(gi.glyphs_ != nullptr);
+	CHECK(gi.glyphs_[0].u == 12u);
+	CHECK(gi.glyphs_[0].v == 0u);
+}
+
+TEST_CASE(".glyph origin conversion: a v past INT32_MAX rejects the table")
+{
+	Bytes b;
+	put32(b, 2); put32(b, 0); put32(b, 8); put32(b, 8); put32(b, 9);  // count 2
+	put32(b, 2); put32(b, 9); put32(b, 0); put32(b, 6); put32(b, 8); put32(b, 1); put32(b, 10); put32(b, 20);
+	put32(b, 0); put32(b, 8); put32(b, 0); put32(b, 0); put32(b, 8); put32(b, 1); put32(b, 0); put32(b, 0x7FFFFFFFu);
+	gosGlyphInfo gi;
+	CHECK_FALSE(gos_load_glyphs(writeTemp("mc2-glyph-v-overflow.glyph", b).c_str(), gi));
+	CHECK(gi.num_glyphs_ == 0);
+	CHECK(gi.glyphs_ == nullptr);
 }
 
 TEST_CASE("TGA encoder: raw BGRA pixels round-trip through the loader (#116)")

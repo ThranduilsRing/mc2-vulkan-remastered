@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <thread>
 #define STB_IMAGE_STATIC
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_JPEG
@@ -275,6 +276,33 @@ TEST_CASE("surface cook: large raster publishes complete rows with the same refe
     for (uint32_t y : {0u,511u,512u,1023u}) for (uint32_t x : {0u,1u,300u,1023u}) {
         const auto expected=reference(in,(float(x)+0.5f)/1024.0f,(float(y)+0.5f)/1024.0f);
         for (size_t c=0;c<3;++c) CHECK(cooked->macroColor[size_t(y)*1024+x][c]==doctest::Approx(expected[c]).epsilon(0.0001));
+    }
+}
+
+TEST_CASE("surface cook: banded vector cook equals the scalar evaluator texel by texel, breakup and coast included") {
+    constexpr uint32_t cw = 70, ch = 50;
+    std::vector<uint8_t> rgba(cw * ch * 4);
+    for (uint32_t y = 0; y < ch; ++y) for (uint32_t x = 0; x < cw; ++x) {
+        const bool water = x + y / 3 < 30;
+        const uint8_t px[4] = {water ? uint8_t(30 + y) : uint8_t(110 + x), water ? uint8_t(96 + x) : uint8_t(90 + y), water ? uint8_t(120 + y) : uint8_t(50 + x), 255};
+        std::memcpy(&rgba[(size_t(y) * cw + x) * 4], px, 4);
+    }
+    std::vector<float> heights(40 * 30);
+    for (int y = 0; y < 30; ++y) for (int x = 0; x < 40; ++x) heights[size_t(y) * 40 + x] = float(x - 12) * 7.5f + float(y % 5);
+    for (bool srgb : {false, true}) for (bool breakup : {false, true}) {
+        SurfaceCookInput in;
+        in.rgba = rgba; in.srgb = srgb; in.colorWidth = cw; in.colorHeight = ch;
+        in.topLeftX = -3100; in.topLeftY = 2900; in.worldSpan = 6200;
+        in.shore = heights; in.shoreWidth = 40; in.shoreHeight = 30; in.shoreBounds = {-2900, 2700, 5800, 5400};
+        in.waterElevation = 3.5f; in.followCoast = true; in.staticBreakup = breakup;
+        in.outputWidth = 157; in.outputHeight = 19;   // wider than one 64-texel block and not a multiple of 4
+        const auto cooked = mc2terrain::cookSurface(in);
+        REQUIRE(cooked);
+        size_t different = 0;
+        for (uint32_t y = 0; y < in.outputHeight; ++y) for (uint32_t x = 0; x < in.outputWidth; ++x)
+            different += cooked->macroColor[size_t(y) * in.outputWidth + x] !=
+                mc2terrain::evaluateSurfaceMacro(in, (float(x) + 0.5f) / float(in.outputWidth), (float(y) + 0.5f) / float(in.outputHeight));
+        CHECK(different == 0);
     }
 }
 
@@ -649,4 +677,64 @@ TEST_CASE("terrain shape AO: flat and uniform slope stay open, a bowl darkens it
     CHECK(at(*b, 20, 20) < at(*b, 12, 20));
     for (float v : b->ao) { CHECK(v >= 0.0f); CHECK(v <= 1.0f); }
     CHECK(mc2terrain::cookSurfaceGradients(bowl, side, false)->ao.empty());   // a height patch keeps the mission's earlier bake
+}
+
+TEST_CASE("surface cook on all cores: every texel equals the single-texel evaluator, bytes unchanged") {
+    std::vector<uint8_t> rgba(64 * 48 * 4);
+    for (size_t i = 0; i < rgba.size(); ++i) rgba[i] = static_cast<uint8_t>((i * 37 + (i >> 5) * 11) & 255);
+    mc2terrain::SurfaceCookInput in;
+    in.rgba = rgba; in.srgb = true; in.colorWidth = 64; in.colorHeight = 48;
+    in.topLeftX = -1000; in.topLeftY = 1000; in.worldSpan = 2000;
+    in.staticBreakup = true; in.outputWidth = 1024; in.outputHeight = 1027;   // >= 1M texels: the threaded path, a row count off the band size
+    const auto cooked = mc2terrain::cookSurface(in);
+    REQUIRE(cooked);
+    for (uint32_t y = 0; y < in.outputHeight; y += 7) for (uint32_t x = 0; x < in.outputWidth; x += 5) {
+        const auto want = mc2terrain::evaluateSurfaceMacro(in, (x + 0.5f) / in.outputWidth, (y + 0.5f) / in.outputHeight);
+        CHECK(std::memcmp(want.data(), cooked->macroColor[static_cast<size_t>(y) * in.outputWidth + x].data(), sizeof(want)) == 0);
+    }
+    const auto last = mc2terrain::evaluateSurfaceMacro(in, (in.outputWidth - 0.5f) / in.outputWidth, (in.outputHeight - 0.5f) / in.outputHeight);
+    CHECK(std::memcmp(cooked->macroColor.back().data(), last.data(), sizeof(last)) == 0);
+}
+
+TEST_CASE("early cook slot: a matching key hands the result over, a mismatch or a given-up load never does") {
+    using mc2terrain::EarlyCookResult;
+    const auto done = [](uint64_t key) {
+        return [key](const std::atomic<bool>&) { EarlyCookResult r; r.key = key; r.origin = "cooked"; return std::optional<EarlyCookResult>(std::move(r)); };
+    };
+    mc2terrain::EarlyCookSlot slot;
+    CHECK_FALSE(slot.take(7));                       // nothing started
+    slot.start(done(7));
+    const auto hit = slot.take(7);                   // match: the result is handed over once
+    REQUIRE(hit); CHECK(hit->key == 7);
+    CHECK_FALSE(slot.running()); CHECK_FALSE(slot.take(7));
+    slot.start(done(7));
+    CHECK_FALSE(slot.take(8));                       // mismatch: an input changed after the start, the result is thrown away
+    CHECK_FALSE(slot.running());
+    slot.start(done(0));
+    CHECK_FALSE(slot.take(0));                       // key 0 is "no valid input", never a hit
+    // Abandoned: the job sees the cancel and ends, nothing is kept; a second start cancels the first.
+    std::atomic<int> saw{0};
+    const auto waits = [&saw](const std::atomic<bool>& cancel) {
+        while (!cancel.load()) std::this_thread::yield();
+        saw.fetch_add(1);
+        return std::optional<EarlyCookResult>();
+    };
+    slot.start(waits);
+    slot.abandon();
+    CHECK(saw.load() == 1); CHECK_FALSE(slot.running()); CHECK_FALSE(slot.take(7));
+    slot.start(waits);
+    slot.start(done(9));
+    CHECK(saw.load() == 2);
+    CHECK(slot.take(9));
+    // A cancelled cook returns nothing, so a given-up load never publishes a part-filled asset; an uncancelled one keeps its bytes.
+    std::vector<uint8_t> rgba(64 * 48 * 4, 90);
+    mc2terrain::SurfaceCookInput in;
+    in.rgba = rgba; in.colorWidth = 64; in.colorHeight = 48; in.topLeftX = -1000; in.topLeftY = 1000; in.worldSpan = 2000;
+    in.outputWidth = 1024; in.outputHeight = 1024;
+    std::atomic<bool> cancel{true};
+    CHECK_FALSE(mc2terrain::cookSurface(in, {&cancel, true}));
+    cancel = false;
+    const auto whole = mc2terrain::cookSurface(in, {&cancel, true});
+    REQUIRE(whole);
+    CHECK(mc2terrain::encodeSurfaceAsset(*whole) == mc2terrain::encodeSurfaceAsset(*mc2terrain::cookSurface(in)));
 }

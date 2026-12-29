@@ -24,6 +24,8 @@
 #include "mc2_czstring.h"
 #include "terrain_overlay_tiles.h"
 #include <string>
+#include <utility>
+#include <vector>
 #include"tex_resolve_table.h"
 
 //---------------------------------------------------------------------------
@@ -162,6 +164,8 @@ class TerrainTextures
 
 		long initTexture (long typeNum);
 		void initMask (long typeNum);
+		void readMasks (long typeNum, long edge, bool hash, bool decode);
+		void loadDeferredMasks ();
 		long initDetail (long typeNum, long detailNum);
 		long initOverlay (long overlayNum, long txmNum, char *txmName);
 
@@ -233,7 +237,11 @@ class TerrainTextures
 		long init (mc2::czstring fileName, mc2::czstring baseName);
 		
 		long setTexture (DWORD typeInfo, DWORD overlayInfo);
-		
+
+		// Reads and decompresses the stored composites of these (typeInfo, overlayInfo) pairs on worker threads; createTransition then
+		// takes each in the caller's order. A pair that is not stored, or is invalid, is left to createTransition's own path.
+		void prebuildTransitions (const std::vector<std::pair<DWORD,DWORD>>& pairs);
+
 		long setDetail (DWORD typeInfo, DWORD frameNum);
 		
 		float getDetailTilingFactor (long typeInfo)

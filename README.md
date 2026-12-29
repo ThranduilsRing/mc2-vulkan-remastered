@@ -11,7 +11,7 @@
 
 **MechCommander 2, rebuilt on a new Vulkan engine. Same missions, same rules, free to play.**
 
-[Download](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest) · [Install guide](docs/STARTER-GUIDE.md) · [What's new](docs/release-notes/0.2.0.md) · [Known issues](docs/release-notes/0.2.0.md#known-issues) · [Modding](#modding) · [Build it yourself](#build-it-yourself) · [Discussions](https://github.com/ThranduilsRing/mc2-vulkan-remastered/discussions)
+[Download](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest) · [Install guide](docs/STARTER-GUIDE.md) · [What's new](docs/release-notes/0.2.1.md) · [Known issues](docs/release-notes/0.2.1.md#known-issues) · [Modding](#modding) · [Build it yourself](#build-it-yourself) · [Discussions](https://github.com/ThranduilsRing/mc2-vulkan-remastered/discussions)
 
 </div>
 
@@ -60,7 +60,8 @@ MechCommander 2 Remastered is a free, rebuilt game engine for the 2001 tactical 
 - A smooth frame rate: the game rules run on their own fixed 30 Hz tick, separate from the frame rate.
 - Every missile of a salvo is drawn, and each one hits or misses on its own.
 - Pilot mode: drive a mech yourself (F8), on by default in single-player missions.
-- Gamepad support, new Options pages for controls and accessibility, and a game speed that is remembered.
+- Gamepad support, a new Options page for controls, and a game speed that is remembered.
+- [Accessibility options](https://thranduilsring.github.io/mc2-vulkan-remastered/accessibility/): colour-blind map colours, map shapes, fewer flashes, larger text and health bars, radio subtitles, mono audio, quarter speed, automatic pauses, and menus by keyboard. All off by default.
 - A Mods button on the main menu, community campaigns in an optional download, and an experimental import tool for your own MechCommander 1 or MechWarrior 4: Mercenaries campaigns and for BattleTech (2018) or MechWarrior 5 mechs (Windows).
 - Linux and Apple Silicon Mac packages (experimental).
 
@@ -71,13 +72,13 @@ More in the [0.2.0 release notes](docs/release-notes/0.2.0.md) and the [engine d
 **Windows**
 
 1. Download `mc2-base-pt1.zip` and `mc2-base-pt2.zip` from the [0.2.0 page](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/tag/vulkan-0.2.0). For the community campaigns, also download `mc2-campaigns-pt1.zip` and `mc2-campaigns-pt2.zip`.
-2. Download `mc2-update-0.2.0.zip`.
+2. Download `mc2-update-0.2.1.zip` from the [latest release](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest).
 3. Extract the zips into one new, empty folder, in that order, with the update last. Do not use Program Files.
 4. Run `mc2.exe`. The first start compiles shaders, so it takes longer than later starts.
 
-Already on 0.1.4? Extract only `mc2-update-0.2.0.zip` into your install folder. Check every download against `SHA256SUMS.txt`.
+Already on 0.2.0? Extract only `mc2-update-0.2.1.zip` into your install folder. Check every download against `SHA256SUMS.txt`.
 
-**Linux and macOS (experimental):** also download `mc2-linux-x86_64.tar.gz` or `mc2-macos-arm64.zip`; its install guide says which other zips you need. macOS needs Apple Silicon and macOS 26 or newer. Linux needs Ubuntu 24.04 or newer and has not been tried on a real Linux PC.
+**Linux and macOS (experimental):** also download `mc2-linux-x86_64.tar.gz` or `mc2-macos-arm64.zip` from the [latest release](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest), not from an older page; its install guide says which other zips you need. macOS needs Apple Silicon and macOS 26 or newer. Linux needs Ubuntu 24.04 or newer and has not been tried on a real Linux PC.
 
 ## Build it yourself
 
@@ -121,7 +122,7 @@ The sections below were mostly written by Claude, but feel free to browse throug
 | Renderer | Vulkan only. The OpenGL backend and GLEW were removed; there is no GL fallback. |
 | Language | C++23 (MSVC on Windows, Clang 20 with libc++ on Linux, Apple Clang with libc++ on macOS) |
 | Windowing, input, audio | SDL3, SDL3_mixer, SDL3_ttf (replacing SDL2) |
-| Platforms | Windows 10/11 x64 (full game, ready download); Linux x86-64 (Ubuntu 24.04 or newer) and macOS on Apple Silicon (macOS 26 or newer), both experimental packages on the 0.2.0 page, no Intel Macs; otherwise build it yourself |
+| Platforms | Windows 10/11 x64 (full game, ready download); Linux x86-64 (Ubuntu 24.04 or newer) and macOS on Apple Silicon (macOS 26 or newer), both experimental packages on the [latest release page](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest), no Intel Macs; otherwise build it yourself |
 | Content | Stock campaign plus 33 bundled community campaigns (34 campaigns, about 740 missions), plus 22 solo-only missions (in Solo Missions, not part of any campaign) |
 | Art | Classic building art by default; an Options setting or `--remastered-assets` switches to the Remastered building kit |
 | Tests | About 5,850 doctest cases, static contract checks, pytest suites, smoke runs and simulation-determinism checks |
@@ -244,8 +245,8 @@ Output: `../build-macos-arm64/mc2`, beside the source folder. The same page show
 
 ### Linux and macOS status
 
-- Linux x86-64: native Vulkan build. The 0.2.0 page lists a Linux package (Ubuntu 24.04 or newer); if a later release lists none, build it yourself. The code was last built on Linux on December 25, 2026; it has not been tried on a real Linux PC. The beta tarball recipe is in [docs/RELEASE-PROCESS.md](docs/RELEASE-PROCESS.md) section 3b. Settings, saves, caches and logs follow the XDG directories (`~/.config`, `~/.local/share`, `~/.cache`, `~/.local/state` under `mechcommander2`).
-- macOS Apple Silicon (arm64): experimental native Vulkan build through Mesa KosmicKrisp (Vulkan on Metal). The 0.2.0 page lists a Mac package (macOS 26 or newer); if a later release lists none, build it yourself. The 0.1.4 package was not notarized by Apple. The code was last built on an M1 MacBook Air on December 24, 2026, where it also ran a short test of one mission. Other Macs were not tested, and some unit tests still fail on the Mac. On a Mac the game draws the 3D scene at 70% size by default; you can change that in the graphics options. There are no ray-traced shadows on the M1; it uses shadow maps. Intel Macs are not supported.
+- Linux x86-64: native Vulkan build. The [latest release](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest) has a Linux package (Ubuntu 24.04 or newer). The code was last built on Linux on December 25, 2026; it has not been tried on a real Linux PC. The beta tarball recipe is in [docs/RELEASE-PROCESS.md](docs/RELEASE-PROCESS.md) section 3b. Settings, saves, caches and logs follow the XDG directories (`~/.config`, `~/.local/share`, `~/.cache`, `~/.local/state` under `mechcommander2`).
+- macOS Apple Silicon (arm64): experimental native Vulkan build through Mesa KosmicKrisp (Vulkan on Metal). The [latest release](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest) has a Mac package (macOS 26 or newer). The 0.1.4 package was not notarized by Apple. The code was last built on an M1 MacBook Air on December 24, 2026, where it also ran a short test of one mission. Other Macs were not tested, and some unit tests still fail on the Mac. On a Mac the game draws the 3D scene at 70% size by default; you can change that in the graphics options. There are no ray-traced shadows on the M1; it uses shadow maps. Intel Macs are not supported.
 - Keep saves, replays and multiplayer on one platform: mixing Windows, Linux and macOS is not tested. Multiplayer needs the same build on both computers.
 
 </details>
@@ -381,20 +382,41 @@ Your own mods, with their model, INI and shape overrides, take priority over the
 
 ## License
 
-The tree combines code from several origins. [LICENSES.md](release/notices/LICENSES.md) has the full provenance.
+- **Our own code:** MIT ([LICENSE](LICENSE)).
+- **Original game code, everything made from it, and the game's artwork:** Microsoft's Shared Source Limited Permissive License for MechCommander 2 ([EULA.txt](release/notices/EULA.txt)). The artwork may only be shared non-commercially, so the game and its releases are free.
+- **Community campaigns and models:** they belong to their makers and are credited in [CREDITS.txt](release/notices/CREDITS.txt).
+- **Libraries:** their own licenses ([THIRD_PARTY_NOTICES.md](release/notices/THIRD_PARTY_NOTICES.md)).
 
-- Original game code and assets: Microsoft Shared Source Limited Permissive License ([EULA.txt](release/notices/EULA.txt)). The art may only be distributed non-commercially, so this project and its releases are free.
-- Platform-layer code inherited from alariq's port: GPLv3 ([license.txt](license.txt))
-- New remaster code: MIT where marked
-- Third-party libraries: their own licenses, under `3rdparty/` and in [THIRD_PARTY_NOTICES.md](release/notices/THIRD_PARTY_NOTICES.md)
+[LICENSES.md](release/notices/LICENSES.md) says which file belongs to which group. Versions up to 0.2.1 also contained code under the GPLv3 and stay under those terms.
 
 ## Credits
 
 - **Original game:** Microsoft and FASA Interactive (2001), and Microsoft for the shared-source release that makes all of this possible.
 - **alariq** ([alariq/mc2](https://github.com/alariq/mc2)): thank you. This project would not have started without that port.
 - **Community creators:** [MechCommander Omnitech by magic](https://www.moddb.com/mods/mechcommander-omnitech) and [MC2X by Wolfman](https://mc2x.net/), who have kept this game alive for more than 20 years. Their credit files list the many people who have contributed over the years.
-- **[Alexbeav](https://github.com/Alexbeav)** ([MechCommander2-Restoration-Project](https://github.com/Alexbeav/MechCommander2-Restoration-Project)): D3F font loader, multi-monitor mouse grab, SDL window-event dispatch fix, FMV reference.
-- **[Methuselas](https://github.com/Methuselas):** TechBrain AI, the UI, Mission Editor and UI Editor.
 - **/u/Night_Thastus:** excellent play-test feedback and bug reports.
-- **Remaster and engine work:** ThranduilsRing.
-- **Development:** built with [Claude Code](https://claude.ai/code) (Anthropic).
+- **Remaster and engine work:** [ThranduilsRing](https://github.com/ThranduilsRing).
+- **Development:** built with the help of many [AI models](#ai-models-used).
+
+### Contributors
+
+- **[Methuselas](https://github.com/Methuselas):** TechBrain AI, the UI, Mission Editor and UI Editor.
+- **[Alexbeav](https://github.com/Alexbeav)** ([MechCommander2-Restoration-Project](https://github.com/Alexbeav/MechCommander2-Restoration-Project)): D3F font loader, multi-monitor mouse grab, SDL window-event dispatch fix, FMV reference.
+
+### AI models used
+
+ThranduilsRing directs the project and decides what goes in. Many AI models have written, reviewed or tested code for it:
+
+- **Anthropic:** Claude Opus, Sonnet, Haiku and Fable (4.5 to 5.5), through [Claude Code](https://claude.ai/code)
+- **OpenAI:** GPT-6 to GPT-6.3 (Sol, Astra and Luna), through Codex
+- **DeepSeek:** V4.1 Flash
+- **Z.ai:** GLM-5.3, GLM-5.3 Flash and GLM-5.4
+- **Google:** Gemini 4 Carbon and Gemini 4 Neon
+- **Alibaba:** Qwen4-Max, and Qwen3.8-27B on a local PC
+- **Others:** Hy4 Flash, Intellect-4, and Inkling-2-Mini on a local PC
+
+### Thank you
+
+Thank you to everyone who has opened an issue. These reports found real bugs and made the game better:
+
+[av8tr1](https://github.com/av8tr1), [barry-denby](https://github.com/barry-denby), [Boomstick183](https://github.com/Boomstick183), [carson-nr](https://github.com/carson-nr), [HighDiceRoller](https://github.com/HighDiceRoller), [hobbityhob](https://github.com/hobbityhob), [ILyaCyclone](https://github.com/ILyaCyclone), [me93-ghb](https://github.com/me93-ghb), [Methuselas](https://github.com/Methuselas), [Oblibibrator](https://github.com/Oblibibrator), [RRR784](https://github.com/RRR784), [trayuslord](https://github.com/trayuslord) and [Tyler799](https://github.com/Tyler799).

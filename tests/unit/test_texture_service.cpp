@@ -754,6 +754,30 @@ TEST_CASE("TextureService: dropped dynamic B preserves A and permits C to publis
     CHECK(e.texture.get()==c); CHECK_FALSE(bool(e.pending));
 }
 
+TEST_CASE("TextureService: a memory-refused pending upload keeps its place and a dropped resident can be reacquired") {
+    struct Ref { int id=0; explicit operator bool() const { return id!=0; } int get() const { return id; } };
+    CHECK_FALSE(mc2vk::residentTextureLost(Ref{7}, [](int) { return true; }));
+    CHECK(mc2vk::residentTextureLost(Ref{8}, [](int id) { return id != 8; }));
+    CHECK(mc2vk::textureExceedsPolicy(8192, 16, 1000, 4096, 100000));
+    CHECK(mc2vk::textureExceedsPolicy(16, 16, 200000, 4096, 100000));
+    CHECK_FALSE(mc2vk::textureExceedsPolicy(64, 64, 1000, 4096, 100000));
+    struct Pending { int handle; std::shared_ptr<KtxImage> image; uint32_t contentVersion=0; unsigned attempts=0; };
+    struct Upload { int handle=0; size_t bytes=0; uint32_t contentVersion=0; };
+    struct Budget { bool reserve(size_t) { return true; } void complete(size_t) {} } budget;
+    auto pixels=std::make_shared<KtxImage>(); pixels->pixels.resize(4);
+    std::deque<Pending> pending{{1,pixels},{2,pixels}}, batch;
+    std::vector<Upload> uploads;
+    int dropped=0, deferredSeen=0;
+    auto pump=[&] {
+        mc2vk::pumpPendingTextureUploads(pending,uploads,batch,budget,[](const Pending&) { return true; },[] { return false; },
+            [&](const Pending& p, Upload&) { if (p.handle==1) { ++deferredSeen; return false; } return true; },
+            [&](const Pending&) { ++dropped; },[](const Pending& p) { return p.handle==1; });
+    };
+    for (int i=0;i<4;++i) pump();
+    CHECK(pending.size()==1); CHECK(pending.front().handle==1); CHECK(pending.front().attempts==0); CHECK(dropped==0);
+    CHECK(deferredSeen==4); CHECK(uploads.size()==1); CHECK(batch.size()==1);
+}
+
 TEST_CASE("legacy-cpu residency key text is unchanged by the copy-once refactor") {
     const uint8_t px[8] = {1, 2, 3, 4, 250, 251, 252, 253};
     const uint64_t hash = textureContentHash(px, sizeof(px));

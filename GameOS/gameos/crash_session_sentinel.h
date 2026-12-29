@@ -71,13 +71,13 @@ inline bool setVkState(VkLastState& v, std::string_view key, std::string_view va
     return true;
 }
 
-// What a report must say about the PC: Windows, the graphics card with its driver, the mounted mods. Empty fields are left out.
+// What a report must say about the PC: Windows, the graphics card with its driver, Wine/Proton, the mounted mods. Empty fields are left out.
 struct SystemNotes {
-    std::string windows, card, mods;
+    std::string windows, card, wine, mods;
 };
 
 inline bool setSystemNote(SystemNotes& s, std::string_view key, std::string_view value) {
-    std::string* field = key == "windows" ? &s.windows : key == "card" ? &s.card : key == "mods" ? &s.mods : nullptr;
+    std::string* field = key == "windows" ? &s.windows : key == "card" ? &s.card : key == "wine" ? &s.wine : key == "mods" ? &s.mods : nullptr;
     if (!field || *field == value) return false;
     field->assign(value);
     return true;
@@ -88,6 +88,7 @@ inline std::string formatSystemNotes(const SystemNotes& s) {
     const auto line = [&](std::string_view name, std::string_view v) { if (!v.empty()) out += std::string(name) + "=" + std::string(v) + "\n"; };
     line("windows", s.windows);
     line("card", s.card);
+    line("wine", s.wine);
     line("mods", s.mods);
     return out;
 }

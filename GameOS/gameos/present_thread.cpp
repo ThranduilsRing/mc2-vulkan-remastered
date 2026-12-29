@@ -62,6 +62,7 @@ constexpr auto kHung = std::chrono::seconds(30);
 // saw as ~4 ms of Frame.WaitSealed per frame. A high-resolution waitable timer covers all but the last 300 us, a short spin the rest.
 void sleepUntilPrecise(detail::Clock::time_point due) { mc2::platform::SleepUntilPrecise(due); }
 bool debuggerAttached() { return mc2::platform::DebuggerAttached(); }
+std::atomic<uint64_t> steps{0};   // rebuild steps the worker finished (noteStep)
 
 // Main-side wait on the worker, `lock` held. Pumps the window thread's sent messages throughout (see present_thread_wait.h).
 template <class Pred>
@@ -69,7 +70,9 @@ void waitWorker(std::unique_lock<std::mutex>& lock, Pred pred, std::string_view 
     if (detail::waitPumping(lock, changed, pred, pumpWindowMessages, kStall)) return;
     std::fprintf(stderr, "[PRESENT_THREAD] STALL >5s; inline rollback after owner quiescence\n");
     rollback = true;
-    while (!detail::waitPumping(lock, changed, pred, pumpWindowMessages, kHung - kStall)) {
+    // A slow swapchain rebuild that still finishes steps is not hung; the limit counts from its last step.
+    while (!detail::waitPumping(lock, changed, pred, pumpWindowMessages, kHung - kStall, std::chrono::milliseconds(2),
+                                [] { return steps.load(std::memory_order_relaxed); })) {
         if (debuggerAttached()) continue;
         lock.unlock();
         mc2::fatalBackendFailure(std::string(hungReason).c_str());
@@ -147,6 +150,7 @@ uint64_t lastPresentedMs() { return s_lastPresentedMs.load(std::memory_order_rel
 namespace { std::atomic<bool> s_presentParked{false}; }
 void notePresentParked(bool parked) { s_presentParked.store(parked, std::memory_order_relaxed); }
 bool presentParked() { return s_presentParked.load(std::memory_order_relaxed); }
+void noteStep() { steps.fetch_add(1, std::memory_order_relaxed); }
 
 void start() {
     mc2::overlap::assertMainThread("present_thread::start");

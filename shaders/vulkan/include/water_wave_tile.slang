@@ -54,4 +54,28 @@ float wtKeep(float2 turns, int size) { return size >= WT_SIZE ? 1.0 : exp(-4.0 *
 float wtPhase(TileWave w, float time) { return w.start - frac(w.rate * time); }
 float2 wtAt(float2 turns, float2 slope, float phase, float2 at) { return slope * cos(6.2831853 * (frac(dot(turns, at)) + phase)); }
 float2 wtSlope(TileWave w, float2 at, float time) { return wtAt(w.turns, w.slope, wtPhase(w, time), at); }
+
+// The finest levels as an inverse discrete Fourier transform (water_wave_fft.comp.slang). Both slopes ride in one complex signal sx + i sy. A wave of whole
+// turns (tx, ty), real amplitudes (sx, sy) and phase theta, taken at the texel centre (p + 0.5) / size, is
+//   (sx + i sy) / 2 * e^(2 pi i q) * e^(2 pi i (tx px + ty py) / size)  +  (sx + i sy) / 2 * e^(-2 pi i q) * e^(-2 pi i (tx px + ty py) / size)
+// with q = theta + (tx + ty) / (2 size): the half texel is a phase. A wave above half the size lands in the cell its turns fold to, as a point sample does.
+struct WtTerm { int col; int row; float2 coef; };
+float2 wtMul(float2 a, float2 b) { return float2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
+int wtWrap(int t, int size) { return ((t % size) + size) % size; }
+// mirror 0 = the wave's own cell, 1 = the opposite one.
+WtTerm wtTerm(TileWave w, float time, int size, int mirror) {
+    const float a = 6.2831853 * frac(wtPhase(w, time) + 0.5 * (w.turns.x + w.turns.y) / float(size));
+    const float2 e = float2(cos(a), mirror == 0 ? sin(a) : -sin(a));
+    const int sg = mirror == 0 ? 1 : -1;
+    WtTerm t;
+    t.col = wtWrap(sg * int(w.turns.x), size);
+    t.row = wtWrap(sg * int(w.turns.y), size);
+    t.coef = wtMul(e, w.slope) * (0.5 * wtKeep(w.turns, size));
+    return t;
+}
+// Radix-2 in place: cell c is loaded at wtRev(c, bits). In the stage lg = 0, 1 .. (hf = 1 << lg = 1, 2 .. size / 2), butterfly b (0 .. size / 2 - 1) joins lo and lo + hf:
+// lo = u + t v, hi = u - t v, t = wtTwiddle. The result stands in natural order.
+int wtRev(int i, int bits) { int r = 0; for (int b = 0; b < bits; ++b) r = (r << 1) | ((i >> b) & 1); return r; }
+int wtLo(int b, int lg) { return ((b >> lg) << (lg + 1)) | (b & ((1 << lg) - 1)); }
+float2 wtTwiddle(int b, int lg) { const int h = 1 << lg; const float a = 3.14159265 * float(b & (h - 1)) / float(h); return float2(cos(a), sin(a)); }
 #endif

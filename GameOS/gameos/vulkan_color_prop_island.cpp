@@ -63,6 +63,7 @@ extern uint32_t g_mc2RenderFrame;   // mclib/tgl.cpp
 #include "vk_pipeline_registry.h"   // PERF-32: the props island enumerates its main-set pipelines at device init
 #include "texture_decode.h"
 #include "vk_texture_residency.h"
+#include "vk_texture_pending.h"
 #include "vk_vegetation_ground.h"
 #include "vulkan_mover_shadow.h"
 #include "Gates/render_options.h"
@@ -231,6 +232,7 @@ struct ColorPropIsland : mc2vk::IslandState {
     // Caster/color geometry (VK-owned copies of the shared static-prop VBO/IBO).
     uint32_t      vertexStride = 0;
     bool          geomUploaded = false;
+    bool          bufferRefused = false;   // a per-frame buffer was refused (device budget): the frame skips the draw, the island stays enabled
 
     std::vector<Mc2ShadowPacket> packets;
     std::vector<TypeRun>         typeRuns;
@@ -1862,9 +1864,11 @@ static bool prepare_mission_resources(ColorPropIsland* s) {
     if (s->wantMaterial && s->tier1) {
         Mc2ColorPropMaterialFeed mf{};
         if (mc2_color_prop_island_get_material_feed(&mf) && mf.arrayKeyOff != 0 && !mf.bucketed) {
+            static uint32_t lostReimports = 0;   // a bucket whose upload was dropped is imported again a few times per map, never every frame
             const std::array<uint32_t, 2> keys{mf.arrayKeyOff, mf.arrayKeyOn};
             if (s->materialFeedKeys != keys) {
                 s->materialFeedKeys = keys;
+                lostReimports = 0;
                 s->authoredAttempted = false;
                 s->packetMaterialsReady = false;
             }
@@ -1873,8 +1877,26 @@ static bool prepare_mission_resources(ColorPropIsland* s) {
                 if (!cp_import_authored(s, &mf))
                     vlog("authored material upload failed; keeping legacy packet routing.");
             }
+            auto& textures = mc2vk::getOrCreateEngineVulkanContext().textures();
+            const auto bucketsHeld = [&textures](const auto& list, uint32_t count) {
+                for (uint32_t b = 0; b < count; ++b)
+                    if (!list[b] || mc2vk::residentTextureLost(list[b], [&](auto h) { return textures.contains(h); })) return false;
+                return true;
+            };
+            bool offHeld = bucketsHeld(s->albedoTexture, s->albedoOffBuckets);
+            bool onHeld = bucketsHeld(s->albedoOnTexture, s->albedoOnBuckets);
+            const bool lostBudgetSpent = s->materialReady && s->materialReadyOn && (!offHeld || !onHeld) && lostReimports++ >= 3;
+            if (lostBudgetSpent) {
+                // The retry budget is spent: stop advertising the lost arrays (flat-teal fail-soft, no stale hash/RT views).
+                s->materialReady = false;
+                s->materialReadyOn = false;
+                s->albedoGlTexImported = 0;
+                s->albedoOnGlTexImported = 0;
+                write_descriptors(s);
+            }
+            if (lostBudgetSpent || lostReimports > 3) return true;
             if (s->materialReady && s->materialReadyOn &&
-                s->albedoGlTexImported == mf.arrayKeyOff && s->albedoOnGlTexImported == mf.arrayKeyOn) return true;
+                s->albedoGlTexImported == mf.arrayKeyOff && s->albedoOnGlTexImported == mf.arrayKeyOn && offHeld && onHeld) return true;
             bool changed = false;
             // The night emission colours of the type table, once per map (like the material arrays).
             if (!s->hotReady && mf.typeHotColors && mf.typeCount > 0) {
@@ -1885,7 +1907,7 @@ static bool prepare_mission_resources(ColorPropIsland* s) {
                 }
             }
             // ---- alpha-OFF (class 0): textured layer per type -> s_texArrayOff. ----
-            if (!s->materialReady || s->albedoGlTexImported != mf.arrayKeyOff) {
+            if (!s->materialReady || s->albedoGlTexImported != mf.arrayKeyOff || !offHeld) {
                 std::vector<int32_t> layerTbl(mf.typeCount, -1);
                 for (uint32_t t = 0; t < mf.typeCount; ++t) {
                     if (mf.typeAlphaClass[t] == 0 && mf.typeAlbedoLayer[t] >= 0)
@@ -1941,7 +1963,7 @@ static bool prepare_mission_resources(ColorPropIsland* s) {
             // ---- alpha-ON (class 1): the alpha-MIXED buildings. typeAlbedoLayer[t] is
             // ALREADY group-relative into s_texArrayOn for class-1 types, so the same
             // table shape works with the alpha-ON array + a 0.5 alpha-test in the FS. ----
-            if ((!s->materialReadyOn || s->albedoOnGlTexImported != mf.arrayKeyOn) && mf.arrayKeyOn != 0) {
+            if ((!s->materialReadyOn || s->albedoOnGlTexImported != mf.arrayKeyOn || !onHeld) && mf.arrayKeyOn != 0) {
                 std::vector<int32_t> layerOnTbl(mf.typeCount, -1);
                 for (uint32_t t = 0; t < mf.typeCount; ++t) {
                     if (mf.typeAlphaClass[t] == 1 && mf.typeAlbedoLayer[t] >= 0)
@@ -2314,7 +2336,7 @@ static bool record_props(const PropRecordIn& in, unsigned long& typeRunsOut, std
             if (buf && need <= cap) return true;
             const VkDeviceSize cp = std::max<VkDeviceSize>(need + need / 2, 4096);
             buf.reset();
-            if (!make_buffer(s, buf, cp, usage, host, name.data(), static_cast<int>(par))) return false;
+            if (!make_buffer(s, buf, cp, usage, host, name.data(), static_cast<int>(par))) { s->bufferRefused = true; return false; }
             cap = cp; rebound = true;
             return true;
         };
@@ -2370,10 +2392,12 @@ static bool record_props(const PropRecordIn& in, unsigned long& typeRunsOut, std
             }
         }
     }
-    plan.views[0] = reinterpret_cast<VkImageResource*>(s->t1_colorRes)->view.get();
-    plan.views[1] = reinterpret_cast<VkImageResource*>(s->t1_normalRes)->view.get();
-    plan.views[2] = s->t1_haveId ? reinterpret_cast<VkImageResource*>(s->t1_idRes)->view.get() : VK_NULL_HANDLE;
-    plan.depthView = reinterpret_cast<VkImageResource*>(s->t1_depthRes)->view.get(); plan.depthFmt = s->t1_depthFmt;
+    if (!target) {
+        plan.views[0] = reinterpret_cast<VkImageResource*>(s->t1_colorRes)->view.get();
+        plan.views[1] = reinterpret_cast<VkImageResource*>(s->t1_normalRes)->view.get();
+        plan.views[2] = s->t1_haveId ? reinterpret_cast<VkImageResource*>(s->t1_idRes)->view.get() : VK_NULL_HANDLE;
+        plan.depthView = reinterpret_cast<VkImageResource*>(s->t1_depthRes)->view.get(); plan.depthFmt = s->t1_depthFmt;
+    }
     plan.cullPipe = s->cullPipe.get(); plan.opaquePipe = s->t1_opaquePipe.get(); plan.corePipe = s->t1_pipe.get(); plan.fringePipe = s->t1_fringePipe.get();
     plan.opaqueDblPipe = s->t1_opaqueDblPipe.get(); plan.coreDblPipe = s->t1_dblPipe.get(); plan.fringeDblPipe = s->t1_fringeDblPipe.get();
     plan.depthPipe = s->t1_depthPipe.get(); plan.depthDblPipe = s->t1_depthDblPipe.get();
@@ -2547,7 +2571,7 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
     int poolN = (haveLightFeed && lightFeed.poolLights48 && lightFeed.numPoolLights > 0) ? lightFeed.numPoolLights : 0;
     poolN = std::min(poolN, kMaxPoolLights);
     const mc2vk::FrameAlloc mainSpan = rctx.frameAlloc(mc2vk::alignUp(sizeof(ColorFrameUBO), ringAlign));
-    if (!mainSpan) { setFallback("frame_ring_alloc_failed"); s->disabled = true; return 0; }
+    if (!mainSpan) { setFallback("frame_ring_alloc_failed"); return 0; }   // a full slot / refused growth skips this frame and retries next frame, keeping the island
     uint8_t* const mainPtr = static_cast<uint8_t*>(mainSpan.ptr);
 
     const clk::time_point tFence0 = clk::now();
@@ -2569,7 +2593,7 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
         if (s->coreStats[par]) {
             uint64_t values[6]{}; // query 0 = core colour pass, query 1 = opaque list; result order follows the statistic bit order: IA primitives, clipping primitives, FS invocations (colour pass only: fragment_invocations excludes the depth pre-pass)
             // invocations_per_pixel divides by the whole framebuffer (w*h), not the covered/visible pixels; field name is pinned by the log tag baseline.
-            if (s->coreStatsRecorded[par] && vkGetQueryPoolResults(s->device, s->coreStats[par].get(), 0, 2, sizeof(values), values, 3 * sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS &&
+            if (s->coreStatsRecorded[par] && mc2vk::infra::queryPoolResults(s->device, s->coreStats[par].get(), 0, 2, sizeof(values), values, 3 * sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS &&
                 g_mc2RenderFrame % 120 == 0 && mc2_diag::tagRequested("PROP_CORE_STATS")) {
                 mc2::fmt::print_err("[PROP_OPAQUE_STATS] frame={} slot={} ia_primitives={} raster_triangles={} fragment_invocations={} invocations_per_pixel={:.3f}\n",
                     g_mc2RenderFrame, par, values[3], values[4], values[5], static_cast<double>(values[5]) / (w * static_cast<double>(h)));
@@ -2601,7 +2625,7 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
                 g.instanceCap = std::max<VkDeviceSize>(instBytes + instBytes / 2, sizeof(GpuStaticPropInstance));
                 if (!make_buffer(s, g.instances, g.instanceCap, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true,
                                  "colorprop.instances", static_cast<int>(par))) {
-                    setFallback("instance_buffer_failed"); s->disabled = true; return 0;
+                    setFallback("instance_buffer_refused"); return 0;   // the budget is full this frame (late types, mirror, ray scene): retry next frame, keep the island
                 }
                 s->ringBound[par][1] = VK_NULL_HANDLE; // allocator may recycle the same VkBuffer handle
             }
@@ -2891,7 +2915,17 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
         unsigned long typeRunsRec = 0;
         mc2vk::VulkanContext::RecordFn record;
         mc2_hitch2::Scope recScope("props.recordProps");
-        if (!record_props({s, VK_NULL_HANDLE, w, h, par, nDyn, dynOffsets, ground, hzbCulled, instanceCount, runs}, typeRunsRec, record, target)) { setFallback("record_failed"); s->disabled = true; return 0; }
+        if (!record_props({s, VK_NULL_HANDLE, w, h, par, nDyn, dynOffsets, ground, hzbCulled, instanceCount, runs}, typeRunsRec, record, target)) {
+            if (s->bufferRefused) {   // a refused allocation is retried next frame: the reset buffers are recreated by the upload block, which must run again
+                s->bufferRefused = false;
+                s->lateCount[0] = s->lateCount[1] = 0;
+                s->gpu[par].uploaded.reset();
+                s->gpu[par].cmdsDispatched = false;
+                setFallback("buffer_refused");
+                return 0;
+            }
+            setFallback("record_failed"); s->disabled = true; return 0;
+        }
         if (target) { *reflectedRecord = std::move(record); return 1; }
         g_health.typeRuns = typeRunsRec;
 

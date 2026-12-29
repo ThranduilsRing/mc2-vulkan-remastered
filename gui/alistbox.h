@@ -310,6 +310,7 @@ public:
 	aListBox &ListBox() { return listBox; }
 
 	void				setFocus( bool bFocus ) { EditBox().setFocus( bFocus ); }
+	bool				collapse();		// closes an open list; true if it was open
 
 protected:
 	aEdit		entry;

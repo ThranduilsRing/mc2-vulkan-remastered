@@ -10,12 +10,14 @@
 #include <shellapi.h>
 #include <process.h>
 #include <cstdlib>
+#include <cstddef>
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <memory>
 #include <malloc.h>
 #include <thread>
+#include <vector>
 #include "../DurableReplace.hpp"
 #include "../Clock.hpp"
 #include "../Crash.hpp"
@@ -23,6 +25,7 @@
 #include "../Thread.hpp"
 #include "../Memory.hpp"
 #include "../Process.hpp"
+#include "../../mclib/abl_callback_address.h"
 namespace mc2::platform {
 bool SupportsShaderHotReload() { return true; }
 
@@ -49,10 +52,51 @@ bool EmitNativeDebugText(std::string_view text) noexcept
     return true;
 }
 
+namespace {
+std::vector<AblCodeRange> LoadedImageCodeRanges()
+{
+    std::vector<AblCodeRange> ranges;
+    // The exe's own image: registered callbacks are game code linked into it, and its
+    // handle cannot fail or go away, unlike a walk over the loader list.
+    const HMODULE module = GetModuleHandleW(nullptr);
+    MODULEINFO info{};
+    if (!module || !GetModuleInformation(GetCurrentProcess(), module, &info, sizeof(info)) || !info.lpBaseOfDll || !info.SizeOfImage) return ranges;
+    const auto base = reinterpret_cast<std::uintptr_t>(info.lpBaseOfDll);
+    const auto imageSize = static_cast<std::uintptr_t>(info.SizeOfImage);
+    if (imageSize < sizeof(IMAGE_DOS_HEADER)) return ranges;
+    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE || dos->e_lfanew < 0) return ranges;
+    const auto ntOffset = static_cast<std::uintptr_t>(dos->e_lfanew);
+    if (ntOffset > imageSize || imageSize - ntOffset < sizeof(IMAGE_NT_HEADERS)) return ranges;
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + ntOffset);
+    if (nt->Signature != IMAGE_NT_SIGNATURE) return ranges;
+    const auto& file = nt->FileHeader;
+    const auto optionalSize = static_cast<std::uintptr_t>(file.SizeOfOptionalHeader);
+    if (optionalSize < sizeof(IMAGE_OPTIONAL_HEADER)) return ranges;
+    const auto sectionsOffset = ntOffset + offsetof(IMAGE_NT_HEADERS, OptionalHeader) + optionalSize;
+    if (sectionsOffset > imageSize || file.NumberOfSections > (imageSize - sectionsOffset) / sizeof(IMAGE_SECTION_HEADER)) return ranges;
+    const auto* sections = reinterpret_cast<const IMAGE_SECTION_HEADER*>(base + sectionsOffset);
+    for (unsigned i = 0; i < file.NumberOfSections; ++i) {
+        const auto& section = sections[i];
+        if (!(section.Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
+        const auto offset = static_cast<std::uintptr_t>(section.VirtualAddress);
+        const auto length = static_cast<std::uintptr_t>((std::max)(section.Misc.VirtualSize, section.SizeOfRawData));
+        if (offset >= imageSize || length == 0 || length > imageSize - offset) continue;
+        ranges.push_back({base + offset, base + offset + length});
+    }
+    return ranges;
+}
+
+const std::vector<AblCodeRange>& LoadedCodeRanges()
+{
+    static const std::vector<AblCodeRange> ranges = LoadedImageCodeRanges();
+    return ranges;
+}
+}
+
 bool IsBogusCallbackAddress(std::uintptr_t address)
 {
-    // Preserve the historical Windows image address floor.
-    return address < std::uintptr_t{0x00007F0000000000ULL};
+    return !ablAddressInCodeRanges(address, LoadedCodeRanges());
 }
 std::uint64_t Counter() { return SDL_GetPerformanceCounter(); }
 std::uint64_t CounterFrequency() { return SDL_GetPerformanceFrequency(); }
@@ -207,8 +251,18 @@ ChildProcess SpawnBackground(const std::vector<std::string>& args, const char* l
     ChildProcess::Handle output(CreateFileW(wide(log).c_str(), GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
     if (output.value == INVALID_HANDLE_VALUE) return {nullptr, nullptr, static_cast<int>(GetLastError())};
     ChildProcess::Handle input(CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
-    STARTUPINFOW si{}; si.cb = sizeof(si); si.dwFlags = STARTF_USESTDHANDLES;
+    STARTUPINFOEXW sx{}; STARTUPINFOW& si = sx.StartupInfo; si.cb = sizeof(sx); si.dwFlags = STARTF_USESTDHANDLES;
     si.hStdOutput = output.value; si.hStdError = output.value; si.hStdInput = input.value;
+    // The child inherits only its own three standard handles, not every inheritable handle the game holds open (precooked.mc2pc, paks):
+    // a child that keeps one open stops a file replace of the updater and keeps a mod folder locked.
+    SIZE_T listSize = 0;
+    InitializeProcThreadAttributeList(nullptr, 1, 0, &listSize);
+    std::vector<char> listBuffer(listSize);
+    auto* list = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(listBuffer.data());
+    HANDLE inherited[2] = {input.value, output.value};   // distinct handles only; stderr is the same handle as stdout
+    const bool listed = listSize && InitializeProcThreadAttributeList(list, 1, 0, &listSize);
+    const bool listSet = listed && UpdateProcThreadAttribute(list, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited, sizeof(inherited), nullptr, nullptr);
+    sx.lpAttributeList = listSet ? list : nullptr;
     PROCESS_INFORMATION pi{};
     ChildProcess::Handle job(managed ? CreateJobObjectW(nullptr, nullptr) : nullptr);
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{}; limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
@@ -216,9 +270,11 @@ ChildProcess SpawnBackground(const std::vector<std::string>& args, const char* l
     std::wstring cmd;
     for (const auto& arg : args) { if (!cmd.empty()) cmd += L' '; cmd += quote(wide(arg)); }
     // background-launch: redirected trusted tool, no console; managed children cannot escape their job during startup.
-    bool ok = ready && CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, TRUE,
-        CREATE_NO_WINDOW | (idle ? IDLE_PRIORITY_CLASS : BELOW_NORMAL_PRIORITY_CLASS) | (managed ? CREATE_SUSPENDED : 0), nullptr, nullptr, &si, &pi);
+    bool ok = ready && listSet && CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, TRUE,
+        CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT | (idle ? IDLE_PRIORITY_CLASS : BELOW_NORMAL_PRIORITY_CLASS) | (managed ? CREATE_SUSPENDED : 0), nullptr, nullptr, &si, &pi);
     int error = ok ? 0 : static_cast<int>(GetLastError());
+    if (!ok && error == 0) error = ERROR_INVALID_PARAMETER;
+    if (listed) DeleteProcThreadAttributeList(list);
     if (ok && managed) {
         if (!AssignProcessToJobObject(job.value, pi.hProcess)) {
             error = static_cast<int>(GetLastError()); TerminateProcess(pi.hProcess, error); CloseHandle(pi.hProcess); ok = false;

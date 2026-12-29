@@ -13,6 +13,7 @@ L(Lead0Kill, "MC2_SHADOW_ENABLE", Bool, true, "unclassified", "", "Dynamic objec
 // history: docs/gate-history.md#MC2_SHADOW_GUARD_CLAMPED_SUN
 P("MC2_SHADOW_MECH_SOFT", Float, 1.0, "unclassified", "", "", clampRange(0.0, 4.0) | verified),
 P("MC2_SHADOW_MOVER_SOFT", Float, 0.5, "post", "", "Mech shadow softness: the half-angle of the sun disk in degrees (0 = hard ray, 0.5 default, 1.5 max).", clampRange(0.0, 1.5) | verified),
+P("MC2_SUN_EDGE_RAYS", Int, 8, "post", "", "Sun shadow rays at a soft edge pixel: 16 = all sixteen, 8 = the first four plus four chosen from their answers (fitted tables). The baked sun map keeps 16.", clampRange(8, 16) | verified),
 // history: docs/gate-history.md#MC2_SHADOW_MIN_SUN_ALT
 P("MC2_SHADOW_MOVER_SAMPLES", Int, 32, "post", "", "Spatial mover-shadow filter samples; independent of texture residency and static shadow quality.", clampRange(4, 32) | passthrough | verified),
 // ShorelineLegacySuppress (SHORELINE-GLOW-1)
@@ -136,6 +137,8 @@ P("MC2_TERRAIN_CACHE_TEXEL", Int, 50, "terrain", "", "TERRAIN-CACHE-PROTO: fines
 // Render-only; off by default since 12-26 (owner); =1 turns it on at amplitude 60. history: docs/gate-history.md#MC2_TERRAIN_CLIFF_DISPLACE (the old GL tess spike reused the name).
 L(Lead0, "MC2_TERRAIN_CLIFF_DISPLACE", Bool, false, "terrain", "", "TERRAIN-CLIFF-DISPLACE S1: vertex relief on impassable cliffs within 2500 wu (dense LOD0 mesh, 8 wu a vertex). Main view only.", verified),
 P("MC2_TERRAIN_CLIFF_DISPLACE_AMP", Float, 60.0, "terrain", "", "TERRAIN-CLIFF-DISPLACE S1: outward cliff relief amplitude, world units (0 = off).", passthrough | clampRange(0.0, 64.0) | verified),
+G("MC2_GROUND_SKIP_DETAIL", Bool, false, "terrain", "", "Skip the stored terrain cache detail read where the live detail normal and occlusion fully replace it; 0 = read it as before.", passthrough | verified),
+G("MC2_CLIFF_READS_PROBE", Bool, false, "terrain", "", "Measuring switch: replaces crApply's cliff scan reads with one constant colour, normal and height; spoils the picture.", passthrough | verified),
 // GATE-REGISTRATION-BACKFILL-1 (terrain-V2 catch-up): register terrain-V2
 // arc gates flagged UNREGISTERED by check-new-gates / check-env-registry.
 // TERRAIN-CONTROLMAP-SAMPLE-1: authored RGBA control-map override replacing

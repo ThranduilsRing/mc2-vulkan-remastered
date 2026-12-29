@@ -303,7 +303,7 @@ bool prepare_reflect_bake(WaterIsland* s, float water) {
     }, "water reflection bake") || !recorded) return false;
     double ms = -1.0;   // untimed: the log line only; the bake never fails over timing
     uint64_t timestamps[2]{};
-    if (b.timed && vkGetQueryPoolResults(s->device, b.queries.get(), 0, 2, sizeof(timestamps), timestamps, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
+    if (b.timed && mc2vk::infra::queryPoolResults(s->device, b.queries.get(), 0, 2, sizeof(timestamps), timestamps, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
         VkPhysicalDeviceProperties properties{}; vkGetPhysicalDeviceProperties(s->phys, &properties);
         ms = static_cast<double>((timestamps[1] - timestamps[0]) & b.timeMask) * properties.limits.timestampPeriod / 1.0e6;
     }
@@ -333,9 +333,23 @@ bool prepare_reflect_bake(WaterIsland* s, float water) {
 void bind_reflect_bake(WaterIsland* s, uint32_t par, WaterFsParams* params) {
     if (!reflect_bake_active()) return;   // live planar keeps the divisor the run loop wrote
     params->DEEP_COLOR[3] = 0;
-    if (!s->reflectionBake) return;
-    const auto& b = *static_cast<ReflectBake*>(s->reflectionBake.get());
-    if (!b.ready) return;
+    const auto* bake = static_cast<const ReflectBake*>(s->reflectionBake.get());
+    if (!bake || !bake->ready) {
+        // No bake (refused, or retired by a quality change): 8 and 9 must not keep the destroyed bake's views; the sky-only shading reads neither.
+        if (s->reflectionView && s->reflectionSampler) {
+            const VkImageView standIn = s->reflectionMipView ? s->reflectionMipView.get() : s->reflectionView.get();
+            const VkDescriptorImageInfo image{s->reflectionSampler.get(), standIn, VK_IMAGE_LAYOUT_GENERAL};
+            VkWriteDescriptorSet writes[2]{};
+            for (int i = 0; i < 2; ++i) {
+                writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; writes[i].dstSet = s->set[par];
+                writes[i].dstBinding = 8 + i; writes[i].descriptorCount = 1;
+                writes[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; writes[i].pImageInfo = &image;
+            }
+            vkUpdateDescriptorSets(s->device, 2, writes, 0, nullptr);
+        }
+        return;
+    }
+    const auto& b = *bake;
     params->DEEP_COLOR[3] = -1; // quality 2: camera-independent reflection
     params->debug[2] = mc2::waterplanar::uploadedDebugZ(b.plan);
     params->bake[0] = b.span; params->bake[1] = b.halfMap;

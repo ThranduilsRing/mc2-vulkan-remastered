@@ -8,6 +8,7 @@
 #include "pilot_targeting.h"
 #include "game_rules.h"
 #include "mission.h"
+#include "loadscreen.h"
 #include "pilot_hud_layout.h"
 #include "pilot_camera.h"
 #include "pilot_shot.h"
@@ -1058,7 +1059,7 @@ void sampleFrameInput() {
 	} else s_netNoticePrevKey = false;
 	s_noMechBanner = g.noMechUntil > g.tick;
 	const float hintNow = mc2::render_view::clock().scenarioTime;
-	s_pilotHint = enabled() && !mc2::render_view::hud().ended && !g.mech &&
+	s_pilotHint = enabled() && !mc2::render_view::hud().ended && !g.mech && loadingDoorsOpen() &&
 		(hintNow < 8.0f || (g.hintFromTime > -900.0f && hintNow >= g.hintFromTime && hintNow < g.hintFromTime + 8.0f));
 	if (!enabled() || !userInput) return;
 	if (s_menuOpen) { g.mouseAccX = g.mouseAccY = 0.0f; return; }   // the in-mission menu owns keys and mouse: no steering, no fire

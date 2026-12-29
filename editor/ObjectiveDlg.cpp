@@ -285,11 +285,14 @@ void ObjectiveDlg::LoadDialogValues() {
 
 	if ( modelID != -1 )
 	{
-		unsigned long ulGroup, ulIndex;
-		EditorObjectMgr::instance()->getBuildingFromID( modelID, ulGroup, ulIndex, true);
-		m_modelGroup.SetCurSel( ulGroup );
-		OnSelchangeGroup();
-		m_Mech.SetCurSel( ulIndex );
+		unsigned long ulGroup = 0, ulIndex = 0;
+		if ( EditorObjectMgr::instance()->getBuildingFromID( modelID, ulGroup, ulIndex, true) )
+		{
+			m_modelGroup.SetCurSel( ulGroup );
+			OnSelchangeGroup();
+			m_Mech.SetCurSel( ulIndex );
+		}
+		// An unknown id leaves the combos unset: the dialog no longer shows or saves item 0 for it.
 	}
 
 	UpdateData(FALSE);

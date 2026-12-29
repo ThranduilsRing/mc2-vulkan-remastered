@@ -454,6 +454,9 @@ void GVAppearanceType::init (mc2::czstring fileName)
 //----------------------------------------------------------------------------
 void GVAppearanceType::destroy (void)
 {
+	// A body the sim worker queued with the batcher and the render thread has not staged yet must not be staged after this.
+	for (auto& bodyShape : gvShape) GpuMechBatcher::dropQueuedType(bodyShape.get());
+	GpuMechBatcher::dropQueuedType(gvDmgShape.get());
 	for (auto& variant : renderVariants)
 		for (long i = 0; i < variant.shape->GetNumTextures(); ++i) {
 			const auto handle = variant.shape->GetTextureHandle(i);

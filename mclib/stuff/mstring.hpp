@@ -151,7 +151,6 @@ namespace Stuff {
 			);
 		friend MemoryStream&
 			    MemoryStreamIO::Read   (Stuff::MemoryStream* stream, Stuff::MString *str);
-        //friend MemoryStream& ReadGlobal(MemoryStream* stream, MString *str);
 
 		friend void
 			Convert_From_Ascii(
@@ -336,7 +335,6 @@ namespace Stuff {
 		//
 		size_t
 			stringSize;
-		//size_t
         uint32_t
 			stringLength;
 		std::unique_ptr<char[]> stringText;

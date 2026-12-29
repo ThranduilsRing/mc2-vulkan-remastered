@@ -1,5 +1,6 @@
 // WATER-REAL-WAVES 1084: the wind waves of shore variety 5 (shaders/vulkan/include/water_wave_tile.slang). Compiles the shader's own code: a tile closes without
 // a seam, each wave has the speed of its length, the strength per size is the one asked for, and no single shift explains the pattern a moment later.
+// The three finest levels come from a transform (water_wave_fft.comp.slang): the last test lays it out the way the shader does and holds it to the direct sum.
 #include "doctest.h"
 #include <algorithm>
 #include <array>
@@ -15,6 +16,8 @@ struct float2 { float x = 0, y = 0; float2() = default; float2(float a, float b)
 struct float4 { float x, y, z, w; };
 inline float2 operator+(float2 a, float b) { return {a.x + b, a.y + b}; }
 inline float2 operator*(float2 a, float b) { return {a.x * b, a.y * b}; }
+inline float2 operator+(float2 a, float2 b) { return {a.x + b.x, a.y + b.y}; }
+inline float2 operator-(float2 a, float2 b) { return {a.x - b.x, a.y - b.y}; }
 inline float2 floor(float2 a) { return {std::floor(a.x), std::floor(a.y)}; }
 inline float dot(float2 a, float2 b) { return a.x * b.x + a.y * b.y; }
 inline float length(float2 a) { return std::sqrt(dot(a, a)); }
@@ -175,4 +178,60 @@ TEST_CASE("WaterWaves/levels: a smaller level keeps no wave it cannot hold, the 
                 if (n < 0.1f) CHECK(k > 0.96f);
             }
         }
+}
+
+TEST_CASE("WaterWaves/fft: the transform of the three finest levels equals the direct sum, both rows, two times") {
+    using namespace wavetile;
+    // The same steps as water_wave_fft.comp.slang: waves into their cells (two in a cell add), rows over x, columns over y, one complex signal x + i y.
+    const auto fft = [](std::vector<float2>& v) {
+        const int size = static_cast<int>(v.size());
+        int bits = 0; while ((1 << bits) < size) ++bits;
+        std::vector<float2> in = v;
+        for (int c = 0; c < size; ++c) v[wtRev(c, bits)] = in[c];
+        for (int lg = 0, hf = 1; hf < size; ++lg, hf *= 2)
+            for (int b = 0; b < size / 2; ++b) {
+                const int lo = wtLo(b, lg);
+                const float2 u = v[lo], t = wtMul(wtTwiddle(b, lg), v[lo + hf]);
+                v[lo] = u + t; v[lo + hf] = u - t;
+            }
+    };
+    for (int row = 0; row < 2; ++row)
+        for (const float time : {0.0f, 7.3f})
+            for (int layer = 0; layer < WT_LAYERS; ++layer) {
+                std::vector<TileWave> w;
+                for (int i = 0; i < WT_COUNT[layer]; ++i) w.push_back(wtWave(layer, i, row));
+                for (int size = WT_SIZE; size >= 128; size /= 2) {
+                    std::vector<std::vector<float2>> spec(size);
+                    for (const TileWave& q : w)
+                        for (int m = 0; m < 2; ++m) {
+                            const WtTerm t = wtTerm(q, time, size, m);
+                            if (spec[t.row].empty()) spec[t.row].assign(size, float2());
+                            spec[t.row][t.col] = spec[t.row][t.col] + t.coef;
+                        }
+                    std::vector<float2> img(static_cast<size_t>(size) * size);
+                    for (int r = 0; r < size; ++r)
+                        if (!spec[r].empty()) { fft(spec[r]); std::copy(spec[r].begin(), spec[r].end(), img.begin() + static_cast<size_t>(r) * size); }
+                    std::vector<float2> col(size);
+                    for (int x = 0; x < size; ++x) {
+                        for (int y = 0; y < size; ++y) col[y] = img[static_cast<size_t>(y) * size + x];
+                        fft(col);
+                        for (int y = 0; y < size; ++y) img[static_cast<size_t>(y) * size + x] = col[y];
+                    }
+                    // Every texel at 256 and 128, every 2nd and 3rd at 512 (the direct sum costs 264 cosines a texel).
+                    const int sx = size == WT_SIZE ? 3 : 1, sy = size == WT_SIZE ? 2 : 1;
+                    double worst = 0, sum = 0; size_t n = 0;
+                    for (int y = 0; y < size; y += sy)
+                        for (int x = 0; x < size; x += sx) {
+                            const float2 at{(static_cast<float>(x) + 0.5f) / size, (static_cast<float>(y) + 0.5f) / size};
+                            float2 d;
+                            for (const TileWave& q : w) d = d + wtAt(q.turns, q.slope * wtKeep(q.turns, size), wtPhase(q, time), at);
+                            const float2 f = img[static_cast<size_t>(y) * size + x];
+                            worst = std::max({worst, static_cast<double>(std::fabs(f.x - d.x)), static_cast<double>(std::fabs(f.y - d.y))});
+                            sum += dot(d, d); ++n;
+                        }
+                    const double rms = std::sqrt(sum / static_cast<double>(n));
+                    CAPTURE(row); CAPTURE(time); CAPTURE(layer); CAPTURE(size); CAPTURE(worst); CAPTURE(rms);
+                    CHECK(worst <= 0.005 * rms);
+                }
+            }
 }

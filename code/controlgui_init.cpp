@@ -714,7 +714,8 @@ void ControlGui::swapResolutions()
 	ControlButton::initButtons( buttonFile, buttonCount, buttons.get(), buttonData.get(), "Button" );
 
 	//getButton( REPAIR )->setColor( 0 );
-	getButton( SALVAGE )->setColor( 0 );
+	if ( auto* salvage = getButton( SALVAGE ) )
+		salvage->setColor( 0 );
 	
 	 result = buttonFile.seekBlock( "VehicleButtons" );
 	 if ( result != NO_ERR )
@@ -732,7 +733,8 @@ void ControlGui::swapResolutions()
 
 	ControlButton::initButtons( buttonFile, buttonCount, vehicleButtons.get(), vehicleData.get(), "Vehicle" );
 	
-	getButton( TACMAP_TAB )->press( true );
+	if ( auto* tacmapTab = getButton( TACMAP_TAB ) )
+		tacmapTab->press( true );
 	loadSupportPage2();
 
 	// slice C site 8 (default tab): (re)build the registry whenever the button
@@ -745,10 +747,12 @@ void ControlGui::swapResolutions()
 	initStatics( buttonFile );
 	initRects( buttonFile );
 
-	forceGroupBar.init( buttonFile, &staticInfos[20] );
+	if ( staticCount > 20 )
+		forceGroupBar.init( buttonFile, &staticInfos[20] );
 	CampaignHud::load();   // the campaign's own display, when its mod has one
 
-	staticInfos[20].showGUIWindow( 0 );
+	if ( staticCount > 20 )
+		staticInfos[20].showGUIWindow( 0 );
 	bakeFrame();
 
 	

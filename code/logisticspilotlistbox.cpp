@@ -93,10 +93,16 @@ LogisticsPilotListBoxItem::LogisticsPilotListBoxItem( LogisticsPilot* pNewPilot 
 	nameText.setText( mc2::str::ascii_upper( pPilot->getName() ) );
 
 	//ACE not continguous with other ranks.  Added too late!
-	if (pPilot->getRank() != 4)
-		rankText.setText( pPilot->getRank() + IDS_GREEN );
-	else
-		rankText.setText( IDS_ACE );
+	const long rankId = pPilot->getRank() != 4 ? pPilot->getRank() + IDS_GREEN : IDS_ACE;
+	const std::string rankWord = cLoadString(rankId, 128);
+	char secondLine[160];
+	mc2::fmt::to_buf(secondLine, "{}  Gunnery {:d}  Piloting {:d}",
+		rankWord.c_str(), mc2::fmt::as_i32(static_cast<long>(pPilot->getGunnery())),
+		mc2::fmt::as_i32(static_cast<long>(pPilot->getPiloting())));
+	rankText.setText(secondLine);
+	rankText.alignment = 0;
+	rankText.moveTo(32, 17);
+	rankText.resize(154, 12);
 
 	int rank = pPilot->getRank();
 	// PILOT-ICON-UV: the rank-insignia UVs are PIXEL coords (rank*15 @ y96) normalized by the

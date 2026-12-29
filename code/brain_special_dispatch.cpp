@@ -1112,15 +1112,17 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
                     while (*wargs == ' ' || *wargs == '\t') ++wargs;
                     char* wend = nullptr;
                     float sec = std::strtof(wargs, &wend);
-                    if (wend == wargs || sec < 0.0f || std::isnan(sec)) {
+                    if (wend == wargs || !std::isfinite(sec) || sec < 0.0f) {
                         std::fprintf(stderr, "[BRAIN_FLOW_WAIT_PARSE_FAIL] verb=%s wid=%d (opens; malformed)\n",
                                      vp, wid);
                         std::fflush(stderr);
                         ws->satisfied = 1;   // soft-fail OPEN
                         continue;
                     }
+                    if (sec > 4294967.0f)
+                        sec = 4294967.0f;
                     ws->armed      = 1;
-                    ws->deadlineMs = getBrainTimeMs() + static_cast<uint32_t>((sec * 1000.0f));
+                    ws->deadlineMs = brainWaitDeadlineMs(getBrainTimeMs(), sec);
                     std::fprintf(stderr, "[BRAIN_FLOW_WAIT_ARM] idx=%d sec=%g deadline=%u now=%u wid=%d\n",
                                  verbIdx, sec, ws->deadlineMs, getBrainTimeMs(), wid);
                     std::fflush(stderr);
@@ -2350,7 +2352,7 @@ static bool parseBrainSpecialBody_FitIni(mc2::czstring fitPath, BrainSpecialBody
     // truncated. The RawScan/brace-block path uses std::string (no cap); only this legacy
     // FitIni reader had the fixed buffer.
     char verbBuf[256];
-    for (int i = 0; i < 64; ++i) {
+    for (int i = 0; i < kMaxVerbsPerBody; ++i) {
         (*std::format_to_n(keyBuf, (sizeof(keyBuf)) - 1, "DO{:d}", mc2::fmt::as_i32(i)).out = '\0');
         verbBuf[0] = '\0';
         long result = fit.readIdString(keyBuf, verbBuf, static_cast<unsigned long>((sizeof(verbBuf) - 1)));

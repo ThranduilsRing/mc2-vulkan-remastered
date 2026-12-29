@@ -717,9 +717,13 @@ void ControlGui::loadSupportPage2()
 	}
 	if ( supportPage2.empty() )
 		return;
-	const float origin = getButton( TACMAP_TAB )->location[0].x;
-	for ( int id : {TACMAP_TAB, VEHICLE_TAB, INFO_TAB} )
-		for ( auto& vertex : getButton( id )->location )
+	ControlButton* const tabs[] = { getButton( TACMAP_TAB ), getButton( VEHICLE_TAB ), getButton( INFO_TAB ) };
+	for ( auto* tab : tabs )
+		if ( !tab )
+			return;		// a layout without the tabs has nothing to narrow
+	const float origin = tabs[0]->location[0].x;
+	for ( auto* tab : tabs )
+		for ( auto& vertex : tab->location )
 			vertex.x = origin + (vertex.x - origin) * 0.75f;
 }
 
@@ -727,12 +731,15 @@ bool ControlGui::showSupportPage( int page )
 {
 	if ( page == 2 && supportPage2.empty() )
 		return false;
+	if ( !getButton( VEHICLE_TAB ) )
+		return false;		// a layout without the support tab has no page to show
 	if ( hudTabsGateOn() && hudTabRegistry.indexOfButton( VEHICLE_TAB ) >= 0 )
 		setActiveHudTab( hudTabRegistry.indexOfButton( VEHICLE_TAB ), "support-page" );
 	else
 	{
 		for ( int i = TACMAP_TAB; i < TACMAP_TAB + 3; ++i )
-			getButton( i )->press( false );
+			if ( ControlButton* tab = getButton( i ) )
+				tab->press( false );
 		getButton( VEHICLE_TAB )->press( true );
 	}
 	page2Active = page == 2;

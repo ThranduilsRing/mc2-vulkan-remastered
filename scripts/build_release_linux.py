@@ -31,7 +31,7 @@ BUNDLE_TARBALL = "mc2-linux-x86_64-bundle.tar.gz"
 # Windows-only engine zip members: binaries, runtime DLLs, launchers and the Windows player guides.
 WINDOWS_ONLY_SUFFIXES = (".exe", ".dll", ".bat", ".pdb")
 WINDOWS_ONLY_NAMES = {"INSTALL.txt", "RELEASE_README.md"}
-LINUX_EXECUTABLES = ("mc2", "crashpad_handler", "Mission Editor Shell", "run-mc2", "run-editor", "install.sh")
+LINUX_EXECUTABLES = ("mc2", "crashpad_handler", "Mission Editor Shell", "run-mc2", "run-editor", "install.sh", "apply_update.sh")
 EDITOR_LAUNCHER = '#!/bin/sh\nset -eu\ncd -- "$(dirname -- "$0")"\nexec "./Mission Editor Shell" "$@"\n'
 MIN_ELF = b"\x7fELF"
 
@@ -135,8 +135,8 @@ def stage_linux_files(stage: Path, install: Path, editor: Path | None, shaders: 
     for item in spirv:
         shutil.copyfile(item, stage / "shaders" / "vulkan" / item.name)
     (stage / "run-mc2").write_bytes(lf_bytes((REPO / "scripts" / "run-mc2-linux.sh").read_bytes()))
-    for name in ("CREDITS.txt", "EULA.txt", "license.txt", "LICENSES.md", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.txt"):
-        shutil.copyfile(REPO / name if name == "license.txt" else REPO / "release" / "notices" / name, stage / name)
+    for name in ("CREDITS.txt", "EULA.txt", "LICENSE", "LICENSES.md", "microsoft-files.txt", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.txt"):
+        shutil.copyfile(REPO / name if name == "LICENSE" else REPO / "release" / "notices" / name, stage / name)
     shutil.copytree(REPO / "release" / "licenses", stage / "licenses", dirs_exist_ok=True)
     # libc++, libc++abi and libunwind are linked into the Linux mc2 statically: ship their licence with it
     shutil.copyfile(REPO / "scripts" / "linux" / "LLVM-libcxx.txt", stage / "licenses" / "LLVM-libcxx.txt")

@@ -19,35 +19,38 @@
 //---------------------------------------------------------------------------
 // static Globals
 
-char terrainPath[80]		= "data" PATH_SEPARATOR "terrain"   PATH_SEPARATOR;
-char objectPath[80]			= "data" PATH_SEPARATOR "objects"   PATH_SEPARATOR;
-char missionPath[80]		= "data" PATH_SEPARATOR "missions"  PATH_SEPARATOR;
-char cameraPath[80]			= "data" PATH_SEPARATOR "cameras"   PATH_SEPARATOR;
-char tilePath[80]			= "data" PATH_SEPARATOR "tiles"     PATH_SEPARATOR;
-char tile90Path[80]			= "data" PATH_SEPARATOR "tiles"     PATH_SEPARATOR;
-char moviePath[80]			= "data" PATH_SEPARATOR "movies"    PATH_SEPARATOR;
-char shapesPath[80]			= "data" PATH_SEPARATOR "sprites"   PATH_SEPARATOR;
-char saveTempPath[80]		= "data" PATH_SEPARATOR "save"      PATH_SEPARATOR "temp"       PATH_SEPARATOR;
-char spritePath[80]			= "data" PATH_SEPARATOR "sprites"   PATH_SEPARATOR;
-char artPath[80]			= "data" PATH_SEPARATOR "art"       PATH_SEPARATOR;
-char soundPath[80]			= "data" PATH_SEPARATOR "sound"     PATH_SEPARATOR;
-char interfacePath[80]		= "data" PATH_SEPARATOR "interface" PATH_SEPARATOR;
-char profilePath[80]		= "data" PATH_SEPARATOR "missions"  PATH_SEPARATOR "profiles"   PATH_SEPARATOR;
-char warriorPath[80]		= "data" PATH_SEPARATOR "missions"  PATH_SEPARATOR "profiles"   PATH_SEPARATOR;
-char fontPath[80]			= "data" PATH_SEPARATOR "fonts"     PATH_SEPARATOR;
-char savePath[1280];//			= "data" PATH_SEPARATOR "savegame"  PATH_SEPARATOR;
-char texturePath[80]		= "data" PATH_SEPARATOR "textures"  PATH_SEPARATOR;
-char tglPath[80]			= "data" PATH_SEPARATOR "tgl"       PATH_SEPARATOR;
-char effectsPath[80]		= "data" PATH_SEPARATOR "effects"   PATH_SEPARATOR;
-char campaignPath[80]		= "data" PATH_SEPARATOR "campaign"  PATH_SEPARATOR;
-							
-char CDobjectPath[80]		= "data" PATH_SEPARATOR "objects"   PATH_SEPARATOR;
-char CDmissionPath[80]		= "data" PATH_SEPARATOR "missions"  PATH_SEPARATOR;
-char CDcameraPath[80]		= "data" PATH_SEPARATOR "cameras"   PATH_SEPARATOR;
-char CDtilePath[80]			= "data" PATH_SEPARATOR "tiles"     PATH_SEPARATOR;
-char CDmoviePath[80]		= "data" PATH_SEPARATOR "movies"    PATH_SEPARATOR;
-char CDspritePath[80]		= "data" PATH_SEPARATOR "sprites"   PATH_SEPARATOR;
-char CDsoundPath[80]		= "data" PATH_SEPARATOR "sound"     PATH_SEPARATOR;
+#define DATA_PATH(folder) "data" PATH_SEPARATOR folder PATH_SEPARATOR
+
+char terrainPath[80] = DATA_PATH("terrain");
+char objectPath[80] = DATA_PATH("objects");
+char missionPath[80] = DATA_PATH("missions");
+char cameraPath[80] = DATA_PATH("cameras");
+char tilePath[80] = DATA_PATH("tiles");
+char tile90Path[80] = DATA_PATH("tiles");
+char moviePath[80] = DATA_PATH("movies");
+char shapesPath[80] = DATA_PATH("sprites");
+char spritePath[80] = DATA_PATH("sprites");
+char artPath[80] = DATA_PATH("art");
+char soundPath[80] = DATA_PATH("sound");
+char interfacePath[80] = DATA_PATH("interface");
+char fontPath[80] = DATA_PATH("fonts");
+char texturePath[80] = DATA_PATH("textures");
+char tglPath[80] = DATA_PATH("tgl");
+char effectsPath[80] = DATA_PATH("effects");
+char campaignPath[80] = DATA_PATH("campaign");
+char CDobjectPath[80] = DATA_PATH("objects");
+char CDmissionPath[80] = DATA_PATH("missions");
+char CDcameraPath[80] = DATA_PATH("cameras");
+char CDtilePath[80] = DATA_PATH("tiles");
+char CDmoviePath[80] = DATA_PATH("movies");
+char CDspritePath[80] = DATA_PATH("sprites");
+char CDsoundPath[80] = DATA_PATH("sound");
+char saveTempPath[80] = DATA_PATH("save" PATH_SEPARATOR "temp");
+char profilePath[80] = DATA_PATH("missions" PATH_SEPARATOR "profiles");
+char warriorPath[80] = DATA_PATH("missions" PATH_SEPARATOR "profiles");
+char savePath[1280];
+
+#undef DATA_PATH
 							
 char transcriptsPath[sizeof(savePath)]	= "data" PATH_SEPARATOR "multiplayer" PATH_SEPARATOR "transcripts";
 

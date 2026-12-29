@@ -18,6 +18,12 @@
 #include <chrono>
 #include <thread>
 #include <filesystem>
+#if defined(PLATFORM_WINDOWS) && !defined(DISABLE_GAMEOS_MAIN)
+#include <cstdlib>
+#include <cstring>
+#include "../../tools/mc2_updater/apply.h"   // 1570: resumeCommand at the very start of the game
+#include "Platform/Process.hpp"
+#endif
 #include <print>
 #include <stdexcept>
 #include <string_view>
@@ -300,13 +306,13 @@ static void route_event(const SDL_Event& event)
 #endif
                 }
             }
-            graphics::refresh_mouse_grab();
+            graphics::mouse_grab(graphics::MouseGrab::Reapply);
             graphics::apply_os_cursor_policy("resize", !g_focus_lost);
             MC2_LOG(Core, Debug, "resize event: w: {:f} h:{:f}", w, h);
             return;
         }
         case SDL_EVENT_WINDOW_MOVED:
-            graphics::refresh_mouse_grab();
+            graphics::mouse_grab(graphics::MouseGrab::Reapply);
             return;
         case SDL_EVENT_WINDOW_FOCUS_GAINED:
             graphics::main_phase("focus_gained");
@@ -315,7 +321,7 @@ static void route_event(const SDL_Event& event)
             graphics::window_checkpoint("focus_gained_before");
             graphics::window_checkpoint("focus_gained_after", true);
             graphics::apply_pending_fullscreen(graphics::getSDLWindow());
-            graphics::set_mouse_grab(true);
+            graphics::mouse_grab(graphics::MouseGrab::Take);
             graphics::apply_os_cursor_policy("focus_gained", true);
             g_focus_lost = false;
             input::setInputFocus(true);
@@ -328,8 +334,8 @@ static void route_event(const SDL_Event& event)
             s_focusMeter.lost(SDL_GetTicks());
             mc2::platform::NoteWindowRequest(mc2::platform::WindowRequest::FocusLost);
             graphics::window_checkpoint("focus_lost");
-            // Release grab so Alt-Tab and other windows behave cleanly.
-            graphics::set_mouse_grab(false);
+            // Release the grab so switching to another window works.
+            graphics::mouse_grab(graphics::MouseGrab::Release);
             graphics::apply_os_cursor_policy("focus_lost", false);
             ::g_focus_lost = true;
             input::setInputFocus(false);
@@ -360,12 +366,8 @@ void process_events( void ) {
 #endif
         // An unplugged headset must be noticed in the background too.
         if (event.type == SDL_EVENT_AUDIO_DEVICE_REMOVED) gosAudio_DeviceRemoved(event.adevice.which, SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK);
-        // While unfocused, drop input events but let window events through
-        // so FOCUS_GAINED can reach route_event and clear the flag.
-        // The prior form compared event.type against a subevent value
-        // (SDL_EVENT_WINDOW_FOCUS_GAINED, always .window.event never .type),
-        // which could never match and would have jammed this loop if the
-        // FOCUS_LOST handler had ever actually fired.
+        // While unfocused, input events are dropped but window events still pass,
+        // so that gaining focus is seen and clears the flag.
         // Closing always works: SDL_EVENT_QUIT (WM_CLOSE, taskbar close) is never input.
         if (g_focus_lost && !(event.type >= SDL_EVENT_WINDOW_FIRST && event.type <= SDL_EVENT_WINDOW_LAST) && event.type != SDL_EVENT_QUIT
             && event.type != SDL_EVENT_GAMEPAD_ADDED && event.type != SDL_EVENT_GAMEPAD_REMOVED
@@ -812,16 +814,21 @@ static void warmupProbe(const char* edge)
 // for the first mark), so the numbers sum to the final mark's total.
 extern "C" void mission_phase_report()
 {
+    mc2::vfs::flushContentDigests();   // digests taken after the terrain-objects flush (later load phases) stay for the next start
     mc2::vfs::reportPakIo();
+    graphics::main_phase("mission_load_end_events");
     graphics::end_loading_events();
     if (!SmokeMode::state().headless && g_loadingWindow) {
         // The frames from here are rendered behind the loading screen, sim paused, until they run steady (mission_warmup.h).
         // The reservation comes first: its ~100 ms is not a warm frame's time.
         warmupProbe("before_reserve");
+        graphics::main_phase("mission_load_reserve_spare");
         if (auto* ctx = mc2vk::engineVulkanContextIfValid()) ctx->reserveSpareHostBlock();
         warmupProbe("arm");   // a new memory block mid-play is a ~90 ms frame
+        graphics::main_phase("mission_load_warmup_arm");
         mc2::warmup::arm(g_loadingDraw, SDL_GetPerformanceCounter());
     }
+    graphics::main_phase("mission_load_report");
     graphics::set_loading_draw(nullptr);
     if (g_sdl_window)
         graphics::apply_os_cursor_policy("mission_ready", !g_focus_lost);
@@ -853,6 +860,7 @@ extern "C" void mission_phase_report()
     // Mission load is over: the GPU memory every later frame starts from (the smoke report's load-end VRAM line).
     mc2::gpumem::log("load_end");
     g_missionReadyTrace = SDL_GetPerformanceCounter();
+    graphics::main_phase("mission_start_after_report");
 }
 
 #if !defined(DISABLE_GAMEOS_MAIN)
@@ -864,8 +872,44 @@ namespace {
 // The early-exit checks, the gate invalidation, the [CONFIG v1] dump and every other ordering-critical statement stay
 // here in their original order; the large self-contained blocks are the file-static helpers above, called at the
 // same points.
+#if defined(PLATFORM_WINDOWS) && !defined(DISABLE_GAMEOS_MAIN)
+// 1570: an update that was cut off (a kill, a power cut) leaves state.txt at "applying". Before anything opens a game file: start the helper copy
+// of the working folder, which finishes or undoes it and starts the game again, and quit. True = the game quits. A helper that cannot be
+// started never stops the game. Not in tests, lane or editor starts, not while another game or a helper of this folder runs, and at most
+// maxResumeTries helper starts in all (the helper clears the count when it ends), so game and helper never loop.
+static bool resumeStoppedUpdate(int argc, char** argv)
+{
+    namespace up = mc2::updater;
+    for (int i = 1; i < argc; ++i)
+        if (!std::strcmp(argv[i], "--editor") || !std::strcmp(argv[i], "--headless")) return false;
+    for (const char* name : {"MC2_DEV", "MC2_SMOKE_MODE", "MC2_INPUT_SCRIPT"})
+        if (const char* v = std::getenv(name); v && *v) return false;
+    std::error_code ec;
+    const std::filesystem::path game = std::filesystem::absolute(".", ec).lexically_normal();
+    if (ec) return false;
+    if (!std::filesystem::exists(up::workRoot(game) / "state.txt", ec)) return false;
+    if (const auto others = mc2::platform::OtherGameProcesses(); !others || *others > 0) return false;   // a second running game
+    if (HANDLE helper = OpenMutexW(SYNCHRONIZE, FALSE, up::lockName(L"updater", game).c_str())) { CloseHandle(helper); return false; }
+    const auto command = up::resumeCommand(game, mc2::platform::ProcessId());
+    if (command.empty()) return false;
+    const int tries = up::resumeTries(game);
+    if (tries >= up::maxResumeTries) {
+        if (tries == up::maxResumeTries && up::noteResumeTry(game))   // said once; later starts are quiet
+            MessageBoxW(nullptr, L"A game update was stopped half way and the update helper could not finish it in two tries. The game starts now. "
+                                 L"If it does not run, get the game again from the release page.", L"MechCommander 2", MB_OK | MB_ICONWARNING);
+        return false;
+    }
+    if (!up::noteResumeTry(game)) return false;
+    const auto child = mc2::platform::SpawnBackground(command, (up::workRoot(game) / "helper-start.log").string().c_str(), false, false);
+    return child.process != nullptr;
+}
+#endif
+
 int gameos_main(int argc, char** argv)
 {
+#if defined(PLATFORM_WINDOWS) && !defined(DISABLE_GAMEOS_MAIN)
+    if (resumeStoppedUpdate(argc, argv)) return 0;
+#endif
     const bool playerLog = mc2::platform::UsePlayerLog();
     if (!playerLog) {
         setvbuf(stdout, nullptr, _IONBF, 0);

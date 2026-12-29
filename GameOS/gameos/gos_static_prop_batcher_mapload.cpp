@@ -18,6 +18,7 @@
 #include "prop_mesh_cache.h"
 #include "load_scope.h"
 #include "../../mclib/prewarm.h"
+#include "../../mclib/sim_overlap.h"
 
 namespace { PropLodEvaluation s_lodEvaluated; }
 
@@ -197,6 +198,12 @@ void GpuStaticPropBatcher::registerType(TG_TypeShape* typeShape, TG_TypeMultiSha
     if (s_typeIndex.count(typeShape->stableId())) return;  // idempotent
     if (s_geometryFinalized) {
         // Layer B: register-after-finalize is a bug in the map-load walk.
+        // s_failedTypes is read and written by the draw (submit, seam). The sim worker overlaps the draw, so it only reports:
+        // the draw's own unregistered-type path (submit.cpp) records the type the first time it is submitted.
+        if (mc2::overlap::onSimWorker()) {
+            mc2::fmt::print_err("[GPUPROPS] late registerType for {:016X} thread=sim -- CPU-fallback for this type\n", mc2::fmt::as_u64(typeShape->stableId().value));
+            return;
+        }
         if (!s_failedTypes[typeShape->stableId()]) {
             mc2::fmt::print_err("[GPUPROPS] late registerType for {:016X} -- CPU-fallback for this type\n", mc2::fmt::as_u64(typeShape ? typeShape->stableId().value : 0));
             s_failedTypes[typeShape->stableId()] = true;
@@ -450,7 +457,9 @@ void GpuStaticPropBatcher::registerType(TG_TypeShape* typeShape, TG_TypeMultiSha
     blob.triangles = s_meshoptTris - trianglesBefore;
     blob.missesBefore = s_meshoptMissesBefore - before; blob.missesAfter = s_meshoptMissesAfter - after;
     auto bytes = mc2_prop::cache::encode(blobKey, blob);
-    if (!bytes.empty()) mc2cache::writeEntry(mc2_prop::cache::kDirectory, mc2_prop::cache::kKind, blobKey, bytes);
+    if (!bytes.empty() && !mc2cache::writeEntry(mc2_prop::cache::kDirectory, mc2_prop::cache::kKind, blobKey, bytes))
+        mc2::fmt::print_err("[PROP_CACHE] write failed dir={} key={:016x} bytes={:d}; the mesh will be cooked again\n",
+            mc2_prop::cache::kDirectory, blobKey, mc2::fmt::as_size(bytes.size()));
     }
     if (laps) {
         ++s_propStagingLaps.types;

@@ -19,6 +19,7 @@
 #include "vfs.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
 #include "package_chassis.h"
+#include "ui_profile_registry.h"
 #include "unit_display_name.h"
 #include "chassis_vehicle_detect.h"
 #include "../GameOS/gameos/gos_render.h"
@@ -107,12 +108,14 @@ void LogisticsData::init()
 //*************************************************************************************************
 // SMART-LOAD-1: Phase A only -- loads campaign tree (missionInfo), skips mech-bay data.
 // Gate OFF falls through to full init().
+static bool equipmentAddPublishes();
 void LogisticsData::initFast()
 {
 	if ( !s_smartLoad ) { init(); return; }
 	SMART_LOAD_TRACE_LOG("initFast: Phase A only");
 	initPhaseA();
-	startPhaseB();
+	// Same guard as prepareMechBayData: with equipment_add mounted the catalog waits for its first accessor, under final layers.
+	if ( !equipmentAddPublishes() ) startPhaseB();
 }
 
 void LogisticsData::initPhaseA()
@@ -166,6 +169,23 @@ void LogisticsData::ensureMechBayDataLoaded( mc2::czstring trigger )
 		std::printf("[PREWARM_LOGISTICS v1] trigger=%s max_step_ms=%.3f\n", trigger ? trigger : "?", m_phaseBJob->maxStepMs);
 }
 
+// The catalog build publishes the weapon table and the equipment ADD rows (globals no layer switch takes back) when this is true.
+static bool equipmentAddPublishes()
+{
+	return equipmentPackageAccessAllowed(
+		mc2UnitProfileDataEnabled() && mc2EquipmentAddEnabled(),
+		ModCapabilityMounted("equipment_add"),
+		mc2::gate::state<"MC2_EQUIPMENT_ADD">() == mc2::gate::Tri::Off);
+}
+
+void LogisticsData::prepareMechBayData()
+{
+	// With equipment_add mounted the build waits for the click: the menu must not publish those globals before the layers are final.
+	if ( !s_smartLoad || m_phaseBComplete || m_phaseBJob || equipmentAddPublishes() ) return;
+	initPhaseA();
+	startPhaseB();
+}
+
 bool LogisticsData::mechBayDataReady() const
 {
 	return !s_smartLoad || m_phaseBComplete;
@@ -196,6 +216,7 @@ mc2::prewarm::Sequence LogisticsData::loadPhaseB()
 	auto sequence = loadVariants();
 	while (sequence.step()) co_yield 0;
 
+	co_yield 0;
 	// First availability pass now that variants/components are populated
 	updateAvailability();
 	resourcePoints = missionInfo->getCurrentRP();
@@ -283,10 +304,7 @@ mc2::prewarm::Sequence LogisticsData::loadComponents()
 	// Cold logistics constructs variants before Mission::init. Materialize ADD
 	// rows now using the same table, sensor scale and overlay order as missions.
 	// Without an ADD-enabled package (or explicit legacy gates), stock is untouched.
-	const bool equipmentAdd = equipmentPackageAccessAllowed(
-		mc2UnitProfileDataEnabled() && mc2EquipmentAddEnabled(),
-		ModCapabilityMounted("equipment_add"),
-		mc2::gate::state<"MC2_EQUIPMENT_ADD">() == mc2::gate::Tri::Off);
+	const bool equipmentAdd = equipmentAddPublishes();
 	if (equipmentAdd && !MasterComponent::masterList)
 	{
 		FullPathFileName gameSystemPath;
@@ -593,6 +611,7 @@ mc2::prewarm::Sequence LogisticsData::loadVariants()
 	// BT2018-FIRST-CLASS P3: package chassis (mods with the package_chassis capability) append
 	// after every buildings.csv row, so stock chassis keep their ids and order. Their fitID is
 	// the runtime object-type number the registry allocated after the last Object2.pak packet.
+	co_yield 0;
 	packageChassisEnsureRegistry(pakFile.getNumPackets(), mc2pkg::kPackageTypeLimit);
 	for (const mc2pkg::PackageChassis& pc : packageChassisAll())
 	{
@@ -631,6 +650,7 @@ mc2::prewarm::Sequence LogisticsData::loadVariants()
 	// (vfs mounts their CSVs beside the kit's art) join as extra chassis. They need no table row: a fitID past the pak is
 	// a CSV-stub object type, and the mission spawns the chosen CSV (mission_movers.cpp). Without Purchase All nothing is added.
 	// A loading save brings its own answer (savePurchaseAll): its rules are published only after the whole save is accepted.
+	co_yield 0;
 	const bool purchaseAllCompat = savePurchaseAll.value_or( purchaseAllNow() );
 	catalogBuild = { .purchaseAll = purchaseAllCompat };
 	// A loading save that owns a compat-kit chassis needs it in the catalog without Purchase All: only those stems join (savedChassisWanted).
@@ -669,6 +689,18 @@ mc2::prewarm::Sequence LogisticsData::loadVariants()
 	// variant got the 10 C-Bill fallback in Mech::init (mc2_16 save, BUGS-FOUND-FIXED).
 	const auto parseStart = std::chrono::steady_clock::now();
 	using Clock = std::chrono::steady_clock;
+	// The first chassis init builds the tables it reads once (unit table, UI profiles, string table): each in a step of its own, so the
+	// menu slice that pays for it is named in the log and no later step carries it.
+	const auto warmLap = [](const char* what, const Clock::time_point since) {
+		MC2_LOG(Io, Info, "logistics: warm {} {} ms", what, std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - since).count());
+	};
+	co_yield 0;
+	{ const auto t = Clock::now(); (void)mc2purchase::unitTable(); warmLap("unit table", t); }
+	co_yield 0;
+	{ const auto t = Clock::now(); (void)uiProfileForChassis("warm.csv"); warmLap("ui profiles", t); }
+	co_yield 0;
+	{ const auto t = Clock::now(); (void)cLoadString(IDS_VERY_LIGHT, 256); warmLap("string table", t); }
+	co_yield 0;
 	struct ParseLaps { Clock::duration open{}, chassis{}, variants{}, maxStep{}; int files = 0; };
 	ParseLaps laps[2]; // Stock and package timings remain separately attributable.
 	auto& pumpScope = mc2::loadpump::meter.variants;
@@ -742,6 +774,7 @@ mc2::prewarm::Sequence LogisticsData::loadVariants()
 		std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - parseStart).count());
 	// Serial merge in original buildings.csv order.
 	for (auto& job : mechJobs) {
+		co_yield 0;
 		if (job.chassis && !(job.compat && job.chassis->isVehicle())) {
 			// A vehicle's object fit (a package's chassisdef, else the pak packet or loose fit) holds its foot marks and the
 			// IconIndex its in-mission picture uses: storage, purchase and deployment draw that same strip cell.

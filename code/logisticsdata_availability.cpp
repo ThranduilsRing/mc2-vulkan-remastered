@@ -239,8 +239,9 @@ long LogisticsData::updateAvailability()
 				{
 					// isAvailable, as in appendAvailability: sensors, ECM and probe are never in a purchase file and always count as available.
 					LogisticsComponent* pComp = getComponent(componentArray[i]).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
-					if ( !pComp || !pComp->isAvailable() ) // unavailable componets
+					if ( !pComp || !mc2purchase::partSellable( pComp->isAvailable(), pComp->isAmmo() ) ) // unavailable componets
 					{
+						MC2_LOG(Ui, Info, "[PURCHASE_HIDDEN] {} not sold: part {:d} {} is not in the purchase file", mc2::fmt::safe(variant->getName().c_str()), mc2::fmt::as_i32(componentArray[i]), mc2::fmt::safe(pComp ? pComp->getName() : "(no such part)"));
 						bRight= false;
 						break;
 					}
@@ -258,15 +259,20 @@ long LogisticsData::updateAvailability()
 		}
 	}
 
-	// Stock additions follow the purchase-file mission; MW5 chassis are always available.
+	// Stock additions follow the purchase-file mission; a community campaign adds pack mechs only with Purchase All.
+	// The running campaign's own file names its source, not the menu's present mod choice.
 	const auto& unlocks = mc2purchase::unitTable().unlocks;
 	const int purchaseMission = mc2purchase::missionNumber(purchaseFileName);
+	// A solo mission has no campaign file: its purchase file names the source.
+	const std::string& campaignFile = getCampaignName();
+	const bool stockCampaign = LookupModOwner( ( campaignFile.empty() ? purchaseFileName : campaignFile ).c_str() ) == nullptr;
 	for (auto & variant : variants)
 	{
 		const auto stem = std::filesystem::path(variant->getFileName()).stem().string();
 		variant->authored = variant->isAvailable();
-		if ( variant->isAvailable() || onlyThese || !(s_purchaseAll || mc2purchase::supplementalAvailable(stem,
-			!mc2purchase::chassisSource(variant->getFileName()).empty(), purchaseMission, unlocks)) )
+		if ( variant->isAvailable() || !mc2purchase::supplementalSold(stem,
+			!mc2purchase::chassisSource(variant->getFileName()).empty(), purchaseMission, unlocks,
+			stockCampaign, s_purchaseAll, onlyThese) )
 			continue;
 		variant->setAvailable( true );
 		if ( !(variant->getID() >> 16) )
@@ -557,7 +563,7 @@ void LogisticsData::appendAvailability(mc2::czstring pFileName, bool* availableA
 				for ( int i = 0; i < componentCount; i++ )
 				{
 					LogisticsComponent* pComp = getComponent(componentArray[i]).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
-					if ( !pComp || !pComp->isAvailable() ) // unavailable componets
+					if ( !pComp || !mc2purchase::partSellable( pComp->isAvailable(), pComp->isAmmo() ) ) // unavailable componets
 					{
 						bRight= false;
 						break;

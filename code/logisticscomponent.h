@@ -35,6 +35,7 @@ class LogisticsComponent
 		inline int getType() const { return Type; }
 		int getCriticalSize() const { return criticalSize; }
 		bool isElectronics() const;
+		bool isAmmo() const;
 		inline int getRange() const{ return range; }
 		inline float getDamage() const { return damage; }
 		inline float getRecycleTime() const { return recycleTime; }

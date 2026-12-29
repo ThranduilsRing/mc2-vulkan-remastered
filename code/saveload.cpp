@@ -9,6 +9,7 @@
 #include "save_prizes.h"
 #include "../GameOS/gameos/crash_content.h"
 #include "../GameOS/gameos/gos_render.h"
+#include "../GameOS/gameos/gos_hdri.h"
 #include "save_exactness.h"
 #include "net/runtime.h"
 #include "render_view.h"
@@ -1124,7 +1125,8 @@ void Mission::loadMissionSettings(MissionLoadFrame& f) {
 		if ((theSkyNumber < 1) || (theSkyNumber > 21))
 			theSkyNumber = DEFAULT_SKY;
 	}
-		
+	gos_PrefetchSkyNumber(static_cast<int>(theSkyNumber));
+
 	const auto mod = PlayerFrontEnd::activeModId();
 	if (mod == "mw4_campaign" || mod == "mw4_battles")
 		fieldGuide.load(missionFile);

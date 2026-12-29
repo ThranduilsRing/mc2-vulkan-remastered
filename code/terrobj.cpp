@@ -1785,8 +1785,10 @@ void TerrainObject::Load (TerrainObjectData *data, const short* extendedCells)
 	powerSupply = data->powerSupply;
 	memcpy(cellFootprint,data->cellFootprint,sizeof(short) * 4);
 	memcpy(vectorFootprint,data->vectorFootprint,sizeof(glm::vec3) * 4);
-	numSubAreas0 = data->numSubAreas0;
-	numSubAreas1 = data->numSubAreas1;
+	if (data->numSubAreas0 < 0 || data->numSubAreas1 < 0)
+		Fatal(0, "Invalid terrain sub-area count");
+	numSubAreas0 = std::clamp<short>(data->numSubAreas0, 0, MAX_SPECIAL_SUB_AREAS);
+	numSubAreas1 = std::clamp<short>(data->numSubAreas1, 0, MAX_SPECIAL_SUB_AREAS);
 
 	if (numSubAreas0)
 	{

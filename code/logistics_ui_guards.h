@@ -57,4 +57,14 @@ inline bool isShippingCampaign(std::string_view campaignFile, std::string_view m
     return n.size() == tail.size() || n[n.size() - tail.size() - 1] == '/';
 }
 
+// 1665: what closing the game on the result pages writes. Autosave = settle the open pages and run the end-of-mission save (the
+// win's own, once: end() clears afterWin); FinalSave = the campaign's final result as well (a won last mission; a career keeps
+// its own file, so none); None = multiplayer, a loss, an abort, or a mission whose end already ran.
+enum class QuitSave { None, Autosave, FinalSave };
+inline QuitSave quitSaveChoice(bool multiplayer, bool afterWin, bool finalWin, bool career)
+{
+    if (multiplayer || (!afterWin && !finalWin)) return QuitSave::None;
+    return (finalWin && !career) ? QuitSave::FinalSave : QuitSave::Autosave;
+}
+
 } // namespace mc2::logistics_ui

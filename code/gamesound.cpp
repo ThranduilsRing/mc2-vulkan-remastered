@@ -358,6 +358,10 @@ void GameSoundSystem::update (void)
 
 	if (GeneralAlarm && (generalAlarmTimer < ALARM_TIME))
 	{
+#ifndef VIEWER
+		if (generalAlarmTimer == 0.0f && mc2::options::runtimePreferences().captions)
+			mc2::captions::hudQueue().push(mc2::captions::Caption{"", "[perimeter alarm]", 0.f});
+#endif
 		playDigitalSample(BUZZER1);
 		generalAlarmTimer += frameLength;
 	}

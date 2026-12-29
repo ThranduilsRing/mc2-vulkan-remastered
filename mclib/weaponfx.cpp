@@ -41,7 +41,7 @@ void WeaponEffects::init (mc2::czstring effectCSVFileName)
 	if (result != NO_ERR)
 		STOP(("Unable to open Effects File %s", static_cast<const char*>(effectsName)));
 		
-	const long numStock = effectFile.getNumLines() - 1;	//Always subtract one for the column headers
+	const long numStock = std::max(0L, static_cast<long>(effectFile.getNumLines()) - 1);	//Always subtract one for the column headers
 
 	// A mod adds weapon-effect rows with data/objects/<name>_add.csv (same columns, own header line).
 	// Its rows take the ids after the stock rows, so no stock id moves and the stock file is not copied.
@@ -55,6 +55,8 @@ void WeaponEffects::init (mc2::czstring effectCSVFileName)
 	numEffects = numStock + numAdd;
 	effects = static_cast<EffectData *>(std::malloc(sizeof(EffectData) * numEffects));
 	gosASSERT(effects != nullptr);
+	if (numEffects > 0)
+		std::memset(effects, 0, sizeof(EffectData) * numEffects);
 
 	auto readRow = [](CSVFile &file, long line, EffectData &row)
 	{

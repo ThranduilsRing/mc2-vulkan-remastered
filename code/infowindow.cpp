@@ -52,6 +52,25 @@ static void loadComponentAbbr( long masterID, char* buf, int cap )
 	buf[cap - 1] = 0;
 }
 
+static bool multipleOwnSelected()
+{
+	if ( !Team::home )
+		return false;
+	int selected = 0;
+	for ( long i = 0; i < Team::home->getRosterSize(); ++i )
+	{
+		Mover* pMover = Team::home->getMover( i );
+		if ( pMover && pMover->isSelected() && ++selected > 1 )
+			return true;
+	}
+	return false;
+}
+
+static bool unitHiddenByMultiSelect( Mover* pMover )
+{
+	return pMover && Team::home && pMover->getTeamId() == Team::home->getId() && multipleOwnSelected();
+}
+
 long InfoWindow::SCROLLLEFT = 0;
 long InfoWindow::SCROLLRIGHT = 0;
 long InfoWindow::SCROLLTOP = 0;
@@ -418,7 +437,7 @@ void InfoWindow::extractHudSnapshot()
 {
     hudInfo = HudInfo{};
     if (pUnit && !pUnit->contactView.model) setUnit(nullptr);
-    if (!pUnit) return;
+    if (!pUnit || unitHiddenByMultiSelect(pUnit)) return;
     hudInfo.name = pUnit->getIfaceName();
     hudInfo.health = mc2::render_view::hud().mover(pUnit).health;
     hudInfo.weaponCount = extractWeaponRows(hudInfo.names, hudInfo.disabled, hudInfo.ammo, hudInfo.ranges, hudInfo.draw);
@@ -480,6 +499,7 @@ void InfoWindow::renderImGui()
 		ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoNav );
 
 	ImDrawList* dl = ImGui::GetWindowDrawList();
+	const bool showUnit = pUnit && !unitHiddenByMultiSelect( pUnit );
 
 	// authored (800x600 logical) -> device-pixel mapping: shrink (1) then canvas
 	// remap (2), the same order flushHUDBatch applies them.
@@ -515,7 +535,7 @@ void InfoWindow::renderImGui()
 	// the fit-loaded authored NAME rect, mapped through the canvas anchor.
 	char nameBuf[256];
 	const char* name;
-	if ( pUnit )
+	if ( showUnit )
 		name = hudInfo.name.c_str();
 	else
 	{
@@ -539,7 +559,7 @@ void InfoWindow::renderImGui()
 	const float hbR = AX( static_cast<float>(HEALTHRIGHT) );
 	const float hbT = AY( static_cast<float>(HEALTHTOP) );
 	const float hbB = AY( static_cast<float>(HEALTHBOTTOM) );
-	if ( pUnit )
+	if ( showUnit )
 	{
 		float barStatus = hudInfo.health;
 		barStatus = std::clamp(barStatus, 0.0f, 1.0f);
@@ -613,7 +633,7 @@ void InfoWindow::renderImGui()
 			ImGui::SetScrollY( ImGui::GetScrollY() + s_capScrollDelta );
 			s_capScrollDelta = 0.0f;
 		}
-		if ( pUnit )
+		if ( showUnit )
 		{
 			// FONT-IMGUI-SLICE-1: rows draw with the legacy componentFont via
 			// HudFont::DrawWrapped (legacy findTextBreak word-wrap); an
@@ -886,7 +906,7 @@ void InfoWindow::renderImGui()
 	// quads carry the fit-loaded rect + makeUVs-resolved UVs (incl. the legacy
 	// .1/fileWidth nudge) in buttons[i].location — reuse them verbatim. The
 	// atlas GL name is re-resolved per frame (OBJ-IMGUI-SLICE-1 lesson).
-	if ( pUnit && loadoutScrollMax > 0.0f )
+	if ( showUnit && loadoutScrollMax > 0.0f )
 	{
 		// POLISH-IMGUI-SLICE-2 (POLISH-SLICE-1 deferral): cap CLICK-to-scroll.
 		// Legacy scrolls while the cursor sits inside a cap rect with LMB held
@@ -986,6 +1006,7 @@ void InfoWindow::render()
 	}
 
 	drawScrollingStuff();
+	const bool showUnit = pUnit && !unitHiddenByMultiSelect( pUnit );
 
 	GUI_RECT tmpRect = { SCROLLBOXLEFT, SCROLLBOXBOTTOM, SCROLLBOXRIGHT, INFOTOP + INFOHEIGHT };
 	drawRect( tmpRect, 0xff000000 );
@@ -1011,7 +1032,7 @@ void InfoWindow::render()
 //		v[i].u = ((float)SCROLLBUTTONU)/256.f + .1/256.f;
 //		v[i].v = ((float)SCROLLBUTTONV)/256.f + .1/256.f ;
 	}
-	if ( infoLength < scrollBarLength  || !pUnit )
+	if ( infoLength < scrollBarLength  || !showUnit )
 	{
 		buttons[0].disable( 1 );
 		buttons[1].disable( 1 );
@@ -1050,7 +1071,7 @@ void InfoWindow::render()
 
 
 	// draw the name of the unit
-	if ( pUnit )
+	if ( showUnit )
 	{
 		drawName( hudInfo.name.c_str() );
 	
@@ -1405,7 +1426,7 @@ bool InfoWindow::extractPilotRows( InfoPilotRows& out ) const
 
 void InfoWindow::drawScrollingStuff()
 {
-	if ( !pUnit )
+	if ( !pUnit || unitHiddenByMultiSelect( pUnit ) )
 		return;
 
 	float offset = 0.f;

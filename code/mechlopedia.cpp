@@ -82,7 +82,8 @@ int Mechlopedia::init()
 	LogisticsScreen::init( file, "Static", "Text", "Rect", "Button" );
 	defsHelpTextKey = "game.mcl_en.text.help_text";
 
-	buttons[buttonCount-1].setMessageOnRelease();
+	if ( buttonCount > 0 )
+		buttons[buttonCount-1].setMessageOnRelease();
 
 	listBox.init( rects[0].left(), rects[0].top(), rects[0].width(), rects[0].height() );
 	listBox.setOrange(true);
@@ -126,9 +127,12 @@ int Mechlopedia::init()
 
 	for ( int i = ENCYCLO_MECHS; i < ENCYCLO_MM; i++ )
 	{
-		getButton( i )->setPressFX( LOG_VIDEOBUTTONS );
-		getButton( i )->setHighlightFX( LOG_DIGITALHIGHLIGHT );
-		getButton( i )->setDisabledFX( -1 );
+		if ( aButton* pButton = getButton( i ) )
+		{
+			pButton->setPressFX( LOG_VIDEOBUTTONS );
+			pButton->setHighlightFX( LOG_DIGITALHIGHLIGHT );
+			pButton->setDisabledFX( -1 );
+		}
 	}
 
 	return true;
@@ -157,7 +161,8 @@ int			Mechlopedia::handleMessage( unsigned long, unsigned long who)
 {
 	// unpress all the others
 	for ( int i = ENCYCLO_MECHS; i < ENCYCLO_MM; i++ )
-		getButton( i )->press( 0 );
+		if ( aButton* pButton = getButton( i ) )
+			pButton->press( 0 );
 
 	if ( getButton( who ) )
 		getButton( who )->press( true );
@@ -338,14 +343,16 @@ void Mechlopedia::begin()
 
 	if ( bootTab )
 	{
-		getButton( bootTab )->press( true );
+		if ( aButton* pButton = getButton( bootTab ) )
+			pButton->press( true );
 		handleMessage( 0, bootTab );
 		listBox.setScrollPos( 0 );
 	}
 	else
 	{
 		// every sub screen end() ran on exit (camera cleared): re-enter through the mechs tab even when currentScreen != 0
-		getButton( ENCYCLO_MECHS )->press( true );
+		if ( aButton* pButton = getButton( ENCYCLO_MECHS ) )
+			pButton->press( true );
 		handleMessage( 0, ENCYCLO_MECHS );
 
 		listBox.setScrollPos( 0 );
@@ -503,6 +510,7 @@ void Mechlopedia::MechScreen::begin()
 		int count = 256;
 		const LogisticsVariant* pChassis[256];
 		LogisticsData::instance->getEncyclopediaMechs( pChassis, count );
+		count = mc2::logistics_ui::clampListCount( count, 256 );
 
 		for ( int i = 1; i < count; ++i )
 		{
@@ -1469,6 +1477,7 @@ void Mechlopedia::BuildingScreen::begin()
 	LogisticsData::Building* pBldgs[256];
 	int count = 255;
 	LogisticsData::instance->getBuildings( pBldgs, count );
+	count = mc2::logistics_ui::clampListCount( count, 255 );
 	for (  int i = 0; i < count; i++ )
 	{
 		char tmp[256];

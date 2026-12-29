@@ -572,7 +572,7 @@ void recordCompactionQuery(const VulkanContext&, VkCommandBuffer cmd, VkQueryPoo
 
 std::optional<VkDeviceSize> readCompactedSize(const VulkanContext& ctx, VkQueryPool pool, uint32_t index) {
     VkDeviceSize v = 0;
-    const VkResult r = vkGetQueryPoolResults(ctx.device(), pool, index, 1, sizeof(v), &v, sizeof(v), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
+    const VkResult r = mc2vk::infra::queryPoolResults(ctx.device(), pool, index, 1, sizeof(v), &v, sizeof(v), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
     if (r != VK_SUCCESS || v == 0) return std::nullopt;
     return v;
 }

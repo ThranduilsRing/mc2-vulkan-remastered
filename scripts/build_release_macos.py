@@ -58,7 +58,7 @@ ENGINE_TARBALL = "mc2-macos-arm64-experimental.tar.gz"
 BUNDLE_TARBALL = "mc2-macos-arm64-experimental-bundle.tar.gz"
 APP_ZIP = "mc2-macos-arm64.zip"
 MINIMUM_MACOS = "26.0"   # the KosmicKrisp driver needs Metal 4
-EXECUTABLES = ("mc2", "crashpad_handler", "run-mc2", "install.sh")
+EXECUTABLES = ("mc2", "crashpad_handler", "run-mc2", "install.sh", "apply_update.sh")
 MACHO_MAGICS = (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe")
 SYSTEM_PREFIXES = ("/usr/lib/", "/System/")
 # Names that other platforms' engine content carries and a macOS tarball must not.
@@ -79,6 +79,7 @@ def stage_installer(stage: Path, zip_order: list[str]) -> None:
     (stage / "PACKAGE.txt").write_bytes(f"version={project_version()}\nupdate={updates[-1]}\nmc2={digest}\n".encode())
     script = (REPO / "scripts" / "unix" / "install.sh").read_bytes().replace(b"\r\n", b"\n")
     (stage / "install.sh").write_bytes(script)
+    (stage / "apply_update.sh").write_bytes((REPO / "scripts" / "unix" / "apply_update.sh").read_bytes().replace(b"\r\n", b"\n"))
 
 
 # Windows-only engine zip members: binaries, runtime DLLs, launchers and the Windows player guides.
@@ -313,8 +314,8 @@ def package(args: argparse.Namespace) -> int:
                 copy_zip(archive, stage, lambda n: engine_skip(n) or is_data(n))
         shutil.copytree(runtime, stage, dirs_exist_ok=True)
         shutil.copyfile(REPO / "scripts" / "run-mc2-macos.sh", stage / "run-mc2")
-        for notice in ("CREDITS.txt", "EULA.txt", "license.txt", "LICENSES.md", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.txt"):
-            shutil.copyfile(REPO / notice if notice == "license.txt" else REPO / "release" / "notices" / notice, stage / notice)
+        for notice in ("CREDITS.txt", "EULA.txt", "LICENSE", "LICENSES.md", "microsoft-files.txt", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.txt"):
+            shutil.copyfile(REPO / notice if notice == "LICENSE" else REPO / "release" / "notices" / notice, stage / notice)
         shutil.copytree(REPO / "release" / "licenses", stage / "licenses", dirs_exist_ok=True)
         if args.bundle_data:
             for archive in data_zips(args.zip_dir):

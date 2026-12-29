@@ -98,6 +98,8 @@ bool ensureImguiVulkan(EnginePresentVk::Impl& s) {
     info.MemoryFreed = [](auto memory) { mc2vk::infra::release(reinterpret_cast<uint64_t>(memory)); };
     info.QueueFamily = s.gfxFamily;
     info.Queue = s.gfxQ;
+    // The font upload submits and waits directly, outside VulkanContext.
+    info.CheckVkResultFn = [](VkResult r) { infra::checkDeviceResult(r, "ImGui Vulkan backend"); };
     info.RenderPass = s.imguiRenderPass.get();
     info.MinImageCount = 2;
     info.ImageCount = mc2::present::imguiBufferCount(static_cast<uint32_t>(s.scImages.size()), s.slotCount);

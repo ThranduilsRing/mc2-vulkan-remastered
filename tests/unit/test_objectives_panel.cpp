@@ -1,6 +1,7 @@
 #include "doctest.h"
 #include "objectives_panel.h"
 #include "RenderCore/CursorMap.h"
+#include "RenderCore/HudCanvasRemap.h"
 #include <array>
 #include <cmath>
 #include <vector>
@@ -30,7 +31,7 @@ TEST_CASE("cursor map: window and drawable canvas round trip") {
         for (float dpi : {1.0f, 1.25f, 2.0f}) {
             const int dw = static_cast<int>(w * dpi), dh = static_cast<int>(h * dpi);
             int bx, by, bw, bh;
-            computeUiCanvas16x9(dw, dh, &bx, &by, &bw, &bh);
+            computeUiCanvas(dw, dh, &bx, &by, &bw, &bh);
             const auto draw = mc2::makeCursorMap(800, 600, bx, by, bw, bh, dw, dh, w, h);
             const auto input = mc2::makeCursorMap(1, 1, bx, by, bw, bh, dw, dh, w, h);
             for (float x : {0.0f, 19.0f, w * 0.5f, w - 1.0f})
@@ -60,14 +61,36 @@ TEST_CASE("objectives panel: a slide rests at the scaled last keyframe") {
 TEST_CASE("objectives panel: all aspect classes use the usable canvas height") {
     struct Case { int width, height; float expected; };
     for (const auto& test : {Case{1024,768,1.f}, Case{1920,1080,1.f},
-             Case{2560,1440,0.8660254f}, Case{2560,1600,0.8660254f},
+             Case{2560,1440,0.8660254f}, Case{2560,1600,0.8215838f},
              Case{3440,1440,0.8660254f}, Case{5120,1440,0.8660254f},
-             Case{3840,2160,0.7071068f}, Case{3840,2400,0.7071068f},
-             Case{2880,2160,0.8164966f}}) {
+             Case{3840,2160,0.7071068f}, Case{3840,2400,0.6708204f},
+             Case{2880,2160,0.7745967f}}) {
         int x, y, width, height;
-        computeUiCanvas16x9(test.width, test.height, &x, &y, &width, &height);
+        computeUiCanvas(test.width, test.height, &x, &y, &width, &height);
         CHECK(mc2::objectives_panel::scaleForCanvasHeight(height)
             == doctest::Approx(test.expected));
+    }
+}
+
+TEST_CASE("ui canvas: whole window between 16:10 and 16:9, 16:10 letterbox below") {
+    int x, y, w, h;
+    CHECK_FALSE(computeUiCanvas(1280, 800, &x, &y, &w, &h));
+    CHECK_FALSE(computeUiCanvas(1920, 1080, &x, &y, &w, &h));
+    CHECK(computeUiCanvas(1024, 768, &x, &y, &w, &h));
+    CHECK(w == 1024);
+    CHECK(h == 640);
+    CHECK(y == 64);
+}
+
+TEST_CASE("loading doors: UI canvas rectangle wins over the HUD canvas at every aspect") {
+    struct Case { int w, h, x, y, cw, ch; };
+    for (const auto& c : {Case{1280,800,0,0,1280,800}, Case{1920,1080,0,0,1920,1080},
+                          Case{3440,1440,440,0,2560,1440}, Case{1024,768,0,64,1024,640}}) {
+        const mc2::HudCanvasRect r = mc2::frameCanvasRect(c.w, c.h, true, true);
+        CHECK(r.x == c.x); CHECK(r.y == c.y); CHECK(r.w == c.cw); CHECK(r.h == c.ch);
+        const mc2::HudCanvasRect hud = mc2::frameCanvasRect(c.w, c.h, false, true);
+        CHECK(hud.x == mc2::hudCanvasRect(c.w, c.h).x);   // HUD frames keep their bottom-anchored canvas
+        CHECK(hud.y == mc2::hudCanvasRect(c.w, c.h).y);
     }
 }
 

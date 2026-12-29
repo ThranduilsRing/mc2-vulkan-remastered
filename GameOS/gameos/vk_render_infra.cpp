@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include "vk_render_infra.h"
+#include "vk_device_loss.h"
 #include "../../mclib/sim_overlap.h"
 #include "build_identity.h"
 #include "hitch_stats.h"
@@ -219,7 +220,7 @@ struct State {
     std::array<Crumb,128> identities; volatile LONG identityCursor=0;
     std::array<Crumb,256> resources; volatile LONG resourceCursor=0;
     bool checkpoints=false;
-    std::atomic_bool lossReported=false;
+    DeviceLoss loss;
     VkBuffer marker=VK_NULL_HANDLE; VkDeviceMemory markerMemory=VK_NULL_HANDLE; volatile uint32_t* markerMap=nullptr;
 };
 State* statePtr=nullptr;
@@ -293,6 +294,8 @@ void warmScenePipelines(int width, int height, VkFormat color, VkFormat normal, 
     env.sceneDepth = depth;
     env.spvDir = vk_island_util::spvDir();
     std::vector<mc2vk::warm::RegistryRecipe> recipes;
+    if (ctx.rt().accel && ctx.rt().rayQuery && !mc2::gate::get<"MC2_BG_PIPELINE_TEST_NO_RT">())
+        mc2vk::pipereg::enumerateTerrainSun(env, ctx, registryShaderLookup(), recipes);
     mc2vk::pipereg::enumerateVfx(env, ctx, width, height, registryShaderLookup(), recipes);
     mc2vk::warm::publishSceneRecipes(std::move(recipes));
     reportPipereg("scene");
@@ -301,9 +304,21 @@ void reportPipereg(std::string_view when) {
     if (!mc2_diag::tagRequested("VK_PIPEREG")) return;   // quiet by default: MC2_DIAG_TAGS=VK_PIPEREG prints the per-island rows
     const std::string whenStr(when);
     for(const auto& i:mc2vk::warm::islandStats())
-        mc2::fmt::print_err("[VK_PIPEREG v1] when={} island={} enumerated={:d} accepted={:d} dropped={:d} duplicate={:d} uncapturable={:d} prewarmed={:d} failed={:d} claimed_by_main={:d} waited_on_worker={:d} runtime_matched={:d}\n",
+        mc2::fmt::print_err("[VK_PIPEREG v1] when={} island={} enumerated={:d} accepted={:d} dropped={:d} duplicate={:d} uncapturable={:d} prewarmed={:d} failed={:d} claimed_by_main={:d} waited_on_worker={:d} runtime_matched={:d} adopted={:d} worker_ms={:.1f} wait_ms={:.1f}\n",
             mc2::fmt::safe(whenStr.c_str()),mc2::fmt::safe(i.name.c_str()),mc2::fmt::as_u32(i.enumerated),mc2::fmt::as_u32(i.accepted),mc2::fmt::as_u32(i.dropped),mc2::fmt::as_u32(i.duplicate),mc2::fmt::as_u32(i.uncapturable),
-            mc2::fmt::as_u32(i.completed),mc2::fmt::as_u32(i.failed),mc2::fmt::as_u32(i.claimedByMain),mc2::fmt::as_u32(i.waited),mc2::fmt::as_u32(i.runtimeMatched));
+            mc2::fmt::as_u32(i.completed),mc2::fmt::as_u32(i.failed),mc2::fmt::as_u32(i.claimedByMain),mc2::fmt::as_u32(i.waited),mc2::fmt::as_u32(i.runtimeMatched),
+            mc2::fmt::as_u32(i.adopted),i.workerMs,i.waitMs);
+}
+
+// The wait pump while a claim waits on a worker: the shader line's N follows the workers, then the screen redraws.
+static void warmWaitPump() {
+    const auto st=mc2::load::status();
+    if(st.step==mc2::load::Step::Shaders) {
+        const auto w=mc2vk::warm::stats();
+        const uint32_t done=(std::max)(st.done,w.compiled+w.failed+w.claimedByMain);
+        mc2::load::setStatus(mc2::load::Step::Shaders,done,w.manifest ? (std::max)(w.manifest,done) : 0);
+    }
+    ::graphics::loading_live_tick();
 }
 
 void init(VkDevice device, VkPhysicalDevice physical, uint32_t extKey) {
@@ -331,11 +346,14 @@ void init(VkDevice device, VkPhysicalDevice physical, uint32_t extKey) {
     const auto& mp=memory.memoryProperties; uint64_t available=0;
     // Unified memory: integrated/virtual device, or a single heap that is both the device and the host heap.
     const bool uma=p.deviceType==VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU || p.deviceType==VK_PHYSICAL_DEVICE_TYPE_CPU || mp.memoryHeapCount==1;
-    uint64_t total=0;   // the card's size, independent of what other programs hold at launch
+    const bool apple=p.vendorID==0x106B || std::strncmp(p.deviceName,"Apple",5)==0;   // 0x106B is Apple's PCI vendor id
+    uint64_t total=0, heapTotal=0;   // the card's size, independent of what other programs hold at launch
     for(uint32_t i=0;i<mp.memoryHeapCount;++i) if(mp.memoryHeaps[i].flags&VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) {
-        available+=RenderCore::gpuHeapAvailable(mp.memoryHeaps[i].size,memoryBudget?mb.heapBudget[i]:0,memoryBudget?mb.heapUsage[i]:0,memoryBudget,uma);
-        total+=RenderCore::gpuHeapAvailable(mp.memoryHeaps[i].size,mp.memoryHeaps[i].size,0,true,uma);
+        heapTotal+=mp.memoryHeaps[i].size;
+        available+=RenderCore::gpuHeapAvailable(mp.memoryHeaps[i].size,memoryBudget?mb.heapBudget[i]:0,memoryBudget?mb.heapUsage[i]:0,memoryBudget,uma,apple);
+        total+=RenderCore::gpuHeapAvailable(mp.memoryHeaps[i].size,mp.memoryHeaps[i].size,0,true,uma,apple);
     }
+    total=RenderCore::gpuDeviceTextureBytes(heapTotal,total,uma,apple,memoryBudget);
     s.physicalBudget=RenderCore::gpuBudget(available,UINT64_MAX);
     // Texture tier Auto (Gates/render_options.h) follows the card, not the free memory at launch: a program holding VRAM must not drop a player a tier.
     mc2::options::g_deviceVramBytes=total;
@@ -386,7 +404,9 @@ void init(VkDevice device, VkPhysicalDevice physical, uint32_t extKey) {
     if(vkCreatePipelineCache(device,&ci,nullptr,&s.cache)!=VK_SUCCESS) { ci.initialDataSize=0; ci.pInitialData=nullptr; status="driver_rejected"; vkCreatePipelineCache(device,&ci,nullptr,&s.cache); }
     if (mc2::gate::get<"MC2_DIAG_VERBOSE">()) mc2::fmt::print_err("[VK_PIPELINE_CACHE v1] status={} initial_bytes={:d} {}\n",mc2::fmt::safe(status),mc2::fmt::as_size(data.size()),mc2::fmt::safe(s.driver));
     // Background warm-up: replay last run's pipelines into the cache while the intro and menu run (the manifest is written at shutdown).
-    mc2vk::warm::setWaitPump(&::graphics::loading_live_tick);   // a claim that waits on a worker keeps the loading screen presenting
+    mc2vk::warm::setWaitPump(&warmWaitPump);   // a claim that waits on a worker keeps the loading screen presenting
+    // A replay fills the cache without a runtime creation: without this, work finishing after the last save is lost at shutdown.
+    mc2vk::warm::setCacheFilled([] { auto& st=state(); std::lock_guard l(st.mutex); st.dirty=true; });
     {   // The seed ships beside the SPIR-V (tools/make_pipeline_seed.py writes it at release time); the user manifest wins where both name a pipeline.
         // The workers start in startWarmup(), after the per-island registry has described the pipelines it can name without any recorded run.
         g_pendingWarm.manifest=cacheDir/"pipeline_recipes.bin";
@@ -425,7 +445,7 @@ void dumpPipelineBinds();
 static void warmReport(std::string_view when) {
     if(!mc2::gate::get<"MC2_DIAG_VERBOSE">()) return;
     const auto w=mc2vk::warm::stats();
-    mc2::fmt::print_err("[VK_BG_PIPE v1] when={} workers={:d} dropped={:d} manifest={:d} compiled={:d} failed={:d} claimed_by_main={:d} waited_on_worker={:d} worker_ms={:.1f} wait_ms={:.1f}\n",when,mc2::fmt::as_u32(w.workers),mc2::fmt::as_u32(w.dropped),mc2::fmt::as_u32(w.manifest),mc2::fmt::as_u32(w.compiled),mc2::fmt::as_u32(w.failed),mc2::fmt::as_u32(w.claimedByMain),mc2::fmt::as_u32(w.waitedOnWorker),w.workerMs,w.waitMs);
+    mc2::fmt::print_err("[VK_BG_PIPE v1] when={} workers={:d} dropped={:d} manifest={:d} compiled={:d} failed={:d} claimed_by_main={:d} waited_on_worker={:d} worker_ms={:.1f} wait_ms={:.1f} adopted={:d}\n",when,mc2::fmt::as_u32(w.workers),mc2::fmt::as_u32(w.dropped),mc2::fmt::as_u32(w.manifest),mc2::fmt::as_u32(w.compiled),mc2::fmt::as_u32(w.failed),mc2::fmt::as_u32(w.claimedByMain),mc2::fmt::as_u32(w.waitedOnWorker),w.workerMs,w.waitMs,mc2::fmt::as_u32(w.adopted));
 }
 void shutdown() { dumpPipelineBinds(); auto& s=state();
     mc2vk::warm::stop(); warmReport("shutdown"); reportPipereg("shutdown"); mc2vk::warm::save();   // workers joined before the cache and device go
@@ -879,15 +899,15 @@ struct CreationFeedback {
         chain[i]={VK_STRUCTURE_TYPE_PIPELINE_CREATION_FEEDBACK_CREATE_INFO,ci.pNext,&pipeline[i],count,stages[i].data()};
         ci.pNext=&chain[i];
     }
-    void report(std::string_view kind,uint32_t n,uint64_t frame,uint64_t baseToken) const {
+    void report(std::string_view kind,uint32_t n,uint64_t frame,uint64_t baseToken,bool adopted) const {
         const std::string loading(::graphics::loading_phase());
         const char* phase=loading.empty()?::graphics::current_main_phase():loading.c_str();
         for(uint32_t i=0;i<n;++i) {
             const bool valid=(pipeline[i].flags&VK_PIPELINE_CREATION_FEEDBACK_VALID_BIT)!=0, hit=(pipeline[i].flags&VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT)!=0;
             std::string perStage; for(const auto& f:stages[i]) { char t[24]; std::snprintf(t,sizeof t,"%s%.2f",perStage.empty()?"":",",f.duration/1e6); perStage+=t; }
             // CreationFeedback is only constructed by the MC2_DIAG_VERBOSE paths below.
-            std::fprintf(stderr,"[VK_PIPE_FB v1] seq=%llu kind=%.*s name=%s ms=%.3f hit=%d valid=%d stages_ms=%s phase=%s frame=%llu\n",static_cast<unsigned long long>(baseToken+1+i),static_cast<int>(kind.size()),kind.data(),names[i].c_str(),pipeline[i].duration/1e6,hit?1:0,valid?1:0,
-                perStage.c_str(),phase,static_cast<unsigned long long>(frame));
+            std::fprintf(stderr,"[VK_PIPE_FB v1] seq=%llu kind=%.*s name=%s ms=%.3f hit=%d valid=%d stages_ms=%s phase=%s frame=%llu adopted=%d\n",static_cast<unsigned long long>(baseToken+1+i),static_cast<int>(kind.size()),kind.data(),names[i].c_str(),pipeline[i].duration/1e6,hit?1:0,valid?1:0,
+                perStage.c_str(),phase,static_cast<unsigned long long>(frame),adopted?1:0);
         }
     }
 };
@@ -900,7 +920,21 @@ static const mc2vk::warm::ShaderFn& warmShaderLookup() {
 }
 // The "N / total" the loading screen shows while shaders compile: the total is the recipe manifest (what earlier runs built), unknown (0) on a first-ever run.
 static uint32_t shaderTotal(uint32_t done) { const uint32_t m=mc2vk::warm::stats().manifest; return m ? (std::max)(m,done) : 0; }
-VkResult graphics(VkDevice dev,VkPipelineCache,uint32_t n,const VkGraphicsPipelineCreateInfo* info,const VkAllocationCallbacks* allocator,VkPipeline* out,uint64_t frame) {
+// The "N" of that line: pipelines the workers finished plus the ones the main thread took itself, so the count moves while the main thread waits.
+static uint32_t shaderDone(uint32_t created) { const auto w=mc2vk::warm::stats(); return (std::max)(created,w.compiled+w.failed+w.claimedByMain); }
+// Keep the normal recipe, owner token and reload path even on a worker hit.
+// Driver batches can refer to prior elements by index and must stay intact.
+static bool takeWarm(VkDevice dev, const std::vector<mc2vk::warm::EntryPtr>& entries,
+                     const VkAllocationCallbacks* allocator, VkPipeline* out) {
+    for (auto& w : entries) if (w) {
+        if (auto h = mc2vk::warm::claim(dev, *w, !allocator && entries.size() == 1)) {
+            *out = h;
+            return true;
+        }
+    }
+    return false;
+}
+static VkResult graphicsImpl(VkDevice dev,uint32_t n,const VkGraphicsPipelineCreateInfo* info,const VkAllocationCallbacks* allocator,VkPipeline* out,uint64_t frame,bool optional) {
     if (frame == UINT64_MAX) frame = getOrCreateEngineVulkanContext().tracker().frameNo();
     auto& s=state(); std::unique_lock lock(s.mutex); const auto begin=std::chrono::steady_clock::now();
     const VkGraphicsPipelineCreateInfo* const caller=info; std::vector<VkGraphicsPipelineCreateInfo> updated(info,info+n);
@@ -913,6 +947,13 @@ VkResult graphics(VkDevice dev,VkPipelineCache,uint32_t n,const VkGraphicsPipeli
     // Describe each pipeline for the background warm-up before the feedback chain is attached; the main thread then waits only on a worker already compiling that same pipeline.
     std::vector<mc2vk::warm::EntryPtr> warmEntries(n);
     for(uint32_t i=0;i<n;++i) warmEntries[i]=mc2vk::warm::captureGraphics(updated[i],warmShaderLookup());
+    if(optional) {
+        *out=VK_NULL_HANDLE;
+        if(!warmEntries[0]) return VK_INCOMPLETE;
+        const auto result=mc2vk::warm::request(dev,*warmEntries[0],out);
+        if(result!=VK_SUCCESS) return result;
+        optional=*out!=VK_NULL_HANDLE;   // nothing handed over: create it below from the filled cache
+    }
     std::optional<CreationFeedback> feedback; std::vector<const void*> callerNext(n);
     if(s.creationFeedback && mc2::gate::get<"MC2_DIAG_VERBOSE">()) {
         feedback.emplace(n);
@@ -920,21 +961,32 @@ VkResult graphics(VkDevice dev,VkPipelineCache,uint32_t n,const VkGraphicsPipeli
     }
     info=updated.data();
     // The driver compile (the slow part) runs outside the infra mutex so binds and lookups on other threads never wait behind it; the pipeline cache is internally synchronized.
-    const VkPipelineCache cache=s.cache; ++s.compiling;
-    const uint32_t shadersDone=static_cast<uint32_t>(s.creations+n);
-    lock.unlock();
-    mc2::load::StatusScope shaderStatus(mc2::load::Step::Shaders,shadersDone,shaderTotal(shadersDone));
-    for(auto& w:warmEntries) if(w) mc2vk::warm::claim(mc2vk::warm::keyOf(*w));
-    VkResult result;
-    ::graphics::loading_work([&] { result=vkCreateGraphicsPipelines(dev,cache,n,info,allocator,out); });
-    lock.lock(); if(--s.compiling==0) s.compileIdle.notify_all();
-    if(feedback) { feedback->report("graphics",n,frame,nextPipelineToken); for(uint32_t i=0;i<n;++i) updated[i].pNext=callerNext[i]; }   // the recipe below captures the caller's chain, not the feedback struct
+    VkResult result=VK_SUCCESS;
+    bool adopted=optional;
+    if(!optional) {
+        const VkPipelineCache cache=s.cache; ++s.compiling;
+        const uint32_t shadersDone=static_cast<uint32_t>(s.creations+n);
+        lock.unlock();
+        const uint32_t shown=shaderDone(shadersDone);
+        mc2::load::StatusScope shaderStatus(mc2::load::Step::Shaders,shown,shaderTotal(shown));
+        adopted=takeWarm(dev,warmEntries,allocator,out);
+        if(!adopted)
+            ::graphics::loading_work([&] { result=vkCreateGraphicsPipelines(dev,cache,n,info,allocator,out); });
+        lock.lock(); if(--s.compiling==0) s.compileIdle.notify_all();
+    }
+    if(feedback) { feedback->report("graphics",n,frame,nextPipelineToken,adopted); for(uint32_t i=0;i<n;++i) updated[i].pNext=callerNext[i]; }   // the recipe below captures the caller's chain, not the feedback struct
     if(result!=VK_SUCCESS) { for(uint32_t i=0;i<n;++i) if(out[i]) { vkDestroyPipeline(dev,out[i],allocator); out[i]=VK_NULL_HANDLE; } }
     const double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begin).count(); s.creationMs+=ms; s.creations+=n; s.dirty=true; mc2_hitch2::stats().pipelineCreates.fetch_add(n,std::memory_order_relaxed);
     for(uint32_t i=0;i<n;++i) if(out[i]) { auto r=std::make_unique<Recipe>(); r->original=out[i]; if(feedback) r->diagName=feedback->names[i]; r->capture(info[i]); r->keepCallerModules({caller[i].pStages,caller[i].stageCount});
         if(warmEntries[i]) { r->warmKey=mc2vk::warm::keyOf(*warmEntries[i]); mc2vk::warm::created(std::move(warmEntries[i])); } breadcrumb("pipeline","graphics",r->hash,VK_NULL_HANDLE,frame); const uint64_t token=++nextPipelineToken; pipelineTokens()[out[i]]=token; recipes()[token]=std::move(r); }
     if (mc2::gate::get<"MC2_DIAG_VERBOSE">()) mc2::fmt::print_err("[VK_PIPELINE_CREATE v1] kind=graphics count={:d} ms={:.3f} frame={:d}\n",mc2::fmt::as_u32(n),ms,mc2::fmt::as_u64(frame));
     return result;
+}
+VkResult graphics(VkDevice dev,VkPipelineCache,uint32_t n,const VkGraphicsPipelineCreateInfo* info,const VkAllocationCallbacks* allocator,VkPipeline* out,uint64_t frame) {
+    return graphicsImpl(dev,n,info,allocator,out,frame,false);
+}
+VkResult requestGraphics(VkDevice dev,const VkGraphicsPipelineCreateInfo& info,VkPipeline* out,uint64_t frame) {
+    return graphicsImpl(dev,1,&info,nullptr,out,frame,true);
 }
 VkResult compute(VkDevice dev,VkPipelineCache,uint32_t n,const VkComputePipelineCreateInfo* info,const VkAllocationCallbacks* allocator,VkPipeline* out,uint64_t frame) {
     if (frame == UINT64_MAX) frame = getOrCreateEngineVulkanContext().tracker().frameNo();
@@ -952,12 +1004,14 @@ VkResult compute(VkDevice dev,VkPipelineCache,uint32_t n,const VkComputePipeline
     const VkPipelineCache cache=s.cache; ++s.compiling;
     const uint32_t shadersDone=static_cast<uint32_t>(s.creations+n);
     lock.unlock();   // compile outside the infra mutex, as in graphics()
-    mc2::load::StatusScope shaderStatus(mc2::load::Step::Shaders,shadersDone,shaderTotal(shadersDone));
-    for(auto& w:warmEntries) if(w) mc2vk::warm::claim(mc2vk::warm::keyOf(*w));
-    VkResult result;
-    ::graphics::loading_work([&] { result=vkCreateComputePipelines(dev,cache,n,info,allocator,out); });
+    const uint32_t shown=shaderDone(shadersDone);
+    mc2::load::StatusScope shaderStatus(mc2::load::Step::Shaders,shown,shaderTotal(shown));
+    VkResult result=VK_SUCCESS;
+    const bool adopted=takeWarm(dev,warmEntries,allocator,out);
+    if(!adopted)
+        ::graphics::loading_work([&] { result=vkCreateComputePipelines(dev,cache,n,info,allocator,out); });
     lock.lock(); if(--s.compiling==0) s.compileIdle.notify_all();
-    if(feedback) { feedback->report("compute",n,frame,nextPipelineToken); for(uint32_t i=0;i<n;++i) updated[i].pNext=callerNext[i]; }
+    if(feedback) { feedback->report("compute",n,frame,nextPipelineToken,adopted); for(uint32_t i=0;i<n;++i) updated[i].pNext=callerNext[i]; }
     if(result!=VK_SUCCESS) { for(uint32_t i=0;i<n;++i) if(out[i]) { vkDestroyPipeline(dev,out[i],allocator); out[i]=VK_NULL_HANDLE; } }
     const double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begin).count(); s.creationMs+=ms; s.creations+=n; s.dirty=true; mc2_hitch2::stats().pipelineCreates.fetch_add(n,std::memory_order_relaxed);
     for(uint32_t i=0;i<n;++i) if(out[i]) { auto r=std::make_unique<Recipe>(); r->original=out[i]; if(feedback) r->diagName=feedback->names[i]; r->isCompute=true; r->c=info[i]; r->stage(info[i].stage); r->keepCallerModules({&caller[i].stage,1});
@@ -1021,7 +1075,7 @@ VkPipeline currentPipeline(uint64_t token) {
 // MC2_DIAG_VERBOSE: one [VK_PIPE_BINDS v1] row per pipeline at destruction/shutdown (seq joins the [VK_PIPE_FB v1] creation row).
 static void dumpBindRow(uint64_t seq,const Recipe& r) {
     if(!mc2::gate::get<"MC2_DIAG_VERBOSE">()) return;
-    std::fprintf(stderr,"[VK_PIPE_BINDS v1] seq=%llu name=%s binds=%llu first_frame=%u\n",static_cast<unsigned long long>(seq),r.diagName.empty()?"?":r.diagName.c_str(),static_cast<unsigned long long>(r.binds),r.firstBindFrame);
+    std::fprintf(stderr,"[VK_PIPE_BINDS v1] seq=%llu name=%s binds=%llu first_frame=%llu\n",static_cast<unsigned long long>(seq),r.diagName.empty()?"?":r.diagName.c_str(),static_cast<unsigned long long>(r.binds),static_cast<unsigned long long>(r.firstBindFrame));
 }
 void dumpPipelineBinds() { std::lock_guard lock(state().mutex); for(const auto& [token,r]:recipes()) dumpBindRow(token,*r); }
 void destroyOwnedPipeline(uint64_t token) {
@@ -1115,8 +1169,14 @@ void prewarm(int width,int height) {
     s.prewarmCreations=s.creations; s.firstFrames.clear(); s.measureFrames=true; s.firstFrameStarted=false;
     if (mc2::gate::get<"MC2_DIAG_VERBOSE">()) std::fprintf(stderr,"[VK_PIPELINE_PREWARM v1] ready=%d families=9 pipelines=%llu ms=%.3f size=%dx%d\n",ready,s.creations-before,std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begin).count(),width,height);
 }
-// VK_EXT_device_fault: reads the description, faulting addresses and vendor information into the state that
-// crashSnapshot copies into every bundle. Only the thread that first latched the loss reads; the device lives until the bundles are written.
+VkResult checkDeviceResult(VkResult result, const char* operation) {
+    static_assert(DeviceLoss::lost == VK_ERROR_DEVICE_LOST);
+    if (result == VK_ERROR_DEVICE_LOST && state().loss.observe(result, operation, mc2::overlap::isOwner(mc2::overlap::Owner::Render)))
+        deviceLost();
+    return result;
+}
+
+// Only the render owner may read the context here. A WSI failure reaches it through the latch.
 static void takeDeviceFault() {
     auto& s=state();
     const VulkanContext& ctx=getOrCreateEngineVulkanContext();
@@ -1153,8 +1213,12 @@ static void takeDeviceFault() {
 }
 void deviceLost() {
     auto& s=state();
-    if(s.lossReported.exchange(true)) return;
-    breadcrumb("device_lost","graphics_queue");
+    const char* operation = s.loss.first();
+    if (!operation) operation = "graphics queue";
+    const std::string reason = std::string("Vulkan device lost at ") + operation;
+    // Leave the cause in the session record even if the driver never returns the optional diagnostics.
+    crashbundle_note_vk("device", std::string("VK_ERROR_DEVICE_LOST at ") + operation);
+    breadcrumb("device_lost",reason);
     takeDeviceFault();
     if(s.checkpoints && vkGetQueueCheckpointDataNV) {
         std::array<VkCheckpointDataNV,64> checkpoints{};
@@ -1171,10 +1235,9 @@ void deviceLost() {
     }
     std::error_code ec; std::filesystem::create_directories("debug_state",ec); crashSnapshot("debug_state");
     mc2::fmt::print_err("[VK_BREADCRUMBS v1] device_lost snapshot=debug_state/gpu_breadcrumbs.txt\n");
-    crashbundle_note_vk("device", "VK_ERROR_DEVICE_LOST latched");
-    crashbundle_device_lost();
+    mc2::fatalBackendFailure(reason.c_str(), crashbundle_device_lost);
 }
-bool deviceLostLatched() { return state().lossReported.load(); }
+bool deviceLostLatched() { return state().loss.first() != nullptr; }
 }
 void mc2PrewarmMissionPipelines() {
     if(auto* post=getGosPostProcess()) mc2vk::infra::prewarm(post->getWidth(),post->getHeight());

@@ -143,7 +143,6 @@ long FastFile::open (mc2::czstring fName)
 		{
 			logicalPosition = 0;
 			// sebi
-			// NB!: this is incorrect, because if we opened file fromCD we need to change its name(path), otherwise, size wil be incorrect!
 			fileSize();				//Sets Length
 		}
 	}

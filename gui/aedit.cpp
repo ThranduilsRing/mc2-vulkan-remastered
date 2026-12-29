@@ -27,14 +27,16 @@ static long acp = 0;
 static bool g_bUseLangDll;
 static gosIME_Appearance g_ia;
 
+extern void __stdcall gos_StartScreenTextInput( int left, int top, int right, int bottom );
+extern void __stdcall gos_StopScreenTextInput();
+
 #include "sound.h"
 
 
 aEdit::aEdit(  )
 {
 	if (acp == 0) {
-        //sebi !NB
-		acp = 899;//GetACP();
+		acp = 899;
 
 		gos_SetIMELevel( 2 );
 		gos_GetIMEAppearance( &g_ia );
@@ -404,6 +406,9 @@ void aEdit::render()
 		}
 	}
 
+	if ( bFocus )
+		gos_StartScreenTextInput( (int)globalX(), (int)globalY(), (int)(globalX() + width()), (int)(globalY() + height()) );
+
 	if ( bFocus && bAllowIME )
 	{
 		gos_TextSetRegion( globalX() + ENTRY_MARGIN, globalY(), globalX() + width(), globalY() + height() - 1 );
@@ -445,6 +450,8 @@ void aEdit::setFocus(bool bHasFocus)
 	bFocus = bHasFocus;
 	gos_KeyboardFlush();
 
+	if ( textInputFocus.set( bHasFocus ) )
+		gos_StopScreenTextInput();
 
 	if ( bAllowIME && bHasFocus )
 	{

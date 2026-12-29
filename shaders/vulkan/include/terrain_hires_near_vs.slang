@@ -16,11 +16,12 @@ float hiresEdgeW(int fx, int fy) {
     return clamp(float(d) * 0.125, 0.0, 1.0);
 }
 float hiresFineAt(int fx, int fy) {
-    // Same filtered plane as the terrain fragment shader, with a one-cell apron.
+    // Fine vertices are clamped to [0, (mapSide-1)*4] = [0, visualSide-1].
+    // Only cliffFineGrad steps beyond them, by one into the baked apron.
+    // The fragment path can probe farther, but inlining its nine-tap
+    // fallback here duplicated unreachable code at every corner and stitch.
     int side = uT.visualSide;
-    if (fx >= -1 && fy >= -1 && fx <= side && fy <= side)
-        return heightsFine[3 * side * side + (fy + 1) * (side + 2) + fx + 1];
-    return cliffVisualHeight(int2(fx, fy));
+    return heightsFine[3 * side * side + (fy + 1) * (side + 2) + fx + 1];
 }
 float hiresCornerH(int cx, int cy) {
     cx = clamp(cx, 0, uT.mapSide - 1);

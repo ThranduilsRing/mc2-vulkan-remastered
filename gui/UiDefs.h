@@ -155,12 +155,20 @@ public:
     // Runtime grey-out of a defs-only button.
     bool setElementDisabled(const std::string& key, bool disabled);
 
+    // Short reason shown with the help text while the button is disabled.
+    bool setElementHelpReason(const std::string& key, const std::string& reason);
+
     // Runtime show/hide of any element by key (e.g. the Mech Lab weapon-info
     // icons that swap with the selected component type). Returns false if the
     // key is not found.
     bool setElementVisible(const std::string& key, bool visible);
     // Absolute vertical shift from the authored position (page pixels); idempotent.
     bool setElementShiftY(const std::string& key, int shiftY);
+    // Small-screen relayout: moves an element's rect (or its text rect) to an absolute page rect. The authored rects are
+    // kept: getElementBaseRect returns them, restoreElementRects puts every moved element back.
+    bool setElementRect(const std::string& key, long x, long y, long w, long h, bool textRect = false);
+    bool getElementBaseRect(const std::string& key, long& x, long& y, long& w, long& h, bool textRect = false) const;
+    void restoreElementRects();
 
     // Sets the texture path on a GuiImage element at runtime.
     // Clears the cached texture handle so it reloads on the next render frame.

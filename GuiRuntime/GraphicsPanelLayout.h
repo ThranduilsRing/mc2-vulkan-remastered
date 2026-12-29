@@ -41,6 +41,44 @@ inline constexpr const Metrics& metrics() { return kMetrics; }
 inline constexpr float framePitch(const Metrics& m) { return m.font + 2.f * m.framePadY + m.spacingY; }   // one label + control row
 inline constexpr float headerPitch(const Metrics& m) { return m.font + m.spacingY + m.headerGap + m.spacingY; }
 
+// Small screens (1558): below 1000 px of drawable height rows grow so a row is at least 24 px, letters 10 px and a check box 20 px.
+// 1080 px and up keeps the shipped metrics exactly.
+inline constexpr float kReadableBelow = 1000.f, kStockFrom = 1080.f, kSmallRowPx = 28.f;
+inline float smallScreenScale(float drawableHeight, float ky) {
+    if (drawableHeight >= kStockFrom || ky <= 0.f) return 1.f;
+    const float need = kSmallRowPx / (framePitch(kMetrics) * ky);
+    const float target = need > 1.f ? need : 1.f;
+    if (drawableHeight < kReadableBelow) return target;
+    return 1.f + (target - 1.f) * (kStockFrom - drawableHeight) / (kStockFrom - kReadableBelow);
+}
+inline Metrics metricsFor(float drawableHeight, float ky) {
+    const float s = smallScreenScale(drawableHeight, ky);
+    if (s == 1.f) return kMetrics;
+    Metrics m = kMetrics;
+    m.font *= s; m.framePadY *= s; m.spacingY *= s; m.headerGap *= s;
+    m.labelFrac = std::min(0.5f, m.labelFrac * s);
+    return m;
+}
+
+// Audio, Gameplay and Hotkeys pages (1567): their elements keep the authored page units; on a small screen text grows to the size of the
+// graphics rows (font 9.2 * the small-screen scale, bright orange), controls and rows to kClickPx whole pixels, and the hotkeys scroll bar to a
+// click target. The same arithmetic draws the text (UiDefs_draw.cpp) and moves the rects (optionsarea.cpp), so what is drawn is what is hit.
+inline constexpr float kClickPx = 27.f;
+inline constexpr unsigned kBrightOrange = 0xffff8a00u;
+struct IRect { int x, y, w, h; };
+inline int unitsFor(float px, float scale) { return scale > 0.f ? static_cast<int>(px / scale + 0.999f) : 0; }   // page units that cover px pixels
+// Font pixels of an authored font size (capped at 12 units: the 14 and 17 unit buttons must not outgrow their boxes) at small-screen scale uiS.
+inline int pageFontPx(int fontSize, float sy, float uiS) { return static_cast<int>(static_cast<float>(fontSize < 12 ? fontSize : 12) * sy * uiS * (kMetrics.font / 11.f) + 0.5f); }
+// r grown to at least minW x minH page units: dirX -1 grows to the left, +1 to the right, 0 around the middle; always around the vertical middle.
+inline IRect growTo(IRect r, int minW, int minH, int dirX = 0) {
+    if (r.w < minW) { r.x -= dirX < 0 ? minW - r.w : dirX == 0 ? (minW - r.w) / 2 : 0; r.w = minW; }
+    if (r.h < minH) { r.y -= (minH - r.h) / 2; r.h = minH; }
+    return r;
+}
+// Gameplay colour swatches sit 19 page units apart: a grown swatch stops one unit before the next one, so its click area and selection frame stay off it.
+inline constexpr int kSwatchPitch = 19;
+inline int swatchWidth(int w, int unitW) { return std::min(std::max(w, unitW), kSwatchPitch - 1); }
+
 struct Column {
     Group groups[3];
     int count;
@@ -240,6 +278,62 @@ inline constexpr float pageButtonsX0() { return kPageContentMaxX - (kAccW + 2.f 
 inline constexpr HdrRect pageButtonRect(int i) {   // 0 ACCESSIBILITY, 1 CONTROLS, 2 ADVANCED
     const float x0 = i == 0 ? pageButtonsX0() : pageButtonsX0() + kAccW + kPageBtnGap + (i - 1) * (kPageBtnW + kPageBtnGap);
     return {x0, x0 + (i == 0 ? kAccW : kPageBtnW)};
+}
+
+// 1578: unit colours on Options > GAMEPLAY live in the old palette box (page-local 10,125,288,162). The 32 quick swatches are a clean
+// 8 x 4 grid, base and stripe are two larger fields, and CUSTOM COLOR opens the wheel panel in the same page-local area (inside the page
+// frame and clear of DEFAULT/ACCEPT/CANCEL). The screen draws and hit-tests from these same numbers.
+inline constexpr float kOptionsPageH = 409.f;
+inline constexpr Rect kUnitColorsRegion{10.f, 148.f, 288.f, 139.f};   // x 10..298, y 148..287
+inline constexpr IRect kBaseField{12, 150, 116, 62};
+inline constexpr IRect kStripeField{12, 219, 116, 62};
+inline constexpr int kSwatchCols = 8, kSwatchRows = 4;
+inline constexpr int kSwatchW = 17, kSwatchH = 25, kSwatchGapX = 3, kSwatchGapY = 4;
+inline constexpr int kSwatchPitchX = kSwatchW + kSwatchGapX, kSwatchPitchY = kSwatchH + kSwatchGapY;
+inline constexpr int kPaletteX = 136, kPaletteY = 150;
+inline constexpr IRect swatchRect(int i) {
+    return {kPaletteX + (i % kSwatchCols) * kSwatchPitchX, kPaletteY + (i / kSwatchCols) * kSwatchPitchY, kSwatchW, kSwatchH};
+}
+inline constexpr IRect kCustomButton{136, 266, 157, 20};
+inline constexpr IRect kColorPanelTab{16, 150, 62, 16};
+inline constexpr int kColorPanelTabStep = 66;
+inline constexpr IRect kColorWheel{16, 169, 104, 90};
+inline constexpr int kColorControlsX = 128, kColorControlsW = 164, kColorLabelW = 48;
+inline constexpr int kColorRowY = 169, kColorRowPitch = 14, kColorHexY = 210;
+inline constexpr int kColorOldLabelY = 223, kColorSwatchY = 233, kColorSwatchH = 18;
+inline constexpr IRect kColorOldSwatch{128, 233, 78, 18}, kColorNewSwatch{214, 233, 78, 18};
+inline constexpr IRect kColorOkButton{128, 257, 78, 20}, kColorCancelButton{214, 257, 78, 20};
+inline constexpr Rect rectOf(IRect r) { return {static_cast<float>(r.x), static_cast<float>(r.y), static_cast<float>(r.w), static_cast<float>(r.h)}; }
+inline constexpr bool insideRect(const Rect& inner, const Rect& outer) {
+    return inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.w <= outer.x + outer.w && inner.y + inner.h <= outer.y + outer.h;
+}
+inline constexpr bool unitColorsLayoutClear() {
+    const Rect region = kUnitColorsRegion;
+    if (!insideRect(region, {0.f, 0.f, kPageW, kOptionsPageH}) || overlaps(region, kDefaultRect) || overlaps(region, kAcceptRect) || overlaps(region, kCancelRect))
+        return false;
+    if (!insideRect(rectOf(kBaseField), region) || !insideRect(rectOf(kStripeField), region) || !insideRect(rectOf(kCustomButton), region)
+        || !insideRect(rectOf(kColorWheel), region) || !insideRect(rectOf(kColorOldSwatch), region) || !insideRect(rectOf(kColorNewSwatch), region)
+        || !insideRect(rectOf(kColorOkButton), region) || !insideRect(rectOf(kColorCancelButton), region))
+        return false;
+    if (overlaps(rectOf(kBaseField), rectOf(kStripeField)) || overlaps(rectOf(kBaseField), rectOf(swatchRect(0))) || overlaps(rectOf(kStripeField), rectOf(kCustomButton)))
+        return false;
+    for (int i = 0; i < kSwatchCols * kSwatchRows; ++i) {
+        const Rect s = rectOf(swatchRect(i));
+        if (!insideRect(s, region) || overlaps(s, rectOf(kColorWheel)) || overlaps(s, rectOf(kCustomButton)))
+            return false;
+    }
+    for (int t = 0; t < 2; ++t)
+        if (!insideRect(rectOf(IRect{kColorPanelTab.x + t * kColorPanelTabStep, kColorPanelTab.y, kColorPanelTab.w, kColorPanelTab.h}), region))
+            return false;
+    if (kColorWheel.x + kColorWheel.w >= kColorControlsX || kColorControlsX + kColorControlsW > static_cast<int>(region.x + region.w) - 6)
+        return false;
+    if (overlaps(rectOf(kColorOldSwatch), rectOf(kColorNewSwatch)) || overlaps(rectOf(kColorOkButton), rectOf(kColorCancelButton)))
+        return false;
+    if (overlaps(rectOf(kColorOldSwatch), rectOf(kColorOkButton)) || overlaps(rectOf(kColorNewSwatch), rectOf(kColorCancelButton)))
+        return false;
+    if (kColorRowY + 3 * kColorRowPitch > kColorOldLabelY || kColorHexY >= kColorOldLabelY || kColorSwatchY + kColorSwatchH >= kColorOkButton.y)
+        return false;
+    return true;
 }
 
 }  // namespace mc2::options::gfxpanel::layout

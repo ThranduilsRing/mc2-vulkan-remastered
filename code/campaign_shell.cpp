@@ -50,6 +50,7 @@
 #include "../GameOS/gameos/gos_render.h"
 #include "../GuiRuntime/GuiRuntime.h"
 #include "../res/strings.res.h"
+#include "loading_detail.h"
 
 namespace mc2::shell {
 namespace {
@@ -497,7 +498,9 @@ private:
 	void releaseBar( bool full = false )
 	{
 		const auto bar = std::exchange( pull_, {} );
-		const float amount = ( mouseX_ - bar.track.x ) / std::max( 1.f, bar.track.w - 1.f );
+		const float amount = bar.track.h > bar.track.w
+			? ( bar.track.y + bar.track.h - mouseY_ ) / std::max( 1.f, bar.track.h - 1.f )
+			: ( mouseX_ - bar.track.x ) / std::max( 1.f, bar.track.w - 1.f );
 		const int percent = full ? 100 : static_cast<int>( std::round( 100 * std::clamp( amount, 0.f, 1.f ) ) );
 		auto* ld = LogisticsData::instance;
 		const auto before = ld->getCBills();
@@ -619,7 +622,8 @@ private:
 			{
 				auto* ld = LogisticsData::instance;
 				if ( confirm_ == "quit" ) gos_TerminateApplication();
-				else if ( ld->startNewCampaign( mc2::str::file_stem( ld->getCampaignName() ).c_str() ) ) status = RESTART;
+				else if ( const mc2::rules::GameRules loadedRules = ld->rules();   // a copy: the start clears the campaign it came from
+					ld->startNewCampaign( mc2::str::file_stem( ld->getCampaignName() ).c_str(), true, &loadedRules ) ) status = RESTART;
 				else note_ = "Could not start the campaign.";
 				confirm_.clear();
 				return true;
@@ -1088,6 +1092,7 @@ private:
 		if ( NO_ERR != fit.seekBlock( "Team0Objectives" ) ) return;
 		CObjectives all( 0 );
 		all.Read( &fit );
+		mc2::loaddetail::cacheGoalsFrom( all, value( "mission", nullptr ) );
 		add( all, w != 0 ? std::fabs( w ) : 120.f * 128, h != 0 ? std::fabs( h ) : 120.f * 128, false, turned == 1 );
 	}
 
@@ -1462,7 +1467,7 @@ private:
 	{
 		if ( a.value.contains( "cell" ) ) return a.value.at( "cell" ) == value( "sel.cell", nullptr );
 		if ( a.offer >= 0 ) return a.offer == selected_.offer && ( !a.value.contains( "side" ) || a.value.at( "side" ) == value( "sel.side", nullptr ) );
-		if ( !a.mech && a.value.contains( "part" ) ) return a.value.at( "part" ) == value( "sel.part", nullptr );
+		if ( !selected_.mech && !a.mech && a.value.contains( "part" ) ) return a.value.at( "part" ) == value( "sel.part", nullptr );
 		if ( a.mech || selected_.mech ) return a.mech == selected_.mech;
 		if ( a.variant || selected_.variant ) return a.variant == selected_.variant;
 		if ( a.pilot || selected_.pilot ) return a.pilot == selected_.pilot;

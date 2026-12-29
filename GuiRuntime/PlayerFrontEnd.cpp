@@ -197,7 +197,8 @@ std::string baseFor(std::string_view mod) {
     const auto missions = fs::path("mods") / mod / "data" / "missions";
     for (const auto& dir : {missions, missions / "warriors"}) {
         for (const auto& file : files(dir)) {
-            const auto ext = file.extension().string();
+            auto ext = file.extension().string();
+            for (char& c : ext) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
             if (ext != ".fit" && ext != ".abl" && ext != ".abi") continue;
             std::ifstream input(file, std::ios::binary);
             if (usesMagicAttack(input, high)) return "mco-compat";

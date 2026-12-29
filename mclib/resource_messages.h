@@ -96,5 +96,6 @@ template <> struct MessageSig<IDS_DIALOG_TIME> : Sig<ArgKind::Str, ArgKind::Str>
 template <> struct MessageSig<IDS_DIALOG_OVERWRITE_PROMPT> : Sig<ArgKind::Str> {};
 template <> struct MessageSig<IDS_DIALOG_DELETE_PROMPT> : Sig<ArgKind::Str> {};
 template <> struct MessageSig<IDS_PLAYER_LEFT> : Sig<ArgKind::Str> {};
+template <> struct MessageSig<IDS_DISABLED_MISSING_CBILLS> : Sig<ArgKind::Int> {};
 
 }  // namespace mc2msg

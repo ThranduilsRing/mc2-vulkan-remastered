@@ -63,21 +63,34 @@ long LogisticsMissionInfo::getCurrentMissions( const char** missions, int& numbe
 	MissionGroup* pGroup = &groups[currentStage];
 
 	const int maxOut = missions ? numberOfEm : 0;   // callers ask for the count first, with no array
-	int count = 0;
+	std::vector<const MissionInfo*> shown;
 	for ( const auto& info : pGroup->infos )
 		if ( !info->hidden )
-			count++;
+			shown.push_back( info.get() );
 
-	numberOfEm = count;
-	if ( count > kMaxMissionsShown )
+	if ( std::ssize( shown ) > kMaxMissionsShown )
 	{
-		MC2_LOG(Io, Error, "campaign: the current group lists {} visible missions; at most {} missions can be shown", count, kMaxMissionsShown);
-		return NEED_BIGGER_ARRAY;
+		// The page has six markers: open missions first (a mandatory one is never left out), then finished ones, each in the author's order.
+		const auto rank = []( const MissionInfo* m ) { return m->completed ? 2 : ( m->mandatory ? 0 : 1 ); };
+		std::vector<const MissionInfo*> byRank = shown;
+		std::stable_sort( byRank.begin(), byRank.end(), [&]( const MissionInfo* a, const MissionInfo* b ) { return rank( a ) < rank( b ); } );
+		byRank.resize( kMaxMissionsShown );
+		std::vector<const MissionInfo*> kept;
+		for ( const MissionInfo* m : shown )
+			if ( !m->completed && std::find( byRank.begin(), byRank.end(), m ) != byRank.end() )
+				kept.push_back( m );
+		for ( const MissionInfo* m : shown )
+			if ( m->completed && std::find( byRank.begin(), byRank.end(), m ) != byRank.end() )
+				kept.push_back( m );
+		shown = std::move( kept );
 	}
 
+	const int count = static_cast<int>( shown.size() );
+	numberOfEm = count;
+
 	int written = 0;
-	for ( const auto& info : pGroup->infos )
-		if ( !info->hidden && written < maxOut )
+	for ( const MissionInfo* info : shown )
+		if ( written < maxOut )
 			missions[written++] = info->fileName.c_str();
 
 	if ( count > maxOut )

@@ -68,6 +68,17 @@ private:
 	std::vector<std::string> groups;
 	int group = 0;
 
+	struct CachedMapRow {
+		std::string hidden;
+		std::string text;
+		long width;
+	};
+	struct CachedMapList {
+		bool built = false;
+		std::vector<CachedMapRow> rows;
+	};
+	std::vector<CachedMapList> cachedLists;
+
 
 
 	aListBox				mapList;

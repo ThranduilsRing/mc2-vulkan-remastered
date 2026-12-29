@@ -15,7 +15,7 @@ published (players who have them keep them; new players download them from that 
                    update on that base. A file ships when it differs from the base alone or from the base plus any of these
         --base-version, --base-url  how the guides name the base zips' version, and the release page that hosts them
         --current  a full cut of this release (build_release.sh output; its base zips supply every new or changed data file)
-        --engine   the release build's install: mc2.exe, crashpad_handler.exe and "Mission Editor.exe" are taken from here
+        --engine   the release build's install: mc2.exe, crashpad_handler.exe, "Mission Editor.exe" and mc2_updater.exe are taken from here
                    (they must carry one clean build fingerprint); its shaders/ must equal the cut's
   release_update.py verify --prior DIR [--installed-update ZIP]... --current DIR --update ZIP [--repo DIR]
         base + update, and base + each installed update + update, == the full cut, member by member (CRC and size), except the
@@ -54,13 +54,17 @@ import release_packer  # noqa: E402
 
 UPDATE_STEM = "mc2-update"
 EXTRAS_PAK = "paks/extras.mc2pak"
-ENGINE_FILES = ("mc2.exe", "crashpad_handler.exe", "Mission Editor.exe")
+# mc2_updater.exe: the Windows helper that puts the next update in place (1560); the game starts it from its copy in .mc2-update/.
+ENGINE_FILES = ("mc2.exe", "crashpad_handler.exe", "Mission Editor.exe", "mc2_updater.exe")
 GUIDES = ("INSTALL.txt", "RELEASE_README.md")
+# Beside mc2.exe: an update extracted without the base game fails in the Windows loader (SDL3.dll missing), before the game can say why.
+UPDATE_NOTE = "READ ME FIRST.txt"
+UPDATE_NOTE_SOURCE = "READ_ME_FIRST_UPDATE.txt"
 # Read through File / the VFS, so a pak member is as good as a loose file. Everything else under data/ stays loose.
 PACK_EXT = {".ktx2", ".glb", ".gltf", ".tga", ".ase"}
 NOT_PACKED = ("data/missions/", "data/model_overrides/")
 # Notice files every zip carries; never a difference between releases.
-NOTICES = {"license.txt", "eula.txt", "licenses.md", "third_party_notices.md", "third_party_notices.txt"}
+NOTICES = {"license", "eula.txt", "licenses.md", "microsoft-files.txt","third_party_notices.md", "third_party_notices.txt"}
 # Files the 0.1.4 update put on a player's disk that this release no longer ships, and that nothing reads any more. A zip cannot delete,
 # so each stays on disk: only these exact names (casefolded, no pattern) may, every other left-over file still fails verify.
 # Proof of "no reader" (12-24): the engine loads shaders/vulkan/<name>.spv only (loadSpv / spv_dir() call sites in GameOS/gameos);
@@ -341,7 +345,7 @@ def junk(name: str) -> bool:
 
 def regenerated(name: str) -> bool:
     low = name.casefold()
-    return low in {g.casefold() for g in GUIDES} or low in {e.casefold() for e in ENGINE_FILES} or low == "credits.txt" \
+    return low in {g.casefold() for g in GUIDES} or low == UPDATE_NOTE.casefold() or low in {e.casefold() for e in ENGINE_FILES} or low == "credits.txt" \
         or low.startswith("modkit/")
 
 
@@ -352,6 +356,10 @@ INSTALL_STEP = """1) This update (@ZIP@, @MB@ MB) brings MechCommander 2 Remaste
    Already playing @BASE_VERSION@? Close the game, then extract @ZIP@ into your install folder (the one with
    mc2.exe) and allow replacement ("Replace the files in the destination") when asked. Your saves, options.cfg and
    mods are not touched. Do not start the game until the extraction has finished.
+
+   Changed system.cfg or hiprefs.cfg yourself? Copy it out of the install folder first and put it back after the
+   extraction: extracting by hand replaces it. Only the in-game UPDATE button, from 0.2.2 on, keeps your copy and puts
+   ours beside it as system.cfg.new or hiprefs.cfg.new.
 
    New to the game? Download the @BASE_VERSION@ base zips (mc2-base-pt1.zip and mc2-base-pt2.zip, required) and, if you want
    the community campaigns, mc2-campaigns-pt1.zip and mc2-campaigns-pt2.zip, plus SHA256SUMS.txt, from the @BASE_VERSION@ release page:
@@ -379,7 +387,8 @@ INSTALL_STEP = """1) This update (@ZIP@, @MB@ MB) brings MechCommander 2 Remaste
 README_STEP = """This release is an update package: @ZIP@ (@MB@ MB). It is extracted over the @BASE_VERSION@ game and brings it to @VERSION@.
 
 - **Already playing @BASE_VERSION@:** close the game and extract @ZIP@ into your install folder, allowing replacement.
-  Saves, `options.cfg` and mods are not touched.
+  Saves, `options.cfg` and mods are not touched. A `system.cfg` or `hiprefs.cfg` you changed is replaced: copy it out first and
+  put it back afterwards. Only the in-game UPDATE button, from 0.2.2 on, keeps yours and puts ours beside it as `.new`.
 - **New to the game:** download the @BASE_VERSION@ base archives (`mc2-base-pt1.zip`, `mc2-base-pt2.zip`, required) and, for the
   community campaigns, `mc2-campaigns-pt1.zip` and `mc2-campaigns-pt2.zip` from the @BASE_VERSION@ release page
   (@BASE_URL@), extract them into one NEW, EMPTY folder, base game first, then extract @ZIP@ over the same folder last.
@@ -476,7 +485,7 @@ def source_bytes(source) -> bytes:
 
 
 def check_engine(engine: Path) -> str:
-    """The three exes carry one clean build fingerprint; returns its sha."""
+    """The engine exes are all there; mc2.exe and the editor carry one clean build fingerprint, the other staged exes are the release tree's own build; returns the sha."""
     import check_release_editor
     import exe_fingerprint
     for name in ENGINE_FILES:
@@ -563,6 +572,7 @@ def build(args) -> int:
         entries = {name: source_bytes(source) for name, source in plan.loose.items()}
         for notice in release_packer.notice_entries(args.repo):
             entries[notice.name] = notice.path.read_bytes()
+        entries[UPDATE_NOTE] = (args.repo / "release" / UPDATE_NOTE_SOURCE).read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
         if extras is not None:
             entries[EXTRAS_PAK] = extras
         # The guides quote the zip's size, which they change: render until the size stops moving.
@@ -647,7 +657,7 @@ def leftover_allowed(key: str, member: Member, prior: dict[str, Member], head: d
         return True
     # modkit/ is not exempt as a whole: the update ships only the modkit files still at HEAD (the head clause).
     return key in NOTICES or key.startswith("licenses/") or key == EXTRAS_PAK or key in DROPPED_UNREAD \
-        or key in {name.casefold() for name in (*GUIDES, *ENGINE_FILES, "CREDITS.txt", *head)}
+        or key in {name.casefold() for name in (*GUIDES, UPDATE_NOTE, *ENGINE_FILES, "CREDITS.txt", *head)}
 
 
 def verify_update(prior: dict[str, Member], current: dict[str, Member], update: Path, head: dict[str, bytes], installed_updates=()) -> list[str]:

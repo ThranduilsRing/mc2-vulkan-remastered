@@ -34,6 +34,7 @@ struct UiDefs::GameOSPage::Impl {
     bool hasRendered = false;
     int  lastRenderDrawCount = 0;
     bool zeroDrawLogged = false;
+    bool keyboardFocusMoved = false;   // this frame's key moved the focus: the widget it landed on does not also act on that key
     int keyboardFocus = -1;   // ACCESS-10: element index holding the keyboard focus, -1 none
     std::unordered_map<std::string, UiDefs::WheelRows> listWheel;
     std::vector<UiElement> elements;
@@ -52,26 +53,35 @@ static int updateKeyboardFocus(int& focus, std::vector<UiElement>& elements, Log
         editing = target->edits[i].hasFocus();
     for (const UiElement& e : elements)
         editing = editing || (e.kind == UiElement::EditBox && e.editBoxActive);
-    if (!mc2::options::current().keyboardMenus || mc2::menufocus::pageHasOwnKeyboard(pageKey.c_str()) || comboOpen || editing) {
+    // Tab starts the focus before "Keyboard menus" was ever switched on, so the options that hold the switch can be reached by key; the
+    // option off and no focus yet, every other key is left alone.
+    const bool tabStart = gos_GetKeyStatus(KEY_TAB) == KEY_PRESSED;
+    if (!(mc2::options::current().keyboardMenus || focus >= 0 || tabStart) || mc2::menufocus::pageHasOwnKeyboard(pageKey.c_str()) || comboOpen || editing) {
         focus = -1;
     } else {
         std::vector<mc2::menufocus::Item> items(elements.size());
         for (std::size_t i = 0; i < elements.size(); ++i) {
             const UiElement& e = elements[i];
-            const bool usable = e.kind == UiElement::Button && e.visible && messageIdForElement(target, e) > 0 && isButtonEnabled(target, e);
+            // Lists and sliders are Tab stops too: a focused list takes Up/Down/Page/Home/End, a focused slider Left/Right (below).
+            const bool usable = (e.kind == UiElement::Button && e.visible && messageIdForElement(target, e) > 0 && isButtonEnabled(target, e)) ||
+                                (e.kind == UiElement::List && e.visible && !e.items.empty()) || (e.kind == UiElement::Slider && e.visible);
             items[i] = {e.rect.x, e.rect.y, e.rect.w, e.rect.h, usable};
         }
         const auto pressed = [](gosEnum_KeyIndex k) { return gos_GetKeyStatus(k) == KEY_PRESSED; };
         using K = mc2::menufocus::Key;
         const bool shift = gos_GetKeyStatus(KEY_LSHIFT) != KEY_FREE || gos_GetKeyStatus(KEY_RSHIFT) != KEY_FREE;
-        const K key = pressed(KEY_TAB) ? (shift ? K::Prev : K::Next) : pressed(KEY_UP) ? K::Up : pressed(KEY_DOWN) ? K::Down
+        K key = pressed(KEY_TAB) ? (shift ? K::Prev : K::Next) : pressed(KEY_UP) ? K::Up : pressed(KEY_DOWN) ? K::Down
                     : pressed(KEY_LEFT) ? K::Left : pressed(KEY_RIGHT) ? K::Right : K::None;
+        const bool onList = focus >= 0 && focus < static_cast<int>(elements.size()) && elements[focus].kind == UiElement::List;
+        const bool onSlider = focus >= 0 && focus < static_cast<int>(elements.size()) && elements[focus].kind == UiElement::Slider;
+        if (mc2::menufocus::widgetKeepsKey(onList, onSlider, key)) key = K::None;
         if (clicked) focus = -1;
         else if (key != K::None || mc2::menufocus::inGroup(target)) focus = mc2::menufocus::route(target, items, focus, key);
         if (focus >= static_cast<int>(items.size()) || (focus >= 0 && !items[focus].enabled)) focus = -1;
     }
     for (std::size_t i = 0; i < elements.size(); ++i) elements[i].keyboardFocus = static_cast<int>(i) == focus;
-    mc2::menufocus::setKeyboardFocusOwner(target, focus >= 0);
+    // Only a focused button owns Enter; a focused list or slider leaves it to the screen's own handler (it loads the selected save).
+    mc2::menufocus::setKeyboardFocusOwner(target, focus >= 0 && focus < static_cast<int>(elements.size()) && elements[focus].kind == UiElement::Button);
     static mc2::screenreader::AnnounceQueue queue;
     if (!mc2::options::current().screenReader) {
         queue.clear();   // off: no pushes, no drains, and nothing stale waits for the next enable
@@ -327,8 +337,26 @@ bool UiDefs::GameOSPage::load(const char* path)
     // Resolve authored art and queue decode here, not on the first visible draw.
     if (mc2::textures::ready()) {
         ZoneScopedN("UiDefs.PreloadTextures");
+        struct CachedTexture { int node = 0, width = 0, height = 0; };
+        std::unordered_map<std::string, CachedTexture> resolved;
         for (auto& element : impl->elements) {
-            ensureTexture(element);
+            if (!element.texturePath.empty()) {
+                const std::string cacheKey = element.texturePath + '\n' + element.legacyTexture;
+                const auto found = resolved.find(cacheKey);
+                if (found != resolved.end()) {
+                    element.textureNode = found->second.node;
+                    element.textureWidth = found->second.width;
+                    element.textureHeight = found->second.height;
+                    element.textureNodeAssigned = true;
+                    if (element.textureNode) {   // ensureTexture's tail: an element without its own sub-rect takes the whole texture
+                        if (element.uvW == 0) element.uvW = element.textureWidth;
+                        if (element.uvH == 0) element.uvH = element.textureHeight;
+                    }
+                } else {
+                    ensureTexture(element);
+                    resolved.emplace(cacheKey, CachedTexture{element.textureNode, element.textureWidth, element.textureHeight});
+                }
+            }
             if (element.textureNode) (void)mc2::textures::uiId(element.textureNode);
         }
     }
@@ -403,6 +431,18 @@ bool UiDefs::GameOSPage::setElementDisabled(const std::string& elementKey, bool 
     return false;
 }
 
+bool UiDefs::GameOSPage::setElementHelpReason(const std::string& elementKey, const std::string& reason)
+{
+    if (!isLoaded()) return false;
+    for (UiElement& e : impl->elements) {
+        if (e.key == elementKey) {
+            e.helpReason = reason;
+            return true;
+        }
+    }
+    return false;
+}
+
 bool UiDefs::GameOSPage::setElementVisible(const std::string& elementKey, bool visible)
 {
     if (!isLoaded()) return false;
@@ -428,6 +468,39 @@ bool UiDefs::GameOSPage::setElementShiftY(const std::string& elementKey, int shi
         }
     }
     return false;
+}
+
+bool UiDefs::GameOSPage::setElementRect(const std::string& key, long x, long y, long w, long h, bool textRect)
+{
+    if (!isLoaded()) return false;
+    for (UiElement& e : impl->elements) {
+        if (e.key != key) continue;
+        if (!e.hasRect0) { e.rect0 = e.rect; e.textRect0 = e.textRect; e.hasTextRect0 = e.hasTextRect; e.hasRect0 = true; }
+        Rect& r = textRect ? e.textRect : e.rect;
+        r = { static_cast<int>(x), static_cast<int>(y), static_cast<int>(w), static_cast<int>(h) };
+        if (textRect) e.hasTextRect = true;
+        return true;
+    }
+    return false;
+}
+
+bool UiDefs::GameOSPage::getElementBaseRect(const std::string& key, long& x, long& y, long& w, long& h, bool textRect) const
+{
+    if (!isLoaded()) return false;
+    for (const UiElement& e : impl->elements) {
+        if (e.key != key) continue;
+        const Rect& r = e.hasRect0 ? (textRect ? e.textRect0 : e.rect0) : (textRect ? e.textRect : e.rect);
+        x = r.x; y = r.y; w = r.w; h = r.h;
+        return true;
+    }
+    return false;
+}
+
+void UiDefs::GameOSPage::restoreElementRects()
+{
+    if (!isLoaded()) return;
+    for (UiElement& e : impl->elements)
+        if (e.hasRect0) { e.rect = e.rect0; e.textRect = e.textRect0; e.hasTextRect = e.hasTextRect0; e.hasRect0 = false; }
 }
 
 bool UiDefs::GameOSPage::setElementTexture(const std::string& key, const std::string& texturePath)
@@ -746,7 +819,9 @@ void UiDefs::GameOSPage::update(LogisticsScreen* target, int xOffset, int yOffse
         Rect{ openCombo->rect.x, openCombo->rect.y + openCombo->rect.h, openCombo->rect.w, openCombo->popupHeight },
         static_cast<float>(mx), static_cast<float>(my));
 
+    const int focusBefore = impl->keyboardFocus;
     const int keyboardActivate = updateKeyboardFocus(impl->keyboardFocus, impl->elements, target, impl->key, openCombo != nullptr, clicked);
+    impl->keyboardFocusMoved = !mc2::menufocus::widgetActs(focusBefore, impl->keyboardFocus);
     for (UiElement& e : impl->elements) {
         if (e.kind != UiElement::Button)
             continue;
@@ -786,8 +861,10 @@ void UiDefs::GameOSPage::update(LogisticsScreen* target, int xOffset, int yOffse
             // this call) loads into the screen's help-text box. Reset to 0 at the
             // end of that same update, so it only persists while hovered.
             // A keyboard-focused button publishes it too (ACCESS-10).
-            if ((insideElement || focused) && e.helpId > 0)
-                ::helpTextID = e.helpId;
+        }
+        if ((insideElement || focused) && e.helpId > 0) {
+            ::helpTextID = e.helpId;
+            helpTextReason = enabled ? std::string() : e.helpReason;
         }
 
         const UiElement::BtnState ns =
@@ -806,6 +883,7 @@ void UiDefs::GameOSPage::update(LogisticsScreen* target, int xOffset, int yOffse
     }
 
     // Use the same thumb geometry as drawUiListElement; retain the grab point.
+    const PageScale listScale = currentPageScale(impl->localWidth, impl->localHeight);
     for (UiElement& e : impl->elements) {
         if (e.kind != UiElement::List || e.items.empty()) continue;
         if (released) e.scrollDragging = false;
@@ -814,11 +892,11 @@ void UiDefs::GameOSPage::update(LogisticsScreen* target, int xOffset, int yOffse
         const int maxScroll = std::max(0, static_cast<int>(e.items.size()) - rows);
         if (rows <= 0 || maxScroll == 0) { e.scrollDragging = false; continue; }
         const float thumbH = std::min(static_cast<float>(e.rect.h), std::max(
-            static_cast<float>(kScrollbarLocalW), static_cast<float>(e.rect.h * rows) / e.items.size()));
+            static_cast<float>(listScrollbarW(e, listScale)), static_cast<float>(e.rect.h * rows) / e.items.size()));
         const float travel = e.rect.h - thumbH;
         const float thumbY = e.rect.y + travel * e.scrollOffset / maxScroll;
         if (clicked && !clickConsumed && pointInRect(e.rect, mx, my) &&
-            mx >= e.rect.x + e.rect.w - kScrollbarLocalW) {
+            mx >= e.rect.x + e.rect.w - listScrollbarW(e, listScale)) {
             if (my >= thumbY && my < thumbY + thumbH) {
                 e.scrollDragging = true;
                 e.scrollGrabY = my - thumbY;
@@ -875,6 +953,14 @@ void UiDefs::GameOSPage::update(LogisticsScreen* target, int xOffset, int yOffse
                 e.sliderValue = static_cast<int>(frac * static_cast<float>(e.sliderMax) + 0.5f);
             }
         }
+    }
+
+    // A keyboard-focused slider: Left/Right move it a twentieth of its range.
+    if (!impl->keyboardFocusMoved && impl->keyboardFocus >= 0 && impl->keyboardFocus < static_cast<int>(impl->elements.size())) {
+        UiElement& e = impl->elements[impl->keyboardFocus];
+        const int dir = (gos_GetKeyStatus(KEY_RIGHT) == KEY_PRESSED ? 1 : 0) - (gos_GetKeyStatus(KEY_LEFT) == KEY_PRESSED ? 1 : 0);
+        if (e.kind == UiElement::Slider && dir != 0)
+            e.sliderValue = std::clamp(e.sliderValue + dir * std::max(1, e.sliderMax / 20), 0, e.sliderMax);
     }
 
     // An open combo popup owns the wheel: it draws over the list beneath it (owner 12-03).
@@ -937,19 +1023,24 @@ void UiDefs::GameOSPage::update(LogisticsScreen* target, int xOffset, int yOffse
         for (long i = 0; target && i < target->editCount && !textInUse; ++i)
             textInUse = target->edits[i].hasFocus();
         const bool pageOwn = mc2::menufocus::pageHasOwnKeyboard(impl->key.c_str());
-        const bool menuFocusActive = mc2::options::current().keyboardMenus && !pageOwn && !comboOpen && !textInUse;
+        const int fi = impl->keyboardFocus;
+        const UiElement* focusedEl = fi >= 0 && fi < static_cast<int>(impl->elements.size()) ? &impl->elements[fi] : nullptr;
+        const bool listFocused = focusedEl && focusedEl->kind == UiElement::List;
+        const bool listActs = listFocused && !impl->keyboardFocusMoved;
+        const bool menuFocusActive = (mc2::options::current().keyboardMenus || impl->keyboardFocus >= 0) && !pageOwn && !comboOpen && !textInUse && !listFocused;
         if (!textInUse && !menuFocusActive) {
-            const bool up = gos_GetKeyStatus(KEY_UP) == KEY_RELEASED;
-            const bool down = gos_GetKeyStatus(KEY_DOWN) == KEY_RELEASED;
-            const bool pageUp = gos_GetKeyStatus(KEY_PRIOR) == KEY_RELEASED;
-            const bool pageDown = gos_GetKeyStatus(KEY_NEXT) == KEY_RELEASED;
-            const bool home = gos_GetKeyStatus(KEY_HOME) == KEY_RELEASED;
-            const bool end = gos_GetKeyStatus(KEY_END) == KEY_RELEASED;
+            const gosEnum_KeyStatus edge = listFocused ? KEY_PRESSED : KEY_RELEASED;   // a focused list moves on the press, once, like the focus keys
+            const bool up = !(listFocused && !listActs) && gos_GetKeyStatus(KEY_UP) == edge;
+            const bool down = !(listFocused && !listActs) && gos_GetKeyStatus(KEY_DOWN) == edge;
+            const bool pageUp = !(listFocused && !listActs) && gos_GetKeyStatus(KEY_PRIOR) == edge;
+            const bool pageDown = !(listFocused && !listActs) && gos_GetKeyStatus(KEY_NEXT) == edge;
+            const bool home = !(listFocused && !listActs) && gos_GetKeyStatus(KEY_HOME) == edge;
+            const bool end = !(listFocused && !listActs) && gos_GetKeyStatus(KEY_END) == edge;
             if (up || down || pageUp || pageDown || home || end) {
                 for (UiElement& e : impl->elements) {
                     if (e.kind != UiElement::List || !e.visible || e.items.empty())
                         continue;
-                    if (!listTakesArrowKeys(e.listArrowKeys, pageOwn, menuFocusActive))
+                    if (listFocused ? &e != focusedEl : !listTakesArrowKeys(e.listArrowKeys, pageOwn, menuFocusActive))
                         continue;
                     const int rowH = e.itemHeight > 0 ? e.itemHeight : (e.fontSize + 6);
                     const int visibleRows = rowH > 0 ? e.rect.h / rowH : 0;
@@ -975,6 +1066,8 @@ void UiDefs::GameOSPage::update(LogisticsScreen* target, int xOffset, int yOffse
                     else if (e.selectedIndex >= e.scrollOffset + visibleRows)
                         e.scrollOffset = e.selectedIndex - visibleRows + 1;
                     e.scrollOffset = std::clamp(e.scrollOffset, 0, maxScroll);
+                    if (listFocused)   // the screen's own key poll (a hotkey row waits for its new key) must not read the move
+                        gos_KeyboardFlush();
                     break;
                 }
             }
@@ -1092,6 +1185,13 @@ void UiDefs::GameOSPage::render(int xOffset, int yOffset)
                 }
                 break;
             case Buttons: {
+                if (e.keyboardFocus && (e.kind == UiElement::List || e.kind == UiElement::Slider)) {   // ACCESS-10 focus ring, as on a button
+                    const FRect r = scaledRect(e.rect, xOffset, yOffset, s);
+                    for (int ring = 1; ring <= 2; ++ring) {
+                        const float g = static_cast<float>(ring);
+                        drawUiRectElement(FRect{r.x - g, r.y - g, r.w + 2.0f * g, r.h + 2.0f * g}, ring == 1 ? 0xffffffffu : 0xff000000u, false);
+                    }
+                }
                 if (e.kind == UiElement::Slider) {	// above the translucent fills (a translucent panel must not dim its sliders)
                     drawUiSliderElement(e, xOffset, yOffset, s);
                     ++drawn;
@@ -1389,7 +1489,7 @@ bool UiDefs::GameOSPage::wrapListItemText(const std::string& elementKey,
         // reserved when content overflows; assume it IS present (paragraph
         // producers overflow by definition) -- a conservatively narrower wrap
         // can only wrap earlier, never overlap.
-        const int itemW = std::max(0, e.rect.w - 2 * e.itemOffsetX - kScrollbarLocalW);
+        const int itemW = std::max(0, e.rect.w - 2 * e.itemOffsetX - listScrollbarW(e, s));
         const float wrapWidth = static_cast<float>(itemW) * s.sx;
         return GuiRuntime::CalcUiTextWrapLines(text.c_str(), wrapWidth,
                                                scaledFontSize(e.fontSize, s),

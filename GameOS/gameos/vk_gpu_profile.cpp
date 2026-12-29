@@ -217,7 +217,7 @@ void readSlot(uint32_t slot, uint32_t& used) {
     if (skipRead) --g.poseSkip;
     if (const uint32_t nStat = g.statUsed; nStat != 0 && g.statPool && !skipRead) {
         uint64_t sr[kMaxStats * 4] = {};   // per query: ia prims, clip prims, fs invocations, availability
-        const VkResult rr = vkGetQueryPoolResults(g.device, g.statPool, slot * kMaxStats, nStat, sizeof sr, sr, 4 * sizeof(uint64_t),
+        const VkResult rr = mc2vk::infra::queryPoolResults(g.device, g.statPool, slot * kMaxStats, nStat, sizeof sr, sr, 4 * sizeof(uint64_t),
                                                   VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
         for (uint32_t i = 0; i < nStat && (rr == VK_SUCCESS || rr == VK_NOT_READY); ++i) {
             if (sr[i * 4 + 3] == 0) continue;
@@ -247,7 +247,7 @@ void readSlot(uint32_t slot, uint32_t& used) {
     // present-tail-cut: one vkGetQueryPoolResults for the slot's contiguous used*2 queries instead of one call per scope (Finish.Collect).
     // No WAIT: beginFrame has already retired this slot's frame, even at the maximum frames in flight.
     uint64_t all[kMaxScopes * 4] = {};   // per scope: (begin, avail, end, avail)
-    const VkResult batchRes = vkGetQueryPoolResults(g.device, g.pool, slot * kMaxScopes * 2, used * 2, sizeof(uint64_t) * 4 * used, all,
+    const VkResult batchRes = mc2vk::infra::queryPoolResults(g.device, g.pool, slot * kMaxScopes * 2, used * 2, sizeof(uint64_t) * 4 * used, all,
                                                     2 * sizeof(uint64_t), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
     const double slotAgeNs = g.kosmickrisp
         ? std::chrono::duration<double, std::nano>(Clock::now() - g.opened[slot]).count() : 0.0;

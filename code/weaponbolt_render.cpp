@@ -52,7 +52,7 @@ void WeaponBolt::extractFxPacket (mc2::render_view::RenderList& list)
 {
 	mc2::render_view::FxPacket& view = list.fx.emplace_back();
 	view.kind = mc2::render_view::FxPacket::Kind::Bolt;
-	view.position = position;
+	view.position = hasVisualOrigin ? visualOrigin : position;
 	view.watchId = getWatchID(false);
 	view.salvoId = salvoId; view.salvoPlace = salvoPlace; view.salvoSize = salvoSize;
 	view.shooterWatchId = static_cast<uint32_t>(ownerWID);
@@ -82,8 +82,8 @@ void WeaponBolt::extractFxPacket (mc2::render_view::RenderList& list)
 	view.value[1] = myOwner ? myOwner->getRotation() : 0.0f;
 	for (int i = 0; i < 4; i++)
 	{
-		view.bolt.laserVertices[i] = laserVertices[i];
-		view.bolt.laserSide[i] = laserSide[i];
+		view.bolt.laserVertices[i] = hasVisualOrigin ? drawVertices[i] : laserVertices[i];
+		view.bolt.laserSide[i] = hasVisualOrigin ? drawSide[i] : laserSide[i];
 	}
 	view.bolt.ppcArcs = gpu_trail_kind == mc2::particles::GpuTrailKind::PpcBolt;
 	view.bolt.startUV = startUV;
@@ -99,7 +99,7 @@ void WeaponBolt::extractFxPacket (mc2::render_view::RenderList& list)
 	if (type->isBeam)	// stock sprites draw as a procedural tube in the VFX island; mod sprites keep the classic textured ribbon
 	{
 		view.bolt.beamPayload = mc2::fx_packet::beamPayload(type->textureName.get() ? std::string_view(type->textureName.get()) : std::string_view(),
-			startUV, type->unitLength, type->uvRepeat, laserVertices[0]);
+			startUV, type->unitLength, type->uvRepeat, view.bolt.laserVertices[0]);
 	}
 	const int masterId = weaponShot.masterId;
 	view.bolt.energyLight = type->isBeam ||
@@ -127,7 +127,7 @@ void WeaponBolt::extractFxPacket (mc2::render_view::RenderList& list)
 			const long count = mc2::missile_model::rocketCountForName(master.getName());
 			// A missile bolt travels at twice the type's velocity: its flight time paces the ripple fire.
 			// The packet carries where it left the launcher: the live hard point moves on with the firing unit.
-			view.missileLaunch = glm::dot(launchPoint, launchPoint) > 0.0f ? launchPoint : position;
+			view.missileLaunch = glm::dot(launchPoint, launchPoint) > 0.0f ? launchPoint + launchDrawOffset : view.position;
 			view.missileFlight = mc2::fx_packet::missileFlightSeconds(view.missileLaunch, view.aux[2], type->velocity);
 			view.missileLanded = hitTarget ? std::max(type->afterHitTime - hitLeft, 0.0f) : 0.0f;
 			view.missileKind = static_cast<int8_t>(kind);

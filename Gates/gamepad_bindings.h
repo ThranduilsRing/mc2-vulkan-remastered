@@ -17,18 +17,44 @@ inline constexpr const char* kSourceNames[kSourceCount] = {"A", "B", "X", "Y", "
 // The name printed on the connected pad's own button (Cross, Circle, ...), else kSourceNames. Defined in gos_gamepad.cpp.
 const char* sourceLabel(int source);
 
-enum Action : int { kFire1, kFire2, kFire3, kChangeView, kTakeMech, kSelect, kCommand, kRotateLeft, kRotateRight, kJump, kTargetLock, kMenu, kActionCount };
+enum Action : int { kFire1, kFire2, kFire3, kChangeView, kTakeMech, kSelect, kCommand, kRotateLeft, kRotateRight, kJump, kTargetLock, kMenu,
+                    kTactSelectAll, kTactPause, kTactRangeShort, kTactRangeMedium, kTactRangeLong, kTactStop, kTactJump, kActionCount };
 // Token in the saved string, and the label of the options row.
-inline constexpr const char* kActionTokens[kActionCount] = {"FIRE1", "FIRE2", "FIRE3", "VIEW", "TAKE", "SELECT", "COMMAND", "ROTL", "ROTR", "JUMP", "LOCK", "MENU"};
+inline constexpr const char* kActionTokens[kActionCount] = {"FIRE1", "FIRE2", "FIRE3", "VIEW", "TAKE", "SELECT", "COMMAND", "ROTL", "ROTR", "JUMP", "LOCK", "MENU",
+                                                            "TACTSEL", "TACTPAUSE", "TACTSHRT", "TACTMED", "TACTLONG", "TACTSTOP", "TACTJUMP"};
 inline constexpr const char* kActionNames[kActionCount] = {"Pilot: fire 1", "Pilot: fire 2", "Pilot: fire 3", "Pilot: change view", "Pilot: take / release mech",
                                                            "Tactical: select", "Tactical: command", "Tactical: rotate left", "Tactical: rotate right",
-                                                           "Pilot: jump jets", "Pilot: target lock", "Menu / pause"};
+                                                           "Pilot: jump jets", "Pilot: target lock", "Menu / pause",
+                                                           "Tactical: select visible", "Tactical: pause", "Tactical: short range", "Tactical: medium range",
+                                                           "Tactical: long range", "Tactical: stop", "Tactical: jump"};
 
 struct Bindings {
-    std::array<int, kActionCount> src{kSrcRT, kSrcLT, kSrcRB, kSrcY, kSrcBack, kSrcA, kSrcB, kSrcLB, kSrcRB, kSrcDUp, kSrcDRight, kSrcStart};   // the shipped defaults
+    std::array<int, kActionCount> src{kSrcRT, kSrcLT, kSrcRB, kSrcY, kSrcBack, kSrcA, kSrcB, kSrcLB, kSrcRB, kSrcDUp, kSrcDRight, kSrcStart,
+                                      kSrcX, kSrcY, kSrcDLeft, kSrcDUp, kSrcDRight, kSrcDDown, kSrcLStick};   // the shipped defaults
     bool operator==(const Bindings&) const = default;
 };
 inline constexpr Bindings kDefaultBindings{};
+
+// MissionInterfaceManager::commands[] rows (code/missiongui.cpp) the tactical actions press. No tactical-map command exists in the table.
+inline constexpr int kCmdShortRange = 0, kCmdMediumRange = 1, kCmdLongRange = 2, kCmdJump = 5, kCmdSelectVisible = 10, kCmdStop = 24, kCmdPause = 62;
+inline constexpr int commandForAction(int action) {
+    switch (action) {
+        case kTactSelectAll: return kCmdSelectVisible;
+        case kTactPause: return kCmdPause;
+        case kTactRangeShort: return kCmdShortRange;
+        case kTactRangeMedium: return kCmdMediumRange;
+        case kTactRangeLong: return kCmdLongRange;
+        case kTactStop: return kCmdStop;
+        case kTactJump: return kCmdJump;
+        default: return -1;
+    }
+}
+// The player's current keyboard binding of a command row: SDL scancode (or -1) and modifier keys. The mission code publishes it
+// (code/missiongui_support.cpp); tests/tools leave it null and gos_gamepad.cpp falls back to the shipped keys.
+struct Hotkey { int scancode = -1; bool shift = false, ctrl = false, alt = false; };
+inline Hotkey (*g_commandHotkey)(int command) = nullptr;
+// True while a mission's tactical view is live (published in code/missiongui_support.cpp); tests/tools leave it null (always live).
+inline bool (*g_tacticalLive)() = nullptr;
 
 inline int sourceFromToken(std::string_view t) {
     for (int i = 0; i < kSourceCount; ++i) if (t == kSourceTokens[i]) return i;
@@ -42,6 +68,7 @@ inline constexpr unsigned actionModes(int action) {
     switch (action) {
         case kFire1: case kFire2: case kFire3: case kChangeView: case kTakeMech: case kJump: case kTargetLock: return 1u;
         case kSelect: case kCommand: case kRotateLeft: case kRotateRight: return 2u;
+        case kTactSelectAll: case kTactPause: case kTactRangeShort: case kTactRangeMedium: case kTactRangeLong: case kTactStop: case kTactJump: return 2u;
         case kMenu: return 3u;
         default: return 0u;
     }
@@ -67,8 +94,10 @@ inline Bindings parseBindings(std::string_view text) {
         if (saved[static_cast<size_t>(a)]) continue;
         for (int o = 0; o < kActionCount; ++o) {
             if (!saved[static_cast<size_t>(o)]) continue;
+            // A saved take-mech also clears a new tactical default on its button (synthesize() presses F8 in both views for it).
+            const bool takeVsNew = o == kTakeMech && a >= kTactSelectAll;
             if (b.src[static_cast<size_t>(o)] == b.src[static_cast<size_t>(a)] &&
-                (actionModes(a) & actionModes(o)) != 0) {
+                ((actionModes(a) & actionModes(o)) != 0 || takeVsNew)) {
                 b.src[static_cast<size_t>(a)] = -1;
                 break;
             }

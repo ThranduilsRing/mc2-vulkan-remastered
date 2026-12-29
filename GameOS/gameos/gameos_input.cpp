@@ -13,6 +13,9 @@
 #include "RenderCore/EdgePanReach.h"
 #include "WindowInput.hpp"
 #include "mc2fmt.h"
+#ifdef MC2_IMGUI
+#include "imgui.h"
+#endif
 #include "tune_mode_state.h"
 
 // SMOKE-NO-CURSOR-STEAL-1 -----------------------------------------------------
@@ -181,6 +184,11 @@ void gos_TestSetRawMouse(float winPtX, float winPtY)
     input::setMouseInfoRaw(winPtX, winPtY);
 }
 
+void __stdcall gos_StopScreenTextInput();
+static bool s_screenTextInputActive = false;
+static SDL_Window* s_screenTextInputWindow = nullptr;
+static Uint64 s_screenTextInputTouch = 0;
+
 // gos_GetMouseInfo is polled once per frame. Every output pointer is optional (pass null to skip it).
 //   position  normalised 0..1 across the active UI canvas
 //   delta     pointer movement in window points, clamped to the window size
@@ -267,6 +275,8 @@ static DWORD buttonMask(const input::MouseInfo& info)
 
 void __stdcall gos_GetMouseInfo( float* pXPosition, float* pYPosition, int* pXDelta, int* pYDelta, int* pWheelDelta, DWORD* pButtonsPressed )
 {
+    if (s_screenTextInputActive && SDL_GetTicks() - s_screenTextInputTouch > 100)
+        gos_StopScreenTextInput();
     // MOUSE-DPI-COORD (BUG-A fix): normalize the raw mouse by the SDL WINDOW size
     // (logical points), NOT the physical drawable. SDL guarantees mouse-motion
     // event coords (event->motion.x, stored in mi->x_) are in the same coordinate
@@ -337,13 +347,9 @@ void __stdcall gos_SetMousePosition(float XPosition, float YPosition) {
     if (gos_CursorCaptureForbidden(window, nullptr))
         return;
     if (window) {
-        // XPosition/YPosition arrive as normalized 0..1 coordinates — the
-        // write side of the contract established by gos_GetMouseInfo. Must use
-        // the SAME denominator as the read side: the SDL WINDOW (points) size,
-        // because SDL_WarpMouseInWindow consumes window-point coordinates, the
-        // same space mouse-motion events are delivered in (see BUG-A fix in
-        // gos_GetMouseInfo). Under HiDPI the drawable is larger than the window;
-        // using the drawable here would warp off-window by the DPI factor.
+        // The incoming position is 0..1, the form gos_GetMouseInfo returns, so scale by the same
+        // SDL window size in points that the warp and mouse events use. The drawable size is larger
+        // on HiDPI and would put the pointer off by that factor.
         int winW = Environment.drawableWidth, winH = Environment.drawableHeight;
         SDL_GetWindowSize(window, &winW, &winH);
         if (winW <= 0) winW = Environment.drawableWidth;
@@ -351,6 +357,56 @@ void __stdcall gos_SetMousePosition(float XPosition, float YPosition) {
         const auto canvas = mouseCanvasMap(winW, winH);
         mc2::platform::WarpCursor(window, canvas.x(XPosition), canvas.y(YPosition));
     }
+}
+
+namespace {
+bool imguiOwnsTextInput()
+{
+#ifdef MC2_IMGUI
+    return ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput;
+#else
+    return false;
+#endif
+}
+
+SDL_Rect screenTextInputArea(int left, int top, int right, int bottom)
+{
+    int winW = 0, winH = 0;
+    SDL_Window* const window = graphics::getSDLWindow();
+    if (!window || !SDL_GetWindowSize(window, &winW, &winH)) return SDL_Rect{left, top, right - left, bottom - top};
+    const auto canvas = mouseCanvasMap(winW, winH);
+    const float logicalW = Environment.screenWidth > 0 ? static_cast<float>(Environment.screenWidth) : 800.0f;
+    const float logicalH = Environment.screenHeight > 0 ? static_cast<float>(Environment.screenHeight) : 600.0f;
+    SDL_Rect area{static_cast<int>(canvas.x(left / logicalW)), static_cast<int>(canvas.y(top / logicalH)),
+                  static_cast<int>((right - left) / logicalW * canvas.sx), static_cast<int>((bottom - top) / logicalH * canvas.sy)};
+    if (area.w < 1) area.w = 1;
+    if (area.h < 1) area.h = 1;
+    return area;
+}
+}
+
+void __stdcall gos_StartScreenTextInput( int left, int top, int right, int bottom )
+{
+    SDL_Window* const window = graphics::getSDLWindow();
+    if (!window) return;
+    const SDL_Rect area = screenTextInputArea(left, top, right, bottom);
+    (void)SDL_SetTextInputArea(window, &area, 0);
+    s_screenTextInputTouch = SDL_GetTicks();
+    if (s_screenTextInputActive || !SDL_StartTextInput(window)) return;
+    s_screenTextInputActive = true;
+    s_screenTextInputWindow = window;
+    mc2::fmt::print_out("text input start x={:d} y={:d} w={:d} h={:d}\n", area.x, area.y, area.w, area.h);
+}
+
+void __stdcall gos_StopScreenTextInput()
+{
+    if (!s_screenTextInputActive) return;
+    s_screenTextInputActive = false;
+    SDL_Window* const window = s_screenTextInputWindow ? s_screenTextInputWindow : graphics::getSDLWindow();
+    s_screenTextInputWindow = nullptr;
+    if (window && !imguiOwnsTextInput())
+        (void)SDL_StopTextInput(window);
+    mc2::fmt::print_out("text input stop\n");
 }
 
 DWORD __stdcall gos_GetKey() { return mc2::platform::GetKey(); }

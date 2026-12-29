@@ -8,6 +8,7 @@
 #include <string>
 #include "mc2fmt.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
+#include "../GameOS/gameos/load_scope.h"
 #include <chrono>
 #include <filesystem>
 #include "bounded_text.h"
@@ -50,7 +51,7 @@ bool Mission::createPartObject (long partIndex, MoverPtr mover) {
 			objType->setAppearanceTypeName(parts[partIndex].csvFile);
 		}
 		parts[partIndex].objectWID = mover->getWatchID();
-		mover->init(true, objType);
+		{ MC2_LOAD_SCOPE("spawn.mover.initType"); mover->init(true, objType); }
 		mover->setAwake(parts[partIndex].active ? true : false);
 		mover->setHandle(ObjectManager->getHandle(mover));
 
@@ -62,7 +63,7 @@ bool Mission::createPartObject (long partIndex, MoverPtr mover) {
 		{
 			case BATTLEMECH:
 				// A chassis .csv that does not open left a mech with no name, armor or weapons on the map.
-				if (mover->init(parts[partIndex].variantNum) != NO_ERR) {
+				if ([&] { MC2_LOAD_SCOPE("spawn.mech.initVariant"); return mover->init(parts[partIndex].variantNum); }() != NO_ERR) {
 					mc2::content::error(mc2::content::Kind::MissionData, std::to_string(parts[partIndex].objNumber).c_str(), refusal("cannot open mech csv; skipped"));
 					MC2_DESTROY(mover, "invalid_content_csv");
 					parts[partIndex].objectWID = 0;
@@ -376,13 +377,19 @@ typedef struct _MoverInitData {
 				case BATTLEMECH: 
 					{
 						ZoneScopedN("Mission.AddMover.Variant");
-						if (chassis.empty()) mover->init(moverSpec->variant);
-						else static_cast<BattleMech*>(mover)->initFromChassis(moverSpec->variant, chassis);
+						const long variantResult = chassis.empty() ? mover->init(moverSpec->variant)
+							: static_cast<BattleMech*>(mover)->initFromChassis(moverSpec->variant, chassis);
+						if (variantResult != NO_ERR) {
+							mc2::content::error(mc2::content::Kind::ObjectType, std::to_string(moverSpec->objNumber).c_str(), std::string("mech chassis data failed to load; skipped (mission ") + missionFileName + ")");
+							ObjectManager->freeMover(mover);
+							return 0;
+						}
 					}
 					break;
 				case GROUNDVEHICLE:
 				case ELEMENTAL:	
 				{
+					MC2_LOAD_SCOPE("spawn.vehicle.profile");
 					const auto* package = packageChassisByTypeNum(moverSpec->objNumber);
 					if (package || ObjectTypeManager::objectFile->seekPacket(moverSpec->objNumber) == NO_ERR)
 					{
@@ -625,6 +632,8 @@ long Mission::addMover (MoverInitData* moveSpec, LogisticsMech* mechData)
 			std::vector<unsigned int> weaponKeys;
 			for ( long i = 0; i < keyCount; i++ )
 			{
+				if ( componentList[i] < 0 || componentList[i] >= MasterComponent::numComponents )
+					continue;
 				const long form = MasterComponent::masterList[componentList[i]].getForm();
 				if ( form == COMPONENT_FORM_WEAPON || form == COMPONENT_FORM_WEAPON_ENERGY ||
 					 form == COMPONENT_FORM_WEAPON_BALLISTIC || form == COMPONENT_FORM_WEAPON_MISSILE )

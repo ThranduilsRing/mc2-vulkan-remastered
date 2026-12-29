@@ -37,14 +37,26 @@ constexpr uint64_t gpuBudget(uint64_t available, uint64_t ceiling) {
     const uint64_t margin = (std::min)((std::max)(256 * gpuMiB, available / 10), available / 4);
     return (std::min)(ceiling, available > margin ? available - margin : 0);
 }
+// Part of the game's limit textures may use: the reserve left for the lists, ground and buildings every frame needs is
+// one sixteenth of the limit, at least 64 MiB, at most 256 MiB, never more than a quarter of a small limit.
+constexpr uint64_t textureResidencyBudget(uint64_t limit) {
+    const uint64_t reserve = (std::min)((std::min)((std::max)(64 * gpuMiB, limit / 16), 256 * gpuMiB), limit / 4);
+    return limit > reserve ? limit - reserve : 0;
+}
 // Bytes of the device-local heap the ledger may plan against. With VK_EXT_memory_budget the driver's live budget/usage is
 // authoritative. Without it nothing says what other apps hold, so assume half the heap. A unified-memory device (iGPU: the
-// "device" heap is system RAM) is further capped to a quarter of that heap.
-constexpr uint64_t gpuHeapAvailable(uint64_t size, uint64_t budget, uint64_t usage, bool haveBudgetExt, bool uma) {
+// "device" heap is system RAM) may use half of that heap with the extension, a quarter without it or on Apple GPUs.
+constexpr uint64_t gpuHeapAvailable(uint64_t size, uint64_t budget, uint64_t usage, bool haveBudgetExt, bool uma, bool apple = false) {
     const uint64_t cap = haveBudgetExt ? (std::min)(size, budget) : size / 2;
     uint64_t avail = cap > usage ? cap - usage : 0;
-    if (uma) avail = (std::min)(avail, size / 4);
+    if (apple) avail = (std::min)(avail, size / 4);
+    else if (uma) avail = (std::min)(avail, size / (haveBudgetExt ? 2 : 4));
     return avail;
+}
+// The card's size for texture tier Auto. A shared heap keeps the old quarter without the budget extension (the residency budget stays a quarter
+// there) and up to 4 GiB (half of it would step the tier up); otherwise it is what the heaps report.
+constexpr uint64_t gpuDeviceTextureBytes(uint64_t heapTotal, uint64_t reported, bool uma, bool apple, bool haveBudgetExt) {
+    return uma && !apple && (!haveBudgetExt || heapTotal <= 4096 * gpuMiB) ? heapTotal / 4 : reported;
 }
 // Device-resident bytes of a vegetation population (the model above). The upload also holds a transient staging copy of the
 // instances and regions (vegetationStagingBytes).

@@ -20,6 +20,8 @@ extern unsigned MultiPlayCommanderId;
 int _stdcall Logistics::beginMission(void*, int, void*[])
 {
 	const graphics::HangLoadScope missionLoad;
+	const graphics::MainPhaseRestore callerPhase;
+	graphics::main_phase("mission_load_begin");
 
 	if (MPlayer)
 		MPlayer->setMode(MULTIPLAYER_MODE_LOADING);
@@ -90,6 +92,7 @@ int _stdcall Logistics::beginMission(void*, int, void*[])
 				}
 			MPlayer->sendMissionSetup(nullptr, 0, nullptr);
 		}
+		graphics::main_phase("mission_load_wait_start");
 		if (!MPlayer->waitTillStartLoading()) {
 			// SERVER DROPPED
 			return(0);
@@ -151,6 +154,7 @@ int _stdcall Logistics::beginMission(void*, int, void*[])
 		useUnlimitedAmmo = MPlayer->missionSettings.unlimitedAmmo;
 	}
 
+	graphics::main_phase("mission_load_init");
 	mission->init(const_cast<char*>(LogisticsData::instance->getCurrentMission().c_str()), missionLoadType, dropZoneID, dropZoneList, commandersToLoad, numMoversPerCommander[numPlayers - 1]);
 	extern int g_lightProbeSetupPath; g_lightProbeSetupPath = 3; // [GPUPROPS v1] post mission->init
 
@@ -195,6 +199,7 @@ int _stdcall Logistics::beginMission(void*, int, void*[])
 				MPlayer->sendMissionSetup(nullptr, 1, &mechData);
 			}
 
+			graphics::main_phase("mission_load_wait_mech_data");
 			if (!MPlayer->waitTillMechDataReceived()) {
 				// SERVER DROPPED
 				mission->destroy();
@@ -203,6 +208,7 @@ int _stdcall Logistics::beginMission(void*, int, void*[])
 	
 			ObjectManager->numMechs = 0;
 			ObjectManager->numVehicles = 0;
+			graphics::main_phase("mission_load_add_mechs");
 			for (long i = 0; i < MAX_MC_PLAYERS; i++) {
 				if (MPlayer->mechDataReceived[i]) {
 					for (long j = 0; j < 12; j++) {
@@ -252,6 +258,7 @@ int _stdcall Logistics::beginMission(void*, int, void*[])
 		}
 		else // gotta update pilot availability
 		{
+			graphics::main_phase("mission_load_update_pilots");
 			// More than 256 pilots (a mod's pilots.csv) left the array unfilled and the loop below read 256 garbage pointers.
 			std::vector<LogisticsPilot*> pilots( std::max( 256, LogisticsData::instance->getPilotCount() ) );
 			long count = static_cast<long>( pilots.size() );
@@ -270,7 +277,7 @@ int _stdcall Logistics::beginMission(void*, int, void*[])
 				for (int i = pTeam->getRosterSize() - 1; i > -1; i-- )
 				{
 					Mover* pMover = static_cast<Mover*>(pTeam->getMover( i ));
-					if ( pMover && commanderIsHome(pMover->getCommander()) )
+					if ( pMover && pMover->getPilot() && commanderIsHome(pMover->getCommander()) )
 					{
 						LogisticsPilot* pPilot = LogisticsData::instance->getPilot( pMover->getPilot()->getName() ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
 						if ( pPilot )
@@ -285,6 +292,7 @@ int _stdcall Logistics::beginMission(void*, int, void*[])
 		CompressedMech mechData;
 		mechData.commanderID = MPlayer->commanderID;
 		MPlayer->sendMissionSetup(nullptr, 2, &mechData);
+		graphics::main_phase("mission_load_wait_loaded");
 		if (!MPlayer->waitTillMissionLoaded()) {
 			// SERVER DROPPED
 			mission->destroy();
@@ -337,6 +345,7 @@ int _stdcall Logistics::beginMission(void*, int, void*[])
 			if ( mech.getPilot()->wounds )
 				if ( auto* mover = static_cast<Mover*>( ObjectManager->get( handle ) ); mover && mover->getPilot() ) mover->getPilot()->setWounds( static_cast<float>( mech.getPilot()->wounds ) );
 		};
+		graphics::main_phase("mission_load_add_mechs");
 		for (auto & iter : list) {
 			scaled = vector;
 			scaled *= 128.;
@@ -398,19 +407,26 @@ int _stdcall Logistics::beginMission(void*, int, void*[])
 	// No-op unless a late type was staged. MUST be before any render --
 	// the next render is gated by mission->update() at :808 (adversarial-
 	// review no-render-in-gap invariant).
+	graphics::main_phase("mission_load_finalize_mechs");
 	GpuMechBatcher::instance().finalizePending();
 
+	graphics::main_phase("mission_load_init_mechs");
 	mission->missionInterface->initMechs();
 
+	graphics::main_phase("mission_load_camera_activate");
 	eye->activate();
+	graphics::main_phase("mission_load_camera_update");
 	eye->update();
 	mission->start();
+	graphics::main_phase("mission_load_update");
 	mission->update(); // force this, so we don't render first
 
 	if (MPlayer) {
 		CompressedMech mechData;
 		mechData.commanderID = MPlayer->commanderID;
+		graphics::main_phase("mission_load_setup_sync");
 		MPlayer->sendMissionSetup(nullptr, 4, &mechData);
+		graphics::main_phase("mission_load_wait_setup");
 		if (!MPlayer->waitTillMissionSetup()) {
 			// SERVER DROPPED
 				mission->destroy();
@@ -470,6 +486,8 @@ void Logistics::initializeLogData()
 		for ( int i = pTeam->getRosterSize() - 1; i > -1; i-- )
 		{
 			Mover* pMover = static_cast<Mover*>(pTeam->getMover( i ));
+			if (!pMover || !pMover->getPilot())
+				continue;
 			LogisticsPilot* pPilot = LogisticsData::instance->getPilot(pMover->getPilot()->getName()).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
 
 			DWORD base, highlight1, highlight2;

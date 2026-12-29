@@ -38,7 +38,7 @@ bool FastFileInit (mc2::czstring fname)
 	//-- Open this fast file, add it to the list O pointers and return TRUE if OK!
 	auto file = std::make_unique<FastFile>();
 	long result = file->open(fname);
-	if (result == FASTFILE_VERSION)
+	if (result != 0)	// 2 = the file is absent: it must not be listed as opened with a null handle
 	{
 		ffLastError = result;
 		return FALSE;

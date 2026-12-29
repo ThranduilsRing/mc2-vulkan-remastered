@@ -109,6 +109,7 @@ private:
     std::atomic<int> backoff_{0};
     int requestSec_ = 10, waitSec_ = 0;
     std::chrono::steady_clock::time_point nextAllowed_{};
+    std::chrono::steady_clock::time_point reregAllowed_{};   // earliest start of a re-register Host job; List and Join are not held by it
     const std::string address_;
     LobbyHosted hosted_;
     LobbyHostRequest hostRequest_;       // registered again when the service has forgotten the game

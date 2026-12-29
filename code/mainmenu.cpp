@@ -18,6 +18,7 @@ MainMenu.cpp			: Implementation of the MainMenu component.
 #include "career_preview.h"
 #include "career_dialog.h"
 #include "mods_window.h"
+#include "update_check.h"
 #include "coop_page.h"
 #include "prewarm.h"
 #include"logisticsdialog.h"
@@ -75,6 +76,7 @@ extern bool justStartMission;
 #include "texture_assets.h"
 #include "../GameOS/gameos/gos_render.h"
 #include "weaponfx.h"
+#include "equipment_registry.h"
 
 namespace {
 bool& coopOpen = mc2::net::lobbyVisible();
@@ -183,6 +185,9 @@ bool switchModLayers(const PlayerFrontEnd::ModLayers& layers, Mechlopedia*& mech
         if (visible) userInput->mouseOn();
     }
     modSwitchStage("mod_switch.logistics");
+    // The weapon table and the equipment ADD rows are globals the catalog rebuild only fills when empty: the old layers' must go first.
+    MasterComponent::freeMasterList();
+    equipmentRestoreAddFill({});
     if (LogisticsData::instance) LogisticsData::instance->reloadForModLayers();
     modSwitchStage("mod_switch.screens");
     if (logistics) logistics->buildScreensForModLayers();
@@ -906,7 +911,10 @@ void MainMenu::update()
 		static bool s_menuMarked = false;
 		if ( !s_menuMarked ) { s_menuMarked = true; mc2::fmt::print_out("[VIA_MENU v1] event=main_menu\n"); }
 	}
-    if (!introMovie) mc2::prewarm::pumpMain(4.0, mc2::prewarm::Screen::MainMenu, !bDrawBackground);
+    if (!introMovie) {
+        if (LogisticsData::instance && bDrawBackground) LogisticsData::instance->prepareMechBayData();   // the click on a new campaign then waits only for the rest
+        mc2::prewarm::pumpMain(4.0, mc2::prewarm::Screen::MainMenu, !bDrawBackground);
+    }
     const auto pickedCampaign = PlayerFrontEnd::takeCampaignStart();
     if (!pickedCampaign.empty() && LogisticsData::instance) {
         skipIntro();
@@ -1105,7 +1113,8 @@ void MainMenu::update()
 	else
 		getButton( MM_MSG_SAVE )->disable( false );
 
-	getButton( MM_MSG_MULTIPLAYER )->disable( !mc2::net::lobbyFrontEndEligible(bDrawBackground) );
+	if ( auto* mpButton = getButton( MM_MSG_MULTIPLAYER ) )
+		mpButton->disable( !mc2::net::lobbyFrontEndEligible(bDrawBackground) );
 	getButton( MM_MSG_RETURN_TO_GAME )->disable( bDrawBackground );
 
 	if ( introMovie )
@@ -1243,7 +1252,7 @@ void MainMenu::update()
 				switchModLayers( PlayerFrontEnd::rulesLayers( chosen, std::exchange( rulesFrom, std::nullopt ).value_or( mounted ) ), mechlopedia );	// + the MODS rows' add-ons; also mounts a staged cross-mod pick
 				stagedCampaign.cancel();
 				modSwitchStage( "campaign_start.catalog" );
-				if ( LogisticsData::instance->startNewCampaign( rulesCampaign.c_str() ) )
+				if ( LogisticsData::instance->startNewCampaign( rulesCampaign.c_str(), true, &chosen ) )
 				{
 					LogisticsData::instance->setRules( chosen );
 					status = endResult = RESTART;
@@ -1954,10 +1963,11 @@ void MainMenu::render()
 				CareerDialog::drawEntry(*this, textObjects[1].font.getTempHandle());
 				if (CareerDialog::entryClicked(*this)) CareerDialog::instance()->begin();
 			}
+			if (mc2::update::menu::draw(!mc2::modsmenu::isOpen())) gos_TerminateApplication();   // 1559: the update notice; true = its helper runs, quit
 			mc2::modsmenu::drawWindow();
 		}
 		const auto* button = getButton(MM_MSG_MULTIPLAYER);
-		float x = button->globalLeft(), y = button->globalTop(), w = button->width(), h = button->height();
+		float x = button ? button->globalLeft() : 0, y = button ? button->globalTop() : 0, w = button ? button->width() : 0, h = button ? button->height() : 0;
 		float width = Environment.screenWidth, height = Environment.screenHeight;
 		// Defs rectangles use the actual display, which can differ from the legacy screen mode.
 		if (getDefsElementScreenRect("game.mcl_mm.button.multiplayer", x, y, w, h))

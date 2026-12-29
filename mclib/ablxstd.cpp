@@ -13,6 +13,7 @@
 #include "mc2fmt.h"
 #include "sim_trace.h"
 #include "abl_callback_address.h"
+#include "ablerr.h"
 
 
 inline signed int double2long(double _in)
@@ -169,6 +170,22 @@ static void balanceBuiltinStack (int key, StackItemPtr expectedTos) {
 		pushInteger(0);
 }
 
+// Skips a standard routine's arguments without calling its callback: each argument is evaluated and dropped (a real
+// by-reference argument is one symbol reference), leaving the code cursor on the closing ')' as a callback's pops would.
+static void skipStandardArguments (int key) {
+	const long numParams = FunctionInfoTable[key].numParams;
+	for (long i = 0; i < numParams; ++i) {
+		getCodeToken();
+		if (FunctionInfoTable[key].params[i] == PARAM_TYPE_REAL_REF) {
+			getCodeSymTableNodePtr();
+			getCodeToken();
+		} else {
+			execExpression();
+			pop();
+		}
+	}
+}
+
 TypePtr execStandardRoutineCall (SymTableNodePtr routineIdPtr, bool skipOrder) {
 
 	RoutineKey routineKey = routineIdPtr->defn.info.routine.key;
@@ -194,9 +211,9 @@ TypePtr execStandardRoutineCall (SymTableNodePtr routineIdPtr, bool skipOrder) {
 					// H2/H3: soft-fail — log and synthesize default return, do NOT abort.
 					const char* modName = g_ablExec->CurModule ? g_ablExec->CurModule->getName() : "(unknown)";
 					const char* srcFile = (g_ablExec->CurModule && FileNumber > -1) ? g_ablExec->CurModule->getSourceFile(FileNumber) : "unavailable";
-					mc2::fmt::to_buf(err, "[ABL_SOFTFAIL] key={:d} func=(out-of-range) module={} file={} line={:d} errCode=0 — key >= NumStandardFunctions({:d}), skipping", mc2::fmt::as_i32(key), mc2::fmt::safe(modName), mc2::fmt::safe(srcFile), mc2::fmt::as_i32(g_ablExec->execLineNumber), mc2::fmt::as_i32(NumStandardFunctions));
+					mc2::fmt::to_buf(err, "[ABL_SOFTFAIL] key={:d} func=(out-of-range) module={} file={} line={:d} errCode=0 — key >= NumStandardFunctions({:d}), argument list unknown; stopping module", mc2::fmt::as_i32(key), mc2::fmt::safe(modName), mc2::fmt::safe(srcFile), mc2::fmt::as_i32(g_ablExec->execLineNumber), mc2::fmt::as_i32(NumStandardFunctions));
 					mc2::fmt::print_out("{}\n", mc2::fmt::safe(err)); fflush(stdout);
-					return nullptr;
+					throw ABLRuntimeFailure(err);
 				}
 				mc2::fmt::to_buf(err, " ABL: Undefined ABL RoutineKey {:d} in {}:{:d} (>= {:d}) — bailing", mc2::fmt::as_i32(key), mc2::fmt::safe(g_ablExec->CurModule->getName()), mc2::fmt::as_i32(g_ablExec->execLineNumber), mc2::fmt::as_i32(NumStandardFunctions));
 				ABL_Fatal(0, err);
@@ -207,11 +224,12 @@ TypePtr execStandardRoutineCall (SymTableNodePtr routineIdPtr, bool skipOrder) {
 			SkipOrder = skipOrder;
 			// Guard: FunctionCallbackTable slots can hold non-NULL uninitialized
 			// garbage (e.g. 0x00000000DDFD690B — low 16 bits repeat across runs,
-			// upper bits are heap noise). NULL check alone is insufficient. Valid
-			// code pointers on 64-bit Windows live in the high 2^47 range
-			// (0x00007F...); anything below 0x0000_7F00_0000_0000 is bogus. On
-			// bogus, skip the call, log key+module+line, synthesize a default
-			// return so ABL stack stays balanced and FSM execution continues.
+			// upper bits are heap noise). NULL check alone is insufficient. An
+			// address is accepted only when it lies in an executable section of a
+			// loaded image of this process, so the Wine/Proton image address
+			// (0x00006FFF...) dispatches while heap noise and data addresses are
+			// refused. On bogus, skip the call, log key+module+line, synthesize a
+			// default return so ABL stack stays balanced and FSM execution continues.
 			{
 				void (*cb)(void) = FunctionCallbackTable[key];
 				// Belt-and-suspenders: root cause was MAX_STANDARD_FUNCTIONS=256
@@ -223,6 +241,7 @@ TypePtr execStandardRoutineCall (SymTableNodePtr routineIdPtr, bool skipOrder) {
 					char err[255];
 					mc2::fmt::to_buf(err, "[ABL_BAD_CB] key={:d} val={:016X} module={} line={:d}", mc2::fmt::as_i32(key), mc2::fmt::as_ptr(cb), mc2::fmt::safe(g_ablExec->CurModule->getName()), mc2::fmt::as_i32(g_ablExec->execLineNumber));
 					mc2::fmt::print_out("{}\n", mc2::fmt::safe(err)); fflush(stdout);
+					skipStandardArguments(key);
 					switch (FunctionInfoTable[key].returnType) {
 						case RETURN_TYPE_INTEGER: pushInteger(0); break;
 						case RETURN_TYPE_REAL:    pushReal(0.0f); break;

@@ -411,6 +411,14 @@ flags:
     owner: mech
     doc: ""
     verified: true
+  - name: MC2_CLIFF_READS_PROBE
+    kind: Bool
+    default: false
+    rule: Std
+    owner: terrain
+    doc: "Measuring switch: replaces crApply's cliff scan reads with one constant colour, normal and height; spoils the picture."
+    smoke_passthrough: true
+    verified: true
   - name: MC2_CLOUD_SHADOW
     kind: Bool
     default: true
@@ -1051,6 +1059,14 @@ flags:
     rule: Std
     owner: gameos
     doc: "Ground-cover look preset name (data/vegetation/presets/<name>.json); turns the vegetation cards on."
+    smoke_passthrough: true
+    verified: true
+  - name: MC2_GROUND_SKIP_DETAIL
+    kind: Bool
+    default: false
+    rule: Std
+    owner: terrain
+    doc: "Skip the stored terrain cache detail read where the live detail normal and occlusion fully replace it; 0 = read it as before."
     smoke_passthrough: true
     verified: true
   - name: MC2_HDRI_SKY
@@ -2627,6 +2643,14 @@ flags:
     rule: Std
     owner: terrain
     doc: ""
+    verified: true
+  - name: MC2_SUN_EDGE_RAYS
+    kind: Int
+    default: 8
+    rule: Prefix
+    owner: post
+    doc: "Sun shadow rays at a soft edge pixel: 16 = all sixteen, 8 = the first four plus four chosen from their answers (fitted tables). The baked sun map keeps 16."
+    range: {lo: 8, hi: 16, style: clamp}
     verified: true
   - name: MC2_TACTICAL_ARC_OVERLAY
     kind: Bool

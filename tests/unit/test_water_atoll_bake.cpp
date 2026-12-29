@@ -34,4 +34,5 @@ TEST_CASE("AtollBake/waves: the tiles hold the atoll's waves only where the shad
     CHECK(waveTilesFor(5, false, 0, 2, true) == WaveTiles::Sea);      // every other map
     for (const float variety : {0.0f, 1.0f, 4.0f, 6.0f}) CHECK(waveTilesFor(variety, false, 1, 2, true) == WaveTiles::None);
     for (const float strength : {0.0f, 1.0f}) CHECK(waveTilesFor(5, true, strength, 2, true) == WaveTiles::None);   // Low draws no waves
+    CHECK(waveTilesFor(5, false, 1, 2, true, false) == WaveTiles::None);   // no water tile in view: no wave pass
 }

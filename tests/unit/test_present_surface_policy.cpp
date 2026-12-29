@@ -1,9 +1,24 @@
 // Zero-extent / out-of-date decisions: a minimized window skips the frame and keeps the swapchain, everything else rebuilds.
 #include "doctest.h"
 #include "present_surface_policy.h"
+#include "vk_device_loss.h"
 #include "fullscreen_model.h"
+#include <string_view>
 
 using namespace mc2::present;
+
+TEST_CASE("a post-seal loss survives minimization and subsequent failures") {
+    mc2vk::infra::DeviceLoss loss;
+    for (int result : {0, 1, 2, -2, -1000001004, 1000001003})
+        CHECK_FALSE(loss.observe(result, "acquire", true));
+    CHECK_FALSE(loss.first());
+    CHECK_FALSE(loss.observe(-4, "present", false));
+    REQUIRE(loss.first() != nullptr);
+    CHECK(std::string_view(loss.first()) == "present");
+    CHECK_FALSE(loss.observe(0, "poll", false));
+    CHECK(loss.observe(-4, "wait", true));
+    CHECK(std::string_view(loss.first()) == "present");
+}
 
 TEST_CASE("ImGui geometry survives every outstanding render tail") {
     CHECK(imguiBufferCount(1, 3) == 3);

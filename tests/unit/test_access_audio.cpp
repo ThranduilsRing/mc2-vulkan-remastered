@@ -24,8 +24,8 @@ TEST_CASE("access audio/mono downmix: each stereo frame becomes the mean of its 
 }
 
 TEST_CASE("access audio/UI sounds are the interface clicks, not the battle; gain 1 everywhere at the default") {
-    for (unsigned long id : {15ul, 18ul, 46ul, 57ul, 59ul, 64ul, 65ul, 71ul, 89ul, 90ul, 98ul, 113ul}) CHECK_MESSAGE(ma::isUiSound(id), id);
-    for (unsigned long id : {0ul, 1ul, 3ul, 12ul, 13ul, 19ul, 20ul, 34ul, 60ul, 61ul, 76ul, 77ul, 99ul, 105ul, 116ul}) CHECK_MESSAGE(!ma::isUiSound(id), id);
+    for (unsigned long id : {15ul, 17ul, 46ul, 57ul, 59ul, 64ul, 65ul, 71ul, 89ul, 90ul, 98ul, 113ul}) CHECK_MESSAGE(ma::isUiSound(id), id);
+    for (unsigned long id : {0ul, 1ul, 3ul, 12ul, 13ul, 18ul, 19ul, 20ul, 34ul, 60ul, 61ul, 76ul, 77ul, 99ul, 105ul, 116ul}) CHECK_MESSAGE(!ma::isUiSound(id), id);
     const mo::RenderOptions d;
     CHECK(d.uiSoundVolume == 1.0f);
     CHECK_FALSE(d.monoAudio);

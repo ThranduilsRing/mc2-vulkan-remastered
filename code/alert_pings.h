@@ -60,13 +60,24 @@ private:
 };
 
 // Main-thread hand-off: pilots whose alert call was made since the tactical map last looked, and the live pings.
-inline std::vector<const void*>& pendingPilots() {
-    static std::vector<const void*> pending;
+// A request keeps where the unit stood and when the call was made, so a map opened later neither rings the unit's new
+// position nor shows an alert that has already run out.
+struct Request {
+    const void* pilot = nullptr;
+    float x = 0.f, y = 0.f, z = 0.f;
+    double when = 0.0;   // wall-clock seconds
+};
+inline std::vector<Request>& pendingPilots() {
+    static std::vector<Request> pending;
     return pending;
 }
-inline void request(const void* pilot) {
+inline void request(const void* pilot, float x, float y, float z, double when) {
     auto& pending = pendingPilots();
-    if (pilot && pending.size() < 64) pending.push_back(pilot);
+    if (!pilot) return;
+    // Requests pile up while the map is closed: drop the ones already run out, and the oldest when still full, so a fresh call is never refused.
+    std::erase_if(pending, [when](const Request& r) { return when - r.when >= kLifeSeconds; });
+    if (pending.size() >= 64) pending.erase(pending.begin());
+    pending.push_back(Request{pilot, x, y, z, when});
 }
 inline PingList& hudPings() {
     static PingList list;

@@ -8,7 +8,7 @@
 namespace vk_water_detail {
 namespace {
 struct WaveField : mc2vk::IslandState {
-    static constexpr uint32_t kSize = 512, kLevels = 10, kLayers = 3, kGroups = 5464;   // 8 x 8 groups over all levels (sizes: water_wave_tile.slang)
+    static constexpr uint32_t kSize = 512, kLevels = 10, kLayers = 3, kGroups = 5464, kFftRowGroups = 224, kFftColumns = 448, kDirectFrom = 3, kDirectGroups = 88;   // 8 x 8 groups over all levels, over the levels from 3 on; (512 + 256 + 128) / 4 row groups and (512 + 256 + 128) / 2 column pairs (sizes: water_wave_tile.slang)
     bool bound[mc2vk::kMaxFramesInFlight]{};
     VkBuffer ring[mc2vk::kMaxFramesInFlight]{};
     VkDescriptorSet sets[mc2vk::kMaxFramesInFlight]{};
@@ -19,6 +19,7 @@ struct WaveField : mc2vk::IslandState {
     mc2vk::OwnedDescriptorPool pool;
     mc2vk::OwnedPipelineLayout layout;
     mc2vk::OwnedPipeline pipe;   // empty = the pass is missing: the water keeps the sliding ripple map
+    mc2vk::OwnedPipeline fft;    // the three finest levels as a transform; empty = pipe adds up all levels
 };
 constexpr VkImageSubresourceRange kWaveRange{VK_IMAGE_ASPECT_COLOR_BIT, 0, WaveField::kLevels, 0, WaveField::kLayers};
 
@@ -78,14 +79,22 @@ bool createPass(WaterIsland* s, WaveField& b) {
         vkUpdateDescriptorSets(s->device, 1, &write, 0, nullptr);
     }
     VkPipelineLayoutCreateInfo li{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-    li.setLayoutCount = 1; li.pSetLayouts = raw;
+    const VkPushConstantRange push{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(int32_t)};   // the first level to add up (field), rows or columns (fft)
+    li.setLayoutCount = 1; li.pSetLayouts = raw; li.pushConstantRangeCount = 1; li.pPushConstantRanges = &push;
     if (!mc2vk::create(b.layout, s->device, [&](auto* h) { return vkCreatePipelineLayout(s->device, &li, nullptr, h); })) return false;
     mc2vk::OwnedShaderModule shader(s->device, load_spv(s->device, spv_dir() + "water_wave_field.comp.spv"));
     if (!shader) return false;
     VkComputePipelineCreateInfo pc{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
     pc.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, shader.get(), "main", nullptr};
     pc.layout = b.layout.get();
-    return mc2vk::create(b.pipe, s->device, [&](auto* h) { return mc2vk::infra::compute(s->device, VK_NULL_HANDLE, 1, &pc, nullptr, h); });
+    if (!mc2vk::create(b.pipe, s->device, [&](auto* h) { return mc2vk::infra::compute(s->device, VK_NULL_HANDLE, 1, &pc, nullptr, h); })) return false;
+    // Without the transform the direct pass keeps all levels.
+    mc2vk::OwnedShaderModule fftShader(s->device, load_spv(s->device, spv_dir() + "water_wave_fft.comp.spv"));
+    if (!fftShader) return true;
+    pc.stage.module = fftShader.get();
+    if (!mc2vk::create(b.fft, s->device, [&](auto* h) { return mc2vk::infra::compute(s->device, VK_NULL_HANDLE, 1, &pc, nullptr, h); }))
+        vlog("WAVE_FIELD transform missing: the direct sum adds up every level.");
+    return true;
 }
 }  // namespace
 
@@ -97,7 +106,7 @@ void ensure_wave_field(WaterIsland* s) {
     s->waveField = std::move(b);
 }
 
-void prepare_wave_field(WaterIsland* s, uint32_t par, VkBuffer ringBuffer, bool visualField, WaterFsParams& params) {
+void prepare_wave_field(WaterIsland* s, uint32_t par, VkBuffer ringBuffer, bool visualField, bool waterInView, WaterFsParams& params) {
     ensure_wave_field(s);
     auto& b = *static_cast<WaveField*>(s->waveField.get());
     if (s->waveFieldImage && !b.bound[par]) {   // without the image prepare_wave_packets keeps binding 20 valid
@@ -114,7 +123,7 @@ void prepare_wave_field(WaterIsland* s, uint32_t par, VkBuffer ringBuffer, bool 
     }
     // fog_color.w tells both shaders which waves this frame has.
     const bool noWaves = s->lowQuality || params.debug[1] >= 0.5f;   // kLowWater and F.debug.y of the water shader
-    const auto tiles = b.pipe ? mc2::water::waveTilesFor(params.foam[3], noWaves, params.hazeHorizon[3], params.f3[3], visualField)
+    const auto tiles = b.pipe ? mc2::water::waveTilesFor(params.foam[3], noWaves, params.hazeHorizon[3], params.f3[3], visualField, waterInView)
                               : mc2::water::WaveTiles::None;
     s->waveFieldOn = tiles != mc2::water::WaveTiles::None;
     params.fog_color[3] = static_cast<float>(tiles);
@@ -130,7 +139,28 @@ void record_wave_field(WaterIsland* s, VkCommandBuffer cb, uint32_t par, uint32_
         VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
     mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_COMPUTE, b.pipe.get());
     vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, b.layout.get(), 0, 1, &b.sets[par], 1, &frameOffset);
-    vkCmdDispatch(cb, WaveField::kGroups, WaveField::kLayers, 1);
+    const int32_t from = b.fft ? static_cast<int32_t>(WaveField::kDirectFrom) : 0;
+    vkCmdPushConstants(cb, b.layout.get(), VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(from), &from);
+    {
+        MC2_VK_GPU_SCOPE(directScope, cb, "VKIsl.Water.WaveField.Direct");
+        vkCmdDispatch(cb, b.fft ? WaveField::kDirectGroups : WaveField::kGroups, WaveField::kLayers, 1);
+    }
+    if (b.fft) {   // rows write the complex rows, columns read them back: both in the levels' own texels
+        mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_COMPUTE, b.fft.get());
+        int32_t pass = 0;
+        vkCmdPushConstants(cb, b.layout.get(), VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pass), &pass);
+        {
+            MC2_VK_GPU_SCOPE(rowScope, cb, "VKIsl.Water.WaveField.Rows");
+            vkCmdDispatch(cb, WaveField::kFftRowGroups, WaveField::kLayers, 1);
+        }
+        mc2vk::sync::cmdImageBarrier(ctx, cb, b.image.get(), kWaveRange, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+            VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+            VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+        pass = 1;
+        vkCmdPushConstants(cb, b.layout.get(), VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pass), &pass);
+        MC2_VK_GPU_SCOPE(columnScope, cb, "VKIsl.Water.WaveField.Columns");
+        vkCmdDispatch(cb, WaveField::kFftColumns, WaveField::kLayers, 1);
+    }
     mc2vk::sync::cmdImageBarrier(ctx, cb, b.image.get(), kWaveRange, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
         VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
         VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);

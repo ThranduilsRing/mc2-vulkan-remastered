@@ -1,5 +1,4 @@
-#ifndef WINUSER_H
-#define WINUSER_H
+#pragma once
 
 #ifdef __cplusplus
 extern "C" {
@@ -174,21 +173,16 @@ constexpr auto VK_PA1 = 0xFD;
 constexpr auto VK_OEM_CLEAR = 0xFE;
 
 
-int GetSystemMetrics(int);
-SHORT GetAsyncKeyState(int);
+int GetSystemMetrics(int nIndex);
+SHORT GetAsyncKeyState(int vKey);
+LPSTR CharLowerA(LPSTR lpsz);
+LPSTR CharUpperA(LPSTR lpsz);
+LPWSTR CharLowerW(LPWSTR lpsz);
+LPWSTR CharUpperW(LPWSTR lpsz);
 
-#define CharLower CharLowerA 
-#define CharUpper CharUpperA 
-
-LPSTR CharLowerA(LPSTR);
-LPSTR CharUpperA(LPSTR);
-
-LPWSTR CharLowerW(LPWSTR);
-LPWSTR CharUpperW(LPWSTR);
+#define CharLower CharLowerA
+#define CharUpper CharUpperA
 
 #ifdef __cplusplus
 }
 #endif
-
-#endif // WINUSER_H
-

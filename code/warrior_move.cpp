@@ -763,6 +763,27 @@ long MechWarrior::calcMovePath (long selectionIndex, unsigned long moveParams) {
 			return(LastMoveCalcErr = NO_ERR);
 		}
 
+		// A loaded save is file content: a step or door outside the map drops the route and replans, like a truncated saved route.
+		{
+			const GlobalMapPtr doorMap = GlobalMoveMap[myVehicle->getMoveLevel()];
+			const long doorLimit = doorMap->numDoors + NUM_DOOR_OFFSETS;   // the start and goal scratch doors are valid
+			const auto doorBad = [&](long step) {
+				const long door = moveOrders.globalPath[step].goalDoor;
+				return door < 0 || door >= doorLimit;
+			};
+			const bool stepBad = curGlobalStep < 0 || numGlobalSteps > MAX_GLOBAL_PATH || curGlobalStep >= numGlobalSteps || doorBad(curGlobalStep)
+				|| (curGlobalStep < (numGlobalSteps - 2) && doorBad(curGlobalStep + 1));
+			if (stepBad) {
+				moveOrders.pathType = MOVEPATH_UNDEFINED;
+				moveOrders.newGoal = true;
+				moveOrders.nextUpdate = 0.0f;
+				moveOrders.numGlobalSteps = moveOrders.curGlobalStep = 0;
+				clearMovePath(0);
+				clearMovePath(1);
+				return(LastMoveCalcErr = NO_ERR);
+			}
+		}
+
 		// NEW: Now, our goal will be determined by our current global step in our global
 		// path. Our moveOrders goal will contain our final goal of the entire global
 		// path. Thus, our local (current) goal may not nec. be the same as our moveOrders

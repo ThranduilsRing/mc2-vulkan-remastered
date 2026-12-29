@@ -72,12 +72,12 @@ private:
 	aObject		pilotIcon;
 	aObject		outline;
 
-	long		pilotID;
-	long		chassisNameID;
-	long		iconConnectorID;
-	long		iconID;
-	long		pilotIconID;
-	long		outlineID;
+	long		pilotID = -1;
+	long		chassisNameID = -1;
+	long		iconConnectorID = -1;
+	long		iconID = -1;
+	long		pilotIconID = -1;
+	long		outlineID = -1;
 
 	aAnimGroup	animations[ICON_ANIM_COUNT];
 

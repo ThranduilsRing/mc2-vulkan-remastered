@@ -436,16 +436,10 @@ void UserFile::write (mc2::czstring s) {
 	if (numLines == MAX_USER_FILE_LINES)
 		dump();
 	
-    //sebi !NB
-	//if (strlen(s) > (MAX_USER_FILE_LINELEN - 1))
-	//	s[MAX_USER_FILE_LINELEN - 1] = '\0';
-
-	//sprintf(buffer, "%s\n", s);
-	S_snprintf(buffer, (MAX_USER_FILE_LINELEN - 1), "%s\n", s);
-	
-    //sebi 
-    if (strlen(s) > (MAX_USER_FILE_LINELEN - 1))
-        buffer[MAX_USER_FILE_LINELEN - 1] = '\0';
+    const char* text = s;
+    S_snprintf(buffer, MAX_USER_FILE_LINELEN - 1, "%s\n", text);
+    if (strlen(text) > MAX_USER_FILE_LINELEN - 1)
+        buffer[MAX_USER_FILE_LINELEN - 1] = 0;
     //
 
 	strncpy(lines[numLines], buffer, MAX_USER_FILE_LINELEN - 1);

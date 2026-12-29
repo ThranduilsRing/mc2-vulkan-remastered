@@ -265,6 +265,12 @@ TEST_CASE("water planar: fast bounded dilation composes to the whole lookup reac
     CHECK(legacy.find("wp_rim_pixels")!=std::string::npos);
 }
 
+TEST_CASE("water planar: live reflection binds its own unbiased sampler") {
+    const auto host=planarSource("GameOS/gameos/vulkan_water_island.cpp");
+    CHECK(host.find("{s->reflectionSampler.get(),(s->reflectionMipView")!=std::string::npos);
+    CHECK(host.find("{s->hdriSampler.get(),(s->reflectionMipView")==std::string::npos);
+}
+
 TEST_CASE("water planar: shader clamps complete shifts before mapping to the rim") {
     const auto shader=planarSource("shaders/vulkan/water_geom.frag.slang");
     CHECK(shader.find("screenUV + clamp(shift, -reach, reach)")!=std::string::npos);
@@ -272,7 +278,14 @@ TEST_CASE("water planar: shader clamps complete shifts before mapping to the rim
     CHECK(shader.find("float2 shiftReach = float2(WP_REACH_X, WP_REACH_Y - 3.5 * 0.0125);")!=std::string::npos);
     CHECK(shader.find("clamp(lookupShift + rip, -shiftReach, shiftReach)")!=std::string::npos);
     CHECK(shader.find("planarLookupUV(reflectionUV, shift + float2(0.0, smear * at)")!=std::string::npos);
+    CHECK(shader.find("SampleLevel(planarLookupUV(reflectionUV, shift + float2(0.0, smear * at), u_waterScreenSize, imageSize), tapLod)")!=std::string::npos);
+    CHECK(shader.find("SampleLevel(planarLookupUV(reflectionUV, lookupShift, u_waterScreenSize, imageSize), 0.0)")!=std::string::npos);
     CHECK(shader.find("clamp(reflectionUV + rip")==std::string::npos);
+    CHECK(shader.find("float smear = kLowWater != 0 ? min(0.0125, 4.0 * halfTexel.y) : 0.0125;")==std::string::npos);
+    CHECK(shader.find("float calmSmear = min(0.0125, 2.0 * halfTexel.y);")!=std::string::npos);
+    CHECK(shader.find("float smear = lerp(calmSmear, 0.0125, seaSmear);")!=std::string::npos);
+    CHECK(shader.find("float rippleMove = 2.2 * (atoll ? 0.08 : 0.16) * sqrt(max(wind.seen + wind.lost, 0.0));")!=std::string::npos);
+    CHECK(shader.find("float seaSmear = kLowWater != 0 ? 0.0 : openSea * smoothstep(0.2, 0.4, rippleMove / 0.0125);")!=std::string::npos);
 }
 
 TEST_CASE("water planar: the live mirror keeps the terrain seen from below, the bake drops it") {
@@ -846,4 +859,25 @@ TEST_CASE("water planar: scissor rectangle view culls what the scissor cannot sh
     REQUIRE(sub.size() == 2);   // the two props whose boxes miss the rectangle are gone
     size_t at = 0;
     for (const auto& s : sub) { while (at < all.size() && all[at].modelMatrix[3] != s.modelMatrix[3]) ++at; CHECK(at++ < all.size()); }   // subset, same order
+}
+
+// Trigger paths: water_planar.hglsl. Eight taps 13.5 texels apart turn a hard edge into steps unless they read a level as wide as their distance.
+TEST_CASE("water planar: sea taps over a hard edge give a ramp without steps") {
+    std::vector<std::vector<float>> mip{std::vector<float>(1080, 0.0f)};
+    for (int i = 540; i < 1080; ++i) mip[0][i] = 1.0f;
+    for (int l = 1; l < wp::WP_MIP_LEVELS; ++l) { mip.emplace_back(mip.back().size() / 2); for (size_t i = 0; i < mip[l].size(); ++i) mip[l][i] = 0.5f * (mip[l-1][2*i] + mip[l-1][2*i+1]); }
+    const auto at = [&](float t, float lod) {   // trilinear, t in level-0 texels
+        const int l0 = static_cast<int>(lod); const float f = lod - l0; float v[2];
+        for (int k = 0; k < 2; ++k) {
+            const auto& m = mip[std::min(l0 + k, wp::WP_MIP_LEVELS - 1)]; const int last = int(m.size()) - 1;
+            const float x = std::clamp(t / float(1 << std::min(l0 + k, wp::WP_MIP_LEVELS - 1)) - 0.5f, 0.0f, float(last)); const int i = std::min(int(x), last - 1);
+            v[k] = m[i] + (m[i + 1] - m[i]) * (x - i);
+        }
+        return v[0] + (v[1] - v[0]) * f;
+    };
+    const float bell[4]{0.17f, 0.15f, 0.11f, 0.07f}, smear = 0.0125f, lod = wp::wp_tap_lod(smear, 2160);
+    const auto row = [&](float tapLod, float t) { float sum = 0; for (int k = 0; k < 8; ++k) sum += bell[int(std::abs(k - 3.5f))] * at(t + (k - 3.5f) * smear * 1080.0f, tapLod); return sum; };
+    float oldJump = 0, newJump = 0, newBack = 0;
+    for (float t = 400; t < 700; t += 1.0f) { oldJump = std::max(oldJump, row(0.0f, t + 1) - row(0.0f, t)); newJump = std::max(newJump, row(lod, t + 1) - row(lod, t)); newBack = std::min(newBack, row(lod, t + 1) - row(lod, t)); }
+    CHECK(oldJump > 0.06f); CHECK(newJump < 0.03f); CHECK(newBack > -1e-4f);   // old: steps of one tap weight; new: monotone ramp
 }

@@ -180,7 +180,10 @@ struct WaterIsland : mc2vk::IslandState {
     // Independent full-resolution reverse-Z depth; never aliases main scene depth.
     mc2vk::OwnedImage planarDepthImage;
     mc2vk::OwnedImageView planarDepthView;
-    mc2vk::OwnedImageView reflectionView;
+    mc2vk::OwnedImageView reflectionView;      // level 0: colour attachment and storage image
+    mc2vk::OwnedImageView reflectionMipView;   // all levels: the water shader's sampler
+    uint32_t reflectionMips = 1;
+    VkExtent2D reflectionSize{1, 1};
     mc2vk::OwnedImage coverageImage;
     mc2vk::OwnedImageView coverageView;
     mc2vk::OwnedBuffer maskHorizontal, maskDepth;
@@ -201,6 +204,7 @@ struct WaterIsland : mc2vk::IslandState {
     int reflectionDivisor = 1;
     bool reflectionValid = false;
     bool reflectionLive = false;
+    bool mirrorRefused = false;   // the live mirror's memory was refused: sky reflection until the quality changes or the island is rebuilt
     bool reflectionInitialized = false;
     bool planarDepthInitialized = false;
     bool mapHasWater = false;
@@ -215,6 +219,7 @@ struct WaterIsland : mc2vk::IslandState {
     bool hdriSourceReal=false,shHSourceReal=false,shMSourceReal=false;
     mc2vk::ResidentTextureRef hdriTexture;
     mc2vk::OwnedSampler   hdriSampler;
+    mc2vk::OwnedSampler   reflectionSampler;   // live mirror sampler: fixed mipLodBias 0, independent of the player's texture LOD bias
     float                 sampBias = 0.0f;   // mip bias hdriSampler was built with
     mc2vk::ResidentTextureRef shHTexture;
     mc2vk::ResidentTextureRef foamTexture;
@@ -225,6 +230,8 @@ struct WaterIsland : mc2vk::IslandState {
     // Water receives the movers' ray traced sun shadow (mechs are RT-only): pipe/pipeEarly again with water_geom_rt and the sun TLAS set 2.
     mc2vk::OwnedShaderModule fragSun, fragEarlySun;
     mc2vk::OwnedPipeline pipeSun, pipeEarlySun;
+    // Independent retry clocks because the sun TLAS can become available mid-mission.
+    uint64_t nextEarlyRequest[2]{};
     mc2vk::rt::RayQuerySet sunSets[mc2vk::kMaxFramesInFlight];
     bool sunReady = false;
     mc2vk::OwnedPipeline debugWater[3];
@@ -260,9 +267,9 @@ bool init_reflection(WaterIsland* s);
 bool create_mask_coverage(WaterIsland* s);   // live-reflection coverage pass; built by init_reflection when the live resources are
 bool resize_keep(WaterIsland* s, int w, int h);
 bool prepare_wave_packets(WaterIsland* s, uint32_t par, float patchHalfMap);
-// The wind waves (vulkan_water_wave_field.cpp): image and pipeline at mission load, one compute dispatch per drawn frame.
+// The wind waves (vulkan_water_wave_field.cpp): image and pipeline at mission load, one compute dispatch per drawn frame with water in view.
 void ensure_wave_field(WaterIsland* s);
-void prepare_wave_field(WaterIsland* s, uint32_t par, VkBuffer ringBuffer, bool visualField, WaterFsParams& params);
+void prepare_wave_field(WaterIsland* s, uint32_t par, VkBuffer ringBuffer, bool visualField, bool waterInView, WaterFsParams& params);
 void record_wave_field(WaterIsland* s, VkCommandBuffer cb, uint32_t par, uint32_t frameOffset);
 bool reflect_bake_active();
 bool reflect_live_active();   // High: the live full-resolution planar reflection owns the reflection image
@@ -295,6 +302,7 @@ bool ensure_hdri(WaterIsland* s, uint64_t hdriGeneration);
 bool import_shore_tex(WaterIsland* s, const void* texels, int texelsW, int texelsH, bool isFloat, mc2vk::ResidentTextureRef& texture, bool* real);
 bool ensure_shore(WaterIsland* s);
 bool init_island(WaterIsland* s, int w, int h);
+void requestEarlyWater(WaterIsland* s, VkDriverId driver, bool sun, uint64_t frame);
 }  // namespace vk_water_detail
 
 

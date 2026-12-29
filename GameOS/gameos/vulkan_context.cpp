@@ -20,6 +20,8 @@
 #include "Platform/VulkanHost.hpp"
 
 #include "vulkan_context.h"
+#include "render_backend_select.h"
+#include "crash_content.h"
 #include "gpu_memory_report.h"
 #include "vk_rt_selftest.h"
 #include "present_thread.h"
@@ -56,6 +58,8 @@
 #include <chrono>
 #include <thread>
 #include <memory>
+#include <map>
+#include <string>
 #include <mutex>
 #include <vector>
 #include "../../mclib/battle_bench_wait.h"
@@ -725,6 +729,7 @@ bool VulkanContext::init(bool wantPresent) {
             VkPhysicalDeviceMemoryProperties dm{}; vkGetPhysicalDeviceMemoryProperties(phys_, &dm);
             mc2::options::DeviceInfo info;
             info.name = dp.deviceName; info.type = static_cast<int>(dp.deviceType); info.vramBytes = pick->vram; info.rayQuery = rtSel_.rayQuery;
+            info.vendorId = dp.vendorID; info.deviceId = dp.deviceID;
             info.unifiedMemory = dp.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU || dp.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU || dm.memoryHeapCount == 1;
             // The diagnostic limit counts as the card's size, so a run with it and AutoQuality=1 gets the pick a small card gets. The pick takes a
             // quarter of a unified heap and the limit applies after that quarter (vk_render_infra.cpp), so a unified heap is capped at four times it.
@@ -888,6 +893,18 @@ bool VulkanContext::init(bool wantPresent) {
     }
     VkPhysicalDeviceVulkan13Features en13{};
     en13.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
+    // maintenance4: a pipeline may be used after the layout it was created with is destroyed (the warm-up replay and the
+    // pipeline caches rely on it); without the feature that is a spec violation.
+    bool maintenance4On = false;
+    if (caps.usableApi() >= profile::kUseApi13) {
+        VkPhysicalDeviceVulkan13Features q13m{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+        VkPhysicalDeviceFeatures2 q13f{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+        q13f.pNext = &q13m;
+        vkGetPhysicalDeviceFeatures2(phys_, &q13f);
+        maintenance4On = q13m.maintenance4 == VK_TRUE;
+    }
+    if (maintenance4On) en13.maintenance4 = VK_TRUE;
+    else ctxlog("maintenance4 is not offered by this device; pipelines used after their layout is destroyed are not allowed");
     // Scene debug view Wireframe (RenderCore::ViewMode::Wireframe): line-fill pipelines need fillModeNonSolid. Enabled where the
     // device has it; RenderCore hides the option elsewhere.
     VkPhysicalDeviceFeatures debugViewAvail{};
@@ -930,7 +947,7 @@ bool VulkanContext::init(bool wantPresent) {
         auto chain = [&](auto& s) { *tail = &s; tail = &s.pNext; };
         chain(en11);
         chain(en12);
-        if (drCore || s2Core) chain(en13);
+        if (drCore || s2Core || maintenance4On) chain(en13);
         if (featureEnabled("dynamicRendering") && !drCore) chain(enDr);
         if (featureEnabled("synchronization2") && !s2Core) chain(enS2);
         if (featureEnabled("presentModeFifoLatestReady")) chain(enLatest);
@@ -995,7 +1012,17 @@ bool VulkanContext::init(bool wantPresent) {
     dci.pQueueCreateInfos = &qci;
     dci.enabledExtensionCount   = static_cast<uint32_t>(devExts.size());
     dci.ppEnabledExtensionNames = devExts.empty() ? nullptr : devExts.data();
-    r = vkCreateDevice(phys_, &dci, nullptr, &device_);
+    const auto createDevice = [&] {
+        const auto result = vkCreateDevice(phys_, &dci, nullptr, &device_);
+        if (result == VK_ERROR_DEVICE_LOST) {
+            // There is no device for checkpoint queries and no safe extension-tier retry.
+            device_ = VK_NULL_HANDLE;
+            crashbundle_note_vk("device", "VK_ERROR_DEVICE_LOST at vkCreateDevice");
+            mc2::fatalBackendFailure("Vulkan device lost at vkCreateDevice", crashbundle_device_lost);
+        }
+        return result;
+    };
+    r = createDevice();
     if (r != VK_SUCCESS && extSel_.any()) {
         // Never fail a device over the optional tier: retry once without it.
         ctxlog("vkCreateDevice failed (%d) with the extension tier selected; retrying without it", static_cast<int>(r));
@@ -1012,7 +1039,7 @@ bool VulkanContext::init(bool wantPresent) {
         dci.enabledExtensionCount = static_cast<uint32_t>(devExts.size());
         dci.ppEnabledExtensionNames = devExts.empty() ? nullptr : devExts.data();
         device_ = VK_NULL_HANDLE;
-        r = vkCreateDevice(phys_, &dci, nullptr, &device_);
+        r = createDevice();
     }
     if (r != VK_SUCCESS) { device_ = VK_NULL_HANDLE; return fail("vkCreateDevice failed"); }
 
@@ -1107,6 +1134,7 @@ void VulkanContext::waitIdle(std::string_view why) const {
     ZoneScopedN("VK.WaitIdle");
     const auto idleT0 = std::chrono::steady_clock::now();
     const auto lock = lockSubmit(submitMutex_);
+    if (infra::deviceLostLatched()) infra::deviceLost();
     flushPendingLocked();
     // Device idle needs every queue externally synchronized, so it waits for the present queue's mutex. A driver-parked present holds that
     // mutex; past 250 ms idle the graphics queue alone (under submitMutex_) instead of parking here.
@@ -1147,13 +1175,14 @@ void VulkanContext::waitIdle(std::string_view why) const {
     }
     // A lost device ends the wait with an error; the release that follows is still safe, but the log must say the GPU did not drain.
     if (r != VK_SUCCESS) ctxlog("vkDeviceWaitIdle failed before %.*s: VkResult=%d.", static_cast<int>(why.size()), why.data(), static_cast<int>(r));
-    if (r == VK_ERROR_DEVICE_LOST) infra::deviceLost();
+    infra::checkDeviceResult(r, allQueues ? "vkDeviceWaitIdle" : "vkQueueWaitIdle");
 }
 
 VkResult VulkanContext::submit(const VkSubmitInfo& si, VkFence fence, uint64_t* outValue) const {
     mc2::overlap::assertOwner(mc2::overlap::Owner::Render, "VulkanContext::submit");
-    if (device_ == VK_NULL_HANDLE || gfxTimeline_ == VK_NULL_HANDLE || infra::deviceLostLatched()) return VK_ERROR_DEVICE_LOST;
+    if (device_ == VK_NULL_HANDLE || gfxTimeline_ == VK_NULL_HANDLE) return VK_ERROR_DEVICE_LOST;
     const auto lock = lockSubmit(submitMutex_);   // the value and the queue order must agree
+    if (infra::deviceLostLatched()) infra::deviceLost();
     flushUploadsLocked();   // queued uploads run ahead of every submit that may sample them
     return submitLocked(si, fence, outValue);
 }
@@ -1179,8 +1208,7 @@ VkResult VulkanContext::submitPresentTail(VkCommandBuffer cb, VkSemaphore acquir
     submit.signalSemaphoreInfoCount = rendered ? 1 : 0;
     submit.pSignalSemaphoreInfos = &signal;
     const VkResult result = queueSubmit2(gfxQueue_, submit, fence);
-    if (result == VK_ERROR_DEVICE_LOST) infra::deviceLost();
-    return result;
+    return infra::checkDeviceResult(result, "vkQueueSubmit2 (blit)");
 }
 
 VkResult VulkanContext::present(VkQueue queue, const VkPresentInfoKHR& info) const {
@@ -1189,7 +1217,8 @@ VkResult VulkanContext::present(VkQueue queue, const VkPresentInfoKHR& info) con
     // Render work was flushed before seal. Main may already be recording another frame: never touch its batch here.
     mc2::overlap::assertOwner(mc2::overlap::Owner::Present, "vkQueuePresentKHR");
     if (infra::deviceLostLatched()) return VK_ERROR_DEVICE_LOST;   // no queue work on a lost device
-    return vkQueuePresentKHR(queue, &info);
+    // Publish before releasing the queue. There may be no next visible frame to consume the WSI result.
+    return infra::checkDeviceResult(vkQueuePresentKHR(queue, &info), "vkQueuePresentKHR");
 }
 
 GpuTicket VulkanContext::flushUploadsLocked() const {
@@ -1238,7 +1267,7 @@ VkResult VulkanContext::submitLocked(const VkSubmitInfo& si, VkFence fence, uint
     flushPendingLocked();   // keep queue order: everything deferred so far goes before this submit
     // A failed deferred prefix cannot be hidden by a successful fenced tail.
     if (present_thread::detail::takeDeferredFailure(pendingFailed_)) return VK_ERROR_UNKNOWN;
-    if (infra::deviceLostLatched()) return VK_ERROR_DEVICE_LOST;
+    if (infra::deviceLostLatched()) infra::deviceLost();
     const uint64_t value = tracker_.noteSubmit(QueueKind::Graphics);
     // vkQueueSubmit2: the caller's VkSubmitInfo is translated (binary semaphores keep value 0; the stage masks are widened to the 64-bit
     // sync2 type; a caller's wait stage of 0 means TOP_OF_PIPE as in the legacy call). The caller's binary signals go first, the
@@ -1276,8 +1305,7 @@ VkResult VulkanContext::submitLocked(const VkSubmitInfo& si, VkFence fence, uint
     if (r != VK_SUCCESS) {
         // A refused submit signals nothing: give the value back so the counter and the timeline stay in step.
         tracker_.unnoteSubmit(QueueKind::Graphics, value);
-        if (r == VK_ERROR_DEVICE_LOST) infra::deviceLost();
-        return r;
+        return infra::checkDeviceResult(r, "vkQueueSubmit2 (render)");
     }
     if (outValue) *outValue = value;
     return r;
@@ -1323,7 +1351,8 @@ void VulkanContext::resolveRecorded() {
 VkResult VulkanContext::submitRecorded(RecordFn rec, RecordDoneFn done, uint64_t* outValue) {
     mc2::overlap::assertOwner(mc2::overlap::Owner::Render, "VulkanContext::submitRecorded");
     const auto fail = [&](VkResult r) { if (done) done(false); return r; };
-    if (device_ == VK_NULL_HANDLE || gfxTimeline_ == VK_NULL_HANDLE || infra::deviceLostLatched()) return fail(VK_ERROR_DEVICE_LOST);
+    if (device_ == VK_NULL_HANDLE || gfxTimeline_ == VK_NULL_HANDLE) return fail(VK_ERROR_DEVICE_LOST);
+    if (infra::deviceLostLatched()) infra::deviceLost();
     if (!recordExecutor_.run || !recordExecutor_.active || !recordExecutor_.active()) {
         // No worker threads: record here and submit now, the same commands in the same order.
         VkCommandBuffer cb = acquireRecordCommandBuffer();
@@ -1356,7 +1385,7 @@ void VulkanContext::flushPrefixLocked(size_t count) const {
         c.commandBuffer = cb;
         cbs.push_back(c);
     }
-    if (infra::deviceLostLatched()) return;   // no queue work on a lost device
+    if (infra::deviceLostLatched()) infra::deviceLost();
     VkSemaphoreSubmitInfo sig{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
     sig.semaphore = gfxTimeline_;
     sig.value = value;
@@ -1369,14 +1398,15 @@ void VulkanContext::flushPrefixLocked(size_t count) const {
     VkResult r;
     { mc2_hitch2::Scope hs("ctx.queueSubmit"); r = queueSubmit2(gfxQueue_, out, VK_NULL_HANDLE); }
     if (r != VK_SUCCESS) {
+        infra::checkDeviceResult(r, "vkQueueSubmit2 (batch)");
         ctxlog("the batched submit failed: VkResult=%d (the timeline value is signalled empty to stay in step).", static_cast<int>(r));
-        if (r == VK_ERROR_DEVICE_LOST) { infra::deviceLost(); return; }
         pendingFailed_ = true;
         out.commandBufferInfoCount = 0;
         out.pCommandBufferInfos = nullptr;
         r = queueSubmit2(gfxQueue_, out, VK_NULL_HANDLE);
-        // The timeline could not be kept in step: every later wait on this value would burn its full timeout. Treat the device as lost.
-        if (r != VK_SUCCESS) { ctxlog("the empty timeline signal failed too (VkResult=%d): marking the device lost.", static_cast<int>(r)); infra::deviceLost(); }
+        // No later wait can complete reliably. Preserve the distinction between a lost device and a refused signal.
+        infra::checkDeviceResult(r, "vkQueueSubmit2 (empty signal)");
+        if (r != VK_SUCCESS) mc2::fatalBackendFailure(("Vulkan timeline signal failed (VkResult=" + std::to_string(r) + ")").c_str());
     }
 }
 
@@ -1391,13 +1421,14 @@ void VulkanContext::poll() const {
     mc2::overlap::assertOwner(mc2::overlap::Owner::Render, "VulkanContext::poll");
     if (gfxTimeline_ == VK_NULL_HANDLE) return;
     { const auto lock = lockSubmit(submitMutex_); flushPendingLocked(); }   // a poll means someone wants completion: the batch must be on the queue
+    if (infra::deviceLostLatched()) infra::deviceLost();
     uint64_t v = 0;
     const VkResult result = vkGetSemaphoreCounterValue(device_, gfxTimeline_, &v);
     if (result == VK_SUCCESS) {
         const auto lock = lockSubmit(submitMutex_);
         tracker_.setCompleted(QueueKind::Graphics, v);
     }
-    if (result == VK_ERROR_DEVICE_LOST) infra::deviceLost();
+    infra::checkDeviceResult(result, "vkGetSemaphoreCounterValue");
 }
 
 bool VulkanContext::isComplete(const GpuTicket& t) const {
@@ -1414,6 +1445,7 @@ bool VulkanContext::wait(const GpuTicket& t, uint64_t timeoutNs, std::string_vie
     // validation layers (and the readback contract) recognise. A caller that waits then touches or reuses the memory right away (one-shot
     // readbacks) would otherwise retire nothing. The deferred batch is flushed first so the value is on the queue.
     { const auto lock = lockSubmit(submitMutex_); flushPendingLocked(); }
+    if (infra::deviceLostLatched()) infra::deviceLost();
     VkSemaphoreWaitInfo wi{VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO};
     wi.semaphoreCount = 1;
     wi.pSemaphores = &gfxTimeline_;
@@ -1423,11 +1455,21 @@ bool VulkanContext::wait(const GpuTicket& t, uint64_t timeoutNs, std::string_vie
     // whose acquire semaphore signals late) cannot freeze the message loop into Windows' "not responding" (unfocused-not-responding).
     const VkResult r = [&] {
         MC2_LOAD_SCOPE("gpuwait.timeline");
+        // One row per caller, named "gpuwait.<why>" so it stays a gpu_wait row; the names live in a map node, so the view stays valid.
+        static std::mutex byWhyMutex;
+        static std::map<std::string, std::string, std::less<>> byWhyNames;
+        std::string_view byWhyName;
+        { const std::scoped_lock byWhyLock(byWhyMutex);
+          auto it = byWhyNames.find(why);
+          if (it == byWhyNames.end()) it = byWhyNames.emplace(std::string(why), "gpuwait." + std::string(why)).first;
+          byWhyName = it->second; }
+        mc2::load::Scope byWhy(mc2::load::entry(byWhyName));
         if (present_thread::onWorker()) return vkWaitSemaphores(device_, &wi, timeoutNs);
         constexpr uint64_t kSliceNs = 50ull * 1000 * 1000;
         for (uint64_t left = timeoutNs;;) {
             const VkResult sliced = vkWaitSemaphores(device_, &wi, left < kSliceNs ? left : kSliceNs);
             if (sliced != VK_TIMEOUT || left <= kSliceNs) return sliced;
+            if (infra::deviceLostLatched()) infra::deviceLost();
             if (left != UINT64_MAX) left -= kSliceNs;
             present_thread::pumpWindowMessages();
         }
@@ -1435,6 +1477,7 @@ bool VulkanContext::wait(const GpuTicket& t, uint64_t timeoutNs, std::string_vie
     // Only a wait that blocked is counted; a one-shot caller's open scope counts its own.
     if (!mc2_hitch2::inOneShotScope()) mc2_hitch2::noteWait(mc2_hitch2::kSlot, why, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - waitT0).count());
     if (r != VK_SUCCESS) ctxlog("timeline wait for %.*s ended with VkResult=%d (ticket gfx=%llu).", static_cast<int>(why.size()), why.data(), static_cast<int>(r), static_cast<unsigned long long>(t.gfx));
+    infra::checkDeviceResult(r, "vkWaitSemaphores");
     if (r == VK_SUCCESS && t.gfx > hostSyncedGfx_) hostSyncedGfx_ = t.gfx;
     poll();
     return tracker_.isComplete(t);
@@ -1456,7 +1499,7 @@ bool VulkanContext::hostSynced(const GpuTicket& t, std::string_view why) const {
     const VkResult r = vkWaitSemaphores(device_, &wi, 0);
     if (r == VK_SUCCESS) { hostSyncedGfx_ = t.gfx; return true; }
     if (r != VK_TIMEOUT) ctxlog("timeline host sync for %.*s ended with VkResult=%d (ticket gfx=%llu).", static_cast<int>(why.size()), why.data(), static_cast<int>(r), static_cast<unsigned long long>(t.gfx));
-    if (r == VK_ERROR_DEVICE_LOST) infra::deviceLost();
+    infra::checkDeviceResult(r, "vkWaitSemaphores (host sync)");
     return false;
 }
 

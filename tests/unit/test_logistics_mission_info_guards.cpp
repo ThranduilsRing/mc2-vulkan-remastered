@@ -111,8 +111,24 @@ TEST_CASE("campaign missions: a hidden seventh mission is allowed; seven visible
     LogisticsMissionInfo visible;
     CHECK(initFrom(visible, "lmi_guard_visible7", campaign(false).c_str()));
     count = 8;
-    CHECK(visible.getCurrentMissions(names, count) != 0);
-    CHECK(count == 7);
+    CHECK(visible.getCurrentMissions(names, count) == 0);
+    CHECK(count == 6);   // seven visible: six are listed, in the author's order
+    CHECK(std::string(names[5]) == "lmi_seven_5");
+    auto& infos = visible.groups[0].infos;
+    infos[0]->completed = true;   // finish one: the seventh moves up, the finished one drops out of the six
+    count = 8;
+    CHECK(visible.getCurrentMissions(names, count) == 0);
+    CHECK(count == 6);
+    CHECK(std::string(names[0]) == "lmi_seven_1");
+    CHECK(std::string(names[5]) == "lmi_seven_6");
+    infos[0]->completed = false;
+    infos[6]->mandatory = true;   // a mandatory seventh is never left out
+    count = 8;
+    CHECK(visible.getCurrentMissions(names, count) == 0);
+    bool sawSeventh = false;
+    for (int i = 0; i < count; ++i) sawSeventh |= std::string(names[i]) == "lmi_seven_6";
+    CHECK(sawSeventh);
+    CHECK(count == 6);
     for (int i = 0; i < 7; ++i) {
         const std::string stem = "lmi_seven_" + std::to_string(i);
         std::remove((stem + ".fit").c_str());

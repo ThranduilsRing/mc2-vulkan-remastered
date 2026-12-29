@@ -95,10 +95,10 @@ with their own tool. See
 ## Licensing
 
 Per [LICENSES.md](../release/notices/LICENSES.md): the tree mixes Microsoft Shared Source
-Limited Permissive code (original `code/`, `mclib/`, `gui/`, `GameOS/`),
-GPLv3 port scaffolding from alariq/mc2, and MIT remaster code.
+Limited Permissive code (the files in `release/notices/microsoft-files.txt`)
+and our own code, which is MIT ([LICENSE](../LICENSE)).
 
 **New contributions are MIT** unless they modify a file from the Microsoft
-Shared Source or GPL buckets, in which case the contribution inherits that
+Shared Source list, in which case the contribution inherits that
 file's license. By submitting a PR you agree to license your contribution
 accordingly.

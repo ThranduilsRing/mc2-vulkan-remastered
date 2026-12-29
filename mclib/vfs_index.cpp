@@ -98,6 +98,9 @@ constexpr mc2cache::CacheKind digestKind{"digests-", ".memo", 1, 16 * 1024 * 102
 constexpr std::string_view digestDir = "cache/vfs";
 uint32_t g_digestBuildKey = 0;
 uint32_t digestVersion() { return 1u ^ g_digestBuildKey; }
+thread_local std::string g_providedKey;
+thread_local std::vector<uint8_t> g_providedBytes;
+thread_local uint64_t g_providedGeneration = 0;
 
 // One bounded, checksummed snapshot. A partial or incompatible snapshot is a miss in its entirety.
 void loadDigestsLocked()
@@ -718,7 +721,7 @@ void flushContentDigests()
 		g_digestDirty = false;
 }
 
-uint64_t contentDigest(std::string_view path, bool verify)
+uint64_t contentDigest(std::string_view path, bool verify, std::vector<uint8_t>* captured)
 {
 	if (path.empty()) return 0;
 	const std::string k = key(path);
@@ -728,11 +731,16 @@ uint64_t contentDigest(std::string_view path, bool verify)
             const auto it = matchData.find(k);
             if (it == matchData.end()) return 0;
             const auto& [name, bytes] = *it;
-            if (!diskBacked(k)) return mc2::content::fastHash(bytes);
+            if (!diskBacked(k)) {
+                const uint64_t digest = mc2::content::fastHash(bytes);
+                if (captured) *captured = bytes;
+                return digest;
+            }
             std::ifstream input(matchDiskFile(k), std::ios::binary | std::ios::ate); // path-audit: loose-only; private match cache
             if (!input || input.tellg() < 0 || input.tellg() > 64 * 1024 * 1024) return 0;
             std::vector<uint8_t> data(static_cast<std::size_t>(input.tellg())); input.seekg(0);
             if (!input.read(reinterpret_cast<char*>(data.data()), data.size())) return 0;
+            // No capture: a disk-backed match file must reach the decoder through the checked open (matchVerifyOpen).
             return mc2::content::fastHash(data);
         }
     }
@@ -805,10 +813,14 @@ uint64_t contentDigest(std::string_view path, bool verify)
 			++pakIo.digestMisses; pakIo.digestBytes += bytes.size(); pakIo.digestMissNs += ioNow() - missBegin;
 			// A corrupt member makes File::open serve another provider's bytes: they are not this pack's content, so the
 			// pack stamp must not memoise them (the fallback file can change while the pack stays untouched).
-			if (!e->pak->find(e->member())) return digest;
+			if (!e->pak->find(e->member())) {
+				if (captured) *captured = std::move(bytes);
+				return digest;
+			}
 			std::lock_guard<std::mutex> dl(g_digestMutex);
 			g_digestMemo[pakMemoKey] = {pstamp, digest};
 			g_digestDirty = true;
+			if (captured) *captured = std::move(bytes);
 			return digest;
 		}
 		if (e->provider == Provider::Fst) {
@@ -847,33 +859,41 @@ uint64_t contentDigest(std::string_view path, bool verify)
 	// Miss: hash the content once.
 	const auto looseMissBegin = ioNow();
 	uint64_t digest = 14695981039346656037ull;
-	std::vector<uint8_t> chunk(64 * 1024);
+	std::vector<uint8_t> chunk(captured ? 0 : 64 * 1024);
+	const auto fail = [&]() { if (captured) captured->clear(); return 0; };
 	if (fst) {
 		File input;
-		if (input.open(k.c_str()) != NO_ERR) return 0;
+		if (input.open(k.c_str()) != NO_ERR) return fail();
 		unsigned long left = input.fileSize();
+		if (captured) captured->resize(left); // the member's own size; stamp.size is the whole archive
+		size_t at = 0;
 		while (left) {
-			const auto count = std::min<unsigned long>(left, static_cast<unsigned long>(chunk.size()));
-			if (input.read(chunk.data(), static_cast<long>(count)) != static_cast<long>(count)) return 0;
-			digest = mc2::content::fastHash(std::span<const uint8_t>(chunk.data(), count), digest);
+			const auto count = std::min<unsigned long>(left, captured ? left : static_cast<unsigned long>(chunk.size()));
+			uint8_t* dst = captured ? captured->data() + at : chunk.data();
+			if (input.read(dst, static_cast<long>(count)) != static_cast<long>(count)) return fail();
+			digest = mc2::content::fastHash(std::span<const uint8_t>(dst, count), digest);
+			at += count;
 			left -= count;
 		}
 	} else {
+		if (captured) captured->resize(static_cast<size_t>(stamp.size));
 		std::ifstream in(physical, std::ios::binary);
-		if (!in) return 0;
+		if (!in) return fail();
 		uint64_t total = 0;
-		while (in) {
-			in.read(reinterpret_cast<char*>(chunk.data()), static_cast<std::streamsize>(chunk.size()));
+		while (total < stamp.size) {
+			const size_t room = captured ? static_cast<size_t>(stamp.size - total) : chunk.size();
+			uint8_t* dst = captured ? captured->data() + total : chunk.data();
+			in.read(reinterpret_cast<char*>(dst), static_cast<std::streamsize>(room));
 			const auto got = static_cast<size_t>(in.gcount());
 			if (!got) break;
-			digest = mc2::content::fastHash(std::span<const uint8_t>(chunk.data(), got), digest);
+			digest = mc2::content::fastHash(std::span<const uint8_t>(dst, got), digest);
 			total += got;
 		}
-		if (total != stamp.size) return 0;   // changed while hashing: no memo, the caller retries
+		if (total != stamp.size || in.peek() != std::char_traits<char>::eof()) return fail();   // changed while hashing: no memo, the caller retries
 	}
 	std::error_code stampError;
 	const auto finalTime = std::filesystem::last_write_time(fst ? archive : physical, stampError);
-	if (stampError || static_cast<int64_t>(finalTime.time_since_epoch().count()) != stamp.mtime) return 0;
+	if (stampError || static_cast<int64_t>(finalTime.time_since_epoch().count()) != stamp.mtime) return fail();
 	if (!digest) digest = 1;
 	++pakIo.digestMisses; pakIo.digestBytes += stamp.size; pakIo.digestMissNs += ioNow() - looseMissBegin;
 	std::lock_guard<std::mutex> dl(g_digestMutex);
@@ -925,11 +945,34 @@ bool matchDataActive() {
     std::lock_guard<std::mutex> lk(g_indexMutex);
     return matchOwns != nullptr;
 }
+void provideOpenedBytes(std::string_view path, std::vector<uint8_t> bytes) {
+	if (bytes.empty()) return;
+	g_providedKey = key(path);
+	g_providedBytes = std::move(bytes);
+	g_providedGeneration = g_generation.load(std::memory_order_relaxed);
+}
+void clearOpenedBytes() {
+	g_providedKey.clear();
+	std::vector<uint8_t>().swap(g_providedBytes);
+}
 OpenedFile openRead(const char* path, const char* req, bool probeOnly)
 {
 	OpenedFile r;
 	if (!path || !path[0]) return r;
 	const std::string k = key(path);
+	// Bytes provided before a mod or match change are stale: drop them.
+	if (!g_providedKey.empty() && g_providedGeneration != g_generation.load(std::memory_order_relaxed)) {
+		g_providedKey.clear();
+		std::vector<uint8_t>().swap(g_providedBytes);
+	}
+	if (!probeOnly && !g_providedKey.empty() && g_providedKey == k && !g_providedBytes.empty()) {
+		r.pakBytes = std::move(g_providedBytes);
+		g_providedKey.clear();
+		std::vector<uint8_t>().swap(g_providedBytes);
+		r.layer = "base-loose";
+		r.owner = "loose";
+		return r;
+	}
     MatchOpenVerifier verifyOpen;
     {
         std::lock_guard<std::mutex> lk(g_indexMutex);

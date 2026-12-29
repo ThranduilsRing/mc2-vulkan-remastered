@@ -807,6 +807,7 @@ bool GVAppearance::recalcBounds (void)
 						{
 							currentLOD = selectLOD;
 							hitNodeId = -1;
+							rotationalNodeIndex = -1;
 
 							BYTE alphaValue = gvShape->GetAlphaValue();
 							gvShape->ClearAnimation();
@@ -861,7 +862,8 @@ bool GVAppearance::recalcBounds (void)
 						if (currentLOD && baseLOD)
 						{
 							currentLOD = 0;
-							
+							rotationalNodeIndex = -1;
+
 							BYTE alphaValue = gvShape->GetAlphaValue();
 							gvShape->ClearAnimation();
 							gvShapeOwner_.reset();

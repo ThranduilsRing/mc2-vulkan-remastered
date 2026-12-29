@@ -446,6 +446,12 @@ TEST_CASE("ktx2 legacy rebuild: a BC5 / BC7 recook hands legacy readers decoded 
         CHECK((*tga)[12] == 4);
         CHECK((*tga)[16] == 32);
     }
+    // A modded pack's marker with a bit depth the TGA writer does not produce is refused, not written as a 16 bpp header over 3-byte pixels.
+    for (const char* kv : {"MC2SRC\0tga 16 8", "MC2SRC\0tga 0 8"}) {
+        auto odd = makeKtx2(141, 4, 4, 16);
+        addMarker(odd, std::string(kv, 15) + '\0');
+        CHECK_FALSE(mc2::vfs::legacyBytesFromKtx2(odd));
+    }
     // A 3 x 2 RGB picture becomes a PNG with stored rows; checksums from Python's zlib.
     auto rgb = makeKtx2(37, 3, 2, 24);
     addMarker(rgb, std::string("MC2SRC\0jpg 3 0", 14) + '\0');

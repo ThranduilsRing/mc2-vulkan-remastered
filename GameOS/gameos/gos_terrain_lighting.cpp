@@ -5,6 +5,7 @@
 #include "light_pool_culling.h"
 #include "beam_lights.h"
 #include "../../code/render_view.h"
+#include "../../code/access_flash.h"   // ACCESS-07 Reduce flashes (header-only)
 #include "local_light_shadow.h"   // LOCAL-LIGHTS-2: shadow tile selection
 #include "visual_tuning_profile.h"
 #include "vulkan_shadow_island_live.h"   // mc2_vk_local_shadows_capable
@@ -912,8 +913,10 @@ void mc2::beam_lights::appendFrameLights() {
     };
     if (!beamLighting) { beams.budget = kLegacyBudget; beams.maxSamples = kLegacyMaxSamples; }
     // Night-only look gain (tuning key beamNightLightScale). Day keeps 1.
-    const float nightGain = !eye->isNight ? 1.0f
-        : (beamLighting ? visualTuning_environment().legacyTuning.at("beamNightLightScale") : kLegacyGain);
+    // Reduce flashes (default off: x1) dims the beam and the impact light alike; both take this gain.
+    const float nightGain = (!eye->isNight ? 1.0f
+        : (beamLighting ? visualTuning_environment().legacyTuning.at("beamNightLightScale") : kLegacyGain))
+        * mc2::access::flashScale(mc2::options::current().reduceFlashes);
     const float nightRadius = 1.0f;
     for (const auto& fx : mc2::render_view::list().fx) {
         if (fx.kind != mc2::render_view::FxPacket::Kind::Bolt ||

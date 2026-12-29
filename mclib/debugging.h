@@ -14,7 +14,6 @@
 #include "mc2_czstring.h"
 #include<stdio.h>
 #include<gameos.hpp>
-//#include<gameos/toolos.hpp>
 
 //---------------------------------------------------------------------------
 

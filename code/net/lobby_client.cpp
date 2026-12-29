@@ -593,6 +593,9 @@ void LobbyClient::cancel() {
 
 void LobbyClient::cancelLocked() {
     ++gen_;
+    backoff_ = 0;   // a cancelled match's error backoff must not delay the next match
+    nextAllowed_ = Clock::now();
+    reregAllowed_ = nextAllowed_;
     std::erase_if(jobs_, [](const Job& j) { return j.kind != Job::Kind::Close; });
     events_.clear();
     hosting_ = listPending_ = false;
@@ -655,7 +658,7 @@ void LobbyClient::reRegister(const Job& job) {
         event.kind = LobbyEvent::Kind::Reopening;
         events_.push_back(std::move(event));
         seen_.clear();
-        nextAllowed_ = Clock::now() + std::chrono::seconds(std::min(60, 2 << std::min(reregs_++, 5)));   // a game forgotten again and again is not registered in a loop
+        reregAllowed_ = Clock::now() + std::chrono::seconds(std::min(60, 2 << std::min(reregs_++, 5)));   // a game forgotten again and again is not registered in a loop
         Job h;
         h.kind = Job::Kind::Host;
         h.gen = gen_;
@@ -670,14 +673,20 @@ void LobbyClient::run() {
     for (;;) {
         cv_.wait(lk, [&] { return stop_ || !jobs_.empty() || hosting_; });
         if (stop_) return;
-        if ((jobs_.empty() || jobs_.front().kind != Job::Kind::Close) && Clock::now() < nextAllowed_) {
-            cv_.wait_until(lk, nextAllowed_);
+        const auto now = Clock::now();
+        // A Close always goes; the network backoff holds the rest; a re-register Host job also waits for its own delay.
+        const auto held = [&](const Job& j) {
+            return j.kind != Job::Kind::Close && (now < nextAllowed_ || (j.kind == Job::Kind::Host && now < reregAllowed_));
+        };
+        const auto ready = std::find_if_not(jobs_.begin(), jobs_.end(), held);
+        if (jobs_.empty() ? now < nextAllowed_ : ready == jobs_.end()) {
+            cv_.wait_until(lk, now < nextAllowed_ ? nextAllowed_ : reregAllowed_);
             continue;
         }
         Job job;
         if (!jobs_.empty()) {
-            job = std::move(jobs_.front());
-            jobs_.pop_front();
+            job = std::move(*ready);
+            jobs_.erase(ready);
         } else {
             job.kind = Job::Kind::Wait;
             job.gen = gen_;

@@ -103,5 +103,9 @@ class LoadScreen: public LogisticsScreen
 };
 
 
+// True once the loading screen's doors have finished opening (or when no loading screen is up).
+bool loadingDoorsOpen();
+
 //*************************************************************************************************
 #endif  // end of file ( LoadScreen.h )
+

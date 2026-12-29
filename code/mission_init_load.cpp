@@ -33,6 +33,8 @@
 #include "mission_input_guard.h"
 #include "../GameOS/gameos/load_scope.h"
 
+extern "C" void mc2_vk_sky_acquire_hdri_early(void);
+
 using enum MissionLoadType;
 
 // Read the warrior count and set up the brain-load counters.
@@ -55,7 +57,7 @@ void Mission::initWarriorsHeader(MissionInitFrame& f) {
 	// MC2_VERIFY reclassified from gosASSERT (slice MC2-VERIFY-LIVE-1): the
 	// 1-based warrior loops below index warriorList[numWarriors] -- a
 	// file-supplied count >= MAX_WARRIORS reads past the static array.
-	if (!MC2_VERIFY(static_cast<long>(numWarriors) < MAX_WARRIORS,
+	if (!MC2_VERIFY(numWarriors < static_cast<unsigned long>(MAX_WARRIORS),
 			"Mission::init: NumWarriors %lu exceeds MAX_WARRIORS-1 (%d) -- bounding",
 			numWarriors, MAX_WARRIORS - 1))
 		numWarriors = MAX_WARRIORS - 1;
@@ -106,12 +108,19 @@ void Mission::loadWarriors(MissionInitFrame& f) {
 		
 			long result = pilotFile.open(pilotFullFileName);
 			// MC2_VERIFY reclassified from gosASSERT (slice MC2-VERIFY-LIVE-1)
-			MC2_VERIFY(result == NO_ERR, "Mission::init: warrior profile open failed: %s",
-				static_cast<const char*>(pilotFullFileName));
-			result = pilot->init(&pilotFile);
-			// MC2_VERIFY reclassified from gosASSERT (slice MC2-VERIFY-LIVE-1)
-			MC2_VERIFY(result == NO_ERR, "Mission::init: warrior init failed: %s",
-				static_cast<const char*>(pilotFullFileName));
+			const bool profileOpened = pilotFile.isOpen();
+			if (!MC2_VERIFY(result == NO_ERR, "Mission::init: warrior profile open failed: %s",
+					static_cast<const char*>(pilotFullFileName)))
+				mc2::content::error(mc2::content::Kind::MissionData, static_cast<const char*>(pilotFullFileName),
+					profileOpened ? "warrior profile is malformed" : "warrior profile open failed; pilot uses defaults");
+			if (profileOpened) {
+				result = pilot->init(&pilotFile);
+				// MC2_VERIFY reclassified from gosASSERT (slice MC2-VERIFY-LIVE-1)
+				if (!MC2_VERIFY(result == NO_ERR, "Mission::init: warrior init failed: %s",
+						static_cast<const char*>(pilotFullFileName)))
+					mc2::content::error(mc2::content::Kind::MissionData, static_cast<const char*>(pilotFullFileName),
+						"warrior profile init failed; pilot uses defaults");
+			}
 			
 			pilotFile.close();
 			
@@ -211,10 +220,16 @@ bool missionFitOpordApplies(const MissionFitBrain& brain, unsigned long numWarri
 void Mission::loadMissionFitOpord(MissionInitFrame& f) {
 	auto& missionFileName = f.missionFileName; auto& numWarriors = f.numWarriors;
 	const bool opordEnabled = mc2::brainpolicy::techBrain();
+	bool authoredLoaded = false;
 	File authoredFile;
 	if (authoredFile.open(missionFileName) == NO_ERR) {
-		authoredMissionText.resize(authoredFile.getLength());
-		authoredFile.read(reinterpret_cast<MemoryPtr>(authoredMissionText.data()), static_cast<long>(authoredMissionText.size()));
+		const unsigned long authoredSize = authoredFile.getLength();
+		authoredMissionText.resize(authoredSize);
+		authoredLoaded = authoredFile.read(reinterpret_cast<MemoryPtr>(authoredMissionText.data()), static_cast<long>(authoredSize)) == static_cast<long>(authoredSize);
+		if (!authoredLoaded) {
+			authoredMissionText.clear();
+			mc2::content::error(mc2::content::Kind::MissionData, static_cast<const char*>(missionFileName), "mission file read failed; order data unavailable");
+		}
 	}
 	// BRAIN-MISSIONFIT-OPORD-CONSUMER-1: drive declarative patrol from the inline Brain{}
 	// PrimaryOPORD blocks in mission.fit (carver_v_enhanced format). FitIniFile cannot see
@@ -222,16 +237,14 @@ void Mission::loadMissionFitOpord(MissionInitFrame& f) {
 	// NOT fopen). Gate MC2_BRAIN_MISSIONFIT_OPORD (default OFF). Populates the existing
 	// MechBrainRuntime patrol structures (BRAIN-OPORD-COREPATROL-1); the brain bundle drives them
 	// (the patrol FIELDS persist through later _ai.fit/tactic loaders, which only touch mode).
-	if (opordEnabled) {
-		File mfFile;
-		if (mfFile.open(missionFileName) == NO_ERR) {
-			unsigned long mfSz = mfFile.getLength();
-			char* mfBuf = static_cast<char*>(malloc(mfSz + 1));
-			if (mfBuf) {
-				mfFile.read(reinterpret_cast<MemoryPtr>(mfBuf), static_cast<long>(mfSz));
-				mfBuf[mfSz] = '\0';
-				MissionFitBrain* mfBrains = static_cast<MissionFitBrain*>(malloc(sizeof(MissionFitBrain) * 128));
-				int mfN = mfBrains ? parseMissionFitBrains(mfBuf, mfBrains, 128) : 0;
+	if (opordEnabled && authoredLoaded) {
+		{
+			MissionFitBrain* mfBrains = static_cast<MissionFitBrain*>(malloc(sizeof(MissionFitBrain) * 128));
+			if (!mfBrains) {
+				mc2::content::error(mc2::content::Kind::MissionData, static_cast<const char*>(missionFileName), "mission order block allocation failed; AI orders not loaded");
+			}
+			if (mfBrains) {
+				int mfN = parseMissionFitBrains(authoredMissionText.c_str(), mfBrains, 128);
 				int mfPatrol = 0, mfGuard = 0, mfSentry = 0, mfEscort = 0, mfOther = 0;
 				for (int r = 0; r < mfN; ++r) {
 					const MissionFitBrain& b = mfBrains[r];
@@ -355,10 +368,8 @@ void Mission::loadMissionFitOpord(MissionInitFrame& f) {
 						authoredOpordPilots.push_back(static_cast<std::uint32_t>(b.warriorIndex));
 				}
 				mc2::fmt::print_err("[MISSIONFIT_OPORD] parsed {:d} Brain{{}} record(s): patrol={:d} guard={:d} sentry={:d} escort={:d} other={:d}\n", mc2::fmt::as_i32(mfN), mc2::fmt::as_i32(mfPatrol), mc2::fmt::as_i32(mfGuard), mc2::fmt::as_i32(mfSentry), mc2::fmt::as_i32(mfEscort), mc2::fmt::as_i32(mfOther));
-				if (mfBrains) free(mfBrains);
-				free(mfBuf);
+				free(mfBrains);
 			}
-			mfFile.close();
 		}
 	}
 }
@@ -710,7 +721,8 @@ void Mission::initSpawnActors(MissionLoadType loadType) {
 				if (parts[i].commanderID == -1)
 					loadEm = false;
 			if (loadEm) {
-				ObjectTypePtr objType = ObjectManager->getObjectType(parts[i].objNumber);
+				ObjectTypePtr objType;
+					{ MC2_LOAD_SCOPE("spawn.getObjectType"); objType = ObjectManager->getObjectType(parts[i].objNumber); }
 				if (objType)
 					switch (objType->getObjectTypeClass()) 
 					{
@@ -1134,6 +1146,7 @@ void Mission::initFinalizeGeometry() {
     // Camera activation selects this same source later. Select it before the
     // load barrier so sky/water upload the mission HDRI rather than the boot sky.
     GameAdapters::SkyWeather::missionLoaded(static_cast<int>(theSkyNumber));
+    mc2_vk_sky_acquire_hdri_early();
     // The load barrier bakes the static shadows (F1); they key on the terrain sun, which the first frame's camera sets. Set the same one now.
     // Bake reference = the state at load (Camera::bakeReferenceLighting): the forest bake and the shadow bake read the load-time sun.
     { const glm::vec3 sun = eye->sunDirection(); gos_SetTerrainLightDir(sun.x, sun.y, sun.z);

@@ -29,6 +29,8 @@ TEST_CASE("vfx_frozen/fresh processes cover MLR and the GPU harvest gate vectors
         CHECK(runContractChild(executable, {"--no-breaks", "--test-case=vfx_frozen/*"}) == 0);
     }
     CHECK(runContractChild(executable, {"--no-breaks", "--test-case=vfx_mesh/*"}) == 0);
+    // Cases of that program which nothing else starts.
+    CHECK(runContractChild(executable, {"--no-breaks", "--test-case=vfx_bounds/*,carbon_mclib/*,gos_image_pool/*,fx_clone/*,fx_playback/spec*"}) == 0);
     {
         ContractEnvironment nativePert{mc2::gate::name<"MC2_VFX_ORACLE_SHAPE">(), "1"};
         ContractEnvironment gpu{mc2::gate::name<"MC2_GPU_PARTICLES">(), "1"};
@@ -50,13 +52,14 @@ TEST_CASE("fx_playback/native playback matches the isolated legacy oracle")
     }
 }
 
+// The case lives in this program: a selected build has no mc2_tests.exe beside it, so the child is the running executable.
 TEST_CASE("contract process/quoted \"arguments\" and long argv")
 {
     const auto path = std::filesystem::temp_directory_path() /
         ("mc2 child " + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".log");
     struct Cleanup { std::filesystem::path p; ~Cleanup() { std::filesystem::remove(p); } } cleanup{path};
     const auto output = "--out=" + path.string();
-    CHECK(runContractChild(contractExecutable("mc2_tests"), {"--count", "--no-colors",
+    CHECK(runContractChild(mc2::platform::CurrentExecutable(), {"--count", "--no-colors",
         "--test-case=contract process/quoted \"arguments\" and long argv", output.c_str(),
         "--no-breaks", "--no-breaks", "--no-breaks", "--no-breaks", "--no-breaks", "--no-breaks",
         "--no-breaks", "--no-breaks", "--no-breaks", "--no-breaks", "--no-breaks", "--no-breaks", "--no-breaks"}) == 0);

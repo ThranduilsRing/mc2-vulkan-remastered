@@ -55,7 +55,12 @@ struct StatusScope {
 inline std::string statusText(const StatusSnapshot& s) {
     const char* base = nullptr;
     switch (s.step) {
-        case Step::Shaders: base = "Preparing shaders for your graphics card (first time only)"; break;
+        case Step::Shaders: {   // one sentence with the count inside it
+            if (s.total == 0) return "Preparing graphics for your card. Only the first time.";
+            char line[96];
+            std::snprintf(line, sizeof(line), "Preparing graphics for your card: %u of %u. Only the first time.", s.done > s.total ? s.total : s.done, s.total);
+            return line;
+        }
         case Step::Textures: base = "Loading textures"; break;
         case Step::Terrain: base = "Building terrain"; break;
         case Step::Shadows: base = "Preparing shadows"; break;

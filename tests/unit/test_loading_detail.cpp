@@ -8,8 +8,6 @@ using mc2::loaddetail::Info;
 TEST_CASE("loading detail: stage, memory and settings lines") {
     Info i;
     i.stage = "Terrain textures";
-    i.hasProgress = true;
-    i.progress = 48.5f;
     i.ramUsed = 10522669824ull;
     i.ramTotal = 34359738368ull;
     i.vramUsed = 3ull << 29;
@@ -18,7 +16,7 @@ TEST_CASE("loading detail: stage, memory and settings lines") {
     i.height = 2160;
     i.preset = "High";
     CHECK(format(i) ==
-          "Terrain textures 48%\n"
+          "Terrain textures\n"
           "RAM   9.8 / 32.0 GB\n"
           "VRAM  1.5 / 2.0 GB\n"
           "3840x2160  Preset High\nQuality High  Shadows High  Textures Ultra  AA SMAA 1x");
@@ -27,7 +25,8 @@ TEST_CASE("loading detail: stage, memory and settings lines") {
 TEST_CASE("load status: text per step, counts only where known, step changes dwell") {
     using namespace mc2::load;
     CHECK(statusText({Step::None, 0, 0}).empty());
-    CHECK(statusText({Step::Shaders, 37, 108}) == "Preparing shaders for your graphics card (first time only)  37 / 108");
+    CHECK(statusText({Step::Shaders, 37, 108}) == "Preparing graphics for your card: 37 of 108. Only the first time.");
+    CHECK(statusText({Step::Shaders, 3, 0}) == "Preparing graphics for your card. Only the first time.");
     CHECK(statusText({Step::Textures, 5, 0}) == "Loading textures");
     CHECK(statusText({Step::Shadows, 9, 4}) == "Preparing shadows  4 / 4");   // a count never reads past its total
     CHECK(statusText({Step::Sky, 0, 0}) == "Loading sky");
@@ -40,17 +39,17 @@ TEST_CASE("load status: text per step, counts only where known, step changes dwe
     CHECK(dwell.show("terrain_data_ready", 1000) == "Building terrain");   // no explicit step: the phase names it
     setStatus(Step::Shaders, 1, 108);
     CHECK(dwell.show("terrain_data_ready", 1100) == "Building terrain");   // inside the dwell: the old line stays
-    CHECK(dwell.show("terrain_data_ready", 1800).find("Preparing shaders") == 0);
+    CHECK(dwell.show("terrain_data_ready", 1800).find("Preparing graphics") == 0);
     setStatus(Step::Shaders, 2, 108);
-    CHECK(dwell.show("terrain_data_ready", 1810).find("2 / 108") != std::string::npos);   // counts move at once
+    CHECK(dwell.show("terrain_data_ready", 1810).find("2 of 108") != std::string::npos);   // counts move at once
     setStatus(Step::None);
 }
 
 TEST_CASE("loading detail: the status line goes last and only when set") {
     Info i;
     const auto plain = format(i);
-    i.status = "Preparing shaders for your graphics card (first time only)  37 / 108";
-    CHECK(format(i) == plain + "\nPreparing shaders for your graphics card (first time only)  37 / 108");
+    i.status = "Preparing graphics for your card: 37 of 108. Only the first time.";
+    CHECK(format(i) == plain + "\nPreparing graphics for your card: 37 of 108. Only the first time.");
 }
 
 TEST_CASE("loading detail: unknown values read n/a and a level past its table falls back to the first") {
@@ -64,9 +63,6 @@ TEST_CASE("loading detail: unknown values read n/a and a level past its table fa
           "RAM   n/a\n"
           "VRAM  n/a\n"
           "Preset Custom\nQuality Potato  Shadows Potato  Textures Low  AA FSR 3.1");
-    i.hasProgress = true;
-    i.progress = 250.f;
-    CHECK(format(i).substr(0, 13) == "Mission 100%\n");
     i.vramBudget = 2ull << 30;
     CHECK(format(i).find("VRAM  n/a\n") != std::string::npos);
     i.vramUsed = 0;
@@ -75,4 +71,46 @@ TEST_CASE("loading detail: unknown values read n/a and a level past its table fa
     named.stage = "Mission";
     named.mission = "Scouting Patrol";
     CHECK(format(named).starts_with("Mission: Scouting Patrol\n"));
+}
+
+TEST_CASE("loading detail: mission goals are cached per mission and list visible primary goals first") {
+    struct Goal {
+        bool hidden = false, active = true;
+        int priority = 2;
+        std::string text;
+        bool IsHiddenTrigger() const { return hidden; }
+        bool IsActive() const { return active; }
+        int Priority() const { return priority; }
+        std::string LocalizedDescription() const { return text; }
+    };
+    Goal hidden{true, true, 1, "Hidden"}, done{false, false, 1, "Inactive"}, second{false, true, 2, "Secondary"}, first{false, true, 1, "Primary"};
+    struct Goals { std::vector<Goal*> items; auto begin() const { return items.begin(); } auto end() const { return items.end(); } } goals{{&hidden, &done, &second, &first}};
+    using namespace mc2::loaddetail;
+    cacheGoalsFrom(goals, "MC2_07.fit");
+    CHECK(goalsFor("mc2_07") == (std::vector<std::string>{"Primary", "Secondary"}));
+    CHECK(goalKey("MC2_07.FIT") == "mc2_07");
+    CHECK(goalsFor("mc2_08").empty());
+    setGoals("mc2_08", {});
+    CHECK(goalsFor("mc2_08").empty());
+    CHECK(goalsFor("mc2_07").empty());
+}
+
+TEST_CASE("loading detail: goal text grows with the detail size") {
+    using mc2::loaddetail::goalFontSize;
+    CHECK(goalFontSize(11) >= 17);
+    CHECK(goalFontSize(11) <= 22);
+    CHECK(goalFontSize(22) > goalFontSize(11));
+    CHECK(goalFontSize(1) >= 8);
+}
+
+TEST_CASE("loading detail: goal size fits the panel and numbered goals get no bullet") {
+    using namespace mc2::loaddetail;
+    CHECK(minGoalFontSize(16) == 20);
+    CHECK(goalFontSizeToFit(16, 200.f, [](int) { return std::size_t{1}; }) == 28);
+    CHECK(goalFontSizeToFit(16, 78.f, [](int size) { return size > 22 ? std::size_t{4} : std::size_t{2}; }) == 22);
+    CHECK(goalFontSizeToFit(16, 20.f, [](int) { return std::size_t{3}; }) == 0);
+    CHECK(goalText("1. Destroy") == "1. Destroy");
+    CHECK(goalText("Destroy") == "- Destroy");
+    CHECK(goalCutSuffix(2) == "... +2 more");
+    CHECK(goalCutSuffix(0) == "...");
 }

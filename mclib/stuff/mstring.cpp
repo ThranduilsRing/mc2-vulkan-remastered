@@ -460,7 +460,6 @@ MemoryStream&
    Check_Object(str);
 
    // sebi
-   //size_t string_length;
    uint32_t string_length;
 
 	Read(stream, &string_length);

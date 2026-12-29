@@ -17,6 +17,7 @@ MPLoadMap.cpp			: Implementation of the MPLoadMap component.
 #include "../res/strings.res.h"
 #include"missionbriefingscreen.h"
 #include "mc2fmt.h"
+#include "loading_detail.h"
 #include "vfs.h"
 #include "save_select.h"
 #include "campaign_preview.h"
@@ -47,6 +48,42 @@ static const char* const kMpMissionTypeKey = "game.mcl_mp_loadmap.text.mission_t
 static const char* const kMpMapInfoKey      = "game.mcl_mp_loadmap.text.map_info";
 static const char* const kMpMapKey          = "game.mcl_mp_loadmap.image.this_static_is_for_the_tac_map";
 static constexpr auto kMapGroupKey = "game.mcl_mp_loadmap_list0.combo.campaign_pack";
+
+static void setMapNameToFileName( mc2::czstring pFileName, std::span<char> missionName )
+{
+	mc2::fmt::to_buf_n( missionName.data(), missionName.size(), "{}", mc2::fmt::safe(static_cast<const char*>(pFileName)) );
+}
+
+static void readMapNameFromFile( FitIniFile& file, mc2::czstring pFileName, std::span<char> missionName )
+{
+	missionName[0] = 0;
+	long result = file.seekBlock( "MissionSettings" );
+	if ( NO_ERR != result )
+	{
+		setMapNameToFileName( pFileName, missionName );
+		return;
+	}
+
+	bool bRes = 0;
+
+	result = file.readIdBoolean( "MissionNameUseResourceString", bRes );
+	//Assert( result == NO_ERR, 0, "couldn't find the MissionNameUseResourceString" );
+	if ( bRes )
+	{
+		unsigned long lRes;
+		result = file.readIdULong( "MissionNameResourceStringID", lRes );
+		if ( NO_ERR != result )
+			setMapNameToFileName( pFileName, missionName );
+		else
+			cLoadString( lRes, missionName.data(), static_cast<long>(missionName.size()) );
+	}
+	else
+	{
+		result = file.readIdString( "MissionName", missionName.data(), static_cast<long>(missionName.size()) );
+		if ( NO_ERR != result || missionName[0] == 0 )
+			setMapNameToFileName( pFileName, missionName );
+	}
+}
 
 MPLoadMap::MPLoadMap()
 {
@@ -162,6 +199,7 @@ void MPLoadMap::beginSingleMission()
 	group = 0;
 	groups = {"Stock MC2", "Loose maps"};
 	packRows.clear();
+	cachedLists.clear();
 	if ( !packScan.valid() )
 		packScan = PlayerFrontEnd::scanPackMissions();
 	if ( mapListPage )
@@ -178,6 +216,24 @@ void MPLoadMap::beginSingleMission()
 void MPLoadMap::seedDialog( bool bSeedSingle )
 {
 	mapList.removeAllItems( true );
+
+	if ( bSeedSingle && group >= 0 && group < static_cast<int>( cachedLists.size() ) && cachedLists[group].built )
+	{
+		for ( const auto& row : cachedLists[group].rows )
+		{
+			aLocalizedListItem* pEntry = new aLocalizedListItem();
+			*pEntry = templateItem;
+			pEntry->resize( row.width, pEntry->height() );
+			pEntry->setHiddenText( row.hidden.c_str() );
+			pEntry->setText( row.text.c_str() );
+			pEntry->sizeToText();
+			mapList.AddItem( pEntry );
+		}
+		setDefsElementTextureNode( kMpMapKey, 0 );
+		mapList.SelectItem( 0 );
+		updateMapInfo();
+		return;
+	}
 
 	// Maps come from the merged VFS index (mods + loose + FST), so a mod-only or FST-only map
 	// is listed. Enumerated at menu time only; sorted by key, one entry per name.
@@ -222,6 +278,20 @@ void MPLoadMap::seedDialog( bool bSeedSingle )
 		seedFromFile( "Multi" );
 	}
 
+	if ( bSeedSingle )
+	{
+		if ( group >= static_cast<int>( cachedLists.size() ) )
+			cachedLists.resize( group + 1 );
+		auto& cache = cachedLists[group];
+		cache.built = true;
+		cache.rows.clear();
+		for ( long i = 0; i < mapList.GetItemCount(); i++ )
+		{
+			const auto* item = static_cast<const aLocalizedListItem*>( mapList.GetItem( i ) );
+			cache.rows.push_back( { item->getHiddenText(), item->getText(), static_cast<long>( item->width() ) } );
+		}
+	}
+
 	setDefsElementTextureNode( kMpMapKey, 0 );
 	if ( bSeedSingle )
 		mapList.SelectItem( 0);
@@ -256,7 +326,7 @@ void MPLoadMap::addFile( mc2::czstring pFileName, bool bSeedSingle )
 				pEntry->setHiddenText( mapKey.c_str() );
 				char missionDisplayName[256];
 				strcpy(missionDisplayName, "");
-				getMapNameFromFile(mapKey.c_str(), std::span(missionDisplayName).first(255) );
+				readMapNameFromFile(tmp, mapKey.c_str(), std::span(missionDisplayName).first(255) );
 				if (0 == strcmp("", missionDisplayName))
 				{
 					strcpy(missionDisplayName, mapKey.c_str());
@@ -302,6 +372,8 @@ void MPLoadMap::addFile( mc2::czstring pFileName, bool bSeedSingle )
 			}
 		}
 	}
+	else
+		mc2::fmt::print_err("[MP_LOADMAP] map file open failed: {}\n", mc2::fmt::safe(static_cast<const char*>(path)));
 }
 
 void MPLoadMap::seedFromFile( mc2::czstring pFileName )
@@ -312,6 +384,7 @@ void MPLoadMap::seedFromFile( mc2::czstring pFileName )
 	CSVFile file;
 	if ( NO_ERR != file.open( path ) )
 	{
+		mc2::fmt::print_err("[MP_LOADMAP] mission list open failed: {}\n", mc2::fmt::safe(static_cast<const char*>(path)));
 		Assert( 0, 0, "couldn't open multiplayer mission .csv file" );
 		return;
 	}
@@ -335,10 +408,10 @@ void MPLoadMap::seedFromFile( mc2::czstring pFileName )
 
 void MPLoadMap::seedFromCampaign()
 {
-		FullPathFileName findPath;
-
 		mc2::NewestSave newest;	// order-independent: (group, completedMissions, name) -- see save_select.h
 		FitIniFile tmpFile;
+		char campaignFileName[256];
+		campaignFileName[0] = 0;
 
 		for (auto& leafName : mc2::platform::GlobLooseFiles(savePath, "*.fit"))
 		{
@@ -355,6 +428,11 @@ void MPLoadMap::seedFromCampaign()
 
 					tmpFile.readIdLong( "Group ", group );
 					tmpFile.readIdLong( "CompletedMissions", missions );
+					if (newest.beats(group, missions, leaf))
+					{
+						campaignFileName[0] = 0;
+						tmpFile.readIdString( "CampaignFile", campaignFileName, 255 );
+					}
 					newest.consider( group, missions, leaf );
 				 }
 
@@ -366,26 +444,14 @@ void MPLoadMap::seedFromCampaign()
 
 		 if ( newest.valid() )
 		 {
-			 findPath.init( savePath, newest.name.c_str(), ".fit" );
-			 FitIniFile file;
-			 long group = 0;
-			 long missions = 0;
-			 char campaignFileName[256];
-			 campaignFileName[0] = 0;
-			 if ( NO_ERR == file.open( findPath ) )
-			 {
-				 if ( NO_ERR == file.seekBlock( "General" ) )
-				 {
-					file.readIdLong( "Group ", group );
-					file.readIdLong( "CompletedMissions", missions );
-					file.readIdString( "CampaignFile", campaignFileName, 255 );
-				 }
-			 }
-
+			 long group = newest.group;
+			 long missions = newest.missions;
 			 if ( strlen( campaignFileName ) && ( group || missions ) )
 			 {
 				FitIniFile campaignFile;
-				if ( NO_ERR == campaignFile.open( campaignFileName ) )
+				if ( NO_ERR != campaignFile.open( campaignFileName ) )
+					mc2::fmt::print_err("[MP_LOADMAP] campaign file open failed: {}\n", mc2::fmt::safe(campaignFileName));
+				else
 				{
 					for ( int i = 0; i < group+1; i++ )
 					{
@@ -431,6 +497,7 @@ void MPLoadMap::seedFromCampaign()
 void MPLoadMap::end()
 {
 	LogisticsDialog::end();
+	cachedLists.clear();
 	setDefsElementTextureNode( kMpMapKey, 0 );
 	setDefsElementTextureNode( kMpMapKey, 0 );
 }
@@ -563,6 +630,7 @@ void MPLoadMap::update()
 	if ( bIsSingle && packScan.valid() && packScan.wait_for(std::chrono::seconds(0)) == std::future_status::ready )
 	{
 		packRows = packScan.get();
+		cachedLists.clear(); // groups cached before the scan finished may lack pack missions
 		for ( const auto& row : packRows )
 			if ( std::find(groups.begin(), groups.end(), row.group) == groups.end() )
 				groups.push_back(row.group);
@@ -691,6 +759,9 @@ void MPLoadMap::updateMapInfo()
 			}
 
 			setDefsElementText( kMpMapInfoKey, blurb );
+			CObjectives all( 0 );
+			if ( NO_ERR == file.seekBlock( "Team0Objectives" ) ) all.Read( &file );
+			mc2::loaddetail::cacheGoalsFrom( all, packed ? stem : selMapName );
 
   
 
@@ -743,43 +814,14 @@ void MPLoadMap::getMapNameFromFile( mc2::czstring pFileName, std::span<char> mis
 	FitIniFile file;
 
 	// Mod and FST lists can include a .fit that is not a mission or has no name: show the file name instead of asserting.
-	auto useFileName = [&]() {
-		mc2::fmt::to_buf_n( missionName.data(), missionName.size(), "{}", mc2::fmt::safe(static_cast<const char*>(pFileName)) );
-	};
-
 	missionName[0] = 0;
 	if ( NO_ERR != file.open( static_cast<const char*>(path) ) )
 	{
-		useFileName();
+		setMapNameToFileName( pFileName, missionName );
 		return;
 	}
 
-	long result = file.seekBlock( "MissionSettings" );
-	if ( NO_ERR != result )
-	{
-		useFileName();
-		return;
-	}
-
-	bool bRes = 0;
-
-	result = file.readIdBoolean( "MissionNameUseResourceString", bRes );
-	//Assert( result == NO_ERR, 0, "couldn't find the MissionNameUseResourceString" );
-	if ( bRes )
-	{
-		unsigned long lRes;
-		result = file.readIdULong( "MissionNameResourceStringID", lRes );
-		if ( NO_ERR != result )
-			useFileName();
-		else
-			cLoadString( lRes, missionName.data(), static_cast<long>(missionName.size()) );
-	}
-	else
-	{
-		result = file.readIdString( "MissionName", missionName.data(), static_cast<long>(missionName.size()) );
-		if ( NO_ERR != result || missionName[0] == 0 )
-			useFileName();
-	}
+	readMapNameFromFile( file, pFileName, missionName );
 }
 
 

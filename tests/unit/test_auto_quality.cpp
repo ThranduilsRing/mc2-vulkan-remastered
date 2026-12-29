@@ -72,6 +72,29 @@ TEST_CASE("auto quality/ultra on a 3 to 6 GiB card leaves textures on Auto and s
     CHECK(aq::shownPreset(r, t, d).preset == gp::Preset::Custom);   // a changed row is Custom
 }
 
+TEST_CASE("auto quality/Steam Deck gets Medium at 75 percent with ray-traced shadows off, shown as Medium") {
+    for (const unsigned id : {0x163Fu, 0x1435u}) {   // LCD and OLED
+        auto d = dev("AMD Custom GPU 0405", 1, 8192, true, true);
+        d.vendorId = 0x1002; d.deviceId = id;
+        const aq::Pick p = aq::pickPreset(d);
+        CHECK(p.tier == aq::Tier::Deck);
+        CHECK(p.preset == gp::Preset::Medium);
+        mo::RenderOptions r; gp::Toggles t;
+        aq::applyPick(p, r, t);
+        CHECK(r.renderScale == doctest::Approx(0.75f));
+        CHECK_FALSE(r.rtSunShadows);
+        CHECK_FALSE(r.rtTreeShadows);
+        CHECK(r.shadowQuality == 1);   // the rest is Medium
+        mo::clampToDevice(r, d);
+        CHECK(aq::shownPreset(r, t, d).preset == gp::Preset::Medium);
+        const std::string saved = "FITini\r\n[MechCommander2]\r\nf RenderScale = 1\r\nFITend\r\n";
+        CHECK(aq::hasSavedGraphics(saved));   // saved player settings always win
+    }
+    auto other = dev("Radeon 780M, 32 GB RAM", 1, 16384, true, true);   // another integrated card keeps today's choice
+    other.vendorId = 0x1002; other.deviceId = 0x15BF;
+    CHECK(aq::pickPreset(other).preset == gp::Preset::High);
+}
+
 TEST_CASE("auto quality/a card without ray queries has RT forced off and its rows disabled, and still matches its preset") {
     const auto noRt = dev("GTX 1050 Ti", 2, 4096, false);
     const auto rt = dev("RTX 4060", 2, 8188, true);

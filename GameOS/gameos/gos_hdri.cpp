@@ -229,6 +229,13 @@ struct HdriPrefetch {
 };
 HdriPrefetch g_hdriPrefetch;
 
+void dropHdriPrefetch()
+{
+    g_hdriPrefetch.job = {};
+    g_hdriPrefetch.result.reset();
+    g_hdriPrefetch.path.clear();
+}
+
 void startHdriPrefetch(mc2::czstring path)
 {
     auto input = snapshotHdriSource(path);
@@ -259,15 +266,23 @@ void gos_PrefetchDefaultSky()
     if (gosPostProcess* pp = getGosPostProcess()) pp->prefetchDefaultSky();
 }
 
+void gos_PrefetchSkyNumber(int skyNumber)
+{
+    if (gosPostProcess* pp = getGosPostProcess()) pp->prefetchSkyNumber(skyNumber);
+}
+
 bool prefetchHdriSource(mc2::czstring path)
 {
-    if (!path || !*path || g_hdriPrefetch.job) return false;
+    if (!path || !*path) return false;
+    if (g_hdriPrefetch.job && g_hdriPrefetch.path != path) dropHdriPrefetch();
+    if (g_hdriPrefetch.job) return false;
     startHdriPrefetch(path);
     return true;
 }
 
 bool decodeHdriSource(mc2::czstring path, float* sunAz, bool* sunValid, HdriCpuImage* image)
 {
+    if (g_hdriPrefetch.job && !(path && g_hdriPrefetch.path == path)) dropHdriPrefetch();
     if (g_hdriPrefetch.job && path && g_hdriPrefetch.path == path) {
         auto job = std::move(g_hdriPrefetch.job);
         auto res = std::move(g_hdriPrefetch.result);

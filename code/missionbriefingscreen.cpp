@@ -28,6 +28,7 @@
 #include"gamesound.h"
 #include "mc2fmt.h"
 #include "mission_init_caps.h"
+#include "loading_detail.h"
 
 
 constexpr int MAP_INDEX = 32;
@@ -772,6 +773,7 @@ void MissionBriefingScreen::begin()
 	cool to call any of the Status() functions of this instance of objectives (access violation
 	may ensue).*/
 	Objectives.Read(&fitFile);
+	mc2::loaddetail::cacheGoalsFrom( Objectives, missionName );
 
 	gosASSERT( Objectives.Count() < MAX_OBJECTIVES );
 
@@ -842,7 +844,8 @@ void MissionBriefingScreen::begin()
 	}
 
 
-	addLBItem( blurb, 0xff005392, -1 );
+	if ( blurb[0] )	// a missing or empty Blurb adds no blank row
+		addLBItem( blurb, 0xff005392, -1 );
 
 	// MCO's extra briefing text: Blurb3 / Blurb4 / Blurb5 (story continuation, tactical information, story). Stock missions have none.
 	auto readBlurb = [&]( std::string_view key ) -> std::string

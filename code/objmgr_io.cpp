@@ -1162,11 +1162,18 @@ long GameObjectManager::Load (PacketFilePtr file, long packetNum, bool managerVa
 			} else file->readPacket(packetNum, reinterpret_cast<MemoryPtr>(&data));
 			packetNum++;
 
+			ObjectTypePtr objType = savedObjectType(data.objectTypeNum, i);
+			if (objType && objType->getObjectTypeClass() != BUILDING_TYPE)
+			{
+				mc2::fmt::print_err("[SAVE v1] event=object_skipped reason=wrong_object_type slot={:d} type={:d}\n",
+					mc2::fmt::as_i32(i), mc2::fmt::as_i32(data.objectTypeNum));
+				objType = nullptr;
+			}
+
 			BuildingPtr obj = new Building; 
 			objList[i] = buildings[curBuildingNum] = obj;
 			objList[i]->setHandle(i);
 
-			ObjectTypePtr objType = savedObjectType(data.objectTypeNum, i);
 			if (objType)	//We have an object type to copy from!!
 			{
 

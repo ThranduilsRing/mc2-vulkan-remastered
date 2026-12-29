@@ -288,6 +288,10 @@ void execSetCameraPosition(void) {
 	//		RETURN: NONE
 
 	float* camPos = ABLi_popRealPtr();
+	if (!camPos) {
+		abl_arg_guard_log("execSetCameraPosition", "camPos");
+		return;
+	}
 
 	glm::vec3 result(0.0,0.0,0.0);
 	result.x = camPos[0];
@@ -309,6 +313,10 @@ void execSetCameraGoalPosition (void) {
 
 	float* camPos = ABLi_popRealPtr();
 	float time = ABLi_popReal();
+	if (!camPos) {
+		abl_arg_guard_log("execSetCameraGoalPosition", "camPos");
+		return;
+	}
 
 	glm::vec3 result(0.0,0.0,0.0);
 	result.x = camPos[0];
@@ -375,6 +383,10 @@ void execSetCameraRotation (void) {
 	//		RETURN: NONE
 
 	float* camRot = ABLi_popRealPtr();
+	if (!camRot) {
+		abl_arg_guard_log("execSetCameraRotation", "camRot");
+		return;
+	}
 
 	glm::vec3 result(0.0,0.0,0.0);
 	
@@ -397,6 +409,10 @@ void execSetCameraGoalRotation (void) {
 
 	float* camRot = ABLi_popRealPtr();
 	float time = ABLi_popReal();
+	if (!camRot) {
+		abl_arg_guard_log("execSetCameraGoalRotation", "camRot");
+		return;
+	}
 
 	glm::vec3 result(0.0,0.0,0.0);
 	result.x = camRot[0];
@@ -824,6 +840,13 @@ void execRequestHelp (void) {
 	float enemyRadius = ABLi_popReal();
 	long priority = ABLi_popInteger();
 
+	if (!friendlyCenter || !enemyCenter) {
+		if (!friendlyCenter) abl_arg_guard_log("execRequestHelp", "friendlyCenter");
+		if (!enemyCenter) abl_arg_guard_log("execRequestHelp", "enemyCenter");
+		ABLi_pushReal(0.0);
+		return;
+	}
+
 	if (CurWarrior->getTeam()) {
 		glm::vec3 friendlyPos;
 		friendlyPos.x = friendlyCenter[0];
@@ -859,6 +882,12 @@ void execRequestTarget (void) {
 
 	float* center = ABLi_popRealPtr();
 	float radius = ABLi_popReal();
+
+	if (!center) {
+		abl_arg_guard_log("execRequestTarget", "center");
+		ABLi_pushInteger(0);
+		return;
+	}
 
 	if (CurWarrior && CurWarrior->getTeam()) {
 		glm::vec3 friendlyPos;

@@ -10,6 +10,7 @@
 #include "file.h"
 #include "Gates/gate_cold.h"
 
+#include <limits>
 #include <filesystem>
 #include <process.h>
 
@@ -362,4 +363,13 @@ TEST_CASE("HUNT-022-01: target-priority slots outside [0, 20) are rejected befor
         CHECK(w->setTargetPriority(bad, 2, 0, 200, 97) == -1);
     CHECK(w->setTargetPriority(0, 2, 0, 200, 97) == 0);
     CHECK(w->setTargetPriority(19, 2, 0, 200, 97) == 0);
+}
+
+TEST_CASE("WAIT deadline saturates instead of wrapping to a past time") {
+    CHECK(brainWaitDeadlineMs(1000u, 2.0f) == 3000u);
+    CHECK(brainWaitDeadlineMs(500u, 4294967.0f) == UINT32_MAX);
+    CHECK(brainWaitDeadlineMs(5000u, 9999999.0f) > 5000u);
+    CHECK(brainWaitDeadlineMs(5000u, -3.0f) == 5000u);
+    CHECK(brainWaitDeadlineMs(5000u, std::numeric_limits<float>::quiet_NaN()) == 5000u);
+    CHECK(brainWaitDeadlineMs(5000u, 3.4e38f) == UINT32_MAX);
 }

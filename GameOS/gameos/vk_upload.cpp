@@ -30,10 +30,18 @@ UploadBatch::Span UploadBatch::stage(VulkanContext& ctx, VkDeviceSize bytes) {
     aci.usage = VMA_MEMORY_USAGE_AUTO;
     aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
     aci.requiredFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-    if (!buf.create(ctx.allocator(), ctx.device(), bci, aci, "upload.staging")) return out;
+    if (!buf.create(ctx.allocator(), ctx.device(), bci, aci, "upload.staging")) {
+        mc2::fmt::print_err("[VK_UPLOAD v1] staging buffer allocation failed: {:d} byte upload dropped.\n", mc2::fmt::as_u64(static_cast<unsigned long long>(bytes)));
+        std::fflush(stderr);
+        return out;
+    }
     VmaAllocationInfo info{};
     vmaGetAllocationInfo(ctx.allocator(), buf.allocation(), &info);
-    if (!info.pMappedData) return out;
+    if (!info.pMappedData) {
+        mc2::fmt::print_err("[VK_UPLOAD v1] staging buffer is not mapped: {:d} byte upload dropped.\n", mc2::fmt::as_u64(static_cast<unsigned long long>(bytes)));
+        std::fflush(stderr);
+        return out;
+    }
     out.buffer = buf.get();
     out.ptr = info.pMappedData;
     dedicated_.push_back(std::move(buf));

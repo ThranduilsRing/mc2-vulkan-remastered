@@ -11,6 +11,32 @@
 #include <string_view>
 #include "tick_commit.h"
 #include "diagnostic_trace.h"
+#include "../Gates/gamepad_bindings.h"
+#include "../Platform/WindowInput.hpp"
+
+namespace {
+gos::gamepad::Hotkey gamepadCommandHotkey(int command)
+{
+	gos::gamepad::Hotkey h;
+	const MissionInterfaceManager::Command* commands = MissionInterfaceManager::getCommands();
+	if (!commands || command < 0 || command >= MAX_COMMAND) return h;
+	const long key = commands[command].key;
+	h.scancode = mc2::platform::ScancodeFromGameKey(static_cast<int>(key & 0xFF));
+	h.shift = (key & SHIFT) != 0;
+	h.ctrl = (key & CTRL) != 0;
+	h.alt = (key & ALT) != 0;
+	return h;
+}
+[[maybe_unused]] const bool s_gamepadHotkeyHooked = (gos::gamepad::g_commandHotkey = &gamepadCommandHotkey, true);
+bool gamepadTacticalLive()
+{
+	if (!mission || !mission->isActive()) return false;
+	// The quit/abort question owns the pad: a tactical binding on Ctrl+Enter must not confirm it.
+	const PauseWindow* pw = ControlGui::instance ? ControlGui::instance->getPauseWnd() : nullptr;
+	return !(pw && pw->confirmDialogUp());
+}
+[[maybe_unused]] const bool s_gamepadTacticalHooked = (gos::gamepad::g_tacticalLive = &gamepadTacticalLive, true);
+}
 
 extern void preloadSupportRadioArchive(std::string_view name);
 extern void preloadSupportSample(unsigned id);
@@ -711,6 +737,9 @@ int MissionInterfaceManager::togglePause()
 		if (userInput->getKeyDown(KEY_ESCAPE)) mc2::net::leaveQuestion.escape();
 		return 0;
 	}
+	// The quit/abort question answers Escape on its release: resuming on the press would leave it up for the next pause.
+	if ( bPaused && !bPausedWithoutMenu && controlGui.getPauseWnd() && controlGui.getPauseWnd()->confirmDialogUp() )
+		return 0;
 	if ( !bPausedWithoutMenu )
 	{
 		bPaused ^= 1;

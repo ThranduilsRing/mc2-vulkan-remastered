@@ -53,6 +53,8 @@ private:
 	std::unique_ptr<CPrefs>	openedPrefs;	// the settings when the screen opened: CANCEL puts them back
 	int						curTab;
 	bool			bShowWarning;
+	bool			bSaveError = false;	// ACCEPT could not write options.cfg: the message is up and the page stays open
+	bool			escapeInTab = false;	// the last Escape press belonged to the Graphics tab's DEFAULT question or open list
 
 
 };
@@ -110,8 +112,11 @@ public:
 	void begin() override;
 	void end() override;
 	void cancel();
+	void cancelCapture();
 	void reset( const CPrefs& newPrefs);
 	const char* helpText() const { return hoveredHelp ? hoveredHelp : "Changes show at once. ACCEPT keeps them, CANCEL brings the old ones back."; }
+	bool ownsEscape() { return resetPrompt || listOpen || resolutionList.IsExpanded(); }   // Escape closes the DEFAULT question or the open list
+	bool sizePicked = false;   // end(): the player picked a list size; ACCEPT applies it even when it is the saved one (a window resized by hand)
 
 	int		handleMessage( unsigned long message, unsigned long fromWho ) override;
 
@@ -126,6 +131,7 @@ private:
 	bool fullScreenSel = false;
 	bool legacyHidden = false;
 	const char* hoveredHelp = nullptr;
+	bool listOpen = false;   // drawPanel: a list popup was open at the end of the last frame
 	bool controlsPage = false;   // CONTROLS graphics page (camera, pilot, game rows)
 	std::string openGpuUuid, openMonitor;   // Video card and Monitor at screen open: the Restart tags compare to them
 	bool padWaitReleased = false;   // every pad button was up since the rebind click
@@ -204,11 +210,26 @@ public:
 	int		handleMessage( unsigned long message, unsigned long fromWho ) override;
 
 	void resetCamera();
+	void restorePreview();	// a failed ACCEPT: end() cleared the mech preview, the page stays open
+	bool ownsEscape() const { return colorPanelOpen; }   // Escape closes the CUSTOM COLOR panel, not Options behind it
 
 	private:
+	void layoutSmallPage();   // small screens: readable rows and click areas (1567)
+	void drawUnitColors();    // 1578: palette, base/stripe fields and the CUSTOM COLOR panel (ImGui)
+	void hideColorLegacy();
+	void applyColorPreview();
+	void openColorPanel();
+	void cancelColorPanel();
 
 	SimpleCamera	camera;
 	long aiChoice = 0;
+	bool colorPanelOpen = false;
+	bool colorLegacyHidden = false;
+	bool colorHexEditing = false;
+	int colorTab = 0;              // 0 base, 1 stripe
+	long colorOpenColor[2] = {};   // colours before the panel: CANCEL/Escape restore them
+	float colorHsv[2][3] = {};     // kept while the panel is open, so hue survives S or V reaching zero
+	char colorHex[16] = {};
 };
 
 class HotKeyListItem : public aListItem

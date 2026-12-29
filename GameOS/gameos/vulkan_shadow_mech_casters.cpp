@@ -9,6 +9,7 @@
 
 #include "diagnostic_trace.h"
 #include "mc2fmt.h"
+#include "mc2_diag_verbose.h"
 #include "vk_depth_caster_pipeline.h"
 #include "vk_gpu_profile.h"   // VK-GPU-ZONES: MC2_VK_GPU_SCOPE
 #include "vk_island_util.h"
@@ -244,6 +245,19 @@ void ShadowMechCasters::stage(uint64_t epoch) {
     poseIds_.assign(feed.instanceCount, 0);
     if (mc2vk::rt::scene::sunMoversDemanded())
         for (uint32_t i = 0; i < feed.instanceCount; ++i) poseIds_[i] = mc2vk::rt::scene::moverPoseId(feed.instances64, feed.bones64, feed.instanceCount, feed.boneCount, i);
+    runBoxes_.assign(runs_.size(), {});   // the sun mask's bounds (mover_sun_mask.h)
+    if (mc2vk::rt::scene::sunMoversDemanded())
+        for (size_t r = 0; r < runs_.size(); ++r) {
+            const Mc2MechDrawRun& run = runs_[r];
+            const auto& bones = runBones_.get(feed.vboCpu, vertexCount, feed.geomGen, run.baseVertex, run.vertexCount);
+            runBoxes_[r].resize(run.instanceCount);
+            for (uint32_t k = 0; k < run.instanceCount; ++k) {
+                const uint32_t i = run.instanceBase + k;
+                if (i >= moverKeys_.size() || moverKeys_[i] == 0) continue;
+                const uint32_t base = static_cast<const GpuMechInstance*>(feed.instances64)[i].baseBoneOffset;
+                if (!mc2vk::rt::scene::runBoxes(bones, static_cast<const float*>(feed.bones64), feed.boneCount, base, runBoxes_[r][k])) runBoxes_[r][k].clear();
+            }
+        }
     skinParity_ = parity;
     skinVboBytes_ = feed.vboBytes;
     { ZoneScopedN("MechStage.SkinPlan"); skin_.plan(parity, runs_, std::span<const uint8_t>(static_cast<const uint8_t*>(feed.instances64), static_cast<size_t>(feed.instanceCount) * 64), skinInstances_, vertexCount); }
@@ -258,6 +272,12 @@ void ShadowMechCasters::stage(uint64_t epoch) {
 void ShadowMechCasters::recordSkin(VkCommandBuffer cb) {
     if (!skin_.active() || !hasCasters() || !geomUploaded_) return;
     MC2_VK_GPU_SCOPE(skinScope, cb, "VKIsl.Shadow.Skin");
+    if (mc2DiagVerbose()) {
+        static uint32_t counted = 0;
+        if (counted++ % 120 == 0)
+            mc2::fmt::print_err("[MECH_SKIN_COUNT] shadow runs {} staged {} skinned {} jobs {} vertices {} maxJob {} dispatches 1 barriers 1.\n", runs_.size(), stagedInstances_, skin_.plannedInstances(),
+                                skin_.jobCount(), mc2::fmt::as_u64(skin_.skinnedVertices()), skin_.maxJobVertices());
+    }
     skin_.record(cb, vertexBuf_, skinVboBytes_, boneBuf_[skinParity_].get(), VK_WHOLE_SIZE, 0);
 }
 
@@ -304,6 +324,7 @@ void ShadowMechCasters::collectMovers(std::vector<mc2vk::rt::scene::MoverGeometr
             g.vertexCount = run.vertexCount;
             g.indices = indexAddress_ + static_cast<uint64_t>(run.firstIndex) * 4u;
             g.triangleCount = run.indexCount / 3;
+            if (r < runBoxes_.size() && k < runBoxes_[r].size()) g.boxes = runBoxes_[r][k];
             std::memcpy(g.anchor, moverAnchors_.data() + static_cast<size_t>(i) * 3, sizeof(g.anchor));
             g.pose = i < poseIds_.size() ? mc2vk::rt::scene::moverPoseRun(poseIds_[i], static_cast<uint32_t>(run.baseVertex), run.vertexCount, run.firstIndex, run.indexCount, geomGen_) : 0;
             geos.push_back(g);

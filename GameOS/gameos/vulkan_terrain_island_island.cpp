@@ -15,6 +15,8 @@
 
 
 #include <bit>
+#include "Gates/own/MC2_CLIFF_READS_PROBE.h"
+#include "Gates/own/MC2_GROUND_SKIP_DETAIL.h"
 
 namespace vk_water_detail { bool reflect_live_active(); }
 
@@ -29,7 +31,9 @@ bool make_buffer(TerrainIsland* s, mc2vk::OwnedBuffer& out, VkDeviceSize size, V
     aci.usage = hostVisible ? VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE : VMA_MEMORY_USAGE_AUTO;   // host-visible here = CPU-written, GPU-read: ReBAR device-local where available
     aci.flags = hostVisible ? VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT : 0;
     if (hostVisible) aci.requiredFlags = VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;   // callers write with map+memcpy and no flush
-    if (!out.create(s->allocator, s->device, bci, aci, name, i0, i1)) {
+    // A shader reads a device-address buffer with "Aligned 16" (terrain_patch.slang currentPatch); the driver may report less for a host buffer.
+    const VkDeviceSize minAlign = (usage & VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT) ? 16 : 0;
+    if (!out.create(s->allocator, s->device, bci, aci, name, i0, i1, minAlign)) {
         vlog("vmaCreateBuffer failed."); return false;
     }
     return true;
@@ -617,6 +621,8 @@ void terrain_fill_pipeline(TerrainPipelineBuild& B, const TerrainPipelineRecipe&
         if (!mc2::options::terrainLadder(2)) add(18, 1);
     }
     if (!mc2::gate::get<"MC2_TERRAIN_TAP_CULL">()) add(36, 0);   // TERRAIN-READS-2: every terrain texture read, as before
+    if (mc2::gate::get<"MC2_GROUND_SKIP_DETAIL">()) add(39, 1);   // 1490: skip the stored detail read where live detail fully replaces it
+    if (mc2::gate::get<"MC2_CLIFF_READS_PROBE">()) add(40, 1);   // 1490: measuring only: crApply scan is one constant (flat cliffs)
     // TERRAIN-CACHE-PROTO: the main patches sample the material cache; skirts and the reflected pass keep the live material.
     if (!r.planar && !r.skirt && r.cache) add(35, terrainCacheMode() == 2 ? 3 : 1);
     if (key) {
@@ -645,8 +651,7 @@ void terrain_fill_pipeline(TerrainPipelineBuild& B, const TerrainPipelineRecipe&
 mc2vk::OwnedPipeline build_terrain_pipeline(const TerrainPipelineRecipe& r,
     const mc2::terrain::TerrainSpecKey* key) {
     TerrainPipelineBuild b;
-    const auto driver = r.planar ? mc2vk::getOrCreateEngineVulkanContext().driverId() : VK_DRIVER_ID_MAX_ENUM;
-    terrain_fill_pipeline(b, r, key, driver);
+    terrain_fill_pipeline(b, r, key, r.driver);
     // PERF-54 (MC2_DIAG_TAGS=TERRAIN_SPEC only): every specialisation (id=value), the data size and FNV-1a, the create flags and the recipe
     // fields of each terrain pipeline, so a cold compile and a pipeline-cache hit can be compared line by line. Off by default; no image change.
     if (mc2_diag::tagRequested("TERRAIN_SPEC")) {
@@ -886,6 +891,7 @@ bool init_island(TerrainIsland* s, int w, int h) {
         const int32_t csmDebugSpec = std::atoi(mc2::gate::str<"MC2_SHADOW_DEBUG_MODE">().c_str());
         TerrainPipelineRecipe recipe{s->device, s->vert.get(), s->frag.get(), s->playout.get(),
             s->colorRes->format, s->normalRes->format, s->depthRes->format, csmDebugSpec};
+        recipe.driver = ctx.driverId();
         recipe.cache = cache;
         const bool prepass = !s->planar && mc2::gate::get<"MC2_TERRAIN_DEPTH_PREPASS">();   // PERF-54 A1
         recipe.depthEqual = prepass;

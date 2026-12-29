@@ -30,7 +30,8 @@ void noteBackendEnv();
 // path that cannot be VK-owned). Logs "[RENDER_BACKEND] FATAL: <reason>", shows a
 // message box unless the run is automated (smoke / crash-fast-exit), and ends the
 // process with exit code 3. Does not return.
-[[noreturn]] void fatalBackendFailure(const char* reason);
+// Device loss has its own live-process bundle. Use it in place of a second synthetic exception.
+[[noreturn]] void fatalBackendFailure(const char* reason, void (*writeBundle)() = nullptr);
 
 // The crash bundle registers here at init so a fatal backend exit (a plain _Exit: no SEH, no WER entry) still leaves crash.txt,
 // the instrumentation ring and a minidump. Called once from fatalBackendFailure, before the message box.

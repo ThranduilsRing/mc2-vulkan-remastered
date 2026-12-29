@@ -55,6 +55,7 @@ TEST_CASE("menu focus/arrows move to the nearest button that way, skip disabled 
 
 TEST_CASE("menu focus/the Game Rules page keeps its own keys; the option ships off on the ACCESSIBILITY page") {
     CHECK(mf::pageHasOwnKeyboard("game.mcl_gamerules"));
+    CHECK(mf::pageHasOwnKeyboard("game.mcl_campaign_options"));   // its own focus row: Enter must not also press the generic focus (Back)
     CHECK_FALSE(mf::pageHasOwnKeyboard("game.mcl_mainmenu"));
     CHECK_FALSE(mf::pageHasOwnKeyboard(nullptr));
     const mc2::options::RenderOptions d;
@@ -138,6 +139,19 @@ TEST_CASE("menu focus/one owner: parent and tab page share one ring through rout
     mf::setGroup(&parent, &tabPage, false);
     CHECK_FALSE(mf::inGroup(&otherPage));
     CHECK(mf::route(&tabPage, page, -1, K::Next) == 0);   // a lone page moves as before
+}
+
+TEST_CASE("menu focus/a focused list keeps Up/Down, a focused slider Left/Right; Tab and the other arrows still move the focus") {
+    CHECK(mf::widgetKeepsKey(true, false, K::Up));
+    CHECK(mf::widgetKeepsKey(true, false, K::Down));
+    CHECK_FALSE(mf::widgetKeepsKey(true, false, K::Left));
+    CHECK(mf::widgetKeepsKey(false, true, K::Right));
+    CHECK_FALSE(mf::widgetKeepsKey(false, true, K::Down));
+    CHECK_FALSE(mf::widgetKeepsKey(true, false, K::Next));
+    CHECK_FALSE(mf::widgetKeepsKey(false, false, K::Up));   // a button has the arrows: they move the focus
+    CHECK_FALSE(mf::widgetActs(2, 5));   // the press that moved the focus onto a slider/list leaves its value alone
+    CHECK(mf::widgetActs(5, 5));
+    CHECK_FALSE(mf::widgetActs(-1, -1));
 }
 
 TEST_CASE("menu focus/keyboard activation hand-off reaches only the owning screen, once") {

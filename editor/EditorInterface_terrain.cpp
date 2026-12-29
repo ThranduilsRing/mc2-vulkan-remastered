@@ -724,7 +724,11 @@ inline bool colorMapIsOKFormat (const char *fileName)
 	if (result == NO_ERR)
 	{
 		struct TGAFileHeader tgaHeader;
-		tgaFile.read((MemoryPtr)&tgaHeader,sizeof(TGAFileHeader));
+		if (tgaFile.read((MemoryPtr)&tgaHeader,sizeof(TGAFileHeader)) != sizeof(TGAFileHeader))
+		{
+			tgaFile.close();
+			return false;
+		}
 		if ((tgaHeader.image_type == UNC_TRUE) &&
 			(tgaHeader.width == tgaHeader.height) &&
 			(tgaHeader.width == localColorMapSizeCheck))

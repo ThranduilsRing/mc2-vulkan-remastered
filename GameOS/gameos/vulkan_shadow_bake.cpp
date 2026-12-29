@@ -391,6 +391,7 @@ bool ShadowBake::ensureProducts(int maskTexels) {
 bool ShadowBake::ensureTransients() {
     ZoneScopedN("ShadowBake.Transients");
     if (!windowImage_) {
+        mc2_hitch2::Scope imagesScope("shadow.inc.ensure.images");
         OwnedImage window, scratch[4], tile;
         OwnedImageView windowView, scratchView[4], tileView;
         OwnedBuffer staging;
@@ -574,7 +575,7 @@ void ShadowBake::retire(uint64_t epoch) {
         const uint32_t tail = static_cast<uint32_t>(tiles * kQueriesPerTile);
         const uint32_t first = recordedMask_ ? 0u : tail + 2;
         std::vector<uint64_t> ts(queryCount_, 0);
-        if (vkGetQueryPoolResults(device_, queries_.get(), first, queryCount_ - first, (queryCount_ - first) * sizeof(uint64_t), ts.data() + first,
+        if (mc2vk::infra::queryPoolResults(device_, queries_.get(), first, queryCount_ - first, (queryCount_ - first) * sizeof(uint64_t), ts.data() + first,
                                   sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
             const double ms = timestampPeriodNs_ * 1e-6;
             auto span = [&](uint32_t a, uint32_t b) { return static_cast<double>(ts[b] - ts[a]) * ms; };
@@ -978,6 +979,8 @@ bool ShadowBake::recordBake(VkCommandBuffer cb, const ShadowBakeInputs& in) {
         stamp(0);
         if (!recordWarmUpload(cb, *cached)) return false;
         stamp(1);
+        // The dirty path's setup follows in steps. Only the bake that sees the first event is armed: the no-trees bake would hold a second set.
+        if (!excludeTrees_ && !incParams_) { prewarmPending_ = true; prewarmStep_ = prewarmPar_ = 0; prewarmOffset_ = 0; }
     } else if (recordedMask_) {
         MC2_VK_GPU_SCOPE(gpuScope, cb, "VKIsl.Shadow.Bake");
         // The mask's every level becomes a transfer target (its last bake, if any, was read by fragment shaders); the scratch images become GENERAL.
@@ -1198,7 +1201,7 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
     if (timed_ && incQueryUsed_[par]) {
         uint64_t ts[queryStride] = {};
         const uint32_t count = 2 + incQueryRegions_[par] * kQueriesPerTile;
-        if (vkGetQueryPoolResults(device_, incQueries_.get(), par * queryStride, count, count * sizeof(uint64_t), ts, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
+        if (mc2vk::infra::queryPoolResults(device_, incQueries_.get(), par * queryStride, count, count * sizeof(uint64_t), ts, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
             const double scale = timestampPeriodNs_ * 1e-6;
             const double ms = static_cast<double>(ts[1] - ts[0]) * scale;
             incMaxGpuMs_ = (std::max)(incMaxGpuMs_, ms); incSumGpuMs_ += ms; ++incTimed_;
@@ -1317,7 +1320,8 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
             eventsSinceDrain_ = false;
         }
         const uint64_t idleFrames=startHold_?kStartHoldFrames:mc2shadow::shadowQuality().level==0?60:kDirtyIdleFrames;
-        if (!incActive_ && incParams_ && epoch >= lastIncEpoch_ + idleFrames) {
+        if (prewarmPending_ && !incActive_) prewarmStep();
+        if (!incActive_ && incParams_ && !prewarmPending_ && !prewarmHeld_ && epoch >= lastIncEpoch_ + idleFrames) {
             startHold_ = false;
             releaseTransients();
             releaseIncremental();
@@ -1414,6 +1418,8 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
     incQueryUsed_[par] = true;
     incQueryRegions_[par] = static_cast<uint32_t>(batch.size());
     incActive_ = true;
+    prewarmPending_ = prewarmHeld_ = false;
+    prewarmHeights_.reset();
     lastIncEpoch_ = epoch;
     incRecordedEpoch_ = epoch;
     incSubTiles_ += static_cast<uint32_t>(batch.size());
@@ -1425,11 +1431,12 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
 
 // The incremental path's own buffers and descriptor sets: per-parity slices of the region parameters, caster matrices and casters, and a set per parity
 // (rewritten only on its own parity's frame, after the island waited that parity's fence).
-bool ShadowBake::ensureIncremental() {
+bool ShadowBake::ensureIncremental(bool withHeights) {
     if (incParams_) return true;
     // Publish the buffers together, only after every allocation/upload and the
     // query pool succeeded. Residency refusal must leave the next call cold;
     // otherwise incParams_ alone skips creation of the remaining resources.
+    mc2_hitch2::Scope buffersScope("shadow.inc.ensure.buffers");
     OwnedBuffer params, casterUbo, passBuffer, instances;
     incInstanceCap_ = 65536;
     if (!makeGpuReadBuffer(params, allocator_, device_, kMaxFramesInFlight * kSubTilesPerFrame * kSlice, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, "shadow.bake.dirtyParams") ||
@@ -1459,10 +1466,47 @@ bool ShadowBake::ensureIncremental() {
     incParams_ = std::move(params);
     // The height-grid copy of every frame-in-flight parity is made now. Made lazily, the third parity's first copy landed in the third
     // frame of the mission and cost 80-100 ms (first touch of a fresh GPU-read memory block); here it is behind the loading screen.
-    if (!heights_.empty())
+    if (withHeights && !heights_.empty())
         for (uint32_t par = 0; par < mc2vk::kMaxFramesInFlight; ++par)
             if (!uploadIncHeights(par)) break;   // a refusal leaves that parity's generation stale: its first batch makes it, as before
     return true;
+}
+
+// A stored shadow map skips the bake, so the dirty path's transients, buffers (22 MB of instances among them) and height copies would all be made in the
+// frame of the first destroyed object (60-77 ms). They are made here instead, one step a frame in the first frames of play: the transients, the buffers,
+// the height read, then each parity's height copy in kPrewarmChunk pieces. A batch that arrives first finishes whatever is missing itself (its ensure and
+// per-parity upload are idempotent) and ends the steps.
+void ShadowBake::prewarmStep() {
+    mc2_hitch2::Scope stepScope("shadow.inc.prewarm");
+    const auto stop = [this] { prewarmPending_ = false; prewarmHeights_.reset(); };
+    if (prewarmStep_ == 0) { if (!ensureTransients()) stop(); ++prewarmStep_; return; }
+    if (prewarmStep_ == 1) { if (!ensureIncremental(false)) stop(); ++prewarmStep_; return; }
+    if (prewarmStep_ == 2) { if (heights_.empty() && !readHeightGrid()) stop(); ++prewarmStep_; return; }
+    const VkDeviceSize bytes = heights_.size() * sizeof(float);
+    while (prewarmPar_ < mc2vk::kMaxFramesInFlight && (bytes == 0 || incHeights_[prewarmPar_] || incHeightsGen_[prewarmPar_] == heightsGen_)) {
+        ++prewarmPar_;
+        prewarmOffset_ = 0;
+    }
+    if (prewarmPar_ >= mc2vk::kMaxFramesInFlight) {
+        prewarmPending_ = false;
+        prewarmHeld_ = true;   // kept until the first batch: the idle release must not take back what the first destroyed object is to use
+        return;
+    }
+    if (prewarmOffset_ == 0) {
+        if (!makeGpuReadBuffer(prewarmHeights_, allocator_, device_, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "shadow.bake.dirtyHeights")) { stop(); return; }
+        prewarmGen_ = heightsGen_;
+    }
+    if (prewarmGen_ != heightsGen_) { prewarmHeights_.reset(); prewarmOffset_ = 0; return; }   // the heights changed under it: start this parity again
+    const VkDeviceSize n = (std::min)(kPrewarmChunk, bytes - prewarmOffset_);
+    if (!prewarmHeights_.upload(reinterpret_cast<const uint8_t*>(heights_.data()) + prewarmOffset_, n, prewarmOffset_)) { stop(); return; }
+    prewarmOffset_ += n;
+    if (prewarmOffset_ >= bytes) {
+        incHeights_[prewarmPar_] = std::move(prewarmHeights_);
+        incHeightsBytes_[prewarmPar_] = bytes;
+        incHeightsGen_[prewarmPar_] = prewarmGen_;
+        ++prewarmPar_;
+        prewarmOffset_ = 0;
+    }
 }
 
 // One parity's copy of the height grid the dirty batches read.
@@ -1533,6 +1577,8 @@ void ShadowBake::releaseIncremental() {
     for (auto& b : incHeightsBytes_) b = 0;
     for (auto& gen : incHeightsGen_) gen = 0;
     for (auto& used : incQueryUsed_) used = false;
+    prewarmPending_ = prewarmHeld_ = false;
+    prewarmHeights_.reset();
 }
 
 // The live casters (the bake's caster set as the registry has it now) with their light boxes: built once, then edited by each event.

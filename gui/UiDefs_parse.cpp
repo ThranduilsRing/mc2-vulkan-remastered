@@ -3,6 +3,7 @@
 #include "Platform/DataPath.hpp"
 #include "Platform/FileSystem.hpp"
 #include "UiDefs_internal.h"
+#include <cstdint>
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"   // str<>()
 
@@ -81,6 +82,29 @@ static std::string stripLineComment(const std::string& line)
     return line;
 }
 
+static bool hasUnquotedCloseBrace(const std::string& line)
+{
+    bool quoted = false;
+    bool escaped = false;
+    for (char c : line) {
+        if (escaped) {
+            escaped = false;
+            continue;
+        }
+        if (c == '\\') {
+            escaped = true;
+            continue;
+        }
+        if (c == '"') {
+            quoted = !quoted;
+            continue;
+        }
+        if (!quoted && c == '}')
+            return true;
+    }
+    return false;
+}
+
 static std::string unquote(std::string value)
 {
     value = trim(value);
@@ -111,9 +135,10 @@ static std::string unquote(std::string value)
 bool parseInt(const std::string& s, int& out)
 {
     try {
+        const std::string t = trim(s);
         std::size_t pos = 0;
-        long v = std::stol(trim(s), &pos, 0);
-        if (pos == 0)
+        long v = std::stol(t, &pos, 0);
+        if (pos == 0 || pos != t.size())
             return false;
         out = static_cast<int>(v);
         return true;
@@ -125,9 +150,18 @@ bool parseInt(const std::string& s, int& out)
 static bool parseUInt(const std::string& s, unsigned int& out)
 {
     try {
+        const std::string t = trim(s);
         std::size_t pos = 0;
-        unsigned long v = std::stoul(trim(s), &pos, 0);
-        if (pos == 0)
+        if (!t.empty() && t.front() == '-') {
+            // signed 32-bit colours wrap as in 0.2.1 (-16711680 -> 0xFF010000)
+            const long long sv = std::stoll(t, &pos, 0);
+            if (pos == 0 || pos != t.size() || sv < INT32_MIN)
+                return false;
+            out = static_cast<unsigned int>(static_cast<std::int32_t>(sv));
+            return true;
+        }
+        unsigned long v = std::stoul(t, &pos, 0);
+        if (pos == 0 || pos != t.size())
             return false;
         out = static_cast<unsigned int>(v);
         return true;
@@ -217,7 +251,7 @@ std::vector<Block> parseTypedFit(const char* path)
             continue;
         }
 
-        if (line.find('}') != std::string::npos) {
+        if (hasUnquotedCloseBrace(line)) {
             blocks.push_back(current);
             current = Block();
             inBlock = false;
@@ -367,26 +401,30 @@ std::filesystem::path resolveAssetPath(const std::string& value)
     if (raw.is_absolute())
         return resolveCaseInsensitive(raw);
 
-    std::vector<std::filesystem::path> roots;
-    auto addRoot = [&roots](std::filesystem::path p) {
-        std::error_code ec;
-        p = std::filesystem::weakly_canonical(p, ec);
-        if (ec)
-            p = p.lexically_normal();
-        if (std::find(roots.begin(), roots.end(), p) == roots.end())
-            roots.push_back(p);
-    };
-
     std::filesystem::path cwd = std::filesystem::current_path();
     std::filesystem::path exe = executableDirectory();
-
-    for (int i = 0; i < 8; ++i) {
-        addRoot(cwd);
-        addRoot(exe);
-        if (!cwd.has_parent_path() && !exe.has_parent_path())
-            break;
-        cwd = cwd.parent_path();
-        exe = exe.parent_path();
+    const std::string rootsKey = cwd.generic_string() + '\n' + exe.generic_string();
+    thread_local std::string cachedRootsKey;
+    thread_local std::vector<std::filesystem::path> roots;
+    if (rootsKey != cachedRootsKey) {
+        roots.clear();
+        auto addRoot = [](std::filesystem::path p) {
+            std::error_code ec;
+            p = std::filesystem::weakly_canonical(p, ec);
+            if (ec)
+                p = p.lexically_normal();
+            if (std::find(roots.begin(), roots.end(), p) == roots.end())
+                roots.push_back(p);
+        };
+        for (int i = 0; i < 8; ++i) {
+            addRoot(cwd);
+            addRoot(exe);
+            if (!cwd.has_parent_path() && !exe.has_parent_path())
+                break;
+            cwd = cwd.parent_path();
+            exe = exe.parent_path();
+        }
+        cachedRootsKey = rootsKey;
     }
 
     for (const std::filesystem::path& root : roots) {

@@ -85,6 +85,14 @@ inline int navigate(const std::vector<Item>& items, int current, Key key) {
     }
 }
 
+// A focused list keeps Up/Down for its rows and a focused slider Left/Right for its value; the other arrows (and Tab) still move the focus.
+inline bool widgetKeepsKey(bool onList, bool onSlider, Key key) {
+    return (onList && (key == Key::Up || key == Key::Down)) || (onSlider && (key == Key::Left || key == Key::Right));
+}
+
+// One key press acts once: the press that moved the focus onto a list or slider does not also move that widget.
+inline bool widgetActs(int focusBefore, int focusAfter) { return focusAfter >= 0 && focusBefore == focusAfter; }
+
 // ENTER/SPACE OWNERSHIP (review 12-19): one key cycle (press, hold, release) may act once. The focused button acts on RELEASE, the same
 // edge the native dialogs use (code/logisticsdialog.cpp), and the screen holding a keyboard focus owns Enter: its native YES handler stands
 // down for the whole cycle, so a press/release can never send both the focused button's message and YES.
@@ -172,11 +180,12 @@ inline bool takeActivated(const void* screen, unsigned long& messageId) {
     return true;
 }
 
-// Pages whose screen already drives the keyboard itself (Game Rules: arrows nudge sliders, Tab moves rows, Enter launches); the generic
+// Pages whose screen already drives the keyboard itself (Game Rules: arrows nudge sliders, Tab moves rows, Enter launches; Campaign Options
+// keeps its own focus row, so Enter there must not also press the generic focus, which can sit on Back); the generic
 // focus stays off there so a key never acts twice.
 inline bool pageHasOwnKeyboard(const char* pageKey) {
     if (!pageKey) return false;
-    static constexpr const char* kOwn[] = {"game.mcl_gamerules"};
+    static constexpr const char* kOwn[] = {"game.mcl_gamerules", "game.mcl_campaign_options"};
     for (const char* own : kOwn) {
         std::size_t n = 0;
         while (own[n]) ++n;

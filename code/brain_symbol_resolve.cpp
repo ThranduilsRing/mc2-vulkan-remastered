@@ -5,6 +5,7 @@
 #include "brain_symbol_resolve.h"
 
 #include <cctype>
+#include <cerrno>
 #include <cstdlib>
 #include <cstring>
 #include <optional>
@@ -65,8 +66,9 @@ bool copyTrimmed(mc2::czstring s, size_t len, char* buf, size_t bufsz) {
 std::optional<long> resolveTrimmed(mc2::czstring tok) {
     // Try a bare decimal integer (full-consume required).
     char* endp = nullptr;
+    errno = 0;
     long v = std::strtol(tok, &endp, 10);
-    if (endp != tok && *endp == '\0') return v;
+    if (errno != ERANGE && endp != tok && *endp == '\0') return v;
     // Fall back to a symbol-table lookup (exact match).
     for (const SymEntry& e : kSymbols) {
         if (std::strcmp(tok, e.name) == 0) return e.value;

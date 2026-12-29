@@ -133,6 +133,14 @@ TEST_CASE("rt scene: live props are their own movers-TLAS mask so the sun gives 
     CHECK(sunMoversPresentBits(true, false, 0, 0) == 0u);
 }
 
+TEST_CASE("rt scene: mover mask requires the movers TLAS built this frame") {
+    CHECK(moverMaskReady(true, false, true, 2, true, 41, 41));
+    CHECK_FALSE(moverMaskReady(true, false, true, 2, true, 40, 41));   // old TLAS boxes: all-set mask
+    CHECK_FALSE(moverMaskReady(true, true, true, 2, true, 41, 41));
+    CHECK_FALSE(moverMaskReady(false, false, true, 2, true, 41, 41));
+    CHECK_FALSE(moverMaskReady(true, false, true, 0, true, 41, 41));
+}
+
 TEST_CASE("rt scene: the alpha-cut set is its own instance mask, disjoint from the opaque prop set") {
     CHECK(kMaskSunProp == 0x04);
     CHECK(kMaskCutout == 0x08);
@@ -763,4 +771,50 @@ TEST_CASE("rt scene: mover pose id follows the actor's bone palette and the run,
     CHECK_FALSE(moverPoseUnchanged(true, false, r, r));      // no BLAS held
     CHECK_FALSE(moverPoseUnchanged(true, true, 0, 0));       // never built / unknown pose
     CHECK_FALSE(moverPoseUnchanged(true, true, r, r + 1));
+}
+
+TEST_CASE("sun mask: a mover box marks the cells a receiver below its shadow lives in, at the map edge, outside the map and larger than the map") {
+    const float sun[4] = {0.0f, 0.0f, 1.0f, 0.0f};   // straight up: T = +y, B = -x
+    float L[3], T[3], B[3];
+    sunBasis(sun, L, T, B);
+    std::vector<uint32_t> words(kMaskWords);
+    auto marked = [&](float x, float y) {
+        const int64_t cx = static_cast<int64_t>(std::floor((x * T[0] + y * T[1]) / kMaskCell)), cy = static_cast<int64_t>(std::floor((x * B[0] + y * B[1]) / kMaskCell));
+        const uint32_t bit = static_cast<uint32_t>(cx & (kMaskN - 1)) + static_cast<uint32_t>(cy & (kMaskN - 1)) * kMaskN;
+        return ((words[bit >> 5] >> (bit & 31u)) & 1u) != 0u;
+    };
+    auto box = [](float x, float y, float half) { CasterBox b{}; b.c[0] = x; b.c[1] = y; b.c[2] = 10.0f; for (int a = 0; a < 3; ++a) b.ax[a][a] = half; return b; };
+    const float edge = 0.5f * kMaskCell * static_cast<float>(kMaskN);   // half the wrap period
+    for (const CasterBox& b : {box(edge - 4.0f, -edge + 4.0f, 4.0f), box(3.0f * edge, 5.0f * edge, 4.0f)}) {   // at the map edge, then far outside it
+        rasterMask(std::span(&b, 1), sun, 0.0f, 0.0f, words);
+        CHECK(marked(b.c[0], b.c[1]));
+        CHECK(marked(b.c[0] + 4.0f + 0.5f * kMaskCell, b.c[1]));   // one cell of margin
+        CHECK_FALSE(marked(b.c[0] + 4.0f + 3.0f * kMaskCell, b.c[1]));
+    }
+    const CasterBox big = box(0.0f, 0.0f, 3.0f * edge);   // wider than the grid: every cell
+    rasterMask(std::span(&big, 1), sun, 0.0f, 0.0f, words);
+    CHECK(std::all_of(words.begin(), words.end(), [](uint32_t w) { return w == ~0u; }));
+}
+
+TEST_CASE("sun mask: a lower ground reaches further across the sun, and a blended vertex gives no bound") {
+    const float sun[4] = {1.0f, 0.0f, 1.0f, 0.0f};
+    float L[3], T[3], B[3];
+    sunBasis(sun, L, T, B);
+    std::vector<uint32_t> words(kMaskWords);
+    CasterBox b{}; b.c[2] = 10.0f; for (int a = 0; a < 3; ++a) b.ax[a][a] = 4.0f;
+    auto marked = [&](float y) {
+        const int64_t cx = static_cast<int64_t>(std::floor(y * T[1] / kMaskCell));
+        const uint32_t bit = static_cast<uint32_t>(cx & (kMaskN - 1));
+        return ((words[bit >> 5] >> (bit & 31u)) & 1u) != 0u;
+    };
+    rasterMask(std::span(&b, 1), sun, 0.1f, 0.0f, words);
+    CHECK_FALSE(marked(60.0f));
+    rasterMask(std::span(&b, 1), sun, 0.1f, -500.0f, words);
+    CHECK(marked(60.0f));
+    uint8_t vbo[80] = {};
+    vbo[28] = 128; vbo[29] = 127;
+    vbo[40 + 28] = 255;
+    RunBoneCache cache;
+    CHECK_FALSE(cache.get(vbo, 2, 1, 0, 1).ok);   // two bones on one vertex
+    CHECK(cache.get(vbo, 2, 1, 1, 1).ok);         // one bone
 }

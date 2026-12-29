@@ -42,14 +42,14 @@ static std::optional<std::string> extractJsonString(std::string_view text, std::
 	return std::string(text.substr(p + 1, e - p - 1));
 }
 
-static std::optional<float> extractJsonNumber(const std::string& text, std::string_view key, float fallback)
+static std::optional<float> extractJsonNumber(const std::string& text, std::string_view key)
 {
 	std::string needle = "\"";
 	needle += key;
 	needle += "\"";
 	size_t p = text.find(needle);
 	if (p == std::string::npos)
-		return fallback;
+		return std::nullopt;
 	p = text.find(':', p + needle.size());
 	if (p == std::string::npos)
 		return std::nullopt;
@@ -76,7 +76,7 @@ static std::optional<int> extractBuildingPbrAxis(mc2::czstring sidecarPath)
 		}
 	}
 
-	if (const auto numericAxis = extractJsonNumber(*text, "gltf_axis", -1.0f)) {
+	if (const auto numericAxis = extractJsonNumber(*text, "gltf_axis")) {
 		const int asInt = static_cast<int>(*numericAxis);
 		if (asInt >= 0 && asInt <= 3) {
 			return asInt;
@@ -90,7 +90,7 @@ static std::optional<float> extractBuildingPbrYaw(mc2::czstring sidecarPath)
 	const auto text = readTextFile(sidecarPath);
 	if (!text)
 		return std::nullopt;
-	return extractJsonNumber(*text, "yaw_degrees", 0.0f);
+	return extractJsonNumber(*text, "yaw_degrees");
 }
 
 // META-FIX design B PART 1: failFlag threads AppearanceType::

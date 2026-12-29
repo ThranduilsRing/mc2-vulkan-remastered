@@ -24,7 +24,6 @@ inline constexpr Rect kBay[] = {
 };
 inline constexpr Rect kLab[] = {
     {489, 59, 45, 45},      // right of REMOVE
-    {619, 62, 97, 16},      // left of AVAILABLE COMPONENTS
     {422, 108, 112, 40},    // right of STRIP WEAPONS, below MAX ARMOR
     {357, 134, 65, 14},     // below STRIP WEAPONS
     {536, 114, 65, 21},

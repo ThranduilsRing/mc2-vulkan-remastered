@@ -397,7 +397,7 @@ inline std::vector<MenuCampaign> modCampaignEntries(const std::vector<ModCampaig
             }
             if (title == "Metropolitan" || title == "Test Mission Collection") title = "Metropolitan - " + mod.name.substr(0, mod.name.find(" ("));
             result.push_back({campaignKey(mod.id, fit), campaignSpelling(mod.tag.empty() ? title : "[" + mod.tag + "] " + title) +
-                              (mod.unavailable.empty() ? "" : " (unavailable: missing content pack)"), mod.group, mod.author,
+                              (mod.unavailable.empty() ? "" : " (unavailable: " + mod.unavailable.substr(0, mod.unavailable.find(';')) + ")"), mod.group, mod.author,
                               info.hash, info.size, info.missions, mod.manifest, mod.unavailable});
         }
     }

@@ -24,6 +24,41 @@ inline constexpr int ES_EDITUPPER = 0x00100000;  //Entry field convert to upperc
 inline constexpr int ES_EDITREADONLY = 0x00200000;  //Read only
 inline constexpr int ES_EDITNOBLANK = 0x00400000;	//Ignore ' '
 
+namespace mc2::gui
+{
+	// Counts focused legacy edit fields so the screen keyboard starts on the first and stops after the last.
+	inline int editTextInputFocusNext( int focused, bool gained )
+	{
+		return gained ? focused + 1 : ( focused > 0 ? focused - 1 : 0 );
+	}
+	inline int& editTextInputFocusCount()
+	{
+		static int count = 0;
+		return count;
+	}
+	// One edit field's hold on the screen text input: counted while focused and released when it
+	// loses focus or is destroyed, so the next page starts without a keyboard.
+	class EditTextInputFocus
+	{
+	public:
+		EditTextInputFocus() = default;
+		EditTextInputFocus( const EditTextInputFocus& ) = delete;
+		EditTextInputFocus& operator=( const EditTextInputFocus& ) = delete;
+		~EditTextInputFocus() { set( false ); }
+		// True when this field just released the last focused field.
+		bool set( bool focused )
+		{
+			if ( focused == focused_ )
+				return false;
+			focused_ = focused;
+			editTextInputFocusCount() = editTextInputFocusNext( editTextInputFocusCount(), focused );
+			return !focused && editTextInputFocusCount() == 0;
+		}
+	private:
+		bool focused_ = false;
+	};
+}
+
 /**************************************************************************************************
 CLASS DESCRIPTION
 aEdit:
@@ -136,6 +171,7 @@ class aEdit: public aObject
 		bool	bWierdChars;
 
 		bool bIMEInitialized;
+		mc2::gui::EditTextInputFocus	textInputFocus;
 
 };
 

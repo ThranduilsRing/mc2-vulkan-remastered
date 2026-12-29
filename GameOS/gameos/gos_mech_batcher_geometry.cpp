@@ -3,6 +3,7 @@
 #include <algorithm>
 #include "gos_mech_batcher_internal.h"
 #include "mech_tangent_sign.h"
+#include "../../mclib/sim_overlap.h"
 #include "mc2fmt.h"
 #include "diagnostic_trace.h"
 #include <chrono>
@@ -121,10 +122,50 @@ void GpuMechBatcher::registerVehicleType(TG_TypeMultiShape* typeMulti) {
 }
 
 bool GpuMechBatcher::isVehicleTypeRegistered(const TG_TypeMultiShape* typeMulti) const {
+    // The sim worker must not read the tables the render thread rebuilds: it asks the ready set (types whose geometry is
+    // finalized). A type still in the queue is not ready, so it is not drawable yet.
+    if (mc2::overlap::onSimWorker()) return lateQueue().isReady(typeMulti, 0);
     return s_geometryFinalized && s_typeLodIndex.count(TypeLodKey{typeMulti, 0}) != 0;
 }
 
+// The simulation worker overlaps the frame draw: it changes no table, it queues the type. The render thread stages the queue.
 void GpuMechBatcher::registerTypeLodImpl(const void* mechType, TG_TypeMultiShape* typeMulti, int lod) {
+    if (mc2::overlap::onSimWorker()) {
+        if (lateQueue().push(mechType, typeMulti, lod))
+            MC2_DIAGFE(stderr, "[MECHBATCHER v1] event=late_register type=%p lod=%d thread=sim (queued)\n",
+                const_cast<void*>(mechType), lod);
+        return;
+    }
+    stageTypeLod(mechType, typeMulti, lod, "main");
+}
+
+// Render/load thread: stage the types the worker queued, in arrival order. A type freed meanwhile was dropped from the queue
+// or while it was in flight; one freed while it was staged had its records rolled back so a later type at the same address stages.
+void GpuMechBatcher::stageQueuedTypes() {
+    if (!lateQueue().pending()) return;
+    for (const MechLateQueue::Entry& e : lateQueue().take()) {
+        if (!lateQueue().beginStage(e)) continue;   // freed between take() and staging
+        const size_t vbo0 = s_stagingVbo.size(), ibo0 = s_stagingIbo.size(), packets0 = s_packets.size();
+        const size_t records0 = s_typeLodRecords.size(), nodes0 = s_nodeVboRanges.size(), ready0 = s_pendingReadyTypes.size();
+        const uint32_t lateCount0 = s_lateStagedCount;
+        const bool pendingLate0 = s_pendingLateTypes;
+        const TypeLodKey key{e.key, e.lod};
+        const bool hadKey = s_typeLodIndex.count(key) != 0;
+        stageTypeLod(e.key, static_cast<TG_TypeMultiShape*>(e.shape), e.lod, "sim");
+        if (!lateQueue().endStage(e)) continue;     // staged and still alive: keep it
+        s_stagingVbo.resize(vbo0);
+        s_stagingIbo.resize(ibo0);
+        s_packets.resize(packets0);
+        s_typeLodRecords.resize(records0);
+        s_nodeVboRanges.resize(nodes0);
+        s_pendingReadyTypes.resize(ready0);
+        if (!hadKey) s_typeLodIndex.erase(key);
+        s_lateStagedCount = lateCount0;
+        s_pendingLateTypes = pendingLate0;
+    }
+}
+
+void GpuMechBatcher::stageTypeLod(const void* mechType, TG_TypeMultiShape* typeMulti, int lod, const char* thread) {
     const TypeLodKey key{mechType, lod};
     if (s_typeLodIndex.count(key)) return;  // idempotent
     static const bool s_mechRestoreTrace = false;
@@ -139,8 +180,8 @@ void GpuMechBatcher::registerTypeLodImpl(const void* mechType, TG_TypeMultiShape
         // predate it) -- harmless because no frame renders between the
         // late registers and the finalizePending() call on that path.
         MC2_DIAGFE(stderr,
-            "[MECHBATCHER v1] event=late_register type=%p lod=%d (staged_pending)\n",
-            const_cast<void*>(mechType), lod);
+            "[MECHBATCHER v1] event=late_register type=%p lod=%d thread=%s (staged_pending)\n",
+            const_cast<void*>(mechType), lod, thread);
         if (s_mechRestoreTrace)
             mc2::fmt::print_err("[MECHRESTORE v1] event=register type={:016X} lod={:d} result=staged_pending finalized=1\n", mc2::fmt::as_ptr(const_cast<void*>(mechType)), mc2::fmt::as_i32(lod));
         s_pendingLateTypes = true;
@@ -177,6 +218,7 @@ void GpuMechBatcher::registerTypeLodImpl(const void* mechType, TG_TypeMultiShape
 
     const uint32_t typeLodIdx = static_cast<uint32_t>(s_typeLodRecords.size());
     s_typeLodIndex[key] = typeLodIdx;
+    s_pendingReadyTypes.push_back(key);
     if (s_mechRestoreTrace)
         mc2::fmt::print_err("[MECHRESTORE v1] event=register type={:016X} lod={:d} result=registered finalized=0 numBones={:d}\n", mc2::fmt::as_ptr(const_cast<void*>(mechType)), mc2::fmt::as_i32(lod), mc2::fmt::as_i32(numNodes));
 
@@ -458,6 +500,10 @@ void uploadMechGeometryVbo() {
     constexpr size_t kStride = sizeof(GpuMechVertex);
     std::vector<uint8_t> dvbo;
     std::vector<uint32_t> dibo = s_stagingIbo;
+    // Every soup corner has exactly one index: a mismatch means the staging was written while it was read.
+    if (work.size() / kStride != dibo.size())
+        std::fprintf(stderr, "[MECHBATCHER v1] event=FAULT soup_corners_ne_indices soup_verts=%zu indices=%zu\n",
+            work.size() / kStride, dibo.size());
     std::vector<int32_t> pktBase(s_packets.size(), 0);
     std::vector<uint32_t> pktCount(s_packets.size(), 0);
     bool ok = !s_nodeVboRanges.empty() && !s_stagingIbo.empty();
@@ -548,25 +594,30 @@ void uploadMechGeometryVbo() {
 
 void GpuMechBatcher::finalizeGeometry() {
     if (s_geometryFinalized) return;
+    stageQueuedTypes();
     // Slice C1: init the named material profile table once per process (idempotent).
     gos_materials::init();
 
-    if (s_stagingVbo.empty()) {
+    const bool stagingEmpty = s_stagingVbo.empty();
+    if (stagingEmpty)
         MC2_DIAGFE(stderr, "[MECHBATCHER v1] event=finalize_empty — no types registered\n");
-        s_geometryFinalized = true;
-        return;
-    }
 
-    // VBO bytes via uploadMechGeometryVbo() so batcher_rebuildMechNormals() can re-run just that part.
-    uploadMechGeometryVbo();
-    // The VK shadow feed hands out s_stagingIbo too: a new index set is a new geometry generation.
-    ++s_vkMechGeomGen;
+    // Published on both exits: a type staged without vertices (all nodes non-shape or empty) is finalized and must be
+    // ready too; a type freed after staging is refused and its index entry erased so a later type at that address stages.
+    lateQueue().finishStagingPass(stagingEmpty, s_geometryFinalized, s_pendingReadyTypes,
+        [] {
+            // VBO bytes via uploadMechGeometryVbo() so batcher_rebuildMechNormals() can re-run just that part.
+            uploadMechGeometryVbo();
+            // The VK shadow feed hands out s_stagingIbo too: a new index set is a new geometry generation.
+            ++s_vkMechGeomGen;
+        },
+        [](const TypeLodKey& key) { s_typeLodIndex.erase(key); });
+    if (stagingEmpty) return;
 
     // Staging RETAINED (not cleared/shrunk) so finalizePending() can
     // append a late type and rebuild from the full original+late
     // staging. See s_stagingVbo declaration. Cleared only at onMapLoad().
 
-    s_geometryFinalized = true;
     MC2_DIAGFE(stderr,
         "[MECHBATCHER v1] event=finalize_ok types=%zu packets=%zu\n",
         s_typeLodRecords.size(), s_packets.size());
@@ -585,6 +636,7 @@ void GpuMechBatcher::finalizeGeometry() {
 // ~pre-finalize types keep stable indices and the retained staging holds
 // their original-offset vertices + the appended late ones.
 void GpuMechBatcher::finalizePending() {
+    stageQueuedTypes();   // types the sim worker registered since the last frame
     if (!s_pendingLateTypes) return;
 
     const uint32_t lateAdded = s_lateStagedCount;

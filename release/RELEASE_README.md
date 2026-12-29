@@ -23,7 +23,6 @@ plus bundled MC2X and MCO community campaigns. See the
 
 ## Install
 
-Version 0.2.1 is an update. New players also need `mc2-base-pt1.zip`, `mc2-base-pt2.zip`, and optionally `mc2-campaigns-pt1.zip` and `mc2-campaigns-pt2.zip` from the [0.2.0 page](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/tag/vulkan-0.2.0), extracted in that order, then the update last.
 Finish your mission or save the campaign before you update: quick saves made in 0.1.4 may be refused.
 
 Download all @BASE_COUNT@ base archives (required), the campaign archives if you want the community campaigns
@@ -165,6 +164,7 @@ running `mc2.exe` can't be overwritten).
 - **D3F font loader, multi-monitor mouse grab, SDL window-event dispatch fix, FMV reference**: [Alexbeav](https://github.com/Alexbeav) — code cherry-picked from [MechCommander2-Restoration-Project](https://github.com/Alexbeav/MechCommander2-Restoration-Project)
 - **TechBrain AI, the UI, Mission Editor and UI Editor**: [@Methuselas](https://github.com/Methuselas)
 - **Play-test feedback and bug reports**: /u/Night_Thastus — thank you for the excellent feedback
+- **Everyone who opened an issue on GitHub, thank you**: av8tr1, barry-denby, Boomstick183, carson-nr, HighDiceRoller, hobbityhob, ILyaCyclone, me93-ghb, Methuselas, Oblibibrator, RRR784, trayuslord and Tyler799
 - **Community Creators**: [MechCommander Omnitech by magic](https://www.moddb.com/mods/mechcommander-omnitech) and [MC2X by Wolfman](https://mc2x.net/)
 - **Visual remaster + Mission Editor bring-up**: ThranduilsRing
 - **Development**: [Claude Code](https://claude.ai/code) (Anthropic)

@@ -19,6 +19,7 @@ extern bool g_terrainBiomeArid;   // mclib/terrain_init.cpp: the mission biome a
 #include "terrain_cliff_dense_mesh.h"
 #include "gos_visual_capture.h"
 #include "vk_render_pass_timer.h"
+#include "vk_pipeline_warm.h"
 #include "vk_gpu_profile.h"   // VK-GPU-ZONES: MC2_VK_GPU_SCOPE
 #include "mc2fmt.h"
 #include "gos_vegetation.h"
@@ -1089,7 +1090,7 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     }
     const TerrainPipelineRecipe specRecipe{s->device, s->vert.get(), useSun ? s->sunFrag.get() : s->frag.get(), s->playout.get(),
         s->colorRes->format, s->normalRes->format, s->depthRes->format, common.csmDebugMode, target != nullptr, false, rctx.tracker().frameNo(),
-        s->materialCache != nullptr, false, target == nullptr && static_cast<bool>(s->depthPipe)};
+        s->materialCache != nullptr, false, target == nullptr && static_cast<bool>(s->depthPipe), rctx.driverId()};
     auto& variants = useSun ? s->sunVariants : s->specVariants;
     const auto* variant = variants.select(specKey, mc2::gate::get<"MC2_TERRAIN_SPEC">(),
         [specRecipe, specKey] {
@@ -1098,7 +1099,16 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
             vlog("[TERRAIN_SPEC] compile view=%s key=%llu cache=%d ok=%d ms=%.3f", specRecipe.planar ? "reflection" : "main",
                 static_cast<unsigned long long>(specKey.bits), static_cast<int>(specRecipe.cache), static_cast<bool>(pipe), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count());
             return pipe;
-        }, [&rctx](mc2vk::OwnedPipeline&& pipe) { rctx.retire(std::move(pipe)); });
+        }, [&rctx](mc2vk::OwnedPipeline&& pipe) { rctx.retire(std::move(pipe)); },
+        [](auto work) {
+            // Use the affinity-limited, below-normal replay pool. Independent
+            // async tasks for main and reflection would bypass its CPU reserve.
+            std::packaged_task task(std::move(work));
+            auto future = task.get_future();
+            if (!mc2vk::warm::trySpecialization(std::packaged_task<void()>(std::move(task))))
+                return decltype(future){};
+            return future;
+        });
     s->specSelected = variant ? variant->get() : (useSun ? s->sunPipe.get() : target ? s->planarPipe.get() : s->pipe.get());
     // Fable 12-16 (perf-3ms review section 5): the log read specVariants.compiling() even when the sun table was selected.
     if (s->specLoggedKey != specKey.bits || s->specLoggedPipe != s->specSelected || s->specLoggedCompiling != variants.compiling()) {
@@ -1335,6 +1345,15 @@ bool prewarmTerrain(std::unique_ptr<mc2vk::IslandState>& state, int w, int h) {
 bool prepareTerrain(std::unique_ptr<mc2vk::IslandState>& state, Target& target, mc2vk::VulkanContext::RecordFn& record) {
     if (!prewarmTerrain(state, target.w, target.h)) return false;
     auto* s = static_cast<PlanarTerrain*>(state.get());
+    // This island never goes through ensure_island_ready: after a render scale change its scene pointers name freed resources (the pipeline
+    // formats are read from them). Same formats: re-point; else decline, the caller rebuilds the reflection owners.
+    if (s->sceneGen != mc2SharedSceneColorGeneration()) {
+        VkImageResource* const color = mc2SharedSceneColorGetResource(MC2_SHARED_SCENE_COLOR0);
+        VkImageResource* const normal = mc2SharedSceneColorGetResource(MC2_SHARED_SCENE_NORMAL);
+        VkImageResource* const depth = mc2SharedSceneDepthGetResource();
+        if (!color || !normal || !depth || color->format != s->sceneFmts[0] || normal->format != s->sceneFmts[1] || depth->format != s->sceneFmts[2]) return false;
+        s->colorRes = color; s->normalRes = normal; s->depthRes = depth; s->sceneGen = mc2SharedSceneColorGeneration();
+    }
     const auto rect = target.scissorNdc();
     if (!prepareTerrainView(s->view, target.mainWorldToClip, target.water, rect ? &*rect : nullptr)) return false;
     auto feed = s->view.feed();

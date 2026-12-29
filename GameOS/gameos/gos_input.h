@@ -54,6 +54,8 @@ void resetKeypress();
 void setInputFocus(bool focused);
 // MC2_INPUT_SCRIPT (scripted player, see gos_input.cpp): true + normalised 0..1 position once the script has moved the pointer.
 bool scriptMouseNorm(float* nx, float* ny, bool* buttons = nullptr);
+// The pad's menu cursor (0..1) and left button, true while the pad drives a menu pointer; the ImGui layer hit-tests it.
+bool padPointerNorm(float* nx, float* ny, bool* down);
 // True while an MC2_INPUT_SCRIPT is driving the pointer.
 bool scriptActive();
 // A front-end relaunch: record how many script lines ran, so the child resumes there instead of replaying the script.

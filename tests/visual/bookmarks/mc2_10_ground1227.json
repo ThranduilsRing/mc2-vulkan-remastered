@@ -1,0 +1,9 @@
+{
+  "schema_v": 1,
+  "mission": "mc2_10",
+  "_note": "Order 1463 same-picture poses: the mc2_10 saved pose at 12 and 25 deg.",
+  "bookmarks": [
+    {"name": "ground_a12", "pos": [-2880.0, 2752.0, 0.0], "rot": -135.0, "proj": 12.0, "alt": 1500.0, "covers": ["terrain", "horizon"]},
+    {"name": "ground_a25", "pos": [-2880.0, 2752.0, 0.0], "rot": -135.0, "proj": 25.0, "alt": 1500.0, "covers": ["terrain", "near_detail"]}
+  ]
+}

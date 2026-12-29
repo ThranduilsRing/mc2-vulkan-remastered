@@ -266,7 +266,7 @@ void TerrainColorMap::burnInShadows (bool doBumpPass, mc2::czstring fileName)
 			long result = heightMapFile.open(heightName);
 			if (result != NO_ERR)
 			{
-				mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(heightName), "missing height map; flat fallback");
+				mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(heightName), "missing height map; shadow bake skipped");
 				return;
 			}
 				
@@ -277,7 +277,7 @@ void TerrainColorMap::burnInShadows (bool doBumpPass, mc2::czstring fileName)
 			
 			if (heightMapInfo.width != pixelWidth)
 			{
-				mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(heightName), "height map size mismatch; flat fallback");
+				mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(heightName), "height map size mismatch; shadow bake skipped");
 				return;
 			}
 
@@ -286,7 +286,7 @@ void TerrainColorMap::burnInShadows (bool doBumpPass, mc2::czstring fileName)
 				MemoryPtr loadBuffer = tgaFileImage.data() + sizeof(TGAFileHeader);
 				if (heightMapInfo.width != heightMapInfo.height)
 				{
-					mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(heightName), "height map not square; flat fallback");
+					mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(heightName), "height map not square; shadow bake skipped");
 					return;
 				}
 				if (!tgaPixelsPresent(tgaFileImage, heightMapInfo, "hi-res height map"))
@@ -337,7 +337,7 @@ void TerrainColorMap::burnInShadows (bool doBumpPass, mc2::czstring fileName)
 						float h = Terrain::userMin;
 						if (0.0 != mapMax)
 						{
-							h += (val - mapMin)/mapMax * ( Terrain::userMax - Terrain::userMin );
+							h += (mapMax > mapMin ? (val - mapMin) / static_cast<float>(mapMax - mapMin) : 0.0f) * ( Terrain::userMax - Terrain::userMin );
 							*hMap = h * ShadowEnhance;
    						
 							highPoint = std::max(highPoint, *hMap);
@@ -358,7 +358,7 @@ void TerrainColorMap::burnInShadows (bool doBumpPass, mc2::czstring fileName)
 						float h = Terrain::userMin;
 						if (0.0 != mapMax)
 						{
-							h += (val - mapMin)/mapMax * ( Terrain::userMax - Terrain::userMin );
+							h += (mapMax > mapMin ? (val - mapMin) / static_cast<float>(mapMax - mapMin) : 0.0f) * ( Terrain::userMax - Terrain::userMin );
 							*hMap = h * ShadowEnhance;
 							
 							highPoint = std::max(highPoint, *hMap);
@@ -377,6 +377,11 @@ void TerrainColorMap::burnInShadows (bool doBumpPass, mc2::czstring fileName)
 				{
 					flipTopToBottom(reinterpret_cast<MemoryPtr>(heightMap),32,heightMapInfo.width,heightMapInfo.height);
 				}
+			}
+			else
+			{
+				mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(heightName), "unsupported height map type; shadow bake skipped");
+				return;
 			}
 		}
 	}
@@ -900,7 +905,7 @@ void TerrainColorMap::recalcLight(mc2::czstring fileName)
 	long result = colorMapFile.open(colorMapName);
 	if (result != NO_ERR)
 	{
-		mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(colorMapName), "missing colormap; flat fallback");
+		mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(colorMapName), "missing colormap; colour map not loaded");
 		return;
 	}
 			
@@ -914,7 +919,7 @@ void TerrainColorMap::recalcLight(mc2::czstring fileName)
 		MemoryPtr loadBuffer = tgaFileImage.data() + sizeof(TGAFileHeader);
 		if (colorMapInfo.width != colorMapInfo.height)
 		{
-			mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(colorMapName), "colormap not square; flat fallback");
+			mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(colorMapName), "colormap not square; colour map not loaded");
 			return;
 		}
 		if (!tgaPixelsPresent(tgaFileImage, colorMapInfo, "colour map"))
@@ -960,7 +965,7 @@ void TerrainColorMap::recalcLight(mc2::czstring fileName)
 		float checkNum = static_cast<float>(colorMapInfo.width) / static_cast<float>(COLOR_MAP_TEXTURE_SIZE);
 		if (checkNum != static_cast<float>(numTextures))
 			{
-				mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(colorMapName), "colormap tile size mismatch; flat fallback");
+				mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(colorMapName), "colormap tile size mismatch; colour map not loaded");
 				releaseColorMapScratch(); return;
 			}
 				
@@ -1060,7 +1065,7 @@ void TerrainColorMap::resetBaseTexture (mc2::czstring fileName)
 			result = colorMapFile.open(colorMapName);
 			if (result != NO_ERR)
 			{
-				mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(colorMapName), "missing colormap; flat fallback");
+				mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(colorMapName), "missing colormap; colour map not loaded");
 				return;
 			}
 		}
@@ -1080,7 +1085,7 @@ void TerrainColorMap::resetBaseTexture (mc2::czstring fileName)
 	{
 		if (colorMapInfo.width != colorMapInfo.height)
 		{
-			mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(colorMapName), "colormap not square; flat fallback");
+			mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(colorMapName), "colormap not square; colour map not loaded");
 			releaseColorMapScratch();
 			return;
 		}
@@ -1137,7 +1142,7 @@ void TerrainColorMap::resetBaseTexture (mc2::czstring fileName)
 		float checkNum = static_cast<float>(colorMapInfo.width) / static_cast<float>(COLOR_MAP_TEXTURE_SIZE);
 		if (checkNum != static_cast<float>(numTextures))
 			{
-				mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(colorMapName), "colormap tile size mismatch; flat fallback");
+				mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(colorMapName), "colormap tile size mismatch; colour map not loaded");
 				releaseColorMapScratch(); return;
 			}
 			
@@ -1179,7 +1184,7 @@ void TerrainColorMap::resetBaseTexture (mc2::czstring fileName)
 	}
 	else
 	{
-		mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(colorMapName), "colormap not truecolor; flat fallback");
+		mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(colorMapName), "colormap not truecolor; colour map not loaded");
 		releaseColorMapScratch();
 		return;
 	}

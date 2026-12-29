@@ -506,7 +506,28 @@ void MapData::calcTransitions()
 	PostcompVertexPtr currentVertex = blocks;
 
 	//--------------------------------------------------------------------------
-	// This pass is used to calc the transitions.  
+	// This pass is used to calc the transitions.
+
+	{
+		// The stored composites of the whole map are read on workers first; the loop below takes them in its own order.
+		std::vector<std::pair<DWORD,DWORD>> pairs;
+		PostcompVertexPtr vertex = blocks;
+		for (long y=0;y<(Terrain::realVerticesMapSide-1);y++)
+		{
+			for (long x=0;x<(Terrain::realVerticesMapSide-1);x++)
+			{
+				const DWORD terrainType = vertex[0].terrainType + (vertex[1].terrainType << 8) +
+					(vertex[Terrain::realVerticesMapSide + 1].terrainType << 16) + (vertex[Terrain::realVerticesMapSide].terrainType << 24);
+				DWORD overlayType = (vertex[0].textureData >> 16);
+				if (overlayType < Terrain::terrainTextures->getFirstOverlay())
+					overlayType = 0xffff;
+				pairs.emplace_back(terrainType,overlayType);
+				vertex++;
+			}
+			vertex++;
+		}
+		Terrain::terrainTextures->prebuildTransitions(pairs);
+	}
 
 	for (long y=0;y<(Terrain::realVerticesMapSide-1);y++)
 	{

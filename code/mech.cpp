@@ -9,6 +9,7 @@
 #include "mech_internal.h"
 #include "unit_name_slot.h"
 #include "component_rules.h"
+#include "mech_load_bounds.h"
 #include "mc2fmt.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
 #include "../GameOS/gameos/utils/mc2log.h"
@@ -942,7 +943,7 @@ float curTorso, maxTorso, armorTorso, pilotEffect;
 	{
 		maxHead = armor[MECH_ARMOR_LOCATION_HEAD].maxArmor;
 		curHead = armor[MECH_ARMOR_LOCATION_HEAD].curArmor;
-		armorHead = curHead / maxHead * 0.6 + (0.4);
+		armorHead = mc2::mech_load::armorRatio(curHead, maxHead) * 0.6 + (0.4);
 		
 		curCTorso = armor[MECH_ARMOR_LOCATION_CTORSO].curArmor;
 		maxCTorso = armor[MECH_ARMOR_LOCATION_CTORSO].maxArmor;
@@ -951,7 +952,7 @@ float curTorso, maxTorso, armorTorso, pilotEffect;
 			curCTorso = armor[MECH_ARMOR_LOCATION_RCTORSO].curArmor;
 			maxCTorso = armor[MECH_ARMOR_LOCATION_RCTORSO].maxArmor;
 		}
-		armorCTorso = curCTorso / maxCTorso * 0.5 + (0.5);
+		armorCTorso = mc2::mech_load::armorRatio(curCTorso, maxCTorso) * 0.5 + (0.5);
 		
 		curTorso = armor[MECH_ARMOR_LOCATION_RLTORSO].curArmor + 
 							armor[MECH_ARMOR_LOCATION_LTORSO].curArmor +
@@ -961,15 +962,15 @@ float curTorso, maxTorso, armorTorso, pilotEffect;
 							armor[MECH_ARMOR_LOCATION_LTORSO].maxArmor+
 							armor[MECH_ARMOR_LOCATION_RRTORSO].maxArmor +
 							armor[MECH_ARMOR_LOCATION_RTORSO].maxArmor;
-		armorTorso = curTorso / maxTorso * 0.25 + (0.75);
+		armorTorso = mc2::mech_load::armorRatio(curTorso, maxTorso) * 0.25 + (0.75);
 
 		curArm = armor[MECH_ARMOR_LOCATION_LARM].curArmor + armor[MECH_ARMOR_LOCATION_RARM].curArmor;
 		maxArm = armor[MECH_ARMOR_LOCATION_LARM].maxArmor + armor[MECH_ARMOR_LOCATION_RARM].maxArmor;
-		armorArm = curArm / maxArm * 0.25 + (0.75);
+		armorArm = mc2::mech_load::armorRatio(curArm, maxArm) * 0.25 + (0.75);
 
 		curLeg = armor[MECH_ARMOR_LOCATION_LLEG].curArmor + armor[MECH_ARMOR_LOCATION_RLEG].curArmor;
 		maxLeg = armor[MECH_ARMOR_LOCATION_LLEG].maxArmor + armor[MECH_ARMOR_LOCATION_RLEG].maxArmor;
-		armorLeg = curLeg / maxLeg * 0.4 + (0.6);
+		armorLeg = mc2::mech_load::armorRatio(curLeg, maxLeg) * 0.4 + (0.6);
 
 		armorEffect = armorHead * armorCTorso * armorTorso * armorArm * armorLeg;
 	}
@@ -979,10 +980,13 @@ float curTorso, maxTorso, armorTorso, pilotEffect;
 		1.0,0.95f,0.85f,0.75f,0.50f,0.30f,0.00
 	};
 	
-	unsigned long pilotWounds = float2long(getPilot()->getWounds());
-	pilotWounds = std::min(pilotWounds, 6UL);
-		
-	pilotEffect = pilotWoundTable[pilotWounds];
+	pilotEffect = 1.0f;
+	if (MechWarriorPtr pilot = getPilot())
+	{
+		unsigned long pilotWounds = float2long(pilot->getWounds());
+		pilotWounds = std::min(pilotWounds, 6UL);
+		pilotEffect = pilotWoundTable[pilotWounds];
+	}
 	
 	result = weaponEffect * armorEffect * pilotEffect;
 	return result;

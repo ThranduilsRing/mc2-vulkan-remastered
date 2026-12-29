@@ -7,6 +7,7 @@
 #include "called_shot_floor.h"
 #include "game_rules.h"
 #include "component_rules.h"
+#include "mech_load_bounds.h"
 #include "mc2fmt.h"
 #include "net/runtime.h"
 #include "pilot_targeting.h"
@@ -1200,19 +1201,19 @@ float maxRear, curRear, armorRear, maxTurret, curTurret, armorTurret, armorEffec
 		
 		maxFront = armor[GROUNDVEHICLE_LOCATION_FRONT].maxArmor;
 		curFront = armor[GROUNDVEHICLE_LOCATION_FRONT].curArmor;
-		armorFront = curFront / maxFront * 0.6 + (0.4);
+		armorFront = mc2::mech_load::armorRatio(curFront, maxFront) * 0.6 + (0.4);
 		
 		curLeft = armor[GROUNDVEHICLE_LOCATION_LEFT].curArmor;
 		maxLeft = armor[GROUNDVEHICLE_LOCATION_LEFT].maxArmor;
-		armorLeft = curLeft / maxLeft * 0.6 + (0.4);
+		armorLeft = mc2::mech_load::armorRatio(curLeft, maxLeft) * 0.6 + (0.4);
 		
 		curRight = armor[GROUNDVEHICLE_LOCATION_RIGHT].curArmor;
 		maxRight = armor[GROUNDVEHICLE_LOCATION_RIGHT].maxArmor;
-		armorRight = curRight / maxRight * 0.6 + (0.4);
+		armorRight = mc2::mech_load::armorRatio(curRight, maxRight) * 0.6 + (0.4);
 		
 		curRear = armor[GROUNDVEHICLE_LOCATION_REAR].curArmor;
 		maxRear = armor[GROUNDVEHICLE_LOCATION_REAR].maxArmor;
-		armorRear = curRear / maxRear * 0.6 + (0.4);
+		armorRear = mc2::mech_load::armorRatio(curRear, maxRear) * 0.6 + (0.4);
 		
 		curTurret = armor[GROUNDVEHICLE_LOCATION_TURRET].curArmor;
 		maxTurret = armor[GROUNDVEHICLE_LOCATION_TURRET].maxArmor;

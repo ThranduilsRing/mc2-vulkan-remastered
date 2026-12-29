@@ -90,7 +90,7 @@ void GlobalMap::init (long w, long h) {
 
 	gosASSERT(((width % SECTOR_DIM) == 0) && ((height % SECTOR_DIM) == 0));
 	sectorWidth = w / SECTOR_DIM;
-	sectorHeight = w / SECTOR_DIM;
+	sectorHeight = h / SECTOR_DIM;
 
 	numAreas = 0;
 	areas = nullptr;
@@ -242,12 +242,10 @@ long GlobalMap::init (PacketFilePtr packetFile, long whichPacket, bool restoreSa
 		result = safeReadPacket(packetFile, whichPacket++, reinterpret_cast<unsigned char*>(areaMap),
 		                        areaMapStore.size() * sizeof(short), "areaMap");
 	}
-	if (result < 0) {
+	if (result <= 0) {
 		badLoad = true;
 		return(13 + numDoorInfos + (numDoors + NUM_DOOR_OFFSETS) * 2);
 	}
-	if (result == 0)
-		Fatal(result, " GlobalMap.init: unable to read areaMap packet ");
 	{
 		for (size_t c = 0; c < static_cast<size_t>(height) * static_cast<size_t>(width); c++) {
 			if (areaMap[c] < -2 || areaMap[c] >= numAreas) {
@@ -321,12 +319,10 @@ long GlobalMap::init (PacketFilePtr packetFile, long whichPacket, bool restoreSa
 		result = safeReadPacket(packetFile, whichPacket++, reinterpret_cast<unsigned char*>(areas),
 		                        areasStore.size() * sizeof(GlobalMapArea), "areas");
 	}
-	if (result < 0) {
+	if (result <= 0) {
 		badLoad = true;
 		return(13 + numDoorInfos + (numDoors + NUM_DOOR_OFFSETS) * 2);
 	}
-	if (result == 0)
-		Fatal(result, " GlobalMap.init: unable to read areas packet ");
 
 	// Mod-tolerance: sum up areas[i].numDoors first so we can allocate
 	// doorInfos[] to cover the actual need. Baseline's numDoorInfos header
@@ -385,12 +381,10 @@ long GlobalMap::init (PacketFilePtr packetFile, long whichPacket, bool restoreSa
 			result = safeReadPacket(packetFile, whichPacket++, reinterpret_cast<unsigned char*>(&doorInfos[curDoorInfo]),
 			                        sizeof(DoorInfo) * areas[i].numDoors, "doorInfos[i]");
 			}
-			if (result < 0) {
+			if (result <= 0) {
 				doorInfoOverflow = true;
 				break;
 			}
-			if (result == 0)
-				Fatal(result, " GlobalMap.init: unable to read doorInfos packet ");
 			curDoorInfo += areas[i].numDoors;
 		}
 	if (doorInfoOverflow) {
@@ -505,12 +499,10 @@ long GlobalMap::init (PacketFilePtr packetFile, long whichPacket, bool restoreSa
 		result = safeReadPacket(packetFile, whichPacket++, reinterpret_cast<unsigned char*>(doors),
 		                        doorsStore.size() * sizeof(GlobalMapDoor), "doors");
 	}
-	if (result < 0) {
+	if (result <= 0) {
 		badLoad = true;
 		return(13 + numDoorInfos + (numDoors + NUM_DOOR_OFFSETS) * 2);
 	}
-	if (result == 0)
-		Fatal(result, " GlobalMap.init: unable to read doors packet ");
 
 	doorLinks = mc2::globalmap::ownZeroed(doorLinksStore, static_cast<size_t>(numDoorLinks));
 	long numLinksRead = 0;
@@ -1069,6 +1061,10 @@ void GlobalMap::addDoor (long area1, long area2, long row, long col, long length
 	[[maybe_unused]] const auto [doorSlot, newDoor] = s_doorKeys.insert(doorKey(row, col, length, dir));
 
 	if (newDoor) {
+		if (numDoors >= MAX_GLOBALMAP_DOORS) {
+			Fatal(numDoors, " Too many Global Doors ");
+			return;
+		}
 		doorBuildList[numDoors].row = row;
 		doorBuildList[numDoors].col = col;
 		doorBuildList[numDoors].length = length;

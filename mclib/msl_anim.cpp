@@ -46,6 +46,7 @@ void _TG_Animation::SaveBinaryCopy (File *binFile)
 bool _TG_Animation::LoadBinaryCopy (File *binFile)
 {
 	binFile->read(reinterpret_cast<MemoryPtr>(nodeId),TG_NODE_ID);
+	nodeId[TG_NODE_ID - 1] = '\0';		// file content: a full 25-byte id has no NUL
 	File &animReader = *binFile;
 	shapeId = animReader.readInt();
 	numFrames = animReader.readInt();

@@ -163,6 +163,19 @@ TEST_CASE("persistent digest snapshot hits, verifies, and rejects damaged files"
 	}
 }
 
+TEST_CASE("bytes provided before invalidate are dropped, openRead serves the real file")
+{
+	LooseScratch scratch;
+	writeFile(kLooseKey, "real-bytes");
+	mc2::vfs::rebuild();
+	mc2::vfs::provideOpenedBytes(kLooseKey, std::vector<uint8_t>{'o', 'l', 'd'});
+	mc2::vfs::invalidate();
+	const auto opened = mc2::vfs::openRead(kLooseKey);
+	const std::string got = opened.pakBytes ? std::string(opened.pakBytes->begin(), opened.pakBytes->end()) : std::string();
+	CHECK(got != "old");
+	mc2::vfs::clearOpenedBytes();
+}
+
 TEST_CASE("mod override outranks loose and the digest follows the winner")
 {
 	_putenv_s(kEnvRebuildCache, "1");
@@ -266,6 +279,9 @@ TEST_CASE("duplicate FST key keeps registration order as authority order")
 		CHECK(chain[1].mountName.find("dup_b") != std::string::npos);
 		CHECK(chain[0].source.authorityRank == 0);
 		CHECK(chain[1].source.authorityRank == 1);
+		std::vector<uint8_t> captured;
+		CHECK(mc2::vfs::contentDigest(entry, true, &captured) == digestOf("from-first-archive"));
+		CHECK(captured.capacity() < fs::file_size(a));
 		CHECK(mc2::vfs::contentDigest(entry) == digestOf("from-first-archive"));
 		mc2::vfs::flushContentDigests();
 		mc2::vfs::rebuild();

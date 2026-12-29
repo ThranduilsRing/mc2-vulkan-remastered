@@ -82,6 +82,7 @@ void PilotReadyScreen::init(FitIniFile* file)
 	strcpy( path, artPath );
 	strcat( path, "mcl_gn_deploymentteams.fit" );
 	(void)S_strlwr( path );
+	pIcons = std::make_unique_for_overwrite<LogisticsMechIcon[]>(ICON_COUNT);
 	if ( NO_ERR != iconFile.open( path ) )
 	{
 		gosASSERT( "couldn't open the MCL_GN_DevploymentTeams file" );
@@ -91,7 +92,6 @@ void PilotReadyScreen::init(FitIniFile* file)
 	std::array<std::array<long,4>,12> slots{};
 	const bool onGrid = getDefsDeploymentSlots( "game.mcl_pr_layout", slots );
 	LogisticsMechIcon::init(iconFile, onGrid ? slots[0].data() : nullptr);
-	pIcons = std::make_unique_for_overwrite<LogisticsMechIcon[]>(ICON_COUNT);
 
 	int count = 0;
 
@@ -676,6 +676,8 @@ void PilotReadyScreen::update()
 		if ( overLimit )
 			buttons[1].disable( 1 );
 		setDefsElementDisabled( "game.mcl_pr_layout.button.launch_button", overLimit );
+		setDefsElementHelpReason( "game.mcl_pr_layout.button.launch_button",
+			!bAllFull ? cLoadString( IDS_DISABLED_NO_PILOT, 1024 ) : std::string() );
 		setDefsElementText( "game.mcl_pr_layout.text.weight_warning", overLimit
 			? std::format( "Team is {} tons too heavy. Remove a 'Mech or buy tonnage with +{} T.",
 				LogisticsData::instance->getCurrentDropWeight() - LogisticsData::instance->getMaxDropWeight(),

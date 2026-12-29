@@ -126,6 +126,7 @@ int CPrefs::load(mc2::czstring name) {
         file.close();
     }
     if (renderer < 0 || renderer > 3) renderer = 0;
+    if (bitDepth != 16 && bitDepth != 32) bitDepth = 32;   // only 16 and 32 are depths (0 and SDL's 24-bit colour count are not)
     if (bitDepth && renderer == 3) bitDepth = 16;
     render = mc2::options::RenderOptions{};
     std::vector<mc2::options::Reject> rejects;

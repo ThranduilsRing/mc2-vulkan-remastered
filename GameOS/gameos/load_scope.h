@@ -45,7 +45,7 @@ struct Entry {
     int64_t ns = 0, exclusive[2]{};
     uint32_t calls = 0, exclusiveCalls[2]{};
 };
-inline constexpr int kMaxEntries = 256;
+inline constexpr int kMaxEntries = 512;
 inline Entry g_entries[kMaxEntries];
 inline int g_entryCount = 0;
 inline uint32_t g_capacityDrops = 0;

@@ -5,8 +5,10 @@
 // (concrete detail layer and road relief).
 #ifdef TERRAIN_LIVE_ONLY
 static const int kTerrainCache = 0;
+static const int kGroundSkipDetail = 0;
 #else
 [[vk::constant_id(35)]] const int kTerrainCache = 0;   // 0 live, 1 sample, 2 bake, 3 sample + level tint
+[[vk::constant_id(39)]] const int kGroundSkipDetail = 0;   // MC2_GROUND_SKIP_DETAIL: leave out the stored detail read where live detail fully replaces it
 #endif
 static const float kCacheSlopeRange = 2.0;   // the layer sum can pass 1 at its peaks
 
@@ -45,6 +47,28 @@ TerrainCacheSample terrainCacheSample(float2 wp, float2 wpDx, float2 wpDy) {
         r.albedo += w * u_cacheAlbedo.SampleGrad(uv, dx, dy);
         r.detail += w * u_cacheDetail.SampleGrad(uv, dx, dy);
         r.weight[i] = w;
+        left -= w;
+    }
+    return r;
+}
+
+// MC2_GROUND_SKIP_DETAIL: read the stored colour or the stored detail alone, with the same weights and footprints.
+TerrainCacheSample terrainCacheSamplePart(float2 wp, float2 wpDx, float2 wpDy, bool detail) {
+    TerrainCacheSample r = (TerrainCacheSample)0;
+    float left = 1.0;
+    for (int i = 0; i < 3 && left > 0.0; ++i) {
+        float w = left;
+        if (i < 2) {
+            const float4 rc = uCache.rect[i];
+            const float2 inside = min(wp - rc.xy, rc.zw - wp);
+            w = left * saturate(min(inside.x, inside.y) / uCache.level[i].z);
+        }
+        if (w <= 0.0) continue;
+        const float s = uCache.level[i].y;
+        const float3 uv = float3(float2(wp.x, -wp.y) * s, float(i));
+        const float2 dx = float2(wpDx.x, -wpDx.y) * s, dy = float2(wpDy.x, -wpDy.y) * s;
+        if (detail) r.detail += w * u_cacheDetail.SampleGrad(uv, dx, dy);
+        else { r.albedo += w * u_cacheAlbedo.SampleGrad(uv, dx, dy); r.weight[i] = w; }
         left -= w;
     }
     return r;

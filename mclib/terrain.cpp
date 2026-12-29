@@ -20,6 +20,9 @@
 #include "mc2fmt.h"
 #include "../GameOS/gameos/load_scope.h"
 
+extern "C" void mc2_vk_terrain_colormap_early_start();     // GameOS/gameos/vulkan_terrain_island_images.cpp
+extern "C" void mc2_vk_terrain_colormap_early_abandon();
+
 
 //---------------------------------------------------------------------------
 // Static Globals
@@ -489,6 +492,9 @@ void Terrain::primeMissionTerrainCache (volatile float& progress, float progress
 	    gos_terrain_indirect::IsParityCheckEnabled()) {
 		gos_terrain_indirect::ResetDenseRecipe();
 		gos_terrain_indirect::BuildDenseRecipe();
+		// The atlas (BuildColormapAtlas), the shore field (lodWaterShore in init), the water level (land->load) and the map bounds
+		// are all final here: the ground-colour cook runs beside the rest of the load. The island takes it only on an equal key.
+		mc2_vk_terrain_colormap_early_start();
 	}
 
 	// PR2c Stage 1c — mine static-bake lifecycle.
@@ -545,6 +551,8 @@ void Terrain::purgeTransitions (void)
 //---------------------------------------------------------------------------
 void Terrain::destroy (void)
 {
+	mc2_vk_terrain_colormap_early_abandon();   // a load given up ends the early ground-colour cook; its result is dropped
+
 	// VPL-#shadow C-1 (CRITICAL): re-arm the one-shot full-map static
 	// terrain shadow so the NEXT mission rebuilds it against fresh
 	// blocks[]. Without this, the build-once latch stays set process-

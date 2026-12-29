@@ -249,8 +249,12 @@ void GameTacMap::render()
 	corners[2].v = 128.f/static_cast<float>(bmpHeight);
 	corners[1].v = 2.f/static_cast<float>(bmpWidth);
 	
-	gos_DrawTriangles( corners, 3 );
-	gos_DrawTriangles( &corners[1], 3 );
+	// Missing map art leaves the bitmap size at zero: skip only the background, keep the overlays.
+	if (bmpWidth > 0 && bmpHeight > 0)
+	{
+		gos_DrawTriangles( corners, 3 );
+		gos_DrawTriangles( &corners[1], 3 );
+	}
 
 
 	//-----------------------------------------------------------
@@ -541,10 +545,11 @@ int GameTacMap::extractBlips( unsigned long* colors, unsigned long* ringColors,
 				&&	(mover->getEcmRange() <= 0.0f) ) ))	//Do not draw sensor-only ECM mechs.
 			{
 				//Not on our side.  Draw by contact status
-				relation = mc2::iff::Relation::Enemy;
-				colorBlip = mc2::iff::blipColor(mc2::iff::Relation::Enemy, mover->getSelected(), palette);
-				colorRing = mc2::iff::ringColor(mc2::iff::Relation::Enemy, palette);
-				
+				// A neutral vehicle seen as a contact keeps the neutral look, as in the sensor branch above.
+				relation = (mover->getTeam() && mover->getTeam()->isNeutral(Team::home)) ? mc2::iff::Relation::Neutral : mc2::iff::Relation::Enemy;
+				colorBlip = mc2::iff::blipColor(relation, mover->getSelected(), palette);
+				colorRing = mc2::iff::ringColor(relation, palette);
+
 			}
 			else
 				continue;
@@ -982,13 +987,17 @@ const std::vector<mc2::alerts::Ping>& GameTacMap::refreshAlertPings()
 	if ( !pending.empty() )
 	{
 		const auto& movers = mc2::render_view::hud().movers;
-		for ( const void* pilot : pending )
+		for ( const auto& req : pending )
+		{
+			if ( now - req.when >= mc2::alerts::kLifeSeconds )   // ran out while the map was closed
+				continue;
 			for ( const auto& row : movers )
-				if ( row.pilot == pilot && row.friendly )   // the radio hook asks for home-team pilots only
+				if ( row.pilot == req.pilot && row.friendly )   // the radio hook asks for home-team pilots only
 				{
-					pings.push( pilot, row.position.x, row.position.y, row.position.z, now );
+					pings.push( req.pilot, req.x, req.y, req.z, req.when );
 					break;
 				}
+		}
 		pending.clear();
 	}
 	pings.expire( now );

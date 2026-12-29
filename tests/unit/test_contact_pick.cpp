@@ -246,7 +246,7 @@ TEST_CASE("contact pick: mover hover uses concrete description rather than GameO
     const auto root = std::filesystem::path(MC2_REPO_ROOT);
     // Mechs label by displayDescID (the authored slot or a runtime name ID); vehicles by descID.
     for (const auto& [file, body] : {std::pair{"code/mech.h", "getDescription() override { return displayDescID; }"},
-                                     std::pair{"code/gvehicl.h", "getDescription() override { return descID; }"}}) {
+                                     std::pair{"code/gvehicl.h", "getDescription() override { return displayDescID ? displayDescID : descID; }"}}) {
         std::ifstream input(root / file);
         REQUIRE(input.good());
         const std::string text(std::istreambuf_iterator<char>(input), {});

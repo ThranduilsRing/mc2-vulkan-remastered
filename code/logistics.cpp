@@ -155,6 +155,9 @@ void Logistics::returnToMenuFromMatch (void)
 //----------------------------------------------------------------------------------
 void Logistics::releaseAblModules (void)
 {
+	// 1665: the shutdown calls this before Mission::destroy tears the mission down, so a closing on the result pages still finishes that mission.
+	if ( missionResults )
+		missionResults->closeOnQuit();
 	if (missionBegin)
 		missionBegin->releaseLogisticsBrain();
 }
@@ -380,6 +383,8 @@ void Logistics::stop (void)
 // The last mission is won: closing film, title menu, the campaign's end save.
 void Logistics::closeCampaign (void)
 {
+	if ( missionResults )
+		missionResults->finalWin = false;   // the final result is saved below; a later quit must not save it again
 	mission->destroy();
 	playFullScreenVideo( LogisticsData::instance->getFinalVideo().c_str() );
 	setLogisticsState(log_SPLASH);

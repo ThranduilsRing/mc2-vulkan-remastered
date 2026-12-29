@@ -134,7 +134,7 @@ void FrameEnd() {
     VkResult hardError = VK_SUCCESS;
     auto read = [&](const TimerRing::Bracket& b, double* ms) -> ReadResult {
         uint64_t r[4] = {};   // (begin, available, end, available)
-        const VkResult res = vkGetQueryPoolResults(t->device, t->pool.get(), b.query, 2, sizeof(r), r, 2 * sizeof(uint64_t),
+        const VkResult res = mc2vk::infra::queryPoolResults(t->device, t->pool.get(), b.query, 2, sizeof(r), r, 2 * sizeof(uint64_t),
                                                    VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
         if (res != VK_SUCCESS && res != VK_NOT_READY) { hardError = res; return ReadResult::Error; }
         if (r[1] == 0 || r[3] == 0) return ReadResult::NotReady;

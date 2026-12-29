@@ -450,6 +450,7 @@ if(WIN32 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/asset_viewer/CMakeLists.t
 endif()
 if(WIN32)
     add_subdirectory("./tools/editor_launcher" "./out/tools/editor_launcher")   # the shipped "Mission Editor.exe"
+    add_subdirectory("./tools/mc2_updater" "./out/tools/mc2_updater")           # 1560: the update helper the game starts
 endif()
 # mc2fx — standalone gosFX .fx blob inspector (opt-in; curated game-free target).
 if(ENABLE_MC2FX AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/mc2fx/CMakeLists.txt")
@@ -682,6 +683,8 @@ set(SOURCES
     code/mainmenu.cpp
     code/coop_page.cpp
     "code/mods_window.cpp"
+    code/update_check.cpp
+    code/update_window.cpp
     code/mechbayscreen.cpp
     "code/mechbayscreen_update.cpp"
     "code/mechbayscreen_mechs.cpp"
@@ -900,7 +903,7 @@ file(GLOB _game_loose_art "${CMAKE_CURRENT_SOURCE_DIR}/data/art/mc2_component_*.
 install(FILES ${_game_loose_art} DESTINATION data/art COMPONENT Game)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     install(PROGRAMS scripts/run-mc2-linux.sh DESTINATION "." RENAME run-mc2 COMPONENT LinuxBeta)
-    install(FILES release/notices/EULA.txt license.txt release/notices/LICENSES.md release/notices/THIRD_PARTY_NOTICES.md DESTINATION "." COMPONENT LinuxBeta)
+    install(FILES release/notices/EULA.txt LICENSE release/notices/LICENSES.md release/notices/microsoft-files.txt release/notices/THIRD_PARTY_NOTICES.md DESTINATION "." COMPONENT LinuxBeta)
     install(DIRECTORY release/licenses DESTINATION "." COMPONENT LinuxBeta)
 endif()
 
@@ -1143,6 +1146,9 @@ else()
     target_sources(mc2 PRIVATE Platform/posix/Network.cpp)
 endif()
 set_source_files_properties(code/net/session.cpp code/net/nat.cpp code/net/lockstep.cpp code/net/runtime.cpp code/net/lobby_client.cpp code/net/internet_match.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+# 1559: the update notice uses the same libcurl and compares the release tag with this version.
+set_source_files_properties(code/update_check.cpp code/update_window.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+set_source_files_properties(code/update_window.cpp PROPERTIES COMPILE_DEFINITIONS "MC2_RELEASE_VERSION=\"${PROJECT_VERSION}\"")
 
 target_sources(mc2 PRIVATE code/command_replay.cpp
     code/combat_sim_hash.cpp code/save_sections.cpp)

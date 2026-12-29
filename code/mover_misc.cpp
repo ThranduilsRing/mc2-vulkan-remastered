@@ -48,6 +48,8 @@ void Mover::getWeaponBandsPresent( bool present[3] )
 	total = std::min(total, MAX_MOVER_INVENTORY_ITEMS);
 	for ( int j = 0; j < total; j++ )
 	{
+		if ( static_cast<long>(inventory[j].masterID) >= MasterComponent::numComponents )
+			continue;
 		MasterComponent& mc = MasterComponent::masterList[inventory[j].masterID];
 		ComponentFormType f = mc.getForm();
 		if ( f < COMPONENT_FORM_WEAPON || f > COMPONENT_FORM_WEAPON_MISSILE )
@@ -637,7 +639,7 @@ void Mover::Load (MoverData *data)
 	lowestWeaponNodeID                    = data->lowestWeaponNodeID;                         
 
 	//OK.  Must get pilotPtr back.
-	pilot = MechWarrior::warriorList[pilotHandle];
+	pilot = (pilotHandle >= 0 && pilotHandle < MAX_WARRIORS) ? MechWarrior::warriorList[pilotHandle] : nullptr;
 	if (!pilot)
 		STOP(("Could not find pilot for mover after in-mission load"));
 

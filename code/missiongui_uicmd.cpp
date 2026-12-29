@@ -329,6 +329,9 @@ bool MissionInterfaceManager::uiCmdBasic(UiCmdCtx& c)
 		if (eye && eye->inMovieMode) {
 			result = "blocked";
 			note = "movie mode";
+		} else if (isPaused() && controlGui.getPauseWnd() && controlGui.getPauseWnd()->confirmDialogUp()) {
+			result = "blocked";
+			note = "confirm dialog up";
 		} else {
 			togglePause();
 			result = "ok";

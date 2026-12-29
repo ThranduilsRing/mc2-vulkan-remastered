@@ -346,6 +346,15 @@ void MissionSelectionScreen::begin()
 
 
 	
+	//If there is one already here, cause we loaded a savegame or something,
+	// Toss it to prevent leaking from the system Heap!
+	if (bMovie)
+	{
+		bMovie->stop();
+		bMovie.reset();
+		bMovie = nullptr;
+	}
+
 	const std::string videoFile = LogisticsData::instance->getCurrentVideoFileName();
 	if ( !videoFile.empty() )
 	{
@@ -367,15 +376,6 @@ void MissionSelectionScreen::begin()
 			movieRect.right = movieRect.left + rects[VIDEO_RECT].width()-2;
 			movieRect.bottom = movieRect.top + rects[VIDEO_RECT].height()-2;
 		
-			//If there is one already here, cause we loaded a savegame or something,
-			// Toss it to prevent leaking from the system Heap!
-			if (bMovie)
-			{
-				bMovie->stop();
-				bMovie.reset();
-				bMovie = nullptr;
-			}
-
 			bMovie = std::make_unique_for_overwrite<MC2Movie>();
 			bMovie->init(videoName,movieRect,true);
 

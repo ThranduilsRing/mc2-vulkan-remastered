@@ -202,6 +202,9 @@ public:
     // the late registrations and this call (adversarial-review invariant).
     void finalizePending();
 
+    // A type or one of its shapes is being freed: forget it if the sim worker queued it and the render thread has not staged it.
+    static void dropQueuedType(const void* typeOrShape);
+
     // Caller-side accounting (called BEFORE any registration check).
     void recordEligibleActor();
     void recordCpuFallback(GpuMechFallbackReason reason);
@@ -221,6 +224,8 @@ public:
 
 private:
     void registerTypeLodImpl(const void* typeKey, TG_TypeMultiShape* typeMulti, int lod);
+    void stageTypeLod(const void* typeKey, TG_TypeMultiShape* typeMulti, int lod, const char* thread);
+    void stageQueuedTypes();   // render/load thread: stage what the sim worker queued
 };
 
 // ---------------------------------------------------------------------------

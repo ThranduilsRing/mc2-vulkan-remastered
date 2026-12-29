@@ -55,7 +55,11 @@
 #include "terrain_cache_key.h"
 #include "vfs.h"
 #include "terrain_overlay_tiles.h"
+#include <atomic>
 #include <chrono>
+#include <future>
+#include <map>
+#include <thread>
 #include "../GameOS/gameos/load_scope.h"
 #include "../GameOS/gameos/gos_render.h"
 
@@ -70,8 +74,26 @@ static std::vector<std::vector<OverlayTileSource>> txmOverlayTiles;
 static long txmTilesKeyed = 0, txmTilesLoaded = 0;
 static std::vector<std::string> txmInputNames;
 static bool txmInputsVerified = false;
+// Mask pixels are read only by a composite rebuild, so a load that reuses every composite never decodes or enlarges them (1470).
+// The masks are hashed into the key at init as always; the first rebuild reads them at sourceEdge and enlarges them to targetEdge.
+static bool txmMasksPending = false;
+static long txmMaskSourceEdge = 0, txmMaskTargetEdge = 0;
+// Nearest-neighbour enlarge of a square pixel plane from oldEdge to newEdge.
+static void enlargePixels(MemoryPtr& pixels, int channels, int oldEdge, int newEdge)
+{
+	if (!pixels) return;
+	auto out = static_cast<MemoryPtr>(std::malloc(newEdge * newEdge * channels));
+	gosASSERT(out != nullptr);
+	for (int y = 0; y < newEdge; ++y, (y & 63) ? void() : graphics::pump_loading_events())   // the enlarge is seconds of pixels: keep the load screen presenting
+		for (int x = 0; x < newEdge; ++x)
+			memcpy(out + (y * newEdge + x) * channels,
+				pixels + ((y * oldEdge / newEdge) * oldEdge + x * oldEdge / newEdge) * channels, channels);
+	std::free(pixels);
+	pixels = out;
+}
 // The mission's list of baked transition tiles (1104 r2): kept in memory and put on disk as a whole once, when the bake ends. Tiles and the .lst are
 // replaced, never opened for writing under their name, so another name of the file keeps its bytes (mc2::cache, tga_scratch.h).
+static std::map<std::pair<DWORD,DWORD>, std::vector<unsigned char>> txmPrebuilt;   // decompressed stored composites, see prebuildTransitions
 static std::string txmTransitionList;
 static std::string txmTransitionListPath;
 static void hashTxmInput(mc2::czstring name, bool verify = false)
@@ -150,8 +172,11 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 	txmInputsVerified = false;
 	txmRebuildMs = 0;
 	txmRebuilds = txmReuses = txmTilesKeyed = txmTilesLoaded = 0;
+	txmMasksPending = !InEditor;
+	txmMaskSourceEdge = txmMaskTargetEdge = 0;
 	txmOverlayTiles.clear();
 	txmTransitionList.clear();
+	txmPrebuilt.clear();
 	txmTransitionListPath.clear();
 	// Source pixels/masks must exist even on a warm load: a missing/corrupt
 	// individual composite must always be able to regenerate safely.
@@ -191,6 +216,18 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 
 	result = textureFile.readIdLong("MaxTerrainDetails",numDetails);
 	gosASSERT(result == NO_ERR);
+
+	// The counts are file content: they size the tables below. A type table needs type 0 (the others copy it); the rest may be empty.
+	const auto clampCount = [&](const char* name, long& count, long least) {
+		if (count >= least && count <= 4096)
+			return;
+		mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(txmFileName), std::string(name) + " is outside " + std::to_string(least) + ".." + "4096; clamped");
+		count = std::clamp(count, least, 4096L);
+	};
+	clampCount("MaxTerrainTextures", numTxms, 0);
+	clampCount("MaxTerrainTypes", numTypes, 1);
+	clampCount("MaxTerrainOverlays", numOverlays, 0);
+	clampCount("MaxTerrainDetails", numDetails, 0);
 
 	//result = textureFile.readIdLong("MaxTerrainTransitions",numTransitions);
 	//gosASSERT(result == NO_ERR);
@@ -255,25 +292,35 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 
 	//-----------------------------------
 	// Read in the Base Terrain Textures.
-	{ ZoneScopedN("TerrainTextures::metadata");
+	{ ZoneScopedN("TerrainTextures::metadata"); MC2_LOAD_SCOPE("txm.init.metadata");
 	for (long i = 0; i < numTypes; ++i)		//Ascending: a type without a block copies type 0
 	{
 		char blockName[512];
 		mc2::fmt::to_buf(blockName,"TerrainType{:d}",mc2::fmt::as_i32(i));
 
 		result = textureFile.seekBlock(blockName);
+		char tmpy[2048];
+		tmpy[0] = '\0';		// a failed readIdString leaves its buffer as it was
 		if (result == NO_ERR)
 		{
 			result = textureFile.readIdLong("TerrainId",types[i].terrainId);
 			gosASSERT(result == NO_ERR);
-	
-			char tmpy[2048];
+
 			result = textureFile.readIdString("TerrainName",tmpy,2047);
-			gosASSERT(result == NO_ERR);
+			if (result != NO_ERR)
+			{
+				// No name: this block is no terrain type, so it takes the blank entry below.
+				mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(txmFileName), std::string("missing TerrainName in ") + blockName);
+				result = -1;
+			}
+		}
+		if (result == NO_ERR)
+		{
 			types[i].terrainName = static_cast<char *>(std::malloc(strlen(tmpy)+1));
 			gosASSERT(types[i].terrainName != nullptr);
 			strcpy(types[i].terrainName,tmpy);
 	
+			tmpy[0] = '\0';
 			result = textureFile.readIdString("MaskName",tmpy,2047);
 			gosASSERT(result == NO_ERR);
 			types[i].maskName = static_cast<char *>(std::malloc(strlen(tmpy)+1));
@@ -314,6 +361,7 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 	// (it has the most hits at the preferred size, or none anywhere). One probe per type, load time only.
 	{
 		ZoneScopedN("TerrainTextures::resolutionProbes");
+		MC2_LOAD_SCOPE("txm.init.probes");
 		static const int kEdges[] = { 16, 32, 64, 128, 256, 512, 1024 };
 		int terrainTypeCount = 0;
 		for (int i = 0; i < numTypes; ++i)
@@ -411,6 +459,7 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 
 	//------------------------------------------
 	// Read in the Overlay Textures and Shapes.
+	{ MC2_LOAD_SCOPE("txm.init.overlayMeta");
 	for (int i=0;i<numOverlays;i++)
 	{
 		char blockName[512];
@@ -422,7 +471,7 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 		result = textureFile.readIdLong("OverlayId",overlays[i].overlayId);
 		gosASSERT(result == NO_ERR);
 
-		char tmpy[2048];
+		char tmpy[2048] = {};
 		result = textureFile.readIdString("OverlayName",tmpy,2047);
 		gosASSERT(result == NO_ERR);
 		overlays[i].overlayName = static_cast<char *>(std::malloc(strlen(tmpy)+1));
@@ -445,9 +494,11 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
  		overlays[i].overlayDataSizes = nullptr;	//OVERLAY-TILE-HIRES-1: per-tile edge sizes
 		overlays[i].baseTXMIndex = -1;
 	}
+	}
 
 	//--------------------------------------------------------------
 	// Resolve the overlay art (pixels and keys load on first use, see initOverlay)
+	{ MC2_LOAD_SCOPE("txm.init.overlayResolve");
 	txmOverlayTiles.assign(numOverlays,{});
 	for (int i=0;i<numOverlays;i++)
 	{
@@ -483,10 +534,12 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 				firstOverlay = overlayTextureIndex;
 		}
 	}
+	}
 
 	//------------------------------------------
 	graphics::pump_loading_events();
 	// Read in the Detail Textures
+	{ MC2_LOAD_SCOPE("txm.init.details");
 	for (int i=0;i<numDetails;i++)
 	{
 		char blockName[512];
@@ -498,7 +551,7 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 		result = textureFile.readIdLong("DetailId",details[i].detailId);
 		gosASSERT(result == NO_ERR);
 
-		char tmpy[2048];
+		char tmpy[2048] = {};
 		result = textureFile.readIdString("DetailName",tmpy,2047);
 		gosASSERT(result == NO_ERR);
 		details[i].detailName = static_cast<char *>(std::malloc(strlen(tmpy)+1));
@@ -540,7 +593,7 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 				details[i].baseTXMIndex = detailTextureIndex;
 		}
 	}
-
+	}
 
 	graphics::pump_loading_events();
 	// Composite at the selected art resolution; preserve native cement and overlay texels.
@@ -550,18 +603,11 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 			compositeEdge = std::max(compositeEdge, static_cast<int>(overlays[i].overlayDataSizes[j]));
 	if (compositeEdge > TERRAIN_TXM_SIZE)
 	{
+		MC2_LOAD_SCOPE("txm.init.enlarge");
 		const int oldEdge = TERRAIN_TXM_SIZE;
-		auto enlarge = [&](MemoryPtr& pixels, int channels) {
-			if (!pixels) return;
-			auto out = static_cast<MemoryPtr>(std::malloc(compositeEdge * compositeEdge * channels));
-			gosASSERT(out != nullptr);
-			for (int y = 0; y < compositeEdge; ++y, (y & 63) ? void() : graphics::pump_loading_events())   // the enlarge is seconds of pixels: keep the load screen presenting
-				for (int x = 0; x < compositeEdge; ++x)
-					memcpy(out + (y * compositeEdge + x) * channels,
-						pixels + ((y * oldEdge / compositeEdge) * oldEdge + x * oldEdge / compositeEdge) * channels, channels);
-			std::free(pixels);
-			pixels = out;
-		};
+		auto enlarge = [&](MemoryPtr& pixels, int channels) { enlargePixels(pixels, channels, oldEdge, compositeEdge); };
+		if (txmMasksPending)
+			txmMaskTargetEdge = compositeEdge;
 		for (int i = 0; i < numTypes; ++i)
 		{
 			if (!types[i].textureData) continue;
@@ -589,7 +635,7 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 					reportLimit("MaxTerrainTextures", numTxms);
 				types[i].baseTXMIndex = baseIndex;
 			}
-			for (int mask = 0; types[i].maskData && mask < MC_MASK_NUM; ++mask)
+			for (int mask = 0; !txmMasksPending && types[i].maskData && mask < MC_MASK_NUM; ++mask)
 				enlarge(types[i].maskData[mask], 1);
 		}
 		TERRAIN_TXM_SIZE = compositeEdge;
@@ -796,15 +842,25 @@ long TerrainTextures::initTexture (long typeNum)
 				continue;
 			}
 
-			struct TGAFileHeader header;
-	
-			tgaFile.read(reinterpret_cast<MemoryPtr>(&header),sizeof(TGAFileHeader));
-	
+			struct TGAFileHeader header{};
+
+			// A cut TGA leaves a garbage header that would size the tile buffer. A mod tile of another square edge is still adopted below.
+			const long headerRead = tgaFile.read(reinterpret_cast<MemoryPtr>(&header),sizeof(TGAFileHeader));
+			if (headerRead != static_cast<long>(sizeof(TGAFileHeader)) || header.width != header.height || header.width < 1 || header.width > 4096)
+			{
+				mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(fileName), "terrain tga is truncated or not a square tile; skipping CPU copy");
+				tgaFile.close();
+				result = loadTextureMemory(fileName,mipSize);
+				if (j==0)
+					txmResult = result;
+				continue;
+			}
+
 			if (mipSize != header.width)
 				mipSize = header.width;
-	
+
 			tgaFile.seek(0);
-	
+
 			MemoryPtr ourRAM = static_cast<MemoryPtr>(std::malloc(mipSize * mipSize * sizeof(DWORD)));
 			gosASSERT(ourRAM != nullptr);
 	
@@ -829,6 +885,37 @@ void TerrainTextures::initMask (long typeNum)
 	MC2_LOAD_SCOPE("txm.initMask");
 	if (quickLoad)
 		return;
+	if (txmMasksPending)
+	{
+		txmMaskSourceEdge = txmMaskTargetEdge = TERRAIN_TXM_SIZE;
+		readMasks(typeNum, TERRAIN_TXM_SIZE, true, false);
+		return;
+	}
+	readMasks(typeNum, TERRAIN_TXM_SIZE, true, true);
+}
+
+//---------------------------------------------------------------------------
+// The first composite rebuild of a load: read the masks init() only hashed, at the edge it saw, and enlarge them as init() would have.
+void TerrainTextures::loadDeferredMasks ()
+{
+	if (!txmMasksPending)
+		return;
+	txmMasksPending = false;
+	MC2_LOAD_SCOPE("txm.loadDeferredMasks");
+	for (long i = 0; i < numTypes; ++i)
+	{
+		if (!types[i].maskData)
+			continue;
+		readMasks(i, txmMaskSourceEdge, false, true);
+		if (txmMaskTargetEdge > txmMaskSourceEdge)
+			for (int mask = 0; mask < MC_MASK_NUM; ++mask)
+				enlargePixels(types[i].maskData[mask], 1, static_cast<int>(txmMaskSourceEdge), static_cast<int>(txmMaskTargetEdge));
+	}
+}
+
+//---------------------------------------------------------------------------
+void TerrainTextures::readMasks (long typeNum, long edge, bool hash, bool decode)
+{
 
 	//----------------------------------------------------------------------------
 	// The masks are stored in sysRAM only.  Need to load MC_MASK_NUM * miplevels
@@ -842,23 +929,23 @@ void TerrainTextures::initMask (long typeNum)
 		switch (i)
 		{
 			case 0:
-				mc2::fmt::to_buf(mipPath,"{}{:d}mask" PATH_SEPARATOR "",mc2::fmt::safe(texturePath),mc2::fmt::as_i32((TERRAIN_TXM_SIZE>>0)));
-				mipSize = (TERRAIN_TXM_SIZE>>0);
+				mc2::fmt::to_buf(mipPath,"{}{:d}mask" PATH_SEPARATOR "",mc2::fmt::safe(texturePath),mc2::fmt::as_i32((edge>>0)));
+				mipSize = (edge>>0);
 				break;	
 
 			case 1:
-				mc2::fmt::to_buf(mipPath,"{}{:d}mask" PATH_SEPARATOR "",mc2::fmt::safe(texturePath),mc2::fmt::as_i32((TERRAIN_TXM_SIZE>>1)));
-				mipSize = (TERRAIN_TXM_SIZE>>1);
+				mc2::fmt::to_buf(mipPath,"{}{:d}mask" PATH_SEPARATOR "",mc2::fmt::safe(texturePath),mc2::fmt::as_i32((edge>>1)));
+				mipSize = (edge>>1);
 				break;
 
 			case 2:
-				mc2::fmt::to_buf(mipPath,"{}{:d}mask" PATH_SEPARATOR "",mc2::fmt::safe(texturePath),mc2::fmt::as_i32((TERRAIN_TXM_SIZE>>2)));
-				mipSize = (TERRAIN_TXM_SIZE>>2);
+				mc2::fmt::to_buf(mipPath,"{}{:d}mask" PATH_SEPARATOR "",mc2::fmt::safe(texturePath),mc2::fmt::as_i32((edge>>2)));
+				mipSize = (edge>>2);
 				break;
 
 			case 3:
-				mc2::fmt::to_buf(mipPath,"{}{:d}mask" PATH_SEPARATOR "",mc2::fmt::safe(texturePath),mc2::fmt::as_i32((TERRAIN_TXM_SIZE>>3)));
-				mipSize = (TERRAIN_TXM_SIZE>>3);
+				mc2::fmt::to_buf(mipPath,"{}{:d}mask" PATH_SEPARATOR "",mc2::fmt::safe(texturePath),mc2::fmt::as_i32((edge>>3)));
+				mipSize = (edge>>3);
 				break;
 		}
 
@@ -869,7 +956,10 @@ void TerrainTextures::initMask (long typeNum)
 
 			FullPathFileName fileName;
 			fileName.init(mipPath,tmpy,".tga");
-			hashTxmInput(fileName);
+			if (hash)
+				hashTxmInput(fileName);
+			if (!decode)
+				continue;
 
 			File tgaFile;
 
@@ -1470,6 +1560,89 @@ static bool txmCacheIsOtherEdge (const std::vector<unsigned char>& bytes, long w
 }
 
 //---------------------------------------------------------------------------
+void TerrainTextures::prebuildTransitions (const std::vector<std::pair<DWORD,DWORD>>& pairs)
+{
+	MC2_LOAD_SCOPE("txm.prebuildTransitions");
+	txmPrebuilt.clear();
+	if (!quickLoad || !textures)
+		return;
+	const bool userCache = !mc2::platform::runtimeCacheRoot.empty();
+	const std::string txmDirectory = userCache
+		? (mc2::platform::runtimeCacheRoot / "cache/txm/").string() : texturePath;
+	const long mipSize = TERRAIN_TXM_SIZE;
+	const size_t rawSize = static_cast<size_t>(mipSize * mipSize * sizeof(DWORD));
+
+	// Names, in the caller's order, on this thread: the tile keys read shared state.
+	struct Job { std::pair<DWORD,DWORD> key; std::string path, fallback; std::vector<unsigned char> pixels; };
+	std::vector<Job> jobs;
+	for (const auto& [typeInfo, overlayInfo] : pairs)
+	{
+		const BYTE v[4] = { static_cast<BYTE>(typeInfo), static_cast<BYTE>(typeInfo >> 8), static_cast<BYTE>(typeInfo >> 16), static_cast<BYTE>(typeInfo >> 24) };
+		if (v[0] >= numTypes || v[1] >= numTypes || v[2] >= numTypes || v[3] >= numTypes)
+			continue;
+		const int cementCorners = isCementType(v[0]) + isCementType(v[1]) + isCementType(v[2]) + isCementType(v[3]);
+		if (v[0] == v[1] && v[2] == v[3] && v[1] == v[3] && overlayInfo == 0xffff)
+			continue;
+		if (overlayInfo == 0xffff && cementCorners == 0)
+			continue;
+		if (txmPrebuilt.find({typeInfo, overlayInfo}) != txmPrebuilt.end())
+			continue;
+		bool built = false;
+		for (long i = 0; i < nextTransition && !built; ++i)
+			built = typeInfo == transitions[i].transitionIndex && overlayInfo == transitions[i].overlayIndex;
+		if (built)
+			continue;
+		txmPrebuilt.emplace(std::make_pair(typeInfo, overlayInfo), std::vector<unsigned char>{});
+		std::string tileKey;
+		if (mc2::overlayHandleCombined(overlayInfo,Terrain::terrainTextures2 != nullptr))
+			tileKey = overlayTileKey(overlayInfo);
+		char nameData[256];
+		txmCacheName(nameData,typeInfo,overlayInfo,tileKey);
+		FullPathFileName testPath;
+		testPath.init(txmDirectory.c_str(),nameData,"",userCache);
+		Job job{{typeInfo, overlayInfo}, static_cast<const char*>(testPath), {}, {}};
+		if (userCache)
+		{
+			testPath.init(texturePath,nameData,"");
+			job.fallback = static_cast<const char*>(testPath);
+		}
+		jobs.push_back(std::move(job));
+	}
+	if (jobs.empty())
+		return;
+
+	std::atomic<size_t> next{0};
+	auto work = [&] {
+		for (size_t i; (i = next.fetch_add(1)) < jobs.size();)
+		{
+			Job& job = jobs[i];
+			File file;
+			long fr = file.open(job.path.c_str());
+			if (fr != NO_ERR && !job.fallback.empty())
+				fr = file.open(job.fallback.c_str());
+			if (fr != NO_ERR)
+				continue;
+			auto bytes = mc2::tga::readAllBytes(file);
+			file.close();
+			if (!bytes)
+				continue;
+			std::vector<unsigned char> raw(rawSize);
+			if (LZDecomp(raw.data(),bytes->data(),bytes->size(),rawSize) == rawSize)
+				job.pixels = std::move(raw);
+		}
+	};
+	const size_t workerCount = std::min<size_t>(std::max(1u, std::thread::hardware_concurrency()), 8) - 1;
+	std::vector<std::future<void>> workers;
+	for (size_t i = 0; i < workerCount && i + 1 < jobs.size(); ++i)
+		workers.push_back(std::async(std::launch::async, work));
+	work();
+	for (auto& w : workers)
+		w.get();
+	for (auto& job : jobs)
+		txmPrebuilt[job.key] = std::move(job.pixels);
+}
+
+//---------------------------------------------------------------------------
 long TerrainTextures::createTransition (DWORD typeInfo, DWORD overlayInfo)
 {
 	MC2_LOAD_SCOPE("txm.createTransition");
@@ -1520,6 +1693,23 @@ long TerrainTextures::createTransition (DWORD typeInfo, DWORD overlayInfo)
 			? (mc2::platform::runtimeCacheRoot / "cache/txm/").string() : texturePath;
 		if (quickLoad)
 		{
+			// Read ahead on workers (prebuildTransitions): the same bytes the file read below would give.
+			if (const auto pre = txmPrebuilt.find({typeInfo,overlayInfo}); pre != txmPrebuilt.end() && !pre->second.empty())
+			{
+				long result = textureFromMemoryAlpha(pre->second.data(),TERRAIN_TXM_SIZE);
+				if (result < 0)
+				{
+					mc2::content::error(mc2::content::Kind::Texture, "textures.fit", "terrain texture limit MaxTerrainTextures reached; terrain transition not created; terrain tile uses slot 0");
+					return result;
+				}
+				++txmReuses;
+				transitions[nextTransition].transitionIndex = typeInfo;
+				transitions[nextTransition].baseTXMIndex = result;
+				transitions[nextTransition].overlayIndex = overlayInfo;
+				nextTransition++;
+				return result;
+			}
+
 			char nameData[256];
 			txmCacheName(nameData,typeInfo,overlayInfo,tileKey);
 
@@ -1567,6 +1757,7 @@ long TerrainTextures::createTransition (DWORD typeInfo, DWORD overlayInfo)
 			}
 		}
 
+		loadDeferredMasks();
 		const auto rebuildStart = std::chrono::steady_clock::now();
 		// Any composite miss verifies source bytes once, bounding stat-only memo trust on the rebuild path.
 		if (!txmInputsVerified) {
@@ -1800,10 +1991,12 @@ long TerrainTextures::setTexture (DWORD typeInfo, DWORD overlayInfo)
 		return textures != nullptr && slot >= 0 && slot < numTxms;
 	};
 
-	gosASSERT(v0Type < numTypes);
-	gosASSERT(v1Type < numTypes);
-	gosASSERT(v2Type < numTypes);
-	gosASSERT(v3Type < numTypes);
+	// The corner types are map-file bytes: one past the table would index types[] (and createTransition's priority sort) out of bounds.
+	if (v0Type >= numTypes || v1Type >= numTypes || v2Type >= numTypes || v3Type >= numTypes)
+	{
+		mc2::content::error(mc2::content::Kind::Texture, "textures.fit", "map terrain type is not in the terrain type table; terrain tile uses slot 0");
+		return -1;
+	}
 
 	const int cementCorners = isCementType(v0Type) + isCementType(v1Type) + isCementType(v2Type) + isCementType(v3Type);
 

@@ -953,7 +953,9 @@ TEST_CASE("FullscreenRes/Options shows and compares the size in effect: desktop 
     CHECK(has(bodyOf(options, "void OptionsGraphics::end("), "prefs.selectResolution(sel, shownIndex, resolutionModes[sel].xRes, resolutionModes[sel].yRes);"));
     const std::string yes = bodyOf(options, "OptionsXScreen::handleMessage(");
     CHECK(has(yes, "const auto sizeBefore = prefs.sizeFields();"));
-    CHECK(has(yes, "if (mc2::earlycfg::optionsApplyNeeded(sizeBefore, prefs.sizeFields()))\n\t\t\t\t\tgos_ApplyOptionsResolution(prefs.resolutionX, prefs.resolutionY);"));
+    CHECK(has(yes, "if (static_cast<OptionsGraphics*>(tabAreas[0].get())->sizePicked || mc2::earlycfg::optionsApplyNeeded(sizeBefore, prefs.sizeFields()))\n\t\t\t\t\tgos_ApplyOptionsResolution(prefs.resolutionX, prefs.resolutionY);"));
+    CHECK(has(bodyOf(options, "void OptionsGraphics::end("), "sizePicked = sel > -1 && mc2::earlycfg::selectionIsPick(sel, shownIndex);"));
+    CHECK_FALSE(mc2::earlycfg::optionsApplyNeeded({1280, 800, true}, mc2::earlycfg::selectedSize({1280, 800, true}, 2, 5, 1280, 800)));
     CHECK(has(bodyOf(options, "void OptionsGraphics::reset("), "shownIndex = index;"));
     CHECK(has(bodyOf(options, "void OptionsGraphics::reset("), "resolutionList.SelectItem(index);"));
 }
@@ -998,10 +1000,72 @@ TEST_CASE("Preferences/legacy renderer selects the expected bit depth")
     }
 }
 
+TEST_CASE("Options/1591: a failed options.cfg save keeps the page open and says so") {
+    const std::string options = sourceOf("code/optionsarea.cpp");
+    const std::string yes = bodyOf(options, "OptionsXScreen::handleMessage(");
+    const size_t failed = yes.find("if (!prefs.save())");
+    REQUIRE(failed != std::string::npos);
+    const size_t applied = yes.find("prefs.applyPrefs(0);", failed);
+    REQUIRE(applied != std::string::npos);
+    const std::string branch = yes.substr(failed, applied - failed);
+    CHECK(has(branch, "Could not save options.cfg"));
+    CHECK(has(branch, "bSaveError = true;"));
+    CHECK(has(branch, "return 1;"));
+    CHECK_FALSE(has(branch, "bDone = true;"));
+    // What end() changed outside prefs (AI rule, live hotkeys) goes back, so a retry and CANCEL start from the opening state.
+    CHECK(has(branch, "prefs = prefsBefore;"));
+    CHECK(has(branch, "LogisticsData::instance->setRules(rulesBefore);"));
+    CHECK(has(branch, "std::copy(commandsBefore.begin(), commandsBefore.end(), MissionInterfaceManager::getCommands());"));
+    CHECK(has(branch, "tabAreas[3]->begin();"));
+    CHECK(branch.find("std::copy(") < branch.find("tabAreas[3]->begin();"));   // the hotkey list is rebuilt from the player's restored keys
+    CHECK(has(branch, "play.restorePreview();"));
+    CHECK_FALSE(has(branch, "tabArea->begin();"));
+    CHECK(has(bodyOf(options, "void OptionsXScreen::update()"), "if ( bShowWarning || bSaveError || bDone )"));
+    CHECK(has(bodyOf(options, "void OptionsXScreen::update()"), "if (bSaveError) bSaveError = false;\n\t\t\telse bDone = true;"));
+    CHECK(has(bodyOf(options, "void OptionsXScreen::render()"), "if ( bShowWarning || bSaveError )"));
+}
+
+TEST_CASE("Options/1591: BitDepth 0 loads as 32 and the added desktop size takes the listed modes' depth") {
+    ScratchDirectory scratch;
+    { std::ofstream file("g13_zero_depth.cfg", std::ios::binary); file << "FITini\n[MechCommander2]\nc BitDepth = 0\nFITend\n"; REQUIRE(file.good()); }
+    CPrefs settings; REQUIRE(settings.load("g13_zero_depth") == 0); CHECK(settings.bitDepth == 32);
+    { std::ofstream file("g13_24_depth.cfg", std::ios::binary); file << "FITini\n[MechCommander2]\nc BitDepth = 24\nFITend\n"; REQUIRE(file.good()); }
+    CPrefs depth24; REQUIRE(depth24.load("g13_24_depth") == 0); CHECK(depth24.bitDepth == 32);
+    const std::string init = bodyOf(sourceOf("code/optionsarea.cpp"), "void OptionsGraphics::init(");
+    CHECK_FALSE(has(init, "{ deskW, deskH, 0 }"));
+    CHECK(has(init, "resolutionModes[unique] = { deskW, deskH, listedDepth > 0 ? listedDepth : 32 };"));
+    CHECK(has(init, "m.bitDepth = listed[i].bpp > 16 ? 32 : (listed[i].bpp > 0 ? 16 : 0);"));
+    const std::string options = sourceOf("code/optionsarea.cpp");
+    CHECK(has(bodyOf(options, "void OptionsGraphics::end("), "if (sizePicked && selectedResolution.bitDepth > 0)"));
+}
+
+TEST_CASE("Options/1591: the AI button sits under the check boxes at every size") {
+    const std::string layout = bodyOf(sourceOf("code/optionsarea.cpp"), "void OptionsGamePlay::layoutSmallPage()");
+    const size_t smallAt = layout.find("if (p.isSmall)"), blockEnd = layout.find("\n\t}\n", smallAt);
+    REQUIRE(smallAt != std::string::npos); REQUIRE(blockEnd != std::string::npos);
+    CHECK_FALSE(has(layout.substr(smallAt, blockEnd - smallAt), "button.ai"));
+    CHECK(has(layout.substr(blockEnd), "relayout(*this, pre + \"button.ai\", false, [&](rl::IRect r) { r.y = 84; return r; });"));
+    CHECK(has(layout.substr(blockEnd), "relayout(*this, pre + \"button.ai\", true, [&](rl::IRect r) { r.y = 84; return r; });"));
+}
+
 TEST_CASE("Options Graphics/the DEFAULT confirm box hides the ImGui panel so its buttons take clicks") {
     const std::string render = bodyOf(sourceOf("code/optionsarea.cpp"), "void OptionsGraphics::render()");
     CHECK(has(render, "else if (!resetPrompt)\n\t\tdrawPanel();"));
     CHECK(has(render, "if (resetPrompt)\n\t\tLogisticsOKDialog::instance()->render();"));
+}
+
+TEST_CASE("Options/1576: Escape in the DEFAULT question or a list, a pad rebind, a changed hotkey") {
+    const std::string options = sourceOf("code/optionsarea.cpp");
+    const std::string screen = bodyOf(options, "void OptionsXScreen::update()");
+    CHECK(has(screen, "escapeInTab = ( curTab == 0 && static_cast<OptionsGraphics*>(tabAreas[0].get())->ownsEscape() )"));
+    CHECK(has(screen, "gos_GetKeyStatus( KEY_ESCAPE ) == KEY_RELEASED && !escapeInTab"));
+    CHECK(has(sourceOf("code/optionsarea.h"), "return resetPrompt || listOpen || resolutionList.IsExpanded();"));
+    CHECK(has(bodyOf(options, "void OptionsGraphics::drawPanel()"), "listOpen = ImGui::IsPopupOpen("));
+    CHECK(has(bodyOf(options, "void OptionsGraphics::drawPanel()"), "gpad::g_capturing = padRebind >= 0 || (gpad::g_capturing && gpad::g_heldSource >= 0);"));
+    CHECK(has(options, "void OptionsGraphics::cancelCapture()"));
+    CHECK(has(bodyOf(options, "OptionsXScreen::handleMessage("), "->cancelCapture();"));
+    CHECK(has(bodyOf(options, "void OptionsGraphics::drawPanel()"), "accessPage = false;\n\t\t\t\t\tcancelCapture();\n\t\t\t\t}"));   // BACK ends a capture inside its braces
+    CHECK(has(bodyOf(options, "void OptionsHotKeys::refreshHotKeyList()"), "setDefsListKeyboard(kListKey, false, true);"));
 }
 
 TEST_CASE("One-button dialog/its own button label survives setting only the message text") {
@@ -1009,5 +1073,29 @@ TEST_CASE("One-button dialog/its own button label survives setting only the mess
     CHECK(has(bodyOf(dlg, "LogisticsOneButtonDialog::setText( int textID, int CancelButton, int OKButton )"), "buttonLabelSet = true;"));
     CHECK(has(bodyOf(dlg, "LogisticsOneButtonDialog::setText( mc2::czstring mainText )"), "if ( !buttonLabelSet )"));
     CHECK(has(bodyOf(dlg, "void LogisticsOneButtonDialog::begin()"), "buttonLabelSet = false;"));
+}
+
+TEST_CASE("UiDefs relayout remembers and restores hasTextRect") {
+    const std::string ui = sourceOf("gui/UiDefs.cpp");
+    CHECK(has(ui, "e.hasTextRect0 = e.hasTextRect;"));
+    CHECK(has(ui, "e.hasTextRect = e.hasTextRect0;"));
+}
+
+TEST_CASE("Options hotkeys warn that a bare digit already selects a unit group") {
+    const std::string update = bodyOf(sourceOf("code/optionsarea.cpp"), "void OptionsHotKeys::update()");
+    CHECK(has(update, "bareKey >= KEY_0 && bareKey <= KEY_9"));
+    CHECK(has(update, "This digit already selects a unit group. Bind it anyway?"));
+}
+
+TEST_CASE("Options/1674: page layout runs only when size, text size or elements change") {
+    const std::string options = sourceOf("code/optionsarea.cpp");
+    CHECK(has(bodyOf(options, "void OptionsAudio::render()"), "if (layoutCacheNeeds(*this, cache, p))"));
+    CHECK(has(bodyOf(options, "void OptionsGamePlay::render()"), "if (layoutCacheNeeds(*this, cache, p))"));
+    CHECK(has(bodyOf(options, "void OptionsHotKeys::render()"), "if (layoutCacheNeeds(*this, cache, p))"));
+    const std::string needs = bodyOf(options, "bool layoutCacheNeeds(");
+    CHECK(has(needs, "c.textScale != ts"));
+    CHECK(has(needs, "c.drawW != p.drawW"));
+    CHECK(has(needs, "getDefsElementPageRect(c.stampKey"));
+    CHECK(has(needs, "getDefsElementBaseRect(c.stampKey"));
 }
 

@@ -10,8 +10,10 @@
 #include "mc2_czstring.h"
 #include "gosfx/gosfxheaders.hpp"
 #include "spec_library.h"
+#include "fx/fx_catalog.h"
 #include "fx_trace/fx_trace.h"
 #include <cctype>
+#include <cstdio>
 #include <cstring>
 
 namespace mc2 {
@@ -56,14 +58,29 @@ SpecLibrary::~SpecLibrary()
 void SpecLibrary::Load(Stuff::MemoryStream* stream)
 {
     Verify(m_effects.empty());
+    const auto* bytes = static_cast<const std::uint8_t*>(stream->GetPointer());
+    std::string error;
+    // A stream may be larger than the library (spare space after the end): that is not a malformed library.
+    if (!mc2::fx::read_catalog(std::span<const std::uint8_t>(bytes, stream->GetBytesRemaining()), error)
+        && error.find("trailing catalog bytes") == std::string::npos) {
+        std::fprintf(stderr, "[SPEC_LIBRARY] effect library refused: %s\n", error.c_str());
+        return;
+    }
     int version = gosFX::ReadGFXVersion(stream);
     unsigned len;
     *stream >> len;
+    if (len > 65536u)
+        return;
     m_effects.resize(len);
     for (unsigned i = 0; i < len; ++i) {
         gosFX::Effect::Specification* pspec =
             gosFX::Effect::Specification::Create(stream, version);
         m_effects[i].reset(pspec);
+        if (!pspec) {
+            // Records carry no length: the stream is inside the failed one, so every later record would be misread.
+            std::fprintf(stderr, "[SPEC_LIBRARY] effect %u cannot be created; the %u after it are not read\n", i, len - i - 1);
+            break;
+        }
         Check_Object(m_effects[i].get());
         m_effects[i]->m_effectID = i;
     }

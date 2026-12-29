@@ -1,5 +1,6 @@
 // The wind-wave tiles of shore variety 5 for this frame (include/water_wave_tile.slang): all three layers with all mip levels in one dispatch.
 // xy = slope in the tile's own axes, z = slope variance per axis that this level no longer shows, w = the variance it had.
+// With water_wave_fft.comp.slang the three finest levels come from there and this adds up the rest (first = 3); without it, all (first = 0).
 #include "include/water_wave_tile.slang"
 [[vk::image_format("rgba16f")]]
 [[vk::binding(0, 0)]]
@@ -7,6 +8,8 @@ RWTexture2DArray<float4> uLevel[10];   // constant indices only, as in hzb_reduc
 
 struct Params { float4 v[23]; };                      // WaterFsParams (vulkan_water_island.h)
 [[vk::binding(1, 0)]] ConstantBuffer<Params> P;
+struct Pass { int first; };                       // the first level this dispatch adds up
+[[vk::push_constant]] Pass PC;
 #define WT_TIME (P.v[1].x)                            // f0.x, the shader clock
 #define WT_ROW  (P.v[0].w > 1.5 ? 1 : 0)              // fog_color.w, the host's WaveTiles (water_atoll_bake.h): 2 = the atoll sea
 
@@ -14,8 +17,8 @@ struct LevelWave { float2 turns; float2 slope; float phase; float all; float see
 groupshared LevelWave gWave[WT_WAVES];
 [numthreads(8, 8, 1)]
 void main(uint3 group : SV_GroupID, uint3 id : SV_GroupThreadID, uint index : SV_GroupIndex) {
-    // group.x counts through the levels: 64 x 64 groups for 512 texels, then 32 x 32 ... and one group for each of the four smallest.
-    int g = int(group.x), mip = 0, side = WT_SIZE / 8;
+    // group.x counts through the levels from PC.first: 64 x 64 groups for 512 texels, then 32 x 32 ... and one group for each of the four smallest.
+    int g = int(group.x), mip = PC.first, side = max((WT_SIZE >> mip) / 8, 1);
     while (g >= side * side) { g -= side * side; ++mip; side = max(side / 2, 1); }
     const int size = WT_SIZE >> mip, layer = int(group.y);
     for (int n = int(index); n < WT_COUNT[layer]; n += 64) {

@@ -117,6 +117,9 @@ public:
     Frozen freeze() const;
 
     uint32_t plannedInstances() const noexcept { return plannedInstances_; }
+    uint32_t jobCount() const noexcept { return active_ ? jobCount_ : 0; }
+    uint32_t maxJobVertices() const noexcept { return maxCount_; }
+    uint64_t skinnedVertices() const noexcept { return active_ ? vertices_ : 0; }
 
     // RT movers: the skinned buffers also carry SHADER_DEVICE_ADDRESS | ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY so a mover BLAS builds straight from
     // the skin output (no readback). Set once after init, before the first plan(); buffers created earlier are recreated on the next plan of their slot.
@@ -146,6 +149,7 @@ private:
     uint32_t plannedInstances_ = 0;
     uint32_t maxCount_ = 0;
     uint32_t jobCount_ = 0;
+    uint64_t vertices_ = 0;
     VkBufferUsageFlags extraUsage_ = 0;             // setRayInput
     bool usageStale_[kMaxFramesInFlight] = {};      // the slot's skinned buffer predates extraUsage_
 

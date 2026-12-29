@@ -62,6 +62,7 @@ public:
 	void			initFast();
 	// Null trigger means an unspecified diagnostic source.
 	void			ensureMechBayDataLoaded(mc2::czstring trigger = nullptr);
+	void			prepareMechBayData();   // the main menu stands: starts Phase B, which the menu pumps in small steps (no-op when started or done)
 	bool			mechBayDataReady() const;   // the mech and price tables are complete (no accessor builds them)
 
 	bool			rpJustAdded;
@@ -238,7 +239,7 @@ public:
 
 	const std::string&	getCurrentMission() const;
 	const std::string&	getLastMission() const;
-	void				setSingleMission( mc2::czstring pName );
+	void				setSingleMission( mc2::czstring pName, const mc2::rules::GameRules* rules = nullptr );   // rules: what the mission plays under (default options.cfg)
 	bool				isSingleMission();
 	bool				startedAsSolo();	// the pause menu's question: a solo mission, not a campaign of one mission
 	std::optional<long> getCurrentMissionTune();
@@ -315,7 +316,7 @@ public:
 	std::expected<void, long> setCurrentMissionAnyStage( mc2::czstring missionName );
 
 	// false (and a logged error) when the campaign file is missing or unusable; missing file: no state change
-	bool				startNewCampaign( mc2::czstring fileName = "campaign", bool ownStart = true );
+	bool				startNewCampaign( mc2::czstring fileName = "campaign", bool ownStart = true, const mc2::rules::GameRules* rules = nullptr );
 	// The campaign the player started or loaded on the mounted layers, as its file's stem; "" = none: a layer switch, a solo mission and
 	// multiplayer drop it, and the career's own campaign is no choice.
 	std::string			chosenCampaign() const;

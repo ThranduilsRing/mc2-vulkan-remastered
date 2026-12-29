@@ -100,7 +100,10 @@ add_executable(mc2_tests
     ${MC2_WORKTREE_ROOT}/code/net/runtime.cpp
     test_net_lobby_client.cpp
     ${MC2_WORKTREE_ROOT}/code/net/lobby_client.cpp
+    test_update_check.cpp   # 1559: version compare, release answer, checksum list, resume, refusals
+    ${MC2_WORKTREE_ROOT}/code/update_check.cpp
     test_net_internet_match.cpp
+    test_update_apply.cpp   # 1560: the Windows update helper's journal, refusals and a kill after every step (tools/mc2_updater/apply.h, header-only)
     ${MC2_WORKTREE_ROOT}/code/net/internet_match.cpp
     test_fog_policy.cpp
     test_water_reactive.cpp
@@ -472,6 +475,7 @@ add_executable(mc2_tests
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/terrain_surface_asset.cpp
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/cook_cache.cpp
     test_precook_pack.cpp  # pre-cooked content packs: hit, stale source, foreign cooker version, damaged blob, emit mode
+    test_content_ir_decode.cpp  # cooked node blocks decode byte for byte; a truncated block is refused
     ${MC2_WORKTREE_ROOT}/mclib/content_ir.cpp
     test_prop_mesh_cache.cpp
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/prop_mesh_cache.cpp
@@ -1154,8 +1158,11 @@ mc2_height_slice(broken_mod_shared_button gui/logisticsscreen.cpp
 foreach(slice validate_scene shared_layout shared_button)
     file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/broken_mod_${slice}.inc" CONTENT "${broken_mod_${slice}}")
 endforeach()
+mc2_height_slice(ui_parse_uint gui/UiDefs_parse.cpp
+    "static bool parseUInt(" "unsigned int parseColor(")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ui_parse_uint.inc" CONTENT "${ui_parse_uint}")
 target_sources(mc2_tests PRIVATE test_broken_mod_shared.cpp)
-set_source_files_properties(test_broken_mod_shared.cpp PROPERTIES
+set_source_files_properties(test_broken_mod_shared.cpp test_ui_defs_lockstep.cpp PROPERTIES
     INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 file(READ "${MC2_WORKTREE_ROOT}/mclib/camera.h" camera_source)
 string(REPLACE ";" "@SC@" camera_source "${camera_source}")
@@ -1235,6 +1242,7 @@ set_source_files_properties(test_results_ui_canvas.cpp PROPERTIES COMPILE_DEFINI
 set_source_files_properties(test_colour_grade.cpp PROPERTIES COMPILE_DEFINITIONS "MC2_COLOUR_SOURCE_ROOT=\"${MC2_WORKTREE_ROOT}\"")
 set_source_files_properties(test_missiongui_input_fixes.cpp PROPERTIES COMPILE_DEFINITIONS "MC2_MISSIONGUI_SOURCE_ROOT=\"${MC2_WORKTREE_ROOT}\"")
 set_source_files_properties(test_canon_variants.cpp PROPERTIES COMPILE_DEFINITIONS "MC2_CANON_SOURCE_ROOT=\"${MC2_WORKTREE_ROOT}\"")
+set_source_files_properties(test_update_apply.cpp PROPERTIES COMPILE_DEFINITIONS "MC2_UPDATE_SOURCE_ROOT=\"${MC2_WORKTREE_ROOT}\"")
 set_source_files_properties(test_chassis_layout.cpp PROPERTIES
     INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}"
     COMPILE_DEFINITIONS "MC2_LAYOUT_SOURCE_ROOT=\"${MC2_WORKTREE_ROOT}\"")
@@ -1325,7 +1333,7 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/hud_frame_bake.inc" CONTENT "$
 target_sources(mc2_tests PRIVATE test_hud_frame.cpp)
 set_source_files_properties(test_hud_frame.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 mc2_height_slice(objectives_canvas GameOS/gameos/gameos_graphics_params.cpp
-    "static bool computeUiCanvas16x9(" "bool __stdcall gos_ComputeUiCanvasBox(")
+    "static bool computeUiCanvas(" "bool __stdcall gos_ComputeUiCanvasBox(")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/objectives_canvas.inc" CONTENT "${objectives_canvas}")
 file(READ "${MC2_WORKTREE_ROOT}/GameOS/gameos/gameos_graphics_debug.cpp" debug_keys_source)
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/debug_keys.inc" CONTENT "${debug_keys_source}")
@@ -1778,6 +1786,9 @@ if(MC2_UNIT_STANDALONE)
         get_filename_component(stem "${source}" NAME_WE)
         add_executable(mc2_${stem} EXCLUDE_FROM_ALL ${source})
         target_link_libraries(mc2_${stem} PRIVATE mc2_unit_main)
+        if(stem STREQUAL "test_vk_rt_scene")   # the Vulkan-free half of the RT scene it tests
+            target_sources(mc2_${stem} PRIVATE ${MC2_WORKTREE_ROOT}/GameOS/gameos/vk_rt_scene_math.cpp)
+        endif()
     endforeach()
 endif()
 

@@ -37,6 +37,7 @@ namespace mc2vk::rt {
 class RayQuerySet;
 }
 
+#include "mover_sun_mask.h"
 namespace mc2vk::rt::scene {
 
 enum class Kind : uint8_t { Terrain = 0, StaticProp = 1, Mover = 2 };
@@ -85,6 +86,10 @@ constexpr uint32_t sunMoversPresentBits(bool haveTlas, bool dirty, uint32_t move
     if (!haveTlas) return 0u;
     return dirty ? (kSunMoversMech | kSunMoversLiveProp)   // rebuilt this frame: membership not known yet
         : (moverInstances != 0 ? kSunMoversMech : 0u) | (livePropInstances != 0 ? kSunMoversLiveProp : 0u);
+}
+// A mover mask comes only from boxes of the movers TLAS built for this frame; before that TLAS is current the receiver takes the all-set mask.
+constexpr bool moverMaskReady(bool haveTlas, bool dirty, bool boxesOk, uint32_t moverInstances, bool sunRead, uint64_t tlasFrame, uint64_t frame) {
+    return haveTlas && !dirty && boxesOk && moverInstances != 0 && sunRead && tlasFrame == frame;
 }
 static_assert((kMaskSunProp & kMaskCutout) == 0);
 
@@ -456,6 +461,12 @@ struct MoverGeometry {
     float anchor[3] = {};
     bool vehicle = false;
     uint64_t pose = 0;   // moverPoseId of this run (0 = unknown: always refit)
+    std::span<const CasterBox> boxes;   // this pose's bounds, one per bone; empty = unknown
+    // Deferred bounds (the island leaves boxes empty): recordMovers computes them only when the actor's pose changed.
+    const RunBones* runBones = nullptr;
+    const float* bones = nullptr;
+    uint32_t boneCount = 0;
+    uint32_t baseBone = 0;
 };
 // A live rigid prop (a turret, a demoted static owner) at this frame's pose: an instance of its type's shared prop BLAS in the movers-only TLAS (mask
 // kMaskLiveProp: one hard sun ray like a mech), with the type's own material rows so cutout geometry keeps its alpha test.

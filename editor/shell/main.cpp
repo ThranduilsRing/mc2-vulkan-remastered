@@ -100,7 +100,8 @@ public:
         }
         files_ = std::make_unique<editor::shell::FileWorkflow>(*document_, *history_, *panels_,
             options_.output.empty() ? options_.mission : options_.output, logger(), [this] {
-            if (const auto* title = document_->find("MissionSettings", "MissionName")) titleId_ = title->id;
+            if (const auto* title = document_->find("MissionSettings", "MissionName");
+                title && title->value.size() == 1 && std::holds_alternative<std::string>(title->value[0])) titleId_ = title->id;
             else titleId_ = {};
             resetDraft();
         }, options_.recent.empty() ? std::filesystem::current_path() / "editor-recent.txt" : options_.recent);

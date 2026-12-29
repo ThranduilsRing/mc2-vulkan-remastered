@@ -13,14 +13,18 @@ TEST_CASE("prewarm: only covered front-end and load frames may pump") {
     CHECK_FALSE(mayPumpMain(Screen::Other, false));
 }
 
-TEST_CASE("prewarm: unbounded logistics steps wait for finish") {
+TEST_CASE("prewarm: logistics steps run only on the main menu or load screen, the rest waits for finish") {
     Service service;
     int steps = 0;
     auto job = service.submitMain([&] { return ++steps < 3; });
-    for (auto screen : {Screen::FrontEndMovie, Screen::MainMenu, Screen::CampaignVideo, Screen::Other, Screen::MissionWorld})
+    for (auto screen : {Screen::FrontEndMovie, Screen::CampaignVideo, Screen::Other, Screen::MissionWorld})
         service.pumpMain(4.0, screen, false);
     service.pumpMain(4.0, Screen::LoadScreen, true);
+    service.pumpMain(4.0, Screen::MainMenu, true);
     CHECK(steps == 0);
+    CHECK_FALSE(job->complete);
+    service.pumpMain(0.0, Screen::MainMenu, false);
+    CHECK(steps == 1);
     CHECK_FALSE(job->complete);
     service.finish(job);
     CHECK(steps == 3);
@@ -40,7 +44,7 @@ TEST_CASE("prewarm: cancelling pending Phase B releases its coroutine without ru
     auto job = service.submitMain([sequence] { return sequence->step(); });
     sequence.reset();
     lifetime.reset();
-    service.pumpMain(4.0, Screen::MainMenu, false);
+    service.pumpMain(4.0, Screen::Other, false);
     CHECK_FALSE(retained.expired());
     CHECK_FALSE(job->complete);
     service.cancelMain(job);

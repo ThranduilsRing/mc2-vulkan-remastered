@@ -255,7 +255,7 @@ bool resize_keep(WaterIsland* s, int w, int h) {
     if (!color || !normal || !depth || color->format != s->sceneFmts[0] || normal->format != s->sceneFmts[1] || depth->format != s->sceneDepthFmt) return false;
     s->sColorRes = color; s->sNormalRes = normal; s->sDepthRes = depth; s->w = w; s->h = h; s->sceneGen = mc2SharedSceneColorGeneration();
     auto& ctx = mc2vk::getOrCreateEngineVulkanContext();
-    ctx.retire(std::move(s->reflectionView)); ctx.retire(std::move(s->reflectionImage));
+    ctx.retire(std::move(s->reflectionMipView)); ctx.retire(std::move(s->reflectionView)); ctx.retire(std::move(s->reflectionImage));
     ctx.retire(std::move(s->planarDepthView)); ctx.retire(std::move(s->planarDepthImage));
     ctx.retire(std::move(s->coverageView)); ctx.retire(std::move(s->coverageImage));
     ctx.retire(std::move(s->maskHorizontal)); ctx.retire(std::move(s->maskDepth));
@@ -273,12 +273,39 @@ bool resize_keep(WaterIsland* s, int w, int h) {
     return init_reflection(s);
 }
 
-bool init_reflection(WaterIsland* s) {
+// The live mirror's resources other than the colour image, retired together: a failed build never leaves some of them behind.
+static void retire_live_resources(WaterIsland* s) {
+    auto& ctx = mc2vk::getOrCreateEngineVulkanContext();
+    ctx.retire(std::move(s->planarDepthView)); ctx.retire(std::move(s->planarDepthImage));
+    ctx.retire(std::move(s->coverageView)); ctx.retire(std::move(s->coverageImage));
+    ctx.retire(std::move(s->maskHorizontal)); ctx.retire(std::move(s->maskDepth));
+    ctx.retire(std::move(s->maskCompute)); ctx.retire(std::move(s->maskLayout));
+    ctx.retire(std::move(s->maskBlocksFast)); ctx.retire(std::move(s->maskDilateFast)); ctx.retire(std::move(s->maskDepthFast)); ctx.retire(std::move(s->maskCompareFast));
+    ctx.retire(std::move(s->maskHorizontalRef)); ctx.retire(std::move(s->maskDepthRef));
+    ctx.retire(std::move(s->maskCountersDev));
+    for (auto& c : s->maskCounters) ctx.retire(std::move(c));
+    for (auto& p : s->maskCountersPending) p = false;
+    s->maskSetRef = VK_NULL_HANDLE;
+    ctx.retire(std::move(s->maskPool)); ctx.retire(std::move(s->maskDsl));   // frees maskSet with its pool
+    s->maskSet = VK_NULL_HANDLE; s->planarDepthInitialized = false;
+}
+
+static bool build_reflection(WaterIsland* s) {
     ZoneScopedN("VKIsl.Water.init_reflection"); MC2_HITCH_CAUSE("VKIsl.Water.init_reflection");
+    if (!s->reflectionSampler) {
+        VkSamplerCreateInfo sci{};
+        sci.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+        sci.magFilter = VK_FILTER_LINEAR; sci.minFilter = VK_FILTER_LINEAR;
+        sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+        sci.addressModeU = sci.addressModeV = sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        sci.maxLod = VK_LOD_CLAMP_NONE;
+        sci.mipLodBias = 0.0f;
+        if (!mc2vk::create(s->reflectionSampler, s->device, [&](VkSampler* h) { return vkCreateSampler(s->device, &sci, nullptr, h); })) return false;
+    }
     VkImageCreateInfo image{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     image.imageType=VK_IMAGE_TYPE_2D; image.format=VK_FORMAT_R16G16B16A16_SFLOAT;
     // Only High allocates the live planar attachments.
-    const bool live = reflect_live_active();
+    const bool live = reflect_live_active() && !s->mirrorRefused;
     const VkExtent3D full{static_cast<uint32_t>(s->w),static_cast<uint32_t>(s->h),1};
     constexpr uint32_t divisor = mc2::waterplanar::WP_LIVE_DIVISOR;
     s->reflectionRimMode = mc2::waterplanar::LimitDebug{mc2::gate::get<"MC2_VK_WATER_MASK">()}.rimMode();
@@ -286,16 +313,20 @@ bool init_reflection(WaterIsland* s) {
         static_cast<uint32_t>(mc2::waterplanar::wp_live_size(s->w, 0, s->reflectionRimMode)) / divisor,
         static_cast<uint32_t>(mc2::waterplanar::wp_live_size(s->h, 1, s->reflectionRimMode)) / divisor, 1};
     image.extent = live ? planar : VkExtent3D{1,1,1};
-    image.mipLevels=1; image.arrayLayers=1; image.samples=VK_SAMPLE_COUNT_1_BIT;
+    // The live mirror gets a small mip chain, filled after it is drawn: the sea's taps read the level as wide as their distance.
+    uint32_t mips = 1;
+    while (live && mips < static_cast<uint32_t>(mc2::waterplanar::WP_MIP_LEVELS) && (planar.width >> mips) >= 1 && (planar.height >> mips) >= 1) ++mips;
+    image.mipLevels=mips; image.arrayLayers=1; image.samples=VK_SAMPLE_COUNT_1_BIT;
     image.tiling=VK_IMAGE_TILING_OPTIMAL;
-    image.usage=VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    image.usage=VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
+              | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     VmaAllocationCreateInfo allocation{}; allocation.usage=VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
     VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
     view.viewType=VK_IMAGE_VIEW_TYPE_2D;
     view.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
     if (s->reflectionImage && s->reflectionLive != live) {   // live tier switch: swap the colour image, bound descriptors rewrite next
         auto& ctx = mc2vk::getOrCreateEngineVulkanContext();
-        ctx.retire(std::move(s->reflectionView)); ctx.retire(std::move(s->reflectionImage));
+        ctx.retire(std::move(s->reflectionMipView)); ctx.retire(std::move(s->reflectionView)); ctx.retire(std::move(s->reflectionImage));
         s->reflectionInitialized = false; s->reflectionValid = false;
         for (auto& dirty : s->imageDescriptorsDirty) dirty = true;
     }
@@ -304,22 +335,16 @@ bool init_reflection(WaterIsland* s) {
         if (!s->reflectionImage.create(s->allocator,s->device,image,allocation,"water.reflection.color")) return false;
         view.image=s->reflectionImage.get(); view.format=image.format;
         if (!mc2vk::create(s->reflectionView,s->device,[&](VkImageView* out){return vkCreateImageView(s->device,&view,nullptr,out);})) return false;
+        s->reflectionMips = mips; s->reflectionSize = {image.extent.width, image.extent.height};
+        view.subresourceRange.levelCount = mips;
+        if (!mc2vk::create(s->reflectionMipView,s->device,[&](VkImageView* out){return vkCreateImageView(s->device,&view,nullptr,out);})) return false;
+        view.subresourceRange.levelCount = 1;
     }
+    image.mipLevels = 1;
+    image.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     // Below High nothing reads the coverage image, planar depth or mask scratch: free them (deferred retire); the next High rebuilds them.
     if (!live && (s->planarDepthImage || s->coverageImage || s->maskHorizontal || s->maskDepth)) {
-        auto& ctx = mc2vk::getOrCreateEngineVulkanContext();
-        ctx.retire(std::move(s->planarDepthView)); ctx.retire(std::move(s->planarDepthImage));
-        ctx.retire(std::move(s->coverageView)); ctx.retire(std::move(s->coverageImage));
-        ctx.retire(std::move(s->maskHorizontal)); ctx.retire(std::move(s->maskDepth));
-        ctx.retire(std::move(s->maskCompute)); ctx.retire(std::move(s->maskLayout));
-    ctx.retire(std::move(s->maskBlocksFast)); ctx.retire(std::move(s->maskDilateFast)); ctx.retire(std::move(s->maskDepthFast)); ctx.retire(std::move(s->maskCompareFast));
-    ctx.retire(std::move(s->maskHorizontalRef)); ctx.retire(std::move(s->maskDepthRef));
-    ctx.retire(std::move(s->maskCountersDev));
-    for (auto& c : s->maskCounters) ctx.retire(std::move(c));
-    for (auto& p : s->maskCountersPending) p = false;
-    s->maskSetRef = VK_NULL_HANDLE;
-        ctx.retire(std::move(s->maskPool)); ctx.retire(std::move(s->maskDsl));   // frees maskSet with its pool
-        s->maskSet = VK_NULL_HANDLE; s->planarDepthInitialized = false;
+        retire_live_resources(s);
         vlog("WATER_REFLECT high-only resources retired (below High): live=0");
     }
     // Prewarm can run before water presence is known; dry maps need no depth.
@@ -419,6 +444,20 @@ bool init_reflection(WaterIsland* s) {
     }
     vlog("WATER_REFLECT high-only resources created (High): live=1");
     return true;
+}
+
+// The live mirror is optional: when its memory is refused the half-made images are retired, the water draws with the sky reflection for
+// this mission (or until the reflection quality changes) and the next build is the small stand-in image.
+bool init_reflection(WaterIsland* s) {
+    if (build_reflection(s)) return true;
+    if (!reflect_live_active() || s->mirrorRefused) return false;
+    auto& ctx = mc2vk::getOrCreateEngineVulkanContext();
+    retire_live_resources(s);
+    ctx.retire(std::move(s->reflectionMipView)); ctx.retire(std::move(s->reflectionView)); ctx.retire(std::move(s->reflectionImage));
+    s->reflectionInitialized = false; s->reflectionValid = false; s->reflectionLive = false; s->mirrorRefused = true;
+    for (auto& dirty : s->imageDescriptorsDirty) dirty = true;
+    vlog("WATER_REFLECT live mirror refused (video memory): sky reflection until the next mission or quality change");
+    return build_reflection(s);
 }
 
 // COPY-ONCE HDRI equirect import (not per frame) from the engine's CPU copy, in gos_hdri.cpp's two forms:

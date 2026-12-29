@@ -87,8 +87,11 @@ struct UiElement {
     Rect rect;
     Rect textRect;
     bool hasTextRect = false;
+    bool hasTextRect0 = false;
     bool visible = true;
     int shiftY = 0;               // runtime vertical offset applied to rect/textRect (setElementShiftY)
+    Rect rect0, textRect0;        // authored rects, kept by the first setElementRect so a relayout is always from the authored values
+    bool hasRect0 = false;
     bool forceDisabled = false;   // runtime grey-out for defs-only buttons (no legacy aButton)
     bool fromAnimation = false;
     bool outline = false;
@@ -97,6 +100,7 @@ struct UiElement {
                                 // colour (the blue/orange box around the label).
     int legacyId = 0;
     int helpId = 0;             // helpDescLegacyId; hovered element sets ::helpTextID
+    std::string helpReason;      // extra reason shown below the help text while disabled
     int legacyButtonIndex = -1;
     std::string legacySection;   // e.g. "Static4" / "Rect0" / "Text2" / "Button3"
     std::string texturePath;
@@ -263,6 +267,8 @@ bool parseBool(const std::unordered_map<std::string, std::string>& f, const char
 UiElement makeElement(const Block& b);
 PageScale currentPageScale(int localWidth, int localHeight);
 FRect scaledRect(const Rect& r, int xOffset, int yOffset, const PageScale& s);
+// Scroll bar width of a list in page units: kScrollbarLocalW, a click target wide on a small screen's Hotkeys page (draw and click share it).
+int listScrollbarW(const UiElement& e, const PageScale& s);
 int scaledFontSize(int fontSize, const PageScale& s);
 int messageIdForElement(LogisticsScreen* screen, const UiElement& e);
 bool isButtonEnabled(LogisticsScreen* screen, const UiElement& e);

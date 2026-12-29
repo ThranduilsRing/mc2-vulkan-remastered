@@ -384,7 +384,7 @@ TEST_CASE("campaign menu/a campaign whose declared packs are missing is listed a
     for (const auto& entry : entries) {
         if (entry.key == "partial::campaign") {
             CHECK(entry.unavailable.find("paks/shared-7.mc2pak") != std::string::npos);
-            CHECK(entry.text == "Partial Campaign (unavailable: missing content pack)");
+            CHECK(entry.text == "Partial Campaign (unavailable: missing content pack paks/shared-7.mc2pak)");
         } else {
             CHECK(entry.unavailable.empty());
             CHECK(entry.text.find("unavailable") == std::string::npos);

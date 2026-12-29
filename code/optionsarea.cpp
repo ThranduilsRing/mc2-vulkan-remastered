@@ -277,6 +277,7 @@ bool OptionsXScreen::init(FitIniFile* file)
 	getButton( MSB_TAB0 )->press( true );
 
 	bShowWarning = 0;
+	bSaveError = false;
 	return true;
 }
 
@@ -295,7 +296,7 @@ void OptionsXScreen::render()
 	rects[1].setColor( 0 );
 	// The Graphics ImGui window composites above legacy dialog art. When a
 	// modal owns the screen, submit only the modal over the black background.
-	if ( bShowWarning )
+	if ( bShowWarning || bSaveError )
 	{
 		LogisticsOneButtonDialog::instance()->render();
 		return;
@@ -332,7 +333,7 @@ int	OptionsXScreen::handleMessage( unsigned long message, unsigned long who)
 			for ( int i = MSB_TAB0; i < MSB_TAB3+1; i++ )
 				getButton( i )->press( 0 );
 			getButton( who )->press( true );
-			curTab = who - MSB_TAB0;
+			if ( curTab == 0 && who != MSB_TAB0 ) static_cast<OptionsGraphics*>(tabAreas[0].get())->cancelCapture(); curTab = who - MSB_TAB0;
 		}
 			break;
 
@@ -340,13 +341,36 @@ int	OptionsXScreen::handleMessage( unsigned long message, unsigned long who)
 			{
 				const auto sizeBefore = prefs.sizeFields();
 				int oldDepth = prefs.bitDepth;
+				// end() writes the draft into prefs, the campaign rules and the live hotkeys: keep the opening state in case the save fails.
+				const CPrefs prefsBefore = prefs;
+				const bool keepRules = LogisticsData::instance && !MPlayer && !mc2::net::active();
+				const mc2::rules::GameRules rulesBefore = keepRules ? LogisticsData::instance->rules() : mc2::rules::GameRules{};
+				const std::vector<MissionInterfaceManager::Command> commandsBefore(MissionInterfaceManager::getCommands(), MissionInterfaceManager::getCommands() + MAX_COMMAND);
 				for (const auto & tabArea : tabAreas)
 					tabArea->end();
 
-				prefs.save();
+				if (!prefs.save())
+				{
+					// Keep the page open so the player can retry: put back everything end() changed outside the widgets, so a retry (and CANCEL) start from the opening state.
+					prefs = prefsBefore;
+					if (keepRules) LogisticsData::instance->setRules(rulesBefore);
+					std::copy(commandsBefore.begin(), commandsBefore.end(), MissionInterfaceManager::getCommands());
+					tabAreas[3]->begin();   // end() emptied the hotkey list: rebuild it from the player's keys, now restored in commands[]
+					if (!(mission && strlen( mission->getMissionFileName() )))   // end() cleared the preview mech; the colour rects still hold the draft
+					{
+						auto & play = static_cast<OptionsGamePlay&>(*tabAreas[2]);
+						play.restorePreview();
+					}
+					LogisticsOneButtonDialog::instance()->setText( IDS_DIALOG_OK, IDS_DIALOG_OK, IDS_DIALOG_OK );
+					LogisticsOneButtonDialog::instance()->setText( "Could not save options.cfg. Render settings already applied were kept; your other changes, including screen size, were not saved." );
+					LogisticsOneButtonDialog::instance()->begin();
+					bSaveError = true;
+					return 1;
+				}
 				prefs.applyPrefs(0);
 				LoadScreenWrapper::changeRes();
-				if (mc2::earlycfg::optionsApplyNeeded(sizeBefore, prefs.sizeFields()))
+				// A pick applies also when it equals the saved size: a window resized by hand goes back to it.
+				if (static_cast<OptionsGraphics*>(tabAreas[0].get())->sizePicked || mc2::earlycfg::optionsApplyNeeded(sizeBefore, prefs.sizeFields()))
 					gos_ApplyOptionsResolution(prefs.resolutionX, prefs.resolutionY);
 
 				int newDepth = prefs.bitDepth;
@@ -393,7 +417,7 @@ bool OptionsXScreen::isDone()
 void OptionsXScreen::update()
 {
 
-	if ( bShowWarning )
+	if ( bShowWarning || bSaveError )
 	{
 		// ACCEPT opens the notice on mouse-down. Its release must never
 		// dismiss the notice as an outside click.
@@ -401,7 +425,8 @@ void OptionsXScreen::update()
 		if ( LogisticsOneButtonDialog::instance()->isDone() )
 		{
 			LogisticsOneButtonDialog::instance()->end();
-			bDone = true;
+			if (bSaveError) bSaveError = false;
+			else bDone = true;
 		}
 
 		return;
@@ -412,7 +437,11 @@ void OptionsXScreen::update()
 		return;
 	}
 
-	if ( curTab != 3 && gos_GetKeyStatus( KEY_ESCAPE ) == KEY_RELEASED )
+	// An Escape pressed while the DEFAULT question, a list or the CUSTOM COLOR panel is open closes that one only; the release must not cancel the screen.
+	if ( gos_GetKeyStatus( KEY_ESCAPE ) == KEY_PRESSED )
+		escapeInTab = ( curTab == 0 && static_cast<OptionsGraphics*>(tabAreas[0].get())->ownsEscape() )
+			|| ( curTab == 2 && static_cast<OptionsGamePlay*>(tabAreas[2].get())->ownsEscape() );
+	if ( curTab != 3 && gos_GetKeyStatus( KEY_ESCAPE ) == KEY_RELEASED && !escapeInTab )
 	{
 		handleMessage( aMSG_LEFTMOUSEDOWN, NO );
 		return;
@@ -421,7 +450,7 @@ void OptionsXScreen::update()
 	mc2::menufocus::setGroup( this, tabAreas[curTab].get(), tabAreas[curTab]->hasDefsUiPage() );   // ACCESS-10: parent and tab page share one focus ring
 	LogisticsScreen::update();
 	// CANCEL restored prefs this frame: the tab must not copy its sliders back over them.
-	if ( bShowWarning || bDone )
+	if ( bShowWarning || bSaveError || bDone )
 		return;
 
 	// The parent update may have selected another tab: that page joins the group with no focus, so a focus it kept from before cannot act on this release.
@@ -486,9 +515,10 @@ void OptionsGraphics::init(long xOffset, long yOffset)
     } displays;
     const std::vector<mc2::present::ListedMode> listed = mc2::present::listDisplayModes(displays, displayIndex);
     const int num_modes = static_cast<int>(listed.size());
-    gosASSERT( resolutionModes == nullptr && resolutionModesStr == nullptr );
-    resolutionModes = std::make_unique_for_overwrite<ResModes[]>(num_modes + 1);
-    resolutionModesStr = std::make_unique_for_overwrite<std::unique_ptr<char[]>[]>(num_modes + 1);
+    // end() keeps the list for an ACCEPT retry, so a reopened screen drops the old one here.
+    resolutionModes.reset(); resolutionModesStr.reset(); numResolutionModes = 0;
+    resolutionModes = std::make_unique_for_overwrite<ResModes[]>(num_modes + 2);
+    resolutionModesStr = std::make_unique_for_overwrite<std::unique_ptr<char[]>[]>(num_modes + 2);
 
     // RES-LIST-DEDUPE-1: SDL enumerates one mode per refresh-rate/pixel-format,
     // so every WxH showed up ~4x in the combo. Keep the first occurrence of
@@ -498,22 +528,35 @@ void OptionsGraphics::init(long xOffset, long yOffset)
     int deskW = 0, deskH = 0;
     if ( !gos_GetDesktopDisplaySize(displayIndex, &deskW, &deskH) ) deskW = deskH = 0;
     int unique = 0;
+    int listedDepth = 0;
     for ( int i = 0; i < num_modes; ++i ) {
         ResModes m;
-        m.xRes = listed[i].w; m.yRes = listed[i].h; m.bitDepth = listed[i].bpp;
+        m.xRes = listed[i].w; m.yRes = listed[i].h; m.bitDepth = listed[i].bpp > 16 ? 32 : (listed[i].bpp > 0 ? 16 : 0);
         if ( !mc2::displayfit::fits(m.xRes, m.yRes, deskW, deskH) ) continue;
+        if ( listedDepth == 0 && m.bitDepth > 0 ) listedDepth = m.bitDepth;
         bool dup = false;
         for ( int j = 0; j < unique; j++ ) {
             if ( resolutionModes[j].xRes == m.xRes &&
-                 resolutionModes[j].yRes == m.yRes &&
-                 resolutionModes[j].bitDepth == m.bitDepth ) { dup = true; break; }
+                 resolutionModes[j].yRes == m.yRes ) { dup = true; break; }
         }
         if ( dup ) continue;
         resolutionModes[unique] = m;
         resolutionModesStr[unique] = std::make_unique_for_overwrite<char[]>(256);
-        S_snprintf(resolutionModesStr[unique].get(), 256, "%dx%dx%d", m.xRes, m.yRes, m.bitDepth);
+        S_snprintf(resolutionModesStr[unique].get(), 256, "%dx%d", m.xRes, m.yRes);
         resolutionList.AddItem( resolutionModesStr[unique].get(), 0xffffffff );
         ++unique;
+    }
+    if ( deskW > 0 && deskH > 0 ) {
+        bool have = false;
+        for ( int j = 0; j < unique; ++j )
+            if ( resolutionModes[j].xRes == deskW && resolutionModes[j].yRes == deskH ) { have = true; break; }
+        if ( !have ) {
+            resolutionModes[unique] = { deskW, deskH, listedDepth > 0 ? listedDepth : 32 };
+            resolutionModesStr[unique] = std::make_unique_for_overwrite<char[]>(256);
+            S_snprintf(resolutionModesStr[unique].get(), 256, "%dx%d", deskW, deskH);
+            resolutionList.AddItem( resolutionModesStr[unique].get(), 0xffffffff );
+            ++unique;
+        }
     }
     numResolutionModes = unique;
     desktopW = deskW; desktopH = deskH;
@@ -711,13 +754,18 @@ void OptionsGraphics::drawPanel()
 	if (!ImGui::GetCurrentContext())
 		return;
 	mc2::screen_settle::g_optionsPage = accessPage ? mc2::screen_settle::kPageAccessibility : advancedPage ? mc2::screen_settle::kPageAdvanced : controlsPage ? mc2::screen_settle::kPageControls : mc2::screen_settle::pageOfTab(graphicsTab);
-	const gl::Metrics& lm = gl::metrics();
 	float rx, ry, rw, rh;
 	if (!getDefsElementScreenRect("game.mcl_optionsgraphics.text.help_text", rx, ry, rw, rh) || rw <= 0.f || rh <= 0.f)
 		return;
 	// The help text sits at page-local (51,306,505,55); the tab area is page-local (0,0,610,297).
 	const float kx = rw / 505.f, ky = rh / 55.f;
-	const float px = rx - 51.f * kx, py = ry - 306.f * ky, pw = 610.f * kx, ph = gl::panelHeight(advancedPage || controlsPage || accessPage) * ky;   // ends above DEFAULT
+	float drawW = 0.f, drawH = 0.f;
+	const float drawableH = GuiRuntime::GetDisplaySize(drawW, drawH) && drawH > 0.f ? drawH : static_cast<float>(Environment.screenHeight);
+	const gl::Metrics lm = gl::metricsFor(drawableH, ky);
+	const float uiS = gl::smallScreenScale(drawableH, ky);
+	const bool smallScreen = uiS > 1.f;
+	const bool subpage = advancedPage || controlsPage || accessPage;
+	const float px = rx - 51.f * kx, py = ry - 306.f * ky, pw = 610.f * kx, ph = gl::panelHeight(subpage || smallScreen) * ky;   // ends above DEFAULT
 
 	ImGui::SetNextWindowPos(ImVec2(px, py));
 	ImGui::SetNextWindowSize(ImVec2(pw, ph));
@@ -740,8 +788,8 @@ void OptionsGraphics::drawPanel()
 	ImGui::PushStyleColor(ImGuiCol_Separator, amberDim);
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.f * kx, 2.f * ky));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
-	ImGui::PushStyleVar(ImGuiStyleVar_GrabMinSize, 4.f * kx);
-	const float sc = gl::tabsSpacingScale(advancedPage, controlsPage, accessPage, ky);   // small windows: the real font is bigger than the model's, so TABS tightens its rows to stay scroll-free
+	ImGui::PushStyleVar(ImGuiStyleVar_GrabMinSize, std::max(4.f * kx, 6.f * uiS));
+	const float sc = drawableH < gl::kStockFrom ? 1.f : gl::tabsSpacingScale(advancedPage, controlsPage, accessPage, ky);   // small screens scroll instead of squeezing readable rows
 	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3.f * kx, lm.framePadY * ky * sc));
 	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.f * kx, lm.spacingY * ky * sc));
 	ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.f);
@@ -753,7 +801,7 @@ void OptionsGraphics::drawPanel()
 	hoveredHelp = nullptr;
 	if (open)
 	{
-		const gl::Rect hole = gl::inputHole(advancedPage || controlsPage || accessPage);   // DEFAULT must receive its own clicks
+		const gl::Rect hole = gl::inputHole(subpage || smallScreen);   // DEFAULT must receive its own clicks
 		if (hole.w > 0.f)
 		{
 			// Whole pixels, rounded outward from the window's real position (ImGui truncates the hole to shorts).
@@ -776,14 +824,19 @@ void OptionsGraphics::drawPanel()
 		const char* help = nullptr;
 
 		// Presets row (main page) with the ACCESSIBILITY and ADVANCED buttons; each of those pages shows only its title and BACK.
-		const float advW = gl::kPageBtnW * kx, accW = gl::kAccW * kx;
+		const float fontPx = static_cast<float>(gl::uiFontPx(lm.font, ky));
+		const float advW = std::max(gl::kPageBtnW * kx, 8.f * gl::kAvgGlyphEm * fontPx + 8.f * kx);
+		const float accW = std::max(gl::kAccW * kx, 13.f * gl::kAvgGlyphEm * fontPx + 8.f * kx);
 		const float btnGap = gl::kPageBtnGap * kx;
 		const auto pageButton = [&]() {
 			if (advancedPage || controlsPage || accessPage)
 			{
 				ImGui::SameLine(ImGui::GetContentRegionMax().x - advW);
 				if (ImGui::Button("BACK", ImVec2(advW, 0.f)))
+				{
 					advancedPage = controlsPage = accessPage = false;
+					cancelCapture();
+				}
 				if (ImGui::IsItemHovered())
 					help = "Back to the main graphics options.";
 				return;
@@ -817,10 +870,12 @@ void OptionsGraphics::drawPanel()
 			const gp::Preset active = shown.preset;
 			ImGui::AlignTextToFramePadding();
 			ImGui::TextUnformatted("PRESETS");
-			const float bw = gl::kPresetW * kx;
+			const float presetStart = ImGui::GetItemRectMax().x - (ImGui::GetWindowPos().x - ImGui::GetScrollX()) + 4.f * kx;
+			const float presetX0 = std::max(gl::kPresetX0 * kx, presetStart);
+			const float bw = std::max(gl::kPresetW * kx, 6.f * gl::kAvgGlyphEm * fontPx + 8.f * kx);
 			for (int i = 0; i < 5; ++i)
 			{
-				ImGui::SameLine(i == 0 ? gl::kPresetX0 * kx : 0.f, i == 0 ? -1.f : gl::kPresetGap * kx);
+				ImGui::SameLine(i == 0 ? presetX0 : 0.f, i == 0 ? -1.f : gl::kPresetGap * kx);
 				const bool on = (static_cast<int>(active) == i);
 				ImGui::PushStyleColor(ImGuiCol_Button, on ? ImVec4(0.6f, 0.32f, 0.f, 1.f) : field);
 				ImGui::PushStyleColor(ImGuiCol_Text, on ? ImVec4(1.f, 1.f, 1.f, 1.f) : amber);
@@ -837,7 +892,9 @@ void OptionsGraphics::drawPanel()
 					             : "Shown when your options do not match a preset exactly.";
 			}
 			// An automatic choice says so until the player saves a setting from this screen.
-			if (aq::g_chosen.active && active == aq::g_chosen.pick.preset)
+			const float noteRight = ImGui::GetItemRectMax().x + gl::kHdrNoteGap * kx + ImGui::CalcTextSize("chosen for your card").x;
+			if (aq::g_chosen.active && active == aq::g_chosen.pick.preset &&
+				noteRight <= ImGui::GetWindowPos().x + ImGui::GetContentRegionMax().x - advW * 2.f - accW - 2.f * btnGap)
 			{
 				ImGui::SameLine(0.f, gl::kHdrNoteGap * kx);
 				ImGui::AlignTextToFramePadding();
@@ -850,17 +907,17 @@ void OptionsGraphics::drawPanel()
 		}
 
 		const bool tabbed = !(advancedPage || controlsPage || accessPage);
+		// Tab strip: mouse, Left / Right keys while no control is being edited, or the pad's LB / RB. The chosen tab is not saved.
+		const uint32_t padNow = gos::gamepad::state().buttons, padNew = padNow & ~padTabButtons;   // edge: pressed this frame
+		padTabButtons = padNow;
 		if (tabbed)
 		{
-			// Tab strip: mouse, Left / Right keys while no control is being edited, or the pad's LB / RB. The chosen tab is not saved.
-			const uint32_t padNow = gos::gamepad::state().buttons, padNew = padNow & ~padTabButtons;   // edge: pressed this frame
-			padTabButtons = padNow;
 			if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsAnyItemActive() && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
 			{
 				if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow) || (padNew & gos::gamepad::BTN_LB)) graphicsTab = (graphicsTab + gl::kTabCount - 1) % gl::kTabCount;
 				if (ImGui::IsKeyPressed(ImGuiKey_RightArrow) || (padNew & gos::gamepad::BTN_RB)) graphicsTab = (graphicsTab + 1) % gl::kTabCount;
 			}
-			const float tabW = 104.f * kx;
+			const float tabW = std::max(104.f * kx, 11.f * gl::kAvgGlyphEm * fontPx + 8.f * kx);
 			for (int i = 0; i < gl::kTabCount; ++i)
 			{
 				if (i > 0) ImGui::SameLine(0.f, 4.f * kx);
@@ -875,11 +932,26 @@ void OptionsGraphics::drawPanel()
 		const float colGap = 8.f * kx;
 		// Column plan (GuiRuntime/GraphicsPanelLayout.h): the main page is the active tab's single column; ADVANCED column 0 Texture filtering, column 1 Shading.
 		const gl::Plan lp = gl::plan(advancedPage, controlsPage, accessPage, graphicsTab);
-		const float colW = lp.tabs ? gl::kTabColW * kx : (ImGui::GetContentRegionAvail().x - static_cast<float>(lp.columns - 1) * colGap) / static_cast<float>(lp.columns);
-		const float labelW = colW * lm.labelFrac;
+		const bool fullWidth = !lp.tabs || smallScreen;
+		const float colW = fullWidth ? (ImGui::GetContentRegionAvail().x - static_cast<float>(lp.columns - 1) * colGap) / static_cast<float>(lp.columns) : gl::kTabColW * kx;
 		const float rowTop0 = ImGui::GetCursorPosY();
 		for (int col = 0; col < lp.columns; ++col)
 		{
+			float labelW = colW * lm.labelFrac;
+			if (smallScreen)
+			{
+				// Controls get at least half the column; only a longer label may push them right.
+				float need = 0.f;
+				const auto note = [&](const char* s) { need = std::max(need, ImGui::CalcTextSize(s).x); };
+				for (int gi = 0; gi < lp.cols[col].count; ++gi)
+				{
+					const gl::Group gg = lp.cols[col].groups[gi];
+					if (gg == gl::Group::Display) { note("Resolution"); note("Video card"); note("Monitor"); note("Display mode"); note("Classic look"); }
+					if (gg == gl::Group::Gamepad) { for (int a = 0; a < gos::gamepad::kActionCount; ++a) note(gos::gamepad::kActionNames[a]); note("Gamepad"); note("JOYSTICK / HOTAS (EXPERIMENTAL)"); }
+					for (const gp::Row& row : gp::kRows) if (gl::rowGroup(row) == gg) note(row.label);
+				}
+				labelW = std::min(colW - gl::kMinControlW * kx, std::max(colW * 0.5f, need + 6.f * kx));
+			}
 			ImGui::SetCursorPos(ImVec2(ImGui::GetStyle().WindowPadding.x + col * (colW + colGap), rowTop0));
 			ImGui::BeginGroup();
 			for (int gi = 0; gi < lp.cols[col].count; ++gi)
@@ -1119,7 +1191,8 @@ void OptionsGraphics::drawPanel()
 						changed = true;   // one save writes the key
 					}
 					padWaitReleased = gpad::g_heldSource < 0;
-					gpad::g_capturing = padRebind >= 0;
+					// The button just bound stays out of the game until it is released: held, it would act as its new action (Menu on X = Escape, CANCEL).
+					gpad::g_capturing = padRebind >= 0 || (gpad::g_capturing && gpad::g_heldSource >= 0);
 					for (int a = 0; a < gpad::kActionCount; ++a)
 					{
 						beginRow(gpad::kActionNames[a], "Click, then press the pad button for this action. Click again to cancel. Sticks are fixed: left stick moves, right stick aims or moves the cursor.");
@@ -1213,6 +1286,14 @@ void OptionsGraphics::drawPanel()
 			ImGui::EndGroup();
 		}
 
+		if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsAnyItemActive() && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
+		{
+			const float step = gl::framePitch(lm) * ky;
+			float dy = 0.f;
+			if (ImGui::IsKeyPressed(ImGuiKey_DownArrow) || (padNew & gos::gamepad::BTN_DDOWN)) dy += step;
+			if (ImGui::IsKeyPressed(ImGuiKey_UpArrow) || (padNew & gos::gamepad::BTN_DUP)) dy -= step;
+			if (dy != 0.f) ImGui::SetScrollY(std::clamp(ImGui::GetScrollY() + dy, 0.f, ImGui::GetScrollMaxY()));
+		}
 		if (changed)
 		{
 			if (PlayerFrontEnd::saveRenderOptions && PlayerFrontEnd::saveRenderOptions(opts))
@@ -1223,6 +1304,7 @@ void OptionsGraphics::drawPanel()
 		hoveredHelp = help;
 		ImGui::PopFont();
 	}
+	listOpen = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);   // Resolution, Video card or another list is open
 	ImGui::End();
 	ImGui::PopStyleVar(8);
 	ImGui::PopStyleColor(16);
@@ -1306,6 +1388,13 @@ void OptionsGraphics::begin()
 	openToggles = toggles;
 }
 
+void OptionsGraphics::cancelCapture()
+{
+	padRebind = -1;
+	gos::gamepad::g_capturing = false;
+	joyRebind = -1;
+	gos::joystick::g_capturing = false;
+}
 // CANCEL: the Toggles (applied only on ACCEPT) and the live options go back to what the screen opened with, so a preset applied and
 // cancelled leaves the opening preset, not Custom. The file itself is put back by OptionsXScreen.
 void OptionsGraphics::cancel()
@@ -1340,6 +1429,7 @@ void OptionsGraphics::end()
 	prefs.fullScreen = fullScreenSel;
 
 	int sel = resolutionList.GetSelectedItem();
+	sizePicked = sel > -1 && mc2::earlycfg::selectionIsPick(sel, shownIndex);
 	if ( sel > -1 )
 	{
 		long actualSel = -1;
@@ -1349,7 +1439,8 @@ void OptionsGraphics::end()
         // accepting the screen as it opened writes no size, and choosing the listed 800x600 of a fresh install is a pick.
         prefs.selectResolution(sel, shownIndex, resolutionModes[sel].xRes, resolutionModes[sel].yRes);
         const auto& selectedResolution = resolutionModes[sel];
-        prefs.bitDepth = selectedResolution.bitDepth;
+        if (sizePicked && selectedResolution.bitDepth > 0)
+            prefs.bitDepth = selectedResolution.bitDepth;
 
         /*
 		for ( int i = IDS_RESOLUTION0; i < IDS_RESOLUTION9 + 1; i++ )
@@ -1399,17 +1490,7 @@ void OptionsGraphics::end()
         */
 	}
 
-    resolutionModes.reset();
-    for (int i{}; i < numResolutionModes; ++i) {
-        resolutionModesStr[i].reset();
-        resolutionModesStr[i] = nullptr;
-    }
-    resolutionModesStr.reset();
-
-    resolutionModes = nullptr;
-    resolutionModesStr = nullptr;
-    numResolutionModes = {};
-
+	// The list stays alive until the screen is destroyed: if ACCEPT cannot write options.cfg the page stays open and a retry needs it.
 	// The Video card list index is no longer written into Rasterizer (the file keeps its old line); only Vulkan's one adapter exists.
 }
 void OptionsGraphics::reset(const CPrefs& newPrefs)
@@ -1433,10 +1514,11 @@ void OptionsGraphics::reset(const CPrefs& newPrefs)
     int index{ -1 };
     const auto shown = mc2::earlycfg::effectivePick(newPrefs.resolutionX, newPrefs.resolutionY, newPrefs.resolutionPicked, desktopW, desktopH, newPrefs.fullScreen);
     int shownW = static_cast<int>(shown.w), shownH = static_cast<int>(shown.h);
+    float drawW = 0.f, drawH = 0.f;
+    if (GuiRuntime::GetDisplaySize(drawW, drawH) && drawW > 0.f && drawH > 0.f) { shownW = static_cast<int>(drawW); shownH = static_cast<int>(drawH); }
     for (int i{}; i < numResolutionModes; ++i) {
-        if( resolutionModes[i].xRes == shown.w && 
-            resolutionModes[i].yRes == shown.h && 
-            newPrefs.bitDepth == resolutionModes[i].bitDepth ) {
+        if( resolutionModes[i].xRes == shownW &&
+            resolutionModes[i].yRes == shownH ) {
             index = i;
             break;
         }
@@ -1446,20 +1528,17 @@ void OptionsGraphics::reset(const CPrefs& newPrefs)
         // The saved size is not offered here (bigger than the display): show the size the game actually runs at.
         std::vector<mc2::displayfit::Mode> offered;
         for(int i=0;i<numResolutionModes;++i) offered.push_back({resolutionModes[i].xRes, resolutionModes[i].yRes, resolutionModes[i].bitDepth});
-        const auto pick = mc2::displayfit::chooseStartup(shown.w, shown.h, offered, desktopW, desktopH);
+        const auto pick = mc2::displayfit::chooseStartup(shownW, shownH, offered, desktopW, desktopH);
         shownW = pick.w; shownH = pick.h;
         for(int i=0;i<numResolutionModes;++i)
-            if(resolutionModes[i].xRes == pick.w && resolutionModes[i].yRes == pick.h && resolutionModes[i].bitDepth == newPrefs.bitDepth) { index = i; break; }
-        if(index==-1)
-            for(int i=0;i<numResolutionModes;++i)
-                if(resolutionModes[i].xRes == pick.w && resolutionModes[i].yRes == pick.h) { index = i; break; }
+            if(resolutionModes[i].xRes == pick.w && resolutionModes[i].yRes == pick.h) { index = i; break; }
     }
     if (index == -1 && shownW > 0 && shownH > 0) {
         resolutionModes[numResolutionModes].xRes = shownW;
         resolutionModes[numResolutionModes].yRes = shownH;
         resolutionModes[numResolutionModes].bitDepth = newPrefs.bitDepth;
         resolutionModesStr[numResolutionModes] = std::make_unique_for_overwrite<char[]>(256);
-        S_snprintf(resolutionModesStr[numResolutionModes].get(), 256, "%dx%dx%d", shownW, shownH, static_cast<int>(newPrefs.bitDepth));
+        S_snprintf(resolutionModesStr[numResolutionModes].get(), 256, "%dx%d", shownW, shownH);
         resolutionList.AddItem(resolutionModesStr[numResolutionModes].get(), 0xffffffff);
         index = numResolutionModes++;
     }
@@ -1481,6 +1560,104 @@ void OptionsGraphics::reset(const CPrefs& newPrefs)
 //*************************************************************************************************
 
 //////////////////////////////////////////////
+
+// Audio, Gameplay and Hotkeys on a small screen (1567): text and controls grow to the graphics rows' readable sizes; the rects move in the defs
+// page, which draws AND hit-tests them, so a click lands on what is drawn. A larger window restores the authored rects (pixel for pixel).
+namespace {
+namespace rl = mc2::options::gfxpanel::layout;
+
+struct SmallPage { float kx = 1.f, ky = 1.f, uiS = 1.f; int unitW = 0, unitH = 0; bool isSmall = false; float drawW = 0.f, drawH = 0.f; };
+
+// The DEFAULT button of all three pages is page-local (449,254,150,32) and never moves: it gives the page scale.
+SmallPage smallPageOf(LogisticsScreen& scr, const char* resetKey)
+{
+	SmallPage p;
+	float rx, ry, rw, rh;
+	if (!scr.getDefsElementScreenRect(resetKey, rx, ry, rw, rh) || rw <= 0.f || rh <= 0.f)
+		return p;
+	p.kx = rw / 150.f; p.ky = rh / 32.f;
+	float drawW = 0.f, drawH = 0.f;
+	const float drawableH = GuiRuntime::GetDisplaySize(drawW, drawH) && drawH > 0.f ? drawH : static_cast<float>(Environment.screenHeight);
+	p.uiS = rl::smallScreenScale(drawableH, p.ky);
+	p.isSmall = p.uiS > 1.f;
+	p.unitW = rl::unitsFor(rl::kClickPx, p.kx);
+	p.unitH = rl::unitsFor(rl::kClickPx, p.ky);
+	p.drawW = drawW; p.drawH = drawH;
+	return p;
+}
+
+// Moves one element (or its text rect) from its authored rect.
+template <class F>
+void relayout(LogisticsScreen& scr, const std::string& key, bool textRect, F&& f)
+{
+	long x, y, w, h;
+	if (!scr.getDefsElementBaseRect(key, x, y, w, h, textRect))
+		return;
+	const rl::IRect r = f(rl::IRect{static_cast<int>(x), static_cast<int>(y), static_cast<int>(w), static_cast<int>(h)});
+	scr.setDefsElementRect(key, r.x, r.y, r.w, r.h, textRect);
+}
+// A text rect tall enough for the readable font.
+rl::IRect taller(rl::IRect r, int h) { r.y -= (h - r.h) / 2; r.h = h; return r; }
+
+struct PageLayoutCache {
+	bool valid = false, pageSmall = false;
+	float kx = 0.f, ky = 0.f, uiS = 0.f, drawW = 0.f, drawH = 0.f;
+	int unitW = 0, unitH = 0, textScale = 0;
+	long screenW = 0, screenH = 0;
+	bool hasStamp = false;
+	std::string stampKey;
+	long stampX = 0, stampY = 0, stampW = 0, stampH = 0;
+	long baseX = 0, baseY = 0, baseW = 0, baseH = 0;
+};
+
+const char* const kAudioStampKeys[] = { "game.mcl_optionsaudio.slider.master_digital", "game.mcl_optionsaudio.button.master_digital_low_vol" };
+const char* const kGamePlayStampKeys[] = { "game.mcl_optionsgameplay.button.ai", "game.mcl_optionsgameplay.button.difficulty_level_radio_green" };
+const char* const kHotKeysStampKeys[] = { "game.mcl_optionshotkeys.text.command_header", "game.mcl_optionshotkeys.text.hotkey_header" };
+
+bool layoutCacheNeeds(LogisticsScreen& scr, PageLayoutCache& c, const SmallPage& p)
+{
+	if (!scr.hasDefsUiPage()) { c.valid = false; return false; }
+	const int ts = mc2::options::current().textScale;
+	if (!c.valid || c.pageSmall != p.isSmall || c.kx != p.kx || c.ky != p.ky || c.uiS != p.uiS ||
+		c.unitW != p.unitW || c.unitH != p.unitH || c.drawW != p.drawW || c.drawH != p.drawH ||
+		c.screenW != Environment.screenWidth || c.screenH != Environment.screenHeight || c.textScale != ts)
+		return true;
+	if (!c.hasStamp)
+		return false;
+	long x = 0, y = 0, w = 0, h = 0, bx = 0, by = 0, bw = 0, bh = 0;
+	return !scr.getDefsElementPageRect(c.stampKey, x, y, w, h) ||
+		!scr.getDefsElementBaseRect(c.stampKey, bx, by, bw, bh) ||
+		x != c.stampX || y != c.stampY || w != c.stampW || h != c.stampH ||
+		bx != c.baseX || by != c.baseY || bw != c.baseW || bh != c.baseH;
+}
+
+template <int N>
+void rememberLayout(LogisticsScreen& scr, PageLayoutCache& c, const SmallPage& p, const char* const (&stampKeys)[N])
+{
+	c = PageLayoutCache{};
+	c.valid = true;
+	c.pageSmall = p.isSmall;
+	c.kx = p.kx; c.ky = p.ky; c.uiS = p.uiS;
+	c.unitW = p.unitW; c.unitH = p.unitH;
+	c.drawW = p.drawW; c.drawH = p.drawH;
+	c.screenW = Environment.screenWidth; c.screenH = Environment.screenHeight;
+	c.textScale = mc2::options::current().textScale;
+	for (const char* key : stampKeys)
+	{
+		long bx = 0, by = 0, bw = 0, bh = 0, x = 0, y = 0, w = 0, h = 0;
+		if (!scr.getDefsElementBaseRect(key, bx, by, bw, bh) || !scr.getDefsElementPageRect(key, x, y, w, h))
+			continue;
+		if (x != bx || y != by || w != bw || h != bh)
+		{
+			c.hasStamp = true;
+			c.stampKey = key;
+			c.stampX = x; c.stampY = y; c.stampW = w; c.stampH = h;
+			c.baseX = bx; c.baseY = by; c.baseW = bw; c.baseH = bh;
+			break;
+		}
+	}
+}
+}   // namespace
 
 void OptionsAudio::init(long xOffset, long yOffset)
 {
@@ -1533,6 +1710,9 @@ void OptionsAudio::drawExtraRows()
 		return;
 	const float kx = rw / 150.f, ky = rh / 32.f;   // the reset button is page-local (449,254,150,32)
 	const float px = rx - 449.f * kx, py = ry - 254.f * ky;
+	const SmallPage sp = smallPageOf(*this, "game.mcl_optionsaudio.button.reset_button");
+	const float fontReq = sp.isSmall ? static_cast<float>(rl::pageFontPx(11, ky, sp.uiS)) : 11.f * ky;
+	const float padY = sp.isSmall ? std::max(5.f * ky, (rl::kClickPx - fontReq) * 0.5f) : 5.f * ky;   // a row is at least 27 px
 	const ImVec4 amber(1.f, 0.54f, 0.f, 1.f), amberDim(1.f, 0.54f, 0.f, 0.45f), field(0.055f, 0.08f, 0.13f, 1.f);
 	ImGui::SetNextWindowPos(ImVec2(px + 385.f * kx, py + 32.f * ky));
 	ImGui::SetNextWindowSize(ImVec2(215.f * kx, 120.f * ky));
@@ -1548,16 +1728,16 @@ void OptionsAudio::drawExtraRows()
 	ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.45f, 0.25f, 0.f, 1.f));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(2.f * kx, 2.f * ky));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
-	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3.f * kx, 5.f * ky));
+	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3.f * kx, padY));
 	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.f * kx, 27.f * ky));
 	ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 0.f);
 	if (ImGui::Begin("##options_audio_extra", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus))
 	{
-		ImFont* const font = static_cast<ImFont*>(GuiRuntime::FindUiFont("agency", static_cast<int>(11.f * ky)));
+		ImFont* const font = static_cast<ImFont*>(GuiRuntime::FindUiFont("agency", static_cast<int>(fontReq)));
 		ImGui::PushFont(font);
-		const float labelW = 70.f * kx, comboW = 215.f * kx - labelW - 8.f * kx;
+		const float labelW = sp.isSmall ? std::max(70.f * kx, ImGui::CalcTextSize("Output device").x + 8.f * kx) : 70.f * kx, comboW = 215.f * kx - labelW - 8.f * kx;
 		const auto comboOpen = [&](const auto id, const auto preview) {
 			if (!ImGui::BeginCombo(id, preview)) return false;
 			ImGui::PushFont(font);
@@ -1595,8 +1775,38 @@ void OptionsAudio::drawExtraRows()
 	ImGui::PopStyleColor(10);
 }
 
+static void layoutAudioPage(LogisticsScreen& scr)
+{
+	const SmallPage p = smallPageOf(scr, "game.mcl_optionsaudio.button.reset_button");
+	if (!p.isSmall) { scr.restoreDefsElementRects(); return; }
+	static const char* const kRow[5] = { "master_digital", "music", "sfx", "radio", "computer_message" };
+	static const char* const kBar[5] = { "master_volume", "music_volume", "sfx_volume", "radio_volume", "computer_message_volume" };
+	static const char* const kLabel[5] = { "master_digital_volume", "music_volume", "sfx_volume", "radio_volume", "computer_volume" };
+	static const char* const kLow[5] = { "low_for_master_digital_volume", "low_for_music_vol", "low_for_sfx_vol", "low_for_radio", "low_for_computer" };
+	static const char* const kHigh[5] = { "high_for_master_digital_volume", "high_for_music_vol", "high_for_sfx_vol", "high_for_radio", "high_for_computer" };
+	const std::string pre = "game.mcl_optionsaudio.";
+	for (int i = 0; i < 5; ++i)
+	{
+		rl::IRect lo{}, hi{};
+		relayout(scr, pre + "button." + kRow[i] + "_low_vol", false, [&](rl::IRect r) { return lo = rl::growTo(r, p.unitW, p.unitH, -1); });
+		relayout(scr, pre + "button." + kRow[i] + "_high_vol", false, [&](rl::IRect r) { return hi = rl::growTo(r, p.unitW, p.unitH, 1); });
+		relayout(scr, pre + "slider." + kRow[i], false, [&](rl::IRect r) { return rl::growTo(r, 0, p.unitH); });
+		relayout(scr, pre + "image." + kBar[i] + "_slider_bar", false, [&](rl::IRect r) { r = rl::growTo(r, 0, p.unitH); r.w = hi.x + hi.w - lo.x + 1; r.x = lo.x - 1; return r; });
+		relayout(scr, pre + "text." + kLabel[i], false, [&](rl::IRect r) { return taller(r, p.unitH - 2); });
+		relayout(scr, pre + "text." + kLow[i], false, [&](rl::IRect r) { r = taller(r, p.unitH - 2); r.w = lo.x - r.x - 2; return r; });
+		relayout(scr, pre + "text." + kHigh[i], false, [&](rl::IRect r) { r = taller(r, p.unitH - 2); r.x = hi.x + hi.w + 2; return r; });
+	}
+}
+
 void OptionsAudio::render()
 {
+	static PageLayoutCache cache;
+	const SmallPage p = smallPageOf(*this, "game.mcl_optionsaudio.button.reset_button");
+	if (layoutCacheNeeds(*this, cache, p))
+	{
+		layoutAudioPage(*this);
+		rememberLayout(*this, cache, p, kAudioStampKeys);
+	}
 	LogisticsScreen::render();
 	if ( hasDefsUiPage() )
 		drawExtraRows();
@@ -1694,6 +1904,12 @@ void OptionsAudio::reset(const CPrefs& newPrefs)
 }
 
 //////////////////////////////////////////////
+void OptionsGamePlay::restorePreview()
+{
+	camera.setMech( "Bushwacker", rects[36].getColor(), rects[37].getColor(), rects[37].getColor() );
+	camera.setFramedPose( 0.9f, -35.f, 15.f );
+}
+
 void OptionsGamePlay::resetCamera()
 {
 	//Do NOT setup a camera in mission.
@@ -1701,6 +1917,8 @@ void OptionsGamePlay::resetCamera()
 	// B.  It creates a mech which will NOT be deleted until we
 	// come back to logistics, at which point, THESE heaps will be gone!!
 	// Then, CRASH!
+	colorPanelOpen = false;
+	colorHexEditing = false;
 	if ( mission && strlen( mission->getMissionFileName() ) )
 	{
 	}
@@ -1778,31 +1996,404 @@ int		OptionsGamePlay::handleMessage( unsigned long message, unsigned long fromWh
 	return 1;
 }
 
+// Gameplay: rows of 27 px, check and radio boxes with a row-high click area, swatches 27 px wide (the legacy rects take the same width, they
+// hit-test the colour pick), the AI button inside the page (it overlapped the help box).
+void OptionsGamePlay::layoutSmallPage()
+{
+	const SmallPage p = smallPageOf(*this, "game.mcl_optionsgameplay.button.reset_button");
+	if (!p.isSmall) { restoreDefsElementRects(); }
+	const std::string pre = "game.mcl_optionsgameplay.";
+	const int g = std::max(12, rl::unitsFor(20.f, p.ky));   // check / radio glyph: 20 px
+	const int pitch = std::max(20, p.unitH);
+	static const char* const kRadio[4] = { "green", "regular", "veteran", "elite" };
+	if (p.isSmall)
+	{
+		for (int j = 0; j < 4; ++j)
+		{
+			const std::string k = pre + "button.difficulty_level_radio_" + kRadio[j];
+			relayout(*this, k, false, [&](rl::IRect r) { r.y += j * (pitch - 20); return rl::growTo(r, g, g); });
+			relayout(*this, k, true, [&](rl::IRect r) { r.y += j * (pitch - 20); return rl::growTo(r, 0, p.unitH); });
+		}
+		for (const char* c : { "check_box_unlimited_ammo", "check_box_left_click_right_click" })
+		{
+			relayout(*this, pre + "button." + c, false, [&](rl::IRect r) { return rl::growTo(r, g, g); });
+			relayout(*this, pre + "button." + c, true, [&](rl::IRect r) { return rl::growTo(r, 0, p.unitH); });
+		}
+		relayout(*this, pre + "text.difficulty_level_header_for_radio_buttons", false, [&](rl::IRect r) { return taller(r, p.unitH - 2); });
+		relayout(*this, pre + "text.unit_colors_header_for_color_picker", false, [&](rl::IRect r) { return taller(r, p.unitH - 2); });
+	}
+	// Under the check boxes, above the unit colours, at every size (the authored y = 290 crossed the help box at 1920x1080 and up).
+	relayout(*this, pre + "button.ai", false, [&](rl::IRect r) { r.y = 84; return r; });
+	relayout(*this, pre + "button.ai", true, [&](rl::IRect r) { r.y = 84; return r; });
+	for (int i = 0; i < 32; ++i)
+	{
+		char k[96];
+		std::snprintf(k, sizeof(k), "game.mcl_optionsgameplay.rect.color_rect_row_%d_col%d", i / 8 + 1, i % 8 + 1);
+		long x, y, w, h;
+		if (!getDefsElementBaseRect(k, x, y, w, h)) continue;
+		const long nw = p.isSmall ? rl::swatchWidth(static_cast<int>(w), p.unitW) : w;
+		if (p.isSmall) setDefsElementRect(k, x, y, nw, h);
+		if (rects[4 + i].width() != static_cast<float>(nw)) rects[4 + i].resize(nw, h);
+	}
+}
+
+namespace {
+inline int colorChan(long c, int shift) { return static_cast<int>((static_cast<unsigned long>(c) >> shift) & 0xff); }
+inline ImU32 colorToImU32(long c) { return IM_COL32(colorChan(c, 16), colorChan(c, 8), colorChan(c, 0), 255); }
+inline long rgbToColor(float r, float g, float b)
+{
+	const auto ch = [](float v) { return static_cast<long>(std::lround(std::clamp(v, 0.f, 1.f) * 255.f)); };
+	return 0xff000000L | (ch(r) << 16) | (ch(g) << 8) | ch(b);
+}
+inline long hsvToColor(const float hsv[3])
+{
+	float r = 0.f, g = 0.f, b = 0.f;
+	ImGui::ColorConvertHSVtoRGB(hsv[0], hsv[1], hsv[2], r, g, b);
+	return rgbToColor(r, g, b);
+}
+inline void colorToHsv(long c, float hsv[3], const float* keep)
+{
+	const float r = colorChan(c, 16) / 255.f, g = colorChan(c, 8) / 255.f, b = colorChan(c, 0) / 255.f;
+	float h = 0.f, s = 0.f, v = 0.f;
+	ImGui::ColorConvertRGBtoHSV(r, g, b, h, s, v);
+	if (keep) {
+		if (s <= 0.0001f || v <= 0.0001f) h = keep[0];
+		if (v <= 0.0001f) s = keep[1];
+	}
+	hsv[0] = h; hsv[1] = s; hsv[2] = v;
+}
+}   // namespace
+
+void OptionsGamePlay::hideColorLegacy()
+{
+	if (colorLegacyHidden)
+		return;
+	static const char* const kHidden[] = {
+		"rect.outline_for_color_picker",
+		"rect.base_color_rect_this_changes_depending_on_color_player_selects",
+		"rect.accent_color_rect_this_changes_according_to_what_color_player_selects",
+		"button.base_color_tab", "button.accent_color_tab"
+	};
+	const std::string pre = "game.mcl_optionsgameplay.";
+	bool any = false;
+	for (const char* s : kHidden)
+		any |= setDefsElementVisible(pre + s, false);
+	for (int i = 0; i < 32; ++i) {
+		char k[96];
+		std::snprintf(k, sizeof(k), "rect.color_rect_row_%d_col%d", i / 8 + 1, i % 8 + 1);
+		any |= setDefsElementVisible(pre + k, false);
+	}
+	colorLegacyHidden = any;
+}
+
+void OptionsGamePlay::applyColorPreview()
+{
+	if (camera.getObjectAppearance())
+		camera.setColors(rects[37].getColor(), rects[37].getColor(), rects[36].getColor());
+}
+
+void OptionsGamePlay::openColorPanel()
+{
+	colorPanelOpen = true;
+	colorOpenColor[0] = rects[36].getColor();
+	colorOpenColor[1] = rects[37].getColor();
+	colorToHsv(colorOpenColor[0], colorHsv[0], nullptr);
+	colorToHsv(colorOpenColor[1], colorHsv[1], nullptr);
+	colorHexEditing = false;
+}
+
+void OptionsGamePlay::cancelColorPanel()
+{
+	if (!colorPanelOpen)
+		return;
+	rects[36].setColor(colorOpenColor[0]);
+	rects[37].setColor(colorOpenColor[1]);
+	colorPanelOpen = false;
+	colorHexEditing = false;
+	applyColorPreview();
+}
+
+void OptionsGamePlay::drawUnitColors()
+{
+	namespace gl = mc2::options::gfxpanel::layout;
+	if (!ImGui::GetCurrentContext())
+		return;
+	float rx = 0.f, ry = 0.f, rw = 0.f, rh = 0.f;
+	if (!getDefsElementScreenRect("game.mcl_optionsgameplay.text.help_text", rx, ry, rw, rh) || rw <= 0.f || rh <= 0.f)
+		return;
+	const float kx = rw / 505.f, ky = rh / 55.f;
+	const float px = rx - 51.f * kx, py = ry - 306.f * ky;
+	const gl::Rect reg = gl::kUnitColorsRegion;
+	ImGui::SetNextWindowPos(ImVec2(px + reg.x * kx, py + reg.y * ky));
+	ImGui::SetNextWindowSize(ImVec2(reg.w * kx, reg.h * ky));
+	const ImVec4 amber(1.f, 0.54f, 0.f, 1.f), amberDim(1.f, 0.54f, 0.f, 0.45f), field(0.055f, 0.08f, 0.13f, 1.f);
+	ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.f, 0.f, 0.f, 0.f));
+	ImGui::PushStyleColor(ImGuiCol_Text, amber);
+	ImGui::PushStyleColor(ImGuiCol_FrameBg, field);
+	ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.1f, 0.14f, 0.22f, 1.f));
+	ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.12f, 0.17f, 0.26f, 1.f));
+	ImGui::PushStyleColor(ImGuiCol_Border, amberDim);
+	ImGui::PushStyleColor(ImGuiCol_CheckMark, amber);
+	ImGui::PushStyleColor(ImGuiCol_SliderGrab, amber);
+	ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, ImVec4(1.f, 0.7f, 0.2f, 1.f));
+	ImGui::PushStyleColor(ImGuiCol_Button, field);
+	ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.3f, 0.17f, 0.f, 1.f));
+	ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.5f, 0.28f, 0.f, 1.f));
+	ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.03f, 0.04f, 0.07f, 0.98f));
+	ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.3f, 0.17f, 0.f, 1.f));
+	ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.45f, 0.25f, 0.f, 1.f));
+	ImGui::PushStyleColor(ImGuiCol_Separator, amberDim);
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.f, 0.f));
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
+	ImGui::PushStyleVar(ImGuiStyleVar_GrabMinSize, std::max(4.f * kx, 6.f));
+	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3.f * kx, gl::metrics().framePadY * ky));
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(2.f * kx, 1.5f * ky));
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemInnerSpacing, ImVec2(2.f * kx, 2.f * ky));
+	ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.f);
+	ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.f);
+	ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 0.f);
+	const bool open = ImGui::Begin("##options_gameplay_colors", nullptr,
+		ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings |
+		ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoCollapse);
+	if (open)
+	{
+		if (!ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
+			!ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
+			ImGui::SetWindowFocus();
+		ImFont* const font = static_cast<ImFont*>(GuiRuntime::FindUiFont("agency", gl::uiFontPx(gl::metrics().font, ky)));
+		ImGui::PushFont(font);
+		ImDrawList* const dl = ImGui::GetWindowDrawList();
+		const auto P = [&](float x, float y) { return ImVec2(px + x * kx, py + y * ky); };
+		const auto S = [&](float w, float h) { return ImVec2(w * kx, h * ky); };
+		const ImU32 amberU = IM_COL32(255, 138, 0, 255), amberDimU = IM_COL32(255, 138, 0, 115);
+		const float lineW = std::max(1.f, kx), fontPx = ImGui::GetFontSize();
+
+		if (!colorPanelOpen)
+		{
+			const auto drawField = [&](const gl::IRect& r, int tab, const char* label)
+			{
+				const ImVec2 a = P(static_cast<float>(r.x), static_cast<float>(r.y));
+				const ImVec2 b = P(static_cast<float>(r.x + r.w), static_cast<float>(r.y + r.h));
+				ImGui::SetCursorScreenPos(a);
+				ImGui::PushID(100 + tab);
+				const bool clicked = ImGui::InvisibleButton("field", S(static_cast<float>(r.w), static_cast<float>(r.h)), ImGuiButtonFlags_EnableNav);
+				const bool hovered = ImGui::IsItemHovered(), focused = ImGui::IsItemFocused();
+				ImGui::PopID();
+				const bool active = colorTab == tab;
+				dl->AddRectFilled(a, b, IM_COL32(12, 18, 30, 255));
+				dl->AddText(ImVec2(a.x + 4.f * kx, a.y + 3.f * ky), amberU, label);
+				const ImVec2 ca(a.x + 4.f * kx, a.y + 16.f * ky), cb(b.x - 4.f * kx, b.y - 4.f * ky);
+				dl->AddRectFilled(ca, cb, colorToImU32(rects[tab == 0 ? 36 : 37].getColor()));
+				dl->AddRect(ca, cb, IM_COL32(0, 0, 0, 140), 0.f, 0, lineW);
+				if (active) {
+					dl->AddRect(ImVec2(a.x - kx, a.y - ky), ImVec2(b.x + kx, b.y + ky), amberU, 0.f, 0, std::max(1.5f, 2.f * kx));
+					dl->AddRect(a, b, IM_COL32(255, 255, 255, 190), 0.f, 0, lineW);
+				} else
+					dl->AddRect(a, b, (hovered || focused) ? IM_COL32(230, 240, 255, 220) : amberDimU, 0.f, 0, lineW);
+				if (clicked)
+					colorTab = tab;
+			};
+			drawField(gl::kBaseField, 0, "BASE COLOR");
+			drawField(gl::kStripeField, 1, "STRIPE COLOR");
+			long target = rects[colorTab == 0 ? 36 : 37].getColor();
+			for (int i = 0; i < 32; ++i)
+			{
+				const gl::IRect r = gl::swatchRect(i);
+				const ImVec2 a = P(static_cast<float>(r.x), static_cast<float>(r.y));
+				const ImVec2 b = P(static_cast<float>(r.x + r.w), static_cast<float>(r.y + r.h));
+				ImGui::SetCursorScreenPos(a);
+				ImGui::PushID(1000 + i);
+				const bool clicked = ImGui::InvisibleButton("sw", S(static_cast<float>(r.w), static_cast<float>(r.h)), ImGuiButtonFlags_EnableNav);
+				const bool hovered = ImGui::IsItemHovered(), focused = ImGui::IsItemFocused();
+				ImGui::PopID();
+				const long c = rects[4 + i].getColor();
+				dl->AddRectFilled(a, b, colorToImU32(c));
+				dl->AddRect(a, b, IM_COL32(0, 0, 0, 120), 0.f, 0, 1.f);
+				if (hovered)
+					dl->AddRect(ImVec2(a.x - kx, a.y - ky), ImVec2(b.x + kx, b.y + ky), IM_COL32(235, 243, 255, 230), 0.f, 0, lineW);
+				if (focused)
+					dl->AddRect(ImVec2(a.x - 1.5f * kx, a.y - 1.5f * ky), ImVec2(b.x + 1.5f * kx, b.y + 1.5f * ky), amberU, 0.f, 0, std::max(1.5f, 1.5f * kx));
+				if (c == target) {
+					const ImVec2 oa(a.x - kx, a.y - ky), ob(b.x + kx, b.y + ky);
+					dl->AddRect(oa, ob, IM_COL32(0, 0, 0, 220), 0.f, 0, std::max(2.f, 2.f * kx));
+					dl->AddRect(oa, ob, IM_COL32(255, 255, 255, 255), 0.f, 0, std::max(1.f, 1.2f * kx));
+				}
+				if (clicked) {
+					rects[colorTab == 0 ? 36 : 37].setColor(c);
+					target = c;
+					applyColorPreview();
+				}
+			}
+			ImGui::SetCursorScreenPos(P(static_cast<float>(gl::kCustomButton.x), static_cast<float>(gl::kCustomButton.y)));
+			ImGui::PushID(2000);
+			if (ImGui::Button("CUSTOM COLOR", S(static_cast<float>(gl::kCustomButton.w), static_cast<float>(gl::kCustomButton.h))))
+				openColorPanel();
+			ImGui::PopID();
+		}
+		else
+		{
+			const ImVec2 ra = P(reg.x, reg.y), rb = P(reg.x + reg.w, reg.y + reg.h);
+			dl->AddRectFilled(ra, rb, IM_COL32(8, 10, 18, 250));
+			dl->AddRect(ra, rb, amberU, 0.f, 0, std::max(1.5f, 1.5f * kx));
+			dl->AddLine(P(reg.x + 4.f, 167.f), P(reg.x + reg.w - 4.f, 167.f), amberDimU, lineW);
+			dl->AddLine(P(reg.x + 4.f, 254.f), P(reg.x + reg.w - 4.f, 254.f), amberDimU, lineW);
+			const char* const tabLabel[2] = { "BASE", "STRIPE" };
+			for (int t = 0; t < 2; ++t)
+			{
+				const gl::IRect tr{gl::kColorPanelTab.x + t * gl::kColorPanelTabStep, gl::kColorPanelTab.y, gl::kColorPanelTab.w, gl::kColorPanelTab.h};
+				const bool selected = colorTab == t;
+				ImGui::SetCursorScreenPos(P(static_cast<float>(tr.x), static_cast<float>(tr.y)));
+				ImGui::PushID(300 + t);
+				if (selected) {
+					ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.6f, 0.32f, 0.f, 1.f));
+					ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.f, 1.f, 1.f, 1.f));
+				}
+				if (ImGui::Button(tabLabel[t], S(static_cast<float>(tr.w), static_cast<float>(tr.h))))
+				{
+					if (colorTab != t) {
+						colorTab = t;
+						colorHexEditing = false;
+					}
+				}
+				if (selected)
+					ImGui::PopStyleColor(2);
+				ImGui::PopID();
+			}
+			dl->AddText(P(150.f, gl::kColorPanelTab.y + (gl::kColorPanelTab.h - fontPx / ky) * 0.5f), amberU, "CUSTOM COLOR");
+
+			auto pushPanelColor = [&]()
+			{
+				rects[colorTab == 0 ? 36 : 37].setColor(hsvToColor(colorHsv[colorTab]));
+				applyColorPreview();
+			};
+			float* const hsv = colorHsv[colorTab];
+			const float frameH = ImGui::GetFrameHeight(), innerSp = ImGui::GetStyle().ItemInnerSpacing.x;
+			const float svPx = std::max(20.f * ky, std::min(gl::kColorWheel.h * ky, gl::kColorWheel.w * kx - frameH - innerSp));
+			ImGui::SetCursorScreenPos(P(static_cast<float>(gl::kColorWheel.x), static_cast<float>(gl::kColorWheel.y)));
+			ImGui::SetNextItemWidth(svPx + frameH + innerSp);
+			const ImGuiColorEditFlags wheelFlags = ImGuiColorEditFlags_PickerHueWheel | ImGuiColorEditFlags_InputHSV |
+				ImGuiColorEditFlags_NoAlpha | ImGuiColorEditFlags_NoSidePreview | ImGuiColorEditFlags_NoInputs |
+				ImGuiColorEditFlags_NoOptions | ImGuiColorEditFlags_NoLabel | ImGuiColorEditFlags_NoTooltip;
+			if (ImGui::ColorPicker3("##wheel", hsv, wheelFlags))
+				pushPanelColor();
+
+			const auto sliderRow = [&](int row, const char* label, float& value, float lo, float hi, const char* fmt)
+			{
+				const int y = gl::kColorRowY + row * gl::kColorRowPitch;
+				dl->AddText(P(static_cast<float>(gl::kColorControlsX), static_cast<float>(y) + (frameH - fontPx) * 0.5f / ky), amberU, label);
+				ImGui::SetCursorScreenPos(P(static_cast<float>(gl::kColorControlsX + gl::kColorLabelW), static_cast<float>(y)));
+				ImGui::SetNextItemWidth(static_cast<float>(gl::kColorControlsW - gl::kColorLabelW) * kx);
+				ImGui::PushID(500 + row);
+				const bool changed = ImGui::SliderFloat("##sv", &value, lo, hi, fmt);
+				ImGui::PopID();
+				return changed;
+			};
+			float hueDeg = hsv[0] * 360.f;
+			if (sliderRow(0, "HUE", hueDeg, 0.f, 360.f, "%.0f deg")) {
+				hsv[0] = hueDeg >= 360.f ? 0.f : std::clamp(hueDeg / 360.f, 0.f, 0.999999f);
+				pushPanelColor();
+			}
+			float satPct = hsv[1] * 100.f;
+			if (sliderRow(1, "SATURATION", satPct, 0.f, 100.f, "%.0f%%")) {
+				hsv[1] = std::clamp(satPct / 100.f, 0.f, 1.f);
+				pushPanelColor();
+			}
+			float valPct = hsv[2] * 100.f;
+			if (sliderRow(2, "BRIGHTNESS", valPct, 0.f, 100.f, "%.0f%%")) {
+				hsv[2] = std::clamp(valPct / 100.f, 0.f, 1.f);
+				pushPanelColor();
+			}
+
+			const long cur = rects[colorTab == 0 ? 36 : 37].getColor();
+			if (!colorHexEditing)
+				std::snprintf(colorHex, sizeof(colorHex), "%02X%02X%02X", colorChan(cur, 16), colorChan(cur, 8), colorChan(cur, 0));
+			dl->AddText(P(static_cast<float>(gl::kColorControlsX), static_cast<float>(gl::kColorHexY) + (frameH - fontPx) * 0.5f / ky), amberU, "HEX #");
+			ImGui::SetCursorScreenPos(P(static_cast<float>(gl::kColorControlsX + gl::kColorLabelW), static_cast<float>(gl::kColorHexY)));
+			ImGui::SetNextItemWidth(static_cast<float>(gl::kColorControlsW - gl::kColorLabelW) * kx);
+			ImGui::PushID(77);
+			const bool hexChanged = ImGui::InputText("##hex", colorHex, sizeof(colorHex),
+				ImGuiInputTextFlags_CharsHexadecimal | ImGuiInputTextFlags_CharsUppercase | ImGuiInputTextFlags_AutoSelectAll);
+			colorHexEditing = ImGui::IsItemActive();
+			ImGui::PopID();
+			if (hexChanged && strlen(colorHex) == 6)
+			{
+				const unsigned long v = strtoul(colorHex, nullptr, 16);
+				const float r = ((v >> 16) & 255) / 255.f, g = ((v >> 8) & 255) / 255.f, b = (v & 255) / 255.f;
+				float h2 = 0.f, s2 = 0.f, v2 = 0.f;
+				ImGui::ColorConvertRGBtoHSV(r, g, b, h2, s2, v2);
+				if (s2 > 0.0001f && v2 > 0.0001f) hsv[0] = h2;
+				if (v2 > 0.0001f) hsv[1] = s2;
+				hsv[2] = v2;
+				pushPanelColor();
+			}
+
+			dl->AddText(P(static_cast<float>(gl::kColorOldSwatch.x), static_cast<float>(gl::kColorOldLabelY)), amberU, "OLD");
+			dl->AddText(P(static_cast<float>(gl::kColorNewSwatch.x), static_cast<float>(gl::kColorOldLabelY)), amberU, "NEW");
+			const gl::IRect sw[2] = { gl::kColorOldSwatch, gl::kColorNewSwatch };
+			const long swCol[2] = { colorOpenColor[colorTab], rects[colorTab == 0 ? 36 : 37].getColor() };
+			for (int i = 0; i < 2; ++i) {
+				const ImVec2 a = P(static_cast<float>(sw[i].x), static_cast<float>(sw[i].y));
+				const ImVec2 b = P(static_cast<float>(sw[i].x + sw[i].w), static_cast<float>(sw[i].y + sw[i].h));
+				dl->AddRectFilled(a, b, colorToImU32(swCol[i]));
+				dl->AddRect(a, b, amberDimU, 0.f, 0, lineW);
+			}
+			ImGui::SetCursorScreenPos(P(static_cast<float>(gl::kColorOkButton.x), static_cast<float>(gl::kColorOkButton.y)));
+			ImGui::PushID(400);
+			if (ImGui::Button("OK", S(static_cast<float>(gl::kColorOkButton.w), static_cast<float>(gl::kColorOkButton.h)))) {
+				colorPanelOpen = false;
+				colorHexEditing = false;
+			}
+			ImGui::PopID();
+			ImGui::SetCursorScreenPos(P(static_cast<float>(gl::kColorCancelButton.x), static_cast<float>(gl::kColorCancelButton.y)));
+			ImGui::PushID(401);
+			if (ImGui::Button("CANCEL", S(static_cast<float>(gl::kColorCancelButton.w), static_cast<float>(gl::kColorCancelButton.h))))
+				cancelColorPanel();
+			ImGui::PopID();
+		}
+		ImGui::PopFont();
+	}
+	ImGui::End();
+	ImGui::PopStyleVar(9);
+	ImGui::PopStyleColor(16);
+}
+
 void OptionsGamePlay::render()
 {
-
-	LogisticsScreen::render();
-
-
-	long colorToMatch = getButton( MSG_BASE )->isPressed() ? 
-		rects[36].getColor() : rects[37].getColor();
-	for ( int i = 4; i < 36; i++ )
+	static PageLayoutCache cache;
+	const SmallPage p = smallPageOf(*this, "game.mcl_optionsgameplay.button.reset_button");
+	if (layoutCacheNeeds(*this, cache, p))
 	{
-		if ( rects[i].getColor() == colorToMatch )
-		{
-			GUI_RECT tmp = { rects[i].globalX() - 2,
-							rects[i].globalY() - 2,
-							rects[i].globalRight() + 1,
-							rects[i].globalBottom() + 1 };
-
-			drawEmptyRect( tmp, 0xffffffff, 0xffffffff );
-			break;
-			
-		}
+		layoutSmallPage();
+		rememberLayout(*this, cache, p, kGamePlayStampKeys);
 	}
 
-	rects[37].render();
-	rects[36].render();
+	const bool guiColors = hasDefsUiPage() && ImGui::GetCurrentContext() != nullptr;
+	if (guiColors)
+		hideColorLegacy();
+	LogisticsScreen::render();
+
+	if (!guiColors)
+	{
+		long colorToMatch = getButton( MSG_BASE )->isPressed() ?
+			rects[36].getColor() : rects[37].getColor();
+		for ( int i = 4; i < 36; i++ )
+		{
+			if ( rects[i].getColor() == colorToMatch )
+			{
+				GUI_RECT tmp = { rects[i].globalX() - 2,
+								rects[i].globalY() - 2,
+								rects[i].globalRight() + 1,
+								rects[i].globalBottom() + 1 };
+
+				drawEmptyRect( tmp, 0xffffffff, 0xffffffff );
+				break;
+			}
+		}
+		rects[37].render();
+		rects[36].render();
+	}
+	else
+		drawUnitColors();
 
 	// PREVIEW-FBO-FIXED-800x600-1: composite via real-resolution ratio, same
 	// pattern as the other mech-preview cameras (no known defs placement rect
@@ -1844,7 +2435,12 @@ void OptionsGamePlay::update()
 	camera.update();
 
 	LogisticsScreen::update();
-	
+
+	if (colorPanelOpen && gos_GetKeyStatus(KEY_ESCAPE) == KEY_PRESSED)
+		cancelColorPanel();
+	if (hasDefsUiPage() && ImGui::GetCurrentContext() != nullptr)
+		return;
+
 	aRect* pRect = getButton( MSG_BASE )->isPressed() ? 
 		&rects[36] : &rects[37];
 
@@ -1881,6 +2477,7 @@ void OptionsGamePlay::update()
 void OptionsGamePlay::begin()
 {
 	helpTextArrayID = 2;
+	colorTab = 0;
 	reset(prefs);
 	if (LogisticsData::instance && !MPlayer && !mc2::net::active()) {
 		aiChoice = LogisticsData::instance->rules().ai;
@@ -1921,6 +2518,8 @@ void OptionsGamePlay::end()
 
 	prefs.baseColor = rects[36].getColor(  );
 	prefs.highlightColor = rects[37].getColor( );
+	colorPanelOpen = false;
+	colorHexEditing = false;
 
 	prefs.useUnlimitedAmmo = getButton( MSG_UNLIMITED_AMMO )->isPressed();
 	prefs.useLeftRightMouseProfile = getButton( MSG_LEFT_CLICK )->isPressed();
@@ -1955,6 +2554,8 @@ void OptionsGamePlay::reset(const CPrefs& newPrefs)
 
 	rects[36].setColor( newPrefs.baseColor );
 	rects[37].setColor( newPrefs.highlightColor );
+	colorPanelOpen = false;
+	colorHexEditing = false;
 
 	getButton( MSG_UNLIMITED_AMMO )->press( newPrefs.useUnlimitedAmmo );
 	getButton( MSG_LEFT_CLICK )->press( newPrefs.useLeftRightMouseProfile );
@@ -2012,11 +2613,22 @@ void OptionsHotKeys::refreshHotKeyList()
 		row += keysString;
 		rows.push_back(std::move(row));
 	}
+	setDefsListKeyboard(kListKey, false, true);   // a changed key keeps the list where it was, so the new key shows in its row
 	setDefsListItems(kListKey, rows);
+	setDefsListItemColors(kListKey, {});   // small screens: the list draws the bright orange itself (UiDefs_draw.cpp)
 }
 
 void OptionsHotKeys::render()
 {
+	static PageLayoutCache cache;
+	const SmallPage p = smallPageOf(*this, "game.mcl_optionshotkeys.button.reset_button");
+	if (layoutCacheNeeds(*this, cache, p))
+	{
+		if (!p.isSmall) restoreDefsElementRects();
+		else for (const char* k : { "command_header", "hotkey_header" })
+			relayout(*this, std::string("game.mcl_optionshotkeys.text.") + k, false, [&](rl::IRect r) { r.y = 1; r.h = p.unitH - 1; return r; });
+		rememberLayout(*this, cache, p, kHotKeysStampKeys);
+	}
 	if (!hasDefsUiPage())
 		hotKeyList.render();
 	LogisticsScreen::render();
@@ -2159,6 +2771,18 @@ void OptionsHotKeys::update()
 						break;
 					}
 
+				}
+
+				// Bare digits select a unit group (missiongui_style.cpp), so they are taken even with no command row on the key.
+				const long bareKey = curHotKey & 0x000ffff;
+				if ( !bShowDlg && curHotKey == bareKey && bareKey >= KEY_0 && bareKey <= KEY_9 )
+				{
+					char message[256];
+					std::snprintf( message, sizeof( message ), "This digit already selects a unit group. Bind it anyway?" );
+					LogisticsOKDialog::instance()->setText( IDS_OPTIONS_HOTKEY_ERROR, IDS_DIALOG_NO, IDS_DIALOG_YES );
+					LogisticsOKDialog::instance()->setText( message );
+					LogisticsOKDialog::instance()->begin();
+					bShowDlg = true;
 				}
 
 				if ( !bShowDlg )

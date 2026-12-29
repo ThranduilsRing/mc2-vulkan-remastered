@@ -41,6 +41,7 @@ class MissionResults
 		void begin();
 		bool beginOwnPage( bool lost );	// a lost or the last mission: the campaign's own result page, false = it has none
 		void end();
+		void closeOnQuit();
 		bool isDone(){ return bDone; }
 
 		void setHostLeftDlg( const char* pName );
@@ -62,6 +63,7 @@ class MissionResults
 		bool					bDone;
 		bool					bPilotStarted;
 		bool					afterWin = false;	// begin() ran: the results of a win, not of a loss
+		bool					finalWin = false;	// a won last mission's pages: closing saves the campaign's final result
 
 		friend class Logistics;
 

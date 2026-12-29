@@ -23,6 +23,7 @@
 #pragma once
 
 #include <volk.h>
+#include "vk_render_infra.h"
 #include <vector>
 #include <cstdlib>
 #include <cstdint>
@@ -120,7 +121,7 @@ struct GpuTimer {
             const uint32_t i = static_cast<uint32_t>((seq + k) % kRing);   // oldest recorded pool first
             if (seqOf[i] == 0 || seqOf[i] + kLag > seq) continue;
             uint64_t ts[8] = {0};
-            const VkResult r = vkGetQueryPoolResults(
+            const VkResult r = mc2vk::infra::queryPoolResults(
                 device, pools[i], 0, count, sizeof(uint64_t) * count, ts, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT);
             if (r != VK_SUCCESS) continue;   // VK_NOT_READY: leave it for the next call
             seqOf[i] = 0;

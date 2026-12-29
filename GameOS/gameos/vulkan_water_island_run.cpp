@@ -68,8 +68,11 @@ bool vk_water_detail::record_reflection(WaterIsland* s, VkCommandBuffer cb, bool
     };
     // Keep the statically used water sampler valid even in Off/Sky-only mode.
     if (!s->reflectionInitialized) {
-        barrier(s->reflectionImage.get(),VK_IMAGE_ASPECT_COLOR_BIT,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_GENERAL,
-            VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,0,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,VK_ACCESS_SHADER_READ_BIT);
+        mc2vk::sync::cmdImageBarrier(mc2vk::getOrCreateEngineVulkanContext(),cb,s->reflectionImage.get(),
+            VkImageSubresourceRange{VK_IMAGE_ASPECT_COLOR_BIT,0,s->reflectionMips,0,1},
+            VK_IMAGE_LAYOUT_UNDEFINED,VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,0,
+            VK_IMAGE_LAYOUT_GENERAL,VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_BLIT_BIT,
+            VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT);
         s->reflectionInitialized=true;
     }
     if (!enabled) return true;
@@ -290,9 +293,41 @@ bool vk_water_detail::record_reflection(WaterIsland* s, VkCommandBuffer cb, bool
     s->planarDepthInitialized = true;
     if (!s->planarTerrainRecord || !s->planarTerrainRecord(cb)) return false;
     if (s->planarPropsRecord && !s->planarPropsRecord(cb)) return false;
-    barrier(s->reflectionImage.get(),VK_IMAGE_ASPECT_COLOR_BIT,VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,VK_IMAGE_LAYOUT_GENERAL,
-        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
-        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,VK_ACCESS_SHADER_READ_BIT);
+    if (s->reflectionMips <= 1) {
+        barrier(s->reflectionImage.get(),VK_IMAGE_ASPECT_COLOR_BIT,VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,VK_IMAGE_LAYOUT_GENERAL,
+            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,VK_ACCESS_SHADER_READ_BIT);
+        return true;
+    }
+    // Mip chain of the mirror image: each level is the 2x2 mean of the one above. The image holds premultiplied colour, so the mean
+    // is already weighted by alpha and leaves no dark rim. Everything stays in GENERAL; only memory dependencies separate the steps.
+    MC2_VK_GPU_SCOPE(mipScope,cb,"VKIsl.Water.Reflection.Mips");
+    auto& mipCtx = mc2vk::getOrCreateEngineVulkanContext();
+    const auto levelBarrier = [&](uint32_t level, VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
+                                  VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess, VkImageLayout from) {
+        mc2vk::sync::cmdImageBarrier(mipCtx,cb,s->reflectionImage.get(),VkImageSubresourceRange{VK_IMAGE_ASPECT_COLOR_BIT,level,1,0,1},
+            from,srcStage,srcAccess,VK_IMAGE_LAYOUT_GENERAL,dstStage,dstAccess);
+    };
+    levelBarrier(0,VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+        VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_BLIT_BIT,
+        VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT,VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    for (uint32_t level = 1; level < s->reflectionMips; ++level) {
+        const auto size = [&](uint32_t v) { return static_cast<int32_t>((std::max)(1u, v >> (level - 1))); };
+        const auto half = [&](uint32_t v) { return static_cast<int32_t>((std::max)(1u, v >> level)); };
+        VkImageBlit blit{};
+        blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT,level - 1,0,1};
+        blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT,level,0,1};
+        blit.srcOffsets[1] = {size(s->reflectionSize.width),size(s->reflectionSize.height),1};
+        blit.dstOffsets[1] = {half(s->reflectionSize.width),half(s->reflectionSize.height),1};
+        vkCmdBlitImage(cb,s->reflectionImage.get(),VK_IMAGE_LAYOUT_GENERAL,s->reflectionImage.get(),VK_IMAGE_LAYOUT_GENERAL,1,&blit,VK_FILTER_LINEAR);
+        levelBarrier(level,VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_BLIT_BIT,VK_ACCESS_2_TRANSFER_WRITE_BIT,
+            VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_BLIT_BIT,
+            VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT,VK_IMAGE_LAYOUT_GENERAL);
+    }
+    mc2vk::sync::cmdImageBarrier(mipCtx,cb,s->reflectionImage.get(),VkImageSubresourceRange{VK_IMAGE_ASPECT_COLOR_BIT,0,s->reflectionMips,0,1},
+        VK_IMAGE_LAYOUT_GENERAL,VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_BLIT_BIT,
+        VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT,
+        VK_IMAGE_LAYOUT_GENERAL,VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,VK_ACCESS_2_SHADER_READ_BIT);
     return true;
 }
 
@@ -372,7 +407,7 @@ extern "C" int mc2_vk_water_island_prewarm(int w,int h) {
     if (mc2_diag::tagRequested("VK_WATER_MISSION")) vlog("[VK_WATER_MISSION v1] recipes=%u cpu_recipes=%u", g_health.recipeCount, WaterStream::GetRecipeCount());
     // The live planar islands are otherwise created inside the first drawn frame (prepareProps/prepareTerrain create them on first need, e.g. after a
     // reflection-quality switch); dry maps and Off/Low/baked reflections never record them, so they are not compiled at load.
-    if (s->mapHasWater && reflect_live_active()) {
+    if (s->mapHasWater && reflect_live_active() && !s->mirrorRefused) {
         if (![&] { MC2_LOAD_SCOPE("water.planarProps"); return mc2::waterplanar::prewarmProps(s->planarProps, w, h); }()) return 0;
         MC2_LOAD_SCOPE("water.planarTerrain"); (void)mc2::waterplanar::prewarmTerrain(s->planarTerrain, w, h);
     }
@@ -509,9 +544,9 @@ static int run_water(
         const int mode = s->profilePending[par] - 1;
         uint64_t fragments = 0, samples = 0, ticks[2]{};
         const auto flags = VK_QUERY_RESULT_64_BIT;
-        if (vkGetQueryPoolResults(s->device, s->profileSamples.get(), par, 1, sizeof(samples), &samples, sizeof(uint64_t), flags) != VK_SUCCESS ||
-            vkGetQueryPoolResults(s->device, s->profileStats.get(), par, 1, sizeof(fragments), &fragments, sizeof(uint64_t), flags) != VK_SUCCESS ||
-            vkGetQueryPoolResults(s->device, s->profileTimes.get(), 2 * par, 2, sizeof(ticks), ticks, sizeof(uint64_t), flags) != VK_SUCCESS) {
+        if (mc2vk::infra::queryPoolResults(s->device, s->profileSamples.get(), par, 1, sizeof(samples), &samples, sizeof(uint64_t), flags) != VK_SUCCESS ||
+            mc2vk::infra::queryPoolResults(s->device, s->profileStats.get(), par, 1, sizeof(fragments), &fragments, sizeof(uint64_t), flags) != VK_SUCCESS ||
+            mc2vk::infra::queryPoolResults(s->device, s->profileTimes.get(), 2 * par, 2, sizeof(ticks), ticks, sizeof(uint64_t), flags) != VK_SUCCESS) {
             vlog("WATER_PROFILE FAIL query results mode=%d", mode);
             gos_RequestWaterProfile(false); s->profileIssued = 2400;
             gos_SetWaterFsDebugMode(0);
@@ -572,6 +607,7 @@ static int run_water(
     const WaterStream::VkNativeInputs* nat = nullptr;   // STEP 3.4P: set in the feed block when the native producers run this frame
     bool reflectThisFrame=false;
     bool waterInView=true;
+    bool waveInView=true;
     {
     ZoneScopedN("VKIsl.Water.Feed");   // VK-ISLAND-TRACY-1: recipe/thin/UBO staging (steps 1-3)
     // ---- 1) Upload recipe SSBO once (mission-static), into device-local memory (the cull compute reads it every frame). ----
@@ -622,7 +658,8 @@ static int run_water(
 
     // Live tier switch (Low/Medium <-> High): swap the reflection colour image before this frame's descriptors are written,
     // so the frame never samples a retired bake or a stale-size image.
-    if (s->mapHasWater && s->reflectionLive != reflect_live_active() && !init_reflection(s)) { setFallback("reflection_init_failed"); s->disabled = true; return 0; }
+    if (s->mirrorRefused && !reflect_live_active()) s->mirrorRefused = false;   // the quality changed: the next High tries the mirror again
+    if (s->mapHasWater && s->reflectionLive != (reflect_live_active() && !s->mirrorRefused) && !init_reflection(s)) { setFallback("reflection_init_failed"); s->disabled = true; return 0; }
     refresh_hdri_sampler(s);
     const std::array<VkImageView,4> views{s->hdriTexture.view(),s->shHTexture.view(),s->shMTexture.view(),s->maskView};
     if (s->imageDescriptorsDirty[par] || s->boundTextures[par]!=views) {
@@ -671,8 +708,21 @@ static int run_water(
         float bounds[4]{};
         // Conservative superset of the GPU cull: false means it admits no water triangle. Also bounds the live reflection walk.
         waterInView = patchLighting || (s->mapHasWater && WaterStream::AnyWaterChunkInFrustum(*nat));
+        // Per-tile boxes at the wave height: false means no water tile is in view, so the wave pass is skipped (debug/profile/patch stay unsure).
+        const bool nativeInView = !patchLighting && s->mapHasWater && WaterStream::NativeWaterInFrustum(*nat,shoreSdf,bounds);
+        waveInView = patchLighting || gos_GetWaterFsDebugMode() != 0 || profileMode >= 0 || nativeInView;
+        if (waveInView && mc2DiagVerbose()) {   // why the waves are computed this frame: the reader, or the first tile that counts as seen
+            const auto& hit = WaterStream::LastWaterHit();
+            if (nativeInView && !patchLighting && gos_GetWaterFsDebugMode() == 0 && profileMode < 0)
+                mc2::fmt::print_err("[WATER_WAVES v1] reason=tile chunk={:d} recipe={:d} minElev={:.2f} waterBits=0x{:x} visualWet={:d} field={:d} water={:.2f} shoreExt={:.2f} frameCos={:.2f}\n",
+                    mc2::fmt::as_i32(static_cast<int32_t>(hit.chunk)), mc2::fmt::as_i32(static_cast<int32_t>(hit.recipe)), static_cast<double>(hit.minElev), mc2::fmt::as_u32(hit.waterBits),
+                    mc2::fmt::as_i32(hit.visualWet), mc2::fmt::as_i32(hit.field), static_cast<double>(nat->waterElevation), static_cast<double>(nat->shoreExt), static_cast<double>(nat->frameCos));
+            else
+                mc2::fmt::print_err("[WATER_WAVES v1] reason={} debugMode={:d} profileMode={:d}\n", mc2::fmt::safe(patchLighting ? "patchLighting" : "debug_or_profile"),
+                    mc2::fmt::as_i32(gos_GetWaterFsDebugMode()), mc2::fmt::as_i32(profileMode));
+        }
         reflectThisFrame=!patchLighting && waterInView && gos_GetWaterReflectionQuality()==2 && mc2::options::current().reflectionQuality>0
-            && !reflect_bake_active() && WaterStream::NativeWaterInFrustum(*nat,shoreSdf,bounds);
+            && !reflect_bake_active() && s->reflectionLive && nativeInView;
         const auto coveragePixels=mc2::waterplanar::paddedPixels(bounds,w,h);
         s->reflectionCoverageScissor={{coveragePixels[0],coveragePixels[1]},
             {static_cast<uint32_t>(coveragePixels[2]-coveragePixels[0]),static_cast<uint32_t>(coveragePixels[3]-coveragePixels[1])}};
@@ -784,7 +834,7 @@ static int run_water(
         wavesOk = prepare_wave_packets(s, par, patchHalfMap);
     }
     if (!wavesOk) { setFallback("wave_packet_bake_failed"); return 0; }
-    prepare_wave_field(s, par, uboSpan.buffer, ground->visualWaterEligible, *reinterpret_cast<WaterFsParams*>(static_cast<uint8_t*>(uboSpan.ptr) + fsUboOff));
+    prepare_wave_field(s, par, uboSpan.buffer, ground->visualWaterEligible, waveInView, *reinterpret_cast<WaterFsParams*>(static_cast<uint8_t*>(uboSpan.ptr) + fsUboOff));
     bool bakeOk;
     { ZoneScopedN("VKIsl.Water.ReflectBake"); mc2_hitch2::Scope hsRb("water.reflectBake"); bakeOk = prepare_reflect_bake(s, nat->waterElevation); }
     if (!bakeOk) setFallback("reflection_bake_failed");
@@ -926,14 +976,6 @@ static int run_water(
         mc2vk::infra::setSceneViewport(cb, static_cast<uint32_t>(w), static_cast<uint32_t>(h));
         const VkRect2D sceneScissor{{0, 0}, {static_cast<uint32_t>(w), static_cast<uint32_t>(h)}};
         vkCmdSetScissor(cb, 0, 1, &sceneScissor);
-        // Match the bound terrain UBO: only its GPU-ready fine surface makes discard dead.
-        const bool earlyWater = ground->visualWaterEligible;
-        static int lastEarlyWater = -1;
-        if (lastEarlyWater != static_cast<int>(earlyWater)) {
-            vlog("WATER_MODULE selected=%s uploaded_visual_eligible=%d", earlyWater ? "early" : "standard", static_cast<int>(earlyWater));
-            lastEarlyWater = static_cast<int>(earlyWater);
-        }
-        VkPipeline shadePipe = earlyWater ? s->pipeEarly.get() : s->pipe.get();
         VkDescriptorSet sunSet = VK_NULL_HANDLE;
         if (s->sunReady) {
             const auto sunTlas = mc2vk::rt::scene::sunShadowTlas();
@@ -941,8 +983,21 @@ static int run_water(
                     nat ? std::optional<float>(nat->waterElevation - 32.0f) : std::nullopt)) {
                 s->sunSets[par].writeTlas(s->device, 0, sunTlas);
                 sunSet = s->sunSets[par].set();
-                shadePipe = earlyWater ? s->pipeEarlySun.get() : s->pipeSun.get();
             }
+        }
+        // Early depth changes only the test order. Until ready, shade with the
+        // same sun mode and full fragment shader. The fine surface makes the
+        // shade discard dead, and absorption always keeps its own pipeline.
+        const bool sun = sunSet != VK_NULL_HANDLE;
+        if (ground->visualWaterEligible)
+            requestEarlyWater(s, slotCtx.driverId(), sun, slotCtx.tracker().frameNo());
+        const auto& early = sun ? s->pipeEarlySun : s->pipeEarly;
+        const bool earlyWater = ground->visualWaterEligible && early;
+        const VkPipeline shadePipe = earlyWater ? early.get() : (sun ? s->pipeSun : s->pipe).get();
+        static int lastEarlyWater = -1;
+        if (lastEarlyWater != static_cast<int>(earlyWater)) {
+            vlog("WATER_MODULE selected=%s uploaded_visual_eligible=%d", earlyWater ? "early" : "standard", static_cast<int>(ground->visualWaterEligible));
+            lastEarlyWater = static_cast<int>(earlyWater);
         }
         mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, shadePipe);
         if (profileMode >= 0) {

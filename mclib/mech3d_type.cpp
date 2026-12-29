@@ -11,15 +11,33 @@
 #include "mod_clip_fields.h"
 #include "mech_nodes.h"
 #include <format>
+#include <map>
+#include <mutex>
 #include <set>
 #include <vector>
 #include "arm_node_remap.h"
+#include "../code/missile_presentation.h"
 
 constexpr int MAX_ANIMATION_FILES = 25;
+
+namespace {
+std::map<const void*, std::map<std::pair<long, long>, std::string>>& weaponNodeNameCache()
+{
+	static auto* cache = new std::map<const void*, std::map<std::pair<long, long>, std::string>>();
+	return *cache;
+}
+std::mutex weaponNodeNameMutex;   // the sim worker loads and frees types while the main thread draws hardpoints
+void eraseWeaponNodeNames(const void* type)
+{
+	std::lock_guard<std::mutex> g(weaponNodeNameMutex);
+	weaponNodeNameCache().erase(type);
+}
+}
 
 
 void Mech3DAppearanceType::init (mc2::czstring fileName)
 {
+	eraseWeaponNodeNames(this);
 	AppearanceType::init(fileName);
 
 	FullPathFileName mechIniName;
@@ -46,6 +64,17 @@ void Mech3DAppearanceType::init (mc2::czstring fileName)
 		*blockIdEnd = '\0';
 
 		result = mechFile.seekBlock(blockId);
+		if (result != NO_ERR)
+		{
+			// No such block: the cursor still sits on the previous gesture, so reading on would copy its timing. Use the defaults.
+			mc2::content::error(mc2::content::Kind::Shape, static_cast<const char*>(mechIniName), std::string("missing mech gesture block ") + blockId + "; defaults used");
+			gestures[i].startVel = gestures[i].endVel = 0.0f;
+			gestures[i].frameStart = 0;
+			gestures[i].reverse = false;
+			gestures[i].rightFootDownFrame0 = gestures[i].rightFootDownFrame1 = 99999;
+			gestures[i].leftFootDownFrame0 = gestures[i].leftFootDownFrame1 = 99999;
+			continue;
+		}
 
 		result = mechFile.readIdFloat("StartVel",gestures[i].startVel);
 
@@ -236,6 +265,9 @@ void Mech3DAppearanceType::init (mc2::czstring fileName)
 			mechShadowShape->LoadFromFile(aseFileName); // TGL-LOAD-EXEMPT(optional shadow; loader-side PART-0 logging; GetNumShapes-checked delete-on-fail below)
 		else
 			mechShadowShape->LoadTGMultiShapeFromASE(gvName); // TGL-LOAD-EXEMPT(optional shadow; loader-side PART-0 logging; GetNumShapes-checked delete-on-fail below)
+
+		if (!mechShadowShape->GetNumShapes())
+			mechShadowShape.reset();
 	}
 
 	char leftArmName[1024];
@@ -676,6 +708,14 @@ void Mech3DAppearanceType::init (mc2::czstring fileName)
 
 void Mech3DAppearanceType::destroy (void)
 {
+	eraseWeaponNodeNames(this);
+	// A type the sim worker queued with the batcher and the render thread has not staged yet must not be staged after this.
+	GpuMechBatcher::dropQueuedType(this);
+	for (auto& lodShape : mechShape) GpuMechBatcher::dropQueuedType(lodShape.get());
+	GpuMechBatcher::dropQueuedType(rightArm.get());
+	GpuMechBatcher::dropQueuedType(leftArm.get());
+	GpuMechBatcher::dropQueuedType(mechForwardDmgShape.get());
+	GpuMechBatcher::dropQueuedType(mechBackwardDmgShape.get());
 	AppearanceType::destroy();
 
 	long i=0;
@@ -792,9 +832,58 @@ glm::vec3 Mech3DAppearance::getWeaponNodePosition (long nodeId)
 
 	mechShape->SetNodeRotation(rotationalNodeIndex,&torsoRot);
 
+	// Drawing only: a weapon mount the shape lacks, or one below the knees or behind the back plate, is drawn from a usable
+	// mount of the same side and body part (then a torso node), never the feet, the ground or one point for every weapon.
+	// The simulated pose keeps the unit position there, so launch, flight and damage do not move.
+	std::string drawName;   // a copy: the cache is erased by the loading thread when its type is freed
+	if (!pv_.sim)
+	{
+		const auto key = std::make_pair(static_cast<long>(currentLOD), nodeId);
+		bool cached = false;
+		{
+			std::lock_guard<std::mutex> g(weaponNodeNameMutex);
+			auto& perType = weaponNodeNameCache()[mechType];
+			const auto it = perType.find(key);
+			if (it != perType.end()) { drawName = it->second; cached = true; }
+		}
+		if (!cached)
+		{
+			const std::string authored = mechType->nodeData[nodeId].nodeId;
+			std::vector<std::string> weaponNodes, shapeNodes;
+			for (long w = 0; w < mechType->numWeaponNodes; w++)
+				weaponNodes.emplace_back(mechType->nodeData[mechType->numSmokeNodes + w].nodeId);
+			for (long s = 0; s < mechShape->GetNumShapes(); s++)
+			{
+				const char* id = mechShape->GetNodeId(s);
+				if (id && id[0]) shapeNodes.emplace_back(id);
+			}
+			const auto has = [&](const std::string& n) { return mechShape->GetNodeNameId(n.c_str()) >= 0; };
+			const auto restPosition = [&](const std::string& n, glm::vec3& out) -> bool {
+				const long idx = mechShape->GetNodeNameId(n.c_str());
+				if (idx < 0) return false;
+				const TG_ShapeRec* rec = mechShape->GetShapeRec(static_cast<int>(idx));
+				if (!rec || !rec->node || !rec->node->GetMyType()) return false;
+				out = rec->node->GetMyType()->GetNodeCenter();   // x right, y up, z back in the mech's own frame
+				return true;
+			};
+			const std::string placed = weaponNodePlace(authored, weaponNodes, shapeNodes, has, restPosition,
+				nodeId - mechType->numSmokeNodes);
+			if (placed != authored || placed.empty())
+			{
+				static std::set<std::string> logged;
+				if (logged.insert(std::format("{}/{}", static_cast<const void*>(mechType), authored)).second)
+					std::fprintf(stderr, "[WEAPON_NODE] mech type %p: node '%s' is not usable, drawn from '%s'\n", static_cast<const void*>(mechType), authored.c_str(), placed.empty() ? "(unit position)" : placed.c_str());
+			}
+			std::string resolved = placed.empty() ? authored : placed;
+			drawName = resolved;
+			std::lock_guard<std::mutex> g(weaponNodeNameMutex);
+			weaponNodeNameCache()[mechType].emplace(key, std::move(resolved));
+		}
+	}
+
 	result = mc2snap::unliftNodeZ(pv_.sim
 		? mechShape->GetTransformedNodePosition(&xlatPosition,&qRotation,simAnchorNodeIndices_[nodeId])
-		: mechShape->GetTransformedNodePosition(&xlatPosition,&qRotation,mechType->nodeData[nodeId].nodeId), pv_.lift);
+		: mechShape->GetTransformedNodePosition(&xlatPosition,&qRotation,drawName.c_str()), pv_.lift);
 
 	if ((result.x == 0.0f) &&
 		(result.y == 0.0f) && 

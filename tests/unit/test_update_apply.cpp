@@ -1,0 +1,556 @@
+// Trigger paths: tools/mc2_updater/apply.h. 1560: refusals before anything changes, the factory settings rule, and a kill after every journal
+// step: the next start gives the complete old or the complete new folder, compared file by file. Only in a throw-away folder made here.
+#include "doctest.h"
+#include "../../tools/mc2_updater/apply.h"
+#include <map>
+#include <string>
+#include <vector>
+using namespace mc2::updater;
+namespace fs = std::filesystem;
+
+namespace {
+using Files = std::vector<std::pair<std::string, std::string>>;
+using Snapshot = std::map<std::string, std::string>;
+
+void put16(std::string& s, std::uint64_t v) { s += static_cast<char>(v & 0xFF); s += static_cast<char>((v >> 8) & 0xFF); }
+void put32(std::string& s, std::uint64_t v) { put16(s, v & 0xFFFF); put16(s, (v >> 16) & 0xFFFF); }
+
+// A stored zip. external = the central directory's external attributes (a link: 0xA1FF << 16 with madeBy 3 << 8).
+std::string rawDeflate(const std::string& data) {
+    z_stream s{};
+    deflateInit2(&s, 9, Z_DEFLATED, -MAX_WBITS, 8, Z_DEFAULT_STRATEGY);
+    std::string out(deflateBound(&s, static_cast<uLong>(data.size())), '\0');
+    s.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(data.data()));
+    s.avail_in = static_cast<uInt>(data.size());
+    s.next_out = reinterpret_cast<Bytef*>(out.data());
+    s.avail_out = static_cast<uInt>(out.size());
+    deflate(&s, Z_FINISH);
+    out.resize(s.total_out);
+    deflateEnd(&s);
+    return out;
+}
+std::string makeZip(const Files& files, std::uint64_t madeBy = 20, std::uint64_t external = 0, bool deflated = false) {
+    std::string out, cd;
+    for (const auto& [name, plain] : files) {
+        const auto crc = crc32(0L, reinterpret_cast<const Bytef*>(plain.data()), static_cast<uInt>(plain.size()));
+        const std::string data = deflated ? rawDeflate(plain) : plain;
+        const auto method = deflated ? 8 : 0;
+        const auto offset = out.size();
+        put32(out, 0x04034b50); put16(out, 20); put16(out, 0); put16(out, method); put16(out, 0); put16(out, 0);
+        put32(out, crc); put32(out, data.size()); put32(out, plain.size()); put16(out, name.size()); put16(out, 0);
+        out += name; out += data;
+        put32(cd, 0x02014b50); put16(cd, madeBy); put16(cd, 20); put16(cd, 0); put16(cd, method); put16(cd, 0); put16(cd, 0);
+        put32(cd, crc); put32(cd, data.size()); put32(cd, plain.size()); put16(cd, name.size()); put16(cd, 0); put16(cd, 0);
+        put16(cd, 0); put16(cd, 0); put32(cd, external); put32(cd, offset);
+        cd += name;
+    }
+    const auto cdOffset = out.size();
+    out += cd;
+    put32(out, 0x06054b50); put16(out, 0); put16(out, 0); put16(out, files.size()); put16(out, files.size());
+    put32(out, cd.size()); put32(out, cdOffset); put16(out, 0);
+    return out;
+}
+void write(const fs::path& p, const std::string& data) {
+    fs::create_directories(p.parent_path());
+    std::ofstream(p, std::ios::binary) << data;
+}
+std::string read(const fs::path& p) {
+    std::ifstream in(p, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+// Every file of the game folder but our own working folders, by content.
+Snapshot snapshot(const fs::path& game) {
+    Snapshot s;
+    for (const auto& e : fs::recursive_directory_iterator(game)) {
+        const auto rel = e.path().lexically_relative(game).generic_string();
+        if (rel.rfind(".mc2-update", 0) == 0 || rel.rfind(".mc2-factory", 0) == 0 || !e.is_regular_file()) continue;
+        s[rel] = read(e.path());
+    }
+    return s;
+}
+
+const std::string oldExe = std::string("old program MechCommander 2 Vulkan 0.2.1") + '\0' + "tail";
+const std::string newExe = std::string("new program MechCommander 2 Vulkan 0.2.2") + '\0' + "tail";
+const Files update = {{"mc2.exe", newExe}, {"data/a.txt", "a new"}, {"data/c.txt", "c new"}, {"paks/b.mc2pak", "b new"},
+                      {"system.cfg", "system factory 0.2.2"}, {"hiprefs.cfg", "hiprefs factory 0.2.2"}, {"mc2_updater.exe", "helper"}};
+
+// A 0.2.1 install with the player's saves, options, a foreign mod and a changed system.cfg; the update zip in its working folder.
+Options install(const fs::path& game, const std::string& zip = makeZip(update)) {
+    std::error_code ec;
+    fs::remove_all(game, ec);
+    write(game / "mc2.exe", oldExe);
+    write(game / "data/a.txt", "a old");
+    write(game / "paks/b.mc2pak", "b old");
+    write(game / "system.cfg", "system changed by the player");
+    write(game / "options.cfg", "[MechCommander2]\nb UpdateCheck = TRUE\n");
+    write(game / "savegame/one.sav", "save");
+    write(game / "mods/foreign/mod.json", "{}");
+    write(workFolder(game, "0.2.2") / "mc2-update-0.2.2.zip", zip);
+    Options o;
+    o.game = game;
+    o.zip = workFolder(game, "0.2.2") / "mc2-update-0.2.2.zip";
+    o.version = "0.2.2";
+    o.retry = std::chrono::milliseconds(0);
+    return o;
+}
+fs::path scratch(const char* name) { return fs::temp_directory_path() / "mc2_test_update_apply" / name; }
+std::vector<ZipEntry> entries(std::initializer_list<const char*> names) {
+    std::vector<ZipEntry> out;
+    for (const char* n : names) { ZipEntry z; z.name = n; out.push_back(z); }
+    return out;
+}
+}
+
+TEST_CASE("updater: names that leave the folder or clash are refused") {
+    CHECK(checkNames(entries({"mc2.exe", "data/a.txt", "data/"})).empty());
+    CHECK_FALSE(checkNames(entries({"mc2.exe", "/etc/passwd"})).empty());
+    CHECK_FALSE(checkNames(entries({"mc2.exe", "\\windows\\x"})).empty());
+    CHECK_FALSE(checkNames(entries({"mc2.exe", "data\\a.txt"})).empty());
+    CHECK_FALSE(checkNames(entries({"mc2.exe", "../mc2.exe"})).empty());
+    CHECK_FALSE(checkNames(entries({"mc2.exe", "data/../../x"})).empty());
+    CHECK_FALSE(checkNames(entries({"mc2.exe", "C:/x"})).empty());
+    CHECK_FALSE(checkNames(entries({"mc2.exe", "data/a.txt:stream"})).empty());
+    CHECK_FALSE(checkNames(entries({"mc2.exe", "data/A.txt", "DATA/a.TXT"})).empty());
+    CHECK_FALSE(checkNames(entries({"data/a.txt"})).empty());   // no mc2.exe
+    CHECK_FALSE(checkNames(entries({"mc2.exe", "data//a.txt"})).empty());
+}
+
+TEST_CASE("updater: links and encrypted entries are refused") {
+    ZipEntry link;
+    link.name = "data/l";
+    link.madeBy = 3 << 8;
+    link.external = 0xA1FFul << 16;
+    auto list = entries({"mc2.exe"});
+    list.push_back(link);
+    CHECK(checkNames(list).find("link") != std::string::npos);
+    ZipEntry locked;
+    locked.name = "data/x";
+    locked.flags = 1;
+    list = entries({"mc2.exe"});
+    list.push_back(locked);
+    CHECK(checkNames(list).find("encrypted") != std::string::npos);
+}
+
+TEST_CASE("updater: the zip directory is read and each file checked by CRC") {
+    const auto game = scratch("crc");
+    auto o = install(game);
+    std::vector<ZipEntry> list;
+    std::string error;
+    REQUIRE(readZipDirectory(o.zip, list, error));
+    CHECK(list.size() == update.size());
+    CHECK(extractEntry(o.zip, list[1], game / "x.txt", error));
+    CHECK(read(game / "x.txt") == "a new");
+    auto bytes = read(o.zip);
+    bytes[bytes.find("a new")] = 'A';   // one changed byte
+    write(o.zip, bytes);
+    CHECK_FALSE(extractEntry(o.zip, list[1], game / "y.txt", error));
+    CHECK_FALSE(fs::exists(game / "y.txt"));
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: deflated files of any length extract, also when zlib holds output after the last input") {
+    const auto game = scratch("deflate");
+    auto o = install(game);
+    for (std::size_t n = 65530; n < 65545; ++n) {   // zero padding at the end of a file around the size of the output buffer
+        const std::string data(n + 130000, '\0');   // zlib holds output after the last input byte
+        write(o.zip, makeZip({{"mc2.exe", data}}, 20, 0, true));
+        std::vector<ZipEntry> list;
+        std::string error;
+        REQUIRE(readZipDirectory(o.zip, list, error));
+        CAPTURE(n);
+        CHECK(extractEntry(o.zip, list[0], game / "d.bin", error));
+        CHECK(read(game / "d.bin") == data);
+    }
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: the player's own files in the zip never replace theirs") {
+    const auto game = scratch("player");
+    auto o = install(game);
+    write(o.zip, makeZip({{"mc2.exe", newExe}, {"options.cfg", "zip options"}, {"prefs.cfg", "zip prefs"}, {"data/a.txt", "a new"}}));
+    REQUIRE(apply(o).result == Result::Done);
+    CHECK(read(game / "options.cfg") == "[MechCommander2]\nb UpdateCheck = TRUE\n");
+    CHECK(read(game / "prefs.cfg") == "zip prefs");   // none before: ours
+    CHECK(read(game / "data/a.txt") == "a new");
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: a refused zip changes nothing in the game folder") {
+    const auto game = scratch("refused");
+    for (const auto& zip : {makeZip({{"data/a.txt", "x"}}), makeZip({{"mc2.exe", oldExe}}), makeZip({{"mc2.exe", newExe}, {"../evil", "x"}}),
+                            std::string("not a zip at all")}) {
+        auto o = install(game, zip);
+        const auto before = snapshot(game);
+        const auto r = apply(o);
+        CHECK(r.result == Result::Failed);
+        CHECK(snapshot(game) == before);
+    }
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: a complete update keeps the player's files") {
+    const auto game = scratch("complete");
+    auto o = install(game);
+    const auto before = snapshot(game);
+    const auto r = apply(o);
+    REQUIRE(r.result == Result::Done);
+    const auto after = snapshot(game);
+    CHECK(after.at("mc2.exe") == newExe);
+    CHECK(after.at("data/a.txt") == "a new");
+    CHECK(after.at("data/c.txt") == "c new");
+    CHECK(after.at("paks/b.mc2pak") == "b new");
+    CHECK(after.at("savegame/one.sav") == before.at("savegame/one.sav"));
+    CHECK(after.at("options.cfg") == before.at("options.cfg"));
+    CHECK(after.at("mods/foreign/mod.json") == before.at("mods/foreign/mod.json"));
+    CHECK(after.at("system.cfg") == "system changed by the player");   // theirs stays
+    CHECK(after.at("system.cfg.new") == "system factory 0.2.2");        // ours beside it
+    CHECK(after.at("hiprefs.cfg") == "hiprefs factory 0.2.2");          // none before: ours
+    CHECK(fs::exists(workFolder(game, "0.2.2") / "old" / "mc2.exe"));   // old stays until the new version reached its menu
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: an unchanged factory setting is replaced") {
+    const auto game = scratch("factory");
+    auto o = install(game);
+    write(game / "system.cfg", "system factory 0.2.1");
+    write(game / ".mc2-factory/system.cfg", "system factory 0.2.1");
+    REQUIRE(apply(o).result == Result::Done);
+    CHECK(read(game / "system.cfg") == "system factory 0.2.2");
+    CHECK_FALSE(fs::exists(game / "system.cfg.new"));
+    CHECK(read(game / ".mc2-factory/system.cfg") == "system factory 0.2.2");
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: a factory record that cannot be written keeps the old record, is not finished, and is tried again") {
+    const auto game = scratch("factory-fail");
+    auto o = install(game);
+    write(game / "system.cfg", "system factory 0.2.1");
+    write(game / ".mc2-factory/system.cfg", "system factory 0.2.1");
+    fs::create_directories(game / ".mc2-factory/system.cfg.tmp");   // the copy cannot be made
+    CHECK(apply(o).result == Result::Failed);
+    CHECK(read(game / ".mc2-factory/system.cfg") == "system factory 0.2.1");   // old record kept
+    const auto j = readJournal(workFolder(game, "0.2.2"));
+    REQUIRE(j);
+    CHECK(j->committed);
+    CHECK_FALSE(j->finished);
+    fs::remove_all(game / ".mc2-factory/system.cfg.tmp");
+    CHECK(apply(o).result == Result::Done);   // the next start records it
+    CHECK(read(game / ".mc2-factory/system.cfg") == "system factory 0.2.2");
+    CHECK(readJournal(workFolder(game, "0.2.2"))->finished);
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: a cut before any journal header ends as stopped; a read-only record is replaced") {
+    const auto game = scratch("no-journal");
+    auto o = install(game);
+    o.resumed = true;   // state.txt said applying
+    CHECK(apply(o).result == Result::RolledBack);
+    CHECK(snapshot(game).at("mc2.exe") == oldExe);
+    o.resumed = false;
+    write(game / "system.cfg", "system factory 0.2.1");
+    write(game / ".mc2-factory/system.cfg", "system factory 0.2.1");
+    fs::permissions(game / ".mc2-factory/system.cfg", fs::perms::owner_read);
+    CHECK(apply(o).result == Result::Done);
+    CHECK(read(game / ".mc2-factory/system.cfg") == "system factory 0.2.2");
+    fs::permissions(game / ".mc2-factory/system.cfg", fs::perms::owner_all);
+    writeState(game, "applying", "version 0.2.2");
+    CHECK(priorApplying(game, "0.2.2"));
+    CHECK_FALSE(priorApplying(game, "0.2.3"));   // a stale applying of another version is not a resume of this one
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: a shipped factory file the player removed after a failed copy is not recorded, and the update ends") {
+    const auto game = scratch("factory-gone");
+    auto o = install(game);
+    write(game / "system.cfg", "system factory 0.2.1");
+    write(game / ".mc2-factory/system.cfg", "system factory 0.2.1");
+    fs::create_directories(game / ".mc2-factory/system.cfg.tmp");
+    CHECK(apply(o).result == Result::Failed);
+    fs::remove_all(game / ".mc2-factory/system.cfg.tmp");
+    fs::remove(game / "system.cfg");
+    CHECK(apply(o).result == Result::Done);
+    CHECK(read(game / ".mc2-factory/system.cfg") == "system factory 0.2.1");
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: a cut during unpacking leaves a journal the next start closes as stopped") {
+    const auto game = scratch("cut-unpack");
+    auto o = install(game);
+    o.progress = [](double, const std::string&) { throw 1; };   // the kill, inside the unpacking
+    CHECK_THROWS(apply(o));
+    o.progress = nullptr;
+    o.resumed = true;
+    write(workFolder(game, "0.2.2") / "mc2_updater.exe", "helper");
+    writeState(game, "applying", "version 0.2.2");
+    CHECK(resumeCommand(game, 7).size() == 10);
+    CHECK(apply(o).result == Result::RolledBack);   // what the resumed helper calls
+    CHECK(snapshot(game).at("mc2.exe") == oldExe);
+    CHECK(resumeCommand(game, 7).empty());
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: a cut off before the journal says begin is resumed and ends as stopped before it changed the game") {
+    const auto game = scratch("pre-begin");
+    auto o = install(game);
+    const auto work = workFolder(game, "0.2.2");
+    write(work / "journal.txt", "mc2-update-journal 1\nversion 0.2.2\n");
+    write(work / "mc2_updater.exe", "helper");
+    writeState(game, "applying", "version 0.2.2");
+    CHECK(resumeCommand(game, 7).size() == 10);
+    CHECK(apply(o).result == Result::Done);   // a fresh start (state not applying) drops the begin-less journal and updates
+    write(game / "mc2.exe", oldExe);
+    write(work / "journal.txt", "mc2-update-journal 1\nversion 0.2.2\n");
+    o.resumed = true;
+    const auto r = apply(o);   // what the resumed helper calls
+    CHECK(r.result == Result::RolledBack);
+    CHECK(r.reason == "the update was stopped before it changed the game");
+    CHECK(snapshot(game).at("mc2.exe") == oldExe);
+    CHECK(resumeCommand(game, 7).empty());
+    CHECK(apply(o).result == Result::Done);   // the offer works again
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: a factory setting that cannot be read counts as changed and stays") {
+    const auto game = scratch("unreadable");
+    install(game);
+    const auto work = workFolder(game, "0.2.2");
+    write(work / "new/system.cfg", "system factory 0.2.2");
+    write(game / "system.cfg", "system factory 0.2.3");   // one digit changed by the player: the same size as ours
+#ifdef _WIN32
+    HANDLE held = CreateFileW((game / "system.cfg").c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);   // a scanner
+    REQUIRE(held != INVALID_HANDLE_VALUE);
+    CHECK(targetFor(game, work, "system.cfg") == "system.cfg.new");
+    CloseHandle(held);
+#else
+    fs::permissions(game / "system.cfg", fs::perms::none);
+    if (!std::ifstream(game / "system.cfg")) CHECK(targetFor(game, work, "system.cfg") == "system.cfg.new");   // root reads it anyway
+    fs::permissions(game / "system.cfg", fs::perms::owner_all);
+#endif
+    CHECK(targetFor(game, work, "system.cfg") == "system.cfg.new");   // readable: the digit differs
+    write(game / "system.cfg", "system factory 0.2.2");
+    CHECK(targetFor(game, work, "system.cfg") == "system.cfg");
+    fs::remove_all(game);
+}
+
+#ifdef _WIN32
+TEST_CASE("updater: a finished journal left in the working folder does not make the next update of that version a no-op") {
+    const auto game = scratch("finished-kept");
+    auto o = install(game);
+    REQUIRE(apply(o).result == Result::Done);
+    write(game / "mc2.exe", oldExe);   // the old version put back by hand; .mc2-update/0.2.2 still holds its finished journal
+    REQUIRE(apply(o).result == Result::Done);
+    CHECK(snapshot(game).at("mc2.exe") == newExe);
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: a restart Windows refuses is reported, not taken as started") {
+    const auto game = scratch("restart");
+    fs::create_directories(game);
+    CHECK_FALSE(startGame(game));   // no mc2.exe there
+    fs::remove_all(game);
+}
+#endif
+
+TEST_CASE("updater: a stop at any step, a scanner taking files from new/, then the restart path leaves the complete old or new folder") {
+    const auto reference = scratch("reference");
+    auto ro = install(reference);
+    const Snapshot oldFolder = snapshot(reference);
+    int steps = 0;
+    ro.beforeStep = [&](int step) { steps = std::max(steps, step + 1); return true; };
+    REQUIRE(apply(ro).result == Result::Done);
+    const Snapshot newFolder = snapshot(reference);
+    REQUIRE(steps > 8);
+    int sawOld = 0, sawNew = 0;
+    for (const bool lose : {false, true})   // true: a scanner removes every file still in new/ while the helper is stopped
+    for (int kill = 0; kill < steps; ++kill) {
+        CAPTURE(kill);
+        CAPTURE(lose);
+        const auto game = scratch("kill");
+        auto o = install(game);
+        o.beforeStep = [kill](int step) { return step != kill; };
+        REQUIRE(apply(o).result == Result::Killed);
+        for (const auto& file : oldFolder) CHECK_MESSAGE(fs::exists(game / file.first), file.first << " is missing after a stop");   // the game can still start
+        const auto work = workFolder(game, "0.2.2");
+        std::error_code ec;
+        if (lose) fs::remove_all(work / "new", ec);
+        // the restart path: the game starts, finds the cut-off update, starts the helper copy, which finishes or undoes
+        writeState(game, "applying", "version 0.2.2");
+        write(work / "mc2_updater.exe", "helper");
+        CHECK(resumeCommand(game, 7).size() == 10);
+        Options again = o;
+        again.beforeStep = {};
+        const auto r = apply(again);
+        CHECK((r.result == Result::Done || r.result == Result::RolledBack));
+        const auto now = snapshot(game);
+        const bool isOld = now == oldFolder, isNew = now == newFolder;
+        CHECK((isOld || isNew));
+        CHECK(fs::exists(game / "mc2.exe"));
+        sawOld += isOld;
+        sawNew += isNew;
+        // the journal is closed: a third start of the same helper finds nothing unfinished
+        const auto j = readJournal(work);
+        REQUIRE(j);
+        CHECK((j->committed || j->undone));
+    }
+    CHECK(sawOld > 0);
+    CHECK(sawNew > 0);
+    std::error_code ec;
+    fs::remove_all(scratch("kill"), ec);
+    fs::remove_all(reference, ec);
+}
+
+TEST_CASE("updater: a journal line that cannot be written (full disk) undoes the update") {
+    const auto game = scratch("full");
+    auto o = install(game);
+    const auto before = snapshot(game);
+    const auto journal = workFolder(game, "0.2.2") / "journal.txt";
+    o.beforeStep = [&](int step) {   // the journal can no longer be appended to
+        if (step == 4) { std::error_code ec; fs::remove(journal, ec); fs::create_directory(journal, ec); }
+        return true;
+    };
+    const auto r = apply(o);
+    CHECK(r.result != Result::Killed);
+    CHECK(snapshot(game) == before);
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: a journal without sizes and checksums cannot prove a finished update: undone") {
+    const auto game = scratch("nosum");
+    auto o = install(game);
+    const Snapshot before = snapshot(game);
+    int last = 0;
+    o.beforeStep = [&](int step) { last = step; return true; };
+    REQUIRE(apply(o).result == Result::Done);
+    o = install(game);
+    o.beforeStep = [&](int step) { return step != last; };   // every file in place, the commit missing
+    REQUIRE(apply(o).result == Result::Killed);
+    const auto journal = workFolder(game, "0.2.2") / "journal.txt";
+    std::string text = read(journal), cut;
+    for (std::size_t at = 0; at < text.size();) {   // the plan lines as an older helper wrote them
+        const auto end = text.find('\n', at);
+        std::string line = text.substr(at, end - at);
+        if (line.rfind("plan\t", 0) == 0) for (int k = 0; k < 2; ++k) line.resize(line.rfind('\t'));
+        cut += line + "\n";
+        at = end + 1;
+    }
+    write(journal, cut);
+    o.beforeStep = {};
+    CHECK(apply(o).result == Result::RolledBack);
+    CHECK(snapshot(game) == before);
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: read-only files are replaced and the kept copy stays read-only") {
+    const auto game = scratch("readonly");
+    auto o = install(game);
+    for (const char* name : {"mc2.exe", "data/a.txt"}) fs::permissions(game / name, fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write, fs::perm_options::remove);
+    REQUIRE(apply(o).result == Result::Done);
+    CHECK(read(game / "mc2.exe") == newExe);
+    CHECK(read(game / "data/a.txt") == "a new");
+    CHECK(read(workFolder(game, "0.2.2") / "old/data/a.txt") == "a old");
+    CHECK((fs::status(workFolder(game, "0.2.2") / "old/mc2.exe").permissions() & fs::perms::owner_write) == fs::perms::none);
+    std::error_code ec;
+    fs::remove_all(game, ec);
+}
+
+TEST_CASE("updater: the game starts the helper at most twice for one stopped update") {
+    const auto game = scratch("tries");
+    install(game);
+    CHECK(resumeTries(game) == 0);
+    REQUIRE(noteResumeTry(game));
+    REQUIRE(noteResumeTry(game));
+    CHECK(resumeTries(game) == maxResumeTries);
+    clearResumeTries(game);
+    CHECK(resumeTries(game) == 0);
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: a file that cannot be put in place undoes everything") {
+    const auto game = scratch("held");
+    auto o = install(game);
+    const auto before = snapshot(game);
+    o.beforeStep = [&](int step) {   // the new paks file vanishes (as if held open beyond the retry) when its turn comes
+        if (step == 4) { std::error_code ec; fs::remove(workFolder(game, "0.2.2") / "new" / "paks" / "b.mc2pak", ec); }
+        return true;
+    };
+    const auto r = apply(o);
+    CHECK(r.result == Result::RolledBack);
+    CHECK(snapshot(game) == before);
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: the game restarts an update cut off while applying") {
+    const auto game = scratch("resume");
+    auto o = install(game);
+    o.beforeStep = [](int step) { return step != 3; };
+    REQUIRE(apply(o).result == Result::Killed);
+    writeState(game, "applying", "version 0.2.2");
+    CHECK(resumeCommand(game, 7).empty());   // no helper copy in the working folder yet
+    write(workFolder(game, "0.2.2") / "mc2_updater.exe", "helper");
+    const auto cmd = resumeCommand(game, 7);
+    REQUIRE(cmd.size() == 10);
+    CHECK(cmd[0] == toUtf8(workFolder(game, "0.2.2") / "mc2_updater.exe"));
+    CHECK(cmd[6] == "0.2.2");
+    CHECK(cmd[8] == "7");
+    writeState(game, "done", "updated to 0.2.2");
+    CHECK(resumeCommand(game, 7).empty());
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: only an unfinished journal is resumed, the newest by number, and a finish is recorded once") {
+    const auto game = scratch("resume2");
+    auto o = install(game);
+    REQUIRE(apply(o).result == Result::Done);   // 0.2.2: committed and finished
+    write(workFolder(game, "0.2.2") / "mc2_updater.exe", "helper");
+    write(workFolder(game, "0.2.3") / "mc2_updater.exe", "helper");   // 0.2.3 was cut off while unpacking: no journal yet
+    writeState(game, "applying", "version 0.2.3");
+    CHECK(resumeCommand(game, 7).size() == 10);   // no journal header reached the disk: the helper ends it as stopped
+    write(game / "system.cfg", "the player edited this later");
+    const auto j = readJournal(workFolder(game, "0.2.2"));
+    REQUIRE(j);
+    CHECK(j->finished);
+    finish(o, *j);   // a second finish must not record the player's later edit as the factory copy
+    CHECK(read(game / ".mc2-factory/system.cfg") != "the player edited this later");
+    write(workFolder(game, "0.2.4") / "mc2_updater.exe", "helper");   // committed, cut off before the factory settings were recorded
+    write(workFolder(game, "0.2.4") / "journal.txt", "mc2-update-journal 1\nversion 0\nbegin\ncommit\n");
+    CHECK(resumeCommand(game, 7)[6] == "0.2.3");   // state.txt names 0.2.3, not this folder
+    writeState(game, "applying", "version 0.2.4");
+    REQUIRE(resumeCommand(game, 7).size() == 10);
+    CHECK(resumeCommand(game, 7)[6] == "0.2.4");
+    const auto w = workFolder(game, "0.2.10");   // numbers, not text: 0.2.10 is a folder of its own
+    write(w / "mc2_updater.exe", "helper");
+    write(w / "journal.txt", "mc2-update-journal 1\nversion 0\nbegin\n");
+    writeState(game, "applying", "version 0.2.10");
+    REQUIRE(resumeCommand(game, 7).size() == 10);
+    CHECK(resumeCommand(game, 7)[6] == "0.2.10");
+    writeState(game, "applying", "version ../..");
+    CHECK(resumeCommand(game, 7).empty());
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: the 0.2.1 factory settings are known by size and CRC") {
+    const fs::path res = fs::path(MC2_UPDATE_SOURCE_ROOT) / "res";   // unchanged since vulkan-0.2.1
+    CHECK(isStock021(res / "system.cfg", "system.cfg"));
+    CHECK(isStock021(res / "hiprefs.cfg", "hiprefs.cfg"));
+    CHECK_FALSE(isStock021(res / "system.cfg", "hiprefs.cfg"));
+    CHECK_FALSE(isStock021(res / "system.cfg", "minprefs.cfg"));
+}
+
+TEST_CASE("updater: a version that is not X.Y.Z names no folder") {
+    CHECK(versionParts("0.2.10"));
+    for (const char* v : {"", "..", "0.2", "0.2.", "0..2", "1.2.3.4", "0.2.x", "0.2.1234567", "../x.1.2"}) CHECK_FALSE(versionParts(v));
+    const auto game = scratch("dots");
+    auto o = install(game);
+    o.version = "..";
+    CHECK(apply(o).result == Result::Failed);
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: mc2.exe must carry the version it is installed as") {
+    const auto game = scratch("version");
+    write(game / "mc2.exe", newExe);
+    CHECK(exeHasVersion(game / "mc2.exe", "0.2.2"));
+    CHECK_FALSE(exeHasVersion(game / "mc2.exe", "0.2.21"));
+    CHECK_FALSE(exeHasVersion(game / "mc2.exe", "0.2.1"));
+    fs::remove_all(game);
+}

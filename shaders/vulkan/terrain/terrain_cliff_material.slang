@@ -7,6 +7,7 @@
 #endif
 // TERRAIN-READS-3: cliff displacement constant 1 (UBO concreteDetail bit 32; spec 37 in specialized pipelines).
 [[vk::constant_id(37)]] const int kSp_cliffFlat = -1;
+[[vk::constant_id(40)]] const int kCliffReadsProbe = 0;   // MC2_CLIFF_READS_PROBE: measuring only; spoils the picture
 #define TS_cliffFlat (kSp_cliffFlat < 0 ? (uT.concreteDetail & 32) != 0 : kSp_cliffFlat != 0)
 #include "terrain_cliff_displace.slang"   // CR_TS, crTerrainCliff
 // Cliff material (triplanar POM + CC0 rock layer) split out of terrain_tier1.frag to keep it under the shader line ratchet.
@@ -187,8 +188,14 @@ void crApply(float3 macroN, float3 wpDx, float3 wpDy, float3 planeLod, float blo
         float2 uv  = (i == 0 ? float2(wp.y, -wp.z) : i == 1 ? float2(wp.x, -wp.z) : float2(wp.x, -wp.y)) / CR_TS;
         float2 du  = (i == 0 ? float2(wpDx.y, -wpDx.z) : i == 1 ? float2(wpDx.x, -wpDx.z) : float2(wpDx.x, -wpDx.y)) / CR_TS;
         float2 dv  = (i == 0 ? float2(wpDy.y, -wpDy.z) : i == 1 ? float2(wpDy.x, -wpDy.z) : float2(wpDy.x, -wpDy.y)) / CR_TS;
-        float4 a = hexTileGrad(u_concreteDetail, 2.0, uv, du, dv, HEX_ROT_CLIFF, false, float4(0.5));
-        float4 b = hexTileGrad(u_concreteDetail, 3.0, uv, du, dv, HEX_ROT_CLIFF, true, float4(0.5, 0.5, 0.5, 0.85));
+        float4 a, b;
+        if (kCliffReadsProbe != 0) {
+            a = float4(0.5, 0.5, 0.5, 0.5);   // probe: one constant colour and height
+            b = float4(0.5, 0.5, 0.5, 0.85);  // probe: one constant normal and AO
+        } else {
+            a = hexTileGrad(u_concreteDetail, 2.0, uv, du, dv, HEX_ROT_CLIFF, false, float4(0.5));
+            b = hexTileGrad(u_concreteDetail, 3.0, uv, du, dv, HEX_ROT_CLIFF, true, float4(0.5, 0.5, 0.5, 0.85));
+        }
         float2 t = float2(b.x * 2.0 - 1.0, b.y * 2.0 - 1.0);   // GL normal: +y = image up = world up (or north on the Z plane)
         tilt += (i == 0 ? float3(0.0, t.x, t.y) : i == 1 ? float3(t.x, 0.0, t.y) : float3(t.x, t.y, 0.0)) * wi;
         ah += a.rgb * wi; h += a.a * wi; ao += b.w * wi;

@@ -71,6 +71,8 @@ static const char* const kSvTitleKey =
     "game.mcl_sm.text.main_header_text_save_game_should_say_load_game_for_load_game_dialog";
 static const char* const kSvActionBtnKey =
     "game.mcl_sm.button.save_button_this_should_say_load_for_load_mission_dialog";
+static const char* const kSvListKey =
+    "game.mcl_sm.text.text_above_saved_game_list_reads_saved_game_list";
 static const char* const kSvInfoKey =
     "game.mcl_sm.text.info_for_saved_game_goes_in_here";
 // Keys for the v2 mcl_sv.fit page (LogisticsVariantDialog: mech-lab variant save).
@@ -95,6 +97,7 @@ void LogisticsDialog::begin()
 	exitAnim.end();
 	status = RUNNING;
 	bDone = 0;
+	enterCancels = false;
 	soundSystem->playDigitalSample( LOG_MAINMENUBUTTON );
 
 
@@ -251,14 +254,15 @@ void LogisticsDialog::update(bool dismissOnOutsideClick)
 	{
 		if ( gos_GetKeyStatus( KEY_RETURN ) == KEY_RELEASED )
 		{
-			if ( getButton( YES ) )
+			const long answer = enterCancels ? NO : YES;
+			if ( getButton( answer ) )
 			{
-				if ( getButton( YES )->isEnabled() )
-					handleMessage( aMSG_LEFTMOUSEDOWN, YES );
+				if ( getButton( answer )->isEnabled() )
+					handleMessage( aMSG_LEFTMOUSEDOWN, answer );
 
 			}
 			else
-				handleMessage( aMSG_LEFTMOUSEDOWN, YES );
+				handleMessage( aMSG_LEFTMOUSEDOWN, answer );
 			
 		}
 	}
@@ -269,7 +273,8 @@ void LogisticsDialog::update(bool dismissOnOutsideClick)
 				if ( getButton( NO )->isEnabled() )
 					handleMessage( aMSG_LEFTMOUSEDOWN, NO );
 			}
-
+			else
+				handleMessage( aMSG_LEFTMOUSEDOWN, NO );
 		}
 	
 
@@ -559,6 +564,7 @@ void LogisticsSaveDialog::begin()
 	// need to change all the texts
 	textObjects[0].setText( IDS_DIALOG_SAVE_GAME );
 	textObjects[1].setText( IDS_DIALOG_GAME_LIST );
+	setDefsElementText( kSvListKey, "GAME LIST" );
 	setDefsElementText( kSvInfoKey, "" );
 	setDefsElementText( kSvTitleKey, "SAVE GAME" );
 
@@ -620,6 +626,7 @@ void LogisticsSaveDialog::beginLoad(bool bSkipSaveScan)
 	// need to change all the texts...
 	textObjects[0].setText( IDS_DIALOG_LOAD_GAME );
 	textObjects[1].setText( IDS_DIALOG_GAME_LIST );
+	setDefsElementText( kSvListKey, "GAME LIST" );
 	setDefsElementText( kSvInfoKey, "" );
 	setDefsElementText( kSvTitleKey, "LOAD GAME" );
 
@@ -671,8 +678,12 @@ void LogisticsSaveDialog::choose( bool load, const std::string& name )
 void LogisticsSaveDialog::beginCampaign()
 {
 	beginLoad(true); // skip save-game scan — overwritten by initDialog(campaignPath, 1) below
-	textObjects[0].setText( "LAUNCH GAME" );
-	setDefsElementText( kSvTitleKey, "LAUNCH GAME" );
+	textObjects[0].setText( "CHOOSE A CAMPAIGN" );
+	setDefsElementText( kSvTitleKey, "CHOOSE A CAMPAIGN" );
+	textObjects[1].setText( "CAMPAIGN LIST" );
+	setDefsElementText( kSvListKey, "CAMPAIGN LIST" );
+	buttons[2].setText( IDS_NEXT );
+	setDefsElementText( kSvActionBtnKey, "NEXT" );
 	edits[0].limitEntry( 20 );
 	bCampaign= true;
 	initDialog(campaignPath, 1);
@@ -1040,7 +1051,13 @@ void LogisticsSaveDialog::update()
 	buttons[2].disable( 0 );
 	buttons[0].disable( 0 );
 	const bool noSaves = bLoad && !bCampaign && !gameListBox.GetItemCount();
-	getButton( DELETE_BUTTON )->disable( noSaves );
+	if ( aButton* deleteButton = getButton( DELETE_BUTTON ) )
+	{
+		deleteButton->hide( bCampaign );
+		if ( !bCampaign )
+			deleteButton->disable( noSaves );
+	}
+	setDefsElementVisible( "game.mcl_sm.button.delete_button", !bCampaign );
 	setDefsElementDisabled( "game.mcl_sm.button.delete_button", noSaves );
 
 	std::string fileName;
@@ -1662,6 +1679,8 @@ int	LogisticsSaveDialog::handleMessage( unsigned long what, unsigned long who )
 	}
 	if ( DELETE_BUTTON == who )
 	{
+		if ( bCampaign )
+			return 0;
 		if (gameListBox.GetItemCount())
 		{
 			std::string tmpName;
@@ -1783,10 +1802,12 @@ int LogisticsVariantDialog::init( FitIniFile& file )
 void LogisticsVariantDialog::begin()
 {
 	edits[0].allowIME( false );
-	edits[0].setFocus(true);
 	setEntryText( "" );
+	// Only the editor that is on screen takes focus: a hidden one keeps it after the player leaves the field, and Enter then goes nowhere.
 	if ( hasDefsEditBox() )
 		requestDefsEditFocus( kSvVariantEditKey );
+	else
+		edits[0].setFocus(true);
 	setDefsElementText( kSvVariantTitleKey, "SAVE VARIANT" );
 	setDefsElementText( kSvVariantPromptKey, "ENTER VARIANT NAME" );
 

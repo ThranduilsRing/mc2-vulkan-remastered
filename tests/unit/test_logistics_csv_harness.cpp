@@ -148,6 +148,8 @@ struct LogisticsVariant {
     int availableToUser = 1, componentCount = 0, components[4] = {}, ID = -1;
     int bDesignerMech = 0, fileID = 0;
     int layoutState = 0;
+    int profileID = 0;
+    void inheritProfile(const LogisticsVariant& source) { profileID = source.profileID; }
     std::string variantName;
     void releaseChassisRef();
     ~LogisticsVariant();

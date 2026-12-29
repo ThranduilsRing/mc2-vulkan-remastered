@@ -107,6 +107,10 @@ void GroundVehicle::createVehiclePilot (void)
 
 		profileFile.close();
 	}
+	else
+	{
+		return;	// no profile packet: a profile-less pilot must not go live
+	}
 				
 	vehiclePilot->setExists(true);
 	vehiclePilot->setAwake(true);

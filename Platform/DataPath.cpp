@@ -50,6 +50,8 @@ const CaseIndex::Dir* CaseIndex::Lookup(const fs::path& dir, Refresh refresh)
         dirs_.erase(key);
         return nullptr; // unreadable or absent directory: not cached
     }
+    // A scan that failed partway keeps what it found, but never matches a directory stamp: the next IfChanged lookup scans again.
+    if (ec) fresh.stamp = fs::file_time_type::min();
     return &(dirs_[key] = std::move(fresh));
 }
 
@@ -148,6 +150,13 @@ std::string StockMissingMessage(const fs::path& root, const std::vector<std::str
     text += (ec ? root : absolute).lexically_normal().string();
     text += "\n\nMissing:\n";
     for (const std::string& name : missing) text += "  " + name + "\n";
+    // Name every base archive that is absent and its zip, even one the game could start without (no sound.mc2pak is a silent game).
+    CaseIndex index;
+    static constexpr std::pair<const char*, const char*> kBasePaks[] = {{"paks/stock.mc2pak", "mc2-base-pt2.zip"}, {"paks/loose.mc2pak", "mc2-base-pt1.zip"}, {"paks/sound.mc2pak", "mc2-base-pt1.zip"}};
+    std::string absent;
+    for (const auto& [file, zip] : kBasePaks)
+        if (!fs::is_regular_file(index.Resolve((root / file).generic_string()), ec)) absent += std::string("  ") + file + " (in " + zip + ")\n";
+    if (!absent.empty()) text += "\nBase archives not found:\n" + absent;
     text += "\nThe game data is incomplete. Extract every game data zip of the release (mc2-base-pt1.zip and mc2-base-pt2.zip, "
             "on top of the engine files) into the folder above, or run the game from a folder that already contains them. "
             "mc2-update-*.zip alone is not the game: it only goes on top of the base zips. "

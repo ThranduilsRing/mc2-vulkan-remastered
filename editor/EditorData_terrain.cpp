@@ -814,6 +814,7 @@ bool EditorData::reassignHeightsFromTGA( const char* fileName, int min, int max 
 	if ( header->image_type != UNC_GRAY && header->image_type != UNC_PAL)
 	{
 		AfxMessageBox( IDS_MUSTBEGRAYSCALE );
+		std::free(tgaData);
 		return 0;
 	}
 

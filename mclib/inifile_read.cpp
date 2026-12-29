@@ -575,6 +575,8 @@ long FitIniFile::copyString (char *dest, char *src, unsigned long bufLen)
 	// If this string is longer than buffer, let em know.
 	if (offset == bufLen)
 	{
+		if (bufLen > 0)
+			dest[bufLen - 1] = '\0';
 		return(BUFFER_TOO_SMALL);
 	}
 

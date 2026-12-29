@@ -476,7 +476,7 @@ bool ControlGui::imguiVideoEnabled()
 // legacy verts get the in-mission HUD shrink (s_hud_scale toward bottom-center)
 // BEFORE the 16:9 canvas remap — mirror both, the same order flushHUDBatch
 // applies them (INFO-IMGUI-SLICE-3 lesson).
-void ControlGui::renderTimerImGui( const char* buffer, unsigned long color )
+void ControlGui::renderTimerImGui( const char* buffer, unsigned long color, bool urgentBlink )
 {
 	int bx = 0, by = 0, bw = 0, bh = 0;
 	if ( !gos_ComputeHudCanvasBox( Environment.drawableWidth, Environment.drawableHeight,
@@ -508,12 +508,24 @@ void ControlGui::renderTimerImGui( const char* buffer, unsigned long color )
 	// FONT-IMGUI-SLICE-1: same legacy bitmap timerFont through HudFont. Legacy
 	// right-aligns: x = timerRect.rect.left - width. drawShadowText draws the
 	// shadow pass at (-1,+1) authored px first; gos text forces alpha 255
-	// (gameos_graphics.cpp fg.w = 255), so both passes draw opaque — the blink
-	// state (color==0) renders opaque black exactly like the legacy path.
+	// (gameos_graphics.cpp fg.w = 255), so both passes draw opaque like the
+	// legacy path; urgentBlink draws the same border frame the legacy path does.
 	HGOSFONT3D tf = timerFont.getTempHandle();
 	const float wA = HudFont::Measure( tf, buffer, 1.0f, 1.0f ).x;
 	const float xA = static_cast<float>(timerRect.rect.left) - wA;
 	const float yA = static_cast<float>(timerRect.rect.top);
+	if ( urgentBlink )
+	{
+		const float left = static_cast<float>(timerRect.rect.left) - wA - 2.0f;
+		const float top = static_cast<float>(timerRect.rect.top) - 2.0f;
+		const float right = static_cast<float>(timerRect.rect.left) + 2.0f;
+		const float bottom = static_cast<float>(timerRect.rect.top) + static_cast<float>(timerFont.height()) + 2.0f;
+		const ImU32 frame = IM_COL32( 0xc6, 0x1c, 0x00, 255 );
+		dl->AddRectFilled( ImVec2( AX( left ), AY( top ) ), ImVec2( AX( right ), AY( top + 2.0f ) ), frame );
+		dl->AddRectFilled( ImVec2( AX( left ), AY( bottom - 2.0f ) ), ImVec2( AX( right ), AY( bottom ) ), frame );
+		dl->AddRectFilled( ImVec2( AX( left ), AY( top ) ), ImVec2( AX( left + 2.0f ), AY( bottom ) ), frame );
+		dl->AddRectFilled( ImVec2( AX( right - 2.0f ), AY( top ) ), ImVec2( AX( right ), AY( bottom ) ), frame );
+	}
 	HudFont::Draw( dl, tf, AX( xA - 1.0f ), AY( yA + 1.0f ),
 		IM_COL32( 0, 0, 0, 255 ), buffer, sx, sy );
 	HudFont::Draw( dl, tf, AX( xA ), AY( yA ),

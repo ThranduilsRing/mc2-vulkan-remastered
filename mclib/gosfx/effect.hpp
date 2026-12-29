@@ -120,6 +120,8 @@ namespace gosFX
 	protected:
 		Stuff::RegisteredClass::ClassID
 			m_class;
+		bool
+			m_valid = true;
 
 	//----------------------------------------------------------------------
 	// Events

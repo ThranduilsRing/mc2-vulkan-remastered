@@ -88,6 +88,14 @@ TEST_CASE("terrain_spec/every concrete flag combination is valid and round trips
     u.concreteDetail = 64; CHECK_FALSE(terrainSpecKey(u).valid());
     u.concreteDetail = -1; CHECK_FALSE(terrainSpecKey(u).valid());
 }
+TEST_CASE("terrain_spec/only the legacy shore band consumes the mask") {
+    auto u = shipping();
+    for (int mode : {0, 1, 2, 3}) {
+        u.shorelineOn = mode;
+        auto masked = u; masked.shorelineHasMask = 1;
+        CHECK((terrainSpecKey(u) != terrainSpecKey(masked)) == (mode == 1));
+    }
+}
 TEST_CASE("terrain_spec/key separates every shader state and round trips") {
     auto u = shipping();
     const auto key = terrainSpecKey(u);
@@ -130,8 +138,9 @@ TEST_CASE("terrain_spec/key separates every shader state and round trips") {
     CHECK(keys.size() == 54);
 }
 static auto retire = [](Pipe&& p) { p.reset(); };
+static auto launch = [](auto job) { return std::async(std::launch::async, std::move(job)); };
 template<class Compile> static Pipe* tick(Table& t, TerrainSpecKey k, Compile compile) {
-    return t.select(k, true, compile, retire);
+    return t.select(k, true, compile, retire, launch);
 }
 template<class Compile> static void stable(Table& t, TerrainSpecKey k, Compile compile) {
     for (int i = 0; i < 30; ++i) tick(t, k, compile);
@@ -144,6 +153,18 @@ template<class Compile> static Pipe* finish(Table& t, TerrainSpecKey k, Compile 
     while (t.compiling() && std::chrono::steady_clock::now() < deadline);
     REQUIRE_FALSE(t.compiling());
     return result;
+}
+TEST_CASE("terrain_spec/a saturated pool delays promotion without failing the variant") {
+    Table t;
+    auto busy = [](auto job) { return std::future<decltype(job())>{}; };
+    auto compile = [] { return std::make_unique<int>(7); };
+    for (int i = 0; i < 30; ++i) CHECK_FALSE(t.select({1}, true, compile, retire, busy));
+    CHECK_FALSE(t.compiling());
+    CHECK_FALSE(t.failed());
+    CHECK_FALSE(tick(t, {1}, compile));
+    CHECK_FALSE(t.compiling());
+    stable(t, {1}, compile);
+    REQUIRE(finish(t, {1}, compile));
 }
 TEST_CASE("terrain_spec/readiness flaps both views including during compile") {
     for (bool reflection : {false,true}) {
@@ -183,7 +204,7 @@ TEST_CASE("terrain_spec/sticky compile failure and stale generation") {
         stable(t, k, compile); t.invalidate(countRetire); CHECK(retired == 0); release.set_value();
         // Disable new launches while draining the stale completion.
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-        do { t.select(k, false, compile, countRetire); std::this_thread::yield(); }
+        do { t.select(k, false, compile, countRetire, launch); std::this_thread::yield(); }
         while (t.compiling() && std::chrono::steady_clock::now() < deadline);
         REQUIRE_FALSE(t.compiling()); CHECK_FALSE(t.failed());
         CHECK(retired == 1);
@@ -203,7 +224,7 @@ TEST_CASE("terrain_spec/teardown drains compiling worker before input destructio
 TEST_CASE("terrain_spec/four entry LRU retires only the least recently used") {
     Table t; int calls = 0, retired = 0;
     auto compile = [&] { return std::make_unique<int>(++calls); };
-    auto select = [&](TerrainSpecKey k) { return t.select(k, true, compile, [&](Pipe&& p) { ++retired; p.reset(); }); };
+    auto select = [&](TerrainSpecKey k) { return t.select(k, true, compile, [&](Pipe&& p) { ++retired; p.reset(); }, launch); };
     for (uint32_t i = 1; i <= 4; ++i) { stable(t, {i}, compile); REQUIRE(finish(t, {i}, compile)); }
     REQUIRE(select({1})); CHECK(calls == 4);
     // The fifth completion uses the owner retirement callback.
@@ -212,7 +233,7 @@ TEST_CASE("terrain_spec/four entry LRU retires only the least recently used") {
     while (t.compiling() && std::chrono::steady_clock::now() < deadline) { select({5}); std::this_thread::yield(); }
     REQUIRE_FALSE(t.compiling()); CHECK(retired == 1);
     REQUIRE(select({1})); CHECK(select({2}) == nullptr); CHECK(calls == 5);
-    CHECK(t.select({1}, false, compile, retire) == nullptr);
+    CHECK(t.select({1}, false, compile, retire, launch) == nullptr);
 }
 
 TEST_CASE("terrain_spec/invalidation retires cached entries and invalid keys stay generic") {

@@ -497,7 +497,16 @@ size_t applyEquipmentAddFillIfEnabled(float baseSensorRange) {
 
         char idBuf[128] = {0}, nameBuf[128] = {0}, kindBuf[32] = {0};
         char descBuf[1024] = {0};   // S3: optional UI description passthrough
-        gen.readIdString("EquipmentId", idBuf, sizeof(idBuf) - 1);
+        if (gen.readIdString("EquipmentId", idBuf, sizeof(idBuf) - 1) != NO_ERR || idBuf[0] == '\0') {
+            ModderFinding f;
+            f.message  = "equipment def is missing a non-empty [Equipment] EquipmentId";
+            f.source   = "add-fill"; f.file = defPath;
+            f.field    = "EquipmentId";
+            f.expected = "non-empty EquipmentId in [Equipment]";
+            f.fallback = "def ignored (no row filled)";
+            reportAddFinding(f);
+            continue;
+        }
         gen.readIdString("DisplayName", nameBuf, sizeof(nameBuf) - 1);
         gen.readIdString("Kind", kindBuf, sizeof(kindBuf) - 1);
         gen.readIdString("Description", descBuf, sizeof(descBuf) - 1);

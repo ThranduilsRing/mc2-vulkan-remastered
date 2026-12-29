@@ -806,16 +806,17 @@ void ControlGui::render( bool bPaused )
 			}
 		}
 
-		getButton( LAYMINES )->render();
+		if ( auto* mines = getButton( LAYMINES ) )
+			mines->render();
 		renderSimSpeedButton();
 		renderSupportPage2();
 		}
 
-		renderCaptions();
-
-
 		RenderObjectives();
 	}
+
+	// ImGui overlay, drawn with the tactical HUD hidden too (pilot view): the call is spoken whatever the HUD shows.
+	renderCaptions();
 
 	if ( moviePlaying && bMovie)
 	{
@@ -865,16 +866,12 @@ void ControlGui::render( bool bPaused )
 			mc2::fmt::to_buf(buffer, "{:03d} : {:02d}", mc2::fmt::as_i32(minutes), mc2::fmt::as_i32(seconds));
 	
 			unsigned long color = timerRect.color;
+			bool urgentBlink = false;
 			if ( minutes < 5 )
 			{
 				color = 0xffc61c00;
 				if ( minutes < 2 )
-				{
-					if ( seconds % 2 )
-					{
-						color = 0;
-					}
-				}
+					urgentBlink = ( seconds % 2 ) != 0;
 			}
 	
 			
@@ -882,10 +879,21 @@ void ControlGui::render( bool bPaused )
 			// time/warning/blink computation above is shared -- only the draw
 			// forks. Gate OFF -> legacy below, byte-identical.
 			if ( imguiTimerEnabled() )
-				renderTimerImGui( buffer, color );
+				renderTimerImGui( buffer, color, urgentBlink );
 			else
 			{
 				long width = timerFont.width( buffer );
+				if ( urgentBlink )
+				{
+					const long left = timerRect.rect.left - width - 2;
+					const long top = timerRect.rect.top - 2;
+					const long right = timerRect.rect.left + 2;
+					const long bottom = timerRect.rect.top + static_cast<long>(timerFont.height()) + 2;
+					drawRect( { left, top, right, top + 2 }, 0xffc61c00 );
+					drawRect( { left, bottom - 2, right, bottom }, 0xffc61c00 );
+					drawRect( { left, top, left + 2, bottom }, 0xffc61c00 );
+					drawRect( { right - 2, top, right, bottom }, 0xffc61c00 );
+				}
 				drawShadowText( color, 0x00000000, timerFont.getTempHandle(),
 					timerRect.rect.left - width, timerRect.rect.top, true,
 					buffer, 0, guiFont.getSize() );

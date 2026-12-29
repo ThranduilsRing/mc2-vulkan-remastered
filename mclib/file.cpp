@@ -257,7 +257,6 @@ long File::open (mc2::czstring fName, FileMode _mode, long numChild, bool doNotL
 	m_fileName = fName;
 	fileMode = _mode;
 	m_writeFailed = false;
-	//_fmode = _O_BINARY;
 
 	// META-FIX design E: canonical-key chokepoint (mclib/fst_hash.cpp).
 	// Game path (doNotLower=false): case+slash fold — behaviorally identical
@@ -644,7 +643,6 @@ long File::createWithCase(mc2::czstring fName )
 	m_fileName = fName;
 	fileMode = CREATE;
 	m_writeFailed = false;
-	//_fmode = _O_BINARY;
 
 	mc2::vfs::guardWrite(m_fileName);
 	handle = mc2::platform::CreateLooseFile(m_fileName.c_str());
@@ -930,14 +928,16 @@ unsigned char File::readByte (void)
 	else if (fastFile)
 	{
 		result = fastFile->readFast(fastFileHandle,reinterpret_cast<char *>(&value),sizeof(value));
-		logicalPosition += sizeof(value);
+		if (result > 0)
+			logicalPosition += result;
 	}
 	else
 	{
 		if (isOpen())
 		{
 			result = mc2::platform::ReadLooseDescriptor(handle,(&value),sizeof(value));
-			logicalPosition += sizeof(value);
+			if (result > 0)
+				logicalPosition += result;
 			
 			if (result != sizeof(value))
 				lastError = errno;
@@ -964,14 +964,16 @@ short File::readWord (void)
 	else if (fastFile)
 	{
 		result = fastFile->readFast(fastFileHandle,reinterpret_cast<char *>(&value),sizeof(value));
-		logicalPosition += sizeof(value);
+		if (result > 0)
+			logicalPosition += result;
 	}
 	else
 	{
 		if (isOpen())
 		{
 			result = mc2::platform::ReadLooseDescriptor(handle,(&value),sizeof(value));
-			logicalPosition += sizeof(value);
+			if (result > 0)
+				logicalPosition += result;
 			
 			if (result != sizeof(value))
 				lastError = errno;
@@ -1004,14 +1006,16 @@ auto File::readInt() -> int
 	else if (fastFile)
 	{
 		result = fastFile->readFast(fastFileHandle,reinterpret_cast<char *>(&value),sizeof(value));
-		logicalPosition += sizeof(value);
+		if (result > 0)
+			logicalPosition += result;
 	}
 	else
 	{
 		if (isOpen())
 		{
 			result = mc2::platform::ReadLooseDescriptor(handle,static_cast<void*>((&value)),sizeof(value));
-			logicalPosition += sizeof(value);
+			if (result > 0)
+				logicalPosition += result;
 
 			if (result != sizeof(value))
 				lastError = errno;
@@ -1034,7 +1038,7 @@ long File::readLong (void)
 float File::readFloat( void )
 {
 	float value = 0;
-	unsigned long result = 0;
+	long result = 0;
 
 	if (inRAM && fileImage)	
 	{
@@ -1043,14 +1047,16 @@ float File::readFloat( void )
 	else if (fastFile)
 	{
 		result = fastFile->readFast(fastFileHandle,reinterpret_cast<char *>(&value),sizeof(value));
-		logicalPosition += sizeof(value);
+		if (result > 0)
+			logicalPosition += result;
 	}
 	else
 	{
 		if (isOpen())
 		{
 			result = mc2::platform::ReadLooseDescriptor(handle,(&value),sizeof(value));
-			logicalPosition += sizeof(value);
+			if (result > 0)
+				logicalPosition += result;
 
 			if (result != sizeof(value))
 				lastError = errno;
@@ -1112,17 +1118,18 @@ long File::read (MemoryPtr buffer, long length)
 	else if (fastFile)
 	{
 		result = fastFile->readFast(fastFileHandle,buffer,length);
-		logicalPosition += result;
+		if (result > 0)
+			logicalPosition += result;
 	}
 	else
 	{
 		if (isOpen())
 		{
 			result = mc2::platform::ReadLooseDescriptor(handle,buffer,length);
+			if (result > 0)
+				logicalPosition += result;
 			if (result != length)
 				lastError = errno;
-			else
-				logicalPosition += result;
 		}
 		else
 		{
@@ -1146,9 +1153,10 @@ long File::readRAW (DWORD* &buffer)
 		buffer = static_cast<DWORD*>(std::malloc(lzSizeNeeded));
 
 		result = fastFile->readFastRAW(fastFileHandle,buffer,lzSizeNeeded);
-		logicalPosition += result;
+		if (result > 0)
+			logicalPosition += result;
 	}
-	
+
 	return result;
 }
 

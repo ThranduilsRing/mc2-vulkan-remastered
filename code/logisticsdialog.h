@@ -52,6 +52,7 @@ public:
 		void end();
 
 		bool				isDone() { return bDone; }
+		bool				enterCancels = false;
 
 		// PAUSE-IMGUI-SLICE-3: the ImGui confirm-dialog port drives the dialog
 		// state machine without the legacy rect hit-test. updateAnimsOnly()

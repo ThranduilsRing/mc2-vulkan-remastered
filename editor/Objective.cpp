@@ -885,8 +885,8 @@ bool CObjectives::WriteMissionScript(const char *Name, const char *OutputPath)
 }
 
 void CObjectives::handleObjectInvalidation(const EditorObject *pObj) {
-	for (auto it = entries.begin(); it != entries.end(); it++) {
-		CObjective *pObjective = *it;
+	auto removeRefs = [pObj](CObjective *pObjective) {
+		if (!pObjective) return;
 		for (auto* conditions : {&pObjective->m_conditions, &pObjective->m_failureConditionList}) {
 			for (size_t index = conditions->entries.size(); index > 0; --index) {
 				auto* condition = conditions->entries[index - 1];
@@ -896,6 +896,11 @@ void CObjectives::handleObjectInvalidation(const EditorObject *pObj) {
 				}
 			}
 		}
+	};
+	for (auto it = entries.begin(); it != entries.end(); it++) removeRefs(*it);
+	if (auto* pEditor = EditorInterface::instance()) {
+		removeRefs(&pEditor->objectivesEditState.ModifiedObjective);
+		for (auto* pObjective : pEditor->objectivesEditState.ModifiedObjectives.entries) removeRefs(pObjective);
 	}
 }
 

@@ -216,6 +216,19 @@ inline bool supplementalAvailable(std::string_view chassis, bool package, int mi
     return unlocked(chassis, mission, table) || (package && !listed);
 }
 
+// A variant is sold when each of its parts is in the purchase file; ammunition is never bought alone, it comes with its weapon (1705).
+inline bool partSellable(bool inPurchaseFile, bool ammunition) { return inPurchaseFile || ammunition; }
+
+// Owner 12-28: with default rules a community campaign sells what its author's purchase files list.
+// The stock campaign keeps its pack unlocks along the mission; Purchase All sells the packs too (12-09);
+// OnlyThese keeps Purchase All inside the campaign's own list (12-24).
+inline bool supplementalSold(std::string_view chassis, bool package, int mission, const std::vector<Unlock>& table,
+                             bool stockCampaign, bool purchaseAll, bool onlyThese) {
+    if (onlyThese) return false;
+    if (purchaseAll) return true;
+    return stockCampaign && supplementalAvailable(chassis, package, mission, table);
+}
+
 // data/defs/purchase/unlocks.fit as one table: the unlock missions above, the chassis that are vehicles (their CSV carries
 // no vehicle component) with the campaign's own icon cell, and the objects that are never sold (dropships, warships, turrets).
 struct UnitTable {

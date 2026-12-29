@@ -193,6 +193,7 @@ void MechSkinPass::plan(uint32_t slot, std::span<const Mc2MechDrawRun> runSpan, 
     }
     maxCount_ = maxCount;
     jobCount_ = static_cast<uint32_t>(jobs_.size());
+    vertices_ = vertices;
     active_ = true;
     pullFrame_ = pull_ && planPull(slot, runSpan, instanceCount);
 }

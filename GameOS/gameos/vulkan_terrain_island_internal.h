@@ -16,6 +16,7 @@
 #include "vk_owned.h"
 #include "vk_rt_descriptors.h"
 #include "vulkan_terrain_spec_key.h"
+#include "terrain_height_planes.h"
 #include "vk_texture_residency.h"
 #include "vk_gpu_timestamps.h"   // VK-DRAW-PERF-1: MC2_VK_GPU_TIMESTAMPS GPU segment timers
 #include "vulkan_context.h"
@@ -238,6 +239,7 @@ struct TerrainIsland : mc2vk::IslandState {
     // Terrain-shape AO bake of the mission's field, reused across height patches (craters) while the sampled field key matches.
     std::vector<float> groundAo;
     uint64_t      groundAoKey = 0;
+    mc2terrain::HeightPlanes reflectionHeights;
 
     // VK-TERRAIN-VISUALDISPLACE-FAR-1 (rung 5): VK-owned snapshot of the GL 4x visual
     // heightfield bake (GL binding 26 -> here binding 10). Version-gated mission-load
@@ -494,6 +496,9 @@ struct TerrainPipelineRecipe {
     bool cache = false;
     // PERF-54 A1 (gate MC2_TERRAIN_DEPTH_PREPASS): depthOnly = vertex stage only, colour masked, depth written; depthEqual = the colour pipeline at depth EQUAL, no write.
     bool depthOnly = false, depthEqual = false;
+    // Snapshot on the render owner. Looking up the context on a planar
+    // compile worker would wait for presentation and assert render ownership.
+    VkDriverId driver = VK_DRIVER_ID_MAX_ENUM;
 };
 mc2vk::OwnedPipeline build_terrain_pipeline(const TerrainPipelineRecipe& recipe,
     const mc2::terrain::TerrainSpecKey* key = nullptr);

@@ -1,0 +1,9 @@
+{
+  "schema_v": 1,
+  "mission": "mc2_01",
+  "_note": "Order 1463 same-picture poses: airfield shore (shore_pond pose) at 12 and 25 deg.",
+  "bookmarks": [
+    {"name": "ground_shore12", "pos": [2700.0, -250.0, 410.9], "rot": -90.0, "proj": 12.0, "alt": 260.0, "covers": ["terrain", "water", "shoreline"]},
+    {"name": "ground_shore25", "pos": [2700.0, -250.0, 410.9], "rot": -90.0, "proj": 25.0, "alt": 260.0, "covers": ["terrain", "water", "shoreline"]}
+  ]
+}

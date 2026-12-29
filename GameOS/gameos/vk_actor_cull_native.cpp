@@ -192,7 +192,7 @@ bool nativeCullPoll(uint32_t i, NativeCullHeader& header, uint32_t& count,
     count=slot.count; std::copy_n(slot.ids.data(),count,ids.data());
     if (s->timed) {
         uint64_t ticks[2]{};
-        if (vkGetQueryPoolResults(ctx.device(),slot.queries.get(),0,2,sizeof(ticks),ticks,sizeof(uint64_t),VK_QUERY_RESULT_64_BIT)==VK_SUCCESS)
+        if (mc2vk::infra::queryPoolResults(ctx.device(),slot.queries.get(),0,2,sizeof(ticks),ticks,sizeof(uint64_t),VK_QUERY_RESULT_64_BIT)==VK_SUCCESS)
             s->lastDispatchNs=static_cast<uint64_t>(static_cast<double>((ticks[1]-ticks[0])&s->timestampMask)*s->timestampPeriod);
     }
     if (++s->readySamples==1 || s->readySamples%256==0) {

@@ -12,6 +12,7 @@
 #include "../../RenderCore/SurfaceMaterial.h"
 #include "../../mclib/model_override_registry.h"
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <filesystem>
 #include <optional>
@@ -82,7 +83,12 @@ inline void appendLayer(mc2tex::TextureArrayCpu& a, uint32_t width, uint32_t hei
 }
 
 inline bool isKtx2(std::string_view path) {
-    return path.size() > 5 && (path.substr(path.size() - 5) == ".ktx2" || path.substr(path.size() - 5) == ".KTX2");
+    constexpr std::string_view ext = ".ktx2";
+    if (path.size() <= ext.size()) return false;
+    const std::string_view tail = path.substr(path.size() - ext.size());
+    for (size_t i = 0; i < ext.size(); ++i)
+        if (std::tolower(static_cast<unsigned char>(tail[i])) != ext[i]) return false;
+    return true;
 }
 
 // Mixed mod inputs keep the RGBA path. A fully cooked array stays in its GPU

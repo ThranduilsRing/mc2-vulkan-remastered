@@ -45,7 +45,7 @@ struct Row {
     bool  Toggles::*tb = nullptr;
     int first = 0;          // Choice: the option value of choices[0] (choice i is value first + i)
     int count = 0;          // Choice: number of entries
-    const char* choices[7] = {};
+    const char* choices[10] = {};
     float lo = 0, hi = 1;   // Slider
     float Toggles::*tf = nullptr;   // Slider on a Preferences float (applied on ACCEPT like the Toggles)
 };
@@ -126,7 +126,7 @@ inline constexpr Row kRows[] = {
     {Section::Effects, "Non-weapon effects", "Dust, wakes and footprints. Applied when you press ACCEPT.", Ctl::Check, "UseNonWeaponEffects", nullptr, nullptr, nullptr, &Toggles::nonWeaponFx},
     // Performance
     {Section::Performance, "Performance readout", "Shows the frame rate in the top right corner. FPS + ms adds the CPU and GPU time per frame (GPU time needs GPU timestamps on). Applies at once.", Ctl::Choice, "PerfReadout", nullptr, &RenderOptions::perfReadout, nullptr, nullptr, 0, 3, {"Off", "FPS", "FPS + ms"}},
-    {Section::Performance, "Frame rate limit", "Caps the frame rate. Match display follows the monitor refresh rate.", Ctl::Choice, "FrameRateLimit", nullptr, &RenderOptions::frameRateLimit, nullptr, nullptr, 0, 7, {"Off", "60", "120", "144", "165", "240", "Match display"}},
+    {Section::Performance, "Frame rate limit", "Caps the frame rate. Match display follows the monitor refresh rate.", Ctl::Choice, "FrameRateLimit", nullptr, &RenderOptions::frameRateLimit, nullptr, nullptr, 0, 10, {"Off", "60", "120", "144", "165", "240", "Match display", "30", "40", "45"}},
     {Section::Performance, "VSync", "Off is uncapped and may tear. On waits for the display. Fast shows the newest frame without tearing where the driver supports it.", Ctl::Choice, "VSync", nullptr, &RenderOptions::vsync, nullptr, nullptr, 0, 3, {"Off", "On", "Fast"}},
     {Section::Performance, "In background", "Keep running continues the mission when the window loses focus. Pause stops it.", Ctl::Choice, "BackgroundMode", nullptr, &RenderOptions::backgroundMode, nullptr, nullptr, 0, 2, {"Keep running", "Pause"}},
     {Section::Performance, "High object detail", "Uses the detailed models for vehicles up close. Applied when you press ACCEPT.", Ctl::Check, "HighObjectDetail", nullptr, nullptr, nullptr, &Toggles::highObjectDetail},

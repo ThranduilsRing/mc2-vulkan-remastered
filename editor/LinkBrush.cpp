@@ -215,6 +215,7 @@ LinkBrush::LinkAction::LinkAction( )
 
 bool LinkBrush::LinkAction::undo( )
 {
+	bool ok = true;
 	for ( auto iter = changedLinks.rbegin(); iter != changedLinks.rend(); ++iter )
 	{
 		 if ( (*iter).type == LinkInfo::ADD )
@@ -252,17 +253,17 @@ bool LinkBrush::LinkAction::undo( )
 			glm::vec3 pos = (*iter).m_LinkCopy.GetParentPosition();
 
 			const EditorObject* pBuilding = EditorObjectMgr::instance()->getObjectAtLocation( pos.x, pos.y );
-			if ( !pBuilding )
-				return false;
-
-			int align = pBuilding->getAlignment();
-
-			for ( int i = 0; i < LinkCount; ++i )
+			if ( pBuilding )	// a parent that moved only skips the alignment; the type flip is done, so the team restore below still runs
 			{
-				const EditorObject* pObject = EditorObjectMgr::instance()->getObjectAtLocation( pPoints[i].x, pPoints[i].y );
-				if ( pObject )
+				int align = pBuilding->getAlignment();
+
+				for ( int i = 0; i < LinkCount; ++i )
 				{
-					(const_cast<EditorObject*>(pObject))->setAlignment( align );
+					const EditorObject* pObject = EditorObjectMgr::instance()->getObjectAtLocation( pPoints[i].x, pPoints[i].y );
+					if ( pObject )
+					{
+						(const_cast<EditorObject*>(pObject))->setAlignment( align );
+					}
 				}
 			}
 
@@ -286,7 +287,7 @@ bool LinkBrush::LinkAction::undo( )
 			{
 
 				SPEW(( 0,"LinkBursh::LinkAction::Undo failed because the map didn't have the link\n") );
-				return false;
+				ok = false;
 			}
 
 		}
@@ -312,7 +313,7 @@ bool LinkBrush::LinkAction::undo( )
 			break;
 	}
 
-	return true;
+	return ok;
 
 }
 

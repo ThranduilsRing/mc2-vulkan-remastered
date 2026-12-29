@@ -34,31 +34,17 @@
 #include <string.h>
 #include "platform_windows.h"
 
-// Cycle counter: the x86 timestamp register where there is one, the platform shim elsewhere.
-static __inline__ unsigned long long rdtsc(void)
+static inline uint64_t rdtsc()
 {
-#if defined(__i386__) || defined(__x86_64__)
-    unsigned long x;
-    __asm__ volatile (".byte 0x0f, 0x31" : "=A" (x));
-    return x;
-#else
-    return mc2ReadCycleCounter();
-#endif
+	return mc2ReadCycleCounter();
 }
 #else  // PLATFORM_WINDOWS
 #include <memory.h>
 #include "../../Platform/win32/NativeSdk.hpp"
-#if defined(_WIN64)
-static inline unsigned long long rdtsc(void) { return __rdtsc(); }
-#else  // !_WIN64
-static inline unsigned long long rdtsc()
+static inline uint64_t rdtsc()
 {
-    unsigned long lo;
-    _asm rdtsc
-    _asm mov lo, eax
-    return lo;
-}  // rdtsc, 32-bit
-#endif  // _WIN64
+	return __rdtsc();
+}
 #endif
 // Vector and matrix types.
 #include "utils/vec.h"
@@ -913,17 +899,9 @@ void __stdcall gos_TextDrawBackground( int Left, int Top, int Right, int Bottom,
 void __stdcall gos_TextStringLength( DWORD* Width, DWORD* Height, mc2::czstring Message );
 
 //
-// Returns max line width and visual ink bounds (Top/Bottom relative to
-// gos_TextSetPosition's y coordinate). Use for vertically centering
-// labels in fixed frames where line-skip-based centering biases ALL
-// CAPS text low. Top is signed — extended glyphs (Ä Ö Ü) can sit
-// above the trimmed band.
-//
-// Multi-line: Top is the first line's top, Bottom is
-// (lines − 1) * line_skip + last line's bottom.
-//
-// Falls back to line-skip-based geometry for legacy .glyph fonts that
-// lack per-glyph ink data; centering then matches gos_TextStringLength.
+// Returns the width of the widest line and the vertical bounds of the text in the current font.
+// Top and Bottom are inclusive offsets relative to the y passed to gos_TextSetPosition; callers
+// use them to centre labels in fixed frames. Today the bounds are derived from the line spacing.
 //
 void __stdcall gos_TextVisualBounds( DWORD* Width, int* Top, int* Bottom, mc2::czstring Message );
 
@@ -2334,7 +2312,6 @@ bool __stdcall gos_ComputeHudCanvasBox(int w, int h, int* ox, int* oy, int* obw,
 //
 void __stdcall gos_SetRenderState( gos_RenderState RenderState, int Value );
 
-//void __stdcall gos_SetRenderState( gos_RenderState RenderState, DWORD Value ); // sebi
 
 //
 // Save and restore all the current renderstate settings. These are saved on a linked list, so can be nested. If they are not all pop'ed by the end of update renderers, an error will be generated
@@ -2811,8 +2788,8 @@ void __stdcall gos_UnLockTexture( DWORD Handle );
 
 //
 // Returns the underlying GL texture id for a gosTexture handle, or 0 if
-// the handle is invalid. Used by the D3F font loader to bind atlases via
-// raw GL calls rather than the gos texture-state machine.
+// the handle is invalid. Used to bind atlases via raw GL calls rather than
+// the gos texture-state machine.
 //
 
 

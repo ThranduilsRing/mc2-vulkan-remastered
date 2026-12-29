@@ -3,6 +3,7 @@
 #include "content_error.h"
 #include "footprints.h"
 #include "../GameOS/gameos/gos_render.h"
+#include "../GameOS/gameos/gos_hdri.h"
 // Mission: Mission::init, the mission load sequence.
 // Declared in the class headers; shared names in mission_internal.h.
 #include "mission_internal.h"
@@ -240,6 +241,8 @@ void Mission::initGameSystemRanges(MissionInitFrame& f) {
 	loadSpan("Medium", WEAPON_RANGE_MEDIUM);
 	loadSpan("Long", WEAPON_RANGE_LONG);
 
+	// A short "f[n]" line leaves the tail untouched: clear it first so no previous mission's value stays.
+	std::fill_n(OptimalRangePoints, 5, 0.0f);
 	result = gameSystemFile->readIdFloatArray("OptimalRangePoints", OptimalRangePoints, 5);
 	MC2_VERIFY(result == NO_ERR, "Mission::init: [WeaponRanges] missing OptimalRangePoints");
 
@@ -272,6 +275,11 @@ void Mission::initGameSystemRanges(MissionInitFrame& f) {
 	if (result != NO_ERR)
 		MaxTreeLOSCellBlock = 5;
 
+	// Same for a short line: pre-fill with the compiled-in fire ranges (mover.cpp).
+	{
+		static constexpr float kDefaultFireRange[NUM_FIRERANGES] = {250.0f, 500.0f, 1000.0f, 0.0f};
+		std::copy_n(kDefaultFireRange, NUM_FIRERANGES, WeaponRange);
+	}
 	result = gameSystemFile->readIdFloatArray("WeaponRange", WeaponRange, NUM_FIRERANGES);
 	MC2_VERIFY(result == NO_ERR, "Mission::init: [General] missing WeaponRange");
 
@@ -483,7 +491,8 @@ void Mission::initSkyAndTeamReset(MissionInitFrame& f) {
 		if ((theSkyNumber < 1) || (theSkyNumber > 21))
 			theSkyNumber = DEFAULT_SKY;
 	}
-		
+	gos_PrefetchSkyNumber(static_cast<int>(theSkyNumber));   // the decode runs on the worker until missionLoaded takes it
+
 	loadProgress = 10.0f;
 
 	result = missionFile->seekBlock("Teams");
@@ -578,6 +587,11 @@ void Mission::initTeamsAndCommanders(MissionLoadType loadType, glm::vec3* dropZo
 			mc2::content::error(mc2::content::Kind::MissionData, missionFileName, "missing NumParts; no parts loaded");
 			numParts = 0;
 		}
+		// A file-supplied count must not loop billions of failed seeks or overflow partName.
+		if (numParts > 4096) {
+			mc2::content::error(mc2::content::Kind::MissionData, missionFileName, "NumParts out of range; clamped to 4096");
+			numParts = 4096;
+		}
 		if (numParts)
 			for (int i = 1; i < static_cast<long>(numParts + 1); i++) {
 				char partName[12];
@@ -658,6 +672,10 @@ void Mission::initTeamsAndCommanders(MissionLoadType loadType, glm::vec3* dropZo
 			"Mission::init: maxCommanderID %ld >= MAX_COMMANDERS %d -- bounding (Commander::commanders[] write overflow)",
 			maxCommanderID, MAX_COMMANDERS))
 		maxCommanderID = MAX_COMMANDERS - 1;
+	// Decide "no parts" before the raise below; the raise only protects the arrays.
+	const bool missionHasNoParts = (maxTeamID < 0) || (maxCommanderID < 0);
+	maxTeamID = std::max<long>(maxTeamID, 0);
+	maxCommanderID = std::max<long>(maxCommanderID, 0);
 	for (int i = 0; i <= maxTeamID; i++) {
 		Team::teams[i] = new Team;
 		Team::teams[i]->init(i);
@@ -687,10 +705,10 @@ void Mission::initTeamsAndCommanders(MissionLoadType loadType, glm::vec3* dropZo
 		// aligned with the existing CRASH-HARDEN STOP (b71702ba) below -- in
 		// fatal mode the verify stops first with the same message; in log/off
 		// mode the legacy STOP path is preserved unchanged.
-		MC2_VERIFY((Team::teams[0] != nullptr) && (Commander::commanders[0] != nullptr),
+		MC2_VERIFY(!missionHasNoParts && (Team::teams[0] != nullptr) && (Commander::commanders[0] != nullptr),
 			"mission has no commanders -- invalid mission data (no [Parts] with TeamId/CommanderId): %s",
 			missionName ? missionName : "(null)");
-		if ((Team::teams[0] == nullptr) || (Commander::commanders[0] == nullptr))
+		if (missionHasNoParts || (Team::teams[0] == nullptr) || (Commander::commanders[0] == nullptr))
 			STOP(("mission has no commanders -- invalid mission data (no [Parts] with TeamId/CommanderId): %s",
 			      missionName ? missionName : "(null)"));
 		Team::home = Team::teams[0];
@@ -1105,6 +1123,8 @@ void Mission::init (mc2::czstring missionName, MissionLoadType loadType, long dr
 	{ ZoneScopedN("init.initTriggerAndDropZone"); MC2_LOAD_SCOPE("init.initTriggerAndDropZone"); initTriggerAndDropZone(f); }
 	{ ZoneScopedN("init.initMissionSettings"); MC2_LOAD_SCOPE("init.initMissionSettings"); initMissionSettings(f); }
 	graphics::pump_loading_events();
+	// The mech chassis, components and variant tables the first mech needs: stepped in the terrain steps' waits instead of at the first mech.
+	if (LogisticsData::instance) LogisticsData::instance->prepareMechBayData();
 	{ ZoneScopedN("init.initTerrain"); MC2_LOAD_SCOPE("init.initTerrain"); initTerrain(f); }
 	graphics::pump_loading_events();
 	{ ZoneScopedN("init.initPathfinding"); MC2_LOAD_SCOPE("init.initPathfinding"); initPathfinding(f); }

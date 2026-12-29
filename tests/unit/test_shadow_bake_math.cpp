@@ -54,9 +54,16 @@ TEST_CASE("GPU residency: physical headroom, preset ceiling and overlap admissio
         CHECK(gpuHeapAvailable(heap, 0, 0, false, false)==heap/2);                    // no extension: heap/2
         CHECK(gpuBudget(gpuHeapAvailable(heap, 0, 0, false, false), UINT64_MAX) < heap/2);
         CHECK(gpuHeapAvailable(heap, heap-heap/8, heap/8, true, false)==heap-heap/4); // extension: budget minus usage
-        CHECK(gpuHeapAvailable(heap, heap, 0, false, true)==heap/4);                  // UMA caps further
-        CHECK(gpuHeapAvailable(heap, heap, 0, true, true)==heap/4);
+        CHECK(gpuHeapAvailable(heap, heap, 0, false, true)==heap/4);                  // UMA without extension: quarter
+        CHECK(gpuHeapAvailable(heap, heap, 0, true, true)==heap/2);                   // UMA with extension: half
+        CHECK(gpuHeapAvailable(heap, heap, 0, true, true, true)==heap/4);             // Apple keeps the quarter
     }
+    CHECK(gpuHeapAvailable(6*1024*gpuMiB, (6*1024*gpuMiB)*95/100, 0, true, true, false)==3*1024*gpuMiB);   // 6 GiB shared heap, 5.7 GiB budget
+    CHECK(gpuHeapAvailable(4*1024*gpuMiB, 1024*gpuMiB, 0, true, true, false)==1024*gpuMiB);   // budget caps below half
+    CHECK(gpuDeviceTextureBytes(6144*gpuMiB, 3072*gpuMiB, true, false, false)==1536*gpuMiB);   // shared, no extension: quarter
+    CHECK(gpuDeviceTextureBytes(4096*gpuMiB, 2048*gpuMiB, true, false, true)==1024*gpuMiB);    // 4 GiB shared keeps its tier
+    CHECK(gpuDeviceTextureBytes(6144*gpuMiB, 3072*gpuMiB, true, false, true)==3072*gpuMiB);    // 6 GiB shared with extension: half
+    CHECK(gpuDeviceTextureBytes(8192*gpuMiB, 8192*gpuMiB, false, false, false)==8192*gpuMiB);  // discrete: as reported
     CHECK(gpuHeapAvailable(4096*gpuMiB, 1024*gpuMiB, 2048*gpuMiB, true, false)==0);   // over-committed
     CHECK(gpuBudget(gpuHeapAvailable(4096*gpuMiB, 0, 0, false, false), 8192*gpuMiB) + 0 >= 1536*gpuMiB); // 4 GiB card still gets >=1.5 GiB
     CHECK(gpuBudget(24*1024*gpuMiB,512*gpuMiB)==512*gpuMiB);
@@ -72,6 +79,14 @@ TEST_CASE("GPU residency: physical headroom, preset ceiling and overlap admissio
     CHECK(textureUploadCap(gpuResidencyPolicy(2),2,7*1024*gpuMiB)>=2*172*gpuMiB);   // a 24 GB card admits the 16K BC6H HDRI (171 MiB + staging)
     CHECK(textureUploadCap(gpuResidencyPolicy(1),1,7*1024*gpuMiB)==gpuResidencyPolicy(1).textureUpload);   // lower tiers keep the fixed preset
     CHECK(textureUploadCap(gpuResidencyPolicy(2),2,512*gpuMiB)==256*gpuMiB);   // a small card never goes below the floor
+    // Textures leave a reserve for the per-frame lists: 1/16 of the limit, 64..256 MiB, at most a quarter of a small limit.
+    CHECK(textureResidencyBudget(128*gpuMiB)==96*gpuMiB);
+    CHECK(textureResidencyBudget(512*gpuMiB)==512*gpuMiB-64*gpuMiB);
+    CHECK(textureResidencyBudget(1024*gpuMiB)==1024*gpuMiB-64*gpuMiB);
+    CHECK(textureResidencyBudget(2*1024*gpuMiB)==2*1024*gpuMiB-128*gpuMiB);
+    CHECK(textureResidencyBudget(6*1024*gpuMiB)==6*1024*gpuMiB-256*gpuMiB);
+    CHECK(textureResidencyBudget(8*1024*gpuMiB)==8*1024*gpuMiB-256*gpuMiB);
+    CHECK(textureResidencyBudget(0)==0);
     CHECK(gpuFits(512,400,80,32));
     CHECK_FALSE(gpuFits(512,400,80,33));
     CHECK_FALSE(gpuFits(512,513,0,1));
@@ -476,6 +491,29 @@ void checkRegionRecompute(bool visual, int px0, int py0, int px1, int py1, float
     CHECK(std::memcmp(grid.data(), full.data(), full.size() * sizeof(float)) == 0);
 }
 }  // namespace
+
+TEST_CASE("shadow bake: visual samples are evaluated once, with the original boundary rounding") {
+    for (int side : {2, 5, 65, 397}) {
+        const auto at = [](int x, int y) { return (x + y) % 3 ? 0.01f * (x - y) : 1.0e6f; };
+        for (const auto r : {TexelRect{0, 0, side-1, side-1}, TexelRect{side-1, side-1, side-1, side-1},
+                             TexelRect{1, 0, side-1, side/2}, TexelRect{0, 1, 0, side-1}}) {
+            std::vector<float> expected(side * side, -1.0f), actual = expected;
+            std::vector<int> samples(side * side);
+            for (int y = r.y0; y <= r.y1; ++y) for (int x = r.x0; x <= r.x1; ++x) {
+                const int i = std::min(x, side - 2), j = std::min(y, side - 2);
+                const float a = at(i,j) + float(x-i) * (at(i+1,j) - at(i,j));
+                const float b = at(i,j+1) + float(x-i) * (at(i+1,j+1) - at(i,j+1));
+                expected[y*side+x] = a + float(y-j) * (b-a);
+            }
+            fullHeightRows(actual, side, r.x0, r.y0, r.x1, r.y1, [&](int x, int y) {
+                ++samples[y*side+x];
+                return at(x,y);
+            });
+            CHECK(std::memcmp(actual.data(), expected.data(), actual.size()*sizeof(float)) == 0);
+            CHECK(*std::max_element(samples.begin(), samples.end()) == 1);
+        }
+    }
+}
 
 TEST_CASE("shadow bake: a region recompute is bit-identical to the full height grid") {
     checkRegionRecompute(false, 5, 6, 9, 8, 1.0f);

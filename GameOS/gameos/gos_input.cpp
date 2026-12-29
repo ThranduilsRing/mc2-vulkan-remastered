@@ -366,6 +366,20 @@ static void stepGamepad(MouseInfo* mi) {
     }
 }
 
+// The pad's menu pointer for the ImGui layer: true while the pad drives a menu cursor (never in pilot view).
+bool padPointerNorm(float* nx, float* ny, bool* down) {
+    if (g_script.active || gos::visual_capture::gameOwnsCamera || !g_sdl_window) return false;
+    const bool moved = s_padSynth.cursorDx != 0.0f || s_padSynth.cursorDy != 0.0f;
+    if (!moved && !s_padSynth.mouse[0]) return false;
+    int winW = 0, winH = 0;
+    SDL_GetWindowSize(g_sdl_window, &winW, &winH);
+    if (winW <= 0 || winH <= 0) return false;
+    *nx = g_mouse_info.x_ / static_cast<float>(winW);
+    *ny = g_mouse_info.y_ / static_cast<float>(winH);
+    *down = s_padSynth.mouse[0];
+    return true;
+}
+
 void updateMouseState() {
     MouseInfo* mi = &g_mouse_info;
     g_script.tick();   // MC2_INPUT_SCRIPT: once per frame, before this frame's state is read

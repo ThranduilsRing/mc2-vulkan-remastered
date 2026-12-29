@@ -902,6 +902,14 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 		//------------------------------------------------------------
 		// SECOND PASS.  Load HelperObjects.
 		long startIndex = 0;
+
+		// One zero-padded scratch buffer reused for every node slice; clearing the copied bytes after each parse
+		// keeps the padding zero for legacy scans without allocating and zeroing the whole file per node.
+		std::unique_ptr<char, decltype(&free)> aseScratchOwner(
+			static_cast<char *>(malloc(aseFileSize+1)), &free);
+		gosASSERT(aseScratchOwner != nullptr);
+		char * const aseData = aseScratchOwner.get();
+		ZeroMemory(aseData, aseFileSize+1);
 	
 		aseScan = reinterpret_cast<char *>(aseContents);
 		aseScan = strstr(aseScan,ASE_HELP_OBJECT);
@@ -923,15 +931,14 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 	
 			if (aseEnd)
 			{
-				char *aseData = static_cast<char *>(malloc(aseFileSize+1));
-				ZeroMemory(aseData, aseFileSize+1);
-				memcpy(aseData,aseScan,aseEnd - aseScan);
+				const size_t copyLen = static_cast<size_t>(aseEnd - aseScan);
+				memcpy(aseData,aseScan,copyLen);
 	
 				//--------------------------------------------------------
 				// Check if NodeName is handle_ or WORLD.  These are bad!
 				// Do not count them!
 				char *nameScan = strstr(helperStart,ASE_NODE_NAME);
-				if (!nameScan) { mslAssetLoadEvent("parse_fail", "ase", "no_node_name", fileName); free(aseData); return(-1); }								//Node must have a NAME, right?
+				if (!nameScan) { mslAssetLoadEvent("parse_fail", "ase", "no_node_name", fileName); return(-1); }								//Node must have a NAME, right?
 				nameScan += strlen(ASE_NODE_NAME);
 				if (*nameScan)
 					nameScan++;
@@ -947,14 +954,13 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 					if (parseResult != 0)
 					{
 						mslAssetLoadEvent("parse_fail", "ase", "node_parse_fail", fileName);
-						free(aseData);
 						return(parseResult);
 					}
 	
 					startIndex++;
 				}
 	
-				free(aseData);
+				ZeroMemory(aseData, copyLen);
 			}
 			else
 			{
@@ -1012,11 +1018,8 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 			if (aseEnd)
 			{
 				// Keep whole-file zero padding: legacy scans can pass NUL.
-				std::unique_ptr<char, decltype(&free)> aseOwner(
-					static_cast<char*>(malloc(aseFileSize+1)), &free);
-				char* aseData = aseOwner.get();
-				ZeroMemory(aseData, aseFileSize+1);
-				memcpy(aseData,aseScan,aseEnd - aseScan);
+				const size_t copyLen = static_cast<size_t>(aseEnd - aseScan);
+				memcpy(aseData,aseScan,copyLen);
 				
 				long parseResult = listOfTypeShapes[startIndex]->ParseASEFile(reinterpret_cast<unsigned char *>(aseData),fileName);
 				if (parseResult != 0)
@@ -1024,7 +1027,7 @@ long TG_TypeMultiShape::DecodeStockASE (std::string_view sourcePath, bool forceM
 					mslAssetLoadEvent("parse_fail", "ase", "node_parse_fail", fileName);
 					return(parseResult);
 				}
-	
+				ZeroMemory(aseData, copyLen);
 			}
 			else
 			{

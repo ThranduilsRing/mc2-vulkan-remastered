@@ -29,12 +29,9 @@ namespace Stuff {
 }
 
 // sebi [
-// added declarations here bacuse of crose includes of memorystream from those files.
-// maybe better create additional color.h and scalar.h files with those definitions
 //
 
 
-// mstring
 namespace MemoryStreamIO {
 
 	Stuff::MemoryStream&
@@ -78,7 +75,6 @@ namespace MemoryStreamIO {
 	inline Stuff::MemoryStream& Write(Stuff::MemoryStream* stream, const mc2::math::Obb* input);
 }
 
-// from scalar.hpp
 namespace MemoryStreamIO {
 
 	inline Stuff::MemoryStream&
@@ -93,7 +89,6 @@ namespace MemoryStreamIO {
 		);
 }
 
-// from color.hpp
 namespace MemoryStreamIO {
 
 	inline Stuff::MemoryStream&

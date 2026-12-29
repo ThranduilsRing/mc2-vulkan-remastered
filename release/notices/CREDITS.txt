@@ -236,7 +236,7 @@ Night_Thastus (/u/Night_Thastus) - Excellent play-test feedback and bug reports
 
 == MechCommander Omnitech (MCO) ==
 
-Vlada "Magic" Stevanovic - Omnitech development; the unofficial MC2 patch and the Exodus campaign; MC2 inventory, buildings, vehicles, turrets, mechs, scripting insights and map sizes; the FixABL 1.45 corebrain (Magic Brain Library, shipped by Magic's permission)
+Vlada "Magic" Stevanovic - Omnitech development; the unofficial MC2 patch and the Exodus campaign; MC2 inventory, buildings, vehicles, turrets, most of the new and redesigned mechs, the air units, new script commands, scripting insights and map sizes; the FixABL 1.45 corebrain (Magic Brain Library, shipped by Magic's permission)
 The MCO team - The corebrain compatibility script and the Omnitech distribution (https://www.moddb.com/mods/mechcommander-omnitech)
 
 == MC2X ==
@@ -245,16 +245,20 @@ Wolfman - MC2X core and campaigns, MC2X scripting and campaign design; buildings
 
 == Contributors to MCO and MC2X ==
 
-Karl - Mechs including the Fafnir, Lupus, Hellfire, MadCat MK3, Bloodkite, Naga, Owens and Sunder; icons, a purchase-file editor, buildings, campaigns and textures
-Starman01 - The mech hangar, prop vehicles, the Uziel, Argus and Thanatos, Mobile Turret Control and the Command Vehicle model; vehicles, turrets and terrain
+Karl - Mechs including the Fafnir, Lupus, Hellfire, MadCat MK3, Bloodkite, Naga, Owens, Sunder, Omen, Warhammer IIC and Elemental; the redesigned Mist Lynx, Huntsman and Ice Ferret; the J. Edgar, Saracen, Savannah and Striker; MRM and LRM turrets; the Kurita, MCG and Port Arthur building sets; terrain overlays, cliff textures, icons, the MCO purchase-file editor and campaigns
+Starman01 - The mech hangar, prop vehicles, the Uziel, Argus and Thanatos, Mobile Turret Control and the Command Vehicle model; vehicles, turrets and terrain; the Mobile AC turret, large laser, LRM, Calliope and Arrow IV turrets, the petrol station and cement tiles
 Rollin - Building set, the Battlefield Intelligence System text box and message box, QuickSave and editor resize fixes
 Paul - The Scenery Pack: buildings, structures and the monorail
 Marceror - The expanded Exodus story
 Battlemaster - MC2X contributions
 Raven IIC - The Champion mech and inventory additions
-ThorC - MC1 pilots and the Gargoyle model reference
+ThorC - All MechCommander Gold pilots brought into MCO, and the Gargoyle model reference
 Cipher - Mech icons
-Zarax - The ZaraxTowers model
+Zarax - The ZaraxTowers model (textured by Karl)
+Hades - Ammo dump, barracks, chemical plant, dome, HQ, hangar, industrial complex and liquid storage models (textured by Karl)
+Aetrion - Two mech icon sets, and icons for the Archer, assault copter, Bear, Karnov and VTOL
+Mad Bomber - Mech animation speeds matched to movement, and mech speeds corrected to the BattleTech technical readouts
+Vossiewulf - Terrain tile sets, cement, road and runway overlays, the Longhaul Truck, cargo truck and car, and copter and truck props
 d4f_mac - Main menu and loading art
 Mike Turner and mantis - Map design for the Omnitech mission e_4_7
 Mechlab - MC2 add-ons and the Desert Fox, Lasko's Legion, Mercenary's Star and Wolf's Dragoons campaigns
@@ -270,7 +274,7 @@ Mechronom - MechSwapper 2.5
 Poison - The revised MechSwapper
 Crowfoot - Found MechSwapper's .NET 2.0 requirement
 Dege - dgVoodoo
-Aetrion, Tyberius44 and VossieWulf - MC2X community contributions
+Tyberius44 - MC2X community contributions
 
 == Special thanks ==
 

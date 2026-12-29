@@ -53,12 +53,12 @@ REPO = Path(__file__).resolve().parents[1]
 UI_REMASTER_SETS = ("loading", "menu")
 UI_REMASTER_ROOT = "E:/mc2-live/release-inputs/ui-remaster-4x"  # drive-path: ok release host default, overridden by MC2_RELEASE_UI_DIR
 UI_REMASTER_PIN_DIR = Path(__file__).resolve().parent        # release-ui-remaster-<set>.sha256: the accepted files, pinned in the repo
-NOTICE_FILES = ("license.txt", "EULA.txt", "LICENSES.md", "THIRD_PARTY_NOTICES.md")
+NOTICE_FILES = ("LICENSE", "EULA.txt", "LICENSES.md", "microsoft-files.txt", "THIRD_PARTY_NOTICES.md")
 
 
 def notice_source(repo: Path, name: str) -> Path:
-    """Where a notice lives in the repo. The zip name stays flat: license.txt sits at the root, the rest under release/notices/."""
-    return repo / name if name == "license.txt" else repo / "release" / "notices" / name
+    """Where a notice lives in the repo. The zip name stays flat: LICENSE sits at the root, the rest under release/notices/."""
+    return repo / name if name == "LICENSE" else repo / "release" / "notices" / name
 
 
 @dataclass(frozen=True)

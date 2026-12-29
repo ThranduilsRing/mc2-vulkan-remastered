@@ -21,6 +21,7 @@ MechPurchaseScreen.cpp			: Implementation of the MechPurchaseScreen component.
 #include"multplyr.h"
 #include"../GuiRuntime/GuiRuntime.h"
 #include "mc2fmt.h"
+#include "resource_messages.h"
 #include "campaign_shell.h"
 #include "imgui.h"
 #include "../GameOS/gameos/ui_texture.h"
@@ -186,6 +187,12 @@ void MechPurchaseScreen::update()
 		setMech( pCurSell );
 
 	buttons[1].disable( pCurBuy ? 0 : 1 );
+	std::string buyReason;
+	if ( !pCurBuy && purchaseSelection && !cheatInfiniteMoney()
+		&& purchaseSelection->getCost() > LogisticsData::instance->getCBills() )
+		buyReason = mc2msg::message<IDS_DISABLED_MISSING_CBILLS>(
+			static_cast<long>( purchaseSelection->getCost() - LogisticsData::instance->getCBills() ) );
+	setDefsElementHelpReason( "game.mcl_mdollar.button.buy_button", buyReason );
 	if ( !pCurBuy &&
 		userInput->isLeftClick() && buttons[1].pointInside( userInput->getMouseX(), userInput->getMouseY() ) )
 	{

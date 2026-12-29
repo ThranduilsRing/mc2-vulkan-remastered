@@ -11,7 +11,7 @@ namespace mc2::options::autoquality {
 
 namespace gp = mc2::options::gfxpanel;
 
-enum class Tier { Unknown, Software, SmallMemory, Standard, UltraAutoTextures, Ultra, Apple };
+enum class Tier { Unknown, Software, SmallMemory, Standard, UltraAutoTextures, Ultra, Apple, Deck };
 
 inline constexpr unsigned long long kMiB = 1024ull * 1024ull;
 // Cards report a little under their marketing size; the slack keeps a "6 GB" and a "3 GB" card in their class.
@@ -27,6 +27,7 @@ struct Pick {
     // Tier-specific cost cuts on top of the preset (engine tuning, not player rows). 0 / -1 = the preset's own value.
     float renderScale = 0.f;
     int terrainLadder = -1;
+    bool rayTraced = true;   // ray-traced sun and tree shadows as applyPick leaves them (off for the Steam Deck tier)
 };
 
 // Apple GPUs (every Mac): the M1 Air held 24 fps on mc2_01 and 16 on mc2_10 at full scale, with the terrain fragment pass 75% of the GPU frame.
@@ -36,15 +37,24 @@ struct Pick {
 inline constexpr float kAppleRenderScale = 0.7f;
 inline constexpr int kAppleTerrainLadder = 61;
 
+// Steam Deck (AMD 0x1002 device 0x163F LCD or 0x1435 OLED): measured on mc2_24 at 1280x800, graphics ms per frame: Low 14.5; Medium 27.9 and 28.6;
+// Medium at 75% render scale 18.5 and 20.9, and the picture at 75% is hard to tell from full resolution. So the Deck gets Medium's rows at 75%
+// scale with ray-traced shadows off, instead of Low (no shadows and a blurred ground). Other shared-memory cards keep dividing memory by four.
+inline constexpr float kDeckRenderScale = 0.75f;
+inline bool isSteamDeck(const DeviceInfo& d) {
+    return d.vendorId == 0x1002 && (d.deviceId == 0x163F || d.deviceId == 0x1435);
+}
+
 // Data behind the thresholds: Intel HD 630 ran mc2_01 at 42 fps and Apple M1 at 30-43 fps on High; a GTX 1050 Ti (4 GB) ran 120-146 fps on High.
 // Integrated and unified-memory GPUs with enough memory therefore stay on High (Ultra adds texture tier 3, soft + lit particles and sharpening).
-// Under 2.9 GiB High does not fit (a mission takes about 2 GiB) and the game would end at mission load: those start on Low. The game may use a
-// quarter of shared memory (RenderCore::gpuHeapAvailable), so that quarter is the size of an integrated GPU.
+// Under 2.9 GiB High does not fit (a mission takes about 2 GiB) and the game would end at mission load: those start on Low. The automatic choice
+// keeps dividing shared memory by four for the other integrated cards; the renderer's residency budget now allows half of a unified heap.
 inline Pick pickPreset(const DeviceInfo& d) {
     if (!d.known) return {Tier::Unknown, gp::Preset::High, false, "device unknown"};
     if (d.type == 4) return {Tier::Software, gp::Preset::Low, false, "software device"};
     const unsigned long long mib = (d.unifiedMemory ? d.vramBytes / 4 : d.vramBytes) / kMiB;
     if (d.apple) return {Tier::Apple, mib < kAppleHighMiB ? gp::Preset::Low : gp::Preset::High, false, "Apple GPU: 70% render scale, lean terrain shading", kAppleRenderScale, kAppleTerrainLadder};
+    if (isSteamDeck(d)) return {Tier::Deck, gp::Preset::Medium, false, "Steam Deck: Medium at 75% render scale, ray-traced shadows off", kDeckRenderScale, -1, false};
     if (mib < kUltraMiB) return {Tier::SmallMemory, gp::Preset::Low, false, "under 3 GiB of video memory for the game"};
     if (d.type != 2 && d.type != 3) return {Tier::Standard, gp::Preset::High, false, "integrated or unified memory"};
     if (mib >= kUltraTexturesMiB) return {Tier::Ultra, gp::Preset::Ultra, false, "discrete, 6 GiB or more"};
@@ -56,14 +66,13 @@ inline void applyTierCuts(const Pick& p, RenderOptions& r) {
     if (p.terrainLadder >= 0) r.terrainLadder = p.terrainLadder;
 }
 
-// Apply the pick to the settings. Ray tracing stays on in every tier (the Low and Medium presets turn it off; the owner wants it on wherever the
-// card supports it, and publish() forces it off where it does not).
+// Apply the pick to the settings. Ray tracing stays on in every tier except the Steam Deck tier (the Low and Medium presets turn it off; the owner
+// wants it on wherever the card supports it, and publish() forces it off where it does not).
 inline void applyPick(const Pick& p, RenderOptions& r, gp::Toggles& t) {
     gp::applyPreset(p.preset, r, t);
     applyTierCuts(p, r);
     if (p.textureAuto) r.textureQuality = -1;
-    r.rtSunShadows = true;
-    r.rtTreeShadows = true;
+    r.rtSunShadows = r.rtTreeShadows = p.rayTraced;
 }
 
 // True when options.cfg already holds a graphics-panel key: the player (or version 0.1) saved graphics settings, so nothing is chosen for them.
@@ -84,8 +93,9 @@ inline Shown shownPreset(const RenderOptions& r, const gp::Toggles& t, const Dev
         if (r2 == r && t2 == t) return {static_cast<gp::Preset>(i), false};
         if (static_cast<gp::Preset>(i) == pickPreset(d).preset) {   // the preset as the card's tier tunes it
             RenderOptions r3 = r2;
-            applyTierCuts(pickPreset(d), r3);
-            r3.rtSunShadows = r3.rtTreeShadows = true;   // as applyPick leaves it: Low alone turns it off
+            const Pick pick = pickPreset(d);
+            applyTierCuts(pick, r3);
+            r3.rtSunShadows = r3.rtTreeShadows = pick.rayTraced;   // as applyPick leaves it (off only for the Steam Deck tier)
             clampToDevice(r3, d);
             if (r3 == r && t2 == t) return {static_cast<gp::Preset>(i), false};
         }

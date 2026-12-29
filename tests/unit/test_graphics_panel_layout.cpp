@@ -151,6 +151,7 @@ TEST_CASE("graphics layout/the renderer's clamped font is what the fit check bud
         for (int page = 0; page < 4; ++page) {   // main, advanced, controls, accessibility
             const bool adv = page == 1, ctl = page == 2, acc = page == 3;
             CAPTURE(ky); CAPTURE(page);
+            if (ctl) continue;   // CONTROLS scrolls inside its window at every size (the gamepad rows of 1557 alone are taller than the page)
             const float sc = gl::tabsSpacingScale(adv, ctl, acc, ky);
             CHECK(sc > 0.f);
             CHECK(gl::pagePixelsNeeded(adv, ctl, acc, ky, sc, sc < 1.f) <= gl::pageAvailPixels(adv || ctl || acc, ky));   // no scrolling in whole pixels
@@ -161,4 +162,47 @@ TEST_CASE("graphics layout/the renderer's clamped font is what the fit check bud
     // 1920x1080 and 4096x2160 keep the approved look (no tightening).
     for (const float ky : {1.8f, 2.0f, 2.13f})
         CHECK(gl::tabsSpacingScale(false, false, false, ky) == 1.f);
+}
+
+TEST_CASE("graphics layout/small screens grow rows to readable pixels and keep 1080 unchanged") {
+    CHECK(gl::smallScreenScale(1080.f, 1.8f) == 1.f);
+    CHECK(gl::smallScreenScale(1440.f, 2.4f) == 1.f);
+    const gl::Metrics small = gl::metricsFor(800.f, 1.2f);
+    CHECK(gl::framePitch(small) * 1.2f >= 24.f);
+    CHECK(gl::uiFontPx(small.font, 1.2f) >= 10);
+    CHECK(gl::uiFontPx(small.font, 1.2f) + 2.f * small.framePadY * 1.2f >= 20.f);
+    CHECK(gl::metricsFor(1080.f, 1.8f).font == gl::metrics().font);
+    CHECK(gl::metricsFor(1440.f, 2.4f).spacingY == gl::metrics().spacingY);
+    CHECK(gl::uiFontPx(gl::metricsFor(800.f, 0.75f).font, 0.75f) == gl::uiFontPx(small.font, 1.2f));
+    CHECK(small.labelFrac <= 0.5f);
+    CHECK(gl::columnWidth(gl::plan(false, false, false, 0)) * (1.f - small.labelFrac) >= gl::columnWidth(gl::plan(false, false, false, 0)) * 0.5f);
+}
+
+TEST_CASE("graphics layout/audio, gameplay and hotkeys pages: 27 px click areas, readable font, larger windows untouched (1567)") {
+    CHECK(gl::unitsFor(gl::kClickPx, 1.2f) * 1.2f >= gl::kClickPx);
+    CHECK(gl::unitsFor(gl::kClickPx, 1.6f) * 1.6f >= gl::kClickPx);
+    const gl::IRect lowArrow = gl::growTo({73, 52, 11, 19}, 17, 23, -1), highArrow = gl::growTo({255, 52, 11, 19}, 17, 23, 1);
+    CHECK((lowArrow.x + lowArrow.w == 84 && lowArrow.y == 50 && lowArrow.h == 23 && highArrow.x == 255 && highArrow.w == 17));   // grows away from the slider, around the middle
+    CHECK(gl::growTo({10, 10, 40, 40}, 17, 23).x == 10);   // never shrinks
+    CHECK(gl::pageFontPx(11, 1.2f, gl::smallScreenScale(800.f, 1.2f)) >= 20);
+    CHECK(gl::pageFontPx(17, 1.2f, 2.f) == gl::pageFontPx(12, 1.2f, 2.f));   // the 14 / 17 unit fonts are capped at 12 units
+    CHECK(gl::smallScreenScale(1080.f, 1.8f) == 1.f);
+}
+
+TEST_CASE("graphics layout/grown colour swatch ends before the next at kx 1.28") {
+    const int w = gl::swatchWidth(16, gl::unitsFor(gl::kClickPx, 1.28f));
+    CHECK(w > 16);
+    CHECK(140 + w <= 159);
+}
+
+TEST_CASE("graphics layout/unit colours palette and CUSTOM COLOR panel stay inside the page (1578)") {
+    CHECK(gl::unitColorsLayoutClear());
+    const gl::IRect a = gl::swatchRect(0), b = gl::swatchRect(1), c = gl::swatchRect(gl::kSwatchCols), last = gl::swatchRect(31);
+    CHECK(b.x - a.x == gl::kSwatchPitchX);
+    CHECK(c.y - a.y == gl::kSwatchPitchY);
+    CHECK(last.x + last.w == gl::kPaletteX + gl::kSwatchCols * gl::kSwatchW + (gl::kSwatchCols - 1) * gl::kSwatchGapX);
+    const gl::Rect page{0.f, 0.f, gl::kPageW, gl::kOptionsPageH};
+    CHECK(gl::insideRect(gl::kUnitColorsRegion, page));
+    for (int i = 0; i < gl::kSwatchCols * gl::kSwatchRows; ++i)
+        CHECK(gl::insideRect(gl::rectOf(gl::swatchRect(i)), gl::kUnitColorsRegion));
 }

@@ -26,6 +26,7 @@ RELEASE_TREE = Path(__file__).resolve().parent.parent / "build64-release"
 BUILD = "MC2_COMPILE_CACHE=0 MC2_NINJA_TREE=build64-release py -3 scripts/ninja_build.py mc2 mc2_asset_viewer mc2_mod_load"
 BUILT = {name: name for name in ("mc2.exe", "crashpad_handler.exe", "mc2res_64.dll")}   # staged name -> where the build tree makes it
 BUILT[EDITOR] = "out/tools/editor_launcher/Mission Editor Launcher.exe"
+BUILT["mc2_updater.exe"] = "out/tools/mc2_updater/mc2_updater.exe"   # 1560: the update helper, a stale copy would ship in the update zip
 CACHED = re.compile(r"^(MC2_COMPILE_CACHE:\w+=(ON|TRUE|YES|Y|1)|CMAKE_\w+_COMPILER_LAUNCHER:\w+=.+)$", re.M | re.I)
 
 

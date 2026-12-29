@@ -172,6 +172,14 @@ gosFX::Effect__Specification::Effect__Specification(
 	//
 	unsigned event_count;
 	*stream >> event_count;
+	const size_t eventBytes = sizeof(Stuff::Scalar) + 2 * sizeof(unsigned) + 12 * sizeof(float);
+	if (event_count > stream->GetBytesRemaining() / eventBytes)
+	{
+		// More events than the stream can hold: refuse the whole spec; Create drops it from the library.
+		m_valid = false;
+		stream->SetPointer(static_cast<DWORD>(stream->GetSize()));
+		return;
+	}
 	m_events.reserve(event_count);
 	while (event_count-- > 0)
 	{
@@ -260,15 +268,23 @@ gosFX::Effect__Specification*
 	Check_Object(stream);
 	Stuff::RegisteredClass::ClassID class_id;
 	*stream >> class_id;
+	if (static_cast<unsigned>(class_id) >= Stuff::ClassIDCount)
+		return nullptr;
 	gosFX::Effect::ClassData* class_data =
 		Cast_Pointer(
 			gosFX::Effect::ClassData*,
 			Stuff::RegisteredClass::FindClassData(class_id)
 		);
+	if (!class_data || !class_data->specificationFactory)
+		return nullptr;
 	Check_Object(class_data);
 	Check_Pointer(class_data->specificationFactory);
 	gosFX::Effect__Specification *spec =
 		(*class_data->specificationFactory)(stream, gfx_version);
+	if (!spec || !spec->m_valid) {
+		delete spec;
+		return nullptr;
+	}
 	Register_Object(spec);
 	return spec;
 }

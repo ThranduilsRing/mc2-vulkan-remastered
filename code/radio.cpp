@@ -195,7 +195,13 @@ long i, roll, callsign, fragmentNum, dropOut = 0;
 	// on or off: the ping is for players who cannot hear the radio. No random draw and no sim state is touched here.
 	if (owner && enabled && mc2::alerts::isAlertCall(msgType) && mc2::options::runtimePreferences().alertPings &&
 		owner->getTeam() && owner->getTeam() == Team::home)
-		mc2::alerts::request(owner);
+	{
+		if (MoverPtr unit = owner->getVehicle())
+		{
+			const glm::vec3 at = unit->getPosition();
+			mc2::alerts::request(owner, at.x, at.y, at.z, gos_GetElapsedTime(1));
+		}
+	}
 
 	if (!useSound)
 		return(NO_PLAY);

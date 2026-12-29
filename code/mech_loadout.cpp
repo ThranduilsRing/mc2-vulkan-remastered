@@ -15,6 +15,7 @@
 #include <optional>
 #include <tracy/Tracy.hpp>
 #include "armor_alloc.h"
+#include "../GameOS/gameos/load_scope.h"
 
 
 constexpr float ARMOR_POINTS_PER_NEWARMOR = 32.0f;
@@ -151,7 +152,7 @@ long BattleMech::initFromChassis(DWORD variantNum, std::string_view chassis)
 
 	// CSV file open.  Variant Num controls offsets to data in the file.	
 	// Same rules as before,  Rows start at one.  Columns start at zero.
-	char thisMechName[128];
+	char thisMechName[128] = {0};
 	mechFile.readString(3,2,thisMechName,127);
 	strncpy(name, thisMechName, MAXLEN_MOVER_NAME - 1);
 	name[MAXLEN_MOVER_NAME-1] = '\0';
@@ -188,13 +189,18 @@ long BattleMech::initFromChassis(DWORD variantNum, std::string_view chassis)
 	result = mechFile.readString( 23 + ( 97 * variantNum ), 2, variantName, 63 );
 	if (result == 1)
 	{
+		variantName[0] = '\0';
 		mc2::content::error(mc2::content::Kind::ObjectType, static_cast<const char*>(csvName), "missing variant; using variant zero");
 		variantNum = 0;
 		variantID = 0;
 		result = mechFile.readString( 23 + ( 97 * variantNum ), 2, variantName, 63 );
 		if (result == 1)
+		{
+			variantName[0] = '\0';
 			mc2::content::error(mc2::content::Kind::ObjectType, static_cast<const char*>(csvName), "missing variant zero");
+		}
 	}
+	variantName[63] = '\0';
 
 	status = 0;
 
@@ -526,7 +532,7 @@ long BattleMech::initFromChassis(DWORD variantNum, std::string_view chassis)
 		mechFile.readUChar(114 + (97 * variantNum), stupidNewSageColumns[curLocation], internalStructure);
 		body[curLocation].curInternalStructure = internalStructure;
 
-		float damageLevel = static_cast<float>(body[curLocation].curInternalStructure) / body[curLocation].maxInternalStructure;
+		float damageLevel = (body[curLocation].maxInternalStructure > 0 ? static_cast<float>(body[curLocation].curInternalStructure) / body[curLocation].maxInternalStructure : 0.0f);
 
 		if (damageLevel <= 0.0)
 			body[curLocation].damageState = IS_DAMAGE_DESTROYED;
@@ -784,7 +790,7 @@ long BattleMech::initFromChassis(DWORD variantNum, std::string_view chassis)
 	chassisClass = std::to_underlying(getMechClass());
 
 	// logistics data needs to be initialized if you're going to get values
-	LogisticsData::instance->init();
+	{ MC2_LOAD_SCOPE("spawn.mech.initVariant.logisticsInit"); LogisticsData::instance->init(); }
 
 	cBills = 10;
 	LogisticsVariant* mechVariant = LogisticsData::instance->getVariant(variantName).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
@@ -871,7 +877,10 @@ bool BattleMech::resetComponents (long totalComponents, long *componentList, boo
 
 	for (long newItems = 0;newItems < totalComponents;newItems++)
 	{
-		switch (MasterComponent::masterList[componentList[newItems]].getForm())
+		const long componentId = componentList[newItems];
+		if (componentId < 0 || componentId >= MasterComponent::numComponents || componentId == 255)
+			continue;
+		switch (MasterComponent::masterList[componentId].getForm())
 		{
 			case COMPONENT_FORM_HEATSINK:
 				continue;
@@ -943,7 +952,10 @@ bool BattleMech::resetComponents (long totalComponents, long *componentList, boo
 
 	for (long i = 0; i < totalComponents; ++i)
 	{
-		auto& item = MasterComponent::masterList[componentList[i]];
+		const long componentId = componentList[i];
+		if (componentId < 0 || componentId >= MasterComponent::numComponents || componentId == 255)
+			continue;
+		auto& item = MasterComponent::masterList[componentId];
 		const auto form = item.getForm();
 		if (form != COMPONENT_FORM_WEAPON && form != COMPONENT_FORM_WEAPON_ENERGY &&
 			form != COMPONENT_FORM_WEAPON_BALLISTIC && form != COMPONENT_FORM_WEAPON_MISSILE &&
@@ -951,7 +963,7 @@ bool BattleMech::resetComponents (long totalComponents, long *componentList, boo
 			continue;
 		const long location = i < numPendingComponentLocations ? pendingComponentLocations[i] : -1;
 		const auto ammo = item.getWeaponAmmoMasterId();
-		if (!mountWeaponAmmo(componentList[i], location) || (ammo && !mountWeaponAmmo(ammo, location)))
+		if (!mountWeaponAmmo(componentId, location) || (ammo && !mountWeaponAmmo(ammo, location)))
 			return false;
 	}
 

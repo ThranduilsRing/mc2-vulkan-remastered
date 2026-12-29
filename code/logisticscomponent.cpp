@@ -22,6 +22,11 @@ LogisticsComponent.cpp			: Implementation of the LogisticsComponent component.
 #include "component_rules.h"
 #include "unit_display_name.h"
 
+bool LogisticsComponent::isAmmo() const
+{
+	return Type == COMPONENT_FORM_AMMO;
+}
+
 bool LogisticsComponent::isElectronics() const
 {
 	return Type == COMPONENT_FORM_SENSOR || Type == COMPONENT_FORM_ECM || Type == COMPONENT_FORM_PROBE;

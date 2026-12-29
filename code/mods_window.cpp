@@ -1,5 +1,6 @@
 #include "mods_window.h"
 #include "imgui.h"
+#include "gameos.hpp"
 #include "Platform/Process.hpp"
 #include "Platform/Dialog.hpp"
 #include "net/user_paths.h"
@@ -217,20 +218,25 @@ void reload() {
 
 bool suppressMenuUpdate() {
     if (!windowOpen) return false;
-    if (windowDrawn) { windowDrawn = false; return true; }
-    windowOpen = false;   // a window that stopped being drawn can never soft-lock the menu
-    return false;
+    if (!windowDrawn) { windowOpen = false; return false; }   // a window that stopped being drawn can never soft-lock the menu
+    windowDrawn = false;
+    return ImGui::GetCurrentContext() && ImGui::GetIO().WantCaptureMouse;
 }
+bool isOpen() { return windowOpen; }
 void closeWindow() { windowOpen = windowDrawn = loaded = false; }
 
 void drawWindow() {
     if (!ImGui::GetCurrentContext()) return;
     using namespace PlayerFrontEnd;
     const auto* viewport = ImGui::GetMainViewport();
-    const float uiScale = std::max(1.0f, viewport->WorkSize.y / 1080.0f);
-    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - 12, viewport->WorkPos.y + 56), ImGuiCond_Always, ImVec2(1, 0));
+    const float workH = std::max(1.0f, viewport->WorkSize.y);
+    const float textScale = std::max(1.0f, 1080.0f / workH);
+    const float layoutScale = std::max(1.0f, workH / 1080.0f) * textScale;
+    int canvasX = 0, canvasY = 0, canvasW = static_cast<int>(viewport->WorkSize.x), canvasH = static_cast<int>(viewport->WorkSize.y);
+    gos_ComputeUiCanvasBox(canvasW, canvasH, &canvasX, &canvasY, &canvasW, &canvasH);
+    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + canvasX + canvasW - 12, viewport->WorkPos.y + 56), ImGuiCond_Always, ImVec2(1, 0));
     ImGui::Begin("Mods entry", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDecoration);
-    ImGui::SetWindowFontScale(uiScale);
+    ImGui::SetWindowFontScale(layoutScale);
     if (ImGui::Button("MODS") && !windowOpen) { windowOpen = true; loaded = false; }
     ImGui::End();
     if (const auto& n = importNotice(); !n.text.empty()) {
@@ -249,19 +255,22 @@ void drawWindow() {
         if (again) retryImport(); else if (close) dismissImportNotice();   // after the last use of n
     }
     if (!windowOpen) return;
-    if (ImGui::IsKeyPressed(ImGuiKey_Escape)) { windowOpen = false; return; }
+    if (gos_GetKeyStatus(KEY_ESCAPE) == KEY_RELEASED) { windowOpen = false; return; }
     windowDrawn = true;
     if (!loaded) reload();
-    {   // a small game window: start inside it, not at the default (60,60) offset that pushes the right edge off screen
-        const auto* work = ImGui::GetMainViewport();
-        const float margin = 12 * uiScale;
-        ImGui::SetNextWindowPos(ImVec2(work->WorkPos.x + margin, work->WorkPos.y + margin), ImGuiCond_FirstUseEver);
-        ImGui::SetNextWindowSize(ImVec2(std::min(520 * uiScale, work->WorkSize.x - 2 * margin), std::min(380 * uiScale, work->WorkSize.y - 2 * margin)), ImGuiCond_FirstUseEver);
+    {   // start inside the visible UI canvas, not in the letterbox bar or at the default offset
+        const float margin = 12 * layoutScale;
+        ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + canvasX + margin, viewport->WorkPos.y + canvasY + margin), ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowSize(ImVec2(std::min(520 * layoutScale, std::max(100.0f, canvasW - 2 * margin)),
+            std::min(380 * layoutScale, std::max(100.0f, canvasH - 2 * margin))), ImGuiCond_FirstUseEver);
     }
     ImGui::Begin("Mods", &windowOpen, ImGuiWindowFlags_NoSavedSettings);
+    ImGui::SetWindowFontScale(textScale);
+    if (ImGui::Button("Close")) windowOpen = false;
+    ImGui::Separator();
     ImGui::TextWrapped("Choices apply the next time the game starts.");
 #ifdef _WIN32
-    importpage::draw(uiScale);
+    importpage::draw(layoutScale);
 #else
     if (ImGui::CollapsingHeader("Import from another game"))
         ImGui::TextWrapped("Importing your own MechCommander 1, MechWarrior 4 or BattleTech mechs works on Windows only for now (the importer looks for mc2.exe).");

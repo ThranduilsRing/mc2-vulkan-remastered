@@ -265,7 +265,7 @@ TEST_CASE("frame pacing/options persist and caps resolve") {
     RenderOptions defaults;
     CHECK(defaults.frameRateLimit == 0);
     CHECK(defaults.vsync == 2);
-    for (int selection = 0; selection <= 6; ++selection) {
+    for (int selection = 0; selection <= 9; ++selection) {
         for (int vsync = 0; vsync <= 2; ++vsync) {
             std::string text = "[MechCommander2]\n";
             text = cfg::set(text, *find("FrameRateLimit"), std::to_string(selection));
@@ -274,7 +274,7 @@ TEST_CASE("frame pacing/options persist and caps resolve") {
             CHECK(cfg::loadFromText(loaded, text) == 2);
             CHECK(loaded.frameRateLimit == selection);
             CHECK(loaded.vsync == vsync);
-            const int expected[] = {0, 60, 120, 144, 165, 240, 180};
+            const int expected[] = {0, 60, 120, 144, 165, 240, 180, 30, 40, 45};
             CHECK(effectiveFrameCap(selection, 180, false, 0, true) == expected[selection]);
             CHECK(effectiveFrameCap(selection, 180, false, 0, false) == 90);
             CHECK(effectiveFrameCap(selection, 180, true, 0, true) == 0);
@@ -289,6 +289,6 @@ TEST_CASE("frame pacing/options persist and caps resolve") {
     CHECK(editorFrameCap(0) == 60);
     CHECK(editorFrameCap(240) == 60);
     CHECK(editorFrameCap(30) == 30);
-    CHECK(setFromText(defaults, *find("FrameRateLimit"), "7") != Verdict::Ok);
+    CHECK(setFromText(defaults, *find("FrameRateLimit"), "10") != Verdict::Ok);
     CHECK(setFromText(defaults, *find("VSync"), "3") != Verdict::Ok);
 }

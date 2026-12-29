@@ -485,6 +485,8 @@ void ControlGui::setRange( int Range )
 	for ( int i = 0; i < pTeam->getRosterSize(); ++i )
 	{
 		Mover* pMover = pTeam->getMover( i );
+		if ( !pMover )
+			continue;
 		if ( pMover->isSelected() && commanderIsHome(pMover->getCommander()) )
 		{
 			pMover->attackRange = Range;
@@ -502,6 +504,8 @@ int		ControlGui::getCurrentRange()
 	for ( int i = 0; i < pTeam->getRosterSize(); ++i )
 	{
 		Mover* pMover = pTeam->getMover( i );
+		if ( !pMover )
+			continue;
 		if ( pMover->isSelected() && commanderIsHome(pMover->getCommander()) )
 		{
 			if ( range != -1 && range != pMover->attackRange )
@@ -535,13 +539,15 @@ void ControlButton::render()
 		{
 			char buffer[256];
 			cLoadString( data->textID, buffer, 256 );
-			DWORD width;
-			int   visTop, visBot;
-			gos_TextSetAttributes( data->textFont.getTempHandle(), data->textColors[state], data->textFont.getSize(), true, true, false, false, 2 );
-			gos_TextVisualBounds( &width, &visTop, &visBot, buffer );
+			DWORD labelWidth;
+			int   inkTop, inkBottom;
+			gos_TextSetAttributes(
+				data->textFont.getTempHandle(), data->textColors[state],
+				data->textFont.getSize(), true, true, false, false, 2 );
+			gos_TextVisualBounds( &labelWidth, &inkTop, &inkBottom, buffer );
 
 			data->textFont.render( buffer, location[0].x,
-				(location[0].y + location[2].y)/2 - (visTop + visBot + 1)/2,
+				( location[0].y + location[2].y ) / 2 - ( inkTop + inkBottom + 1 ) / 2,
 				location[2].x - location[0].x,
 				location[2].y - location[0].y,
 				data->textColors[state], 0, 2 );

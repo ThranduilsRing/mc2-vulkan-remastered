@@ -7,6 +7,7 @@
 
 #include "gos_mech_batcher.h"
 #include "mech_feed_ready.h"
+#include "mech_late_queue.h"
 #include "mc2_diag_verbose.h"  // QUIET-DEFAULT-BUILD-1
 #include "gos_materials.h"       // gos_materials::init / shutdown / getProfileIndex (CPU profile table)
 #include "vk_feed_dump.h"        // VK-OFFLINE-PROOFS-1: MC2_VK_FEED_DUMP golden dump
@@ -89,11 +90,13 @@ extern float g_importedMechNormalStrength;
 extern bool s_geometryFinalized;
 extern bool s_pendingLateTypes;
 extern uint32_t s_lateStagedCount;
+MechLateQueue& lateQueue();   // types the sim worker registered; staged by the render thread in finalizePending()
 extern std::vector<uint8_t> s_stagingVbo;
 extern std::vector<uint32_t> s_stagingIbo;
 extern std::vector<GpuMechTypeLodRecord> s_typeLodRecords;
 extern std::vector<GpuMechPacket> s_packets;
 extern std::unordered_map<TypeLodKey, uint32_t, TypeLodKeyHash> s_typeLodIndex;
+extern std::vector<TypeLodKey> s_pendingReadyTypes;
 extern std::vector<PendingSubmit> s_pendingSubmits;
 extern std::vector<uint32_t> s_pendingPacketTex;  // retained; cleared wherever s_pendingSubmits is
 extern std::vector<GpuMechBone> s_pendingBones;   // retained bone stream; swapped into s_vkMechBoneSnapshot by writeBones

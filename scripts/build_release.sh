@@ -72,8 +72,8 @@ if [ "$(uname -s)" = Darwin ]; then
     mkdir -p "$STAGE/shaders/vulkan" "$OUTDIR"
     cp "$DEPLOY"/shaders/vulkan/*.spv "$STAGE/shaders/vulkan/"
     cp "$REPO/release/RELEASE_README_MACOS.md" "$STAGE/README.md"
-    cp "$REPO/license.txt" "$REPO/release/notices/CREDITS.txt" "$REPO/release/notices/EULA.txt" \
-       "$REPO/release/notices/LICENSES.md" "$REPO/release/notices/THIRD_PARTY_NOTICES.md" "$STAGE/"
+    cp "$REPO/LICENSE" "$REPO/release/notices/CREDITS.txt" "$REPO/release/notices/EULA.txt" \
+       "$REPO/release/notices/LICENSES.md" "$REPO/release/notices/microsoft-files.txt" "$REPO/release/notices/THIRD_PARTY_NOTICES.md" "$STAGE/"
     cp -r "$REPO/release/licenses" "$STAGE/licenses"
     ditto -c -k "$STAGE" "$OUTDIR/mc2-remastered-engine-macos-arm64.zip"
     exit 0
@@ -166,6 +166,10 @@ echo "[editor] building the editor launcher at $(git -C "$REPO" rev-parse --shor
 # launcher over v0.4's Mission Editor.exe, which left the install manifest and its seed disagreeing with the exe on disk.
 [ ! -e "$DEPLOY/.deployed_manifest.csv" ] || { echo "[editor] FAIL: DEPLOY is a deployed dev install ($DEPLOY has .deployed_manifest.csv); stage a release lane and point DEPLOY at it"; exit 1; }
 cp "$REPO/build64-release/out/tools/editor_launcher/Mission Editor Launcher.exe" "$DEPLOY/Mission Editor.exe"
+# 1560: the update helper the game starts (from its copy in .mc2-update/<version>/), built from the same commit, shipped beside mc2.exe.
+echo "[updater] building mc2_updater at $(git -C "$REPO" rev-parse --short=12 HEAD)"
+(cd "$REPO" && MC2_COMPILE_CACHE=0 MC2_NINJA_TREE=build64-release py -3 scripts/ninja_build.py mc2_updater)
+cp "$REPO/build64-release/out/tools/mc2_updater/mc2_updater.exe" "$DEPLOY/mc2_updater.exe"
 # This also refuses a staged mc2.exe that build64-release did not make: a release never holds objects of the shared compile cache.
 py -3 "$REPO/scripts/check_release_editor.py" "$DEPLOY"
 # $DEPLOY (never a dev install, checked above) plays for the pipeline seed below: it must hold the baked ground the release
@@ -484,7 +488,7 @@ if [ -n "$PRIOR_ZIPS" ]; then
 fi
 if [ "$SEED_MANIFEST" = "AUTO" ]; then
     SEED_MANIFEST="$(mktemp -d)/pipeline_recipes.bin"
-    py -3 "$REPO/tools/record_pipeline_seed.py" --install "$DEPLOY" --out "$SEED_MANIFEST" || { echo "[seed] FAIL: could not record the seed (needs a GPU on this machine); set MC2_RELEASE_NO_SEED=1 to ship without one"; exit 1; }
+    py -3 "$REPO/tools/record_pipeline_seed.py" --install "$DEPLOY" --missions mc2_01,mc2_01@low,mc2_01@deck --out "$SEED_MANIFEST" || { echo "[seed] FAIL: could not record the seed (needs a GPU on this machine); set MC2_RELEASE_NO_SEED=1 to ship without one"; exit 1; }
 fi
 if [ -n "$SEED_MANIFEST" ]; then
     py -3 "$REPO/tools/make_pipeline_seed.py" --manifest "$SEED_MANIFEST" --exe "$STAGE/engine/mc2.exe"         --shaders "$STAGE/engine/shaders/vulkan" --force-validate --install "$STAGE/engine/shaders/vulkan"         || { echo "[seed] FAIL: the manifest does not belong to this mc2.exe; record a new one (see --help)"; exit 1; }
@@ -536,6 +540,7 @@ if [ -f "$DEPLOY/Mission Editor.exe" ]; then
     cp "$DEPLOY/Mission Editor.exe" "$STAGE/engine/"
 fi
 cp "$DEPLOY/crashpad_handler.exe" "$STAGE/engine/"
+cp "$DEPLOY/mc2_updater.exe" "$STAGE/engine/"
 if [ -f "$STAGE/engine/Mission Editor.exe" ]; then
     printf '%s\r\n' '@echo off' 'cd /d "%~dp0" || exit /b 1' '"mc2.exe" --editor %* 2>editor-stderr.log' > "$STAGE/engine/run-editor.bat"
 fi
@@ -599,6 +604,8 @@ for required_cfg in hiprefs.cfg minprefs.cfg orgprefs.cfg prefs.cfg system.cfg; 
         echo "[engine] FAIL - $required_cfg missing from the engine stage (sniffer-loop regression)"; exit 1
     fi
 done
+# Sanity: the update helper ships beside mc2.exe (1560); the game opens the release page without it.
+[ -s "$STAGE/engine/mc2_updater.exe" ] || { echo "[engine] FAIL - mc2_updater.exe missing from the engine stage"; exit 1; }
 # Sanity: editor binary + launcher must ship (2026-05-25 editor+game shared install). Skip if DEPLOY doesn't have the
 # editor yet (allows running this script against a game-only install during dev).
 if [ -f "$DEPLOY/Mission Editor.exe" ]; then
@@ -617,6 +624,8 @@ fi
 echo "[pack] filling mc2-base-ptN.zip"
 py -3 "$REPO/scripts/release_packer.py" base --stage "$STAGE" --out "$OUTDIR"
 py -3 "$REPO/scripts/release_packer.py" guides --out "$OUTDIR"
+# Check the actual player parts before promotion, including incremental cuts.
+bash "$REPO/scripts/verify_startup_payload.sh" "$STAGE/engine" "$OUTDIR"
 for archive in "$OUTDIR"/*.zip; do
     bytes=$(wc -c < "$archive")
     if [ "$bytes" -ge 2147483648 ]; then

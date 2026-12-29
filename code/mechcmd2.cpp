@@ -85,6 +85,7 @@ std::unique_ptr<GameSoundSystem> ownedSoundSystem;
 
 
 // NS3: fastFiles/numFastFiles/maxFastFiles defined in mclib/fastfile.cpp (engine boundary).
+extern long ffLastError;
 
 long FilterState = gos_FilterNone;
 bool quitGame = FALSE;
@@ -524,7 +525,8 @@ void __stdcall InitializeGameEngine()
 					while (systemFile.readIdString(fastFileId,fileName,99) == NO_ERR)
 					{
 						bool result = FastFileInit(fileName);
-						if (!result)
+						// An absent file (ffLastError 2) is normal in the pak release: system.cfg lists FSTs it does not ship.
+						if (!result && ffLastError != 2)
 							STOP(("Unable to startup fastfiles.  Probably an old one in the directory!!"));
 	
 						fileNum++;
@@ -569,25 +571,47 @@ void __stdcall InitializeGameEngine()
 				if (result != NO_ERR)
 					Camera::MAX_PERSPECTIVE = 88.0f;
 
-				Camera::MAX_PERSPECTIVE = std::min(Camera::MAX_PERSPECTIVE, 90.0f);
+				Camera::MAX_PERSPECTIVE = std::max(0.0f, std::min(Camera::MAX_PERSPECTIVE, 90.0f));
 
 				result = systemFile.readIdFloat("MinPerspective",Camera::MIN_PERSPECTIVE);
 				if (result != NO_ERR)
 					Camera::MIN_PERSPECTIVE = 18.0f;
 
-				Camera::MIN_PERSPECTIVE = std::max(Camera::MIN_PERSPECTIVE, -89.0f);
+				Camera::MIN_PERSPECTIVE = std::max(-89.0f, std::min(Camera::MIN_PERSPECTIVE, 90.0f));
+				if (Camera::MIN_PERSPECTIVE > Camera::MAX_PERSPECTIVE) {
+					const float tmpPerspective = Camera::MIN_PERSPECTIVE;
+					Camera::MIN_PERSPECTIVE = Camera::MAX_PERSPECTIVE;
+					Camera::MAX_PERSPECTIVE = tmpPerspective;
+				}
+				if (Camera::MIN_PERSPECTIVE >= Camera::MAX_PERSPECTIVE) {
+					if (Camera::MAX_PERSPECTIVE > 0.0f)
+						Camera::MIN_PERSPECTIVE = std::max(0.0f, Camera::MAX_PERSPECTIVE - 1.0f);
+					else
+						Camera::MAX_PERSPECTIVE = 1.0f;
+				}
 
 				result = systemFile.readIdFloat("MaxOrtho",Camera::MAX_ORTHO);
 				if (result != NO_ERR)
 					Camera::MAX_ORTHO = 88.0f;
 
-				Camera::MAX_ORTHO = std::min(Camera::MAX_ORTHO, 90.0f);
+				Camera::MAX_ORTHO = std::max(0.0f, std::min(Camera::MAX_ORTHO, 90.0f));
 
 				result = systemFile.readIdFloat("MinOrtho",Camera::MIN_ORTHO);
 				if (result != NO_ERR)
 					Camera::MIN_ORTHO = 18.0f;
 
-				Camera::MIN_ORTHO = std::max(Camera::MIN_ORTHO, 0.0f);
+				Camera::MIN_ORTHO = std::max(0.0f, std::min(Camera::MIN_ORTHO, 90.0f));
+				if (Camera::MIN_ORTHO > Camera::MAX_ORTHO) {
+					const float tmpOrtho = Camera::MIN_ORTHO;
+					Camera::MIN_ORTHO = Camera::MAX_ORTHO;
+					Camera::MAX_ORTHO = tmpOrtho;
+				}
+				if (Camera::MIN_ORTHO >= Camera::MAX_ORTHO) {
+					if (Camera::MAX_ORTHO > 0.0f)
+						Camera::MIN_ORTHO = std::max(0.0f, Camera::MAX_ORTHO - 1.0f);
+					else
+						Camera::MAX_ORTHO = 1.0f;
+				}
 
 				result = systemFile.readIdFloat("AltitudeMinimum",Camera::AltitudeMinimum);
 				if (result != NO_ERR)
@@ -704,6 +728,10 @@ void __stdcall InitializeGameEngine()
 				result = optsFile.readIdLong("Difficulty",GameDifficulty);
 				if (result != NO_ERR)
 					GameDifficulty = 1;
+				if (GameDifficulty < 0)
+					GameDifficulty = 0;
+				else if (GameDifficulty > 3)
+					GameDifficulty = 3;
 					
 				result = optsFile.readIdBoolean("UnlimitedAmmo",useUnlimitedAmmo);
 				if (result != NO_ERR)
@@ -766,7 +794,10 @@ void __stdcall InitializeGameEngine()
 				if (result != NO_ERR)
 					TERRAIN_TXM_SIZE = 64;
                 else {
-                    TERRAIN_TXM_SIZE = static_cast<int>(tmp);
+                    const long terrainRes = tmp <= 0 ? 64 : (tmp >= 256 ? 256 : (tmp >= 128 ? 128 : 64));
+                    if (terrainRes != tmp)
+                        MC2_LOG(Io, Warn, "TerrainTextureRes={} is not a shipped tier (64/128/256); using {}", tmp, terrainRes);
+                    TERRAIN_TXM_SIZE = static_cast<int>(terrainRes);
                 }
 	
 				result = prefsFile.readIdLong("ObjectTextureRes", tmp);

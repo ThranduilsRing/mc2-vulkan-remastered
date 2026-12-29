@@ -81,5 +81,7 @@ void notePresented();
 uint64_t lastPresentedMs();
 // vkQueuePresentKHR outlived its bound and is still parked on its own thread (SLOW_FRAME row).
 void notePresentParked(bool parked);
+// Present worker: one step of a swapchain rebuild finished (idle, swapchain, images). Main's 30 s hang limit counts from the last step.
+void noteStep();
 bool presentParked();
 }

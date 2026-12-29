@@ -39,6 +39,9 @@ template<class Ubo> TerrainSpecKey terrainSpecKey(const Ubo& u, bool planar = fa
     if (u.concreteDetail < 0 || (u.concreteDetail & ~32) > 31) return {uint64_t{1} << 25}; // only the known concrete flag bits are carried
     for (unsigned i = 0; i < v.size(); ++i) {
         if (v[i] < 0 || v[i] > 3) return {uint64_t{1} << 25}; // generic preserves unsupported values
+        // Both terrain fragments read ID 31 only inside shorelineOn == 1.
+        // Keep validating unsupported values before folding this dead input.
+        if (i == 11 && u.shorelineOn != 1) continue;
         key.bits |= static_cast<uint64_t>(v[i]) << (2 * i);
     }
     key.quality = (u.bakedDetail != 0 ? 1u : 0u) | (u.groundAoShape > 0.0f ? 2u : 0u) | (u.groundAoMaterial > 0.0f ? 4u : 0u) | ((u.concreteDetail & 32) != 0 ? 8u : 0u) | (static_cast<uint32_t>((u.concreteDetail >> 2) & 7) << 4) | (debugView ? 128u : 0u);
@@ -71,8 +74,8 @@ public:
     }
     bool compiling() const { return pending_.valid(); }
     bool failed() const { return failed_; }
-    template<class Compile, class Retire>
-    Pipe* select(TerrainSpecKey key, bool enabled, Compile compile, Retire retire) {
+    template<class Compile, class Retire, class Launch>
+    Pipe* select(TerrainSpecKey key, bool enabled, Compile compile, Retire retire, Launch launch) {
         ++clock_;
         if (pending_.valid() && pending_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
             try {
@@ -95,9 +98,12 @@ public:
         if (stable_ >= 30 && !failed_ && !pending_.valid()) {
             const auto generation = generation_;
             try {
-                pending_ = std::async(std::launch::async, [key, generation, compile = std::move(compile)]() mutable {
+                pending_ = launch([key, generation, compile = std::move(compile)]() mutable {
                     return Result{key, generation, compile()};
                 });
+                // A busy or disabled pool leaves the general shader active.
+                // Back off instead of allocating a fresh task on every draw.
+                if (!pending_.valid()) stable_ = 1;
             } catch (...) { failed_ = true; }
         }
         return nullptr;
