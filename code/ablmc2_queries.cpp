@@ -7,6 +7,7 @@
 #include "utils/mc2log.h"
 #include "Gates/preferences_values.h"
 #include "Gates/match_settings.h"
+#include <algorithm>
 #include <cmath>
 #include <algorithm>
 #include <iterator>
@@ -547,8 +548,15 @@ void execGetAlarmTriggers (void) {
 	if (CurWarrior && CurAlarm >= 0 && CurAlarm < NUM_PILOT_ALARMS) {
 		if (CurAlarm == PILOT_ALARM_NO_MOVEPATH && objective_script_bridge::missionIsScriptHeld())
 			count = CurWarrior->getAlarmTriggers(CurAlarm, triggers);
-		else
-			count = CurWarrior->getEventHistory(CurAlarm, triggers);
+		else {
+			if (CurAlarm == PILOT_ALARM_PLAYER_ORDER) {
+				// Commands issued within one brain interval all stay pending: the script must see the latest (Guard after Move) first.
+				count = CurWarrior->getAlarmTriggers(CurAlarm, triggers);
+				std::reverse(triggers, triggers + count);
+			}
+			if (count == 0)
+				count = CurWarrior->getEventHistory(CurAlarm, triggers);
+		}
 	}
 	ABLi_pushInteger(abl::copyIntArray(output, {triggers, static_cast<size_t>(count)}, "getalarmtriggers_truncated"));
 }
