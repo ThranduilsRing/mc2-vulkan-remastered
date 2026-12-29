@@ -319,6 +319,44 @@ TEST_CASE("logistics: an empty File Name cell is skipped and a mech already in i
     CHECK(add.find("if ( pMech->getForceGroup() == slot )") != std::string::npos);
 }
 
+TEST_CASE("1665 closing the game on the won mission's result pages finishes and saves it once") {
+    const std::string header = readSource("code/missionresults.h");
+    const std::string results = readSource("code/missionresults.cpp");
+    const std::string logistics = readSource("code/logistics.cpp");
+    const std::string frame = readSource("code/mechcmd2_frame.cpp");
+    CHECK(header.find("void closeOnQuit();") != std::string::npos);
+    CHECK(header.find("bool finalWin = false;") != std::string::npos);
+    const std::string close = slice(results, "void MissionResults::closeOnQuit()", "\n}");
+    REQUIRE_FALSE(close.empty());
+    CHECK(close.find("const bool finalSave = finalWin;") != std::string::npos);
+    CHECK(close.find("if ( MPlayer || ( !afterWin && !finalSave ) )") != std::string::npos); // nothing for multiplayer, a loss/abort, or a finished win
+    CHECK(close.find("pSalvageScreen->updateSalvage();") != std::string::npos); // ticked salvage is received, once
+    CHECK(close.find("end();") != std::string::npos);                            // the same save path, format unchanged
+    CHECK(close.find("setMissionCompleted") == std::string::npos);               // the reward is not paid twice
+    CHECK(close.find("promotePilot") == std::string::npos);                      // promotions were booked in begin(), not again here
+    CHECK(close.find("Dialog") == std::string::npos);                            // a failed save never opens a box that blocks the close
+    CHECK(close.find("IDS_FINAL_MISSION") != std::string::npos);                 // a won last mission saves its final result too
+    CHECK(close.find("saveMissionResult") != std::string::npos);
+    CHECK(results.find("saveAfterMission( pathOf( target.name ), file,") != std::string::npos);
+    const std::string own = slice(results, "bool MissionResults::beginOwnPage( bool lost )", "\nvoid MissionResults::begin()");
+    REQUIRE_FALSE(own.empty());
+    CHECK(own.find("finalWin = true;") != std::string::npos);
+    const std::string end = slice(results, "void MissionResults::end()", "\nvoid MissionResults::closeOnQuit()");
+    REQUIRE_FALSE(end.empty());
+    CHECK(end.find("finalWin = false;") != std::string::npos);
+    const std::string release = slice(logistics, "void Logistics::releaseAblModules (void)", "\n}");
+    REQUIRE_FALSE(release.empty());
+    CHECK(release.find("missionResults->closeOnQuit();") != std::string::npos);
+    const auto releaseCall = frame.find("logistics->releaseAblModules();");
+    const auto missionDestroy = frame.find("mission->destroy(false);");
+    REQUIRE(releaseCall != std::string::npos);
+    REQUIRE(missionDestroy != std::string::npos);
+    CHECK(releaseCall < missionDestroy);   // finishes the mission while its objects are still alive
+    const std::string closeCamp = slice(logistics, "void Logistics::closeCampaign (void)", "\n}");
+    REQUIRE_FALSE(closeCamp.empty());
+    CHECK(closeCamp.find("missionResults->finalWin = false;") != std::string::npos);
+}
+
 TEST_CASE("1657 storage rows keep hide-price settings and grouped prices") {
     const auto ctor = slice(readSource("code/mechlistbox.cpp"), "MechListBoxItem::MechListBoxItem(", "\nMechListBoxItem::~MechListBoxItem()");
     const size_t guard = ctor.find("if ( !s_templateItem )"), copy = ctor.find("*this = *s_templateItem;");
