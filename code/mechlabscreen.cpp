@@ -126,6 +126,7 @@ static void setCanonReadoutFor(std::string_view label)
 static std::string dropRefusal;
 static float dropRefusalTime = 0.f;
 static bool dragCancelled = false;
+static bool escapeUsedByDrag = false;
 static void showDropRefusal(std::string_view reason)
 {
 	dropRefusal = reason;
@@ -463,6 +464,7 @@ void MechLabScreen::begin()
 	canonStockNames.clear();
 	canonStem.clear();
 	dragCancelled = false;
+	escapeUsedByDrag = false;
 	previewPaused = false;
 	previewHeld = -1;
 	componentCount = 0;
@@ -817,7 +819,6 @@ void MechLabScreen::update()
 		return;
 
 	// Release edge, as every other screen: the press that cancels a component drag must not also leave the lab.
-	static bool escapeUsedByDrag = false;
 	if ( pDragComponent && userInput->getKeyDown( KEY_ESCAPE ) )
 		escapeUsedByDrag = true;
 	const bool escapeReleased = gos_GetKeyStatus( KEY_ESCAPE ) == KEY_RELEASED;
