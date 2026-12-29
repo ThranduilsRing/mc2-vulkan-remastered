@@ -1,0 +1,67 @@
+// vulkan_terrain_lean.h -- MC2_TERRAIN_LEAN: the ground in classes. Each class is the ground shader with some parts compiled out (spec constant 39);
+// every coarse quad is drawn by the first class whose removed parts that quad provably cannot use, else by the full shader. Pure CPU logic over
+// plain arrays, conservative (a margin around the quad, "not allowed" whenever data is missing). Nothing here knows Vulkan.
+#pragma once
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <vector>
+
+namespace vk_terrain_detail::lean {
+
+// The removable parts: the bits of spec constant 39. kTint (class picture) is not a part.
+// No sea-bed class: the water's absorption uses the depth where the ray enters, not the bed's, so no bed depth alone hides a bed.
+// There is no concrete bit: the cached ground's concrete weight is 1/255-rounded, not 0, on natural ground, so removing it changed pixels.
+enum Part : uint32_t { kRaysStatic = 1, kRaysMover = 2, kForest = 4, kShore = 16, kSteep = 32, kAll = 55, kTint = 64 };
+// The lean classes in priority order (what each removes). Index 0 of every per-class array is the full shader.
+inline constexpr std::array<uint32_t, 2> kClasses{kAll, kAll & ~kShore};
+inline constexpr uint32_t kClassCount = static_cast<uint32_t>(kClasses.size()) + 1;
+
+inline uint8_t classOf(uint32_t allowed) {
+    for (uint32_t c = 0; c < kClasses.size(); ++c)
+        if ((kClasses[c] & ~allowed) == 0) return static_cast<uint8_t>(c + 1);
+    return 0;
+}
+
+struct Inputs {
+    const float* heights = nullptr; int side = 0; float halfMap = 0.0f;   // one height per vertex, row = vertex y
+    const float* visual = nullptr; int visSide = 0;                         // the 4x bake (optional), (side-1)*4+1 per axis
+    float waterZ = 0.0f, shoreBand = 0.0f; bool shoreOn = false;            // z < waterZ + shoreBand is shore / sea
+    float maxGradient = 0.5f;                                               // rise/run; nz >= 0.894 below it (the shader's cliff terms are 0 from 0.85)
+};
+
+// What quad (qx, qy) allows from the ground data alone (casters and trees are stamped on top by block()).
+inline uint32_t allowedByGround(int qx, int qy, const Inputs& in) {
+    if (!in.heights || in.side < 2) return 0;
+    constexpr int kMargin = 1;   // vertices around the quad: filter footprints, the normals' taps, visual displacement
+    const int x0 = std::max(qx - kMargin, 0), y0 = std::max(qy - kMargin, 0);
+    const int x1 = std::min(qx + 1 + kMargin, in.side - 1), y1 = std::min(qy + 1 + kMargin, in.side - 1);
+    uint32_t a = kAll;
+    float zmin = 1e30f, gmax = 0.0f;
+    const auto scan = [&](const float* h, int side, int k, float step) {
+        const int ex = std::min(x1 * k, side - 1), ey = std::min(y1 * k, side - 1);
+        for (int y = y0 * k; y <= ey; ++y)
+            for (int x = x0 * k; x <= ex; ++x) {
+                const float z = h[static_cast<size_t>(y) * side + x];
+                zmin = std::min(zmin, z);
+                if (x < ex) gmax = std::max(gmax, std::abs(h[static_cast<size_t>(y) * side + x + 1] - z) / step);
+                if (y < ey) gmax = std::max(gmax, std::abs(h[static_cast<size_t>(y + 1) * side + x] - z) / step);
+            }
+    };
+    scan(in.heights, in.side, 1, 128.0f);
+    if (in.visual && in.visSide == (in.side - 1) * 4 + 1) scan(in.visual, in.visSide, 4, 32.0f);
+    if (in.shoreOn && zmin < in.waterZ + in.shoreBand) a &= ~kShore;
+    if (gmax > in.maxGradient) a &= ~kSteep;
+    return a;
+}
+
+// Take `bit` away from every quad of the patch (w x h quads from map quad ox, oy) that the world rectangle touches. quads = side - 1 per axis.
+inline void block(std::vector<uint8_t>& allowed, int ox, int oy, int w, int h, int quads, float halfMap, float x0, float y0, float x1, float y1, uint32_t bit) {
+    const auto cell = [&](float v) { return std::clamp(static_cast<int>(std::floor(v / 128.0f)), 0, quads - 1); };
+    const int xa = std::max(cell(x0 + halfMap) - ox, 0), xb = std::min(cell(x1 + halfMap) - ox, w - 1);
+    for (int y = std::max(cell(halfMap - y1) - oy, 0); y <= std::min(cell(halfMap - y0) - oy, h - 1); ++y)
+        for (int x = xa; x <= xb; ++x) allowed[static_cast<size_t>(y) * w + x] &= static_cast<uint8_t>(~bit);
+}
+
+}  // namespace vk_terrain_detail::lean

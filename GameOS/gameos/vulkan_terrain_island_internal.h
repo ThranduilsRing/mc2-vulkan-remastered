@@ -79,6 +79,7 @@ struct PatchMesh {
     mc2vk::OwnedBuffer vbo;
     mc2vk::OwnedBuffer ibo;
     uint32_t      indexCount = 0;
+    std::vector<uint16_t> idx; int mx = 0, my = 0;   // MC2_TERRAIN_LEAN: the indices as uploaded, mesh quads per axis (empty: not sortable)
     int           denseD = 0;   // TERRAIN-CLIFF-DISPLACE S1: visualMode-3 subdivision (0 = not a dense mesh)
 };
 
@@ -210,7 +211,9 @@ struct TerrainIsland : mc2vk::IslandState {
 
     // Drain before the shader/layout/device owners disappear.
     mc2::terrain::TerrainSpecVariants<mc2vk::OwnedPipeline> specVariants;
-    VkPipeline specSelected = VK_NULL_HANDLE;
+    mc2::terrain::TerrainSpecVariants<mc2vk::OwnedPipeline> leanVariants[3], leanSunVariants[3];   // MC2_TERRAIN_LEAN: the lean ground pipelines, one per class
+    VkPipeline specSelected = VK_NULL_HANDLE, leanSelected[3] = {};
+    mc2vk::OwnedBuffer leanCmdBuf[mc2vk::kMaxFramesInFlight]; VkDeviceSize leanCmdCap[mc2vk::kMaxFramesInFlight] = {};   // MC2_TERRAIN_LEAN: per class, one indirect command per patch draw
     uint64_t specLoggedKey = UINT64_MAX;
     VkPipeline specLoggedPipe = VK_NULL_HANDLE;
     bool specLoggedCompiling = false;
@@ -405,7 +408,7 @@ struct TerrainIsland : mc2vk::IslandState {
     TerrainIsland() = default;
     // retireIsland waits for GPU idle before reset (vulkan_context.cpp); failed
     // initialization also waits before fresh.reset (vulkan_terrain_island_run.cpp).
-    ~TerrainIsland() override { sunVariants.drain(); specVariants.drain(); gpuTimer.destroy(); }
+    ~TerrainIsland() override { sunVariants.drain(); specVariants.drain(); for (auto& v : leanVariants) v.drain(); for (auto& v : leanSunVariants) v.drain(); gpuTimer.destroy(); }
 };
 
 const uint32_t kOvlTexPerPool = 480;   // textures per pool of the overlay's descriptor chain

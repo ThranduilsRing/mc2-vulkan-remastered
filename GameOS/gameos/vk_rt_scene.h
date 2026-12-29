@@ -31,6 +31,7 @@
 #include <mdspan>
 #include <optional>
 #include <span>
+#include <array>
 #include <vector>
 
 namespace mc2vk::rt {
@@ -435,6 +436,9 @@ void prewarmTerrainSunVisibility(const Mc2TerrainTier1Feed& feed, bool fineHeigh
 // waterFloorZ (the water island only): appends sunCasterOccupancy for receivers at or above that height to binding 3.
 bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ = std::nullopt);
 bool sunMoversDemanded();
+// Terrain classes (MC2_TERRAIN_LEAN): the world rectangles (x0, y0, x1, y1) where a ground sun ray could meet a static caster, and where it could meet
+// a live mover; false = unknown (sun unreadable or too low). Trees are not included: the caller has their positions.
+bool sunReachRects(float floorZ, std::vector<std::array<float, 4>>& statics, std::vector<std::array<float, 4>>& movers);
 bool sunMoversReady();
 // True when recordMovers will place this live rigid leaf in the movers TLAS (its shadow is ray traced); false keeps it in the raster mover map.
 bool liveLeafTraced(uint32_t typeId, uint32_t instanceFlags);

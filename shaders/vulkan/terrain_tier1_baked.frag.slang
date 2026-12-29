@@ -35,6 +35,17 @@ float3 mv_lampPoolNormal(float3 wp, float3 macroN, float lod);
 #include "terrain/terrain_frame.slang"   // TerrainFrameUBO + set-0 resources + CSM shadow helpers
 [[vk::constant_id(38)]] const int kSp_debugView = 1;   // 0 = the scene debug views compiled out (host sets it while no debug view is active); the generic pipeline keeps them
 #define DV_ENABLED (kSp_debugView != 0)
+// LEAN: ground classes (MC2_TERRAIN_LEAN). Each bit compiles one part out, for quads the host proves cannot use it:
+// 1 static sun rays, 2 mover rays and mover shadow map, 4 forest floor, 16 shore/sand/sea, 32 steep rock/headland; 64 class tint.
+[[vk::constant_id(41)]] const int kSp_lean = 0;
+// TRIM (MC2_TERRAIN_TRIM): the hex-tiled rock relief runs only above this weight in percent, rescaled to start from nothing; concrete detail only above the 1/255 weight. 0 = as before.
+[[vk::constant_id(42)]] const int kSp_trimRock = 0;
+[[vk::constant_id(43)]] const int kSp_trimConcrete = 0;
+#ifdef MC2_LEAN_FORCE   // cost probe: the parts off on every pixel
+#define LM(b) (((MC2_LEAN_FORCE) & (b)) != 0 && kTerrainCache != 2)
+#else
+#define LM(b) ((kSp_lean & (b)) != 0 && kTerrainCache != 2)
+#endif
 #include "terrain/debug_view.slang"
 #ifdef MC2_RT_SUN_SHADOWS
 #define MC2_TERRAIN_RT_TREE_RECEIVER 1
@@ -65,7 +76,7 @@ float3 mv_lampPoolNormal(float3 wp, float3 macroN, float lod);
 [[vk::constant_id(29)]] const int kSp_visualMode = -1;
 #define TS_visualMode (kSp_visualMode < 0 ? uT.visualMode : kSp_visualMode)
 [[vk::constant_id(30)]] const int kSp_shorelineOn = -1;
-#define TS_shorelineOn (kSp_shorelineOn < 0 ? uT.shorelineOn : kSp_shorelineOn)
+#define TS_shorelineOn (LM(16) ? 0 : (kSp_shorelineOn < 0 ? uT.shorelineOn : kSp_shorelineOn))
 [[vk::constant_id(31)]] const int kSp_shorelineHasMask = -1;
 #define TS_shorelineHasMask (kSp_shorelineHasMask < 0 ? uT.shorelineHasMask : kSp_shorelineHasMask)
 #undef TLP_LAMP_NORMAL
@@ -565,7 +576,7 @@ void main() {
 
     // SEABED-CEMENT-1: cement words that bake under the sea (the mc2_02 dark square) take the seabed look, blending
     // in with water depth from the waterline so a pad that reaches the shore still reads as a pad in the shallows.
-    float seaCover = smoothstep(0.5, 3.0, uT.shorelineWaterElev - v_worldPos.z);
+    float seaCover = LM(16) ? 0.0 : smoothstep(0.5, 3.0, uT.shorelineWaterElev - v_worldPos.z);
     roadCoverage *= 1.0 - seaCover;
     if (cementHit || pureConcrete > 0.0) {
         base = lerp(base, seabedBase, seaCover);
@@ -610,6 +621,7 @@ void main() {
         if (kGroundSkipDetail != 0) tc = terrainCacheSamplePart(v_worldPos.xy + seabedOffset, tcDx, tcDy, false);
         else tc = terrainCacheSample(v_worldPos.xy + seabedOffset, tcDx, tcDy);
         base = tc.albedo.rgb;
+        // Never zeroed in a lean class: the 8-bit neutral 0.5 reads back as 128/255, a 1/255 concrete weight on all natural ground.
         pureConcrete = saturate(tc.albedo.a * 2.0 - 1.0);
         tcSand = saturate(1.0 - tc.albedo.a * 2.0);
         cementHit = pureConcrete > 0.5;
@@ -618,11 +630,11 @@ void main() {
         else {
             if (kGroundSkipDetail != 0) tc.detail = terrainCacheSamplePart(v_worldPos.xy + seabedOffset, tcDx, tcDy, true).detail;
             cdRoad = tc.detail.a;
-            roadCoverage = pureConcrete * tc.detail.a;   // the road relief weight
+            roadCoverage = pureConcrete * cdRoad;   // the road relief weight
         }
     }
     float3 prelitBase = base;
-    float delitShare = (1.0 - pureConcrete) * (1.0 - smoothstep(0.55, 0.85, abs(baseNormal.z)));
+    float delitShare = LM(32) ? 0.0 : (1.0 - pureConcrete) * (1.0 - smoothstep(0.55, 0.85, abs(baseNormal.z)));
     const bool cliffReferenceEligible = !TS_authoredMaterialsOnly && TS_colormapReady != 0 &&
         (delitShare > 0.0 || (TS_lightingEnabled != 0 && TS_detailEnabled != 0 && pureConcrete < 1.0 &&
                              (TS_concreteDetail & 2) != 0 && cliffRockWeight(abs(baseNormal.z)) > 0.01));
@@ -668,7 +680,7 @@ void main() {
         // Cliff: desaturate + darken toward rock on steep MACRO slope (un-perturbed).
         float macroNzF3 = baseNormal.z;
         float cliffBlend = 1.0 - smoothstep(0.55, 0.85, abs(macroNzF3));
-        if (cliffBlend > 0.01) {
+        if (!LM(32) && cliffBlend > 0.01) {
             float luma = dot(baseColor, float3(0.299, 0.587, 0.114));
             float3  cliffColor = lerp(float3(luma), float3(uT.tintRockR, uT.tintRockG, uT.tintRockB), 0.6) * 1.0;   // was 0.8: darkened the slope skirt into a halo around cliffs
             // RAVINE-WEATHER-1: horizontal strata on the wall faces (banded by world height, gently warped in plan).
@@ -797,7 +809,7 @@ void main() {
     if (!TS_authoredMaterialsOnly && !TERRAIN_CUT_DETAIL && TS_lightingEnabled != 0 &&
         TS_detailEnabled != 0 && TS_detailReady != 0 && uT.detailStrength != 0.0 && pureConcrete < 1.0) {
         // The canopy mask shares the colormap atlas UVs and the forest normal layer's availability.
-        if (TS_colormapReady != 0 && texSize3D(u_matNormalArray).z > MAT_LAYER_FOREST)
+        if (!LM(4) && TS_colormapReady != 0 && texSize3D(u_matNormalArray).z > MAT_LAYER_FOREST)
             mv_forestMix = u_forestMask.SampleLevel(float2((v_worldPos.x - uT.atlasTopLeftX) * uT.atlasOneOverWorldUnits,
                                                        (uT.atlasTopLeftY - v_worldPos.y) * uT.atlasOneOverWorldUnits), 0.0).r;
         float grass = materialW.y * (1.0 - mv_forestMix) * (1.0 - pureConcrete) * (1.0 - seaCover)
@@ -911,7 +923,7 @@ void main() {
                 if ((TS_concreteDetail & 2) != 0) crApply(baseN, cliffDx * MATV_CLIFF_TS, cliffDy * MATV_CLIFF_TS, cliffLod, blocked, N, baseColor);
                 else if (TS_detailReady >= 2) mv_cliffMaterial(baseN, cliffLod, blocked, N, baseColor);
                 if (TS_detailReady != 0) crNavigable(baseN, cliffDx * MATV_CLIFF_TS, cliffDy * MATV_CLIFF_TS,
-                                                   (1.0 - blocked) * max(detailW.x, cliffRockWeight(abs(baseN.z))), N, baseColor);
+                                                   (1.0 - blocked) * saturate((max(detailW.x, cliffRockWeight(abs(baseN.z))) - float(kSp_trimRock) * 0.01) / (1.0 - float(kSp_trimRock) * 0.01)), N, baseColor);
                 if ((TS_concreteDetail & 4) != 0) crDesert(baseN, max(length(cliffDx), length(cliffDy)) * MATV_CLIFF_TS, gmFootprint, (1.0 - blocked) * (1.0 - pureConcrete), (TS_concreteDetail & 16) != 0, N, baseColor);
             }
             else if ((TS_concreteDetail & 8) != 0)   // authored-only biome (moon): its crater rock on the steep faces, everything else stays authored
@@ -930,7 +942,7 @@ void main() {
         float normalLight = clamp(max(dot(N, lightDir), normalLightFloor) / macroNdotL, 0.5, 1.5);
         // The cliff burnin already carries ambient. Only its sun share receives
         // another directional modulation; a back-facing face has no sun to occlude.
-        float cliffShare = (1.0 - pureConcrete) * (1.0 - smoothstep(0.55, 0.85, abs(baseNormal.z)));
+        float cliffShare = LM(32) ? 0.0 : (1.0 - pureConcrete) * (1.0 - smoothstep(0.55, 0.85, abs(baseNormal.z)));
         float cliffSun = cliffDirectShare(dot(macroN, lightDir), normalLightFloor);
         normalLight = lerp(normalLight, lerp(1.0, normalLight, cliffSun), cliffShare);
 
@@ -942,7 +954,7 @@ void main() {
         rtSunPixelWorld = rtSunFinestPixelWorld(cdWpDx, cdWpDy);   // sun cache screen-footprint switch (rt_terrain_sun_cache.glsl)
         rtSunPixelDx = ddx(v_worldPos); rtSunPixelDy = ddy(v_worldPos);   // the pixel's ground footprint for the cutout filter
 #endif
-        if (!TS_authoredMaterialsOnly && !TERRAIN_CUT_DETAIL && TS_concreteDetail != 0 && pureConcrete > 0.0) cdApply(cdRoad > 0.5 ? CD_LAYER_ROAD : CD_LAYER_PAD, v_worldPos.xy, cdWpDx, cdWpDy, lightDir, pureConcrete, baseColor, normalLight, cdSpec, N);
+        if (!TS_authoredMaterialsOnly && !TERRAIN_CUT_DETAIL && TS_concreteDetail != 0 && pureConcrete > (kSp_trimConcrete != 0 ? 1.5 / 255.0 : 0.0)) cdApply(cdRoad > 0.5 ? CD_LAYER_ROAD : CD_LAYER_PAD, v_worldPos.xy, cdWpDx, cdWpDy, lightDir, pureConcrete, baseColor, normalLight, cdSpec, N);
         if (roadCoverage > 0.0) {
             // The road follows the real terrain: carry the macro tilt through the detail normal and take the sun
             // relief relative to the flat slab the other cement receives (the albedo is unlit, unlike the colormap).
@@ -957,14 +969,22 @@ void main() {
         // floor. Cement receives both, exactly like the surrounding terrain.
         float3 shadowN=baseNormal;
         float staticS=TS_enableShadows!=0?terrainStaticShadow(v_worldPos):1.0;
-        float dynS=kPlanarReflection != 0 && kReflectCutMovers != 0 ? 1.0 : terrainDynamicShadow(v_worldPos,shadowN);
+        float dynS=(LM(2) || (kPlanarReflection != 0 && kReflectCutMovers != 0)) ? 1.0 : terrainDynamicShadow(v_worldPos,shadowN);
 #ifdef MC2_RT_SUN_SHADOWS
         // The ray result only matters below min(staticS, dynS) (shadow = min(M(staticS), dynS), M(x) >= x): that is its ceiling.
         RT_CENSUS_IF(TS_enableShadows!=0, RT_CENSUS_PIXELS);
-        if (TS_enableShadows!=0)
+        if (!LM(1) && TS_enableShadows!=0)
             staticS=rtSunTerrainTreeShadow(v_worldPos,shadowN,staticS,1.0);   // sun weight is world-fixed (a29940ac6): no screen-footprint fade
-        if (TS_enableShadows!=0 && v_worldPos.z>=uT.shorelineWaterElev)
-            staticS=min(staticS,rtSunShadowFactorCeil(v_worldPos,shadowN,moverFrame.sun.xyz,false,min(staticS,dynS)));
+        if ((!LM(1) || !LM(2)) && TS_enableShadows!=0 && v_worldPos.z>=uT.shorelineWaterElev) {
+            const float ceil0 = min(staticS,dynS);
+            float term = 1.0;
+            if (!LM(1) && !LM(2)) term = rtSunShadowFactorCeil(v_worldPos,shadowN,moverFrame.sun.xyz,false,ceil0);
+            else if (!LM(1)) term = rtSunShadowFactorCeilMover(v_worldPos,shadowN,shadowN,0.0,moverFrame.sun.xyz,false,ceil0,false,false);   // mover weight 0: no mover ray
+            else if (moverShadowFloor(0.4) < ceil0 && moverShadowFloor(0.4) < 0.999 && dot(shadowN,moverFrame.sun.xyz) > 0.0)   // the mover term alone
+                term = min(ceil0, lerp(moverShadowFloor(0.4), 1.0, rtSunMoverVisibilityEx(rtSunRing(v_worldPos,shadowN,moverFrame.sun.xyz,0.0,moverFrame.sun.w),false)));
+            else term = ceil0;
+            staticS=min(staticS,term);
+        }
 #endif
         float shadow = min(lerp(staticS, lerp(1.0, staticS, cliffSun), cliffShare), dynS);
         gbufShadow = shadow;
@@ -1174,6 +1194,8 @@ void main() {
     if (cached && kTerrainCache == 3) lit *= tc.weight.x * float3(0.6, 1.0, 0.6) + tc.weight.y * float3(1.0, 1.0, 0.5) + tc.weight.z * float3(1.0, 0.6, 0.6);
     float3 dvRgb;
     if (dvUnlit(dvSrcAlbedo, gbufN, dvRgb)) lit = dvRgb;
+    if (LM(64))   // class picture: magenta = everything off, yellow = shore kept
+        lit = lit * 0.35 + 0.65 * ((kSp_lean & 16) != 0 ? float3(1.0, 0.0, 1.0) : float3(1.0, 1.0, 0.0));
     fragColor = float4(lit, 1.0);   // opaque in-place (a=1, NOT premult)
 
     // ★TERRAIN GBuffer1: the real shading normal in rgb (guide buffer for temporal/denoise consumers) and

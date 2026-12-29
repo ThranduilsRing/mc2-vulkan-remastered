@@ -1739,6 +1739,49 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
     }
 }
 
+// Terrain classes (MC2_TERRAIN_LEAN). Each caster box grows by the ray reach (512, or less when it is lower) in every direction.
+bool sunReachRects(float floorZ, std::vector<std::array<float, 4>>& statics, std::vector<std::array<float, 4>>& movers) {
+    statics.clear();
+    movers.clear();
+    if (!State::exists()) return true;   // no ray scene: no ray shadow anywhere
+    State& s = State::instance();
+    if (!s.tlas) return true;
+    float sun[4]{};
+    if (!readMoverShadowSun(sun)) return false;
+    const float len = std::sqrt(sun[0] * sun[0] + sun[1] * sun[1] + sun[2] * sun[2]);
+    const float rise = len > 0.0f ? sun[2] / len - std::abs(sun[3]) : 0.0f;
+    if (!(rise > 0.01f)) return false;
+    const auto add = [&](std::vector<std::array<float, 4>>& out, float x0, float y0, float x1, float y1, float zTop) {
+        const float reach = std::min(512.0f, std::max(0.0f, zTop - floorZ) / rise) + 16.0f;
+        out.push_back({x0 - reach, y0 - reach, x1 + reach, y1 + reach});
+    };
+    for (const auto& instance : s.staticInst) {
+        if (!(instance.mask & (kMaskSunProp | kMaskCutout | kMaskTree))) continue;
+        const auto it = s.sunCasterBounds.find(instance.accelerationStructureReference);
+        if (it == s.sunCasterBounds.end()) return false;
+        const auto& local = it->second;
+        float lo[3], hi[3];
+        for (int axis = 0; axis < 3; ++axis) {
+            const auto& row = instance.transform.matrix[axis];
+            lo[axis] = hi[axis] = row[3];
+            for (int j = 0; j < 3; ++j) {
+                const float a = row[j] * local[j], b = row[j] * local[j + 3];
+                lo[axis] += std::min(a, b);
+                hi[axis] += std::max(a, b);
+            }
+        }
+        if (!std::isfinite(lo[0] + lo[1] + hi[0] + hi[1] + hi[2])) return false;
+        add(statics, lo[0], lo[1], hi[0], hi[1], hi[2]);
+    }
+    if (s.moverTlasDirty && s.instStage.empty() && s.moverLive != 0) return false;
+    for (const auto& instance : s.instStage) {   // live movers and rigid props: a generous box around the instance origin (a mech, its limbs and its weapons)
+        const float x = instance.transform.matrix[0][3], y = instance.transform.matrix[1][3];
+        if (!std::isfinite(x + y)) return false;
+        add(movers, x - 256.0f, y - 256.0f, x + 256.0f, y + 256.0f, floorZ + 512.0f);
+    }
+    return true;
+}
+
 bool sunMoversReady() {
     if (!State::exists()) return false;
     const State& s = State::instance();

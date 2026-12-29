@@ -28,6 +28,8 @@ struct TerrainSpecKey {
     }
     int32_t cliffFlat() const { return static_cast<int32_t>((quality >> 3) & 1u); }
     int32_t debugView() const { return static_cast<int32_t>((quality >> 7) & 1u); }
+    int32_t lean() const { return static_cast<int32_t>((quality >> 8) & 511u); }   // bits 8..16: spec constant 39 (MC2_TERRAIN_LEAN class mask, tint), 0 the full ground shader
+    TerrainSpecKey asLean(int mode) const { TerrainSpecKey k = *this; k.quality = (k.quality & ~(511u << 8)) | (static_cast<uint32_t>(mode & 511) << 8); return k; }
     bool operator==(TerrainSpecKey b) const { return bits == b.bits && formats == b.formats && quality == b.quality; }
     bool operator!=(TerrainSpecKey b) const { return !(*this == b); }
 };

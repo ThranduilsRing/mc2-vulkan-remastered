@@ -2779,6 +2779,15 @@ flags:
     doc: ""
     smoke_passthrough: true
     verified: true
+  - name: MC2_TERRAIN_LEAN
+    kind: Int
+    default: 0
+    rule: Prefix
+    owner: terrain
+    doc: "Lean ground pipeline for plain patches: 0 off, 1 on, 2 on with lean pixels tinted magenta."
+    range: {lo: 0, hi: 2, style: clamp}
+    smoke_passthrough: true
+    verified: true
   - name: MC2_TERRAIN_LIGHTING_GPU
     kind: Bool
     default: true
@@ -2914,6 +2923,14 @@ flags:
     rule: Lead0Kill
     owner: terrain
     doc: "Skip unused terrain taps and bypass cliff sampling when displacement is uniformly one. Set to 0 to keep all reads."
+    smoke_passthrough: true
+    verified: true
+  - name: MC2_TERRAIN_TRIM
+    kind: Bool
+    default: false
+    rule: Lead0
+    owner: terrain
+    doc: "Ground: rock relief only above weight 0.2, no concrete detail on the 1/255 weight. 1 = on."
     smoke_passthrough: true
     verified: true
   - name: MC2_TERRAIN_VISUAL_DISPLACE
