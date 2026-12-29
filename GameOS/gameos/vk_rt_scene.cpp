@@ -34,6 +34,7 @@
 
 #include "Gates/gate.h"
 #include "Gates/render_options.h"
+#include "Gates/preferences_values.h"
 #include "../../RenderCore/gpu_abi/GpuStaticPropInstance.h"
 #include "../../RenderWorld/RenderWorld.h"
 #include "../../code/render_view.h"
@@ -1156,7 +1157,7 @@ void censusTick(VulkanContext& ctx, State& s, uint64_t frame) {
 
 bool sunMoversDemanded() {
     const auto* ctx = rayContext();
-    return ctx && ctx->rt().rayQuery && mc2::options::current().rtSunShadows;
+    return ctx && ctx->rt().rayQuery && mc2::options::current().rtSunShadows && mc2::options::runtimePreferences().useShadows;
 }
 
 bool liveLeafTraced(uint32_t typeId, uint32_t instanceFlags) {
@@ -1179,7 +1180,7 @@ bool demanded() {
 
 VkAccelerationStructureKHR_T* sunShadowTlas() {
     VulkanContext* ctx = rayContext();
-    if (!ctx || !ctx->rt().rayQuery || !mc2::options::current().rtSunShadows || !State::exists()) return nullptr;
+    if (!ctx || !ctx->rt().rayQuery || !mc2::options::current().rtSunShadows || !mc2::options::runtimePreferences().useShadows || !State::exists()) return nullptr;
     State& s = State::instance();
     return (s.tlas ? s.tlas : s.moverTlas).get();   // no static snapshot (a map without props): the mover TLAS stands in
 }
