@@ -1064,7 +1064,7 @@ TEST_CASE("Options/1576: Escape in the DEFAULT question or a list, a pad rebind,
     CHECK(has(bodyOf(options, "void OptionsGraphics::drawPanel()"), "gpad::g_capturing = padRebind >= 0 || (gpad::g_capturing && gpad::g_heldSource >= 0);"));
     CHECK(has(options, "void OptionsGraphics::cancelCapture()"));
     CHECK(has(bodyOf(options, "OptionsXScreen::handleMessage("), "->cancelCapture();"));
-    CHECK(has(bodyOf(options, "void OptionsGraphics::drawPanel()"), "cancelCapture();"));
+    CHECK(has(bodyOf(options, "void OptionsGraphics::drawPanel()"), "accessPage = false;\n\t\t\t\t\tcancelCapture();\n\t\t\t\t}"));   // BACK ends a capture inside its braces
     CHECK(has(bodyOf(options, "void OptionsHotKeys::refreshHotKeyList()"), "setDefsListKeyboard(kListKey, false, true);"));
 }
 

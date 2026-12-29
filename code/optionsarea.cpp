@@ -833,7 +833,10 @@ void OptionsGraphics::drawPanel()
 			{
 				ImGui::SameLine(ImGui::GetContentRegionMax().x - advW);
 				if (ImGui::Button("BACK", ImVec2(advW, 0.f)))
-					advancedPage = controlsPage = accessPage = false; cancelCapture();
+				{
+					advancedPage = controlsPage = accessPage = false;
+					cancelCapture();
+				}
 				if (ImGui::IsItemHovered())
 					help = "Back to the main graphics options.";
 				return;
