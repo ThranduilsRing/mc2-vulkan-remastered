@@ -181,11 +181,9 @@ long MechWarrior::coreMoveTo (glm::vec3 location, unsigned long params) {
 
 	TacticalOrder tacOrder;
 	tacOrder.init(ORDER_ORIGIN_COMMANDER, TACTICAL_ORDER_MOVETO_POINT, false);
-	tacOrder.moveParams.wayPath.points[0] = location.x;
-	tacOrder.moveParams.wayPath.points[1] = location.y;
-	tacOrder.moveParams.wayPath.points[2] = location.z;
+	// A counted waypoint: equals() compares numPoints coordinates, so a zero count made every destination look the same.
+	tacOrder.addWayPoint(location, (run ? TRAVEL_MODE_FAST : TRAVEL_MODE_SLOW));
 	tacOrder.selectionIndex = -1;
-	tacOrder.moveParams.wayPath.mode[0] = (run ? TRAVEL_MODE_FAST : TRAVEL_MODE_SLOW);
 	tacOrder.moveParams.wait = wait;
 	tacOrder.moveParams.mode = (layMines ? MOVE_MODE_MINELAYING : MOVE_MODE_NORMAL);
 	tacOrder.moveParams.escapeTile = escape;
