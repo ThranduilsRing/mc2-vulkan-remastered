@@ -13,6 +13,7 @@
 #include "diagnostic_trace.h"
 #include "Gates/gate.h"
 #include "Gates/preferences_values.h"
+#include "../../mclib/camera.h"   // eye->bakeReferenceLighting
 #include "gameos.hpp"   // gos_GetUserDataDirectory
 #include "shadow_mask_asset.h"
 #include "gos_static_prop_registry_internal.h"
@@ -309,7 +310,10 @@ std::optional<ShadowBake::BakeKeys> ShadowBake::inputsReady(const ShadowBakeInpu
     if (side != store->mapSide()) return std::nullopt;
     if (refSunSetVersion_ != set.version()) {   // latched once per caster set: the bake reference, not the animated sun
         float lx = 0.0f, ly = 0.0f, lz = 1.0f;
-        gos_GetTerrainLightDir(&lx, &ly, &lz);
+        // The mission's bake reference sun, so an island recreated mid time-of-day (quality switch, late enable, progressed save) keys and projects the same.
+        const mc2::lighting::LightingState ref = eye ? eye->bakeReferenceLighting() : mc2::lighting::LightingState{};
+        if (ref.sunDir[0] != 0.0f || ref.sunDir[1] != 0.0f || ref.sunDir[2] != 0.0f) { lx = ref.sunDir[0]; ly = ref.sunDir[1]; lz = ref.sunDir[2]; }
+        else gos_GetTerrainLightDir(&lx, &ly, &lz);
         refSun_ = mc2shadow::clampSunAltitude({lx, ly, lz}, mc2ShadowMinSunAltDeg());
         refSunSetVersion_ = set.version();
     }

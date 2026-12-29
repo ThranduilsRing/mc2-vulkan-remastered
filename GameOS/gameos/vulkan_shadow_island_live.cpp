@@ -1448,22 +1448,22 @@ extern "C" void* mc2_vk_shadow_island_get_local_atlas_view() {
 // first build of the map. A consumer pairs the view with the light matrix of the same generation.
 // With the bake on, the static map is the bake's D16 object map (terrain, buildings, trees and props with the same static light matrix).
 extern "C" void* mc2_vk_shadow_island_get_object_view() {
-    const auto* s=parkedIsland(); return s?reinterpret_cast<void*>(s->bake.objectView()):nullptr;
+    const auto* s=parkedIsland(); return s&&mc2::options::runtimePreferences().useShadows?reinterpret_cast<void*>(s->bake.objectView()):nullptr;
 }
 
 extern "C" int mc2_vk_shadow_island_get_object_matrix(float* matrix16) {
     const auto* s=parkedIsland();
-    if (!s || !matrix16 || !s->bake.objectView()) return 0;
+    if (!s || !matrix16 || !s->bake.objectView() || !mc2::options::runtimePreferences().useShadows) return 0;
     std::memcpy(matrix16,s->bake.objectMatrix(),16*sizeof(float));
     return 1;
 }
 extern "C" int mc2_vk_shadow_island_bake_ready() {
     const ShadowIsland* s = parkedIsland();
-    return s && s->bake.ready() ? 1 : 0;
+    return s && s->bake.ready() && mc2::options::runtimePreferences().useShadows ? 1 : 0;
 }
 extern "C" void* mc2_vk_shadow_island_get_bake_mask_view() {
     const ShadowIsland* s = parkedIsland();
-    return s ? reinterpret_cast<void*>(s->bake.maskView()) : nullptr;
+    return s && mc2::options::runtimePreferences().useShadows ?reinterpret_cast<void*>(s->bake.maskView()) : nullptr;
 }
 
 extern "C" void* mc2_vk_shadow_island_get_tree_free_mask_view() {
