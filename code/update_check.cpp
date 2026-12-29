@@ -583,7 +583,7 @@ void Updater::run(int job, fs::path game) {
                 fs::remove(work / gone, removeEc);
                 if (removeEc) kept = true;
             }
-            if (kept) return fail("A downloaded file is damaged and cannot be removed. Close any program that holds it, or get the update from the release page.", true);
+            if (kept) return fail("A downloaded file is damaged and cannot be removed. Close any program that holds it, or get the update from the release page.");
             return fail(listFetchedNow ? "A downloaded file is damaged. It is fetched again: try again."
                                        : "A downloaded file does not match the checksum list. The list is fetched again: try again.");
         }
