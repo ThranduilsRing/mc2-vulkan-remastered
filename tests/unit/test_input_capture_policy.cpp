@@ -351,6 +351,11 @@ TEST_CASE("gui_window_policy: devices x owner x keyboard table") {
         CHECK((s.sendButton && s.buttonDown));
         s = pad.step(r.padHeld, 0.5f, 0.5f, r.padHeld, r.mouseHeld);
         CHECK((s.sendButton && !s.buttonDown) == r.releaseSent);
+        // the retained pad pointer (stick idle, A up) is still active: it must not end a held mouse button either
+        gui_window_policy::PadPointer kept;
+        kept.step(true, 0.5f, 0.5f, r.padHeld, r.mouseHeld);
+        s = kept.step(true, 0.5f, 0.5f, false, r.mouseHeld);
+        CHECK(s.buttonDown == r.mouseHeld);
     }
     struct KeyRow { bool claim, text, active, ringOwns; };
     const KeyRow keyRows[] = {

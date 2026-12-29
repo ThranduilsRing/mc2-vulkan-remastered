@@ -37,7 +37,7 @@ struct PadPointer {
             x = nx; y = ny;
             owns = down;
             held = down;
-            s = {true, x, y, true, owns};
+            s = {true, x, y, true, owns || mouseHeld};   // a retained pad pointer (A up) still sees the mouse button that is held
         } else if (owns || held) {
             s = {true, x, y, !mouseHeld, false};
             owns = false;
