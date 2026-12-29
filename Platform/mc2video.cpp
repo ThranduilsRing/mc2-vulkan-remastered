@@ -807,6 +807,8 @@ bool video_update(VideoSession* s)
                  (!s->audioEOF || reinterpret_cast<SoundSystem*>(soundSystem)->videoPCMSamplesConsumed() < s->audioFramesQueued)))
                 return false;
             s->eof = true;
+            // The finished picture stays for replay; the PCM stream must not block later speech.
+            releaseVideoAudio(s);
             return true;
         }
         if (s->decodedPTS < 0.0)
