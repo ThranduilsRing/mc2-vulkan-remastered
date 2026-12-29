@@ -243,11 +243,7 @@ void synthesize(const State& s, bool pilot, float uiScale, float dt, Synth* out,
         commandKey(kTactJump, down(kTactJump));
     }
     const int take = b.src[kTakeMech];
-    const bool takeTactical = take != kSrcLT && take != kSrcRT && take != b.src[kSelect] && take != b.src[kCommand] &&
-                              take != b.src[kRotateLeft] && take != b.src[kRotateRight] && take != b.src[kMenu] &&
-                              take != b.src[kTactSelectAll] && take != b.src[kTactPause] && take != b.src[kTactRangeShort] &&
-                              take != b.src[kTactRangeMedium] && take != b.src[kTactRangeLong] && take != b.src[kTactStop] &&
-                              take != b.src[kTactJump];
+    const bool takeTactical = takeMechTacticalEligible(b, take);
     key(SDL_SCANCODE_F8, down(kTakeMech) && (pilot || takeTactical));
     key(SDL_SCANCODE_ESCAPE, down(kMenu));
     if (out->cursorDx != 0.0f || out->cursorDy != 0.0f || out->aimDx != 0.0f || out->aimDy != 0.0f) out->any = true;
