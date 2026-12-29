@@ -210,13 +210,13 @@ bool draw(bool menuFree) {
     const Release& r = *s.release;
     if (s.phase == Updater::Phase::Available && putOff(r.version)) { quiet = true; return false; }
     const std::string version = versionText(r.version);
-    bool quit = false;
+    bool quit = false, update = false;
     open("Update available");
     switch (s.phase) {
     case Updater::Phase::Available:
         ImGui::Text("Version %s is available", version.c_str());
         ImGui::BeginDisabled(cleaning);   // not while .mc2-update is being cleaned
-        const bool update = ImGui::Button("UPDATE");
+        update = ImGui::Button("UPDATE");
         ImGui::EndDisabled();
         if (update) {
             std::error_code ec;   // no helper on this system (or a Mac start outside the app): the release page at once, not after a download nothing can apply
