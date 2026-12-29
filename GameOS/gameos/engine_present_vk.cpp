@@ -2676,6 +2676,11 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
         })) return true;
 
     if (!s.offscreen && s.requestedVsync != mc2::options::current().vsync) {
+        // A minimized surface cannot hold a rebuild: keep the working chain and the unapplied option, and apply once it has an extent again.
+        VkSurfaceCapabilitiesKHR vsyncCaps{};
+        const bool vsyncCapsOk = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(s.phys, s.surface.get(), &vsyncCaps) == VK_SUCCESS;
+        if (mc2::present::decideSurfaceAction(false, vsyncCapsOk, vsyncCaps.currentExtent.width, vsyncCaps.currentExtent.height) ==
+            mc2::present::SurfaceAction::SkipFrame) return true;
         // Live apply, transactional: rebuildSwapchain idles the device, builds the new chain from the old one and destroys the old chain last
         // (the composite descriptors name the shared scene image, not a swapchain image, so they stay valid). If the new mode cannot be built,
         // rebuild once more in the previous mode so the player keeps a working chain; the option stays unapplied and is logged.
