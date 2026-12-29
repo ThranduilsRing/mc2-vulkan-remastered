@@ -50,6 +50,32 @@ inline int goalFontSize(int detailSize) {
     return std::clamp(static_cast<int>(static_cast<float>(detailSize) * 1.75f + 0.5f), 8, 48);
 }
 
+inline int minGoalFontSize(int detailSize) {
+    return std::clamp(static_cast<int>(static_cast<float>(detailSize) * 1.25f + 0.5f), 8, 48);
+}
+
+// Largest goal text size in [1.25x, 1.75x] detailSize whose lines fit availableHeight; 0 when even 1.25x does not.
+template <class LinesAt>
+inline int goalFontSizeToFit(int detailSize, float availableHeight, LinesAt linesAt) {
+    if (availableHeight <= 0.f) return 0;
+    const int low = minGoalFontSize(detailSize);
+    const int high = goalFontSize(detailSize);
+    for (int size = high; size >= low; --size) {
+        const std::size_t fit = static_cast<std::size_t>(availableHeight / (static_cast<float>(size) * 1.3f));
+        if (linesAt(size) <= fit) return size;
+    }
+    return 0;
+}
+
+inline std::string goalText(std::string_view goal) {
+    const bool numbered = !goal.empty() && goal.front() >= '0' && goal.front() <= '9';
+    return numbered ? std::string(goal) : "- " + std::string(goal);
+}
+
+inline std::string goalCutSuffix(std::size_t omitted) {
+    return omitted > 0 ? "... +" + std::to_string(omitted) + " more" : "...";
+}
+
 struct Info {
     std::string_view stage;                      // display label of the load phase; empty = none
     std::string_view mission;                    // mission name shown with the plain Mission label; empty = none

@@ -41,6 +41,7 @@ LoadScreen.cpp			: Implementation of the LoadScreen component.
 #include "../GuiRuntime/PlayerSettings.h"
 #include "../GuiRuntime/QualityPresets.h"
 #include "../GameOS/gameos/gpu_memory_report.h"
+#include "imgui.h"
 float loadProgress = 0.0f;
 
 long LoadScreen::xProgressLoc = 0;
@@ -88,10 +89,6 @@ static std::string loadingDetail()
 	info.mission = missionName;
 	static mc2::load::StatusDwell statusDwell;
 	s_shownStatus = statusDwell.show( graphics::loading_phase(), mc2::platform::TicksMilliseconds() );
-	const std::string status = s_shownStatus;
-	info.status = status;
-	info.hasProgress = loadProgress > 0.f && loadProgress < 100.f;
-	info.progress = loadProgress;
 	mc2::platform::QuerySystemRam( info.ramUsed, info.ramTotal );
 	const mc2::gpumem::Snapshot memory = mc2::gpumem::take();
 	info.vramUsed = memory.vkUsageBytes;
@@ -163,6 +160,23 @@ static std::string elideToWidth( std::string line, float width, int size )
 	return candidate + "...";
 }
 
+static std::string elideWithSuffix( std::string line, std::string_view suffix, float width, int size )
+{
+	std::vector<std::string> wrapped;
+	const auto fits = [&]( const std::string& candidate )
+	{
+		if ( GuiRuntime::CalcUiTextWrapLines( candidate.c_str(), width, size, "Agency Regular", wrapped ) )
+			return wrapped.size() <= 1;
+		return candidate.size() <= std::max<std::size_t>( 8, static_cast<std::size_t>( width / ( size * 0.52f ) ) );
+	};
+	const std::string ending( suffix );
+	while ( !line.empty() && !fits( line + ending ) )
+		line.pop_back();
+	while ( !line.empty() && line.back() == ' ' )
+		line.pop_back();
+	return line + ending;
+}
+
 static bool renderMenuFontText( aText& label, int boxX, int boxY, int boxWidth, std::string_view text,
                                 std::string_view detail, const std::vector<std::string>* goals,
                                 std::string_view missionName, float panelBottomPx )
@@ -178,8 +192,27 @@ static bool renderMenuFontText( aText& label, int boxX, int boxY, int boxWidth, 
 	const int align = std::clamp( static_cast<int>( label.alignment ), 0, 2 );
 	const float x = boxX * sx + ox, y = boxY * sy + oy, w = boxWidth * sx, h = fontSize * 1.3f;
 	const std::uint32_t color = static_cast<std::uint32_t>( label.getColor() );
+	const std::uint32_t bright = 0xffe6eef6, stat = 0xffb4c4d4;   // legible on the black panel (the label keeps its authored colour)
 	if ( !GuiRuntime::DrawUiText( x, y, w, h, string.c_str(), color, fontSize, align, "Agency Regular" ) )
 		return false;
+	if ( !s_shownStatus.empty() )
+	{
+		float labelWidth = static_cast<float>( string.size() ) * fontSize * 0.52f;
+		if ( ImFont* font = static_cast<ImFont*>( GuiRuntime::FindUiFont( "Agency Regular", fontSize ) ) )
+			labelWidth = font->CalcTextSizeA( static_cast<float>( std::clamp( fontSize, 8, 48 ) ), 1.0e9f, w, string.c_str() ).x;
+		float labelX = x;
+		if ( align == 1 && w > 0.f )
+			labelX = x + std::max( 0.f, w - labelWidth );
+		else if ( align == 2 && w > 0.f )
+			labelX = x + std::max( 0.f, ( w - labelWidth ) * 0.5f );
+		const float statusX = labelX + labelWidth + fontSize * 0.5f;
+		const float statusWidth = x + w - statusX;
+		if ( statusWidth > 0.f )
+		{
+			const std::string status = elideToWidth( s_shownStatus, statusWidth, fontSize );
+			GuiRuntime::DrawUiText( statusX, y, statusWidth, h, status.c_str(), stat, fontSize, 0, "Agency Regular" );
+		}
+	}
 	// The label's layout rectangle follows the loading frame through fitToWindow.
 	// Keep the detail block in that rectangle's column, rather than the full viewport.
 	const int detailSize = std::max( 1, static_cast<int>(label.height() * sy / 3.f) );
@@ -188,55 +221,89 @@ static bool renderMenuFontText( aText& label, int boxX, int boxY, int boxWidth, 
 	const float detailX = x;
 	const float detailY = y + h;
 	const std::size_t fit = panelBottomPx > detailY ? static_cast<std::size_t>( ( panelBottomPx - detailY ) / line ) : 0;
-	const std::uint32_t bright = 0xffe6eef6, stat = 0xffb4c4d4;   // legible on the black panel (the label keeps its authored colour)
 	if ( goals && !goals->empty() )
 	{
-		const int goalSize = mc2::loaddetail::goalFontSize( detailSize );
-		const float goalLine = goalSize * 1.3f;
-		const std::size_t goalFit = panelBottomPx > detailY ? static_cast<std::size_t>( ( panelBottomPx - detailY ) / goalLine ) : 0;
+		const float available = panelBottomPx > detailY ? panelBottomPx - detailY : 0.f;
 		std::string header = "Mission";
 		if ( !missionName.empty() )
 			header += ": " + std::string( missionName );
-		std::vector<std::string> headerLines, goalLines;
-		appendWrappedLines( headerLines, header, detailWidth, goalSize );
-		for ( const std::string& goal : *goals )
-			appendWrappedLines( goalLines, "- " + goal, detailWidth, goalSize );
-		if ( goalFit > 0 && headerLines.size() > goalFit )
+		const auto wrapAt = [&]( int size, std::vector<std::string>& headerLines,
+		                         std::vector<std::vector<std::string>>& goalLines )
 		{
-			headerLines.resize( goalFit );
-			headerLines.back() = elideToWidth( headerLines.back() + "...", detailWidth, goalSize );
+			headerLines.clear();
 			goalLines.clear();
-		}
-		std::vector<std::string> lines = headerLines;
-		const bool wantStatus = !s_shownStatus.empty();
-		std::size_t room = goalFit > 0 ? ( goalFit > lines.size() ? goalFit - lines.size() : 0 ) : goalLines.size() + ( wantStatus ? 1 : 0 );
-		const bool statusShown = wantStatus && room > 1;
-		if ( statusShown )
-			--room;
-		if ( goalLines.size() > room )
+			appendWrappedLines( headerLines, header, detailWidth, size );
+			for ( const std::string& goal : *goals )
+			{
+				goalLines.emplace_back();
+				appendWrappedLines( goalLines.back(), mc2::loaddetail::goalText( goal ), detailWidth, size );
+			}
+		};
+		const auto linesAt = [&]( int size )
 		{
-			if ( room == 0 )
-			{
-				goalLines.clear();
-				if ( !lines.empty() )
-					lines.back() = elideToWidth( lines.back() + "...", detailWidth, goalSize );
-			}
-			else
-			{
-				goalLines.resize( room );
-				goalLines.back() = elideToWidth( goalLines.back() + "...", detailWidth, goalSize );
-			}
+			std::vector<std::string> headerLines;
+			std::vector<std::vector<std::string>> goalLines;
+			wrapAt( size, headerLines, goalLines );
+			std::size_t total = headerLines.size();
+			for ( const auto& lines : goalLines )
+				total += lines.size();
+			return total;
+		};
+		int goalSize = mc2::loaddetail::goalFontSizeToFit( detailSize, available, linesAt );
+		const bool cut = goalSize == 0;
+		if ( cut )
+			goalSize = mc2::loaddetail::minGoalFontSize( detailSize );
+		const float goalLine = goalSize * 1.3f;
+		const std::size_t goalFit = available > 0.f ? static_cast<std::size_t>( available / goalLine ) : 0;
+		std::vector<std::string> headerLines;
+		std::vector<std::vector<std::string>> wrappedGoals;
+		wrapAt( goalSize, headerLines, wrappedGoals );
+		std::vector<std::string> lines;
+		std::size_t headerCount = 0;
+		if ( !cut )
+		{
+			headerCount = headerLines.size();
+			lines = headerLines;
+			for ( const auto& goalLines : wrappedGoals )
+				lines.insert( lines.end(), goalLines.begin(), goalLines.end() );
 		}
-		lines.insert( lines.end(), goalLines.begin(), goalLines.end() );
-		if ( statusShown )
-			lines.push_back( elideToWidth( s_shownStatus, detailWidth, goalSize ) );
-		const std::size_t headerCount = headerLines.size();
+		else
+		{
+			const std::size_t headerShown = std::min( headerLines.size(), goalFit );
+			lines.insert( lines.end(), headerLines.begin(), headerLines.begin() + headerShown );
+			headerCount = headerShown;
+			std::size_t room = goalFit - headerShown;
+			std::size_t goalsShown = 0;
+			bool midGoal = false;
+			std::size_t lastGoal = 0;
+			if ( headerShown == headerLines.size() )
+			{
+				for ( std::size_t i = 0; i < wrappedGoals.size(); ++i )
+				{
+					const auto& goalLines = wrappedGoals[i];
+					if ( room == 0 )
+						break;
+					const std::size_t take = std::min( goalLines.size(), room );
+					lines.insert( lines.end(), goalLines.begin(), goalLines.begin() + take );
+					lastGoal = i;
+					room -= take;
+					if ( take < goalLines.size() )
+					{
+						midGoal = true;
+						break;
+					}
+					++goalsShown;
+				}
+			}
+			const std::size_t omitted = headerShown < headerLines.size()
+				? goals->size()
+				: goals->size() - ( midGoal ? lastGoal + 1 : goalsShown );
+			if ( !lines.empty() && ( omitted > 0 || midGoal ) )
+				lines.back() = elideWithSuffix( lines.back(), mc2::loaddetail::goalCutSuffix( omitted ), detailWidth, goalSize );
+		}
 		for ( std::size_t index = 0; index < lines.size(); ++index )
-		{
-			const bool headline = index < headerCount || ( statusShown && index + 1 == lines.size() );
 			GuiRuntime::DrawUiText( detailX, detailY + static_cast<float>( index ) * goalLine, detailWidth, goalLine, lines[index].c_str(),
-			                        headline ? bright : stat, goalSize, align, "Agency Regular" );
-		}
+			                        index < headerCount ? bright : stat, goalSize, align, "Agency Regular" );
 		return true;
 	}
 	std::vector<std::string> lines;
@@ -248,25 +315,12 @@ static bool renderMenuFontText( aText& label, int boxX, int boxY, int boxWidth, 
 			break;
 		begin = end + 1;
 	}
-	// The black panel ends below the label: only the lines that fit are drawn. The first line (phase) and the step status (last, when set)
-	// always stay; the stats between them give way from the bottom, and a status wider than the panel is elided, never clipped.
-	const bool hasStatus = !s_shownStatus.empty() && lines.size() > 1;
+	// The black panel ends below the label: only the detail lines that fit are drawn.
 	if ( fit > 0 && lines.size() > fit )
-	{
-		const std::string status = hasStatus ? lines.back() : std::string();
-		lines.resize( fit - ( hasStatus ? 1 : 0 ) );
-		if ( hasStatus )
-			lines.push_back( status );
-	}
-	if ( hasStatus )
-	{
-		const std::size_t maxChars = std::max<std::size_t>( 8, static_cast<std::size_t>( detailWidth / ( detailSize * 0.52f ) ) );
-		if ( lines.back().size() > maxChars )
-			lines.back() = lines.back().substr( 0, maxChars - 3 ) + "...";
-	}
+		lines.resize( fit );
 	for ( std::size_t index = 0; index < lines.size(); ++index )
 	{
-		const bool headline = index == 0 || ( hasStatus && index + 1 == lines.size() );
+		const bool headline = index == 0;
 		GuiRuntime::DrawUiText( detailX, detailY + static_cast<float>( index ) * line, detailWidth, line, lines[index].c_str(),
 		                        headline ? bright : stat, detailSize, align, "Agency Regular" );
 	}
@@ -830,13 +884,6 @@ void LoadScreen::render( int x, int y )
 	std::string label = text.text;
 	while (!label.empty() && (label.back() == '.' || label.back() == ' ')) label.pop_back();
 	label += " " + std::string(graphics::loading_dots(mc2::platform::TicksMilliseconds()), '.');
-	if (!phase.empty() && loadProgress > 0.f && loadProgress < 100.f)
-	{
-		char percent[16];
-		std::snprintf(percent, sizeof(percent), "%d%%", static_cast<int>(std::clamp(loadProgress, 0.f, 100.f)));
-		if (!label.empty() && label.back() != ' ') label += ' ';
-		label += percent;
-	}
 	const int boxWidth = std::max(static_cast<int>(text.width()), static_cast<int>(text.font.width("Terrain textures")));
 	const int boxX = std::clamp(static_cast<int>(text.x() + (text.width() - boxWidth) / 2), 0,
 	                          std::max(0, Environment.screenWidth - boxWidth));
@@ -848,8 +895,10 @@ void LoadScreen::render( int x, int y )
 	const float panelBottomPx = (boxY + text.height() * 3.3f) * panelSy + panelOy;
 	const std::vector<std::string>* goalLines = showGoals ? &goals : nullptr;
 	const bool showDetail = !phase.empty() || showGoals;
-	if (!renderMenuFontText(text, boxX, boxY, boxWidth, label, showDetail ? loadingDetail() : std::string_view(),
-	                        goalLines, missionName, panelBottomPx)) {
+	std::string detail;
+	if (showDetail) detail = loadingDetail();
+	else s_shownStatus.clear();
+	if (!renderMenuFontText(text, boxX, boxY, boxWidth, label, detail, goalLines, missionName, panelBottomPx)) {
 		text.font.render(label.c_str(), boxX, boxY, boxWidth, lineHeight, text.getColor(), false, text.alignment);
 		if (showDetail) {
 			const auto stage = graphics::loading_label(phase);

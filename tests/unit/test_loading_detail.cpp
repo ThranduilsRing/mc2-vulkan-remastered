@@ -106,3 +106,15 @@ TEST_CASE("loading detail: goal text grows with the detail size") {
     CHECK(goalFontSize(22) > goalFontSize(11));
     CHECK(goalFontSize(1) >= 8);
 }
+
+TEST_CASE("loading detail: goal size fits the panel and numbered goals get no bullet") {
+    using namespace mc2::loaddetail;
+    CHECK(minGoalFontSize(16) == 20);
+    CHECK(goalFontSizeToFit(16, 200.f, [](int) { return std::size_t{1}; }) == 28);
+    CHECK(goalFontSizeToFit(16, 78.f, [](int size) { return size > 22 ? std::size_t{4} : std::size_t{2}; }) == 22);
+    CHECK(goalFontSizeToFit(16, 20.f, [](int) { return std::size_t{3}; }) == 0);
+    CHECK(goalText("1. Destroy") == "1. Destroy");
+    CHECK(goalText("Destroy") == "- Destroy");
+    CHECK(goalCutSuffix(2) == "... +2 more");
+    CHECK(goalCutSuffix(0) == "...");
+}
