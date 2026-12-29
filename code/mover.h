@@ -1198,7 +1198,9 @@ public:
 			}
 		}
 
-		virtual void setSelected (bool set, long newSelectionIndex = 0) {
+		void setSelected (bool set) override { setSelected(set, 0); }   // calls through GameObject* take the co-op filter too
+
+		virtual void setSelected (bool set, long newSelectionIndex) {
 			if (set && !mc2::net::selectable(static_cast<std::uint32_t>(getWatchID(false)))) return; // co-op: the other lance is not selectable
 			GameObject::setSelected(set);
 			selectionIndex = newSelectionIndex;
