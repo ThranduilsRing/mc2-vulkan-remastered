@@ -530,7 +530,7 @@ static int run_water(
     const VkDeviceSize fsUboOff = mc2vk::alignUp(kWaterVsUboSize, slotCtx.frameAlignment());
     const VkDeviceSize reactiveOff = mc2vk::alignUp(fsUboOff + sizeof(WaterFsParams), slotCtx.frameAlignment());
     const mc2vk::FrameAlloc uboSpan = slotCtx.frameAlloc(reactiveOff + sizeof(mc2::waterreactive::GpuFrame));
-    if (!uboSpan) { setFallback("frame_ring_alloc_failed"); s->disabled = true; return 0; }
+    if (!uboSpan) { setFallback("frame_ring_alloc_failed"); return 0; }
 
     const clk::time_point tFence0 = clk::now();
     // GPU-FRONTIER-1: engine frame slot + this island's own previous submit (see the sky island); no shared scene-color fence ring.

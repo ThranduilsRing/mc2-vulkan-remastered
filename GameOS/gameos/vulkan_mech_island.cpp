@@ -1091,7 +1091,7 @@ extern "C" int mc2_vk_mech_island_run(int w, int h) {
     const VkDeviceSize deltaTailBytes = objectMotion ? static_cast<VkDeviceSize>(feed.boneCount) * 64ull : 0ull;
     const VkDeviceSize poolOff = mc2vk::alignUp(boneOff + static_cast<VkDeviceSize>(feed.boneCount) * 64ull + deltaTailBytes, ringAlign);
     const mc2vk::FrameAlloc mainSpan = rctx.frameAlloc(poolOff + poolBytes);
-    if (!mainSpan) { setFallback("frame_ring_alloc_failed"); s->disabled = true; return 0; }
+    if (!mainSpan) { setFallback("frame_ring_alloc_failed"); return 0; }
     uint8_t* const mainPtr = static_cast<uint8_t*>(mainSpan.ptr);
 
     // Private recording resources follow the engine frame slot. Shared image

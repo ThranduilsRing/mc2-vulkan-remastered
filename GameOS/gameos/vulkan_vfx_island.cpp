@@ -1080,7 +1080,7 @@ static int run_vfx(
     const VkDeviceSize groupOff = mc2vk::alignUp(partOff + needBytes + soaBytes, slotCtx.frameAlignment());
     const VkDeviceSize indexOff = mc2vk::alignUp(groupOff + drawCount * sizeof(VfxIndexedGroup), slotCtx.frameAlignment());
     const mc2vk::FrameAlloc span = slotCtx.frameAlloc(indexOff + static_cast<VkDeviceSize>(indexCount) * sizeof(uint32_t));
-    if (!span) { setFallback("frame_ring_alloc_failed"); s->disabled = true; return 0; }
+    if (!span) { setFallback("frame_ring_alloc_failed"); return 0; }
     fill_frame_params(span.ptr, worldToClipGL, camRight, camUp, w, h);
     { ZoneScopedN("VKIsl.Vfx.Descriptors");
     if (!prepare_shadow_descriptors(s, par)) return 0;
@@ -1407,7 +1407,7 @@ bool mc2_vk_vfx_vegetation_run(const mc2veg::CullParams& params, const float* wo
     const VkDeviceSize cullOff = mc2vk::alignUp(sizeof(VfxVsParams), align);
     const VkDeviceSize visOff = mc2vk::alignUp(cullOff + sizeof(mc2veg::CullParams), align);
     const mc2vk::FrameAlloc span = slotCtx.frameAlloc(visOff + std::max<VkDeviceSize>(visibility.size_bytes(), 16));
-    if (!span) { setFallback("frame_ring_alloc_failed"); s->disabled = true; return false; }
+    if (!span) { setFallback("frame_ring_alloc_failed"); return false; }
     fill_frame_params(span.ptr, worldToClipGL, nullptr, nullptr, w, h);
     write_ring_bindings(s, par, span.buffer, span.range);
     const uint32_t dynOffsets[2] = {static_cast<uint32_t>(span.offset), static_cast<uint32_t>(span.offset + cullOff)};
