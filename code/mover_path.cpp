@@ -525,7 +525,9 @@ long Mover::calcMoveGoal (GameObjectPtr target,
 	startTime = GetCycles();
 	long deepWaterWeight = ((moveLevel == 1) ? 0 : 999999);
 
-	mc2::GoalAreaMemo goalAreaMemo(*GlobalMoveMap[moveLevel], curArea);
+	// Gate access is team dependent: the searches below must see this mover's team.
+	GlobalMoveMap[moveLevel]->moverTeamID = getTeamId();
+	mc2::GoalAreaMemo goalAreaMemo(curArea, GlobalMoveMap[moveLevel]->numAreas);
 		for (long r = 0; r < GOALMAP_CELL_DIM; r++)
 		for (long c = 0; c < GOALMAP_CELL_DIM; c++) {
 			long curCellRow = mapCellUL[0] + r;

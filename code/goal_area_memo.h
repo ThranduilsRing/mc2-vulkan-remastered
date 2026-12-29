@@ -1,40 +1,23 @@
 #pragma once
-#include <array>
 #include <cstddef>
-#include <cstdint>
+#include <vector>
 
 namespace mc2 {
-// Call-local, direct-mapped cache. Collisions only cause provider re-reads.
-template<class Provider>
+// Reachability from one area, remembered for ONE goal calculation only. Positive and negative answers are both
+// kept, whether or not the map has a path-exists table, and nothing is carried to the next calculation: the answer
+// depends on the mover's team and on gates that change owner or lock state between calculations.
 class GoalAreaMemo {
-	struct Entry {
-		long area = -1;
-		unsigned char value = 0;
-		std::uint32_t epoch = 0;
-	};
-	Provider& provider;
+	std::vector<unsigned char> values;
 	long from;
-	std::array<Entry, 64> entries{};
-	std::uint32_t epoch = 1;
 public:
-	GoalAreaMemo(Provider& source, long fromArea) : provider(source), from(fromArea) {}
-	unsigned char get(long area) {
-		auto& entry = entries[static_cast<std::size_t>(area) % entries.size()];
-		if (entry.epoch != epoch || entry.area != area) {
-			entry.value = provider.getPathExists(from, area);
-			entry.area = area;
-			entry.epoch = epoch;
-		}
-		return entry.value;
+	GoalAreaMemo(long fromArea, long numAreas) : values(numAreas > 0 ? static_cast<std::size_t>(numAreas) : 0, 0), from(fromArea) {}
+	// 0 = not known yet (GLOBALPATH_EXISTS_UNKNOWN), 1 = exists, 2 = does not exist.
+	unsigned char get(long area) const {
+		return (area >= 0 && static_cast<std::size_t>(area) < values.size()) ? values[static_cast<std::size_t>(area)] : 0;
 	}
 	void set(long fromArea, long toArea, unsigned char value) {
-		provider.setPathExists(fromArea, toArea, value);
-		// A path can write pairs involving any previously cached destination.
-		// Invalidate after EVERY write, including writes with a different source.
-		if (++epoch == 0) {
-			entries = {};
-			epoch = 1;
-		}
+		if (fromArea == from && toArea >= 0 && static_cast<std::size_t>(toArea) < values.size())
+			values[static_cast<std::size_t>(toArea)] = value;
 	}
 };
 }
