@@ -287,8 +287,8 @@ int MissionInterfaceManager::alphaStrike(GameObjectPtr alphaTarget)
 		auto* mover = Team::home->getMover(i);
 		if (!mover->isSelected() || !commanderIsHome(mover->getCommander()) ||
 			mover->getObjectClass() != BATTLEMECH) continue;
-		order.attackParams.range = static_cast<FireRangeType>(mover->attackRange);
-		order.attackParams.pursue = mover->attackRange != FIRERANGE_CURRENT && !controlGui.getFireFromCurrentPos();
+		order.attackParams.range = static_cast<FireRangeType>(controlGui.getFireFromCurrentPos() ? FIRERANGE_CURRENT : mover->attackRange);
+		order.attackParams.pursue = order.attackParams.range != FIRERANGE_CURRENT;
 		order.pack(nullptr, nullptr);
 		if (MPlayer && !MPlayer->isServer()) MPlayer->sendPlayerOrder(&order, false, 1, &mover);
 		else mover->handleTacticalOrder(order);
@@ -912,6 +912,13 @@ int MissionInterfaceManager::handleOrders( TacticalOrder& order)
 			else
 			{
 				order.attackParams.range = static_cast<FireRangeType>(pMover->attackRange);
+				if (controlGui.getFireFromCurrentPos() &&
+					(order.code == TACTICAL_ORDER_ATTACK_OBJECT || order.code == TACTICAL_ORDER_ATTACK_POINT))
+				{
+					// C / force-fire from here: explicit hold-position intent, so a unit stance cannot turn it back into pursuit.
+					order.attackParams.range = FIRERANGE_CURRENT;
+					order.attackParams.pursue = false;
+				}
 				order.pack( nullptr, nullptr );
 				if ( waypointDown() ) // way point one
 				{

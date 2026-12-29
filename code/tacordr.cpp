@@ -1056,6 +1056,11 @@ long TacticalOrder::execute (MechWarriorPtr warrior, long& message) {
 				// Targeting a terrain location...
 				warrior->setLastTarget(nullptr);
 				warrior->getVehicle()->calcFireRanges();
+				{	// Same stance resolution as an object attack, stored in the order so movement logic reads it too.
+					const auto stanced = mc2::stance::apply(mc2::stance::getFor(warrior->getIndex(), warrior->onHomeTeam(), mc2::net::active()), {static_cast<long>(attackParams.range), attackParams.pursue});
+					attackParams.range = static_cast<FireRangeType>(stanced.range);
+					attackParams.pursue = stanced.pursue;
+				}
 				//-------------------------------------------------------------------
 				// If we want to refuse the order if the range is beyond our personal
 				// attack range, uncomment the following if/then...
@@ -1088,6 +1093,11 @@ long TacticalOrder::execute (MechWarriorPtr warrior, long& message) {
 			// Targeting a terrain location...
 			warrior->setLastTarget(nullptr);
 			warrior->getVehicle()->calcFireRanges();
+			{	// Same stance resolution as an object attack, stored in the order so movement logic reads it too.
+				const auto stanced = mc2::stance::apply(mc2::stance::getFor(warrior->getIndex(), warrior->onHomeTeam(), mc2::net::active()), {static_cast<long>(attackParams.range), attackParams.pursue});
+				attackParams.range = static_cast<FireRangeType>(stanced.range);
+				attackParams.pursue = stanced.pursue;
+			}
 			//-------------------------------------------------------------------
 			// If we want to refuse the order if the range is beyond our personal
 			// attack range, uncomment the following if/then...
