@@ -214,8 +214,11 @@ void PlaceStationaryMovers (MoveMap* map) {
 		if ((mover->getObjectClass() != ELEMENTAL) && (mover->getWatchID() != map->moverWID) && (mover->getWatchID() != RamObjectWID) && !mover->isDisabled()) {
 			int cellRow = 0, cellCol = 0;
 			mover->getCellPosition(cellRow, cellCol);
+			// The map is local: global cell minus its upper-left corner.
+			cellRow -= map->ULr;
+			cellCol -= map->ULc;
 			if ((cellRow >= 0) && (cellRow < map->height) && (cellCol >= 0) && (cellCol < map->width)) {
-	
+
 				if ((cellRow != map->startR) || (cellCol != map->startC)) {
 					if ((map->map[cellRow * map->maxWidth + cellCol].flags & MOVEFLAG_GOAL) == 0) {
 						MovePathPtr path = mover->getPilot() ? mover->getPilot()->getMovePath() : nullptr; // a pilotless mover has no path
