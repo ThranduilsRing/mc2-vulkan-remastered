@@ -1119,7 +1119,10 @@ void sampleFrameInput() {
 	static float s_prevX = -1.0f, s_prevY = -1.0f;
 	const float nx = userInput->normMouseX(), ny = userInput->normMouseY();
 	// A pointer that jumps (window focus, first placement) is not a drag: only small per-frame travel counts.
-	if (s_prevX >= 0.0f && std::fabs(nx - s_prevX) < 0.2f && std::fabs(ny - s_prevY) < 0.2f) { g.mouseAccX += nx - s_prevX; g.mouseAccY += ny - s_prevY; }
+	static bool s_prevPilotView = false;
+	const bool pilotView = g.mech && g.view != View::Tactical;
+	if (pilotView != s_prevPilotView) { s_prevX = s_prevY = -1.0f; s_prevPilotView = pilotView; }   // a view change is a focus transition: no travel across it
+	if (pilotView && s_prevX >= 0.0f) { g.mouseAccX += nx - s_prevX; g.mouseAccY += ny - s_prevY; }
 	s_prevX = nx; s_prevY = ny;
 	// The pad feeds relative deltas only. The absolute pointer above never sees them.
 	if (g.mech && g.view != View::Tactical)
@@ -1169,7 +1172,7 @@ void sampleFrameInput() {
 		s_prevZ = zNow;
 		for (int i = 0; i < 4; ++i) s_prevT[i] = nowT[i];
 	}
-	in.jump = userInput->getKeyDown(KEY_J) || userInput->getKeyDown(KEY_SPACE);   // Space is the jump key, J stays as an alias
+	in.jump = g.mech && g.view != View::Tactical && (userInput->getKeyDown(KEY_J) || userInput->getKeyDown(KEY_SPACE));   // only a pilot view jumps; in tactical Space is the tactical jump modifier. Space is the jump key, J stays as an alias
 	{   // Lance orders (edge-triggered, journaled with the weapon ops): F1 follow me, F2 move to the reticle point, F3 attack the lock, F4 hold, F5 free fire (pilot only).
 		static bool s_prevF[5] = {};
 		const bool nowF[5] = {userInput->getKeyDown(KEY_F1), userInput->getKeyDown(KEY_F2), userInput->getKeyDown(KEY_F3), userInput->getKeyDown(KEY_F4), pilotOnly() && userInput->getKeyDown(KEY_F5)};
@@ -1303,6 +1306,7 @@ void simTickBegin() {
 		mc2::fmt::print_out("[PILOT v1] tick={} event=lost reason=mech_down\n", g.tick);
 		saveGroups(g.mech);
 		g.hintFromTime = scenarioTime;
+		g.recenter = true; g.recenterPos = g.mech->getPosition();   // the same tactical camera restoration as a manual release
 		g.mech = nullptr;
 		g.view = View::Tactical;
 		if (pilotOnly()) loseMission();
