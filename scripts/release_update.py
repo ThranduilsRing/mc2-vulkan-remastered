@@ -334,7 +334,8 @@ def head_files(repo: Path, current: dict[str, Member] | None = None) -> dict[str
     files.update(converter_files(repo))
     files.update(python_files(repo, current) if current is not None else {})
     files["modkit/START-HERE.txt"] = (repo / "scripts/release_modkit_start_here.txt").read_bytes()
-    files["CREDITS.txt"] = (repo / "release" / "notices" / "CREDITS.txt").read_bytes()
+    for notice in ("CREDITS.txt", "THIRD_PARTY_NOTICES.txt", "THIRD_PARTY_NOTICES.md"):
+        files[notice] = (repo / "release" / "notices" / notice).read_bytes()
     return files
 
 
