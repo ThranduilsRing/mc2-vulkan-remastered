@@ -1093,19 +1093,3 @@ TEST_CASE_FIXTURE(FrozenPlatform, "vfx_frozen/gosfx counts: debris count: good, 
         CHECK(in.GetBytesRemaining() == r.remaining);
     }
 }
-
-TEST_CASE_FIXTURE(FrozenPlatform, "vfx_bounds/ComplexCurve loaded tail clamps a negative rest value to zero")
-{
-    gosFX::ComplexCurve curve;
-    curve.SetCurve(-1.0f);
-    Stuff::DynamicMemoryStream saved(16);
-    const float duration = 1.0f;
-    saved << duration;
-    curve.Save(&saved);
-    auto bytes = streamBytes(saved);
-    Stuff::MemoryStream in(bytes.data(), bytes.size());
-    gosFX::ComplexCurve loaded;
-    loaded.Load(&in, 14);
-    CHECK(loaded.ComputeValue(0.0f, 0.0f) == doctest::Approx(0.0f));
-    CHECK(loaded.ComputeValue(0.5f, 0.0f) == doctest::Approx(0.0f));
-}
