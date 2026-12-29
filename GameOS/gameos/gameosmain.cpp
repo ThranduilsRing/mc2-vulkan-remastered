@@ -891,14 +891,15 @@ static bool resumeStoppedUpdate(int argc, char** argv)
     if (HANDLE helper = OpenMutexW(SYNCHRONIZE, FALSE, up::lockName(L"updater", game).c_str())) {
         CloseHandle(helper);
         // A live helper that is swapping files: a second game would load mixed files and lock them. The mutex decides (a dead helper leaves none),
-        // state.txt only says what the helper is doing; the helper's own restart comes after it wrote "done".
+        // state.txt only says what the helper is doing; the helper's own restart comes after it wrote an end word (it writes "applying" at its start).
+        // Anything else, an unreadable file too, blocks. No dialog: it would keep this exe mapped while the helper replaces it.
         std::ifstream state(up::workRoot(game) / "state.txt", std::ios::binary);
         std::string word;
         std::getline(state, word);
         while (!word.empty() && (word.back() == '\r' || word.back() == ' ')) word.pop_back();
-        if (word == "applying")
-            MessageBoxW(nullptr, L"The game is being updated, it starts by itself in a moment.", L"MechCommander 2", MB_OK | MB_ICONINFORMATION);
-        return word == "applying";
+        if (up::helperHasEnded(word)) return false;
+        up::writeLog(game, "a second start while the update helper swaps files: the game is being updated, it starts by itself in a moment");
+        return true;
     }
     if (const auto others = mc2::platform::OtherGameProcesses(); !others || *others > 0) return false;   // a second running game
     const auto command = up::resumeCommand(game, mc2::platform::ProcessId());

@@ -682,6 +682,10 @@ inline Outcome unpack(const Options& o, std::vector<ZipEntry>& entries) {
     return {Result::Done, {}};
 }
 
+// A game that starts while the helper's lock exists may go on only when state.txt holds an end word (the helper's own restart);
+// "applying", any other word or none (unreadable) blocks it.
+inline bool helperHasEnded(std::string_view word) { return word == "done" || word == "rolledback" || word == "failed"; }
+
 // True when state.txt says "applying" for exactly this version: an earlier helper of this update was cut off.
 inline bool priorApplying(const fs::path& game, const std::string& version) {
     std::ifstream state(workRoot(game) / "state.txt", std::ios::binary);

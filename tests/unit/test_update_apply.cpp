@@ -556,23 +556,33 @@ TEST_CASE("updater: only an unfinished journal is resumed, the newest by number,
     fs::remove_all(game);
 }
 
-TEST_CASE("updater: the 0.2.1 factory settings are known by size and CRC") {
-    const fs::path res = fs::path(MC2_UPDATE_SOURCE_ROOT) / "res";   // hiprefs.cfg is unchanged since vulkan-0.2.1
-    // res/system.cfg lost five lines after vulkan-0.2.1 (6eeb87ff35): put them back before the line each preceded, to get the shipped text.
+// The system.cfg of vulkan-0.2.1: res/system.cfg lost five lines after it (6eeb87ff35); they are put back before the line each preceded.
+std::string stock021System() {
     const std::pair<const char*, const char*> removed[] = {
-        {"ul soundHeapSize", "ul logisticsHeapSize = 16777215\n"},
-        {"st savePath", "st paletteName = \"palette\"\nst palettePath = \"data/palette/\"\n"},
-        {"st tilePath", "st tile90Path = \"data/tiles/\"\n"},
-        {"st missionPath", "st missionName = \"MechCmdr1\"\n"}};
-    std::istringstream today(read(res / "system.cfg"));
+        {"ul soundHeapSize", "ul logisticsHeapSize = 16777215
+"},
+        {"st savePath", "st paletteName = \"palette\"
+st palettePath = \"data/palette/\"
+"},
+        {"st tilePath", "st tile90Path = \"data/tiles/\"
+"},
+        {"st missionPath", "st missionName = \"MechCmdr1\"
+"}};
+    std::istringstream today(read(fs::path(MC2_UPDATE_SOURCE_ROOT) / "res" / "system.cfg"));
     std::string shipped, line;
     while (std::getline(today, line)) {
         for (const auto& [before, extra] : removed)
             if (line.rfind(before, 0) == 0) shipped += extra;
-        shipped += line + "\n";
+        shipped += line + "
+";
     }
+    return shipped;
+}
+
+TEST_CASE("updater: the 0.2.1 factory settings are known by size and CRC") {
+    const fs::path res = fs::path(MC2_UPDATE_SOURCE_ROOT) / "res";   // hiprefs.cfg is unchanged since vulkan-0.2.1
     const auto game = scratch("stock021");
-    write(game / "system.cfg", shipped);
+    write(game / "system.cfg", stock021System());
     CHECK(isStock021(game / "system.cfg", "system.cfg"));
     CHECK(isStock021(res / "hiprefs.cfg", "hiprefs.cfg"));
     CHECK_FALSE(isStock021(game / "system.cfg", "hiprefs.cfg"));
@@ -582,15 +592,18 @@ TEST_CASE("updater: the 0.2.1 factory settings are known by size and CRC") {
 
 TEST_CASE("updater: a 0.2.1 factory system.cfg is replaced by today's, a changed one is kept") {
     const auto game = scratch("stock021plan");
-    const fs::path res = fs::path(MC2_UPDATE_SOURCE_ROOT) / "res";
     const auto work = game / ".mc2-update" / "0.2.2";
     write(work / "new/system.cfg", "system factory 0.2.2");
-    write(work / "new/hiprefs.cfg", "hiprefs factory 0.2.2");
-    write(game / "hiprefs.cfg", read(res / "hiprefs.cfg"));   // the 0.2.1 hiprefs.cfg, untouched
-    CHECK(targetFor(game, work, "hiprefs.cfg") == "hiprefs.cfg");
-    write(game / "hiprefs.cfg", read(res / "hiprefs.cfg") + " ");
-    CHECK(targetFor(game, work, "hiprefs.cfg") == "hiprefs.cfg.new");
+    write(game / "system.cfg", stock021System());
+    CHECK(targetFor(game, work, "system.cfg") == "system.cfg");
+    write(game / "system.cfg", stock021System() + " ");
+    CHECK(targetFor(game, work, "system.cfg") == "system.cfg.new");
     fs::remove_all(game);
+}
+
+TEST_CASE("updater: a game started while the helper's lock exists goes on only after an end word") {
+    for (const char* word : {"done", "rolledback", "failed"}) CHECK(helperHasEnded(word));
+    for (const char* word : {"applying", "", "ready", "downloading", "garbage"}) CHECK_FALSE(helperHasEnded(word));
 }
 
 TEST_CASE("updater: a version that is not X.Y.Z names no folder") {
