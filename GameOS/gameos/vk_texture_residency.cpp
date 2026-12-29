@@ -163,7 +163,7 @@ void TextureResidency::beginFrame(uint64_t frame, uint32_t frameSlot) {
     descriptorTable_->beginFrame(frameSlot);
 }
 
-std::shared_ptr<TextureResidency::Image> TextureResidency::upload(const RenderCore::KtxImage& image, bool useMips, Upload* async, uint32_t layers, bool arrayView, bool vegetation, bool* memoryRefused) {
+std::shared_ptr<TextureResidency::Image> TextureResidency::upload(const RenderCore::KtxImage& image, bool useMips, Upload* async, uint32_t layers, bool arrayView, bool vegetation, bool* memoryRefused, std::shared_ptr<const RenderCore::KtxImage>* retained) {
     ZoneScopedN("TextureResidency.Upload");
     ZoneValue(image.pixels.size());
     if (memoryRefused) *memoryRefused = false;
@@ -195,7 +195,7 @@ std::shared_ptr<TextureResidency::Image> TextureResidency::upload(const RenderCo
         static std::atomic<uint64_t> loggedFormats{0};   // one line per unsupported format, not per texture
         const uint64_t bit=1ull<<(image.vkFormat&63u);
         if (!(loggedFormats.fetch_or(bit)&bit)) std::fprintf(stderr,"[VK_RESIDENCY v1] bc_unsupported vkFormat=%u fallback=rgba8 (logged once per format)\n",image.vkFormat);
-        return upload(*decoded,useMips,async,layers,arrayView,vegetation,memoryRefused);
+        return upload(*decoded,useMips,async,layers,arrayView,vegetation,memoryRefused,retained);
     }
     std::vector<VkBufferImageCopy> copies;
     size_t expected=0;
@@ -220,6 +220,13 @@ std::shared_ptr<TextureResidency::Image> TextureResidency::upload(const RenderCo
     const bool textureFits=placeholder || RenderCore::gpuFits(RenderCore::textureResidencyBudget(limit),limit-infra::headroom(),0,admitBytes);
     const bool overLimit=textureExceedsPolicy(w,h,static_cast<uint64_t>(expected)*2,maxEdge,RenderCore::textureUploadCap(policy,mc2::options::current().shadowQuality,infra::physicalBudget()));
     if (overLimit || !textureFits || !infra::admit(admitBytes)) {
+        // The reduced copy is what a deferred request keeps, so the next pump does not reduce the same image again.
+        const auto uploadReduced=[&](RenderCore::KtxImage&& reduced) -> std::shared_ptr<Image> {
+            auto shared=std::make_shared<const RenderCore::KtxImage>(std::move(reduced));
+            auto result=upload(*shared,useMips,async,layers,arrayView,vegetation,memoryRefused,retained);
+            if (!result && retained && memoryRefused && *memoryRefused && !*retained) *retained=shared;
+            return result;
+        };
         if (overLimit && image.mipCount>1) {
             RenderCore::KtxImage reduced=image;
             const size_t skip=image.mipByteOffsets[1];
@@ -229,7 +236,7 @@ std::shared_ptr<TextureResidency::Image> TextureResidency::upload(const RenderCo
             reduced.mipByteOffsets.erase(reduced.mipByteOffsets.begin());
             for(auto& offset:reduced.mipByteOffsets) offset-=skip;
             mc2::fmt::print_err("[VK_RESIDENCY v1] refused=texture extent={:d}x{:d} fallback=mip_{:d}x{:d}\n",mc2::fmt::as_u32(w),mc2::fmt::as_u32(h),mc2::fmt::as_u32(reduced.width),mc2::fmt::as_u32(reduced.height));
-            return upload(reduced,useMips,async,layers,arrayView,vegetation,memoryRefused);
+            return uploadReduced(std::move(reduced));
         }
         if(overLimit && !blocks && (w>1 || h>1)) {
             RenderCore::KtxImage reduced=image;
@@ -251,7 +258,7 @@ std::shared_ptr<TextureResidency::Image> TextureResidency::upload(const RenderCo
                 }
             }
             mc2::fmt::print_err("[VK_RESIDENCY v1] refused=texture extent={:d}x{:d} fallback=resample_{:d}x{:d}\n",mc2::fmt::as_u32(w),mc2::fmt::as_u32(h),mc2::fmt::as_u32(reduced.width),mc2::fmt::as_u32(reduced.height));
-            return upload(reduced,useMips,async,layers,arrayView,vegetation,memoryRefused);
+            return uploadReduced(std::move(reduced));
         }
         if (!overLimit && memoryRefused) *memoryRefused = true;
         static std::atomic<uint64_t> waitLogs{0};   // a texture that waits for room is retried every pump: log the first waits only
@@ -350,19 +357,25 @@ void TextureResidency::pump() {
     const size_t firstNew = uploading_.size();
     std::deque<Pending> batch;
     bool memoryRefused = false;
+    size_t attempted = 0;
     pumpPendingTextureUploads(pending_,uploading_,batch,budget_,[this](const Pending& p) {
         auto it=residents_.find(p.handle.raw());
         if (it==residents_.end() || !service_.isLive(p.handle)) return false;
         const auto& [raw,resident]=*it;
         return resident.contentVersion==p.contentVersion;
-    },[this,firstNew,started] {
+    },[this,firstNew,started,&attempted] {
         // A screen can request many images at once. Spread staging across
         // frames instead of draining the decoded queue on its first render.
         // Always allow one image so large textures still make progress.
-        return uploading_.size()>firstNew && std::chrono::steady_clock::now()-started>std::chrono::milliseconds(2);
-    },[this,&memoryRefused](const Pending& p, Upload& next) {
+        // Deferred attempts count too: each one may copy and reduce a large image.
+        return (uploading_.size()>firstNew || attempted>0) && std::chrono::steady_clock::now()-started>std::chrono::milliseconds(2);
+    },[this,&memoryRefused,&attempted](Pending& p, Upload& next) {
         const auto& r=residents_.at(p.handle.raw());
-        return static_cast<bool>(upload(*p.image,r.useMips,&next,r.layers,r.arrayView,r.vegetation,&memoryRefused));
+        ++attempted;
+        std::shared_ptr<const RenderCore::KtxImage> retained;
+        const bool ok=static_cast<bool>(upload(*p.image,r.useMips,&next,r.layers,r.arrayView,r.vegetation,&memoryRefused,&retained));
+        if (!ok && retained) p.image=std::move(retained);
+        return ok;
     },[this](const Pending& p) {
         // A missing resident is terminal failure, distinct from a queued upload.
         // Retained handles may reacquire, and dynamic pages may submit newer pixels.
