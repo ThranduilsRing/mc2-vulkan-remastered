@@ -628,7 +628,8 @@ void MechLabScreen::begin()
 		componentListBox.removeAllItems( 0 );
 
 		componentListBox.setType( COMPONENT_FORM_WEAPON_BALLISTIC, -1, -1 );
-		getButton( COMPONENT_FORM_WEAPON_BALLISTIC )->press( true );
+		if ( aButton* pBallistic = getButton( COMPONENT_FORM_WEAPON_BALLISTIC ) )
+			pBallistic->press( true );
 
 		updateDiagram();
 
@@ -885,6 +886,12 @@ void MechLabScreen::update()
 	}
 	for (const char* key : {"game.mcl_mc.button.add_component_button", "game.mcl_mc.button.remove_component_button", "game.mcl_mc.image.mcl_mc_3", "game.mcl_mc.image.for_remove_arrow"})
 		setDefsElementVisible(key, !locationViewActive());
+	// A reduced mod layout may lack a category's legacy button: its defs tab then takes no click.
+	for ( const auto& [key, id] : { std::pair{ "game.mcl_mc.button.energy_tab", long( COMPONENT_FORM_WEAPON_ENERGY ) },
+			std::pair{ "game.mcl_mc.button.ballistic_tab", long( COMPONENT_FORM_WEAPON_BALLISTIC ) },
+			std::pair{ "game.mcl_mc.button.missile_tab", long( COMPONENT_FORM_WEAPON_MISSILE ) },
+			std::pair{ "game.mcl_mc.button.heat_and_jump_jet_tab", long( COMPONENT_FORM_JUMPJET ) } } )
+		setDefsElementDisabled( key, !getButton( id ) );
 	// UNDO and RESET: one defs pair per layout (a mod's mcl_mc.fit may lack them: Ctrl+Z still works).
 	for (const bool inLocationView : {false, true})
 		for (const char* what : {"undo", "reset"})
@@ -1852,7 +1859,8 @@ int	MechLabScreen::handleMessage( unsigned long msg, unsigned long who)
 					pButton->press( 0 );
 				}
 			}
-			getButton( who )->press( 1 );
+			if ( aButton* pWho = getButton( who ) )
+				pWho->press( 1 );
 			componentListBox.setType( who, -1, -1);
 			break;
 		case	COMPONENT_FORM_JUMPJET:
@@ -1864,7 +1872,8 @@ int	MechLabScreen::handleMessage( unsigned long msg, unsigned long who)
 					pButton->press( 0 );
 				}
 			}
-			getButton( who )->press( 1 );
+			if ( aButton* pWho = getButton( who ) )
+				pWho->press( 1 );
 			{
 				// MC2_ENGINE_XL: surface XL engine components in the equipment tab
 				// so they can be installed (they bump speed at mission load).
