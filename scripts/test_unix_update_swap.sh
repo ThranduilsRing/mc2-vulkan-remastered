@@ -245,11 +245,12 @@ modpkg=$work/modpkg; cp -R "$pkg" "$modpkg"; mkdir -p "$modpkg/mods/magic"
 for m in a b c; do printf 'new-%s\n' $m > "$modpkg/mods/magic/$m.fit"; done
 g=$work/mods; mkgame "$g"; mkdir -p "$g/mods/magic" "$g/mods/mine"; printf 'own\n' > "$g/mods/mine/x.fit"
 printf 'mine-a\n' > "$g/mods/magic/a.fit"; printf 'old-b\n' > "$g/mods/magic/b.fit"; printf 'mine-c\n' > "$g/mods/magic/c.fit"
+printf 'sidecar-a\n' > "$g/mods/magic/a.fit.old"; printf 'sidecar-c\n' > "$g/mods/magic/c.fit.new"   # the player's own files at the sidecar names
 printf '%s  mods/magic/b.fit\n%s  mods/magic/c.fit\n' "$(sha old-b)" "$(sha old-c)" > "$g/.mc2-mods.sha"
 sh "$modpkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 || bad "an update with bundled mods failed"
 [ "$(cat "$g/mods/magic/b.fit")" = new-b ] && [ ! -e "$g/mods/magic/b.fit.new" ] || bad "an unchanged bundled mod was not replaced"
-[ "$(cat "$g/mods/magic/c.fit")" = mine-c ] && [ "$(cat "$g/mods/magic/c.fit.new")" = new-c ] || bad "a changed bundled mod was overwritten or the new one not laid beside it"
-[ "$(cat "$g/mods/magic/a.fit")" = new-a ] && [ "$(cat "$g/mods/magic/a.fit.old")" = mine-a ] || bad "a bundled mod without a record was replaced without keeping the old one"
+[ "$(cat "$g/mods/magic/c.fit")" = mine-c ] && [ "$(cat "$g/mods/magic/c.fit.new.1")" = new-c ] && [ "$(cat "$g/mods/magic/c.fit.new")" = sidecar-c ] || bad "a changed bundled mod was overwritten or the new one not laid beside it"
+[ "$(cat "$g/mods/magic/a.fit")" = new-a ] && [ "$(cat "$g/mods/magic/a.fit.old.1")" = mine-a ] && [ "$(cat "$g/mods/magic/a.fit.old")" = sidecar-a ] || bad "a bundled mod without a record was replaced without keeping the old one"
 [ "$(cat "$g/mods/mine/x.fit")" = own ] && grep -q "$(sha new-c)  mods/magic/c.fit" "$g/.mc2-mods.sha" || bad "an own mod changed or the shipped record was not written"
 # base archives (folders, as Safari leaves them): one without paks/loose.mc2pak is not stamped as installed; a stamp without the pak is not believed
 dz=$work/dz; mkdir -p "$dz/mc2-base-pt1/data" "$dz/mc2-base-pt2/paks" "$dz/mc2-update-2.0.0/data"; : > "$dz/mc2-base-pt2/paks/stock.mc2pak"
@@ -280,5 +281,12 @@ mkdir -p "$work/once"; printf '#!/bin/sh\ncase "$*" in *.mc2-new/lib/libnew.so*)
 g=$work/retry; mkgame "$g"
 env PATH="$work/once:$PATH" ONCE_FLAG="$work/once.flag" sh "$pkg/apply_update.sh" --game "$g" --package "$work/pkg.tar.gz" --update "$zipf" --version 2.0.0 --wait-pid 999999 >/dev/null 2>&1 || bad "a swap completed by the finish retry was reported as failed: $(cat "$g/.mc2-update/state.txt")"
 [ -e "$work/once.flag" ] && [ "$(sed -n 1p "$g/.mc2-update/state.txt")" = done ] && [ "$(tail -n 1 "$g/mc2")" = "# new" ] && [ ! -e "$g/.mc2-new" ] || bad "the finish retry did not leave state done and the new game"
+# an installer that finds a pending swap it cannot finish keeps the staged update; an abandoned lock with no pid, over a minute old, is taken over
+g=$work/miss2; rm -rf "$g"; cp -R "$pend" "$g"; rm -f "$g/.mc2-new/mc2"
+sh "$pkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 && bad "an installer went on over a swap it could not finish"
+[ -f "$g/.mc2-new/.ready" ] && [ -f "$g/.mc2-new/.list" ] && [ ! -e "$g/.mc2-install.lock" ] || bad "an installer deleted the pending swap or left its lock"
+g=$work/nopid; mkgame "$g"; mkdir "$g/.mc2-install.lock"; touch -t 200001010000 "$g/.mc2-install.lock"
+sh "$pkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 || bad "an old lock without a pid stopped the installation"
+[ "$(tail -n 1 "$g/mc2")" = "# new" ] && [ ! -e "$g/.mc2-install.lock" ] && [ ! -e "$g/.mc2-install.lock.reclaim" ] || bad "the installation after an old pid-less lock did not finish or left a lock"
 # 1731 end
 exit $code

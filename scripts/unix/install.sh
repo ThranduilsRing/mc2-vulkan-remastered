@@ -19,20 +19,38 @@ done
 say() { printf '%s\n' "$*"; }
 swap_lock= new_open= install_lock=
 release_lock() { [ -z "$swap_lock" ] || rm -rf "$swap_lock"; swap_lock=; }
-release_install() { [ -z "$install_lock" ] || rm -rf "$install_lock"; install_lock=; }
+release_install() { [ -z "$install_lock" ] || [ "$(cat "$install_lock/pid" 2>/dev/null || true)" != "$$" ] || rm -rf "$install_lock"; install_lock=; }
 die() { printf 'install: %s\n' "$*" >&2; release_lock; [ -z "$new_open" ] || rm -rf "$new_open"; release_install; exit 1; }
 # One installation per game folder: it holds this lock from before .mc2-new is made until the swap is done. A dead owner's lock is moved away.
 take_install_lock() {   # game
+    [ -z "$install_lock" ] || return 0
     ti_lock="$1/.mc2-install.lock"; ti_try=0
     until mkdir "$ti_lock" 2>/dev/null; do
-        ti_try=$((ti_try + 1)); [ "$ti_try" -le 10 ] || die "the installation lock in $1 cannot be taken; check that the folder can be written, then start again."
+        ti_try=$((ti_try + 1)); [ "$ti_try" -le 12 ] || die "the installation lock in $1 cannot be taken; check that the folder can be written, then start again in a minute."
         ti_pid=$(cat "$ti_lock/pid" 2>/dev/null || true)
-        if [ -z "$ti_pid" ]; then sleep 1; continue; fi
-        ! kill -0 "$ti_pid" 2>/dev/null || die "another installation into $1 is running; nothing was changed. Start again when it is done."
-        mv "$ti_lock" "$ti_lock.dead.$$" 2>/dev/null && rm -rf "$ti_lock.dead.$$"
+        if [ -n "$ti_pid" ] && kill -0 "$ti_pid" 2>/dev/null; then die "another installation into $1 is running; nothing was changed. Start again when it is done."; fi
+        reclaim_install_lock "$ti_lock" "$ti_pid"
+        if [ -d "$ti_lock" ]; then sleep 1; fi
     done
     printf '%s\n' "$$" > "$ti_lock/pid"
     install_lock=$ti_lock
+    trap release_install EXIT
+}
+# Removes a lock whose owner $2 is dead (or, with no pid, a lock over a minute old), one remover at a time: under .reclaim the pid is read
+# again, so a lock that another installer took meanwhile is never removed.
+reclaim_install_lock() {   # lock, observed pid
+    rl_dir="$1.reclaim"
+    if ! mkdir "$rl_dir" 2>/dev/null; then
+        if [ -n "$(find "$rl_dir" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then rm -rf "$rl_dir"; fi   # a remover that died
+        return 0
+    fi
+    rl_now=$(cat "$1/pid" 2>/dev/null || true)
+    if [ "$rl_now" = "$2" ]; then
+        if [ -n "$2" ]; then ! kill -0 "$2" 2>/dev/null && rm -rf "$1"
+        elif [ -n "$(find "$1" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then rm -rf "$1"; fi
+    fi
+    rmdir "$rl_dir" 2>/dev/null || true
+    return 0
 }
 # One finisher at a time: the lock is a folder holding its owner's pid. The lock of a dead owner is moved away (one mv wins) and retaken.
 take_lock() {
@@ -165,6 +183,7 @@ clear_stale_new() {   # game
     rm -rf "$cs_gone"
 }
 [ -z "$finishonly" ] || { ss_rc=0; if ! (set -e; finish_swap "$game"); then ss_rc=1; fi; settle_state "$game" "$ss_rc"; clear_stale_new "$game"; exit "$ss_rc"; }
+[ -n "$check" ] || [ ! -d "$game" ] || take_install_lock "$game"   # before any look at .mc2-new: no other installer stages under this one
 [ -n "$check" ] || finish_swap "$game"      # an unfinished swap is finished first
 clear_stale_new "$game"
 update=$(sed -n 's/^update=//p' "$engine/PACKAGE.txt")
@@ -196,6 +215,15 @@ if [ -n "$check" ] && [ -n "$data_ok" ]; then
 fi
 
 # The factory settings of 0.1.4 (sha256), so that an untouched 0.1.4 file is replaced although no record of it exists.
+# A name beside the player's file $1 ("$1.$2", then .1, .2 ...) that holds nothing of the player's yet; sc_name is empty when a file
+# with the content $3 is already there. Nothing is ever put over an existing file.
+sidecar() {
+    sc_name="$1.$2"; sc_i=0
+    while [ -e "$game/$sc_name" ] || [ -L "$game/$sc_name" ]; do
+        if [ ! -L "$game/$sc_name" ] && [ "$(sha_of "$game/$sc_name")" = "$3" ]; then sc_name=; return 0; fi
+        sc_i=$((sc_i + 1)); sc_name="$1.$2.$sc_i"
+    done
+}
 sha_of() { { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1"; } | awk '{print $1}'; }
 stock_014() {
     sum=$( { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1"; } | awk '{print $1}')
@@ -283,6 +311,7 @@ new_engine=; [ "$game" != "$engine" ] && [ -z "$engine_ok" ] && new_engine=1
 if [ -n "$new_engine" ] || [ -n "$data_list" ]; then
     [ -n "$data_list" ] || [ "$(free_gb)" -ge 1 ] || die "about 1 GB free is needed in $game; there are $(free_gb) GB."
     take_install_lock "$game"
+    [ ! -f "$new/.ready" ] || die "an earlier update is still waiting to be finished; everything was kept. Start the game again, then update again."
     rm -rf "$new"
     mkdir -p "$new/.mc2-factory"
     new_open=$new
@@ -333,10 +362,12 @@ if [ -n "$new_engine" ] || [ -n "$data_list" ]; then
             [ "$have_sum" != "$new_sum" ] || continue
             old_sum=$(FILE=$mf awk '{ n = $0; sub(/^[^ ]+  /, "", n); if (n == ENVIRON["FILE"]) { print $1; exit } }' "$game/.mc2-mods.sha" 2>/dev/null || true)
             if [ -z "$old_sum" ]; then
-                cp "$game/$mf" "$new/$mf.old" || die "keeping the old $mf failed."
+                sidecar "$mf" old "$have_sum"
+                [ -z "$sc_name" ] || cp "$game/$mf" "$new/$sc_name" || die "keeping the old $mf failed."
             elif [ "$have_sum" != "$old_sum" ]; then
-                mv "$new/$mf" "$new/$mf.new" || die "keeping your changed $mf failed."
-                say "Kept your changed $mf; the new version of this release is beside it as $mf.new."
+                sidecar "$mf" new "$new_sum"
+                if [ -n "$sc_name" ]; then mv "$new/$mf" "$new/$sc_name" || die "keeping your changed $mf failed."; else rm -f "$new/$mf"; sc_name=$mf.new; fi
+                say "Kept your changed $mf; the new version of this release is beside it as $sc_name."
             fi
         done < "$new/.mods.list"
         rm -f "$new/.mods.list"
