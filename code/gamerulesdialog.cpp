@@ -84,7 +84,9 @@ std::string valueText( const mc2::rules::GameRules& g, const mc2::rules::Rule& r
 using mc2::rules::ruleActive;
 constexpr long kMountX = 169, kMountY = 200, kModsX = 640;   // the mods column sits kModsX right of the rules column
 constexpr std::size_t kModRows = GameRulesDialog::kPageRows - 1;   // all rows above the help text (owner 12-05: a 10-row cap scrolled needlessly); the last row is only free where hidden rules move it up
-const auto& addons() { static const auto value = mc2::mods::catalogue("mods"); return value; }
+std::vector<mc2::mods::Addon>& addonList() { static auto value = mc2::mods::catalogue("mods"); return value; }
+const auto& addons() { return addonList(); }
+void refreshAddons() { addonList() = mc2::mods::catalogue("mods"); }   // each opening: an import since the last one adds its units
 struct ModText { const char* id; const char* name; const char* description; };
 constexpr ModText builtins[] = {
 	{"@faster-weapons", "FASTER WEAPONS", "Straight shots travel twice as fast."},
@@ -207,6 +209,7 @@ bool GameRulesDialog::init()
 
 void GameRulesDialog::begin( const mc2::rules::GameRules& start, bool campaignStart, bool runningCampaign, const std::optional<std::string>& stagedMod )
 {
+	refreshAddons();
 	working = start;
 	editMods = true;	// owner 12-11: every mod row and the AI are editable at any time, a running campaign included
 	inCampaign = runningCampaign;
