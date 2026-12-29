@@ -195,7 +195,12 @@ Answer resumeAnswer(int status, std::uint64_t from, std::uint64_t want) {
     return Answer::Refuse;
 }
 
-std::uint64_t neededSpace(std::uint64_t downloadBytes) { return 3 * downloadBytes + spareBytes; }
+std::uint64_t neededSpace(std::uint64_t downloadBytes, std::uint64_t heldBytes) { return 3 * downloadBytes + spareBytes - std::min(heldBytes, downloadBytes); }
+
+std::string pathUtf8(const fs::path& p) {
+    const auto u = p.u8string();
+    return std::string(reinterpret_cast<const char*>(u.data()), u.size());
+}
 
 std::vector<std::string> removeOnBadSum(const std::string& file, bool listFetchedNow) {
     if (listFetchedNow) return {sumsName, file};
@@ -303,13 +308,13 @@ bool helperCanRun(Platform platform, bool helperShipped, const fs::path& app) {
 
 std::vector<std::string> helperCommand(const HelperArgs& a) {
     const std::string version = versionText(a.version);
-    const auto file = [&](const std::string& name) { return (a.work / name).string(); };
+    const auto file = [&](const std::string& name) { return pathUtf8(a.work / name); };
     const auto names = wantedFiles(a.platform, a.version);
     if (a.platform == Platform::Windows)
-        return {a.helper.string(), "--game", a.game.string(), "--zip", file(names[0]), "--version", version, "--wait-pid", std::to_string(a.pid), "--restart"};
-    std::vector<std::string> out{"/bin/sh", a.helper.string(), "--game", a.game.string(), "--package", file(names[1]), "--update", file(names[0]),
+        return {pathUtf8(a.helper), "--game", pathUtf8(a.game), "--zip", file(names[0]), "--version", version, "--wait-pid", std::to_string(a.pid), "--restart"};
+    std::vector<std::string> out{"/bin/sh", pathUtf8(a.helper), "--game", pathUtf8(a.game), "--package", file(names[1]), "--update", file(names[0]),
                                  "--version", version, "--wait-pid", std::to_string(a.pid)};
-    if (a.platform == Platform::Mac && !a.app.empty()) { out.push_back("--app"); out.push_back(a.app.string()); }
+    if (a.platform == Platform::Mac && !a.app.empty()) { out.push_back("--app"); out.push_back(pathUtf8(a.app)); }
     return out;
 }
 
@@ -513,9 +518,19 @@ void Updater::run(int job, fs::path game) {
     std::error_code ec;
     fs::create_directories(work, ec);
     if (ec || !fs::is_directory(work, ec)) return fail("The game folder cannot be written. Get the update from the release page.", true);
+    // What an earlier try already holds (complete files, partial files) is on the disk and needs no new room; the extraction and backup stay.
+    std::uint64_t held = 0;
+    for (const auto& asset : release.files) {
+        std::error_code e;
+        const auto done = fs::file_size(work / asset.name, e);
+        if (!e && done == asset.size) { held += asset.size; continue; }
+        const auto partial = fs::file_size(work / (asset.name + ".part"), e);
+        if (!e) held += std::min(partial, asset.size);
+    }
+    const std::uint64_t needed = neededSpace(release.totalBytes(), held);
     const auto space = fs::space(work, ec);
-    if (!ec && space.available < neededSpace(release.totalBytes()))
-        return fail("Not enough free disk space. The update needs " + std::to_string(neededSpace(release.totalBytes()) >> 20) + " MB.");
+    if (!ec && space.available < needed)
+        return fail("Not enough free disk space. The update needs " + std::to_string(needed >> 20) + " MB.");
     std::uint64_t finished = 0;
     bool listFetchedNow = false;   // SHA256SUMS.txt came over the network in this attempt (not a kept copy from an earlier one)
     for (const auto& asset : release.files) {

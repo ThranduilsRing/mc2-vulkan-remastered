@@ -440,6 +440,33 @@ TEST_CASE("updater: a journal without sizes and checksums cannot prove a finishe
     fs::remove_all(game);
 }
 
+#ifdef _WIN32
+TEST_CASE("updater: a placed file that cannot be read at rollback leaves the journal open for the next try") {
+    const auto game = scratch("lockedundo");
+    auto o = install(game);
+    const Snapshot before = snapshot(game);
+    int last = 0;
+    o.beforeStep = [&](int step) { last = step; return true; };
+    REQUIRE(apply(o).result == Result::Done);
+    o = install(game);
+    o.beforeStep = [&](int step) { return step != last; };   // every file in place, the commit missing
+    REQUIRE(apply(o).result == Result::Killed);
+    const auto work = workFolder(game, "0.2.2");
+    const auto j = readJournal(work);
+    REQUIRE(j);
+    o.beforeStep = {};
+    const std::wstring held = (game / "data/a.txt").wstring();
+    HANDLE h = CreateFileW(held.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);   // no sharing: unreadable
+    REQUIRE(h != INVALID_HANDLE_VALUE);
+    CHECK_FALSE(undo(o, *j));
+    CHECK_FALSE(readJournal(work)->undone);
+    CloseHandle(h);
+    CHECK(undo(o, *j));
+    CHECK(snapshot(game) == before);
+    fs::remove_all(game);
+}
+#endif
+
 TEST_CASE("updater: read-only files are replaced and the kept copy stays read-only") {
     const auto game = scratch("readonly");
     auto o = install(game);

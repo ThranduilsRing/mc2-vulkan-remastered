@@ -78,7 +78,11 @@ std::optional<long long> contentRangeStart(std::string_view line);
 enum class Answer { Append, Restart, Complete, Refuse };
 Answer resumeAnswer(int status, std::uint64_t from, std::uint64_t want);
 
-std::uint64_t neededSpace(std::uint64_t downloadBytes);   // 3 times the download plus 1 GB
+// 3 times the download plus 1 GB, less what an earlier try already holds on the disk (complete and partial files: they need no new room)
+std::uint64_t neededSpace(std::uint64_t downloadBytes, std::uint64_t heldBytes = 0);
+
+// A path as the UTF-8 text the helper and SpawnBackground read (path::string() is the ANSI code page on Windows).
+std::string pathUtf8(const std::filesystem::path& p);
 
 // A file that SHA256SUMS.txt does not list or whose sum differs: what to remove. The list always (one of the right size is never fetched
 // again otherwise), the file only when the list was fetched in this attempt (an old list may be the damaged one).
