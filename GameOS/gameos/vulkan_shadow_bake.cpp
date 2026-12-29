@@ -281,6 +281,7 @@ void ShadowBake::invalidate() {
     loggedWait_ = loggedHeightDrift_ = false;
     bakedHeightVersion_ = 0;
     bakedSetVersion_ = 0;
+    refSunSetVersion_ = 0;
     layout_ = {};
 }
 
@@ -305,9 +306,13 @@ std::optional<ShadowBake::BakeKeys> ShadowBake::inputsReady(const ShadowBakeInpu
     float halfMap = 0.0f;
     gos_GetTerrainChunkGridInfo(&side, &halfMap);
     if (side != store->mapSide()) return std::nullopt;
-    float lx = 0.0f, ly = 0.0f, lz = 1.0f;
-    gos_GetTerrainLightDir(&lx, &ly, &lz);
-    const mc2shadow::Vec3 sun = mc2shadow::clampSunAltitude({lx, ly, lz}, mc2ShadowMinSunAltDeg());
+    if (refSunSetVersion_ != set.version()) {   // latched once per caster set: the bake reference, not the animated sun
+        float lx = 0.0f, ly = 0.0f, lz = 1.0f;
+        gos_GetTerrainLightDir(&lx, &ly, &lz);
+        refSun_ = mc2shadow::clampSunAltitude({lx, ly, lz}, mc2ShadowMinSunAltDeg());
+        refSunSetVersion_ = set.version();
+    }
+    const mc2shadow::Vec3 sun = refSun_;
     gosPostProcess* pp = getGosPostProcess();
     const float water = pp ? pp->getWaterElevation() : -1e30f;
     uint64_t h = mc2shadow::fnv1a(nullptr, 0);
@@ -695,9 +700,12 @@ bool ShadowBake::recordBake(VkCommandBuffer cb, const ShadowBakeInputs& in) {
     const mc2terrain::TerrainFieldStore* store = gos_TerrainFieldStore();
     if (!store) return false;
     gos_GetTerrainChunkGridInfo(&mapSide_, &halfMap_);
-    float lx = 0.0f, ly = 0.0f, lz = 1.0f;
-    gos_GetTerrainLightDir(&lx, &ly, &lz);
-    sun_ = mc2shadow::clampSunAltitude({lx, ly, lz}, mc2ShadowMinSunAltDeg());
+    if (refSunSetVersion_ == mc2shadow::staticCasterSet().version()) sun_ = refSun_;
+    else {
+        float lx = 0.0f, ly = 0.0f, lz = 1.0f;
+        gos_GetTerrainLightDir(&lx, &ly, &lz);
+        sun_ = mc2shadow::clampSunAltitude({lx, ly, lz}, mc2ShadowMinSunAltDeg());
+    }
     basis_ = mc2shadow::lightBasis(sun_);
     gosPostProcess* pp = getGosPostProcess();
     waterZ_ = pp ? pp->getWaterElevation() : -1e30f;

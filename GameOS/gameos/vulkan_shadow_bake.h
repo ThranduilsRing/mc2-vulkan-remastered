@@ -200,6 +200,9 @@ private:
     uint32_t heldAlphaMode_ = 0;   // highest bakeAlphaMode this map reached (the key must not follow a one-frame alpha dropout)
     bool loggedWait_ = false, loggedHeightDrift_ = false;
     uint64_t bakedHeightVersion_ = 0, bakedSetVersion_ = 0;
+    // The sun the static bake keys and projects on: the first frame's sun of a caster set, so a time-of-day animation never changes the key or matrices.
+    mc2shadow::Vec3 refSun_{0.0f, 0.0f, 1.0f};
+    uint64_t refSunSetVersion_ = 0;
 
     // This bake's inputs (CPU).
     mc2shadow::MaskLayout layout_;
