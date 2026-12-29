@@ -30,11 +30,13 @@ struct TagForm { friend constexpr ComponentFormType MasterComponent::* peek(TagF
 struct TagHealth { friend constexpr char MasterComponent::* peek(TagHealth); };
 struct TagDisable { friend constexpr char MasterComponent::* peek(TagDisable); };
 struct TagMechType { friend constexpr Mech3DAppearanceTypePtr Mech3DAppearance::* peek(TagMechType); };
+struct TagMechShape { friend constexpr TG_MultiShapePtr Mech3DAppearance::* peek(TagMechShape); };
 struct TagStats { friend constexpr ComponentStats MasterComponent::* peek(TagStats); };
 template struct Peek<TagForm, &MasterComponent::form>;
 template struct Peek<TagHealth, &MasterComponent::health>;
 template struct Peek<TagDisable, &MasterComponent::disableLevel>;
 template struct Peek<TagMechType, &Mech3DAppearance::mechType>;
+template struct Peek<TagMechShape, &Mech3DAppearance::mechShape>;
 template struct Peek<TagStats, &MasterComponent::stats>;
 
 enum : long { ENGINE = 1, LASER = 2, AC = 3, AC_AMMO = 4, SRM = 5, SRM_AMMO = 6, ER_PPC = 7, X_PULSE = 8, kMasters = 9 };
@@ -437,6 +439,42 @@ TEST_CASE("State972/arm flags come from each weapon node including nested joints
     CHECK(appearance.remapLostArmWeaponNode(1, MECH3D_WEAPONTYPE_ENERGY) == 2);
     appearance.unitAnim().leftArmOff = true;
     CHECK(appearance.remapLostArmWeaponNode(1, MECH3D_WEAPONTYPE_ENERGY) == 3);
+}
+
+TEST_CASE("State972/drawn weapon mounts avoid feet and back plate and do not collapse onto one point") {
+    using namespace state972;
+    Shape sensors({{"sensor", "None"}});
+    Restore triangle(GVAppearanceType::SensorTriangleShape);
+    Restore circle(GVAppearanceType::SensorCircleShape);
+    GVAppearanceType::SensorTriangleShape = GVAppearanceType::SensorCircleShape = &sensors;
+    Mech3DAppearanceType type;
+    type.mechShape[0] = std::make_unique<Shape>(std::initializer_list<NamedNode>{
+        {"joint_torso", "None", {0, 20, 0}}, {"weapon_rightarm", "None", {3, 25, -4}},
+        {"weapon_leftarm", "None", {-3, 25, -4}}, {"weapon_leftleg", "None", {-2, 4, 0}},
+        {"weapon_rightback", "None", {2, 22, 5}}});
+    type.numSmokeNodes = 0;
+    type.numWeaponNodes = 6;
+    type.nodeDataStore = std::make_unique<NodeData[]>(6);
+    type.nodeData = type.nodeDataStore.get();
+    const char* names[] = {"weapon_leftleg", "weapon_rightback", "weapon_centertorso", "weapon_belly", "weapon_rightarm", "weapon_leftarm"};
+    for (int i = 0; i != 6; ++i) { type.nodeData[i].setNodeId(names[i]); type.nodeData[i].weaponType = MECH3D_WEAPONTYPE_ANY; }
+    Mech3DAppearance appearance;
+    appearance.init(&type, nullptr);
+    appearance.registryGeneration = 0;
+    glm::vec3 origin(0.0f);
+    glm::quat rot(1.0f, 0.0f, 0.0f, 0.0f);
+    const auto shape = appearance.*peek(loadout_stock_test::TagMechShape{});
+    shape->TransformMultiShape_HierarchyOnly(&origin, &rot);
+    const auto at = [&](const char* n) { glm::vec3 p(0.0f); glm::quat q(1.0f, 0.0f, 0.0f, 0.0f); return shape->GetTransformedNodePosition(&p, &q, n); };
+    const auto leg = appearance.getWeaponNodePosition(0), back = appearance.getWeaponNodePosition(1);
+    const auto missingCenter = appearance.getWeaponNodePosition(2), missingNoSide = appearance.getWeaponNodePosition(3);
+    CHECK(leg == at("weapon_leftarm"));
+    CHECK(back == at("weapon_rightarm"));
+    CHECK(leg.z >= 8.0f);
+    CHECK(back.y <= 2.0f);
+    CHECK(missingCenter == at("weapon_rightarm"));
+    CHECK(missingNoSide == at("weapon_leftarm"));
+    CHECK(missingCenter != missingNoSide);
 }
 
 TEST_CASE("State972/lost arm remap prefers ready then earliest recycle then least used") {

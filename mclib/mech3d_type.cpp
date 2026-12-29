@@ -832,7 +832,8 @@ glm::vec3 Mech3DAppearance::getWeaponNodePosition (long nodeId)
 
 	mechShape->SetNodeRotation(rotationalNodeIndex,&torsoRot);
 
-	// Drawing only: a weapon node the shape lacks is drawn from the nearest right body part, not from the ground between the feet.
+	// Drawing only: a weapon mount the shape lacks, or one below the knees or behind the back plate, is drawn from a usable
+	// mount of the same side and body part (then a torso node), never the feet, the ground or one point for every weapon.
 	// The simulated pose keeps the unit position there, so launch, flight and damage do not move.
 	std::string drawName;   // a copy: the cache is erased by the loading thread when its type is freed
 	if (!pv_.sim)
@@ -847,18 +848,33 @@ glm::vec3 Mech3DAppearance::getWeaponNodePosition (long nodeId)
 		}
 		if (!cached)
 		{
-			std::string resolved = mechType->nodeData[nodeId].nodeId;
-			if (mechShape->GetNodeNameId(resolved.c_str()) < 0)
+			const std::string authored = mechType->nodeData[nodeId].nodeId;
+			std::vector<std::string> weaponNodes, shapeNodes;
+			for (long w = 0; w < mechType->numWeaponNodes; w++)
+				weaponNodes.emplace_back(mechType->nodeData[mechType->numSmokeNodes + w].nodeId);
+			for (long s = 0; s < mechShape->GetNumShapes(); s++)
 			{
-				std::vector<std::string> weaponNodes;
-				for (long w = 0; w < mechType->numWeaponNodes; w++)
-					weaponNodes.emplace_back(mechType->nodeData[mechType->numSmokeNodes + w].nodeId);
-				const std::string fallback = weaponNodeFallback(resolved, weaponNodes, [&](const std::string& n) { return mechShape->GetNodeNameId(n.c_str()) >= 0; });
-				static std::set<std::string> logged;
-				if (logged.insert(std::format("{}/{}", static_cast<const void*>(mechType), resolved)).second)
-					std::fprintf(stderr, "[WEAPON_NODE] mech type %p: node '%s' is not in the shape, drawn from '%s'\n", static_cast<const void*>(mechType), resolved.c_str(), fallback.empty() ? "(unit position)" : fallback.c_str());
-				if (!fallback.empty()) resolved = fallback;
+				const char* id = mechShape->GetNodeId(s);
+				if (id && id[0]) shapeNodes.emplace_back(id);
 			}
+			const auto has = [&](const std::string& n) { return mechShape->GetNodeNameId(n.c_str()) >= 0; };
+			const auto restPosition = [&](const std::string& n, glm::vec3& out) -> bool {
+				const long idx = mechShape->GetNodeNameId(n.c_str());
+				if (idx < 0) return false;
+				const TG_ShapeRec* rec = mechShape->GetShapeRec(static_cast<int>(idx));
+				if (!rec || !rec->node || !rec->node->GetMyType()) return false;
+				out = rec->node->GetMyType()->GetNodeCenter();   // x right, y up, z back in the mech's own frame
+				return true;
+			};
+			const std::string placed = weaponNodePlace(authored, weaponNodes, shapeNodes, has, restPosition,
+				nodeId - mechType->numSmokeNodes);
+			if (placed != authored || placed.empty())
+			{
+				static std::set<std::string> logged;
+				if (logged.insert(std::format("{}/{}", static_cast<const void*>(mechType), authored)).second)
+					std::fprintf(stderr, "[WEAPON_NODE] mech type %p: node '%s' is not usable, drawn from '%s'\n", static_cast<const void*>(mechType), authored.c_str(), placed.empty() ? "(unit position)" : placed.c_str());
+			}
+			std::string resolved = placed.empty() ? authored : placed;
 			drawName = resolved;
 			std::lock_guard<std::mutex> g(weaponNodeNameMutex);
 			weaponNodeNameCache()[mechType].emplace(key, std::move(resolved));
