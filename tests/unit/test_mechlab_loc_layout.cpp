@@ -471,6 +471,6 @@ TEST_CASE("mechlab undo: 50 random steps undone one by one return to the entry s
     lab = entry; lab.money -= 5; history.observe(lab);
     CHECK(history.undo()->money == entry.money);
     // the two buttons stand under the five of the experimental layout, clear of the record-sheet panels
-    for (const Rect r : {undoRect(), resetRect()})
+    for (const Rect r : {undoRect(), resetRect(), actionRect(4)})
         for (int p = 0; p < kPanelCount; ++p) CHECK_FALSE(panelRect(p).contains(r.x, r.y + r.h - 1));
 }
