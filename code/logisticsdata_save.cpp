@@ -327,6 +327,7 @@ void LogisticsData::resetCampaignRoster()
 	vehicleStock.held.clear();
 	deployedMechSnapshot.clear();
 	layoutNotes.clear();
+	hiredPilots.clear();   // a new roster owes its hiring fees again
 	clearPilots();
 	initPilots();
 	clearVariants();
