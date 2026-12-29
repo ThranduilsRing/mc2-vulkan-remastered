@@ -363,7 +363,7 @@ def publish_mw5(pack, target, log):
     leaves the installed pack as it was (swap_dir keeps a .bak that the next run restores)."""
     from tools.bt2018_mechs.build_pack import recover_dir, swap_dir
     recover_dir(target)
-    stage = target.parent / f".{target.name}.new"
+    stage = target.parent / f".{target.name}.new-{os.getpid()}"   # one stage per importer process: two runs never share it
     if stage.exists():
         shutil.rmtree(stage)
     try:
@@ -513,7 +513,7 @@ def publish_bt(game, install, work, env, rows, conv, tex, dump):
     recover_dir(target)   # an earlier run killed mid-swap left the last good pack as .bak: merge into it, do not drop it
     if target.exists():
         pack = merge_bt_pack(pack, target)
-    stage = target.parent / f".{target.name}.new"
+    stage = target.parent / f".{target.name}.new-{os.getpid()}"   # one stage per importer process: two runs never share it
     if stage.exists():
         shutil.rmtree(stage)
     try:
