@@ -20,6 +20,14 @@ return POSIX path of (choose folder with prompt "Choose the folder with the mc2 
 EOF
 }
 
+note() {   # a notification that does not wait for a click; no dialog, no security setting
+    osascript - "$1" <<'EOF' >/dev/null 2>&1 || true
+on run argv
+    display notification (item 1 of argv) with title "MechCommander 2"
+end run
+EOF
+}
+
 zips="${MC2_ZIPS_DIR:-$HOME/Downloads}"
 # A start while the update helper is at work waits for it (a note after 5 s, MC2_UPDATE_WAIT seconds at most, 600 by default): no file is
 # put in place under a running game, and no second installer starts. A helper that has died leaves no wait: its pid counts only when
@@ -42,9 +50,11 @@ if :; then
         [ -n "$live" ] || break
         if [ "$waited" -ge "${MC2_UPDATE_WAIT:-600}" ]; then
             echo "launch: the update is still running, so the game was not started. Start it again when the update has finished." >&2
+            note "The update is still running, so the game was not started. Start it again when the update has finished."
             exit 1
         fi
-        [ "$waited" -ne 5 ] || echo "launch: the update is still running; waiting for it to finish." >&2
+        # a start from the Finder has no terminal: a note says why nothing opens
+        [ "$waited" -ne 5 ] || { echo "launch: the update is still running; waiting for it to finish." >&2; note "The update is still running. The game starts when it has finished."; }
         sleep 1; waited=$((waited + 1))
     done
 fi
@@ -93,6 +103,14 @@ $(tail -n 4 "$log")" "Quit" >/dev/null
     [ "$choice" = "Play" ] || exit 0
     break
 done
+# A dead update (its helper gone, the folder clean) leaves state.txt at "applying": settled here, after the install loop, as run-mc2 does
+# (install.sh --finish). Without an update the file is not there and nothing runs; a failed finish does not start a half replaced game.
+if [ "$(sed -n 1p "$game/.mc2-update/state.txt" 2>/dev/null)" = applying ]; then
+    if ! sh "$engine/install.sh" --finish --game "$game" >/dev/null 2>&1; then
+        echo "launch: the interrupted update could not be finished, so the game was not started." >&2
+        exit 1
+    fi
+fi
 
 # The old app that apply_update.sh kept beside this one goes only when this one has run for a minute (it reached its menu); a new
 # app that dies at once leaves the old one to go back to. The program replaces this shell by exec, so $$ stays the game's pid.

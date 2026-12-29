@@ -9,8 +9,6 @@ trap 'rm -rf "$work"' EXIT
 for f in unix/install.sh unix/apply_update.sh macos/launch.sh run-mc2-linux.sh run-mc2-macos.sh; do sh -n "$repo/$f"; done
 if command -v shellcheck >/dev/null 2>&1; then shellcheck -S error "$repo/unix/install.sh" "$repo/unix/apply_update.sh" || exit 1; fi
 grep -q -- '--finish' "$repo/run-mc2-linux.sh" && grep -q -- '--finish' "$repo/macos/launch.sh" && grep -q -- '--finish' "$repo/run-mc2-macos.sh" || { echo "FAIL a launcher does not finish an interrupted swap"; exit 1; }
-# launch.sh must not settle state.txt: its install loop runs after the finish (the game settles Mac); a settle there ends "failed" under a good update
-! grep -q "state.txt" "$repo/macos/launch.sh" || { echo "FAIL launch.sh settles state.txt before its install loop"; exit 1; }
 code=0
 bad() { echo "FAIL $*"; code=1; }
 # On a Mac the Linux cases must see Linux: a uname stub first on PATH (the Mac cases below put their own Darwin stub before it).
@@ -80,6 +78,21 @@ for s in run-mc2-macos.sh run-mc2-linux.sh launch; do
     if [ "$s" != launch ]; then rc=0; go 2 || rc=$?; [ "$rc" = 0 ] && [ -e "$wg/finished" ] || bad "$s: an old helper.pid made the start wait"; fi
     kill "$other" "$old" 2>/dev/null || true
 done
+
+# Mac start: a dead update leaves state.txt at applying, launch.sh settles it (install.sh --finish) after its install loop; no update, no finish;
+# a failed finish refuses the start; a start that waits longer than 5 s says so in a note
+lm=$work/lm; mkdir -p "$lm/engine" "$lm/game/.mc2-update" "$lm/bin"; cp "$repo/macos/launch.sh" "$lm/launch"
+printf '#!/bin/sh\ntouch "%s/started"\n' "$lm" > "$lm/engine/mc2"; chmod +x "$lm/engine/mc2"
+printf '#!/bin/sh\ncase $1 in --finish) echo x >> "%s/finish.log"; exit "${FINRC:-0}" ;; *) exit 0 ;; esac\n' "$lm" > "$lm/engine/install.sh"
+printf '#!/bin/sh\necho "$*" >> "%s/osa.log"\n' "$lm" > "$lm/bin/osascript"; chmod +x "$lm/bin/osascript"
+lgo() { rm -f "$lm/started" "$lm/finish.log"; MC2_GAME_DIR=$lm/game MC2_ZIPS_DIR=$work/zips PATH=$lm/bin:$PATH "$@" sh "$lm/launch" >/dev/null 2>&1; }
+lgo env; [ -e "$lm/started" ] && [ ! -e "$lm/finish.log" ] || bad "launch.sh: a start without an update ran a finish"
+echo applying > "$lm/game/.mc2-update/state.txt"
+lgo env; [ -e "$lm/started" ] && [ -s "$lm/finish.log" ] || bad "launch.sh: a dead update's applying was not settled"
+lgo env FINRC=1 || true; [ ! -e "$lm/started" ] || bad "launch.sh: a failed finish still started the game"
+stand "$work/scr" 30; echo "$stand_pid" > "$lm/game/.mc2-update/helper.pid"; rm -f "$lm/osa.log"
+lgo env MC2_UPDATE_WAIT=7 || true; kill "$stand_pid" 2>/dev/null || true
+[ ! -e "$lm/started" ] && [ "$(grep -c "still running" "$lm/osa.log" 2>/dev/null || true)" -ge 2 ] || bad "launch.sh: a wait over 5 s and the limit gave no note"
 
 # A stop (a failing mv) after N steps of the swap, for every N.
 mkdir "$work/bin"

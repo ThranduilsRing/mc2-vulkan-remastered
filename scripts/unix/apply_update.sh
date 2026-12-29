@@ -2,6 +2,8 @@
 # Installs a downloaded MechCommander 2 update on Linux and macOS. The game starts it from a COPY inside <game>/.mc2-update/<version>/
 # and quits; this waits for the game to end, unpacks the package, checks it and runs its install.sh (which keeps the player's files).
 #   apply_update.sh --game DIR --package FILE --update FILE --version X.Y.Z --wait-pid N [--app PATH]
+# The caller has checked --package and --update against SHA256SUMS.txt (the game does, code/update_check.cpp); this script checks no list,
+# only that the package unpacks and holds install.sh and PACKAGE.txt.
 # --app (macOS only) is the running "MechCommander 2.app". Writes <game>/.mc2-update/state.txt (ready, applying, done, rolledback or
 # failed, then a reason line) and update.log. Never asks for administrator rights. Exit: 0 done, 1 failed or rolled back, 2 wrong use.
 set -u
