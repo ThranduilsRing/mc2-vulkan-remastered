@@ -159,6 +159,14 @@ long GlobalMap::init (PacketFilePtr packetFile, long whichPacket, bool restoreSa
 			badLoad = true;
 			return layoutPackets;
 		}
+		// The old graph carries no special-area metadata: a wall, gate or land-bridge cell would index it. Refuse those.
+		for (long r = 0; r < GameMap->height; r++)
+			for (long c = 0; c < GameMap->width; c++)
+				if (GameMap->getBuildGate(r, c) || GameMap->getBuildWall(r, c) || GameMap->getBuildLandBridge(r, c)) {
+					MC2_LOG(Io, Error, "move: global move map at packet {} has an old version and the mission has special cells (wall, gate or land bridge) at ({}, {}); the map is not loaded", startPacket, r, c);
+					badLoad = true;
+					return layoutPackets;
+				}
 		MC2_LOG(Io, Warn, "move: global move map at packet {} has an old version; rebuilding it from the mission cells", startPacket);
 		badLoad = false;
 		build(nullptr);

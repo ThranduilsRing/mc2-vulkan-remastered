@@ -4,6 +4,7 @@
 #include "goal_area_memo.h"
 #include <random>
 #include "sensor_los_cache.h"
+#include "move_solvectx.h"
 
 namespace {
 // The scan of mover_path.cpp's goal window: one reachability search per distinct destination area.
@@ -104,4 +105,17 @@ TEST_CASE("mover LOS epoch table")
 	mc2::losEpochAdvance(cells, epoch);
 	CHECK(epoch == 1);
 	CHECK(mc2::losEpochState(cells[5], epoch) == 0);
+}
+
+TEST_CASE("jump offsets beyond the rated horizontal range are rejected")
+{
+	mc2_move::SolverScratch scratch;
+	CHECK(scratch.jumpOffsetInRange(15, 15)); // unlimited until a range is set
+	const float cell = 128.0f / 3.0f; // five jets rate 640 world units
+	scratch.jumpRangeCellsSq = (640.0f / cell) * (640.0f / cell);
+	CHECK_FALSE(scratch.jumpOffsetInRange(15, 15));
+	CHECK(scratch.jumpOffsetInRange(15, 0));
+	scratch.jumpRangeCellsSq = (768.0f / cell) * (768.0f / cell); // Long Jump adds a jet
+	CHECK(scratch.jumpOffsetInRange(15, 15));
+	CHECK_FALSE(scratch.jumpOffsetInRange(19, 0));
 }
