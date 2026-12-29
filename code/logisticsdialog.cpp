@@ -97,6 +97,7 @@ void LogisticsDialog::begin()
 	exitAnim.end();
 	status = RUNNING;
 	bDone = 0;
+	enterCancels = false;
 	soundSystem->playDigitalSample( LOG_MAINMENUBUTTON );
 
 
@@ -253,14 +254,15 @@ void LogisticsDialog::update(bool dismissOnOutsideClick)
 	{
 		if ( gos_GetKeyStatus( KEY_RETURN ) == KEY_RELEASED )
 		{
-			if ( getButton( YES ) )
+			const long answer = enterCancels ? NO : YES;
+			if ( getButton( answer ) )
 			{
-				if ( getButton( YES )->isEnabled() )
-					handleMessage( aMSG_LEFTMOUSEDOWN, YES );
+				if ( getButton( answer )->isEnabled() )
+					handleMessage( aMSG_LEFTMOUSEDOWN, answer );
 
 			}
 			else
-				handleMessage( aMSG_LEFTMOUSEDOWN, YES );
+				handleMessage( aMSG_LEFTMOUSEDOWN, answer );
 			
 		}
 	}

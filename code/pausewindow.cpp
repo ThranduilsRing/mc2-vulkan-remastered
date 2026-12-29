@@ -1000,12 +1000,20 @@ void PauseWindow::handleClick( int id )
 			sound = INVALID_GUI;
 		break;
 	case RESTART:
+	{
 		bPromptToAbort = true;
-		LogisticsOKDialog::instance()->setText( IDS_DIALOG_ABORT_PROMPT,
-				IDS_DIALOG_NO, IDS_DIALOG_YES );				
-		LogisticsOKDialog::instance()->begin();
+		const char* prompt = MPlayer
+			? "Abort? You leave the network game."
+			: LogisticsData::instance->startedAsSolo()
+				? "Abort? You lose all progress in this solo mission."
+				: "Abort? The mission is lost and pays nothing.";
+		auto* dialog = LogisticsOKDialog::instance();
+		dialog->setText( prompt, "KEEP PLAYING", "ABORT MISSION" );
+		dialog->begin();
+		dialog->enterCancels = true;
 		sound = LOG_MAINMENUBUTTON;
 		break;
+	}
 	case EXIT:
 		// i suppose I should put a do you really mean it dialog here
 		bPromptToQuit = true;

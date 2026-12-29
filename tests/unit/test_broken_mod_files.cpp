@@ -275,7 +275,8 @@ struct LogisticsData {
 LogisticsData* LogisticsData::instance = &data;
 struct LogisticsOKDialog {
     static LogisticsOKDialog* instance() { static LogisticsOKDialog d; return &d; }
-    void setText(int, int, int) {} void setText(const char*) {} void begin() {}
+    bool enterCancels = false;
+    void setText(int, int, int) {} void setText(const char*) {} void setText(const char*, const char*, const char*) {} void begin() {}
 };
 struct MissionInterfaceManager {
     static MissionInterfaceManager* instance() { static MissionInterfaceManager m; return &m; }
