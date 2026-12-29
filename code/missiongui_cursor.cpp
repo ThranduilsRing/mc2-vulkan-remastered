@@ -4,6 +4,7 @@
 #include <utility>
 #include "missiongui_shared_internal.h"
 #include "Gates/render_options.h"
+#include "../GameOS/gameos/gos_render.h"
 #include "jump_target.h"
 #include "cursor_selection_policy.h"
 #include "objective_script_bridge.h"
@@ -32,7 +33,7 @@ bool MissionInterfaceManager::moveCameraAround( bool lineOfSight, bool passable,
 	// The OS cursor sits wherever the user left it (often a screen corner),
 	// which would drive the camera differently each run and torpedo
 	// same-config visual-diff determinism.
-	if (!cameraClicked && !isPaused() && !VisualDiff::isCaptureEnabled() && !SmokeMode::state().enabled && mc2::options::current().edgeScroll) // sebi: only scoll if not paused
+	if (!cameraClicked && !isPaused() && !VisualDiff::isCaptureEnabled() && !SmokeMode::state().enabled && mc2::options::current().edgeScroll && !gos_WindowUnfocused()) // sebi: only scoll if not paused; an unfocused window keeps its last edge coordinates
 	{
 		// A window wider than its display leaves edge strips the cursor cannot reach: the scroll zone starts at the reachable edge.
 		float padL, padR, padU, padD;
