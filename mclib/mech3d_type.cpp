@@ -11,6 +11,7 @@
 #include "mod_clip_fields.h"
 #include "mech_nodes.h"
 #include <format>
+#include <map>
 #include <set>
 #include <vector>
 #include "arm_node_remap.h"
@@ -18,9 +19,18 @@
 
 constexpr int MAX_ANIMATION_FILES = 25;
 
+namespace {
+std::map<const void*, std::map<std::pair<long, long>, std::string>>& weaponNodeNameCache()
+{
+	static auto* cache = new std::map<const void*, std::map<std::pair<long, long>, std::string>>();
+	return *cache;
+}
+}
+
 
 void Mech3DAppearanceType::init (mc2::czstring fileName)
 {
+	weaponNodeNameCache().erase(this);
 	AppearanceType::init(fileName);
 
 	FullPathFileName mechIniName;
@@ -691,6 +701,7 @@ void Mech3DAppearanceType::init (mc2::czstring fileName)
 
 void Mech3DAppearanceType::destroy (void)
 {
+	weaponNodeNameCache().erase(this);
 	// A type the sim worker queued with the batcher and the render thread has not staged yet must not be staged after this.
 	GpuMechBatcher::dropQueuedType(this);
 	for (auto& lodShape : mechShape) GpuMechBatcher::dropQueuedType(lodShape.get());
@@ -816,22 +827,35 @@ glm::vec3 Mech3DAppearance::getWeaponNodePosition (long nodeId)
 
 	// Drawing only: a weapon node the shape lacks is drawn from the nearest right body part, not from the ground between the feet.
 	// The simulated pose keeps the unit position there, so launch, flight and damage do not move.
-	std::string drawName = mechType->nodeData[nodeId].nodeId;
-	if (!pv_.sim && mechShape->GetNodeNameId(drawName.c_str()) < 0)
+	const std::string* drawName = nullptr;
+	if (!pv_.sim)
 	{
-		std::vector<std::string> weaponNodes;
-		for (long w = 0; w < mechType->numWeaponNodes; w++)
-			weaponNodes.emplace_back(mechType->nodeData[mechType->numSmokeNodes + w].nodeId);
-		const std::string fallback = weaponNodeFallback(drawName, weaponNodes, [&](const std::string& n) { return mechShape->GetNodeNameId(n.c_str()) >= 0; });
-		static std::set<std::string> logged;
-		if (logged.insert(std::format("{}/{}", static_cast<const void*>(mechType), drawName)).second)
-			std::fprintf(stderr, "[WEAPON_NODE] mech type %p: node '%s' is not in the shape, drawn from '%s'\n", static_cast<const void*>(mechType), drawName.c_str(), fallback.empty() ? "(unit position)" : fallback.c_str());
-		if (!fallback.empty()) drawName = fallback;
+		auto& perType = weaponNodeNameCache()[mechType];
+		const auto key = std::make_pair(static_cast<long>(currentLOD), nodeId);
+		const auto it = perType.find(key);
+		if (it != perType.end())
+			drawName = &it->second;
+		else
+		{
+			std::string resolved = mechType->nodeData[nodeId].nodeId;
+			if (mechShape->GetNodeNameId(resolved.c_str()) < 0)
+			{
+				std::vector<std::string> weaponNodes;
+				for (long w = 0; w < mechType->numWeaponNodes; w++)
+					weaponNodes.emplace_back(mechType->nodeData[mechType->numSmokeNodes + w].nodeId);
+				const std::string fallback = weaponNodeFallback(resolved, weaponNodes, [&](const std::string& n) { return mechShape->GetNodeNameId(n.c_str()) >= 0; });
+				static std::set<std::string> logged;
+				if (logged.insert(std::format("{}/{}", static_cast<const void*>(mechType), resolved)).second)
+					std::fprintf(stderr, "[WEAPON_NODE] mech type %p: node '%s' is not in the shape, drawn from '%s'\n", static_cast<const void*>(mechType), resolved.c_str(), fallback.empty() ? "(unit position)" : fallback.c_str());
+				if (!fallback.empty()) resolved = fallback;
+			}
+			drawName = &perType.emplace(key, std::move(resolved)).first->second;
+		}
 	}
 
 	result = mc2snap::unliftNodeZ(pv_.sim
 		? mechShape->GetTransformedNodePosition(&xlatPosition,&qRotation,simAnchorNodeIndices_[nodeId])
-		: mechShape->GetTransformedNodePosition(&xlatPosition,&qRotation,drawName.c_str()), pv_.lift);
+		: mechShape->GetTransformedNodePosition(&xlatPosition,&qRotation,drawName->c_str()), pv_.lift);
 
 	if ((result.x == 0.0f) &&
 		(result.y == 0.0f) && 
