@@ -66,7 +66,7 @@ bool gos_load_glyphs(mc2::czstring glyphFile, gosGlyphInfo& gi) {
     gi.glyphs_ = std::move(glyphs);
 
     const int64_t ascent64 = static_cast<int64_t>(gi.font_ascent_);
-    for (uint32_t i = 0; i < gi.num_glyphs_; ++i) {
+    for (uint32_t i = 0; i < count; ++i) {
         gosGlyphMetrics& glyph = gi.glyphs_[i];
         const int64_t u = static_cast<int64_t>(glyph.u) + static_cast<int64_t>(glyph.minx);
         const int64_t v = static_cast<int64_t>(glyph.v) + (ascent64 - static_cast<int64_t>(glyph.maxy));
