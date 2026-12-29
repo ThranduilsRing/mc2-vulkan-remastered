@@ -97,6 +97,9 @@ if (queuePlayerOrder)
 			GameObjectPtr target = tacOrder.getTarget();
 			if (target && target->isMover() && (target->getTeam() == getTeam()))
 				canJump = false;
+			// A jump order replacing the one in flight is refused: the landing completes the launching order (mech_move.cpp updateJump); queued jumps wait their turn.
+			if (!queuePlayerOrder && isJumping())
+				canJump = false;
 			{
 				// A queued jump starts from the preceding queued destination, not from where the mech stands now.
 				glm::vec3 from = getPosition();

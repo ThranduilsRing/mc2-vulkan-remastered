@@ -912,12 +912,14 @@ int MissionInterfaceManager::handleOrders( TacticalOrder& order)
 			else
 			{
 				order.attackParams.range = static_cast<FireRangeType>(pMover->attackRange);
-				if (controlGui.getFireFromCurrentPos() &&
-					(order.code == TACTICAL_ORDER_ATTACK_OBJECT || order.code == TACTICAL_ORDER_ATTACK_POINT))
+				if (order.code == TACTICAL_ORDER_ATTACK_OBJECT || order.code == TACTICAL_ORDER_ATTACK_POINT)
 				{
 					// C / force-fire from here: explicit hold-position intent, so a unit stance cannot turn it back into pursuit.
-					order.attackParams.range = FIRERANGE_CURRENT;
-					order.attackParams.pursue = false;
+					if (controlGui.getFireFromCurrentPos())
+						order.attackParams.range = FIRERANGE_CURRENT;
+					// A mover set to Hold Position fires from where it stands whichever way the order was built.
+					if (order.attackParams.range == FIRERANGE_CURRENT)
+						order.attackParams.pursue = false;
 				}
 				order.pack( nullptr, nullptr );
 				if ( waypointDown() ) // way point one

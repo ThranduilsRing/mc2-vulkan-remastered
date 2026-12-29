@@ -82,7 +82,8 @@ bool BattleMech::updateJump (void) {
 		pilot->resumePath();
 		// Only the order that launched this jump completes with it; a replacement order given in flight is left alone.
 		TacticalOrderPtr launching = pilot->getCurTacOrder();
-		const bool launchingOrderStands = (MPlayer && !MPlayer->isServer()) || (launching->isJumpOrder() && launching->stage == 2);
+		const bool launchingOrderStands = (MPlayer && !MPlayer->isServer()) || (launching->isJumpOrder() &&
+			launching->moveParams.wayPath.points[0] == jumpGoal.x && launching->moveParams.wayPath.points[1] == jumpGoal.y);
 		if (launchingOrderStands)
 			path->curStep++;
 
@@ -719,7 +720,6 @@ void BattleMech::setControlSettings (float& newRotate, char& newThrottleSetting,
 			}
 			else {
 				newGestureStateGoal = 6;
-				pilot->getCurTacOrder()->setStage(2);	// launched: landing completes only an order carrying this mark
 				jumpGoal = landing;
 				appearance->setJumpParameters(jumpGoal);
 			}
