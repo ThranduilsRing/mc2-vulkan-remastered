@@ -689,6 +689,9 @@ long Mover::getWeaponsReady (int* list, int listSize) {
 long Mover::getWeaponsLocked (int* list, int listSize) {
 
 
+	if (!pilot)
+		return(-2);
+
 	GameObjectPtr target = pilot->getCurrentTarget();
 	if (!target)
 		return(-2);
@@ -1181,6 +1184,9 @@ static long scoreToValue (float score) {
 }
 
 auto Mover::sortWeapons(int* weaponList, long* valueList, long listSize, long sortType, bool skillCheck) -> long {
+
+	if (!pilot)
+		return(-2);
 
 	GameObjectPtr target = pilot->getCurrentTarget();
 	if (!target)
