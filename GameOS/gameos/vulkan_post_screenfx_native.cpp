@@ -1013,7 +1013,7 @@ unsigned gosPostProcess::runVkPostScreenFxNative()
     // Per-pass parity guards — EXACT mirrors of the GL bodies' early-outs.
     const bool wantFow = g_fx.cloudGate != 0 && sceneHasTerrain_ && s_fowCount >= 0 && s_fowStrength * s_fowScale > 0.f;
     const bool cloudReal = g_fx.cloudGate != 0
-        && enableCloudShadow_ && sceneHasTerrain_;
+        && enableCloudShadow_ && sceneHasTerrain_ && cloudStrength_ > 0.f;   // zero strength darkens nothing: no cloud work
     const bool wantCloud = cloudReal || wantFow;
     const bool wantShore = g_fx.shoreGate != 0
         && shorelineEnabled_ && sceneHasTerrain_
