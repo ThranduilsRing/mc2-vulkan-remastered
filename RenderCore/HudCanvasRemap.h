@@ -27,6 +27,27 @@ inline HudCanvasRect hudCanvasRect(int w, int h, float visLeft = 0.0f, float vis
     return { ox, h - ch, cw, ch };
 }
 
+// The front-end/loading (UI) canvas: whole window between 16:10 and 16:9 (inclusive), a centred 16:10 block on
+// taller windows and a centred 16:9 block on wider ones.
+inline HudCanvasRect uiCanvasRect(int w, int h) {
+    int cw = w, ch = h;
+    if (w > 0 && h > 0) {
+        if (w * 10 < h * 16) { cw = w; ch = (w * 10) / 16; }
+        else if (w * 9 > h * 16) { ch = h; cw = (h * 16) / 9; }
+    }
+    return { (w - cw) / 2, (h - ch) / 2, cw, ch };
+}
+
+// Canvas a frame draws through: an asserted UI canvas wins even where it fills the whole window (16:10, 16:9),
+// so the bottom-anchored mission HUD canvas never captures loading doors or menus; otherwise the HUD canvas
+// when active, else the full surface.
+inline HudCanvasRect frameCanvasRect(int w, int h, bool uiCanvasActive, bool hudCanvasActive,
+                                     float visLeft = 0.0f, float visRight = 1.0f) {
+    if (uiCanvasActive) return uiCanvasRect(w, h);
+    if (hudCanvasActive) return hudCanvasRect(w, h, visLeft, visRight);
+    return { 0, 0, w, h };
+}
+
 // True when a recorded HUD call is left in full-surface space.
 inline bool hudCallStaysFullSpace(bool hudCanvas, bool canvasExempt, bool fullDrawable) {
     return fullDrawable || (hudCanvas && canvasExempt);
