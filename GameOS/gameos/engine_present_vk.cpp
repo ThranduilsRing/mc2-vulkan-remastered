@@ -263,13 +263,36 @@ void queryDisplayHdr(EnginePresentVk::Impl& s, bool refresh = false) {
     s.windowsHdr = !result.cached ? WindowsHdrState::Unknown : result.enabled ? WindowsHdrState::On : WindowsHdrState::Off;
 }
 
+void applyHdrMetadata(EnginePresentVk::Impl& s) {
+    if (!s.hdr || !s.swapchain || !s.ctx->hdrMetadataEnabled()) return;
+    const auto setMetadata = reinterpret_cast<PFN_vkSetHdrMetadataEXT>(vkGetDeviceProcAddr(s.dev, "vkSetHdrMetadataEXT"));
+    if (!setMetadata) return;
+    VkHdrMetadataEXT metadata{VK_STRUCTURE_TYPE_HDR_METADATA_EXT};
+    metadata.displayPrimaryRed = {0.708f, 0.292f};
+    metadata.displayPrimaryGreen = {0.170f, 0.797f};
+    metadata.displayPrimaryBlue = {0.131f, 0.046f};
+    metadata.whitePoint = {0.3127f, 0.3290f};
+    metadata.maxLuminance = s.peakNits; metadata.minLuminance = 0.0001f;
+    metadata.maxContentLightLevel = s.peakNits; metadata.maxFrameAverageLightLevel = s.paperNits;
+    const VkSwapchainKHR chain = s.swapchain.get();
+    setMetadata(s.dev, 1, &chain, &metadata);
+}
+
+// The luminance the options ask for; the encode constants read s.paperNits and s.peakNits every frame.
+void takeHdrLuminance(EnginePresentVk::Impl& s) {
+    const auto& options = mc2::options::current();
+    s.paperNits = options.hdrPaperWhiteNits;
+    const float peak = options.hdrPeakNits > 0.0f ? options.hdrPeakNits : s.hdrDisplayPeak;
+    s.peakNits = std::max(s.paperNits, peak);
+    s.hdrOutputApplied = options.hdrOutput;
+}
+
 void logHdrCaps(EnginePresentVk::Impl& s, const std::vector<VkSurfaceFormatKHR>& formats, VkSurfaceFormatKHR actual) {
     s.hdrCapsLogged = true;
     const auto& options = mc2::options::current();
     const auto candidate = chooseSurfaceFormat(formats, options.hdrOutput == 0);
-    s.paperNits = options.hdrPaperWhiteNits;
+    takeHdrLuminance(s);
     const float peak = options.hdrPeakNits > 0.0f ? options.hdrPeakNits : s.hdrDisplayPeak;
-    s.peakNits = std::max(s.paperNits, peak);
     mc2::fmt::print_err("[HDR_OUTPUT v1] policy={} colorspace_ext={} metadata_ext={} offscreen={} active={} format={} colorspace={} would_format={} would_colorspace={} paper_nits={} peak_nits={} present_format={} windows_hdr={}\n",
         options.hdrOutput == 0 ? "Auto" : "Off", s.ctx->swapchainColorspaceEnabled(), s.ctx->hdrMetadataEnabled(), s.offscreen,
         s.hdr ? "HDR" : "SDR", static_cast<int>(actual.format), static_cast<int>(actual.colorSpace), static_cast<int>(candidate.format), static_cast<int>(candidate.colorSpace),
@@ -366,20 +389,7 @@ bool buildSwapchain(EnginePresentVk::Impl& s, uint32_t w, uint32_t h,
     }
     if(admission) admission.commit(reinterpret_cast<uint64_t>(s.swapchain.get()),"targets.swapchain",true);
     s.scFormat = chosen.format;
-    if (s.hdr && s.ctx->hdrMetadataEnabled()) {
-        const auto setMetadata = reinterpret_cast<PFN_vkSetHdrMetadataEXT>(vkGetDeviceProcAddr(s.dev, "vkSetHdrMetadataEXT"));
-        if (setMetadata) {
-            VkHdrMetadataEXT metadata{VK_STRUCTURE_TYPE_HDR_METADATA_EXT};
-            metadata.displayPrimaryRed = {0.708f, 0.292f};
-            metadata.displayPrimaryGreen = {0.170f, 0.797f};
-            metadata.displayPrimaryBlue = {0.131f, 0.046f};
-            metadata.whitePoint = {0.3127f, 0.3290f};
-            metadata.maxLuminance = s.peakNits; metadata.minLuminance = 0.0001f;
-            metadata.maxContentLightLevel = s.peakNits; metadata.maxFrameAverageLightLevel = s.paperNits;
-            const VkSwapchainKHR chain = s.swapchain.get();
-            setMetadata(s.dev, 1, &chain, &metadata);
-        }
-    }
+    applyHdrMetadata(s);
     s.scExtent = extent;
     s.scTransform = caps.currentTransform;
 
@@ -2757,8 +2767,23 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
         }
     }
 
+    // Accepted HDR option changes take effect at this frame boundary: luminance changes refresh the encode constants and the metadata at once,
+    // a policy change (Auto / Off) asks for a swapchain rebuild through the suboptimal path below, which keeps the chain when nothing differs.
+    if (!s.offscreen && s.hdrOutputApplied >= 0) {
+        const auto& options = mc2::options::current();
+        if (options.hdrOutput != s.hdrOutputApplied) {
+            s.hdrOutputApplied = options.hdrOutput;
+            if (s.lastWsiResult == VK_SUCCESS) s.lastWsiResult = VK_SUBOPTIMAL_KHR;
+        }
+        if (s.hdr) {
+            const float paper = s.paperNits, peak = s.peakNits;
+            takeHdrLuminance(s);
+            if (paper != s.paperNits || peak != s.peakNits) applyHdrMetadata(s);
+        }
+    }
+
     // WSI results are consumed only after main has transferred the next frame.
-    const bool changed = displayChanged.exchange(false, std::memory_order_relaxed);
+    const bool changed =displayChanged.exchange(false, std::memory_order_relaxed);
     if (changed || s.lastWsiResult != VK_SUCCESS) {
         VkResult previous = std::exchange(s.lastWsiResult, VK_SUCCESS);
         if (changed && previous == VK_SUCCESS) previous = VK_SUBOPTIMAL_KHR;

@@ -108,6 +108,7 @@ struct EnginePresentVk::Impl {
     bool hdrProofRequested = false, hdrProofSkipped = false;
     bool hdrProofDumped = false, readbackProof = false;
     float paperNits = 200.0f, peakNits = 1000.0f;
+    int hdrOutputApplied = -1;   // the HDR output policy the swapchain was built for; a different option value asks for a rebuild
     VkImageResource uiLayer{}, hdrOffscreen{};
     mc2vk::OwnedRenderPass encodePass;
     mc2vk::OwnedPipelineLayout encodeLayout;
