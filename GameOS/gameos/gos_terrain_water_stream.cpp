@@ -541,6 +541,8 @@ bool NativeWaterInFrustum(const VkNativeInputs& f, bool shoreFieldActive, float*
     // cross the viewport even when all their vertices lie outside it.
     const auto mask=[&](float x,float y,float z) { return mc2::waterfrustum::outsideMask(f.mvp,x,y,z); };
     const float amplitude=std::abs(f.frameCos);
+    // Visual surface: the mesh is flat at sea level (shoreFlat), so dry ground above the highest swell (0.5+0.4, vert:130-131) hides it; the shore reach does not apply.
+    const float dryAbove=(fields && fields->visualSide()>1) ? f.waterElevation+1.25f*(0.9f+amplitude) : (field?threshold:visibleThreshold);
     for (size_t c=0;c<g_waterChunks.size();++c) {
         const auto& chunk=g_waterChunks[c];
         if (chunk.recipes.empty() || (field && !g_fieldWetChunks[c])) continue;
@@ -558,7 +560,7 @@ bool NativeWaterInFrustum(const VkNativeInputs& f, bool shoreFieldActive, float*
         for (uint32_t id:chunk.recipes) {
             const auto& r=g_recipes[id];
             if (field && !g_fieldWetRecipes[id]) continue;
-            if (!(r.flags&kFlagBitVisualWet) && !(r.waterBits&0x01010101u) && std::min({r.v0e,r.v1e,r.v2e,r.v3e})>=(field?threshold:visibleThreshold)) continue;
+            if (!(r.flags&kFlagBitVisualWet) && !(r.waterBits&0x01010101u) && std::min({r.v0e,r.v1e,r.v2e,r.v3e})>=dryAbove) continue;
             if (field) {
                 const auto& box=g_fieldWetBounds[id];
                 uint32_t dryOutside=31;
