@@ -2684,6 +2684,14 @@ static bool hiddenAliasDuplicates( long command, long key )
 	return false;
 }
 
+// Where the swap handler sends the partner: its default key when no row holds it, else the key the edited row gives up.
+static long swapPartnerDestinationOf( long partnerDefault, long editedKey, const std::vector<long>& rowKeys )
+{
+	if ( std::find( rowKeys.begin(), rowKeys.end(), partnerDefault ) == rowKeys.end() )
+		return partnerDefault;
+	return editedKey;
+}
+
 void OptionsHotKeys::update()
 {
 	static const std::string kListKey = "game.mcl_optionshotkeys.list.hotkeys";
@@ -2814,12 +2822,14 @@ void OptionsHotKeys::update()
 				// A chord that a hidden shortcut already uses for this action (or, in a swap, for the partner's action) is refused before any question.
 				{
 					bool duplicate = hiddenAliasDuplicates( pItem->getCommand(), tmpKey );
+					std::vector<long> rowKeys;
+					for ( int i = 0; i < hotKeyList.GetItemCount(); ++i )
+						rowKeys.push_back( static_cast<HotKeyListItem*>(hotKeyList.GetItem( i ))->getHotKey() );
 					for ( int i = 0; i < hotKeyList.GetItemCount() && !duplicate; ++i )
 					{
 						HotKeyListItem* pOther = static_cast<HotKeyListItem*>(hotKeyList.GetItem( i ));
 						if ( pOther->getHotKey() == tmpKey && pOther != pItem )
-							duplicate = hiddenAliasDuplicates( pOther->getCommand(), pItem->getHotKey() )
-								|| hiddenAliasDuplicates( pOther->getCommand(), MissionInterfaceManager::getOldKeys()[pOther->getCommand()] );
+							duplicate = hiddenAliasDuplicates( pOther->getCommand(), swapPartnerDestinationOf( MissionInterfaceManager::getOldKeys()[pOther->getCommand()], pItem->getHotKey(), rowKeys ) );
 					}
 					if ( duplicate )
 						break;

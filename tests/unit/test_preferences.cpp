@@ -1092,6 +1092,13 @@ TEST_CASE("Options hotkeys refuse a hidden-alias duplicate before the swap quest
     const auto alias = update.find("hiddenAliasDuplicates"), ask = update.find("Swap the two keys?");
     REQUIRE((alias != std::string::npos && ask != std::string::npos));
     CHECK(alias < ask);   // the swap dialog cannot commit a duplicate action and chord
+    // Pause on B, Select Visible on P, then Select Visible to B: the swap sends Pause to its free default, so only that one destination is checked.
+    CHECK(has(update, "swapPartnerDestinationOf( MissionInterfaceManager::getOldKeys()[pOther->getCommand()], pItem->getHotKey(), rowKeys )"));
+    CHECK_FALSE(has(update, "|| hiddenAliasDuplicates( pOther->getCommand(), MissionInterfaceManager::getOldKeys()"));
+    const std::string options = sourceOf("code/optionsarea.cpp");
+    const auto dest = bodyOf(options, "static long swapPartnerDestinationOf(");
+    CHECK(has(dest, "return partnerDefault;"));
+    CHECK(has(dest, "return editedKey;"));
     const std::string pick = bodyOf(sourceOf("code/prefs_io.cpp"), "void CPrefs::autoPickGraphics()");
     CHECK(has(pick, "cfg::get(sourceText_, \"Shadows\")"));   // Options ACCEPT writes a toggle with no render key: the pick must not undo it
     const std::string apply = bodyOf(sourceOf("code/prefs.cpp"), "int CPrefs::applyPrefs(");
