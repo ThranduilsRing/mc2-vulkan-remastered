@@ -4,6 +4,7 @@
 #include "campaign_mounts.h"
 #include "package_chassis.h"
 #include "campaign_extra_game.h"
+#include "economy_rules.h"
 #include "logisticsmissioninfo.h"
 #include <chrono>
 #include <cmath>
@@ -1053,11 +1054,13 @@ private:
 				// MW4 pays the contract on a hidden goal. A visible secondary can be worth zero.
 				if ( result && !mw4 && o->Priority() != 1 && o->ResourcePoints() == 0 ) continue;
 				const bool done = result && o->ReportedStatus() == OS_SUCCESSFUL;
-				if ( done ) reward_ += o->ResourcePoints();
+				// A result row shows what the payout rules credit (the same scaling endMission applies).
+				const int shown = result ? mc2::rules::payoutScaled( o->ResourcePoints(), mc2::rules::current().cbillMultiplier ) : o->ResourcePoints();
+				if ( done ) reward_ += shown;
 				Row& r = objectives_.emplace_back();
 				r.objective = objectives_.size();
 				r.value = { { "name", o->LocalizedDescription() }, { "number", std::to_string( objectives_.size() ) }, { "primary", o->Priority() == 1 ? "1" : "" },
-					{ "reward", std::to_string( o->ResourcePoints() ) }, { "done", done ? "1" : "" } };
+					{ "reward", std::to_string( shown ) }, { "done", done ? "1" : "" } };
 				if ( o->DisplayMarker() && mapW > 0 && mapH > 0 )
 				{
 					float x = ( o->MarkerX() / mapW + 1 ) / 2, y = ( 1 - o->MarkerY() / mapH ) / 2;
@@ -1092,7 +1095,7 @@ private:
 		{
 			for ( const char* key : { "enemy", "enemymechs", "enemypilots", "own", "ownmechs" } ) lost_units_[key] = losses( key );
 			if ( Team::home ) add( Team::home->objectives, std::fabs( w ), std::fabs( h ), true, turned == 1 );
-			if ( mw4 )
+			if ( mw4 || won_ )
 				reward_ = won_ ? LogisticsData::instance->objectivePayment : 0;
 			std::ranges::stable_sort( objectives_, {}, []( const Row& r ) { return r.value.at( "primary" ).empty(); } );
 			if ( const auto second = std::ranges::find_if( objectives_, []( const Row& r ) { return r.value.at( "primary" ).empty(); } ); second != objectives_.end() && second != objectives_.begin() )
