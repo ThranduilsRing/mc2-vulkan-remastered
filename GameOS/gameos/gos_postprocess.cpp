@@ -76,6 +76,8 @@ void gosPostProcess::setSkyNumber(int skyNumber)
             loadHdri(newPath, &newSunAz, &newSunValid);   // single-tier asset (the 4K default); deletes the old texture first
             break;
         }
+        // An absent tier is skipped before decoding, so consumption asks for the same file prefetchSkyNumber started (a different path drops the pending job).
+        if (!hdriSourceAvailable(tierPath)) continue;
         loadHdri(tierPath, &newSunAz, &newSunValid);
         if (hdriCpu_) {
             MC2_DIAGFE(stderr, "[HDRI_SKY v1] sky=%d tier=%dk path=%s\n", skyNumber, RenderCore::kHdriTierK[t], tierPath);
