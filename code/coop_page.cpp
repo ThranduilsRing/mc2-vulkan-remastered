@@ -449,13 +449,13 @@ void drawAddresses(const std::vector<std::string>& addresses, const std::string&
     for (const auto& address : addresses) if (!virtualAddress(address)) shown.push_back(address);
     if (shown.empty()) shown = addresses;
     if (!shown.empty()) {
-        ImGui::PushStyleColor(ImGuiCol_Text, amberDim);
+        ImGui::PushStyleColor(ImGuiCol_Text, amber);
         ImGui::TextUnformatted("This PC (give one to the other player):");
         ImGui::PopStyleColor();
         for (const auto& address : shown) {
             ImGui::PushID(address.c_str());
             ImGui::AlignTextToFramePadding();
-            ImGui::PushStyleColor(ImGuiCol_Text, amberDim);
+            ImGui::PushStyleColor(ImGuiCol_Text, amber);
             ImGui::Text("%s%s", address.c_str(), port.c_str());
             ImGui::PopStyleColor();
             ImGui::SameLine();
