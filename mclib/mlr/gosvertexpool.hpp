@@ -180,8 +180,6 @@ namespace MidLevelRenderer {
 		indicesDB.SetLength(2*Limits::Max_Number_Vertices_Per_Mesh);
 
 
-        //sebi !NB
-        // TODO: add alignment method to DynamicArray
 		vertexAlignment=32-( reinterpret_cast<size_t>((static_cast<void*>(vertices.GetData()))) & 31 );
 		vertexAlignment2uv=32-( reinterpret_cast<size_t>((static_cast<void*>(vertices2uv.GetData()))) & 31 );
 		indicesAlignment=32-( reinterpret_cast<size_t>((static_cast<void*>(indices.GetData()))) & 31 );

@@ -36,8 +36,7 @@ extern void __stdcall gos_StopScreenTextInput();
 aEdit::aEdit(  )
 {
 	if (acp == 0) {
-        //sebi !NB
-		acp = 899;//GetACP();
+		acp = 899;
 
 		gos_SetIMELevel( 2 );
 		gos_GetIMEAppearance( &g_ia );

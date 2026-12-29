@@ -16,7 +16,6 @@ namespace Stuff {
 
 	template <class T> class Vector2DOf;
 
-// sebi: forward declaration
 #if !defined(Spew)
 	template <class T> void
 		Spew(

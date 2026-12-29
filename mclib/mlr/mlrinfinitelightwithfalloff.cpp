@@ -92,7 +92,6 @@ void
 
 //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 //
-// sebi or -> oradius, because apparently "or" is a regstered token :-/
 void
 	MLRInfiniteLightWithFalloff::SetFalloffDistance (Scalar ir, Scalar oradius)
 {

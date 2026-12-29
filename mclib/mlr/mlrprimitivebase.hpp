@@ -39,10 +39,6 @@ namespace MidLevelRenderer {
 
 	using Vector2DScalar = Stuff::Vector2DOf<Stuff::Scalar>;
     
-    // sebi: I;ve added it but do not understand why is this needed? 
-    // MLRSHape is included anyway, but it does not want to compile 
-    // without forward declaration :-/
-    // maybe because of crossreference (this file is included in mlrshape.hpp)
 	class MLRShape;
 
 	class _declspec(novtable) MLRPrimitiveBase:

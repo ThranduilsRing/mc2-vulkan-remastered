@@ -54,7 +54,6 @@ namespace Stuff {
 		return *Cast_Pointer(BYTE*, &in);
 	}
 
-    // sebi !NB
 	inline BYTE
 		Positive_Float_To_Byte(float in)
 	{

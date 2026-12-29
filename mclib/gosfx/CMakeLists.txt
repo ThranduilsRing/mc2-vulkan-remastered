@@ -1,26 +1,14 @@
 cmake_minimum_required (VERSION 3.10)
 project(gosfx)
 
-set(SOURCES ${SOURCES}
-    effect.cpp
-    effectlibrary.cpp
-    fcurve.cpp
-    cardcloud.cpp
-    debriscloud.cpp
-    effectcloud.cpp
-    particlecloud.cpp
-    pertcloud.cpp
-    pointcloud.cpp
-    shapecloud.cpp
-    shardcloud.cpp
-    spinningcloud.cpp
-    card.cpp
-    shape.cpp
-    singleton.cpp
+set(SOURCES
+    card.cpp cardcloud.cpp debriscloud.cpp
+    effect.cpp effectcloud.cpp effectlibrary.cpp
+    fcurve.cpp gosfx.cpp gosfxheaders.cpp
+    particlecloud.cpp pertcloud.cpp pointcloud.cpp
+    pointlight.cpp shape.cpp shapecloud.cpp
+    shardcloud.cpp singleton.cpp spinningcloud.cpp
     tube.cpp
-    pointlight.cpp
-    gosfx.cpp
-    gosfxheaders.cpp
 )
 
 # COMMON_INCLUDE_DIRS holds gameos.hpp and the platform headers.
@@ -34,7 +22,6 @@ include_directories(${COMMON_INCLUDE_DIRS} ${THIRDPARTY_INCLUDE_DIRS})
 add_library(gosfx ${SOURCES})
 target_link_libraries(gosfx PRIVATE mc2_platform_system)
 
-# cat gosFX.vcproj | grep ".cpp" | perl -pe 's/.+\"(\w+\.cpp)\".+/\1/g' >> CMakeLists.txt
 
 
 

@@ -129,5 +129,3 @@ void SetupVirtualMemory();
 void AnalyzeWS( char* Title );
 
 // sebi
-//extern PSAPI_WS_WATCH_INFORMATION* pMemBlockInfo;
-//extern HANDLE HWSProcess;

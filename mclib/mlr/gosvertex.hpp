@@ -261,7 +261,6 @@ void
 
 	}
 #else
-    //!NB looks like this was rarely(never?) tested
 	x = _v.x*m[0][0] + _v.y*m[0][1] + _v.z*m[0][2] + m[0][3];
 	y = _v.x*m[1][0] + _v.y*m[1][1] + _v.z*m[1][2] + m[1][3];
 	z = _v.x*m[2][0] + _v.y*m[2][1] + _v.z*m[2][2] + m[2][3];

@@ -374,8 +374,6 @@ void
 	if( renderState & MLRState::WireFrameOnlyMode )
 	{
 		DWORD wfColor=0xffffff;
-        // sebi wtf???
-		//gos_SetRenderState(	gos_State_WireframeMode, (DWORD)&wfColor );
 		gos_SetRenderState(	gos_State_WireframeMode, wfColor );
 	}
 	else
@@ -387,8 +385,6 @@ void
 
 	if (renderState & MLRState::FogMask)
     {
-        // sebi ???
-		//gos_SetRenderState(	gos_State_Fog, (int)&fogColor);
 		gos_SetRenderState(	gos_State_Fog, static_cast<int>(fogColor));
 	}
 	else

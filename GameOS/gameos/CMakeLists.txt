@@ -11,7 +11,7 @@ if(DEFINED MC2_VULKAN AND NOT MC2_VULKAN)
     message(FATAL_ERROR "gameos requires MC2_VULKAN=ON (Vulkan is the required renderer backend).")
 endif()
 
-set(SOURCES ${SOURCES}
+set(SOURCES
     gameos.cpp
     gameos_graphics.cpp gameos_graphics_draw.cpp
     gameos_graphics_water.cpp

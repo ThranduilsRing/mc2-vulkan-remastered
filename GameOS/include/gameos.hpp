@@ -34,31 +34,17 @@
 #include <string.h>
 #include "platform_windows.h"
 
-// Cycle counter: the x86 timestamp register where there is one, the platform shim elsewhere.
-static __inline__ unsigned long long rdtsc(void)
+static inline uint64_t rdtsc()
 {
-#if defined(__i386__) || defined(__x86_64__)
-    unsigned long x;
-    __asm__ volatile (".byte 0x0f, 0x31" : "=A" (x));
-    return x;
-#else
-    return mc2ReadCycleCounter();
-#endif
+	return mc2ReadCycleCounter();
 }
 #else  // PLATFORM_WINDOWS
 #include <memory.h>
 #include "../../Platform/win32/NativeSdk.hpp"
-#if defined(_WIN64)
-static inline unsigned long long rdtsc(void) { return __rdtsc(); }
-#else  // !_WIN64
-static inline unsigned long long rdtsc()
+static inline uint64_t rdtsc()
 {
-    unsigned long lo;
-    _asm rdtsc
-    _asm mov lo, eax
-    return lo;
-}  // rdtsc, 32-bit
-#endif  // _WIN64
+	return __rdtsc();
+}
 #endif
 // Vector and matrix types.
 #include "utils/vec.h"
@@ -2326,7 +2312,6 @@ bool __stdcall gos_ComputeHudCanvasBox(int w, int h, int* ox, int* oy, int* obw,
 //
 void __stdcall gos_SetRenderState( gos_RenderState RenderState, int Value );
 
-//void __stdcall gos_SetRenderState( gos_RenderState RenderState, DWORD Value ); // sebi
 
 //
 // Save and restore all the current renderstate settings. These are saved on a linked list, so can be nested. If they are not all pop'ed by the end of update renderers, an error will be generated

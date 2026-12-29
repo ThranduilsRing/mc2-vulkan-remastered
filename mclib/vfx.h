@@ -82,8 +82,6 @@ using UWORD = unsigned short;
 using BYTE = unsigned char;
 
 // sebi
-//#ifndef WIN32
-//typedef unsigned		  WORD;
 //#endif
 
 using FLOAT = float;

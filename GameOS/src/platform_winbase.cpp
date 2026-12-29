@@ -421,15 +421,11 @@ DWORD GetModuleFileNameW(HANDLE hModule, LPWSTR lpFilename, DWORD nSize)
 #include <unistd.h>
 #include <wchar.h>
 
-VOID WINAPI GetSystemTime(LPSYSTEMTIME lpSystemTime)
+void WINAPI GetSystemTime(LPSYSTEMTIME lpSystemTime)
 {
-    struct timeval tv;
-    gettimeofday(&tv, nullptr);
-
-    time_t seconds = tv.tv_sec;
+    const time_t now = time(nullptr);
     struct tm utc;
-    gmtime_r(&seconds, &utc);
-
+    gmtime_r(&now, &utc);
     lpSystemTime->wYear = static_cast<WORD>(utc.tm_year + 1900);
     lpSystemTime->wMonth = static_cast<WORD>(utc.tm_mon + 1);
     lpSystemTime->wDayOfWeek = static_cast<WORD>(utc.tm_wday);
@@ -445,12 +441,10 @@ DWORD WINAPI GetTimeZoneInformation(LPTIME_ZONE_INFORMATION lpTimeZoneInformatio
     struct timeval tv;
     struct timezone tz;
     gettimeofday(&tv, &tz);
-
     lpTimeZoneInformation->Bias = tz.tz_minuteswest;
     wcscpy(lpTimeZoneInformation->StandardName, L"EST");
     lpTimeZoneInformation->StandardBias = 0;
     GetSystemTime(&lpTimeZoneInformation->StandardDate);
-
     return TIME_ZONE_ID_STANDARD;
 }
 

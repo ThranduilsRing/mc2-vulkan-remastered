@@ -66,7 +66,6 @@ using namespace Microsoft::Xna::Arm;
 inline constexpr unsigned int CURRENT_SHAPE_VERSION = 0xBAFDECAF;
 inline constexpr unsigned int CURRENT_ANIM_VERSION = 0xBADDECAF;
 
-// sebi: defined in windows.h
 #ifndef LINUX_BUILD
 #define MAX_PATH					256
 #endif
