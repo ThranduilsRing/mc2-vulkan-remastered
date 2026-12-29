@@ -984,15 +984,15 @@ static void hang_dump_body(std::string_view why)
     const auto seconds = static_cast<unsigned long long>(phaseMs / 1000);
     const auto phaseName = mc2::fmt::safe(inLoad ? loadStep : "none");
     const auto mainName = mc2::fmt::safe(mainPhase && mainPhase[0] ? mainPhase : "none");
-    char phases[768];
+    char phaseText[768];
     if (inLoad)
-        mc2::fmt::to_buf(phases, "Load step: {} for {} s, main phase: {}", phaseName, seconds, mainName);
+        mc2::fmt::to_buf(phaseText, "Load step: {} for {} s, main phase: {}", phaseName, seconds, mainName);
     else
-        mc2::fmt::to_buf(phases, "Load step: {}, main phase: {} for {} s", phaseName, mainName, seconds);
+        mc2::fmt::to_buf(phaseText, "Load step: {}, main phase: {} for {} s", phaseName, mainName, seconds);
     char reason[3072];
     const int bytes = mc2::fmt::to_buf(reason,
         "Reason: main-thread hang watchdog: {}\n{}\nFingerprint: {}\nLast Vulkan state:\n{}\nSystem:\n{}",
-        why, mc2::fmt::safe(phases),
+        why, mc2::fmt::safe(phaseText),
         mc2::fmt::safe(MC2_BUILD_FP_LITERAL), mc2::fmt::safe(g_vkStateText), mc2::fmt::safe(g_systemText));
     if (bytes > 0) write_file_all(g_crash_txtA, reason, DWORD(bytes));
     write_ring_snapshot();
