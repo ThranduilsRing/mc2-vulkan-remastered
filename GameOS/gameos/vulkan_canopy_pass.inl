@@ -251,6 +251,18 @@ struct CanopyPlan {
     std::vector<CanopyDraw> draws;
 };
 
+// A queued or dropped upload binds the one-texel placeholder: the leaf atlas would draw opaque blue cards, and a
+// material bucket would give wrong albedo. Until every texture the split reads is resident the ordinary trees draw.
+static bool canopyTexturesResident(const ColorPropIsland* s) {
+    auto& textures=mc2vk::getOrCreateEngineVulkanContext().textures();
+    if (!textures.ready(s->canopy->scans.get())) return false;
+    for (uint32_t b=0; s->materialReady && b<s->albedoOffBuckets; ++b)
+        if (s->albedoTexture[b] && !textures.ready(s->albedoTexture[b].get())) return false;
+    for (uint32_t b=0; s->materialReadyOn && b<s->albedoOnBuckets; ++b)
+        if (s->albedoOnTexture[b] && !textures.ready(s->albedoOnTexture[b].get())) return false;
+    return true;
+}
+
 // Build the complete alternate command list before touching ordinary metadata.
 // A change in camera alone can change the split even for a frozen population.
 static bool splitCanopy(ColorPropIsland* s, uint32_t par, const float* clip, uint32_t count,
@@ -260,6 +272,7 @@ static bool splitCanopy(ColorPropIsland* s, uint32_t par, const float* clip, uin
     auto& pass=*s->canopy;
     const auto& snapshot=s->gpu[par].instanceSnapshot;
     if (!clip || !count || !room(count,0,1) || snapshot.size()!=count*sizeof(GpuStaticPropInstance)) return false;
+    if (!canopyTexturesResident(s)) return false;
     std::vector<CanopyPass::Slot> rows(count);
     float jitter[2];
     RenderCore::temporal::sceneJitterPixels(g_mc2RenderFrame,jitter);
