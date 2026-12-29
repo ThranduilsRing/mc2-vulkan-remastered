@@ -1890,6 +1890,9 @@ bool TacticalOrder::equals (TacticalOrder* tacOrder) {
 			for (long i = 0; i < numCoords; i++) {
 				if (moveParams.wayPath.points[i] != tacOrder->moveParams.wayPath.points[i])
 					return(false);
+			}
+			// One travel mode per point: the entries past numPoints were never written.
+			for (long i = 0; i < moveParams.wayPath.numPoints; i++) {
 				if (moveParams.wayPath.mode[i] != tacOrder->moveParams.wayPath.mode[i])
 					return(false);
 			}

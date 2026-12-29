@@ -1606,3 +1606,33 @@ TEST_CASE("CommandReplay/queued height is fixed before drawing") {
     REQUIRE(actors.pilot.peekQueuedTacOrder(0, &after) == 0);
     CHECK(before.getWayPoint(0).z == after.getWayPoint(0).z);
 }
+
+#include "brain_tactic_select.h"
+
+TEST_CASE("OrderEquality/a counted single-point move compares only the travel modes that were written") {
+    ::TacticalOrder a, b;
+    a.init(ORDER_ORIGIN_COMMANDER, TACTICAL_ORDER_MOVETO_POINT, false);
+    b.init(ORDER_ORIGIN_COMMANDER, TACTICAL_ORDER_MOVETO_POINT, false);
+    a.moveParams.wayPath.mode[1] = 1; a.moveParams.wayPath.mode[2] = 2; // never written by addWayPoint: must not decide equality
+    b.moveParams.wayPath.mode[1] = 5; b.moveParams.wayPath.mode[2] = 6;
+    a.addWayPoint(glm::vec3(10, 20, 0), TRAVEL_MODE_FAST);
+    b.addWayPoint(glm::vec3(10, 20, 0), TRAVEL_MODE_FAST);
+    CHECK(a.equals(&b));
+    b.setWayPoint(0, glm::vec3(11, 20, 0));
+    CHECK_FALSE(a.equals(&b));
+}
+
+TEST_CASE("TacticSelect/stored percentage attributes map monotonically to the 0..10 rating") {
+    float base[NUM_TACTICS];
+    for (float& w : base) w = 1.0f;
+    const auto pursue = [&](int aggressiveness, int courage) {
+        float eff[NUM_TACTICS];
+        applyPilotModulation(base, eff, NUM_TACTICS, 50, aggressiveness, courage);
+        return eff[TACTIC_PURSUE];
+    };
+    CHECK(pursue(50, 10) == 0.0f);                  // courage 10% is rating 1: below the commit threshold, as 11% is
+    CHECK(pursue(50, 11) == 0.0f);
+    CHECK(pursue(50, 40) > 0.0f);
+    CHECK(pursue(10, 50) <= pursue(20, 50));        // more aggressive never weighs pursuit lower
+    CHECK(pursue(20, 50) <= pursue(100, 50));
+}

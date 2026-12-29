@@ -54,8 +54,9 @@ void applyPilotModulation(const float wBase[], float wEff[], int numTactics,
     for (int i = 0; i < numTactics; i++)
         wEff[i] = (wBase[i] < 0.0f) ? 0.0f : wBase[i];
 
-    // Pilot attributes arrive as 0..10 ratings or as 0..100 percentages; the weights below are written for 0..10.
-    const auto rating = [](int v) { return std::clamp(v > 10 ? (v + 5) / 10 : v, 0, 10); };
+    // Both callers pass the stored pilot attributes, which are 0..100 percentages (courage defaults to 40); the weights below are written for
+    // 0..10. The scale is the source's, never guessed from the value, so a higher attribute never maps to a lower rating.
+    const auto rating = [](int v) { return std::clamp((v + 5) / 10, 0, 10); };
     aggressiveness = rating(aggressiveness);
     gunnery        = rating(gunnery);
     courage        = rating(courage);
