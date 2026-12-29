@@ -1,0 +1,17 @@
+# 1702: a Carver V community campaign starts with its author's money and shop in the running game (order 1563 table). Needs the mod installed
+# (deploy_payload --extra-mods). Empty user folder per start. Run with --scenario-dir tests/player_path_mods.
+#! env MC2_ACTIVE_MOD=carver-v-mc2x-edition-352ace55
+#! env MC2_MOD_DEPS=compat-core,mc2x-compat
+#! env MC2_BOOT_TO_BAY=main_campaign
+#! env MC2_MENU_CANARY_SKIP_INTRO=1
+#! env MC2_PURCHASE_ALL=1
+#! env MC2_USER_DIR={out}/user
+#! timeout 240
+#! expect \[LOGISTICS_START v1\] campaign=\S+ mission=\S+ cbills=1000000 
+#! expect \[PURCHASE_LIST\] listed=
+wait 400
+shot {out}/01_bay.tga
+click 665 479
+wait 150
+shot {out}/02_shop.tga
+mark done
