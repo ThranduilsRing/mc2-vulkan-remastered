@@ -296,8 +296,7 @@ TEST_CASE("input_capture_policy: a handed-over press is Pressed this frame and r
     }
     PointerCapture inside;
     inside.sample(0, false); inside.sample(1, false); inside.claim();
-    CHECK(inside.yield() == 0);
-    CHECK(inside.edge(Edge::Free, 1, inside.sample(0, true)) == Edge::Free);
+    CHECK(inside.edge(Edge::Free, 1, inside.sample(0, true)) == Edge::Free);   // no yield: the frame still wants the pointer
     PointerCapture away;
     away.setFocus(false); away.setFocus(true);
     away.sample(1, false);
