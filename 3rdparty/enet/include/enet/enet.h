@@ -170,6 +170,7 @@ typedef struct _ENetOutgoingCommand
    enet_uint16  unreliableSequenceNumber;
    enet_uint32  sentTime;
    enet_uint32  roundTripTimeout;
+   enet_uint32  mc2BaseTimeout; /* MC2: first resend wait, kept to date the uncapped schedule of the tries rule */
    enet_uint32  queueTime;
    enet_uint32  fragmentOffset;
    enet_uint16  fragmentLength;

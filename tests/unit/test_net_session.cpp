@@ -578,7 +578,7 @@ TEST_CASE("net 1777 the same reliable packet lost five times in a row is sent ag
     REQUIRE(enet_initialize() == 0);
     ENetAddress address{};
     enet_address_set_host_ip(&address, "127.0.0.1");
-    address.port = static_cast<enet_uint16>(testPort(23477));
+    address.port = static_cast<enet_uint16>(testPort(23479));
     ENetHost* receiver = enet_host_create(&address, 1, 1, 0, 0);
     ENetHost* sender = enet_host_create(nullptr, 1, 1, 0, 0);
     REQUIRE((receiver && sender));
@@ -597,6 +597,9 @@ TEST_CASE("net 1777 the same reliable packet lost five times in a row is sent ag
     };
     REQUIRE(until([&] { return connected; }, service));
     // Loopback measures a round trip of about 0: pin one of 200 ms and stop pings, so the wait is a real one.
+    // First let the handshake acknowledgements settle, or they pull the pinned value down again.
+    const auto settleEnd = std::chrono::steady_clock::now() + std::chrono::milliseconds(150);
+    until([&] { return std::chrono::steady_clock::now() >= settleEnd; }, service);
     enet_peer_ping_interval(link, 60000);
     link->roundTripTime = 200; link->roundTripTimeVariance = 0;
     lossScript = {5, 0, {}};
@@ -613,6 +616,54 @@ TEST_CASE("net 1777 the same reliable packet lost five times in a row is sent ag
     CHECK(lossScript.dropped == 5);
     CHECK_FALSE(disconnected);
     CHECK(longest <= 500);
+    CHECK(longest >= 300);   // the 2 x rtt bound (400 ms) is what holds the waits, not a lucky small value
+    enet_host_destroy(sender); enet_host_destroy(receiver);
+    enet_deinitialize();
+}
+
+namespace {
+std::uint32_t blackoutUntil = 0;
+int dropEverythingUntil(ENetHost*, ENetEvent*) { return ENET_TIME_LESS(enet_time_get(), blackoutUntil) ? 1 : 0; }
+}
+
+TEST_CASE("net 1777 a silent line is not given up earlier than before the resend cap") {
+    REQUIRE(enet_initialize() == 0);
+    ENetAddress address{};
+    enet_address_set_host_ip(&address, "127.0.0.1");
+    address.port = static_cast<enet_uint16>(testPort(23478));
+    ENetHost* receiver = enet_host_create(&address, 1, 1, 0, 0);
+    ENetHost* sender = enet_host_create(nullptr, 1, 1, 0, 0);
+    REQUIRE((receiver && sender));
+    ENetPeer* link = enet_host_connect(sender, &address, 1, 0);
+    REQUIRE(link);
+    bool connected = false, disconnected = false, received = false;
+    const auto service = [&] {
+        ENetEvent event{};
+        while (enet_host_service(sender, &event, 0) > 0)
+            if (event.type == ENET_EVENT_TYPE_DISCONNECT) disconnected = true;
+        while (enet_host_service(receiver, &event, 0) > 0) {
+            if (event.type == ENET_EVENT_TYPE_CONNECT) connected = true;
+            if (event.type == ENET_EVENT_TYPE_DISCONNECT) disconnected = true;
+            if (event.type == ENET_EVENT_TYPE_RECEIVE) { received = true; enet_packet_destroy(event.packet); }
+        }
+    };
+    REQUIRE(until([&] { return connected; }, service));
+    const auto settleEnd = std::chrono::steady_clock::now() + std::chrono::milliseconds(150);
+    until([&] { return std::chrono::steady_clock::now() >= settleEnd; }, service);
+    enet_peer_ping_interval(link, 60000);
+    // Tries 8, silence 4 s at least, 30 s at most; first wait 200 ms: before the cap the line was given up at
+    // 200 x 31 = 6.2 s, so a 5 s blackout always survived. Capped waits alone would end it at about 4 s.
+    enet_peer_timeout(link, 8, 4000, 30000);
+    link->roundTripTime = 100; link->roundTripTimeVariance = 25;
+    blackoutUntil = enet_time_get() + 5000;
+    receiver->intercept = dropEverythingUntil;
+    const save::Bytes payload(64, 7);
+    REQUIRE(enet_peer_send(link, 0, enet_packet_create(payload.data(), payload.size(), ENET_PACKET_FLAG_RELIABLE)) == 0);
+    enet_host_flush(sender);
+    CHECK(until([&] { return received || disconnected; }, service, 15000));
+    receiver->intercept = nullptr;
+    CHECK_FALSE(disconnected);
+    CHECK(received);
     enet_host_destroy(sender); enet_host_destroy(receiver);
     enet_deinitialize();
 }
