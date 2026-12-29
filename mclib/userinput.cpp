@@ -227,6 +227,8 @@ void MouseCursorData::buildNative (float scale)
 			cw = dw; ch = dh;
 			hx = static_cast<int>(std::lround(hx * scale)); hy = static_cast<int>(std::lround(hy * scale));
 		}
+		if (hx < 0) hx = 0; else if (hx >= cw) hx = cw - 1;
+		if (hy < 0) hy = 0; else if (hy >= ch) hy = ch - 1;
 		if (outline) {   // ACCESS-08 high-contrast cursor: white + black rings, hotspot moved by the padding
 			const int ring = mc2::cursorOutlineRing(scale);
 			int ow = 0, oh = 0;
