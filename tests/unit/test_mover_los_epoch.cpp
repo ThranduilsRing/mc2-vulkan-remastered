@@ -5,6 +5,7 @@
 #include <random>
 #include "sensor_los_cache.h"
 #include "move_solvectx.h"
+#include "move_blocker_rules.h"
 
 namespace {
 // The scan of mover_path.cpp's goal window: one reachability search per distinct destination area.
@@ -119,4 +120,19 @@ TEST_CASE("jump offsets beyond the rated horizontal range are rejected")
 	scratch.jumpRangeCellsSq = (768.0f / cell) * (768.0f / cell); // Long Jump adds a jet
 	CHECK(scratch.jumpOffsetInRange(12, 12));
 	CHECK_FALSE(scratch.jumpOffsetInRange(19, 0));
+}
+
+TEST_CASE("last-step traffic yields only for a bare path lock; layers and jumpers do not block")
+{
+	// finalStepRethinksPath(locked, blocked, clip, gate, lockEnd, blockEnd): both end flags are true for any short path.
+	CHECK_FALSE(mc2::finalStepRethinksPath(true, false, false, false, true, true));  // unit crossing the last cell
+	CHECK(mc2::finalStepRethinksPath(true, true, false, false, true, true));         // impassable cell too
+	CHECK(mc2::finalStepRethinksPath(true, false, false, true, true, true));         // closed gate
+	CHECK(mc2::finalStepRethinksPath(false, false, true, false, false, true));       // corner clip at the end
+	CHECK_FALSE(mc2::finalStepRethinksPath(true, false, false, false, false, false)); // not near the end
+	// moverBlocksLayer(moverIsAir, moverIsJumping, mapIsAir)
+	CHECK(mc2::moverBlocksLayer(false, false, false));  // grounded blocker on a ground map
+	CHECK_FALSE(mc2::moverBlocksLayer(true, false, false)); // helicopter overhead
+	CHECK_FALSE(mc2::moverBlocksLayer(false, true, false)); // jumping mech
+	CHECK(mc2::moverBlocksLayer(true, false, true));    // air blocker on an air map
 }

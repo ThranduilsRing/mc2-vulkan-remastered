@@ -1,6 +1,7 @@
 // BattleMech: network movement updates, crash avoidance, AI/network/player control and dynamics.
 // Declared in the class headers; shared names in mech_internal.h.
 #include "mech_internal.h"
+#include "move_blocker_rules.h"
 #include "pilot_drive.h"
 #include "pilot_drive_core.h"
 
@@ -415,8 +416,7 @@ bool BattleMech::crashAvoidanceSystem (void) {
 		if (pathLocked || pathBlocked || clippingCorner || stepIntoGate) {
 			// Traffic on the last steps is usually brief: yield and resume (the yield re-requests the path
 			// on its own timer and the move timeout still ends a persistent blockage) instead of cancelling the move.
-			const bool transientLock = pathLocked && !pathBlocked && !clippingCorner && !stepIntoGate;
-			if ((reachedEnd && !transientLock) || blockReachedEnd) {
+			if (mc2::finalStepRethinksPath(pathLocked, pathBlocked, clippingCorner, stepIntoGate, reachedEnd, blockReachedEnd)) {
 				/*
 				pilot->setMoveWayPath(ORDER_CURRENT, NULL, 0);
 				for (long i = 0; i < 2; i++)
