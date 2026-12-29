@@ -36,12 +36,14 @@ take_install_lock() {   # game
 }
 # One finisher at a time: the lock is a folder holding its owner's pid. The lock of a dead owner is moved away (one mv wins) and retaken.
 take_lock() {
-    tl_lock="$1/.mc2-swap.lock"; tl_wait=0; tl_nopid=0
+    tl_lock="$1/.mc2-swap.lock"; tl_wait=0; tl_nopid=0; tl_stale=0; tl_gone=0
     until mkdir "$tl_lock" 2>/dev/null; do
+        if [ ! -d "$tl_lock" ]; then tl_gone=$((tl_gone + 1)); [ "$tl_gone" -le 3 ] || die "the game folder $1 cannot be written, so the update cannot be finished; everything was kept. Make the folder writable, then start the game again."; continue; fi
         tl_pid=$(cat "$tl_lock/pid" 2>/dev/null || true)
         if [ -z "$tl_pid" ]; then tl_nopid=$((tl_nopid + 1)); else tl_nopid=0; fi
         if { [ -n "$tl_pid" ] && ! kill -0 "$tl_pid" 2>/dev/null; } || [ "$tl_nopid" -ge 5 ]; then
             # a lock that turns out to be a live one is not harmful: the swap below is repeatable and deletes nothing unproven
+            tl_stale=$((tl_stale + 1)); [ "$tl_stale" -le 20 ] || die "the lock of an earlier update step cannot be removed; everything was kept. Delete .mc2-swap.lock in the game folder, then start the game again."
             mv "$tl_lock" "$tl_lock.dead.$$" 2>/dev/null && rm -rf "$tl_lock.dead.$$"
             continue
         fi

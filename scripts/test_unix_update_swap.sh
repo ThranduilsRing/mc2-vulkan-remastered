@@ -261,5 +261,18 @@ sh "$pkg/install.sh" --game "$g" --zips "$dz" --no-menu >/dev/null 2>&1 || bad "
 [ -f "$g/paks/loose.mc2pak" ] && [ "$(sed -n 1p "$g/.mc2-data")" = mc2-update-2.0.0 ] || bad "a complete base archive was not stamped"
 rm -f "$g/paks/loose.mc2pak"; rc=0; sh "$pkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 || rc=$?
 [ "$rc" = 3 ] || bad "a stamp over a missing loose.mc2pak was believed (rc $rc)"
+# a game folder that cannot be written (the lock cannot be made) ends the finish with an error; it does not wait or loop forever
+g=$work/ro; rm -rf "$g" "$work/robin"; cp -R "$pend" "$g"; mkdir "$work/robin"; printf '#!/bin/sh\nexit 1\n' > "$work/robin/mkdir"; chmod +x "$work/robin/mkdir"
+env PATH="$work/robin:$PATH" sh "$g/.mc2-new/install.sh" --finish --game "$g" >/dev/null 2>&1 & ro=$!
+n=0; while kill -0 "$ro" 2>/dev/null && [ $n -lt 150 ]; do sleep 0.2; n=$((n + 1)); done
+if kill -0 "$ro" 2>/dev/null; then kill "$ro" 2>/dev/null; bad "an unwritable folder made the finish hang"; fi
+wait "$ro" 2>/dev/null && bad "an unwritable folder was reported as finished"
+[ -f "$g/.mc2-new/.ready" ] && [ "$(tail -n 1 "$g/mc2")" = "# old" ] || bad "an unwritable folder lost the staged update"
+# a dead lock that cannot be removed is bounded too
+rm -rf "$g"; cp -R "$pend" "$g"; mkdir "$g/.mc2-swap.lock"; echo 999999 > "$g/.mc2-swap.lock/pid"; printf '#!/bin/sh\nexit 1\n' > "$work/robin/mv"; chmod +x "$work/robin/mv"; rm -f "$work/robin/mkdir"
+env PATH="$work/robin:$PATH" sh "$g/.mc2-new/install.sh" --finish --game "$g" >/dev/null 2>&1 & ro=$!
+n=0; while kill -0 "$ro" 2>/dev/null && [ $n -lt 150 ]; do sleep 0.2; n=$((n + 1)); done
+if kill -0 "$ro" 2>/dev/null; then kill "$ro" 2>/dev/null; bad "a lock that cannot be removed made the finish hang"; fi
+wait "$ro" 2>/dev/null && bad "a lock that cannot be removed was reported as finished"
 # 1731 end
 exit $code
