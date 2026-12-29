@@ -197,10 +197,12 @@ void drawRowSwitch(const PlayerFrontEnd::modsmodel::PackRow& row) {
     });
     if (!ours) return;
     if (row.kind == "campaign") { ImGui::TextUnformatted("Choose it in New Campaign"); return; }
-    bool on = row.enabled;
+    bool on = im2::switchedOn(saved.deps, row.id);   // the same reading the mount and New Campaign use
     if (ImGui::Checkbox(("Switch on at the next start##imp_" + row.id).c_str(), &on)) {
+        std::vector<std::string> installed;
+        for (const auto& other : rows) installed.push_back(other.id);
         if (PlayerFrontEnd::saveContentSettings &&
-            PlayerFrontEnd::saveContentSettings({{"ActiveMod", saved.activeMod}, {"ModDeps", im2::depsToggled(saved.deps, row.id, on)}})) { error.clear(); loaded = false; }
+            PlayerFrontEnd::saveContentSettings({{"ActiveMod", saved.activeMod}, {"ModDeps", im2::switchedDeps(saved.deps, row.id, on, installed)}})) { error.clear(); loaded = false; }
         else error = "Could not save options.cfg.";
     }
 }
