@@ -1000,6 +1000,40 @@ TEST_CASE("Preferences/legacy renderer selects the expected bit depth")
     }
 }
 
+TEST_CASE("Options/1591: a failed options.cfg save keeps the page open and says so") {
+    const std::string options = sourceOf("code/optionsarea.cpp");
+    const std::string yes = bodyOf(options, "OptionsXScreen::handleMessage(");
+    const size_t failed = yes.find("if (!prefs.save())");
+    REQUIRE(failed != std::string::npos);
+    const size_t applied = yes.find("prefs.applyPrefs(0);", failed);
+    REQUIRE(applied != std::string::npos);
+    const std::string branch = yes.substr(failed, applied - failed);
+    CHECK(has(branch, "Could not save options.cfg"));
+    CHECK(has(branch, "bSaveError = true;"));
+    CHECK(has(branch, "return 1;"));
+    CHECK_FALSE(has(branch, "bDone = true;"));
+    CHECK(has(bodyOf(options, "void OptionsXScreen::update()"), "if (bSaveError) bSaveError = false;\n\t\t\telse bDone = true;"));
+    CHECK(has(bodyOf(options, "void OptionsXScreen::render()"), "if ( bShowWarning || bSaveError )"));
+}
+
+TEST_CASE("Options/1591: BitDepth 0 loads as 32 and the added desktop size takes the listed modes' depth") {
+    ScratchDirectory scratch;
+    { std::ofstream file("g13_zero_depth.cfg", std::ios::binary); file << "FITini\n[MechCommander2]\nc BitDepth = 0\nFITend\n"; REQUIRE(file.good()); }
+    CPrefs settings; REQUIRE(settings.load("g13_zero_depth") == 0); CHECK(settings.bitDepth == 32);
+    const std::string init = bodyOf(sourceOf("code/optionsarea.cpp"), "void OptionsGraphics::init(");
+    CHECK_FALSE(has(init, "{ deskW, deskH, 0 }"));
+    CHECK(has(init, "resolutionModes[unique] = { deskW, deskH, listedDepth > 0 ? listedDepth : 32 };"));
+}
+
+TEST_CASE("Options/1591: the AI button sits under the check boxes at every size") {
+    const std::string layout = bodyOf(sourceOf("code/optionsarea.cpp"), "void OptionsGamePlay::layoutSmallPage()");
+    const size_t small = layout.find("if (p.isSmall)"), end = layout.find("\n\t}\n", small);
+    REQUIRE(small != std::string::npos); REQUIRE(end != std::string::npos);
+    CHECK_FALSE(has(layout.substr(small, end - small), "button.ai"));
+    CHECK(has(layout.substr(end), "relayout(*this, pre + \"button.ai\", false, [&](rl::IRect r) { r.y = 84; return r; });"));
+    CHECK(has(layout.substr(end), "relayout(*this, pre + \"button.ai\", true, [&](rl::IRect r) { r.y = 84; return r; });"));
+}
+
 TEST_CASE("Options Graphics/the DEFAULT confirm box hides the ImGui panel so its buttons take clicks") {
     const std::string render = bodyOf(sourceOf("code/optionsarea.cpp"), "void OptionsGraphics::render()");
     CHECK(has(render, "else if (!resetPrompt)\n\t\tdrawPanel();"));
