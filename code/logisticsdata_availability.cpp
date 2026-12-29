@@ -239,7 +239,7 @@ long LogisticsData::updateAvailability()
 				{
 					// isAvailable, as in appendAvailability: sensors, ECM and probe are never in a purchase file and always count as available.
 					LogisticsComponent* pComp = getComponent(componentArray[i]).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
-					if ( !pComp || !pComp->isAvailable() ) // unavailable componets
+					if ( !pComp || !mc2purchase::partSellable( pComp->isAvailable(), pComp->isAmmo() ) ) // unavailable componets
 					{
 						MC2_LOG(Ui, Info, "[PURCHASE_HIDDEN] {} not sold: part {:d} {} is not in the purchase file", mc2::fmt::safe(variant->getName().c_str()), mc2::fmt::as_i32(componentArray[i]), mc2::fmt::safe(pComp ? pComp->getName() : "(no such part)"));
 						bRight= false;
@@ -563,7 +563,7 @@ void LogisticsData::appendAvailability(mc2::czstring pFileName, bool* availableA
 				for ( int i = 0; i < componentCount; i++ )
 				{
 					LogisticsComponent* pComp = getComponent(componentArray[i]).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
-					if ( !pComp || !pComp->isAvailable() ) // unavailable componets
+					if ( !pComp || !mc2purchase::partSellable( pComp->isAvailable(), pComp->isAmmo() ) ) // unavailable componets
 					{
 						bRight= false;
 						break;

@@ -216,6 +216,9 @@ inline bool supplementalAvailable(std::string_view chassis, bool package, int mi
     return unlocked(chassis, mission, table) || (package && !listed);
 }
 
+// A variant is sold when each of its parts is in the purchase file; ammunition is never bought alone, it comes with its weapon (1705).
+inline bool partSellable(bool inPurchaseFile, bool ammunition) { return inPurchaseFile || ammunition; }
+
 // Owner 12-28: with default rules a community campaign sells what its author's purchase files list.
 // The stock campaign keeps its pack unlocks along the mission; Purchase All sells the packs too (12-09);
 // OnlyThese keeps Purchase All inside the campaign's own list (12-24).

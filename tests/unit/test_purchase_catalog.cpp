@@ -142,6 +142,12 @@ TEST_CASE("purchase_catalog/availability preserves stock progression") {
     CHECK(mc2purchase::source("", "").empty());
 }
 
+TEST_CASE("purchase_catalog/1705 ammunition outside the author's list does not keep a named mech off the shelf") {
+    CHECK(mc2purchase::partSellable(true, false));
+    CHECK(mc2purchase::partSellable(false, true));   // AC Ammo, ST SRM Ammo: Bushwacker Prime, Hunchback HBK-4H
+    CHECK_FALSE(mc2purchase::partSellable(false, false));   // a weapon the author left out still hides its mech
+}
+
 TEST_CASE("purchase_catalog/mission one and custom campaigns list every MW5 chassis") {
     FitIniFile file;
     REQUIRE(file.open((std::string(MC2_REPO_ROOT) + "/data/defs/purchase/unlocks.fit").c_str()) == NO_ERR);
