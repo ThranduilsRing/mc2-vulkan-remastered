@@ -1067,3 +1067,9 @@ TEST_CASE("One-button dialog/its own button label survives setting only the mess
     CHECK(has(bodyOf(dlg, "void LogisticsOneButtonDialog::begin()"), "buttonLabelSet = false;"));
 }
 
+TEST_CASE("UiDefs relayout remembers and restores hasTextRect") {
+    const std::string ui = sourceOf("gui/UiDefs.cpp");
+    CHECK(has(ui, "e.hasTextRect0 = e.hasTextRect;"));
+    CHECK(has(ui, "e.hasTextRect = e.hasTextRect0;"));
+}
+

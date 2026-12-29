@@ -87,6 +87,7 @@ struct UiElement {
     Rect rect;
     Rect textRect;
     bool hasTextRect = false;
+    bool hasTextRect0 = false;
     bool visible = true;
     int shiftY = 0;               // runtime vertical offset applied to rect/textRect (setElementShiftY)
     Rect rect0, textRect0;        // authored rects, kept by the first setElementRect so a relayout is always from the authored values

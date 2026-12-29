@@ -475,7 +475,7 @@ bool UiDefs::GameOSPage::setElementRect(const std::string& key, long x, long y, 
     if (!isLoaded()) return false;
     for (UiElement& e : impl->elements) {
         if (e.key != key) continue;
-        if (!e.hasRect0) { e.rect0 = e.rect; e.textRect0 = e.textRect; e.hasRect0 = true; }
+        if (!e.hasRect0) { e.rect0 = e.rect; e.textRect0 = e.textRect; e.hasTextRect0 = e.hasTextRect; e.hasRect0 = true; }
         Rect& r = textRect ? e.textRect : e.rect;
         r = { static_cast<int>(x), static_cast<int>(y), static_cast<int>(w), static_cast<int>(h) };
         if (textRect) e.hasTextRect = true;
@@ -500,7 +500,7 @@ void UiDefs::GameOSPage::restoreElementRects()
 {
     if (!isLoaded()) return;
     for (UiElement& e : impl->elements)
-        if (e.hasRect0) { e.rect = e.rect0; e.textRect = e.textRect0; e.hasRect0 = false; }
+        if (e.hasRect0) { e.rect = e.rect0; e.textRect = e.textRect0; e.hasTextRect = e.hasTextRect0; e.hasRect0 = false; }
 }
 
 bool UiDefs::GameOSPage::setElementTexture(const std::string& key, const std::string& texturePath)
