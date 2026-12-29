@@ -513,7 +513,14 @@ inline bool undo(const Options& o, const Journal& j) {
         // "Missing from new/" is not "installed" (a scanner removes files there). Installed = the new file is gone from new/ and what lies in
         // the game folder is the new file: by size and checksum of the plan, or (an older journal) by the journal having begun that rename.
         const bool placedLogged = written && (written->began("replace " + it->target) || written->began("new " + it->target));
-        const bool placed = !fs::exists(fresh, ec) && fs::exists(game, ec) && (it->hasSum ? matchesPlan(game, *it) : placedLogged);
+        // A file that cannot be read (a scanner or a running program holds it) says nothing: no undo, no "undone", the next start tries again.
+        const bool candidate = !fs::exists(fresh, ec) && fs::exists(game, ec);
+        const int state = candidate && it->hasSum ? planState(game, *it) : 1;
+        if (state == 2) {
+            writeLog(o.game, "undo waits: " + it->target + " could not be read; the next start tries again");
+            return false;
+        }
+        const bool placed = candidate && (it->hasSum ? state == 0 : placedLogged);
         if (!it->hadOld) {
             if (!placed) continue;   // nothing of ours there: whatever is in the game folder is not ours to touch
             fs::create_directories(fresh.parent_path(), ec);
