@@ -320,6 +320,26 @@ void TacticalOrder::setWayPoint (long index, glm::vec3 wayPoint) {
 
 //---------------------------------------------------------------------------
 
+bool TacticalOrder::repeatsMoveRequest (TacticalOrder& requested, const glm::vec3& storedGoal, const glm::vec3& originalGoal) {
+
+	// This order's waypoint 0 is rewritten to the computed path end and its count depends on who generated it (a planner move has none),
+	// so everything else is compared with that waypoint and count taken over, and the requested destination and speed are checked apart.
+	if (code != TACTICAL_ORDER_MOVETO_POINT)
+		return(false);
+	TacticalOrder probe = requested;
+	probe.moveParams.wayPath.numPoints = moveParams.wayPath.numPoints;
+	probe.setWayPoint(0, getWayPoint(0));
+	if (!probe.equals(this))
+		return(false);
+	if (moveParams.wayPath.mode[0] != requested.moveParams.wayPath.mode[0])
+		return(false);
+	const glm::vec3 want = requested.getWayPoint(0);
+	const auto atGoal = [&](const glm::vec3& g) { return (g.x == want.x) && (g.y == want.y); };
+	return(atGoal(storedGoal) || atGoal(originalGoal));
+}
+
+//---------------------------------------------------------------------------
+
 void TacticalOrder::addWayPoint (glm::vec3 wayPoint, long travelMode) {
 
 	if (moveParams.wayPath.numPoints == MAX_WAYPTS)
