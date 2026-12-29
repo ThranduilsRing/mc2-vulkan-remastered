@@ -823,7 +823,14 @@ bool IsGateDisabled (int objectWID) {
 	GameObjectPtr obj = ObjectManager->getByWatchID(objectWID);
 	if (!obj)
 		return(false);
-	if (obj && obj->isDisabled())
+	// An actual gate answers first: a destroyed gate no longer blocks, a script-locked closed one always does.
+	if (obj->getObjectClass() == GATE) {
+		if (obj->isDestroyed())
+			return(false);
+		if ((static_cast<Gate*>(obj))->lockedClose)
+			return(true);
+	}
+	if (obj->isDisabled())
 		return(true);
 	if (obj->isBuilding()) {
 		GameObjectPtr parent = (static_cast<BuildingPtr>(obj))->getParent();
