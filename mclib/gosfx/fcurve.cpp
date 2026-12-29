@@ -1706,7 +1706,7 @@ gosFX::ComplexCurve::Load(
 	{
 		key->SetLinearKey(
 			key->m_time,
-			key->m_value,
+			std::max(key->m_value, 0.0f),
 			0.0f,
 			dt
 		);
