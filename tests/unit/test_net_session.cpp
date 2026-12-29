@@ -596,8 +596,7 @@ TEST_CASE("net 1777 the same reliable packet lost five times in a row is sent ag
         }
     };
     REQUIRE(until([&] { return connected; }, service));
-    // Loopback measures a round trip of about 0: pin one of 200 ms and stop pings, so the wait is a real one.
-    // First let the handshake acknowledgements settle, or they pull the pinned value down again.
+    // Loopback rtt is about 0: pin 200 ms (after the handshake acks settle) and stop pings, so the wait is a real one.
     const auto settleEnd = std::chrono::steady_clock::now() + std::chrono::milliseconds(150);
     until([&] { return std::chrono::steady_clock::now() >= settleEnd; }, service);
     enet_peer_ping_interval(link, 60000);
@@ -609,7 +608,6 @@ TEST_CASE("net 1777 the same reliable packet lost five times in a row is sent ag
     REQUIRE(enet_peer_send(link, 0, enet_packet_create(payload.data(), payload.size(), ENET_PACKET_FLAG_RELIABLE)) == 0);
     enet_host_flush(sender);
     CHECK(until([&] { return received; }, service, 15000));
-    receiver->intercept = nullptr;
     std::uint32_t longest = 0, last = sentAt;
     for (const auto t : lossScript.at) { longest = std::max(longest, t - last); last = t; }
     MESSAGE("1777 lost sends: " << lossScript.dropped << ", longest gap " << longest << " ms");
@@ -620,7 +618,6 @@ TEST_CASE("net 1777 the same reliable packet lost five times in a row is sent ag
     enet_host_destroy(sender); enet_host_destroy(receiver);
     enet_deinitialize();
 }
-
 namespace {
 std::uint32_t blackoutUntil = 0;
 int dropEverythingUntil(ENetHost*, ENetEvent*) { return ENET_TIME_LESS(enet_time_get(), blackoutUntil) ? 1 : 0; }
@@ -651,8 +648,7 @@ TEST_CASE("net 1777 a silent line is not given up earlier than before the resend
     const auto settleEnd = std::chrono::steady_clock::now() + std::chrono::milliseconds(150);
     until([&] { return std::chrono::steady_clock::now() >= settleEnd; }, service);
     enet_peer_ping_interval(link, 60000);
-    // Tries 8, silence 4 s at least, 30 s at most; first wait 200 ms: before the cap the line was given up at
-    // 200 x 31 = 6.2 s, so a 5 s blackout always survived. Capped waits alone would end it at about 4 s.
+    // Tries 8, silence 4 s at least; first wait 200 ms: uncapped it ends at 6.2 s, capped waits alone at about 4 s.
     enet_peer_timeout(link, 8, 4000, 30000);
     link->roundTripTime = 100; link->roundTripTimeVariance = 25;
     blackoutUntil = enet_time_get() + 5000;
@@ -660,10 +656,7 @@ TEST_CASE("net 1777 a silent line is not given up earlier than before the resend
     const save::Bytes payload(64, 7);
     REQUIRE(enet_peer_send(link, 0, enet_packet_create(payload.data(), payload.size(), ENET_PACKET_FLAG_RELIABLE)) == 0);
     enet_host_flush(sender);
-    CHECK(until([&] { return received || disconnected; }, service, 15000));
-    receiver->intercept = nullptr;
-    CHECK_FALSE(disconnected);
-    CHECK(received);
+    CHECK(until([&] { return received; }, service, 15000));
     enet_host_destroy(sender); enet_host_destroy(receiver);
     enet_deinitialize();
 }
