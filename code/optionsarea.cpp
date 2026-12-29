@@ -2687,6 +2687,18 @@ void OptionsHotKeys::update()
 
 				}
 
+				// Bare digits select a unit group (missiongui_style.cpp), so they are taken even with no command row on the key.
+				const long bareKey = curHotKey & 0x000ffff;
+				if ( !bShowDlg && curHotKey == bareKey && bareKey >= KEY_0 && bareKey <= KEY_9 )
+				{
+					char message[256];
+					std::snprintf( message, sizeof( message ), "This digit already selects a unit group. Bind it anyway?" );
+					LogisticsOKDialog::instance()->setText( IDS_OPTIONS_HOTKEY_ERROR, IDS_DIALOG_NO, IDS_DIALOG_YES );
+					LogisticsOKDialog::instance()->setText( message );
+					LogisticsOKDialog::instance()->begin();
+					bShowDlg = true;
+				}
+
 				if ( !bShowDlg )
 				{
 					pItem->setHotKey( tmpKey );

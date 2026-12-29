@@ -1073,3 +1073,9 @@ TEST_CASE("UiDefs relayout remembers and restores hasTextRect") {
     CHECK(has(ui, "e.hasTextRect = e.hasTextRect0;"));
 }
 
+TEST_CASE("Options hotkeys warn that a bare digit already selects a unit group") {
+    const std::string update = bodyOf(sourceOf("code/optionsarea.cpp"), "void OptionsHotKeys::update()");
+    CHECK(has(update, "bareKey >= KEY_0 && bareKey <= KEY_9"));
+    CHECK(has(update, "This digit already selects a unit group. Bind it anyway?"));
+}
+
