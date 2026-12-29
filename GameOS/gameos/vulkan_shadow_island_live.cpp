@@ -5,6 +5,7 @@
 #include "load_scope.h"
 #include "Gates/gate.h"
 #include "Gates/render_options.h"
+#include "Gates/preferences_values.h"
 #include "hitch_stats.h"
 #include "vk_render_pass_timer.h"
 #include "vk_gpu_profile.h"   // VK-GPU-ZONES: MC2_VK_GPU_SCOPE
@@ -772,7 +773,7 @@ static void refresh_alpha_casters(ShadowIsland* s) {
 static bool mover_shadows_enabled() {
     static const bool enabled=mc2::gate::get<"MC2_SHADOW_ENABLE">();
     const auto* pp=getGosPostProcess();
-    return !mc2::options::leanShadows() && enabled && pp && pp->shadowsEnabled_;
+    return !mc2::options::leanShadows() && enabled && pp && pp->shadowsEnabled_ && mc2::options::runtimePreferences().useShadows;
 }
 
 // Geometry half of the bake inputs, shared by record_bake and the prewarm.

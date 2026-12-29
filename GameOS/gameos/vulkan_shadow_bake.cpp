@@ -12,6 +12,7 @@
 #include "mc2fmt.h"
 #include "diagnostic_trace.h"
 #include "Gates/gate.h"
+#include "Gates/preferences_values.h"
 #include "gameos.hpp"   // gos_GetUserDataDirectory
 #include "shadow_mask_asset.h"
 #include "gos_static_prop_registry_internal.h"
@@ -290,7 +291,7 @@ void ShadowBake::invalidate() {
 std::optional<ShadowBake::BakeKeys> ShadowBake::inputsReady(const ShadowBakeInputs& in) {
     static const bool enabled=mc2::gate::get<"MC2_SHADOW_ENABLE">();
     const auto* post=getGosPostProcess();
-    if (!enabled || !post || !post->shadowsEnabled_) return std::nullopt;
+    if (!enabled || !post || !post->shadowsEnabled_ || !mc2::options::runtimePreferences().useShadows) return std::nullopt;
     const mc2shadow::StaticCasterSet& set = mc2shadow::staticCasterSet();
     if (set.version() == 0) return std::nullopt;
     // A map whose objects cast nothing has no prop geometry; its bake is the terrain self-shadow alone.
