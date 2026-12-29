@@ -8,6 +8,7 @@ MissionResults.cpp			: Implementation of the MissionResults component.
 
 #include"missionresults.h"
 #include "campaign_shell.h"
+#include "logistics_ui_guards.h"
 #include"mclib.h"
 #include"objmgr.h"
 #include"mech.h"
@@ -73,7 +74,13 @@ bool MissionResults::beginOwnPage( bool lost )
 		// A campaign whose result page does not settle (MW4) shows it with our pages after it, as after any other win; the end follows.
 		const bool hasPage = pShellScreen != nullptr;
 		pShellScreen.reset();
-		if ( !lost && hasPage ) { begin(); afterWin = false; return true; }   // closeCampaign() never runs end(), which clears it
+		if ( !lost && hasPage )
+		{
+			begin();
+			afterWin = false;   // closeCampaign() never runs end(), which clears it
+			finalWin = true;    // but closing on the pages still saves the campaign's final result
+			return true;
+		}
 		return false;
 	}
 	shellFrames = 0;
@@ -81,12 +88,14 @@ bool MissionResults::beginOwnPage( bool lost )
 	pageBehind.reset();
 	pShellScreen->begin();
 	bDone = false;
+	finalWin = !lost;   // a won last mission's own result page
 	return true;
 }
 
 void MissionResults::begin()
 {
 	afterWin = true;	// begin runs only after a win (Logistics::update, log_MISSION)
+	finalWin = false;
 	lostPage = false;
 	pageBehind.reset();
 
@@ -179,6 +188,7 @@ void MissionResults::end()
 	//Need to save the game here so salvage and pilot promotion get saved as well!
 	// Pity we never call ::end!
 	pageBehind.reset();
+	finalWin = false;
 	const bool won = std::exchange( afterWin, false );	// cleared by every end: a later loss, load or New Campaign starts without it
 	// A career saves to its own file only: the name below is made from the mission, so it would replace a normal campaign's save of the same map.
 	if ( LogisticsData::instance->career.active() )
@@ -196,6 +206,31 @@ void MissionResults::end()
 		char fullName[256];
 		snprintf( fullName, sizeof(fullName), name, pMissionName.c_str() );
 		const auto notice = mc2::saveMissionResult( fullName, won );
+		if ( !notice.empty() ) mc2::pendingSaveNotice = notice;
+	}
+}
+
+void MissionResults::closeOnQuit()
+{
+	const auto choice = mc2::logistics_ui::quitSaveChoice( MPlayer != nullptr, afterWin, finalWin, LogisticsData::instance->career.active() );
+	if ( choice == mc2::logistics_ui::QuitSave::None )
+		return;
+	if ( pSalvageScreen )
+	{
+		pSalvageScreen->updateSalvage();
+		pSalvageScreen.reset();
+	}
+	if ( pPilotScreen )
+	{
+		pPilotScreen->updatePilots();
+		pPilotScreen.reset();
+	}
+	end();
+	if ( choice == mc2::logistics_ui::QuitSave::FinalSave )
+	{
+		char name[256];
+		cLoadString( IDS_FINAL_MISSION, name, 255 );
+		const auto notice = mc2::saveMissionResult( name, true );
 		if ( !notice.empty() ) mc2::pendingSaveNotice = notice;
 	}
 }
