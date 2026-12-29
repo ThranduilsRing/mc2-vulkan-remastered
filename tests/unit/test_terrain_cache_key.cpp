@@ -54,8 +54,10 @@ TEST_CASE("terrain cache key holds the landed texture views, not only the versio
     const size_t hardAt = src.find("Hash hard;"), softAt = src.find("Hash soft;");
     const size_t endAt = src.find("const bool flush = hard.v != c->hardKey;");
     REQUIRE(hardAt != std::string::npos);
-    REQUIRE(softAt != std::string::npos && softAt > hardAt);
-    REQUIRE(endAt != std::string::npos && endAt > softAt);
+    REQUIRE(softAt != std::string::npos);
+    REQUIRE(softAt > hardAt);
+    REQUIRE(endAt != std::string::npos);
+    REQUIRE(endAt > softAt);
     const std::string hard = src.substr(hardAt, softAt - hardAt), soft = src.substr(softAt, endAt - softAt);
     // The version moves when an import is requested; the residency view moves only when the upload lands.
     CHECK((hard.find("s->colormapTexture.view()") != std::string::npos));
