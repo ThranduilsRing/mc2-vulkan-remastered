@@ -105,10 +105,19 @@ def package_ktx2(pkg):
     return [k for slot in ("albedo", "ao", "normal") if (k := pkg.get("materials", {}).get(slot, {}).get("ktx2"))]
 
 
+def recover_dir(out: Path):
+    """A process killed between `out -> .bak` and `new -> out` leaves only the .bak: it is the last good pack, put it back."""
+    bak = out.parent / f".{out.name}.bak"
+    if bak.is_dir() and not out.exists():
+        bak.rename(out)
+
+
 def swap_dir(new: Path, out: Path):
     """Replace `out` with the finished `new` dir: old -> .bak, new -> out, delete .bak.
-    A failed rename puts the old dir back; `out` is never left deleted or half-written."""
+    A failed rename puts the old dir back; `out` is never left deleted or half-written.
+    A .bak left by a killed run is restored first (recover_dir), never deleted while `out` is missing."""
     bak = out.parent / f".{out.name}.bak"
+    recover_dir(out)
     if bak.exists():
         shutil.rmtree(bak)
     had_old = out.exists()
