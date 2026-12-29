@@ -277,7 +277,7 @@ TEST_CASE("updater: a cut off before the journal says begin is resumed and ends 
     write(work / "mc2_updater.exe", "helper");
     writeState(game, "applying", "version 0.2.2");
     CHECK(resumeCommand(game, 7).size() == 10);
-    const auto r = apply(o);
+    const auto r = recover(o);
     CHECK(r.result == Result::RolledBack);
     CHECK(r.reason == "the update was stopped before it changed the game");
     CHECK(snapshot(game).at("mc2.exe") == oldExe);
