@@ -1885,7 +1885,16 @@ static bool prepare_mission_resources(ColorPropIsland* s) {
             };
             bool offHeld = bucketsHeld(s->albedoTexture, s->albedoOffBuckets);
             bool onHeld = bucketsHeld(s->albedoOnTexture, s->albedoOnBuckets);
-            if (s->materialReady && s->materialReadyOn && (!offHeld || !onHeld) && lostReimports++ >= 3) offHeld = onHeld = true;
+            const bool lostBudgetSpent = s->materialReady && s->materialReadyOn && (!offHeld || !onHeld) && lostReimports++ >= 3;
+            if (lostBudgetSpent) {
+                // The retry budget is spent: stop advertising the lost arrays (flat-teal fail-soft, no stale hash/RT views).
+                s->materialReady = false;
+                s->materialReadyOn = false;
+                s->albedoGlTexImported = 0;
+                s->albedoOnGlTexImported = 0;
+                write_descriptors(s);
+            }
+            if (lostBudgetSpent || lostReimports > 3) return true;
             if (s->materialReady && s->materialReadyOn &&
                 s->albedoGlTexImported == mf.arrayKeyOff && s->albedoOnGlTexImported == mf.arrayKeyOn && offHeld && onHeld) return true;
             bool changed = false;
