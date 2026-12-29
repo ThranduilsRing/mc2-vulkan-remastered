@@ -817,7 +817,7 @@ int Mover::calcMovePath (MovePathPtr path,
 			long jumpCost = 0;
 			long numOffsets = 8;
 			if (!pilot->onHomeTeam() && !MPlayer)
-				getJumpRange(&numOffsets, &jumpCost);
+				pathQuery.jumpRange = getJumpRange(&numOffsets, &jumpCost);
 			#ifdef USE_ELEMENTALS
 			if (getObjectClass() == ELEMENTAL) {
 				GameObjectPtr target = pilot->getLastTarget();
@@ -881,7 +881,7 @@ int Mover::calcMovePath (MovePathPtr path,
 			long jumpCost = 0;
 			long numOffsets = 8;
 			if (!pilot->onHomeTeam() && !MPlayer)
-				getJumpRange(&numOffsets, &jumpCost);
+				pathQuery.jumpRange = getJumpRange(&numOffsets, &jumpCost);
 			long startSector[2];
 			startSector[0] = posCellR / SECTOR_DIM;
 			startSector[1] = posCellC / SECTOR_DIM;
@@ -991,7 +991,7 @@ int Mover::calcEscapePath (MovePathPtr path,
 		long jumpCost = 0;
 		long numOffsets = 8;
 		if (!pilot->onHomeTeam() && !MPlayer)
-			getJumpRange(&numOffsets, &jumpCost);
+			pathQuery.jumpRange = getJumpRange(&numOffsets, &jumpCost);
 
 #ifdef USE_ELEMENTALS
 		if (getObjectClass() == ELEMENTAL) {
@@ -1199,7 +1199,7 @@ int Mover::calcMovePath (MovePathPtr path,
 		long jumpCost = 0;
 		long numOffsets = 8;
 		if (!pilot->onHomeTeam() && !MPlayer)
-			getJumpRange(&numOffsets, &jumpCost);
+			pathQuery.jumpRange = getJumpRange(&numOffsets, &jumpCost);
 
 		int posCellR, posCellC;
 		land->worldToCell(start, posCellR, posCellC);
