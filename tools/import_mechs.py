@@ -346,7 +346,7 @@ def mark_personal_use(mod_json):
         mod_json.write_text(json.dumps(mod, indent=2) + "\n", encoding="utf-8")
 
 
-def validate(pack, dump=None):
+def validate(pack, dump=None, log=None):
     from tools.bt2018_mechs.glb_guard import validate_pack_glbs
     broken = validate_pack_glbs(pack)
     if not list(pack.rglob("*.glb")) or not (pack / "mod.json").is_file():
@@ -355,10 +355,10 @@ def validate(pack, dump=None):
     if broken:
         raise RuntimeError(f"pack GLB check: {broken}")
     run([sys.executable, ROOT / "tools/bt2018_import/check_mech_packages.py", "--deploy", pack / "data/tgl",
-         "--dump", dump or pack], pack.parent / "validate.log")
+         "--dump", dump or pack], log or pack.parent / "validate.log")
 
 
-def publish_mw5(pack, target):
+def publish_mw5(pack, target, log):
     """Merge into a sibling staging dir, validate the whole result, then swap it in: a full disk or a kill during the copy
     leaves the installed pack as it was (swap_dir keeps a .bak that the next run restores)."""
     from tools.bt2018_mechs.build_pack import recover_dir, swap_dir
@@ -370,11 +370,11 @@ def publish_mw5(pack, target):
         if target.exists():
             shutil.copytree(target, stage)
         shutil.copytree(pack, stage, dirs_exist_ok=True)
-        validate(stage)
+        validate(stage, log=log)
+        swap_dir(stage, target)
     except BaseException:
-        shutil.rmtree(stage, ignore_errors=True)
+        shutil.rmtree(stage, ignore_errors=True)   # after a good swap there is no stage left
         raise
-    swap_dir(stage, target)
 
 
 def mercs(game, install, work, env, recipes, report):
@@ -393,7 +393,7 @@ def mercs(game, install, work, env, recipes, report):
             run([sys.executable, ROOT / "tools/mw5_mechs/make_mech.py", "--recipe", recipe_path,
                  "--work", dest, "--install", stage], dest / "build.log", env)
             validate(pack)
-            publish_mw5(pack, install / "mods/mw5_mechs")
+            publish_mw5(pack, install / "mods/mw5_mechs", dest / "publish-validate.log")
             report.append(("mw5", name, "PASS", str(dest / "build.log")))
         except (OSError, ValueError, RuntimeError) as exc:
             report.append(("mw5", name, "FAIL", str(exc)))
