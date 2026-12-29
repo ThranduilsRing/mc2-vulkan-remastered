@@ -851,8 +851,14 @@ long TacticalOrder::execute (MechWarriorPtr warrior, long& message) {
 			if (refitBuddy->getObjectClass() == GROUNDVEHICLE)
 				(static_cast<GroundVehiclePtr>(refitBuddy))->refitting = false;
 
-			if (refitBuddy->isMover())
-				(static_cast<MoverPtr>(refitBuddy))->refitBuddyWID = 0;
+			if (refitBuddy->isMover()) {
+				MoverPtr patient = static_cast<MoverPtr>(refitBuddy);
+				// An interrupted repair must not strand the patient shut down; a shutdown someone else asked for stays.
+				if (patient->repairShutdownByTruck && !patient->isDestroyed() && patient->getPilot())
+					patient->getPilot()->orderPowerUp(unitOrder, ORDER_ORIGIN_SELF);
+				patient->repairShutdownByTruck = false;
+				patient->refitBuddyWID = 0;
+			}
 			else if (refitBuddy->getObjectClass() == BUILDING)
 				(static_cast<BuildingPtr>(refitBuddy))->refitBuddyWID = 0;
 		}
@@ -1544,6 +1550,7 @@ long TacticalOrder::status (MechWarriorPtr warrior) {
 						if (time == 0)
 						{
 							target->getPilot()->orderPowerDown(unitOrder, ORDER_ORIGIN_SELF);
+							(static_cast<MoverPtr>(target))->repairShutdownByTruck = true;
 							time = scenarioTime;
 						}
 						else if (scenarioTime > time + 3)
@@ -1585,6 +1592,7 @@ long TacticalOrder::status (MechWarriorPtr warrior) {
 						(static_cast<GroundVehiclePtr>(warrior->getVehicle()))->refitting = false;
 
 						target->getPilot()->orderPowerUp(unitOrder, ORDER_ORIGIN_SELF);
+						(static_cast<MoverPtr>(target))->repairShutdownByTruck = false;
 
 						result = TACORDER_SUCCESS;
 						(static_cast<MoverPtr>(target))->refitBuddyWID = 0;
