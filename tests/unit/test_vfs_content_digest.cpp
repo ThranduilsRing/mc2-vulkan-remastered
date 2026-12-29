@@ -171,7 +171,7 @@ TEST_CASE("bytes provided before invalidate are dropped, openRead serves the rea
 	mc2::vfs::provideOpenedBytes(kLooseKey, std::vector<uint8_t>{'o', 'l', 'd'});
 	mc2::vfs::invalidate();
 	const auto opened = mc2::vfs::openRead(kLooseKey);
-	const std::string got(opened.pakBytes.begin(), opened.pakBytes.end());
+	const std::string got = opened.pakBytes ? std::string(opened.pakBytes->begin(), opened.pakBytes->end()) : std::string();
 	CHECK(got != "old");
 	mc2::vfs::clearOpenedBytes();
 }
