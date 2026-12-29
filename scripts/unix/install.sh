@@ -192,6 +192,7 @@ if [ -n "$check" ] && [ -n "$data_ok" ]; then
 fi
 
 # The factory settings of 0.1.4 (sha256), so that an untouched 0.1.4 file is replaced although no record of it exists.
+sha_of() { { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1"; } | awk '{print $1}'; }
 stock_014() {
     sum=$( { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1"; } | awk '{print $1}')
     case $sum in
@@ -315,6 +316,27 @@ if [ -n "$new_engine" ] || [ -n "$data_list" ]; then
         fi
         cp "$engine/$name" "$new/.mc2-factory/$name"
     done
+    # Bundled mods: .mc2-mods.sha records the sha256 of every mod file this installer shipped. A file the player changed stays and the new
+    # one is laid beside it as .new; a file with no record (installed by 0.2.1 or older) is replaced and the old one kept beside it as .old.
+    if [ -d "$new/mods" ]; then
+        ( cd -- "$new" && find mods -type f ) > "$new/.mods.list" || die "the list of mod files could not be built."
+        : > "$new/.mc2-mods.sha"
+        while IFS= read -r mf; do
+            new_sum=$(sha_of "$new/$mf")
+            printf '%s  %s\n' "$new_sum" "$mf" >> "$new/.mc2-mods.sha"
+            [ -f "$game/$mf" ] && [ ! -L "$game/$mf" ] || continue
+            have_sum=$(sha_of "$game/$mf")
+            [ "$have_sum" != "$new_sum" ] || continue
+            old_sum=$(FILE=$mf awk '{ n = $0; sub(/^[^ ]+  /, "", n); if (n == ENVIRON["FILE"]) { print $1; exit } }' "$game/.mc2-mods.sha" 2>/dev/null || true)
+            if [ -z "$old_sum" ]; then
+                cp "$game/$mf" "$new/$mf.old" || die "keeping the old $mf failed."
+            elif [ "$have_sum" != "$old_sum" ]; then
+                mv "$new/$mf" "$new/$mf.new" || die "keeping your changed $mf failed."
+                say "Kept your changed $mf; the new version of this release is beside it as $mf.new."
+            fi
+        done < "$new/.mods.list"
+        rm -f "$new/.mods.list"
+    fi
     cp "$engine/PACKAGE.txt" "$new/.mc2-engine"
     [ -z "$new_engine" ] || : > "$new/.prune"
     # The list: run-mc2 first, mc2 and the stamps last (then install.sh, the finisher itself). A list that cannot be built stops the update.

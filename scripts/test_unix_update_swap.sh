@@ -239,5 +239,17 @@ kill "$stand_pid" 2>/dev/null || true
 echo 999999 > "$g/.mc2-new/.owner"; echo 999999 > "$g/.mc2-install.lock/pid"
 sh "$pkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 || bad "a dead installation's lock stopped the next one"
 [ "$(tail -n 1 "$g/mc2")" = "# new" ] && [ ! -e "$g/.mc2-install.lock" ] || bad "the installation did not finish or left its lock"
+# bundled mods: an unchanged one is replaced, a changed one stays with the new beside it, one without a record is replaced and the old kept beside it
+sha() { printf '%s\n' "$1" | { sha256sum 2>/dev/null || shasum -a 256; } | awk '{print $1}'; }
+modpkg=$work/modpkg; cp -R "$pkg" "$modpkg"; mkdir -p "$modpkg/mods/magic"
+for m in a b c; do printf 'new-%s\n' $m > "$modpkg/mods/magic/$m.fit"; done
+g=$work/mods; mkgame "$g"; mkdir -p "$g/mods/magic" "$g/mods/mine"; printf 'own\n' > "$g/mods/mine/x.fit"
+printf 'mine-a\n' > "$g/mods/magic/a.fit"; printf 'old-b\n' > "$g/mods/magic/b.fit"; printf 'mine-c\n' > "$g/mods/magic/c.fit"
+printf '%s  mods/magic/b.fit\n%s  mods/magic/c.fit\n' "$(sha old-b)" "$(sha old-c)" > "$g/.mc2-mods.sha"
+sh "$modpkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 || bad "an update with bundled mods failed"
+[ "$(cat "$g/mods/magic/b.fit")" = new-b ] && [ ! -e "$g/mods/magic/b.fit.new" ] || bad "an unchanged bundled mod was not replaced"
+[ "$(cat "$g/mods/magic/c.fit")" = mine-c ] && [ "$(cat "$g/mods/magic/c.fit.new")" = new-c ] || bad "a changed bundled mod was overwritten or the new one not laid beside it"
+[ "$(cat "$g/mods/magic/a.fit")" = new-a ] && [ "$(cat "$g/mods/magic/a.fit.old")" = mine-a ] || bad "a bundled mod without a record was replaced without keeping the old one"
+[ "$(cat "$g/mods/mine/x.fit")" = own ] && grep -q "$(sha new-c)  mods/magic/c.fit" "$g/.mc2-mods.sha" || bad "an own mod changed or the shipped record was not written"
 # 1731 end
 exit $code
