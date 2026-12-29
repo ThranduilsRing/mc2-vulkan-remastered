@@ -1,7 +1,9 @@
 #ifndef LOGISTICS_SAVE_VERSION_H
 #define LOGISTICS_SAVE_VERSION_H
 // MECHLAB-LOC-1: the save/export compatibility boundary for revised chassis layouts. PURE (std only).
+#include "inventory_restore.h"
 #include <algorithm>
+#include <filesystem>
 #include <optional>
 #include <string_view>
 #include <string>
@@ -103,6 +105,24 @@ bool completeSave(Reader& file) {
     for (long i = 0; i < count; ++i)
         if (file.seekBlock(("Inventory" + std::to_string(i)).c_str()) != 0) return false;
     return file.seekBlock("General") == 0;
+}
+
+// The first pack folder (under mods/) that an owned mech of the save records and that is not installed; "" = none. `readPack(file)` returns the
+// open block's PurchasePack. Both campaign loads (the in-mission probe before teardown and LogisticsData::validateCampaignSave) ask this.
+template<class Reader, class ReadPack>
+std::string missingSavedPack(Reader& file, ReadPack&& readPack) {
+    std::vector<std::string> packs;
+    long entries = 0;
+    file.seekBlock("General");
+    file.readIdLong("InventoryCount", entries);
+    entries = clampSavedCount(entries).value;
+    for (long i = 0; i < entries; ++i)
+        if (file.seekBlock(("Inventory" + std::to_string(i)).c_str()) == 0)
+            if (auto pack = readPack(file)) packs.push_back(std::move(*pack));
+    std::error_code ec;
+    return inventory_restore::firstMissingPack(packs, [&](const std::string& pack) {
+        return std::filesystem::is_directory(std::filesystem::path("mods") / pack, ec);
+    });
 }
 
 // The writer's side: a roster the loader would refuse is not written (the previous save stays).

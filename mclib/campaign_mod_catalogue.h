@@ -103,7 +103,8 @@ inline std::string missingNeed(const std::filesystem::path& root, std::string_vi
     std::error_code ec;
     for (const auto& pack : wanted) {
         // The VFS also mounts a pack that ships only packed data (mod*.mc2pak) or the release-shared marker.
-        bool there = std::filesystem::is_directory(root / pack / "data", ec) || std::filesystem::exists(root / pack / ".release-shared", ec);
+        bool there = std::filesystem::is_directory(root / pack / "data", ec) || std::filesystem::exists(root / pack / ".release-shared", ec) ||
+                     std::filesystem::exists(root / pack / ".release-packs", ec);
         for (std::filesystem::directory_iterator it(root / pack, ec), end; !there && it != end && !ec; it.increment(ec))
             there = it->path().extension() == ".mc2pak";
         if (!there) return pack;

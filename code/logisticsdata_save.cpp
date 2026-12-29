@@ -452,18 +452,7 @@ std::expected<void, long> LogisticsData::validateCampaignSave(FitIniFile& file)
 
 	// An owned mech whose pack is gone would be dropped by the restore and the next save would keep the smaller roster: refuse before anything changes.
 	{
-		std::vector<std::string> packs;
-		long entries = 0;
-		file.seekBlock( "General" );
-		file.readIdLong( "InventoryCount", entries );
-		entries = mc2::logistics_save::clampSavedCount( entries ).value;
-		for ( long i = 0; i < entries; ++i )
-			if ( file.seekBlock( std::format( "Inventory{}", i ).c_str() ) == NO_ERR )
-				if ( auto pack = objective_text::readPlain( file, "PurchasePack" ) )
-					packs.push_back( std::move( *pack ) );
-		std::error_code ec;
-		auto missing = mc2::inventory_restore::firstMissingPack( packs, [&]( const std::string& pack ) {
-			return std::filesystem::is_directory( std::filesystem::path( "mods" ) / pack, ec ); } );
+		auto missing = mc2::logistics_save::missingSavedPack( file, []( FitIniFile& block ) { return objective_text::readPlain( block, "PurchasePack" ); } );
 		if ( !missing.empty() )
 		{
 			MC2_LOG(Io, Error, "logistics: the save owns mechs of pack '{}', which is not installed; refusing the load, the save is unchanged", missing);

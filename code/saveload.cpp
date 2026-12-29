@@ -45,6 +45,8 @@
 #include "mc2fmt.h"
 #include "pilot_drive.h"
 #include "mission_load_frame.h"
+#include "logisticserrors.h"
+#include "objective_text.h"
 #include "logistics.h"
 #include "missionbegin.h"
 #include "../GameAdapters/MechRenderAdapter.h"
@@ -609,6 +611,7 @@ void Mission::loadPrologue(MissionLoadFrame& f) {
 // The campaign a save names must still load: probe the logistics packet, parsed in memory, before the running mission is torn down.
 static bool savedCampaignLoads(PacketFile& loadFile, int packet, long& savedAi) {
 	savedAi = mc2::rules::current().ai;   // a save that never recorded the AI mode keeps the running one
+	missingPackName().clear();
 	const auto bytes = mc2::readWholePacket(loadFile, packet, mc2::save::maxFileBytes);
 	if (!bytes)
 		return false;
@@ -617,6 +620,16 @@ static bool savedCampaignLoads(PacketFile& loadFile, int packet, long& savedAi) 
 		return false;
 	// An oversized roster count refuses the load before the running mission is torn down (LogisticsData::validateCampaignSave rule).
 	const bool countsOk = mc2::logistics_save::completeSave(logisticsFile) && mc2::logistics_save::savedCountsValid(logisticsFile);
+	// An owned mech of an uninstalled pack refuses the load here too, before the running mission is torn down; the sentence names the folder.
+	if (countsOk) {
+		auto missing = mc2::logistics_save::missingSavedPack(logisticsFile, [](FitIniFile& block) { return objective_text::readPlain(block, "PurchasePack"); });
+		if (!missing.empty()) {
+			MC2_LOG(Io, Error, "in-mission save: the save owns mechs of pack '{}', which is not installed; the load is refused, the save is unchanged", missing);
+			missingPackName() = std::move(missing);
+			logisticsFile.close();
+			return false;
+		}
+	}
 	LogisticsMissionInfo probe;
 	const bool ok = countsOk && probe.load(logisticsFile).has_value();
 	if (ok && probe.rulesHadAi()) savedAi = probe.getRules().ai;
@@ -1228,11 +1241,13 @@ void Mission::load (mc2::czstring loadFileName)
 
 	auto showIncompatibleSave = [&] {
 		if (f.openFailed || f.incompatibleSave) {
-			char message[128]{};
+			char message[256]{};
 			if (f.openFailed)
 				mc2::fmt::to_buf(message, "The quicksave could not be read.");
 			else if (s_stagingIoFailed)
 				mc2::fmt::to_buf(message, "Quick Load could not write its temporary file. The save is fine; the current mission goes on.");
+			else if (f.campaignRefused && !missingPackName().empty())
+				mc2::fmt::to_buf(message, "This saved game needs the pack folder '{}', which is not installed. The save was not changed.", missingPackName());
 			else if (f.campaignRefused)
 				mc2::fmt::to_buf(message, "This saved game could not be loaded: its campaign file is missing or damaged.");
 			else if (f.otherMissionRefused)
