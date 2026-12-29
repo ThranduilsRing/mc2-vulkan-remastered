@@ -112,6 +112,7 @@ public:
 	void begin() override;
 	void end() override;
 	void cancel();
+	void cancelCapture();
 	void reset( const CPrefs& newPrefs);
 	const char* helpText() const { return hoveredHelp ? hoveredHelp : "Changes show at once. ACCEPT keeps them, CANCEL brings the old ones back."; }
 	bool ownsEscape() { return resetPrompt || listOpen || resolutionList.IsExpanded(); }   // Escape closes the DEFAULT question or the open list

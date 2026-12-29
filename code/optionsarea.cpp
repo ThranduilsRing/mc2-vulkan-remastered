@@ -333,7 +333,7 @@ int	OptionsXScreen::handleMessage( unsigned long message, unsigned long who)
 			for ( int i = MSB_TAB0; i < MSB_TAB3+1; i++ )
 				getButton( i )->press( 0 );
 			getButton( who )->press( true );
-			curTab = who - MSB_TAB0;
+			if ( curTab == 0 && who != MSB_TAB0 ) static_cast<OptionsGraphics*>(tabAreas[0].get())->cancelCapture(); curTab = who - MSB_TAB0;
 		}
 			break;
 
@@ -531,7 +531,7 @@ void OptionsGraphics::init(long xOffset, long yOffset)
     int listedDepth = 0;
     for ( int i = 0; i < num_modes; ++i ) {
         ResModes m;
-        m.xRes = listed[i].w; m.yRes = listed[i].h; m.bitDepth = listed[i].bpp;
+        m.xRes = listed[i].w; m.yRes = listed[i].h; m.bitDepth = listed[i].bpp > 16 ? 32 : (listed[i].bpp > 0 ? 16 : 0);
         if ( !mc2::displayfit::fits(m.xRes, m.yRes, deskW, deskH) ) continue;
         if ( listedDepth == 0 && m.bitDepth > 0 ) listedDepth = m.bitDepth;
         bool dup = false;
@@ -833,7 +833,7 @@ void OptionsGraphics::drawPanel()
 			{
 				ImGui::SameLine(ImGui::GetContentRegionMax().x - advW);
 				if (ImGui::Button("BACK", ImVec2(advW, 0.f)))
-					advancedPage = controlsPage = accessPage = false;
+					advancedPage = controlsPage = accessPage = false; cancelCapture();
 				if (ImGui::IsItemHovered())
 					help = "Back to the main graphics options.";
 				return;
@@ -1385,6 +1385,13 @@ void OptionsGraphics::begin()
 	openToggles = toggles;
 }
 
+void OptionsGraphics::cancelCapture()
+{
+	padRebind = -1;
+	gos::gamepad::g_capturing = false;
+	joyRebind = -1;
+	gos::joystick::g_capturing = false;
+}
 // CANCEL: the Toggles (applied only on ACCEPT) and the live options go back to what the screen opened with, so a preset applied and
 // cancelled leaves the opening preset, not Custom. The file itself is put back by OptionsXScreen.
 void OptionsGraphics::cancel()
@@ -1429,7 +1436,8 @@ void OptionsGraphics::end()
         // accepting the screen as it opened writes no size, and choosing the listed 800x600 of a fresh install is a pick.
         prefs.selectResolution(sel, shownIndex, resolutionModes[sel].xRes, resolutionModes[sel].yRes);
         const auto& selectedResolution = resolutionModes[sel];
-        prefs.bitDepth = selectedResolution.bitDepth;
+        if (sizePicked && selectedResolution.bitDepth > 0)
+            prefs.bitDepth = selectedResolution.bitDepth;
 
         /*
 		for ( int i = IDS_RESOLUTION0; i < IDS_RESOLUTION9 + 1; i++ )

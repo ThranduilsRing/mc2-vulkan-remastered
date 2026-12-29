@@ -1029,9 +1029,14 @@ TEST_CASE("Options/1591: BitDepth 0 loads as 32 and the added desktop size takes
     ScratchDirectory scratch;
     { std::ofstream file("g13_zero_depth.cfg", std::ios::binary); file << "FITini\n[MechCommander2]\nc BitDepth = 0\nFITend\n"; REQUIRE(file.good()); }
     CPrefs settings; REQUIRE(settings.load("g13_zero_depth") == 0); CHECK(settings.bitDepth == 32);
+    { std::ofstream file("g13_24_depth.cfg", std::ios::binary); file << "FITini\n[MechCommander2]\nc BitDepth = 24\nFITend\n"; REQUIRE(file.good()); }
+    CPrefs depth24; REQUIRE(depth24.load("g13_24_depth") == 0); CHECK(depth24.bitDepth == 32);
     const std::string init = bodyOf(sourceOf("code/optionsarea.cpp"), "void OptionsGraphics::init(");
     CHECK_FALSE(has(init, "{ deskW, deskH, 0 }"));
     CHECK(has(init, "resolutionModes[unique] = { deskW, deskH, listedDepth > 0 ? listedDepth : 32 };"));
+    CHECK(has(init, "m.bitDepth = listed[i].bpp > 16 ? 32 : (listed[i].bpp > 0 ? 16 : 0);"));
+    const std::string options = sourceOf("code/optionsarea.cpp");
+    CHECK(has(bodyOf(options, "void OptionsGraphics::end("), "if (sizePicked && selectedResolution.bitDepth > 0)"));
 }
 
 TEST_CASE("Options/1591: the AI button sits under the check boxes at every size") {
@@ -1057,6 +1062,9 @@ TEST_CASE("Options/1576: Escape in the DEFAULT question or a list, a pad rebind,
     CHECK(has(sourceOf("code/optionsarea.h"), "return resetPrompt || listOpen || resolutionList.IsExpanded();"));
     CHECK(has(bodyOf(options, "void OptionsGraphics::drawPanel()"), "listOpen = ImGui::IsPopupOpen("));
     CHECK(has(bodyOf(options, "void OptionsGraphics::drawPanel()"), "gpad::g_capturing = padRebind >= 0 || (gpad::g_capturing && gpad::g_heldSource >= 0);"));
+    CHECK(has(options, "void OptionsGraphics::cancelCapture()"));
+    CHECK(has(bodyOf(options, "void OptionsXScreen::handleMessage("), "->cancelCapture();"));
+    CHECK(has(bodyOf(options, "void OptionsGraphics::drawPanel()"), "cancelCapture();"));
     CHECK(has(bodyOf(options, "void OptionsHotKeys::refreshHotKeyList()"), "setDefsListKeyboard(kListKey, false, true);"));
 }
 
