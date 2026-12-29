@@ -514,6 +514,13 @@ void SoundSystem::update (void)
 			currentMusicId = -1;
 	}
 
+	if (pendingMusicId >= 0 && (!musicSlots[0].fade.active || !musicSlots[1].fade.active))
+	{
+		const long pending = pendingMusicId;
+		pendingMusicId = -1;
+		playDigitalMusic(pending);
+	}
+
 	if (useSound)
 	{
 		//-----------------------------------------------
@@ -563,7 +570,10 @@ std::optional<long> SoundSystem::playDigitalMusic (long musicId)
 		if ((musicId >= 0) && (musicId < numDMS) && (strncmp(digitalMusic[musicId].id.c_str(),"NONE",4) != 0))
 		{
 			if (musicId == currentMusicId)
+			{
+				pendingMusicId = -1;
 				return std::nullopt;
+			}
 				
 			if (useSound)
 			{
@@ -599,6 +609,7 @@ std::optional<long> SoundSystem::playDigitalMusic (long musicId)
 					}
 					else
 					{
+						pendingMusicId = musicId;	// starts when a slot frees; a later request replaces it
 						return std::nullopt;
 					}
 
@@ -982,6 +993,7 @@ void SoundSystem::stopDigitalMusic (void)
     scriptMusic.stop();
     auto stop = [this] {
     mc2::overlap::assertMainThread("SoundSystem::stopDigitalMusic");
+	pendingMusicId = -1;
 	if (useSound && useMusic)
 	{
 		for (MusicSlot& slot : musicSlots)

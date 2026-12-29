@@ -198,6 +198,7 @@ class SoundSystem
 			long		id = -1;
 		};
 		MusicSlot			musicSlots[2];
+		long				pendingMusicId = -1;	// latest request that arrived while both crossfade slots were busy
 		
 		HGOSAUDIO			stream3Handle;
 		bool				stream3Active;
@@ -274,7 +275,8 @@ class SoundSystem
 			lastBettyId = -1;
 			
 			currentMusicId = -1;
-			
+			pendingMusicId = -1;
+
 			for (MusicSlot& slot : musicSlots)
 			{
 				slot.handle = nullptr;
