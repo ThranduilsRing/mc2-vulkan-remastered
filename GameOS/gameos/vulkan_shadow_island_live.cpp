@@ -1303,8 +1303,8 @@ extern "C" void mc2_vk_shadow_island_run_movers(const float cameraRows[16], cons
     }
     const bool propsVisible = RenderCore::sceneCategoryVisible(RenderCore::kSceneProps);
     // Vehicles in the mech feed are clipped by shadow_mech.vert and cast through the prop feed.
-    const bool mechsVisible = !visualTuning_environment().lighting.night &&
-                              RenderCore::sceneCategoryVisible(RenderCore::kSceneMechs);
+    // Night keeps the directional moon shadow; the receivers attenuate it (nightShadowFade).
+    const bool mechsVisible = RenderCore::sceneCategoryVisible(RenderCore::kSceneMechs);
     { ZoneScopedN("DSP.RecordBake"); mc2_hitch2::Scope hs("dsp.rm.recordBake"); record_bake(s); }
     { ZoneScopedN("DSP.LocalShadows"); mc2_hitch2::Scope hs("dsp.rm.localShadows"); record_local_shadows(s); }   // LOCAL-LIGHTS-2
     const auto start=std::chrono::steady_clock::now();
