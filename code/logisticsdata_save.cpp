@@ -764,12 +764,12 @@ std::expected<void, long> LogisticsData::probeSavedVariants(FitIniFile& file)
 	LogisticsData& live = *instance;
 	const auto wanted = savedChassisNames(file);
 	if (!wanted)
-		return {};   // load() reports an unreadable chassis list itself
+		return std::unexpected(wanted.error());   // load() refuses it after teardown
 	const bool missing = std::ranges::any_of(*wanted, [&](std::string_view stem) {
 		return std::ranges::none_of(live.variants, [&](const auto& v) { return mc2purchase::sameStem(std::filesystem::path(v->getFileName()).stem().string(), stem); });
 	});
 	if (missing || mc2::inventory_restore::catalogNeedsRebuild(live.catalogBuild, savedPurchaseAll(file)))
-		return {};   // load() rebuilds the catalogue first; its own preflight covers that path
+		return preflightModCampaignSave(file);   // load() rebuilds the catalogue first; the same throwaway-catalogue check, before teardown
 	VARIANT_LIST scratchVariants;
 	std::vector<LayoutNote> scratchNotes;
 	return live.readSavedVariants(file, scratchVariants, scratchNotes);

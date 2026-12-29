@@ -150,7 +150,7 @@ public:
 	static std::expected<void, long> validateCampaignSave(FitIniFile& file);
 	static std::expected<void, long> preflightModCampaignSave(FitIniFile& file);
 	// A quickload's check before the running mission is torn down: the saved custom variants read against the live catalogue into
-	// throwaway lists. A save whose chassis the catalogue lacks is left to load()'s rebuild and passes here.
+	// throwaway lists. A save that needs a catalogue rebuild is checked by preflightModCampaignSave instead.
 	static std::expected<void, long> probeSavedVariants(FitIniFile& file);
 
 	// Game rules of the running campaign / skirmish (code/game_rules.h). Editable between missions; the next mission start publishes the
