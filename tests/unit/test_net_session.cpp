@@ -7,6 +7,7 @@
 #include <enet/enet.h>
 #include "../../mclib/file.h"
 #include "Gates/gate_cold.h"
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <filesystem>
@@ -15,6 +16,7 @@
 #include <set>
 #include <string>
 #include <thread>
+#include <vector>
 #ifdef _WIN32
 #include <process.h>
 #else
@@ -561,6 +563,60 @@ TEST_CASE("net transport silence expires independently of live slow mission prog
         CHECK(net::progressTimeout(true, 120000) != nullptr);
     }
 }
+namespace {
+struct LossScript { unsigned dropLeft = 0, dropped = 0; std::vector<std::uint32_t> at; };
+LossScript lossScript;
+int dropFirstDatagrams(ENetHost* host, ENetEvent*) {
+    if (!lossScript.dropLeft || host->receivedDataLength < 40) return 0;
+    --lossScript.dropLeft; ++lossScript.dropped;
+    lossScript.at.push_back(enet_time_get());
+    return 1;
+}
+}
+
+TEST_CASE("net 1777 the same reliable packet lost five times in a row is sent again within 500 ms each time") {
+    REQUIRE(enet_initialize() == 0);
+    ENetAddress address{};
+    enet_address_set_host_ip(&address, "127.0.0.1");
+    address.port = static_cast<enet_uint16>(testPort(23477));
+    ENetHost* receiver = enet_host_create(&address, 1, 1, 0, 0);
+    ENetHost* sender = enet_host_create(nullptr, 1, 1, 0, 0);
+    REQUIRE((receiver && sender));
+    ENetPeer* link = enet_host_connect(sender, &address, 1, 0);
+    REQUIRE(link);
+    bool connected = false, disconnected = false, received = false;
+    const auto service = [&] {
+        ENetEvent event{};
+        while (enet_host_service(sender, &event, 0) > 0)
+            if (event.type == ENET_EVENT_TYPE_DISCONNECT) disconnected = true;
+        while (enet_host_service(receiver, &event, 0) > 0) {
+            if (event.type == ENET_EVENT_TYPE_CONNECT) connected = true;
+            if (event.type == ENET_EVENT_TYPE_DISCONNECT) disconnected = true;
+            if (event.type == ENET_EVENT_TYPE_RECEIVE) { received = true; enet_packet_destroy(event.packet); }
+        }
+    };
+    REQUIRE(until([&] { return connected; }, service));
+    // Loopback measures a round trip of about 0: pin one of 200 ms and stop pings, so the wait is a real one.
+    enet_peer_ping_interval(link, 60000);
+    link->roundTripTime = 200; link->roundTripTimeVariance = 0;
+    lossScript = {5, 0, {}};
+    receiver->intercept = dropFirstDatagrams;
+    const std::uint32_t sentAt = enet_time_get();
+    const save::Bytes payload(64, 7);
+    REQUIRE(enet_peer_send(link, 0, enet_packet_create(payload.data(), payload.size(), ENET_PACKET_FLAG_RELIABLE)) == 0);
+    enet_host_flush(sender);
+    CHECK(until([&] { return received; }, service, 15000));
+    receiver->intercept = nullptr;
+    std::uint32_t longest = 0, last = sentAt;
+    for (const auto t : lossScript.at) { longest = std::max(longest, t - last); last = t; }
+    MESSAGE("1777 lost sends: " << lossScript.dropped << ", longest gap " << longest << " ms");
+    CHECK(lossScript.dropped == 5);
+    CHECK_FALSE(disconnected);
+    CHECK(longest <= 500);
+    enet_host_destroy(sender); enet_host_destroy(receiver);
+    enet_deinitialize();
+}
+
 auto settled(net::LinkSetup& host, net::LinkSetup& client, std::uint32_t now) {
     CHECK_FALSE(host.begin(now)); CHECK_FALSE(client.begin(now));
     for (unsigned i = 1; i <= 30; ++i) {
