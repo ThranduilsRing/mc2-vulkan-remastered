@@ -267,6 +267,23 @@ TEST_CASE("updater: a cut before any journal header ends as stopped; a read-only
     CHECK(apply(o).result == Result::Done);
     CHECK(read(game / ".mc2-factory/system.cfg") == "system factory 0.2.2");
     fs::permissions(game / ".mc2-factory/system.cfg", fs::perms::owner_all);
+    writeState(game, "applying", "version 0.2.2");
+    CHECK(priorApplying(game, "0.2.2"));
+    CHECK_FALSE(priorApplying(game, "0.2.3"));   // a stale applying of another version is not a resume of this one
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: a shipped factory file the player removed after a failed copy is not recorded, and the update ends") {
+    const auto game = scratch("factory-gone");
+    auto o = install(game);
+    write(game / "system.cfg", "system factory 0.2.1");
+    write(game / ".mc2-factory/system.cfg", "system factory 0.2.1");
+    fs::create_directories(game / ".mc2-factory/system.cfg.tmp");
+    CHECK(apply(o).result == Result::Failed);
+    fs::remove_all(game / ".mc2-factory/system.cfg.tmp");
+    fs::remove(game / "system.cfg");
+    CHECK(apply(o).result == Result::Done);
+    CHECK(read(game / ".mc2-factory/system.cfg") == "system factory 0.2.1");
     fs::remove_all(game);
 }
 
@@ -296,6 +313,7 @@ TEST_CASE("updater: a cut during unpacking leaves a journal the next start close
     o.progress = [](double, const std::string&) { throw 1; };   // the kill, inside the unpacking
     CHECK_THROWS(apply(o));
     o.progress = nullptr;
+    o.resumed = true;
     write(workFolder(game, "0.2.2") / "mc2_updater.exe", "helper");
     writeState(game, "applying", "version 0.2.2");
     CHECK(resumeCommand(game, 7).size() == 10);
@@ -313,6 +331,10 @@ TEST_CASE("updater: a cut off before the journal says begin is resumed and ends 
     write(work / "mc2_updater.exe", "helper");
     writeState(game, "applying", "version 0.2.2");
     CHECK(resumeCommand(game, 7).size() == 10);
+    CHECK(apply(o).result == Result::Done);   // a fresh start (state not applying) drops the begin-less journal and updates
+    write(game / "mc2.exe", oldExe);
+    write(work / "journal.txt", "mc2-update-journal 1\nversion 0.2.2\n");
+    o.resumed = true;
     const auto r = apply(o);   // what the resumed helper calls
     CHECK(r.result == Result::RolledBack);
     CHECK(r.reason == "the update was stopped before it changed the game");

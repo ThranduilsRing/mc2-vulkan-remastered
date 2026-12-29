@@ -293,6 +293,7 @@ inline bool matchesPlan(const fs::path& file, const Step& s) {
 inline int planState(const fs::path& file, const Step& s) {
     if (!s.hasSum) return 1;
     std::error_code ec;
+    if (!fs::exists(file, ec) && !ec) return 1;   // gone (the player removed it): not ours any more
     const auto size = fs::file_size(file, ec);
     if (ec) return 2;
     std::ifstream in(file, std::ios::binary);
@@ -674,6 +675,17 @@ inline Outcome unpack(const Options& o, std::vector<ZipEntry>& entries) {
     return {Result::Done, {}};
 }
 
+// True when state.txt says "applying" for exactly this version: an earlier helper of this update was cut off.
+inline bool priorApplying(const fs::path& game, const std::string& version) {
+    std::ifstream state(workRoot(game) / "state.txt", std::ios::binary);
+    std::string word, reason;
+    std::getline(state, word);
+    std::getline(state, reason);
+    for (std::string* s : {&word, &reason})
+        while (!s->empty() && (s->back() == '\r' || s->back() == ' ')) s->pop_back();
+    return word == "applying" && reason == "version " + version;
+}
+
 // The whole update: a journal from an earlier start is finished or undone first; a finished-and-undone one is started again.
 inline Outcome apply(const Options& o) {
     if (!versionParts(o.version)) return {Result::Failed, "the version is not of the form X.Y.Z"};
@@ -681,7 +693,8 @@ inline Outcome apply(const Options& o) {
     std::error_code ec;
     if (const auto j = readJournal(work)) {
         // A finished journal kept in the folder (a done that was not cleaned, the game put back by hand) must not make this a no-op.
-        if (!j->finished && !j->undone) return recover(o);   // a journal without begin is a cut (a failed unpack closes its own with undone)
+        // A journal without begin is a cut only for a resumed run; a fresh start drops it and begins again.
+        if (!j->finished && !j->undone && (j->committed || j->begun || o.resumed)) return recover(o);
         fs::remove(work / "journal.txt", ec);
         fs::remove_all(work / "old", ec);
     } else if (o.resumed && journalAbsent(work)) {
