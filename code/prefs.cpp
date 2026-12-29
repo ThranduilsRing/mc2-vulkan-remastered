@@ -18,6 +18,8 @@
 #include "Gates/render_options_publish.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
 #include "../GuiRuntime/AutoQuality.h"
+#include "Gates/preferences_cfg.h"
+#include <algorithm>
 #include "logisticsdata.h"
 #include "autosave.h"
 #include "Gates/gamepad_bindings.h"
