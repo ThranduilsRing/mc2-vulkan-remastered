@@ -88,12 +88,13 @@ bool ensure_shore_surface(WaterIsland* s, std::optional<float> waterElevation) {
     auto& ctx = mc2vk::getOrCreateEngineVulkanContext();
     // Rare terrain edits can replace buffers still read by the other frame slot.
     ctx.waitIdle("water shore surface version change");
-    if (!s->shoreCompute) {
-        if (!s->shoreCompute.create(s->device, (std::filesystem::path(spv_dir()) / "water_shore_surface.comp.spv").string(),
+    if (!s->shoreCompute &&
+        !s->shoreCompute.create(s->device, (std::filesystem::path(spv_dir()) / "water_shore_surface.comp.spv").string(),
                 {{0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER}, {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER},
-                 {2, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER}}, "water.shoreSurface") ||
-            !s->shoreSets.create(s->device, s->shoreCompute, 1, "water.shoreSurface")) return false;
-    }
+                 {2, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER}}, "water.shoreSurface")) return false;
+    // The set is checked on its own: a failed pool allocation after the pipeline exists is retried here, never dispatched null.
+    if (s->shoreSets.set(0) == VK_NULL_HANDLE && !s->shoreSets.create(s->device, s->shoreCompute, 1, "water.shoreSurface")) return false;
+    if (s->shoreSets.set(0) == VK_NULL_HANDLE) return false;
     const VkDeviceSize bytes = static_cast<VkDeviceSize>(side) * side * sizeof(float);
     if (fields->visualHeight().size() < static_cast<size_t>(side) * side) return false;
     const int coarse = (side - 1) / 4 + 1;   // one atoll value per terrain cell, behind the surface
