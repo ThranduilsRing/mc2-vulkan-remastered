@@ -96,6 +96,15 @@ inline void needs(const std::filesystem::path& root, std::string_view id, std::s
         for (const auto& dep : json["dependencies"]) if (dep.is_string())
             if (const auto ids = split(dep.get<std::string>()); ids.size() == 1 && out.insert(ids.front()).second) needs(root, ids.front(), out);
 }
+// The first pack the mod.json of `id` asks for (closure) whose data folder is not installed; empty when all are there.
+inline std::string missingNeed(const std::filesystem::path& root, std::string_view id) {
+    std::set<std::string> wanted;
+    needs(root, id, wanted);
+    std::error_code ec;
+    for (const auto& pack : wanted)
+        if (!std::filesystem::is_directory(root / pack / "data", ec)) return pack;
+    return {};
+}
 // A pack of units: it says so, or it has a unit definition or an object table besides the weapon and effect tables.
 inline bool addsUnits(const nlohmann::json& manifest, const std::set<std::string>& files) {
     if (manifest.contains("capabilities") && manifest["capabilities"].is_array())

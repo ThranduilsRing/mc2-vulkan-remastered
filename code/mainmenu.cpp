@@ -545,6 +545,14 @@ static PlayerFrontEnd::ModLayers saveLayers( FitIniFile& file )
 static std::expected<void, long> loadCampaignSave(FitIniFile& file, Mechlopedia*& mechlopedia)
 {
 	const auto layers = saveLayers(file);
+	// A campaign whose declared packs are not all installed starts or resumes incomplete (the mount skips them): refuse before anything is mounted.
+	if (!layers.mod.empty())
+		if (auto missing = mc2::mods::missingNeed("mods", layers.mod); !missing.empty())
+		{
+			MC2_LOG(Io, Error, "campaign save: campaign '{}' needs pack '{}', which is not installed; refusing the load, the save is unchanged", layers.mod, missing);
+			missingPackName() = std::move(missing);
+			return std::unexpected(CAMPAIGN_SAVE_PACK_MISSING);
+		}
 	const PlayerFrontEnd::ModLayers previous{PlayerFrontEnd::activeModId(), PlayerFrontEnd::activeModDeps()};
 	const ModSwitchLoad load("save_load.mount");
 	if (layers != previous)

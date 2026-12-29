@@ -64,6 +64,20 @@ TEST_CASE("campaign menu/lists stock and every installed mod campaign, standalon
     fs::remove_all(root.parent_path());
 }
 
+TEST_CASE("campaign menu/a campaign whose declared pack folder is gone names it (1737)") {
+    namespace fs = std::filesystem;
+    const auto root = fs::temp_directory_path() / "mc2_1737_needs";
+    fs::remove_all(root);
+    fs::create_directories(root / "camp");
+    fs::create_directories(root / "mw4_mechs" / "data");
+    std::ofstream(root / "camp" / "mod.json") << R"({"dependencies":["mw4_mechs","mw4_objects"]})";
+    CHECK(mc2::mods::missingNeed(root, "camp") == "mw4_objects");
+    fs::create_directories(root / "mw4_objects" / "data");
+    CHECK(mc2::mods::missingNeed(root, "camp").empty());
+    CHECK(mc2::mods::missingNeed(root, "").empty());
+    fs::remove_all(root);
+}
+
 TEST_CASE("campaign menu/Game List rows: untagged stock, tagged Keid-V, collapsible MechCommander Omnitech and MC2X") {
     using namespace PlayerFrontEnd;
     const fs::path root = fs::temp_directory_path() / "mc2_campaign_group_fixture";
