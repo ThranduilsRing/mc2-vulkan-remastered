@@ -1589,7 +1589,7 @@ void relayout(LogisticsScreen& scr, const std::string& key, bool textRect, F&& f
 rl::IRect taller(rl::IRect r, int h) { r.y -= (h - r.h) / 2; r.h = h; return r; }
 
 struct PageLayoutCache {
-	bool valid = false, small = false;
+	bool valid = false, pageSmall = false;
 	float kx = 0.f, ky = 0.f, uiS = 0.f, drawW = 0.f, drawH = 0.f;
 	int unitW = 0, unitH = 0, textScale = 0;
 	long screenW = 0, screenH = 0;
@@ -1607,7 +1607,7 @@ bool layoutCacheNeeds(LogisticsScreen& scr, PageLayoutCache& c, const SmallPage&
 {
 	if (!scr.hasDefsUiPage()) { c.valid = false; return false; }
 	const int ts = mc2::options::current().textScale;
-	if (!c.valid || c.small != p.isSmall || c.kx != p.kx || c.ky != p.ky || c.uiS != p.uiS ||
+	if (!c.valid || c.pageSmall != p.isSmall || c.kx != p.kx || c.ky != p.ky || c.uiS != p.uiS ||
 		c.unitW != p.unitW || c.unitH != p.unitH || c.drawW != p.drawW || c.drawH != p.drawH ||
 		c.screenW != Environment.screenWidth || c.screenH != Environment.screenHeight || c.textScale != ts)
 		return true;
@@ -1625,7 +1625,7 @@ void rememberLayout(LogisticsScreen& scr, PageLayoutCache& c, const SmallPage& p
 {
 	c = PageLayoutCache{};
 	c.valid = true;
-	c.small = p.isSmall;
+	c.pageSmall = p.isSmall;
 	c.kx = p.kx; c.ky = p.ky; c.uiS = p.uiS;
 	c.unitW = p.unitW; c.unitH = p.unitH;
 	c.drawW = p.drawW; c.drawH = p.drawH;
