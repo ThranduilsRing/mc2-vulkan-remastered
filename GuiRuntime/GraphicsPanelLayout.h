@@ -280,4 +280,60 @@ inline constexpr HdrRect pageButtonRect(int i) {   // 0 ACCESSIBILITY, 1 CONTROL
     return {x0, x0 + (i == 0 ? kAccW : kPageBtnW)};
 }
 
+// 1578: unit colours on Options > GAMEPLAY live in the old palette box (page-local 10,125,288,162). The 32 quick swatches are a clean
+// 8 x 4 grid, base and stripe are two larger fields, and CUSTOM COLOR opens the wheel panel in the same page-local area (inside the page
+// frame and clear of DEFAULT/ACCEPT/CANCEL). The screen draws and hit-tests from these same numbers.
+inline constexpr float kOptionsPageH = 409.f;
+inline constexpr Rect kUnitColorsRegion{10.f, 148.f, 288.f, 139.f};   // x 10..298, y 148..287
+inline constexpr IRect kBaseField{12, 150, 116, 62};
+inline constexpr IRect kStripeField{12, 219, 116, 62};
+inline constexpr int kSwatchCols = 8, kSwatchRows = 4;
+inline constexpr int kSwatchW = 17, kSwatchH = 25, kSwatchGapX = 3, kSwatchGapY = 4;
+inline constexpr int kSwatchPitchX = kSwatchW + kSwatchGapX, kSwatchPitchY = kSwatchH + kSwatchGapY;
+inline constexpr int kPaletteX = 136, kPaletteY = 150;
+inline constexpr IRect swatchRect(int i) {
+    return {kPaletteX + (i % kSwatchCols) * kSwatchPitchX, kPaletteY + (i / kSwatchCols) * kSwatchPitchY, kSwatchW, kSwatchH};
+}
+inline constexpr IRect kCustomButton{136, 266, 157, 20};
+inline constexpr IRect kColorPanelTab{16, 150, 62, 16};
+inline constexpr int kColorPanelTabStep = 66;
+inline constexpr IRect kColorWheel{16, 169, 104, 90};
+inline constexpr int kColorControlsX = 128, kColorControlsW = 164, kColorLabelW = 48;
+inline constexpr int kColorRowY = 169, kColorRowPitch = 14, kColorHexY = 210;
+inline constexpr int kColorOldLabelY = 223, kColorSwatchY = 233, kColorSwatchH = 18;
+inline constexpr IRect kColorOldSwatch{128, 233, 78, 18}, kColorNewSwatch{214, 233, 78, 18};
+inline constexpr IRect kColorOkButton{128, 257, 78, 20}, kColorCancelButton{214, 257, 78, 20};
+inline constexpr Rect rectOf(IRect r) { return {static_cast<float>(r.x), static_cast<float>(r.y), static_cast<float>(r.w), static_cast<float>(r.h)}; }
+inline constexpr bool insideRect(const Rect& inner, const Rect& outer) {
+    return inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.w <= outer.x + outer.w && inner.y + inner.h <= outer.y + outer.h;
+}
+inline constexpr bool unitColorsLayoutClear() {
+    const Rect region = kUnitColorsRegion;
+    if (!insideRect(region, {0.f, 0.f, kPageW, kOptionsPageH}) || overlaps(region, kDefaultRect) || overlaps(region, kAcceptRect) || overlaps(region, kCancelRect))
+        return false;
+    if (!insideRect(rectOf(kBaseField), region) || !insideRect(rectOf(kStripeField), region) || !insideRect(rectOf(kCustomButton), region)
+        || !insideRect(rectOf(kColorWheel), region) || !insideRect(rectOf(kColorOldSwatch), region) || !insideRect(rectOf(kColorNewSwatch), region)
+        || !insideRect(rectOf(kColorOkButton), region) || !insideRect(rectOf(kColorCancelButton), region))
+        return false;
+    if (overlaps(rectOf(kBaseField), rectOf(kStripeField)) || overlaps(rectOf(kBaseField), rectOf(swatchRect(0))) || overlaps(rectOf(kStripeField), rectOf(kCustomButton)))
+        return false;
+    for (int i = 0; i < kSwatchCols * kSwatchRows; ++i) {
+        const Rect s = rectOf(swatchRect(i));
+        if (!insideRect(s, region) || overlaps(s, rectOf(kColorWheel)) || overlaps(s, rectOf(kCustomButton)))
+            return false;
+    }
+    for (int t = 0; t < 2; ++t)
+        if (!insideRect(rectOf(IRect{kColorPanelTab.x + t * kColorPanelTabStep, kColorPanelTab.y, kColorPanelTab.w, kColorPanelTab.h}), region))
+            return false;
+    if (kColorWheel.x + kColorWheel.w >= kColorControlsX || kColorControlsX + kColorControlsW > static_cast<int>(region.x + region.w) - 6)
+        return false;
+    if (overlaps(rectOf(kColorOldSwatch), rectOf(kColorNewSwatch)) || overlaps(rectOf(kColorOkButton), rectOf(kColorCancelButton)))
+        return false;
+    if (overlaps(rectOf(kColorOldSwatch), rectOf(kColorOkButton)) || overlaps(rectOf(kColorNewSwatch), rectOf(kColorCancelButton)))
+        return false;
+    if (kColorRowY + 3 * kColorRowPitch > kColorOldLabelY || kColorHexY >= kColorOldLabelY || kColorSwatchY + kColorSwatchH >= kColorOkButton.y)
+        return false;
+    return true;
+}
+
 }  // namespace mc2::options::gfxpanel::layout

@@ -413,9 +413,10 @@ void OptionsXScreen::update()
 		return;
 	}
 
-	// An Escape pressed while the DEFAULT question or a list is open closes that one only; the release must not cancel the screen.
+	// An Escape pressed while the DEFAULT question, a list or the CUSTOM COLOR panel is open closes that one only; the release must not cancel the screen.
 	if ( gos_GetKeyStatus( KEY_ESCAPE ) == KEY_PRESSED )
-		escapeInTab = curTab == 0 && static_cast<OptionsGraphics*>(tabAreas[0].get())->ownsEscape();
+		escapeInTab = ( curTab == 0 && static_cast<OptionsGraphics*>(tabAreas[0].get())->ownsEscape() )
+			|| ( curTab == 2 && static_cast<OptionsGamePlay*>(tabAreas[2].get())->ownsEscape() );
 	if ( curTab != 3 && gos_GetKeyStatus( KEY_ESCAPE ) == KEY_RELEASED && !escapeInTab )
 	{
 		handleMessage( aMSG_LEFTMOUSEDOWN, NO );
@@ -1816,6 +1817,8 @@ void OptionsGamePlay::resetCamera()
 	// B.  It creates a mech which will NOT be deleted until we
 	// come back to logistics, at which point, THESE heaps will be gone!!
 	// Then, CRASH!
+	colorPanelOpen = false;
+	colorHexEditing = false;
 	if ( mission && strlen( mission->getMissionFileName() ) )
 	{
 	}
@@ -1933,32 +1936,357 @@ void OptionsGamePlay::layoutSmallPage()
 	}
 }
 
+namespace {
+inline int colorChan(long c, int shift) { return static_cast<int>((static_cast<unsigned long>(c) >> shift) & 0xff); }
+inline ImU32 colorToImU32(long c) { return IM_COL32(colorChan(c, 16), colorChan(c, 8), colorChan(c, 0), 255); }
+inline long rgbToColor(float r, float g, float b)
+{
+	const auto ch = [](float v) { return static_cast<long>(std::lround(std::clamp(v, 0.f, 1.f) * 255.f)); };
+	return 0xff000000L | (ch(r) << 16) | (ch(g) << 8) | ch(b);
+}
+inline long hsvToColor(const float hsv[3])
+{
+	float r = 0.f, g = 0.f, b = 0.f;
+	ImGui::ColorConvertHSVtoRGB(hsv[0], hsv[1], hsv[2], r, g, b);
+	return rgbToColor(r, g, b);
+}
+inline void colorToHsv(long c, float hsv[3], const float* keep)
+{
+	const float r = colorChan(c, 16) / 255.f, g = colorChan(c, 8) / 255.f, b = colorChan(c, 0) / 255.f;
+	float h = 0.f, s = 0.f, v = 0.f;
+	ImGui::ColorConvertRGBtoHSV(r, g, b, h, s, v);
+	if (keep) {
+		if (s <= 0.0001f || v <= 0.0001f) h = keep[0];
+		if (v <= 0.0001f) s = keep[1];
+	}
+	hsv[0] = h; hsv[1] = s; hsv[2] = v;
+}
+}   // namespace
+
+void OptionsGamePlay::hideColorLegacy()
+{
+	if (colorLegacyHidden)
+		return;
+	static const char* const kHidden[] = {
+		"rect.outline_for_color_picker",
+		"rect.base_color_rect_this_changes_depending_on_color_player_selects",
+		"rect.accent_color_rect_this_changes_according_to_what_color_player_selects",
+		"button.base_color_tab", "button.accent_color_tab"
+	};
+	const std::string pre = "game.mcl_optionsgameplay.";
+	bool any = false;
+	for (const char* s : kHidden)
+		any |= setDefsElementVisible(pre + s, false);
+	for (int i = 0; i < 32; ++i) {
+		char k[96];
+		std::snprintf(k, sizeof(k), "rect.color_rect_row_%d_col%d", i / 8 + 1, i % 8 + 1);
+		any |= setDefsElementVisible(pre + k, false);
+	}
+	colorLegacyHidden = any;
+}
+
+void OptionsGamePlay::applyColorPreview()
+{
+	if (camera.getObjectAppearance())
+		camera.setColors(rects[37].getColor(), rects[37].getColor(), rects[36].getColor());
+}
+
+void OptionsGamePlay::openColorPanel()
+{
+	colorPanelOpen = true;
+	colorOpenColor[0] = rects[36].getColor();
+	colorOpenColor[1] = rects[37].getColor();
+	colorToHsv(colorOpenColor[0], colorHsv[0], nullptr);
+	colorToHsv(colorOpenColor[1], colorHsv[1], nullptr);
+	colorHexEditing = false;
+}
+
+void OptionsGamePlay::cancelColorPanel()
+{
+	if (!colorPanelOpen)
+		return;
+	rects[36].setColor(colorOpenColor[0]);
+	rects[37].setColor(colorOpenColor[1]);
+	colorPanelOpen = false;
+	colorHexEditing = false;
+	applyColorPreview();
+}
+
+void OptionsGamePlay::drawUnitColors()
+{
+	namespace gl = mc2::options::gfxpanel::layout;
+	if (!ImGui::GetCurrentContext())
+		return;
+	float rx = 0.f, ry = 0.f, rw = 0.f, rh = 0.f;
+	if (!getDefsElementScreenRect("game.mcl_optionsgameplay.text.help_text", rx, ry, rw, rh) || rw <= 0.f || rh <= 0.f)
+		return;
+	const float kx = rw / 505.f, ky = rh / 55.f;
+	const float px = rx - 51.f * kx, py = ry - 306.f * ky;
+	const gl::Rect reg = gl::kUnitColorsRegion;
+	ImGui::SetNextWindowPos(ImVec2(px + reg.x * kx, py + reg.y * ky));
+	ImGui::SetNextWindowSize(ImVec2(reg.w * kx, reg.h * ky));
+	const ImVec4 amber(1.f, 0.54f, 0.f, 1.f), amberDim(1.f, 0.54f, 0.f, 0.45f), field(0.055f, 0.08f, 0.13f, 1.f);
+	ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.f, 0.f, 0.f, 0.f));
+	ImGui::PushStyleColor(ImGuiCol_Text, amber);
+	ImGui::PushStyleColor(ImGuiCol_FrameBg, field);
+	ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.1f, 0.14f, 0.22f, 1.f));
+	ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.12f, 0.17f, 0.26f, 1.f));
+	ImGui::PushStyleColor(ImGuiCol_Border, amberDim);
+	ImGui::PushStyleColor(ImGuiCol_CheckMark, amber);
+	ImGui::PushStyleColor(ImGuiCol_SliderGrab, amber);
+	ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, ImVec4(1.f, 0.7f, 0.2f, 1.f));
+	ImGui::PushStyleColor(ImGuiCol_Button, field);
+	ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.3f, 0.17f, 0.f, 1.f));
+	ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.5f, 0.28f, 0.f, 1.f));
+	ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.03f, 0.04f, 0.07f, 0.98f));
+	ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.3f, 0.17f, 0.f, 1.f));
+	ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.45f, 0.25f, 0.f, 1.f));
+	ImGui::PushStyleColor(ImGuiCol_Separator, amberDim);
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.f, 0.f));
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
+	ImGui::PushStyleVar(ImGuiStyleVar_GrabMinSize, std::max(4.f * kx, 6.f));
+	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3.f * kx, gl::metrics().framePadY * ky));
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(2.f * kx, 1.5f * ky));
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemInnerSpacing, ImVec2(2.f * kx, 2.f * ky));
+	ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.f);
+	ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.f);
+	ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 0.f);
+	const bool open = ImGui::Begin("##options_gameplay_colors", nullptr,
+		ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings |
+		ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoCollapse);
+	if (open)
+	{
+		if (!ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
+			!ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
+			ImGui::SetWindowFocus();
+		ImFont* const font = static_cast<ImFont*>(GuiRuntime::FindUiFont("agency", gl::uiFontPx(gl::metrics().font, ky)));
+		ImGui::PushFont(font);
+		ImDrawList* const dl = ImGui::GetWindowDrawList();
+		const auto P = [&](float x, float y) { return ImVec2(px + x * kx, py + y * ky); };
+		const auto S = [&](float w, float h) { return ImVec2(w * kx, h * ky); };
+		const ImU32 amberU = IM_COL32(255, 138, 0, 255), amberDimU = IM_COL32(255, 138, 0, 115);
+		const float lineW = std::max(1.f, kx), fontPx = ImGui::GetFontSize();
+
+		if (!colorPanelOpen)
+		{
+			const auto drawField = [&](const gl::IRect& r, int tab, const char* label)
+			{
+				const ImVec2 a = P(static_cast<float>(r.x), static_cast<float>(r.y));
+				const ImVec2 b = P(static_cast<float>(r.x + r.w), static_cast<float>(r.y + r.h));
+				ImGui::SetCursorScreenPos(a);
+				ImGui::PushID(100 + tab);
+				const bool clicked = ImGui::InvisibleButton("field", S(static_cast<float>(r.w), static_cast<float>(r.h)), ImGuiButtonFlags_EnableNav);
+				const bool hovered = ImGui::IsItemHovered(), focused = ImGui::IsItemFocused();
+				ImGui::PopID();
+				const bool active = colorTab == tab;
+				dl->AddRectFilled(a, b, IM_COL32(12, 18, 30, 255));
+				dl->AddText(ImVec2(a.x + 4.f * kx, a.y + 3.f * ky), amberU, label);
+				const ImVec2 ca(a.x + 4.f * kx, a.y + 16.f * ky), cb(b.x - 4.f * kx, b.y - 4.f * ky);
+				dl->AddRectFilled(ca, cb, colorToImU32(rects[tab == 0 ? 36 : 37].getColor()));
+				dl->AddRect(ca, cb, IM_COL32(0, 0, 0, 140), 0.f, 0, lineW);
+				if (active) {
+					dl->AddRect(ImVec2(a.x - kx, a.y - ky), ImVec2(b.x + kx, b.y + ky), amberU, 0.f, 0, std::max(1.5f, 2.f * kx));
+					dl->AddRect(a, b, IM_COL32(255, 255, 255, 190), 0.f, 0, lineW);
+				} else
+					dl->AddRect(a, b, (hovered || focused) ? IM_COL32(230, 240, 255, 220) : amberDimU, 0.f, 0, lineW);
+				if (clicked)
+					colorTab = tab;
+			};
+			drawField(gl::kBaseField, 0, "BASE COLOR");
+			drawField(gl::kStripeField, 1, "STRIPE COLOR");
+			long target = rects[colorTab == 0 ? 36 : 37].getColor();
+			for (int i = 0; i < 32; ++i)
+			{
+				const gl::IRect r = gl::swatchRect(i);
+				const ImVec2 a = P(static_cast<float>(r.x), static_cast<float>(r.y));
+				const ImVec2 b = P(static_cast<float>(r.x + r.w), static_cast<float>(r.y + r.h));
+				ImGui::SetCursorScreenPos(a);
+				ImGui::PushID(1000 + i);
+				const bool clicked = ImGui::InvisibleButton("sw", S(static_cast<float>(r.w), static_cast<float>(r.h)), ImGuiButtonFlags_EnableNav);
+				const bool hovered = ImGui::IsItemHovered(), focused = ImGui::IsItemFocused();
+				ImGui::PopID();
+				const long c = rects[4 + i].getColor();
+				dl->AddRectFilled(a, b, colorToImU32(c));
+				dl->AddRect(a, b, IM_COL32(0, 0, 0, 120), 0.f, 0, 1.f);
+				if (hovered)
+					dl->AddRect(ImVec2(a.x - kx, a.y - ky), ImVec2(b.x + kx, b.y + ky), IM_COL32(235, 243, 255, 230), 0.f, 0, lineW);
+				if (focused)
+					dl->AddRect(ImVec2(a.x - 1.5f * kx, a.y - 1.5f * ky), ImVec2(b.x + 1.5f * kx, b.y + 1.5f * ky), amberU, 0.f, 0, std::max(1.5f, 1.5f * kx));
+				if (c == target) {
+					const ImVec2 oa(a.x - kx, a.y - ky), ob(b.x + kx, b.y + ky);
+					dl->AddRect(oa, ob, IM_COL32(0, 0, 0, 220), 0.f, 0, std::max(2.f, 2.f * kx));
+					dl->AddRect(oa, ob, IM_COL32(255, 255, 255, 255), 0.f, 0, std::max(1.f, 1.2f * kx));
+				}
+				if (clicked) {
+					rects[colorTab == 0 ? 36 : 37].setColor(c);
+					target = c;
+					applyColorPreview();
+				}
+			}
+			ImGui::SetCursorScreenPos(P(static_cast<float>(gl::kCustomButton.x), static_cast<float>(gl::kCustomButton.y)));
+			ImGui::PushID(2000);
+			if (ImGui::Button("CUSTOM COLOR", S(static_cast<float>(gl::kCustomButton.w), static_cast<float>(gl::kCustomButton.h))))
+				openColorPanel();
+			ImGui::PopID();
+		}
+		else
+		{
+			const ImVec2 ra = P(reg.x, reg.y), rb = P(reg.x + reg.w, reg.y + reg.h);
+			dl->AddRectFilled(ra, rb, IM_COL32(8, 10, 18, 250));
+			dl->AddRect(ra, rb, amberU, 0.f, 0, std::max(1.5f, 1.5f * kx));
+			dl->AddLine(P(reg.x + 4.f, 167.f), P(reg.x + reg.w - 4.f, 167.f), amberDimU, lineW);
+			dl->AddLine(P(reg.x + 4.f, 254.f), P(reg.x + reg.w - 4.f, 254.f), amberDimU, lineW);
+			const char* const tabLabel[2] = { "BASE", "STRIPE" };
+			for (int t = 0; t < 2; ++t)
+			{
+				const gl::IRect tr{gl::kColorPanelTab.x + t * gl::kColorPanelTabStep, gl::kColorPanelTab.y, gl::kColorPanelTab.w, gl::kColorPanelTab.h};
+				const bool selected = colorTab == t;
+				ImGui::SetCursorScreenPos(P(static_cast<float>(tr.x), static_cast<float>(tr.y)));
+				ImGui::PushID(300 + t);
+				if (selected) {
+					ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.6f, 0.32f, 0.f, 1.f));
+					ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.f, 1.f, 1.f, 1.f));
+				}
+				if (ImGui::Button(tabLabel[t], S(static_cast<float>(tr.w), static_cast<float>(tr.h))))
+				{
+					if (colorTab != t) {
+						colorTab = t;
+						colorHexEditing = false;
+					}
+				}
+				if (selected)
+					ImGui::PopStyleColor(2);
+				ImGui::PopID();
+			}
+			dl->AddText(P(150.f, gl::kColorPanelTab.y + (gl::kColorPanelTab.h - fontPx / ky) * 0.5f), amberU, "CUSTOM COLOR");
+
+			auto pushPanelColor = [&]()
+			{
+				rects[colorTab == 0 ? 36 : 37].setColor(hsvToColor(colorHsv[colorTab]));
+				applyColorPreview();
+			};
+			float* const hsv = colorHsv[colorTab];
+			const float frameH = ImGui::GetFrameHeight(), innerSp = ImGui::GetStyle().ItemInnerSpacing.x;
+			const float svPx = std::max(20.f * ky, std::min(gl::kColorWheel.h * ky, gl::kColorWheel.w * kx - frameH - innerSp));
+			ImGui::SetCursorScreenPos(P(static_cast<float>(gl::kColorWheel.x), static_cast<float>(gl::kColorWheel.y)));
+			ImGui::SetNextItemWidth(svPx + frameH + innerSp);
+			const ImGuiColorEditFlags wheelFlags = ImGuiColorEditFlags_PickerHueWheel | ImGuiColorEditFlags_InputHSV |
+				ImGuiColorEditFlags_NoAlpha | ImGuiColorEditFlags_NoSidePreview | ImGuiColorEditFlags_NoInputs |
+				ImGuiColorEditFlags_NoOptions | ImGuiColorEditFlags_NoLabel | ImGuiColorEditFlags_NoTooltip;
+			if (ImGui::ColorPicker3("##wheel", hsv, wheelFlags))
+				pushPanelColor();
+
+			const auto sliderRow = [&](int row, const char* label, float& value, float lo, float hi, const char* fmt)
+			{
+				const int y = gl::kColorRowY + row * gl::kColorRowPitch;
+				dl->AddText(P(static_cast<float>(gl::kColorControlsX), static_cast<float>(y) + (frameH - fontPx) * 0.5f / ky), amberU, label);
+				ImGui::SetCursorScreenPos(P(static_cast<float>(gl::kColorControlsX + gl::kColorLabelW), static_cast<float>(y)));
+				ImGui::SetNextItemWidth(static_cast<float>(gl::kColorControlsW - gl::kColorLabelW) * kx);
+				ImGui::PushID(500 + row);
+				const bool changed = ImGui::SliderFloat("##sv", &value, lo, hi, fmt);
+				ImGui::PopID();
+				return changed;
+			};
+			float hueDeg = hsv[0] * 360.f;
+			if (sliderRow(0, "HUE", hueDeg, 0.f, 360.f, "%.0f deg")) {
+				hsv[0] = hueDeg >= 360.f ? 0.f : std::clamp(hueDeg / 360.f, 0.f, 0.999999f);
+				pushPanelColor();
+			}
+			float satPct = hsv[1] * 100.f;
+			if (sliderRow(1, "SATURATION", satPct, 0.f, 100.f, "%.0f%%")) {
+				hsv[1] = std::clamp(satPct / 100.f, 0.f, 1.f);
+				pushPanelColor();
+			}
+			float valPct = hsv[2] * 100.f;
+			if (sliderRow(2, "BRIGHTNESS", valPct, 0.f, 100.f, "%.0f%%")) {
+				hsv[2] = std::clamp(valPct / 100.f, 0.f, 1.f);
+				pushPanelColor();
+			}
+
+			const long cur = rects[colorTab == 0 ? 36 : 37].getColor();
+			if (!colorHexEditing)
+				std::snprintf(colorHex, sizeof(colorHex), "%02X%02X%02X", colorChan(cur, 16), colorChan(cur, 8), colorChan(cur, 0));
+			dl->AddText(P(static_cast<float>(gl::kColorControlsX), static_cast<float>(gl::kColorHexY) + (frameH - fontPx) * 0.5f / ky), amberU, "HEX #");
+			ImGui::SetCursorScreenPos(P(static_cast<float>(gl::kColorControlsX + gl::kColorLabelW), static_cast<float>(gl::kColorHexY)));
+			ImGui::SetNextItemWidth(static_cast<float>(gl::kColorControlsW - gl::kColorLabelW) * kx);
+			ImGui::PushID(77);
+			const bool hexChanged = ImGui::InputText("##hex", colorHex, sizeof(colorHex),
+				ImGuiInputTextFlags_CharsHexadecimal | ImGuiInputTextFlags_CharsUppercase | ImGuiInputTextFlags_AutoSelectAll);
+			colorHexEditing = ImGui::IsItemActive();
+			ImGui::PopID();
+			if (hexChanged && strlen(colorHex) == 6)
+			{
+				const unsigned long v = strtoul(colorHex, nullptr, 16);
+				const float r = ((v >> 16) & 255) / 255.f, g = ((v >> 8) & 255) / 255.f, b = (v & 255) / 255.f;
+				float h2 = 0.f, s2 = 0.f, v2 = 0.f;
+				ImGui::ColorConvertRGBtoHSV(r, g, b, h2, s2, v2);
+				if (s2 > 0.0001f && v2 > 0.0001f) hsv[0] = h2;
+				if (v2 > 0.0001f) hsv[1] = s2;
+				hsv[2] = v2;
+				pushPanelColor();
+			}
+
+			dl->AddText(P(static_cast<float>(gl::kColorOldSwatch.x), static_cast<float>(gl::kColorOldLabelY)), amberU, "OLD");
+			dl->AddText(P(static_cast<float>(gl::kColorNewSwatch.x), static_cast<float>(gl::kColorOldLabelY)), amberU, "NEW");
+			const gl::IRect sw[2] = { gl::kColorOldSwatch, gl::kColorNewSwatch };
+			const long swCol[2] = { colorOpenColor[colorTab], rects[colorTab == 0 ? 36 : 37].getColor() };
+			for (int i = 0; i < 2; ++i) {
+				const ImVec2 a = P(static_cast<float>(sw[i].x), static_cast<float>(sw[i].y));
+				const ImVec2 b = P(static_cast<float>(sw[i].x + sw[i].w), static_cast<float>(sw[i].y + sw[i].h));
+				dl->AddRectFilled(a, b, colorToImU32(swCol[i]));
+				dl->AddRect(a, b, amberDimU, 0.f, 0, lineW);
+			}
+			ImGui::SetCursorScreenPos(P(static_cast<float>(gl::kColorOkButton.x), static_cast<float>(gl::kColorOkButton.y)));
+			ImGui::PushID(400);
+			if (ImGui::Button("OK", S(static_cast<float>(gl::kColorOkButton.w), static_cast<float>(gl::kColorOkButton.h)))) {
+				colorPanelOpen = false;
+				colorHexEditing = false;
+			}
+			ImGui::PopID();
+			ImGui::SetCursorScreenPos(P(static_cast<float>(gl::kColorCancelButton.x), static_cast<float>(gl::kColorCancelButton.y)));
+			ImGui::PushID(401);
+			if (ImGui::Button("CANCEL", S(static_cast<float>(gl::kColorCancelButton.w), static_cast<float>(gl::kColorCancelButton.h))))
+				cancelColorPanel();
+			ImGui::PopID();
+		}
+		ImGui::PopFont();
+	}
+	ImGui::End();
+	ImGui::PopStyleVar(9);
+	ImGui::PopStyleColor(16);
+}
+
 void OptionsGamePlay::render()
 {
 	layoutSmallPage();
 
+	const bool guiColors = hasDefsUiPage() && ImGui::GetCurrentContext() != nullptr;
+	if (guiColors)
+		hideColorLegacy();
 	LogisticsScreen::render();
 
-
-	long colorToMatch = getButton( MSG_BASE )->isPressed() ? 
-		rects[36].getColor() : rects[37].getColor();
-	for ( int i = 4; i < 36; i++ )
+	if (!guiColors)
 	{
-		if ( rects[i].getColor() == colorToMatch )
+		long colorToMatch = getButton( MSG_BASE )->isPressed() ?
+			rects[36].getColor() : rects[37].getColor();
+		for ( int i = 4; i < 36; i++ )
 		{
-			GUI_RECT tmp = { rects[i].globalX() - 2,
-							rects[i].globalY() - 2,
-							rects[i].globalRight() + 1,
-							rects[i].globalBottom() + 1 };
+			if ( rects[i].getColor() == colorToMatch )
+			{
+				GUI_RECT tmp = { rects[i].globalX() - 2,
+								rects[i].globalY() - 2,
+								rects[i].globalRight() + 1,
+								rects[i].globalBottom() + 1 };
 
-			drawEmptyRect( tmp, 0xffffffff, 0xffffffff );
-			break;
-			
+				drawEmptyRect( tmp, 0xffffffff, 0xffffffff );
+				break;
+			}
 		}
+		rects[37].render();
+		rects[36].render();
 	}
-
-	rects[37].render();
-	rects[36].render();
+	else
+		drawUnitColors();
 
 	// PREVIEW-FBO-FIXED-800x600-1: composite via real-resolution ratio, same
 	// pattern as the other mech-preview cameras (no known defs placement rect
@@ -2000,7 +2328,12 @@ void OptionsGamePlay::update()
 	camera.update();
 
 	LogisticsScreen::update();
-	
+
+	if (colorPanelOpen && gos_GetKeyStatus(KEY_ESCAPE) == KEY_PRESSED)
+		cancelColorPanel();
+	if (hasDefsUiPage() && ImGui::GetCurrentContext() != nullptr)
+		return;
+
 	aRect* pRect = getButton( MSG_BASE )->isPressed() ? 
 		&rects[36] : &rects[37];
 
@@ -2037,6 +2370,7 @@ void OptionsGamePlay::update()
 void OptionsGamePlay::begin()
 {
 	helpTextArrayID = 2;
+	colorTab = 0;
 	reset(prefs);
 	if (LogisticsData::instance && !MPlayer && !mc2::net::active()) {
 		aiChoice = LogisticsData::instance->rules().ai;
@@ -2077,6 +2411,8 @@ void OptionsGamePlay::end()
 
 	prefs.baseColor = rects[36].getColor(  );
 	prefs.highlightColor = rects[37].getColor( );
+	colorPanelOpen = false;
+	colorHexEditing = false;
 
 	prefs.useUnlimitedAmmo = getButton( MSG_UNLIMITED_AMMO )->isPressed();
 	prefs.useLeftRightMouseProfile = getButton( MSG_LEFT_CLICK )->isPressed();
@@ -2111,6 +2447,8 @@ void OptionsGamePlay::reset(const CPrefs& newPrefs)
 
 	rects[36].setColor( newPrefs.baseColor );
 	rects[37].setColor( newPrefs.highlightColor );
+	colorPanelOpen = false;
+	colorHexEditing = false;
 
 	getButton( MSG_UNLIMITED_AMMO )->press( newPrefs.useUnlimitedAmmo );
 	getButton( MSG_LEFT_CLICK )->press( newPrefs.useLeftRightMouseProfile );

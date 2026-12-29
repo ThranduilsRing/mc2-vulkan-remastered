@@ -208,12 +208,25 @@ public:
 	int		handleMessage( unsigned long message, unsigned long fromWho ) override;
 
 	void resetCamera();
+	bool ownsEscape() const { return colorPanelOpen; }   // Escape closes the CUSTOM COLOR panel, not Options behind it
 
 	private:
 	void layoutSmallPage();   // small screens: readable rows and click areas (1567)
+	void drawUnitColors();    // 1578: palette, base/stripe fields and the CUSTOM COLOR panel (ImGui)
+	void hideColorLegacy();
+	void applyColorPreview();
+	void openColorPanel();
+	void cancelColorPanel();
 
 	SimpleCamera	camera;
 	long aiChoice = 0;
+	bool colorPanelOpen = false;
+	bool colorLegacyHidden = false;
+	bool colorHexEditing = false;
+	int colorTab = 0;              // 0 base, 1 stripe
+	long colorOpenColor[2] = {};   // colours before the panel: CANCEL/Escape restore them
+	float colorHsv[2][3] = {};     // kept while the panel is open, so hue survives S or V reaching zero
+	char colorHex[16] = {};
 };
 
 class HotKeyListItem : public aListItem

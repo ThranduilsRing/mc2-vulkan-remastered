@@ -194,3 +194,15 @@ TEST_CASE("graphics layout/grown colour swatch ends before the next at kx 1.28")
     CHECK(w > 16);
     CHECK(140 + w <= 159);
 }
+
+TEST_CASE("graphics layout/unit colours palette and CUSTOM COLOR panel stay inside the page (1578)") {
+    CHECK(gl::unitColorsLayoutClear());
+    const gl::IRect a = gl::swatchRect(0), b = gl::swatchRect(1), c = gl::swatchRect(gl::kSwatchCols), last = gl::swatchRect(31);
+    CHECK(b.x - a.x == gl::kSwatchPitchX);
+    CHECK(c.y - a.y == gl::kSwatchPitchY);
+    CHECK(last.x + last.w == gl::kPaletteX + gl::kSwatchCols * gl::kSwatchW + (gl::kSwatchCols - 1) * gl::kSwatchGapX);
+    const gl::Rect page{0.f, 0.f, gl::kPageW, gl::kOptionsPageH};
+    CHECK(gl::insideRect(gl::kUnitColorsRegion, page));
+    for (int i = 0; i < gl::kSwatchCols * gl::kSwatchRows; ++i)
+        CHECK(gl::insideRect(gl::rectOf(gl::swatchRect(i)), gl::kUnitColorsRegion));
+}
