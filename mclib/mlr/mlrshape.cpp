@@ -251,6 +251,7 @@ MLRShape::MLRShape(
 		allPrimitives[i] = pt;
 	}
 
+	allPrimitives.resize(numPrimitives);
 	referenceCount = 1;
 }
 
