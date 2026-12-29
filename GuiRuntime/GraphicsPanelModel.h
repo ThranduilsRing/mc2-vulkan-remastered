@@ -198,7 +198,7 @@ inline void applyPreset(Preset p, RenderOptions& r, Toggles& t) {
     r.shadowQuality = v.shadowQuality; r.baseQuality = v.baseQuality; r.spatialAA = v.spatialAA; r.textureQuality = v.textureQuality;
     r.reflectionQuality = v.reflectionQuality; r.waterDetail = v.waterDetail; r.atmosphereQuality = v.atmosphereQuality;
     r.valleyFog = v.valleyFog; r.impactDecals = v.impactDecals; r.rtSunShadows = v.rtSunShadows; r.groundAo = v.groundAo;
-    r.postCas = v.postCas;   // Soft and Lit particles are not applied by the Vulkan renderer: no preset touches them (the cfg keys still load) r.renderScale = v.renderScale;
+    r.postCas = v.postCas; r.renderScale = v.renderScale;   // Soft and Lit particles are not applied by the Vulkan renderer: no preset touches them (the cfg keys still load)
     t.objectShadows = v.objectShadows; t.nonWeaponFx = v.nonWeaponFx; t.highObjectDetail = v.highObjectDetail;
     reconcileUpscaler(r);
 }
