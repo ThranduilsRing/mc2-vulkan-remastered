@@ -56,6 +56,7 @@ extern uint32_t g_mc2RenderFrame;   // mclib/tgl.cpp
 #include "gos_static_prop_batcher.h"
 #include "../../RenderCore/TreeCanopy.h"
 #include "Gates/canopy_status.h"
+#include "Gates/preferences_values.h"   // runtimePreferences().useShadows
 #include "Platform/DataPath.hpp"
 #include "../../RenderWorld/RenderWorld.h"   // OBJECT-ID-1: IsObjectIdBufferEnabled, objectIdRawForStaticPropRecipe
 #include "vulkan_color_prop_island.h"
