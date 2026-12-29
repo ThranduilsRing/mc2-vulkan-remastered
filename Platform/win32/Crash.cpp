@@ -965,7 +965,7 @@ static void archive_hang_symbols()
     for (int i = 0; i < 2; ++i) {
         std::error_code error;
         std::filesystem::copy_file(image, folder / image.filename(), std::filesystem::copy_options::overwrite_existing, error);
-        status += std::format("{}: {}\n", image.string(), error ? error.message() : "copied");
+        status += std::format("{}: {}\n", image.filename().string(), error ? error.message() : "copied");
         image.replace_extension(".pdb");
     }
     const auto path = (folder / "symbols.txt").string();
