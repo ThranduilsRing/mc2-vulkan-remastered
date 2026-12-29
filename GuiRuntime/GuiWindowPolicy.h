@@ -25,14 +25,16 @@ struct PadPointerStep {
 };
 struct PadPointer {
     float x = 0.f, y = 0.f;
-    bool owns = false;   // ImGui owns the press that started on this pad button
+    bool owns = false;   // ImGui sees the press that started on this pad button
     bool held = false;   // the pad button was down last frame
-    PadPointerStep step(bool active, float nx, float ny, bool down, bool wantCaptureMouse) {
+    // The press always reaches ImGui together with this frame's position: it decides at that position (hover, MouseDownOwned) whether it
+    // takes the press, and WantCaptureMouse after NewFrame gates the game's copy of it. The previous frame's WantCaptureMouse is the pointer's
+    // OLD place, so a cursor that moves onto a control and presses A in the same frame would be refused by it.
+    PadPointerStep step(bool active, float nx, float ny, bool down) {
         PadPointerStep s;
         if (active) {
             x = nx; y = ny;
-            if (!down) owns = false;
-            else if (!held) owns = wantCaptureMouse;
+            owns = down;
             held = down;
             s = {true, x, y, true, owns};
         } else if (owns || held) {

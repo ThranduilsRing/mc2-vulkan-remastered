@@ -565,8 +565,8 @@ void GuiRuntime::NewFrame() {
         bool padDown = false;
         const bool padActive = input::padPointerNorm(&padX, &padY, &padDown);
         ImGuiIO& io = ImGui::GetIO();
-        // The game gates its copy of this press with the same WantCaptureMouse value.
-        const auto step = s_pad.step(padActive, padX, padY, padDown, io.WantCaptureMouse);
+        // ImGui takes the press at the pad's position of THIS frame; the game gates its copy with WantCaptureMouse after NewFrame.
+        const auto step = s_pad.step(padActive, padX, padY, padDown);
         if (step.movePos) io.AddMousePosEvent(step.x * io.DisplaySize.x, step.y * io.DisplaySize.y);
         if (step.sendButton) io.AddMouseButtonEvent(0, step.buttonDown);
     }

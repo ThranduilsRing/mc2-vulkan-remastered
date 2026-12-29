@@ -274,15 +274,16 @@ TEST_CASE("input_capture_policy: the pad keeps the menu pointer through an idle 
 
 TEST_CASE("gui_window_policy: the pad cursor keeps its place through the release of A") {
     gui_window_policy::PadPointer pad;
-    auto s = pad.step(true, 0.25f, 0.5f, true, true);   // press over a page ImGui owns
-    CHECK((s.movePos && s.buttonDown));
-    s = pad.step(false, 0.f, 0.f, false, true);          // stick idle, A released: the pointer is inactive
+    auto s = pad.step(true, 0.25f, 0.5f, true);   // the cursor enters the panel and A goes down in the same frame
+    CHECK((s.movePos && s.buttonDown));           // the press is submitted with the new position, never refused by the old place's capture
+    CHECK((s.x == 0.25f && s.y == 0.5f));
+    s = pad.step(false, 0.f, 0.f, false);          // stick idle, A released: the pointer is inactive
     CHECK(s.movePos);
     CHECK(s.x == 0.25f);
     CHECK(s.y == 0.5f);
     CHECK((s.sendButton && !s.buttonDown));
-    s = pad.step(false, 0.f, 0.f, false, true);          // nothing more to send
+    s = pad.step(false, 0.f, 0.f, false);                // nothing more to send
     CHECK_FALSE((s.movePos || s.sendButton));
-    s = pad.step(true, 0.7f, 0.7f, true, false);         // a press over the legacy menu is not ImGui's
-    CHECK_FALSE(s.buttonDown);
+    s = pad.step(true, 0.7f, 0.7f, true);                // a later press elsewhere moves and presses again
+    CHECK((s.movePos && s.buttonDown && s.x == 0.7f));
 }
