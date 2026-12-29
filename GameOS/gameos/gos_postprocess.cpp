@@ -71,6 +71,7 @@ void gosPostProcess::setSkyNumber(int skyNumber)
     // Highest resolution present wins: dev installs carry the 16K masters, releases ship the cooked 8K (or 4K) tiers.
     // The registry path stays the identity (reload check above); only the file that is read changes.
     char tierPath[256];
+    hdriCpu_.reset();   // loadHdri clears it too; with every tier absent nothing runs, and the previous sky must not be taken for this one
     for (size_t t = 0; t < RenderCore::kHdriTierCount; ++t) {
         if (!RenderCore::hdriTierPath(newPath, RenderCore::kHdriTierK[t], tierPath)) {
             loadHdri(newPath, &newSunAz, &newSunValid);   // single-tier asset (the 4K default); deletes the old texture first
