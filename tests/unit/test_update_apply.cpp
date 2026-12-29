@@ -598,6 +598,13 @@ TEST_CASE("updater: a 0.2.1 factory system.cfg is replaced by today's, a changed
 TEST_CASE("updater: a game started while the helper's lock exists goes on only after an end word") {
     for (const char* word : {"done", "rolledback", "failed"}) CHECK(helperHasEnded(word));
     for (const char* word : {"applying", "", "ready", "downloading", "garbage"}) CHECK_FALSE(helperHasEnded(word));
+    for (const bool editor : {false, true}) {   // the Mission Editor start is blocked like the game's while the helper swaps files
+        CHECK(startAction(editor, true, "applying") == StartAction::Block);
+        CHECK(startAction(editor, true, "") == StartAction::Block);
+        CHECK(startAction(editor, true, "done") == StartAction::Go);
+    }
+    CHECK(startAction(true, false, "applying") == StartAction::Go);       // no helper: the editor never starts a recovery
+    CHECK(startAction(false, false, "applying") == StartAction::Recover);
 }
 
 TEST_CASE("updater: a version that is not X.Y.Z names no folder") {

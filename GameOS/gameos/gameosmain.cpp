@@ -880,15 +880,18 @@ namespace {
 static bool resumeStoppedUpdate(int argc, char** argv)
 {
     namespace up = mc2::updater;
-    for (int i = 1; i < argc; ++i)
-        if (!std::strcmp(argv[i], "--editor") || !std::strcmp(argv[i], "--headless")) return false;
+    bool editor = false;
+    for (int i = 1; i < argc; ++i) {
+        if (!std::strcmp(argv[i], "--headless")) return false;
+        if (!std::strcmp(argv[i], "--editor")) editor = true;   // the Mission Editor start: no recovery, but a live helper still blocks it
+    }
     for (const char* name : {"MC2_DEV", "MC2_SMOKE_MODE", "MC2_INPUT_SCRIPT"})
         if (const char* v = std::getenv(name); v && *v) return false;
     std::error_code ec;
     const std::filesystem::path game = std::filesystem::absolute(".", ec).lexically_normal();
     if (ec) return false;
-    if (!std::filesystem::exists(up::workRoot(game) / "state.txt", ec)) return false;
-    if (HANDLE helper = OpenMutexW(SYNCHRONIZE, FALSE, up::lockName(L"updater", game).c_str())) {
+    HANDLE helper = OpenMutexW(SYNCHRONIZE, FALSE, up::lockName(L"updater", game).c_str());
+    if (helper) {
         CloseHandle(helper);
         // A live helper that is swapping files: a second game would load mixed files and lock them. The mutex decides (a dead helper leaves none),
         // state.txt only says what the helper is doing; the helper's own restart comes after it wrote an end word (it writes "applying" at its start).
@@ -897,10 +900,12 @@ static bool resumeStoppedUpdate(int argc, char** argv)
         std::string word;
         std::getline(state, word);
         while (!word.empty() && (word.back() == '\r' || word.back() == ' ')) word.pop_back();
-        if (up::helperHasEnded(word)) return false;
+        if (up::startAction(editor, true, word) != up::StartAction::Block) return false;
         up::writeLog(game, "a second start while the update helper swaps files: the game is being updated, it starts by itself in a moment");
         return true;
     }
+    if (!std::filesystem::exists(up::workRoot(game) / "state.txt", ec)) return false;   // no helper and no update ever started
+    if (up::startAction(editor, false, {}) != up::StartAction::Recover) return false;
     if (const auto others = mc2::platform::OtherGameProcesses(); !others || *others > 0) return false;   // a second running game
     const auto command = up::resumeCommand(game, mc2::platform::ProcessId());
     if (command.empty()) return false;

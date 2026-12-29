@@ -686,6 +686,14 @@ inline Outcome unpack(const Options& o, std::vector<ZipEntry>& entries) {
 // "applying", any other word or none (unreadable) blocks it.
 inline bool helperHasEnded(std::string_view word) { return word == "done" || word == "rolledback" || word == "failed"; }
 
+// What a normal start does about an update: Block while a live helper has not ended (the editor start too: it loads the same files),
+// Recover (look for a cut-off update) only for a game start with no helper, Go for the rest.
+enum class StartAction { Go, Block, Recover };
+inline StartAction startAction(bool editor, bool helperLive, std::string_view word) {
+    if (helperLive) return helperHasEnded(word) ? StartAction::Go : StartAction::Block;
+    return editor ? StartAction::Go : StartAction::Recover;
+}
+
 // True when state.txt says "applying" for exactly this version: an earlier helper of this update was cut off.
 inline bool priorApplying(const fs::path& game, const std::string& version) {
     std::ifstream state(workRoot(game) / "state.txt", std::ios::binary);
