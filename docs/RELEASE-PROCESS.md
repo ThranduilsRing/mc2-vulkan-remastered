@@ -10,7 +10,7 @@ and upload.
 
 Before publishing game-data assets, the owner must re-confirm redistribution
 rights under EULA.txt (non-commercial Microsoft assets). Each zip carries
-EULA.txt, license.txt, LICENSES.md and THIRD_PARTY_NOTICES.md. Automated smoke
+EULA.txt, LICENSE, LICENSES.md and THIRD_PARTY_NOTICES.md. Automated smoke
 proves installation, not permission to redistribute those assets.
 
 Stage every DLL in `scripts/release-dlls.txt` before packaging. Reconcile this
@@ -170,7 +170,7 @@ cmake --install build64-ninja --prefix "$stage" --component LinuxBeta
 
 Carry the stock FSTs for the compatibility fallback and
 the reviewed files outside the packer's coverage. Include `mc2`, its shaders,
-the editor, `crashpad_handler`, `EULA.txt`, `license.txt`, `LICENSES.md`, and
+the editor, `crashpad_handler`, `EULA.txt`, `LICENSE`, `LICENSES.md`, and
 `THIRD_PARTY_NOTICES.md`. The install component places the launcher and license
 files beside `mc2`. Archive the final stage with
 `tar --format=posix -I 'gzip -1' -cf mc2-linux-x86_64.tar.gz -C "$stage" .`.

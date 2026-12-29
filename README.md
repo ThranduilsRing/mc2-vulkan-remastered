@@ -382,12 +382,12 @@ Your own mods, with their model, INI and shape overrides, take priority over the
 
 ## License
 
-The tree combines code from several origins. [LICENSES.md](release/notices/LICENSES.md) has the full provenance.
+- **Our own code:** MIT ([LICENSE](LICENSE)).
+- **Original game code, everything made from it, and the game's artwork:** Microsoft's Shared Source Limited Permissive License for MechCommander 2 ([EULA.txt](release/notices/EULA.txt)). The artwork may only be shared non-commercially, so the game and its releases are free.
+- **Community campaigns and models:** they belong to their makers and are credited in [CREDITS.txt](release/notices/CREDITS.txt).
+- **Libraries:** their own licenses ([THIRD_PARTY_NOTICES.md](release/notices/THIRD_PARTY_NOTICES.md)).
 
-- Original game code and assets: Microsoft Shared Source Limited Permissive License ([EULA.txt](release/notices/EULA.txt)). The art may only be distributed non-commercially, so this project and its releases are free.
-- Platform-layer code inherited from alariq's port: GPLv3 ([license.txt](license.txt))
-- New remaster code: MIT where marked
-- Third-party libraries: their own licenses, under `3rdparty/` and in [THIRD_PARTY_NOTICES.md](release/notices/THIRD_PARTY_NOTICES.md)
+[LICENSES.md](release/notices/LICENSES.md) says which file belongs to which group. Versions up to 0.2.1 also contained code under the GPLv3 and stay under those terms.
 
 ## Credits
 

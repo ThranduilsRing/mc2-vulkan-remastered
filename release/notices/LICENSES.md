@@ -1,38 +1,26 @@
-# License provenance
+# Licenses of MechCommander 2 Remastered
 
-This repository contains code from three distinct origins. No single license
-covers the whole tree; the effective license of the combined work is governed
-by the most restrictive applicable component.
+The project combines work of several origins. Each part keeps its own license.
 
-| Bucket | What | License |
+| Part | What | License |
 |---|---|---|
-| Microsoft MechCommander 2 shared source (2002 release) | original `code/`, `mclib/`, `gui/`, `GameOS/` game code and derived files | Microsoft Shared Source Limited Permissive License — full text in [EULA.txt](EULA.txt) |
-| alariq/mc2 port scaffolding (2016–2021 fork base) | GL/SDL platform layer: `GameOS/src/platform_*.cpp`, `GameOS/gameos/utils/`, parts of `GameOS/gameos/gameos_graphics.cpp`, `gos_render.cpp`, `gameos_sound.cpp` | GPLv3 — full text in [license.txt](license.txt) |
-| Remaster code (2025–) | `RenderCore/`, `RenderWorld/`, `GameAdapters/`, `shaders/` (modern), `tools/`, `tests/`, and the majority of modified engine lines | MIT (where marked) |
-| Third-party | `3rdparty/` and vendored libs | their own licenses |
+| Our own code | every source file, script and shader outside `3rdparty/` that is not listed in [microsoft-files.txt](microsoft-files.txt) | MIT ([LICENSE](LICENSE)) |
+| Microsoft's MechCommander 2 source release | the files in [microsoft-files.txt](microsoft-files.txt): they came from that release or contain lines of it, also when they were split or renamed | Microsoft Shared Source Limited Permissive License ([EULA.txt](EULA.txt)) |
+| Artwork and data of the game | textures, models, sounds, missions, videos and everything made from them | Microsoft's terms, non-commercial only (section 3(A) of [EULA.txt](EULA.txt)) |
+| Community content | campaigns, 'Mechs, models | belongs to its makers ([CREDITS.txt](CREDITS.txt)); used with credit, non-commercial |
+| Libraries | `3rdparty/`, bundled DLLs | their own ([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)) |
 
-A machine-generated provenance audit (file buckets + per-line attribution vs
-the alariq/mc2 fork base) is kept under `.claude/provenance/` on the source
-repository.
+The project started from alariq's port of the game, which is under the GPLv3. Versions up to 0.2.1
+contained code of that port and stay under those terms. Its code has since been replaced by our own.
+Thank you, alariq: without that port there would be no Remaster.
 
-New contributions are MIT unless they modify a file from the first two
-buckets, in which case they inherit that file's license.
-
-## alariq removal in progress
-
-The first phase inventories surviving lines from the alariq fork and specifies
-the behavior needed for independent replacement. From the repository root,
-run `py -3 tools/provenance/gpl_lines.py` for a CSV of Git blame attribution.
-Use `--check` to fail while attributed lines remain. Lines without a letter or
-digit (blank lines, lone brackets) are not counted. Attribution is evidence
-for the removal review. The existing licenses remain in effect pending
-completion of the rewrite and licensing review.
+New contributions are MIT. A change to a file listed in microsoft-files.txt is under that file's license.
 
 ## Maintainer guidance: public redistribution of the combined work
 
 > This is maintainer guidance summarizing the license texts in this repo. It
 > is **not legal advice**; when in doubt, read [EULA.txt](EULA.txt) and
-> [license.txt](license.txt) directly.
+> [LICENSE](LICENSE) directly.
 
 What the Microsoft Shared Source Limited Permissive License (EULA.txt)
 grants and requires, stated conservatively:
@@ -57,14 +45,8 @@ grants and requires, stated conservatively:
   that complies with this license.
 - **Warranty**: §3(F) — as-is, no warranties.
 
-Interaction with the other buckets: the alariq/mc2 platform-layer files are
-GPLv3 (license.txt must accompany distributions containing them), and per the
-table above the effective terms of the combined work are governed by the most
-restrictive applicable component. Practical net for maintainers: public,
-free-of-charge distribution of source and release zips with EULA.txt +
-license.txt included and notices intact is what the license texts
-contemplate; any commercial distribution is off the table because of the Art
-Assets clause.
+In practice: give the source and the release packages away free of charge, with EULA.txt and LICENSE
+inside and all notices intact. Selling them is ruled out by the terms of the artwork.
 
 ## Third-party: libplum
 

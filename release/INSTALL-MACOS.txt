@@ -71,6 +71,6 @@ TROUBLESHOOTING
 LICENSES
 --------
 
-See license.txt, EULA.txt, LICENSES.md, THIRD_PARTY_NOTICES.md and licenses/ in Games/MC2-Remastered.
+See LICENSE, EULA.txt, LICENSES.md, THIRD_PARTY_NOTICES.md and licenses/ in Games/MC2-Remastered.
 The bundled FFmpeg is an LGPL build (no GPL components); it, SDL3 and the Vulkan loader are shared
 libraries in the app's Contents/Resources/engine/lib and can be replaced with API-compatible builds.
