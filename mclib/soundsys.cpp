@@ -921,23 +921,9 @@ long SoundSystem::playDigitalSample (unsigned long sampleId, glm::vec3 pos, bool
 			return(-1);
 
 		long ourChannel = findOpenChannel(1, SUPPORT_CHANNEL);
-		if (ourChannel == -1 && sampleId == INCOMING_AIRSTRIKE)
-		{
-			// The critical warning replaces an ordinary effect; speech and music channels are outside this range.
-			for (long ch = 1; ch < SUPPORT_CHANNEL; ++ch)
-			{
-				if (channelSampleId[ch] != INCOMING_AIRSTRIKE)
-				{
-					gosAudio_SetChannelPlayMode(ch, gosAudio_Stop);
-					fadeDown[ch] = FALSE;
-					channelSampleId[ch] = -1;
-					channelInUse[ch] = FALSE;
-					ourChannel = ch;
-					break;
-				}
-			}
-		}
-		if (ourChannel != -1)
+		// The critical warning may replace an ordinary effect, but only once it is certain to play.
+		const bool replaceForWarning = ourChannel == -1 && sampleId == INCOMING_AIRSTRIKE;
+		if (ourChannel != -1 || replaceForWarning)
 		{
 			float distanceVolume = 1.0f;
 			float panVolume = 0.0f;
@@ -964,6 +950,27 @@ long SoundSystem::playDigitalSample (unsigned long sampleId, glm::vec3 pos, bool
 			vol = std::min(vol, 1.0f);
 			if (!sounds[sampleId].resourceHandle)
 				preloadSoundBite(sampleId);
+
+			if (replaceForWarning)
+			{
+				if (sounds[sampleId].biteData.empty() || !sounds[sampleId].resourceHandle)
+					return -1;
+				// Speech and music channels are outside this range.
+				for (long ch = 1; ch < SUPPORT_CHANNEL; ++ch)
+				{
+					if (channelSampleId[ch] != INCOMING_AIRSTRIKE)
+					{
+						gosAudio_SetChannelPlayMode(ch, gosAudio_Stop);
+						fadeDown[ch] = FALSE;
+						channelSampleId[ch] = -1;
+						channelInUse[ch] = FALSE;
+						ourChannel = ch;
+						break;
+					}
+				}
+				if (ourChannel == -1)
+					return -1;
+			}
 
 			gosAudio_SetChannelSlider(ourChannel,gosAudio_Panning, panVolume);
 			channelBaseGain[ourChannel] = vol;
