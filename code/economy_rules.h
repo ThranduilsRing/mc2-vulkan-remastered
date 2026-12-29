@@ -14,6 +14,7 @@
 #include <map>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "game_rules.h"
 
@@ -78,6 +79,25 @@ inline bool showSalvageScreen(bool playSalvage, long vehicleRows) {
 inline long salvageRowBalanceDelta(bool infiniteMoney, bool pressedNow, long cost) {
     if (infiniteMoney) return 0;
     return pressedNow ? -cost : cost;
+}
+// ALL THAT FITS: choosable rows from the top of the list while the money reaches; the first row it cannot pay stops the run.
+// Rows that cannot be chosen (unknown variant) are skipped. Infinite money takes every choosable row.
+inline std::vector<bool> salvageAllThatFits(const std::vector<long>& prices, const std::vector<bool>& selectable, long money, bool infiniteMoney) {
+    std::vector<bool> chosen(prices.size(), false);
+    long left = money;
+    for (std::size_t i = 0; i < prices.size(); ++i) {
+        if (i >= selectable.size() || !selectable[i]) continue;
+        const long price = std::max(0L, prices[i]);
+        if (!infiniteMoney && price > left) break;
+        chosen[i] = true;
+        if (!infiniteMoney) left -= price;
+    }
+    return chosen;
+}
+// The money left cannot reach the cheapest salvage row still on offer (or the balance went below zero): the summary says so in red.
+inline bool salvageShortOnCash(long moneyLeft, long cheapestUnchosen, bool infiniteMoney) {
+    if (infiniteMoney) return false;
+    return moneyLeft < 0 || (cheapestUnchosen >= 0 && moneyLeft < cheapestUnchosen);
 }
 // The weight on the salvage panel: whole tons ("15"), never "15.000000".
 inline std::string tonsText(float tons) { return std::to_string(std::lround(tons)); }

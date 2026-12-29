@@ -1,4 +1,6 @@
+#include <algorithm>
 #include <memory>
+#include <vector>
 #include "game_rules.h"
 #define SALVAGEMECHAREA_CPP
 /*************************************************************************************************\
@@ -63,6 +65,44 @@ constexpr int RANGE_TEXTID = 6;
 constexpr int MECH_RECT = 6;
 
 constexpr auto CHECK_BUTTON = 200;
+
+// Inside the black summary box (SalvageAreaRect2: 24,515,519,56) with a margin on every side.
+constexpr long ALL_FITS_LEFT = 409;
+constexpr long ALL_FITS_TOP = 532;
+constexpr long ALL_FITS_WIDTH = 128;
+constexpr long ALL_FITS_HEIGHT = 22;
+constexpr long SUMMARY_COST_LEFT = 36;
+constexpr long SUMMARY_COST_TOP = 521;
+constexpr long SUMMARY_COST_WIDTH = 180;
+constexpr long SUMMARY_COST_HEIGHT = 22;
+constexpr long SUMMARY_LEFT_LEFT = 220;
+constexpr long SUMMARY_LEFT_TOP = 545;
+constexpr long SUMMARY_LEFT_WIDTH = 180;
+constexpr long SUMMARY_LEFT_HEIGHT = 18;
+
+// The weight and price texts have no width in the layout: the old font ends the text at their left edge, the bridge would
+// draw them far off to the right. Give them the box that ends there.
+static void giveNumberBox( aText* text )
+{
+	const long right = static_cast<long>( text->x() );
+	text->moveTo( right - 46, static_cast<long>( text->y() ) );
+	text->resize( 46, 22 );
+}
+
+// Unit picture: through the bridge when one is active (raw triangles sit under the page), else the plain call.
+static void drawUnitIcon( ForceGroupIcon* icon, float l, float t, float r, float b )
+{
+	float sx = 1.f, sy = 1.f, ox = 0.f, oy = 0.f;
+	uint64_t tex = 0;
+	float u0 = 0.f, v0 = 0.f, u1 = 0.f, v1 = 0.f;
+	if ( aObject::getGuiBridgeTransform( sx, sy, ox, oy ) )
+	{
+		if ( icon->getUnitIconTexUV( tex, u0, v0, u1, v1 ) )
+			GuiRuntime::DrawUiImage( tex, l * sx + ox, t * sy + oy, ( r - l ) * sx, ( b - t ) * sy, u0, v0, u1, v1, 0xffd0d0d0u );
+	}
+	else
+		icon->renderUnitIcon( l, t, r, b );
+}
 
 
 
@@ -203,7 +243,7 @@ void SalvageMechScreen::init(FitIniFile* file)
 			if ( shown == static_cast<int>(stock.held.size()) ) line += ")";
 		}
 		stockText = *SalvageListItem::variantNameText;
-		stockText.moveTo( left, bottom + 4 );
+		stockText.moveTo( left, 572 );
 		stockText.resize( right - left, 16 );
 		stockText.setText( line );
 	}
@@ -273,7 +313,15 @@ void SalvageMechScreen::init(FitIniFile* file)
 	mc2::fmt::print_out( "[SALVAGE_SCREEN] vehicles total={:d} eligible={:d} listed={:d} noRoom={:d} mechsNoRoom={:d} mods={} prefsMods={} purchaseVehicles={:d} iconSlots={:d}\n", mc2::fmt::as_i32( ObjectManager->numVehicles ), mc2::fmt::as_i32( vehiclesEligible ), mc2::fmt::as_i32( vehiclesListed ), mc2::fmt::as_i32( vehiclesNoRoom ), mc2::fmt::as_i32( mechsNoRoom ), mc2::fmt::safe( LogisticsData::instance->rules().mods.c_str() ), mc2::fmt::safe( prefs.gameRules.mods.c_str() ), mc2::fmt::as_i32( LogisticsData::instance->rules().purchaseVehicles ? 1 : 0 ), mc2::fmt::as_i32( ForceGroupIcon::slotsInUse() ) );
 
 	selMechArea.init( file );
-	salvageListBox.SelectItem( 0 );
+	for ( int i = 0; i < salvageListBox.GetItemCount(); ++i )
+	{
+		SalvageListItem* pItem = static_cast<SalvageListItem*>( salvageListBox.GetItem( i ) );
+		if ( pItem && pItem->getMech() )
+		{
+			salvageListBox.SelectItem( i );
+			break;
+		}
+	}
 	exitAnim.initWithBlockName( file, "SalvageAreaDoneAnimation" );
 	entryAnim.initWithBlockName( file, "SalvageAreaFadeInAnimation" );
 	entryAnim.begin();
@@ -291,17 +339,69 @@ void SalvageMechScreen::render()
 		xOffset = exitAnim.getXDelta();
 		yOffset = exitAnim.getYDelta();
 	}
+	float sx = 1.f, sy = 1.f, ox = 0.f, oy = 0.f;
+	aObject::getCanvasTransform( sx, sy, ox, oy );
+	// Rows: tick boxes (aButton), row pictures and the weight/price texts all go through the bridge, as on the bay page.
+	aObject::beginGuiBridge( sx, sy, ox, oy );
+	aObject::beginTextBridge( sx, sy, 1.1f, ox, oy );
+	aButton::setGuiBridgeRender( true );
 	salvageListBox.move( xOffset, yOffset );
 	salvageListBox.render( );
 	salvageListBox.move( -xOffset, -yOffset );
 	if ( !stockText.text.empty() )
 		stockText.render( xOffset, yOffset );
-	
-	selMechArea.render(xOffset, yOffset);
-	
+	aButton::setGuiBridgeRender( false );
+	aObject::endTextBridge();
+	aObject::endGuiBridge();
 
-	
+	aObject::beginGuiBridge( sx, sy, ox, oy );
+	aObject::beginTextBridge( sx, sy, 1.1f, ox, oy );
+	selMechArea.render(xOffset, yOffset);
+	aObject::endTextBridge();
+	aObject::endGuiBridge();
+
+	aButton::setGuiBridgeRender( true );	// DONE and the other page buttons draw in the readable letters
+	// The money at the top has no usable box in the layout: draw it here, right-aligned in the black display.
+	const std::string money = textObjects[RP_TEXTID].textString();
+	const unsigned long moneyColor = textObjects[RP_TEXTID].getColor();
+	textObjects[RP_TEXTID].setText( "" );
+	aObject::beginTextBridge( sx, sy, 1.1f, ox, oy );
 	LogisticsScreen::render(xOffset, yOffset);
+	aObject::endTextBridge();
+	textObjects[RP_TEXTID].setText( money );
+	if ( !money.empty() )
+		GuiRuntime::DrawUiText( ox + ( 650 + xOffset ) * sx, oy + ( 8 + yOffset ) * sy, 100 * sx, 22 * sy, money.c_str(), static_cast<unsigned int>( moneyColor ), std::max( 6, static_cast<int>( 16.f * sy + 0.5f ) ), 2, "Agency Regular" );
+	aButton::setGuiBridgeRender( false );
+
+	long chosenCost = 0;
+	long cheapestUnchosen = -1;
+	for ( int i = 0; i < salvageListBox.GetItemCount(); ++i )
+	{
+		SalvageListItem* item = static_cast<SalvageListItem*>( salvageListBox.GetItem( i ) );
+		if ( !item || !item->getMech() )
+			continue;
+		if ( item->isChecked() )
+			chosenCost += item->price();
+		else if ( cheapestUnchosen < 0 || item->price() < cheapestUnchosen )
+			cheapestUnchosen = item->price();
+	}
+	const long moneyLeft = LogisticsData::instance->getCBills();
+	const bool shortfall = mc2::rules::salvageShortOnCash( moneyLeft, cheapestUnchosen, cheatInfiniteMoney() );
+	auto X = [&]( float v ) { return ox + ( v + xOffset ) * sx; };
+	auto Y = [&]( float v ) { return oy + ( v + yOffset ) * sy; };
+	char costBuf[64], leftBuf[64];
+	mc2::fmt::to_buf( costBuf, "CHOSEN COST {:d} C-BILLS", mc2::fmt::as_i32( chosenCost ) );
+	mc2::fmt::to_buf( leftBuf, "MONEY LEFT {:d} C-BILLS", mc2::fmt::as_i32( moneyLeft ) );
+	const int fs = std::max( 6, static_cast<int>( 16.f * sy + 0.5f ) );
+	// Inside the black summary box at the bottom left, clear of every frame.
+	GuiRuntime::DrawUiText( X( SUMMARY_COST_LEFT ), Y( SUMMARY_COST_TOP ), SUMMARY_COST_WIDTH * sx, SUMMARY_COST_HEIGHT * sy, costBuf, 0xffc8e100, fs, 0, "Agency Regular" );
+	GuiRuntime::DrawUiText( X( SUMMARY_LEFT_LEFT ), Y( SUMMARY_COST_TOP ), SUMMARY_LEFT_WIDTH * sx, SUMMARY_COST_HEIGHT * sy, leftBuf, shortfall ? 0xffd04040u : 0xffffffffu, fs, 0, "Agency Regular" );
+	if ( shortfall )
+		GuiRuntime::DrawUiText( X( SUMMARY_LEFT_LEFT ), Y( SUMMARY_LEFT_TOP ), SUMMARY_LEFT_WIDTH * sx, SUMMARY_LEFT_HEIGHT * sy, "NOT ENOUGH C-BILLS", 0xffd04040u, fs, 0, "Agency Regular" );
+
+	GuiRuntime::DrawUiRect( X( ALL_FITS_LEFT ), Y( ALL_FITS_TOP ), ALL_FITS_WIDTH * sx, ALL_FITS_HEIGHT * sy, allFitsHover ? 0xff2d6a8f : 0xff15212c, true );
+	GuiRuntime::DrawUiRect( X( ALL_FITS_LEFT ), Y( ALL_FITS_TOP ), ALL_FITS_WIDTH * sx, ALL_FITS_HEIGHT * sy, 0xffd0d8e0, false );
+	GuiRuntime::DrawUiText( X( ALL_FITS_LEFT ), Y( ALL_FITS_TOP ), ALL_FITS_WIDTH * sx, ALL_FITS_HEIGHT * sy, "ALL THAT FITS", 0xffffffff, std::max( 8, static_cast<int>( 13.f * sy + 0.5f ) ), 2, "Agency Regular" );
 
 // this animation draw a big white square and looks like crap
 //	if ( !entryAnim.isDone() )
@@ -381,7 +481,19 @@ void SalvageMechScreen::update()
 	// are about to be torn down; do not iterate items[] (GetCheckedItem/isChecked)
 	// during teardown -- that path reads freed checkButtons (use-after-free).
 	if ( !bDone )
+	{
 		salvageListBox.update();
+		const long mouseX = userInput->getMouseX();
+		const long mouseY = userInput->getMouseY();
+		allFitsHover = mouseX >= ALL_FITS_LEFT && mouseX < ALL_FITS_LEFT + ALL_FITS_WIDTH
+			&& mouseY >= ALL_FITS_TOP && mouseY < ALL_FITS_TOP + ALL_FITS_HEIGHT;
+		const bool clicked = allFitsHover && userInput->isLeftClick();
+		const bool key = gos_GetKeyStatus( KEY_RETURN ) == KEY_RELEASED || gos_GetKeyStatus( KEY_SPACE ) == KEY_RELEASED;
+		if ( clicked || key )
+			toggleAllThatFits();
+	}
+	else
+		allFitsHover = false;
 
 	for ( int i = 0; i < buttonCount; i++ )
 	{
@@ -404,6 +516,39 @@ void SalvageMechScreen::update()
 	if ( exitAnim.isAnimating() )
 		fadeTime = 0.f;
 	
+}
+
+void SalvageMechScreen::toggleAllThatFits()
+{
+	std::vector<long> prices;
+	std::vector<bool> selectable;
+	bool anyChecked = false;
+	for ( int i = 0; i < salvageListBox.GetItemCount(); ++i )
+	{
+		SalvageListItem* item = static_cast<SalvageListItem*>( salvageListBox.GetItem( i ) );
+		const bool valid = item && item->canTick();
+		prices.push_back( valid ? item->price() : 0 );
+		selectable.push_back( valid );
+		if ( item && item->isChecked() )
+			anyChecked = true;
+	}
+	if ( anyChecked )
+	{
+		for ( int i = 0; i < salvageListBox.GetItemCount(); ++i )
+		{
+			SalvageListItem* item = static_cast<SalvageListItem*>( salvageListBox.GetItem( i ) );
+			if ( item && item->isChecked() )
+				item->setTicked( false );
+		}
+	}
+	else
+	{
+		const std::vector<bool> chosen = mc2::rules::salvageAllThatFits( prices, selectable, LogisticsData::instance->getCBills(), cheatInfiniteMoney() );
+		for ( int i = 0; i < salvageListBox.GetItemCount(); ++i )
+			if ( chosen[static_cast<std::size_t>( i )] )
+				static_cast<SalvageListItem*>( salvageListBox.GetItem( i ) )->setTicked( true );
+	}
+	soundSystem->playDigitalSample( LOG_SELECT );
 }
 
 void SalvageMechScreen::updateSalvage()
@@ -521,7 +666,19 @@ SalvageListItem::SalvageListItem( Mover* pMech, bool isMechUnit )
 	highlightAnim = *s_highlightAnim;
 
 	if ( !pVariant )
+	{
+		state = DISABLED;
+		const char* chassis = pMech->getName();
+		aText* pText = new aText();
+		*pText = *mechNameText;
+		pText->setText( chassis && chassis[0] ? chassis : "Unknown chassis" );
+		addChild( pText );
+		pText = new aText();
+		*pText = *variantNameText;
+		pText->setText( "unknown variant" );
+		addChild( pText );
 		return;
+	}
 
 	// The shown price is the charged price (whole C-Bills); a vehicle bound for the stockpile costs nothing.
 	costToSalvage = mc2::rules::salvagePriceFactor( mc2::rules::current().salvage ) * static_cast<float>(pVariant->getCost());
@@ -549,6 +706,7 @@ SalvageListItem::SalvageListItem( Mover* pMech, bool isMechUnit )
  	pText = new aText(  );
 	*pText = *costText;
 	pText->setText( text );
+	giveNumberBox( pText );
 	addChild( pText );
 
 	// add tonnage
@@ -558,6 +716,7 @@ SalvageListItem::SalvageListItem( Mover* pMech, bool isMechUnit )
 	pText = new aText(  );
 	*pText = *weightText;
 	pText->setText( text );
+	giveNumberBox( pText );
 	addChild( pText );
 
 	// need to make the check box button
@@ -663,7 +822,7 @@ void SalvageListItem::update()
 void SalvageListItem::render()
 {
 	aObject::render();
-	icon->renderUnitIcon( iconRect.left + location[0].x + 3, iconRect.top + location[0].y + 5, 
+	drawUnitIcon( icon, iconRect.left + location[0].x + 3, iconRect.top + location[0].y + 5, 
 		iconRect.right + location[0].x, iconRect.bottom + location[0].y );
 
 	long color = state == HIGHLITE ? highlightAnim.getColor() : normalAnim.getColor();
@@ -671,7 +830,7 @@ void SalvageListItem::render()
 		color = pressedAnim.getColor();
 
 	if ( state == DISABLED )
-		color = 0xff373737;
+		color = pVariant ? 0xff373737 : 0xffb8b8b8;
 
 	for ( int i = 0; i < this->pNumberOfChildren; i++ )
 	{
@@ -708,6 +867,22 @@ bool SalvageListItem::isChecked()
 		return false;
 	}
 	return checkButton->isPressed();
+}
+
+void SalvageListItem::setTicked( bool on )
+{
+	if ( !checkButton || !pVariant || isChecked() == on )
+		return;
+	checkButton->disable( true );
+	checkButton->disable( false );
+	checkButton->press( on );
+	if ( on && state == DISABLED )
+		state = ENABLED;
+	const long delta = mc2::rules::salvageRowBalanceDelta( cheatInfiniteMoney(), on, static_cast<long>( costToSalvage ) );
+	if ( delta < 0 )
+		LogisticsData::instance->decrementCBills( -delta );
+	else if ( delta > 0 )
+		LogisticsData::instance->addCBills( delta );
 }
 
 int SalvageListItem::handleMessage( unsigned long message, unsigned long who )
@@ -872,7 +1047,7 @@ void SalvageMechArea::render(long xOffset, long yOffset)
 			const float w = mechCamera.bounds[2] - mechCamera.bounds[0], h = mechCamera.bounds[3] - mechCamera.bounds[1];
 			const float side = w < h ? w : h;
 			const float l = mechCamera.bounds[0] + (w - side) * .5f + xOffset, t = mechCamera.bounds[1] + (h - side) * .5f + yOffset;
-			unitIcon->renderUnitIcon( l, t, l + side, t + side );
+			drawUnitIcon( unitIcon, l, t, l + side, t + side );
 		}
 		else if ( !xOffset && !yOffset )
 		{
