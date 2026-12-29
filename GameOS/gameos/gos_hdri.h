@@ -29,6 +29,8 @@ bool decodeHdriSource(mc2::czstring path, float* outSunAzGL, bool* outSunValid, 
 void gos_PrefetchDefaultSky();
 // The same for the mission sky as soon as its number is known (mission file or save): the decode runs while the rest of the load does.
 void gos_PrefetchSkyNumber(int skyNumber);
+// True when the file (or its cooked .ktx2 sidecar) is present in the provider ladder.
+bool hdriSourceAvailable(mc2::czstring path);
 // The prefetch itself: false when one is already pending.
 bool prefetchHdriSource(mc2::czstring path);
 

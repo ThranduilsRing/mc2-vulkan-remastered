@@ -104,7 +104,17 @@ void gosPostProcess::prefetchSkyNumber(int skyNumber)
     const char* newPath = RenderCore::lookupHdriForSkyNumber(skyNumber, mc2::options::current().brightDaySky).exrPath;
     if (std::strncmp(hdriCurrentPath_, newPath, sizeof(hdriCurrentPath_)) == 0) return;
     char tierPath[256];
-    (void)prefetchHdriSource(RenderCore::hdriTierPath(newPath, RenderCore::kHdriTierK[0], tierPath) ? tierPath : newPath);
+    // The tier setSkyNumber will consume first: the highest one present (a release carries no 16K).
+    for (size_t t = 0; t < RenderCore::kHdriTierCount; ++t) {
+        if (!RenderCore::hdriTierPath(newPath, RenderCore::kHdriTierK[t], tierPath)) {
+            (void)prefetchHdriSource(newPath);
+            return;
+        }
+        if (hdriSourceAvailable(tierPath)) {
+            (void)prefetchHdriSource(tierPath);
+            return;
+        }
+    }
 }
 
 void gosPostProcess::loadHdri(mc2::czstring path, float* outSunAz, bool* outSunValid)

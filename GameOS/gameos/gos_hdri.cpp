@@ -271,6 +271,14 @@ void gos_PrefetchSkyNumber(int skyNumber)
     if (gosPostProcess* pp = getGosPostProcess()) pp->prefetchSkyNumber(skyNumber);
 }
 
+bool hdriSourceAvailable(mc2::czstring path)
+{
+    if (!path || !*path) return false;
+    char sidecar[300];
+    File probe;
+    return (deriveSidecarKtx2(path, sidecar, sizeof(sidecar)) && probe.open(sidecar) == NO_ERR) || probe.open(path) == NO_ERR;
+}
+
 bool prefetchHdriSource(mc2::czstring path)
 {
     if (!path || !*path) return false;
