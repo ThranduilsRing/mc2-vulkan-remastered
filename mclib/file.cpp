@@ -257,7 +257,6 @@ long File::open (mc2::czstring fName, FileMode _mode, long numChild, bool doNotL
 	m_fileName = fName;
 	fileMode = _mode;
 	m_writeFailed = false;
-	//_fmode = _O_BINARY;
 
 	// META-FIX design E: canonical-key chokepoint (mclib/fst_hash.cpp).
 	// Game path (doNotLower=false): case+slash fold — behaviorally identical
@@ -644,7 +643,6 @@ long File::createWithCase(mc2::czstring fName )
 	m_fileName = fName;
 	fileMode = CREATE;
 	m_writeFailed = false;
-	//_fmode = _O_BINARY;
 
 	mc2::vfs::guardWrite(m_fileName);
 	handle = mc2::platform::CreateLooseFile(m_fileName.c_str());

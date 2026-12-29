@@ -97,14 +97,7 @@ using WIN32_FIND_DATA = WIN32_FIND_DATAA;
 #define FindFirstFile FindFirstFileA
 #define FindNextFile FindNextFileA
 
-#define RtlMoveMemory memmove
-#define RtlCopyMemory memcpy
-#define RtlFillMemory(dst, length, value) memset(dst, value, length)
-#define RtlZeroMemory(dst, length) memset(dst, 0, length)
-#define MoveMemory RtlMoveMemory
-#define CopyMemory RtlCopyMemory
-#define FillMemory RtlFillMemory
-#define ZeroMemory RtlZeroMemory
+#define ZeroMemory(destination, length) memset((destination), 0, (length))
 
 inline LONG InterlockedIncrement(volatile LONG* Addend)
 {

@@ -9,8 +9,6 @@ extern DWORD gShowBirdView, gEnableDetailTexture, gEnableMultiTexture, gEnableLi
 DrawShapeInformation::DrawShapeInformation()
 {
 	shape = nullptr;
-    // sebi, MLRState has default constructor no need to do this crap here
-	//state = NULL;
 	shapeToWorld = nullptr;
 	worldToShape = nullptr;
 
@@ -30,8 +28,6 @@ DrawScalableShapeInformation::DrawScalableShapeInformation() : DrawShapeInformat
 DrawEffectInformation::DrawEffectInformation()
 {
 	effect = nullptr;
-    // sebi, MLRState has default constructor no need to do this crap here
-	//state = NULL;
 	effectToWorld = nullptr;
 
 #if 0	

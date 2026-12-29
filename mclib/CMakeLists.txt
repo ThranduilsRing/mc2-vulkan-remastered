@@ -1,177 +1,70 @@
 cmake_minimum_required (VERSION 3.10)
 project(mclib)
 
-set(SOURCES ${SOURCES}
-    cident.cpp
-    cmponent.cpp
-    color.cpp
-    debugging.cpp
-    err.cpp
-    content_error.cpp
-    floathelp.cpp
-    lzcomp.cpp
-    lzdecomp.cpp
-    mathfunc.cpp
+set(SOURCES
     ../3rdparty/detmath/openlibm.cpp
-    mouse.cpp
-    ../Platform/win32/LegacyMouse.cpp
-    msl.cpp
-    msl_load.cpp
-    content_ir.cpp
-    msl_shape.cpp
-    msl_transform.cpp
-    sim_pose.cpp
-    msl_anim.cpp
-    paths.cpp
-    routines.cpp
-    appearance_rng.cpp
-    unit_animation_tick.cpp
-    sim_trace.cpp
-    alloc_probe.cpp
-    tgainfo.cpp
-    tgl.cpp
-    tgl_parse.cpp
-    preview_draw.cpp
-    tgl_types.cpp
-    timing.cpp
     ../Platform/LegacyTiming.cpp
-    render_submissions.cpp
-    effect_resources.cpp
-    render_submission_diag.cpp
-    vk_object_light_gather.cpp
-    vk_object_lights.cpp
-    vk_scene_renderer.cpp
-    vk_scene_renderer_phases.cpp
-    vk_scene_renderer_passes.cpp
-    vk_scene_renderer_overlays.cpp
-    texture_sources.cpp
-    texture_assets.cpp
-    ktx2_legacy.cpp
-    ui_chrome_sheets.cpp
-    ../code/tick_commit.cpp
+    ../Platform/win32/LegacyMouse.cpp
+    ../code/job_system.cpp
+    ../code/jobs_fatal.cpp
     ../code/render_view_store.cpp
-    tex_resolve_table.cpp
-    userinput.cpp
-    vk_umbrella_gate.cpp
-    vport.cpp
-    weaponfx.cpp
-    csvfile.cpp
-    fastfile.cpp
-    fst_hash.cpp
-    mc2_audit.cpp
-    tgl_load_guard.cpp
-
-    ffile.cpp
-    file.cpp
-    vfs.cpp
-    vfs_index.cpp
-    gamelog.cpp
-    inifile.cpp
-    inifile_read.cpp
-    inifile_arrays.cpp
-    packet.cpp
-    celement.cpp
-    celine.cpp
-    cellip.cpp
-    cevfx_polys.cpp
-    abl_script_events.cpp
-    abldbug.cpp
-    abldbug_print.cpp
-    abldecl.cpp
-    ablenv.cpp
-    ablerr.cpp
-    ablexec.cpp
-    ablexpr.cpp
-    ablrtn.cpp
-    ablscan.cpp
-    ablfile.cpp
-    ablstd.cpp
-    ablstmt.cpp
-    ablsymt.cpp
-    ablxexpr.cpp
-    ablxstd.cpp
-    ablxstd_stack.cpp
-    ablxstd_std.cpp
-    ablxstmt.cpp
-    footprints.cpp
-    camera.cpp
-    camera_project.cpp
-    camera_update.cpp
-    camera_daylight.cpp
-    camera_matrix.cpp
-    camera_input.cpp
-    xform_conventions.cpp
-    spotlight_diag.cpp
-    cone_glow.cpp
-    vis_semantics.cpp
-    object_admission_predicate.cpp
-    projectz_trace.cpp
-    projectz_overlay.cpp
-    render_contract.cpp
-    mapdata.cpp
-    quad.cpp
-    quad_setup.cpp
-    quad_draw.cpp
-    quad_water.cpp
-    quad_lines.cpp
-    terrain.cpp
-    terrain_init.cpp
-    terrain_raycast.cpp
-    terrain_update.cpp
-    terrain_render.cpp
-    terrain_geometry.cpp
-    terrain_runtime.cpp
-    terrtxm.cpp
-    terrtxm2.cpp
-    terrtxm2_bake.cpp
-    terrtxm2_load.cpp
-    tga_scratch.cpp
-    cache_replace.cpp
-    burnin_jpeg_decode.cpp
-    control_map_png_decode.cpp
-    appear.cpp
-    apprtype.cpp
-    bdactor.cpp
-    bdactor_diag.cpp
-    bdactor_lightbake.cpp
-    bdactor_render.cpp
-    bdactor_sidecar.cpp
-    bdactor_static.cpp
-    bdactor_terrain.cpp
-    bdactor_tree.cpp
-    bdactor_tree_static.cpp
-    bdactor_type.cpp
-    bdactor_update.cpp
-    bdactor_spotlight.cpp
-    cliff_decal_tuning.cpp
-    genactor.cpp
-    genactor_frame.cpp
-    gvactor.cpp
-    gvactor_geometry.cpp
-    gvactor_render.cpp
-    gvactor_update.cpp
-    mech3d.cpp
-    mech3d_diag.cpp
-    mech3d_geometry.cpp
-    mech3d_init.cpp
-    mech3d_render.cpp
-    mech3d_type.cpp
-    mech3d_update.cpp
-    soundsys.cpp
-    move.cpp
-    move_globalmap_build.cpp
-    move_globalmap_doors.cpp
-    move_globalmap_path.cpp
-    move_movemap_escape.cpp
-    move_movemap_goals.cpp
-    move_movemap_path.cpp
-    move_recon.cpp
-    tacmap.cpp
-    utilities.cpp
-    resource_strings.cpp
-    model_override_registry.cpp
-    anim_override_registry.cpp
-    fx_def_registry.cpp
+    ../code/tick_commit.cpp
+    abl_script_events.cpp abldbug.cpp abldbug_print.cpp
+    abldecl.cpp ablenv.cpp ablerr.cpp
+    ablexec.cpp ablexpr.cpp ablfile.cpp
+    ablrtn.cpp ablscan.cpp ablstd.cpp
+    ablstmt.cpp ablsymt.cpp ablxexpr.cpp
+    ablxstd.cpp ablxstd_stack.cpp ablxstd_std.cpp
+    ablxstmt.cpp alloc_probe.cpp anim_override_registry.cpp
+    appear.cpp appearance_rng.cpp apprtype.cpp
+    bdactor.cpp bdactor_diag.cpp bdactor_lightbake.cpp
+    bdactor_render.cpp bdactor_sidecar.cpp bdactor_spotlight.cpp
+    bdactor_static.cpp bdactor_terrain.cpp bdactor_tree.cpp
+    bdactor_tree_static.cpp bdactor_type.cpp bdactor_update.cpp
+    burnin_jpeg_decode.cpp cache_replace.cpp camera.cpp
+    camera_daylight.cpp camera_input.cpp camera_matrix.cpp
+    camera_project.cpp camera_update.cpp celement.cpp
+    celine.cpp cellip.cpp cevfx_polys.cpp
+    cident.cpp cliff_decal_tuning.cpp cmponent.cpp
+    color.cpp cone_glow.cpp content_error.cpp
+    content_ir.cpp control_map_png_decode.cpp csvfile.cpp
+    debugging.cpp effect_resources.cpp err.cpp
+    fastfile.cpp ffile.cpp file.cpp
+    floathelp.cpp footprints.cpp fst_hash.cpp
+    fx_def_registry.cpp gamelog.cpp genactor.cpp
+    genactor_frame.cpp gvactor.cpp gvactor_geometry.cpp
+    gvactor_render.cpp gvactor_update.cpp inifile.cpp
+    inifile_arrays.cpp inifile_read.cpp ktx2_legacy.cpp
+    lzcomp.cpp lzdecomp.cpp mapdata.cpp
+    mathfunc.cpp mc2_audit.cpp mech3d.cpp
+    mech3d_diag.cpp mech3d_geometry.cpp mech3d_init.cpp
+    mech3d_render.cpp mech3d_type.cpp mech3d_update.cpp
+    model_override_registry.cpp mouse.cpp move.cpp
+    move_globalmap_build.cpp move_globalmap_doors.cpp move_globalmap_path.cpp
+    move_movemap_escape.cpp move_movemap_goals.cpp move_movemap_path.cpp
+    move_recon.cpp msl.cpp msl_anim.cpp
+    msl_load.cpp msl_shape.cpp msl_transform.cpp
+    object_admission_predicate.cpp packet.cpp paths.cpp
+    preview_draw.cpp projectz_overlay.cpp projectz_trace.cpp
+    quad.cpp quad_draw.cpp quad_lines.cpp
+    quad_setup.cpp quad_water.cpp render_contract.cpp
+    render_submission_diag.cpp render_submissions.cpp resource_strings.cpp
+    routines.cpp sim_pose.cpp sim_trace.cpp
+    soundsys.cpp spotlight_diag.cpp tacmap.cpp
+    terrain.cpp terrain_geometry.cpp terrain_init.cpp
+    terrain_raycast.cpp terrain_render.cpp terrain_runtime.cpp
+    terrain_update.cpp terrtxm.cpp terrtxm2.cpp
+    terrtxm2_bake.cpp terrtxm2_load.cpp tex_resolve_table.cpp
+    texture_assets.cpp texture_sources.cpp tga_scratch.cpp
+    tgainfo.cpp tgl.cpp tgl_load_guard.cpp
+    tgl_parse.cpp tgl_types.cpp timing.cpp
+    ui_chrome_sheets.cpp unit_animation_tick.cpp userinput.cpp
+    utilities.cpp vfs.cpp vfs_index.cpp
+    vis_semantics.cpp vk_object_light_gather.cpp vk_object_lights.cpp
+    vk_scene_renderer.cpp vk_scene_renderer_overlays.cpp vk_scene_renderer_passes.cpp
+    vk_scene_renderer_phases.cpp vk_umbrella_gate.cpp vport.cpp
+    weaponfx.cpp xform_conventions.cpp
+)
     # LINK-CONFIG-FIX: msl.cpp (this lib) references isFrameJobsWorkerThread()
     # -> g_isFrameJobsWorker, whose only definition lived in code/frame_jobs.cpp
     # (compiled only into mc2.exe). Carrying it in mclib resolves every target
@@ -184,9 +77,6 @@ set(SOURCES ${SOURCES}
     # the always-compiled fatal-check TU code/jobs_fatal.cpp. Both are
     # self-contained (stdlib only). frame_jobs.h remains as a back-compat shim
     # header; the .cpp is gone.
-    ../code/job_system.cpp
-    ../code/jobs_fatal.cpp
-    )
 
 # Track D — Assimp-backed FBX/GLB mech importer.
 # Source file always exists; its body is gated on ENABLE_ASSIMP_IMPORTER so
@@ -239,7 +129,6 @@ if(ENABLE_ASSIMP_IMPORTER)
     target_compile_features(mclib PRIVATE cxx_std_17)
 endif()
 
-# cat MCLib.vcproj | grep ".cpp" | perl -pe 's/.+\"(\w+\.cpp)\".+/\1/g' >> CMakeLists.txt
 
 
 # Typed gate registry (Gates/): any source in this library may call gate::get<>(); a library that does

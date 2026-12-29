@@ -350,54 +350,34 @@ SymTableNodePtr searchLibrarySymTableDisplay (mc2::czstring name) {
 
 SymTableNodePtr searchSymTableDisplay (mc2::czstring name) {
 
-    char* dup_name = strdup(name);
-	//---------------------------------------------------------------------
-	// First check if this is an explicit library reference. If so, we need
-	// to determine which library and which identifier in that library...
-	char* separator = strchr(dup_name, '.');
-	SymTableNodePtr nodePtr = nullptr;
-
-	if (separator) {
-		*separator = '\0';
-		SymTableNodePtr libraryNodePtr = searchSymTable(dup_name, SymTableDisplay[0]);
-		if (!libraryNodePtr) {
-			free(dup_name);
+	const char* text = name;
+	const char* dot = strchr(text, '.');
+	if (dot) {
+		char* copy = static_cast<char*>(malloc(strlen(text) + 1));
+		if (!copy)
 			return(nullptr);
-		}
-		//-------------------------------------
-		// Now, search for the member symbol...
-		char* memberName = separator + 1;
-		SymTableNodePtr memberNodePtr = searchSymTable(memberName, libraryNodePtr->defn.info.routine.localSymTable);
-		if (memberNodePtr)
-			recordLibraryUsed(memberNodePtr);
-		free(dup_name);
-		return(memberNodePtr);
-		}
-	else {	
-		for (long i = level; i >= 0; i--) {
-			SymTableNodePtr nodePtr = searchSymTable(dup_name, SymTableDisplay[i]);
-			if (nodePtr)
-            {
-                free(dup_name);
-				return(nodePtr);
-            }
-		}
-		//------------------------------------------------------------
-		// We haven't found it, so maybe it's from a library but just
-		// is not explicitly called with the library name. Since all
-		// libraries are at the symbol table's 0-level, we'll check
-		// the local symbol table of all libraries. WARNING: This
-		// will find the FIRST instance of a symbol with that name,
-		// so don't load two libraries with a similarly named function
-		// or variable, otherwise you may not get the one you want
-		// unless you explicitly reference the library you want
-		// (e.g. testLib.fudge, rather than just fudge)...
-		nodePtr = searchLibrarySymTableDisplay(dup_name);
-		if (nodePtr)
-			recordLibraryUsed(nodePtr);
+		strcpy(copy, text);
+		const size_t dotOffset = static_cast<size_t>(dot - text);
+		copy[dotOffset] = '\0';
+		SymTableNodePtr libraryNode = searchSymTable(copy, SymTableDisplay[0]);
+		SymTableNodePtr memberNode = nullptr;
+		if (libraryNode)
+			memberNode = searchSymTable(copy + dotOffset + 1, libraryNode->defn.info.routine.localSymTable);
+		free(copy);
+		if (memberNode)
+			recordLibraryUsed(memberNode);
+		return(memberNode);
 	}
 
-    free(dup_name);
+	for (long i = level; i >= 0; i--) {
+		SymTableNodePtr nodePtr = searchSymTable(text, SymTableDisplay[i]);
+		if (nodePtr)
+			return(nodePtr);
+	}
+
+	SymTableNodePtr nodePtr = searchLibrarySymTableDisplay(text);
+	if (nodePtr)
+		recordLibraryUsed(nodePtr);
 	return(nodePtr);
 }
 

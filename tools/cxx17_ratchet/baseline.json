@@ -1117,9 +1117,6 @@
    "LG13": 3
   },
   "GameOS/include/platform_winuser.h": {},
-  "GameOS/include/psapi.h": {
-   "LG11": 2
-  },
   "GameOS/include/stdafx.h": {},
   "GameOS/include/steady_ticks.h": {},
   "GameOS/include/strres.h": {},

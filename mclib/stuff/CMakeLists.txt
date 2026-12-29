@@ -1,23 +1,16 @@
 cmake_minimum_required (VERSION 3.10)
 project(stuff)
 
-set(SOURCES ${SOURCES}
-    style.cpp
-    color.cpp
-    random.cpp
-    scalar.cpp
+set(SOURCES
+    color.cpp filestream.cpp memorystream.cpp
+    mstring.cpp random.cpp registeredclass.cpp
+    scalar.cpp stuff.cpp style.cpp
     vector4d.cpp
-    mstring.cpp
-    registeredclass.cpp
-    filestream.cpp
-    memorystream.cpp
-    stuff.cpp
-    )
+)
 
 add_library(stuff ${SOURCES})
 target_include_directories(stuff PRIVATE ${COMMON_INCLUDE_DIRS})
 
-# cat MCLib.vcproj | grep ".cpp" | perl -pe 's/.+\"(\w+\.cpp)\".+/\1/g' >> CMakeLists.txt
 
 
 # Typed gate registry (Gates/): any source in this library may call gate::get<>(); a library that does
