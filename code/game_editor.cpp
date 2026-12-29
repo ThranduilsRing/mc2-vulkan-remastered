@@ -1427,7 +1427,9 @@ void draw() {
                 paintTerrain(hit, ImGui::IsMouseClicked(ImGuiMouseButton_Left));
         } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGuizmo::IsOver()) {
             auto* picked = pickGameplaySelection(userInput->getMouseX(), userInput->getMouseY());
-            for (const auto& [id, object] : objects) if (object == picked) { select({id}); break; }
+            EntityId hit{};
+            for (const auto& [id, object] : objects) if (object == picked) { hit = {id}; break; }
+            select(hit);
         }
         if (ImGui::IsMouseDragging(ImGuiMouseButton_Right)) {
             eye->rotateLeft(-io.MouseDelta.x * .2f); eye->tiltUp(-io.MouseDelta.y * .2f);
