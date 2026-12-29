@@ -279,13 +279,13 @@ void logHdrCaps(EnginePresentVk::Impl& s, const std::vector<VkSurfaceFormatKHR>&
 
 bool buildSwapchain(EnginePresentVk::Impl& s, uint32_t w, uint32_t h,
                     VkSwapchainKHR oldSwapchain, std::string& reason) {
-    s.encodeFrames.clear();
-    s.encodeViews.clear();
     const auto& options = mc2::options::current();
     const bool force = mc2::gate::get<"MC2_HDR_FORCE">();
     queryDisplayHdr(s, true);
     const bool wantHdr = decideHdr(options.hdrOutput, force, s.offscreen || gos_NoUserPresentRequested(), s.windowsHdr, true);
     if (s.offscreen) {   // one placeholder image index, never touched: the tail skips the blit and the present
+        s.encodeFrames.clear();
+        s.encodeViews.clear();
         s.hdr = wantHdr;
         s.scFormat = s.hdr ? VK_FORMAT_A2B10G10R10_UNORM_PACK32 : VK_FORMAT_R8G8B8A8_UNORM;
         s.scColorSpace = s.hdr ? VK_COLOR_SPACE_HDR10_ST2084_EXT : VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
@@ -303,6 +303,15 @@ bool buildSwapchain(EnginePresentVk::Impl& s, uint32_t w, uint32_t h,
     if (mc2::present::surfaceExtentIsZero(caps.currentExtent.width, caps.currentExtent.height)) {
         reason = "zero surface extent (window minimized?)"; s.rebuildDeferred = true; return false;
     }
+    {   // Every extent refusal comes before anything is destroyed or changed: a minimized surface leaves the caller's old chain and HDR resources intact.
+        VkExtent2D probe = caps.currentExtent;
+        if (probe.width == 0xFFFFFFFFu) probe = {w, h};
+        probe.width = std::clamp(probe.width, caps.minImageExtent.width, caps.maxImageExtent.width);
+        probe.height = std::clamp(probe.height, caps.minImageExtent.height, caps.maxImageExtent.height);
+        if (probe.width == 0 || probe.height == 0) { reason = "zero surface extent (window minimized?)"; s.rebuildDeferred = true; return false; }
+    }
+    s.encodeFrames.clear();
+    s.encodeViews.clear();
     uint32_t fmtCount = 0;
     vkGetPhysicalDeviceSurfaceFormatsKHR(s.phys, s.surface.get(), &fmtCount, nullptr);
     std::vector<VkSurfaceFormatKHR> fmts(fmtCount);
@@ -345,6 +354,8 @@ bool buildSwapchain(EnginePresentVk::Impl& s, uint32_t w, uint32_t h,
     const uint32_t chargedImages=caps.maxImageCount ? std::min(caps.maxImageCount,imgCount+2) : imgCount+2;
     const uint64_t pixelBytes=chosen.format==VK_FORMAT_R16G16B16A16_SFLOAT ? 8 : 4;
     const uint64_t imageBytes=((static_cast<uint64_t>(extent.width)*extent.height*pixelBytes+65535)/65536)*65536;
+    // The old chain is destroyed by the end of the rebuild whichever attempt wins: release its reservation only now, so a refusal above keeps it charged.
+    if (oldSwapchain) mc2vk::infra::release(reinterpret_cast<uint64_t>(oldSwapchain));
     mc2vk::infra::Admission admission(imageBytes*chargedImages,"targets.swapchain");
     if(!admission) plog("swapchain is over the memory limit; created anyway (required)");   // the driver decides
     const VkResult createResult = mc2vk::createChecked(s.swapchain, s.dev, [&](auto* h) { return vkCreateSwapchainKHR(s.dev, &sci, nullptr, h); });
@@ -442,8 +453,6 @@ bool rebuildSwapchain(EnginePresentVk::Impl& s, uint32_t w, uint32_t h,
     }
 
     mc2vk::OwnedSwapchain old = std::move(s.swapchain);
-    // The old chain is destroyed by the end of this rebuild whichever attempt wins: release its reservation so the replacement is counted within the limit.
-    if (old) mc2vk::infra::release(reinterpret_cast<uint64_t>(old.get()));
     std::vector<mc2vk::OwnedSemaphore> oldSems = std::move(s.renderSems);
     s.renderSems.clear();
     s.scImages.clear();
@@ -483,6 +492,7 @@ bool rebuildSwapchain(EnginePresentVk::Impl& s, uint32_t w, uint32_t h,
             // Retire the old swapchain + its semaphores BEFORE any retry so the
             // surface is free of a live swapchain for the VK_NULL_HANDLE create.
             oldSems.clear();
+            if (old) mc2vk::infra::release(reinterpret_cast<uint64_t>(old.get()));   // a no-op when the build already released it
             old.reset();
             plog("swapchain rebuild with oldSwapchain failed (%s); retired old chain, "
                  "retrying without oldSwapchain.", firstReason.c_str());
