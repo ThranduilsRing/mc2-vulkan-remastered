@@ -846,6 +846,9 @@ static void captureLoadingFrame( std::string_view phase )
 
 void LoadScreen::render( int x, int y )
 {
+	// Doors (picture) and the label/detail (menu font) both read the front-end canvas; keep it asserted for every
+	// loading frame, including warm-up frames drawn over the first mission frame, until the doors have slid away.
+	gos_SetUiCanvasActive( true );
 	if ( s_loadingPage && ( this == LoadScreenWrapper::enterScreen.get() || this == LoadScreenWrapper::exitScreen.get() ) )
 	{
 		s_loadingPage->render( 0, 0 );

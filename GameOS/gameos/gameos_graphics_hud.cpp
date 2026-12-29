@@ -466,13 +466,22 @@ void gosRenderer::flushHUDBatch()
         int bx = 0, by = 0, bw = 0, bh = 0;
         // Tune mode: the whole game layer (chrome, world overlays, cursor) follows the scene into the central viewport,
         // matching the viewport-relative mouse normalize; like the menu canvas, every call is remapped.
-        const bool menuCanvas = tune_mode::activeSceneRect(
-            Environment.drawableWidth, Environment.drawableHeight, bx, by, bw, bh) ||
-            gos_ComputeUiCanvasBox(
+        const bool tuneCanvas = tune_mode::activeSceneRect(
+            Environment.drawableWidth, Environment.drawableHeight, bx, by, bw, bh);
+        // An asserted UI canvas wins even where it fills the whole window (16:10, 16:9): gos_ComputeUiCanvasBox only
+        // reports whether a remap is needed, so it must not let the mission HUD canvas capture front-end/loading frames.
+        const bool uiCanvas = !tuneCanvas && gos_IsUiCanvasActive();
+        bool hudCanvas = false;
+        if (uiCanvas)
+        {
+            const mc2::HudCanvasRect r = mc2::frameCanvasRect(
+                Environment.drawableWidth, Environment.drawableHeight, true, false);
+            bx = r.x; by = r.y; bw = r.w; bh = r.h;
+        }
+        else if (!tuneCanvas)
+            hudCanvas = gos_ComputeHudCanvasBox(
                 Environment.drawableWidth, Environment.drawableHeight, &bx, &by, &bw, &bh);
-        const bool hudCanvas = !menuCanvas && gos_ComputeHudCanvasBox(
-            Environment.drawableWidth, Environment.drawableHeight, &bx, &by, &bw, &bh);
-        if (menuCanvas || hudCanvas)
+        if (tuneCanvas || uiCanvas || hudCanvas)
         {
             const float dw = static_cast<float>(Environment.drawableWidth);
             const float dh = static_cast<float>(Environment.drawableHeight);

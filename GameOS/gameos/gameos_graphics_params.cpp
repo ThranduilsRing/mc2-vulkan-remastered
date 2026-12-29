@@ -67,31 +67,16 @@ void __stdcall gos_SetHudRosterStrip(int group, float fMechL, float fDiv, float 
 float  g_hudPostOffsetFx = 0.0f, g_hudPostOffsetFy = 0.0f;
 void __stdcall gos_SetHudPostOffset(float fx, float fy) { g_hudPostOffsetFx = fx; g_hudPostOffsetFy = fy; }
 
-// Pure rect math: UI canvas inside w x h. Between 16:10 and 16:9 the whole
-// window is used; taller windows get a centred 16:10 canvas and wider windows
-// a centred 16:9 canvas. Returns true when the canvas differs from the full
-// surface.
+// Pure rect math: UI canvas inside w x h, from the shared canvas model. Returns
+// true when the canvas differs from the full surface.
 static bool computeUiCanvas(int w, int h, int* ox, int* oy, int* obw, int* obh)
 {
-    int cw = w, ch = h;
-    if (w > 0 && h > 0)
-    {
-        if (w * 10 < h * 16)
-        {
-            cw = w;
-            ch = (w * 10) / 16;
-        }
-        else if (w * 9 > h * 16)
-        {
-            ch = h;
-            cw = (h * 16) / 9;
-        }
-    }
-    if (ox)  *ox  = (w - cw) / 2;
-    if (oy)  *oy  = (h - ch) / 2;
-    if (obw) *obw = cw;
-    if (obh) *obh = ch;
-    return (cw != w || ch != h);
+    const mc2::HudCanvasRect r = mc2::uiCanvasRect(w, h);
+    if (ox)  *ox  = r.x;
+    if (oy)  *oy  = r.y;
+    if (obw) *obw = r.w;
+    if (obh) *obh = r.h;
+    return (r.w != w || r.h != h);
 }
 
 bool __stdcall gos_ComputeUiCanvasBox(int w, int h, int* ox, int* oy, int* obw, int* obh)

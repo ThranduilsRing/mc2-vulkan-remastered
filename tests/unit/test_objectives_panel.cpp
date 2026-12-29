@@ -1,6 +1,7 @@
 #include "doctest.h"
 #include "objectives_panel.h"
 #include "RenderCore/CursorMap.h"
+#include "RenderCore/HudCanvasRemap.h"
 #include <array>
 #include <cmath>
 #include <vector>
@@ -79,6 +80,18 @@ TEST_CASE("ui canvas: whole window between 16:10 and 16:9, 16:10 letterbox below
     CHECK(w == 1024);
     CHECK(h == 640);
     CHECK(y == 64);
+}
+
+TEST_CASE("loading doors: UI canvas rectangle wins over the HUD canvas at every aspect") {
+    struct Case { int w, h, x, y, cw, ch; };
+    for (const auto& c : {Case{1280,800,0,0,1280,800}, Case{1920,1080,0,0,1920,1080},
+                          Case{3440,1440,440,0,2560,1440}, Case{1024,768,0,64,1024,640}}) {
+        const mc2::HudCanvasRect r = mc2::frameCanvasRect(c.w, c.h, true, true);
+        CHECK(r.x == c.x); CHECK(r.y == c.y); CHECK(r.w == c.cw); CHECK(r.h == c.ch);
+        const mc2::HudCanvasRect hud = mc2::frameCanvasRect(c.w, c.h, false, true);
+        CHECK(hud.x == mc2::hudCanvasRect(c.w, c.h).x);   // HUD frames keep their bottom-anchored canvas
+        CHECK(hud.y == mc2::hudCanvasRect(c.w, c.h).y);
+    }
 }
 
 TEST_CASE("objectives panel: complete batch scales text and tiles once without leaking") {
