@@ -71,3 +71,15 @@ TEST_CASE("mods model: invalid texture packs are not selectable") {
     CHECK_FALSE(failing.selectableTexture());
     fs::remove_all(root.parent_path());
 }
+
+TEST_CASE("mods model: a restart is pending only when the saved choice differs from the mounted one") {
+    modsmodel::PackRow pack;
+    pack.id = "a";
+    CHECK_FALSE(modsmodel::restartPending(pack, "a", "", "a", ""));      // the running campaign's own pack
+    CHECK_FALSE(modsmodel::restartPending(pack, "", "b;a", "", "a,b"));  // ';' and ',' name the same pack
+    CHECK(modsmodel::restartPending(pack, "", "a", "", ""));
+    CHECK_FALSE(modsmodel::restartPending(pack, "", "", "", ""));        // saved = session: a later layer switch is not a pending choice
+    CHECK(modsmodel::restartPending(pack, "a", "", "", ""));             // the campaign pick changed
+    const auto saved = modsmodel::readSaved("", "", "");   // no keys in options.cfg: the session's layers stand in, so nothing is pending
+    CHECK_FALSE(modsmodel::restartPending(pack, saved.activeMod, saved.deps, "", ""));
+}

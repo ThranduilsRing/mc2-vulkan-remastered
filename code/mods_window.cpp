@@ -7,6 +7,8 @@
 #include "../GuiRuntime/ModsModel.h"
 #include "../GuiRuntime/ImportModel.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
+#include "../GuiRuntime/GuiRuntime.h"
+#include "coop_page.h"
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -17,7 +19,7 @@
 
 namespace mc2::modsmenu {
 namespace {
-bool windowOpen = false, windowDrawn = false;
+bool windowOpen = false, windowDrawn = false, windowFocus = false;
 std::vector<PlayerFrontEnd::modsmodel::PackRow> rows;
 PlayerFrontEnd::modsmodel::Saved saved;
 bool loaded = false;
@@ -188,28 +190,38 @@ void draw(float uiScale) {
         ImGui::PopID();
     }
 }
-// Under a row the import wrote: add-ons can be switched on here; a campaign is chosen in New Campaign.
-void drawRowSwitch(const PlayerFrontEnd::modsmodel::PackRow& row) {
+// The state at the right of a pack's line. A pack the import wrote can be switched on here (a click on its state); a campaign is chosen in New Campaign.
+void drawRowState(const PlayerFrontEnd::modsmodel::PackRow& row, const char* state, float right) {
     namespace im2 = PlayerFrontEnd::importmodel;
     const bool ours = std::any_of(im2::games().begin(), im2::games().end(), [&](const im2::Game& g) {
         const std::string mods = std::string(",") + g.mods + ",";
         return mods.find("," + row.id + ",") != std::string::npos;
     });
-    if (!ours) return;
-    if (row.kind == "campaign") { ImGui::TextUnformatted("Choose it in New Campaign"); return; }
-    bool on = row.enabled;
-    if (ImGui::Checkbox(("Switch on at the next start##imp_" + row.id).c_str(), &on)) {
+    if (ours && row.kind == "campaign") state = "choose it in New Campaign";
+    ImGui::SameLine(right - ImGui::CalcTextSize(state).x);
+    if (!ours || row.kind == "campaign") { ImGui::TextUnformatted(state); return; }
+    if (ImGui::TextLink((std::string(state) + "##imp_" + row.id).c_str())) {
         if (PlayerFrontEnd::saveContentSettings &&
-            PlayerFrontEnd::saveContentSettings({{"ActiveMod", saved.activeMod}, {"ModDeps", im2::depsToggled(saved.deps, row.id, on)}})) { error.clear(); loaded = false; }
+            PlayerFrontEnd::saveContentSettings({{"ActiveMod", saved.activeMod}, {"ModDeps", im2::depsToggled(saved.deps, row.id, !row.enabled)}})) { error.clear(); loaded = false; }
         else error = "Could not save options.cfg.";
     }
 }
 }
 #endif
 
+// The pack list is read by players: a plain name for our own packs, the pack's own title for every other.
+std::string plainName(const std::string& title) {
+    static const std::pair<const char*, const char*> ours[] = {
+        {"Core Unlocks - dormant stock gear, clean enable wire", "Core Unlocks"},
+        {"Remade stock vehicles r3b", "Remade stock vehicles"},
+        {"Approved building remakes", "Building remakes"}};
+    for (const auto& [from, to] : ours) if (title == from) return to;
+    return title;
+}
+
 void reload() {
     saved = PlayerFrontEnd::modsmodel::readSaved(mc2::options::cfg::readTextFile(mc2::net::userFile("options.cfg").c_str()),
-        PlayerFrontEnd::activeModId(), PlayerFrontEnd::activeModDeps());
+        PlayerFrontEnd::sessionLayers().mod, PlayerFrontEnd::sessionLayers().deps);   // a cfg without the keys: what the session started with, not the layers a campaign mounted since
     rows = PlayerFrontEnd::modsmodel::listPacks("mods", saved.deps);
     rows.erase(std::remove_if(rows.begin(), rows.end(), [](const auto& row) { return row.id.rfind("_converting_", 0) == 0; }), rows.end());   // an import's work folder is no pack
     loaded = true;
@@ -218,31 +230,50 @@ void reload() {
 
 bool suppressMenuUpdate() {
     if (!windowOpen) return false;
-    if (!windowDrawn) { windowOpen = false; return false; }   // a window that stopped being drawn can never soft-lock the menu
+    if (!windowDrawn) { windowOpen = windowFocus = false; return false; }   // a window that stopped being drawn can never soft-lock the menu
     windowDrawn = false;
-    return ImGui::GetCurrentContext() && ImGui::GetIO().WantCaptureMouse;
+    return true;   // the open window owns every key and click, also when the mouse is outside it
 }
 bool isOpen() { return windowOpen; }
-void closeWindow() { windowOpen = windowDrawn = loaded = false; }
+void openWindow() { windowOpen = true; windowFocus = true; loaded = false; }
+void closeWindow() { windowOpen = windowDrawn = windowFocus = loaded = false; }
 
 void drawWindow() {
     if (!ImGui::GetCurrentContext()) return;
     using namespace PlayerFrontEnd;
     const auto* viewport = ImGui::GetMainViewport();
-    const float workH = std::max(1.0f, viewport->WorkSize.y);
-    const float textScale = std::max(1.0f, 1080.0f / workH);
-    const float layoutScale = std::max(1.0f, workH / 1080.0f) * textScale;
-    int canvasX = 0, canvasY = 0, canvasW = static_cast<int>(viewport->WorkSize.x), canvasH = static_cast<int>(viewport->WorkSize.y);
-    gos_ComputeUiCanvasBox(canvasW, canvasH, &canvasX, &canvasY, &canvasW, &canvasH);
-    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + canvasX + canvasW - 12, viewport->WorkPos.y + 56), ImGuiCond_Always, ImVec2(1, 0));
-    ImGui::Begin("Mods entry", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDecoration);
-    ImGui::SetWindowFontScale(layoutScale);
-    if (ImGui::Button("MODS") && !windowOpen) { windowOpen = true; loaded = false; }
-    ImGui::End();
+    const ImVec4 amber(1.f, 0.54f, 0.f, 1.f), amberDim(1.f, 0.54f, 0.f, 0.45f);
+    const ImVec4 field(0.055f, 0.08f, 0.13f, 1.f), hoverBrown(0.3f, 0.17f, 0.f, 1.f), pressBrown(0.5f, 0.28f, 0.f, 1.f);
+    // The colours of the other new pages (Multiplayer, Options); the amber ImGui focus frame is 2 px and above 3:1 on every button.
+    const auto pushLook = [&] {
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.f, 0.f, 0.f, 1.f));
+        ImGui::PushStyleColor(ImGuiCol_Text, amber);
+        ImGui::PushStyleColor(ImGuiCol_TextDisabled, amberDim);
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, field);
+        ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.1f, 0.14f, 0.22f, 1.f));
+        ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.12f, 0.17f, 0.26f, 1.f));
+        ImGui::PushStyleColor(ImGuiCol_Border, amberDim);
+        ImGui::PushStyleColor(ImGuiCol_Button, field);
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, hoverBrown);
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, pressBrown);
+        ImGui::PushStyleColor(ImGuiCol_Header, hoverBrown);
+        ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.45f, 0.25f, 0.f, 1.f));
+        ImGui::PushStyleColor(ImGuiCol_HeaderActive, pressBrown);
+        ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.03f, 0.04f, 0.07f, 0.98f));
+        ImGui::PushStyleColor(ImGuiCol_CheckMark, amber);
+        ImGui::PushStyleColor(ImGuiCol_Separator, amberDim);
+        ImGui::PushStyleColor(ImGuiCol_TitleBg, field);
+        ImGui::PushStyleColor(ImGuiCol_TitleBgActive, hoverBrown);
+        ImGui::PushStyleColor(ImGuiCol_TitleBgCollapsed, field);
+        ImGui::PushStyleColor(ImGuiCol_NavCursor, amber);
+    };
+    const auto popLook = [] { ImGui::PopStyleColor(20); };
     if (const auto& n = importNotice(); !n.text.empty()) {
         ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - 12, viewport->WorkPos.y + 100), ImGuiCond_Always, ImVec2(1, 0));
         ImGui::SetNextWindowSize(ImVec2(420, 0), ImGuiCond_Always);
-        ImGui::Begin("Campaigns not converted", nullptr, ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove);
+        pushLook();
+        ImGui::Begin("Campaigns not converted", nullptr, ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove |
+            (windowOpen ? ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNavInputs : 0));
         ImGui::TextWrapped("%s", n.text.c_str());
         if (n.python) {
             if (ImGui::TextLink("Get Python (python.org)")) mc2::platform::OpenUrl("https://www.python.org/downloads/");
@@ -252,48 +283,96 @@ void drawWindow() {
         ImGui::SameLine();
         const bool close = ImGui::Button("Close");
         ImGui::End();
+        popLook();
         if (again) retryImport(); else if (close) dismissImportNotice();   // after the last use of n
     }
     if (!windowOpen) return;
-    if (gos_GetKeyStatus(KEY_ESCAPE) == KEY_RELEASED) { windowOpen = false; return; }
+    {   // A list popup or field takes the Escape that ends it; that press does not also close the window.
+        static bool escapeOwned = false, itemOwnsEscape = false;
+        const bool escapeDown = ImGui::IsKeyDown(ImGuiKey_Escape) || gos_GetKeyStatus(KEY_ESCAPE) != KEY_FREE;
+        if (!escapeDown) escapeOwned = false;
+        else if (itemOwnsEscape) escapeOwned = true;
+        itemOwnsEscape = ImGui::IsAnyItemActive() || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId);
+        if (escapeDown && !escapeOwned) { windowOpen = windowFocus = false; return; }
+    }
     windowDrawn = true;
     if (!loaded) reload();
-    {   // start inside the visible UI canvas, not in the letterbox bar or at the default offset
-        const float margin = 12 * layoutScale;
-        ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + canvasX + margin, viewport->WorkPos.y + canvasY + margin), ImGuiCond_FirstUseEver);
-        ImGui::SetNextWindowSize(ImVec2(std::min(520 * layoutScale, std::max(100.0f, canvasW - 2 * margin)),
-            std::min(380 * layoutScale, std::max(100.0f, canvasH - 2 * margin))), ImGuiCond_FirstUseEver);
-    }
-    ImGui::Begin("Mods", &windowOpen, ImGuiWindowFlags_NoSavedSettings);
-    ImGui::SetWindowFontScale(textScale);
-    if (ImGui::Button("Close")) windowOpen = false;
-    ImGui::Separator();
+    const float s = std::max(0.3f, viewport->WorkSize.y / 1080.0f);
+    const float width = std::min(1180 * s, viewport->WorkSize.x * 0.94f);
+    const float maxHeight = std::min(820 * s, viewport->WorkSize.y * 0.94f);
+    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f, viewport->WorkPos.y + viewport->WorkSize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    // As high as its content, up to the screen: no empty quarter, and the pack list keeps a whole number of rows.
+    ImGui::SetNextWindowSizeConstraints(ImVec2(width, 0.f), ImVec2(width, maxHeight));
+    if (windowFocus) ImGui::SetNextWindowFocus();
+    mc2::coop_page::pushPageStyle(s);   // the frame, font, sizes and buttons of the Multiplayer page
+    ImGui::Begin("##mods_window", nullptr,
+        ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse |
+        ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_AlwaysAutoResize);
+    if (windowFocus) { ImGui::SetNavCursorVisible(true); windowFocus = false; }
+    ImGui::PushFont(static_cast<ImFont*>(GuiRuntime::FindUiFont("agency", 24)));
+    ImGui::SetWindowFontScale(s);
+    mc2::coop_page::drawPageFrame(s);
+    ImGui::PushFont(static_cast<ImFont*>(GuiRuntime::FindUiFont("agency_bold", 48)));
+    ImGui::TextUnformatted("MODS");
+    ImGui::PopFont();
+    ImGui::Dummy(ImVec2(0, 2 * s));
     ImGui::TextWrapped("Choices apply the next time the game starts.");
 #ifdef _WIN32
-    importpage::draw(layoutScale);
+    importpage::draw(s);
 #else
     if (ImGui::CollapsingHeader("Import from another game"))
         ImGui::TextWrapped("Importing your own MechCommander 1, MechWarrior 4 or BattleTech mechs works on Windows only for now (the importer looks for mc2.exe).");
 #endif
     ImGui::SeparatorText("Installed packs");
-    if (rows.empty()) ImGui::TextUnformatted("No packs found in the mods folder.");
     const auto nameShared = [&](const std::string& name) {
         return std::count_if(rows.begin(), rows.end(), [&](const auto& row) { return row.name == name; }) > 1;
     };
-    for (const auto& row : rows) {
-        if (nameShared(row.name)) ImGui::Text("%s [%s]%s", row.name.c_str(), row.id.c_str(), row.enabled ? " (on)" : "");
-        else ImGui::Text("%s%s", row.name.c_str(), row.enabled ? " (on)" : "");
-        ImGui::Indent();
-        if (row.status.empty()) ImGui::TextUnformatted("Ready");
-        else ImGui::TextWrapped("Problem: %s", row.status.c_str());
+    if (rows.empty()) {
+        ImGui::TextUnformatted("No packs found in the mods folder.");
+    } else {   // one line per pack, the state at the right; the list is a whole number of rows high and scrolls by whole rows
+        const float rowH = ImGui::GetTextLineHeightWithSpacing();
+        const float spacing = ImGui::GetStyle().ItemSpacing.y;
+        const float frameH = ImGui::GetFrameHeight();
+        const float buttonH = 40 * s;
+        const float below = (ImGui::GetTextLineHeight() + spacing) + (frameH + spacing) * 2 + (buttonH + spacing);
+        const float footerH = buttonH + spacing + (!error.empty() ? 2 * rowH : 0.f);
+        const float avail = maxHeight - ImGui::GetCursorPosY() - ImGui::GetStyle().WindowPadding.y - below - footerH - 2 * spacing;
+        const int shownRows = mc2::modsmenu::packRowsShown(avail, rowH, static_cast<int>(rows.size()));
+        if (ImGui::BeginChild("##mods_rows", ImVec2(-1, shownRows * rowH), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar)) {
+            if (ImGui::GetIO().MouseWheel == 0.f) ImGui::SetScrollY(std::min(ImGui::GetScrollMaxY(), std::round(ImGui::GetScrollY() / rowH) * rowH));   // snapped when the wheel rests
+            const float right = ImGui::GetContentRegionAvail().x;
+            const auto session = sessionLayers();   // what the game started with: the saved choice differs from it only after a change here
+            for (const auto& row : rows) {
+                const std::string name = nameShared(row.name) ? row.name + " [" + row.id + "]" : plainName(row.name);
+                const bool problem = !row.status.empty(), pending = modsmodel::restartPending(row, saved.activeMod, saved.deps, session.mod, session.deps), on = row.enabled || row.id == saved.activeMod;
+                const auto look = mc2::modsmenu::packStateLook(problem, pending, on);
+                const char* state = look.word;
+                const ImVec4 color(look.r, look.g, look.b, look.a);
+                const float stateW = ImGui::CalcTextSize("choose it in New Campaign").x;
+                const ImVec2 at = ImGui::GetCursorScreenPos();
+                ImGui::PushClipRect(at, ImVec2(at.x + std::max(10.f, right - stateW - 20 * s), at.y + rowH), true);
+                ImGui::TextUnformatted(name.c_str());
+                ImGui::PopClipRect();
+                ImGui::PushStyleColor(ImGuiCol_Text, color);
 #ifdef _WIN32
-        importpage::drawRowSwitch(row);
+                importpage::drawRowState(row, state, right);
+#else
+                ImGui::SameLine(right - ImGui::CalcTextSize(state).x);
+                ImGui::TextUnformatted(state);
 #endif
-        ImGui::Unindent();
+                ImGui::PopStyleColor();
+                if (problem && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", row.status.c_str());
+            }
+        }
+        ImGui::EndChild();
     }
     ImGui::SeparatorText("Next start");
     const auto pack = modsmodel::texturePackIn(rows, saved.deps);
-    if (ImGui::BeginCombo("Texture pack", pack.empty() ? "None" : pack.c_str())) {
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Texture pack");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(-1.f);
+    if (ImGui::BeginCombo("##texture_pack", pack.empty() ? "None" : pack.c_str())) {
         std::optional<std::string> picked;
         if (ImGui::Selectable("None", pack.empty())) picked = std::string();
         for (const auto& row : rows) if (row.selectableTexture()) {
@@ -311,12 +390,20 @@ void drawWindow() {
         if (modsmodel::saveGeneratedDefinitions(saveContentSettings, generated)) { error.clear(); loaded = false; }
         else error = "Could not save options.cfg.";
     }
-    if (ImGui::Button("Open mods folder")) {
+    if (mc2::coop_page::pageButton("OPEN MODS FOLDER", 0.f, s)) {
         std::error_code ec;
         const auto folder = std::filesystem::absolute("mods", ec);
         if (!ec) mc2::platform::OpenFolder(folder.wstring().c_str());
     }
-    if (!error.empty()) ImGui::TextWrapped("%s", error.c_str());
+    if (!error.empty()) {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.25f, 0.18f, 1.f));
+        ImGui::TextWrapped("%s", error.c_str());
+        ImGui::PopStyleColor();
+    }
+    if (mc2::coop_page::pageButton("BACK  (ESC)", 220 * s, s)) windowOpen = false;
+    ImGui::PopFont();
     ImGui::End();
+    mc2::coop_page::popPageStyle();
+    if (!windowOpen) windowFocus = false;
 }
 }

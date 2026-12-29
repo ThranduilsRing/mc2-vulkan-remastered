@@ -326,6 +326,8 @@ constexpr int MM_MSG_ENCYCLOPEDIA = 96;
 constexpr int MM_MSG_EXIT = 97;
 constexpr int MM_MSG_SINGLE_MISSION = 98;
 constexpr int MM_MSG_LEGAL = 99;
+constexpr int MM_MSG_CONTINUE = 101;	// game.mcl_mm.button.continue_campaign
+constexpr int MM_MSG_MODS = 102;		// game.mcl_mm.button.mods
 
 extern volatile bool mc2IsInMouseTimer;
 extern volatile bool mc2IsInDisplayBackBuffer;
@@ -370,6 +372,7 @@ MainMenu::MainMenu(  )
 	bLoadCampaign = 0;
 	bRulesDlg = false;
 	rulesForSolo = false;
+	continueAvailable = false;
 	introOver = 0;
 	bHostLeftDlg = 0;
 
@@ -464,6 +467,7 @@ void MainMenu::begin()
 	bRulesDlg = false;
 	promptToDisconnect = 0;
 	bLegal = 0;
+	refreshContinueSave();
 
 	// no host left dlg, sometimes we get this begin call 2x's due to netlib weirdness
 	if ( !introMovie )
@@ -519,6 +523,68 @@ void MainMenu::end()
 	mc2::career::closePreview();   // leaving the menu always closes the preview window
 	mc2::modsmenu::closeWindow();
 
+}
+
+void MainMenu::refreshContinueSave()
+{
+	continueAvailable = false;
+	continueName.clear();
+	continueInfo.clear();
+	if ( !savePath[0] ) return;
+	std::error_code stampError;
+	continueFolderStamp = std::filesystem::last_write_time( std::filesystem::u8path( savePath ), stampError );
+	continueFolderStamped = !stampError;
+	const auto save = mc2::newestCampaignSave( std::filesystem::u8path( savePath ) );
+	if ( !save ) return;
+	continueAvailable = true;
+	continueName = save->name;
+	// One line inside the 256 px plate at 11 px (Agency narrow ~0.42 em per glyph); longer text sheds the money first, then the campaign.
+	constexpr size_t kContinueInfoMaxChars = 54;
+	continueInfo = mc2::formatContinueSaveInfo( *save, kContinueInfoMaxChars );
+}
+
+// The page is authored with every control shown: CONTINUE's 28 px button plus its 15 px second line sit in a 45 px slot,
+// every other button a 30 px slot (28 px button + 2 px gap). Each hidden control hands its slot to the ones below it.
+void MainMenu::syncMenuLayout( bool canSave, bool canReturn )
+{
+	constexpr const char* kContinue = "game.mcl_mm.button.continue_campaign";
+	constexpr const char* kContinueInfo = "game.mcl_mm.text.continue_info";
+	constexpr int kContinueSlot = 45, kRowSlot = 30, kParked = 2000;
+	// Any save created, renamed or deleted (by the game or outside it) changes the folder's time: one stat, then the scan only when it moved.
+	if ( savePath[0] )
+	{
+		std::error_code stampError;
+		const auto now = std::filesystem::last_write_time( std::filesystem::u8path( savePath ), stampError );
+		if ( stampError ? continueFolderStamped : ( !continueFolderStamped || now != continueFolderStamp ) )
+			refreshContinueSave();
+	}
+	const bool showContinue = continueAvailable && bDrawBackground;	// over a running campaign one click would drop unsaved bay changes
+	setDefsElementText( kContinueInfo, showContinue ? continueInfo : std::string() );
+	// A hidden element is also disabled and parked off the page: the defs click pass hit-tests every button element.
+	setDefsElementVisible( kContinue, showContinue );
+	setDefsElementDisabled( kContinue, !showContinue );
+	setDefsElementShiftY( kContinue, showContinue ? 0 : -kParked );
+	setDefsElementVisible( kContinueInfo, showContinue );
+	setDefsElementShiftY( kContinueInfo, showContinue ? 0 : -kParked );
+	int shift = showContinue ? 0 : kContinueSlot;
+	const auto row = [&]( const char* key, bool visible )
+	{
+		setDefsElementVisible( key, visible );
+		setDefsElementDisabled( key, !visible );
+		setDefsElementShiftY( key, visible ? -shift : -( shift + kParked ) );
+		if ( !visible ) shift += kRowSlot;
+	};
+	row( "game.mcl_mm.button.start_new_campaign", true );
+	row( "game.mcl_mm.button.load_game", true );
+	row( "game.mcl_mm.button.save_game", canSave );
+	row( "game.mcl_mm.button.multiplayer", true );
+	row( "game.mcl_mm.button.skirmish", true );
+	row( "game.mcl_mm.button.options", true );
+	row( "game.mcl_mm.button.encyclopedia", true );
+	row( "game.mcl_mm.button.mods", true );
+	row( "game.mcl_mm.button.return_to_game", canReturn );
+	row( "game.mcl_mm.button.editor", true );
+	row( "game.mcl_mm.button.exit", true );
 }
 
 void MainMenu::setDrawBackground( bool bNewDrawBackground )
@@ -725,6 +791,30 @@ int	MainMenu::handleMessage( unsigned long what, unsigned long who )
 				bLoad = true;
 			}
 			break;
+		case MM_MSG_CONTINUE:
+			if ( MPlayer )
+			{
+				LogisticsOKDialog::instance()->setText( IDS_PROMPT_TO_DISCONNECT, IDS_DIALOG_NO, IDS_DIALOG_YES );
+				LogisticsOKDialog::instance()->begin();
+				endResult = who;
+				promptToDisconnect = true;
+			}
+			else if ( ( refreshContinueSave(), continueAvailable && bDrawBackground ) )	// the list may have changed since begin(): never load a save that is gone
+			{
+				// As if this save had been picked in the Load dialog: every step after it is that path.
+				LogisticsSaveDialog::instance()->choose( true, continueName );
+				endAnim.begin();
+				beginAnim.end();
+				bLoad = true;
+			}
+			break;
+
+		case MM_MSG_MODS:
+			mc2::modsmenu::openWindow();
+			if ( auto* modsButton = getButton( MM_MSG_MODS ) )
+				modsButton->press( false );	// the window takes the release: the row must not stay lit
+			break;
+
 		case MM_MSG_MULTIPLAYER:
 			coopOpen = mc2::net::lobbyFrontEndEligible(bDrawBackground);
 			if (coopOpen) {
@@ -868,6 +958,11 @@ void MainMenu::skipIntro()
 
 void MainMenu::update()
 {
+    // Every frame starts without a help line or box: only a row pointed at in LogisticsScreen::update() brings them back, so no page, window
+    // or dialog over the menu leaves the line of the row the pointer was on.
+    defsHelpHovered = false;
+    setDefsElementText( defsHelpTextKey, "" );
+    setDefsElementVisible( "game.mcl_mm.rect.rect_01", false );
     if (mc2::career::previewOpen && CareerDialog::instance())
     {
         CareerDialog::instance()->update();
@@ -899,7 +994,14 @@ void MainMenu::update()
         }
         return;
     }
-    if (coopOpen || mc2::modsmenu::suppressMenuUpdate()) return;
+    if (coopOpen) return;
+    if (mc2::modsmenu::suppressMenuUpdate())
+    {   // a window over the menu: no help line of the row the pointer left behind, and no empty box for it
+        defsHelpHovered = false;
+        setDefsElementText( defsHelpTextKey, "" );
+        setDefsElementVisible( "game.mcl_mm.rect.rect_01", false );
+        return;
+    }
     if (LogisticsData::instance && LogisticsData::instance->careerTrip && !introMovie && !bHostLeftDlg &&
         (mc2::career::returnsNow(LogisticsData::instance->careerTrip, bDrawBackground) || (tripEntryDrawn && CareerDialog::entryClicked(*this))))
     {
@@ -943,6 +1045,7 @@ void MainMenu::update()
 		}
 		std::error_code removeError;
 		std::filesystem::remove( name, removeError );   // scratch: never left in the Load list
+		refreshContinueSave();
 		if ( loaded )
 		{
 			LogisticsData::instance->noteRulesSwitch();
@@ -1106,16 +1209,15 @@ void MainMenu::update()
 		}
 	}
 
-	if ( bDrawBackground || MPlayer || LogisticsData::instance->isSingleMission() )
-	{
-		getButton( MM_MSG_SAVE )->disable( true );
-	}
-	else
-		getButton( MM_MSG_SAVE )->disable( false );
-
+	const bool canSave = !( bDrawBackground || MPlayer || LogisticsData::instance->isSingleMission() );
+	const bool canReturn = !bDrawBackground;
+	if ( auto* saveButton = getButton( MM_MSG_SAVE ) )
+		saveButton->disable( !canSave );
 	if ( auto* mpButton = getButton( MM_MSG_MULTIPLAYER ) )
 		mpButton->disable( !mc2::net::lobbyFrontEndEligible(bDrawBackground) );
-	getButton( MM_MSG_RETURN_TO_GAME )->disable( bDrawBackground );
+	if ( auto* returnButton = getButton( MM_MSG_RETURN_TO_GAME ) )
+		returnButton->disable( !canReturn );
+	syncMenuLayout( canSave, canReturn );
 
 	if ( introMovie )
 	{
@@ -1163,6 +1265,11 @@ void MainMenu::update()
 		soundSystem->playDigitalMusic(tuneId);
 	}
 
+	// A save dialog that closes back onto the menu (delete, cancel) may have changed the save folder: CONTINUE reads it again.
+	const bool saveDialogUp = bSave || bLoad || bLoadCampaign || bLoadSingle;
+	if ( continueDialogWasUp && !saveDialogUp )
+		refreshContinueSave();
+	continueDialogWasUp = saveDialogUp;
 	bLoadShown = (bLoad || bLoadCampaign) && endAnim.isDone();
 	if ( !introMovie && !bLoadCampaign && mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "loadgame" )
 		handleMessage( 0, MM_MSG_NEW_CAMPAIGN );
@@ -1553,6 +1660,7 @@ void MainMenu::update()
 		endAnim.update();
 
 		LogisticsScreen::update();
+		setDefsElementVisible( "game.mcl_mm.rect.rect_01", defsHelpHovered );	// the help box is drawn only while a row has something to say
 		if ( (!bLoadSingle) && userInput->isLeftClick() && !inside( userInput->getMouseX(), userInput->getMouseY() ) )
 		{
 			handleMessage( 0, MM_MSG_RETURN_TO_GAME );
@@ -1562,21 +1670,9 @@ void MainMenu::update()
 
 bool MainMenu::occludesLogisticsScreens() const
 {
-	// Bink intro plays as a fullscreen GameOS quad; anything routed through
-	// the ImGui HUD would composite on top of it.
-	if ( introMovie )
-		return true;
-
-	// Splash-mode menu (bDrawBackground): render() covers the screen with an
-	// opaque fullscreen rect plus the splash background, so the logistics
-	// screen behind is never meant to be visible.  NOTE: aAnimation's
-	// isAnimating() means "begin() was called and end() was not" -- it stays
-	// true for the menu's whole lifetime after the slide-in starts -- so it
-	// cannot be used to detect the transition window.  bDrawBackground alone
-	// is the correct gate: MissionBegin sets it true for the entire splash
-	// and false for the in-logistics ESC menu, where the screen behind the
-	// semi-transparent dim is supposed to show.
-	return bDrawBackground || bRulesDlg;
+	// The menu owns the whole screen: splash, the in-logistics ESC menu and every dialog over it. The page before must not be drawn
+	// under the menu (its mission text and help line shone through the menu and the SAVE GAME dialog); GameOS paints black under it.
+	return true;
 }
 
 namespace {
@@ -1820,9 +1916,10 @@ void MainMenu::render()
             stopDialogShown = true;
         }
     }
-    if (!introMovie && !bOptions && !bDrawMechlopedia && !coopOpen)
+    if (!introMovie && !bOptions && !bDrawMechlopedia && !coopOpen && !mc2::modsmenu::isOpen())
         // Owner 11-15: the community/credits panel appears only once the real menu
         // does, i.e. after the splash logo animation (render() returns early until then).
+        // The Mods window hides it like the Multiplayer page does: it would sit behind the window, cut by its edge.
         PlayerFrontEnd::drawMainMenu(bDrawBackground && !bLegal && !bRulesDlg && !mc2::career::previewOpen &&
                                      !bSave && !bLoad && !bLoadSingle && !bLoadCampaign &&
                                      (intro.allAnimObjectsDone() || introOver || bHostLeftDlg));
@@ -1955,6 +2052,7 @@ void MainMenu::render()
 		{
 			CareerDialog::drawEntry(*this, textObjects[1].font.getTempHandle(), "BACK TO COMPANY");
 			tripEntryDrawn = true;
+			mc2::modsmenu::drawWindow();   // the MODS button works here too: an open window must be drawn or the next update closes it
 		}
 		else if (bDrawBackground && !bLegal && !bRulesDlg && !bHostLeftDlg && !mc2::career::previewOpen && (intro.allAnimObjectsDone() || introOver))
 		{
@@ -1966,6 +2064,8 @@ void MainMenu::render()
 			if (mc2::update::menu::draw(!mc2::modsmenu::isOpen())) gos_TerminateApplication();   // 1559: the update notice; true = its helper runs, quit
 			mc2::modsmenu::drawWindow();
 		}
+		else if (!bDrawBackground && !bLegal && !bRulesDlg && !bHostLeftDlg && !mc2::career::previewOpen)
+			mc2::modsmenu::drawWindow();
 		const auto* button = getButton(MM_MSG_MULTIPLAYER);
 		float x = button ? button->globalLeft() : 0, y = button ? button->globalTop() : 0, w = button ? button->width() : 0, h = button ? button->height() : 0;
 		float width = Environment.screenWidth, height = Environment.screenHeight;

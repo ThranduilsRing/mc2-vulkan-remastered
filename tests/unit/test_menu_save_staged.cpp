@@ -1,7 +1,12 @@
 // Campaign menu save sequence: a failure that only shows up at close (footer write / close latch) must not replace the old save (offline).
 #include "doctest.h"
 #include "../../code/menu_save.h"
+#include "../../code/mods_window.h"
+#include "../../code/coop_page.h"
 #include "Platform/NativeFile.hpp"
+#include <chrono>
+#include <cstdio>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -12,6 +17,17 @@ namespace {
 namespace fs = std::filesystem;
 
 std::string slurp(const fs::path& p) { std::ifstream f(p, std::ios::binary); std::ostringstream o; o << f.rdbuf(); return o.str(); }
+bool rectOf(const std::string& s, const std::string& key, int r[4]) {
+    const size_t at = s.find("key = \"" + key + "\"");
+    const size_t rect = at == std::string::npos ? at : s.find("    rect = \"", at);
+    return rect != std::string::npos && std::sscanf(s.c_str() + rect + 12, "%d,%d,%d,%d", &r[0], &r[1], &r[2], &r[3]) == 4;
+}
+std::string readSource(const char* rel) {
+    std::ifstream in(fs::path(std::string(MC2_REPO_ROOT) + "/" + rel), std::ios::binary);
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+}
 
 // Stands in for FitIniFile: the footer is written at close, so a failure there is only visible through writeFailed() afterwards.
 struct FakeFile {
@@ -227,6 +243,151 @@ TEST_CASE("variant name: a listed name comes back as stored, blank and length in
     CHECK(mc2::variantName("ABCDEFGHIJKLM ", 24, listed) == "ABCDEFGHIJKLM ");
     CHECK(mc2::variantName("a name of more than 24 chars", 24, listed) == "A name of more than 24 chars");
     CHECK(mc2::variantName("ABCDEFGHIJKLM  ", 24, listed) == "ABCDEFGHIJKLM");
+}
+
+namespace {
+struct SaveDir {
+    fs::path dir = fs::temp_directory_path() / ("mc2_continue_save_test_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    SaveDir() { fs::remove_all(dir); fs::create_directories(dir); }
+    ~SaveDir() { std::error_code ec; fs::remove_all(dir, ec); }
+    void write(const std::string& n, const std::string& t, int min) { const fs::path p = dir / n; std::ofstream(p, std::ios::binary) << t; fs::last_write_time(p, fs::file_time_type::clock::now() - std::chrono::minutes(min)); }
+    void save(const std::string& n, const std::string& c, const std::string& m, long cb, const std::string& mod, int min, long ver = 10004) {
+        write(n, "FITini \r\n[Version]\r\nl VersionNumber = " + std::to_string(ver) + "\r\n[General]\r\nst CampaignName = \"" + c + "\"\r\nst MissionName = \"" + m + "\"\r\nl CBills = " + std::to_string(cb) + "\r\nst ActiveMod = \"" + mod + "\"\r\nFITend\r\n", min);
+    }
+};
+}
+
+TEST_CASE("menu continue: newest campaign save the Load list offers (none, one, newest unreadable, newest of a missing mod)") {
+    SaveDir d;
+    CHECK_FALSE(mc2::newestCampaignSave(d.dir).has_value());
+    d.save("One.fit", "Carver V", "Ambush", 150000, "-", 60);
+    auto one = mc2::newestCampaignSave(d.dir);
+    REQUIRE(one.has_value());
+    CHECK((one->name == "One" && one->campaign == "Carver V" && one->mission == "Ambush" && one->cbills == 150000));
+    d.write("Broken.fit", "not a save", 10); d.save("Future.fit", "X", "Y", 1, "-", 8, 99999);
+    d.write("testgame.ims", "FITini \r\n[Version]\r\nl VersionNumber = 10004\r\n", 5);
+    one = mc2::newestCampaignSave(d.dir);
+    REQUIRE(one.has_value()); CHECK(one->name == "One");   // newer unreadable files and the .ims quick save never win
+    d.save("ModSave.fit", "Exodus", "Dropship", 80000, "not-installed-mod", 1);
+    const auto mod = mc2::newestCampaignSave(d.dir);
+    REQUIRE(mod.has_value());
+    CHECK((mod->name == "ModSave" && mod->activeMod == "not-installed-mod"));
+    CHECK(mc2::formatContinueSaveInfo(*mod).find("80,000 C-Bills") != std::string::npos);
+    CHECK(mc2::formatContinueSaveInfo(*mod, 40).find("Exodus") != std::string::npos);
+    CHECK(mc2::formatContinueSaveInfo(*mod, 40).find("C-Bills") == std::string::npos);
+}
+
+TEST_CASE("main menu: CONTINUE and MODS are rows and every layout copy keeps the 12 buttons in the frame") {
+    const char* fits[] = { "/data/defs/ui/packages/default/game/mcl_mm.fit", "/data/defs/ui/packages/legacy_imgui/game/mcl_mm.fit", "/data/defs/ui/game/legacy_imgui/game/mcl_mm.fit" };
+    const char* rows[] = { "continue_campaign", "start_new_campaign", "load_game", "save_game", "multiplayer", "skirmish", "options", "encyclopedia", "mods", "return_to_game", "editor", "exit" };
+    for (const char* rel : fits) {
+        const std::string s = slurp(fs::path(std::string(MC2_REPO_ROOT) + rel));
+        int prevBottom = 116, prevTop = 0, r[4] = {}, cont[4] = {}, info[4] = {}, next[4] = {};
+        for (const char* name : rows) {
+            INFO(rel << " / " << name);
+            REQUIRE(rectOf(s, std::string("game.mcl_mm.button.") + name, r));
+            CHECK((r[0] >= 268 && r[0] + r[2] <= 536 && r[1] >= prevBottom && r[1] + r[3] <= 497));
+            if (std::string_view(name) != "continue_campaign" && std::string_view(name) != "start_new_campaign") CHECK(r[1] - prevTop == 30);   // the 30 px slot syncMenuLayout closes gaps by
+            prevTop = r[1];
+            prevBottom = r[1] + r[3];
+            if (std::string_view(name) == "continue_campaign") std::copy_n(r, 4, cont);
+            if (std::string_view(name) == "start_new_campaign") std::copy_n(r, 4, next);
+        }
+        REQUIRE(rectOf(s, "game.mcl_mm.text.continue_info", info));
+        CHECK(next[1] - cont[1] == 45);   // CONTINUE's slot (kContinueSlot)
+        CHECK((info[0] == cont[0] && info[2] == cont[2] && info[1] >= cont[1] + cont[3] && info[1] + info[3] <= next[1]));
+    }
+}
+
+TEST_CASE("save dates and money: CONTINUE and LOAD GAME share one form (YYYY-MM-DD HH:MM, 150,000)") {
+    std::tm local{};
+    local.tm_year = 126; local.tm_mon = 11; local.tm_mday = 29; local.tm_hour = 9; local.tm_min = 9; local.tm_sec = 0;
+    local.tm_isdst = -1;
+    const std::time_t t = std::mktime(&local);
+    REQUIRE(t != static_cast<std::time_t>(-1));
+    CHECK(mc2::formatSaveStamp(t) == "2026-12-29 09:09");
+    mc2::CampaignSaveInfo info;
+    info.campaign = "Carver V"; info.mission = "Ambush"; info.cbills = 150000; info.time = t;
+    const std::string line = mc2::formatContinueSaveInfo(info);
+    CHECK(line.find("2026-12-29 09:09") != std::string::npos);
+    CHECK(line.find("150,000 C-Bills") != std::string::npos);
+    CHECK(mc2::groupedNumberIn("C-BILLS : %ld", 150000) == "C-BILLS : 150,000");
+    CHECK(mc2::groupedNumberIn("RESOURCE POINTS:  %ld", 1234567) == "RESOURCE POINTS:  1,234,567");
+}
+
+TEST_CASE("author line: one line, or two at the comma (never three ragged wrapped lines)") {
+    const auto one = mc2::authorLines("Microsoft / FASA Interactive");
+    REQUIRE(one.size() == 1);
+    CHECK(one[0] == "Author: Microsoft / FASA Interactive");
+    const auto unknown = mc2::authorLines("Unknown (credits not supplied)");
+    REQUIRE(unknown.size() == 1);
+    CHECK(unknown[0] == "Author: Unknown (credits not supplied)");
+    const auto two = mc2::authorLines("Magic, Wolfman");
+    REQUIRE(two.size() == 2);
+    CHECK(two[0] == "Author: Magic,");
+    CHECK(two[1] == "Wolfman");
+    CHECK(mc2::authorLines("Magic,").size() == 1);
+}
+
+TEST_CASE("mods window: OFF is readable and differs from ON; the pack list keeps whole rows") {
+    const auto off = mc2::modsmenu::packStateLook(false, false, false);
+    const auto on = mc2::modsmenu::packStateLook(false, false, true);
+    CHECK(std::string(off.word) == "OFF");
+    CHECK(std::string(on.word) == "ON");
+    CHECK(off.a == 1.f);
+    CHECK((off.r >= 0.7f && off.g >= 0.7f && off.b >= 0.7f));   // readable on black
+    CHECK((off.r != on.r || off.g != on.g || off.b != on.b || off.a != on.a));
+    CHECK(mc2::modsmenu::packRowsShown(100.f, 30.f, 10) == 3);   // whole rows only: 90 px, never a half row
+    CHECK(mc2::modsmenu::packRowsShown(80.f, 30.f, 2) == 2);
+    CHECK(mc2::modsmenu::packRowsShown(10.f, 30.f, 5) == 1);
+}
+
+TEST_CASE("menu, Mods window and Multiplayer page: the last picture fixes stay in the source") {
+    const std::string mainmenu = readSource("code/mainmenu.cpp");
+    const size_t panel = mainmenu.find("PlayerFrontEnd::drawMainMenu(");
+    REQUIRE(panel != std::string::npos);
+    const size_t creditsIf = mainmenu.rfind("if (!introMovie", panel);
+    REQUIRE(creditsIf != std::string::npos);
+    const size_t creditsEnd = mainmenu.find('\n', creditsIf);
+    CHECK(mainmenu.find("!mc2::modsmenu::isOpen()", creditsIf) < creditsEnd);   // credits hidden while Mods is open
+    const size_t occlude = mainmenu.find("bool MainMenu::occludesLogisticsScreens() const");
+    REQUIRE(occlude != std::string::npos);
+    const size_t occludeEnd = mainmenu.find("\nnamespace {", occlude);
+    const std::string occludeBody = mainmenu.substr(occlude, occludeEnd - occlude);
+    CHECK(occludeBody.find("return true;") != std::string::npos);   // page before never drawn under the menu
+    CHECK(occludeBody.find("return bDrawBackground") == std::string::npos);
+
+    const std::string mods = readSource("code/mods_window.cpp");
+    CHECK(mods.find("ImGuiWindowFlags_AlwaysAutoResize") != std::string::npos);   // as high as its content
+    CHECK(mods.find("ImGui::TextUnformatted(\"Texture pack\");") != std::string::npos);   // label left
+    CHECK(mods.find("ImGui::BeginCombo(\"##texture_pack\"") != std::string::npos);   // box right
+    CHECK(mods.find("mc2::modsmenu::packRowsShown(") != std::string::npos);
+    CHECK(mods.find("mc2::modsmenu::packStateLook(") != std::string::npos);
+
+    const std::string uidefs = readSource("gui/UiDefs.cpp");
+    CHECK(uidefs.find("!syncBtn && e.buttonStyle == UiElement::ButtonStyle::Normal && !mouseDown") != std::string::npos);   // MODS row not stuck lit
+
+    const std::string coop = readSource("code/coop_page.cpp");
+    CHECK(coop.find("mc2::coop_page::waitingHeading(state.hosting, lobbySearch)") != std::string::npos);   // FIND GAME heading
+    CHECK(coop.find("mc2::coop_page::pageTabsShown(hasService, internetRunning, state.offered)") != std::string::npos);   // tabs on FIND GAME
+    CHECK(coop.find("##address_rows") != std::string::npos);   // address list whole rows
+    CHECK(coop.find("mcButton(\"HOST GAME\", 220 * s)") != std::string::npos);   // HOST / JOIN / FIND as high as BACK
+    CHECK(coop.find("mcButton(\"JOIN GAME\", 220 * s)") != std::string::npos);
+    CHECK(coop.find("mcButton(\"FIND GAME\", 220 * s)") != std::string::npos);
+    CHECK(coop.find("mcButton(\"HOST GAME\", 220 * s, false, true)") == std::string::npos);
+    CHECK(std::string(mc2::coop_page::waitingHeading(false, true)) == "FIND GAME");
+    CHECK(std::string(mc2::coop_page::waitingHeading(false, false)) == "JOINING");
+    CHECK(std::string(mc2::coop_page::waitingHeading(true, true)) == "HOSTING");
+    CHECK(mc2::coop_page::pageTabsShown(true, false, false));
+    CHECK_FALSE(mc2::coop_page::pageTabsShown(true, false, true));
+    CHECK_FALSE(mc2::coop_page::pageTabsShown(false, false, false));
+
+    const std::string load = readSource("code/logisticsdialog.cpp");
+    CHECK(load.find("GuiRuntime::FindUiFont( \"agency\", static_cast<int>( size + 0.5f ) )") != std::string::npos);   // LOAD FROM FILE in the page font
+    CHECK(load.find("GuiRuntime::FindUiFont(\"agency\", static_cast<int>(h * 0.5f + 0.5f))") != std::string::npos);   // author in the page font
+    CHECK(load.find("mc2::authorLines(campaignAuthor)") != std::string::npos);
+    CHECK(load.find("mc2::groupedNumberIn( pattern") != std::string::npos);
+    CHECK(load.find("mc2::formatSaveStamp( file.getFileMTime() )") != std::string::npos);
 }
 
 TEST_CASE("the campaign shell gets the bare save name") {

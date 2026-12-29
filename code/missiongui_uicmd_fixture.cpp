@@ -856,8 +856,11 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 			char kind[40] = {0}, pilotProfile[50] = {0}; float x = 0, y = 0; int team = -1, variant = 0;
 			const int nf = sscanf(line.c_str() + 6, "%39s %f %f %d %d %49s",
 				kind, &x, &y, &team, &variant, pilotProfile);
-			if (nf < 3 || !mc2::mission_input::fixtureTeamOk(team, MAX_TEAMS)) {
-				note = "spawn <clone|vehicle|infantry|objNum[/stem]> <x> <y> [team] [variant] [pilotProfile]";
+			const int teamCount = static_cast<int>(Team::numTeams);
+			const bool teamInMission = team == -1 || (team >= 0 && team < MAX_TEAMS && Team::teams[team] != nullptr);
+			if (nf < 3 || !mc2::mission_input::fixtureTeamOk(team, teamCount) || !teamInMission) {
+				if (nf >= 3) { result = "blocked"; note = "team " + std::to_string(team) + " is not in this mission (" + std::to_string(teamCount) + " teams)"; }
+				else note = "spawn <clone|vehicle|infantry|objNum[/stem]> <x> <y> [team] [variant] [pilotProfile]";
 			} else {
 				const long homeCmdr = Commander::home ? Commander::home->getId() : 0;
 				const long homeTeam = Team::home ? Team::home->getId() : 0;

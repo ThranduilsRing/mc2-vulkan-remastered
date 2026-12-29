@@ -19,6 +19,7 @@
 #include "diagnostic_trace.h"
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <format>
 #include <optional>
@@ -144,7 +145,7 @@ mc2::net::InternetMatch::Setup internetSetup(const std::string& mission, const s
 // ---- the look ----
 // The amber, the field and the hover and pressed browns of the Options pages (code/optionsarea.cpp drawPanel).
 const ImVec4 amber(1.f, 0.54f, 0.f, 1.f), amberDim(1.f, 0.54f, 0.f, 0.45f), amberHot(1.f, 0.7f, 0.2f, 1.f);
-const ImVec4 field(0.055f, 0.08f, 0.13f, 1.f), hoverBrown(0.3f, 0.17f, 0.f, 1.f), pressBrown(0.5f, 0.28f, 0.f, 1.f);
+const ImVec4 field(0.055f, 0.08f, 0.13f, 1.f), hoverBrown(0.3f, 0.17f, 0.f, 1.f), pressBrown(0.36f, 0.2f, 0.f, 1.f);
 const ImVec4 red(0.95f, 0.25f, 0.18f, 1.f);
 
 struct Look {
@@ -368,7 +369,7 @@ void drawInternetPart(int& selectedMission) {
     if (mcButton("ONLY WITH CODE", -1.f, page.hostMode == 0)) page.hostMode = 0;
     if (mcButton("SHOW IN THE OPEN LIST", -1.f, page.hostMode == 1)) page.hostMode = 1;
     if (internetProofNames()) coopProofItem("HostOpen");
-    wrapped(page.hostMode == 0 ? "Only a player who has your code can join." : "Every player with this version can see and join your game.", amberDim);
+    wrapped(page.hostMode == 0 ? "Only a player who has your code can join." : "Every player with this version can see and join your game.", amber);
     ImGui::Dummy(ImVec2(0, 10 * s));
     if (mcButton("HOST GAME", -1.f, false, true)) {
         const std::string mission = stockMissionName(selectedMission);
@@ -380,22 +381,18 @@ void drawInternetPart(int& selectedMission) {
     (void)Phase::Idle;
 }
 
-void drawConsent(bool& homeTab) {
+void drawConsent() {
     const float s = look.s;
     ImGui::Dummy(ImVec2(0, 40 * s));
     heading("PLAY OVER THE INTERNET");
-    wrapped("The other player can see your internet address.", amberHot);
-    ImGui::Dummy(ImVec2(0, 4 * s));
-    wrapped("The game contacts a list service and a STUN server only after you press CONTINUE.", amber);
+    wrapped("The other player can see your internet address. The game contacts our game list and a small helper server that tells it your internet address, only after you press CONTINUE.", amber);
     ImGui::Dummy(ImVec2(0, 16 * s));
-    if (mcButton("CONTINUE", 200 * s, false, true)) {
+    if (mcButton("CONTINUE", 220 * s)) {
         auto& page = internetPage;
         page.consented = true;
         page.service = mc2::net::makeLobbyService(serviceAddress());
         page.match.emplace(*page.service, mc2::net::internetNat());
     }
-    ImGui::SameLine();
-    if (mcButton("HOME NETWORK", 220 * s, false, true)) homeTab = true;
 }
 
 std::string hostedPort;   // the port the host pressed HOST GAME with, shown with the addresses while the host waits
@@ -403,7 +400,7 @@ void drawAddresses(const std::vector<std::string>& addresses, const std::string&
 void drawHomePart(int& selectedMission, const std::vector<std::string>& addresses) {
     static char endpoint[64] = "127.0.0.1:23460";
     const float s = look.s;
-    heading("HOME NETWORK");
+    heading("PLAY ON THIS NETWORK");
     ImGui::TextUnformatted("Two PCs in the same house, or on a VPN. Both players need the same version of the game.");
     ImGui::Dummy(ImVec2(0, 8 * s));
     ImGui::TextUnformatted("Address");
@@ -426,7 +423,7 @@ void drawHomePart(int& selectedMission, const std::vector<std::string>& addresse
     }
     ImGui::PopFont();
     ImGui::Dummy(ImVec2(0, 10 * s));
-    if (mcButton("HOST GAME", 220 * s, false, true)) {
+    if (mcButton("HOST GAME", 220 * s)) {
         // The page promises every interface at the typed port; the transport binds exactly the address it is given.
         hostedPort = port;
         mc2::net::openLobby(true, mc2::net::allInterfacesEndpoint(typed), stockMissionName(selectedMission));
@@ -434,10 +431,10 @@ void drawHomePart(int& selectedMission, const std::vector<std::string>& addresse
     }
     if (!internetProofNames()) coopProofItem("Host");
     ImGui::SameLine();
-    if (mcButton("JOIN GAME", 220 * s, false, true)) { lobbySearch = false; mc2::net::openLobby(false, endpoint, "mc2_01"); }
+    if (mcButton("JOIN GAME", 220 * s)) { lobbySearch = false; mc2::net::openLobby(false, endpoint, "mc2_01"); }
     if (!internetProofNames()) coopProofItem("Join");
     ImGui::SameLine();
-    if (mcButton("FIND GAME", 220 * s, false, true)) { lobbySearch = true; mc2::net::openLobby(false, "255.255.255.255" + port, "mc2_01"); }
+    if (mcButton("FIND GAME", 220 * s)) { lobbySearch = true; mc2::net::openLobby(false, "255.255.255.255" + port, "mc2_01"); }
     ImGui::Dummy(ImVec2(0, 4 * s));
     ImGui::TextUnformatted("FIND GAME looks on this network only. The host presses HOST GAME first.");
     ImGui::Dummy(ImVec2(0, 14 * s));
@@ -452,16 +449,24 @@ void drawAddresses(const std::vector<std::string>& addresses, const std::string&
         ImGui::PushStyleColor(ImGuiCol_Text, amber);
         ImGui::TextUnformatted("This PC (give one to the other player):");
         ImGui::PopStyleColor();
-        for (const auto& address : shown) {
-            ImGui::PushID(address.c_str());
-            ImGui::AlignTextToFramePadding();
-            ImGui::PushStyleColor(ImGuiCol_Text, amber);
-            ImGui::Text("%s%s", address.c_str(), port.c_str());
-            ImGui::PopStyleColor();
-            ImGui::SameLine();
-            if (ImGui::SmallButton("COPY")) { clickSound(); ImGui::SetClipboardText((address + port).c_str()); }
-            ImGui::PopID();
+        const float rowH = ImGui::GetFrameHeightWithSpacing();
+        const float avail = std::max(0.f, ImGui::GetContentRegionAvail().y);
+        const int fit = std::max(1, static_cast<int>(std::floor(avail / rowH)));
+        const int rows = std::min(static_cast<int>(shown.size()), fit);
+        if (ImGui::BeginChild("##address_rows", ImVec2(-1, rows * rowH), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar)) {
+            if (ImGui::GetIO().MouseWheel == 0.f) ImGui::SetScrollY(std::min(ImGui::GetScrollMaxY(), std::round(ImGui::GetScrollY() / rowH) * rowH));
+            for (const auto& address : shown) {
+                ImGui::PushID(address.c_str());
+                ImGui::AlignTextToFramePadding();
+                ImGui::PushStyleColor(ImGuiCol_Text, amber);
+                ImGui::Text("%s%s", address.c_str(), port.c_str());
+                ImGui::PopStyleColor();
+                ImGui::SameLine();
+                if (ImGui::SmallButton("COPY")) { clickSound(); ImGui::SetClipboardText((address + port).c_str()); }
+                ImGui::PopID();
+            }
         }
+        ImGui::EndChild();
     }
 }
 
@@ -502,6 +507,57 @@ void mc2::coop_page::shutdown() {
     mc2::net::shutdownPortMapping();
 }
 
+void mc2::coop_page::pushPageStyle(float s) {
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.f, 0.f, 0.f, 1.f));
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.f, 0.f, 0.f, 0.f));
+    ImGui::PushStyleColor(ImGuiCol_Text, amber);
+    ImGui::PushStyleColor(ImGuiCol_TextDisabled, amber);
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, field);
+    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.1f, 0.14f, 0.22f, 1.f));
+    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.12f, 0.17f, 0.26f, 1.f));
+    ImGui::PushStyleColor(ImGuiCol_Border, amberDim);
+    ImGui::PushStyleColor(ImGuiCol_Button, field);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, hoverBrown);
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, pressBrown);
+    ImGui::PushStyleColor(ImGuiCol_Header, hoverBrown);
+    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.36f, 0.2f, 0.f, 1.f));
+    ImGui::PushStyleColor(ImGuiCol_HeaderActive, pressBrown);
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.03f, 0.04f, 0.07f, 0.98f));
+    ImGui::PushStyleColor(ImGuiCol_CheckMark, amber);
+    ImGui::PushStyleColor(ImGuiCol_Separator, amberDim);
+    ImGui::PushStyleColor(ImGuiCol_TableHeaderBg, field);
+    ImGui::PushStyleColor(ImGuiCol_TableBorderLight, amberDim);
+    ImGui::PushStyleColor(ImGuiCol_TableRowBg, ImVec4(0.f, 0.f, 0.f, 0.f));
+    ImGui::PushStyleColor(ImGuiCol_TableRowBgAlt, ImVec4(1.f, 0.54f, 0.f, 0.06f));
+    ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, ImVec4(0.f, 0.f, 0.f, 0.3f));
+    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, amberDim);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(36 * s, 30 * s));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(14 * s, 7 * s));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(12 * s, 9 * s));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, std::max(1.f, s));
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, std::max(1.f, s));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0.f);
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 0.f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarRounding, 0.f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, 12 * s);
+    ImGui::PushStyleVar(ImGuiStyleVar_DisabledAlpha, 0.8f);
+}
+void mc2::coop_page::popPageStyle() {
+    ImGui::PopStyleVar(12);
+    ImGui::PopStyleColor(23);
+}
+void mc2::coop_page::drawPageFrame(float s) {
+    look.s = s;
+    drawFrame();
+}
+bool mc2::coop_page::pageButton(const char* label, float width, float s) {
+    look.s = s;
+    look.head = static_cast<ImFont*>(GuiRuntime::FindUiFont("agency_bold", 24));
+    return mcButton(label, width);
+}
+
 void mc2::coop_page::draw() {
     if (!ImGui::GetCurrentContext()) return;
     // Adapters and DHCP leases change between visits: read this PC's addresses again each time the lobby opens.
@@ -529,40 +585,7 @@ void mc2::coop_page::draw() {
     const float width = std::min(1180 * s, viewport->WorkSize.x * 0.94f), height = std::min(820 * s, viewport->WorkSize.y * 0.94f);
     ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f, viewport->WorkPos.y + viewport->WorkSize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(width, height));
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.f, 0.f, 0.f, 1.f));
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.f, 0.f, 0.f, 0.f));
-    ImGui::PushStyleColor(ImGuiCol_Text, amber);
-    ImGui::PushStyleColor(ImGuiCol_TextDisabled, amberDim);
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, field);
-    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.1f, 0.14f, 0.22f, 1.f));
-    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.12f, 0.17f, 0.26f, 1.f));
-    ImGui::PushStyleColor(ImGuiCol_Border, amberDim);
-    ImGui::PushStyleColor(ImGuiCol_Button, field);
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, hoverBrown);
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, pressBrown);
-    ImGui::PushStyleColor(ImGuiCol_Header, hoverBrown);
-    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.45f, 0.25f, 0.f, 1.f));
-    ImGui::PushStyleColor(ImGuiCol_HeaderActive, pressBrown);
-    ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.03f, 0.04f, 0.07f, 0.98f));
-    ImGui::PushStyleColor(ImGuiCol_CheckMark, amber);
-    ImGui::PushStyleColor(ImGuiCol_Separator, amberDim);
-    ImGui::PushStyleColor(ImGuiCol_TableHeaderBg, field);
-    ImGui::PushStyleColor(ImGuiCol_TableBorderLight, amberDim);
-    ImGui::PushStyleColor(ImGuiCol_TableRowBg, ImVec4(0.f, 0.f, 0.f, 0.f));
-    ImGui::PushStyleColor(ImGuiCol_TableRowBgAlt, ImVec4(1.f, 0.54f, 0.f, 0.06f));
-    ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, ImVec4(0.f, 0.f, 0.f, 0.3f));
-    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, amberDim);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(36 * s, 30 * s));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(14 * s, 7 * s));
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(12 * s, 9 * s));
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, std::max(1.f, s));
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, std::max(1.f, s));
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.f);
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0.f);
-    ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 0.f);
-    ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarRounding, 0.f);
-    ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, 12 * s);
+    mc2::coop_page::pushPageStyle(s);
     ImGui::Begin("##coop_page", nullptr,
         ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse |
         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
@@ -580,16 +603,16 @@ void mc2::coop_page::draw() {
     const ImVec2 titleEnd = ImGui::GetItemRectMax();
     ImGui::SameLine();
     ImGui::SetCursorScreenPos(ImVec2(ImGui::GetCursorScreenPos().x, titleEnd.y - ImGui::GetTextLineHeight() - 6 * s));
-    ImGui::PushStyleColor(ImGuiCol_Text, amberDim);
+    ImGui::PushStyleColor(ImGuiCol_Text, amber);
     ImGui::Text("experimental");
     ImGui::PopStyleColor();
-    if (hasService && idleLobby && !internetRunning) {
+    if (mc2::coop_page::pageTabsShown(hasService, internetRunning, state.offered)) {
         const float tabW = 230 * s;
         ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 2 * tabW - ImGui::GetStyle().ItemSpacing.x);
-        if (mcButton("INTERNET", tabW, !homeTab)) homeTab = false;
+        if (mcButton("INTERNET", tabW, !homeTab)) { homeTab = false; if (!idleLobby) { mc2::net::closeLobby(); lobbySearch = false; } }
         coopProofItem("TabInternet");
         ImGui::SameLine();
-        if (mcButton("HOME NETWORK", tabW, homeTab)) homeTab = true;
+        if (mcButton("HOME NETWORK", tabW, homeTab)) { homeTab = true; if (!idleLobby) { mc2::net::closeLobby(); lobbySearch = false; } }
         coopProofItem("TabHome");
     }
     ImGui::Dummy(ImVec2(0, 2 * s));
@@ -604,7 +627,7 @@ void mc2::coop_page::draw() {
             internetPage.consented = true;
             internetPage.service = mc2::net::makeLobbyService(serviceAddress());
             internetPage.match.emplace(*internetPage.service, mc2::net::internetNat());
-        } else if (!internetPage.consented) drawConsent(homeTab);
+        } else if (!internetPage.consented) drawConsent();
         else drawInternetPart(selected);
     } else if (internetRunning && !state.offered) {
         bool closeNow = false;
@@ -613,7 +636,7 @@ void mc2::coop_page::draw() {
         drawWaitingRoom(state);
     } else if (!state.offered && state.opened && state.error.empty()) {
         ImGui::Dummy(ImVec2(0, 10 * s));
-        heading(state.hosting ? "HOSTING" : "JOINING");
+        heading(mc2::coop_page::waitingHeading(state.hosting, lobbySearch));
         ImGui::TextUnformatted(state.hosting ? "Waiting for the other player..." : lobbySearch ? "Looking for a game on this network..." : "Connecting...");
         if (state.hosting) drawAddresses(addresses, hostedPort);
     }
@@ -634,7 +657,6 @@ void mc2::coop_page::draw() {
     if (back || (escapeDown && !escapeOwned)) coopOpen = false;
     ImGui::PopFont();
     ImGui::End();
-    ImGui::PopStyleVar(11);
-    ImGui::PopStyleColor(23);
+    mc2::coop_page::popPageStyle();
     if (!coopOpen) { mc2::net::closeLobby(); internetClose(); }
 }

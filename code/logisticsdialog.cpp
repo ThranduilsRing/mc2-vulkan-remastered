@@ -29,6 +29,7 @@ LogisticsDialog.cpp			: Implementation of the LogisticsDialog component.
 #include"logisticsdialog.h"
 #include "menu_focus.h"   // ACCESS-10: a keyboard-focused button owns Enter
 #include "../GuiRuntime/PlayerFrontEnd.h"
+#include "../GuiRuntime/GuiRuntime.h"
 #include "campaign_preview.h"
 #include "imgui.h"
 #include "vfs.h"
@@ -989,10 +990,14 @@ void LogisticsSaveDialog::renderLoadFromFile()
 	draw->AddRect( ImVec2( x, y ), ImVec2( x + w, y + h ), ink );
 	const float size = h * 0.55f;
 	const char* label = "LOAD FROM FILE";
-	const ImVec2 text = ImGui::GetFont()->CalcTextSizeA( size, FLT_MAX, 0.f, label );
-	draw->AddText( ImGui::GetFont(), size, ImVec2( x + ( w - text.x ) * 0.5f, y + ( h - text.y ) * 0.5f ), ink, label );
+	ImFont* font = static_cast<ImFont*>( GuiRuntime::FindUiFont( "agency", static_cast<int>( size + 0.5f ) ) );
+	if ( !font )
+		font = ImGui::GetFont();
+	const float fontPx = font->FontSize;
+	const ImVec2 text = font->CalcTextSizeA( fontPx, FLT_MAX, 0.f, label );
+	draw->AddText( font, fontPx, ImVec2( x + ( w - text.x ) * 0.5f, y + ( h - text.y ) * 0.5f ), ink, label );
 	if ( !loadFileError.empty() )
-		draw->AddText( ImGui::GetFont(), h * 0.42f, ImVec2( x - w * 0.15f, y + h * 1.15f ), IM_COL32( 255, 80, 60, 255 ), loadFileError.c_str() );
+		draw->AddText( font, h * 0.42f, ImVec2( x - w * 0.15f, y + h * 1.15f ), IM_COL32( 255, 80, 60, 255 ), loadFileError.c_str() );
 	ImGui::End();
 	ImGui::PopStyleVar();
 }
@@ -1418,25 +1423,20 @@ void LogisticsSaveDialog::updateMissionInfo()
 		if ( resourcePointsLabel )
 		{
 			const char* moneyLabel = MC2Strings::GetStockByLegacyId( IDS_RP );
-			char moneyLine[256];
-			if ( moneyLabel && std::strchr( moneyLabel, '%' ) )
-				std::snprintf( moneyLine, sizeof( moneyLine ), moneyLabel, cBills );
-			else
-				std::snprintf( moneyLine, sizeof( moneyLine ), "RESOURCE POINTS:  %ld", cBills );
-			strcat( real, moneyLine );
+			const char* pattern = moneyLabel && std::strchr( moneyLabel, '%' ) ? moneyLabel : "RESOURCE POINTS:  %ld";
+			strcat( real, mc2::groupedNumberIn( pattern, cBills ).c_str() );
 		}
 		else
-			strcat( real, mc2msg::message<IDS_DIALOG_CBILLS>( cBills ).c_str() );
+		{
+			const char* pattern = MC2Strings::GetStockByLegacyId( IDS_DIALOG_CBILLS );
+			strcat( real, mc2::groupedNumberIn( pattern ? pattern : "C-BILLS : %ld", cBills ).c_str() );
+		}
 		strcat( real, "\n" );
 
-		time_t time = file.getFileMTime();
-		struct tm* ptm = localtime(&time);
-
-		char* timeStr = gos_GetFormattedTime( ptm->tm_hour, ptm->tm_min, ptm->tm_sec );
-		char* dateStr = gos_GetFormattedDate( 0, ptm->tm_year + 1900, ptm->tm_mon + 1, ptm->tm_mday );
-
-
-		strcat( real, mc2msg::message<IDS_DIALOG_TIME>( dateStr, timeStr ).c_str() );
+		const std::string stamp = mc2::formatSaveStamp( file.getFileMTime() );
+		std::string timeLine = mc2msg::message<IDS_DIALOG_TIME>( stamp.c_str(), "" );
+		while ( !timeLine.empty() && timeLine.back() == ' ' ) timeLine.pop_back();
+		strcat( real, timeLine.c_str() );
 
 
 		setDefsElementText( kSvInfoKey, real );
@@ -1603,17 +1603,24 @@ void LogisticsSaveDialog::render()
     if ((bCampaign || bLoad) && ImGui::GetCurrentContext() && enterAnim.isDone() && !exitAnim.isAnimating()) {
         float x, y, w, h;
         if (getDefsElementScreenRect("game.mcl_sm.button.delete_button", x, y, w, h)) {
-            ImGui::SetNextWindowPos(ImVec2(x, y - 3 * h));
-            ImGui::SetNextWindowSize(ImVec2(w, 2.8f * h));
+            const std::vector<std::string> lines = ( bLoad && !bCampaign && !gameListBox.GetItemCount() )
+                ? std::vector<std::string>{"No saved games yet"} : mc2::authorLines(campaignAuthor);
+            ImFont* font = static_cast<ImFont*>(GuiRuntime::FindUiFont("agency", static_cast<int>(h * 0.5f + 0.5f)));
+            if (!font) font = ImGui::GetFont();
+            float textW = 0.f;
+            for (const auto& line : lines)
+                textW = std::max(textW, font->CalcTextSizeA(font->FontSize, FLT_MAX, 0.f, line.c_str()).x);
+            const float lineH = font->FontSize + ImGui::GetStyle().ItemSpacing.y;
+            ImGui::SetNextWindowPos(ImVec2(x + w, y - 3 * h), ImGuiCond_Always, ImVec2(1.f, 0.f));
+            ImGui::SetNextWindowSize(ImVec2(textW + 4.f, static_cast<float>(lines.size()) * lineH + 4.f), ImGuiCond_Always);
             ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
             ImGui::Begin("##campaign_author", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoInputs);
-            ImGui::SetWindowFontScale(h / 32.0f);
+            ImGui::PushFont(font);
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.52f, 0, 1));
-            if ( bLoad && !bCampaign && !gameListBox.GetItemCount() )
-                ImGui::TextWrapped("No saved games yet");
-            else
-                ImGui::TextWrapped("Author: %s", campaignAuthor.c_str());
+            for (const auto& line : lines)
+                ImGui::TextUnformatted(line.c_str());
             ImGui::PopStyleColor();
+            ImGui::PopFont();
             ImGui::End();
             ImGui::PopStyleVar();
         }

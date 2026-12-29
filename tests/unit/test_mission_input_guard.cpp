@@ -40,4 +40,6 @@ TEST_CASE("fixture amounts and team ids reject NaN, inf and out-of-range input")
     CHECK(fixtureTeamOk(7, 8));
     CHECK_FALSE(fixtureTeamOk(8, 8));
     CHECK_FALSE(fixtureTeamOk(-2, 8));
+    CHECK(fixtureTeamOk(1, 2));        // mission with only teams 0 and 1 (mc2_03)
+    CHECK_FALSE(fixtureTeamOk(2, 2));
 }

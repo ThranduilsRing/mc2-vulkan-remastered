@@ -721,6 +721,7 @@ void UiDefs::GameOSPage::update(LogisticsScreen* target, int xOffset, int yOffse
     // so a camera viewport left over from a mission cannot resize its hit areas.
     const bool clicked = userInput->isLeftClick();
     const bool released = userInput->leftMouseReleased();
+    const bool mouseDown = userInput->getMouseLeftButtonState() == MC2_MOUSE_DOWN;
     const int mx = static_cast<int>(std::floor(userInput->normMouseX() * impl->localWidth)) - xOffset;
     const int my = static_cast<int>(std::floor(userInput->normMouseY() * impl->localHeight)) - yOffset;
 
@@ -834,10 +835,8 @@ void UiDefs::GameOSPage::update(LogisticsScreen* target, int xOffset, int yOffse
         // Sync persistent pressed state (checkbox/radio) from the legacy aButton.
         // This ensures initial state (set by reset()) is reflected visually, and
         // that toggle state persists after handleMessage() flips the legacy button.
-        {
-            aButton* syncBtn = target->getButton(static_cast<long>(messageId));
-            if (syncBtn) e.pressed = syncBtn->isPressed();
-        }
+        aButton* syncBtn = target->getButton(static_cast<long>(messageId));
+        if (syncBtn) e.pressed = syncBtn->isPressed();
 
         const bool enabled = isButtonEnabled(target, e);
         // An invisible element is not drawn and takes no pointer: a hidden pair (UNDO/RESET of the other layout) never fires.
@@ -853,7 +852,9 @@ void UiDefs::GameOSPage::update(LogisticsScreen* target, int xOffset, int yOffse
                 // ACCESS-10: Enter/Space on the focused button sends the click's message (no sticky pressed state).
                 target->handleMessage(aMSG_LEFTMOUSEDOWN, static_cast<unsigned long>(messageId));
                 mc2::menufocus::noteActivated(target, static_cast<unsigned long>(messageId));
-            } else if (released) {
+            } else if (released || (!syncBtn && e.buttonStyle == UiElement::ButtonStyle::Normal && !mouseDown)) {
+                // A defs-only push button whose click opened a window or dialog missed its release frame while update was skipped:
+                // without a legacy aButton to sync from, its pressed state would stay lit after the pointer left.
                 e.pressed = false;
             }
             e.isHovered = insideElement && !e.pressed;

@@ -22,6 +22,7 @@
 #include "Gates/render_options_cfg.h"
 #include "../3rdparty/include/nlohmann/json.hpp"
 #include <algorithm>
+#include <cmath>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -391,8 +392,7 @@ static void drawCommunityCredits() {
         const auto openURL = ImGui::GetPlatformIO().Platform_OpenInShellFn;
         ImGui::GetPlatformIO().Platform_OpenInShellFn = [](ImGuiContext*, auto url) { return mc2::platform::OpenUrl(url) == 0; };
         ImGui::TextLinkOpenURL("Wolfman", "https://mc2x.net/");
-        ImGui::SameLine(); ImGui::TextUnformatted("and Magic,");
-        ImGui::TextUnformatted("supported by many, many others.");
+        ImGui::SameLine(0, 0); ImGui::TextUnformatted(" and Magic, supported by many, many others.");
         ImGui::Spacing();
         ImGui::TextUnformatted("A special thank-you to alariq for the OpenGL/Linux port that this project builds on.");
         ImGui::TextLinkOpenURL("alariq's OpenGL/Linux port", "https://github.com/alariq/mc2");
@@ -408,12 +408,23 @@ static void drawCommunityCredits() {
                 return mc2::ui_chrome::parseCredits(stream ? std::string(std::istreambuf_iterator<char>(stream), {})
                                                            : std::string("CREDITS.txt is missing from this installation."));
             }();
-            for (size_t i = 0; i < credits.sections.size(); ++i) {
-                ImGui::PushID(static_cast<int>(i));
-                if (ImGui::CollapsingHeader(credits.sections[i].title.c_str()))
-                    ImGui::TextUnformatted(credits.sections[i].body.c_str());
-                ImGui::PopID();
+            // Whole rows only: the list is as high as a whole number of headers, and while all are closed it scrolls by whole rows.
+            const float rowH = ImGui::GetFrameHeightWithSpacing();
+            const float listH = std::max(rowH, std::floor((ImGui::GetContentRegionAvail().y - ImGui::GetTextLineHeightWithSpacing()) / rowH) * rowH);
+            static bool anyOpen = false;
+            if (ImGui::BeginChild("##credits_rows", ImVec2(0, listH), ImGuiChildFlags_None)) {
+                if (!anyOpen && ImGui::GetIO().MouseWheel == 0.f) ImGui::SetScrollY(std::min(ImGui::GetScrollMaxY(), std::round(ImGui::GetScrollY() / rowH) * rowH));
+                anyOpen = false;
+                for (size_t i = 0; i < credits.sections.size(); ++i) {
+                    ImGui::PushID(static_cast<int>(i));
+                    if (ImGui::CollapsingHeader(credits.sections[i].title.c_str())) {
+                        anyOpen = true;
+                        ImGui::TextUnformatted(credits.sections[i].body.c_str());
+                    }
+                    ImGui::PopID();
+                }
             }
+            ImGui::EndChild();
         }
         ImGui::TextUnformatted("Free forever.");
         ImGui::PopTextWrapPos();

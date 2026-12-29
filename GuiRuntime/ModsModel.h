@@ -80,6 +80,12 @@ inline Saved readSaved(std::string_view cfg, std::string_view mountedMod, std::s
     return saved;
 }
 
+// The saved choice differs from what is mounted now: the campaign mod row compares the campaign mods, every other pack the dependency lists.
+inline bool restartPending(const PackRow& row, std::string_view savedMod, std::string_view savedDeps, std::string_view liveMod, std::string_view liveDeps) {
+    if (row.id == savedMod || row.id == liveMod) return savedMod != liveMod;
+    return contains(savedDeps, row.id) != contains(liveDeps, row.id);
+}
+
 // The texture pack named in a dependency list ("" = none).
 inline std::string texturePackIn(const std::vector<PackRow>& rows, std::string_view deps) {
     std::string pick;
