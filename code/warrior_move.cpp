@@ -763,19 +763,6 @@ long MechWarrior::calcMovePath (long selectionIndex, unsigned long moveParams) {
 			return(LastMoveCalcErr = NO_ERR);
 		}
 
-		// NEW: Now, our goal will be determined by our current global step in our global
-		// path. Our moveOrders goal will contain our final goal of the entire global
-		// path. Thus, our local (current) goal may not nec. be the same as our moveOrders
-		// (final) goal...
-		long prevThruArea = -1;
-		long prevGoalDoor = -1;
-		if ((curGlobalStep > 0) && (curGlobalStep < (numGlobalSteps - 1))) {
-			GlobalPathStep prevGlobalStep = moveOrders.globalPath[curGlobalStep - 1];
-			prevThruArea = moveOrders.globalPath[curGlobalStep - 1].thruArea;
-			prevGoalDoor = moveOrders.globalPath[curGlobalStep - 1].goalDoor;
-			land->cellToWorld(prevGlobalStep.goalCell[0], prevGlobalStep.goalCell[1], start);
-		}
-
 		// A loaded save is file content: a step or door outside the map drops the route and replans, like a truncated saved route.
 		{
 			const GlobalMapPtr doorMap = GlobalMoveMap[myVehicle->getMoveLevel()];
@@ -795,6 +782,19 @@ long MechWarrior::calcMovePath (long selectionIndex, unsigned long moveParams) {
 				clearMovePath(1);
 				return(LastMoveCalcErr = NO_ERR);
 			}
+		}
+
+		// NEW: Now, our goal will be determined by our current global step in our global
+		// path. Our moveOrders goal will contain our final goal of the entire global
+		// path. Thus, our local (current) goal may not nec. be the same as our moveOrders
+		// (final) goal...
+		long prevThruArea = -1;
+		long prevGoalDoor = -1;
+		if ((curGlobalStep > 0) && (curGlobalStep < (numGlobalSteps - 1))) {
+			GlobalPathStep prevGlobalStep = moveOrders.globalPath[curGlobalStep - 1];
+			prevThruArea = moveOrders.globalPath[curGlobalStep - 1].thruArea;
+			prevGoalDoor = moveOrders.globalPath[curGlobalStep - 1].goalDoor;
+			land->cellToWorld(prevGlobalStep.goalCell[0], prevGlobalStep.goalCell[1], start);
 		}
 
 		GlobalPathStepPtr globalStep = &moveOrders.globalPath[curGlobalStep];
