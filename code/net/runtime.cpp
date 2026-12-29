@@ -724,8 +724,35 @@ bool enterRoom() {
     return true;
 }
 namespace {
+// Removes the stamp folders of earlier lobbies. Only a plain folder named by digits (our own stamp) directly in mp-sessions, never a link or
+// junction, and never one touched within a day (a second running game keeps writing its logs there).
+void pruneOldLobbyDirectories() {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const auto root = fs::absolute("mp-sessions", ec);
+    if (ec || fs::symlink_status(root, ec).type() != fs::file_type::directory) return;
+    const auto cutoff = fs::file_time_type::clock::now() - std::chrono::hours(24);
+    for (fs::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
+        const auto name = it->path().filename().string();
+        if (name.empty() || name.find_first_not_of("0123456789") != name.npos) continue;
+        std::error_code entryError;
+        if (fs::symlink_status(it->path(), entryError).type() != fs::file_type::directory || entryError) continue;
+        auto newest = fs::last_write_time(it->path(), entryError);
+        bool linked = false;
+        for (fs::directory_iterator child(it->path(), entryError), childEnd; !entryError && child != childEnd; child.increment(entryError)) {
+            std::error_code childError;
+            const auto type = fs::symlink_status(child->path(), childError).type();
+            if (childError || (type != fs::file_type::regular && type != fs::file_type::directory)) { linked = true; break; }
+            const auto written = fs::last_write_time(child->path(), childError);
+            if (!childError && written > newest) newest = written;
+        }
+        if (entryError || linked || newest > cutoff) continue;
+        fs::remove_all(it->path(), entryError);
+    }
+}
 void prepareLobbyDirectory() {
     if (!explicitUserDirectory) {
+        pruneOldLobbyDirectories();
         previousUserDirectory = userDirectory;
         ownsUserDirectory = true;
         const auto stamp = std::chrono::system_clock::now().time_since_epoch().count();
@@ -2015,6 +2042,23 @@ void testUserDirectoryLifecycle() {
             closeLobby();
             CHECK((RecordedSession::closedWith == Session::closeLeft) == (guestCase && !failed));
         }
+    }
+    SUBCASE("a new lobby removes only old digit-named session folders") {
+        namespace fs = std::filesystem;
+        const auto old = fs::file_time_type::clock::now() - std::chrono::hours(48);
+        for (const auto* name : {"111", "222", "keepme"}) {
+            fs::create_directories(root / "mp-sessions" / name);
+            std::ofstream(root / "mp-sessions" / name / "stdout.log") << "x";
+        }
+        for (const auto* name : {"111", "keepme"}) {
+            fs::last_write_time(root / "mp-sessions" / name / "stdout.log", old);
+            fs::last_write_time(root / "mp-sessions" / name, old);
+        }
+        redirect();
+        CHECK_FALSE(fs::exists(root / "mp-sessions" / "111"));
+        CHECK(fs::exists(root / "mp-sessions" / "222"));
+        CHECK(fs::exists(root / "mp-sessions" / "keepme"));
+        closeLobby(); restored();
     }
     SUBCASE("lobby file IO is deferred and pending loads cancel or fail cleanly") {
         executable = root / "fixture.exe";
