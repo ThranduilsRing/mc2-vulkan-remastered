@@ -379,6 +379,8 @@ static void note_wine_version()
 // ---------------------------------------------------------------------------
 // Stack walk into a stack buffer (produces the crash.txt body)
 // ---------------------------------------------------------------------------
+static char g_fatalReason[512];   // set by crashbundle_fatal before the synthetic exception runs the pipeline
+
 static size_t format_crash_txt(EXCEPTION_POINTERS* ep, char* out, size_t cap)
 {
     size_t pos = 0;
@@ -410,6 +412,7 @@ static size_t format_crash_txt(EXCEPTION_POINTERS* ep, char* out, size_t cap)
     sbuff(out, cap, &pos, "Mission: %s\n", mn);
     if (g_systemText[0]) sbuff(out, cap, &pos, "System:\n%s", g_systemText);
     if (g_vkStateText[0]) sbuff(out, cap, &pos, "Last Vulkan state:\n%s", g_vkStateText);
+    if (g_fatalReason[0]) sbuff(out, cap, &pos, "Reason: %s\n", g_fatalReason);
     sbuff(out, cap, &pos, "\nStack:\n");
 
     HANDLE proc = GetCurrentProcess();
@@ -1051,6 +1054,7 @@ void crashbundle_fatal(std::string_view what)
     const size_t rn = what.size() < sizeof ring - 1 ? what.size() : sizeof ring - 1;
     memcpy(ring, what.data(), rn);
     ring[rn] = 0;
+    memcpy(g_fatalReason, ring, rn + 1);
     crashbundle_append(ring);
     CONTEXT ctx;
     RtlCaptureContext(&ctx);
