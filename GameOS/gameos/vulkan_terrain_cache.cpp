@@ -257,7 +257,8 @@ TerrainCacheBake terrainCacheUpdate(TerrainIsland* s, const Mc2TerrainTier1Feed&
     Hash hard;
     hard.add(u.mapSide, u.halfMap, u.colormapReady, u.atlasTopLeftX, u.atlasTopLeftY, u.atlasOneOverWorldUnits);
     if (const auto* fields = gos_TerrainFieldStore()) hard.add(fields->heightGeneration());
-    hard.add(s->colormapVersionImported, s->colormapShoreVersionImported, s->colormapCookParams,
+    // The version says an import was asked for, the view says it landed: until then the residency service hands out a placeholder.
+    hard.add(s->colormapVersionImported, s->colormapTexture.view(), s->colormapShoreVersionImported, s->colormapCookParams,
              s->colormapBreakup, s->shoreMaskVersionImported, s->grassAlbedoTexture.view(),
              s->concreteDetailTexture.view(), u.groundAoMaterial, u.groundAoSource);
     Hash soft;
@@ -269,7 +270,8 @@ TerrainCacheBake terrainCacheUpdate(TerrainIsland* s, const Mc2TerrainTier1Feed&
              u.normalCliffPeriod, u.normalCliffStrength, u.normalCementPeriod, u.normalCementStrength);
     soft.add(s->heightVersionCopied, s->cementVersionCopied, s->visualHeightVersionCopied,
              s->cementVersionImported, s->materialSurfaceVersion, s->materialTypesVersion, s->materialControlVersion,
-             s->materialCoverageVersion, s->matNormalVersionImported, s->bakedDetailVersion, s->forestTreeVersionImported);
+             s->materialCoverageVersion, s->materialTexture.view(), s->matNormalVersionImported, s->matNormalTexture.view(),
+             s->bakedDetailVersion, s->forestTreeVersionImported);
     {
         EnvironmentUBO env;
         mc2::environment::fillGpu(visualTuning_environment(), mc2SceneLightScale(), env,
