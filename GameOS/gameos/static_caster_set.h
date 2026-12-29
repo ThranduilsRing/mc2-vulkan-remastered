@@ -95,9 +95,8 @@ public:
     uint64_t loadSnapshot(std::vector<GpuStaticPropInstance>& leaves) const { leaves = loadLeaves_; return loadHash_; }
     // Only the first mask of a set uses the load snapshot; later full rebakes include consumed edits.
     // With a hidden category the bake resolves the live set instead: the load snapshot holds every caster.
-    // The snapshot is used only while no caster edit has applied since it was taken: after a destruction the live leaves are the truth.
     uint64_t resolveForBake(uint64_t bakedSetVersion, std::vector<GpuStaticPropInstance>& leaves) const {
-        return bakedSetVersion != version() && loadDeltaVersion_ == deltaVersion_ && casterCategoryMask() == (RenderCore::kSceneProps | RenderCore::kSceneTrees) ? loadSnapshot(leaves) : resolve(leaves);
+        return bakedSetVersion != version() && casterCategoryMask() == (RenderCore::kSceneProps | RenderCore::kSceneTrees) ? loadSnapshot(leaves) : resolve(leaves);
     }
     // Logs the entries whose leaves differ from the load snapshot ([SHADOW_BAKE] caster drift): what moved between load and the bake.
     uint32_t logDriftSinceLoad(uint32_t maxLines) const;   // returns the number of drifted entries
@@ -126,7 +125,6 @@ private:
     std::vector<std::pair<uint32_t, uint32_t>> loadRanges_;   // per entry: first leaf and count in loadLeaves_
     uint64_t loadHash_ = 0;
     uint64_t deltaVersion_ = 0;
-    uint64_t loadDeltaVersion_ = 0;   // deltaVersion_ when the load snapshot was taken
     uint64_t version_ = 0;
     uint32_t nextGameHandle_ = 1;
     bool building_ = false;
