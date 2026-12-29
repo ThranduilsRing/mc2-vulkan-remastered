@@ -208,7 +208,9 @@ void	ControlGui::toggleHoldPosition()
 			Mover* pMover = Team::home->getMover( i );
 			if ( pMover->isSelected() && commanderIsHome(pMover->getCommander()) )
 			{
-				if (pMover->getPilot()->getCurTacOrder()->code != TACTICAL_ORDER_NONE) {
+				// Only a running attack takes the new range, in place: resubmitting the order would clear its queued successors.
+				const auto curCode = pMover->getPilot()->getCurTacOrder()->code;
+				if ((curCode == TACTICAL_ORDER_ATTACK_OBJECT) || (curCode == TACTICAL_ORDER_ATTACK_POINT)) {
 					pMover->getPilot()->getCurTacOrder()->attackParams.range = static_cast<FireRangeType>(pMover->attackRange);
 					if (pMover->attackRange == FIRERANGE_CURRENT)
 						pMover->getPilot()->getCurTacOrder()->attackParams.pursue = false;
@@ -217,7 +219,6 @@ void	ControlGui::toggleHoldPosition()
 					else
 						pMover->getPilot()->getCurTacOrder()->attackParams.pursue = true;
 					pMover->getPilot()->getCurTacOrder()->pack(nullptr, nullptr);
-					pMover->handleTacticalOrder(*pMover->getPilot()->getCurTacOrder());
 				}
 			}
 		}
