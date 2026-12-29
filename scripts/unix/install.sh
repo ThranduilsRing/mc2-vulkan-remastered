@@ -93,10 +93,7 @@ game=$(absolute "$game")
 settle_state() {   # game, rc of the finish
     ss_root="$1/.mc2-update"
     [ "$(sed -n 1p "$ss_root/state.txt" 2>/dev/null)" = applying ] || return 0
-    for ss_pid in $(cat "$ss_root/helper.pid" 2>/dev/null); do
-        case $ss_pid in ""|*[!0-9]*) continue ;; esac
-        ! kill -0 "$ss_pid" 2>/dev/null || return 0
-    done
+    if helper_alive "$1"; then return 0; fi
     [ ! -f "$1/.mc2-new/.ready" ] || return 0
     ss_ver=$(sed -n 's/^version=//p' "$1/.mc2-engine" 2>/dev/null)
     if [ "$2" -eq 0 ] && [ -n "$ss_ver" ] && [ -d "$ss_root/$ss_ver" ]; then ss_text=done

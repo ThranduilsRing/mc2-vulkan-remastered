@@ -137,9 +137,10 @@ env PATH="$work/bin:$PATH" STOP_COUNT="$work/count" STOP_AFTER=4 sh "$bigpkg/ins
 cp -R "$pend" "$work/one"; sh "$work/one/.mc2-new/install.sh" --finish --game "$work/one"; ref=$(tree "$work/one")
 [ "$(ls "$work/one/shaders/vulkan" | grep -c '^b')" = 150 ] || bad "a lone finisher lost shaders"
 # state.txt "applying" after the launcher finished the swap: done; a live helper: untouched; a killed unpacking (nothing pending): failed
-rm -rf "$work/st"; cp -R "$pend" "$work/st"; mkdir -p "$work/st/.mc2-update/2.0.0"; echo applying > "$work/st/.mc2-update/state.txt"; echo $$ > "$work/st/.mc2-update/helper.pid"
+stand "$work/scr" 30; hp=$stand_pid; rm -rf "$work/st"; cp -R "$pend" "$work/st"; mkdir -p "$work/st/.mc2-update/2.0.0"; echo applying > "$work/st/.mc2-update/state.txt"; echo "$hp" > "$work/st/.mc2-update/helper.pid"
 cp -R "$work/st" "$work/st2"; sh "$work/st/.mc2-new/install.sh" --finish --game "$work/st"
 [ "$(cat "$work/st/.mc2-update/state.txt")" = applying ] || bad "a live helper's applying was settled"
+kill "$hp" 2>/dev/null || true
 rm -f "$work/st2/.mc2-update/helper.pid"; sh "$work/st2/.mc2-new/install.sh" --finish --game "$work/st2"
 [ "$(cat "$work/st2/.mc2-update/state.txt")" = done ] || bad "a finished swap left state.txt at applying"
 g=$work/st3; mkgame "$g"; mkdir -p "$g/.mc2-update"; echo applying > "$g/.mc2-update/state.txt"; sh "$pkg/install.sh" --finish --game "$g"
