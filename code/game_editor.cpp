@@ -974,7 +974,7 @@ void bind() {
             for (long handle = 1; handle <= ObjectManager->getMaxObjects(); ++handle) {
                 auto* candidate = ObjectManager->get(handle);
                 if (!candidate || !candidate->getExists() || used.count(candidate) || candidate->isMover()) continue;
-                const auto* type = candidate->getObjectType();
+                auto* type = candidate->getObjectType();
                 if (!type || static_cast<std::uint32_t>(type->getObjTypeNum()) != entity.objectNumber) continue;
                 const auto position = candidate->getPosition();
                 if (std::hypot(position.x - entity.position[0], position.y - entity.position[1]) >= 1.0) continue;
