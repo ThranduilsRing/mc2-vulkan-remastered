@@ -400,7 +400,11 @@ extern "C" int mc2_vk_water_island_prewarm(int w,int h) {
     }
     auto* s=parkedIsland();
     if (![&] { MC2_LOAD_SCOPE("water.hdriShore"); return ensure_hdri(s, mc2vk::hdriCpuGeneration()) && ensure_shore(s); }()) return 0;
-    if (!ensure_shore_surface(s, std::nullopt)) return 0;   // the water elevation is not known yet: an atoll map bakes its two fields with the first water frame
+    // Terrain init sets the mission water level (gos_SetWaterElevation) before prewarm; the first native draw passes the same value, so an atoll
+    // map bakes its two fields once, here, under the key the first frame will use.
+    const gosPostProcess* const missionPost = getGosPostProcess();
+    const std::optional<float> missionWater = missionPost ? std::optional<float>(missionPost->getWaterElevation()) : std::nullopt;
+    if (!ensure_shore_surface(s, missionWater)) return 0;
     if(!s->native) s->native=std::make_unique<mc2vk::NativeProducers>();
     if (![&] { MC2_LOAD_SCOPE("water.pipelines"); return s->native->prewarmPipelines(ctx); }()) return 0;
     if (![&] { MC2_LOAD_SCOPE("water.native"); return prepareNative(s, ctx); }()) return 0;
@@ -410,6 +414,12 @@ extern "C" int mc2_vk_water_island_prewarm(int w,int h) {
     if (s->mapHasWater && reflect_live_active() && !s->mirrorRefused) {
         if (![&] { MC2_LOAD_SCOPE("water.planarProps"); return mc2::waterplanar::prewarmProps(s->planarProps, w, h); }()) return 0;
         MC2_LOAD_SCOPE("water.planarTerrain"); (void)mc2::waterplanar::prewarmTerrain(s->planarTerrain, w, h);
+    }
+    // Low / Medium baked reflections: create the bake resources and run the synchronous bake at load, not in the first gameplay frame.
+    // Incomplete inputs (no lighting snapshot or terrain feed yet) return true here and the draw path retries as before.
+    if (s->mapHasWater && missionWater && reflect_bake_active()) {
+        MC2_LOAD_SCOPE("water.reflectBake");
+        (void)prepare_reflect_bake(s, *missionWater);
     }
     // The shore FFT pipeline and the wave-packet bake are otherwise built inside the first drawn frame (the draw path retries on failure).
     {
