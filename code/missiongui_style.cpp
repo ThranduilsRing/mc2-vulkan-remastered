@@ -1431,8 +1431,10 @@ int MissionInterfaceManager::update( bool leftClickedClick, bool rightClickedCli
 					MPlayer->sendPlayerOrder(&tacOrder, false, 1, &pMover);
 					}
 				else if (pMover->getPilot()) {
-					pMover->getPilot()->setExecutingQueue(true);
-					pMover->getPilot()->executeTacOrderQueue();
+					// Same path as the waypoint appends: handleTacticalOrder starts the queue (mover_combat.cpp).
+					TacticalOrder tacOrder;
+					tacOrder.init(ORDER_ORIGIN_PLAYER, TACTICAL_ORDER_WAYPOINTS_DONE);
+					pMover->handleTacticalOrder(tacOrder);
 				}
 			}
 		}
