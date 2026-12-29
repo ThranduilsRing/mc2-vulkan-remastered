@@ -1049,8 +1049,6 @@ void validateSessionAt(float now, bool presentation) {
 void validateSessionSim() { validateSessionAt(scenarioTime, false); }
 void validateSessionPresentation() { validateSessionAt(mc2::render_view::clock().scenarioTime, true); }
 
-static float s_prevX = -1.0f, s_prevY = -1.0f;   // the pointer baseline for relative aim; negative = none (first placement, menu, focus, recentering, view change)
-
 void sampleFrameInput() {
 	mc2::overlap::assertSimQuiescent("pilot::sampleFrameInput");   // Main, logic phase: the input accumulators and the session are the tick's, and no tick may be reading them
 	validateSessionPresentation();
@@ -1064,7 +1062,7 @@ void sampleFrameInput() {
 	s_pilotHint = enabled() && !mc2::render_view::hud().ended && !g.mech && loadingDoorsOpen() &&
 		(hintNow < 8.0f || (g.hintFromTime > -900.0f && hintNow >= g.hintFromTime && hintNow < g.hintFromTime + 8.0f));
 	if (!enabled() || !userInput) return;
-	if (s_menuOpen) { g.mouseAccX = g.mouseAccY = 0.0f; s_prevX = s_prevY = -1.0f; return; }   // the in-mission menu owns keys and mouse: no steering, no fire
+	if (s_menuOpen) { g.mouseAccX = g.mouseAccY = 0.0f; return; }   // the in-mission menu owns keys and mouse: no steering, no fire
 	{   // frame cost per view: wall time between render frames, averaged over 120-frame windows
 		static auto s_prev = std::chrono::steady_clock::now();
 		static int s_key = -2, s_n = 0;
@@ -1118,6 +1116,7 @@ void sampleFrameInput() {
 	in.twistKey = axis(userInput->getKeyDown(KEY_Q), userInput->getKeyDown(KEY_E));
 	// Mouse: RELATIVE movement since the last frame, accumulated until a sim tick consumes it (a pointer parked at an edge, or one
 	// that never moved, must not read as a held twist). Right = twist right, up = aim up.
+	static float s_prevX = -1.0f, s_prevY = -1.0f;
 	const float nx = userInput->normMouseX(), ny = userInput->normMouseY();
 	// A pointer that jumps (window focus, first placement) is not a drag: only small per-frame travel counts.
 	if (s_prevX >= 0.0f && std::fabs(nx - s_prevX) < 0.2f && std::fabs(ny - s_prevY) < 0.2f) { g.mouseAccX += nx - s_prevX; g.mouseAccY += ny - s_prevY; }
@@ -1170,7 +1169,7 @@ void sampleFrameInput() {
 		s_prevZ = zNow;
 		for (int i = 0; i < 4; ++i) s_prevT[i] = nowT[i];
 	}
-	in.jump = userInput->getKeyDown(KEY_J) || userInput->getKeyDown(KEY_SPACE);   // the raw key keeps the press edge across F8/F7; consumption is gated in simTickBegin. Space is the jump key, J stays as an alias
+	in.jump = userInput->getKeyDown(KEY_J) || userInput->getKeyDown(KEY_SPACE);   // Space is the jump key, J stays as an alias
 	{   // Lance orders (edge-triggered, journaled with the weapon ops): F1 follow me, F2 move to the reticle point, F3 attack the lock, F4 hold, F5 free fire (pilot only).
 		static bool s_prevF[5] = {};
 		const bool nowF[5] = {userInput->getKeyDown(KEY_F1), userInput->getKeyDown(KEY_F2), userInput->getKeyDown(KEY_F3), userInput->getKeyDown(KEY_F4), pilotOnly() && userInput->getKeyDown(KEY_F5)};
