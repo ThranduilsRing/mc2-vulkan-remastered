@@ -26,7 +26,7 @@ take_install_lock() {   # game
     [ -z "$install_lock" ] || return 0
     ti_lock="$1/.mc2-install.lock"; ti_try=0
     until mkdir "$ti_lock" 2>/dev/null; do
-        ti_try=$((ti_try + 1)); [ "$ti_try" -le 12 ] || die "the installation lock in $1 cannot be taken; check that the folder can be written, then start again in a minute."
+        ti_try=$((ti_try + 1)); [ "$ti_try" -le 12 ] || die "the installation lock in $1 cannot be taken; check that the folder can be written, then start again in a minute. If this stays, delete .mc2-install.lock and .mc2-install.lock.reclaim in that folder."
         ti_pid=$(cat "$ti_lock/pid" 2>/dev/null || true)
         if [ -n "$ti_pid" ] && kill -0 "$ti_pid" 2>/dev/null; then die "another installation into $1 is running; nothing was changed. Start again when it is done."; fi
         reclaim_install_lock "$ti_lock" "$ti_pid"
@@ -41,15 +41,18 @@ take_install_lock() {   # game
 reclaim_install_lock() {   # lock, observed pid
     rl_dir="$1.reclaim"
     if ! mkdir "$rl_dir" 2>/dev/null; then
-        if [ -n "$(find "$rl_dir" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then rm -rf "$rl_dir"; fi   # a remover that died
+        # a guard goes only when its owner is dead; time alone never removes one
+        rl_gp=$(cat "$rl_dir/pid" 2>/dev/null || true)
+        if [ -n "$rl_gp" ] && ! kill -0 "$rl_gp" 2>/dev/null; then rm -rf "$rl_dir"; fi
         return 0
     fi
+    printf '%s\n' "$$" > "$rl_dir/pid"
     rl_now=$(cat "$1/pid" 2>/dev/null || true)
     if [ "$rl_now" = "$2" ]; then
         if [ -n "$2" ]; then ! kill -0 "$2" 2>/dev/null && rm -rf "$1"
         elif [ -n "$(find "$1" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then rm -rf "$1"; fi
     fi
-    rmdir "$rl_dir" 2>/dev/null || true
+    rm -rf "$rl_dir"
     return 0
 }
 # One finisher at a time: the lock is a folder holding its owner's pid. The lock of a dead owner is moved away (one mv wins) and retaken.
@@ -311,6 +314,9 @@ new_engine=; [ "$game" != "$engine" ] && [ -z "$engine_ok" ] && new_engine=1
 if [ -n "$new_engine" ] || [ -n "$data_list" ]; then
     [ -n "$data_list" ] || [ "$(free_gb)" -ge 1 ] || die "about 1 GB free is needed in $game; there are $(free_gb) GB."
     take_install_lock "$game"
+    # Whatever the lock says, a staging folder that a living installer unpacks into is never deleted.
+    ow_pid=$(cat "$new/.owner" 2>/dev/null || true)
+    case $ow_pid in ""|*[!0-9]*|"$$") ;; *) ! kill -0 "$ow_pid" 2>/dev/null || die "another installation is unpacking into $game; nothing was changed. Start again when it is done." ;; esac
     [ ! -f "$new/.ready" ] || die "an earlier update is still waiting to be finished; everything was kept. Start the game again, then update again."
     rm -rf "$new"
     mkdir -p "$new/.mc2-factory"
