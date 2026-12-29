@@ -27,7 +27,9 @@ DWORD gosRendererAddFontBmpTexture(const char* textureName)
 {
     gosTexture* ptex = new gosTexture(gos_Texture_Alpha, textureName, 0, nullptr, 0, false);
     if(!ptex || !ptex->prepareSource()) {
+        delete ptex;   // a zero-sized texture must not be registered: the caller falls back to another font
         STOP(("Failed to create font texture: %s\n", textureName));
+        return 0;
     }
     return getGosRenderer()->addTexture(ptex);
 }
