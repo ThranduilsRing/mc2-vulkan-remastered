@@ -911,27 +911,28 @@ int MissionInterfaceManager::handleOrders( TacticalOrder& order)
 				}
 			else
 			{
-				order.attackParams.range = static_cast<FireRangeType>(pMover->attackRange);
-				if (order.code == TACTICAL_ORDER_ATTACK_OBJECT || order.code == TACTICAL_ORDER_ATTACK_POINT)
+				TacticalOrder moverOrder = order;	// per recipient: one unit's hold-position must not change the next unit's order
+				moverOrder.attackParams.range = static_cast<FireRangeType>(pMover->attackRange);
+				if (moverOrder.code == TACTICAL_ORDER_ATTACK_OBJECT || moverOrder.code == TACTICAL_ORDER_ATTACK_POINT)
 				{
 					// C / force-fire from here: explicit hold-position intent, so a unit stance cannot turn it back into pursuit.
 					if (controlGui.getFireFromCurrentPos())
-						order.attackParams.range = FIRERANGE_CURRENT;
+						moverOrder.attackParams.range = FIRERANGE_CURRENT;
 					// A mover set to Hold Position fires from where it stands whichever way the order was built.
-					if (order.attackParams.range == FIRERANGE_CURRENT)
-						order.attackParams.pursue = false;
+					if (moverOrder.attackParams.range == FIRERANGE_CURRENT)
+						moverOrder.attackParams.pursue = false;
 				}
-				order.pack( nullptr, nullptr );
+				moverOrder.pack( nullptr, nullptr );
 				if ( waypointDown() ) // way point one
 				{
-					pMover->handleTacticalOrder(order, 0, true);
+					pMover->handleTacticalOrder(moverOrder, 0, true);
 				}
 				else if ( controlGui.getMines() )
 				{
-					pMover->handleTacticalOrder(order, 0, true);
+					pMover->handleTacticalOrder(moverOrder, 0, true);
 				}
 				else
-					pMover->handleTacticalOrder(order);
+					pMover->handleTacticalOrder(moverOrder);
 			}
 
 		}

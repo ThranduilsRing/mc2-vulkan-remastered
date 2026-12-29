@@ -173,7 +173,10 @@ if (queuePlayerOrder)
 
 	if (!MPlayer && tacOrder.origin == ORDER_ORIGIN_PLAYER &&
 		tacOrder.code == TACTICAL_ORDER_WAYPOINTS_DONE) {
-		if (pilot && !pilot->getExecutingTacOrderQueue() && pilot->getNumTacOrdersQueued()) {
+		if (pilot && isJumping() && pilot->getNumTacOrdersQueued()) {
+			queueStartAfterLanding = true;	// the queue must not replace the jump in flight; updateJump starts it at landing
+		}
+		else if (pilot && !pilot->getExecutingTacOrderQueue() && pilot->getNumTacOrdersQueued()) {
 			pilot->setExecutingQueue(true);
 			pilot->executeTacOrderQueue();
 		}

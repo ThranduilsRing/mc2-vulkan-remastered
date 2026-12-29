@@ -925,6 +925,7 @@ public:
 
 		GameObjectWatchID	refitBuddyWID;
 		GameObjectWatchID	recoverBuddyWID;
+		bool				queueStartAfterLanding = false;	// waypoints were released while airborne; start the queue at landing (not saved)
 
 		decltype(MoverData::crashAvoidSelf) crashAvoidSelf;
 		decltype(MoverData::crashAvoidPath) crashAvoidPath;

@@ -97,6 +97,13 @@ bool BattleMech::updateJump (void) {
 		
 		if (launchingOrderStands)
 			pilot->getCurTacOrder()->setStage(3);	//We're done.
+		if (queueStartAfterLanding) {
+			queueStartAfterLanding = false;
+			if (!pilot->getExecutingTacOrderQueue() && pilot->getNumTacOrdersQueued()) {
+				pilot->setExecutingQueue(true);
+				pilot->executeTacOrderQueue();
+			}
+		}
 		return(true);
 	}
 
