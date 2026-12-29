@@ -104,7 +104,7 @@ settle_state() {   # game, rc of the finish
 The update was interrupted. Install it again."; fi
     printf '%s\n' "$ss_text" > "$ss_root/state.tmp" && mv -f "$ss_root/state.tmp" "$ss_root/state.txt" || true
 }
-[ -z "$finishonly" ] || { ss_rc=0; if ! (set -e; finish_swap "$game"); then ss_rc=1; fi; settle_state "$game" "$ss_rc"; exit 0; }
+[ -z "$finishonly" ] || { ss_rc=0; if ! (set -e; finish_swap "$game"); then ss_rc=1; fi; settle_state "$game" "$ss_rc"; exit "$ss_rc"; }
 [ -n "$check" ] || finish_swap "$game"      # an unfinished swap is finished first
 update=$(sed -n 's/^update=//p' "$engine/PACKAGE.txt")
 [ -n "$update" ] || die "PACKAGE.txt is damaged; extract the package again."
