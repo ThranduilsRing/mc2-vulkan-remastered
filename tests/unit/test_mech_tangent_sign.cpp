@@ -2,6 +2,9 @@
 // Mirror fixture for mechTangentSign: a quad and its UV-mirrored twin must get opposite handedness,
 // and a degenerate triangle must stay +1.
 #include "doctest.h"
+#include <atomic>
+#include <chrono>
+#include <thread>
 #include "../../GameOS/gameos/mech_tangent_sign.h"
 
 namespace {
@@ -76,4 +79,70 @@ TEST_CASE("MechLateQueue: arrival order, duplicates, drop, clear, ready")
     CHECK_FALSE(q.pending());
     CHECK_FALSE(q.isReady(&a, 0));
     CHECK(q.take().empty());
+}
+
+TEST_CASE("MechLateQueue: drop between take and stage skips the freed entry")
+{
+    MechLateQueue q; int a, sa;
+    REQUIRE(q.push(&a, &sa, 0));
+    const auto taken = q.take();
+    REQUIRE(taken.size() == 1);
+    CHECK_FALSE(q.push(&a, &sa, 0));      // still in flight: not queued twice
+    q.drop(&sa);                          // freed after take(), before staging
+    CHECK_FALSE(q.beginStage(taken[0]));  // staging must skip it
+    CHECK(q.push(&a, &sa, 0));            // dropped, not ready: the address may register again
+    const auto again = q.take();
+    REQUIRE(again.size() == 1);
+    CHECK(q.beginStage(again[0]));
+    CHECK_FALSE(q.endStage(again[0]));    // alive: keeps its staged records
+    q.drop(&a);                           // freed after staging, before finalize publishes it
+    CHECK_FALSE(q.markReady(&a, 0));      // a dead address is never marked ready
+    CHECK(q.push(&a, &sa, 0));            // so a later type at the address is not refused
+}
+TEST_CASE("MechLateQueue: empty-staging finalize still publishes a type without vertices")
+{
+    MechLateQueue q; int a, sa; struct Key { const void* type; int lod; };
+    REQUIRE(q.push(&a, &sa, 0));
+    const auto taken = q.take(); REQUIRE(taken.size() == 1);
+    REQUIRE(q.beginStage(taken[0]));
+    CHECK_FALSE(q.endStage(taken[0]));     // alive and staged, but it added no vertices
+    std::vector<Key> pending{{&a, 0}}; std::vector<const void*> erased;
+    bool finalized = false, uploaded = false;
+    CHECK(q.finishStagingPass(true, finalized, pending, [&] { uploaded = true; },
+        [&](const Key& k) { erased.push_back(k.type); }));
+    CHECK(finalized); CHECK_FALSE(uploaded);   // empty staging: no geometry uploaded
+    CHECK(pending.empty()); CHECK(erased.empty());
+    CHECK(q.isReady(&a, 0));               // published ready on the empty-staging exit too
+    CHECK_FALSE(q.push(&a, &sa, 0));       // finalized: not queued again
+}
+TEST_CASE("MechLateQueue: finalize publish erases a type dropped after staging")
+{
+    MechLateQueue q; int a, sa; struct Key { const void* type; int lod; };
+    REQUIRE(q.push(&a, &sa, 0));
+    const auto taken = q.take(); REQUIRE(taken.size() == 1);
+    REQUIRE(q.beginStage(taken[0])); CHECK_FALSE(q.endStage(taken[0]));
+    q.drop(&a);                            // freed after staging, before finalize publishes it
+    std::vector<Key> pending{{&a, 0}}; std::vector<const void*> erased;
+    bool finalized = false;
+    q.finishStagingPass(false, finalized, pending, [] {}, [&](const Key& k) { erased.push_back(k.type); });
+    CHECK(finalized); REQUIRE(erased.size() == 1); CHECK(erased[0] == &a);
+    CHECK_FALSE(q.isReady(&a, 0));         // a dead address is never ready; its index entry is erased
+    CHECK(q.push(&a, &sa, 0));             // so a later type at the address stages
+}
+TEST_CASE("MechLateQueue: drop waits for the one in-flight staging and marks it dead")
+{
+    MechLateQueue q; int a, sa;
+    REQUIRE(q.push(&a, &sa, 0));
+    const auto taken = q.take();
+    REQUIRE(taken.size() == 1);
+    const MechLateQueue::Entry e = taken[0];
+    REQUIRE(q.beginStage(e));
+    std::atomic<bool> dropped{false};
+    std::thread t([&] { q.drop(&a); dropped.store(true); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    CHECK_FALSE(dropped.load());          // drop() waits while geometry for the type is built
+    CHECK(q.endStage(e));                 // staging ended: drop() wakes and the caller rolls back
+    t.join();
+    CHECK(dropped.load());
+    CHECK_FALSE(q.beginStage(e));         // gone from the in-flight set
 }
