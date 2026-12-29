@@ -25,6 +25,7 @@ namespace mc2::net {
 void testLobbyPeerLoss();
 void testLobbyMountFailure();
 void testLobbyReadFailure();
+void testLobbyMark();
 void testLobbyReadBatching();
 void testContentLoadFailure();
 void testMissionLifecycle();
@@ -122,6 +123,7 @@ TEST_CASE("NetRuntime/automatic user directory lifecycle") { net::testUserDirect
 TEST_CASE("NetLobby/budgeted lobby read batching hashes identically to the fixed 8-file loop") { net::testLobbyReadBatching(); }
 TEST_CASE("NetLobby/peer loss after offer restores Host-Join controls") { net::testLobbyPeerLoss(); }
 TEST_CASE("NetLobby/match-data mount failure ends the lobby with an error and restores the user directory") { net::testLobbyMountFailure(); }
+TEST_CASE("NetLobby/a lobby folder is marked in use, and a failed mark is reported") { net::testLobbyMark(); }
 TEST_CASE("NetLobby/mid-batch read failure clears lobby read state and restores the user directory") { net::testLobbyReadFailure(); }
 TEST_CASE("NetRuntime/content load errors abort before LOADED or a simulation tick") { net::testContentLoadFailure(); }
 TEST_CASE("NetRuntime/terminal T row once per mission after the last H row") { net::testTerminalRow(); }
