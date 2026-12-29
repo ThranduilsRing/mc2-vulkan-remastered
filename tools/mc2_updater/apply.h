@@ -518,7 +518,8 @@ inline bool finish(const Options& o, const Journal& j) {
         if (!factorySetting(s.source)) continue;
         // A copy that fails must not end as finished: the next update would take our untouched setting for one the player changed. The old record
         // stays (the copy goes to a temp name first); no "finished" line, so the next start tries again.
-        const auto record = o.game / ".mc2-factory" / fromUtf8(s.source), temp = o.game / ".mc2-factory" / (fromUtf8(s.source) + ".tmp");
+        const auto record = o.game / ".mc2-factory" / fromUtf8(s.source);
+        const auto temp = o.game / ".mc2-factory" / fromUtf8(s.source + ".tmp");
         ec.clear();
         fs::create_directories(o.game / ".mc2-factory", ec);
         if (!ec) fs::copy_file(o.game / fromUtf8(s.target), temp, fs::copy_options::overwrite_existing, ec);
