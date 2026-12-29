@@ -854,6 +854,9 @@ void GameObjectManager::updateAppearancesOnly( bool terrain, bool movers, bool o
 					bool selected = vehicles[i]->isSelected();
 					int teamID = vehicles[i]->getTeamId();
 					vehicles[i]->getAppearance()->setObjectParameters(pos, rot, vehicles[i]->drawFlags, teamID, Team::getRelation(teamID, Team::home->getId()));
+					// setObjectParameters seeds the turret with the hull heading: put the simulated relative turret angle back.
+					if (vehicles[i]->gvPush.hasParams)
+						vehicles[i]->getAppearance()->setMoverParameters(vehicles[i]->turretRotation, vehicles[i]->gvPush.pitch, vehicles[i]->gvPush.roll, !vehicles[i]->pathLocks);
 					bool inView = vehicles[i]->getAppearance()->recalcBounds();
                     if (inView) ++moversInView; else ++moversOffscreen;
 					vehicles[i]->windowsVisible = turn;
