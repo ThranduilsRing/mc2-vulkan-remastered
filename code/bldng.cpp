@@ -1797,9 +1797,7 @@ void Building::Load (BuildingData *data, const short* extendedCells)
 	refitBuddyWID = data->refitBuddyWID;
 	parentId = data->parentId;
 	parent = data->parent;
-	// Controller membership is derived: the object-manager reconstruction loops assign flag and index afresh.
-	listID = 255;
-	setFlag(OBJECT_FLAG_CONTROLBUILDING, false);
+	listID = data->listID;
 	captureTime = data->captureTime;
 
 	moverInProximity = data->moverInProximity;
