@@ -510,15 +510,33 @@ inline bool undo(const Options& o, const Journal& j) {
 
 // After commit: record the factory settings as shipped, remove the emptied new folder. `old` stays until the game reached its menu (1559).
 // Once only (a "finished" line): a second run would record the player's later edits as the factory copy.
+// A record that cannot be written is never taken as done: the new copy goes through a flushed temp file and one rename (the old record stays
+// on any failure), update.log says so, and the next start tries again.
 inline bool finish(const Options& o, const Journal& j) {
-    const fs::path work = workFolder(o.game, j.version);
+    const fs::path work = workFolder(o.game, j.version), factory = o.game / ".mc2-factory";
     std::error_code ec;
     if (j.finished) return true;
+    bool recorded = true;
     for (const auto& s : j.plan) {
         if (!factorySetting(s.source)) continue;
-        fs::create_directories(o.game / ".mc2-factory", ec);
-        fs::copy_file(o.game / fromUtf8(s.target), o.game / ".mc2-factory" / fromUtf8(s.source), fs::copy_options::overwrite_existing, ec);
+        const auto dst = factory / fromUtf8(s.source), tmp = factory / fromUtf8(s.source + ".tmp");
+        ec.clear();
+        fs::create_directories(factory, ec);
+        if (!ec) {
+            removeFile(tmp);
+            fs::copy_file(o.game / fromUtf8(s.target), tmp, fs::copy_options::overwrite_existing, ec);
+        }
+        if (!ec && !syncFile(tmp)) ec = std::make_error_code(std::errc::io_error);
+        if (!ec) fs::rename(tmp, dst, ec);
+        if (ec) {
+            recorded = false;
+            const std::string why = ec.message();
+            std::error_code clean;
+            fs::remove(tmp, clean);
+            writeLog(o.game, "factory record " + s.source + " was not saved: " + why + "; the old record stays and the next start tries again");
+        }
     }
+    if (!recorded) return false;
     fs::remove_all(work / "new", ec);
     return durableAppend(work / "journal.txt", "finished");
 }
@@ -646,6 +664,8 @@ inline Outcome apply(const Options& o) {
     return runPlan(o, j);
 }
 
+inline void clearResumeTries(const fs::path& game);
+
 // For the game (1559): state.txt says applying = an update was cut off (a kill, a power cut). The command to start the helper copy of the
 // working folder again; it finishes or undoes and starts the game. Empty = nothing to do. The caller quits after starting it.
 inline std::vector<std::string> resumeCommand(const fs::path& game, int gamePid) {
@@ -662,7 +682,16 @@ inline std::vector<std::string> resumeCommand(const fs::path& game, int gamePid)
     std::error_code ec;
     if (!fs::exists(work / "mc2_updater.exe", ec)) return {};
     const auto j = readJournal(work);
-    if (!j || !(j->unfinished() || (j->committed && !j->finished))) return {};
+    if (!j || !(j->unfinished() || (j->committed && !j->finished))) {
+        // Nothing to resume: stopped before the journal said "begin" (the whole unpacking) or after an undo, so nothing in the game
+        // folder is ours. Settle the state so the game says it and offers the update again instead of staying at "applying".
+        if (!j || !j->begun || j->undone) {
+            writeState(game, "rolledback", "the update was stopped before it changed the game");
+            writeLog(game, "rolledback: the update was stopped before it changed the game");
+            clearResumeTries(game);
+        }
+        return {};
+    }
     return {toUtf8(work / "mc2_updater.exe"), "--game", toUtf8(game), "--zip", toUtf8(work / ("mc2-update-" + version + ".zip")),
             "--version", version, "--wait-pid", std::to_string(gamePid), "--restart"};   // UTF-8, as the other strings of the contract
 }

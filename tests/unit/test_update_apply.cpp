@@ -221,6 +221,37 @@ TEST_CASE("updater: an unchanged factory setting is replaced") {
     fs::remove_all(game);
 }
 
+TEST_CASE("updater: a factory record that cannot be written fails the finish, keeps the old record and is retried") {
+    const auto game = scratch("factory-fail");
+    auto o = install(game);
+    const auto factory = game / ".mc2-factory";
+    write(factory / "system.cfg", "system factory 0.2.1");
+#ifdef _WIN32
+    HANDLE held = CreateFileW((factory / "system.cfg").c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    REQUIRE(held != INVALID_HANDLE_VALUE);
+    const auto r = apply(o);
+    CloseHandle(held);
+    REQUIRE(r.result == Result::Failed);
+#else
+    fs::permissions(factory, fs::perms::owner_read | fs::perms::owner_exec);
+    const auto r = apply(o);
+    fs::permissions(factory, fs::perms::owner_all);
+    if (r.result == Result::Done) { fs::remove_all(game); return; }   // root ignores the folder mode
+    REQUIRE(r.result == Result::Failed);
+#endif
+    CHECK(read(factory / "system.cfg") == "system factory 0.2.1");   // the old record stays
+    CHECK(read(game / "system.cfg") == "system changed by the player");   // the player's setting is untouched
+    CHECK(read(game / "system.cfg.new") == "system factory 0.2.2");
+    const auto j = readJournal(workFolder(game, "0.2.2"));
+    REQUIRE(j);
+    CHECK_FALSE(j->finished);
+    CHECK(read(workRoot(game) / "update.log").find("system.cfg") != std::string::npos);
+    REQUIRE(apply(o).result == Result::Done);   // the next start records it once the folder can be written
+    CHECK(read(factory / "system.cfg") == "system factory 0.2.2");
+    CHECK(readJournal(workFolder(game, "0.2.2"))->finished);
+    fs::remove_all(game);
+}
+
 TEST_CASE("updater: a factory setting that cannot be read counts as changed and stays") {
     const auto game = scratch("unreadable");
     install(game);
@@ -405,6 +436,27 @@ TEST_CASE("updater: the game restarts an update cut off while applying") {
     CHECK(cmd[8] == "7");
     writeState(game, "done", "updated to 0.2.2");
     CHECK(resumeCommand(game, 7).empty());
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: an update cut off before the journal began ends rolled back with the notice again") {
+    const auto game = scratch("prebegin");
+    auto o = install(game);
+    const auto before = snapshot(game);
+    write(workFolder(game, "0.2.2") / "mc2_updater.exe", "helper");
+    REQUIRE(noteResumeTry(game));
+    writeState(game, "applying", "version 0.2.2");
+    CHECK(resumeCommand(game, 7).empty());   // no journal yet: killed while unpacking
+    CHECK(read(workRoot(game) / "state.txt").rfind("rolledback\n", 0) == 0);
+    CHECK(read(workRoot(game) / "state.txt").find("the update was stopped before it changed the game") != std::string::npos);
+    CHECK(read(workRoot(game) / "update.log").find("stopped before it changed the game") != std::string::npos);
+    CHECK(resumeTries(game) == 0);
+    CHECK(snapshot(game) == before);
+    writeState(game, "applying", "version 0.2.2");
+    write(workFolder(game, "0.2.2") / "journal.txt", "mc2-update-journal 1\nversion 0.2.2\n");
+    CHECK(resumeCommand(game, 7).empty());   // the plan is written but not "begin": nothing in the game folder changed
+    CHECK(read(workRoot(game) / "state.txt").rfind("rolledback\n", 0) == 0);
+    CHECK(snapshot(game) == before);
     fs::remove_all(game);
 }
 
