@@ -17,10 +17,12 @@ builds into a temp dir and compares hashes with the existing mod (reproducibilit
 from __future__ import annotations
 
 import argparse
+import contextlib
 import csv
 import hashlib
 import io
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -105,10 +107,19 @@ def package_ktx2(pkg):
     return [k for slot in ("albedo", "ao", "normal") if (k := pkg.get("materials", {}).get(slot, {}).get("ktx2"))]
 
 
+def recover_dir(out: Path):
+    """A process killed between `out -> .bak` and `new -> out` leaves only the .bak: it is the last good pack, put it back."""
+    bak = out.parent / f".{out.name}.bak"
+    if bak.is_dir() and not out.exists():
+        bak.rename(out)
+
+
 def swap_dir(new: Path, out: Path):
     """Replace `out` with the finished `new` dir: old -> .bak, new -> out, delete .bak.
-    A failed rename puts the old dir back; `out` is never left deleted or half-written."""
+    A failed rename puts the old dir back; `out` is never left deleted or half-written.
+    A .bak left by a killed run is restored first (recover_dir), never deleted while `out` is missing."""
     bak = out.parent / f".{out.name}.bak"
+    recover_dir(out)
     if bak.exists():
         shutil.rmtree(bak)
     had_old = out.exists()
@@ -124,20 +135,50 @@ def swap_dir(new: Path, out: Path):
         shutil.rmtree(bak, ignore_errors=True)
 
 
-def build(args, out: Path):
-    """Build into a sibling temp dir, validate, then swap it in; on any failure `out` is untouched."""
-    if out.exists() and (not out.is_dir() or (any(out.iterdir()) and not (out / "content" / "report.json").is_file())):
-        sys.exit(f"refusing to replace {out}: not a bt2018 pack (no content/report.json)")
-    stage = out.parent / f".{out.name}.new"
-    if stage.exists():
-        shutil.rmtree(stage)
+@contextlib.contextmanager
+def target_lock(out: Path):
+    """One importer at a time may recover, stage and swap `out`: the lock dies with its process, so a killed run leaves none behind.
+    A second importer is refused with a message; stages of killed runs (.<name>.new-*) are removed once the lock is held."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    handle = open(out.parent / f".{out.name}.lock", "a+b")
     try:
-        report = _build_into(args, stage)
-    except BaseException:           # includes the sys.exit() validation failures
-        shutil.rmtree(stage, ignore_errors=True)
-        raise
-    swap_dir(stage, out)
-    return report
+        if os.path.getsize(handle.name) == 0:   # a locked byte must exist; reading it while another importer holds it is refused
+            handle.write(b"x")
+            handle.flush()
+        handle.seek(0)
+        try:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise RuntimeError(f"another import is replacing {out.name}; wait for it to finish, then import again") from None
+        for stale in out.parent.glob(f".{out.name}.new-*"):
+            shutil.rmtree(stale, ignore_errors=True)
+        yield
+    finally:
+        handle.close()
+
+
+def build(args, out: Path):
+    """Build into a sibling temp dir, validate, then swap it in; on any failure `out` is untouched.
+    The whole run holds the target lock: a second builder is refused, it never deletes or promotes this one's stage."""
+    with target_lock(out):
+        recover_dir(out)
+        if out.exists() and (not out.is_dir() or (any(out.iterdir()) and not (out / "content" / "report.json").is_file())):
+            sys.exit(f"refusing to replace {out}: not a bt2018 pack (no content/report.json)")
+        stage = out.parent / f".{out.name}.new"
+        if stage.exists():
+            shutil.rmtree(stage)
+        try:
+            report = _build_into(args, stage)
+        except BaseException:           # includes the sys.exit() validation failures
+            shutil.rmtree(stage, ignore_errors=True)
+            raise
+        swap_dir(stage, out)
+        return report
 
 
 def _build_into(args, out: Path):

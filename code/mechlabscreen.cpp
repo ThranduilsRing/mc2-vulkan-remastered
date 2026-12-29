@@ -485,6 +485,9 @@ void MechLabScreen::begin()
 	bDragLeft= 0;
 	bErrorDlg = 0;
 
+	// begin() on a lab that already holds a working copy (Return to Game from the Main Menu) resumes that edit: its original
+	// cost and undo history stay, or the price of the refit would read zero and UNDO would be gone.
+	const bool resumed = pVariant != nullptr;
 	if ( !pVariant ) // if we are coming directly from the main menu
 	{
 		// getMechToModify() can return null when no mech is selected (e.g. forced
@@ -590,7 +593,8 @@ void MechLabScreen::begin()
 		}
 
 		textObjects[3].setText( pVariant->getChassisDisplayName().c_str() );
-		originalCost = pVariant->getCost();
+		if ( !resumed )
+			originalCost = pVariant->getCost();
 
 
 		const std::string mechArtBase = std::string( artPath ) + "MCL_MC_" + mc2::str::file_stem( pVariant->getFileName() );
@@ -624,7 +628,8 @@ void MechLabScreen::begin()
 		componentListBox.removeAllItems( 0 );
 
 		componentListBox.setType( COMPONENT_FORM_WEAPON_BALLISTIC, -1, -1 );
-		getButton( COMPONENT_FORM_WEAPON_BALLISTIC )->press( true );
+		if ( aButton* pBallistic = getButton( COMPONENT_FORM_WEAPON_BALLISTIC ) )
+			pBallistic->press( true );
 
 		updateDiagram();
 
@@ -642,7 +647,8 @@ void MechLabScreen::begin()
 
 
 	varName = variantList.EditBox().entry();
-	undoHistory.reset( *pVariant );	// UNDO goes back to this state at most
+	if ( !resumed )
+		undoHistory.reset( snapshot() );	// UNDO goes back to this state at most
 	addPreview = AddPreview{};
 
 	if ( pVariant->getChassis()->jumpJetsAllowed() )
@@ -824,7 +830,7 @@ void MechLabScreen::update()
 	if ( !pVariant || status != RUNNING )
 		return;
 
-	if ( userInput->ctrl() && userInput->getKeyDown( KEY_Z ) && !pDragComponent )
+	if ( userInput->ctrl() && gos_GetKeyStatus( KEY_Z ) == KEY_PRESSED && !pDragComponent )	// the press edge: a held key is one step
 		undoEdit();
 
 	// Release edge, as every other screen: the press that cancels a component drag must not also leave the lab.
@@ -880,6 +886,12 @@ void MechLabScreen::update()
 	}
 	for (const char* key : {"game.mcl_mc.button.add_component_button", "game.mcl_mc.button.remove_component_button", "game.mcl_mc.image.mcl_mc_3", "game.mcl_mc.image.for_remove_arrow"})
 		setDefsElementVisible(key, !locationViewActive());
+	// A reduced mod layout may lack a category's legacy button: its defs tab then takes no click.
+	for ( const auto& [key, id] : { std::pair{ "game.mcl_mc.button.energy_tab", long( COMPONENT_FORM_WEAPON_ENERGY ) },
+			std::pair{ "game.mcl_mc.button.ballistic_tab", long( COMPONENT_FORM_WEAPON_BALLISTIC ) },
+			std::pair{ "game.mcl_mc.button.missile_tab", long( COMPONENT_FORM_WEAPON_MISSILE ) },
+			std::pair{ "game.mcl_mc.button.heat_and_jump_jet_tab", long( COMPONENT_FORM_JUMPJET ) } } )
+		setDefsElementDisabled( key, !getButton( id ) );
 	// UNDO and RESET: one defs pair per layout (a mod's mcl_mc.fit may lack them: Ctrl+Z still works).
 	for (const bool inLocationView : {false, true})
 		for (const char* what : {"undo", "reset"})
@@ -1054,7 +1066,7 @@ void MechLabScreen::update()
 	textObjects[5].setColor( color );
 
 	if ( !pDragComponent )
-		undoHistory.observe( *pVariant );	// whatever changed the working copy this frame is one step
+		undoHistory.observe( snapshot() );	// whatever changed the working copy this frame is one step
 	updateAddPreview();
 	if ( addPreview.on )
 	{
@@ -1847,7 +1859,8 @@ int	MechLabScreen::handleMessage( unsigned long msg, unsigned long who)
 					pButton->press( 0 );
 				}
 			}
-			getButton( who )->press( 1 );
+			if ( aButton* pWho = getButton( who ) )
+				pWho->press( 1 );
 			componentListBox.setType( who, -1, -1);
 			break;
 		case	COMPONENT_FORM_JUMPJET:
@@ -1859,7 +1872,8 @@ int	MechLabScreen::handleMessage( unsigned long msg, unsigned long who)
 					pButton->press( 0 );
 				}
 			}
-			getButton( who )->press( 1 );
+			if ( aButton* pWho = getButton( who ) )
+				pWho->press( 1 );
 			{
 				// MC2_ENGINE_XL: surface XL engine components in the equipment tab
 				// so they can be installed (they bump speed at mission load).
@@ -2685,7 +2699,29 @@ void MechLabScreen::undoEdit()
 		soundSystem->playDigitalSample( LOG_WRONGBUTTON );
 		return;
 	}
-	restoreVariant( *previous );
+	// the layout first: restoreVariant redraws the diagram for the layout that is active
+	if ( previous->locations != mc2::options::current().mechLabLocations )
+		setLayoutPreference( previous->locations );
+	restoreVariant( previous->variant );
+	if ( !mc2::str::iequals( varName, previous->varName ) )
+	{	// the dropdown, the name and the reference readout go back with the parts
+		varName = previous->varName;
+		variantList.EditBox().setEntry( varName );
+		for ( long row = 0; row < variantList.ListBox().GetItemCount(); ++row )
+		{
+			const auto* item = dynamic_cast<aTextListItem*>( variantList.ListBox().GetItem( row ) );
+			if ( item && mc2::str::iequals( item->getText(), varName ) )
+			{
+				variantList.SelectItem( row );
+				// SelectItem leaves a pending pick that aComboBox::update() sends as aMSG_SELCHANGED: swapVariant would
+				// then put the catalog variant over the restored parts. Only the shown row moves.
+				variantList.ListBox().SelectItem( -1 );
+				break;
+			}
+		}
+		LogisticsVariant* named = LogisticsData::instance->getVariant( varName.c_str() ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
+		if ( named ) setCanonReadoutFor( named->getName() ); else canonReadout.clear();
+	}
 	MC2_LOG(Ui, Info, "mechlab: undo, {} steps left", undoHistory.depth());
 	soundSystem->playDigitalSample( LOG_SELECT );
 }
@@ -2732,9 +2768,9 @@ void MechLabScreen::resetToStock()
 	};
 	// A part is owned when the 'Mech had it on entry; otherwise it must be for sale.
 	std::map<int, int> owned;
-	if ( const LogisticsVariant* entry = undoHistory.entry() )
+	if ( const LabSnapshot* entry = undoHistory.entry() )
 	{
-		LogisticsVariant entryCopy( *entry );
+		LogisticsVariant entryCopy( entry->variant );
 		for ( LogisticsComponent* part : partsOf( entryCopy ) )
 			if ( part ) ++owned[part->getID()];
 	}
@@ -2992,6 +3028,12 @@ void MechLabScreen::applyLocationView( bool on )
 	const int stripped = pVariant ? ( fixedElectronics_ ? stripWeaponsKeepingElectronics( pVariant ) : pVariant->stripWeapons() ) : 0;
 	if ( stripped > 0 )
 		showDropRefusal( "All weapons removed. CANCEL brings them back." );
+	setLayoutPreference( on );
+	updateDiagram();
+}
+
+void MechLabScreen::setLayoutPreference( bool on )
+{
 	const auto previous = prefs.render;
 	prefs.render.mechLabLocations = on;
 	if ( !prefs.save() )
@@ -2999,7 +3041,11 @@ void MechLabScreen::applyLocationView( bool on )
 	auto options = mc2::options::current();
 	options.mechLabLocations = on;
 	mc2::options::publish( options );
-	updateDiagram();
+}
+
+MechLabScreen::LabSnapshot MechLabScreen::snapshot() const
+{
+	return LabSnapshot{ *pVariant, varName, mc2::options::current().mechLabLocations };
 }
 
 std::optional<MechLabScreen::PlacedAt> MechLabScreen::placeInPanel( LogisticsComponent* pComponent, int panel )

@@ -694,8 +694,9 @@ static void bufferAudio(VideoSession* s, VideoDecodeBudget& budget)
             int frames = swr_convert(s->swr, &pcm, capacity,
                 draining ? nullptr : const_cast<const uint8_t**>(af->extended_data), count);
             if (frames < 0) { markAudioStalled(s, "swr_convert error"); return; }
-            if (s->audioSidecar) {
-                const float gain = (snd->getDigitalMasterVolume() / 256.0f) * (snd->getBettyVolume() / 256.0f);
+            {
+                float gain = snd->getDigitalMasterVolume() / 256.0f;
+                if (s->audioSidecar) gain *= snd->getBettyVolume() / 256.0f;
                 auto* samples = std::bit_cast<int16_t*>(pcm);
                 for (int i = 0; i < frames * s->aOutChannels; ++i)
                     samples[i] = static_cast<int16_t>(samples[i] * gain);
@@ -806,6 +807,8 @@ bool video_update(VideoSession* s)
                  (!s->audioEOF || reinterpret_cast<SoundSystem*>(soundSystem)->videoPCMSamplesConsumed() < s->audioFramesQueued)))
                 return false;
             s->eof = true;
+            // The finished picture stays for replay; the PCM stream must not block later speech.
+            releaseVideoAudio(s);
             return true;
         }
         if (s->decodedPTS < 0.0)

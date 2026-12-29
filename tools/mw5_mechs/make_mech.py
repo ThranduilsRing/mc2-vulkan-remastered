@@ -256,8 +256,12 @@ def pack(recipe, work, install, mod_id):
     Image.open(work / "bake/alb.png").save(tgl / f"{stem}_alb.png")
     sys.argv = ["build_pack", "--install", str(install), "--recipe", str(recipe_path), "--glb", str(work / "final.glb"),
                 "--textures", str(cooked), "--loadout", str(work / "loadout.json"), "--mod-id", mod_id or recipe["mod"]["id"]]
-    build_pack.main()
-    (tgl / f"{stem}.glb").write_bytes((work / "final.glb").read_bytes())
+    build_pack.main()   # leaves the corrected GLB (forward axis, shutdown clips) in the pack: it is the published one
+    doc, _ = load_glb(tgl / f"{stem}.glb")
+    clips = {clip["name"] for clip in doc.get("animations", [])}
+    missing = [n for n in ("atlas_shutdownPwroff", "atlas_shutdownIdle", "atlas_shutdownPwron") if n not in clips]
+    if not any(n.get("name") == "mw5_forward" for n in doc["nodes"]) or (missing and "atlas_moveCoreIdle" in clips):
+        raise RuntimeError(f"published GLB lacks its forward-axis node or shutdown clips {missing}")
 
 
 def interior(recipe, work, install, mod_id):

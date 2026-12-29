@@ -432,6 +432,8 @@ void EditorInterface::handleMouseMove( int PosX, int PosY )
 // Mirrors the m_pDragAction teardown in handleLeftButtonUp below.
 void EditorInterface::notifyObjectDeleted( const EditorObject* pObj )
 {
+	if ( SelectionBrush* pSelectionBrush = dynamic_cast<SelectionBrush*>( curBrush ) )
+		pSelectionBrush->notifyObjectDeleted( pObj );
 	if ( m_pDragObject == pObj )
 	{
 		delete m_pDragAction;

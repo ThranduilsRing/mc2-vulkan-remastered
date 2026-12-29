@@ -164,7 +164,7 @@ bool startHelper(const Release& release) {
         std::error_code e;
         fs::copy_file(source, args.helper, fs::copy_options::overwrite_existing, e);
         bool ok = !e;
-        if (ok) ok = mc2::platform::SpawnBackground(helperCommand(args), log.string().c_str(), false, false).process != nullptr;   // not managed: it outlives the game, which quits now
+        if (ok) ok = mc2::platform::SpawnBackground(helperCommand(args), pathUtf8(log).c_str(), false, false).process != nullptr;   // not managed: it outlives the game, which quits now
         helperJob = ok ? 2 : 3;
     }).detach();
     return true;

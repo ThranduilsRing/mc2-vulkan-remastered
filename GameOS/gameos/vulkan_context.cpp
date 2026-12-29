@@ -3,6 +3,7 @@
 #include "../../RenderCore/TextureService.h"
 #include "../../RenderCore/EngineView.h"
 #include "load_scope.h"
+#include "../../code/job_system.h"   // poolGeneration()
 // vulkan_context.cpp
 //
 // VK-P13-SELECTOR-1 / T2 -- the standalone shared engine Vulkan context.
@@ -1527,6 +1528,11 @@ void VulkanContext::beginFrame() {
         }
     }
     frameRing_.beginFrame(f, slotFree);
+    // A mission load builds a new worker pool; the old threads are joined, so their lane indices go back to the registry (32 would run out after a few quickloads).
+    if (const uint64_t poolGen = mc2::jobs::poolGeneration(); poolGen != recordPoolGeneration_) {
+        recordPoolGeneration_ = poolGen;
+        recordPools_.recycleParticipants();
+    }
     recordPools_.beginFrame(static_cast<uint32_t>(f % kMaxFramesInFlight), slotFree,
                             [&](uint32_t slot, uint32_t participant) { vkResetCommandPool(device_, recordCmdPools_[slot][participant].get(), 0); });
     if (textures_ && slotFree) { ZoneScopedN("VKContext.TexturePump"); textures_->beginFrame(f, frameContext().slot); }

@@ -216,10 +216,10 @@ bool prepare_reflect_bake(WaterIsland* s, float water) {
             if (propContentChanged && plan.props) source += "registry;";
             const size_t propLen = source.size();
             // Weather also quantizes the flat-pad light in gamecam.cpp. Treat
-            // those steps as bounded lighting refreshes, not geometry edits.
+            // those steps, and the sun direction, as bounded lighting refreshes, not geometry edits.
             bool flatLightChanged = false;
             for (size_t i = 0; i < light.size(); ++i) {
-                if (i >= 12 && i <= 14) flatLightChanged |= b.light[i] != light[i];
+                if (i <= 2 || (i >= 12 && i <= 14)) flatLightChanged |= b.light[i] != light[i];   // sun direction (0-2) is a bounded refresh too: an animated sun pitch must not rebake every frame
                 else if (b.light[i] != light[i]) source += "light[" + std::to_string(i) + "];";
             }
             if (b.water != water) source += "water;";

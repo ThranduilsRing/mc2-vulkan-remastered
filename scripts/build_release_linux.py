@@ -39,6 +39,19 @@ MIN_ELF = b"\x7fELF"
 SPV_MANIFEST = "shaders/vulkan/SPV-MANIFEST.txt"
 STOCK_PAK = "paks/stock.mc2pak"
 MAX_ELF_BYTES = 120 * 1024 * 1024   # a release executable is stripped of debug info (about 30 MB for mc2)
+REQUIRED_FFMPEG = ("libavcodec.so.63", "libavformat.so.63", "libavutil.so.61", "libswresample.so.7", "libswscale.so.10")
+
+
+def missing_ffmpeg(tarball: Path) -> list[str]:
+    """The required FFmpeg libraries that the finished archive lacks or carries as something other than an x86-64 ELF."""
+    found = set()
+    with tarfile.open(tarball, "r:gz") as archive:
+        for member in archive:
+            if member.isfile() and member.name in {f"lib/{name}" for name in REQUIRED_FFMPEG}:
+                head = archive.extractfile(member).read(20)
+                if len(head) == 20 and head[:4] == MIN_ELF and head[4] == 2 and head[5] == 1 and head[18:20] == b"\x3e\x00":
+                    found.add(member.name[4:])
+    return [name for name in REQUIRED_FFMPEG if name not in found]
 
 
 def is_elf(path: Path) -> bool:
@@ -82,8 +95,8 @@ def copy_zip(archive: Path, stage: Path, skip) -> int:
 
 
 def is_data(name: str) -> bool:
-    """Game data that Windows and Linux share; the default Magic packs under mods/ ship with the engine."""
-    return name.startswith(("data/", "paks/", "art/")) or (name.startswith("mods/") and not name.startswith("mods/magic-"))
+    """Game data that Windows and Linux share; only the three default engine packs under mods/ ship with the engine."""
+    return build_release_macos.is_data(name)
 
 
 def zip_names(archive: Path) -> list[str]:
@@ -124,6 +137,9 @@ def stage_linux_files(stage: Path, install: Path, editor: Path | None, shaders: 
             raise SystemExit(f"[linux-release] non-ELF {library}")
         (stage / "lib").mkdir(exist_ok=True)
         shutil.copyfile(library, stage / "lib" / library.name)
+    absent_libs = [name for name in REQUIRED_FFMPEG if not (stage / "lib" / name).is_file()]
+    if absent_libs:
+        raise SystemExit(f"[linux-release] {install / 'lib'} lacks the required FFmpeg libraries: {', '.join(absent_libs)}")
     spirv =sorted((install / "shaders" / "vulkan").glob("*.spv"))
     have = {item.name for item in spirv}
     absent = [name for name in shaders if name not in have]
@@ -134,12 +150,16 @@ def stage_linux_files(stage: Path, install: Path, editor: Path | None, shaders: 
     (stage / "shaders" / "vulkan").mkdir(parents=True, exist_ok=True)
     for item in spirv:
         shutil.copyfile(item, stage / "shaders" / "vulkan" / item.name)
+    build_release_macos.stage_shore_foam(stage)
     (stage / "run-mc2").write_bytes(lf_bytes((REPO / "scripts" / "run-mc2-linux.sh").read_bytes()))
     for name in ("CREDITS.txt", "EULA.txt", "LICENSE", "LICENSES.md", "microsoft-files.txt", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.txt"):
         shutil.copyfile(REPO / name if name == "LICENSE" else REPO / "release" / "notices" / name, stage / name)
     shutil.copytree(REPO / "release" / "licenses", stage / "licenses", dirs_exist_ok=True)
     # libc++, libc++abi and libunwind are linked into the Linux mc2 statically: ship their licence with it
     shutil.copyfile(REPO / "scripts" / "linux" / "LLVM-libcxx.txt", stage / "licenses" / "LLVM-libcxx.txt")
+    # the vendored libunwind and Linux Syscall Support (crashpad) notices, byte for byte
+    shutil.copyfile(REPO / "3rdparty" / "sentry-native" / "vendor" / "libunwind" / "COPYING", stage / "licenses" / "libunwind-COPYING.txt")
+    shutil.copyfile(REPO / "3rdparty" / "sentry-native" / "external" / "crashpad" / "third_party" / "lss" / "lss" / "LICENSE", stage / "licenses" / "lss-LICENSE.txt")
     # the shared notices name only the Windows DLLs and the macOS dylibs: the Linux FFmpeg needs its own source offer
     shutil.copyfile(REPO / "scripts" / "linux" / "FFmpeg-Linux.txt", stage / "licenses" / "FFmpeg-Linux.txt")
     (stage / "icons").mkdir(exist_ok=True)   # the engine sets the window icon from icons/mc2.png (gos_render.cpp)
@@ -240,6 +260,7 @@ def main() -> int:
         violations = release_asset_guard.scan(partial, extra_executables=())
         if args.bundle_data and STOCK_PAK not in {path for path, _, _ in rows}:
             violations.append(f"{STOCK_PAK}: a data-included bundle must carry the stock pak")
+        violations += [f"lib/{name}: the archive lacks this required FFmpeg library" for name in missing_ffmpeg(partial)]
         for violation in violations:
             print(f"[linux-release] guard: {violation}")
         if violations:

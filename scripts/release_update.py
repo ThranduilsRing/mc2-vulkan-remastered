@@ -334,7 +334,8 @@ def head_files(repo: Path, current: dict[str, Member] | None = None) -> dict[str
     files.update(converter_files(repo))
     files.update(python_files(repo, current) if current is not None else {})
     files["modkit/START-HERE.txt"] = (repo / "scripts/release_modkit_start_here.txt").read_bytes()
-    files["CREDITS.txt"] = (repo / "release" / "notices" / "CREDITS.txt").read_bytes()
+    for notice in ("CREDITS.txt", "THIRD_PARTY_NOTICES.txt", "THIRD_PARTY_NOTICES.md"):
+        files[notice] = (repo / "release" / "notices" / notice).read_bytes()
     return files
 
 
@@ -358,8 +359,9 @@ INSTALL_STEP = """1) This update (@ZIP@, @MB@ MB) brings MechCommander 2 Remaste
    mods are not touched. Do not start the game until the extraction has finished.
 
    Changed system.cfg or hiprefs.cfg yourself? Copy it out of the install folder first and put it back after the
-   extraction: extracting by hand replaces it. Only the in-game UPDATE button, from 0.2.2 on, keeps your copy and puts
-   ours beside it as system.cfg.new or hiprefs.cfg.new.
+   extraction: extracting by hand replaces it. The same holds for any file you edited under mods/magic-* (the mods that
+   ship with the game). Only the in-game UPDATE button, from 0.2.2 on, keeps your copy and puts ours beside it as
+   system.cfg.new, hiprefs.cfg.new or <file>.new.
 
    New to the game? Download the @BASE_VERSION@ base zips (mc2-base-pt1.zip and mc2-base-pt2.zip, required) and, if you want
    the community campaigns, mc2-campaigns-pt1.zip and mc2-campaigns-pt2.zip, plus SHA256SUMS.txt, from the @BASE_VERSION@ release page:
@@ -387,7 +389,7 @@ INSTALL_STEP = """1) This update (@ZIP@, @MB@ MB) brings MechCommander 2 Remaste
 README_STEP = """This release is an update package: @ZIP@ (@MB@ MB). It is extracted over the @BASE_VERSION@ game and brings it to @VERSION@.
 
 - **Already playing @BASE_VERSION@:** close the game and extract @ZIP@ into your install folder, allowing replacement.
-  Saves, `options.cfg` and mods are not touched. A `system.cfg` or `hiprefs.cfg` you changed is replaced: copy it out first and
+  Saves, `options.cfg` and mods are not touched. A `system.cfg`, `hiprefs.cfg` or a file of the shipped `mods/magic-*` mods you changed is replaced: copy it out first and
   put it back afterwards. Only the in-game UPDATE button, from 0.2.2 on, keeps yours and puts ours beside it as `.new`.
 - **New to the game:** download the @BASE_VERSION@ base archives (`mc2-base-pt1.zip`, `mc2-base-pt2.zip`, required) and, for the
   community campaigns, `mc2-campaigns-pt1.zip` and `mc2-campaigns-pt2.zip` from the @BASE_VERSION@ release page

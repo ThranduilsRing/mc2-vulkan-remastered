@@ -405,8 +405,8 @@ S098 | 3rdparty/sentry-native/vendor/stb_sprintf.h -> 2
 
 MCO / MechCommander Omnitech compatibility script
 
-tools/mc2_import/shims/corebrain.abx is the original compiled MCO corebrain
-from the MechCommander Omnitech distribution, credited to its original authors.
+tools/mc2_import/shims/corebrain.abx is the MCO corebrain script (ABL source; its header credits the MC2 dev team,
+modified by Magic) from the MechCommander Omnitech distribution, credited to its original authors.
 Project and source downloads: https://www.moddb.com/mods/mechcommander-omnitech
 Original rights and notices continue to apply.
 The bundled community campaigns are included with attribution to their makers;

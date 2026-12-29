@@ -344,6 +344,7 @@ void
 	m_minimumChildSeed = spec->m_minimumChildSeed;
 	m_maximumChildSeed = spec->m_maximumChildSeed;
 	m_state = spec->m_state;
+	m_inactive = spec->m_inactive;
 
 }
 
@@ -576,6 +577,14 @@ bool gosFX::Effect::Execute(ExecuteInfo *info)
 	Check_Object(this);
 	Check_Pointer(info);
 	Verify(IsExecuted());
+
+	// A disabled spec runs nothing: no loop restart, no child events, no children kept alive.
+	if (m_specification && m_specification->m_inactive)
+	{
+		m_children.clear();
+		Kill();
+		return false;
+	}
 
 	// Q2-S0 instrumentation only (no behavior change). Coarse Tracy zone +
 	// inclusive-cycle bucket for the per-effect base Execute.

@@ -83,6 +83,23 @@ TEST_CASE("fresh install ships non-weapon effects ON even from the minprefs fall
 	CHECK(d.get("orgprefs.cfg") == want);
 }
 
+TEST_CASE("an empty user folder is seeded from the installation's factory files, never over existing ones") {
+	Dir install;
+	const fs::path user = install.p / "user";
+	fs::create_directories(user);
+	CHECK(mc2::prefs::initPreferences(user, install.p));
+	CHECK(install.get("user/options.cfg") == HI);
+	CHECK(install.get("user/orgprefs.cfg") == HI);
+	install.put("user/options.cfg", "USER\n");
+	CHECK_FALSE(mc2::prefs::initPreferences(user, install.p));   // the second launch keeps the user's file
+	CHECK(install.get("user/options.cfg") == "USER\n");
+	fs::remove(user / "options.cfg");
+	fs::remove(user / "orgprefs.cfg");
+	fs::remove(install.p / "hiprefs.cfg");
+	CHECK(mc2::prefs::initPreferences(user, install.p));   // no hiprefs.cfg: minprefs.cfg is the fallback
+	CHECK(install.get("user/options.cfg") == "MIN\n");
+}
+
 TEST_CASE("an existing options.cfg keeps the owner's UseNonWeaponEffects value") {
 	Dir d;
 	const std::string owner = "b UseNonWeaponEffects = false\r\nb AsyncMouse = FALSE\r\n";

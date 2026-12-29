@@ -387,7 +387,7 @@ class GameObjectManager {
 
 		GroundVehiclePtr getVehicle (long vehicleIndex);
 
-		GroundVehiclePtr getOpenVehicle (void);
+		GroundVehiclePtr getOpenVehicle (long* openIndex = nullptr);
 
 		TerrainObjectPtr getTerrainObject (long terrainObjectIndex);
 

@@ -76,6 +76,8 @@ gosFont* gosFont::load(const char* fontFile) {
     const char* glyphName = glyphPath.c_str();
 
     DWORD tex_id = gosRendererAddFontBmpTexture(textureName);
+    if (tex_id == INVALID_TEXTURE_ID)
+        return nullptr;   // no bitmap: the caller's fallback font runs
 
     gosFont* font = new gosFont();   // ref-counted, private dtor: stays raw (destroy())
     const bool glyphsLoaded = gos_load_glyphs(glyphName, font->gi_);

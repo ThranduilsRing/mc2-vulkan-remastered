@@ -164,3 +164,21 @@ TEST_CASE("menu focus/keyboard activation hand-off reaches only the owning scree
     CHECK(id == 4242);
     CHECK_FALSE(mf::takeActivated(&missionPage, id));   // taken: a held key never repeats it
 }
+
+TEST_CASE("menu focus/the focus ring is the one keyboard owner while a group is open") {
+    int parent = 0, tabPage = 0;
+    CHECK_FALSE(mf::takeKeyboardClaim());    // nothing claimed: ImGui keeps its navigation
+    mf::setGroup(&parent, &tabPage, true);   // a group alone (mission selection) claims nothing
+    CHECK_FALSE(mf::takeKeyboardClaim());
+    mf::claimKeyboard();                     // Options updating: ImGui does not also act on Tab / Enter / Space
+    CHECK(mf::takeKeyboardClaim());
+    CHECK_FALSE(mf::takeKeyboardClaim());    // Options closed (no more claims): the next frame gives ImGui its keys back
+    mf::setGroup(&parent, &tabPage, false);
+}
+
+TEST_CASE("menu focus/Tab leaves a capturing list, the arrows do not") {
+    CHECK(mf::leavesList(K::Next));
+    CHECK(mf::leavesList(K::Prev));
+    CHECK_FALSE(mf::leavesList(K::Up));
+    CHECK_FALSE(mf::leavesList(K::None));
+}

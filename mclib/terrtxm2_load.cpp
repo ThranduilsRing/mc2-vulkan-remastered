@@ -76,7 +76,8 @@ void startDetailPrefetch(SidecarPrefetch& prefetch, std::string_view fileName) {
     }
     prefetch.start(mc2::terrain::kForestFloorSource);
     prefetch.start(mc2::terrain::kBeachSandSource);
-    if (!biome && !LookupModOwner(rockPath)) {
+    // The baked set is used only with the stock turf and sand layers (turf && sand in the material block): a grass or dirt override never uses it.
+    if (!biome && !LookupModOwner(rockPath) && !LookupModOwner(grassPath) && !LookupModOwner(dirtPath)) {
         static const char* const kBakedNames[10] = {"grass_L", "dirt_L", "rock_L", "forest_L", "grass_D", "dirt_D", "rock_D", "forest_D", "grass_F", "dirt_F"};
         for (const char* name : kBakedNames) prefetch.start(std::string("data/terrain_layers/baked/") + name + ".tga");
     }

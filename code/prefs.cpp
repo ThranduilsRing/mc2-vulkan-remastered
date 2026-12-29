@@ -18,6 +18,8 @@
 #include "Gates/render_options_publish.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
 #include "../GuiRuntime/AutoQuality.h"
+#include "Gates/preferences_cfg.h"
+#include <algorithm>
 #include "logisticsdata.h"
 #include "autosave.h"
 #include "Gates/gamepad_bindings.h"
@@ -31,6 +33,10 @@ namespace mc2vk { void setFsrBelowNative(bool on); }   // GameOS/gameos/vk_upsca
 #include "../GameOS/gameos/fullscreen_transition.h"
 #include "../GameOS/gameos/early_cfg.h"
 extern long GameVisibleVertices;
+#ifndef VIEWER
+extern int savePreferenceHotKeys(std::string&);   // code/missiongui_debugkeys.cpp
+extern unsigned long long preferenceHotKeysFingerprint();
+#endif
 
 namespace {
 // FULLSCREEN-RES: the display refused a resolution (or the fullscreen entry): forget the unapplied size and keep the one really in effect.
@@ -81,13 +87,39 @@ int CPrefs::applyPrefs(bool applyRes) {
             const auto previous = prefs.render;
             const auto previousLoaded = prefs.loadedValues_;
             prefs.render = options;
+            // A --classic-assets / --remastered-assets launch shows its value in the screen: unless the player changed that row, an unrelated save keeps the stored choice.
+            if (mc2::options::g_buildingArtCommandLine >= 0 && options.remasteredBuildings == (mc2::options::g_buildingArtCommandLine != 0))
+                prefs.render.remasteredBuildings = previous.remasteredBuildings;
             // Ray tracing the card cannot do is forced off in what the game reads, never in the file: keep the saved choice for an RT card.
             if (!mc2::options::rtSupported()) { prefs.render.rtSunShadows = previous.rtSunShadows; prefs.render.rtTreeShadows = previous.rtTreeShadows; }
             // The first save from the options screen writes every graphics key, so an automatic choice becomes the player's saved choice.
-            if (aq::g_chosen.active)
-                std::erase_if(prefs.loadedValues_, [](const auto& v) { return mc2::options::find(v.key) != nullptr; });
+            // The object toggles live in Preferences, not RenderOptions: an automatic choice owns them with the render keys.
+            const auto graphicsKey = [](const auto& v) {
+                return mc2::options::find(v.key) != nullptr || v.key == "HighObjectDetail" || v.key == "UseNonWeaponEffects" || v.key == "Shadows"; };
+            // A save that leaves every render value as it was (the Video card pick) keeps the automatic choice live: it is not the player's graphics choice yet.
+            const bool firstExplicit = aq::g_chosen.active && !(prefs.render == previous);
+            if (aq::g_chosen.active && !firstExplicit && prefs.sourceText_.empty()) {
+                // No options.cfg yet: save() would create it with every key. Create it with the other preferences only, so the next launch still picks by card.
+                auto values = prefs.snapshotValues();
+                std::erase_if(values, graphicsKey);
+                std::string text = mc2::options::rewritePreferences(prefs.sourceText_, {}, values);
+#ifndef VIEWER
+                savePreferenceHotKeys(text);
+#endif
+                if (!prefs.writeText(std::move(text))) { prefs.render = previous; return false; }
+                for (const auto& v : values) {
+                    const auto at = std::find_if(prefs.loadedValues_.begin(), prefs.loadedValues_.end(), [&](const auto& old) { return old.key == v.key; });
+                    if (at != prefs.loadedValues_.end()) *at = v; else prefs.loadedValues_.push_back(v);
+                }
+#ifndef VIEWER
+                prefs.loadedKeyboard_ = preferenceHotKeysFingerprint();
+#endif
+                return true;
+            }
+            if (firstExplicit)
+                std::erase_if(prefs.loadedValues_, graphicsKey);
             if (!prefs.save()) { prefs.render = previous; prefs.loadedValues_ = previousLoaded; return false; }
-            aq::g_chosen = {};
+            if (firstExplicit) aq::g_chosen = {};
             return true;
         };
         PlayerFrontEnd::saveContentSettings = [](const std::vector<std::pair<std::string, std::string>>& values) {

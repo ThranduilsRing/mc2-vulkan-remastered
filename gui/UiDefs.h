@@ -61,6 +61,11 @@ inline float wheelNotches(float sdlWheelY) {
     return -sdlWheelY;
 }
 
+// A button takes the pointer only while it is drawn and no open drop-down covers it.
+inline bool buttonTakesPointer(bool visible, bool overPopup, bool inside) {
+    return visible && !overPopup && inside;
+}
+
 // Arrow keys are opt-in per list; a page that drives its own keyboard or the
 // KeyboardMenus button focus keeps the keys.
 inline bool listTakesArrowKeys(bool optedIn, bool pageOwnKeyboard, bool menuFocusActive) {

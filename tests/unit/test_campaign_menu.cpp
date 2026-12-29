@@ -234,6 +234,25 @@ TEST_CASE("campaign menu/each Game List row loads exactly the campaign file it n
     fs::remove_all(root);
 }
 
+TEST_CASE("campaign menu/a mixed-case campaign FIT, mission FIT and declared pack are found") {
+    using namespace PlayerFrontEnd;
+    const fs::path root = fs::temp_directory_path() / "mc2_case_fixture" / "mods";
+    fs::remove_all(root.parent_path());
+    put(root / "mixed" / "mod.json", "{\"id\":\"mixed\",\"type\":\"campaign\"}");
+    put(root / "mixed" / "data" / "campaign" / "Main.Fit", "[Campaign]\nst CampaignName = \"Mixed\"\n");
+    put(root / "mixed" / "data" / "missions" / "m1.Fit", "[MissionSettings]\n");
+    put(root / "mixed" / ".release-packs", "mod.mc2pak\n");
+    put(root / "mixed" / "Mod.MC2PAK", "x");
+    const auto mods = scanModCampaigns(root, true);
+    REQUIRE(mods.size() == 1);
+    CHECK(mods[0].campaigns.contains("Main"));
+    CHECK(mods[0].missions.size() == 1);
+    CHECK(mods[0].unavailable.empty());   // the declared pack is present under its physical spelling
+    fs::remove(root / "mixed" / "Mod.MC2PAK");
+    CHECK_FALSE(scanModCampaigns(root)[0].unavailable.empty());   // a genuinely absent pack still blocks the campaign
+    fs::remove_all(root.parent_path());
+}
+
 // Trigger: code/mploadmap.cpp Solo Missions list, code/mainmenu.cpp in-session pack mount.
 TEST_CASE("campaign menu/Solo Missions offers each playable mission of every installed mission pack") {
     using namespace PlayerFrontEnd;

@@ -5,6 +5,7 @@
 #include "load_scope.h"
 #include "Gates/gate.h"
 #include "Gates/render_options.h"
+#include "Gates/preferences_values.h"
 #include "hitch_stats.h"
 #include "vk_render_pass_timer.h"
 #include "vk_gpu_profile.h"   // VK-GPU-ZONES: MC2_VK_GPU_SCOPE
@@ -772,7 +773,7 @@ static void refresh_alpha_casters(ShadowIsland* s) {
 static bool mover_shadows_enabled() {
     static const bool enabled=mc2::gate::get<"MC2_SHADOW_ENABLE">();
     const auto* pp=getGosPostProcess();
-    return !mc2::options::leanShadows() && enabled && pp && pp->shadowsEnabled_;
+    return !mc2::options::leanShadows() && enabled && pp && pp->shadowsEnabled_ && mc2::options::runtimePreferences().useShadows;
 }
 
 // Geometry half of the bake inputs, shared by record_bake and the prewarm.
@@ -1303,8 +1304,8 @@ extern "C" void mc2_vk_shadow_island_run_movers(const float cameraRows[16], cons
     }
     const bool propsVisible = RenderCore::sceneCategoryVisible(RenderCore::kSceneProps);
     // Vehicles in the mech feed are clipped by shadow_mech.vert and cast through the prop feed.
-    const bool mechsVisible = !visualTuning_environment().lighting.night &&
-                              RenderCore::sceneCategoryVisible(RenderCore::kSceneMechs);
+    // Night keeps the directional moon shadow; the receivers attenuate it (nightShadowFade).
+    const bool mechsVisible = RenderCore::sceneCategoryVisible(RenderCore::kSceneMechs);
     { ZoneScopedN("DSP.RecordBake"); mc2_hitch2::Scope hs("dsp.rm.recordBake"); record_bake(s); }
     { ZoneScopedN("DSP.LocalShadows"); mc2_hitch2::Scope hs("dsp.rm.localShadows"); record_local_shadows(s); }   // LOCAL-LIGHTS-2
     const auto start=std::chrono::steady_clock::now();
@@ -1447,22 +1448,22 @@ extern "C" void* mc2_vk_shadow_island_get_local_atlas_view() {
 // first build of the map. A consumer pairs the view with the light matrix of the same generation.
 // With the bake on, the static map is the bake's D16 object map (terrain, buildings, trees and props with the same static light matrix).
 extern "C" void* mc2_vk_shadow_island_get_object_view() {
-    const auto* s=parkedIsland(); return s?reinterpret_cast<void*>(s->bake.objectView()):nullptr;
+    const auto* s=parkedIsland(); return s&&mc2::options::runtimePreferences().useShadows?reinterpret_cast<void*>(s->bake.objectView()):nullptr;
 }
 
 extern "C" int mc2_vk_shadow_island_get_object_matrix(float* matrix16) {
     const auto* s=parkedIsland();
-    if (!s || !matrix16 || !s->bake.objectView()) return 0;
+    if (!s || !matrix16 || !s->bake.objectView() || !mc2::options::runtimePreferences().useShadows) return 0;
     std::memcpy(matrix16,s->bake.objectMatrix(),16*sizeof(float));
     return 1;
 }
 extern "C" int mc2_vk_shadow_island_bake_ready() {
     const ShadowIsland* s = parkedIsland();
-    return s && s->bake.ready() ? 1 : 0;
+    return s && s->bake.ready() && mc2::options::runtimePreferences().useShadows ? 1 : 0;
 }
 extern "C" void* mc2_vk_shadow_island_get_bake_mask_view() {
     const ShadowIsland* s = parkedIsland();
-    return s ? reinterpret_cast<void*>(s->bake.maskView()) : nullptr;
+    return s && mc2::options::runtimePreferences().useShadows ?reinterpret_cast<void*>(s->bake.maskView()) : nullptr;
 }
 
 extern "C" void* mc2_vk_shadow_island_get_tree_free_mask_view() {

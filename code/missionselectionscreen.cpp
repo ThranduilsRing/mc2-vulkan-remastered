@@ -331,6 +331,12 @@ void MissionSelectionScreen::begin()
 		setDefsElementText( "game.mission_selection.text.cbills_readout", "" );
 		if ( aButton* next = getButton( MB_MSG_NEXT ) )
 			next->disable( true );
+		if ( bMovie )
+		{
+			bMovie->stop();
+			bMovie.reset();
+			bMovie = nullptr;
+		}
 		return;
 	}
 	if ( aButton* next = getButton( MB_MSG_NEXT ) )
@@ -409,6 +415,12 @@ void MissionSelectionScreen::begin()
 		setDefsElementText( "game.mission_selection.text.cbills_readout", "" );
 		if ( aButton* next = getButton( MB_MSG_NEXT ) )
 			next->disable( true );
+		if ( bMovie )
+		{
+			bMovie->stop();
+			bMovie.reset();
+			bMovie = nullptr;
+		}
 		return;
 	}
 

@@ -62,7 +62,7 @@ inline Pick pickPreset(const DeviceInfo& d) {
 }
 
 inline void applyTierCuts(const Pick& p, RenderOptions& r) {
-    if (p.renderScale > 0.f) r.renderScale = p.renderScale;
+    if (p.renderScale > 0.f) { r.renderScale = p.renderScale; gp::reconcileUpscaler(r); }
     if (p.terrainLadder >= 0) r.terrainLadder = p.terrainLadder;
 }
 

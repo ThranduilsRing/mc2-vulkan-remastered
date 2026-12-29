@@ -26,12 +26,12 @@ inline void buildBeamVertices(glm::vec3* edge, glm::vec3* side, const glm::vec3&
 
 // A projectile's head bulge (edge 0/1/3) and tail (edge 2).
 inline void buildProjectileVertices(glm::vec3* edge, const glm::vec3& head, const glm::vec3& direction, float width, float bulgeLength, float length) {
-    edge[0] = edge[1] = edge[3] = head + direction * bulgeLength;
+    edge[0] = edge[1] = edge[3] = head - direction * bulgeLength;
     edge[1].x += direction.y * width;
     edge[1].y -= direction.x * width;
     edge[0].x -= direction.y * width;
     edge[0].y += direction.x * width;
-    edge[2] = head + direction * length;
+    edge[2] = head - direction * length;
 }
 
 // One frame of a bolt's flight (WeaponBolt::update): a unit direction on the first frame, otherwise scaled by `distance`; an arcing bolt keeps `velocity.z * dt` as its height step.

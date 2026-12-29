@@ -242,6 +242,8 @@ bool Team::teamLineOfSight (glm::vec3 tPos, float extRad)
 	for (long i = 0; i < rosterSize; i++)
 	{
 		MoverPtr obj = static_cast<MoverPtr>(ObjectManager->getByWatchID(roster[i]));
+		if (!obj)
+			continue;
 		if (!obj->isDisabled() && !obj->isDestroyed() && (obj->getStatus() != OBJECT_STATUS_SHUTDOWN) && inVisualRange(obj, tPos))
 			addRay(obj->getLOSPosition(), extRad, 0.0f);
 	}

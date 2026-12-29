@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <iterator>
 #include "math/sim_math.h"
 #include "net/runtime.h"
 #include "../mclib/script_music.h"
@@ -37,6 +39,8 @@ static bool  gAblSalvageCraftEnabled    = true;
 
 // Campaign variables outlive the missions of one campaign; a new campaign or a network match starts at zero.
 void resetCampaignGlobalVars() { for (int& v : gCampaignGlobalVars) v = 0; }
+void saveCampaignGlobalVars(int (&out)[16]) { std::copy(std::begin(gCampaignGlobalVars), std::end(gCampaignGlobalVars), out); }
+void restoreCampaignGlobalVars(const int (&in)[16]) { std::copy(std::begin(in), std::end(in), gCampaignGlobalVars); }
 
 static inline void omniTrace (mc2::czstring tag) {
 	char s[128];

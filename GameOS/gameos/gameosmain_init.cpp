@@ -121,7 +121,7 @@ void initInstrBanner() {
 // shader-define and pipeline readers run during renderer start-up, long before CPrefs loads the file. CPrefs::load() reports the file's rejected
 // entries and CPrefs::applyPrefs() publishes the validated values again and reports the override's, so this early pass logs nothing.
 void initRenderOptionsFromConfig() {
-    (void)mc2::options::publishFromInstall();
+    (void)mc2::options::publishFromInstall(mc2::net::userFile("options.cfg").c_str());   // the player's file: the user directory on Linux and macOS
 }
 
 // Pick the pre-window resolution and fullscreen state from the environment or options.cfg.

@@ -98,7 +98,7 @@ void MC2Movie::init (mc2::czstring MC2Name, RECT mRect, bool useWaveFile)
     m_session     = nullptr;
     m_sessionDone = false;
 
-    separateWAVE = useWaveFile && (prefs.DigitalMasterVolume != 0.0f);
+    separateWAVE = useWaveFile;
     if (separateWAVE) {
         waveName = std::make_unique_for_overwrite<char[]>(shortName.size() + 1);
         strcpy(waveName.get(), shortName.c_str());

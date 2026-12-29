@@ -162,10 +162,9 @@ void synthesize(const State& s, bool pilot, float uiScale, float dt, Synth* out,
     auto key = [&](SDL_Scancode k, bool v) { if (v) { out->key[k] = true; out->any = true; } };
     auto down = [&](Action a) { return sourceDown(s, b.src[a]); };
     auto mouse = [&](int i, bool v) { if (v) { out->mouse[i] = true; out->any = true; } };
-    auto commandKey = [&](Action a, bool v) {
-        if (!v || (g_tacticalLive && !g_tacticalLive())) return;
-        const int cmd = commandForAction(a);
-        if (cmd < 0) return;
+    // Presses the keyboard binding of a command row: the player's current key and modifiers, else the shipped keys (unit tests, tools).
+    auto pressCommand = [&](int cmd, bool v) {
+        if (!v || cmd < 0) return;
         Hotkey h;
         if (g_commandHotkey) h = g_commandHotkey(cmd);
         else switch (cmd) {   // no game hook (unit tests/tools): the shipped keys
@@ -176,6 +175,12 @@ void synthesize(const State& s, bool pilot, float uiScale, float dt, Synth* out,
             case kCmdLongRange: h.scancode = SDL_SCANCODE_L; break;
             case kCmdStop: h.scancode = SDL_SCANCODE_BACKSPACE; break;
             case kCmdJump: h.scancode = SDL_SCANCODE_J; break;
+            case kCmdScrollUp: h.scancode = SDL_SCANCODE_UP; break;
+            case kCmdScrollDown: h.scancode = SDL_SCANCODE_DOWN; break;
+            case kCmdScrollLeft: h.scancode = SDL_SCANCODE_LEFT; break;
+            case kCmdScrollRight: h.scancode = SDL_SCANCODE_RIGHT; break;
+            case kCmdRotateLeft: h.scancode = SDL_SCANCODE_LEFT; h.shift = true; break;   // the game binds rotate to Shift + Left/Right
+            case kCmdRotateRight: h.scancode = SDL_SCANCODE_RIGHT; h.shift = true; break;
             default: break;
         }
         if (h.scancode < 0 || h.scancode >= kKeyCount) return;
@@ -183,6 +188,23 @@ void synthesize(const State& s, bool pilot, float uiScale, float dt, Synth* out,
         if (h.ctrl) key(SDL_SCANCODE_LCTRL, true);
         if (h.alt) key(SDL_SCANCODE_LALT, true);
         key(static_cast<SDL_Scancode>(h.scancode), true);
+    };
+    // Camera pan and rotate follow the player's keys only while the tactical map is live; in menus and over a confirmation question they stay the shipped
+    // arrow keys (a rebound camera key such as Enter must never answer YES to a question).
+    auto cameraKey = [&](int cmd, bool v) {
+        if (!v) return;
+        if (g_tacticalLive && !g_tacticalLive()) {
+            const bool rotate = cmd == kCmdRotateLeft || cmd == kCmdRotateRight;
+            const bool left = cmd == kCmdScrollLeft || cmd == kCmdRotateLeft;
+            key(cmd == kCmdScrollUp ? SDL_SCANCODE_UP : cmd == kCmdScrollDown ? SDL_SCANCODE_DOWN : left ? SDL_SCANCODE_LEFT : SDL_SCANCODE_RIGHT, true);
+            key(SDL_SCANCODE_LSHIFT, rotate);
+            return;
+        }
+        pressCommand(cmd, true);
+    };
+    auto commandKey = [&](Action a, bool v) {
+        if (!v || (g_tacticalLive && !g_tacticalLive())) return;
+        pressCommand(commandForAction(a), true);
     };
 
     if (pilot) {
@@ -199,18 +221,17 @@ void synthesize(const State& s, bool pilot, float uiScale, float dt, Synth* out,
         key(SDL_SCANCODE_SPACE, down(kJump));
         key(SDL_SCANCODE_T, down(kTargetLock));
     } else {
-        key(SDL_SCANCODE_UP, s.ly > kStickKey);
-        key(SDL_SCANCODE_DOWN, s.ly < -kStickKey);
-        key(SDL_SCANCODE_LEFT, s.lx < -kStickKey);
-        key(SDL_SCANCODE_RIGHT, s.lx > kStickKey);
+        cameraKey(kCmdScrollUp, s.ly > kStickKey);
+        cameraKey(kCmdScrollDown, s.ly < -kStickKey);
+        cameraKey(kCmdScrollLeft, s.lx < -kStickKey);
+        cameraKey(kCmdScrollRight, s.lx > kStickKey);
         out->cursorDx = s.rx * kCursorSpeed * uiScale * dt;
         out->cursorDy = -s.ry * kCursorSpeed * uiScale * dt;
         mouse(0, down(kSelect));
         mouse(2, down(kCommand));
-        // Rotate: the game binds rotate to Shift + Left/Right.
-        key(SDL_SCANCODE_LEFT, down(kRotateLeft));
-        key(SDL_SCANCODE_RIGHT, down(kRotateRight));
-        key(SDL_SCANCODE_LSHIFT, down(kRotateLeft) || down(kRotateRight));
+        // Rotate: the player's current rotate keys (Shift + Left/Right as shipped).
+        cameraKey(kCmdRotateLeft, down(kRotateLeft));
+        cameraKey(kCmdRotateRight, down(kRotateRight));
         out->wheel = (s.rt - s.lt) * kZoomRate * dt;
         if (out->wheel != 0.0f) out->any = true;
         commandKey(kTactSelectAll, down(kTactSelectAll));

@@ -13,6 +13,7 @@
 #include "render_backend_select.h"   // mc2::fatalBackendFailure
 
 namespace {
+constexpr uint64_t kSceneTargetPixelBytes = 32;   // colour 8, normal 8, depth 8, motion 4, object id 4
 int sceneSide(int pixels) {
     return (std::max)(1, static_cast<int>(std::lround(pixels * mc2::options::sceneScale(mc2::gate::get<"MC2_RENDER_SCALE">()))));
 }
@@ -96,17 +97,22 @@ void gosPostProcess::destroySceneTargets() {
     }
 }
 
-void gosPostProcess::resize(int w,int h) {
-    if (w<=0 || h<=0 || (w==outputWidth_ && h==outputHeight_ && sceneSide(w)==width_ && sceneSide(h)==height_)) return; // also rebuild on a render-scale change
-    // The images are required: lower the scene scale (seen by every sceneScale user) until they fit the memory limit, instead of ending the game.
-    constexpr uint64_t kPixelBytes = 32;   // colour 8, normal 8, depth 8, motion 4, object id 4
-    const uint64_t room = static_cast<uint64_t>(width_) * static_cast<uint64_t>(height_) * kPixelBytes + mc2vk::infra::headroom();
+// The images are required: lower the scene scale (seen by every sceneScale user) until they fit the memory limit, instead of ending the game.
+// `reclaimable` is what the caller frees before allocating (0 at startup). The saved render scale is never changed: the cap only lowers the effective one.
+void gosPostProcess::fitSceneScale(int w, int h, uint64_t reclaimable) {
+    const uint64_t room = reclaimable + mc2vk::infra::headroom();
     int cap = 10;
     for (;; --cap) {
         mc2::options::g_sceneScaleCap = static_cast<float>(cap) / 10.0f;
-        if (cap <= 5 || static_cast<uint64_t>(sceneSide(w)) * static_cast<uint64_t>(sceneSide(h)) * kPixelBytes <= room) break;
+        if (cap <= 5 || static_cast<uint64_t>(sceneSide(w)) * static_cast<uint64_t>(sceneSide(h)) * kSceneTargetPixelBytes <= room) break;
     }
     if (cap < 10) mc2::fmt::print_err("[SCENE_TARGETS] memory limit: scene scale capped at {:d}%\n", mc2::fmt::as_i32(cap * 10));
+}
+
+void gosPostProcess::resize(int w,int h) {
+    if (w<=0 || h<=0 || (w==outputWidth_ && h==outputHeight_ && sceneSide(w)==width_ && sceneSide(h)==height_)) return; // also rebuild on a render-scale change
+    // The old images are freed before the new ones are made, so they count as room.
+    fitSceneScale(w, h, static_cast<uint64_t>(width_) * static_cast<uint64_t>(height_) * kSceneTargetPixelBytes);
     destroySceneTargets();
     createSceneTargets(w,h);
 }

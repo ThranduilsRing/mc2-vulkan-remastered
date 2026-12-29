@@ -420,6 +420,7 @@ void SoundSystem::update (void)
 	
 			gosAudio_SetChannelSlider(ourChannel,gosAudio_Panning, 0.0);
 			float vol = sounds[isRaining].volume;
+			channelBaseGain[ourChannel] = vol;
 			gosAudio_SetChannelSlider(ourChannel,gosAudio_Volume, (digitalMasterVolume * vol * SFXVolume));
 			channelSampleId[ourChannel] = isRaining;
 			channelInUse[ourChannel] = TRUE;
@@ -514,6 +515,13 @@ void SoundSystem::update (void)
 			currentMusicId = -1;
 	}
 
+	if (pendingMusicId >= 0 && (!musicSlots[0].fade.active || !musicSlots[1].fade.active))
+	{
+		const long pending = pendingMusicId;
+		pendingMusicId = -1;
+		playDigitalMusic(pending);
+	}
+
 	if (useSound)
 	{
 		//-----------------------------------------------
@@ -563,7 +571,10 @@ std::optional<long> SoundSystem::playDigitalMusic (long musicId)
 		if ((musicId >= 0) && (musicId < numDMS) && (strncmp(digitalMusic[musicId].id.c_str(),"NONE",4) != 0))
 		{
 			if (musicId == currentMusicId)
+			{
+				pendingMusicId = -1;
 				return std::nullopt;
+			}
 				
 			if (useSound)
 			{
@@ -599,6 +610,7 @@ std::optional<long> SoundSystem::playDigitalMusic (long musicId)
 					}
 					else
 					{
+						pendingMusicId = musicId;	// starts when a slot frees; a later request replaces it
 						return std::nullopt;
 					}
 
@@ -767,23 +779,20 @@ long SoundSystem::playSupportSample (unsigned long supportSampleId, mc2::czstrin
         mc2::tick::defer(mc2::tick::Queue::Sound, [this, supportSampleId, name, named] { playSupportSample(supportSampleId, named ? name.c_str() : nullptr); });
     }
     if (!queued) mc2::overlap::assertMainThread("SoundSystem::playSupportSample");
+	// Named one-shot speech waits in the stream FIFO instead of being dropped while another voice plays.
+	if (!queued && useSound && fileName)
+	{
+		playDigitalStream(fileName);
+		return (STREAM3CHANNEL);
+	}
 	if (!queued && useSound && !supportHandle && !isPlayingVoiceOver() &&
 		!isChannelPlaying(RADIO_CHANNEL) && !isChannelPlaying(BETTY_CHANNEL))
 	{
-		if (!fileName)
-		{
-			if (supportSampleId >= numSupportSamples)
-				return(-1);
-		}
-			
+		if (supportSampleId >= numSupportSamples)
+			return(-1);
+
 		long ourChannel = SUPPORT_CHANNEL;
-		
-		if (fileName) 
-		{
-			playDigitalStream(fileName);
-			return (STREAM3CHANNEL);
-		}
-		else 
+
 		{
 	
 			gosAudio_SetChannelSlider( ourChannel, gosAudio_Panning, 0.0f );
@@ -912,7 +921,9 @@ long SoundSystem::playDigitalSample (unsigned long sampleId, glm::vec3 pos, bool
 			return(-1);
 
 		long ourChannel = findOpenChannel(1, SUPPORT_CHANNEL);
-		if (ourChannel != -1)
+		// The critical warning may replace an ordinary effect, but only once it is certain to play.
+		const bool replaceForWarning = ourChannel == -1 && sampleId == INCOMING_AIRSTRIKE;
+		if (ourChannel != -1 || replaceForWarning)
 		{
 			float distanceVolume = 1.0f;
 			float panVolume = 0.0f;
@@ -940,7 +951,29 @@ long SoundSystem::playDigitalSample (unsigned long sampleId, glm::vec3 pos, bool
 			if (!sounds[sampleId].resourceHandle)
 				preloadSoundBite(sampleId);
 
+			if (replaceForWarning)
+			{
+				if (sounds[sampleId].biteData.empty() || !sounds[sampleId].resourceHandle)
+					return -1;
+				// Speech and music channels are outside this range.
+				for (long ch = 1; ch < SUPPORT_CHANNEL; ++ch)
+				{
+					if (channelSampleId[ch] != INCOMING_AIRSTRIKE)
+					{
+						gosAudio_SetChannelPlayMode(ch, gosAudio_Stop);
+						fadeDown[ch] = FALSE;
+						channelSampleId[ch] = -1;
+						channelInUse[ch] = FALSE;
+						ourChannel = ch;
+						break;
+					}
+				}
+				if (ourChannel == -1)
+					return -1;
+			}
+
 			gosAudio_SetChannelSlider(ourChannel,gosAudio_Panning, panVolume);
+			channelBaseGain[ourChannel] = vol;
 			float sampleVolume = digitalMasterVolume * vol * SFXVolume;
 			gosAudio_SetChannelSlider(ourChannel,gosAudio_Volume, sampleVolume) ;
 			channelSampleId[ourChannel] = sampleId;
@@ -985,6 +1018,7 @@ void SoundSystem::stopDigitalMusic (void)
     scriptMusic.stop();
     auto stop = [this] {
     mc2::overlap::assertMainThread("SoundSystem::stopDigitalMusic");
+	pendingMusicId = -1;
 	if (useSound && useMusic)
 	{
 		for (MusicSlot& slot : musicSlots)
@@ -1039,12 +1073,32 @@ void SoundSystem::stopBettySample (void)
 
 
 //---------------------------------------------------------------------------
+// Effects and speech already playing take a changed master, effects or speech volume at once.
+// The UI gain scale lives beside the slider in the backend, so it stays applied.
+void SoundSystem::refreshActiveGains()
+{
+	for (long i = 1; i < MAX_DIGITAL_SAMPLES; i++)
+	{
+		if (channelInUse[i] && channelSampleId[i] >= 0 && !fadeDown[i] && channelBaseGain[i] > 0.0f &&
+			gosAudio_GetChannelPlayMode(i) != gosAudio_Stop)
+			gosAudio_SetChannelSlider(i, gosAudio_Volume, digitalMasterVolume * channelBaseGain[i] * SFXVolume);
+	}
+	if (stream3Handle)
+		gosAudio_SetChannelSlider(STREAM3CHANNEL, gosAudio_Volume, digitalMasterVolume * bettyVolume);
+	if (bettyHandle)
+		gosAudio_SetChannelSlider(BETTY_CHANNEL, gosAudio_Volume, digitalMasterVolume * bettyVolume);
+	if (supportHandle)
+		gosAudio_SetChannelSlider(SUPPORT_CHANNEL, gosAudio_Volume, digitalMasterVolume * bettyVolume);
+}
+
+//---------------------------------------------------------------------------
 void SoundSystem::setDigitalMasterVolume (byte volume)
 {
 	if (useSound)
 	{
 		DigitalMasterVolume = volume;
 		digitalMasterVolume = static_cast<float>(DigitalMasterVolume) / 256.0f;
+		refreshActiveGains();
 	}
 }
 
@@ -1066,6 +1120,7 @@ void SoundSystem::setSFXVolume(unsigned char volume)
 	{
 		sfxVolume = volume;
 		SFXVolume = static_cast<float>(sfxVolume) / 256.0f;
+		refreshActiveGains();
 	}
 }
 
@@ -1137,6 +1192,7 @@ void SoundSystem::setBettyVolume(unsigned char volume)
 	{
 		BettyVolume = volume;
 		bettyVolume = static_cast<float>(BettyVolume) / 256.0f;
+		refreshActiveGains();
 	}
 }
 

@@ -213,6 +213,7 @@ void SalvageMechScreen::init(FitIniFile* file)
 	for ( int i = 0; i < ObjectManager->numMechs; ++i )
 	{
 		BattleMech* pMech = ObjectManager->getMech( i );
+		if (!pMech || !pMech->getExists()) continue;
 		// A foot unit on a mech chassis (MC2X/MCO elementals) is no salvage row either.
 		if (pMech->moveLevel != 2 && !pMech->prizeWreck && mc2wreck::salvageable(pMech->isDisabled(), pMech->isDestroyed(), pMech->causeOfDeath, cheatSalvageAll())
 			&& !LogisticsData::instance->footHidden( LogisticsData::instance->getVariant( pMech->variantName ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr) ))
@@ -225,6 +226,7 @@ void SalvageMechScreen::init(FitIniFile* file)
 	for (int i = 0; i < count; i++ )
 	{
 		BattleMech* pMech = pSortedMechs[i];
+		if (!pMech || !pMech->getExists()) continue;
 		if (pMech->moveLevel != 2 && mc2wreck::salvageable(pMech->isDisabled(), pMech->isDestroyed(), pMech->causeOfDeath, cheatSalvageAll())) // don't put copters in the list
 		{
 			if ( !mc2::rules::salvageRowHasRoom( salvageListBox.GetItemCount(), MAX_LIST_ITEMS ) )

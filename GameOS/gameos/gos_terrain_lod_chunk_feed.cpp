@@ -2,6 +2,7 @@
 // Declared in the class headers; shared names in gos_terrain_lod_chunk_internal.h.
 #include "gos_terrain_lod_chunk_internal.h"
 #include "mc2fmt.h"
+#include "Gates/preferences_values.h"
 #include "terrain_field_store.h"
 
 #include "water_planar_terrain.h"
@@ -262,7 +263,7 @@ extern "C" void mc2_terrain_tier1_fill_shared_params(Mc2TerrainTier1Feed* out, c
         gos_GetTerrainLightDir(&lx, &ly, &lz);
         out->terrainLightDir[0] = lx; out->terrainLightDir[1] = ly; out->terrainLightDir[2] = lz;
         const auto* pp=getGosPostProcess();
-        out->shadowsEnabled=pp && pp->shadowsEnabled_;
+        out->shadowsEnabled=pp && pp->shadowsEnabled_ && mc2::options::runtimePreferences().useShadows;
         out->dynShadowsEnabled=out->shadowsEnabled;
     }
 

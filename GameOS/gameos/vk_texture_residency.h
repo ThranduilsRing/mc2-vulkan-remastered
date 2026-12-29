@@ -111,7 +111,7 @@ private:
         size_t bytes = 0;
         uint32_t contentVersion=0;
     };
-    std::shared_ptr<Image> upload(const RenderCore::KtxImage& image, bool useMips = true, Upload* async = nullptr, uint32_t layers = 1, bool arrayView = false, bool vegetation = false, bool* memoryRefused = nullptr);
+    std::shared_ptr<Image> upload(const RenderCore::KtxImage& image, bool useMips = true, Upload* async = nullptr, uint32_t layers = 1, bool arrayView = false, bool vegetation = false, bool* memoryRefused = nullptr, std::shared_ptr<const RenderCore::KtxImage>* retained = nullptr);
     VulkanContext& ctx_;
     RenderCore::TextureService& service_;
     uint32_t capacity_ = 0;

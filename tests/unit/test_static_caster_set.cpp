@@ -328,6 +328,24 @@ TEST_CASE("static caster set: an object destroyed between a bake attempt and its
     CHECK(set.takeEvents().size() == 1);
 }
 
+TEST_CASE("static caster set: a destroyed and drained owner is not resurrected by a replacement bake") {
+    RecipeFeed feed;
+    feed.add(1, 10); feed.add(2, 20);
+    int tree = 0, bldg = 0;
+    mc2shadow::StaticCasterSet set;
+    set.beginRebuild();
+    set.add({&tree, 1, 1});
+    set.add({&bldg, 2, 2, mc2shadow::CasterKind::Building});
+    set.endRebuild();
+    set.settleLoadSnapshot();
+    set.ownerInvalidated(&bldg, 2);
+    (void)set.takeEvents();
+    std::vector<GpuStaticPropInstance> leaves, live;
+    const uint64_t hash = set.resolveForBake(0, leaves);   // a quality switch recreates the island: bakedSetVersion_ is 0 again
+    CHECK(leaves.size() == 1);
+    CHECK(hash == set.resolve(live));
+}
+
 TEST_CASE("static caster set: an owner that keeps moving becomes a mover and emits no more static events") {
     RecipeFeed feed;
     for (int r = 1; r <= 6; ++r) { feed.add(r, 10); recipes[r][0].modelMatrix[3] = 43.0f * static_cast<float>(r); }

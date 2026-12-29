@@ -107,6 +107,13 @@ TEST_CASE("wheel rows: one float source, fractions add up to whole rows") {
     CHECK(rows == 10);
 }
 
+TEST_CASE("button pointer: an invisible button or one under an open popup takes no click") {
+    CHECK(UiDefs::buttonTakesPointer(true, false, true));
+    CHECK_FALSE(UiDefs::buttonTakesPointer(false, false, true));
+    CHECK_FALSE(UiDefs::buttonTakesPointer(true, true, true));
+    CHECK_FALSE(UiDefs::buttonTakesPointer(true, false, false));
+}
+
 TEST_CASE("list keys: opt-in list only, never with own-keyboard page or menu focus") {
     CHECK(UiDefs::listTakesArrowKeys(true, false, false));
     CHECK_FALSE(UiDefs::listTakesArrowKeys(false, false, false));

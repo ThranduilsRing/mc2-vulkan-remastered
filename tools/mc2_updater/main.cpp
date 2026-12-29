@@ -138,6 +138,10 @@ int work(const Args& a) {
     static HANDLE lock = CreateMutexW(nullptr, FALSE, up::lockName(L"updater", a.game).c_str());
     if (lock && GetLastError() == ERROR_ALREADY_EXISTS) { up::writeLog(a.game, "another helper runs for this folder"); return 1; }
     up::writeLog(a.game, "start version " + a.version);
+    // "applying" is written at once, while the lock exists: a game started from now on sees a live helper with a state that is not an end
+    // and does not start (gameosmain.cpp resumeStoppedUpdate). Every end below writes its own word over it.
+    const bool resumed = up::priorApplying(a.game, a.version);   // an earlier helper of this version was cut off
+    if (!up::writeState(a.game, "applying", "version " + a.version)) return end("failed", "state.txt cannot be written", L"The update was not started. The game is as before.");
     if (!waitForGame(a.pid, a.game)) return end("failed", "the game was not closed", L"The update was not started.");
     while (otherRunning(a.game)) {
         if (!ask(L"Another MechCommander 2 or the Mission Editor runs from this folder. Close it, then choose Retry."))
@@ -147,8 +151,6 @@ int work(const Args& a) {
         ShellExecuteW(nullptr, L"open", releasePage, nullptr, nullptr, SW_SHOWNORMAL);
         return end("failed", "the game folder cannot be written", L"The game folder cannot be written. Get the update from the release page.");
     }
-    const bool resumed = up::priorApplying(a.game, a.version);   // an earlier helper of this version was cut off
-    if (!up::writeState(a.game, "applying", "version " + a.version)) return end("failed", "state.txt cannot be written", L"The update was not started. The game is as before.");
     up::Options o;
     o.game = a.game;
     o.zip = a.zip;

@@ -28,10 +28,10 @@ inline void logRejectedOption(std::string_view key, std::string_view text, Verdi
 
 // Publish options.cfg (working directory) then MC2_OPTIONS_OVERRIDE; returns every rejected entry for the caller that owns the log (the game logs
 // the file's entries from CPrefs::load, which reads the same file again; the editor logs both).
-inline std::vector<Reject> publishFromInstall() {
+inline std::vector<Reject> publishFromInstall(const char* path = "options.cfg") {
     RenderOptions options;
     std::vector<Reject> rejects;
-    cfg::loadFromText(options, cfg::readTextFile("options.cfg"), &rejects);
+    cfg::loadFromText(options, cfg::readTextFile(path), &rejects);
     applyOverrides(options, mc2::gate::str<"MC2_OPTIONS_OVERRIDE">(), rejects);
     publish(options);
     return rejects;

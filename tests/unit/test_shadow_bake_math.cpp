@@ -87,6 +87,11 @@ TEST_CASE("GPU residency: physical headroom, preset ceiling and overlap admissio
     CHECK(textureResidencyBudget(6*1024*gpuMiB)==6*1024*gpuMiB-256*gpuMiB);
     CHECK(textureResidencyBudget(8*1024*gpuMiB)==8*1024*gpuMiB-256*gpuMiB);
     CHECK(textureResidencyBudget(0)==0);
+    // A small upload may use half the reserve: 944 MiB committed of 1024 admits a damage page but not a 100 MiB texture.
+    CHECK(smallTextureBudget(1024*gpuMiB)==1024*gpuMiB-32*gpuMiB);
+    CHECK(gpuFits(smallTextureBudget(1024*gpuMiB),944*gpuMiB,0,smallUploadBytes));
+    CHECK_FALSE(gpuFits(textureResidencyBudget(1024*gpuMiB),961*gpuMiB,0,smallUploadBytes));
+    CHECK(smallTextureBudget(0)==0);
     CHECK(gpuFits(512,400,80,32));
     CHECK_FALSE(gpuFits(512,400,80,33));
     CHECK_FALSE(gpuFits(512,513,0,1));

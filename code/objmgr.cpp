@@ -415,14 +415,16 @@ bool GameObjectManager::isMissionPartId (long partId)
 	return (partId != 0) && ((partId < MIN_REINFORCEMENT_PART_ID) || (partId > MAX_REINFORCEMENT_PART_ID));
 }
 
-GroundVehiclePtr GameObjectManager::getOpenVehicle (void)
+GroundVehiclePtr GameObjectManager::getOpenVehicle (long* openIndex)
 {
 	for (long i=0;i<maxVehicles;i++)
 	{
 		// A slot that carries a mission part id is a unit the mission still has to create (or one it already used).
 		if (!vehicles[i]->getExists() && !(objective_script_bridge::missionIsScriptHeld() && isMissionPartId(vehicles[i]->getPartId())))
 		{
-			numVehicles = std::max(numVehicles, i);
+			// The caller publishes max(numVehicles, i + 1) once the slot is initialized.
+			if (openIndex)
+				*openIndex = i;
 
 			return vehicles[i];
 		}

@@ -17,17 +17,37 @@ while [ $# -gt 0 ]; do
     esac
 done
 say() { printf '%s\n' "$*"; }
-swap_lock= new_open=
+swap_lock= new_open= install_lock=
 release_lock() { [ -z "$swap_lock" ] || rm -rf "$swap_lock"; swap_lock=; }
-die() { printf 'install: %s\n' "$*" >&2; release_lock; [ -z "$new_open" ] || rm -rf "$new_open"; exit 1; }
+release_install() { [ -z "$install_lock" ] || [ "$(cat "$install_lock/pid" 2>/dev/null || true)" != "$$" ] || rm -rf "$install_lock"; install_lock=; }
+die() { printf 'install: %s\n' "$*" >&2; release_lock; [ -z "$new_open" ] || rm -rf "$new_open"; release_install; exit 1; }
+# One installation per game folder: it holds this lock from before any look at .mc2-new until the swap is done. A lock is never taken
+# from another owner: where its owner is gone, the installer stops and says so (the swap lock below is repeatable, this one is not).
+take_install_lock() {   # game
+    [ -z "$install_lock" ] || return 0
+    ti_lock="$1/.mc2-install.lock"; ti_try=0
+    until mkdir "$ti_lock" 2>/dev/null; do
+        ti_try=$((ti_try + 1))
+        ti_pid=$(cat "$ti_lock/pid" 2>/dev/null || true)
+        if [ -n "$ti_pid" ] && kill -0 "$ti_pid" 2>/dev/null; then die "another installation into $1 is running; nothing was changed. Start again when it is done."; fi
+        if [ ! -d "$ti_lock" ]; then [ "$ti_try" -le 3 ] || die "the game folder $1 cannot be written; nothing was changed. Make it writable, then start again."; continue; fi
+        if [ -n "$ti_pid" ] || [ "$ti_try" -gt 5 ]; then die "an earlier installation into $1 was stopped without ending; nothing was changed. Delete the folder .mc2-install.lock in the game folder, then start again."; fi
+        sleep 1   # a lock without a pid yet: its owner is just starting
+    done
+    printf '%s\n' "$$" > "$ti_lock/pid"
+    install_lock=$ti_lock
+    trap release_install EXIT
+}
 # One finisher at a time: the lock is a folder holding its owner's pid. The lock of a dead owner is moved away (one mv wins) and retaken.
 take_lock() {
-    tl_lock="$1/.mc2-swap.lock"; tl_wait=0; tl_nopid=0
+    tl_lock="$1/.mc2-swap.lock"; tl_wait=0; tl_nopid=0; tl_stale=0; tl_gone=0
     until mkdir "$tl_lock" 2>/dev/null; do
+        if [ ! -d "$tl_lock" ]; then tl_gone=$((tl_gone + 1)); [ "$tl_gone" -le 3 ] || die "the game folder $1 cannot be written, so the update cannot be finished; everything was kept. Make the folder writable, then start the game again."; continue; fi
         tl_pid=$(cat "$tl_lock/pid" 2>/dev/null || true)
         if [ -z "$tl_pid" ]; then tl_nopid=$((tl_nopid + 1)); else tl_nopid=0; fi
         if { [ -n "$tl_pid" ] && ! kill -0 "$tl_pid" 2>/dev/null; } || [ "$tl_nopid" -ge 5 ]; then
             # a lock that turns out to be a live one is not harmful: the swap below is repeatable and deletes nothing unproven
+            tl_stale=$((tl_stale + 1)); [ "$tl_stale" -le 20 ] || die "the lock of an earlier update step cannot be removed; everything was kept. Delete .mc2-swap.lock in the game folder, then start the game again."
             mv "$tl_lock" "$tl_lock.dead.$$" 2>/dev/null && rm -rf "$tl_lock.dead.$$"
             continue
         fi
@@ -36,11 +56,20 @@ take_lock() {
     done
     printf '%s\n' "$$" > "$tl_lock/pid"
     swap_lock=$tl_lock
-    trap 'release_lock; exit 1' INT TERM HUP
+    trap 'release_lock; release_install; exit 1' INT TERM HUP
 }
 sync_disk() { if command -v sync >/dev/null 2>&1; then sync; fi; }
 # Nothing is put in place or deleted through a link: lib and shaders must be real folders.
 no_links() { for nl_d in lib shaders shaders/vulkan; do [ ! -L "$1/$nl_d" ] || return 1; done; }
+# .sums holds one line per staged file: "crc size name" (cksum of the new file), or "- - name" for a link.
+placed() {   # game, file, sums
+    pl_rec=$(FILE=$2 awk '{ k = $1 " " $2; sub(/^[^ ]+ [^ ]+ /, ""); if ($0 == ENVIRON["FILE"]) { print k; exit } }' "$3" 2>/dev/null) || return 1
+    case $pl_rec in
+        "") return 1 ;;
+        "- -") [ -L "$1/$2" ] ;;
+        *) [ ! -L "$1/$2" ] && [ -f "$1/$2" ] && [ "$(cksum < "$1/$2")" = "$pl_rec" ] ;;
+    esac
+}
 # Puts the files of $1/.mc2-new in place, each by rename (the old file stays whole until its new one stands there), in the order
 # of .mc2-new/.list: run-mc2 first, mc2 and the stamps last. Running it again continues where it was stopped; two at once are safe.
 finish_swap() {
@@ -48,19 +77,24 @@ finish_swap() {
     [ -f "$fs_new/.ready" ] || return 0
     take_lock "$1"
     [ -f "$fs_new/.ready" ] || { release_lock; return 0; }      # the finisher that held the lock before us did it
-    if ! no_links "$1"; then rm -rf "$fs_new"; die "lib or shaders in $1 is a symbolic link; the update does not follow links. Make it a real folder, then update again."; fi
+    if ! no_links "$1"; then die "lib or shaders in $1 is a symbolic link; the update does not follow links. Make it a real folder, then start the game again; the update files are kept."; fi
     fs_list=$(cat "$fs_new/.list" 2>/dev/null) || fs_list=
     case "
 $fs_list
 " in *"
 .mc2-engine
-"*) ;; *) rm -rf "$fs_new"; die "the update list is empty or damaged; nothing was changed. Update again." ;; esac
+"*) ;; *) die "the update list cannot be read or is damaged; nothing was changed and the update files are kept. Make .mc2-new/.list readable, or delete the folder .mc2-new in the game folder, then start the game again." ;; esac
     fs_ifs=$IFS; IFS='
 '
     set -f
     fs_dir=
     for fs_file in $fs_list; do
-        [ -e "$fs_new/$fs_file" ] || [ -L "$fs_new/$fs_file" ] || continue
+        if [ ! -e "$fs_new/$fs_file" ] && [ ! -L "$fs_new/$fs_file" ]; then
+            # Put in place by an earlier run, or lost: it counts only when the installed file is the recorded one (.sums).
+            placed "$1" "$fs_file" "$fs_new/.sums" && continue
+            IFS=$fs_ifs; set +f
+            die "the new file $fs_file is missing and the installed one is not the new one; everything was kept. Download the update again and start the game again."
+        fi
         case $fs_file in */*) fs_to=${fs_file%/*} ;; *) fs_to= ;; esac
         [ "$fs_to" = "$fs_dir" ] || { mkdir -p "$1/$fs_to"; fs_dir=$fs_to; }
         mv -f "$fs_new/$fs_file" "$1/$fs_file" || { IFS=$fs_ifs; set +f; die "putting the new program in place failed."; }
@@ -135,6 +169,7 @@ clear_stale_new() {   # game
     rm -rf "$cs_gone"
 }
 [ -z "$finishonly" ] || { ss_rc=0; if ! (set -e; finish_swap "$game"); then ss_rc=1; fi; settle_state "$game" "$ss_rc"; clear_stale_new "$game"; exit "$ss_rc"; }
+[ -n "$check" ] || [ ! -d "$game" ] || take_install_lock "$game"   # before any look at .mc2-new: no other installer stages under this one
 [ -n "$check" ] || finish_swap "$game"      # an unfinished swap is finished first
 clear_stale_new "$game"
 update=$(sed -n 's/^update=//p' "$engine/PACKAGE.txt")
@@ -144,7 +179,9 @@ campaigns="mc2-campaigns-pt1 mc2-campaigns-pt2"
 
 # What is still to do. A 0.1.4 install has the stock pak and no stamp: it needs the update only.
 data_ok= engine_ok= need_base=1
-[ -f "$game/paks/stock.mc2pak" ] && [ ! -e "$game/.mc2-base-unfinished" ] && need_base=   # the marker is left by an older installer that stopped half way
+# The game also needs the building and tree textures (paks/loose.mc2pak of mc2-base-pt1, or a loose data/tgl/128): without them a stamp is not believed.
+base_whole() { [ -f "$1/paks/stock.mc2pak" ] && { [ -f "$1/paks/loose.mc2pak" ] || [ -n "$(ls -A "$1/data/tgl/128" 2>/dev/null)" ]; }; }
+base_whole "$game" && [ ! -e "$game/.mc2-base-unfinished" ] && need_base=   # the marker is left by an older installer that stopped half way
 [ -z "$need_base" ] && [ "$(sed -n 1p "$game/.mc2-data" 2>/dev/null)" = "$update" ] && data_ok=1
 cmp -s "$engine/PACKAGE.txt" "$game/.mc2-engine" && engine_ok=1
 # Line 2 of .mc2-data says the campaign zips are unpacked. Campaign zips downloaded later are found and unpacked on a later run.
@@ -164,6 +201,16 @@ if [ -n "$check" ] && [ -n "$data_ok" ]; then
 fi
 
 # The factory settings of 0.1.4 (sha256), so that an untouched 0.1.4 file is replaced although no record of it exists.
+# A name beside the player's file $1 ("$1.$2", then .1, .2 ...) that holds nothing of the player's yet; sc_name is empty when a file
+# with the content $3 is already there. Nothing is ever put over an existing file.
+sidecar() {
+    sc_name="$1.$2"; sc_i=0
+    while [ -e "$game/$sc_name" ] || [ -L "$game/$sc_name" ]; do
+        if [ ! -L "$game/$sc_name" ] && [ "$(sha_of "$game/$sc_name")" = "$3" ]; then sc_name=; return 0; fi
+        sc_i=$((sc_i + 1)); sc_name="$1.$2.$sc_i"
+    done
+}
+sha_of() { { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1"; } | awk '{print $1}'; }
 stock_014() {
     sum=$( { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1"; } | awk '{print $1}')
     case $sum in
@@ -197,8 +244,8 @@ if [ "$(uname -s)" = Linux ] && [ -x "$engine/mc2" ] && [ -x "$engine/run-mc2" ]
 fi
 
 # Never unpack over a folder that holds something else.
-if [ -n "$need_base" ] && [ ! -e "$game/.mc2-base-unfinished" ] && [ -d "$game" ] && [ "$(cd -- "$game" && pwd -P)" != "$engine" ] \
-        && [ -n "$(ls -A "$game" | grep -v -e '^\.mc2-new$' -e '^\.mc2-swap\.lock$' || true)" ]; then
+if [ -n "$need_base" ] && [ ! -e "$game/.mc2-base-unfinished" ] && [ ! -f "$game/paks/stock.mc2pak" ] && [ -d "$game" ] && [ "$(cd -- "$game" && pwd -P)" != "$engine" ] \
+        && [ -n "$(ls -A "$game" | grep -v -e '^\.mc2-new$' -e '^\.mc2-swap\.lock$' -e '^\.mc2-install\.lock$' || true)" ]; then
     die "$game is not empty and holds no game. Choose another folder with --game."
 fi
 mkdir -p "$game"
@@ -249,12 +296,17 @@ fi
 new_engine=; [ "$game" != "$engine" ] && [ -z "$engine_ok" ] && new_engine=1
 if [ -n "$new_engine" ] || [ -n "$data_list" ]; then
     [ -n "$data_list" ] || [ "$(free_gb)" -ge 1 ] || die "about 1 GB free is needed in $game; there are $(free_gb) GB."
+    take_install_lock "$game"
+    # Whatever the lock says, a staging folder that a living installer unpacks into is never deleted.
+    ow_pid=$(cat "$new/.owner" 2>/dev/null || true)
+    case $ow_pid in ""|*[!0-9]*|"$$") ;; *) ! kill -0 "$ow_pid" 2>/dev/null || die "another installation is unpacking into $game; nothing was changed. Start again when it is done." ;; esac
+    [ ! -f "$new/.ready" ] || die "an earlier update is still waiting to be finished; everything was kept. Start the game again, then update again."
     rm -rf "$new"
     mkdir -p "$new/.mc2-factory"
     new_open=$new
     printf '%s\n' "$$" > "$new/.owner"
     for z in $data_list; do unpack "$z"; done
-    [ -z "$need_base" ] || [ -z "$data_list" ] || [ -f "$new/paks/stock.mc2pak" ] || die "the base zips hold no game data: download them again."
+    [ -z "$need_base" ] || [ -z "$data_list" ] || base_whole "$new" || die "the base zips are incomplete (paks/stock.mc2pak and paks/loose.mc2pak are needed): download mc2-base-pt1 and mc2-base-pt2 again, or extract them completely."
     [ -z "$stamp" ] || printf '%s\n' "$stamp" > "$new/.mc2-data"
     [ -z "$new_engine" ] || say "Copying the program ..."
     # Program and shaders belong together and a running program is never written to: the new files are copied beside the old
@@ -286,14 +338,47 @@ if [ -n "$new_engine" ] || [ -n "$data_list" ]; then
         fi
         cp "$engine/$name" "$new/.mc2-factory/$name"
     done
+    # Bundled mods: .mc2-mods.sha records the sha256 of every mod file this installer shipped. A file the player changed stays and the new
+    # one is laid beside it as .new; a file with no record (installed by 0.2.1 or older) is replaced and the old one kept beside it as .old.
+    if [ -d "$new/mods" ]; then
+        ( cd -- "$new" && find mods -type f ) > "$new/.mods.list" || die "the list of mod files could not be built."
+        : > "$new/.mc2-mods.sha"
+        while IFS= read -r mf; do
+            new_sum=$(sha_of "$new/$mf")
+            printf '%s  %s\n' "$new_sum" "$mf" >> "$new/.mc2-mods.sha"
+            [ -f "$game/$mf" ] && [ ! -L "$game/$mf" ] || continue
+            have_sum=$(sha_of "$game/$mf")
+            [ "$have_sum" != "$new_sum" ] || continue
+            old_sum=$(FILE=$mf awk '{ n = $0; sub(/^[^ ]+  /, "", n); if (n == ENVIRON["FILE"]) { print $1; exit } }' "$game/.mc2-mods.sha" 2>/dev/null || true)
+            if [ -z "$old_sum" ]; then
+                sidecar "$mf" old "$have_sum"
+                [ -z "$sc_name" ] || cp "$game/$mf" "$new/$sc_name" || die "keeping the old $mf failed."
+            elif [ "$have_sum" != "$old_sum" ]; then
+                sidecar "$mf" new "$new_sum"
+                if [ -n "$sc_name" ]; then mv "$new/$mf" "$new/$sc_name" || die "keeping your changed $mf failed."; else rm -f "$new/$mf"; sc_name=$mf.new; fi
+                say "Kept your changed $mf; the new version of this release is beside it as $sc_name."
+            fi
+        done < "$new/.mods.list"
+        rm -f "$new/.mods.list"
+    fi
     cp "$engine/PACKAGE.txt" "$new/.mc2-engine"
     [ -z "$new_engine" ] || : > "$new/.prune"
     # The list: run-mc2 first, mc2 and the stamps last (then install.sh, the finisher itself). A list that cannot be built stops the update.
     ( cd -- "$new" && find . \( -type f -o -type l \) ) > "$new/.list.raw" || die "the list of new files could not be built."
     [ -s "$new/.list.raw" ] || die "the list of new files is empty."
-    sed 's|^\./||' "$new/.list.raw" | LC_ALL=C sort | grep -vxF -e run-mc2 -e mc2 -e .mc2-engine -e .mc2-data -e install.sh -e .list.raw -e .unzip.log -e .owner -e .prune > "$new/.list.body" || [ $? -eq 1 ]
-    { [ ! -e "$new/run-mc2" ] || echo run-mc2; cat "$new/.list.body"; [ ! -e "$new/mc2" ] || echo mc2; [ ! -e "$new/.mc2-data" ] || echo .mc2-data; echo .mc2-engine; [ ! -e "$new/install.sh" ] || echo install.sh; } > "$new/.list.tmp"
-    rm -f "$new/.list.raw" "$new/.list.body"
+    # sed, sort and grep run as separate checked steps: a failed sort must not leave an empty list that prunes every old file.
+    sed 's|^\./||' "$new/.list.raw" > "$new/.list.sed" || die "the list of new files could not be built."
+    LC_ALL=C sort "$new/.list.sed" > "$new/.list.sorted" || die "the list of new files could not be sorted."
+    [ "$(wc -l < "$new/.list.sorted")" -eq "$(wc -l < "$new/.list.raw")" ] || die "the sorted list of new files lost entries."
+    grep -vxF -e run-mc2 -e mc2 -e .mc2-engine -e .mc2-data -e install.sh -e .list.raw -e .list.sed -e .list.sorted -e .unzip.log -e .owner -e .prune "$new/.list.sorted" > "$new/.list.body" || [ $? -eq 1 ] || die "the list of new files could not be filtered."
+    { [ ! -e "$new/run-mc2" ] || echo run-mc2; cat "$new/.list.body"; [ ! -e "$new/mc2" ] || echo mc2; [ ! -e "$new/.mc2-data" ] || echo .mc2-data; echo .mc2-engine; [ ! -e "$new/install.sh" ] || echo install.sh; } > "$new/.list.tmp" || die "the list of new files could not be written."
+    # Every staged file but the bookkeeping ones must be in the final list before .ready lets the swap prune anything.
+    listed=$(wc -l < "$new/.list.tmp"); staged=$(grep -cvxF -e .list.raw -e .list.sed -e .list.sorted -e .unzip.log -e .owner -e .prune "$new/.list.sorted" || true)
+    [ "$listed" -ge "$staged" ] || die "the list of new files does not cover every staged file."
+    rm -f "$new/.list.raw" "$new/.list.sed" "$new/.list.sorted" "$new/.list.body"
+    ( cd -- "$new" && while IFS= read -r sum_name; do
+        if [ -L "$sum_name" ]; then printf '%s %s\n' "- -" "$sum_name"; else printf '%s %s\n' "$(cksum < "$sum_name")" "$sum_name"; fi
+    done < .list.tmp ) > "$new/.sums" || die "the checksums of the new files could not be built."
     mv "$new/.list.tmp" "$new/.list"
     sync_disk                                          # the new files and the list reach the disk before .ready says they are whole
     : > "$new/.ready.tmp"
@@ -302,6 +387,7 @@ if [ -n "$new_engine" ] || [ -n "$data_list" ]; then
     new_open=
     finish_swap "$game"
     rm -f "$game/.mc2-base-unfinished"                 # the base data stands whole now
+    release_install
 fi
 rm -f "$game/install.log"
 

@@ -37,6 +37,9 @@
 extern bool useRealLOS;
 #endif
 
+#ifndef MC2_NET_RUNTIME_TESTS
+bool mc2UnitProfileDataEnabled();   // unitprofile.cpp
+#endif
 namespace mc2::net {
 namespace {
 bool enabled = false, hosting = false;
@@ -247,11 +250,31 @@ bool installedImport(const vfs::Entry& entry) {
     return id == "mc1_campaign" || id == "mw4_campaign" || id == "mw4_mechs" ||
            id == "mw4_vehicles" || id == "mw4_objects" || id == "bt2018_mechs" || id == "mw5_mechs" || id == "mw5-vehicles";
 }
+std::string namedPack;   // the pack already named in this match; cleared when the files are read again
+#ifndef MC2_NET_RUNTIME_TESTS
+// Mirrors applyEquipmentAddFillIfEnabled (equipment_registry_engine.cpp): the defs it reads from the local mod files.
+bool equipmentAdditionFile(const vfs::Entry& entry) {
+    if (entry.provider != vfs::Provider::Mod || !entry.key.starts_with("data/defs/equipment/") || !entry.key.ends_with(".fit")) return false;
+    if (mc2UnitProfileDataEnabled() && mc2::gate::get<"MC2_EQUIPMENT_ADD">()) return true;
+    return ModCapabilityMounted("equipment_add") && mc2::gate::state<"MC2_EQUIPMENT_ADD">() != mc2::gate::Tri::Off &&
+           ModOwnerHasCapability(entry.key, "equipment_add");
+}
+#else
+bool equipmentAdditionFile(const vfs::Entry&) { return false; }
+#endif
 void readSimFile(const vfs::Entry& entry, SimFiles& files, std::size_t& total, std::set<std::string>& effects, Identity& identity) {
     // Conversions belong on each player's PC. One such provider switches the
     // entire match to checkHello's exact-content mode before a transfer can open.
     const bool imported = installedImport(entry);
     if (imported) identity.syncData = false;
+    if (equipmentAdditionFile(entry)) {
+        // The equipment loader opens the local pack files, not the synchronized copy: both PCs must hold the same bytes.
+        identity.syncData = false;
+        if (namedPack != entry.mountName) {
+            namedPack = entry.mountName;
+            std::fprintf(stderr, "Multiplayer: the pack '%s' adds equipment, so both players need exactly the same pack files.\n", namedPack.c_str());
+        }
+    }
 #ifdef MC2_NET_RUNTIME_TESTS
     (void)total; (void)effects;
     if (testReadThrows && !files.empty()) throw std::runtime_error(testHookText);
@@ -299,6 +322,7 @@ void readSimFile(const vfs::Entry& entry, SimFiles& files, std::size_t& total, s
 #endif
 }
 SimFiles readSimFiles(Identity& identity) {
+    namedPack.clear();
     SimFiles files;
     std::set<std::string> effects;
     std::size_t total = 0;

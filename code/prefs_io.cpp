@@ -139,6 +139,7 @@ int CPrefs::load(mc2::czstring name) {
             if (!mc2::mods::selected(gameRules.mods, id)) mc2::mods::toggle(gameRules.mods, id);
     }
     autoPickGraphics();
+    mc2::options::gfxpanel::resolveUnavailable(render);   // a temporal mode this build has no provider for shows what the renderer runs
     loadedValues_ = snapshotValues();
     // Startup reads these before SoundSystem exists; loading the defaults-screen draft must not publish it.
     if (this == &prefs) mc2::options::runtimePreferences() = static_cast<const mc2::options::Preferences&>(*this);
@@ -164,7 +165,11 @@ void CPrefs::autoPickGraphics() {
     if (!std::strcmp(source, "first_launch")) {
         pick = aq::pickPreset(dev);
         aq::applyPick(pick, render, t);
-        useShadows = t.objectShadows; useNonWeaponEffects = t.nonWeaponFx; useHighObjectDetail = t.highObjectDetail;
+        // A toggle the player already saved (Options ACCEPT writes it without any render key) stays theirs.
+        namespace cfg = mc2::options::cfg;
+        if (!cfg::get(sourceText_, "Shadows")) useShadows = t.objectShadows;
+        if (!cfg::get(sourceText_, "UseNonWeaponEffects")) useNonWeaponEffects = t.nonWeaponFx;
+        if (!cfg::get(sourceText_, "HighObjectDetail")) useHighObjectDetail = t.highObjectDetail;
         aq::g_chosen = {true, pick};
     }
     if (!report || !(mc2::gate::get<"MC2_DIAG_VERBOSE">() || mc2_diag::tagRequested("AUTO_QUALITY"))) return;

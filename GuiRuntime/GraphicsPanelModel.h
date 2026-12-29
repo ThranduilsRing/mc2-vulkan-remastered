@@ -5,6 +5,7 @@
 // maps to values, each row has a real config key, and no player option is left without a row. Header-only like render_options.h.
 #pragma once
 #include "../Gates/render_options.h"
+#include <cmath>
 #include <string_view>
 
 namespace mc2::options::gfxpanel {
@@ -98,13 +99,11 @@ inline constexpr Row kRows[] = {
     {Section::Effects, "Sky and weather", "Atmospheric haze, volumetric cloud shadows and authored mission weather. Off gives the classic sky, cloud shadows and rain; the mission lighting stays as it is.", Ctl::Check, "SkyWeather", &RenderOptions::skyWeather},
     {Section::Effects, "Fog of war darkening", "Terrain outside the visual range of your units is slightly darker. Off shows the whole map evenly lit.", Ctl::Check, "FogOfWarDarkening", &RenderOptions::fogOfWarDarkening},
     {Section::Effects, "Impact decals", "Scorch marks from weapon impacts. Low keeps fewer and no unit scars.", Ctl::Choice, "ImpactDecals", nullptr, &RenderOptions::impactDecals, nullptr, nullptr, 0, 3, {"Off", "Low", "Full"}},
-    {Section::Effects, "Soft particles", "Smoke and dust fade where they meet the scene.", Ctl::Check, "VfxSoftParticles", &RenderOptions::vfxSoftParticles},
     {Section::Effects, "Beam lighting", "Laser beams and their impacts light the ground and nearby mechs, continuously along the beam. Off keeps the earlier, sparser beam light.", Ctl::Check, "BeamLighting", &RenderOptions::beamLighting},
     {Section::Effects, "Procedural laser beams", "Laser beams drawn sharp at your display resolution, hidden behind terrain and buildings. Off uses the original sprite beams.", Ctl::Check, "ProceduralBeams", &RenderOptions::proceduralBeams},
     {Section::Effects, "Missile models", "Missile salvos fly as real missile models with exhaust glow. Off flies the original single bolt.", Ctl::Check, "MissileModels", &RenderOptions::missileModels},
     {Section::Effects, "Missile trail", "Thickness of the smoke trail behind missiles. Stock is the thickest.", Ctl::Choice, "MissileTrail", nullptr, &RenderOptions::missileTrail, nullptr, nullptr, 0, 3, {"Stock", "Slim", "Slimmer"}},
     {Section::Effects, "Missile arc", "Flight path of missile salvos. Stock flies low and flat; Lofted arcs up and over.", Ctl::Choice, "MissileArc", nullptr, &RenderOptions::missileArc, nullptr, nullptr, 0, 2, {"Stock low", "Lofted"}},
-    {Section::Effects, "Lit particles", "Smoke and dust take the scene lighting.", Ctl::Check, "VfxLitParticles", &RenderOptions::vfxLitParticles},
     {Section::Pilot, "Pilot mode", "Drive and aim one of your mechs yourself. F8 takes or releases the first lance mech (Shift+F8 shows the weapon range rings); F7 changes the view; W/S throttle, A/D turn, Q/E twist the torso, mouse aims, left/right/middle button fire weapon groups. Applies at once.", Ctl::Check, "PilotMode", &RenderOptions::pilotMode},
     {Section::Pilot, "Pilot aim assist", "Piloted fire. Off: a shot only connects if your aim ray strikes a unit. Lock assist: a shot whose ray strikes nothing goes at the locked target with the normal to-hit roll. Applies at once.", Ctl::Choice, "PilotAimAssist", nullptr, &RenderOptions::pilotAimAssist, nullptr, nullptr, 0, 2, {"Off", "Lock assist"}},
     {Section::Pilot, "Pilot camera", "View on taking a mech in pilot mode. F7 cycles the views afterwards, Z swaps the shoulder.", Ctl::Choice, "PilotCamera", nullptr, &RenderOptions::pilotCamera, nullptr, nullptr, 0, 3, {"Centered", "Over shoulder", "Cockpit"}},
@@ -184,14 +183,24 @@ inline constexpr PresetValues kPresets[4] = {
     {2, 2, 1, 3, 3, 1, 2, 2, 2, true, true, true, true, true, true, true, true, 1.f},           // Ultra
 };
 
+// The render scale each Upscaler mode needs (FSR Quality 0.67, FSR Balanced 0.59); Spatial (0) has none and leaves Render resolution alone.
+inline constexpr float upscalerScale(int mode) { return mode == 1 ? 0.67f : mode == 2 ? 0.59f : 0.f; }
+// An FSR mode owns its render scale: when a preset or a manual edit replaces that scale, the mode goes back to Spatial (the renderer would run
+// native SMAA at the new scale while the row still read FSR). A scale that still equals the mode's ratio keeps the selection.
+inline void reconcileUpscaler(RenderOptions& r) {
+    const float need = upscalerScale(r.upscaler);
+    if (need > 0.f && !(std::fabs(r.renderScale - need) < 1e-4f)) r.upscaler = 0;
+}
+
 inline void applyPreset(Preset p, RenderOptions& r, Toggles& t) {
     if (p == Preset::Custom) return;
     const PresetValues& v = kPresets[static_cast<int>(p)];
     r.shadowQuality = v.shadowQuality; r.baseQuality = v.baseQuality; r.spatialAA = v.spatialAA; r.textureQuality = v.textureQuality;
     r.reflectionQuality = v.reflectionQuality; r.waterDetail = v.waterDetail; r.atmosphereQuality = v.atmosphereQuality;
     r.valleyFog = v.valleyFog; r.impactDecals = v.impactDecals; r.rtSunShadows = v.rtSunShadows; r.groundAo = v.groundAo;
-    r.vfxSoftParticles = v.vfxSoft; r.vfxLitParticles = v.vfxLit; r.postCas = v.postCas; r.renderScale = v.renderScale;
+    r.postCas = v.postCas; r.renderScale = v.renderScale;   // Soft and Lit particles are not applied by the Vulkan renderer: no preset touches them (the cfg keys still load)
     t.objectShadows = v.objectShadows; t.nonWeaponFx = v.nonWeaponFx; t.highObjectDetail = v.highObjectDetail;
+    reconcileUpscaler(r);
 }
 
 // CLASSIC LOOK: every LOOK row back to the original game's value, in one table so the owner can edit the list. Performance rows are not in it.
@@ -282,11 +291,29 @@ inline int rowValue(const Row& row, const RenderOptions& r, const Toggles& t) {
     if (row.tb) return t.*row.tb ? 1 : 0;
     return 0;
 }
-// The render scale each Upscaler mode needs (FSR Quality 0.67, FSR Balanced 0.59); Spatial (0) has none and leaves Render resolution alone.
-inline constexpr float upscalerScale(int mode) { return mode == 1 ? 0.67f : mode == 2 ? 0.59f : 0.f; }
+// The FSR temporal provider exists only in the Windows build (Platform/win32/FsrProvider.cpp; the POSIX stub returns none), so only there are the
+// FSR upscaling modes and FSR native AA offered. Elsewhere the renderer runs Spatial and SMAA.
+#if defined(_WIN32)
+inline constexpr bool kTemporalProvider = true;
+#else
+inline constexpr bool kTemporalProvider = false;
+#endif
+inline constexpr bool choiceAvailable(const Row& row, int v, bool provider = kTemporalProvider) {
+    if (provider) return true;
+    if (row.ri == &RenderOptions::upscaler) return v == 0;
+    if (row.ri == &RenderOptions::spatialAA) return v != 4;
+    return true;
+}
+// Imported or saved settings that name an unavailable temporal mode show what the renderer runs: Spatial and SMAA. The render scale is kept as saved.
+inline void resolveUnavailable(RenderOptions& r, bool provider = kTemporalProvider) {
+    if (provider) return;
+    if (r.upscaler != 0) r.upscaler = 0;
+    if (r.spatialAA == 4) r.spatialAA = 1;
+}
 inline void setRowValue(const Row& row, RenderOptions& r, Toggles& t, int v) {
     if (row.rb) r.*row.rb = v != 0;
     else if (row.ri) {
+        if (!choiceAvailable(row, v)) return;
         r.*row.ri = v;
         if (row.ri == &RenderOptions::upscaler && upscalerScale(v) > 0.f) r.renderScale = upscalerScale(v);   // picking FSR sets the scale it needs
     }

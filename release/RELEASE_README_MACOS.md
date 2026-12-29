@@ -1,7 +1,8 @@
 # MechCommander 2 Remastered: Apple Silicon macOS (arm64)
 
 This archive holds the macOS engine only (`mc2`, `crashpad_handler`, the
-baked Vulkan shaders, and the licence files). It is an engine overlay and needs
+baked Vulkan shaders, the shore foam texture, the remaster string catalogue in
+`data/defs`, and the licence files). It is an engine overlay and needs
 a private stock game install. Intel Macs are not supported.
 
 ## Install

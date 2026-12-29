@@ -263,13 +263,36 @@ void queryDisplayHdr(EnginePresentVk::Impl& s, bool refresh = false) {
     s.windowsHdr = !result.cached ? WindowsHdrState::Unknown : result.enabled ? WindowsHdrState::On : WindowsHdrState::Off;
 }
 
+void applyHdrMetadata(EnginePresentVk::Impl& s) {
+    if (!s.hdr || !s.swapchain || !s.ctx->hdrMetadataEnabled()) return;
+    const auto setMetadata = reinterpret_cast<PFN_vkSetHdrMetadataEXT>(vkGetDeviceProcAddr(s.dev, "vkSetHdrMetadataEXT"));
+    if (!setMetadata) return;
+    VkHdrMetadataEXT metadata{VK_STRUCTURE_TYPE_HDR_METADATA_EXT};
+    metadata.displayPrimaryRed = {0.708f, 0.292f};
+    metadata.displayPrimaryGreen = {0.170f, 0.797f};
+    metadata.displayPrimaryBlue = {0.131f, 0.046f};
+    metadata.whitePoint = {0.3127f, 0.3290f};
+    metadata.maxLuminance = s.peakNits; metadata.minLuminance = 0.0001f;
+    metadata.maxContentLightLevel = s.peakNits; metadata.maxFrameAverageLightLevel = s.paperNits;
+    const VkSwapchainKHR chain = s.swapchain.get();
+    setMetadata(s.dev, 1, &chain, &metadata);
+}
+
+// The luminance the options ask for; the encode constants read s.paperNits and s.peakNits every frame.
+void takeHdrLuminance(EnginePresentVk::Impl& s) {
+    const auto& options = mc2::options::current();
+    s.paperNits = options.hdrPaperWhiteNits;
+    const float peak = options.hdrPeakNits > 0.0f ? options.hdrPeakNits : s.hdrDisplayPeak;
+    s.peakNits = std::max(s.paperNits, peak);
+    s.hdrOutputApplied = options.hdrOutput;
+}
+
 void logHdrCaps(EnginePresentVk::Impl& s, const std::vector<VkSurfaceFormatKHR>& formats, VkSurfaceFormatKHR actual) {
     s.hdrCapsLogged = true;
     const auto& options = mc2::options::current();
     const auto candidate = chooseSurfaceFormat(formats, options.hdrOutput == 0);
-    s.paperNits = options.hdrPaperWhiteNits;
+    takeHdrLuminance(s);
     const float peak = options.hdrPeakNits > 0.0f ? options.hdrPeakNits : s.hdrDisplayPeak;
-    s.peakNits = std::max(s.paperNits, peak);
     mc2::fmt::print_err("[HDR_OUTPUT v1] policy={} colorspace_ext={} metadata_ext={} offscreen={} active={} format={} colorspace={} would_format={} would_colorspace={} paper_nits={} peak_nits={} present_format={} windows_hdr={}\n",
         options.hdrOutput == 0 ? "Auto" : "Off", s.ctx->swapchainColorspaceEnabled(), s.ctx->hdrMetadataEnabled(), s.offscreen,
         s.hdr ? "HDR" : "SDR", static_cast<int>(actual.format), static_cast<int>(actual.colorSpace), static_cast<int>(candidate.format), static_cast<int>(candidate.colorSpace),
@@ -279,13 +302,13 @@ void logHdrCaps(EnginePresentVk::Impl& s, const std::vector<VkSurfaceFormatKHR>&
 
 bool buildSwapchain(EnginePresentVk::Impl& s, uint32_t w, uint32_t h,
                     VkSwapchainKHR oldSwapchain, std::string& reason) {
-    s.encodeFrames.clear();
-    s.encodeViews.clear();
     const auto& options = mc2::options::current();
     const bool force = mc2::gate::get<"MC2_HDR_FORCE">();
     queryDisplayHdr(s, true);
     const bool wantHdr = decideHdr(options.hdrOutput, force, s.offscreen || gos_NoUserPresentRequested(), s.windowsHdr, true);
     if (s.offscreen) {   // one placeholder image index, never touched: the tail skips the blit and the present
+        s.encodeFrames.clear();
+        s.encodeViews.clear();
         s.hdr = wantHdr;
         s.scFormat = s.hdr ? VK_FORMAT_A2B10G10R10_UNORM_PACK32 : VK_FORMAT_R8G8B8A8_UNORM;
         s.scColorSpace = s.hdr ? VK_COLOR_SPACE_HDR10_ST2084_EXT : VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
@@ -301,8 +324,17 @@ bool buildSwapchain(EnginePresentVk::Impl& s, uint32_t w, uint32_t h,
     }
     // A positive minimum must not turn a minimized surface into a drawable one.
     if (mc2::present::surfaceExtentIsZero(caps.currentExtent.width, caps.currentExtent.height)) {
-        reason = "zero surface extent (window minimized?)"; return false;
+        reason = "zero surface extent (window minimized?)"; s.rebuildDeferred = true; return false;
     }
+    {   // Every extent refusal comes before anything is destroyed or changed: a minimized surface leaves the caller's old chain and HDR resources intact.
+        VkExtent2D probe = caps.currentExtent;
+        if (probe.width == 0xFFFFFFFFu) probe = {w, h};
+        probe.width = std::clamp(probe.width, caps.minImageExtent.width, caps.maxImageExtent.width);
+        probe.height = std::clamp(probe.height, caps.minImageExtent.height, caps.maxImageExtent.height);
+        if (probe.width == 0 || probe.height == 0) { reason = "zero surface extent (window minimized?)"; s.rebuildDeferred = true; return false; }
+    }
+    s.encodeFrames.clear();
+    s.encodeViews.clear();
     uint32_t fmtCount = 0;
     vkGetPhysicalDeviceSurfaceFormatsKHR(s.phys, s.surface.get(), &fmtCount, nullptr);
     std::vector<VkSurfaceFormatKHR> fmts(fmtCount);
@@ -321,7 +353,7 @@ bool buildSwapchain(EnginePresentVk::Impl& s, uint32_t w, uint32_t h,
     extent.height = std::clamp(extent.height, caps.minImageExtent.height, caps.maxImageExtent.height);
     if (extent.width == 0 || extent.height == 0) {
         // Minimized / zero drawable: skip (fail-soft, retry next frame).
-        reason = "zero surface extent (window minimized?)"; return false;
+        reason = "zero surface extent (window minimized?)"; s.rebuildDeferred = true; return false;
     }
 
     uint32_t imgCount = caps.minImageCount + 1;
@@ -345,6 +377,8 @@ bool buildSwapchain(EnginePresentVk::Impl& s, uint32_t w, uint32_t h,
     const uint32_t chargedImages=caps.maxImageCount ? std::min(caps.maxImageCount,imgCount+2) : imgCount+2;
     const uint64_t pixelBytes=chosen.format==VK_FORMAT_R16G16B16A16_SFLOAT ? 8 : 4;
     const uint64_t imageBytes=((static_cast<uint64_t>(extent.width)*extent.height*pixelBytes+65535)/65536)*65536;
+    // The old chain is destroyed by the end of the rebuild whichever attempt wins: release its reservation only now, so a refusal above keeps it charged.
+    if (oldSwapchain) mc2vk::infra::release(reinterpret_cast<uint64_t>(oldSwapchain));
     mc2vk::infra::Admission admission(imageBytes*chargedImages,"targets.swapchain");
     if(!admission) plog("swapchain is over the memory limit; created anyway (required)");   // the driver decides
     const VkResult createResult = mc2vk::createChecked(s.swapchain, s.dev, [&](auto* h) { return vkCreateSwapchainKHR(s.dev, &sci, nullptr, h); });
@@ -355,20 +389,7 @@ bool buildSwapchain(EnginePresentVk::Impl& s, uint32_t w, uint32_t h,
     }
     if(admission) admission.commit(reinterpret_cast<uint64_t>(s.swapchain.get()),"targets.swapchain",true);
     s.scFormat = chosen.format;
-    if (s.hdr && s.ctx->hdrMetadataEnabled()) {
-        const auto setMetadata = reinterpret_cast<PFN_vkSetHdrMetadataEXT>(vkGetDeviceProcAddr(s.dev, "vkSetHdrMetadataEXT"));
-        if (setMetadata) {
-            VkHdrMetadataEXT metadata{VK_STRUCTURE_TYPE_HDR_METADATA_EXT};
-            metadata.displayPrimaryRed = {0.708f, 0.292f};
-            metadata.displayPrimaryGreen = {0.170f, 0.797f};
-            metadata.displayPrimaryBlue = {0.131f, 0.046f};
-            metadata.whitePoint = {0.3127f, 0.3290f};
-            metadata.maxLuminance = s.peakNits; metadata.minLuminance = 0.0001f;
-            metadata.maxContentLightLevel = s.peakNits; metadata.maxFrameAverageLightLevel = s.paperNits;
-            const VkSwapchainKHR chain = s.swapchain.get();
-            setMetadata(s.dev, 1, &chain, &metadata);
-        }
-    }
+    applyHdrMetadata(s);
     s.scExtent = extent;
     s.scTransform = caps.currentTransform;
 
@@ -425,14 +446,23 @@ bool buildSwapchain(EnginePresentVk::Impl& s, uint32_t w, uint32_t h,
 // old happy path (create with oldSwapchain=old, then destroy old) -> no gate.
 bool rebuildSwapchain(EnginePresentVk::Impl& s, uint32_t w, uint32_t h,
                       EnginePresentHealth& health, std::string& reason) {
+    s.rebuildDeferred = false;
     if (s.offscreen) { s.scExtent = {w, h}; return true; }
     // Full quiesce: no present/blit submit may still reference the old swapchain
     // when we retire it, and the surface must be settled before recreate.
     s.ctx->waitIdle("present_swapchain_rebuild");
+    // A minimize during the idle wait: keep the working chain; a rebuild would exhaust its attempts and tear presentation down.
+    {
+        VkSurfaceCapabilitiesKHR caps{};
+        const bool capsOk = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(s.phys, s.surface.get(), &caps) == VK_SUCCESS;
+        if (mc2::present::decideSurfaceAction(false, capsOk, caps.currentExtent.width, caps.currentExtent.height) == mc2::present::SurfaceAction::SkipFrame) {
+            s.rebuildDeferred = true;
+            reason = "surface minimized: rebuild deferred";
+            return false;
+        }
+    }
 
     mc2vk::OwnedSwapchain old = std::move(s.swapchain);
-    // The old chain is destroyed by the end of this rebuild whichever attempt wins: release its reservation so the replacement is counted within the limit.
-    if (old) mc2vk::infra::release(reinterpret_cast<uint64_t>(old.get()));
     std::vector<mc2vk::OwnedSemaphore> oldSems = std::move(s.renderSems);
     s.renderSems.clear();
     s.scImages.clear();
@@ -447,6 +477,22 @@ bool rebuildSwapchain(EnginePresentVk::Impl& s, uint32_t w, uint32_t h,
         // one is exactly the NATIVE_WINDOW_IN_USE we are fixing.
         VkSwapchainKHR chainArg = (attempt == 0) ? old.get() : VK_NULL_HANDLE;
         ok = buildSwapchain(s, w, h, chainArg, reason);
+        if (!ok && s.rebuildDeferred) {
+            // Minimized between the guard and the build: the build refused before creating anything, so the old chain is intact. Put it back.
+            bool restored = false;
+            if (attempt == 0 && old) {
+                s.swapchain = std::move(old);
+                s.renderSems = std::move(oldSems);
+                uint32_t n = 0;
+                restored = vkGetSwapchainImagesKHR(s.dev, s.swapchain.get(), &n, nullptr) == VK_SUCCESS && n > 0;
+                if (restored) {
+                    s.scImages.resize(n);
+                    restored = vkGetSwapchainImagesKHR(s.dev, s.swapchain.get(), &n, s.scImages.data()) == VK_SUCCESS && n == s.scImages.size();
+                }
+            }
+            s.rebuildDeferred = restored;
+            if (restored) { reason = "surface minimized: rebuild deferred"; return false; }
+        }
         if (ok) {
             if (attempt > 0) ++health.resize_recreate_retries;
             break;
@@ -456,6 +502,7 @@ bool rebuildSwapchain(EnginePresentVk::Impl& s, uint32_t w, uint32_t h,
             // Retire the old swapchain + its semaphores BEFORE any retry so the
             // surface is free of a live swapchain for the VK_NULL_HANDLE create.
             oldSems.clear();
+            if (old) mc2vk::infra::release(reinterpret_cast<uint64_t>(old.get()));   // a no-op when the build already released it
             old.reset();
             plog("swapchain rebuild with oldSwapchain failed (%s); retired old chain, "
                  "retrying without oldSwapchain.", firstReason.c_str());
@@ -1097,7 +1144,15 @@ bool createHostBuffer(EnginePresentVk::Impl& s, VkDeviceSize bytes, VkBufferUsag
 }
 
 bool ensureHudColorObjects(EnginePresentVk::Impl& s) {
-    if (s.hudColorTriPipe.get() && s.hudColorLinePipe.get() &&
+    // The additive and opaque pipelines differ between SDR and HDR (alpha factors, opaque write): a mode change retires them for a rebuild.
+    if (s.hudPipelinesHdr >= 0 && s.hudPipelinesHdr != (s.hdr ? 1 : 0)) {
+        s.ctx->waitIdle("hud_pipeline_hdr");
+        s.hudColorTriPipe.reset(); s.hudColorLinePipe.reset(); s.hudColorTriOpaquePipe.reset(); s.hudColorLineOpaquePipe.reset();
+        s.hudColorTriOneInvAlphaPipe.reset(); s.hudColorTriOneOnePipe.reset();
+        s.hudTexPipe.reset(); s.hudTexOpaquePipe.reset(); s.hudTexOneInvAlphaPipe.reset(); s.hudTexOneOnePipe.reset();
+        s.hudPipelinesHdr = -1;
+    }
+    if (s.hudColorTriPipe.get() &&s.hudColorLinePipe.get() &&
         s.hudColorTriOpaquePipe.get() && s.hudColorLineOpaquePipe.get() &&
         s.hudColorTriOneInvAlphaPipe.get() && s.hudColorTriOneOnePipe.get() &&
         s.hudColorFramebuffer.get())
@@ -1231,6 +1286,7 @@ VkRenderPassCreateInfo rp{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
     mc2vk::nameObject(s.dev, s.hudColorLineOpaquePipe.get(), "present.hudColorLineOpaquePipe");
     mc2vk::nameObject(s.dev, s.hudColorTriOneInvAlphaPipe.get(), "present.hudColorTriOneInvAlphaPipe");
     mc2vk::nameObject(s.dev, s.hudColorTriOneOnePipe.get(), "present.hudColorTriOneOnePipe");
+    s.hudPipelinesHdr = s.hdr ? 1 : 0;
     return true;
 }
 
@@ -1355,6 +1411,7 @@ bool ensureHudTexObjects(EnginePresentVk::Impl& s) {
     mc2vk::nameObject(s.dev, s.hudTexOpaquePipe.get(), "present.hudTexOpaquePipe");
     mc2vk::nameObject(s.dev, s.hudTexOneInvAlphaPipe.get(), "present.hudTexOneInvAlphaPipe");
     mc2vk::nameObject(s.dev, s.hudTexOneOnePipe.get(), "present.hudTexOneOnePipe");
+    s.hudPipelinesHdr = s.hdr ? 1 : 0;
     return true;
 }
 
@@ -2142,9 +2199,19 @@ bool EnginePresentVk::renderNativeCompositeVisual(float exposure,
     RenderCore::UpscalerFrame upFrame{};
     mc2_hitch2::Scope hsUp("comp.upscaler");
     // Below native the provider (when the engine mode is on) upscales scene -> swapchain size, replacing the spatial upscale.
-    RenderCore::IUpscalerProvider* const up = mc2vk::selectUpscaler(
+    RenderCore::IUpscalerProvider* up = mc2vk::selectUpscaler(
         s.upscaler, *scene, upDepth, scaledImg ? mc2vk::fsrBelowNative() : mc2::options::current().temporalAA(), s.captureFrame, upFrame,
         scaledImg ? s.imgW : 0, scaledImg ? s.imgH : 0);
+    // Camera motion vectors (temporal track, docs/plans/2026-11-06-temporal-aa.md), before the composite. Demand-driven: the only consumers are the
+    // debug inset in the present tail and a resolve, so the pass (and its image) cost nothing until one asks for it.
+    RenderCore::temporal::objectMotionWanted().store(s.showMotionVectorsDebug || up, std::memory_order_relaxed);   // mech island reads it next run
+    const bool mvOk = (s.showMotionVectorsDebug || up) && upDepth && upDepth->image && upDepth->w && upDepth->h &&
+                      s.motionVectors.prepare(*s.ctx, *upDepth);
+    if (up && !mvOk) {   // no motion vectors, no temporal reconstruction: drop the activation (jitter off, spatial AA and sharpening back) until they exist
+        RenderCore::switchActiveUpscaler(s.upscaler, nullptr, RenderCore::temporal::consumerCount());   // history resets when the provider is activated again
+        RenderCore::temporal::providerPhases().store(0);
+        up = nullptr;
+    }
     const bool scaled = scaledImg && !up;   // with a provider the composite runs at display size straight into the shared image
     hsUp.end();
     mc2vk::infra::materialBiasTick();   // provider failure / AA toggle: log the effective bias; material owners rebuild stale samplers
@@ -2163,12 +2230,6 @@ bool EnginePresentVk::renderNativeCompositeVisual(float exposure,
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     { mc2_hitch2::Scope hs("comp.begin"); if (vkBeginCommandBuffer(cc, &bi) != VK_SUCCESS) return false; }
 
-    // Camera motion vectors (temporal track, docs/plans/2026-11-06-temporal-aa.md), before the
-    // composite. Demand-driven: the only consumer so far is the debug inset in the present tail,
-    // so the pass (and its image) cost nothing until that inset or a resolve asks for it.
-    RenderCore::temporal::objectMotionWanted().store(s.showMotionVectorsDebug || up, std::memory_order_relaxed);   // mech island reads it next run
-    const bool mvOk = (s.showMotionVectorsDebug || up) && upDepth && upDepth->image && upDepth->w && upDepth->h &&
-                      s.motionVectors.prepare(*s.ctx, *upDepth);
     if (mvOk) s.motionVectors.record(cc, *upDepth, s.captureFrame, mc2_vk_mech_island_object_motion_written() != 0);   // present-side copy of the scene's g_mc2RenderFrame
 
     barrier(cc, scene->image.get(),
@@ -2184,7 +2245,11 @@ bool EnginePresentVk::renderNativeCompositeVisual(float exposure,
 
     // Upscaler resolve between the scene and the composite; the composite then tonemaps the resolved image once.
     VkDescriptorSet sceneSet = s.compositeSet;
-    if (up && mvOk && mc2vk::dispatchUpscaler(*up, upFrame, cc, s.motionVectors.image(), s.motionVectors.reactiveImage())) {
+    // Cleared frames (Options, menus) never reach the provider: its history would blend them into the next mission image, so the first world
+    // frame after them starts the history over.
+    if (up && !s.sceneHasWorld) s.upscalerHistoryStale = true;
+    else if (up && s.upscalerHistoryStale && mvOk) { up->resetHistory(); s.upscalerHistoryStale = false; }
+    if (up && mvOk && s.sceneHasWorld && mc2vk::dispatchUpscaler(*up, upFrame, cc, s.motionVectors.image(), s.motionVectors.reactiveImage())) {
         const VkImageView upView = reinterpret_cast<VkImageView>(up->output().view);
         // Rewrite when either bound view may have moved: the provider output, or the shared targets (binding 1) were recreated.
         const unsigned long long targetsGen = mc2SharedSceneColorGeneration();
@@ -2676,13 +2741,25 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
         })) return true;
 
     if (!s.offscreen && s.requestedVsync != mc2::options::current().vsync) {
+        // A minimized surface cannot hold a rebuild: keep the working chain and the unapplied option, and apply once it has an extent again.
+        VkSurfaceCapabilitiesKHR vsyncCaps{};
+        const bool vsyncCapsOk = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(s.phys, s.surface.get(), &vsyncCaps) == VK_SUCCESS;
+        if (mc2::present::decideSurfaceAction(false, vsyncCapsOk, vsyncCaps.currentExtent.width, vsyncCaps.currentExtent.height) ==
+            mc2::present::SurfaceAction::SkipFrame) return true;
         // Live apply, transactional: rebuildSwapchain idles the device, builds the new chain from the old one and destroys the old chain last
         // (the composite descriptors name the shared scene image, not a swapchain image, so they stay valid). If the new mode cannot be built,
         // rebuild once more in the previous mode so the player keeps a working chain; the option stays unapplied and is logged.
         const VkPresentModeKHR previousMode = s.presentMode;
         const uint32_t previousGen = s.swapchainGeneration;
         std::string reason;
+        const int previousRequested = s.requestedVsync;
         bool ok = chooseQueuesAndPresentMode(s, reason) && step(rebuildSwapchain(s, drawableW, drawableH, health_, reason));
+        if (s.rebuildDeferred) {   // minimized during the rebuild's idle wait: the chain is untouched, the option stays unapplied
+            s.rebuildDeferred = false;
+            s.presentMode = previousMode;
+            s.requestedVsync = previousRequested;
+            return true;
+        }
         if (!ok) {
             plog("[PRESENT_GEN v1] gen=%u apply FAILED (%s); reverting to mode=%s", previousGen, reason.c_str(), presentModeName(previousMode));
             s.presentMode = previousMode;
@@ -2708,8 +2785,23 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
         }
     }
 
+    // Accepted HDR option changes take effect at this frame boundary: luminance changes refresh the encode constants and the metadata at once,
+    // a policy change (Auto / Off) asks for a swapchain rebuild through the suboptimal path below, which keeps the chain when nothing differs.
+    if (!s.offscreen && s.hdrOutputApplied >= 0) {
+        const auto& options = mc2::options::current();
+        if (options.hdrOutput != s.hdrOutputApplied) {
+            s.hdrOutputApplied = options.hdrOutput;
+            if (s.lastWsiResult == VK_SUCCESS) s.lastWsiResult = VK_SUBOPTIMAL_KHR;
+        }
+        if (s.hdr) {
+            const float paper = s.paperNits, peak = s.peakNits;
+            takeHdrLuminance(s);
+            if (paper != s.paperNits || peak != s.peakNits) applyHdrMetadata(s);
+        }
+    }
+
     // WSI results are consumed only after main has transferred the next frame.
-    const bool changed = displayChanged.exchange(false, std::memory_order_relaxed);
+    const bool changed =displayChanged.exchange(false, std::memory_order_relaxed);
     if (changed || s.lastWsiResult != VK_SUCCESS) {
         VkResult previous = std::exchange(s.lastWsiResult, VK_SUCCESS);
         if (changed && previous == VK_SUCCESS) previous = VK_SUBOPTIMAL_KHR;
@@ -2756,6 +2848,7 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
             }
             std::string reason;
             if (!step(rebuildSwapchain(s, drawableW, drawableH, health_, reason))) {
+                if (s.rebuildDeferred) { s.rebuildDeferred = false; s.lastWsiResult = VK_ERROR_OUT_OF_DATE_KHR; return true; }
                 health_.fallback_reason = reason;
                 return false;
             }
@@ -2814,6 +2907,7 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
         const uint32_t prevW = s.imgW, prevH = s.imgH;
         std::string r;
         if (!(step(rebuildSwapchain(s, drawableW, drawableH, health_, r)) && step(buildSharedImage(s, drawableW, drawableH, r)) && prewarmPipelines())) {
+            if (s.rebuildDeferred) { s.rebuildDeferred = false; return true; }   // minimized: the old chain and image stay, the resize is seen again next frame
             plog("[PRESENT_GEN v1] gen=%u resize %ux%u FAILED (%s); reverting to %ux%u", resizeGen, drawableW, drawableH, r.c_str(), prevW, prevH);
             s.failedResize.onFailed(drawableW, drawableH);
             std::string revertReason;

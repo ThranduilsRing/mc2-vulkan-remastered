@@ -159,6 +159,24 @@ TEST_CASE("update: a checksum mismatch removes the list, and the file only when 
 TEST_CASE("update: free disk space is 3 times the download plus 1 GB") {
     CHECK(neededSpace(0) == (1ull << 30));
     CHECK(neededSpace(556ull << 20) == 3 * (556ull << 20) + (1ull << 30));
+    // a resumed download: 600 MiB, 500 MiB already on the disk, 3000 MiB free: 2824 - 500 fits
+    CHECK(neededSpace(600ull << 20) == (2824ull << 20));
+    CHECK(neededSpace(600ull << 20, 500ull << 20) == (2324ull << 20));
+    CHECK(neededSpace(600ull << 20, 900ull << 20) == (2224ull << 20));   // never less than the extraction and backup allowance
+}
+
+TEST_CASE("update: the helper command carries paths as UTF-8 (a folder named Andre with an acute e)") {
+    HelperArgs a;
+    a.platform = Platform::Windows;
+    a.game = std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>("Andr\xC3\xA9")));   // the bytes, whatever the u8 literal type is
+    a.work = a.game / ".mc2-update" / "0.2.2";
+    a.helper = a.work / "mc2_updater.exe";
+    a.version = {0, 2, 2};
+    const auto win = helperCommand(a);
+    REQUIRE(win.size() == 10);
+    CHECK(win[2] == "Andr\xC3\xA9");
+    CHECK(win[4].rfind("Andr\xC3\xA9", 0) == 0);
+    CHECK(win[0].rfind("Andr\xC3\xA9", 0) == 0);
 }
 
 TEST_CASE("update: a file's SHA-256, and a changed byte is refused") {

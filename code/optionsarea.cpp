@@ -1,6 +1,7 @@
 #include "imgui.h"
 #include "imgui_internal.h"   // SetWindowHitTestHole (before the engine headers: they define Min / Max macros)
 #include <memory>
+#include "../GuiRuntime/GuiWindowPolicy.h"
 #include "Gates/preferences_legacy.h"
 #define OPTIONSAREA_CPP
 /*************************************************************************************************\
@@ -346,6 +347,8 @@ int	OptionsXScreen::handleMessage( unsigned long message, unsigned long who)
 				const bool keepRules = LogisticsData::instance && !MPlayer && !mc2::net::active();
 				const mc2::rules::GameRules rulesBefore = keepRules ? LogisticsData::instance->rules() : mc2::rules::GameRules{};
 				const std::vector<MissionInterfaceManager::Command> commandsBefore(MissionInterfaceManager::getCommands(), MissionInterfaceManager::getCommands() + MAX_COMMAND);
+				// end() empties the hotkey list: keep the edited rows for a retry.
+				const auto draftKeys = static_cast<OptionsHotKeys&>(*tabAreas[3]).draftKeys();
 				for (const auto & tabArea : tabAreas)
 					tabArea->end();
 
@@ -355,7 +358,8 @@ int	OptionsXScreen::handleMessage( unsigned long message, unsigned long who)
 					prefs = prefsBefore;
 					if (keepRules) LogisticsData::instance->setRules(rulesBefore);
 					std::copy(commandsBefore.begin(), commandsBefore.end(), MissionInterfaceManager::getCommands());
-					tabAreas[3]->begin();   // end() emptied the hotkey list: rebuild it from the player's keys, now restored in commands[]
+					tabAreas[3]->begin();   // end() emptied the hotkey list: rebuild it from the live keys, now restored in commands[] ...
+					static_cast<OptionsHotKeys&>(*tabAreas[3]).restoreDraftKeys( draftKeys );   // ... then lay the edited rows over it
 					if (!(mission && strlen( mission->getMissionFileName() )))   // end() cleared the preview mech; the colour rects still hold the draft
 					{
 						auto & play = static_cast<OptionsGamePlay&>(*tabAreas[2]);
@@ -448,6 +452,7 @@ void OptionsXScreen::update()
 	}
 
 	mc2::menufocus::setGroup( this, tabAreas[curTab].get(), tabAreas[curTab]->hasDefsUiPage() );   // ACCESS-10: parent and tab page share one focus ring
+	mc2::menufocus::claimKeyboard();   // while Options updates, its focus ring is the only keyboard owner
 	LogisticsScreen::update();
 	// CANCEL restored prefs this frame: the tab must not copy its sliders back over them.
 	if ( bShowWarning || bSaveError || bDone )
@@ -669,7 +674,7 @@ void publishGraphics( const mc2::options::RenderOptions& opts )
 
 void OptionsGraphics::resetGraphics()
 {
-	// DEFAULT is the High preset (the shipped defaults). Resolution, display and frame pacing stay as the player set them.
+	// DEFAULT is the preset this device starts on (High for most). Resolution, display and frame pacing stay as the player set them.
 	// On the ADVANCED and ACCESSIBILITY pages DEFAULT resets that page's rows only.
 	auto opts = mc2::options::current();
 	if ( advancedPage )
@@ -692,7 +697,11 @@ void OptionsGraphics::resetGraphics()
 		gos::joystick::g_bindings = gos::joystick::Bindings{};
 	}
 	else
-		mc2::options::gfxpanel::applyPreset( mc2::options::gfxpanel::Preset::High, opts, toggles );
+	{
+		// The first-launch pick of this device (Steam Deck: Medium at 75%), as the menu promises; High where the device is unknown.
+		namespace aq = mc2::options::autoquality;
+		aq::applyPick( aq::pickPreset( mc2::options::g_device ), opts, toggles );
+	}
 	if ( PlayerFrontEnd::saveRenderOptions && PlayerFrontEnd::saveRenderOptions( opts ) )
 		publishGraphics( opts );
 }
@@ -828,7 +837,8 @@ void OptionsGraphics::drawPanel()
 		const float advW = std::max(gl::kPageBtnW * kx, 8.f * gl::kAvgGlyphEm * fontPx + 8.f * kx);
 		const float accW = std::max(gl::kAccW * kx, 13.f * gl::kAvgGlyphEm * fontPx + 8.f * kx);
 		const float btnGap = gl::kPageBtnGap * kx;
-		const auto pageButton = [&]() {
+		const float groupW = advW * 2.f + accW + 2.f * btnGap;
+		const auto pageButton = [&](bool ownRow = false) {
 			if (advancedPage || controlsPage || accessPage)
 			{
 				ImGui::SameLine(ImGui::GetContentRegionMax().x - advW);
@@ -841,7 +851,10 @@ void OptionsGraphics::drawPanel()
 					help = "Back to the main graphics options.";
 				return;
 			}
-			ImGui::SameLine(ImGui::GetContentRegionMax().x - advW * 2.f - accW - 2.f * btnGap);
+			if (ownRow)   // the presets leave no room: the page buttons take their own row, right-aligned
+				ImGui::SetCursorPosX(std::max(0.f, ImGui::GetContentRegionMax().x - groupW));
+			else
+				ImGui::SameLine(ImGui::GetContentRegionMax().x - groupW);
 			if (ImGui::Button("ACCESSIBILITY", ImVec2(accW, 0.f)))
 				accessPage = true;
 			if (ImGui::IsItemHovered())
@@ -892,9 +905,11 @@ void OptionsGraphics::drawPanel()
 					             : "Shown when your options do not match a preset exactly.";
 			}
 			// An automatic choice says so until the player saves a setting from this screen.
+			const float presetEnd = ImGui::GetItemRectMax().x - (ImGui::GetWindowPos().x - ImGui::GetScrollX());
+			const bool pageOwnRow = !gl::presetRowFitsPageButtons(presetEnd, ImGui::GetContentRegionMax().x, groupW, btnGap);
 			const float noteRight = ImGui::GetItemRectMax().x + gl::kHdrNoteGap * kx + ImGui::CalcTextSize("chosen for your card").x;
 			if (aq::g_chosen.active && active == aq::g_chosen.pick.preset &&
-				noteRight <= ImGui::GetWindowPos().x + ImGui::GetContentRegionMax().x - advW * 2.f - accW - 2.f * btnGap)
+				noteRight <= ImGui::GetWindowPos().x + ImGui::GetContentRegionMax().x - (pageOwnRow ? 0.f : groupW))
 			{
 				ImGui::SameLine(0.f, gl::kHdrNoteGap * kx);
 				ImGui::AlignTextToFramePadding();
@@ -903,7 +918,7 @@ void OptionsGraphics::drawPanel()
 					help = shown.textureAuto ? "Ultra (textures: Auto), chosen for your graphics card. Pick any preset or change a row to make your own choice."
 					                         : "Chosen for your graphics card. Pick any preset or change a row to make your own choice.";
 			}
-			pageButton();
+			pageButton(pageOwnRow);
 		}
 
 		const bool tabbed = !(advancedPage || controlsPage || accessPage);
@@ -1101,7 +1116,9 @@ void OptionsGraphics::drawPanel()
 					const auto sliderFloat = [&]( float& value, float lo, float hi, auto&& text ) {
 						const float valueW = ImGui::CalcTextSize( "00000 nits" ).x + 4.f * kx;
 						ImGui::SetNextItemWidth( std::max( 1.f, colW - labelW - ( showApplies ? appliesW : 0.f ) - valueW ) );
-						const bool moved = ImGui::SliderFloat( "##v", &value, lo, hi, "" );
+						// A typed value (Ctrl-click) is held to the slider range; a non-finite one falls to the low end.
+						const bool moved = ImGui::SliderFloat( "##v", &value, lo, hi, "", ImGuiSliderFlags_AlwaysClamp );
+						if ( !std::isfinite( value ) ) value = lo;
 						char shown[32];
 						text( value, shown, sizeof shown );
 						ImGui::SameLine( 0.f, 4.f * kx );
@@ -1137,7 +1154,7 @@ void OptionsGraphics::drawPanel()
 						if (comboOpen("##v", choiceText(idx)))
 						{
 							for (int c = 0; c < row.count; ++c)
-								if (ImGui::Selectable(choiceText(c), c == idx)) { gp::setRowValue(row, opts, toggles, row.first + c); changed = true; }
+								if (gp::choiceAvailable(row, row.first + c) && ImGui::Selectable(choiceText(c), c == idx)) { gp::setRowValue(row, opts, toggles, row.first + c); changed = true; }
 							comboClose();
 						}
 					}
@@ -1167,9 +1184,14 @@ void OptionsGraphics::drawPanel()
 								else std::snprintf( out, size, "%.0f nits", static_cast<double>( value ) );
 							} );
 						else
-							changed |= sliderFloat( v, row.lo, row.hi, [hi = row.hi]( float value, char* out, std::size_t size ) {
+						{
+							const bool moved = sliderFloat( v, row.lo, row.hi, [hi = row.hi]( float value, char* out, std::size_t size ) {
 								std::snprintf( out, size, hi > 10.f ? "%.0f" : "%.2f", static_cast<double>( value ) );
 							} );
+							changed |= moved;
+							if ( moved && std::string_view(row.key) == "RenderScale" )
+								gp::reconcileUpscaler( opts );   // a new scale replaces the FSR ratio: back to Spatial
+						}
 					}
 					if (showApplies)
 					{
@@ -2152,9 +2174,15 @@ void OptionsGamePlay::drawUnitColors()
 	ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 0.f);
+	// Larger text makes the slider frames taller than the row pitch: the rows spread (grow page units per row), the lower controls follow,
+	// and the panel scrolls when they no longer fit the region.
+	const float textMul = gui_window_policy::textScaleForOption(mc2::options::current().textScale);
+	const float estFramePx = gl::colorFramePx(static_cast<float>(gl::uiFontPx(gl::metrics().font, ky)), textMul, gl::metrics().framePadY, ky);
+	float grow = colorPanelOpen ? gl::colorRowGrow(estFramePx, ky) : 0.f;
+	const bool scrolls = grow > 0.f;
 	const bool open = ImGui::Begin("##options_gameplay_colors", nullptr,
 		ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings |
-		ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoCollapse);
+		(scrolls ? 0 : (ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) | ImGuiWindowFlags_NoCollapse);
 	if (open)
 	{
 		if (!ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
@@ -2163,7 +2191,11 @@ void OptionsGamePlay::drawUnitColors()
 		ImFont* const font = static_cast<ImFont*>(GuiRuntime::FindUiFont("agency", gl::uiFontPx(gl::metrics().font, ky)));
 		ImGui::PushFont(font);
 		ImDrawList* const dl = ImGui::GetWindowDrawList();
-		const auto P = [&](float x, float y) { return ImVec2(px + x * kx, py + y * ky); };
+		if (colorPanelOpen)
+			grow = gl::colorRowGrow(ImGui::GetFrameHeight(), ky);   // the drawn frame (the pushed font and padding), not the estimate
+		const float scrollY = ImGui::GetScrollY();
+		const auto P = [&](float x, float y) { return ImVec2(px + x * kx, py + y * ky - scrollY); };
+		const auto Pfixed = [&](float x, float y) { return ImVec2(px + x * kx, py + y * ky); };
 		const auto S = [&](float w, float h) { return ImVec2(w * kx, h * ky); };
 		const ImU32 amberU = IM_COL32(255, 138, 0, 255), amberDimU = IM_COL32(255, 138, 0, 115);
 		const float lineW = std::max(1.f, kx), fontPx = ImGui::GetFontSize();
@@ -2232,11 +2264,12 @@ void OptionsGamePlay::drawUnitColors()
 		}
 		else
 		{
-			const ImVec2 ra = P(reg.x, reg.y), rb = P(reg.x + reg.w, reg.y + reg.h);
+			const float low = 4.f * grow;   // page units the controls below the Hex row move down
+			const ImVec2 ra = Pfixed(reg.x, reg.y), rb = Pfixed(reg.x + reg.w, reg.y + reg.h);
 			dl->AddRectFilled(ra, rb, IM_COL32(8, 10, 18, 250));
 			dl->AddRect(ra, rb, amberU, 0.f, 0, std::max(1.5f, 1.5f * kx));
 			dl->AddLine(P(reg.x + 4.f, 167.f), P(reg.x + reg.w - 4.f, 167.f), amberDimU, lineW);
-			dl->AddLine(P(reg.x + 4.f, 254.f), P(reg.x + reg.w - 4.f, 254.f), amberDimU, lineW);
+			dl->AddLine(P(reg.x + 4.f, 254.f + low), P(reg.x + reg.w - 4.f, 254.f + low), amberDimU, lineW);
 			const char* const tabLabel[2] = { "BASE", "STRIPE" };
 			for (int t = 0; t < 2; ++t)
 			{
@@ -2279,8 +2312,8 @@ void OptionsGamePlay::drawUnitColors()
 
 			const auto sliderRow = [&](int row, const char* label, float& value, float lo, float hi, const char* fmt)
 			{
-				const int y = gl::kColorRowY + row * gl::kColorRowPitch;
-				dl->AddText(P(static_cast<float>(gl::kColorControlsX), static_cast<float>(y) + (frameH - fontPx) * 0.5f / ky), amberU, label);
+				const float y = static_cast<float>(gl::kColorRowY + row * gl::kColorRowPitch) + row * grow;
+				dl->AddText(P(static_cast<float>(gl::kColorControlsX), y + (frameH - fontPx) * 0.5f / ky), amberU, label);
 				ImGui::SetCursorScreenPos(P(static_cast<float>(gl::kColorControlsX + gl::kColorLabelW), static_cast<float>(y)));
 				ImGui::SetNextItemWidth(static_cast<float>(gl::kColorControlsW - gl::kColorLabelW) * kx);
 				ImGui::PushID(500 + row);
@@ -2307,8 +2340,9 @@ void OptionsGamePlay::drawUnitColors()
 			const long cur = rects[colorTab == 0 ? 36 : 37].getColor();
 			if (!colorHexEditing)
 				std::snprintf(colorHex, sizeof(colorHex), "%02X%02X%02X", colorChan(cur, 16), colorChan(cur, 8), colorChan(cur, 0));
-			dl->AddText(P(static_cast<float>(gl::kColorControlsX), static_cast<float>(gl::kColorHexY) + (frameH - fontPx) * 0.5f / ky), amberU, "HEX #");
-			ImGui::SetCursorScreenPos(P(static_cast<float>(gl::kColorControlsX + gl::kColorLabelW), static_cast<float>(gl::kColorHexY)));
+			const float hexY = static_cast<float>(gl::kColorHexY) + 3.f * grow;
+			dl->AddText(P(static_cast<float>(gl::kColorControlsX), hexY + (frameH - fontPx) * 0.5f / ky), amberU, "HEX #");
+			ImGui::SetCursorScreenPos(P(static_cast<float>(gl::kColorControlsX + gl::kColorLabelW), hexY));
 			ImGui::SetNextItemWidth(static_cast<float>(gl::kColorControlsW - gl::kColorLabelW) * kx);
 			ImGui::PushID(77);
 			const bool hexChanged = ImGui::InputText("##hex", colorHex, sizeof(colorHex),
@@ -2327,28 +2361,32 @@ void OptionsGamePlay::drawUnitColors()
 				pushPanelColor();
 			}
 
-			dl->AddText(P(static_cast<float>(gl::kColorOldSwatch.x), static_cast<float>(gl::kColorOldLabelY)), amberU, "OLD");
-			dl->AddText(P(static_cast<float>(gl::kColorNewSwatch.x), static_cast<float>(gl::kColorOldLabelY)), amberU, "NEW");
+			dl->AddText(P(static_cast<float>(gl::kColorOldSwatch.x), static_cast<float>(gl::kColorOldLabelY) + low), amberU, "OLD");
+			dl->AddText(P(static_cast<float>(gl::kColorNewSwatch.x), static_cast<float>(gl::kColorOldLabelY) + low), amberU, "NEW");
 			const gl::IRect sw[2] = { gl::kColorOldSwatch, gl::kColorNewSwatch };
 			const long swCol[2] = { colorOpenColor[colorTab], rects[colorTab == 0 ? 36 : 37].getColor() };
 			for (int i = 0; i < 2; ++i) {
-				const ImVec2 a = P(static_cast<float>(sw[i].x), static_cast<float>(sw[i].y));
-				const ImVec2 b = P(static_cast<float>(sw[i].x + sw[i].w), static_cast<float>(sw[i].y + sw[i].h));
+				const ImVec2 a = P(static_cast<float>(sw[i].x), static_cast<float>(sw[i].y) + low);
+				const ImVec2 b = P(static_cast<float>(sw[i].x + sw[i].w), static_cast<float>(sw[i].y + sw[i].h) + low);
 				dl->AddRectFilled(a, b, colorToImU32(swCol[i]));
 				dl->AddRect(a, b, amberDimU, 0.f, 0, lineW);
 			}
-			ImGui::SetCursorScreenPos(P(static_cast<float>(gl::kColorOkButton.x), static_cast<float>(gl::kColorOkButton.y)));
+			ImGui::SetCursorScreenPos(P(static_cast<float>(gl::kColorOkButton.x), static_cast<float>(gl::kColorOkButton.y) + low));
 			ImGui::PushID(400);
 			if (ImGui::Button("OK", S(static_cast<float>(gl::kColorOkButton.w), static_cast<float>(gl::kColorOkButton.h)))) {
 				colorPanelOpen = false;
 				colorHexEditing = false;
 			}
 			ImGui::PopID();
-			ImGui::SetCursorScreenPos(P(static_cast<float>(gl::kColorCancelButton.x), static_cast<float>(gl::kColorCancelButton.y)));
+			ImGui::SetCursorScreenPos(P(static_cast<float>(gl::kColorCancelButton.x), static_cast<float>(gl::kColorCancelButton.y) + low));
 			ImGui::PushID(401);
 			if (ImGui::Button("CANCEL", S(static_cast<float>(gl::kColorCancelButton.w), static_cast<float>(gl::kColorCancelButton.h))))
 				cancelColorPanel();
 			ImGui::PopID();
+			if (scrolls) {   // the extent the scrolling window measures
+				ImGui::SetCursorScreenPos(P(static_cast<float>(gl::kColorCancelButton.x), static_cast<float>(gl::kColorCancelButton.y + gl::kColorCancelButton.h + 2) + low));
+				ImGui::Dummy(ImVec2(1.f, 1.f));
+			}
 		}
 		ImGui::PopFont();
 	}
@@ -2634,6 +2672,26 @@ void OptionsHotKeys::render()
 	LogisticsScreen::render();
 }
 
+// True when a hidden shortcut (a command with no row in the list) already runs `command`'s action on `key`: the chord would fire it twice in one frame.
+static bool hiddenAliasDuplicates( long command, long key )
+{
+	const auto* commands = MissionInterfaceManager::getCommands();
+	if ( command < 0 || command >= MAX_COMMAND )
+		return false;
+	for ( int c = 0; c < MAX_COMMAND; ++c )
+		if ( c != command && commands[c].hotKeyDescriptionText == -1 && commands[c].key == key && commands[c].function == commands[command].function )
+			return true;
+	return false;
+}
+
+// Where the swap handler sends the partner: its default key when no row holds it, else the key the edited row gives up.
+static long swapPartnerDestinationOf( long partnerDefault, long editedKey, const std::vector<long>& rowKeys )
+{
+	if ( std::find( rowKeys.begin(), rowKeys.end(), partnerDefault ) == rowKeys.end() )
+		return partnerDefault;
+	return editedKey;
+}
+
 void OptionsHotKeys::update()
 {
 	static const std::string kListKey = "game.mcl_optionshotkeys.list.hotkeys";
@@ -2741,6 +2799,18 @@ void OptionsHotKeys::update()
 			HotKeyListItem* pItem = static_cast<HotKeyListItem*>(hotKeyList.GetItem( index ));
 			tmpKey = gos_GetKey();
 
+			// Tab moves the keyboard focus off the list: it is navigation, not a binding, and the pending selection goes with the focus.
+			if ( tmpKey && ((tmpKey >> 8) & 0x01ff) == KEY_TAB )
+			{
+				const bool shiftTab = gos_GetKeyStatus( KEY_LSHIFT ) != KEY_FREE || gos_GetKeyStatus( KEY_RSHIFT ) != KEY_FREE;
+				if ( mc2::menufocus::leavesList( shiftTab ? mc2::menufocus::Key::Prev : mc2::menufocus::Key::Next ) )
+				{
+					hotKeyList.SelectItem( -1 );
+					setDefsListSelection(kListKey, -1);
+					break;
+				}
+			}
+
 			if ( tmpKey )
 			{
 				char hotKeyString[256];
@@ -2748,6 +2818,22 @@ void OptionsHotKeys::update()
 
 				if ( 0 != makeInputKeyString( tmpKey, hotKeyString ) )
 					return;
+
+				// A chord that a hidden shortcut already uses for this action (or, in a swap, for the partner's action) is refused before any question.
+				{
+					bool duplicate = hiddenAliasDuplicates( pItem->getCommand(), tmpKey );
+					std::vector<long> rowKeys;
+					for ( int i = 0; i < hotKeyList.GetItemCount(); ++i )
+						rowKeys.push_back( static_cast<HotKeyListItem*>(hotKeyList.GetItem( i ))->getHotKey() );
+					for ( int i = 0; i < hotKeyList.GetItemCount() && !duplicate; ++i )
+					{
+						HotKeyListItem* pOther = static_cast<HotKeyListItem*>(hotKeyList.GetItem( i ));
+						if ( pOther->getHotKey() == tmpKey && pOther != pItem )
+							duplicate = hiddenAliasDuplicates( pOther->getCommand(), swapPartnerDestinationOf( MissionInterfaceManager::getOldKeys()[pOther->getCommand()], pItem->getHotKey(), rowKeys ) );
+					}
+					if ( duplicate )
+						break;
+				}
 
 				curHotKey = tmpKey;
 				HK_TRACE("event=poll_input curHotKey=0x%08lx pItem=%p index=%d",
@@ -2927,6 +3013,35 @@ void OptionsHotKeys::end()
 	HK_TRACE("event=screen_end_done");
 //	MissionInterfaceManager::setHotKey(
 }
+std::vector<std::pair<int, long>> OptionsHotKeys::draftKeys() const
+{
+	std::vector<std::pair<int, long>> draft;
+	auto& list = const_cast<aListBox&>( hotKeyList );
+	for ( int i = 0; i < list.GetItemCount(); i++ )
+		if ( auto* pItem = static_cast<HotKeyListItem*>(list.GetItem( i )) )
+			draft.emplace_back( pItem->getCommand(), pItem->getHotKey() );
+	return draft;
+}
+
+void OptionsHotKeys::restoreDraftKeys( const std::vector<std::pair<int, long>>& draft )
+{
+	for ( int i = 0; i < hotKeyList.GetItemCount(); i++ )
+	{
+		auto* pItem = static_cast<HotKeyListItem*>(hotKeyList.GetItem( i ));
+		for ( const auto& [command, key] : draft )
+		{
+			if ( !pItem || pItem->getCommand() != command || pItem->getHotKey() == key )
+				continue;
+			char keysString[128];
+			keysString[0] = 0;
+			makeKeyString( key, keysString );
+			pItem->setHotKey( key );
+			pItem->setKey( keysString );
+		}
+	}
+	refreshHotKeyList();
+}
+
 void OptionsHotKeys::reset( bool useOld )
 {
 

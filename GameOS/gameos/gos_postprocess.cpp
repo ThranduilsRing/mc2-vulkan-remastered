@@ -71,11 +71,14 @@ void gosPostProcess::setSkyNumber(int skyNumber)
     // Highest resolution present wins: dev installs carry the 16K masters, releases ship the cooked 8K (or 4K) tiers.
     // The registry path stays the identity (reload check above); only the file that is read changes.
     char tierPath[256];
+    hdriCpu_.reset();   // loadHdri clears it too; with every tier absent nothing runs, and the previous sky must not be taken for this one
     for (size_t t = 0; t < RenderCore::kHdriTierCount; ++t) {
         if (!RenderCore::hdriTierPath(newPath, RenderCore::kHdriTierK[t], tierPath)) {
             loadHdri(newPath, &newSunAz, &newSunValid);   // single-tier asset (the 4K default); deletes the old texture first
             break;
         }
+        // An absent tier is skipped before decoding, so consumption asks for the same file prefetchSkyNumber started (a different path drops the pending job).
+        if (!hdriSourceAvailable(tierPath)) continue;
         loadHdri(tierPath, &newSunAz, &newSunValid);
         if (hdriCpu_) {
             MC2_DIAGFE(stderr, "[HDRI_SKY v1] sky=%d tier=%dk path=%s\n", skyNumber, RenderCore::kHdriTierK[t], tierPath);
@@ -92,6 +95,7 @@ void gosPostProcess::setSkyNumber(int skyNumber)
     } else {
         // Load failed — keep hdriReady_=false so sky renders black rather than crash.
         hdriReady_ = false;
+        hdriCurrentPath_[0] = '\0';   // the image was cleared: the old path must not read as loaded, or a return to that sky never reloads
         MC2_DIAGFE(stderr,
             "[HDRI_SKY v1] setSkyNumber sky=%d load_failed path=%s\n",
             skyNumber, newPath);
@@ -104,7 +108,17 @@ void gosPostProcess::prefetchSkyNumber(int skyNumber)
     const char* newPath = RenderCore::lookupHdriForSkyNumber(skyNumber, mc2::options::current().brightDaySky).exrPath;
     if (std::strncmp(hdriCurrentPath_, newPath, sizeof(hdriCurrentPath_)) == 0) return;
     char tierPath[256];
-    (void)prefetchHdriSource(RenderCore::hdriTierPath(newPath, RenderCore::kHdriTierK[0], tierPath) ? tierPath : newPath);
+    // The tier setSkyNumber will consume first: the highest one present (a release carries no 16K).
+    for (size_t t = 0; t < RenderCore::kHdriTierCount; ++t) {
+        if (!RenderCore::hdriTierPath(newPath, RenderCore::kHdriTierK[t], tierPath)) {
+            (void)prefetchHdriSource(newPath);
+            return;
+        }
+        if (hdriSourceAvailable(tierPath)) {
+            (void)prefetchHdriSource(tierPath);
+            return;
+        }
+    }
 }
 
 void gosPostProcess::loadHdri(mc2::czstring path, float* outSunAz, bool* outSunValid)
@@ -233,6 +247,7 @@ void gosPostProcess::init(int w, int h)
                      hzbEnabled_ ? 1 : 0, hzbEnv ? hzbEnv : "(unset)");
     }
 
+    fitSceneScale(w, h, 0);   // nothing to reclaim yet: the same memory-limit fit the resize makes
     createSceneTargets(w, h);
 
     // HDRI-SKY-1 init. Gate read once; default enabled unless env var == "0".

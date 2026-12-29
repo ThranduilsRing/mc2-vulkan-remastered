@@ -90,6 +90,10 @@ inline bool widgetKeepsKey(bool onList, bool onSlider, Key key) {
     return (onList && (key == Key::Up || key == Key::Down)) || (onSlider && (key == Key::Left || key == Key::Right));
 }
 
+// Tab / Shift+Tab move the focus out of a list: a list that captures the next key (the hotkey list) takes it as navigation, never as a binding,
+// and drops its pending selection.
+inline bool leavesList(Key key) { return key == Key::Next || key == Key::Prev; }
+
 // One key press acts once: the press that moved the focus onto a list or slider does not also move that widget.
 inline bool widgetActs(int focusBefore, int focusAfter) { return focusAfter >= 0 && focusBefore == focusAfter; }
 
@@ -128,6 +132,22 @@ inline void setGroup(const void* parent, const void* child, bool childActive) {
     else if (!childActive && g.parent == parent) g = {};
 }
 inline bool inGroup(const void* screen) { return screen && (groupSlot().parent == screen || groupSlot().child == screen); }
+
+// ONE KEYBOARD OWNER (review 12-28): while a screen runs a focus group (Options) the focus ring above is the only owner of Tab, the
+// arrows, Enter and Space for the whole key cycle. ImGui's own keyboard navigation stands down (text entry aside), so one Space cannot
+// press an ImGui swatch on its press and a legacy button on its release.
+// The Options screen claims the keyboard on every frame it updates; the GUI layer takes the claim once per frame, so a claim never outlives the
+// screen (cancel, accept, a crash-free teardown) by more than a frame and no other group (mission selection) holds it.
+inline bool& keyboardClaimSlot() {
+    static bool claimed = false;
+    return claimed;
+}
+inline void claimKeyboard() { keyboardClaimSlot() = true; }
+inline bool takeKeyboardClaim() {
+    const bool claimed = keyboardClaimSlot();
+    keyboardClaimSlot() = false;
+    return claimed;
+}
 
 inline bool wrapsPast(const std::vector<Item>& items, int current, int dir) {
     const std::vector<int> order = readingOrder(items);

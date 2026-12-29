@@ -45,9 +45,17 @@ license terms (see EULA.txt), including non-commercial restrictions.
 ## Run
 
 Run **`mc2.exe`**; it opens the main menu. **New Campaign** lists the stock
-campaign and every installed community campaign, and its Game Rules screen picks
-add-ons and cheats. **Options** holds graphics, display and Remastered/Classic art.
+campaign and every installed community campaign. After you pick one, a page opens with
+**VANILLA ONLY** switched on. To use an optional unit pack, switch VANILLA ONLY off and tick the
+box of the pack. For other add-ons and for cheats press **ADVANCED**: its **MODS** column lists
+the add-ons. **BACK** returns to the campaign list and **START** begins the campaign.
+**Options** holds graphics, display and Remastered/Classic art.
 Starting a campaign from another mod switches to it in the same session.
+
+Remastered buildings are a separate download, not part of the standard package. Install the building kit
+so that `mods/remastered-buildings/mod.json` exists, then switch on **Options > Graphics > Remastered
+buildings** and restart the game. Without the kit the option has nothing to show. To try the kit for one
+run only, start `mc2.exe --remastered-assets`.
 
 Import uses the Python 3 CLI shipped under `tools/`; it needs Python 3.14 or newer
 (campaign packs use Zstandard zip entries older Python cannot read) and Pillow.
@@ -73,9 +81,11 @@ To capture a bug report log, open Command Prompt in the game folder, run
 On first launch `hiprefs.cfg` seeds `options.cfg`; the initial resolution comes
 from the desktop. Pick the graphics card in Options. Crash dumps
 are written below `crashes/` beside the executable; user data lives in
-`%USERPROFILE%/.mechcommander2`. Saves use version 10004, or 10005 when the save holds a revised chassis; older saves are filtered
-out and compatibility may change until the final release. Add-ons are
-activated from the picker's Game Rules screen, not by sitting in `mods/`.
+`%USERPROFILE%/.mechcommander2`. Campaign saves use logistics version 10004. A save gets 10005 only when it
+holds a variant on a package chassis whose LayoutRev is above 1. A new mission save (such as a
+quicksave) uses the container `MC2SAVE.V2`. Older builds refuse 10005 saves and `MC2SAVE.V2` saves, so do
+not move them back to an older build. Older saves are filtered out and compatibility may change until
+the final release. Add-ons are activated from the campaign options pages, not by sitting in `mods/`.
 
 ## Mission Editor
 
@@ -103,7 +113,10 @@ RAlt+5 works for every player. The other keys in this table, and the developer a
 - **Multiplayer is experimental.** Both players need the same version; expect rough edges and report them.
   While a campaign is open, Multiplayer in the main menu is grey; it opens again when the campaign or a
   single mission has ended, or when you restart the game.
-  The host sends its mission files to the other PC. Play with people you know.
+  Before both players are Ready, the host sends the other PC every eligible simulation file that the guest
+  lacks or has changed: missions the host did not select, and `.pak` files in `data/missions`, included.
+  Recognized private imports and equipment-addition packs switch this transfer off; then both players need
+  exactly the same content. Play with people you know.
 - **Second campaign:** autosaves are named after the mission, so a second campaign can replace those of the first.
   Before you start a second campaign, save the first one under your own name.
 - **Mission Editor:** on some NVIDIA cards it can lock up the PC when the map appears (issue #65, cause not found yet).

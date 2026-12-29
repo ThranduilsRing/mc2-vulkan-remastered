@@ -27,6 +27,7 @@ class SelectionBrush: public Brush
 		virtual bool canPaint( glm::vec3& worldPos, int screenX, int screenY, int flags ) { return true; } 
 		virtual void render( int screenX, int screenY );
 		bool    paintSmooth( glm::vec3& worldPos, int screenX, int screenY, int radius );
+		void    notifyObjectDeleted( const EditorObject* pObj );
 
 	private:
 

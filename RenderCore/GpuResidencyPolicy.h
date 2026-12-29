@@ -43,6 +43,12 @@ constexpr uint64_t textureResidencyBudget(uint64_t limit) {
     const uint64_t reserve = (std::min)((std::min)((std::max)(64 * gpuMiB, limit / 16), 256 * gpuMiB), limit / 4);
     return limit > reserve ? limit - reserve : 0;
 }
+// A small upload (a 256x256 damage page) may use half of that reserve, so a mech icon still changes under memory pressure; the whole limit still applies.
+constexpr uint64_t smallUploadBytes = 1 * gpuMiB;
+constexpr uint64_t smallTextureBudget(uint64_t limit) {
+    const uint64_t base = textureResidencyBudget(limit);
+    return base + (limit - base) / 2;
+}
 // Bytes of the device-local heap the ledger may plan against. With VK_EXT_memory_budget the driver's live budget/usage is
 // authoritative. Without it nothing says what other apps hold, so assume half the heap. A unified-memory device (iGPU: the
 // "device" heap is system RAM) may use half of that heap with the extension, a quarter without it or on Apple GPUs.

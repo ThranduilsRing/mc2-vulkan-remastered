@@ -6,6 +6,7 @@
 #include "net/runtime.h"
 #include "utils/mc2log.h"
 #include "Gates/preferences_values.h"
+#include "Gates/match_settings.h"
 #include <cmath>
 #include <algorithm>
 #include <iterator>
@@ -933,7 +934,7 @@ void execMW4NewStrikes (void) {
 }
 
 void execMW4Difficulty (void) {
-	ABLi_pushInteger(std::clamp(mc2::options::runtimePreferences().GameDifficulty, 0L, 3L));
+	ABLi_pushInteger(std::clamp(mc2::options::simulationDifficulty(), 0L, 3L));
 }
 
 void execMW4Strength (void) {

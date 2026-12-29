@@ -15,6 +15,22 @@ mo::DeviceInfo dev(const char* name, int type, unsigned long long mib, bool rt, 
 }
 }  // namespace
 
+TEST_CASE("FSR modes follow their render scale and hide where no provider exists") {
+    mo::RenderOptions r; gp::Toggles t;
+    r.upscaler = 2; r.renderScale = 0.59f;
+    gp::reconcileUpscaler(r); CHECK(r.upscaler == 2);   // the ratio still stands: the selection stays
+    gp::applyPreset(gp::Preset::High, r, t); CHECK(r.upscaler == 0);   // a preset replaces the ratio: back to Spatial
+    r.upscaler = 1; r.renderScale = 0.8f; gp::reconcileUpscaler(r); CHECK(r.upscaler == 0);
+    const gp::Row* up = nullptr; const gp::Row* aa = nullptr;
+    for (const gp::Row& row : gp::kRows) { if (row.ri == &mo::RenderOptions::upscaler) up = &row; if (row.ri == &mo::RenderOptions::spatialAA) aa = &row; }
+    REQUIRE((up && aa));
+    CHECK_FALSE(gp::choiceAvailable(*up, 2, false)); CHECK(gp::choiceAvailable(*up, 0, false));
+    CHECK_FALSE(gp::choiceAvailable(*aa, 4, false)); CHECK(gp::choiceAvailable(*aa, 4, true));
+    r.upscaler = 2; r.spatialAA = 4; r.renderScale = 0.59f; gp::resolveUnavailable(r, false);
+    CHECK(r.upscaler == 0); CHECK(r.spatialAA == 1); CHECK(r.renderScale == doctest::Approx(0.59f));   // the scale is not reduced again
+    for (const gp::Row& row : gp::kRows) CHECK(std::string_view(row.key) != "VfxSoftParticles");
+}
+
 TEST_CASE("auto quality/tier table over device descriptions") {
     struct Row { mo::DeviceInfo d; aq::Tier tier; gp::Preset preset; bool textureAuto; };
     const std::vector<Row> rows = {

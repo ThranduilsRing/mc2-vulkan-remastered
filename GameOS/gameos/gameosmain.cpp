@@ -3,9 +3,12 @@
 #include "mc2_dialog.h"
 #include "Platform/DataPath.hpp"
 #include "Platform/Window.hpp"
+#include "Platform/Dialog.hpp"
+#include "gos_render.h"
 #include "../../code/net/runtime.h"
 #include "../../code/game_editor.h"
 #include "../../code/net/user_paths.h"
+#include "../../code/prefs_init.h"
 #include "load_scope.h"
 #include "load_status.h"
 #include "diagnostic_trace.h"
@@ -880,16 +883,33 @@ namespace {
 static bool resumeStoppedUpdate(int argc, char** argv)
 {
     namespace up = mc2::updater;
-    for (int i = 1; i < argc; ++i)
-        if (!std::strcmp(argv[i], "--editor") || !std::strcmp(argv[i], "--headless")) return false;
+    bool editor = false;
+    for (int i = 1; i < argc; ++i) {
+        if (!std::strcmp(argv[i], "--headless")) return false;
+        if (!std::strcmp(argv[i], "--editor")) editor = true;   // the Mission Editor start: no recovery, but a live helper still blocks it
+    }
     for (const char* name : {"MC2_DEV", "MC2_SMOKE_MODE", "MC2_INPUT_SCRIPT"})
         if (const char* v = std::getenv(name); v && *v) return false;
     std::error_code ec;
     const std::filesystem::path game = std::filesystem::absolute(".", ec).lexically_normal();
     if (ec) return false;
-    if (!std::filesystem::exists(up::workRoot(game) / "state.txt", ec)) return false;
+    HANDLE helper = OpenMutexW(SYNCHRONIZE, FALSE, up::lockName(L"updater", game).c_str());
+    if (helper) {
+        CloseHandle(helper);
+        // A live helper that is swapping files: a second game would load mixed files and lock them. The mutex decides (a dead helper leaves none),
+        // state.txt only says what the helper is doing; the helper's own restart comes after it wrote an end word (it writes "applying" at its start).
+        // Anything else, an unreadable file too, blocks. No dialog: it would keep this exe mapped while the helper replaces it.
+        std::ifstream state(up::workRoot(game) / "state.txt", std::ios::binary);
+        std::string word;
+        std::getline(state, word);
+        while (!word.empty() && (word.back() == '\r' || word.back() == ' ')) word.pop_back();
+        if (up::startAction(editor, true, word) != up::StartAction::Block) return false;
+        up::writeLog(game, "a second start while the update helper swaps files: the game is being updated, it starts by itself in a moment");
+        return true;
+    }
+    if (!std::filesystem::exists(up::workRoot(game) / "state.txt", ec)) return false;   // no helper and no update ever started
+    if (up::startAction(editor, false, {}) != up::StartAction::Recover) return false;
     if (const auto others = mc2::platform::OtherGameProcesses(); !others || *others > 0) return false;   // a second running game
-    if (HANDLE helper = OpenMutexW(SYNCHRONIZE, FALSE, up::lockName(L"updater", game).c_str())) { CloseHandle(helper); return false; }
     const auto command = up::resumeCommand(game, mc2::platform::ProcessId());
     if (command.empty()) return false;
     const int tries = up::resumeTries(game);
@@ -900,7 +920,7 @@ static bool resumeStoppedUpdate(int argc, char** argv)
         return false;
     }
     if (!up::noteResumeTry(game)) return false;
-    const auto child = mc2::platform::SpawnBackground(command, (up::workRoot(game) / "helper-start.log").string().c_str(), false, false);
+    const auto child = mc2::platform::SpawnBackground(command, up::toUtf8(up::workRoot(game) / "helper-start.log").c_str(), false, false);
     return child.process != nullptr;
 }
 #endif
@@ -967,20 +987,31 @@ int gameos_main(int argc, char** argv)
         return root / "mechcommander2";
     };
     const bool isolateNetworkLogs = !mc2::net::userDirectory.empty();
+    std::string settingsStep = "the XDG cache folder";   // what failed, for the error the player sees
     try {
         mc2::platform::runtimeCacheRoot = xdgRoot(mc2::fmt::safe(std::getenv("XDG_CACHE_HOME")), ".cache");
+        settingsStep = "the XDG state folder";
         mc2::platform::runtimeStateRoot = xdgRoot(mc2::fmt::safe(std::getenv("XDG_STATE_HOME")), ".local/state");
         if (!isolateNetworkLogs) {
+            settingsStep = "the XDG config folder";
             mc2::net::userDirectory = xdgRoot(mc2::fmt::safe(std::getenv("XDG_CONFIG_HOME")), ".config");
+            settingsStep = mc2::net::userDirectory.string();
             std::filesystem::create_directories(mc2::net::userDirectory);
             for (const char* name : {"options.cfg", "prefs.cfg", "orgprefs.cfg"}) {
                 if (std::filesystem::is_regular_file(name))
                     std::filesystem::copy_file(name, mc2::net::userFile(name),
                                                std::filesystem::copy_options::skip_existing);
             }
+            // A fresh profile gets the factory settings of the installation (hiprefs.cfg, else minprefs.cfg) before the
+            // player settings are read below; existing user files are not replaced.
+            mc2::prefs::initPreferences(mc2::net::userDirectory, ".");
         }
     } catch (const std::exception& error) {
         std::fprintf(stderr, "Cannot initialize user settings: %s\n", error.what());
+        std::fflush(stderr);
+        const std::string message = "MechCommander 2 could not set up its user settings (" + settingsStep + "):\n\n" + error.what() +
+            "\n\nMake sure your home folder and the XDG_CONFIG_HOME, XDG_CACHE_HOME and XDG_STATE_HOME folders can be written to, then start the game again.";
+        mc2::platform::ShowFatalDialog(message.c_str(), gos_UnattendedRunRequested());
         return 2;
     }
     initPlayerSettings();

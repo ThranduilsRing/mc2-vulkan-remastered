@@ -522,7 +522,7 @@ extern "C" int mc2_vk_legacy_shape_island_run(int w, int h, const Mc2LegacyMlrFr
     mc2vk::VulkanContext& rctx = mc2vk::getOrCreateEngineVulkanContext();
     const VkDeviceSize vtxOff = mc2vk::alignUp(sizeof(LegacyFrameUBO), rctx.frameAlignment());
     const mc2vk::FrameAlloc span = rctx.frameAlloc(vtxOff + (totalBytes ? totalBytes : kVertexStride));
-    if (!span) { s->disabled = true; setFallback("frame_ring_alloc_failed"); return 0; }
+    if (!span) { setFallback("frame_ring_alloc_failed"); return 0; }
 
     if (s->preview) {
         // The UI samples this target after the preview submit; wait the preceding sealed frame before overwriting it.

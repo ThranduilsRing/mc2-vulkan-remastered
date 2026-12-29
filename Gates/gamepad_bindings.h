@@ -37,6 +37,8 @@ inline constexpr Bindings kDefaultBindings{};
 
 // MissionInterfaceManager::commands[] rows (code/missiongui.cpp) the tactical actions press. No tactical-map command exists in the table.
 inline constexpr int kCmdShortRange = 0, kCmdMediumRange = 1, kCmdLongRange = 2, kCmdJump = 5, kCmdSelectVisible = 10, kCmdStop = 24, kCmdPause = 62;
+// The camera rows the left stick (pan) and the rotate buttons press; resolved through the player's bindings like the tactical actions.
+inline constexpr int kCmdScrollUp = 30, kCmdScrollDown = 31, kCmdScrollLeft = 32, kCmdScrollRight = 33, kCmdRotateLeft = 38, kCmdRotateRight = 39;
 inline constexpr int commandForAction(int action) {
     switch (action) {
         case kTactSelectAll: return kCmdSelectVisible;

@@ -9,7 +9,8 @@ sh -n "$repo/unix/install.sh"
 pkg=$work/pkg
 mkdir -p "$pkg" "$work/drm/card0/device"
 cp "$repo/run-mc2-linux.sh" "$pkg/run-mc2-linux.sh"
-mkdir "$pkg/mc2"
+mkdir "$pkg/mc2" "$pkg/lib"
+for lib in libavcodec.so.63 libavformat.so.63 libavutil.so.61 libswresample.so.7 libswscale.so.10; do printf 'x' > "$pkg/lib/$lib"; done
 printf '0x1002\n' > "$work/drm/card0/device/vendor"
 cat > "$work/ldd.sh" <<'EOF'
 #!/bin/sh
@@ -61,6 +62,11 @@ check 'ID=fedora
 check 'ID=arch
 ' 'libvulkan.so.1 => not found
 ' yes "no Vulkan driver AMD sudo pacman vulkan-icd-loader mesa"
+# A package without one bundled FFmpeg library says to extract it again.
+rm "$pkg/lib/libavformat.so.63"
+check 'ID=ubuntu
+' '' yes "lib/libavformat.so.63 Extract"
+printf 'x' > "$pkg/lib/libavformat.so.63"
 # A working system passes, also with the driver file only under the user's XDG_DATA_HOME, and a missing driver file only warns.
 printf 'ID=ubuntu\n' > "$work/os-release"
 rm -f "$work/icd/driver.json"

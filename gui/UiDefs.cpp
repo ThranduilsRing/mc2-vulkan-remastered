@@ -840,7 +840,8 @@ void UiDefs::GameOSPage::update(LogisticsScreen* target, int xOffset, int yOffse
         }
 
         const bool enabled = isButtonEnabled(target, e);
-        const bool insideElement = !overPopup && (pointInRect(e.rect, mx, my) || (e.hasTextRect && pointInRect(e.textRect, mx, my)));
+        // An invisible element is not drawn and takes no pointer: a hidden pair (UNDO/RESET of the other layout) never fires.
+        const bool insideElement = UiDefs::buttonTakesPointer(e.visible, overPopup, pointInRect(e.rect, mx, my) || (e.hasTextRect && pointInRect(e.textRect, mx, my)));
         if (!enabled) {
             e.pressed = false;
             e.isHovered = false;

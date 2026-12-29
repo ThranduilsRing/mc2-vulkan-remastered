@@ -267,6 +267,7 @@ void Mission::topUpCoopRoster() {
         if (!object || !object->isMover() || !object->getExists()) continue;
         auto* mover = static_cast<MoverPtr>(object);
         if (mover->getTeamId() != 0 || mover->getCommanderId() != 0) continue;
+        if (!mover->isOnGUI()) continue;   // a hidden link-up unit is not a playable unit yet (same test as the result box)
         if (!templatePart && mover->getObjectClass() == BATTLEMECH) templatePart = partId;
         ++count;
     }
@@ -782,6 +783,7 @@ namespace {
 struct SoloScriptValues {
     float values[MAX_GLOBAL_MISSION_VALUES];
     Timer timers[SCENARIO_TIMER_8 - SCENARIO_TIMER_1 + 1];
+    int campaignVars[16];
 };
 std::optional<SoloScriptValues> soloScriptValues;
 }
@@ -789,6 +791,7 @@ std::optional<SoloScriptValues> soloScriptValues;
 void restoreSoloScriptValues() {
     if (!soloScriptValues) return;
     std::ranges::copy(soloScriptValues->values, globalMissionValues);
+    restoreCampaignGlobalVars(soloScriptValues->campaignVars);
     if (timerManager)
         for (int id = SCENARIO_TIMER_1; id <= SCENARIO_TIMER_8; ++id)
             *timerManager->getTimer(id) = soloScriptValues->timers[id - SCENARIO_TIMER_1];
@@ -800,6 +803,7 @@ void beginMatchScriptValues() {
     if (!soloScriptValues) {
         auto& saved = soloScriptValues.emplace();
         std::ranges::copy(globalMissionValues, saved.values);
+        saveCampaignGlobalVars(saved.campaignVars);
         for (int id = SCENARIO_TIMER_1; id <= SCENARIO_TIMER_8; ++id)
             saved.timers[id - SCENARIO_TIMER_1] = *timerManager->getTimer(id);
     }
@@ -1089,6 +1093,7 @@ void Mission::start (void)
         std::vector<mc2::sim::ObjectRef> roster;
         std::vector<std::uint32_t> watchIds;
         for (auto* mover : playerUnits()) {
+            if (!mover->isOnGUI()) continue;   // hidden link-up units are handed out when they join: runtime additions belong to slot 0 on both PCs
             const auto binding = std::ranges::find(orderRecipients, mover, &OrderRecipientBinding::mover);
             if (binding != orderRecipients.end() && resolveOrderRecipient(binding->ref)) {
                 roster.push_back(binding->ref);

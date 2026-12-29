@@ -10,6 +10,7 @@
 #include "../mclib/file.h"
 #include "../code/net/user_paths.h"
 #include "GuiWindowPolicy.h"
+#include "../gui/menu_focus.h"
 #include "Gates/render_options.h"
 #include "TuneMode.h"
 #include <optional>
@@ -559,26 +560,15 @@ void GuiRuntime::NewFrame() {
     // The pad's menu pointer and its A button reach ImGui too; who owns the press is decided by
     // WantCaptureMouse (a page it owns takes it, otherwise the legacy menu does), never both.
     {
-        static bool s_padDown = false;   // ImGui owns the press started on this pad button
-        static bool s_padHeld = false;   // the pad button was down last frame
+        static gui_window_policy::PadPointer s_pad;
         float padX = 0.f, padY = 0.f;
         bool padDown = false;
         const bool padActive = input::padPointerNorm(&padX, &padY, &padDown);
-        if (padActive || s_padDown || s_padHeld) {
-            ImGuiIO& io = ImGui::GetIO();
-            if (padActive) {
-                io.AddMousePosEvent(padX * io.DisplaySize.x, padY * io.DisplaySize.y);
-                // The game gates its copy of this press with the same WantCaptureMouse value.
-                if (!padDown) s_padDown = false;
-                else if (!s_padHeld) s_padDown = io.WantCaptureMouse;
-                io.AddMouseButtonEvent(0, s_padDown);
-                s_padHeld = padDown;
-            } else {
-                io.AddMouseButtonEvent(0, false);
-                s_padDown = false;
-                s_padHeld = false;
-            }
-        }
+        ImGuiIO& io = ImGui::GetIO();
+        // ImGui takes the press at the pad's position of THIS frame; the game gates its copy with WantCaptureMouse after NewFrame.
+        const auto step = s_pad.step(padActive, padX, padY, padDown, (mc2::platform::InputMouseButtons() & 1u) != 0);
+        if (step.movePos) io.AddMousePosEvent(step.x * io.DisplaySize.x, step.y * io.DisplaySize.y);
+        if (step.sendButton) io.AddMouseButtonEvent(0, step.buttonDown);
     }
     ImGui::GetIO().MouseDrawCursor = false;
     // NoMouse only protects the SDL backend (capture/warp) above. A scripted
@@ -586,6 +576,17 @@ void GuiRuntime::NewFrame() {
     const bool liftNoMouse = input::scriptActive() && (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_NoMouse);
     if (liftNoMouse) ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
     ui_script::frame();
+    {
+        // One keyboard owner: inside an Options focus group the legacy ring holds Tab/Enter/Space, so ImGui nav is off (a text field keeps its keys).
+        static bool s_navStripped = false;
+        ImGuiIO& navIo = ImGui::GetIO();
+        const ImGuiContext& navCtx = *ImGui::GetCurrentContext();
+        const bool imguiActive = navCtx.OpenPopupStack.Size > 0 || navCtx.ActiveId != 0;
+        const bool strip = gui_window_policy::stripsNavigation(mc2::menufocus::takeKeyboardClaim(), navIo.WantTextInput, imguiActive);
+        if (strip) navIo.ConfigFlags &= ~ImGuiConfigFlags_NavEnableKeyboard;
+        else if (s_navStripped) navIo.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+        s_navStripped = strip;
+    }
     { mc2_hitch2::Scope hitchImgui("gui.imguiNewFrame"); ImGui::NewFrame(); }
     if (liftNoMouse) ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouse;
     if (!s_editorMode) {

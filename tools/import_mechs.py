@@ -184,7 +184,7 @@ def requirements(kinds):
     """Every piece the named games need, found or not: (piece, games that need it, where it was found or None, how to get it)."""
     kinds = tuple(kinds)
     unreal = tuple(k for k in kinds if k in ("mw5", "clans"))
-    pip = f"{sys.executable} -m pip install"
+    pip = subprocess.list2cmdline([sys.executable, "-m", "pip", "install"])   # quoted: a path with spaces is pasted into Command Prompt
     # 3.14 reads the release's Zstandard stock.mc2pak (zipfile ZIP_ZSTANDARD).
     rows = [("Python 3.14 or newer", kinds, sys.version_info >= (3, 14) and platform.python_version(),
              f"Install Python 3.14 from https://www.python.org/downloads/ ; this is {platform.python_version()}")]
@@ -194,7 +194,7 @@ def requirements(kinds):
     if "bt" in kinds:
         unitypy, pin = unitypy_version()
         rows.append((f"Python package UnityPy {pin}", ("bt",), unitypy == pin and "installed",
-                     f"Install bundle reader: {pip} -r {ROOT / 'tools/bt2018_import/requirements.txt'}"
+                     f"Install bundle reader: {pip} -r {subprocess.list2cmdline([str(ROOT / 'tools/bt2018_import/requirements.txt')])}"
                      + (f" (this Python has UnityPy {unitypy})" if unitypy else "")))
     ktx, ktx_version = ktx_tool()
     rows.append(("KTX-Software 4.4+ (ktx)", kinds, ktx, KTX_HOW + (f" (this ktx is {ktx_version})" if ktx_version else "")))
@@ -346,7 +346,7 @@ def mark_personal_use(mod_json):
         mod_json.write_text(json.dumps(mod, indent=2) + "\n", encoding="utf-8")
 
 
-def validate(pack, dump=None):
+def validate(pack, dump=None, log=None):
     from tools.bt2018_mechs.glb_guard import validate_pack_glbs
     broken = validate_pack_glbs(pack)
     if not list(pack.rglob("*.glb")) or not (pack / "mod.json").is_file():
@@ -355,7 +355,25 @@ def validate(pack, dump=None):
     if broken:
         raise RuntimeError(f"pack GLB check: {broken}")
     run([sys.executable, ROOT / "tools/bt2018_import/check_mech_packages.py", "--deploy", pack / "data/tgl",
-         "--dump", dump or pack], pack.parent / "validate.log")
+         "--dump", dump or pack], log or pack.parent / "validate.log")
+
+
+def publish_mw5(pack, target, log):
+    """Merge into a sibling staging dir, validate the whole result, then swap it in: a full disk or a kill during the copy
+    leaves the installed pack as it was (swap_dir keeps a .bak that the next run restores)."""
+    from tools.bt2018_mechs.build_pack import recover_dir, swap_dir, target_lock
+    with target_lock(target):   # a second importer is refused; recover, stage, validate and swap never interleave
+        recover_dir(target)
+        stage = target.parent / f".{target.name}.new-{os.getpid()}"
+        try:
+            if target.exists():
+                shutil.copytree(target, stage)
+            shutil.copytree(pack, stage, dirs_exist_ok=True)
+            validate(stage, log=log)
+            swap_dir(stage, target)
+        except BaseException:
+            shutil.rmtree(stage, ignore_errors=True)   # after a good swap there is no stage left
+            raise
 
 
 def mercs(game, install, work, env, recipes, report):
@@ -374,7 +392,7 @@ def mercs(game, install, work, env, recipes, report):
             run([sys.executable, ROOT / "tools/mw5_mechs/make_mech.py", "--recipe", recipe_path,
                  "--work", dest, "--install", stage], dest / "build.log", env)
             validate(pack)
-            shutil.copytree(pack, install / "mods/mw5_mechs", dirs_exist_ok=True)
+            publish_mw5(pack, install / "mods/mw5_mechs", dest / "publish-validate.log")
             report.append(("mw5", name, "PASS", str(dest / "build.log")))
         except (OSError, ValueError, RuntimeError) as exc:
             report.append(("mw5", name, "FAIL", str(exc)))
@@ -490,18 +508,18 @@ def publish_bt(game, install, work, env, rows, conv, tex, dump):
          "--out", pack, "--only", ",".join(row["btname"] for row in rows)], work / "build.log", env)
     validate(pack, dump)
     target = install / "mods/bt2018_mechs"
-    if target.exists():
-        pack = merge_bt_pack(pack, target)
-    from tools.bt2018_mechs.build_pack import swap_dir
-    stage = target.parent / f".{target.name}.new"
-    if stage.exists():
-        shutil.rmtree(stage)
-    try:
-        shutil.copytree(pack, stage)
-    except BaseException:
-        shutil.rmtree(stage, ignore_errors=True)
-        raise
-    swap_dir(stage, target)
+    from tools.bt2018_mechs.build_pack import recover_dir, swap_dir, target_lock
+    with target_lock(target):   # a second importer is refused; recover, merge, stage and swap never interleave
+        recover_dir(target)   # an earlier run killed mid-swap left the last good pack as .bak: merge into it, do not drop it
+        if target.exists():
+            pack = merge_bt_pack(pack, target)
+        stage = target.parent / f".{target.name}.new-{os.getpid()}"
+        try:
+            shutil.copytree(pack, stage)
+            swap_dir(stage, target)
+        except BaseException:
+            shutil.rmtree(stage, ignore_errors=True)
+            raise
 
 
 def main(argv=None):

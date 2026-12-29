@@ -71,9 +71,17 @@ if [ "$(uname -s)" = Darwin ]; then
     cp "$DEPLOY/mc2" "$DEPLOY/crashpad_handler" "$STAGE/"
     mkdir -p "$STAGE/shaders/vulkan" "$OUTDIR"
     cp "$DEPLOY"/shaders/vulkan/*.spv "$STAGE/shaders/vulkan/"
+    # the water's loose foam texture and its provenance, and the remaster string catalogue the menus and pause screen read
+    [ "$(wc -c < "$REPO/shaders/shore_foam.rgba")" -eq 1048576 ] || { echo "shaders/shore_foam.rgba must be 1048576 bytes"; exit 1; }
+    cp "$REPO/shaders/shore_foam.rgba" "$REPO/shaders/PROVENANCE" "$STAGE/shaders/"
+    mkdir -p "$STAGE/data" && cp -R "$REPO/data/defs" "$STAGE/data/defs"
     cp "$REPO/release/RELEASE_README_MACOS.md" "$STAGE/README.md"
     cp "$REPO/LICENSE" "$REPO/release/notices/CREDITS.txt" "$REPO/release/notices/EULA.txt" \
+<<<<<<< 13528055328bdc447a165094cd1ec5696ce8c9e6
        "$REPO/release/notices/LICENSES.md" "$REPO/release/notices/microsoft-files.txt" "$REPO/release/notices/THIRD_PARTY_NOTICES.md" "$STAGE/"
+=======
+       "$REPO/release/notices/LICENSES.md" "$REPO/release/notices/microsoft-files.txt" "$REPO/release/notices/THIRD_PARTY_NOTICES.md" "$REPO/release/notices/THIRD_PARTY_NOTICES.txt" "$STAGE/"
+>>>>>>> e497f3cc572c16729dc31c59ff9d25190336817a
     cp -r "$REPO/release/licenses" "$STAGE/licenses"
     ditto -c -k "$STAGE" "$OUTDIR/mc2-remastered-engine-macos-arm64.zip"
     exit 0
@@ -135,6 +143,7 @@ if [ -n "$PRIOR_ZIPS" ]; then
     CAMP_DIR="$LANE_DIR/campaigns"
     py -3.14 "$REPO/scripts/release_incremental.py" lane --prior "$PRIOR_ZIPS" --engine "$DEPLOY" \
         --lane "$LANE_DIR/lane" --camp "$CAMP_DIR" --prior-commit "${MC2_RELEASE_PRIOR_COMMIT:?set MC2_RELEASE_PRIOR_COMMIT to the commit the previous release was cut from}"         --tree-pack "$MC2_RELEASE_TREE_PACK"
+    ENGINE_DIR="$DEPLOY"   # the staging the caller gave: release_update.py build reads mc2_updater.exe from it
     DEPLOY="$LANE_DIR/lane"
 fi
 if [ -f "$DEPLOY/paks/loose.mc2pak" ]; then
@@ -170,6 +179,8 @@ cp "$REPO/build64-release/out/tools/editor_launcher/Mission Editor Launcher.exe"
 echo "[updater] building mc2_updater at $(git -C "$REPO" rev-parse --short=12 HEAD)"
 (cd "$REPO" && MC2_COMPILE_CACHE=0 MC2_NINJA_TREE=build64-release py -3 scripts/ninja_build.py mc2_updater)
 cp "$REPO/build64-release/out/tools/mc2_updater/mc2_updater.exe" "$DEPLOY/mc2_updater.exe"
+# An incremental cut builds in a temporary lane that is deleted on exit: the freshly built updater goes into the engine staging too.
+if [ -n "${ENGINE_DIR:-}" ] && [ "$ENGINE_DIR" != "$DEPLOY" ]; then cp "$DEPLOY/mc2_updater.exe" "$ENGINE_DIR/mc2_updater.exe"; fi
 # This also refuses a staged mc2.exe that build64-release did not make: a release never holds objects of the shared compile cache.
 py -3 "$REPO/scripts/check_release_editor.py" "$DEPLOY"
 # $DEPLOY (never a dev install, checked above) plays for the pipeline seed below: it must hold the baked ground the release

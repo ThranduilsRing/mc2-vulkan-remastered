@@ -30,7 +30,7 @@ n=0; while [ $n -lt 6 ]; do printf 'new\n' > "$pkg/shaders/vulkan/s$n.spv"; n=$(
 
 mkgame() {   # a 0.2.1 game folder with the player's files
     rm -rf "$1"; mkdir -p "$1/shaders/vulkan" "$1/lib" "$1/paks" "$1/saves" "$1/.mc2-factory"
-    : > "$1/paks/stock.mc2pak"; printf 'mc2-update-1.0.0\n' > "$1/.mc2-data"; mkdir "$1/data"; printf 'old\n' > "$1/data/x.txt"; printf 'version=1.0.0\n' > "$1/.mc2-engine"
+    : > "$1/paks/stock.mc2pak"; : > "$1/paks/loose.mc2pak"; printf 'mc2-update-1.0.0\n' > "$1/.mc2-data"; mkdir "$1/data"; printf 'old\n' > "$1/data/x.txt"; printf 'version=1.0.0\n' > "$1/.mc2-engine"
     printf '#!/bin/sh\nexit 0\n' > "$1/run-mc2"; chmod +x "$1/run-mc2"; printf '#!/bin/sh\n# old\n' > "$1/mc2"; chmod +x "$1/mc2"
     printf 'old\n' > "$1/shaders/vulkan/a.spv"; printf 'old\n' > "$1/shaders/vulkan/gone.spv"; printf 'old\n' > "$1/lib/libold.so"
     printf 'factory old\n' > "$1/system.cfg"; printf 'factory old\n' > "$1/.mc2-factory/system.cfg"
@@ -221,4 +221,94 @@ printf '#!/bin/sh\necho "Filesystem 1024-blocks Used Available Capacity Mounted 
 g=$work/full2; mkgame "$g"
 env PATH="$work/fullbin:$PATH" sh "$pkg/apply_update.sh" --game "$g" --package "$work/pkg.tar.gz" --update "$zipf" --version 2.0.0 --wait-pid 999999 >/dev/null 2>&1 && bad "tar out of space was accepted"
 grep -q 'disk is full' "$g/.mc2-update/state.txt" && [ "$(tail -n 1 "$g/mc2")" = "# old" ] || bad "tar out of space: $(cat "$g/.mc2-update/state.txt")"
+# 1731 begin
+# a staged file that is missing counts as installed only when the installed file is the recorded one
+g=$work/miss; rm -rf "$g"; cp -R "$pend" "$g"; rm -f "$g/.mc2-new/mc2"
+sh "$g/.mc2-new/install.sh" --finish --game "$g" >/dev/null 2>&1 && bad "a missing staged mc2 was accepted as installed"
+[ "$(tail -n 1 "$g/mc2")" = "# old" ] && [ -f "$g/.mc2-new/.ready" ] && [ "$(sed -n 's/^version=//p' "$g/.mc2-engine")" = 1.0.0 ] || bad "a missing staged mc2 let the swap go on or deleted the staging"
+# a swap list that cannot be read keeps .ready and the staged files, twice over
+g=$work/nolist; rm -rf "$g"; cp -R "$pend" "$g"; rm -f "$g/.mc2-new/.list"; mkdir "$g/.mc2-new/.list"
+for t in 1 2; do sh "$g/.mc2-new/install.sh" --finish --game "$g" >/dev/null 2>&1 && bad "an unreadable list was accepted ($t)"; done
+[ -f "$g/.mc2-new/.ready" ] && [ -f "$g/.mc2-new/mc2" ] && [ "$(tail -n 1 "$g/mc2")" = "# old" ] || bad "an unreadable list cost the staged files or .ready"
+# a second installation into the same folder leaves the first one's staging alone; a dead owner's lock is taken over
+g=$work/twice; mkgame "$g"; mkdir -p "$g/.mc2-new/data" "$g/.mc2-install.lock"; : > "$g/.mc2-new/data/part"
+mkdir -p "$work/scr"; stand "$work/scr" 30; echo "$stand_pid" > "$g/.mc2-new/.owner"; echo "$stand_pid" > "$g/.mc2-install.lock/pid"
+sh "$pkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 && bad "a second installation ran under a live one"
+[ -f "$g/.mc2-new/data/part" ] && [ "$(tail -n 1 "$g/mc2")" = "# old" ] || bad "a second installation deleted the first one's staging"
+kill "$stand_pid" 2>/dev/null || true
+echo 999999 > "$g/.mc2-new/.owner"; echo 999999 > "$g/.mc2-install.lock/pid"
+sh "$pkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 && bad "a dead installation's lock was taken over"
+rm -rf "$g/.mc2-install.lock"
+sh "$pkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 || bad "the installation failed after the dead lock was removed"
+[ "$(tail -n 1 "$g/mc2")" = "# new" ] && [ ! -e "$g/.mc2-install.lock" ] || bad "the installation did not finish or left its lock"
+# bundled mods: an unchanged one is replaced, a changed one stays with the new beside it, one without a record is replaced and the old kept beside it
+sha() { printf '%s\n' "$1" | { sha256sum 2>/dev/null || shasum -a 256; } | awk '{print $1}'; }
+modpkg=$work/modpkg; cp -R "$pkg" "$modpkg"; mkdir -p "$modpkg/mods/magic"
+for m in a b c; do printf 'new-%s\n' $m > "$modpkg/mods/magic/$m.fit"; done
+g=$work/mods; mkgame "$g"; mkdir -p "$g/mods/magic" "$g/mods/mine"; printf 'own\n' > "$g/mods/mine/x.fit"
+printf 'mine-a\n' > "$g/mods/magic/a.fit"; printf 'old-b\n' > "$g/mods/magic/b.fit"; printf 'mine-c\n' > "$g/mods/magic/c.fit"
+printf 'sidecar-a\n' > "$g/mods/magic/a.fit.old"; printf 'sidecar-c\n' > "$g/mods/magic/c.fit.new"   # the player's own files at the sidecar names
+printf '%s  mods/magic/b.fit\n%s  mods/magic/c.fit\n' "$(sha old-b)" "$(sha old-c)" > "$g/.mc2-mods.sha"
+sh "$modpkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 || bad "an update with bundled mods failed"
+[ "$(cat "$g/mods/magic/b.fit")" = new-b ] && [ ! -e "$g/mods/magic/b.fit.new" ] || bad "an unchanged bundled mod was not replaced"
+[ "$(cat "$g/mods/magic/c.fit")" = mine-c ] && [ "$(cat "$g/mods/magic/c.fit.new.1")" = new-c ] && [ "$(cat "$g/mods/magic/c.fit.new")" = sidecar-c ] || bad "a changed bundled mod was overwritten or the new one not laid beside it"
+[ "$(cat "$g/mods/magic/a.fit")" = new-a ] && [ "$(cat "$g/mods/magic/a.fit.old.1")" = mine-a ] && [ "$(cat "$g/mods/magic/a.fit.old")" = sidecar-a ] || bad "a bundled mod without a record was replaced without keeping the old one"
+[ "$(cat "$g/mods/mine/x.fit")" = own ] && grep -q "$(sha new-c)  mods/magic/c.fit" "$g/.mc2-mods.sha" || bad "an own mod changed or the shipped record was not written"
+# base archives (folders, as Safari leaves them): one without paks/loose.mc2pak is not stamped as installed; a stamp without the pak is not believed
+dz=$work/dz; mkdir -p "$dz/mc2-base-pt1/data" "$dz/mc2-base-pt2/paks" "$dz/mc2-update-2.0.0/data"; : > "$dz/mc2-base-pt2/paks/stock.mc2pak"
+g=$work/base1; rm -rf "$g"
+sh "$pkg/install.sh" --game "$g" --zips "$dz" --no-menu >/dev/null 2>&1 && bad "an incomplete base archive was accepted"
+[ ! -e "$g/.mc2-data" ] && [ ! -e "$g/mc2" ] || bad "an incomplete base archive was stamped as installed"
+mkdir "$dz/mc2-base-pt1/paks"; : > "$dz/mc2-base-pt1/paks/loose.mc2pak"
+sh "$pkg/install.sh" --game "$g" --zips "$dz" --no-menu >/dev/null 2>&1 || bad "a complete base archive failed"
+[ -f "$g/paks/loose.mc2pak" ] && [ "$(sed -n 1p "$g/.mc2-data")" = mc2-update-2.0.0 ] || bad "a complete base archive was not stamped"
+rm -f "$g/paks/loose.mc2pak"; rc=0; sh "$pkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 || rc=$?
+[ "$rc" = 3 ] || bad "a stamp over a missing loose.mc2pak was believed (rc $rc)"
+# a game folder that cannot be written (the lock cannot be made) ends the finish with an error; it does not wait or loop forever
+g=$work/ro; rm -rf "$g" "$work/robin"; cp -R "$pend" "$g"; mkdir "$work/robin"; printf '#!/bin/sh\nexit 1\n' > "$work/robin/mkdir"; chmod +x "$work/robin/mkdir"
+env PATH="$work/robin:$PATH" sh "$g/.mc2-new/install.sh" --finish --game "$g" >/dev/null 2>&1 & ro=$!
+n=0; while kill -0 "$ro" 2>/dev/null && [ $n -lt 150 ]; do sleep 0.2; n=$((n + 1)); done
+if kill -0 "$ro" 2>/dev/null; then kill "$ro" 2>/dev/null; bad "an unwritable folder made the finish hang"; fi
+wait "$ro" 2>/dev/null && bad "an unwritable folder was reported as finished"
+[ -f "$g/.mc2-new/.ready" ] && [ "$(tail -n 1 "$g/mc2")" = "# old" ] || bad "an unwritable folder lost the staged update"
+# a dead lock that cannot be removed is bounded too
+rm -rf "$g"; cp -R "$pend" "$g"; mkdir "$g/.mc2-swap.lock"; echo 999999 > "$g/.mc2-swap.lock/pid"; printf '#!/bin/sh\nexit 1\n' > "$work/robin/mv"; chmod +x "$work/robin/mv"; rm -f "$work/robin/mkdir"
+env PATH="$work/robin:$PATH" sh "$g/.mc2-new/install.sh" --finish --game "$g" >/dev/null 2>&1 & ro=$!
+n=0; while kill -0 "$ro" 2>/dev/null && [ $n -lt 150 ]; do sleep 0.2; n=$((n + 1)); done
+if kill -0 "$ro" 2>/dev/null; then kill "$ro" 2>/dev/null; bad "a lock that cannot be removed made the finish hang"; fi
+wait "$ro" 2>/dev/null && bad "a lock that cannot be removed was reported as finished"
+# one rename fails once; the helper's finish retry completes the update: that is done (and restarts), not failed
+mkdir -p "$work/once"; printf '#!/bin/sh\ncase "$*" in *.mc2-new/lib/libnew.so*) [ -e "$ONCE_FLAG" ] || { : > "$ONCE_FLAG"; exit 1; } ;; esac\nexec /bin/mv "$@"\n' > "$work/once/mv"; chmod +x "$work/once/mv"
+[ -f "$work/pkg.tar.gz" ] || tar -czf "$work/pkg.tar.gz" -C "$pkg" .
+g=$work/retry; mkgame "$g"
+env PATH="$work/once:$PATH" ONCE_FLAG="$work/once.flag" sh "$pkg/apply_update.sh" --game "$g" --package "$work/pkg.tar.gz" --update "$zipf" --version 2.0.0 --wait-pid 999999 >/dev/null 2>&1 || bad "a swap completed by the finish retry was reported as failed: $(cat "$g/.mc2-update/state.txt")"
+[ -e "$work/once.flag" ] && [ "$(sed -n 1p "$g/.mc2-update/state.txt")" = done ] && [ "$(tail -n 1 "$g/mc2")" = "# new" ] && [ ! -e "$g/.mc2-new" ] || bad "the finish retry did not leave state done and the new game"
+# recovery under the installation lock
+# recovery runs under the installation lock: with another installer holding it, a pending swap is neither finished nor deleted
+g=$work/miss2; rm -rf "$g"; cp -R "$pend" "$g"; mkdir -p "$work/scr" "$g/.mc2-install.lock"; stand "$work/scr" 30; echo "$stand_pid" > "$g/.mc2-install.lock/pid"
+sh "$pkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 && bad "an installer went on while another held the lock"
+[ -f "$g/.mc2-new/.ready" ] && [ -f "$g/.mc2-new/mc2" ] && [ "$(tail -n 1 "$g/mc2")" = "# old" ] || bad "an installer finished or deleted a pending swap without the lock"
+# the lock lost or stolen (none there) is no licence to delete a staging folder whose installer lives
+g=$work/stolen; mkgame "$g"; mkdir -p "$g/.mc2-new/data"; : > "$g/.mc2-new/data/part"; echo "$stand_pid" > "$g/.mc2-new/.owner"
+sh "$pkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 && bad "an installer unpacked over a live installer's staging"
+[ -f "$g/.mc2-new/data/part" ] || bad "an installer deleted a live installer's staging"
+# a reclaim guard of a live owner stays however old; one of a dead owner goes
+# a lock whose owner is gone (or has no pid) is never taken from it: the installer stops, changes and deletes nothing, and goes on once the player removes the lock
+kill "$stand_pid" 2>/dev/null || true
+for pidline in 999999 ""; do
+    g=$work/deadlock; mkgame "$g"; mkdir "$g/.mc2-install.lock"; [ -z "$pidline" ] || echo "$pidline" > "$g/.mc2-install.lock/pid"; touch -t 200001010000 "$g/.mc2-install.lock"
+    sh "$pkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 && bad "a lock of a gone owner ('$pidline') was taken over"
+    [ -d "$g/.mc2-install.lock" ] && [ "$(cat "$g/.mc2-install.lock/pid" 2>/dev/null || true)" = "$pidline" ] && [ "$(tail -n 1 "$g/mc2")" = "# old" ] || bad "a lock of a gone owner ('$pidline') was deleted or the game changed"
+    rm -rf "$g/.mc2-install.lock"
+    sh "$pkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 || bad "the installation failed after the lock was removed"
+    [ "$(tail -n 1 "$g/mc2")" = "# new" ] && [ ! -e "$g/.mc2-install.lock" ] || bad "the installation after the lock was removed did not finish or left a lock"
+done
+# 1731 end
+# 1756: a sort that fails without output must stop the update before anything is replaced or pruned
+mkdir -p "$work/sortbin"; realsort=$(command -v sort)
+printf '#!/bin/sh\ncase "$*" in *.list.sed*) exit 2 ;; esac\nexec "%s" "$@"\n' "$realsort" > "$work/sortbin/sort"; chmod +x "$work/sortbin/sort"
+g=$work/sortfail; mkgame "$g"
+env PATH="$work/sortbin:$PATH" sh "$pkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 && bad "a failed sort was accepted"
+[ ! -e "$g/.mc2-new/.ready" ] && [ "$(tail -n 1 "$g/mc2")" = "# old" ] && [ -f "$g/shaders/vulkan/gone.spv" ] && [ -f "$g/lib/libold.so" ] \
+    && [ "$(sed -n 1p "$g/.mc2-data")" = mc2-update-1.0.0 ] && [ "$(cat "$g/.mc2-engine")" = version=1.0.0 ] || bad "a failed sort changed the old game"
 exit $code

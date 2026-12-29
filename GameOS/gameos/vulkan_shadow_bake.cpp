@@ -12,6 +12,8 @@
 #include "mc2fmt.h"
 #include "diagnostic_trace.h"
 #include "Gates/gate.h"
+#include "Gates/preferences_values.h"
+#include "../../mclib/camera.h"   // eye->bakeReferenceLighting
 #include "gameos.hpp"   // gos_GetUserDataDirectory
 #include "shadow_mask_asset.h"
 #include "gos_static_prop_registry_internal.h"
@@ -281,6 +283,7 @@ void ShadowBake::invalidate() {
     loggedWait_ = loggedHeightDrift_ = false;
     bakedHeightVersion_ = 0;
     bakedSetVersion_ = 0;
+    refSunSetVersion_ = 0;
     layout_ = {};
 }
 
@@ -289,7 +292,7 @@ void ShadowBake::invalidate() {
 std::optional<ShadowBake::BakeKeys> ShadowBake::inputsReady(const ShadowBakeInputs& in) {
     static const bool enabled=mc2::gate::get<"MC2_SHADOW_ENABLE">();
     const auto* post=getGosPostProcess();
-    if (!enabled || !post || !post->shadowsEnabled_) return std::nullopt;
+    if (!enabled || !post || !post->shadowsEnabled_ || !mc2::options::runtimePreferences().useShadows) return std::nullopt;
     const mc2shadow::StaticCasterSet& set = mc2shadow::staticCasterSet();
     if (set.version() == 0) return std::nullopt;
     // A map whose objects cast nothing has no prop geometry; its bake is the terrain self-shadow alone.
@@ -305,9 +308,16 @@ std::optional<ShadowBake::BakeKeys> ShadowBake::inputsReady(const ShadowBakeInpu
     float halfMap = 0.0f;
     gos_GetTerrainChunkGridInfo(&side, &halfMap);
     if (side != store->mapSide()) return std::nullopt;
-    float lx = 0.0f, ly = 0.0f, lz = 1.0f;
-    gos_GetTerrainLightDir(&lx, &ly, &lz);
-    const mc2shadow::Vec3 sun = mc2shadow::clampSunAltitude({lx, ly, lz}, mc2ShadowMinSunAltDeg());
+    if (refSunSetVersion_ != set.version()) {   // latched once per caster set: the bake reference, not the animated sun
+        float lx = 0.0f, ly = 0.0f, lz = 1.0f;
+        // The mission's bake reference sun, so an island recreated mid time-of-day (quality switch, late enable, progressed save) keys and projects the same.
+        const mc2::lighting::LightingState ref = eye ? eye->bakeReferenceLighting() : mc2::lighting::LightingState{};
+        if (ref.sunDir[0] != 0.0f || ref.sunDir[1] != 0.0f || ref.sunDir[2] != 0.0f) { lx = ref.sunDir[0]; ly = ref.sunDir[1]; lz = ref.sunDir[2]; }
+        else gos_GetTerrainLightDir(&lx, &ly, &lz);
+        refSun_ = mc2shadow::clampSunAltitude({lx, ly, lz}, mc2ShadowMinSunAltDeg());
+        refSunSetVersion_ = set.version();
+    }
+    const mc2shadow::Vec3 sun = refSun_;
     gosPostProcess* pp = getGosPostProcess();
     const float water = pp ? pp->getWaterElevation() : -1e30f;
     uint64_t h = mc2shadow::fnv1a(nullptr, 0);
@@ -695,9 +705,12 @@ bool ShadowBake::recordBake(VkCommandBuffer cb, const ShadowBakeInputs& in) {
     const mc2terrain::TerrainFieldStore* store = gos_TerrainFieldStore();
     if (!store) return false;
     gos_GetTerrainChunkGridInfo(&mapSide_, &halfMap_);
-    float lx = 0.0f, ly = 0.0f, lz = 1.0f;
-    gos_GetTerrainLightDir(&lx, &ly, &lz);
-    sun_ = mc2shadow::clampSunAltitude({lx, ly, lz}, mc2ShadowMinSunAltDeg());
+    if (refSunSetVersion_ == mc2shadow::staticCasterSet().version()) sun_ = refSun_;
+    else {
+        float lx = 0.0f, ly = 0.0f, lz = 1.0f;
+        gos_GetTerrainLightDir(&lx, &ly, &lz);
+        sun_ = mc2shadow::clampSunAltitude({lx, ly, lz}, mc2ShadowMinSunAltDeg());
+    }
     basis_ = mc2shadow::lightBasis(sun_);
     gosPostProcess* pp = getGosPostProcess();
     waterZ_ = pp ? pp->getWaterElevation() : -1e30f;
@@ -738,8 +751,11 @@ bool ShadowBake::recordBake(VkCommandBuffer cb, const ShadowBakeInputs& in) {
     // An object-map-only rebuild (a caster event after the mask exists) needs neither the mask's caster list, its content hash nor its light boxes: only
     // the object receivers below. Resolving and hashing the whole set twice cost 4-27 ms in one frame (hitch-hunt-1118 row 8).
     uint64_t casterHash = 0;
+    const bool pendingLookup = cacheLoad_.valid() && cacheLoadInputKey_ == recordedKey_;
     if (recordedMask_) {
-        casterHash = casters.resolveForBake(bakedSetVersion_, leaves_);
+        // A retry of a pending cache lookup keeps the leaves and hash the lookup was keyed on; edits since then stay queued as events and are replayed.
+        if (pendingLookup) casterHash = pendingCasterHash_;
+        else casterHash = casters.resolveForBake(bakedSetVersion_, leaves_);
     }
     cpuStage_[0] = std::chrono::duration<double, std::milli>(clk::now() - tResolve).count();
     std::vector<mc2shadow::LightBox> boxes;
@@ -799,6 +815,7 @@ bool ShadowBake::recordBake(VkCommandBuffer cb, const ShadowBakeInputs& in) {
         if (!leaves_.empty() && !diagForceFull_ && !cacheLoad_.valid()) {
             cacheLoadKey_ = contentKey_;
             cacheLoadInputKey_ = recordedKey_;
+            pendingCasterHash_ = casterHash;
             cacheLoad_ = std::async(std::launch::async, [dir = cacheDir_, key = contentKey_] {
                 const auto start = clk::now();
                 CacheLoad result;
@@ -1338,6 +1355,8 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
         if (!readHeightGrid()) return false;
     }
     if (liveStale_) { ZoneScopedN("ShadowBake.Dirty.RebuildLive"); mc2_hitch2::Scope liveScope("shadow.inc.rebuildLive"); rebuildLive(); }
+    // A half-copied warm-up height buffer would sit beside the parity's own allocation below: end the warm-up and free it first.
+    if (prewarmPending_) { prewarmPending_ = false; prewarmHeights_.reset(); }
     { mc2_hitch2::Scope ensureScope("shadow.inc.ensure"); if (!ensureTransients() || !ensureIncremental()) return false; }
     mc2_hitch2::Scope planScope("shadow.inc.planRecord");
     mc2shadow::DirtyBatch pendingBatch(dirty_, kSubTilesPerFrame);
@@ -1480,7 +1499,8 @@ void ShadowBake::prewarmStep() {
     mc2_hitch2::Scope stepScope("shadow.inc.prewarm");
     const auto stop = [this] { prewarmPending_ = false; prewarmHeights_.reset(); };
     if (prewarmStep_ == 0) { if (!ensureTransients()) stop(); ++prewarmStep_; return; }
-    if (prewarmStep_ == 1) { if (!ensureIncremental(false)) stop(); ++prewarmStep_; return; }
+    // Idle cleanup needs incParams_, which a failed buffer allocation never publishes: give the step-0 transients back here.
+    if (prewarmStep_ == 1) { if (!ensureIncremental(false)) { releaseTransients(); stop(); } ++prewarmStep_; return; }
     if (prewarmStep_ == 2) { if (heights_.empty() && !readHeightGrid()) stop(); ++prewarmStep_; return; }
     const VkDeviceSize bytes = heights_.size() * sizeof(float);
     while (prewarmPar_ < mc2vk::kMaxFramesInFlight && (bytes == 0 || incHeights_[prewarmPar_] || incHeightsGen_[prewarmPar_] == heightsGen_)) {

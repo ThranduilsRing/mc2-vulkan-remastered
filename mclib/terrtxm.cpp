@@ -1015,6 +1015,7 @@ long TerrainTextures::initOverlay (long overlayNum, long txmNum, char *txmName)
 	const int hiresEdge = MC2_OverlayTileHiresSize();
 	FullPathFileName hiresName;
 	bool useHires = false;
+	File tgaFile;   // the winning probe stays open for the header read below
 	if (hiresEdge > 0)
 	{
 		for (int edge = hiresEdge; edge >= 128 && edge > TERRAIN_TXM_SIZE && !useHires; edge >>= 1)
@@ -1023,12 +1024,8 @@ long TerrainTextures::initOverlay (long overlayNum, long txmNum, char *txmName)
 			mc2::fmt::to_buf(hiresPath,"{}{:d}Overlays" PATH_SEPARATOR "",mc2::fmt::safe(texturePath),mc2::fmt::as_i32(edge));
 			hiresName.init(hiresPath,tmpy,".tga");
 
-			File probe;
-			if (probe.open(hiresName) == NO_ERR)
-			{
+			if (tgaFile.open(hiresName) == NO_ERR)
 				useHires = true;
-				probe.close();
-			}
 		}
 	}
 	const char* chosenName = useHires ? static_cast<const char*>(hiresName) : static_cast<const char*>(fileName);
@@ -1047,8 +1044,7 @@ long TerrainTextures::initOverlay (long overlayNum, long txmNum, char *txmName)
 
 	auto& tile = txmOverlayTiles[overlayNum][txmNum];
 	tile.path = chosenName;
-	File tgaFile;
-	if (tgaFile.open(chosenName) != NO_ERR)
+	if (!useHires && tgaFile.open(chosenName) != NO_ERR)
 	{
 		mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(chosenName), "missing overlay tga; skipping CPU copy");
 		tile.missing = true;
@@ -1733,7 +1729,8 @@ long TerrainTextures::createTransition (DWORD typeInfo, DWORD overlayInfo)
 				std::vector<unsigned char> lzBuffer(mipSize * mipSize * sizeof(DWORD));
 				long bufferSize = cacheRead ? static_cast<long>(LZDecomp(lzBuffer.data(),fileRAM.data(),fileRAM.size(),mipSize * mipSize * sizeof(DWORD))) : -1;
 				if ((!cacheRead || bufferSize != (mipSize * mipSize * sizeof(DWORD))) && !(cacheRead && txmCacheIsOtherEdge(fileRAM,mipSize)))
-					mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(testPath), "invalid transition cache; regenerating");
+					// Regenerated below from the sources: a local warning, not a content error that would stop a co-op match.
+					MC2_DIAGF("[TERRAIN_CACHE] invalid transition cache %s; regenerating\n", static_cast<const char*>(testPath));
 
 				txmFile.close();
 

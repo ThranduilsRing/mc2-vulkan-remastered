@@ -62,6 +62,7 @@ MechCommander 2 Remastered is a free, rebuilt game engine for the 2001 tactical 
 - Pilot mode: drive a mech yourself (F8), on by default in single-player missions.
 - Gamepad support, a new Options page for controls, and a game speed that is remembered.
 - [Accessibility options](https://thranduilsring.github.io/mc2-vulkan-remastered/accessibility/): colour-blind map colours, map shapes, fewer flashes, larger text and health bars, radio subtitles, mono audio, quarter speed, automatic pauses, and menus by keyboard. All off by default.
+- Research in progress: [a live paper on full-detail trees](https://thranduilsring.github.io/mc2-vulkan-remastered/twig-trees/), drawn in compute shaders from a few shared twigs. Not in the game yet.
 - A Mods button on the main menu, community campaigns in an optional download, and an experimental import tool for your own MechCommander 1 or MechWarrior 4: Mercenaries campaigns and for BattleTech (2018) or MechWarrior 5 mechs (Windows).
 - Linux and Apple Silicon Mac packages (experimental).
 

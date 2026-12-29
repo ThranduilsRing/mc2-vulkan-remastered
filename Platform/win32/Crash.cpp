@@ -196,10 +196,11 @@ static void append_minidump_note(void)
 }
 
 // Writes the minidump
-static void write_minidump(EXCEPTION_POINTERS* ep)
+static void write_minidump(EXCEPTION_POINTERS* ep, bool handToCrashpad = false)
 {
     g_minidump_path[0] = 0;
-    if (ep && g_crashpad_filter && crashpad_active()) {
+    // Crashpad's filter terminates the process: it runs last, after the local report and the dialog, and never for a synthetic fatal.
+    if (ep && handToCrashpad && g_crashpad_filter && crashpad_active()) {
         __try { g_crashpad_filter(ep); }
         __except (EXCEPTION_EXECUTE_HANDLER) {}
         if (crashpad_newest_dump(g_minidump_path, sizeof g_minidump_path)) {
@@ -379,6 +380,8 @@ static void note_wine_version()
 // ---------------------------------------------------------------------------
 // Stack walk into a stack buffer (produces the crash.txt body)
 // ---------------------------------------------------------------------------
+static char g_fatalReason[512];   // set by crashbundle_fatal before the synthetic exception runs the pipeline
+
 static size_t format_crash_txt(EXCEPTION_POINTERS* ep, char* out, size_t cap)
 {
     size_t pos = 0;
@@ -410,6 +413,7 @@ static size_t format_crash_txt(EXCEPTION_POINTERS* ep, char* out, size_t cap)
     sbuff(out, cap, &pos, "Mission: %s\n", mn);
     if (g_systemText[0]) sbuff(out, cap, &pos, "System:\n%s", g_systemText);
     if (g_vkStateText[0]) sbuff(out, cap, &pos, "Last Vulkan state:\n%s", g_vkStateText);
+    if (g_fatalReason[0]) sbuff(out, cap, &pos, "Reason: %s\n", g_fatalReason);
     sbuff(out, cap, &pos, "\nStack:\n");
 
     HANDLE proc = GetCurrentProcess();
@@ -889,11 +893,15 @@ static LONG WINAPI crashbundle_filter(EXCEPTION_POINTERS* ep)
     if (InterlockedCompareExchange(&g_in_filter, 1, 0) != 0)
         return EXCEPTION_CONTINUE_SEARCH;
 
+    bool viaCrashpad = false;
     __try {
         build_crash_folder();
 
         // Preserve the dump before any best-effort diagnostics can fault on damaged heap/stack state.
-        write_minidump(ep);
+        const DWORD code = ep->ExceptionRecord->ExceptionCode;
+        const bool synthetic = code == 0xE0004D45u || code == 0xE0004D46u;
+        viaCrashpad = !synthetic && g_crashpad_filter && crashpad_active();
+        if (!viaCrashpad) write_minidump(ep);
 
         // 1) Build crash.txt content (also printed to stderr)
         static char crashtxt[32 * 1024];
@@ -919,6 +927,7 @@ static LONG WINAPI crashbundle_filter(EXCEPTION_POINTERS* ep)
 
         // 6) Either terminate now (headless soak/harness) or show the dialog.
         if (g_cfg.crash_fast_exit) {
+            if (viaCrashpad) write_minidump(ep, true);   // terminates when the handler takes the dump
             // Loud, single-line, parseable marker to stderr (always live) so the
             // watching harness/MCP detects the crash + bundle path immediately,
             // then exit WITHOUT the modal dialog (no WaitForExit-timeout wait).
@@ -939,6 +948,11 @@ static LONG WINAPI crashbundle_filter(EXCEPTION_POINTERS* ep)
     }
     __except(EXCEPTION_EXECUTE_HANDLER) {
         // swallow any fault inside the filter; the OS still owns the crash.
+    }
+    // A fault in the local diagnostics must not cost the dump: the handler still gets the original exception.
+    if (viaCrashpad) {
+        __try { write_minidump(ep, true); }
+        __except (EXCEPTION_EXECUTE_HANDLER) {}
     }
 
     // Let the OS do its default thing (WER, JIT debugger, etc.) after us.
@@ -965,7 +979,7 @@ static void archive_hang_symbols()
     for (int i = 0; i < 2; ++i) {
         std::error_code error;
         std::filesystem::copy_file(image, folder / image.filename(), std::filesystem::copy_options::overwrite_existing, error);
-        status += std::format("{}: {}\n", image.string(), error ? error.message() : "copied");
+        status += std::format("{}: {}\n", image.filename().string(), error ? error.message() : "copied");
         image.replace_extension(".pdb");
     }
     const auto path = (folder / "symbols.txt").string();
@@ -1051,6 +1065,7 @@ void crashbundle_fatal(std::string_view what)
     const size_t rn = what.size() < sizeof ring - 1 ? what.size() : sizeof ring - 1;
     memcpy(ring, what.data(), rn);
     ring[rn] = 0;
+    memcpy(g_fatalReason, ring, rn + 1);
     crashbundle_append(ring);
     CONTEXT ctx;
     RtlCaptureContext(&ctx);

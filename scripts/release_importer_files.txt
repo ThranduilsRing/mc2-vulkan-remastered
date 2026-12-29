@@ -19,3 +19,6 @@ tools/bt2018_mechs/__init__.py
 tools/bt2018_mechs/mod_icons.py
 tools/bt2018_mechs/render_icons.py
 tools/bt2018_mechs/stock_aliases.json
+tools/assets/__init__.py
+tools/assets/common.py
+tools/mission_codec/__init__.py

@@ -242,7 +242,8 @@ uint32_t NativeProducers::selfTestLighting() {
     lightOutCleared_ = false;   // the self-test wrote real values: the first frame refills the white sentinel
     if (!ok) { plog("[VK_PRODUCER_SELFTEST v1] lighting skipped (submit)."); return 0; }
     std::vector<GpuTerrainLightingOutput> got(N);
-    if (void* p = rb.map()) { std::memcpy(got.data(), p, got.size() * sizeof(got[0])); rb.unmap(); }
+    // read() invalidates non-coherent memory; a failed read skips the diagnostic instead of comparing against zeros.
+    if (!rb.read(got.data(), got.size() * sizeof(got[0]))) { plog("[VK_PRODUCER_SELFTEST v1] lighting skipped (readback)."); return 0; }
     uint32_t bad = 0, maxDelta = 0;
     for (uint32_t i = 0; i < N; ++i) {
         uint32_t el, ef;

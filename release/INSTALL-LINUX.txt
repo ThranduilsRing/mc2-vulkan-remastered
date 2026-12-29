@@ -92,7 +92,9 @@ TROUBLESHOOTING
 - A message about Vulkan, or nothing happens: install the GPU driver and the
   Vulkan loader, then check vulkaninfo --summary.
 - To capture a log:   MC2_LOG=1 ./run-mc2 > mc2.log 2>&1
-- A crash leaves a minidump under crashes/ in the install folder.
+- A crash leaves a minidump under crashes/crashpad in the game's data folder: MC2_USER_DIR if
+  you set it to an absolute path, otherwise $XDG_DATA_HOME/mechcommander2 or
+  ~/.local/share/mechcommander2.
 - File names in data, mods and campaigns are matched without regard to case, so
   content made on Windows works as it is.
 - Saves, replays and multiplayer are same-platform for now: a Windows save does
@@ -101,5 +103,10 @@ TROUBLESHOOTING
 LICENSES
 --------
 
+<<<<<<< 13528055328bdc447a165094cd1ec5696ce8c9e6
 See LICENSE, EULA.txt, LICENSES.md, THIRD_PARTY_NOTICES.md and licenses/. The bundled FFmpeg is an
+=======
+See LICENSE, EULA.txt, LICENSES.md, THIRD_PARTY_NOTICES.md and licenses/ (licenses/libunwind-COPYING.txt and
+licenses/lss-LICENSE.txt are the libunwind and Linux Syscall Support notices). The bundled FFmpeg is an
+>>>>>>> e497f3cc572c16729dc31c59ff9d25190336817a
 LGPL 2.1+ build without GPL parts; its shared libraries in lib/ can be replaced with API-compatible builds.

@@ -37,7 +37,7 @@ static const char* kSourceDirs[] = {
 };
 
 static const char* kShaderExts[] = {
-    ".vert", ".frag", ".geom", ".comp", ".tesc", ".tese"
+    ".vert", ".frag", ".geom", ".comp", ".tesc", ".tese", ".slang"
 };
 
 static const char* kRemovedShaderFiles[] = {
@@ -184,6 +184,7 @@ TEST_CASE("shader_contract_harness/shader_inventory") {
         std::fprintf(stderr, "    %-6s %d\n", kv.first.c_str(), kv.second);
     std::fprintf(stderr, "    total runtime shaders: %d\n", total);
     CHECK((total > 0));
+    CHECK((byExt[".slang"] > 0));
     return;
 }
 
@@ -218,6 +219,9 @@ TEST_CASE("shader_contract_harness/ifdef_symbols") {
                 directives, symbols.size());
     for (const auto& kv : symbols)
         std::fprintf(stderr, "    %-28s %d\n", kv.first.c_str(), kv.second);
+    CHECK((directives > 0));
+    CHECK((symbols.size() > 1));
+    for (const auto& kv : symbols) CHECK((kv.second > 0));
     return;
 }
 

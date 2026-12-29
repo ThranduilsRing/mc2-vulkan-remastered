@@ -112,14 +112,25 @@ struct PointerCapture {
     unsigned held = 0;
     unsigned pressed = 0;
     unsigned blocked = 0;
+    unsigned stale = 0;   // new presses blocked only by the PREVIOUS frame's capture, which the current frame may overturn
 
     void claim() { blocked |= pressed; }
+    // The current frame's capture says ImGui does not want the pointer: a press that began this frame was refused by last frame's value
+    // (the pointer left a panel and pressed in the same frame), so it goes to the game. Returns the handed-over buttons: the caller
+    // publishes them as Pressed for this frame, so a release at the next sample is a Released edge and the click is not lost.
+    unsigned yield() {
+        const unsigned handed = stale & blocked;
+        blocked &= ~stale;
+        stale = 0;
+        return handed;
+    }
 
     void setFocus(bool value) {
         if (focused != value) quarantine = true;
         focused = value;
     }
     unsigned sample(unsigned buttons, bool allowPress) {
+        stale = focused && !quarantine && !allowPress ? buttons & ~held & ~blocked : 0;
         if (!focused || quarantine) blocked |= buttons;
         if (!allowPress) blocked |= buttons & ~held;
         blocked &= buttons;
@@ -138,6 +149,15 @@ struct PointerCapture {
 inline bool startsWidgetDrag(bool dragging, bool anchorInside) {
     return dragging && anchorInside;
 }
+
+// The menu pointer belongs to the pad from its first cursor move or press until the physical mouse moves: an idle stick must not hand the
+// pointer back to a mouse that rests elsewhere.
+struct PadPointerKeep {
+    bool kept = false;
+    void padActed() { kept = true; }
+    void mouseMoved() { kept = false; }
+    bool active(bool moved, bool pressed) const { return moved || pressed || kept; }
+};
 
 } // namespace capture
 } // namespace input

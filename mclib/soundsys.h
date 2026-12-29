@@ -173,6 +173,8 @@ class SoundSystem
 		bool				channelInUse[MAX_DIGITAL_SAMPLES];
 		long				channelSampleId[MAX_DIGITAL_SAMPLES];
 		bool				fadeDown[MAX_DIGITAL_SAMPLES];
+		float				channelBaseGain[MAX_DIGITAL_SAMPLES] = {};	// authored and positional gain, before master and effects volume
+		void refreshActiveGains();
 		
 		unsigned long		numSoundBites;
 		std::vector<SoundBite>	sounds;
@@ -198,6 +200,7 @@ class SoundSystem
 			long		id = -1;
 		};
 		MusicSlot			musicSlots[2];
+		long				pendingMusicId = -1;	// latest request that arrived while both crossfade slots were busy
 		
 		HGOSAUDIO			stream3Handle;
 		bool				stream3Active;
@@ -274,7 +277,8 @@ class SoundSystem
 			lastBettyId = -1;
 			
 			currentMusicId = -1;
-			
+			pendingMusicId = -1;
+
 			for (MusicSlot& slot : musicSlots)
 			{
 				slot.handle = nullptr;

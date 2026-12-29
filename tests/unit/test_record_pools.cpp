@@ -117,3 +117,17 @@ TEST_CASE("record_pools/warming_every_thread_lane_leaves_the_first_frame_nothing
     for (auto& th : ts) th.join();
     CHECK(minted.load() == warmed);   // every lane handed out its warmed buffer
 }
+
+TEST_CASE("record_pools/recycled_participants_keep_acquiring_across_worker_generations") {
+    RecordPools<uint64_t> pools;
+    std::atomic<uint64_t> minted{0};
+    for (int generation = 0; generation < 15; ++generation) {   // each generation: three fresh thread identities, more than 32 over the run
+        pools.recycleParticipants();
+        std::vector<std::thread> ts;
+        std::atomic<int> failed{0};
+        for (int t = 0; t < 3; ++t)
+            ts.emplace_back([&] { if (pools.acquire(0, [&](uint32_t, uint32_t) { return ++minted; }) == 0) failed.fetch_add(1); });
+        for (auto& th : ts) th.join();
+        CHECK(failed.load() == 0);
+    }
+}

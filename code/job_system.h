@@ -38,6 +38,8 @@ enum class Domain { Render, Sim };
 // threads); parallel_for/parallel_reduce still run correctly, inline on main.
 void startPool(int workerCount);
 void stopPool();
+// Counts pools that were stopped and joined: a changed value tells a recorder that the old worker thread identities are gone for good.
+uint64_t poolGeneration();
 
 bool enabled();       // true iff a pool with >=1 worker is running
 int  workerCount();   // persistent workers (main participates on top)

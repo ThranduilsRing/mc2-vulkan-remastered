@@ -4,6 +4,7 @@
 #include "Gates/render_options_cfg.h"
 #include "Gates/render_options_legacy_env.h"
 #include "../3rdparty/include/nlohmann/json.hpp"
+#include "Platform/DataPath.hpp"
 #include <charconv>
 #include <cctype>
 #include <algorithm>
@@ -248,6 +249,16 @@ inline std::string loadingLogoPath(bool mc2x, bool wolfmanArt, std::string_view 
 
 // A release campaign declares the packs it needs in .release-packs (its own mod*.mc2pak beside it, shared and sound packs under
 // <install>/paks). A partial install (a missing campaign ZIP part) lacks some of them: the campaign must show as unavailable.
+// A declared path or content directory as it is spelled on disk (a Linux install may hold Mod.MC2PAK or Data/Campaign); a path that does not
+// exist stays as written. Extensions are compared folded; iteration yields the physical spelling, which is what gets opened.
+inline std::filesystem::path onDisk(const std::filesystem::path& path) {
+    return std::filesystem::path(mc2::platform::ResolveDataPath(path.generic_string()));
+}
+inline bool hasExtension(const std::filesystem::path& path, std::string_view wanted) {
+    auto ext = path.extension().string();
+    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return ext == wanted;
+}
 inline std::string missingDeclaredPacks(const std::filesystem::path& modDir, std::filesystem::path modsRoot) {
     namespace fs = std::filesystem;
     if (!modsRoot.has_filename()) modsRoot = modsRoot.parent_path();
@@ -255,9 +266,9 @@ inline std::string missingDeclaredPacks(const std::filesystem::path& modDir, std
     std::ifstream list(modDir / ".release-packs");
     std::vector<std::string> missing;
     for (std::string name; list >> name; ) {
-        if (!name.ends_with(".mc2pak")) continue;
+        if (!hasExtension(name, ".mc2pak")) continue;
         std::error_code ec;
-        if (!fs::is_regular_file(name.starts_with("paks/") ? installRoot / name : modDir / name, ec)) missing.push_back(name);
+        if (!fs::is_regular_file(onDisk(name.starts_with("paks/") ? installRoot / name : modDir / name), ec)) missing.push_back(name);
     }
     if (missing.empty()) return {};
     return "missing content pack " + missing.front() + (missing.size() > 1 ? " and " + std::to_string(missing.size() - 1) + " more" : std::string()) +
@@ -285,20 +296,18 @@ inline std::vector<ModCampaigns> scanModCampaigns(const std::filesystem::path& m
         mod.manifest = manifestExists;
         mod.bundled = json.is_object() && json.contains("bundled") && json["bundled"] == true;
         bool archives = false;
-        for (fs::directory_iterator i(dir, ec), end; !ec && i != end; i.increment(ec)) archives |= i->path().extension() == ".fst";
-        mod.problem = packProblem(json.is_discarded() ? nlohmann::json(1) : json, manifestExists, fs::is_directory(dir / "data", ec), archives, id);
+        for (fs::directory_iterator i(dir, ec), end; !ec && i != end; i.increment(ec)) archives |= hasExtension(i->path(), ".fst");
+        mod.problem = packProblem(json.is_discarded() ? nlohmann::json(1) : json, manifestExists, fs::is_directory(onDisk(dir / "data"), ec), archives, id);
         mod.unavailable = missingDeclaredPacks(dir, modsRoot);
-        for (fs::directory_iterator i(dir / "data" / "campaign", ec), end; !ec && i != end; i.increment(ec)) {
-            const auto ext = i->path().extension().string();
-            if (ext != ".fit" && ext != ".FIT") continue;
+        for (fs::directory_iterator i(onDisk(dir / "data" / "campaign"), ec), end; !ec && i != end; i.increment(ec)) {
+            if (!hasExtension(i->path(), ".fit")) continue;
             std::ifstream input(i->path());
             mod.campaigns.emplace(i->path().stem().string(), campaignInfo(std::string(std::istreambuf_iterator<char>(input), {})));
         }
         ec.clear();
         if (includeCampaignMissions || mod.campaigns.empty()) {
-            for (fs::directory_iterator i(dir / "data" / "missions", ec), end; !ec && i != end; i.increment(ec)) {
-                const auto ext = i->path().extension().string();
-                if (ext != ".fit" && ext != ".FIT") continue;
+            for (fs::directory_iterator i(onDisk(dir / "data" / "missions"), ec), end; !ec && i != end; i.increment(ec)) {
+                if (!hasExtension(i->path(), ".fit")) continue;
                 std::ifstream input(i->path());
                 for (std::string line; std::getline(input, line); ) {
                     if (line.find("[MissionSettings]") == std::string::npos) continue;

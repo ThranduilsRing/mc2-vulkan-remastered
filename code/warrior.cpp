@@ -1048,6 +1048,19 @@ long MechWarrior::checkSkill (long skillId, float factor) {
 	return(successMargin);
 }
 
+// During collection the terminal radio call is queued, so the shutdown follows it on the same queue.
+static void silenceRadioAfterMessage (MechWarriorPtr pilot, RadioPtr requestedRadio)
+{
+	if (!requestedRadio)
+		return;
+	auto silence = [pilot, requestedRadio] {
+		if (pilot->getRadio() == requestedRadio)
+			requestedRadio->turnOff();
+	};
+	if (!mc2::tick::defer(mc2::tick::Queue::Sound, silence))
+		requestedRadio->turnOff();
+}
+
 bool MechWarrior::injure (float numWounds, bool checkEject) {
 
 	if (status != WARRIOR_STATUS_NORMAL)
@@ -1092,8 +1105,7 @@ bool MechWarrior::injure (float numWounds, bool checkEject) {
 				getGroup()->handleMateDestroyed(myVehicle->getWatchID());
 	
 			// Kill our radio. Dead Men Don't Talk...
-			if (radio)
-				radio->turnOff();
+			silenceRadioAfterMessage(this, radio);
 
 			return(true);
 		}
@@ -1135,8 +1147,7 @@ void MechWarrior::eject (void) {
 	}
 
 	// Kill our radio. Dead (missing) Men Don't Talk...
-	if (radio)
-		radio->turnOff();
+	silenceRadioAfterMessage(this, radio);
 }
 
 void MechWarrior::setTeam (TeamPtr team) {

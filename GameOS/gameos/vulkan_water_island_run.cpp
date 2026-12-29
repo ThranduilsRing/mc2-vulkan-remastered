@@ -29,6 +29,7 @@ void gos_GetTerrainChunkGridInfo(int* mapSide, float* halfMap);
 #include "../../RenderCore/water_reactive.h"
 #include "water_rock_feed.h"
 #include "../../mclib/timing.h"
+#include "../../code/render_view.h"
 #include "vk_water_planar.h"
 #include "Gates/render_options.h"
 #include "water_planar_view.h"
@@ -400,7 +401,11 @@ extern "C" int mc2_vk_water_island_prewarm(int w,int h) {
     }
     auto* s=parkedIsland();
     if (![&] { MC2_LOAD_SCOPE("water.hdriShore"); return ensure_hdri(s, mc2vk::hdriCpuGeneration()) && ensure_shore(s); }()) return 0;
-    if (!ensure_shore_surface(s, std::nullopt)) return 0;   // the water elevation is not known yet: an atoll map bakes its two fields with the first water frame
+    // Terrain init sets the mission water level (gos_SetWaterElevation) before prewarm; the first native draw passes the same value, so an atoll
+    // map bakes its two fields once, here, under the key the first frame will use.
+    const gosPostProcess* const missionPost = getGosPostProcess();
+    const std::optional<float> missionWater = missionPost ? std::optional<float>(missionPost->getWaterElevation()) : std::nullopt;
+    if (!ensure_shore_surface(s, missionWater)) return 0;
     if(!s->native) s->native=std::make_unique<mc2vk::NativeProducers>();
     if (![&] { MC2_LOAD_SCOPE("water.pipelines"); return s->native->prewarmPipelines(ctx); }()) return 0;
     if (![&] { MC2_LOAD_SCOPE("water.native"); return prepareNative(s, ctx); }()) return 0;
@@ -530,7 +535,7 @@ static int run_water(
     const VkDeviceSize fsUboOff = mc2vk::alignUp(kWaterVsUboSize, slotCtx.frameAlignment());
     const VkDeviceSize reactiveOff = mc2vk::alignUp(fsUboOff + sizeof(WaterFsParams), slotCtx.frameAlignment());
     const mc2vk::FrameAlloc uboSpan = slotCtx.frameAlloc(reactiveOff + sizeof(mc2::waterreactive::GpuFrame));
-    if (!uboSpan) { setFallback("frame_ring_alloc_failed"); s->disabled = true; return 0; }
+    if (!uboSpan) { setFallback("frame_ring_alloc_failed"); return 0; }
 
     const clk::time_point tFence0 = clk::now();
     // GPU-FRONTIER-1: engine frame slot + this island's own previous submit (see the sky island); no shared scene-color fence ring.
@@ -787,8 +792,10 @@ static int run_water(
         auto& reactive = *reinterpret_cast<mc2::waterreactive::GpuFrame*>(base + reactiveOff);
         mc2::waterreactive::buffer().setMode(mc2::gate::get<"MC2_WATER_WAKE">());   // 0 = A (main), 1 = B, 2 = C
         static mc2::waterrocks::Feed rockFeed;   // WATER-SHORE-REDO: rocks and wrecks standing in the water; only the shore redo draws them
-        mc2::waterreactive::buffer().snapshot(scenarioTime, reactive,
-            shoreVariety >= 5 ? rockFeed.rocks(scenarioTime, nat->waterElevation, fsLocal.f7[3]) : std::span<const mc2::waterreactive::Rock>{}, fsLocal.f0[1], fsLocal.f0[2]);
+        // One extracted tick for both consumers: the live scenarioTime global can advance on the sim worker mid-frame.
+        const float extractedTime = mc2::render_view::clock().scenarioTime;
+        mc2::waterreactive::buffer().snapshot(extractedTime, reactive,
+            shoreVariety >= 5 ? rockFeed.rocks(extractedTime, nat->waterElevation, fsLocal.f7[3]) : std::span<const mc2::waterreactive::Rock>{}, fsLocal.f0[1], fsLocal.f0[2]);
         {
             static auto lastLog = clk::now() - std::chrono::seconds(2);
             static const bool logStats = mc2_diag::tagRequested("WATER_REACTIVE");   // MC2_DIAG_TAGS=WATER_REACTIVE

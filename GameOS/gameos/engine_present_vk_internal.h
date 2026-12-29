@@ -60,6 +60,7 @@ struct EnginePresentVk::Impl {
     VkSurfaceTransformFlagBitsKHR scTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;   // preTransform the chain was built with
     VkPresentModeKHR         presentMode = VK_PRESENT_MODE_FIFO_KHR;
     int requestedVsync = -1;
+    bool rebuildDeferred = false;   // set by rebuildSwapchain when the surface went minimized: nothing was touched, the caller keeps its state and retries
     uint32_t swapchainGeneration = 0;   // bumped by each successful swapchain (re)build; logged by the vsync live apply
     std::vector<VkImage>     scImages;
     std::vector<mc2vk::OwnedSemaphore> renderSems;   // one per image (present-wait target)
@@ -107,6 +108,7 @@ struct EnginePresentVk::Impl {
     bool hdrProofRequested = false, hdrProofSkipped = false;
     bool hdrProofDumped = false, readbackProof = false;
     float paperNits = 200.0f, peakNits = 1000.0f;
+    int hdrOutputApplied = -1;   // the HDR output policy the swapchain was built for; a different option value asks for a rebuild
     VkImageResource uiLayer{}, hdrOffscreen{};
     mc2vk::OwnedRenderPass encodePass;
     mc2vk::OwnedPipelineLayout encodeLayout;
@@ -130,6 +132,7 @@ struct EnginePresentVk::Impl {
     // upscaler = the provider that resolved last frame (deactivated when it stops being used); upscalerSet is the
     // composite set with its output as the scene.
     RenderCore::IUpscalerProvider* upscaler = nullptr;
+    bool upscalerHistoryStale = false;   // frames without a world skipped the provider: reset its history before the next dispatch
     VkDescriptorSet upscalerSet = VK_NULL_HANDLE;
     VkImageView upscalerSetView = VK_NULL_HANDLE;
     // Shared scene-target generation upscalerSet was written against: binding 1 names the object-id (or scene) view,
@@ -176,6 +179,7 @@ struct EnginePresentVk::Impl {
     mc2vk::OwnedRenderPass    hudColorRenderPass;
     mc2vk::OwnedFramebuffer   hudColorFramebuffer;
     mc2vk::OwnedPipelineLayout hudColorLayout;
+    int                       hudPipelinesHdr = -1;   // s.hdr when the HUD pipelines were built: their blend state depends on it
     mc2vk::OwnedPipeline      hudColorTriPipe;
     mc2vk::OwnedPipeline      hudColorTriOneInvAlphaPipe; // VK-FIELD-VFX-3: additive untextured effect ribbons
     mc2vk::OwnedPipeline      hudColorTriOneOnePipe;      // VK-FIELD-VFX-7: pure-additive (ONE,ONE) effect ribbons

@@ -30,6 +30,13 @@ void memoryBarrier(VkCommandBuffer cb, VkAccessFlags src, VkAccessFlags dst,
     VkMemoryBarrier b{VK_STRUCTURE_TYPE_MEMORY_BARRIER}; b.srcAccessMask = src; b.dstAccessMask = dst;
     vkCmdPipelineBarrier(cb, from, to, 0, 1, &b, 0, nullptr, 0, nullptr);
 }
+// CMAA2 needs one compute group per 128 pixels, one per 32 half-resolution pixels, and storage buffers up to 16 bytes per pixel.
+bool cmaa2Fits(const VkPhysicalDeviceLimits& limits, uint32_t w, uint32_t h) {
+    const VkDeviceSize pixels = static_cast<VkDeviceSize>(w) * h;
+    const VkDeviceSize half = static_cast<VkDeviceSize>((w + 1) / 2) * ((h + 1) / 2);
+    return (pixels + 127) / 128 <= limits.maxComputeWorkGroupCount[0] && (half + 31) / 32 <= limits.maxComputeWorkGroupCount[1] &&
+           pixels * 16 <= limits.maxStorageBufferRange;   // the largest of the five work buffers
+}
 struct Texture {
     OwnedImage image;
     OwnedImageView view;
@@ -255,13 +262,11 @@ struct SpatialAA::Impl {
         if (w > 16384 || h > 16384) return false; // reference candidate coordinate packing
         if (!cmaaEdges.create(*ctx, (w + 1) / 2, h, VK_FORMAT_R32_UINT, VK_IMAGE_USAGE_STORAGE_BIT) ||
             !heads.create(*ctx, (w + 1) / 2, (h + 1) / 2, VK_FORMAT_R32_UINT, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT)) return false;
+        VkPhysicalDeviceProperties props{}; vkGetPhysicalDeviceProperties(ctx->physicalDevice(), &props);
+        if (!cmaa2Fits(props.limits, w, h)) return false;
         const VkDeviceSize pixels = static_cast<VkDeviceSize>(w) * h;
         const VkDeviceSize bytes[] = {pixels * 4, static_cast<VkDeviceSize>((w + 1) / 2) * ((h + 1) / 2) * 4, pixels * 16, 64, 12};
-        VkPhysicalDeviceProperties props{}; vkGetPhysicalDeviceProperties(ctx->physicalDevice(), &props);
-        if ((pixels + 127) / 128 > props.limits.maxComputeWorkGroupCount[0] ||
-            (bytes[1] / 4 + 31) / 32 > props.limits.maxComputeWorkGroupCount[1]) return false;
         for (int i = 0; i < 5; ++i) {
-            if (bytes[i] > props.limits.maxStorageBufferRange) return false;
             VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO}; bi.size = bytes[i];
             bi.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | (i == 4 ? VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT : 0);
             VmaAllocationCreateInfo ai{}; ai.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
@@ -383,6 +388,10 @@ void SpatialAA::submitted() {
 }
 bool SpatialAA::prepare(VulkanContext& ctx, const VkImageResource& output, int mode) {
     if (mode < 0 || mode > 3) mode = 1;
+    if (mode == 3) {   // CMAA2 beyond the device limits runs as FXAA, here, so the prewarm and the draw see the same mode
+        VkPhysicalDeviceProperties props{}; vkGetPhysicalDeviceProperties(ctx.physicalDevice(), &props);
+        if (!cmaa2Fits(props.limits, output.w, output.h)) mode = 2;
+    }
     if (failedMode_ != mode) failedMode_ = -1;
     if (failedMode_ == mode && failedW_ == output.w && failedH_ == output.h) return false;
     if (impl_ && impl_->w == output.w && impl_->h == output.h && impl_->mode == mode && impl_->presentFmt == output.format) return true;

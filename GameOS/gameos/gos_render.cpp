@@ -541,7 +541,9 @@ static SDL_WindowFlags choose_window_flags(bool windowedHint, bool offscreen, bo
     SDL_WindowFlags flags = SDL_WINDOW_VULKAN | SDL_WINDOW_HIGH_PIXEL_DENSITY;
     // FREE-RESIZE-1: every size consumer re-derives from the drawable each frame, so a windowed window is user-resizable.
     // ISSUE-49 residual: options.cfg FullScreen=FALSE (windowedHint) counts as windowed too.
-    if (mc2::gate::get<"MC2_WINDOWED">() || windowedHint)
+    // A fullscreen-started player window that later accepts Windowed in Graphics Options must also be resizable.
+    const bool interactivePlayer = !offscreen && !gos_UnattendedRunRequested() && !gos_NoUserPresentRequested();
+    if (mc2::gate::get<"MC2_WINDOWED">() || windowedHint || interactivePlayer)
         flags |= SDL_WINDOW_RESIZABLE;
     if (offscreen) {
         // NOFOCUS-HARDEN-1: created hidden, and never fullscreen (a fullscreen window has no position to hide it at).

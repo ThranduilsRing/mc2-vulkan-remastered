@@ -9,8 +9,11 @@ const char* CrashpadHandlerName() { return "crashpad_handler.exe"; }
 
 std::filesystem::path CrashpadExecutableDir()
 {
-    if (!_wpgmptr) return {};
-    return std::filesystem::path(_wpgmptr).parent_path();
+    // _wpgmptr is null when a narrow main() started the CRT: ask the loader instead.
+    wchar_t path[32768];
+    const DWORD got = GetModuleFileNameW(nullptr, path, static_cast<DWORD>(std::size(path)));
+    if (got == 0 || got >= std::size(path)) return {};
+    return std::filesystem::path(path).parent_path();
 }
 
 void ConfigureCrashpad(sentry_options_t* o, const std::filesystem::path& handler, const std::filesystem::path& db)

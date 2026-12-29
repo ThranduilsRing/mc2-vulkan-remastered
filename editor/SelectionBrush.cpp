@@ -58,6 +58,15 @@ SelectionBrush::~SelectionBrush()
 	if ( land )
 		land->unselectAll();
 }
+void SelectionBrush::notifyObjectDeleted( const EditorObject* pObj )
+{
+	if ( pDragBuilding == pObj )
+	{
+		delete pCurModifyBuildingAction;
+		pCurModifyBuildingAction = nullptr;
+		pDragBuilding = nullptr;
+	}
+}
 bool SelectionBrush::beginPaint()
 {
 	lastPos.x = lastPos.y = 0.0;

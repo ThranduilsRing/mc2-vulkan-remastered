@@ -61,8 +61,7 @@ bool resolveVideoCandidate(mc2::czstring, bool, int candidateIndex, char* out, u
 }
 
 // Inert stand-ins for everything else controlgui_chat.cpp / mc2movie.cpp link against (none is reached by playMovie).
-GameSoundSystem* soundSystem = nullptr;
-float scenarioTime = 0.0f;
+GameSoundSystem* soundSystem = nullptr;float scenarioTime = 0.0f;
 CameraPtr eye = nullptr;
 bool Camera::inMovieMode = false;
 bool Mission::terminationCounterStarted = false;

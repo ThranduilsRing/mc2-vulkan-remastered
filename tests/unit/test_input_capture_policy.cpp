@@ -260,3 +260,111 @@ TEST_CASE("input_capture_policy: press while captured is Free through release") 
     CHECK(pointer.edge(Edge::Free, 1, pointer.sample(1, false)) == Edge::Free);
     CHECK(pointer.edge(Edge::Free, 1, pointer.sample(0, false)) == Edge::Free);
 }
+
+TEST_CASE("input_capture_policy: a press from a panel onto the game in one frame is not lost to the old capture") {
+    PointerCapture pointer;
+    pointer.sample(0, false);                                    // the pointer rests in an ImGui panel: capture was true
+    CHECK(pointer.sample(1, false) == 0);                        // it moves onto a legacy control and presses A in the same frame
+    pointer.yield();                                             // NewFrame: ImGui does not want the pointer now
+    CHECK(pointer.sample(1, true) == 1);                         // the held press reaches the game
+    CHECK(pointer.edge(Edge::Free, 1, 1) == Edge::Pressed);
+    PointerCapture inside;
+    inside.sample(1, false);                                     // a press that ImGui does want stays blocked through release
+    inside.claim();                                              // the current frame still wants the pointer: no yield
+    CHECK(inside.sample(1, true) == 0);
+    PointerCapture away;                                         // focus regain still quarantines
+    away.setFocus(false); away.setFocus(true);
+    away.sample(1, false);
+    away.yield();
+    CHECK(away.sample(1, true) == 0);
+}
+
+// Table: owner before | NewFrame yield | button now | button next sample | published now | published next
+//  ImGui (stale)            | hands over  | down | down | Pressed | Held
+//  ImGui (stale)            | hands over  | down | up   | Pressed | Released
+//  ImGui (still wants)      | no yield    | down | up   | Free    | Free
+//  ImGui (focus quarantine) | hands over  | down | up   | Free    | Free
+//  game                     | nothing stale | down | up | Pressed by the ordinary edge | Released
+TEST_CASE("input_capture_policy: a handed-over press is Pressed this frame and released one sample later") {
+    for (const bool nextDown : {true, false}) {
+        PointerCapture pointer;
+        pointer.sample(0, false);
+        CHECK(pointer.sample(1, false) == 0);
+        CHECK(pointer.yield() == 1);
+        const Edge now = Edge::Pressed;                          // what setImguiWantsMouse publishes
+        CHECK(pointer.edge(now, 1, pointer.sample(nextDown ? 1 : 0, true)) == (nextDown ? Edge::Held : Edge::Released));
+    }
+    PointerCapture inside;
+    inside.sample(0, false); inside.sample(1, false); inside.claim();
+    CHECK(inside.edge(Edge::Free, 1, inside.sample(0, true)) == Edge::Free);   // no yield: the frame still wants the pointer
+    PointerCapture away;
+    away.setFocus(false); away.setFocus(true);
+    away.sample(1, false);
+    CHECK(away.yield() == 0);
+    CHECK(away.edge(Edge::Free, 1, away.sample(0, true)) == Edge::Free);
+    PointerCapture game;
+    game.sample(0, true);
+    CHECK(game.sample(1, true) == 1);
+    CHECK(game.yield() == 0);
+    CHECK(game.edge(Edge::Pressed, 1, game.sample(0, true)) == Edge::Released);
+}
+
+TEST_CASE("input_capture_policy: the pad keeps the menu pointer through an idle stick until the mouse moves") {
+    input::capture::PadPointerKeep keep;
+    CHECK_FALSE(keep.active(false, false));   // nothing done yet: the mouse owns the pointer
+    CHECK(keep.active(true, false));
+    keep.padActed();
+    CHECK(keep.active(false, false));         // stick idle, A not yet pressed: the pad pointer still stands
+    CHECK(keep.active(false, true));          // so the press lands on the retained position
+    keep.mouseMoved();
+    CHECK_FALSE(keep.active(false, false));
+}
+
+TEST_CASE("gui_window_policy: the pad cursor keeps its place through the release of A") {
+    gui_window_policy::PadPointer pad;
+    auto s = pad.step(true, 0.25f, 0.5f, true);   // the cursor enters the panel and A goes down in the same frame
+    CHECK((s.movePos && s.buttonDown));           // the press is submitted with the new position, never refused by the old place's capture
+    CHECK((s.x == 0.25f && s.y == 0.5f));
+    s = pad.step(false, 0.f, 0.f, false);          // stick idle, A released: the pointer is inactive
+    CHECK(s.movePos);
+    CHECK(s.x == 0.25f);
+    CHECK(s.y == 0.5f);
+    CHECK((s.sendButton && !s.buttonDown));
+    s = pad.step(false, 0.f, 0.f, false);                // nothing more to send
+    CHECK_FALSE((s.movePos || s.sendButton));
+    s = pad.step(true, 0.7f, 0.7f, true);                // a later press elsewhere moves and presses again
+    CHECK((s.movePos && s.buttonDown && s.x == 0.7f));
+}
+
+// ONE TABLE (1770): devices (mouse held, pad held) x owner of the press x keyboard (ring, open drop-down, text field).
+TEST_CASE("gui_window_policy: devices x owner x keyboard table") {
+    struct PadRow { bool mouseHeld, padHeld, releaseSent; };
+    const PadRow padRows[] = {
+        {false, true,  false},   // pad A held: no release
+        {false, false, true},    // both let go: the made-up release goes out
+        {true,  false, false},   // pad A let go while the mouse still holds: the mouse button stays down for ImGui
+        {true,  true,  false},
+    };
+    for (const PadRow& r : padRows) {
+        gui_window_policy::PadPointer pad;
+        auto s = pad.step(true, 0.5f, 0.5f, true, r.mouseHeld);
+        CHECK((s.sendButton && s.buttonDown));
+        s = pad.step(r.padHeld, 0.5f, 0.5f, r.padHeld, r.mouseHeld);
+        CHECK((s.sendButton && !s.buttonDown) == r.releaseSent);
+        // the retained pad pointer (stick idle, A up) is still active: it must not end a held mouse button either
+        gui_window_policy::PadPointer kept;
+        kept.step(true, 0.5f, 0.5f, r.padHeld, r.mouseHeld);
+        s = kept.step(true, 0.5f, 0.5f, false, r.mouseHeld);
+        CHECK(s.buttonDown == r.mouseHeld);
+    }
+    struct KeyRow { bool claim, text, active, ringOwns; };
+    const KeyRow keyRows[] = {
+        {true,  false, false, true},    // Options ring: ImGui navigation off
+        {true,  false, true,  false},   // open drop-down or held control: ImGui keeps its keys
+        {true,  true,  false, false},   // text field
+        {false, false, false, false},   // no Options screen: ImGui navigation stays on
+        {false, false, true,  false},
+    };
+    for (const KeyRow& r : keyRows)
+        CHECK(gui_window_policy::stripsNavigation(r.claim, r.text, r.active) == r.ringOwns);
+}

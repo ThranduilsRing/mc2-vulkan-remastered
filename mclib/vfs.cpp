@@ -1053,6 +1053,7 @@ static void BuildModLayers(ModLayerState& state, mc2::czstring modsRoot) {
     const auto campaignAddons = mc2::mods::catalogue(modsRoot);
     std::error_code packError;
     for (const auto& dir : std::filesystem::directory_iterator(modsRoot, packError)) {
+        if (dir.path().filename().string().starts_with('.')) continue;   // an importer's .new / .bak is no pack
         const auto manifest = ReadModJson((dir.path() / "mod.json").string().c_str());
         if (!manifest || manifest->type == "campaign") continue;
         if (std::any_of(campaignAddons.begin(), campaignAddons.end(), [&](const auto& addon) { return addon.id == dir.path().filename().string(); })) continue;

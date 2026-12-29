@@ -169,10 +169,20 @@ class MechLabScreen: public LogisticsScreen
 		void	removeComponent( long i, long j );
 
 		// UNDO / RESET (item 1586): snapshots of the working copy, one step per add, remove, move, armour change or variant swap
-		mc2::mechlab_loc::UndoHistory<LogisticsVariant> undoHistory;
+		// A step carries the picked variant and the layout with the parts: undoing a swap or a layout switch restores all three.
+		struct LabSnapshot
+		{
+			LogisticsVariant variant;
+			std::string varName;
+			bool locations = false;
+			bool operator==( const LabSnapshot& o ) const { return locations == o.locations && varName == o.varName && variant == o.variant; }
+		};
+		LabSnapshot	snapshot() const;
+		mc2::mechlab_loc::UndoHistory<LabSnapshot> undoHistory;
 		void	undoEdit();
 		void	resetToStock();
 		void	restoreVariant( const LogisticsVariant& to );
+		void	setLayoutPreference( bool on );
 		LogisticsVariant*	stockVariant();
 		// the values after adding the part the pointer is on in the list (on == false: nothing to show)
 		struct AddPreview { bool on = false; int heat = 0, maxHeat = 0, armor = 0; float weight = 0.f; };

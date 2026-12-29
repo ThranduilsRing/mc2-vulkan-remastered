@@ -344,6 +344,7 @@ private:
     FrameRing        frameRing_;
     OwnedBuffer      spareHostPin_[2];   // tiny live buffers that keep the reserved spare blocks non-empty (the allocator deletes empty blocks)
     RecordPools<VkCommandBuffer> recordPools_;
+    uint64_t recordPoolGeneration_ = 0;   // mc2::jobs::poolGeneration() at the last frame start
     std::array<std::array<OwnedCommandPool, kMaxRecordParticipants>, kMaxFramesInFlight> recordCmdPools_;   // [slot][participant]; a lane's pool is touched by its owner thread only
     uint32_t         framesInFlight_ = 1;
     mutable UploadBatch uploads_;

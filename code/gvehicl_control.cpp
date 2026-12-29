@@ -70,7 +70,8 @@ void GroundVehicle::createVehiclePilot (void)
 	if (!pathLocks)
 		return;
 
-	GroundVehiclePtr vehiclePilot = ObjectManager->getOpenVehicle();
+	long openIndex = -1;
+	GroundVehiclePtr vehiclePilot = ObjectManager->getOpenVehicle(&openIndex);
 	if (!vehiclePilot)
 		return;
 
@@ -112,6 +113,10 @@ void GroundVehicle::createVehiclePilot (void)
 		return;	// no profile packet: a profile-less pilot must not go live
 	}
 				
+	// Initialization succeeded: publish the slot so a later newVehicle() cannot reuse it.
+	vehiclePilot->exitTimer = 0.0f;
+	ObjectManager->numVehicles = std::max(ObjectManager->numVehicles, openIndex + 1);
+	ObjectManager->rebuildCollidableList = true;
 	vehiclePilot->setExists(true);
 	vehiclePilot->setAwake(true);
 

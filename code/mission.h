@@ -313,6 +313,8 @@ void  simSpeedResetToSeed();
 
 // ablmc2_roster.cpp: clears the ABL campaign variables (new campaign, network match); never between missions of one campaign.
 void  resetCampaignGlobalVars();
+void  saveCampaignGlobalVars(int (&out)[16]);          // the solo values, kept while a network match owns the slots
+void  restoreCampaignGlobalVars(const int (&in)[16]);
 
 //----------------------------------------------------------------------------------
 // To operate, simply call init with the filename of the mission.
