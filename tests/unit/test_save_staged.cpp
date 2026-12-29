@@ -3,6 +3,7 @@
 #include "../../code/save_staged.h"
 #include "../../code/save_intermediate.h"
 #include "../../code/save_prizes.h"
+#include "../../code/save_exactness.h"
 #include "../../code/field_guide.h"
 #include "../../Platform/FileSystem.hpp"
 #include "../../Platform/NativeFile.hpp"
@@ -469,6 +470,80 @@ TEST_CASE("mission load staged/a short or empty packet refuses the load before t
             save.packets[packet].clear();
             expectLoadRefused(v2, save);
         }
+    }
+}
+
+namespace {
+// A FIT text written by the real save helpers and read back through a FitIniFile.
+struct FitRoundTrip {
+    std::filesystem::path path = std::filesystem::temp_directory_path() / "mc2_1755_roundtrip.fit";
+    FitIniFile out;
+    FitIniFile in;
+    FitRoundTrip() { REQUIRE(out.create(path.string().c_str()) == NO_ERR); out.writeBlock("MissionSettings"); }
+    void reopen() { out.close(); REQUIRE(in.open(path.string().c_str()) == NO_ERR); in.seekBlock("MissionSettings"); }
+    ~FitRoundTrip() { in.close(); std::error_code ec; std::filesystem::remove(path, ec); }
+};
+}
+
+TEST_CASE("campaign script variables round-trip in all sixteen slots, and an older save reads all zeros") {
+    int vars[16];
+    for (int i = 0; i < 16; ++i) vars[i] = (i + 1) * 1000 - 7 * i;
+    vars[3] = -42;
+    {
+        FitRoundTrip f;
+        mc2::save::writeCampaignVars(f.out, vars);
+        f.reopen();
+        int back[16];
+        std::fill(std::begin(back), std::end(back), 99);
+        mc2::save::readCampaignVars(f.in, back);
+        for (int i = 0; i < 16; ++i) CHECK(back[i] == vars[i]);
+    }
+    {
+        FitRoundTrip f;   // no CampaignGlobalVars block
+        f.reopen();
+        int back[16];
+        std::fill(std::begin(back), std::end(back), 99);
+        mc2::save::readCampaignVars(f.in, back);
+        for (int i = 0; i < 16; ++i) CHECK(back[i] == 0);
+    }
+}
+
+TEST_CASE("scenario script state round-trips alarm, every mission value and all eight timers, and an older save keeps the live values") {
+    float values[50];
+    for (int i = 0; i < 50; ++i) values[i] = 0.1f * static_cast<float>(i) + 1.0f / 3.0f;
+    Timer::State timers[8];
+    for (int t = 0; t < 8; ++t) timers[t] = {50.1f + static_cast<float>(t) / 7.0f, 20.3f - static_cast<float>(t), t % 2 == 0, t % 3 == 0};
+    timers[5].currentTime = -0.25f;
+    {
+        FitRoundTrip f;
+        mc2::save::writeScriptState<FitIniFile, Timer::State>(f.out, true, std::span<const float>(values), std::span<const Timer::State>(timers));
+        f.reopen();
+        float backValues[50];
+        std::fill(std::begin(backValues), std::end(backValues), -5.0f);
+        Timer::State backTimers[8];
+        bool alarm = false;
+        REQUIRE(mc2::save::readScriptState<FitIniFile, Timer::State>(f.in, alarm, backValues, backTimers));
+        CHECK(alarm);
+        for (int i = 0; i < 50; ++i) CHECK(backValues[i] == values[i]);
+        for (int t = 0; t < 8; ++t) {
+            CHECK(backTimers[t].startTime == timers[t].startTime);
+            CHECK(backTimers[t].currentTime == timers[t].currentTime);
+            CHECK(backTimers[t].expired == timers[t].expired);
+            CHECK(backTimers[t].updateWhilePaused == timers[t].updateWhilePaused);
+        }
+    }
+    {
+        FitRoundTrip f;   // a legacy save: no ScriptStateSaved
+        f.reopen();
+        float live[50];
+        std::fill(std::begin(live), std::end(live), 7.5f);
+        Timer::State liveTimers[8];
+        liveTimers[2].currentTime = 12.0f;
+        bool alarm = true;
+        CHECK_FALSE(mc2::save::readScriptState<FitIniFile, Timer::State>(f.in, alarm, live, liveTimers));
+        CHECK(alarm);
+        CHECK(live[49] == 7.5f);
+        CHECK(liveTimers[2].currentTime == 12.0f);
     }
 }
 

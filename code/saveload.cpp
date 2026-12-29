@@ -247,19 +247,13 @@ void Mission::save (mc2::czstring saveFileName)
 
 	// Script-visible state a resumed mission continues from: the alarm, the native mission values and the eight scenario timers.
 	// A save without these keys (older builds) leaves the live values as the load found them.
-	tempFile.writeIdBoolean("ScriptStateSaved", true);
-	tempFile.writeIdBoolean("GeneralAlarm", GeneralAlarm);
-	for (int i = 0; i < MAX_GLOBAL_MISSION_VALUES; ++i)
-		writeIdFloatExact(&tempFile, std::format("MissionValue{}", i), globalMissionValues[i]);
-	if (timerManager)
-		for (int id = SCENARIO_TIMER_1; id <= SCENARIO_TIMER_8; ++id) {
-			const Timer::State s = timerManager->getTimer(id)->snapshot();
-			const int n = id - SCENARIO_TIMER_1 + 1;
-			writeIdFloatExact(&tempFile, std::format("Timer{}Start", n), s.startTime);
-			writeIdFloatExact(&tempFile, std::format("Timer{}Current", n), s.currentTime);
-			tempFile.writeIdBoolean(std::format("Timer{}Expired", n).c_str(), s.expired);
-			tempFile.writeIdBoolean(std::format("Timer{}UpdateWhilePaused", n).c_str(), s.updateWhilePaused);
-		}
+	{
+		std::vector<Timer::State> timerStates;
+		if (timerManager)
+			for (int id = SCENARIO_TIMER_1; id <= SCENARIO_TIMER_8; ++id)
+				timerStates.push_back(timerManager->getTimer(id)->snapshot());
+		mc2::save::writeScriptState<FitIniFile, Timer::State>(tempFile, GeneralAlarm, std::span<const float>(globalMissionValues, MAX_GLOBAL_MISSION_VALUES), timerStates);
+	}
 
 	tempFile.writeBlock("Parts");
 	tempFile.writeIdULong("NumParts",numParts);
@@ -1138,26 +1132,15 @@ void Mission::loadMissionSettings(MissionLoadFrame& f) {
 		STOP(("DropZoneZ missing from IN-Mission Save"));
 
 	// The script state of a save from this build (see Mission::save); an older save has no flag and keeps what the load left.
-	bool scriptStateSaved = false;
-	if (missionFile.readIdBoolean("ScriptStateSaved", scriptStateSaved) == NO_ERR && scriptStateSaved) {
-		bool alarm = false;
-		missionFile.readIdBoolean("GeneralAlarm", alarm);
-		GeneralAlarm = alarm;
-		for (int i = 0; i < MAX_GLOBAL_MISSION_VALUES; ++i) {
-			float v = 0.0f;
-			missionFile.readIdFloat(std::format("MissionValue{}", i).c_str(), v);
-			globalMissionValues[i] = v;
+	{
+		Timer::State timerStates[SCENARIO_TIMER_8 - SCENARIO_TIMER_1 + 1];
+		bool alarm = GeneralAlarm;
+		if (mc2::save::readScriptState<FitIniFile, Timer::State>(missionFile, alarm, std::span<float>(globalMissionValues, MAX_GLOBAL_MISSION_VALUES), timerStates)) {
+			GeneralAlarm = alarm;
+			if (timerManager)
+				for (int id = SCENARIO_TIMER_1; id <= SCENARIO_TIMER_8; ++id)
+					timerManager->getTimer(id)->restore(timerStates[id - SCENARIO_TIMER_1]);
 		}
-		if (timerManager)
-			for (int id = SCENARIO_TIMER_1; id <= SCENARIO_TIMER_8; ++id) {
-				const int n = id - SCENARIO_TIMER_1 + 1;
-				Timer::State s;
-				missionFile.readIdFloat(std::format("Timer{}Start", n).c_str(), s.startTime);
-				missionFile.readIdFloat(std::format("Timer{}Current", n).c_str(), s.currentTime);
-				missionFile.readIdBoolean(std::format("Timer{}Expired", n).c_str(), s.expired);
-				missionFile.readIdBoolean(std::format("Timer{}UpdateWhilePaused", n).c_str(), s.updateWhilePaused);
-				timerManager->getTimer(id)->restore(s);
-			}
 	}
 
 	result = missionFile.seekBlock("TheSky");
