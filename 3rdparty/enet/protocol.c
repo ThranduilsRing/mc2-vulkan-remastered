@@ -1376,7 +1376,7 @@ enet_protocol_check_timeouts (ENetHost * host, ENetPeer * peer, ENetEvent * even
           sooner, so the rule also waits for the first of those check times at which the silence, counted from
           earliestTimeout, is past timeoutMinimum and the tries limit is reached. */
        {
-          long long uncapped = 0, offset = (enet_int32) (outgoingCommand -> mc2FirstSent - peer -> earliestTimeout);
+          long long uncapped = 0, offset = (int) (outgoingCommand -> mc2FirstSent - peer -> earliestTimeout);
           int tries;
 
           for (tries = 1; tries < 31; ++ tries)
@@ -1390,7 +1390,7 @@ enet_protocol_check_timeouts (ENetHost * host, ENetPeer * peer, ENetEvent * even
              (ENET_TIME_DIFFERENCE (host -> serviceTime, peer -> earliestTimeout) >= peer -> timeoutMaximum ||
                ((1 << (outgoingCommand -> sendAttempts > 31 ? 30 : outgoingCommand -> sendAttempts - 1)) >= peer -> timeoutLimit &&
                  ENET_TIME_DIFFERENCE (host -> serviceTime, peer -> earliestTimeout) >= peer -> timeoutMinimum &&
-                 (long long) (enet_int32) (host -> serviceTime - outgoingCommand -> mc2FirstSent) >= uncapped)))
+                 (long long) (int) (host -> serviceTime - outgoingCommand -> mc2FirstSent) >= uncapped)))
        {
           enet_protocol_notify_disconnect (host, peer, event);
 
