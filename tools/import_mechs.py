@@ -358,6 +358,25 @@ def validate(pack, dump=None):
          "--dump", dump or pack], pack.parent / "validate.log")
 
 
+def publish_mw5(pack, target):
+    """Merge into a sibling staging dir, validate the whole result, then swap it in: a full disk or a kill during the copy
+    leaves the installed pack as it was (swap_dir keeps a .bak that the next run restores)."""
+    from tools.bt2018_mechs.build_pack import recover_dir, swap_dir
+    recover_dir(target)
+    stage = target.parent / f".{target.name}.new"
+    if stage.exists():
+        shutil.rmtree(stage)
+    try:
+        if target.exists():
+            shutil.copytree(target, stage)
+        shutil.copytree(pack, stage, dirs_exist_ok=True)
+        validate(stage)
+    except BaseException:
+        shutil.rmtree(stage, ignore_errors=True)
+        raise
+    swap_dir(stage, target)
+
+
 def mercs(game, install, work, env, recipes, report):
     env = dict(env, MW5_INSTALL=str(game))
     material_defaults(env, game, work)
@@ -374,7 +393,7 @@ def mercs(game, install, work, env, recipes, report):
             run([sys.executable, ROOT / "tools/mw5_mechs/make_mech.py", "--recipe", recipe_path,
                  "--work", dest, "--install", stage], dest / "build.log", env)
             validate(pack)
-            shutil.copytree(pack, install / "mods/mw5_mechs", dirs_exist_ok=True)
+            publish_mw5(pack, install / "mods/mw5_mechs")
             report.append(("mw5", name, "PASS", str(dest / "build.log")))
         except (OSError, ValueError, RuntimeError) as exc:
             report.append(("mw5", name, "FAIL", str(exc)))
@@ -490,9 +509,10 @@ def publish_bt(game, install, work, env, rows, conv, tex, dump):
          "--out", pack, "--only", ",".join(row["btname"] for row in rows)], work / "build.log", env)
     validate(pack, dump)
     target = install / "mods/bt2018_mechs"
+    from tools.bt2018_mechs.build_pack import recover_dir, swap_dir
+    recover_dir(target)   # an earlier run killed mid-swap left the last good pack as .bak: merge into it, do not drop it
     if target.exists():
         pack = merge_bt_pack(pack, target)
-    from tools.bt2018_mechs.build_pack import swap_dir
     stage = target.parent / f".{target.name}.new"
     if stage.exists():
         shutil.rmtree(stage)
