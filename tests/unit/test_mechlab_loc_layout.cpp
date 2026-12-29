@@ -437,6 +437,35 @@ struct LabState {
     bool operator==(const LabState& o) const { return parts == o.parts && money == o.money; }
 };
 }
+// Items 1733: a step carries the picked variant and the layout, and the cost base stays with the history.
+namespace {
+struct LabStep {
+    int parts = 0;
+    std::string variant;
+    bool locations = false;
+    bool operator==(const LabStep& o) const { return parts == o.parts && variant == o.variant && locations == o.locations; }
+};
+}
+TEST_CASE("mechlab undo: a variant swap and a layout switch undo with their parts") {
+    UndoHistory<LabStep> history;
+    LabStep lab{3, "Hunchback A", false};
+    history.reset(lab);
+    lab.variant = "Hunchback B"; lab.parts = 4;   // the swap: name and parts change together
+    history.observe(lab);
+    lab.locations = true; lab.parts = 0;           // the confirmed layout switch strips the parts
+    history.observe(lab);
+    REQUIRE(history.depth() == 2);
+    const auto back = history.undo();
+    CHECK(back->locations == false);
+    CHECK(back->variant == "Hunchback B");
+    const auto first = history.undo();
+    CHECK(first->variant == "Hunchback A");
+    CHECK(first->parts == 3);
+    // resuming the same edit must not reset: the entry state stays the first one
+    history.observe(LabStep{4, "Hunchback B", false});
+    CHECK(history.entry()->variant == "Hunchback A");
+}
+
 TEST_CASE("mechlab undo: 50 random steps undone one by one return to the entry state") {
     LabState lab;
     lab.parts = {{1, 0, 0}, {2, 1, 0}};
