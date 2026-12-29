@@ -76,8 +76,11 @@ void SpecLibrary::Load(Stuff::MemoryStream* stream)
         gosFX::Effect::Specification* pspec =
             gosFX::Effect::Specification::Create(stream, version);
         m_effects[i].reset(pspec);
-        if (!pspec)
-            continue;
+        if (!pspec) {
+            // Records carry no length: the stream is inside the failed one, so every later record would be misread.
+            std::fprintf(stderr, "[SPEC_LIBRARY] effect %u cannot be created; the %u after it are not read\n", i, len - i - 1);
+            break;
+        }
         Check_Object(m_effects[i].get());
         m_effects[i]->m_effectID = i;
     }
