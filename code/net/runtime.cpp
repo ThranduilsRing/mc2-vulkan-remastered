@@ -250,6 +250,7 @@ bool installedImport(const vfs::Entry& entry) {
     return id == "mc1_campaign" || id == "mw4_campaign" || id == "mw4_mechs" ||
            id == "mw4_vehicles" || id == "mw4_objects" || id == "bt2018_mechs" || id == "mw5_mechs" || id == "mw5-vehicles";
 }
+std::string namedPack;   // the pack already named in this match; cleared when the files are read again
 #ifndef MC2_NET_RUNTIME_TESTS
 // Mirrors applyEquipmentAddFillIfEnabled (equipment_registry_engine.cpp): the defs it reads from the local mod files.
 bool equipmentAdditionFile(const vfs::Entry& entry) {
@@ -269,7 +270,6 @@ void readSimFile(const vfs::Entry& entry, SimFiles& files, std::size_t& total, s
     if (equipmentAdditionFile(entry)) {
         // The equipment loader opens the local pack files, not the synchronized copy: both PCs must hold the same bytes.
         identity.syncData = false;
-        static std::string namedPack;
         if (namedPack != entry.mountName) {
             namedPack = entry.mountName;
             std::fprintf(stderr, "Multiplayer: the pack '%s' adds equipment, so both players need exactly the same pack files.\n", namedPack.c_str());
@@ -322,6 +322,7 @@ void readSimFile(const vfs::Entry& entry, SimFiles& files, std::size_t& total, s
 #endif
 }
 SimFiles readSimFiles(Identity& identity) {
+    namedPack.clear();
     SimFiles files;
     std::set<std::string> effects;
     std::size_t total = 0;
