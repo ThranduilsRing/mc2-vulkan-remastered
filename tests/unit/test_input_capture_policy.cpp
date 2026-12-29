@@ -335,3 +335,31 @@ TEST_CASE("gui_window_policy: the pad cursor keeps its place through the release
     s = pad.step(true, 0.7f, 0.7f, true);                // a later press elsewhere moves and presses again
     CHECK((s.movePos && s.buttonDown && s.x == 0.7f));
 }
+
+// ONE TABLE (1770): devices (mouse held, pad held) x owner of the press x keyboard (ring, open drop-down, text field).
+TEST_CASE("gui_window_policy: devices x owner x keyboard table") {
+    struct PadRow { bool mouseHeld, padHeld, releaseSent; };
+    const PadRow padRows[] = {
+        {false, true,  false},   // pad A held: no release
+        {false, false, true},    // both let go: the made-up release goes out
+        {true,  false, false},   // pad A let go while the mouse still holds: the mouse button stays down for ImGui
+        {true,  true,  false},
+    };
+    for (const PadRow& r : padRows) {
+        gui_window_policy::PadPointer pad;
+        auto s = pad.step(true, 0.5f, 0.5f, true, r.mouseHeld);
+        CHECK((s.sendButton && s.buttonDown));
+        s = pad.step(r.padHeld, 0.5f, 0.5f, r.padHeld, r.mouseHeld);
+        CHECK((s.sendButton && !s.buttonDown) == r.releaseSent);
+    }
+    struct KeyRow { bool claim, text, active, ringOwns; };
+    const KeyRow keyRows[] = {
+        {true,  false, false, true},    // Options ring: ImGui navigation off
+        {true,  false, true,  false},   // open drop-down or held control: ImGui keeps its keys
+        {true,  true,  false, false},   // text field
+        {false, false, false, false},   // no Options screen: ImGui navigation stays on
+        {false, false, true,  false},
+    };
+    for (const KeyRow& r : keyRows)
+        CHECK(gui_window_policy::stripsNavigation(r.claim, r.text, r.active) == r.ringOwns);
+}

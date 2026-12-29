@@ -30,7 +30,8 @@ struct PadPointer {
     // The press always reaches ImGui together with this frame's position: it decides at that position (hover, MouseDownOwned) whether it
     // takes the press, and WantCaptureMouse after NewFrame gates the game's copy of it. The previous frame's WantCaptureMouse is the pointer's
     // OLD place, so a cursor that moves onto a control and presses A in the same frame would be refused by it.
-    PadPointerStep step(bool active, float nx, float ny, bool down) {
+    // A made-up release must not override a mouse button that is really held: mouseHeld keeps the button down for ImGui.
+    PadPointerStep step(bool active, float nx, float ny, bool down, bool mouseHeld = false) {
         PadPointerStep s;
         if (active) {
             x = nx; y = ny;
@@ -38,13 +39,19 @@ struct PadPointer {
             held = down;
             s = {true, x, y, true, owns};
         } else if (owns || held) {
-            s = {true, x, y, true, false};
+            s = {true, x, y, !mouseHeld, false};
             owns = false;
             held = false;
         }
         return s;
     }
 };
+
+// ONE KEYBOARD OWNER: the Options claim hands the keys to the legacy ring, except while an ImGui control is active (text field, open
+// drop-down, held widget): the keyboard belongs to it until it closes, then goes back to the ring.
+inline bool stripsNavigation(bool optionsClaim, bool wantTextInput, bool imguiActive) {
+    return optionsClaim && !wantTextInput && !imguiActive;
+}
 
 // Leave partially visible windows alone; recover windows wholly off the work area.
 inline float clampPosition(float position, float size, float origin, float extent) {

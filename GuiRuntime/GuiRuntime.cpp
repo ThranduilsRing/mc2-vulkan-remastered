@@ -566,7 +566,7 @@ void GuiRuntime::NewFrame() {
         const bool padActive = input::padPointerNorm(&padX, &padY, &padDown);
         ImGuiIO& io = ImGui::GetIO();
         // ImGui takes the press at the pad's position of THIS frame; the game gates its copy with WantCaptureMouse after NewFrame.
-        const auto step = s_pad.step(padActive, padX, padY, padDown);
+        const auto step = s_pad.step(padActive, padX, padY, padDown, (mc2::platform::InputMouseButtons() & 1u) != 0);
         if (step.movePos) io.AddMousePosEvent(step.x * io.DisplaySize.x, step.y * io.DisplaySize.y);
         if (step.sendButton) io.AddMouseButtonEvent(0, step.buttonDown);
     }
@@ -580,7 +580,9 @@ void GuiRuntime::NewFrame() {
         // One keyboard owner: inside an Options focus group the legacy ring holds Tab/Enter/Space, so ImGui nav is off (a text field keeps its keys).
         static bool s_navStripped = false;
         ImGuiIO& navIo = ImGui::GetIO();
-        const bool strip = mc2::menufocus::takeKeyboardClaim() && !navIo.WantTextInput;
+        const ImGuiContext& navCtx = *ImGui::GetCurrentContext();
+        const bool imguiActive = navCtx.OpenPopupStack.Size > 0 || navCtx.ActiveId != 0;
+        const bool strip = gui_window_policy::stripsNavigation(mc2::menufocus::takeKeyboardClaim(), navIo.WantTextInput, imguiActive);
         if (strip) navIo.ConfigFlags &= ~ImGuiConfigFlags_NavEnableKeyboard;
         else if (s_navStripped) navIo.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
         s_navStripped = strip;
