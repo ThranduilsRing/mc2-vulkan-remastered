@@ -125,6 +125,8 @@ void Editor::init( char* loader )
 								{
 									eye->init( &camFile );
 								}
+								else
+									eye->init();
 
 								if (EditorInterface::instance())
 								{
@@ -172,7 +174,7 @@ void Editor::init( char* loader )
 						strcat( camPath, "cameras.fit" );
 						FitIniFile camFile;
 						long camResult = camFile.open( camPath );
-						if ( NO_ERR != camResult ) { /* cameras.fit missing */ }
+						if ( NO_ERR != camResult ) eye->init();	// cameras.fit missing: the default camera
 						else eye->init( &camFile );
 					}
 					bOK = EditorData::initTerrainFromTGA( 3, 0, 0, 0 );
