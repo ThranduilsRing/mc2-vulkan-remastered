@@ -347,6 +347,7 @@ TMPDIR=$W/tmp TEMP=$W/tmp TMP=$W/tmp py -3 scripts/test_release_zip_install.py -
 #    pinned by scripts/release_modkit_python.sha256) and the converters of release_modkit_tools.txt. The cut (step 3) must come first: build and
 #    verify stop when a pinned Python file is missing, extra or changed. The zip grows by about 44 MB (46.2 MB measured on a made-up pair).
 cp "build64-release/out/tools/editor_launcher/Mission Editor Launcher.exe" "$W/engine/Mission Editor.exe"
+cp build64-release/out/tools/mc2_updater/mc2_updater.exe "$W/engine/mc2_updater.exe"   # the cut built it in its own lane, which is gone
 py -3.14 scripts/release_update.py build --prior $W/prior-base --installed-update $W/prior-014/mc2-update-0.1.4.zip \
   --current $W/cut --engine $W/engine --out $W/update --version $V --scratch $W/tmp --repo $REPO \
   --base-version 0.1.4 --base-url https://github.com/$GH/releases/tag/vulkan-0.1.4

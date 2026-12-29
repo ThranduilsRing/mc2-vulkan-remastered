@@ -135,6 +135,7 @@ if [ -n "$PRIOR_ZIPS" ]; then
     CAMP_DIR="$LANE_DIR/campaigns"
     py -3.14 "$REPO/scripts/release_incremental.py" lane --prior "$PRIOR_ZIPS" --engine "$DEPLOY" \
         --lane "$LANE_DIR/lane" --camp "$CAMP_DIR" --prior-commit "${MC2_RELEASE_PRIOR_COMMIT:?set MC2_RELEASE_PRIOR_COMMIT to the commit the previous release was cut from}"         --tree-pack "$MC2_RELEASE_TREE_PACK"
+    ENGINE_DIR="$DEPLOY"   # the staging the caller gave: release_update.py build reads mc2_updater.exe from it
     DEPLOY="$LANE_DIR/lane"
 fi
 if [ -f "$DEPLOY/paks/loose.mc2pak" ]; then
@@ -170,6 +171,8 @@ cp "$REPO/build64-release/out/tools/editor_launcher/Mission Editor Launcher.exe"
 echo "[updater] building mc2_updater at $(git -C "$REPO" rev-parse --short=12 HEAD)"
 (cd "$REPO" && MC2_COMPILE_CACHE=0 MC2_NINJA_TREE=build64-release py -3 scripts/ninja_build.py mc2_updater)
 cp "$REPO/build64-release/out/tools/mc2_updater/mc2_updater.exe" "$DEPLOY/mc2_updater.exe"
+# An incremental cut builds in a temporary lane that is deleted on exit: the freshly built updater goes into the engine staging too.
+if [ -n "${ENGINE_DIR:-}" ] && [ "$ENGINE_DIR" != "$DEPLOY" ]; then cp "$DEPLOY/mc2_updater.exe" "$ENGINE_DIR/mc2_updater.exe"; fi
 # This also refuses a staged mc2.exe that build64-release did not make: a release never holds objects of the shared compile cache.
 py -3 "$REPO/scripts/check_release_editor.py" "$DEPLOY"
 # $DEPLOY (never a dev install, checked above) plays for the pipeline seed below: it must hold the baked ground the release
