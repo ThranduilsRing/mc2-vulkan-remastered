@@ -318,6 +318,7 @@ public:
     void prewarmVkHzb(uint32_t propGeneration = UINT32_MAX);
 
 private:
+    void fitSceneScale(int w, int h, uint64_t reclaimable);
     void createSceneTargets(int w, int h);
     void destroySceneTargets();
 

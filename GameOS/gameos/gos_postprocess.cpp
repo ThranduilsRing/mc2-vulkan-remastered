@@ -233,6 +233,7 @@ void gosPostProcess::init(int w, int h)
                      hzbEnabled_ ? 1 : 0, hzbEnv ? hzbEnv : "(unset)");
     }
 
+    fitSceneScale(w, h, 0);   // nothing to reclaim yet: the same memory-limit fit the resize makes
     createSceneTargets(w, h);
 
     // HDRI-SKY-1 init. Gate read once; default enabled unless env var == "0".
