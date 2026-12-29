@@ -1004,20 +1004,25 @@ void __stdcall gos_TextStringLength( DWORD* Width, DWORD* Height, const char *fm
 }
 
 // Visual bounds of a string in the current font, used by callers to centre labels in fixed frames.
-void __stdcall gos_TextVisualBounds( DWORD* Width, int* Top, int* Bottom, const char* text )
+void __stdcall gos_TextVisualBounds( DWORD* Width, int* Top, int* Bottom, const char* message )
 {
     gosASSERT(Width && Top && Bottom);
 
     // Copy first (longer text is cut), before the renderer is touched.
-    char buffer[4096];
-    std::snprintf(buffer, sizeof(buffer), "%s", text ? text : "");
+    char text[4096];
+    std::snprintf(text, sizeof(text), "%s", message ? message : "");
 
     const gosFont* const font = g_gos_renderer->getTextAttributes().FontHandle;
-    if(!font) { *Width = 0; *Top = 0; *Bottom = 0; return; }   // no font could be loaded (see gos_LoadFont)
+    if(!font) {   // no font could be loaded (see gos_LoadFont)
+        *Width = 0;
+        *Top = 0;
+        *Bottom = 0;
+        return;
+    }
 
     int widest = 0, current = 0;   // widest line so far; advance sum of the current line
     int lines = 1;
-    for(const char* p = buffer; *p; ++p) {
+    for(const char* p = text; *p; ++p) {
         if(*p == '\n') {
             widest = std::max(widest, current);
             current = 0;
