@@ -92,6 +92,8 @@ void GameSoundSystem::purgeSoundSystem (void)
 	isRaining = oldRaining = false;
 
 	largestSensorContact = -1;
+	// No mission voice or queued speech outlives its mission.
+	stopSupportSample();
 	//-----------------------------------------------
 	// Check all samples to see if one should end.
 	for (long i=0;i<MAX_DIGITAL_SAMPLES;i++)
