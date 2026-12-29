@@ -313,6 +313,10 @@ void execSetCameraGoalPosition (void) {
 
 	float* camPos = ABLi_popRealPtr();
 	float time = ABLi_popReal();
+	if (!camPos) {
+		abl_arg_guard_log("execSetCameraGoalPosition", "camPos");
+		return;
+	}
 
 	glm::vec3 result(0.0,0.0,0.0);
 	result.x = camPos[0];
@@ -405,6 +409,10 @@ void execSetCameraGoalRotation (void) {
 
 	float* camRot = ABLi_popRealPtr();
 	float time = ABLi_popReal();
+	if (!camRot) {
+		abl_arg_guard_log("execSetCameraGoalRotation", "camRot");
+		return;
+	}
 
 	glm::vec3 result(0.0,0.0,0.0);
 	result.x = camRot[0];
