@@ -485,6 +485,9 @@ void MechLabScreen::begin()
 	bDragLeft= 0;
 	bErrorDlg = 0;
 
+	// begin() on a lab that already holds a working copy (Return to Game from the Main Menu) resumes that edit: its original
+	// cost and undo history stay, or the price of the refit would read zero and UNDO would be gone.
+	const bool resumed = pVariant != nullptr;
 	if ( !pVariant ) // if we are coming directly from the main menu
 	{
 		// getMechToModify() can return null when no mech is selected (e.g. forced
@@ -590,7 +593,8 @@ void MechLabScreen::begin()
 		}
 
 		textObjects[3].setText( pVariant->getChassisDisplayName().c_str() );
-		originalCost = pVariant->getCost();
+		if ( !resumed )
+			originalCost = pVariant->getCost();
 
 
 		const std::string mechArtBase = std::string( artPath ) + "MCL_MC_" + mc2::str::file_stem( pVariant->getFileName() );
@@ -642,7 +646,8 @@ void MechLabScreen::begin()
 
 
 	varName = variantList.EditBox().entry();
-	undoHistory.reset( *pVariant );	// UNDO goes back to this state at most
+	if ( !resumed )
+		undoHistory.reset( *pVariant );	// UNDO goes back to this state at most
 	addPreview = AddPreview{};
 
 	if ( pVariant->getChassis()->jumpJetsAllowed() )
