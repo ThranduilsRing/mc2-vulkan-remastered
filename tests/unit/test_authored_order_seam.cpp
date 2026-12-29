@@ -1622,6 +1622,27 @@ TEST_CASE("OrderEquality/a counted single-point move compares only the travel mo
     CHECK_FALSE(a.equals(&b));
 }
 
+TEST_CASE("OrderEquality/a repeated move request keeps its route, a changed destination or speed makes a new one") {
+    ::TacticalOrder planner, request, other;   // planner: generated with no counted waypoint, endpoint rewritten by the path
+    planner.init(ORDER_ORIGIN_COMMANDER, TACTICAL_ORDER_MOVETO_POINT, false);
+    planner.setWayPoint(0, glm::vec3(77, 88, 0));
+    planner.moveParams.wayPath.mode[0] = TRAVEL_MODE_SLOW;
+    const glm::vec3 goal(10, 20, 0), none(-999999, -999999, -999999);
+    request.init(ORDER_ORIGIN_COMMANDER, TACTICAL_ORDER_MOVETO_POINT, false);
+    request.addWayPoint(goal, TRAVEL_MODE_SLOW);
+    CHECK(planner.repeatsMoveRequest(request, goal, none));
+    other.init(ORDER_ORIGIN_COMMANDER, TACTICAL_ORDER_MOVETO_POINT, false);
+    other.addWayPoint(glm::vec3(11, 20, 0), TRAVEL_MODE_SLOW);
+    CHECK_FALSE(planner.repeatsMoveRequest(other, goal, none));      // changed destination
+    ::TacticalOrder run;
+    run.init(ORDER_ORIGIN_COMMANDER, TACTICAL_ORDER_MOVETO_POINT, false);
+    run.addWayPoint(goal, TRAVEL_MODE_FAST);
+    CHECK_FALSE(planner.repeatsMoveRequest(run, goal, none));        // walk to run
+    planner.moveParams.wayPath.mode[0] = TRAVEL_MODE_FAST;
+    CHECK(planner.repeatsMoveRequest(run, goal, none));
+    CHECK_FALSE(planner.repeatsMoveRequest(request, goal, none));    // run to walk
+}
+
 TEST_CASE("TacticSelect/stored percentage attributes map monotonically to the 0..10 rating") {
     float base[NUM_TACTICS];
     for (float& w : base) w = 1.0f;

@@ -194,16 +194,8 @@ long MechWarrior::coreMoveTo (glm::vec3 location, unsigned long params) {
 	if (result == TACORDER_SUCCESS)
 		return(1);
 
-	// The running order's waypoint 0 is rewritten to the computed path end and its count depends on who generated it, so the order is compared
-	// with the waypoint taken from the running one; the requested destination is compared against the stored goal.
-	if (curTacOrder.code == TACTICAL_ORDER_MOVETO_POINT) {
-		TacticalOrder probe = tacOrder;
-		probe.moveParams.wayPath.numPoints = curTacOrder.moveParams.wayPath.numPoints;
-		probe.setWayPoint(0, curTacOrder.getWayPoint(0));
-		const auto atGoal = [&](const glm::vec3& g) { return (g.x == location.x) && (g.y == location.y); };
-		if (probe.equals(&curTacOrder) && (atGoal(moveOrders.goalLocation) || atGoal(moveOrders.originalGlobalGoal[0])))
-			return(0);
-	}
+	if (curTacOrder.repeatsMoveRequest(tacOrder, moveOrders.goalLocation, moveOrders.originalGlobalGoal[0]))
+		return(0);
 
 	if (mc2::gate::get<"MC2_PLAY_MISSION">() && mc2::gate::get<"MC2_BRAIN_FREEZE_TRACE">())
 		mc2::fmt::print_err("ABL move request part={} wid={} time={:.2f} goal={:.2f},{:.2f} setOrder={} goalPlan={}\n",
