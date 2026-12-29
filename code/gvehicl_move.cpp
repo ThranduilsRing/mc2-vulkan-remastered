@@ -968,7 +968,10 @@ bool GroundVehicle::crashAvoidanceSystem (void) {
 		}
 	else {
 		if (pathLocked || pathBlocked || clippingCorner || stepIntoGate) {
-			if (reachedEnd || blockReachedEnd) {
+			// Traffic on the last steps is usually brief: yield and resume (the yield re-requests the path
+			// on its own timer and the move timeout still ends a persistent blockage) instead of cancelling the move.
+			const bool transientLock = pathLocked && !pathBlocked && !clippingCorner && !stepIntoGate;
+			if ((reachedEnd && !transientLock) || blockReachedEnd) {
 				/*
 				pilot->setMoveWayPath(ORDER_CURRENT, NULL, 0);
 				for (long i = 0; i < 2; i++)
