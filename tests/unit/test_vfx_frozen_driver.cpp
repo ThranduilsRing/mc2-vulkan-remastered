@@ -52,13 +52,14 @@ TEST_CASE("fx_playback/native playback matches the isolated legacy oracle")
     }
 }
 
+// The case lives in this program: a selected build has no mc2_tests.exe beside it, so the child is the running executable.
 TEST_CASE("contract process/quoted \"arguments\" and long argv")
 {
     const auto path = std::filesystem::temp_directory_path() /
         ("mc2 child " + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".log");
     struct Cleanup { std::filesystem::path p; ~Cleanup() { std::filesystem::remove(p); } } cleanup{path};
     const auto output = "--out=" + path.string();
-    CHECK(runContractChild(contractExecutable("mc2_tests"), {"--count", "--no-colors",
+    CHECK(runContractChild(mc2::platform::CurrentExecutable(), {"--count", "--no-colors",
         "--test-case=contract process/quoted \"arguments\" and long argv", output.c_str(),
         "--no-breaks", "--no-breaks", "--no-breaks", "--no-breaks", "--no-breaks", "--no-breaks",
         "--no-breaks", "--no-breaks", "--no-breaks", "--no-breaks", "--no-breaks", "--no-breaks", "--no-breaks"}) == 0);
