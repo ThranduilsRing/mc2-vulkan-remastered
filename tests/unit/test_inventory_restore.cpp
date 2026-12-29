@@ -199,6 +199,7 @@ TEST_CASE("inventory_restore/an owned mech of an uninstalled pack names that pac
     CHECK(ir::firstMissingPack({"mw4_mechs", "bt2018_mechs"}, installed) == "bt2018_mechs");
     CHECK(ir::firstMissingPack({"", "mc2x-compat", "mw4_mechs"}, installed).empty());
     CHECK(ir::firstMissingPack({}, installed).empty());
+    CHECK(ir::firstMissingPack({"mw4_mechs#scratch"}, installed).empty());
 }
 
 TEST_CASE("inventory_restore/a save asks the catalog for each chassis it names once") {
@@ -505,6 +506,16 @@ TEST_CASE("MW4: a retry save is resumable, a completed company stays archived") 
     CHECK(f.live.validateCampaignSave(file).has_value());
     file.blocks["Completed"] = {};
     CHECK(f.live.validateCampaignSave(file) == std::unexpected(CAMPAIGN_SAVE_FINISHED));
+    CHECK(f.live.commits == 0);
+}
+
+TEST_CASE("refused campaign: a save owning a mech of an uninstalled pack is refused before any change (1737)") {
+    Fixture f;
+    auto file = saved("stock", false);
+    CHECK(f.live.validateCampaignSave(file).has_value());
+    file.blocks["Inventory0"]["PurchasePack"] = "nosuchpack1737";
+    CHECK(f.live.validateCampaignSave(file) == std::unexpected(CAMPAIGN_SAVE_PACK_MISSING));
+    CHECK(missingPackName() == "nosuchpack1737");
     CHECK(f.live.commits == 0);
 }
 

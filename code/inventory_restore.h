@@ -60,8 +60,10 @@ inline bool samePack(std::string_view a, std::string_view b) { return sameText(a
 // which accepts any of them). `installed` answers for one pack folder.
 template<class Installed>
 std::string firstMissingPack(const std::vector<std::string>& packs, Installed&& installed) {
-    for (const auto& pack : packs)
+    for (const auto& id : packs) {
+        const std::string pack = id.substr(0, id.find('#'));   // a layer id ("camp#scratch") names the folder before the '#'
         if (!pack.empty() && !compatPack(pack) && !installed(pack)) return pack;
+    }
     return {};
 }
 

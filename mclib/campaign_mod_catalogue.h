@@ -101,8 +101,13 @@ inline std::string missingNeed(const std::filesystem::path& root, std::string_vi
     std::set<std::string> wanted;
     needs(root, id, wanted);
     std::error_code ec;
-    for (const auto& pack : wanted)
-        if (!std::filesystem::is_directory(root / pack / "data", ec)) return pack;
+    for (const auto& pack : wanted) {
+        // The VFS also mounts a pack that ships only packed data (mod*.mc2pak) or the release-shared marker.
+        bool there = std::filesystem::is_directory(root / pack / "data", ec) || std::filesystem::exists(root / pack / ".release-shared", ec);
+        for (std::filesystem::directory_iterator it(root / pack, ec), end; !there && it != end && !ec; it.increment(ec))
+            there = it->path().extension() == ".mc2pak";
+        if (!there) return pack;
+    }
     return {};
 }
 // A pack of units: it says so, or it has a unit definition or an object table besides the weapon and effect tables.
