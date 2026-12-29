@@ -3,6 +3,8 @@
 #include "mc2_dialog.h"
 #include "Platform/DataPath.hpp"
 #include "Platform/Window.hpp"
+#include "Platform/Dialog.hpp"
+#include "gos_render.h"
 #include "../../code/net/runtime.h"
 #include "../../code/game_editor.h"
 #include "../../code/net/user_paths.h"
@@ -984,11 +986,15 @@ int gameos_main(int argc, char** argv)
         return root / "mechcommander2";
     };
     const bool isolateNetworkLogs = !mc2::net::userDirectory.empty();
+    std::string settingsStep = "the XDG cache folder";   // what failed, for the error the player sees
     try {
         mc2::platform::runtimeCacheRoot = xdgRoot(mc2::fmt::safe(std::getenv("XDG_CACHE_HOME")), ".cache");
+        settingsStep = "the XDG state folder";
         mc2::platform::runtimeStateRoot = xdgRoot(mc2::fmt::safe(std::getenv("XDG_STATE_HOME")), ".local/state");
         if (!isolateNetworkLogs) {
+            settingsStep = "the XDG config folder";
             mc2::net::userDirectory = xdgRoot(mc2::fmt::safe(std::getenv("XDG_CONFIG_HOME")), ".config");
+            settingsStep = mc2::net::userDirectory.string();
             std::filesystem::create_directories(mc2::net::userDirectory);
             for (const char* name : {"options.cfg", "prefs.cfg", "orgprefs.cfg"}) {
                 if (std::filesystem::is_regular_file(name))
@@ -998,6 +1004,10 @@ int gameos_main(int argc, char** argv)
         }
     } catch (const std::exception& error) {
         std::fprintf(stderr, "Cannot initialize user settings: %s\n", error.what());
+        std::fflush(stderr);
+        const std::string message = "MechCommander 2 could not set up its user settings (" + settingsStep + "):\n\n" + error.what() +
+            "\n\nMake sure your home folder and the XDG_CONFIG_HOME, XDG_CACHE_HOME and XDG_STATE_HOME folders can be written to, then start the game again.";
+        mc2::platform::ShowFatalDialog(message.c_str(), gos_UnattendedRunRequested());
         return 2;
     }
     initPlayerSettings();
