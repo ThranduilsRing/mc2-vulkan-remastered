@@ -81,8 +81,6 @@ struct Info {
     std::string_view mission;                    // mission name shown with the plain Mission label; empty = none
     std::string_view status;                     // player-language line for the step in progress (mc2::load::statusText); empty = none
     std::string_view preset = "Custom";
-    bool hasProgress = false;                    // the coarse 0..100 load percent is known
-    float progress = 0.f;
     std::uint64_t ramUsed = 0, ramTotal = 0;     // system RAM, bytes; a zero total = unavailable
     std::int64_t vramUsed = -1, vramBudget = -1; // bytes; negative = unavailable
     int width = 0, height = 0;                   // render resolution
@@ -111,12 +109,6 @@ inline std::string format(const Info& i) {
     std::string out = plainStage && !i.mission.empty()
         ? "Mission: " + std::string(i.mission)
         : (i.stage.empty() ? "Mission" : std::string(i.stage));
-    if (i.hasProgress) {
-        const float clamped = i.progress < 0.f ? 0.f : i.progress > 100.f ? 100.f : i.progress;
-        char percent[16];
-        std::snprintf(percent, sizeof(percent), " %d%%", static_cast<int>(clamped));
-        out += percent;
-    }
     out += "\nRAM   ";
     if (i.ramTotal) out += gib(static_cast<std::int64_t>(i.ramUsed)) + " / " + gib(static_cast<std::int64_t>(i.ramTotal)) + " GB";
     else out += "n/a";
