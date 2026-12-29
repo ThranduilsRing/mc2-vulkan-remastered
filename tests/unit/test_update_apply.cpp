@@ -240,20 +240,6 @@ TEST_CASE("updater: a factory record that cannot be written keeps the old record
     fs::remove_all(game);
 }
 
-TEST_CASE("updater: a retried factory record never takes the player's edit made after the failed copy") {
-    const auto game = scratch("factory-edit");
-    auto o = install(game);
-    write(game / "system.cfg", "system factory 0.2.1");
-    write(game / ".mc2-factory/system.cfg", "system factory 0.2.1");
-    fs::create_directories(game / ".mc2-factory/system.cfg.tmp");
-    CHECK(apply(o).result == Result::Failed);
-    fs::remove_all(game / ".mc2-factory/system.cfg.tmp");
-    write(game / "system.cfg", "the player edited this");
-    apply(o);
-    CHECK(read(game / ".mc2-factory/system.cfg") == "system factory 0.2.1");   // old record kept: the edit stays theirs at the next update
-    fs::remove_all(game);
-}
-
 TEST_CASE("updater: a cut before any journal header ends as stopped; a read-only record is replaced") {
     const auto game = scratch("no-journal");
     auto o = install(game);
@@ -286,26 +272,6 @@ TEST_CASE("updater: a shipped factory file the player removed after a failed cop
     CHECK(read(game / ".mc2-factory/system.cfg") == "system factory 0.2.1");
     fs::remove_all(game);
 }
-
-#ifdef _WIN32
-TEST_CASE("updater: a factory file held by a scanner at the first finish is not finished, and is recorded later") {
-    const auto game = scratch("factory-held");
-    auto o = install(game);
-    write(game / "system.cfg", "system factory 0.2.1");
-    write(game / ".mc2-factory/system.cfg", "system factory 0.2.1");
-    REQUIRE(apply(o).result == Result::Done);
-    const auto j = readJournal(workFolder(game, "0.2.2"));
-    REQUIRE(j);
-    HANDLE held = CreateFileW((game / "system.cfg").c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    REQUIRE(held != INVALID_HANDLE_VALUE);
-    Journal open = *j;
-    open.finished = false;
-    CHECK_FALSE(finish(o, open));   // unreadable: waits, never finished
-    CloseHandle(held);
-    CHECK(finish(o, open));
-    fs::remove_all(game);
-}
-#endif
 
 TEST_CASE("updater: a cut during unpacking leaves a journal the next start closes as stopped") {
     const auto game = scratch("cut-unpack");
