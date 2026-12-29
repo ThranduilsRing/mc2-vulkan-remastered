@@ -559,22 +559,16 @@ TEST_CASE("updater: only an unfinished journal is resumed, the newest by number,
 // The system.cfg of vulkan-0.2.1: res/system.cfg lost five lines after it (6eeb87ff35); they are put back before the line each preceded.
 std::string stock021System() {
     const std::pair<const char*, const char*> removed[] = {
-        {"ul soundHeapSize", "ul logisticsHeapSize = 16777215
-"},
-        {"st savePath", "st paletteName = \"palette\"
-st palettePath = \"data/palette/\"
-"},
-        {"st tilePath", "st tile90Path = \"data/tiles/\"
-"},
-        {"st missionPath", "st missionName = \"MechCmdr1\"
-"}};
+        {"ul soundHeapSize", "ul logisticsHeapSize = 16777215\n"},
+        {"st savePath", "st paletteName = \"palette\"\nst palettePath = \"data/palette/\"\n"},
+        {"st tilePath", "st tile90Path = \"data/tiles/\"\n"},
+        {"st missionPath", "st missionName = \"MechCmdr1\"\n"}};
     std::istringstream today(read(fs::path(MC2_UPDATE_SOURCE_ROOT) / "res" / "system.cfg"));
     std::string shipped, line;
     while (std::getline(today, line)) {
         for (const auto& [before, extra] : removed)
             if (line.rfind(before, 0) == 0) shipped += extra;
-        shipped += line + "
-";
+        shipped += line + "\n";
     }
     return shipped;
 }
