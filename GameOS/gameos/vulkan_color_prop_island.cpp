@@ -1864,9 +1864,11 @@ static bool prepare_mission_resources(ColorPropIsland* s) {
     if (s->wantMaterial && s->tier1) {
         Mc2ColorPropMaterialFeed mf{};
         if (mc2_color_prop_island_get_material_feed(&mf) && mf.arrayKeyOff != 0 && !mf.bucketed) {
+            static uint32_t lostReimports = 0;   // a bucket whose upload was dropped is imported again a few times per map, never every frame
             const std::array<uint32_t, 2> keys{mf.arrayKeyOff, mf.arrayKeyOn};
             if (s->materialFeedKeys != keys) {
                 s->materialFeedKeys = keys;
+                lostReimports = 0;
                 s->authoredAttempted = false;
                 s->packetMaterialsReady = false;
             }
@@ -1881,7 +1883,6 @@ static bool prepare_mission_resources(ColorPropIsland* s) {
                     if (!list[b] || mc2vk::residentTextureLost(list[b], [&](auto h) { return textures.contains(h); })) return false;
                 return true;
             };
-            static uint32_t lostReimports = 0;   // a bucket whose upload was dropped is imported again a few times, never every frame
             bool offHeld = bucketsHeld(s->albedoTexture, s->albedoOffBuckets);
             bool onHeld = bucketsHeld(s->albedoOnTexture, s->albedoOnBuckets);
             if (s->materialReady && s->materialReadyOn && (!offHeld || !onHeld) && lostReimports++ >= 3) offHeld = onHeld = true;
