@@ -96,8 +96,9 @@ LogisticsPilotListBoxItem::LogisticsPilotListBoxItem( LogisticsPilot* pNewPilot 
 	const long rankId = pPilot->getRank() != 4 ? pPilot->getRank() + IDS_GREEN : IDS_ACE;
 	const std::string rankWord = cLoadString(rankId, 128);
 	char secondLine[160];
-	mc2::fmt::to_buf(secondLine, "{}  Gunnery {:.0f}  Piloting {:.0f}",
-		rankWord.c_str(), pPilot->getGunnery(), pPilot->getPiloting());
+	mc2::fmt::to_buf(secondLine, "{}  Gunnery {:d}  Piloting {:d}",
+		rankWord.c_str(), mc2::fmt::as_i32(static_cast<long>(pPilot->getGunnery())),
+		mc2::fmt::as_i32(static_cast<long>(pPilot->getPiloting())));
 	rankText.setText(secondLine);
 	rankText.alignment = 0;
 	rankText.moveTo(32, 17);

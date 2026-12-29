@@ -75,3 +75,9 @@ TEST_CASE("astra #14: the career qualification cache is revalidated against the 
     REQUIRE(!body.empty());
     CHECK(has(body, "factsStale("));
 }
+
+TEST_CASE("astra #1584: pilot row skills truncate like the detail panel") {
+    const std::string body = slice(readSource("code/logisticspilotlistbox.cpp"), "char secondLine[160];", "rankText.setText(secondLine);");
+    REQUIRE(!body.empty());
+    CHECK(has(body, "\"{}  Gunnery {:d}  Piloting {:d}\"") && has(body, "static_cast<long>(pPilot->getGunnery())") && has(body, "static_cast<long>(pPilot->getPiloting())") && !has(body, "{:.0f}"));
+}
