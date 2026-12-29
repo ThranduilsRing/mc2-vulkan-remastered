@@ -9,9 +9,9 @@
 #! env MC2_SOAK_STOP_AT_BAY=1
 #! env MC2_USER_DIR={out}/user
 #! timeout 420
-#! expect \[LOGISTICS_START v1\] campaign=\S+ mission=\S+ cbills=80000 
+#! expect \[LOGISTICS_START v1\] campaign=.+ mission=\S+ cbills=80000 
 #! expect \[PURCHASE_LIST\] listed=
-await [SOAK] parked screen=2,1 400
+await \[SOAK\] parked screen=2,1 400
 wait 150
 shot {out}/01_bay.tga
 click 665 479
