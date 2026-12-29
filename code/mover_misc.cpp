@@ -130,6 +130,11 @@ void Mover::initOptimalCells (long numIncrements) {
 }
 
 
+// A mover occupies a door of its own movement layer only while it is on the ground.
+static bool DoorBlockerCounts(MoverPtr mover, int moveLevel) {
+	return ((mover->getMoveLevel() == 2) == (moveLevel == 2)) && !mover->isJumping();
+}
+
 auto GetBlockedDoorCells(int moveLevel, int door, char* openCells) -> void {
 
 	Assert((door > -1) && (door < GlobalMoveMap[moveLevel]->numDoors), 0, " FUDGE 1");
@@ -148,7 +153,7 @@ auto GetBlockedDoorCells(int moveLevel, int door, char* openCells) -> void {
 		long numMovers = ObjectManager->getNumMovers();
 		for (long i = 0; i < numMovers; i++) {
 			MoverPtr mover = ObjectManager->getMover(i);
-			if ((mover->getWatchID() != PathFindMap[SECTOR_PATHMAP]->moverWID) && (mover->getWatchID() != RamObjectWID) && !mover->isDisabled()) {
+			if (DoorBlockerCounts(mover, moveLevel) && (mover->getWatchID() != PathFindMap[SECTOR_PATHMAP]->moverWID) && (mover->getWatchID() != RamObjectWID) && !mover->isDisabled()) {
 				int cellPos[2]{};
 				mover->getCellPosition (cellPos[0], cellPos[1]);
 				long worldCellRow = cellPos[0];
@@ -172,7 +177,7 @@ auto GetBlockedDoorCells(int moveLevel, int door, char* openCells) -> void {
 		long numMovers = ObjectManager->getNumMovers();
 		for (long i = 0; i < numMovers; i++) {
 			MoverPtr mover = ObjectManager->getMover(i);
-			if ((mover->getObjectClass() != ELEMENTAL) && (mover->getWatchID() != PathFindMap[SECTOR_PATHMAP]->moverWID) && (mover->getWatchID() != RamObjectWID) && !mover->isDisabled()) {
+			if (DoorBlockerCounts(mover, moveLevel) && (mover->getObjectClass() != ELEMENTAL) && (mover->getWatchID() != PathFindMap[SECTOR_PATHMAP]->moverWID) && (mover->getWatchID() != RamObjectWID) && !mover->isDisabled()) {
 				int cellPos[2]{};
 				mover->getCellPosition (cellPos[0], cellPos[1]);
 				long worldCellRow = cellPos[0];
