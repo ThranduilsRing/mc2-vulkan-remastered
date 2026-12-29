@@ -223,6 +223,7 @@ std::vector<uint32_t>  s_stagingIbo;
 std::vector<GpuMechTypeLodRecord> s_typeLodRecords;
 std::vector<GpuMechPacket>        s_packets;
 std::unordered_map<TypeLodKey, uint32_t, TypeLodKeyHash> s_typeLodIndex;
+std::vector<TypeLodKey> s_pendingReadyTypes;   // staged types not yet marked ready
 
 std::vector<PendingSubmit> s_pendingSubmits;
 std::vector<uint32_t> s_pendingPacketTex;
@@ -339,6 +340,7 @@ void GpuMechBatcher::onMapLoad() {
     s_typeLodRecords.clear();
     s_packets.clear();
     s_typeLodIndex.clear();
+    s_pendingReadyTypes.clear();
     lateQueue().clear();   // queued types and the ready set belong to the map being left
     s_stagingVbo.clear();
     s_stagingIbo.clear();
@@ -404,6 +406,7 @@ void GpuMechBatcher::onMapUnload() {
             static_cast<unsigned long long>(staleRows), static_cast<unsigned long long>(oobRows));
     }
     s_geometryFinalized = false;
+    s_pendingReadyTypes.clear();
     lateQueue().clear();
     s_pendingSubmits.clear();
     s_pendingPacketTex.clear();

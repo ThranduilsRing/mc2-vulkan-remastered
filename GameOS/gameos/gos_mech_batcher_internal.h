@@ -96,6 +96,7 @@ extern std::vector<uint32_t> s_stagingIbo;
 extern std::vector<GpuMechTypeLodRecord> s_typeLodRecords;
 extern std::vector<GpuMechPacket> s_packets;
 extern std::unordered_map<TypeLodKey, uint32_t, TypeLodKeyHash> s_typeLodIndex;
+extern std::vector<TypeLodKey> s_pendingReadyTypes;
 extern std::vector<PendingSubmit> s_pendingSubmits;
 extern std::vector<uint32_t> s_pendingPacketTex;  // retained; cleared wherever s_pendingSubmits is
 extern std::vector<GpuMechBone> s_pendingBones;   // retained bone stream; swapped into s_vkMechBoneSnapshot by writeBones

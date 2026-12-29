@@ -41,6 +41,10 @@ public:
         if (!p) return;
         std::lock_guard<std::mutex> g(m_);
         q_.erase(std::remove_if(q_.begin(), q_.end(), [p](const Entry& e) { return e.key == p || e.shape == p; }), q_.end());
+        for (auto it = ready_.begin(); it != ready_.end();) {
+            if (it->first == p) it = ready_.erase(it);
+            else ++it;
+        }
         pending_.store(!q_.empty(), std::memory_order_release);
     }
     void clear() {

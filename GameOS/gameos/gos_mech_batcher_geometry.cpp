@@ -199,6 +199,7 @@ void GpuMechBatcher::stageTypeLod(const void* mechType, TG_TypeMultiShape* typeM
 
     const uint32_t typeLodIdx = static_cast<uint32_t>(s_typeLodRecords.size());
     s_typeLodIndex[key] = typeLodIdx;
+    s_pendingReadyTypes.push_back(key);
     if (s_mechRestoreTrace)
         mc2::fmt::print_err("[MECHRESTORE v1] event=register type={:016X} lod={:d} result=registered finalized=0 numBones={:d}\n", mc2::fmt::as_ptr(const_cast<void*>(mechType)), mc2::fmt::as_i32(lod), mc2::fmt::as_i32(numNodes));
 
@@ -594,7 +595,8 @@ void GpuMechBatcher::finalizeGeometry() {
     // staging. See s_stagingVbo declaration. Cleared only at onMapLoad().
 
     s_geometryFinalized = true;
-    for (const auto& kv : s_typeLodIndex) lateQueue().markReady(kv.first.type, kv.first.lod);   // drawable: the worker may now see them
+    for (const TypeLodKey& key : s_pendingReadyTypes) lateQueue().markReady(key.type, key.lod);   // drawable: the worker may now see them
+    s_pendingReadyTypes.clear();
     MC2_DIAGFE(stderr,
         "[MECHBATCHER v1] event=finalize_ok types=%zu packets=%zu\n",
         s_typeLodRecords.size(), s_packets.size());

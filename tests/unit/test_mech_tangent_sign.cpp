@@ -65,6 +65,9 @@ TEST_CASE("MechLateQueue: arrival order, duplicates, drop, clear, ready")
     CHECK(q.take().empty());
     q.markReady(&a, 0);
     CHECK(q.isReady(&a, 0));
+    q.drop(&a);                           // a freed type leaves the ready set too
+    CHECK_FALSE(q.isReady(&a, 0));
+    q.markReady(&a, 0);
     CHECK_FALSE(q.isReady(&a, 1));
     CHECK_FALSE(q.push(&a, &sa, 0));      // finalized already: not queued again
     CHECK(q.push(&b, &sb, 0));
