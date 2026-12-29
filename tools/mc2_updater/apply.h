@@ -516,8 +516,19 @@ inline bool finish(const Options& o, const Journal& j) {
     if (j.finished) return true;
     for (const auto& s : j.plan) {
         if (!factorySetting(s.source)) continue;
+        // A copy that fails must not end as finished: the next update would take our untouched setting for one the player changed. The old record
+        // stays (the copy goes to a temp name first); no "finished" line, so the next start tries again.
+        const auto record = o.game / ".mc2-factory" / fromUtf8(s.source), temp = o.game / ".mc2-factory" / (fromUtf8(s.source) + ".tmp");
+        ec.clear();
         fs::create_directories(o.game / ".mc2-factory", ec);
-        fs::copy_file(o.game / fromUtf8(s.target), o.game / ".mc2-factory" / fromUtf8(s.source), fs::copy_options::overwrite_existing, ec);
+        if (!ec) fs::copy_file(o.game / fromUtf8(s.target), temp, fs::copy_options::overwrite_existing, ec);
+        if (!ec) fs::rename(temp, record, ec);
+        if (ec) {
+            const std::string why = ec.message();
+            fs::remove(temp, ec);
+            writeLog(o.game, "the factory record of " + s.source + " could not be written (" + why + "); the old record stays, the next start tries again");
+            return false;
+        }
     }
     fs::remove_all(work / "new", ec);
     return durableAppend(work / "journal.txt", "finished");
@@ -581,7 +592,11 @@ inline Outcome recover(const Options& o) {
     const auto j = readJournal(work);
     if (!j) return {Result::Failed, "the journal is damaged"};
     if (j->committed) return finish(o, *j) ? Outcome{Result::Done, "updated to " + j->version} : Outcome{Result::Failed, "the factory settings could not be recorded; the next start tries again"};
-    if (j->undone || !j->begun) return {Result::RolledBack, "the update was stopped before it changed the game"};
+    if (j->undone) return {Result::RolledBack, "the update was stopped before it changed the game"};
+    if (!j->begun) {   // cut off before the first step: close the journal so a later update of this version starts clean
+        if (!durableAppend(work / "journal.txt", "undone")) return {Result::Failed, "the working folder cannot be written"};
+        return {Result::RolledBack, "the update was stopped before it changed the game"};
+    }
     // Goes on only when every planned file is really in place with the size and checksum the plan recorded; a journal without them
     // (older helper) or a file a scanner took away proves nothing: undo.
     bool complete = !j->plan.empty();
@@ -627,7 +642,7 @@ inline Outcome apply(const Options& o) {
     std::error_code ec;
     if (const auto j = readJournal(work)) {
         // A finished journal kept in the folder (a done that was not cleaned, the game put back by hand) must not make this a no-op.
-        if (!j->finished && (j->committed || (j->begun && !j->undone))) return recover(o);
+        if (!j->finished && (j->committed || !j->undone)) return recover(o);
         fs::remove(work / "journal.txt", ec);
         fs::remove_all(work / "old", ec);
     }
@@ -662,7 +677,8 @@ inline std::vector<std::string> resumeCommand(const fs::path& game, int gamePid)
     std::error_code ec;
     if (!fs::exists(work / "mc2_updater.exe", ec)) return {};
     const auto j = readJournal(work);
-    if (!j || !(j->unfinished() || (j->committed && !j->finished))) return {};
+    // A journal without "begin" (cut off while unpacked and planned, nothing moved) is resumed too: the helper closes it as stopped.
+    if (!j || !(j->unfinished() || (j->committed && !j->finished) || (!j->begun && !j->undone && !j->finished))) return {};
     return {toUtf8(work / "mc2_updater.exe"), "--game", toUtf8(game), "--zip", toUtf8(work / ("mc2-update-" + version + ".zip")),
             "--version", version, "--wait-pid", std::to_string(gamePid), "--restart"};   // UTF-8, as the other strings of the contract
 }

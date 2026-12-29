@@ -221,6 +221,42 @@ TEST_CASE("updater: an unchanged factory setting is replaced") {
     fs::remove_all(game);
 }
 
+TEST_CASE("updater: a factory record that cannot be written keeps the old record, is not finished, and is tried again") {
+    const auto game = scratch("factory-fail");
+    auto o = install(game);
+    write(game / "system.cfg", "system factory 0.2.1");
+    write(game / ".mc2-factory/system.cfg", "system factory 0.2.1");
+    fs::create_directories(game / ".mc2-factory/system.cfg.tmp");   // the copy cannot be made
+    CHECK(apply(o).result == Result::Failed);
+    CHECK(read(game / ".mc2-factory/system.cfg") == "system factory 0.2.1");   // old record kept
+    const auto j = readJournal(workFolder(game, "0.2.2"));
+    REQUIRE(j);
+    CHECK(j->committed);
+    CHECK_FALSE(j->finished);
+    fs::remove_all(game / ".mc2-factory/system.cfg.tmp");
+    CHECK(apply(o).result == Result::Done);   // the next start records it
+    CHECK(read(game / ".mc2-factory/system.cfg") == "system factory 0.2.2");
+    CHECK(readJournal(workFolder(game, "0.2.2"))->finished);
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: a cut off before the journal says begin is resumed and ends as stopped before it changed the game") {
+    const auto game = scratch("pre-begin");
+    auto o = install(game);
+    const auto work = workFolder(game, "0.2.2");
+    write(work / "journal.txt", "mc2-update-journal 1\nversion 0.2.2\n");
+    write(work / "mc2_updater.exe", "helper");
+    writeState(game, "applying", "version 0.2.2");
+    CHECK(resumeCommand(game, 7).size() == 10);
+    const auto r = apply(o);
+    CHECK(r.result == Result::RolledBack);
+    CHECK(r.reason == "the update was stopped before it changed the game");
+    CHECK(snapshot(game).at("mc2.exe") == oldExe);
+    CHECK(resumeCommand(game, 7).empty());
+    CHECK(apply(o).result == Result::Done);   // the offer works again
+    fs::remove_all(game);
+}
+
 TEST_CASE("updater: a factory setting that cannot be read counts as changed and stays") {
     const auto game = scratch("unreadable");
     install(game);
