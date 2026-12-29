@@ -20,6 +20,7 @@
 #include "save_identity.h"
 #include "../mclib/campaign_mod_catalogue.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
+#include <limits>
 #include <optional>
 #include <span>
 #include "combat_clock_archive.h"
@@ -545,9 +546,9 @@ void Part::Load (FitIniFilePtr file, long partNum)
 	if (result != NO_ERR)
 		STOP(("Part %d ControlDataType missing from In-Mission Save",partNum));
 
-	result = file->readIdString("ProfileName",profileName,8);
+	result = file->readIdString("ObjectProfile",profileName,9);
 	if (result != NO_ERR)
-		STOP(("Part %d ProfileName missing from In-Mission Save",partNum));
+		STOP(("Part %d ObjectProfile missing from In-Mission Save",partNum));
 
 	result = file->readIdULong("Pilot",pilot);
 	if (result != NO_ERR)
@@ -638,6 +639,21 @@ static std::optional<long> savedScriptPacket(PacketFile& file) {
 	return p + 2;
 }
 
+// A damaged mission packet must be refused before teardown: the FIT has to parse and name its mission settings.
+static bool savedMissionFitValid(std::string_view text) {
+	if (text.empty() || text.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+		return false;
+	FitIniFile probe;
+	if (probe.open(text.data(), static_cast<int>(text.size())) != NO_ERR)
+		return false;
+	bool valid = probe.seekBlock("MissionSettings") == NO_ERR;
+	char missionName[80]{};
+	if (valid)
+		valid = probe.readIdString("MissionName", missionName, sizeof(missionName) - 1) == NO_ERR && missionName[0] != '\0';
+	probe.close();
+	return valid;
+}
+
 // Read and check every packet the load needs as text before the running mission is torn down: the mission .fti and the campaign
 // FIT (parsed in memory later) and the ABL environment (its reader takes a file name, so its scratch file is written and read back).
 static bool stageLoadPackets(MissionLoadFrame& f, const mc2::IntermediateHooks& hooks = {}) {
@@ -652,6 +668,10 @@ static bool stageLoadPackets(MissionLoadFrame& f, const mc2::IntermediateHooks& 
 	if (!staged) {
 		MC2_LOG(Io, Warn, "save: a packet the load needs (mission, script {} or campaign {}) is missing, short or could not be staged; the load is refused",
 			f.scriptPacket.value_or(-1), f.logisticsPacket.value_or(-1));
+		return false;
+	}
+	if (!savedMissionFitValid(std::string_view(reinterpret_cast<const char*>(staged->mission.data()), staged->mission.size()))) {
+		MC2_LOG(Io, Warn, "save: the staged mission packet is not a readable mission FIT; the load is refused");
 		return false;
 	}
 	f.missionText = std::move(staged->mission);
@@ -676,9 +696,14 @@ static std::string savedPacketText(PacketFile& loadFile, int packet) {
 bool Mission::openSaveFile(MissionLoadFrame& f) {
 	auto& loadFileName = f.loadFileName; auto& loadFile = f.loadFile; auto& result = f.result;
 	auto& currentPacket = f.currentPacket;
+	auto refuseUnreadable = [&f] {
+		f.incompatibleSave = true;
+		f.unreadableSave = true;
+		return true;
+	};
 	result = loadFile.open(loadFileName, READ, 50, true);
 	if (result != NO_ERR)
-		return true;
+		return refuseUnreadable();
 
 	currentPacket = 0;
 
@@ -725,6 +750,8 @@ bool Mission::openSaveFile(MissionLoadFrame& f) {
 		if (!why.empty()) {
 			mc2::fmt::print_err("[SAVE v2] event=reject reason={} file={}\n", why, mc2::fmt::safe(loadFileName));
 			f.incompatibleSave = true;
+			if (!f.campaignRefused)
+				f.unreadableSave = true;
 			return true;
 		}
 		f.sectionsPacket = static_cast<DWORD>(last);
@@ -732,6 +759,11 @@ bool Mission::openSaveFile(MissionLoadFrame& f) {
 	{
 		// The running mission is the only one a quickload can resume in place: refuse another mission's (or mod's) save before teardown.
 		const std::string campaignText = f.saveV2 ? savedPacketText(loadFile, static_cast<int>(f.sectionsPacket) - 3) : std::string{};
+		if (f.saveV2 && (!mc2::save::fitStringValue(campaignText, "ActiveMod").has_value() ||
+			!mc2::save::fitStringValue(campaignText, "ModDeps").has_value())) {
+			mc2::fmt::print_err("[SAVE v2] event=reject reason=campaign_identity file={}\n", mc2::fmt::safe(loadFileName));
+			return refuseUnreadable();
+		}
 		const std::string modNow = PlayerFrontEnd::saveModField(PlayerFrontEnd::activeModId());
 		// Match the effective layers written by LogisticsData::save, including campaign-rule add-ons.
 		const auto& rules = LogisticsData::instance ? LogisticsData::instance->rules() : mc2::rules::current();
@@ -760,7 +792,7 @@ bool Mission::openSaveFile(MissionLoadFrame& f) {
 		f.sections.find(mc2::save::tagWatchList) != nullptr,
 		f.sections.find(mc2::save::tagObjectSlots) != nullptr)) {
 		mc2::fmt::print_err("[SAVE v1] event=reject reason={} file={}\n", *why, mc2::fmt::safe(loadFileName));
-		return true;
+		return refuseUnreadable();
 	}
 	// Commander packets immediately follow the object slots and watch list.
 	ObjectManagerData objects{};
@@ -776,7 +808,7 @@ bool Mission::openSaveFile(MissionLoadFrame& f) {
 	}
 	if (!mc2::save::unitMarksAcceptable(f.sections)) {
 		mc2::fmt::print_err("[SAVE v2] event=reject reason=marks_section file={}\n", mc2::fmt::safe(loadFileName));
-		return true;
+		return refuseUnreadable();
 	}
 	const bool homesValid = objectDecoded && mc2_saved_objects::checkHomes(loadFile, objectPacket,
 		objectPacket + objects.maxObjects + 3,
@@ -784,7 +816,7 @@ bool Mission::openSaveFile(MissionLoadFrame& f) {
 	loadFile.seekPacket(currentPacket);
 	if (!homesValid) {
 		mc2::fmt::print_err("[SAVE v1] event=reject reason=home_identity file={}\n", mc2::fmt::safe(loadFileName));
-		return true;
+		return refuseUnreadable();
 	}
 	return false;
 }
@@ -848,7 +880,12 @@ void Mission::loadGameSystemRanges(MissionLoadFrame& f) {
 	fullGameSystemName.init(missionPath, "gamesys", ".fit");
 	
 	result = gameSystemFile->open(fullGameSystemName);
-	gosASSERT(result == NO_ERR);
+	if (result != NO_ERR) {
+		MC2_LOG(Io, Error, "save load: gamesys.fit could not be opened; the load is abandoned");
+		f.incompatibleSave = true;
+		f.unreadableSave = true;
+		return;
+	}
 
 	result = gameSystemFile->seekBlock("WeaponRanges");
 	gosASSERT(result == NO_ERR);
@@ -1170,6 +1207,8 @@ void Mission::load (mc2::czstring loadFileName)
 				mc2::fmt::to_buf(message, "This saved game could not be loaded: its campaign file is missing or damaged.");
 			else if (f.otherMissionRefused)
 				mc2::fmt::to_buf(message, "Quick Load refused: different mission or mod. Use Load Game to change missions.");
+			else if (f.unreadableSave)
+				mc2::fmt::to_buf(message, "Cannot load Quick Save. The file could not be read or is incompatible.");
 			else
 				cLoadString(IDS_QUICKSAVE_VERSION_WRONG, message, sizeof(message) - 1);
 			MC2_LOG(Io, Warn, "save rejected: {}", message);
@@ -1200,6 +1239,7 @@ void Mission::load (mc2::czstring loadFileName)
 		[&] {
 			removeSaveScratchFile(f.scriptScratch);
 			f.incompatibleSave = true;
+			f.unreadableSave = true;
 			extern bool g_resaveAfterQuickload;
 			g_resaveAfterQuickload = false;
 			loadRestoreInput(f);
@@ -1213,13 +1253,13 @@ void Mission::load (mc2::czstring loadFileName)
 	} scriptScratch{f.scriptScratch};
 	loadResetSimState(f);
 	loadGameSystemRanges(f);
-	loadGameSystemGeneral(f);
-	loadGameSystemHazards(f);
-	loadMissionSettings(f);
-	loadAblAndManagers(f);
-	loadTerrain(f);
-	loadMovement(f);
-	loadMissionScript(f);
+	if (!f.incompatibleSave) loadGameSystemGeneral(f);
+	if (!f.incompatibleSave) loadGameSystemHazards(f);
+	if (!f.incompatibleSave) loadMissionSettings(f);
+	if (!f.incompatibleSave) loadAblAndManagers(f);
+	if (!f.incompatibleSave) loadTerrain(f);
+	if (!f.incompatibleSave) loadMovement(f);
+	if (!f.incompatibleSave) loadMissionScript(f);
 	if (f.incompatibleSave) {
 		extern bool g_resaveAfterQuickload;
 		g_resaveAfterQuickload = false;

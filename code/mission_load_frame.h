@@ -15,6 +15,7 @@ struct MissionLoadFrame {
 	DWORD oldYLoc;
 	bool turnOffAsyncMouse;
 	bool incompatibleSave = false;
+	bool unreadableSave = false;   // incompatibleSave because the save file or one of its required parts could not be read
 	bool campaignRefused = false;   // incompatibleSave because the saved campaign file is gone or broken
 	bool otherMissionRefused = false;   // incompatibleSave because the save is from another mission or mod than the running one
 	PacketFile loadFile;

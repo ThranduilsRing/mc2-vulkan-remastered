@@ -186,6 +186,7 @@ void Mission::loadMovement(MissionLoadFrame& f) {
 			if (!GameMap || !GlobalMoveMap[0] || !GlobalMoveMap[1] || !GlobalMoveMap[2] || GlobalMoveMap[0]->badLoad) {
 				MC2_LOG(Io, Error, "save: the saved move maps were refused; the load is abandoned");
 				f.incompatibleSave = true;
+				f.unreadableSave = true;
 				return;
 			}
 			if (land) land->reloadVisualHeightWithPassability(GameMap);
@@ -221,6 +222,7 @@ void Mission::loadMissionScript(MissionLoadFrame& f) {
 			f.scriptPacket.value_or(-1));
 		removeSaveScratchFile(dmpName);
 		f.incompatibleSave = true;
+		f.unreadableSave = true;
 		return;
 	}
 	currentPacket++;
@@ -230,6 +232,7 @@ void Mission::loadMissionScript(MissionLoadFrame& f) {
 	if (!script) {
 		removeSaveScratchFile(dmpName);
 		f.incompatibleSave = true;
+		f.unreadableSave = true;
 		return;
 	}
 	ablFile.set(script.release()); // ablFileCloseCB owns the File from here.
@@ -240,6 +243,7 @@ void Mission::loadMissionScript(MissionLoadFrame& f) {
 		// Restore may have partially applied values; this mission cannot resume.
 		mc2::fmt::print_err("[SAVE v2] event=abl_load_failed file={}\n", mc2::fmt::safe(f.loadFileName));
 		f.incompatibleSave = true;
+		f.unreadableSave = true;
 	}
 #endif
 		
@@ -254,6 +258,7 @@ void Mission::loadMissionScript(MissionLoadFrame& f) {
 		if (missionScriptHandle != -1) {
 			mc2::fmt::print_err("[ABL_LOAD_BAD] missing mission brain handle={}\n", missionScriptHandle);
 			f.incompatibleSave = true;
+			f.unreadableSave = true;
 		}
 		missionBrainParams = nullptr;
 		missionBrainCallback = nullptr;

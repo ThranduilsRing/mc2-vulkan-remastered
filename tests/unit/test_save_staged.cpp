@@ -470,3 +470,24 @@ TEST_CASE("mission load staged/a short or empty packet refuses the load before t
         }
     }
 }
+
+TEST_CASE("save format/load checks: Part::Load reads ObjectProfile and the staged mission FIT is checked before teardown") {
+    const std::string src = slurp(fs::path(__FILE__).parent_path() / ".." / ".." / "code" / "saveload.cpp");
+    CHECK(src.find("readIdString(\"ObjectProfile\",profileName,9)") != std::string::npos);
+    CHECK(src.find("readIdString(\"ProfileName\"") == std::string::npos);
+    const auto stage = src.find("static bool stageLoadPackets");
+    REQUIRE(stage != std::string::npos);
+    const auto next = src.find("// A packet's text", stage);
+    REQUIRE(next != std::string::npos);
+    CHECK(src.substr(stage, next - stage).find("savedMissionFitValid(std::string_view") != std::string::npos);
+    CHECK(src.find("probe.seekBlock(\"MissionSettings\")") != std::string::npos);
+    CHECK(src.find("fitStringValue(campaignText, \"ActiveMod\").has_value()") != std::string::npos);
+    CHECK(src.find("fitStringValue(campaignText, \"ModDeps\").has_value()") != std::string::npos);
+    const auto ranges = src.find("void Mission::loadGameSystemRanges");
+    REQUIRE(ranges != std::string::npos);
+    const auto rangesNext = src.find("// Read the component list", ranges);
+    REQUIRE(rangesNext != std::string::npos);
+    const std::string rangesBlock = src.substr(ranges, rangesNext - ranges);
+    CHECK(rangesBlock.find("gamesys.fit could not be opened") != std::string::npos);
+    CHECK(src.find("if (!f.incompatibleSave) loadGameSystemGeneral(f);") != std::string::npos);
+}

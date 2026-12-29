@@ -206,7 +206,9 @@ struct CombatRetirementSeam {
     static bool rejects(Mission& owner, const char* path) {
         MissionLoadFrame frame{};
         frame.loadFileName = path;
-        return owner.openSaveFile(frame);
+        const bool refused = owner.openSaveFile(frame);
+        CHECK(frame.incompatibleSave == refused);
+        return refused;
     }
     static bool rejectsVersion(Mission& owner, const char* path) {
         MissionLoadFrame frame{};
@@ -241,6 +243,13 @@ TEST_CASE("save fixtures: shipped legacy mod saves refuse before teardown") {
         REQUIRE(std::filesystem::is_regular_file(path));
         CHECK_FALSE(isCorrectVersionCampaignSave(path));
     }
+}
+
+TEST_CASE("save load: an unopenable quicksave is refused and marks the frame incompatible") {
+    CombatRetirementSeam::Storage storage;
+    const auto missing = (std::filesystem::temp_directory_path() / "mc2_no_such_quicksave_1595.ims").string();
+    std::filesystem::remove(missing);
+    CHECK(CombatRetirementSeam::rejects(storage.owner, missing.c_str()));
 }
 
 // A refused saved move map abandons the load (STOP only logs): no null GlobalMoveMap dereference, the frame is incompatible.
