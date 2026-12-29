@@ -252,6 +252,7 @@ private:
     // Only owned bytes cross the worker boundary; no renderer or registry state is read there.
     std::future<CacheLoad> cacheLoad_;
     uint64_t cacheLoadKey_ = 0, cacheLoadInputKey_ = 0;   // inputKey: the mask key the content key was computed for
+    uint64_t pendingCasterHash_ = 0;   // the caster hash of leaves_ while a cache lookup is pending
     uint64_t contentKey_ = 0, shaderContentHash_ = 0;
     uint64_t geomHash_ = 0; bool geomHashValid_ = false;   // mission-static prop geometry hash (key part 2), filled at prewarm
     std::optional<uint64_t> geometryHash(const ShadowBakeInputs& in);

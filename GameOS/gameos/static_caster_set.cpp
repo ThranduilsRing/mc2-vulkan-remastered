@@ -60,6 +60,7 @@ void StaticCasterSet::endRebuild() {
 void StaticCasterSet::takeLoadSnapshot() {
     // Drift ranges describe every entry, independently of the current debug view.
     loadHash_ = resolve(loadLeaves_, true, false);
+    loadDeltaVersion_ = deltaVersion_;
     // per-entry ranges of the snapshot, for the drift log
     loadRanges_.assign(entries_.size(), {0u, 0u});
     std::vector<GpuStaticPropInstance> one;

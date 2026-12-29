@@ -751,8 +751,11 @@ bool ShadowBake::recordBake(VkCommandBuffer cb, const ShadowBakeInputs& in) {
     // An object-map-only rebuild (a caster event after the mask exists) needs neither the mask's caster list, its content hash nor its light boxes: only
     // the object receivers below. Resolving and hashing the whole set twice cost 4-27 ms in one frame (hitch-hunt-1118 row 8).
     uint64_t casterHash = 0;
+    const bool pendingLookup = cacheLoad_.valid() && cacheLoadInputKey_ == recordedKey_;
     if (recordedMask_) {
-        casterHash = casters.resolveForBake(bakedSetVersion_, leaves_);
+        // A retry of a pending cache lookup keeps the leaves and hash the lookup was keyed on; edits since then stay queued as events and are replayed.
+        if (pendingLookup) casterHash = pendingCasterHash_;
+        else casterHash = casters.resolveForBake(bakedSetVersion_, leaves_);
     }
     cpuStage_[0] = std::chrono::duration<double, std::milli>(clk::now() - tResolve).count();
     std::vector<mc2shadow::LightBox> boxes;
@@ -812,6 +815,7 @@ bool ShadowBake::recordBake(VkCommandBuffer cb, const ShadowBakeInputs& in) {
         if (!leaves_.empty() && !diagForceFull_ && !cacheLoad_.valid()) {
             cacheLoadKey_ = contentKey_;
             cacheLoadInputKey_ = recordedKey_;
+            pendingCasterHash_ = casterHash;
             cacheLoad_ = std::async(std::launch::async, [dir = cacheDir_, key = contentKey_] {
                 const auto start = clk::now();
                 CacheLoad result;
