@@ -830,7 +830,7 @@ void MechLabScreen::update()
 	if ( !pVariant || status != RUNNING )
 		return;
 
-	if ( userInput->ctrl() && userInput->getKeyDown( KEY_Z ) && !pDragComponent )
+	if ( userInput->ctrl() && gos_GetKeyStatus( KEY_Z ) == KEY_PRESSED && !pDragComponent )	// the press edge: a held key is one step
 		undoEdit();
 
 	// Release edge, as every other screen: the press that cancels a component drag must not also leave the lab.
