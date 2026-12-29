@@ -767,23 +767,20 @@ long SoundSystem::playSupportSample (unsigned long supportSampleId, mc2::czstrin
         mc2::tick::defer(mc2::tick::Queue::Sound, [this, supportSampleId, name, named] { playSupportSample(supportSampleId, named ? name.c_str() : nullptr); });
     }
     if (!queued) mc2::overlap::assertMainThread("SoundSystem::playSupportSample");
+	// Named one-shot speech waits in the stream FIFO instead of being dropped while another voice plays.
+	if (!queued && useSound && fileName)
+	{
+		playDigitalStream(fileName);
+		return (STREAM3CHANNEL);
+	}
 	if (!queued && useSound && !supportHandle && !isPlayingVoiceOver() &&
 		!isChannelPlaying(RADIO_CHANNEL) && !isChannelPlaying(BETTY_CHANNEL))
 	{
-		if (!fileName)
-		{
-			if (supportSampleId >= numSupportSamples)
-				return(-1);
-		}
-			
+		if (supportSampleId >= numSupportSamples)
+			return(-1);
+
 		long ourChannel = SUPPORT_CHANNEL;
-		
-		if (fileName) 
-		{
-			playDigitalStream(fileName);
-			return (STREAM3CHANNEL);
-		}
-		else 
+
 		{
 	
 			gosAudio_SetChannelSlider( ourChannel, gosAudio_Panning, 0.0f );
