@@ -366,9 +366,16 @@ if [ -n "$new_engine" ] || [ -n "$data_list" ]; then
     # The list: run-mc2 first, mc2 and the stamps last (then install.sh, the finisher itself). A list that cannot be built stops the update.
     ( cd -- "$new" && find . \( -type f -o -type l \) ) > "$new/.list.raw" || die "the list of new files could not be built."
     [ -s "$new/.list.raw" ] || die "the list of new files is empty."
-    sed 's|^\./||' "$new/.list.raw" | LC_ALL=C sort | grep -vxF -e run-mc2 -e mc2 -e .mc2-engine -e .mc2-data -e install.sh -e .list.raw -e .unzip.log -e .owner -e .prune > "$new/.list.body" || [ $? -eq 1 ]
-    { [ ! -e "$new/run-mc2" ] || echo run-mc2; cat "$new/.list.body"; [ ! -e "$new/mc2" ] || echo mc2; [ ! -e "$new/.mc2-data" ] || echo .mc2-data; echo .mc2-engine; [ ! -e "$new/install.sh" ] || echo install.sh; } > "$new/.list.tmp"
-    rm -f "$new/.list.raw" "$new/.list.body"
+    # sed, sort and grep run as separate checked steps: a failed sort must not leave an empty list that prunes every old file.
+    sed 's|^\./||' "$new/.list.raw" > "$new/.list.sed" || die "the list of new files could not be built."
+    LC_ALL=C sort "$new/.list.sed" > "$new/.list.sorted" || die "the list of new files could not be sorted."
+    [ "$(wc -l < "$new/.list.sorted")" -eq "$(wc -l < "$new/.list.raw")" ] || die "the sorted list of new files lost entries."
+    grep -vxF -e run-mc2 -e mc2 -e .mc2-engine -e .mc2-data -e install.sh -e .list.raw -e .list.sed -e .list.sorted -e .unzip.log -e .owner -e .prune "$new/.list.sorted" > "$new/.list.body" || [ $? -eq 1 ] || die "the list of new files could not be filtered."
+    { [ ! -e "$new/run-mc2" ] || echo run-mc2; cat "$new/.list.body"; [ ! -e "$new/mc2" ] || echo mc2; [ ! -e "$new/.mc2-data" ] || echo .mc2-data; echo .mc2-engine; [ ! -e "$new/install.sh" ] || echo install.sh; } > "$new/.list.tmp" || die "the list of new files could not be written."
+    # Every staged file but the bookkeeping ones must be in the final list before .ready lets the swap prune anything.
+    listed=$(wc -l < "$new/.list.tmp"); staged=$(grep -cvxF -e .list.raw -e .list.sed -e .list.sorted -e .unzip.log -e .owner -e .prune "$new/.list.sorted" || true)
+    [ "$listed" -ge "$staged" ] || die "the list of new files does not cover every staged file."
+    rm -f "$new/.list.raw" "$new/.list.sed" "$new/.list.sorted" "$new/.list.body"
     ( cd -- "$new" && while IFS= read -r sum_name; do
         if [ -L "$sum_name" ]; then printf '%s %s\n' "- -" "$sum_name"; else printf '%s %s\n' "$(cksum < "$sum_name")" "$sum_name"; fi
     done < .list.tmp ) > "$new/.sums" || die "the checksums of the new files could not be built."

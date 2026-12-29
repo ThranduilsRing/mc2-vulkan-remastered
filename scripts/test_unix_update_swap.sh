@@ -304,4 +304,11 @@ for pidline in 999999 ""; do
     [ "$(tail -n 1 "$g/mc2")" = "# new" ] && [ ! -e "$g/.mc2-install.lock" ] || bad "the installation after the lock was removed did not finish or left a lock"
 done
 # 1731 end
+# 1756: a sort that fails without output must stop the update before anything is replaced or pruned
+mkdir -p "$work/sortbin"; realsort=$(command -v sort)
+printf '#!/bin/sh\ncase "$*" in *.list.sed*) exit 2 ;; esac\nexec "%s" "$@"\n' "$realsort" > "$work/sortbin/sort"; chmod +x "$work/sortbin/sort"
+g=$work/sortfail; mkgame "$g"
+env PATH="$work/sortbin:$PATH" sh "$pkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 && bad "a failed sort was accepted"
+[ ! -e "$g/.mc2-new/.ready" ] && [ "$(tail -n 1 "$g/mc2")" = "# old" ] && [ -f "$g/shaders/vulkan/gone.spv" ] && [ -f "$g/lib/libold.so" ] \
+    && [ "$(sed -n 1p "$g/.mc2-data")" = mc2-update-1.0.0 ] && [ "$(cat "$g/.mc2-engine")" = version=1.0.0 ] || bad "a failed sort changed the old game"
 exit $code
