@@ -318,3 +318,14 @@ TEST_CASE("logistics: an empty File Name cell is skipped and a mech already in i
     const std::string add = slice(readSource("code/logisticsdata_inventory.cpp"), "LogisticsData::addMechToForceGroup( LogisticsMech* pMech, int slot )", "\nstd::expected<void, int> LogisticsData::removeMechFromForceGroup(");
     CHECK(add.find("if ( pMech->getForceGroup() == slot )") != std::string::npos);
 }
+
+TEST_CASE("1657 storage rows keep hide-price settings and grouped prices") {
+    const auto ctor = slice(readSource("code/mechlistbox.cpp"), "MechListBoxItem::MechListBoxItem(", "\nMechListBoxItem::~MechListBoxItem()");
+    const size_t guard = ctor.find("if ( !s_templateItem )"), copy = ctor.find("*this = *s_templateItem;");
+    const size_t draw = ctor.find("drawCBills = showCBills;"), anim = ctor.find("animTime = 0.f;");
+    CHECK(guard != std::string::npos && copy != std::string::npos && draw != std::string::npos && anim != std::string::npos);
+    CHECK(guard < copy);
+    CHECK(copy < draw);
+    CHECK(copy < anim);
+    CHECK(ctor.find("costText.setText( mc2::shell::grouped( std::to_string( pMech->getCost() ) ) );") != std::string::npos);
+}
