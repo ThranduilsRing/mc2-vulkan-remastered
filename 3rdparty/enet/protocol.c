@@ -1372,19 +1372,17 @@ enet_protocol_check_timeouts (ENetHost * host, ENetPeer * peer, ENetEvent * even
          peer -> earliestTimeout = outgoingCommand -> sentTime;
 
        /* MC2 change: the tries rule keeps the time upstream gave it. Upstream's doubling waits (base x 2^k)
-          put its checks at base x (2^j - 1) after the first send; with capped waits the tries come sooner, so the
-          rule also waits for the first of those uncapped check times that is past timeoutMinimum and the tries limit. */
-       if (outgoingCommand -> mc2BaseTimeout == 0)
-         outgoingCommand -> mc2BaseTimeout = outgoingCommand -> roundTripTimeout > 0 ? outgoingCommand -> roundTripTimeout : 1;
-
+          put this packet's checks at base x (2^j - 1) after its first send; with capped waits the tries come
+          sooner, so the rule also waits for the first of those check times at which the silence, counted from
+          earliestTimeout, is past timeoutMinimum and the tries limit is reached. */
        {
-          unsigned long long uncapped = 0;
+          long long uncapped = 0, offset = (enet_int32) (outgoingCommand -> mc2FirstSent - peer -> earliestTimeout);
           int tries;
 
           for (tries = 1; tries < 31; ++ tries)
           {
-             uncapped = (unsigned long long) outgoingCommand -> mc2BaseTimeout * (((unsigned long long) 1 << tries) - 1);
-             if ((1 << (tries - 1)) >= (int) peer -> timeoutLimit && uncapped >= peer -> timeoutMinimum)
+             uncapped = (long long) outgoingCommand -> mc2BaseTimeout * (((long long) 1 << tries) - 1);
+             if ((1 << (tries - 1)) >= (int) peer -> timeoutLimit && offset + uncapped >= (long long) peer -> timeoutMinimum)
                break;
           }
 
@@ -1392,7 +1390,7 @@ enet_protocol_check_timeouts (ENetHost * host, ENetPeer * peer, ENetEvent * even
              (ENET_TIME_DIFFERENCE (host -> serviceTime, peer -> earliestTimeout) >= peer -> timeoutMaximum ||
                ((1 << (outgoingCommand -> sendAttempts > 31 ? 30 : outgoingCommand -> sendAttempts - 1)) >= peer -> timeoutLimit &&
                  ENET_TIME_DIFFERENCE (host -> serviceTime, peer -> earliestTimeout) >= peer -> timeoutMinimum &&
-                 ENET_TIME_DIFFERENCE (host -> serviceTime, peer -> earliestTimeout) >= uncapped)))
+                 (long long) (enet_int32) (host -> serviceTime - outgoingCommand -> mc2FirstSent) >= uncapped)))
        {
           enet_protocol_notify_disconnect (host, peer, event);
 
@@ -1534,7 +1532,11 @@ enet_protocol_check_outgoing_commands (ENetHost * host, ENetPeer * peer, ENetLis
           ++ outgoingCommand -> sendAttempts;
  
           if (outgoingCommand -> roundTripTimeout == 0)
+          {
             outgoingCommand -> roundTripTimeout = peer -> roundTripTime + 4 * peer -> roundTripTimeVariance;
+            outgoingCommand -> mc2BaseTimeout = outgoingCommand -> roundTripTimeout > 0 ? outgoingCommand -> roundTripTimeout : 1;
+            outgoingCommand -> mc2FirstSent = host -> serviceTime;
+          }
 
           if (enet_list_empty (& peer -> sentReliableCommands))
             peer -> nextTimeout = host -> serviceTime + outgoingCommand -> roundTripTimeout;
