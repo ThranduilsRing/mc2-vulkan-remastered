@@ -4,12 +4,18 @@
 // at close, so the replace happens only when writeFailed() is still false after it.
 #include <algorithm>
 #include <cctype>
+#include <chrono>
+#include <cstdlib>
+#include <ctime>
 #include <filesystem>
+#include <fstream>
 #include <optional>
 #include <string>
+#include <system_error>
 #include <vector>
 #include <string_view>
 #include "save_staged.h"
+#include "logistics_save_version.h"
 
 namespace mc2 {
 
@@ -145,6 +151,255 @@ bool saveAfterMission(std::string_view name, F& file, Save&& save, Replace&& rep
     const bool saved = saveLogisticsFile( name, file, save, replace, remove );
     if (!saved) notice = kSaveFailedText;
     return saved;
+}
+
+// Main menu CONTINUE: the newest campaign save LOAD GAME itself offers, read from its header without loading it.
+// The scan reads the head of each .fit in the save folder (the same version window as the Load dialog); quick saves inside a
+// mission have another extension and are never candidates.
+struct CampaignSaveInfo
+{
+    std::string path;       // full path of the save file
+    std::string name;       // bare stem (what LOAD GAME puts in its list and load uses)
+    std::string campaign;   // [General] CampaignName, or the CampaignFile stem
+    std::string mission;    // [General] MissionName
+    std::string activeMod;  // [General] ActiveMod as recorded ("-" / empty = stock, absent = "" too)
+    std::string modDeps;    // [General] ModDeps
+    long cbills = 0;
+    std::time_t time = 0;   // modified time
+    std::filesystem::file_time_type stamp{};
+};
+
+namespace continue_save_detail {
+
+inline bool asciiIStartsWith(std::string_view text, std::string_view prefix)
+{
+    if (text.size() < prefix.size()) return false;
+    for (size_t i = 0; i < prefix.size(); ++i)
+    {
+        const unsigned char a = static_cast<unsigned char>(text[i]);
+        const unsigned char b = static_cast<unsigned char>(prefix[i]);
+        if (std::tolower(a) != std::tolower(b)) return false;
+    }
+    return true;
+}
+
+inline std::string_view trimLeft(std::string_view text)
+{
+    while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) text.remove_prefix(1);
+    return text;
+}
+
+inline std::string_view trimRight(std::string_view text)
+{
+    while (!text.empty() && (text.back() == ' ' || text.back() == '\t' || text.back() == '\r' || text.back() == '\n')) text.remove_suffix(1);
+    return text;
+}
+
+// Same line match as FitIniFile::readIdLong / readIdString: "<kind> <name>" (case-insensitive), spaces, then '='.
+inline std::optional<std::string_view> afterKey(std::string_view line, std::string_view kind, std::string_view name)
+{
+    std::string key;
+    key.reserve(kind.size() + 1 + name.size());
+    key.append(kind);
+    key.push_back(' ');
+    key.append(name);
+    if (!asciiIStartsWith(line, key)) return std::nullopt;
+    std::string_view rest = trimLeft(line.substr(key.size()));
+    if (rest.empty() || rest.front() != '=') return std::nullopt;
+    rest.remove_prefix(1);
+    return trimLeft(rest);
+}
+
+inline std::string quoted(std::string_view value)
+{
+    const auto open = value.find('"');
+    if (open == std::string_view::npos) return {};
+    value.remove_prefix(open + 1);
+    const auto close = value.find('"');
+    if (close == std::string_view::npos) value = trimRight(value);
+    else value = value.substr(0, close);
+    return std::string(value);
+}
+
+inline long number(std::string_view value)
+{
+    const std::string text(value);
+    return std::atol(text.c_str());
+}
+
+struct HeadScan
+{
+    bool versionFound = false;
+    long version = 0;
+    bool generalFound = false;
+    bool generalClosed = false;   // another block follows [General]: its fields were all inside the read window
+    std::string campaign, campaignFile, mission, missionFile, activeMod, modDeps;
+    long cbills = 0;
+};
+
+inline HeadScan scanHead(std::string_view text)
+{
+    HeadScan out;
+    bool inVersion = false, inGeneral = false;
+    size_t pos = 0;
+    while (pos < text.size())
+    {
+        size_t end = pos;
+        while (end < text.size() && text[end] != '\r' && text[end] != '\n') ++end;
+        const std::string_view line = text.substr(pos, end - pos);
+        pos = end;
+        while (pos < text.size() && (text[pos] == '\r' || text[pos] == '\n')) ++pos;
+        if (!line.empty() && line.front() == '[')
+        {
+            if (inGeneral) out.generalClosed = true;
+            const auto close = line.find(']');
+            const std::string_view block = close == std::string_view::npos ? std::string_view() : line.substr(1, close - 1);
+            inVersion = block == "Version";
+            inGeneral = block == "General";
+            if (inGeneral) out.generalFound = true;
+            continue;
+        }
+        if (inVersion)
+        {
+            if (const auto value = afterKey(line, "l", "VersionNumber"))
+            {
+                out.version = number(*value);
+                out.versionFound = true;
+            }
+        }
+        else if (inGeneral)
+        {
+            if (const auto value = afterKey(line, "st", "CampaignName")) out.campaign = quoted(*value);
+            else if (const auto value = afterKey(line, "st", "CampaignFile")) out.campaignFile = quoted(*value);
+            else if (const auto value = afterKey(line, "st", "MissionName")) out.mission = quoted(*value);
+            else if (const auto value = afterKey(line, "st", "MissionFileName")) out.missionFile = quoted(*value);
+            else if (const auto value = afterKey(line, "st", "ActiveMod")) out.activeMod = quoted(*value);
+            else if (const auto value = afterKey(line, "st", "ModDeps")) out.modDeps = quoted(*value);
+            else if (const auto value = afterKey(line, "l", "CBills")) out.cbills = number(*value);
+        }
+    }
+    return out;
+}
+
+inline std::optional<std::string> readHeadText(const std::filesystem::path& path)
+{
+    constexpr size_t kWindow = 64 * 1024, kRescanMax = 4 * 1024 * 1024;
+    std::ifstream in(path, std::ios::binary);   // path-audit: loose-only; the player's save folder
+    if (!in) return std::nullopt;
+    std::string head(kWindow, '\0');
+    in.read(head.data(), static_cast<std::streamsize>(kWindow));
+    size_t length = static_cast<size_t>(in.gcount());
+    if (length < 6 || head.compare(0, 6, "FITini") != 0) return std::nullopt;
+    const bool wholeFile = length < kWindow || in.peek() == std::char_traits<char>::eof();
+    if (length == kWindow && !wholeFile)
+        while (length > 0 && head[length - 1] != '\r' && head[length - 1] != '\n') --length;   // never accept a cut value
+    head.resize(length);
+    const HeadScan first = scanHead(head);
+    if (first.versionFound && first.generalFound && (first.generalClosed || wholeFile)) return head;
+    // Old saves can put [Version] after an arbitrarily large variant section; same 4 MB cap as the Load dialog.
+    in.clear();
+    in.seekg(0, std::ios::beg);
+    std::string whole(kRescanMax, '\0');
+    in.read(whole.data(), static_cast<std::streamsize>(kRescanMax));
+    whole.resize(static_cast<size_t>(in.gcount()));
+    return whole;
+}
+
+inline std::string utf8(const std::filesystem::path& path)
+{
+    const auto text = path.u8string();
+    return std::string(text.begin(), text.end());
+}
+
+inline std::string stemOf(std::string_view path)
+{
+    const auto slash = path.find_last_of("/\\");
+    std::string_view leaf = slash == std::string_view::npos ? path : path.substr(slash + 1);
+    const auto dot = leaf.rfind('.');
+    if (dot != std::string_view::npos) leaf = leaf.substr(0, dot);
+    return std::string(leaf);
+}
+
+inline bool hasFitExtension(const std::filesystem::path& path)
+{
+    std::string ext = path.extension().string();
+    for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return ext == ".fit";
+}
+
+} // namespace continue_save_detail
+
+// A save the Load list offers: loose .fit with a readable [Version] and a [General] block. Missing mods still count: the load
+// path gives the player the same message LOAD GAME does. A newer unreadable file falls back to the next readable save.
+inline std::optional<CampaignSaveInfo> readCampaignSaveInfo(const std::filesystem::path& path)
+{
+    if (!continue_save_detail::hasFitExtension(path)) return std::nullopt;
+    const auto text = continue_save_detail::readHeadText(path);
+    if (!text) return std::nullopt;
+    const auto scan = continue_save_detail::scanHead(*text);
+    if (!scan.versionFound || !logistics_save::saveVersionReadable(scan.version) || !scan.generalFound) return std::nullopt;
+    std::error_code ec;
+    const auto stamp = std::filesystem::last_write_time(path, ec);
+    if (ec) return std::nullopt;
+    CampaignSaveInfo info;
+    info.path = continue_save_detail::utf8(path);
+    info.name = continue_save_detail::stemOf(info.path);
+    if (info.name.empty()) return std::nullopt;
+    info.campaign = scan.campaign;
+    if (info.campaign.empty() && !scan.campaignFile.empty()) info.campaign = continue_save_detail::stemOf(scan.campaignFile);
+    info.mission = scan.mission;
+    info.activeMod = scan.activeMod;
+    info.modDeps = scan.modDeps;
+    info.cbills = scan.cbills;
+    info.stamp = stamp;
+    // libc++ has no clock_cast: move the file clock's time to the system clock by the difference of the two "now"s.
+    const auto when = std::chrono::system_clock::now() + (stamp - std::filesystem::file_time_type::clock::now());
+    info.time = std::chrono::system_clock::to_time_t(std::chrono::time_point_cast<std::chrono::system_clock::duration>(when));
+    return info;
+}
+
+// The newest readable save in `directory` (the save folder), by file time; ties go to the greater name so the result is stable.
+inline std::optional<CampaignSaveInfo> newestCampaignSave(const std::filesystem::path& directory)
+{
+    std::error_code ec;
+    if (!std::filesystem::is_directory(directory, ec)) return std::nullopt;
+    std::optional<CampaignSaveInfo> best;
+    for (std::filesystem::directory_iterator it(directory, ec), end; !ec && it != end; it.increment(ec))
+    {
+        std::error_code typeEc;
+        if (!it->is_regular_file(typeEc) || typeEc) continue;
+        auto info = readCampaignSaveInfo(it->path());
+        if (!info) continue;
+        if (!best || info->stamp > best->stamp || (info->stamp == best->stamp && info->name > best->name)) best = std::move(info);
+    }
+    return best;
+}
+
+// The CONTINUE second line: campaign, mission, C-Bills and the save's date and time (only what the save header holds).
+inline std::string formatContinueSaveInfo(const CampaignSaveInfo& info)
+{
+    std::string line;
+    const auto add = [&](std::string_view part)
+    {
+        if (part.empty()) return;
+        if (!line.empty()) line += " | ";
+        line.append(part);
+    };
+    add(info.campaign);
+    add(info.mission);
+    add("C-BILLS : " + std::to_string(info.cbills));
+    if (info.time != 0)
+    {
+        std::tm local{};
+#ifdef _WIN32
+        const bool ok = localtime_s(&local, &info.time) == 0;
+#else
+        const bool ok = localtime_r(&info.time, &local) != nullptr;
+#endif
+        char text[32] = {};
+        if (ok && std::strftime(text, sizeof(text), "%m/%d %H:%M", &local)) add(text);
+    }
+    return line;
 }
 
 } // namespace mc2

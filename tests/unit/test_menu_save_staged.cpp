@@ -2,6 +2,8 @@
 #include "doctest.h"
 #include "../../code/menu_save.h"
 #include "Platform/NativeFile.hpp"
+#include <chrono>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -12,6 +14,11 @@ namespace {
 namespace fs = std::filesystem;
 
 std::string slurp(const fs::path& p) { std::ifstream f(p, std::ios::binary); std::ostringstream o; o << f.rdbuf(); return o.str(); }
+bool rectOf(const std::string& s, const std::string& key, int r[4]) {
+    const size_t at = s.find("key = \"" + key + "\"");
+    const size_t rect = at == std::string::npos ? at : s.find("    rect = \"", at);
+    return rect != std::string::npos && std::sscanf(s.c_str() + rect + 12, "%d,%d,%d,%d", &r[0], &r[1], &r[2], &r[3]) == 4;
+}
 
 // Stands in for FitIniFile: the footer is written at close, so a failure there is only visible through writeFailed() afterwards.
 struct FakeFile {
@@ -227,6 +234,55 @@ TEST_CASE("variant name: a listed name comes back as stored, blank and length in
     CHECK(mc2::variantName("ABCDEFGHIJKLM ", 24, listed) == "ABCDEFGHIJKLM ");
     CHECK(mc2::variantName("a name of more than 24 chars", 24, listed) == "A name of more than 24 chars");
     CHECK(mc2::variantName("ABCDEFGHIJKLM  ", 24, listed) == "ABCDEFGHIJKLM");
+}
+
+namespace {
+struct SaveDir {
+    fs::path dir = fs::temp_directory_path() / "mc2_continue_save_test";
+    SaveDir() { fs::remove_all(dir); fs::create_directories(dir); }
+    ~SaveDir() { std::error_code ec; fs::remove_all(dir, ec); }
+    void write(const std::string& n, const std::string& t, int min) { const fs::path p = dir / n; std::ofstream(p, std::ios::binary) << t; fs::last_write_time(p, fs::file_time_type::clock::now() - std::chrono::minutes(min)); }
+    void save(const std::string& n, const std::string& c, const std::string& m, long cb, const std::string& mod, int min, long ver = 10004) {
+        write(n, "FITini \r\n[Version]\r\nl VersionNumber = " + std::to_string(ver) + "\r\n[General]\r\nst CampaignName = \"" + c + "\"\r\nst MissionName = \"" + m + "\"\r\nl CBills = " + std::to_string(cb) + "\r\nst ActiveMod = \"" + mod + "\"\r\nFITend\r\n", min);
+    }
+};
+}
+
+TEST_CASE("menu continue: newest campaign save the Load list offers (none, one, newest unreadable, newest of a missing mod)") {
+    SaveDir d;
+    CHECK_FALSE(mc2::newestCampaignSave(d.dir).has_value());
+    d.save("One.fit", "Carver V", "Ambush", 150000, "-", 60);
+    auto one = mc2::newestCampaignSave(d.dir);
+    REQUIRE(one.has_value());
+    CHECK((one->name == "One" && one->campaign == "Carver V" && one->mission == "Ambush" && one->cbills == 150000));
+    d.write("Broken.fit", "not a save", 10); d.save("Future.fit", "X", "Y", 1, "-", 8, 99999);
+    d.write("testgame.ims", "FITini \r\n[Version]\r\nl VersionNumber = 10004\r\n", 5);
+    one = mc2::newestCampaignSave(d.dir);
+    REQUIRE(one.has_value()); CHECK(one->name == "One");   // newer unreadable files and the .ims quick save never win
+    d.save("ModSave.fit", "Exodus", "Dropship", 80000, "not-installed-mod", 1);
+    const auto mod = mc2::newestCampaignSave(d.dir);
+    REQUIRE(mod.has_value());
+    CHECK((mod->name == "ModSave" && mod->activeMod == "not-installed-mod"));
+    CHECK(mc2::formatContinueSaveInfo(*mod).find("C-BILLS : 80000") != std::string::npos);
+}
+
+TEST_CASE("main menu: CONTINUE and MODS are rows and every layout copy keeps the 12 buttons in the frame") {
+    const char* fits[] = { "/data/defs/ui/packages/default/game/mcl_mm.fit", "/data/defs/ui/packages/legacy_imgui/game/mcl_mm.fit", "/data/defs/ui/game/legacy_imgui/mcl_mm.fit" };
+    const char* rows[] = { "continue_campaign", "start_new_campaign", "load_game", "save_game", "multiplayer", "skirmish", "options", "encyclopedia", "mods", "return_to_game", "editor", "exit" };
+    for (const char* rel : fits) {
+        const std::string s = slurp(fs::path(std::string(MC2_REPO_ROOT) + rel));
+        int prevBottom = 116, r[4] = {}, cont[4] = {}, info[4] = {}, next[4] = {};
+        for (const char* name : rows) {
+            INFO(rel << " / " << name);
+            REQUIRE(rectOf(s, std::string("game.mcl_mm.button.") + name, r));
+            CHECK((r[0] >= 268 && r[0] + r[2] <= 536 && r[1] >= prevBottom && r[1] + r[3] <= 497));
+            prevBottom = r[1] + r[3];
+            if (std::string_view(name) == "continue_campaign") std::copy_n(r, 4, cont);
+            if (std::string_view(name) == "start_new_campaign") std::copy_n(r, 4, next);
+        }
+        REQUIRE(rectOf(s, "game.mcl_mm.text.continue_info", info));
+        CHECK((info[0] == cont[0] && info[2] == cont[2] && info[1] >= cont[1] + cont[3] && info[1] + info[3] <= next[1]));
+    }
 }
 
 TEST_CASE("the campaign shell gets the bare save name") {

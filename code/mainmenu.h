@@ -108,6 +108,11 @@ class MainMenu: public LogisticsScreen
 		bool	openCareerHub();	// the one place the career hub opens: ends the splash first
 		void	returnFromTrip();	// a career contract on a pack's map is over or given up: load the company, show the hub
 		bool	beginCampaignRules( std::string_view campaignFile );	// true = dialog shown; false = caller starts the campaign now
+		void	refreshContinueSave();	// reads the newest campaign save header for the CONTINUE button (no save is loaded)
+		void	syncMenuLayout( bool canSave, bool canReturn );	// shows/hides SAVE GAME and RETURN TO GAME and closes the gaps
+		bool	continueAvailable;
+		std::string	continueName;	// bare save stem, handed to the same load path LOAD GAME uses
+		std::string	continueInfo;	// the button's second line
 		bool	promptToDisconnect;
 		bool	bLegal;
 

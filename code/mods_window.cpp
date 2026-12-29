@@ -223,6 +223,7 @@ bool suppressMenuUpdate() {
     return ImGui::GetCurrentContext() && ImGui::GetIO().WantCaptureMouse;
 }
 bool isOpen() { return windowOpen; }
+void openWindow() { windowOpen = true; loaded = false; }
 void closeWindow() { windowOpen = windowDrawn = loaded = false; }
 
 void drawWindow() {
@@ -234,11 +235,6 @@ void drawWindow() {
     const float layoutScale = std::max(1.0f, workH / 1080.0f) * textScale;
     int canvasX = 0, canvasY = 0, canvasW = static_cast<int>(viewport->WorkSize.x), canvasH = static_cast<int>(viewport->WorkSize.y);
     gos_ComputeUiCanvasBox(canvasW, canvasH, &canvasX, &canvasY, &canvasW, &canvasH);
-    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + canvasX + canvasW - 12, viewport->WorkPos.y + 56), ImGuiCond_Always, ImVec2(1, 0));
-    ImGui::Begin("Mods entry", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDecoration);
-    ImGui::SetWindowFontScale(layoutScale);
-    if (ImGui::Button("MODS") && !windowOpen) { windowOpen = true; loaded = false; }
-    ImGui::End();
     if (const auto& n = importNotice(); !n.text.empty()) {
         ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - 12, viewport->WorkPos.y + 100), ImGuiCond_Always, ImVec2(1, 0));
         ImGui::SetNextWindowSize(ImVec2(420, 0), ImGuiCond_Always);

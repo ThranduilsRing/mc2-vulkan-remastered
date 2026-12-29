@@ -326,6 +326,8 @@ constexpr int MM_MSG_ENCYCLOPEDIA = 96;
 constexpr int MM_MSG_EXIT = 97;
 constexpr int MM_MSG_SINGLE_MISSION = 98;
 constexpr int MM_MSG_LEGAL = 99;
+constexpr int MM_MSG_CONTINUE = 101;	// game.mcl_mm.button.continue_campaign
+constexpr int MM_MSG_MODS = 102;		// game.mcl_mm.button.mods
 
 extern volatile bool mc2IsInMouseTimer;
 extern volatile bool mc2IsInDisplayBackBuffer;
@@ -370,6 +372,7 @@ MainMenu::MainMenu(  )
 	bLoadCampaign = 0;
 	bRulesDlg = false;
 	rulesForSolo = false;
+	continueAvailable = false;
 	introOver = 0;
 	bHostLeftDlg = 0;
 
@@ -464,6 +467,7 @@ void MainMenu::begin()
 	bRulesDlg = false;
 	promptToDisconnect = 0;
 	bLegal = 0;
+	refreshContinueSave();
 
 	// no host left dlg, sometimes we get this begin call 2x's due to netlib weirdness
 	if ( !introMovie )
@@ -519,6 +523,55 @@ void MainMenu::end()
 	mc2::career::closePreview();   // leaving the menu always closes the preview window
 	mc2::modsmenu::closeWindow();
 
+}
+
+void MainMenu::refreshContinueSave()
+{
+	continueAvailable = false;
+	continueName.clear();
+	continueInfo.clear();
+	if ( !savePath[0] ) return;
+	const auto save = mc2::newestCampaignSave( std::filesystem::u8path( savePath ) );
+	if ( !save ) return;
+	continueAvailable = true;
+	continueName = save->name;
+	continueInfo = mc2::formatContinueSaveInfo( *save );
+}
+
+// The page is authored with every control shown: CONTINUE's 28 px button plus its 13 px second line occupy a 45 px slot,
+// every other button a 30 px slot (28 px button + 2 px gap). Each hidden control hands its slot to the ones below it.
+void MainMenu::syncMenuLayout( bool canSave, bool canReturn )
+{
+	constexpr const char* kContinue = "game.mcl_mm.button.continue_campaign";
+	constexpr const char* kContinueInfo = "game.mcl_mm.text.continue_info";
+	constexpr int kContinueSlot = 45, kRowSlot = 30, kParked = 2000;
+	const bool showContinue = continueAvailable;
+	setDefsElementText( kContinueInfo, showContinue ? continueInfo : std::string() );
+	// A hidden element is also disabled and parked off the page: the defs click pass hit-tests every button element.
+	setDefsElementVisible( kContinue, showContinue );
+	setDefsElementDisabled( kContinue, !showContinue );
+	setDefsElementShiftY( kContinue, showContinue ? 0 : -kParked );
+	setDefsElementVisible( kContinueInfo, showContinue );
+	setDefsElementShiftY( kContinueInfo, showContinue ? 0 : -kParked );
+	int shift = showContinue ? 0 : kContinueSlot;
+	const auto row = [&]( const char* key, bool visible )
+	{
+		setDefsElementVisible( key, visible );
+		setDefsElementDisabled( key, !visible );
+		setDefsElementShiftY( key, visible ? -shift : -( shift + kParked ) );
+		if ( !visible ) shift += kRowSlot;
+	};
+	row( "game.mcl_mm.button.start_new_campaign", true );
+	row( "game.mcl_mm.button.load_game", true );
+	row( "game.mcl_mm.button.save_game", canSave );
+	row( "game.mcl_mm.button.multiplayer", true );
+	row( "game.mcl_mm.button.skirmish", true );
+	row( "game.mcl_mm.button.options", true );
+	row( "game.mcl_mm.button.encyclopedia", true );
+	row( "game.mcl_mm.button.mods", true );
+	row( "game.mcl_mm.button.return_to_game", canReturn );
+	row( "game.mcl_mm.button.editor", true );
+	row( "game.mcl_mm.button.exit", true );
 }
 
 void MainMenu::setDrawBackground( bool bNewDrawBackground )
@@ -725,6 +778,28 @@ int	MainMenu::handleMessage( unsigned long what, unsigned long who )
 				bLoad = true;
 			}
 			break;
+		case MM_MSG_CONTINUE:
+			if ( MPlayer )
+			{
+				LogisticsOKDialog::instance()->setText( IDS_PROMPT_TO_DISCONNECT, IDS_DIALOG_NO, IDS_DIALOG_YES );
+				LogisticsOKDialog::instance()->begin();
+				endResult = who;
+				promptToDisconnect = true;
+			}
+			else if ( continueAvailable )
+			{
+				// As if this save had been picked in the Load dialog: every step after it is that path.
+				LogisticsSaveDialog::instance()->choose( true, continueName );
+				endAnim.begin();
+				beginAnim.end();
+				bLoad = true;
+			}
+			break;
+
+		case MM_MSG_MODS:
+			mc2::modsmenu::openWindow();
+			break;
+
 		case MM_MSG_MULTIPLAYER:
 			coopOpen = mc2::net::lobbyFrontEndEligible(bDrawBackground);
 			if (coopOpen) {
@@ -1106,16 +1181,15 @@ void MainMenu::update()
 		}
 	}
 
-	if ( bDrawBackground || MPlayer || LogisticsData::instance->isSingleMission() )
-	{
-		getButton( MM_MSG_SAVE )->disable( true );
-	}
-	else
-		getButton( MM_MSG_SAVE )->disable( false );
-
+	const bool canSave = !( bDrawBackground || MPlayer || LogisticsData::instance->isSingleMission() );
+	const bool canReturn = !bDrawBackground;
+	if ( auto* saveButton = getButton( MM_MSG_SAVE ) )
+		saveButton->disable( !canSave );
 	if ( auto* mpButton = getButton( MM_MSG_MULTIPLAYER ) )
 		mpButton->disable( !mc2::net::lobbyFrontEndEligible(bDrawBackground) );
-	getButton( MM_MSG_RETURN_TO_GAME )->disable( bDrawBackground );
+	if ( auto* returnButton = getButton( MM_MSG_RETURN_TO_GAME ) )
+		returnButton->disable( !canReturn );
+	syncMenuLayout( canSave, canReturn );
 
 	if ( introMovie )
 	{
@@ -1966,6 +2040,8 @@ void MainMenu::render()
 			if (mc2::update::menu::draw(!mc2::modsmenu::isOpen())) gos_TerminateApplication();   // 1559: the update notice; true = its helper runs, quit
 			mc2::modsmenu::drawWindow();
 		}
+		else if (!bDrawBackground && !bLegal && !bRulesDlg && !bHostLeftDlg && !mc2::career::previewOpen)
+			mc2::modsmenu::drawWindow();
 		const auto* button = getButton(MM_MSG_MULTIPLAYER);
 		float x = button ? button->globalLeft() : 0, y = button ? button->globalTop() : 0, w = button ? button->width() : 0, h = button ? button->height() : 0;
 		float width = Environment.screenWidth, height = Environment.screenHeight;
