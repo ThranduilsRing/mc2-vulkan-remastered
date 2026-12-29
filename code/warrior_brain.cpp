@@ -897,6 +897,13 @@ long MechWarrior::mainDecisionTree (void) {
 		if (orderState == ORDERSTATE_PLAYER)
 			radioMessage(message, true);
 		setCurTacOrder(newTacOrder);
+		// The eligibility computed before this order was installed belongs to the previous target: refresh it before updateActions can fire.
+		if (GameObjectPtr newTarget = getCurrentTarget())
+			weaponsStatusResult = calcWeaponsStatus(newTarget, weaponsStatus);
+		else if (curTacOrder.code == TACTICAL_ORDER_ATTACK_POINT && !isTurnOrder(curTacOrder)) {
+			glm::vec3 pos = getAttackTargetPoint();
+			weaponsStatusResult = calcWeaponsStatus(nullptr, weaponsStatus, &pos);
+		}
 		if (useGoalPlan) {
 			glm::vec3 movePoint = newTacOrder.getWayPoint(0);
 			if (!newTacOrder.subOrder)
