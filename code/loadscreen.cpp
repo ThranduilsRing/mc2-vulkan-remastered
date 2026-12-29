@@ -223,87 +223,114 @@ static bool renderMenuFontText( aText& label, int boxX, int boxY, int boxWidth, 
 	const std::size_t fit = panelBottomPx > detailY ? static_cast<std::size_t>( ( panelBottomPx - detailY ) / line ) : 0;
 	if ( goals && !goals->empty() )
 	{
+		struct GoalLayout
+		{
+			bool valid = false;
+			std::string mission;
+			std::vector<std::string> goals;
+			float width = -1.f, available = -1.f;
+			int detailSize = -1;
+			int goalSize = 0;
+			float goalLine = 0.f;
+			std::size_t headerCount = 0;
+			std::vector<std::string> lines;
+		};
+		static GoalLayout layout;
 		const float available = panelBottomPx > detailY ? panelBottomPx - detailY : 0.f;
-		std::string header = "Mission";
-		if ( !missionName.empty() )
-			header += ": " + std::string( missionName );
-		const auto wrapAt = [&]( int size, std::vector<std::string>& headerLines,
-		                         std::vector<std::vector<std::string>>& goalLines )
+		if ( !layout.valid || layout.mission != missionName || layout.goals != *goals ||
+		     layout.width != detailWidth || layout.available != available || layout.detailSize != detailSize )
 		{
-			headerLines.clear();
-			goalLines.clear();
-			appendWrappedLines( headerLines, header, detailWidth, size );
-			for ( const std::string& goal : *goals )
+			std::string header = "Mission";
+			if ( !missionName.empty() )
+				header += ": " + std::string( missionName );
+			const auto wrapAt = [&]( int size, std::vector<std::string>& headerLines,
+			                         std::vector<std::vector<std::string>>& goalLines )
 			{
-				goalLines.emplace_back();
-				appendWrappedLines( goalLines.back(), mc2::loaddetail::goalText( goal ), detailWidth, size );
-			}
-		};
-		const auto linesAt = [&]( int size )
-		{
-			std::vector<std::string> headerLines;
-			std::vector<std::vector<std::string>> goalLines;
-			wrapAt( size, headerLines, goalLines );
-			std::size_t total = headerLines.size();
-			for ( const auto& lines : goalLines )
-				total += lines.size();
-			return total;
-		};
-		int goalSize = mc2::loaddetail::goalFontSizeToFit( detailSize, available, linesAt );
-		const bool cut = goalSize == 0;
-		if ( cut )
-			goalSize = mc2::loaddetail::minGoalFontSize( detailSize );
-		const float goalLine = goalSize * 1.3f;
-		const std::size_t goalFit = available > 0.f ? static_cast<std::size_t>( available / goalLine ) : 0;
-		std::vector<std::string> headerLines;
-		std::vector<std::vector<std::string>> wrappedGoals;
-		wrapAt( goalSize, headerLines, wrappedGoals );
-		std::vector<std::string> lines;
-		std::size_t headerCount = 0;
-		if ( !cut )
-		{
-			headerCount = headerLines.size();
-			lines = headerLines;
-			for ( const auto& goalLines : wrappedGoals )
-				lines.insert( lines.end(), goalLines.begin(), goalLines.end() );
-		}
-		else
-		{
-			const std::size_t headerShown = std::min( headerLines.size(), goalFit );
-			lines.insert( lines.end(), headerLines.begin(), headerLines.begin() + headerShown );
-			headerCount = headerShown;
-			std::size_t room = goalFit - headerShown;
-			std::size_t goalsShown = 0;
-			bool midGoal = false;
-			std::size_t lastGoal = 0;
-			if ( headerShown == headerLines.size() )
-			{
-				for ( std::size_t i = 0; i < wrappedGoals.size(); ++i )
+				headerLines.clear();
+				goalLines.clear();
+				appendWrappedLines( headerLines, header, detailWidth, size );
+				for ( const std::string& goal : *goals )
 				{
-					const auto& goalLines = wrappedGoals[i];
-					if ( room == 0 )
-						break;
-					const std::size_t take = std::min( goalLines.size(), room );
-					lines.insert( lines.end(), goalLines.begin(), goalLines.begin() + take );
-					lastGoal = i;
-					room -= take;
-					if ( take < goalLines.size() )
-					{
-						midGoal = true;
-						break;
-					}
-					++goalsShown;
+					goalLines.emplace_back();
+					appendWrappedLines( goalLines.back(), mc2::loaddetail::goalText( goal ), detailWidth, size );
 				}
+			};
+			const auto linesAt = [&]( int size )
+			{
+				std::vector<std::string> headerLines;
+				std::vector<std::vector<std::string>> goalLines;
+				wrapAt( size, headerLines, goalLines );
+				std::size_t total = headerLines.size();
+				for ( const auto& lines : goalLines )
+					total += lines.size();
+				return total;
+			};
+			int goalSize = mc2::loaddetail::goalFontSizeToFit( detailSize, available, linesAt );
+			const bool cut = goalSize == 0;
+			if ( cut )
+				goalSize = mc2::loaddetail::minGoalFontSize( detailSize );
+			const float goalLine = goalSize * 1.3f;
+			const std::size_t goalFit = available > 0.f ? static_cast<std::size_t>( available / goalLine ) : 0;
+			std::vector<std::string> headerLines;
+			std::vector<std::vector<std::string>> wrappedGoals;
+			wrapAt( goalSize, headerLines, wrappedGoals );
+			std::vector<std::string> lines;
+			std::size_t headerCount = 0;
+			if ( !cut )
+			{
+				headerCount = headerLines.size();
+				lines = headerLines;
+				for ( const auto& goalLines : wrappedGoals )
+					lines.insert( lines.end(), goalLines.begin(), goalLines.end() );
 			}
-			const std::size_t omitted = headerShown < headerLines.size()
-				? goals->size()
-				: goals->size() - ( midGoal ? lastGoal + 1 : goalsShown );
-			if ( !lines.empty() && ( omitted > 0 || midGoal ) )
-				lines.back() = elideWithSuffix( lines.back(), mc2::loaddetail::goalCutSuffix( omitted ), detailWidth, goalSize );
+			else
+			{
+				const std::size_t headerShown = std::min( headerLines.size(), goalFit );
+				lines.insert( lines.end(), headerLines.begin(), headerLines.begin() + headerShown );
+				headerCount = headerShown;
+				std::size_t room = goalFit - headerShown;
+				std::size_t goalsShown = 0;
+				bool midGoal = false;
+				std::size_t lastGoal = 0;
+				if ( headerShown == headerLines.size() )
+				{
+					for ( std::size_t i = 0; i < wrappedGoals.size(); ++i )
+					{
+						const auto& goalLines = wrappedGoals[i];
+						if ( room == 0 )
+							break;
+						const std::size_t take = std::min( goalLines.size(), room );
+						lines.insert( lines.end(), goalLines.begin(), goalLines.begin() + take );
+						lastGoal = i;
+						room -= take;
+						if ( take < goalLines.size() )
+						{
+							midGoal = true;
+							break;
+						}
+						++goalsShown;
+					}
+				}
+				const std::size_t omitted = headerShown < headerLines.size()
+					? goals->size()
+					: goals->size() - ( midGoal ? lastGoal + 1 : goalsShown );
+				if ( !lines.empty() && ( omitted > 0 || midGoal ) )
+					lines.back() = elideWithSuffix( lines.back(), mc2::loaddetail::goalCutSuffix( omitted ), detailWidth, goalSize );
+			}
+			layout.goalSize = goalSize;
+			layout.goalLine = goalLine;
+			layout.headerCount = headerCount;
+			layout.lines = std::move( lines );
+			layout.mission = missionName;
+			layout.goals = *goals;
+			layout.width = detailWidth;
+			layout.available = available;
+			layout.detailSize = detailSize;
+			layout.valid = true;
 		}
-		for ( std::size_t index = 0; index < lines.size(); ++index )
-			GuiRuntime::DrawUiText( detailX, detailY + static_cast<float>( index ) * goalLine, detailWidth, goalLine, lines[index].c_str(),
-			                        index < headerCount ? bright : stat, goalSize, align, "Agency Regular" );
+		for ( std::size_t index = 0; index < layout.lines.size(); ++index )
+			GuiRuntime::DrawUiText( detailX, detailY + static_cast<float>( index ) * layout.goalLine, detailWidth, layout.goalLine,
+			                        layout.lines[index].c_str(), index < layout.headerCount ? bright : stat, layout.goalSize, align, "Agency Regular" );
 		return true;
 	}
 	std::vector<std::string> lines;
