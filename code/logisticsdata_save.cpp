@@ -13,6 +13,7 @@
 #include "logisticsdata_internal.h"
 #include "content_error.h"
 #include "mc2fmt.h"
+#include "save_exactness.h"
 #include "mc2str.h"
 #include "objective_text.h"
 #include "purchase_catalog.h"
@@ -308,9 +309,7 @@ long	LogisticsData::save( FitIniFile& file, bool afterMission )
 	{
 		int vars[16];
 		saveCampaignGlobalVars( vars );
-		file.writeBlock( "CampaignGlobalVars" );
-		for ( int i = 0; i < 16; ++i )
-			file.writeIdLong( std::format( "Var{}", i ).c_str(), vars[i] );
+		mc2::save::writeCampaignVars( file, vars );
 	}
 	if ( file.writeFailed() ) return BAD_WRITE_ERR;   // a refused or short write above (the sub-saves' results are not returned)
 
@@ -715,13 +714,8 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 	// The campaign script variables (ablmc2_roster.cpp). Read into a zeroed copy and applied only here, after the load took: an
 	// older save has no block and starts every slot at zero.
 	{
-		int vars[16] = {};
-		if ( NO_ERR == file.seekBlock( "CampaignGlobalVars" ) )
-			for ( int i = 0; i < 16; ++i )
-			{
-				long v = 0;
-				if ( NO_ERR == file.readIdLong( std::format( "Var{}", i ), v ) ) vars[i] = static_cast<int>( v );
-			}
+		int vars[16];
+		mc2::save::readCampaignVars( file, vars );
 		restoreCampaignGlobalVars( vars );
 	}
 

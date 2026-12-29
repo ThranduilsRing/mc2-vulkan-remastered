@@ -402,9 +402,9 @@ TEST_CASE("campaign script variables (1755): all sixteen are written, and restor
     const std::string src = readSource("code/logisticsdata_save.cpp");
     const std::string saveFn = between(src, "LogisticsData::save(FitIniFile&file,boolafterMission)", "LogisticsData::resetCampaignRoster");
     CHECK(saveFn.find("saveCampaignGlobalVars(vars)") != std::string::npos);
-    CHECK(saveFn.find("\"CampaignGlobalVars\"") != std::string::npos);
+    CHECK(saveFn.find("writeCampaignVars(file,vars)") != std::string::npos);   // the block itself round-trips in test_save_staged
     const std::string loadFn = between(src, "LogisticsData::load(FitIniFile&file)", "LogisticsData::loadVariant");
-    const auto read = loadFn.find("intvars[16]={};");
+    const auto read = loadFn.find("readCampaignVars(file,vars)");
     REQUIRE(read != std::string::npos);
     CHECK(loadFn.find("restoreCampaignGlobalVars(vars)", read) != std::string::npos);
     CHECK(loadFn.find("restoreCampaignGlobalVars") == loadFn.rfind("restoreCampaignGlobalVars"));   // one call, none on a failing path

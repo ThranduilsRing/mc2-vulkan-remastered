@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <format>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 #include "mc2fmt.h"
@@ -13,6 +15,62 @@ namespace mc2::save {
 // Nine significant digits round-trip a float exactly; atof reads them back as before (legacy "{:f}" saves load unchanged).
 inline void exactFloatLine(char (&line)[255], std::string_view name, float value) {
     mc2::fmt::to_buf(line, "f {} = {:.9g}\r\n", name, value);
+}
+
+// The campaign script variables (16 ints) as an optional block; F is a FitIniFile. An absent block reads as sixteen zeros.
+template<class F> void writeCampaignVars(F& file, const int (&vars)[16]) {
+    file.writeBlock("CampaignGlobalVars");
+    for (int i = 0; i < 16; ++i)
+        file.writeIdLong(std::format("Var{}", i), vars[i]);
+}
+template<class F> void readCampaignVars(F& file, int (&vars)[16]) {
+    for (int& v : vars) v = 0;
+    if (file.seekBlock("CampaignGlobalVars") != 0) return;
+    for (int i = 0; i < 16; ++i) {
+        long v = 0;
+        if (file.readIdLong(std::format("Var{}", i), v) == 0) vars[i] = static_cast<int>(v);
+    }
+}
+
+// The mission settings a resumed mission continues from: the general alarm, the native mission values and the scenario timers
+// (State has startTime, currentTime, expired, updateWhilePaused). A save without ScriptStateSaved leaves the live values alone.
+template<class F, class State> void writeScriptState(F& file, bool alarm, std::span<const float> values, std::span<const State> timers) {
+    file.writeIdBoolean("ScriptStateSaved", true);
+    file.writeIdBoolean("GeneralAlarm", alarm);
+    auto exact = [&](const std::string& name, float v) {
+        char line[255];
+        exactFloatLine(line, name, v);
+        file.write(reinterpret_cast<std::uint8_t*>(line), std::strlen(line));
+    };
+    for (size_t i = 0; i < values.size(); ++i)
+        exact(std::format("MissionValue{}", i), values[i]);
+    for (size_t t = 0; t < timers.size(); ++t) {
+        exact(std::format("Timer{}Start", t + 1), timers[t].startTime);
+        exact(std::format("Timer{}Current", t + 1), timers[t].currentTime);
+        file.writeIdBoolean(std::format("Timer{}Expired", t + 1), timers[t].expired);
+        file.writeIdBoolean(std::format("Timer{}UpdateWhilePaused", t + 1), timers[t].updateWhilePaused);
+    }
+}
+template<class F, class State> bool readScriptState(F& file, bool& alarm, std::span<float> values, std::span<State> timers) {
+    bool saved = false;
+    if (file.readIdBoolean("ScriptStateSaved", saved) != 0 || !saved) return false;
+    bool a = false;
+    file.readIdBoolean("GeneralAlarm", a);
+    alarm = a;
+    for (size_t i = 0; i < values.size(); ++i) {
+        float v = 0.0f;
+        file.readIdFloat(std::format("MissionValue{}", i), v);
+        values[i] = v;
+    }
+    for (size_t t = 0; t < timers.size(); ++t) {
+        State s;
+        file.readIdFloat(std::format("Timer{}Start", t + 1), s.startTime);
+        file.readIdFloat(std::format("Timer{}Current", t + 1), s.currentTime);
+        file.readIdBoolean(std::format("Timer{}Expired", t + 1), s.expired);
+        file.readIdBoolean(std::format("Timer{}UpdateWhilePaused", t + 1), s.updateWhilePaused);
+        timers[t] = s;
+    }
+    return true;
 }
 
 // Reorders a typed pool to the saved order when the saved handles name exactly the objects it holds; otherwise leaves it alone.
