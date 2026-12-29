@@ -12,6 +12,7 @@
 #include "mech_nodes.h"
 #include <format>
 #include <map>
+#include <mutex>
 #include <set>
 #include <vector>
 #include "arm_node_remap.h"
@@ -25,12 +26,18 @@ std::map<const void*, std::map<std::pair<long, long>, std::string>>& weaponNodeN
 	static auto* cache = new std::map<const void*, std::map<std::pair<long, long>, std::string>>();
 	return *cache;
 }
+std::mutex weaponNodeNameMutex;   // the sim worker loads and frees types while the main thread draws hardpoints
+void eraseWeaponNodeNames(const void* type)
+{
+	std::lock_guard<std::mutex> g(weaponNodeNameMutex);
+	weaponNodeNameCache().erase(type);
+}
 }
 
 
 void Mech3DAppearanceType::init (mc2::czstring fileName)
 {
-	weaponNodeNameCache().erase(this);
+	eraseWeaponNodeNames(this);
 	AppearanceType::init(fileName);
 
 	FullPathFileName mechIniName;
@@ -701,7 +708,7 @@ void Mech3DAppearanceType::init (mc2::czstring fileName)
 
 void Mech3DAppearanceType::destroy (void)
 {
-	weaponNodeNameCache().erase(this);
+	eraseWeaponNodeNames(this);
 	// A type the sim worker queued with the batcher and the render thread has not staged yet must not be staged after this.
 	GpuMechBatcher::dropQueuedType(this);
 	for (auto& lodShape : mechShape) GpuMechBatcher::dropQueuedType(lodShape.get());
@@ -827,15 +834,18 @@ glm::vec3 Mech3DAppearance::getWeaponNodePosition (long nodeId)
 
 	// Drawing only: a weapon node the shape lacks is drawn from the nearest right body part, not from the ground between the feet.
 	// The simulated pose keeps the unit position there, so launch, flight and damage do not move.
-	const std::string* drawName = nullptr;
+	std::string drawName;   // a copy: the cache is erased by the loading thread when its type is freed
 	if (!pv_.sim)
 	{
-		auto& perType = weaponNodeNameCache()[mechType];
 		const auto key = std::make_pair(static_cast<long>(currentLOD), nodeId);
-		const auto it = perType.find(key);
-		if (it != perType.end())
-			drawName = &it->second;
-		else
+		bool cached = false;
+		{
+			std::lock_guard<std::mutex> g(weaponNodeNameMutex);
+			auto& perType = weaponNodeNameCache()[mechType];
+			const auto it = perType.find(key);
+			if (it != perType.end()) { drawName = it->second; cached = true; }
+		}
+		if (!cached)
 		{
 			std::string resolved = mechType->nodeData[nodeId].nodeId;
 			if (mechShape->GetNodeNameId(resolved.c_str()) < 0)
@@ -849,13 +859,15 @@ glm::vec3 Mech3DAppearance::getWeaponNodePosition (long nodeId)
 					std::fprintf(stderr, "[WEAPON_NODE] mech type %p: node '%s' is not in the shape, drawn from '%s'\n", static_cast<const void*>(mechType), resolved.c_str(), fallback.empty() ? "(unit position)" : fallback.c_str());
 				if (!fallback.empty()) resolved = fallback;
 			}
-			drawName = &perType.emplace(key, std::move(resolved)).first->second;
+			drawName = resolved;
+			std::lock_guard<std::mutex> g(weaponNodeNameMutex);
+			weaponNodeNameCache()[mechType].emplace(key, std::move(resolved));
 		}
 	}
 
 	result = mc2snap::unliftNodeZ(pv_.sim
 		? mechShape->GetTransformedNodePosition(&xlatPosition,&qRotation,simAnchorNodeIndices_[nodeId])
-		: mechShape->GetTransformedNodePosition(&xlatPosition,&qRotation,drawName->c_str()), pv_.lift);
+		: mechShape->GetTransformedNodePosition(&xlatPosition,&qRotation,drawName.c_str()), pv_.lift);
 
 	if ((result.x == 0.0f) &&
 		(result.y == 0.0f) && 
