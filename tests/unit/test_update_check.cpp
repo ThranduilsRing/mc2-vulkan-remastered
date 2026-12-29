@@ -168,7 +168,7 @@ TEST_CASE("update: free disk space is 3 times the download plus 1 GB") {
 TEST_CASE("update: the helper command carries paths as UTF-8 (a folder named Andre with an acute e)") {
     HelperArgs a;
     a.platform = Platform::Windows;
-    a.game = std::filesystem::path(u8"André");
+    a.game = std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>("Andr\xC3\xA9")));   // the bytes, whatever the u8 literal type is
     a.work = a.game / ".mc2-update" / "0.2.2";
     a.helper = a.work / "mc2_updater.exe";
     a.version = {0, 2, 2};
