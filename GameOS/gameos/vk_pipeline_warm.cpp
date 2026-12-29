@@ -338,7 +338,7 @@ struct Pool {
     std::packaged_task<void()> specialization;
     struct Module { std::once_flag once; VkShaderModule handle = VK_NULL_HANDLE; };
     std::unordered_map<uint64_t, Module> modules;   // stable references until stop joins every worker
-    std::vector<std::thread> threads; Stats st;
+    std::vector<std::thread> threads; uint32_t serving = 0; Stats st;   // serving: live workers that accept optional specializations after load
     std::atomic<bool> firstJobLogged{false}; std::chrono::steady_clock::time_point startedAt{};
     // This run: key -> entry, with the order pipelines were first bound.
     std::map<uint64_t, std::unique_ptr<Entry>> session; uint64_t bindSeq = 0; bool changed = false;
@@ -615,7 +615,7 @@ void workerMain(bool serveRequests) {
                 task();
                 continue;
             }
-            if (p.stopping || p.work.empty()) return;
+            if (p.stopping || p.work.empty()) { if (serveRequests) --p.serving; return; }
             job = p.work.front(); p.work.pop_front(); job->slot.begin();
             jobCount = p.jobs.size();
         }
@@ -702,8 +702,10 @@ bool trySpecialization(std::packaged_task<void()> task) {
     Pool& p = pool();
     std::unique_lock l(p.m, std::try_to_lock);
     // Leave first-use work ahead of optional compiles. One waiting slot
-    // bounds the backlog when both terrain views change together.
-    if (!l || p.stopping || !p.st.workers || !p.work.empty() || p.specialization.valid()) return false;
+    // bounds the backlog when both terrain views change together. Accept only
+    // when a living serving worker will take it (st.workers can count threads
+    // that already left the empty queue).
+    if (!l || p.stopping || !p.serving || !p.work.empty() || p.specialization.valid()) return false;
     p.specialization = std::move(task);
     p.cv.notify_all();   // claim waiters share this condition variable
     return true;
@@ -874,7 +876,7 @@ void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path&
       // Device recreation follows stop/save. No finished slot or first-bind
       // order from the old device may suppress work on its replacement.
       p.work.clear(); p.jobs.clear(); p.byKey.clear(); p.islands.clear(); p.st = {};
-      p.session.clear(); p.userPriority.clear(); p.bindSeq = 0; p.changed = false; p.firstJobLogged = false;
+      p.session.clear(); p.userPriority.clear(); p.bindSeq = 0; p.changed = false; p.firstJobLogged = false; p.serving = 0;
       p.dev = device_; p.cache = cache; p.path = manifest; p.buildId = buildId; p.running = true; p.stopping = false; }
     if (!origCreateSet || !device().set) return;
     // A recipe recorded by this same device and configuration is trusted; anything else must pass validate().
@@ -944,7 +946,7 @@ void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path&
     std::lock_guard l(p.m);
     for (unsigned i = 0; i < workers; ++i) {
         // One sleeping worker can still accept an optional variant after load.
-        try { p.threads.emplace_back(workerMain, i == 0); }
+        try { p.threads.emplace_back(workerMain, i == 0); if (i == 0) p.serving = 1; }
         catch (const std::system_error&) { break; }
     }
     p.st.workers = static_cast<uint32_t>(p.threads.size());

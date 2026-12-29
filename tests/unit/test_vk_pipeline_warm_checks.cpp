@@ -45,6 +45,34 @@ TEST_CASE("pipeline pool respects affinity, reserves load cores and bounds drive
     CHECK(workerBudget(10) == 8);
     CHECK(workerBudget(64) == 12);
 }
+TEST_CASE("optional specialization needs a live serving worker (worker budget 1 and 0)") {
+    CHECK(workerBudget(0) == 0);
+    CHECK(workerBudget(2) == 1);   // two usable cores: one worker, the serving one
+    const std::string warm = readSource("/GameOS/gameos/vk_pipeline_warm.cpp");
+    const auto start = warm.find("void start(VkDevice device_");
+    REQUIRE(start != std::string::npos);
+    const std::string startBody = warm.substr(start, warm.find("void stop()", start) - start);
+    CHECK(startBody.find("p.serving = 0;") != std::string::npos);
+    CHECK(startBody.find("if (i == 0) p.serving = 1;") != std::string::npos);
+    const auto worker = warm.find("void workerMain(bool serveRequests)");
+    REQUIRE(worker != std::string::npos);
+    CHECK(warm.find("if (p.stopping || p.work.empty()) { if (serveRequests) --p.serving; return; }", worker) != std::string::npos);
+    const auto tspec = warm.find("bool trySpecialization(");
+    REQUIRE(tspec != std::string::npos);
+    const std::string body = warm.substr(tspec, warm.find("bool canDefer(", tspec) - tspec);
+    CHECK(body.find("p.serving") != std::string::npos);
+    CHECK(body.find("st.workers") == std::string::npos);
+}
+TEST_CASE("workers only fill the pipeline cache and destroy their own pipeline") {
+    const std::string warm = readSource("/GameOS/gameos/vk_pipeline_warm.cpp");
+    const auto worker = warm.find("void workerMain(bool serveRequests)");
+    REQUIRE(worker != std::string::npos);
+    const auto replay = warm.find("const VkPipeline pipe = replay(p, *job->e);", worker);
+    REQUIRE(replay != std::string::npos);
+    CHECK(warm.find("if (ok) vkDestroyPipeline(p.dev, pipe, nullptr);", replay) != std::string::npos);
+    CHECK(warm.find("job->slot.finish(VK_NULL_HANDLE)", replay) != std::string::npos);
+}
+
 TEST_CASE("main claim cancels pending work but never steals a running compile") {
     ReplaySlot<int> queued, worker;
     CHECK(queued.claimPending());

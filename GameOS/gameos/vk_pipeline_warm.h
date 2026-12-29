@@ -37,8 +37,10 @@ VkPipeline claim(VkDevice device, Entry& entry, bool canTake);
 // VK_SUCCESS without a handle: the pipeline cache holds it, the caller creates it.
 VkResult request(VkDevice device, Entry& entry, VkPipeline* out);
 bool canDefer(std::string_view island, std::string_view variant);
-// Only for optimizations with a complete general pipeline. The caller
-// retains its inputs until the associated future is ready or abandoned.
+// Only for optimizations with a complete general pipeline. False unless a
+// living worker serves requests (and no replay work is ahead), so the caller
+// keeps the general pipeline instead of queueing work that would never run.
+// The caller retains its inputs until the associated future is ready or abandoned.
 bool trySpecialization(std::packaged_task<void()> task);
 // Called every ~25 ms while claim() waits on a worker, with no lock held, so a loading screen keeps presenting through the wait.
 void setWaitPump(void (*pump)());

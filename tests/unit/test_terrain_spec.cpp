@@ -154,6 +154,18 @@ template<class Compile> static Pipe* finish(Table& t, TerrainSpecKey k, Compile 
     REQUIRE_FALSE(t.compiling());
     return result;
 }
+TEST_CASE("terrain_spec/a declined launch leaves an invalid future that is never waited for") {
+    Table t; int launches = 0;
+    auto decline = [&](auto job) { ++launches; return std::future<decltype(job())>{}; };
+    auto compile = [] { return std::make_unique<int>(7); };
+    for (int i = 0; i < 30; ++i) CHECK_FALSE(t.select({1}, true, compile, retire, decline));
+    CHECK(launches == 1);
+    CHECK_FALSE(t.compiling());
+    CHECK_FALSE(t.failed());
+    t.drain();   // an invalid pending future is skipped, not waited on
+    stable(t, {1}, compile);
+    REQUIRE(finish(t, {1}, compile));
+}
 TEST_CASE("terrain_spec/a saturated pool delays promotion without failing the variant") {
     Table t;
     auto busy = [](auto job) { return std::future<decltype(job())>{}; };
