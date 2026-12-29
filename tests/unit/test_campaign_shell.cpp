@@ -2,6 +2,7 @@
 #include "doctest.h"
 #include "../../code/campaign_mounts.h"
 #include "../../code/campaign_shell.h"
+#include "../../code/economy_rules.h"
 #include <map>
 #include <ostream>
 
@@ -14,6 +15,16 @@ struct FakeFile
 	std::string str( std::string_view key ) { const auto f = blocks[at].find( key ); return f == blocks[at].end() ? "" : f->second; }
 	long num( std::string_view key, long fallback ) { const std::string v = str( key ); return v.empty() ? fallback : std::stol( v ); }
 };
+}
+
+TEST_CASE( "MC1 result rows show the scaled payout and add up to the credited total" )
+{
+	int total = 0;
+	for ( const int base : { 3000, 3000, 4000 } )
+		total += mc2::rules::payoutScaled( base, 50 );
+	CHECK( mc2::rules::payoutScaled( 3000, 50 ) == 1500 );
+	CHECK( mc2::rules::payoutScaled( 4000, 50 ) == 2000 );
+	CHECK( total == 5000 );
 }
 
 TEST_CASE( "MC1 DATA reads legacy jumping once and respects a current zero" )
