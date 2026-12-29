@@ -53,6 +53,7 @@ private:
 	std::unique_ptr<CPrefs>	openedPrefs;	// the settings when the screen opened: CANCEL puts them back
 	int						curTab;
 	bool			bShowWarning;
+	bool			bSaveError = false;	// ACCEPT could not write options.cfg: the message is up and the page stays open
 	bool			escapeInTab = false;	// the last Escape press belonged to the Graphics tab's DEFAULT question or open list
 
 

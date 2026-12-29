@@ -277,6 +277,7 @@ bool OptionsXScreen::init(FitIniFile* file)
 	getButton( MSB_TAB0 )->press( true );
 
 	bShowWarning = 0;
+	bSaveError = false;
 	return true;
 }
 
@@ -295,7 +296,7 @@ void OptionsXScreen::render()
 	rects[1].setColor( 0 );
 	// The Graphics ImGui window composites above legacy dialog art. When a
 	// modal owns the screen, submit only the modal over the black background.
-	if ( bShowWarning )
+	if ( bShowWarning || bSaveError )
 	{
 		LogisticsOneButtonDialog::instance()->render();
 		return;
@@ -343,7 +344,17 @@ int	OptionsXScreen::handleMessage( unsigned long message, unsigned long who)
 				for (const auto & tabArea : tabAreas)
 					tabArea->end();
 
-				prefs.save();
+				if (!prefs.save())
+				{
+					// Keep the page open so the player can retry. Each tab rebuilds from the draft fields end() copied into prefs.
+					for (const auto & tabArea : tabAreas)
+						tabArea->begin();
+					LogisticsOneButtonDialog::instance()->setText( IDS_DIALOG_OK, IDS_DIALOG_OK, IDS_DIALOG_OK );
+					LogisticsOneButtonDialog::instance()->setText( "Could not save options.cfg. Your changes were not saved." );
+					LogisticsOneButtonDialog::instance()->begin();
+					bSaveError = true;
+					return 1;
+				}
 				prefs.applyPrefs(0);
 				LoadScreenWrapper::changeRes();
 				// A pick applies also when it equals the saved size: a window resized by hand goes back to it.
@@ -394,7 +405,7 @@ bool OptionsXScreen::isDone()
 void OptionsXScreen::update()
 {
 
-	if ( bShowWarning )
+	if ( bShowWarning || bSaveError )
 	{
 		// ACCEPT opens the notice on mouse-down. Its release must never
 		// dismiss the notice as an outside click.
@@ -402,7 +413,8 @@ void OptionsXScreen::update()
 		if ( LogisticsOneButtonDialog::instance()->isDone() )
 		{
 			LogisticsOneButtonDialog::instance()->end();
-			bDone = true;
+			if (bSaveError) bSaveError = false;
+			else bDone = true;
 		}
 
 		return;
@@ -491,7 +503,8 @@ void OptionsGraphics::init(long xOffset, long yOffset)
     } displays;
     const std::vector<mc2::present::ListedMode> listed = mc2::present::listDisplayModes(displays, displayIndex);
     const int num_modes = static_cast<int>(listed.size());
-    gosASSERT( resolutionModes == nullptr && resolutionModesStr == nullptr );
+    // end() keeps the list for an ACCEPT retry, so a reopened screen drops the old one here.
+    resolutionModes.reset(); resolutionModesStr.reset(); numResolutionModes = 0;
     resolutionModes = std::make_unique_for_overwrite<ResModes[]>(num_modes + 2);
     resolutionModesStr = std::make_unique_for_overwrite<std::unique_ptr<char[]>[]>(num_modes + 2);
 
@@ -503,10 +516,12 @@ void OptionsGraphics::init(long xOffset, long yOffset)
     int deskW = 0, deskH = 0;
     if ( !gos_GetDesktopDisplaySize(displayIndex, &deskW, &deskH) ) deskW = deskH = 0;
     int unique = 0;
+    int listedDepth = 0;
     for ( int i = 0; i < num_modes; ++i ) {
         ResModes m;
         m.xRes = listed[i].w; m.yRes = listed[i].h; m.bitDepth = listed[i].bpp;
         if ( !mc2::displayfit::fits(m.xRes, m.yRes, deskW, deskH) ) continue;
+        if ( listedDepth == 0 && m.bitDepth > 0 ) listedDepth = m.bitDepth;
         bool dup = false;
         for ( int j = 0; j < unique; j++ ) {
             if ( resolutionModes[j].xRes == m.xRes &&
@@ -524,7 +539,7 @@ void OptionsGraphics::init(long xOffset, long yOffset)
         for ( int j = 0; j < unique; ++j )
             if ( resolutionModes[j].xRes == deskW && resolutionModes[j].yRes == deskH ) { have = true; break; }
         if ( !have ) {
-            resolutionModes[unique] = { deskW, deskH, 0 };
+            resolutionModes[unique] = { deskW, deskH, listedDepth > 0 ? listedDepth : 32 };
             resolutionModesStr[unique] = std::make_unique_for_overwrite<char[]>(256);
             S_snprintf(resolutionModesStr[unique].get(), 256, "%dx%d", deskW, deskH);
             resolutionList.AddItem( resolutionModesStr[unique].get(), 0xffffffff );
@@ -1452,17 +1467,7 @@ void OptionsGraphics::end()
         */
 	}
 
-    resolutionModes.reset();
-    for (int i{}; i < numResolutionModes; ++i) {
-        resolutionModesStr[i].reset();
-        resolutionModesStr[i] = nullptr;
-    }
-    resolutionModesStr.reset();
-
-    resolutionModes = nullptr;
-    resolutionModesStr = nullptr;
-    numResolutionModes = {};
-
+	// The list stays alive until the screen is destroyed: if ACCEPT cannot write options.cfg the page stays open and a retry needs it.
 	// The Video card list index is no longer written into Rasterizer (the file keeps its old line); only Vulkan's one adapter exists.
 }
 void OptionsGraphics::reset(const CPrefs& newPrefs)
@@ -1921,9 +1926,10 @@ void OptionsGamePlay::layoutSmallPage()
 		}
 		relayout(*this, pre + "text.difficulty_level_header_for_radio_buttons", false, [&](rl::IRect r) { return taller(r, p.unitH - 2); });
 		relayout(*this, pre + "text.unit_colors_header_for_color_picker", false, [&](rl::IRect r) { return taller(r, p.unitH - 2); });
-		relayout(*this, pre + "button.ai", false, [&](rl::IRect r) { r.y = 84; return r; });   // right of the difficulty rows, above the unit colours
-		relayout(*this, pre + "button.ai", true, [&](rl::IRect r) { r.y = 84; return r; });
 	}
+	// Under the check boxes, above the unit colours, at every size (the authored y = 290 crossed the help box at 1920x1080 and up).
+	relayout(*this, pre + "button.ai", false, [&](rl::IRect r) { r.y = 84; return r; });
+	relayout(*this, pre + "button.ai", true, [&](rl::IRect r) { r.y = 84; return r; });
 	for (int i = 0; i < 32; ++i)
 	{
 		char k[96];
