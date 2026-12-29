@@ -10,6 +10,7 @@
 #include "file.h"
 #include "Gates/gate_cold.h"
 
+#include <limits>
 #include <filesystem>
 #include <process.h>
 
