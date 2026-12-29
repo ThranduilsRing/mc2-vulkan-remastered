@@ -1188,9 +1188,7 @@ private:
 			else if ( f.str( "ActiveMod" ) != "mc1_campaign" || PlayerFrontEnd::loadModField( f.str( "ModDeps" ) ) != PlayerFrontEnd::activeModDeps() )
 				note_ = "Load other mods from the title screen.";
 			else if ( const auto loaded = ld->load( f.fit ); loaded ) status = RESTART;
-			else note_ = loaded.error() == CAMPAIGN_SAVE_FINISHED ? "Campaign complete. Pick an earlier save."
-				: loaded.error() == CAMPAIGN_SAVE_PACK_MISSING ? "Needs pack folder '" + missingPackName() + "'. Save unchanged."
-				: "Could not load this save.";
+			else note_ = loaded.error() == CAMPAIGN_SAVE_FINISHED ? "Campaign complete. Pick an earlier save." : "Could not load this save.";
 		}
 		else note_ = "Restart the game and use the title screen.";
 	}
