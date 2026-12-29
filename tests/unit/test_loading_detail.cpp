@@ -77,3 +77,42 @@ TEST_CASE("loading detail: unknown values read n/a and a level past its table fa
     named.mission = "Scouting Patrol";
     CHECK(format(named).starts_with("Mission: Scouting Patrol\n"));
 }
+
+TEST_CASE("loading detail: mission goals are cached per mission and list visible primary goals first") {
+    struct Goal {
+        bool hidden = false, active = true;
+        int priority = 2;
+        std::string text;
+        bool IsHiddenTrigger() const { return hidden; }
+        bool IsActive() const { return active; }
+        int Priority() const { return priority; }
+        std::string LocalizedDescription() const { return text; }
+    };
+    Goal hidden{true, true, 1, "Hidden"}, done{false, false, 1, "Inactive"}, second{false, true, 2, "Secondary"}, first{false, true, 1, "Primary"};
+    struct Goals { std::vector<Goal*> items; auto begin() const { return items.begin(); } auto end() const { return items.end(); } } goals{{&hidden, &done, &second, &first}};
+    using namespace mc2::loaddetail;
+    cacheGoalsFrom(goals, "MC2_07.fit");
+    CHECK(goalsFor("mc2_07") == (std::vector<std::string>{"Primary", "Secondary"}));
+    CHECK(goalsFor("mc2_08").empty());
+    setGoals("mc2_08", {});
+    CHECK(goalsFor("mc2_08").empty());
+    CHECK(goalsFor("mc2_07").empty());
+}
+
+TEST_CASE("loading detail: goal panel stays up with empty phase, scales text and marks cut goals") {
+    using namespace mc2::loaddetail;
+    CHECK(goalPanelUp(false, false));        // phase gone while the doors are still closed or moving
+    CHECK_FALSE(goalPanelUp(false, true));   // panel has left the screen
+    CHECK(goalTextSize(33.6f, 1.f) == 22);   // 2x the old 11 px detail size at 1920x1080
+    CHECK(goalTextSize(16.7f, 0.9f) == 10);   // scaled down to the 10 px UI font at 1280x800
+    CHECK(panelFreeWidth(287.f, 993.f) == 706.f);   // 1280 layout: between the side doors, wider than the label box
+    CHECK(loadingLabelWithProgress("LOADING...", 48.f) == "LOADING... 48%");
+    CHECK(loadingLabelWithProgress("LOADING...", 0.f) == "LOADING...");
+    CHECK(loadingLabelWithProgress("LOADING...", 100.f) == "LOADING...");
+    CHECK(loadingLabelTop(272, 800, 24) == 272);   // the label stays on its panel while the doors move
+    const auto wrap = [](const std::string& s) { return std::vector<std::string>{s}; };
+    const auto elide = [](std::string s, bool force) { if (force) s += "..."; return s; };
+    CHECK(layoutGoalLines({"A", "B", "C", "D"}, 3, wrap, elide) == (std::vector<std::string>{"- A", "- B", "- C..."}));
+    CHECK(layoutGoalLines({"Long goal"}, 1, [](const std::string& s) { return std::vector<std::string>{s, "more"}; }, elide) ==
+          (std::vector<std::string>{"- Long goal..."}));
+}

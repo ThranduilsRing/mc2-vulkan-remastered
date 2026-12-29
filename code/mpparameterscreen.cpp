@@ -24,6 +24,7 @@ MPParameterScreen.cpp			: Implementation of the MPParameterScreen component.
 #include"missionbriefingscreen.h"
 #include"chatwindow.h"
 #include "mc2fmt.h"
+#include "loading_detail.h"
 
 extern bool quitGame;
 
@@ -567,6 +568,11 @@ void MPParameterScreen::setMission( mc2::czstring fileName, bool resetData )
 		Assert( 0, 0, errorStr );
 		return;
 	}
+	{
+		CObjectives all( 0 );
+		if ( NO_ERR == missionFile.seekBlock( "Team0Objectives" ) ) all.Read( &missionFile );
+		mc2::loaddetail::cacheGoalsFrom( all, fileName );
+	}
 
 	if ( resetData )
 	{
@@ -728,6 +734,11 @@ void MPParameterScreen::setMissionClientOnly( mc2::czstring pNewMapName )
 		chatToSend = IDS_MP_PARAMETER_NO_MAP_CHAT;
 		statics[15].setColor( 0 );
 		return;
+	}
+	{
+		CObjectives all( 0 );
+		if ( NO_ERR == missionFile.seekBlock( "Team0Objectives" ) ) all.Read( &missionFile );
+		mc2::loaddetail::cacheGoalsFrom( all, pNewMapName );
 	}
 
 	checkVersionClientOnly( pNewMapName );

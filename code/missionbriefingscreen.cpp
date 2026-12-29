@@ -28,6 +28,7 @@
 #include"gamesound.h"
 #include "mc2fmt.h"
 #include "mission_init_caps.h"
+#include "loading_detail.h"
 
 
 constexpr int MAP_INDEX = 32;
@@ -772,6 +773,7 @@ void MissionBriefingScreen::begin()
 	cool to call any of the Status() functions of this instance of objectives (access violation
 	may ensue).*/
 	Objectives.Read(&fitFile);
+	mc2::loaddetail::cacheGoalsFrom( Objectives, missionName );
 
 	gosASSERT( Objectives.Count() < MAX_OBJECTIVES );
 
