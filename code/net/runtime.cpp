@@ -752,6 +752,13 @@ void pruneOldLobbyDirectories() {
         fs::remove_all(it->path(), entryError);
     }
 }
+// The in-use mark pruneOldLobbyDirectories honours; a lobby that cannot write it must not run from an unmarked folder.
+bool markLobbyDirectory(const std::filesystem::path& directory) {
+    std::ofstream out(directory / "owner.pid");
+    out << mc2::platform::ProcessId();
+    out.close();
+    return !out.fail();
+}
 void prepareLobbyDirectory() {
     if (!explicitUserDirectory) {
         pruneOldLobbyDirectories();
@@ -765,7 +772,7 @@ void prepareLobbyDirectory() {
         std::string option = "--mp-user-dir";
         char* args[] = {exe.data(), option.data(), directory.data()};
         configure(3, args);
-        std::ofstream(std::filesystem::path(directory) / "owner.pid") << mc2::platform::ProcessId();   // pruneOldLobbyDirectories: this folder is in use
+        if (!markLobbyDirectory(directory)) throw std::runtime_error("cannot mark the lobby folder in use");
     } else {
         // --mp-user-dir keeps one folder for the whole process, and endMission() dropped the last match's rows: read them again.
         scripted.clear();
@@ -1963,6 +1970,17 @@ void testLobbyMountFailure() {
     lobbyBegan = {};
     userDirectory = previous;
 }
+void testLobbyMark() {
+    namespace fs = std::filesystem;
+    const auto dir = fs::current_path() / testScratch("net-mark-test");
+    fs::create_directories(dir);
+    CHECK(markLobbyDirectory(dir));
+    CHECK(fs::exists(dir / "owner.pid"));
+    fs::remove(dir / "owner.pid");
+    fs::create_directory(dir / "owner.pid");   // the mark cannot be written: the lobby must not open from this folder
+    CHECK_FALSE(markLobbyDirectory(dir));
+    fs::remove_all(dir);
+}
 void testLobbyReadFailure() {
     CHECK(lobbyStopText(SessionStopped{transferLimitText}) == restartText);
     CHECK(lobbyReadText(testHookText) == testHookText);
@@ -2067,7 +2085,9 @@ void testUserDirectoryLifecycle() {
         CHECK_FALSE(fs::exists(root / "mp-sessions" / "111"));
         CHECK(fs::exists(root / "mp-sessions" / "222"));
         CHECK(fs::exists(root / "mp-sessions" / "333"));
-        if (!linkError) CHECK(fs::exists(root / "mp-sessions" / "444"));   // a link inside: kept, and the link's target untouched
+        // A link inside: kept, and the link's target untouched. Windows without link rights cannot make one: say so, never skip silently.
+        WARN_MESSAGE(!linkError, "symlink guard not exercised here: ", linkError.message());
+        if (!linkError) CHECK(fs::exists(root / "mp-sessions" / "444"));
         CHECK(fs::exists(root / "outside"));
         CHECK(fs::exists(root / "mp-sessions" / "555"));
         CHECK(fs::exists(root / "mp-sessions" / "keepme"));
