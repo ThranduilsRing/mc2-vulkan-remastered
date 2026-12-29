@@ -1017,7 +1017,7 @@ TEST_CASE("Options/1591: a failed options.cfg save keeps the page open and says 
     CHECK(has(branch, "LogisticsData::instance->setRules(rulesBefore);"));
     CHECK(has(branch, "std::copy(commandsBefore.begin(), commandsBefore.end(), MissionInterfaceManager::getCommands());"));
     CHECK(has(branch, "tabAreas[3]->begin();"));
-    CHECK(branch.find("tabAreas[3]->begin();") < branch.find("std::copy("));   // the hotkey list is rebuilt from the player's keys first
+    CHECK(branch.find("std::copy(") < branch.find("tabAreas[3]->begin();"));   // the hotkey list is rebuilt from the player's restored keys
     CHECK(has(branch, "play.restorePreview();"));
     CHECK_FALSE(has(branch, "tabArea->begin();"));
     CHECK(has(bodyOf(options, "void OptionsXScreen::update()"), "if ( bShowWarning || bSaveError || bDone )"));
@@ -1063,7 +1063,7 @@ TEST_CASE("Options/1576: Escape in the DEFAULT question or a list, a pad rebind,
     CHECK(has(bodyOf(options, "void OptionsGraphics::drawPanel()"), "listOpen = ImGui::IsPopupOpen("));
     CHECK(has(bodyOf(options, "void OptionsGraphics::drawPanel()"), "gpad::g_capturing = padRebind >= 0 || (gpad::g_capturing && gpad::g_heldSource >= 0);"));
     CHECK(has(options, "void OptionsGraphics::cancelCapture()"));
-    CHECK(has(bodyOf(options, "void OptionsXScreen::handleMessage("), "->cancelCapture();"));
+    CHECK(has(bodyOf(options, "OptionsXScreen::handleMessage("), "->cancelCapture();"));
     CHECK(has(bodyOf(options, "void OptionsGraphics::drawPanel()"), "cancelCapture();"));
     CHECK(has(bodyOf(options, "void OptionsHotKeys::refreshHotKeyList()"), "setDefsListKeyboard(kListKey, false, true);"));
 }
