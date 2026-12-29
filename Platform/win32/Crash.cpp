@@ -893,13 +893,14 @@ static LONG WINAPI crashbundle_filter(EXCEPTION_POINTERS* ep)
     if (InterlockedCompareExchange(&g_in_filter, 1, 0) != 0)
         return EXCEPTION_CONTINUE_SEARCH;
 
+    bool viaCrashpad = false;
     __try {
         build_crash_folder();
 
         // Preserve the dump before any best-effort diagnostics can fault on damaged heap/stack state.
         const DWORD code = ep->ExceptionRecord->ExceptionCode;
         const bool synthetic = code == 0xE0004D45u || code == 0xE0004D46u;
-        const bool viaCrashpad = !synthetic && g_crashpad_filter && crashpad_active();
+        viaCrashpad = !synthetic && g_crashpad_filter && crashpad_active();
         if (!viaCrashpad) write_minidump(ep);
 
         // 1) Build crash.txt content (also printed to stderr)
@@ -944,10 +945,14 @@ static LONG WINAPI crashbundle_filter(EXCEPTION_POINTERS* ep)
         }
         // Modal dialog — blocks until user dismisses (interactive runs only).
         show_crash_dialog(g_crash_txtA, g_crash_folderW, g_crash_folderA);
-        if (viaCrashpad) write_minidump(ep, true);
     }
     __except(EXCEPTION_EXECUTE_HANDLER) {
         // swallow any fault inside the filter; the OS still owns the crash.
+    }
+    // A fault in the local diagnostics must not cost the dump: the handler still gets the original exception.
+    if (viaCrashpad) {
+        __try { write_minidump(ep, true); }
+        __except (EXCEPTION_EXECUTE_HANDLER) {}
     }
 
     // Let the OS do its default thing (WER, JIT debugger, etc.) after us.
