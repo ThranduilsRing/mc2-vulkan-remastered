@@ -152,6 +152,10 @@ namespace gosFX
 		MidLevelRenderer::MLRState
 			m_state;
 
+		// A disabled spec (mod effect def): its effects never execute, loop, spawn children or draw; they retire at the first Execute.
+		bool
+			m_inactive = false;
+
 	//----------------------------------------------------------------------
 	// Testing
 	//

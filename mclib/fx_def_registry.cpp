@@ -385,7 +385,8 @@ int EffectDefRegistry::applyAll(mc2::particles::SpecLibrary* lib) const {
             // (no public remove/deactivate exists — see gosfx-modder-dropin
             // -path.md). Logged distinctly so it's obvious in diagnostics.
             spec->m_lifeSpan.m_value = 0.0f;
-            fxdefLog("disabled (lifeSpan forced to 0)", def.effectNameRaw);
+            spec->m_inactive = true;   // lifeSpan 0 alone is clamped to 1/30 s and loops, spawning children each pass
+            fxdefLog("disabled (inactive: never executes, loops, spawns or draws)", def.effectNameRaw);
             touchedThis = true;
         }
 
