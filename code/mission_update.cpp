@@ -1443,6 +1443,8 @@ void Mission::overlapKick()
 	// Keep live lighting ticks on the main thread: they publish camera/world-light members
 	// still read directly by rendering, so worker overlap would race those reads.
 	if (mc2::sim::g_renderHooks.liveLighting && mc2::sim::g_renderHooks.liveLighting()) return;
+	// Authored weather writes the weather values and packed movement cells that rendering reads: same exclusion.
+	if (weather && weather->authoredActive()) return;
 	if (!mc2::gate::get<"MC2_SIM_OVERLAP">() || !mc2::gate::get<"MC2_DETERMINISTIC_RNG">() || !active || s_pre.valid)
 		return;
 	// An autosave is due at a tick boundary: that tick runs on Main (the save is not worker-safe).

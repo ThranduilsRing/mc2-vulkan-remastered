@@ -101,6 +101,8 @@ class Weather
 	
 		// Draws from the weather stream since this object was made; printed per sim frame by the SIMID digest.
 		uint32_t drawCount (void) const { return rngDraws; }
+		// True when the mission carries authored weather; its tick writes weather values the renderer reads directly.
+		bool authoredActive (void) const { return authoredWeather != nullptr; }
 		void bindMissionWeather(std::string_view mission, FitIniFile* save = nullptr);
 		void advanceMissionWeather();
 		void queueMissionPrecipitation() const;
