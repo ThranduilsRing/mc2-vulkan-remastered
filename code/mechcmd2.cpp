@@ -583,8 +583,12 @@ void __stdcall InitializeGameEngine()
 					Camera::MIN_PERSPECTIVE = Camera::MAX_PERSPECTIVE;
 					Camera::MAX_PERSPECTIVE = tmpPerspective;
 				}
-				if (Camera::MIN_PERSPECTIVE >= Camera::MAX_PERSPECTIVE)
-					Camera::MIN_PERSPECTIVE = Camera::MAX_PERSPECTIVE - 1.0f;
+				if (Camera::MIN_PERSPECTIVE >= Camera::MAX_PERSPECTIVE) {
+					if (Camera::MAX_PERSPECTIVE > 0.0f)
+						Camera::MIN_PERSPECTIVE = std::max(0.0f, Camera::MAX_PERSPECTIVE - 1.0f);
+					else
+						Camera::MAX_PERSPECTIVE = 1.0f;
+				}
 
 				result = systemFile.readIdFloat("MaxOrtho",Camera::MAX_ORTHO);
 				if (result != NO_ERR)
@@ -604,7 +608,7 @@ void __stdcall InitializeGameEngine()
 				}
 				if (Camera::MIN_ORTHO >= Camera::MAX_ORTHO) {
 					if (Camera::MAX_ORTHO > 0.0f)
-						Camera::MIN_ORTHO = Camera::MAX_ORTHO - 1.0f;
+						Camera::MIN_ORTHO = std::max(0.0f, Camera::MAX_ORTHO - 1.0f);
 					else
 						Camera::MAX_ORTHO = 1.0f;
 				}
