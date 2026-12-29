@@ -99,6 +99,7 @@ struct UiElement {
                                 // colour (the blue/orange box around the label).
     int legacyId = 0;
     int helpId = 0;             // helpDescLegacyId; hovered element sets ::helpTextID
+    std::string helpReason;      // extra reason shown below the help text while disabled
     int legacyButtonIndex = -1;
     std::string legacySection;   // e.g. "Static4" / "Rect0" / "Text2" / "Button3"
     std::string texturePath;

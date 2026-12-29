@@ -43951,3 +43951,36 @@ String {
     category = "units"
     sourceFile = "data/defs/text/en_us/units.fit"
 }
+
+String {
+    key = "legacy.mc2res.60050"
+    text = "Not enough C-Bills (need %ld more)."
+    legacyId = 60050
+    legacySymbol = "IDS_DISABLED_MISSING_CBILLS"
+    source = "mc2res"
+    sourceKey = "ui.disabled.missing.cbills"
+    category = "logistics"
+    sourceFile = "data/defs/text/en_us/logistics.fit"
+}
+
+String {
+    key = "legacy.mc2res.60051"
+    text = "No free place in the Deployment Team."
+    legacyId = 60051
+    legacySymbol = "IDS_DISABLED_NO_FREE_PLACE"
+    source = "mc2res"
+    sourceKey = "ui.disabled.no.free.place"
+    category = "logistics"
+    sourceFile = "data/defs/text/en_us/logistics.fit"
+}
+
+String {
+    key = "legacy.mc2res.60052"
+    text = "A 'Mech has no pilot."
+    legacyId = 60052
+    legacySymbol = "IDS_DISABLED_NO_PILOT"
+    source = "mc2res"
+    sourceKey = "ui.disabled.no.pilot"
+    category = "logistics"
+    sourceFile = "data/defs/text/en_us/logistics.fit"
+}

@@ -28,6 +28,7 @@ namespace UiDefs { class GameOSPage; }
 // seam. Null (default, and always in EditRel/tools) or a null return -> the
 // stock cLoadString(helpTextID) path runs unchanged (byte-identical).
 extern const char* (*gEquipmentUiTextHook)(long stringId);
+extern std::string helpTextReason;
 /**************************************************************************************************
 CLASS DESCRIPTION
 LogisticsScreen:
@@ -168,6 +169,7 @@ class LogisticsScreen : public aObject
 	bool setDefsElementText(const std::string& key, const std::string& text);
 	bool setDefsElementTextColor(const std::string& key, unsigned int argb);
 	bool setDefsElementDisabled(const std::string& key, bool disabled);
+	bool setDefsElementHelpReason(const std::string& key, const std::string& reason);
 
 	// Runtime show/hide of a defs element by key (mirrors legacy statics[].
 	// showGUIWindow onto the equivalent defs element).

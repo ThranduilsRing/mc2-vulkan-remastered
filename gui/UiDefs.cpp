@@ -431,6 +431,18 @@ bool UiDefs::GameOSPage::setElementDisabled(const std::string& elementKey, bool 
     return false;
 }
 
+bool UiDefs::GameOSPage::setElementHelpReason(const std::string& elementKey, const std::string& reason)
+{
+    if (!isLoaded()) return false;
+    for (UiElement& e : impl->elements) {
+        if (e.key == elementKey) {
+            e.helpReason = reason;
+            return true;
+        }
+    }
+    return false;
+}
+
 bool UiDefs::GameOSPage::setElementVisible(const std::string& elementKey, bool visible)
 {
     if (!isLoaded()) return false;
@@ -849,8 +861,10 @@ void UiDefs::GameOSPage::update(LogisticsScreen* target, int xOffset, int yOffse
             // this call) loads into the screen's help-text box. Reset to 0 at the
             // end of that same update, so it only persists while hovered.
             // A keyboard-focused button publishes it too (ACCESS-10).
-            if ((insideElement || focused) && e.helpId > 0)
-                ::helpTextID = e.helpId;
+        }
+        if ((insideElement || focused) && e.helpId > 0) {
+            ::helpTextID = e.helpId;
+            helpTextReason = enabled ? std::string() : e.helpReason;
         }
 
         const UiElement::BtnState ns =

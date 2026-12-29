@@ -155,6 +155,9 @@ public:
     // Runtime grey-out of a defs-only button.
     bool setElementDisabled(const std::string& key, bool disabled);
 
+    // Short reason shown with the help text while the button is disabled.
+    bool setElementHelpReason(const std::string& key, const std::string& reason);
+
     // Runtime show/hide of any element by key (e.g. the Mech Lab weapon-info
     // icons that swap with the selected component type). Returns false if the
     // key is not found.

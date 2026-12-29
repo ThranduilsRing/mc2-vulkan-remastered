@@ -25,6 +25,7 @@ extern thread_local float frameLength;
 
 // see logisticsscreen.h. Default null = stock path.
 const char* (*gEquipmentUiTextHook)(long stringId) = nullptr;
+std::string helpTextReason;
 
 
 LogisticsScreen::LogisticsScreen()
@@ -469,7 +470,13 @@ void LogisticsScreen::update()
 			else
 				cLoadString( helpTextID, tmp, 1024 );
 			helpText = tmp;
-			defsHelpHovered = !defsHelpTextKey.empty() && setDefsElementText( defsHelpTextKey, tmp );
+			if ( !helpTextReason.empty() )
+			{
+				if ( !helpText.empty() )
+					helpText += '\n';
+				helpText += helpTextReason;
+			}
+			defsHelpHovered = !defsHelpTextKey.empty() && setDefsElementText( defsHelpTextKey, helpText );
 			textObjects[helpTextArrayID].setText( defsHelpHovered ? std::string() : helpText );
 		}
 		else
@@ -508,6 +515,7 @@ void LogisticsScreen::update()
 //	}
 
 	helpTextID = 0;
+	helpTextReason.clear();
 
 
 }
@@ -1331,6 +1339,12 @@ bool LogisticsScreen::setDefsElementDisabled(const std::string& key, bool disabl
 {
 	if (!defsUiPage || !defsUiPage->isLoaded()) return false;
 	return defsUiPage->setElementDisabled(key, disabled);
+}
+
+bool LogisticsScreen::setDefsElementHelpReason(const std::string& key, const std::string& reason)
+{
+	if (!defsUiPage || !defsUiPage->isLoaded()) return false;
+	return defsUiPage->setElementHelpReason(key, reason);
 }
 
 bool LogisticsScreen::setDefsElementVisible(const std::string& key, bool visible)

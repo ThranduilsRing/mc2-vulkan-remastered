@@ -447,6 +447,12 @@ void MechBayScreen::update()
 	}
 	else
 		getButton( MB_MSG_ADD )->disable(0);
+	std::string addReason;
+	if ( newSel != -1 && mechListBox.getCurrentMech()
+		&& !LogisticsData::instance->canAddMechToForceGroup( mechListBox.getCurrentMech() )
+		&& forceGroupCount >= LogisticsData::instance->getPlaces() )
+		addReason = cLoadString( IDS_DISABLED_NO_FREE_PLACE, 1024 );
+	setDefsElementHelpReason( "game.mcl_mb_layout.button.add_mech_button", addReason );
 
 		
 
