@@ -46,11 +46,14 @@ TEST_CASE("fx packet parity: beam and projectile vertices equal the game's pre-s
     const glm::vec3 head(10, 20, 3), pdir = glm::normalize(glm::vec3(0.3f, -0.9f, 0.1f));
     fp::buildProjectileVertices(p, head, pdir, 1.5f, 4.0f, 12.0f);
     glm::vec3 l[4];
-    l[0] = head + pdir * 4.0f; l[1] = l[0]; l[3] = l[0];
+    l[0] = head - pdir * 4.0f; l[1] = l[0]; l[3] = l[0];
     l[1].x += pdir.y * 1.5f; l[1].y -= pdir.x * 1.5f;
     l[0].x -= pdir.y * 1.5f; l[0].y += pdir.x * 1.5f;
-    l[2] = head + pdir * 12.0f;
+    l[2] = head - pdir * 12.0f;
     for (int i : {0, 1, 2, 3}) CHECK(same(p[i], l[i]));
+    // The bulge and tail trail the head: a head at zero flying along +X with length 40 has its tail at X=-40.
+    fp::buildProjectileVertices(p, glm::vec3(0.0f), glm::vec3(1.0f, 0.0f, 0.0f), 1.0f, 4.0f, 40.0f);
+    CHECK(p[2].x == -40.0f);
 }
 
 TEST_CASE("fx packet parity: flight timing equals the game's inline step, first frame and arcing included") {
