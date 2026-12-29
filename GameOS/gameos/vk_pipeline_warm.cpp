@@ -680,7 +680,11 @@ void installHooks() {
     if (origCreateSet) return;
     origCreateSet = vkCreateDescriptorSetLayout; origDestroySet = vkDestroyDescriptorSetLayout; origCreateLayout = vkCreatePipelineLayout; origDestroyLayout = vkDestroyPipelineLayout;
     origCreatePass = vkCreateRenderPass; origDestroyPass = vkDestroyRenderPass;
-    if (!origCreateSet || !origDestroySet || !origCreateLayout || !origDestroyLayout || !origCreatePass || !origDestroyPass) { origCreateSet = nullptr; return; }
+    if (!origCreateSet || !origDestroySet || !origCreateLayout || !origDestroyLayout || !origCreatePass || !origDestroyPass) {
+        origCreateSet = origDestroySet = origCreateLayout = origDestroyLayout = origCreatePass = origDestroyPass = nullptr;
+        std::fprintf(stderr, "[VK_BG_PIPE v1] hook install skipped: missing Vulkan entry point\n");
+        return;
+    }
     vkCreateDescriptorSetLayout = hookCreateSet; vkDestroyDescriptorSetLayout = hookDestroySet; vkCreatePipelineLayout = hookCreateLayout; vkDestroyPipelineLayout = hookDestroyLayout;
     vkCreateRenderPass = hookCreatePass; vkDestroyRenderPass = hookDestroyPass;
 }
