@@ -1771,6 +1771,8 @@ bool upload_geometry_once(ColorPropIsland* s) {
             return false;
         }
 
+        // The copy above has completed: the staging buffers must not count against the budget the canopy stream needs.
+        stageVertices.reset(); stageIndices.reset(); stageTable.reset();
         if (pull) s->canopy=makeCanopy(s,feed,vboCpu,iboCpu);
         if (mc2::canopy::available && mc2::options::current().restoredLeaves && mc2::options::current().updatedTrees) {
             using namespace mc2::canopy;
