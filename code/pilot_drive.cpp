@@ -1120,17 +1120,14 @@ void sampleFrameInput() {
 	// that never moved, must not read as a held twist). Right = twist right, up = aim up.
 	const float nx = userInput->normMouseX(), ny = userInput->normMouseY();
 	// A pointer that jumps (window focus, first placement) is not a drag: only small per-frame travel counts.
-	static bool s_prevPilotView = false;
-	const bool pilotView = g.mech && g.view != View::Tactical;
-	if (pilotView != s_prevPilotView) { s_prevX = s_prevY = -1.0f; s_prevPilotView = pilotView; }   // a view change is a focus transition: no travel across it
-	if (pilotView && s_prevX >= 0.0f) { g.mouseAccX += nx - s_prevX; g.mouseAccY += ny - s_prevY; }
+	if (s_prevX >= 0.0f && std::fabs(nx - s_prevX) < 0.2f && std::fabs(ny - s_prevY) < 0.2f) { g.mouseAccX += nx - s_prevX; g.mouseAccY += ny - s_prevY; }
 	s_prevX = nx; s_prevY = ny;
 	// The pad feeds relative deltas only. The absolute pointer above never sees them.
 	if (g.mech && g.view != View::Tactical)
 		gos::gamepad::frameInput().addPilotAim(g.mouseAccX, g.mouseAccY);
 	if (g.mech && g.view != View::Tactical && (std::fabs(nx - 0.5f) > 0.25f || std::fabs(ny - 0.5f) > 0.25f)) {   // the pointer is hidden and only its travel counts: bring it back to the middle before it parks at a window edge
 		userInput->setMousePos(0.5f * userInput->logicalW(), 0.5f * userInput->logicalH());   // a no-op under automation (cursor control suppressed)
-		s_prevX = s_prevY = -1.0f;   // the warp may not happen (automation): never assume the pointer is at the middle
+		s_prevX = s_prevY = 0.5f;
 	}
 	// Weapon groups: LMB / RMB / MMB, mirrored on N / V / B for scripted runs (Space is the jump key); F is the alpha strike.
 	if (userInput->getMouseLeftButtonState() == MC2_MOUSE_DOWN || userInput->getKeyDown(KEY_N)) in.fireGroups |= 1;
@@ -1590,7 +1587,7 @@ void noteBlocked(const BattleMech* m, float wantedX, float wantedY) {
 }
 
 bool takeJumpRequest(const BattleMech* m) {
-	if (!isPossessed(m) || !g.jump.pending) return false;
+	if (!isPossessed(m) || g.view == View::Tactical || !g.jump.pending) return false;   // a press taken in the same tick as F7 to tactical is no pilot jump
 	g.jump.pending = false;
 	return true;
 }
