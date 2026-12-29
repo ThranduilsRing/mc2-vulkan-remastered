@@ -217,7 +217,7 @@ std::shared_ptr<TextureResidency::Image> TextureResidency::upload(const RenderCo
     const bool placeholder=static_cast<uint64_t>(w)*h<=4;
     const uint64_t admitBytes=static_cast<uint64_t>(expected)*2 + 128*1024;
     const uint64_t limit=infra::budget();
-    const bool textureFits=placeholder || RenderCore::gpuFits(RenderCore::textureResidencyBudget(limit),limit-infra::headroom(),0,admitBytes);
+    const bool textureFits=placeholder || RenderCore::gpuFits(admitBytes<=RenderCore::smallUploadBytes ? RenderCore::smallTextureBudget(limit) : RenderCore::textureResidencyBudget(limit),limit-infra::headroom(),0,admitBytes);
     const bool overLimit=textureExceedsPolicy(w,h,static_cast<uint64_t>(expected)*2,maxEdge,RenderCore::textureUploadCap(policy,mc2::options::current().shadowQuality,infra::physicalBudget()));
     if (overLimit || !textureFits || !infra::admit(admitBytes)) {
         // The reduced copy is what a deferred request keeps, so the next pump does not reduce the same image again.
