@@ -2823,6 +2823,21 @@ void OptionsHotKeys::update()
 
 				}
 
+				// A hidden shortcut (no row in the list) that already runs this same action on this chord would fire it twice in one frame: refuse the binding.
+				if ( !bShowDlg )
+				{
+					const auto* commands = MissionInterfaceManager::getCommands();
+					const auto action = commands[pItem->getCommand()].function;
+					for ( int c = 0; c < MAX_COMMAND; ++c )
+						if ( commands[c].hotKeyDescriptionText == -1 && commands[c].key == curHotKey && commands[c].function == action )
+						{
+							tmpKey = 0;
+							break;
+						}
+					if ( !tmpKey )
+						break;
+				}
+
 				// Bare digits select a unit group (missiongui_style.cpp), so they are taken even with no command row on the key.
 				const long bareKey = curHotKey & 0x000ffff;
 				if ( !bShowDlg && curHotKey == bareKey && bareKey >= KEY_0 && bareKey <= KEY_9 )
