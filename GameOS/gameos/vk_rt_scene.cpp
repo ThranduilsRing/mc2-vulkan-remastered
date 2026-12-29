@@ -1311,7 +1311,7 @@ bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ) {
             s.maskWords.assign(kMaskWords, 0u);
             rasterMask(s.moverBoxes, sunNow, tanT, s.groundMin, s.maskWords);
         }
-    } else {
+    } else if (s.maskBoxesGen != ~0ull || s.maskWords.size() != kMaskWords) {
         s.maskWords.assign(kMaskWords, ~0u);
         s.maskBoxesGen = ~0ull;   // the next frame with a mask redraws it
     }
