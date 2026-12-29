@@ -979,13 +979,20 @@ static void hang_dump_body(std::string_view why)
     build_crash_folder();
     const char* const loadStep = graphics::current_loading_phase();
     const char* const mainPhase = graphics::current_main_phase();
-    const std::uint64_t phaseMs = loadStep ? graphics::current_loading_phase_ms() : graphics::current_main_phase_ms();
+    const bool inLoad = loadStep && loadStep[0];
+    const std::uint64_t phaseMs = inLoad ? graphics::current_loading_phase_ms() : graphics::current_main_phase_ms();
+    const auto seconds = static_cast<unsigned long long>(phaseMs / 1000);
+    const auto phaseName = mc2::fmt::safe(inLoad ? loadStep : "none");
+    const auto mainName = mc2::fmt::safe(mainPhase && mainPhase[0] ? mainPhase : "none");
+    char phases[768];
+    if (inLoad)
+        mc2::fmt::to_buf(phases, "Load step: {} for {} s, main phase: {}", phaseName, seconds, mainName);
+    else
+        mc2::fmt::to_buf(phases, "Load step: {}, main phase: {} for {} s", phaseName, mainName, seconds);
     char reason[3072];
     const int bytes = mc2::fmt::to_buf(reason,
-        "Reason: main-thread hang watchdog: {}\nLoad step: {}, main phase: {}, for {} s\nFingerprint: {}\nLast Vulkan state:\n{}\nSystem:\n{}",
-        why, mc2::fmt::safe(loadStep && loadStep[0] ? loadStep : "none"),
-        mc2::fmt::safe(mainPhase && mainPhase[0] ? mainPhase : "none"),
-        static_cast<unsigned long long>(phaseMs / 1000),
+        "Reason: main-thread hang watchdog: {}\n{}\nFingerprint: {}\nLast Vulkan state:\n{}\nSystem:\n{}",
+        why, mc2::fmt::safe(phases),
         mc2::fmt::safe(MC2_BUILD_FP_LITERAL), mc2::fmt::safe(g_vkStateText), mc2::fmt::safe(g_systemText));
     if (bytes > 0) write_file_all(g_crash_txtA, reason, DWORD(bytes));
     write_ring_snapshot();
