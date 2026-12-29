@@ -4,9 +4,10 @@ The project combines work of several origins. Each part keeps its own license.
 
 | Part | What | License |
 |---|---|---|
-| Our own code | every source file, script and shader outside `3rdparty/` that is not listed in [microsoft-files.txt](microsoft-files.txt) | MIT ([LICENSE](LICENSE)) |
+| Our own code | the code written for this project: every source file, script and shader outside `3rdparty/` that is not listed in [microsoft-files.txt](microsoft-files.txt) and does not credit another author in its own header | MIT ([LICENSE](LICENSE)) |
 | Microsoft's MechCommander 2 source release | the files in [microsoft-files.txt](microsoft-files.txt): they came from that release or contain lines of it, also when they were split or renamed | Microsoft Shared Source Limited Permissive License ([EULA.txt](EULA.txt)) |
 | Artwork and data of the game | textures, models, sounds, missions, videos and everything made from them | Microsoft's terms, non-commercial only (section 3(A) of [EULA.txt](EULA.txt)) |
+| Attributed ABL source | both `corebrain.abx` scripts: `tools/mc2_import/shims/corebrain.abx` (the MCO corebrain, credited to the MC2 dev team and Magic) and `mods/magic-brain-1.45/data/missions/corebrain.abx` (Magic's FixABL 1.45 Magic Brain Library) | they keep their credits and the rights of their authors; shipped with attribution and, for Magic's content, with permission ([THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)) |
 | Community content | campaigns, 'Mechs, models | belongs to its makers ([CREDITS.txt](CREDITS.txt)); used with credit, non-commercial |
 | Libraries | `3rdparty/`, bundled DLLs | their own ([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)) |
 
