@@ -3,6 +3,8 @@
 class LogisticsMech;
 #include <memory>
 #include <optional>
+#include "logisticsvariant.h"
+#include "mechlab_loc_layout.h"
 /*************************************************************************************************\
 MechLabScreen.h			: Interface for the MechLabScreen component.
 //---------------------------------------------------------------------------//
@@ -166,7 +168,18 @@ class MechLabScreen: public LogisticsScreen
 		void	updateArmorMeter();
 		void	removeComponent( long i, long j );
 
-
+		// UNDO / RESET (item 1586): snapshots of the working copy, one step per add, remove, move, armour change or variant swap
+		mc2::mechlab_loc::UndoHistory<LogisticsVariant> undoHistory;
+		void	undoEdit();
+		void	resetToStock();
+		void	restoreVariant( const LogisticsVariant& to );
+		LogisticsVariant*	stockVariant();
+		// the values after adding the part the pointer is on in the list (on == false: nothing to show)
+		struct AddPreview { bool on = false; int heat = 0, maxHeat = 0, armor = 0; float weight = 0.f; };
+		AddPreview	addPreview;
+		void	updateAddPreview();
+		// one bottom help line for the component under the pointer (the list entry wins over the selected one)
+		void	updateComponentHelp();
 
 };
 

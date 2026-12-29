@@ -6,7 +6,14 @@
 #include "doctest.h"
 #include "chassis_layout.h"
 #include "mechlab_loc_layout.h"
+#include <array>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <map>
 #include <ostream>
+#include <sstream>
+#include <string>
 
 using namespace mc2::mechlab_loc;
 
@@ -426,4 +433,192 @@ TEST_CASE("mechlab loc #82: migration keeps both weapons when first-fit region c
     CHECK(r.kept[0]);
     CHECK(r.kept[1]);
     checkInvariants(c, in, r);
+}
+
+// Item 1586: UNDO walks back every step of a lab session; parts, places and money end where they began.
+namespace {
+struct LabState {
+    std::vector<std::array<int, 3>> parts;   // id, x, y
+    long money = 0;
+    bool operator==(const LabState& o) const { return parts == o.parts && money == o.money; }
+};
+}
+TEST_CASE("mechlab undo: 50 random steps undone one by one return to the entry state") {
+    LabState lab;
+    lab.parts = {{1, 0, 0}, {2, 1, 0}};
+    lab.money = 1000;
+    UndoHistory<LabState> history;
+    history.reset(lab);
+    const LabState entry = lab;
+    std::vector<LabState> before;
+    unsigned seed = 12345;
+    auto next = [&](unsigned n) { seed = seed * 1103515245u + 12345u; return (seed >> 16) % n; };
+    for (int step = 0; step < 50; ++step) {
+        const LabState was = lab;
+        switch (next(4)) {
+            case 0: lab.parts.push_back({static_cast<int>(next(9)), static_cast<int>(next(4)), static_cast<int>(next(6))}); lab.money -= 100; break;
+            case 1: if (!lab.parts.empty()) { lab.parts.erase(lab.parts.begin() + next(static_cast<unsigned>(lab.parts.size()))); lab.money += 100; } break;
+            case 2: if (!lab.parts.empty()) lab.parts[next(static_cast<unsigned>(lab.parts.size()))][1] += 1; break;
+            default: break;   // a refused edit changes nothing
+        }
+        history.observe(lab);
+        if (!(was == lab)) before.push_back(was);
+    }
+    CHECK(history.depth() == before.size());
+    while (!before.empty()) {
+        const auto back = history.undo();
+        REQUIRE(back.has_value());
+        CHECK(*back == before.back());
+        before.pop_back();
+    }
+    CHECK_FALSE(history.canUndo());
+    CHECK(*history.entry() == entry);
+    // an edit made after UNDO starts a new step from the restored state
+    lab = entry; lab.money -= 5; history.observe(lab);
+    CHECK(history.undo()->money == entry.money);
+    // the two buttons stand under the five of the experimental layout, clear of the record-sheet panels
+    for (const Rect r : {undoRect(), resetRect()})
+        for (int p = 0; p < kPanelCount; ++p) CHECK_FALSE(panelRect(p).contains(r.x, r.y + r.h - 1));
+}
+
+// Item 1593(b): the bottom help text follows the pointer; a selected list entry's id cannot overwrite it.
+TEST_CASE("mechlab help: the hovered list part decides the bottom box, not another part's help id") {
+    // pointer on PPC (145) while the list's selected entry (CLAN ER LARGE LASER, 150) published its id
+    CHECK(mechlabHelpId(true, 46145, 46150) == 46145);
+    CHECK(mechlabHelpId(true, 0, 46150) == 0);              // gap in the list: no part is described
+    CHECK(mechlabHelpId(false, 0, 46145) == 46145);         // diagram / panel / dropdown id stands
+    CHECK(mechlabHelpId(false, 0, 0) == 0);
+}
+
+namespace {
+struct FitButton {
+    std::map<std::string, std::string> fields;
+    bool exists = false;
+    std::string get(const std::string& key) const {
+        const auto it = fields.find(key);
+        return it == fields.end() ? std::string() : it->second;
+    }
+};
+std::string trimField(std::string s) {
+    const char* ws = " \t\r\n";
+    const auto a = s.find_first_not_of(ws);
+    if (a == std::string::npos) return {};
+    const auto b = s.find_last_not_of(ws);
+    s = s.substr(a, b - a + 1);
+    if (s.size() >= 2 && s.front() == '"' && s.back() == '"') s = s.substr(1, s.size() - 2);
+    return s;
+}
+FitButton fitButton(const std::string& text, const std::string& key) {
+    FitButton b;
+    const std::string needle = "key = \"" + key + "\"";
+    const auto pos = text.find(needle);
+    if (pos == std::string::npos) return b;
+    const auto start = text.rfind("GuiButton {", pos);
+    const auto end = text.find("\n}", pos);
+    if (start == std::string::npos || end == std::string::npos) return b;
+    b.exists = true;
+    std::istringstream in(text.substr(start, end - start));
+    std::string line;
+    while (std::getline(in, line)) {
+        const auto eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        b.fields[trimField(line.substr(0, eq))] = trimField(line.substr(eq + 1));
+    }
+    return b;
+}
+std::string readRepoFile(const char* rel) {
+    std::ifstream input(std::filesystem::path(MC2_REPO_ROOT) / rel);
+    REQUIRE(input.good());
+    return std::string(std::istreambuf_iterator<char>(input), {});
+}
+}
+
+// Item 1593(a)(c): UNDO/RESET carry the same lettering as the buttons beside them in both layouts, and in the
+// experimental layout RESET sits beside UNDO in the free third column of the third row.
+TEST_CASE("mechlab undo/reset buttons wear the same lettering as ADD/REMOVE and RESET sits beside UNDO") {
+    for (const char* rel : {"data/defs/ui/packages/default/game/mcl_mc.fit",
+                            "data/defs/ui/packages/legacy_imgui/game/mcl_mc.fit",
+                            "data/defs/ui/game/legacy_imgui/mcl_mc.fit"}) {
+        INFO(rel);
+        const std::string text = readRepoFile(rel);
+        const FitButton add = fitButton(text, "game.mcl_mc.button.add_component_button");
+        const FitButton rem = fitButton(text, "game.mcl_mc.button.remove_component_button");
+        REQUIRE(add.exists);
+        REQUIRE(rem.exists);
+        for (const char* key : {"game.mcl_mc.button.undo_button", "game.mcl_mc.button.reset_button"}) {
+            INFO(key);
+            const FitButton b = fitButton(text, key);
+            REQUIRE(b.exists);
+            for (const char* f : {"font", "fontStyle", "bold", "italic"}) {
+                CHECK(b.get(f) == add.get(f));
+                CHECK(b.get(f) == rem.get(f));
+            }
+            for (const char* f : {"normalTextColorArgb", "normalOverlayColorArgb", "colorArgb", "pressedTextColorArgb",
+                                  "pressedOverlayColorArgb", "highlightTextColorArgb", "highlightOverlayColorArgb",
+                                  "disabledTextColorArgb", "disabledOverlayColorArgb", "legacyColor"}) {
+                CHECK(b.get(f) == add.get(f));
+                CHECK(b.get(f) == rem.get(f));
+            }
+            if (std::string(rel).find("packages/default") != std::string::npos) {   // the default theme pulses its button text
+                CHECK(b.get("legacyAnimateText") == "1");
+                for (const char* f : {"legacyNormalAnimationTimeStamps", "legacyNormalAnimColor0", "legacyPressedAnimationTimeStamps",
+                                      "legacyPressedAnimColor0", "legacyPressedAnimColor1", "legacyPressedAnimColor2", "legacyPressedAnimColor3",
+                                      "legacyHighlightAnimationTimeStamps", "legacyHighlightAnimationLoops", "legacyHighlightAnimColor0",
+                                      "legacyHighlightAnimColor1", "legacyHighlightAnimColor2", "legacyDisabledAnimationTimeStamps",
+                                      "legacyDisabledAnimColor0", "legacyDisabledAnimColor1"})
+                    CHECK(b.get(f) == add.get(f));
+            }
+        }
+        // experimental layout: the two buttons match the code-drawn action buttons (orange, regular, 11 px; blues-grey greyed)
+        for (const char* key : {"game.mcl_mc.button.undo_loc_button", "game.mcl_mc.button.reset_loc_button"}) {
+            INFO(key);
+            const FitButton b = fitButton(text, key);
+            REQUIRE(b.exists);
+            CHECK(b.get("font") == "Agency Regular");
+            CHECK(b.get("fontStyle") == "Regular");
+            CHECK(b.get("fontSize") == "11");
+            CHECK(b.get("bold") == "false");
+            CHECK(b.get("italic") == "false");
+            for (const char* f : {"normalTextColorArgb", "pressedTextColorArgb", "highlightTextColorArgb"})
+                CHECK(b.get(f) == "0xffc66600");
+            CHECK(b.get("disabledTextColorArgb") == "0xff808890");
+            CHECK(b.get("legacyAnimateText") != "1");   // the code-drawn buttons do not pulse
+        }
+        const FitButton undo = fitButton(text, "game.mcl_mc.button.undo_loc_button");
+        const FitButton reset = fitButton(text, "game.mcl_mc.button.reset_loc_button");
+        CHECK(undo.exists);
+        CHECK(reset.exists);
+        CHECK(undo.get("rect") == "264,95,66,17");
+        CHECK(reset.get("rect") == "333,95,66,17");
+        CHECK(reset.get("textRect") == "337,95,58,16");
+        CHECK(reset.get("textX") == "337");
+        CHECK(reset.get("textY") == "95");
+    }
+    const Rect u = undoRect(), r = resetRect();
+    CHECK(r.y == u.y);
+    CHECK(r.h == u.h);
+    CHECK(r.x == u.x + u.w + 3);   // the grid's column gap, in the free third column beside UNDO
+    for (int i = 0; i < 5; ++i) {
+        const Rect a = actionRect(i);
+        CHECK_FALSE(r.x < a.x + a.w && a.x < r.x + r.w && r.y < a.y + a.h && a.y < r.y + r.h);
+    }
+    for (int p = 0; p < kPanelCount; ++p) CHECK_FALSE(panelRect(p).contains(r.x, r.y));
+    CHECK_FALSE(kPreview.contains(r.x, r.y));
+}
+
+// Item 1593(b): the hovered part's description is written to the defs help element in the same frame, and the
+// global help id is cleared so the next frame's LogisticsScreen::update cannot show a stale part.
+TEST_CASE("mechlab help: the bottom text is written in the hover frame and the global id cannot leak") {
+    const std::string src = readRepoFile("code/mechlabscreen.cpp");
+    const auto fn = src.find("void MechLabScreen::updateComponentHelp()");
+    REQUIRE(fn != std::string::npos);
+    const auto end = src.find("\n}\n", fn);
+    REQUIRE(end != std::string::npos);
+    const std::string body = src.substr(fn, end - fn);
+    CHECK(body.find("ml::mechlabHelpId(") != std::string::npos);
+    CHECK(body.find("setDefsElementText( defsHelpTextKey") != std::string::npos);
+    CHECK(body.find("textObjects[helpTextArrayID].setText") != std::string::npos);
+    CHECK(body.find("::helpTextID = 0;") != std::string::npos);
+    CHECK(src.find("updateComponentHelp();") != std::string::npos);
+    CHECK(src.find("// hack, in case the variant list sets the helpID") == std::string::npos);
 }
