@@ -11,6 +11,7 @@
 #include "game_rules.h"
 #include "mc2fmt.h"
 #include "score_sort.h"
+#include "jump_target.h"
 #include "component_rules.h"
 #include "mission_init_caps.h"
 #include "../GameOS/gameos/utils/mc2log.h"
@@ -96,12 +97,19 @@ if (queuePlayerOrder)
 			GameObjectPtr target = tacOrder.getTarget();
 			if (target && target->isMover() && (target->getTeam() == getTeam()))
 				canJump = false;
-			if (getJumpRange() < distanceFrom(tacOrder.getWayPoint(0)))
-				canJump = false;
-			if (getObjectClass() == BATTLEMECH) {
-				int cellR = 0, cellC = 0;
-				land->worldToCell(tacOrder.getWayPoint(0), cellR, cellC);
-			if (!GameMap->getPassable(cellR, cellC))
+			{
+				// A queued jump starts from the preceding queued destination, not from where the mech stands now.
+				glm::vec3 from = getPosition();
+				TacticalOrder previous;
+				if (queuePlayerOrder && pilot && !pilot->peekQueuedTacOrder(-1, &previous))
+					from = previous.getWayPoint(0);
+				bool passable = true;
+				if (getObjectClass() == BATTLEMECH) {
+					int cellR = 0, cellC = 0;
+					land->worldToCell(tacOrder.getWayPoint(0), cellR, cellC);
+					passable = GameMap->getPassable(cellR, cellC);
+				}
+				if (!jumpTargetValid(canJump, passable, from, tacOrder.getWayPoint(0), getJumpRange()))
 					canJump = false;
 			}
 			if (!canJump) {
