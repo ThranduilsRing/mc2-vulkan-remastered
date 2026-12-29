@@ -487,7 +487,8 @@ TEST_CASE("scenario timer snapshot restores every field, expired, paused-updatin
     paused.restore(c);
     CHECK(running.getCurrentTime() == 50.1f);
     CHECK(running.snapshot().startTime == 50.1f);
-    CHECK(expired.isExpired());
+    CHECK(expired.isExpired() == b.expired);
+    CHECK(running.isExpired() == a.expired);
     CHECK(expired.getCurrentTime() == 0.0f);
     CHECK(paused.getCurrentTime() == 12.25f);
     CHECK(paused.snapshot().updateWhilePaused);
