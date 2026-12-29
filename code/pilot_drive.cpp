@@ -1049,6 +1049,8 @@ void validateSessionAt(float now, bool presentation) {
 void validateSessionSim() { validateSessionAt(scenarioTime, false); }
 void validateSessionPresentation() { validateSessionAt(mc2::render_view::clock().scenarioTime, true); }
 
+static float s_prevX = -1.0f, s_prevY = -1.0f;   // the pointer baseline for relative aim; negative = none (first placement, menu, focus, recentering, view change)
+
 void sampleFrameInput() {
 	mc2::overlap::assertSimQuiescent("pilot::sampleFrameInput");   // Main, logic phase: the input accumulators and the session are the tick's, and no tick may be reading them
 	validateSessionPresentation();
@@ -1062,7 +1064,7 @@ void sampleFrameInput() {
 	s_pilotHint = enabled() && !mc2::render_view::hud().ended && !g.mech && loadingDoorsOpen() &&
 		(hintNow < 8.0f || (g.hintFromTime > -900.0f && hintNow >= g.hintFromTime && hintNow < g.hintFromTime + 8.0f));
 	if (!enabled() || !userInput) return;
-	if (s_menuOpen) { g.mouseAccX = g.mouseAccY = 0.0f; return; }   // the in-mission menu owns keys and mouse: no steering, no fire
+	if (s_menuOpen) { g.mouseAccX = g.mouseAccY = 0.0f; s_prevX = s_prevY = -1.0f; return; }   // the in-mission menu owns keys and mouse: no steering, no fire
 	{   // frame cost per view: wall time between render frames, averaged over 120-frame windows
 		static auto s_prev = std::chrono::steady_clock::now();
 		static int s_key = -2, s_n = 0;
@@ -1116,7 +1118,6 @@ void sampleFrameInput() {
 	in.twistKey = axis(userInput->getKeyDown(KEY_Q), userInput->getKeyDown(KEY_E));
 	// Mouse: RELATIVE movement since the last frame, accumulated until a sim tick consumes it (a pointer parked at an edge, or one
 	// that never moved, must not read as a held twist). Right = twist right, up = aim up.
-	static float s_prevX = -1.0f, s_prevY = -1.0f;
 	const float nx = userInput->normMouseX(), ny = userInput->normMouseY();
 	// A pointer that jumps (window focus, first placement) is not a drag: only small per-frame travel counts.
 	static bool s_prevPilotView = false;
@@ -1129,7 +1130,7 @@ void sampleFrameInput() {
 		gos::gamepad::frameInput().addPilotAim(g.mouseAccX, g.mouseAccY);
 	if (g.mech && g.view != View::Tactical && (std::fabs(nx - 0.5f) > 0.25f || std::fabs(ny - 0.5f) > 0.25f)) {   // the pointer is hidden and only its travel counts: bring it back to the middle before it parks at a window edge
 		userInput->setMousePos(0.5f * userInput->logicalW(), 0.5f * userInput->logicalH());   // a no-op under automation (cursor control suppressed)
-		s_prevX = s_prevY = 0.5f;
+		s_prevX = s_prevY = -1.0f;   // the warp may not happen (automation): never assume the pointer is at the middle
 	}
 	// Weapon groups: LMB / RMB / MMB, mirrored on N / V / B for scripted runs (Space is the jump key); F is the alpha strike.
 	if (userInput->getMouseLeftButtonState() == MC2_MOUSE_DOWN || userInput->getKeyDown(KEY_N)) in.fireGroups |= 1;
@@ -1172,7 +1173,7 @@ void sampleFrameInput() {
 		s_prevZ = zNow;
 		for (int i = 0; i < 4; ++i) s_prevT[i] = nowT[i];
 	}
-	in.jump = g.mech && g.view != View::Tactical && (userInput->getKeyDown(KEY_J) || userInput->getKeyDown(KEY_SPACE));   // only a pilot view jumps; in tactical Space is the tactical jump modifier. Space is the jump key, J stays as an alias
+	in.jump = userInput->getKeyDown(KEY_J) || userInput->getKeyDown(KEY_SPACE);   // the raw key keeps the press edge across F8/F7; consumption is gated in simTickBegin. Space is the jump key, J stays as an alias
 	{   // Lance orders (edge-triggered, journaled with the weapon ops): F1 follow me, F2 move to the reticle point, F3 attack the lock, F4 hold, F5 free fire (pilot only).
 		static bool s_prevF[5] = {};
 		const bool nowF[5] = {userInput->getKeyDown(KEY_F1), userInput->getKeyDown(KEY_F2), userInput->getKeyDown(KEY_F3), userInput->getKeyDown(KEY_F4), pilotOnly() && userInput->getKeyDown(KEY_F5)};
@@ -1301,6 +1302,7 @@ void simTickBegin() {
 		if (t.mouseSet && mc2::replay::playing()) { g.mouseSens = t.mouseSens; g.invertY = t.invertY; g.mouseFromJournal = true; }
 		if (t.assist) { g.assistMode = clampAimAssist(t.assist - 1); mc2::fmt::print_out("[PILOT v1] tick={} event=assist mode={}\n", g.tick, g.assistMode); }
 		g.jump.tick(t.held.jump);   // a press, not a hold: one hop per press
+		if (!g.mech || g.view == View::Tactical) g.jump.pending = false;   // a press in the tactical view is not a pilot jump
 	}
 	if (g.mech && (g.mech->isDestroyed() || g.mech->isDisabled())) {
 		mc2::fmt::print_out("[PILOT v1] tick={} event=lost reason=mech_down\n", g.tick);
