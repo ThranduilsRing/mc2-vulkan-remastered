@@ -754,6 +754,14 @@ TEST_CASE("authored prop detail: linear ORM mips keep channels and normal mips n
     CHECK(normals.levels[0]==sloped);
 }
 
+TEST_CASE("isKtx2 is case-insensitive") {
+    CHECK(mc2prop::isKtx2("a/b.ktx2"));
+    CHECK(mc2prop::isKtx2("a/b.Ktx2"));
+    CHECK(mc2prop::isKtx2("a/b.KTX2"));
+    CHECK_FALSE(mc2prop::isKtx2("a/b.tga"));
+    CHECK_FALSE(mc2prop::isKtx2(".ktx2"));
+}
+
 TEST_CASE("authored prop detail: failed map never creates a material, absent channel is neutral") {
     mc2prop::MaterialSources sources;
     ModelOverrideRecord owner;
