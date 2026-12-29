@@ -81,6 +81,9 @@ int CPrefs::applyPrefs(bool applyRes) {
             const auto previous = prefs.render;
             const auto previousLoaded = prefs.loadedValues_;
             prefs.render = options;
+            // A --classic-assets / --remastered-assets launch shows its value in the screen: unless the player changed that row, an unrelated save keeps the stored choice.
+            if (mc2::options::g_buildingArtCommandLine >= 0 && options.remasteredBuildings == (mc2::options::g_buildingArtCommandLine != 0))
+                prefs.render.remasteredBuildings = previous.remasteredBuildings;
             // Ray tracing the card cannot do is forced off in what the game reads, never in the file: keep the saved choice for an RT card.
             if (!mc2::options::rtSupported()) { prefs.render.rtSunShadows = previous.rtSunShadows; prefs.render.rtTreeShadows = previous.rtTreeShadows; }
             // The first save from the options screen writes every graphics key, so an automatic choice becomes the player's saved choice.
