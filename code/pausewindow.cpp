@@ -971,7 +971,7 @@ void PauseWindow::init( FitIniFile& file )
 	{
 		const float h = firstPause->location[2].y - firstPause->location[0].y;
 		const float gaps = lastPause->location[2].y - firstPause->location[0].y - 7.f * h;
-		const float big = 10.f, small = gaps > 2.f * big ? ( gaps - 2.f * big ) * 0.25f : gaps / 6.f;
+		const float wide = 10.f, narrow = gaps > 2.f * wide ? ( gaps - 2.f * wide ) * 0.25f : gaps / 6.f;
 		float y = firstPause->location[0].y;
 		for ( int id = OBJECTIVES; id <= RETURN; ++id )
 		{
@@ -979,7 +979,7 @@ void PauseWindow::init( FitIniFile& file )
 			if ( !b )
 				continue;
 			b->move( 0, y - b->location[0].y );
-			y += h + ( ( id == OPTIONS || id == EXIT ) ? big : small );
+			y += h + ( ( id == OPTIONS || id == EXIT ) ? wide : narrow );
 		}
 	}
 
