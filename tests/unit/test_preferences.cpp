@@ -1012,6 +1012,13 @@ TEST_CASE("Options/1591: a failed options.cfg save keeps the page open and says 
     CHECK(has(branch, "bSaveError = true;"));
     CHECK(has(branch, "return 1;"));
     CHECK_FALSE(has(branch, "bDone = true;"));
+    // What end() changed outside prefs (AI rule, live hotkeys) goes back, so a retry and CANCEL start from the opening state.
+    CHECK(has(branch, "prefs = prefsBefore;"));
+    CHECK(has(branch, "LogisticsData::instance->setRules(rulesBefore);"));
+    CHECK(has(branch, "std::copy(commandsBefore.begin(), commandsBefore.end(), MissionInterfaceManager::getCommands());"));
+    CHECK(has(branch, "tabAreas[3]->begin();"));
+    CHECK_FALSE(has(branch, "tabArea->begin();"));
+    CHECK(has(bodyOf(options, "void OptionsXScreen::update()"), "if ( bShowWarning || bSaveError || bDone )"));
     CHECK(has(bodyOf(options, "void OptionsXScreen::update()"), "if (bSaveError) bSaveError = false;\n\t\t\telse bDone = true;"));
     CHECK(has(bodyOf(options, "void OptionsXScreen::render()"), "if ( bShowWarning || bSaveError )"));
 }

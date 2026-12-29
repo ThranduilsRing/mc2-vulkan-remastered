@@ -341,14 +341,21 @@ int	OptionsXScreen::handleMessage( unsigned long message, unsigned long who)
 			{
 				const auto sizeBefore = prefs.sizeFields();
 				int oldDepth = prefs.bitDepth;
+				// end() writes the draft into prefs, the campaign rules and the live hotkeys: keep the opening state in case the save fails.
+				const CPrefs prefsBefore = prefs;
+				const bool keepRules = LogisticsData::instance && !MPlayer && !mc2::net::active();
+				const mc2::rules::GameRules rulesBefore = keepRules ? LogisticsData::instance->rules() : mc2::rules::GameRules{};
+				const std::vector<MissionInterfaceManager::Command> commandsBefore(MissionInterfaceManager::getCommands(), MissionInterfaceManager::getCommands() + MAX_COMMAND);
 				for (const auto & tabArea : tabAreas)
 					tabArea->end();
 
 				if (!prefs.save())
 				{
-					// Keep the page open so the player can retry. Each tab rebuilds from the draft fields end() copied into prefs.
-					for (const auto & tabArea : tabAreas)
-						tabArea->begin();
+					// Keep the page open so the player can retry: put back everything end() changed outside the widgets, so a retry (and CANCEL) start from the opening state.
+					prefs = prefsBefore;
+					if (keepRules) LogisticsData::instance->setRules(rulesBefore);
+					std::copy(commandsBefore.begin(), commandsBefore.end(), MissionInterfaceManager::getCommands());
+					tabAreas[3]->begin();   // end() emptied the hotkey list; the other tabs keep their drafts
 					LogisticsOneButtonDialog::instance()->setText( IDS_DIALOG_OK, IDS_DIALOG_OK, IDS_DIALOG_OK );
 					LogisticsOneButtonDialog::instance()->setText( "Could not save options.cfg. Your changes were not saved." );
 					LogisticsOneButtonDialog::instance()->begin();
@@ -438,7 +445,7 @@ void OptionsXScreen::update()
 	mc2::menufocus::setGroup( this, tabAreas[curTab].get(), tabAreas[curTab]->hasDefsUiPage() );   // ACCESS-10: parent and tab page share one focus ring
 	LogisticsScreen::update();
 	// CANCEL restored prefs this frame: the tab must not copy its sliders back over them.
-	if ( bShowWarning || bDone )
+	if ( bShowWarning || bSaveError || bDone )
 		return;
 
 	// The parent update may have selected another tab: that page joins the group with no focus, so a focus it kept from before cannot act on this release.
