@@ -879,7 +879,7 @@ void ControlGui::render( bool bPaused )
 			// time/warning/blink computation above is shared -- only the draw
 			// forks. Gate OFF -> legacy below, byte-identical.
 			if ( imguiTimerEnabled() )
-				renderTimerImGui( buffer, color );
+				renderTimerImGui( buffer, color, urgentBlink );
 			else
 			{
 				long width = timerFont.width( buffer );

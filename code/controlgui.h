@@ -295,7 +295,7 @@ class ControlGui
 		// SMALLPANELS-IMGUI-SLICE-1: mission-timer + comm-video panels.
 		static bool	imguiTimerEnabled();
 		static bool	imguiVideoEnabled();
-		void	renderTimerImGui( const char* buffer, unsigned long color );
+		void	renderTimerImGui( const char* buffer, unsigned long color, bool urgentBlink );
 		void	renderVideoImGui();
 		void	renderMissionStatus( bool bRender){ renderStatusInfo = bRender; }		
 		
