@@ -196,10 +196,11 @@ static void append_minidump_note(void)
 }
 
 // Writes the minidump
-static void write_minidump(EXCEPTION_POINTERS* ep)
+static void write_minidump(EXCEPTION_POINTERS* ep, bool handToCrashpad = false)
 {
     g_minidump_path[0] = 0;
-    if (ep && g_crashpad_filter && crashpad_active()) {
+    // Crashpad's filter terminates the process: it runs last, after the local report and the dialog, and never for a synthetic fatal.
+    if (ep && handToCrashpad && g_crashpad_filter && crashpad_active()) {
         __try { g_crashpad_filter(ep); }
         __except (EXCEPTION_EXECUTE_HANDLER) {}
         if (crashpad_newest_dump(g_minidump_path, sizeof g_minidump_path)) {
@@ -896,7 +897,10 @@ static LONG WINAPI crashbundle_filter(EXCEPTION_POINTERS* ep)
         build_crash_folder();
 
         // Preserve the dump before any best-effort diagnostics can fault on damaged heap/stack state.
-        write_minidump(ep);
+        const DWORD code = ep->ExceptionRecord->ExceptionCode;
+        const bool synthetic = code == 0xE0004D45u || code == 0xE0004D46u;
+        const bool viaCrashpad = !synthetic && g_crashpad_filter && crashpad_active();
+        if (!viaCrashpad) write_minidump(ep);
 
         // 1) Build crash.txt content (also printed to stderr)
         static char crashtxt[32 * 1024];
@@ -922,6 +926,7 @@ static LONG WINAPI crashbundle_filter(EXCEPTION_POINTERS* ep)
 
         // 6) Either terminate now (headless soak/harness) or show the dialog.
         if (g_cfg.crash_fast_exit) {
+            if (viaCrashpad) write_minidump(ep, true);   // terminates when the handler takes the dump
             // Loud, single-line, parseable marker to stderr (always live) so the
             // watching harness/MCP detects the crash + bundle path immediately,
             // then exit WITHOUT the modal dialog (no WaitForExit-timeout wait).
@@ -939,6 +944,7 @@ static LONG WINAPI crashbundle_filter(EXCEPTION_POINTERS* ep)
         }
         // Modal dialog — blocks until user dismisses (interactive runs only).
         show_crash_dialog(g_crash_txtA, g_crash_folderW, g_crash_folderA);
+        if (viaCrashpad) write_minidump(ep, true);
     }
     __except(EXCEPTION_EXECUTE_HANDLER) {
         // swallow any fault inside the filter; the OS still owns the crash.
