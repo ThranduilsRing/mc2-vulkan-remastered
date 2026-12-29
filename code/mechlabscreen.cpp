@@ -269,7 +269,7 @@ MechLabScreen::~MechLabScreen()
 int MechLabScreen::init( FitIniFile& file )
 {
 	if ( saveDlg )// already initialized
-		return -1;
+		return 0;	// not a failure: the reload path still re-enters the screen
 
 	ComponentListItem::init( file );
 
