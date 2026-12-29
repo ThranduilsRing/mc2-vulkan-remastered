@@ -8,6 +8,7 @@
 #include "../../code/net/runtime.h"
 #include "../../code/game_editor.h"
 #include "../../code/net/user_paths.h"
+#include "../../code/prefs_init.h"
 #include "load_scope.h"
 #include "load_status.h"
 #include "diagnostic_trace.h"
@@ -1001,6 +1002,9 @@ int gameos_main(int argc, char** argv)
                     std::filesystem::copy_file(name, mc2::net::userFile(name),
                                                std::filesystem::copy_options::skip_existing);
             }
+            // A fresh profile gets the factory settings of the installation (hiprefs.cfg, else minprefs.cfg) before the
+            // player settings are read below; existing user files are not replaced.
+            mc2::prefs::initPreferences(mc2::net::userDirectory, ".");
         }
     } catch (const std::exception& error) {
         std::fprintf(stderr, "Cannot initialize user settings: %s\n", error.what());

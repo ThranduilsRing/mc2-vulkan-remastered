@@ -40,23 +40,27 @@ inline void forceNonWeaponEffectsOn(const std::filesystem::path& cfg)
 }
 
 // Returns true when options.cfg was created by this call.
-inline bool initPreferences(const std::filesystem::path& dir)
+// `factory` is where hiprefs.cfg and minprefs.cfg live (the installation); `dir` is where the user's files go. They differ on
+// Linux and macOS, where the user folder starts empty. Existing files in `dir` are never replaced (except the first-run
+// options.cfg/orgprefs.cfg seed described above).
+inline bool initPreferences(const std::filesystem::path& dir, const std::filesystem::path& factory)
 {
 	namespace fs = std::filesystem;
 	std::error_code ec;
 	bool created = false;
 	if (!fs::exists(dir / "options.cfg", ec)) {
-		const fs::path src = fs::exists(dir / "hiprefs.cfg", ec) ? dir / "hiprefs.cfg" : dir / "minprefs.cfg";
+		const fs::path src = fs::exists(factory / "hiprefs.cfg", ec) ? factory / "hiprefs.cfg" : factory / "minprefs.cfg";
 		copyPref(src, dir / "orgprefs.cfg", false);
 		created = copyPref(src, dir / "options.cfg", false);
 		forceNonWeaponEffectsOn(dir / "orgprefs.cfg");
 		forceNonWeaponEffectsOn(dir / "options.cfg");
 	}
 	if (!fs::exists(dir / "orgprefs.cfg", ec))
-		copyPref(dir / "minprefs.cfg", dir / "orgprefs.cfg", true);
+		copyPref(factory / "minprefs.cfg", dir / "orgprefs.cfg", true);
 	if (!fs::exists(dir / "prefs.cfg", ec))
 		std::ofstream(dir / "prefs.cfg", std::ios::binary).close();
 	return created;
 }
+inline bool initPreferences(const std::filesystem::path& dir) { return initPreferences(dir, dir); }
 
 }  // namespace mc2::prefs
