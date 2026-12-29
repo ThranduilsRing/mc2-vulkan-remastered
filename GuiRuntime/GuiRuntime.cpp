@@ -10,6 +10,7 @@
 #include "../mclib/file.h"
 #include "../code/net/user_paths.h"
 #include "GuiWindowPolicy.h"
+#include "../gui/menu_focus.h"
 #include "Gates/render_options.h"
 #include "TuneMode.h"
 #include <optional>
@@ -575,6 +576,15 @@ void GuiRuntime::NewFrame() {
     const bool liftNoMouse = input::scriptActive() && (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_NoMouse);
     if (liftNoMouse) ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
     ui_script::frame();
+    {
+        // One keyboard owner: inside an Options focus group the legacy ring holds Tab/Enter/Space, so ImGui nav is off (a text field keeps its keys).
+        static bool s_navStripped = false;
+        ImGuiIO& navIo = ImGui::GetIO();
+        const bool strip = mc2::menufocus::legacyOwnsKeyboard() && !navIo.WantTextInput;
+        if (strip) navIo.ConfigFlags &= ~ImGuiConfigFlags_NavEnableKeyboard;
+        else if (s_navStripped) navIo.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+        s_navStripped = strip;
+    }
     { mc2_hitch2::Scope hitchImgui("gui.imguiNewFrame"); ImGui::NewFrame(); }
     if (liftNoMouse) ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouse;
     if (!s_editorMode) {

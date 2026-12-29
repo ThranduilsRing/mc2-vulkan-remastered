@@ -164,3 +164,13 @@ TEST_CASE("menu focus/keyboard activation hand-off reaches only the owning scree
     CHECK(id == 4242);
     CHECK_FALSE(mf::takeActivated(&missionPage, id));   // taken: a held key never repeats it
 }
+
+TEST_CASE("menu focus/the focus ring is the one keyboard owner while a group is open") {
+    int parent = 0, tabPage = 0;
+    mf::setGroup(&parent, &tabPage, false);
+    CHECK_FALSE(mf::legacyOwnsKeyboard());   // no group: ImGui keeps its navigation
+    mf::setGroup(&parent, &tabPage, true);
+    CHECK(mf::legacyOwnsKeyboard());         // Options open: ImGui does not also act on Tab / Enter / Space
+    mf::setGroup(&parent, &tabPage, false);
+    CHECK_FALSE(mf::legacyOwnsKeyboard());
+}
