@@ -345,13 +345,8 @@ class Building : public TerrainObject
  
 		virtual bool isLookoutTower (void)
 		{
-			BuildingTypePtr bldgType = (static_cast<BuildingTypePtr>(getObjectType()));
-			if (bldgType->lookoutTowerRange > 0.0f)
-			{
-				return true;
-			}
-				
-			return false;
+			ObjectTypePtr type = getObjectType();
+			return type && type->getObjectTypeClass() == BUILDING_TYPE && static_cast<BuildingTypePtr>(type)->lookoutTowerRange > 0.0f;
 		}
 		
 		virtual float getRefitPoints(void) 
