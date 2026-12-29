@@ -246,6 +246,7 @@ struct ColorPropIsland : mc2vk::IslandState {
     bool authoredReady = false;
     bool authoredAttempted = false;
     std::array<uint32_t, 2> materialFeedKeys{};
+    mc2::prop_buckets::GroupRetry retryOff, retryOn;   // a bucket whose upload failed or was dropped is imported again a few times per map, never every frame
     bool packetMaterialsReady = false;
     // FENCE-UVSCALE-1: per-packet UV sub-region scale, same indexing as
     // packetLayerOff/On above. Default 1.0 (no crop) until the feed populates
@@ -1813,6 +1814,7 @@ extern "C" void mc2_vk_color_prop_island_invalidate_geometry() {
     s->authoredReady = false;
     s->authoredAttempted = false;
     s->materialFeedKeys = {};
+    s->retryOff = s->retryOn = {};
     s->packetMaterialsReady = false;
     s->packetMaterialIds.clear();
     s->packetDoubleSided.clear();
@@ -1864,11 +1866,10 @@ static bool prepare_mission_resources(ColorPropIsland* s) {
     if (s->wantMaterial && s->tier1) {
         Mc2ColorPropMaterialFeed mf{};
         if (mc2_color_prop_island_get_material_feed(&mf) && mf.arrayKeyOff != 0 && !mf.bucketed) {
-            static uint32_t lostReimports = 0;   // a bucket whose upload was dropped is imported again a few times per map, never every frame
             const std::array<uint32_t, 2> keys{mf.arrayKeyOff, mf.arrayKeyOn};
             if (s->materialFeedKeys != keys) {
                 s->materialFeedKeys = keys;
-                lostReimports = 0;
+                s->retryOff = s->retryOn = {};
                 s->authoredAttempted = false;
                 s->packetMaterialsReady = false;
             }
@@ -1885,18 +1886,16 @@ static bool prepare_mission_resources(ColorPropIsland* s) {
             };
             bool offHeld = bucketsHeld(s->albedoTexture, s->albedoOffBuckets);
             bool onHeld = bucketsHeld(s->albedoOnTexture, s->albedoOnBuckets);
-            const bool lostBudgetSpent = s->materialReady && s->materialReadyOn && (!offHeld || !onHeld) && lostReimports++ >= 3;
-            if (lostBudgetSpent) {
-                // The retry budget is spent: stop advertising the lost arrays (flat-teal fail-soft, no stale hash/RT views).
-                s->materialReady = false;
-                s->materialReadyOn = false;
-                s->albedoGlTexImported = 0;
-                s->albedoOnGlTexImported = 0;
-                write_descriptors(s);
-            }
-            if (lostBudgetSpent || lostReimports > 3) return true;
-            if (s->materialReady && s->materialReadyOn &&
-                s->albedoGlTexImported == mf.arrayKeyOff && s->albedoOnGlTexImported == mf.arrayKeyOn && offHeld && onHeld) return true;
+            // Each group has its own retry budget. A spent budget stops advertising that group's lost arrays
+            // (flat-teal fail-soft, no stale hash/RT views) and leaves the other group alone.
+            const bool offLostSpent = s->materialReady && !offHeld && s->retryOff.fail();
+            const bool onLostSpent = s->materialReadyOn && !onHeld && s->retryOn.fail();
+            if (offLostSpent) { s->materialReady = false; s->albedoGlTexImported = 0; }
+            if (onLostSpent) { s->materialReadyOn = false; s->albedoOnGlTexImported = 0; }
+            if (offLostSpent || onLostSpent) write_descriptors(s);
+            const bool offSettled = s->retryOff.spent() || (s->materialReady && s->albedoGlTexImported == mf.arrayKeyOff && offHeld);
+            const bool onSettled = s->retryOn.spent() || (s->materialReadyOn && s->albedoOnGlTexImported == mf.arrayKeyOn && onHeld);
+            if (offSettled && onSettled) return true;
             bool changed = false;
             // The night emission colours of the type table, once per map (like the material arrays).
             if (!s->hotReady && mf.typeHotColors && mf.typeCount > 0) {
@@ -1907,7 +1906,7 @@ static bool prepare_mission_resources(ColorPropIsland* s) {
                 }
             }
             // ---- alpha-OFF (class 0): textured layer per type -> s_texArrayOff. ----
-            if (!s->materialReady || s->albedoGlTexImported != mf.arrayKeyOff || !offHeld) {
+            if (!s->retryOff.spent() && (!s->materialReady || s->albedoGlTexImported != mf.arrayKeyOff || !offHeld)) {
                 std::vector<int32_t> layerTbl(mf.typeCount, -1);
                 for (uint32_t t = 0; t < mf.typeCount; ++t) {
                     if (mf.typeAlphaClass[t] == 0 && mf.typeAlbedoLayer[t] >= 0)
@@ -1922,6 +1921,7 @@ static bool prepare_mission_resources(ColorPropIsland* s) {
                     imported = cp_import_albedo_array(s, cp_target_off(s, b), mf.arrayKeyOff, &mf.albedoOff[b]);
                 }
                 s->materialReady = imported;
+                if (!imported) s->retryOff.fail();
                 if (imported) {
                     s->albedoOffBuckets = buckets;
                     for (uint32_t b = buckets; b < mc2::prop_buckets::kMaxBuckets; ++b) s->albedoTexture[b] = {};
@@ -1963,7 +1963,7 @@ static bool prepare_mission_resources(ColorPropIsland* s) {
             // ---- alpha-ON (class 1): the alpha-MIXED buildings. typeAlbedoLayer[t] is
             // ALREADY group-relative into s_texArrayOn for class-1 types, so the same
             // table shape works with the alpha-ON array + a 0.5 alpha-test in the FS. ----
-            if ((!s->materialReadyOn || s->albedoOnGlTexImported != mf.arrayKeyOn || !onHeld) && mf.arrayKeyOn != 0) {
+            if (!s->retryOn.spent() && (!s->materialReadyOn || s->albedoOnGlTexImported != mf.arrayKeyOn || !onHeld) && mf.arrayKeyOn != 0) {
                 std::vector<int32_t> layerOnTbl(mf.typeCount, -1);
                 for (uint32_t t = 0; t < mf.typeCount; ++t) {
                     if (mf.typeAlphaClass[t] == 1 && mf.typeAlbedoLayer[t] >= 0)
@@ -1979,6 +1979,7 @@ static bool prepare_mission_resources(ColorPropIsland* s) {
                     imported = cp_import_albedo_array(s, cp_target_on(s, b), mf.arrayKeyOn, &mf.albedoOn[b]);
                 }
                 s->materialReadyOn = imported;
+                if (!imported) s->retryOn.fail();
                 if (imported) {
                     s->albedoOnBuckets = buckets;
                     for (uint32_t b = buckets; b < mc2::prop_buckets::kMaxBuckets; ++b) s->albedoOnTexture[b] = {};

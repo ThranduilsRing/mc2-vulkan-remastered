@@ -65,4 +65,12 @@ inline Plan planBuckets(std::span<const Dims> members, uint32_t maxBuckets) {
     return plan;
 }
 
+// Failed or lost uploads of one material group (alpha-OFF or alpha-ON): a few retries per map, never every frame.
+// Each group counts alone, so a rejected group never switches off an uploaded one.
+struct GroupRetry {
+    uint32_t tries = 0;
+    constexpr bool spent() const { return tries > 3; }
+    constexpr bool fail() { return ++tries > 3; }
+};
+
 }  // namespace mc2::prop_buckets
