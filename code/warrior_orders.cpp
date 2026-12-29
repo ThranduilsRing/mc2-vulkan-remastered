@@ -86,6 +86,8 @@ long MechWarrior::orderMoveToPoint (bool unitOrder, bool setTacOrder, long origi
 		moveParams |= MOVEPARAM_ESCAPE_TILE;
 	if (jump)
 		moveParams |= MOVEPARAM_JUMP;
+	if (origin == ORDER_ORIGIN_PLAYER && getVehicle()->getMoveType() == MOVETYPE_AIR)
+		moveParams |= MOVEPARAM_EXACT_GOAL;	// an assigned air destination is already valid; ground adjustment must not move it again
 	if (setTacOrder && (origin == ORDER_ORIGIN_PLAYER))
 		if (!unitOrder || (getPoint() == getVehicle()))
 			moveParams |= MOVEPARAM_RADIO_RESULT;

@@ -870,13 +870,27 @@ int MissionInterfaceManager::handleOrders( TacticalOrder& order)
 			if (pMover->isSelected() && commanderIsHome(pMover->getCommander()))
 				numMovers++;
 		}
+		if (numMovers > 0 && selectionIsHelicopters()) {
+			// Air destinations ignore ground passability: spread a group on a small ring around the clicked point.
+			const glm::vec3 centre = order.getWayPoint(0);
+			for (long i = 0; i < numMovers; i++) {
+				moveGoals[i] = centre;
+				if (numMovers > 1) {
+					const float angle = 6.2831853f * static_cast<float>(i) / static_cast<float>(numMovers);
+					moveGoals[i].x += std::cos(angle) * Terrain::worldUnitsPerVertex;
+					moveGoals[i].y += std::sin(angle) * Terrain::worldUnitsPerVertex;
+				}
+			}
+		}
+		else {
 		const long found = MoverGroup::calcMoveGoals(order.getWayPoint(0), numMovers, moveGoals);
-		if (found <= 0 && !selectionIsHelicopters()) {
+		if (found <= 0) {
 			soundSystem->playDigitalSample( INVALID_GUI );
 			return 0;
 		}
 		for (long i = std::max(found, 0L); i < numMovers; i++)
 			moveGoals[i] = order.getWayPoint(0);
+		}
 		isMoveOrder = true;
 	}
 
