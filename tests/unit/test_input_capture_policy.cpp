@@ -261,6 +261,17 @@ TEST_CASE("input_capture_policy: press while captured is Free through release") 
     CHECK(pointer.edge(Edge::Free, 1, pointer.sample(0, false)) == Edge::Free);
 }
 
+TEST_CASE("input_capture_policy: the pad keeps the menu pointer through an idle stick until the mouse moves") {
+    input::capture::PadPointerKeep keep;
+    CHECK_FALSE(keep.active(false, false));   // nothing done yet: the mouse owns the pointer
+    CHECK(keep.active(true, false));
+    keep.padActed();
+    CHECK(keep.active(false, false));         // stick idle, A not yet pressed: the pad pointer still stands
+    CHECK(keep.active(false, true));          // so the press lands on the retained position
+    keep.mouseMoved();
+    CHECK_FALSE(keep.active(false, false));
+}
+
 TEST_CASE("gui_window_policy: the pad cursor keeps its place through the release of A") {
     gui_window_policy::PadPointer pad;
     auto s = pad.step(true, 0.25f, 0.5f, true, true);   // press over a page ImGui owns

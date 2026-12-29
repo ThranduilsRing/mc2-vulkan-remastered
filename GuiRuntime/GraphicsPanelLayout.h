@@ -308,6 +308,8 @@ inline constexpr bool presetRowFitsPageButtons(float presetEndX, float contentMa
 
 // Custom Color rows are kColorRowPitch apart for a frame of the stock text size; larger text grows the pitch by this many page units per row
 // (frame height and the 1.5 spacing in pixels, ky = pixels per page unit). The hex row follows three pitches down, the lower controls four.
+// The frame height of a slider row as ImGui draws it: the atlas font px times the Text size multiplier (GuiRuntime applies it to the font scale).
+inline constexpr float colorFramePx(float fontPx, float textMul, float framePadY, float ky) { return fontPx * textMul + 2.f * framePadY * ky; }
 inline constexpr float colorRowGrow(float framePx, float ky) {
     const float grow = (framePx + 1.5f * ky) / ky - static_cast<float>(kColorRowPitch);
     return grow > 0.f ? grow : 0.f;

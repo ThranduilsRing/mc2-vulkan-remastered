@@ -139,6 +139,15 @@ inline bool startsWidgetDrag(bool dragging, bool anchorInside) {
     return dragging && anchorInside;
 }
 
+// The menu pointer belongs to the pad from its first cursor move or press until the physical mouse moves: an idle stick must not hand the
+// pointer back to a mouse that rests elsewhere.
+struct PadPointerKeep {
+    bool kept = false;
+    void padActed() { kept = true; }
+    void mouseMoved() { kept = false; }
+    bool active(bool moved, bool pressed) const { return moved || pressed || kept; }
+};
+
 } // namespace capture
 } // namespace input
 

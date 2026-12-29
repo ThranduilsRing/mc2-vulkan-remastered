@@ -209,7 +209,8 @@ TEST_CASE("graphics layout/unit colours palette and CUSTOM COLOR panel stay insi
 
 TEST_CASE("graphics layout/Custom Color rows grow with the text and the preset row yields to the page buttons") {
     CHECK(gl::colorRowGrow(12.5f * 1.34f, 1.34f) == 0.f);   // stock text: the rows keep their pitch
-    const float ky = 1.34f, frame200 = 24.f + 2.f * gl::metrics().framePadY * ky;   // 200% text at 1280x800
+    const float ky = 1.34f, frame200 = gl::colorFramePx(12.f, 2.f, gl::metrics().framePadY, ky);   // 200% text at 1280x800: the atlas font times the Text size
+    CHECK(frame200 > gl::colorFramePx(12.f, 1.f, gl::metrics().framePadY, ky) + 11.f);   // the multiplier reaches the frame the rows are measured against
     const float grow = gl::colorRowGrow(frame200, ky);
     CHECK(grow > 0.f);
     CHECK((frame200 + 1.5f * ky) / ky <= gl::kColorRowPitch + grow + 0.001f);   // a row no longer starts inside the one above

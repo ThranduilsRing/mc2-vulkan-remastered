@@ -136,7 +136,18 @@ inline bool inGroup(const void* screen) { return screen && (groupSlot().parent =
 // ONE KEYBOARD OWNER (review 12-28): while a screen runs a focus group (Options) the focus ring above is the only owner of Tab, the
 // arrows, Enter and Space for the whole key cycle. ImGui's own keyboard navigation stands down (text entry aside), so one Space cannot
 // press an ImGui swatch on its press and a legacy button on its release.
-inline bool legacyOwnsKeyboard() { return groupSlot().parent != nullptr; }
+// The Options screen claims the keyboard on every frame it updates; the GUI layer takes the claim once per frame, so a claim never outlives the
+// screen (cancel, accept, a crash-free teardown) by more than a frame and no other group (mission selection) holds it.
+inline bool& keyboardClaimSlot() {
+    static bool claimed = false;
+    return claimed;
+}
+inline void claimKeyboard() { keyboardClaimSlot() = true; }
+inline bool takeKeyboardClaim() {
+    const bool claimed = keyboardClaimSlot();
+    keyboardClaimSlot() = false;
+    return claimed;
+}
 
 inline bool wrapsPast(const std::vector<Item>& items, int current, int dir) {
     const std::vector<int> order = readingOrder(items);

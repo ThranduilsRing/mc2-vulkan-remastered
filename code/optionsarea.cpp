@@ -1,6 +1,7 @@
 #include "imgui.h"
 #include "imgui_internal.h"   // SetWindowHitTestHole (before the engine headers: they define Min / Max macros)
 #include <memory>
+#include "../GuiRuntime/GuiWindowPolicy.h"
 #include "Gates/preferences_legacy.h"
 #define OPTIONSAREA_CPP
 /*************************************************************************************************\
@@ -451,6 +452,7 @@ void OptionsXScreen::update()
 	}
 
 	mc2::menufocus::setGroup( this, tabAreas[curTab].get(), tabAreas[curTab]->hasDefsUiPage() );   // ACCESS-10: parent and tab page share one focus ring
+	mc2::menufocus::claimKeyboard();   // while Options updates, its focus ring is the only keyboard owner
 	LogisticsScreen::update();
 	// CANCEL restored prefs this frame: the tab must not copy its sliders back over them.
 	if ( bShowWarning || bSaveError || bDone )
@@ -2163,8 +2165,9 @@ void OptionsGamePlay::drawUnitColors()
 	ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 0.f);
 	// Larger text makes the slider frames taller than the row pitch: the rows spread (grow page units per row), the lower controls follow,
 	// and the panel scrolls when they no longer fit the region.
-	const float estFramePx = static_cast<float>(gl::uiFontPx(gl::metrics().font, ky)) + 2.f * gl::metrics().framePadY * ky;
-	const float grow = colorPanelOpen ? gl::colorRowGrow(estFramePx, ky) : 0.f;
+	const float textMul = gui_window_policy::textScaleForOption(mc2::options::current().textScale);
+	const float estFramePx = gl::colorFramePx(static_cast<float>(gl::uiFontPx(gl::metrics().font, ky)), textMul, gl::metrics().framePadY, ky);
+	float grow = colorPanelOpen ? gl::colorRowGrow(estFramePx, ky) : 0.f;
 	const bool scrolls = grow > 0.f;
 	const bool open = ImGui::Begin("##options_gameplay_colors", nullptr,
 		ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings |
@@ -2177,6 +2180,8 @@ void OptionsGamePlay::drawUnitColors()
 		ImFont* const font = static_cast<ImFont*>(GuiRuntime::FindUiFont("agency", gl::uiFontPx(gl::metrics().font, ky)));
 		ImGui::PushFont(font);
 		ImDrawList* const dl = ImGui::GetWindowDrawList();
+		if (colorPanelOpen)
+			grow = gl::colorRowGrow(ImGui::GetFrameHeight(), ky);   // the drawn frame (the pushed font and padding), not the estimate
 		const float scrollY = ImGui::GetScrollY();
 		const auto P = [&](float x, float y) { return ImVec2(px + x * kx, py + y * ky - scrollY); };
 		const auto Pfixed = [&](float x, float y) { return ImVec2(px + x * kx, py + y * ky); };

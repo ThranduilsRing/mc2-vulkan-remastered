@@ -264,9 +264,12 @@ static std::optional<int> sdl2idx(int button) {
     return static_cast<int>(found - std::begin(kSlotButtons));
 }
 
+static capture::PadPointerKeep s_padKeep;   // the pad's menu pointer holds until the physical mouse moves
+
 void handleMouseMotion(const SDL_Event* event) {
     assert(event);
     const auto& motion = event->motion;
+    s_padKeep.mouseMoved();
     g_mouse_info.x_ = motion.x;
     g_mouse_info.y_ = motion.y;
     g_mouse_info.rel_x_ = motion.xrel;
@@ -370,7 +373,8 @@ static void stepGamepad(MouseInfo* mi) {
 bool padPointerNorm(float* nx, float* ny, bool* down) {
     if (g_script.active || gos::visual_capture::gameOwnsCamera || !g_sdl_window) return false;
     const bool moved = s_padSynth.cursorDx != 0.0f || s_padSynth.cursorDy != 0.0f;
-    if (!moved && !s_padSynth.mouse[0]) return false;
+    if (moved || s_padSynth.mouse[0]) s_padKeep.padActed();
+    if (!s_padKeep.active(moved, s_padSynth.mouse[0])) return false;
     int winW = 0, winH = 0;
     SDL_GetWindowSize(g_sdl_window, &winW, &winH);
     if (winW <= 0 || winH <= 0) return false;

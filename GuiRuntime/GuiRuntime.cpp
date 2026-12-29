@@ -580,7 +580,7 @@ void GuiRuntime::NewFrame() {
         // One keyboard owner: inside an Options focus group the legacy ring holds Tab/Enter/Space, so ImGui nav is off (a text field keeps its keys).
         static bool s_navStripped = false;
         ImGuiIO& navIo = ImGui::GetIO();
-        const bool strip = mc2::menufocus::legacyOwnsKeyboard() && !navIo.WantTextInput;
+        const bool strip = mc2::menufocus::takeKeyboardClaim() && !navIo.WantTextInput;
         if (strip) navIo.ConfigFlags &= ~ImGuiConfigFlags_NavEnableKeyboard;
         else if (s_navStripped) navIo.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
         s_navStripped = strip;
