@@ -275,6 +275,8 @@ TEST_CASE("campaign menu/Solo Missions offers each playable mission of every ins
     CHECK((pack.empty() && stem.empty()));
     CHECK_FALSE(splitPackMission("keid::campaign", pack, stem));
     CHECK(modMissionEntries(scanModCampaigns(root), [](std::string_view id) { return id == "keid"; }).empty());
+    put(root / "keid" / ".release-packs", "paks/shared-7.mc2pak\n");
+    CHECK(modMissionEntries(scanModCampaigns(root)).empty());
     fs::remove_all(root.parent_path());
 }
 
