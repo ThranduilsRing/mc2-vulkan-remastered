@@ -577,7 +577,7 @@ void ModifyUnitOrderAction::capture( Unit* unit )
 {
 	if ( !unit )
 		return;
-	m_unitId = unit->getID();
+	m_unitId = unit->instanceId();
 	EditorOrderSnapFromUnit( unit, m_before.orderType, m_before.stance, m_before.waypoints );
 	m_before.authored = unit->isOrderAuthored();
 }
@@ -601,7 +601,7 @@ bool ModifyUnitOrderAction::apply( const Snap& s )
 	for ( auto it = list.begin(); it != list.end(); it++ )
 	{
 		Unit* u = *it;
-		if ( !u || u->getID() != m_unitId )
+		if ( !u || u->instanceId() != m_unitId )
 			continue;
 		u->setOrderType( s.orderType );
 		u->setStance( s.stance );

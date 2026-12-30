@@ -26,6 +26,7 @@ class Action;
 #endif
 
 #include <vector>
+#include <cstdint>
 
 class Action
 {
@@ -171,7 +172,7 @@ public:
 private:
     struct Snap { int orderType; int stance; bool authored; std::vector<glm::vec3> waypoints; };
     bool apply( const Snap& s );
-    long m_unitId;
+    std::uint64_t m_unitId;
     Snap m_before;
     Snap m_after;
 };
