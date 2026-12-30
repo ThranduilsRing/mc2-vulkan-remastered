@@ -529,6 +529,12 @@ int EditorInterface::SaveAs()
 		{
 			char stem[1024];
 			_splitpath( pakName.c_str(), nullptr, nullptr, stem, nullptr );
+			// FullPathFileName adds no suffix a name already ends in: "raid.height.tga" would put two different terrain files into one.
+			if ( strlen( stem ) >= 4 && _stricmp( stem + strlen( stem ) - 4, ".tga" ) == 0 )
+			{
+				if ( !g_cliSuppressModals ) AfxMessageBox( "A mission name cannot end in .tga." );
+				return IDCANCEL;
+			}
 			// The terrain copies below land on these files; one that exists while this mission does not belongs to another mission.
 			bool companionExists = false;
 			{
