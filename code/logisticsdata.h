@@ -295,6 +295,9 @@ public:
 	std::string			getCurrentMissionDescription();
 	int					getAvailableMissions( const char** missionNames, long& count );
 	int					getCurrentMissions( const char** missionNames, long& count );
+	int					missionPageCount() const { return missionInfo ? missionInfo->missionPageCount() : 1; }
+	int					missionPageIndex() const { return missionInfo ? missionInfo->missionPageIndex() : 0; }
+	void				cycleMissionPage( int step ) { if ( missionInfo ) missionInfo->cycleMissionPage( step ); }
 	bool				getMissionAvailable( mc2::czstring missionName );
 	std::string			getMissionPurchaseFile( mc2::czstring missionName ) const;
 	std::string			getCurrentMissionFriendlyName( );

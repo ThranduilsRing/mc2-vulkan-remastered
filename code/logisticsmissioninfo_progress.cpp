@@ -52,6 +52,23 @@ long LogisticsMissionInfo::getAvailableMissions( const char** missions, int& num
 	return 0;
 }
 
+int LogisticsMissionInfo::missionPageCount() const
+{
+	if ( !groups || currentStage < 0 || currentStage >= groupCount )
+		return 1;
+	int open = 0;
+	for ( const auto& info : groups[currentStage].infos )
+		if ( !info->hidden && !info->completed )
+			++open;
+	return open > kMaxMissionsShown ? ( open + kMaxMissionsShown - 1 ) / kMaxMissionsShown : 1;
+}
+
+void LogisticsMissionInfo::cycleMissionPage( int step )
+{
+	const int pages = missionPageCount();
+	missionPage = pages > 1 ? ( ( missionPage + step ) % pages + pages ) % pages : 0;
+}
+
 long LogisticsMissionInfo::getCurrentMissions( const char** missions, int& numberOfEm )
 {
 	if ( !groups || currentStage < 0 || currentStage >= groupCount )
@@ -70,11 +87,21 @@ long LogisticsMissionInfo::getCurrentMissions( const char** missions, int& numbe
 
 	if ( std::ssize( shown ) > kMaxMissionsShown )
 	{
+		const int pages = missionPageCount();
 		// The page has six markers: open missions first (a mandatory one is never left out), then finished ones, each in the author's order.
 		const auto rank = []( const MissionInfo* m ) { return m->completed ? 2 : ( m->mandatory ? 0 : 1 ); };
 		std::vector<const MissionInfo*> byRank = shown;
 		std::stable_sort( byRank.begin(), byRank.end(), [&]( const MissionInfo* a, const MissionInfo* b ) { return rank( a ) < rank( b ); } );
-		byRank.resize( kMaxMissionsShown );
+		if ( pages > 1 )
+		{
+			// Open missions only, a page of six each; the finished ones are not paged through.
+			const int open = static_cast<int>( std::ranges::count_if( shown, []( const MissionInfo* m ) { return !m->completed; } ) );
+			const int first = ( missionPage % pages ) * kMaxMissionsShown;
+			byRank.erase( byRank.begin() + std::min( open, first + kMaxMissionsShown ), byRank.end() );
+			byRank.erase( byRank.begin(), byRank.begin() + first );
+		}
+		else
+			byRank.resize( kMaxMissionsShown );
 		std::vector<const MissionInfo*> kept;
 		for ( const MissionInfo* m : shown )
 			if ( !m->completed && std::find( byRank.begin(), byRank.end(), m ) != byRank.end() )
@@ -411,6 +438,7 @@ void LogisticsMissionInfo::setMissionComplete( bool pay )
 	lastMissionName = currentMissionName;
 	dropWeight = {};	// bought drop weight was for the mission just finished
 	creditedAllowance = 0;	// the mission now named is not paid until it is picked
+	missionPage = 0;
 
 	MissionGroup* pGroup = &groups[currentStage];
 	if ( pay && pGroup && currentMission > -1 )	// a skipped mission (skipMission) leaves its C-Bills unpaid

@@ -82,6 +82,7 @@ void LogisticsMissionInfo::clear()
 	groupCount = 0;
 	CBills = 0;
 	creditedAllowance = 0;
+	missionPage = 0;
 	dropWeight = {};
 	rules = mc2::rules::GameRules{};
 	rulesHaveAi = false;
