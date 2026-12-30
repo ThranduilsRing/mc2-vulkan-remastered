@@ -11,6 +11,7 @@
 // MasterComponent type.
 
 #include "equipment_registry.h"
+#include "component_rules.h"
 #include "unitprofile.h"           // mc2UnitProfileDataEnabled()
 #include "cmponent.h"              // MasterComponent + masterList
 #include "inifile.h"               // FitIniFile (EQUIPMENT-SOURCE-FLIP-SWITCH-1 overlay)
@@ -593,6 +594,16 @@ size_t applyEquipmentAddFillIfEnabled(float baseSensorRange) {
             char bucket[32] = {0};
             if (gen.readIdString("RangeBucket", bucket, sizeof(bucket) - 1) == NO_ERR)
                 rf.rangeOrdinal = mc2GeneratedRangeBucketToOrdinal(bucket, -1);
+        }
+        if (componentFormToKind(rf.formOrdinal) == EQ_WEAPON && rf.rangeOrdinal < 0 &&
+            !(rf.formOrdinal == std::to_underlying(CFORM_WEAPON_MISSILE) && mc2::components::defensive(rf.damage, 255))) {
+            ModderFinding f;
+            f.message = "ADD weapon needs a recognized range";
+            f.source = "add-fill"; f.file = defPath; f.id = qid;
+            f.field = "RangeBucket"; f.expected = "short, medium or long";
+            f.fallback = "row not filled";
+            reportAddFinding(f);
+            continue;
         }
         if (gen.seekBlock("WeaponAmmo") == NO_ERR) {
             if (gen.readIdLong("AmmoMasterId", lv) == NO_ERR)
