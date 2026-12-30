@@ -2144,7 +2144,7 @@ void drawHud(GameTacMap* radarSource) {
 				if (!(g.groups.mask[i] & (1u << q))) continue;
 				++members;
 				const long w = g.mech->numOther + i;
-				if (g.mech->inventory[w].disabled || !g.mech->inventory[w].health) continue;
+				if (g.mech->inventory[w].disabled || !g.mech->inventory[w].health || g.mech->getWeaponShots(w) == 0) continue;
 				if (g.mech->inventory[w].readyTime - mc2::render_view::clock().scenarioTime <= 0.0f) ++ready;
 			}
 			const ImU32 pc = members == 0 ? IM_COL32(60, 70, 62, 160) : ready == members ? IM_COL32(90, 240, 120, 245) : IM_COL32(240, 170, 50, 235);
