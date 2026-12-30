@@ -689,52 +689,32 @@ glm::vec3 Mover::relativePosition (float angle, float distance, unsigned long fl
 
 	// First, we need to calc the delta vector--how much we extend
 	// the ray everytime we check the map cell for clear placement.
-	deltaVector = glm::normalize(deltaVector);
+	const float maxLength = glm::length(deltaVector);
+	if (maxLength > 0.0f)
+		deltaVector /= maxLength;
 	float cellLength = Terrain::worldUnitsPerCell;
 	cellLength *= 0.5;
 	deltaVector *= cellLength;
-	if (glm::length(deltaVector) == 0.0)
+	if (cellLength <= 0.0f)
 		return(curPos);
 
-	// Determine the max length the ray must be cast...
-	float maxLength = distance_from(goal, start);
-
-	// We'll start at the target, and if it's blocked, we'll move
-	// toward our start location, looking for the first valid/open
-	// cell...
 	glm::vec3 curPoint = start;
-	glm::vec3 curRay;
-	curRay = glm::vec3(0.0f);
 	float rayLength = 0.0;
 
 	int cellR = 0, cellC = 0;
 	land->worldToCell(curPoint, cellR, cellC);
 	bool cellClear = GameMap->getPassable(cellR, cellC);
 
-	glm::vec3 lastGoodPoint = curPoint;
-	if (flags & RELPOS_FLAG_PASSABLE_START)
-		while (cellClear && (rayLength < maxLength)) {
-			lastGoodPoint = curPoint;
-			curPoint += deltaVector;
-			curRay = curPoint - start;
-			rayLength = glm::length(curRay);
-
-			land->worldToCell(curPoint, cellR, cellC);
-			cellClear = GameMap->getPassable(cellR, cellC);
-		}
-	else
-		while (!cellClear && (rayLength < maxLength)) {
-			lastGoodPoint = curPoint;
-			curPoint += deltaVector;
-			curRay = curPoint - start;
-			rayLength = glm::length(curRay);
-
-			land->worldToCell(curPoint, cellR, cellC);
-			cellClear = GameMap->getPassable(cellR, cellC);
-		}
-
-	curPoint.x = lastGoodPoint.x;
-	curPoint.y = lastGoodPoint.y;
+	const bool forward = (flags & RELPOS_FLAG_PASSABLE_START) != 0;
+	while (cellClear == forward && rayLength < maxLength) {
+		rayLength += cellLength;
+		const glm::vec3 next = rayLength >= maxLength ? goal : curPoint + deltaVector;
+		land->worldToCell(next, cellR, cellC);
+		cellClear = GameMap->getPassable(cellR, cellC);
+		if (forward && !cellClear)
+			break;
+		curPoint = next;
+	}
 	curPoint.z = land->getTerrainElevation(curPoint);
 	return(curPoint);
 }
