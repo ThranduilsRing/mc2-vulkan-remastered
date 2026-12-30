@@ -516,8 +516,8 @@ bool aObject::rectIntersect(long left, long top, long right, long bottom) const
 
 bool aObject::rectIntersect(const GUI_RECT& testRect) const
 {
-	if ((testRect.right > location[0].x) && (testRect.left < location[0].y) &&
-		(testRect.bottom > location[2].y) && (testRect.top < location[2].y))
+	if ((testRect.right > location[0].x) && (testRect.left < location[2].x) &&
+		(testRect.bottom > location[0].y) && (testRect.top < location[2].y))
 		return (TRUE);
 	else
 		return (FALSE);
