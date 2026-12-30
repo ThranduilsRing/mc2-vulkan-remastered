@@ -177,17 +177,18 @@ float Mover::calcAttackChance (GameObjectPtr target, long aimLocation, float tar
 		attackChance += WeaponSpecialistModifier;
 	}
 
-	if ((distanceToTarget <= (MAX_SHORT_RANGE_METERS * worldUnitsPerMeter)) && pilot && pilot->isShortRangeSpecialist())
+	// distanceToTarget is metres (distanceFrom scales by metersPerWorldUnit; the pilot range is metres)
+	if ((distanceToTarget <= MAX_SHORT_RANGE_METERS) && pilot && pilot->isShortRangeSpecialist())
 	{
 		attackChance += 15.0f;
 	}
 	
-	if ((distanceToTarget >= (MIN_MEDIUM_RANGE_METERS * worldUnitsPerMeter)) && (distanceToTarget <= (MAX_MEDIUM_RANGE_METERS * worldUnitsPerMeter)) && pilot && pilot->isMediumRangeSpecialist())
+	if ((distanceToTarget >= MIN_MEDIUM_RANGE_METERS) && (distanceToTarget <= MAX_MEDIUM_RANGE_METERS) && pilot && pilot->isMediumRangeSpecialist())
 	{
 		attackChance += 15.0f;
 	}
 	
-	if ((distanceToTarget >= (MIN_LONG_RANGE_METERS * worldUnitsPerMeter)) && (distanceToTarget <= (MAX_LONG_RANGE_METERS * worldUnitsPerMeter)) && pilot && pilot->isLongRangeSpecialist())
+	if ((distanceToTarget >= MIN_LONG_RANGE_METERS) && (distanceToTarget <= MAX_LONG_RANGE_METERS) && pilot && pilot->isLongRangeSpecialist())
 	{
 		attackChance += 15.0f;
 	}

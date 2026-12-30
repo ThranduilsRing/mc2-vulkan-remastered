@@ -6334,7 +6334,7 @@ String {
 
 String {
     key = "legacy.mc2res.27042"
-    text = "MEDIUM-RANGE SPECIALIST\\\nAbility to accurately target enemies at medium range. Any target from 30 to 120 meters is easier to hit."
+    text = "MEDIUM-RANGE SPECIALIST\\\nAbility to accurately target enemies at medium range. Any target from 31 to 120 meters is easier to hit."
     legacyId = 27042
     legacySymbol = "IDS_PROMOTION_SKILL19"
     source = "mc2res"
@@ -6345,7 +6345,7 @@ String {
 
 String {
     key = "legacy.mc2res.27043"
-    text = "LONG-RANGE SPECIALIST\\\nAbility to accurately target enemies at long range. Any target farther away than 60 meters is easier to hit."
+    text = "LONG-RANGE SPECIALIST\\\nAbility to accurately target enemies at long range. Any target from 61 to 180 meters is easier to hit."
     legacyId = 27043
     legacySymbol = "IDS_PROMOTION_SKILL20"
     source = "mc2res"
@@ -32382,7 +32382,7 @@ String {
 
 String {
     key = "legacy.mc2res.41048"
-    text = "MEDIUM-RANGE SPECIALIST     Ability to accurately target enemies at medium range. Any target from 30 to 120 meters is easier to hit."
+    text = "MEDIUM-RANGE SPECIALIST     Ability to accurately target enemies at medium range. Any target from 31 to 120 meters is easier to hit."
     legacyId = 41048
     legacySymbol = "IDS_SPECIALTY_HELP20"
     source = "mc2res"
@@ -32393,7 +32393,7 @@ String {
 
 String {
     key = "legacy.mc2res.41049"
-    text = "LONG-RANGE SPECIALIST     Ability to accurately target enemies at long range. Any target farther away than 60 meters is easier to hit."
+    text = "LONG-RANGE SPECIALIST     Ability to accurately target enemies at long range. Any target from 61 to 180 meters is easier to hit."
     legacyId = 41049
     legacySymbol = "IDS_SPECIALTY_HELP21"
     source = "mc2res"
