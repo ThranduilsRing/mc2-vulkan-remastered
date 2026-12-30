@@ -991,7 +991,8 @@ void GameRulesDialog::drawAdvanced()
 	if ( ImGui::Button( "Save ruleset..." ) )
 	{
 		const std::string name = cleanName( rulesetName );
-		if ( name.empty() ) advancedNotice = "Type a file name first.";
+		if ( name != rulesetName ) advancedNotice = "Use only letters, digits, spaces, hyphens and underscores.";
+		else if ( name.empty() ) advancedNotice = "Type a file name first.";
 		else
 		{
 			std::error_code ec;
@@ -1006,13 +1007,19 @@ void GameRulesDialog::drawAdvanced()
 	int shown = 0;
 	for ( const auto& entry : std::filesystem::directory_iterator( rulesetFolder(), ec ) )
 	{
-		if ( ec || entry.path().extension() != ".cfg" || shown >= 8 ) continue;
+		if ( ec || entry.path().extension() != ".cfg" ) continue;
 		++shown;
 		if ( ImGui::Selectable( entry.path().stem().string().c_str() ) )
 		{
 			std::ifstream in( entry.path(), std::ios::binary ); // data-path-seam: the player's own saved ruleset in the user data folder // path-audit: loose-only
 			std::stringstream text;
 			text << in.rdbuf();
+			std::error_code readError;
+			if ( !in || text.bad() || text.view().size() != entry.file_size( readError ) || readError )
+			{
+				advancedNotice = "Could not read " + entry.path().filename().string();
+				continue;
+			}
 			rules::GameRules loaded = working;
 			std::vector<std::string> changed, problems;
 			rules::applyModRulesText( loaded, text.str(), changed, problems );
