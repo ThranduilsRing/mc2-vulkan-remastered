@@ -896,10 +896,16 @@ void Mission::loadActivateAndFinalize() {
 		SensorManager->getTeamSensor(team)->scanBattlefield();
 	SensorSystemManager::enemyInLOS = enemyInLOS;
 	// Re-arm the script's music clock after teardown stopped it, before resumed ABL can branch on silence.
-	soundSystem->playABLDigitalMusic(missionTuneNum);
-	// FIX1: the script's own music view overrides that re-arm (it may have stopped, ended or switched tunes).
-	if (s_restoredMusic)
+	// FIX1: a save that holds the script's own music view (it may have stopped, ended or switched tunes) plays that, not the opening tune;
+	// an older save has none and keeps the mission tune.
+	if (s_restoredMusic) {
+		soundSystem->stopABLMusic();
+		if (s_restoredMusic->id >= 0)
+			soundSystem->playDigitalMusic(s_restoredMusic->id);   // playback only: the script clock is restored below
 		soundSystem->restoreScriptMusic(s_restoredMusic->id, s_restoredMusic->remaining, s_restoredMusic->loops);
+	} else {
+		soundSystem->playABLDigitalMusic(missionTuneNum);
+	}
 	s_restoredMusic.reset();
 	ObjectManager->snapshotMoverPoses();
 	ObjectManager->extractRenderSnapshots();
