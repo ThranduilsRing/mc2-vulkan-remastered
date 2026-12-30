@@ -382,6 +382,7 @@ TEST_CASE("LightingState/parser hardening: key cap, non-finite, float range, neg
 	CHECK_FALSE(parseTodCurve(R"({"keys":[{"t":0,"sunPitch":1e300}]})"));    // outside float range
 	CHECK_FALSE(parseTodCurve(R"({"keys":[{"t":0,"fogStart":1e999}]})"));    // not finite / not parseable
 	CHECK_FALSE(parseTodCurve(R"({"start":1e50,"keys":[{"t":0}]})"));
+	CHECK_FALSE(parseTodCurve(R"({"rate":"0","keys":[{"t":0}]})"));
 	CHECK_FALSE(parseTodCurve(R"({"rate":-0.5,"keys":[{"t":0}]})"));         // negative rate
 	const auto ok = parseTodCurve(R"({"rate":0,"keys":[{"t":0,"sunPitch":-40},{"t":1,"sunPitch":120}]})");
 	REQUIRE((ok && *ok));

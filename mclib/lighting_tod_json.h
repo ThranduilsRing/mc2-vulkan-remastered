@@ -103,6 +103,7 @@ inline TodParse parseTodCurve(std::string_view text)
 		curve->keys.resize(kMaxTodKeys);
 	}
 	curve->start = detail::jsonNum(doc, "start").value_or(0.0f);
+	if (doc.contains("rate") && !doc["rate"].is_number()) return fail("timeOfDay: rate must be numeric");
 	curve->rate = detail::jsonNum(doc, "rate").value_or(curve->rate);
 	if (curve->rate < 0.0f) return fail("timeOfDay: negative rate");
 	curve->start = std::clamp(curve->start, curve->keys.front().t, curve->keys.back().t);
