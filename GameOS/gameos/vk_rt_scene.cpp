@@ -288,7 +288,8 @@ public:
     AccelStructure tlas;
     std::vector<GpuStaticPropInstance> instances;   // the registry snapshot the records point into
     std::vector<uint32_t> objectIds;                // per instance
-    uint64_t propVbo = 0, propGen = kNone, propGenFailed = kNone;
+    uint64_t propVbo = 0, propGen = kNone;
+    std::chrono::steady_clock::time_point propRetry{};
     uint64_t propNeedFailed = 0;                    // bytes the last refused prop build asked for: no retry until the budget has that much room
     bool propBackoffLogged = false;
     bool warmSkip = false;                          // the warm (camera-move LOD) types were given up for this map: a build with them did not fit
@@ -1903,6 +1904,12 @@ void noteTerrain(const TerrainSource& t) {
     probeMaterials(*ctx, s);
 }
 
+static bool propsDue(const State& s, uint64_t gen) {
+    if (gen == s.propGen && s.liveTypesWanted.empty()) return false;
+    return (s.propRetry == std::chrono::steady_clock::time_point{} || std::chrono::steady_clock::now() >= s.propRetry) &&
+           (!s.propNeedFailed || mc2vk::infra::headroom() >= s.propNeedFailed);
+}
+
 static void updatePropsNow(uint64_t propVbo) {
     if (!demanded()) return;
     VulkanContext* ctx = rayContext();
@@ -1913,13 +1920,8 @@ static void updatePropsNow(uint64_t propVbo) {
         s.propVbo = propVbo;
     }
     const uint64_t gen = GpuStaticPropRegistry::getRtPropGeneration();
-    if ((gen == s.propGen || gen == s.propGenFailed) && s.liveTypesWanted.empty()) {
+    if (!propsDue(s, gen)) {
         if (!s.frameCmd) probeMaterials(*ctx, s);   // frame builds must be submitted before a blocking diagnostic trace
-        return;
-    }
-    // After a refusal, a registry change alone does not rebuild every BLAS (a hitch per change): wait for the room the refused build needed.
-    if (s.propNeedFailed != 0 && mc2vk::infra::headroom() < s.propNeedFailed) {
-        s.propGenFailed = gen;
         return;
     }
     Mc2ShadowGeomFeed feed{};
@@ -1989,7 +1991,8 @@ static void updatePropsNow(uint64_t propVbo) {
     if (!updateNeeded(s.propGen != kNone, !types.empty() || !sameInstances)) {
         s.liveTypesWanted.clear();   // every wanted type was already tried or lies outside the feed
         s.propGen = gen;   // registry light/fog writes are irrelevant to RT
-        s.propGenFailed = kNone;
+        s.propRetry = {};
+        s.propNeedFailed = 0;
         if (!s.frameCmd) probeMaterials(*ctx, s);
         return;
     }
@@ -2149,7 +2152,7 @@ static void updatePropsNow(uint64_t propVbo) {
     const uint64_t need = indices.size() * 4ull + newUv.size() * 4ull + indices.size() / 3 * 64ull;
     auto refuse = [&](std::string_view why) {
         s.propNeedFailed = need;
-        s.propGenFailed = gen;
+        s.propRetry = std::chrono::steady_clock::now() + std::chrono::seconds(1);
         if (!s.propBackoffLogged) {
             s.propBackoffLogged = true;
             MC2_EVENT(Vk, "VK_RT_SCENE", 1, "prop build refused ({}) need={} headroom={} physical_budget={} types={}; retried only once the budget has room",
@@ -2347,7 +2350,7 @@ static void updatePropsNow(uint64_t propVbo) {
     }
     s.treeTopDirty = true;
     s.propGen = gen;
-    s.propGenFailed = kNone;
+    s.propRetry = {};
     s.propNeedFailed = 0;
     if (!warm.empty()) s.warmDone = true;
     s.tlasInstances = count;
@@ -2367,7 +2370,7 @@ void updateProps(uint64_t propVbo) {
     if (!demanded() || !propVbo) return;
     State& s = State::instance();
     if (!deferPropBuild(s.propGen != kNone, propVbo == s.propVbo)) updatePropsNow(propVbo);
-    else if (const uint64_t gen = GpuStaticPropRegistry::getRtPropGeneration(); (gen != s.propGen && gen != s.propGenFailed) || !s.liveTypesWanted.empty())
+    else if (propsDue(s, GpuStaticPropRegistry::getRtPropGeneration()))
         s.queuedVbo = propVbo;
     else probeMaterials(*rayContext(), s);
 }
@@ -2378,7 +2381,7 @@ void recordFrame() {
     auto& ctx = *rayContext();
     State& s = State::instance();
     const uint64_t gen = GpuStaticPropRegistry::getRtPropGeneration();
-    if (((gen != s.propGen && gen != s.propGenFailed) || !s.liveTypesWanted.empty()) && s.propVbo) s.queuedVbo = s.propVbo;
+    if (s.propVbo && propsDue(s, gen)) s.queuedVbo = s.propVbo;
     if (!s.queuedVbo) return;
     const VkCommandBuffer cmd = ctx.acquireRecordCommandBuffer();
     VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
@@ -2430,7 +2433,8 @@ void invalidateProps() {
     s.instances.clear();
     s.objectIds.clear();
     s.propVbo = 0;
-    s.propGen = s.propGenFailed = kNone;
+    s.propGen = kNone;
+    s.propRetry = {};
     s.propNeedFailed = 0;
     s.propBackoffLogged = false;
     s.warmSkip = s.warmDone = false;
