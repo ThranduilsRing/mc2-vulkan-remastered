@@ -24,6 +24,8 @@ struct SensorSystem {
     SensorSystem* next = nullptr;
     long index = -1;
     int clears = 0;
+    bool los = false;
+    void setLOSCapability(bool f) { los = f; }
     long getMasterIndex() const { return index; }
     void setMasterIndex(long i) { index=i; }
     void clearContacts() { ++clears; }
@@ -120,6 +122,7 @@ TEST_CASE("sensor pool recycles an exhausted free list") {
     a.next = &b; b.prev = &a;
     SensorSystemManager pool{2, &a};
     CHECK(pool.newSensor() == &a);
+    CHECK(a.los);
     CHECK(pool.newSensor() == &b);
     CHECK(pool.newSensor() == nullptr);
     pool.freeSensor(&a);

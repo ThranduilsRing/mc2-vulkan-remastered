@@ -305,6 +305,8 @@ void ControlGui::setChatText( const char* playerName, const char* message, unsig
 
 	if ( chatInfos[i].messageLength > 1 )
 		chatInfos[i].messageLength --;
+	if ( chatInfos[i].messageLength > MAX_CHAT_COUNT )   // a long message must not push itself out of the draw loop
+		chatInfos[i].messageLength = MAX_CHAT_COUNT;
 
 	if ( MPlayer && ChatWindow::instance() )
 	{

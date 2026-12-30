@@ -291,6 +291,8 @@ bool ControlGui::isOverTacMap()
 	{
 		bMouseInsideTacArea = true;
 	}
+	if ( CampaignHud::active() )
+		bMouseInsideTacArea = CampaignHud::overMap( userInput->getMouseX(), userInput->getMouseY() );
 	if ( !bMouseInsideTacArea )
 		return false;
 
