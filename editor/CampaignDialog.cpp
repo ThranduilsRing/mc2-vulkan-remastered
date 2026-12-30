@@ -377,6 +377,7 @@ int CCampaignDialog::Save()
 	if (m_CampaignData.m_PathName.IsEmpty()) {
 		retVal = SaveAs();
 	} else {
+		setCampaignDataValues(m_CampaignData, *this);
 		m_CampaignData.Save(m_CampaignData.m_PathName);
 		m_LastSavedCampaignData = m_CampaignData;
 		retVal = IDOK;
