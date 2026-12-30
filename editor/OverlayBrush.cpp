@@ -577,7 +577,8 @@ bool OverlayBrush::paint( glm::vec3& worldPos, int screenX, int screenY )
 			land->setOverlay( tileR, tileC, type, offset );
 		}
 	} else {
-		gosASSERT( false );
+		lastTileR = lastTileC = -1;
+		return false;
 	}
 
 	lastTileR = tileR;
