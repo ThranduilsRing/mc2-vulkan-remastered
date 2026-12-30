@@ -967,7 +967,7 @@ void Session::meetWithRelay(std::uint64_t number, std::vector<std::string> partn
         const auto endpoint = parseEndpoint(text);
         if (endpoint && std::find(partner.begin(), partner.end(), *endpoint) == partner.end()) partner.push_back(*endpoint);
     }
-    auto route = std::make_shared<RelayPath>(impl_->setup.hosting, number, std::move(partner), *advertised, enet_time_get(), forceRelay);
+    auto route = std::make_shared<RelayPath>(impl_->setup.hosting, number, std::move(partner), *advertised, enet_time_get(), forceRelay, impl_->nat.localSymmetric());
     if (impl_->turnServer.port) route->server(impl_->turnServer);
     impl_->host->mtu = ENET_HOST_DEFAULT_MTU;
     impl_->nat.startRoute(std::move(route));

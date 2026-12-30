@@ -113,6 +113,7 @@ public:
     // True: the datagram was ours; give ENet nothing.
     bool onPacket(Endpoint from, std::span<const std::uint8_t> packet);
     const StunProbe* stun() const { return stun_ ? &*stun_ : nullptr; }
+    bool localSymmetric() const { return stun_ && (stun_->state() == StunProbe::State::Asking ? symmetric_ : stun_->symmetric()); }
     const Meeting* meeting() const { return meeting_ ? &*meeting_ : nullptr; }
 private:
     std::optional<StunProbe> stun_;

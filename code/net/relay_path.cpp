@@ -16,12 +16,12 @@ std::uint64_t packetNumber(std::span<const std::uint8_t> p) {
 }
 }
 
-RelayPath::RelayPath(bool host, std::uint64_t number, std::vector<Endpoint> candidates, Endpoint advertised, std::uint32_t now, bool forceRelay)
-    : host_(host), number_(number), candidates_(std::move(candidates)), advertised_(advertised), begin_(now), forceRelay_(forceRelay) {
+RelayPath::RelayPath(bool host, std::uint64_t number, std::vector<Endpoint> candidates, Endpoint advertised, std::uint32_t now, bool forceRelay, bool localSymmetric)
+    : host_(host), number_(number), candidates_(std::move(candidates)), advertised_(advertised), begin_(now), forceRelay_(forceRelay), symmetric_(localSymmetric) {
     if (candidates_.size() > Meeting::maxAddresses) candidates_.resize(Meeting::maxAddresses);
     if (!advertised_.ip || !advertised_.port) {
         failed_ = true;
-        reason_ = meetingFailureText(false);
+        reason_ = meetingFailureText(symmetric_);
     }
 }
 
@@ -86,7 +86,7 @@ void RelayPath::step(std::uint32_t now, std::vector<Datagram>& out) {
     if ((completing() || selected_ != Route::None) && now - begin_ >= deadline - interval) extended_ = true;
     if (!failed_ && !connected_ && now - begin_ >= limit()) {
         failed_ = true;
-        reason_ = meetingFailureText(false);
+        reason_ = meetingFailureText(symmetric_);
         if (startedTurn_ && !releasedTurn_) {
             turn_.close(pending_);
             releasedTurn_ = true;

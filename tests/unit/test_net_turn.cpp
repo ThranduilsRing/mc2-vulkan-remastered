@@ -311,6 +311,12 @@ TEST_CASE("net relay path a working direct way is chosen without the relay; noth
         CHECK_FALSE(sim.host.ready());
         CHECK(sim.turn.allocations == 0);
     }
+    {
+        RelayPath path(true, 42, {guestAdvertised}, guestAdvertised, 0, false, true);   // a symmetric router gets its own sentence
+        std::vector<Datagram> out;
+        path.step(10100, out);
+        CHECK(path.failed()); CHECK(path.reason() == meetingFailureText(true));
+    }
 }
 
 namespace {

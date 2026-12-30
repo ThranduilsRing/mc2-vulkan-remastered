@@ -14,7 +14,7 @@ public:
     using View = std::span<const std::uint8_t>;
     enum class Route { None, Direct, Relay };
     static constexpr std::uint32_t relayDelay = 3000, deadline = 10000, extension = 5000, interval = 100;
-    RelayPath(bool host, std::uint64_t number, std::vector<Endpoint> candidates, Endpoint advertised, std::uint32_t now, bool forceRelay);
+    RelayPath(bool host, std::uint64_t number, std::vector<Endpoint> candidates, Endpoint advertised, std::uint32_t now, bool forceRelay, bool localSymmetric = false);
     // The relay server (host only), the credentials from the list service (host only), the relayed address (guest only).
     void server(Endpoint endpoint);
     void credentials(TurnCredentials credentials);
@@ -51,7 +51,7 @@ private:
     std::vector<Endpoint> candidates_;
     Endpoint advertised_{};
     std::uint32_t begin_, last_ = 0;
-    bool forceRelay_, sent_ = false, accepted_ = false, connected_ = false, failed_ = false, haveCredentials_ = false, startedTurn_ = false, releasedTurn_ = false, extended_ = false;   // extended_: the extra 5 s was earned (a way selected or a relay completing before the 10 s end) and stays
+    bool forceRelay_, symmetric_, sent_ = false, accepted_ = false, connected_ = false, failed_ = false, haveCredentials_ = false, startedTurn_ = false, releasedTurn_ = false, extended_ = false;   // extended_: the extra 5 s was earned (a way selected or a relay completing before the 10 s end) and stays
     Route selected_ = Route::None;
     Endpoint target_{}, offer_{}, server_{};
     TurnCredentials credentials_;
