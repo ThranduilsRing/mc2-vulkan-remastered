@@ -327,7 +327,6 @@ constexpr unsigned scriptRejectLogLimit = 16;
 // One log file per handle, opened so that nothing outside script-logs can be reached through it (Platform/NativeFile.hpp).
 mc2::platform::ContainedLogFile scriptSinks[MAX_USER_FILES];
 unsigned scriptBytes[MAX_USER_FILES];
-bool resumeScriptSink[MAX_USER_FILES];
 using ScriptLogs = std::array<mc2::save::BoundedText<64>, MAX_USER_FILES>;
 constexpr auto scriptLogsTag = mc2::save::fourcc('A', 'L', 'O', 'G');
 std::vector<std::string> scriptLogNames;  // distinct names (lower case) that were tried for a sink since setup
@@ -423,7 +422,6 @@ long UserFile::open (mc2::czstring fileName) {
 	totalLines = 0;
 	if (handle >= 0 && handle < MAX_USER_FILES) {
 		strcpy(this->fileName, fileName);
-		resumeScriptSink[handle] = false;
 		scriptBytes[handle] = 0;
 		openScriptSink(handle, fileName);
 	}
@@ -437,10 +435,6 @@ long UserFile::open (mc2::czstring fileName) {
 void UserFile::write (mc2::czstring s) {
 
 	if (!inUse || handle < 0 || handle >= MAX_USER_FILES || scriptBytes[handle] >= scriptByteLimit) return;
-	if (resumeScriptSink[handle]) {
-		resumeScriptSink[handle] = false;
-		openScriptSink(handle, fileName);
-	}
 
 	if (numLines == MAX_USER_FILE_LINES)
 		dump();
@@ -1913,7 +1907,7 @@ void ABLi_loadEnvironment (ABLFile* ablFile, bool malloc, bool values) {
 			strcpy(file->fileName, logs[i].bytes.c_str());
 			file->inUse = true;
 			scriptBytes[i] = 0;
-			resumeScriptSink[i] = true; // Opening replaces the log. Wait for the first write.
+			// The handle stays reserved with its name. No sink is opened: opening replaces the log, so later writes are not logged.
 		}
 		return;
 	}
