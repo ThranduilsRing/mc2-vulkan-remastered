@@ -160,7 +160,8 @@ bool EditorData::initTerrainFromPCV( const char* fileName )
 	auto fitPath = mc2::finalFitName(openPath);
 	{
         if (file.open(fitPath.c_str()) != NO_ERR
-            || !file.requiredFields(GAME_MAX_PLAYERS, g_conditionSpeciesStringArray, g_actionSpeciesStringArray)) return false;
+            || !file.requiredFields(GAME_MAX_PLAYERS, g_conditionSpeciesStringArray, g_actionSpeciesStringArray,
+                sizeof(missionScriptName) - 1)) return false;
 	}
 
 	// Objective models and payloads belong to a candidate, so rejection retains the live map and history.
@@ -357,7 +358,7 @@ bool EditorData::initTerrainFromPCV( const char* fileName )
 		EditorObjectMgr::UNIT_LIST allUnits = EditorObjectMgr::instance()->getUnits();
 		for ( auto it = allUnits.begin(); it != allUnits.end(); it++ )
 			if ( *it )
-				(*it)->importPatrolFromBrainIfNeeded();
+				(*it)->importPatrolFromBrainIfNeeded(file.missionName().c_str());
 	}
 
 	// Mirrors Mission::init Track B — must run after load() (types registered) and
