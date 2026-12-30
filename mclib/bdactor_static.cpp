@@ -368,7 +368,9 @@ void BldgAppearance::registerStatic() {
 		{
 			extern bool InEditor;   // mech3d.cpp
 			if (InEditor && appearType) {
-				TG_TypeMultiShape* typeRS = appearType->getBldgRenderShape(0);
+				TG_TypeMultiShape* typeRS = (status == OBJECT_STATUS_DESTROYED || status == OBJECT_STATUS_DISABLED)
+					? appearType->getBldgDmgRenderShape() : nullptr;
+				if (!typeRS) typeRS = appearType->getBldgRenderShape(currentLOD);
 				if (typeRS && i < typeRS->GetNumShapes()) {
 					TG_TypeNodePtr typeLeaf = typeRS->GetTypeNode(i);
 					uint32_t canonId = 0, idxc = 0, fi = 0, ic = 0; int32_t bv = 0;
