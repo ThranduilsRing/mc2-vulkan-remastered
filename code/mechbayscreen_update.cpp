@@ -431,7 +431,9 @@ void MechBayScreen::update()
 	removeWeightAnim.update();
 
 	LogisticsMech* pTmp = mechListBox.getCurrentMech();
-	if ( !pTmp )
+	if ( pTmp && pTmp->getForceGroup() )
+		pTmp = LogisticsData::instance->getMechWithoutForceGroup( pTmp ).transform( []( auto ref ) { return &ref.get(); } ).value_or( nullptr );
+	else if ( !pTmp )
 	{
 		pTmp = getFGSelMech();
 	}
