@@ -124,6 +124,9 @@ int main(int argc, char** argv) {
     CHECK(!ModelOverrideRegistry::keepStockTree("pine3", "open_pine"));
     CHECK(!ModelOverrideRegistry::keepStockTree("maple1", "broadleaf"));
     CHECK(!ModelOverrideRegistry::keepStockTree("moddead", "broadleaf"));
+    CHECK(!ModelOverrideRegistry::keepsStockModel("pine1dead", "open_pine", false));
+    CHECK(!ModelOverrideRegistry::keepsStockModel("oak2dead", "broadleaf", false));
+    CHECK(ModelOverrideRegistry::keepsStockModel("pine1dead", "open_pine", true));
     {
         ModelOverrideRegistry registry;
         CHECK(registry.resolveSnags("oak2dead").empty());

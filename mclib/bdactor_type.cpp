@@ -957,7 +957,7 @@ void TreeAppearanceType::init (mc2::czstring fileName)
         // Bare wood uses ordinary opaque meshes and needs no leaf pass.
         // As with Tree Maker, the stock shape remains the simulation authority.
         std::vector<ModelOverrideRegistry::TreeMakerVariant> variants;
-        if (!ov && options.updatedTrees && !InEditor && !baseShapeLoadFailed)
+        if (!ov && options.updatedTrees && options.restoredLeaves && !InEditor && !baseShapeLoadFailed)
             variants = ModelOverrideRegistry::instance().resolveSnags(treeBaseName);
         if (variants.empty() && (!ov || (!canopy && ov->manifestDir == "data/model_overrides")))
             variants = ModelOverrideRegistry::resolveTreeMaker(fileName, treeBaseName, missionName);

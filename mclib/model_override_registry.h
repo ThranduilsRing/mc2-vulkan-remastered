@@ -109,6 +109,8 @@ public:
         unsigned weight;
     };
     static bool keepStockTree(std::string_view name, std::string_view species);
+    // A placed snag keeps its stock model only while restored leaves are on; with the switch off the Tree Maker crown stays as before.
+    static bool keepsStockModel(std::string_view name, std::string_view species, bool restoredLeaves) { return restoredLeaves && keepStockTree(name, species); }
     // Separate keys let a provider share wood across sizes without
     // displacing any explicit tree or building replacement.
     std::vector<TreeMakerVariant> resolveSnags(std::string_view shape) const;

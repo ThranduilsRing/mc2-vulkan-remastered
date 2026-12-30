@@ -62,7 +62,7 @@ TEST_CASE("graphics panel/no player option without a row") {
         "StaticPropIblSh", "StaticPropIblSunRotate", "StaticPropIblSunRotateFloor", "StaticPropPbr", "SunAxisFix", "SunElevationFix",
         "MechLabLocations", "MechBayExperimental", "LastGameSpeed", "TerrainLadder", "TerrainLowKeep", "GroundRockLook",
         "BrightDaySky", "DaylightBoost",
-        "VfxSoftParticles", "VfxLitParticles"};   // the Vulkan renderer never applies them: no row, the keys still load   // look candidates awaiting the owner OK; they get a row when accepted
+        "VfxSoftParticles", "VfxLitParticles", "RestoredLeaves"};   // the Vulkan renderer never applies them: no row, the keys still load   // look candidates awaiting the owner OK; they get a row when accepted
     std::set<std::string> rowKeys;
     for (const auto& row : gp::kRows) rowKeys.insert(row.key);
     for (const auto& o : mo::kOptions) CHECK((rowKeys.count(o.key) == 1 || notPlayerFacing.count(o.key) == 1));

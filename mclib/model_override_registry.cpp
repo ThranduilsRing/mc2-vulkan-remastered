@@ -437,7 +437,7 @@ std::vector<ModelOverrideRegistry::TreeMakerVariant> ModelOverrideRegistry::reso
     if (it == pack.mapping.end()) it = pack.mapping.find(name);
     if (it == pack.mapping.end()) return {};
     const auto& [stockName, mappedSpecies] = *it;
-    if (mappedSpecies.empty() || keepStockTree(stockName, mappedSpecies)) return {};
+    if (mappedSpecies.empty() || keepsStockModel(stockName, mappedSpecies, mc2::options::current().restoredLeaves)) return {};
 
     std::vector<TreeMakerVariant> variants;
     auto append = [&](std::string_view species, unsigned weight) {
