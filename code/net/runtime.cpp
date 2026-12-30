@@ -1246,9 +1246,13 @@ bool pumpMissionEnd() {
     if (endWaitDone(gate->endAgreed() && delayed.empty(), !error.empty(), static_cast<std::uint64_t>(age))) {
         // A timeout or a lost link must not drop the tail the proof delay still holds.
         while (!delayed.empty()) { session->send(delayed.front().bytes); delayed.pop_front(); }
-        endRowWritten = true;
         trace << "END agreed=" << (gate->endAgreed() ? 1 : 0) << " link=" << (error.empty() ? "open" : "lost")
               << " wait_ms=" << age << '\n' << std::flush;
+        // A match the other player left, or never confirmed, has no result both games share: the player is told why (the stop
+        // sentence), not handed an ordinary result. --host/--join keeps its exit-code path.
+        if (!gate->endAgreed() && origin == MissionOrigin::Lobby)
+            fail(error.empty() ? "MP final outcome not confirmed by the other player" : error);
+        endRowWritten = true;
     }
     return endRowWritten;
 }
@@ -1363,6 +1367,22 @@ TEST_CASE("NetRuntime/the match end waits for the other game and sends every hel
     CHECK_FALSE(missionOver());
     REQUIRE(delayed.size() == 2);   // the last hash, then the end
     CHECK(sent.empty());
+    SUBCASE("in a lobby match a departure or a missing agreement is a stop, not a result") {
+        origin = MissionOrigin::Lobby;   // the other player has not agreed to the end
+        for (auto& packet : delayed) packet.due = {};
+        SUBCASE("left") {
+            transport->fault = "MP peer disconnected";
+            transport->remoteCode = Session::closeLeft;
+        }
+        SUBCASE("timeout") { endBegan -= std::chrono::milliseconds(endWaitMs); }
+        const bool left = !transport->fault.empty();   // the stop ends the session: read it first
+        CHECK_THROWS_AS(pumpMissionEnd(), SessionStopped);
+        CHECK(sent.size() == 2);   // the held tail was delivered first
+        REQUIRE(stopNotice);
+        CHECK(stopNotice->reason == (left ? StopReason::Left : StopReason::Fault));
+        stopNotice.reset();
+        return;
+    }
     peer.finishTick({}); peer.finishMission(Outcome::Draw);
     transport->incoming = peer.takeOutgoing();
     CHECK_FALSE(pumpMissionEnd());   // both ended, but the delay still holds our last two packets
