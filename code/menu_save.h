@@ -4,8 +4,12 @@
 // at close, so the replace happens only when writeFailed() is still false after it.
 #include <algorithm>
 #include <cctype>
+#include <chrono>
+#include <cstdint>
 #include <filesystem>
+#include <format>
 #include <optional>
+#include <random>
 #include <string>
 #include <vector>
 #include <string_view>
@@ -119,12 +123,25 @@ inline std::string variantName(std::string_view typed, size_t maxLen, const std:
     return name;
 }
 
-struct AutosaveOwner { std::string campaign, mod; bool present = false, marked = false, error = false; };
+// The playthrough the running campaign belongs to, kept in the "Playthrough" key of its saves' [General] block. A new campaign gets a new
+// id; a load takes the save's. A save from before the key has none: its playthrough stays "" and goes on writing the files it always wrote.
+inline std::string campaignPlaythrough;
+
+inline std::string newPlaythroughId()
+{
+    std::random_device device;
+    const auto now = static_cast<std::uint64_t>( std::chrono::system_clock::now().time_since_epoch().count() );
+    return std::format( "{:016x}", ( static_cast<std::uint64_t>( device() ) << 32 | device() ) ^ now );
+}
+
+struct AutosaveOwner { std::string campaign, mod; bool present = false, marked = false, error = false; std::string playthrough; };
 
 struct AutosaveTarget { std::string name; bool overwrite = false; };
 
+// An after-mission save is replaced only by the playthrough that wrote it; another start of the same campaign takes the next free name.
 template <class ReadOwner>
-AutosaveTarget autosaveName(std::string base, bool won, std::string_view runningCampaign, std::string_view runningMod, ReadOwner&& readOwner)
+AutosaveTarget autosaveName(std::string base, bool won, std::string_view runningCampaign, std::string_view runningMod, ReadOwner&& readOwner,
+    std::string_view runningPlaythrough = {})
 {
     const auto stemOf = []( std::string_view path ) {
         if ( const auto slash = path.find_last_of( "/\\" ); slash != std::string_view::npos ) path.remove_prefix( slash + 1 );
@@ -144,7 +161,7 @@ AutosaveTarget autosaveName(std::string base, bool won, std::string_view running
         const AutosaveOwner o = readOwner( name );
         if ( o.error ) return {};
         if ( !o.present ) return { name, false };
-        if ( o.marked && !o.mod.empty() && o.mod == runningMod && stemOf( o.campaign ) == runningStem )
+        if ( o.marked && !o.mod.empty() && o.mod == runningMod && stemOf( o.campaign ) == runningStem && o.playthrough == runningPlaythrough )
             return { name, true };
         name = n == 1 ? suffixed : suffixed + "_" + std::to_string( n );
     }

@@ -117,8 +117,8 @@ RAlt+5 works for every player. The other keys in this table, and the developer a
   lacks or has changed: missions the host did not select, and `.pak` files in `data/missions`, included.
   Recognized private imports and equipment-addition packs switch this transfer off; then both players need
   exactly the same content. Play with people you know.
-- **Second campaign:** autosaves are named after the mission, so a second campaign can replace those of the first.
-  Before you start a second campaign, save the first one under your own name.
+- **Second campaign:** each new campaign keeps its own autosaves; a second start of the same campaign gets
+  the next free name. Two games loaded from saves of an older version still share their autosaves, as before.
 - **Mission Editor:** on some NVIDIA cards it can lock up the PC when the map appears (issue #65, cause not found yet).
   Save your work in other programs before you open it.
 - **Widescreen**: the 3D scene renders at the window's native aspect ratio.

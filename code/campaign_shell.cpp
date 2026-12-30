@@ -634,6 +634,7 @@ private:
 			{
 				auto* ld = LogisticsData::instance;
 				if ( confirm_ == "quit" ) gos_TerminateApplication();
+				// Restart gets a new playthrough id on purpose: its after-mission saves never replace the run it restarts.
 				else if ( const mc2::rules::GameRules loadedRules = ld->rules();   // a copy: the start clears the campaign it came from
 					ld->startNewCampaign( mc2::str::file_stem( ld->getCampaignName() ).c_str(), true, &loadedRules ) ) status = RESTART;
 				else note_ = "Could not start the campaign.";

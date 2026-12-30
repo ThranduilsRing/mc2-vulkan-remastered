@@ -14,6 +14,7 @@ void resetCampaignGlobalVars();   // ablmc2_roster.cpp (mission.h)
 #include "campaign_shell.h"
 #include "mc2fmt.h"
 #include "encyclopedia_lists.h"
+#include "menu_save.h"
 #ifndef VIEWER
 #include "net/runtime.h"
 #endif
@@ -178,6 +179,7 @@ bool				LogisticsData::startNewCampaign( mc2::czstring fileName, bool ownStart, 
 	resetCampaignGlobalVars();   // a new campaign does not see the script variables of the last one
 	campaignChosen = false;
 	career = {};   // a new campaign is a new save: no company or kept career block carries over
+	mc2::campaignPlaythrough = mc2::newPlaythroughId();   // its after-mission saves never replace those of another start of this campaign
 	careerTrip.reset();   // its company stays in its save, the contract still ready
 	careerRaw.clear();
 	careerRawLost = false;
@@ -222,6 +224,7 @@ void LogisticsData::startMultiPlayer()
 {
 	campaignChosen = false;
 	careerTrip.reset();
+	mc2::campaignPlaythrough.clear();   // a multiplayer game is no playthrough of the last campaign
 	resetCampaignRoster();
 	resourcePoints = 0;
 
@@ -600,6 +603,7 @@ void	LogisticsData::setSingleMission( mc2::czstring pName, const mc2::rules::Gam
 	resetCampaignRoster();
 	resetCampaignGlobalVars();
 	career = {};   // a solo mission is not the loaded career's: its saves must not carry that company or kept career block
+	mc2::campaignPlaythrough.clear();   // nor the last campaign's playthrough; a career trip gets its own back when returnHome loads the company's save
 	careerRaw.clear();
 	careerRawLost = false;
 	// Availability reads the published rules: publish the solo ones first, and rebuild a catalog made under another Purchase All (as a campaign start does).

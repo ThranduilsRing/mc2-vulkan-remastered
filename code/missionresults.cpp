@@ -253,13 +253,14 @@ std::string mc2::saveMissionResult( std::string base, bool won )
 			owner.marked = true;
 			owner.campaign = objective_text::readPlain( old, "CampaignFile" ).value_or( "" );
 			owner.mod = objective_text::readPlain( old, "ActiveMod" ).value_or( "" );
+			owner.playthrough = objective_text::readPlain( old, "Playthrough" ).value_or( "" );
 		}
 		return owner;
 	};
 	CharLower( base.data() );
 	const auto choose = [&] {
 		return autosaveName( base, won, LogisticsData::instance->getCampaignName(),
-			PlayerFrontEnd::saveModField( PlayerFrontEnd::activeModId() ), readOwner );
+			PlayerFrontEnd::saveModField( PlayerFrontEnd::activeModId() ), readOwner, campaignPlaythrough );
 	};
 	const auto target = choose();
 	if ( target.name.empty() ) return kSaveFailedText;

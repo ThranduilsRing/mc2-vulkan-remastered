@@ -26,6 +26,7 @@
 #include "mc2str.h"
 #include "career_contracts.h"
 #include "career_preview.h"
+#include "menu_save.h"
 #include "../../res/strings.res.h"
 #include "../../GameOS/gameos/utils/mc2log.h"
 #include "../../GuiRuntime/PlayerFrontEnd.h"
@@ -1008,6 +1009,40 @@ TEST_CASE("S34 stock campaign: a save of a finished campaign without a career lo
     CHECK_FALSE(data.career.active());
     CHECK(data.career.completed.empty());
     CHECK_FALSE(data.campaignOver());   // load() clamps the group, as on origin/main
+}
+
+TEST_CASE("1789 playthrough: a campaign save hands its playthrough back; a save without one loads with none after a session that had one") {
+    SCENARIO_WORLD();
+    const std::string first = mc2::campaignPlaythrough;
+    std::filesystem::create_directories(savePath);
+    const std::string withId = std::string(savePath) + "s1789_with.fit", withoutId = std::string(savePath) + "s1789_without.fit";
+    const auto write = [&](const std::string& file) {
+        FitIniFile out;
+        REQUIRE(out.createWithCase(file.c_str()) == NO_ERR);
+        REQUIRE(data.save(out) == NO_ERR);
+        out.close();
+    };
+    const auto read = [&](const std::string& file) {
+        FitIniFile in;
+        REQUIRE(in.open(file.c_str(), READ, 50, true) == NO_ERR);
+        REQUIRE(data.load(in).has_value());
+        in.close();
+    };
+    write(withId);
+    mc2::campaignPlaythrough.clear();   // as a build from before the key wrote it
+    write(withoutId);
+
+    REQUIRE(data.startNewCampaign(std::string(cr::carverCampaign).c_str()));
+    const std::string second = mc2::campaignPlaythrough;
+    CHECK(second != first);   // a second start is its own playthrough
+    read(withId);
+    CHECK(mc2::campaignPlaythrough == first);
+    REQUIRE(data.startNewCampaign(std::string(cr::carverCampaign).c_str()));
+    REQUIRE_FALSE(mc2::campaignPlaythrough.empty());
+    read(withoutId);
+    CHECK(mc2::campaignPlaythrough.empty());   // not the id of the session before: the old save keeps matching its own files
+    std::filesystem::remove(withId);
+    std::filesystem::remove(withoutId);
 }
 
 TEST_CASE("S35 random order: hidden foot infantry is no unit, no spare mech and no sale; a company holding only it still gets the starter lance, and it stays in the save") {
