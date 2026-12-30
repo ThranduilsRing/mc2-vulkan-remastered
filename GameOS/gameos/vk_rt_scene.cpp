@@ -1743,20 +1743,19 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
 }
 
 // Terrain classes (MC2_TERRAIN_LEAN). Each caster box grows by the ray reach (512, or less when it is lower) in every direction.
-bool sunReachRects(float floorZ, std::vector<std::array<float, 4>>& statics, std::vector<std::array<float, 4>>& movers) {
-    statics.clear();
-    movers.clear();
-    if (!State::exists()) return false;   // no ray scene: the raster mover map casts the mech shadows and its casters are not listed here
-    State& s = State::instance();
-    if (!s.tlas) return false;
-    float sun[4]{};
-    if (!readMoverShadowSun(sun)) return false;
-    const float len = std::sqrt(sun[0] * sun[0] + sun[1] * sun[1] + sun[2] * sun[2]);
-    const float rise = len > 0.0f ? sun[2] / len - std::abs(sun[3]) : 0.0f;
-    if (!(rise > 0.01f)) return false;
-    const auto add = [&](std::vector<std::array<float, 4>>& out, float x0, float y0, float x1, float y1, float zTop, float cap = 512.0f) {
-        out.push_back(vk_terrain_detail::lean::reachRect(x0, y0, x1, y1, zTop, floorZ, rise, cap));
-    };
+// The static half is walked once per published static TLAS: thousands of instances, too slow for every frame.
+namespace {
+uint64_t g_casterSet = 1;   // changes with s.staticInst (and with it s.sunCasterBounds, which only a publish changes)
+struct StaticReach {
+    uint64_t set = 0, version = 0;
+    std::array<float, 5> at{};   // floor and sun
+    bool ok = false;
+    std::vector<std::array<float, 4>> statics, next;
+};
+StaticReach g_reach;
+}  // namespace
+
+static bool buildStaticReach(const State& s, float floorZ, float rise, std::vector<std::array<float, 4>>& statics) {
     for (const auto& instance : s.staticInst) {
         if (!(instance.mask & (kMaskSunProp | kMaskCutout | kMaskTree))) continue;
         const auto it = s.sunCasterBounds.find(instance.accelerationStructureReference);
@@ -1773,8 +1772,37 @@ bool sunReachRects(float floorZ, std::vector<std::array<float, 4>>& statics, std
             }
         }
         if (!std::isfinite(lo[0] + lo[1] + hi[0] + hi[1] + hi[2])) return false;
-        add(statics, lo[0], lo[1], hi[0], hi[1], hi[2]);
+        statics.push_back(vk_terrain_detail::lean::reachRect(lo[0], lo[1], hi[0], hi[1], hi[2], floorZ, rise));
     }
+    return true;
+}
+
+bool sunReachRects(float floorZ, SunCasterReach& casters, std::vector<std::array<float, 4>>& movers) {
+    static const std::vector<std::array<float, 4>> kNone4;
+    casters = {&kNone4, 0};
+    movers.clear();
+    if (!State::exists()) return false;   // no ray scene: the raster mover map casts the mech shadows and its casters are not listed here
+    State& s = State::instance();
+    if (!s.tlas) return false;
+    float sun[4]{};
+    if (!readMoverShadowSun(sun)) return false;
+    const float len = std::sqrt(sun[0] * sun[0] + sun[1] * sun[1] + sun[2] * sun[2]);
+    const float rise = len > 0.0f ? sun[2] / len - std::abs(sun[3]) : 0.0f;
+    if (!(rise > 0.01f)) return false;
+    const std::array<float, 5> at{floorZ, sun[0], sun[1], sun[2], sun[3]};
+    StaticReach& r = g_reach;
+    if (r.set != g_casterSet || r.at != at) {
+        r.set = g_casterSet;
+        r.at = at;
+        r.next.clear();
+        r.ok = buildStaticReach(s, floorZ, rise, r.next);
+        if (!r.version || r.next != r.statics) {
+            r.statics.swap(r.next);
+            ++r.version;
+        }
+    }
+    casters = {&r.statics, r.version};
+    if (!r.ok) return false;
     if (s.moverTlasDirty && s.instStage.empty() && s.moverLive != 0) return false;
     // Casters that only the raster mover map draws (sway props, types without a BLAS, movers without one) have no box here: unknown.
     if (s.liveSway != 0 || s.liveNoBlas != 0 || !s.moverBoxesOk) return false;
@@ -1784,7 +1812,8 @@ bool sunReachRects(float floorZ, std::vector<std::array<float, 4>>& statics, std
         float half[3];
         for (int axis = 0; axis < 3; ++axis) half[axis] = std::abs(b.ax[0][axis]) + std::abs(b.ax[1][axis]) + std::abs(b.ax[2][axis]);
         if (!std::isfinite(b.c[0] + b.c[1] + b.c[2] + half[0] + half[1] + half[2])) return false;
-        add(movers, b.c[0] - half[0], b.c[1] - half[1], b.c[0] + half[0], b.c[1] + half[1], b.c[2] + half[2], 2048.0f);   // a mover ray is longer (kSunMoverRayReach)
+        movers.push_back(vk_terrain_detail::lean::reachRect(b.c[0] - half[0], b.c[1] - half[1], b.c[0] + half[0], b.c[1] + half[1], b.c[2] + half[2], floorZ, rise,
+                                                           2048.0f));   // a mover ray is longer (kSunMoverRayReach)
     }
     return true;
 }
@@ -1865,6 +1894,7 @@ void noteTerrain(const TerrainSource& t) {
     s.sunBake.published = std::chrono::steady_clock::now();
     if (s.moverTlas) ctx->retire(std::move(s.moverTlas));   // it references the replaced BLASes; the next mover frame rebuilds it
     s.staticInst = std::move(s.pendingInst);
+    ++g_casterSet;
     s.treesPresent = std::any_of(s.staticInst.begin(), s.staticInst.end(), [](const auto& inst) { return (inst.mask & kMaskTree) != 0; });
     s.treeTopDirty = true;
     s.moverTlasDirty = true;
@@ -2283,6 +2313,7 @@ static void updatePropsNow(uint64_t propVbo) {
     if (s.moverTlas)
         ctx->retire(std::move(s.moverTlas));
     s.staticInst = std::move(s.pendingInst);
+    ++g_casterSet;
     s.treesPresent = std::any_of(s.staticInst.begin(), s.staticInst.end(), [](const auto& inst) { return (inst.mask & kMaskTree) != 0; });
     {   // TT-0: what the tree instances are in the static TLAS (0x10 alone = swaying canopy, procedural leaf AABBs; 0x1C/0x14 = rigid trunks that the 0x0C ray also sees)
         uint32_t byMask[256] = {};
@@ -2418,6 +2449,7 @@ void invalidateProps() {
     mc2::movers::hiddenKeys().clear();
     mc2::movers::movedOffscreenKeys().clear();
     s.staticInst.clear();
+    ++g_casterSet;
     s.pendingInst.clear();
     s.sunCasterBounds.clear();
     s.treeTopDirty = true;

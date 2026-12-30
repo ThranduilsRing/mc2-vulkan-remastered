@@ -75,4 +75,32 @@ inline void block(std::vector<uint8_t>& allowed, int ox, int oy, int w, int h, i
         for (int x = xa; x <= xb; ++x) allowed[static_cast<size_t>(y) * w + x] &= static_cast<uint8_t>(~bit);
 }
 
+// What the casters leave allowed, one byte per map quad (quads x quads): the forest splat and the sun rays of the trees, the rays of the
+// static props. A function of the caster set only, so it is stamped once when that set changes and then only read: first the map's own trees
+// (treeMask, which changes with them alone), then on a copy the ray scene's boxes (addCasters).
+inline void treeMask(std::vector<uint8_t>& out, int quads, float halfMap, const std::vector<float>& treeXY) {
+    out.assign(static_cast<size_t>(quads) * quads, kAll);
+    const auto take = [&](float x0, float y0, float x1, float y1, uint32_t bit) { block(out, 0, 0, quads, quads, quads, halfMap, x0, y0, x1, y1, bit); };
+    for (size_t t = 0; t + 1 < treeXY.size(); t += 2) {
+        const float x = treeXY[t], y = treeXY[t + 1];
+        constexpr float kMask = 140.0f, kSun = 512.0f + 70.0f + 16.0f;   // the forest splat plus texels; a tree's ray reach
+        take(x - kMask, y - kMask, x + kMask, y + kMask, kForest);
+        take(x - kSun, y - kSun, x + kSun, y + kSun, kRaysStatic);
+    }
+}
+inline void addCasters(std::vector<uint8_t>& out, int quads, float halfMap, const std::vector<std::array<float, 4>>& statics) {
+    for (const auto& r : statics) block(out, 0, 0, quads, quads, quads, halfMap, r[0], r[1], r[2], r[3], kRaysStatic);
+}
+
+// True when the two masks differ on a quad of the patch (w x h quads from map quad ox, oy). Quads off the map have no caster bit to differ.
+inline bool windowDiffers(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b, int quads, int ox, int oy, int w, int h) {
+    if (a.size() != b.size()) return true;
+    const int xa = std::max(ox, 0), xb = std::min(ox + w, quads), ya = std::max(oy, 0), yb = std::min(oy + h, quads);
+    for (int y = ya; y < yb && xa < xb; ++y) {
+        const auto row = a.begin() + static_cast<size_t>(y) * quads;
+        if (!std::equal(row + xa, row + xb, b.begin() + static_cast<size_t>(y) * quads + xa)) return true;
+    }
+    return false;
+}
+
 }  // namespace vk_terrain_detail::lean

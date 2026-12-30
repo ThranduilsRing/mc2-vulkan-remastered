@@ -595,11 +595,17 @@ struct TerrainRecordState {
     // MC2_TERRAIN_LEAN: per quad the removable parts (ground data, trees, static casters), and per patch its indices sorted by class in one
     // append-only arena (a re-sorted patch gets a new region, so frames in flight keep reading the old one).
     struct LeanPatch {
-        uint32_t first[lean::kClassCount], count[lean::kClassCount]; std::vector<uint8_t> cls, allow; std::vector<uint32_t> row[lean::kClassCount];
+        uint32_t first[lean::kClassCount], count[lean::kClassCount]; std::vector<uint8_t> cls; std::vector<uint32_t> row[lean::kClassCount];
         uint32_t base = 0, total = 0;            // the patch's whole index set in the arena, any order: what the full shader draws until it is sorted
-        uint64_t epoch = 0, work = 0; int mx = 0, cursor = 0;   // epoch: what the classes are for; work, cursor: the sort in progress
+        int ox = 0, oy = 0, qw = 0, qh = 0;      // its map quads
+        bool ready = false;                      // the classes are for the present ground and casters
     };
-    std::array<uint64_t, 8> leanKey{}; uint64_t leanEpoch = 0; float leanFloorZ = 0.0f; uint64_t leanFloorVersion = UINT64_MAX; double leanMaxUs = 0.0;
+    // What the ground data allows per map quad (kUnknown until a patch asked for it) and what the casters leave of it. Both survive the frame:
+    // a patch is sorted again only when one of them changed under it.
+    static constexpr uint8_t kUnknown = 0xFF;
+    std::vector<uint8_t> leanGround, leanTrees, leanCasters, leanCastersNext;
+    std::array<uint64_t, 6> leanGroundKey{}; std::array<uint64_t, 2> leanCasterKey{UINT64_MAX, UINT64_MAX}; bool leanKnown = false;
+    float leanFloorZ = 0.0f; uint64_t leanFloorVersion = UINT64_MAX; double leanMaxUs = 0.0;
     std::unordered_map<uint64_t, LeanPatch> leanPatches; mc2vk::OwnedBuffer leanArena; uint32_t leanUsed = 0, leanCap = 0, leanSorts = 0;
     double leanCpuUs = 0.0; uint32_t leanFrames = 0;
     uint64_t uploadedGen[mc2vk::kMaxFramesInFlight] = {UINT64_MAX, UINT64_MAX, UINT64_MAX};
@@ -815,11 +821,9 @@ static bool lean_prepare(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, Terr
         st.leanFloorZ = *std::min_element(feed.heightCpu, feed.heightCpu + static_cast<size_t>(feed.mapSide) * feed.mapSide);
         st.leanFloorVersion = feed.heightVersion;
     }
-    static std::vector<std::array<float, 4>> statics, movers;
-    const bool known = lean::leanMoversKnown(mc2vk::rt::scene::sunReachRects(st.leanFloorZ, statics, movers), mc2_vk_shadow_island_raster_casters() != 0);
-    uint64_t staticHash = known ? 1469598103934665603ull : 0ull;
-    for (const auto& r : statics)
-        for (float v : r) staticHash = (staticHash ^ std::bit_cast<uint32_t>(v)) * 1099511628211ull;
+    static std::vector<std::array<float, 4>> movers;
+    mc2vk::rt::scene::SunCasterReach casters;
+    const bool known = lean::leanMoversKnown(mc2vk::rt::scene::sunReachRects(st.leanFloorZ, casters, movers), mc2_vk_shadow_island_raster_casters() != 0);
     const auto bits = [](float f) { return static_cast<uint64_t>(std::bit_cast<uint32_t>(f)); };
     // The height above the water up to which the ground shader still has shore code to run (look 1, cached ground: the wet sand's run-up,
     // 2.6 + 0.8 + 0.6 * 0.75 = 3.85 wu; foam ends at 1 wu). Look 0 reaches 0.4 of its wet run; the surf variety 17 wu; the live ground's
@@ -830,22 +834,40 @@ static bool lean_prepare(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, Terr
     if (look == 0) band = std::max(band, 0.4f * (std::max(feed.shorelineWetRun, feed.shorelineFoamRun) + std::abs(feed.shorelineEdgeJitter)));
     if (feed.shoreSwashRunAmp < 0.0f) band = std::max(band, 17.0f);
     if (!cached) band = 310.0f;
-    const std::array<uint64_t, 8> key{feed.heightVersion, feed.visualHeightVersion, cached ? 1u : 0u, fields->treeVersion(),
-        bits(feed.shorelineWaterElev) | (bits(band) << 32), feed.shorelineOn ? 1u : 0u, static_cast<uint64_t>(feed.mapSide), staticHash};
-    if (key != st.leanKey) {
-        st.leanKey = key;
-        ++st.leanEpoch;
-    }
     lean::Inputs in;
     in.heights = feed.heightCpu; in.side = feed.mapSide; in.halfMap = feed.halfMap;
     if (feed.visualHeightCpu && feed.visualSide == quads * 4 + 1) { in.visual = feed.visualHeightCpu; in.visSide = feed.visualSide; }
     in.waterZ = feed.shorelineWaterElev; in.shoreBand = band; in.shoreOn = feed.shorelineOn != 0;
-    int budget = 768;   // quads examined per frame: a changed map is re-sorted over several frames, each patch full until it is done
+    const std::array<uint64_t, 6> groundKey{feed.heightVersion, feed.visualHeightVersion, bits(feed.shorelineWaterElev) | (bits(band) << 32),
+        feed.shorelineOn ? 1u : 0u, static_cast<uint64_t>(feed.mapSide) | (static_cast<uint64_t>(in.visSide) << 32), bits(feed.halfMap)};
+    const std::array<uint64_t, 2> casterKey{fields->treeVersion(), casters.version};
+    const bool newGround = groundKey != st.leanGroundKey || st.leanGround.size() != static_cast<size_t>(quads) * quads;
+    if (newGround) {
+        st.leanGroundKey = groundKey;
+        st.leanGround.assign(static_cast<size_t>(quads) * quads, TerrainRecordState::kUnknown);
+    }
+    if (newGround || known != st.leanKnown) {
+        st.leanKnown = known;
+        for (auto& [id, e] : st.leanPatches) e.ready = false;
+    }
+    const bool newCasters = newGround || casterKey != st.leanCasterKey;
+    if (newCasters) {   // only the patches under a changed quad are sorted again
+        if (newGround || casterKey[0] != st.leanCasterKey[0]) lean::treeMask(st.leanTrees, quads, feed.halfMap, fields->treePositions());
+        st.leanCasterKey = casterKey;
+        st.leanCastersNext = st.leanTrees;
+        lean::addCasters(st.leanCastersNext, quads, feed.halfMap, *casters.statics);
+        for (auto& [id, e] : st.leanPatches)
+            if (e.ready && lean::windowDiffers(st.leanCasters, st.leanCastersNext, quads, e.ox, e.oy, e.qw, e.qh)) e.ready = false;
+        st.leanCasters.swap(st.leanCastersNext);
+    }
+    // Work per frame, in quads of new ground data: a changed map is sorted over several frames, each patch full until it is done. A frame that
+    // has just rebuilt the casters sorts nothing.
+    int budget = newCasters ? 0 : 256;
     const uint32_t n = static_cast<uint32_t>(draws.size());
     static std::vector<TerrainCmd> cmds;
     cmds.assign(static_cast<size_t>(n) * lean::kClassCount * 3, TerrainCmd{0, 1, 0, 0, 0});
     bool used[lean::kClassCount * 3] = {};
-    static std::vector<uint8_t> cls;
+    static std::vector<uint8_t> cls, allow;
     static std::vector<uint16_t> sorted;
     uint32_t moverPatches = 0, pending = 0, classIndices[lean::kClassCount] = {};
     for (uint32_t i = 0; i < n; ++i) {
@@ -866,34 +888,34 @@ static bool lean_prepare(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, Terr
         if (e.total != count) {
             if (!room()) return false;
             if (!st.leanArena.upload(pm.idx.data(), count * sizeof(uint16_t), static_cast<VkDeviceSize>(st.leanUsed) * sizeof(uint16_t))) return false;
-            e.base = st.leanUsed; e.total = count; st.leanUsed += count;
+            e.base = st.leanUsed; e.total = count; st.leanUsed += count; e.ready = false; e.cls.clear();
         }
         const int qw = pc.quadCountX, qh = pc.quadCountY;
-        if (e.epoch != st.leanEpoch && budget > 0) {
-            if (e.work != st.leanEpoch || e.mx != pm.mx) { e.work = st.leanEpoch; e.mx = pm.mx; e.cursor = 0; e.allow.assign(static_cast<size_t>(qw) * qh, 0); }
-            for (; e.cursor < qw * qh && budget > 0; ++e.cursor, --budget)
-                e.allow[e.cursor] = static_cast<uint8_t>(lean::allowedByGround(std::clamp(pc.blockOriginX + e.cursor % qw, 0, quads - 1),
-                                                                              std::clamp(pc.blockOriginY + e.cursor / qw, 0, quads - 1), in));
-            if (e.cursor == qw * qh) {
-                const auto take = [&](float x0, float y0, float x1, float y1, uint32_t bit) {
-                    lean::block(e.allow, pc.blockOriginX, pc.blockOriginY, qw, qh, quads, feed.halfMap, x0, y0, x1, y1, bit);
-                };
-                const std::vector<float>& trees = fields->treePositions();
-                for (size_t t = 0; t + 1 < trees.size(); t += 2) {
-                    const float x = trees[t], y = trees[t + 1];
-                    constexpr float kMask = 140.0f, kSun = 512.0f + 70.0f + 16.0f;   // the forest splat plus texels; a tree's ray reach
-                    take(x - kMask, y - kMask, x + kMask, y + kMask, lean::kForest);
-                    take(x - kSun, y - kSun, x + kSun, y + kSun, lean::kRaysStatic);
+        e.ox = pc.blockOriginX; e.oy = pc.blockOriginY; e.qw = qw; e.qh = qh;
+        if (!e.ready && budget > 0) {
+            allow.resize(static_cast<size_t>(qw) * qh);
+            int q = 0;
+            for (; q < qw * qh; ++q) {
+                const int x = e.ox + q % qw, y = e.oy + q / qw, cx = std::clamp(x, 0, quads - 1), cy = std::clamp(y, 0, quads - 1);
+                uint8_t& ground = st.leanGround[static_cast<size_t>(cy) * quads + cx];
+                if (ground == TerrainRecordState::kUnknown) {
+                    if (budget <= 0) break;   // what is computed stays: the next frame goes on from here
+                    ground = static_cast<uint8_t>(lean::allowedByGround(cx, cy, in));
+                    --budget;
                 }
-                for (const auto& r : statics) take(r[0], r[1], r[2], r[3], lean::kRaysStatic);
-                if (!known)
-                    for (uint8_t& a : e.allow) a &= static_cast<uint8_t>(~(lean::kRaysStatic | lean::kRaysMover));
+                uint8_t a = ground;
+                if (x >= 0 && x < quads && y >= 0 && y < quads) a &= st.leanCasters[static_cast<size_t>(y) * quads + x];
+                if (!known) a &= static_cast<uint8_t>(~(lean::kRaysStatic | lean::kRaysMover));
+                allow[q] = a;
+            }
+            if (q == qw * qh) {
+                budget -= qw * qh / 16;
                 cls.assign(static_cast<size_t>(pm.mx) * pm.my, 0);
                 for (int j = 0; j < pm.my; ++j)
                     for (int k = 0; k < pm.mx; ++k) {
                         uint32_t a = 255u;
                         for (int y = j * qh / pm.my; y <= ((j + 1) * qh - 1) / pm.my; ++y)
-                            for (int x = k * qw / pm.mx; x <= ((k + 1) * qw - 1) / pm.mx; ++x) a &= e.allow[static_cast<size_t>(y) * qw + x];
+                            for (int x = k * qw / pm.mx; x <= ((k + 1) * qw - 1) / pm.mx; ++x) a &= allow[static_cast<size_t>(y) * qw + x];
                         cls[static_cast<size_t>(j) * pm.mx + k] = lean::classOf(a);
                     }
                 if (e.cls != cls) {
@@ -902,9 +924,9 @@ static bool lean_prepare(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, Terr
                     for (uint32_t c = 0; c < lean::kClassCount; ++c) {
                         e.first[c] = st.leanUsed + static_cast<uint32_t>(sorted.size());
                         e.row[c].assign(static_cast<size_t>(pm.my) + 1, 0);
-                        for (size_t q = 0; q < cls.size(); ++q) {   // row order within a class: the vertex order of the original strip of quads
-                            if (q % pm.mx == 0) e.row[c][q / pm.mx] = st.leanUsed + static_cast<uint32_t>(sorted.size());
-                            if (cls[q] == c) sorted.insert(sorted.end(), pm.idx.begin() + q * 6, pm.idx.begin() + q * 6 + 6);
+                        for (size_t i6 = 0; i6 < cls.size(); ++i6) {   // row order within a class: the vertex order of the original strip of quads
+                            if (i6 % pm.mx == 0) e.row[c][i6 / pm.mx] = st.leanUsed + static_cast<uint32_t>(sorted.size());
+                            if (cls[i6] == c) sorted.insert(sorted.end(), pm.idx.begin() + i6 * 6, pm.idx.begin() + i6 * 6 + 6);
                         }
                         e.row[c][pm.my] = st.leanUsed + static_cast<uint32_t>(sorted.size());
                         e.count[c] = st.leanUsed + static_cast<uint32_t>(sorted.size()) - e.first[c];
@@ -914,8 +936,9 @@ static bool lean_prepare(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, Terr
                     st.leanUsed += static_cast<uint32_t>(sorted.size());
                     e.cls = cls;
                     ++st.leanSorts;
+                    budget -= static_cast<int>(sorted.size() / 64);
                 }
-                e.epoch = st.leanEpoch;
+                e.ready = true;
             }
         }
         // The quad rows a mover's shadow can reach draw with the full shader: within a class they are one index range (no re-sort).
@@ -936,7 +959,7 @@ static bool lean_prepare(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, Terr
             used[c * 3 + v] = true;
             classIndices[v == 2 ? 0 : c] += to - from;
         };
-        if (e.epoch != st.leanEpoch) { put(0, 0, e.base, e.base + e.total); ++pending; continue; }
+        if (!e.ready) { put(0, 0, e.base, e.base + e.total); ++pending; continue; }
         put(0, 0, e.first[0], e.first[0] + e.count[0]);
         for (uint32_t c = 1; c < lean::kClassCount; ++c) {
             put(c, 0, e.row[c][0], e.row[c][r0]);
@@ -963,7 +986,7 @@ static bool lean_prepare(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, Terr
     if (++st.leanFrames % 120 == 1) {
         vlog("[TERRAIN_LEAN] frame=%llu patches=%u runs=%zu class_draws=%u tris full=%u lean1=%u lean2=%u mover_patches=%u statics=%zu movers=%zu sorts=%u cpu_us=%.1f max_us=%.1f pending=%u",
              static_cast<unsigned long long>(g_mc2RenderFrame), n, st.patchRuns.size(), draws_, classIndices[0] / 3, classIndices[1] / 3, classIndices[2] / 3,
-             moverPatches, statics.size(), movers.size(), st.leanSorts, st.leanCpuUs / (st.leanFrames == 1 ? 1.0 : 120.0), st.leanMaxUs, pending);
+             moverPatches, casters.statics->size(), movers.size(), st.leanSorts, st.leanCpuUs / (st.leanFrames == 1 ? 1.0 : 120.0), st.leanMaxUs, pending);
         st.leanCpuUs = 0.0; st.leanMaxUs = 0.0;
     }
     return true;

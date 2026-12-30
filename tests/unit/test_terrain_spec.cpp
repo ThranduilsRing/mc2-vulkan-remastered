@@ -253,3 +253,15 @@ TEST_CASE("terrain_spec/lean keeps the steep code on a diagonal slope") {
     lean::Inputs in; in.heights = h.data(); in.side = 4;
     CHECK((lean::allowedByGround(1, 1, in) & lean::kSteep) == 0);
 }
+TEST_CASE("terrain_spec/lean a removed static gives its quads back and touches only the patches under it") {
+    namespace lean = vk_terrain_detail::lean;
+    constexpr int quads = 32; constexpr float half = quads * 64.0f;
+    std::vector<uint8_t> with, without;
+    lean::treeMask(with, quads, half, {}); without = with;
+    lean::addCasters(with, quads, half, {{-half + 10, half - 300, -half + 300, half - 10}});   // quads 0..2 of rows 0..2
+    lean::addCasters(without, quads, half, {});
+    CHECK((with[0] & lean::kRaysStatic) == 0); CHECK(without[0] == lean::kAll); CHECK(with[quads * 20 + 20] == lean::kAll);
+    CHECK(lean::windowDiffers(with, without, quads, 0, 0, 8, 8));
+    CHECK_FALSE(lean::windowDiffers(with, without, quads, 8, 8, 8, 8));
+    CHECK_FALSE(lean::windowDiffers(with, without, quads, -16, 0, 8, 8));   // off the map
+}
