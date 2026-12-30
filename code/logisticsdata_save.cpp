@@ -754,22 +754,34 @@ std::expected<void, long> LogisticsData::preflightModCampaignSave(FitIniFile& fi
 	if (count == 0)
 		return {};
 
-	// Catalog construction can publish these globals under the save's mounted layers. A refused probe frees a weapon
-	// table it loaded and puts back the equipment ADD rows (which updateAvailability appends to the running catalog)
-	// and the package chassis list.
+	// Catalog construction can publish these globals under the save's mounted layers. The weapon table and the equipment ADD
+	// pass only run into an empty table, so a table a previously played package left would hide the target package's ADD
+	// weapons from this probe: it is set aside, the probe builds its own from the target layers, and the running one is put
+	// back whatever the outcome. A refused probe also frees a table it loaded and puts back the equipment ADD rows (which
+	// updateAvailability appends to the running catalog) and the package chassis list.
 	struct RestoreProbeGlobals {
-		bool masterWasEmpty;
-		PackageChassisRegistrySnapshot packages;
-		EquipmentAddFillSnapshot equipment;
+		PackageChassisRegistrySnapshot packages = packageChassisSnapshotRegistry();
+		EquipmentAddFillSnapshot equipment = equipmentSnapshotAddFill();
+		decltype(MasterComponent::masterList) master = std::exchange(MasterComponent::masterList, nullptr);
+		long size = std::exchange(MasterComponent::numComponents, 0L);
+		long arm = MasterComponent::armActuatorID, leg = MasterComponent::legActuatorID;
+		long clan = MasterComponent::clanAntiMissileSystemID, sphere = MasterComponent::innerSphereAntiMissileSystemID;
 		bool accepted = false;
 		~RestoreProbeGlobals() {
-			if (!accepted) {
-				if (masterWasEmpty) MasterComponent::freeMasterList();
+			if (!accepted || master) {
+				MasterComponent::freeMasterList();   // the probe's own table
+				MasterComponent::masterList = master;
+				MasterComponent::numComponents = size;
+				MasterComponent::armActuatorID = arm;
+				MasterComponent::legActuatorID = leg;
+				MasterComponent::clanAntiMissileSystemID = clan;
+				MasterComponent::innerSphereAntiMissileSystemID = sphere;
 				equipmentRestoreAddFill(std::move(equipment));
-				packageChassisRestoreRegistry(std::move(packages));
 			}
+			if (!accepted) packageChassisRestoreRegistry(std::move(packages));
 		}
-	} globals{!MasterComponent::masterList, packageChassisSnapshotRegistry(), equipmentSnapshotAddFill()};
+	} globals;
+	if (globals.master) equipmentRestoreAddFill({});   // the running package's rows must not stand in for the target's
 	auto* previous = std::exchange(instance, nullptr);
 	struct RestoreInstance {
 		LogisticsData* previous;

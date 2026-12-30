@@ -310,6 +310,8 @@ const char* (*gEquipmentUiTextHook)(long) = nullptr;
 
 struct MasterComponent {
     static inline int* masterList = nullptr;
+    static inline long numComponents = 0, armActuatorID = 4, legActuatorID = 5;
+    static inline long clanAntiMissileSystemID = 115, innerSphereAntiMissileSystemID = 106;
     static inline int freed = 0, saveWeapons = 99;
     static void freeMasterList() { masterList = nullptr; ++freed; }
 };
@@ -382,6 +384,7 @@ struct LogisticsData {
         ++probes;
         if (MasterComponent::masterList) return;
         // As in initComponents: loading the table runs the ADD pass and the registry rebuild.
+        MasterComponent::numComponents = 255;
         MasterComponent::masterList = &MasterComponent::saveWeapons;
         g_addFillRows = {{200, "save:laser"}};
         g_addFillQualifiedIds = {{200, "save:laser"}};
@@ -426,6 +429,7 @@ struct LogisticsData {
         long part = 0, cell = 0;
         file.readIdLong("Component", part);
         file.readIdLong("Cell", cell);
+        if (part == 200 && !g_addFillQualifiedIds.contains(part)) return std::unexpected(INVALID_FILE_NAME);   // only the target package's ADD pass knows it
         if (part == 9999 || cell < 0) return std::unexpected(INVALID_FILE_NAME);
         out.push_back(std::make_unique<Variant>(Variant{*chassis, false, {}}));
         return {};
@@ -461,6 +465,7 @@ struct Fixture {
         LogisticsData::publishedPurchaseAll = false;
         LogisticsData::kitMounted = true;
         MasterComponent::masterList = nullptr;
+        MasterComponent::numComponents = 0;
         MasterComponent::freed = 0;
         messages.clear();
         mc2::rules_switch::state() = {};
@@ -736,6 +741,18 @@ TEST_CASE("refused campaign: preflight admits compat names and restores singleto
     CHECK(g_addFillRows == std::vector<EquipmentAddFillRow>{{200, "save:laser"}});
 }
 
+TEST_CASE("cross-mod preflight (1728): a variant using only the target package's ADD weapon passes a stale weapon table") {
+    Fixture f;
+    int runningWeapons = 42;
+    MasterComponent::masterList = &runningWeapons;
+    MasterComponent::numComponents = 101;
+    auto file = saved("stock");
+    file.blocks["Variant0"]["Component"] = "200";
+    REQUIRE(f.live.preflightModCampaignSave(file).has_value());
+    CHECK(MasterComponent::masterList == &runningWeapons);
+    CHECK(MasterComponent::numComponents == 101);
+}
+
 TEST_CASE("refused campaign: refused preflight restores weapons, equipment ADD rows and package layout registry") {
     Fixture f;
     int runningWeapons = 42;
@@ -746,7 +763,8 @@ TEST_CASE("refused campaign: refused preflight restores weapons, equipment ADD r
     CHECK_FALSE(f.live.preflightModCampaignSave(file).has_value());
     CHECK(LogisticsData::instance == &f.live);
     CHECK(MasterComponent::masterList == beforeWeapons);
-    CHECK(MasterComponent::freed == (beforeWeapons ? 0 : 1));
+    CHECK(MasterComponent::freed == 1);   // only the probe's own table
+    CHECK(MasterComponent::numComponents == 0);
     REQUIRE(g_chassis.size() == 1);
     CHECK(g_chassis.front().chassisId == "running:mech");
     CHECK(g_chassis.front().layoutRev == 7);
