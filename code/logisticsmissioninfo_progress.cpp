@@ -63,6 +63,25 @@ int LogisticsMissionInfo::missionPageCount() const
 	return open > kMaxMissionsShown ? ( open + kMaxMissionsShown - 1 ) / kMaxMissionsShown : 1;
 }
 
+void LogisticsMissionInfo::showPageOfCurrent()
+{
+	missionPage = 0;
+	if ( missionPageCount() < 2 )
+		return;
+	// The order getCurrentMissions pages in: open missions, mandatory first, each in the author's order.
+	std::vector<const MissionInfo*> open;
+	for ( const auto& info : groups[currentStage].infos )
+		if ( !info->hidden && !info->completed )
+			open.push_back( info.get() );
+	std::ranges::stable_partition( open, []( const MissionInfo* m ) { return m->mandatory; } );
+	for ( size_t i = 0; i < open.size(); ++i )
+		if ( mc2::str::iequals( mc2::str::erase_first( open[i]->fileName, ".fit" ), currentMissionName ) )
+		{
+			missionPage = static_cast<int>( i ) / kMaxMissionsShown;
+			return;
+		}
+}
+
 void LogisticsMissionInfo::cycleMissionPage( int step )
 {
 	const int pages = missionPageCount();

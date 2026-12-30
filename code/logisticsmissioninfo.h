@@ -54,6 +54,7 @@ class LogisticsMissionInfo
 		int missionPageCount() const;
 		int missionPageIndex() const { return missionPage; }
 		void cycleMissionPage( int step );
+		void showPageOfCurrent();	// opens the page that lists the current mission
 
 		// Null lookup names mean empty; selection rejects null/empty names.
 		bool getMissionAvailable( mc2::czstring missionName );

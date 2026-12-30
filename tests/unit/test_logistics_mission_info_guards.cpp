@@ -122,6 +122,12 @@ TEST_CASE("campaign missions: a hidden seventh mission is allowed; seven visible
     CHECK(std::string(names[0]) == "lmi_seven_6");
     visible.cycleMissionPage(1);
     CHECK(visible.missionPageIndex() == 0);   // wraps back to the first page
+    REQUIRE(visible.setNextMission("lmi_seven_6").has_value());
+    visible.showPageOfCurrent();   // a screen that opens with the pick on page 2 shows page 2
+    CHECK(visible.missionPageIndex() == 1);
+    REQUIRE(visible.setNextMission("lmi_seven_0").has_value());
+    visible.showPageOfCurrent();
+    CHECK(visible.missionPageIndex() == 0);
     auto& infos = visible.groups[0].infos;
     infos[0]->completed = true;   // finish one: the seventh moves up, the finished one drops out of the six
     count = 8;

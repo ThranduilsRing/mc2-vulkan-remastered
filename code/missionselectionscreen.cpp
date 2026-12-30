@@ -411,6 +411,7 @@ void MissionSelectionScreen::begin()
 		}
 	}
 
+	LogisticsData::instance->showPageOfCurrentMission();   // the list opens on the page that holds the pick
 	showPage();
 }
 
