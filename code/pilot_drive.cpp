@@ -2252,7 +2252,7 @@ void drawHud(GameTacMap* radarSource) {
 	if (!g.shutdown && hf > 0.8f) text(ImVec2(hx, by - 20.0f * u), IM_COL32(255, 80, 50, 240), "HEAT WARNING");
 	{   // Jump jets: the sim has no fuel or recharge model (a hop is allowed whenever the mech can jump and is not already in the air), so the gauge shows availability only.
 		const bool jets = g.mech->canJump(), air = g.mech->inJump;
-		text(ImVec2(bx + 90.0f * u, by + 30.0f * u), !jets ? IM_COL32(120, 130, 120, 200) : air ? IM_COL32(240, 170, 50, 240) : IM_COL32(90, 240, 120, 240), !jets ? "JUMP  NO JETS" : air ? "JUMP  IN FLIGHT" : "JUMP  READY  (J)");
+		text(ImVec2(bx + 90.0f * u, by + 30.0f * u), !jets ? IM_COL32(120, 130, 120, 200) : (air || g.shutdown) ? IM_COL32(240, 170, 50, 240) : IM_COL32(90, 240, 120, 240), !jets ? "JUMP  NO JETS" : air ? "JUMP  IN FLIGHT" : g.shutdown ? "JUMP  SHUTDOWN" : "JUMP  READY  (J)");
 	}
 	const char* vn = s_frame.view == View::Cockpit ? "COCKPIT" : "CHASE";
 	text(ImVec2(bx, by + 30.0f * u), IM_COL32(150, 255, 170, 230), vn);
