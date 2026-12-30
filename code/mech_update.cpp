@@ -504,7 +504,7 @@ long BattleMech::update (void)
 
 		setPosition(newPosition);
 
-		if (!playedHeloDestruct)
+		if (!playedHeloDestruct && getMoveType() == MOVETYPE_AIR)
 		{
 			soundSystem->playDigitalSample(HELICOPTER_DEATH,getPosition());
 			playedHeloDestruct = true;
