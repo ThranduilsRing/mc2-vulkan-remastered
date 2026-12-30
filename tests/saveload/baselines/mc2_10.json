@@ -10,7 +10,7 @@
   "MC2_BOOT_QUICKLOAD_AT": "1400"
  },
  "exe": {
-  "sha": "d7d69920a09d",
+  "sha": "f8544794266d",
   "dirty": 0
  },
  "comparison": {
@@ -51,7 +51,7 @@
  "judged": "first-save-only",
  "resave_present": true,
  "packets": 20000,
- "overall": "2dd30e6cb9baa67e",
+ "overall": "58b31dba9a7177d0",
  "resave_identical": true,
  "resave_matches_policy": true,
  "runs": [
@@ -74,7 +74,7 @@
    3,
    256,
    787279,
-   "9f9675383d989ef0"
+   "e8b65b25a5ce8eec"
   ],
   [
    "data",
@@ -109,7 +109,7 @@
    1283,
    256,
    35416,
-   "6b3bfbbf17d2a90f"
+   "3b022e6fe0fdbb4e"
   ],
   [
    "data",
@@ -123,7 +123,7 @@
    1795,
    256,
    21255,
-   "daf6acb116abf064"
+   "0234fdc49289c518"
   ],
   [
    "data",
@@ -137,7 +137,7 @@
    2307,
    256,
    277269,
-   "635283d054d16bef"
+   "b96330f2c23a00d8"
   ],
   [
    "data",
@@ -185,8 +185,8 @@
    "MechWarriorData",
    3613,
    256,
-   4843546,
-   "f51882ad03558238"
+   4843542,
+   "74f95217d4801fae"
   ],
   [
    "TeamStaticData",
@@ -221,14 +221,14 @@
    3874,
    147,
    536442,
-   "b57d6216c0c6fa73"
+   "2a486cb7a3912ac2"
   ],
   [
    "GroundVehicleData",
    4021,
    157,
    472829,
-   "8fae56cfb480f066"
+   "e1a2547266866bd8"
   ],
   [
    "TerrainObjectData",
@@ -242,7 +242,7 @@
    4264,
    1,
    550,
-   "4bdaa81b9f812a92"
+   "8659b6226dfe9481"
   ],
   [
    "TerrainObjectData",
@@ -263,7 +263,7 @@
    4316,
    1,
    550,
-   "c7d231bfb3184844"
+   "fba83f4d1f4379ee"
   ],
   [
    "BuildingData",
@@ -284,7 +284,7 @@
    4438,
    2,
    1100,
-   "7e414a5518e52a53"
+   "dc800d5699e53b19"
   ],
   [
    "TerrainObjectData",
@@ -326,7 +326,7 @@
    4628,
    1,
    550,
-   "66af9370ddbfab74"
+   "9788923a9341d241"
   ],
   [
    "TerrainObjectData",
@@ -340,7 +340,7 @@
    4642,
    1,
    550,
-   "21a996fab9b534dc"
+   "6af13c81294de13b"
   ],
   [
    "BuildingData",
@@ -368,7 +368,7 @@
    4752,
    1,
    550,
-   "0cba864e749dec39"
+   "ad1e52be5b5b7179"
   ],
   [
    "TerrainObjectData",
@@ -389,28 +389,28 @@
    4766,
    11,
    5027,
-   "220806d29be9127a"
+   "a89fffef81ff7af7"
   ],
   [
    "TurretData",
    4777,
    2,
    1100,
-   "09f6bd73de89ae7d"
+   "b126a8a722a8faf9"
   ],
   [
    "TerrainObjectData",
    4779,
    17,
    7769,
-   "c975be6115f69aaa"
+   "2ccbd5c39e84f3a8"
   ],
   [
    "TurretData",
    4796,
    1,
    550,
-   "07fb438b66fd88fc"
+   "d73f9fb438b0fd7d"
   ],
   [
    "TerrainObjectData",
@@ -424,7 +424,7 @@
    4807,
    2,
    1100,
-   "01e36aeb56ce560e"
+   "553a036388d79128"
   ],
   [
    "TerrainObjectData",
@@ -452,7 +452,7 @@
    4853,
    1,
    550,
-   "e3205599ca30b696"
+   "f52deb1f60f9ef84"
   ],
   [
    "TerrainObjectData",
@@ -466,7 +466,7 @@
    4861,
    1,
    550,
-   "c4835333574cce1f"
+   "8e22cbadfb56e802"
   ],
   [
    "TerrainObjectData",
@@ -480,14 +480,14 @@
    4969,
    20,
    9620,
-   "29ab13ea20ba6127"
+   "70823faa88bd9194"
   ],
   [
    "TurretData",
    4989,
    1,
    550,
-   "b16ad05f08a4f931"
+   "a3a6d374185bc25a"
   ],
   [
    "TerrainObjectData",
@@ -508,7 +508,7 @@
    5046,
    6,
    3300,
-   "c3ac1b1d3da359a0"
+   "3fe6ef98ff4630ef"
   ],
   [
    "BuildingData",
@@ -522,7 +522,7 @@
    5053,
    1,
    550,
-   "6baf5fccd9807ca5"
+   "729b86f5da38ff8f"
   ],
   [
    "TerrainObjectData",
@@ -571,7 +571,7 @@
    5521,
    1,
    550,
-   "b15ba510c2bb2974"
+   "03e4cde9963df3b9"
   ],
   [
    "TerrainObjectData",
@@ -585,7 +585,7 @@
    5627,
    1,
    550,
-   "5099cd19a474557a"
+   "b2f4eb4cb05b69ec"
   ],
   [
    "BuildingData",
@@ -599,7 +599,7 @@
    5650,
    2,
    1100,
-   "1936c248c452d396"
+   "4c35fc869ad781ac"
   ],
   [
    "TerrainObjectData",
@@ -613,7 +613,7 @@
    5671,
    2,
    1100,
-   "6161533cf8918048"
+   "2ebab31f26667005"
   ],
   [
    "BuildingData",
@@ -711,7 +711,7 @@
    6233,
    4,
    2200,
-   "52ba08e045973c47"
+   "dd5751d7b2046785"
   ],
   [
    "BuildingData",
@@ -753,7 +753,7 @@
    6807,
    100,
    57700,
-   "2357bc0fd333416c"
+   "5e1e6d6c2358a60d"
   ],
   [
    "CarnageData",
@@ -774,7 +774,7 @@
    7087,
    1,
    12868,
-   "860aa9fd0877d1fc"
+   "169f711f32a56956"
   ],
   [
    "StaticCommanderData",
@@ -809,7 +809,7 @@
    7095,
    1,
    634873,
-   "0169283b2ecbbb0b"
+   "70fbd60b3c42e013"
   ],
   [
    "empty",
@@ -839,7 +839,7 @@
    3,
    256,
    787279,
-   "9f9675383d989ef0"
+   "e8b65b25a5ce8eec"
   ],
   [
    "data",
@@ -874,7 +874,7 @@
    1283,
    256,
    35416,
-   "6b3bfbbf17d2a90f"
+   "3b022e6fe0fdbb4e"
   ],
   [
    "data",
@@ -888,7 +888,7 @@
    1795,
    256,
    21255,
-   "daf6acb116abf064"
+   "0234fdc49289c518"
   ],
   [
    "data",
@@ -902,7 +902,7 @@
    2307,
    256,
    277269,
-   "635283d054d16bef"
+   "b96330f2c23a00d8"
   ],
   [
    "data",
@@ -950,8 +950,8 @@
    "MechWarriorData",
    3613,
    256,
-   4843546,
-   "f51882ad03558238"
+   4843542,
+   "74f95217d4801fae"
   ],
   [
    "TeamStaticData",
@@ -986,14 +986,14 @@
    3874,
    147,
    536442,
-   "b57d6216c0c6fa73"
+   "2a486cb7a3912ac2"
   ],
   [
    "GroundVehicleData",
    4021,
    157,
    472829,
-   "8fae56cfb480f066"
+   "e1a2547266866bd8"
   ],
   [
    "TerrainObjectData",
@@ -1007,7 +1007,7 @@
    4264,
    1,
    550,
-   "4bdaa81b9f812a92"
+   "8659b6226dfe9481"
   ],
   [
    "TerrainObjectData",
@@ -1028,7 +1028,7 @@
    4316,
    1,
    550,
-   "c7d231bfb3184844"
+   "fba83f4d1f4379ee"
   ],
   [
    "BuildingData",
@@ -1049,7 +1049,7 @@
    4438,
    2,
    1100,
-   "7e414a5518e52a53"
+   "dc800d5699e53b19"
   ],
   [
    "TerrainObjectData",
@@ -1091,7 +1091,7 @@
    4628,
    1,
    550,
-   "66af9370ddbfab74"
+   "9788923a9341d241"
   ],
   [
    "TerrainObjectData",
@@ -1105,7 +1105,7 @@
    4642,
    1,
    550,
-   "21a996fab9b534dc"
+   "6af13c81294de13b"
   ],
   [
    "BuildingData",
@@ -1133,7 +1133,7 @@
    4752,
    1,
    550,
-   "0cba864e749dec39"
+   "ad1e52be5b5b7179"
   ],
   [
    "TerrainObjectData",
@@ -1154,28 +1154,28 @@
    4766,
    11,
    5027,
-   "220806d29be9127a"
+   "a89fffef81ff7af7"
   ],
   [
    "TurretData",
    4777,
    2,
    1100,
-   "09f6bd73de89ae7d"
+   "b126a8a722a8faf9"
   ],
   [
    "TerrainObjectData",
    4779,
    17,
    7769,
-   "c975be6115f69aaa"
+   "2ccbd5c39e84f3a8"
   ],
   [
    "TurretData",
    4796,
    1,
    550,
-   "07fb438b66fd88fc"
+   "d73f9fb438b0fd7d"
   ],
   [
    "TerrainObjectData",
@@ -1189,7 +1189,7 @@
    4807,
    2,
    1100,
-   "01e36aeb56ce560e"
+   "553a036388d79128"
   ],
   [
    "TerrainObjectData",
@@ -1217,7 +1217,7 @@
    4853,
    1,
    550,
-   "e3205599ca30b696"
+   "f52deb1f60f9ef84"
   ],
   [
    "TerrainObjectData",
@@ -1231,7 +1231,7 @@
    4861,
    1,
    550,
-   "c4835333574cce1f"
+   "8e22cbadfb56e802"
   ],
   [
    "TerrainObjectData",
@@ -1245,14 +1245,14 @@
    4969,
    20,
    9620,
-   "29ab13ea20ba6127"
+   "70823faa88bd9194"
   ],
   [
    "TurretData",
    4989,
    1,
    550,
-   "b16ad05f08a4f931"
+   "a3a6d374185bc25a"
   ],
   [
    "TerrainObjectData",
@@ -1273,7 +1273,7 @@
    5046,
    6,
    3300,
-   "c3ac1b1d3da359a0"
+   "3fe6ef98ff4630ef"
   ],
   [
    "BuildingData",
@@ -1287,7 +1287,7 @@
    5053,
    1,
    550,
-   "6baf5fccd9807ca5"
+   "729b86f5da38ff8f"
   ],
   [
    "TerrainObjectData",
@@ -1336,7 +1336,7 @@
    5521,
    1,
    550,
-   "b15ba510c2bb2974"
+   "03e4cde9963df3b9"
   ],
   [
    "TerrainObjectData",
@@ -1350,7 +1350,7 @@
    5627,
    1,
    550,
-   "5099cd19a474557a"
+   "b2f4eb4cb05b69ec"
   ],
   [
    "BuildingData",
@@ -1364,7 +1364,7 @@
    5650,
    2,
    1100,
-   "1936c248c452d396"
+   "4c35fc869ad781ac"
   ],
   [
    "TerrainObjectData",
@@ -1378,7 +1378,7 @@
    5671,
    2,
    1100,
-   "6161533cf8918048"
+   "2ebab31f26667005"
   ],
   [
    "BuildingData",
@@ -1476,7 +1476,7 @@
    6233,
    4,
    2200,
-   "52ba08e045973c47"
+   "dd5751d7b2046785"
   ],
   [
    "BuildingData",
@@ -1518,7 +1518,7 @@
    6807,
    100,
    57700,
-   "2357bc0fd333416c"
+   "5e1e6d6c2358a60d"
   ],
   [
    "CarnageData",
@@ -1539,7 +1539,7 @@
    7087,
    1,
    12868,
-   "860aa9fd0877d1fc"
+   "169f711f32a56956"
   ],
   [
    "StaticCommanderData",
@@ -1574,7 +1574,7 @@
    7095,
    1,
    634873,
-   "0169283b2ecbbb0b"
+   "70fbd60b3c42e013"
   ],
   [
    "empty",
@@ -1584,7 +1584,7 @@
    "84ce58733a61c4ef"
   ]
  ],
- "resave_overall": "2dd30e6cb9baa67e",
+ "resave_overall": "58b31dba9a7177d0",
  "about": "digest of the quicksave a round-trip fixture writes; tools/saveload_roundtrip.py --baseline / --check",
  "sim_speed": 2,
  "data_fingerprint": {
