@@ -291,6 +291,24 @@ bool MissionDocument::isMarkerPacket(const Entity& entity) const
 {
     return entity.packetRecord && std::ranges::find(markerObjects_, entity.objectNumber) != markerObjects_.end();
 }
+std::expected<BuildingPlacement, LoadError> MissionDocument::buildingCopy(EntityId id) const
+{
+    const auto* source = entity(id);
+    if (!source || !source->packetRecord) return std::unexpected(LoadError{"placement", "missing_building", 0});
+    BuildingPlacement copy;
+    copy.objectNumber = source->objectNumber;
+    copy.transform = {source->position, source->rotation};
+    copy.team = static_cast<std::int32_t>(source->team);
+    copy.damage = mc2::mission::objectRecord(placements_, *source->packetRecord).damage;
+    if (isMarkerPacket(*source)) {
+        const auto marker = markerReference(id);
+        if (!marker) return std::unexpected(marker.error());
+        if (*marker) copy.markerRadius = number(find(**marker, "radius"));
+        if (!copy.markerRadius) return std::unexpected(LoadError{"NavMarkers", "missing_marker_radius", 0});
+    }
+    return copy;
+}
+
 std::expected<std::optional<NodeId>, LoadError> MissionDocument::markerReference(EntityId id) const
 {
     const auto* selected = entity(id);

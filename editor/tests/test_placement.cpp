@@ -204,9 +204,18 @@ TEST_CASE("placement/marker transform delete and renumber have exact atomic hist
     const auto marker = guarded.insertBuilding(value); REQUIRE(marker);
     // Ordinary buildings at the same XY cannot acquire a marker's FIT radius.
     BuildingPlacement coincident; coincident.objectNumber = 263; coincident.transform = value.transform;
+    coincident.damage = 3;
     const auto building = guarded.insertBuilding(coincident); REQUIRE(building);
     CHECK_FALSE(guardedDocument->hasMarkerReference(*building));
     REQUIRE(guardedDocument->markerReference(*marker));
+    const auto copy = guardedDocument->buildingCopy(*building); REQUIRE(copy);
+    CHECK(copy->damage == 3);
+    CHECK_FALSE(copy->markerRadius);
+    auto duplicate = guardedDocument->buildingCopy(*marker); REQUIRE(duplicate);
+    CHECK(duplicate->markerRadius == 256);
+    duplicate->transform.position[0] += 256;
+    REQUIRE(guarded.insertBuilding(*duplicate));
+    REQUIRE(guarded.undo());
     REQUIRE(guarded.transform(*marker, moved));
     REQUIRE(guarded.transform(*marker, coincident.transform));
     REQUIRE(guarded.transform(*marker, moved));

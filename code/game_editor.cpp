@@ -1373,12 +1373,10 @@ void draw() {
                 if (ImGui::Button("Rotate +45")) { draft.rotation += 45; result(history->transform(selected, draft)); sync(); }
                 if (ImGui::Button("Delete")) { result(history->erase(selected)); sync(); }
                 if (source.packetRecord && ImGui::Button("Place copy +X")) {
-                    BuildingPlacement building;
-                    building.objectNumber = source.objectNumber;
-                    building.transform = {source.position, source.rotation};
-                    building.transform.position[0] += Terrain::worldUnitsPerCell * 2;
-                    building.team = static_cast<std::int32_t>(source.team);
-                    auto inserted = history->insertBuilding(building);
+                    auto inserted = document->buildingCopy(source.id).and_then([](BuildingPlacement building) {
+                        building.transform.position[0] += Terrain::worldUnitsPerCell * 2;
+                        return history->insertBuilding(building);
+                    });
                     if (inserted) { select(*inserted); reload = true; }
                     else status = inserted.error().reason;
                 }
