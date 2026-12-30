@@ -78,6 +78,17 @@ using byte = unsigned char;
 #undef VIEWER
 }
 
+TEST_CASE("MissionAudio/clearing the perimeter alarm rearms the buzzer") {
+    GameSoundSystem sound;
+    sound.generalAlarmTimer = ALARM_TIME;
+    sound.update();
+    CHECK(sound.generalAlarmTimer == 0);
+    GeneralAlarm = true;
+    sound.update();
+    GeneralAlarm = false;
+    CHECK(sound.generalAlarmTimer == frameLength);
+}
+
 TEST_CASE("MissionAudio/repeated pilot request is refused while queued or spoken") {
     GameSoundSystem sound;
     Pilot pilot, other;
