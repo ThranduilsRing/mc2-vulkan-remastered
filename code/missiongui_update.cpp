@@ -535,7 +535,7 @@ void MissionInterfaceManager::update (void)
 			{
 				selectForceGroup( hit->forceGroup, true );
 			}
-			else if ( hit->unit )
+			else if ( hit->unit && mc2::net::selectable(static_cast<std::uint32_t>(static_cast<Mover*>(hit->unit)->getWatchID(false))) )
 			{
 				Team* pTeam = Team::home;
 				if ( pTeam )

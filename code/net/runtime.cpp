@@ -1050,7 +1050,8 @@ std::uint32_t unitSlot(std::uint32_t watchId) {
 bool selectable(std::uint32_t watchId) {
     // Presentation-only: the other player's lance stays visible but never takes this peer's selection (the sim never reads it).
     const auto found = std::ranges::find(rosterWatchIds, watchId);
-    if (found == rosterWatchIds.end()) return true;
+    // A unit outside the roster (a rescued reinforcement) is admitted for slot 0 only; selection has to agree with admission.
+    if (found == rosterWatchIds.end()) return rosterWatchIds.empty() || unitSlot(watchId) == localSlot();
     return owns(roster[static_cast<std::size_t>(found - rosterWatchIds.begin())], localSlot());
 }
 bool submitLocal(sim::OrderEnvelope envelope) {

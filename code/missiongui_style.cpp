@@ -546,7 +546,8 @@ void MissionInterfaceManager::updateOldStyle( bool shiftDn, bool altDn, bool ctr
 					doRepairBay(target);
 				else if ( controlGui.isSelectingInfoObject() && target->isMover() )
 					controlGui.setInfoWndMover( static_cast<Mover*>(target) );
-				else if ( target->isMover() && !target->isDisabled() && target->getCommanderId() == Commander::home->getId() )
+				else if ( target->isMover() && !target->isDisabled() && target->getCommanderId() == Commander::home->getId() &&
+					mc2::net::selectable(static_cast<std::uint32_t>(target->getWatchID(false))) )
 				{
 					for (long i=0;i<pTeam->getRosterSize();i++)
 					{
@@ -939,7 +940,7 @@ void MissionInterfaceManager::updateAOEStyle(bool shiftDn, bool altDn, bool ctrl
 						target->setSelected( false );
 					}
 				}
-				else if ( target->isMover() )
+				else if ( target->isMover() && mc2::net::selectable(static_cast<std::uint32_t>(target->getWatchID(false))) )
 				{
 					for (long i=0;i<pTeam->getRosterSize();i++)
 					{

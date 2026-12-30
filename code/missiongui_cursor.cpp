@@ -325,7 +325,8 @@ void MissionInterfaceManager::doDrag(bool bGui)
 				screenStart.y = screenPos.y;
 			   GameObjectPtr	mover = ObjectManager->getMover(i);
 			   if (ObjectManager->moverInRect(i,screenStart,dragEnd) && 
-				   mover->getCommanderId() == Commander::home->getId() && 
+				   mover->getCommanderId() == Commander::home->getId() &&
+				   mc2::net::selectable(static_cast<std::uint32_t>(mover->getWatchID(false))) &&   // co-op: the other lance neither joins nor clears the drag
 				   count < MAX_ICONS
 				   && !mover->isDisabled())
 				{

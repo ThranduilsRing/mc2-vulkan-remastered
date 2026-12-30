@@ -1396,7 +1396,8 @@ void MissionInterfaceManager::selectForceGroup( int forceGroup, bool deselect )
 		for (long i=0;i<pTeam->getRosterSize();i++)
 		{
 			Mover* pMover = static_cast<Mover*>(pTeam->getMover( i ));
-			if (pMover && pMover->isInUnitGroup( forceGroup ) && !pMover->isDisabled() && !pMover->isSelected() && pMover->isOnGUI() && (commanderIsHome(pMover->getCommander())))
+			if (pMover && pMover->isInUnitGroup( forceGroup ) && !pMover->isDisabled() && !pMover->isSelected() && pMover->isOnGUI() && (commanderIsHome(pMover->getCommander())) &&
+				mc2::net::selectable(static_cast<std::uint32_t>(pMover->getWatchID(false))))
 			{
 				bAllSelected = false;
 			}
