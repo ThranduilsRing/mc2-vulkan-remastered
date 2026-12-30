@@ -232,10 +232,9 @@ static void objBadges(CObjective* obj, char* out, size_t cap)
     // Flag-gated activation.
     if (obj->ActivateOnFlag()) OBJ_APPEND("[Flag-gated]");
 
-    // No failure path at all.
     if (obj->m_failureConditionList.entries.size() == 0 &&
         obj->m_failureActionList.entries.size() == 0)
-        OBJ_APPEND("[No Failure]");
+        OBJ_APPEND("[No explicit failure conditions or actions]");
 
     // Warning marker.
     if (objHasWarning(obj)) OBJ_APPEND("[!]");
@@ -378,7 +377,7 @@ static void objDrawFlow(CObjective* obj)
     else
     {
         ImGui::Separator();
-        ImGui::TextDisabled("No failure path (objective cannot be failed).");
+        ImGui::TextDisabled("No explicit failure conditions or actions.");
     }
 }
 
