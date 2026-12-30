@@ -120,8 +120,7 @@ PakWriter::PakWriter(std::string outPath, std::vector<PakZip::Source> sources, P
     // never truncate a file we did not create: take the first temp name that is free
     for (unsigned n = 0; n < 64 && i.temp.empty(); ++n) {
         const auto candidate = i.out + ".tmp." + std::to_string(n);
-        if (std::filesystem::exists(candidate, ec) || ec) continue;
-        i.f.open(candidate, std::ios::binary | std::ios::trunc);
+        i.f.open(candidate, std::ios::binary | std::ios::noreplace);  // exclusive create: two packers cannot share a name
         if (i.f.is_open()) i.temp = candidate;
     }
     if (i.temp.empty()) { i.failed = true; return; }

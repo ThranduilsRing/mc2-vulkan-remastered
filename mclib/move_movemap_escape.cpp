@@ -291,7 +291,7 @@ long MoveMap::calcEscapePath (const mc2_move::PathQuery& query, mc2_move::Solver
 				stepDest.x = static_cast<float>((cell[1])) * Terrain::worldUnitsPerCell + Terrain::worldUnitsPerCell / 2 - Terrain::worldUnitsMapSide / 2;
 				stepDest.y = (Terrain::worldUnitsMapSide / 2) - (static_cast<float>((cell[0])) * Terrain::worldUnitsPerCell) - Terrain::worldUnitsPerCell / 2;
 				stepDest.z = static_cast<float>(0); // How do we get the elevation for this point? Do we care?
-				if (curCell == (numCells - 1) && (parent <= 7))
+				if (curCell == (numCells - 1))
 					path->setDistanceToGoal(curCell, 0.0);
 				else
 					path->setDistanceToGoal(curCell, cellShiftDistance[path->getDirection(curCell + 1)] + path->getDistanceToGoal(curCell + 1));
