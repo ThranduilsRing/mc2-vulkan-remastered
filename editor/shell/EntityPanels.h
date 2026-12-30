@@ -88,6 +88,7 @@ private:
     document::PatrolPath pathDraft_;
     std::optional<document::BrainAssignment> brainDraft_;
     std::array<std::string, 2> brainSidecarDrafts_;
+    std::array<bool, 2> brainSidecarDirty_{};
     std::string brainPathError_;
     void brainPaths();
     int unitTeam_{}, buildingTeam_{}, playerTeam_{};
