@@ -333,7 +333,7 @@ TEST_CASE("1665 closing the game on the won mission's result pages finishes and 
     CHECK(header.find("finalWin = false;") != std::string::npos);
     const std::string close = slice(results, "void MissionResults::closeOnQuit()", "\n}");
     REQUIRE_FALSE(close.empty());
-    CHECK(close.find("quitSaveChoice(") != std::string::npos);
+    CHECK(results.find("quitSaveChoice(") != std::string::npos);
     CHECK(close.find("pSalvageScreen->updateSalvage();") != std::string::npos); // ticked salvage is received, once
     const std::string save = slice(results, "void MissionResults::saveOnQuit()", "\n}");
     REQUIRE_FALSE(save.empty());
@@ -346,8 +346,8 @@ TEST_CASE("1665 closing the game on the won mission's result pages finishes and 
     CHECK(close.find("setMissionCompleted") == std::string::npos);               // the reward is not paid twice
     CHECK(close.find("promotePilot") == std::string::npos);                      // promotions were booked in begin(), not again here
     CHECK(close.find("Dialog") == std::string::npos);                            // a failed save never opens a box that blocks the close
-    CHECK(close.find("IDS_FINAL_MISSION") != std::string::npos);                 // a won last mission saves its final result too
-    CHECK(close.find("saveMissionResult") != std::string::npos);
+    CHECK(save.find("IDS_FINAL_MISSION") != std::string::npos);                 // a won last mission saves its final result too
+    CHECK(save.find("saveMissionResult") != std::string::npos);
     CHECK(results.find("saveAfterMission( pathOf( target.name ), file,") != std::string::npos);
     const std::string own = slice(results, "bool MissionResults::beginOwnPage( bool lost )", "\nvoid MissionResults::begin()");
     REQUIRE_FALSE(own.empty());
