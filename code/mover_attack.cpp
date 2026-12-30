@@ -8,6 +8,7 @@
 #include "called_shot_floor.h"
 #include "game_rules.h"
 #include "mover_ammo_rules.h"
+#include "mover_recovery_rules.h"
 static_assert(called_shot::kOff == mc2::rules::kCalledOff && called_shot::kFloors == mc2::rules::kCalledFloors && called_shot::kClassic == mc2::rules::kCalledClassic);
 
 
@@ -648,6 +649,9 @@ bool Mover::recover (void) {
 		{
 			for (long i = 0; i < numOther + numWeapons; i++) 
 			{
+				if (!mc2::mover_recovery::restoreOnRecover(i, numOther, numWeapons, inventory[i].bodyLocation,
+						[&](int location) { return location < numBodyLocations && body[location].damageState == IS_DAMAGE_DESTROYED; }))
+					continue;
 				MasterComponentPtr component = &MasterComponent::masterList[inventory[i].masterID];
 				switch (component->getForm()) {
 					case COMPONENT_FORM_WEAPON:
