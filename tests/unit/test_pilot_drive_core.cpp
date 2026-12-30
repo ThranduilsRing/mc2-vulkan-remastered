@@ -972,9 +972,11 @@ TEST_CASE("pilot mouse tracker: one baseline that dies when it means nothing") {
 	CHECK(t.step(true, 0.5f, 0.5f).dx == 0.0f);   // back at 0.5: only a new baseline
 	t.step(false, 0.5f, 0.5f);   // menu and back
 	CHECK(t.step(true, 0.6f, 0.5f).dx == 0.0f);
-	t.step(true, 0.8f, 0.5f); t.askedRecentre();   // recentring suppressed: the pointer stays
+	t.step(true, 0.8f, 0.5f); t.recentred(false);   // recentring suppressed: the pointer stays
 	CHECK(t.step(true, 0.81f, 0.5f).dx == doctest::Approx(0.01f));
 	CHECK(t.step(false, 0.9f, 0.5f).dx == 0.0f);   // tactical view: not active, no travel
 	t.step(true, 0.3f, 0.3f);
 	CHECK(t.step(true, 0.35f, 0.3f).dx == doctest::Approx(0.05f));   // plain move = its delta
+	t.step(true, 0.76f, 0.3f); t.recentred(true);   // the warp landed: measured from the centre
+	CHECK(t.step(true, 0.57f, 0.3f).dx == doctest::Approx(0.07f));
 }

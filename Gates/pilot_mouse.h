@@ -18,21 +18,16 @@ inline constexpr float pitchGain(float sens, bool invertY) { return (invertY ? -
 struct Tracker {
 	float x = 0.0f, y = 0.0f;
 	bool valid = false;
-	bool recentred = false;   // a recentring was asked for; the next sample says whether the pointer really moved
 	struct Delta { float dx, dy; };
 	Delta step(bool active, float sx, float sy) {
-		if (!active) { valid = recentred = false; return {0.0f, 0.0f}; }
-		if (!valid) { x = sx; y = sy; valid = true; recentred = false; return {0.0f, 0.0f}; }
-		if (recentred) {
-			recentred = false;
-			if (std::fabs(sx - 0.5f) < 0.02f && std::fabs(sy - 0.5f) < 0.02f) { x = sx; y = sy; return {0.0f, 0.0f}; }   // the warp landed
-		}
+		if (!active) { valid = false; return {0.0f, 0.0f}; }
+		if (!valid) { x = sx; y = sy; valid = true; return {0.0f, 0.0f}; }
 		Delta d{0.0f, 0.0f};
 		if (std::fabs(sx - x) < 0.2f && std::fabs(sy - y) < 0.2f) d = {sx - x, sy - y};   // main's cutoff: a jump is not a drag
 		x = sx; y = sy;
 		return d;
 	}
-	void askedRecentre() { recentred = true; }   // the baseline stays the last sample until the next one shows where the pointer is
+	void recentred(bool warped) { if (warped) { x = y = 0.5f; } }   // only a pointer really moved to the centre is measured from there; a suppressed warp keeps the last sample
 };
 
 }  // namespace mc2::pilot::mouse

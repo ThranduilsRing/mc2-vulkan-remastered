@@ -944,6 +944,7 @@ glm::vec3 moveVector(const BattleMech* m) {
 }
 bool holdsBrake(const BattleMech* m) { return !isPossessed(m) || g.blocked || (g.state.throttle == 0.0f && g.cur.held.turn == 0.0f && !g.turnedLegs); }   // no path steps: the stock brake would pull a walking pilot mech back to stand every tick
 static bool s_menuOpen = false;
+static mc2::pilot::mouse::Tracker s_mouse;   // the pointer baseline: dropped whenever it means nothing (menu, focus, tactical)
 void setMenuOpen(bool open) { s_menuOpen = open; }
 bool menuOpen() { return s_menuOpen; }
 // Trace only: where the pointer is in the menu / confirm dialog and which button it is over (the scripted-click proof reads these).
@@ -1063,7 +1064,7 @@ void sampleFrameInput() {
 	s_pilotHint = enabled() && !mc2::render_view::hud().ended && !g.mech && loadingDoorsOpen() &&
 		(hintNow < 8.0f || (g.hintFromTime > -900.0f && hintNow >= g.hintFromTime && hintNow < g.hintFromTime + 8.0f));
 	if (!enabled() || !userInput) return;
-	if (s_menuOpen) { g.mouseAccX = g.mouseAccY = 0.0f; return; }   // the in-mission menu owns keys and mouse: no steering, no fire
+	if (s_menuOpen) { g.mouseAccX = g.mouseAccY = 0.0f; s_mouse.step(false, 0.0f, 0.0f); return; }   // the in-mission menu owns keys and mouse: no steering, no fire
 	{   // frame cost per view: wall time between render frames, averaged over 120-frame windows
 		static auto s_prev = std::chrono::steady_clock::now();
 		static int s_key = -2, s_n = 0;
@@ -1117,7 +1118,6 @@ void sampleFrameInput() {
 	in.twistKey = axis(userInput->getKeyDown(KEY_Q), userInput->getKeyDown(KEY_E));
 	// Mouse: RELATIVE movement since the last frame, accumulated until a sim tick consumes it (a pointer parked at an edge, or one
 	// that never moved, must not read as a held twist). Right = twist right, up = aim up.
-	static mc2::pilot::mouse::Tracker s_mouse;
 	const float nx = userInput->normMouseX(), ny = userInput->normMouseY();
 	const bool pilotView = g.mech && g.view != View::Tactical;
 	const auto md = s_mouse.step(pilotView && !gos_WindowUnfocused() && !s_menuOpen, nx, ny);   // focus, menu, tactical: the baseline is dropped
@@ -1127,7 +1127,7 @@ void sampleFrameInput() {
 		gos::gamepad::frameInput().addPilotAim(g.mouseAccX, g.mouseAccY);
 	if (pilotView && (std::fabs(nx - 0.5f) > 0.25f || std::fabs(ny - 0.5f) > 0.25f)) {   // the pointer is hidden and only its travel counts: bring it back to the middle before it parks at a window edge
 		userInput->setMousePos(0.5f * userInput->logicalW(), 0.5f * userInput->logicalH());   // a no-op under automation (cursor control suppressed)
-		s_mouse.askedRecentre();
+		s_mouse.recentred(!gos_CursorCaptureForbidden(graphics::getSDLWindow(), nullptr));   // the condition gos_SetMousePosition itself returns early on
 	}
 	// Weapon groups: LMB / RMB / MMB, mirrored on N / V / B for scripted runs (Space is the jump key); F is the alpha strike.
 	if (userInput->getMouseLeftButtonState() == MC2_MOUSE_DOWN || userInput->getKeyDown(KEY_N)) in.fireGroups |= 1;
