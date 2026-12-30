@@ -77,6 +77,7 @@ std::string  s_lastLogPath;
 std::vector<PlaytestBridge::Record> s_bridgeRecords;
 std::filesystem::path s_modDestination, s_modBackup;
 constexpr const char* lastArchiveFile = "editor-last-playtest.txt";
+bool s_archiveRecallDone = false;   // set once a run starts: the file then only describes an older session
 
 // Smoke-child mode (set by SetSmokeChildEnv before Start()): when true the
 // launched game gets MC2_SMOKE_MODE=1 + `--mission <stem> --duration <sec>` so
@@ -608,10 +609,9 @@ int LastExitCode()
 
 const char* LastLogPath()
 {
-	static bool tried = false;
-	if (!tried && s_lastLogPath.empty() && !IsRunning())
+	if (!s_archiveRecallDone && s_lastLogPath.empty() && !IsRunning())
 	{
-		tried = true;
+		s_archiveRecallDone = true;
 		std::ifstream in(lastArchiveFile);
 		std::getline(in, s_lastLogPath);
 		if (!FileExists(s_lastLogPath.c_str())) s_lastLogPath.clear();
@@ -663,6 +663,7 @@ void Start(bool saveFirst, std::function<void(const EditorTaskRunner::TaskResult
 	// not read a stale exit code/log path before this run finishes.
 	s_lastExitCode = -1;
 	s_lastLogPath.clear();
+	s_archiveRecallDone = true;
 
 	// Reset runtime-bridge telemetry for the new run.
 	s_liveMovers.clear();
@@ -835,8 +836,11 @@ void Start(bool saveFirst, std::function<void(const EditorTaskRunner::TaskResult
 	// "C:\games\mc2-mods\...": modRoot must be strictly longer than exeDir AND the next
 	// char must be a path separator.
 	// The engine mounts only <exeDir>\mods\<id>, so only that exact root counts as "under".
-	bool modUnderExe = s_modActive && SamePath(modRootAbsLow,
-		AbsPath(exeDir + "\\mods\\" + s_modId));
+	// Another spelling of the same folder (subst, mapped drive) counts as that root too.
+	std::error_code sameEc;
+	bool modUnderExe = s_modActive && (SamePath(modRootAbsLow,
+		AbsPath(exeDir + "\\mods\\" + s_modId)) ||
+		std::filesystem::equivalent(s_modRoot, exeDir + "\\mods\\" + s_modId, sameEc));
 
 	std::string bridgeNote;          // appended to Running status (file-count breadcrumb)
 
@@ -864,6 +868,16 @@ void Start(bool saveFirst, std::function<void(const EditorTaskRunner::TaskResult
 		const fs::path destination = AbsPath(modDstRoot);
 		const fs::path backup = fs::path(exeDir) / (s_modId + ".playtest-stock.bak");
 		const bool existing = fs::exists(destination, ec);
+		// Never move a folder that holds the project itself out of the way.
+		const fs::path projectRoot = fs::weakly_canonical(AbsPath(s_modRoot), ec);
+		const fs::path stagedRoot = fs::weakly_canonical(destination, ec);
+		const std::string projectLow = [&] { std::string s = projectRoot.string(); for (char& c : s) c = (char)tolower((unsigned char)c); return s + "\\"; }();
+		const std::string stagedLow = [&] { std::string s = stagedRoot.string(); for (char& c : s) c = (char)tolower((unsigned char)c); return s + "\\"; }();
+		if (projectLow.compare(0, stagedLow.size(), stagedLow) == 0)
+		{
+			snprintf(s_status, sizeof(s_status), "The project folder lies inside the game's mod folder; refusing to stage.");
+			return;
+		}
 		if (ec || fs::exists(backup, ec) || ec)
 		{
 			snprintf(s_status, sizeof(s_status), "Cannot safely stage mod. Check for a previous playtest backup.");
