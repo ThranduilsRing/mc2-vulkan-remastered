@@ -207,6 +207,7 @@ void MissionInterfaceManager::Load (FitIniFilePtr file)
 		}
 
 		paintingVtol[commanderID] = 1;
+		paintingMyVtol = true;   // the buttons refuse another purchase from the first frame after the load
 		vTolSpeed = -75.f;
 
 		vehicleDropped[commanderID] = false;

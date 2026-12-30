@@ -103,7 +103,7 @@ void ControlGui::updateVehicleTab(int mouseX, int mouseY, bool bLOS )
 			{
 				vehicleButtons[i].disable( true );
 			}
-			else if ( ( addingArtillery || addingVehicle || addingSalvage ) && !( vehicleButtons[i].state & ControlButton::PRESSED ) )
+			else if ( ( addingArtillery || addingVehicle || addingSalvage || paintingMyVtol ) && !( vehicleButtons[i].state & ControlButton::PRESSED ) )
 				vehicleButtons[i].disable( true );
 			else
 				vehicleButtons[i].disable( false );
@@ -432,6 +432,17 @@ void ControlGui::unPressAllVehicleButtons()
 	addingVehicle = 0;
 	addingSalvage = 0;
 	mc2::callin::placed( page2Selected );   // placed (its cost stays spent)
+}
+
+mc2::PendingSupport ControlGui::pendingSupport()
+{
+	if ( !LogisticsData::instance )
+		return {};
+	bool pressed[LAST_VEHICLE] = {};
+	for ( int i = 0; i < LAST_VEHICLE - 1; i++ )
+		pressed[i] = ( vehicleButtons[i].state & ControlButton::PRESSED ) != 0;
+	const long page2Cost = ( page2Selected >= 0 && page2Selected < static_cast<int>( supportPage2.size() ) ) ? static_cast<long>( supportPage2[page2Selected].cost ) : 0;
+	return mc2::pendingSupport( addingArtillery || addingVehicle || addingSalvage, LogisticsData::instance->strikes, pressed, vehicleCosts, LAST_VEHICLE - 1, page2Cost );
 }
 
 void ControlGui::disableAllVehicleButtons()
@@ -801,7 +812,7 @@ void ControlGui::updateSupportPage2( int mouseX, int mouseY )
 		return;
 
 	long maxUnits = MAX_ICONS;
-	const bool busy = addingArtillery || addingVehicle || addingSalvage;
+	const bool busy = addingArtillery || addingVehicle || addingSalvage || paintingMyVtol;
 	const int count = static_cast<int>( supportPage2.size() );
 	const int split = mc2::callin::firstPageEnd( count );
 	const int first = page2Active ? split : 0;
@@ -872,7 +883,7 @@ void ControlGui::renderSupportPage2()
 	const int split = mc2::callin::firstPageEnd( count );
 	const int first = page2Active ? split : 0;
 	const int cancel = page2Active ? count : split;
-	const bool busy = addingArtillery || addingVehicle || addingSalvage;
+	const bool busy = addingArtillery || addingVehicle || addingSalvage || paintingMyVtol;
 	for ( int i = first; i < cancel; ++i )
 	{
 		const auto& e = supportPage2[i];
