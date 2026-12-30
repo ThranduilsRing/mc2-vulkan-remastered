@@ -148,8 +148,10 @@ void poll() {
     s_state.dt = dt;
     if (g_capturing) {
         for (Dev& d : s_devs) {
-            d.base.resize(static_cast<size_t>(std::max(SDL_GetNumJoystickAxes(d.j), 0)), 0.0f);
-            d.held.resize(static_cast<size_t>(std::max(SDL_GetNumJoystickButtons(d.j), 0)), false);
+            const auto axes = static_cast<size_t>(std::max(SDL_GetNumJoystickAxes(d.j), 0));
+            const auto buttons = static_cast<size_t>(std::max(SDL_GetNumJoystickButtons(d.j), 0));
+            while (d.base.size() < axes) d.base.push_back(axisValue(d.j, static_cast<int>(d.base.size())));   // a device opened mid-capture starts from its resting values
+            while (d.held.size() < buttons) d.held.push_back(SDL_GetJoystickButton(d.j, static_cast<int>(d.held.size())));
             for (size_t a = 0; a < d.base.size() && g_capturedAxis.empty(); ++a)
                 if (axisCaptured(axisValue(d.j, static_cast<int>(a)), d.base[a])) g_capturedAxis = d.guid + ":" + std::to_string(a);
             for (size_t b = 0; b < d.held.size(); ++b) {
