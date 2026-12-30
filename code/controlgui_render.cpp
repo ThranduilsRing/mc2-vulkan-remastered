@@ -845,13 +845,14 @@ void ControlGui::render( bool bPaused )
 			float fTime = static_cast<float>(mc2::render_view::hud().timeLimit) - mc2::render_view::clock().scenarioTime;
 			int time = static_cast<int>(fTime);
 	
-			if ( time <= 120  && !twoMinWarningPlayed )
+			if ( time > 30 && time <= 120 && !twoMinWarningPlayed )
 			{
 				twoMinWarningPlayed = true;
 				soundSystem->playBettySample( BETTY_TWO_MIN_LEFT );
 			}
 			else if ( time <= 30 && !thirtySecondWarningPlayed )
 			{
+				twoMinWarningPlayed = true;
 				thirtySecondWarningPlayed = true;
 				soundSystem->playBettySample( BETTY_THIRTY_LEFT );
 			}
