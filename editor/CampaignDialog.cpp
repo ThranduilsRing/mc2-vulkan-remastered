@@ -260,8 +260,9 @@ void CCampaignDialog::OnCaLoadButton()
 	selectFileDialog.m_ofn.lpstrInitialDir = campaignPath;
 	if( selectFileDialog.DoModal()==IDOK ) {
 		CString pathname = selectFileDialog.GetPathName();
-		m_CampaignData.Clear();
-		m_CampaignData.Read(pathname);
+		CCampaignData loaded;
+		if (!loaded.Read(pathname)) return;
+		m_CampaignData = loaded;
 		m_CampaignData.m_PathName = pathname;
 		m_LastSavedCampaignData = m_CampaignData;
 		setCampaignDialogValues(*this, m_CampaignData);
