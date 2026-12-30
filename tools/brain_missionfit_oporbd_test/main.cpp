@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstring>
 #include <cmath>
+#include <string>
 
 static int g_fail = 0, g_pass = 0;
 static void check(bool ok, const char* what) {
@@ -150,6 +151,9 @@ int main() {
         "PrimaryOPORD { type=Patrol; Waypoint{x=1;y=2} Waypoint{x=3} Waypoint{x=4;y=5} }\n}\n", brains, 8) == 1 &&
         brains[0].primary.waypointCount == 2 && brains[0].primary.waypoints[1].x == 4 &&
         brains[0].primary.waypoints[1].y == 5, "inline waypoints stay separate");
+    check(parseMissionFitBrains((std::string("[Warrior7]\nBrain {\nPrimaryOPORD { type=Patrol; Waypoint{x=1;") + std::string(130, ' ') +
+        "y=2} }\n}\n").c_str(), brains, 8) == 1 && brains[0].primary.waypointCount == 1 && brains[0].primary.waypoints[0].y == 2,
+        "a long waypoint group still reads");
     check(parseMissionFitBrains("[Warrior7]\nBrain {\nTactics { Flank = 1.0; Standard = 0.0 }\n}\n", brains, 8) == 1 &&
         brains[0].tacticCount == 2 && brains[0].tacticWeight[0] == 1.0f && brains[0].tacticWeight[1] == 0.0f, "inline tactic weights");
 

@@ -119,30 +119,26 @@ void slotReset(MissionFitOpordSlot& s) {
 }
 
 // Parse one slot-body line (type/loop/Waypoint/target) into slot s.
-void slotParseLine(MissionFitOpordSlot& s, mc2::czstring buf) {
+void slotParseLine(MissionFitOpordSlot& s, char* buf) {
     char tok[24];
     if (s.type[0] == '\0' && lineKeyToken(buf, "type", tok, sizeof(tok))) copyTok(s.type, sizeof(s.type), tok);
     if (lineKeyToken(buf, "loop", tok, sizeof(tok))) s.loop = (std::strcmp(tok, "true") == 0);
-    // One "Waypoint { x=..; y=.. }" group at a time, so several on one line stay separate points.
-    for (const char* next = buf; s.waypointCount < kMissionFitMaxWaypoints && (next = std::strstr(next, "Waypoint")); ) {
+    // One waypoint at a time: its text runs to the closing brace, the next "Waypoint" or the end of the line, so several
+    // on one line stay separate points and every layout that read before still reads.
+    for (char* next = buf; s.waypointCount < kMissionFitMaxWaypoints && (next = std::strstr(next, "Waypoint")); ) {
         next += sizeof("Waypoint") - 1;
-        while (*next == ' ' || *next == '\t') ++next;
-        if (*next != '{') continue;
-        const char* end = std::strchr(++next, '}');
-        if (!end) break;
-        char seg[128];
-        const size_t n = static_cast<size_t>(end - next);
-        if (n < sizeof(seg)) {                       // a longer group is skipped, never cut off mid-number
-            std::memcpy(seg, next, n);
-            seg[n] = '\0';
-            float x, y;
-            if (axisFloat(seg, 'x', &x) && axisFloat(seg, 'y', &y)) {
-                s.waypoints[s.waypointCount].x = x;
-                s.waypoints[s.waypointCount].y = y;
-                ++s.waypointCount;
-            }
+        char* end = next + std::strcspn(next, "}");
+        if (char* more = std::strstr(next, "Waypoint"); more && more < end) end = more;
+        const char kept = *end;
+        *end = '\0';
+        float x, y;
+        if (axisFloat(next, 'x', &x) && axisFloat(next, 'y', &y)) {
+            s.waypoints[s.waypointCount].x = x;
+            s.waypoints[s.waypointCount].y = y;
+            ++s.waypointCount;
         }
-        next = end + 1;
+        *end = kept;
+        next = end;
     }
     // Escort target: "target = WarriorN" or "EscortTarget = N".
     if (std::strstr(buf, "EscortTarget")) {

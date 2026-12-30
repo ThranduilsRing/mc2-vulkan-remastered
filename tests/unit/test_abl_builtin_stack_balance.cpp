@@ -923,26 +923,34 @@ TEST_CASE("ABL builtin stack balance: the unit steering functions read and set o
 }
 
 namespace {
-struct DurableTerrain : TerrainObject {
-	TerrainObjectType type;
-	DurableTerrain() { type.damageLevel = 200.0f; damage = 50.0f; }
+template<class Base, class Type> struct Durable : Base {
+	Type type;
+	Durable() { this->damage = 50.0f; }
 	ObjectTypePtr getObjectType() override { return &type; }
 };
+struct DurableGateType : GateType { DurableGateType() { dmgLevel = 200; } };
 }
 TEST_CASE("ABL builtin stack balance: getobjectmaxdmg returns the type's durability, not the damage taken")
 {
 	Fixture fixture;
 	ABLi_addFunction("getobjectmaxdmg", false, "i", "i", execGetObjectMaxDmg);
-	DurableTerrain object;
+	Durable<TerrainObject, TerrainObjectType> terrain;
+	Durable<Turret, TurretType> turret;
+	Durable<Gate, DurableGateType> gate;
+	terrain.type.damageLevel = turret.type.damageLevel = 200.0f;
+	turret.objectClass = TURRET;
+	gate.objectClass = GATE;
 	GameObjectPtr savedObject = CurObject;
-	CurObject = &object;
 	fixture.sources["m.abl"] = "module m : integer;\nvar\nstatic integer maxdmg;\ncode\nmaxdmg = getobjectmaxdmg(-1);\nreturn (0);\nendmodule.\n";
 	const int handle = ABLi_preProcess("m.abl");
 	REQUIRE(handle >= 0);
-	ABLModule m;
-	REQUIRE(m.init(handle) == ABL_NO_ERR);
-	m.execute();
+	for (GameObjectPtr object : {static_cast<GameObjectPtr>(&terrain), static_cast<GameObjectPtr>(&turret), static_cast<GameObjectPtr>(&gate)}) {
+		CurObject = object;
+		ABLModule m;
+		REQUIRE(m.init(handle) == ABL_NO_ERR);
+		m.execute();
+		CHECK(m.getStaticData()[0].integer == 200);	// main read the 50 taken, or the type read as a TerrainObjectType
+	}
 	CurObject = savedObject;
-	CHECK(m.getStaticData()[0].integer == 200);	// main read the 50 taken
 	CHECK(fixture.fatal.empty());
 }

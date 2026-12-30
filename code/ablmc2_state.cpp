@@ -442,7 +442,10 @@ void execGetObjectMaxDmg (void) {
 	ABLi_pokeInteger(0);
 	GameObjectPtr obj = getObject(objectNum);
 	if (obj) {
-		float damage = obj->getDamageLevel();
+		// Turret and Gate inherit TerrainObject::getDamageLevel, which reads their type as a TerrainObjectType: ask their own types.
+		float damage = obj->getObjectClass() == TURRET ? static_cast<TurretTypePtr>(obj->getObjectType())->getDamageLevel()
+			: obj->getObjectClass() == GATE ? static_cast<float>(static_cast<GateTypePtr>(obj->getObjectType())->getDamageLvl())
+			: obj->getDamageLevel();
 		ABLi_pokeInteger(static_cast<long>(damage));
 	}
 }
