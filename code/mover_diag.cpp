@@ -565,7 +565,7 @@ void Mover::printFireWeaponDebugInfo (GameObjectPtr target, glm::vec3* targetPoi
 			if (getObjectClass() == BATTLEMECH)
 				mc2::fmt::to_buf(s, "[{:.2f}] mech.fireWeapon MISS: ({:05d}){} @ ({:05d}){}", scenarioTime, mc2::fmt::as_i32(getPartId()), mc2::fmt::safe(name), mc2::fmt::as_i32(target->getPartId()), mc2::fmt::safe(targetName ? targetName : "unknown"));
 			else
-				mc2::fmt::to_buf(s, "[{:.2f}] vehicle.fireWeapon HIT: ({:05d}){} @ ({:05d}){}", scenarioTime, mc2::fmt::as_i32(getPartId()), mc2::fmt::safe(name), mc2::fmt::as_i32(target->getPartId()), mc2::fmt::safe(targetName ? targetName : "unknown"));
+				mc2::fmt::to_buf(s, "[{:.2f}] vehicle.fireWeapon MISS: ({:05d}){} @ ({:05d}){}", scenarioTime, mc2::fmt::as_i32(getPartId()), mc2::fmt::safe(name), mc2::fmt::as_i32(target->getPartId()), mc2::fmt::safe(targetName ? targetName : "unknown"));
 			CombatLog->write(s);
 			mc2::fmt::to_buf(s, "     chance = {:03d}, roll = {:03d}", mc2::fmt::as_i32(chance), mc2::fmt::as_i32(roll));
 			CombatLog->write(s);
