@@ -226,7 +226,7 @@ bool Brain::load( FitIniFile* file, int warriorNumber )
 	for (long i = 0; i < numStaticVars; ++i)
 	{
 		sprintf(text, "Warrior%dStatic%ld", warriorNumber, i);
-		if (file->seekBlock(text) != NO_ERR) return false;
+		if (file->seekBlock(text) != NO_ERR) break;   // main's editor saved the count without the blocks: keep what exists
 		std::string body;
 		while (!file->eof())
 		{

@@ -329,10 +329,9 @@ bool Unit::load( FitIniFile* file, int warriorNumber )
 	if (file->seekBlock(blockId) != NO_ERR) return EditorFit::reject("Part Warrior block");
 	pilot.load( file, appearance()->teamId == EDITOR_TEAM1 ? 1 : 0 );
 
-	// The runtime plays a unit whose brain block fails to read, so the mission still opens;
-	// the unit just falls back to its team's default brain.
+	// An unreadable brain is refused, never replaced: a save would otherwise lose it.
 	if (!brain.load(file, warriorNumber))
-		brain = Brain();
+		return EditorFit::reject("Warrior brain");
 	
 	setColors(baseColor,highlightColor,highlightColor2);
 	

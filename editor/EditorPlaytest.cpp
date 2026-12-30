@@ -301,8 +301,8 @@ int CopyFileIncremental(const std::string& src, const std::string& dst)
 	const bool dstExists = (dM != 0) || FileExists(dst.c_str());
 	if (SamePath(AbsPath(src), AbsPath(dst)))
 		return 0;   // same file (CopyFile onto itself fails err 32) -- nothing to do
-	if (dstExists && PlaytestBridge::SameBytes(src, dst))
-		return 0;   // identical content -- skip (an older source must still replace dst)
+	if (dstExists && sM != 0 && sM <= dM)
+		return 0;   // up to date -- skip
 	if (!CopyFileA(src.c_str(), dst.c_str(), FALSE))
 		return -1;
 	return 1;
