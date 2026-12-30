@@ -630,7 +630,23 @@ static std::unordered_set<std::string> compatMechAssetsCached(
     constexpr std::string_view dir = "cache/vfs";
     std::string ids = kCompatAssetsHeader;
     for (const auto& layer : layers) ids += "\n" + layer.modId;
-    const uint64_t key = mc2::content::fastHash(std::span(reinterpret_cast<const uint8_t*>(ids.data()), ids.size()));
+    uint64_t key = mc2::content::fastHash(std::span(reinterpret_cast<const uint8_t*>(ids.data()), ids.size()));
+    // The layer timestamp can stay unchanged when a kit replaces an appearance INI.
+    for (const auto& [name, entry] : files) {
+        if (!name.starts_with("data/tgl/") || !name.ends_with(".ini") ||
+            !files.contains(name.substr(0, name.size() - 4) + "leftarm.tgl")) continue;
+        modMountCheckpoint();
+        std::ifstream in(entry->path, std::ios::binary);
+        if (!in) return compatMechAssets(files, compatTextures);
+        auto digest = mc2::content::fastHash(std::span(reinterpret_cast<const uint8_t*>(name.data()), name.size()));
+        uint8_t bytes[8192];
+        do {
+            in.read(reinterpret_cast<char*>(bytes), sizeof(bytes));
+            digest = mc2::content::fastHash(std::span(bytes, static_cast<size_t>(in.gcount())), digest);
+        } while (in);
+        if (!in.eof()) return compatMechAssets(files, compatTextures);
+        key ^= digest;
+    }
     if (!mc2::gate::get<"MC2_REBUILD_MOD_CACHE">()) {
         if (const auto bytes = mc2cache::readEntry(dir, kind, key)) {
             if (auto cached = parseCompatAssetsCache(std::string(bytes->begin(), bytes->end()), layers)) {
