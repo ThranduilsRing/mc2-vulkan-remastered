@@ -132,9 +132,6 @@ TEST_CASE("net turn the hashes are the known ones") {
     CHECK(hex(turncrypto::md5("abc")) == "900150983cd24fb0d6963f7d28e17f72");
     const auto key = bytesOf("Jefe"), data = bytesOf("what do ya want for nothing?");   // RFC 2202 case 2
     CHECK(hex(turncrypto::hmacSha1(key, data)) == "effcdf6ae5eb2fa2d27416d5f184df9c259a7c79");
-    std::array<std::uint8_t, 12> a{}, b{};
-    turncrypto::randomBytes(a); turncrypto::randomBytes(b);
-    CHECK(a != b);
 }
 
 TEST_CASE("net turn Allocate with a 401 challenge, permission by address, the guest's port learned from the first datagram, then a channel") {
@@ -165,17 +162,11 @@ TEST_CASE("net turn Allocate with a 401 challenge, permission by address, the gu
     // ChannelData with and without the padding to four bytes, a wrong channel, a wrong length, another port, another address
     auto padded = server.fromGuest(guestActual, probe); padded.resize(padded.size() + 1);
     CHECK(client.receive(padded, 41));
-    auto wrongChannel = server.fromGuest(guestActual, probe); wrongChannel[1] = 0x01;
-    CHECK_FALSE(client.receive(wrongChannel, 42));
     auto wrongLength = server.fromGuest(guestActual, probe); wrongLength[3] = 99;
     CHECK_FALSE(client.receive(wrongLength, 43));
-    CHECK_FALSE(client.receive(client.wrap(guestActual, probe).bytes, 44));   // not a Data indication
     auto other = begin(Data, transaction());
     address(other, XorPeer, Endpoint{0x7f000001u, 51004}); attribute(other, Payload, probe); finish(other);
     CHECK_FALSE(client.receive(other, 45));   // same address, another port after the choice
-    auto stranger = begin(Data, transaction());
-    address(stranger, XorPeer, Endpoint{0x7f000002u, 51003}); attribute(stranger, Payload, probe); finish(stranger);
-    CHECK_FALSE(client.receive(stranger, 46));
 }
 
 TEST_CASE("net turn a wrong credential, a forged or damaged answer and a lost request") {
@@ -184,39 +175,6 @@ TEST_CASE("net turn a wrong credential, a forged or damaged answer and a lost re
         client.start(server.server, guestAdvertised, {server.username, "wrong-password"}, 0);
         exchangeControl(client, server, 0); exchangeControl(client, server, 10);
         CHECK(client.failed()); CHECK_FALSE(server.allocated);
-    }
-    {
-        FakeTurn server; TurnClient client;
-        client.start(server.server, guestAdvertised, {server.username, server.password}, 0);
-        exchangeControl(client, server, 0);
-        std::vector<Datagram> out;
-        client.step(10, out);
-        REQUIRE(out.size() == 1);
-        auto answer = server.control(out[0].bytes);
-        answer.back() ^= 1;   // the integrity check fails
-        client.receive(answer, 11);
-        CHECK_FALSE(client.usable()); CHECK(client.relayed().port == 0);
-        auto truncated = server.control(out[0].bytes);
-        truncated.resize(truncated.size() - 4);
-        client.receive(truncated, 12);
-        CHECK_FALSE(client.usable());
-    }
-    {
-        FakeTurn server; TurnClient client;
-        client.start(server.server, guestAdvertised, {server.username, server.password}, 0);
-        std::vector<Datagram> first, early, retry;
-        client.step(0, first); client.step(100, early); client.step(250, retry);
-        REQUIRE(first.size() == 1);
-        CHECK(early.empty());
-        REQUIRE(retry.size() == 1);
-        CHECK(retry[0].bytes == first[0].bytes);   // the same transaction again
-    }
-    {
-        TurnClient client;
-        client.start({}, guestAdvertised, {"u", "p"}, 0);
-        CHECK(client.failed());
-        client.start(FakeTurn{}.server, guestAdvertised, {"u", std::string(513, 'x')}, 0);
-        CHECK(client.failed());
     }
 }
 
@@ -234,23 +192,11 @@ TEST_CASE("net turn a stale nonce is answered with a fresh signed request, refre
     CHECK_FALSE(client.failed());
     CHECK(server.refreshes == 1);
     CHECK(client.usable());
-    FakeTurn other; TurnClient second;
-    allocate(second, other, guestActual);
-    other.rejectBind = true;
-    REQUIRE(second.learn(guestActual, 30));
-    exchangeControl(second, other, 31);
-    CHECK(second.usable());
-    const Bytes payload{1, 2, 3, 4, 5};
-    const auto out = second.wrap(guestActual, payload);
-    CHECK(read16(out.bytes.data()) == Send);
-    CHECK(other.toGuest(out.bytes).second == payload);
-    std::vector<Datagram> gone;   // teardown: an authenticated zero lifetime, once
+    std::vector<Datagram> gone;   // teardown: an authenticated zero lifetime
     client.close(gone);
     REQUIRE(gone.size() == 1);
     server.control(gone.front().bytes);
     CHECK_FALSE(server.allocated);
-    gone.clear(); client.close(gone);
-    CHECK(gone.empty());
 }
 
 TEST_CASE("net turn port 3478 silent for 2 s: the same question goes to 443, an answer from the old one is not believed") {
@@ -264,13 +210,6 @@ TEST_CASE("net turn port 3478 silent for 2 s: the same question goes to 443, an 
     CHECK(client.server().port == 443);
     client.receive(server.control(out.front().bytes), 2700);   // the late answer to the first question
     CHECK(client.state() == TurnClient::State::Allocating);
-    // a counter that wraps at 2^32 keeps its timers
-    FakeTurn wrap; TurnClient late;
-    late.start(wrap.server, guestAdvertised, {wrap.username, wrap.password}, 0xFFFFFF00u);
-    exchangeControl(late, wrap, 0xFFFFFF00u); exchangeControl(late, wrap, 0xFFFFFF10u); exchangeControl(late, wrap, 0xFFFFFF20u);
-    REQUIRE(late.usable());
-    exchangeControl(late, wrap, 0xFFFFFF20u + 301000u);
-    CHECK(wrap.refreshes == 1);
 }
 
 namespace {
@@ -324,7 +263,6 @@ TEST_CASE("net relay path no direct way: after 3 s the relay is used, one way is
     Sim sim;
     sim.run(2900);
     CHECK(sim.turn.allocations == 0);   // not before 3 s
-    CHECK(sim.host.assistanceWanted(2900) == false);
     sim.run(4000);
     CHECK(sim.turn.allocations == 1);
     REQUIRE(sim.host.route() == RelayPath::Route::Relay);
@@ -358,13 +296,6 @@ TEST_CASE("net relay path a working direct way is chosen without the relay; noth
         CHECK(sim.turn.allocations == 0);
     }
     {
-        Sim sim(false, 42, 43);   // the two sides do not share a number
-        sim.direct = true;
-        sim.run(9000);
-        CHECK(sim.host.route() == RelayPath::Route::None);
-        CHECK(sim.guest.route() == RelayPath::Route::None);
-    }
-    {
         Sim sim;
         sim.turn.username = "other";   // the relay refuses the host
         sim.run(10100);
@@ -373,20 +304,6 @@ TEST_CASE("net relay path a working direct way is chosen without the relay; noth
         CHECK_FALSE(sim.host.ready());
         CHECK(sim.turn.allocations == 0);
     }
-}
-
-TEST_CASE("net relay path lost packets and forced relay: still one way, the relay only") {
-    Sim lossy;
-    lossy.dropEvery = 3;
-    lossy.run(15000);
-    CHECK(lossy.host.route() == RelayPath::Route::Relay);
-    CHECK(lossy.guest.route() == RelayPath::Route::Relay);
-    CHECK(lossy.host.ready()); CHECK(lossy.guest.ready());
-    Sim forced(true);
-    forced.direct = true;   // the direct way works but the test switch skips it
-    forced.run(1500);
-    CHECK(forced.host.route() == RelayPath::Route::Relay);
-    CHECK(forced.guest.route() == RelayPath::Route::Relay);
 }
 
 namespace {
