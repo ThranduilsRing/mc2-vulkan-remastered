@@ -19,6 +19,8 @@ struct CanopyPass {
     std::vector<Geometry> types;
     mc2vk::OwnedBuffer stream;
     mc2vk::ResidentTextureRef scans;
+    std::shared_ptr<const mc2::canopy::Chain> atlasChain;   // kept to reacquire a dropped atlas upload
+    unsigned atlasWaited=0;
     mc2vk::OwnedSampler sampler;
     struct Frame {
         VkImageResource ids;
@@ -202,6 +204,7 @@ static std::unique_ptr<CanopyPass> makeCanopy(ColorPropIsland* s,const Mc2Shadow
             // One descriptor is shared by all species, even across mod mounts.
             if (atlas && atlas->pictures!=chain.pictures) return {};
             atlas=&chain;
+            pass->atlasChain=type.canopy;
             const auto& data=chain.words[type.canopyLevel];
             words.insert(words.end(),data.begin(),data.end());
             geo.first=0;
@@ -255,9 +258,18 @@ struct CanopyPlan {
 
 // A queued or dropped upload binds the one-texel placeholder: the leaf atlas would draw opaque blue cards, and a
 // material bucket would give wrong albedo. Until every texture the split reads is resident the ordinary trees draw.
-static bool canopyTexturesResident(const ColorPropIsland* s) {
+static bool canopyTexturesResident(ColorPropIsland* s) {
     auto& textures=mc2vk::getOrCreateEngineVulkanContext().textures();
-    if (!textures.ready(s->canopy->scans.get())) return false;
+    auto& pass=*s->canopy;
+    if (!textures.ready(pass.scans.get())) {
+        // A terminal upload failure leaves the placeholder for good: ask for the atlas again now and then.
+        if (++pass.atlasWaited%1800==0 && pass.atlasChain) {
+            pass.scans={};
+            pass.atlas(s,*pass.atlasChain);
+        }
+        return false;
+    }
+    pass.atlasWaited=0;
     for (uint32_t b=0; s->materialReady && b<s->albedoOffBuckets; ++b)
         if (s->albedoTexture[b] && !textures.ready(s->albedoTexture[b].get())) return false;
     for (uint32_t b=0; s->materialReadyOn && b<s->albedoOnBuckets; ++b)

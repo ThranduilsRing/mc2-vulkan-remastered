@@ -238,6 +238,7 @@ struct ColorPropIsland : mc2vk::IslandState {
     // Caster/color geometry (VK-owned copies of the shared static-prop VBO/IBO).
     uint32_t      vertexStride = 0;
     bool          geomUploaded = false;
+    bool          canopyWaitsForSun = false;   // geometry went up without the canopy pass only because ray traced sun shadows were off
     bool          bufferRefused = false;   // a per-frame buffer was refused (device budget): the frame skips the draw, the island stays enabled
 
     std::vector<Mc2ShadowPacket> packets;
@@ -1686,6 +1687,17 @@ static const ColorPropIsland& geometrySource(const ColorPropIsland* s) {
 // Keep a single copy of the map geometry for the main and reflected views.
 bool upload_geometry_once(ColorPropIsland* s) {
     if (s->imageSource && !s->imageSource->geomUploaded) return false;
+    if (s->geomUploaded && s->canopyWaitsForSun && !s->canopy && mc2::options::current().rtSunShadows &&
+        mc2::options::runtimePreferences().useShadows) {
+        // Live re-enable: the buffers lack the storage-read usage the pass needs, so the map geometry goes up once more.
+        auto& ctx = mc2vk::getOrCreateEngineVulkanContext();
+        if (s->vbo) ctx.retire(std::move(s->vbo));
+        if (s->ibo) ctx.retire(std::move(s->ibo));
+        if (s->triTable) { ctx.retire(std::move(s->triTable)); for (VkBuffer& b : s->triTableBound) b = VK_NULL_HANDLE; }
+        s->geomUploaded = false;
+        s->canopyWaitsForSun = false;
+        s->recorded.reset();
+    }
     if (s->geomUploaded) return true;
     Mc2ShadowGeomFeed feed{};
     if (!mc2_shadow_island_get_geometry_feed(&feed)) return false;
@@ -1775,6 +1787,9 @@ bool upload_geometry_once(ColorPropIsland* s) {
         // The copy above has completed: the staging buffers must not count against the budget the canopy stream needs.
         stageVertices.reset(); stageIndices.reset(); stageTable.reset();
         if (pull) s->canopy=makeCanopy(s,feed,vboCpu,iboCpu);
+        s->canopyWaitsForSun = !pull && mc2::canopy::available && mc2::options::current().restoredLeaves &&
+            mc2::options::current().updatedTrees &&
+            (!mc2::options::current().rtSunShadows || !mc2::options::runtimePreferences().useShadows);
         if (mc2::canopy::available && mc2::options::current().restoredLeaves && mc2::options::current().updatedTrees) {
             using namespace mc2::canopy;
             const auto types=canopyTypes();
