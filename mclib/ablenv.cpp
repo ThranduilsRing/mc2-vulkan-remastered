@@ -431,19 +431,11 @@ long UserFile::open (mc2::czstring fileName) {
 void UserFile::write (mc2::czstring s) {
 
 	if (!inUse || handle < 0 || handle >= MAX_USER_FILES || scriptBytes[handle] >= scriptByteLimit) return;
-	static char buffer[MAX_USER_FILE_LINELEN];
-	
+
 	if (numLines == MAX_USER_FILE_LINES)
 		dump();
-	
-    const char* text = s;
-    S_snprintf(buffer, MAX_USER_FILE_LINELEN - 1, "%s\n", text);
-    if (strlen(text) > MAX_USER_FILE_LINELEN - 1)
-        buffer[MAX_USER_FILE_LINELEN - 1] = 0;
-    //
 
-	strncpy(lines[numLines], buffer, MAX_USER_FILE_LINELEN - 1);
-	lines[numLines][MAX_USER_FILE_LINELEN - 1] = 0;
+	S_snprintf(lines[numLines], sizeof(lines[numLines]), "%.*s\n", MAX_USER_FILE_LINELEN - 2, static_cast<const char*>(s));
 	// The sink is binary, so the bytes on disk are the stored bytes; past the limit filewrite does nothing.
 	const auto bytes = static_cast<unsigned>(strlen(lines[numLines]));
 	if (bytes > scriptByteLimit - scriptBytes[handle]) {
