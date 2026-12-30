@@ -2648,6 +2648,8 @@ int		OptionsHotKeys::handleMessage( unsigned long message, unsigned long fromWho
 	{
 		case MSG_RESET:
 			reset(true);
+			refreshHotKeyList();
+			setDefsListSelection("game.mcl_optionshotkeys.list.hotkeys", -1);
 			break;
 	}
 
