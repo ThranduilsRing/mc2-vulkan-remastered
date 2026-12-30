@@ -329,7 +329,7 @@ long BattleMech::fireWeapon (GameObjectPtr target, float targetTime, long weapon
 				curShotInfo.damage = dmgDone;
 				if (target)
 					target->handleWeaponHit(&curShotInfo, MPlayer != nullptr);
-				else if (targetPoint && (!pilotRange || mc2::pilot::surfaceAt(*targetPoint) == mc2::pilot::Surface::Land))
+				else if (targetPoint && (!pilotRange || mc2::pilot::surfaceAt(*targetPoint) != mc2::pilot::Surface::Air))
 				{
 					int cellRow = 0, cellCol = 0;
 					land->worldToCell(*targetPoint, cellRow, cellCol);
@@ -414,7 +414,7 @@ long BattleMech::fireWeapon (GameObjectPtr target, float targetTime, long weapon
 			{
 				if (target)
 					target->handleWeaponHit(&shotInfo, MPlayer != nullptr);
-				else if (targetPoint && (!pilotRange || mc2::pilot::surfaceAt(*targetPoint) == mc2::pilot::Surface::Land))
+				else if (targetPoint && (!pilotRange || mc2::pilot::surfaceAt(*targetPoint) != mc2::pilot::Surface::Air))
 				{
 					int cellRow, cellCol;
 
