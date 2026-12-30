@@ -109,6 +109,7 @@ extern "C" void mc2_render_backend_mech_region_health(
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include "Platform/FileSystem.hpp"
 #include "Platform/Process.hpp"
 #include <sstream>
 #include <string>
@@ -151,7 +152,7 @@ std::string jsonEscape(mc2::czstring s) { return s ? mc2::json::escape(s) : std:
 std::filesystem::path outputDir() {
     const std::string dir = mc2::gate::str<"MC2_DEBUG_STATE_DUMP_DIR">();   // "" when unset or empty
     if (!dir.empty()) return std::filesystem::path(dir);
-    return std::filesystem::path("debug_state");
+    return mc2::platform::runtimeStateRoot / "debug_state";
 }
 
 static std::string& s_sessionId() {
