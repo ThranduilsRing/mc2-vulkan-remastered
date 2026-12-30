@@ -263,7 +263,6 @@ void aListBox::resize(long w, long h)
 
 void aListBox::setScrollPos( int pos )
 {
-	scroll( pos - scrollBar->GetScrollPos() );
 	scrollBar->SetScroll( pos );
 }
 
