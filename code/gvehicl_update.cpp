@@ -420,7 +420,8 @@ long GroundVehicle::update (void)
 		updatePathLock(true);
 	}
 
-	sweepTime += frameLength;
+	if (sweepTime >= 0)
+		sweepTime += frameLength;
 	mineCheck();
 	if (!MPlayer || MPlayer->isServer()) 
 	{
