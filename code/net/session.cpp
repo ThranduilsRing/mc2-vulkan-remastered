@@ -1,4 +1,5 @@
 #include "session.h"
+#include "lobby_client.h"
 #include "relay_path.h"
 #include "sim_code_identity.h"
 #include "Gates/gate_cold.h"
@@ -54,6 +55,10 @@ void fields(save::Archive& a, Identity& id) {
         if (archive.reading()) component.name.assign(name.begin(), name.end());
         archive(component.digest);
     });
+    // Display text only: the name is cleaned again on receipt (24 characters, caught control and broken UTF-8 bytes dropped).
+    std::vector<std::uint8_t> playerName(id.playerName.begin(), id.playerName.end());
+    a.sequence(playerName, 96);
+    if (a.reading()) id.playerName = lobbyCleanText(std::string(playerName.begin(), playerName.end()), 24);
 }
 }
 std::string digestText(const save::Digest& digest) {
@@ -83,9 +88,14 @@ std::string versionsDiffer(std::uint32_t own, std::uint32_t other) {
     return "The two players have different versions of the game (this PC: " + std::to_string(own) + ", other PC: " +
         std::to_string(other) + "). Install the same version on both PCs.";
 }
+std::string playerDisplayName(std::string_view name, bool host) {
+    const std::string clean = lobbyCleanText(name, 24);
+    return clean.empty() ? std::string(host ? "Host" : "Player 2") : clean;
+}
 save::Bytes hello(const Identity& identity, std::uint32_t version) {
     save::Archive a;
     auto id = identity;
+    id.playerName = lobbyCleanText(identity.playerName, 24);
     auto tag = magic;
     a(tag, version);
     fields(a, id);

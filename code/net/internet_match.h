@@ -42,6 +42,8 @@ public:
     virtual void configureRelay(TurnCredentials, std::string_view) {}
     virtual Session::MeetingReport meetingReport() = 0;
     virtual void natCancel() = 0;
+    // PLAY NOW opens a meeting lobby once it knows whether this PC joins or hosts.
+    virtual void openLobby(bool, std::string_view, std::string_view) {}
 };
 
 // The real service: a LobbyClient (own thread, started by the first request).
@@ -57,10 +59,14 @@ std::string internetErrorText(const std::string& code, const std::string& fallba
 bool meetingNumber(std::string_view guest, std::uint64_t& number);
 // The name sent to the service: the player's name or "Player", at most 24 characters, clean.
 std::string internetPlayerName(std::string_view name);
+// PLAY NOW's choice: the oldest public open game of the same build and mods, never our own, never private, never already tried.
+const LobbyGame* playNowPick(const std::vector<LobbyGame>& games, std::string_view build, std::string_view mods,
+                             const std::set<std::string>& ownIds, const std::set<std::string>& triedIds);
+inline constexpr const char* playNowNoGameNotice = "No open game. Yours is in the list; waiting for a player.";
 
 class InternetMatch {
 public:
-    enum class Phase { Idle, Opening, Finding, Registering, Waiting, Joining, Meeting, Connected, Failed };
+    enum class Phase { Idle, Listing, Opening, Finding, Registering, Waiting, Joining, Meeting, Connected, Failed };
     struct Setup {
         std::uint32_t proto = 0;
         std::string build, mods, name, mission, title;
@@ -71,6 +77,9 @@ public:
     InternetMatch(InternetService& service, InternetNat& nat) : service_(service), nat_(nat) {}
     void startHost(Setup setup, std::uint32_t nowMs);
     void startGuest(Setup setup, std::uint32_t nowMs);
+    // PLAY NOW: takes a fresh list, joins the oldest open game of the same build and mods, or hosts hostSetup in the open
+    // list when there is none. A failed join tries the next game once, then hosts.
+    void startPlayNow(Setup joinSetup, Setup hostSetup, std::uint32_t nowMs);
     // Closes the game at the service and stops the meeting; nothing is sent afterwards. Safe at every step and twice.
     void cancel();
     // As cancel() but touches nothing through the nat interface: for a destructor that may run after the session is gone.
@@ -93,9 +102,12 @@ public:
     bool hosting() const { return host_; }
     std::uint32_t meetingsFailed() const { return meetingsFailed_; }
 private:
+    void stopCurrent();
     void begin(Setup setup, bool host, std::uint32_t nowMs);
     void fail(std::string text);
     void release();
+    void playNowChoose(std::uint32_t nowMs);
+    void playNowJoinFailed(std::uint32_t nowMs);
     void onEvent(const LobbyEvent& event, std::uint32_t nowMs);
     void startMeeting(const std::string& guest, const std::string& address, const std::vector<std::string>& local, const std::string& gameId, const std::string& ticket,
                       std::uint32_t nowMs);
@@ -109,6 +121,11 @@ private:
     Phase phase_ = Phase::Idle;
     Setup setup_;
     bool host_ = false, registered_ = false, closed_ = false, serviceClosed_ = false, natOn_ = false, listed_ = false, listWanted_ = false, listNow_ = false;
+    bool playNow_ = false;
+    int playNowAttempts_ = 0;
+    Setup playNowJoin_, playNowHost_;
+    std::vector<LobbyGame> playNowGames_;
+    std::set<std::string> attemptedGames_, ownIds_;
     enum class Relist { service, port, address };
     Relist relist_ = Relist::service;
     LobbyRelayRequest relayRequest_;   // the ticket is a secret: cleared with the meeting, never logged

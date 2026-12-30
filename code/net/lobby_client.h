@@ -18,7 +18,7 @@ namespace mc2::net {
 inline constexpr const char* lobbyServiceUrl = "https://mc2-lobby.mc2remastered.workers.dev";
 inline constexpr std::size_t lobbyMaxAnswerBytes = 32 * 1024;
 
-struct LobbyGame { std::string id, name, mission, title, build, mods; std::int64_t age = 0; };
+struct LobbyGame { std::string id, name, mission, title, build, mods; std::int64_t age = 0; bool isPrivate = false; };
 struct LobbyHosted { std::string id, code, token; int wait = 25; };
 // gameId and relayTicket: only when both players sent relay:1 and the service offers the relay; empty otherwise (the direct way as before).
 struct LobbyGuest { std::string guest, address; std::vector<std::string> local; std::string gameId, relayTicket; };

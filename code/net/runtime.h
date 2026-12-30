@@ -13,6 +13,7 @@ struct StopNotice {
     StopReason reason = StopReason::Fault;
     std::string log;   // absolute path of the match's trace, read before the private match folder is given back
     std::chrono::steady_clock::time_point at{};
+    std::string peerName;   // the other player's display name from the handshake; empty = "the other player"
 };
 StopReason stopReason(std::string_view error, std::uint32_t peerCloseCode);   // unknown texts are Fault
 const char* stopReasonId(StopReason reason);                                  // the word in the [MP_STOP v1] row
@@ -30,9 +31,9 @@ std::expected<sim::OrderReceipt, sim::OrderError> admitAgreedOrder(sim::Tactical
 std::string endpointArgument(bool host, std::optional<std::string_view> following);
 void configure(int argc, char** argv);
 void redirectLogs();
-void openLobby(bool host, std::string_view endpoint, std::string_view mission);
+void openLobby(bool host, std::string_view endpoint, std::string_view mission, std::string_view playerName = {});
 // Internet play: a lobby whose socket is bound but connects to nobody until the meeting (InternetMatch) found the other player.
-void openMeetingLobby(bool host, std::string_view mission);
+void openMeetingLobby(bool host, std::string_view mission, std::string_view playerName = {});
 class InternetNat;
 InternetNat& internetNat();   // the lobby's session as the meeting uses it; MC2_MP_STUN=loopback for two copies on one PC
 std::string internetBuildText();   // 16 hex digits of this build's simulation code hash

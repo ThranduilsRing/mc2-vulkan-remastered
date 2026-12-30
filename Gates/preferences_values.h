@@ -50,6 +50,7 @@ struct Preferences {
     char insigniaFile[256]{};
     char unitName[10][256]{};
     char playerName[10][256]{};
+    char gameTitle[64]{};             // HOST A GAME title (options.cfg GameTitle); empty = the player's name + "'s game"
     char ipAddresses[10][24]{};
 };
 // The applied settings. CPrefs also owns a draft for the options screen's Apply/Cancel behavior.

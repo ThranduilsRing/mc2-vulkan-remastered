@@ -50,8 +50,9 @@ bool enabled = false, hosting = false;
 constexpr const char* rngRequired = "Multiplayer needs deterministic random numbers. Remove MC2_DETERMINISTIC_RNG=0 and restart the game.";
 std::uint32_t rosterTargetCount = 0;
 // Everything this PC says about itself, for both ways of joining.
-Identity localIdentity(const save::Digest& code, std::string_view mission) {
+Identity localIdentity(const save::Digest& code, std::string_view mission, std::string_view playerName = {}) {
     Identity identity{code, {}, std::string(mission), 0};
+    identity.playerName = lobbyCleanText(playerName, 24);
     identity.syncData = true;
     identity.roster = rosterTargetCount;
     identity.difficulty = static_cast<std::uint32_t>(std::clamp<long>(mc2::options::runtimePreferences().GameDifficulty, 0, maxDifficulty));
@@ -159,7 +160,9 @@ void recordStop(StopReason reason) {
     std::error_code ec;
     auto log = std::filesystem::absolute(userFile(traceName), ec);
     const auto text = log.make_preferred().u8string();
-    stopNotice = StopNotice{reason, std::string(text.begin(), text.end()), std::chrono::steady_clock::now()};
+    std::string peerName;
+    if (session) if (const auto peer = session->peerIdentity()) peerName = playerDisplayName(peer->playerName, !hosting);
+    stopNotice = StopNotice{reason, std::string(text.begin(), text.end()), std::chrono::steady_clock::now(), std::move(peerName)};
 }
 [[noreturn]] void fail(std::string_view reason) {
     std::fprintf(stderr, "Multiplayer stopped: %.*s\n", static_cast<int>(reason.size()), reason.data());
@@ -673,7 +676,7 @@ void prepareLobbyDirectory() {
     }
 }
 }
-void openLobby(bool host, std::string_view address, std::string_view mission) {
+void openLobby(bool host, std::string_view address, std::string_view mission, std::string_view playerName) {
     closeLobby();
     lobby.hosting = host;
     lobby.mission = mission;
@@ -681,7 +684,7 @@ void openLobby(bool host, std::string_view address, std::string_view mission) {
         if (enabled) throw std::runtime_error("MP mission already active");
         if (!gate::get<"MC2_DETERMINISTIC_RNG">()) throw std::runtime_error(rngRequired);
         prepareLobbyDirectory();
-        lobbyIdentity = localIdentity(executableHash(), "lobby");
+        lobbyIdentity = localIdentity(executableHash(), "lobby", playerName);
         lobbyEntries = simEntries();
         if (lobbyEntries.empty()) fail("simulation manifest is empty");
         endpoint = address;
@@ -776,6 +779,7 @@ public:
         return lobbyTransport->meetingReport();
     }
     void natCancel() override { if (lobbyTransport) lobbyTransport->natCancel(); }
+    void openLobby(bool host, std::string_view mission, std::string_view playerName) override { openMeetingLobby(host, mission, playerName); }
 private:
     static constexpr const char* relayServerName = "turn.cloudflare.com";
     static constexpr std::uint16_t relayServerPort = 3478;
@@ -787,8 +791,8 @@ InternetNat& internetNat() {
     static SessionNat nat;
     return nat;
 }
-void openMeetingLobby(bool host, std::string_view mission) {
-    openLobby(host, internetLoopback() ? "127.0.0.1:0" : "0.0.0.0:0", mission);
+void openMeetingLobby(bool host, std::string_view mission, std::string_view playerName) {
+    openLobby(host, internetLoopback() ? "127.0.0.1:0" : "0.0.0.0:0", mission, playerName);
     lobbyMeeting = true;   // after openLobby, whose closeLobby clears it
 }
 std::string internetBuildText() { return digestText(executableHash()).substr(0, 16); }
@@ -799,6 +803,19 @@ void readLobbyBatch(std::chrono::milliseconds budget) {
     while (lobbyReadIndex < lobbyEntries.size() &&
            (lobbyReadIndex < minimum || std::chrono::steady_clock::now() - began < budget))
         readSimFile(lobbyEntries[lobbyReadIndex++], lobbyFiles, lobbyReadBytes, lobbyEffects, lobbyIdentity);
+}
+// The waiting room's two names: the local one from the identity and the other from its hello.
+static void updateLobbyNames() {
+    const auto local = playerDisplayName(lobbyIdentity.playerName, lobby.hosting);
+    std::optional<Identity> peer;
+    if (lobbyTransport) peer = lobbyTransport->peerIdentity();
+    if (lobby.hosting) {
+        lobby.hostName = local;
+        lobby.guestName = peer ? playerDisplayName(peer->playerName, false) : std::string("Player 2");
+    } else {
+        lobby.guestName = local;
+        lobby.hostName = peer ? playerDisplayName(peer->playerName, true) : std::string("Host");
+    }
 }
 bool lobbyDataReady(const Session& transport) {
 #ifdef MC2_NET_RUNTIME_TESTS
@@ -880,6 +897,7 @@ void pumpLobby() {
         if (lobby.started) lobbyPending.push_back(packet);
         else lobby.receive(packet);
     }
+    updateLobbyNames();
     const auto refusal = lobbyTransport->lastRefusal();
     if (!lobbyTransport->error().empty()) {
         lobby.refused = !lobby.hosting && refusal;
@@ -956,8 +974,8 @@ const char* stopReasonId(StopReason reason) {
 }
 std::string stopSentence(const StopNotice& notice) {
     switch (notice.reason) {
-    case StopReason::Lost: return "The connection to the other player was lost.";
-    case StopReason::Left: return "The other player left the match.";
+    case StopReason::Lost: return notice.peerName.empty() ? "The connection to the other player was lost." : "The connection to " + notice.peerName + " was lost.";
+    case StopReason::Left: return notice.peerName.empty() ? "The other player left the match." : notice.peerName + " left the match.";
     case StopReason::Desync: return "The two games no longer matched, so the match was stopped. Details: " + notice.log;
     case StopReason::Version: return "The two players have different versions of the game.";
     case StopReason::Self: return {};
@@ -1319,7 +1337,9 @@ struct RecordedSession final : Session {
     std::vector<save::Bytes> incoming;
     std::string fault;
     std::optional<Refusal> refusal;
+    std::optional<Identity> peer;
     std::optional<Refusal> lastRefusal() const override { return refusal; }
+    std::optional<Identity> peerIdentity() const override { return peer; }
     explicit RecordedSession(std::vector<save::Bytes>& output) : sent(output) {}
     void send(std::span<const std::uint8_t> bytes) override { sent.emplace_back(bytes.begin(), bytes.end()); }
     std::vector<save::Bytes> pump() override { return std::exchange(incoming, {}); }
@@ -1622,6 +1642,39 @@ void testLobbyPeerLoss() {
     CHECK(vfs::openRead("data/objects/compbas.csv").layer != "match-cache");
     closeLobby();
     lobbyBegan = {};
+}
+void testLobbyPlayerNames() {
+    std::vector<save::Bytes> sent;
+    auto transport = std::make_unique<RecordedSession>(sent);
+    auto* result = transport.get();
+    result->ready = false;
+    Identity peer; peer.mission = "mc2_01"; peer.playerName = "  Raven\x01\xE2\x80\xAE ";
+    result->peer = peer;
+    lobbyIdentity = Identity{}; lobbyIdentity.mission = "lobby"; lobbyIdentity.playerName = " Hawk ";
+    lobby = {}; lobby.hosting = true; lobby.opened = true; lobby.mission = "mc2_01";
+    lobbyBegan = std::chrono::steady_clock::now();
+    lobbyTransport = std::move(transport);
+    pumpLobby();
+    CHECK(lobby.hostName == "Hawk");
+    CHECK(lobby.guestName == "Raven");
+    closeLobby();
+    CHECK(lobby.hostName == "Host"); CHECK(lobby.guestName == "Player 2");
+    std::vector<save::Bytes> sent2;
+    auto guestTransport = std::make_unique<RecordedSession>(sent2);
+    auto* guest = guestTransport.get();
+    guest->ready = false;
+    Identity emptyPeer; emptyPeer.mission = "mc2_01";
+    guest->peer = emptyPeer;
+    lobbyIdentity = Identity{}; lobbyIdentity.mission = "lobby";
+    lobby = {}; lobby.hosting = false; lobby.opened = true; lobby.mission = "mc2_01";
+    lobbyBegan = std::chrono::steady_clock::now();
+    lobbyTransport = std::move(guestTransport);
+    pumpLobby();
+    CHECK(lobby.guestName == "Player 2");
+    CHECK(lobby.hostName == "Host");
+    closeLobby();
+    lobbyBegan = {};
+    lobbyIdentity = {};
 }
 void testLobbyMountFailure() {
     const auto previous = userDirectory;

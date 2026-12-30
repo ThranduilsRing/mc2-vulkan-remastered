@@ -216,6 +216,10 @@ bool parseGames(std::string_view body, std::vector<LobbyGame>& out) {
             if (!age->is_number_integer() || age->get<std::int64_t>() < 0 || age->get<std::int64_t>() > 31536000) return false;
             game.age = age->get<std::int64_t>();
         }
+        if (const auto p = g.find("private"); p != g.end()) {
+            if (!p->is_boolean()) return false;
+            game.isPrivate = p->get<bool>();
+        }
         out.push_back(std::move(game));
     }
     return true;

@@ -10,7 +10,7 @@
 #include <deque>
 
 namespace mc2::net {
-inline constexpr std::uint32_t protocolVersion = 14;
+inline constexpr std::uint32_t protocolVersion = 15;   // 15: the hello carries the display name
 // The host refuses a visitor with another number by closing the connection with its own number. Smaller numbers are close codes:
 // the refusal exists since version 8, so no copy of the game that refuses this way has a smaller number.
 inline constexpr std::uint32_t firstVersionCode = 8;
@@ -92,6 +92,7 @@ struct Identity {
     std::uint32_t cameraView = 2;
     float cameraFov = 0.0f; // zero selects the preset lens, for ABL only
     save::Digest destructionEffects{}; // availability of the TGL destruction effects on this PC
+    std::string playerName;            // display text only: cleaned (lobbyCleanText, 24 characters) on both sides, never sim state
     bool validCamera() const { return cameraView <= 2 && cameraFov >= 0 && cameraFov <= 90; }
     bool operator==(const Identity&) const = default;
 };
@@ -103,6 +104,8 @@ std::string checkHello(std::span<const std::uint8_t> packet, const Identity& loc
     std::uint32_t version = protocolVersion);
 // The player's sentence for two copies of the game with different numbers.
 std::string versionsDiffer(std::uint32_t own, std::uint32_t other);
+// Waiting room and sentence display name: lobbyCleanText, at most 24 characters; empty falls back to "Host" or "Player 2".
+std::string playerDisplayName(std::string_view name, bool host);
 inline constexpr std::uint32_t maxDifficulty = 3;
 bool validMatchSettings(std::uint32_t difficulty, std::uint32_t unlimitedAmmo);
 
@@ -110,6 +113,7 @@ struct LobbyState {
     static bool isPacket(std::span<const std::uint8_t> packet);
     bool hosting = false, offered = false, localReady = false, peerReady = false, started = false;
     std::string mission = "mc2_01", error;
+    std::string hostName = "Host", guestName = "Player 2";   // display names from the session hello; never sim state
     bool opened = false;    // the files are read and the connection is open
     bool preparing = false; // the mission files are being read (or a name looked up) before the connection opens; `mission` is what will be offered
     unsigned percent = 0;   // how far the read is
@@ -215,7 +219,7 @@ public:
     std::uint16_t boundPort() const;
     bool dataReady() const;
     // The peer's identity once its hello was accepted (the host's match settings are read from it).
-    std::optional<Identity> peerIdentity() const;
+    virtual std::optional<Identity> peerIdentity() const;
     // Both gate on the published dataReady(); mounting is idempotent and matchFiles() is unavailable once mounted.
     SimFiles matchFiles() const;
     save::Digest mountMatchData();

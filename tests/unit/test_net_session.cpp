@@ -25,6 +25,7 @@
 using namespace mc2;
 namespace mc2::net {
 void testLobbyPeerLoss();
+void testLobbyPlayerNames();
 void testLobbyMountFailure();
 void testLobbyReadFailure();
 void testLobbyReadBatching();
@@ -72,6 +73,9 @@ TEST_CASE("NetStop/every stop has one id and one plain sentence, an unknown one 
         CHECK((text.find("session.trace") != text.npos) == row.log);
     }
     CHECK(net::stopSentence({StopReason::Self, "x", {}}).empty());   // the player who left needs no explanation
+    CHECK(net::stopSentence({StopReason::Left, "x", {}, "Raven"}) == "Raven left the match.");
+    CHECK(net::stopSentence({StopReason::Left, "x", {}, "Host"}) == "Host left the match.");
+    CHECK(net::stopSentence({StopReason::Lost, "x", {}, "Raven"}) == "The connection to Raven was lost.");
 }
 TEST_CASE("NetStop/the options key never holds a match up") {
     // {asked, asked before, page open, match, lobby} -> {open, run the mission, notice}
@@ -127,6 +131,7 @@ TEST_CASE("NetStop/the Leave question: one press of Esc does one thing in every 
 TEST_CASE("NetRuntime/automatic user directory lifecycle") { net::testUserDirectoryLifecycle(); }
 TEST_CASE("NetLobby/budgeted lobby read batching hashes identically to the fixed 8-file loop") { net::testLobbyReadBatching(); }
 TEST_CASE("NetLobby/peer loss after offer restores Host-Join controls") { net::testLobbyPeerLoss(); }
+TEST_CASE("NetLobby/waiting room names come from the session handshake with Host and Player 2 fallbacks") { net::testLobbyPlayerNames(); }
 TEST_CASE("NetLobby/match-data mount failure ends the lobby with an error and restores the user directory") { net::testLobbyMountFailure(); }
 TEST_CASE("NetLobby/mid-batch read failure clears lobby read state and restores the user directory") { net::testLobbyReadFailure(); }
 TEST_CASE("NetRuntime/content load errors abort before LOADED or a simulation tick") { net::testContentLoadFailure(); }
@@ -356,11 +361,11 @@ struct CloseLosingRelay {
         }
     }
 };
-constexpr std::string_view olderHost = "The two players have different versions of the game (this PC: 14, other PC: 13). Install the same version on both PCs.";
+constexpr std::string_view olderHost = "The two players have different versions of the game (this PC: 15, other PC: 13). Install the same version on both PCs.";
 }
 
 TEST_CASE("net 963 a guest that a host refuses for its version names both numbers; close codes do not") {
-    REQUIRE(net::protocolVersion == 14);
+    REQUIRE(net::protocolVersion == 15);
     struct Row { unsigned code; std::string_view text; bool refusal; };
     for (const Row row : {Row{13, olderHost, true}, Row{0, "MP peer disconnected", false}, Row{1, "MP peer disconnected", false},
              Row{7, "MP peer disconnected", false}, Row{net::protocolVersion, "MP peer disconnected", false}}) {
@@ -407,8 +412,8 @@ TEST_CASE("net 963 the host says which visitor it refused, keeps listening and f
     struct Row { net::Identity identity; std::string_view host, guest, raw; };
     unsigned count = 2;
     for (const auto& row : {
-             Row{otherBuild, "A player tried to join. The two players have different versions of the game (both have number 14, but not the same build). Install the same version on both PCs.",
-                 "The two players have different versions of the game (both have number 14, but not the same build). Install the same version on both PCs.",
+             Row{otherBuild, "A player tried to join. The two players have different versions of the game (both have number 15, but not the same build). Install the same version on both PCs.",
+                 "The two players have different versions of the game (both have number 15, but not the same build). Install the same version on both PCs.",
                  "simulation code version mismatch; install a compatible simulation build"},
              Row{otherFiles, "The two players have different game files, so install the same mods and imported games on both PCs.",
                  "The two players have different game files, so install the same mods and imported games on both PCs.",
@@ -470,7 +475,7 @@ TEST_CASE("net 963 the refusal reaches the guest although its first datagram is 
     guest.open(false, loopbackEndpoint(23485), identity);
     REQUIRE(until([&] { return !guest.error().empty(); }, [&] { relay.step(); }, 5000));
     CHECK(relay.lost == 1);
-    CHECK(guest.error() == "The two players have different versions of the game (this PC: 13, other PC: 14). Install the same version on both PCs.");
+    CHECK(guest.error() == "The two players have different versions of the game (this PC: 13, other PC: 15). Install the same version on both PCs.");
     REQUIRE(host.lastRefusal());
     CHECK(host.lastRefusal()->text == "A player tried to join. " + std::string(olderHost));
     CHECK(host.error().empty());
@@ -721,15 +726,54 @@ TEST_CASE("net session handshake accepts only identical protocol/executable/cont
     CHECK(net::checkHello(net::hello(remote), id) == "MP roster mismatch");
     CHECK(net::checkHello(net::hello(id), remote) == "MP roster mismatch");
     auto wrong = packet; wrong[4] = net::protocolVersion + 1;
-    CHECK(net::checkHello(wrong, id) == net::versionsDiffer(14, 15));
+    CHECK(net::checkHello(wrong, id) == net::versionsDiffer(15, 16));
     wrong.resize(8); wrong[4] = 13; // older layout: the header alone explains the refusal
     CHECK(net::checkHello(wrong, id) == olderHost);
     CHECK(packet[0] == 'M'); CHECK(packet[1] == '2');
-    CHECK(packet[packet.size() - 60] == 0x39); // seed precedes sync capability, match rules, effect digest and component count
+    CHECK(packet[packet.size() - 64] == 0x39); // seed precedes sync capability, match rules, effect digest, components and name
+}
+
+TEST_CASE("net 1783 the hello carries a cleaned display name; strangers' names are cleaned or refused on receipt") {
+    net::Identity id; id.mission = "mc2_01";
+    id.playerName = "  Hawk\x01\xE2\x80\xAE\xC0\xAF  ";
+    net::Identity seen;
+    REQUIRE(net::checkHello(net::hello(id), id, &seen).empty());
+    CHECK(seen.playerName == "Hawk");
+    id.playerName = std::string(40, 'x');
+    REQUIRE(net::checkHello(net::hello(id), id, &seen).empty());
+    CHECK(seen.playerName == std::string(24, 'x'));
+    // Names come from strangers: raw bytes of the name field (the last sequence of the packet) are checked on receipt.
+    // The two sides need not share a name: it is display text only, never part of the handshake match.
+    net::Identity hawk; hawk.mission = "mc2_01"; hawk.playerName = "Hawk";
+    net::Identity raven = hawk; raven.playerName = "Raven";
+    REQUIRE(net::checkHello(net::hello(raven), hawk, &seen).empty());
+    CHECK(seen.playerName == "Raven");
+    const net::Identity base{{}, {}, "mc2_01", 0};
+    const auto packet = net::hello(base);
+    REQUIRE(packet.size() >= 4);
+    const auto withRawName = [&](std::string_view raw) {
+        auto p = packet;
+        p.resize(p.size() - 4);
+        const auto count = static_cast<std::uint32_t>(raw.size());
+        for (int i = 0; i < 4; ++i) p.push_back(static_cast<std::uint8_t>(count >> (i * 8)));
+        p.insert(p.end(), raw.begin(), raw.end());
+        return p;
+    };
+    CHECK(net::checkHello(withRawName("  A\x01" "B\xFF" "C  "), base, &seen).empty());
+    CHECK(seen.playerName == "ABC");
+    CHECK(net::checkHello(withRawName(std::string(96, 'z')), base, &seen).empty());
+    CHECK(seen.playerName == std::string(24, 'z'));
+    CHECK_FALSE(net::checkHello(withRawName(std::string(200, 'z')), base, &seen).empty());
+    // Both roles: empty or bad falls back to Host / Player 2; never a name of the player's own system.
+    CHECK(net::playerDisplayName("", true) == "Host");
+    CHECK(net::playerDisplayName("", false) == "Player 2");
+    CHECK(net::playerDisplayName(" \x01\xFF\x7F ", false) == "Player 2");
+    CHECK(net::playerDisplayName(" Raven ", false) == "Raven");
+    CHECK(net::playerDisplayName(std::string(40, 'y'), true) == std::string(24, 'y'));
 }
 
 TEST_CASE("net session rejects changed heat profile content without data sync") {
-    CHECK(net::protocolVersion == 14);
+    CHECK(net::protocolVersion == 15);
     net::Identity local, remote;
     local.mission = "mc2_01";
     const save::Bytes heatFit{1, 20, 60, 0};
