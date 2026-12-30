@@ -931,8 +931,8 @@ static bool lean_prepare(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, Terr
     const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
     st.leanCpuUs += us; st.leanMaxUs = std::max(st.leanMaxUs, us);
     if (++st.leanFrames % 120 == 1) {
-        vlog("[TERRAIN_LEAN] frame=%llu patches=%u runs=%zu class_draws=%u tris full=%u lean1=%u lean2=%u lean3=%u mover_patches=%u statics=%zu movers=%zu sorts=%u cpu_us=%.1f max_us=%.1f pending=%u",
-             static_cast<unsigned long long>(g_mc2RenderFrame), n, st.patchRuns.size(), draws_, classIndices[0] / 3, classIndices[1] / 3, classIndices[2] / 3, classIndices[3] / 3,
+        vlog("[TERRAIN_LEAN] frame=%llu patches=%u runs=%zu class_draws=%u tris full=%u lean1=%u lean2=%u mover_patches=%u statics=%zu movers=%zu sorts=%u cpu_us=%.1f max_us=%.1f pending=%u",
+             static_cast<unsigned long long>(g_mc2RenderFrame), n, st.patchRuns.size(), draws_, classIndices[0] / 3, classIndices[1] / 3, classIndices[2] / 3,
              moverPatches, statics.size(), movers.size(), st.leanSorts, st.leanCpuUs / (st.leanFrames == 1 ? 1.0 : 120.0), st.leanMaxUs, pending);
         st.leanCpuUs = 0.0; st.leanMaxUs = 0.0;
     }
