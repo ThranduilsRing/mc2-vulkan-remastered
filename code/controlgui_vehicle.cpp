@@ -334,7 +334,7 @@ void ControlGui::handleVehicleClick( int ID )
 	int oldID = -1;
 	for ( int i = 0; i < LAST_VEHICLE; i++ )
 	{
-		if ( vehicleButtons[i].state & ControlButton::PRESSED )
+		if ( ( vehicleButtons[i].state & ControlButton::PRESSED ) || heldButtons[i] )   // a greyed button lost its press, not its purchase
 			oldID = vehicleButtons[i].ID;
 		if ( vehicleButtons[i].ID != ID )
 			vehicleButtons[i].disable( 1 );
