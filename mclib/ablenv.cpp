@@ -917,7 +917,8 @@ void ABLModule::read (ABLFile* moduleFile, bool values) {
 				if (!result) {
 					char err[255];
 					mc2::fmt::to_buf(err, "ABL: Unable to read staticData.address [Module {:d}]", mc2::fmt::as_i32(id));
-					ABL_Fatal(0, err);
+					failAblValueRead(err);
+					return;
 				}
 				}
 			else {
@@ -932,7 +933,8 @@ void ABLModule::read (ABLFile* moduleFile, bool values) {
 				if (!result) {
 					char err[255];
 					mc2::fmt::to_buf(err, "ABL: Unable to read staticData [Module {:d}]", mc2::fmt::as_i32(id));
-					ABL_Fatal(0, err);
+					failAblValueRead(err);
+					return;
 				}
 			}
 	}
@@ -1860,11 +1862,18 @@ void ABLi_loadEnvironment (ABLFile* ablFile, bool malloc, bool values) {
 		StackItemPtr dataPtr = reinterpret_cast<StackItemPtr>(stack) + i;
 		if (values)
 			readAblVariable(ablFile, *dataPtr, EternalVariablesSizes[i]);
-		else if (EternalVariablesSizes[i] > 0)
-			ablFile->read(reinterpret_cast<unsigned char*>(dataPtr->address), EternalVariablesSizes[i]);
+		else if (EternalVariablesSizes[i] > 0) {
+			if (ablFile->read(reinterpret_cast<unsigned char*>(dataPtr->address), EternalVariablesSizes[i]) != EternalVariablesSizes[i]) {
+				failAblValueRead("ABL: short read of a legacy eternal variable");
+				return;
+			}
+		}
 		else
 		{
-			ablFile->read(reinterpret_cast<unsigned char*>(dataPtr), sizeof(StackItem));
+			if (ablFile->read(reinterpret_cast<unsigned char*>(dataPtr), sizeof(StackItem)) != static_cast<long>(sizeof(StackItem))) {
+				failAblValueRead("ABL: short read of a legacy eternal scalar");
+				return;
+			}
 			clearScalarSlotPointerArm(dataPtr);
 		}
 		if (g_ablValueReadFailed) return;
