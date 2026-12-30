@@ -992,7 +992,7 @@ void LogisticsSaveDialog::renderLoadFromFile()
 	const ImVec2 text = ImGui::GetFont()->CalcTextSizeA( size, FLT_MAX, 0.f, label );
 	draw->AddText( ImGui::GetFont(), size, ImVec2( x + ( w - text.x ) * 0.5f, y + ( h - text.y ) * 0.5f ), ink, label );
 	if ( !loadFileError.empty() )
-		draw->AddText( ImGui::GetFont(), h * 0.42f, ImVec2( x - w * 0.15f, y + h * 1.15f ), IM_COL32( 255, 80, 60, 255 ), loadFileError.c_str() );
+		draw->AddText( ImGui::GetFont(), h * 0.42f, ImVec2( x - w * 0.15f, y + h * 1.15f ), IM_COL32( 255, 80, 60, 255 ), loadFileError.c_str(), nullptr, w * 1.3f );
 	ImGui::End();
 	ImGui::PopStyleVar();
 }
@@ -1121,7 +1121,7 @@ void LogisticsSaveDialog::update()
 		getButton( YES )->disable( false );
 	}
 	else if ( bLoad && !bCampaign && !fileName.empty() )
-		getButton( YES )->disable( !mc2::platform::IsLooseFile( (std::string( savePath ) + fileName + ".fit").c_str() ) );
+		getButton( YES )->disable( fileName != selectedName || !mc2::platform::IsLooseFile( (std::string( savePath ) + selectedName + ".fit").c_str() ) );
 	else if ( bCampaign && !fileName.empty() )
 	{
 		FullPathFileName path;
@@ -1432,11 +1432,11 @@ void LogisticsSaveDialog::updateMissionInfo()
 		time_t time = file.getFileMTime();
 		struct tm* ptm = localtime(&time);
 
-		char* timeStr = gos_GetFormattedTime( ptm->tm_hour, ptm->tm_min, ptm->tm_sec );
-		char* dateStr = gos_GetFormattedDate( 0, ptm->tm_year + 1900, ptm->tm_mon + 1, ptm->tm_mday );
+		std::unique_ptr<char[]> timeStr( gos_GetFormattedTime( ptm->tm_hour, ptm->tm_min, ptm->tm_sec ) );
+		std::unique_ptr<char[]> dateStr( gos_GetFormattedDate( 0, ptm->tm_year + 1900, ptm->tm_mon + 1, ptm->tm_mday ) );
 
 
-		strcat( real, mc2msg::message<IDS_DIALOG_TIME>( dateStr, timeStr ).c_str() );
+		strcat( real, mc2msg::message<IDS_DIALOG_TIME>( dateStr.get(), timeStr.get() ).c_str() );
 
 
 		setDefsElementText( kSvInfoKey, real );
@@ -1666,7 +1666,7 @@ int	LogisticsSaveDialog::handleMessage( unsigned long what, unsigned long who )
 			requestSave( std::move( str ) );
 			return 0;
 		}
-		if ( !bCampaign ) selectedName = str;
+		if ( !bCampaign && selectedName.empty() ) return 0;
 		status = YES;
 		beginFadeOut( 1.0 );
 		end();
