@@ -42,6 +42,7 @@ ControlGui.h			: Interface for the ControlGui component.  This thing holds the t
 #include"mc2movie.h"
 #endif
 #include"RenderCore/EdgePanReach.h"
+#include "objective_text.h"
 
 #ifndef MPSTATS_H
 #include"mpstats.h"
@@ -351,7 +352,7 @@ class ControlGui
 		struct ChatInfo
 		{
 			char playerName[32];
-			char message[128];
+			char message[2 * objective_text::kMaxTextLength + 1];
 			unsigned long backgroundColor;
 			unsigned long time;
 			unsigned long messageLength; // number of lines
