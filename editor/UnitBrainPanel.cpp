@@ -80,7 +80,6 @@ void applyOrderEdit( Unit* unit, Mutate mut )
 	ModifyUnitOrderAction* act = new ModifyUnitOrderAction();
 	act->capture( unit );
 	mut();
-	if (unit->getWaypointCount() == 0) unit->setOrderType(Unit::ORDER_NONE);
 	unit->setOrderAuthored( true );   // editor now owns this unit's order -> persisted on save
 	act->commit( unit );
 	ActionUndoMgr::instance->AddAction( act );
@@ -308,6 +307,7 @@ void UnitBrainPanel::DeleteRoutePoint()
 	applyOrderEdit(unit, [&]() {
 		unit->clearWaypoints();
 		for (const auto& p : points) unit->addWaypoint(p);
+		if (points.empty()) unit->setOrderType(Unit::ORDER_NONE);
 	});
 	s_routePoint = -1;
 }
@@ -477,10 +477,13 @@ void UnitBrainPanel::Draw()
 		}
 		ImGui::SameLine();
 		if (ImGui::Button("Remove Last") && unit->getWaypointCount() > 0)
-			applyOrderEdit(unit, [&]() { unit->removeLastWaypoint(); });
+			applyOrderEdit(unit, [&]() {
+				unit->removeLastWaypoint();
+				if (!unit->getWaypointCount()) unit->setOrderType(Unit::ORDER_NONE);
+			});
 		ImGui::SameLine();
-		if (ImGui::Button("Clear") && unit->getWaypointCount() > 0)
-			applyOrderEdit(unit, [&]() { unit->clearWaypoints(); });
+		if (ImGui::Button("Clear") && (unit->getWaypointCount() || unit->getOrderType() != Unit::ORDER_NONE))
+			applyOrderEdit(unit, [&]() { unit->clearWaypoints(); unit->setOrderType(Unit::ORDER_NONE); });
 
 		// Point list.
 		const std::vector<glm::vec3>& wps = unit->getWaypoints();

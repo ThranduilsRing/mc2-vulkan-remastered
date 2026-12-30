@@ -182,7 +182,7 @@ bool Unit::save( FitIniFile* file, int WarriorNumber )
 	// brain .abl and was only imported for display are NOT rewritten).
 	if ( orderAuthored )
 	{
-		file->writeIdLong( "OrderType", orderType );
+		file->writeIdLong( "OrderType", waypoints.empty() ? ORDER_NONE : orderType );
 		file->writeIdLong( "OrderStance", stance );
 		file->writeIdULong( "WaypointCount", (unsigned long)waypoints.size() );
 		for ( size_t i = 0; i < waypoints.size(); ++i )
