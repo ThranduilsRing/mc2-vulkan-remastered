@@ -29,7 +29,7 @@ namespace TuneMode {
 namespace {
 
 // ---- panels: profile rows (saved) and live rows (renderer state the profile does not carry) ----
-enum class RowKind { Slider, Color };
+enum class RowKind { Slider, Color, Integer };
 struct Row { const char* label; const char* key; float lo, hi; RowKind kind = RowKind::Slider; };
 struct LiveRow { const char* label; std::function<float()> get; std::function<void(float)> set; float lo, hi; };
 struct Panel { const char* name; std::vector<Row> rows; std::vector<LiveRow> live; std::string status; };
@@ -58,7 +58,7 @@ std::vector<Panel>& leftPanels() {
             {"Ripple gain", "waterRippleGain", 0, 2}, {"Wave breakup", "waterWaveBreakup", 0, 1}, {"Atoll sea (0 = off)", "waterAtoll", 0, 1},
             {"Glint gain", "waterGlintGain", 0, 2}, {"Glint warm", "waterGlintWarm", 0, 2},
             {"Sky tint strength", "waterSkyTintStrength", 0, 1}, {"Sky tint colour", "waterSkyTintColor", 0, 1, RowKind::Color},
-            {"Reflections (0-2)", "waterReflections", 0, 2}, {"Cloud shadow on water", "cloudWaterScale", 0, 1}},
+            {"Reflections (0-2)", "waterReflections", 0, 2, RowKind::Integer}, {"Cloud shadow on water", "cloudWaterScale", 0, 1}},
          {{"Reflection strength", [] { return gos_GetWaterReflStrength(); }, [](float v) { gos_SetWaterReflStrength(v); }, 0, 3},
           {"RT reflection strength", [] { return gos_GetWaterRtStrength(); }, [](float v) { gos_SetWaterRtStrength(v); }, 0, 2},
           {"Debug view (0=final)", [] { return static_cast<float>(gos_GetWaterFsDebugMode()); },
@@ -148,7 +148,10 @@ void drawPanel(Panel& p) {
             continue;
         }
         float v = visualTuning_value(r.key).value_or(0.f);
-        if (ImGui::SliderFloat(r.label, &v, r.lo, r.hi, "%.4g")) visualTuning_setLive(r.key, v);
+        if (r.kind == RowKind::Integer) {
+            int n = static_cast<int>(v);
+            if (ImGui::SliderInt(r.label, &n, static_cast<int>(r.lo), static_cast<int>(r.hi))) visualTuning_setLive(r.key, static_cast<float>(n));
+        } else if (ImGui::SliderFloat(r.label, &v, r.lo, r.hi, "%.4g")) visualTuning_setLive(r.key, v);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", r.key);
     }
     if (!p.live.empty()) {

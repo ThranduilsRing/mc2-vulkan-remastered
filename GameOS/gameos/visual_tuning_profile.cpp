@@ -124,6 +124,8 @@ std::map<std::string, float> engineDefaults() {
         {"shoreSwashFront",18}, {"shoreSwashAmp",14}, {"shoreSwashPulse",16}, {"shoreFoamLine",0.42f}, {"shoreFoamWash",0.10f}};
 }
 
+constexpr const char* thresholdPrefixes[] = {"terrainClassGrassGmR", "terrainClassGrassBr", "terrainClassDirtRmG", "terrainClassDirtBr"};
+
 bool validValue(std::string_view key, double value) {
     if (!std::isfinite(value)) return false;
     float hi = 64;
@@ -132,6 +134,7 @@ bool validValue(std::string_view key, double value) {
     else if (key == "sunYaw") { lo = -360; hi = 360; }
     else if (key.starts_with("sunColor")) hi = 255;
     else if (key == "sunAmbientScale") hi = 2;
+    else if (key == "waterReflections") return value == 0 || value == 1 || value == 2;
     else if (key == "waterWaveBreakup" || key == "waterAtoll") hi = 1;
     else if (key == "vignette" || key == "topWarmthStrength") hi = 1;
     else if (key.starts_with("grade") || key.starts_with("topWarmth")) hi = 2;
@@ -321,7 +324,7 @@ RenderCore::MissionEnvironment visualTuning_resolve(std::string_view mission,
         overlay(env,Json(sessionOverrides),"explicit-session");
         env.providers.push_back("explicit-session");
     }
-    for (const auto& prefix : {"terrainClassGrassGmR", "terrainClassGrassBr", "terrainClassDirtRmG", "terrainClassDirtBr"}) {
+    for (const auto& prefix : thresholdPrefixes) {
         const std::string lo = std::string(prefix)+"Lo", hi = std::string(prefix)+"Hi";
         if (env.legacyTuning[lo] >= env.legacyTuning[hi]) {
             const auto defaults = engineDefaults();
@@ -688,6 +691,10 @@ bool saveCurrent(const std::vector<std::string>* only, bool toDefaults) {
         if (!validValue(key,value)) return false;
         changes[key] = value;
     }
+    for (const auto* prefix : thresholdPrefixes) {
+        const std::string lo = std::string(prefix)+"Lo", hi = std::string(prefix)+"Hi";
+        if ((changes.contains(lo) || changes.contains(hi)) && current.at(lo) >= current.at(hi)) return false;
+    }
     return writeProfileEntry(toDefaults ? std::string_view{} : s_environment.mission, changes);
 }
 } // namespace
@@ -753,6 +760,10 @@ bool visualTuning_setLive(std::string_view keyView, float value) {
     s_environment.legacyTuning[key] = value;
     int count = 0;
     applyKey(key.c_str(), value, count);
+    if (key == "sunPitch") {
+        for (const char* water : {"waterGlintWarm", "waterWaveBreakup"})
+            applyKey(water, s_environment.legacyTuning.at(water), count);
+    }
     finish(s_environment);   // grade/output, ambient scales and the hash follow the edit this frame
     if (sun && s_sunListener) s_sunListener();   // the sun keys live on the camera (Camera::retuneSunKeys)
     return true;

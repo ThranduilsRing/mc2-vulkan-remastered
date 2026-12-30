@@ -101,6 +101,9 @@ TEST_CASE("MissionEnvironment/tune mode live edits save per panel and load back 
     REQUIRE(visualTuning_setLive("terrainMatTilingGrass",5.0f)); CHECK(matTiling[1]==5.0f); CHECK(matTiling[0]==3.0f);
     REQUIRE(visualTuning_setLive("shoreSwashFront",20.0f)); CHECK(g_waterSwashFront==20.0f);
     CHECK(visualTuning_defaultValue("shoreFoamStrength")==0.0f);   // shore foam stays off by default (owner 11-28)
+    REQUIRE(visualTuning_setLive("terrainClassGrassGmRLo", 0.2f));
+    REQUIRE(visualTuning_setLive("terrainClassGrassGmRHi", 0.1f));
+    CHECK_FALSE(visualTuning_saveKeys({"terrainClassGrassGmRLo","terrainClassGrassGmRHi"},false));
     CHECK(visualTuning_value("terrainNormalFlatStrength")==1.5f);
     // The water panel saves only its keys into this mission's entry; the terrain edit stays unsaved.
     REQUIRE(visualTuning_saveKeys({"waterRippleGain","waterDeepColorR","waterDeepColorG","waterDeepColorB","shoreWetRun"},false));
@@ -142,8 +145,13 @@ TEST_CASE("MissionEnvironment/tune sun rows resolve current mission values and r
         CHECK(visualTuning_value(keys[i]) == baseline[i]);
     }
     visualTuning_setSunBaseline({180.f, 28.75f, 115.f, 115.f, 115.f, 1.f});
+    extern float g_waterGlintWarm, g_waterWaveBreakup;
     REQUIRE(visualTuning_setLive("sunPitch", 50.f));
+    CHECK(g_waterGlintWarm == 0.8f);
+    CHECK(g_waterWaveBreakup == 0.2f);
     REQUIRE(visualTuning_setLive("sunPitch", *visualTuning_defaultValue("sunPitch")));
+    CHECK(g_waterGlintWarm == 0.f);
+    CHECK(g_waterWaveBreakup == 0.f);
     CHECK(visualTuning_value("sunPitch") == 180.f);
     REQUIRE(visualTuning_setLive("sunPitch", 60.f));
     REQUIRE(visualTuning_setLive("sunPitch", *visualTuning_savedValue("sunPitch")));
@@ -224,6 +232,8 @@ TEST_CASE("MissionEnvironment/default mission session precedence and missing mis
     CHECK(b.output.exposureMultiplier==1.2f);
     CHECK(b.legacyTuning.at("mechSpecularStrength")==0.05f);
     CHECK(visualTuning_resolve("c",{}).legacyTuning.at("vfxBrightness")==1.0f);
+    for (float bad : {0.5f, 3.f})
+        CHECK(visualTuning_resolve("a",{source(R"({"defaults":{"waterReflections":1}})")},{{"waterReflections",bad}}).legacyTuning.at("waterReflections")==1.f);
 }
 
 TEST_CASE("MissionEnvironment/output defaults neutral and mission grade resets") {
