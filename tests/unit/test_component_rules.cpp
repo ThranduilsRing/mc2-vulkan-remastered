@@ -416,4 +416,11 @@ TEST_CASE("components/a save written before placement gives the purchase back on
     CHECK(mc2::awaitsPlacement(true, false));
     CHECK_FALSE(mc2::awaitsPlacement(true, true));
     CHECK_FALSE(mc2::awaitsPlacement(false, false));
+    // A full roster greys the selected button and clears its press: the purchase stays held until the placement is over.
+    bool held[3] = {};
+    mc2::holdPressed(held, large, 3, true);
+    mc2::holdPressed(held, none, 3, true);
+    CHECK(mc2::pendingSupport(true, rp, held, costs, 3, 0).points == 7000);
+    mc2::holdPressed(held, none, 3, false);
+    CHECK(mc2::pendingSupport(true, rp, held, costs, 3, 0).points == 0);
 }

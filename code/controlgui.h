@@ -397,7 +397,7 @@ class ControlGui
 		};
 		std::vector<SupportPage2Entry>	supportPage2;
 		bool				page2Active = false;     // the extra tab is showing (the support tab stays pressed)
-		int					page2Selected = -1;      // entry awaiting placement; its cost is already spent
+		bool				heldButtons[LAST_VEHICLE] = {}; int page2Selected = -1;   // heldButtons: a selected purchase stays on while greying clears its press; page2Selected: entry awaiting placement, its cost is already spent
 		void loadSupportPage2();
 	public:
 		bool showSupportPage( int page );            // 1 = stock support page, 2 = call-in page; false when the campaign has no page 2

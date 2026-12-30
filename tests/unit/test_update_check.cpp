@@ -132,6 +132,11 @@ TEST_CASE("update: a broken download goes on where it stopped") {
     CHECK_FALSE(half.restart);
     CHECK(resumeFrom(100, 100).complete);
     CHECK(resumeFrom(140, 100).restart);   // longer than the release says: start again
+    // A failed size query is not a missing file: only "no such file" lets the download start over.
+    CHECK(queryFoundNothing({}));
+    CHECK(queryFoundNothing(std::make_error_code(std::errc::no_such_file_or_directory)));
+    CHECK_FALSE(queryFoundNothing(std::make_error_code(std::errc::permission_denied)));
+    CHECK_FALSE(queryFoundNothing(std::make_error_code(std::errc::io_error)));
 }
 
 TEST_CASE("update: a partial answer must start where the request did") {

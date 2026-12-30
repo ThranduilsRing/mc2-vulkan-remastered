@@ -555,10 +555,16 @@ void Updater::run(int job, fs::path game) {
     for (const auto& asset : release.files) {
         const fs::path final = work / asset.name;   // asset.name is one of our own names (parseRelease)
         const fs::path part = work / (asset.name + ".part");
-        if (fs::file_size(final, ec) == asset.size && !ec) { finished += asset.size; continue; }
+        // A failed size or existence query is not an absent file: nothing is removed or truncated on a guess.
+        const auto finalSize = fs::file_size(final, ec);
+        if (!ec && finalSize == asset.size) { finished += asset.size; continue; }
+        if (!queryFoundNothing(ec)) return fail("A downloaded file cannot be read. Close any program that holds it and try again.");
         fs::remove(final, ec);
-        const std::uint64_t have = fs::exists(part, ec) ? fs::file_size(part, ec) : 0;
-        const Resume resume = resumeFrom(ec ? 0 : have, asset.size);
+        const bool partThere = fs::exists(part, ec);
+        if (ec) return fail("A downloaded file cannot be read. Close any program that holds it and try again.");
+        const std::uint64_t have = partThere ? fs::file_size(part, ec) : 0;
+        if (ec) return fail("A downloaded file cannot be read. Close any program that holds it and try again.");
+        const Resume resume = resumeFrom(have, asset.size);
         if (!resume.complete) {
             std::atomic<std::uint64_t> progress{resume.from};
             Net::Sink sink;

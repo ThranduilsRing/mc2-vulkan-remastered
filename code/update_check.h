@@ -72,6 +72,8 @@ struct Resume {
     bool complete = false;   // already whole: only check it
 };
 Resume resumeFrom(std::uint64_t have, std::uint64_t want);
+// A query that failed for another reason than "no such file" says nothing about the file: it is kept, never removed or truncated.
+inline bool queryFoundNothing(const std::error_code& ec) { return !ec || ec == std::errc::no_such_file_or_directory; }
 // The first byte of a "Content-Range: bytes N-M/T" header line; nullopt for any other line. A 206 that does not start where we asked is refused.
 std::optional<long long> contentRangeStart(std::string_view line);
 // The answer to a request from `from`: append (206), start again from zero (200), already whole (416 with from == want), or refuse.

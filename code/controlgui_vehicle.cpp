@@ -29,6 +29,12 @@ void ControlGui::updateVehicleTab(int mouseX, int mouseY, bool bLOS )
 
 	if ( !CampaignHud::active() ) updateSupportPage2( mouseX, mouseY );   // its tab and rows sit at stock places the campaign display does not draw
 	const bool page1Showing = vehicleTabActive && supportPage2.empty();
+	{
+		bool pressedNow[LAST_VEHICLE] = {};
+		for ( int i = 0; i < LAST_VEHICLE; i++ )
+			pressedNow[i] = ( vehicleButtons[i].state & ControlButton::PRESSED ) != 0;
+		mc2::holdPressed( heldButtons, pressedNow, LAST_VEHICLE, addingArtillery || addingVehicle || addingSalvage );   // before any greying clears a press
+	}
 
 	if ( vehicleTabActive && !CampaignHud::active() && !MPlayer && userInput->isLeftClick() && LogisticsData::instance->economyProfile().rpExchange )
 	{
@@ -440,7 +446,7 @@ mc2::PendingSupport ControlGui::pendingSupport( bool craftInFlight )
 		return {};
 	bool pressed[LAST_VEHICLE] = {};
 	for ( int i = 0; i < LAST_VEHICLE - 1; i++ )
-		pressed[i] = ( vehicleButtons[i].state & ControlButton::PRESSED ) != 0;
+		pressed[i] = ( vehicleButtons[i].state & ControlButton::PRESSED ) != 0 || heldButtons[i];
 	const long page2Cost = ( page2Selected >= 0 && page2Selected < static_cast<int>( supportPage2.size() ) ) ? static_cast<long>( supportPage2[page2Selected].cost ) : 0;
 	// The adding flags stay set while the craft flies (the departure clears them): a flying craft is bought and placed, nothing to give back.
 	return mc2::pendingSupport( mc2::awaitsPlacement( addingArtillery || addingVehicle || addingSalvage, craftInFlight ), LogisticsData::instance->strikes, pressed, vehicleCosts, LAST_VEHICLE - 1, page2Cost );
