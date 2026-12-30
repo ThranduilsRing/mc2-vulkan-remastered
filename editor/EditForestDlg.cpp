@@ -14,6 +14,7 @@
 #include "stdafx.h"
 #include "resource.h"
 #include "EditForestDlg.h"
+#include "EditorData.h"
 #include "Forest.h"
 #include "EditorObjectMgr.h"
 #include "ForestDlg.h"
@@ -89,6 +90,7 @@ void EditForestDlg::OnEdit()
 			{
 				tmpForest = dlg.forest;
 				EditorObjectMgr::instance()->editForest( ID, tmpForest );
+				EditorData::instance->MissionNeedsSaving(true);
 				m_fileList.DeleteString( index );
 				index = m_fileList.InsertString( index, tmpForest.getName() );
 				m_fileList.SetItemData( index, ID );
@@ -105,6 +107,7 @@ void EditForestDlg::OnDelete()
 	{
 		int ID = m_fileList.GetItemData( index );
 		EditorObjectMgr::instance()->removeForest( ID );
+		EditorData::instance->MissionNeedsSaving(true);
 		m_fileList.DeleteString( index );
 	}
 	
@@ -123,6 +126,7 @@ void EditForestDlg::OnLoad()
 		EditorObjectMgr::instance()->unselectAll();
 
 		int ID = EditorObjectMgr::instance()->createForest( tmp );
+		EditorData::instance->MissionNeedsSaving(true);
 
 		int index = m_fileList.AddString( str );
 		m_fileList.SetItemData( index, ID );
@@ -168,7 +172,7 @@ BOOL EditForestDlg::OnInitDialog()
 			if ( !pName || !strlen( pName ))
 			{
 				sprintf( final, name, pForests[i]->getID() );
-				pName = "?";
+				pName = final;
 			}
 			 index = m_fileList.AddString( pName );
 
@@ -218,7 +222,10 @@ void EditForestDlg::OnRename()
 		long ID = m_fileList.GetItemData( index );
 		Forest* pOldForest = (Forest*)EditorObjectMgr::instance()->getForest( ID );
 		if ( pOldForest )
+		{
 			pOldForest->setName( m_Name );
+			EditorData::instance->MissionNeedsSaving(true);
+		}
 
 		m_fileList.DeleteString( index );
 		index = m_fileList.InsertString( index, m_Name );
