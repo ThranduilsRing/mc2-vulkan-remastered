@@ -650,10 +650,7 @@ void ControlGui::setVehicleCommand( bool bSet )
 			for ( int i = 0; i < pTeam->getRosterSize(); ++i )
 			{
 				Mover* pMover = static_cast<Mover*>(pTeam->getMover( i ));
-				if ( !commanderIsHome(pMover->getCommander()) )
-					continue;
-				bool bGuardTower = ( pMover->maxMoveSpeed ? 0 : 1 );
-				if ( bGuardTower )
+				if ( pMover && pMover->isSelected() && pMover->isGuardTower() && commanderIsHome(pMover->getCommander()) )
 				{
 					pMover->suppressionFire = bSet;
 
@@ -884,7 +881,7 @@ void ControlGui::renderSupportPage2()
 		else
 			mc2::fmt::to_buf( buffer, "{:d}", mc2::fmt::as_i32( e.cost ) );
 		const bool picked = page2Selected == i;
-		const bool on = picked || ( !busy && e.cost <= rp );
+		const bool on = picked || ( !busy && e.cost <= rp && forceGroupBar.getIconCount() < MAX_ICONS );
 		cell( page2CellRect( i - first ), e.label, buffer, picked ? 0xffffffff : on ? 0xff5c96c2 : 0xff7f7f7f, picked ? 0xffffffff : 0xff005392 );
 	}
 	cell( page2CellRect( cancel - first ), "CANCEL", {}, page2Selected >= 0 ? 0xff5c96c2 : 0xff7f7f7f, 0xff005392 );
