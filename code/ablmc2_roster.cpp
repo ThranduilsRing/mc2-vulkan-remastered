@@ -1082,7 +1082,7 @@ void execPlayWave (void) {
 
 	if (mc2::net::active())
 	{
-		matchScriptVoice.playWave(fileName ? fileName : "", scenarioTime);
+		matchScriptVoice.queueWave(fileName ? fileName : "", scenarioTime);
 		logScriptVoiceRequest("playWave", fileName ? fileName : "");
 	}
 	soundSystem->playSupportSample(-1, fileName);
