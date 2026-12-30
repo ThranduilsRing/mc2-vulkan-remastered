@@ -5,7 +5,7 @@
 #include <optional>
 #include <string>
 namespace mc2::net {
-struct SessionStopped {};
+struct SessionStopped { std::string reason; };   // empty: a Leave, which has no fault to name
 // Why a lobby match ended early, as the player reads it at the main menu. Self = this player chose Leave: no sentence.
 inline constexpr const char* unconfirmedOutcome = "MP final outcome not confirmed by the other player";
 enum class StopReason { Lost, Left, Desync, Version, Fault, Self, LoadStall, PeerStall, Unconfirmed };

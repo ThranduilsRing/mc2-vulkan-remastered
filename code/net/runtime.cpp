@@ -162,6 +162,7 @@ void recordStop(StopReason reason) {
     stopNotice = StopNotice{reason, std::string(text.begin(), text.end()), std::chrono::steady_clock::now()};
 }
 [[noreturn]] void fail(std::string_view reason) {
+    SessionStopped stopped{std::string(reason)};
     std::fprintf(stderr, "Multiplayer stopped: %.*s\n", static_cast<int>(reason.size()), reason.data());
     if (trace) { trace << "STOP " << reason << '\n' << std::flush; }
     std::fflush(nullptr);
@@ -173,7 +174,7 @@ void recordStop(StopReason reason) {
     endMission();
     restoreUserDirectory();
     if (!lobbyMatch) status = 3;   // None included: a --host/--join run can stop before beginMission names the origin
-    throw SessionStopped{};
+    throw stopped;
 }
 save::Digest executableHash() {
 #ifdef MC2_NET_RUNTIME_TESTS
@@ -651,6 +652,9 @@ std::string lobbyReadText(const char* what) {
     const std::string_view text(what);
     return text.find("exceeds") != text.npos || text.find("oversized") != text.npos ? std::string(restartText) : std::string(text);
 }
+std::string lobbyStopText(const SessionStopped& stopped) {
+    return stopped.reason.empty() ? std::string(restartText) : lobbyReadText(stopped.reason.c_str());
+}
 bool lobbyConnected() { return lobbyTransport && lobbyTransport->connected() && lobby.error.empty(); }
 namespace {
 void prepareLobbyDirectory() {
@@ -689,7 +693,7 @@ void openLobby(bool host, std::string_view address, std::string_view mission) {
         lobby.preparing = true;
         lobbyBegan = std::chrono::steady_clock::now();
     } catch (const std::exception& error) { lobby.error = lobbyReadText(error.what()); }
-    catch (const SessionStopped&) { lobby.error = restartText; status = 0; }
+    catch (const SessionStopped& stopped) { lobby.error = lobbyStopText(stopped); status = 0; }
     if (!lobby.error.empty()) {
         lobbyTransport.reset();
         restoreUserDirectory();
@@ -860,7 +864,7 @@ void pumpLobby() {
                 lobbyEntries.clear();
             }
         } catch (const std::exception& error) { lobby.error = lobbyReadText(error.what()); }
-        catch (const SessionStopped&) { lobby.error = restartText; status = 0; }
+        catch (const SessionStopped& stopped) { lobby.error = lobbyStopText(stopped); status = 0; }
         if (!lobby.error.empty()) {
             lobbyReading = false; lobby.preparing = false; lobbyEntries.clear(); lobbyFiles.clear();
             lobbyTransport.reset(); restoreUserDirectory();
