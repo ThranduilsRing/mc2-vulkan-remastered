@@ -600,14 +600,14 @@ std::optional<long> SoundSystem::playDigitalMusic (long musicId)
 						slot = 1;
 
 						//Need to check if stream1 ever got all the way faded up!
-						musicSlots[0].fade.time = (musicSlots[0].fade.time > 0.0f) ? -musicSlots[0].fade.time : -streamFadeDownTime;
+						musicSlots[0].fade.time = (musicSlots[0].fade.time > 0.0f) ? std::min(musicSlots[0].fade.time - streamFadeDownTime, -0.001f) : -streamFadeDownTime;	// resume from the current gain
 					}
 					else if (!musicSlots[0].fade.active)
 					{
 						slot = 0;
 
 						//Need to check if stream2 ever got all the way faded up!
-						musicSlots[1].fade.time = (musicSlots[1].fade.time > 0.0f) ? -musicSlots[1].fade.time : -streamFadeDownTime;
+						musicSlots[1].fade.time = (musicSlots[1].fade.time > 0.0f) ? std::min(musicSlots[1].fade.time - streamFadeDownTime, -0.001f) : -streamFadeDownTime;	// resume from the current gain
 					}
 					else
 					{
