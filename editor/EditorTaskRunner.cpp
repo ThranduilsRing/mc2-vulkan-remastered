@@ -17,6 +17,7 @@
 #include <atomic>
 #include <cctype>
 #include <deque>
+#include <fstream>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -182,6 +183,15 @@ static void WorkerMain(std::shared_ptr<Task> t)
 	std::vector<char> envBlock = BuildEnvBlock(t->spec.envExtra);
 	LPVOID envPtr = envBlock.empty() ? nullptr : (LPVOID)envBlock.data();
 
+	if (t->cancelRequested.load())
+	{
+		CloseHandle(hWrite);
+		CloseHandle(hRead);
+		std::lock_guard<std::mutex> lk(s_mutex);
+		t->status = Status::Cancelled;
+		t->workerDone = true;
+		return;
+	}
 	BOOL ok = CreateProcessA(
 		nullptr, cmd.data(), nullptr, nullptr,
 		TRUE,                              // inherit handles (the pipe write end)
@@ -221,6 +231,9 @@ static void WorkerMain(std::shared_ptr<Task> t)
 	}
 
 	// Read the combined pipe, splitting on newlines.
+	std::ofstream archive;
+	if (!t->spec.archivePath.empty())
+		archive.open(t->spec.archivePath, std::ios::binary);
 	std::string pending;
 	char buf[4096];
 	for (;;)
@@ -229,6 +242,7 @@ static void WorkerMain(std::shared_ptr<Task> t)
 		BOOL r = ReadFile(hRead, buf, sizeof(buf), &n, nullptr);
 		if (!r || n == 0)
 			break;                          // pipe closed (child exited) or error
+		if (archive.is_open()) archive.write(buf, n);
 
 		std::lock_guard<std::mutex> lk(s_mutex);
 		for (DWORD i = 0; i < n; ++i)
@@ -251,8 +265,10 @@ static void WorkerMain(std::shared_ptr<Task> t)
 	DWORD code = 1;
 	GetExitCodeProcess(pi.hProcess, &code);
 
+	if (archive.is_open()) archive.close();
 	{
 		std::lock_guard<std::mutex> lk(s_mutex);
+		if (archive.fail()) t->spec.archivePath.clear();
 		t->exitCode = (int)code;
 		if (t->cancelRequested.load())      t->status = Status::Cancelled;
 		else if (code == 0)               { t->status = Status::Succeeded; t->progress = 100; }
@@ -458,6 +474,7 @@ void PumpMainThread()
 			res.exitCode = t->exitCode;
 			res.name     = t->spec.name;
 			res.log      = t->log;
+			res.archivePath = t->spec.archivePath;
 			st       = t->status;
 			onSucc   = t->spec.onSuccessMainThread;
 			onFail   = t->spec.onFailureMainThread;

@@ -44,6 +44,7 @@
 #include "PlaytestBridge.h"
 
 #include <cstdio>
+#include <fstream>
 #include <cstring>
 #include <ctime>
 #include <fstream>
@@ -516,18 +517,18 @@ void OnFinished(const EditorTaskRunner::TaskResult& res)
 	// CRASH-LOG GUARANTEE: archive on BOTH success and failure (onSuccess + onFailure both
 	// route here).  Append the exit-code verdict INTO the archived log itself so a crash
 	// (nonzero exit) is self-documenting even when read in isolation.
-	std::string logBody = res.log;
+	char tail[96];
+	snprintf(tail, sizeof(tail), "\n[playtest] exit code %d (%s)\n",
+		res.exitCode, pass ? "PASS" : "FAIL");
+	std::string logPath = res.archivePath;
+	if (!logPath.empty())
 	{
-		char tail[96];
-		snprintf(tail, sizeof(tail), "\n[playtest] exit code %d (%s)\n",
-			res.exitCode, pass ? "PASS" : "FAIL");
-		logBody += tail;
+		std::ofstream out(logPath, std::ios::binary | std::ios::app);
+		if (res.exitCode == -1) out << res.log;
+		out << tail;
+		out.close();
+		if (!out) logPath.clear();
 	}
-
-	const char* missionPath = EditorData::instance ? EditorData::instance->getMapName() : nullptr;
-	std::string logPath = (missionPath && missionPath[0])
-		? ArchiveLog(missionPath, logBody)
-		: std::string();
 	std::string last = LastLine(res.log);
 
 	// Completion record for the headless `-playtest` CLI smoke accessors.
@@ -536,12 +537,9 @@ void OnFinished(const EditorTaskRunner::TaskResult& res)
 	if (!logPath.empty())
 		std::ofstream(lastArchiveFile, std::ios::trunc) << AbsPath(logPath) << '\n';
 
-	// Playtest Results panel: parse the just-archived log (we have the exact body in hand,
-	// so parse the text directly rather than re-reading the file we just wrote). Pure read;
-	// no engine telemetry added. Skipped only when the archive write failed (no path).
-	EditorPlaytestResults::SetResult(
-		EditorPlaytestResults::ParseLogText(logBody,
-			logPath.empty() ? nullptr : logPath.c_str()));
+	EditorPlaytestResults::SetResult(logPath.empty()
+		? EditorPlaytestResults::ParseLogText(res.log + tail, nullptr)
+		: EditorPlaytestResults::ParseLogFile(logPath.c_str()));
 
 	char modTag[160] = "";
 	if (s_modActive)
@@ -1002,6 +1000,7 @@ void Start()
 	if (s_smokeChild)
 		spec.envExtra.push_back(std::make_pair(std::string(mc2::gate::name<"MC2_SMOKE_MODE">()), std::string("1")));
 
+	spec.archivePath = ArchiveLog(savedPak, "");
 	s_task = EditorTaskRunner::StartTask(spec);
 	if (s_task == EditorTaskRunner::kInvalidTask)
 	{
@@ -1038,7 +1037,7 @@ void Stop()
 		std::string note = "Playtest STOPPED by user (process terminated).\n";
 		note += "Status at stop: ";
 		note += s_status;
-		note += "\n(Full process stdout/stderr is not retained on user-stop.)\n";
+		note += "\n";
 		ArchiveLog(missionPath, note, "stopped-");
 	}
 
