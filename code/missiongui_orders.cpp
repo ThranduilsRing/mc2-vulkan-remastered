@@ -125,6 +125,11 @@ void MissionInterfaceManager::doAttack(long rangeOverride)
 // rangeOverride: -1 = each mover's own attackRange (classic); else a FireRangeType (order menu).
 void MissionInterfaceManager::issueAttack(GameObject& tgt, std::span<Mover* const> recipients, long rangeOverride)
 {
+	if (!mc2::net::submissionReady())
+	{
+		soundSystem->playDigitalSample( INVALID_GUI );   // before both games are loaded the order would be dropped
+		return;
+	}
 
 	TacticalOrder tacOrder;
 	bool bCapture =  tgt.isCaptureable(Team::home->getId());
@@ -852,6 +857,13 @@ int MissionInterfaceManager::handleOrders( TacticalOrder& order)
 {
 	Team* pTeam = Team::home;
 
+	if (!mc2::net::submissionReady())
+	{
+		// "Waiting for other player": an order now would be dropped, so it gets the refusal sound and no move feedback.
+		soundSystem->playDigitalSample( INVALID_GUI );
+		return 0;
+	}
+
 	bool isMoveOrder = false;
 	glm::vec3 moveGoals[MAX_MOVERS];
 	long numMovers = 0;
@@ -895,6 +907,7 @@ int MissionInterfaceManager::handleOrders( TacticalOrder& order)
 	}
 
 	numMovers = 0;
+	long issued = 0;
 	for (long i = 0; i < pTeam->getRosterSize(); i++)
 	{
 		Mover* pMover = static_cast<Mover*>(pTeam->getMover( i ));
@@ -902,6 +915,7 @@ int MissionInterfaceManager::handleOrders( TacticalOrder& order)
 		{
 			if (order.code == TACTICAL_ORDER_GETFIXED && !pMover->needsRefit())
 				continue;	// only damaged mechs queue for the bay
+			++issued;
 			if (isMoveOrder ) {
 				order.setWayPoint(0, moveGoals[numMovers++]);
 				order.pack(nullptr, nullptr);
@@ -938,7 +952,7 @@ int MissionInterfaceManager::handleOrders( TacticalOrder& order)
 		}
 	}
 
-	return 1;
+	return issued > 0 ? 1 : 0;
 }
 
 int MissionInterfaceManager::scrollUp()

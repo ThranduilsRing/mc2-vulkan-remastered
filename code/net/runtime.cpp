@@ -1185,6 +1185,7 @@ bool waitingForPeer() {
     // Runtime and UI state are main-thread-only; the transport exposes copied snapshots.
     return enabled && session && (!gate || std::chrono::steady_clock::now() - lastProgress >= std::chrono::milliseconds(500));
 }
+bool submissionReady() { return !enabled || (session && session->connected() && gate); }
 void stateHashes(std::uint64_t tick, const StateHash& values) {
     if (!enabled) return;
     if (!gate || tick != gate->completed() + 1) fail("MP state hash tick mismatch");

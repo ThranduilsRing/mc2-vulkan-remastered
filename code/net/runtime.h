@@ -74,6 +74,7 @@ bool submitScriptOrder(sim::OrderEnvelope envelope, const PlayerSubmit& submit);
 void bindQueue(sim::TacticalOrderQueue& queue, std::unique_ptr<sim::OrderAdmissionValidator> validator, PlayerSubmit submit, TargetLookup target);
 bool prepareTick(bool due = true);
 bool waitingForPeer();
+bool submissionReady();   // true outside a match; in one, only once the link is up and the lockstep gate exists (an earlier order would vanish)
 // An MP match never reads the local ESC key: the request travels with the next sealed batch and both peers see the same
 // agreed step (movieSkipAgreed, polled between prepareTick and the sim step). Solo play keeps its own path.
 bool requestMovieSkip();
