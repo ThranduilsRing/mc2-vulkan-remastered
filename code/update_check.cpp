@@ -473,7 +473,14 @@ void Updater::download(const fs::path& game) {
     thread_ = std::thread([this, game] { run(1, game); });
 }
 
-void Updater::cancel() { cancel_ = true; }
+void Updater::cancel() {
+    std::lock_guard lk(m_);
+    cancel_ = true;
+    if (status_.phase == Phase::Ready) {
+        status_.phase = Phase::Failed;
+        status_.error = "Download stopped. UPDATE goes on where it stopped.";
+    }
+}
 
 void Updater::fail(std::string text, bool folderRefused) {
     std::lock_guard lk(m_);
@@ -603,7 +610,11 @@ void Updater::run(int job, fs::path game) {
                                        : "A downloaded file does not match the checksum list. The list is fetched again: try again.");
         }
     }
-    std::lock_guard lk(m_);
+    std::unique_lock lk(m_);
+    if (cancel_) {
+        lk.unlock();
+        return fail("Download stopped. UPDATE goes on where it stopped.");
+    }
     status_.phase = Phase::Ready;
     status_.doneBytes = status_.totalBytes;
 }
