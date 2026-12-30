@@ -29,7 +29,7 @@ namespace ModPicker
 	const char* ModName( int index );
 	// Activate a mod ("" or NULL = stock): sets MC2_ACTIVE_MOD + re-indexes. Shared
 	// state with Draw(), so the toolbar combo reflects it too.
-	void Activate( const char* modId );
+	void Activate( const char* modId, const char* modsRoot = "./mods/" );
 }
 
 #endif // MOD_PICKER_H

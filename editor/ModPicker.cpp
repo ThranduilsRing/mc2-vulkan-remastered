@@ -67,12 +67,12 @@ const char* ModName( int index )
 // same path the game/editor startup uses. InitModSearchPaths clears g_modIndex first,
 // so switching mods (or back to stock) is clean. Keeps s_selected in sync so the
 // ImGui toolbar combo reflects a change made from the MFC startup dialog.
-void Activate( const char* modId )
+void Activate( const char* modId, const char* modsRoot )
 {
 	const char* id = modId ? modId : "";
 	_putenv_s( mc2::gate::name<"MC2_ACTIVE_MOD">(), id );
 	mc2::gate::invalidate( mc2::gate::name<"MC2_ACTIVE_MOD">() );
-	InitModSearchPaths( "./mods/" );
+	InitModSearchPaths( modsRoot );
 	strncpy( s_active, id, sizeof( s_active ) - 1 );
 	s_active[sizeof( s_active ) - 1] = '\0';
 
