@@ -7,7 +7,7 @@
 namespace mc2::net {
 struct SessionStopped {};
 // Why a lobby match ended early, as the player reads it at the main menu. Self = this player chose Leave: no sentence.
-enum class StopReason { Lost, Left, Desync, Version, Fault, Self, LoadStall };
+enum class StopReason { Lost, Left, Desync, Version, Fault, Self, LoadStall, PeerStall };
 struct StopNotice {
     StopReason reason = StopReason::Fault;
     std::string log;   // absolute path of the match's trace, read before the private match folder is given back

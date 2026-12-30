@@ -52,7 +52,7 @@ TEST_CASE("NetStop/every stop has one id and one plain sentence, an unknown one 
         {"protocol version mismatch", 0, StopReason::Version, "version", "The two players have different versions", false},
         {"simulation code version mismatch; install a compatible simulation build", 0, StopReason::Version, "version", "The two players have different versions", false},
         {"MP content load errors; see [CONTENT] filenames in the log", 0, StopReason::Fault, "fault", "The match was stopped by a problem.", true},
-        {"MP peer stalled (120 seconds without an agreed tick)", 0, StopReason::Fault, "fault", "The match was stopped by a problem.", true},
+        {"MP peer stalled (120 seconds without an agreed tick)", 0, StopReason::PeerStall, "peer_stall", "The match stopped because the other player's game made no agreed progress", false},
         {"MP loading timeout (600 seconds)", 0, StopReason::Fault, "fault", "The match was stopped by a problem.", true},
         {Session::loadStalled, Session::closeLoadStall, StopReason::LoadStall, "load_stall", Session::loadStalled, false},
         {"something new", 0, StopReason::Fault, "fault", "The match was stopped by a problem.", true},

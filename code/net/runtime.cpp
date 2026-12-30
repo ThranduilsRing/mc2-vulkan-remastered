@@ -876,6 +876,7 @@ std::string takeLobbyStart() {
 int exitStatus() { return status; }
 StopReason stopReason(std::string_view error, std::uint32_t peerCloseCode) {
     if (error == Session::loadStalled) return StopReason::LoadStall;
+    if (error == progressTimeout(true, 120000)) return StopReason::PeerStall;   // the loading timeout stays a fault of its own
     if (error.starts_with("MP_DESYNC") || error.starts_with("MP terminal step or outcome")) return StopReason::Desync;
     if (error.starts_with("The two players have different versions") || error.starts_with("protocol version mismatch") || error.starts_with("simulation code version mismatch")) return StopReason::Version;
     if (error != "MP peer disconnected") return StopReason::Fault;
@@ -894,6 +895,7 @@ const char* stopReasonId(StopReason reason) {
     case StopReason::Version: return "version";
     case StopReason::Self: return "self";
     case StopReason::LoadStall: return "load_stall";
+    case StopReason::PeerStall: return "peer_stall";
     case StopReason::Fault: break;
     }
     return "fault";
@@ -906,6 +908,7 @@ std::string stopSentence(const StopNotice& notice) {
     case StopReason::Version: return "The two players have different versions of the game.";
     case StopReason::Self: return {};
     case StopReason::LoadStall: return Session::loadStalled;
+    case StopReason::PeerStall: return "The match stopped because the other player's game made no agreed progress for two minutes.";
     case StopReason::Fault: break;
     }
     return "The match was stopped by a problem. Details: " + notice.log;
