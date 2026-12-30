@@ -981,9 +981,7 @@ bool EditorObjectMgr::moveBuilding( EditorObject* pInfo, long cellJ, long cellI 
 	
 	// Staying in the object's own cell is never a collision (shared cells, rotate-only edits).
 	const bool sameCell = ( pInfo->cellRow == cellJ && pInfo->cellColumn == cellI );
-	// A blocker that is selected together with the mover moves in the same edit: not a collision.
-	EditorObject* blocker = sameCell ? nullptr : getObjectAtCell( cellJ, cellI );
-	if (blocker && blocker != pInfo && !( blocker->isSelected() && pInfo->isSelected() ))
+	if (!sameCell && getObjectAtCell( cellJ, cellI ) && (getObjectAtCell( cellJ, cellI ) != pInfo))
 	{
 		return false;
 	}
