@@ -568,9 +568,9 @@ TEST_CASE("internet match: direct silent, both sides use the relay: ask until cr
     h.step(4);
     CHECK(h.service.relays.size() == 2);
     h.service.events.push_back(relayAnswer(false, false, "user1"));
+    h.nat.meeting.relayCredentials = true;   // the session holds them as soon as configureRelay has run
     h.step();
     REQUIRE(h.nat.credentials.size() == 1); CHECK(h.nat.credentials[0] == "user1");
-    h.nat.meeting.relayCredentials = true;
     h.step(4);
     CHECK(h.service.relays.size() == 2);   // nothing to publish before the allocation exists
     h.nat.meeting.relayAddress = "198.51.100.8:49000";
