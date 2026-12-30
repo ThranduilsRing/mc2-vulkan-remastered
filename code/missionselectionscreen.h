@@ -52,7 +52,7 @@ private:
 
 	const char*			missionNames[MAX_MISSIONS_IN_GROUP];
 	long				missionCount;
-	void				showPage();
+	void				showPage( bool keepPick = false );
 
 	bool				setMission( int whichOne );
 

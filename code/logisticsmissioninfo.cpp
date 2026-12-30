@@ -463,6 +463,9 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file, const mc
 	// reset rp
 	file.readIdLong( "CBills", CBills );
 	creditedAllowance = 0;
+	// Written only when the current mission was named by advancing, without its allowance in the balance; an older save has none and holds it.
+	bool allowancePending = false;
+	file.readIdBoolean( "AllowancePending", allowancePending );
 
 	// bought drop weight (absent = none). It is held aside until the current mission is chosen below: it applies to that mission or is refunded.
 	long dwPurchases = 0;
@@ -637,8 +640,16 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file, const mc
 			MC2_LOG(Io, Error, "campaign save: no open mission of stage {} could be selected", currentStage);
 		}
 		// The saved balance holds pNext's payment: swap it for the payment of the mission now current.
-		CBills = savedCBills - pNext->additionalCBills + ( chosen ? chosen->additionalCBills : 0 );
-		creditedAllowance = chosen ? chosen->additionalCBills : 0;   // as the swap above assumes: the saved balance holds the allowance
+		if ( chosen == pNext && allowancePending )
+		{
+			CBills = savedCBills;
+			creditedAllowance = 0;
+		}
+		else
+		{
+			CBills = savedCBills - ( allowancePending ? 0 : pNext->additionalCBills ) + ( chosen ? chosen->additionalCBills : 0 );
+			creditedAllowance = chosen ? chosen->additionalCBills : 0;
+		}
 	}
 
 	if ( !savedDropWeight.mission.empty() && savedDropWeight.mission == currentMissionName )
@@ -731,6 +742,8 @@ void LogisticsMissionInfo::save( FitIniFile& file, const std::optional<mc2::care
 		MissionGroup* pGroup = &groups[currentStage];
 
 		file.writeIdBoolean( "BigMoviePlayed", pGroup->bigVideoShown);
+		if ( !bMultiplayer && currentMission >= 0 && !creditedAllowance && pGroup->mission(currentMission)->additionalCBills )
+			file.writeIdBoolean( "AllowancePending", true );
 
 		// write out the name of the mission, for ease of filling dialog
 		if ( homeLabel )

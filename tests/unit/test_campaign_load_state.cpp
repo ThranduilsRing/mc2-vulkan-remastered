@@ -205,6 +205,21 @@ TEST_CASE("campaign selection (1728): choosing another mission after an automati
     CHECK(info.getCBills() == balance + 200);
 }
 
+TEST_CASE("campaign selection (1728): a save written after an advance picks the same balance as playing on without the load") {
+    Campaign c;
+    LogisticsMissionInfo info, again;
+    Campaign::init(info);
+    REQUIRE(info.setNextMission("m0").has_value());
+    REQUIRE(info.skipMission());   // m1 is named, its allowance not in the balance
+    Campaign::save(info);
+    CHECK(saveText().find("AllowancePending") != std::string::npos);
+    Campaign::load(again);
+    CHECK(again.getCBills() == info.getCBills());
+    REQUIRE(info.setNextMission("m2").has_value());
+    REQUIRE(again.setNextMission("m2").has_value());
+    CHECK(again.getCBills() == info.getCBills());
+}
+
 TEST_CASE("campaign load (#65): a missing MissionN entry is not read as mission 0, and an index counts once") {
     Campaign c;
     writeSave("l CompletedMissions = 2\r\nl Mission0 = 2\r\n");   // Mission1 absent

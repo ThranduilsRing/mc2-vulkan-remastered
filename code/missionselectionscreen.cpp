@@ -231,7 +231,7 @@ void MissionSelectionScreen::update()
 		if ( back || wheel < 0 || gos_GetKeyStatus( KEY_NEXT ) == KEY_PRESSED )
 		{
 			LogisticsData::instance->cycleMissionPage( back ? -1 : 1 );
-			showPage();
+			showPage( true );
 		}
 	}
 
@@ -415,7 +415,7 @@ void MissionSelectionScreen::begin()
 }
 
 // Fills the six markers from the current page of open missions (one page unless more than six are open).
-void MissionSelectionScreen::showPage()
+void MissionSelectionScreen::showPage( bool keepPick )
 {
 	missionCount = MAX_MISSIONS_IN_GROUP;
 	int result = LogisticsData::instance->getCurrentMissions( missionNames, missionCount );
@@ -496,7 +496,9 @@ void MissionSelectionScreen::showPage()
 	}
 
 	// The current mission was refused (its marker is off): fall back to the first marker that can be selected.
-	for ( int k = 0; !bPressed && k < missionCount && k < operationScreen.buttonCount; k++ )
+	// A page turn leaves the player's pick alone while that mission is still open, even when it is on another page.
+	const bool keepOther = keepPick && !selMissionName.empty() && LogisticsData::instance->getMissionAvailable( selMissionName.c_str() );
+	for ( int k = 0; !bPressed && !keepOther && k < missionCount && k < operationScreen.buttonCount; k++ )
 	{
 		if ( !operationScreen.buttons[k].isEnabled() )
 			continue;
@@ -509,6 +511,8 @@ void MissionSelectionScreen::showPage()
 		else
 			operationScreen.buttons[k].press( false );
 	}
+	if ( keepOther && !bPressed )
+		updateListBox();   // the page number
 
 	for ( ; i < operationScreen.buttonCount; i++ )
 	{
