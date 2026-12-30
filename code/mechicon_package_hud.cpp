@@ -5,6 +5,7 @@
 #include "mc2fmt.h"
 #include "asset_scale.h"
 #include "../mclib/tga_scratch.h"
+#include "../mclib/vfs.h"
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
@@ -24,6 +25,12 @@ struct Strip {
 std::map<std::string, Strip>& strips()
 {
 	static std::map<std::string, Strip> cache;
+	static auto seen = mc2::vfs::generation();
+	if (const auto current = mc2::vfs::generation(); current != seen)
+	{
+		cache.clear();
+		seen = current;
+	}
 	return cache;
 }
 
