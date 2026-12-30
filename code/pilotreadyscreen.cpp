@@ -504,6 +504,7 @@ void PilotReadyScreen::drawHirePanel()
 	};
 	button( panelX + 390, "PREV", 3 );
 	button( panelX + 436, "NEXT", 4 );
+	hireHits.push_back( { X( panelX - 6 ), Y( panelY - 2 ), ( panelW + 12 ) * sx, panelH * sy, nullptr, 2 } );
 }
 
 bool PilotReadyScreen::updateHirePanel()
@@ -522,12 +523,16 @@ bool PilotReadyScreen::updateHirePanel()
 				setPilot( h.pilot );
 			break;
 		}
-	if ( !userInput->isLeftClick() )
-		return false;
 	for ( const HireHit& h : hireHits )
 	{
 		if ( mx < h.x || mx >= h.x + h.w || my < h.y || my >= h.y + h.h )
 			continue;
+		if ( !userInput->isLeftClick() )
+		{
+			if ( pDragPilot && userInput->leftMouseReleased() )
+				endDrag( nullptr );
+			return true;
+		}
 		if ( h.kind == 1 )
 			hireOpen = !hireOpen;
 		else if ( h.kind == 3 )
@@ -536,7 +541,10 @@ bool PilotReadyScreen::updateHirePanel()
 			++hirePage;   // clamped when drawn
 		else if ( h.kind == 0 && h.pilot && LogisticsData::instance->hirePilot( *h.pilot ).has_value() )
 		{
-			pilotListBox.AddItem( std::make_unique<LogisticsPilotListBoxItem>( h.pilot ).release() );
+			const long selected = pilotListBox.GetSelectedItem();
+			const long inserted = pilotListBox.AddItem( std::make_unique<LogisticsPilotListBoxItem>( h.pilot ).release() );
+			if ( inserted >= 0 && inserted <= selected )
+				pilotListBox.SelectItem( selected + 1 );
 			soundSystem->playDigitalSample( LOG_VIDEOBUTTONS );
 		}
 		return true;
@@ -583,12 +591,6 @@ void PilotReadyScreen::update()
 				oldSel = i;
 
 			bool bInside = pIcons[i].pointInside( userInput->getMouseX(), userInput->getMouseY() ); 
-
-			
-			if ( userInput->isLeftDoubleClick() && bInside && pIcons[i].getMech() )
-			{
-				removeSelectedPilot();
-			}
 			if ( userInput->isRightClick() && bInside && pIcons[i].getMech() )
 			{
 				newRightSel = i;
@@ -621,6 +623,11 @@ void PilotReadyScreen::update()
 			if ( oldSel != -1 )
 				pIcons[oldSel].select( 0 );
 
+			if ( userInput->isLeftDoubleClick() )
+			{
+				removeSelectedPilot();
+				return;
+			}
 			if ( pIcons[newSel].getPilot() )
 			{
 				setPilot( pIcons[newSel].getPilot().transform([](auto ref) { return &ref.get(); }).value_or(nullptr) );
