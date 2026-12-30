@@ -817,11 +817,15 @@ std::string LogisticsData::firstUnrestorableMech(FitIniFile& file, const VARIANT
 		bool designerFlag = false;
 		if (file.readIdBoolean("Designer", designerFlag) == NO_ERR)
 			saved.designer = designerFlag;
-		if (saved.chassis.empty() || ir::decide(saved, candidates).kind != ir::Match::Dropped)
+		if (ir::decide(saved, candidates).kind != ir::Match::Dropped)
+			continue;
+		// A save-extra campaign names a mech by its profile key, which loadMech turns into the variant name.
+		const auto byKey = [&](const VARIANT_LIST* list) { return std::ranges::any_of(*list, [&](const auto& v) { return v->matchesKey(saved.variant); }); };
+		if (!saved.variant.empty() && (byKey(&variants) || byKey(&savedVariants)))
 			continue;
 		if (saved.pack && !saved.pack->empty() && !ir::compatPack(*saved.pack))
 			return saved.pack->substr(0, saved.pack->find('#'));
-		return "'Mech " + saved.variant + " (" + ir::chassisStem(saved.chassis) + ")";
+		return "'Mech " + saved.variant + " (" + (saved.chassis.empty() ? std::string("unknown chassis") : ir::chassisStem(saved.chassis)) + ")";
 	}
 	return {};
 }
@@ -833,11 +837,8 @@ std::expected<void, long> LogisticsData::preflightModCampaignSave(FitIniFile& fi
 	auto wanted = savedChassisNames(file);
 	if (!wanted)
 		return std::unexpected(wanted.error());
-	long count = 0;
-	file.seekBlock("General");
-	file.readIdLong("VariantCount", count);
-	if (count == 0)
-		return {};
+	// Even a save with no custom variants is probed: an owned mech the prospective catalog lacks must refuse the load before the live campaign
+	// is rebuilt (reloadForModLayers clears it).
 
 	// Catalog construction can publish these globals under the save's mounted layers. The weapon table and the equipment ADD
 	// pass only run into an empty table, so a table a previously played package left would hide the target package's ADD
@@ -885,6 +886,13 @@ std::expected<void, long> LogisticsData::preflightModCampaignSave(FitIniFile& fi
 	VARIANT_LIST savedVariants;
 	std::vector<LayoutNote> savedNotes;
 	auto result = probe.readSavedVariants(file, savedVariants, savedNotes);
+	if (result)
+		if (auto lost = probe.firstUnrestorableMech(file, savedVariants); !lost.empty())
+		{
+			MC2_LOG(Io, Error, "logistics: the save owns a mech that cannot be restored ({}); refusing the load before the catalog is rebuilt", lost);
+			missingPackName() = std::move(lost);
+			result = std::unexpected(CAMPAIGN_SAVE_PACK_MISSING);
+		}
 	globals.accepted = result.has_value();
 	return result;
 }

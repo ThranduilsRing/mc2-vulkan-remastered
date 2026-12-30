@@ -344,6 +344,7 @@ struct Variant {
     Chassis chassis;
     const char* getFileName() const { return fileName.c_str(); }
     const char* getName() const { return "Stock"; }
+    bool matchesKey(std::string_view) const { return false; }
     bool isDesignerMech() const { return designer; }
     const Chassis* getChassis() const { return &chassis; }
     long save(FitIniFile& file, int) { file.writeBlock("Variant"); return NO_ERR; }
@@ -580,8 +581,17 @@ TEST_CASE("refused campaign: an owned mech the catalog cannot give back refuses 
         expected = "gonepack1737";
         fs::create_directories("mods/gonepack1737");
     }
+    SUBCASE("an entry that names a variant and no chassis") {
+        file.blocks["Inventory0"] = {{"Variant", "Ghost"}};
+        expected = "'Mech Ghost (unknown chassis)";
+    }
+    const auto before = f.live.campaign;
     CHECK(f.live.load(file) == std::unexpected(CAMPAIGN_SAVE_PACK_MISSING));
     CHECK(missingPackName() == expected);
+    CHECK(f.live.rebuilds == 0);   // refused before the live campaign is rebuilt
+    CHECK(f.live.campaign == before);
+    CHECK(f.live.inventory == before.inventory);
+    CHECK(f.live.pilots == before.pilots);
     CHECK(f.live.commits == 0);
     CHECK(f.live.savedChassisWanted == std::vector<std::string>{"oldchassis"});
     CHECK(LogisticsData::instance == &f.live);

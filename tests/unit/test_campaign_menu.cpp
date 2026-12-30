@@ -87,6 +87,10 @@ TEST_CASE("campaign menu/a campaign whose declared pack folder is gone names it 
     fs::create_directories(paks);
     std::ofstream(paks / "shared-1.mc2pak") << "x";
     CHECK(mc2::mods::missingNeed(root, "camp", paks).empty());
+    std::ofstream(root / "mw4_objects" / ".release-packs") << "mod.mc2pak\npaks/shared-1.mc2pak\npaks/sound.mc2pak\n";
+    CHECK(mc2::mods::missingNeed(root, "camp", paks) == "mw4_objects");   // its declared sound archive is gone
+    std::ofstream(paks / "sound.mc2pak") << "x";
+    CHECK(mc2::mods::missingNeed(root, "camp", paks).empty());
     fs::remove_all(root);
 }
 

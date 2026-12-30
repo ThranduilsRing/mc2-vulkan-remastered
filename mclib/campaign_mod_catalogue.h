@@ -115,7 +115,7 @@ inline bool markerPayloadThere(const std::filesystem::path& dir, const std::file
             if (!name.ends_with(".mc2pak")) continue;
             name.resize(name.size() - 7);
             if (name == "mod" || numbered(name, "mod-")) there &= std::filesystem::is_regular_file(dir / (name + ".mc2pak"), ec);
-            else if (name.starts_with("paks/shared-")) there &= std::filesystem::is_regular_file(paks.parent_path() / (name + ".mc2pak"), ec);
+            else if (name.starts_with("paks/shared-") || name == "paks/sound") there &= std::filesystem::is_regular_file(paks.parent_path() / (name + ".mc2pak"), ec);
         }
     }
     return there;
