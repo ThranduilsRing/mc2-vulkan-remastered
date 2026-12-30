@@ -413,8 +413,8 @@ static std::optional<int> LoadModIndexCache(
             const size_t n = dataDir.size();
             bool same = path.size() >= n;
             for (size_t i = 0; same && i < n; ++i) {
-                char a = path[i] == '\\' ? '/' : static_cast<char>(tolower(static_cast<unsigned char>(path[i])));
-                char b = dataDir[i] == '\\' ? '/' : static_cast<char>(tolower(static_cast<unsigned char>(dataDir[i])));
+                char a = path[i] == '\\' ? '/' : path[i];
+                char b = dataDir[i] == '\\' ? '/' : dataDir[i];
                 same = a == b;
             }
             if (!same) { fclose(f); return std::nullopt; }
@@ -676,9 +676,17 @@ static std::string JsonGetString(const char* json, const char* key) {
     while (*p == ' ' || *p == ':' || *p == '\t' || *p == '\r' || *p == '\n') p++;
     if (*p != '"') return {};
     p++;
-    const char* end = strchr(p, '"');
-    if (!end) return {};
-    return std::string(p, static_cast<size_t>((end - p)));
+    std::string out;
+    for (; *p && *p != '"'; ++p) {
+        if (*p == '\\' && p[1]) {
+            ++p;
+            out += *p == 'n' ? '\n' : *p == 't' ? '\t' : *p == 'r' ? '\r' : *p;   // \" \\ \/ and the short escapes; \uXXXX stays literal
+            continue;
+        }
+        out += *p;
+    }
+    if (*p != '"') return {};
+    return out;
 }
 
 // Extract string array from "key": ["a","b",...].
