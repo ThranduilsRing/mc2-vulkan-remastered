@@ -241,22 +241,17 @@ void buildLocked()
 			// corrupt winner can fall back to the next mod without breaking precedence.
 			auto sh = internal::modShadowedBy().find(k);
 			if (sh != internal::modShadowedBy().end()) {
-				const auto& [shadowedKey, shadowedIds] = *sh;
-				std::vector<std::string> ids = shadowedIds;
+				auto entries = sh->second;
 				auto prio = [](const std::string& id) {
 					auto pr = internal::modPriority().find(id.substr(0, id.rfind("#scratch")));
 					if (pr == internal::modPriority().end()) return 0;
 					const auto& [modId, priority] = *pr;
 					return priority;
 				};
-				std::stable_sort(ids.begin(), ids.end(), [&](const std::string& a, const std::string& b) { return prio(a) < prio(b); });
-				for (const std::string& id : ids) {
-					const size_t h = id.rfind("#scratch");
-					const std::string phys = internal::modsAbsRoot().empty() ? std::string()
-						: (h != std::string::npos ? internal::modsAbsRoot() + id.substr(0, h) + "/.scratch/" + k
-						                          : internal::modsAbsRoot() + id + "/" + k);
-					const size_t ks = k.rfind('/');
-					put(ix, k, Provider::Mod, id, phys, ks == std::string::npos ? k : k.substr(ks + 1));
+				std::stable_sort(entries.begin(), entries.end(), [&](const auto& a, const auto& b) { return prio(a.modId) < prio(b.modId); });
+				for (const auto& entry : entries) {
+					const size_t ks = entry.path.find_last_of("/\\");
+					put(ix, k, Provider::Mod, entry.modId, entry.path, entry.path.substr(ks + 1));
 				}
 			}
 		}
