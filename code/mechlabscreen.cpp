@@ -381,7 +381,6 @@ int MechLabScreen::init( FitIniFile& file )
 	mechList.init(&comboFile, "VariantComboBox");
 	mechList.setReadOnly(true);
 	mechList.ListBox().setOrange(true);
-	mechList.setParent(this);
 	mechList.move(0, -25);
 	path.init(artPath, "mcl_mc_3", ".tga");
 	locationFrame.setTexture(path);
