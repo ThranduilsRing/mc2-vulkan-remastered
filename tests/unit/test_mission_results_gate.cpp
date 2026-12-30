@@ -40,6 +40,7 @@ TEST_CASE("chat overlay: each message sizes its text box from its own line count
 	CHECK(text.find("chatInfos->messageLength") == std::string::npos);   // the oldest entry's length, for every row
 	CHECK(text.find("chatInfos[i].messageLength * oldHeight") != std::string::npos);
 	CHECK(text.find("chatColor ? chatColor : 0xffffffff") != std::string::npos);
+	CHECK(text.find("lineCount -= chatInfos[i].messageLength;   // the entry that overflowed") != std::string::npos);
 }
 
 TEST_CASE("timer: ImGui timer path receives the under-two-minute blink and draws its frame") {

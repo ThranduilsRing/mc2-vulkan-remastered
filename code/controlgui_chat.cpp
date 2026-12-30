@@ -360,6 +360,9 @@ void ControlGui::renderChatText()
 			break;
 	}
 
+	if ( i >= 0 && lineCount > MAX_CHAT_COUNT )
+		lineCount -= chatInfos[i].messageLength;   // the entry that overflowed is not drawn, so it does not count
+
 	i++;
 
 	float height = chatEdit.height();
