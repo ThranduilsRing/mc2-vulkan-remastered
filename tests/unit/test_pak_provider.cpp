@@ -447,6 +447,20 @@ TEST_CASE("pak/writer round trip, method choice, ZIP64, 1.5.7 frames decode with
     }
     CHECK(writePak(s.root / "again.mc2pak", false) == writePak(s.root / "again2.mc2pak", false));  // deterministic
 }
+TEST_CASE("pak/failed packing preserves existing files and directories") {
+    PakScratch s; mc2::vfs::PakWriteOptions opt; std::string err;
+    const auto tree = s.root / "tree", out = s.root / "out";
+    save(tree / "mc2pak.json", text(3));
+    save(s.root / "out.tmp", text(7));
+    save(s.root / "out.tmp.0", text(9));
+    CHECK_FALSE(mc2::vfs::packDirectory(tree.string(), out.string(), opt, nullptr, &err));
+    CHECK(load(s.root / "out.tmp") == text(7));
+    CHECK(load(s.root / "out.tmp.0") == text(9));
+    fs::rename(tree / "mc2pak.json", tree / "valid.txt");
+    REQUIRE(fs::create_directory(out));
+    CHECK_FALSE(mc2::vfs::packDirectory(tree.string(), out.string(), opt, nullptr, &err));
+    CHECK(fs::is_directory(out));
+}
 TEST_CASE("pak/pack directory dedupes by content; extract refuses names that escape the output folder") {
     PakScratch s; const auto tree = s.root / "tree";
     for (auto [name, b] : std::vector<std::pair<const char*, Bytes>>{{"Data/TGL/one.tga", text(50)}, {"data/tgl/two.tga", text(50)}, {"data/tgl/three.tga", text(50)}, {"mods/x.txt", text(7)}}) save(tree / name, b);
