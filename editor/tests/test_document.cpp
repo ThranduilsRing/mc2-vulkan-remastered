@@ -457,6 +457,7 @@ TEST_CASE("package/saved mission round trip and export refusal")
     fs::create_directories(directory);
     REQUIRE(document->save(directory / "authored", {}));
     { std::ofstream sidecar(directory / "authored.foliage.json"); sidecar << "{\"instances\":[]}"; }
+    { std::ofstream sidecar(directory / "authored.weather.json"); sidecar << "{\"rain\":0.5}"; }
     const auto read = [](const fs::path& path) {
         std::ifstream input(path, std::ios::binary);
         return std::string(std::istreambuf_iterator<char>{input}, {});
@@ -469,9 +470,10 @@ TEST_CASE("package/saved mission round trip and export refusal")
     CHECK(reloaded->fitBytes() == document->fitBytes());
     CHECK(reloaded->archive().originalBytes == document->archive().originalBytes);
     CHECK(read(root / "data/missions/authored.foliage.json") == "{\"instances\":[]}");
+    CHECK(read(root / "data/missions/authored.weather.json") == "{\"rain\":0.5}");
     const auto manifest = nlohmann::json::parse(read(root / "package.json"));
     CHECK(manifest["schema"] == "mc2-package/1");
-    CHECK(manifest["files"].size() == 5);
+    CHECK(manifest["files"].size() == 6);
     CHECK(read(root / "data/campaign/roundtrip.fit").find("st FileName = \"authored\"") != std::string::npos);
     CHECK_FALSE(exportMissionPackage(directory / "authored.pak", directory / "mods", "roundtrip", {}, status));
     CHECK(read(root / "package.json") == manifest.dump(2) + '\n');
