@@ -210,10 +210,14 @@ void MissionResults::end()
 	}
 }
 
+bool MissionResults::quitNeedsAsk() const
+{
+	return mc2::logistics_ui::quitSaveChoice( MPlayer != nullptr, afterWin, finalWin, LogisticsData::instance->career.active() ) != mc2::logistics_ui::QuitSave::None;
+}
+
 void MissionResults::closeOnQuit()
 {
-	const auto choice = mc2::logistics_ui::quitSaveChoice( MPlayer != nullptr, afterWin, finalWin, LogisticsData::instance->career.active() );
-	if ( choice == mc2::logistics_ui::QuitSave::None )
+	if ( !quitNeedsAsk() )
 		return;
 	if ( pSalvageScreen )
 	{
@@ -225,6 +229,23 @@ void MissionResults::closeOnQuit()
 		pPilotScreen->updatePilots();
 		pPilotScreen.reset();
 	}
+	saveOnQuit();
+}
+
+void MissionResults::retryQuitSave()
+{
+	afterWin = quitAfterWin;
+	finalWin = quitFinalWin;
+	saveOnQuit();
+}
+
+void MissionResults::saveOnQuit()
+{
+	const auto choice = mc2::logistics_ui::quitSaveChoice( MPlayer != nullptr, afterWin, finalWin, LogisticsData::instance->career.active() );
+	if ( choice == mc2::logistics_ui::QuitSave::None )
+		return;
+	quitAfterWin = afterWin;
+	quitFinalWin = finalWin;
 	end();
 	if ( choice == mc2::logistics_ui::QuitSave::FinalSave )
 	{

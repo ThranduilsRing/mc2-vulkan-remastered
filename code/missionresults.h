@@ -42,6 +42,8 @@ class MissionResults
 		bool beginOwnPage( bool lost );	// a lost or the last mission: the campaign's own result page, false = it has none
 		void end();
 		void closeOnQuit();
+		bool quitNeedsAsk() const;	// the result pages hold a win that closing now would settle without the player
+		void retryQuitSave();		// the save closeOnQuit tried and failed, once more, without settling anything twice
 		bool isDone(){ return bDone; }
 
 		void setHostLeftDlg( const char* pName );
@@ -64,6 +66,9 @@ class MissionResults
 		bool					bPilotStarted;
 		bool					afterWin = false;	// begin() ran: the results of a win, not of a loss
 		bool					finalWin = false;	// a won last mission's pages: closing saves the campaign's final result
+		bool					quitAfterWin = false;	// afterWin/finalWin as closeOnQuit found them: end() clears both, a retry needs them back
+		bool					quitFinalWin = false;
+		void					saveOnQuit();
 
 		friend class Logistics;
 

@@ -147,9 +147,10 @@ static constexpr const char* kReleaseName = "MechCommander 2 Vulkan " MC2_RELEAS
 static bool g_exit{};
 static std::string_view g_exitWhy = "game_request";   // first requester wins; written once as the EXIT_REASON trace event when the frame loop ends
 static void request_exit(std::string_view why) { if (!g_exit) g_exitWhy = why; g_exit = true; }
+bool mc2_deferWindowClose(std::string_view why);   // code/logistics.cpp: the result pages of a win ask BACK / EXIT first
 static void request_window_close(std::string_view why)
 {
-    if (!game_editor::confirmWindowClose(why))
+    if (!game_editor::confirmWindowClose(why) && !mc2_deferWindowClose(why))
         request_exit(why);
 }
 static bool g_focus_lost{};   // set while the window is unfocused

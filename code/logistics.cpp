@@ -38,6 +38,23 @@ void DEBUGWINS_print (mc2::czstring s, long window = 0);
 static std::optional<mc2::net::CampaignLedger> matchCampaign;
 static bool saveNoticeOpen = false;	// the failed-save dialog (mc2::pendingSaveNotice) stands over the current screen until OK
 
+// A window close (also Alt+F4 and Exit) on the result pages of a win does not end the game at once: BACK / EXIT asks first, and EXIT
+// settles salvage, pilots and the save as Continue does, once. A failed save asks again: RETRY / EXIT WITHOUT SAVING.
+enum class CloseAsk { None, Unfinished, SaveFailed };
+static CloseAsk closeAsk = CloseAsk::None;
+static bool closeRequested = false;
+static bool resultPagesAskable = false;	// set by Logistics::update while the pages hold a win
+
+// Called by the window-close path in gameosmain.cpp: true = the request is kept and the pages ask the player.
+bool mc2_deferWindowClose( std::string_view )
+{
+	if ( !resultPagesAskable || !mission || mission->isActive() || !LogisticsOKDialog::instance() )
+		return false;
+	if ( closeAsk == CloseAsk::None )
+		closeRequested = true;
+	return true;
+}
+
 // GAMEPLAY-18.6: a career contract is settled only in the main menu's career window (CareerPreview) or by the MC2_BOOT_CAREER hook.
 // With neither, the debrief and the return to the menu are skipped: the contract stays as saved and the campaign flow is the stock one,
 // so a contract is never left at debrief with no settle in reach.
@@ -483,6 +500,56 @@ long Logistics::update (void)
 		userInput->setMouseCursor( mState_LOGISTICS );
 	//Stop doing this every frame.  ONLY turn it on when we need to!!
 
+	resultPagesAskable = logisticsState == log_RESULTS && missionResults && !skipAskOpen &&
+		( closeAsk != CloseAsk::None || missionResults->quitNeedsAsk() );
+	if ( !resultPagesAskable )
+		closeRequested = false;
+	if ( resultPagesAskable )
+	{
+		auto* ask = LogisticsOKDialog::instance();
+		const auto settle = [&]( bool retry ) {
+			mc2::pendingSaveNotice.clear();
+			if ( retry ) missionResults->retryQuitSave(); else missionResults->closeOnQuit();
+			if ( mc2::pendingSaveNotice.empty() )
+			{
+				closeAsk = CloseAsk::None;
+				quitGame = true;
+				return;
+			}
+			mc2::pendingSaveNotice.clear();
+			closeAsk = CloseAsk::SaveFailed;
+			ask->setText( "The win could not be saved. Retry, or exit without saving?", "EXIT WITHOUT SAVING", "RETRY" );
+			ask->begin();
+		};
+		if ( closeAsk == CloseAsk::None && closeRequested )
+		{
+			closeRequested = false;
+			closeAsk = CloseAsk::Unfinished;
+			ask->setText( "Salvage and promotions of this mission are not finished. Exit now?", "BACK", "EXIT" );
+			ask->begin();
+		}
+		if ( closeAsk != CloseAsk::None )
+		{
+			userInput->mouseOn();
+			ask->update();
+			if ( !ask->isDone() )
+				return logisticsState;	// the question stays over the pages until it is answered
+			const bool yes = ask->getStatus() == LogisticsScreen::YES;
+			if ( closeAsk == CloseAsk::Unfinished )
+			{
+				if ( yes ) settle( false ); else closeAsk = CloseAsk::None;
+			}
+			else if ( yes )
+				settle( true );
+			else
+			{
+				closeAsk = CloseAsk::None;
+				quitGame = true;	// the pages' win is not saved a second time at shutdown: end() cleared it
+			}
+			return logisticsState;
+		}
+	}
+
 	if ( logisticsState == log_RESULTS )
 	{
 		if ( missionResults )
@@ -648,7 +715,7 @@ void Logistics::render (void)
 			mc2::net::drawResultPage();
 		if ( saveNoticeOpen )
 			LogisticsOneButtonDialog::instance()->render();
-		if ( skipAskOpen )
+		if ( skipAskOpen || closeAsk != CloseAsk::None )
 			LogisticsOKDialog::instance()->render();
 	}
 }
