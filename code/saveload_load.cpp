@@ -905,8 +905,12 @@ void Mission::loadActivateAndFinalize() {
 	ObjectManager->extractRenderSnapshots();
 	// activate() re-centres on the first mover; a resumed game keeps the camera it was saved with.
 	const glm::vec3 savedCameraPosition = eye->getPosition();
+	const float savedPitch = eye->getProjectionAngle();
+	const float savedYaw = eye->getCameraRotation();
 	eye->activate();
 	eye->setPosition(savedCameraPosition,false);
+	eye->setCameraRotation(savedYaw, savedYaw);
+	eye->tiltValue(savedPitch);
 	eye->update();
 	loadProgress = 100.f;
 
