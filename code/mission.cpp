@@ -1600,31 +1600,32 @@ ObjectiveStatus Mission::checkObjectiveStatus (long objectiveNum)
 }	
 
 //----------------------------------------------------------------------------------
+static CObjective* homeObjective(long index)
+{
+	if (Team::home && index >= 0)
+		for (auto* goal : Team::home->objectives)
+			if (index-- == 0) return goal;
+	return nullptr;
+}
+
 long Mission::setObjectiveType (long objectiveNum, ObjectiveType type)
 {
-	gosASSERT((objectiveNum >= 0) && objectiveNum < static_cast<long>(numObjectives));
-
-	if (objectives)
-		objectives[objectiveNum].type = type;
-	
+	if (auto* goal = homeObjective(objectiveNum); goal && type <= SecondaryGoal) {
+		Team::home->numPrimaryObjectives += (type == PrimaryGoal) - (goal->Priority() == 1);
+		goal->Priority(static_cast<int>(type) + 1);
+	}
 	return(NO_ERR);
 }	
 
 //----------------------------------------------------------------------------------
 ObjectiveType Mission::checkObjectiveType (long objectiveNum)
 {
-	gosASSERT((objectiveNum >= 0) && objectiveNum < static_cast<long>(numObjectives));
-		
-	ObjectiveType result = PrimaryGoal;
-	
-	if (objectives)
-		result = objectives[objectiveNum].type;
-	
-	return(result);
+	auto* goal = homeObjective(objectiveNum);
+	return goal && goal->Priority() != 1 ? SecondaryGoal : PrimaryGoal;
 }	
 
 //----------------------------------------------------------------------------------
-void Mission::setObjectivePos (long objectiveNum, float realX, float realY, float realZ)
+void Mission::setObjectivePos (long objectiveNum, float realX, float realY, float /*realZ*/)
 {
 	if (objective_script_bridge::missionIsScriptHeld() && PlayerFrontEnd::activeModId() == "mc1_campaign") {
 		long i = 0;
@@ -1638,12 +1639,8 @@ void Mission::setObjectivePos (long objectiveNum, float realX, float realY, floa
 		}
 		return;
 	}
-	gosASSERT((objectiveNum >= 0) && objectiveNum < static_cast<long>(numObjectives));
-		
-	if (objectives)
-	{
-		objectives[objectiveNum].position.x = realX;
-		objectives[objectiveNum].position.y = realY;
-		objectives[objectiveNum].position.z = realZ;
+	if (auto* goal = homeObjective(objectiveNum)) {
+		goal->MarkerX(realX);
+		goal->MarkerY(realY);
 	}
 }
