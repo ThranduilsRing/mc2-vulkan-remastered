@@ -66,6 +66,20 @@ struct Fixture {
 };
 Fixture* Fixture::current = nullptr;
 
+TEST_CASE("ABL rejects a self-referencing constant") {
+	Fixture fixture;
+	fixture.sources["m.abl"] = "module m;\nconst n = n;\ncode\nendmodule.\n";
+	CHECK(ABLi_preProcess("m.abl") == -1);
+}
+
+TEST_CASE("ABL nested includes use the current directory") {
+	Fixture fixture;
+	fixture.sources["m.abl"] = "module m;\n#include_ \"sub/rules.abi\"\ncode\nendmodule.\n";
+	fixture.sources["sub/rules.abi"] = "#include_ \"constants.abi\"\n";
+	fixture.sources["sub/constants.abi"] = "const n = 1;\n";
+	CHECK(ABLi_preProcess("m.abl") >= 0);
+}
+
 long probeDepth = -1;  // interpreter stack depth above the frame base, sampled by the `probe` builtin
 void probe() { probeDepth = static_cast<long>(g_ablExec->tos - g_ablExec->stackFrameBasePtr); ABLi_pushInteger(0); }
 int calls = 0;  // the dispatcher skips a callback below the Windows code-address floor; a test that never ran its builtin proves nothing
@@ -391,11 +405,12 @@ TEST_CASE("ABL script logs: an old log is replaced by the new text")
 	for (const char* text : {"first run, longer", "x"}) {
 		auto* file = UserFile::getNewFile();
 		REQUIRE(file->open("again.txt") == 0);
+		file->write(std::string(198, 'a').c_str());
 		file->write(text);
 		file->close();
 	}
 	std::ifstream in(directory.root / "script-logs/again.txt", std::ios::binary);
-	CHECK(std::string(std::istreambuf_iterator<char>(in), {}) == "x\n");
+	CHECK(std::string(std::istreambuf_iterator<char>(in), {}) == std::string(198, 'a') + "\nx\n");
 }
 
 TEST_CASE("ABL script logs: an open that may have made a file counts toward the 16-file limit even when it is refused")
