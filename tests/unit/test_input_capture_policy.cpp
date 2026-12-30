@@ -309,6 +309,16 @@ TEST_CASE("input_capture_policy: a handed-over press is Pressed this frame and r
     CHECK(game.edge(Edge::Pressed, 1, game.sample(0, true)) == Edge::Released);
 }
 
+TEST_CASE("input_capture_policy: resize delays a pad tap without interrupting a drag") {
+    input::capture::PadPress press;
+    CHECK_FALSE(press.sample(true, true));
+    CHECK(press.sample(false, false));
+    CHECK_FALSE(press.sample(false, false));
+    CHECK(press.sample(true, false));
+    CHECK(press.sample(true, true));
+    CHECK_FALSE(press.sample(false, true));
+}
+
 TEST_CASE("input_capture_policy: the pad keeps the menu pointer through an idle stick until the mouse moves") {
     input::capture::PadPointerKeep keep;
     CHECK_FALSE(keep.active(false, false));   // nothing done yet: the mouse owns the pointer
