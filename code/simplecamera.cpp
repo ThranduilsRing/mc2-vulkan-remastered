@@ -767,8 +767,7 @@ long SimpleCamera::update()
 			if ( shape )
 			{
 				auto origin = mc2ToRender(mechPos);
-				screenResolution.x = 800.f;
-				screenResolution.y = 600.f;
+				// Same viewport render() measures and draws with (viewMulX/Y and the offsets above).
 				while ( fitting() )
 				{
 					auto yaw = mc2::math::quatFromEulerSim(mc2::math::Euler(0.f, this->rotation * DEGREES_TO_RADS, 0.f));
@@ -776,13 +775,14 @@ long SimpleCamera::update()
 					calculateProjectionConstants();
 					auto view = getViewUniforms();
 					view.SetCameraMatrices(cameraOrigin, cameraToClip);
-					view.SetViewport(800.f, 600.f, (bounds[0] + bounds[2] - 800.f) * 0.5f + fudgeX,
-					                 (bounds[1] + bounds[3] - 600.f) * 0.5f + fudgeY);
+					view.SetViewport(viewMulX, viewMulY, offsetX, offsetY);
 					g_previewCaptureBounds = g_previewBoundsOnly = true;
 					g_previewBoundsMinX = g_previewBoundsMinY = 1e9f;
 					g_previewBoundsMaxX = g_previewBoundsMaxY = -1e9f;
 					shape->PreviewDraw(view);
 					g_previewCaptureBounds = g_previewBoundsOnly = false;
+					if ( g_previewBoundsMaxX < g_previewBoundsMinX ) // nothing projected: the sweep would widen from the sentinel
+						break;
 					drawn_[0] = g_previewBoundsMinX; drawn_[1] = g_previewBoundsMinY;
 					drawn_[2] = g_previewBoundsMaxX; drawn_[3] = g_previewBoundsMaxY;
 					haveDrawn_ = true;

@@ -1643,6 +1643,29 @@ TEST_CASE("OrderEquality/a repeated move request keeps its route, a changed dest
     CHECK_FALSE(planner.repeatsMoveRequest(request, goal, none));    // run to walk
 }
 
+TEST_CASE("OrderEquality/object orders that differ in travel speed or movement flags are different orders") {
+    const auto make = [](TacticalOrderCode code) {
+        ::TacticalOrder o;
+        o.init(ORDER_ORIGIN_COMMANDER, code, false);
+        o.moveParams.wayPath.mode[0] = TRAVEL_MODE_SLOW;
+        return o;
+    };
+    ::TacticalOrder a = make(TACTICAL_ORDER_MOVETO_OBJECT), b = make(TACTICAL_ORDER_MOVETO_OBJECT);
+    CHECK(a.equals(&b));
+    b.moveParams.wayPath.mode[0] = TRAVEL_MODE_FAST;
+    CHECK_FALSE(a.equals(&b));
+    b = make(TACTICAL_ORDER_MOVETO_OBJECT); b.moveParams.faceObject = !a.moveParams.faceObject;
+    CHECK_FALSE(a.equals(&b));
+    b = make(TACTICAL_ORDER_MOVETO_OBJECT); b.moveParams.jump = !a.moveParams.jump;
+    CHECK_FALSE(a.equals(&b));
+    b = make(TACTICAL_ORDER_MOVETO_OBJECT); b.moveParams.keepMoving = !a.moveParams.keepMoving;
+    CHECK_FALSE(a.equals(&b));
+    a = make(TACTICAL_ORDER_ATTACK_OBJECT); b = make(TACTICAL_ORDER_ATTACK_OBJECT);
+    CHECK(a.equals(&b));
+    b.moveParams.wayPath.mode[0] = TRAVEL_MODE_FAST;                 // walk vs run on the same target
+    CHECK_FALSE(a.equals(&b));
+}
+
 TEST_CASE("TacticSelect/stored percentage attributes map monotonically to the 0..10 rating") {
     float base[NUM_TACTICS];
     for (float& w : base) w = 1.0f;
