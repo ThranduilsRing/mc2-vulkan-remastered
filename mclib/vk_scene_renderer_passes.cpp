@@ -17,6 +17,7 @@ extern bool     g_loadRaceTrace;
 extern long     g_loadRaceTerrainFirstResidentFrame;
 extern bool     g_loadRaceTerrainResidentNow;
 extern std::atomic<uint32_t> g_mc2FrameCounter;
+extern uint32_t g_mc2RenderFrame;
 extern long     g_loadRaceAtlasFirstFrame;
 extern long     g_loadRaceArmFirstFrame;
 void mc2::VkSceneRenderer::renderListsDynamicShadowPass (RenderSubmissions& submissions)
@@ -62,8 +63,8 @@ void mc2::VkSceneRenderer::renderListsDynamicShadowPass (RenderSubmissions& subm
 			}
 			{ ZoneScopedN("DSP.MoverFeed"); mc2_hitch2::Scope hsMf("dsp.moverFeed");
 			movers=registryMovers;
-			set.appendMoverLeaves(movers,g_mc2FrameCounter.load(std::memory_order_relaxed));
-			mc2shadow::moverPropFeed().append(movers,g_mc2FrameCounter.load(std::memory_order_relaxed)); }
+			set.appendMoverLeaves(movers,g_mc2RenderFrame);
+			mc2shadow::moverPropFeed().append(movers,g_mc2RenderFrame); }
 			}
 			{ ZoneScopedN("DSP.RunMovers"); mc2_hitch2::Scope hsRm("dsp.runMovers"); mc2_vk_shadow_island_run_movers(rows,sun,movers.data(),static_cast<unsigned int>(movers.size()),buildingLeaves.data(),static_cast<unsigned int>(buildingLeaves.size()),registryStableKey,static_cast<unsigned int>(registryMovers.size())); }
 		}

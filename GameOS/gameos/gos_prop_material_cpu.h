@@ -255,12 +255,21 @@ inline bool addMaterial(MaterialSources& dst, const ModelOverrideRecord& owner,
     // silently stretch mismatched maps or accept an sRGB normal/ORM source.
     if (!w || !h || w > kMaxDetailEdge || h > kMaxDetailEdge || (w & (w-1)) || (h & (h-1)) ||
         (dst.normal.layers && (dst.normal.width != w || dst.normal.height != h))) return false;
-    auto valid = [&](const auto& t) {
-        return !t || (!t->isSrgb && t->layout == mc2tex::PixelLayout::RGBA8 &&
-            t->width == static_cast<int>(w) && t->height == static_cast<int>(h) &&
-            t->pixels.size() == static_cast<size_t>(w)*h*4);
+    auto prepare = [&](auto& t) {
+        if (!t) return true;
+        if (t->isSrgb || t->width != static_cast<int>(w) || t->height != static_cast<int>(h)) return false;
+        const size_t count = static_cast<size_t>(w)*h;
+        if (t->layout == mc2tex::PixelLayout::RGB8) {
+            if (t->pixels.size() != count*3) return false;
+            std::vector<uint8_t> rgba(count*4, 255);
+            for (size_t i = 0; i < count; ++i)
+                std::copy_n(t->pixels.data() + 3*i, 3, rgba.data() + 4*i);
+            t->pixels = std::move(rgba);
+            t->layout = mc2tex::PixelLayout::RGBA8;
+        }
+        return t->layout == mc2tex::PixelLayout::RGBA8 && t->pixels.size() == count*4;
     };
-    if (!valid(normal) || !valid(orm)) return false;
+    if (!prepare(normal) || !prepare(orm)) return false;
     decodeDetailArray(dst.normal, true); decodeDetailArray(dst.orm, false);
     for (auto& row : dst.table) if (!(row.material.flags & RenderCore::MaterialFlags::kPerTexture)) row.reserved[1] = 0;
     auto chain = [](const auto& t) -> const std::vector<std::vector<uint8_t>>* {

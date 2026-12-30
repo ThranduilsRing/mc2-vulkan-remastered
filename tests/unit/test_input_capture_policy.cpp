@@ -21,6 +21,9 @@ TEST_CASE("input edges preserve a full tap and the order of queued presses") {
     CHECK(next.firstPress == 1);
     CHECK(next.down(1, false, false));
     CHECK_FALSE(latch.take(true).down(1, false, true));
+    latch.events = {{1, true}, {4, false}};
+    CHECK(latch.take(true).down(4, false, true));
+    CHECK_FALSE(latch.take(true).down(4, false, true));
 }
 
 TEST_CASE("input edges combine right-only modifiers and overlapping holds") {

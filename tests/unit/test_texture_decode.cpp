@@ -320,6 +320,7 @@ std::vector<uint8_t> rleTga(int bpp, bool top, const std::vector<std::vector<uin
     std::vector<uint8_t> f = tga(3, 2, bpp, {});
     f[2] = 10;
     f[17] = top ? 0x20 : 0;
+    if (bpp == 16) f[17] |= 1;
     f.push_back(0x82);
     f.insert(f.end(), px[0].begin(), px[0].end());
     f.push_back(0x02);
@@ -772,7 +773,9 @@ TEST_CASE("authored prop detail: failed map never creates a material, absent cha
     CHECK(sources.table.empty());
     CHECK(sources.normal.layers==0);
     const auto file=std::filesystem::path(owner.manifestDir)/"mc2-pbr-doctest-orm.tga";
-    const auto bytes=tga(2,2,32,{20,100,220,255,20,100,220,255,20,100,220,255,20,100,220,255});
+    auto bytes=tga(2,2,32,{20,100,220,255,20,100,220,255,20,100,220,255,20,100,220,255});
+    SUBCASE("RGBA8") {}
+    SUBCASE("RGB8") { bytes=tga(2,2,24,{20,100,220,20,100,220,20,100,220,20,100,220}); }
     { std::ofstream out(file,std::ios::binary); out.write(reinterpret_cast<const char*>(bytes.data()),bytes.size()); }
     input.normalPath.clear(); input.ormPath=file.filename().generic_string();
     const bool loaded=mc2prop::addMaterial(sources,owner,input);
@@ -786,6 +789,7 @@ TEST_CASE("authored prop detail: failed map never creates a material, absent cha
     CHECK(sources.orm.levels[0][0]==220);
     CHECK(sources.orm.levels[0][1]==100);
     CHECK(sources.orm.levels[0][2]==20);
+    CHECK(sources.orm.levels[0][3]==255);
     // Failed second entry must leave all arrays/table at their previous size.
     input.normalPath="mc2-pbr-test-definitely-missing.tga";
     CHECK_FALSE(mc2prop::addMaterial(sources,owner,input));

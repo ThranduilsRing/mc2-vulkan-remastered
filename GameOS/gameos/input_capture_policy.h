@@ -81,7 +81,7 @@ struct PendingEdges {
         frame.state.fill(-1);
         while (!events.empty()) {
             const auto [index, down] = events.front();
-            if (frame.state[index] != -1 || (onePress && down && frame.firstPress != -1)) break;
+            if (frame.state[index] != -1 || (onePress && frame.firstPress != -1)) break;
             frame.state[index] = static_cast<int>(down);
             if (down && frame.firstPress == -1) frame.firstPress = static_cast<int>(index);
             events.pop_front();
