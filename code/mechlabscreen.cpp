@@ -2862,7 +2862,7 @@ bool MechLabScreen::fixedPart( const LogisticsComponent* pComp ) const
 namespace {
 struct LocItem { LogisticsComponent* comp; long x, y; const char* label = nullptr; };
 int armorHeld = -1;
-float armorHoldTime = 0.f, armorRepeatTime = 0.f;
+float armorRepeatTime = 0.f;
 int s_locHover = -1;
 bool s_locLegal[ml::kPanelCount] = {};
 std::string s_locReason[ml::kPanelCount];
@@ -3159,15 +3159,15 @@ void MechLabScreen::updateLocationInput()
 	if (!pDragComponent && hitArmor >= 0) {
 		const bool enabled = !MPlayer && pVariant->getChassis()->armorEditable;
 		if (!enabled) showDropRefusal(MPlayer ? "Armor editing disabled in multiplayer" : "Armor display-only: invalid chassis data");
-		if (enabled && userInput->isLeftClick()) {
-			armorHeld = hitArmor; armorHoldTime = armorRepeatTime = 0.f;
+		if (enabled && (userInput->isLeftClick() || userInput->isLeftDoubleClick())) {
+			armorHeld = hitArmor; armorRepeatTime = .3f;	// first repeat after the .3 s delay
 			pVariant->stepArmor(hitArmor/2,hitArmor%2 ? 1 : -1);
 		}
 		if (enabled && down && armorHeld == hitArmor) {
 			const float dt = std::clamp(frameLength,0.f,0.1f);
-			armorHoldTime += dt; armorRepeatTime += dt;
-			if (armorHoldTime > .3f && armorRepeatTime > .06f) {
-				pVariant->stepArmor(hitArmor/2,hitArmor%2 ? 1 : -1); armorRepeatTime = 0.f;
+			armorRepeatTime -= dt;
+			while (armorRepeatTime <= 0.f) {
+				pVariant->stepArmor(hitArmor/2,hitArmor%2 ? 1 : -1); armorRepeatTime += .06f;
 			}
 		}
 		return;
