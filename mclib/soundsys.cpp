@@ -938,9 +938,9 @@ long SoundSystem::playDigitalSample (unsigned long sampleId, glm::vec3 pos, bool
 					return -1;		//Do not play sound.  TOO far away!!
 
 				//Figure out where in stereo field to play.
-				OppRotate(distance,eye->getRotation().y);
+				OppRotate(distance,-eye->getCameraRotation());
 
-				panVolume = distance.x / (FALLOFF_DISTANCE * 0.5f);
+				panVolume = (eye->getUsePerspective() ? distance.x : -distance.x) / (FALLOFF_DISTANCE * 0.5f);
 				panVolume = std::clamp(panVolume, -1.0f, 1.0f);
 			}
 
