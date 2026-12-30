@@ -530,8 +530,6 @@ ObjectTypePtr ObjectTypeManager::load (ObjectTypeNumber objTypeNum, bool noCache
 		// Do NOT EVER cache this object type out.  FXs, etc.
 		// This means I'm preloading it!!
 		objType->makeLovable();
-		if (objType->getExplosionObject() > 0)
-			load(objType->getExplosionObject());
 	}
 
 	// A forced reload over a loaded slot cannot delete the old type: live objects still point at it.
@@ -540,6 +538,8 @@ ObjectTypePtr ObjectTypeManager::load (ObjectTypeNumber objTypeNum, bool noCache
 		retiredTypes.push_back(std::move(typeStore[objTypeNum]));
 	typeStore[objTypeNum] = std::move(objType);
 	table[objTypeNum] = typeStore[objTypeNum].get();
+	if (noCacheOut && table[objTypeNum]->getExplosionObject() > 0)
+		load(table[objTypeNum]->getExplosionObject());
 
 	return(table[objTypeNum]);
 }
