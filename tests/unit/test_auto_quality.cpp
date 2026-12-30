@@ -206,4 +206,16 @@ TEST_CASE("auto quality/Apple automatic Grass is off, player choice wins and sur
     std::string cfg = "FITini\r\n[MechCommander2]\r\nFITend\r\n"; const auto* g = mo::find("Grass"); const auto* l = mo::find("TerrainLadder"); mo::RenderOptions reloaded;
     cfg = mc2::options::cfg::set(cfg, *g, "TRUE"); cfg = mc2::options::cfg::set(cfg, *l, "61"); mc2::options::cfg::loadFromText(reloaded, cfg); mo::publish(reloaded); CHECK(reloaded.grass); CHECK(mo::terrainLadder(2));
     cfg = mc2::options::cfg::set(cfg, *g, "FALSE"); mc2::options::cfg::loadFromText(reloaded, cfg); mo::publish(reloaded); CHECK_FALSE(reloaded.grass); CHECK_FALSE(mo::terrainLadder(2));
+    const auto m1low = dev("Apple M1, 8 GB", 1, 5461, false, true, true);
+    mo::setDevice(m1low);
+    mo::RenderOptions low8; gp::Toggles t8; aq::applyPick(aq::pickPreset(m1low), low8, t8);
+    mo::publish(low8); CHECK(low8.baseQuality == 1); CHECK_FALSE(low8.grass); CHECK_FALSE(mo::terrainLadder(2));
+    low8.grass = true; mo::publish(low8); CHECK(mo::terrainLadder(2)); CHECK(mo::terrainImages());
+    low8.grass = false; mo::publish(low8); CHECK_FALSE(mo::terrainLadder(2));
+    const auto* bq = mo::find("BaseQuality"); std::string lowCfg = "FITini\r\n[MechCommander2]\r\nFITend\r\n"; const auto* l2 = mo::find("TerrainLadder");
+    lowCfg = mc2::options::cfg::set(lowCfg, *g, "TRUE"); lowCfg = mc2::options::cfg::set(lowCfg, *l2, "61"); lowCfg = mc2::options::cfg::set(lowCfg, *bq, "1");
+    mo::RenderOptions lowSaved; mc2::options::cfg::loadFromText(lowSaved, lowCfg); mo::publish(lowSaved);
+    CHECK(mo::lowCost()); CHECK(lowSaved.grass); CHECK(mo::terrainLadder(2)); CHECK(mo::terrainImages());
+    lowCfg = mc2::options::cfg::set(lowCfg, *g, "FALSE"); mc2::options::cfg::loadFromText(lowSaved, lowCfg); mo::publish(lowSaved); CHECK_FALSE(mo::terrainLadder(2));
+    mo::g_device = {};
 }

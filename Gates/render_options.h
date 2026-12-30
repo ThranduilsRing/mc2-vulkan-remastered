@@ -493,6 +493,20 @@ inline int vsyncFrameCap(int missionCap, int displayHz, bool overrideSet) {
     return overrideSet || (displayHz > 0 && missionCap >= displayHz) ? 0 : missionCap;
 }
 
+// The graphics card the renderer picked, published once by the Vulkan device init (known=false before it, and in tools with no device).
+// type is the VkPhysicalDeviceType value: 0 other, 1 integrated, 2 discrete, 3 virtual, 4 CPU/software.
+struct DeviceInfo {
+    bool known = false;
+    std::string name;
+    int type = 0;
+    unsigned long long vramBytes = 0;   // device-local memory
+    bool unifiedMemory = false;         // integrated/software device, or one heap shared with the host
+    bool rayQuery = false;              // inline ray queries usable (what every RT option needs)
+    bool apple = false;                 // an Apple GPU (Metal underneath, tile-based, shared memory): the Mac tier keys on it
+    unsigned vendorId = 0;              // PCI vendor id (VkPhysicalDeviceProperties::vendorID)
+    unsigned deviceId = 0;              // PCI device id (VkPhysicalDeviceProperties::deviceID)
+};
+inline DeviceInfo g_device;
 inline unsigned long long g_deviceVramBytes = 0;
 // Resolved texture tier 0 Low .. 3 Ultra. Auto (-1) picks by VRAM; unknown VRAM or <= 512 MB is Low (the potato floor: stock resolution, no
 // overlay normal maps). Pure function of the option and g_deviceVramBytes so the harness can test it.
@@ -512,13 +526,15 @@ inline int g_appliedShadowQuality = -1;
 inline int costShadowQuality() { return g_appliedShadowQuality >= 0 ? g_appliedShadowQuality : current().shadowQuality; }
 inline bool lowCost() { return current().baseQuality < 2 || costShadowQuality() == 0; }
 // Terrain cost ladder bit test (see RenderOptions::terrainLadder); the lean presets pay only for what TerrainLowKeep keeps (default none).
-// Grass sets ladder bit 2 (detail normals + turf albedo: the terrain grass) on the normal path, restoring it over the automatic cut; the Low/Potato path is unchanged.
+// Apple GPUs keep the tier's ladder (61) and its images even on a Low/Potato preset (an 8 GB M1 starts on Low), so the Grass row still governs
+// bit 2 (detail normals + turf albedo: the terrain grass); other Low/Potato machines stay on TerrainLowKeep.
+inline bool leanTerrain() { return lowCost() && !g_device.apple; }
 inline bool terrainLadder(int bit) {
-    const int ladder = lowCost() ? current().terrainLowKeep : ((current().terrainLadder & ~2) | (current().grass ? 2 : 0));
+    const int ladder = leanTerrain() ? current().terrainLowKeep : ((current().terrainLadder & ~2) | (current().grass ? 2 : 0));
     return (ladder & bit) != 0;
 }
 // Terrain detail / baked / turf / concrete images resident (the lean presets skip them unless TerrainLowKeep bit 64 keeps them).
-inline bool terrainImages() { return !lowCost() || (current().terrainLowKeep & 64) != 0; }
+inline bool terrainImages() { return !leanTerrain() || (current().terrainLowKeep & 64) != 0; }
 // The narrower scene colour/normal formats (R11G11B10F / RGBA8) the lean presets use, unless TerrainLowKeep bit 128 keeps the full-width ones.
 inline bool leanSceneFormats() { return lowCost() && (current().terrainLowKeep & 128) == 0; }
 // Shadow maps off on the lean presets, unless TerrainLowKeep bit 256 keeps them.
@@ -541,20 +557,6 @@ inline bool buildingArtArgument(std::string_view argument) {
 inline std::string g_activeOverrides;
 inline long g_quickstartAI = 0;
 
-// The graphics card the renderer picked, published once by the Vulkan device init (known=false before it, and in tools with no device).
-// type is the VkPhysicalDeviceType value: 0 other, 1 integrated, 2 discrete, 3 virtual, 4 CPU/software.
-struct DeviceInfo {
-    bool known = false;
-    std::string name;
-    int type = 0;
-    unsigned long long vramBytes = 0;   // device-local memory
-    bool unifiedMemory = false;         // integrated/software device, or one heap shared with the host
-    bool rayQuery = false;              // inline ray queries usable (what every RT option needs)
-    bool apple = false;                 // an Apple GPU (Metal underneath, tile-based, shared memory): the Mac tier keys on it
-    unsigned vendorId = 0;              // PCI vendor id (VkPhysicalDeviceProperties::vendorID)
-    unsigned deviceId = 0;              // PCI device id (VkPhysicalDeviceProperties::deviceID)
-};
-inline DeviceInfo g_device;
 inline bool rtSupported(const DeviceInfo& d = g_device) { return !d.known || d.rayQuery; }
 // Ray-traced options need ray queries: without them they are forced off in everything the game reads, at every launch. The saved value is
 // never edited by this (the options screen restores it on save), so moving the install to an RT card brings the player's choice back.
