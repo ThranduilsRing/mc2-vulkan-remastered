@@ -534,7 +534,7 @@ void ObjectivesSummaryPanel::Draw()
 
         char teamHdr[64];
         std::snprintf(teamHdr, sizeof(teamHdr), "Team %d (%lu)###objteam%d",
-                      t, (unsigned long)objs.entries.size(), t);
+                      t + 1, (unsigned long)objs.entries.size(), t);
         if (!ImGui::CollapsingHeader(teamHdr, ImGuiTreeNodeFlags_DefaultOpen))
             continue;
 
@@ -554,7 +554,7 @@ void ObjectivesSummaryPanel::Draw()
     ImGui::SameLine();
     ImGui::BeginChild("obj_flow", ImVec2(-230.f * k, 0.f), true);
     if (s_sel && s_selTeam >= 0)
-        ImGui::TextDisabled("Team %d", s_selTeam);
+        ImGui::TextDisabled("Team %d", s_selTeam + 1);
     objDrawFlow(s_sel);
     ImGui::EndChild();
 
