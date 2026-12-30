@@ -301,6 +301,7 @@ TEST_CASE("net relay path a working direct way is chosen without the relay; noth
         CHECK(sim.host.ready()); CHECK_FALSE(sim.host.failed()); CHECK_FALSE(sim.guest.failed());
         sim.run(4000);
         CHECK(sim.host.failed()); CHECK(sim.guest.failed());
+        CHECK(sim.host.reason().find("answered") != std::string::npos);
     }
     {
         Sim sim;

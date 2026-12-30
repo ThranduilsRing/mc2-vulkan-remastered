@@ -170,7 +170,7 @@ void NatAgent::startMeeting(std::uint64_t number, std::vector<Endpoint> partner,
 void NatAgent::startRoute(std::shared_ptr<RelayPath> path) { meeting_.reset(); pending_.clear(); route = std::move(path); }
 void NatAgent::cancel() { route.reset(); stun_.reset(); meeting_.reset(); pending_.clear(); }
 std::vector<Datagram> NatAgent::step(std::uint32_t nowMs) {
-    if (route) {
+    if (route && !route->failed()) {
         route->step(nowMs, pending_);
         return std::exchange(pending_, {});
     }

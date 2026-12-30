@@ -677,7 +677,7 @@ struct Session::Impl {
         Endpoint from{ENET_NET_TO_HOST_32(enet->receivedAddress.host), enet->receivedAddress.port};
         std::span<const std::uint8_t> packet{enet->receivedData, enet->receivedDataLength};
         auto& route = serviced->nat.route;
-        if (!route) return serviced->nat.onPacket(from, packet) ? 1 : 0;
+        if (!route || route->failed()) return serviced->nat.onPacket(from, packet) ? 1 : 0;
         try {
             if (route->receive(from, packet, enet_time_get())) return 1;
             // ENet gets the guest's own address and the bytes without the relay's wrapping, in its own receive buffer.
