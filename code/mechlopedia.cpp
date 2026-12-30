@@ -438,13 +438,14 @@ void Mechlopedia::MechScreen::begin()
 
 		for ( int i = 1; i < count; ++i )
 		{
-			const LogisticsVehicle* cur = pVehicles[i];
 			for ( int j = 0; j < i; ++j )
 			{
-				if ( cur->getNameID() == pVehicles[j]->getNameID() && j != i )
+				if ( pVehicles[i]->getNameID() == pVehicles[j]->getNameID() )
 				{
-					pVehicles[i] = pVehicles[j];
-					pVehicles[j] = cur;
+					for ( int k = i; k < count - 1; ++k )
+						pVehicles[k] = pVehicles[k + 1];
+					--count;
+					--i;
 					break;
 				}
 			}
