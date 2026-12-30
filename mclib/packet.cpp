@@ -461,16 +461,18 @@ auto PacketFile::reserve(unsigned int count, bool useCheckSum) -> void
 	writeInt(static_cast<int>(PACKET_FILE_VERSION));
 	writeInt(tableEnd);
 
-	for (unsigned int i = 0; i < count; ++i)
-		writeInt(SetPacketType(tableEnd, STORAGE_TYPE_NUL));
-
 	// A writer fills the file front to back, so keep the table in memory and
 	// flush it once at close; that is much faster than patching the file.
+	// The directory goes to the file in one write now; close writes it again with the null entries repaired.
 	if (m_seekTable.empty() && numPackets > 0)
 	{
-		m_seekTable.resize(numPackets);
-		seek(2 * sizeof(int));
-		read(MemoryPtr(m_seekTable.data()), numPackets * sizeof(int));
+		m_seekTable.assign(numPackets, SetPacketType(tableEnd, STORAGE_TYPE_NUL));
+		write(MemoryPtr(m_seekTable.data()), numPackets * sizeof(int));
+	}
+	else
+	{
+		for (unsigned int i = 0; i < count; ++i)
+			writeInt(SetPacketType(tableEnd, STORAGE_TYPE_NUL));
 	}
 }
 
@@ -484,8 +486,10 @@ auto PacketFile::writePacket(int packet, MemoryPtr buffer, unsigned int nbytes, 
 	MemoryPtr scratch = nullptr;
 	if (wantsPacking)
 	{
-		scratch = static_cast<MemoryPtr>(std::malloc(std::max<size_t>(size_t{nbytes} * 2, 4096)));
-		gosASSERT(scratch != nullptr);
+		const size_t room = std::max<size_t>(size_t{nbytes} * 2, 4096);
+		if (m_packScratch.size() < room)
+			m_packScratch.resize(room);
+		scratch = m_packScratch.data();
 	}
 
 	gosASSERT((packet >= 0) && (packet < numPackets));
@@ -501,15 +505,10 @@ auto PacketFile::writePacket(int packet, MemoryPtr buffer, unsigned int nbytes, 
 
 		// zlib only; older LZ packets stay readable but are never written.
 		unsigned long packedLength = std::max<unsigned int>(nbytes << 1, 4096u);
-		unsigned long checkLength = nbytes;
 		const unsigned int zrc = compress2(scratch, &packedLength, buffer, nbytes, Z_DEFAULT_COMPRESSION);
 		if (zrc != Z_OK)
 			STOP(("Unable to write packet %d to file %s.  Error %d", packet, m_fileName.c_str(), zrc));
-
-		// Round-trip back into the caller's buffer; the length must survive.
-		uncompress(buffer, &checkLength, scratch, packedLength);
-		if (checkLength != nbytes)
-			STOP(("Packet size changed after compression.  Was %d is now %d", nbytes, checkLength));
+		// The round trip (decode and compare) is checked by the packet tests, not on every save.
 
 		if (isCompressedType(pType) || packedLength < nbytes)
 		{
@@ -548,18 +547,14 @@ auto PacketFile::writePacket(int packet, MemoryPtr buffer, unsigned int nbytes, 
 	// reader can bound this packet until the next one is written. The in-memory
 	// table stops one entry short of the last (long-standing; atClose repairs
 	// the null entries when the file is closed).
-	const int endMarker = SetPacketType(getLength(), STORAGE_TYPE_NUL);
-	const int stop = inMemory ? numPackets - 1 : numPackets;
-	for (int next = packet + 1; next < stop; ++next)
+	// The in-memory table needs no markers: only the entries written so far bound a payload, and atClose
+	// gives every remaining null entry its end then.
+	if (!inMemory)
 	{
-		if (inMemory)
-			m_seekTable[next] = endMarker;
-		else
+		const int endMarker = SetPacketType(getLength(), STORAGE_TYPE_NUL);
+		for (int next = packet + 1; next < numPackets; ++next)
 			writeInt(endMarker);
 	}
-
-	if (scratch)
-		std::free(scratch);
 
 	return result;
 }
