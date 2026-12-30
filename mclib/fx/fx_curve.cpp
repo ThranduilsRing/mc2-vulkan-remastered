@@ -11,7 +11,6 @@ CurveData read_curve_data(Reader& reader, CurveKind kind, unsigned version) {
     } else {
         if (version < 15) result.legacy_duration = reader.scalar();
         const auto count = reader.count(12);
-        if (!count) reader.fail("empty complex curve");
         result.keys.reserve(count);
         for (uint32_t i = 0; i < count; ++i) {
             CurveKey key{reader.scalar(), reader.scalar(), reader.scalar()};
