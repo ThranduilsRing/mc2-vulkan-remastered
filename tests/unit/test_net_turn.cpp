@@ -249,7 +249,7 @@ struct Sim {
                     else wire.emplace_back(turn.server, hostAddress, turn.control(bytes));
                 } else if (to == turn.relay) {
                     if (const auto wrapped = turn.fromGuest(from, bytes); !wrapped.empty()) wire.emplace_back(turn.server, hostAddress, wrapped);
-                } else if (direct && to == hostAddress) receive(host, true, from, bytes);
+                } else if (direct && to == hostAddress) receive(host, true, guestAdvertised, bytes);   // no NAT: the advertised address is the real one
                 else if (direct && to == guestAdvertised) receive(guest, false, hostAddress, bytes);
                 else if (to == hostAddress) receive(host, true, from, bytes);
                 else if (to == guestSeen) receive(guest, false, from, bytes);
