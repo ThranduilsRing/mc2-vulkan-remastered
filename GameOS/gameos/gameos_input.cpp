@@ -211,22 +211,12 @@ static mc2::CursorMap mouseCanvasMap(int winW, int winH)
 
 void gos_GetEdgePanInsets(float* left, float* right, float* top, float* bottom)
 {
-    float in[4] = {0, 0, 0, 0};
-    if (SDL_Window* const window = graphics::getSDLWindow()) {
-        int wx = 0, wy = 0, ww = 0, wh = 0;
-        SDL_Rect d{};
-        SDL_GetWindowPosition(window, &wx, &wy);
-        SDL_GetWindowSize(window, &ww, &wh);
-        if (ww > 0 && wh > 0 && SDL_GetDisplayBounds(SDL_GetDisplayForWindow(window), &d)) {
-            const auto e = mc2::edgePanInsets(wx, wy, ww, wh, d.x, d.y, d.w, d.h);
-            // Fractions of the window, so this layer never reads the logical canvas size (res-aspect contract RULE B).
-            in[0] = e.left / ww; in[1] = e.right / ww; in[2] = e.top / wh; in[3] = e.bottom / wh;
-        }
-    }
-    if (left) *left = in[0];
-    if (right) *right = in[1];
-    if (top) *top = in[2];
-    if (bottom) *bottom = in[3];
+    float l, t, r, b;
+    gos_GetVisibleRectFractions(&l, &t, &r, &b);
+    if (left) *left = std::min(l, 0.5f);
+    if (right) *right = std::min(1.0f - r, 0.5f);
+    if (top) *top = std::min(t, 0.5f);
+    if (bottom) *bottom = std::min(1.0f - b, 0.5f);
 }
 
 // The visible-area query only changes when the window moves, resizes or changes display; the event loop marks it stale.
@@ -243,7 +233,19 @@ void gos_GetVisibleRectFractions(float* left, float* top, float* right, float* b
             SDL_Rect d{};
             SDL_GetWindowPosition(window, &wx, &wy);
             SDL_GetWindowSize(window, &ww, &wh);
-            if (ww > 0 && wh > 0 && SDL_GetDisplayBounds(SDL_GetDisplayForWindow(window), &d)) {
+            const SDL_Rect win = {wx, wy, ww, wh};
+            int count = 0;
+            std::unique_ptr<SDL_DisplayID, decltype(&SDL_free)> ids(SDL_GetDisplays(&count), SDL_free);
+            for (int i = 0; ids && i < count; ++i) {
+                SDL_Rect bounds, part;
+                if (!SDL_GetDisplayBounds(ids.get()[i], &bounds) || !SDL_GetRectIntersection(&win, &bounds, &part))
+                    continue;
+                if (d.w <= 0) { d = part; continue; }   // first display the window reaches
+                const int x1 = std::min(d.x, part.x), y1 = std::min(d.y, part.y);
+                const int x2 = std::max(d.x + d.w, part.x + part.w), y2 = std::max(d.y + d.h, part.y + part.h);
+                d = SDL_Rect{x1, y1, x2 - x1, y2 - y1};
+            }
+            if (ww > 0 && wh > 0 && (d.w > 0 || SDL_GetDisplayBounds(SDL_GetDisplayForWindow(window), &d))) {
                 const auto v = mc2::visibleWindowFractions(wx, wy, ww, wh, d.x, d.y, d.w, d.h);
                 s_visible[0] = v.left; s_visible[1] = v.top; s_visible[2] = v.right; s_visible[3] = v.bottom;
             }
