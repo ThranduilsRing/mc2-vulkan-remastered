@@ -126,7 +126,7 @@ void MPStats::begin()
 	unsigned long type = MPlayer->missionSettings.missionType ;
 	cLoadString( IDS_MP_LM_MAP_LIST_TYPE, text, 255 );
 	char mType[128];
-	cLoadString( IDS_MP_LM_TYPE0 + type, mType, 127 );
+	cLoadString( IDS_MP_LM_TYPE0 + ( type <= static_cast<unsigned long>( IDS_MP_LM_TYPE9 - IDS_MP_LM_TYPE0 ) ? type : 0 ), mType, 127 );
 	
 	sprintf( text2, text, mType );
 	textObjects[6].setText( text2 );
