@@ -509,6 +509,14 @@ long	aListBox::RemoveItem( aListItem* item, bool bDelete )
 	{
 		itemCount --;
 		items.resize( static_cast<size_t>( itemCount ) );
+		if ( scrollBar )
+		{
+			const int total = itemCount ? items[itemCount-1]->bottom() - items[0]->top() + skipAmount : 0;
+			const float limit = total > scrollBar->height() ? total - scrollBar->height() : 0.f;
+			scrollBar->SetScrollMax( limit );
+			if ( scrollBar->GetScrollPos() > limit )
+				scrollBar->SetScroll( limit );
+		}
 		if ( itemSelected != -1 )
 			SelectItem( itemSelected );
 	}
