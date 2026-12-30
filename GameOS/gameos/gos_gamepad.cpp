@@ -10,7 +10,7 @@ namespace {
 struct Pad {
     SDL_Gamepad* g;
     uint32_t blocked = 0;
-    uint32_t pending = 0;   // button-down events since the last poll, so a tap shorter than a frame still counts
+    uint8_t taps[SDL_GAMEPAD_BUTTON_COUNT] = {};   // button-down events not yet shown, so a tap shorter than a frame still counts, each one
     bool blockLT = false, blockRT = false;
     uint32_t held = ~0u;   // what was held at the last poll; at first everything, so what is already down never counts as pressed
 };
@@ -33,10 +33,13 @@ void openPad(SDL_JoystickID id) {
 // True when something on this pad went down since the last poll. A stuck button is held, not pressed.
 bool pressed(Pad& p) {
     static_assert(SDL_GAMEPAD_BUTTON_COUNT + SDL_GAMEPAD_AXIS_COUNT <= 32);
-    const uint32_t tapped = p.pending;   // real down edges
-    const uint32_t again = tapped & p.held;   // pressed again after a sample that saw it down: this poll shows the release, the next one the press
-    p.pending = again;
-    uint32_t now = tapped & ~again;
+    uint32_t tapped = 0, again = 0;
+    for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; ++b) {
+        if (!p.taps[b]) continue;
+        if (p.held & (1u << b)) again |= 1u << b;   // pressed again after a sample that saw it down: this poll shows the release, a later one the press
+        else { --p.taps[b]; tapped |= 1u << b; }
+    }
+    uint32_t now = tapped;
     for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; ++b)
         if (SDL_GetGamepadButton(p.g, static_cast<SDL_GamepadButton>(b))) now |= 1u << b;
     auto stick = [&](SDL_GamepadAxis x, SDL_GamepadAxis y) {
@@ -101,11 +104,11 @@ void handleEvent(const SDL_Event& e) {
     if (e.type == SDL_EVENT_GAMEPAD_ADDED) openPad(e.gdevice.which);
     else if (e.type == SDL_EVENT_GAMEPAD_REMOVED) closePad(e.gdevice.which);
     else if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
-        for (Pad& p : s_pads) p.pending = 0;
+        for (Pad& p : s_pads) std::fill(std::begin(p.taps), std::end(p.taps), uint8_t{0});
     } else if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e.gbutton.button < SDL_GAMEPAD_BUTTON_COUNT) {
         for (Pad& p : s_pads)
             if (SDL_GetGamepadID(p.g) == e.gbutton.which)
-                p.pending |= 1u << e.gbutton.button;
+                if (p.taps[e.gbutton.button] < 255) ++p.taps[e.gbutton.button];
     }
 }
 

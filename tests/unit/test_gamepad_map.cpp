@@ -133,6 +133,13 @@ TEST_CASE("virtual pad: hotplug, poll, detach") {
     CHECK((state().buttons & BTN_X) != 0);
     poll();
     CHECK((state().buttons & BTN_X) == 0);
+    int downs = 0;   // three complete taps in three consecutive intervals: three presses, none merged
+    for (int i = 0; i < 7; ++i) {
+        if (i < 3) handleEvent(tap);
+        poll();
+        downs += (state().buttons & BTN_X) != 0;
+    }
+    CHECK(downs == 3);
     handleEvent(tap);
     tap.type = SDL_EVENT_WINDOW_FOCUS_LOST;
     handleEvent(tap);
