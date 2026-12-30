@@ -113,6 +113,7 @@ TEST_CASE("virtual pad: hotplug, poll, detach") {
     poll();
     CHECK(state().ly == 0.0f);
 
+    while (SDL_PollEvent(&e)) {}   // the presses made above are not taps of this test
     SDL_Event tap{};
     tap.type = SDL_EVENT_GAMEPAD_BUTTON_DOWN;
     tap.gbutton.which = id;
