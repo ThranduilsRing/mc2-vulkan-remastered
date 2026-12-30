@@ -30,6 +30,7 @@
 #include "equipment_definition.h"   // EquipmentDefinition, EquipmentKind, facet slots
 #include "weapon_definition.h"      // WeaponFacet, WeaponEvent/AssetKind, combat/ammo
 #include "hardpoint.h"              // HardpointProfile, weaponFitsHardpoint
+#include "fire_executor_registry.h"
 
 // -------------------------------------------------------------------------
 // REASON-CODE VOCABULARY. `EQV_` = Equipment-Validator. Stable, modder-facing.
@@ -207,10 +208,20 @@ validateEquipmentDefinition(const EquipmentValidationInputs& in) {
         const WeaponFacet& w = e.weapon;
 
         // --- 1. No fire executor bound. ---
-        if (!w.fireExecutor.valid()) {
+        static const auto stock = [] {
+            FireExecutorRegistry reg;
+            populateStockFireExecutors(reg);
+            return reg;
+        }();
+        const auto resolution = classifyFireExecutor(stock, w);
+        if (resolution == FE_RES_UNSET) {
             findings.push_back(EquipmentFinding{
                 EQV_WEAPON_NO_FIRE_EXECUTOR,
                 "weapon has no fire executor bound (cannot fire)"});
+        } else if (resolution == FE_RES_UNBOUND) {
+            findings.push_back(EquipmentFinding{
+                EQV_FIRE_EXECUTOR_UNBOUND,
+                "weapon names an unregistered fire executor"});
         }
 
         // --- 2. No authored category (unit-spine join half missing). ---
