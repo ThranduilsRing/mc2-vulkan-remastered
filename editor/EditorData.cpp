@@ -100,6 +100,8 @@ bool EditorData::clear()
 	AssetThumbnailCache::clear();
 	EditorResetMissionCamera();
 	gEditorDataMoveDataReadyForFullSave = false;
+	GameMap = nullptr;  // MOVE owns the grid. A new mission has no mines to copy yet.
+	strcpy(missionScriptName, "M0101");
 	EditorDataTrace("EditorData::clear: move data marked not ready");
 
 	// ActionUndoMgr::instance is set by EditorInterface's constructor (it holds
