@@ -338,11 +338,12 @@ std::expected<void, LoadError> CommandHistory::setObjectiveScalar(NodeId id, std
         const auto wire = formatValue(spelling, Value{value});
         if (const auto* field = document_.find(id, actualKey)) {
             fit.replace(field->syntax.begin, field->syntax.end - field->syntax.begin, wire);
-            if (field->prefix != spec->prefix) {
+            if (!old->warning.empty()) {
+                // The syntax parser tolerates spacing that FitReader and the runtime reject: rewrite the declaration.
                 auto begin = fit.rfind('\n', field->syntax.begin);
                 begin = begin == fit.npos ? 0 : begin + 1;
-                while (fit[begin] == ' ' || fit[begin] == '\t') ++begin;
-                fit.replace(begin, field->prefix.size(), spec->prefix);
+                fit.replace(begin, field->syntax.begin - begin,
+                    std::string(spec->prefix) + " " + std::string(actualKey) + " = ");
             }
         } else {
             const auto nl = fit.find("\r\n") == fit.npos ? "\n" : "\r\n";
@@ -359,6 +360,8 @@ std::expected<void, LoadError> CommandHistory::setObjectiveScalar(NodeId id, std
         });
         if (field == decoded->fields.end() || field->opaque) return reject("reader_string_buffer_limit");
         if (field->value != Value{requested}) return reject("reader_conversion_changes_value");
+        const auto actual = FitReader(fit).read(block.name, spec->prefix, actualKey);
+        if (!actual || *actual != requested) return reject("reader_conversion_changes_value");
         return commitObjectiveFit(std::move(fit), "Objective " + std::string(key));
     }
     auto result = setScalar(id, actualKey, spec->prefix, std::move(value), "Objective " + std::string(key), true);

@@ -346,6 +346,18 @@ TEST_CASE("objectives/template add undoes the whole recipe and rejects partial a
     }
 }
 
+TEST_CASE("objectives/text apply repairs ignored declaration spacing")
+{
+    auto input = fixture();
+    input.insert(input.find("st Title") + 2, " ");
+    auto doc = MissionDocument::decode(input, packet(), "spacing", {}); REQUIRE(doc);
+    CommandHistory history(*doc);
+    REQUIRE(history.setObjectiveText(doc->objectives()[0].section, "Title", {false, "New title"}));
+    const auto saved = doc->fitBytes();
+    CHECK(FitReader(saved).read("Objective0", "st", "Title") == std::expected<Scalar, std::string_view>{std::string("New title")});
+    REQUIRE(history.undo()); CHECK(doc->fitBytes() == input);
+}
+
 TEST_CASE("objectives/text source apply is atomic and retains missing IDs and empty final lines")
 {
     auto doc = MissionDocument::decode(fixture(), packet(), "presentation", {}); REQUIRE(doc);
