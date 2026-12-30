@@ -1020,7 +1020,7 @@ void TreeAppearanceType::init (mc2::czstring fileName)
                     bool all = true;
                     for (size_t lod = 0; lod < 4 && all; ++lod) {
                         TG_TypeMultiShape probe;
-                        all = importOverrideRenderShape(*variant.levels[lod], variant.levels[lod]->sourceRelPath, treeBaseName, "tree maker", &probe);
+                        all = importOverrideGeometry(*variant.levels[lod], variant.levels[lod]->sourceRelPath, &probe) == 0 && probe.GetNumShapes() > 0;
                     }
                     if (all) { probeImports = true; break; }
                 }

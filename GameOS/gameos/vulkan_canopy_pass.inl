@@ -20,7 +20,7 @@ struct CanopyPass {
     mc2vk::OwnedBuffer stream;
     mc2vk::ResidentTextureRef scans;
     std::shared_ptr<const mc2::canopy::Chain> atlasChain;   // kept to reacquire a dropped atlas upload
-    unsigned atlasWaited=0;
+    unsigned atlasWaited=0, atlasRetryAt=1800;
     mc2vk::OwnedSampler sampler;
     struct Frame {
         VkImageResource ids;
@@ -262,8 +262,10 @@ static bool canopyTexturesResident(ColorPropIsland* s) {
     auto& textures=mc2vk::getOrCreateEngineVulkanContext().textures();
     auto& pass=*s->canopy;
     if (!textures.ready(pass.scans.get())) {
-        // A terminal upload failure leaves the placeholder for good: ask for the atlas again now and then.
-        if (++pass.atlasWaited%1800==0 && pass.atlasChain) {
+        // A dropped upload leaves no entry and the placeholder for good: ask again, backing off (the read and hash are costly).
+        if (++pass.atlasWaited>=pass.atlasRetryAt && pass.atlasChain && !textures.contains(pass.scans.get())) {
+            pass.atlasWaited=0;
+            pass.atlasRetryAt*=2;
             pass.scans={};
             pass.atlas(s,*pass.atlasChain);
         }
