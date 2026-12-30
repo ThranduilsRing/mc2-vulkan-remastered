@@ -277,6 +277,7 @@ public:
     uint32_t moverProbe = 0;                        // MC2_VK_RT_SELFTEST: 0 pending, 1 victim despawned, 2 done
     uint32_t moverTlasFailed = 0;                   // frame TLAS build failures (first three logged)
     uint64_t moverTlasFrame = ~0ull;
+    uint64_t moverMaskFrame = ~0ull;   // the frame recordMovers last built or kept the movers TLAS (the sun mask's boxes are of it)
     uint64_t moverProbeFrame = 0;
     uint32_t victimKey = 0, victimIndex = 0;
     float victimAnchor[3] = {};
@@ -1297,7 +1298,7 @@ bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ) {
     // The mover mask (mover_sun_mask.h): only for this frame's movers TLAS the boxes were made from, with a mover in it and a sun the shader will match; else every bit set (every ray traces).
     float sunNow[4]{};
     const bool sunRead = s.moverTlas && !s.moverTlasDirty && s.moverBoxesOk && s.moverLive != 0 && readMoverShadowSun(sunNow);
-    const bool maskOk = moverMaskReady(static_cast<bool>(s.moverTlas), s.moverTlasDirty, s.moverBoxesOk, s.moverLive, sunRead, s.moverTlasFrame, frame);
+    const bool maskOk = moverMaskReady(static_cast<bool>(s.moverTlas), s.moverTlasDirty, s.moverBoxesOk, s.moverLive, sunRead, s.moverMaskFrame, frame);
     if (maskOk) {
         if (const auto* store = gos_TerrainFieldStore(); store && store->heightVersion() != s.groundVersion) {
             s.groundVersion = store->heightVersion();
@@ -2666,6 +2667,7 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
     }
     if (!updateNeeded(static_cast<bool>(s.moverTlas), s.moverTlasDirty || !jobs.empty() || liveHash != s.liveHash)) {
         if (poseSkip && s.moverTlas && !s.moverTlasDirty) s.moverTlasFrame = frame;   // the retained TLAS is current for this frame (sunMoversReady)
+        if (s.moverTlas && !s.moverTlasDirty) s.moverMaskFrame = frame;   // kept, boxes and all: without this every ray traces while no mover is drawn
         logMoverLedger(*ctx, s, frame, s.moverLive);   // the retained TLAS: its instance count, live props included
         return;
     }
@@ -2773,7 +2775,7 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
                   instBase, s.moverTlas ? s.moverTlas.size() : 0, s.moverScratch.capacity());
     if (!ok && s.moverTlas) ctx->retire(std::move(s.moverTlas));   // never leave a TLAS whose build was not recorded this frame
     s.moverTlasDirty = !ok;
-    if (ok) s.moverTlasFrame = frame;
+    if (ok) s.moverTlasFrame = s.moverMaskFrame = frame;
     s.moverScratch.retireStale(*ctx);
     logMoverLedger(*ctx, s, frame, ok ? count : 0);
 }
