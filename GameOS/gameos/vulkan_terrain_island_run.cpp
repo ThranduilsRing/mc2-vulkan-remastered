@@ -797,6 +797,7 @@ static bool record_terrain_cmds(const TerrainRecPlan& p, VkCommandBuffer cb) {
     return p.embedded || vkEndCommandBuffer(cb) == VK_SUCCESS;
 }
 static bool g_groundLastOpen = false;   // MC2_GROUND_LAST: a scheduler has promised to drain (vulkan_ground_last.h)
+static uint32_t g_groundHeld = 0;       // frames whose ground colour really waited
 
 // MC2_TERRAIN_LEAN: bring the quad masks up to date, sort the patches whose classes changed, and write this frame's class commands. False (with
 // nothing changed in the plan) keeps the ordinary full-shader draw.
@@ -1099,6 +1100,7 @@ static bool record_terrain(TerrainIsland* s, mc2vk::VulkanContext& rctx, uint32_
             auto late = std::make_shared<const TerrainRecPlan>(plan);   // the slot's buffers it names stay until s->submitted[par] is past (submitted())
             s->groundLast[par].hold(rctx.frameContext().frame, [late](VkCommandBuffer cb) { record_ground_late(*late, cb); });
             plan.colourWaits = true;
+            ++g_groundHeld;
         }
     }
     recordOut = [plan = std::move(plan)](VkCommandBuffer cb) -> bool { return record_terrain_cmds(plan, cb); };
@@ -1603,8 +1605,14 @@ void open() {
 void close() {
     drain();
     g_groundLastOpen = false;
-    if (mc2::gate::get<"MC2_GROUND_LAST">() != 1) return;
+    const int mode = mc2::gate::get<"MC2_GROUND_LAST">();
     const uint64_t frame = mc2vk::getOrCreateEngineVulkanContext().tracker().frameNo();
+    if (mode == 2) {
+        static uint32_t frames = 0;
+        if (++frames % 100 == 0) vlog("[GROUND_LAST] mode=2 frame=%llu ground colour waited for the props in %u of %u frames", static_cast<unsigned long long>(frame), g_groundHeld, frames);
+        return;
+    }
+    if (mode != 1) return;
     static uint32_t told = 0, n = 0, late = 0;
     ++n; late += g_nextLast;
     const bool next = g_order.next(g_behindAtStart, cardBehind());
