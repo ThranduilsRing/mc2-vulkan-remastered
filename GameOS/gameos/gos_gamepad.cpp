@@ -10,7 +10,7 @@ namespace {
 struct Pad {
     SDL_Gamepad* g;
     uint32_t blocked = 0;
-    uint8_t taps[SDL_GAMEPAD_BUTTON_COUNT] = {};   // button-down events not yet shown, so a tap shorter than a frame still counts, each one
+    uint32_t taps[SDL_GAMEPAD_BUTTON_COUNT] = {};   // button-down events not yet shown, so a tap shorter than a frame still counts, each one
     bool blockLT = false, blockRT = false;
     uint32_t held = ~0u;   // what was held at the last poll; at first everything, so what is already down never counts as pressed
 };
@@ -104,11 +104,11 @@ void handleEvent(const SDL_Event& e) {
     if (e.type == SDL_EVENT_GAMEPAD_ADDED) openPad(e.gdevice.which);
     else if (e.type == SDL_EVENT_GAMEPAD_REMOVED) closePad(e.gdevice.which);
     else if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
-        for (Pad& p : s_pads) std::fill(std::begin(p.taps), std::end(p.taps), uint8_t{0});
+        for (Pad& p : s_pads) std::fill(std::begin(p.taps), std::end(p.taps), uint32_t{0});
     } else if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e.gbutton.button < SDL_GAMEPAD_BUTTON_COUNT) {
         for (Pad& p : s_pads)
             if (SDL_GetGamepadID(p.g) == e.gbutton.which)
-                if (p.taps[e.gbutton.button] < 255) ++p.taps[e.gbutton.button];
+                ++p.taps[e.gbutton.button];
     }
 }
 

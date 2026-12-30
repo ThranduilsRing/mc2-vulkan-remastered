@@ -140,6 +140,13 @@ TEST_CASE("virtual pad: hotplug, poll, detach") {
         downs += (state().buttons & BTN_X) != 0;
     }
     CHECK(downs == 3);
+    downs = 0;   // a long queue is not capped: 511 taps, 511 presses
+    for (int i = 0; i < 511; ++i) handleEvent(tap);
+    for (int i = 0; i < 1100; ++i) {
+        poll();
+        downs += (state().buttons & BTN_X) != 0;
+    }
+    CHECK(downs == 511);
     handleEvent(tap);
     tap.type = SDL_EVENT_WINDOW_FOCUS_LOST;
     handleEvent(tap);
