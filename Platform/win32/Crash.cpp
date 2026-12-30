@@ -1124,7 +1124,8 @@ extern "C" void crashbundle_init(void)
         const auto journalDir = std::filesystem::path(g_cfg.exe_dir) / "debug_state";
         std::error_code journalEc;
         std::filesystem::create_directories(journalDir, journalEc);
-        if (g_content.init((journalDir / "crash_content.jsonl").string()))
+        const auto journal = "crash_content_" + std::to_string(GetCurrentProcessId()) + ".jsonl";
+        if (g_content.init((journalDir / journal).string()))
             g_content.mod("base", -1);
         record_orphaned_sessions(journalDir);
     } catch (...) {}
