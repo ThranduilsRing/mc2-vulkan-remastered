@@ -11,6 +11,7 @@ ControlGui.h			: Interface for the ControlGui component.  This thing holds the t
 #ifndef GAMETACMAP_H
 #include <memory>
 #include <vector>
+#include "call_in_rp.h"
 #include"gametacmap.h"
 #endif
 
@@ -274,6 +275,7 @@ class ControlGui
 		bool	isAddingVehicle(){ return addingVehicle; }
 		bool	isAddingAirstrike() { return addingArtillery; }
 		bool	isAddingSalvage() { return addingSalvage; }
+		mc2::PendingSupport	pendingSupport();   // the paid purchase waiting for placement (a save writes it as not yet bought)
 		bool	isButtonPressed( int ID ) { return getButton( ID )->state & ControlButton::PRESSED; }
 		bool	getMines();
 		bool	getSalvage();

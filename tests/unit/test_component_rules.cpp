@@ -394,3 +394,22 @@ TEST_CASE("components/the type column finds its form in any case, an unknown wor
     CHECK(formOf("bulk").value_or(-1) == 19);
     for (const char* text : {"undefined", "Energy", ""}) CHECK_FALSE(formOf(text).has_value());
 }
+TEST_CASE("components/a save written before placement gives the purchase back once") {
+    const long costs[] = {7000, 8000, 3000};
+    const bool none[] = {false, false, false};
+    const bool large[] = {true, false, false};
+    mc2::StrikeCounts rp;
+    // 22000 RP minus the 7000 airstrike: the snapshot holds 22000 again; placed or dispatched (adding false) holds nothing back.
+    CHECK(mc2::pendingSupport(true, rp, large, costs, 3, 0).points == 7000);
+    CHECK(mc2::pendingSupport(false, rp, large, costs, 3, 0).points == 0);
+    CHECK(mc2::pendingSupport(true, rp, none, costs, 3, 0).points == 0);
+    // A support-page entry is the only thing selected: its cost comes back, no strike count moves.
+    const auto page2 = mc2::pendingSupport(true, rp, none, costs, 3, 2500);
+    CHECK((page2.points == 2500 && page2.strikeButton == -1));
+    // With strike counts the button's strike returns, no RP.
+    mc2::StrikeCounts counts;
+    counts.load([](const char*, long& n) { n = 2; return true; });
+    const auto strike = mc2::pendingSupport(true, counts, large, costs, 3, 0);
+    CHECK((strike.points == 0 && strike.strikeButton == 0));
+    CHECK(mc2::pendingSupport(false, counts, large, costs, 3, 0).strikeButton == -1);
+}

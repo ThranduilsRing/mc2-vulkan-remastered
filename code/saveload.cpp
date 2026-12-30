@@ -231,9 +231,14 @@ void Mission::save (mc2::czstring saveFileName)
 	tempFile.writeBlock( "MissionSettings" );
 	tempFile.writeIdString( "MissionName"						, missionFileName);
 	tempFile.writeIdFloat( "TimeLimit"							, m_timeLimit );
-	tempFile.writeIdLong( "ResourcePoints"						, LogisticsData::instance->getResourcePoints() );
+	// A purchase still waiting for placement is saved as not yet bought: the reload has no placement in progress to spend it on.
+	const mc2::PendingSupport pending = missionInterface ? missionInterface->getControlGui()->pendingSupport() : mc2::PendingSupport{};
+	mc2::StrikeCounts savedStrikes = LogisticsData::instance->strikes;
+	if ( pending.strikeButton >= 0 )
+		++savedStrikes.left[pending.strikeButton];
+	tempFile.writeIdLong( "ResourcePoints"						, LogisticsData::instance->getResourcePoints() + pending.points );
 	tempFile.writeIdUChar( "scenarioTuneNum"					, missionTuneNum );
-	LogisticsData::instance->strikes.save([&](const char* key, long n) { tempFile.writeIdLong(key, n); });
+	savedStrikes.save([&](const char* key, long n) { tempFile.writeIdLong(key, n); });
 
 	tempFile.writeIdLong("OperationId"							, operationId);
 	tempFile.writeIdLong("MissionId"							, missionId);

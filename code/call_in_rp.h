@@ -15,6 +15,13 @@ inline long cancel(int& selected, std::size_t entryCount, CostOf costOf) {
 inline void placed(int& selected) { selected = -1; }
 }
 namespace mc2 {
+// A purchase that is paid but not yet placed: the RP it cost, and the strike-count button it used (-1 = none).
+struct PendingSupport {
+    long points = 0;
+    int strikeButton = -1;
+};
+}
+namespace mc2 {
 // A mission that names strike counts pays with them, not with RP (MechCommander 1). Index = support button.
 struct StrikeCounts {
     struct Kind { const char* key; const char* label; int button; };
@@ -39,4 +46,17 @@ struct StrikeCounts {
     }
     bool affords(int button, long cost, long points) const { return on ? left[button] > 0 || button == 7 : cost <= points; }
 };
+// The purchase paid for and not yet placed. pressed[i] = stock button i is selected; page2Cost = the selected support-page entry's cost (0 = none).
+// Nothing is pending once the craft is placed or dispatched (adding is false then).
+inline PendingSupport pendingSupport(bool adding, const StrikeCounts& strikes, const bool* pressed, const long* costs, int buttons, long page2Cost) {
+    PendingSupport pending;
+    if (!adding) return pending;
+    for (int i = 0; i < buttons; ++i) {
+        if (!pressed[i]) continue;
+        if (strikes.on) pending.strikeButton = i;
+        else pending.points += costs[i];
+    }
+    pending.points += page2Cost;
+    return pending;
+}
 }
