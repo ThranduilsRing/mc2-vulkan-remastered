@@ -834,7 +834,14 @@ std::expected<void, long> LogisticsData::probeSavedVariants(FitIniFile& file)
 		return preflightModCampaignSave(file);   // load() rebuilds the catalogue first; the same throwaway-catalogue check, before teardown
 	VARIANT_LIST scratchVariants;
 	std::vector<LayoutNote> scratchNotes;
-	return live.readSavedVariants(file, scratchVariants, scratchNotes);
+	if (auto read = live.readSavedVariants(file, scratchVariants, scratchNotes); !read)
+		return read;
+	if (auto lost = live.firstUnrestorableMech(file, scratchVariants); !lost.empty())
+	{
+		missingPackName() = std::move(lost);   // load() refuses the same save after teardown: say so before it
+		return std::unexpected(CAMPAIGN_SAVE_PACK_MISSING);
+	}
+	return {};
 }
 
 std::expected<void, long> LogisticsData::preflightModCampaignSave(FitIniFile& file)
