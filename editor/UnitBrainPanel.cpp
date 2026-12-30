@@ -293,6 +293,7 @@ void UnitBrainPanel::HandleRouteMove(Camera* eye, int screenX, int screenY)
 	const float dx = static_cast<float>(screenX - s_routeScreenX), dy = static_cast<float>(screenY - s_routeScreenY);
 	point.x += (py.y * dx - py.x * dy) / det;
 	point.y += (px.x * dy - px.y * dx) / det;
+	if (!Terrain::IsValidTerrainPosition(point)) return;
 	if (land) point.z = land->getTerrainElevation(point);
 	MoveRoutePoint(point.x, point.y, point.z);
 	s_routeScreenX = screenX; s_routeScreenY = screenY;
@@ -316,6 +317,7 @@ void UnitBrainPanel::MoveRoutePoint(float worldX, float worldY, float worldZ)
 	if (!s_routeDrag || !unit || !unit->isSelected()) { EndWaypointPlace(); return; }
 	auto points = unit->getWaypoints();
 	if (s_routePoint < 0 || static_cast<size_t>(s_routePoint) >= points.size()) return;
+	if (!std::isfinite(worldZ) || !Terrain::IsValidTerrainPosition(glm::vec3(worldX, worldY, worldZ))) return;
 	if (points[s_routePoint] == glm::vec3(worldX, worldY, worldZ)) return;
 	s_routeMoved = true;
 	points[s_routePoint] = glm::vec3(worldX, worldY, worldZ);
@@ -346,6 +348,7 @@ bool UnitBrainPanel::HandlePlacementClick( float worldX, float worldY, float wor
 	}
 	if (unit->getWaypointCount() >= 8) return true;
 	glm::vec3 wp; wp.x = worldX; wp.y = worldY; wp.z = worldZ;
+	if (!std::isfinite(worldZ) || !Terrain::IsValidTerrainPosition(wp)) return true;
 	applyOrderEdit( unit, [&]() {
 		// Adding a path implies an order — default a None unit to PATROL on first point.
 		if ( unit->getOrderType() == Unit::ORDER_NONE )
