@@ -510,6 +510,11 @@ void InitializeGameEngine()
 			if (Camera::MIN_ORTHO < 0.0f)
 				Camera::MIN_ORTHO = 0.0f;
 
+			if (Camera::MIN_PERSPECTIVE > Camera::MAX_PERSPECTIVE)
+				std::swap(Camera::MIN_PERSPECTIVE, Camera::MAX_PERSPECTIVE);
+			if (Camera::MIN_ORTHO > Camera::MAX_ORTHO)
+				std::swap(Camera::MIN_ORTHO, Camera::MAX_ORTHO);
+
 			result = systemFile->readIdFloat("AltitudeMinimum",Camera::AltitudeMinimum);
 			if (result != NO_ERR)
 				Camera::AltitudeMinimum = 560.0f;
@@ -645,8 +650,11 @@ void InitializeGameEngine()
 	}
 	
 	prefs->close();
-	
+
 	prefs.reset();
+
+	userInput->setMouseDoubleClickThreshold(doubleClickThreshold);
+	userInput->setMouseDragThreshold((float)dragThreshold);
 
 
 
