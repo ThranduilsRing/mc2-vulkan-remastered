@@ -469,7 +469,7 @@ void languageDirective (void) {
 			long openErr = ABL_NO_ERR;
 
 			// The include sits next to the including file (abl_include_path.h; doctest test_abl_include_path.cpp).
-			const std::string fullPath = ablIncludePath(SourceFiles[0], fileName);
+			const std::string fullPath = ablIncludePath(SourceFiles[FileNumber >= 0 ? FileNumber : 0], fileName);
 			if ((openErr = openSourceFile(fullPath.c_str())) != ABL_NO_ERR) {
 				syntaxError(ABL_ERR_SYNTAX_SOURCE_FILE_OPEN);
 				curToken = TKN_ERROR;
