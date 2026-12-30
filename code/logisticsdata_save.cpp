@@ -19,6 +19,7 @@
 #include "purchase_catalog.h"
 #include "inventory_restore.h"
 #include "economy_rules.h"
+#include "menu_save.h"
 #include "net/runtime.h"
 #include "objective_script_bridge.h"
 #include "gvehicl.h"
@@ -268,6 +269,8 @@ long	LogisticsData::save( FitIniFile& file, bool afterMission )
 	// from [General]). Written before missionInfo->save, which ends in its own [AdditionalPurchaseFiles]/[GameRules] blocks.
 	file.writeIdString( "ActiveMod", PlayerFrontEnd::saveModField( PlayerFrontEnd::activeModId() ).c_str() );
 	file.writeIdString( "ModDeps", PlayerFrontEnd::saveModField( mc2::mods::dependencies(PlayerFrontEnd::activeModDeps(), rules().mods, mc2::mods::catalogue("mods")) ).c_str() );
+	// An extra key MC2 never reads: the playthrough whose after-mission saves this one may replace (menu_save.h). A save from before it keeps none.
+	if ( !mc2::campaignPlaythrough.empty() ) file.writeIdString( "Playthrough", mc2::campaignPlaythrough.c_str() );
 
 	// save the campaign info
 	missionInfo->save( file, mc2::career::homeSaveLabel( career ) );
@@ -549,6 +552,7 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 	layoutNotes = std::move(savedNotes);
 
 	file.seekBlock("General");
+	mc2::campaignPlaythrough = objective_text::readPlain( file, "Playthrough" ).value_or( std::string() );   // "" for a save from before the key
 	long pilotCount = 0, inventoryCount = 0;
 	file.readIdLong( "PilotCount", pilotCount );
 	file.readIdLong( "InventoryCount", inventoryCount );

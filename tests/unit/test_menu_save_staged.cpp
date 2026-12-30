@@ -185,6 +185,33 @@ TEST_CASE("autosave name: another campaign keeps the earlier campaign's file (12
     CHECK(name(true, "campaign.fit", "x_stock") == "Auto m1_x_stock_campaign_2");
 }
 
+TEST_CASE("autosave name: two playthroughs of one campaign keep two files, one playthrough replaces its own (1789)") {
+    std::map<std::string, mc2::AutosaveOwner> disk;
+    const auto pick = [&](const char* playthrough) {
+        return mc2::autosaveName("Auto m1", true, "data/campaign/campaign.fit", "-",
+            [&](const std::string& n) { return disk.count(n) ? disk[n] : mc2::AutosaveOwner{}; }, playthrough);
+    };
+    disk["Auto m1"] = {"data/campaign/campaign.fit", "-", true, true, false, "aaaa"};
+    const auto other = pick("bbbb");   // a second start of the same campaign
+    CHECK(other.name == "Auto m1_campaign");
+    CHECK_FALSE(other.overwrite);
+    disk[other.name] = {"data/campaign/campaign.fit", "-", true, true, false, "bbbb"};
+    const auto again = pick("bbbb");
+    CHECK(again.name == "Auto m1_campaign");
+    CHECK(again.overwrite);
+    const auto first = pick("aaaa");
+    CHECK(first.name == "Auto m1");
+    CHECK(first.overwrite);
+    CHECK(pick("").name == "Auto m1_campaign_2");   // a game from a save without the key owns neither
+
+    disk.clear();
+    disk["Auto m1"] = {"data/campaign/campaign.fit", "-", true, true};   // a save from before the key
+    const auto old = pick("");
+    CHECK(old.name == "Auto m1");   // empty equals empty: replaced as before
+    CHECK(old.overwrite);
+    CHECK(pick("cccc").name == "Auto m1_campaign");   // a new start leaves it alone
+}
+
 TEST_CASE("menu save: a typed name loses the characters Windows refuses, before the overwrite question (1189 B1)") {
     const struct { const char* typed; const char* saved; } rows[] = {
         {"24/12", ""},

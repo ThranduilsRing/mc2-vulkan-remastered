@@ -8,6 +8,8 @@
 #include "logisticsmissioninfo.h"
 #undef private
 #include "inifile.h"
+#include "menu_save.h"
+#include "objective_text.h"
 #include "paths.h"
 #include "rules_switch.h"
 
@@ -15,6 +17,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <sstream>
 #include <string>
 
@@ -480,4 +483,132 @@ TEST_CASE("campaign skip (1196): Go on never calls setMissionCompleted, and the 
     CHECK(ask.find("missionResults->afterWin=true;") != std::string::npos);          // the autosave of a win's name, not _retry (1189)
     CHECK(ask.find("setMissionCompleted(") == std::string::npos);
     CHECK(lg.find("if(skipAskOpen)LogisticsOKDialog::instance()->render();") != std::string::npos);
+}
+
+namespace {
+
+// 1789: the after-mission saves of the stock campaign as the save folder holds them (name -> file text). The owner is read back from the
+// file with the keys MissionResults' readOwner reads (an AfterMissionSave's CampaignFile, ActiveMod and Playthrough).
+struct AutosaveFolder {
+    std::map<std::string, std::string> files;
+    ~AutosaveFolder() { std::remove(kSave); }
+    static std::string text(const std::string& playthrough, const std::string& pilot) {
+        return "[General]\r\nl AfterMissionSave = 1\r\nst ActiveMod = \"-\"\r\nst CampaignFile = \"data/campaign/campaign.fit\"\r\n" +
+               (playthrough.empty() ? std::string() : "st Playthrough = \"" + playthrough + "\"\r\n") + "st PlayerName = \"" + pilot +
+               "\"\r\nl Group = 0\r\n";
+    }
+    bool open(const std::string& name, FitIniFile& in) {
+        const auto it = files.find(name);
+        if (it == files.end()) return false;
+        writeText(kSave, it->second);
+        return in.open(kSave) == NO_ERR && in.seekBlock("General") == NO_ERR;
+    }
+    mc2::AutosaveOwner owner(const std::string& name) {
+        mc2::AutosaveOwner o;
+        o.present = files.count(name) != 0;
+        FitIniFile in;
+        long mark = 0;
+        if (open(name, in) && in.readIdLong("AfterMissionSave", mark) == NO_ERR && mark == 1) {
+            o.marked = true;
+            o.campaign = objective_text::readPlain(in, "CampaignFile").value_or("");
+            o.mod = objective_text::readPlain(in, "ActiveMod").value_or("");
+            o.playthrough = objective_text::readPlain(in, "Playthrough").value_or("");
+        }
+        return o;
+    }
+    std::string pilot(const std::string& name) {
+        FitIniFile in;
+        return open(name, in) ? objective_text::readPlain(in, "PlayerName").value_or("") : std::string();
+    }
+    // The autosave after a won m1 of the running playthrough ("" = a game loaded from a save written before the key).
+    mc2::AutosaveTarget save(const std::string& playthrough, const std::string& pilotName) {
+        const auto target = mc2::autosaveName("auto m1", true, "data/campaign/campaign.fit", "-",
+                                              [&](const std::string& n) { return owner(n); }, playthrough);
+        REQUIRE_FALSE(target.name.empty());
+        files[target.name] = text(playthrough, pilotName);
+        return target;
+    }
+};
+
+}
+
+TEST_CASE("campaign playthrough (1789): two starts of one campaign with different pilots both keep their save of a mission, also after a restart") {
+    AutosaveFolder folder;
+    const std::string alpha = mc2::newPlaythroughId(), bravo = mc2::newPlaythroughId();
+    REQUIRE_FALSE(alpha.empty());
+    REQUIRE(alpha != bravo);   // each New Campaign is its own playthrough
+
+    const auto first = folder.save(alpha, "Alpha");
+    CHECK(first.name == "auto m1");
+    CHECK_FALSE(first.overwrite);
+    const auto second = folder.save(bravo, "Bravo");   // the same mission won by the second start
+    CHECK(second.name != first.name);
+    CHECK_FALSE(second.overwrite);
+    CHECK(folder.pilot(first.name) == "Alpha");
+    CHECK(folder.pilot(second.name) == "Bravo");
+
+    // Restart: each start loads its own save, which hands its playthrough back, and wins m1 again.
+    const std::string alphaLoaded = folder.owner(first.name).playthrough, bravoLoaded = folder.owner(second.name).playthrough;
+    CHECK(alphaLoaded == alpha);
+    CHECK(bravoLoaded == bravo);
+    const auto bravoAgain = folder.save(bravoLoaded, "Bravo");
+    const auto alphaAgain = folder.save(alphaLoaded, "Alpha");
+    CHECK(bravoAgain.name == second.name);
+    CHECK(bravoAgain.overwrite);
+    CHECK(alphaAgain.name == first.name);
+    CHECK(alphaAgain.overwrite);
+    CHECK(folder.files.size() == 2);
+    CHECK(folder.pilot(first.name) == "Alpha");
+    CHECK(folder.pilot(second.name) == "Bravo");
+}
+
+TEST_CASE("campaign playthrough (1789): a save from before the id goes on writing its own file under its own name") {
+    AutosaveFolder folder;
+    folder.files["auto m1"] = AutosaveFolder::text("", "Old");
+    const auto old = folder.save("", "Old");
+    CHECK(old.name == "auto m1");
+    CHECK(old.overwrite);
+
+    const auto fresh = folder.save(mc2::newPlaythroughId(), "New");   // a new start next to it leaves the old file alone
+    CHECK(fresh.name != "auto m1");
+    CHECK(folder.pilot("auto m1") == "Old");
+
+    const auto oldAgain = folder.save("", "Old");
+    CHECK(oldAgain.name == "auto m1");
+    CHECK(oldAgain.overwrite);
+    CHECK(folder.pilot(fresh.name) == "New");
+    CHECK(folder.files.size() == 2);
+}
+
+TEST_CASE("campaign playthrough (1789): the key is extension text; a campaign save that carries it loads as one without it") {
+    Campaign c;
+    writeSave("st Playthrough = \"0123456789abcdef\"\r\nl CompletedMissions = 1\r\nl Mission0 = 1\r\nst MissionFileName = \"m2\"\r\n");
+    LogisticsMissionInfo with;
+    Campaign::load(with);
+    writeSave("l CompletedMissions = 1\r\nl Mission0 = 1\r\nst MissionFileName = \"m2\"\r\n");
+    LogisticsMissionInfo without;
+    Campaign::load(without);
+    CHECK(with.currentMissionName == without.currentMissionName);
+    CHECK(with.getCBills() == without.getCBills());
+    CHECK(with.groups[0].infos[1]->completed);
+}
+
+TEST_CASE("campaign playthrough (1789): New Campaign mints the id, every save writes it, a load and the autosave owner read it (source pin)") {
+    const std::string data = readSource("code/logisticsdata.cpp");
+    const std::string start = between(data, "boolLogisticsData::startNewCampaign(", "voidLogisticsData::startMultiPlayer()");
+    CHECK(start.find("mc2::campaignPlaythrough=mc2::newPlaythroughId();") != std::string::npos);
+    // A multiplayer game and a solo mission are no playthrough of the campaign before them.
+    CHECK(between(data, "voidLogisticsData::startMultiPlayer()", "voidLogisticsData::setPurchaseFile(").find("mc2::campaignPlaythrough.clear();") != std::string::npos);
+    CHECK(between(data, "voidLogisticsData::setSingleMission(", "boolLogisticsData::isSingleMission()").find("mc2::campaignPlaythrough.clear();") != std::string::npos);
+    const std::string src = readSource("code/logisticsdata_save.cpp");
+    const std::string saveFn = between(src, "LogisticsData::save(FitIniFile&file,boolafterMission)", "LogisticsData::resetCampaignRoster");
+    const auto written = saveFn.find("file.writeIdString(\"Playthrough\",mc2::campaignPlaythrough.c_str())");
+    REQUIRE(written != std::string::npos);
+    CHECK(written > saveFn.find("file.writeBlock(\"General\")"));
+    CHECK(written < saveFn.find("missionInfo->save("));   // in [General], before the blocks missionInfo->save opens
+    const std::string loadFn = between(src, "LogisticsData::load(FitIniFile&file)", "LogisticsData::loadVariant");
+    CHECK(loadFn.find("mc2::campaignPlaythrough=objective_text::readPlain(file,\"Playthrough\").value_or(std::string());") != std::string::npos);
+    const std::string results = readSource("code/missionresults.cpp");
+    CHECK(results.find("owner.playthrough=objective_text::readPlain(old,\"Playthrough\")") != std::string::npos);
+    CHECK(results.find("readOwner,campaignPlaythrough)") != std::string::npos);
 }
