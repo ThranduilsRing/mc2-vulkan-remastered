@@ -462,10 +462,7 @@ void EditorInterface::handleLeftButtonUp( int PosX, int PosY )
 	if ( m_pDragObject )
 	{
 		if ( m_dragObjMoved && m_pDragAction )
-		{
-			m_pDragAction->updateNotedObjectPositions();
 			undoMgr.AddAction( m_pDragAction );
-		}
 		else
 			delete m_pDragAction;
 		m_pDragAction = nullptr;
