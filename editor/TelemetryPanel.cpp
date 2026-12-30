@@ -82,10 +82,10 @@ void TelemetryPanel::Draw()
     if (ActionUndoMgr::instance != nullptr)
     {
         ActionUndoMgr* um = ActionUndoMgr::instance;
-        const int pos   = um->GetCurrentPosition();
+        const int undo  = um->GetCurrentPosition() + 1;
         const int count = um->GetActionCount();
-        const int redo  = (count > pos) ? (count - pos) : 0;
-        ImGui::Text("Undo depth: %d", pos);
+        const int redo  = count - undo;
+        ImGui::Text("Undo depth: %d", undo);
         ImGui::Text("Redo depth: %d", redo);
         if (um->HaveUndo())
         {
