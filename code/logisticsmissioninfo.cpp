@@ -463,6 +463,7 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file, const mc
 	// reset rp
 	file.readIdLong( "CBills", CBills );
 	creditedAllowance = 0;
+	// A save from before this key and written after an advance cannot be told apart from one that holds the allowance: it loads as it always did.
 	// Written only when the current mission was named by advancing, without its allowance in the balance; an older save has none and holds it.
 	bool allowancePending = false;
 	file.readIdBoolean( "AllowancePending", allowancePending );

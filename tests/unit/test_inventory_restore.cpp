@@ -315,6 +315,7 @@ struct MasterComponent {
     static inline int freed = 0, saveWeapons = 99;
     static void freeMasterList() { masterList = nullptr; ++freed; }
 };
+bool equipmentAddPublishes() { return true; }   // the target package supplies equipment ADD rows
 struct Chassis {
     const mc2pkg::PackageChassis* getPackage() const { return nullptr; }
 };

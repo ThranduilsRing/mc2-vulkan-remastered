@@ -741,6 +741,8 @@ std::expected<void, long> LogisticsData::readSavedVariants(
 	return {};
 }
 
+bool equipmentAddPublishes();   // logisticsdata_init.cpp
+
 std::expected<void, long> LogisticsData::preflightModCampaignSave(FitIniFile& file)
 {
 	if (auto validated = validateCampaignSave(file); !validated)
@@ -762,26 +764,30 @@ std::expected<void, long> LogisticsData::preflightModCampaignSave(FitIniFile& fi
 	struct RestoreProbeGlobals {
 		PackageChassisRegistrySnapshot packages = packageChassisSnapshotRegistry();
 		EquipmentAddFillSnapshot equipment = equipmentSnapshotAddFill();
-		decltype(MasterComponent::masterList) master = std::exchange(MasterComponent::masterList, nullptr);
-		long size = std::exchange(MasterComponent::numComponents, 0L);
+		bool isolate = equipmentAddPublishes();   // without the ADD pass the running table is what the load right after validates with
+		bool masterWasEmpty = !MasterComponent::masterList;
+		decltype(MasterComponent::masterList) master = isolate ? std::exchange(MasterComponent::masterList, nullptr) : nullptr;
+		long size = isolate ? std::exchange(MasterComponent::numComponents, 0L) : 0L;
 		long arm = MasterComponent::armActuatorID, leg = MasterComponent::legActuatorID;
 		long clan = MasterComponent::clanAntiMissileSystemID, sphere = MasterComponent::innerSphereAntiMissileSystemID;
 		bool accepted = false;
 		~RestoreProbeGlobals() {
-			if (!accepted || master) {
-				MasterComponent::freeMasterList();   // the probe's own table
-				MasterComponent::masterList = master;
-				MasterComponent::numComponents = size;
-				MasterComponent::armActuatorID = arm;
-				MasterComponent::legActuatorID = leg;
-				MasterComponent::clanAntiMissileSystemID = clan;
-				MasterComponent::innerSphereAntiMissileSystemID = sphere;
+			if (!accepted || isolate) {
+				if (isolate || masterWasEmpty) {
+					MasterComponent::freeMasterList();   // the probe's own table
+					MasterComponent::masterList = master;
+					MasterComponent::numComponents = size;
+					MasterComponent::armActuatorID = arm;
+					MasterComponent::legActuatorID = leg;
+					MasterComponent::clanAntiMissileSystemID = clan;
+					MasterComponent::innerSphereAntiMissileSystemID = sphere;
+				}
 				equipmentRestoreAddFill(std::move(equipment));
 			}
 			if (!accepted) packageChassisRestoreRegistry(std::move(packages));
 		}
 	} globals;
-	if (globals.master) equipmentRestoreAddFill({});   // the running package's rows must not stand in for the target's
+	if (globals.isolate) equipmentRestoreAddFill({});   // the running package's rows must not stand in for the target's
 	auto* previous = std::exchange(instance, nullptr);
 	struct RestoreInstance {
 		LogisticsData* previous;
