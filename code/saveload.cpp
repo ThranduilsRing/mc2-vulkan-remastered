@@ -552,7 +552,7 @@ void Part::Load (FitIniFilePtr file, long partNum)
 	if (result != NO_ERR)
 		STOP(("Part %d CommanderId missing from In-Mission Save",partNum));
 
-	result = file->readIdChar("SquadId",squadId);
+	result = file->readIdInt("SquadId",squadId);
 	if (result != NO_ERR)
 		STOP(("Part %d SquadId missing from In-Mission Save",partNum));
 

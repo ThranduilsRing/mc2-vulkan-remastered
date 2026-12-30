@@ -363,7 +363,7 @@ void Mission::loadParts(MissionLoadFrame& f) {
 					if (haveWID)
 						parts[i].objectWID = savedWID;
 					if (haveSquad)
-						parts[i].squadId = static_cast<char>(savedSquad);
+						parts[i].squadId = savedSquad;
 				}
 			}
 
