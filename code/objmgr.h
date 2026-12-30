@@ -329,7 +329,7 @@ class GameObjectManager {
 
 		~GameObjectManager (void);
 		
-		void init (mc2::czstring objTypeDataFile, long objTypeCacheSize, long objCacheSize);
+		[[nodiscard]] long init (mc2::czstring objTypeDataFile, long objTypeCacheSize, long objCacheSize);
 
 		void setNumObjects (long nMechs,
 							long nVehicles,

@@ -165,7 +165,7 @@ void GameObjectManager::init (void) {
 
 //---------------------------------------------------------------------------
 
-void GameObjectManager::init (mc2::czstring objTypeDataFile, long objTypeHeapSize, long objHeapSize) {
+long GameObjectManager::init (mc2::czstring objTypeDataFile, long objTypeHeapSize, long objHeapSize) {
 
 	// The previous manager goes first (its destroy() deletes the static type/object heaps the new init() recreates).
 	ownedTypeManager.reset();
@@ -173,9 +173,7 @@ void GameObjectManager::init (mc2::czstring objTypeDataFile, long objTypeHeapSiz
 	objTypeManager = ownedTypeManager.get();
 	if (!objTypeManager)
 		Fatal(0, " GameObjectManager.init: unable to create objTypeManager ");
-	long result = objTypeManager->init(objTypeDataFile, objTypeHeapSize, objHeapSize);
-	if (result != NO_ERR)
-		return; // The type manager logged the pak failure and remains empty.
+	return objTypeManager->init(objTypeDataFile, objTypeHeapSize, objHeapSize);	// on failure the type manager logged the pak failure and remains empty
 }
 
 //---------------------------------------------------------------------------

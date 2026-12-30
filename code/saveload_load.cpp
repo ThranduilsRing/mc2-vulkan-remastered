@@ -93,8 +93,9 @@ void Mission::loadAblAndManagers(MissionLoadFrame& f) {
 	ObjectManager = new GameObjectManager;
 	if (!ObjectManager)
 		Fatal(0, " Mission.init: unable to create ObjectManager ");
-	ObjectManager->init("object2", 716799, 3072000);
-	gosASSERT(result == NO_ERR);
+	result = ObjectManager->init("object2", 716799, 3072000);
+	if (result != NO_ERR)
+		Fatal(0, " Save restoration: cannot open object2.pak ");
 
 	ObjectManager->initCollisionSystem(&missionFile);
 }
