@@ -6,7 +6,6 @@
 #include "pilot_drive.h"
 #include "pilot_drive_core.h"
 #include "mover_sim_rules.h"
-#include "jump_target.h"
 
 
 
@@ -80,12 +79,7 @@ bool BattleMech::updateJump (void) {
 		lastJumpTime = scenarioTime;
 		MovePathPtr path = pilot->getMovePath();
 		pilot->resumePath();
-		// Only the order that launched this jump completes with it; a replacement order given in flight is left alone.
-		TacticalOrderPtr launching = pilot->getCurTacOrder();
-		const bool launchingOrderStands = (MPlayer && !MPlayer->isServer()) || (launching->isJumpOrder() &&
-			launching->moveParams.wayPath.points[0] == jumpGoal.x && launching->moveParams.wayPath.points[1] == jumpGoal.y);
-		if (launchingOrderStands)
-			path->curStep++;
+		path->curStep++;
 
 		// Let's record our last valid position, in case we need to
 		// crawl back from impassable terrain we get knocked onto.
@@ -95,15 +89,7 @@ bool BattleMech::updateJump (void) {
 
 		pilotingCheck(PILOTCHECK_SITUATION_JUMPING);
 		
-		if (launchingOrderStands)
-			pilot->getCurTacOrder()->setStage(3);	//We're done.
-		if (queueStartAfterLanding) {
-			queueStartAfterLanding = false;
-			if (!pilot->getExecutingTacOrderQueue() && pilot->getNumTacOrdersQueued()) {
-				pilot->setExecutingQueue(true);
-				pilot->executeTacOrderQueue();
-			}
-		}
+		pilot->getCurTacOrder()->setStage(3);	//We're done.
 		return(true);
 	}
 
@@ -717,19 +703,11 @@ void BattleMech::setControlSettings (float& newRotate, char& newThrottleSetting,
 		}
 	else {
 		if (pilot->getCurTacOrder()->isJumpOrder() && !inJump) {
-			const auto& wp = pilot->getCurTacOrder()->moveParams.wayPath.points;
-			const glm::vec3 landing(wp[0], wp[1], wp[2]);
-			int cellR = 0, cellC = 0;
-			land->worldToCell(landing, cellR, cellC);
-			if (!jumpTargetValid(true, GameMap->getPassable(cellR, cellC), position, landing, getJumpRange())) {
-				// Out of range at takeoff (the queue's start point moved): refuse the launch and end the order without consuming a path step.
-				pilot->getCurTacOrder()->setStage(3);
-			}
-			else {
-				newGestureStateGoal = 6;
-				jumpGoal = landing;
-				appearance->setJumpParameters(jumpGoal);
-			}
+			newGestureStateGoal = 6;
+			jumpGoal.x = pilot->getCurTacOrder()->moveParams.wayPath.points[0];
+			jumpGoal.y = pilot->getCurTacOrder()->moveParams.wayPath.points[1];
+			jumpGoal.z = pilot->getCurTacOrder()->moveParams.wayPath.points[2];
+			appearance->setJumpParameters(jumpGoal);
 		}
 	}
 

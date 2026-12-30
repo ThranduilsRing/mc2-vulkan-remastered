@@ -11,7 +11,6 @@
 #include "game_rules.h"
 #include "mc2fmt.h"
 #include "score_sort.h"
-#include "jump_target.h"
 #include "component_rules.h"
 #include "mission_init_caps.h"
 #include "../GameOS/gameos/utils/mc2log.h"
@@ -97,22 +96,12 @@ if (queuePlayerOrder)
 			GameObjectPtr target = tacOrder.getTarget();
 			if (target && target->isMover() && (target->getTeam() == getTeam()))
 				canJump = false;
-			// A jump order replacing the one in flight is refused: the landing completes the launching order (mech_move.cpp updateJump); queued jumps wait their turn.
-			if (!queuePlayerOrder && isJumping())
+			if (getJumpRange() < distanceFrom(tacOrder.getWayPoint(0)))
 				canJump = false;
-			{
-				// A queued jump starts from the preceding queued destination, not from where the mech stands now.
-				glm::vec3 from = getPosition();
-				TacticalOrder previous;
-				if (queuePlayerOrder && pilot && !pilot->peekQueuedTacOrder(-1, &previous))
-					from = previous.getWayPoint(0);
-				bool passable = true;
-				if (getObjectClass() == BATTLEMECH) {
-					int cellR = 0, cellC = 0;
-					land->worldToCell(tacOrder.getWayPoint(0), cellR, cellC);
-					passable = GameMap->getPassable(cellR, cellC);
-				}
-				if (!jumpTargetValid(canJump, passable, from, tacOrder.getWayPoint(0), getJumpRange()))
+			if (getObjectClass() == BATTLEMECH) {
+				int cellR = 0, cellC = 0;
+				land->worldToCell(tacOrder.getWayPoint(0), cellR, cellC);
+			if (!GameMap->getPassable(cellR, cellC))
 					canJump = false;
 			}
 			if (!canJump) {
@@ -173,10 +162,7 @@ if (queuePlayerOrder)
 
 	if (!MPlayer && tacOrder.origin == ORDER_ORIGIN_PLAYER &&
 		tacOrder.code == TACTICAL_ORDER_WAYPOINTS_DONE) {
-		if (pilot && isJumping() && pilot->getNumTacOrdersQueued()) {
-			queueStartAfterLanding = true;	// the queue must not replace the jump in flight; updateJump starts it at landing
-		}
-		else if (pilot && !pilot->getExecutingTacOrderQueue() && pilot->getNumTacOrdersQueued()) {
+		if (pilot && !pilot->getExecutingTacOrderQueue() && pilot->getNumTacOrdersQueued()) {
 			pilot->setExecutingQueue(true);
 			pilot->executeTacOrderQueue();
 		}
