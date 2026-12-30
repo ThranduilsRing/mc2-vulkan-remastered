@@ -146,6 +146,11 @@ int main() {
     check(b5 && b5->requestHelp == -1, "W5 requestHelp == -1 (absent)");
     check(b5 && b5->engageRadius < 0.0f, "W5 engageRadius < 0 (absent)");
 
+    check(parseMissionFitBrains("[Warrior7]\nBrain {\n"
+        "PrimaryOPORD { type=Patrol; Waypoint{x=1;y=2} Waypoint{x=3} Waypoint{x=4;y=5} }\n}\n", brains, 8) == 1 &&
+        brains[0].primary.waypointCount == 2 && brains[0].primary.waypoints[1].x == 4 &&
+        brains[0].primary.waypoints[1].y == 5, "inline waypoints stay separate");
+
     // Null / empty robustness.
     check(parseMissionFitBrains("", brains, 8) == 0, "brain empty text -> 0");
     check(parseMissionFitBrains("[Warrior1]\nst Brain = \"\"\n", brains, 8) == 0, "brain no block -> 0");

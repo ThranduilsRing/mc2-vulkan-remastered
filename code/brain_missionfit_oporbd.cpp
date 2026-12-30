@@ -123,13 +123,26 @@ void slotParseLine(MissionFitOpordSlot& s, mc2::czstring buf) {
     char tok[24];
     if (s.type[0] == '\0' && lineKeyToken(buf, "type", tok, sizeof(tok))) copyTok(s.type, sizeof(s.type), tok);
     if (lineKeyToken(buf, "loop", tok, sizeof(tok))) s.loop = (std::strcmp(tok, "true") == 0);
-    if (std::strstr(buf, "Waypoint") && s.waypointCount < kMissionFitMaxWaypoints) {
-        float x, y;
-        if (axisFloat(buf, 'x', &x) && axisFloat(buf, 'y', &y)) {
-            s.waypoints[s.waypointCount].x = x;
-            s.waypoints[s.waypointCount].y = y;
-            ++s.waypointCount;
+    // One "Waypoint { x=..; y=.. }" group at a time, so several on one line stay separate points.
+    for (const char* next = buf; s.waypointCount < kMissionFitMaxWaypoints && (next = std::strstr(next, "Waypoint")); ) {
+        next += sizeof("Waypoint") - 1;
+        while (*next == ' ' || *next == '\t') ++next;
+        if (*next != '{') continue;
+        const char* end = std::strchr(++next, '}');
+        if (!end) break;
+        char seg[128];
+        const size_t n = static_cast<size_t>(end - next);
+        if (n < sizeof(seg)) {                       // a longer group is skipped, never cut off mid-number
+            std::memcpy(seg, next, n);
+            seg[n] = '\0';
+            float x, y;
+            if (axisFloat(seg, 'x', &x) && axisFloat(seg, 'y', &y)) {
+                s.waypoints[s.waypointCount].x = x;
+                s.waypoints[s.waypointCount].y = y;
+                ++s.waypointCount;
+            }
         }
+        next = end + 1;
     }
     // Escort target: "target = WarriorN" or "EscortTarget = N".
     if (std::strstr(buf, "EscortTarget")) {
