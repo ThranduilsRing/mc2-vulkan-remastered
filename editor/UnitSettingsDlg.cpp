@@ -79,7 +79,8 @@ void UnitSettingsDlg::OnSelchangeGroup()
 		}
 
 
-		m_Mech.SetCurSel( 0 );	
+		m_Mech.SetCurSel( 0 );
+		OnSelchangeMech();
 }
 
 void UnitSettingsDlg::OnHighilight2edit() 
@@ -497,6 +498,7 @@ void UnitSettingsDlg::OnSelchangeMech()
 	group = m_Group.GetItemData( group );
 
 	int indexInGroup = m_Mech.GetCurSel();
+	if (indexInGroup == CB_ERR) return;
 
 	int varCount =  EditorObjectMgr::instance()->getNumberOfVariants( group, indexInGroup );
 	std::unique_ptr<const char*[]> VariantNames;
