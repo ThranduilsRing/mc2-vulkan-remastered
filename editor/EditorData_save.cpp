@@ -388,21 +388,8 @@ bool EditorData::save( const char* fileName, bool quickSave )
 		return false;
 	}
 
-	// The .fit twin is named from the .pak: any other name could share a .fit with another mission.
-	{
-		const size_t nameLen = strlen(fileName);
-		if (nameLen < 4 || _stricmp(fileName + nameLen - 4, ".pak") != 0)
-		{
-			EditorDataTrace("EditorData::save: refused, %s is not a .pak name", fileName);
-			printf("[SAVE_REFUSED v1] reason=not_pak\n");
-			fflush(stdout);
-			EditorInterface::instance()->UnsetBusyMode();
-			return false;
-		}
-	}
-
 	char path[256];
-
+	
 	// append ".pak"
 	strcpy( path, fileName );
 	
@@ -416,12 +403,14 @@ bool EditorData::save( const char* fileName, bool quickSave )
 	//rename(originalPath, backupPath);
 	const bool pakSetAside = MoveFileEx(originalPath, backupPath, MOVEFILE_COPY_ALLOWED | MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
 
-	CString newOriginalFit = originalPath;
-	// Only a trailing .pak becomes .fit; another extension keeps its name, so a copy never overwrites a sibling's .fit.
-	if (newOriginalFit.Right(4).CompareNoCase(".pak") == 0)
-		newOriginalFit.Truncate(newOriginalFit.GetLength() - 4);
-	newOriginalFit += ".fit";
-	CString backupFit = newOriginalFit + ".old";
+	CString backupFit;
+	CString newOriginalFit;
+	newOriginalFit = originalPath;
+	newOriginalFit.MakeLower();
+	newOriginalFit.Replace(".pak",".fit");
+	backupFit = backupPath;
+	backupFit.MakeLower();
+	backupFit.Replace( ".pak", ".fit" );
 	//remove(backupPath);
 	//rename(originalPath, backupPath);
 	const bool fitSetAside = MoveFileEx(newOriginalFit, backupFit, MOVEFILE_COPY_ALLOWED | MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
@@ -587,8 +576,13 @@ bool EditorData::save( const char* fileName, bool quickSave )
 	if (file.writeFailed())
 		bRetVal = false;   // a cut-off .pak (disk full) is a failed save: the originals go back below
 
+	CString newFit;
+	newFit = fileName;
+	newFit.MakeLower();
+	newFit.Replace( ".pak", ".fit" );
+
 	FitIniFile fitFile;
-	int result = fitFile.create( (char*)(LPCSTR)newOriginalFit );
+	int result = fitFile.create( (char*)(LPCSTR)newFit );
 	if ( result != NO_ERR )
 	{
 		char buffer[512];
