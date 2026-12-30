@@ -398,6 +398,7 @@ void EditorInterface::renderToolbarImGui()
 				s_toolMode = modes[i].mode;
 				// Arm the matching brush on entering a brush-backed mode so it is
 				// usable immediately (no second click in the sub-controls).
+				if (modes[i].mode == MODE_SELECT && currentBrushID != IDS_SELECT) Select();
 				if      (modes[i].mode == MODE_SCULPT && !dynamic_cast<HeightBrush*>(curBrush))  setSculptBrush(0);
 				else if (modes[i].mode == MODE_STAMP  && !dynamic_cast<StampBrush*>(curBrush))   setStampBrush(0);
 				else if (modes[i].mode == MODE_PAINT  && !dynamic_cast<TerrainBrush*>(curBrush)) setPaintMaterialBrush(m_paintMaterialType);
@@ -573,6 +574,7 @@ void EditorInterface::renderToolbarImGui()
 				gos_SetWaterElevation(m_waterHeight);   // 1091: rebuilds the open-sea field at the new level
 				Terrain::mapData->waterDepth = m_waterHeight;
 				land->recalcWater();
+				EditorData::instance->MissionNeedsSaving(true);
 			}
 			// On release, rebuild the water recipe set so the new level re-evaluates
 			// which cells are water against the current (possibly sculpted) terrain
@@ -862,10 +864,10 @@ void EditorInterface::renderObjectInfoPanel()
 			eye->setPosition(obj->getPosition(), false);
 	}
 
-	if (ImGui::Button("Rotate -45", ImVec2(ImGui::GetContentRegionAvail().x * 0.5f - 4, 0.f)))
+	if (ImGui::Button("Rotate -", ImVec2(ImGui::GetContentRegionAvail().x * 0.5f - 4, 0.f)))
 		rotateSelectedObjects(-1);
 	ImGui::SameLine();
-	if (ImGui::Button("Rotate +45", ImVec2(-1.f, 0.f)))
+	if (ImGui::Button("Rotate +", ImVec2(-1.f, 0.f)))
 		rotateSelectedObjects(1);
 
 	if (ImGui::Button("Open Inspector (full detail)", ImVec2(-1.f, 0.f)))
@@ -1003,9 +1005,9 @@ void EditorInterface::renderMissionToolsImGui()
 
 	// --- Test Mission: launch the game on the current .pak --------------------
 	ImGui::TextUnformatted("Test Mission");
-	static char s_gameExe[512] = "A:/Games/mc2-opengl/mc2-win64-v0.4/mc2.exe";
+	char* s_gameExe = EditorPlaytest::GameExePathBuffer();
 	ImGui::SetNextItemWidth(-1.f);
-	ImGui::InputText("##gameexe", s_gameExe, sizeof(s_gameExe));
+	ImGui::InputText("##gameexe", s_gameExe, EditorPlaytest::GameExePathBufferSize());
 
 	// GAP 1 -- active-mod propagation. ModPicker::Activate() set MC2_ACTIVE_MOD in
 	// THIS (editor) process via _putenv_s. EditorTaskRunner launches the game with
@@ -1054,20 +1056,6 @@ void EditorInterface::renderMissionToolsImGui()
 	         "Launch Game on this Mission [mod: %s]", modLabel);
 	if (ImGui::Button(launchLabel, ImVec2(-1.f, 0.f)))
 	{
-		// Game loads a mission directly from a -mission <pak> argument (same flag
-		// the editor itself accepts). Launch async via the existing task runner so
-		// the editor UI never blocks; progress/exit show in the Task Monitor.
-		// Child inherits MC2_ACTIVE_MOD from the editor env (see GAP 1 above).
-		EditorTaskRunner::TaskSpec spec;
-		spec.name = "Test Mission";
-		char cmd[1100];
-		snprintf(cmd, sizeof(cmd), "\"%s\" -mission \"%s\"", s_gameExe, missionPath);
-		spec.commandLine = cmd;
-		spec.envExtra.emplace_back(std::string(mc2::gate::name<"MC2_UI_SCRIPT">()), std::string());
-		// cwd = the game exe's directory (best effort; "" inherits if unknown).
-		std::string exeDir(s_gameExe);
-		size_t slash = exeDir.find_last_of("/\\");
-		spec.workingDirectory = (slash != std::string::npos) ? exeDir.substr(0, slash) : std::string();
 
 		// GAP 3 -- playtest archive (ruling C3). When the launch completes, write a
 		// small record to mods/<id-or-"stock">/.modproject/playtest/<ts>/playtest.json.
@@ -1133,10 +1121,7 @@ void EditorInterface::renderMissionToolsImGui()
 				fclose(jf);
 			}
 		};
-		spec.onSuccessMainThread = archive;
-		spec.onFailureMainThread = archive;   // archive crashes/nonzero exits too.
-
-		EditorTaskRunner::StartTask(spec);
+		EditorPlaytest::Start(false, archive);
 	}
 	if (!haveMission) ImGui::EndDisabled();
 	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && !haveMission)
@@ -1148,6 +1133,13 @@ void EditorInterface::renderMissionToolsImGui()
 	static char s_modName[128]  = "my_mission";
 	static char s_modsRoot[512] = "mods";
 	static char s_pkgStatus[256] = "";
+	static std::string packageMission;
+	const char* currentMission = haveMission ? missionPath : "";
+	if (packageMission != currentMission)
+	{
+		packageMission = currentMission;
+		s_pkgStatus[0] = 0;
+	}
 	ImGui::SetNextItemWidth(-1.f);
 	ImGui::InputText("Mod name##modname", s_modName, sizeof(s_modName));
 	ImGui::SetNextItemWidth(-1.f);
