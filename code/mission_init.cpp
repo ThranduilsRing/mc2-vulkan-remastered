@@ -839,9 +839,8 @@ void Mission::initMissionSettings(MissionInitFrame& f) {
 	ObjectManager = new GameObjectManager;
 	if (!ObjectManager)
 		Fatal(0, " Mission.init: unable to create ObjectManager ");
-	{ ZoneScopedN("Mission::init ObjectManager"); result = ObjectManager->init("object2", 716799, 3072000); }
-	if (result != NO_ERR)
-		Fatal(0, " Mission.init: cannot open object2.pak ");
+	{ ZoneScopedN("Mission::init ObjectManager"); ObjectManager->init("object2", 716799, 3072000); }
+	gosASSERT(result == NO_ERR);
 
 	
 	{ ZoneScopedN("Mission::init CollisionSystem"); ObjectManager->initCollisionSystem(missionFile); }
