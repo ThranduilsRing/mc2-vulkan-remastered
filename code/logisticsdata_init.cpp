@@ -919,6 +919,10 @@ int LogisticsData::getAvailableMissions( const char** missionNames, long& count 
 
 }
 
+int LogisticsData::missionPageCount() const { return missionInfo ? missionInfo->missionPageCount() : 1; }
+int LogisticsData::missionPageIndex() const { return missionInfo ? missionInfo->missionPageIndex() : 0; }
+void LogisticsData::cycleMissionPage( int step ) { if ( missionInfo ) missionInfo->cycleMissionPage( step ); }
+
 int LogisticsData::getCurrentMissions( const char** missionNames, long& count )
 {
 	int numberOfEm = 0;
