@@ -1133,11 +1133,11 @@ endif()
 target_link_libraries(mc2 enet plum-static)
 target_sources(mc2 PRIVATE code/net/session.cpp code/net/nat.cpp code/net/lockstep.cpp code/net/runtime.cpp code/net/lobby_client.cpp code/net/internet_match.cpp
     code/net/turn_crypto.cpp code/net/turn.cpp code/net/relay_path.cpp)
-# 1776: the relay client's MD5 / HMAC-SHA1 / random numbers come from the platform (CNG, CommonCrypto in libSystem, libcrypto of OpenSSL, already a dependency of libcurl-openssl).
+# 1776: the relay client's MD5 / HMAC-SHA1 / random numbers come from the platform (CNG, CommonCrypto in libSystem, libcrypto of OpenSSL, already a dependency of libcurl-openssl). GLOBAL: tools/toy_scene links what mc2 links.
 if(WIN32)
     target_link_libraries(mc2 bcrypt)
 elseif(NOT APPLE)
-    find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+    find_package(OpenSSL REQUIRED COMPONENTS Crypto GLOBAL)
     target_link_libraries(mc2 OpenSSL::Crypto)
 endif()
 if(WIN32)
