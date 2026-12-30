@@ -328,7 +328,7 @@ void MissionInterfaceManager::drawWayPointPaths()
 	Team* pTeam = Team::home;
    	for (long i=0;i<pTeam->getRosterSize();i++)
    	{
-		Mover* pMover = static_cast<Mover*>(pTeam->getMover( i ));
+		Mover* pMover = static_cast<Mover*>(pTeam->getMover( i )); if (!pMover) continue;
    		if ( pMover->isSelected() && commanderIsHome(pMover->getCommander()) )
    		{
    			pMover->updateDrawWaypointPath();
@@ -516,7 +516,7 @@ void MissionInterfaceManager::updateOldStyle( bool shiftDn, bool altDn, bool ctr
 					bool alreadyThere = false;
 					for (long i=0;i<pTeam->getRosterSize();i++)
 					{
-						Mover* pMover = static_cast<Mover*>(pTeam->getMover( i ));
+						Mover* pMover = static_cast<Mover*>(pTeam->getMover( i )); if (!pMover) continue;
 						if (pMover == target && pMover->isSelected() && commanderIsHome(pMover->getCommander()))
 							alreadyThere = true;
 					}
@@ -550,7 +550,7 @@ void MissionInterfaceManager::updateOldStyle( bool shiftDn, bool altDn, bool ctr
 				{
 					for (long i=0;i<pTeam->getRosterSize();i++)
 					{
-						Mover* pMover = static_cast<Mover*>(pTeam->getMover( i ));
+						Mover* pMover = static_cast<Mover*>(pTeam->getMover( i )); if (!pMover) continue;
 						if (commanderIsHome(pMover->getCommander()))
 						{
 							// M1.6 Q6 RESOLVED: clear-others setSelected(false)
@@ -921,7 +921,7 @@ void MissionInterfaceManager::updateAOEStyle(bool shiftDn, bool altDn, bool ctrl
 					bool alreadyThere = false;
 					for (long i=0;i<pTeam->getRosterSize();i++)
 					{
-						Mover* pMover = static_cast<Mover*>(pTeam->getMover( i ));
+						Mover* pMover = static_cast<Mover*>(pTeam->getMover( i )); if (!pMover) continue;
 						if (pMover == target && pMover->isSelected() && commanderIsHome(pMover->getCommander()) )
 							alreadyThere = true;
 					}
@@ -943,7 +943,7 @@ void MissionInterfaceManager::updateAOEStyle(bool shiftDn, bool altDn, bool ctrl
 				{
 					for (long i=0;i<pTeam->getRosterSize();i++)
 					{
-						Mover* pMover = static_cast<Mover*>(pTeam->getMover( i ));
+						Mover* pMover = static_cast<Mover*>(pTeam->getMover( i )); if (!pMover) continue;
 						if (commanderIsHome(pMover->getCommander()))
 						{
 							// M1.6 Q6 RESOLVED: clear-others setSelected(false)
@@ -1103,7 +1103,7 @@ void MissionInterfaceManager::updateWaypoints (void)
    		Team* pTeam = Team::home;
    		for (long i=0;i<pTeam->getRosterSize();i++)
    		{
-			Mover* pMover = static_cast<Mover*>(pTeam->getMover( i ));
+			Mover* pMover = static_cast<Mover*>(pTeam->getMover( i )); if (!pMover) continue;
    			if ( pMover->isSelected() && commanderIsHome(pMover->getCommander()) )
    			{
    				pMover->updateDrawWaypointPath();
@@ -1180,7 +1180,7 @@ bool MissionInterfaceManager::menuContextValid(const mc2::order_menu::Order* cap
         std::size_t next = 0;
         bool same = true, anyAlive = false;
         for (long i = 0; i < Team::home->getRosterSize(); ++i) {
-            auto* mover = Team::home->getMover(i);
+            auto* mover = Team::home->getMover(i); if (!mover) continue;
             if (!commanderIsHome(mover->getCommander())) continue;
             const auto id = mover->getWatchID();
             if (mover->isSelected()) {
@@ -1235,7 +1235,7 @@ static void stanceMenuService(bool overGui, bool lrProfile, GameObject* target, 
         if (forced) {
             s_forcedDone = true;
             for (long i = 0; i < Team::home->getRosterSize(); ++i) {
-                auto* mover = Team::home->getMover(i);
+                auto* mover = Team::home->getMover(i); if (!mover) continue;
                 if (commanderIsHome(mover->getCommander())) { mover->setSelected(true); s_ids.push_back(mover->getWatchID()); }
             }
             ImGui::OpenPopup(kStancePopup);
@@ -1249,7 +1249,7 @@ static void stanceMenuService(bool overGui, bool lrProfile, GameObject* target, 
             userInput->wasRightDrag() || !static_cast<Mover*>(target)->isSelected())
             return;
         for (long i = 0; i < Team::home->getRosterSize(); ++i) {
-            auto* mover = Team::home->getMover(i);
+            auto* mover = Team::home->getMover(i); if (!mover) continue;
             if (mover->isSelected() && commanderIsHome(mover->getCommander())) s_ids.push_back(mover->getWatchID());
         }
         if (s_ids.empty()) return;
@@ -1308,7 +1308,7 @@ void MissionInterfaceManager::orderMenuService(bool overGui)
         captured.target = target->getWatchID();
         if (!refuse) {
             for (long i = 0; i < Team::home->getRosterSize(); ++i) {
-                auto* mover = Team::home->getMover(i); // any selected own mover, as doAttack issues to
+                auto* mover = Team::home->getMover(i); if (!mover) continue; // any selected own mover, as doAttack issues to
                 if (mover->isSelected() && commanderIsHome(mover->getCommander()))
                     captured.recipients.push_back(mover->getWatchID());
             }
@@ -1413,7 +1413,7 @@ int MissionInterfaceManager::update( bool leftClickedClick, bool rightClickedCli
 		Team* pTeam  = Team::home;
 		for (long i = 0; i < pTeam->getRosterSize(); i++)
 		{
-			Mover* pMover = static_cast<Mover*>(pTeam->getMover( i ));
+			Mover* pMover = static_cast<Mover*>(pTeam->getMover( i )); if (!pMover) continue;
 			if (!pMover) continue; // A restored roster entry can name a missing watch id.
 			if (mc2::net::active() && pMover->isSelected() && commanderIsHome(pMover->getCommander())) {
 				// Submit after the clicks, even when their queue changes have not arrived yet.
