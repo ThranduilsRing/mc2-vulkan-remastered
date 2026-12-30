@@ -145,6 +145,7 @@ private:
     std::vector<EditorAppearanceSnapshot> buildingAppearanceCopies;
 
     std::vector<EditorObject*> buildingPtrs;
+    std::vector<std::uint64_t> buildingInstanceIds;   // stable identity: survives delete-and-recreate by the undo stack
     std::vector<CObjectID> buildingIDs;
 };
 

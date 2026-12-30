@@ -381,22 +381,20 @@ bool ModifyBuildingAction::doRedo()
 
     // Every target is found before the first one changes: a group move leaves old and new
     // positions overlapping, so a lookup made after an earlier swap would find the wrong object.
-    // The noted object is the stable identity; the position finds it only when it is gone.
+    // The instance id is the stable identity (recreated objects keep it; a freed address can be reused).
     EditorObjectMgr* mgr = EditorObjectMgr::instance();
     auto buildingList = mgr->getBuildings();
     auto unitList = mgr->getUnits();
     auto dropList = mgr->getDropZones();
-    const auto isLive = [&](EditorObject* p) {
-        return p && (std::find(buildingList.begin(), buildingList.end(), p) != buildingList.end() ||
-                     std::find(unitList.begin(), unitList.end(), p) != unitList.end() ||
-                     std::find(dropList.begin(), dropList.end(), p) != dropList.end());
+    const auto byId = [&](std::uint64_t id) -> EditorObject* {
+        for (EditorObject* p : buildingList) if (p && p->instanceId() == id) return p;
+        for (EditorObject* p : unitList) if (p && p->instanceId() == id) return p;
+        for (EditorObject* p : dropList) if (p && p->instanceId() == id) return p;
+        return nullptr;
     };
     std::vector<EditorObject*> targets;
     for (size_t i = 0; i < buildingCopyPtrs.size(); ++i)
-    {
-        EditorObject* p = i < buildingPtrs.size() ? buildingPtrs[i] : nullptr;
-        targets.push_back(isLive(p) ? p : mgr->getObjectAtLocation(buildingIDs[i].x, buildingIDs[i].y));
-    }
+        targets.push_back(byId(buildingInstanceIds[i]));
     auto iterT = targets.begin();
 
     for (auto iter = buildingCopyPtrs.begin(); iter != buildingCopyPtrs.end(); ++iter, ++iterT)
@@ -481,6 +479,7 @@ void ModifyBuildingAction::addBuildingInfo(EditorObject& info)
     buildingAppearanceCopies.push_back(appearanceSnapshot);
 
     buildingPtrs.push_back( &info );
+    buildingInstanceIds.push_back( info.instanceId() );
 
     CObjectID id;
     id.x = info.getPosition().x;

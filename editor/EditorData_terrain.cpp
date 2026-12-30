@@ -1,4 +1,5 @@
 #include "steady_ticks.h"
+#include "../code/save_staged.h"
 // EditorData: terrain creation from PCV/TGA/generated recipes, height edits and the scaled colour map.
 // Declared in the class headers; shared names in EditorData_internal.h.
 #include "EditorData_internal.h"
@@ -156,10 +157,8 @@ bool EditorData::initTerrainFromPCV( const char* fileName )
 	const std::string previousScript = missionScriptName;
 	const std::string openPath = EditorMissionOpenPath(fileName);
 	EditorDataTrace("EditorData::initTerrainFromPCV: open path=%s", openPath.c_str());
-	auto fitPath = openPath;
+	auto fitPath = mc2::finalFitName(openPath);
 	{
-		const auto extension = fitPath.rfind('.');
-		if (extension != fitPath.npos) fitPath.replace(extension, fitPath.npos, ".fit");
         if (file.open(fitPath.c_str()) != NO_ERR
             || !file.requiredFields(GAME_MAX_PLAYERS, g_conditionSpeciesStringArray, g_actionSpeciesStringArray)) return false;
 	}

@@ -587,5 +587,13 @@ TEST_CASE("group undo: every target is found before the first one is swapped")
     const size_t swap = src.find("CastAndCopy(*pBuilding)", redo);
     CHECK(found != std::string::npos);
     CHECK(found < swap);
-    CHECK(src.find("getObjectAtLocation((*iter4)", redo) == std::string::npos);
+    CHECK(src.find("getObjectAtLocation(", redo) > src.find("bool ModifyBuildingAction::undo()", redo));   // not in doRedo
+    CHECK(src.find("instanceId() == id", redo) < swap);   // targets by instance id, not by address or position
+}
+
+TEST_CASE("the .fit follows the file name's last extension, never a .pak inside the path")
+{
+    CHECK(mc2::finalFitName("raid.pak2.pak") == "raid.pak2.fit");
+    CHECK(mc2::finalFitName("maps.pak\\raid.pak") == "maps.pak\\raid.fit");
+    CHECK(mc2::finalFitName("maps.pak\\raid") == "maps.pak\\raid.fit");
 }

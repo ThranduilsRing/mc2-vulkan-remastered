@@ -73,4 +73,14 @@ inline std::string finalPakName(std::string typed)
     return typed;
 }
 
+// The .fit beside a mission file: the last extension of the file name (not of a folder) becomes ".fit"; open and save both use it.
+inline std::string finalFitName(std::string pak)
+{
+    const size_t dot = pak.find_last_of('.');
+    const size_t slash = pak.find_last_of("\\/");
+    if (dot == std::string::npos || (slash != std::string::npos && dot < slash))
+        return pak + ".fit";
+    return pak.substr(0, dot) + ".fit";
+}
+
 } // namespace mc2

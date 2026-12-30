@@ -521,9 +521,14 @@ int EditorInterface::SaveAs()
 	{
 		// The final .pak name is settled first: the overwrite question, the copies and the .fit all use it.
 		const std::string pakName = mc2::finalPakName( fileDlg.m_ofn.lpstrFile );
+		if ( pakName.size() + 5 > 256 )
+		{
+			if ( !g_cliSuppressModals ) AfxMessageBox( "The mission name is too long to save." );
+			return IDCANCEL;
+		}
 		if ( pakName != fileDlg.m_ofn.lpstrFile )
 		{
-			std::string fitName = pakName.substr( 0, pakName.size() - 4 ) + ".fit";
+			const std::string fitName = mc2::finalFitName( pakName );
 			if ( GetFileAttributes( pakName.c_str() ) != INVALID_FILE_ATTRIBUTES ||
 				GetFileAttributes( fitName.c_str() ) != INVALID_FILE_ATTRIBUTES )
 			{
