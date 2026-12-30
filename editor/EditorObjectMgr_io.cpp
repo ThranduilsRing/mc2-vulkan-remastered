@@ -162,10 +162,9 @@ bool EditorObjectMgr::load( PacketFile& PakFile, int whichPacket )
 			continue;
 		}
 
-		// A saved marker position is authored state, including free transforms.
+		// Saved positions include free transforms and scattered objects.
 		// Brush placement snapping must not change it during document reload.
-		const bool snapToCell = getSpecialType(getID(group, index)) != NAV_MARKER;
-		EditorObject* pInfo = addBuilding(vector, group, index, EDITOR_TEAMNONE, rotation, 1.0f, snapToCell);
+		EditorObject* pInfo = addBuilding(vector, group, index, EDITOR_TEAMNONE, rotation, 1.0f, false);
 		if ( !pInfo || !pInfo->appearance() )
 		{
 			continue;
@@ -600,6 +599,7 @@ bool EditorObjectMgr::saveForests( FitIniFile& file )
 	{
 		sprintf( header, "Forest%ld", counter );
 		file.writeBlock( header );
+		file.writeIdLong("ID", (*iter)->getID());
 		(*iter)->save( file );
 	}
 
@@ -619,13 +619,13 @@ bool EditorObjectMgr::loadForests( FitIniFile& file )
 			break;
 
 		file.readIdString( "FileName", header, 255 );
-		file.readIdLong( "ID", tmp );
+		if (file.readIdLong("ID", tmp) != NO_ERR || tmp < 0)
+			tmp = counter;
 
 		Forest* pForest = new Forest( tmp );
 		pForest->setFileName( header );
 
 		pForest->init( file );
-		pForest->ID = counter;
 
 		forests.push_back( pForest );
 		counter++;
