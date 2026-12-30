@@ -666,8 +666,9 @@ void MechPurchaseScreen::renderPurchaseGroups(int xOffset, int yOffset)
 			{
 				purchaseCategory = cat;
 				fillStorageList();
-				inventoryListBox.SelectItem(inventoryListBox.GetItemCount() ? 0 : -1);
-				if (purchaseSelection && !matchesCategory(purchaseSelection)) { purchaseSelection = nullptr; setMech(nullptr); }	// no hidden pick for F8
+				if (purchaseSelection && !matchesCategory(purchaseSelection)) purchaseSelection = nullptr;	// no hidden pick for F8
+				inventoryListBox.SelectItem(!purchaseSelection && inventoryListBox.GetItemCount() ? 0 : -1);
+				setMech(purchaseSelection ? purchaseSelection : inventoryListBox.getCurrentMech());	// an empty category clears the preview
 			}
 			if (active) ImGui::PopStyleColor();
 		}
