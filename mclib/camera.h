@@ -1678,8 +1678,13 @@ class Camera
 				letterBoxPos = 0.0f;		//Start letterboxing;
 				letterBoxTime = 0.0f;
 			}
+			else if (startEnding)
+			{
+				startEnding = false;
+				forceMovieEnd = false;
+			}
 		}
-		
+
 		void endMovieMode (void)
 		{
 			if (inMovieMode)
