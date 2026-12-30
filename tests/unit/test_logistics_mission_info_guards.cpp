@@ -243,6 +243,23 @@ TEST_CASE("campaign results use the completed mission's salvage and pilot review
     CHECK_FALSE(info.skipPilotReview());
 }
 
+TEST_CASE("campaign places: the stage being played answers, even when it names no places") {
+    LogisticsMissionInfo info;
+    info.groupCount = 2;
+    info.groups = std::make_unique<LogisticsMissionInfo::MissionGroup[]>(2);
+    for (int g = 0; g < 2; ++g) {
+        auto mission = std::make_unique<LogisticsMissionInfo::MissionInfo>();
+        mission->fileName = "shared";
+        mission->places = g == 0 ? 4 : 0;
+        info.groups[g].infos.push_back(std::move(mission));
+    }
+    info.currentMissionName = "shared";
+    info.currentStage = 1;
+    CHECK(info.getPlaces() == 12);
+    info.currentStage = 0;
+    CHECK(info.getPlaces() == 4);
+}
+
 TEST_CASE("solo mission loads the player's lance: logistics is played, not quickstarted") {
     // beginMission takes MISSION_LOAD_SP_QUICKSTART (the mission's authored default lance) when skipLogistics() is true,
     // ignoring what the player picked in the mech bay and pilot screens. A solo mission must therefore not skip logistics.
