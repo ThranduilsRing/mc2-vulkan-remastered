@@ -107,6 +107,7 @@ struct Session {
 	const char* fireWarning = nullptr;
 	float directMeters = 0.f;
 	long lastFireTick = -1000;
+	int lastFireGroup = -1;
 	float mouseAccX = 0.0f, mouseAccY = 0.0f;   // pointer travel (fraction of the window) since the last sim tick
 	float pitchNorm = 0.0f;                     // aim pitch, -1..1 of the chassis limit
 	GameObjectPtr aimTarget = nullptr;          // what the reticle ray struck last tick (HUD bracket + range)
@@ -631,6 +632,7 @@ void fireHeld(BattleMech* m, const Aim& aim) {
 		}
 		g.heatMilli += mc2::heat::weaponCost(m->getWeaponHeat(w));
 		g.lastFireTick = g.tick;
+		g.lastFireGroup = grp - 1;
 		mc2::fmt::print_out("[PILOT v1] tick={} event=fire needlock={} locked={} grp={} w={} target={} dist={:.0f}m frac={:.2f} sect={} dmg={:.1f} heat={}/{}\n", g.tick, needLock ? 1 : 0, g.mlock.locked ? 1 : 0, grp, w,
 			recipient ? recipient->getPartId() : 0, rangeM, aim.heightFrac, section, dmg, g.heatMilli, cap);
 		return true;
@@ -639,7 +641,7 @@ void fireHeld(BattleMech* m, const Aim& aim) {
 	const int nList = groupFireList(g.groups, g.cur.held.fireGroups, g.cur.held.alpha, list);
 	for (int k = 0; k < nList; ++k) {
 		int grp = 0;   // lowest held group the weapon belongs to (0 = alpha only), for the log
-		for (int q = 0; q < kNumGroups; ++q) if ((g.groups.mask[list[k]] & (1u << q)) && (g.cur.held.fireGroups & (1u << q))) { grp = q + 1; break; }
+		for (int q = 0; q < kNumGroups; ++q) if ((g.groups.mask[list[k]] & (1u << q)) && (g.cur.held.fireGroups & ~g.groups.chain & (1u << q))) { grp = q + 1; break; }
 		tryFire(list[k], grp);
 	}
 	// Chain groups: one weapon per press, then one per kChainDelayTicks while held, cycling through the members.
@@ -1215,6 +1217,7 @@ void possess(BattleMech* m) {
 	g.sentGoal = -2;
 	g.state = State{};
 	g.lockId = 0; g.lockTarget = nullptr; g.mlock = MissileLock{}; g.mlockTarget = nullptr; g.lanceMode = LanceOrder::None;
+	g.lastFireGroup = -1;
 	loadGroups(m);
 	g.blocked = false; g.stalled = 0; g.collided = false; g.pitchNorm = 0.0f;   // per-mech: the last mech's block and aim pitch must not carry over
 	{   // heat and shutdown stay with the mech: a fresh mech runs cool, a mech come back to has cooled for the ticks away
@@ -1950,9 +1953,8 @@ static void drawMw4Display(ImDrawList* dl, ImVec2 org, float Wv, float Hv, ImVec
 	for (int i = 0; i < f.nWeapons; ++i) {
 		fillMw4Weapon(f.weapons[i], me, me->numOther + i);
 		f.weapons[i].groupMask = g.groups.mask[i];
-		if (g.tick - g.lastFireTick < 30 && f.firingGroup < 0 && !f.weapons[i].dead && f.weapons[i].fill < 1.0f)   // the group of a weapon still recycling from a recent shot
-			for (int q = 0; q < kNumGroups; ++q) if (g.groups.mask[i] & (1u << q)) { f.firingGroup = q; break; }
 	}
+	if (g.tick - g.lastFireTick < 30) f.firingGroup = g.lastFireGroup;
 	for (int i = 0; i < ObjectManager->numMechs && f.nLance < 8; ++i) {
 		BattleMech* m = ObjectManager->getMech(i);
 		if (!m || !Team::home || m->getTeamId() != Team::home->getId()) continue;
