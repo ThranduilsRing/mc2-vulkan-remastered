@@ -1776,9 +1776,7 @@ static bool upload_geometry_impl(ColorPropIsland* s) {
         // The copy above has completed: the staging buffers must not count against the budget the canopy stream needs.
         stageVertices.reset(); stageIndices.reset(); stageTable.reset();
         if (pull) s->canopy=makeCanopy(s,feed,vboCpu,iboCpu);
-        s->canopyWaitsForSun = !pull && mc2::canopy::available && mc2::options::current().restoredLeaves &&
-            mc2::options::current().updatedTrees &&
-            (!mc2::options::current().rtSunShadows || !mc2::options::runtimePreferences().useShadows);
+        s->canopyWaitsForSun = !pull && !mc2::options::current().rtSunShadows && canDrawCanopy(s, feed, true);
         if (mc2::canopy::available && mc2::options::current().restoredLeaves && mc2::options::current().updatedTrees) {
             using namespace mc2::canopy;
             const auto types=canopyTypes();
@@ -1817,8 +1815,7 @@ static bool upload_geometry_impl(ColorPropIsland* s) {
 }
 
 bool upload_geometry_once(ColorPropIsland* s) {
-    if (!(s->geomUploaded && s->canopyWaitsForSun && !s->canopy && mc2::options::current().rtSunShadows &&
-          mc2::options::runtimePreferences().useShadows))
+    if (!(s->geomUploaded && s->canopyWaitsForSun && !s->canopy && mc2::options::current().rtSunShadows))
         return upload_geometry_impl(s);
     // Live re-enable: the buffers lack the storage-read usage the pass needs, so the map geometry goes up once more.
     // The working copy stays in use until the new one is complete; one try, then the ordinary drawing stays.
