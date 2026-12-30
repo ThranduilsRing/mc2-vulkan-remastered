@@ -25,7 +25,7 @@ public:
     }
     void resetDocument() {
         unit_ = {}; building_ = {}; player_ = {}; unitDraft_ = {}; buildingDraft_ = {};
-        module_.clear(); status_.clear(); revision_ = ~std::uint64_t{};
+        module_.clear(); status_.clear(); brainSidecarDirty_ = {}; revision_ = ~std::uint64_t{};
         objective_ = {}; objectiveRevision_ = ~std::uint64_t{};
         presentationObjective_ = {}; presentationRevision_ = ~std::uint64_t{}; modelDraft_.reset();
         templateDraft_ = document::objectiveTemplateDraft(document::ObjectiveTemplate::hiddenTrigger);
