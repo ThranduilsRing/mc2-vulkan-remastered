@@ -3430,7 +3430,7 @@ void MechLabScreen::drawLocationView(float tbSx, float tbSy, float tbOx, float t
 		}
 	}
 	const auto r = ml::summaryRect(); fill(r,0xe8101820); frame(r);
-	text({r.x+3,r.y+2,r.w-6,11},pVariant->getName(),0xffffffff,9);
+	text({r.x+3,r.y+2,r.w-6,11},varName,0xffffffff,9);
 	text({r.x+3,r.y+14,r.w-6,10},"COST "+std::to_string(pVariant->getCost()));
 	text({r.x+3,r.y+24,r.w-6,10},"ARMOR "+std::to_string(mc2::armor::total(allocation))+" / "+std::to_string(pool));
 	const int unallocated = std::max(0,pool-mc2::armor::total(allocation));
