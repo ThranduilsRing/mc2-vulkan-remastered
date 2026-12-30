@@ -406,9 +406,12 @@ void LogisticsMissionInfo::readMissionInfo( FitIniFile& file, LogisticsMissionIn
 
 int LogisticsMissionInfo::getPlaces() const
 {
-	for ( int g = 0; g < groupCount; ++g )
-		for ( const auto& info : groups[g].infos )
-			if ( info->places > 0 && mc2::str::iequals( info->fileName, currentMissionName ) ) return static_cast<int>( std::min( info->places, 12L ) );
+	// a file name shared by missions of two stages: the stage being played answers first
+	for ( int pass = 0; pass < 2; ++pass )
+		for ( int g = 0; g < groupCount; ++g )
+			if ( ( g == currentStage ) == ( pass == 0 ) )
+				for ( const auto& info : groups[g].infos )
+					if ( info->places > 0 && mc2::str::iequals( info->fileName, currentMissionName ) ) return static_cast<int>( std::min( info->places, 12L ) );
 	return 12;
 }
 
