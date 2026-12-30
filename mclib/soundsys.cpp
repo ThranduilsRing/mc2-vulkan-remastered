@@ -142,7 +142,8 @@ long SoundSystem::init (mc2::czstring soundFileName)
 		gosASSERT(result == NO_ERR);
 
 		result = soundFile.readIdFloat("MaxSoundDistance",maxSoundDistance);
-		gosASSERT(result == NO_ERR);
+		if (result != NO_ERR || !std::isfinite(maxSoundDistance) || maxSoundDistance <= 0.0f)
+			maxSoundDistance = FALLOFF_DISTANCE;
 
 		//-----------------------------------------------------------------------
 		// Startup the Sound packet File with the sound Blocks in it.
@@ -932,15 +933,15 @@ long SoundSystem::playDigitalSample (unsigned long sampleId, glm::vec3 pos, bool
 				glm::vec3 distance;
 				distance = eye->getPosition() - pos;
 				float dist = glm::length(distance);
-				if (dist < FALLOFF_DISTANCE)
-					distanceVolume = (FALLOFF_DISTANCE - dist) / FALLOFF_DISTANCE;
+				if (dist < maxSoundDistance)
+					distanceVolume = (maxSoundDistance - dist) / maxSoundDistance;
 				else
 					return -1;		//Do not play sound.  TOO far away!!
 
 				//Figure out where in stereo field to play.
 				OppRotate(distance,-eye->getCameraRotation());
 
-				panVolume = (eye->getUsePerspective() ? distance.x : -distance.x) / (FALLOFF_DISTANCE * 0.5f);
+				panVolume = (eye->getUsePerspective() ? distance.x : -distance.x) / (maxSoundDistance * 0.5f);
 				panVolume = std::clamp(panVolume, -1.0f, 1.0f);
 			}
 
