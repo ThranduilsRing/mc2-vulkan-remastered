@@ -1337,8 +1337,12 @@ void simTickBegin() {
 			saveGroups(g.mech);
 			g.mech->setDrawBars(true); g.mech->setDrawBrackets(true); g.mech->setDrawText(true);
 			const View keep = g.view;
+			const bool shoulder = g.shoulder;
+			const float side = g.shoulderSide;
 			possess(m);
 			g.view = keep;
+			g.shoulder = shoulder;
+			g.shoulderSide = side;
 		}
 	}
 	if (g.relMech && g.relTicks > 0 && (--g.relTicks % 25) == 0)
