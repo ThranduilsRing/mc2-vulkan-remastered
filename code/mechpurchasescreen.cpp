@@ -175,7 +175,7 @@ void MechPurchaseScreen::update()
 
 	if ( pCurBuy )
 	{
-		if ( !cheatInfiniteMoney() && pCurBuy->getCost() > LogisticsData::instance->getCBills() )
+		if ( !LogisticsData::instance->canPurchaseMech( pCurBuy->getVariant() ) )	// money and remaining stock
 		{
 			pCurBuy = nullptr;
 		}
