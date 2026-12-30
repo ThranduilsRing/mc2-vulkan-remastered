@@ -628,6 +628,7 @@ TEST_CASE("game rules: campaign mod conflicts and campaign-only ladder selection
 }
 
 TEST_CASE("game rules: one numbered shared archive named by two manifest formats is not a conflict") {
+    namespace fs = std::filesystem;
     const fs::path top = "game_rules_shared_part_fixture", root = top / "mods";
     fs::remove_all(top);
     fs::create_directories(root / "a");
