@@ -7,6 +7,8 @@ MissionResults.cpp			: Implementation of the MissionResults component.
 \*************************************************************************************************/
 
 #include"missionresults.h"
+#include <algorithm>
+#include <vector>
 #include "campaign_shell.h"
 #include "logistics_ui_guards.h"
 #include"mclib.h"
@@ -213,7 +215,16 @@ void MissionResults::end()
 bool MissionResults::quitBlocked() const
 {
 	// The pick is set when the player confirms it (pilotreviewarea.cpp), and the page's exit actions run on its own button: no quit does either.
-	return ( pPilotScreen && PilotReviewScreen::s_curPromotion ) || pShellScreen;
+	if ( pShellScreen )
+		return true;
+	if ( !pPilotScreen || pPilotScreen->listFinished() )
+		return false;
+	// The new rank is booked when the pilot screen is built, the pick only when its panel is confirmed, and a panel opens when the scroll
+	// reaches its pilot: until the list has run out, any promoted pilot may still owe one.
+	long count = LogisticsData::instance->getPilotCount();
+	std::vector<LogisticsPilot*> pilots( std::max( 0L, count ) );
+	LogisticsData::instance->getPilots( pilots.data(), count );
+	return std::ranges::any_of( pilots, []( LogisticsPilot* pilot ) { return !pilot->isDead() && pilot->isUsed() && pilot->promotePilot(); } );
 }
 
 bool MissionResults::quitNeedsAsk() const

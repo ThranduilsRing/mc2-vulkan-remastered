@@ -23,6 +23,7 @@
 #include "menu_save.h"
 #include "logisticsdialog.h"
 #include <string_view>
+#include <chrono>
 #include "Gates/preferences_values.h"
 #include "career_preview.h"
 #include "net/runtime.h"
@@ -45,13 +46,15 @@ static CloseAsk closeAsk = CloseAsk::None;
 static bool closeRequested = false;
 static bool closeBlocked = false;	// the question holds only BACK: a specialty pick or the campaign's result page is open
 static bool resultPagesAskable = false;	// the state Logistics::update left behind: the pages hold a win and no video or notice stands over them
+static std::chrono::steady_clock::time_point lastAskableUpdate;
 template <class F> struct AtExit { F f; ~AtExit() { f(); } };
 template <class F> AtExit( F ) -> AtExit<F>;
 
 // Called by the window-close path in gameosmain.cpp: true = the request is kept and the pages ask the player.
 bool mc2_deferWindowClose( std::string_view )
 {
-	if ( !resultPagesAskable || !mission || mission->isActive() || !LogisticsOKDialog::instance() )
+	// update() stops running while the dev key StopSteps holds the sim: nobody would answer then.
+	if ( !resultPagesAskable || std::chrono::steady_clock::now() - lastAskableUpdate > std::chrono::milliseconds( 500 ) || !mission || mission->isActive() || !LogisticsOKDialog::instance() )
 		return false;
 	if ( closeAsk == CloseAsk::None )
 		closeRequested = true;
@@ -431,6 +434,7 @@ long Logistics::update (void)
 	const AtExit publishAskable{ [this] {
 		resultPagesAskable = logisticsState == log_RESULTS && !bMovie && !saveNoticeOpen && !skipAskOpen && missionResults &&
 			( closeAsk != CloseAsk::None || missionResults->quitNeedsAsk() );
+		lastAskableUpdate = std::chrono::steady_clock::now();
 		if ( !resultPagesAskable )
 			closeRequested = false;
 	} };
