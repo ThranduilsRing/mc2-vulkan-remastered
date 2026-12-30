@@ -283,32 +283,27 @@ static void IndexModData(
 // a single sequential file read on repeat runs.
 //
 // Cache file: mods/<modId>/.modindex-cache  (plain text, tab-separated)
-// Invalidation (MOD-INDEX-CACHE-MTIME-1, v2): a validity SIGNATURE stored in
-//   the cache -- non-dot file count + max mtime over all non-dot files AND
-//   dirs from ONE full recursive walk of data/ -- recomputed and compared on
-//   load. (v1 compared cache mtime vs 2-level dir mtimes, which missed content
-//   edits and deep adds: new def files stayed invisible until the cache was
-//   hand-deleted.) A v1 cache has no sig line -> rebuilds once.
+// v3 adds an order-independent hash of each relative file name and its mtime.
 // Force rebuild: MC2_REBUILD_MOD_CACHE=1
 //
 // Cache format:
-//   MC2MODIDX 2\n
+//   MC2MODIDX 3\n
 //   modid <id>\n
-//   sig <fileCount> <maxMtimeU64>\n
+//   sig <fileCount> <maxMtimeU64> <treeHash>\n
 //   count <N>\n
 //   <key>\t<absPath>\t<modId>\n   (N lines)
 // ---------------------------------------------------------------------------
 #include "mod_cache_sig.h"   // pure sig parse/format/match (doctest-covered)
 
-static const char* kCacheHeader = "MC2MODIDX 2";
-static const int   kCacheVersion = 2;
+static const char* kCacheHeader = "MC2MODIDX 3";
 
 // One full recursive metadata walk of the mod's data/ tree: count non-dot
 // files, track max last-write time over non-dot files AND directories (dir
 // mtimes catch renames, which keep file mtimes + count unchanged). Skip rule
 // mirrors IndexModData (ruling C4: any '.'-prefixed entry is invisible).
 // Load-time only -- metadata reads, no content I/O.
-static void ComputeModDataSignature(const char* dataDir, ModCacheSignature* sig) {
+static void ComputeModDataSignature(const char* dataDir, ModCacheSignature* sig, size_t rootLen = 0) {
+    if (!rootLen) rootLen = std::strlen(dataDir);
     modMountCheckpoint();
     mc2::platform::PathInfo directoryInfo;
     if (mc2::platform::QueryPath(dataDir, &directoryInfo))
@@ -320,9 +315,11 @@ static void ComputeModDataSignature(const char* dataDir, ModCacheSignature* sig)
         sig->maxMtime = std::max(sig->maxMtime, static_cast<decltype(sig->maxMtime)>(std::max<std::int64_t>(0, info.modified)));
         if (info.type == mc2::platform::PathType::Directory) {
             child += '/';
-            ComputeModDataSignature(child.c_str(), sig);
+            ComputeModDataSignature(child.c_str(), sig, rootLen);
         } else {
             ++sig->fileCount;
+            const auto* name = reinterpret_cast<const uint8_t*>(child.data() + rootLen);
+            sig->treeHash ^= mc2::content::fastHash(std::span(name, child.size() - rootLen), static_cast<uint64_t>(info.modified));
         }
     }
 }
@@ -338,7 +335,7 @@ static void WriteModIndexCache(
 ) {
     FILE* f = fopen(cachePath, "wb");
     if (!f) return;
-    char sigLine[64];
+    char sigLine[80];
     formatModCacheSigLine(sig, sigLine, sizeof(sigLine));
     mc2::fmt::print(f, "{}\n", mc2::fmt::safe(kCacheHeader));
     mc2::fmt::print(f, "modid {}\n", modId);

@@ -15,9 +15,10 @@ TEST_CASE("mod-cache-sig: parse/format round-trip") {
     sig.fileCount = 42;
     sig.maxMtime  = 133456789012345678ULL;   // FILETIME-scale u64
 
-    char line[64];
+    sig.treeHash = 17;
+    char line[80];
     formatModCacheSigLine(sig, line, sizeof(line));
-    CHECK(std::string(line) == "sig 42 133456789012345678");
+    CHECK(std::string(line) == "sig 42 133456789012345678 17");
 
     auto back = parseModCacheSigLine(line);
     REQUIRE(back);
@@ -28,7 +29,7 @@ TEST_CASE("mod-cache-sig: parse/format round-trip") {
     // zero signature (empty mod tree) round-trips too
     ModCacheSignature zero;
     formatModCacheSigLine(zero, line, sizeof(line));
-    CHECK(std::string(line) == "sig 0 0");
+    CHECK(std::string(line) == "sig 0 0 0");
     back = parseModCacheSigLine(line);
     REQUIRE(back);
     CHECK(modCacheSignatureMatches(zero, *back));
@@ -59,6 +60,8 @@ TEST_CASE("mod-cache-sig: match rule -- any component change invalidates") {
     b.fileCount = 11;                 // file added/removed
     CHECK(!modCacheSignatureMatches(a, b));
 
+    b = a; ++b.treeHash;
+    CHECK_FALSE(modCacheSignatureMatches(a, b));
     b = a; b.maxMtime = 1001;         // content edit / rename (dir mtime)
     CHECK(!modCacheSignatureMatches(a, b));
 
