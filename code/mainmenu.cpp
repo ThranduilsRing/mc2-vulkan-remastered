@@ -1327,7 +1327,7 @@ void MainMenu::update()
 				{
 					endAnim.end();
 					beginAnim.begin();
-					showCampaignRefusal( bHostLeftDlg, "This campaign's mod is not installed." );
+					showCampaignRefusal( bHostLeftDlg, PlayerFrontEnd::campaignRefusal().empty() ? "This campaign's mod is not installed." : PlayerFrontEnd::campaignRefusal().c_str() );
 				}
 				else if ( beginCampaignRules( campaignFile ) )
 					;	// the Game Rules dialog takes over; ACCEPT starts the campaign
