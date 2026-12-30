@@ -61,7 +61,8 @@ inline uint32_t allowedByGround(int qx, int qy, const Inputs& in) {
     };
     scan(in.heights, in.side, 1, 128.0f);
     if (in.visual && in.visSide == (in.side - 1) * 4 + 1) scan(in.visual, in.visSide, 4, 32.0f);
-    if (in.shoreOn && zmin < in.waterZ + in.shoreBand) a &= ~kShore;
+    // Under the water line the shore part also dims cement and roads (seaCover), with the shore effects off too.
+    if (zmin < in.waterZ + (in.shoreOn ? in.shoreBand : 0.0f)) a &= ~kShore;
     if (std::hypot(gx, gy) > in.maxGradient) a &= ~kSteep;
     return a;
 }

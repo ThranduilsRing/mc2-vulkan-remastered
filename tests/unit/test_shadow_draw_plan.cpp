@@ -53,3 +53,9 @@ TEST_CASE("lean ground drops mover terms only when every mover caster is known")
     CHECK(r[0] > 2000.0f);
     CHECK(reachRect(0.0f, 0.0f, 0.0f, 0.0f, 100.0f, 0.0f, 0.05f, 2048.0f)[2] == 2016.0f);   // low sun: a mover's shadow goes past 512
 }
+TEST_CASE("lean ground keeps the shore part under water with the shore effects off") {
+    using namespace vk_terrain_detail::lean;
+    const std::vector<float> h(16, -2.0f);
+    Inputs in; in.heights = h.data(); in.side = 4; in.waterZ = 0.0f; in.shoreOn = false;
+    CHECK((allowedByGround(1, 1, in) & kShore) == 0);
+}
