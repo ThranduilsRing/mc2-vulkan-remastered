@@ -73,6 +73,12 @@ inline std::string finalPakName(std::string typed)
     return typed;
 }
 
+// Whether Save As asks before replacing: the file dialog already asked about a .pak it was given as typed, but never about the .fit.
+inline bool saveAsAsks(bool nameChanged, bool pakExists, bool fitExists)
+{
+    return fitExists || (nameChanged && pakExists);
+}
+
 // The .fit beside a mission file: the last extension of the file name (not of a folder) becomes ".fit"; open and save both use it.
 inline std::string finalFitName(std::string pak)
 {

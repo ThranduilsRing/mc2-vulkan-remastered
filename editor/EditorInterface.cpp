@@ -526,11 +526,11 @@ int EditorInterface::SaveAs()
 			if ( !g_cliSuppressModals ) AfxMessageBox( "The mission name is too long to save." );
 			return IDCANCEL;
 		}
-		if ( pakName != fileDlg.m_ofn.lpstrFile )
 		{
 			const std::string fitName = mc2::finalFitName( pakName );
-			if ( GetFileAttributes( pakName.c_str() ) != INVALID_FILE_ATTRIBUTES ||
-				GetFileAttributes( fitName.c_str() ) != INVALID_FILE_ATTRIBUTES )
+			if ( mc2::saveAsAsks( pakName != fileDlg.m_ofn.lpstrFile,
+				GetFileAttributes( pakName.c_str() ) != INVALID_FILE_ATTRIBUTES,
+				GetFileAttributes( fitName.c_str() ) != INVALID_FILE_ATTRIBUTES ) )
 			{
 				const std::string ask = pakName + " already exists. Replace it?";
 				if ( g_cliSuppressModals || AfxMessageBox( ask.c_str(), MB_YESNO | MB_ICONQUESTION ) != IDYES )

@@ -591,6 +591,13 @@ TEST_CASE("group undo: every target is found before the first one is swapped")
     CHECK(src.find("instanceId() == id", redo) < swap);   // targets by instance id, not by address or position
 }
 
+TEST_CASE("Save As asks about a lone .fit even when the typed name was already a .pak name")
+{
+    CHECK(mc2::saveAsAsks(false, false, true));    // mc2_09.biome.pak typed, only mc2_09.biome.fit on disk
+    CHECK(!mc2::saveAsAsks(false, true, false));   // the file dialog asked about the .pak itself
+    CHECK(mc2::saveAsAsks(true, true, false));     // name was extended: the dialog never saw this .pak
+}
+
 TEST_CASE("the .fit follows the file name's last extension, never a .pak inside the path")
 {
     CHECK(mc2::finalFitName("raid.pak2.pak") == "raid.pak2.fit");
