@@ -442,10 +442,10 @@ void execGetObjectMaxDmg (void) {
 	ABLi_pokeInteger(0);
 	GameObjectPtr obj = getObject(objectNum);
 	if (obj) {
-		float damage = obj->getDamage();
+		float damage = obj->getDamageLevel();
 		ABLi_pokeInteger(static_cast<long>(damage));
 	}
-}	
+}
 
 void execSetObjectDamage (void) {
 

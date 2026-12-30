@@ -866,6 +866,7 @@ TEST_CASE("ABL builtin stack balance: the unit steering functions read and set o
 	Fixture fixture;
 	ABLi_addFunction("probe", false, nullptr, "i", probe);
 	addUnitSteeringFunctions();
+	ABLi_addFunction("getobjectmaxdmg", false, "i", "i", execGetObjectMaxDmg);
 	const bool previousInitialize = std::exchange(GameObject::initialize, true);
 	const unsigned long previousIcon = std::exchange(Mover::holdFireIconHandle, 1ul);	// no texture load in the mover's init
 	Watches objects;
@@ -889,7 +890,7 @@ TEST_CASE("ABL builtin stack balance: the unit steering functions read and set o
 	GameObjectPtr savedObject = CurObject;
 	CurObject = &mech;
 	fixture.sources["m.abl"] = "module m : integer;\nvar\nstatic integer damage;\nstatic integer points;\nstatic integer set;\n"
-		"static integer turned;\nreal[3] spot;\ncode\ndamage = getunitdamage(-1);\npoints = getunitdmgpts(-1);\n"
+		"static integer turned;\nstatic integer maxdmg;\nreal[3] spot;\ncode\ndamage = getunitdamage(-1);\npoints = getunitdmgpts(-1);\nmaxdmg = getobjectmaxdmg(-1);\n"
 		"set = setunitattackrate(-1, 25) + setunitgunnery(-1, 140) + setunitautotarget(-1, false) + setunitattackradius(-1, 250.0)"
 		" + setunittargetpriority(-1, 0, 2, 7, 500, 0) + setunitsensorvisible(-1, false);\nturned = orderunitturnto(-1, 90.0);\n"
 		"probe;\nreturn (0);\nendmodule.\n";
@@ -903,6 +904,7 @@ TEST_CASE("ABL builtin stack balance: the unit steering functions read and set o
 	CHECK(m.getStaticData()[1].integer == 10);
 	CHECK(m.getStaticData()[2].integer == 0);
 	CHECK(m.getStaticData()[3].integer == TACORDER_SUCCESS);	// a unit at rotation 90 already faces heading 90: the turn is done
+	CHECK(m.getStaticData()[4].integer == 0);	// the maximum is the type's durability (0 for a mech), not the 50 lost so far
 	CHECK(pilot.getSituationFireOdds() == 25.0f);
 	CHECK(pilot.getSkill(MWS_GUNNERY) == 100);
 	CHECK(pilot.getSituationUponFireOnly());
