@@ -848,6 +848,10 @@ void getString (void) {
 
 	char* stringPtr = curLiteral.value.string;
 	*tokenp = '\"';
+	struct RestoreMode {
+		bool previous;
+		~RestoreMode() { DumbGetCharOn = previous; }
+	} restore{std::exchange(DumbGetCharOn, true)};
 	getChar();
 
 	while (curChar != CHAR_EOF) {
