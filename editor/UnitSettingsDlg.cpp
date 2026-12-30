@@ -282,14 +282,10 @@ void UnitSettingsDlg::applyChanges()
 		}
 	}
 
-	bool bSelfRepairBehavior = true;
-	if (0 != m_SelfRepairBehavior)
+	if (m_SelfRepairBehavior != -1)
 	{
-		bSelfRepairBehavior = false;
-	}
-	for ( auto iter = units.begin(); iter != units.end(); iter++ )
-	{
-		(*iter)->setSelfRepairBehaviorEnabled(bSelfRepairBehavior);
+		for (auto* unit : units)
+			unit->setSelfRepairBehaviorEnabled(m_SelfRepairBehavior == 0);
 	}
 
 	unsigned long base=0, color1=0, color2=0;
