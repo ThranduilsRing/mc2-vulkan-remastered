@@ -205,6 +205,13 @@ TEST_CASE("gamepad tactical actions parse old saves and press the player's curre
     CHECK(o.key[SDL_SCANCODE_K]); CHECK(o.key[SDL_SCANCODE_LSHIFT]); CHECK_FALSE(o.key[SDL_SCANCODE_E]);
 }
 
+TEST_CASE("a saved TACTSEL=A never costs the primary menu click") {
+    using namespace gos::gamepad;
+    const Bindings b = parseBindings("TACTSEL=A");
+    CHECK(b.src[kSelect] == kSrcA);
+    CHECK(b.src[kTactSelectAll] == -1);
+}
+
 TEST_CASE("gamepad tactical commands stop for a saved TAKE and outside a live mission") {
     using namespace gos::gamepad;
     const Bindings b = parseBindings("TAKE=X");

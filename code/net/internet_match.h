@@ -20,6 +20,9 @@ public:
     virtual void join(const LobbyJoinRequest& request) = 0;
     virtual void closeHosted() = 0;
     virtual void cancel() = 0;
+    // The relay call of a meeting (answer: a Relay event in poll()), and the end of every call still open. Defaults: a service without a relay.
+    virtual void relay(const LobbyRelayRequest&) {}
+    virtual void cancelRelay() {}
     virtual std::vector<LobbyEvent> poll() = 0;
     virtual bool busy() const = 0;
 };
@@ -33,6 +36,10 @@ public:
     virtual void natStart() = 0;
     virtual Session::NatReport natReport() = 0;
     virtual void meet(std::uint64_t number, std::vector<std::string> partner) = 0;
+    // The same, and the relay may carry the match when no direct way answers (both players sent relay:1).
+    virtual void meetWithRelay(std::uint64_t number, std::vector<std::string> partner) { meet(number, std::move(partner)); }
+    // Host: the credentials of the list service. Guest: the relayed address of the host.
+    virtual void configureRelay(TurnCredentials, std::string_view) {}
     virtual Session::MeetingReport meetingReport() = 0;
     virtual void natCancel() = 0;
 };
@@ -60,7 +67,7 @@ public:
         bool isPrivate = true;
         std::string id, code;    // guest: one of them
     };
-    static constexpr std::uint32_t listEveryMs = 10000, publicPortWaitMs = 3000, portRefreshMs = 25000;
+    static constexpr std::uint32_t listEveryMs = 10000, publicPortWaitMs = 3000, portRefreshMs = 25000, relayEveryMs = 350;
     InternetMatch(InternetService& service, InternetNat& nat) : service_(service), nat_(nat) {}
     void startHost(Setup setup, std::uint32_t nowMs);
     void startGuest(Setup setup, std::uint32_t nowMs);
@@ -90,7 +97,10 @@ private:
     void fail(std::string text);
     void release();
     void onEvent(const LobbyEvent& event, std::uint32_t nowMs);
-    void startMeeting(const std::string& guest, const std::string& address, const std::vector<std::string>& local);
+    void startMeeting(const std::string& guest, const std::string& address, const std::vector<std::string>& local, const std::string& gameId, const std::string& ticket,
+                      std::uint32_t nowMs);
+    void relayStep(const Session::MeetingReport& report, std::uint32_t nowMs);
+    void endRelay();
     void clearList();
     int chosenPort(const Session::NatReport& report) const;
     LobbyHostRequest hostRequest(int port) const;
@@ -101,6 +111,9 @@ private:
     bool host_ = false, registered_ = false, closed_ = false, serviceClosed_ = false, natOn_ = false, listed_ = false, listWanted_ = false, listNow_ = false;
     enum class Relist { service, port, address };
     Relist relist_ = Relist::service;
+    LobbyRelayRequest relayRequest_;   // the ticket is a secret: cleared with the meeting, never logged
+    bool relayPending_ = false, relayPublished_ = false, relayUnavailable_ = false;
+    std::uint32_t relayAt_ = 0;
     std::uint32_t began_ = 0, listAt_ = 0, listProto_ = 0, meetingsFailed_ = 0, portAskedAt_ = 0;
     int hostedPort_ = 0;
     std::string code_, status_, error_, notice_, listError_, picked_;

@@ -967,7 +967,7 @@ void Session::meetWithRelay(std::uint64_t number, std::vector<std::string> partn
         const auto endpoint = parseEndpoint(text);
         if (endpoint && std::find(partner.begin(), partner.end(), *endpoint) == partner.end()) partner.push_back(*endpoint);
     }
-    auto route = std::make_shared<RelayPath>(impl_->setup.hosting, number, std::move(partner), *advertised, enet_time_get(), forceRelay);
+    auto route = std::make_shared<RelayPath>(impl_->setup.hosting, number, std::move(partner), *advertised, enet_time_get(), forceRelay, impl_->nat.localSymmetric());
     if (impl_->turnServer.port) route->server(impl_->turnServer);
     impl_->host->mtu = ENET_HOST_DEFAULT_MTU;
     impl_->nat.startRoute(std::move(route));
@@ -982,7 +982,16 @@ void Session::configureRelay(TurnCredentials credentials, std::string_view offer
 }
 void Session::relayServer(std::string_view address) {
     std::lock_guard lock(impl_->mutex);
-    if (const auto server = parseEndpoint(address)) impl_->turnServer = *server;
+    const auto server = parseEndpoint(address);
+    if (!server) return;
+    impl_->turnServer = *server;
+    if (impl_->nat.route) impl_->nat.route->server(*server);   // the meeting may be running already: the name is looked up meanwhile
+}
+std::string Session::resolveIpv4(std::string_view name, std::uint16_t port) {
+    ENetAddress address{};
+    const std::string text(name);
+    if (text.empty() || enet_address_set_host(&address, text.c_str()) != 0 || !address.host) return {};
+    return endpointText(Endpoint{ENET_NET_TO_HOST_32(address.host), port});
 }
 Session::MeetingReport Session::meetingReport() const {
     std::lock_guard lock(impl_->mutex);

@@ -20,8 +20,17 @@ inline constexpr std::size_t lobbyMaxAnswerBytes = 32 * 1024;
 
 struct LobbyGame { std::string id, name, mission, title, build, mods; std::int64_t age = 0; };
 struct LobbyHosted { std::string id, code, token; int wait = 25; };
-struct LobbyGuest { std::string guest, address; std::vector<std::string> local; };
-struct LobbyJoined { std::string guest, address; std::vector<std::string> local; };
+// gameId and relayTicket: only when both players sent relay:1 and the service offers the relay; empty otherwise (the direct way as before).
+struct LobbyGuest { std::string guest, address; std::vector<std::string> local; std::string gameId, relayTicket; };
+struct LobbyJoined { std::string guest, address; std::vector<std::string> local; std::string gameId, relayTicket; };
+// POST /v1/relay. The ticket and the credential are secrets: never logged, never saved.
+struct LobbyRelayRequest { std::string gameId, guest, ticket, offer; };   // offer: the host publishing its relayed "ip:port"
+struct LobbyRelayResult {
+    std::string guest, username, credential, offer;   // username and credential for the host, offer for the guest
+    bool published = false;
+    bool again = false;         // 202 or a failed call: ask again
+    bool unavailable = false;   // the service refuses the relay: no more asking
+};
 
 struct LobbyHostRequest {
     std::uint32_t proto = 0;
@@ -41,11 +50,12 @@ struct LobbyJoinRequest {
 };
 
 struct LobbyEvent {
-    enum class Kind { Games, ListError, Hosted, Reopening, Guests, Joined, Closed, Error } kind = Kind::Error;
+    enum class Kind { Games, ListError, Hosted, Reopening, Guests, Joined, Closed, Error, Relay } kind = Kind::Error;
     std::vector<LobbyGame> games;
     LobbyHosted hosted;
     std::vector<LobbyGuest> guests;
     LobbyJoined joined;
+    LobbyRelayResult relay;
     std::string errorCode;                // bad_request, not_found, full, too_many, old_version, closed, ipv4_only, bad_code, no_service,
                                           // network, timeout, too_long, bad_response, server
     std::string errorText;                // one plain sentence
@@ -73,6 +83,8 @@ public:
     void host(const LobbyHostRequest& request);
     void join(const LobbyJoinRequest& request);
     void closeHosted();
+    // One relay call; the answer comes as a Relay event. The caller keeps this on a client of its own: a waiting host request is not to be aborted for it.
+    void relay(const LobbyRelayRequest& request);
     // Invalidates outstanding work. A registration already sent is closed if it succeeds.
     void cancel();
     std::vector<LobbyEvent> poll();
@@ -80,10 +92,11 @@ public:
     int backoffSeconds() const { return backoff_.load(); }
 private:
     struct Job {
-        enum class Kind { List, Host, Join, Wait, Close } kind = Kind::List;
+        enum class Kind { List, Host, Join, Wait, Close, Relay } kind = Kind::List;
         std::uint64_t gen = 0;
         LobbyHostRequest host;
         LobbyJoinRequest join;
+        LobbyRelayRequest relay;
         std::uint32_t proto = 0;
         std::string id, token;
         std::vector<std::string> seen;   // Wait: guests already delivered

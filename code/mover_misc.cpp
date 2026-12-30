@@ -1,5 +1,6 @@
 #include "math/sim_math.h"
 #include <algorithm>
+#include "move_blocker_rules.h"
 
 #include "render_view.h"
 // Mover: sensor text, waypoint drawing, optimal cells, mover placement, ejection and Save/CopyTo/Load.
@@ -130,6 +131,11 @@ void Mover::initOptimalCells (long numIncrements) {
 }
 
 
+// A mover occupies a door of its own movement layer only while it is on the ground.
+static bool DoorBlockerCounts(MoverPtr mover, int moveLevel) {
+	return mc2::moverBlocksLayer(mover->getMoveLevel() == 2, mover->isJumping(), moveLevel == 2);
+}
+
 auto GetBlockedDoorCells(int moveLevel, int door, char* openCells) -> void {
 
 	Assert((door > -1) && (door < GlobalMoveMap[moveLevel]->numDoors), 0, " FUDGE 1");
@@ -148,7 +154,7 @@ auto GetBlockedDoorCells(int moveLevel, int door, char* openCells) -> void {
 		long numMovers = ObjectManager->getNumMovers();
 		for (long i = 0; i < numMovers; i++) {
 			MoverPtr mover = ObjectManager->getMover(i);
-			if ((mover->getWatchID() != PathFindMap[SECTOR_PATHMAP]->moverWID) && (mover->getWatchID() != RamObjectWID) && !mover->isDisabled()) {
+			if (DoorBlockerCounts(mover, moveLevel) && (mover->getWatchID() != PathFindMap[SECTOR_PATHMAP]->moverWID) && (mover->getWatchID() != RamObjectWID) && !mover->isDisabled()) {
 				int cellPos[2]{};
 				mover->getCellPosition (cellPos[0], cellPos[1]);
 				long worldCellRow = cellPos[0];
@@ -172,7 +178,7 @@ auto GetBlockedDoorCells(int moveLevel, int door, char* openCells) -> void {
 		long numMovers = ObjectManager->getNumMovers();
 		for (long i = 0; i < numMovers; i++) {
 			MoverPtr mover = ObjectManager->getMover(i);
-			if ((mover->getObjectClass() != ELEMENTAL) && (mover->getWatchID() != PathFindMap[SECTOR_PATHMAP]->moverWID) && (mover->getWatchID() != RamObjectWID) && !mover->isDisabled()) {
+			if (DoorBlockerCounts(mover, moveLevel) && (mover->getObjectClass() != ELEMENTAL) && (mover->getWatchID() != PathFindMap[SECTOR_PATHMAP]->moverWID) && (mover->getWatchID() != RamObjectWID) && !mover->isDisabled()) {
 				int cellPos[2]{};
 				mover->getCellPosition (cellPos[0], cellPos[1]);
 				long worldCellRow = cellPos[0];
@@ -208,14 +214,20 @@ void adjustMoveMapCellCost (MoveMapNodePtr cell, long costAdj);
 
 void PlaceStationaryMovers (MoveMap* map) {
 
+	// The map belongs to the moving unit's layer; only blockers on that layer, standing on the ground, mark it.
+	GameObjectPtr movingObject = ObjectManager->getByWatchID(map->moverWID);
+	const bool mapIsAir = movingObject && (movingObject->getMoveLevel() == 2);
 	long numMovers = ObjectManager->getNumMovers();
 	for (long i = 0; i < numMovers; i++) {
 		MoverPtr mover = ObjectManager->getMover(i);
-		if ((mover->getObjectClass() != ELEMENTAL) && (mover->getWatchID() != map->moverWID) && (mover->getWatchID() != RamObjectWID) && !mover->isDisabled()) {
+		if (mc2::moverBlocksLayer(mover->getMoveLevel() == 2, mover->isJumping(), mapIsAir) && (mover->getObjectClass() != ELEMENTAL) && (mover->getWatchID() != map->moverWID) && (mover->getWatchID() != RamObjectWID) && !mover->isDisabled()) {
 			int cellRow = 0, cellCol = 0;
 			mover->getCellPosition(cellRow, cellCol);
+			// The map is local: global cell minus its upper-left corner.
+			cellRow -= map->ULr;
+			cellCol -= map->ULc;
 			if ((cellRow >= 0) && (cellRow < map->height) && (cellCol >= 0) && (cellCol < map->width)) {
-	
+
 				if ((cellRow != map->startR) || (cellCol != map->startC)) {
 					if ((map->map[cellRow * map->maxWidth + cellCol].flags & MOVEFLAG_GOAL) == 0) {
 						MovePathPtr path = mover->getPilot() ? mover->getPilot()->getMovePath() : nullptr; // a pilotless mover has no path

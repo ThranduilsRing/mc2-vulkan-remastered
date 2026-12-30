@@ -1691,7 +1691,8 @@ long Building::handleWeaponHit (WeaponShotInfoPtr shotInfo, bool addMultiplayChu
 						for (long j = 0; j < numMovers; ++j)	// ascending: every hit draws random numbers
 						{
 							MoverPtr pMover = ObjectManager->getMover(j);
-							if (pMover && pMover->getExists())
+							// A jumping mech or an aircraft is not standing on the bridge.
+							if (pMover && pMover->getExists() && !pMover->isJumping() && (pMover->getMoveLevel() != 2))
 							{
 								int cellRow = 0;
 								int cellCol = 0;

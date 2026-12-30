@@ -406,6 +406,8 @@ long Mover::calcMoveGoal (GameObjectPtr target,
 			long moveCellRange = moveRadius / metersPerCell;
 			moveCellRange = std::max<long>(moveCellRange, 1);
 			moveCellRange = std::min<long>(moveCellRange, MAX_ATTACK_CELLRANGE - 1);
+			// No outer ring exists past the last table row: rangedCellsIndices[moveCellRange + 1] would be out of bounds.
+			if (moveCellRange + 1 < MAX_ATTACK_CELLRANGE) {
 			long firstIndex = rangedCellsIndices[moveCellRange + 1][0];
 			long lastIndex = rangedCellsIndices[MAX_ATTACK_CELLRANGE - 1][1];
 			for (long i = firstIndex; i < lastIndex; i++) {
@@ -413,6 +415,7 @@ long Mover::calcMoveGoal (GameObjectPtr target,
 				long c = centerCell[1] - mapCellUL[1] + rangedCells[i][1];
 				if (inMapBounds(r, c, GOALMAP_CELL_DIM, GOALMAP_CELL_DIM))
 					goalMap[goalMapRowStart[r] + c] -= 5000;
+			}
 			}
 		}
 		if (fireRangeInMeters > 0.0) {
@@ -522,7 +525,9 @@ long Mover::calcMoveGoal (GameObjectPtr target,
 	startTime = GetCycles();
 	long deepWaterWeight = ((moveLevel == 1) ? 0 : 999999);
 
-	mc2::GoalAreaMemo goalAreaMemo(*GlobalMoveMap[moveLevel], curArea);
+	// Gate access is team dependent: the searches below must see this mover's team.
+	GlobalMoveMap[moveLevel]->moverTeamID = getTeamId();
+	mc2::GoalAreaMemo goalAreaMemo(curArea, GlobalMoveMap[moveLevel]->numAreas);
 		for (long r = 0; r < GOALMAP_CELL_DIM; r++)
 		for (long c = 0; c < GOALMAP_CELL_DIM; c++) {
 			long curCellRow = mapCellUL[0] + r;
@@ -814,7 +819,7 @@ int Mover::calcMovePath (MovePathPtr path,
 			long jumpCost = 0;
 			long numOffsets = 8;
 			if (!pilot->onHomeTeam() && !MPlayer)
-				getJumpRange(&numOffsets, &jumpCost);
+				pathQuery.jumpRange = getJumpRange(&numOffsets, &jumpCost);
 			#ifdef USE_ELEMENTALS
 			if (getObjectClass() == ELEMENTAL) {
 				GameObjectPtr target = pilot->getLastTarget();
@@ -878,7 +883,7 @@ int Mover::calcMovePath (MovePathPtr path,
 			long jumpCost = 0;
 			long numOffsets = 8;
 			if (!pilot->onHomeTeam() && !MPlayer)
-				getJumpRange(&numOffsets, &jumpCost);
+				pathQuery.jumpRange = getJumpRange(&numOffsets, &jumpCost);
 			long startSector[2];
 			startSector[0] = posCellR / SECTOR_DIM;
 			startSector[1] = posCellC / SECTOR_DIM;
@@ -988,7 +993,7 @@ int Mover::calcEscapePath (MovePathPtr path,
 		long jumpCost = 0;
 		long numOffsets = 8;
 		if (!pilot->onHomeTeam() && !MPlayer)
-			getJumpRange(&numOffsets, &jumpCost);
+			pathQuery.jumpRange = getJumpRange(&numOffsets, &jumpCost);
 
 #ifdef USE_ELEMENTALS
 		if (getObjectClass() == ELEMENTAL) {
@@ -1117,7 +1122,7 @@ bool Mover::getPathRangeBlocked (long range, bool* reachedEnd) {
 
 	if (reachedEnd)
 		*reachedEnd = false;
-	if (moveLevel > 0)
+	if (moveLevel == 2)
 		return(false);
 	MovePathPtr path = pilot->getMovePath();
 	if (path)
@@ -1196,7 +1201,7 @@ int Mover::calcMovePath (MovePathPtr path,
 		long jumpCost = 0;
 		long numOffsets = 8;
 		if (!pilot->onHomeTeam() && !MPlayer)
-			getJumpRange(&numOffsets, &jumpCost);
+			pathQuery.jumpRange = getJumpRange(&numOffsets, &jumpCost);
 
 		int posCellR, posCellC;
 		land->worldToCell(start, posCellR, posCellC);

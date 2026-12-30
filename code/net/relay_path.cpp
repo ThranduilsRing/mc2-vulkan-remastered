@@ -16,12 +16,12 @@ std::uint64_t packetNumber(std::span<const std::uint8_t> p) {
 }
 }
 
-RelayPath::RelayPath(bool host, std::uint64_t number, std::vector<Endpoint> candidates, Endpoint advertised, std::uint32_t now, bool forceRelay)
-    : host_(host), number_(number), candidates_(std::move(candidates)), advertised_(advertised), begin_(now), forceRelay_(forceRelay) {
+RelayPath::RelayPath(bool host, std::uint64_t number, std::vector<Endpoint> candidates, Endpoint advertised, std::uint32_t now, bool forceRelay, bool localSymmetric)
+    : host_(host), number_(number), candidates_(std::move(candidates)), advertised_(advertised), begin_(now), forceRelay_(forceRelay), symmetric_(localSymmetric) {
     if (candidates_.size() > Meeting::maxAddresses) candidates_.resize(Meeting::maxAddresses);
     if (!advertised_.ip || !advertised_.port) {
         failed_ = true;
-        reason_ = meetingFailureText(false);
+        reason_ = meetingFailureText(symmetric_);
     }
 }
 
@@ -46,7 +46,7 @@ bool RelayPath::assistanceWanted(std::uint32_t now) const {
 
 Endpoint RelayPath::publishable() const { return host_ && turn_.usable() && selected_ != Route::Direct ? turn_.relayed() : Endpoint{}; }
 
-// A relay that is just being completed gets up to 5 s more than the 10 s of the meeting.
+// A relay that is just being completed gets up to 5 s more than the 10 s of the meeting (step() also extends a way that is selected).
 bool RelayPath::completing() const {
     if (selected_ != Route::None) return false;
     return host_ ? startedTurn_ && !releasedTurn_ && !turn_.failed() : offer_.port != 0;
@@ -82,10 +82,11 @@ void RelayPath::select(Route route, Endpoint from) {
 }
 
 void RelayPath::step(std::uint32_t now, std::vector<Datagram>& out) {
-    if (completing() && now - begin_ >= deadline - interval) extended_ = true;
+    // A way selected, or a relay being completed, before the 10 s end gets the extra 5 s to connect; it stays once earned.
+    if ((completing() || selected_ != Route::None) && now - begin_ >= deadline - interval) extended_ = true;
     if (!failed_ && !connected_ && now - begin_ >= limit()) {
         failed_ = true;
-        reason_ = meetingFailureText(false);
+        reason_ = meetingFailureText(symmetric_);
         if (startedTurn_ && !releasedTurn_) {
             turn_.close(pending_);
             releasedTurn_ = true;

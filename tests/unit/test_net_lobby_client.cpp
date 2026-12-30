@@ -386,3 +386,58 @@ TEST_CASE("NetLobbyClient/a failed IPv4 attempt on a line with only IPv6 keeps t
     CHECK_FALSE(lobbyProbesIpv6(35, 0, 0, false, false));      // a TLS failure
     CHECK_FALSE(lobbyProbesIpv6(7, 0, 0, false, true));   // IPv4 answered before: a hiccup, never "only IPv6"
 }
+
+TEST_CASE("NetLobbyClient/relay: relay:1 is sent, ticket and gameId are read, 202 asks again, 200 gives the credentials, a refusal is final") {
+    const std::string ticket(32, 'a'), game = "00000000000000b1", guest = "00000000000000a1";
+    std::string joinBody, relayBody;
+    std::atomic<int> asks{0};
+    std::mutex m;
+    TestServer server([&](const std::string&, const std::string& path, const std::string& body) {
+        std::lock_guard lk(m);
+        if (path == "/v1/join") { joinBody = body; return Reply{200, R"({"address":"198.51.100.2:5000","guest":")" + guest + R"(","gameId":")" + game + R"(","relayTicket":")" + ticket + R"("})"}; }
+        if (path == "/v1/relay") { relayBody = body; return asks++ == 0 ? Reply{202, "{}"} : Reply{200, R"({"username":"u1","credential":"c1"})"}; }
+        return Reply{404, R"({"error":"not_found"})"};
+    });
+    LobbyClient c(server.url());
+    LobbyJoinRequest j;
+    j.proto = 12; j.build = hex16; j.id = "g1"; j.port = 23460;
+    c.join(j);
+    auto ev = waitEvents(c);
+    REQUIRE(ev.size() == 1); REQUIRE(ev[0].kind == LobbyEvent::Kind::Joined);
+    CHECK(ev[0].joined.gameId == game); CHECK(ev[0].joined.relayTicket == ticket);
+    c.relay({game, guest, ticket, {}});
+    ev = waitEvents(c);
+    REQUIRE(ev.size() == 1); REQUIRE(ev[0].kind == LobbyEvent::Kind::Relay);
+    CHECK(ev[0].relay.again); CHECK(ev[0].relay.username.empty());
+    c.relay({game, guest, ticket, "203.0.113.5:49000"});
+    ev = waitEvents(c);
+    REQUIRE(ev.size() == 1);
+    CHECK_FALSE(ev[0].relay.again); CHECK(ev[0].relay.username == "u1"); CHECK(ev[0].relay.credential == "c1");
+    {
+        std::lock_guard lk(m);
+        CHECK(joinBody.find(R"("relay":1)") != std::string::npos);
+        CHECK(relayBody.find(R"("offer":"203.0.113.5:49000")") != std::string::npos);
+    }
+    // A refusal (503 "closed"): final, no credentials.
+    TestServer off([&](const std::string&, const std::string&, const std::string&) { return Reply{503, R"({"error":"closed"})"}; });
+    LobbyClient d(off.url());
+    d.relay({game, guest, ticket, {}});
+    ev = waitEvents(d);
+    REQUIRE(ev.size() == 1);
+    CHECK(ev[0].relay.unavailable); CHECK_FALSE(ev[0].relay.again);
+    // An old service has no ticket in its join answer and no endpoint (404): the direct way as before.
+    TestServer old([&](const std::string&, const std::string& path, const std::string&) {
+        if (path == "/v1/join") return Reply{200, R"({"address":"198.51.100.2:5000","guest":"00000000000000a1"})"};
+        return Reply{404, R"({"error":"not_found"})"};
+    });
+    LobbyClient e(old.url());
+    e.join(j);
+    ev = waitEvents(e);
+    REQUIRE(ev.size() == 1); CHECK(ev[0].joined.relayTicket.empty()); CHECK(ev[0].joined.gameId.empty());
+    e.relay({game, guest, ticket, {}});
+    ev = waitEvents(e);
+    REQUIRE(ev.size() == 1); CHECK(ev[0].relay.unavailable);
+    e.relay({game, guest, "not a ticket", {}});   // a call the client itself refuses is answered as a refusal, never silently dropped
+    ev = waitEvents(e);
+    REQUIRE(ev.size() == 1); CHECK(ev[0].relay.unavailable);
+}

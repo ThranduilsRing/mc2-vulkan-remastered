@@ -1,6 +1,7 @@
 // GroundVehicle: movement: pivoting, throttle, move-path following (local and network), crash avoidance.
 // Declared in the class headers; shared names in gvehicl_internal.h.
 #include "gvehicl_internal.h"
+#include "move_blocker_rules.h"
 
 
 
@@ -968,7 +969,9 @@ bool GroundVehicle::crashAvoidanceSystem (void) {
 		}
 	else {
 		if (pathLocked || pathBlocked || clippingCorner || stepIntoGate) {
-			if (reachedEnd || blockReachedEnd) {
+			// Traffic on the last steps is usually brief: yield and resume (the yield re-requests the path
+			// on its own timer and the move timeout still ends a persistent blockage) instead of cancelling the move.
+			if (mc2::finalStepRethinksPath(pathLocked, pathBlocked, clippingCorner, stepIntoGate, reachedEnd, blockReachedEnd)) {
 				/*
 				pilot->setMoveWayPath(ORDER_CURRENT, NULL, 0);
 				for (long i = 0; i < 2; i++)

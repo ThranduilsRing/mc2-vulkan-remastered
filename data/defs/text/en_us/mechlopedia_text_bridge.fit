@@ -341,7 +341,7 @@ String {
 
 String {
     key = "mechlopedia.ui.stats_and_headers.stat_format.logistics_en_weapon_heat"
-    text = "HEAT : %ld"
+    text = "HEAT : %.1lf"
     legacyId = 27727
     legacySymbol = "IDS_EN_WEAPON_HEAT"
     source = "mechlopedia"
@@ -356,7 +356,7 @@ String {
 
 String {
     key = "mechlopedia.ui.stats_and_headers.stat_format.logistics_en_weapon_damage"
-    text = "DAMAGE : %ld"
+    text = "DAMAGE : %.1lf"
     legacyId = 27728
     legacySymbol = "IDS_EN_WEAPON_DAMAGE"
     source = "mechlopedia"

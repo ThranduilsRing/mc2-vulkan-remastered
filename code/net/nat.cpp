@@ -165,7 +165,7 @@ void Meeting::cancel() { if (state_ == State::Probing) state_ = State::Cancelled
 void NatAgent::startStun(Endpoint first, Endpoint second, std::uint32_t nowMs, std::uint64_t seed) { stun_.emplace(first, second, nowMs, seed); stunAskedAt_ = nowMs; }
 void NatAgent::startMeeting(std::uint64_t number, std::vector<Endpoint> partner, std::uint32_t nowMs) {
     route.reset();
-    meeting_.emplace(number, std::move(partner), nowMs, stun_ && (stun_->state() == StunProbe::State::Asking ? symmetric_ : stun_->symmetric()));
+    meeting_.emplace(number, std::move(partner), nowMs, localSymmetric());
 }
 void NatAgent::startRoute(std::shared_ptr<RelayPath> path) { meeting_.reset(); pending_.clear(); route = std::move(path); }
 void NatAgent::cancel() { route.reset(); stun_.reset(); meeting_.reset(); pending_.clear(); }

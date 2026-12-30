@@ -378,7 +378,9 @@ long GroundVehicle::handleWeaponHit (WeaponShotInfoPtr shotInfo, bool addMultipl
 		}
 		}
 	else {
-		if (attacker) {
+		if (shotInfo->masterId == -3)
+			pilot->triggerAlarm(PILOT_ALARM_HIT_BY_WEAPONFIRE, -3);	// artillery: its own subtitle and ping, never a collision
+		else if (attacker) {
 			if (shotInfo->masterId > -1)
 				pilot->triggerAlarm(PILOT_ALARM_HIT_BY_WEAPONFIRE, attacker->getWatchID());
 			else if (shotInfo->masterId == -4)

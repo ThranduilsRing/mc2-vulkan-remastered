@@ -22,6 +22,8 @@
 #include <fstream>
 #include <iomanip>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <sstream>
 #include <stdexcept>
 #include <utility>
@@ -689,10 +691,14 @@ std::string internetStunSetting() {
 bool internetLoopback() {
     return internetStunSetting() == "loopback";
 }
+// MC2_MP_STUN=relay (test): no direct packets at all; the relay carries the match or the match does not start.
+bool internetForceRelay() {
+    return internetStunSetting() == "relay";
+}
 std::vector<std::string> internetStunServers() {
     std::vector<std::string> servers;
     const std::string value = internetStunSetting();
-    if (value.empty() || internetLoopback()) return servers;
+    if (value.empty() || internetLoopback() || internetForceRelay()) return servers;
     std::string_view text(value);
     while (!text.empty() && servers.size() < 3) {
         const auto comma = text.find(',');
@@ -719,10 +725,45 @@ public:
         return lobbyTransport ? lobbyTransport->natReport() : Session::NatReport{};
     }
     void meet(std::uint64_t number, std::vector<std::string> partner) override {
-        if (lobbyTransport) lobbyTransport->meet(number, std::move(partner));
+        if (!lobbyTransport) return;
+        // The relay test switch must not fall back to the direct way when the service offers no relay: that meeting fails.
+        if (internetForceRelay()) lobbyTransport->meetWithRelay(number, std::move(partner), true);
+        else lobbyTransport->meet(number, std::move(partner));
     }
-    Session::MeetingReport meetingReport() override { return lobbyTransport ? lobbyTransport->meetingReport() : Session::MeetingReport{}; }
+    void meetWithRelay(std::uint64_t number, std::vector<std::string> partner) override {
+        if (!lobbyTransport) return;
+        lobbyTransport->meetWithRelay(number, std::move(partner), internetForceRelay());
+        // The host needs the relay server's address; the name is looked up off the main thread and handed over by meetingReport().
+        if (lobby.hosting && !relayName) {
+            relayName = std::make_shared<Lookup>();
+            std::thread([state = relayName] {
+                const auto address = Session::resolveIpv4(relayServerName, relayServerPort);
+                std::lock_guard lock(state->m);
+                state->address = address;
+                state->done = true;
+            }).detach();
+        }
+    }
+    void configureRelay(TurnCredentials credentials, std::string_view offer) override {
+        if (lobbyTransport) lobbyTransport->configureRelay(std::move(credentials), offer);
+    }
+    Session::MeetingReport meetingReport() override {
+        if (!lobbyTransport) return {};
+        bool lookupFailed = false;
+        if (relayName) {
+            std::lock_guard lock(relayName->m);
+            if (relayName->done && !relayName->address.empty()) lobbyTransport->relayServer(relayName->address);
+            lookupFailed = relayName->done && relayName->address.empty();
+        }
+        if (lookupFailed) relayName.reset();   // a failed lookup is not kept: the next hosted meeting looks the name up again
+        return lobbyTransport->meetingReport();
+    }
     void natCancel() override { if (lobbyTransport) lobbyTransport->natCancel(); }
+private:
+    static constexpr const char* relayServerName = "turn.cloudflare.com";
+    static constexpr std::uint16_t relayServerPort = 3478;
+    struct Lookup { std::mutex m; std::string address; bool done = false; };
+    std::shared_ptr<Lookup> relayName;
 };
 }
 InternetNat& internetNat() {

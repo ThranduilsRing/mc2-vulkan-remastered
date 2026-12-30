@@ -1027,7 +1027,7 @@ float Turret::calcAttackChance (GameObjectPtr target, long* range, long weaponId
 			attackChance -= 20.0f;
 		else if ((mech->tonnage >= 60) && (mech->tonnage < 80) && mech->getPilot()->isHevayMechSpecialist())
 			attackChance -= 10.0f;
-		else if ((mech->tonnage >= 80) && (mech->tonnage < 100) && mech->getPilot()->isAssaultMechSpecialist())
+		else if ((mech->tonnage >= 80) && (mech->tonnage <= 100) && mech->getPilot()->isAssaultMechSpecialist())
 			attackChance -= 10.0f;
 			
 		attackChance = std::max(attackChance, 5.0f);

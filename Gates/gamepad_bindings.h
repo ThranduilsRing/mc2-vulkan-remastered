@@ -105,6 +105,14 @@ inline Bindings parseBindings(std::string_view text) {
         if (saved[static_cast<size_t>(a)]) continue;
         for (int o = 0; o < kActionCount; ++o) {
             if (!saved[static_cast<size_t>(o)]) continue;
+            if (a == kSelect) {
+                // The primary menu click is never lost to a saved action on its button (an older TACTSEL=A save): the saved one gives way.
+                if (b.src[static_cast<size_t>(o)] == b.src[static_cast<size_t>(a)] && (actionModes(a) & actionModes(o)) != 0) {
+                    b.src[static_cast<size_t>(o)] = -1;
+                    break;
+                }
+                continue;
+            }
             // A saved take-mech also clears a new tactical default on its button (synthesize() presses F8 in both views for it).
             const bool takeVsNew = o == kTakeMech && a >= kTactSelectAll;
             if (b.src[static_cast<size_t>(o)] == b.src[static_cast<size_t>(a)] &&

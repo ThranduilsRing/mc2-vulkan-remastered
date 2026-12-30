@@ -19,12 +19,20 @@ namespace mc2_move {
 struct PathQuery {
 	// Jump moves replace the step cost instead of adding to it (elementals closing on a target).
 	bool jumpOnBlocked = false;
+	// The mover's effective jump range in world units (jets, Long Jump included); 0 leaves jump offsets unlimited.
+	float jumpRange = 0.0f;
 };
 
 struct SolverScratch {
 	mc2::OpenHeap openHeap;       // OPEN list; each solve clears it before use
 	long maxHPrime = 1000;        // hPrime ceiling, set at the top of each solve
 	bool jumpOnBlocked = false;   // the query's flag, copied at the top of each solve
+	float jumpRangeCellsSq = 0.0f; // the query's jump range as squared cells, 0 = unlimited
+
+	// A jump-only offset (dir > 7) is legal only inside the rated horizontal range.
+	bool jumpOffsetInRange (int dr, int dc) const {
+		return (jumpRangeCellsSq <= 0.0f) || (static_cast<float>(dr * dr + dc * dc) <= jumpRangeCellsSq);
+	}
 };
 
 } // namespace mc2_move

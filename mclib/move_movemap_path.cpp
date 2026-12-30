@@ -523,6 +523,7 @@ long MoveMap::calcPathJUMP (const mc2_move::PathQuery& query, mc2_move::SolverSc
 	
 	// Storage was sized at init; each solve starts with an empty OPEN list below.
 	scratch.jumpOnBlocked = query.jumpOnBlocked;
+	scratch.jumpRangeCellsSq = (query.jumpRange > 0.0f) ? (query.jumpRange / Terrain::worldUnitsPerCell) * (query.jumpRange / Terrain::worldUnitsPerCell) : 0.0f;
 
     int curCol = startC;
 	int curRow = startR;
@@ -593,6 +594,8 @@ long MoveMap::calcPathJUMP (const mc2_move::PathQuery& query, mc2_move::SolverSc
 
 			const int succRow = static_cast<int>(bestRow) + cellShift[cellOffsetIndex++];
 			const int succCol = static_cast<int>(bestCol) + cellShift[cellOffsetIndex++];
+			if ((dir > 7) && !scratch.jumpOffsetInRange(succRow - bestRow, succCol - bestCol))
+				continue;
 			if (succRow >= 0 && succRow < height_loc && succCol >= 0 && succCol < width_loc) {
 
 				MoveMapNodePtr succMapNode = &std::mdspan<MoveMapNode, std::dextents<std::size_t, 2>>(map.data(), static_cast<std::size_t>(maxHeight), static_cast<std::size_t>(max_width_loc))[succRow, succCol];

@@ -1499,6 +1499,30 @@ TEST_CASE("AuthoredOrderProduction/an old mission path graph keeps the validated
     CHECK(GlobalMoveMap[0]->calcPath(start, goal, globalPath, 90, 40, 90, 140) > 0);
 }
 
+TEST_CASE("AuthoredOrderProduction/an old mission path graph refuses each special build flag instead of indexing missing metadata") {
+    MovementWorld world; MOVE_init(21);
+    for (const uint32_t flag : {uint32_t(MAPCELL_BUILD_WALL_MASK), uint32_t(MAPCELL_BUILD_GATE_MASK), uint32_t(MAPCELL_BUILD_LAND_BRIDGE_MASK)}) {
+        const std::string path = (std::filesystem::temp_directory_path() / "mc2_old_path_graph_special.pak").string();
+        MissionMap map; map.init(180, 180);
+        for (auto& cell : map.map) cell.data = 0x400u;
+        map.cellAt(60, 60).data |= flag;
+        PacketFile out; REQUIRE(out.create(path.c_str()) == NO_ERR); out.reserve(4 + 3 * 17 + 2);
+        REQUIRE(map.write(&out, 0, false) == 4);
+        int32_t header[]{0x022511, 180, 180, 30, 6, 6, 1, 0, 0, 0};
+        int32_t zero = 0;
+        for (int mapIndex = 0; mapIndex < 3; ++mapIndex) {
+            for (int i = 0; i < 10; ++i) REQUIRE(out.writePacket(4 + mapIndex * 17 + i, reinterpret_cast<MemoryPtr>(&header[i]), sizeof(header[i])) > 0);
+            for (int i = 10; i < 17; ++i) REQUIRE(out.writePacket(4 + mapIndex * 17 + i, reinterpret_cast<MemoryPtr>(&zero), sizeof(zero)) > 0);
+        }
+        REQUIRE(out.writePacket(4 + 3 * 17, reinterpret_cast<MemoryPtr>(&zero), sizeof(zero)) > 0);
+        REQUIRE(out.writePacket(4 + 3 * 17 + 1, reinterpret_cast<MemoryPtr>(&zero), sizeof(zero)) > 0);
+        out.close(); PacketFile in; REQUIRE(in.open(path.c_str()) == NO_ERR);
+        CHECK(MOVE_readData(&in, 0) == 0); // A controlled refusal: no crash, no live maps.
+        CHECK((GameMap == nullptr && !GlobalMoveMap[0]));
+        in.close(); std::remove(path.c_str());
+    }
+}
+
 TEST_CASE("AuthoredOrderProduction/sim pose capture clamps a short animation track") {
     struct CaptureShape : TG_MultiShape {
         void setRecords(TG_ShapeRec* records, int count) { listOfShapes = records; numTG_Shapes = count; }

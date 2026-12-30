@@ -296,6 +296,13 @@ TEST_CASE("net relay path a working direct way is chosen without the relay; noth
         CHECK(sim.turn.allocations == 0);
     }
     {
+        Sim sim; sim.direct = true;   // chosen at once, ENet not connected yet: the 10 s end does not cut it, the 15 s end does
+        sim.run(12000);
+        CHECK(sim.host.ready()); CHECK_FALSE(sim.host.failed()); CHECK_FALSE(sim.guest.failed());
+        sim.run(4000);
+        CHECK(sim.host.failed()); CHECK(sim.guest.failed());
+    }
+    {
         Sim sim;
         sim.turn.username = "other";   // the relay refuses the host
         sim.run(10100);
@@ -303,6 +310,12 @@ TEST_CASE("net relay path a working direct way is chosen without the relay; noth
         CHECK(sim.host.reason() == meetingFailureText(false));
         CHECK_FALSE(sim.host.ready());
         CHECK(sim.turn.allocations == 0);
+    }
+    {
+        RelayPath path(true, 42, {guestAdvertised}, guestAdvertised, 0, false, true);   // a symmetric router gets its own sentence
+        std::vector<Datagram> out;
+        path.step(10100, out);
+        CHECK(path.failed()); CHECK(path.reason() == meetingFailureText(true));
     }
 }
 

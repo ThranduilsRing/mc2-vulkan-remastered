@@ -98,7 +98,7 @@ float Mover::calcAttackChance (GameObjectPtr target, long aimLocation, float tar
 			attackChance -= 20.0f;
 		else if ((mech->tonnage >= 60) && (mech->tonnage < 80) && mech->getPilot()->isHevayMechSpecialist())
 			attackChance -= 10.0f;
-		else if ((mech->tonnage >= 80) && (mech->tonnage < 100) && mech->getPilot()->isAssaultMechSpecialist())
+		else if ((mech->tonnage >= 80) && (mech->tonnage <= 100) && mech->getPilot()->isAssaultMechSpecialist())
 			attackChance -= 10.0f;
 	}
 	
@@ -148,7 +148,8 @@ float Mover::calcAttackChance (GameObjectPtr target, long aimLocation, float tar
 	}
  		
 	if (pilot && pilot->isLRMSpecialist() && ((inventory[weaponIndex].masterID == 120) ||
-											  (inventory[weaponIndex].masterID == 123)))
+											  (inventory[weaponIndex].masterID == 123) ||
+											  (inventory[weaponIndex].masterID == 130)))
 	{
 		attackChance += WeaponSpecialistModifier;
 	}
@@ -166,7 +167,9 @@ float Mover::calcAttackChance (GameObjectPtr target, long aimLocation, float tar
 		attackChance += WeaponSpecialistModifier;
 	}
 
-	if (pilot && pilot->isGaussSpecialist() && (inventory[weaponIndex].masterID == 99))
+	if (pilot && pilot->isGaussSpecialist() && ((inventory[weaponIndex].masterID == 99) ||
+											  (inventory[weaponIndex].masterID == 104) ||
+											  (inventory[weaponIndex].masterID == 113)))
 	{
 		attackChance += WeaponSpecialistModifier;
 	}
@@ -177,17 +180,18 @@ float Mover::calcAttackChance (GameObjectPtr target, long aimLocation, float tar
 		attackChance += WeaponSpecialistModifier;
 	}
 
-	if ((distanceToTarget <= (MAX_SHORT_RANGE_METERS * worldUnitsPerMeter)) && pilot && pilot->isShortRangeSpecialist())
+	// distanceToTarget is metres (distanceFrom scales by metersPerWorldUnit; the pilot range is metres)
+	if ((distanceToTarget <= MAX_SHORT_RANGE_METERS) && pilot && pilot->isShortRangeSpecialist())
 	{
 		attackChance += 15.0f;
 	}
 	
-	if ((distanceToTarget >= (MIN_MEDIUM_RANGE_METERS * worldUnitsPerMeter)) && (distanceToTarget <= (MAX_MEDIUM_RANGE_METERS * worldUnitsPerMeter)) && pilot && pilot->isMediumRangeSpecialist())
+	if ((distanceToTarget >= MIN_MEDIUM_RANGE_METERS) && (distanceToTarget <= MAX_MEDIUM_RANGE_METERS) && pilot && pilot->isMediumRangeSpecialist())
 	{
 		attackChance += 15.0f;
 	}
 	
-	if ((distanceToTarget >= (MIN_LONG_RANGE_METERS * worldUnitsPerMeter)) && (distanceToTarget <= (MAX_LONG_RANGE_METERS * worldUnitsPerMeter)) && pilot && pilot->isLongRangeSpecialist())
+	if ((distanceToTarget >= MIN_LONG_RANGE_METERS) && (distanceToTarget <= MAX_LONG_RANGE_METERS) && pilot && pilot->isLongRangeSpecialist())
 	{
 		attackChance += 15.0f;
 	}

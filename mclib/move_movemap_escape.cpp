@@ -49,6 +49,7 @@ long MoveMap::calcEscapePath (const mc2_move::PathQuery& query, mc2_move::Solver
 	
 	// Storage was sized at init; each solve starts with an empty OPEN list below.
 	scratch.jumpOnBlocked = query.jumpOnBlocked;
+	scratch.jumpRangeCellsSq = (query.jumpRange > 0.0f) ? (query.jumpRange / Terrain::worldUnitsPerCell) * (query.jumpRange / Terrain::worldUnitsPerCell) : 0.0f;
 
 	long curCol = startC;
 	long curRow = startR;
@@ -110,6 +111,8 @@ long MoveMap::calcEscapePath (const mc2_move::PathQuery& query, mc2_move::Solver
 
 			long succRow = bestRow + cellShift[cellOffsetIndex++];
 			long succCol = bestCol + cellShift[cellOffsetIndex++];
+			if ((dir > 7) && !scratch.jumpOffsetInRange(succRow - bestRow, succCol - bestCol))
+				continue;
 			if ((succRow > 0) && (succRow < height) && (succCol > 0) && (succCol < width)) {
 
 				MoveMapNodePtr succMapNode = &nodeAt(succRow, succCol);

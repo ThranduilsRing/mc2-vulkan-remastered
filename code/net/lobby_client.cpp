@@ -176,6 +176,32 @@ bool guestName(const json& o, std::string& out) {
     return validId(out);
 }
 
+bool isHex32(std::string_view s) {
+    return s.size() == 32 && std::all_of(s.begin(), s.end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
+}
+// gameId and relayTicket together or not at all; anything else is read as "no relay" and the direct way goes on as before.
+void relayFields(const json& o, std::string& id, std::string& ticket) {
+    const auto a = o.find("gameId"), b = o.find("relayTicket");
+    if (a == o.end() || b == o.end() || !a->is_string() || !b->is_string()) return;
+    if (isHex16(a->get_ref<const std::string&>()) && isHex32(b->get_ref<const std::string&>())) { id = a->get<std::string>(); ticket = b->get<std::string>(); }
+}
+bool relaySecret(std::string_view s) {
+    return !s.empty() && s.size() <= 512 && std::all_of(s.begin(), s.end(), [](unsigned char c) { return c >= 0x21 && c <= 0x7e; });
+}
+bool parseRelay(std::string_view body, LobbyRelayResult& out) {
+    json o;
+    if (!parseObject(body, o)) return false;
+    if (o.contains("username") || o.contains("credential")) {
+        if (!strictField(o, "username", relaySecret, out.username) || !strictField(o, "credential", relaySecret, out.credential) || out.username.size() > 256) return false;
+    }
+    if (o.contains("offer") && !strictField(o, "offer", validAddress, out.offer)) return false;
+    if (const auto p = o.find("published"); p != o.end()) {
+        if (!p->is_boolean()) return false;
+        out.published = p->get<bool>();
+    }
+    return true;
+}
+
 bool parseGames(std::string_view body, std::vector<LobbyGame>& out) {
     json doc;
     if (!parseObject(body, doc)) return false;
@@ -213,6 +239,7 @@ bool parseGuests(std::string_view body, std::vector<LobbyGuest>& out) {
     for (const auto& g : *it) {
         LobbyGuest guest;
         if (!g.is_object() || !guestName(g, guest.guest) || !strictField(g, "address", validAddress, guest.address) || !localList(g, guest.local)) return false;
+        relayFields(g, guest.gameId, guest.relayTicket);
         out.push_back(std::move(guest));
     }
     return true;
@@ -222,6 +249,7 @@ bool parseJoined(std::string_view body, LobbyJoined& out) {
     if (!parseObject(body, doc)) return false;
     if (!strictField(doc, "address", validAddress, out.address) || !localList(doc, out.local)) return false;
     if (doc.contains("guest") && !guestName(doc, out.guest)) return false;
+    relayFields(doc, out.gameId, out.relayTicket);
     return true;
 }
 std::string answerError(std::string_view body) {
@@ -572,6 +600,22 @@ void LobbyClient::join(const LobbyJoinRequest& request) {
     push(std::move(j));
 }
 
+void LobbyClient::relay(const LobbyRelayRequest& request) {
+    if (!isHex16(request.gameId) || !isHex16(request.guest) || !isHex32(request.ticket) || (!request.offer.empty() && !validAddress(request.offer))) {
+        LobbyEvent e;   // a call the client refuses is a refusal: the caller stops asking
+        e.kind = LobbyEvent::Kind::Relay;
+        e.relay.guest = request.guest;
+        e.relay.unavailable = true;
+        std::lock_guard lk(m_);
+        events_.push_back(std::move(e));
+        return;
+    }
+    Job j;
+    j.kind = Job::Kind::Relay;
+    j.relay = request;
+    push(std::move(j));
+}
+
 void LobbyClient::queueClose(const LobbyHosted& host) {
     Job j;
     j.kind = Job::Kind::Close;
@@ -720,6 +764,21 @@ void LobbyClient::execute(const Job& job, std::uint64_t token) {
         emit(job, e, 0);
         return;
     }
+    if (job.kind == Job::Kind::Relay) {
+        const auto& q = job.relay;
+        LobbyEvent event;
+        event.kind = LobbyEvent::Kind::Relay;
+        event.relay.guest = q.guest;
+        json rb = {{"id", q.gameId}, {"guest", q.guest}, {"ticket", q.ticket}};
+        if (!q.offer.empty()) rb["offer"] = q.offer;
+        const Response r = http_->perform(url, true, "/v1/relay", requestBody(rb), 5, token);
+        if (r.error == "aborted") return;
+        // 202 and a failed call: ask again (the meeting itself ends at its own deadline); a refusal of any kind: never again.
+        if (!r.error.empty() || r.status == 202) event.relay.again = true;
+        else if (r.status != 200 || !parseRelay(r.body, event.relay)) event.relay.unavailable = true;
+        emit(job, std::move(event), 0);
+        return;
+    }
     auto textOf = [](const std::string& s, std::size_t n) { return lobbyCleanText(s, n); };
     std::string path, body;
     bool post = true;
@@ -736,6 +795,7 @@ void LobbyClient::execute(const Job& job, std::uint64_t token) {
         o = {{"v", 1}, {"proto", h.proto}, {"build", h.build}, {"name", textOf(h.name, 24)}, {"mission", textOf(h.mission, 64)}, {"title", textOf(h.title, 48)},
              {"mods", h.mods.empty() ? std::string(16, '0') : h.mods}, {"private", h.isPrivate}, {"port", h.port}, {"local", homeList(h.local)}};
         addUdp(o, h.udp);
+        o["relay"] = 1;   // this game can use the relay; a service or partner without it ignores the field
         path = "/v1/games";
         break;
     }
@@ -743,6 +803,7 @@ void LobbyClient::execute(const Job& job, std::uint64_t token) {
         const auto& j = job.join;
         o = {{"v", 1}, {"proto", j.proto}, {"build", j.build}, {"port", j.port}, {"local", homeList(j.local)}};
         addUdp(o, j.udp);
+        o["relay"] = 1;
         if (!j.code.empty()) o["code"] = j.code; else o["id"] = j.id;
         path = "/v1/join";
         break;
@@ -756,6 +817,8 @@ void LobbyClient::execute(const Job& job, std::uint64_t token) {
         o = {{"token", job.token}};
         path = "/v1/games/" + job.id + "/close";
         break;
+    case Job::Kind::Relay:
+        return;
     }
     if (post) body = requestBody(o);
     Response r = http_->perform(url, post, path, body, timeout, token);
@@ -801,6 +864,7 @@ void LobbyClient::execute(const Job& job, std::uint64_t token) {
         if (!parseGuests(r.body, e.guests)) return fail("bad_response", true);
         break;
     case Job::Kind::Close:
+    case Job::Kind::Relay:
         break;
     }
     emit(job, std::move(e), -1);

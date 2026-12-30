@@ -1096,7 +1096,7 @@ void Mechlopedia::WeaponScreen::setWeapon ( LogisticsComponent* pComponent )
 		//	DAMAGE
 		pEntry = std::make_unique<aTextListItem>( IDS_EN_WEAPON_FONT );
 
-		final = mc2msg::message<IDS_EN_WEAPON_DAMAGE>( static_cast<long>(pComponent->getDamage()) );
+		final = mc2msg::message<IDS_EN_WEAPON_DAMAGE>( pComponent->getDamage() );
 		pEntry->setText( final );
 		pEntry->setColor( color );
 		statsListBox.AddItem( pEntry.release() );
@@ -1106,7 +1106,7 @@ void Mechlopedia::WeaponScreen::setWeapon ( LogisticsComponent* pComponent )
 	{
 		pEntry = std::make_unique<aTextListItem>( IDS_EN_WEAPON_FONT );
 
-		final = mc2msg::message<IDS_EN_WEAPON_ARMOR>( 32 );
+		final = mc2msg::message<IDS_EN_WEAPON_ARMOR>( pComponent->getDamage() > 0.f ? static_cast<long>( pComponent->getDamage() ) : 32L );   // bulk armor points are the component's damage value, as in Mech Lab
 		pEntry->setText( final );
 		pEntry->setColor( color );
 //		pEntry->setHelpID( IDS_EN_WEAPON_ARMOR_HELP );
@@ -1131,7 +1131,7 @@ void Mechlopedia::WeaponScreen::setWeapon ( LogisticsComponent* pComponent )
 	// heat
 	pEntry = std::make_unique<aTextListItem>( IDS_EN_WEAPON_FONT );
 
-	final = mc2msg::message<IDS_EN_WEAPON_HEAT>( static_cast<long>(pComponent->getHeat()) );
+	final = mc2msg::message<IDS_EN_WEAPON_HEAT>( pComponent->getHeat() );
 	pEntry->setText( final );
 	pEntry->setColor( color );
 	statsListBox.AddItem( pEntry.release() );

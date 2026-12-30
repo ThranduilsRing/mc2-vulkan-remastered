@@ -248,6 +248,8 @@ inline void MoveMap::propogateCostJUMP(mc2_move::SolverScratch& scratch, long r,
 
 				long succRow = r + cellShift[cellOffsetIndex++];
 				long succCol = c + cellShift[cellOffsetIndex++];
+				if ((dir > 7) && !scratch.jumpOffsetInRange(succRow - r, succCol - c))
+					continue;
 				if (inMoveMapBounds(succRow, succCol, height, width)) {
 					MoveMapNodePtr succMapNode = &nodeAt(succRow, succCol);
 					if (succMapNode->cost < COST_BLOCKED)
