@@ -195,7 +195,7 @@ std::expected<int, int> LogisticsComponent::init( char* dataLine )
 
 	// now read in icon info
 	extractString( pLine, pBuffer, 1024 );
-	if ( *pBuffer && (pBuffer[0] != '0') )
+	if ( *pBuffer && strcmp( pBuffer, "0" ) )
 	{
 		iconFileName = std::make_unique_for_overwrite<char[]>(strlen( pBuffer ) + 1);
 		strcpy( iconFileName.get(), pBuffer );
