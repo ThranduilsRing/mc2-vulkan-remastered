@@ -169,9 +169,11 @@ bool Brain::load( FitIniFile* file, int warriorNumber )
 
 	// if not explicitly set, then redo
 	// The default brain names collapse to "" only when they carry no authored memory.
+	// The editor's own default enemy brain writes 3 cells; it still collapses on load so a
+	// team change picks the new team's default brain.
 	if (!numCells && !numStaticVars && strcmp( brainName, "PBrain" ) == 0)
 		brainName[0] = 0;
-	else if (!numCells && !numStaticVars && stricmp( brainName, "DredAttack01" ) == 0)
+	else if (numCells <= 3 && !numStaticVars && stricmp( brainName, "DredAttack01" ) == 0)
 		brainName[0] = 0;
 
 	if (!EditorBounds::BrainCellCountOk(numCells))
@@ -234,6 +236,9 @@ bool Brain::load( FitIniFile* file, int warriorNumber )
 			if (line[0] == '[' || _stricmp(line, "FITend") == 0) break;
 			body.append(line).append("\r\n");
 		}
+		while (body.size() >= 2 && body.compare(body.size() - 2, 2, "\r\n") == 0 &&
+			(body.size() == 2 || body[body.size() - 3] == '\n'))
+			body.resize(body.size() - 2);   // the blank line before the next block is not content
 		staticBlocks.push_back(std::move(body));
 	}
 	
