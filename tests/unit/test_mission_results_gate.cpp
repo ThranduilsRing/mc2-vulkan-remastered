@@ -39,12 +39,14 @@ TEST_CASE("chat overlay: each message sizes its text box from its own line count
 	const std::string text(std::istreambuf_iterator<char>(input), {});
 	CHECK(text.find("chatInfos->messageLength") == std::string::npos);   // the oldest entry's length, for every row
 	CHECK(text.find("chatInfos[i].messageLength * oldHeight") != std::string::npos);
+	CHECK(text.find("chatColor ? chatColor : 0xffffffff") != std::string::npos);
 }
 
 TEST_CASE("timer: ImGui timer path receives the under-two-minute blink and draws its frame") {
 	std::ifstream renderInput(std::filesystem::path(MC2_REPO_ROOT) / "code/controlgui_render.cpp");
 	REQUIRE(renderInput.good());
 	const std::string renderText(std::istreambuf_iterator<char>(renderInput), {});
+	CHECK(renderText.find("time > 30 && time <= 120") != std::string::npos);
 	CHECK(renderText.find("renderTimerImGui( buffer, color, urgentBlink )") != std::string::npos);
 	std::ifstream objInput(std::filesystem::path(MC2_REPO_ROOT) / "code/controlgui_objectives.cpp");
 	REQUIRE(objInput.good());
