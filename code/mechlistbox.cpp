@@ -423,7 +423,8 @@ void MechListBoxItem::update()
 			animations[bOrange][i].setState( aAnimGroup::NORMAL );
 	}
 
-	if ( userInput->isLeftDoubleClick() && isInside && state != aListItem::DISABLED && isShowing() )
+	if ( userInput->isLeftDoubleClick() && isInside && state != aListItem::DISABLED && isShowing()
+		&& ownerList && ownerList->pointInside( userInput->getMouseX(), userInput->getMouseY() ) )
 		doAdd();
 
 	aObject::update();
@@ -524,6 +525,7 @@ long MechListBox::AddItem(std::unique_ptr<aListItem> itemString)
 		return ITEM_OUT_OF_RANGE;	// not a mech item, or no mech to sort by
 	{
 		const std::string addedName = pItem->getMech()->getChassisDisplayName();
+		pItem->ownerList = this;
 		pItem->bOrange = bOrange;
 		pItem->bIncludeForceGroup = bIncludeForceGroup;
 
