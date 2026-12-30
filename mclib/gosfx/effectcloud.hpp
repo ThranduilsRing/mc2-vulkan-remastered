@@ -44,7 +44,7 @@ namespace gosFX
 			Save(Stuff::MemoryStream *stream);
 
 		unsigned
-			m_particleEffectID;
+			m_particleEffectID = UINT32_MAX;
 	};
 
 	//############################################################################
