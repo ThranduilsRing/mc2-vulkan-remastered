@@ -108,6 +108,7 @@ extern "C" void mc2_render_backend_mech_region_health(
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include "Platform/FileSystem.hpp"
 #include "Platform/Process.hpp"
@@ -271,7 +272,7 @@ std::string buildSnapshotJson(const RenderSnapshot& snap,
     s << "  \"pid\": " << s_pid() << ",\n";
     s << "  \"build_id\": \"" << buildConfigString() << "-unknown\",\n";
     s << "  \"dump_kind\": \"" << (dumpKind ? dumpKind : "periodic") << "\",\n";
-    s << "  \"written_at_epoch\": " << writtenAtEpoch << ",\n";
+    s << "  \"written_at_epoch\": " << std::format("{:.6f}", writtenAtEpoch) << ",\n";
     s << "  \"frame\": " << static_cast<unsigned long long>(snap.frameIndex) << ",\n";
     // RENDER-FRAME-CONTEXT-1: read-only mirror of the authoritative per-frame
     // globals + the additive self-check (mirror_ok is true by construction in this
