@@ -1263,8 +1263,8 @@ void draw() {
         ImGui::Checkbox("Grid", &grid);
         ImGui::Checkbox("Passability", &passability);
         if (document && land && ImGui::CollapsingHeader("Terrain editing")) drawTerrainTools();
-        ImGui::RadioButton("Move [W]", !rotate); if (ImGui::IsItemClicked()) rotate = false;
-        ImGui::RadioButton("Yaw [E]", rotate); if (ImGui::IsItemClicked()) rotate = true;
+        ImGui::RadioButton("Move", !rotate); if (ImGui::IsItemClicked()) rotate = false;
+        ImGui::RadioButton("Yaw", rotate); if (ImGui::IsItemClicked()) rotate = true;
         ImGui::TextWrapped("Scene: click to select. WASD/arrows or middle drag: pan. Right drag: orbit. Wheel: zoom. Esc: exit.");
         ImGui::TextWrapped("%s", status.c_str());
         if (ImGui::Button("Exit Editor")) requestExit();
