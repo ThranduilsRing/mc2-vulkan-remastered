@@ -842,6 +842,7 @@ static bool capabilityEquals(std::string_view a, std::string_view b) {
 }
 
 static bool modHasCapabilityLocked(std::string_view modId, std::string_view capability) {
+    if (modId.ends_with("#scratch")) modId.remove_suffix(8);
     for (const auto& [id, caps] : g_modCapabilities)
         if (id == modId)
             return std::ranges::any_of(caps, [&](std::string_view c) { return capabilityEquals(c, capability); });
