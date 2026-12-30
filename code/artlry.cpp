@@ -74,6 +74,13 @@
 
 //---------------------------------------------------------------------------
 
+// Both air-strike kinds paint the Shilone bomber the same plain grey (it has no team colours).
+static void paintBomber (Appearance& bomberAppearance)
+{
+	constexpr DWORD BOMBER_GREY = 0x00808080;
+	bomberAppearance.setPaintScheme(BOMBER_GREY, BOMBER_GREY, BOMBER_GREY);
+}
+
 //extern float worldUnitsPerMeter;
 
 //extern ObjectMapPtr GameObjectMap;
@@ -1515,6 +1522,7 @@ void Artillery::init (bool create, ObjectTypePtr _type)
 		
 				//-----------------------------------------------------------------
 				bomber->init(static_cast<GVAppearanceType*>(bomberAppearanceType), static_cast<GameObjectPtr>(this));
+				paintBomber(*bomber);
 			}
 			
 			bombRunStarted = false;
@@ -1583,6 +1591,7 @@ void Artillery::init (bool create, ObjectTypePtr _type)
 		
 				//-----------------------------------------------------------------
 				bomber->init(static_cast<GVAppearanceType*>(bomberAppearanceType), static_cast<GameObjectPtr>(this));
+				paintBomber(*bomber);
 			}
 			
 			bombRunStarted = false;

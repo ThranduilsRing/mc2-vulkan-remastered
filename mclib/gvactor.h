@@ -307,9 +307,9 @@ class GVAppearance : public ObjectAppearance
 		mc2::textures::StockPbrTextures stockPbr;
 		DWORD										localTextureHandle;
 		
-		DWORD										psRed;
-		DWORD										psBlue;
-		DWORD										psGreen;
+		DWORD										psRed = 0x00808080;
+		DWORD										psBlue = 0x00808080;
+		DWORD										psGreen = 0x00808080;
 
 		float										flashDuration;
 		float										duration;
