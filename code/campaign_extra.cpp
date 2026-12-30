@@ -195,8 +195,8 @@ void LogisticsData::readExtra( FitIniFile& file )
 				for ( const auto& c : components )
 					if ( mc2::str::iequals( std::string_view( c.getName() ), name ) )
 					{
-						if ( match ) { match = nullptr; break; }
 						match = &c;
+						break;
 					}
 			bins[match ? mc2::extra::partKey( match->getID() ) : name] += count;
 		}
