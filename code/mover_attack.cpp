@@ -287,7 +287,7 @@ void Mover::ammoExplosion (long ammoIndex) {
 	long bodyLocation = inventory[ammoIndex].bodyLocation;
 	long remainingAmmo = inventory[ammoIndex].amount;
 	float damage = static_cast<float>(remainingAmmo) *
-				  MasterComponent::masterList[ammoMasterId].getAmmoExplosiveDamage();
+				  ((ammoMasterId >= 0 && ammoMasterId < MasterComponent::numComponents) ? MasterComponent::masterList[ammoMasterId].getAmmoExplosiveDamage() : 0.0f);
 	inventory[ammoIndex].amount = 0;
 
 	const int ammoPool = mc2::mover_ammo::explosionPool(inventory[ammoIndex].ammoIndex,
