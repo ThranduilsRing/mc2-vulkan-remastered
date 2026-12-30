@@ -673,6 +673,7 @@ void issueLanceOrder(LanceOrder o, const Aim& aim, bool repeat) {
 		tgt = g.lockTarget ? g.lockTarget : aim.target;
 		if (!tgt || tgt->isDestroyed()) { mc2::fmt::print_out("[PILOT v1] tick={} event=lance order=attack refused (no lock)\n", g.tick); g.orderMsgTick = g.tick; g.orderMsgOrder = o; g.orderMsgSent = -1; return; }
 	}
+	g.lanceMode = o;
 	const auto attack = [](BattleMech* m, GameObjectPtr what) {
 		TacticalOrder t;
 		t.init(ORDER_ORIGIN_COMMANDER, TACTICAL_ORDER_ATTACK_OBJECT);
@@ -1369,15 +1370,6 @@ void simTickBegin() {
 				mc2::fmt::print_out("[PILOT v1] aim valid={} target={} dist={:.0f}m frac={:.2f} pitch={:.1f} enemies={} nearest={:.0f}m\n", aim.valid, aim.target ? aim.target->getPartId() : 0, aim.meters, aim.heightFrac, g.state.aimPitchDeg, enemies, nearest);
 			}
 		applyOps(g.groups, g.cur.wops);
-		if (const LanceOrder lo = lanceOrderOf(g.cur.wops); lo != LanceOrder::None) {
-			g.lanceMode = lo;
-			issueLanceOrder(lo, aim, false);
-		} else if (g.lanceMode == LanceOrder::Follow &&
-				   followDue(g.tick - g.lanceSentTick, glm::length(glm::vec2(g.mech->getPosition().x - g.lanceSentPos.x, g.mech->getPosition().y - g.lanceSentPos.y)) / worldUnitsPerMeter)) {
-			issueLanceOrder(LanceOrder::Follow, aim, true);
-		} else if (g.lanceMode == LanceOrder::Free && g.tick - g.lanceSentTick >= kFollowReissueTicks) {
-			issueLanceOrder(LanceOrder::Free, aim, true);
-		}
 		if (g.lanceMode != LanceOrder::None && g.tick % 60 == 0) {   // where the lance is, for the box proofs
 			MechCand c[128]; BattleMech* mechs[128];
 			const int nm = gatherCands(c, 128, mechs);
@@ -1409,6 +1401,14 @@ void simTickBegin() {
 				if (g.mech->getPilot()) g.mech->getPilot()->setCurrentTarget(g.lockTarget);
 				mc2::fmt::print_out("[PILOT v1] tick={} event=target id={} dist={:.0f}m\n", g.tick, g.lockId, g.lockMeters);
 			}
+		}
+		if (const LanceOrder lo = lanceOrderOf(g.cur.wops); lo != LanceOrder::None) {
+			issueLanceOrder(lo, aim, false);
+		} else if (g.lanceMode == LanceOrder::Follow &&
+				   followDue(g.tick - g.lanceSentTick, glm::length(glm::vec2(g.mech->getPosition().x - g.lanceSentPos.x, g.mech->getPosition().y - g.lanceSentPos.y)) / worldUnitsPerMeter)) {
+			issueLanceOrder(LanceOrder::Follow, aim, true);
+		} else if (g.lanceMode == LanceOrder::Free && g.tick - g.lanceSentTick >= kFollowReissueTicks) {
+			issueLanceOrder(LanceOrder::Free, aim, true);
 		}
 		{   // Missile lock (LRM / Streak): reticle dwell on a detected, in-range target, then a wide hold cone and a grace period; see lockStep. Pure function of sim state.
 			const float reach = longestRangeM(g.mech, true);
