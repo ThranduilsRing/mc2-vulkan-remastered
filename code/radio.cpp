@@ -263,15 +263,8 @@ long i, roll, callsign, fragmentNum, dropOut = 0;
 				if (roll < dropOut)
 					break;
 			}
-			
-			if (i != 0 && i == messageInfo[RADIO_CALLSIGN].styleCount)
-				callsign = 0;
-				
-			if (i >= messageInfo[RADIO_CALLSIGN].styleCount)
-				callsign = 0;
+			callsign = i < messageInfo[RADIO_CALLSIGN].styleCount ? i : 0;
 		}
-		else
-			callsign = 0;
 
 		callsign += messageInfo[RADIO_CALLSIGN].messageMapping;
 	}
