@@ -58,6 +58,8 @@ bool CMissionData::operator==(const CMissionData &rhs) const {
 		&& (m_PurchaseFile == rhs.m_PurchaseFile)
 		&& (m_LogisticsEnabled == rhs.m_LogisticsEnabled)
 		&& (m_IsMandatory == rhs.m_IsMandatory)
+		&& (m_Hidden == rhs.m_Hidden)
+		&& (m_VideoOverride == rhs.m_VideoOverride)
 		&& (m_PilotPromotionEnabled == rhs.m_PilotPromotionEnabled)
 		&& (m_PurchasingEnabled == rhs.m_PurchasingEnabled)
 		&& (m_MissionSelectionEnabled == rhs.m_MissionSelectionEnabled)
@@ -71,6 +73,8 @@ bool CMissionData::operator==(const CMissionData &rhs) const {
 bool CMissionData::Save(FitIniFile &fitFile) {
 	fitFile.writeIdString( "FileName", m_MissionFile.GetBuffer(0));
 	fitFile.writeIdBoolean("Mandatory", m_IsMandatory);
+	if (m_Hidden) fitFile.writeIdBoolean("Hidden", m_Hidden);
+	if (!m_VideoOverride.IsEmpty()) fitFile.writeIdString("VideoOverride", m_VideoOverride.GetBuffer(0));
 	fitFile.writeIdString( "PurchaseFile", m_PurchaseFile.GetBuffer(0));
 	fitFile.writeIdBoolean("PlayLogistics", m_LogisticsEnabled);
 	fitFile.writeIdBoolean("PlaySalvage", m_SalvageEnabled);
@@ -85,6 +89,8 @@ bool CMissionData::Read(FitIniFile &fitFile) {
 	int result;
 	result = sReadIdString(fitFile, "FileName", m_MissionFile);
 	result = sReadIdBoolean(fitFile, "Mandatory", m_IsMandatory);
+	result = sReadIdBoolean(fitFile, "Hidden", m_Hidden);
+	result = sReadIdString(fitFile, "VideoOverride", m_VideoOverride);
 	result = sReadIdString(fitFile, "PurchaseFile", m_PurchaseFile);
 	result = sReadIdBoolean(fitFile, "PlayLogistics", m_LogisticsEnabled);
 	result = sReadIdBoolean(fitFile, "PlaySalvage", m_SalvageEnabled);

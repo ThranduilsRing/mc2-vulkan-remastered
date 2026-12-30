@@ -18,8 +18,10 @@ public:
 
 	CString	m_MissionFile;
 	CString	m_PurchaseFile;
+	CString	m_VideoOverride;
 	bool	m_LogisticsEnabled;
 	bool	m_IsMandatory;
+	bool	m_Hidden = false;
 	bool	m_PilotPromotionEnabled;
 	bool	m_PurchasingEnabled;
 	bool	m_MissionSelectionEnabled;
