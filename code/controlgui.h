@@ -320,7 +320,8 @@ class ControlGui
 				}
 			}
 		}		
-		void	pressLargeAirstrikeButton() { handleVehicleClick( LARGE_AIRSTRIKE ); }		
+		void	pressLargeAirstrikeButton() { handleVehicleClick( LARGE_AIRSTRIKE ); }
+		void	pressSupportButton( int ID ) { handleVehicleClick( ID ); }   // the click on a support button, as the mouse does it (capture fixture)
 		void	pressSensorStrikeButton() 
 		{ 
 			for ( int i = 0; i < LAST_VEHICLE; i++ )

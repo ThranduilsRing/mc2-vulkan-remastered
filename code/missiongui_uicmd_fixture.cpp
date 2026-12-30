@@ -641,6 +641,22 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 		}
 		return true;
 	}
+	if (c.line.starts_with("support_buy ")) {   // support_buy <button id>: the click on a support button (100 = large airstrike, 102 = repair truck)
+		const int id = std::atoi(c.line.c_str() + 12);
+		if (!mc2::gate::get<"MC2_TEST_SPAWN">() || id < ControlGui::LARGE_AIRSTRIKE || id >= ControlGui::STOP_VEHICLE) { c.result = "blocked"; c.note = "support_buy <button id> needs MC2_TEST_SPAWN=1"; }
+		else { controlGui.pressSupportButton(id); c.result = "ok"; }
+		return true;
+	}
+	if (c.line == "support_state" || c.line.starts_with("support_state ")) {   // RP, strike count, placement flags and a button's enabled state, for a save/load proof
+		const int id = c.line.size() > 14 ? std::atoi(c.line.c_str() + 14) : ControlGui::REPAIR_VEHICLE;
+		const auto& st = LogisticsData::instance->strikes;
+		c.note = "rp=" + std::to_string(LogisticsData::instance->getResourcePoints()) + " strikesOn=" + std::to_string(st.on ? 1 : 0) +
+			" strikeLeft0=" + std::to_string(st.left[0]) + " addingAirstrike=" + std::to_string(controlGui.isAddingAirstrike() ? 1 : 0) +
+			" addingVehicle=" + std::to_string(controlGui.isAddingVehicle() ? 1 : 0) + " homeVtolActive=" + std::to_string(homeVtolActive() ? 1 : 0) +
+			" button" + std::to_string(id) + "Enabled=" + std::to_string(controlGui.getButton(id)->isEnabled() ? 1 : 0);
+		c.result = "ok";
+		return true;
+	}
 	if (c.line.starts_with("support_page ")) {   // support_page <1|2>: show that page of the support tab (capture fixture)
 		c.result = mc2::gate::get<"MC2_TEST_SPAWN">() && controlGui.showSupportPage(c.line.size() > 13 && c.line[13] == '2' ? 2 : 1) ? "ok" : "blocked";
 		return true;
