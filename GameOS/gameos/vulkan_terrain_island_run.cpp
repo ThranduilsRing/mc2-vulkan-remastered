@@ -1606,9 +1606,9 @@ void close() {
     if (mc2::gate::get<"MC2_GROUND_LAST">() != 1) return;
     const uint64_t frame = mc2vk::getOrCreateEngineVulkanContext().tracker().frameNo();
     static uint32_t told = 0, n = 0, late = 0;
-    late += g_nextLast;
+    ++n; late += g_nextLast;
     const bool next = g_order.next(g_behindAtStart, cardBehind());
-    if ((next != g_nextLast && told++ < 12) || ++n % 1024 == 0)
+    if ((next != g_nextLast && told++ < 12) || n % 1024 == 0)
         vlog("[GROUND_LAST] frame=%llu next frame draws the ground %s; last in %u of %u frames", static_cast<unsigned long long>(frame), next ? "last" : "first", late, n);
     g_nextLast = next;
 }
