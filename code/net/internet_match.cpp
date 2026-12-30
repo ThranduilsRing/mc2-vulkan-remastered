@@ -83,7 +83,7 @@ void InternetMatch::begin(Setup setup, bool host, std::uint32_t nowMs) {
     registered_ = closed_ = natOn_ = serviceClosed_ = false;
     relist_ = Relist::service;
     publicEndpoint_.reset();
-    code_.clear(); error_.clear(); notice_.clear();
+    code_.clear(); error_.clear(); notice_.clear(); serviceWarning_.clear();
     tried_.clear(); queue_.clear();
     meetingsFailed_ = 0;
     began_ = nowMs;
@@ -256,6 +256,7 @@ void InternetMatch::onEvent(const LobbyEvent& event, std::uint32_t nowMs) {
     case Kind::Hosted:
         // Also the second time: the service forgot the game and gave a new code.
         if (phase_ == Phase::Registering || phase_ == Phase::Waiting || phase_ == Phase::Meeting) {
+            serviceWarning_.clear();
             code_ = codeText(event.hosted.code);
             registered_ = true;
             if (phase_ != Phase::Registering) {
@@ -269,6 +270,7 @@ void InternetMatch::onEvent(const LobbyEvent& event, std::uint32_t nowMs) {
         break;
     case Kind::Guests:
         if (!host_) break;
+        serviceWarning_.clear();
         for (const auto& guest : event.guests)
             if (!tried_.count(guest.guest) &&
                 std::none_of(queue_.begin(), queue_.end(), [&](const LobbyGuest& q) { return q.guest == guest.guest; }))
@@ -278,6 +280,7 @@ void InternetMatch::onEvent(const LobbyEvent& event, std::uint32_t nowMs) {
         if (phase_ == Phase::Joining) startMeeting(event.joined.guest, event.joined.address, event.joined.local, event.joined.gameId, event.joined.relayTicket, nowMs);
         break;
     case Kind::Closed:
+        serviceWarning_.clear();
         code_.clear();
         // The service ended the wait of the host (the list is switched off): the code is dead, say so.
         if (host_ && phase_ == Phase::Waiting) fail(internetErrorText("closed", {}));
@@ -292,7 +295,7 @@ void InternetMatch::onEvent(const LobbyEvent& event, std::uint32_t nowMs) {
             (phase_ == Phase::Waiting && code_.empty())) {
             fail(text);
         } else if (phase_ == Phase::Waiting || phase_ == Phase::Meeting) {
-            if (transient) notice_ = text;   // the game list is lost: the meeting itself needs only the other side
+            if (transient) serviceWarning_ = text;   // the game list is lost: the meeting itself needs only the other side; a renewal clears it
             else fail(text);
         }
         break;

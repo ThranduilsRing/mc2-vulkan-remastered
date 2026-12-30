@@ -241,6 +241,10 @@ TEST_CASE("internet match: a host loses the service while waiting, then the serv
     r.step();
     CHECK(r.match.phase() == InternetMatch::Phase::Waiting);   // the home network and typed addresses do not need the service
     CHECK_FALSE(r.match.notice().empty());
+    LobbyEvent renewed; renewed.kind = LobbyEvent::Kind::Guests;
+    r.service.events.push_back(renewed);
+    r.step();
+    CHECK(r.match.notice().empty());   // an empty renewal clears the warning
     LobbyEvent reopening; reopening.kind = LobbyEvent::Kind::Reopening;
     r.service.events.push_back(reopening);
     r.step();

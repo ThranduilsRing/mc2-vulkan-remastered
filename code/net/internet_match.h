@@ -84,7 +84,7 @@ public:
     const std::string& code() const { return code_; }            // shown as K7Q-F2M, host only
     const std::string& status() const { return status_; }        // what is going on, one plain sentence
     const std::string& error() const { return error_; }          // Failed: why
-    const std::string& notice() const { return notice_; }        // a failed meeting the host survives, or the service lost
+    const std::string& notice() const { return serviceWarning_.empty() ? notice_ : serviceWarning_; }   // a failed meeting the host survives, or the service lost
     const std::vector<LobbyGame>& games() const { return games_; }
     void pick(const std::string& id) { picked_ = id; }
     const LobbyGame* picked() const;
@@ -117,6 +117,7 @@ private:
     std::uint32_t began_ = 0, listAt_ = 0, listProto_ = 0, meetingsFailed_ = 0, portAskedAt_ = 0;
     int hostedPort_ = 0;
     std::string code_, status_, error_, notice_, listError_, picked_;
+    std::string serviceWarning_;   // the transient list-service loss; cleared by the next renewal
     std::optional<Endpoint> publicEndpoint_;
     std::set<std::string> tried_;
     std::vector<LobbyGuest> queue_;   // guests that came while another meeting ran
