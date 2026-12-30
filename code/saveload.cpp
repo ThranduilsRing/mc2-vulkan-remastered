@@ -5,6 +5,7 @@
 #include "save_staged.h"
 #include "Platform/FileSystem.hpp"
 #include "Platform/NativeFile.hpp"
+#include "Platform/Process.hpp"
 #include "save_intermediate.h"
 #include "save_prizes.h"
 #include "../GameOS/gameos/crash_content.h"
@@ -651,17 +652,35 @@ static std::optional<long> savedScriptPacket(PacketFile& file) {
 	return p + 2;
 }
 
+// The last staging failed on the temp file while every packet read whole: the message says so instead of "incompatible".
+static bool s_stagingIoFailed = false;
+
 // Read and check every packet the load needs as text before the running mission is torn down: the mission .fti and the campaign
 // FIT (parsed in memory later) and the ABL environment (its reader takes a file name, so its scratch file is written and read back).
 static bool stageLoadPackets(MissionLoadFrame& f, const mc2::IntermediateHooks& hooks = {}) {
 	f.scriptPacket = savedScriptPacket(f.loadFile);
 	f.logisticsPacket = f.saveV2 ? std::optional<long>(static_cast<long>(f.sectionsPacket) - 3) : mc2::savedLogisticsPacket(f.loadFile);
-	(*std::format_to_n(f.tmpString, sizeof(f.tmpString) - 1, "load{:d}", mc2::fmt::as_i32(mc2::time::ticks32())).out = '\0');
-	f.scriptScratch.init(savePath, f.tmpString, ".abl", true);
+	(*std::format_to_n(f.tmpString, sizeof(f.tmpString) - 1, "mc2load-{:d}-{:d}", mc2::fmt::as_i32(mc2::platform::ProcessId()),
+		mc2::fmt::as_i32(mc2::time::ticks32())).out = '\0');
+	// The scratch lives in the user's temp folder, not beside the saves: a save folder that is read-only still loads.
+	std::error_code tempEc;
+	std::string scratchDir = std::filesystem::temp_directory_path(tempEc).string();
+	if (tempEc || scratchDir.empty())
+		scratchDir = savePath;
+	else if (scratchDir.back() != '/' && scratchDir.back() != '\\')
+		scratchDir += static_cast<char>(std::filesystem::path::preferred_separator);
+	f.scriptScratch.init(scratchDir.c_str(), f.tmpString, ".abl", true);
+	s_stagingIoFailed = false;
 	auto staged = f.scriptPacket && f.logisticsPacket
 		? mc2::stageLoadPackets(f.loadFile, {2, *f.scriptPacket, *f.logisticsPacket}, static_cast<const char*>(f.scriptScratch),
 			mc2::save::maxFileBytes, hooks)
 		: std::nullopt;
+	if (!staged && f.scriptPacket && f.logisticsPacket) {
+		// Content that reads whole but could not be staged is a local I/O failure, not an incompatible save.
+		s_stagingIoFailed = mc2::readWholePacket(f.loadFile, 2, mc2::save::maxFileBytes) &&
+			mc2::readWholePacket(f.loadFile, *f.scriptPacket, mc2::save::maxFileBytes) &&
+			mc2::readWholePacket(f.loadFile, *f.logisticsPacket, mc2::save::maxFileBytes);
+	}
 	if (!staged) {
 		MC2_LOG(Io, Warn, "save: a packet the load needs (mission, script {} or campaign {}) is missing, short or could not be staged; the load is refused",
 			f.scriptPacket.value_or(-1), f.logisticsPacket.value_or(-1));
@@ -1203,6 +1222,8 @@ void Mission::load (mc2::czstring loadFileName)
 			char message[128]{};
 			if (f.openFailed)
 				mc2::fmt::to_buf(message, "The quicksave could not be read.");
+			else if (s_stagingIoFailed)
+				mc2::fmt::to_buf(message, "Quick Load could not write its temporary file. The save is fine; the current mission goes on.");
 			else if (f.campaignRefused)
 				mc2::fmt::to_buf(message, "This saved game could not be loaded: its campaign file is missing or damaged.");
 			else if (f.otherMissionRefused)
