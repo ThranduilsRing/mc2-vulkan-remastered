@@ -66,7 +66,7 @@ const CaseIndex::Dir* CaseIndex::Lookup(const fs::path& dir, Refresh refresh)
         return nullptr; // unreadable directory: not cached
     }
     // A scan that failed partway keeps what it found, but never matches a directory stamp: the next IfChanged lookup scans again.
-    if (ec) fresh.stamp = fs::file_time_type::min();
+    if (ec) fresh.stamp = (fs::file_time_type::min)();
     return &(dirs_[key] = std::move(fresh));
 }
 
