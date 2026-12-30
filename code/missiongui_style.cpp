@@ -1551,9 +1551,7 @@ bool MissionInterfaceManager::wasdMoved[MAX_COMMAND] = {};
 
 void MissionInterfaceManager::syncWasdLayout()
 {
-	long keys[MAX_COMMAND];
-	for ( int i = 0; i < MAX_COMMAND; i++ )
-		keys[i] = commands[i].key;
+	auto keys = wasdKeys();
 	mc2::wasdkeys::sync( std::span<long>( keys ), std::span<bool>( wasdMoved ), mc2::options::current().wasdLayout );
 	for ( int i = 0; i < MAX_COMMAND; i++ )
 		commands[i].key = keys[i];
@@ -1567,9 +1565,7 @@ int MissionInterfaceManager::wasdPan()
 		return 0;
 	if ( !mc2::pilot::commandKeyPasses( false ) )
 		return 0;
-	long keys[MAX_COMMAND];
-	for ( int i = 0; i < MAX_COMMAND; i++ )
-		keys[i] = commands[i].key;
+	const auto keys = wasdKeys();
 	int acted = 0;
 	for ( size_t k = 0; k < mc2::wasdkeys::kPanAliasCount; k++ )
 	{

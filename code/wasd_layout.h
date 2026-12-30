@@ -41,20 +41,21 @@ inline bool keyTaken(std::span<const long> keys, long key) {
 inline void sync(std::span<long> keys, std::span<bool> moved, bool on) {
 	const int n = static_cast<int>(keys.size());
 	for (const Remap& r : kRemaps) {
-		if (r.cmd >= n) continue;
+		if (r.cmd >= n || static_cast<std::size_t>(r.cmd) >= moved.size()) continue;
 		if (on) {
 			if (keys[r.cmd] == r.stock && !keyTaken(keys, r.wasd)) { keys[r.cmd] = r.wasd; moved[r.cmd] = true; }
 		} else if (moved[r.cmd]) {
-			if (keys[r.cmd] == r.wasd) keys[r.cmd] = r.stock;
+			if (keys[r.cmd] == r.wasd && !keyTaken(keys, r.stock)) keys[r.cmd] = r.stock;
 			moved[r.cmd] = false;
 		}
 	}
 }
 
-// The key to write to options.cfg: the layout's own moves are never persisted, so the file always holds the user's bindings.
-inline long persistedKey(long key, bool moved, int cmd) {
-	if (moved) for (const Remap& r : kRemaps) if (r.cmd == cmd && key == r.wasd) return r.stock;
-	return key;
+// Restore the stock key only if it is still free.
+inline long persistedKey(std::span<const long> keys, bool moved, int cmd) {
+	if (moved) for (const Remap& r : kRemaps)
+		if (r.cmd == cmd && keys[cmd] == r.wasd && !keyTaken(keys, r.stock)) return r.stock;
+	return keys[cmd];
 }
 
 // A bare WASD letter pans only while no command (stock or user-bound) owns that exact key.

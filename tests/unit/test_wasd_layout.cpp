@@ -157,6 +157,17 @@ TEST_CASE("wasd layout: explicit user bindings win") {
 		auto keys = t.keys;
 		std::vector<char> moved(keys.size(), 0);
 		auto on = layout(keys, moved, true);
-		CHECK(persistedKey(on[kConserveAmmo], moved[kConserveAmmo] != 0, kConserveAmmo) == 'W');
+		CHECK(persistedKey(on, moved[kConserveAmmo] != 0, kConserveAmmo) == 'W');
+		on[8] = 'S';
+		CHECK(persistedKey(on, moved[kShortAttack] != 0, kShortAttack) == 'Z');
+		CHECK(layout(on, moved, false)[kShortAttack] == 'Z');
+	}
+	{
+		long keys[] = {'S', 'Z'};
+		bool moved[] = {false};
+		sync(keys, moved, true);
+		CHECK(keys[0] == 'S');
+		keys[1] = 'W';
+		CHECK_FALSE(panAliasActive(keys, kPanAliases[0]));
 	}
 }

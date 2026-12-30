@@ -165,9 +165,7 @@ void KeyboardRef::reseed( MissionInterfaceManager::Command* commands )
 	const bool wasdOn = mc2::options::current().wasdLayout;
 	std::string panKeys;
 	if (wasdOn) {
-		long keys[MAX_COMMAND];
-		for (int i = 0; i < MAX_COMMAND; ++i) keys[i] = commands[i].key;
-		panKeys = mc2::wasdkeys::panLabel(keys);
+		panKeys = mc2::wasdkeys::panLabel(MissionInterfaceManager::wasdKeys());
 	}
 	for (int i = 0; i <= (wasdOn ? MAX_COMMAND + 3 : MAX_COMMAND); i++ )
 	{

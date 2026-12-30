@@ -24,6 +24,7 @@
 
 #ifndef MISSIONGUI_H
 #define MISSIONGUI_H
+#include <array>
 #include <memory>
 #include <span>
 #include "order_menu.h"
@@ -102,6 +103,12 @@ public:
 
 	static Command*		getCommands() { return commands; }
 	static long*		getOldKeys() { return OldKeys; }
+	static std::array<long, MAX_COMMAND + 1> wasdKeys() {
+		std::array<long, MAX_COMMAND + 1> keys;
+		for (int i = 0; i < MAX_COMMAND; ++i) keys[i] = commands[i].key;
+		keys[MAX_COMMAND] = WAYPOINT_KEY;
+		return keys;
+	}
 	
 	protected:
 
