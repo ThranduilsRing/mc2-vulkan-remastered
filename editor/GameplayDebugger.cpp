@@ -19,6 +19,7 @@
 #include "stdafx.h"
 
 #include "GameplayDebugger.h"
+#include "InspectorPanel.h"
 
 #include "imgui.h"
 
@@ -41,17 +42,6 @@ bool GameplayDebugger::IsOpen() { return s_open; }
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-// Map EditorObject type integer to a human-readable string.
-static const char* gdbrTypeName(int t)
-{
-    switch (t)
-    {
-    case BLDG_TYPE: return "Building";
-    case GV_TYPE:   return "Unit";
-    default:        return "Unknown";
-    }
-}
 
 // Safely read the display name, never returning null.
 static const char* gdbrSafeName(const EditorObject* obj)
@@ -81,7 +71,7 @@ bool GameplayDebugger::SmokeProbe(char* outType, unsigned int cap)
 
     EditorObject* obj = *it;
     if (outType && cap)
-        std::snprintf(outType, cap, "%s", gdbrTypeName(obj->getType()));
+        std::snprintf(outType, cap, "%s", InspectorPanel::CategoryToken(obj));
     return true;
 }
 
@@ -222,7 +212,7 @@ void GameplayDebugger::Draw()
     ImGui::Separator();
 
     // Type
-    ImGui::Text("Type:  %s (%d)", gdbrTypeName(obj->getType()), obj->getType());
+    ImGui::Text("Type:  %s (%d)", InspectorPanel::CategoryToken(obj), obj->getType());
 
     // Team / alignment
     if (obj->appearance())
