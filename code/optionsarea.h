@@ -135,6 +135,7 @@ private:
 	bool controlsPage = false;   // CONTROLS graphics page (camera, pilot, game rows)
 	std::string openGpuUuid, openMonitor;   // Video card and Monitor at screen open: the Restart tags compare to them
 	bool padWaitReleased = false;   // every pad button was up since the rebind click
+	std::string padRejectNote;
 	int padRebind = -1;   // the gamepad action waiting for a button (gos::gamepad::Action), or -1
 	int joyRebind = -1;   // the joystick row waiting for an axis or button: an Axis, or kAxisCount + a Button, or -1
 	int graphicsTab = 0;         // GRAPHICS main page: the active tab (not saved)

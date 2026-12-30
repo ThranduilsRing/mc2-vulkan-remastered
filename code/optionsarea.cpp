@@ -861,7 +861,10 @@ void OptionsGraphics::drawPanel()
 				help = "Options for players sensitive to flashing light, or with low vision, hearing or motor needs. Each is off until you change it.";
 			ImGui::SameLine(0.f, btnGap);
 			if (ImGui::Button("CONTROLS", ImVec2(advW, 0.f)))
+			{
+				padRejectNote.clear();
 				controlsPage = true;
+			}
 			if (ImGui::IsItemHovered())
 				help = "Camera, pilot mode and game options.";
 			ImGui::SameLine(0.f, btnGap);
@@ -1208,7 +1211,6 @@ void OptionsGraphics::drawPanel()
 				{
 					namespace gpad = gos::gamepad;
 					// A waiting rebind takes the first button pressed after every button was released; clicking the row again cancels it.
-					static std::string padRejectNote;   // why the last press was refused, shown under the actions
 					if (padRebind >= 0 && gpad::g_heldSource >= 0 && padWaitReleased)
 					{
 						if (padRebind == gpad::kTakeMech && !gpad::takeMechTacticalEligible(gpad::g_bindings, gpad::g_heldSource))
@@ -1258,6 +1260,7 @@ void OptionsGraphics::drawPanel()
 						gpad::g_bindings = gpad::kDefaultBindings;
 						prefs.gamepadBindings[0] = '\0';
 						padRebind = -1;
+						padRejectNote.clear();
 						changed = true;
 					}
 					endRow();
@@ -1426,6 +1429,7 @@ void OptionsGraphics::begin()
 	openGpuUuid = prefs.gpuUuid;
 	openMonitor = prefs.monitor;
 	padRebind = -1;
+	padRejectNote.clear();
 	gos::gamepad::g_capturing = false;
 	joyRebind = -1;
 	gos::joystick::g_capturing = false;
