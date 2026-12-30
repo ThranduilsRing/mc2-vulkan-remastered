@@ -474,6 +474,7 @@ long MechWarrior::calcMovePath (long selectionIndex, unsigned long moveParams) {
 
 
 	if (moveParams & MOVEPARAM_INIT) {
+		clearMovePath(1);
 		moveOrders.pathType = MOVEPATH_UNDEFINED;
 		moveOrders.numGlobalSteps = 0;
 		moveOrders.originalGlobalGoal[0] = goal;
@@ -1418,6 +1419,8 @@ bool MechWarrior::movementDecisionTree (void) {
 					if (curTacOrder.moveParams.jump)
 						params |= MOVEPARAM_JUMP;
 					requestMovePath(curTacOrder.selectionIndex, params, 13);
+					if (getMovePathRequest())
+						moveOrders.goalObjectPosition = targetPos;
 					}
 				else if (getMovePath()->numStepsWhenNotPaused == 0) {
 					glm::vec3 pos = goalObject->getPosition();
