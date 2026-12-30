@@ -86,6 +86,8 @@ struct Row
 	LogisticsPilot* pilot = nullptr;
 	long offer = -1;
 	long x = -1, y = -1;   // fitted weapon cell
+	std::size_t objective = 0;
+	std::filesystem::file_time_type stamp{};
 };
 
 void addPilot( Row& r, LogisticsPilot* p )
@@ -394,7 +396,16 @@ public:
 		focus_.reset();
 		film_.reset();
 		// Expand each step after the preceding init/set has run, just as for a click.
-		if ( !page_.start.empty() && shown( page_.startShow, look() ) ) act( page_.start );
+		startPage();
+	}
+
+	void startPage()
+	{
+		if ( page_.start.empty() || !shown( page_.startShow, look() ) ) return;
+		if ( startDepth_ >= 16 ) { refused_ = true; note_ = "Too many page redirects."; return; }
+		++startDepth_;
+		act( page_.start );
+		--startDepth_;
 	}
 	void end() override { status = DONE; lab_ = {}; film_.reset(); camera_.setMech( nullptr ); shownModel_.clear(); drag_ = {}; arrow_ = {}; pull_ = {}; }   // a finished page draws nothing behind the next screen
 
@@ -677,6 +688,7 @@ private:
 
 	void pick( const Row& r )
 	{
+		if ( vars_["ask"] == "delete" && !same( r ) ) vars_["ask"].clear();
 		selected_ = r;
 		if ( r.mech ) lastMech_ = r.mech;
 		if ( !r.value.contains( "savetime" ) ) return;
@@ -710,8 +722,9 @@ private:
 			char date[32] = "";
 			if ( const std::tm* local = std::localtime( &t ); local && !none ) std::strftime( date, sizeof( date ), "%Y-%m-%d %H:%M", local );
 			saves_.emplace_back().value = { { "file", name }, { "savetime", date } };
+			saves_.back().stamp = stamp;
 		}
-		std::ranges::sort( saves_, std::greater{}, []( const Row& r ) { return r.value.at( "savetime" ); } );
+		std::ranges::sort( saves_, std::greater{}, &Row::stamp );
 	}
 
 	// The save with this name in the list, as it is written on disk; empty = there is none.
@@ -1042,6 +1055,7 @@ private:
 				const bool done = result && o->ReportedStatus() == OS_SUCCESSFUL;
 				if ( done ) reward_ += o->ResourcePoints();
 				Row& r = objectives_.emplace_back();
+				r.objective = objectives_.size();
 				r.value = { { "name", o->LocalizedDescription() }, { "number", std::to_string( objectives_.size() ) }, { "primary", o->Priority() == 1 ? "1" : "" },
 					{ "reward", std::to_string( o->ResourcePoints() ) }, { "done", done ? "1" : "" } };
 				if ( o->DisplayMarker() && mapW > 0 && mapH > 0 )
@@ -1102,12 +1116,12 @@ private:
 		auto* ld = LogisticsData::instance;
 		const auto lance = ld->getForceGroup();
 		if ( lance.empty() ) return "Deploy at least one unit.";
-		if ( ld->campaignInfo().linear().saveExtra && std::ssize( lance ) > ld->getPlaces() )
+		if ( std::ssize( lance ) > ld->getPlaces() )
 			return "Too many units for this mission. Move some to reserve.";
 		if ( ld->isOverDropLimit() ) return "The drop weight is over the limit.";
 		for ( LogisticsMech* m : lance )
 		{
-			if ( !m->getPilot() && !ld->isVehicleUnit( m ) ) return m->getName() + " has no pilot.";
+			if ( !m->getPilot() ) return m->getName() + " has no pilot.";
 			if ( m->damage.wreck ) return m->getName() + " must be repaired first.";
 		}
 		return {};
@@ -1252,6 +1266,7 @@ private:
 				if ( ld->campaignInfo().linear().packageLab ) lastMech_ = nullptr;
 				focus_.reset();
 				if ( !ld->campaignInfo().linear().packageLab || std::ranges::any_of( page_.items, []( const Item& it ) { return it.source == "saves"; } ) ) readSaves();
+				startPage();
 			}
 			else
 			{
@@ -1305,12 +1320,15 @@ private:
 			const std::string name = savedAs( selected_.value["file"] );
 			if ( vars_["ask"] != "delete" )
 			{
+				deleteName_ = name;
 				if ( !name.empty() ) vars_["ask"] = "delete";
 				else note_ = "Pick a saved game.";
 				return;
 			}
 			vars_["ask"].clear();
-			if ( !name.empty() ) mc2::platform::RemovePath( savePathOf( name ).c_str() );
+			if ( name.empty() || name != deleteName_ ) return;
+			mc2::platform::RemovePath( savePathOf( deleteName_ ).c_str() );
+			deleteName_.clear();
 			selected_ = {};
 			readSaves();
 		}
@@ -1465,6 +1483,7 @@ private:
 
 	bool same( const Row& a ) const
 	{
+		if ( a.objective || selected_.objective ) return a.objective == selected_.objective;
 		if ( a.value.contains( "cell" ) ) return a.value.at( "cell" ) == value( "sel.cell", nullptr );
 		if ( a.offer >= 0 ) return a.offer == selected_.offer && ( !a.value.contains( "side" ) || a.value.at( "side" ) == value( "sel.side", nullptr ) );
 		if ( !selected_.mech && !a.mech && a.value.contains( "part" ) ) return a.value.at( "part" ) == value( "sel.part", nullptr );
@@ -1830,6 +1849,8 @@ private:
 	bool overlay_ = false;
 	std::string confirm_;
 	std::string overwritePath_;
+	std::string deleteName_;
+	int startDepth_ = 0;
 	Fit fit_;
 	float mouseX_ = 0, mouseY_ = 0;
 	Row selected_, dropRow_;
@@ -1975,6 +1996,7 @@ void grantStart()
 		const auto now = ld->getInventory();   // without foot infantry the campaign does not sell
 		if ( now.size() == before ) continue;
 		LogisticsMech* m = now.back();
+		if ( !m->getPilot() && ld->isVehicleUnit( m ) ) m->setPilot( ld->getVehiclePilot() );
 		if ( ld->canAddMechToForceGroup( m ) ) (void)ld->addMechToForceGroup( m, ++units );
 	}
 	// Without its units the campaign needs the money its own file gives.
