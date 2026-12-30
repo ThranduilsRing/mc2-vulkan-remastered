@@ -414,7 +414,7 @@ void drawObjectProperties(const Entity& entity) {
         return value ? *value : fallback;
     };
     bool repair = number("SelfRepairBehavior", 1) != 0;
-    if (ImGui::Checkbox("Self Repair", &repair)) change("SelfRepairBehavior", std::int64_t{repair});
+    ImGui::TextDisabled("Self Repair: %s (legacy field, ignored by game)", repair ? "enabled" : "disabled");
     auto squad = number("SquadNum", 0);
     if (ImGui::InputScalar("Squad", ImGuiDataType_S64, &squad, nullptr, nullptr, nullptr, ImGuiInputTextFlags_EnterReturnsTrue))
         change("SquadNum", squad);
