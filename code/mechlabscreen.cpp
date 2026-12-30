@@ -526,7 +526,9 @@ void MechLabScreen::begin()
 				const bool own = mc2::str::iequals( pVar[i]->getName(), pVariant->getName() );
 				// A chassis's stock Prime loadout is its starter design: never locked by what the campaign sells (owner 12-03).
 				const bool prime = pVar[i]->isDesignerMech() && pVar[i]->getName().find( "Prime" ) != std::string::npos;
-				if ( own || prime || pVar[i]->allComponentsAvailable() )
+				if ( own || prime || pVar[i]->allComponentsAvailable() ||
+					( !pVar[i]->isDesignerMech() && LogisticsData::instance->rules().weaponSupply &&
+					  pVar[i]->allComponentsAvailable( true ) && LogisticsData::instance->settleWeaponSupply( pVar[i], false ) ) )
 				{
 					variantList.AddItem( pVar[i]->getName().c_str(), rects[1].getColor() );
 					if ( own )

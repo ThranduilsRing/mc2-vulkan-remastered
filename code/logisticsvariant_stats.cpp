@@ -705,7 +705,7 @@ int			LogisticsVariant::getOptimalRangeString(std::uint32_t& color) const
 	
 }
 
-bool		LogisticsVariant::allComponentsAvailable() const
+bool		LogisticsVariant::allComponentsAvailable( bool weaponsCovered ) const
 {
 
 	// 06/05/01 hack, we wan't to hide this atlas for the whole game.
@@ -714,7 +714,7 @@ bool		LogisticsVariant::allComponentsAvailable() const
 
 	for ( int i = 0; i < componentCount; i++ )
 	{
-		if ( !components[i].component->isAvailable() )
+		if ( !components[i].component->isAvailable() && !( weaponsCovered && components[i].component->isWeapon() ) )
 			return false;
 	}
 

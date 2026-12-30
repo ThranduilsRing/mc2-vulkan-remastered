@@ -296,7 +296,7 @@ protected:
 		std::optional<int> getSensorID() const;
 		std::optional<int> getECM() const;
 
-		bool		allComponentsAvailable() const;
+		bool		allComponentsAvailable( bool weaponsCovered = false ) const;
 
 		// BT2018-FIRST-CLASS P7: package chassis rules (code/package_chassis.h). Weapon hardpoint
 		// keys in getComponents() order (0 for non-weapons) -- what deployment hands BattleMech.
