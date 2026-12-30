@@ -2495,8 +2495,9 @@ void LogisticsMapInfoDialog::setMap( mc2::czstring pFileName )
 
 			textObjects[1].setText( totalText );
 
-			char blurb[1024] = {};
-			long result = file.readIdString("Blurb2", blurb, 1023 );
+			char blurb[4096] = {};
+			long result = file.readIdString("Blurb2", blurb, sizeof(blurb) );
+			if (result != NO_ERR) blurb[0] = 0;
 
 			bool tmpBool = false;
 			result = file.readIdBoolean("Blurb2UseResourceString", tmpBool);
@@ -2506,7 +2507,7 @@ void LogisticsMapInfoDialog::setMap( mc2::czstring pFileName )
 				result = file.readIdULong("Blurb2ResourceStringID", tmpInt);
 				if (NO_ERR == result)
 				{
-					cLoadString( tmpInt, blurb, 1024 );
+					cLoadString( tmpInt, blurb, sizeof(blurb) );
 				}
 			}
 

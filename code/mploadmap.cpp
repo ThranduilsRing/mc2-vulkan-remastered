@@ -773,9 +773,10 @@ void MPLoadMap::updateMapInfo()
 			if ( numPlayers > 0 )
 				setDefsElementText( kMpMaxPlayersKey, mc2msg::message<IDS_MP_LM_MAP_LIST_MAX_PLAYERS>( numPlayers ) );
 
-			char blurb[1024];
+			char blurb[4096];
 			blurb[0] = 0;
-			long result = file.readIdString("Blurb2", blurb, 1023 );
+			long result = file.readIdString("Blurb2", blurb, sizeof(blurb) );
+			if (result != NO_ERR) blurb[0] = 0;
 
 			bool tmpBool = false;
 			result = file.readIdBoolean("Blurb2UseResourceString", tmpBool);
@@ -785,7 +786,7 @@ void MPLoadMap::updateMapInfo()
 				result = file.readIdULong("Blurb2ResourceStringID", tmpInt);
 				if (NO_ERR == result)
 				{
-					cLoadString( tmpInt, blurb, 1024 );
+					cLoadString( tmpInt, blurb, sizeof(blurb) );
 				}
 			}
 
