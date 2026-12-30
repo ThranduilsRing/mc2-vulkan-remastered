@@ -231,6 +231,10 @@ TEST_CASE("graphics panel/every row says when it applies; three rows need a rest
         if (row.tf) CHECK(a == gp::Applies::NextMission);
         const std::string_view k = row.key;   // concrete is cached in static locals; buildings and menu art load at start
         if (a == gp::Applies::Restart) { ++restart; CHECK((k == "StockOverlayConcrete" || k == "RemasteredBuildings" || k == "MenuStyle")); }
+        if (k == "GroundPebbles") {
+            CHECK(gp::rowApplies(row, 0, 1) == gp::Applies::NextMission);
+            CHECK(gp::rowApplies(row, 1, 0) == gp::Applies::NextMission);
+        }
         if (k == "ShadowQuality") shadow = &row;
     }
     CHECK(restart == 3);

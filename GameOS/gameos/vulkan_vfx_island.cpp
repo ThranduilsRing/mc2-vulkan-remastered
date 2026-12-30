@@ -794,6 +794,7 @@ VfxIsland* acquire_island(int w, int h) {
     if (slot) {
         const VfxIsland* parked = static_cast<const VfxIsland*>(slot.get());
         if (parked->w != w || parked->h != h || parked->sceneGen != mc2SharedSceneColorGeneration() ||
+            (!parked->vegetationPipe && GosVegetation::isEnabled()) ||
             parked->debugViewBuilt != RenderCore::sceneDebugShaderActive()) slotCtx.retireIsland(mc2vk::IslandSlot::Vfx);
     }
     if (!slot) {

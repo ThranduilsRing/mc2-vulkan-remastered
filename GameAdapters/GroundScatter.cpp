@@ -43,6 +43,7 @@ bool load(const ActiveConfig& active, const PlacementInputs& inputs)
 
 bool loadMission(Terrain* land, MissionMap* gameMap)
 {
+    GosVegetation::latchGroundPebbles();
     const ActiveConfig active = deriveActive(mc2::gate::get<"MC2_VEGETATION_MODULE">(),
         mc2::gate::get<"MC2_VEGETATION_CARDS">(), GosVegetation::groundCoverName());
     PlacementInputs in;
