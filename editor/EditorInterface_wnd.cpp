@@ -103,6 +103,8 @@ void EditorInterface::OnRButtonDown(UINT nFlags, CPoint point)
 	lastX = point.x;
 	lastY = point.y;
 	rightDrag = true;
+	rightDown = point;
+	rightMoved = false;
 	lastRightClickTime = mc2::time::ticks32();
 
 #ifdef MC2_IMGUI
@@ -123,7 +125,9 @@ void EditorInterface::OnRButtonUp(UINT nFlags, CPoint point)
 		ImGui::GetIO().AddMouseButtonEvent(1, false);
 #endif
 
-	if ( mc2::time::ticks32() - lastRightClickTime < 200 )
+	if (!rightMoved && abs(point.x - rightDown.x) < GetSystemMetrics(SM_CXDRAG) &&
+		abs(point.y - rightDown.y) < GetSystemMetrics(SM_CYDRAG) &&
+		mc2::time::ticks32() - lastRightClickTime < 200)
 	{
 		Select();
 	}

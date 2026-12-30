@@ -345,7 +345,9 @@ void EditorInterface::handleMouseMove( int PosX, int PosY )
 
 	if ( rightDrag )
 	{
-		
+		if (abs(PosX - rightDown.x) >= GetSystemMetrics(SM_CXDRAG) ||
+			abs(PosY - rightDown.y) >= GetSystemMetrics(SM_CYDRAG))
+			rightMoved = true;
 		long mouseXDelta = PosX - lastX;
 		float actualRot = rotationInc * 0.1f * abs(mouseXDelta);
 		if (mouseXDelta > 0)
