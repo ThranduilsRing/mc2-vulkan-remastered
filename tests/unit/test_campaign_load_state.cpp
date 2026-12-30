@@ -439,6 +439,8 @@ TEST_CASE("campaign name (1755): the imported MW4 contracts file shows its own t
     other.init(b);
     CHECK(mw4.campaignDisplayName == "MechWarrior 4");
     CHECK(other.campaignDisplayName != "MechWarrior 4");
+    a.close();
+    b.close();
     std::remove("mw4_contracts.fit");
     std::remove(kCampaign);
 }
