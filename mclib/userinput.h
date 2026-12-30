@@ -274,6 +274,7 @@ class UserInput
 		//Need to have the mouse draw here
 		static volatile bool drawMouse;			//Should I draw the Mouse Cursor?
 		bool nativeCursorDirty = false;			//a setter changed the cursor since the last present
+		bool padCursor = false;
 
 		UserInput (void)
 		{
@@ -603,14 +604,10 @@ class UserInput
 		// Screens set the cursor several times per frame (the logistics update says LOGISTICS, the open dialog then says
 		// NORMAL). Each set used to hit the OS cursor at once, so the player saw the wrong shape for part of every frame.
 		// Setters only record the request; the frame's final state reaches the OS once, here, before the cursor is drawn.
-		void presentNativeCursor()
-		{
-			if (nativeCursorDirty)
-				syncNativeCursor();
-		}
+		void presentNativeCursor();
 		bool usesNativeCursor() const
 		{
-			return cursors && cursors->nativeCursors.get(mouseState, mouseFrame);
+			return !padCursor && cursors && cursors->nativeCursors.get(mouseState, mouseFrame);
 		}
 
 		long getMouseFrame (void)

@@ -150,6 +150,20 @@ inline bool startsWidgetDrag(bool dragging, bool anchorInside) {
     return dragging && anchorInside;
 }
 
+// ImGui hit-tests last frame's clipped windows. Wait for one resized layout before a new press.
+struct PadPress {
+    bool pending = false, held = false;
+    bool sample(bool down, bool resized) {
+        if (resized && !held) {
+            pending |= down;
+            return false;
+        }
+        held = down || pending;
+        pending = false;
+        return held;
+    }
+};
+
 // The menu pointer belongs to the pad from its first cursor move or press until the physical mouse moves: an idle stick must not hand the
 // pointer back to a mouse that rests elsewhere.
 struct PadPointerKeep {
