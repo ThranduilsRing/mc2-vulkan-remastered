@@ -64,6 +64,7 @@ class MechLabScreen;
 
 void initABL (void);
 void closeABL (void);
+extern ModuleEntryPtr ModuleRegistry;	// null once closeABL has run
 
 //Tutorial
 // Please save these two flags with the saveGames!!
@@ -929,6 +930,9 @@ bool MissionBegin::updateSplash() {
 				LogisticsScreen*		pCurScreen = currentScreen();
 				if ( pCurScreen )
 					pCurScreen->end();
+				// closing a finished campaign closed ABL; the tutorial brain needs a live environment
+				if ( !ModuleRegistry )
+					initABL();
 				loadTutorial();
 				fillSoloGrid();
 				if ( LogisticsData::instance->skipLogistics() )
