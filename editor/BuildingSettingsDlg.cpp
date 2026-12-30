@@ -6,6 +6,7 @@
 //
 
 #include "stdafx.h"
+#include <algorithm>
 #include <memory>
 #include "resource.h"
 #include "BuildingSettingsDlg.h"
@@ -260,12 +261,10 @@ void BuildingSettingsDlg::updateMemberVariables()
 	EditorObject* pEditorObject = units.front();
 
 	m_Alignment = pEditorObject->getAlignment();
-	if (m_Alignment == -1)
-		m_Alignment = 8;			//Move it to the neutral select button
 
 	for ( auto iter = units.begin(); iter != units.end(); iter++ )
 	{
-		if ( ((*iter)->getAlignment() != m_Alignment) && ((*iter)->getAlignment() != -1))
+		if ( (*iter)->getAlignment() != pEditorObject->getAlignment() )
 		{
 			m_Alignment = -1;
 			break;
@@ -280,6 +279,8 @@ void BuildingSettingsDlg::updateMemberVariables()
 
 		}
 	}
+	if (m_Alignment == -1 && pEditorObject->getAlignment() == -1 &&
+		std::all_of(units.begin(), units.end(), [](auto* unit) { return unit->getAlignment() == -1; })) m_Alignment = 8;
 
 	if ( forest != -1 )
 	{
