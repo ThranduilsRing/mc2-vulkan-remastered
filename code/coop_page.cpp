@@ -614,7 +614,9 @@ void mc2::coop_page::draw() {
     } else if (state.preparing && state.error.empty()) {
         ImGui::Dummy(ImVec2(0, 10 * s));
         heading(state.hosting ? "HOSTING" : "JOINING");
-        ImGui::Text("Preparing %s for the other player... %u%%", state.mission.c_str(), state.percent);
+        // A guest's mission name is a placeholder until the host's offer arrives: only the host shows it.
+        if (state.hosting) ImGui::Text("Preparing %s for the other player... %u%%", state.mission.c_str(), state.percent);
+        else ImGui::Text("Reading the game files... %u%%", state.percent);
     } else if (!state.offered && state.opened && state.error.empty()) {
         ImGui::Dummy(ImVec2(0, 10 * s));
         heading(state.hosting ? "HOSTING" : "JOINING");

@@ -1714,6 +1714,18 @@ void testUserDirectoryLifecycle() {
         redirect(); closeLobby(); restored(); closeLobby(); restored();
         redirect(); closeLobby(); restored();
     }
+    SUBCASE("a guest's Back before Ready sends the cancel code; a failed lobby or a host does not") {
+        std::vector<save::Bytes> sent;
+        for (const bool guestCase : {true, false}) for (const bool failed : {false, true}) {
+            redirect();
+            RecordedSession::closedWith = Session::closeLost;
+            lobbyTransport = std::make_unique<RecordedSession>(sent);
+            lobby.hosting = !guestCase;
+            if (failed) lobby.error = "x";
+            closeLobby();
+            CHECK((RecordedSession::closedWith == Session::closeLeft) == (guestCase && !failed));
+        }
+    }
     SUBCASE("lobby file IO is deferred and pending loads cancel or fail cleanly") {
         executable = root / "fixture.exe";
         std::ofstream(executable) << "fixture";
