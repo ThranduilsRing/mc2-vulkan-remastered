@@ -123,7 +123,9 @@ bool Eraser::paint( glm::vec3& worldPos, int screenX, int screenY )
 		long terrainType = land->getTerrain(tileRow, tileCol);
 		if (isCementType(terrainType))
 		{
+			pCurAction->addChangedVertexInfo(tileRow, tileCol); // undo!
 			land->setTerrain(tileRow, tileCol, DEFAULT_TERRAIN);
+			return true;
 		}
 		return erasedMine;
 	}
