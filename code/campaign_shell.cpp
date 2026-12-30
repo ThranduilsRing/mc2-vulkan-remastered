@@ -1326,7 +1326,7 @@ private:
 				return;
 			}
 			vars_["ask"].clear();
-			if ( name.empty() || name != deleteName_ ) return;
+			if ( !mc2::save_delete::confirmed( deleteName_, name ) ) return;
 			mc2::platform::RemovePath( savePathOf( deleteName_ ).c_str() );
 			deleteName_.clear();
 			selected_ = {};

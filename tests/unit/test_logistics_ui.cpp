@@ -146,6 +146,9 @@ TEST_CASE("LogisticsUI/save delete resolves the typed name to the stored save") 
     REQUIRE(r.has_value());
     CHECK(*r == "BetaSave"); // removal path and prompt use the on-disk case
     CHECK_FALSE(mc2::save_delete::resolve("Gamma", {}).has_value());
+    CHECK(mc2::save_delete::confirmed("Alpha", "Alpha"));
+    CHECK_FALSE(mc2::save_delete::confirmed("Alpha", "BetaSave"));   // asked on A, picked B: nothing is deleted
+    CHECK_FALSE(mc2::save_delete::confirmed("", ""));
     CHECK(*mc2::save_delete::resolve("day1", {"Day1", "day1"}) == "day1");
     CHECK(mc2::save_delete::removalPath("data/saves/", "Day1")== "data/saves/Day1.fit");
     CHECK(mc2::save_delete::removalPath("data/saves/", "Day1.FIT") == "data/saves/Day1.FIT");
