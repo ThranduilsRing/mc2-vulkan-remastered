@@ -777,7 +777,17 @@ void Start(bool saveFirst, std::function<void(const EditorTaskRunner::TaskResult
 	{
 		// Prefer the active Mod Project's id/root (explicit binding wins over path sniffing);
 		// fall back to path-derived `...\mods\<id>\...` detection when no project is open.
-		if (EditorModProject::IsActive() && EditorModProject::Id()[0])
+		// The project binds only a mission that lives inside it; a mission picked from
+		// elsewhere (stock or another mod) is detected from its own path instead.
+		auto lowerAbs = [](std::string s) {
+			s = AbsPath(s);
+			for (char& c : s) c = (char)tolower((unsigned char)c);
+			return s + "\\";
+		};
+		const bool inProject = EditorModProject::IsActive() && EditorModProject::Id()[0] &&
+			lowerAbs(savedPak).compare(0, lowerAbs(EditorModProject::RootPath()).size(),
+				lowerAbs(EditorModProject::RootPath())) == 0;
+		if (inProject)
 		{
 			s_modId   = EditorModProject::Id();
 			s_modRoot = EditorModProject::RootPath();
