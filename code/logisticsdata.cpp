@@ -210,6 +210,7 @@ bool				LogisticsData::startNewCampaign( mc2::czstring fileName, bool ownStart, 
 	}
 	campaignChosen = true;
 #ifndef VIEWER
+	MissionResults::FirstTimeResults = true;
 	if ( ownStart ) mc2::shell::grantStart();	// the force and money the campaign's mod starts with
 #endif
 	MC2_LOG(Core, Info, "[LOGISTICS_START v1] campaign={} mission={} cbills={} owned={} logistics={}", fileName, missionNames[0],
