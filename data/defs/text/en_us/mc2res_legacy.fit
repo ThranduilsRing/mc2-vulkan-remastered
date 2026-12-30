@@ -9590,7 +9590,7 @@ String {
 
 String {
     key = "legacy.mc2res.27727"
-    text = "HEAT : %ld"
+    text = "HEAT : %.1lf"
     legacyId = 27727
     legacySymbol = "IDS_EN_WEAPON_HEAT"
     source = "mc2res"
@@ -9601,7 +9601,7 @@ String {
 
 String {
     key = "legacy.mc2res.27728"
-    text = "DAMAGE : %ld"
+    text = "DAMAGE : %.1lf"
     legacyId = 27728
     legacySymbol = "IDS_EN_WEAPON_DAMAGE"
     source = "mc2res"

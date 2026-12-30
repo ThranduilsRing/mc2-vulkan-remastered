@@ -119,6 +119,10 @@ TEST_CASE("stock templates format exactly like the old sprintf")
     CHECK(mc2msg::message<IDS_EN_ARMOR>("Light Armor", 42L) == printfLike(stockTemplate(IDS_EN_ARMOR), "Light Armor", 42L));
     CHECK(mc2msg::message<IDS_EN_SPEED>(-1L) == printfLike(stockTemplate(IDS_EN_SPEED), -1L));
     CHECK(mc2msg::message<IDS_EN_WEAPON_RATEOFFIRE>(10.f / 3.f) == printfLike(stockTemplate(IDS_EN_WEAPON_RATEOFFIRE), static_cast<double>(10.f / 3.f)));
+    CHECK(mc2msg::message<IDS_EN_WEAPON_DAMAGE>(2.5f) == "DAMAGE : 2.5");   // fractions survive: stock Laser 2.5, Machine Gun 0.3
+    CHECK(mc2msg::message<IDS_EN_WEAPON_DAMAGE>(0.3f) == "DAMAGE : 0.3");
+    CHECK(mc2msg::message<IDS_EN_WEAPON_HEAT>(0.2f) == "HEAT : 0.2");
+    CHECK(mc2msg::message<IDS_EN_WEAPON_ARMOR>(64L) == "ARMOR : 64");
     CHECK(mc2msg::message<IDS_DIALOG_CBILLS>(123456L) == printfLike(stockTemplate(IDS_DIALOG_CBILLS), 123456L));
     CHECK(mc2msg::message<IDS_DIALOG_TIME>("1/2/2026", "10:11:12") == printfLike(stockTemplate(IDS_DIALOG_TIME), "1/2/2026", "10:11:12"));
     CHECK(mc2msg::message<IDS_DIALOG_OVERWRITE_PROMPT>(std::string("mission")) == printfLike(stockTemplate(IDS_DIALOG_OVERWRITE_PROMPT), "mission"));

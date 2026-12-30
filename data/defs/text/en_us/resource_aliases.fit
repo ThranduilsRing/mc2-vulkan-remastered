@@ -20730,7 +20730,7 @@ ResourceTextAlias {
 ResourceTextAlias {
     resourceId = "IDS_EN_WEAPON_DAMAGE"
     textKey = "logistics.en.weapon.damage"
-    text = "DAMAGE : %ld"
+    text = "DAMAGE : %.1lf"
     source = "source_audit"
     sourceAreas = "test_scripts"
     categories = "resource_visible_candidate;runtime_visible_candidate"
@@ -23160,7 +23160,7 @@ ResourceTextAlias {
 ResourceTextAlias {
     resourceId = "IDS_EN_WEAPON_HEAT"
     textKey = "logistics.en.weapon.heat"
-    text = "HEAT : %ld"
+    text = "HEAT : %.1lf"
     source = "source_audit"
     sourceAreas = "test_scripts"
     categories = "resource_visible_candidate;runtime_visible_candidate"
