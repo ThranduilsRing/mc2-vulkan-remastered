@@ -80,12 +80,13 @@ TEST_CASE("pilots/blank CSV rows do not terminate the roster")
     std::string names;
     int loaded = 0, skipped = 0;
     while (!file.eof()) {
-        file.readLine(row, 255);
+        REQUIRE(file.readLine(row, 255) > 0);
         const char* name = logistics_csv::pilotFileName(reinterpret_cast<char*>(row));
         if (!*name) { ++skipped; continue; }
         names += std::string(name) + ";";
         ++loaded;
     }
+    CHECK(file.getLogicalPosition() == sizeof(csv) - 1);
     CHECK(names == "alpha;b;charlie;");
     CHECK(loaded == 3);
     CHECK(skipped == 3);
@@ -410,6 +411,9 @@ long readKind(const char* path) {
     PacketFile packet;
     REQUIRE(packet.open(path) == NO_ERR);
     REQUIRE(packet.seekPacket(0) == NO_ERR);
+    FitIniFile wrong;
+    CHECK(wrong.open(&packet, packet.getPacketSize() + 1) == PACKET_WRONG_SIZE);
+    CHECK_FALSE(wrong.isOpen());
     FitIniFile fit;
     REQUIRE(fit.open(&packet, packet.getPacketSize()) == NO_ERR);
     REQUIRE(fit.seekBlock("ObjectClass") == NO_ERR);
