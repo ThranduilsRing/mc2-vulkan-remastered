@@ -394,33 +394,27 @@ TEST_CASE("components/the type column finds its form in any case, an unknown wor
     CHECK(formOf("bulk").value_or(-1) == 19);
     for (const char* text : {"undefined", "Energy", ""}) CHECK_FALSE(formOf(text).has_value());
 }
-TEST_CASE("components/a save written before placement gives the purchase back once") {
-    const long costs[] = {7000, 8000, 3000};
-    const bool none[] = {false, false, false};
-    const bool large[] = {true, false, false};
-    mc2::StrikeCounts rp;
-    // 22000 RP minus the 7000 airstrike: the snapshot holds 22000 again; placed or dispatched (adding false) holds nothing back.
-    CHECK(mc2::pendingSupport(true, rp, large, costs, 3, 0).points == 7000);
-    CHECK(mc2::pendingSupport(false, rp, large, costs, 3, 0).points == 0);
-    CHECK(mc2::pendingSupport(true, rp, none, costs, 3, 0).points == 0);
-    // A support-page entry is the only thing selected: its cost comes back, no strike count moves.
-    const auto page2 = mc2::pendingSupport(true, rp, none, costs, 3, 2500);
-    CHECK((page2.points == 2500 && page2.strikeButton == -1));
-    // With strike counts the button's strike returns, no RP.
-    mc2::StrikeCounts counts;
-    counts.load([](const char*, long& n) { n = 2; return true; });
-    const auto strike = mc2::pendingSupport(true, counts, large, costs, 3, 0);
-    CHECK((strike.points == 0 && strike.strikeButton == 0));
-    CHECK(mc2::pendingSupport(false, counts, large, costs, 3, 0).strikeButton == -1);
-    // A craft on its way keeps the adding flags set but is paid and placed: a save in flight refunds nothing, in RP or strikes.
-    CHECK(mc2::awaitsPlacement(true, false));
-    CHECK_FALSE(mc2::awaitsPlacement(true, true));
-    CHECK_FALSE(mc2::awaitsPlacement(false, false));
-    // A full roster greys the selected button and clears its press: the purchase stays held until the placement is over.
-    bool held[3] = {};
-    mc2::holdPressed(held, large, 3, true);
-    mc2::holdPressed(held, none, 3, true);
-    CHECK(mc2::pendingSupport(true, rp, held, costs, 3, 0).points == 7000);
-    mc2::holdPressed(held, none, 3, false);
-    CHECK(mc2::pendingSupport(true, rp, held, costs, 3, 0).points == 0);
+TEST_CASE("components/a paid purchase is one record: cancel, STOP and a save give back exactly what was paid") {
+    // 22000 RP; a truck (3000) is charged, cancelled, and an airstrike (7000) bought in the same frame, then a save, then STOP.
+    long rp = 22000;
+    mc2::PendingSupport paid{3000, -1};
+    rp -= paid.points;
+    rp += mc2::takeRefund(paid).points;
+    paid = {7000, -1};
+    rp -= paid.points;
+    CHECK(rp + mc2::pendingSupport(paid, true, false).points == 22000);   // a save written now
+    rp += mc2::takeRefund(paid).points;
+    CHECK(rp == 22000);
+    CHECK((paid.points == 0 && paid.strikeButton == -1));
+    CHECK(mc2::takeRefund(paid).points == 0);   // given back once
+    // The record never looks at buttons: a full roster greying the truck's button changes nothing, cancel returns the 3000.
+    paid = {3000, -1};
+    rp -= paid.points;
+    rp += mc2::takeRefund(paid).points;
+    CHECK(rp == 22000);
+    // A strike count is given back as the count, no RP; a craft in flight (placed and paid) or a dispatch saves nothing back.
+    paid = {0, 1};
+    CHECK(mc2::pendingSupport(paid, true, false).strikeButton == 1);
+    CHECK(mc2::pendingSupport(paid, true, true).strikeButton == -1);
+    CHECK(mc2::pendingSupport(paid, false, false).strikeButton == -1);
 }

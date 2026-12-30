@@ -46,22 +46,10 @@ struct StrikeCounts {
     }
     bool affords(int button, long cost, long points) const { return on ? left[button] > 0 || button == 7 : cost <= points; }
 };
-// The purchase paid for and not yet placed. pressed[i] = stock button i is selected; page2Cost = the selected support-page entry's cost (0 = none).
+// The purchase paid for and not yet placed is one PendingSupport record.
 // The adding flags stay set until the craft leaves; a craft already flying is placed and paid for, so it is not pending.
 inline bool awaitsPlacement(bool addingFlags, bool craftInFlight) { return addingFlags && !craftInFlight; }
-// A button greyed out (a full roster) loses its press: the purchase stays held while a placement is waiting, and goes with it.
-inline void holdPressed(bool* held, const bool* pressed, int buttons, bool adding) {
-    for (int i = 0; i < buttons; ++i) held[i] = adding && (held[i] || pressed[i]);
-}
-inline PendingSupport pendingSupport(bool adding, const StrikeCounts& strikes, const bool* pressed, const long* costs, int buttons, long page2Cost) {
-    PendingSupport pending;
-    if (!adding) return pending;
-    for (int i = 0; i < buttons; ++i) {
-        if (!pressed[i]) continue;
-        if (strikes.on) pending.strikeButton = i;
-        else pending.points += costs[i];
-    }
-    pending.points += page2Cost;
-    return pending;
-}
+// Cancel, STOP and a save read the record (ControlGui::paid, written where RP is charged): exactly what was paid, never the button states.
+inline PendingSupport pendingSupport(const PendingSupport& paid, bool adding, bool craftInFlight) { return awaitsPlacement(adding, craftInFlight) ? paid : PendingSupport{}; }
+inline PendingSupport takeRefund(PendingSupport& paid) { const PendingSupport refund = paid; paid = {}; return refund; }
 }

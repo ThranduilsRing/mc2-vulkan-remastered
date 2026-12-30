@@ -29,13 +29,6 @@ void ControlGui::updateVehicleTab(int mouseX, int mouseY, bool bLOS )
 
 	if ( !CampaignHud::active() ) updateSupportPage2( mouseX, mouseY );   // its tab and rows sit at stock places the campaign display does not draw
 	const bool page1Showing = vehicleTabActive && supportPage2.empty();
-	const auto holdPurchase = [&] {   // before any greying clears a press, and again right after a click that charged
-		bool pressedNow[LAST_VEHICLE] = {};
-		for ( int i = 0; i < LAST_VEHICLE; i++ )
-			pressedNow[i] = ( vehicleButtons[i].state & ControlButton::PRESSED ) != 0;
-		mc2::holdPressed( heldButtons, pressedNow, LAST_VEHICLE, addingArtillery || addingVehicle || addingSalvage );
-	};
-	holdPurchase();
 
 	if ( vehicleTabActive && !CampaignHud::active() && !MPlayer && userInput->isLeftClick() && LogisticsData::instance->economyProfile().rpExchange )
 	{
@@ -90,10 +83,7 @@ void ControlGui::updateVehicleTab(int mouseX, int mouseY, bool bLOS )
 					&& !userInput->wasLeftDrag() 
 					&& !(vehicleButtons[i].state & ControlButton::PRESSED) )
 				{
-					{
-						handleVehicleClick( vehicleButtons[i].ID );
-						holdPurchase();
-					}
+					handleVehicleClick( vehicleButtons[i].ID );
 				}
 		
 				long lastX = mouseX - userInput->getMouseXDelta();
@@ -334,8 +324,6 @@ void ControlGui::handleVehicleClick( int ID )
 	int oldID = -1;
 	for ( int i = 0; i < LAST_VEHICLE; i++ )
 	{
-		if ( ( vehicleButtons[i].state & ControlButton::PRESSED ) || heldButtons[i] )   // a greyed button lost its press, not its purchase
-			oldID = vehicleButtons[i].ID;
 		if ( vehicleButtons[i].ID != ID )
 			vehicleButtons[i].disable( 1 );
 		else 
@@ -348,6 +336,7 @@ void ControlGui::handleVehicleClick( int ID )
 				if ( strikes.on )
 					--strikes.left[i];
 				LogisticsData::instance->decrementResourcePoints( cost );
+				paid = { cost, strikes.on ? i : -1 };   // the one record of what this purchase cost
 				if (MPlayer) {
 					glm::vec3 pos;
 					MPlayer->sendReinforcement(-cost, 0, "noname", MPlayer->commanderID, pos, 6);
@@ -383,6 +372,8 @@ void ControlGui::handleVehicleClick( int ID )
 			break;
 		case STOP_VEHICLE:
 			addingArtillery = addingVehicle = addingSalvage = false;
+			if ( paid.strikeButton >= 0 )
+				oldID = vehicleButtons[paid.strikeButton].ID;
 			for ( int i = 0; i <= LAST_VEHICLE - 2; i++ )
 			{
 				if ( LogisticsData::instance->strikes.affords( i, vehicleCosts[i], LogisticsData::instance->getResourcePoints() )
@@ -394,12 +385,13 @@ void ControlGui::handleVehicleClick( int ID )
 			}
 
 			
-			if ( oldID != -1 )
+			// The refund is what the record says was paid, never what the buttons look like.
+			const mc2::PendingSupport refund = mc2::takeRefund( paid );
+			if ( refund.strikeButton >= 0 || refund.points > 0 )
 			{
-				auto& strikes = LogisticsData::instance->strikes;
-				if ( strikes.on )
-					++strikes.left[oldID - LARGE_AIRSTRIKE];
-				int cost = strikes.on ? 0 : vehicleCosts[oldID - LARGE_AIRSTRIKE];
+				const int cost = static_cast<int>( refund.points );
+				if ( refund.strikeButton >= 0 )
+					++LogisticsData::instance->strikes.left[refund.strikeButton];
 				LogisticsData::instance->addResourcePoints( cost );
 
 				if ( MPlayer )
@@ -415,8 +407,7 @@ void ControlGui::handleVehicleClick( int ID )
 				}
 			}
 			
-			if ( const long refund = mc2::callin::cancel( page2Selected, supportPage2.size(), [&]( size_t i ) { return static_cast<long>( supportPage2[i].cost ); } ) )
-				LogisticsData::instance->addResourcePoints( refund );
+			mc2::callin::placed( page2Selected );
 
 			idToUnPress = ID;
 
@@ -440,18 +431,15 @@ void ControlGui::unPressAllVehicleButtons()
 	addingVehicle = 0;
 	addingSalvage = 0;
 	mc2::callin::placed( page2Selected );   // placed (its cost stays spent)
+	paid = {};   // dispatched: nothing left to give back
 }
 
 mc2::PendingSupport ControlGui::pendingSupport( bool craftInFlight )
 {
 	if ( !LogisticsData::instance )
 		return {};
-	bool pressed[LAST_VEHICLE] = {};
-	for ( int i = 0; i < LAST_VEHICLE - 1; i++ )
-		pressed[i] = ( vehicleButtons[i].state & ControlButton::PRESSED ) != 0 || heldButtons[i];
-	const long page2Cost = ( page2Selected >= 0 && page2Selected < static_cast<int>( supportPage2.size() ) ) ? static_cast<long>( supportPage2[page2Selected].cost ) : 0;
 	// The adding flags stay set while the craft flies (the departure clears them): a flying craft is bought and placed, nothing to give back.
-	return mc2::pendingSupport( mc2::awaitsPlacement( addingArtillery || addingVehicle || addingSalvage, craftInFlight ), LogisticsData::instance->strikes, pressed, vehicleCosts, LAST_VEHICLE - 1, page2Cost );
+	return mc2::pendingSupport( paid, addingArtillery || addingVehicle || addingSalvage, craftInFlight );
 }
 
 void ControlGui::disableAllVehicleButtons()
@@ -848,6 +836,7 @@ void ControlGui::updateSupportPage2( int mouseX, int mouseY )
 		{
 			LogisticsData::instance->decrementResourcePoints( supportPage2[i].cost );
 			mc2::callin::select( page2Selected, i );
+				paid = { static_cast<long>( supportPage2[i].cost ), -1 };
 			addingVehicle = true;   // the same placement flow as the stock vehicle supports
 			getButton( INFO_COMMAND )->press( 0 );
 			soundSystem->playDigitalSample( LOG_SELECT );
