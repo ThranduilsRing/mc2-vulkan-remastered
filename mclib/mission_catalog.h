@@ -168,7 +168,8 @@ using NameResolver = std::function<std::string(unsigned long)>;   // resource st
 
 inline std::string titleOf(const Fit& fit, const std::string& block, const std::string& literalKey,
                            const std::string& flagKey, const std::string& idKey, const NameResolver& names) {
-    const bool useId = !flagKey.empty() && lower(fit.get(block, flagKey)) == "true";
+    const auto flag = lower(fit.get(block, flagKey));
+    const bool useId = !flagKey.empty() && (flag == "true" || flag == "1");
     const std::string id = fit.get(block, idKey);
     if ((useId || fit.get(block, literalKey).empty()) && !id.empty() && names) {
         try {
@@ -185,8 +186,9 @@ inline Mission makeMission(const Layer& layer, const std::string& relName) {
     m.fitKey = "data/missions/" + relName + ".fit";
     m.pakKey = "data/missions/" + relName + ".pak";
     m.title = relName;
-    m.shipped = layer.source->packed(m.fitKey) || layer.source->packed(m.pakKey);
-    m.overridden = m.shipped && layer.source->loose(m.fitKey);
+    const bool fit = layer.source->packed(m.fitKey), pak = layer.source->packed(m.pakKey);
+    m.shipped = fit || pak;
+    m.overridden = (fit && layer.source->loose(m.fitKey)) || (pak && layer.source->loose(m.pakKey));
     return m;
 }
 
@@ -199,15 +201,17 @@ inline std::vector<Group> catalogue(const std::vector<Layer>& layers, const Name
         groups.push_back({name, {}});
         return groups.back();
     };
+    std::set<std::string> installPaks;
     for (const Layer& layer : layers) {
         if (!layer.source) continue;
-        // Mission candidates: a .fit with a .pak beside it whose first bytes hold [Terrain]. No candidate is opened whole here.
+        // A mod can replace just the FIT and inherit the install PAK.
         std::map<std::string, Mission> byName;   // lower-case relative name -> mission
         std::set<std::string> paks;
         for (const auto& p : layer.source->list("data/missions", ".pak")) paks.insert(lower(p.substr(0, p.size() - 4)));
+        if (layer.modId.empty()) installPaks = paks;
         for (const auto& file : layer.source->list("data/missions", ".fit")) {
             const std::string rel = file.substr(0, file.size() - 4);
-            if (!paks.count(lower(rel))) continue;
+            if (!paks.count(lower(rel)) && !installPaks.count(lower(rel))) continue;
             const auto prefix = layer.source->read("data/missions/" + file, kMissionPrefix);
             if (!prefix || !isMissionPrefix(*prefix)) continue;
             Mission m = makeMission(layer, rel);
