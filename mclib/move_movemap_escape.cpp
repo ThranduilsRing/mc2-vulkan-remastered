@@ -231,6 +231,8 @@ long MoveMap::calcEscapePath (const mc2_move::PathQuery& query, mc2_move::Solver
 				writeDebug(&pathDebugFile);
 				pathDebugFile.close();
 			}
+#else
+			path->init(numCells);
 #endif
 			path->target = target;
 			path->cost = nodeAt(bestRow, bestCol).g;
