@@ -34,6 +34,12 @@ static bool cheatInfiniteMoney() { const bool on = mc2::rules::campaignToggle("@
 #include "mc2str.h"
 #include "campaign_shell.h"
 
+// What Sell pays: the base cost less the repair the unit still needs (LogisticsData::sellMech).
+static long saleValue( const LogisticsMech& mech )
+{
+	return std::max( 0L, static_cast<long>( mech.getCost() ) - LogisticsData::instance->repairCost( mech ) );
+}
+
 std::unique_ptr<MechListBoxItem> MechListBoxItem::s_templateItem = nullptr;
 
 bool MechListBoxItem::bAddCalledThisFrame = 0;
@@ -239,12 +245,6 @@ MechListBoxItem::MechListBoxItem( LogisticsMech* pRefMech, long count, bool show
 MechListBoxItem::~MechListBoxItem()
 {
 	removeAllChildren( false );
-}
-
-// What Sell pays: the base cost less the repair the unit still needs (LogisticsData::sellMech).
-static long saleValue( const LogisticsMech& mech )
-{
-	return std::max( 0L, static_cast<long>( mech.getCost() ) - LogisticsData::instance->repairCost( mech ) );
 }
 
 void MechListBoxItem::init( FitIniFile& file )
