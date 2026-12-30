@@ -112,7 +112,9 @@ void readLastState() {
         // A file that could not go (a scanner holds an old ZIP) keeps state.txt, so the next start tries again; noticed.txt then keeps the
         // notice from being shown a second time.
         // The record names the version it was written for, so a later update still shows its notice.
-        const bool noticed = readText(root / "noticed.txt", 64).substr(0, std::strlen(MC2_RELEASE_VERSION)) == MC2_RELEASE_VERSION;
+        const std::string noticedText = readText(root / "noticed.txt", 64);
+        const bool noticed = noticedText.substr(0, noticedText.find_first_of("
+")) == MC2_RELEASE_VERSION;
         cleaning = true;
         std::thread([root, running = *running] {
             std::error_code e1;

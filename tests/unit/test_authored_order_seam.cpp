@@ -646,6 +646,36 @@ TEST_CASE("ABLSave/legacy counts and marker stop even when fatal returns") {
     file.close();
 }
 
+TEST_CASE("ABLSave/legacy eternal and static reads that come up short fail the load") {
+    const char* script = "module values;\nvar\neternal integer[3] retained;\n"
+        "static integer[3] local;\ncode\nendmodule.\n";
+    std::string image;
+    {
+        CompileFixture fixture(true);
+        fixture.sources["values.abl"] = script;
+        const int handle = ABLi_preProcess("values.abl");
+        REQUIRE(handle >= 0);
+        auto* module = new ABLModule;
+        REQUIRE(module->init(handle) == ABL_NO_ERR);
+        image = saveEnvironment("values.sav", false);
+        delete module;
+    }
+    bool shortEternal = false, shortStatic = false;
+    for (size_t n = 0; n < image.size(); ++n) {
+        CompileFixture fixture(true);
+        fixture.sources["values.abl"] = script;
+        fixture.sources["cut.sav"] = image.substr(0, n);
+        ABLFile file;
+        REQUIRE(file.open("cut.sav") == 0);
+        CHECK_NOTHROW(ABLi_loadEnvironment(&file, true, false));
+        shortEternal = shortEternal || fixture.fatalMessage.find("legacy eternal") != std::string::npos;
+        shortStatic = shortStatic || fixture.fatalMessage.find("staticData") != std::string::npos;
+        file.close();
+    }
+    CHECK(shortEternal);
+    CHECK(shortStatic);
+}
+
 TEST_CASE("ABLSave/corrupt value records stop with a returning fatal callback") {
     using namespace mc2::save;
     CompileFixture fixture(true);
