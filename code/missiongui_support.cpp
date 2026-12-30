@@ -883,10 +883,8 @@ int MissionInterfaceManager::infoButtonReleased()
 }
 int MissionInterfaceManager::energyWeapons()
 {
-	if ( gos_GetKeyStatus( (gosEnum_KeyIndex)(commands[std::to_underlying(ENERGY_WEAPON_INDEX)].key & 0x0000ffff) ) == KEY_HELD )
-		bEnergyWeapons = 1;	
-	else
-		bEnergyWeapons = 0;
+	const auto key = commands[std::to_underlying(ENERGY_WEAPON_INDEX)].key;
+	bEnergyWeapons = userInput->getKeyDown( static_cast<gosEnum_KeyIndex>(key & 0xff) );
 	return 0;
 }
 int MissionInterfaceManager::sendAirstrike()

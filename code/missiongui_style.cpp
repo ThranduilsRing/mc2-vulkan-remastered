@@ -1473,6 +1473,8 @@ int MissionInterfaceManager::update( bool leftClickedClick, bool rightClickedCli
 		}
 	}
 
+	if ( !mc2::pilot::commandKeyPasses(false) )
+		bEnergyWeapons = false;
 	for ( ; i < last; i++ )
 	{
 		// Pilot view owns the letter keys (W/A/S/D/E...), so MC2's command hotkeys stay quiet.
@@ -1495,6 +1497,8 @@ int MissionInterfaceManager::update( bool leftClickedClick, bool rightClickedCli
 			continue;
 		if ( userInput->getKeyDown( gosEnum_KeyIndex(key & 0x0000000ff) ) )
 		{
+			if ( commands[i].releaseFunction && gos_GetKeyStatus( gosEnum_KeyIndex(key & 0xff) ) == KEY_PRESSED )
+				commandActive[i] = false;
 			// The order menu claims Esc for its own cancel; releases are never filtered (the release branch below).
 			if ( orderMenu.pressBlocked( (key & 0x0000000ff) == KEY_ESCAPE ) )
 				continue;
@@ -1516,19 +1520,22 @@ int MissionInterfaceManager::update( bool leftClickedClick, bool rightClickedCli
 
 			if ( !commands[i].singleClick )
 			{
+				commandActive[i] = true;
 				if ( (this->*commands[i].function)() )
 					bRetVal = 1;
 			}
 			else if ( gos_GetKeyStatus( (gosEnum_KeyIndex)(key & 0x000fffff) ) != KEY_HELD )
 			{
+				commandActive[i] = commands[i].function != nullptr;
 				if ( this->commands[i].function && (this->*commands[i].function)() )
 					bRetVal = 1;
 				terrainLineChanged = turn;
 			}	
 		}
 		else if ( gos_GetKeyStatus( gosEnum_KeyIndex(key & 0x000fffff) ) == KEY_RELEASED 
-			&& commands[i].releaseFunction )
+			&& commands[i].releaseFunction && commandActive[i] )
 		{
+			commandActive[i] = false;
 			if ( (this->*commands[i].releaseFunction)() )
 				bRetVal = 1;
 		}
