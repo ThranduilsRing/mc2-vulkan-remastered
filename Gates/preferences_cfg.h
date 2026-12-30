@@ -28,6 +28,7 @@ template<class P, class F> void forEachPreference(P& p, F&& f) {
     f("faction", p.faction, 'l');
     f("PilotVideos", p.pilotVideos, 'b');
     f("Captions", p.captions, 'b');
+    f("CompassStatus", p.compassStatus, 'b');
     f("UseUpscaledVideos", p.UseUpscaledVideos, 'l');
     f("UseNonWeaponEffects", p.useNonWeaponEffects, 'b');
     f("AsyncMouse", p.asyncMouse, 'b');

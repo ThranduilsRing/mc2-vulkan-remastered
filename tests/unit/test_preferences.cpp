@@ -124,14 +124,17 @@ TEST_CASE("Preferences/Captions defaults off, round-trips, and an untouched file
     Preferences settings; RenderOptions render;
     load(text, settings, render);
     CHECK_FALSE(settings.captions);
+    CHECK_FALSE(settings.compassStatus);
     const auto original = mc2::options::preferenceSnapshot(settings, render);
     CHECK(mc2::options::rewritePreferences(text, original, original) == text);
     settings.captions = true;
+    settings.compassStatus = true;
     const auto updated = mc2::options::rewritePreferences(text, original, mc2::options::preferenceSnapshot(settings, render));
     CHECK(updated.find("b Captions = TRUE") != std::string::npos);
     Preferences reloaded; RenderOptions nextRender;
     load(updated, reloaded, nextRender);
     CHECK(reloaded.captions);
+    CHECK(reloaded.compassStatus);
     CHECK(reloaded.MusicVolume == 64);
 }
 
