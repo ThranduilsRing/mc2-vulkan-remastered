@@ -51,7 +51,7 @@ private:
     std::vector<Endpoint> candidates_;
     Endpoint advertised_{};
     std::uint32_t begin_, last_ = 0;
-    bool forceRelay_, sent_ = false, accepted_ = false, connected_ = false, failed_ = false, haveCredentials_ = false, startedTurn_ = false, releasedTurn_ = false, extended_ = false;   // extended_: the extra 5 s was earned while a relay was completing and stays
+    bool forceRelay_, sent_ = false, accepted_ = false, connected_ = false, failed_ = false, haveCredentials_ = false, startedTurn_ = false, releasedTurn_ = false, extended_ = false;   // extended_: the extra 5 s was earned (a way selected or a relay completing before the 10 s end) and stays
     Route selected_ = Route::None;
     Endpoint target_{}, offer_{}, server_{};
     TurnCredentials credentials_;

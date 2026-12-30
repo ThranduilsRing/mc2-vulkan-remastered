@@ -15,16 +15,24 @@ std::string codeText(const std::string& code) {
 namespace {
 class ClientService final : public InternetService {
 public:
-    explicit ClientService(std::string address) : client_(std::move(address)) {}
+    // The relay calls have a client of their own: the host's client may sit in a 25 s wait request that must not be aborted for them.
+    explicit ClientService(std::string address) : client_(address), relay_(std::move(address)) {}
     void list(std::uint32_t proto) override { client_.list(proto); }
     void host(const LobbyHostRequest& request) override { client_.host(request); }
     void join(const LobbyJoinRequest& request) override { client_.join(request); }
-    void closeHosted() override { client_.closeHosted(); }
-    void cancel() override { client_.cancel(); }
-    std::vector<LobbyEvent> poll() override { return client_.poll(); }
-    bool busy() const override { return client_.busy(); }
+    void closeHosted() override { relay_.cancel(); client_.closeHosted(); }
+    void cancel() override { relay_.cancel(); client_.cancel(); }
+    void relay(const LobbyRelayRequest& request) override { relay_.relay(request); }
+    void cancelRelay() override { relay_.cancel(); }
+    std::vector<LobbyEvent> poll() override {
+        auto events = client_.poll();
+        for (auto& event : relay_.poll())
+            if (event.kind == LobbyEvent::Kind::Relay) events.push_back(std::move(event));
+        return events;
+    }
+    bool busy() const override { return client_.busy() || relay_.busy(); }
 private:
-    LobbyClient client_;
+    LobbyClient client_, relay_;
 };
 }
 std::unique_ptr<InternetService> makeLobbyService(std::string address) { return std::make_unique<ClientService>(std::move(address)); }
@@ -85,7 +93,13 @@ void InternetMatch::begin(Setup setup, bool host, std::uint32_t nowMs) {
 void InternetMatch::startHost(Setup setup, std::uint32_t nowMs) { begin(std::move(setup), true, nowMs); }
 void InternetMatch::startGuest(Setup setup, std::uint32_t nowMs) { begin(std::move(setup), false, nowMs); }
 
+void InternetMatch::endRelay() {
+    service_.cancelRelay();
+    relayRequest_ = {};
+    relayPending_ = relayPublished_ = relayUnavailable_ = false;
+}
 void InternetMatch::release() {
+    endRelay();
     // A relist between close and Hosted has registered_ off while the service already holds a request: the phase says so.
     if (host_ && (registered_ || phase_ == Phase::Registering || phase_ == Phase::Waiting || phase_ == Phase::Meeting)) { if (!closed_) service_.closeHosted(); }
     else service_.cancel();
@@ -129,7 +143,8 @@ const LobbyGame* InternetMatch::picked() const {
     const auto game = std::ranges::find(games_, picked_, &LobbyGame::id);
     return game == games_.end() ? nullptr : &*game;
 }
-void InternetMatch::startMeeting(const std::string& guest, const std::string& address, const std::vector<std::string>& local) {
+void InternetMatch::startMeeting(const std::string& guest, const std::string& address, const std::vector<std::string>& local, const std::string& gameId,
+                                 const std::string& ticket, std::uint32_t nowMs) {
     std::uint64_t number = 0;
     if (!meetingNumber(guest, number)) { fail("The game list sent something this game does not understand."); return; }
     std::vector<std::string> partner;
@@ -155,7 +170,39 @@ void InternetMatch::startMeeting(const std::string& guest, const std::string& ad
     tried_.insert(guest);
     phase_ = Phase::Meeting;
     status_ = "Finding the other player ...";
-    nat_.meet(number, std::move(partner));
+    endRelay();
+    // Both players sent relay:1 and the service offers the relay: the service gave a ticket. Otherwise the direct way exactly as before.
+    if (!gameId.empty() && !ticket.empty()) {
+        relayRequest_ = {gameId, guest, ticket, {}};
+        relayAt_ = nowMs - relayEveryMs;
+        nat_.meetWithRelay(number, std::move(partner));
+    } else {
+        nat_.meet(number, std::move(partner));
+    }
+}
+
+// While the direct way is silent (the session says so after 3 s) the service is asked for the relay, every 350 ms until it answers.
+void InternetMatch::relayStep(const Session::MeetingReport& report, std::uint32_t nowMs) {
+    status_ = "Finding the other player ...";
+    if (relayRequest_.ticket.empty() || relayUnavailable_) return;
+    if (report.relaySelected) { status_ = "Connecting through a relay ..."; return; }
+    // The host's relayed address is published even after the 10 s end of the asking, while its relay is being completed.
+    const bool publish = host_ && report.relayCredentials && !report.relayAddress.empty() && !relayPublished_;
+    if (!report.relayWanted && !publish) return;
+    status_ = "Trying another way to connect ...";
+    if (relayPending_ || nowMs - relayAt_ < relayEveryMs) return;
+    auto request = relayRequest_;
+    if (host_) {
+        if (report.relayCredentials) {
+            if (!publish) return;
+            request.offer = report.relayAddress;
+        }
+    } else if (report.relayOffer) {
+        return;
+    }
+    relayPending_ = true;
+    relayAt_ = nowMs;
+    service_.relay(request);
 }
 
 int InternetMatch::chosenPort(const Session::NatReport& report) const {
@@ -181,9 +228,18 @@ LobbyHostRequest InternetMatch::hostRequest(int port) const {
     return request;
 }
 
-void InternetMatch::onEvent(const LobbyEvent& event, std::uint32_t) {
+void InternetMatch::onEvent(const LobbyEvent& event, std::uint32_t nowMs) {
     using Kind = LobbyEvent::Kind;
     switch (event.kind) {
+    case Kind::Relay:
+        // Never a fatal event: a refusal only means the direct way is all there is, and it ends the meeting with its own sentence.
+        if (phase_ != Phase::Meeting || relayRequest_.ticket.empty() || event.relay.guest != relayRequest_.guest) break;
+        relayPending_ = false;
+        if (event.relay.unavailable) { relayUnavailable_ = true; status_ = "Finding the other player ..."; break; }
+        if (event.relay.published) relayPublished_ = true;
+        if (host_ && !event.relay.username.empty()) nat_.configureRelay({event.relay.username, event.relay.credential}, {});
+        if (!host_ && !event.relay.offer.empty()) nat_.configureRelay({}, event.relay.offer);
+        break;
     case Kind::Games:
         games_ = event.games;
         if (!picked()) picked_.clear();
@@ -219,7 +275,7 @@ void InternetMatch::onEvent(const LobbyEvent& event, std::uint32_t) {
                 queue_.push_back(guest);
         break;
     case Kind::Joined:
-        if (phase_ == Phase::Joining) startMeeting(event.joined.guest, event.joined.address, event.joined.local);
+        if (phase_ == Phase::Joining) startMeeting(event.joined.guest, event.joined.address, event.joined.local, event.joined.gameId, event.joined.relayTicket, nowMs);
         break;
     case Kind::Closed:
         code_.clear();
@@ -335,21 +391,24 @@ void InternetMatch::step(std::uint32_t nowMs) {
         if (!queue_.empty()) {
             const auto guest = queue_.front();
             queue_.erase(queue_.begin());
-            startMeeting(guest.guest, guest.address, guest.local);
+            startMeeting(guest.guest, guest.address, guest.local, guest.gameId, guest.relayTicket, nowMs);
             notice_.clear();
         }
         break;
     case Phase::Meeting: {
         const auto report = nat_.meetingReport();
+        if (report.state == Meeting::State::Probing) relayStep(report, nowMs);
         if (report.state == Meeting::State::Reached) {
+            endRelay();
             began_ = nowMs;
             phase_ = Phase::Connected;
             code_.clear();
-            status_ = "Connecting ...";
+            status_ = report.relaySelected ? "Connecting through a relay ..." : "Connecting ...";
             // The game is taken by this guest: the list has no more use for it. natCancel waits for the end of the lobby.
             if (host_ && !closed_) { service_.closeHosted(); closed_ = true; }
         } else if (report.state == Meeting::State::Failed || report.state == Meeting::State::Cancelled) {
             ++meetingsFailed_;
+            endRelay();
             std::fprintf(stderr, "lobby: meeting failed, %u packets came from an address that was not given\n", report.strangers);
             const std::string reason = (report.reason.empty() ? std::string("The other player could not be reached.") : report.reason) + " " + homeHint;
             if (host_ && serviceClosed_) {   // the code died during the meeting: waiting again would show a code nobody can use

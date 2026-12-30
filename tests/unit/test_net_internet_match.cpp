@@ -10,7 +10,10 @@ struct FakeService : InternetService {
     std::vector<LobbyEvent> events;
     std::vector<LobbyHostRequest> hosts;
     std::vector<LobbyJoinRequest> joins;
-    int lists = 0, closes = 0, cancels = 0;
+    std::vector<LobbyRelayRequest> relays;
+    int lists = 0, closes = 0, cancels = 0, relayCancels = 0;
+    void relay(const LobbyRelayRequest& r) override { relays.push_back(r); }
+    void cancelRelay() override { ++relayCancels; }
     void list(std::uint32_t) override { ++lists; }
     void host(const LobbyHostRequest& r) override { hosts.push_back(r); }
     void join(const LobbyJoinRequest& r) override { joins.push_back(r); }
@@ -25,7 +28,11 @@ struct FakeNat : InternetNat {
     Session::NatReport report;
     Session::MeetingReport meeting;
     std::vector<std::pair<std::uint64_t, std::vector<std::string>>> meets;
+    std::vector<std::pair<std::uint64_t, std::vector<std::string>>> relayMeets;
+    std::vector<std::string> credentials, offers;
     int starts = 0, cancels = 0;
+    void meetWithRelay(std::uint64_t n, std::vector<std::string> p) override { relayMeets.emplace_back(n, std::move(p)); meeting.state = Meeting::State::Probing; meeting.active = true; }
+    void configureRelay(TurnCredentials c, std::string_view offer) override { if (!c.username.empty()) credentials.push_back(c.username); if (!offer.empty()) offers.emplace_back(offer); }
     bool ready() override { return open; }
     std::uint16_t localPort() override { return 23460; }
     bool peerPresent() override { return peer; }
@@ -502,4 +509,121 @@ TEST_CASE("internet match: a slow router that opens a port later does not replac
     r.step();
     CHECK(r.service.hosts.size() == 1);
     CHECK(r.match.code() == "K7Q-F2M");
+}
+
+namespace {
+const std::string gameId = "00000000000000b1", ticket(32, 'c');
+LobbyEvent relayAnswer(bool again, bool off = false, const std::string& user = {}, const std::string& offer = {}, bool published = false) {
+    LobbyEvent e; e.kind = LobbyEvent::Kind::Relay;
+    e.relay.guest = g1; e.relay.again = again; e.relay.unavailable = off; e.relay.username = user; e.relay.credential = user.empty() ? "" : "pw"; e.relay.offer = offer; e.relay.published = published;
+    return e;
+}
+LobbyEvent relayGuest() { auto e = guests(g1, "203.0.113.9:4000"); e.guests[0].gameId = gameId; e.guests[0].relayTicket = ticket; return e; }
+void joinWithRelay(Rig& r) {
+    InternetMatch::Setup s = setup(); s.id = "g9";
+    r.match.startGuest(s, r.now);
+    r.step(3);
+    auto e = joined(g1); e.joined.gameId = gameId; e.joined.relayTicket = ticket;
+    r.service.events.push_back(e);
+    r.step();
+}
+}
+
+TEST_CASE("internet match: a partner without relay:1 meets directly as before; direct that works never asks the service") {
+    Rig r;
+    r.hostToWaiting();
+    r.service.events.push_back(guests(g1, "203.0.113.9:4000"));   // no ticket: an older partner
+    r.step(2);
+    CHECK(r.nat.meets.size() == 1); CHECK(r.nat.relayMeets.empty());
+    r.nat.meeting.relayWanted = true;
+    r.step(5);
+    CHECK(r.service.relays.empty());
+    Rig d;
+    d.hostToWaiting();
+    d.service.events.push_back(relayGuest());
+    d.step(2);
+    REQUIRE(d.nat.relayMeets.size() == 1); CHECK(d.nat.meets.empty());
+    d.step(40);   // relayWanted stays off: the direct way is answering
+    CHECK(d.service.relays.empty());
+    d.nat.meeting.state = Meeting::State::Reached;
+    d.step();
+    CHECK(d.match.phase() == InternetMatch::Phase::Connected); CHECK(d.match.status() == "Connecting ...");
+}
+
+TEST_CASE("internet match: direct silent, both sides use the relay: ask until credentials, publish the relayed address, offer reaches the guest") {
+    Rig h;
+    h.hostToWaiting();
+    h.service.events.push_back(relayGuest());
+    h.step(2);
+    REQUIRE(h.nat.relayMeets.size() == 1);
+    CHECK(h.match.status() == "Finding the other player ...");
+    h.nat.meeting.relayWanted = true;
+    h.step();
+    REQUIRE(h.service.relays.size() == 1);
+    CHECK(h.service.relays[0].offer.empty()); CHECK(h.service.relays[0].ticket == ticket); CHECK(h.service.relays[0].gameId == gameId);
+    CHECK(h.match.status() == "Trying another way to connect ...");
+    h.step(4);
+    CHECK(h.service.relays.size() == 1);   // one call at a time
+    h.service.events.push_back(relayAnswer(true));   // 202: ask again
+    h.step(4);
+    CHECK(h.service.relays.size() == 2);
+    h.service.events.push_back(relayAnswer(false, false, "user1"));
+    h.step();
+    REQUIRE(h.nat.credentials.size() == 1); CHECK(h.nat.credentials[0] == "user1");
+    h.nat.meeting.relayCredentials = true;
+    h.step(4);
+    CHECK(h.service.relays.size() == 2);   // nothing to publish before the allocation exists
+    h.nat.meeting.relayAddress = "198.51.100.8:49000";
+    h.step(4);
+    REQUIRE(h.service.relays.size() == 3); CHECK(h.service.relays[2].offer == "198.51.100.8:49000");
+    h.service.events.push_back(relayAnswer(false, false, {}, {}, true));
+    h.step(10);
+    CHECK(h.service.relays.size() == 3);
+    h.nat.meeting.relaySelected = true;
+    h.step();
+    CHECK(h.match.status() == "Connecting through a relay ...");
+    h.nat.meeting.state = Meeting::State::Reached;
+    h.step();
+    CHECK(h.match.phase() == InternetMatch::Phase::Connected); CHECK(h.match.status() == "Connecting through a relay ...");
+    CHECK(h.service.relayCancels >= 1);
+
+    Rig g;
+    joinWithRelay(g);
+    REQUIRE(g.nat.relayMeets.size() == 1);
+    g.nat.meeting.relayWanted = true;
+    g.step();
+    REQUIRE(g.service.relays.size() == 1);
+    g.service.events.push_back(relayAnswer(false, false, {}, "198.51.100.8:49000"));
+    g.step();
+    REQUIRE(g.nat.offers.size() == 1); CHECK(g.nat.offers[0] == "198.51.100.8:49000");
+    g.nat.meeting.relayOffer = true;
+    g.step(10);
+    CHECK(g.service.relays.size() == 1);
+}
+
+TEST_CASE("internet match: the service says relay off: no more asking, the old sentence at the end of the meeting; cancel stops the asking") {
+    Rig r;
+    joinWithRelay(r);
+    r.nat.meeting.relayWanted = true;
+    r.step();
+    REQUIRE(r.service.relays.size() == 1);
+    r.service.events.push_back(relayAnswer(false, true));
+    r.step(10);
+    CHECK(r.service.relays.size() == 1);
+    CHECK(r.match.status() == "Finding the other player ...");
+    CHECK(r.match.phase() == InternetMatch::Phase::Meeting);
+    r.nat.meeting.state = Meeting::State::Failed;
+    r.step();
+    CHECK(r.match.phase() == InternetMatch::Phase::Failed);
+    CHECK(r.match.error().find("The other player could not be reached.") == 0);
+    Rig c;
+    joinWithRelay(c);
+    c.nat.meeting.relayWanted = true;
+    c.step();
+    REQUIRE(c.service.relays.size() == 1);
+    c.match.cancel();
+    c.service.events.push_back(relayAnswer(false, false, {}, "198.51.100.8:49000"));   // an answer that arrives after the cancel
+    c.step(5);
+    CHECK(c.service.relayCancels >= 1); CHECK(c.nat.offers.empty()); CHECK(c.service.relays.size() == 1);
+    CHECK(c.match.phase() == InternetMatch::Phase::Idle);
 }

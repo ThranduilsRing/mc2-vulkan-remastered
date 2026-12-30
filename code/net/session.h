@@ -193,6 +193,8 @@ public:
     void configureRelay(TurnCredentials credentials, std::string_view offeredAddress);
     // The relay server as "ip:port" (an address, no name); natStart does not look one up.
     void relayServer(std::string_view address);
+    // "ip:port" of a name, IPv4 only; empty when it does not resolve. Blocks: call it off the main thread.
+    static std::string resolveIpv4(std::string_view name, std::uint16_t port);
     MeetingReport meetingReport() const;
     // Stops the packets, the STUN questions and the router mapping; the session stays open. keepMapping: the match starts, the
     // mapping stays until the session ends (a router may drop the live flow together with its rule).

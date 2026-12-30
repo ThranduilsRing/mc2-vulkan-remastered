@@ -1749,7 +1749,7 @@ flags:
     default: ""
     rule: Std
     owner: code
-    doc: "Test only (internet play): loopback = two copies on one PC, no STUN; or host:port,host:port = two STUN servers."
+    doc: "Test only (internet play): loopback = two copies on one PC, no STUN; relay = no direct packets, the relay carries the match; or host:port,host:port = two STUN servers."
     smoke_passthrough: true
     verified: true
   - name: MC2_MP_WATCH_HOOK
