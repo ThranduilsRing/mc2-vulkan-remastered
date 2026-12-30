@@ -347,11 +347,13 @@ void UnitSettingsDlg::applyChanges()
 		
 	}
 
-	if ( bBase && bColor1 && bColor2 )
+	if ( bBase || bColor1 || bColor2 )
 	{
 		for ( auto iter = units.begin(); iter != units.end(); iter++ )
 		{
-			(*iter)->setColors( base, color1, color2 );
+			unsigned long oldBase, old1, old2;
+			(*iter)->getColors( oldBase, old1, old2 );
+			(*iter)->setColors( bBase ? base : oldBase, bColor1 ? color1 : old1, bColor2 ? color2 : old2 );
 		}
 
 	}
