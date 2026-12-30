@@ -654,14 +654,14 @@ void GroundVehicle::updateMovement (void) {
 		startUpThisFrame = false;
 		setStatus(OBJECT_STATUS_SHUTDOWN);
 		control.settings.groundVehicle.throttle = 0;
-		soundSystem->playDigitalSample(VEHICLE_POWERDN,getPosition());
+		soundSystem->playDigitalSample(VEHICLE_POWERUP,getPosition());
 		return;
 	}
 
 	if (startUpThisFrame) {
 		startUpThisFrame = false;
 		setStatus(OBJECT_STATUS_NORMAL);
-		soundSystem->playDigitalSample(VEHICLE_POWERUP,getPosition());
+		soundSystem->playDigitalSample(VEHICLE_POWERDN,getPosition());
 		control.settings.groundVehicle.throttle = 0;
 		return;
 	}
