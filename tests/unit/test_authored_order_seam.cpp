@@ -669,7 +669,7 @@ TEST_CASE("ABLSave/legacy eternal and static reads that come up short fail the l
         REQUIRE(file.open("cut.sav") == 0);
         CHECK_NOTHROW(ABLi_loadEnvironment(&file, true, false));
         shortEternal = shortEternal || fixture.fatalMessage.find("legacy eternal") != std::string::npos;
-        shortStatic = shortStatic || fixture.fatalMessage.find("staticData") != std::string::npos;
+        if (fixture.fatalMessage.find("staticData") != std::string::npos) { shortStatic = true; CHECK(ABLi_environmentLoadFailed()); }   // red on base: it went on
         file.close();
     }
     CHECK(shortEternal);
