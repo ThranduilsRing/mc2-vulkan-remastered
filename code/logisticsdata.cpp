@@ -597,8 +597,6 @@ void	LogisticsData::setSingleMission( mc2::czstring pName, const mc2::rules::Gam
 	const mc2::rules::GameRules soloRules = rules ? *rules : prefs.gameRules;   // a career trip plays under its company's rules
 	campaignChosen = false;
 	careerTrip.reset();   // leaveHome sets it after this call
-	missionInfo->setSingleMission( pName );
-	missionInfo->setRules( soloRules );	// after clear(): solo remembers the last-used rules (options.cfg)
 	resetCampaignRoster();
 	career = {};   // a solo mission is not the loaded career's: its saves must not carry that company or kept career block
 	careerRaw.clear();
@@ -612,6 +610,10 @@ void	LogisticsData::setSingleMission( mc2::czstring pName, const mc2::rules::Gam
 		reloadForModLayers();
 		ensureMechBayDataLoaded("single-mission");
 	}
+	// After the rebuild: reloadForModLayers replaces missionInfo with the default campaign, which would drop the selected map.
+	missionInfo->setSingleMission( pName );
+	missionInfo->setRules( soloRules );	// after clear(): solo remembers the last-used rules (options.cfg)
+	setResourcePoints( missionInfo->getCurrentRP() );   // the balance the new solo mission starts with
 	updateAvailability();
 }
 
