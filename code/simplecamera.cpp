@@ -767,27 +767,31 @@ long SimpleCamera::update()
 			if ( shape )
 			{
 				auto origin = mc2ToRender(mechPos);
-				// Same viewport render() measures and draws with (viewMulX/Y and the offsets above).
-				while ( fitting() )
+				// Same viewport render() measures and draws with: viewMulX/Y and the panel offset, which follows fudgeX/Y as the fit moves them.
+				const auto measure = [&]()
 				{
 					auto yaw = mc2::math::quatFromEulerSim(mc2::math::Euler(0.f, this->rotation * DEGREES_TO_RADS, 0.f));
 					shape->TransformMultiShape_HierarchyOnly(&origin, &yaw);
 					calculateProjectionConstants();
 					auto view = getViewUniforms();
 					view.SetCameraMatrices(cameraOrigin, cameraToClip);
-					view.SetViewport(viewMulX, viewMulY, offsetX, offsetY);
+					view.SetViewport(viewMulX, viewMulY, (bounds[2] + bounds[0] - viewMulX) / 2.f + fudgeX,
+					                 (bounds[1] + bounds[3] - viewMulY) / 2.f + fudgeY);
 					g_previewCaptureBounds = g_previewBoundsOnly = true;
 					g_previewBoundsMinX = g_previewBoundsMinY = 1e9f;
 					g_previewBoundsMaxX = g_previewBoundsMaxY = -1e9f;
 					shape->PreviewDraw(view);
 					g_previewCaptureBounds = g_previewBoundsOnly = false;
 					if ( g_previewBoundsMaxX < g_previewBoundsMinX ) // nothing projected: the sweep would widen from the sentinel
-						break;
+						return false;
 					drawn_[0] = g_previewBoundsMinX; drawn_[1] = g_previewBoundsMinY;
 					drawn_[2] = g_previewBoundsMaxX; drawn_[3] = g_previewBoundsMaxY;
 					haveDrawn_ = true;
+					return true;
+				};
+				while ( fitting() && measure() )
 					advanceFit();
-				}
+				measure(); // observe the last correction too: the first drawn frame's framing and contact shadow read it
 			}
 		}
 
