@@ -644,12 +644,7 @@ void downShiftWord (void) {
 
 //***************************************************************************
 
-static TokenCodeType prevToken = TKN_NONE, prevPrevToken = TKN_NONE;
-
 void getToken(void) {
-
-	prevPrevToken = prevToken;
-	prevToken = curToken;
 
 	skipBlanks();
 	tokenp = tokenString;
@@ -831,11 +826,7 @@ void getNumber (void) {
 	// Set the literal's value...
 	if (curLiteral.type == LIT_INTEGER) 
 	{
-		// -2147483648: the magnitude is read here, the unary minus (a wrapping negate) follows; a binary minus or none rejects it.
-		const bool negLiteral = (prevToken == TKN_MINUS) && (prevPrevToken != TKN_IDENTIFIER) && (prevPrevToken != TKN_NUMBER) && (prevPrevToken != TKN_RPAREN) && (prevPrevToken != TKN_RBRACKET);
-		if (negLiteral && (tokenp - tokenString == 10) && (strncmp(tokenString, "2147483648", 10) == 0))
-			curLiteral.value.integer = INT32_MIN;
-		else if (std::from_chars(tokenString, tokenp, curLiteral.value.integer).ec != std::errc{}) {
+		if (std::from_chars(tokenString, tokenp, curLiteral.value.integer).ec != std::errc{}) {
 			syntaxError(ABL_ERR_SYNTAX_INTEGER_OUT_OF_RANGE);
 			curToken = TKN_ERROR;
 			return;
