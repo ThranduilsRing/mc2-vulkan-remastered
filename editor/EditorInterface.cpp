@@ -482,6 +482,8 @@ int EditorInterface::PaintTerrain( int type )
 }
 
 bool EditorBackgroundLaunch();   // EditorMFC.cpp
+extern bool g_cliSuppressModals;
+#include <string>
 
 int EditorInterface::SaveAs()
 {
@@ -516,9 +518,24 @@ int EditorInterface::SaveAs()
 	retVal = fileDlg.DoModal();
 	if (  IDOK == retVal )
 	{
+		// The final .pak name is settled first: the overwrite question, the copies and the .fit all use it.
+		std::string pakName = fileDlg.m_ofn.lpstrFile;
+		if ( pakName.size() < 4 || _stricmp( pakName.c_str() + pakName.size() - 4, ".pak" ) != 0 )
+			pakName += ".pak";
+		if ( pakName != fileDlg.m_ofn.lpstrFile )
+		{
+			std::string fitName = pakName.substr( 0, pakName.size() - 4 ) + ".fit";
+			if ( GetFileAttributes( pakName.c_str() ) != INVALID_FILE_ATTRIBUTES ||
+				GetFileAttributes( fitName.c_str() ) != INVALID_FILE_ATTRIBUTES )
+			{
+				const std::string ask = pakName + " already exists. Replace it?";
+				if ( g_cliSuppressModals || AfxMessageBox( ask.c_str(), MB_YESNO | MB_ICONQUESTION ) != IDYES )
+					return IDCANCEL;
+			}
+		}
 		SetBusyMode();
-		const char* pFile = fileDlg.m_ofn.lpstrFile;
-		
+		const char* pFile = pakName.c_str();
+
 		//-----------------------------------------------------
 		//New Stuff here.
 		// Must resave the following for the new map methods to insure goodness.
