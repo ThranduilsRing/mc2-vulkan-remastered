@@ -716,7 +716,8 @@ void drawConditions(const editor::document::Objective& objective, std::size_t li
 void drawObjectives() {
     static NodeId selection;
     static int team = 0;
-    ImGui::SliderInt("Team", &team, 0, 7);
+    const auto previous = selection;
+    if (ImGui::SliderInt("Team", &team, 0, 7)) areaPick = {};
     if (ImGui::Button("Add objective")) {
         auto added = history->addObjective(team);
         if (added) selection = *added;
@@ -741,9 +742,11 @@ void drawObjectives() {
         }
         ImGui::EndCombo();
     }
+    if (selection != previous || !objective) areaPick = {};
     if (!objective) return;
     if (ImGui::Button("Delete objective")) {
         result(history->deleteObjective(selection));
+        areaPick = {};
         return;
     }
     const auto* priority = document->objectiveScalar(selection, "Priority");
