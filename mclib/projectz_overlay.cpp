@@ -97,12 +97,9 @@ void projectz_overlay_advance() {
     g_pzOverlayMode = static_cast<ProjectZOverlayMode>(next);
 
     // When overlay is on, force g_pzTrace so projectz_trace_dispatch runs
-    // and populates g_pzLastPredicates. Disabling the overlay does NOT
-    // clear g_pzTrace if any explicit env var also enabled it (init time
-    // is the source of truth for env-var driven trace).
-    if (g_pzOverlayMode != PZ_OVERLAY_OFF) {
-        g_pzTrace = true;
-    }
+    // and populates g_pzLastPredicates. Back to Off, g_pzTrace falls back to
+    // what the env-var driven trace flags alone ask for.
+    g_pzTrace = projectz_overlay_active() || g_pzDoTrace || g_pzDoHeatmap || g_pzDoSummary;
     mc2::fmt::print_err("[PROJECTZ overlay] mode={}\n", mc2::fmt::safe(s_modeNames[std::to_underlying(g_pzOverlayMode)]));
     fflush(stderr);
 }
