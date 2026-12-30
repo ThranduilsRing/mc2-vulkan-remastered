@@ -667,7 +667,7 @@ bool Mover::recover (void) {
 
 			for (long i = 0; i < numBodyLocations; i++)
 				for (long j = 0; j < NumLocationCriticalSpaces[i]; j++)
-					if (body[i].criticalSpaces[j].inventoryID < 255)
+					if (body[i].criticalSpaces[j].inventoryID < std::min<long>(numOther + numWeapons + numAmmos, MAX_MOVER_INVENTORY_ITEMS))
 						body[i].criticalSpaces[j].hit = inventory[body[i].criticalSpaces[j].inventoryID].disabled;
 
 			if (getObjectClass() == BATTLEMECH)
