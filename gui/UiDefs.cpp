@@ -927,9 +927,10 @@ void UiDefs::GameOSPage::update(LogisticsScreen* target, int xOffset, int yOffse
             if (rowH <= 0)
                 continue;
 
-            const int rowInBox = (my - e.rect.y - e.itemOffsetY) / rowH;
+            const int rowY = my - e.rect.y - e.itemOffsetY;
+            const int rowInBox = rowY / rowH;
             const int itemIndex = e.scrollOffset + rowInBox;
-            if (rowInBox >= 0 && itemIndex >= 0 && itemIndex < static_cast<int>(e.items.size()))
+            if (rowY >= 0 && rowInBox < e.rect.h / rowH && itemIndex >= 0 && itemIndex < static_cast<int>(e.items.size()))
                 e.selectedIndex = itemIndex;
         }
     }
