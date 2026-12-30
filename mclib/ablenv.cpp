@@ -11,6 +11,7 @@
 #include<stdio.h>
 #include<stdlib.h>
 #include<string.h>
+#include <array>
 #include <cassert>
 #include<new>
 #include<set>
@@ -326,6 +327,9 @@ constexpr unsigned scriptRejectLogLimit = 16;
 // One log file per handle, opened so that nothing outside script-logs can be reached through it (Platform/NativeFile.hpp).
 mc2::platform::ContainedLogFile scriptSinks[MAX_USER_FILES];
 unsigned scriptBytes[MAX_USER_FILES];
+bool resumeScriptSink[MAX_USER_FILES];
+using ScriptLogs = std::array<mc2::save::BoundedText<64>, MAX_USER_FILES>;
+constexpr auto scriptLogsTag = mc2::save::fourcc('A', 'L', 'O', 'G');
 std::vector<std::string> scriptLogNames;  // distinct names (lower case) that were tried for a sink since setup
 unsigned scriptRejectsLogged = 0;
 
@@ -418,6 +422,8 @@ long UserFile::open (mc2::czstring fileName) {
 	numLines = 0;
 	totalLines = 0;
 	if (handle >= 0 && handle < MAX_USER_FILES) {
+		strcpy(this->fileName, fileName);
+		resumeScriptSink[handle] = false;
 		scriptBytes[handle] = 0;
 		openScriptSink(handle, fileName);
 	}
@@ -431,6 +437,10 @@ long UserFile::open (mc2::czstring fileName) {
 void UserFile::write (mc2::czstring s) {
 
 	if (!inUse || handle < 0 || handle >= MAX_USER_FILES || scriptBytes[handle] >= scriptByteLimit) return;
+	if (resumeScriptSink[handle]) {
+		resumeScriptSink[handle] = false;
+		openScriptSink(handle, fileName);
+	}
 
 	if (numLines == MAX_USER_FILE_LINES)
 		dump();
@@ -1745,7 +1755,17 @@ void ABLi_saveEnvironment (ABLFile* ablFile, bool values) {
 		if (ModuleInstanceRegistry[i])
 			ModuleInstanceRegistry[i]->write(ablFile, values);
 	}
-	if (values) return; // Order flags are explicit module fields in this format.
+	if (values) {
+		ScriptLogs logs{};
+		bool anyOpen = false;
+		for (auto* file : UserFile::files)
+			if (file->inUse) {
+				logs[file->handle].bytes = file->fileName;
+				anyOpen = true;
+			}
+		if (anyOpen) writeAblRecord(ablFile, std::move(logs), scriptLogsTag);
+		return;
+	}
 	bool anyCompleted = false;
 	for (int i = 0; i < NumModules && !anyCompleted; i++)
 		for (long w = 0; w < orderFlagWords(ModuleInstanceRegistry[i]); w++)
@@ -1878,7 +1898,23 @@ void ABLi_loadEnvironment (ABLFile* ablFile, bool malloc, bool values) {
 		readOrder.push_back(module);
 	}
 	if (values) {
-		if (ablFile->remaining() != 0) failAblValueRead("ABL: trailing value records");
+		ScriptLogs logs{};
+		if (ablFile->remaining() != 0)
+			logs = readAblRecord<ScriptLogs>(ablFile, scriptLogsTag);
+		if (g_ablValueReadFailed) return;
+		if (ablFile->remaining() != 0) return failAblValueRead("ABL: trailing value records");
+		for (const auto& log : logs)
+			if (!log.bytes.empty() && (log.bytes.contains('\0') || !scriptLogName(log.bytes.c_str())))
+				return failAblValueRead("ABL: invalid saved log name");
+		for (int i = 0; i < MAX_USER_FILES; ++i) {
+			auto* file = UserFile::files[i];
+			file->close();
+			if (logs[i].bytes.empty()) continue;
+			strcpy(file->fileName, logs[i].bytes.c_str());
+			file->inUse = true;
+			scriptBytes[i] = 0;
+			resumeScriptSink[i] = true; // Opening replaces the log. Wait for the first write.
+		}
 		return;
 	}
 

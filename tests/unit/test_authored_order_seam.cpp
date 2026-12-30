@@ -536,6 +536,9 @@ TEST_CASE("ABLSave/tagged values restore static variables and completed orders")
         auto* module = new ABLModule;
         REQUIRE(module->init(handle) == ABL_NO_ERR);
         module->execute();
+        auto* log = UserFile::files[1];
+        std::strcpy(log->fileName, "resume.log");
+        log->inUse = true;
         image = saveEnvironment("resume.sav", true);
         module->execute();
         expected = countsOf(*module);
@@ -546,6 +549,10 @@ TEST_CASE("ABLSave/tagged values restore static variables and completed orders")
         fixture.sources["resume.abl"] = kResumeModule;
         auto* module = loadEnvironment(fixture, image, true);
         REQUIRE(module != nullptr);
+        REQUIRE_FALSE(ABLi_environmentLoadFailed());
+        CHECK(UserFile::getNewFile() == UserFile::files[0]);
+        CHECK(UserFile::files[1]->inUse);
+        CHECK(std::string(UserFile::files[1]->fileName) == "resume.log");
         module->execute();
         const auto actual = countsOf(*module);
         CHECK(actual.first == expected.first);
