@@ -43,7 +43,10 @@ static bool saveNoticeOpen = false;	// the failed-save dialog (mc2::pendingSaveN
 enum class CloseAsk { None, Unfinished, SaveFailed };
 static CloseAsk closeAsk = CloseAsk::None;
 static bool closeRequested = false;
-static bool resultPagesAskable = false;	// set by Logistics::update while the pages hold a win
+static bool closeBlocked = false;	// the question holds only BACK: a specialty pick or the campaign's result page is open
+static bool resultPagesAskable = false;	// the state Logistics::update left behind: the pages hold a win and no video or notice stands over them
+template <class F> struct AtExit { F f; ~AtExit() { f(); } };
+template <class F> AtExit( F ) -> AtExit<F>;
 
 // Called by the window-close path in gameosmain.cpp: true = the request is kept and the pages ask the player.
 bool mc2_deferWindowClose( std::string_view )
@@ -423,6 +426,14 @@ void Logistics::closeCampaign (void)
 //----------------------------------------------------------------------------------
 long Logistics::update (void)
 {
+	// Published on every way out of this update, from the state it leaves: a close that comes during a video, a notice or after
+	// Continue is not held back for pages that are gone.
+	const AtExit publishAskable{ [this] {
+		resultPagesAskable = logisticsState == log_RESULTS && !bMovie && !saveNoticeOpen && !skipAskOpen && missionResults &&
+			( closeAsk != CloseAsk::None || missionResults->quitNeedsAsk() );
+		if ( !resultPagesAskable )
+			closeRequested = false;
+	} };
 	mc2::prewarm::pumpMain(4.0, bMovie ? mc2::prewarm::Screen::CampaignVideo : mc2::prewarm::Screen::Other, mission->isActive());
 	//MUST do this every frame.  The movie movies will play wrong, otherwise!!
 
@@ -500,11 +511,7 @@ long Logistics::update (void)
 		userInput->setMouseCursor( mState_LOGISTICS );
 	//Stop doing this every frame.  ONLY turn it on when we need to!!
 
-	resultPagesAskable = logisticsState == log_RESULTS && missionResults && !skipAskOpen &&
-		( closeAsk != CloseAsk::None || missionResults->quitNeedsAsk() );
-	if ( !resultPagesAskable )
-		closeRequested = false;
-	if ( resultPagesAskable )
+	if ( missionResults && ( closeAsk != CloseAsk::None || closeRequested ) )
 	{
 		auto* ask = LogisticsOKDialog::instance();
 		const auto settle = [&]( bool retry ) {
@@ -525,7 +532,11 @@ long Logistics::update (void)
 		{
 			closeRequested = false;
 			closeAsk = CloseAsk::Unfinished;
-			ask->setText( "Salvage and promotions of this mission are not finished. Exit now?", "BACK", "EXIT" );
+			closeBlocked = missionResults->quitBlocked();
+			if ( closeBlocked )
+				ask->setText( "Finish the pilot's specialty choice or the result page first, then exit.", "BACK", "BACK" );
+			else
+				ask->setText( "Salvage and promotions of this mission are not finished. Exit now?", "BACK", "EXIT" );
 			ask->begin();
 		}
 		if ( closeAsk != CloseAsk::None )
@@ -537,7 +548,7 @@ long Logistics::update (void)
 			const bool yes = ask->getStatus() == LogisticsScreen::YES;
 			if ( closeAsk == CloseAsk::Unfinished )
 			{
-				if ( yes ) settle( false ); else closeAsk = CloseAsk::None;
+				if ( yes && !closeBlocked ) settle( false ); else closeAsk = CloseAsk::None;
 			}
 			else if ( yes )
 				settle( true );

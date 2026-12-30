@@ -210,6 +210,12 @@ void MissionResults::end()
 	}
 }
 
+bool MissionResults::quitBlocked() const
+{
+	// The pick is set when the player confirms it (pilotreviewarea.cpp), and the page's exit actions run on its own button: no quit does either.
+	return ( pPilotScreen && PilotReviewScreen::s_curPromotion ) || pShellScreen;
+}
+
 bool MissionResults::quitNeedsAsk() const
 {
 	return mc2::logistics_ui::quitSaveChoice( MPlayer != nullptr, afterWin, finalWin, LogisticsData::instance->career.active() ) != mc2::logistics_ui::QuitSave::None;
@@ -247,6 +253,9 @@ void MissionResults::saveOnQuit()
 	quitAfterWin = afterWin;
 	quitFinalWin = finalWin;
 	end();
+	// A career saves through its hub transaction, which reports a failure only by this flag.
+	if ( LogisticsData::instance->career.active() && LogisticsData::instance->hubSaveFailed )
+		mc2::pendingSaveNotice = kSaveFailedText;
 	if ( choice == mc2::logistics_ui::QuitSave::FinalSave )
 	{
 		char name[256];

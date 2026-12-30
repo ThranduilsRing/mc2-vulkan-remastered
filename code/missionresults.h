@@ -42,6 +42,7 @@ class MissionResults
 		bool beginOwnPage( bool lost );	// a lost or the last mission: the campaign's own result page, false = it has none
 		void end();
 		void closeOnQuit();
+		bool quitBlocked() const;	// a specialty pick or the campaign's own result page is open: closing now would lose what only it settles
 		bool quitNeedsAsk() const;	// the result pages hold a win that closing now would settle without the player
 		void retryQuitSave();		// the save closeOnQuit tried and failed, once more, without settling anything twice
 		bool isDone(){ return bDone; }

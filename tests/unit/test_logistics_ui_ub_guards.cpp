@@ -335,7 +335,14 @@ TEST_CASE("1665 closing the game on the won mission's result pages finishes and 
     REQUIRE_FALSE(close.empty());
     CHECK(close.find("quitSaveChoice(") != std::string::npos);
     CHECK(close.find("pSalvageScreen->updateSalvage();") != std::string::npos); // ticked salvage is received, once
-    CHECK(close.find("end();") != std::string::npos);                            // the same save path, format unchanged
+    const std::string save = slice(results, "void MissionResults::saveOnQuit()", "\n}");
+    REQUIRE_FALSE(save.empty());
+    CHECK(save.find("end();") != std::string::npos);                             // the same save path, format unchanged
+    CHECK(save.find("hubSaveFailed") != std::string::npos);                      // a career's failed hub save is a failed save: RETRY is asked
+    CHECK(slice(results, "void MissionResults::retryQuitSave()", "\n}").find("settle") == std::string::npos);   // a retry saves again and settles nothing twice
+    CHECK(results.find("PilotReviewScreen::s_curPromotion") != std::string::npos);   // an open specialty pick blocks the exit
+    CHECK(logistics.find("AtExit publishAskable") != std::string::npos);         // the close is held only while the pages are really up
+    CHECK(readSource("GameOS/gameos/gameosmain.cpp").find("std::exchange(g_windowCloseSeen, false)") != std::string::npos);   // a signal still ends the game
     CHECK(close.find("setMissionCompleted") == std::string::npos);               // the reward is not paid twice
     CHECK(close.find("promotePilot") == std::string::npos);                      // promotions were booked in begin(), not again here
     CHECK(close.find("Dialog") == std::string::npos);                            // a failed save never opens a box that blocks the close

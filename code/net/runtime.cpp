@@ -735,7 +735,8 @@ std::string lobbyHost() {
 void pruneOldLobbyDirectories() {
     namespace fs = std::filesystem;
     std::error_code ec;
-    const auto root = fs::absolute("mp-sessions", ec);
+    const auto& stateRoot = mc2::platform::runtimeStateRoot;   // the root the lobby creates its stamp folder under (below)
+    const auto root = stateRoot.empty() ? fs::absolute("mp-sessions", ec) : stateRoot / "mp-sessions";
     if (ec || fs::symlink_status(root, ec).type() != fs::file_type::directory) return;
     const auto cutoff = fs::file_time_type::clock::now() - std::chrono::hours(24);
     for (fs::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
