@@ -1569,6 +1569,10 @@ long Mission::update (void)
 				frameLength *= simSpeedGetMultiplier();
 			const bool ended = updatePass(true, true, false, true, earlyResult);
 			mc2::tick::commitTickQueues();
+			if (saveInMissionSave) {
+				saveInMissionSave = false;
+				save(LogisticsData::quickSavePath().c_str());
+			}
 			if (ended)
 				return earlyResult;
 			updatePresentationOnly(false, 1.0f);

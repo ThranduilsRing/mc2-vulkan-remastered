@@ -1304,6 +1304,7 @@ void Mission::resetTeamsAndCommanders()
 //----------------------------------------------------------------------------------
 void Mission::destroy (bool initLogistics)
 {
+	saveInMissionSave = false;
 	missionTest = {};
 	ZoneScopedN("Mission.Destroy");
     script_reveal::beginMission();
