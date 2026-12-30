@@ -83,11 +83,12 @@ public:
 
     // Close the frame, advance, and settle the slots: read(b, &ms) -> ReadResult; publish(ms[kPasses], has[kPasses]).
     template <class Read, class Publish>
-    FrameEndCounts frameEnd(Read&& read, Publish&& publish) {
+    FrameEndCounts frameEnd(Read&& read, Publish&& publish, uint64_t submitted = 0, uint64_t completed = 0) {
         FrameEndCounts c;
         for (int p = 0; p < kPasses; ++p) open_[p] = last_[p] = -1;   // an open bracket is never read
         Slot& closing = ring_[cur_];
         closing.pending = !closing.brackets.empty();
+        closing.submitted = submitted;
         cur_ = (cur_ + 1) % kRing;
         for (int k = 0; k < kRing; ++k) {
             Slot& s = ring_[(cur_ + k) % kRing];
@@ -99,7 +100,7 @@ public:
             for (const Bracket& b : s.brackets) {
                 if (!b.closed) continue;
                 double one = 0.0;
-                r = read(b, &one);
+                r = s.submitted > completed ? ReadResult::NotReady : read(b, &one);
                 if (r != ReadResult::Ready) break;
                 ms[b.pass] += one;
                 has[b.pass] = true;
@@ -130,6 +131,7 @@ public:
 private:
     struct Slot {
         std::vector<Bracket> brackets;
+        uint64_t submitted = 0;
         bool pending = false;
     };
     uint32_t perSlot_;

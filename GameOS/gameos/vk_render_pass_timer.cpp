@@ -106,7 +106,7 @@ void Begin(VkCommandBuffer cb, gos_render_pass_timer::Pass p) {
     int64_t q;
     { std::lock_guard<std::mutex> lock(s_ringMutex); q = t->ring.begin(p); }
     if (q < 0) return;
-    // The pair is reset on the same command buffer, so a reused slot never carries an older frame's stamps into this read.
+    // Availability can still describe the previous use until this reset executes.
     vkCmdResetQueryPool(cb, t->pool.get(), static_cast<uint32_t>(q), 2);
     vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, t->pool.get(), static_cast<uint32_t>(q));
 }
@@ -127,9 +127,11 @@ void Cancel(gos_render_pass_timer::Pass p) {
 
 void FrameEnd() {
     if (!Active()) return;
-    mc2vk::getOrCreateEngineVulkanContext().resolveRecorded();   // reserved recordings bracket into this frame's slot before it closes
+    auto& ctx = mc2vk::getOrCreateEngineVulkanContext();
+    ctx.resolveRecorded();
     TimerState* t = state(false);
     if (!t) return;
+    ctx.poll();   // flush before taking the ring lock, without waiting for the GPU
     std::lock_guard<std::mutex> lock(s_ringMutex);
     VkResult hardError = VK_SUCCESS;
     auto read = [&](const TimerRing::Bracket& b, double* ms) -> ReadResult {
@@ -142,7 +144,9 @@ void FrameEnd() {
         return ReadResult::Ready;
     };
     auto publish = [](const double* ms, const bool* has) { gos_render_pass_timer::SubmitBackendFrame(ms, has); };
-    const auto c = t->ring.frameEnd(read, publish);
+    const auto& tracker = ctx.tracker();
+    const auto c = t->ring.frameEnd(read, publish, tracker.lastSubmitted(mc2vk::QueueKind::Graphics),
+                                    tracker.completed(mc2vk::QueueKind::Graphics));
     for (unsigned i = 0; i < c.dropped; ++i) gos_render_pass_timer::SubmitBackendDropped();
     if (c.errors && !t->errorLogged) {
         t->errorLogged = true;

@@ -26,13 +26,13 @@ struct FakeGpu {
         *ms = 1.0 + b.pass;
         return ReadResult::Ready;
     }
-    TestRing::FrameEndCounts frameEnd(TestRing& r) {
+    TestRing::FrameEndCounts frameEnd(TestRing& r, uint64_t submitted = 0, uint64_t completed = 0) {
         return r.frameEnd([this](const TestRing::Bracket& b, double* ms) { return read(b, ms); },
                           [this](const double* ms, const bool* has) {
                               std::vector<double> row;
                               for (int p = 0; p < 3; ++p) row.push_back(has[p] ? ms[p] : -1.0);
                               published.push_back(row);
-                          });
+                          }, submitted, completed);
     }
 };
 }  // namespace
@@ -49,6 +49,17 @@ TEST_CASE("vk pass timer ring: a finished frame publishes each pass once") {
     CHECK(c.dropped == 0);
     REQUIRE(gpu.published.size() == 1);
     CHECK(gpu.published[0] == std::vector<double>{1.0, -1.0, -1.0});
+}
+
+TEST_CASE("vk pass timer ring: old availability is ignored until the new submission completes") {
+    TestRing r(8);
+    FakeGpu gpu;
+    gpu.ready.insert(0);
+    r.begin(0);
+    r.end(0);
+    CHECK(gpu.frameEnd(r, 5, 4).published == 0);
+    CHECK(gpu.reads.empty());
+    CHECK(gpu.frameEnd(r, 6, 5).published == 1);
 }
 
 TEST_CASE("vk pass timer ring: a bracket on an unsubmitted command buffer is never read (stale result after the wrap)") {
