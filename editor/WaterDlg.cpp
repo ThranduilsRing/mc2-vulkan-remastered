@@ -48,8 +48,11 @@ void WaterDlg::DoDataExchange(CDataExchange* pDX)
 	DDV_MinMaxFloat(pDX, shallowElevation, 0.f, 20.f);
 	DDX_Text(pDX, IDC_ALPHA_ELEVATION, alphaElevation);
 	DDX_Text(pDX, IDC_ALPHA_DEEP, alphaDeep);
+	DDV_MinMaxDWord(pDX, alphaDeep, 0, 255);
 	DDX_Text(pDX, IDC_ALPHA_MIDDLE, alphaMiddle);
+	DDV_MinMaxDWord(pDX, alphaMiddle, 0, 255);
 	DDX_Text(pDX, IDC_ALPHA_SHALLOW, alphaShallow);
+	DDV_MinMaxDWord(pDX, alphaShallow, 0, 255);
 	//}}AFX_DATA_MAP
 }
 
