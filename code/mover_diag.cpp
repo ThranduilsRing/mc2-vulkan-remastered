@@ -1,6 +1,7 @@
 // Mover: diagnostic dumps: chunk dump helpers, updateDebugWindow and the combat-log weapon fire/hit printers.
 // Declared in mover.h; shared names in mover_internal.h.
 #include <algorithm>
+#include <iterator>
 #include "debug_layout_guards.h"
 
 #include "mover_internal.h"
@@ -506,6 +507,29 @@ void Mover::updateDebugWindow (GameDebugWindow* debugWindow) {
 	}
 }
 
+static const char* combatLocation(ObjectClass type, long loc) {
+	static constexpr const char* mech[] = {
+		"head", "center torso", "left torso", "right torso", "left arm", "right arm",
+		"left leg", "right leg", "rear center torso", "rear left torso", "rear right torso"
+	};
+	static constexpr const char* vehicle[] = {"front", "left", "right", "rear", "turret"};
+	if (loc >= 0 && type == BATTLEMECH && loc < std::ssize(mech)) return mech[loc];
+	if (loc >= 0 && type == GROUNDVEHICLE && loc < std::ssize(vehicle)) return vehicle[loc];
+	return "none";
+}
+
+static void logCombatShot(GameObjectPtr target, const WeaponShotInfo* shot) {
+	const auto id = shot->masterId;
+	const char* source = id == -2 ? "mine" : id == -3 ? "artillery" : id == -4 ? "ammo explosion" : "unknown";
+	if (id >= 0 && id < MasterComponent::numComponents && MasterComponent::masterList)
+		source = MasterComponent::masterList[id].getName();
+	char s[1024];
+	mc2::fmt::to_buf(s, "     weapon = ({:03d}){}, hitLocation = ({:d}){}, damage = {:.2f}, angle = {:.2f}",
+		mc2::fmt::as_i32(id), mc2::fmt::safe(source), mc2::fmt::as_i32(shot->hitLocation),
+		combatLocation(target->getObjectClass(), shot->hitLocation), shot->damage, shot->entryAngle);
+	CombatLog->write(s);
+}
+
 void Mover::printFireWeaponDebugInfo (GameObjectPtr target, glm::vec3* targetPoint, long chance, long aimLocation, long roll, WeaponShotInfo* shotInfo) {
 
 	if (aimLocation >= 0 && target && mc2_diag::tagEnabled("COMBAT")) {
@@ -520,19 +544,6 @@ void Mover::printFireWeaponDebugInfo (GameObjectPtr target, glm::vec3* targetPoi
 	if (!CombatLog)
 		return;
 
-	static const char* locationStrings [] = {
-		"head",
-		"center torso",
-		"left torso",
-		"right torso",
-		"left arm",
-		"right arm",
-		"left leg",
-		"right leg",
-		"rear center torso",
-		"rear left torso",
-		"rear right torso"
-	};
 
 	if (roll < chance) {
 		if (target) {
@@ -545,10 +556,9 @@ void Mover::printFireWeaponDebugInfo (GameObjectPtr target, glm::vec3* targetPoi
 			CombatLog->write(s);
 			mc2::fmt::to_buf(s, "     chance = {:03d}, roll = {:03d}", mc2::fmt::as_i32(chance), mc2::fmt::as_i32(roll));
 			CombatLog->write(s);
-			mc2::fmt::to_buf(s, "     weapon = ({:03d}){}, hitLocation = ({:d}){}, damage = {:.2f}, angle = {:.2f}", mc2::fmt::as_i32(shotInfo->masterId), mc2::fmt::safe(MasterComponent::masterList[shotInfo->masterId].getName()), mc2::fmt::as_i32(shotInfo->hitLocation), mc2::fmt::safe((shotInfo->hitLocation > -1) ? locationStrings[shotInfo->hitLocation] : "none"), shotInfo->damage, shotInfo->entryAngle);
-			CombatLog->write(s);
+			logCombatShot(target, shotInfo);
 			if (aimLocation != -1) {
-				mc2::fmt::to_buf(s, "     aimed shot = ({:d}){}", mc2::fmt::as_i32(aimLocation), mc2::fmt::safe(locationStrings[aimLocation]));
+				mc2::fmt::to_buf(s, "     aimed shot = ({:d}){}", mc2::fmt::as_i32(aimLocation), combatLocation(target->getObjectClass(), aimLocation));
 				CombatLog->write(s);
 			}
 			mc2::fmt::to_buf(s, "     attacker pilot = {} (team id = {:d})", mc2::fmt::safe(getPilot()->getName()), mc2::fmt::as_i32(getTeamId()));
@@ -569,10 +579,9 @@ void Mover::printFireWeaponDebugInfo (GameObjectPtr target, glm::vec3* targetPoi
 			CombatLog->write(s);
 			mc2::fmt::to_buf(s, "     chance = {:03d}, roll = {:03d}", mc2::fmt::as_i32(chance), mc2::fmt::as_i32(roll));
 			CombatLog->write(s);
-			mc2::fmt::to_buf(s, "     weapon = ({:03d}){}, hitLocation = ({:d}){}, damage = {:.2f}, angle = {:.2f}", mc2::fmt::as_i32(shotInfo->masterId), mc2::fmt::safe(MasterComponent::masterList[shotInfo->masterId].getName()), mc2::fmt::as_i32(shotInfo->hitLocation), mc2::fmt::safe((shotInfo->hitLocation > -1) ? locationStrings[shotInfo->hitLocation] : "none"), shotInfo->damage, shotInfo->entryAngle);
-			CombatLog->write(s);
+			logCombatShot(target, shotInfo);
 			if (aimLocation != -1) {
-				mc2::fmt::to_buf(s, "     aimed shot = ({:d}){}", mc2::fmt::as_i32(aimLocation), mc2::fmt::safe(locationStrings[aimLocation]));
+				mc2::fmt::to_buf(s, "     aimed shot = ({:d}){}", mc2::fmt::as_i32(aimLocation), combatLocation(target->getObjectClass(), aimLocation));
 				CombatLog->write(s);
 			}
 			mc2::fmt::to_buf(s, "     attacker pilot = {} (team id = {:d})", mc2::fmt::safe(getPilot()->getName()), mc2::fmt::as_i32(getTeamId()));
@@ -591,19 +600,6 @@ void Mover::printHandleWeaponHitDebugInfo (WeaponShotInfo* shotInfo) {
 	if (!CombatLog)
 		return;
 
-	static const char* locationStrings [] = {
-		"head",
-		"center torso",
-		"left torso",
-		"right torso",
-		"left arm",
-		"right arm",
-		"left leg",
-		"right leg",
-		"rear center torso",
-		"rear left torso",
-		"rear right torso"
-	};
 
 	char s[1024];
 	char statusStr[15];
@@ -634,8 +630,7 @@ void Mover::printHandleWeaponHitDebugInfo (WeaponShotInfo* shotInfo) {
 	else
 		mc2::fmt::to_buf(s, "     attacker = ({:05d})<unknown WID>", mc2::fmt::as_i32(shotInfo->attackerWID));
 	CombatLog->write(s);
-	mc2::fmt::to_buf(s, "     weapon = ({:03d}){}, hitLocation = ({:d}){}, damage = {:.2f}, angle = {:.2f}", mc2::fmt::as_i32(shotInfo->masterId), mc2::fmt::safe(MasterComponent::masterList[shotInfo->masterId].getName()), mc2::fmt::as_i32(shotInfo->hitLocation), mc2::fmt::safe((shotInfo->hitLocation > -1) ? locationStrings[shotInfo->hitLocation] : "none"), shotInfo->damage, shotInfo->entryAngle);
-	CombatLog->write(s);
+	logCombatShot(this, shotInfo);
 	mc2::fmt::to_buf(s, "     num weaponhits = {:d}", mc2::fmt::as_i32(numWeaponHitsHandled));
 	CombatLog->write(s);
 	CombatLog->write(" ");
