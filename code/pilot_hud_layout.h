@@ -136,7 +136,7 @@ inline void mw4DisplayName(char* dst, std::size_t cap, std::string_view src) {
 }
 
 // What the MW4 display shows, read by pilot_drive.cpp from the sim and handed to the drawing as plain numbers (no sim types in the drawing).
-struct Mw4Weapon { char name[40] = {}, ammo[8] = {}; unsigned groupMask = 0; bool dead = false; float fill = 1.0f; };   // fill: 1 ready, <1 recycling
+struct Mw4Weapon { char name[40] = {}, ammo[8] = {}; unsigned groupMask = 0; bool dead = false, empty = false; float fill = 1.0f; };   // fill: 1 ready, <1 recycling
 struct Mw4Blip {
 	float right = 0.0f, fwd = 0.0f;
 	char kind = 'f';   // enemy, friend, objective or navigation point

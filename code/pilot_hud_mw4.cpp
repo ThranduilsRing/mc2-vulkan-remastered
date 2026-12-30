@@ -151,7 +151,7 @@ void gauges(const Pen& d, const Mw4Layout& L, const Mw4Frame& f) {
 	std::snprintf(b, sizeof b, f.shutdown ? "SHUT" : "%d", f.heatPct);
 	d.text(L.heatBox.x + L.heatBox.w * 0.5f, L.heatBox.y + 6.0f * L.u, 17.0f, f.heatFrac > 0.8f || f.shutdown ? kRed : kGreen, b, 1);
 	d.text(L.heatBar.x + L.heatBar.w * 0.5f, L.heatBar.y - 18.0f * L.u, 11.0f, kGreen, "HEAT", 1);
-	d.gauge(L.jumpBar, f.hasJets && !f.inFlight ? 1.0f : 0.0f, kGreen, true);   // the sim has no jump fuel: the bar says whether a hop is ready
+	d.gauge(L.jumpBar, f.hasJets && !f.inFlight && !f.shutdown ? 1.0f : 0.0f, kGreen, true);   // the sim has no jump fuel: the bar says whether a hop is ready
 	d.text(L.jumpBar.x + L.jumpBar.w * 0.5f, L.jumpBar.y - 18.0f * L.u, 11.0f, f.hasJets ? kGreen : kDim, "JUMP", 1);
 	d.gauge(L.throttleBar, f.throttle, f.reverse ? kYellow : kGreen, true);
 	d.text(L.throttleBar.x + L.throttleBar.w * 0.5f, L.throttleBar.y - 18.0f * L.u, 11.0f, kGreen, f.reverse ? "REV" : "THR", 1);
@@ -182,7 +182,7 @@ void weaponTable(const Pen& d, const Mw4Layout& L, const Mw4Frame& f) {
 			d.text(x + cell * 0.5f, y + 2.0f * u, 12.0f, in ? IM_COL32(0, 30, 0, 255) : kDim, g, 1);
 		}
 		const bool reload = !w.dead && w.fill < 1.0f;
-		d.dl->AddRectFilled(d.p(rx, y + 5.0f * u), d.p(rx + 16.0f * u, y + rowH - 6.0f * u), w.dead ? IM_COL32(110, 30, 30, 220) : reload ? kYellow : kGreen);   // ready light
+		d.dl->AddRectFilled(d.p(rx, y + 5.0f * u), d.p(rx + 16.0f * u, y + rowH - 6.0f * u), w.dead ? IM_COL32(110, 30, 30, 220) : reload ? kYellow : w.empty ? kDim : kGreen);   // ready light
 		const ImU32 tc = w.dead ? IM_COL32(150, 70, 70, 230) : reload ? kYellow : kGreen;
 		const float nameMax = r.x + r.w - 8.0f * u - d.size(16.0f, w.ammo).x - 8.0f * u - nx;
 		drawName(d, nx, y + 1.0f * u, 17.0f, tc, w.name, nameMax);

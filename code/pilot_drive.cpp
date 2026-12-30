@@ -1878,6 +1878,7 @@ static void fillMw4Weapon(Mw4Weapon& o, BattleMech* m, long w) {
 	const float left = m->inventory[w].readyTime - mc2::render_view::clock().scenarioTime;
 	o.fill = o.dead ? 0.0f : left <= 0.0f ? 1.0f : std::clamp(1.0f - left / rt, 0.0f, 1.0f);
 	const long shots = m->getWeaponShots(w);
+	o.empty = shots == 0;
 	if (shots >= 0 && shots < 9999) std::snprintf(o.ammo, sizeof o.ammo, "%ld", shots); else std::snprintf(o.ammo, sizeof o.ammo, "--");
 }
 
