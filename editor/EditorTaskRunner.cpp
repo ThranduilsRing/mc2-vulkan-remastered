@@ -209,6 +209,7 @@ static void WorkerMain(std::shared_ptr<Task> t)
 		std::lock_guard<std::mutex> lk(s_mutex);
 		t->status   = Status::Running;
 		t->hProcess = pi.hProcess;
+		if (t->cancelRequested.load()) TerminateProcess(pi.hProcess, 1);
 
 		// Assign the child to our kill-on-job-close job so it dies with the editor
 		// even on an editor crash. Best-effort: if the job can't be created/assigned
@@ -486,15 +487,24 @@ void ShutdownKillRunning()
 	// Cook/asset python children are killed too -- an orphaned generator outliving its
 	// editor is also undesirable. Image-name kills are deliberately avoided so
 	// concurrent smoke / standalone mc2.exe instances survive.
-	std::lock_guard<std::mutex> lk(s_mutex);
-	for (auto& t : s_tasks)
+	std::vector<std::shared_ptr<Task>> tasks;
 	{
-		if (t->status != Status::Running)
-			continue;
-		t->cancelRequested.store(true);
-		if (t->hProcess)
-			TerminateProcess(t->hProcess, 1);
+		std::lock_guard<std::mutex> lk(s_mutex);
+		tasks = s_tasks;
+		for (auto& t : tasks)
+		{
+			if (t->status != Status::Running && t->status != Status::Pending)
+				continue;
+			t->cancelRequested.store(true);
+			if (t->hProcess)
+				TerminateProcess(t->hProcess, 1);
+		}
 	}
+	// Wait for the workers outside the lock (they take s_mutex on exit) so a child
+	// launched after the sweep is still stopped and its callbacks have settled.
+	for (auto& t : tasks)
+		if (t->worker.joinable())
+			t->worker.join();
 
 	// Closing the job handle is redundant after the explicit terminates above, but if
 	// any child slipped in between, kill-on-close finishes the job. Leave the handle to

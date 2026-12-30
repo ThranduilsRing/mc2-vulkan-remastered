@@ -46,6 +46,7 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <fstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -74,6 +75,8 @@ std::string  s_lastLogPath;
 // Files the single-mission bridge placed in <install>\data\missions (043-C4); Restore()d when
 // the playtest ends so a stock mission with the same stem is never lost.
 std::vector<PlaytestBridge::Record> s_bridgeRecords;
+std::filesystem::path s_modDestination, s_modBackup;
+constexpr const char* lastArchiveFile = "editor-last-playtest.txt";
 
 // Smoke-child mode (set by SetSmokeChildEnv before Start()): when true the
 // launched game gets MC2_SMOKE_MODE=1 + `--mission <stem> --duration <sec>` so
@@ -91,6 +94,7 @@ int          s_smokeChildSeconds = 30;
 std::vector<EditorPlaytest::MoverSnapshot> s_liveMovers;    // published (last complete burst)
 std::vector<EditorPlaytest::MoverSnapshot> s_burstMovers;   // accumulating current burst
 unsigned long s_liveMoversStamp = 0;
+unsigned long s_burstStamp = 0;
 
 // --- helpers --------------------------------------------------------------------------
 
@@ -179,9 +183,7 @@ void ResolveExe()
 
 	// Probe candidates relative to the editor's working directory.
 	const char* candidates[] = {
-		"..\\mc2-win64-v0.4\\mc2.exe",
 		".\\mc2.exe",
-		"mc2.exe",
 	};
 	for (int i = 0; i < (int)(sizeof(candidates) / sizeof(candidates[0])); ++i)
 	{
@@ -242,8 +244,10 @@ std::string ArchiveLog(const std::string& missionPak, const std::string& log,
 	FILE* f = nullptr;
 	if (fopen_s(&f, logPath.c_str(), "wb") == 0 && f)
 	{
-		fwrite(log.data(), 1, log.size(), f);
-		fclose(f);
+		const bool written = fwrite(log.data(), 1, log.size(), f) == log.size();
+		const bool closed = fclose(f) == 0;
+		if (!written || !closed)
+			return std::string();
 		return logPath;
 	}
 	return std::string();
@@ -295,10 +299,10 @@ int CopyFileIncremental(const std::string& src, const std::string& dst)
 	unsigned long long sM = FileMTime(src.c_str());
 	unsigned long long dM = FileMTime(dst.c_str());
 	const bool dstExists = (dM != 0) || FileExists(dst.c_str());
-	if (dstExists && sM != 0 && sM <= dM)
-		return 0;   // up to date -- skip
 	if (SamePath(AbsPath(src), AbsPath(dst)))
 		return 0;   // same file (CopyFile onto itself fails err 32) -- nothing to do
+	if (dstExists && PlaytestBridge::SameBytes(src, dst))
+		return 0;   // identical content -- skip (an older source must still replace dst)
 	if (!CopyFileA(src.c_str(), dst.c_str(), FALSE))
 		return -1;
 	return 1;
@@ -430,7 +434,8 @@ void BridgeParseLine(const std::string& line)
 	if (line.find(" begin]") != std::string::npos)
 	{
 		s_liveMovers      = s_burstMovers;
-		s_liveMoversStamp = mc2::time::ticks32();
+		s_liveMoversStamp = s_burstStamp;
+		s_burstStamp = mc2::time::ticks32();
 		s_burstMovers.clear();
 		return;
 	}
@@ -504,7 +509,7 @@ void OnFinished(const EditorTaskRunner::TaskResult& res)
 {
 	s_state = State::Idle;
 	s_task  = EditorTaskRunner::kInvalidTask;
-	PlaytestBridge::Restore(s_bridgeRecords);
+	RestorePending();
 
 	const bool pass = (res.exitCode == 0);
 
@@ -528,6 +533,8 @@ void OnFinished(const EditorTaskRunner::TaskResult& res)
 	// Completion record for the headless `-playtest` CLI smoke accessors.
 	s_lastExitCode = res.exitCode;
 	s_lastLogPath  = logPath;
+	if (!logPath.empty())
+		std::ofstream(lastArchiveFile, std::ios::trunc) << AbsPath(logPath) << '\n';
 
 	// Playtest Results panel: parse the just-archived log (we have the exact body in hand,
 	// so parse the text directly rather than re-reading the file we just wrote). Pure read;
@@ -554,7 +561,7 @@ void OnCancelled()
 {
 	s_state = State::Idle;
 	s_task  = EditorTaskRunner::kInvalidTask;
-	PlaytestBridge::Restore(s_bridgeRecords);
+	RestorePending();
 
 	const char* missionPath = EditorData::instance ? EditorData::instance->getMapName() : nullptr;
 	(void)missionPath;
@@ -564,6 +571,25 @@ void OnCancelled()
 } // anonymous namespace
 
 // --- public API -----------------------------------------------------------------------
+
+void RestorePending()
+{
+	PlaytestBridge::Restore(s_bridgeRecords);
+	if (s_modDestination.empty()) return;
+	namespace fs = std::filesystem;
+	std::error_code ec;
+	fs::remove_all(s_modDestination, ec);
+	if (!ec && !s_modBackup.empty())
+		fs::rename(s_modBackup, s_modDestination, ec);
+	if (ec)
+	{
+		fprintf(stderr, "Playtest mod restoration failed: %s (%s)\n",
+			s_modBackup.string().c_str(), ec.message().c_str());
+		return;
+	}
+	s_modDestination.clear();
+	s_modBackup.clear();
+}
 
 bool IsRunning()
 {
@@ -582,6 +608,14 @@ int LastExitCode()
 
 const char* LastLogPath()
 {
+	static bool tried = false;
+	if (!tried && s_lastLogPath.empty() && !IsRunning())
+	{
+		tried = true;
+		std::ifstream in(lastArchiveFile);
+		std::getline(in, s_lastLogPath);
+		if (!FileExists(s_lastLogPath.c_str())) s_lastLogPath.clear();
+	}
 	return s_lastLogPath.c_str();
 }
 
@@ -615,10 +649,15 @@ bool CanPlaytest()
 	return (missionPath && missionPath[0]);
 }
 
-void Start()
+void Start(bool saveFirst, std::function<void(const EditorTaskRunner::TaskResult&)> archive)
 {
 	if (IsRunning())
 		return;
+	if (!s_modDestination.empty())
+	{
+		snprintf(s_status, sizeof(s_status), "Previous mod restoration failed. Check the backup before retrying.");
+		return;
+	}
 
 	// Clear the prior run's completion record so the `-playtest` CLI accessors do
 	// not read a stale exit code/log path before this run finishes.
@@ -629,6 +668,7 @@ void Start()
 	s_liveMovers.clear();
 	s_burstMovers.clear();
 	s_liveMoversStamp = 0;
+	s_burstStamp = 0;
 
 	if (!EditorData::instance)
 	{
@@ -651,6 +691,7 @@ void Start()
 	std::string snapShrinkWarn;            // appended to Running status if the tripwire trips
 	unsigned long long snapFitBytes = 0;   // original .fit size for the shrink tripwire
 	bool snapTookThisRun = false;
+	if (saveFirst)
 	{
 		std::string origDir, origBase;
 		SplitPath(missionPath, origDir, origBase);
@@ -695,7 +736,7 @@ void Start()
 	// (setMapName) + writes .old backups; a non-mutating shadow copy to .playtest/ would
 	// need a >50-line EditorData refactor -- out of slice budget.  We launch the saved pak.
 	std::string savedPak = missionPath;
-	if (!EditorData::instance->save(savedPak.c_str()))
+	if (saveFirst && !EditorData::instance->save(savedPak.c_str()))
 	{
 		snprintf(s_status, sizeof(s_status), "Mission save failed -- aborting playtest.");
 		return;
@@ -793,11 +834,9 @@ void Start()
 	// Require a real path-component boundary so "C:\games\mc2" does not spuriously prefix
 	// "C:\games\mc2-mods\...": modRoot must be strictly longer than exeDir AND the next
 	// char must be a path separator.
-	bool modUnderExe = s_modActive &&
-		modRootAbsLow.size() > exeDirAbsLow.size() &&
-		modRootAbsLow.compare(0, exeDirAbsLow.size(), exeDirAbsLow) == 0 &&
-		(modRootAbsLow[exeDirAbsLow.size()] == '\\' ||
-		 modRootAbsLow[exeDirAbsLow.size()] == '/');
+	// The engine mounts only <exeDir>\mods\<id>, so only that exact root counts as "under".
+	bool modUnderExe = s_modActive && SamePath(modRootAbsLow,
+		AbsPath(exeDir + "\\mods\\" + s_modId));
 
 	std::string bridgeNote;          // appended to Running status (file-count breadcrumb)
 
@@ -814,6 +853,34 @@ void Start()
 		std::string srcDataDir = s_modRoot + "\\data";
 		std::string dstDataDir = modDstRoot + "\\data";
 
+		namespace fs = std::filesystem;
+		if (s_modId.empty() || s_modId == "." || s_modId == ".." ||
+			s_modId.find_first_of("/\\:") != std::string::npos)
+		{
+			snprintf(s_status, sizeof(s_status), "Invalid playtest mod id.");
+			return;
+		}
+		std::error_code ec;
+		const fs::path destination = AbsPath(modDstRoot);
+		const fs::path backup = fs::path(exeDir) / (s_modId + ".playtest-stock.bak");
+		const bool existing = fs::exists(destination, ec);
+		if (ec || fs::exists(backup, ec) || ec)
+		{
+			snprintf(s_status, sizeof(s_status), "Cannot safely stage mod. Check for a previous playtest backup.");
+			return;
+		}
+		if (existing)
+		{
+			fs::rename(destination, backup, ec);
+			if (ec)
+			{
+				snprintf(s_status, sizeof(s_status), "Cannot back up installed mod: %s", ec.message().c_str());
+				return;
+			}
+			s_modBackup = backup;
+		}
+		s_modDestination = destination;
+
 		int copied = 0;
 		std::string failSrc, failDst;
 		if (!MirrorTreeIncremental(srcDataDir, dstDataDir, &copied, &failSrc, &failDst))
@@ -821,6 +888,7 @@ void Start()
 			snprintf(s_status, sizeof(s_status),
 				"Failed bridging mod data (%s -> %s), err %lu; aborting playtest.",
 				failSrc.c_str(), failDst.c_str(), GetLastError());
+			RestorePending();
 			return;
 		}
 
@@ -836,6 +904,7 @@ void Start()
 				snprintf(s_status, sizeof(s_status),
 					"Failed bridging mod.json into game (%s), err %lu; aborting playtest.",
 					srcModJson.c_str(), GetLastError());
+				RestorePending();
 				return;
 			}
 			if (r > 0)
@@ -951,8 +1020,13 @@ void Start()
 	// The exercise belongs to the editor process, not its playtest child.
 	spec.envExtra.emplace_back(std::string(mc2::gate::name<"MC2_UI_SCRIPT">()), std::string());
 	spec.workingDirectory = exeDir;
-	spec.onSuccessMainThread = &OnFinished;
-	spec.onFailureMainThread = &OnFinished;
+	spec.onSuccessMainThread = spec.onFailureMainThread =
+		[archive](const EditorTaskRunner::TaskResult& result)
+		{
+			OnFinished(result);
+			if (archive)
+				archive(result);
+		};
 	spec.onCancelMainThread  = &OnCancelled;
 	spec.onLineMainThread    = &BridgeParseLine;   // runtime bridge v0 (mover.state)
 
@@ -979,7 +1053,7 @@ void Start()
 	if (s_task == EditorTaskRunner::kInvalidTask)
 	{
 		s_state = State::Idle;
-		PlaytestBridge::Restore(s_bridgeRecords);
+		RestorePending();
 		snprintf(s_status, sizeof(s_status), "Failed to launch game process.");
 		return;
 	}
