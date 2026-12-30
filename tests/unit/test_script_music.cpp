@@ -313,6 +313,15 @@ TEST_CASE("Match voice: stock films and waves use separate tables and normalized
 	CHECK(scriptVoiceLength("unknown.bik", true).filmSeconds == 10.0);
 }
 
+TEST_CASE("Match voice: playWave drops while a wave plays without extending it")
+{
+	ScriptVoice voice;
+	CHECK(voice.playWave("unknown", 5.0));
+	CHECK_FALSE(voice.playWave("unknown", 6.0));
+	CHECK(voice.isPlaying(14.999));
+	CHECK_FALSE(voice.isPlaying(15.0));
+}
+
 TEST_CASE("Match voice: named WAVs wait for earlier speech")
 {
 	ScriptVoice voice;

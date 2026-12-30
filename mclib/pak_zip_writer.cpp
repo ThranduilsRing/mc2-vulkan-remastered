@@ -148,7 +148,7 @@ const PakWriteStats& PakWriter::stats() const { return impl_->stats; }
 bool PakWriter::add(std::string_view name, std::string_view source, const std::vector<uint8_t>& bytes, std::string* error) {
     auto& i = *impl_;
     auto fail = [&](std::string m) { i.failed = true; if (error) *error = std::move(m); return false; };
-    if (i.failed) return fail("writer unavailable: " + i.out);
+    if (i.failed) return fail("writer unavailable (output is a directory, or no free .tmp.N name): " + i.out);
     const std::string k(name);
     if (k.empty() || k != key(k) || k == "mc2pak.json" || k == "mc2pak.aliases" || k.find('\0') != std::string::npos)
         return fail("unusable entry name: " + k);
