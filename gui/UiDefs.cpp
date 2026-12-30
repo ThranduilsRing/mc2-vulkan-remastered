@@ -56,7 +56,7 @@ static int updateKeyboardFocus(int& focus, std::vector<UiElement>& elements, Log
     // Tab starts the focus before "Keyboard menus" was ever switched on, so the options that hold the switch can be reached by key; the
     // option off and no focus yet, every other key is left alone.
     const bool tabStart = gos_GetKeyStatus(KEY_TAB) == KEY_PRESSED;
-    if (!(mc2::options::current().keyboardMenus || focus >= 0 || tabStart) || mc2::menufocus::pageHasOwnKeyboard(pageKey.c_str()) || comboOpen || editing) {
+    if (!(mc2::options::current().keyboardMenus || focus >= 0 || tabStart || mc2::menufocus::pendingEntry(target)) || mc2::menufocus::pageHasOwnKeyboard(pageKey.c_str()) || comboOpen || editing) {
         focus = -1;
     } else {
         std::vector<mc2::menufocus::Item> items(elements.size());

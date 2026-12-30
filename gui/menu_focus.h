@@ -132,6 +132,9 @@ inline void setGroup(const void* parent, const void* child, bool childActive) {
     else if (!childActive && g.parent == parent) g = {};
 }
 inline bool inGroup(const void* screen) { return screen && (groupSlot().parent == screen || groupSlot().child == screen); }
+inline bool pendingEntry(const void* screen) {
+    return screen && groupSlot().holder == screen && groupSlot().entering != 0;
+}
 
 // ONE KEYBOARD OWNER (review 12-28): while a screen runs a focus group (Options) the focus ring above is the only owner of Tab, the
 // arrows, Enter and Space for the whole key cycle. ImGui's own keyboard navigation stands down (text entry aside), so one Space cannot

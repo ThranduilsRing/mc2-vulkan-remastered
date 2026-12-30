@@ -122,7 +122,10 @@ TEST_CASE("menu focus/one owner: parent and tab page share one ring through rout
     frame(K::Next); frame(K::Next);
     CHECK(cf == 2);
     frame(K::Next);                               // past the last tab-page button: back to the parent, first button
+    CHECK(mf::pendingEntry(&parent));
+    CHECK_FALSE(mf::pendingEntry(&tabPage));
     frame(K::None);
+    CHECK_FALSE(mf::pendingEntry(&parent));
     CHECK((pf == 0 && cf == -1));
     frame(K::Prev);                               // Shift+Tab from the first parent button: the tab page, last button
     CHECK((pf == -1 && cf == 2));
