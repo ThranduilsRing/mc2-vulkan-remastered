@@ -237,8 +237,9 @@ void drawFrozenPrimsToOverlay() {
     for (size_t i = 0; i + 1 < q->frozen.size(); i += 2) {
         const DbgVert& a = q->frozen[i];
         const DbgVert& b = q->frozen[i + 1];
-        const float pa[3] = {a.x, a.y, a.z};
-        const float pb[3] = {b.x, b.y, b.z};
+        // Debug vertices are Y-up. The scene MVP takes MC2 coordinates (Z-up).
+        const float pa[3] = {a.x, a.z, a.y};
+        const float pb[3] = {b.x, b.z, b.y};
         ScreenSegment seg;
         if (!projectSegment(q->frozenMvp, pa, pb, size.x, size.y, &seg)) continue;
         // Colour packs r,g,b,a from the top byte down.
