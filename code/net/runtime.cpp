@@ -2,6 +2,7 @@
 #include "internet_match.h"
 #include "../../mclib/content_error.h"
 #include "user_paths.h"
+#include "Platform/FileSystem.hpp"
 #ifndef MC2_NET_RUNTIME_TESTS
 #include "../../mclib/file.h"
 #include "../../mclib/inifile.h"
@@ -565,9 +566,13 @@ void configure(int argc, char** argv) {
     if (userDirectory.empty()) throw std::runtime_error("MP requires a unique --mp-user-dir");
     std::filesystem::create_directories(userDirectory);
     // Immutable startup settings are copied once; all subsequent preference writes are private.
-    for (const auto* name : {"prefs.cfg", "options.cfg", "orgprefs.cfg"})
+    // A lobby session starts from the preferences of the folder the game was using, then from the working directory's.
+    for (const auto* name : {"prefs.cfg", "options.cfg", "orgprefs.cfg"}) {
+        if (ownsUserDirectory && !previousUserDirectory.empty() && std::filesystem::exists(previousUserDirectory / name) && !std::filesystem::exists(userFile(name)))
+            std::filesystem::copy_file(previousUserDirectory / name, userFile(name));
         if (std::filesystem::exists(name) && !std::filesystem::exists(userFile(name)))
             std::filesystem::copy_file(name, userFile(name));
+    }
     readOrders();
 }
 void redirectLogs() {
@@ -644,7 +649,9 @@ void prepareLobbyDirectory() {
         previousUserDirectory = userDirectory;
         ownsUserDirectory = true;
         const auto stamp = std::chrono::system_clock::now().time_since_epoch().count();
-        auto directory = std::filesystem::absolute("mp-sessions/" + std::to_string(stamp)).string();
+        // The Linux package may sit on a read-only installation: its writable state root takes the session folders.
+        const auto& stateRoot = mc2::platform::runtimeStateRoot;
+        auto directory = (stateRoot.empty() ? std::filesystem::absolute("mp-sessions") : stateRoot / "mp-sessions").string() + "/" + std::to_string(stamp);
         auto exe = executable.string();
         std::string option = "--mp-user-dir";
         char* args[] = {exe.data(), option.data(), directory.data()};
