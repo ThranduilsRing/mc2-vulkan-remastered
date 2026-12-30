@@ -17,6 +17,7 @@
 #include "vk_rt_descriptors.h"
 #include "vulkan_terrain_spec_key.h"
 #include "terrain_height_planes.h"
+#include "ground_last.h"
 #include "vk_texture_residency.h"
 #include "vk_gpu_timestamps.h"   // VK-DRAW-PERF-1: MC2_VK_GPU_TIMESTAMPS GPU segment timers
 #include "vulkan_context.h"
@@ -391,6 +392,7 @@ struct TerrainIsland : mc2vk::IslandState {
     // GPU-FRONTIER-1: per engine frame slot, the last submit that used the slot's command buffer / descriptor set. The terrain run, the overlay
     // (which draws through the run's set[slot]) and the scene clear each wait on their own previous submit only.
     mc2vk::GpuTicket  submitted[mc2vk::kMaxFramesInFlight], ovlSubmitted[mc2vk::kMaxFramesInFlight], clearSubmitted[mc2vk::kMaxFramesInFlight];
+    mc2::ground_last::Waiting<VkCommandBuffer> groundLast[mc2vk::kMaxFramesInFlight];   // MC2_GROUND_LAST: the slot's ground colour, not yet recorded
     std::array<uint64_t, mc2vk::kMaxFramesInFlight> setBoundFrame = [] {
         std::array<uint64_t, mc2vk::kMaxFramesInFlight> frames; frames.fill(UINT64_MAX); return frames;
     }();   // engine frame in which set[slot] was last rewritten (mover binding, dirty textures)

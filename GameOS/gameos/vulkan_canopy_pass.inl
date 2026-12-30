@@ -84,6 +84,7 @@ struct CanopyPass {
             b.vin.vertexBindingDescriptionCount=b.vin.vertexAttributeDescriptionCount=0;
             b.stages[0].pSpecializationInfo=nullptr;
             if (color) {
+                b.ds.stencilTestEnable=VK_FALSE;   // the base state may mark (MC2_GROUND_LAST); a full-screen resolve must not
                 b.ds.depthTestEnable=b.ds.depthWriteEnable=VK_FALSE;
                 b.cba[0].colorWriteMask=b.cba[1].colorWriteMask=15;
                 b.cba[2].colorWriteMask=s->t1_haveId ? 1 : 0;

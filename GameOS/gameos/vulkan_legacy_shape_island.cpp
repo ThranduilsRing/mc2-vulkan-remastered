@@ -17,6 +17,7 @@
 #include "Gates/gate.h"
 #include "../../RenderCore/TemporalInputs.h"
 #include "../../RenderCore/EngineView.h"
+#include "Gates/own/MC2_GROUND_LAST.h"
 extern uint32_t g_mc2RenderFrame;   // mclib/tgl.cpp
 #include "Gates/gate_cold.h"   // str<>()
 #include "ui_texture.h"
@@ -32,6 +33,7 @@ extern uint32_t g_mc2RenderFrame;   // mclib/tgl.cpp
 #include "vk_gpu_profile.h"   // VK-GPU-ZONES: MC2_VK_GPU_SCOPE
 #include "vk_texture_residency.h"
 #include "vulkan_legacy_shape_island.h"
+#include "vulkan_ground_last.h"
 #include "vulkan_mech_island.h"   // mech-lab panel: mc2_vk_mech_preview_flush
 #include "../../RenderCore/gpu_abi/GpuLegacyFrameUBO.h"  // single-source per-frame UBO
 #include "vk_shared_gbuffer_gate.h"
@@ -41,6 +43,7 @@ extern uint32_t g_mc2RenderFrame;   // mclib/tgl.cpp
 #include "vulkan_shared_scene_depth.h"
 
 #include <cstdio>
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <cstdarg>
@@ -400,6 +403,11 @@ bool init_island(Island* s, int w, int h) {
             ds.depthWriteEnable = (k == MC2_LEGACY_PASS_SOLID) ? VK_TRUE : VK_FALSE;
             ds.depthCompareOp = (k == MC2_LEGACY_PASS_SHADOW) ? VK_COMPARE_OP_GREATER
                                                               : VK_COMPARE_OP_GREATER_OR_EQUAL;
+            // MC2_GROUND_LAST: the solid pass draws before the waiting ground colour and marks its pixels like every depth writer.
+            if (ds.depthWriteEnable && mc2vk::dynrender::formatHasStencil(s->sceneDepthFmt) && mc2::gate::get<"MC2_GROUND_LAST">()) {
+                ds.stencilTestEnable = VK_TRUE;
+                ds.front = ds.back = {VK_STENCIL_OP_KEEP, VK_STENCIL_OP_REPLACE, VK_STENCIL_OP_KEEP, VK_COMPARE_OP_ALWAYS, 0xffu, 0xffu, 2u};
+            }
             VkPipelineColorBlendAttachmentState cba[2]{};
             const VkColorComponentFlags all = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
                                               VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
@@ -475,6 +483,9 @@ extern "C" int mc2_vk_legacy_shape_island_run(int w, int h, const Mc2LegacyMlrFr
     draws.swap(g_previewDispatch ? g_previewPending : g_pending);
     if ((!g_previewDispatch && g_sessionDeclined) || !frame) return 0;
     if ((!g_previewDispatch && draws.empty()) || w <= 0 || h <= 0) return 0;
+    // MC2_GROUND_LAST: anything that blends marks no pixel, so the ground colour has to be there first.
+    if (!g_previewDispatch && std::any_of(draws.begin(), draws.end(), [](const Mc2LegacyMlrDraw& d) { return d.pass != MC2_LEGACY_PASS_SOLID; }))
+        mc2::ground_last::drain();
 
     mc2vk::VulkanContext& slotCtx = mc2vk::getOrCreateEngineVulkanContext();
     if (const Island* parked = parkedIsland(); parked && (parked->w != w || parked->h != h || parked->sceneGen != mc2SharedSceneColorGeneration() ||

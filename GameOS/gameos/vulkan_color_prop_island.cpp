@@ -22,6 +22,7 @@
 #include "../../RenderCore/PropListRoute.h"
 #include "../../RenderCore/TreeSmallTriTable.h"
 #include "../../RenderCore/PropCullPlan.h"
+#include "Gates/own/MC2_GROUND_LAST.h"
 extern uint32_t g_mc2RenderFrame;   // mclib/tgl.cpp
 #include <optional>
 #include <volk.h>
@@ -63,6 +64,8 @@ extern uint32_t g_mc2RenderFrame;   // mclib/tgl.cpp
 #include "prop_lit_core.h"   // WINDOWS-1221: packFringeGlass
 #include "../../mclib/anim_freeze.h"   // MC2_SMOKE_FREEZE_ANIM: tree sway holds still for pixel self-floors
 #include "vk_rt_scene.h"
+#include "ground_last.h"
+#include "vulkan_ground_last.h"
 #include "vk_rt_descriptors.h"
 #include "vk_pipeline_registry.h"   // PERF-32: the props island enumerates its main-set pipelines at device init
 #include "texture_decode.h"
@@ -1137,6 +1140,11 @@ void prop_fill_pipeline(PropPipelineBuild& b, const PropPipelineRecipe& r, PropV
     b.ds.depthTestEnable = VK_TRUE;
     b.ds.depthWriteEnable = (core || fringe || opaqueColor) ? VK_FALSE : VK_TRUE;   // the fringe follows the core pass, which turned the write off
     b.ds.depthCompareOp = (core || opaqueColor) ? VK_COMPARE_OP_EQUAL : VK_COMPARE_OP_GREATER_OR_EQUAL;
+    // MC2_GROUND_LAST: whoever writes depth after the ground's depth marks the pixel (2; the plants' own 1 comes from the canopy pass).
+    if (b.ds.depthWriteEnable && mc2vk::dynrender::formatHasStencil(r.depthFmt) && mc2::gate::get<"MC2_GROUND_LAST">()) {
+        b.ds.stencilTestEnable = VK_TRUE;
+        b.ds.front = b.ds.back = {VK_STENCIL_OP_KEEP, VK_STENCIL_OP_REPLACE, VK_STENCIL_OP_KEEP, VK_COMPARE_OP_ALWAYS, 0xffu, 0xffu, 2u};
+    }
     const VkColorComponentFlags all = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
     for (auto& a : b.cba) { a.blendEnable = VK_FALSE; a.colorWriteMask = all; }
     if (!r.haveId) b.cba[2].colorWriteMask = 0;
@@ -2155,6 +2163,7 @@ struct PropRecPlan {
     float jx, jy; int w, h; bool hzbCulled;
     VkPipeline filterPipe = VK_NULL_HANDLE; VkPipelineLayout filterLayout = VK_NULL_HANDLE;   // PERF-TREES S5: non-null = shorten the tree packets' index counts first
     bool direct = false;   // HZB off: no compaction dispatch, the vertex shader reads gl_InstanceIndex (PropList::decideCull)
+    std::function<void(VkCommandBuffer)> lateGround;   // MC2_GROUND_LAST: the waiting ground colour, empty = drawn already
 };
 // Pure vkCmd half, matching record_terrain_cmds: no island or camera-global reads.
 static bool record_props_cmds(const PropRecPlan& plan, VkCommandBuffer cb) {
@@ -2210,15 +2219,18 @@ static bool record_props_cmds(const PropRecPlan& plan, VkCommandBuffer cb) {
 
     VkViewport vp{plan.jx, plan.jy, static_cast<float>(plan.w), static_cast<float>(plan.h), 0.0f, 1.0f};
     VkRect2D scissor = plan.scissor;
-    vkCmdSetViewport(cb, 0, 1, &vp);
-    vkCmdSetScissor(cb, 0, 1, &scissor);
+    const auto bindState = [&] {
+        vkCmdSetViewport(cb, 0, 1, &vp);
+        vkCmdSetScissor(cb, 0, 1, &scissor);
 
-    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, plan.playout, 0, 1, &plan.set, plan.nDyn, plan.dynOffsets);
-    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, plan.playout, 1, 1, &plan.groundSet, 4, plan.groundOffsets);
-    if (plan.sunSet) vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, plan.playout, 2, 1, &plan.sunSet, 0, nullptr);
-    VkDeviceSize vboOff = 0;
-    vkCmdBindVertexBuffers(cb, 0, 1, &plan.vbo, &vboOff);
-    vkCmdBindIndexBuffer(cb, plan.ibo, 0, VK_INDEX_TYPE_UINT32);
+        vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, plan.playout, 0, 1, &plan.set, plan.nDyn, plan.dynOffsets);
+        vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, plan.playout, 1, 1, &plan.groundSet, 4, plan.groundOffsets);
+        if (plan.sunSet) vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, plan.playout, 2, 1, &plan.sunSet, 0, nullptr);
+        VkDeviceSize vboOff = 0;
+        vkCmdBindVertexBuffers(cb, 0, 1, &plan.vbo, &vboOff);
+        vkCmdBindIndexBuffer(cb, plan.ibo, 0, VK_INDEX_TYPE_UINT32);
+    };
+    bindState();
 
     // One indirect-count call per list; maxDrawCount is clamped to the device limit (a loop-wrap hazard on AMD when it is UINT32_MAX).
     uint32_t drawCalls = 0;
@@ -2279,6 +2291,13 @@ static bool record_props_cmds(const PropRecPlan& plan, VkCommandBuffer cb) {
             vkCmdDraw(cb,3,1,0,0);
             vkCmdSetViewport(cb,0,1,&vp);
             vkCmdBindIndexBuffer(cb,plan.ibo,0,VK_INDEX_TYPE_UINT32);
+        }
+        // MC2_GROUND_LAST: behind the opaque props and plants, ahead of everything that blends. The ground has its own pass (no object id).
+        if (plan.lateGround) {
+            mc2vk::dynrender::end(mc2vk::engineVulkanContextNoWait(), cb);
+            plan.lateGround(cb);
+            t1_begin_pass(plan.views, plan.depthView, plan.depthFmt, cb, static_cast<uint32_t>(plan.w), static_cast<uint32_t>(plan.h));
+            bindState();   // the ground bound its own sets over ours
         }
         MC2_VK_GPU_SCOPE(fringeScope, cb, "VKIsl.Props.Fringe");
         for (uint32_t d = 0; d < 2; ++d) drawList(d ? plan.fringeDblPipe : plan.fringePipe, plan.listStart[kListFringe + d], plan.counts[kListFringe + d], kListFringe + d);
@@ -2594,6 +2613,7 @@ static bool record_props(const PropRecordIn& in, unsigned long& typeRunsOut, std
         plan.jx = plan.jy = 0;
     }
 
+    if (!target) plan.lateGround = mc2::ground_last::peek();
     recordOut = [plan](VkCommandBuffer cb) -> bool { return record_props_cmds(plan, cb); };
     typeRunsOut = s->cachedTypeRuns;
     return true;
@@ -3060,6 +3080,7 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
         { ZoneScopedN("VKIsl.Props.Submit"); mc2_hitch2::Scope submitScope("props.submit");   // the reservation in the deferred submit batch
           if (slotCtx.submitRecorded(std::move(record), std::move(done), nullptr) != VK_SUCCESS) return 0; }   // done(false) already disabled the island
         s->submitted[par] = rctx.tracker().now();
+        mc2::ground_last::submitted();   // MC2_GROUND_LAST: the ground colour went with it
 
         g_health.drawUs = usSince(tRender0);
 
@@ -3098,7 +3119,11 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
 
     return 0;
 }
-extern "C" int mc2_vk_color_prop_island_run(int w, int h) { return run_props(w, h); }
+extern "C" int mc2_vk_color_prop_island_run(int w, int h) {
+    const int ran = run_props(w, h);
+    mc2::ground_last::drain();   // no props, or a run that did not submit: the ground colour is drawn here
+    return ran;
+}
 
 } // anonymous namespace
 namespace mc2::waterplanar {

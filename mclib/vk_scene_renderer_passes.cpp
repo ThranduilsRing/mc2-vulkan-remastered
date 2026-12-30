@@ -8,6 +8,7 @@
 #include "../GameOS/gameos/static_caster_set.h"
 #include "../GameOS/gameos/shadow_mover_feed.h"
 #include "../GameOS/gameos/vk_rt_scene.h"
+#include "../GameOS/gameos/vulkan_ground_last.h"
 #include <cstring>
 #include "../RenderCore/EngineView.h"
 #include "../GameOS/gameos/hitch_stats.h"
@@ -217,6 +218,7 @@ void mc2::VkSceneRenderer::renderListsGpuStaticProps (RenderSubmissions& submiss
 			{
 				ZoneScopedN("GpuSP.BatcherFlush");
 				{ mc2_hitch2::Scope hs("gsp.batcherFlush"); GpuStaticPropBatcher::instance().flush(getLastRenderSnapshot()); }
+				mc2::ground_last::drain();   // MC2_GROUND_LAST: the prop island did not run; the mechs come next
 				{ mc2_hitch2::Scope hs("gsp.rtRecordFrame"); mc2vk::rt::scene::recordFrame(); }
 			}
 		};

@@ -18,6 +18,7 @@
 #include <bit>
 #include "Gates/own/MC2_CLIFF_READS_PROBE.h"
 #include "Gates/own/MC2_GROUND_SKIP_DETAIL.h"
+#include "Gates/own/MC2_GROUND_LAST.h"
 #include "Gates/own/MC2_TERRAIN_TRIM.h"
 
 namespace vk_water_detail { bool reflect_live_active(); }
@@ -601,6 +602,11 @@ void terrain_fill_pipeline(TerrainPipelineBuild& B, const TerrainPipelineRecipe&
     B.stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     B.stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; B.stages[1].module = r.frag; B.stages[1].pName = "main";
     if (r.planar) B.cba[1].colorWriteMask = 0;
+    // MC2_GROUND_LAST: the ground's colour may run after the props and plants; it keeps off every pixel whose depth someone else wrote (stencil not 0).
+    if (r.depthEqual && !r.depthOnly && !r.planar && mc2vk::dynrender::formatHasStencil(r.depth) && mc2::gate::get<"MC2_GROUND_LAST">()) {
+        B.ds.stencilTestEnable = VK_TRUE;
+        B.ds.front = B.ds.back = {VK_STENCIL_OP_KEEP, VK_STENCIL_OP_KEEP, VK_STENCIL_OP_KEEP, VK_COMPARE_OP_EQUAL, 0xffu, 0u, 0u};
+    }
     if (r.depthOnly) {   // PERF-54 A1: same vertex module and data as the colour pipeline, no fragment stage, every colour output masked
         for (auto& a : B.cba) a.colorWriteMask = 0;
         B.stages[1] = {};

@@ -1730,6 +1730,8 @@ endforeach()
 target_sources(mc2_tests PRIVATE test_target_priority_rules.cpp)
 set_source_files_properties(test_target_priority_rules.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 
+target_sources(mc2_tests PRIVATE test_ground_last.cpp)
+
 # Every test file is named above the next block: one below it cannot be built alone (--only).
 target_sources(mc2_tests PRIVATE test_veg_population_cache.cpp)
 

@@ -16,6 +16,7 @@
 #include "engine_present_vk.h"
 #include "tune_mode_state.h"
 #include "vulkan_terrain_island.h"
+#include "vulkan_ground_last.h"
 #include "vulkan_color_prop_island.h"
 #include "vulkan_mech_island.h"
 #include "vulkan_shadow_island_live.h"
@@ -1730,9 +1731,11 @@ int main(int argc, char** argv) {
                         terrain.shorelineOn ? 1 : 0, terrain.shorelineWaterElev, terrain.shorelineTime, terrain.shorelineStrength,
                         terrain.shorelineFoamStrength, terrain.shorelineWetRun, terrain.shorelineFoamRun, terrain.shorelineEdgeJitter);
         if (options.debugView != -2) gos_SetTerrainDebugMode(float(options.debugView));
+        mc2::ground_last::open();   // as renderLists does (MC2_GROUND_LAST)
         if (!mc2_vk_terrain_island_run_feed(gW, gH, &terrain)) { std::fprintf(stderr, "toy_scene FAIL: %s (frame %u)\n", "if (!mc2_vk_terrain_island_run_feed(gW, gH, &terrain)", g_mc2RenderFrame); ok = false; break; }
         post->markTerrainDrawn();
         if (!mc2_vk_color_prop_island_run(gW, gH)) { std::fprintf(stderr, "toy_scene FAIL: %s (frame %u)\n", "if (!mc2_vk_color_prop_island_run(gW, gH)", g_mc2RenderFrame); ok = false; break; }
+        mc2::ground_last::close();
         if (mechSubmitted && !mc2_vk_mech_island_run(gW, gH)) { std::fprintf(stderr, "toy_scene FAIL: %s (frame %u)\n", "if (mechSubmitted && !mc2_vk_mech_island_run(gW, gH)", g_mc2RenderFrame); ok = false; break; }
         if (!water.recipes.empty() && !water.draw(vpMc2, glm::vec3(view.eye[0], view.eye[1], view.eye[2]), lightDir, waterClock)) {
             std::fprintf(stderr, "toy_scene water pass failed\n");

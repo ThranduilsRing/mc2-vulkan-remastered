@@ -1,6 +1,7 @@
 #include "../../mclib/camera.h"  // LightingState before the terrain headers introduce Windows min/max macros.
 #include "Gates/own/MC2_TERRAIN_CLIFF_DISPLACE.h"
 #include "Gates/own/MC2_TERRAIN_CLIFF_DISPLACE_AMP.h"
+#include "Gates/own/MC2_GROUND_LAST.h"
 namespace graphics { void pump_loading_events(); }
 extern bool g_terrainAuthoredMaterialsOnly;
 extern bool g_terrainAuthoredDetailNormal;
@@ -8,6 +9,7 @@ extern bool g_terrainBiomeNoTalusBlocks;   // mclib/terrain_init.cpp: biome Talu
 extern bool g_terrainBiomeArid;   // mclib/terrain_init.cpp: the mission biome asks for the desert cliff/talus/ripple material
 #include "diagnostic_trace.h"
 #include "Gates/gate_cold.h"
+#include "vulkan_ground_last.h"
 // VK terrain island: the extern C entry points: enabled / ready / prepare, the frame UBO and light-pool staging, and the per-frame run.
 // Declared in the class headers; shared names in vulkan_terrain_island_internal.h.
 #include "vulkan_terrain_island_internal.h"
@@ -670,8 +672,78 @@ struct TerrainRecPlan {
     mc2vk::LightLists::Pending lightLists;
     TerrainCacheBake cacheBake;   // TERRAIN-CACHE-PROTO: tiles drawn before the terrain pass
     VkQueryPool timerPool = VK_NULL_HANDLE; uint32_t timerCount = 0;
+    bool colourWaits = false;   // MC2_GROUND_LAST: this recording draws the depth only, record_ground_late has the colour
 };
 // Pure vkCmd half of the terrain pass; runs on a Render-pool worker via VulkanContext::submitRecorded.
+// The ground's draws: patches, then skirts. One function for the depth pass (colour false) and for the colour pass, early or late, so their order
+// and pipeline pairs cannot drift apart. The caller has bound the pass's patch pipeline. `stats`: pipeline statistics queries around the patches;
+// false inside another pass's statistics scope (they must not nest).
+static void record_ground_draws(const TerrainRecPlan& p, VkCommandBuffer cb, bool colour, bool stats) {
+    // One record (TerrainPatchConstants, read through buffer device address by gl_DrawID) and one VkDrawIndexedIndirectCommand per draw; a run of
+    // consecutive draws that share a mesh is one vkCmdDrawIndexedIndirect. All patches draw first, then all skirt strips.
+    const auto drawRuns = [&](const std::vector<TerrainRecPlan::Run>& runs, bool census = true) {
+        for (const TerrainRecPlan::Run& r : runs) {
+            const VkDeviceSize vboOff = 0;
+            vkCmdBindVertexBuffers(cb, 0, 1, &r.vb, &vboOff);
+            vkCmdBindIndexBuffer(cb, r.ib, 0, VK_INDEX_TYPE_UINT16);
+            for (uint32_t done = 0; done < r.count;) {
+                const uint32_t n = std::min<uint32_t>(r.count - done, 65535u);   // multiDrawIndirect guarantees at least 65535 per call
+                const uint64_t addr = p.recBase + static_cast<uint64_t>(r.firstRec + done) * sizeof(TerrainPatchConstants);
+                vkCmdPushConstants(cb, p.playout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(addr), &addr);
+                if (census) mc2::battlebench::add(mc2::battlebench::DrawTerrain);
+                vkCmdDrawIndexedIndirect(cb, p.drawBuf, p.cmdBase + static_cast<VkDeviceSize>(r.firstRec + done) * sizeof(TerrainCmd), n, sizeof(TerrainCmd));
+                done += n;
+            }
+        }
+    };
+    const auto drawClasses = [&] {   // the patches' colour draw by class; its place in the frame is the caller's
+        VkPipeline bound = p.pipe;
+        for (uint32_t slot = 0; slot < lean::kClassCount * 3; ++slot) {
+            if (!p.leanAny[slot]) continue;
+            const uint32_t c = slot / 3;
+            const VkPipeline want = slot % 3 != 2 && p.leanPipe[c] ? p.leanPipe[c] : p.pipe;   // band or not compiled yet: the full shader, same picture
+            if (want != bound) { bound = want; mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, bound); }
+            for (const TerrainRecPlan::Run& r : p.patchRuns) {
+                const VkDeviceSize vboOff = 0;
+                vkCmdBindVertexBuffers(cb, 0, 1, &r.vb, &vboOff);
+                vkCmdBindIndexBuffer(cb, p.leanIb, 0, VK_INDEX_TYPE_UINT16);
+                const uint64_t addr = p.recBase + static_cast<uint64_t>(r.firstRec) * sizeof(TerrainPatchConstants);
+                vkCmdPushConstants(cb, p.playout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(addr), &addr);
+                mc2::battlebench::add(mc2::battlebench::DrawTerrain);
+                vkCmdDrawIndexedIndirect(cb, p.leanCmd, static_cast<VkDeviceSize>(slot * p.leanN + r.firstRec) * sizeof(TerrainCmd), r.count, sizeof(TerrainCmd));
+            }
+        }
+        if (bound != p.pipe) mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipe);
+    };
+    if (!colour) {
+        drawRuns(p.patchRuns, false);
+        if (!p.skirtRuns.empty()) { mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.skirtDepthPipe); drawRuns(p.skirtRuns, false); }
+        return;
+    }
+    {
+        ::mc2vk::gpuprof::Scope patchScope(cb, p.embedded ? "VKIsl.Terrain.Refl.Patches" : "VKIsl.Terrain.Patches", __FILE__, static_cast<uint32_t>(__LINE__), stats);
+        if (p.leanIb) drawClasses(); else drawRuns(p.patchRuns);
+    }
+    if (!p.skirtRuns.empty()) {
+        MC2_VK_GPU_SCOPE(skirtScope, cb, "VKIsl.Terrain.Skirts");
+        mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.skirtPipe);
+        drawRuns(p.skirtRuns);
+    }
+}
+// MC2_GROUND_LAST: the ground's colour alone, over the depth the frame has by now (EQUAL, stencil 0: nothing else owns the pixel).
+static void record_ground_late(const TerrainRecPlan& p, VkCommandBuffer cb) {
+    namespace dr = mc2vk::dynrender;
+    MC2_VK_GPU_SCOPE(lateScope, cb, "VKIsl.Terrain.Late");
+    dr::beginSceneLoad(*p.ctx, cb, p.w, p.h, p.colorView, p.normalView, p.depthView, p.depthFormat);
+    VkViewport vp{p.jx, p.jy, static_cast<float>(p.w), static_cast<float>(p.h), 0.0f, 1.0f};
+    vkCmdSetViewport(cb, 0, 1, &vp);
+    vkCmdSetScissor(cb, 0, 1, &p.scissor);
+    mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipe);
+    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.playout, 0, 1, &p.set, 4, p.dynOffs);
+    if (p.sunSet) vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.playout, 1, 1, &p.sunSet, 0, nullptr);
+    record_ground_draws(p, cb, true, false);
+    dr::end(*p.ctx, cb);
+}
 static bool record_terrain_cmds(const TerrainRecPlan& p, VkCommandBuffer cb) {
     ZoneScopedN("VKIsl.Terrain.Record");
     VkCommandBufferBeginInfo bi{};
@@ -710,57 +782,12 @@ static bool record_terrain_cmds(const TerrainRecPlan& p, VkCommandBuffer cb) {
     vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.playout, 0, 1, &p.set, 4, p.dynOffs);
     if (p.sunSet) vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.playout, 1, 1, &p.sunSet, 0, nullptr);
 
-    // One record (TerrainPatchConstants, read through buffer device address by gl_DrawID) and one VkDrawIndexedIndirectCommand per draw; a run of
-    // consecutive draws that share a mesh is one vkCmdDrawIndexedIndirect. All patches draw first, then all skirt strips.
-    const auto drawRuns = [&](const std::vector<TerrainRecPlan::Run>& runs, bool census = true) {
-        for (const TerrainRecPlan::Run& r : runs) {
-            const VkDeviceSize vboOff = 0;
-            vkCmdBindVertexBuffers(cb, 0, 1, &r.vb, &vboOff);
-            vkCmdBindIndexBuffer(cb, r.ib, 0, VK_INDEX_TYPE_UINT16);
-            for (uint32_t done = 0; done < r.count;) {
-                const uint32_t n = std::min<uint32_t>(r.count - done, 65535u);   // multiDrawIndirect guarantees at least 65535 per call
-                const uint64_t addr = p.recBase + static_cast<uint64_t>(r.firstRec + done) * sizeof(TerrainPatchConstants);
-                vkCmdPushConstants(cb, p.playout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(addr), &addr);
-                if (census) mc2::battlebench::add(mc2::battlebench::DrawTerrain);
-                vkCmdDrawIndexedIndirect(cb, p.drawBuf, p.cmdBase + static_cast<VkDeviceSize>(r.firstRec + done) * sizeof(TerrainCmd), n, sizeof(TerrainCmd));
-                done += n;
-            }
-        }
-    };
-    const auto drawClasses = [&] {   // the patches' colour draw by class; its place in the frame is the caller's
-        VkPipeline bound = p.pipe;
-        for (uint32_t slot = 0; slot < lean::kClassCount * 3; ++slot) {
-            if (!p.leanAny[slot]) continue;
-            const uint32_t c = slot / 3;
-            const VkPipeline want = slot % 3 != 2 && p.leanPipe[c] ? p.leanPipe[c] : p.pipe;   // band or not compiled yet: the full shader, same picture
-            if (want != bound) { bound = want; mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, bound); }
-            for (const TerrainRecPlan::Run& r : p.patchRuns) {
-                const VkDeviceSize vboOff = 0;
-                vkCmdBindVertexBuffers(cb, 0, 1, &r.vb, &vboOff);
-                vkCmdBindIndexBuffer(cb, p.leanIb, 0, VK_INDEX_TYPE_UINT16);
-                const uint64_t addr = p.recBase + static_cast<uint64_t>(r.firstRec) * sizeof(TerrainPatchConstants);
-                vkCmdPushConstants(cb, p.playout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(addr), &addr);
-                mc2::battlebench::add(mc2::battlebench::DrawTerrain);
-                vkCmdDrawIndexedIndirect(cb, p.leanCmd, static_cast<VkDeviceSize>(slot * p.leanN + r.firstRec) * sizeof(TerrainCmd), r.count, sizeof(TerrainCmd));
-            }
-        }
-        if (bound != p.pipe) mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipe);
-    };
     if (p.depthPipe) {   // PERF-54 A1: depth-only over the same runs (patches, then skirts), then the colour pass below at depth EQUAL
         MC2_VK_GPU_SCOPE(prepassScope, cb, "VKIsl.Terrain.DepthPrepass");
-        drawRuns(p.patchRuns, false);
-        if (!p.skirtRuns.empty()) { mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.skirtDepthPipe); drawRuns(p.skirtRuns, false); }
+        record_ground_draws(p, cb, false, true);
         mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipe);
     }
-    {
-        MC2_VK_GPU_SCOPE_TRIS(patchScope, cb, p.embedded ? "VKIsl.Terrain.Refl.Patches" : "VKIsl.Terrain.Patches");
-        if (p.leanIb) drawClasses(); else drawRuns(p.patchRuns);
-    }
-    if (!p.skirtRuns.empty()) {
-        MC2_VK_GPU_SCOPE(skirtScope, cb, "VKIsl.Terrain.Skirts");
-        mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.skirtPipe);
-        drawRuns(p.skirtRuns);
-    }
+    if (!p.colourWaits) record_ground_draws(p, cb, true, true);
 
     mc2vk::dynrender::end(*p.ctx, cb);
     gpuScope.end();
@@ -769,6 +796,8 @@ static bool record_terrain_cmds(const TerrainRecPlan& p, VkCommandBuffer cb) {
     if (!p.embedded) vk_render_pass_timer::End(cb, gos_render_pass_timer::Pass_TerrainChunk);
     return p.embedded || vkEndCommandBuffer(cb) == VK_SUCCESS;
 }
+static bool g_groundLastOpen = false;   // MC2_GROUND_LAST: a scheduler has promised to drain (vulkan_ground_last.h)
+
 // MC2_TERRAIN_LEAN: bring the quad masks up to date, sort the patches whose classes changed, and write this frame's class commands. False (with
 // nothing changed in the plan) keeps the ordinary full-shader draw.
 static bool lean_prepare(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, TerrainRecordState& st, TerrainRecPlan& plan, uint32_t par) {
@@ -1063,6 +1092,15 @@ static bool record_terrain(TerrainIsland* s, mc2vk::VulkanContext& rctx, uint32_
             static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(plan.pipe)),
             plan.pipe != (s->planar ? s->planarPipe.get() : s->pipe.get()), patchN);
     }
+    // MC2_GROUND_LAST: only behind the scheduler's promise, with the depth-only pass in front (the colour pipelines then test EQUAL and write no
+    // depth) and a stencil to keep exact depth ties with whoever drew first. Otherwise the colour stays here.
+    if (!reflected) {
+        if (g_groundLastOpen && plan.depthPipe && plan.pipe && mc2vk::dynrender::formatHasStencil(plan.depthFormat)) {
+            auto late = std::make_shared<const TerrainRecPlan>(plan);   // the slot's buffers it names stay until s->submitted[par] is past (submitted())
+            s->groundLast[par].hold(rctx.frameContext().frame, [late](VkCommandBuffer cb) { record_ground_late(*late, cb); });
+            plan.colourWaits = true;
+        }
+    }
     recordOut = [plan = std::move(plan)](VkCommandBuffer cb) -> bool { return record_terrain_cmds(plan, cb); };
     return true;
 }
@@ -1106,6 +1144,7 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     ZoneScopedN("VK-terrain-island");   // VK-FLIP-FIELD-REPORT-1 coarse region zone
     mc2_hitch2::Scope hitchTotal("terrain.island");
     if (w <= 0 || h <= 0) return 0;
+    if (!target) mc2::ground_last::drain();   // a second ground of the same frame: the first one's colour goes out before its buffers are rewritten
 
     using clk = std::chrono::steady_clock;
     auto usSince = [](clk::time_point t0){ return std::chrono::duration<double, std::micro>(clk::now() - t0).count(); };
@@ -1498,7 +1537,10 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
         setFallback("record_failed"); s->disabled = true;
     };
     { ZoneScopedN("VKIsl.Terrain.Submit");   // the reservation in the deferred submit batch
-      if (rctx.submitRecorded(std::move(record), std::move(done), nullptr) != VK_SUCCESS) return 0; }   // done(false) already disabled the island
+      if (rctx.submitRecorded(std::move(record), std::move(done), nullptr) != VK_SUCCESS) {
+          s->groundLast[par].consume();   // no depth, no colour
+          return 0;
+      } }   // done(false) already disabled the island
     s->submitted[par] = rctx.tracker().now();
 
     // VK-TERRAIN-FENCE-DEFER-1: the inline retire wait is GONE — the submit's fence
@@ -1543,6 +1585,45 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     }
     return 1;
 }
+
+namespace mc2::ground_last {
+void open() { g_groundLastOpen = mc2::gate::get<"MC2_GROUND_LAST">(); }
+void close() { drain(); g_groundLastOpen = false; }
+std::function<void(VkCommandBuffer)> peek() {
+    TerrainIsland* s = parkedIsland();
+    if (!s) return {};
+    const auto frame = mc2vk::getOrCreateEngineVulkanContext().frameContext();
+    return s->groundLast[frame.slot].peek(frame.frame);
+}
+void submitted() {
+    TerrainIsland* s = parkedIsland();
+    if (!s) return;
+    auto& ctx = mc2vk::getOrCreateEngineVulkanContext();
+    const auto frame = ctx.frameContext();
+    if (!s->groundLast[frame.slot].pending(frame.frame)) return;
+    s->groundLast[frame.slot].consume();
+    s->submitted[frame.slot] = ctx.tracker().now();   // the slot's draw buffer and set are in use up to here
+}
+void drain() {
+    auto draws = peek();
+    if (!draws) return;
+    auto record = [draws](VkCommandBuffer cb) -> bool {
+        VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        if (vkBeginCommandBuffer(cb, &bi) != VK_SUCCESS) return false;
+        draws(cb);
+        return vkEndCommandBuffer(cb) == VK_SUCCESS;
+    };
+    auto done = [](bool ok) { if (!ok) { setFallback("record_failed"); if (TerrainIsland* s = parkedIsland()) s->disabled = true; } };
+    if (mc2vk::getOrCreateEngineVulkanContext().submitRecorded(std::move(record), std::move(done), nullptr) == VK_SUCCESS) submitted();
+}
+bool attach(std::function<void(VkCommandBuffer)> more) {
+    TerrainIsland* s = parkedIsland();
+    if (!s) return false;
+    const auto frame = mc2vk::getOrCreateEngineVulkanContext().frameContext();
+    return s->groundLast[frame.slot].attach(frame.frame, std::move(more));
+}
+}  // namespace mc2::ground_last
 
 extern "C" int mc2_vk_terrain_island_run(int w, int h) { return run_terrain(w, h); }
 extern "C" int mc2_vk_terrain_island_run_feed(int w, int h, const Mc2TerrainTier1Feed* feed) {
