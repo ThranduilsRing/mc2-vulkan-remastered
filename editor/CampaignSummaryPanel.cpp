@@ -225,35 +225,35 @@ void CampaignSummaryPanel::Draw()
 
             if (mc == 0)
             {
-                campWarn("Operation %zu: no missions.", opIdx);
+                campWarn("Operation %zu: no missions.", opIdx + 1);
                 ++warnCount;
             }
             if ((unsigned long)grp.m_NumMissionsToComplete > mc)
             {
                 campWarn("Operation %zu: requires %d missions but only %lu exist.",
-                         opIdx, grp.m_NumMissionsToComplete, mc);
+                         opIdx + 1, grp.m_NumMissionsToComplete, mc);
                 ++warnCount;
             }
             if (campEmpty(grp.m_Label))
             {
-                campWarn("Operation %zu: no label.", opIdx);
+                campWarn("Operation %zu: no label.", opIdx + 1);
                 ++warnCount;
             }
             if (campIsStandin(grp.m_PreVideoFile))
             {
-                campWarn("Operation %zu: briefing video is a STANDIN placeholder.", opIdx);
+                campWarn("Operation %zu: briefing video is a STANDIN placeholder.", opIdx + 1);
                 ++warnCount;
             }
             if (campIsStandin(grp.m_VideoFile))
             {
-                campWarn("Operation %zu: operation/debrief video is a STANDIN placeholder.", opIdx);
+                campWarn("Operation %zu: operation/debrief video is a STANDIN placeholder.", opIdx + 1);
                 ++warnCount;
             }
             for (const CMissionData& mission : grp.m_MissionList)
             {
                 if (campEmpty(mission.m_MissionFile))
                 {
-                    campWarn("Operation %zu: has a mission with an empty filename.", opIdx);
+                    campWarn("Operation %zu: has a mission with an empty filename.", opIdx + 1);
                     ++warnCount;
                     break;
                 }
@@ -286,7 +286,7 @@ void CampaignSummaryPanel::Draw()
 
         char opHdr[160];
         std::snprintf(opHdr, sizeof(opHdr), "Operation %zu: %s###op%zu",
-                      opIndex,
+                      opIndex + 1,
                       unnamed ? "Unnamed" : campStr(grp.m_Label),
                       opIndex);
 
