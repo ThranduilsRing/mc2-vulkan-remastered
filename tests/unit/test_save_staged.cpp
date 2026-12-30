@@ -607,6 +607,14 @@ TEST_CASE("Save As asks about a lone .fit even when the typed name was already a
     CHECK(!mc2::saveAsAsks(false, false, false, false));
 }
 
+TEST_CASE("Save As refuses a stem ending in .tga, in any case, and nothing near it")
+{
+    CHECK(mc2::saveAsStemRefused("raid.height.tga"));
+    CHECK(mc2::saveAsStemRefused("raid.TGA"));
+    CHECK(!mc2::saveAsStemRefused("raid.tga."));
+    CHECK(!mc2::saveAsStemRefused("raidtga"));
+}
+
 TEST_CASE("the .fit follows the file name's last extension, never a .pak inside the path")
 {
     CHECK(mc2::finalFitName("raid.pak2.pak") == "raid.pak2.fit");

@@ -75,6 +75,13 @@ inline std::string finalPakName(std::string typed)
     return typed;
 }
 
+// A Save As stem ending in ".tga" (any case) is refused: FullPathFileName adds no suffix a name already ends in, so raid.height.tga would merge two terrain files.
+inline bool saveAsStemRefused(const char* stem)
+{
+    const size_t n = std::strlen(stem);
+    return n >= 4 && _stricmp(stem + n - 4, ".tga") == 0;
+}
+
 // Whether Save As asks before replacing: the file dialog already asked about a .pak it was given as typed, but never about the .fit,
 // nor about terrain files that exist while the mission itself does not (they belong to another mission, e.g. raid.height.tga vs raid).
 inline bool saveAsAsks(bool nameChanged, bool pakExists, bool fitExists, bool companionExists)
