@@ -254,7 +254,7 @@ struct ColorPropIsland : mc2vk::IslandState {
     std::vector<int32_t>        packetMaterialIds;
     std::vector<uint8_t>        packetDoubleSided;   // per packet: its material has kDoubleSided (parallel to packetMaterialIds)
     bool authoredReady = false;
-    bool authoredAttempted = false;
+    unsigned authoredRetry = 0;
     std::array<uint32_t, 2> materialFeedKeys{};
     mc2::prop_buckets::GroupRetry retryOff, retryOn;   // a bucket whose upload failed or was dropped is imported again a few times per map, never every frame
     bool packetMaterialsReady = false;
@@ -1872,7 +1872,7 @@ extern "C" void mc2_vk_color_prop_island_invalidate_geometry() {
     s->hotReady = false;
     s->hotCpu = {};
     s->authoredReady = false;
-    s->authoredAttempted = false;
+    s->authoredRetry = 0;
     s->materialFeedKeys = {};
     s->retryOff = s->retryOn = {};
     s->packetMaterialsReady = false;
@@ -1930,13 +1930,15 @@ static bool prepare_mission_resources(ColorPropIsland* s) {
             if (s->materialFeedKeys != keys) {
                 s->materialFeedKeys = keys;
                 s->retryOff = s->retryOn = {};
-                s->authoredAttempted = false;
+                s->authoredReady = false;
+                s->authoredRetry = 0;
                 s->packetMaterialsReady = false;
             }
-            if (!s->authoredAttempted) {
-                s->authoredAttempted = true;
-                if (!cp_import_authored(s, &mf))
-                    vlog("authored material upload failed; keeping legacy packet routing.");
+            if (s->authoredRetry) {
+                --s->authoredRetry;
+            } else if (!s->authoredReady && !cp_import_authored(s, &mf)) {
+                s->authoredRetry = 60;
+                vlog("authored material upload failed; keeping legacy packet routing.");
             }
             auto& textures = mc2vk::getOrCreateEngineVulkanContext().textures();
             const auto bucketsHeld = [&textures](const auto& list, uint32_t count) {
