@@ -50,6 +50,9 @@ TEST_CASE("campaign preview/every mod campaign row resolves a preview source tha
     const auto own = mc2::campaign_preview::missionPlan(root, "dep", "m4");
     CHECK(own.png.empty());
     CHECK(own.colormap.filename() == "unique_terrain.tga");
+    campaign(root / "map", "m2", "base");
+    put(root / "base/data/missions/m2.fit", "[MissionSettings]\n");
+    CHECK(mc2::campaign_preview::missionPlan(root, "map", "m2").missionFit == root / "base/data/missions/m2.fit");
     fs::remove_all(root.parent_path());
 }
 
