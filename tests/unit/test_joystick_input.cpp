@@ -32,6 +32,14 @@ TEST_CASE("lever: stop end, full end, reversed, and a lever that never moved giv
     CHECK(l.step(0.0f) == 0.0f);                // moved back to the stop end: a stop
 }
 
+TEST_CASE("a replacement throttle stops cruise and waits for movement") {
+    Lever l;
+    CHECK(l.stepFrom(2, 0.0f) < 0.0f);
+    CHECK(l.stepFrom(3, 1.0f) == 0.0f);
+    CHECK(l.stepFrom(3, 1.0f) < 0.0f);
+    CHECK(l.stepFrom(3, 0.5f) == 0.5f);
+}
+
 TEST_CASE("bindings round trip and a broken string") {
     Bindings b;
     CHECK(formatBindings(b).empty());
