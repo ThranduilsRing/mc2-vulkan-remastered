@@ -924,6 +924,7 @@ void Mission::loadGameSystemRanges(MissionLoadFrame& f) {
 	result = gameSystemFile->readIdFloat("BaseSensorRange",baseSensorRange);
 	gosASSERT(result == NO_ERR);
 
+	for (int i = 0; i < 256; ++i) visualRangeTable[i] = 0;
 	result = gameSystemFile->readIdLongArray("VisualRangeTable",visualRangeTable,256);
 	gosASSERT(result == NO_ERR);
 
