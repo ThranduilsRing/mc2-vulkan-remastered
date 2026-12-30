@@ -115,7 +115,7 @@ public:
     // displacing any explicit tree or building replacement.
     std::vector<TreeMakerVariant> resolveSnags(std::string_view shape) const;
     static std::vector<TreeMakerVariant> resolveTreeMaker(mc2::czstring appearance, mc2::czstring shape,
-                                                         std::string_view mission);
+                                                         std::string_view mission, bool asIfRestoredLeavesOff = false);
     // A building object's record: its staticProp record, else the tree record of the same shape name (mod pines and
     // broadleafs are buildings that reuse the stock tree shapes).
     const ModelOverrideRecord* resolveBuilding(mc2::czstring shapeName) const;

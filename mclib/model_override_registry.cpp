@@ -414,7 +414,7 @@ std::vector<ModelOverrideRegistry::TreeMakerVariant> ModelOverrideRegistry::reso
 }
 
 std::vector<ModelOverrideRegistry::TreeMakerVariant> ModelOverrideRegistry::resolveTreeMaker(
-    mc2::czstring appearance, mc2::czstring shape, std::string_view mission) {
+    mc2::czstring appearance, mc2::czstring shape, std::string_view mission, bool asIfRestoredLeavesOff) {
     if (!mc2::options::current().updatedTrees) return {};
     struct Pack {
         ModelOverrideRegistry models;
@@ -437,7 +437,7 @@ std::vector<ModelOverrideRegistry::TreeMakerVariant> ModelOverrideRegistry::reso
     if (it == pack.mapping.end()) it = pack.mapping.find(name);
     if (it == pack.mapping.end()) return {};
     const auto& [stockName, mappedSpecies] = *it;
-    if (mappedSpecies.empty() || keepsStockModel(stockName, mappedSpecies, mc2::options::current().restoredLeaves)) return {};
+    if (mappedSpecies.empty() || keepsStockModel(stockName, mappedSpecies, !asIfRestoredLeavesOff && mc2::options::current().restoredLeaves)) return {};
 
     std::vector<TreeMakerVariant> variants;
     auto append = [&](std::string_view species, unsigned weight) {

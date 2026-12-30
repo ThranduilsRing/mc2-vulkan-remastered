@@ -50,3 +50,16 @@ TEST_CASE("tree bounds/the stock pin does not depend on the chain kind or Restor
     CHECK(stockPinnedRadius(9.0f, 8.0f, true) == 9.0f);
     CHECK(stockPinnedRadius(3.0f, 8.0f, false) == 3.0f);
 }
+
+TEST_CASE("tree bounds/the pin decision is the switch-off outcome for snag failure, no pack and canopy chains") {
+    using namespace mc2::treebounds;
+    // Snag import failed or canopy chain installed: the off path installs Tree Maker, so the pin holds either way.
+    CHECK(stockPinDecision(true, true));
+    // No Tree Maker pack: the off path has no chain, so no pin with the switch on or off (main).
+    CHECK_FALSE(stockPinDecision(true, false));
+    // A mod override of the tree: main skips Tree Maker, no pin.
+    CHECK_FALSE(stockPinDecision(false, true));
+    // Radius of a destroyed tree whose stock extent exceeds both OBB and damage extent is the same for every input above.
+    CHECK(stockPinnedRadius(3.0f, 8.0f, stockPinDecision(true, true)) == 8.0f);
+    CHECK(stockPinnedRadius(3.0f, 8.0f, stockPinDecision(true, false)) == 3.0f);
+}

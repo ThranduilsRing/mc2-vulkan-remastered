@@ -22,6 +22,12 @@ inline float stockPinnedRadius(float obbRadius, float stockExtent, bool treeMake
     return treeMakerMapped && stockExtent > obbRadius ? stockExtent : obbRadius;
 }
 
+// The pin is a property of what the RestoredLeaves-off path installs, so it takes no switch, snag or canopy input.
+inline bool stockPinDecision(bool treeMakerEligible, bool offPathInstallsChain)
+{
+    return treeMakerEligible && offPathInstallsChain;
+}
+
 inline float gameplayRadius(float obbRadius, float shapeExtent)
 {
     return obbRadius > shapeExtent ? obbRadius : shapeExtent;

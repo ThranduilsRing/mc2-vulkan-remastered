@@ -261,7 +261,7 @@ void TreeAppearance::setObjectParameters (const glm::vec3 &pos, float Rot, long 
     }
     // The radius never depends on which chain renders the tree (RestoredLeaves, snags, canopy): main pinned it for every Tree Maker tree.
     if (const auto* stock = appearType->getTreeCollisionShape(0))
-        OBBRadius = mc2::treebounds::stockPinnedRadius(OBBRadius, stock->extentRadius, treeMakerChain || appearType->stockPinsRadius);
+        OBBRadius = mc2::treebounds::stockPinnedRadius(OBBRadius, stock->extentRadius, appearType->stockPinsRadius);
 
 	if (actualRotation != Rot) actualRotation = Rot;
 
