@@ -1014,7 +1014,7 @@ void TreeAppearanceType::init (mc2::czstring fileName)
 		}
         // The simulation radius pins the stock extent iff the RestoredLeaves-off path would install a Tree Maker chain: never the snag or canopy chain, never the switch.
         {
-            bool offPathChain = !options.restoredLeaves && !treeMakerChains.empty();
+            bool probeImports = false;
             if (treeMakerEligible && options.restoredLeaves)
                 for (const auto& variant : ModelOverrideRegistry::resolveTreeMaker(fileName, treeBaseName, missionName, true)) {
                     bool all = true;
@@ -1022,9 +1022,9 @@ void TreeAppearanceType::init (mc2::czstring fileName)
                         TG_TypeMultiShape probe;
                         all = importOverrideRenderShape(*variant.levels[lod], variant.levels[lod]->sourceRelPath, treeBaseName, "tree maker", &probe);
                     }
-                    if (all) { offPathChain = true; break; }
+                    if (all) { probeImports = true; break; }
                 }
-            stockPinsRadius = mc2::treebounds::stockPinDecision(treeMakerEligible, offPathChain);
+            stockPinsRadius = mc2::treebounds::stockPinDecision(options.restoredLeaves, treeMakerEligible, !treeMakerChains.empty(), probeImports);
         }
         treeMakerMeshHash = 2166136261u;
         for (unsigned char c : std::string_view(treeBaseName))

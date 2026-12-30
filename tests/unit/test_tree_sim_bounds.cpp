@@ -51,15 +51,18 @@ TEST_CASE("tree bounds/the stock pin does not depend on the chain kind or Restor
     CHECK(stockPinnedRadius(3.0f, 8.0f, false) == 3.0f);
 }
 
-TEST_CASE("tree bounds/the pin decision is the switch-off outcome for snag failure, no pack and canopy chains") {
+TEST_CASE("tree bounds/the pin decision is the same with RestoredLeaves on and off") {
     using namespace mc2::treebounds;
-    // Snag import failed or canopy chain installed: the off path installs Tree Maker, so the pin holds either way.
-    CHECK(stockPinDecision(true, true));
-    // No Tree Maker pack: the off path has no chain, so no pin with the switch on or off (main).
-    CHECK_FALSE(stockPinDecision(true, false));
-    // A mod override of the tree: main skips Tree Maker, no pin.
-    CHECK_FALSE(stockPinDecision(false, true));
-    // Radius of a destroyed tree whose stock extent exceeds both OBB and damage extent is the same for every input above.
-    CHECK(stockPinnedRadius(3.0f, 8.0f, stockPinDecision(true, true)) == 8.0f);
-    CHECK(stockPinnedRadius(3.0f, 8.0f, stockPinDecision(true, false)) == 3.0f);
+    // Inputs: eligible, off-path chain installed (switch off), Tree Maker probe imports (switch on); the Tree Maker outcome is the same fact.
+    for (bool eligible : {false, true})
+        for (bool treeMaker : {false, true}) {
+            const bool off = stockPinDecision(false, eligible, treeMaker, false);
+            const bool on = stockPinDecision(true, eligible, false, treeMaker);   // the snag or canopy chain installed: no Tree Maker chain
+            CHECK(on == off);
+            CHECK(off == (eligible && treeMaker));
+        }
+    // Snag failure or canopy chain with the pack present pins; no pack or a mod override does not.
+    CHECK(stockPinnedRadius(3.0f, 8.0f, stockPinDecision(true, true, false, true)) == 8.0f);
+    CHECK(stockPinnedRadius(3.0f, 8.0f, stockPinDecision(true, true, true, false)) == 3.0f);
+    CHECK(stockPinnedRadius(3.0f, 8.0f, stockPinDecision(true, false, false, true)) == 3.0f);
 }
