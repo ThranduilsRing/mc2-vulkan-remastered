@@ -168,6 +168,16 @@ TEST_CASE( "campaign extra: the part store comes back, an old block has none, an
 	for ( const auto& [name, count] : odd.parts ) CHECK( count == 0 );   // a damaged line never gives a part
 }
 
+TEST_CASE( "PartStore keeps separate bins for components with the same display name" )
+{
+	State s;
+	s.parts[partKey( 67 )] = 1;
+	s.parts[partKey( 105 )] = 2;
+	s.parts["Machine Gun"] = 3;
+	REQUIRE( s.parts.size() == 3 );
+	CHECK( read( write( s ) ).parts == s.parts );
+}
+
 TEST_CASE( "package lab: buying, fitting duplicates, refusing an overdraw and selling survive a save" )
 {
 	State s;

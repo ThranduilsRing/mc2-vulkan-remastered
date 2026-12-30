@@ -271,7 +271,7 @@ public:
 	std::string buyPart( long id );
 	std::string tradeWeapon( int id, bool buy );
 	std::string saveRefit( LogisticsMech* unit, LogisticsVariant& draft );
-	std::string			movePart( LogisticsMech* from, LogisticsMech* to, std::string_view part );
+	std::string			movePart( LogisticsMech* from, LogisticsMech* to, int id, long slot );
 	const LogisticsMissionInfo&	campaignInfo() const { return *missionInfo; }
 	std::expected<void, int> purchaseMech( LogisticsVariant* pVar );
 	std::expected<void, int> sellMech( LogisticsMech* pVar );

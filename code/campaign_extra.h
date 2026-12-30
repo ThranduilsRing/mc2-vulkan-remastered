@@ -105,6 +105,7 @@ inline bool exchangeWeapon( long& store, long& market, bool buy )
 	return true;
 }
 using Store = std::map<std::string, long, std::less<>>;
+inline std::string partKey( int id ) { return std::format( "@{}", id ); }
 inline bool transferLoadout( Store& store, const std::vector<int>& before, const std::vector<int>& after )
 {
 	auto copy = store;
@@ -126,7 +127,7 @@ struct State
 	std::map<std::string, long, std::less<>> wounds;  // pilot file -> points, only hurt ones; as mechs
 	std::map<std::string, long, std::less<>> stock;   // variant name -> pieces left in the shop
 	std::map<std::string, std::string, std::less<>> values;   // the campaign's own notes, such as week = 3 (set())
-	std::map<std::string, long, std::less<>> parts;   // part name -> pieces in the company's own store (PartStore campaigns)
+	Store parts;   // PartStore keys are @id or legacy names, PackageLab uses decimal ids
 	bool partsGiven = false;                          // the start parts are in the store; without it a load gives them once
 	std::map<long, Offer> offers; // source ID -> mapped component, remaining pieces, RP
 	long offerStages = 0;

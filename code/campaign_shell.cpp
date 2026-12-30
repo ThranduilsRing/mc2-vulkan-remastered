@@ -87,6 +87,9 @@ struct Row
 	LogisticsPilot* pilot = nullptr;
 	long offer = -1;
 	long x = -1, y = -1;   // fitted weapon cell
+	struct Part { int id = -1; long slot = -1; };
+	Part part;
+	std::map<std::string, std::vector<Part>, std::less<>> payloadParts;
 	std::size_t objective = 0;
 	std::filesystem::file_time_type stamp{};
 };
@@ -162,11 +165,15 @@ void addVariant( Row& r, LogisticsVariant* v, const std::string& bullet )
 		else kinds.emplace_back( parts[i]->getName(), 1 );
 	for ( const auto& [name, many] : kinds ) r.value["counted"].append( std::to_string( many ) ).append( " " ).append( name ).append( "\n" );
 	// The same by reach, weakest first, as the original lists them: short, medium, long, and what is no weapon.
-	std::ranges::stable_sort( parts, parts + count, {}, &LogisticsComponent::getDamage );
-	for ( long i = 0; i < count; ++i )
+	std::vector<long> slots;
+	for ( long i = 0; i < count; ++i ) slots.push_back( i );
+	std::ranges::stable_sort( slots, {}, [&]( long i ) { return parts[i]->getDamage(); } );
+	for ( long i : slots )
 	{
 		const int reach = parts[i]->isWeapon() ? std::clamp<int>( parts[i]->getRangeType(), 0, 2 ) : 3;
-		r.value[std::array{ "short", "medium", "long", "other" }[reach]].append( bullet ).append( parts[i]->getName() ).append( "\n" );
+		const auto section = std::array{ "short", "medium", "long", "other" }[reach];
+		r.value[section].append( bullet ).append( parts[i]->getName() ).append( "\n" );
+		r.payloadParts[section].push_back( { parts[i]->getID(), i } );
 	}
 }
 
@@ -566,7 +573,7 @@ private:
 				if ( it.row == list.name && !it.right.empty() && over( it, x, y ) && shown( it.show, look( &r ) ) )
 				{
 					pick( r );
-					if ( it.name == "load" ) selected_.value["part"] = partAt( it, x, y, r, n );
+					if ( it.name == "load" ) selected_.part = partAt( it, x, y, r, n );
 					act( it.right );
 					return true;
 				}
@@ -1010,7 +1017,7 @@ private:
 				// Offers have source prices, but bought pieces share a bin by fitted component.
 				const char* name = part->get().getName();
 				long owned = 0;
-				if ( const auto bin = ld->extra.parts.find( name ); bin != ld->extra.parts.end() )
+				if ( const auto bin = ld->extra.parts.find( extra::partKey( part->get().getID() ) ); bin != ld->extra.parts.end() )
 				{
 					const auto& [partName, pieces] = *bin;
 					owned = pieces;
@@ -1026,14 +1033,17 @@ private:
 			ld->getAllComponents( nullptr, count );
 			std::vector<LogisticsComponent*> all( count );
 			ld->getAllComponents( all.data(), count );
-			for ( const auto& [name, have] : ld->extra.parts )
+			for ( auto* part : all )
 			{
-				if ( have <= 0 ) continue;
+				const auto bin = ld->extra.parts.find( extra::partKey( part->getID() ) );
+				if ( bin == ld->extra.parts.end() || bin->second <= 0 ) continue;
+				const char* name = part->getName();
 				Row& r = out.emplace_back();
-				r.value = { { "part", name }, { "count", std::to_string( have ) }, { "name", name } };
-				for ( int i = 0; i < count; ++i )
-					if ( mc2::str::iequals( std::string_view( all[i]->getName() ), name ) ) r.value["weight"] = std::to_string( std::lround( all[i]->getWeight() ) );
+				r.part.id = part->getID();
+				r.value = { { "part", name }, { "count", std::to_string( bin->second ) }, { "name", name } };
+				r.value["weight"] = whole( part->getWeight() );
 			}
+			std::ranges::stable_sort( out, {}, []( const Row& r ) -> const auto& { return r.value.at( "part" ); } );
 		}
 		else if ( source == "saves" ) return saves_;
 		else if ( source == "objectives" ) return objectives_;
@@ -1473,7 +1483,7 @@ private:
 	void movePart( std::string_view verb )
 	{
 		auto* ld = LogisticsData::instance;
-		const std::string part = selected_.value.contains( "part" ) ? selected_.value.at( "part" ) : std::string();
+		const auto part = selected_.part;
 		LogisticsMech* target = dropping_ ? dropMech_ : lastMech_;
 		LogisticsMech *from = nullptr, *to = nullptr;
 		if ( verb == "takepart" ) from = selected_.mech;
@@ -1481,8 +1491,8 @@ private:
 		else { from = selected_.mech; to = dropMech_; }
 		if ( verb == "fitpart" && !to ) { note_ = "Pick a 'Mech first."; return; }
 		if ( verb == "movepart" && ( !dropping_ || !to || to == from ) ) return;
-		if ( part.empty() ) return;
-		note_ = ld->movePart( from, to, part );
+		if ( part.id < 0 ) return;
+		note_ = ld->movePart( from, to, part.id, part.slot );
 		refused_ = !note_.empty();
 		reselect();
 	}
@@ -1492,6 +1502,7 @@ private:
 		if ( a.objective || selected_.objective ) return a.objective == selected_.objective;
 		if ( a.value.contains( "cell" ) ) return a.value.at( "cell" ) == value( "sel.cell", nullptr );
 		if ( a.offer >= 0 ) return a.offer == selected_.offer && ( !a.value.contains( "side" ) || a.value.at( "side" ) == value( "sel.side", nullptr ) );
+		if ( !a.mech && a.part.id >= 0 ) return !selected_.mech && a.part.id == selected_.part.id;
 		if ( !selected_.mech && !a.mech && a.value.contains( "part" ) ) return a.value.at( "part" ) == value( "sel.part", nullptr );
 		if ( a.mech || selected_.mech ) return a.mech == selected_.mech;
 		if ( a.variant || selected_.variant ) return a.variant == selected_.variant;
@@ -1528,7 +1539,7 @@ private:
 				if ( it.row == list.name && !it.drag.empty() && over( it, x, y ) && shown( it.show, look( &all[i] ) ) )
 				{
 					Row row = all[i];
-					if ( it.name == "load" && ( row.value["part"] = partAt( it, x, y, row, i ) ).empty() ) continue;
+					if ( it.name == "load" && ( row.part = partAt( it, x, y, row, i ) ).id < 0 ) continue;
 					drag_ = { list.name + "." + it.name, {}, it.drag, std::move( row ), mouseX_, mouseY_, false };
 					return true;
 				}
@@ -1695,16 +1706,24 @@ private:
 		return true;
 	}
 
-	// The part named on the line of the payload box under the mouse (bullet line of its text), empty = none. `entry` = the list entry the box belongs to.
-	std::string partAt( const Item& it, long x, long y, const Row& row, std::size_t entry )
+	// Match the bullet to its original slot in the order the page expands the range sections.
+	Row::Part partAt( const Item& it, long x, long y, const Row& row, std::size_t entry )
 	{
 		const Rect r = at( it.x + x, it.y + y, it.w, it.h );
 		Laid L;
 		if ( !r.has( mouseX_, mouseY_ ) || !lay( it, r, textOf( it, &row ), L ) ) return {};
 		const long line = static_cast<long>( ( mouseY_ - r.y ) / L.line ) + ( it.name.empty() ? 0 : scroll_[it.name + "#" + std::to_string( entry )] );
 		if ( line < 0 || line >= static_cast<long>( L.lines.size() ) ) return {};
-		const std::string_view words = paragraph( L.lines[line].text, 0, 0 ).text;
-		return words.starts_with( page_.bullet ) ? std::string( words.substr( page_.bullet.size() ) ) : std::string();
+		const auto bullet = [&]( const Line& l ) { return paragraph( l.text, 0, 0 ).text.starts_with( page_.bullet ); };
+		if ( !bullet( L.lines[line] ) ) return {};
+		auto index = std::count_if( L.lines.begin(), L.lines.begin() + line, bullet );
+		Row::Part hit;
+		expand( it.text, [&]( std::string_view key ) {
+			if ( const auto group = row.payloadParts.find( key ); group != row.payloadParts.end() )
+				for ( auto part : group->second ) if ( index-- == 0 ) hit = part;
+			return std::string();
+		} );
+		return hit;
 	}
 
 	void text( const Item& it, const Rect& r, const std::string& words, const Row* row )

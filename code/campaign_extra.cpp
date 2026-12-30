@@ -185,6 +185,23 @@ void LogisticsData::readExtra( FitIniFile& file )
 		return;
 	}
 	extra = mc2::extra::read( *raw );
+	if ( partsByWeight() )
+	{
+		mc2::extra::Store bins;
+		for ( const auto& [name, count] : extra.parts )
+		{
+			const LogisticsComponent* match = nullptr;
+			if ( !name.starts_with( '@' ) )
+				for ( const auto& c : components )
+					if ( mc2::str::iequals( std::string_view( c.getName() ), name ) )
+					{
+						if ( match ) { match = nullptr; break; }
+						match = &c;
+					}
+			bins[match ? mc2::extra::partKey( match->getID() ) : name] += count;
+		}
+		extra.parts.swap( bins );
+	}
 	for ( const auto& v : variants )
 	{
 		if ( v->isDesignerMech() ) continue;
@@ -260,7 +277,7 @@ void LogisticsData::giveStartParts()
 		while ( name.starts_with( ' ' ) ) name.remove_prefix( 1 );
 		const auto part = std::ranges::find_if( components, [name]( LogisticsComponent& c ) { return mc2::str::iequals( std::string_view( c.getName() ), name ); } );
 		if ( part == components.end() ) MC2_LOG(Core, Warn, "campaign start parts: no part called {}", std::string( name ));
-		else extra.parts[part->getName()] += std::clamp( count, 0L, 999L );
+		else extra.parts[mc2::extra::partKey( part->getID() )] += std::clamp( count, 0L, 999L );
 	}
 }
 
@@ -280,32 +297,33 @@ std::string LogisticsData::buyPart( long id )
 	if ( !charge ) return "Insufficient funds.";
 	// The save reader accepts at most 9999 pieces per bin. Reserve the
 	// piece before debiting so a full shared bin cannot cost the player RP.
-	auto& owned = extra.parts[part->get().getName()];
+	auto& owned = extra.parts[mc2::extra::partKey( part->get().getID() )];
 	if ( !mc2::extra::exchangeWeapon( owned, o.count, true ) ) return "No storage space.";
 	missionInfo->decrementCBills( static_cast<int>( *charge ) );
 	return {};
 }
 
-std::string LogisticsData::movePart( LogisticsMech* from, LogisticsMech* to, std::string_view part )
+std::string LogisticsData::movePart( LogisticsMech* from, LogisticsMech* to, int id, long slot )
 {
 	if ( !partsByWeight() ) return "This campaign has no part store.";
 	if ( ( from && isVehicleUnit( from ) ) || ( to && isVehicleUnit( to ) ) )
 		return "Vehicle equipment is fixed.";
 	if ( from == to ) return {};
-	LogisticsComponent* c = nullptr;
+	const auto found = std::ranges::find( components, id, &LogisticsComponent::getID );
+	if ( found == components.end() ) return "Equipment unavailable.";
+	auto* c = &*found;
+	const auto key = mc2::extra::partKey( id );
 	long x = -1, y = -1;
 	if ( from )
 	{
 		long ids[64], xs[64], ys[64], count = 64;
 		if ( 0 != from->getComponentsWithLocation( count, ids, xs, ys ) ) return "Nothing can be taken from this 'Mech.";
-		for ( long i = 0; i < count && !c; ++i )
-			if ( auto found = getComponent( static_cast<int>( ids[i] ) ); found && mc2::str::iequals( std::string_view( found->get().getName() ), part ) ) { c = &found->get(); x = xs[i]; y = ys[i]; }
+		if ( slot < 0 || slot >= count || ids[slot] != id ) return "Equipment changed.";
+		x = xs[slot]; y = ys[slot];
 	}
-	else if ( const auto f = std::ranges::find_if( components, [part]( LogisticsComponent& k ) { return mc2::str::iequals( std::string_view( k.getName() ), part ); } ); f != components.end() ) c = &*f;
-	if ( !c ) return std::format( "{} is not there.", part );
 	const std::string name = c->getName();
 	if ( !c->isWeapon() && !c->isElectronics() ) return std::format( "{} is fixed to the 'Mech.", name );
-	const auto stored = extra.parts.find( name );
+	const auto stored = extra.parts.find( key );
 	if ( !from && ( stored == extra.parts.end() || stored->second < 1 ) ) return std::format( "The store has no {}.", name );
 	const auto refusal = [&]( int why )
 	{
@@ -342,11 +360,11 @@ std::string LogisticsData::movePart( LogisticsMech* from, LogisticsMech* to, std
 		return variants.back().get();
 	};
 	if ( from ) { if ( !own( from )->removeComponent( x, y ) ) return std::format( "{} cannot be taken out.", name ); }
-	else --extra.parts[name];
+	else --extra.parts[key];
 	long px = -1, py = -1;
 	if ( to && 0 == own( to )->addComponent( c, px, py ) ) return {};
-	if ( to ) { ++extra.parts[name]; return std::format( "No room for {} on this 'Mech", name ); }   // not lost: the store has it
-	++extra.parts[name];
+	if ( to ) { ++extra.parts[key]; return std::format( "No room for {} on this 'Mech", name ); }   // not lost: the store has it
+	++extra.parts[key];
 	return {};
 }
 
