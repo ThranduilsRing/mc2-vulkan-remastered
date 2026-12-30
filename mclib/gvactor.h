@@ -54,6 +54,7 @@ inline constexpr int MAX_GV_ANIMATIONS = 10;
 //***********************************************************************
 class GVAppearanceType : public AppearanceType
 {
+	void loadDefinition (mc2::czstring fileName);
 	public:
 	
 		std::unique_ptr<TG_TypeMultiShape> gvShape[MAX_LODS];

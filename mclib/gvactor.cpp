@@ -99,10 +99,8 @@ TG_TypeMultiShapePtr GVAppearanceType::SensorTriangleShape = nullptr;
 TG_TypeMultiShapePtr GVAppearanceType::SensorCircleShape = nullptr;
 //-----------------------------------------------------------------------------
 // class GVAppearanceType
-void GVAppearanceType::init (mc2::czstring fileName)
+void GVAppearanceType::loadDefinition (mc2::czstring fileName)
 {
-	AppearanceType::init(fileName);
-
 	//----------------------------------------------
 	FullPathFileName iniName;
 	iniName.init(tglPath,fileName,".ini");
@@ -384,6 +382,13 @@ void GVAppearanceType::init (mc2::czstring fileName)
 			}
 		}
 	}
+}
+
+void GVAppearanceType::init (mc2::czstring fileName)
+{
+	AppearanceType::init(fileName);
+	strcpy(rotationalNodeId,"NONE");
+	loadDefinition(fileName);
 
 	//-----------------------------------------------
 	// Load up the Node Data.
