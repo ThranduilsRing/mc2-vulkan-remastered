@@ -203,5 +203,10 @@ template<std::size_t N> void remember(char (&entries)[10][N], mc2::czstring name
 }
 }
 void CPrefs::setNewName(mc2::czstring name) { remember(playerName, name); }
+void CPrefs::setNewGameName(mc2::czstring name) {
+    if (!name) { gameTitle[0] = 0; return; }
+    std::strncpy(gameTitle, name, sizeof(gameTitle) - 1);
+    gameTitle[sizeof(gameTitle) - 1] = 0;
+}
 void CPrefs::setNewUnit(mc2::czstring name) { remember(unitName, name); }
 void CPrefs::setNewIP(mc2::czstring name) { remember(ipAddresses, name); }

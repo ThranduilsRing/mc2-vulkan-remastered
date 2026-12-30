@@ -20,6 +20,7 @@ SimpleComponentListBox.cpp			: Implementation of the SimpleComponentListBox comp
 #include "mc2fmt.h"
 #include "logisticsscreen.h"
 #include "loadout_list_lines.h"
+#include "logistics_ui_guards.h"
 
 void syncWeaponLoadout( LogisticsScreen* screen, ComponentListBox& box, mc2::czstring listKey )
 {
@@ -134,9 +135,9 @@ void ComponentListBox::setComponents( long componentCount, LogisticsComponent** 
 		LogisticsComponent* component;
 		uint32_t count;
 	};
-	static constexpr std::array<uint32_t, 4> rangeColors = { 0xff6E7C00, 0xff005392, 0xffA21600, 0xffC29B00 };	// short, medium, long, no range
+	constexpr uint32_t noRangeColor = 0xffC29B00;
 
-	for ( int range = 0; range < std::ssize( rangeColors ); ++range )
+	for ( int range = 0; range < 4; ++range )
 	{
 		// equal components share a row, in the order they first appear
 		std::vector<Row> rows;
@@ -156,10 +157,10 @@ void ComponentListBox::setComponents( long componentCount, LogisticsComponent** 
 			auto textItem = std::make_unique<aTextListItem>( IDS_SALVAGE_AREA_COMPONENTS );
 			if ( !mc2::loadout_list::lineShowsCount( component->getType() == COMPONENT_FORM_JUMPJET,
 				component->getType() == COMPONENT_FORM_SENSOR, component->getType() == COMPONENT_FORM_ECM ) )
-				textItem->setText( component->getName() );
+				textItem->setText( component->getName() + mc2::logistics_ui::rangeLetterSuffix( range ) );
 			else
-				textItem->setText( std::format( "{0:d}/{0:d} {1}", mc2::fmt::as_i32(count), mc2::fmt::safe( component->getName() ) ) );
-			textItem->setColor( rangeColors[range] );
+				textItem->setText( std::format( "{0:d}/{0:d} {1}{2}", mc2::fmt::as_i32(count), mc2::fmt::safe( component->getName() ), mc2::logistics_ui::rangeLetterSuffix( range ) ) );
+			textItem->setColor( mc2::logistics_ui::rangeTextColor( range, noRangeColor ) );
 			textItem->setHelpID( IDS_HELP_COMP0 + component->getID() );
 			AddItem( textItem.release() );
 		}

@@ -12,9 +12,10 @@ class GroundLighting {
     mc2vk::OwnedDescriptorPool pool_;
     VkDescriptorSet sets_[mc2vk::kMaxFramesInFlight]{};
     mc2vk::DescWriteStamp stamps_[mc2vk::kMaxFramesInFlight]{};
+    // 15 = the ground's material weights: its snow cover in .z, read by the trees (snow_cover.slang).
     // 19 = LOCAL-LIGHTS-2 local-light shadow atlas, read by the pool loop.
     // 26 = the per-frame mission environment (EnvironmentUBO); the only binding here a vertex stage reads (props and mechs light per vertex).
-    static constexpr uint32_t bindings_[]{0, 2, 3, 4, 11, 12, 13, 16, 19, 26, 1, 10};
+    static constexpr uint32_t bindings_[]{0, 2, 3, 4, 11, 12, 13, 15, 16, 19, 26, 1, 10};
     static constexpr size_t kN = sizeof(bindings_) / sizeof(bindings_[0]);
     size_t bindingCount_ = kN - 2;
 public:
@@ -31,7 +32,8 @@ public:
                 b >= 11 && b <= 13 ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC :
                 b == 26 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER :
                 VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-            bindings[k] = {b, type, 1, static_cast<VkShaderStageFlags>(b == 26 ? (VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT) : VK_SHADER_STAGE_FRAGMENT_BIT), nullptr};
+            bindings[k] = {b, type, 1, static_cast<VkShaderStageFlags>(b == 26 || b == 0 || b == 2 ? (VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT) : VK_SHADER_STAGE_FRAGMENT_BIT), nullptr};
+            if (b == 0 || b == 2 || b == 15 || b == 16 || b == 26) bindings[k].stageFlags |= VK_SHADER_STAGE_COMPUTE_BIT;   // grass_prep.comp
             if (fogCompute && (b == 0 || b == 1 || (b >= 11 && b <= 13) || b == 19 || b == 26))
                 bindings[k].stageFlags |= VK_SHADER_STAGE_COMPUTE_BIT;
         }
@@ -46,7 +48,7 @@ public:
             {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, mc2vk::kMaxFramesInFlight},
             {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, (visualSurface ? 3u : 1u) * mc2vk::kMaxFramesInFlight},
             {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC, 3 * mc2vk::kMaxFramesInFlight},
-            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4 * mc2vk::kMaxFramesInFlight},
+            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 5 * mc2vk::kMaxFramesInFlight},
             {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, mc2vk::kMaxFramesInFlight}};
         VkDescriptorPoolCreateInfo pci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
         pci.maxSets = mc2vk::kMaxFramesInFlight; pci.poolSizeCount = 5; pci.pPoolSizes = sizes;

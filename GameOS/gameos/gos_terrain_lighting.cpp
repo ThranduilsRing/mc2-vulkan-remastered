@@ -732,6 +732,14 @@ void PackAndDispatch() {
                 const float core  = s_lightRealismPoolCore;    // closeDistance scale
                 float farD   = tl->farDistance * spill;
                 float closeD = tl->closeDistance * core;
+                // A turret searchlight (TG_LIGHT_SPOT that no mech carries) has no cone: its authored reach (450) widened by
+                // the spill lit the ground ~1000 wu round it, far behind the wall its beam ends at (owner 12-30, mc2_05).
+                // It keeps a small soft pool at its foot, the size of a street lamp's.
+                if (tl->lightType == TG_LIGHT_SPOT && !moverLights.contains(tl)) {
+                    constexpr float kTurretPool = 110.0f;
+                    farD = std::min(tl->farDistance, kTurretPool);
+                    closeD = 0.0f;
+                }
                 farD = std::max(farD, 1.0f);
                 closeD = std::max(closeD, 0.0f);
                 closeD = std::min(closeD, farD - 1.0f);

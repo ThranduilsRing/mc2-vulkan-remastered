@@ -12,6 +12,7 @@ OptionsArea.cpp			: Implementation of the OptionsArea component.
 \*************************************************************************************************/
 
 #include"optionsarea.h"
+#include "platform_str.h"   // S_stricmp
 #include "menu_focus.h"   // ACCESS-10: one focus owner
 #include "RenderCore/DisplayFit.h"
 #include "../GameOS/gameos/present_surface_policy.h"   // modeListCount
@@ -81,7 +82,172 @@ CPrefs originalSettings;
 #include "game_rules.h"
 #include <cctype>
 #include <string>
+#include <utility>
 #include "screen_settle_capture.h"
+#include "../gui/PlayerChrome.h"
+
+// MC2 art under ImGui's own widgets: ImGui keeps hit testing, keys and scrolling, its frames are transparent on these pages and the shared
+// painter (gui/PlayerChrome.h) draws the bezel, check, slider and drop-down first, on the window's own draw list so scrolling clips it.
+namespace mcui
+{
+using mc2::chrome::Box;
+using mc2::chrome::State;
+constexpr ImU32 kBlue = IM_COL32(58, 143, 217, 255), kAmber = IM_COL32(255, 138, 13, 255), kWhite = IM_COL32_WHITE, kGrey = IM_COL32(130, 130, 130, 255);
+
+static Box nextBox(float w, float h)
+{
+	const ImVec2 p = ImGui::GetCursorScreenPos();
+	return {p.x, p.y, w > 0.f ? w : ImGui::CalcItemWidth(), h > 0.f ? h : ImGui::GetFrameHeight()};
+}
+static State stateOf(Box r, bool selected = false, bool off = false)
+{
+	const bool hot = !off && ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(ImVec2(r.x, r.y), ImVec2(r.x + r.w, r.y + r.h));
+	return {hot, hot && ImGui::IsMouseDown(0), off, selected, false};
+}
+static ImU32 inkOf(State s) { return s.off ? kGrey : s.hot || s.down ? kWhite : s.selected ? kAmber : kBlue; }
+static void focusMarks(Box r) { if (ImGui::GetIO().NavVisible && ImGui::IsItemFocused() && !ImGui::IsItemHovered()) mc2::chrome::corners(r, ImGui::GetWindowDrawList()); }
+
+// A steel button with the label in the game's blue (white under the mouse, amber when it is the chosen one).
+bool button(const char* label, ImVec2 size, bool selected, bool whiteWhenSelected)
+{
+	const float w = size.x > 0.f ? size.x : ImGui::CalcTextSize(label, nullptr, true).x + 2.f * ImGui::GetStyle().FramePadding.x;
+	const Box r = nextBox(w, size.y);
+	const State s = stateOf(r, selected);
+	mc2::chrome::button(r, s, nullptr, 0.f, ImGui::GetWindowDrawList());
+	ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(whiteWhenSelected && selected && !s.off ? kWhite : inkOf(s)));
+	const bool pressed = ImGui::Button(label, ImVec2(w, size.y));
+	ImGui::PopStyleColor();
+	focusMarks(r);
+	return pressed;
+}
+static bool checkbox(const char* label, bool* v, bool off = false)
+{
+	const float h = ImGui::GetFrameHeight();
+	const Box r{ImGui::GetCursorScreenPos().x, ImGui::GetCursorScreenPos().y, h, h};
+	State s = stateOf(r, *v, off);
+	const bool pressed = ImGui::Checkbox(label, v);
+	s.selected = *v;
+	mc2::chrome::check(r, s, false, ImGui::GetWindowDrawList());
+	focusMarks(r);
+	return pressed;
+}
+// The drop-down frame and arrow; the caller draws the preview text with preview() so it stays above the art.
+static Box comboFrame(float w)
+{
+	const Box r = nextBox(w, 0.f);
+	mc2::chrome::dropdown(r, stateOf(r), false, ImGui::GetWindowDrawList());
+	return r;
+}
+static void preview(Box r, const char* text, ImDrawList* dl)
+{
+	dl->PushClipRect(ImVec2(r.x, r.y), ImVec2(r.x + r.w - r.h, r.y + r.h), true);
+	dl->AddText(ImVec2(r.x + 6.f, r.y + (r.h - ImGui::GetFontSize()) * .5f), kAmber, text);
+	dl->PopClipRect();
+}
+// True while the list is open; the list gets the steel window frame and the same face as the page.
+static bool comboOpen(const char* id, const char* text, float w, ImFont* font)
+{
+	const Box r = comboFrame(w);
+	ImDrawList* const page = ImGui::GetWindowDrawList();   // an open list makes its own window the current one
+	ImGui::SetNextItemWidth(r.w);
+	const bool open = ImGui::BeginCombo(id, "", ImGuiComboFlags_NoArrowButton);
+	preview(r, text, page);
+	if (!open)
+		return false;
+	ImGui::PushFont(font);
+	const ImVec2 wp = ImGui::GetWindowPos(), ws = ImGui::GetWindowSize();
+	mc2::chrome::panel({wp.x, wp.y, ws.x, ws.y}, ImGui::GetWindowDrawList());
+	return true;
+}
+static void comboClose()
+{
+	ImGui::PopFont();
+	ImGui::EndCombo();
+}
+// The value beside a slider as a small field: click it and type; the number counts while it is typed, so ACCEPT or another page never misses it.
+// Enter ends the entry, Escape brings the old value back. The unit may be left out; a number outside the range goes to its end; "Auto" is the
+// low end where the row has one; anything else keeps the old value. `most` is the text of the highest value: it names the unit while the row says Auto.
+static int lastTypedFrame = -10;
+bool typing() { return ImGui::GetCurrentContext() && ImGui::GetFrameCount() - lastTypedFrame <= 2; }   // through the frame that ends the entry
+bool number(const char* id, float* v, float lo, float hi, const char* shown, float w, bool autoLow, const char* most)
+{
+	static char typed[32], opened[32];
+	static ImGuiID owner = 0;
+	static float before = 0.f;
+	const ImGuiID self = ImGui::GetID(id);
+	char text[32];
+	std::snprintf(text, sizeof text, "%s", owner == self ? typed : shown);
+	const Box r = nextBox(w, 0.f);
+	mc2::chrome::edit(r, stateOf(r), ImGui::GetWindowDrawList());
+	ImGui::SetNextItemWidth(r.w);
+	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(std::min(ImGui::GetStyle().FramePadding.x, 6.f), ImGui::GetStyle().FramePadding.y));
+	const bool edited = ImGui::InputText(id, text, sizeof text, ImGuiInputTextFlags_AutoSelectAll);
+	ImGui::PopStyleVar();
+	if (ImGui::IsItemActivated()) { before = *v; std::snprintf(opened, sizeof opened, "%s", shown); }
+	if (ImGui::IsItemActive())
+	{
+		owner = self;
+		std::snprintf(typed, sizeof typed, "%s", text);
+		lastTypedFrame = ImGui::GetFrameCount();
+	}
+	else if (owner == self) owner = 0;
+	if (!edited) return false;
+	float n = before;
+	if (std::strcmp(text, opened) != 0)   // Escape puts the opening text back
+	{
+		std::string_view t(text);
+		const auto trim = [](std::string_view s) { while (!s.empty() && s.front() == ' ') s.remove_prefix(1); while (!s.empty() && s.back() == ' ') s.remove_suffix(1); return s; };
+		t = trim(t);
+		if (autoLow && S_stricmp(std::string(t).c_str(), "auto") == 0) n = lo;
+		else
+		{
+			const std::string whole(t);
+			char* end = nullptr;
+			n = std::strtof(whole.c_str(), &end);
+			const bool valid = end != whole.c_str() && std::isfinite(n);
+			const std::string rest(trim(end));
+			std::string_view unit(most ? most : opened);
+			unit.remove_prefix(std::min(unit.find_first_not_of("+-.0123456789"), unit.size()));
+			const bool known = rest.empty() || S_stricmp(rest.c_str(), std::string(trim(unit)).c_str()) == 0;
+			n = valid && known ? std::clamp(n, lo, hi) : before;   // "75x" does not leave the 75 behind
+		}
+	}
+	if (n == *v) return false;
+	*v = n;
+	return true;
+}
+bool keyboardOn(const char* id) { const ImGuiContext& g = *ImGui::GetCurrentContext(); return g.IO.NavVisible && g.NavId == ImGui::GetID(id); }
+// A slider: black rail, the game's grip. `fmt` (a float printf format, may be null) is the value drawn centred on the rail.
+bool slider(const char* id, float* v, float lo, float hi, const char* fmt)
+{
+	const Box r = nextBox(0.f, 0.f);
+	const ImGuiStyle& st = ImGui::GetStyle();
+	const float grip = std::max(st.GrabMinSize, r.h * .6f), cap = mc2::chrome::sliderEnd(r.h), usable = std::max(1.f, r.w - 2.f * cap - grip);
+	// The ImGui item spans only the lit track (its grab travels 2 px inside it), so the drawn grip, the value and the mouse agree at both ends.
+	ImGui::SetCursorScreenPos(ImVec2(r.x + cap - 2.f, r.y));
+	ImGui::SetNextItemWidth(std::max(grip + 8.f, r.w - 2.f * cap + 4.f));
+	ImGui::PushStyleVar(ImGuiStyleVar_GrabMinSize, grip);
+	const bool moved = ImGui::SliderFloat(id, v, lo, hi, "", ImGuiSliderFlags_AlwaysClamp);
+	ImGui::PopStyleVar();
+	const bool active = ImGui::IsItemActive(), focused = ImGui::IsItemFocused(), itemHot = ImGui::IsItemHovered();
+	ImGui::SetCursorScreenPos(ImVec2(r.x, r.y));
+	ImGui::Dummy(ImVec2(r.w, r.h));
+	const float t = hi > lo ? std::clamp((*v - lo) / (hi - lo), 0.f, 1.f) : 0.f;
+	State s = stateOf(r);
+	s.down = active;
+	ImDrawList* const dl = ImGui::GetWindowDrawList();
+	mc2::chrome::slider(r, {r.x + cap + usable * t, r.y + r.h * .1f, grip, r.h * .8f}, s, dl);
+	if (fmt && *fmt)
+	{
+		char text[32];
+		std::snprintf(text, sizeof text, fmt, static_cast<double>(*v));
+		const ImVec2 z = ImGui::CalcTextSize(text);
+		dl->AddText(ImVec2(r.x + (r.w - z.x) * .5f, r.y + (r.h - z.y) * .5f), kWhite, text);
+	}
+	if (ImGui::GetIO().NavVisible && focused && !itemHot) mc2::chrome::corners(r, dl);
+	return moved;
+}
+}
 
 // "AI: STOCK", "AI: MAGIC ENHANCED", "AI: TECHBRAIN: VETERAN" (upper case like the other option buttons).
 // The Menu style rows need the baked sheets (mclib/texture_assets.cpp menuStyleSheetBytes); a release without them offers no row.
@@ -276,6 +442,8 @@ bool OptionsXScreen::init(FitIniFile* file)
 	}
 
 	getButton( MSB_TAB0 )->press( true );
+	if ( const int page = mc2::screen_settle::optionsPageOfScreen( mc2::gate::str<"MC2_BOOT_TO_SCREEN">() ) )   // front-end screenshot of another page
+		handleMessage( aMSG_LEFTMOUSEDOWN, MSB_TAB0 + page );
 
 	bShowWarning = 0;
 	bSaveError = false;
@@ -310,6 +478,7 @@ void OptionsXScreen::render()
 
 	if ( curTab < 2 )
 		tabAreas[curTab]->render();
+	if ( curTab > 0 ) mc2::screen_settle::g_optionsPage = mc2::screen_settle::kPageAudio + curTab - 1;
 	LogisticsScreen::render();
 
 
@@ -444,7 +613,8 @@ void OptionsXScreen::update()
 	// An Escape pressed while the DEFAULT question, a list or the CUSTOM COLOR panel is open closes that one only; the release must not cancel the screen.
 	if ( gos_GetKeyStatus( KEY_ESCAPE ) == KEY_PRESSED )
 		escapeInTab = ( curTab == 0 && static_cast<OptionsGraphics*>(tabAreas[0].get())->ownsEscape() )
-			|| ( curTab == 2 && static_cast<OptionsGamePlay*>(tabAreas[2].get())->ownsEscape() );
+			|| ( curTab == 2 && static_cast<OptionsGamePlay*>(tabAreas[2].get())->ownsEscape() )
+			|| mcui::typing();   // ... and one pressed while a number is typed ends only that entry
 	if ( curTab != 3 && gos_GetKeyStatus( KEY_ESCAPE ) == KEY_RELEASED && !escapeInTab )
 	{
 		handleMessage( aMSG_LEFTMOUSEDOWN, NO );
@@ -770,44 +940,74 @@ void OptionsGraphics::drawPanel()
 	const float kx = rw / 505.f, ky = rh / 55.f;
 	float drawW = 0.f, drawH = 0.f;
 	const float drawableH = GuiRuntime::GetDisplaySize(drawW, drawH) && drawH > 0.f ? drawH : static_cast<float>(Environment.screenHeight);
-	const gl::Metrics lm = gl::metricsFor(drawableH, ky);
-	const float uiS = gl::smallScreenScale(drawableH, ky);
+	// The 1280x800 page is the measure: at 1080 and up text, rows and gaps grow by the same 1.7 (a page units proportion, so any window size looks alike)
+	// and a busy tab scrolls whole rows exactly as it does there.
+	constexpr float kTallScale = 1.7f;
+	gl::Metrics lm = gl::metricsFor(drawableH, ky);
+	float uiS = gl::smallScreenScale(drawableH, ky);
+	if (uiS <= 1.f)
+	{
+		uiS = kTallScale;
+		lm.font *= uiS; lm.framePadY *= uiS; lm.spacingY *= uiS; lm.headerGap *= uiS;
+		lm.labelFrac = std::min(0.5f, lm.labelFrac * uiS);
+	}
 	const bool smallScreen = uiS > 1.f;
 	const bool subpage = advancedPage || controlsPage || accessPage;
 	const float px = rx - 51.f * kx, py = ry - 306.f * ky, pw = 610.f * kx, ph = gl::panelHeight(subpage || smallScreen) * ky;   // ends above DEFAULT
 
+	// A page that scrolls ends on a whole row: the window is the header plus a whole number of rows (measured last frame), and scrolling stops on row boundaries.
+	static float rowsTop = 0.f, rowPitch = 0.f, rowGap = 0.f, lastScrollY = 0.f;
+	static bool pageScrolls = false;
+	float winH = ph;
+	static float rowTops[64];   // where each row began last frame (window coordinates): the real layout, not a pitch guess
+	static int rowCount = 0;
+	static int lastPage = -1;
+	const int page = static_cast<int>(mc2::screen_settle::g_optionsPage);
+	const bool pageChanged = std::exchange(lastPage, page) != page;
+	if (pageChanged) pageScrolls = false;   // the rows measured last frame are the other page's
+	if (pageScrolls && rowPitch > 4.f && rowsTop > 0.f)
+	{
+		float end = 0.f;   // the window ends on the bottom edge of the last row that fits whole
+		for (int i = 0; i < rowCount; ++i)
+			if (i >= 3 && rowTops[i] - rowGap <= ph) end = std::max(end, rowTops[i] - rowGap);
+		if (end > 0.f) winH = end + 2.f;   // with the bottom line of its frames
+	}
+	rowCount = 0;
 	ImGui::SetNextWindowPos(ImVec2(px, py));
-	ImGui::SetNextWindowSize(ImVec2(pw, ph));
-	const ImVec4 amber(1.f, 0.54f, 0.f, 1.f), amberDim(1.f, 0.54f, 0.f, 0.45f), field(0.055f, 0.08f, 0.13f, 1.f);
-	ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.f, 0.f, 0.f, 0.f));
+	ImGui::SetNextWindowSize(ImVec2(pw, winH));
+	const ImVec4 amber(1.f, 0.54f, 0.f, 1.f), amberDim(1.f, 0.54f, 0.f, 0.75f), none(0.f, 0.f, 0.f, 0.f);
+	ImGui::PushStyleColor(ImGuiCol_WindowBg, none);
 	ImGui::PushStyleColor(ImGuiCol_Text, amber);
-	ImGui::PushStyleColor(ImGuiCol_FrameBg, field);
-	ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.1f, 0.14f, 0.22f, 1.f));
-	ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.12f, 0.17f, 0.26f, 1.f));
-	ImGui::PushStyleColor(ImGuiCol_Border, amberDim);
-	ImGui::PushStyleColor(ImGuiCol_CheckMark, amber);
-	ImGui::PushStyleColor(ImGuiCol_SliderGrab, amber);
-	ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, ImVec4(1.f, 0.7f, 0.2f, 1.f));
-	ImGui::PushStyleColor(ImGuiCol_Button, field);
-	ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.3f, 0.17f, 0.f, 1.f));
-	ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.5f, 0.28f, 0.f, 1.f));
-	ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.03f, 0.04f, 0.07f, 0.98f));
-	ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.3f, 0.17f, 0.f, 1.f));
-	ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.45f, 0.25f, 0.f, 1.f));
+	ImGui::PushStyleColor(ImGuiCol_FrameBg, none);   // the MC2 art (mcui::) is the frame
+	ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, none);
+	ImGui::PushStyleColor(ImGuiCol_FrameBgActive, none);
+	ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.41f, 0.44f, 0.48f, 1.f));   // the steel of the lists
+	ImGui::PushStyleColor(ImGuiCol_CheckMark, none);
+	ImGui::PushStyleColor(ImGuiCol_SliderGrab, none);
+	ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, none);
+	ImGui::PushStyleColor(ImGuiCol_Button, none);
+	ImGui::PushStyleColor(ImGuiCol_ButtonHovered, none);
+	ImGui::PushStyleColor(ImGuiCol_ButtonActive, none);
+	ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.f, 0.f, 0.f, 1.f));
+	ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.f, 0.18f, 0.33f, 1.f));
+	ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.f, 0.26f, 0.46f, 1.f));
 	ImGui::PushStyleColor(ImGuiCol_Separator, amberDim);
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.f * kx, 2.f * ky));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_GrabMinSize, std::max(4.f * kx, 6.f * uiS));
-	const float sc = drawableH < gl::kStockFrom ? 1.f : gl::tabsSpacingScale(advancedPage, controlsPage, accessPage, ky);   // small screens scroll instead of squeezing readable rows
+	const float sc = 1.f;   // small screens scroll instead of squeezing readable rows
 	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3.f * kx, lm.framePadY * ky * sc));
 	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.f * kx, lm.spacingY * ky * sc));
-	ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.f);
+	ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 0.f);
+	if (pageChanged) ImGui::SetNextWindowScroll(ImVec2(0.f, 0.f));
 	const bool open = ImGui::Begin("##options_graphics", nullptr,
 		ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings |
-		ImGuiWindowFlags_NoBringToFrontOnFocus);
+		ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_AlwaysVerticalScrollbar);   // the bar's width is always taken: the columns do not jump between pages
 	hoveredHelp = nullptr;
+	const bool opened = pageChanged || ImGui::IsWindowAppearing();   // every page opens at its top
+	if (opened) lastScrollY = 0.f;
 	if (open)
 	{
 		const gl::Rect hole = gl::inputHole(subpage || smallScreen);   // DEFAULT must receive its own clicks
@@ -821,28 +1021,25 @@ void OptionsGraphics::drawPanel()
 		// MC2's UI face (the page's "Agency" slot), sized from the panel scale; popups open at the default size, so they push it again.
 		ImFont* const font = static_cast<ImFont*>(GuiRuntime::FindUiFont("agency", static_cast<int>(lm.font * ky)));
 		ImGui::PushFont(font);
-		const auto comboOpen = [&](const char* id, const char* preview) {
-			if (!ImGui::BeginCombo(id, preview))
-				return false;
-			ImGui::PushFont(font);
-			return true;
-		};
-		const auto comboClose = [&]() { ImGui::PopFont(); ImGui::EndCombo(); };
+		// The list takes the width the caller set with SetNextItemWidth (the row's control width less a "restart" tag).
+		const auto comboOpen = [&](const char* id, const char* preview) { return mcui::comboOpen(id, preview, 0.f, font); };
+		const auto comboClose = []() { mcui::comboClose(); };
 		auto opts = mc2::options::current();
 		bool changed = false;
 		const char* help = nullptr;
 
 		// Presets row (main page) with the ACCESSIBILITY and ADVANCED buttons; each of those pages shows only its title and BACK.
-		const float fontPx = static_cast<float>(gl::uiFontPx(lm.font, ky));
-		const float advW = std::max(gl::kPageBtnW * kx, 8.f * gl::kAvgGlyphEm * fontPx + 8.f * kx);
-		const float accW = std::max(gl::kAccW * kx, 13.f * gl::kAvgGlyphEm * fontPx + 8.f * kx);
+		// Button widths come from the measured captions (the face is pushed), so a larger text size widens them instead of clipping.
+		const auto buttonW = [&](const char* text, float units) { return std::max(units * kx, ImGui::CalcTextSize(text).x + 8.f * kx); };
+		const float advW = std::max(buttonW("ADVANCED", gl::kPageBtnW), buttonW("CONTROLS", gl::kPageBtnW));
+		const float accW = buttonW("ACCESSIBILITY", gl::kAccW);
 		const float btnGap = gl::kPageBtnGap * kx;
 		const float groupW = advW * 2.f + accW + 2.f * btnGap;
 		const auto pageButton = [&](bool ownRow = false) {
 			if (advancedPage || controlsPage || accessPage)
 			{
 				ImGui::SameLine(ImGui::GetContentRegionMax().x - advW);
-				if (ImGui::Button("BACK", ImVec2(advW, 0.f)))
+				if (mcui::button("BACK", ImVec2(advW, 0.f)))
 				{
 					advancedPage = controlsPage = accessPage = false;
 					cancelCapture();
@@ -851,16 +1048,17 @@ void OptionsGraphics::drawPanel()
 					help = "Back to the main graphics options.";
 				return;
 			}
-			if (ownRow)   // the presets leave no room: the page buttons take their own row, right-aligned
-				ImGui::SetCursorPosX(std::max(0.f, ImGui::GetContentRegionMax().x - groupW));
+			const float left = std::max(0.f, ImGui::GetContentRegionMax().x - groupW);
+			if (ownRow || ImGui::GetItemRectMax().x + btnGap > ImGui::GetWindowPos().x - ImGui::GetScrollX() + left)   // no room beside the row: the page buttons take their own, right-aligned
+				ImGui::SetCursorPosX(left);
 			else
-				ImGui::SameLine(ImGui::GetContentRegionMax().x - groupW);
-			if (ImGui::Button("ACCESSIBILITY", ImVec2(accW, 0.f)))
+				ImGui::SameLine(left);
+			if (mcui::button("ACCESSIBILITY", ImVec2(accW, 0.f)))
 				accessPage = true;
 			if (ImGui::IsItemHovered())
 				help = "Options for players sensitive to flashing light, or with low vision, hearing or motor needs. Each is off until you change it.";
 			ImGui::SameLine(0.f, btnGap);
-			if (ImGui::Button("CONTROLS", ImVec2(advW, 0.f)))
+			if (mcui::button("CONTROLS", ImVec2(advW, 0.f)))
 			{
 				padRejectNote.clear();
 				controlsPage = true;
@@ -868,7 +1066,7 @@ void OptionsGraphics::drawPanel()
 			if (ImGui::IsItemHovered())
 				help = "Camera, pilot mode and game options.";
 			ImGui::SameLine(0.f, btnGap);
-			if (ImGui::Button("ADVANCED", ImVec2(advW, 0.f)))
+			if (mcui::button("ADVANCED", ImVec2(advW, 0.f)))
 				advancedPage = true;
 			if (ImGui::IsItemHovered())
 				help = "Per-texture filtering (anisotropic), texture sharpness, prop specular AA and tone mapping.";
@@ -888,19 +1086,17 @@ void OptionsGraphics::drawPanel()
 			ImGui::TextUnformatted("PRESETS");
 			const float presetStart = ImGui::GetItemRectMax().x - (ImGui::GetWindowPos().x - ImGui::GetScrollX()) + 4.f * kx;
 			const float presetX0 = std::max(gl::kPresetX0 * kx, presetStart);
-			const float bw = std::max(gl::kPresetW * kx, 6.f * gl::kAvgGlyphEm * fontPx + 8.f * kx);
+			const float bw = buttonW("Medium", gl::kPresetW);
 			for (int i = 0; i < 5; ++i)
 			{
 				ImGui::SameLine(i == 0 ? presetX0 : 0.f, i == 0 ? -1.f : gl::kPresetGap * kx);
 				const bool on = (static_cast<int>(active) == i);
-				ImGui::PushStyleColor(ImGuiCol_Button, on ? ImVec4(0.6f, 0.32f, 0.f, 1.f) : field);
-				ImGui::PushStyleColor(ImGuiCol_Text, on ? ImVec4(1.f, 1.f, 1.f, 1.f) : amber);
-				if (ImGui::Button(gp::kPresetNames[i], ImVec2(bw, 0.f)) && i < 4)
+				if (on && ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();   // opens on the active preset, not on the first button
+				if (mcui::button(gp::kPresetNames[i], ImVec2(bw, 0.f), on) && i < 4)
 				{
 					gp::applyPreset(static_cast<gp::Preset>(i), opts, toggles);
 					changed = true;
 				}
-				ImGui::PopStyleColor(2);
 				if (ImGui::IsItemHovered() && on && i == 3 && shown.textureAuto)
 					help = "Ultra with texture quality on Auto, which picks the highest texture level that fits this card's video memory.";
 				else if (ImGui::IsItemHovered())
@@ -925,6 +1121,9 @@ void OptionsGraphics::drawPanel()
 		}
 
 		const bool tabbed = !(advancedPage || controlsPage || accessPage);
+		// At least 6 px between the presets row, the tab strip and the first option (ImGui's item spacing already counts).
+		const auto groupGap = [&]() { ImGui::Dummy(ImVec2(0.f, std::max(0.f, 6.f - ImGui::GetStyle().ItemSpacing.y))); };
+		if (tabbed) groupGap();
 		// Tab strip: mouse, Left / Right keys while no control is being edited, or the pad's LB / RB. The chosen tab is not saved.
 		const uint32_t padNow = gos::gamepad::state().buttons, padNew = padNow & ~padTabButtons;   // edge: pressed this frame
 		padTabButtons = padNow;
@@ -935,30 +1134,40 @@ void OptionsGraphics::drawPanel()
 				if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow) || (padNew & gos::gamepad::BTN_LB)) graphicsTab = (graphicsTab + gl::kTabCount - 1) % gl::kTabCount;
 				if (ImGui::IsKeyPressed(ImGuiKey_RightArrow) || (padNew & gos::gamepad::BTN_RB)) graphicsTab = (graphicsTab + 1) % gl::kTabCount;
 			}
-			const float tabW = std::max(104.f * kx, 11.f * gl::kAvgGlyphEm * fontPx + 8.f * kx);
+			// The strip spans the control column; four tabs in a line while the longest caption fits, else two and two.
+			const float stripW = smallScreen ? ImGui::GetContentRegionAvail().x : gl::kTabColW * kx;
+			const float minTab = ImGui::CalcTextSize("PERFORMANCE").x + 2.f * ImGui::GetStyle().FramePadding.x;
+			const int perLine = 4.f * minTab + 3.f * btnGap <= stripW ? 4 : 2;
+			const float tabW = std::floor((stripW + btnGap) / perLine - btnGap);
 			for (int i = 0; i < gl::kTabCount; ++i)
 			{
-				if (i > 0) ImGui::SameLine(0.f, 4.f * kx);
+				if (i % perLine) ImGui::SameLine(0.f, btnGap);
 				const bool on = graphicsTab == i;
-				ImGui::PushStyleColor(ImGuiCol_Button, on ? ImVec4(0.6f, 0.32f, 0.f, 1.f) : field);
-				ImGui::PushStyleColor(ImGuiCol_Text, on ? ImVec4(1.f, 1.f, 1.f, 1.f) : amber);
-				if (ImGui::Button(gl::kGroupNames[static_cast<int>(gl::kTabGroups[i])], ImVec2(tabW, 0.f))) graphicsTab = i;
-				ImGui::PopStyleColor(2);
+				if (mcui::button(gl::kGroupNames[static_cast<int>(gl::kTabGroups[i])], ImVec2(tabW, 0.f), on, true)) graphicsTab = i;   // the active tab's word is white on every page
 				if (ImGui::IsItemHovered()) help = "Left / Right arrow keys or the pad's LB / RB also switch tabs.";
 			}
 		}
+		groupGap();
 		const float colGap = 8.f * kx;
 		// Column plan (GuiRuntime/GraphicsPanelLayout.h): the main page is the active tab's single column; ADVANCED column 0 Texture filtering, column 1 Shading.
 		const gl::Plan lp = gl::plan(advancedPage, controlsPage, accessPage, graphicsTab);
 		const bool fullWidth = !lp.tabs || smallScreen;
-		const float colW = fullWidth ? (ImGui::GetContentRegionAvail().x - static_cast<float>(lp.columns - 1) * colGap) / static_cast<float>(lp.columns) : gl::kTabColW * kx;
+		const float available = ImGui::GetContentRegionAvail().x;
+		float colW = fullWidth ? (available - static_cast<float>(lp.columns - 1) * colGap) / static_cast<float>(lp.columns) : gl::kTabColW * kx;
+		// Two columns that cannot hold the widest label beside a usable control stack into one.
+		const float widest = controlsPage ? ImGui::CalcTextSize("JOYSTICK / HOTAS (EXPERIMENTAL)").x :
+			accessPage ? ImGui::CalcTextSize("Speak focused item (prototype)").x : 0.f;
+		const bool stack = lp.columns > 1 && widest > 0.f && colW < widest + 6.f * kx + gl::kMinControlW * kx;
+		if (stack) colW = available;
 		const float rowTop0 = ImGui::GetCursorPosY();
+		rowsTop = rowTop0;
+		rowGap = ImGui::GetStyle().ItemSpacing.y;
+		rowPitch = ImGui::GetFrameHeight() + rowGap;
 		for (int col = 0; col < lp.columns; ++col)
 		{
 			float labelW = colW * lm.labelFrac;
-			if (smallScreen)
 			{
-				// Controls get at least half the column; only a longer label may push them right.
+				// Controls get at least half the column on a small screen; a label longer than its share pushes them right on any screen.
 				float need = 0.f;
 				const auto note = [&](const char* s) { need = std::max(need, ImGui::CalcTextSize(s).x); };
 				for (int gi = 0; gi < lp.cols[col].count; ++gi)
@@ -968,9 +1177,13 @@ void OptionsGraphics::drawPanel()
 					if (gg == gl::Group::Gamepad) { for (int a = 0; a < gos::gamepad::kActionCount; ++a) note(gos::gamepad::kActionNames[a]); note("Gamepad"); note("JOYSTICK / HOTAS (EXPERIMENTAL)"); }
 					for (const gp::Row& row : gp::kRows) if (gl::rowGroup(row) == gg) note(row.label);
 				}
-				labelW = std::min(colW - gl::kMinControlW * kx, std::max(colW * 0.5f, need + 6.f * kx));
+				if (smallScreen)
+					labelW = std::min(colW - gl::kMinControlW * kx, std::max(colW * 0.5f, need + 6.f * kx));
+				else if (need + 6.f * kx > labelW)
+					labelW = std::min(colW - gl::kMinControlW * kx, need + 6.f * kx);
 			}
-			ImGui::SetCursorPos(ImVec2(ImGui::GetStyle().WindowPadding.x + col * (colW + colGap), rowTop0));
+			if (!stack)
+				ImGui::SetCursorPos(ImVec2(std::floor(ImGui::GetStyle().WindowPadding.x + col * (colW + colGap)), rowTop0));
 			ImGui::BeginGroup();
 			for (int gi = 0; gi < lp.cols[col].count; ++gi)
 			{
@@ -988,6 +1201,7 @@ void OptionsGraphics::drawPanel()
 				const auto beginRow = [&](const char* label, const char* rowHelp) {
 					ImGui::PushID(label);
 					const ImVec2 a = ImGui::GetCursorScreenPos();
+					if (rowCount < 64 && (rowCount == 0 || ImGui::GetCursorPosY() > rowTops[rowCount - 1] + 1.f)) rowTops[rowCount++] = ImGui::GetCursorPosY();
 					ImGui::AlignTextToFramePadding();
 					ImGui::TextUnformatted(label);
 					ImGui::SameLine(0.f, 0.f);
@@ -1004,11 +1218,11 @@ void OptionsGraphics::drawPanel()
 					if (numResolutionModes > 0)
 					{
 						const int sel = resolutionList.GetSelectedItem();
-						const bool none = sel < 0 || sel >= numResolutionModes;   // no entry is the size in effect: none is shown as current
-						if (comboOpen("##v", none ? "" : resolutionModesStr[sel].get()))
+						const bool unset = sel < 0 || sel >= numResolutionModes;   // no entry is the size in effect: none is shown as current
+						if (comboOpen("##v", unset ? "" : resolutionModesStr[sel].get()))
 						{
-														for (int i = 0; i < numResolutionModes; ++i)
-								if (ImGui::Selectable(resolutionModesStr[i].get(), !none && i == sel)) resolutionList.SelectItem(i);
+							for (int i = 0; i < numResolutionModes; ++i)
+								if (ImGui::Selectable(resolutionModesStr[i].get(), !unset && i == sel)) resolutionList.SelectItem(i);
 							comboClose();
 						}
 					}
@@ -1048,7 +1262,9 @@ void OptionsGraphics::drawPanel()
 						{
 							const auto* card = static_cast<const aTextListItem*>(cardList.ListBox().GetItem(0));
 							ImGui::AlignTextToFramePadding();
+							ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + colW - labelW);
 							ImGui::TextUnformatted(card->getText());
+							ImGui::PopTextWrapPos();
 						}
 						else if (cards > 1)
 						{
@@ -1096,7 +1312,12 @@ void OptionsGraphics::drawPanel()
 					{
 						int mode = fullScreenSel ? 1 : 0;
 						static const char* const kModes[] = {"Windowed", "Fullscreen"};
-						if (ImGui::Combo("##v", &mode, kModes, 2)) fullScreenSel = mode != 0;
+						if (comboOpen("##v", kModes[mode]))
+						{
+							for (int m = 0; m < 2; ++m)
+								if (ImGui::Selectable(kModes[m], m == mode)) fullScreenSel = m != 0;
+							comboClose();
+						}
 					}
 					endRow();
 				}
@@ -1105,8 +1326,10 @@ void OptionsGraphics::drawPanel()
 					const gp::Row& row = gp::kRows[i];
 					if (gl::rowGroup(row) != grp)
 						continue;
-					if (std::string_view(row.key) == "UpdatedTrees" && !ModelOverrideRegistry::instance().hasTreeModels())
+					if ((row.rb == &mc2::options::RenderOptions::updatedTrees || row.rb == &mc2::options::RenderOptions::restoredLeaves) && !ModelOverrideRegistry::instance().hasTreeModels())
 						continue;   // no tree models installed: the option would change nothing
+					if (std::string_view(row.key) == "RestoredLeaves" && !ModelOverrideRegistry::instance().resolve("snag", "pine"))
+						continue;   // the new trees are not installed
 					if (gp::rowUnavailable(row.key, menuStyleArtPresent(), openOpts.autosave))
 						continue;   // cannot work in this install: not offered, the saved value stays
 					beginRow(row.label, row.help);
@@ -1117,19 +1340,25 @@ void OptionsGraphics::drawPanel()
 					if (showApplies)
 						ImGui::SetNextItemWidth(colW - labelW - appliesW);
 					const auto sliderFloat = [&]( float& value, float lo, float hi, auto&& text ) {
-						const float valueW = ImGui::CalcTextSize( "00000 nits" ).x + 4.f * kx;
-						// The slider keeps a usable travel: in a narrow column (small screen, large text) the value drops to its own line.
+						// A plain number needs less room than "1800 nits": the slider stays long enough for the value to stand right of it.
+						char sizing[32];
+						text( std::isfinite( value ) ? value : lo, sizing, sizeof sizing );
+						const float valueW = ImGui::CalcTextSize( std::strlen( sizing ) > 6 ? "00000 nits" : "000.00" ).x + 4.f * kx + 14.f;
+						// The slider keeps a usable travel: only when even that is gone the value drops to its own line.
 						const float room = colW - labelW - ( showApplies ? appliesW : 0.f );
-						const bool stacked = room - valueW < 120.f * kx;
+						const bool stacked = room - valueW < 40.f * kx;
 						ImGui::SetNextItemWidth( std::max( 1.f, stacked ? room : room - valueW ) );
 						// A typed value (Ctrl-click) is held to the slider range; a non-finite one falls to the low end.
-						const bool moved = ImGui::SliderFloat( "##v", &value, lo, hi, "", ImGuiSliderFlags_AlwaysClamp );
+						bool moved = mcui::slider( "##v", &value, lo, hi );
 						if ( !std::isfinite( value ) ) value = lo;
 						char shown[32];
 						text( value, shown, sizeof shown );
 						if ( !stacked ) ImGui::SameLine( 0.f, 4.f * kx );
-						ImGui::AlignTextToFramePadding();
-						ImGui::TextUnformatted( shown );
+						char least[32];
+						text( lo, least, sizeof least );
+						char most[32];
+						text( hi, most, sizeof most );
+						moved |= mcui::number( "##n", &value, lo, hi, shown, valueW - 4.f * kx, std::strcmp( least, "Auto" ) == 0, most );
 						return moved;
 					};
 					if (row.ctl == gp::Ctl::Check)
@@ -1137,12 +1366,14 @@ void OptionsGraphics::drawPanel()
 						bool v = gp::rowValue(row, opts, toggles) != 0;
 						const bool unsupported = gp::rowNeedsRayTracing(row) && !mc2::options::rtSupported();
 						if (unsupported) ImGui::BeginDisabled();
-						if (ImGui::Checkbox("##v", &v)) { gp::setRowValue(row, opts, toggles, v ? 1 : 0); changed = true; }
+						if (mcui::checkbox("##v", &v, unsupported)) { gp::setRowValue(row, opts, toggles, v ? 1 : 0); changed = true; }
 						if (unsupported)
 						{
 							ImGui::EndDisabled();
 							ImGui::SameLine();
+							ImGui::PushTextWrapPos(0.f);
 							ImGui::TextColored(amberDim, "%s", gl::unsupportedNote());
+							ImGui::PopTextWrapPos();
 							if (ImGui::IsItemHovered() || ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) help = "Not supported by this graphics card.";
 						}
 					}
@@ -1191,12 +1422,20 @@ void OptionsGraphics::drawPanel()
 							} );
 						else
 						{
+							// The scale and upscaler from before a typed entry: Escape brings both back.
+							static float scaleBefore = 0.f;
+							static int upscalerBefore = 0;
+							const bool scaleRow = std::string_view(row.key) == "RenderScale";
+							if ( scaleRow && !mcui::typing() ) { scaleBefore = v; upscalerBefore = opts.upscaler; }
 							const bool moved = sliderFloat( v, row.lo, row.hi, [hi = row.hi]( float value, char* out, std::size_t size ) {
 								std::snprintf( out, size, hi > 10.f ? "%.0f" : "%.2f", static_cast<double>( value ) );
 							} );
 							changed |= moved;
-							if ( moved && std::string_view(row.key) == "RenderScale" )
+							if ( moved && scaleRow )
+							{
+								if ( v == scaleBefore ) opts.upscaler = upscalerBefore;
 								gp::reconcileUpscaler( opts );   // a new scale replaces the FSR ratio: back to Spatial
+							}
 						}
 					}
 					if (showApplies)
@@ -1240,20 +1479,18 @@ void OptionsGraphics::drawPanel()
 					{
 						beginRow(gpad::kActionNames[a], "Click, then press the pad button for this action. Click again to cancel. Sticks are fixed: left stick moves, right stick aims or moves the cursor.");
 						const bool waiting = padRebind == a;
-						ImGui::PushStyleColor(ImGuiCol_Button, waiting ? ImVec4(0.6f, 0.32f, 0.f, 1.f) : field);
 						const char* const shownButton = waiting ? "press a button..." : gpad::sourceLabel(gpad::g_bindings.src[static_cast<size_t>(a)]);
-						if (ImGui::Button(shownButton, ImVec2(colW - labelW, 0.f)))
+						if (mcui::button(shownButton, ImVec2(colW - labelW, 0.f), waiting))
 						{
 							padRebind = waiting ? -1 : a;
 							padWaitReleased = false;
 						}
-						ImGui::PopStyleColor();
 						endRow();
 						if (a == gpad::kTakeMech && !padRejectNote.empty())
 							ImGui::TextColored(amberDim, "%s", padRejectNote.c_str());
 					}
 					beginRow("Gamepad", "Puts every pad button back to its shipped action.");
-					if (ImGui::Button("RESET PAD", ImVec2(colW - labelW, 0.f)))
+					if (mcui::button("RESET PAD", ImVec2(colW - labelW, 0.f)))
 					{
 						gpad::g_bindings = gpad::kDefaultBindings;
 						prefs.gamepadBindings[0] = '\0';
@@ -1264,7 +1501,7 @@ void OptionsGraphics::drawPanel()
 					endRow();
 					namespace gjoy = gos::joystick;
 					beginRow("JOYSTICK / HOTAS (EXPERIMENTAL)", "A flight stick, throttle lever and pedals in pilot mode. Untested with real devices: please report the device name and what went wrong. Off opens no joystick. Use leg steering Keys to turn the legs with the stick.");
-					if (ImGui::Button(prefs.joystickOn == 1 ? "ON" : "OFF", ImVec2(colW - labelW, 0.f)))
+					if (mcui::button(prefs.joystickOn == 1 ? "ON" : "OFF", ImVec2(colW - labelW, 0.f), prefs.joystickOn == 1))
 					{
 						prefs.joystickOn = prefs.joystickOn == 1 ? 0 : 1;
 						gjoy::setEnabled(prefs.joystickOn == 1);   // the capture below needs the devices open now; NO puts it back through applyPrefs
@@ -1296,18 +1533,21 @@ void OptionsGraphics::drawPanel()
 							char label[48];
 							if (bind.index < 0) std::snprintf(label, sizeof label, "Unbound");
 							else std::snprintf(label, sizeof label, "%s %d%s", isAxis ? "axis" : "button", bind.index, bind.reversed ? " (reversed)" : "");
-							ImGui::PushStyleColor(ImGuiCol_Button, waiting ? ImVec4(0.6f, 0.32f, 0.f, 1.f) : field);
-							if (ImGui::Button(waiting ? (isAxis ? "move the axis..." : "press a button...") : label, ImVec2(colW - labelW - (isAxis ? 90.f * kx : 0.f), 0.f)))
+							// The Reverse box sits beside the button when the caption still fits, else under it.
+							const char* const caption = waiting ? (isAxis ? "move the axis..." : "press a button...") : label;
+							const float reverseW = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize("Reverse").x + btnGap;
+							const bool beside = isAxis && colW - labelW - reverseW >= ImGui::CalcTextSize(caption).x + 6.f * kx;
+							if (mcui::button(caption, ImVec2(colW - labelW - (beside ? reverseW : 0.f), 0.f), waiting))
 							{
 								joyRebind = waiting ? -1 : r;
 								if (joyRebind >= 0) gjoy::beginCapture();
 							}
-							ImGui::PopStyleColor();
 							if (isAxis)
 							{
-								ImGui::SameLine();
+								if (beside) ImGui::SameLine();
+								else ImGui::SetCursorPosX(ImGui::GetCursorPosX() + labelW);
 								bool rev = bind.reversed;
-								if (ImGui::Checkbox(("Reverse##joy" + std::to_string(r)).c_str(), &rev))
+								if (mcui::checkbox(("Reverse##joy" + std::to_string(r)).c_str(), &rev))
 								{
 									gjoy::g_bindings.axis[static_cast<size_t>(r)].reversed = rev;
 									std::snprintf(prefs.joystickBindings, sizeof(prefs.joystickBindings), "%s", gjoy::formatBindings(gjoy::g_bindings).c_str());
@@ -1321,7 +1561,7 @@ void OptionsGraphics::drawPanel()
 				if (grp == gl::Group::Display)
 				{
 					beginRow("Classic look", "Sets every look option to the original game's: Classic trees and buildings, stock concrete, no tone mapping, sky, weather or fog darkening, original beams, missiles and decals. Speed options are not changed.");
-					if (ImGui::Button("APPLY", ImVec2(colW - labelW, 0.f)))
+					if (mcui::button("APPLY", ImVec2(colW - labelW, 0.f)))
 					{
 						gp::applyClassicLook(opts);
 						changed = true;
@@ -1340,6 +1580,22 @@ void OptionsGraphics::drawPanel()
 			if (ImGui::IsKeyPressed(ImGuiKey_UpArrow) || (padNew & gos::gamepad::BTN_DUP)) dy -= step;
 			if (dy != 0.f) ImGui::SetScrollY(std::clamp(ImGui::GetScrollY() + dy, 0.f, ImGui::GetScrollMaxY()));
 		}
+		pageScrolls = ImGui::GetScrollMaxY() > 1.f;
+		if (pageScrolls && rowPitch > 4.f && !opened && ImGui::GetScrollY() > 1.f && !ImGui::IsMouseDown(0))   // the top is always a stop: snapping from it hid the page's heading
+		{
+			const float y = ImGui::GetScrollY(), maxY = ImGui::GetScrollMaxY();
+			// The window's bottom edge lands on the bottom of a row: the stops are where a real row boundary meets that edge (rows differ in height, a pitch multiple drifts).
+			const bool down = y >= lastScrollY;
+			float snapped = down ? maxY : 0.f;
+			for (int i = 0; i < rowCount; ++i)
+			{
+				const float stop = rowTops[i] - rowGap - winH;
+				if (stop < 0.f || stop > maxY) continue;
+				if (down ? stop >= y - .5f && stop < snapped : stop <= y + .5f && stop > snapped) snapped = stop;
+			}
+			if (std::fabs(snapped - y) > 1.f && y < maxY - 1.f) ImGui::SetScrollY(std::clamp(snapped, 0.f, maxY));
+		}
+		lastScrollY = ImGui::GetScrollY();
 		if (changed)
 		{
 			if (PlayerFrontEnd::saveRenderOptions && PlayerFrontEnd::saveRenderOptions(opts))
@@ -1760,64 +2016,91 @@ void OptionsAudio::drawExtraRows()
 	const SmallPage sp = smallPageOf(*this, "game.mcl_optionsaudio.button.reset_button");
 	const float fontReq = sp.isSmall ? static_cast<float>(rl::pageFontPx(11, ky, sp.uiS)) : 11.f * ky;
 	const float padY = sp.isSmall ? std::max(5.f * ky, (rl::kClickPx - fontReq) * 0.5f) : 5.f * ky;   // a row is at least 27 px
-	const ImVec4 amber(1.f, 0.54f, 0.f, 1.f), amberDim(1.f, 0.54f, 0.f, 0.45f), field(0.055f, 0.08f, 0.13f, 1.f);
+	const ImVec4 amber(1.f, 0.54f, 0.f, 1.f), amberDim(1.f, 0.54f, 0.f, 0.75f), clear(0.f, 0.f, 0.f, 0.f);
 	ImGui::SetNextWindowPos(ImVec2(px + 385.f * kx, py + 32.f * ky));
-	ImGui::SetNextWindowSize(ImVec2(215.f * kx, 120.f * ky));
-	ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.f, 0.f, 0.f, 0.f));
+	ImGui::SetNextWindowSize(ImVec2(215.f * kx, 220.f * ky));   // tall enough for a stacked label above each list at a large text size; it ends above DEFAULT
+	ImGui::PushStyleColor(ImGuiCol_WindowBg, clear);
 	ImGui::PushStyleColor(ImGuiCol_Text, amber);
-	ImGui::PushStyleColor(ImGuiCol_FrameBg, field);
-	ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.1f, 0.14f, 0.22f, 1.f));
-	ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.12f, 0.17f, 0.26f, 1.f));
-	ImGui::PushStyleColor(ImGuiCol_Border, amberDim);
-	ImGui::PushStyleColor(ImGuiCol_Button, field);
-	ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.03f, 0.04f, 0.07f, 0.98f));
-	ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.3f, 0.17f, 0.f, 1.f));
-	ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.45f, 0.25f, 0.f, 1.f));
+	ImGui::PushStyleColor(ImGuiCol_FrameBg, clear);   // the MC2 art (mcui::) is the frame
+	ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, clear);
+	ImGui::PushStyleColor(ImGuiCol_FrameBgActive, clear);
+	ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.41f, 0.44f, 0.48f, 1.f));
+	ImGui::PushStyleColor(ImGuiCol_Button, clear);
+	ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.f, 0.f, 0.f, 1.f));
+	ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.f, 0.18f, 0.33f, 1.f));
+	ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.f, 0.26f, 0.46f, 1.f));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(2.f * kx, 2.f * ky));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3.f * kx, padY));
 	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.f * kx, 27.f * ky));
-	ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.f);
+	ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 0.f);
 	if (ImGui::Begin("##options_audio_extra", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus))
 	{
 		ImFont* const font = static_cast<ImFont*>(GuiRuntime::FindUiFont("agency", static_cast<int>(fontReq)));
 		ImGui::PushFont(font);
-		const float labelW = sp.isSmall ? std::max(70.f * kx, ImGui::CalcTextSize("Output device").x + 8.f * kx) : 70.f * kx, comboW = 215.f * kx - labelW - 8.f * kx;
-		const auto comboOpen = [&](const auto id, const auto preview) {
-			if (!ImGui::BeginCombo(id, preview)) return false;
-			ImGui::PushFont(font);
-			return true;
-		};
-		const auto comboClose = [&]() { ImGui::PopFont(); ImGui::EndCombo(); };
+		const float labelW = std::max(70.f * kx, ImGui::CalcTextSize("Output device").x + 8.f * kx);
+		const float right = ImGui::GetContentRegionMax().x, tagW = ImGui::CalcTextSize("restart").x + 6.f * kx;
+		// Beside the label while a list can still show "System default", its arrow and the restart tag; otherwise the label sits above the list.
+		const bool stack = right - labelW < ImGui::CalcTextSize("System default").x + ImGui::GetFrameHeight() + 6.f * kx + tagW;
+		const float comboW = right - (stack ? ImGui::GetCursorPosX() : labelW);
+		if (stack) ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.f * kx, 4.f * ky));
 		ImGui::AlignTextToFramePadding();
 		ImGui::TextUnformatted("In background");
-		ImGui::SameLine(labelW);
+		if (!stack) ImGui::SameLine(labelW);
 		ImGui::SetNextItemWidth(comboW);
-		if (comboOpen("##bg", prefs.audioInBackground == 1 ? "Mute" : "Play"))
+		if (mcui::comboOpen("##bg", prefs.audioInBackground == 1 ? "Mute" : "Play", 0.f, font))
 		{
 			if (ImGui::Selectable("Play", prefs.audioInBackground != 1)) prefs.audioInBackground = 0;
 			if (ImGui::Selectable("Mute", prefs.audioInBackground == 1)) prefs.audioInBackground = 1;
-			comboClose();
+			mcui::comboClose();
 		}
 		gosAudio_SetBackgroundMute(prefs.audioInBackground == 1);   // live: alt-tab mutes at once
+		if (stack) ImGui::Dummy(ImVec2(1.f, 12.f * ky));
 		ImGui::AlignTextToFramePadding();
 		ImGui::TextUnformatted("Output device");
-		ImGui::SameLine(labelW);
 		const bool differs = openDevice != prefs.audioDevice;
-		ImGui::SetNextItemWidth(comboW - (differs ? ImGui::CalcTextSize("restart").x + 6.f * kx : 0.f));
-		if (comboOpen("##dev", prefs.audioDevice[0] ? prefs.audioDevice : "System default"))
+		if (stack && differs) { ImGui::SameLine(right - tagW); ImGui::TextColored(amberDim, "restart"); }   // beside the label
+		if (!stack) ImGui::SameLine(labelW);
+		ImGui::SetNextItemWidth(comboW - (differs && !stack ? tagW : 0.f));
+		if (mcui::comboOpen("##dev", prefs.audioDevice[0] ? prefs.audioDevice : "System default", 0.f, font))
 		{
 			if (ImGui::Selectable("System default", prefs.audioDevice[0] == '\0')) prefs.audioDevice[0] = '\0';
 			for (const std::string& n : deviceNames)
 				if (ImGui::Selectable(n.c_str(), n == prefs.audioDevice)) std::snprintf(prefs.audioDevice, sizeof(prefs.audioDevice), "%s", n.c_str());
-			comboClose();
+			mcui::comboClose();
 		}
-		if (differs) { ImGui::SameLine(0.f, 4.f * kx); ImGui::AlignTextToFramePadding(); ImGui::TextColored(amberDim, "restart"); }
+		if (differs && !stack) { ImGui::SameLine(0.f, 4.f * kx); ImGui::AlignTextToFramePadding(); ImGui::TextColored(amberDim, "restart"); }
+		if (stack) ImGui::PopStyleVar();
 		ImGui::PopFont();
 	}
 	ImGui::End();
+	// Each volume as a number that can be typed, right of its HIGH label.
+	static const char* const kVolume[5][2] = { { "slider.master_digital", "text.high_for_master_digital_volume" }, { "slider.music", "text.high_for_music_vol" },
+		{ "slider.sfx", "text.high_for_sfx_vol" }, { "slider.radio", "text.high_for_radio" }, { "slider.computer_message", "text.high_for_computer" } };
+	ImGui::PushFont(static_cast<ImFont*>(GuiRuntime::FindUiFont("agency", static_cast<int>(fontReq))));
+	const float numberW = std::max(40.f * kx, ImGui::CalcTextSize("100%").x + 14.f), numberH = ImGui::GetFrameHeight();
+	static int rawBefore[5];   // the exact volume from before a typed entry (0..255 is finer than whole percent)
+	for (int k = 0; k < 5; ++k)
+	{
+		const auto& [slider, label] = kVolume[k];
+		const std::string pre = "game.mcl_optionsaudio.";
+		float lx, ly, lw, lh;
+		if (!getDefsElementScreenRect(pre + label, lx, ly, lw, lh)) continue;
+		ImGui::SetNextWindowPos(ImVec2(px + 306.f * kx, ly + (lh - numberH) * 0.5f - 2.f * ky));
+		ImGui::SetNextWindowSize(ImVec2(numberW + 4.f * kx, numberH + 4.f * ky));
+		if (ImGui::Begin((std::string("##volume_") + slider).c_str(), nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBringToFrontOnFocus))
+		{
+			if (!mcui::typing()) rawBefore[k] = getDefsSliderValue(pre + slider);
+			const float now = std::round(getDefsSliderValue(pre + slider) * 100.f / 255.f);
+			float percent = now;
+			if (mcui::number("##n", &percent, 0.f, 100.f, (std::to_string(static_cast<int>(now)) + "%").c_str(), numberW))
+				setDefsSliderValue(pre + slider, percent == std::round(rawBefore[k] * 100.f / 255.f) ? rawBefore[k] : static_cast<int>(std::lround(percent * 255.f / 100.f)));
+		}
+		ImGui::End();
+	}
+	ImGui::PopFont();
 	ImGui::PopStyleVar(7);
 	ImGui::PopStyleColor(10);
 }
@@ -2173,22 +2456,22 @@ void OptionsGamePlay::drawUnitColors()
 	const gl::Rect reg = gl::kUnitColorsRegion;
 	ImGui::SetNextWindowPos(ImVec2(px + reg.x * kx, py + reg.y * ky));
 	ImGui::SetNextWindowSize(ImVec2(reg.w * kx, reg.h * ky));
-	const ImVec4 amber(1.f, 0.54f, 0.f, 1.f), amberDim(1.f, 0.54f, 0.f, 0.45f), field(0.055f, 0.08f, 0.13f, 1.f);
-	ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.f, 0.f, 0.f, 0.f));
+	const ImVec4 amber(1.f, 0.54f, 0.f, 1.f), amberDim(1.f, 0.54f, 0.f, 0.75f), clear(0.f, 0.f, 0.f, 0.f);
+	ImGui::PushStyleColor(ImGuiCol_WindowBg, clear);
 	ImGui::PushStyleColor(ImGuiCol_Text, amber);
-	ImGui::PushStyleColor(ImGuiCol_FrameBg, field);
-	ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.1f, 0.14f, 0.22f, 1.f));
-	ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.12f, 0.17f, 0.26f, 1.f));
-	ImGui::PushStyleColor(ImGuiCol_Border, amberDim);
-	ImGui::PushStyleColor(ImGuiCol_CheckMark, amber);
-	ImGui::PushStyleColor(ImGuiCol_SliderGrab, amber);
-	ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, ImVec4(1.f, 0.7f, 0.2f, 1.f));
-	ImGui::PushStyleColor(ImGuiCol_Button, field);
-	ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.3f, 0.17f, 0.f, 1.f));
-	ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.5f, 0.28f, 0.f, 1.f));
-	ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.03f, 0.04f, 0.07f, 0.98f));
-	ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.3f, 0.17f, 0.f, 1.f));
-	ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.45f, 0.25f, 0.f, 1.f));
+	ImGui::PushStyleColor(ImGuiCol_FrameBg, clear);   // the MC2 art (mcui::) is the frame
+	ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, clear);
+	ImGui::PushStyleColor(ImGuiCol_FrameBgActive, clear);
+	ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.41f, 0.44f, 0.48f, 1.f));
+	ImGui::PushStyleColor(ImGuiCol_CheckMark, clear);
+	ImGui::PushStyleColor(ImGuiCol_SliderGrab, clear);
+	ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, clear);
+	ImGui::PushStyleColor(ImGuiCol_Button, clear);
+	ImGui::PushStyleColor(ImGuiCol_ButtonHovered, clear);
+	ImGui::PushStyleColor(ImGuiCol_ButtonActive, clear);
+	ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.f, 0.f, 0.f, 1.f));
+	ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.f, 0.18f, 0.33f, 1.f));
+	ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.f, 0.26f, 0.46f, 1.f));
 	ImGui::PushStyleColor(ImGuiCol_Separator, amberDim);
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.f, 0.f));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
@@ -2196,7 +2479,7 @@ void OptionsGamePlay::drawUnitColors()
 	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3.f * kx, gl::metrics().framePadY * ky));
 	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(2.f * kx, 1.5f * ky));
 	ImGui::PushStyleVar(ImGuiStyleVar_ItemInnerSpacing, ImVec2(2.f * kx, 2.f * ky));
-	ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.f);
+	ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 0.f);
 	// Larger text makes the slider frames taller than the row pitch: the rows spread (grow page units per row), the lower controls follow,
@@ -2237,16 +2520,13 @@ void OptionsGamePlay::drawUnitColors()
 				const bool hovered = ImGui::IsItemHovered(), focused = ImGui::IsItemFocused();
 				ImGui::PopID();
 				const bool active = colorTab == tab;
-				dl->AddRectFilled(a, b, IM_COL32(12, 18, 30, 255));
+				const mc2::chrome::Box fb{a.x, a.y, b.x - a.x, b.y - a.y};
+				mc2::chrome::button(fb, {hovered, false, false, active, focused}, nullptr, 0.f, dl);   // steel bezel; the chosen field carries the amber marks
 				dl->AddText(ImVec2(a.x + 4.f * kx, a.y + 3.f * ky), amberU, label);
-				const ImVec2 ca(a.x + 4.f * kx, a.y + 16.f * ky), cb(b.x - 4.f * kx, b.y - 4.f * ky);
+				// The swatch starts below the caption even when a larger text size makes the caption taller than the authored 13 units.
+				const ImVec2 ca(a.x + 4.f * kx, a.y + std::max(16.f * ky, fontPx + 4.f * ky)), cb(b.x - 4.f * kx, b.y - 4.f * ky);
 				dl->AddRectFilled(ca, cb, colorToImU32(rects[tab == 0 ? 36 : 37].getColor()));
 				dl->AddRect(ca, cb, IM_COL32(0, 0, 0, 140), 0.f, 0, lineW);
-				if (active) {
-					dl->AddRect(ImVec2(a.x - kx, a.y - ky), ImVec2(b.x + kx, b.y + ky), amberU, 0.f, 0, std::max(1.5f, 2.f * kx));
-					dl->AddRect(a, b, IM_COL32(255, 255, 255, 190), 0.f, 0, lineW);
-				} else
-					dl->AddRect(a, b, (hovered || focused) ? IM_COL32(230, 240, 255, 220) : amberDimU, 0.f, 0, lineW);
 				if (clicked)
 					colorTab = tab;
 			};
@@ -2266,15 +2546,9 @@ void OptionsGamePlay::drawUnitColors()
 				const long c = rects[4 + i].getColor();
 				dl->AddRectFilled(a, b, colorToImU32(c));
 				dl->AddRect(a, b, IM_COL32(0, 0, 0, 120), 0.f, 0, 1.f);
-				if (hovered)
-					dl->AddRect(ImVec2(a.x - kx, a.y - ky), ImVec2(b.x + kx, b.y + ky), IM_COL32(235, 243, 255, 230), 0.f, 0, lineW);
-				if (focused)
-					dl->AddRect(ImVec2(a.x - 1.5f * kx, a.y - 1.5f * ky), ImVec2(b.x + 1.5f * kx, b.y + 1.5f * ky), amberU, 0.f, 0, std::max(1.5f, 1.5f * kx));
-				if (c == target) {
-					const ImVec2 oa(a.x - kx, a.y - ky), ob(b.x + kx, b.y + ky);
-					dl->AddRect(oa, ob, IM_COL32(0, 0, 0, 220), 0.f, 0, std::max(2.f, 2.f * kx));
-					dl->AddRect(oa, ob, IM_COL32(255, 255, 255, 255), 0.f, 0, std::max(1.f, 1.2f * kx));
-				}
+				// The true colour stays; hover, focus and the chosen swatch take the game's corner brackets.
+				if (hovered || focused || c == target)
+					mc2::chrome::corners({a.x - kx, a.y - ky, b.x - a.x + 2.f * kx, b.y - a.y + 2.f * ky}, dl);
 				if (clicked) {
 					rects[colorTab == 0 ? 36 : 37].setColor(c);
 					target = c;
@@ -2283,7 +2557,7 @@ void OptionsGamePlay::drawUnitColors()
 			}
 			ImGui::SetCursorScreenPos(P(static_cast<float>(gl::kCustomButton.x), static_cast<float>(gl::kCustomButton.y)));
 			ImGui::PushID(2000);
-			if (ImGui::Button("CUSTOM COLOR", S(static_cast<float>(gl::kCustomButton.w), static_cast<float>(gl::kCustomButton.h))))
+			if (mcui::button("CUSTOM COLOR", S(static_cast<float>(gl::kCustomButton.w), static_cast<float>(gl::kCustomButton.h))))
 				openColorPanel();
 			ImGui::PopID();
 		}
@@ -2291,8 +2565,7 @@ void OptionsGamePlay::drawUnitColors()
 		{
 			const float low = 4.f * grow;   // page units the controls below the Hex row move down
 			const ImVec2 ra = Pfixed(reg.x, reg.y), rb = Pfixed(reg.x + reg.w, reg.y + reg.h);
-			dl->AddRectFilled(ra, rb, IM_COL32(8, 10, 18, 250));
-			dl->AddRect(ra, rb, amberU, 0.f, 0, std::max(1.5f, 1.5f * kx));
+			mc2::chrome::panel({ra.x, ra.y, rb.x - ra.x, rb.y - ra.y}, dl);   // black field in the steel rails of the Load Map surround
 			dl->AddLine(P(reg.x + 4.f, 167.f), P(reg.x + reg.w - 4.f, 167.f), amberDimU, lineW);
 			dl->AddLine(P(reg.x + 4.f, 254.f + low), P(reg.x + reg.w - 4.f, 254.f + low), amberDimU, lineW);
 			const char* const tabLabel[2] = { "BASE", "STRIPE" };
@@ -2302,19 +2575,13 @@ void OptionsGamePlay::drawUnitColors()
 				const bool selected = colorTab == t;
 				ImGui::SetCursorScreenPos(P(static_cast<float>(tr.x), static_cast<float>(tr.y)));
 				ImGui::PushID(300 + t);
-				if (selected) {
-					ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.6f, 0.32f, 0.f, 1.f));
-					ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.f, 1.f, 1.f, 1.f));
-				}
-				if (ImGui::Button(tabLabel[t], S(static_cast<float>(tr.w), static_cast<float>(tr.h))))
+				if (mcui::button(tabLabel[t], S(static_cast<float>(tr.w), static_cast<float>(tr.h)), selected))
 				{
 					if (colorTab != t) {
 						colorTab = t;
 						colorHexEditing = false;
 					}
 				}
-				if (selected)
-					ImGui::PopStyleColor(2);
 				ImGui::PopID();
 			}
 			dl->AddText(P(150.f, gl::kColorPanelTab.y + (gl::kColorPanelTab.h - fontPx / ky) * 0.5f), amberU, "CUSTOM COLOR");
@@ -2327,22 +2594,51 @@ void OptionsGamePlay::drawUnitColors()
 			float* const hsv = colorHsv[colorTab];
 			const float frameH = ImGui::GetFrameHeight(), innerSp = ImGui::GetStyle().ItemInnerSpacing.x;
 			const float svPx = std::max(20.f * ky, std::min(gl::kColorWheel.h * ky, gl::kColorWheel.w * kx - frameH - innerSp));
-			ImGui::SetCursorScreenPos(P(static_cast<float>(gl::kColorWheel.x), static_cast<float>(gl::kColorWheel.y)));
+			const ImVec2 pickPos = P(static_cast<float>(gl::kColorWheel.x), static_cast<float>(gl::kColorWheel.y));
+			// ImGui's picker keeps the mathematics and the hit areas; the bezel goes under it and the markers over it (geometry as ColorPicker4 draws it).
+			const float wheelOuter = svPx * 0.5f, wheelThick = svPx * 0.08f, wheelInner = wheelOuter - wheelThick;
+			const ImVec2 wheelC(pickPos.x + (svPx + frameH) * 0.5f, pickPos.y + svPx * 0.5f);
+			const ImU32 steelU = IM_COL32(104, 112, 122, 255);
+			dl->AddCircleFilled(wheelC, wheelOuter + 3.f * ky, IM_COL32_BLACK, 48);
+			dl->AddCircle(wheelC, wheelOuter + 2.f * ky, steelU, 48, std::max(2.f, 2.5f * ky));
+			ImGui::SetCursorScreenPos(pickPos);
 			ImGui::SetNextItemWidth(svPx + frameH + innerSp);
 			const ImGuiColorEditFlags wheelFlags = ImGuiColorEditFlags_PickerHueWheel | ImGuiColorEditFlags_InputHSV |
 				ImGuiColorEditFlags_NoAlpha | ImGuiColorEditFlags_NoSidePreview | ImGuiColorEditFlags_NoInputs |
 				ImGuiColorEditFlags_NoOptions | ImGuiColorEditFlags_NoLabel | ImGuiColorEditFlags_NoTooltip;
 			if (ImGui::ColorPicker3("##wheel", hsv, wheelFlags))
 				pushPanelColor();
+			{
+				dl->AddCircle(wheelC, wheelInner - 0.5f, steelU, 48, std::max(1.5f, 1.5f * ky));
+				const auto reticle = [&](ImVec2 c, float r) {   // the game's targeting mark over ImGui's round marker
+					dl->AddCircleFilled(c, r + 1.5f, IM_COL32_BLACK, 20);
+					dl->AddCircle(c, r, amberU, 20, std::max(1.f, r * 0.2f));
+					for (const ImVec2 d : {ImVec2(1.f, 0.f), ImVec2(-1.f, 0.f), ImVec2(0.f, 1.f), ImVec2(0.f, -1.f)})
+						dl->AddLine(ImVec2(c.x + d.x * r * 0.4f, c.y + d.y * r * 0.4f), ImVec2(c.x + d.x * r * 1.4f, c.y + d.y * r * 1.4f), amberU, std::max(1.f, r * 0.2f));
+				};
+				const float ca = std::cos(hsv[0] * 6.2831853f), sa = std::sin(hsv[0] * 6.2831853f);
+				const auto rot = [&](float x, float y) { return ImVec2(wheelC.x + x * ca - y * sa, wheelC.y + x * sa + y * ca); };
+				const float triR = wheelInner - static_cast<float>(static_cast<int>(svPx * 0.027f));
+				const ImVec2 tra = rot(triR, 0.f), trb = rot(triR * -0.5f, triR * -0.866025f), trc = rot(triR * -0.5f, triR * 0.866025f);
+				const float s = std::clamp(hsv[1], 0.f, 1.f), v = std::clamp(hsv[2], 0.f, 1.f);
+				const ImVec2 lo(trc.x + (tra.x - trc.x) * s, trc.y + (tra.y - trc.y) * s);
+				reticle(ImVec2(wheelC.x + ca * (wheelInner + wheelOuter) * 0.5f, wheelC.y + sa * (wheelInner + wheelOuter) * 0.5f), std::max(3.5f, wheelThick * 0.65f));
+				reticle(ImVec2(lo.x + (trb.x - lo.x) * (1.f - v), lo.y + (trb.y - lo.y) * (1.f - v)), std::max(3.f, wheelThick * 0.5f));
+			}
 
 			const auto sliderRow = [&](int row, const char* label, float& value, float lo, float hi, const char* fmt)
 			{
 				const float y = static_cast<float>(gl::kColorRowY + row * gl::kColorRowPitch) + row * grow;
 				dl->AddText(P(static_cast<float>(gl::kColorControlsX), y + (frameH - fontPx) * 0.5f / ky), amberU, label);
 				ImGui::SetCursorScreenPos(P(static_cast<float>(gl::kColorControlsX + gl::kColorLabelW), static_cast<float>(y)));
-				ImGui::SetNextItemWidth(static_cast<float>(gl::kColorControlsW - gl::kColorLabelW) * kx);
+				const float boxW = ImGui::CalcTextSize("360 deg").x + 14.f;
+				ImGui::SetNextItemWidth(static_cast<float>(gl::kColorControlsW - gl::kColorLabelW) * kx - boxW - 4.f * kx);
 				ImGui::PushID(500 + row);
-				const bool changed = ImGui::SliderFloat("##sv", &value, lo, hi, fmt);
+				bool changed = mcui::slider("##sv", &value, lo, hi);
+				char shown[32];
+				std::snprintf(shown, sizeof shown, fmt, static_cast<double>(value));
+				ImGui::SameLine(0.f, 4.f * kx);
+				changed |= mcui::number("##sn", &value, lo, hi, shown, boxW);
 				ImGui::PopID();
 				return changed;
 			};
@@ -2370,6 +2666,8 @@ void OptionsGamePlay::drawUnitColors()
 			ImGui::SetCursorScreenPos(P(static_cast<float>(gl::kColorControlsX + gl::kColorLabelW), hexY));
 			ImGui::SetNextItemWidth(static_cast<float>(gl::kColorControlsW - gl::kColorLabelW) * kx);
 			ImGui::PushID(77);
+			const mc2::chrome::Box hexBox = mcui::nextBox(0.f, 0.f);
+			mc2::chrome::edit(hexBox, {mcui::stateOf(hexBox).hot, false, false, false, colorHexEditing}, dl);
 			const bool hexChanged = ImGui::InputText("##hex", colorHex, sizeof(colorHex),
 				ImGuiInputTextFlags_CharsHexadecimal | ImGuiInputTextFlags_CharsUppercase | ImGuiInputTextFlags_AutoSelectAll);
 			colorHexEditing = ImGui::IsItemActive();
@@ -2398,14 +2696,14 @@ void OptionsGamePlay::drawUnitColors()
 			}
 			ImGui::SetCursorScreenPos(P(static_cast<float>(gl::kColorOkButton.x), static_cast<float>(gl::kColorOkButton.y) + low));
 			ImGui::PushID(400);
-			if (ImGui::Button("OK", S(static_cast<float>(gl::kColorOkButton.w), static_cast<float>(gl::kColorOkButton.h)))) {
+			if (mcui::button("OK", S(static_cast<float>(gl::kColorOkButton.w), static_cast<float>(gl::kColorOkButton.h)))) {
 				colorPanelOpen = false;
 				colorHexEditing = false;
 			}
 			ImGui::PopID();
 			ImGui::SetCursorScreenPos(P(static_cast<float>(gl::kColorCancelButton.x), static_cast<float>(gl::kColorCancelButton.y) + low));
 			ImGui::PushID(401);
-			if (ImGui::Button("CANCEL", S(static_cast<float>(gl::kColorCancelButton.w), static_cast<float>(gl::kColorCancelButton.h))))
+			if (mcui::button("CANCEL", S(static_cast<float>(gl::kColorCancelButton.w), static_cast<float>(gl::kColorCancelButton.h))))
 				cancelColorPanel();
 			ImGui::PopID();
 			if (scrolls) {   // the extent the scrolling window measures
@@ -2499,7 +2797,7 @@ void OptionsGamePlay::update()
 
 	LogisticsScreen::update();
 
-	if (colorPanelOpen && gos_GetKeyStatus(KEY_ESCAPE) == KEY_PRESSED)
+	if (colorPanelOpen && gos_GetKeyStatus(KEY_ESCAPE) == KEY_PRESSED && !mcui::typing())
 		cancelColorPanel();
 	if (hasDefsUiPage() && ImGui::GetCurrentContext() != nullptr)
 		return;

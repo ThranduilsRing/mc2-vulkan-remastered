@@ -154,6 +154,28 @@ def stage_tree_pack(dest: Path, pack: Path, repo: Path = REPO) -> int:
     return count + 1
 
 
+def stage_canopy_pack(dest: Path, pack: Path, pins: Path = REPO / "scripts/release-canopy-pack.sha256") -> int:
+    """The new trees (mods/remastered-trees): exactly the accepted files, each checked against the pin file. Anything missing, extra or
+    different stops the cut: without the pack the game silently draws the old trees."""
+    want = {name: digest for digest, name in (line.split(maxsplit=1) for line in pins.read_text(encoding="utf-8").splitlines() if line.strip())}
+    have = {p.relative_to(pack).as_posix() for p in pack.rglob("*") if p.is_file()} if pack.is_dir() else set()
+    wrong = sorted(have ^ set(want)) or [name for name in sorted(want) if sha256(pack / name) != want[name]]
+    if wrong or not want:
+        raise SystemExit(f"[incremental] FAIL: {pack} is not the accepted tree pack ({len(wrong)} file(s): {', '.join(wrong[:3])})")
+    target = dest / "mods/remastered-trees"
+    shutil.rmtree(target, ignore_errors=True)
+    for name in sorted(want):
+        (target / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(pack / name, target / name)
+    print(f"[incremental] new trees staged and verified: {len(want)} files under mods/remastered-trees", flush=True)
+    return len(want)
+
+
+def cmd_canopy_pack(args) -> int:
+    stage_canopy_pack(args.dest, args.pack)
+    return 0
+
+
 def cmd_tree_pack(args) -> int:
     stage_tree_pack(args.dest, args.pack)
     return 0
@@ -235,9 +257,10 @@ def stage_late_data(stage: Path, late_dir: Path) -> None:
     """Add the data files that land after the inputs froze (the sand layer) to the staged base data, sha-verified.
     Missing is fatal when this engine uses the layer: the shore would fall back to dirt."""
     for rel, expected in release_packer.LATE_DATA.items():
-        source = late_dir / Path(rel).name
+        ground = rel in release_packer.ground_look_files()   # these lie in their folder as in the game: dirt_L.ktx2 is a name of two sets
+        source = Path(os.environ.get("MC2_RELEASE_GROUND_DIR", release_packer.GROUND_LOOK_DIR)) / rel if ground else late_dir / Path(rel).name
         if not source.is_file():
-            if release_packer.engine_uses_sand_layer():
+            if ground or release_packer.engine_uses_sand_layer():
                 raise SystemExit(f"[incremental] FAIL: this engine uses {rel} but {source} does not exist")
             print(f"[incremental] late data {rel}: not staged (the engine does not use it and {source} is absent)")
             continue
@@ -438,6 +461,9 @@ def main(argv=None) -> int:
     tree = sub.add_parser("tree-pack")
     tree.add_argument("--pack", type=Path, required=True)
     tree.add_argument("--dest", type=Path, required=True, help="a data root's parent: files land in <dest>/data/tree_maker")
+    canopy = sub.add_parser("canopy-pack")
+    canopy.add_argument("--pack", type=Path, required=True)
+    canopy.add_argument("--dest", type=Path, required=True, help="the engine stage: files land in <dest>/mods/remastered-trees")
     content = sub.add_parser("content")
     content.add_argument("--lane", type=Path, required=True)
     content.add_argument("--camp", type=Path, required=True)
@@ -462,7 +488,7 @@ def main(argv=None) -> int:
     if args.cmd == "require-omni":
         require_omni(args.omni)
         return 0
-    return {"lane": cmd_lane, "content": cmd_content, "check": cmd_check, "tree-pack": cmd_tree_pack}[args.cmd](args)
+    return {"lane": cmd_lane, "content": cmd_content, "check": cmd_check, "tree-pack": cmd_tree_pack, "canopy-pack": cmd_canopy_pack}[args.cmd](args)
 
 
 if __name__ == "__main__":

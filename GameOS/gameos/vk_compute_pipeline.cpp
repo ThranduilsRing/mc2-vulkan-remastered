@@ -22,7 +22,8 @@ void clog(const char* fmt, ...) {
 }
 }  // namespace
 
-bool ComputePipeline::create(VkDevice device, std::string_view spvPath, const std::vector<ComputeBinding>& bindings, std::string_view name, bool logFailures) {
+bool ComputePipeline::create(VkDevice device, std::string_view spvPath, const std::vector<ComputeBinding>& bindings, std::string_view name, bool logFailures,
+                             std::span<const VkDescriptorSetLayout> sets123) {
     bindings_ = bindings;
     module_ = OwnedShaderModule(device, vk_island_util::loadSpv(device, spvPath, logFailures ? clog : nullptr));
     if (!module_) return false;
@@ -46,8 +47,10 @@ bool ComputePipeline::create(VkDevice device, std::string_view spvPath, const st
     VkPipelineLayoutCreateInfo plci{};
     plci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
     const VkDescriptorSetLayout dslHandle = dsl_.get();
-    plci.setLayoutCount = 1;
-    plci.pSetLayouts = &dslHandle;
+    std::vector<VkDescriptorSetLayout> setLayouts{dslHandle};
+    setLayouts.insert(setLayouts.end(), sets123.begin(), sets123.end());
+    plci.setLayoutCount = static_cast<uint32_t>(setLayouts.size());
+    plci.pSetLayouts = setLayouts.data();
     if (!mc2vk::create(layout_, device, [&](VkPipelineLayout* h) { return vkCreatePipelineLayout(device, &plci, nullptr, h); })) {
         if (logFailures) clog("%.*s: vkCreatePipelineLayout failed.", static_cast<int>(name.size()), name.data());
         return false;

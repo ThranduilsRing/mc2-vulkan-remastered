@@ -39,6 +39,10 @@ Remastered Trees (required choice):
                             data/tree_maker with the repo's mapping.json and verified by release_asset_guard.
   MC2_RELEASE_TREE_PACK=none   cut without a pack on purpose (data/tree_maker is removed). Unset = the cut stops before any work.
 
+New trees (required):
+  MC2_RELEASE_CANOPY_PACK=<dir>  the remastered-trees folder; every file is checked against scripts/release-canopy-pack.sha256 and
+                            staged under mods/remastered-trees.
+
 Baked ground detail (required):
   MC2_BAKED_DETAIL_SRC=<dir>   the ten files of tools/mc2texcook/baked_detail_set.sha256 (not in git; restore them with
                             scripts/restore_release_inputs.py --loose-pak <v0.4 paks/loose.mc2pak>). Each is checked against its pin
@@ -115,6 +119,7 @@ fi
 # Fail closed before any work: no tree pack choice would ship the previous trees, no baked set the old ground.
 : "${MC2_RELEASE_TREE_PACK:?set MC2_RELEASE_TREE_PACK to the cooked tree pack directory, or none to cut without one}"
 py -3 "$REPO/scripts/release_incremental.py" require-baked
+: "${MC2_RELEASE_CANOPY_PACK:?set MC2_RELEASE_CANOPY_PACK to the remastered-trees folder pinned in scripts/release-canopy-pack.sha256}"
 if [ -n "$PRIOR_ZIPS" ]; then
     [ -d "$PRIOR_ZIPS" ] || { echo "MC2_RELEASE_PRIOR_ZIPS not found: $PRIOR_ZIPS"; exit 1; }
     # Fail closed before any work: a cut without the Omnitech object tables silently yields a different campaigns zip.
@@ -277,6 +282,8 @@ promote_release_set() {   # $1=fresh cut dir  $2=release dir: replace the old se
 # Per-mission HDRI skies (owner 12-08 "yes B and D"): the cooked 8K BC6H tiers go into $DEPLOY/data/hdr so the packer carries them
 # (pack_assets.is_release_excluded_sky keeps *_8k/_4k.ktx2 and drops the 16K masters). Manifest-verified, never hand-copied.
 py -3 "$REPO/scripts/install_sky_tiers.py" "$DEPLOY" --tier "${MC2_RELEASE_SKY_TIER:-8}" || { echo "[sky] FAIL: sky tiers not installable"; exit 1; }
+# The new trees lie in the played install too: the pipeline seed below must record their shaders.
+py -3 "$REPO/scripts/release_incremental.py" canopy-pack --pack "$MC2_RELEASE_CANOPY_PACK" --dest "$DEPLOY"
 
 # Stage a clean tree we can shape, so we can exclude stock-resolution burnins
 # from gamedata without touching the deployed install.
@@ -325,6 +332,7 @@ for pack, needed in (('magic-ballistic-weapons', 'data/objects/compbas.csv'), ('
         shutil.copyfile(repo / name, target)
 shutil.copyfile(repo / 'release/notices/THIRD_PARTY_NOTICES.txt', engine / 'THIRD_PARTY_NOTICES.txt')
 PY
+py -3 "$REPO/scripts/release_incremental.py" canopy-pack --pack "$MC2_RELEASE_CANOPY_PACK" --dest "$STAGE/engine"
 
 # ---------- gamedata (packed into mc2-base-ptN.zip) ----------
 # Everything in DEPLOY/data/ except loose burnin .tga (never shipped; stock.mc2pak carries the stock-res fallback)

@@ -15,6 +15,7 @@ import argparse
 import concurrent.futures
 import fnmatch
 import hashlib
+import json
 import os
 import shutil
 import sys
@@ -43,8 +44,18 @@ VOLATILE_ENV = "MC2_RELEASE_VOLATILE"   # comma separated globs of late data fil
 # verifier. The accepted beach look needs the sand normal map; without it the shore falls back to dirt.
 SAND_LAYER = "data/terrain_layers/beach_sand_normal.ktx2"
 SAND_SHA256 = "20e6d023f3b477b79c8599bb71c548f06b645e8636bc7f3a44c0785f4ea6be51"
-LATE_DATA = {SAND_LAYER: SAND_SHA256}
+GROUND_LOOKS = "tools/mc2texcook/ground_look_inputs.txt"   # names the scanned ground layers and the stone meshes: every pinned row ships
+
+
+def ground_look_files() -> dict:
+    """rel -> sha256 of the untracked ground files, from tools/cooked_outputs.json: one table, so no file can be left out of a cut."""
+    table = json.loads((Path(__file__).resolve().parents[1] / "tools/cooked_outputs.json").read_text(encoding="utf-8"))
+    return {r["out"]: r["sha256"] for rows in table.values() if isinstance(rows, list) for r in rows if r.get("cook") == GROUND_LOOKS}
+
+
+LATE_DATA = {SAND_LAYER: SAND_SHA256, **ground_look_files()}
 TREE_MAKER_GLOB = "data/tree_maker/*"
+GROUND_LOOK_DIR = "E:/mc2-live/release-inputs/ground-looks-022"  # drive-path: ok release host default, overridden by MC2_RELEASE_GROUND_DIR; laid out as in the game
 LATE_DATA_DIR = "E:/mc2-live/release-inputs/shoreline-sand"  # drive-path: ok release host default, overridden by MC2_RELEASE_LATE_DIR
 REPO = Path(__file__).resolve().parents[1]
 # Interface remaster (the project owner's 4x art): loose TGAs shipped in data/art, one input folder + one pin file per set. UI art stays RGBA8

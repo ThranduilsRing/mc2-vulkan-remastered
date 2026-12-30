@@ -69,7 +69,8 @@ inline constexpr Row kRows[] = {
     {Section::AccessVisual, "Map colours", "Friend and foe colours on the tactical map for colour-blind players. Stock is the original red / green / blue. Applies at once.", Ctl::Choice, "IffPalette", nullptr, &RenderOptions::iffPalette, nullptr, nullptr, 0, 4, {"Stock", "Deuteranopia", "Protanopia", "Tritanopia"}},
     {Section::AccessVisual, "Map shapes", "Marks enemy blips on the tactical map with a diamond and neutral ones with a bar, so they read without colour. Applies at once.", Ctl::Check, "IffShapes", &RenderOptions::iffShapes},
     {Section::Display, "Remastered buildings (experimental)", "Experimental add-on, off by default. Loads the Remastered Buildings add-on when it is installed in mods/; restart the game after changing it.", Ctl::Check, "RemasteredBuildings", &RenderOptions::remasteredBuildings},
-    {Section::Display, "Trees", "Tree models and textures. Applies on mission load.", Ctl::Choice, "UpdatedTrees", &RenderOptions::updatedTrees, nullptr, nullptr, nullptr, 0, 2, {"Classic", "Remastered"}},
+    {Section::Display, "Trees", "Remastered: real leaves, needs ray tracing and a fast card (about RTX 3080, RTX 4070, RX 7800 XT). Applies on mission load.", Ctl::Choice, "UpdatedTrees", &RenderOptions::updatedTrees, nullptr, nullptr, nullptr, 0, 2, {"Classic", "Remastered"}},
+    {Section::Display, "High-detail trees", "Full leaves and needles on trees. Needs Trees: Remastered and Ray-traced sun shadows and a card with plenty of video memory. Applies after a restart.", Ctl::Check, "RestoredLeaves", &RenderOptions::restoredLeaves},
     {Section::Display, "Menu style", "Main-menu frame and buttons: Classic art, or rebuilt with a painted-metal material (clean or worn). Applies after a restart.", Ctl::Choice, "MenuStyle", nullptr, &RenderOptions::menuStyle, nullptr, nullptr, 0, 3, {"Classic", "Remastered: clean", "Remastered: worn"}},
     {Section::Display, "Pilot videos", "Show the pilot video clips in the force group bar. Applied when you press ACCEPT.", Ctl::Check, "PilotVideos", nullptr, nullptr, nullptr, &Toggles::pilotVideos},
     {Section::Display, "Pilot health bar", "Six pips above the pilot's portrait on the unit card, one per pilot health point: green, yellow at 4, red at 2.", Ctl::Check, "PilotHealthBar", &RenderOptions::pilotHealthBar},
@@ -79,7 +80,7 @@ inline constexpr Row kRows[] = {
     {Section::Quality, "Ray-traced sun shadows", "Sharp contact shadows under nearby props. Falls back to raster shadows on hardware without ray tracing.", Ctl::Check, "RtSunShadows", &RenderOptions::rtSunShadows},
     {Section::Quality, "Ray-traced tree shadows", "Nearby tree shadows follow moving leaves. Uses ray-traced sun shadows when supported.", Ctl::Check, "RtTreeShadows", &RenderOptions::rtTreeShadows},
     {Section::Quality, "Ray-traced lamp shadows", "At night, buildings, props and mechs block street, pole and building lamps. Uses ray-traced sun shadows when supported.", Ctl::Check, "RtLampShadows", &RenderOptions::rtLampShadows},
-    {Section::Quality, "Soft shadow edges", "Sun and moon shadow edges on the ground soften with distance from what casts them. Off keeps them sharp and traces the slower 16-ray penumbra on props.", Ctl::Check, "ShadowSoften", &RenderOptions::shadowSoften},
+    {Section::Quality, "Soft shadow edges", "Sun and moon shadow edges on the ground soften with distance from what casts them. Off keeps them sharp.", Ctl::Check, "ShadowSoften", &RenderOptions::shadowSoften},
     {Section::Quality, "Rendering budget", "How much memory bandwidth and shader work the scene may use.", Ctl::Choice, "BaseQuality", nullptr, &RenderOptions::baseQuality, nullptr, nullptr, 0, 3, {"Potato", "Low", "Normal"}},
     {Section::Quality, "Anti-aliasing", "SMAA is the default and has no motion smear. FSR native AA is temporal and may trail on fast movers.", Ctl::Choice, "SpatialAA", nullptr, &RenderOptions::spatialAA, nullptr, nullptr, 0, 5, {"Off", "SMAA", "FXAA", "CMAA2", "FSR native AA"}},
     {Section::Quality, "Sharpening", "Contrast-adaptive sharpening of the final image.", Ctl::Check, "PostCAS", &RenderOptions::postCas},
@@ -96,6 +97,7 @@ inline constexpr Row kRows[] = {
     {Section::Effects, "Ground ambient occlusion", "Darkens ambient light in hollows and ground crevices. Never affects direct sun.", Ctl::Check, "GroundAo", &RenderOptions::groundAo},
     {Section::Effects, "Grass", "The grass look on open ground: the turf colour and fine ground relief. Off is cheaper and plainer. Applies from the next mission.", Ctl::Check, "Grass", &RenderOptions::grass},
     {Section::Effects, "Ground pebbles", "Small scattered stones on open ground. Off removes them; the grass and terrain look are unchanged.", Ctl::Check, "GroundPebbles", &RenderOptions::groundPebbles},
+    {Section::Effects, "Grass blades", "Grass blades in clumps on grassy ground. Off draws the ground as before. Applies on mission load.", Ctl::Check, "GroundGrass", &RenderOptions::groundGrass},
     {Section::Effects, "Sky and weather", "Atmospheric haze, volumetric cloud shadows and authored mission weather. Off gives the classic sky, cloud shadows and rain; the mission lighting stays as it is.", Ctl::Check, "SkyWeather", &RenderOptions::skyWeather},
     {Section::Effects, "Fog of war darkening", "Terrain outside the visual range of your units is slightly darker. Off shows the whole map evenly lit.", Ctl::Check, "FogOfWarDarkening", &RenderOptions::fogOfWarDarkening},
     {Section::Effects, "Impact decals", "Scorch marks from weapon impacts. Low keeps fewer and no unit scars.", Ctl::Choice, "ImpactDecals", nullptr, &RenderOptions::impactDecals, nullptr, nullptr, 0, 3, {"Off", "Low", "Full"}},
@@ -200,6 +202,7 @@ inline void applyPreset(Preset p, RenderOptions& r, Toggles& t) {
     r.valleyFog = v.valleyFog; r.impactDecals = v.impactDecals; r.rtSunShadows = v.rtSunShadows; r.groundAo = v.groundAo;
     r.postCas = v.postCas; r.renderScale = v.renderScale;   // Soft and Lit particles are not applied by the Vulkan renderer: no preset touches them (the cfg keys still load)
     t.objectShadows = v.objectShadows; t.nonWeaponFx = v.nonWeaponFx; t.highObjectDetail = v.highObjectDetail;
+    if (p == Preset::Low) r.groundGrass = false;   // no preset turns it on: the card decides at start (prefs_io)
     reconcileUpscaler(r);
 }
 
@@ -216,6 +219,8 @@ struct ClassicEntry {
 inline constexpr ClassicEntry kClassicLook[] = {
     {nullptr, &RenderOptions::drawDistance, nullptr, 0},                   // Draw distance: Stock
     {&RenderOptions::updatedTrees, nullptr, nullptr, 0, 0.f, false},       // Trees: Classic
+    {&RenderOptions::restoredLeaves, nullptr, nullptr, 0, 0.f, false},     // High-detail trees: off
+    {&RenderOptions::groundGrass, nullptr, nullptr, 0, 0.f, false},        // Ground grass: off
     {&RenderOptions::remasteredBuildings, nullptr, nullptr, 0, 0.f, false}, // Remastered buildings: off
     {&RenderOptions::stockOverlayConcrete, nullptr, nullptr, 0, 0.f, true}, // Concrete: stock look on
     {nullptr, &RenderOptions::shorelineLook, nullptr, 0},                  // Shoreline: Current
@@ -326,9 +331,9 @@ enum class Applies { Now, Accept, NextMission, Restart };
 inline constexpr Applies rowApplies(const Row& row, int from, int to) {
     const std::string_view k = row.key;
     if (k == "ShadowQuality") return (from == 0 || to == 0) ? Applies::Restart : Applies::Now;
-    if (k == "StockOverlayConcrete" || k == "RemasteredBuildings" || k == "MenuStyle") return Applies::Restart;   // (the Video card and Monitor pickers are drawn by the screen and tag themselves Restart)
+    if (k == "StockOverlayConcrete" || k == "RemasteredBuildings" || k == "MenuStyle" || k == "RestoredLeaves") return Applies::Restart;   // (the Video card and Monitor pickers are drawn by the screen and tag themselves Restart)
     if (k == "TextureQuality" || k == "UpdatedTrees" || k == "CameraView") return Applies::NextMission;
-    if (k == "ScrollSpeedMult" || k == "ZoomSpeedMult" || k == "RotateSpeedMult" || k == "Grass" || k == "GroundPebbles" || k == "MaxZoomOut" || k == "ColourGrade") return Applies::NextMission;
+    if (k == "ScrollSpeedMult" || k == "ZoomSpeedMult" || k == "RotateSpeedMult" || k == "Grass" || k == "GroundPebbles" || k == "GroundGrass" || k == "MaxZoomOut" || k == "ColourGrade") return Applies::NextMission;
     if (row.tb) return Applies::Accept;
     return Applies::Now;
 }
@@ -348,7 +353,7 @@ inline bool rowDiffers(const Row& row, const RenderOptions& r, const Toggles& t,
     return rowValue(row, r, t) != rowValue(row, r0, t0);
 }
 
-// The ray-traced rows: forced off (and shown disabled) on a card without ray queries.
-inline bool rowNeedsRayTracing(const Row& row) { return row.rb == &RenderOptions::rtSunShadows || row.rb == &RenderOptions::rtTreeShadows; }
+// The rows that need ray queries: shown disabled on a card without them (the ray-traced ones are also forced off; full leaves need their shadows).
+inline bool rowNeedsRayTracing(const Row& row) { return row.rb == &RenderOptions::rtSunShadows || row.rb == &RenderOptions::rtTreeShadows || row.rb == &RenderOptions::restoredLeaves; }
 
 }  // namespace mc2::options::gfxpanel

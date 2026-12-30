@@ -273,6 +273,11 @@ long LogisticsPilotListBox::AddItem( std::unique_ptr<aListItem> pNewItem )
 
 	if ( pItem )
 	{
+		// Size the viewport to whole rows (height plus the spacing between rows) before the scroll range is computed.
+		const long pitch = static_cast<long>( pItem->height() ) + getSpaceBetweenItems();
+		if ( !itemCount && pitch > 0 && height() >= pitch )
+			resize( static_cast<long>( width() ), static_cast<long>( height() ) / pitch * pitch );
+
 		LogisticsPilot* pPilot = pItem->getPilot();
 		for ( int i = 0; i < itemCount; i++ )
 		{

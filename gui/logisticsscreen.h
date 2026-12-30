@@ -29,6 +29,7 @@ namespace UiDefs { class GameOSPage; }
 // stock cLoadString(helpTextID) path runs unchanged (byte-identical).
 extern const char* (*gEquipmentUiTextHook)(long stringId);
 extern std::string helpTextReason;
+constexpr long kHelpReasonOnly = 0x7ffffff0;	// a button without a help string whose only help is its reason (helpTextReason)
 /**************************************************************************************************
 CLASS DESCRIPTION
 LogisticsScreen:
@@ -75,6 +76,8 @@ class LogisticsScreen : public aObject
 	// allocated.  Use instead of init() when ImGui is the sole UI layer.
 	bool tryInitDefsOnly(const char* legacyFitPath);
 	bool useSoloMissionFrame(int mountX, int mountY, bool modsPanel);
+	int layoutFocus = -1;   // EXPERIMENTAL / CLASSIC switch: keyboard focus half (0, 1), -1 none
+	int layoutKeyActivation( bool allowed );
 
 	// Replace this screen's v2 page by a sibling file of the stock replacement (<stem><variant>.fit, e.g.
 	// mcl_mb_layout_classic.fit); the page key inside the file is unchanged, so every defs key keeps working.
@@ -169,6 +172,7 @@ class LogisticsScreen : public aObject
 	bool setDefsElementText(const std::string& key, const std::string& text);
 	bool setDefsElementTextColor(const std::string& key, unsigned int argb);
 	bool setDefsElementDisabled(const std::string& key, bool disabled);
+	bool setDefsElementLookDisabled(const std::string& key, bool lookDisabled);
 	bool setDefsElementHelpReason(const std::string& key, const std::string& reason);
 
 	// Runtime show/hide of a defs element by key (mirrors legacy statics[].

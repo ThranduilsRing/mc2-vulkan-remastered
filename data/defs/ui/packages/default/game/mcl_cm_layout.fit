@@ -1294,7 +1294,7 @@ GuiButton {
     buttonTemplate = "mission_select_next_with_corner_glyph_v1"
     linkedImageKey = "game.mission_selection.image.mcl_cm_2"
     editMode = "linked_control_with_independent_text"
-    textRect = "680,550,85,30"
+    textRect = "680,550,100,30"
     textRectMode = "explicit_legacy"
     textLegacyId = 27100
     textKey = "legacy.mc2res.27100"
@@ -1465,7 +1465,7 @@ GuiButton {
     legacyFontComment = "use AgencyFB14"
     font = "Agency Regular"
     fontStyle = "Regular"
-    fontSize = 14
+    fontSize = 17
     bold = false
     italic = false
     textAlign = "center"
@@ -2025,13 +2025,13 @@ GuiText {
     layer = "text"
     aliasOverride = "big header"
     sourceControlType = "CMTextEntry0"
-    rect = "18,12,220,24"
+    rect = "18,12,402,26"
     legacyLocalRect = "18,12,220,24"
     legacyRectSource = "xywh"
     uiPackage = "default"
     rectModel = "legacy_imgui.modern_rect_v1"
     controlRect = "18,12,220,24"
-    textRect = "18,12,220,24"
+    textRect = "18,12,402,26"
     textRectMode = "control_rect_fallback"
     textLegacyId = 27400
     textKey = "legacy.mc2res.27400"
@@ -2042,7 +2042,7 @@ GuiText {
     legacyFontId = 27401
     font = "Agency Regular"
     fontStyle = "Regular"
-    fontSize = 14
+    fontSize = 17
     bold = false
     italic = false
     textAlign = "left"
@@ -2174,13 +2174,13 @@ GuiText {
     layer = "text"
     aliasOverride = "cbills readout"
     sourceControlType = "CMTextEntry4"
-    rect = "367,12,220,24"
+    rect = "482,12,106,26"
     legacyLocalRect = "587,12,220,24"
     legacyRectSource = "xywh"
     uiPackage = "default"
     rectModel = "legacy_imgui.modern_rect_v1"
     controlRect = "367,12,220,24"
-    textRect = "367,12,220,24"
+    textRect = "482,12,106,26"
     textRectMode = "control_rect_fallback"
     textLegacyId = 0
     visible = false
@@ -2192,7 +2192,7 @@ GuiText {
     legacyFontId = 27408
     font = "Agency Regular"
     fontStyle = "Regular"
-    fontSize = 14
+    fontSize = 17
     bold = false
     italic = false
     textAlign = "right"

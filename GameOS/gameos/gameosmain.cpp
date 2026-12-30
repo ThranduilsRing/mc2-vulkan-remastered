@@ -1535,6 +1535,10 @@ int gameos_main(int argc, char** argv)
 #ifdef MC2_IMGUI
     if (!headless) GuiRuntime::Shutdown();
 #endif
+    // A shader compile running in the driver has to end before the device goes; on a first start that takes many seconds.
+    // The window is gone meanwhile, and the hang dump waits (it still comes after 60 s).
+    const graphics::HangLoadScope closing;
+    if (!headless) if (SDL_Window* const w = graphics::getSDLWindow()) SDL_HideWindow(w);
     if (!headless) gos_DestroyRenderer();   // headless: process exit frees the state-only renderer
     mc2::fmt::print_err("[SHUTDOWN] renderer end\n"); std::fflush(stderr);
 

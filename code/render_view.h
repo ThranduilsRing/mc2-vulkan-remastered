@@ -203,6 +203,11 @@ struct HudSnapshot {
     }
     std::vector<HudBlip> blips;
     std::vector<HudVtol> vtols;
+    std::vector<glm::vec3> moveGoalMarks;   // selected player units' current move goals, one per shared goal
+    std::vector<unsigned> moveGoalUnits;    // per goal: bit n set = the unit in bar slot n+1 walks there
+    std::vector<char> moveGoalRun;          // per goal: 1 = the order is a run, 0 = a walk (the mark gets a second chevron)
+    bool moveArrowOn = false;               // the big arrow of a move order just given (2 s), drawn in the goal marks' own form
+    glm::vec3 moveArrowPos{};
     bool home = false, ended = false, won = false;
     int objectiveStatus = 0, objectiveCount = 0;
     long resourcePoints = 0;
@@ -210,7 +215,8 @@ struct HudSnapshot {
     float timeLimit = 0;
     void clear() {   // keeps vector capacity (recycled frames)
         movers.clear(); roster.clear(); sensors.clear(); coverage.clear(); objectives.clear(); blips.clear(); vtols.clear();
-        fieldMarkers.clear();
+        fieldMarkers.clear(); moveGoalMarks.clear(); moveGoalUnits.clear(); moveGoalRun.clear();
+        moveArrowOn = false;
         home = ended = won = false; objectiveStatus = objectiveCount = 0; resourcePoints = rpCbills = 0; timeLimit = 0;
     }
     const HudMover& mover(const GameObject* object) const {

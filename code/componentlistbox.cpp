@@ -24,6 +24,7 @@ ComponentListBox.cpp			: Implementation of the ComponentListBox component.
 #include "../GameOS/gameos/input_capture_policy.h"
 #include "vfs.h"
 #include "logistics_ui_guards.h"
+#include "campaign_shell.h"
 
 std::unique_ptr<ComponentListItem> ComponentListItem::s_templateItem = nullptr;
 
@@ -45,10 +46,8 @@ ComponentListItem::ComponentListItem( LogisticsComponent* pComp )
 
 	if ( pComp )
 	{
-		name.setText( pComponent->getName() );
 		char numericText[32];
-		mc2::fmt::to_buf(numericText, "{:d}", mc2::fmt::as_i32(pComponent->getCost()));
-		costText.setText(  numericText  );
+		costText.setText( mc2::shell::grouped( std::to_string( pComponent->getCost() ) ) );
 		mc2::fmt::to_buf(numericText, "{:.0f}", pComponent->getHeat());
 		heatText.setText( numericText );
 		{	// tonnage: "2", "0.5", "16" (no trailing .0)
@@ -83,6 +82,9 @@ ComponentListItem::ComponentListItem( LogisticsComponent* pComp )
 		icon.moveTo( ox + R.icon.x, oy + R.icon.y );
 		name.moveTo( ox + R.name.x, oy + R.name.y );
 		name.resize( static_cast<long>(R.name.w), static_cast<long>(R.name.h) );
+		const std::string marked = pComponent->getName() + mc2::logistics_ui::rangeLetterSuffix( pComponent->getRangeType() );
+		// Always suffixed: the name is drawn in the smaller UI face, and a width test with the bitmap face (about twice as wide) hid every letter.
+		name.setText( marked );
 		heatIcon.moveTo( ox + R.heatIcon.x, oy + R.heatIcon.y );
 		heatText.moveTo( ox + R.heat.x, oy + R.heat.y );
 		costText.moveTo( ox + R.cost.x, oy + R.cost.y );
@@ -105,6 +107,12 @@ ComponentListItem::ComponentListItem( LogisticsComponent* pComp )
 		disabledText.resize( static_cast<long>(R.warn.w), static_cast<long>(R.warn.h) );
 		disabledText.moveTo( ox + R.warn.x, oy + R.warn.y );
 		disabledText.alignment = 2;
+		disabledText.setColor( 0xffffb04a );
+		warningPlate.bOutline = false;
+		warningPlate.moveTo( static_cast<long>(ox + R.iconOutline.x), static_cast<long>(oy + R.warn.y) );
+		warningPlate.resize( static_cast<long>(R.iconOutline.w), static_cast<long>(R.warn.h) );
+		warningPlate.setColor( 0xe0141210 );
+		warningPlate.showGUIWindow( false );
 
 
 		aObject::init( outline.left(), outline.top(), outline.width(), outline.height() );
@@ -115,6 +123,7 @@ ComponentListItem::ComponentListItem( LogisticsComponent* pComp )
 		addChild( &heatText );
 		addChild( &costIcon );
 		addChild( &heatIcon );
+		addChild( &warningPlate );
 		addChild( &disabledText );
 		addChild( &weightText );
 		addChild( &weightIcon );
@@ -215,6 +224,26 @@ void ComponentListItem::assignAnimation( FitIniFile& file, int whichChild, char 
 
 void ComponentListItem::render( )
 {
+	const bool showWarning = !disabledText.text.empty();
+	warningPlate.showGUIWindow( showWarning );
+	if ( showWarning && pComponent )
+	{
+		const mc2::mechlab_loc::ItemRects R = mc2::mechlab_loc::componentItemRects( pComponent->getComponentWidth(), pComponent->getComponentHeight() );
+		const unsigned long lineH = disabledText.font.height();
+		const unsigned long wrappedH = disabledText.font.height( disabledText.text.c_str(), static_cast<int>( disabledText.width() ) );
+		const long lines = lineH > 0 ? static_cast<long>( ( wrappedH + lineH - 1 ) / lineH ) : 1;
+		DWORD measuredW = 0, measuredH = 0;
+		disabledText.font.getSize( measuredW, measuredH, "Ag" );
+		const long linePx = measuredH > 0 ? static_cast<long>( measuredH ) : static_cast<long>( lineH );
+		// The mech-lab text bridge draws legacy labels at 1.3x; keep the band behind the whole word block.
+		long wordsH = static_cast<long>( static_cast<float>( lines * linePx ) * 1.3f + 0.5f );
+		if ( wordsH > disabledText.height() )
+			wordsH = static_cast<long>( disabledText.height() );
+		const long bandH = wordsH + 4;
+		const long bandY = globalY() + static_cast<long>( R.warn.y ) + ( static_cast<long>( R.warn.h ) - bandH ) / 2;
+		warningPlate.moveTo( static_cast<long>( globalX() + R.iconOutline.x ), bandY );
+		warningPlate.resize( static_cast<long>( R.iconOutline.w ), bandH );
+	}
 	aListItem::render();
 
 	// draw rects, these aren't children

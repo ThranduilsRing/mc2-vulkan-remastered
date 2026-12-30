@@ -24,6 +24,7 @@
 #include "../mclib/bdactor.h"   // TreeAppearance: a tree's shape box for the chase eye's blockers
 #include "../mclib/terrain_runtime.h"   // render-only guard for a cliff above the gameplay surface
 #include "gamecam.h"
+#include "controlgui.h"
 #include "render_view.h"
 #include "mover.h"
 #include "terrain.h"
@@ -47,6 +48,8 @@
 #include "GuiRuntime/PlayerFrontEnd.h"
 #include "GuiRuntime/PlayerSettings.h"
 #include "Gates/render_options.h"
+#include "GuiRuntime/GuiWindowPolicy.h"
+#include "iff_palette.h"
 #include "Gates/pilot_mouse.h"
 #include "../GameOS/gameos/gos_visual_capture.h"
 #include <imgui.h>
@@ -54,6 +57,7 @@
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <format>
 #include <vector>
 #include "terrobj.h"
 #include "terrain_dirty_queue.h"
@@ -777,6 +781,12 @@ void drawDoll(ImDrawList* dl, const HudRect& r, MechIcon* icon, bool rear) {
 	dl->AddImage(static_cast<ImTextureID>(static_cast<intptr_t>(tex)), ImVec2(x, y), ImVec2(x + w, y + h), ImVec2(u0, v0), ImVec2(u1, v1));
 }
 
+float hudWidth(std::string_view s, float fs) {
+	return s.empty() ? 0.0f : ImGui::GetFont()->CalcTextSizeA(fs, 1e6f, 0, s.data(), s.data() + s.size()).x;
+}
+
+std::string_view fitText(std::string_view s, float maxW, float fs);
+
 // Mech names for the info panels: the long name and the variant.
 std::string_view mechTitle(GameObjectPtr o, std::span<char> buf) {
 	if (BattleMech* bm = dynamic_cast<BattleMech*>(o)) {
@@ -789,25 +799,32 @@ std::string_view mechTitle(GameObjectPtr o, std::span<char> buf) {
 
 // Top-right target panel: name and variant, range, and front + rear dolls of the locked (else reticle) target.
 void drawTargetPanel(ImDrawList* dl, const HudLayout& L, GameObjectPtr t, float meters, bool locked, float fs, ImU32 shadow) {
-	const HudRect& r = L.targetInfo;
+	HudRect r = L.targetInfo;
 	const float u = L.u;
+	if (!t && ControlGui::instance && ControlGui::instance->isMoviePlaying()) {   // the comm video fills the top-right corner: the one-line panel goes under the compass
+		r.w = 330.0f * u; r.x = L.compass.x + (L.compass.w - r.w) * 0.5f; r.y = L.compass.y + L.compass.h + 40.0f * u;
+	}
 	// A target that is not a mech has no damage doll: its panel shrinks to the name and range lines.
-	const float shownH = (!t || dynamic_cast<BattleMech*>(t)) ? r.h : 2.0f * fs + 10.0f * u;
+	const float shownH = !t ? fs + 12.0f * u : dynamic_cast<BattleMech*>(t) ? r.h : 2.0f * fs + 10.0f * u;   // no target: one line, not an empty box
 	dl->AddRectFilled(ImVec2(r.x, r.y), ImVec2(r.x + r.w, r.y + shownH), IM_COL32(0, 0, 0, 120));
 	auto text = [&](ImVec2 p, ImU32 c, std::string_view s) { if (s.empty()) return; dl->AddText(ImGui::GetFont(), fs, ImVec2(p.x + 1, p.y + 1), shadow, s.data(), s.data() + s.size()); dl->AddText(ImGui::GetFont(), fs, p, c, s.data(), s.data() + s.size()); };
-	if (!t) { text(ImVec2(r.x + 8.0f * u, r.y + 6.0f * u), IM_COL32(150, 170, 150, 200), "NO TARGET   (T next, R nearest)"); return; }
+	if (!t) {
+		constexpr auto msg = "NO TARGET   (T next, R nearest)";
+		text({r.x + (r.w - hudWidth(msg, fs)) * 0.5f, r.y + 6 * u}, IM_COL32(205, 235, 210, 245), msg);
+		return;
+	}
 	char buf[128];
-	text(ImVec2(r.x + 8.0f * u, r.y + 4.0f * u), locked ? IM_COL32(255, 120, 100, 245) : IM_COL32(255, 200, 60, 240), mechTitle(t, buf));
+	text(ImVec2(r.x + 8.0f * u, r.y + 4.0f * u), locked ? IM_COL32(255, 120, 100, 245) : IM_COL32(255, 200, 60, 240), fitText(mechTitle(t, buf), std::ceil(r.w - 16 * u), fs));
 	std::snprintf(buf, sizeof buf, "%s  RANGE %.0f m", locked ? "LOCKED" : "RETICLE", meters);
 	text(ImVec2(r.x + 8.0f * u, r.y + 4.0f * u + fs + 2.0f * u), IM_COL32(220, 235, 225, 240), buf);
 	const BattleMech* bm = dynamic_cast<BattleMech*>(t);
 	if (!bm) return;
-	const float top = r.y + 2.0f * fs + 12.0f * u, h = r.h - (top - r.y) - 20.0f * u, w = r.w * 0.5f - 14.0f * u;
+	const float top = r.y + 2.0f * fs + 12.0f * u, h = r.h - (top - r.y) - fs - 5 * u, w = r.w * 0.5f - 14.0f * u;
 	MechIcon* ic = iconFor(s_tgtIcon, const_cast<BattleMech*>(bm));
 	drawDoll(dl, {r.x + 8.0f * u, top, w, h}, ic, false);
 	drawDoll(dl, {r.x + r.w * 0.5f + 6.0f * u, top, w, h}, ic, true);
-	text(ImVec2(r.x + 8.0f * u, r.y + r.h - fs - 3.0f * u), IM_COL32(180, 200, 185, 220), "FRONT");
-	text(ImVec2(r.x + r.w * 0.5f + 6.0f * u, r.y + r.h - fs - 3.0f * u), IM_COL32(180, 200, 185, 220), "REAR");
+	text(ImVec2(r.x + 8 * u + (w - hudWidth("FRONT", fs)) / 2, r.y + r.h - fs - 3.0f * u), IM_COL32(180, 200, 185, 220), "FRONT");
+	text(ImVec2(r.x + r.w * 0.5f + 6 * u + (w - hudWidth("REAR", fs)) / 2, r.y + r.h - fs - 3.0f * u), IM_COL32(180, 200, 185, 220), "REAR");
 }
 
 // Bottom-left own-mech panel: the name above, then the same front and rear dolls as the target panel.
@@ -817,13 +834,30 @@ void drawOwnPanel(ImDrawList* dl, const HudLayout& L, const BattleMech* m, float
 	dl->AddRectFilled(ImVec2(r.x, r.y), ImVec2(r.x + r.w, r.y + r.h), IM_COL32(0, 0, 0, 120));
 	auto text = [&](ImVec2 p, ImU32 c, std::string_view s) { if (s.empty()) return; dl->AddText(ImGui::GetFont(), fs, ImVec2(p.x + 1, p.y + 1), shadow, s.data(), s.data() + s.size()); dl->AddText(ImGui::GetFont(), fs, p, c, s.data(), s.data() + s.size()); };
 	char buf[128];
-	text(ImVec2(r.x + 8.0f * u, r.y + 4.0f * u), IM_COL32(150, 255, 170, 240), mechTitle(const_cast<BattleMech*>(m), buf));
-	const float top = r.y + fs + 12.0f * u, h = r.h - (top - r.y) - 20.0f * u, w = r.w * 0.5f - 14.0f * u;
+	text(ImVec2(r.x + 8.0f * u, r.y + 4.0f * u), IM_COL32(150, 255, 170, 240), fitText(mechTitle(const_cast<BattleMech*>(m), buf), std::ceil(r.w - 16 * u), fs));
+	const float top = r.y + fs + 12.0f * u, h = r.h - (top - r.y) - fs - 5 * u, w = r.w * 0.5f - 14.0f * u;
 	MechIcon* ic = iconFor(s_ownIcon, const_cast<BattleMech*>(m));
 	drawDoll(dl, {r.x + 8.0f * u, top, w, h}, ic, false);
 	drawDoll(dl, {r.x + r.w * 0.5f + 6.0f * u, top, w, h}, ic, true);
-	text(ImVec2(r.x + 8.0f * u, r.y + r.h - fs - 3.0f * u), IM_COL32(180, 200, 185, 220), "FRONT");
-	text(ImVec2(r.x + r.w * 0.5f + 6.0f * u, r.y + r.h - fs - 3.0f * u), IM_COL32(180, 200, 185, 220), "REAR");
+	text(ImVec2(r.x + 8 * u + (w - hudWidth("FRONT", fs)) / 2, r.y + r.h - fs - 3.0f * u), IM_COL32(180, 200, 185, 220), "FRONT");
+	text(ImVec2(r.x + r.w * 0.5f + 6 * u + (w - hudWidth("REAR", fs)) / 2, r.y + r.h - fs - 3.0f * u), IM_COL32(180, 200, 185, 220), "REAR");
+}
+
+mc2::iff::Relation pilotRelation(const GameObjectPtr& o) {
+	if (!o || !Team::home) return mc2::iff::Relation::Neutral;
+	TeamPtr t = o->getTeam();
+	if (!t) return mc2::iff::Relation::Neutral;
+	if (t->getId() == Team::home->getId())
+		return (Commander::home && o->getCommanderId() == Commander::home->getId()) ? mc2::iff::Relation::Own : mc2::iff::Relation::Ally;
+	if (t->isNeutral(Team::home)) return mc2::iff::Relation::Neutral;
+	return t->isEnemy(Team::home) ? mc2::iff::Relation::Enemy : mc2::iff::Relation::Ally;
+}
+
+void drawPilotCue(ImDrawList* dl, mc2::iff::Relation rel, float cx, float cy, float half, ImU32 color, float thick) {
+	mc2::iff::Segment seg[4];
+	const int n = mc2::iff::cueSegments(mc2::iff::cueFor(rel), cx, cy, half, seg);
+	for (int i = 0; i < n; ++i)
+		dl->AddLine(ImVec2(seg[i].x0, seg[i].y0), ImVec2(seg[i].x1, seg[i].y1), color, thick);
 }
 
 // Top-centre compass strip: heading ticks (every 15 deg, a letter on the cardinals; +y is north, +x east) over +-90 degrees of the torso heading,
@@ -842,9 +876,9 @@ void drawCompass(ImDrawList* dl, const HudLayout& L, BattleMech* me, glm::vec2 h
 		const float x = r.x + fx * r.w;
 		const bool card = ang % 90 == 0, mid = ang % 45 == 0;
 		dl->AddLine(ImVec2(x, r.y + r.h), ImVec2(x, r.y + r.h - (card ? 14.0f : mid ? 10.0f : 6.0f) * u), IM_COL32(190, 225, 200, 220), 1.5f * u);
-		if (card) { const char* nm = ang == 0 ? "N" : ang == 90 ? "E" : ang == 180 ? "S" : "W"; text(ImVec2(x - 4.0f * u, r.y + 2.0f * u), IM_COL32(255, 255, 255, 245), nm); }
+		if (card) { const char* nm = ang == 0 ? "N" : ang == 90 ? "E" : ang == 180 ? "S" : "W"; const float lw = ImGui::GetFont()->CalcTextSizeA(fs, 1e6f, 0, nm).x; text(ImVec2(std::clamp(x - lw * 0.5f, r.x + 3.0f * u, r.x + r.w - lw - 3.0f * u), r.y + 2.0f * u), IM_COL32(255, 255, 255, 245), nm); }   // kept inside the bar so the ends do not cut E and W
 	}
-	dl->AddTriangleFilled(ImVec2(r.x + r.w * 0.5f - 5.0f * u, r.y - 2.0f * u), ImVec2(r.x + r.w * 0.5f + 5.0f * u, r.y - 2.0f * u), ImVec2(r.x + r.w * 0.5f, r.y + 7.0f * u), IM_COL32(255, 255, 255, 230));
+	dl->AddTriangleFilled(ImVec2(r.x + r.w * 0.5f - 5.0f * u, r.y - 11.0f * u), ImVec2(r.x + r.w * 0.5f + 5.0f * u, r.y - 11.0f * u), ImVec2(r.x + r.w * 0.5f, r.y - 1.0f * u), IM_COL32(255, 255, 255, 230));   // above the strip: its tip never reaches a cardinal letter
 	const glm::vec3 mp = me->getPosition();
 	if (const auto* pin = mc2::render_view::hud().fieldFocus()) {
 		const glm::vec2 delta(pin->position - mp);
@@ -853,11 +887,11 @@ void drawCompass(ImDrawList* dl, const HudLayout& L, BattleMech* me, glm::vec2 h
 		const float x = r.x + r.w * (0.5f + 0.5f * fx);
 		const ImU32 gold = IM_COL32(255, 225, 60, 255);
 		dl->AddCircleFilled(ImVec2(x, r.y + r.h), 4 * u, gold);
-		char label[96];
-		std::snprintf(label, sizeof label, "%s%s  %.0f m%s", angle < -span ? "< " : "", pin->description.c_str(),
-			glm::length(delta) / worldUnitsPerMeter, angle > span ? " >" : "");
-		const float width = ImGui::GetFont()->CalcTextSizeA(fs, 1e6f, 0, label).x;
-		text(ImVec2(r.x + (r.w - width) / 2, r.y + r.h + 5 * u), gold, label);
+		const auto left = angle < -span ? "< " : "";
+		const auto tail = std::format("  {:.0f} m{}", glm::length(delta) / worldUnitsPerMeter, angle > span ? " >" : "");
+		const auto name = fitText(pin->description, r.w - hudWidth(left, fs) - hudWidth(tail, fs) - 8 * u, fs);
+		const auto label = std::format("{}{}{}", left, name, tail);
+		text({r.x + (r.w - hudWidth(label, fs)) / 2, r.y + r.h + 5 * u}, gold, label);
 	}
 	for (long i = 0, n = ObjectManager->getNumMovers(); i < n; ++i) {
 		MoverPtr o = ObjectManager->getMover(i);
@@ -868,42 +902,111 @@ void drawCompass(ImDrawList* dl, const HudLayout& L, BattleMech* me, glm::vec2 h
 		const bool foe = o->isEnemy(me->getTeam()), locked = (o == lock);
 		const float x = r.x + fx * r.w, s = (locked ? 8.0f : 5.0f) * u, y = r.y + r.h - 4.0f * u;
 		const ImU32 c = locked ? IM_COL32(255, 70, 60, 255) : foe ? IM_COL32(235, 110, 90, 230) : IM_COL32(110, 220, 130, 230);
-		dl->AddTriangleFilled(ImVec2(x - s, y - 2.0f * s), ImVec2(x + s, y - 2.0f * s), ImVec2(x, y), c);
+		// with the shapes on, an enemy is the diamond alone and a friend the triangle alone, so the two really differ
+		if (!(mc2::options::current().iffShapes && foe))
+			dl->AddTriangleFilled(ImVec2(x - s, y - 2.0f * s), ImVec2(x + s, y - 2.0f * s), ImVec2(x, y), c);
+		if (mc2::options::current().iffShapes) drawPilotCue(dl, pilotRelation(o), x, y - s, s, c, 1.5f * u);
 	}
 }
 
+void drawPilotRadarCues(ImDrawList* dl, float x, float y, float size, const glm::vec3& centre, glm::vec2 heading, float rangeMeters) {
+	const float R = rangeMeters * worldUnitsPerMeter;
+	if (R <= 0.0f || size <= 0.0f) return;
+	const glm::vec2 fwd = heading, rgt(heading.y, -heading.x);
+	const ImVec2 mid(x + size * 0.5f, y + size * 0.5f);
+	const float reach = size * 0.5f, sFull = size * 0.025f + 1.5f;
+	dl->PushClipRect(ImVec2(x, y), ImVec2(x + size, y + size), true);
+	// three passes: enemies (smaller), then friends, then the player's own mark on top so nothing hides it
+	for (int pass = 0; pass < 3 && ObjectManager && Team::home; ++pass)
+		for (long i = 0, n = ObjectManager->getNumMovers(); i < n; ++i) {
+			MoverPtr m = ObjectManager->getMover(i);
+			if (!m || m->sensorHiddenByScript() || !liveContact(m->isDestroyed(), m->isDisabled())) continue;
+			const bool ours = m->getTeamId() == Team::home->id;
+			if (!ours && !m->contactView.blip) continue;
+			const bool self = m == g.mech;
+			if ((self ? 2 : ours ? 1 : 0) != pass) continue;
+			const float s = (ours ? sFull : sFull * 0.65f);
+			const float dx = m->getPosition().x - centre.x, dy = m->getPosition().y - centre.y;
+			const float lx = dx * rgt.x + dy * rgt.y, ly = dx * fwd.x + dy * fwd.y;
+			if (std::fabs(lx) > R || std::fabs(ly) > R) continue;
+			const ImVec2 p(mid.x + lx / R * reach, mid.y - ly / R * reach);
+			const ImU32 c = ours ? IM_COL32(90, 240, 120, 255) : IM_COL32(255, 60, 50, 255);
+			drawPilotCue(dl, pilotRelation(m), p.x, p.y, s, c, 1.5f * size / 190.0f);
+		}
+	dl->PopClipRect();
+}
+
+// The text cut with "..." so that it is at most maxW wide; text() takes a view, so the result lives in a small ring of strings.
+std::string_view fitText(std::string_view s, float maxW, float fs) {
+	static std::string ring[8];
+	static unsigned next = 0;
+	std::string& out = ring[next++ & 7];
+	out = s;
+	if (hudWidth(out, fs) <= maxW) return out;
+	const float room = maxW - hudWidth("...", fs);
+	if (room < 0) return {};
+	const char* end = nullptr;
+	ImGui::GetFont()->CalcTextSizeA(fs, room, 0, out.c_str(), nullptr, &end);
+	out.resize(end - out.c_str());
+	while (!out.empty() && out.back() == ' ') out.pop_back();
+	out += "...";
+	return out;
+}
+
 // Top-left lance roster: one row per mech of the player's team: possession mark, mech name, pilot, a health bar, and a state tag.
-void drawRoster(ImDrawList* dl, const HudLayout& L, const BattleMech* me, float fs, ImU32 shadow) {
+int drawRoster(ImDrawList* dl, const HudLayout& L, const BattleMech* me, float fs, ImU32 shadow) {
 	const HudRect& r = L.roster;
 	const float u = L.u, rowH = fs + 6.0f * u;
 	auto text = [&](ImVec2 p, ImU32 c, std::string_view s) { if (s.empty()) return; dl->AddText(ImGui::GetFont(), fs, ImVec2(p.x + 1, p.y + 1), shadow, s.data(), s.data() + s.size()); dl->AddText(ImGui::GetFont(), fs, p, c, s.data(), s.data() + s.size()); };
+	auto status = [&](BattleMech* m) {
+		const auto pl = m->getPilot();
+		if (m->isDestroyed()) return "DEAD";
+		if (pl && pl->hasEjected()) return "EJECTED";
+		if (m->isDisabled()) return "DOWN";
+		return m != me ? lanceOrderTag(g.lanceMode) : "";
+	};
+	float nameW = 0, pilotW = 0, tagW = 0;
+	int count = 0;
+	for (int i = 0; i < ObjectManager->numMechs && count < 8; ++i) {
+		BattleMech* m = ObjectManager->getMech(i);
+		if (!m || !Team::home || m->getTeamId() != Team::home->getId()) continue;
+		MechWarriorPtr p0 = m->getPilot();
+		nameW = std::max(nameW, ImGui::GetFont()->CalcTextSizeA(fs, 1e6f, 0, (std::string("> ") + (m->getVariantName() ? m->getVariantName() : "MECH")).c_str()).x);
+		pilotW = std::max(pilotW, ImGui::GetFont()->CalcTextSizeA(fs, 1e6f, 0, p0 && p0->getName() ? p0->getName() : "").x);
+		tagW = std::max(tagW, hudWidth(status(m), fs));
+		++count;
+	}
+	if (tagW > 0) tagW += 6 * u;
+	const float iconH = rowH - 2 * u, iconW = iconH * (32.0f / 38.0f);
+	const float tx = r.x + iconW + 10 * u, gapW = 12 * u, bw = 60 * u;
+	const float room = std::max(0.0f, L.compass.x - tx - 2 * gapW - bw - tagW - 18 * u);
+	pilotW = std::min(pilotW, std::max(0.4f * room, room - nameW));
+	nameW = std::min(nameW, room - pilotW);
+	const float pilotX = tx + nameW + gapW, bx = pilotX + pilotW + gapW;
 	int row = 0;
 	for (int i = 0; i < ObjectManager->numMechs && row < 8; ++i) {
 		BattleMech* m = ObjectManager->getMech(i);
 		if (!m || !Team::home || m->getTeamId() != Team::home->getId()) continue;
-		const float y = r.y + row * rowH;
+		const float y = r.y + u + row * rowH;
 		float cur = 0.0f, mx = 0.0f;
 		for (int a = 0; a < NUM_MECH_ARMOR_LOCATIONS; ++a) { cur += m->armor[a].curArmor; mx += static_cast<float>(m->armor[a].maxArmor); }
 		for (int b = 0; b < NUM_BODY_LOCATIONS; ++b) { cur += m->body[b].curInternalStructure; mx += static_cast<float>(m->body[b].maxInternalStructure); }
 		const float hf = mx > 0.0f ? std::clamp(cur / mx, 0.0f, 1.0f) : 0.0f;
 		MechWarriorPtr pl = m->getPilot();
-		const bool ejected = pl && pl->hasEjected(), dead = m->isDestroyed(), down = m->isDisabled();
+		const bool ejected = pl && pl->hasEjected(), dead = m->isDestroyed();
 		const ImU32 tc = (dead || ejected) ? IM_COL32(150, 90, 90, 230) : (m == me) ? IM_COL32(150, 255, 170, 245) : IM_COL32(220, 235, 225, 235);
-		dl->AddRectFilled(ImVec2(r.x - 6.0f * u, y - 1.0f * u), ImVec2(r.x + r.w + rowH, y + rowH - 3.0f * u), IM_COL32(0, 0, 0, 105));
-		const float iconH = rowH - 2.0f * u, iconW = iconH * (32.0f / 38.0f), tx = r.x + iconW + 4.0f * u;   // the stock mech icon (front view) leads each row
-		drawDoll(dl, {r.x - 4.0f * u, y, iconW, iconH}, iconFor(s_rosterIcon[row], m), false);
-		char buf[64];
-		std::snprintf(buf, sizeof buf, "%s%.10s", m == me ? "> " : "  ", m->getVariantName() ? m->getVariantName() : "MECH");
-		text(ImVec2(tx, y), tc, buf);
-		std::snprintf(buf, sizeof buf, "%.14s", pl && pl->getName() ? pl->getName() : "");
-		text(ImVec2(tx + 100.0f * u, y), tc, buf);
-		const float bx = tx + 215.0f * u, bw = 60.0f * u;
+		const char* st = status(m);
+		dl->AddRectFilled({r.x, y - u}, {bx + bw + tagW + 6 * u, y + rowH - 3 * u}, IM_COL32(0, 0, 0, 105));
+		drawDoll(dl, {r.x + 2 * u, y - u, iconW, iconH}, iconFor(s_rosterIcon[row], m), false);
+		const auto name = std::string(m == me ? "> " : "  ") + (m->getVariantName() ? m->getVariantName() : "MECH");
+		text({tx, y}, tc, fitText(name, nameW, fs));
+		text({pilotX, y}, tc, fitText(pl && pl->getName() ? pl->getName() : "", pilotW, fs));
 		dl->AddRectFilled(ImVec2(bx, y + 4.0f * u), ImVec2(bx + bw, y + rowH - 7.0f * u), IM_COL32(0, 0, 0, 170));
 		dl->AddRectFilled(ImVec2(bx, y + 4.0f * u), ImVec2(bx + bw * hf, y + rowH - 7.0f * u), hf > 0.6f ? IM_COL32(90, 215, 120, 230) : hf > 0.3f ? IM_COL32(240, 170, 50, 230) : IM_COL32(235, 55, 45, 230));
-		const char* st = dead ? "DEAD" : ejected ? "EJECTED" : down ? "DOWN" : (m != me && g.lanceMode != LanceOrder::None) ? lanceOrderTag(g.lanceMode) : "";
 		text(ImVec2(bx + bw + 6.0f * u, y), IM_COL32(255, 120, 100, 235), st);
 		++row;
 	}
+	return row;
 }
 
 }  // namespace
@@ -2048,7 +2151,7 @@ void drawHud(GameTacMap* radarSource) {
 	}
 	if (!s_hudLive) return;
 	mc2::overlap::assertSimQuiescent("pilot::drawHud live");   // before any read of g.mech: the live HUD may never overlap a tick (MC2_SIM_OVERLAP_AUDIT=2 fences kick to join)
-	if (!enabled() || !s_hudMech || !g.mech || s_frame.mech != g.mech || s_frame.view == View::Tactical || !ImGui::GetCurrentContext() || !eye || mc2::render_view::hud().ended) return;   // the mission has ended: the results screen owns the picture
+	if (!enabled() || !s_hudMech || !g.mech || s_frame.mech != g.mech || s_frame.view == View::Tactical || !ImGui::GetCurrentContext() || !eye || mc2::render_view::hud().ended || Camera::inMovieMode) return;   // the mission has ended: the results screen owns the picture; the black film bands of a mission start or film are still open: the display waits
 	ImDrawList* dl = ImGui::GetForegroundDrawList();
 	const ImGuiViewport* vp = ImGui::GetMainViewport();
 	const float W = vp->Size.x, H = vp->Size.y;
@@ -2062,7 +2165,7 @@ void drawHud(GameTacMap* radarSource) {
 	const float u = Hv / 1080.0f;   // HUD scale: authored at 1080p
 	const ImU32 ok = IM_COL32(90, 255, 120, 235), bad = IM_COL32(255, 70, 60, 235), shadow = IM_COL32(0, 0, 0, 170);
 	const ImU32 col = s_frame.fireWarning ? bad : ok;
-	const float fs = 15.0f * u;   // text size scales with the window height like the rest of the HUD (the default font is 13 px)
+	const float fs = std::max(15.0f * u, 12.0f);   // text size scales with the window height like the rest of the HUD (the default font is 13 px), never under 12 px (small labels at 1280x800)
 	auto text = [&](ImVec2 p, ImU32 cc, std::string_view s) { if (s.empty()) return; dl->AddText(ImGui::GetFont(), fs, ImVec2(p.x + 1, p.y + 1), shadow, s.data(), s.data() + s.size()); dl->AddText(ImGui::GetFont(), fs, p, cc, s.data(), s.data() + s.size()); };
 	auto toScreen = [&](glm::vec3 w, ImVec2& out) {
 		Stuff::Vector4D sc{};
@@ -2137,13 +2240,13 @@ void drawHud(GameTacMap* radarSource) {
 	if (g.mlock.locked) {   // missile lock held: a solid outer ring and a LOCK tag
 		const ImU32 lk = IM_COL32(255, 70, 60, 250);
 		dl->AddCircle(c, r + 8.0f * u, lk, 32, 3.0f * u);
-		text(ImVec2(c.x - 14.0f * u, c.y - r - 30.0f * u), lk, "LOCK");
+		text(ImVec2(c.x - hudWidth("LOCK", fs) / 2, c.y - r - 30.0f * u), lk, "LOCK");
 	} else if (g.mlock.dwell > 0) {   // acquiring: an arc that closes over the 0.5 s dwell
 		const float fr = std::clamp(static_cast<float>(g.mlock.dwell) / static_cast<float>(kLockDwellTicks), 0.0f, 1.0f);
 		dl->PathArcTo(c, r + 8.0f * u, -1.5707963f, -1.5707963f + 6.2831853f * fr, 32);
 		dl->PathStroke(IM_COL32(255, 190, 60, 240), 0, 3.0f * u);
 	}
-	if (g.tick - g.noLockTick < 20) text(ImVec2(c.x - 30.0f * u, c.y + r + arm + 20.0f * u), IM_COL32(255, 190, 60, 240), "NO LOCK");
+	if (g.tick - g.noLockTick < 20) text(ImVec2(c.x - hudWidth("NO LOCK", fs) / 2, c.y + r + arm + fs + 6 * u), IM_COL32(255, 190, 60, 240), "NO LOCK");
 	if (s_frame.fireWarning) {
 		line2({c.x - r * 0.7f, c.y - r * 0.7f}, {c.x + r * 0.7f, c.y + r * 0.7f}, bad, 3.0f * u);
 		const float width = ImGui::GetFont()->CalcTextSizeA(fs, 1e9f, 0.f, s_frame.fireWarning).x;
@@ -2169,8 +2272,13 @@ void drawHud(GameTacMap* radarSource) {
 			dl->AddRect(p0, ImVec2(p0.x + 9.0f * u, p0.y + 9.0f * u), IM_COL32(0, 0, 0, 220), 0.0f, 0, 1.0f * u);
 		}
 	}
+	HudLayout L = makeHudLayout(Wv, Hv);
+	for (auto* rect : {&L.ownDoll, &L.targetInfo, &L.roster, &L.compass, &L.weaponTable}) {
+		rect->x += org.x;
+		rect->y += org.y;
+	}
+	const ImVec2 ic(L.ownDoll.x + 44 * u, L.ownDoll.y - 68 * u);
 	{   // torso-vs-legs indicator: the legs point up, the torso needle swings by the twist angle (limit ticks at the chassis limit)
-		const ImVec2 ic(org.x + Wv * 0.5f, org.y + Hv - 300.0f * u);   // above the radar slot
 		const float ir = 38.0f * u, lim = glm::radians(g.torsoLimitDeg), tw = glm::radians(g.state.torsoDeg);
 		dl->AddCircleFilled(ic, ir + 3.0f * u, IM_COL32(0, 0, 0, 120), 28);
 		dl->AddCircle(ic, ir, IM_COL32(120, 160, 130, 200), 28, 1.5f * u);
@@ -2178,10 +2286,11 @@ void drawHud(GameTacMap* radarSource) {
 		for (int sgn = -1; sgn <= 1; sgn += 2) line2({ic.x + std::sin(sgn * lim) * ir * 0.8f, ic.y - std::cos(sgn * lim) * ir * 0.8f}, {ic.x + std::sin(sgn * lim) * ir, ic.y - std::cos(sgn * lim) * ir}, IM_COL32(255, 200, 60, 220), 2.0f * u);
 		line2(ic, {ic.x + std::sin(-tw) * ir * 0.9f, ic.y - std::cos(-tw) * ir * 0.9f}, col, 2.5f * u);   // torso heading (twist left = needle left)
 		char tb[24]; std::snprintf(tb, sizeof(tb), "TORSO %+.0f", g.state.torsoDeg);
-		text(ImVec2(ic.x - 34.0f * u, ic.y + ir + 6.0f * u), IM_COL32(200, 235, 205, 235), tb);
+		text(ImVec2(ic.x - hudWidth(tb, fs) / 2, ic.y + ir + 6.0f * u), IM_COL32(200, 235, 205, 235), tb);
 	}
 	if (g.torsoLimitDeg > 1.0f && std::fabs(g.state.torsoDeg) >= g.torsoLimitDeg - 1.0f)
-		text(ImVec2(c.x - 44.0f * u, c.y - r - arm - 24.0f * u), IM_COL32(255, 200, 60, 240), "TWIST LIMIT");
+		text({c.x - hudWidth("TWIST LIMIT", fs) / 2, c.y - r - arm - 24 * u - (g.mlock.locked ? fs + 2 * u : 0)},
+			IM_COL32(255, 200, 60, 240), "TWIST LIMIT");
 	// World-space brackets: the locked target (red, with a LOCK tag) and what the reticle ray strikes (yellow).
 	auto bracketOf = [&](GameObjectPtr o, ImU32 tc, std::string_view tag, float meters) {
 		ImVec2 foot, head;
@@ -2191,35 +2300,45 @@ void drawHud(GameTacMap* radarSource) {
 		const float hw = hh * 0.55f, cx = foot.x, bot = top + hh, k = hh * 0.22f;
 		auto corner = [&](float x, float y, float dx, float dy) { line2({x, y}, {x + dx * k, y}, tc, 2.0f * u); line2({x, y}, {x, y + dy * k}, tc, 2.0f * u); };
 		corner(cx - hw, top, 1, 1); corner(cx + hw, top, -1, 1); corner(cx - hw, bot, 1, -1); corner(cx + hw, bot, -1, -1);
-		char buf[96];
-		mc2::fmt::to_buf(buf, "{}{}  {:.0f} m", tag, o->getName() ? o->getName() : "TARGET", meters);
-		text(ImVec2(cx - hw, bot + 4.0f * u), tc, buf);
+		const auto tail = std::format("  {:.0f} m", meters);
+		const auto name = fitText(o->getName() ? o->getName() : "TARGET", Wv - hudWidth(tag, fs) - hudWidth(tail, fs) - 8 * u, fs);
+		const auto label = std::format("{}{}{}", tag, name, tail);
+		const float x = std::clamp(cx - hw, org.x, org.x + std::max(0.0f, Wv - hudWidth(label, fs) - 1));
+		const float y = bot + 4 * u + fs < org.y + Hv ? bot + 4 * u : top - fs - 4 * u;
+		text({x, std::clamp(y, org.y, org.y + std::max(0.0f, Hv - fs - 1))}, tc, label);
 	};
 	if (g.lockTarget) bracketOf(g.lockTarget, IM_COL32(255, 70, 60, 245), "LOCK ", g.lockMeters);
 	if (radarSource) {   // bottom-centre radar: the tactical map rotated heading-up with a view cone (the torso heading is up, the cone is the aim arc)
-		const HudRect& rr = makeHudLayout(Wv, Hv).radar;
-		radarSource->drawPilotRadar(dl, org.x + rr.x, org.y + rr.y, rr.w, g.mech->getPosition(), torsoHeading(g.mech), pilotRadarRange(g.mech), 35.0f);
+		const HudRect& rr = L.radar;
+		const float rsz = rr.w * 0.78f, rx = org.x + rr.x + (rr.w - rsz) * 0.5f, ry = org.y + rr.y + rr.h - rsz + 20.0f * u, rangeM = pilotRadarRange(g.mech);   // smaller and at the screen edge: the chase view's 'Mech stands whole above it
+		const glm::vec2 hd = torsoHeading(g.mech);
+		radarSource->drawPilotRadar(dl, rx, ry, rsz, g.mech->getPosition(), hd, rangeM, 35.0f);
+		if (mc2::options::current().iffShapes) drawPilotRadarCues(dl, rx, ry, rsz, g.mech->getPosition(), hd, rangeM);
 	}
-	{   // top-right target panel
-		const HudLayout L = makeHudLayout(Wv, Hv);
-		HudLayout Lp = L;
-		Lp.targetInfo.x += org.x; Lp.targetInfo.y += org.y;
+	drawOwnPanel(dl, L, g.mech, fs, shadow);
+	const int rosterRows = drawRoster(dl, L, g.mech, fs, shadow);
+	drawCompass(dl, L, g.mech, torsoHeading(g.mech), g.lockTarget, fs, shadow);
+	{
+		const bool order = g.tick - g.orderMsgTick < 90 && g.orderMsgOrder != LanceOrder::None;
+		const float pinH = mc2::render_view::hud().fieldFocus() ? fs + 6 * u : 0;
+		const float below = L.compass.y + L.compass.h;
 		GameObjectPtr shown = g.lockTarget ? g.lockTarget : s_frame.aimTarget();
-		HudLayout Lo = L; Lo.ownDoll.x += org.x; Lo.ownDoll.y += org.y;
-		drawOwnPanel(dl, Lo, g.mech, fs, shadow);
-		HudLayout Lr = L; Lr.roster.x += org.x; Lr.roster.y += org.y;
-		drawRoster(dl, Lr, g.mech, fs, shadow);
-		HudLayout Lc = L; Lc.compass.x += org.x; Lc.compass.y += org.y;
-		drawCompass(dl, Lc, g.mech, torsoHeading(g.mech), g.lockTarget, fs, shadow);
-		drawTargetPanel(dl, Lp, shown, g.lockTarget ? g.lockMeters : s_frame.aimMeters, g.lockTarget != nullptr, fs, shadow);
-		if (g.tick - g.orderMsgTick < 90 && g.orderMsgOrder != LanceOrder::None) {   // the lance order just given, confirmed for 3 s under the compass
+		if (ControlGui::instance && ControlGui::instance->isMoviePlaying()) {
+			if (shown) L.targetInfo.y += 136 * u;
+			else {
+				L.targetInfo.x = L.compass.x + (L.compass.w - L.targetInfo.w) / 2;
+				L.targetInfo.y = below + 40 * u + (order ? pinH : 0);
+			}
+		}
+		drawTargetPanel(dl, L, shown, g.lockTarget ? g.lockMeters : s_frame.aimMeters, g.lockTarget != nullptr, fs, shadow);
+		if (order) {
 			char msg[96];
 			const char* what = g.orderMsgOrder == LanceOrder::Follow ? "FOLLOW ME" : g.orderMsgOrder == LanceOrder::Move ? "MOVE TO RETICLE" : g.orderMsgOrder == LanceOrder::Attack ? "ATTACK MY LOCK" : g.orderMsgOrder == LanceOrder::Free ? "FREE FIRE" : "HOLD POSITION";
 			if (g.orderMsgSent < 0) std::snprintf(msg, sizeof msg, "LANCE: %s - REFUSED (%s)", what, g.orderMsgOrder == LanceOrder::Attack ? "no lock" : "no reticle point");
 			else std::snprintf(msg, sizeof msg, "LANCE: %s  (%d mech%s)", what, g.orderMsgSent, g.orderMsgSent == 1 ? "" : "s");
 			const float mfs = fs * 1.15f;
 			const ImVec2 sz = ImGui::GetFont()->CalcTextSizeA(mfs, 1e9f, 0.0f, msg);
-			const ImVec2 p(Lc.compass.x + (Lc.compass.w - sz.x) * 0.5f, Lc.compass.y + Lc.compass.h + 8.0f * u);
+			const ImVec2 p(L.compass.x + (L.compass.w - sz.x) / 2, below + 8 * u + pinH);
 			dl->AddRectFilled(ImVec2(p.x - 8.0f * u, p.y - 3.0f * u), ImVec2(p.x + sz.x + 8.0f * u, p.y + sz.y + 3.0f * u), IM_COL32(0, 0, 0, 140));
 			dl->AddText(ImGui::GetFont(), mfs, ImVec2(p.x + 1, p.y + 1), shadow, msg);
 			dl->AddText(ImGui::GetFont(), mfs, p, g.orderMsgSent < 0 ? IM_COL32(255, 130, 100, 245) : IM_COL32(150, 255, 170, 245), msg);
@@ -2235,17 +2354,27 @@ void drawHud(GameTacMap* radarSource) {
 	// Readouts, bottom-left: speed, throttle bar, heat bar, armour.
 	const float bw = 250.0f * u, bh = 20.0f * u, bx = org.x + Wv * 0.5f - bw - 150.0f * u, by = org.y + Hv - 110.0f * u;   // speed block: left of the (future) bottom-centre radar, as in the owner's layout reference
 	const float hx = org.x + Wv * 0.5f + 150.0f * u;   // heat / armour block: right of it
-	float barX = bx;
+	float barX = bx, barW = bw;
 	auto bar = [&](float y, float frac, ImU32 cc, std::string_view label, std::string_view val) {
-		dl->AddRectFilled(ImVec2(barX - 2, y - 2), ImVec2(barX + bw + 2, y + bh + 2), IM_COL32(0, 0, 0, 150));
-		dl->AddRectFilled(ImVec2(barX, y), ImVec2(barX + bw * std::clamp(frac, 0.0f, 1.0f), y + bh), cc);
-		text(ImVec2(barX + 6.0f * u, y + 2.0f * u), IM_COL32(255, 255, 255, 245), label);
-		text(ImVec2(barX + bw - 96.0f * u, y + 2.0f * u), IM_COL32(255, 255, 255, 245), val);
+		dl->AddRectFilled(ImVec2(barX - 2, y - 2), ImVec2(barX + barW + 2, y + bh + 2), IM_COL32(0, 0, 0, 150));
+		dl->AddRectFilled(ImVec2(barX, y), ImVec2(barX + barW * std::clamp(frac, 0.0f, 1.0f), y + bh), cc);
+		// white on a black outline: readable on the yellow, orange and green fills as well as on the empty part of the bar
+		auto outlined = [&](ImVec2 p, std::string_view s) {
+			if (s.empty()) return;
+			for (const ImVec2 d : {ImVec2(-1, 0), ImVec2(1, 0), ImVec2(0, -1), ImVec2(0, 1), ImVec2(-1, -1), ImVec2(1, 1), ImVec2(-1, 1), ImVec2(1, -1)})
+				dl->AddText(ImGui::GetFont(), fs, ImVec2(p.x + d.x, p.y + d.y), IM_COL32(0, 0, 0, 255), s.data(), s.data() + s.size());
+			dl->AddText(ImGui::GetFont(), fs, p, IM_COL32(255, 255, 255, 255), s.data(), s.data() + s.size());
+		};
+		outlined(ImVec2(barX + 6.0f * u, y + 2.0f * u), label);
+		outlined(ImVec2(barX + barW - 6 * u - hudWidth(val, fs), y + 2.0f * u), val);
 	};
 	char val[48];
 	const float spd = actualMps(g.mech, 1.0f / 30.0f);   // m/s (the sim runs at 30 Hz)
-	std::snprintf(val, sizeof(val), "%.0f km/h", mpsToKph(spd));
-	if (g.blocked) text(ImVec2(bx + bw + 12.0f * u, by + 2.0f * u), IM_COL32(255, 90, 60, 250), "BLOCKED");
+	std::snprintf(val, sizeof(val), "SPEED %.0f km/h", mpsToKph(spd));
+	if (g.blocked) {
+		const float radarLeft = org.x + L.radar.x + 0.11f * L.radar.w;
+		text({(bx + bw + radarLeft - hudWidth("BLOCKED", fs)) / 2, by + 2 * u}, IM_COL32(255, 90, 60, 250), "BLOCKED");
+	}
 	bar(by, std::fabs(g.state.throttle), IM_COL32(60, 180, 255, 210), g.state.throttle < 0.0f ? "REVERSE" : "THROTTLE", val);
 	{   // target speed the throttle asks for, and the top speed tick on the bar
 		// The appearance's velocity of a gesture ramps with the animation frame (zero while standing), so the top speeds come from the type's end velocities.
@@ -2253,13 +2382,14 @@ void drawHud(GameTacMap* radarSource) {
 		const float walkMps = gestureTopSpeed(g.mech, GestureWalk, runMps);
 		const float tgt = targetSpeedMps(g.state.throttle, g.mech->canRun(), walkMps, runMps);
 		char tv[64];
-		std::snprintf(tv, sizeof(tv), "TARGET %.0f   MAX %.0f km/h", mpsToKph(tgt), mpsToKph(runMps));
+		std::snprintf(tv, sizeof(tv), "SET SPEED %.0f   MAX %.0f km/h", mpsToKph(tgt), mpsToKph(runMps));
 		text(ImVec2(bx + 6.0f * u, by - 20.0f * u), IM_COL32(170, 220, 255, 235), tv);
 	}
 	const int cap = g.mech->heatState.capacity > 0 ? g.mech->heatState.capacity : mc2::heat::capacityMilli(30, 0);
 	const float hf = static_cast<float>(g.heatMilli) / static_cast<float>(cap);
 	std::snprintf(val, sizeof(val), "%.0f%%", hf * 100.0f);
 	barX = hx;
+	barW = std::min(bw, L.weaponTable.x - 8 * u - 2 - hx);
 	bar(by, hf, hf > 0.8f ? IM_COL32(255, 80, 50, 220) : IM_COL32(255, 170, 40, 210), g.shutdown ? "HEAT  SHUTDOWN" : "HEAT", val);
 	float armor = 0.0f, armorMax = 0.0f;
 	for (int i = 0; i < NUM_MECH_ARMOR_LOCATIONS; ++i) { armor += g.mech->armor[i].curArmor; armorMax += g.mech->armor[i].maxArmor; }
@@ -2268,21 +2398,27 @@ void drawHud(GameTacMap* radarSource) {
 	if (!g.shutdown && hf > 0.8f) text(ImVec2(hx, by - 20.0f * u), IM_COL32(255, 80, 50, 240), "HEAT WARNING");
 	{   // Jump jets: the sim has no fuel or recharge model (a hop is allowed whenever the mech can jump and is not already in the air), so the gauge shows availability only.
 		const bool jets = g.mech->canJump(), air = g.mech->inJump;
-		text(ImVec2(bx + 90.0f * u, by + 30.0f * u), !jets ? IM_COL32(120, 130, 120, 200) : (air || g.shutdown) ? IM_COL32(240, 170, 50, 240) : IM_COL32(90, 240, 120, 240), !jets ? "JUMP  NO JETS" : air ? "JUMP  IN FLIGHT" : g.shutdown ? "JUMP  SHUTDOWN" : "JUMP  READY  (J)");
+		text(ImVec2(bx + 90.0f * u, by + 32.0f * u), !jets ? IM_COL32(120, 130, 120, 200) : (air || g.shutdown) ? IM_COL32(240, 170, 50, 240) : IM_COL32(90, 240, 120, 240), !jets ? "JUMP  NO JETS" : air ? "JUMP  IN FLIGHT" : g.shutdown ? "JUMP  SHUTDOWN" : "JUMP  READY  (J)");
 	}
 	const char* vn = s_frame.view == View::Cockpit ? "COCKPIT" : "CHASE";
-	text(ImVec2(bx, by + 30.0f * u), IM_COL32(150, 255, 170, 230), vn);
+	text(ImVec2(bx + 6 * u, by + 32 * u), IM_COL32(150, 255, 170, 230), vn);
 	// Weapon list, right side: per weapon the group marks (1-4, C = chain), name, ammo, recycle bar, and whether it reaches the reticle point.
 	{
 		const int nw = g.groups.n;
-		const float rowH = fs + 6.0f * u, pw = 400.0f * u, ph = rowH * (nw + 1) + 10.0f * u;
-		const float wx = org.x + Wv - pw - std::max(40.0f * u, 0.025f * Wv), wy = org.y + Hv - 40.0f * u - ph;   // bottom right, as in the owner's layout reference
-		dl->AddRectFilled(ImVec2(wx - 8.0f * u, wy - 6.0f * u), ImVec2(wx + pw + 8.0f * u, wy + ph), IM_COL32(0, 0, 0, 140));
+		const float rowH = fs + 6.0f * u, pw = L.weaponTable.w - 30 * u, ph = rowH * (nw + 1) + 10.0f * u;
+		const float nameW = 158.0f * u, cdX = 100.0f * u + nameW + 6.0f * u, grpX = cdX + 70.0f * u + 28.0f * u;   // columns: ammo, range, weapon (room for "Machine Gun Array"), cooldown, group
+		const float wx = L.weaponTable.x + 22 * u, wy = L.weaponTable.y - ph;
+		dl->AddRectFilled(ImVec2(wx - 22.0f * u, wy - 6.0f * u), ImVec2(wx + pw + 8.0f * u, wy + ph), IM_COL32(0, 0, 0, 140));   // the left edge holds the red X of an unusable weapon
 		text(ImVec2(wx, wy - rowH - 8.0f * u), IM_COL32(255, 215, 90, 235), aimAssistTag(g.assistMode));
-		char hdr[64];
-		std::snprintf(hdr, sizeof(hdr), "AMMO  RANGE  WEAPON        COOLDOWN   GROUP   chain:%s%s%s%s", (g.groups.chain & 1) ? "1 " : "", (g.groups.chain & 2) ? "2 " : "", (g.groups.chain & 4) ? "3 " : "", (g.groups.chain & 8) ? "4" : "");
-		if (!g.groups.chain) std::snprintf(hdr, sizeof(hdr), "AMMO  RANGE  WEAPON        COOLDOWN   GROUP");
-		text(ImVec2(wx, wy), IM_COL32(150, 255, 170, 230), hdr);
+		const float cdHead = cdX + (70 * u - hudWidth("COOLDOWN", fs)) / 2;
+		const float grpHead = grpX + (69 * u - hudWidth("GROUP", fs)) / 2;
+		for (const auto& hc : {std::pair<float, const char*>{0.0f, "AMMO"}, {50 * u, "RANGE"}, {100 * u, "WEAPON"}, {cdHead, "COOLDOWN"}, {grpHead, "GROUP"}})
+			text(ImVec2(wx + hc.first, wy), IM_COL32(150, 255, 170, 230), hc.second);
+		if (g.groups.chain) {
+			char chn[24];
+			std::snprintf(chn, sizeof(chn), "chain:%s%s%s%s", (g.groups.chain & 1) ? "1 " : "", (g.groups.chain & 2) ? "2 " : "", (g.groups.chain & 4) ? "3 " : "", (g.groups.chain & 8) ? "4" : "");
+			text(ImVec2(wx + pw - ImGui::GetFont()->CalcTextSizeA(fs, 1e6f, 0, chn).x, wy - rowH - 8.0f * u), IM_COL32(150, 255, 170, 230), chn);
+		}
 		for (int i = 0; i < nw; ++i) {
 			const long w = g.mech->numOther + i;
 			const float y = wy + rowH * (i + 1);
@@ -2303,60 +2439,86 @@ void drawHud(GameTacMap* radarSource) {
 			char ammo[16];
 			if (shots >= 0 && shots < 9999) std::snprintf(ammo, sizeof(ammo), "%ld", shots); else std::snprintf(ammo, sizeof(ammo), "--");
 			const ImU32 tc = dead ? IM_COL32(150, 90, 90, 220) : reach ? IM_COL32(210, 255, 215, 240) : IM_COL32(200, 160, 120, 220);
+			const float bx0 = wx + cdX, bw0 = 70.0f * u;
+			dl->AddRectFilled(ImVec2(bx0, y + 3.0f * u), ImVec2(bx0 + bw0, y + rowH - 6.0f * u), IM_COL32(0, 0, 0, 160));
+			dl->AddRectFilled(ImVec2(bx0, y + 3.0f * u), ImVec2(bx0 + bw0 * ready, y + rowH - 6.0f * u), ready >= 1.0f ? IM_COL32(90, 230, 120, 220) : IM_COL32(240, 190, 60, 220));
+			const bool noLock = !dead && lockReq && ms.src == MissileAim::None;
+			if (noLock) dl->AddRectFilled({wx - 4 * u, y - u}, {wx + pw + 4 * u, y + rowH - 3 * u}, IM_COL32(0, 0, 0, 150));
 			{   // group matrix: cells 1-4, a member's cell is lit
 				for (int q = 0; q < kNumGroups; ++q) {
-					const float cx = wx + 322.0f * u + q * 18.0f * u;
+					const float cx = wx + grpX + q * 18.0f * u;
 					const bool in = (g.groups.mask[i] & (1u << q)) != 0;
 					dl->AddRectFilled(ImVec2(cx, y + 2.0f * u), ImVec2(cx + 15.0f * u, y + rowH - 5.0f * u), in ? IM_COL32(230, 200, 70, 230) : IM_COL32(0, 0, 0, 140));
 					char dg[2] = {static_cast<char>('1' + q), 0};
-					text(ImVec2(cx + 3.0f * u, y), in ? IM_COL32(20, 20, 20, 255) : IM_COL32(150, 170, 150, 200), dg);
+					text(ImVec2(cx + (15 * u - hudWidth(dg, fs)) / 2, y), in ? IM_COL32(20, 20, 20, 255) : IM_COL32(150, 170, 150, 200), dg);
 				}
 			}
-			char nm[24];
-			std::snprintf(nm, sizeof(nm), "%.14s", mc.getName());
-			text(ImVec2(wx + 100.0f * u, y), tc, nm);
-			text(ImVec2(wx, y), tc, ammo);
-			{ char rg[16]; std::snprintf(rg, sizeof(rg), "%d", static_cast<int>(weaponMaxRange(mc.getMasterID()))); text(ImVec2(wx + 50.0f * u, y), tc, rg); }
-			const float bx0 = wx + 224.0f * u, bw0 = 70.0f * u;
-			dl->AddRectFilled(ImVec2(bx0, y + 3.0f * u), ImVec2(bx0 + bw0, y + rowH - 6.0f * u), IM_COL32(0, 0, 0, 160));
-			dl->AddRectFilled(ImVec2(bx0, y + 3.0f * u), ImVec2(bx0 + bw0 * ready, y + rowH - 6.0f * u), ready >= 1.0f ? IM_COL32(90, 230, 120, 220) : IM_COL32(240, 190, 60, 220));
-			if (!dead && lockReq && ms.src == MissileAim::None) {   // LRM / Streak: dimmed until the reticle has a lock
-				dl->AddRectFilled(ImVec2(wx - 4.0f * u, y - 1.0f * u), ImVec2(wx + pw + 4.0f * u, y + rowH - 3.0f * u), IM_COL32(0, 0, 0, 120));
-				text(ImVec2(wx + 150.0f * u, y), IM_COL32(255, 190, 60, 240), "NO LOCK");
-			}
-			if (!reach && !dead) text(ImVec2(wx - 14.0f * u, y), IM_COL32(255, 120, 90, 230), "X");   // X = reticle point out of range
+			text(ImVec2(wx + 100.0f * u, y), tc, fitText(mc.getName() ? mc.getName() : "", nameW, fs));   // cut with "..." only past the cooldown column
+			text({wx + hudWidth("AMMO", fs) - hudWidth(ammo, fs), y}, tc, ammo);
+			char rg[16];
+			std::snprintf(rg, sizeof(rg), "%d", static_cast<int>(weaponMaxRange(mc.getMasterID())));
+			text({wx + 50 * u + hudWidth("RANGE", fs) - hudWidth(rg, fs), y}, tc, rg);
+			if (noLock)
+				text({bx0 + (bw0 - hudWidth("NO LOCK", fs)) / 2, y}, IM_COL32(255, 190, 60, 240), "NO LOCK");
+			if (!reach && !dead) text(ImVec2(wx - 14.0f * u, y), IM_COL32(255, 120, 90, 230), "X");   // inside the panel's widened left edge   // X = reticle point out of range
 		}
 	}
-	// Control hints, bottom-right: the whole list for the first 25 s of a possession, then one reminder line.
-	// Compact list: one key per line in a small font, at the left edge under the lance roster, never wider than 22% of the screen. It shows for
-	// 20 s after possessing and until H is pressed again (H toggles); never over the centre of the screen.
+	// The key list shares the left side with the roster above and the torso dial below.
 	const bool full = g.tick < g.hintsUntil;
 	if (full) {
 		const bool jets = g.mech->canJump();
 		const char* lines[24]; int n = 0;
 		lines[n++] = "W walk  Shift+W run";   lines[n++] = "S   reverse";       lines[n++] = g.steerMode == 0 ? "A / D   lean legs off aim" : "A / D   turn legs";      lines[n++] = "Mouse   aim, twist";
 		lines[n++] = "Q / E   twist torso";    lines[n++] = "C   centre torso";       lines[n++] = "X   full stop";
-		lines[n++] = "Num 0-9   set throttle"; lines[n++] = "T R Y U   lock target";  lines[n++] = "LMB RMB MMB G   groups";
+		lines[n++] = "Num 0-9   set throttle"; lines[n++] = "T next R nearest Y sight U clear";  lines[n++] = "LMB RMB MMB G   groups";
 		lines[n++] = "[ ]   pick weapon";      lines[n++] = "1-4   in/out of group"; lines[n++] = "F   alpha strike";
 		lines[n++] = "F1-F4   follow move atk hold";
 		if (ordersLocked()) lines[n++] = "F5   lance free fire"; else lines[n++] = "Tab   next mech";
 		lines[n++] = "F7   view";   lines[n++] = "Z   swap shoulder";              if (!ordersLocked()) lines[n++] = "F8   release";
-		if (jets) lines[n++] = "Space   jump jets";
+		if (jets) lines[n++] = "Space / J   jump jets";
 		lines[n++] = "P   hide hints";
-		const float maxW = std::max(40.0f * u, Wv * 0.22f - 20.0f * u);
-		float fh = fs * 0.78f, tw = 0.0f;
-		for (int pass = 0; pass < 4; ++pass) {
-			tw = 0.0f;
-			for (int i = 0; i < n; ++i) tw = std::max(tw, ImGui::GetFont()->CalcTextSizeA(fh, 1.0e6f, 0.0f, lines[i]).x);
-			if (tw <= maxW) break;
-			fh *= maxW / tw * 0.98f;
+		const float maxW = std::max({40.0f * u, Wv * 0.22f - 20.0f * u, 235.0f});
+		const float textMul = gui_window_policy::textScaleForOption(mc2::options::current().textScale);
+		const bool scaled = textMul > 1.0f;
+		const float wrapW = scaled ? maxW : 0.0f;
+		float fh = std::max(fs, 15.0f) * textMul, tw = 0.0f, th = 0.0f;   // never below 15 px: the same letter height at 1280x800 as at 1920x1080
+		auto measureHints = [&]() {
+			tw = 0.0f; th = 0.0f;
+			for (int i = 0; i < n; ++i) {
+				const ImVec2 sz = ImGui::GetFont()->CalcTextSizeA(fh, 1.0e6f, wrapW, lines[i]);
+				tw = std::max(tw, sz.x);
+				th += sz.y + 2.0f * u;
+			}
+		};
+		measureHints();
+		if (!scaled) {
+			for (int pass = 0; pass < 4; ++pass) {
+				if (tw <= maxW) break;
+				fh *= maxW / tw * 0.98f;
+				measureHints();
+			}
 		}
-		const HudRect rost = makeHudLayout(Wv, Hv).roster;
-		const float lh = fh + 2.0f * u, px = org.x + rost.x + 8.0f * u, py = org.y + rost.y + rost.h + 14.0f * u;
-		dl->AddRectFilled(ImVec2(px - 8.0f * u, py - 6.0f * u), ImVec2(px + tw + 8.0f * u, py + lh * n + 4.0f * u), IM_COL32(0, 0, 0, 120));
+		const float px = L.roster.x + 8 * u;
+		const float py = L.roster.y + std::max(L.roster.h, rosterRows * (fs + 6 * u)) + 14 * u;
+		const float maxH = ic.y - 51 * u - py;
+		if (th > maxH && maxH > 0) {
+			float lo = 0, hi = fh;
+			for (int pass = 0; pass < 10; ++pass) {
+				fh = (lo + hi) / 2;
+				measureHints();
+				if (th <= maxH && tw <= maxW) lo = fh;
+				else hi = fh;
+			}
+			fh = lo;
+			measureHints();
+		}
+		dl->AddRectFilled(ImVec2(px - 8.0f * u, py - 6.0f * u), ImVec2(px + tw + 8.0f * u, py + th + 4.0f * u), IM_COL32(0, 0, 0, 120));
+		float y = py;
 		for (int i = 0; i < n; ++i) {
-			dl->AddText(ImGui::GetFont(), fh, ImVec2(px + 1, py + lh * i + 1), shadow, lines[i]);
-			dl->AddText(ImGui::GetFont(), fh, ImVec2(px, py + lh * i), IM_COL32(200, 235, 205, 235), lines[i]);
+			const float lineH = ImGui::GetFont()->CalcTextSizeA(fh, 1.0e6f, wrapW, lines[i]).y;
+			dl->AddText(ImGui::GetFont(), fh, ImVec2(px + 1, y + 1), shadow, lines[i], nullptr, wrapW);
+			dl->AddText(ImGui::GetFont(), fh, ImVec2(px, y), IM_COL32(200, 235, 205, 235), lines[i], nullptr, wrapW);
+			y += lineH + 2.0f * u;
 		}
 	}
 }

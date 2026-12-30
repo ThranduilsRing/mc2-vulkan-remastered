@@ -47,7 +47,7 @@ float4 cage(float3 p, uint cell, bool leaf, GpuStaticPropInstance inst) {
 
 struct CanopyVertex {
     float4 clip;
-    float3 world, normal;
+    float3 world, normal, rest;   // rest: tree-local position without wind, for marks fixed to the tree
     float2 uv;
     uint light, tag;
 };
@@ -88,6 +88,7 @@ CanopyVertex projectTree(uint index, CanopySlot row, GpuStaticPropInstance inst)
         o.uv=asfloat(uint2(wood[at+6],wood[at+7]));
         o.light=wood[at+9];
     }
+    o.rest=p;
     float4 affine=cage(p,cell,leaf,inst);
     float3 axis=float3(1,.6,0);
     o.world=mc2ToRender(mul(float4(p,1),transpose(inst.modelMatrix)).xyz)+axis*dot(float4(p,1),affine);

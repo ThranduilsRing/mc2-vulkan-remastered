@@ -75,6 +75,14 @@ flags:
     doc: "ISSUE-9 probe: home mechs without orders get an aimed-HEAD attack at the nearest enemy; pair with MC2_DIAG_TAGS=COMBAT."
     smoke_passthrough: true
     verified: true
+  - name: MC2_AIRFIELD_WORN
+    kind: Bool
+    default: false
+    rule: Lead0
+    owner: terrain
+    doc: "Worn concrete and roads on the abandoned airfield of mc2_01 (needs concrete_detail_*_worn.ktx2); off = unchanged."
+    smoke_passthrough: true
+    verified: true
   - name: MC2_APPEAR_AUDIT
     kind: Bool
     default: false
@@ -2466,6 +2474,14 @@ flags:
     smoke_passthrough: true
     verified: true
     registry: {feature_id: MC2_DIAG_SNAPSHOT_MECH_EXTRACT, kind: Trace, order: -1, default_on: false}
+  - name: MC2_SNOW_LOOK
+    kind: Bool
+    default: true
+    rule: Lead0Kill
+    owner: terrain
+    doc: "Snow maps (mc2_15, 18, 20): painted colour kept on snow, soft snow relief and crisp borders. On by default; =0 turns it off."
+    smoke_passthrough: true
+    verified: true
   - name: MC2_SOAK_AUTOWIN
     kind: Bool
     default: false
@@ -2944,6 +2960,14 @@ flags:
     smoke_passthrough: true
     verified: true
     registry: {feature_id: MC2_TERRAIN_SPEC, kind: Feature, order: -1, default_on: true}
+  - name: MC2_TERRAIN_STONES
+    kind: Bool
+    default: true
+    rule: Lead0Kill
+    owner: terrain
+    doc: "Small stone meshes of our own on the ground (needs data/terrain_stones/stones.pak). On by default; =0 turns them off."
+    smoke_passthrough: true
+    verified: true
   - name: MC2_TERRAIN_TAP_CULL
     kind: Bool
     default: true

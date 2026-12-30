@@ -36,7 +36,11 @@ inline bool mountForStock(std::string_view id, std::string_view selectedDeps) {
 // RemasteredBuildings selects it exactly as a picker selection would; it never mounts merely because it is installed,
 // not even under a campaign mod (where every other installed asset pack mounts).
 inline constexpr std::string_view kRemasteredBuildingsPack = "remastered-buildings";
+// The new trees (mods/remastered-trees) always mount when installed: packs mount before the options are read, and the tree rows decide at
+// mission load whether their models are used (mclib/bdactor_type.cpp).
+inline constexpr std::string_view kRemasteredTreesPack = "remastered-trees";
 inline bool mountInstalledPack(std::string_view id, bool stockMode, std::string_view selectedDeps, bool remasteredBuildings) {
+    if (id == kRemasteredTreesPack) return true;
     if (id == kRemasteredBuildingsPack) return remasteredBuildings || mountForStock(id, selectedDeps);
     return (!stockMode && !mc2::mods::selected(selectedDeps, mc2::mods::kChosenPacks)) || mountForStock(id, selectedDeps);
 }

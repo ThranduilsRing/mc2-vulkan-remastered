@@ -76,6 +76,7 @@ protected:
 		aAnimation	enterAnim;
 		aAnimation	exitAnim;
 		bool		bDone;
+		bool		escapeFromField;	// the Escape press began in a focused text field: it ends that edit first (order 1575)
 		int								oldFont;
 
 };

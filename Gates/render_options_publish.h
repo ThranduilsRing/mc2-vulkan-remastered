@@ -31,7 +31,9 @@ inline void logRejectedOption(std::string_view key, std::string_view text, Verdi
 inline std::vector<Reject> publishFromInstall(const char* path = "options.cfg") {
     RenderOptions options;
     std::vector<Reject> rejects;
-    cfg::loadFromText(options, cfg::readTextFile(path), &rejects);
+    const std::string text = cfg::readTextFile(path);
+    g_treesUndecided = !cfg::get(text, "RestoredLeaves");
+    cfg::loadFromText(options, text, &rejects);
     applyOverrides(options, mc2::gate::str<"MC2_OPTIONS_OVERRIDE">(), rejects);
     publish(options);
     return rejects;

@@ -17,6 +17,7 @@ MissionSelectionScreen.cpp			: Implementation of the MissionSelectionScreen comp
 #include"mc2movie.h"
 #include"gamesound.h"
 #include "mc2fmt.h"
+#include "campaign_shell.h"
 #include "utils/mc2log.h"
 #include "battle_value_tiers.h"
 #include "Gates/gate.h"
@@ -626,7 +627,7 @@ bool MissionSelectionScreen::setMission( int whichOne )
 	MC2_LOG( Ui, Info, "[MISSION_SELECT] marker={:d} mission={}", mc2::fmt::as_i32( whichOne ), mc2::fmt::safe( missionName ) );
 
 	char text[64];
-	(*std::format_to_n( text, sizeof(text) - 1, "{:d} ", mc2::fmt::as_i32(LogisticsData::instance->getCBills()) ).out = '\0');
+	(*std::format_to_n( text, sizeof(text) - 1, "{} ", mc2::shell::grouped( std::to_string( LogisticsData::instance->getCBills() ) ) ).out = '\0');
 	textObjects[RP_TEXT].setText( text );
 	setDefsElementText( "game.mission_selection.text.cbills_readout", text );
 

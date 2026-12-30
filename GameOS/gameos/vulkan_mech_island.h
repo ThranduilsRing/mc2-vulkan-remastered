@@ -166,6 +166,7 @@ struct Mc2MechPreviewRequest {
     float floorY;             // backdrop floor row in the panel logical space (0 = the shader default)
     int skipMech;            // 1 = backdrop only (the lab's hidden fit: bounds come from the CPU projection)
     int backdrop;              // 1 = draw the bay-interior backdrop (mech lab panel only; other screens keep their own background)
+    uint64_t backdropTex;      // UI texture id of the hall picture drawn by that backdrop (0 = the drawn formula)
 };
 // Posts (r != NULL) or cancels (NULL) the pending panel draw. The request is consumed by the next flush.
 void mc2_vk_mech_preview_request(const Mc2MechPreviewRequest* r);

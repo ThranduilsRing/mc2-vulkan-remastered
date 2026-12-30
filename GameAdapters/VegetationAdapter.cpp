@@ -225,7 +225,13 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* land, MissionMap* gameMap)
     std::optional<FieldRecipe> fieldRecipe;
     // MC2_GROUND_COVER=<name>: a look preset (grass density/height/clumping/colour/wind, rock scatter). Unset = the shipped meadow.
     GroundCover cover;
-    if (const auto presetName = GosVegetation::groundCoverName(); !presetName.empty() &&
+    // The GroundGrass option's look lives here, not in a preset file: grass in clumps with calm shorter areas, the pebbles' rocks.
+    constexpr const char* kGroundGrassCover = R"({"clumps":{"keep":0.0,"woody_keep":0.0},
+        "field":{"spacing":5.2,"height":5.0,"gap_below":0.22,"gap_scale":34.0,"height_low":0.55,"height_high":1.3,"ramp_width":0.45,"flowers":0.0},
+        "rocks":{"per100":16.0,"min":1.8,"max":4.6,"slope_boost":3.0,"cluster":0.85},"look":{"wind":0.8}})";
+    if (const auto presetName = GosVegetation::groundCoverName(); presetName == "ground-grass") {
+        cover = readGroundCover(nlohmann::json::parse(kGroundGrassCover));
+    } else if (!presetName.empty() &&
         std::all_of(presetName.begin(), presetName.end(), [](char ch) { return std::isalnum(static_cast<unsigned char>(ch)) || ch == '_' || ch == '-'; })) {
         std::ifstream in = mc2::platform::OpenDataStream("data/vegetation/presets/" + presetName + ".json");
         cover = readGroundCover(nlohmann::json::parse(in, nullptr, false));
@@ -245,6 +251,8 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* land, MissionMap* gameMap)
         if (fieldRecipe && cover.fieldSpacing > 0.0f) fieldRecipe->spacing = std::clamp(cover.fieldSpacing, 3.0f, 32.0f);
         if (fieldRecipe && cover.fieldHeight > 0.0f) fieldRecipe->height = std::clamp(cover.fieldHeight, 1.0f, 12.0f);
     }
+    // Ground grass keeps the player's pebbles: the grass preset carries their rock scatter, dropped when they are off.
+    if (GosVegetation::groundGrassActive() && !mc2::options::current().groundPebbles) cover.rocksPer100 = 0.0f;
     GosVegetation::UploadInfo uploadInfo;
     uploadInfo.maxInst = static_cast<uint32_t>(maxInst);
     PopulationRecord record;

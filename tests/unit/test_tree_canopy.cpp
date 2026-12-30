@@ -44,6 +44,17 @@ TEST_CASE("Tree variation is stable per foot and leaves the pivot fixed") {
     const auto c=mc2::treeVariation({13,3,9});
     CHECK(a.local==b.local);
     CHECK(a.tint==b.tint);
+    CHECK(mc2::treeVariation({12,50,9}).local==a.local);   // the ground height under a falling tree must not change its look
+    CHECK(std::string_view(standIn("Willow2"))=="tc1_1");
+    CHECK(std::string_view(standIn("oak1"))=="tc1_4");
+    CHECK(std::string_view(standIn("Oak2","mc2_20"))=="fir_b");
+    CHECK(standIn("oak3dead","mc2_20")==nullptr);
+    setMission("data\\missions\\MC2_18.fit");   // what the campaign or a saved game may hand over
+    CHECK(std::string_view(standIn("oak1",currentMission))=="pine1");
+    CHECK(standIn("pine1")==nullptr);
+    CHECK(standIn("tc1_4")==nullptr);
+    CHECK(mc2::treeVariation({12,3,9},.5f).local[1][1]==doctest::Approx(.5f*a.local[1][1]));
+    CHECK(standIn("willow3dead")==nullptr);
     CHECK(a.local!=c.local);
     CHECK(a.tint!=c.tint);
     CHECK(a.local[1][1]>=.9f);

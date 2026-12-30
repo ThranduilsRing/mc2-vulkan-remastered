@@ -739,8 +739,8 @@ GuiText {
     uiPackage = "default"
     rectModel = "legacy_imgui.modern_rect_v1"
     controlRect = "337,317,126,27"
-    textRect = "337,317,126,27"
-    textRectMode = "control_rect_fallback"
+    textRect = "337,318,126,26"
+    textRectMode = "explicit_legacy"
     textLegacyId = 0
     visible = false
     textKey = "legacy.strings.ids_undefined_string_sebi"
@@ -829,8 +829,8 @@ GuiText {
     uiPackage = "default"
     rectModel = "legacy_imgui.modern_rect_v1"
     controlRect = "183,376,146,22"
-    textRect = "183,376,146,22"
-    textRectMode = "control_rect_fallback"
+    textRect = "183,368,146,22"
+    textRectMode = "explicit_legacy"
     textLegacyId = 0
     visible = false
     textKey = "legacy.strings.ids_undefined_string_sebi"
@@ -871,8 +871,8 @@ GuiText {
     uiPackage = "default"
     rectModel = "legacy_imgui.modern_rect_v1"
     controlRect = "183,337,146,22"
-    textRect = "183,337,146,22"
-    textRectMode = "control_rect_fallback"
+    textRect = "183,329,146,22"
+    textRectMode = "explicit_legacy"
     textLegacyId = 0
     visible = false
     textKey = "legacy.strings.ids_undefined_string_sebi"
@@ -913,8 +913,8 @@ GuiText {
     uiPackage = "default"
     rectModel = "legacy_imgui.modern_rect_v1"
     controlRect = "280,414,47,22"
-    textRect = "280,414,47,22"
-    textRectMode = "control_rect_fallback"
+    textRect = "277,407,53,22"
+    textRectMode = "explicit_legacy"
     textLegacyId = 0
     visible = false
     textKey = "legacy.strings.ids_undefined_string_sebi"
@@ -930,7 +930,7 @@ GuiText {
     bold = false
     italic = false
     textAlign = "left"
-    textAnchor = "upper_left"
+    textAnchor = "upper_right"
     wrapText = false
     colorArgb = "0xff005392"
     legacyColor = -16755822
@@ -955,8 +955,8 @@ GuiText {
     uiPackage = "default"
     rectModel = "legacy_imgui.modern_rect_v1"
     controlRect = "280,454,47,22"
-    textRect = "280,454,47,22"
-    textRectMode = "control_rect_fallback"
+    textRect = "277,446,53,22"
+    textRectMode = "explicit_legacy"
     textLegacyId = 0
     visible = false
     textKey = "legacy.strings.ids_undefined_string_sebi"
@@ -972,7 +972,7 @@ GuiText {
     bold = false
     italic = false
     textAlign = "left"
-    textAnchor = "upper_left"
+    textAnchor = "upper_right"
     wrapText = false
     colorArgb = "0xff005392"
     legacyColor = -16755822
@@ -997,8 +997,8 @@ GuiText {
     uiPackage = "default"
     rectModel = "legacy_imgui.modern_rect_v1"
     controlRect = "280,493,47,22"
-    textRect = "280,493,47,22"
-    textRectMode = "control_rect_fallback"
+    textRect = "277,485,53,22"
+    textRectMode = "explicit_legacy"
     textLegacyId = 0
     visible = false
     textKey = "legacy.strings.ids_undefined_string_sebi"
@@ -1014,7 +1014,7 @@ GuiText {
     bold = false
     italic = false
     textAlign = "left"
-    textAnchor = "upper_left"
+    textAnchor = "upper_right"
     wrapText = false
     colorArgb = "0xff005392"
     legacyColor = -16755822

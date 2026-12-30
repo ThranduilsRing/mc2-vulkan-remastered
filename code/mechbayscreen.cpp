@@ -7,6 +7,10 @@ MechBayScreen.cpp			: Implementation of the MechBayScreen component.
 
 #include "mechbayscreen_internal.h"
 #include "logistics_blank_rects.h"
+#include "dropweight_rules.h"
+#include "campaign_shell.h"
+#include "../gui/PlayerChrome.h"
+#include "../GameOS/gameos/utils/mc2log.h"
 #include <tracy/Tracy.hpp>
 
 
@@ -50,6 +54,7 @@ void MechBayScreen::init(FitIniFile* file)
 	defsHelpTextKey = "game.mcl_mb_layout.text.help_text";
 	fitPath = file->getFilename();
 	classicStyle = !mc2::options::current().mechBayExperimental;
+	MC2_LOG(Ui, Info, "mechbay: layout={}", classicStyle ? "CLASSIC" : "EXPERIMENTAL");
 	if ( classicStyle )
 		loadDefsPageVariant( fitPath.c_str(), "_classic" );
 
@@ -105,6 +110,7 @@ void MechBayScreen::init(FitIniFile* file)
 				x = slots[count][0] - slots[0][0];
 				y = slots[count][1] - slots[0][1];
 			}
+			if ( classicStyle && onGrid ) pIcons[count].fitBayLabels();
 			pIcons[count].setMech( nullptr );
 			pIcons[count].move( x, y );
 			x+= pIcons[count].width();
@@ -128,7 +134,7 @@ void MechBayScreen::init(FitIniFile* file)
 	attributeMeters[2].init( file, "AttributeMeter2" );
 	static constexpr const char* kMeterKeys[] = { "game.mcl_mb_layout.meter.for_armor", "game.mcl_mb_layout.meter.for_speed",
 		"game.mcl_mb_layout.meter.for_jump_distance" };
-	for ( int i = 0; i < 3 && !classicStyle; ++i )
+	for ( int i = 0; i < 3; ++i )
 	{
 		long mx = 0, my = 0, mw = 0, mh = 0;
 		if ( getDefsElementPageRect( kMeterKeys[i], mx, my, mw, mh ) )
@@ -422,7 +428,7 @@ void MechBayScreen::render(int xOffset, int yOffset)
 
 	if ( !classicStyle )
 		mc2::logistics_blank::blankRects( mc2::logistics_blank::kBay, tbSx, tbSy, tbOx, tbOy, xOffset, yOffset );
-	mc2::logistics_blank::drawStyleToggle( mc2::logistics_blank::kBayToggle, !classicStyle, tbSx, tbSy, tbOx, tbOy, xOffset, yOffset );
+	mc2::chrome::toggle( !classicStyle, !pDragMech && !rulesOpen && !noticeOpen, layoutFocus, tbSx, tbSy, tbOx + xOffset * tbSx, tbOy + yOffset * tbSy );
 
 	if ( pDragMech )
 	{
@@ -431,6 +437,37 @@ void MechBayScreen::render(int xOffset, int yOffset)
 		aObject::endGuiBridge();
 	}
 
+	if ( !pDragMech && LogisticsData::instance->getForceGroup().empty() )
+	{
+		long rx = 19, ry = 62, rw = 322, rh = 231;
+		getDefsElementPageRect( "game.mcl_mb_layout.rect.deployment_team_area_focus_rect", rx, ry, rw, rh );
+		const float bw = 210.f, bh = 22.f;
+		const float bx = rx + ( rw - bw ) * .5f;
+		const float by = ry + rh * .5f - bh * .5f;
+		int fs = static_cast<int>( 12.f * tbSy + 0.5f );
+		if ( fs < 10 ) fs = 10;
+		GuiRuntime::DrawUiRect( ( bx + xOffset ) * tbSx + tbOx, ( by + yOffset ) * tbSy + tbOy, bw * tbSx, bh * tbSy, 0xff000000u, true );	// opaque: the slot lines never run through the words
+		GuiRuntime::DrawUiText( ( bx + xOffset ) * tbSx + tbOx, ( by + yOffset ) * tbSy + tbOy, bw * tbSx, bh * tbSy,
+			mechBayEmptyTeamHint( LogisticsData::instance ), 0xffc8e100u, fs, 2, "Agency Regular" );
+	}
+
+	if ( dropweight::purchaseAvailable( MPlayer != nullptr ) )
+	{	// What the two buttons cost and give back stands under them.
+		const long bought = LogisticsData::instance->getDropWeightPurchases();
+		const auto price = [&]( const char* key, long value, const char* sign )
+		{
+			long px = 0, py = 0, pw = 0, ph = 0;
+			if ( !getDefsElementPageRect( key, px, py, pw, ph ) ) return;
+			const float tw = 80.f, th = 18.f;
+			const float tx = px + ( pw - tw ) * .5f;
+			int fs = static_cast<int>( 14.f * tbSy + 0.5f );
+			if ( fs < 12 ) fs = 12;
+			GuiRuntime::DrawUiText( ( tx + xOffset ) * tbSx + tbOx, ( py + ph + 2 + yOffset ) * tbSy + tbOy, tw * tbSx, th * tbSy,
+				( std::string( sign ) + mc2::shell::grouped( std::to_string( value ) ) ).c_str(), 0xffc8e100u, fs, 2, "Agency Regular" );
+		};
+		price( "game.mcl_mb_layout.button.buy_drop_weight_button", LogisticsData::instance->getDropWeightPrice(), "-" );
+		if ( bought > 0 ) price( "game.mcl_mb_layout.button.refund_drop_weight_button", dropweight::priceForNext( bought - 1 ), "+" );
+	}
 
 	if ( noticeOpen )
 		LogisticsOneButtonDialog::instance()->render();

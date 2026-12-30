@@ -342,6 +342,7 @@ void aListBox::render()
 			if ( bBottom )
 				drawRect( rect, 0xff000000 );
 		}
+		rowsOutOfRange = bItemOutOfRange;
 		if ( scrollBar )
 		{
 			if ( bItemOutOfRange )
@@ -349,10 +350,11 @@ void aListBox::render()
 				scrollBar->Enable( 1 );
 			}
 
-			else 
+			else
 				scrollBar->Enable( 0 );
 
-			scrollBar->render();
+			if ( bItemOutOfRange || !idleScrollBarHidden )
+				scrollBar->render();
 		}
 
 			

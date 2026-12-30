@@ -74,6 +74,7 @@ struct ModelOverrideRecord {
     // override convention (x and y negated). Tree-maker output is detected from the file and needs no field.
     bool        upAxisY = false;
     bool        sourcePresent = true;   // the install's own tree models: false when the GLB is not installed (the release ships none), so the stock tree draws
+    bool        fromTreePack() const { return manifestDir == "mods/remastered-trees/data/model_overrides"; }
     bool        canopyOnly = false;     // needs a validated, mission-selected chain
     std::vector<ModelOverrideLod> lods;        // pristine intact LOD1.. (ascending)
     ModelOverrideChain destroyed;              // pristine destroyed chain (optional)
@@ -119,6 +120,8 @@ public:
     // A building object's record: its staticProp record, else the tree record of the same shape name (mod pines and
     // broadleafs are buildings that reuse the stock tree shapes).
     const ModelOverrideRecord* resolveBuilding(mc2::czstring shapeName) const;
+    // The install record that a record of the new trees' pack covers, or null.
+    const ModelOverrideRecord* withoutTreePack(const ModelOverrideRecord& record) const;
     static std::shared_ptr<const mc2::canopy::Chain> readCanopy(const ModelOverrideRecord& record,
                                                                  std::string_view mission);
     // Appearance names the provider's canopy.json draws in place of part of this tree on this mission (drawing only).
@@ -126,7 +129,7 @@ public:
     int count() const { return static_cast<int>(records_.size()); }
     const std::vector<ModelOverrideRecord>& records() const { return records_; }   // pack build: every declared model
     // True when at least one install tree model is on disk. False in a release install: Updated Trees then has nothing to switch to.
-    bool hasTreeModels() const { return treeModels_; }
+    bool hasTreeModels(bool countTreePack = true) const { return treeModels_ || (countTreePack && treePack_); }
     // Marks each install tree record by whether its GLB exists under `root`/<manifestDir>.
     void probeTreeModels(const std::filesystem::path& root);
     const std::string& manifestDir() const { return manifestDir_; }
@@ -134,10 +137,10 @@ public:
     static void reloadForModLayers();   // in-session mod-layer switch: the next instance() merges the newly mounted providers
 private:
     struct Selection { std::string mission, appearance, condition; };
-    std::vector<ModelOverrideRecord> records_;
+    std::vector<ModelOverrideRecord> records_, underTreePack_;
     std::vector<Selection> selections_;
     std::string manifestDir_;
-    bool treeModels_ = false;
+    bool treeModels_ = false, treePack_ = false;
 };
 
 // The Updated Trees option, honoured only when tree models are installed (otherwise stock trees, no cook, no load errors).

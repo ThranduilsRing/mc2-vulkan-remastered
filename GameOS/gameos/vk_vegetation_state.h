@@ -18,6 +18,7 @@
 
 #include <cstdint>
 #include <span>
+#include <vector>
 #include "../../GameAdapters/vegetation_population_cache.h"
 
 namespace mc2vk { class VulkanContext; }
@@ -62,7 +63,9 @@ public:
     // Replaces the population: device-local copies of the instances and regions, and fresh per-parity output buffers sized to it. Waits for the device
     // (load-time work, never per frame). False leaves no population.
     // Keep-every-Nth thinning stride (1 = whole population) that fits the quality preset and the live GPU headroom; 0 = no vegetation fits.
-    static uint32_t strideFor(uint64_t instances, uint64_t regions);
+    static uint32_t strideFor(uint64_t instances, uint64_t regions, bool grass);
+    // The ground-grass tuft shapes (float4 array) the next upload puts beside the population; empty = card modes.
+    void setBlades(std::span<const float> blades) { bladeData_.assign(blades.begin(), blades.end()); }
     bool upload(mc2vk::VulkanContext& ctx, std::span<const GpuInstance> instances, std::span<const GpuRegion> regions);
     void clear(mc2vk::VulkanContext& ctx);
 
@@ -91,6 +94,15 @@ public:
     // The two indirect strips (first vertex 0 and 8) of the parity's survivor arguments.
     void drawIndirect(VkCommandBuffer cb, uint32_t par) const;
 
+    // Ground grass: after record(), outside rendering. Sorts the surviving tufts into distance classes (grass_prep.comp) for drawGrass.
+    // `ground` is the terrain frame set (set 3 of the shader). False when the population has no grass or the pipeline cannot be built.
+    bool prepareGrass(mc2vk::VulkanContext& ctx, VkCommandBuffer cb, uint32_t par, VkDescriptorSetLayout groundLayout, VkDescriptorSet ground,
+                      std::span<const uint32_t> groundOffsets);
+    bool grass() const { return static_cast<bool>(slot_[0].grassList); }
+    // Something is left for the card pipelines: all of a card population, but only the stones beside ground grass.
+    bool hasCards() const { return !grass() || stones_; }
+    void drawGrass(VkCommandBuffer cb, uint32_t par) const { vkCmdDrawIndirect(cb, slot_[par].grassDraws.get(), 0, 3, 16); }
+
     VkBuffer instances() const { return instances_.get(); }
     VkBuffer regions() const { return regions_.get(); }
     VkBuffer counts(uint32_t par) const { return slot_[par].counts.get(); }
@@ -101,6 +113,7 @@ public:
 private:
     struct Slot {
         mc2vk::OwnedBuffer counts, offsets, dense, args, stats, visList, survive;
+        mc2vk::OwnedBuffer grassList, grassData, grassDraws, grassStats;   // ground grass only
         bool statsPending = false;
     };
     bool ensurePipelines(mc2vk::VulkanContext& ctx);
@@ -108,6 +121,13 @@ private:
     bool descDirty_[kSlots] = {};
     mc2vk::ComputePipeline region_, cull_, compact_;
     mc2vk::ComputeSets sets_;
+    mc2vk::ComputePipeline grassPrep_;
+    mc2vk::ComputeSets grassSets_;
+    mc2vk::OwnedDescriptorSetLayout grassEmptyDsl_;
+    bool grassTried_ = false, grassOk_ = false, stones_ = false;
+    uint64_t grassBound_[kSlots] = {};   // population generation the parity's prepare set was written for
+    VkBuffer grassRing_[kSlots] = {};
+    VkBuffer paramsRing_[kSlots] = {};
     bool pipelinesTried_ = false, pipelinesOk_ = false;
     uint64_t generation_ = 1, boundGeneration_ = 0;
     VkBuffer ringBound_[kSlots] = {};
@@ -121,7 +141,8 @@ private:
     VkDescriptorSet drawSets_[kSlots] = {};
     VkBuffer drawRingBound_[kSlots] = {};
     bool drawTried_ = false;
-    mc2vk::OwnedBuffer instances_, regions_;
+    mc2vk::OwnedBuffer instances_, regions_, blades_;
+    std::vector<float> bladeData_;
     Slot slot_[kSlots];
     uint32_t instanceCount_ = 0, regionCount_ = 0;
     PopulationStats stats_;

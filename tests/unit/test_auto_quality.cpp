@@ -31,6 +31,21 @@ TEST_CASE("FSR modes follow their render scale and hide where no provider exists
     for (const gp::Row& row : gp::kRows) CHECK(std::string_view(row.key) != "VfxSoftParticles");
 }
 
+TEST_CASE("auto quality/the new trees start on by the card's name") {
+    for (const char* n : {"AMD Radeon RX 7900 XTX", "AMD Radeon RX 6800 XT (RADV NAVI21)", "AMD Radeon RX 9070 XT", "AMD Radeon RX 7800 XT", "NVIDIA GeForce RTX 3080",
+                          "NVIDIA GeForce RTX 4070", "NVIDIA GeForce RTX 5070 Ti", "NVIDIA GeForce RTX 4090 Laptop GPU"})
+        CHECK_MESSAGE(aq::startsWithNewTrees(dev(n, 2, 10240, true)), n);
+    for (const char* n : {"NVIDIA GeForce RTX 2070 SUPER", "NVIDIA GeForce RTX 3060", "NVIDIA GeForce RTX 3070 Ti", "NVIDIA GeForce RTX 4060 Ti", "NVIDIA GeForce RTX 4070 Laptop GPU",
+                          "NVIDIA RTX A4000", "AMD Radeon RX 6800", "AMD Radeon RX 7600 XT", "AMD Radeon RX 7900M", "AMD Radeon RX 9060 XT", "Intel(R) Arc(TM) B580 Graphics", "RTX ", ""})
+        CHECK_FALSE_MESSAGE(aq::startsWithNewTrees(dev(n, 2, 16368, true)), n);
+    CHECK_FALSE(aq::startsWithNewTrees(dev("NVIDIA GeForce RTX 4090", 2, 24576, false)));
+    for (const auto& d : {dev("GTX 1050 Ti", 2, 4096, false), dev("RTX 2060", 2, 6144, true), dev("GTX 1080", 2, 8192, false),
+                          dev("Radeon 780M", 1, 16384, true, true), dev("Apple M2", 1, 16384, true, true, true), mo::DeviceInfo{}})
+        CHECK_FALSE(aq::startsWithNewTrees(d));
+    mo::RenderOptions r; r.updatedTrees = r.restoredLeaves = r.rtSunShadows = true;
+    CHECK(mo::newTrees(r)); r.rtSunShadows = false; CHECK_FALSE(mo::newTrees(r));
+}
+
 TEST_CASE("auto quality/tier table over device descriptions") {
     struct Row { mo::DeviceInfo d; aq::Tier tier; gp::Preset preset; bool textureAuto; };
     const std::vector<Row> rows = {
@@ -127,7 +142,7 @@ TEST_CASE("auto quality/a card without ray queries has RT forced off and its row
     CHECK(mo::rtSupported(mo::DeviceInfo{}));   // no device (tools): nothing forced
     int rtRows = 0;
     for (const auto& row : gp::kRows) rtRows += gp::rowNeedsRayTracing(row) ? 1 : 0;
-    CHECK(rtRows == 2);
+    CHECK(rtRows == 3);
     gp::Toggles t;
     CHECK(aq::shownPreset(r, t, noRt).preset == gp::Preset::High);   // High's RT bit is clamped before comparing
 }

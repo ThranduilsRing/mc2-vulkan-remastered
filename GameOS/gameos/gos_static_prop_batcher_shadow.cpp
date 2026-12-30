@@ -226,7 +226,10 @@ extern "C" int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out) {
                          const size_t* slots, const auto& outputs, float& maxDistance,
                          uint8_t* snapshots = nullptr, bool staticOnly = false) {
             std::array<float, kMaxPropLods> lower{}, upper{};
-            const bool authored = g.tree && s_types[g.target[0]].canopy;
+            const auto& nearType = s_types[g.target[0]];
+            const bool authored = g.tree && nearType.canopy;
+            // Solid blades have no alpha to fade: both crowns would draw in full. They share the pixels between the two levels instead.
+            const bool sharePixels = !authored || (nearType.canopyLeaves && mc2::canopy::species[nearType.canopy->kind].solidBudget);
             if (staticOnly) for (int tier = 1; tier < g.count; ++tier) {
                 lower[tier] = g.dist[tier] * (authored ? 1.f : 1.0f - kBand);
                 upper[tier] = g.dist[tier] * (authored ? 1.06f : 1.0f + kBand);
@@ -268,9 +271,9 @@ extern "C" int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out) {
                 if (blendTier >= 0) {
                     // fogRGB.w is unused by Vulkan props. Values outside [0,1] encode
                     // complementary spatial coverage; dynamic submissions never get it.
-                    inst.typeID = g.target[blendTier - 1]; inst.fogRGB[3] = authored ? 5.f-blend : -2.0f - blend;
+                    inst.typeID = g.target[blendTier - 1]; inst.fogRGB[3] = sharePixels ? -2.0f - blend : 5.f-blend;
                     outputs[blendTier - 1]->push_back(inst);
-                    inst.typeID = g.target[blendTier]; inst.fogRGB[3] = authored ? 4.f+blend : 2.0f + blend;
+                    inst.typeID = g.target[blendTier]; inst.fogRGB[3] = sharePixels ? 2.0f + blend : 4.f+blend;
                     outputs[blendTier]->push_back(inst);
                     continue;
                 }

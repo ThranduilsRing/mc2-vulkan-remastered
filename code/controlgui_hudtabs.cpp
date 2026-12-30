@@ -128,8 +128,9 @@ void ControlGui::renderCaptions()
 
 void ControlGui::renderSimSpeedButton()
 {
-	// ImGui is drawn above the results page and its fade to black, so the button leaves with the HUD.
-	if (renderStatusInfo) return;
+	// ImGui is drawn above the results page and its fade to black: the button keeps its picture there, dimmed and dead,
+	// because the legacy square behind it is only an empty plate.
+	const bool ended = renderStatusInfo;
 	// Clean screenshots suppress the legacy HUD batch, not ImGui windows.
 	if (!drawGUIOn || gos::visual_capture::cleanFrame()) return;
 	// This square belongs to specialist orders while such a unit is selected.
@@ -141,13 +142,14 @@ void ControlGui::renderSimSpeedButton()
 	const float cy = (t + b) * 0.5f;
 	HudImGui::hudShrinkPoint(l, t, cy);
 	HudImGui::hudShrinkPoint(r, b, cy);
+	if (ended) ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 0.45f);
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
 	ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 0));
 	const bool open = HudImGui::beginPanel("##sim_speed", l, t, r, b);
 	ImGui::PopStyleColor();
 	ImGui::PopStyleVar();
-	if (!open) return;
-	const bool disabled = mc2::net::active();
+	if (!open) { if (ended) ImGui::PopStyleVar(); return; }
+	const bool disabled = mc2::net::active() || ended;
 	const ImVec2 p = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
 	ImGui::SetCursorScreenPos(p);
 	ImGui::InvisibleButton("##cycle", size, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
@@ -203,8 +205,9 @@ void ControlGui::renderSimSpeedButton()
 	}
 	if (hover)
 		ImGui::SetTooltip("Sim speed: %gx\nClick / +: faster; right-click / Shift-click / -: slower.%s",
-			simSpeedGetMultiplier(), disabled ? "\nUnavailable in multiplayer." : "");
+			simSpeedGetMultiplier(), mc2::net::active() ? "\nUnavailable in multiplayer." : "");
 	HudImGui::endPanel();
+	if (ended) ImGui::PopStyleVar();
 }
 
 

@@ -201,6 +201,13 @@ float3 mv_detailNormal(float4 w, float snowWeight, float2 worldXY, float macroNz
         dN += w.w * MATV_NORMAL_BOOST.w * fwConcrete * dfConcrete * mv_detailDecode(s.rgb);
         mv_cavityNormal += w.w * MATV_NORMAL_BOOST.w * mv_detailDecode(s.rgb);
     }
+#ifdef MV_SNOW_LOOK
+    if (mv_snowOn() && snowWeight > 0.01) {
+        const float2 drift = mv_snowSlope();
+        dN.xy += snowWeight * uT.normalFlatStrength * drift;
+        mv_cavityNormal.xy += snowWeight * 0.2 * uT.normalFlatStrength * drift;
+    } else
+#endif
     if (snowWeight > 0.01 && (fwSnow != 0.0 || needAo) && (dfSnow > 0.0 || needAo)) {
         float3 snowDec = mv_detailDecode(u_matNormalArray.SampleGrad(float3(uvSnow, float(MAT_LAYER_SNOW)), uvDx * MATV_TILING_SNOW, uvDy * MATV_TILING_SNOW).rgb);
         dN += snowWeight * 0.9 * uT.normalFlatStrength * fwSnow * dfSnow * snowDec;

@@ -294,6 +294,8 @@ struct TerrainIsland : mc2vk::IslandState {
     std::vector<uint8_t> materialBase, materialFinal;  // coverage-free weights (cached per surface/types/control/profile) and base + hard-surface coverage
     uint32_t materialW = 0, materialH = 0;
     int materialProfile = -1;
+    bool snowLook = false;
+    int snowGround = 0;   // MC2_SNOW_LOOK: packed bare-ground colour   // MC2_SNOW_LOOK and this map has painted snow
     uint64_t materialSurfaceVersion = 0, materialTypesVersion = 0, materialControlVersion = 0, materialCoverageVersion = 0;
     mc2vk::OwnedBuffer      cementBuf;
     VkDeviceSize  cementCapBytes = 0;
@@ -328,10 +330,13 @@ struct TerrainIsland : mc2vk::IslandState {
     mc2vk::ResidentTextureRef bakedDetailTexture;
     uint64_t      bakedDetailVersion = 0;            // field-store version of the baked array last imported
     bool          bakedDetailReady = false;
+    int           bakedEarthBase = -1;               // first of the stony-earth layers in that array, -1 = not loaded
     // CONCRETE-ROAD-PBR-DETAIL: binding 18, 2-layer RGBA8 array (0 pad concrete, 1 road asphalt): normal xy, roughness, AO.
     mc2vk::ResidentTextureRef concreteDetailTexture;
     mc2vk::OwnedSampler     concreteDetailSamp;
     bool          concreteDetailReady = false;
+    bool          concreteDetailWorn = false;          // AIRFIELD-WORN: layers 0/1 of the bound array are the worn pair
+    bool          concreteDetailPendingWorn = false;
     bool          concreteDetailTried = false;
     std::string   concreteDetailRockKey;        // TERRAIN-BIOME: "<albedo>|<nra>" of the rock pair RESIDENT in the bound array; empty = the stock rock (also after a biome fallback)
     std::string   concreteDetailRockRequest;    // the rock pair the last import attempt asked for; gates re-import so a fallen-back biome is not retried every frame

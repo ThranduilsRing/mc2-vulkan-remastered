@@ -233,6 +233,11 @@ void propIsoGrad(inout float2 gx, inout float2 gy, float2 ts) {
     gx = float2(rho / ts.x, 0.0); gy = float2(0.0, rho / ts.y);
 }
 #ifndef CANOPY_RESOLVE
+#ifdef MC2_RT_SUN_SHADOWS
+[[vk::binding(15,1)]] Sampler2D<float4> u_materialWeights;   // the ground's own, for its snow cover
+#include "include/snow_cover.slang"
+#include "include/canopy_snow.slang"   // living trees are drawn only with the traced sun
+#endif
 [shader("fragment")]
 StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
     StageOutput output = {};
@@ -267,6 +272,10 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
     // Specular AA (player option PropSpecularAA, bit 8 of cameraWorldPos.w clears it): screen-space normal variance for propAuthoredColor.
     float3 geomN = normalize(vNormalStuff + float3(1e-6));
     float3 dNx = ddx(geomN), dNy = ddy(geomN);
+#ifdef MC2_RT_SUN_SHADOWS
+    float3 faceN = cross(ddx(vWorldPos), ddy(vWorldPos));   // for the snow on trees
+#endif
+    float treeSnow = 0.0;
     float kernelVar = (int(uFrame.cameraWorldPos.w) & 256) != 0 ? 0.0 : 0.25 * (dot(dNx, dNx) + dot(dNy, dNy));
     if (abs(vLodBlend) >= 2.0 && vLodBlend < 4.0) {
         // Pixel-sized cells anchored to the instance's projected origin. A pan
@@ -464,6 +473,24 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
             float3 sun = propDecodeColor(vMaterialSun) * propNightDirectShare();
             float3 flux = sun * (max(c,0.0)*(1.0-t)+max(-c,0.0)*t);
             albedo = propDecodeColor(materialAlbedo);
+#ifdef MC2_RT_SUN_SHADOWS
+            // A living tree between two detail levels keeps its snow: the same rule as canopy_resolve.frag.
+            float ground = directional ? groundSnow(vLodOrigin.xy) : 0.0;
+            if (ground > 0.0) {
+                float3 rel = vWorldPos - vLodOrigin;
+                float up = N.z + leeSnow(rel.xy, L.xy), open = 1.0;
+                if (foliage) {
+                    float face = faceN.z / max(length(faceN), 1e-12);
+                    up += 0.6 * ((dot(faceN, uFrame.cameraWorldPos.xyz - vWorldPos) < 0.0 ? -face : face) - N.z);
+                    open = lerp(0.12, 1.0, smoothstep(0.04, 0.55, frontFacing ? vTree.x : vTree.z));
+                    float top = smoothstep(4.0, 9.0, rel.z / max(length(rel.xy), 1.0));
+                    up += 0.5 * top; open = max(open, 0.85 * top);
+                }
+                treeSnow = snowCover(ground, up, rel) * open;
+                albedo = lerp(albedo, kSnowAlbedo, treeSnow);
+                t *= 1.0 - treeSnow;
+            }
+#endif
             float3 sky = uEnv.hemiSky.rgb * uEnv.ambRelight.rgb;
             rgb = propEncodeColor(albedo * (sky*openSky + max(0.0,vTree.y-1.0)*propNightDirectShare() + flux*vis*vTree.w));
         }
@@ -484,7 +511,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
         }
     }
 
-    if ((vMaterialFlags & 128u) != 0u) rgb *= asfloat(vTeam);
+    if ((vMaterialFlags & 128u) != 0u) rgb *= lerp(asfloat(vTeam), float3(1), treeSnow);
     // Material inputs only: bypass prop lighting, windows and ORM coverage for inspection.
     // Missing maps use the same class scalars and geometric normal as normal rendering.
     int debugView = int(uFrame.cameraWorldPos.w) & 255;

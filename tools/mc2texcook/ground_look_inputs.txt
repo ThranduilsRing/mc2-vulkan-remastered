@@ -1,0 +1,27 @@
+Data files of the four ground looks (stones, airfield, slopes, snow): sources, licence, switch, what a missing file does.
+The rows of tools/cooked_outputs.json without a cook script in this repository name this file.
+All textures are Poly Haven scans, CC0 (https://polyhaven.com/a/<name>); stone geometry is our own.
+The files are not downloaded or cooked at deploy time: take them from the release inputs, sha256 as in cooked_outputs.json.
+
+airfield  switch MC2_AIRFIELD_WORN, off by default (mission mc2_01 only)
+  data/terrain_layers/concrete_detail_{pad,road,old,broken,grass,silt,stone}_worn.ktx2  (tracked)
+  cooked by tools/mc2texcook/cook_concrete_detail.py --worn
+  gravel_concrete_03, asphalt_04, asphalt_02, aerial_asphalt_01, cracked_concrete, concrete_debris, withered_grass,
+  winter_leaves, concrete_floor_01
+  missing: one log line "AIRFIELD_WORN: ... off", today's look
+
+snow      switch MC2_SNOW_LOOK, on by default (=0 off; missions mc2_15, mc2_18, mc2_20)
+  data/terrain_layers/snow_powder_normal.ktx2, snow_crust_normal.ktx2, snow_lumps_normal.ktx2  (all three)
+  snow_field_aerial, snow_02, snow_03
+  missing: one log line "SNOW_LOOK: snow layers not loaded: off.", today's look
+
+slopes    option GroundRockLook bit 1024, on by default (not on desert or moon ground sets)
+  data/terrain_layers/baked_earth/dirt_L.ktx2, dirt_D.ktx2, dirt_F.ktx2
+  rocky_trail, brown_mud_02
+  missing: one "[GroundRockLook] WARN" line per file, the stock dirt layer is used
+
+stones    switch MC2_TERRAIN_STONES, on by default (=0 off)
+  data/terrain_stones/stones.pak
+  rock_boulder_dry, rock_08, rock_05, rock_04, rock_boulder_cracked, rock_face_03, rock_ground, leafy_grass, dirt_floor,
+  brown_mud_rocks_01, withered_grass
+  missing: one log line "[STONES] ... is missing or not readable", no stones

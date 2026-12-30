@@ -48,6 +48,7 @@ template<class P, class F> void forEachPreference(P& p, F&& f) {
     f("JoystickOn", p.joystickOn, 'l');
     f("JoystickBindings", p.joystickBindings, 's');
     f("InsigniaFile", p.insigniaFile, 's');
+    f("GameTitle", p.gameTitle, 's');
     for (int i = 0; i < 10; ++i) {
         f("PlayerName" + std::to_string(i), p.playerName[i], 's');
         f("UnitName" + std::to_string(i), p.unitName[i], 's');

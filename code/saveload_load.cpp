@@ -42,6 +42,8 @@
 #include "../GameOS/gameos/gpu_memory_report.h"
 #include <new>
 #include "tacmap.h"
+#include "airfield_footprints.h"
+#include "terrain_clutter_collect.h"
 
 static void applySaveSections(std::string_view fileName, const mc2::save::SectionContainer& sections, mc2::sim::TacticalOrderQueue& orderQueue);
 // FIX1 music, held from applySaveSections until loadActivateAndFinalize re-arms the mission tune.
@@ -933,6 +935,9 @@ void Mission::loadActivateAndFinalize() {
 	prewarmStaticPropLightBakes(*ObjectManager, eye);
 	ObjectManager->buildStaticShadowCasterSet(); // quickload cleared the static caster set in onMapLoad; rebuild it as mission_init_load does
 	GameAdapters::GroundScatter::loadMission(land, GameMap);
+	// As Mission::init: the stones and the worn airfield read the loaded mission (drawing only).
+	mc2::clutter::collectMission();
+	mc2airfield::collectFootprints();
 	// Same barriers as a fresh load (mission_init_load.cpp): terrain sun, then the forest bake, so recipes keep their bake bits after a quickload.
 	{ const glm::vec3 sun = eye->sunDirection(); gos_SetTerrainLightDir(sun.x, sun.y, sun.z);
 	  GpuStaticPropRegistry::dumpVegReg("finalized");

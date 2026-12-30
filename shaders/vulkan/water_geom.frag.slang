@@ -1478,7 +1478,7 @@ void main([[vk::location(0)]] float4 Color,
             float3 lampSpec;
             float3 poolTerm = waterPoolLights(WorldPos, waveN, vdir, specAlpha2, lampSpec);
             col += min(lampSpec * (LAMP_SPEC_GAIN * glintScale), float3(shorelineLook == 1 ? 0.25 : 4.0));   // coastal: no lamp flecks on the fine ripples
-            col += poolTerm;
+            col += poolTerm * waterCol;   // the water body scatters lamp light with its own colour; at full strength a night lake read as a white sheet
         }
     }
 

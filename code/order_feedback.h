@@ -3,6 +3,7 @@
 #pragma once
 #include "RenderCore/CursorImage.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 namespace mc2::feedback {
@@ -46,6 +47,42 @@ inline std::uint32_t pilotPipColour( int lit )
 inline float waypointMarkerScale( bool barArt, int cursorSize )
 {
 	return barArt ? mc2::cursorScaleFactor( cursorSize ) : 1.0f;
+}
+
+// The move-order arrow is sized from the HUD canvas (800x600, scaled to the display): 60 px high at 1080p and 120 px at 4K.
+inline float moveArrowHeight( float logicalScreenHeight )
+{
+	return 60.0f * logicalScreenHeight / 1080.0f;
+}
+
+// Persistent goal mark: a small diamond, half-diagonal 7 px at 1080p and 14 px at 4K.
+inline float moveGoalMarkSize( float logicalScreenHeight )
+{
+	return 7.0f * logicalScreenHeight / 1080.0f;
+}
+
+// Several selected units ordered to the same point share one goal mark (within one world unit).
+inline bool sameMoveGoal( float ax, float ay, float bx, float by )
+{
+	const float dx = ax - bx, dy = ay - by;
+	return dx * dx + dy * dy <= 1.0f;
+}
+
+// A ground point is on view when it lies inside the far clip and no ground between the eye and it rises above the line of sight
+// (sampled along it): a mark is drawn over the scene without a depth test, so a hidden point would float in the sky or the water.
+template <class HeightAt>
+inline bool groundPointSeen( float ex, float ey, float ez, float gx, float gy, float gz, float farDistance, float margin, HeightAt heightAt )
+{
+	const float dx = gx - ex, dy = gy - ey;
+	const float dist = std::sqrt( dx * dx + dy * dy );
+	if ( dist > farDistance ) return false;
+	const int steps = std::clamp( static_cast<int>( dist / 16.0f ), 4, 256 );
+	for ( int i = 1; i < steps; ++i ) {
+		const float t = static_cast<float>( i ) / static_cast<float>( steps );
+		if ( t > 0.97f ) break;   // the last stretch is the goal's own ground
+		if ( heightAt( ex + dx * t, ey + dy * t ) > ez + ( gz - ez ) * t + margin ) return false;
+	}
+	return true;
 }
 
 }  // namespace mc2::feedback

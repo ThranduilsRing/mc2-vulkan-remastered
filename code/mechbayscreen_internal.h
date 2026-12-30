@@ -28,4 +28,13 @@
 
 // Globals defined in mechbayscreen.cpp (or elsewhere in the engine) that the split pieces share.
 
+inline const char* mechBayEmptyTeamHint( LogisticsData* data )
+{
+	auto inventory = data->getInventory();
+	for ( auto& mech : inventory )
+		if ( !mech->getForceGroup() )
+			return "Add a 'Mech to your team";
+	return "Buy a 'Mech first";
+}
+
 #endif // MECHBAYSCREEN_INTERNAL_H

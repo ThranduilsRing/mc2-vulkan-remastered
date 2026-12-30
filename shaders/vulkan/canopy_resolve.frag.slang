@@ -6,6 +6,9 @@
 #include "include/canopy_material.slang"
 [[vk::binding(5,3)]] Sampler2DArray<float4> pictures;
 [[vk::binding(6,3)]] Texture2D<uint> numbers;
+[[vk::binding(15,1)]] Sampler2D<float4> u_materialWeights;   // the ground's own, for its snow cover
+#include "include/snow_cover.slang"
+#include "include/canopy_snow.slang"
 
 [shader("fragment")]
 StageOutput main(float4 pixel:SV_Position) {
@@ -55,6 +58,7 @@ StageOutput main(float4 pixel:SV_Position) {
     uint tag=a.tag;
     float3 tex;
     float4 detail=float4(.5,.5,.65,1);
+    float3 cardUp=N;   // the card's own normal, steadier than the mapped one
     if (foliage) {
         float det=abs(gx.x*gy.y-gy.x*gx.y);
         float lengthPx=length(float2(gx.x,gy.x))/max(det,1e-12);
@@ -68,6 +72,7 @@ StageOutput main(float4 pixel:SV_Position) {
         if(dot(Ng,V)<0) Ng=-Ng;
         back=dot(authored,Ng)<0;
         float signUV=gx.x*gy.y-gy.x*gx.y<0?-1.:1.;
+        cardUp=Ng;
         N=mappedLeaf(Ng,(wx*gy.y-wy*gx.y)*signUV,(wy*gx.x-wx*gy.x)*signUV,detail.xy);
     } else {
         bool on=row.material.y>=0;
@@ -84,6 +89,24 @@ StageOutput main(float4 pixel:SV_Position) {
     }
     float3 albedo=propDecodeColor(tex);
     if (foliage && row.mode!=5) albedo*=tintLeaf(tag);
+    float snow=0.;
+    float3 root=mc2ToRender(mul(float4(0,0,0,1),transpose(inst.modelMatrix)).xyz);
+    float ground=groundSnow(root.xy);
+    if (ground>0.) {
+        float up=N.z+leeSnow(vWorldPos.xy-root.xy,L.xy), open=1.;
+        if (foliage) {
+            up+=.6*(cardUp.z-N.z);
+            uint split=stream[row.split+idx.x/4];
+            float sky=float(back ? split>>28 : (split>>24)&15u)/15.;
+            open=lerp(.12,1.,smoothstep(.04,.55,sky*sky));   // the crown's inside stays green
+            // The top: high above the foot and close to the trunk. Its shoots stand steep but in the open.
+            float3 rel=vWorldPos-root;
+            float top=smoothstep(4.,9.,rel.z/max(length(rel.xy),1.));
+            up+=.5*top; open=max(open,.85*top);
+        }
+        snow=snowCover(ground,up,INTERP(rest,weight))*open;
+        albedo=lerp(albedo,kSnowAlbedo,snow);
+    }
     float3 unused;
     float3 sun=propDecodeColor(propSunTerm(inst,unused))*propNightDirectShare()*treeVisibility(N,true);
     float3 ambient=max(uEnv.hemiSky.rgb*uEnv.ambRelight.rgb,float3(0));
@@ -91,7 +114,7 @@ StageOutput main(float4 pixel:SV_Position) {
     float cosine=dot(N,L);
     float lit=back?light.z:light.x;
     float through=back?light.x:light.z;
-    float t=foliage?.3:0.;
+    float t=foliage?.3*(1.-snow):0.;   // a snow cap passes no light
     uint leaf=idx.x/4;
     if (foliage) {
         uint split=stream[row.split+leaf];
@@ -132,7 +155,7 @@ StageOutput main(float4 pixel:SV_Position) {
     }
     float3 rgb=propEncodeColor(linearRGB);
     rgb+=propEncodeColor(albedo)*propPoolLight(float3(1))+inst.aRGBHighlight.rgb*inst.aRGBHighlight.a;
-    if ((inst.flags&128u)!=0) rgb*=inst.fogRGB.xyz;
+    if ((inst.flags&128u)!=0) rgb*=lerp(inst.fogRGB.xyz,float3(1),snow);
     float elevation=normalize(back?-vFrontNormalStuff:vFrontNormalStuff).z;
     rgb*=1.0-uEnv.lightingParams.w*(0.10+0.12*max(elevation,0.0));
     rgb=lerp(rgb,uEnv.hemiSky.rgb*float3(0.72,0.79,0.88),uEnv.nightState.w*smoothstep(0.5,0.95,elevation)*0.55);

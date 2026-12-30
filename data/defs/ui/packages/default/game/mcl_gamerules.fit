@@ -463,7 +463,7 @@ GuiButton {
     visibleText = "LAUNCH"
     legacyId = 90
     font = "Agency Regular"
-    fontSize = 16
+    fontSize = 25
     textAlign = "center"
     textAnchor = "center"
     wrapText = false
@@ -517,7 +517,7 @@ GuiButton {
     visibleText = "BATTLETECH PRESET"
     legacyId = 92
     font = "Agency Regular"
-    fontSize = 16
+    fontSize = 25
     textAlign = "center"
     textAnchor = "center"
     wrapText = false
@@ -571,7 +571,7 @@ GuiButton {
     visibleText = "BACK"
     legacyId = 93
     font = "Agency Regular"
-    fontSize = 16
+    fontSize = 25
     textAlign = "center"
     textAnchor = "center"
     wrapText = false

@@ -177,6 +177,29 @@ void ControlGui::renderVehicleTab()
 
 	const bool page2Showing = !supportPage2.empty();   // the cells are drawn by renderSupportPage2
 	const mc2::StrikeCounts& strikes = LogisticsData::instance->strikes;
+	static long s_labelHeader[LAST_VEHICLE] = {};
+	static long s_labelScreen = -1;
+	static char s_label[LAST_VEHICLE][32] = {};
+	static long s_labelWidth[LAST_VEHICLE] = {};
+	if ( s_labelScreen != Environment.screenWidth )
+	{
+		s_labelScreen = Environment.screenWidth;
+		for ( auto& id : s_labelHeader ) id = 0;
+	}
+	auto labelFor = [&]( int i ) -> const char*
+	{
+		// Short names come from the text table so a translation can change them; the small strike wears the airstrike name.
+		const long id = i <= IDS_SUPPORT_NAME_SALVAGE - IDS_SUPPORT_NAME_AIRSTRIKE ? IDS_SUPPORT_NAME_AIRSTRIKE + ( strikes.on && i == 1 ? 0 : i ) : 0;
+		if ( id != s_labelHeader[i] )
+		{
+			s_label[i][0] = 0;
+			if ( id ) cLoadString( id, s_label[i], sizeof( s_label[i] ) );
+			s_labelWidth[i] =static_cast<long>( vehicleFont.width( s_label[i] ) );
+			s_labelHeader[i] = id;
+		}
+		return s_label[i];
+	};
+	const long fontH = static_cast<long>( vehicleFont.height() );
 	for ( int i = 0; i < LAST_VEHICLE && !page2Showing; i++ )
 	{
 		if ( !strikes.shows( i ) )
@@ -213,6 +236,16 @@ void ControlGui::renderVehicleTab()
 			long top = float2long(vehicleButtons[i].location[2].y + textSkip());
 			long right = float2long(vehicleButtons[i].location[2].x);
 			long bottom = float2long(vehicleButtons[i].location[2].y + 30 + textSkip());
+			const char* label = labelFor( i );
+			const long nameW = ( right - left ) * 3 / 2;	// the picture columns are about 1.5 pictures apart
+			if ( label[0] && mc2gui::supportNameReadable( static_cast<int>( nameW ), static_cast<int>( s_labelWidth[i] ), static_cast<int>( fontH ) ) )
+			{
+				// The name hugs the picture and the price follows it, so the price stays clear of the next row's pictures.
+				const long skip = float2long( textSkip() );
+				vehicleFont.render( label, left - ( nameW - ( right - left ) ) / 2, top - skip, nameW, fontH + 2, color, 0, 2 );
+				top += fontH - skip;
+				bottom += fontH - skip;
+			}
 
 			// PERF-03.4: format the cost label only when the number changes (draw below is per frame).
 			static mc2gui::CostTextCache<64> s_costText;
@@ -221,7 +254,9 @@ void ControlGui::renderVehicleTab()
 			} );
 			if ( strikes.on )
 				std::snprintf( costText = buffer, sizeof(buffer), "%s %ld", strikes.label( i ), strikes.left[i] );
-			vehicleFont.render( costText, left, top, right - left, bottom - top, color, 0, 2 );
+			// The price gets the same wider box as the name: a five-digit price in the picture's own width was shrunk to fit.
+			const long boxW = std::max( right - left, nameW );
+			vehicleFont.render( costText, left - ( boxW - ( right - left ) ) / 2, top, boxW, bottom - top, color, 0, 2 );
 		}
 	}
 
@@ -240,7 +275,7 @@ void ControlGui::renderVehicleTab()
 	const auto drawRp = [&] {
 		// The tactical map and support tab share the same panel interior.
 		const auto& panel = rectInfos[0].rect;
-		const long right = panel.right - 2;
+		const long right = panel.right - 8;	// clear of the frame, six digits included
 		if ( char* value = std::strstr( originalStr, "%ld" ) )
 		{
 			while ( value > originalStr && value[-1] == ' ' &&
@@ -253,8 +288,10 @@ void ControlGui::renderVehicleTab()
 		}
 		gos_TextSetAttributes( vehicleFont.getTempHandle(), 0xff5c96c2,
 			vehicleFont.getSize(), false, true, false, false );
-		gos_TextSetPosition( left, top );
-		gos_TextSetRegion( left, top, right, panel.bottom );
+		// With the spaces gone a six-digit balance still runs on: start further left rather than cut it.
+		const long x0 = std::min( left, std::max( static_cast<long>( panel.left ) + 2, right - static_cast<long>( vehicleFont.width( buffer ) ) ) );
+		gos_TextSetPosition( x0, top );
+		gos_TextSetRegion( x0, top, right, panel.bottom );
 		gos_TextDrawSingleLine( buffer );
 	};
 
@@ -530,7 +567,7 @@ bool ControlGui::getGuardTower()
 
 void ControlGui::renderHelpText()
 {
-	if ( helpTextID )
+	if ( helpTextID && !mc2::render_view::hud().ended )   // at mission end the cursor help ("click terrain to move") goes away
 	{
 		char buffer[1024];
 		// EQUIP-ADD-UI-NAME-1 (S3): ADD-filled component help ids have no

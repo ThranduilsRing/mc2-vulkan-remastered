@@ -10,6 +10,7 @@ MechLabScreen.cpp			: Implementation of the MechLabScreen component.
 
 #include"mechlabscreen.h"
 #include "logistics_blank_rects.h"
+#include "../gui/PlayerChrome.h"
 #include <algorithm>
 #include <array>
 #include <map>
@@ -19,6 +20,7 @@ MechLabScreen.cpp			: Implementation of the MechLabScreen component.
 #include "Gates/gate.h"
 #include"inifile.h"
 #include"logisticsdata.h"
+#include "campaign_shell.h"
 #include"mechbayscreen.h"
 #include"cmponent.h"
 #include"unitprofile.h"	// EQUIP-ADD-UI-NAME-1 (S3): equipmentAddUiTextForStringId
@@ -176,11 +178,11 @@ namespace {
 bool previewPaused = false;
 int previewHeld = -1;
 float previewHoldTime = 0.f;
-// Legacy canvas coordinates, shared by drawing and input; below the preview.
+// Legacy canvas coordinates, shared by drawing and input; 20 above the preview floor and 8 in from its edge: clear of the frame line and of COST OF CHANGES.
 int previewButton(const SimpleCamera& camera)
 {
-	const float x = userInput->getMouseX() - (camera.bounds[0] + 3.f);
-	const float y = userInput->getMouseY() - (camera.bounds[3] + 27.f);
+	const float x = userInput->getMouseX() - (camera.bounds[0] + 8.f);
+	const float y = userInput->getMouseY() - (camera.bounds[3] - 34.f);
 	const int column = static_cast<int>(x);
 	return x >= 0.f && x < 86.f && y >= 0.f && y < 14.f && column % 30 < 26 ? column / 30 : -1;
 }
@@ -190,12 +192,11 @@ void drawPreviewControls(const SimpleCamera& camera, bool enabled)
 	aObject::getCanvasTransform(sx, sy, ox, oy);
 	for (int i = 0; i < 3; ++i)
 	{
-		const float x = (camera.bounds[0] + 3.f + i * 30.f) * sx + ox;
-		const float y = (camera.bounds[3] + 27.f) * sy + oy;
+		const float x = (camera.bounds[0] + 8.f + i * 30.f) * sx + ox;
+		const float y = (camera.bounds[3] - 34.f) * sy + oy;
 		const unsigned color = enabled ? 0xffffb04a : 0xff805830;
-		GuiRuntime::DrawUiRect(x, y, 26.f * sx, 14.f * sy,
-			enabled && previewButton(camera) == i ? 0xff56321a : 0xff17120d, true);
-		GuiRuntime::DrawUiRect(x, y, 26.f * sx, 14.f * sy, color, false);
+		mc2::chrome::button({x, y, 26.f * sx, 14.f * sy},
+			{enabled && previewButton(camera) == i, enabled && previewHeld == i, !enabled});
 		if (i == 1 && !previewPaused)
 		{
 			GuiRuntime::DrawUiRect(x + 9.f * sx, y + 3.f * sy, 3.f * sx, 8.f * sy, color, true);
@@ -400,6 +401,7 @@ int MechLabScreen::init( FitIniFile& file )
 	payloadIcon.resize(ml::kCellW, LogisticsComponent::YICON_FACTOR);
 	mechCamera.init(ml::kPreview.x, ml::kPreview.y,
 		ml::kPreview.x + ml::kPreview.w, ml::kPreview.y + ml::kPreview.h);
+	MC2_LOG(Ui, Info, "mechlab: layout={}", mc2::options::current().mechLabLocations ? "EXPERIMENTAL" : "CLASSIC");
 	textObjects[11].moveTo(240, 488);
 	textObjects[12].moveTo(240, 506);
 	textObjects[4].moveTo(27, 497);
@@ -642,7 +644,10 @@ void MechLabScreen::begin()
 
 	// init CBills
 	char text[32];
-	mc2::fmt::to_buf(text, "{:d} ", mc2::fmt::as_i32(LogisticsData::instance->getCBills()));
+	{
+		const std::string money = mc2::shell::grouped( std::to_string( LogisticsData::instance->getCBills() ) ) + " ";
+		mc2::fmt::to_buf(text, "{}", money.c_str());
+	}
 	textObjects[1].setText( text );
 	setDefsElementText( "game.mcl_mc.text.cbills_text", text );
 
@@ -928,9 +933,12 @@ void MechLabScreen::update()
 	if ( status != RUNNING || !pVariant )
 		return;   // ACCEPT/CANCEL just ended the edit: the working copy is gone
 
-	if (!previewOwnsInput && !variantList.pointInside(userInput->getMouseX(), userInput->getMouseY()) && !pDragComponent && pVariant && userInput->isLeftClick() &&
-		mc2::mechlab_loc::toggleRect().contains(static_cast<float>(userInput->getMouseX()), static_cast<float>(userInput->getMouseY())))
-		setLocationView(userInput->getMouseX() < mc2::mechlab_loc::toggleRect().cx());
+	const int keyHalf = layoutKeyActivation(!bLayoutConfirm && !bSaveDlg && !bErrorDlg && !pDragComponent && previewHeld < 0);
+	if (keyHalf >= 0)
+		setLocationView(keyHalf == 0);
+	else if (!previewOwnsInput && !variantList.pointInside(userInput->getMouseX(), userInput->getMouseY()) && !pDragComponent && pVariant && userInput->isLeftClick() &&
+		mc2::chrome::layout.contains(static_cast<float>(userInput->getMouseX()), static_cast<float>(userInput->getMouseY())))
+		setLocationView(static_cast<float>(userInput->getMouseX()) < mc2::chrome::half(1).x);
 	if (!previewOwnsInput && (pDragComponent || (!variantList.pointInside(userInput->getMouseX(), userInput->getMouseY())
 		&& !mechList.pointInside(userInput->getMouseX(), userInput->getMouseY()))))
 	{
@@ -1062,7 +1070,10 @@ void MechLabScreen::update()
 	updateArmorMeter();
 	
 	char text[64];
-	mc2::fmt::to_buf(text, "{:.0f} ", costChange);
+	{
+		const std::string change = mc2::shell::grouped( std::format( "{:.0f}", costChange ) ) + " ";
+		mc2::fmt::to_buf(text, "{}", change.c_str());
+	}
 	textObjects[5].setText( text );
 	textObjects[5].setColor( color );
 
@@ -1407,7 +1418,14 @@ void MechLabScreen::render(int xOffset, int yOffset)
 		edge(l, t, w, 1); edge(l, t + h - 1, w, 1); edge(l, t, 1, h); edge(l + w - 1, t, 1, h);
 	}
 	if ( locationViewActive() )
+	{
 		mc2::logistics_blank::blankRects( mc2::logistics_blank::kLab, tbSx, tbSy, tbOx, tbOy, xOffset, yOffset );
+		// The blank over the old readouts reaches into the armor and heat bars: they are drawn again on top, whole.
+		aObject::beginGuiBridge( tbSx, tbSy, tbOx, tbOy );
+		attributeMeters[5].render(xOffset + 176, yOffset + 11);
+		attributeMeters[6].render(xOffset + 176, yOffset + 22);
+		aObject::endGuiBridge();
+	}
 	if (pCurComponent) {
 		const float infoX = locationViewActive() ? 430.f : 245.f;
 		const float infoW = locationViewActive() ? 170.f : 110.f;
@@ -1427,7 +1445,7 @@ void MechLabScreen::render(int xOffset, int yOffset)
 		};
 		char value[96];
 		line(60, pCurComponent->getName(), 0xffe8eef4);
-		mc2::fmt::to_buf(value, "Cost {}", pCurComponent->getCost());
+		mc2::fmt::to_buf(value, "Cost {}", mc2::shell::grouped( std::to_string( pCurComponent->getCost() ) ).c_str());
 		line(76, value, 0xffffd060);
 		if (pCurComponent->getType() == COMPONENT_FORM_HEATSINK)
 			mc2::fmt::to_buf(value, "Cooling +{:.1f}", pCurComponent->getDamage());
@@ -1439,7 +1457,7 @@ void MechLabScreen::render(int xOffset, int yOffset)
 		// LogisticsComponent::range is never loaded (garbage); the CSV carries only short/medium/long
 		static constexpr const char* kRange[] = { "Short", "Medium", "Long", "-" };
 		mc2::fmt::to_buf(value, "Range {} ({})  Cycle {:.1f}s", kRange[std::clamp<int>(pCurComponent->getRangeType(), 0, 3)], weaponRangeNumbers(pCurComponent->getRangeType(), pCurComponent->getID()), pCurComponent->getRecycleTime());
-		line(110, ( pCurComponent->getType() == COMPONENT_FORM_HEATSINK || !pCurComponent->isWeapon() ) ? "" : value, 0xffa0c8e0);
+		line(112, ( pCurComponent->getType() == COMPONENT_FORM_HEATSINK || !pCurComponent->isWeapon() ) ? "" : value, 0xffa0c8e0);
 		auto meter = [&](float x, float y, float fraction, std::uint32_t color) {
 			x += infoX;
 			const float width = (infoW - 5) * .5f;
@@ -1448,10 +1466,10 @@ void MechLabScreen::render(int xOffset, int yOffset)
 			GuiRuntime::DrawUiRect((x + xOffset) * tbSx + tbOx, (y + yOffset) * tbSy + tbOy,
 				width * tbSx * std::clamp(fraction, 0.f, 1.f), 2 * tbSy, color, true);
 		};
-		meter(0, 104, pCurComponent->getHeat() / LogisticsComponent::MAX_HEAT, 0xffff6040);
-		meter((infoW + 5) * .5f, 104, pCurComponent->getDamage() / LogisticsComponent::MAX_DAMAGE, 0xff80c8ff);
+		meter(0, 106, pCurComponent->getHeat() / LogisticsComponent::MAX_HEAT, 0xffff6040);
+		meter((infoW + 5) * .5f, 106, pCurComponent->getDamage() / LogisticsComponent::MAX_DAMAGE, 0xff80c8ff);
 		if (pCurComponent->isWeapon())
-			meter(0, 122, (std::min<int>(pCurComponent->getRangeType(), 2) + 1) / 3.f, 0xff80c8ff);
+			meter(0, 127,(std::min<int>(pCurComponent->getRangeType(), 2) + 1) / 3.f, 0xff80c8ff);
 	}
 
 	if ( MPlayer && ChatWindow::instance() )
@@ -1556,8 +1574,8 @@ void MechLabScreen::render(int xOffset, int yOffset)
 	// Back the expanded list in both views, including stock chassis.
 	if (variantList.ListBox().isShowing()) {
 		auto& list = variantList.ListBox();
-		GuiRuntime::DrawUiRect((list.globalX() + xOffset) * tbSx + tbOx,
-			(list.globalY() + yOffset) * tbSy + tbOy, list.width() * tbSx, list.height() * tbSy, 0xff101820, true);
+		mc2::chrome::panel({(list.globalX() + xOffset) * tbSx + tbOx,
+			(list.globalY() + yOffset) * tbSy + tbOy, list.width() * tbSx, list.height() * tbSy});
 	}
 	if (!bSaveDlg) {
 		variantList.move( xOffset, yOffset );
@@ -1565,7 +1583,7 @@ void MechLabScreen::render(int xOffset, int yOffset)
 		variantList.move( -xOffset, -yOffset );
 		if (mechList.ListBox().isShowing()) {
 			auto& list = mechList.ListBox();
-			GuiRuntime::DrawUiRect(list.globalX()*tbSx+tbOx, list.globalY()*tbSy+tbOy, list.width()*tbSx, list.height()*tbSy, 0xff101820, true);
+			mc2::chrome::panel({list.globalX()*tbSx+tbOx, list.globalY()*tbSy+tbOy, list.width()*tbSx, list.height()*tbSy});
 		}
 		mechList.move(xOffset,yOffset); mechList.render(); mechList.move(-xOffset,-yOffset);
 	}
@@ -1594,8 +1612,7 @@ void MechLabScreen::render(int xOffset, int yOffset)
 	if (dropRefusalTime > 0.f || !canonReadout.empty())
 	{
 		const bool refusing = dropRefusalTime > 0.f;
-		GuiRuntime::DrawUiRect(notice.x * tbSx + tbOx, notice.y * tbSy + tbOy,
-			notice.w * tbSx, notice.h * tbSy, 0xff15212c, true);
+		mc2::chrome::panel({notice.x * tbSx + tbOx, notice.y * tbSy + tbOy, notice.w * tbSx, notice.h * tbSy});
 		GuiRuntime::DrawUiText((notice.x + 5.f) * tbSx + tbOx, (notice.y + 6.f) * tbSy + tbOy,
 			(notice.w - 10.f) * tbSx, 40.f * tbSy, refusing ? dropRefusal.c_str() : canonReadout.c_str(),
 			refusing ? 0xffffc060 : 0xff8fb0c0, static_cast<int>(16.f * tbSy), 0, "");
@@ -3042,6 +3059,7 @@ void MechLabScreen::setLayoutPreference( bool on )
 	auto options = mc2::options::current();
 	options.mechLabLocations = on;
 	mc2::options::publish( options );
+	MC2_LOG(Ui, Info, "mechlab: layout={}", on ? "EXPERIMENTAL" : "CLASSIC");
 }
 
 MechLabScreen::LabSnapshot MechLabScreen::snapshot() const
@@ -3294,9 +3312,8 @@ void MechLabScreen::drawLocationView(float tbSx, float tbSy, float tbOx, float t
 	auto fill = [&](ml::Rect r, std::uint32_t color, bool filled = true) {
 		r = screen(r); GuiRuntime::DrawUiRect(r.x,r.y,r.w,r.h,color,filled);
 	};
-	constexpr std::uint32_t kToggleWhite = 0xfff8f8f8;
 	auto text = [&](ml::Rect r, std::string value, std::uint32_t color = 0xffa0b0c0, float size = 8.f, int align = 0) {
-		if (locationViewActive() && color != 0xff808890 && color != kToggleWhite) color = 0xffc66600;	// the toggle sits on blue: orange is unreadable there
+		if (locationViewActive() && color != 0xff808890) color = 0xffc66600;	// the toggle sits on blue: orange is unreadable there
 		r = screen(r);
 		const int pixels = static_cast<int>(size*tbSy);
 		std::vector<std::string> lines;
@@ -3309,13 +3326,8 @@ void MechLabScreen::drawLocationView(float tbSx, float tbSy, float tbOx, float t
 		if (truncated) value += "...";
 		GuiRuntime::DrawUiText(r.x,r.y,r.w,r.h,value.c_str(),color,pixels,align,"");
 	};
-	const auto toggle = ml::toggleRect();
 	const bool on = locationViewActive();
-	fill(toggle,0xff15212c);
-	fill({toggle.x+(on ? 0.f : toggle.w*.5f),toggle.y,toggle.w*.5f,toggle.h},0xff2d6a8f);
-	fill(toggle,0xffd0d8e0,false);
-	text({toggle.x,toggle.y+2,toggle.w*.5f,toggle.h},"EXPERIMENTAL LAYOUT",kToggleWhite,11,2);
-	text({toggle.x+toggle.w*.5f,toggle.y+2,toggle.w*.5f,toggle.h},"CLASSIC",kToggleWhite,11,2);
+	mc2::chrome::toggle(on, !bLayoutConfirm && !bSaveDlg && !bErrorDlg && !pDragComponent && previewHeld < 0, layoutFocus, tbSx, tbSy, tbOx + xOffset * tbSx, tbOy + yOffset * tbSy);
 	if (!on) return;
 	// Nine-slice the stock yellow/black button brackets, preserving their corners.
 	auto frame = [&](ml::Rect r) {
@@ -3355,7 +3367,7 @@ void MechLabScreen::drawLocationView(float tbSx, float tbSy, float tbOx, float t
 		const bool candidate = pDragComponent || pInspectedComponent || componentListBox.GetSelectedItem() != -1;
 		if (candidate) fill(r,s_locLegal[p] ? 0xff40ff80 : 0xffff4040,false);
 		frame(r);
-		text({r.x+3,r.y+1,r.w-6,11},ml::panelTitle(p),0xffffffff,9);
+		text({r.x+5,r.y+3,r.w-10,11},ml::panelTitle(p),0xffffffff,9);
 		for (bool rear : {false,true}) {
 			if (rear && !ml::torso(p)) continue;
 			const int loc = rear ? p+7 : p;
@@ -3366,9 +3378,9 @@ void MechLabScreen::drawLocationView(float tbSx, float tbSy, float tbOx, float t
 				const auto b = ml::stepperRect(p,rear,plus);
 				const bool can = editable && (plus ? mc2::armor::available(allocation,loc,cap,pool)>0 : allocation[loc]>0);
 				const bool hover = b.contains(static_cast<float>(userInput->getMouseX()),static_cast<float>(userInput->getMouseY()));
-				fill(b,can && hover ? 0xff56321a : 0xff17120d);
+				{ const auto sb = screen(b); mc2::chrome::button({sb.x,sb.y,sb.w,sb.h},{can && hover,false,!can}); }
 				const auto color = can ? 0xffffb04a : 0xff805830;
-				fill(b,color,false); fill({b.x+3,b.y+5,5,1},color);
+				fill({b.x+3,b.y+5,5,1},color);
 				if (plus) fill({b.x+5,b.y+3,1,5},color);
 			}
 		}
@@ -3381,7 +3393,7 @@ void MechLabScreen::drawLocationView(float tbSx, float tbSy, float tbOx, float t
 		const int empty = static_cast<int>(std::count_if(items.begin(), items.end(), [](const auto& item) { return item.label && std::string_view(item.label) == "- empty -"; }));
 		const std::string equipment = pc && pVariant->getChassis()->getLocationLayout()
 			? std::format("SLOTS {}/{}", count-empty, count) : "EQUIPPED";
-		text({r.x+3,r.y+ml::equipmentY(p)-10,50,10},equipment,0xffa0b0c0,7);
+		text({r.x+3,r.y+ml::equipmentY(p)-10,50,10},equipment,0xffa0b0c0,8.3f);
 		// Existing package mount assignment, displayed in the equipment header.
 		float bx = r.x+53;
 		const auto& layout = pVariant->getChassis()->getLocationLayout();
@@ -3401,8 +3413,8 @@ void MechLabScreen::drawLocationView(float tbSx, float tbSy, float tbOx, float t
 			text({bx,r.y+ml::equipmentY(p)-10,8,8},mountLetter(pc->hardpoints[k].mount),0xffffffff,7,2); bx+=9;
 		}
 		if (count>ml::visibleRows(p)) for (bool down : {false,true}) {
-			const auto a = ml::scrollArrowRect(p,down); fill(a,0xff20303c);
-			text(a,down ? "v" : "^",0xffffffff,8,2);
+			const auto sa = screen(ml::scrollArrowRect(p,down));
+			mc2::chrome::arrow({sa.x,sa.y,sa.w,sa.h},down);
 		}
 		for (int row=0; row<ml::visibleRows(p) && first+row<count; ++row) {
 			const auto rr = ml::itemRowRect(p,row,count);
@@ -3426,7 +3438,7 @@ void MechLabScreen::drawLocationView(float tbSx, float tbSy, float tbOx, float t
 			fill({rr.x,rr.y,2,rr.h-1},stripe);
 			text({rr.x+4,rr.y,rr.w-27,rr.h},item.comp->getName(),0xffe8eef4);
 			char weight[24]; std::snprintf(weight,sizeof weight,"%.1ft",static_cast<double>(item.comp->getWeight()));
-			text({rr.x+rr.w-23,rr.y,22,rr.h},weight,0xffa0b0c0,7,2);
+			text({rr.x+rr.w-23,rr.y,22,rr.h},weight,0xffa0b0c0,8.3f,2);
 		}
 	}
 	const auto r = ml::summaryRect(); fill(r,0xe8101820); frame(r);
@@ -3437,15 +3449,15 @@ void MechLabScreen::drawLocationView(float tbSx, float tbSy, float tbOx, float t
 	text({r.x+3,r.y+34,r.w-6,10},"UNALLOCATED "+std::to_string(unallocated));
 	const bool touched = ml::showLayoutArmorWarnings(pVariant->locationRecord().edited,pVariant->hasExplicitArmor());
 	const std::string warning = touched && !pVariant->getChassis()->armorEditable ? "ARMOR DISPLAY-ONLY" : ml::overweight(pc != nullptr,mc2pkg::massUsed(placed),pc ? pc->payload : 0.f) ? "OVERWEIGHT" :
-		pVariant->getHeat()>pVariant->getMaxHeat() ? "TOO HOT" : touched && pVariant->isLayoutGrandfathered() ? "LAYOUT WARNING" : touched && unallocated ? "UNALLOCATED ARMOR" : "READY";
+		pVariant->getHeat()>pVariant->getMaxHeat() ? "TOO HOT" : touched && pVariant->isLayoutGrandfathered() ? "LAYOUT WARNING" : touched && unallocated ? "UNALLOCATED ARMOR " + std::to_string(unallocated) : "READY";
 	if (warning == "LAYOUT WARNING") {
 		// The cause and the save consequence, in the 3 free rows (the box is one 8pt line wide).
 		const bool saveBlocked = !mc2pkg::canSaveLocationVariant(layoutRecord);
 		const std::string cause = layoutWarn ? std::string(comps[why.item]->getName())+": "+mc2pkg::verdictText(why.verdict)+" ("+mc2pkg::locationShortName(why.location)+")" : "item count mismatch";
-		text({r.x+3,r.y+46,r.w-6,10},warning,0xffa21600,8);
-		text({r.x+3,r.y+55,r.w-6,9},cause,0xffff6a50,6.5f);
-		if (saveBlocked) text({r.x+3,r.y+63,r.w-6,9},"Cannot save this layout",0xffff6a50,6.5f);
-	} else text({r.x+3,r.y+57,r.w-6,12},warning,warning=="READY" ? 0xffc8e100 : 0xffa21600,8);
+		text({r.x+3,r.y+46,r.w-6,10},warning,0xffa21600,8.3f);
+		text({r.x+3,r.y+55,r.w-6,9},cause,0xffff6a50,8.3f);
+		if (saveBlocked) text({r.x+3,r.y+63,r.w-6,9},"Cannot save this layout",0xffff6a50,8.3f);
+	} else text({r.x+3,r.y+57,r.w-6,12},warning,warning=="READY" ? 0xffc8e100 : 0xffa21600,8.3f);
 	const auto strip = ml::panelRect(ml::kDoll); fill(strip,0xe8101820);
 	int special = 0; for (const auto& item : placed) if (item.x<0 || item.y<0) ++special;
 	// Package chassis: PAYLOAD = placed components (incl. armor plating) vs tonnage minus empty mass.

@@ -74,6 +74,7 @@ Most graphics settings, the display mode and the graphics card are set in the ga
 | `IffPalette` | `l` | 0 to 3 | **Map colours**: tactical-map friend/foe colours, 0 Stock, 1 Deuteranopia, 2 Protanopia, 3 Tritanopia |
 | `IffShapes` | `b` | `TRUE` or `FALSE` | **Map shapes**: diamond on enemy blips, bar under neutral ones (default `FALSE`) |
 | `UpdatedTrees` | `b` | `TRUE` or `FALSE` | **Trees**: Classic (`FALSE`) or Remastered (`TRUE`) |
+| `GroundGrass` | `b` | `TRUE` or `FALSE` | **Grass blades**: grass blades on grassy ground (applies on mission load) |
 | `MenuStyle` | `l` | 0 to 2 | **Menu style**: Classic, Remastered clean or Remastered worn (applies after a restart) |
 | `ReduceFlashes` | `b` | `TRUE` or `FALSE` | **ACCESSIBILITY > Reduce flashes**: explosion light and bright weapon flashes at about a third (`FALSE` ships) |
 | `CursorOutline`, `ThickSelection` | `b` | `TRUE` or `FALSE` | **ACCESSIBILITY > High-contrast cursor**, **Thick selection** (`FALSE` ships) |

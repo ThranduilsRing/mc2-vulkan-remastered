@@ -169,3 +169,10 @@ TEST_CASE("multiplayer directories include their trailing separator")
     CHECK(multiplayerFolder("transcripts", "/") == "data/multiplayer/transcripts/");
     CHECK(multiplayerFolder("insignia", "\\") == "data\\multiplayer\\insignia\\");
 }
+TEST_CASE("solo mission page drops multiplayer wording")
+{
+    const auto cpp = source("code/mploadmap.cpp");
+    CHECK(has(cpp, "setDefsElementText( kMpMainHeaderKey, \"SOLO MISSION\" );"));
+    CHECK(has(cpp, "setDefsElementVisible( kMpMaxPlayersKey, !bIsSingle );"));
+    CHECK(has(cpp, "mc2::str::iequals( b, trim( title ) )"));
+}

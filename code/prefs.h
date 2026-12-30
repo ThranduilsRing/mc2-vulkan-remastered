@@ -54,6 +54,7 @@ public:
 	}
 
 	void setNewName( mc2::czstring pNewName );
+	void setNewGameName( mc2::czstring pNewGameName );
 	void setNewUnit( mc2::czstring pNewUnit );
 	void setNewIP( mc2::czstring pNewIP );
 

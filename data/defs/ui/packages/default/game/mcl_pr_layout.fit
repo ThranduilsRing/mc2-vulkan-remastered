@@ -2336,7 +2336,7 @@ GuiButton {
     controlModel = "composite_hit_art_text_v1"
     linkedLayers = "hit,art,text"
     editMode = "linked_control_with_independent_text"
-    textRect = "33,550,86,30"
+    textRect = "19,550,99,30"
     textRectMode = "explicit_legacy"
     textLegacyId = 27101
     textKey = "legacy.mc2res.27101"
@@ -2481,7 +2481,7 @@ GuiButton {
     controlModel = "composite_hit_art_text_v1"
     linkedLayers = "hit,art,text"
     editMode = "linked_control_with_independent_text"
-    textRect = "680,550,85,30"
+    textRect = "680,550,100,30"
     textRectMode = "explicit_legacy"
     textLegacyId = 27171
     textKey = "legacy.mc2res.27171"
@@ -2524,7 +2524,7 @@ GuiButton {
     pressedOverlayColorArgb = "0xff000000"
     highlightTextColorArgb = "0xff000000"
     highlightOverlayColorArgb = "0xff000000"
-    disabledTextColorArgb = "0xff373737"
+    disabledTextColorArgb = "0xff9aa5b0"
     disabledOverlayColorArgb = "0xff373737"
     buttonOverlayEnabled = true
     buttonOverlayAlpha = 0.30
@@ -2573,9 +2573,9 @@ GuiButton {
     legacyDisabledAnimationTimeStamps = 2
     legacyDisabledAnimationLoops = false
     legacyDisabledAnimTime0 = 0.0
-    legacyDisabledAnimColor0 = 0xff373737
+    legacyDisabledAnimColor0 = 0xff888888
     legacyDisabledAnimTime1 = 0.2
-    legacyDisabledAnimColor1 = 0xff373737
+    legacyDisabledAnimColor1 = 0xff888888
 }
 
 GuiImage {
@@ -2670,7 +2670,7 @@ GuiButton {
     pressedOverlayColorArgb = "0xffffffff"
     highlightTextColorArgb = "0xffffffff"
     highlightOverlayColorArgb = "0xffffffff"
-    disabledTextColorArgb = "0xff373737"
+    disabledTextColorArgb = "0xff9aa5b0"
     disabledOverlayColorArgb = "0xff373737"
     buttonOverlayEnabled = true
     buttonOverlayAlpha = 0.30
@@ -2723,9 +2723,9 @@ GuiButton {
     legacyDisabledAnimationTimeStamps = 2
     legacyDisabledAnimationLoops = false
     legacyDisabledAnimTime0 = 0.05
-    legacyDisabledAnimColor0 = 0xff373737
+    legacyDisabledAnimColor0 = 0xff888888
     legacyDisabledAnimTime1 = 0.10
-    legacyDisabledAnimColor1 = 0xff373737
+    legacyDisabledAnimColor1 = 0xff888888
 }
 
 GuiImage {
@@ -2820,7 +2820,7 @@ GuiButton {
     pressedOverlayColorArgb = "0xffffffff"
     highlightTextColorArgb = "0xffffffff"
     highlightOverlayColorArgb = "0xffffffff"
-    disabledTextColorArgb = "0xff373737"
+    disabledTextColorArgb = "0xff9aa5b0"
     disabledOverlayColorArgb = "0xff373737"
     buttonOverlayEnabled = true
     buttonOverlayAlpha = 0.30
@@ -2873,9 +2873,9 @@ GuiButton {
     legacyDisabledAnimationTimeStamps = 2
     legacyDisabledAnimationLoops = false
     legacyDisabledAnimTime0 = 0.05
-    legacyDisabledAnimColor0 = 0xff373737
+    legacyDisabledAnimColor0 = 0xff888888
     legacyDisabledAnimTime1 = 0.10
-    legacyDisabledAnimColor1 = 0xff373737
+    legacyDisabledAnimColor1 = 0xff888888
 }
 
 GuiImage {
@@ -3074,13 +3074,13 @@ GuiText {
     layer = "text"
     aliasOverride = "PILOT READY AREA header"
     sourceControlType = "PilotReadyTextEntry0"
-    rect = "18,12,220,24"
+    rect = "18,12,402,26"
     legacyLocalRect = "18,12,220,24"
     legacyRectSource = "xywh"
     uiPackage = "default"
     rectModel = "legacy_imgui.modern_rect_v1"
     controlRect = "18,12,220,24"
-    textRect = "18,12,220,24"
+    textRect = "18,12,402,26"
     textRectMode = "control_rect_fallback"
     textLegacyId = 27158
     textKey = "legacy.mc2res.27158"
@@ -3091,7 +3091,7 @@ GuiText {
     legacyFontId = 27159
     font = "Agency Regular"
     fontStyle = "Regular"
-    fontSize = 14
+    fontSize = 17
     bold = false
     italic = false
     textAlign = "left"
@@ -3111,13 +3111,13 @@ GuiText {
     layer = "text"
     aliasOverride = "cbills text"
     sourceControlType = "PilotReadyTextEntry1"
-    rect = "482,12,106,30"
+    rect = "482,12,106,26"
     legacyLocalRect = "482,12,106,30"
     legacyRectSource = "xywh"
     uiPackage = "default"
     rectModel = "legacy_imgui.modern_rect_v1"
     controlRect = "482,12,106,30"
-    textRect = "482,12,106,30"
+    textRect = "482,12,106,26"
     textRectMode = "control_rect_fallback"
     textLegacyId = 27213
     textKey = "legacy.mc2res.27213"
@@ -3201,7 +3201,7 @@ GuiText {
     uiPackage = "default"
     rectModel = "legacy_imgui.modern_rect_v1"
     controlRect = "552,63,220,24"
-    textRect = "552,63,220,24"
+    textRect = "552,63,122,21"
     textRectMode = "control_rect_fallback"
     textLegacyId = 27164
     textKey = "legacy.mc2res.27164"
@@ -3232,13 +3232,13 @@ GuiText {
     layer = "text"
     aliasOverride = "PILOT info rank"
     sourceControlType = "PilotReadyTextEntry4"
-    rect = "183,337,220,24"
-    legacyLocalRect = "183,337,220,24"
+    rect = "183,328,220,24"
+    legacyLocalRect = "183,328,220,24"
     legacyRectSource = "xywh"
     uiPackage = "default"
     rectModel = "legacy_imgui.modern_rect_v1"
-    controlRect = "183,337,220,24"
-    textRect = "183,337,220,24"
+    controlRect = "183,328,220,24"
+    textRect = "183,328,220,24"
     textRectMode = "control_rect_fallback"
     textLegacyId = 0
     visible = false
@@ -3270,13 +3270,13 @@ GuiText {
     layer = "text"
     aliasOverride = "pilot info targeting number"
     sourceControlType = "PilotReadyTextEntry5"
-    rect = "280,389,220,24"
-    legacyLocalRect = "280,389,220,24"
+    rect = "280,377,220,24"
+    legacyLocalRect = "280,377,220,24"
     legacyRectSource = "xywh"
     uiPackage = "default"
     rectModel = "legacy_imgui.modern_rect_v1"
-    controlRect = "280,389,220,24"
-    textRect = "280,389,220,24"
+    controlRect = "280,377,220,24"
+    textRect = "280,377,220,24"
     textRectMode = "control_rect_fallback"
     textLegacyId = 0
     visible = false
@@ -3308,13 +3308,13 @@ GuiText {
     layer = "text"
     aliasOverride = "pilot info piloting number"
     sourceControlType = "PilotReadyTextEntry6"
-    rect = "280,441,220,24"
-    legacyLocalRect = "280,441,220,24"
+    rect = "280,429,220,24"
+    legacyLocalRect = "280,429,220,24"
     legacyRectSource = "xywh"
     uiPackage = "default"
     rectModel = "legacy_imgui.modern_rect_v1"
-    controlRect = "280,441,220,24"
-    textRect = "280,441,220,24"
+    controlRect = "280,429,220,24"
+    textRect = "280,429,220,24"
     textRectMode = "control_rect_fallback"
     textLegacyId = 0
     visible = false
@@ -3346,13 +3346,13 @@ GuiText {
     layer = "text"
     aliasOverride = "pilot info kills number"
     sourceControlType = "PilotReadyTextEntry7"
-    rect = "183,493,220,24"
-    legacyLocalRect = "183,493,220,24"
+    rect = "183,481,220,24"
+    legacyLocalRect = "183,481,220,24"
     legacyRectSource = "xywh"
     uiPackage = "default"
     rectModel = "legacy_imgui.modern_rect_v1"
-    controlRect = "183,493,220,24"
-    textRect = "183,493,220,24"
+    controlRect = "183,481,220,24"
+    textRect = "183,481,220,24"
     textRectMode = "control_rect_fallback"
     textLegacyId = 0
     visible = false
@@ -3423,13 +3423,13 @@ GuiText {
     layer = "text"
     aliasOverride = "special skill 1"
     sourceControlType = "PilotReadyTextEntry9"
-    rect = "475,340,200,24"
-    legacyLocalRect = "475,340,200,24"
+    rect = "475,328,200,24"
+    legacyLocalRect = "475,328,200,24"
     legacyRectSource = "xywh"
     uiPackage = "default"
     rectModel = "legacy_imgui.modern_rect_v1"
-    controlRect = "475,340,200,24"
-    textRect = "475,340,200,24"
+    controlRect = "475,328,200,24"
+    textRect = "475,328,200,24"
     textRectMode = "control_rect_fallback"
     textLegacyId = 0
     visible = false
@@ -3462,13 +3462,13 @@ GuiText {
     layer = "text"
     aliasOverride = "special skill 2"
     sourceControlType = "PilotReadyTextEntry10"
-    rect = "475,391,200,24"
-    legacyLocalRect = "475,391,200,24"
+    rect = "475,379,200,24"
+    legacyLocalRect = "475,379,200,24"
     legacyRectSource = "xywh"
     uiPackage = "default"
     rectModel = "legacy_imgui.modern_rect_v1"
-    controlRect = "475,391,200,24"
-    textRect = "475,391,200,24"
+    controlRect = "475,379,200,24"
+    textRect = "475,379,200,24"
     textRectMode = "control_rect_fallback"
     textLegacyId = 0
     visible = false
@@ -3501,13 +3501,13 @@ GuiText {
     layer = "text"
     aliasOverride = "special skill 3"
     sourceControlType = "PilotReadyTextEntry11"
-    rect = "475,444,200,24"
-    legacyLocalRect = "475,444,200,24"
+    rect = "475,432,200,24"
+    legacyLocalRect = "475,432,200,24"
     legacyRectSource = "xywh"
     uiPackage = "default"
     rectModel = "legacy_imgui.modern_rect_v1"
-    controlRect = "475,444,200,24"
-    textRect = "475,444,200,24"
+    controlRect = "475,432,200,24"
+    textRect = "475,432,200,24"
     textRectMode = "control_rect_fallback"
     textLegacyId = 0
     visible = false
@@ -3540,13 +3540,13 @@ GuiText {
     layer = "text"
     aliasOverride = "special skill 4"
     sourceControlType = "PilotReadyTextEntry12"
-    rect = "475,496,200,24"
-    legacyLocalRect = "475,496,200,24"
+    rect = "475,484,200,24"
+    legacyLocalRect = "475,484,200,24"
     legacyRectSource = "xywh"
     uiPackage = "default"
     rectModel = "legacy_imgui.modern_rect_v1"
-    controlRect = "475,496,200,24"
-    textRect = "475,496,200,24"
+    controlRect = "475,484,200,24"
+    textRect = "475,484,200,24"
     textRectMode = "control_rect_fallback"
     textLegacyId = 0
     visible = false

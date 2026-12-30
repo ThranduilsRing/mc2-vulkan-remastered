@@ -1,3 +1,4 @@
+#include "../3rdparty/imgui/imgui.h"
 #include "UiDefs_internal.h"
 #include "aedit.h"
 #include "menu_focus.h"               // ACCESS-10 keyboard menus
@@ -53,6 +54,12 @@ static int updateKeyboardFocus(int& focus, std::vector<UiElement>& elements, Log
         editing = target->edits[i].hasFocus();
     for (const UiElement& e : elements)
         editing = editing || (e.kind == UiElement::EditBox && e.editBoxActive);
+    // A field of an ImGui page: the Enter that ends its entry must not press a button here, not even when the key comes up a few frames later.
+    static bool enterOfField = false;
+    const bool field = ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput;
+    if (gos_GetKeyStatus(KEY_RETURN) == KEY_FREE) enterOfField = false;
+    else if (field) enterOfField = true;
+    editing = editing || field || enterOfField;
     // Tab starts the focus before "Keyboard menus" was ever switched on, so the options that hold the switch can be reached by key; the
     // option off and no focus yet, every other key is left alone.
     const bool tabStart = gos_GetKeyStatus(KEY_TAB) == KEY_PRESSED;
@@ -128,6 +135,11 @@ bool UiDefs::GameOSPage::useSoloMissionFrame(int mountX, int mountY, bool modsPa
         if (e.key.size() <= impl->key.size() || e.key.compare(0, impl->key.size(), impl->key) != 0 || e.key[impl->key.size()] != '.')
             continue;
         const auto suffix = e.key.substr(impl->key.size() + 1);
+        if (impl->key == "game.mcl_gamerules") {
+            if (suffix.starts_with("button.row") || suffix.starts_with("button.ai_"))
+                e.disabledTextColor = 0xff909090u;
+            if (suffix.starts_with("text.value")) e.textAlign = 1;
+        }
         const UiElement* stock = nullptr;
         // Footer sockets in 800x600 units, left to right: BACK (Load Map's CANCEL), DEFAULTS, PRESET, mods DEFAULTS, LAUNCH (its ACCEPT).
         int socketX = -1, socketW = 128;
@@ -145,7 +157,7 @@ bool UiDefs::GameOSPage::useSoloMissionFrame(int mountX, int mountY, bool modsPa
         else if (suffix == "button.defaults")
             stock = find("button.rules"), socketX = modsPanel ? 507 : 148;
         else if (suffix == "button.preset" && !modsPanel)
-            stock = find("button.rules"), socketX = 290, socketW = 150;
+            stock = find("button.rules"), socketX = impl->key == "game.mcl_campaign_options" ? 325 : 290, socketW = 150;
         if (!stock) continue;
         UiElement styled = *stock;
         styled.key = e.key;
@@ -425,6 +437,18 @@ bool UiDefs::GameOSPage::setElementDisabled(const std::string& elementKey, bool 
     for (UiElement& e : impl->elements) {
         if (e.key == elementKey) {
             e.forceDisabled = disabled;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool UiDefs::GameOSPage::setElementLookDisabled(const std::string& elementKey, bool lookDisabled)
+{
+    if (!isLoaded()) return false;
+    for (UiElement& e : impl->elements) {
+        if (e.key == elementKey) {
+            e.lookDisabled = lookDisabled;
             return true;
         }
     }
@@ -863,13 +887,13 @@ void UiDefs::GameOSPage::update(LogisticsScreen* target, int xOffset, int yOffse
             // end of that same update, so it only persists while hovered.
             // A keyboard-focused button publishes it too (ACCESS-10).
         }
-        if ((insideElement || focused) && e.helpId > 0) {
-            ::helpTextID = e.helpId;
-            helpTextReason = enabled ? std::string() : e.helpReason;
+        if ((insideElement || focused) && (e.helpId > 0 || !e.helpReason.empty())) {
+            ::helpTextID = e.helpId > 0 ? e.helpId : kHelpReasonOnly;   // a button with no help string of its own still shows its reason
+            helpTextReason = e.helpReason;
         }
 
         const UiElement::BtnState ns =
-            !enabled                         ? UiElement::BtnState::Disabled
+            (!enabled || e.lookDisabled)     ? UiElement::BtnState::Disabled
             : (e.pressed && insideElement)   ? UiElement::BtnState::HighlightPressed
             : e.pressed                      ? UiElement::BtnState::Pressed
             : (insideElement || focused)     ? UiElement::BtnState::Hover

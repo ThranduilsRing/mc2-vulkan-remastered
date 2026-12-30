@@ -98,8 +98,65 @@ def road_maps(src):
     return finish(n[:, :, 0], n[:, :, 1], arm[:, :, 1], ao)
 
 
+# AIRFIELD-WORN (mc2_01): role, Poly Haven CC0 scan, tiles per layer, keep of the wide blotches, extra large-shape scan
+WORN = (("pad", "gravel_concrete_03", 4, 0.4, "asphalt_04"), ("road", "asphalt_02", 3, 0.4, "aerial_asphalt_01"),
+        ("old", "cracked_concrete", 4, 0.4, None), ("broken", "concrete_debris", 4, 0.4, None),
+        ("grass", "withered_grass", 4, 0.3, None), ("silt", "winter_leaves", 4, 0.3, None), ("stone", "concrete_floor_01", 4, 0.4, None))
+
+
+def scan_file(src, scan, kind):
+    for ext in ("jpg", "png", "exr"):
+        p = os.path.join(src, scan, "%s_%s_2k.%s" % (scan, kind, ext))
+        if os.path.exists(p):
+            return rs(load(p))
+    return None
+
+
+def scan_ratio(src, scan, keep):
+    col = scan_file(src, scan, "diff")
+    lum = col[:, :, 0] * 0.299 + col[:, :, 1] * 0.587 + col[:, :, 2] * 0.114
+    ratio = lum / max(float(lum.mean()), 1e-3)
+    wide = _blur_wrap(ratio, 48.0)
+    return 1.0 + (ratio - wide) * 1.15 + (wide - 1.0) * keep, lum
+
+
+def worn_maps(src, scan, tiles, keep, large):
+    """RGBA = (normal.x, normal.y, HEIGHT 0..1, brightness relative to the scan's mean times 0.5, occlusion folded in).
+    <src>/<scan>/<scan>_{diff,nor_gl,disp,ao}_2k.* as Poly Haven serves them; a scan without disp takes its brightness as height."""
+    n = scan_file(src, scan, "nor_gl")
+    ratio, lum = scan_ratio(src, scan, keep)
+    disp = scan_file(src, scan, "disp")
+    h = gray(disp) if disp is not None else _blur_wrap(lum, 1.5)
+    lo, hi = np.percentile(h, 3), np.percentile(h, 97)
+    h = np.clip((h - lo) / max(float(hi - lo), 1e-4), 0.0, 1.0)
+    ao = scan_file(src, scan, "ao")
+    if ao is not None:
+        ratio = ratio * np.clip(gray(ao) + (1.0 - gray(ao).mean()), 0.0, 1.0)
+
+    # single striking marks (a long crack, a dark spot) would give the repeat away: heal them with a shifted copy
+    nx0, ny0 = n[:, :, 0], n[:, :, 1]
+    if scan != "cracked_concrete":   # that one's cracks are the point, in patches only
+        soft = _blur_wrap(ratio, 3.0)
+        mark = (np.abs(soft - 1.0) > 3.0 * float(soft.std())).astype(np.float32)
+        mark = np.clip(_blur_wrap(cv2.dilate(mark, np.ones((15, 15), np.uint8)), 5.0) * 1.5, 0.0, 1.0)
+
+        def heal(a):
+            return a * (1.0 - mark) + np.roll(a, (SIZE * 7 // 19, SIZE * 5 // 13), (0, 1)) * mark
+
+        nx0, ny0, ratio, h = heal(nx0), heal(ny0), heal(ratio), heal(h)
+
+    def tile(a):
+        return rs(np.tile(a, (tiles, tiles)))
+
+    nx, ny, ratio, h = (tile(a) for a in (nx0, ny0, ratio, h))
+    if large:   # one copy over the whole layer: only its wide pale and dark shapes, weak (its arcs and cracks blurred away)
+        ratio = ratio * (1.0 + (_blur_wrap(scan_ratio(src, large, 1.0)[0], 24.0) - 1.0) * 0.45)
+    return np.clip(nx, 0, 1), np.clip(ny, 0, 1), h, np.clip(ratio / max(float(ratio.mean()), 1e-3), 0.1, 1.95) * 0.5
+
+
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--worn", action="store_true", help="write concrete_detail_<pad|road>_worn.ktx2 from cracked_concrete_02 and asphalt_02")
     ap.add_argument("--src", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--ktx-exe", default=KTX)
@@ -109,7 +166,9 @@ def main():
     SIZE = a.size
     suffix = "_2k" if SIZE == 2048 else ""
     os.makedirs(a.out, exist_ok=True)
-    for name, fn in (("pad", pad_maps), ("road", road_maps)):
+    worn = tuple((role, lambda s, c=cfg: worn_maps(s, *c)) for role, *cfg in WORN)
+    suffix = "_worn" if a.worn else suffix
+    for name, fn in worn if a.worn else (("pad", pad_maps), ("road", road_maps)):
         nx, ny, rough, ao = fn(a.src)
         rgba = (np.stack([nx, ny, rough, ao], axis=2) * 255.0 + 0.5).astype(np.uint8)
         with tempfile.TemporaryDirectory() as td:

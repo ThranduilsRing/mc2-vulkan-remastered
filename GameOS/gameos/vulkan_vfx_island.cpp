@@ -212,7 +212,9 @@ struct VfxIsland : mc2vk::IslandState {
     mc2vk::OwnedDescriptorSetLayout spriteDsl;
     mc2vk::DescPoolChain spritePool;
     std::unordered_map<uint64_t, SpritePage> pages; // keyed on full service identity, never a mutable gos name
-    mc2veg::GroundLighting groundLighting;
+    // One per call within a frame (take_slot): a set that an earlier call of the frame has recorded must not be written again
+    // before that frame is submitted, and a new sprite page makes every copy stale (descriptor epoch).
+    std::array<mc2veg::GroundLighting, kVfxCallsPerFrame> groundLighting;
     mc2vk::OwnedPipelineLayout playout;
     mc2vk::OwnedPipeline alphaPipe;
     mc2vk::OwnedPipeline addPipe;
@@ -223,6 +225,10 @@ struct VfxIsland : mc2vk::IslandState {
     // RT prop sun shadow variants of the two shading pipelines (set 4 = TLAS); null without ray query
     mc2vk::OwnedShaderModule vegShadeSunFrag;
     mc2vk::OwnedPipeline vegetationSunPipe, vegetationSunFringePipe;
+    // Ground grass blades (grass_tuft.*): drawn from the lists of grass_prep; the depth pass has no fragment stage.
+    mc2vk::OwnedShaderModule grassVert, grassFrag, grassSunFrag;
+    mc2vk::OwnedPipeline grassDepthPipe, grassPipe, grassSunPipe;
+    bool grassTried = false, grassReady = false;   // built by ensure_grass on the first mission that grows grass
     mc2vk::rt::RayQuerySet sunSets[mc2vk::kMaxFramesInFlight];
     bool sunReady = false;
     mc2vk::OwnedShaderModule vegVert;        // vfx_vegetation.vert: reads the GPU cull's survivor list
@@ -475,6 +481,8 @@ auto with_vfx_pipeline(const VfxIsland* s, int w, int h, bool additive, bool one
     stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; stages[1].module = vegetation ? (depthOnly ? s->vegFrag.get() : sunShadow ? s->vegShadeSunFrag.get() : s->vegShadeFrag.get()) : s->frag.get(); stages[1].pName = "main";
     if (indexed) { stages[0].module = s->indexedVert.get(); stages[1].module = s->indexedFrag.get(); }
+    const bool tuft = vegetation && tubeMode == 1;
+    if (tuft) { stages[0].module = s->grassVert.get(); stages[1].module = sunShadow ? s->grassSunFrag.get() : s->grassFrag.get(); }
     const VkBool32 vegetationModes[]{depthOnly ? VK_TRUE : VK_FALSE, fringe ? VK_TRUE : VK_FALSE, s->debugViewBuilt ? VK_TRUE : VK_FALSE};
     const VkSpecializationMapEntry vegetationEntries[]{{0, 0, sizeof(VkBool32)}, {1, sizeof(VkBool32), sizeof(VkBool32)}, {2, 2 * sizeof(VkBool32), sizeof(VkBool32)}};
     const VkSpecializationInfo vegetationSpec{3, vegetationEntries, sizeof(vegetationModes), vegetationModes};
@@ -484,7 +492,7 @@ auto with_vfx_pipeline(const VfxIsland* s, int w, int h, bool additive, bool one
     stages[1].pSpecializationInfo = vegetation ? &vegetationSpec : &staticShadowSpec;
     VkGraphicsPipelineCreateInfo gp{};
     gp.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-    gp.stageCount = 2; gp.pStages = stages;
+    gp.stageCount = tuft && depthOnly ? 1 : 2; gp.pStages = stages;
     gp.pVertexInputState = &vin; gp.pInputAssemblyState = &ia;
     const VkDynamicState dynViewport = VK_DYNAMIC_STATE_VIEWPORT;   // temporal AA jitters the viewport per frame
     VkPipelineDynamicStateCreateInfo dyns{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
@@ -696,9 +704,9 @@ bool init_island(VfxIsland* s, int w, int h) {
         spci.maxSets = kVfxSlots * kSpritePagesPerPool; spci.poolSizeCount = 1; spci.pPoolSizes = &spriteSize;
         if (const VkResult r = s->spritePool.init(s->device, spci); r != VK_SUCCESS) { vlog("vkCreateDescriptorPool(sprite) failed result=%d.", static_cast<int>(r)); return false; }
 
-        if (!s->groundLighting.init(s->device)) return false;
+        for (auto& lighting : s->groundLighting) if (!lighting.init(s->device)) return false;
         if (!mc2vk::create(s->playout, s->device, [&](auto* o) {
-            return create_vfx_layout(s->device, s->dsl.get(), s->spriteDsl.get(), s->spriteDsl.get(), s->groundLighting.layout(), o);
+            return create_vfx_layout(s->device, s->dsl.get(), s->spriteDsl.get(), s->spriteDsl.get(), s->groundLighting[0].layout(), o);
         })) { vlog("vkCreatePipelineLayout failed."); return false; }
         if (GosVegetation::isEnabled()) {
             // Vegetation: its own vertex shader and a third descriptor set (the GPU-resident population and survivor list).
@@ -706,7 +714,7 @@ bool init_island(VfxIsland* s, int w, int h) {
             if (!veg.ensureDrawLayout(ctx)) { setFallback("vegetation_draw_layout_failed"); return false; }
             s->vegVert = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "vfx_vegetation.vert.spv"));
             if (!s->vegVert) { setFallback("spv_load_failed"); return false; }
-            VkDescriptorSetLayout vegHandles[5] = { s->dsl.get(), s->spriteDsl.get(), veg.drawLayout(), s->groundLighting.layout(), VK_NULL_HANDLE };
+            VkDescriptorSetLayout vegHandles[5] = { s->dsl.get(), s->spriteDsl.get(), veg.drawLayout(), s->groundLighting[0].layout(), VK_NULL_HANDLE };
             if (ctx.rt().rayQuery && vegetationProps.limits.maxBoundDescriptorSets >= 5) {
                 s->sunReady = true;
                 for (auto& sunSet : s->sunSets)
@@ -755,7 +763,7 @@ bool init_island(VfxIsland* s, int w, int h) {
             alloc.descriptorPool = s->indexedPool.get(); alloc.descriptorSetCount = kVfxSlots; alloc.pSetLayouts = layouts;
             if (MC2_VK_ALLOC_SETS(s->device, &alloc, s->indexedSet) != VK_SUCCESS) return false;
             if (!mc2vk::create(s->indexedLayout, s->device, [&](auto* o) {
-                return create_vfx_layout(s->device, s->dsl.get(), s->indexedDsl.get(), s->spriteDsl.get(), s->groundLighting.layout(), o);
+                return create_vfx_layout(s->device, s->dsl.get(), s->indexedDsl.get(), s->spriteDsl.get(), s->groundLighting[0].layout(), o);
             })) return false;
             for (const auto& blend : kIndexedBlends) {
                 s->indexedPipes[blend.mode] = make_pipeline(s, w, h, false, false, false, blend.mode, true);
@@ -786,6 +794,23 @@ bool init_island(VfxIsland* s, int w, int h) {
     return true;
 }
 
+// Ground grass pipelines, made for the first mission that grows it. A failure costs the grass, never the island's other effects.
+void ensure_grass(VfxIsland* s, int w, int h) {
+    if (s->grassTried || !s->vegetationPipe || !GosVegetation::groundGrassActive()) return;
+    s->grassTried = true;
+    const auto load = [&](const char* file) { return mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + file)); };
+    s->grassVert = load("grass_tuft.vert.spv");
+    s->grassFrag = load("grass_tuft.frag.spv");
+    if (s->sunReady) s->grassSunFrag = load("grass_tuft_rt.frag.spv");
+    if (s->grassVert && s->grassFrag && (!s->sunReady || s->grassSunFrag)) {
+        s->grassDepthPipe = make_pipeline(s, w, h, false, false, true, 1, false, true);
+        s->grassPipe = make_pipeline(s, w, h, false, false, true, 1);
+        if (s->sunReady) s->grassSunPipe = make_pipeline(s, w, h, false, false, true, 1, false, false, false, true);
+        s->grassReady = s->grassDepthPipe && s->grassPipe && (!s->sunReady || s->grassSunPipe);
+    }
+    if (!s->grassReady) mc2::fmt::print_err("[VEG_GPU] ground grass pipelines unavailable: no grass is drawn\n");
+}
+
 // The island lives in the engine context's slot: the context releases it ahead of the device whatever path ends the process. Returns the ready island,
 // or nullptr when it is not available this frame (init failed, or an earlier failure disabled it).
 VfxIsland* acquire_island(int w, int h) {
@@ -807,7 +832,9 @@ VfxIsland* acquire_island(int w, int h) {
         slot = std::move(fresh);
     }
     VfxIsland* s = static_cast<VfxIsland*>(slot.get());
-    return (s->disabled || !s->inited) ? nullptr : s;
+    if (s->disabled || !s->inited) return nullptr;
+    ensure_grass(s, w, h);
+    return s;
 }
 
 // The frame constants every VFX draw reads (set 0 binding 0). A missing camera basis defaults to the identity axes.
@@ -922,13 +949,10 @@ extern "C" int mc2_vk_vfx_island_enabled() { return 1; }
 extern "C" int mc2_vk_vfx_island_prewarm(int w,int h) {
     auto& ctx=mc2vk::getOrCreateEngineVulkanContext();
     if(!ctx.valid() || w<=0 || h<=0) return 0;
-    auto& slot=ctx.islandSlot(mc2vk::IslandSlot::Vfx);
-    if(!slot) {
-        auto fresh=std::make_unique<VfxIsland>();
-        if(!init_island(fresh.get(),w,h)) { ctx.waitIdle("vfx_prewarm_failure"); return 0; }
-        slot=std::move(fresh);
-    }
-    if (vegetationAtlas) get_page(static_cast<VfxIsland*>(slot.get()),kVfxVegetationAtlas,0);
+    // An island kept from a mission without vegetation has no vegetation sampler: acquire_island rebuilds it.
+    VfxIsland* s=acquire_island(w,h);
+    if(!s) return 0;
+    if (vegetationAtlas && s->vegetationSampler) get_page(s,kVfxVegetationAtlas,0);
     if (mc2veg::State::exists() && mc2veg::State::instance().ready() &&
         !mc2veg::State::instance().prewarm(ctx)) return 0;
     return 1;
@@ -1266,8 +1290,8 @@ static int run_vfx(
     const auto ground = mc2_vk_ground_lighting_frame();
     if (!ground) return 0;
     const uint32_t groundPar = par / kVfxCallsPerFrame;
-    s->groundLighting.copy(s->device, groundPar, *ground);
-    const VkDescriptorSet groundSet = s->groundLighting.set(groundPar);
+    s->groundLighting[par % kVfxCallsPerFrame].copy(s->device, groundPar, *ground);
+    const VkDescriptorSet groundSet = s->groundLighting[par % kVfxCallsPerFrame].set(groundPar);
     const auto groundOffsets = ground->offsets;
     const VkDescriptorSet frameSet = s->set[par];
     const VkDescriptorSet indexedSet = indexed ? s->indexedSet[par] : VK_NULL_HANDLE;
@@ -1404,7 +1428,7 @@ bool mc2_vk_vfx_vegetation_run(const mc2veg::CullParams& params, const float* wo
     if (!slotCtx.wait(mc2vk::GpuTicket{s->vegTicket[vegPar], 0}, 5ull * 1000 * 1000 * 1000, "vfx_veg_slot")) { setFallback("slot_timeout"); s->disabled = true; return false; }
     const VkDeviceSize align = slotCtx.frameAlignment();
     if (!prepare_shadow_descriptors(s, par)) return false;
-    s->groundLighting.copy(s->device, vegPar, *ground);
+    s->groundLighting[par % kVfxCallsPerFrame].copy(s->device, vegPar, *ground);
     const VkDeviceSize cullOff = mc2vk::alignUp(sizeof(VfxVsParams), align);
     const VkDeviceSize visOff = mc2vk::alignUp(cullOff + sizeof(mc2veg::CullParams), align);
     const mc2vk::FrameAlloc span = slotCtx.frameAlloc(visOff + std::max<VkDeviceSize>(visibility.size_bytes(), 16));
@@ -1426,6 +1450,7 @@ bool mc2_vk_vfx_vegetation_run(const mc2veg::CullParams& params, const float* wo
     const bool culled = veg->record(slotCtx, cb, vegPar, span, cullOff, visOff, params, visibility);
     if (culled) {
         MC2_VK_GPU_SCOPE(gpuScope, cb, "VKIsl.Vegetation");   // all attachments LOAD: no clear values
+        const bool grass = s->grassReady && veg->prepareGrass(slotCtx, cb, vegPar, s->groundLighting[0].layout(), s->groundLighting[par % kVfxCallsPerFrame].set(vegPar), ground->offsets);
         mc2vk::dynrender::beginSceneLoad(slotCtx, cb, static_cast<uint32_t>(w), static_cast<uint32_t>(h), s->sColorRes->view.get(), s->sNormalRes->view.get(),
                                          s->sDepthRes->view.get(), s->sceneDepthFmt);
         mc2vk::infra::setSceneViewport(cb, static_cast<uint32_t>(w), static_cast<uint32_t>(h));
@@ -1435,11 +1460,15 @@ bool mc2_vk_vfx_vegetation_run(const mc2veg::CullParams& params, const float* wo
         const uint32_t drawDyn[2] = {veg->paramsDynamicOffset(vegPar), static_cast<uint32_t>(span.offset + visOff)};
         const VkDescriptorSet drawSet = veg->drawSet(vegPar);
         vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->vegLayout.get(), 2, 1, &drawSet, 2, drawDyn);
-        const VkDescriptorSet groundSet = s->groundLighting.set(vegPar);
+        const VkDescriptorSet groundSet = s->groundLighting[par % kVfxCallsPerFrame].set(vegPar);
         vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->vegLayout.get(), 3, 1, &groundSet, 4, ground->offsets.data());
         {
             MC2_VK_GPU_SCOPE(depthScope, cb, "VKIsl.Vegetation.Depth");
-            veg->drawIndirect(cb, vegPar);
+            if (veg->hasCards()) veg->drawIndirect(cb, vegPar);
+            if (grass) {
+                mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->grassDepthPipe.get());
+                veg->drawGrass(cb, vegPar);
+            }
         }
         auto sunTlas = s->sunReady ? mc2vk::rt::scene::sunShadowTlas() : VK_NULL_HANDLE;
         if (sunTlas && !mc2vk::rt::scene::writeSunCutouts(s->sunSets[vegPar])) sunTlas = VK_NULL_HANDLE;
@@ -1451,10 +1480,17 @@ bool mc2_vk_vfx_vegetation_run(const mc2veg::CullParams& params, const float* wo
         mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, (sunTlas ? s->vegetationSunPipe : s->vegetationPipe).get());   // shading pass; the bound sets stay valid (same layout)
         {
             MC2_VK_GPU_SCOPE(shadeScope, cb, "VKIsl.Vegetation.Shade");
+            if (veg->hasCards()) veg->drawIndirect(cb, vegPar);
+            if (grass) {
+                mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, (sunTlas ? s->grassSunPipe : s->grassPipe).get());
+                veg->drawGrass(cb, vegPar);
+            }
+        }
+        // Soft card edges. Ground grass and stones are opaque (and card art is off with them), so there is nothing to blend.
+        if (!veg->grass()) {
+            mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, (sunTlas ? s->vegetationSunFringePipe : s->vegetationFringePipe).get());
             veg->drawIndirect(cb, vegPar);
         }
-        mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, (sunTlas ? s->vegetationSunFringePipe : s->vegetationFringePipe).get());
-        veg->drawIndirect(cb, vegPar);
         mc2vk::dynrender::end(slotCtx, cb);
         gpuScope.end();
     }

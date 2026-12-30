@@ -180,9 +180,9 @@ GuiButton {
     legacyDisabledAnimationTimeStamps = 2
     legacyDisabledAnimationLoops = false
     legacyDisabledAnimTime0 = 0.0
-    legacyDisabledAnimColor0 = 0xff373737
+    legacyDisabledAnimColor0 = 0xff888888
     legacyDisabledAnimTime1 = 0.5
-    legacyDisabledAnimColor1 = 0xff373737
+    legacyDisabledAnimColor1 = 0xff888888
 }
 
 GuiButton {
@@ -304,9 +304,9 @@ GuiButton {
     legacyDisabledAnimationTimeStamps = 2
     legacyDisabledAnimationLoops = false
     legacyDisabledAnimTime0 = 0.0
-    legacyDisabledAnimColor0 = 0xff373737
+    legacyDisabledAnimColor0 = 0xff888888
     legacyDisabledAnimTime1 = 0.5
-    legacyDisabledAnimColor1 = 0xff373737
+    legacyDisabledAnimColor1 = 0xff888888
 }
 
 GuiButton {
@@ -318,21 +318,21 @@ GuiButton {
     layer = "control"
     aliasOverride = "add component button"
     sourceControlType = "Button2"
-    rect = "357,59,69,23"
-    legacyLocalRect = "357,59,69,23"
+    rect = "357,59,66,23"
+    legacyLocalRect = "357,59,66,23"
     legacyRectSource = "xywh"
     texture = "data/art/gui/MCL_MC_3.png"
     legacyTexture = "MCL_MC_3"
     uiPackage = "default"
     rectModel = "legacy_imgui.modern_rect_v1"
-    controlRect = "357,59,69,23"
-    hitRect = "357,59,69,23"
-    artRect = "357,59,69,23"
+    controlRect = "357,59,66,23"
+    hitRect = "357,59,66,23"
+    artRect = "357,59,66,23"
     artLayer = "control_art"
     controlModel = "composite_hit_art_text_v1"
     linkedLayers = "hit,art,text"
     editMode = "linked_control_with_independent_text"
-    textRect = "365,64,57,13"
+    textRect = "363,64,54,13"
     textRectMode = "explicit_legacy"
     textLegacyId = 27305
     textKey = "legacy.mc2res.27305"
@@ -363,9 +363,9 @@ GuiButton {
     textAnchor = "center"
     legacyTextAlignmentSource = "aButton::init default Alignment=2"
     wrapText = false
-    textX = 365
+    textX = 363
     textY = 64
-    textWidth = 57
+    textWidth = 54
     textHeight = 13
     legacyTextRectSource = "XTextLocation/YTextLocation/TextWidth/TextHeight"
     normalTextColorArgb = "0xffc66600"
@@ -432,9 +432,9 @@ GuiButton {
     legacyDisabledAnimationTimeStamps = 2
     legacyDisabledAnimationLoops = false
     legacyDisabledAnimTime0 = 0.0
-    legacyDisabledAnimColor0 = 0xff373737
+    legacyDisabledAnimColor0 = 0xff888888
     legacyDisabledAnimTime1 = 0.5
-    legacyDisabledAnimColor1 = 0xff373737
+    legacyDisabledAnimColor1 = 0xff888888
 }
 
 GuiImage {
@@ -486,7 +486,7 @@ GuiButton {
     controlModel = "composite_hit_art_text_v1"
     linkedLayers = "hit,art,text"
     editMode = "linked_control_with_independent_text"
-    textRect = "429,64,54,13"
+    textRect = "432,64,54,13"
     textRectMode = "explicit_legacy"
     textLegacyId = 27308
     textKey = "legacy.mc2res.27308"
@@ -517,7 +517,7 @@ GuiButton {
     textAnchor = "center"
     legacyTextAlignmentSource = "aButton::init default Alignment=2"
     wrapText = false
-    textX = 429
+    textX = 432
     textY = 64
     textWidth = 54
     textHeight = 13
@@ -586,9 +586,9 @@ GuiButton {
     legacyDisabledAnimationTimeStamps = 2
     legacyDisabledAnimationLoops = false
     legacyDisabledAnimTime0 = 0.0
-    legacyDisabledAnimColor0 = 0xff373737
+    legacyDisabledAnimColor0 = 0xff888888
     legacyDisabledAnimTime1 = 0.5
-    legacyDisabledAnimColor1 = 0xff373737
+    legacyDisabledAnimColor1 = 0xff888888
 }
 
 GuiImage {
@@ -737,9 +737,9 @@ GuiButton {
     legacyDisabledAnimationTimeStamps = 2
     legacyDisabledAnimationLoops = false
     legacyDisabledAnimTime0 = 0.0
-    legacyDisabledAnimColor0 = 0xff373737
+    legacyDisabledAnimColor0 = 0xff888888
     legacyDisabledAnimTime1 = 0.5
-    legacyDisabledAnimColor1 = 0xff373737
+    legacyDisabledAnimColor1 = 0xff888888
 }
 
 GuiButton {
@@ -2029,6 +2029,7 @@ GuiImage {
     key = "game.mcl_mc.image.mcl_mc_1_09"
     pageKey = "game.mcl_mc"
     legacySection = "Static19"
+    visible = false
     role = "image"
     layer = "art"
     aliasOverride = "mcl_mc_1"
@@ -3112,13 +3113,13 @@ GuiText {
     legacyFontComment = "use arialnarrow8"
     font = "Agency Regular"
     fontStyle = "Regular"
-    fontSize = 14
+    fontSize = 15
     bold = false
     italic = false
     textAlign = "left"
     textAnchor = "upper_left"
     wrapText = false
-    colorArgb = "0xff846643"
+    colorArgb = "0xffd9b36a"
     legacyColor = -8100285
     outline = "FALSE"
     legacyAlignment = 0
@@ -3154,7 +3155,7 @@ GuiText {
     legacyFontComment = "use agencyfb14"
     font = "Agency Regular"
     fontStyle = "Regular"
-    fontSize = 14
+    fontSize = 15
     bold = false
     italic = false
     textAlign = "left"
@@ -3195,7 +3196,7 @@ GuiMetadata {
     legacyFontComment = "use agencyfb11"
     font = "Agency Regular"
     fontStyle = "Regular"
-    fontSize = 11
+    fontSize = 14
     bold = false
     italic = false
     textAlign = "left"
@@ -3237,7 +3238,7 @@ GuiMetadata {
     legacyFontComment = "use agencyfb11"
     font = "Agency Regular"
     fontStyle = "Regular"
-    fontSize = 11
+    fontSize = 14
     bold = false
     italic = false
     textAlign = "left"
@@ -3319,7 +3320,7 @@ GuiMetadata {
     legacyFontComment = "use agencyfb11"
     font = "Agency Regular"
     fontStyle = "Regular"
-    fontSize = 11
+    fontSize = 14
     bold = false
     italic = false
     textAlign = "left"
@@ -3361,7 +3362,7 @@ GuiMetadata {
     legacyFontComment = "use agencyfb11"
     font = "Agency Regular"
     fontStyle = "Regular"
-    fontSize = 11
+    fontSize = 14
     bold = false
     italic = false
     textAlign = "left"
@@ -3498,7 +3499,7 @@ GuiMetadata {
     legacyFontComment = "use agencyfb11"
     font = "Agency Regular"
     fontStyle = "Regular"
-    fontSize = 11
+    fontSize = 14
     bold = false
     italic = false
     textAlign = "left"
@@ -3624,7 +3625,7 @@ GuiMetadata {
     legacyFontComment = "use agencyfb11"
     font = "Agency Regular"
     fontStyle = "Regular"
-    fontSize = 11
+    fontSize = 14
     bold = false
     italic = false
     textAlign = "left"
@@ -4586,21 +4587,21 @@ GuiButton {
     pageKey = "game.mcl_mc"
     role = "button"
     layer = "control"
-    rect = "357,84,69,23"
-    legacyLocalRect = "357,84,69,23"
+    rect = "357,84,66,23"
+    legacyLocalRect = "357,84,66,23"
     legacyRectSource = "xywh"
     texture = "data/art/gui/MCL_MC_3.png"
     legacyTexture = "MCL_MC_3"
     uiPackage = "default"
     rectModel = "legacy_imgui.modern_rect_v1"
-    controlRect = "357,84,69,23"
-    hitRect = "357,84,69,23"
-    artRect = "357,84,69,23"
+    controlRect = "357,84,66,23"
+    hitRect = "357,84,66,23"
+    artRect = "357,84,66,23"
     artLayer = "control_art"
     controlModel = "composite_hit_art_text_v1"
     linkedLayers = "hit,art,text"
     editMode = "linked_control_with_independent_text"
-    textRect = "365,89,57,13"
+    textRect = "363,89,54,13"
     textRectMode = "explicit_legacy"
     visibleText = "UNDO"
     textMissing = false
@@ -4612,9 +4613,9 @@ GuiButton {
     textAlign = "center"
     textAnchor = "center"
     wrapText = false
-    textX = 365
+    textX = 363
     textY = 89
-    textWidth = 57
+    textWidth = 54
     textHeight = 13
     normalTextColorArgb = "0xffc66600"
     normalOverlayColorArgb = "0xffc66600"
@@ -4661,7 +4662,7 @@ GuiButton {
     controlModel = "composite_hit_art_text_v1"
     linkedLayers = "hit,art,text"
     editMode = "linked_control_with_independent_text"
-    textRect = "429,89,54,13"
+    textRect = "432,89,54,13"
     textRectMode = "explicit_legacy"
     visibleText = "RESET"
     textMissing = false
@@ -4673,7 +4674,7 @@ GuiButton {
     textAlign = "center"
     textAnchor = "center"
     wrapText = false
-    textX = 429
+    textX = 432
     textY = 89
     textWidth = 54
     textHeight = 13

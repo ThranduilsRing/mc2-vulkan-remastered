@@ -28,6 +28,7 @@
 #include <memory>
 #include <span>
 #include "order_menu.h"
+namespace mc2::render_view { struct HudSnapshot; }
 //--------------------------------------------------------------------------------------
 // Include Files
 #ifndef MCLIB_H
@@ -178,6 +179,7 @@ public:
 		
 		//vTol
 		std::unique_ptr<BldgAppearance> moveOrderMarker;
+		glm::vec3 moveOrderPoint{};
 		float moveOrderMarkerUntil = 0.0f;
 		bool moveOrderMarkerBarArt = false;   // the marker took the run art (arrow with a bar on top), not the walk arrow
 		glm::vec3				vPos[MAX_TEAMS];		// vehicle position
@@ -238,8 +240,10 @@ public:
 		
 		virtual void update (void);
 		virtual void drawVTOL (void);
-	// Move-order feedback at `pos` (doMove and the dev channel's `order move`): the stock spinner at the player's CursorSize.
+	// Move-order feedback at `pos` (doMove and the dev channel's `order move`): the stock spinner, screen-sized by the HUD canvas.
 	void showMoveOrderFeedback (const glm::vec3& pos);
+	void extractMoveGoalMarks (mc2::render_view::HudSnapshot& hud);
+	void drawMoveGoalMarks (void);
 	void extractHudSnapshot();
 	void publishHudMask() { if (!bDrawHotKeys) controlGui.publishHudMask(); }	// the key help screen draws no HUD
 		virtual void render (void);

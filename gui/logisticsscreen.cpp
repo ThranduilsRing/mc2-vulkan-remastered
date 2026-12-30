@@ -13,6 +13,7 @@ LogisticsScreen.cpp			: Implementation of the LogisticsScreen component.
 #include"aedit.h"
 #include"err.h"
 #include"aanimobject.h"
+#include"userinput.h"
 #include"UiDefs.h"
 #include "../GuiRuntime/GuiRuntime.h"
 #include "../GameOS/gameos/gos_profiler.h"
@@ -412,6 +413,36 @@ aRect* LogisticsScreen::getRect( long who )
 }
 
 //-------------------------------------------------------------------------------------------------
+// The EXPERIMENTAL / CLASSIC switch by keyboard: Tab walks none -> EXPERIMENTAL -> CLASSIC -> none, Left and Right pick
+// a half, Enter or Space returns the focused half (0 or 1) on its press edge; -1 otherwise.
+int LogisticsScreen::layoutKeyActivation( bool allowed )
+{
+	static const gosEnum_KeyIndex keys[5] = { KEY_TAB, KEY_LEFT, KEY_RIGHT, KEY_RETURN, KEY_SPACE };
+	static bool held[5] = {};
+	bool pressed[5];
+	for ( int i = 0; i < 5; ++i )
+	{
+		const bool down = userInput->getKeyDown( keys[i] );
+		pressed[i] = down && !held[i];
+		held[i] = down;
+	}
+	if ( !allowed )
+	{
+		layoutFocus = -1;
+		return -1;
+	}
+	if ( pressed[0] )
+		layoutFocus = layoutFocus >= 1 ? -1 : layoutFocus + 1;
+	else if ( layoutFocus >= 0 )
+	{
+		if ( pressed[1] ) layoutFocus = 0;
+		else if ( pressed[2] ) layoutFocus = 1;
+		else if ( pressed[3] || pressed[4] ) return layoutFocus;
+	}
+	return -1;
+}
+
+//-------------------------------------------------------------------------------------------------
 void LogisticsScreen::update()
 {
 	for ( int i = 0; i < staticCount; i++ )
@@ -467,6 +498,8 @@ void LogisticsScreen::update()
 				strncpy( tmp, addText, 1023 );
 				tmp[1023] = 0;
 			}
+			else if ( helpTextID == kHelpReasonOnly )
+				tmp[0] = 0;
 			else
 				cLoadString( helpTextID, tmp, 1024 );
 			helpText = tmp;
@@ -1339,6 +1372,12 @@ bool LogisticsScreen::setDefsElementDisabled(const std::string& key, bool disabl
 {
 	if (!defsUiPage || !defsUiPage->isLoaded()) return false;
 	return defsUiPage->setElementDisabled(key, disabled);
+}
+
+bool LogisticsScreen::setDefsElementLookDisabled(const std::string& key, bool lookDisabled)
+{
+	if (!defsUiPage || !defsUiPage->isLoaded()) return false;
+	return defsUiPage->setElementLookDisabled(key, lookDisabled);
 }
 
 bool LogisticsScreen::setDefsElementHelpReason(const std::string& key, const std::string& reason)

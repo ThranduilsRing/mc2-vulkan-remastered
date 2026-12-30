@@ -481,3 +481,107 @@ TEST_CASE("net ABL callout start and completion share a simulation clock") {
     callout.tick();
     CHECK_FALSE(callout.running);
 }
+
+// 1784: a replaced link. The pair runs steps; with `cut` the packets of a step are thrown away both ways.
+namespace {
+struct Pair {
+    net::Lockstep host{0}, client{1};
+    sim::Tick tick = 0;
+    Pair() { deliver(host, client); deliver(client, host); }
+    bool step(bool cut, net::StateHash mine = {}, net::StateHash theirs = {}) {
+        ++tick;
+        host.seal(); client.seal();
+        if (cut) { host.takeOutgoing(); client.takeOutgoing(); }
+        else { deliver(host, client); deliver(client, host); }
+        if (!host.ready() || !client.ready()) return false;
+        host.beginTick(); client.beginTick();
+        mine[0] = tick;
+        theirs[0] = tick;
+        host.finishTick(mine); client.finishTick(theirs);
+        if (cut) { host.takeOutgoing(); client.takeOutgoing(); }
+        else { deliver(host, client); deliver(client, host); }
+        return true;
+    }
+    void relink() {
+        host.beginResume(); client.beginResume();
+        for (int round = 0; round < 12; ++round) { deliver(host, client); deliver(client, host); }
+    }
+};
+}
+TEST_CASE("net 1784 the last 64 batches with their exact bytes and the last 64 hashes are kept, no more") {
+    Pair p;
+    for (int i = 0; i < 300; ++i) REQUIRE(p.step(false));
+    unsigned batches = 0;
+    for (sim::Tick t = 0; t < 400; ++t) if (const auto* b = p.host.batch(t)) { ++batches; CHECK_FALSE(b->empty()); }
+    CHECK(batches == 64);
+    CHECK(p.host.digest(300)); CHECK(p.host.digest(237)); CHECK_FALSE(p.host.digest(236));
+}
+TEST_CASE("net 1784 a link cut at a step (the game that cannot run it waits): resume, then ordinary steps, and both go on identical") {
+    Pair p;
+    for (int i = 0; i < 40; ++i) REQUIRE(p.step(false));
+    for (int i = 0; i < 25; ++i) p.step(true);
+    p.relink();
+    CHECK(p.host.error().empty()); CHECK(p.client.error().empty());
+    CHECK(p.host.completed() == p.client.completed());
+    CHECK(p.host.resumed()); CHECK(p.client.resumed());
+    p.host.endResume(); p.client.endResume();
+    for (int i = 0; i < 400; ++i) REQUIRE(p.step(false));
+    CHECK(p.host.error().empty()); CHECK(p.client.error().empty());
+}
+TEST_CASE("net 1784 the resume is not over before this game has sent its own state") {
+    Pair p;
+    for (int i = 0; i < 10; ++i) REQUIRE(p.step(false));
+    p.host.beginResume(); p.client.beginResume();
+    deliver(p.client, p.host);              // the other state arrives in the same pump as the marker
+    CHECK_FALSE(p.host.resumed());
+    deliver(p.host, p.client); deliver(p.client, p.host);
+    CHECK(p.host.resumed()); CHECK(p.client.resumed());
+}
+TEST_CASE("net 1784 unequal progress: the trailing game gets each missing record once and catches up") {
+    Pair p;
+    for (int i = 0; i < 30; ++i) REQUIRE(p.step(false));
+    ++p.tick;
+    p.host.seal(); p.client.seal();
+    deliver(p.client, p.host);                      // the client's batch arrives, the host's does not
+    p.host.takeOutgoing();
+    REQUIRE(p.host.ready());
+    p.host.beginTick(); p.host.finishTick({p.tick});
+    p.host.takeOutgoing();
+    p.host.beginResume(); p.client.beginResume();
+    unsigned records = 0;
+    for (int round = 0; round < 12; ++round) {
+        for (const auto& packet : p.host.takeOutgoing()) { ++records; p.client.receive(packet); }
+        deliver(p.client, p.host);
+    }
+    CHECK(p.client.error().empty()); CHECK(p.host.error().empty());
+    CHECK(p.client.catchingUp());
+    REQUIRE(p.client.ready());
+    p.client.beginTick(); p.client.finishTick({p.tick});
+    for (int round = 0; round < 6; ++round) { deliver(p.client, p.host); deliver(p.host, p.client); }
+    CHECK(p.host.resumed()); CHECK(p.client.resumed());
+    CHECK(records <= 4);                             // the state, one batch, one hash, the receipt: none twice
+}
+TEST_CASE("net 1784 hashes that disagree at an overlapping step end the match with the desync sentence") {
+    Pair p;
+    for (int i = 0; i < 10; ++i) REQUIRE(p.step(false));
+    net::StateHash other{};
+    other[3] = 9;
+    REQUIRE(p.step(true, {}, other));
+    p.relink();
+    CHECK(p.host.error().rfind("MP_DESYNC", 0) == 0);
+    CHECK(p.client.error().rfind("MP_DESYNC", 0) == 0);
+}
+TEST_CASE("net 1784 a resume state from far ahead stops with the invalid-state sentence") {
+    Pair p;
+    for (int i = 0; i < 10; ++i) REQUIRE(p.step(false));
+    p.host.beginResume();
+    save::Archive a;
+    std::uint32_t kind = 4, end = 0;
+    sim::Tick step = 5000;
+    std::uint64_t got = 0, sent = 0;
+    std::vector<net::StateHash> none;
+    a(kind, step, got, sent, end);
+    a.sequence(none, net::historyBatches);
+    p.host.receive(a.bytes());
+    CHECK(p.host.error() == "MP_DESYNC invalid resume state");
+}

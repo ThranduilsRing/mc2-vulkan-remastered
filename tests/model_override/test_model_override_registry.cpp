@@ -2,6 +2,7 @@
 // Fixtures dir comes from argv[1]; the compiled binary lives in the build tree.
 #include "model_override_registry.h"
 #include "RenderCore/TreeCanopy.h"
+#include "Gates/render_options.h"
 #include <chrono>
 #include <cstdio>
 #include <string>
@@ -149,7 +150,12 @@ int main(int argc, char** argv) {
         };
         for (auto name : {"island","small","jacaranda","leaning","poplar","poplar_b","pine","fir","young_pine","young_fir"})
             add(std::string("snag:")+name);
+        for (auto name : {"snag:palm_a", "snag:palm_b"}) {
+            add(name);
+            doc["overrides"].back()["materials"]["slots"].push_back({{"slot",1},{"reviewed",true},{"class","wood"},{"alphaMode","MASK"}});
+        }
         load("mods/woods");
+        for (auto name : {"palm", "Palms", "alienpalmtree2"}) CHECK(registry.resolveSnags(name).size()==2);
         for (auto name : {"Oak2Dead","maple1dead","Willow3Dead","birch2dead","birchclump1dead"})
             CHECK(registry.resolveSnags(name).size()==3);
         CHECK(registry.resolveSnags("pine1dead").size()==4);
@@ -370,6 +376,27 @@ int main(int argc, char** argv) {
             CHECK(dirs[0] == "data/model_overrides");
             CHECK(dirs[1] == "mods/mc2-vehicle-kit/data/model_overrides");
             CHECK(dirs[2] == "mods/bt2018-props/data/model_overrides");
+        }
+        {   // the new trees: above the install's own record, below a mod's, and the covered record comes back while they are off
+            const fs::path saved = fs::current_path();
+            write("remastered-trees", R"({"overrides":[
+                {"type":"model","replaces":"tree:tc1_1","source":"new.glb","fallback":"stock","renderOnly":true,"scale":1.0},
+                {"type":"model","replaces":"tree:tc1_2","source":"new.glb","fallback":"stock","renderOnly":true,"scale":1.0}]})");
+            write("own", R"({"overrides":[{"type":"model","replaces":"tree:tc1_2","source":"own.glb","fallback":"stock","renderOnly":true,"scale":1.0}]})");
+            fs::create_directories(root / "data/model_overrides");
+            std::ofstream(root / "data/model_overrides/models.json") << R"({"overrides":[{"type":"model","replaces":"tree:tc1_1","source":"old.glb","fallback":"stock","renderOnly":true,"scale":1.0}]})";
+            fs::current_path(root);
+            ModelOverrideRegistry t;
+            for (const auto& d : modelOverrideProviderDirs(modelOverrideMountOrder("own", "", {}))) t.mergeFromFile(d + "/models.json", d);
+            fs::current_path(saved);
+            std::ofstream(root / "data/model_overrides/old.glb") << "x";
+            t.probeTreeModels(root);
+            fs::remove_all(root / "data"); fs::remove_all(root / "mods/remastered-trees");
+            mc2::options::g_current.updatedTrees = true;   // the high-detail trees' own switch: without it the install's models never draw
+            const auto* covered = t.resolve("tree", "tc1_1");
+            CHECK((covered && covered->fromTreePack() && t.withoutTreePack(*covered) && t.withoutTreePack(*covered)->sourceRelPath == "old.glb"));
+            CHECK((t.resolve("tree", "tc1_2") && t.resolve("tree", "tc1_2")->sourceRelPath == "own.glb"));
+            mc2::options::g_current = {};
         }
         ModelOverrideRegistry r;
         for (const auto& d : dirs) r.mergeFromFile((root / d / "models.json").string(), d);

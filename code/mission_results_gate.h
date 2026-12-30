@@ -16,6 +16,14 @@ constexpr int resultsStatus(bool scriptHeld, bool ended, bool won, int primarySt
 	return !ended ? 0 : won ? 1 : 2;
 }
 
+// The headline at the end of a mission follows how the mission ended when it ended with a win (result above a draw) or a loss
+// (result 1..2): a goal still open no longer turns a won mission into "failed", and a loss is not "successful" with every goal done.
+// A draw, or no result yet, keeps the goal list's status.
+constexpr int endedStatus(bool ended, int result, int status) {
+	if (!ended) return status;
+	return result > 3 ? 1 : (result >= 1 && result < 3) ? 2 : status;
+}
+
 // Safety net: a single-player screen that the results page or an end film keeps black this long ends the mission.
 inline constexpr float kMaxBlackSeconds = 15.0f;
 constexpr float blackSeconds(float before, bool black, float frame) { return black ? before + frame : 0.0f; }
