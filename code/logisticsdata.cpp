@@ -214,6 +214,7 @@ bool				LogisticsData::startNewCampaign( mc2::czstring fileName, bool ownStart, 
 #endif
 	MC2_LOG(Core, Info, "[LOGISTICS_START v1] campaign={} mission={} cbills={} owned={} logistics={}", fileName, missionNames[0],
 		getCBills(), inventory.size(), skipLogistics() ? 0 : 1);
+	MC2_LOG(Core, Info, "[PLAYTHROUGH v1] id={}", mc2::campaignPlaythrough);
 
 	soundSystem->setMusicVolume( prefs.MusicVolume );
 	soundSystem->playDigitalMusic(missionInfo->getCurrentLogisticsTuneId().value_or(-1));
