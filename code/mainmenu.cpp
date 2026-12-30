@@ -565,7 +565,9 @@ static std::expected<void, long> loadCampaignSave(FitIniFile& file, Mechlopedia*
 		switchModLayers(layers, mechlopedia, true);
 	}
 	modSwitchStage("save_load.campaign");
-	return LogisticsData::instance->load(file);
+	const auto loaded = LogisticsData::instance->load(file);
+	if (loaded) mc2::career::previewNotice().clear();
+	return loaded;
 }
 
 // What code/career_trip.cpp needs of the menu.
