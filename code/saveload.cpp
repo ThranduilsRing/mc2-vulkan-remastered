@@ -1214,6 +1214,7 @@ void Mission::load (mc2::czstring loadFileName)
 		~SimulationPhase() { simPresentationPass = previous; }
 	} simulationPhase;
 	MissionLoadFrame f;
+	s_stagingIoFailed = false;   // the flag belongs to this load: an earlier refusal must not word a later one
 	f.loadFileName = loadFileName;
 	loadPrologue(f);
 

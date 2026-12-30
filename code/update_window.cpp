@@ -8,6 +8,7 @@
 #include "Gates/gate_cold.h"   // str<>()
 #include "Gates/render_options_cfg.h"
 #include "../GameOS/gameos/gos_render.h"
+#include <cstring>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -110,7 +111,8 @@ void readLastState() {
         // left is deleted by the same rule at a later start or stays harmlessly inside .mc2-update.
         // A file that could not go (a scanner holds an old ZIP) keeps state.txt, so the next start tries again; noticed.txt then keeps the
         // notice from being shown a second time.
-        const bool noticed = fs::exists(root / "noticed.txt", ec);
+        // The record names the version it was written for, so a later update still shows its notice.
+        const bool noticed = readText(root / "noticed.txt", 64).substr(0, std::strlen(MC2_RELEASE_VERSION)) == MC2_RELEASE_VERSION;
         cleaning = true;
         std::thread([root, running = *running] {
             std::error_code e1;
@@ -121,14 +123,18 @@ void readLastState() {
                 if (removedWhenDone(it->path().filename().string(), it->is_directory(e2), running)) gone.push_back(it->path());
             }
             bool complete = !e1;
-            std::stable_partition(gone.begin(), gone.end(), [](const fs::path& p) { return p.filename() != "state.txt"; });   // state.txt last: cut short, the done notice is not shown twice
+            // Order: old files, then this version's own folder (the retry needs it to know the record is ours), then state.txt last:
+            // cut short, the done notice is not shown twice.
+            const std::string own = versionText(running);
+            const auto rank = [&](const fs::path& p) { return p.filename() == "state.txt" ? 2 : p.filename() == own ? 1 : 0; };
+            std::stable_sort(gone.begin(), gone.end(), [&](const fs::path& a, const fs::path& b) { return rank(a) < rank(b); });
             for (const auto& p : gone) {
-                if (p.filename() == "state.txt" && !complete) continue;   // the completion record stays while an old file does
+                if (rank(p) > 0 && !complete) continue;   // the record and its folder stay while an old file does
                 std::error_code rc;
                 fs::remove_all(p, rc);
                 if (rc || fs::exists(fs::symlink_status(p, rc))) complete = false;
             }
-            if (!complete) std::ofstream(root / "noticed.txt", std::ios::binary | std::ios::trunc) << "noticed\n";
+            if (!complete) std::ofstream(root / "noticed.txt", std::ios::binary | std::ios::trunc) << MC2_RELEASE_VERSION << "\n";
             cleaning = false;
         }).detach();
         if (noticed) return;   // a retry of a cleanup whose notice was already shown
