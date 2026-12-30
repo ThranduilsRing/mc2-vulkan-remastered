@@ -579,6 +579,20 @@ void RestorePending()
 	if (s_modDestination.empty()) return;
 	namespace fs = std::filesystem;
 	std::error_code ec;
+	// The editor may have opened and saved a mission inside the staged folder during the
+	// run; never delete work: keep the folder and the backup, and Start() will refuse.
+	const char* openMission = EditorData::instance ? EditorData::instance->getMapName() : nullptr;
+	if (openMission && openMission[0])
+	{
+		const auto lowered = [](const fs::path& p) { std::string s = p.string(); for (char& c : s) c = (char)tolower((unsigned char)c); return s + "\\"; };
+		const std::string stagedLow = lowered(s_modDestination);
+		if (lowered(AbsPath(openMission)).compare(0, stagedLow.size(), stagedLow) == 0)
+		{
+			fprintf(stderr, "Playtest mod restoration skipped: the open mission is inside %s (backup %s kept)\n",
+				s_modDestination.string().c_str(), s_modBackup.string().c_str());
+			return;
+		}
+	}
 	fs::remove_all(s_modDestination, ec);
 	if (!ec && !s_modBackup.empty())
 		fs::rename(s_modBackup, s_modDestination, ec);
