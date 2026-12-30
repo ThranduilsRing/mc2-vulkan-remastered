@@ -81,7 +81,7 @@ def classify(install: Path, cook: bool = False, only: str = ""):
     stock = {p.stem.split("@")[0].lower() for p in stock_art.glob("*.png")}
     mods = sorted(p for p in (install / "mods").iterdir() if p.is_dir()) if (install / "mods").is_dir() else []
     cooked = {m.name: set((m / "data" / "art" / COOKED).read_text().split()) if (m / "data" / "art" / COOKED).is_file() else set() for m in mods}
-    strips = {p.name.lower() for m in mods for p in ((_ci(m / "data", "art") or Path("-")).glob("*_hud_40x48.tga"))
+    strips = {(m, p.name.lower()) for m in mods for p in ((_ci(m / "data", "art") or Path("-")).glob("*_hud_40x48.tga"))
               if p.name.lower()[: -len("_hud_40x48.tga")] not in cooked[m.name]}
     rows = []
     for mod in mods:
@@ -98,7 +98,7 @@ def classify(install: Path, cook: bool = False, only: str = ""):
                     stock_strip(install, target, stem, art)
                     cooked[mod.name].discard(stem)
                 rows.append((mod.name, stem, "alias", f"stock art: {target}"))
-            elif {f"{stem}_hud_40x48.tga", f"bt2018_{stem}_hud_40x48.tga"} & strips:
+            elif {(mod, f"{stem}_hud_40x48.tga"), (mod, f"bt2018_{stem}_hud_40x48.tga")} & strips:
                 rows.append((mod.name, stem, "own", "strip in a mod"))
             elif not writes:
                 rows.append((mod.name, stem, "cooked" if stem in cooked[mod.name] else "fallback",
