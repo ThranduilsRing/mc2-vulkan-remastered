@@ -350,6 +350,7 @@ const char* WriteStagedFile(const std::filesystem::path& path, std::span<const u
     for (int attempt = 0; attempt < 64; ++attempt) {
         temporary = path;
         temporary += ".pending." + std::to_string(process) + "." + std::to_string(stamp) + "." + std::to_string(attempt);
+        temporary = StreamPath(temporary);
         fd = _wopen(temporary.c_str(), _O_CREAT | _O_EXCL | _O_WRONLY | _O_BINARY, _S_IREAD | _S_IWRITE);
         if (fd >= 0 || errno != EEXIST) break;
     }
@@ -365,7 +366,7 @@ const char* WriteStagedFile(const std::filesystem::path& path, std::span<const u
     const int closed = _close(fd);
     if (flushed != 0 || closed != 0) error = error ? error : "file_flush";
     if (!error) {
-        if (!MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        if (!MoveFileExW(temporary.c_str(), StreamPath(path).c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
             error = "file_replace";
     }
     if (error) {
