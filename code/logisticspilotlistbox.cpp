@@ -282,7 +282,7 @@ long LogisticsPilotListBox::AddItem( std::unique_ptr<aListItem> pNewItem )
 			{
 
 				// do not put in twice.
-				if ( mc2::str::iequals( pPilot->getName(), pTmpItem->getPilot()->getName() ) )
+				if ( pPilot == pTmpItem->getPilot() )
 				{
 					return -1;
 				}
