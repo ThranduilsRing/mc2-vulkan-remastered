@@ -148,7 +148,8 @@ float Mover::calcAttackChance (GameObjectPtr target, long aimLocation, float tar
 	}
  		
 	if (pilot && pilot->isLRMSpecialist() && ((inventory[weaponIndex].masterID == 120) ||
-											  (inventory[weaponIndex].masterID == 123)))
+											  (inventory[weaponIndex].masterID == 123) ||
+											  (inventory[weaponIndex].masterID == 130)))
 	{
 		attackChance += WeaponSpecialistModifier;
 	}
@@ -166,7 +167,9 @@ float Mover::calcAttackChance (GameObjectPtr target, long aimLocation, float tar
 		attackChance += WeaponSpecialistModifier;
 	}
 
-	if (pilot && pilot->isGaussSpecialist() && (inventory[weaponIndex].masterID == 99))
+	if (pilot && pilot->isGaussSpecialist() && ((inventory[weaponIndex].masterID == 99) ||
+											  (inventory[weaponIndex].masterID == 104) ||
+											  (inventory[weaponIndex].masterID == 113)))
 	{
 		attackChance += WeaponSpecialistModifier;
 	}
