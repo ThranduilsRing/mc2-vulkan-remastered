@@ -1378,7 +1378,10 @@ int gameos_main(int argc, char** argv)
 #endif
     const bool editorOpen = GuiRuntime::IsEditorMode();   // read every frame: the 60 limit ends when the editor returns to the menu
     if (pacing.frameRateLimit == 6 || (s_vsync_active && (pacing.frameRateLimit != 0 || editorOpen))) {
-        if (const auto* mode = SDL_GetDesktopDisplayMode(displayIndex ? displayIndex : SDL_GetPrimaryDisplay())) displayMode = *mode;
+        const SDL_DisplayID display = displayIndex ? displayIndex : SDL_GetPrimaryDisplay();
+        const auto* mode = SDL_GetCurrentDisplayMode(display);
+        if (!mode) mode = SDL_GetDesktopDisplayMode(display);
+        if (mode) displayMode = *mode;
     }
     const int displayHz = static_cast<int>(displayMode.refresh_rate + 0.99f);   // 59.94 Hz is 60: truncating capped it one frame low
     const int s_fps_cap_menu = mc2::options::effectiveFrameCap(pacing.frameRateLimit, displayHz, fpsCapIsSet, fpsCapSet, false);
