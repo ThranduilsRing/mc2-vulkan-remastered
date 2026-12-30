@@ -714,7 +714,7 @@ private:
 		saveLeaves_ = mc2::saveLeaves( mc2::platform::GlobLooseFiles( savePath, "*" ) );
 		for ( const std::string& leaf : saveLeaves_ )
 		{
-			const std::string name = mc2::str::file_stem( leaf ), path = std::string( savePath ) + leaf;
+			const std::string name = mc2::listedSaveStem( leaf ), path = std::string( savePath ) + leaf;
 			if ( mc2::saveLeaf( saveLeaves_, name ) != leaf ) continue;
 			if ( !isCorrectVersionCampaignSave( path ) ) continue;
 			std::error_code none;

@@ -48,6 +48,12 @@ inline std::string saveLeaf(const std::vector<std::string>& files, const std::st
     return match ? *match : canonical;
 }
 
+// A leaf from the save listing: only the trailing ".fit" goes, so "Alpha.2.fit" stays "Alpha.2".
+inline std::string listedSaveStem(const std::string& leaf)
+{
+    return leaf.size() > 4 ? leaf.substr(0, leaf.size() - 4) : std::string{};
+}
+
 // The campaign shell keeps bare names: its save list and savePathOf add ".fit" themselves.
 inline std::string saveStem(std::string name)
 {

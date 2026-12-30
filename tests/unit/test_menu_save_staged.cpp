@@ -242,6 +242,9 @@ TEST_CASE("variant name: a listed name comes back as stored, blank and length in
 }
 
 TEST_CASE("the campaign shell gets the bare save name") {
+    CHECK(mc2::listedSaveStem("Alpha.2.fit") == "Alpha.2");
+    CHECK(mc2::listedSaveStem("Alpha.FIT") == "Alpha");
+    CHECK(mc2::listedSaveStem(".fit").empty());
     CHECK(mc2::saveStem("Day1") == "Day1");
     CHECK(mc2::saveStem("Day1.fit") == "Day1");
     CHECK(mc2::saveStem("Day1.FIT. ") == "Day1");
