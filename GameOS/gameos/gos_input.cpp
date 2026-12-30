@@ -21,6 +21,7 @@
 #include "Gates/gate_cold.h"
 #include "gos_screenshot.h"
 #include "gameos.hpp"
+#include "gameosmain_internal.h"
 #ifdef MC2_IMGUI
 #include "imgui_internal.h"
 #include "imgui_impl_sdl3.h"
@@ -367,7 +368,7 @@ static void stepGamepad(MouseInfo* mi) {
     if (gos::visual_capture::gameOwnsCamera || !gos::gamepad::state().connected) press = {};
     else {
         s_padSynth.mouse[0] = press.sample(s_padSynth.mouse[0],
-            frameWidth != Environment.drawableWidth || frameHeight != Environment.drawableHeight);
+            frameWidth != Environment.drawableWidth || frameHeight != Environment.drawableHeight || gos_RendererResizePending());
         s_padSynth.any |= s_padSynth.mouse[0];
         if (s_padSynth.cursorDx != 0.f || s_padSynth.cursorDy != 0.f || s_padSynth.mouse[0]) s_padKeep.padActed();
     }
