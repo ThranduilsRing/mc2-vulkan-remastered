@@ -418,14 +418,14 @@ long Logistics::update (void)
 		bool result = bMovie->update();
 		if (result)
 		{
-			if ( LogisticsData::instance->campaignOver() && !S_strnicmp( bMovie->getMovieName(), "credits", 7 ) )
+			if ( LogisticsData::instance->campaignOver() && !S_stricmp( bMovie->getMovieName(), "credits" ) )
 			{
 				missionBegin->beginSplash();
 			}
 
 			//Check if we are cinema5.  If we are, spool up the credits and play those.
 			// Otherwise, same as before Mr. Sulu.  Stay with him...
-			if ( !S_strnicmp( bMovie->getMovieName(), "cinema5", 7 ) )
+			if ( !S_stricmp( bMovie->getMovieName(), "cinema5" ) )
 			{
 				//OLD Movie's Over.
 				//Whack it.
