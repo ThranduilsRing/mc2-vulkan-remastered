@@ -1305,8 +1305,9 @@ bool pumpMissionEnd() {
               << " wait_ms=" << age << '\n' << std::flush;
         // A match the other player left, or never confirmed, has no result both games share: the player is told why (the stop
         // sentence), not handed an ordinary result. --host/--join keeps its exit-code path.
+        // The other game's own unconfirmed stop closes its link with closeFault: that is the same unconfirmed end, not a fault.
         if (!gate->endAgreed() && origin == MissionOrigin::Lobby)
-            fail(error.empty() ? unconfirmedOutcome : error);
+            fail(error.empty() || session->peerCloseCode() == Session::closeFault ? unconfirmedOutcome : error);
         endRowWritten = true;
     }
     return endRowWritten;
@@ -1430,7 +1431,11 @@ TEST_CASE("NetRuntime/the match end waits for the other game and sends every hel
             transport->remoteCode = Session::closeLeft;
         }
         SUBCASE("timeout") { endBegan -= std::chrono::milliseconds(endWaitMs); }
-        const bool left = !transport->fault.empty();   // the stop ends the session: read it first
+        SUBCASE("the other game timed out first and closed with a fault") {
+            transport->fault = "MP peer disconnected";
+            transport->remoteCode = Session::closeFault;
+        }
+        const bool left = !transport->fault.empty() && transport->remoteCode == Session::closeLeft;   // the stop ends the session: read it first
         CHECK_THROWS_AS(pumpMissionEnd(), SessionStopped);
         CHECK(sent.size() == 2);   // the held tail was delivered first
         REQUIRE(stopNotice);
