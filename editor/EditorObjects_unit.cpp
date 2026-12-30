@@ -528,7 +528,6 @@ static bool EditorImportDeclarativePatrol( float ux, float uy,
 {
 	wpOut.clear();
 	loopOut = false;
-	MissionFitBrainSource::Refresh();
 	const MissionFitBrain* b = MissionFitBrainSource::MatchForPos( ux, uy );
 	if ( !b || 0 != strcmp( b->primary.type, "Patrol" ) || b->primary.waypointCount <= 0 )
 		return false;
@@ -544,7 +543,7 @@ static bool EditorImportDeclarativePatrol( float ux, float uy,
 	return true;
 }
 
-void Unit::importPatrolFromBrainIfNeeded()
+void Unit::importPatrolFromBrainIfNeeded(const char* fitPath)
 {
 	if ( importChecked )
 		return;
@@ -562,6 +561,7 @@ void Unit::importPatrolFromBrainIfNeeded()
 	{
 		std::vector<glm::vec3> declWps;
 		bool declLoop = false;
+		MissionFitBrainSource::Refresh(fitPath);
 		if ( EditorImportDeclarativePatrol( (float)appearance()->position.x,
 			(float)appearance()->position.y, declWps, declLoop ) )
 		{

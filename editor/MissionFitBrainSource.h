@@ -21,7 +21,7 @@ namespace MissionFitBrainSource
 	// Re-reads + re-parses the current mission.fit only when EditorData::getMapName()
 	// (swapped .pak -> .fit) differs from the last call. Returns false (cache cleared)
 	// when there is no current map. Cheap to call every frame on a cache hit.
-	bool Refresh();
+	bool Refresh(const char* fitPath = nullptr);
 
 	int BrainCount();
 	const MissionFitBrain* BrainAt( int i );   // 0 <= i < BrainCount(), else nullptr

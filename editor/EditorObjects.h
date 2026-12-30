@@ -295,7 +295,7 @@ public:
 	// Lazily analyze this unit's brain .abl (one attempt): import an existing
 	// patrol (startPatrolPath literals) for display when no editor-authored order
 	// exists, and extract the fsm name + a behavior tag for the panel.
-	void importPatrolFromBrainIfNeeded();
+	void importPatrolFromBrainIfNeeded(const char* fitPath = nullptr);
 
 	// Brain summary (filled by importPatrolFromBrainIfNeeded). Behavior is a coarse
 	// classification of the brain .abl; fsm is the script's fsm name.
