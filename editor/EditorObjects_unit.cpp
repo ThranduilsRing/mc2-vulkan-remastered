@@ -39,6 +39,9 @@ Unit::Unit( const Unit& src ) : EditorObject( src )
 	{
 		brain = src.brain;
 		authoredPart = src.authoredPart;
+		partActive = src.partActive;
+		partExists = src.partExists;
+		authoredDamage = src.authoredDamage;
 		authoredObjectNumber = src.authoredObjectNumber;
 		lance = src.lance;
 		lanceIndex = src.lanceIndex;
@@ -155,9 +158,11 @@ bool Unit::save( FitIniFile* file, int WarriorNumber )
 	file->writeIdFloat( "PositionX", appearance()->position.x  );
 	file->writeIdFloat( "PositionY", appearance()->position.y );
 	file->writeIdFloat( "Rotation", appearance()->rotation );
-	file->writeIdLong( "Active", 1 );
-	file->writeIdLong( "Exists", 1 );
-	file->writeIdFloat( "Damage", (float)((int)getDamage()) );
+	file->writeIdLong( "Active", partActive );
+	file->writeIdLong( "Exists", partExists );
+	// Keep the authored damage while the destroyed state is unchanged; a toggle writes 0/1.
+	file->writeIdFloat( "Damage", getDamage() == (authoredDamage >= 1.0f)
+		? authoredDamage : static_cast<float>(getDamage()) );
 	file->writeIdULong( "BaseColor", baseColor );
 	file->writeIdULong( "HighlightColor1", highlightColor );
 	file->writeIdULong( "HighlightColor2", highlightColor2 );
@@ -213,8 +218,21 @@ bool Unit::load( FitIniFile* file, int warriorNumber )
 	authoredPart = std::move(definition);
 	long result = 0;
 	char tmp;
-	file->readIdChar( "CommanderID", tmp );
-	appearance()->teamId = tmp;
+	long commander = 0;
+	if (file->readIdChar("CommanderID", tmp) == NO_ERR)
+		commander = tmp;
+	else if (file->readIdLong("CommanderID", commander) != NO_ERR)
+		return EditorFit::reject("Part CommanderID");
+	appearance()->teamId = static_cast<int>(commander);
+	// Absent flags keep the default (active, existing); they are written back as read.
+	if (file->readIdLong("Active", partActive) != NO_ERR)
+		partActive = 1;
+	if (file->readIdLong("Exists", partExists) != NO_ERR)
+		partExists = 1;
+	// The Pilot id names the [WarriorN] block; a part without one keeps its part number.
+	unsigned long pilotNumber = static_cast<unsigned long>(warriorNumber);
+	if (file->readIdULong("Pilot", pilotNumber) != NO_ERR || !pilotNumber || pilotNumber > INT_MAX)
+		pilotNumber = static_cast<unsigned long>(warriorNumber);
 	file->readIdFloat( "PositionX", appearance()->position.x  );
 	file->readIdFloat( "PositionY", appearance()->position.y );
 	file->readIdFloat( "Rotation", appearance()->rotation );
@@ -225,12 +243,10 @@ bool Unit::load( FitIniFile* file, int warriorNumber )
 	cellRow = tmpCellRow;
 	cellColumn = tmpCellColumn;
 
-	float fDamage = 0.0;
-	result = file->readIdFloat( "Damage", fDamage );
-	if ((NO_ERR == result) && (0.0 != fDamage))
-	{
-		setDamage(true);
-	}
+	// The runtime treats damage >= 1 as destroyed; keep the authored value for the save.
+	if (file->readIdFloat("Damage", authoredDamage) != NO_ERR)
+		authoredDamage = 0.0f;
+	setDamage(authoredDamage >= 1.0f);
 
 	file->readIdULong( "BaseColor", baseColor );
 	file->readIdULong( "HighlightColor1", highlightColor );
@@ -308,11 +324,13 @@ bool Unit::load( FitIniFile* file, int warriorNumber )
 	}
 
 	char blockId[256];
+	warriorNumber = static_cast<int>(pilotNumber);
 	sprintf(blockId,"Warrior%d",warriorNumber);
 	if (file->seekBlock(blockId) != NO_ERR) return EditorFit::reject("Part Warrior block");
 	pilot.load( file, appearance()->teamId == EDITOR_TEAM1 ? 1 : 0 );
 
-	brain.load( file, warriorNumber);
+	if (!brain.load(file, warriorNumber))
+		return EditorFit::reject("Warrior brain");
 	
 	setColors(baseColor,highlightColor,highlightColor2);
 	
@@ -356,6 +374,9 @@ Unit& Unit::operator=( const Unit& src )
 	{
 		brain = src.brain;
 		authoredPart = src.authoredPart;
+		partActive = src.partActive;
+		partExists = src.partExists;
+		authoredDamage = src.authoredDamage;
 		authoredObjectNumber = src.authoredObjectNumber;
 		lance = src.lance;
 		lanceIndex = src.lanceIndex;

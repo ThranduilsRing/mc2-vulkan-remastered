@@ -175,7 +175,7 @@ public:
 	// loads zero pilots -> info->fileName == NULL) can no longer silently
 	// blank every [WarriorN] Profile on re-save. Kept in sync by setName.
 	// Array member -> the shallow copy above stays valid.
-	char rawProfile[64];
+	char rawProfile[100];
 	
 };
 
@@ -185,8 +185,11 @@ class Brain
 	long numCells;
 	long *cellNum;
 	long *cellType;
-	float *cellData;
-	
+	// MemType 0 cells hold an integer, MemType 1 cells a real (as the runtime reads them).
+	union CellValue { long integer; float real; };
+	CellValue *cellData;
+	std::vector<std::string> staticBlocks;   // raw [WarriorNStaticI] bodies, kept so a save keeps them
+
 	long numStaticVars;
 	
 	char brainName[256];
@@ -308,6 +311,9 @@ public:
 protected:
 
 	std::optional<PartDefinition> authoredPart;
+	long partActive = 1;
+	long partExists = 1;
+	float authoredDamage = 0.0f;
 	std::optional<unsigned long> authoredObjectNumber;
 
 	Brain brain;

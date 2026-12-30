@@ -95,7 +95,14 @@ bool Brain::save( FitIniFile* file, int warriorNumber, bool bPlayer )
 			file->writeBlock(text);
 			file->writeIdLong("Cell",  cellNum[i]);
 			file->writeIdLong("MemType", cellType[i]);
-			file->writeIdFloat("Value", cellData[i]);
+			if (cellType[i] == 0) file->writeIdLong("Value", cellData[i].integer);
+			else file->writeIdFloat("Value", cellData[i].real);
+		}
+		for (size_t i = 0; i < staticBlocks.size(); ++i)
+		{
+			sprintf(text, "Warrior%dStatic%zu", warriorNumber, i);
+			file->writeBlock(text);
+			file->write(reinterpret_cast<MemoryPtr>(staticBlocks[i].data()), staticBlocks[i].size());
 		}
 
 		if (mechAsset && brainName[0])
@@ -132,13 +139,13 @@ bool Brain::save( FitIniFile* file, int warriorNumber, bool bPlayer )
 					case 1:
 						file->writeIdLong("Cell",  9);
 						file->writeIdLong("MemType", 0);
-						file->writeIdFloat("Value", 0.0f);
+						file->writeIdLong("Value", 0);
 					break;
 					
 					case 2:
 						file->writeIdLong("Cell",  28);
 						file->writeIdLong("MemType", 0);
-						file->writeIdFloat("Value", 0.0f);
+						file->writeIdLong("Value", 0);
 					break;
 				}
 			}
@@ -161,9 +168,10 @@ bool Brain::load( FitIniFile* file, int warriorNumber )
 	file->readIdString( "Brain", brainName, 255);
 
 	// if not explicitly set, then redo
-	if ( strcmp( brainName, "PBrain" ) == 0 )
+	// The default brain names collapse to "" only when they carry no authored memory.
+	if (!numCells && !numStaticVars && strcmp( brainName, "PBrain" ) == 0)
 		brainName[0] = 0;
-	else if ( stricmp( brainName, "DredAttack01" ) == 0 )
+	else if (!numCells && !numStaticVars && stricmp( brainName, "DredAttack01" ) == 0)
 		brainName[0] = 0;
 
 	if (!EditorBounds::BrainCellCountOk(numCells))
@@ -171,19 +179,20 @@ bool Brain::load( FitIniFile* file, int warriorNumber )
 
 	cellNum = (long *)nullptr;
 	cellType = (long *)nullptr; 
-	cellData = (float *)nullptr;
+	cellData = nullptr;
 	if (0 < numCells)
 	{
 		cellNum = (long *)malloc(sizeof(long) * numCells);
 		cellType = (long *)malloc(sizeof(long) * numCells); 
-		cellData = (float *)malloc(sizeof(float) * numCells);
+		cellData = (CellValue *)malloc(sizeof(CellValue) * numCells);
 		if (!cellNum || !cellType || !cellData)
 		{
 			free(cellNum); free(cellType); free(cellData);
 			cellNum = (long *)nullptr;
 			cellType = (long *)nullptr; 
-			cellData = (float *)nullptr;
+			cellData = nullptr;
 			numCells = 0;
+			return false;
 		}
 	}
 
@@ -192,10 +201,40 @@ bool Brain::load( FitIniFile* file, int warriorNumber )
 	{
 		sprintf( text, "Warrior%ldCell%d", warriorNumber, i );
 		
-		file->seekBlock(text);
-		file->readIdLong("Cell",  cellNum[i]);
-		file->readIdLong("MemType", cellType[i]);
-		file->readIdFloat("Value", cellData[i]);
+		if (file->seekBlock(text) != NO_ERR ||
+			file->readIdLong("Cell", cellNum[i]) != NO_ERR ||
+			file->readIdLong("MemType", cellType[i]) != NO_ERR)
+			return false;
+		if (cellType[i] == 0)
+		{
+			// Older editor saves wrote integer cells as floats; the runtime cannot read those,
+			// but the editor still opens them and re-saves them as integers.
+			float legacy = 0.0f;
+			if (file->readIdLong("Value", cellData[i].integer) != NO_ERR)
+			{
+				if (file->readIdFloat("Value", legacy) != NO_ERR) return false;
+				cellData[i].integer = static_cast<long>(legacy);
+			}
+		}
+		else if (cellType[i] != 1 || file->readIdFloat("Value", cellData[i].real) != NO_ERR)
+			return false;
+	}
+	staticBlocks.clear();
+	if (!EditorBounds::BrainCellCountOk(numStaticVars)) return false;
+	for (long i = 0; i < numStaticVars; ++i)
+	{
+		sprintf(text, "Warrior%dStatic%ld", warriorNumber, i);
+		if (file->seekBlock(text) != NO_ERR) return false;
+		std::string body;
+		while (!file->eof())
+		{
+			char line[65536];
+			const long n = file->readLine(reinterpret_cast<MemoryPtr>(line), sizeof(line) - 1);
+			if (n <= 0 || n >= sizeof(line)) return false;
+			if (line[0] == '[' || _stricmp(line, "FITend") == 0) break;
+			body.append(line).append("\r\n");
+		}
+		staticBlocks.push_back(std::move(body));
 	}
 	
 	return true;
@@ -205,11 +244,12 @@ Brain::Brain( const Brain& src )
 {
 	numCells = src.numCells;
 	numStaticVars = src.numStaticVars;
+	staticBlocks = src.staticBlocks;
 	strcpy( brainName, src.brainName );
 
 	cellNum = (long *)malloc(sizeof(long) * numCells);
 	cellType = (long *)malloc(sizeof(long) * numCells); 
-	cellData = (float *)malloc(sizeof(float) * numCells);
+	cellData = (CellValue *)malloc(sizeof(CellValue) * numCells);
 
 
 	for (long i=0;i<numCells;i++)
@@ -226,6 +266,7 @@ Brain& Brain::operator=( const Brain& src )
 	{
 		numCells = src.numCells;
 		numStaticVars = src.numStaticVars;
+		staticBlocks = src.staticBlocks;
 		strcpy( brainName, src.brainName );
 
 		free(cellNum);
@@ -236,7 +277,7 @@ Brain& Brain::operator=( const Brain& src )
 		{
 			cellNum = (long *)malloc(sizeof(long) * numCells);
 			cellType = (long *)malloc(sizeof(long) * numCells); 
-			cellData = (float *)malloc(sizeof(float) * numCells);
+			cellData = (CellValue *)malloc(sizeof(CellValue) * numCells);
 
 			for (long i=0;i<numCells;i++)
 			{
@@ -249,7 +290,7 @@ Brain& Brain::operator=( const Brain& src )
 		{
 			cellNum = (long *)nullptr;
 			cellType = (long *)nullptr; 
-			cellData = (float *)nullptr;
+			cellData = nullptr;
 		}
 	}
 
