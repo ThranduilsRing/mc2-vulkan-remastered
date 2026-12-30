@@ -234,11 +234,10 @@ TEST_CASE("PacketFile save: a sparse sequential write reads back whole, packed d
 	REQUIRE(in.seekPacket(4) == NO_ERR);
 	CHECK(in.readPacket(4, back) == 40);
 	CHECK(std::equal(counted, counted + 40, back));
-	// The empty packets and the one after the last keep an end of zero bytes, not a neighbour's payload.
-	for (int empty : {1, 3, 5})
-	{
-		REQUIRE(in.seekPacket(empty) == NO_ERR);
-		CHECK(in.getPacketSize() == 0);
-	}
+	// Packet 0 ends where packet 2 starts (the empty entry between them is no bound), and the last packet ends at the file's end.
+	REQUIRE(in.seekPacket(0) == NO_ERR);
+	CHECK(in.getPackedPacketSize() == 40);
+	REQUIRE(in.seekPacket(4) == NO_ERR);
+	CHECK(static_cast<unsigned long>(in.getPackedPacketSize() + in.readPacketOffset(4)) == in.getLength());
 	in.close();
 }
