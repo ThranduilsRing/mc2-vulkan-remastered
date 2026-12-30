@@ -216,7 +216,7 @@ std::vector<MissionCheck> MissionValidator::ValidateForPakSave() {
                 snprintf(details, sizeof(details),
                     "Player %d has no units.  Every active player in a multiplayer mission "
                     "should have at least one unit, or that player starts with nothing.",
-                    firstEmpty);
+                    firstEmpty + 1);
             }
             push("players_staffed",
                  "All players have units",
@@ -321,12 +321,13 @@ std::vector<MissionCheck> MissionValidator::ValidateForPakSave() {
 
         const bool boundsOk = (oobCount == 0);
         char bdetails[256];
-        snprintf(bdetails, sizeof(bdetails),
-            boundsOk
-                ? "All placed objects are within the terrain extent (+/-%.0f world units)."
-                : "%d placed object(s) are outside the terrain extent (+/-%.0f world units).  "
-                  "Out-of-bounds objects may corrupt cell lookups on save or load.",
-            halfExtent, halfExtent);
+        if (boundsOk)
+            snprintf(bdetails, sizeof(bdetails),
+                "All placed objects are within the terrain extent (+/-%.0f world units).", halfExtent);
+        else
+            snprintf(bdetails, sizeof(bdetails),
+                "%d placed object(s) are outside the terrain extent (+/-%.0f world units).  "
+                "Out-of-bounds objects may corrupt cell lookups on save or load.", oobCount, halfExtent);
         push("object_out_of_bounds",
              "All objects are within terrain bounds",
              MissionCheckSeverity::Warning,
@@ -491,7 +492,9 @@ void MissionValidator::Draw() {
     }
     s_open = open;
 
-    if (s_needsRefresh) {
+    static double nextRefresh = 0;
+    if (s_needsRefresh || ImGui::GetTime() >= nextRefresh) {
+        nextRefresh = ImGui::GetTime() + 0.5;
         s_lastChecks   = MissionValidator::ValidateForPakSave();
         s_needsRefresh = false;
     }
