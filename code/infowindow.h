@@ -144,7 +144,7 @@ class InfoWindow
 		void handleClick( int ID );
 		void drawDivider( float yVal );
 		void drawSkillBar( int skill, float yVal, float height );
-		void setScrollPos( int where );
+		void setScrollPos( float where );
 		void drawName( mc2::czstring name );
 
 		ForceGroupIcon* icon;	// raw: setUnit() and ~InfoWindow free it; ~ForceGroupIcon reads its Mover, which may be gone when InfoWindow dies
