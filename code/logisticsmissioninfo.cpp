@@ -12,6 +12,7 @@ LogisticsMissionInfo.cpp			: Implementation of the LogisticsMissionInfo componen
 #include "mc2str.h"
 #include "objective_text.h"
 #include "purchase_catalog.h"
+#include "rules_switch.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 
 #include <algorithm>
@@ -671,6 +672,8 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file, const mc
 
 	// Bonus tech of the stock missions this save has already passed: an older save, or one that jumped stages, may not hold it.
 	// A mission skipped after a loss (item 1196) passed nothing: its bonus file is not handed out.
+	// A rules-switch scratch save was just written from the live campaign: it holds exactly the awards earned, so nothing is reconstructed.
+	if ( !mc2::rules_switch::tolerantLoad() )
 	{
 		const auto skipped = [this]( std::string_view fileName ) {
 			const std::string name = mc2::str::erase_first( fileName, ".fit" );

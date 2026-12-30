@@ -9,6 +9,7 @@
 #undef private
 #include "inifile.h"
 #include "paths.h"
+#include "rules_switch.h"
 
 #include <cstdio>
 #include <cstring>
@@ -250,6 +251,19 @@ TEST_CASE("campaign load (#147): a save keeps its technology awards; a passed mi
 
     LogisticsMissionInfo again;
     Campaign::load(again);
+    CHECK_FALSE(hasPurchaseFile(again, "PurBonus11"));
+}
+
+TEST_CASE("campaign rules switch (1728): the scratch reload grants no technology the player did not win") {
+    Campaign c(true);
+    LogisticsMissionInfo info, again;
+    Campaign::init(info);
+    info.groups[0].infos[0]->completed = 1;   // mc2_11 done, its technology objective not
+    REQUIRE(info.setNextMission("mc2_12").has_value());
+    Campaign::save(info);
+    mc2::rules_switch::state().repairLoad = true;
+    Campaign::load(again);
+    mc2::rules_switch::state().repairLoad = false;
     CHECK_FALSE(hasPurchaseFile(again, "PurBonus11"));
 }
 
