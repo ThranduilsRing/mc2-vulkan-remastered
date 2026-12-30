@@ -932,6 +932,7 @@ long Mission::render (void)
 	if (mc2::render_view::clock().missionActive)   // the extracted flag: the overlapped tick can end the mission mid-draw
 	{
 		if (KillAmbientLight) eye->setKillAmbient(true);   // a modulator of the camera's light (a time-of-day curve cannot override it)
+		if (missionInterface && !editorMode) missionInterface->publishHudMask();
 		{ ZoneScopedN("Camera.UpdateRenderers eye.render"); mc2_hitch2::Scope hitchEye("mission.eyeRender"); eye->render(); }
 
 		//-----------------------------------------------------

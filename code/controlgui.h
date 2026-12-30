@@ -414,6 +414,8 @@ class ControlGui
 		float frameScale = -1.f;
 		int frameWidth = 0, frameHeight = 0;
 		void bakeFrame();
+		std::vector<uint8_t> frameSolid;	// MC2_HUD_SKIP: the frame atlas, 1 where a texel is fully opaque
+		uint32_t frameEdge = 0;
 		long				staticCount;
 
 		std::unique_ptr<StaticInfo[]>			objectiveInfos; //2nd to last one is check, last is x
@@ -528,6 +530,8 @@ class ControlGui
 
 		// UI-COMMAND-CHANNEL-1: pause-window access for the file command
 		void prepareHudFrame() { bakeFrame(); }
+		// MC2_HUD_SKIP: hands the renderer the pixels this frame's HUD hides wholly (hud_mask.h). Call before the mission is drawn.
+		void publishHudMask();
 		// channel (missiongui.cpp) — routes `press pause.*` through the same
 		// PauseWindow::handleClick the ImGui/legacy buttons use.
 		PauseWindow* getPauseWnd() { return pauseWnd.get(); }

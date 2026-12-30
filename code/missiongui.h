@@ -241,6 +241,7 @@ public:
 	// Move-order feedback at `pos` (doMove and the dev channel's `order move`): the stock spinner at the player's CursorSize.
 	void showMoveOrderFeedback (const glm::vec3& pos);
 	void extractHudSnapshot();
+	void publishHudMask() { if (!bDrawHotKeys) controlGui.publishHudMask(); }	// the key help screen draws no HUD
 		virtual void render (void);
 						
 		void	initMechs(bool preserveSelection = false){ controlGui.initMechs(preserveSelection); }	

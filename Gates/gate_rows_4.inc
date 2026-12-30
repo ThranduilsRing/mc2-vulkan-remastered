@@ -7,6 +7,7 @@ L(Lead0Kill, "MC2_TERRAIN_SLANG", Bool, true, "terrain", "", "TERRAIN-BAKE: the 
 P("MC2_TERRAIN_SNOW_BRIGHTNESS_DAMPEN", Float, 0.78, "terrain", "", "Snow brightness dampen: <1 darkens detected-snow fragments.", verified),
 P("MC2_TERRAIN_LEAN", Int, 1, "terrain", "", "Lean ground pipeline for plain patches: 0 off, 1 on, 2 on with lean pixels tinted magenta.", clampRange(0, 2) | passthrough | verified),
 P("MC2_SEA_BED_SKIP", Int, 70, "terrain", "", "Bed under water the water hides wholly is drawn as map colour only: optical depth in tenths past which (70 = tested); 0 = off.", clampRange(0, 200) | passthrough | verified),
+L(Lead0, "MC2_HUD_SKIP", Bool, false, "gameos", "", "Ground and water are not shaded behind the opaque HUD panels (stencil bit 0x04). 1 = on.", passthrough | verified),
 L(Lead0, "MC2_TERRAIN_TRIM", Bool, false, "terrain", "", "Ground: rock relief only above weight 0.2, no concrete detail on the 1/255 weight. 1 = on.", passthrough | verified),
 L(Lead0Kill, "MC2_TERRAIN_SPEC", Bool, true, "terrain", "", "Terrain fragment specialization; 0 keeps the generic main and reflection pipelines.", passthrough | registry(Feature, "MC2_TERRAIN_SPEC", -1, true) | verified),
 L(Lead0Kill, "MC2_TERRAIN_TAP_CULL", Bool, true, "terrain", "", "Skip unused terrain taps and bypass cliff sampling when displacement is uniformly one. Set to 0 to keep all reads.", passthrough | verified),

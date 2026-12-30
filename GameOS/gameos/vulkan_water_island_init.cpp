@@ -3,6 +3,8 @@
 #include "vk_owned.h"
 #include "vulkan_water_island_internal.h"
 #include "vk_dynamic_rendering.h"
+#include "hud_mask.h"
+#include "Gates/own/MC2_HUD_SKIP.h"
 #include "vk_pipeline_registry.h"
 #include "Gates/render_options.h"
 int gos_GetWaterFsDebugMode();
@@ -167,6 +169,11 @@ static bool visit_water_pipelines(WaterIsland* s, VkDriverId waterDrv, bool dept
     ds.depthTestEnable = VK_TRUE;
     ds.depthWriteEnable = VK_TRUE;
     ds.depthCompareOp = VK_COMPARE_OP_GREATER;
+    // MC2_HUD_SKIP: no water behind the opaque HUD (the absorption and the colour draw both come from this state).
+    if (mc2::gate::get<"MC2_HUD_SKIP">() && mc2vk::dynrender::formatHasStencil(s->sceneDepthFmt)) {
+        ds.stencilTestEnable = VK_TRUE;
+        ds.front = ds.back = {VK_STENCIL_OP_KEEP, VK_STENCIL_OP_KEEP, VK_STENCIL_OP_KEEP, VK_COMPARE_OP_EQUAL, mc2::hud_mask::kStencil, 0u, 0u};
+    }
 
     // RUNG 6 tier1 blend: in-place over the LOADed scene color. The FS emits
     // premultiplied (col*a, a), producing the same RGB result as GL's

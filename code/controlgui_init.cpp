@@ -9,6 +9,13 @@
 #include "../GameOS/gameos/diagnostic_trace.h"
 #include <algorithm>
 #include <iterator>
+#include <cmath>
+#include "campaign_hud.h"
+#include "hudimguipanel.h"
+#include "../GameOS/gameos/hud_mask.h"
+#include "../GameOS/gameos/gos_visual_capture.h"
+#include "../GameOS/gameos/tune_mode_state.h"
+#include "../Gates/own/MC2_HUD_SKIP.h"
 
 
 namespace {
@@ -277,10 +284,99 @@ void ControlGui::bakeFrame()
 	}
 	if (!dynamic) frameSplit = static_cast<long>(frameVertices.size());
 	frameAtlas = std::move(atlas);
+	frameSolid.clear();
+	if (mc2::gate::get<"MC2_HUD_SKIP">()) {
+		frameEdge = edge;
+		frameSolid.resize(pixels.size());
+		std::transform(pixels.begin(), pixels.end(), frameSolid.begin(), [](DWORD p) { return static_cast<uint8_t>((p >> 24) == 255); });
+	}
 	if (mc2_diag::tagRequested("HUD_FRAME"))
 	MC2_LOG(Render, Info, "[HUD_FRAME] pieces={} textures={} atlas={}x{} submissions={} scale={:.3f}",
 		frameVertices.size() / 4, sources.size(), edge, edge,
 		static_cast<int>(frameSplit > 0) + static_cast<int>(static_cast<size_t>(frameSplit) < frameVertices.size()), frameScale);
+}
+
+
+void ControlGui::publishHudMask()
+{
+	if (!mc2::gate::get<"MC2_HUD_SKIP">()) return;
+	ZoneScopedN("ControlGui::publishHudMask");
+	const int w = Environment.drawableWidth, h = Environment.drawableHeight;
+	int bx = 0, by = 0, bw = w, bh = h;
+	// Nothing is marked unless render() is sure to draw the stock frame over the whole screen as baked.
+	if (!drawGUIOn || gos::visual_capture::cleanFrame() || CampaignHud::active() || !frameAtlas || frameSolid.empty() ||
+	    frameScale != gos_GetHudScale() || frameWidth != Environment.screenWidth || frameHeight != Environment.screenHeight ||
+	    Environment.screenWidth <= 0 || Environment.screenHeight <= 0 || gos_IsUiCanvasActive() ||
+	    tune_mode::activeSceneRect(w, h, bx, by, bw, bh)) return;
+	bx = by = 0; bw = w; bh = h;
+	gos_ComputeHudCanvasBox(w, h, &bx, &by, &bw, &bh);
+	// A HUD point as flushHUDBatch moves it: the bottom band shrinks, then the HUD canvas. HUD points are in screen units (800x600 in a
+	// player's start whatever the window), the rectangles in drawable pixels.
+	const float sw = static_cast<float>(Environment.screenWidth), sh = static_cast<float>(Environment.screenHeight);
+	const auto place = [&](float& x, float& y, float centroidY) {
+		HudImGui::hudShrinkPoint(x, y, centroidY);
+		x = x * static_cast<float>(bw) / sw + bx;
+		y = y * static_cast<float>(bh) / sh + by;
+	};
+	// Per opaque piece: the four screen edges, then the texel u,v at the top left, top right and bottom left (rectangles: none).
+	struct Piece { float l, t, r, b, uv[6]; bool textured; bool operator==(const Piece&) const = default; };
+	std::vector<Piece> pieces;
+	for (long i = 0; i < rectCount; i++) {
+		if ((static_cast<uint32_t>(rectInfos[i].color) >> 24) != 255) continue;
+		const GUI_RECT& r = rectInfos[i].rect;
+		Piece p{static_cast<float>(r.left), static_cast<float>(r.top), static_cast<float>(r.right), static_cast<float>(r.bottom), {}, false};
+		const float cy = (p.t + p.b) * 0.5f;
+		place(p.l, p.t, cy); place(p.r, p.b, cy);
+		pieces.push_back(p);
+	}
+	for (size_t q = 0; q + 4 <= frameVertices.size(); q += 4) {
+		const gos_VERTEX* v = &frameVertices[q];
+		float x[4], y[4], cy = 0.0f;
+		for (int k = 0; k < 4; ++k) cy += v[k].y * 0.25f;
+		for (int k = 0; k < 4; ++k) { x[k] = v[k].x; y[k] = v[k].y; place(x[k], y[k], cy); }
+		Piece p{*std::min_element(x, x + 4), *std::min_element(y, y + 4), *std::max_element(x, x + 4), *std::max_element(y, y + 4), {}, true};
+		int corners = 0;
+		for (int k = 0; k < 4; ++k) {
+			const bool left = std::abs(x[k] - p.l) < 0.01f, top = std::abs(y[k] - p.t) < 0.01f;
+			if ((!left && std::abs(x[k] - p.r) >= 0.01f) || (!top && std::abs(y[k] - p.b) >= 0.01f) || (v[k].argb >> 24) != 255) break;
+			const int c = top ? (left ? 0 : 1) : (left ? 2 : 3);
+			if (c < 3) { p.uv[2 * c] = v[k].u; p.uv[2 * c + 1] = v[k].v; }
+			corners |= 1 << c;
+		}
+		if (corners == 15) pieces.push_back(p);	// a turned or see-through quad hides nothing
+	}
+	static std::vector<Piece> madeFrom;
+	static std::vector<mc2::hud_mask::Rect> made;
+	static uint32_t madeAtlas = 0;
+	static int madeW = 0, madeH = 0;
+	if (pieces != madeFrom || madeAtlas != frameAtlas->textureHandle || madeW != w || madeH != h) {
+		madeFrom = pieces; madeAtlas = frameAtlas->textureHandle; madeW = w; madeH = h;
+		std::vector<uint8_t> solid(static_cast<size_t>(w) * h, 0);
+		for (const Piece& p : pieces) {
+			const int x0 = std::max(0, static_cast<int>(std::ceil(p.l - 0.5f))), x1 = std::min(w, static_cast<int>(std::ceil(p.r - 0.5f)));
+			const int y0 = std::max(0, static_cast<int>(std::ceil(p.t - 0.5f))), y1 = std::min(h, static_cast<int>(std::ceil(p.b - 0.5f)));
+			for (int y = y0; y < y1; ++y)
+				for (int x = x0; x < x1; ++x) {
+					if (p.textured) {
+						const float s = (x + 0.5f - p.l) / (p.r - p.l), t = (y + 0.5f - p.t) / (p.b - p.t);
+						const float u = p.uv[0] + s * (p.uv[2] - p.uv[0]) + t * (p.uv[4] - p.uv[0]);
+						const float tv = p.uv[1] + s * (p.uv[3] - p.uv[1]) + t * (p.uv[5] - p.uv[1]);
+						const uint32_t tx = std::min(frameEdge - 1, static_cast<uint32_t>(std::max(0.0f, u * frameEdge)));
+						const uint32_t ty = std::min(frameEdge - 1, static_cast<uint32_t>(std::max(0.0f, tv * frameEdge)));
+						if (!frameSolid[static_cast<size_t>(ty) * frameEdge + tx]) continue;
+					}
+					solid[static_cast<size_t>(y) * w + x] = 1;
+				}
+		}
+		// The reach of what runs over the scene after the ground: shadow softening (26 px at 1080 lines), SMAA medium (18), sharpening (2).
+		const int inset = (26 * h + 540) / 1080 + 24;
+		made = mc2::hud_mask::inner(solid, w, h, inset);
+		for (auto& r : made) r.y = h - r.y - r.h;   // the scene is stored bottom row first
+		long long area = 0;
+		for (const auto& r : made) area += static_cast<long long>(r.w) * r.h;
+		mc2::fmt::print_err("[HUD_SKIP] pieces={} rects={} pixels={} of {} inset={}\n", pieces.size(), made.size(), area, static_cast<long long>(w) * h, inset);
+	}
+	mc2::hud_mask::publish(w, h, made);
 }
 
 

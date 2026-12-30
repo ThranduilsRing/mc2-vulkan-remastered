@@ -1174,6 +1174,14 @@ flags:
     owner: gameos
     doc: ""
     verified: true
+  - name: MC2_HUD_SKIP
+    kind: Bool
+    default: false
+    rule: Lead0
+    owner: gameos
+    doc: "Ground and water are not shaded behind the opaque HUD panels (stencil bit 0x04). 1 = on."
+    smoke_passthrough: true
+    verified: true
   - name: MC2_HUD_VS_XFORM
     kind: Bool
     default: false

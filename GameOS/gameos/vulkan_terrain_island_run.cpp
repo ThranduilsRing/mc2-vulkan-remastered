@@ -38,6 +38,7 @@ extern bool g_terrainBiomeArid;   // mclib/terrain_init.cpp: the mission biome a
 #include "vk_rt_scene.h"
 #include "../../RenderCore/EngineView.h"
 #include "vk_dynamic_rendering.h"
+#include "hud_mask.h"
 
 #include "visual_tuning_profile.h"
 #include "mission_environment_gpu.h"
@@ -660,6 +661,7 @@ static void record_object_id_clear(VkCommandBuffer cb, VkImage image) {
 }
 
 struct TerrainRecPlan {
+    std::vector<mc2::hud_mask::Rect> hudRects;   // MC2_HUD_SKIP, main view: pixels the HUD hides wholly
     VkImage objectIdImage = VK_NULL_HANDLE;   // main view only: the object-id image this pass zeroes before the scene pass (null: none, or a reflection)
     VkRect2D scissor{};
     bool embedded = false;
@@ -775,6 +777,18 @@ static bool record_terrain_cmds(const TerrainRecPlan& p, VkCommandBuffer cb) {
     // clear plus clearGBuffer1 sentinel before terrain draws into the shared GBuffer.
     MC2_VK_GPU_SCOPE(gpuScope, cb, p.embedded ? "VKIsl.Terrain.Refl" : "VKIsl.Terrain");
     terrain_begin_scene_pass(*p.ctx, cb, p.w, p.h, p.clearColor, p.colorView, p.normalView, p.depthView, p.depthFormat, p.embedded);
+    if (!p.hudRects.empty()) {   // MC2_HUD_SKIP: right after the stencil clear, before any depth writer
+        // The marked pixels get depth but no ground colour, so their normal would stay the clear one (alpha 0), which the screen shadow resolve reads as
+        // an object and traces. Alpha 0.75 is "shadow already handled" to the resolve and no receiver to the soften pass.
+        VkClearAttachment mark[2]{};
+        mark[0].aspectMask = VK_IMAGE_ASPECT_STENCIL_BIT; mark[0].clearValue.depthStencil = {0.0f, mc2::hud_mask::kStencil};
+        mark[1].aspectMask = VK_IMAGE_ASPECT_COLOR_BIT; mark[1].colorAttachment = 1; mark[1].clearValue.color = {{0.5f, 0.5f, 1.0f, 0.75f}};
+        std::vector<VkClearRect> rects;
+        rects.reserve(p.hudRects.size());
+        for (const auto& r : p.hudRects)
+            rects.push_back({{{r.x, r.y}, {static_cast<uint32_t>(r.w), static_cast<uint32_t>(r.h)}}, 0, 1});
+        vkCmdClearAttachments(cb, 2, mark, static_cast<uint32_t>(rects.size()), rects.data());
+    }
 
     VkViewport vp{p.jx, p.jy, static_cast<float>(p.w), static_cast<float>(p.h), 0.0f, 1.0f};
     VkRect2D scissor = p.scissor;
@@ -1015,6 +1029,7 @@ static bool record_terrain(TerrainIsland* s, mc2vk::VulkanContext& rctx, uint32_
             !RenderCore::sceneCategoryVisible(RenderCore::kSceneTerrain))) { plan.depthPipe = s->depthPipe.get(); plan.skirtDepthPipe = s->skirtDepthPipe.get(); }
     plan.sunSet = s->sunSet;
     plan.playout = s->playout.get(); plan.set = s->set[par]; plan.w = w; plan.h = h;
+    if (!reflected && mc2vk::dynrender::formatHasStencil(plan.depthFormat)) plan.hudRects = mc2::hud_mask::take(w, h);
     plan.scissor={{0,0},{static_cast<uint32_t>(w),static_cast<uint32_t>(h)}};
     std::copy_n(dynOffs, 4, plan.dynOffs);
     if (reflected) {
