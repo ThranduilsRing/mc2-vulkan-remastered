@@ -73,7 +73,7 @@ void MissionInterfaceManager::dispatchMenuOrder(const mc2::order_menu::Order& ca
 }
 
 // Classic left-click attack: same guard, same recipients in roster order, same behaviour as before the menu existed.
-void MissionInterfaceManager::doAttack()
+void MissionInterfaceManager::doAttack(long rangeOverride)
 {
 	if ( waypointDown() || !target )
 	{
@@ -119,7 +119,7 @@ void MissionInterfaceManager::doAttack()
 
 	std::vector<Mover*> recipients;
 	collectHomeMovers(recipients, nullptr);
-	issueAttack(*target, recipients, -1);
+	issueAttack(*target, recipients, rangeOverride);
 }
 
 // rangeOverride: -1 = each mover's own attackRange (classic); else a FireRangeType (order menu).
@@ -219,7 +219,7 @@ int MissionInterfaceManager::attackShort()
 	controlGui.setRange( FIRERANGE_SHORT );
 	if ( commandClicked && target )
 	{
-		doAttack();
+		doAttack( FIRERANGE_SHORT );
 		return 1;
 	}
 	return 0;
@@ -230,7 +230,7 @@ int MissionInterfaceManager::attackMedium()
 	controlGui.setRange( FIRERANGE_MEDIUM );
 	if ( commandClicked && target )
 	{
-		doAttack();
+		doAttack( FIRERANGE_MEDIUM );
 		return 1;
 	}
 	return 0;
@@ -241,7 +241,7 @@ int MissionInterfaceManager::attackLong()
 	controlGui.setRange( FIRERANGE_LONG );
 	if ( commandClicked && target )
 	{
-		doAttack();
+		doAttack( FIRERANGE_LONG );
 		return 1;
 	}
 	return 0;
