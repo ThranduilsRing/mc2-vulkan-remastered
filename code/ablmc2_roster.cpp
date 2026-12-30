@@ -1051,12 +1051,13 @@ void execSetMoveArea (void) {
 	float* center = ABLi_popRealPtr();
 	float radius = ABLi_popReal();
 
-	if (s_ablArgGuard && !center) {
-		abl_arg_guard_log("execSetMoveArea", "center");
+	if (!center) {
+		if (s_ablArgGuard)
+			abl_arg_guard_log("execSetMoveArea", "center");
 		return;
 	}
 
-	if (CurObject->isMover()) {
+	if (CurObject && CurObject->isMover()) {
 		glm::vec3 loc;
 		loc.x = center[0];
 		loc.y = center[1];
