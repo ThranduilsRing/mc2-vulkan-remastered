@@ -798,10 +798,17 @@ std::expected<void, long> LogisticsData::probeSavedVariants(FitIniFile& file)
 std::string LogisticsData::firstUnrestorableMech(FitIniFile& file, const VARIANT_LIST& savedVariants)
 {
 	namespace ir = mc2::inventory_restore;
+	// loadMech looks in the catalog after resetCampaignRoster(), where clearVariants() has removed every variant that is not a designer mech:
+	// what survives is the designer entries of the live list plus the save's own variants.
+	std::vector<const VARIANT_LIST::value_type::element_type*> restored;
+	for (const auto& v : variants)
+		if (v->isDesignerMech())
+			restored.push_back(v.get());
+	for (const auto& v : savedVariants)
+		restored.push_back(v.get());
 	std::vector<ir::Candidate> candidates;
-	for (const VARIANT_LIST* list : std::initializer_list<const VARIANT_LIST*>{&variants, &savedVariants})
-		for (const auto& v : *list)
-			candidates.push_back({ mc2purchase::chassisSource(v->getFileName()), v->getFileName(), v->getName(), v->isDesignerMech() });
+	for (const auto* v : restored)
+		candidates.push_back({ mc2purchase::chassisSource(v->getFileName()), v->getFileName(), v->getName(), v->isDesignerMech() });
 	long entries = 0;
 	file.seekBlock("General");
 	file.readIdLong("InventoryCount", entries);
@@ -821,10 +828,7 @@ std::string LogisticsData::firstUnrestorableMech(FitIniFile& file, const VARIANT
 			continue;
 		// A save-extra campaign names a mech by its profile key, which loadMech turns into the variant name, but only for a variant of the
 		// saved chassis: a key that matches another chassis restores nothing.
-		const auto byKey = [&](const VARIANT_LIST* list) {
-			return std::ranges::any_of(*list, [&](const auto& v) { return v->matchesKey(saved.variant) && ir::sameChassis(v->getFileName(), saved.chassis); });
-		};
-		if (!saved.variant.empty() && (byKey(&variants) || byKey(&savedVariants)))
+		if (!saved.variant.empty() && saved.designer.value_or(true) && std::ranges::any_of(restored, [&](const auto* v) { return v->matchesKey(saved.variant) && ir::sameChassis(v->getFileName(), saved.chassis); }))
 			continue;
 		if (saved.pack && !saved.pack->empty() && !ir::compatPack(*saved.pack))
 			return saved.pack->substr(0, saved.pack->find('#'));

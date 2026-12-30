@@ -604,6 +604,30 @@ TEST_CASE("refused campaign: an owned mech the catalog cannot give back refuses 
     fs::remove("mods", ec);   // only if it is empty
 }
 
+TEST_CASE("refused campaign: the probe sees the catalog the reset leaves, not the live one (1737)") {
+    Fixture f;
+    f.live.addVariant("kitmech", false);   // a player variant of the running campaign: resetCampaignRoster removes it
+    auto file = saved("kitmech", false);
+    file.blocks["Inventory0"]["Variant"] = "Stock";
+    SUBCASE("a current custom variant alone is no restore") {
+        const auto before = f.live.campaign;
+        CHECK(f.live.load(file) == std::unexpected(CAMPAIGN_SAVE_PACK_MISSING));
+        CHECK(f.live.commits == 0);
+        CHECK(f.live.campaign == before);
+    }
+    SUBCASE("the save's own variants bring it back") {
+        file = saved("kitmech");
+        file.blocks["Inventory0"]["Variant"] = "Stock";
+        CHECK(f.live.load(file).has_value());
+        CHECK(f.live.commits == 1);
+    }
+    SUBCASE("a designer variant is kept by the reset") {
+        f.live.variants.back()->designer = true;
+        CHECK(f.live.load(file).has_value());
+        CHECK(f.live.commits == 1);
+    }
+}
+
 TEST_CASE("refused campaign: existing and pending catalogs need no probe") {
     Fixture f;
     auto file = saved("stock");
