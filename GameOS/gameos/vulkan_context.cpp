@@ -728,7 +728,6 @@ bool VulkanContext::init(bool wantPresent) {
         health_.deviceName[sizeof(health_.deviceName) - 1] = '\0';
         for (size_t i = 0; i < cands.size(); ++i)
             if (&cands[i] == pick) ctxlog("[VK_DEVICE] index=%zu of %zu uuid=%s name=\"%s\" MC2_VK_DEVICE=\"%s\" why=%d layered=%d native_accepted=%d", i, cands.size(), uuidOf(pick->caps).c_str(), pick->name.c_str(), mc2::gate::str<"MC2_VK_DEVICE">().c_str(), static_cast<int>(pr.why), pc[i].layered ? 1 : 0, nativeAccepted ? 1 : 0);
-        { char sel[200]; std::snprintf(sel, sizeof sel, "%s %s, %s of %zu devices", pick->name.c_str(), pc[static_cast<size_t>(pick - cands.data())].layered ? "layered" : "native", accepted ? "taken" : "refused", cands.size()); crashbundle_note_system("device_pick", sel); }
         health_.profileLine = profile::formatLine(pick->name, pick->caps, pick->ev);
         profileLog(health_.profileLine);
         const auto capsPath = (mc2::platform::runtimeStateRoot / "debug_state/vk_caps.json").string();
