@@ -20,6 +20,8 @@ MPLoadMap.cpp			: Implementation of the MPLoadMap component.
 #include "loading_detail.h"
 #include "vfs.h"
 #include "save_select.h"
+#include "logistics_save_version.h"
+#include <set>
 #include "campaign_preview.h"
 #include "resource_messages.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
@@ -409,6 +411,7 @@ void MPLoadMap::seedFromFile( mc2::czstring pFileName )
 void MPLoadMap::seedFromCampaign()
 {
 		mc2::NewestSave newest;	// order-independent: (group, completedMissions, name) -- see save_select.h
+		std::set<long> completed;	// mission indices of the newest save's own group
 		FitIniFile tmpFile;
 		char campaignFileName[256];
 		campaignFileName[0] = 0;
@@ -426,12 +429,27 @@ void MPLoadMap::seedFromCampaign()
 				 {
 					 long group = 0, missions = 0;
 
-					tmpFile.readIdLong( "Group ", group );
+					tmpFile.readIdLong( "Group", group );
 					tmpFile.readIdLong( "CompletedMissions", missions );
+					if ( mc2::logistics_save::clampSavedCount( group ).outOfRange ||
+					     mc2::logistics_save::clampSavedCount( missions ).outOfRange )
+					{
+						tmpFile.close();
+						continue;
+					}
 					if (newest.beats(group, missions, leaf))
 					{
 						campaignFileName[0] = 0;
 						tmpFile.readIdString( "CampaignFile", campaignFileName, 255 );
+						completed.clear();
+						for ( long j = 0; j < missions; ++j )
+						{
+							char key[64];
+							long index = 0;
+							mc2::fmt::to_buf(key, "Mission{:d}", mc2::fmt::as_i32(j));
+							if ( tmpFile.readIdLong( key, index ) == NO_ERR && index >= 0 )
+								completed.insert( index );
+						}
 					}
 					newest.consider( group, missions, leaf );
 				 }
@@ -459,14 +477,15 @@ void MPLoadMap::seedFromCampaign()
 						mc2::fmt::to_buf(blockName, "Group{:d}", mc2::fmt::as_i32(i));
 						if ( NO_ERR == campaignFile.seekBlock( blockName ) )
 						{
-							long count = missions;
-							if ( i < group )
-							{
-								campaignFile.readIdLong( "MissionCount", count );
-							}
+							long count = 0;
+							if ( campaignFile.readIdLong( "MissionCount", count ) != NO_ERR ||
+							     mc2::logistics_save::clampSavedCount( count ).outOfRange )
+								continue;
 
 							for ( int j = 0; j < count; j++ )
 							{
+								if ( i == group && !completed.contains( j ) )
+									continue;
 								mc2::fmt::to_buf(blockName, "Group{:d}Mission{:d}", mc2::fmt::as_i32(i), mc2::fmt::as_i32(j));
 								if ( NO_ERR == campaignFile.seekBlock( blockName ) )
 								{
@@ -580,6 +599,8 @@ int	MPLoadMap::handleMessage( unsigned long message, unsigned long who)
 
 	if ( who == YES && bIsSingle )
 	{
+		if ( selMapName.empty() )
+			return 1;	// nothing selected: the list stays up
 		// A catalogue row is not installed: OK opens its vetted source page (no download or install here) and the list stays up.
 		if ( const auto link = mc2::mc2x_catalogue::rowLink( selMapName ); !link.empty() )
 		{
