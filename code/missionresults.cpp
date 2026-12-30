@@ -255,7 +255,7 @@ void MissionResults::saveOnQuit()
 	end();
 	// A career saves through its hub transaction, which reports a failure only by this flag.
 	if ( LogisticsData::instance->career.active() && LogisticsData::instance->hubSaveFailed )
-		mc2::pendingSaveNotice = kSaveFailedText;
+		mc2::pendingSaveNotice = mc2::kSaveFailedText;
 	if ( choice == mc2::logistics_ui::QuitSave::FinalSave )
 	{
 		char name[256];
