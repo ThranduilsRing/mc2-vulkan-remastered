@@ -529,9 +529,13 @@ bool PilotReadyScreen::updateHirePanel()
 			continue;
 		if ( !userInput->isLeftClick() )
 		{
-			if ( pDragPilot && userInput->leftMouseReleased() )
-				endDrag( nullptr );
-			return true;
+			if ( userInput->isLeftDoubleClick() || ( pDragPilot && userInput->leftMouseReleased() ) )
+			{
+				if ( pDragPilot )
+					endDrag( nullptr );
+				return true;
+			}
+			return false;
 		}
 		if ( h.kind == 1 )
 			hireOpen = !hireOpen;
