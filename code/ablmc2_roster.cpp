@@ -1007,13 +1007,15 @@ void execGetWeapons (void) {
 		switch (infoType) {
 			case 0: {
 				for (long curWeapon = mover->numOther; curWeapon < (mover->numOther + mover->numWeapons); curWeapon++)
-					weaponList[numWpns++] = mover->inventory[curWeapon].masterID;
+					if (numWpns < MAX_WEAPONS_PER_MOVER)
+						weaponList[numWpns++] = mover->inventory[curWeapon].masterID;
 				}
 				break;
 			case 1: {
 				for (long curWeapon = mover->numOther; curWeapon < (mover->numOther + mover->numWeapons); curWeapon++) {
 					if (!mover->inventory[curWeapon].disabled && (mover->getWeaponShots(curWeapon) > 0))
-						weaponList[numWpns++] = mover->inventory[curWeapon].masterID;
+						if (numWpns < MAX_WEAPONS_PER_MOVER)
+							weaponList[numWpns++] = mover->inventory[curWeapon].masterID;
 				}
 				#ifdef BUGLOG
 				if ((numWpns != mover->numFunctionalWeapons) && BugLog) {
