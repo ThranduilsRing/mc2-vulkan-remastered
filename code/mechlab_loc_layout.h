@@ -422,10 +422,10 @@ inline constexpr std::size_t kUndoDepth = 200;
 template <class State>
 class UndoHistory {
 public:
-    void reset(const State& s) { past_.clear(); seen_ = s; }
-    void clear() { past_.clear(); seen_.reset(); }
+    void reset(const State& s) { past_.clear(); seen_ = s; entry_ = s; }
+    void clear() { past_.clear(); seen_.reset(); entry_.reset(); }
     void observe(const State& s) {
-        if (!seen_) { seen_ = s; return; }
+        if (!seen_) { reset(s); return; }
         if (*seen_ == s) return;
         past_.push_back(*seen_);
         if (past_.size() > kUndoDepth) past_.erase(past_.begin());
@@ -440,11 +440,11 @@ public:
         return s;
     }
     // The state the history starts from: the one on entry to the lab.
-    const State* entry() const { return !past_.empty() ? &past_.front() : seen_ ? &*seen_ : nullptr; }
+    const State* entry() const { return entry_ ? &*entry_ : nullptr; }
     std::size_t depth() const { return past_.size(); }
 private:
     std::vector<State> past_;
-    std::optional<State> seen_;
+    std::optional<State> seen_, entry_;
 };
 
 // One short line for a panel (101 legacy px wide at ~10 px text: keep under ~22 characters).

@@ -443,6 +443,14 @@ TEST_CASE("mechlab migration tries another cell in the same region") {
     checkInvariants(c, in, r);
 }
 
+TEST_CASE("mechlab RESET retains entry after undo eviction") {
+    UndoHistory<std::size_t> history;
+    history.reset(0);
+    for (std::size_t i = 1; i <= kUndoDepth + 1; ++i) history.observe(i);
+    CHECK(history.depth() == kUndoDepth);
+    CHECK(*history.entry() == 0);
+}
+
 // Item 1586: UNDO walks back every step of a lab session; parts, places and money end where they began.
 namespace {
 struct LabState {
