@@ -224,6 +224,10 @@ TEST_CASE("a saved TACTSEL=A never costs the primary menu click") {
     const Bindings b = parseBindings("TACTSEL=A");
     CHECK(b.src[kSelect] == kSrcA);
     CHECK(b.src[kTactSelectAll] == -1);
+    const auto both = parseBindings("COMMAND=RSTICK;SELECT=RSTICK");
+    CHECK(both.src[kSelect] == kSrcRStick);
+    CHECK(both.src[kCommand] == -1);
+    CHECK(tacticalConflict(parseBindings("COMMAND=RSTICK"), kSelect, kSrcRStick));
 }
 
 TEST_CASE("gamepad tactical commands stop for a saved TAKE and outside a live mission") {

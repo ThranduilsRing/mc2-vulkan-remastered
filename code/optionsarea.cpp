@@ -1219,11 +1219,9 @@ void OptionsGraphics::drawPanel()
 							padRejectNote = "Take / release mech cannot use a trigger or a button the tactical view already uses. Choose another button.";
 							padRebind = -1;
 						}
-						else if (padRebind != gpad::kSelect && gpad::g_heldSource == gpad::g_bindings.src[gpad::kSelect] &&
-								 (gpad::actionModes(padRebind) & gpad::actionModes(gpad::kSelect)) != 0)
+						else if (gpad::tacticalConflict(gpad::g_bindings, padRebind, gpad::g_heldSource))
 						{
-							// That button is the primary menu click: taking it would leave the menus without one.
-							padRejectNote = "That button is the menu click (Select). Move Select to another button first.";
+							padRejectNote = "That button is already in use in tactical view. Choose another button.";
 							padRebind = -1;
 						}
 						else
