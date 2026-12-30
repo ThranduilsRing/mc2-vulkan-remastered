@@ -84,7 +84,6 @@ static inline bool validWeaponMasterId (long id) {
 //extern BOOL drawExtents;
 
 extern float WeaponRange[NUM_FIRERANGES];
-extern float WeaponRanges[NUM_WEAPON_RANGE_TYPES][2];
 extern float WeaponFireModifiers[NUM_WEAPONFIRE_MODIFIERS];
 extern float MaxVisualRadius;
 
@@ -999,8 +998,8 @@ float Turret::calcAttackChance (GameObjectPtr target, long* range, long weaponId
 	//----------------------
 	// Range (Per Weapon)...
 	long weaponMasterId = (static_cast<TurretTypePtr>(getObjectType()))->weaponMasterId[weaponId];
-	float weaponMinRange = WeaponRanges[MasterComponent::masterList[weaponMasterId].getWeaponRange()][0];
-	float weaponMaxRange = WeaponRanges[MasterComponent::masterList[weaponMasterId].getWeaponRange()][1];
+	float weaponMinRange, weaponMaxRange;
+	weaponRangeWindow(weaponMasterId, weaponMinRange, weaponMaxRange);
 
 	if (distanceToTarget <= weaponMinRange)
 		return(-1.0);

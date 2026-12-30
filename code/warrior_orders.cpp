@@ -466,6 +466,7 @@ long MechWarrior::orderAttackObject (bool unitOrder, long origin, GameObjectPtr 
 	tacOrder.attackParams.pursue = pursue;
 	tacOrder.attackParams.obliterate = obliterate;
 	tacOrder.moveParams.fromArea = fromArea;
+	tacOrder.moveParams.wayPath.mode[0] = (run ? TRAVEL_MODE_FAST : TRAVEL_MODE_SLOW);
 	tacOrder.moveParams.jump = jump;
 	tacOrder.moveParams.keepMoving = keepMoving;
 	long result = tacOrder.status(this);

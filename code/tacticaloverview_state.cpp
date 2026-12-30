@@ -5,7 +5,10 @@ static inline float clamp01(float v) {
 }
 
 void TacticalOverviewState::setT(float v) { t_ = clamp01(v); }
-void TacticalOverviewState::setSetpoint(float v) { setpoint_ = clamp01(v); }
+void TacticalOverviewState::setSetpoint(float v) {
+    constexpr float epsilon = 1.0e-6f;
+    setpoint_ = v <= epsilon ? 0.0f : (v >= 1.0f - epsilon ? 1.0f : v);
+}
 
 // Wheel and hotkey both move the PERSISTENT setpoint_ (the desired overview
 // level). t_ then eases toward setpoint_ in update(). This keeps the two input

@@ -643,7 +643,7 @@ long SimpleCamera::update()
 		eye = this;
 		Camera::update();
 
-		if ( framed_ )
+		auto advanceFit = [&]()
 		{
 			projectionAngle = framedPitch_;
 			// Fit phases (kFitIters iterations): the first fits height + width at the base yaw; the last kSweepIters
@@ -717,7 +717,9 @@ long SimpleCamera::update()
 			AltitudeTight = sharedAlt;
 			camera_fov = framedFov_;
 			cosHalfFOV = std::cos( camera_fov * DEGREES_TO_RADS );
-		}
+		};
+		if ( framed_ )
+			advanceFit();
 		else
 			ZoomTight();
 
@@ -757,6 +759,37 @@ long SimpleCamera::update()
 		pObject->update();
         if (animationCamera == this) mc2mechanim::previewAnimation = nullptr;
 		pObject->setVisibility(true,true);
+		// Measure the panel sweep on one pose without ticking animation or submitting draws.
+		if ( fitting() )
+		{
+			auto* mech = dynamic_cast<Mech3DAppearance*>(pObject.get());
+			auto* shape = mech ? mech->previewShape() : nullptr;
+			if ( shape )
+			{
+				auto origin = mc2ToRender(mechPos);
+				screenResolution.x = 800.f;
+				screenResolution.y = 600.f;
+				while ( fitting() )
+				{
+					auto yaw = mc2::math::quatFromEulerSim(mc2::math::Euler(0.f, this->rotation * DEGREES_TO_RADS, 0.f));
+					shape->TransformMultiShape_HierarchyOnly(&origin, &yaw);
+					calculateProjectionConstants();
+					auto view = getViewUniforms();
+					view.SetCameraMatrices(cameraOrigin, cameraToClip);
+					view.SetViewport(800.f, 600.f, (bounds[0] + bounds[2] - 800.f) * 0.5f + fudgeX,
+					                 (bounds[1] + bounds[3] - 600.f) * 0.5f + fudgeY);
+					g_previewCaptureBounds = g_previewBoundsOnly = true;
+					g_previewBoundsMinX = g_previewBoundsMinY = 1e9f;
+					g_previewBoundsMaxX = g_previewBoundsMaxY = -1e9f;
+					shape->PreviewDraw(view);
+					g_previewCaptureBounds = g_previewBoundsOnly = false;
+					drawn_[0] = g_previewBoundsMinX; drawn_[1] = g_previewBoundsMinY;
+					drawn_[2] = g_previewBoundsMaxX; drawn_[3] = g_previewBoundsMaxY;
+					haveDrawn_ = true;
+					advanceFit();
+				}
+			}
+		}
 
 		if ( mc2::gate::get<"MC2_LOG_PREVIEW">() )
 		{

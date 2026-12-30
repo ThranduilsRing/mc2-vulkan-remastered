@@ -23,7 +23,8 @@ extern "C" void mc2VisualCaptureOverview(void* camera, int on)
 
 unsigned long TacticalOverview::maskWorldBars( unsigned long drawFlags )
 {
-    if ( g_tacticalOverview.active() )
+    // Friendly icons draw once (altitude - 6000) / 500 exceeds 0.01.
+    if ( g_tacticalOverview.active() && eye && eye->getCameraAltitude() > 6005.0f )
         drawFlags &= ~static_cast<unsigned long>(DRAW_BARS);
     return drawFlags;
 }

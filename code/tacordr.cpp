@@ -1103,6 +1103,8 @@ long TacticalOrder::execute (MechWarriorPtr warrior, long& message) {
 			// attack range, uncomment the following if/then...
 			//if (warrior->getVehicle()->getFireRange(attackParams.range) <= warrior->getVehicle()->getFireRange(FIRERANGE_LONGEST)) {
 				unsigned long params = TACORDER_PARAM_NONE;
+				if (moveParams.wayPath.mode[0] == TRAVEL_MODE_FAST)
+					params |= TACORDER_PARAM_RUN;
 				if (attackParams.obliterate)
 					params |= TACORDER_PARAM_OBLITERATE;
 				if (attackParams.pursue)
@@ -1947,6 +1949,12 @@ bool TacticalOrder::equals (TacticalOrder* tacOrder) {
 			}
 			break;
 		case TACTICAL_ORDER_MOVETO_OBJECT:
+			if (moveParams.wayPath.mode[0] != tacOrder->moveParams.wayPath.mode[0] ||
+				moveParams.faceObject != tacOrder->moveParams.faceObject ||
+				moveParams.mode != tacOrder->moveParams.mode ||
+				moveParams.jump != tacOrder->moveParams.jump ||
+				moveParams.keepMoving != tacOrder->moveParams.keepMoving)
+				return(false);
 			break;
 		case TACTICAL_ORDER_JUMPTO_POINT:
 			break;
@@ -1973,6 +1981,8 @@ bool TacticalOrder::equals (TacticalOrder* tacOrder) {
 		case TACTICAL_ORDER_EJECT:
 			break;
 		case TACTICAL_ORDER_ATTACK_OBJECT:
+			if (moveParams.wayPath.mode[0] != tacOrder->moveParams.wayPath.mode[0])
+				return(false);
 			// A conserving-ammo and an ordinary attack on the same target are different orders (setLastTarget refreshes the stored state).
 			if (attackParams.type != tacOrder->attackParams.type)
 				return(false);
