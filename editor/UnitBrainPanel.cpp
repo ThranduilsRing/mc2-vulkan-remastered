@@ -495,7 +495,7 @@ void UnitBrainPanel::Draw()
 		if (!wps.empty())
 			ImGui::EndChild();
 
-		ImGui::TextWrapped("Save the mission to use this route in game.");
+		ImGui::TextWrapped("Save to store this route. An applicable enhanced OPORD overrides it in game.");
 	}
 
 
