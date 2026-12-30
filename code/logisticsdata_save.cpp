@@ -819,8 +819,11 @@ std::string LogisticsData::firstUnrestorableMech(FitIniFile& file, const VARIANT
 			saved.designer = designerFlag;
 		if (ir::decide(saved, candidates).kind != ir::Match::Dropped)
 			continue;
-		// A save-extra campaign names a mech by its profile key, which loadMech turns into the variant name.
-		const auto byKey = [&](const VARIANT_LIST* list) { return std::ranges::any_of(*list, [&](const auto& v) { return v->matchesKey(saved.variant); }); };
+		// A save-extra campaign names a mech by its profile key, which loadMech turns into the variant name, but only for a variant of the
+		// saved chassis: a key that matches another chassis restores nothing.
+		const auto byKey = [&](const VARIANT_LIST* list) {
+			return std::ranges::any_of(*list, [&](const auto& v) { return v->matchesKey(saved.variant) && ir::sameChassis(v->getFileName(), saved.chassis); });
+		};
 		if (!saved.variant.empty() && (byKey(&variants) || byKey(&savedVariants)))
 			continue;
 		if (saved.pack && !saved.pack->empty() && !ir::compatPack(*saved.pack))

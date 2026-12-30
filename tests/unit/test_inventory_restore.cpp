@@ -344,7 +344,7 @@ struct Variant {
     Chassis chassis;
     const char* getFileName() const { return fileName.c_str(); }
     const char* getName() const { return "Stock"; }
-    bool matchesKey(std::string_view) const { return false; }
+    bool matchesKey(std::string_view key) const { return key == "Stock"; }   // as an ordinary variant name does
     bool isDesignerMech() const { return designer; }
     const Chassis* getChassis() const { return &chassis; }
     long save(FitIniFile& file, int) { file.writeBlock("Variant"); return NO_ERR; }
@@ -580,6 +580,10 @@ TEST_CASE("refused campaign: an owned mech the catalog cannot give back refuses 
         file.blocks["Inventory0"]["PurchasePack"] = "gonepack1737#scratch";
         expected = "gonepack1737";
         fs::create_directories("mods/gonepack1737");
+    }
+    SUBCASE("a missing chassis whose variant name matches another installed chassis") {
+        file.blocks["Inventory0"] = {{"Chassis", "gone"}, {"Variant", "Stock"}};
+        expected = "'Mech Stock (gone)";
     }
     SUBCASE("an entry that names a variant and no chassis") {
         file.blocks["Inventory0"] = {{"Variant", "Ghost"}};
