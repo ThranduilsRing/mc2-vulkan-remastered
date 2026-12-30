@@ -507,13 +507,16 @@ bool cook(Asset& asset, std::string_view sourcePath) {
     const auto cached = mc2cache::readEntry(directory, kind, key);
     g_laps.cookRead += nowNs() - tr;
     const bool hit = cached && *cached == blob;
-    if (!hit && !mc2cache::writeEntry(directory, kind, key, blob)) {
-        mc2::fmt::print_err("[CONTENT_COOK_ERROR] source={} key={:016x} cache write failed\n",
-            source ? source : "", key);
-        return false;
+    // The asset is already validated: a cache that cannot be written (full disk, protected or shared folder) must not discard it.
+    const bool unwritten = !hit && !mc2cache::writeEntry(directory, kind, key, blob);
+    if (unwritten) {
+        static std::atomic<bool> warned{false};
+        if (!warned.exchange(true))
+            mc2::fmt::print_err("[CONTENT_COOK_ERROR] source={} key={:016x} cache write failed; the game goes on without the cache\n",
+                source ? source : "", key);
     }
     mc2::fmt::print_err("[CONTENT_COOK] source={} key={:016x} cache={} nodes={} materials={} sockets={} version={}\n",
-        source ? source : "", key, hit ? "hit" : "miss", asset.nodes.size(), asset.materials.size(), asset.sockets.size(), cookerVersion);
+        source ? source : "", key, unwritten ? "unwritten" : (hit ? "hit" : "miss"), asset.nodes.size(), asset.materials.size(), asset.sockets.size(), cookerVersion);
     return true;
 }
 
