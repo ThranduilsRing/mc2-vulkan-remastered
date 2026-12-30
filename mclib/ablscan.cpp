@@ -14,6 +14,7 @@
 #include<math.h>
 #include<string.h>
 #include <charconv>
+#include <cstdint>
 #include<utility>
 #include "platform_str.h"
 #include <time.h>
@@ -826,11 +827,14 @@ void getNumber (void) {
 	// Set the literal's value...
 	if (curLiteral.type == LIT_INTEGER) 
 	{
-		if (std::from_chars(tokenString, tokenp, curLiteral.value.integer).ec != std::errc{}) {
+		// 32 bits, not 31: stock scripts write colours this way (fadeToColor(4278190080, 1.0) is 0xFF000000, missions 8, 17, 18).
+		uint32_t bits = 0;
+		if (std::from_chars(tokenString, tokenp, bits).ec != std::errc{}) {
 			syntaxError(ABL_ERR_SYNTAX_INTEGER_OUT_OF_RANGE);
 			curToken = TKN_ERROR;
 			return;
 		}
+		curLiteral.value.integer = static_cast<int>(bits);
 		}
 	else
 		curLiteral.value.real = numberValue;
