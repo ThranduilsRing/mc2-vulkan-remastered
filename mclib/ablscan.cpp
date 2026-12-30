@@ -13,6 +13,7 @@
 #include<stdlib.h>
 #include<math.h>
 #include<string.h>
+#include <charconv>
 #include<utility>
 #include "platform_str.h"
 #include <time.h>
@@ -825,15 +826,11 @@ void getNumber (void) {
 	// Set the literal's value...
 	if (curLiteral.type == LIT_INTEGER) 
 	{
-		// This line can never be true, right?  
-		// If I cast to long it can't be outside that range!!
-//		if (((long)numberValue < -MAX_INTEGER) || ((long)numberValue > MAX_INTEGER)) 
-//		{
-//			syntaxError(ABL_ERR_SYNTAX_INTEGER_OUT_OF_RANGE);
-//			curToken = TKN_ERROR;
-//			return;
-//		}
-		curLiteral.value.integer = static_cast<int>(numberValue);
+		if (std::from_chars(tokenString, tokenp, curLiteral.value.integer).ec != std::errc{}) {
+			syntaxError(ABL_ERR_SYNTAX_INTEGER_OUT_OF_RANGE);
+			curToken = TKN_ERROR;
+			return;
+		}
 		}
 	else
 		curLiteral.value.real = numberValue;
