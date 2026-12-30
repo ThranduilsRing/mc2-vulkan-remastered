@@ -14,6 +14,7 @@
 #include "hitch_stats.h"
 
 
+#include <atomic>
 #include <bit>
 #include "Gates/own/MC2_CLIFF_READS_PROBE.h"
 #include "Gates/own/MC2_GROUND_SKIP_DETAIL.h"
@@ -608,6 +609,11 @@ void terrain_fill_pipeline(TerrainPipelineBuild& B, const TerrainPipelineRecipe&
     }
     unsigned n = 0;
     const auto add = [&](uint32_t id, int32_t value) {
+        if (n >= B.data.size()) {   // never write past the table; a dropped constant keeps the shader's default
+            static std::atomic<bool> told{false};
+            if (!told.exchange(true)) vlog("VK-TERRAIN: specialization table full, id %u dropped", id);
+            return;
+        }
         B.entries[n] = {id, static_cast<uint32_t>(n * sizeof(int32_t)), sizeof(int32_t)};
         B.data[n++] = value;
     };

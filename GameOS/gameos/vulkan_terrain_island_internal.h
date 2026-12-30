@@ -525,8 +525,8 @@ struct TerrainPipelineBuild {
     VkDynamicState dyn[2]{};
     VkPipelineDynamicStateCreateInfo dsci{};
     VkPipelineShaderStageCreateInfo stages[2]{};
-    std::array<int32_t, 24> data{};
-    std::array<VkSpecializationMapEntry, 24> entries{};
+    std::array<int32_t, 48> data{};
+    std::array<VkSpecializationMapEntry, 48> entries{};
     VkSpecializationInfo spec{};
     VkFormat formats[2]{};
     VkPipelineRenderingCreateInfo rendering{};
