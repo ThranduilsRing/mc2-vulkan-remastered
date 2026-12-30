@@ -81,7 +81,10 @@ inline std::string variantName(std::string_view typed, size_t maxLen, const std:
         if ( ext == ".fit" ) name.erase( name.size() - 4 );
     }
     std::erase_if( name, []( char c ) { return std::string_view( "\\/:*'.,<>?\"|%" ).find( c ) != std::string_view::npos || static_cast<unsigned char>( c ) < 32; } );
-    if ( name.size() > maxLen ) name.resize( maxLen );
+    if ( name.size() > maxLen ) {
+        while ( maxLen && (static_cast<unsigned char>( name[maxLen] ) & 0xc0) == 0x80 ) --maxLen;
+        name.resize( maxLen );
+    }
     const auto first = name.find_first_not_of( ' ' );
     if ( first == std::string::npos ) return {};
     name.erase( 0, first );

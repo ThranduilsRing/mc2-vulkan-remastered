@@ -203,6 +203,8 @@ TEST_CASE("menu save: a typed name loses the characters Windows refuses, before 
 TEST_CASE("variant name: a typed .fit and end blanks never cut a name down to a stock design (1271)") {
     CHECK(mc2::variantName("Enfield Prime T.fit", 24) == "Enfield Prime T");
     CHECK(mc2::variantName("Enfield Prime T.FIT", 14) == "Enfield Prime");   // cut at 14, blank gone: the guard sees the stock name
+    CHECK(mc2::variantName(std::string(23, 'a') + "\xC2\xA2", 24) == std::string(23, 'a'));
+    CHECK(mc2::variantName(std::string(22, 'a') + "\xC2\xA2!", 24) == std::string(22, 'a') + "\xC2\xA2");
     CHECK(mc2::variantName("  Raven 2 ", 24) == "Raven 2");
     CHECK(mc2::variantName("a/b:c", 24) == "abc");
     CHECK(mc2::variantName(" .fit", 24).empty());
