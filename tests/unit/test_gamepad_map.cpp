@@ -126,10 +126,13 @@ TEST_CASE("virtual pad: hotplug, poll, detach") {
     handleEvent(tap);
     poll();
     CHECK((state().buttons & BTN_X) != 0);
-    handleEvent(tap);   // a second complete tap in the next frame, the button already seen held
+    handleEvent(tap);   // a second complete tap in the next frame: release first, the press one poll later
+    poll();
+    CHECK((state().buttons & BTN_X) == 0);
     poll();
     CHECK((state().buttons & BTN_X) != 0);
     poll();
+    CHECK((state().buttons & BTN_X) == 0);
     handleEvent(tap);
     tap.type = SDL_EVENT_WINDOW_FOCUS_LOST;
     handleEvent(tap);

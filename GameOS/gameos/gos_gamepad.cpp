@@ -33,9 +33,10 @@ void openPad(SDL_JoystickID id) {
 // True when something on this pad went down since the last poll. A stuck button is held, not pressed.
 bool pressed(Pad& p) {
     static_assert(SDL_GAMEPAD_BUTTON_COUNT + SDL_GAMEPAD_AXIS_COUNT <= 32);
-    const uint32_t tapped = p.pending;   // a real down edge, even when the button was already seen held at the last poll
-    uint32_t now = tapped;
-    p.pending = 0;
+    const uint32_t tapped = p.pending;   // real down edges
+    const uint32_t again = tapped & p.held;   // pressed again after a sample that saw it down: this poll shows the release, the next one the press
+    p.pending = again;
+    uint32_t now = tapped & ~again;
     for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; ++b)
         if (SDL_GetGamepadButton(p.g, static_cast<SDL_GamepadButton>(b))) now |= 1u << b;
     auto stick = [&](SDL_GamepadAxis x, SDL_GamepadAxis y) {
@@ -48,6 +49,7 @@ bool pressed(Pad& p) {
     for (auto a : {SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER})
         if (triggerValue(axis(p.g, a), kTuning) > 0.5f)
             now |= 1u << (SDL_GAMEPAD_BUTTON_COUNT + a);
+    now &= ~again;
     const bool any = tapped != 0 || (now & ~p.held) != 0;
     p.held = now;
     return any;
