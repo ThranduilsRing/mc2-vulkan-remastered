@@ -268,7 +268,7 @@ void PilotReviewScreen::render()
 
 int	PilotReviewScreen::handleMessage( unsigned long message, unsigned long who)
 {
-	if ( who == aMSG_DONE && entryAnim.isDone() )
+	if ( who == aMSG_DONE && entryAnim.isDone() && !bDone )
 	{
 		bDone = true;
 		exitAnim.begin();
@@ -330,7 +330,7 @@ void PilotReviewScreen::update()
 	// bDone, so the skill-pick halt is preserved. Promotions/XP are already applied in
 	// init(), so skipping the wait loses nothing. Once the list is fully scrolled,
 	// SPACE fires the (now-enabled) Done button to exit.
-	if ( entryAnim.isDone() && userInput->getKeyDown( KEY_SPACE ) )
+	if ( !bDone && entryAnim.isDone() && gos_GetKeyStatus( KEY_SPACE ) == KEY_PRESSED )
 	{
 		if ( pilotListBox.isDone() )
 		{
@@ -602,6 +602,9 @@ void PilotListBox::update()
 
 	if ( this->curItem >= itemCount )
 	{
+		const long wheel = userInput->getMouseWheelDelta();
+		if ( wheel && scrollBar && pointInside( userInput->getMouseX(), userInput->getMouseY() ) )
+			scrollBar->SetScroll( static_cast<long>( scrollBar->GetScrollPos() ) + ( wheel > 0 ? 40 : -40 ) );
 		for ( int i = 0; i < itemCount; i++ )
 		{
 			GetItem( i )->showGUIWindow( true );
