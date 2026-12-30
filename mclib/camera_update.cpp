@@ -132,7 +132,7 @@ void Camera::updateGoalPosition (glm::vec3 &pos)
 		if (goalPosTime < 0.0f)
 			pos = goalPosition;
 		else
-			pos = position + posDiff;
+			pos = pos + posDiff;
 	}
 	else
 	{
