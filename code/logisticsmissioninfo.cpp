@@ -627,8 +627,10 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file, const mc
 		if ( !pNext && isOpen( info.get() ) )
 			pNext = info.get();
 	// The mission the drop weight was bought for is the one the player had picked: select it again while it is still open in this stage.
+	// A pick the save names outright wins; a drop weight naming another mission is then refunded below.
+	const bool pickedByName = pNext && !savedMission.empty() && mc2::str::iequals( pNext->fileName, savedMission );
 	for ( const auto& info : pGroup->infos )
-		if ( !savedDropWeight.mission.empty() && isOpen( info.get() ) &&
+		if ( !pickedByName && !savedDropWeight.mission.empty() && isOpen( info.get() ) &&
 			 mc2::str::iequals( mc2::str::erase_first( info->fileName, ".fit" ), savedDropWeight.mission ) )
 			pNext = info.get();
 	if ( pNext )
