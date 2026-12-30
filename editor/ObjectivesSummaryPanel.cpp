@@ -44,6 +44,7 @@
 #include "EditorData.h"   // EditorData::instance, CTeams/CTeam, ObjectivesRef()
 #include "Objective.h"    // CObjective(s), condition/action lists, species enums
 #include <string>
+#include <format>
 
 #include <cstdio>
 #include <cstring>
@@ -243,17 +244,12 @@ static void objBadges(CObjective* obj, char* out, size_t cap)
 }
 
 // Build the readable title text for a row / header.
-static void objTitleText(CObjective* obj, int objIndex, char* out, size_t cap)
+static std::string objTitleText(CObjective* obj)
 {
     if (obj->TitleUseResourceString())
-    {
-        std::snprintf(out, cap, "%d: (resource string #%d)", objIndex,
-                      obj->TitleResourceStringID());
-        return;
-    }
+        return std::format("(resource string #{})", obj->TitleResourceStringID());
     const std::string& title = obj->Title();
-    const char* t = title.c_str();
-    std::snprintf(out, cap, "%d: %s", objIndex, (t && t[0]) ? t : "(untitled)");
+    return title.empty() ? "(untitled)" : title;
 }
 
 // Plain-English activation line for the card header.
@@ -296,14 +292,10 @@ static void objDrawFlow(CObjective* obj)
         return;
     }
 
-    // Title (strip the leading "idx: " the list adds; the card shows no index).
-    char title[160];
-    objTitleText(obj, 0, title, sizeof(title));
-    const char* colon = std::strchr(title, ':');
-    ImGui::TextWrapped("%s", colon ? colon + 2 : title);
+    ImGui::TextWrapped("%s", objTitleText(obj).c_str());
 
     // Header badge line.
-    char badges[128];
+    char badges[192];
     objBadges(obj, badges, sizeof(badges));
     ImGui::TextDisabled("%s", badges);
 
@@ -430,13 +422,12 @@ static bool objDrawListRow(CObjective* obj, int team, int objIndex)
     if (!obj)
         return false;
 
-    char title[160], badges[128], row[320];
-    objTitleText(obj, objIndex, title, sizeof(title));
+    char badges[192];
     objBadges(obj, badges, sizeof(badges));
-    std::snprintf(row, sizeof(row), "%s  %s###obj_%p", title, badges, (void*)obj);
+    const auto row = std::format("{}: {}  {}###obj_{}", objIndex, objTitleText(obj), badges, static_cast<const void*>(obj));
 
     bool selected = (obj == s_sel);
-    if (ImGui::Selectable(row, selected))
+    if (ImGui::Selectable(row.c_str(), selected))
     {
         s_sel = obj;
         s_selTeam = team;
