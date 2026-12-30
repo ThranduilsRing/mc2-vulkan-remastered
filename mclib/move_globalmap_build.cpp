@@ -153,7 +153,7 @@ long GlobalMap::init (PacketFilePtr packetFile, long whichPacket, bool restoreSa
 	if (badVersion) {
 		// Both versions refuse the old graph layout. A mission pak keeps its validated mission cells and rebuilds the
 		// missing graphs from them; a save is still refused through badLoad.
-		const long layoutPackets = 13 + numDoorInfos + (numDoors + NUM_DOOR_OFFSETS) * 2;
+		long layoutPackets = 13 + numDoorInfos + (numDoors + NUM_DOOR_OFFSETS) * 2;
 		if (restoreSavedCosts || !GameMap || GameMap->width <= 0 || GameMap->height <= 0 ||
 			(GameMap->width % SECTOR_DIM) != 0 || (GameMap->height % SECTOR_DIM) != 0) {
 			badLoad = true;
@@ -167,6 +167,32 @@ long GlobalMap::init (PacketFilePtr packetFile, long whichPacket, bool restoreSa
 					badLoad = true;
 					return layoutPackets;
 				}
+		// The writer groups door infos by area. Count packets before build replaces the graph.
+		if (numDoorInfos > 1) {
+			const long index = whichPacket + 1;
+			badLoad = true;
+			if (index >= packetFile->getNumPackets() || packetFile->seekPacket(index) != NO_ERR)
+				return layoutPackets;
+			const bool wide = packetFile->getPacketSize() == 31 * numAreas;
+			const size_t stride = wide ? 31 : sizeof(GlobalMapArea);
+			std::vector<unsigned char> data(stride * numAreas);
+			if (!mc2::pak::readExact(*packetFile, index, data.data(), data.size(), "old global map areas"))
+				return layoutPackets;
+			long packets = 0;
+			for (long i = 0; i < numAreas; ++i) {
+				const auto* area = data.data() + i * stride;
+				int32_t count = 0;
+				if (wide) memcpy(&count, area + 16, sizeof(count));
+				else {
+					short narrow;
+					memcpy(&narrow, area + offsetof(GlobalMapArea, numDoors), sizeof(narrow));
+					count = narrow;
+				}
+				if (!mc2::globalmap::areaDoorCountInRange(count)) return layoutPackets;
+				if (count) ++packets;
+			}
+			layoutPackets += packets - numDoorInfos;
+		}
 		MC2_LOG(Io, Warn, "move: global move map at packet {} has an old version; rebuilding it from the mission cells", startPacket);
 		badLoad = false;
 		build(nullptr);
