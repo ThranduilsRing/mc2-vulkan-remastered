@@ -371,6 +371,7 @@ void ControlGui::handleVehicleClick( int ID )
 			getButton( INFO_COMMAND )->press( 0 );
 			break;
 		case STOP_VEHICLE:
+		{
 			addingArtillery = addingVehicle = addingSalvage = false;
 			if ( paid.strikeButton >= 0 )
 				oldID = vehicleButtons[paid.strikeButton].ID;
@@ -412,6 +413,7 @@ void ControlGui::handleVehicleClick( int ID )
 			idToUnPress = ID;
 
 			break;
+		}
 		default:
 		//	gosASSERT( 0 );
 			break;
