@@ -436,25 +436,7 @@ void Mechlopedia::MechScreen::begin()
 		count = mc2::logistics_ui::clampListCount( count, 256 );
 		copterCount = mc2::logistics_ui::clampListCount( copterCount, 256 );
 
-		for ( int i = 1; i < count; ++i )
-		{
-			for ( int j = 0; j < i; ++j )
-			{
-				if ( pVehicles[i]->getNameID() == pVehicles[j]->getNameID() )
-				{
-					for ( int k = i; k < count - 1; ++k )
-						pVehicles[k] = pVehicles[k + 1];
-					--count;
-					--i;
-					break;
-				}
-			}
-		}
-
-		
-
-		
-
+		std::vector<std::string> shownNames;
 		groupListBox->removeAllItems( true );
 		for (int i = 0; i < count; i++ )
 		{
@@ -462,6 +444,7 @@ void Mechlopedia::MechScreen::begin()
 			const std::string name = pVehicles[i]->getDisplayName();
 			if ( mc2IsUndefinedName( name.c_str() ) ) continue;
 			if ( mc2IsUndefinedDescription( pVehicles[i]->getEncyclopediaID() ) ) continue;   // ENCYCLO-UNDEFINED-FILTER-2
+			if ( !mc2::names::firstDisplayName( shownNames, name ) ) continue;
 			pEntry->setText( mc2::str::ascii_upper( name ) );
 			pEntry->resize( groupListBox->width() - groupListBox->getScrollBarWidth() - 18, pEntry->height() );
 			bool bFound = 0;
@@ -483,6 +466,7 @@ void Mechlopedia::MechScreen::begin()
 		{
 			if ( mc2IsUndefinedName( pCopters[i]->getName().c_str() ) ) continue;
 			if ( mc2IsUndefinedDescription( pCopters[i]->getEncyclopediaID() ) ) continue;   // ENCYCLO-UNDEFINED-FILTER-2
+			if ( !mc2::names::firstDisplayName( shownNames, pCopters[i]->getName() ) ) continue;
 			auto pEntry = std::make_unique<MechlopediaListItem>();
 			pEntry->setText( mc2::str::ascii_upper( pCopters[i]->getName() ) );
 			pEntry->resize( groupListBox->width() - groupListBox->getScrollBarWidth() - 18,

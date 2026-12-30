@@ -7,6 +7,7 @@
 #include <cctype>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace mc2::names {
 
@@ -53,6 +54,16 @@ inline bool usable(std::string_view text) {
 	if (text.empty()) return false;
 	for (const std::string_view marker : {"undefined", "<missing-string", "NULL for ID"})
 		if (text.size() >= marker.size() && iequals(text.substr(0, marker.size()), marker)) return false;
+	return true;
+}
+
+// Which names a list shows: usable, and once per resolved display name (ASCII case-insensitive).
+// Mod vehicles can share an unresolved NameID (often 0) while resolving to distinct authored or fallback names.
+inline bool firstDisplayName(std::vector<std::string>& seen, std::string_view name) {
+	if (!usable(name)) return false;
+	for (const auto& prior : seen)
+		if (iequals(prior, name)) return false;
+	seen.emplace_back(name);
 	return true;
 }
 
