@@ -284,7 +284,7 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
         uint64_t arrayKey;
         { ZoneScopedN("props.textureArrayKey");
           std::vector<uint8_t> fields;
-          for (uint32_t v : {nativeBlocks ? 2u : 8u, uint32_t{group}, cpuArray.width, cpuArray.height, cpuArray.layers, std::bit_cast<uint32_t>(kTreeFoliageTone)})
+          for (uint32_t v : {nativeBlocks ? 2u : 9u, uint32_t{group}, cpuArray.width, cpuArray.height, cpuArray.layers, std::bit_cast<uint32_t>(kTreeFoliageTone)})
               mc2cache::putLE(fields, v, 4);
           arrayKey = mc2::content::fastHash(fields);
           for (size_t k : members) {
@@ -292,7 +292,11 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
               for (uint32_t v : {static_cast<uint32_t>(uniques[k].w), static_cast<uint32_t>(uniques[k].h), uniques[k].authored ? 2u : static_cast<uint32_t>(uniques[k].tree)})
                   mc2cache::putLE(fields, v, 4);
               if (rotorWindowTextures.count(uniques[k].sourceHandle)) mc2cache::putLE(fields, 0x726f746fu, 4);   // glass fill skipped: a different bake
-              arrayKey = mc2::content::fastHash(fields, arrayKey);
+              if (!nativeBlocks) {   // the bake fills glass differently for a window-slot texture, by its name
+                  const char* name = uniques[k].nodeIdx != 0xFFFFFFFFu && mc2::textures::ready() ? mc2::textures::name(uniques[k].nodeIdx) : nullptr;
+                  mc2cache::putLE(fields, name && mc2::vegetation::isWindowSlotTexture(name) ? 1u : 0u, 1);
+              }
+              arrayKey =mc2::content::fastHash(fields, arrayKey);
               arrayKey = mc2::content::fastHash(nativeBlocks ? *uniques[k].blocks : *uniques[k].rgba, arrayKey);
           }
         }
