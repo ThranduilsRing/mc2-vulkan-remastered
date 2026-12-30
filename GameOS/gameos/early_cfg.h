@@ -4,6 +4,7 @@
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 
 namespace mc2::earlycfg {
@@ -69,6 +70,7 @@ inline StartupCfg parseStartup(std::string_view text)
 {
     StartupCfg cfg;
     bool inBlock = false;
+    std::unordered_set<std::string_view> seen;
     size_t pos = 0;
     while (pos <= text.size()) {
         size_t end = text.find('\n', pos);
@@ -85,7 +87,9 @@ inline StartupCfg parseStartup(std::string_view text)
         while (!before.empty() && (before.back() == ' ' || before.back() == '\t')) before.remove_suffix(1);
         const size_t sp = before.find_last_of(" \t");
         const std::string_view key = sp == std::string_view::npos ? before : before.substr(sp + 1);
-        if (key.empty()) continue;
+        const auto first = before.find_first_not_of(" \t");
+        if (first == std::string_view::npos || before.substr(first).starts_with("//") || before[first] == ';' || before[first] == '#') continue;
+        if (key.empty() || !seen.insert(key).second) continue;
         const std::string rest(line.substr(eq + 1));
         if (key == "Monitor") { cfg.monitor = stringValue(rest); continue; }
         if (key == "GpuUuid") { cfg.gpuUuid = stringValue(rest); continue; }
