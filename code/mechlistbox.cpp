@@ -192,7 +192,7 @@ MechListBoxItem::MechListBoxItem( LogisticsMech* pRefMech, long count, bool show
 
 	chassisName.setText( pMech->getChassisDisplayName().c_str() );
 	
-	costText.setText( mc2::shell::grouped( std::to_string( pMech->getCost() ) ) );
+	costText.setText( mc2::shell::grouped( std::to_string( saleValue( *pMech ) ) ) );
 
 	char text[32];
 	mechCount = LogisticsData::instance->getVariantsInInventory( pRefMech->getVariant(), bIncludeForceGroup );
@@ -239,6 +239,12 @@ MechListBoxItem::MechListBoxItem( LogisticsMech* pRefMech, long count, bool show
 MechListBoxItem::~MechListBoxItem()
 {
 	removeAllChildren( false );
+}
+
+// What Sell pays: the base cost less the repair the unit still needs (LogisticsData::sellMech).
+static long saleValue( const LogisticsMech& mech )
+{
+	return std::max( 0L, static_cast<long>( mech.getCost() ) - LogisticsData::instance->repairCost( mech ) );
 }
 
 void MechListBoxItem::init( FitIniFile& file )
@@ -360,6 +366,7 @@ void MechListBoxItem::update()
 	mechCount = LogisticsData::instance->getVariantsInInventory( pMech->getVariant(), bIncludeForceGroup );
 	if ( oldMechCount != mechCount )
 	{
+		costText.setText( mc2::shell::grouped( std::to_string( saleValue( *pMech ) ) ) );
 		animTime = .0001f;
 	}
 	mc2::fmt::to_buf(text, "{:d}", mc2::fmt::as_i32(mechCount));
