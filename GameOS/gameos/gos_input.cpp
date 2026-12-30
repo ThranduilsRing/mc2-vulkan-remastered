@@ -21,7 +21,6 @@
 #include "Gates/gate_cold.h"
 #include "gos_screenshot.h"
 #include "gameos.hpp"
-#include "gameosmain_internal.h"
 #ifdef MC2_IMGUI
 #include "imgui_internal.h"
 #include "imgui_impl_sdl3.h"
@@ -46,6 +45,8 @@ static input::capture::PointerCapture g_pointer_capture;
 // File scope on purpose: a block-scope extern inside the anonymous namespace below names an
 // internal-linkage symbol, which Clang/lld leave undefined (the Linux box link failed on it).
 extern SDL_Window* g_sdl_window;
+
+bool gos_RendererResizePending();   // gameosmain_internal.h
 
 namespace input
 {
@@ -368,7 +369,7 @@ static void stepGamepad(MouseInfo* mi) {
     if (gos::visual_capture::gameOwnsCamera || !gos::gamepad::state().connected) press = {};
     else {
         s_padSynth.mouse[0] = press.sample(s_padSynth.mouse[0],
-            frameWidth != Environment.drawableWidth || frameHeight != Environment.drawableHeight || gos_RendererResizePending());
+            frameWidth != Environment.drawableWidth || frameHeight != Environment.drawableHeight || ::gos_RendererResizePending());
         s_padSynth.any |= s_padSynth.mouse[0];
         if (s_padSynth.cursorDx != 0.f || s_padSynth.cursorDy != 0.f || s_padSynth.mouse[0]) s_padKeep.padActed();
     }
