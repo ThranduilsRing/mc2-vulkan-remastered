@@ -182,6 +182,14 @@ bool startHelper(const Release& release) {
     return true;
 }
 
+// The next button goes on the same row while it fits inside the window, else on the next row (enlarged text or a small window).
+void nextButtonOnRow(const char* label) {
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const float width = ImGui::CalcTextSize(label).x + 2 * style.FramePadding.x;
+    const float right = ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - style.WindowPadding.x;
+    if (ImGui::GetItemRectMax().x + style.ItemSpacing.x + width <= right) ImGui::SameLine();
+}
+
 ImVec2 boxPos(const ImGuiViewport* v, float scale) { return ImVec2(v->WorkPos.x + v->WorkSize.x - 12 * scale, v->WorkPos.y + v->WorkSize.y - 12 * scale); }
 }   // namespace
 
@@ -195,7 +203,6 @@ bool draw(bool menuFree) {
         ImGui::SetNextWindowPos(boxPos(viewport, scale), ImGuiCond_Always, ImVec2(1, 1));
         ImGui::SetNextWindowSize(ImVec2(380 * scale, 0), ImGuiCond_Always);
         ImGui::Begin(title, nullptr, ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize);
-        ImGui::SetWindowFontScale(scale);
     };
     if (!lastState.word.empty()) {
         open("Update");
@@ -207,7 +214,7 @@ bool draw(bool menuFree) {
             ImGui::TextWrapped("%s", lastState.word == "rolledback" ? "The update was undone. The game is as before." : "The update failed.");
             if (!lastState.reason.empty()) ImGui::TextWrapped("%s", lastState.reason.c_str());
             if (ImGui::Button("OPEN PAGE")) mc2::platform::OpenUrl(releasesPage);
-            ImGui::SameLine();
+            nextButtonOnRow("OK");
             close = ImGui::Button("OK");
         }
         ImGui::End();
@@ -241,9 +248,9 @@ bool draw(bool menuFree) {
                 updater->download(gameFolder());
             else { mc2::platform::OpenUrl(r.page.c_str()); hidden = true; }
         }
-        ImGui::SameLine();
+        nextButtonOnRow("WHAT IS NEW");
         if (ImGui::Button("WHAT IS NEW")) mc2::platform::OpenUrl(r.page.c_str());
-        ImGui::SameLine();
+        nextButtonOnRow("LATER");
         if (ImGui::Button("LATER")) { remember(r.version); hidden = true; }
         break;
     }
@@ -272,9 +279,9 @@ bool draw(bool menuFree) {
             if (ImGui::Button("UPDATE")) updater->download(gameFolder());
             ImGui::EndDisabled();
         }
-        if (!s.folderRefused) ImGui::SameLine();
+        if (!s.folderRefused) nextButtonOnRow("OPEN PAGE");
         if (ImGui::Button("OPEN PAGE")) mc2::platform::OpenUrl(r.page.c_str());
-        ImGui::SameLine();
+        nextButtonOnRow("LATER");
         if (ImGui::Button("LATER")) hidden = true;
         break;
     case Updater::Phase::Ready:
