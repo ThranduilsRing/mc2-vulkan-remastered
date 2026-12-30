@@ -529,17 +529,31 @@ int EditorInterface::SaveAs()
 		{
 			char stem[1024];
 			_splitpath( pakName.c_str(), nullptr, nullptr, stem, nullptr );
-			if ( mc2::companionNameClashes( stem ) )
+			// The terrain copies below land on these files; one that exists while this mission does not belongs to another mission.
+			bool companionExists = false;
 			{
-				if ( !g_cliSuppressModals ) AfxMessageBox( "The mission name cannot end in .tga: its terrain files would replace another mission's." );
-				return IDCANCEL;
+				std::vector<std::pair<const char*, std::string>> dests{ { terrainPath, ".tga" }, { terrainPath, ".height.tga" }, { texturePath, ".tga" },
+					{ texturePath, ".burnin.tga" }, { texturePath, ".detail.tga" }, { texturePath, ".water.tga" } };
+				for ( long i = 0; i < MAX_WATER_DETAIL_TEXTURES; ++i )
+				{
+					char ext[256];
+					sprintf( ext, ".water%04d.tga", i );
+					dests.push_back( { texturePath, ext } );
+				}
+				for ( const auto& d : dests )
+				{
+					FullPathFileName f;
+					f.init( d.first, stem, d.second.c_str() );
+					if ( GetFileAttributes( f ) != INVALID_FILE_ATTRIBUTES )
+						companionExists = true;
+				}
 			}
 			const std::string fitName = mc2::finalFitName( pakName );
 			if ( mc2::saveAsAsks( pakName != fileDlg.m_ofn.lpstrFile,
 				GetFileAttributes( pakName.c_str() ) != INVALID_FILE_ATTRIBUTES,
-				GetFileAttributes( fitName.c_str() ) != INVALID_FILE_ATTRIBUTES ) )
+				GetFileAttributes( fitName.c_str() ) != INVALID_FILE_ATTRIBUTES, companionExists ) )
 			{
-				const std::string ask = pakName + " already exists. Replace it?";
+				const std::string ask = pakName + " or its terrain files already exist. Replace them?";
 				if ( g_cliSuppressModals || AfxMessageBox( ask.c_str(), MB_YESNO | MB_ICONQUESTION ) != IDYES )
 					return IDCANCEL;
 			}

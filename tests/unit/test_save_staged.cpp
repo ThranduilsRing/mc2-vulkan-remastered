@@ -597,22 +597,14 @@ TEST_CASE("group undo and redo: each object gets its own saved state after an ov
     CHECK(mc2::targetsByInstanceId<Obj>({3}, std::vector<std::vector<Obj*>>{ { &a, &b } })[0] == nullptr);
 }
 
-TEST_CASE("Save As refuses a name whose stem ends in .tga, which would overwrite another mission's terrain file")
-{
-    CHECK(mc2::companionNameClashes("raid.tga"));
-    CHECK(mc2::companionNameClashes("raid.TGA"));
-    CHECK(!mc2::companionNameClashes("raid.v2"));
-    CHECK(mc2::companionNameClashes("raid.height"));   // would land on raid.height.tga of mission raid
-    CHECK(mc2::companionNameClashes("raid.burnin"));
-    CHECK(mc2::companionNameClashes("raid.water0012"));
-    CHECK(!mc2::companionNameClashes("tga"));
-}
 
 TEST_CASE("Save As asks about a lone .fit even when the typed name was already a .pak name")
 {
-    CHECK(mc2::saveAsAsks(false, false, true));    // mc2_09.biome.pak typed, only mc2_09.biome.fit on disk
-    CHECK(!mc2::saveAsAsks(false, true, false));   // the file dialog asked about the .pak itself
-    CHECK(mc2::saveAsAsks(true, true, false));     // name was extended: the dialog never saw this .pak
+    CHECK(mc2::saveAsAsks(false, false, true, false));    // mc2_09.biome.pak typed, only mc2_09.biome.fit on disk
+    CHECK(!mc2::saveAsAsks(false, true, false, true));   // the file dialog asked about the .pak itself
+    CHECK(mc2::saveAsAsks(true, true, false, false));     // name was extended: the dialog never saw this .pak
+    CHECK(mc2::saveAsAsks(false, false, false, true));   // new raid.pak, but raid.height.tga of mission raid.height is on disk
+    CHECK(!mc2::saveAsAsks(false, false, false, false));
 }
 
 TEST_CASE("the .fit follows the file name's last extension, never a .pak inside the path")

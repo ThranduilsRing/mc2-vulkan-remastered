@@ -9,7 +9,6 @@
 #include "Platform/Process.hpp"
 #include <string>
 #include <string_view>
-#include <cctype>
 #include <cstdint>
 #include <vector>
 #include <string.h>
@@ -76,24 +75,11 @@ inline std::string finalPakName(std::string typed)
     return typed;
 }
 
-// Whether Save As asks before replacing: the file dialog already asked about a .pak it was given as typed, but never about the .fit.
-inline bool saveAsAsks(bool nameChanged, bool pakExists, bool fitExists)
+// Whether Save As asks before replacing: the file dialog already asked about a .pak it was given as typed, but never about the .fit,
+// nor about terrain files that exist while the mission itself does not (they belong to another mission, e.g. raid.height.tga vs raid).
+inline bool saveAsAsks(bool nameChanged, bool pakExists, bool fitExists, bool companionExists)
 {
-    return fitExists || (nameChanged && pakExists);
-}
-
-// A mission name whose stem ends in a companion extension (raid.tga, raid.height, raid.burnin, raid.detail, raid.water, raid.waterNNNN):
-// its terrain copies would land on the files of the mission "raid". Save As refuses such a name.
-inline bool companionNameClashes(std::string_view stem)
-{
-    const size_t dot = stem.find_last_of('.');
-    if (dot == std::string_view::npos)
-        return false;
-    const std::string ext(stem.substr(dot + 1));
-    for (const char* c : { "tga", "height", "burnin", "detail", "water" })
-        if (_stricmp(ext.c_str(), c) == 0)
-            return true;
-    return ext.size() == 9 && _strnicmp(ext.c_str(), "water", 5) == 0 && std::isdigit((unsigned char)ext[5]) && std::isdigit((unsigned char)ext[8]);
+    return fitExists || (nameChanged && pakExists) || (companionExists && !pakExists);
 }
 
 // The objects of a group action, found by stable instance id and all before any is changed (positions of a moved group overlap).
