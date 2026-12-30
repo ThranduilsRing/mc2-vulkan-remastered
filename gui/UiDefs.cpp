@@ -948,7 +948,7 @@ void UiDefs::GameOSPage::update(LogisticsScreen* target, int xOffset, int yOffse
             if (!heldDown)
                 e.sliderActive = false;
             if (e.sliderActive && e.rect.w > 0) {
-                const float thumbW = std::max(8.0f, static_cast<float>(e.rect.h) * 0.55f);
+                const float thumbW = std::max(8.0f, e.rect.h * listScale.sy * 0.55f) / listScale.sx;   // the drawn thumb, in page pixels
                 const float travel = std::max(1.0f, static_cast<float>(e.rect.w) - thumbW);
                 float frac = (static_cast<float>(mx - e.rect.x) - thumbW * 0.5f) / travel;
                 frac = std::clamp(frac, 0.0f, 1.0f);
