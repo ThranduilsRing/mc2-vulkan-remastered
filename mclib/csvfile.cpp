@@ -126,14 +126,14 @@ long CSVFile::getNextWord (char *&line, char *buffer, unsigned long bufLen)
 		
 	//------------------------------------------
 	// Find start of word from current location
-	while ((*line != '\0') && ((*line == ' ') || (*line == '\t') || (*line == ',')))
+	while (*line == ' ' || *line == '\t')
 	{
 		line++;
 	}
 	
 	//--------------------------------------------------
 	// Check to see if we are at end of line
-	if (*line == '\0')
+	if (*line == '\0' || *line == ',')
 		return(-1);
 		
 	//--------------------------------------------------
@@ -642,15 +642,13 @@ long CSVFile::open (mc2::czstring fName, FileMode _mode, long numChild)
 				close();
 				return FILE_NOT_OPEN;
 			}
-			// Disk readLine skips a byte after every CR, even without an LF.
-			// Keep that legacy dialect on disk rather than changing its cells.
 			// A full 2047-byte chunk has legacy disk seek semantics too. Leave
 			// these uncommon inputs uncached, including a terminator at that offset.
 			bool legacyDisk = false;
 			long lineBytes = 0;
 			for (long at = 0; at < bytes; ++at) {
 				const auto ch = m_ownedImage[at];
-				if (lineBytes >= 2047 || (ch == '\r' && m_ownedImage[at + 1] != '\n')) {
+				if (lineBytes >= 2047) {
 					legacyDisk = true;
 					break;
 				}
