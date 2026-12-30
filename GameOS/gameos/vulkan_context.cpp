@@ -695,18 +695,29 @@ bool VulkanContext::init(bool wantPresent) {
         // "name@uuid" additionally pins the device UUID (two identical cards share a name); no hint = the default pick (owner-started runs).
         // The saved device UUID (setPreferredDeviceUuid) comes next, then the most device-local VRAM among accepted discrete devices, then any accepted device.
         std::vector<devpick::Cand> pc;
-        for (const Candidate& c : cands) pc.push_back({c.name, uuidOf(c.caps), c.ev.accepted, c.discrete, c.vram});
+        for (const Candidate& c : cands) pc.push_back({c.name, uuidOf(c.caps), c.ev.accepted, c.discrete, c.vram, c.caps.driverId == devpick::kDriverIdMesaDozen});
         const devpick::Result pr = devpick::pick(pc, mc2::gate::str<"MC2_VK_DEVICE">(), preferredDeviceUuid());
         if (pr.hintMissed) ctxlog("MC2_VK_DEVICE=%s matches no accepted device; using the default pick", mc2::gate::str<"MC2_VK_DEVICE">().c_str());
         if (pr.savedMissed) ctxlog("[VK_DEVICE] saved device %s is not present; using the default pick", preferredDeviceUuid().c_str());
         if (pr.index >= 0) pick = &cands[static_cast<size_t>(pr.index)];
         acceptedDeviceList().clear();
-        for (const Candidate& c : cands) if (c.ev.accepted) acceptedDeviceList().push_back({c.name, uuidOf(c.caps)});
+        bool nativeAccepted = false;
+        for (const devpick::Cand& c : pc) nativeAccepted = nativeAccepted || (c.accepted && !c.layered);
+        for (size_t i = 0; i < cands.size(); ++i) {
+            if (cands[i].ev.accepted && !(pc[i].layered && nativeAccepted)) acceptedDeviceList().push_back({cands[i].name, uuidOf(cands[i].caps)});
+            ctxlog("[VK_DEVICE] found index=%zu name=\"%s\" driver_id=%u %s %s%s%s", i, cands[i].name.c_str(), cands[i].caps.driverId, pc[i].layered ? "layered" : "native",
+                cands[i].ev.accepted ? "accepted" : "refused: ", cands[i].ev.accepted ? "" : profile::joinOr(cands[i].ev.missingRequired).c_str(), pr.index == static_cast<int>(i) ? " TAKEN" : "");
+        }
         const bool accepted = pick != nullptr;
         if (!pick) {                                      // report the device the engine would have preferred
             pick = &cands[0];
-            for (const Candidate& c : cands)
-                if (c.discrete) { pick = &c; break; }
+            bool found = false;
+            for (const bool nativeOnly : {true, false})
+                for (size_t i = 0; i < cands.size() && !found; ++i)
+                    if (cands[i].discrete && !(nativeOnly && pc[i].layered)) { pick = &cands[i]; found = true; }
+            if (!found && pc[0].layered)
+                for (size_t i = 0; i < cands.size() && !found; ++i)
+                    if (!pc[i].layered) { pick = &cands[i]; found = true; }
         }
         phys_ = pick->pd;
         caps = pick->caps;
@@ -716,7 +727,8 @@ bool VulkanContext::init(bool wantPresent) {
         std::strncpy(health_.deviceName, pick->name.c_str(), sizeof(health_.deviceName) - 1);
         health_.deviceName[sizeof(health_.deviceName) - 1] = '\0';
         for (size_t i = 0; i < cands.size(); ++i)
-            if (&cands[i] == pick) ctxlog("[VK_DEVICE] index=%zu of %zu uuid=%s name=\"%s\" MC2_VK_DEVICE=\"%s\"", i, cands.size(), uuidOf(pick->caps).c_str(), pick->name.c_str(), mc2::gate::str<"MC2_VK_DEVICE">().c_str());
+            if (&cands[i] == pick) ctxlog("[VK_DEVICE] index=%zu of %zu uuid=%s name=\"%s\" MC2_VK_DEVICE=\"%s\" why=%d layered=%d native_accepted=%d", i, cands.size(), uuidOf(pick->caps).c_str(), pick->name.c_str(), mc2::gate::str<"MC2_VK_DEVICE">().c_str(), static_cast<int>(pr.why), pc[i].layered ? 1 : 0, nativeAccepted ? 1 : 0);
+        { char sel[200]; std::snprintf(sel, sizeof sel, "%s %s, %s of %zu devices", pick->name.c_str(), pc[static_cast<size_t>(pick - cands.data())].layered ? "layered" : "native", accepted ? "taken" : "refused", cands.size()); crashbundle_note_system("device_pick", sel); }
         health_.profileLine = profile::formatLine(pick->name, pick->caps, pick->ev);
         profileLog(health_.profileLine);
         const auto capsPath = (mc2::platform::runtimeStateRoot / "debug_state/vk_caps.json").string();
