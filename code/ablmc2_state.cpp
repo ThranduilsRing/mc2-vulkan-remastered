@@ -929,7 +929,8 @@ void execCallStrike (void) {
 	strikeLoc.z = ABLi_popReal();
 	bool clanStrike = ABLi_popBoolean();
 
-	GameObjectPtr target = getObject(targetId);
+	// Target id -1 is an explicit coordinate request (getObject would answer the calling spotter).
+	GameObjectPtr target = (targetId == -1) ? nullptr : getObject(targetId);
 
 	if (target)
 		IfaceCallStrike(strikeType, nullptr, target, false);
@@ -973,7 +974,7 @@ void execCallStrikeEx (void) {
 
 	timeToImpact = std::max<decltype(timeToImpact)>(timeToImpact, 0.0);
 
-	GameObjectPtr target = getObject(targetId);
+	GameObjectPtr target = (targetId == -1) ? nullptr : getObject(targetId);
 
 	if (target)
 		IfaceCallStrike(strikeType, nullptr, target, false, clanStrike, timeToImpact);
