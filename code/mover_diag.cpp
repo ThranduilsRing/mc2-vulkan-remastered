@@ -195,13 +195,13 @@ void DebugStatusChunk (MoverPtr mover, StatusChunkPtr chunk1, StatusChunkPtr chu
 		glm::vec3 targetPoint;
 		targetPoint = glm::vec3(0.0f);
 		bool isTargetPoint = false;
-		if (chunk1->targetType == STATUSCHUNK_TARGET_MOVER)
+		if (chunk2->targetType == STATUSCHUNK_TARGET_MOVER)
 			target = static_cast<GameObjectPtr>(MPlayer->moverRoster[chunk2->targetId]);
-		else if (chunk1->targetType == STATUSCHUNK_TARGET_TERRAIN)
+		else if (chunk2->targetType == STATUSCHUNK_TARGET_TERRAIN)
 			target = ObjectManager->findByPartId(chunk2->targetId);
-		else if (chunk1->targetType == STATUSCHUNK_TARGET_SPECIAL)
+		else if (chunk2->targetType == STATUSCHUNK_TARGET_SPECIAL)
 			target = ObjectManager->findByPartId(chunk2->targetId);
-		else if (chunk1->targetType == STATUSCHUNK_TARGET_LOCATION) {
+		else if (chunk2->targetType == STATUSCHUNK_TARGET_LOCATION) {
 			targetPoint.x = static_cast<float>(chunk2->targetCellRC[1]) * Terrain::worldUnitsPerCell + Terrain::worldUnitsPerCell / 2 - Terrain::worldUnitsMapSide / 2;
 			targetPoint.y = (Terrain::worldUnitsMapSide / 2) - (static_cast<float>(chunk2->targetCellRC[0]) * Terrain::worldUnitsPerCell) - Terrain::worldUnitsPerCell / 2;
 			targetPoint.z = land->getTerrainElevation(targetPoint);
@@ -222,7 +222,7 @@ void DebugStatusChunk (MoverPtr mover, StatusChunkPtr chunk1, StatusChunkPtr chu
 			mc2::fmt::to_buf(outString, "target point = ({:f}, {:f}, {:f})\n", targetPoint.x, targetPoint.y, targetPoint.z);
 			strcat(ChunkDebugMsg, outString);
 			}
-		else if (chunk1->targetType == STATUSCHUNK_TARGET_NONE) {
+		else if (chunk2->targetType == STATUSCHUNK_TARGET_NONE) {
 			mc2::fmt::to_buf(outString, "target = NONE\n");
 			strcat(ChunkDebugMsg, outString);
 			}
@@ -230,7 +230,7 @@ void DebugStatusChunk (MoverPtr mover, StatusChunkPtr chunk1, StatusChunkPtr chu
 			strcat(ChunkDebugMsg, "target = ???\n");
 			if (chunk2->targetType == STATUSCHUNK_TARGET_TERRAIN) {
 				long numObjsInTile = 0;
-				long partId = chunk1->targetId - chunk2->targetItemNumber;
+				long partId = chunk2->targetId - chunk2->targetItemNumber;
 				for (long i = 0; i < MAX_TERRAIN_TILE_ITEMS; i++) {
 					GameObjectPtr curTarget = ObjectManager->findByPartId(partId + i);
 					if (curTarget) {
