@@ -279,6 +279,7 @@ static void route_event(const SDL_Event& event)
         case SDL_EVENT_MOUSE_WHEEL:
             return input::handleMouseWheel(&event);
         case SDL_EVENT_GAMEPAD_ADDED:
+        case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
         case SDL_EVENT_GAMEPAD_REMOVED:
             return gos::gamepad::handleEvent(event);
         case SDL_EVENT_JOYSTICK_ADDED:
@@ -342,6 +343,7 @@ static void route_event(const SDL_Event& event)
             graphics::apply_os_cursor_policy("focus_lost", false);
             ::g_focus_lost = true;
             input::setInputFocus(false);
+            gos::gamepad::handleEvent(event);
             return;
     }
 }

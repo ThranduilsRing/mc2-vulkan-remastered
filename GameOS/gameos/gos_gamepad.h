@@ -50,7 +50,7 @@ float triggerValue(float raw01, const Tuning& t);
 // Opens the gamepad subsystem. Safe to call repeatedly; false when SDL cannot provide it (the game then runs without a pad).
 bool init();
 void shutdown();
-// SDL_EVENT_GAMEPAD_ADDED / REMOVED (other event types are ignored).
+// Gamepad add, removal, button down and window focus loss.
 void handleEvent(const SDL_Event& e);
 // Once per frame: drops a pad that went away, reads the pad in use (the one that was last pressed: button, trigger or stick) into state().
 void poll();

@@ -113,6 +113,21 @@ TEST_CASE("virtual pad: hotplug, poll, detach") {
     poll();
     CHECK(state().ly == 0.0f);
 
+    SDL_Event tap{};
+    tap.type = SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+    tap.gbutton.which = id;
+    tap.gbutton.button = SDL_GAMEPAD_BUTTON_WEST;
+    handleEvent(tap);
+    poll();
+    CHECK((state().buttons & BTN_X) != 0);
+    poll();
+    CHECK((state().buttons & BTN_X) == 0);
+    handleEvent(tap);
+    tap.type = SDL_EVENT_WINDOW_FOCUS_LOST;
+    handleEvent(tap);
+    poll();
+    CHECK((state().buttons & BTN_X) == 0);
+
     // A second pad (a PlayStation one) with a stuck button never takes over by it.
     SDL_SetJoystickVirtualButton(js, SDL_GAMEPAD_BUTTON_SOUTH, false);
     desc.vendor_id = 0x054c; desc.product_id = 0x0ce6; desc.name = "mc2-test-ps5";
@@ -134,6 +149,12 @@ TEST_CASE("virtual pad: hotplug, poll, detach") {
     CHECK(state().buttons == 0);
     CHECK(state().lt > 0.9f);
     CHECK(std::string_view(sourceLabel(kSrcB)) != "Circle");
+    SDL_SetJoystickVirtualAxis(ps, SDL_GAMEPAD_AXIS_RIGHTX, 16384);
+    poll();
+    CHECK(state().id == second);
+    CHECK(state().rx > 0.0f);
+    CHECK(state().buttons == 0);
+    CHECK_FALSE(sourceDown(state(), kSrcRT));
     SDL_CloseJoystick(js);
     SDL_DetachVirtualJoystick(id);
     while (SDL_PollEvent(&e)) handleEvent(e);

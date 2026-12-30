@@ -10,6 +10,7 @@ namespace {
 struct Pad {
     SDL_Gamepad* g;
     uint32_t blocked = 0;
+    uint32_t pending = 0;   // button-down events since the last poll, so a tap shorter than a frame still counts
     bool blockLT = false, blockRT = false;
     uint32_t held = ~0u;   // what was held at the last poll; at first everything, so what is already down never counts as pressed
 };
@@ -32,11 +33,20 @@ void openPad(SDL_JoystickID id) {
 // True when something on this pad went down since the last poll. A stuck button is held, not pressed.
 bool pressed(Pad& p) {
     static_assert(SDL_GAMEPAD_BUTTON_COUNT + SDL_GAMEPAD_AXIS_COUNT <= 32);
-    uint32_t now = 0;
+    uint32_t now = p.pending & ~p.held;
+    p.pending = 0;
     for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; ++b)
         if (SDL_GetGamepadButton(p.g, static_cast<SDL_GamepadButton>(b))) now |= 1u << b;
-    for (int a = 0; a < SDL_GAMEPAD_AXIS_COUNT; ++a)
-        if (std::fabs(axis(p.g, static_cast<SDL_GamepadAxis>(a))) > 0.6f) now |= 1u << (SDL_GAMEPAD_BUTTON_COUNT + a);
+    auto stick = [&](SDL_GamepadAxis x, SDL_GamepadAxis y) {
+        const float dx = axis(p.g, x), dy = axis(p.g, y);
+        if (dx * dx + dy * dy > kTuning.deadzone * kTuning.deadzone)
+            now |= 1u << (SDL_GAMEPAD_BUTTON_COUNT + x);
+    };
+    stick(SDL_GAMEPAD_AXIS_LEFTX, SDL_GAMEPAD_AXIS_LEFTY);
+    stick(SDL_GAMEPAD_AXIS_RIGHTX, SDL_GAMEPAD_AXIS_RIGHTY);
+    for (auto a : {SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER})
+        if (triggerValue(axis(p.g, a), kTuning) > 0.5f)
+            now |= 1u << (SDL_GAMEPAD_BUTTON_COUNT + a);
     const bool any = (now & ~p.held) != 0;
     p.held = now;
     return any;
@@ -87,6 +97,13 @@ void handleEvent(const SDL_Event& e) {
     if (!s_inited) return;
     if (e.type == SDL_EVENT_GAMEPAD_ADDED) openPad(e.gdevice.which);
     else if (e.type == SDL_EVENT_GAMEPAD_REMOVED) closePad(e.gdevice.which);
+    else if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
+        for (Pad& p : s_pads) p.pending = 0;
+    } else if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e.gbutton.button < SDL_GAMEPAD_BUTTON_COUNT) {
+        for (Pad& p : s_pads)
+            if (SDL_GetGamepadID(p.g) == e.gbutton.which)
+                p.pending |= 1u << e.gbutton.button;
+    }
 }
 
 void poll() {
