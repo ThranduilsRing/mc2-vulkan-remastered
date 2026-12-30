@@ -74,6 +74,7 @@ struct MissionOrderAccess {
 using MissionOrderApplication = mc2::sim::MoverOrderApplication<::TacticalOrder, MissionOrderAccess>;
 struct PeerAdmission final : mc2::sim::OrderAdmissionValidator {
     Mission& owner;
+    mutable mc2::sim::Tick lastRefusal = 0;
     explicit PeerAdmission(Mission& mission) : owner(mission) {}
     bool permitted(const mc2::sim::OrderSource& source, const mc2::sim::OrderEnvelope& e) const override {
         if (!mc2::net::active() || source.kind != mc2::sim::SourceKind::Peer ||
@@ -88,6 +89,10 @@ struct PeerAdmission final : mc2::sim::OrderAdmissionValidator {
         if (reason) {
             mc2::fmt::print_err("Multiplayer live admission rejected: tick={} source={} sequence={} reason={}\n",
                 e.applyTick, e.sourceId, e.sequence, reason);
+            if (e.sourceId == mc2::net::peerSourceBase + mc2::net::localSlot() && e.applyTick != lastRefusal && soundSystem) {
+                lastRefusal = e.applyTick;
+                soundSystem->playDigitalSample(INVALID_GUI);
+            }
             return false;
         }
         return application.permitted(ui, e);
