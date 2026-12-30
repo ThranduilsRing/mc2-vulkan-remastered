@@ -64,30 +64,29 @@ static const uint  kFlagBitUvModeBottomLeft   = 0x1u;
 static const uint  kWaterThinFlagPzTri1Valid  = 0x1u;
 static const uint  kWaterThinFlagPzTri2Valid  = 0x2u;
 
-float waveOurCos(uint vWaterBits)
-{
-    return ((vWaterBits & 0x80u) != 0u) ? -P.misc0.y : P.misc0.y;
-}
-
-float4 projectWaterClip(float wx, float wy, uint vWaterBits)
-{
-    float elev = P.misc0.x + waveOurCos(vWaterBits);
-    return P.c0 * wx + P.c1 * wy + P.c2 * elev + P.c3;
-}
-
 // Conservative triangle admission: clipping is the rasterizer's job. Requiring
 // every corner inside near Z removed whole water tiles in low cinematic views.
-// XY rejection avoids emitting offscreen water quads.
-bool triangleVisible(float4 a, float4 b, float4 c)
+// The draw puts a corner on the flat water plane, or up to the swell above or below it (water_geom.vert.slang), so a
+// side plane rejects only if every corner is outside at BOTH height bounds. Testing one wave height dropped quads that
+// still reached the first pixel rows, and the bed showed there.
+static const float kSwellReach = 0.9; // sum of the swell height amplitudes in water_geom.vert.slang
+
+bool triangleVisible(float2 p0, float2 p1, float2 p2)
 {
-    if (a.w <= 1e-4 && b.w <= 1e-4 && c.w <= 1e-4) return false;
+    float reach = max(abs(P.misc0.y), kSwellReach);
+    float2 p[3] = { p0, p1, p2 };
+    uint behind = 0u;
+    uint outside = 0xFu;
+    for (int i = 0; i < 6; ++i)
+    {
+        float elev = P.misc0.x + ((i & 1) != 0 ? reach : -reach);
+        float4 c = P.c0 * p[i / 2].x + P.c1 * p[i / 2].y + P.c2 * elev + P.c3;
+        if (c.w <= 1e-4) { ++behind; continue; }
+        outside &= (c.x < -c.w ? 1u : 0u) | (c.x > c.w ? 2u : 0u) | (c.y < -c.w ? 4u : 0u) | (c.y > c.w ? 8u : 0u);
+    }
     // A triangle crossing the camera plane has no valid side test (x < -w flips for w < 0): admit it, the rasterizer clips.
-    if (a.w <= 1e-4 || b.w <= 1e-4 || c.w <= 1e-4) return true;
-    if (a.x < -a.w && b.x < -b.w && c.x < -c.w) return false;
-    if (a.x >  a.w && b.x >  b.w && c.x >  c.w) return false;
-    if (a.y < -a.w && b.y < -b.w && c.y < -c.w) return false;
-    if (a.y >  a.w && b.y >  b.w && c.y >  c.w) return false;
-    return true;
+    if (behind != 0u) return behind < 6u;
+    return outside == 0u;
 }
 
 // LOCKSTEP with shoreBed() in water_geom.vert.slang (same grid, same bilinear lerp).
@@ -132,24 +131,10 @@ void main(uint3 tid : SV_DispatchThreadID)
     bool submergedSand = !waterFlagged && (r.v0e < thr || r.v1e < thr || r.v2e < thr || r.v3e < thr);
     if (!(waterFlagged || submergedSand || (r.flags & 0x4u) != 0u)) return; // load-time fine visual minimum
 
-    float4 clip0 = projectWaterClip(r.v0x, r.v0y, w0);
-    float4 clip1 = projectWaterClip(r.v1x, r.v1y, w1);
-    float4 clip2 = projectWaterClip(r.v2x, r.v2y, w2);
-    float4 clip3 = projectWaterClip(r.v3x, r.v3y, w3);
-
+    float2 v0 = float2(r.v0x, r.v0y), v1 = float2(r.v1x, r.v1y), v2 = float2(r.v2x, r.v2y), v3 = float2(r.v3x, r.v3y);
     bool isBottomLeft = (r.flags & kFlagBitUvModeBottomLeft) != 0u;
-    bool pzTri1;
-    bool pzTri2;
-    if (!isBottomLeft)
-    {
-        pzTri1 = triangleVisible(clip0, clip1, clip2);
-        pzTri2 = triangleVisible(clip0, clip2, clip3);
-    }
-    else
-    {
-        pzTri1 = triangleVisible(clip0, clip1, clip3);
-        pzTri2 = triangleVisible(clip1, clip2, clip3);
-    }
+    bool pzTri1 = isBottomLeft ? triangleVisible(v0, v1, v3) : triangleVisible(v0, v1, v2);
+    bool pzTri2 = isBottomLeft ? triangleVisible(v1, v2, v3) : triangleVisible(v0, v2, v3);
     if (!pzTri1 && !pzTri2) return;
 
 
