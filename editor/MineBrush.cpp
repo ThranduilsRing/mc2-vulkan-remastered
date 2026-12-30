@@ -99,11 +99,12 @@ Action* MineBrush::applyToSelection()
 			if ( land->isVertexSelected( j, i ) )
 			{
 				MineAction::CTileMineInfo info;
-				info.cellRow = j;
-				info.cellCol = i;
-				info.mineState = GameMap->getMine( j, i );
+				info.cellRow = j * MAPCELL_DIM;
+				info.cellCol = i * MAPCELL_DIM;
+				if (!GameMap->inBounds(info.cellRow, info.cellCol)) continue;
+				info.mineState = GameMap->getMine(info.cellRow, info.cellCol);
 				pRetAction->AddChangedTileMineInfo( info );
-				GameMap->setMine( j, i, 1 );
+				GameMap->setMine(info.cellRow, info.cellCol, 1);
 			}
 		}
 	}
