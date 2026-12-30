@@ -641,9 +641,9 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 		}
 		return true;
 	}
-	if (c.line.starts_with("support_buy ")) {   // support_buy <button id>: the click on a support button (100 = large airstrike, 103 = repair truck)
+	if (c.line.starts_with("support_buy ")) {   // support_buy <button id>: the click on a support button (100 = large airstrike, 103 = repair truck, STOP_VEHICLE = cancel)
 		const int id = std::atoi(c.line.c_str() + 12);
-		if (!mc2::gate::get<"MC2_TEST_SPAWN">() || id < ControlGui::LARGE_AIRSTRIKE || id >= ControlGui::STOP_VEHICLE) { c.result = "blocked"; c.note = "support_buy <button id> needs MC2_TEST_SPAWN=1"; }
+		if (!mc2::gate::get<"MC2_TEST_SPAWN">() || id < ControlGui::LARGE_AIRSTRIKE || id > ControlGui::STOP_VEHICLE) { c.result = "blocked"; c.note = "support_buy <button id> needs MC2_TEST_SPAWN=1"; }
 		else { controlGui.pressSupportButton(id); c.result = "ok"; }
 		return true;
 	}
