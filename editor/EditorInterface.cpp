@@ -12,6 +12,8 @@
 #include "../RenderCore/axis_convert.h"
 #include "Gates/gate.h"
 #include "tga_scratch.h"
+#include <algorithm>
+#include <chrono>
 
 
 // ---------------------------------------------------------------------------
@@ -130,6 +132,7 @@ void EditorInterface::handleKeyDown( int Key )
 
 		if ( Key == KEY_ESCAPE)
 		{
+			restoreSpaceDrag();
 			UnitBrainPanel::EndWaypointPlace();
 			Select();
 			DragRough();
@@ -271,6 +274,8 @@ void EditorInterface::updateCameraInput()
 	bool scrollDn = (GetAsyncKeyState(KEY_DOWN)  && !shiftDn && !ctrlDn && !altDn);
 	bool scrollLf = (GetAsyncKeyState(KEY_LEFT)  && !shiftDn && !ctrlDn && !altDn);
 	bool scrollRt = (GetAsyncKeyState(KEY_RIGHT) && !shiftDn && !ctrlDn && !altDn);
+	const bool typing = ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput;
+	if (typing) scrollUp = scrollDn = scrollLf = scrollRt = false;
 
 	// Mouse-edge scrolling: cursor within 24px of any viewport edge pans the camera.
 	// Suppressed when ImGui owns the mouse and when the editor is not the foreground window.
@@ -318,6 +323,11 @@ void EditorInterface::updateCameraInput()
 	if (scrollRt) { eye->moveRight(scrollFactor); syncScrollBars(); }
 	if (scrollDn) { eye->moveDown(scrollFactor);  syncScrollBars(); }
 	if (scrollUp) { eye->moveUp(scrollFactor);    syncScrollBars(); }
+	const auto now = std::chrono::steady_clock::now();
+	static auto previous = now;
+	const float seconds = std::chrono::duration<float>(now - previous).count();
+	previous = now;
+	if (typing) return;
 
 	if (zoomOut)
 	{
@@ -351,10 +361,11 @@ void EditorInterface::updateCameraInput()
 		syncScrollBars();
 	}
 
-	if (rotateLightRt) eye->rotateLightRight(rotationInc);
-	if (rotateLightLf) eye->rotateLightLeft(rotationInc);
-	if (rotateLightUp) eye->rotateLightUp(rotationInc);
-	if (rotateLightDn) eye->rotateLightDown(rotationInc);
+	const float step = rotationInc * (std::min)(seconds, 0.25f) / baseFrameLength;
+	if (rotateLightRt) eye->rotateLightRight(step);
+	if (rotateLightLf) eye->rotateLightLeft(step);
+	if (rotateLightUp) eye->rotateLightUp(step);
+	if (rotateLightDn) eye->rotateLightDown(step);
 }
 
 void EditorInterface::KillCurBrush()
