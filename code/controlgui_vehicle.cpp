@@ -336,7 +336,7 @@ void ControlGui::handleVehicleClick( int ID )
 				if ( strikes.on )
 					--strikes.left[i];
 				LogisticsData::instance->decrementResourcePoints( cost );
-				paid = { cost, strikes.on ? i : -1 };   // the one record of what this purchase cost
+				mc2::charge( paid, cost, strikes.on ? i : -1 );
 				if (MPlayer) {
 					glm::vec3 pos;
 					MPlayer->sendReinforcement(-cost, 0, "noname", MPlayer->commanderID, pos, 6);
@@ -433,7 +433,7 @@ void ControlGui::unPressAllVehicleButtons()
 	addingVehicle = 0;
 	addingSalvage = 0;
 	mc2::callin::placed( page2Selected );   // placed (its cost stays spent)
-	paid = {};   // dispatched: nothing left to give back
+	mc2::dispatched( paid );
 }
 
 mc2::PendingSupport ControlGui::pendingSupport( bool craftInFlight )
@@ -838,7 +838,7 @@ void ControlGui::updateSupportPage2( int mouseX, int mouseY )
 		{
 			LogisticsData::instance->decrementResourcePoints( supportPage2[i].cost );
 			mc2::callin::select( page2Selected, i );
-				paid = { static_cast<long>( supportPage2[i].cost ), -1 };
+				mc2::charge( paid, static_cast<long>( supportPage2[i].cost ), -1 );
 			addingVehicle = true;   // the same placement flow as the stock vehicle supports
 			getButton( INFO_COMMAND )->press( 0 );
 			soundSystem->playDigitalSample( LOG_SELECT );
