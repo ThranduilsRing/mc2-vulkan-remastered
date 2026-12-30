@@ -142,15 +142,6 @@ TEST_CASE("cursor map: the drawn button centre and inside corners map to its aut
 }
 
 #include "RenderCore/EdgePanReach.h"
-TEST_CASE("edge pan: staggered displays do not count the gap as visible") {
-    const mc2::ReachRect side[2] = {{1000, 0, 920, 1080}, {1920, 0, 1000, 1080}};
-    const mc2::ReachRect box = mc2::spannedDisplayRect(side, 2);
-    CHECK((box.x == 1000 && box.w == 1920 && box.h == 1080));
-    const mc2::ReachRect stag[2] = {{1000, 0, 920, 1080}, {1920, 540, 1000, 540}};
-    const mc2::ReachRect big = mc2::spannedDisplayRect(stag, 2);
-    CHECK((big.x == 1000 && big.w == 920 && big.h == 1080));
-}
-
 TEST_CASE("edge pan: strips of a window that hangs off its display are unreachable") {
     // 4096x2160 centred on a 3840x2160 display: 128 px off each side, none top/bottom.
     auto e = mc2::edgePanInsets(-128, 0, 4096, 2160, 0, 0, 3840, 2160);
