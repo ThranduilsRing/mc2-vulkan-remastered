@@ -102,7 +102,9 @@ inline std::vector<ModConflictFinding> classifyModConflicts(
     std::vector<ModConflictFinding> out;
     for (const ModIndexedEntry& e : entries) {
         const bool isDef = modKeyIsDef(e.key);
-        const std::string qid = modDefQualifiedId(e.key);
+        // EquipmentId comes from the FIT. The index only knows its path.
+        const bool equipment = e.key.rfind("data/defs/equipment/", 0) == 0;
+        const std::string qid = equipment ? std::string{} : modDefQualifiedId(e.key);
 
         if (!e.shadowedModIds.empty()) {
             std::string losers;
@@ -110,7 +112,7 @@ inline std::vector<ModConflictFinding> classifyModConflicts(
                 if (i) losers += ", ";
                 losers += "'" + e.shadowedModIds[i] + "'";
             }
-            if (isDef) {
+            if (isDef && !equipment) {
                 out.push_back({ MODCONFLICT_DUPLICATE_DEF_ID,
                     "def " + (qid.empty() ? e.key : qid) + " (" + e.key +
                     ") shipped by '" + e.winnerModId + "' AND " + losers +

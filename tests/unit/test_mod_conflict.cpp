@@ -57,14 +57,14 @@ TEST_CASE("mod_conflict: clean entries -> zero findings") {
     CHECK(classifyModConflicts({}).empty());
 }
 
-TEST_CASE("mod_conflict: duplicate def id across two mods -> DUPLICATE_DEF_ID, winner named") {
+TEST_CASE("mod_conflict: duplicate equipment path identifies the file and winner") {
     std::vector<ModIndexedEntry> e = {
         { "data/defs/equipment/sample/laser/equipmentdef.fit", "moda", { "modb" }, false },
     };
     auto f = classifyModConflicts(e);
     REQUIRE(f.size() == 1);
-    CHECK(f[0].code == MODCONFLICT_DUPLICATE_DEF_ID);
-    CHECK(f[0].line.find("sample:laser") != std::string::npos);
+    CHECK(f[0].code == MODCONFLICT_DUPLICATE_FILE);
+    CHECK(f[0].line.find("sample:laser") == std::string::npos);
     CHECK(f[0].line.find("'moda'") != std::string::npos);
     CHECK(f[0].line.find("'modb'") != std::string::npos);
     CHECK(f[0].line.find("wins") != std::string::npos);
@@ -87,7 +87,7 @@ TEST_CASE("mod_conflict: core: namespace def -> RESERVED_CORE_NAMESPACE; stock-o
     auto f = classifyModConflicts(e);
     REQUIRE(f.size() == 1);   // ONE line per finding — no double report
     CHECK(f[0].code == MODCONFLICT_RESERVED_CORE_NAMESPACE);
-    CHECK(f[0].line.find("core:laser") != std::string::npos);
+    CHECK(f[0].line.find("data/defs/equipment/core/laser/") != std::string::npos);
     CHECK(f[0].line.find("'moda'") != std::string::npos);
 }
 
@@ -104,7 +104,7 @@ TEST_CASE("mod_conflict: non-core def shadowing a stock file -> STOCK_OVERRIDE")
 
 TEST_CASE("mod_conflict: one entry can yield duplicate AND reserved findings") {
     std::vector<ModIndexedEntry> e = {
-        { "data/defs/equipment/core/ppc/equipmentdef.fit", "moda", { "modb" }, true },
+        { "data/defs/units/core/ppc/unit.fit", "moda", { "modb" }, true },
     };
     auto f = classifyModConflicts(e);
     CHECK(f.size() == 2);
