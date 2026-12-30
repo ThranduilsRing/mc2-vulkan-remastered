@@ -601,7 +601,15 @@ void LobbyClient::join(const LobbyJoinRequest& request) {
 }
 
 void LobbyClient::relay(const LobbyRelayRequest& request) {
-    if (!isHex16(request.gameId) || !isHex16(request.guest) || !isHex32(request.ticket) || (!request.offer.empty() && !validAddress(request.offer))) return;
+    if (!isHex16(request.gameId) || !isHex16(request.guest) || !isHex32(request.ticket) || (!request.offer.empty() && !validAddress(request.offer))) {
+        LobbyEvent e;   // a call the client refuses is a refusal: the caller stops asking
+        e.kind = LobbyEvent::Kind::Relay;
+        e.relay.guest = request.guest;
+        e.relay.unavailable = true;
+        std::lock_guard lk(m_);
+        events_.push_back(std::move(e));
+        return;
+    }
     Job j;
     j.kind = Job::Kind::Relay;
     j.relay = request;

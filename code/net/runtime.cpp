@@ -749,10 +749,13 @@ public:
     }
     Session::MeetingReport meetingReport() override {
         if (!lobbyTransport) return {};
+        bool lookupFailed = false;
         if (relayName) {
             std::lock_guard lock(relayName->m);
             if (relayName->done && !relayName->address.empty()) lobbyTransport->relayServer(relayName->address);
+            lookupFailed = relayName->done && relayName->address.empty();
         }
+        if (lookupFailed) relayName.reset();   // a failed lookup is not kept: the next hosted meeting looks the name up again
         return lobbyTransport->meetingReport();
     }
     void natCancel() override { if (lobbyTransport) lobbyTransport->natCancel(); }

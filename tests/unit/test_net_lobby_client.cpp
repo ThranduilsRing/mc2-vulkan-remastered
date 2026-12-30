@@ -437,4 +437,7 @@ TEST_CASE("NetLobbyClient/relay: relay:1 is sent, ticket and gameId are read, 20
     e.relay({game, guest, ticket, {}});
     ev = waitEvents(e);
     REQUIRE(ev.size() == 1); CHECK(ev[0].relay.unavailable);
+    e.relay({game, guest, "not a ticket", {}});   // a call the client itself refuses is answered as a refusal, never silently dropped
+    ev = waitEvents(e);
+    REQUIRE(ev.size() == 1); CHECK(ev[0].relay.unavailable);
 }
