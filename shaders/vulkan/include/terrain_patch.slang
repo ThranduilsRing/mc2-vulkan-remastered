@@ -24,12 +24,8 @@ TerrainPatchRec currentPatch() {
         OpCapability DrawParameters;
         result : $$int = OpLoad builtin(DrawIndex:int)
     };
-    // Two aligned reads of the same 32-byte record. Keep the depth bits intact.
-    int4* lo = (int4*)(uPatchBase.recs + drawID);
-    int4* hi = lo + 1;
-    int4 a = spirv_asm { result : $$int4 = OpLoad $lo Aligned 16 };
-    int4 b = spirv_asm { result : $$int4 = OpLoad $hi Aligned 16 };
-    return {a.x, a.y, a.z, a.w, b.x, b.y, asfloat(b.z), b.w};
+    // Read through the record's own type: a pointer cast to int4* crashes Mesa Dozen's translator.
+    return uPatchBase.recs[drawID];
 }
 
 struct TerrainVertex {
