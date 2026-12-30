@@ -135,8 +135,8 @@ std::optional<Asset> decodeBlob(std::span<const uint8_t> bytes, const Asset& wan
 // Layout (little endian): "MC2PCK01" | u32 packVersion | u32 cookerVersion | u32 sizeof(TG_TypeVertex) | u32 sizeof(TG_TypeTriangle)
 // | u32 count | u32 codec (1 = one zstd frame per blob) | count x {u64 key, u64 offset, u64 size (stored), u64 rawSize, u64 sourceSize,
 // i64 sourceMtime, u64 sourceDigest} sorted by key | stored blobs.
-// key = fastHash(source-relative vfs key, seeded with precookParamHash). A header that does not match this build rejects the
-// whole pack (a v1 uncompressed pack included); an entry whose source changed, or whose blob fails its own hash, is a miss.
+// Mod keys include the pack path to separate blobs in a shared emit directory. Older keys remain readable.
+// A header that does not match this build rejects the whole pack. A stale source or corrupt blob is a miss.
 // Never a wrong load. Source staleness: size, then (mtime == packed mtime -> hit) else the source's content digest must equal sourceDigest.
 constexpr char packMagic[8] = {'M', 'C', '2', 'P', 'C', 'K', '0', '1'};
 constexpr uint32_t packVersion = 2, packCodecZstd = 1;
@@ -270,10 +270,15 @@ std::optional<Location> locate(std::string_view sourcePath) {
     return l;
 }
 
+uint64_t packKey(std::string_view pack, uint64_t key) {
+    if (!pack.starts_with("mods/")) return key;
+    return hash(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(pack.data()), pack.size()), key);
+}
+
 void emitBlob(const Asset& asset, std::string_view sourcePath, const std::vector<uint8_t>& blob) {
     const auto loc = locate(sourcePath);
     if (!loc) return;
-    const uint64_t key = hash(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(loc->rel.data()), loc->rel.size()), precookParamHash(asset));
+    const uint64_t key = packKey(loc->pack, hash(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(loc->rel.data()), loc->rel.size()), precookParamHash(asset)));
     std::error_code ec;
     uint64_t size = 0;
     int64_t mtime = 0;
@@ -334,8 +339,16 @@ void precookForgetPacksForTest() {
 std::optional<std::vector<uint8_t>> precookRead(std::string_view packPath, std::string_view rel, uint64_t paramHash, const PrecookSource& source) {
     const auto pack = openPack(std::string(packPath));
     if (!pack->usable) return {};
-    const uint64_t key = hash(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(rel.data()), rel.size()), paramHash);
-    const auto it = std::lower_bound(pack->index.begin(), pack->index.end(), key, [](const PackEntry& e, uint64_t k) { return e.key < k; });
+    const uint64_t legacy = hash(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(rel.data()), rel.size()), paramHash);
+    const auto find = [&](uint64_t k) {
+        return std::lower_bound(pack->index.begin(), pack->index.end(), k, [](const PackEntry& e, uint64_t value) { return e.key < value; });
+    };
+    auto key = packKey(packPath, legacy);
+    auto it = find(key);
+    if (key != legacy && (it == pack->index.end() || it->key != key)) {
+        key = legacy;
+        it = find(key);
+    }
     if (it == pack->index.end() || it->key != key) return {};
     if (it->sourceSize && source.size) {
         // Same size and same mtime as at pack time: the same file, no read. Otherwise the content digest (persisted by
