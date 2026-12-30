@@ -295,7 +295,10 @@ inline void mapLegacyLocations(const ChassisLayout& layout, LocationVariant& rec
     roundRobin.insert(roundRobin.end(), {{2,8},{1,10},{3,8},{2,9},{1,11},{3,9},{2,10},{3,10},{2,11},{3,11}});
     std::size_t cursor = 0;
     int electronics = 0;
-    std::array<int, 8> next{};
+    std::array<std::array<bool, 12>, 8> occupied{};
+    if (package) for (const auto& item : record.items)
+        if (item.location >= 0 && item.location < 8 && item.slot >= 0 && item.slot < 12)
+            occupied[item.location][item.slot] = true;
     std::array<int, 4> pairedFixed{};
     for (std::size_t i = 0; i < record.items.size(); ++i) {
         auto& item = record.items[i]; const auto& c = components[i];
@@ -323,7 +326,15 @@ inline void mapLegacyLocations(const ChassisLayout& layout, LocationVariant& rec
         } else { item.location = -1; item.slot = -1; }
         if (package && c.kind != EquipmentKind::Fixed) {
             const auto* region = regionForFootprint(*package, item.x, item.y, c.width, c.height);
-            if (region) { item.location = locationIndex(region->location).value_or(-1); item.slot = next[item.location >= 0 ? item.location : 0]++; }
+            if (region) {
+                item.location = locationIndex(region->location).value_or(-1);
+                item.slot = 0;
+                if (item.location >= 0) {
+                    auto& slots = occupied[item.location];
+                    while (item.slot < 12 && slots[item.slot]) ++item.slot;
+                    if (item.slot < 12) slots[item.slot] = true;
+                }
+            }
         }
     }
     // Heat sinks/armor have no resetComponents inventory entry. Give their lab
