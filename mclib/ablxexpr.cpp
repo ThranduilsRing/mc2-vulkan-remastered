@@ -300,7 +300,14 @@ TypePtr execTerm (void) {
 		operand1Ptr = g_ablExec->tos - 1;
 		operand2Ptr = g_ablExec->tos;
 
-		if (op == TKN_AND) {
+		if ((op == TKN_FSLASH || op == TKN_DIV || op == TKN_MOD) &&
+			resultTypePtr == IntegerTypePtr && type2Ptr == IntegerTypePtr &&
+			operand1Ptr->integer == INT32_MIN && operand2Ptr->integer == -1) {
+			if (op != TKN_MOD)
+				runtimeError(ABL_ERR_RUNTIME_VALUE_OUT_OF_RANGE);
+			operand1Ptr->integer = 0;
+			}
+		else if (op == TKN_AND) {
 			operand1Ptr->integer = operand1Ptr->integer && operand2Ptr->integer;
 			resultTypePtr = BooleanTypePtr;
 			}
