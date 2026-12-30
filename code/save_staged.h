@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <exception>
 #include "Platform/Process.hpp"
+#include "platform_str.h"
 #include <string>
 #include <string_view>
 #include <cstdint>
@@ -70,7 +71,7 @@ bool restoreSetAside(std::string_view backupPath, std::string_view finalPath, Re
 // The final mission name of a Save As: what was typed, with ".pak" added unless it already ends so (raid.v2 -> raid.v2.pak).
 inline std::string finalPakName(std::string typed)
 {
-    if (typed.size() < 4 || _stricmp(typed.c_str() + typed.size() - 4, ".pak") != 0)
+    if (typed.size() < 4 || S_stricmp(typed.c_str() + typed.size() - 4, ".pak") != 0)
         typed += ".pak";
     return typed;
 }
@@ -79,7 +80,7 @@ inline std::string finalPakName(std::string typed)
 inline bool saveAsStemRefused(const char* stem)
 {
     const size_t n = std::strlen(stem);
-    return n >= 4 && _stricmp(stem + n - 4, ".tga") == 0;
+    return n >= 4 && S_stricmp(stem + n - 4, ".tga") == 0;
 }
 
 // Whether Save As asks before replacing: the file dialog already asked about a .pak it was given as typed, but never about the .fit,

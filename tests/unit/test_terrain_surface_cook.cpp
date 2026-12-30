@@ -107,6 +107,19 @@ TEST_CASE("surface materials: snow and unknown mod ground retain import fallback
     CHECK(unsigned(grass[0]) + grass[1] + grass[2] + grass[3] <= 255);
 }
 
+TEST_CASE("surface materials: painted blue shade is snow only beside bright snow (MC2_SNOW_LOOK)") {
+    mc2terrain::SurfaceAsset surface;
+    surface.width = 2; surface.height = 1; surface.sourceHash = 1;
+    surface.macroColor = {{0.8f, 0.82f, 0.86f, 0.5f}, {0.22f, 0.27f, 0.36f, 0.5f}};
+    const auto snowAt1 = [&](float nearTexels) {
+        return mc2terrain::cookSurfaceMaterials(surface, {}, 0, {}, 0, 2, 1, false, nearTexels).at(6);
+    };
+    CHECK(snowAt1(0.0f) == 0);      // off: today's rule, shade is no snow
+    CHECK(snowAt1(1.0f) == 255);    // on: shade beside bright snow
+    surface.macroColor[0] = {0.2f, 0.2f, 0.2f, 0.5f};
+    CHECK(snowAt1(1.0f) == 0);      // on: the same shade on a map without snow
+}
+
 namespace {
 using mc2terrain::SurfaceCookInput;
 using Color = std::array<double, 3>;

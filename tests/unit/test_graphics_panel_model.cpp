@@ -62,7 +62,7 @@ TEST_CASE("graphics panel/no player option without a row") {
         "StaticPropIblSh", "StaticPropIblSunRotate", "StaticPropIblSunRotateFloor", "StaticPropPbr", "SunAxisFix", "SunElevationFix",
         "MechLabLocations", "MechBayExperimental", "LastGameSpeed", "TerrainLadder", "TerrainLowKeep", "GroundRockLook",
         "BrightDaySky", "DaylightBoost",
-        "VfxSoftParticles", "VfxLitParticles", "RestoredLeaves"};   // the Vulkan renderer never applies them: no row, the keys still load   // look candidates awaiting the owner OK; they get a row when accepted
+        "VfxSoftParticles", "VfxLitParticles"};   // the Vulkan renderer never applies them: no row, the keys still load   // look candidates awaiting the owner OK; they get a row when accepted
     std::set<std::string> rowKeys;
     for (const auto& row : gp::kRows) rowKeys.insert(row.key);
     for (const auto& o : mo::kOptions) CHECK((rowKeys.count(o.key) == 1 || notPlayerFacing.count(o.key) == 1));
@@ -220,7 +220,7 @@ TEST_CASE("graphics panel/Day colours row: four grades, ships Painted ground, a 
     CHECK(loaded.colourGrade == 0);   // a player who saved Original tint keeps it
 }
 
-TEST_CASE("graphics panel/every row says when it applies; three rows need a restart and Shadow quality only with Low") {
+TEST_CASE("graphics panel/every row says when it applies; four rows need a restart and Shadow quality only with Low") {
     int restart = 0;
     const gp::Row* shadow = nullptr;
     for (const auto& row : gp::kRows) {
@@ -230,14 +230,14 @@ TEST_CASE("graphics panel/every row says when it applies; three rows need a rest
         if (row.tb) CHECK(a == gp::Applies::Accept);
         if (row.tf) CHECK(a == gp::Applies::NextMission);
         const std::string_view k = row.key;   // concrete is cached in static locals; buildings and menu art load at start
-        if (a == gp::Applies::Restart) { ++restart; CHECK((k == "StockOverlayConcrete" || k == "RemasteredBuildings" || k == "MenuStyle")); }
-        if (k == "GroundPebbles") {
+        if (a == gp::Applies::Restart) { ++restart; CHECK((k == "StockOverlayConcrete" || k == "RemasteredBuildings" || k == "MenuStyle" || k == "RestoredLeaves")); }   // the leaf pass needs device features
+        if (k == "GroundPebbles" || k == "GroundGrass") {
             CHECK(gp::rowApplies(row, 0, 1) == gp::Applies::NextMission);
             CHECK(gp::rowApplies(row, 1, 0) == gp::Applies::NextMission);
         }
         if (k == "ShadowQuality") shadow = &row;
     }
-    CHECK(restart == 3);
+    CHECK(restart == 4);
     REQUIRE(shadow != nullptr);
     CHECK(gp::rowApplies(*shadow, 1, 2) == gp::Applies::Now);
     CHECK(gp::rowApplies(*shadow, 2, 1) == gp::Applies::Now);
@@ -346,6 +346,7 @@ TEST_CASE("graphics panel/classic look touches only the listed members and leave
     CHECK(r.tonemapMode == 0); CHECK(r.screenBrightness == 0.f); CHECK(r.screenGamma == 1.f); CHECK_FALSE(r.skyWeather);
     CHECK_FALSE(r.fogOfWarDarkening); CHECK(r.impactDecals == 0); CHECK_FALSE(r.proceduralBeams); CHECK_FALSE(r.beamLighting);
     CHECK(r.drawDistance == 0);
+    CHECK_FALSE(r.groundGrass);
     CHECK_FALSE(r.missileModels); CHECK(r.missileTrail == 0); CHECK(r.missileArc == 0);
     // everything else is exactly as it was: undo the listed members on a copy and compare with the original
     mo::RenderOptions undo = r;
@@ -356,6 +357,17 @@ TEST_CASE("graphics panel/classic look touches only the listed members and leave
     }
     CHECK(undo == d);
     CHECK(d.missileModels); CHECK(d.missileTrail == 2); CHECK(d.missileArc == 1);   // the default look is unchanged
+}
+
+TEST_CASE("graphics panel/ground grass: off by default, the Low preset switches it off, no preset switches it on") {
+    mo::RenderOptions r;
+    CHECK_FALSE(r.groundGrass);
+    gp::Toggles t;
+    gp::applyPreset(gp::Preset::Ultra, r, t);
+    CHECK_FALSE(r.groundGrass);
+    r.groundGrass = true;
+    gp::applyPreset(gp::Preset::Low, r, t);
+    CHECK_FALSE(r.groundGrass);
 }
 
 TEST_CASE("graphics panel/max zoom-out: Stock is x1, Far scales, default is Stock") {

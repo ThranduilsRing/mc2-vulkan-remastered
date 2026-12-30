@@ -188,10 +188,25 @@ MechListBoxItem::MechListBoxItem( LogisticsMech* pRefMech, long count, bool show
 		// Storage rows (no price column): narrow the name columns so the bay's storage column can be thin.
 		constexpr long kTrim = 35;
 		chassisName.resize( static_cast<long>( chassisName.width() ) - kTrim, static_cast<long>( chassisName.height() ) );
-		variantName.resize( static_cast<long>( variantName.width() ) - kTrim, static_cast<long>( variantName.height() ) );
-		weightText.move( -kTrim, 0 );
+		// The second line can also use the hidden price column.
+		const long room = outline.globalRight() - kTrim - variantName.globalX() - 4;
+		if ( room > 0 ) variantName.resize( room, static_cast<long>( variantName.height() ) );
+		weightText.move( -kTrim, chassisName.globalY() - weightText.globalY() );
 		weightIcon.move( -kTrim, 0 );
 		outline.resize( static_cast<long>( outline.width() ) - kTrim, static_cast<long>( outline.height() ) );
+	}
+	else
+	{
+		// The two 15-unit icon boxes define the shop's text baselines.
+		auto alignText = []( aText& text, aObject& icon ) {
+			text.moveTo( static_cast<long>( text.left() ), static_cast<long>( icon.top() ) );
+			text.resize( static_cast<long>( text.width() ), static_cast<long>( icon.height() ) );
+		};
+		alignText( chassisName, weightIcon );
+		alignText( weightText, weightIcon );
+		alignText( countText, costIcon );
+		alignText( variantName, costIcon );
+		alignText( costText, costIcon );
 	}
 	aObject::init( 0, outline.top(), outline.width(), outline.height() );
 	setColor( 0, 0 );
@@ -464,6 +479,8 @@ void MechListBoxItem::render()
 				if ( !animTime || pChildren[i] != &countText )
 				{
 					long color = animations[bOrange][index].getCurrentColor( animations[bOrange][index].getState());
+					if ( drawCBills && ( pChildren[i] == &variantName || pChildren[i] == &costText ) && static_cast<unsigned int>( color ) == 0xff846643u )
+						color = static_cast<long>( 0xffc39863u );
 					pChildren[i]->setColor( unit_icons::logisticsIconColor(pChildren[i] == &mechIcon && fullColorArt, color) );
 				}
 

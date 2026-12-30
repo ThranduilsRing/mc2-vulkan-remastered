@@ -1,5 +1,6 @@
 #pragma once
 #include "../mclib/fast_hash.h"
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
@@ -7,6 +8,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace mc2::canopy {
@@ -55,6 +57,30 @@ inline constexpr Species species[] = {
     {"maple3","whitepoplar3_cells",{380,840,1650},{},30,31,12000,"white4"},
     {"white4","whitepoplar4_cells",{380,840,1650},{},92,93,15000}
 };
+// The mission being loaded, as a lowercase stem ("mc2_18"). The campaign and saved games do not set the command line's mission name.
+inline std::string currentMission;
+inline void setMission(std::string_view name) {
+    if (const auto slash = name.find_last_of("/\\"); slash != name.npos) name.remove_prefix(slash + 1);
+    currentMission.assign(name.substr(0, name.find('.')));
+    for (char& c : currentMission) if (c >= 'A' && c <= 'Z') c += 32;
+}
+// Stock trees without a model of their own, by lowercase stock name.
+// The oaks of the two snowy oak maps are conifers: broad green crowns do not belong in snow.
+inline const char* standIn(std::string_view stock, std::string_view mission = {}) {
+    if ((mission == "mc2_18" || mission == "mc2_20") && stock.size() == 4 && (stock[0] | 32) == 'o' && (stock[1] | 32) == 'a' && (stock[2] | 32) == 'k') {
+        if (stock[3] == '1') return "pine1";
+        if (stock[3] == '2') return "fir_b";
+        if (stock[3] == '3') return "pine3";
+    }
+    constexpr std::pair<std::string_view, const char*> pairs[] = {
+        {"tc1_2","tc1_1"},{"tc1_3","tc1_1"},{"oak1","tc1_4"},{"oak2","tc1_1"},{"oak3","tc1_4"},{"poplar4","tc1_4"},
+        {"maple1","tc1_1"},{"maple2","tc1_1"},{"maple3","tc1_1"},{"white4","tc1_1"},{"willow1","tc1_1"},{"willow2","tc1_1"},{"willow3","tc1_1"},
+        {"birch1","tc1_1"},{"birch2","tc1_1"},{"birch3","tc1_1"},{"jungletree1","tc1_1"},{"jungletree2","tc1_1"},
+        {"tc2_1","tc1_1"},{"tc2_2","tc1_4"},{"maple","tc1_1"},{"oakclump","tc1_4"},{"birchclump1","tc1_1"}};
+    for (const auto& [name, model] : pairs)
+        if (std::equal(stock.begin(), stock.end(), name.begin(), name.end(), [](char a, char b) { return (a >= 'A' && a <= 'Z' ? a + 32 : a) == b; })) return model;
+    return nullptr;
+}
 inline constexpr size_t scanBytes = 22369792; // 128 layers, RGBA8, 128x256, nine mip levels
 inline constexpr uint64_t scanDigest = 0xf7968bd5874a8db6ULL;
 struct Packet {

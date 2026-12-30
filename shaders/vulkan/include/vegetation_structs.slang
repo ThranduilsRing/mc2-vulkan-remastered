@@ -59,11 +59,21 @@ float vegPixels(VegInstance i, VegParamsData p) {
 
 // One rank and one continuous scale, shared by the cull and draw. No alpha
 // fade, frame-dependent noise or separate binary distance/population tests.
+// Ground grass (MC2: flags.z = vertices per tuft, 0/1 = the card modes): tufts thin out with distance. Full to
+// kGrassNearWU, then an inverse-square share survives (the draw widens those), gone at kGrassEndWU.
+static const float kGrassNearWU = 1600.0, kGrassFadeWU = 3400.0, kGrassEndWU = 5200.0;
+bool vegIsTuft(VegInstance i, VegParamsData p) { return p.flags.z > 1u && (i.atlasFrame & 192u) != 192u; }
 float vegLodScale(VegInstance i, VegParamsData p) {
     // The cooked map-cell population is the world budget. Keep its full density;
     // the persistent seed supplies the rank, independent of the camera.
     const float density = 1.0;
     float rank = frac(i.seed * 17.371 + 0.137);
+    if (vegIsTuft(i, p)) {
+        float d = max(distance(i.pos, p.cam.xyz), 1.0);
+        float share = min(1.0, (kGrassNearWU / d) * (kGrassNearWU / d)) * (1.0 - smoothstep(kGrassFadeWU, kGrassEndWU, d));
+        // A tuft near the threshold is short, not switched: it shrinks to nothing as the camera leaves.
+        return share >= 1.0 ? 1.0 : saturate((share - rank) / (0.3 * share + 0.0001));
+    }
     return rank < density ? 1.0 : 0.0;
 }
 #endif

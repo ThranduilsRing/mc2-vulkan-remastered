@@ -31,8 +31,10 @@
 #include "../mclib/mlr/mlrtexturepool.hpp"
 
 #include "content_error.h"
+#include "airfield_footprints.h"
 #include "mission_input_guard.h"
 #include "../GameOS/gameos/load_scope.h"
+#include "terrain_clutter_collect.h"
 
 extern "C" void mc2_vk_sky_acquire_hdri_early(void);
 
@@ -834,7 +836,9 @@ void Mission::initDisableAndObjectives(MissionInitFrame& f) {
 
 	for (int i = 0; i <= maxTeamID; i++)
 		Team::teams[i]->loadObjectives(missionFile);
+	mc2::clutter::collectMission();   // TERRAIN-STONES (research): drawing only
 
+	mc2airfield::collectFootprints();   // MC2_AIRFIELD_WORN: drawing only
 /*	numObjectives = 0; // this refers to the number of *old* objectives
 	objectives = 0;
 

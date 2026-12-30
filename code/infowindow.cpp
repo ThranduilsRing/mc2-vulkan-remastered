@@ -1308,7 +1308,7 @@ void InfoWindow::extractLoadoutRows( std::vector<InfoLoadoutRow>& out ) const
 	if ( !pUnit )
 		return;
 
-	static const uint32_t textColors[4] = { 0xff6E7C00u, 0xff005392u, 0xffA21600u, 0x00000000u };
+	static const uint32_t textColors[4] = { mc2::logistics_ui::kRangeColors[0], mc2::logistics_ui::kRangeColors[1], mc2::logistics_ui::kRangeColors[2], 0x00000000u };
 
 	char disabledCount[60][2];
 	long ammo[60];
@@ -1332,7 +1332,7 @@ void InfoWindow::extractLoadoutRows( std::vector<InfoLoadoutRow>& out ) const
 
 			char tmpName[256];
 			loadComponentAbbr( names[k], tmpName, 255 );
-			out.push_back( { std::format( "{:d}/{:d}  {}", mc2::fmt::as_i32( disabledCount[k][0] ), mc2::fmt::as_i32( disabledCount[k][1] ), mc2::fmt::safe( tmpName ) ), textColors[j] } );
+			out.push_back( { std::format( "{:d}/{:d}  {}{}", mc2::fmt::as_i32( disabledCount[k][0] ), mc2::fmt::as_i32( disabledCount[k][1] ), mc2::fmt::safe( tmpName ), mc2::logistics_ui::rangeLetterSuffix( j ) ), textColors[j] } );
 
 			if ( ammo[k] != -1 )
 			{
@@ -1447,7 +1447,7 @@ void InfoWindow::drawScrollingStuff()
 
 	}
 
-	static const uint32_t textColors[4] = { 0xff6E7C00u, 0xff005392u, 0xffA21600u, 0x00000000u };
+	static const uint32_t textColors[4] = { mc2::logistics_ui::kRangeColors[0], mc2::logistics_ui::kRangeColors[1], mc2::logistics_ui::kRangeColors[2], 0x00000000u };
 	
 
 	char disabledCount[60][2];
@@ -1511,7 +1511,7 @@ void InfoWindow::drawScrollingStuff()
 					}
 					else
 						loadComponentAbbr( names[i], tmpName, 255 );
-					capHeader = std::format( "{:d}/{:d}  {}", mc2::fmt::as_i32( disabledCount[i][0] ), mc2::fmt::as_i32( disabledCount[i][1] ), mc2::fmt::safe( tmpName ) );
+					capHeader = std::format( "{:d}/{:d}  {}{}", mc2::fmt::as_i32( disabledCount[i][0] ), mc2::fmt::as_i32( disabledCount[i][1] ), mc2::fmt::safe( tmpName ), mc2::logistics_ui::rangeLetterSuffix( j ) );
 					componentFont.render( capHeader.c_str(), COMPONENTLEFT, curY, SCROLLLEFT - COMPONENTLEFT, height, textColors[j], 0, 0 );
 				}
 				curY += height;	

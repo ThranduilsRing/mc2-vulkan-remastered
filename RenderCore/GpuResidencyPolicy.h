@@ -70,12 +70,17 @@ constexpr uint64_t vegetationBytes(uint64_t instances, uint64_t regions) {
     // Three frame slots, one uint per 32 population instances in each survive bitset.
     return 16 * instances + 48 * regions + 8 * (std::min)(instances, static_cast<uint64_t>(vegetationVisibleCapacity)) + 3 * gpuMiB + 160 + 12 * ((instances + 31) / 32);
 }
+// Ground grass keeps three class lists and 16 B per visible slot, in each of three frame slots, plus the blade shapes. The preset ceiling above
+// limits the population; these lists have a fixed largest size and count against the memory that is really free.
+constexpr uint64_t vegetationGrassBytes(uint64_t instances) {
+    return 3 * 28 * (std::min)(instances, static_cast<uint64_t>(vegetationVisibleCapacity)) + 16 * 1024;
+}
 constexpr uint64_t vegetationStagingBytes(uint64_t instances, uint64_t regions) { return 16 * instances + 32 * regions; }
 // Smallest keep-every-Nth stride (1..64) whose population fits the preset ceiling and the live headroom (staging included); 0 = nothing fits.
-constexpr uint32_t vegetationStride(uint64_t instances, uint64_t regions, uint64_t cap, uint64_t headroom) {
+constexpr uint32_t vegetationStride(uint64_t instances, uint64_t regions, uint64_t cap, uint64_t headroom, bool grass = false) {
     for (uint32_t s = 1; s <= 64; ++s) {
         const uint64_t n = (instances + s - 1) / s, r = (std::min)(regions, n), b = vegetationBytes(n, r);
-        if (b <= cap && b + vegetationStagingBytes(n, r) <= headroom) return s;
+        if (b <= cap && b + vegetationStagingBytes(n, r) + (grass ? vegetationGrassBytes(n) : 0) <= headroom) return s;
     }
     return 0;
 }

@@ -58,13 +58,12 @@ public:
 
 	bool hasObject() const { return pObject != nullptr; }
 	bool fitting() const { return framed_ && fitIters_ > 0; }
-	// Mech-lab framing: the model fills fillFrac of the rect height with its feet near the bottom, turned yaw
-	// degrees and seen from pitch degrees, lit by key + fill + rim. Distance and offset converge over a few
-	// frames from the drawn height and full-turn horizontal radius. The camera keeps its own
-	// distance: Camera::AltitudeTight is static and a second camera on the
-	// same screen (the component picture) rewrites it.
-	void setFramedPose( float fillFrac, float yaw, float pitch )
-	{ fillFrac_ = fillFrac; framedPitch_ = pitch; rotation = swayBase_ = fitYaw_ = yaw; swayPhase_ = 0.f; framed_ = true; framedFov_ = 40.f; fudgeX = fudgeY = 0.f; fitIters_ = 40; haveDrawn_ = false; haveGround_ = false; fitSweepYawHeld_ = fitPresented_ = false; floorY_ = 0.f; turntableLastT_ = 0.0; maxHalf_ = turnAccum_ = 0.f; widens_ = 0; }
+	// Framing: the model fills fillFrac of the rect height, or widthFrac of its width, whichever is reached
+	// first, turned yaw degrees and seen from pitch degrees, lit by key + fill + rim. Distance and offset
+	// converge over a few frames from the drawn bounds. The camera keeps its own distance:
+	// Camera::AltitudeTight is static and a second camera on the same screen (the component picture) rewrites it.
+	void setFramedPose( float fillFrac, float yaw, float pitch, float widthFrac = 0.94f )
+	{ fillFrac_ = fillFrac; widthFrac_ = widthFrac; framedPitch_ = pitch; rotation = swayBase_ = fitYaw_ = yaw; swayPhase_ = 0.f; framed_ = true; framedFov_ = 40.f; fudgeX = fudgeY = 0.f; fitIters_ = 40; haveDrawn_ = false; haveGround_ = false; fitSweepYawHeld_ = fitPresented_ = false; floorY_ = 0.f; turntableLastT_ = 0.0; maxHalf_ = turnAccum_ = 0.f; widens_ = 0; }
 	// Mech-lab idle turntable (about 10 deg/s on a framed pose); paused while the player drags a component.
 	void setTurntablePaused( bool paused ) { turntablePaused_ = paused; }
 	void setScale( float newScale );
@@ -97,7 +96,7 @@ private:
 	float				shapeScale;
 	bool				drawOffscreen_ = false;   // PREVIEW-FBO-FIXED-800x600-1
 	bool				fitToPanel_ = false;
-	float				fillFrac_ = 0.f, framedPitch_ = 0.f, framedAlt_ = 650.f, framedFov_ = 40.f;
+	float				fillFrac_ = 0.f, widthFrac_ = 0.94f, framedPitch_ = 0.f, framedAlt_ = 650.f, framedFov_ = 40.f;
 	float				turnRadius_ = 0.f, turnHalfHeight_ = 0.f;
 	float				maxHalf_ = 0.f, turnAccum_ = 0.f;
 	float				swayBase_ = 0.f, swayPhase_ = 0.f, fitYaw_ = 0.f;   // idle turntable swings +-30 deg about the framed yaw

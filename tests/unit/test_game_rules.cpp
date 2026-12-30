@@ -1738,6 +1738,29 @@ TEST_CASE("game rules: the campaign options screen: vanilla means no packs, one 
     CHECK(ch::canBeVanilla(c, g));
 }
 
+TEST_CASE("game rules: New Campaign Escape goes back to the picker, one named help line, START on the rules page") {
+    const auto rules = rules974Source("code/gamerulesdialog.cpp");
+    CHECK(rules.find("if ( choosingCampaign ) backToChoice = true;") != std::string::npos);
+    CHECK(rules.find("setDefsElementVisible( \"game.mcl_gamerules.button.accept\", true );") != std::string::npos);
+    CHECK(rules.find("if ( fromOptions && !optionsOpen && ( who == YES || who == kBack || who == NO ) )") != std::string::npos);
+    CHECK(rules.find("const bool modHelp = modsLit && !showFocus;") != std::string::npos);
+    CHECK(rules.find("return name + \" - \" + help;") != std::string::npos);
+    CHECK(rules974Source("code/mainmenu.cpp").find("else if ( dlg->backToCampaignChoice() )") != std::string::npos);
+    CHECK(rules974Source("code/logisticsdialog.cpp").find("if ( gos_GetKeyStatus( KEY_ESCAPE ) == KEY_PRESSED && bFocus )") != std::string::npos);
+}
+
+TEST_CASE("game rules: the rules page behind ADVANCED has the first page's VANILLA ONLY bar, one state, and no second RESET ALL on a new campaign") {
+    const auto rules = rules974Source("code/gamerulesdialog.cpp"), options = rules974Source("code/campaign_options.cpp");
+    CHECK(rules.find("options.drawVanilla( vx, vy, vw, vh, vu, barLit, barFocus && showFocus );") != std::string::npos);
+    CHECK(rules.find("options.toggleVanilla();") != std::string::npos);
+    CHECK(rules.find("if ( fromOptions && working != barSeen ) { barSeen = working; options.followRules(); }") != std::string::npos);
+    CHECK(rules.find("const bool oneControl = fromOptions && campaignStart;") != std::string::npos);
+    CHECK(rules.find("static_assert( hiddenRuleUnits() >= kBarShift") != std::string::npos);
+    CHECK(rules.find("if ( barLit ) return \"VANILLA ONLY - \" + options.vanillaHelp();") != std::string::npos);
+    CHECK(options.find("drawBar( row, at, s, lit && showFocus, false );") != std::string::npos);
+    CHECK(options.find("vanillaOn = mc2::choices::returnedVanilla( campaign, *rules, custom, vanillaOn );") != std::string::npos);
+}
+
 TEST_CASE("game rules: returning from the full list keeps the rules that became vanilla as the OFF mix") {
     namespace ch = mc2::choices; ch::Campaign c; c.autoPacks = {"bt2018_mechs"};
     auto rules = ch::vanilla(c), custom = rules; ch::setUnits(c, rules, ch::unitBoxes(c)[0], true); custom = rules; ch::setUnits(c, rules, ch::unitBoxes(c)[0], false);

@@ -1,0 +1,4 @@
+Mech bay hall backdrop credits and licence (data/art/mech_bay_hall.ktx2, drawn by shaders/vulkan/mech_backdrop.frag.slang)
+
+Mech bay hall: own Blender render; materials hangar_concrete_floor, metal_plate, metal_plate_02, box_profile_metal_sheet
+from Poly Haven, CC0 (https://polyhaven.com)

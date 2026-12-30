@@ -253,12 +253,13 @@ void TreeAppearance::registerStatic() {
 	const bool vary = treeMakerChain && treeMakerChain->varied() &&
 		treeShape->GetMultiType() == getTreeRenderShape(0) &&
 		status != OBJECT_STATUS_DESTROYED && status != OBJECT_STATUS_DISABLED;
+	const float standInScale = vary ? getTreeRenderShape(0)->treeScale : 1.f;
 	if (appearType && (treeMakerChain || appearType->treeRenderShape[0]))
-		if (const float r = treeRootRadius(getTreeRenderShape(0)) * (vary ? 1.1f : 1.f); r > 0.0f)
+		if (const float r = treeRootRadius(getTreeRenderShape(0)) * (vary ? 1.1f * standInScale : 1.f); r > 0.0f)
 			for (const glm::vec3 d : {glm::vec3(r, 0, 0), glm::vec3(-r, 0, 0), glm::vec3(0, r, 0), glm::vec3(0, -r, 0)})
 				xlatPosition.y = std::min(xlatPosition.y, TerrainRuntime::sampleVisibleGroundHeight(position + d));
 	xlatPosition.z = position.y;
-	const auto variation = vary ? mc2::treeVariation(xlatPosition) : mc2::TreeVariation{};
+	const auto variation = vary ? mc2::treeVariation(xlatPosition, standInScale) : mc2::TreeVariation{};
 	// The view cull works from the foot: the drop on a slope counts, and so does the second copy placed below.
 	const float groundDrop = TerrainRuntime::sampleVisibleGroundHeight(position) - xlatPosition.y;
 	drawnReach_ = groundDrop;

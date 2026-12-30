@@ -1295,7 +1295,9 @@ extern void gos_GetTerrainTintRock(float* r, float* g, float* b);
 extern void gos_GetTerrainTintGrass(float* r, float* g, float* b);
 extern void gos_GetTerrainTintDirt(float* r, float* g, float* b);
 extern float gos_GetTerrainTintStrengthScale();
+bool g_terrainBiomeGrass = false;    // biome GroundGrass = 1: the Ground grass option may grow blades on this set
 bool g_terrainBiomeActive = false;   // a biome was resolved for this mission: the ColourGrade tint scale does not apply
+bool g_terrainStonyEarth = true;     // GroundRockLook bit 1024 applies on this mission's ground (set at load, below)
 static void applyTerrainBiome(FitIniFile* mission) {
 	static bool tintsApplied = false;
 	static float savedTints[10] = {};   // rock, grass, dirt RGB and strength scale live before the first biome
@@ -1305,6 +1307,7 @@ static void applyTerrainBiome(FitIniFile* mission) {
 	g_terrainBiomeNoTalusBlocks = false;
 	g_terrainBiomeDetail2k = false;
 	g_terrainBiomeActive = false;
+	g_terrainBiomeGrass = false;
 	char set[64] = {};
 	FitIniFile biome;
 	std::string path;
@@ -1340,6 +1343,7 @@ static void applyTerrainBiome(FitIniFile* mission) {
 	tintsApplied = true;
 	g_terrainBiomeActive = true;
 	g_terrainBiomeArid = num("Arid", 0.0f) > 0.5f;
+	g_terrainBiomeGrass = num("GroundGrass", 0.0f) > 0.5f;
 	g_terrainBiomeNoTalusBlocks = num("TalusBlocks", 1.0f) < 0.5f;
 	g_terrainBiomeDetail2k = num("DetailSize", 1024.0f) >= 2048.0f;
 	char ah[256] = {}, nra[256] = {};
@@ -1387,6 +1391,10 @@ void Terrain::initMaterialProfile() {
 		}
 		FitIniFile missionBiome;
 		applyTerrainBiome(missionBiome.open(biomePath.c_str()) == NO_ERR ? &missionBiome : nullptr);
+		// GroundRockLook bit 1024 lays stony earth on slopes. A ground set of its own without grass (desert, moon) loses its sand
+		// ripples under it in smooth patches, so only the base ground and the sets that grow grass get it.
+		g_terrainStonyEarth = !g_terrainAuthoredMaterialsOnly && (!g_terrainBiomeActive || g_terrainBiomeGrass);
+		if (!g_terrainStonyEarth) mc2::fmt::print_out("[TerrainBiome] slopes: no stony earth on this mission's ground set\n");
 	}
 }
 

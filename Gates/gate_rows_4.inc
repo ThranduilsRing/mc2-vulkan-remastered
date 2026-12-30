@@ -8,6 +8,8 @@ P("MC2_TERRAIN_SNOW_BRIGHTNESS_DAMPEN", Float, 0.78, "terrain", "", "Snow bright
 P("MC2_TERRAIN_LEAN", Int, 1, "terrain", "", "Lean ground pipeline for plain patches: 0 off, 1 on, 2 on with lean pixels tinted magenta.", clampRange(0, 2) | passthrough | verified),
 P("MC2_SEA_BED_SKIP", Int, 70, "terrain", "", "Bed under water the water hides wholly is drawn as map colour only: optical depth in tenths past which (70 = tested); 0 = off.", clampRange(0, 200) | passthrough | verified),
 L(Lead0, "MC2_HUD_SKIP", Bool, false, "gameos", "", "Ground and water are not shaded behind the opaque HUD panels (stencil bit 0x04). 1 = on.", passthrough | verified),
+L(Lead0Kill, "MC2_TERRAIN_STONES", Bool, true, "terrain", "", "Small stone meshes of our own on the ground (needs data/terrain_stones/stones.pak). On by default; =0 turns them off.", passthrough | verified),
+L(Lead0Kill, "MC2_SNOW_LOOK", Bool, true, "terrain", "", "Snow maps (mc2_15, 18, 20): painted colour kept on snow, soft snow relief and crisp borders. On by default; =0 turns it off.", passthrough | verified),
 L(Lead0, "MC2_TERRAIN_TRIM", Bool, false, "terrain", "", "Ground: rock relief only above weight 0.2, no concrete detail on the 1/255 weight. 1 = on.", passthrough | verified),
 L(Lead0Kill, "MC2_TERRAIN_SPEC", Bool, true, "terrain", "", "Terrain fragment specialization; 0 keeps the generic main and reflection pipelines.", passthrough | registry(Feature, "MC2_TERRAIN_SPEC", -1, true) | verified),
 L(Lead0Kill, "MC2_TERRAIN_TAP_CULL", Bool, true, "terrain", "", "Skip unused terrain taps and bypass cliff sampling when displacement is uniformly one. Set to 0 to keep all reads.", passthrough | verified),
@@ -197,3 +199,4 @@ L(Lead0, "MC2_WINDOW_OFFSCREEN", Bool, false, "unclassified", "", "NOFOCUS-HARDE
 L(Lead1, "MC2_XFORM_PARITY_FATAL", Bool, false, "code", "", "XFORM-CONVENTION-HARNESS-1: promote the F1-3C clip-space parity probe (code/gamecam.cpp) to a HARD invariant.", registry(Trace, "MC2_XFORM_PARITY_FATAL", -1, false) | verified),
 
 P("MC2_GROUND_LAST", Int, 1, "terrain", "2027-03-16", "The ground's colour and the sky are drawn after the opaque props and plants, its depth as before: 0 never, 1 in frames where the card is behind, 2 always.", clampRange(0, 2) | passthrough | verified),
+L(Lead0, "MC2_AIRFIELD_WORN", Bool, false, "terrain", "", "Worn concrete and roads on the abandoned airfield of mc2_01 (needs concrete_detail_*_worn.ktx2); off = unchanged.", passthrough | verified),

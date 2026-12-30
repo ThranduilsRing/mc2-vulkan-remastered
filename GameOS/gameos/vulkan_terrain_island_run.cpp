@@ -7,6 +7,7 @@ extern bool g_terrainAuthoredMaterialsOnly;
 extern bool g_terrainAuthoredDetailNormal;
 extern bool g_terrainBiomeNoTalusBlocks;   // mclib/terrain_init.cpp: biome TalusBlocks = 0
 extern bool g_terrainBiomeArid;   // mclib/terrain_init.cpp: the mission biome asks for the desert cliff/talus/ripple material
+extern bool g_terrainStonyEarth;   // mclib/terrain_init.cpp: GroundRockLook bit 1024 applies on this ground
 #include "diagnostic_trace.h"
 #include "Gates/gate_cold.h"
 #include "vulkan_ground_last.h"
@@ -14,12 +15,14 @@ extern bool g_terrainBiomeArid;   // mclib/terrain_init.cpp: the mission biome a
 // Declared in the class headers; shared names in vulkan_terrain_island_internal.h.
 #include "vulkan_terrain_island_internal.h"
 #include "terrain_field_store.h"
+#include "../../mclib/terrain_normal_load.h"   // snowLayerBase
 #include "vulkan_mover_shadow.h"
 #include "../../RenderCore/TemporalInputs.h"
 #include "hitch_stats.h"
 #include "terrain_record_cache.h"
 #include "vulkan_terrain_lean.h"
 #include "Gates/own/MC2_TERRAIN_LEAN.h"
+#include "Gates/own/MC2_TERRAIN_STONES.h"
 #include "terrain_cliff_dense_mesh.h"
 #include "gos_visual_capture.h"
 #include "vk_render_pass_timer.h"
@@ -448,14 +451,19 @@ void fill_frame_ubo(TerrainIsland* s, const Mc2TerrainTier1Feed& feed,
     // 0: not imported, 1: imported, 2: imported and carrying the cliff layer (layer 5), which the cliff material samples.
     u.detailReady    = !s->matNormalReady ? 0 : (s->matNormalLayers > 5u ? 2 : 1);
     u.nfhStrength    = feed.nfhStrength;
-    u.groundRockLook = mc2::options::current().groundRockLook;
-    u.bakedDetail    = s->bakedDetailReady ? 15 : 0;   // TERRAIN-BAKE: bit per baked material (rock 1, grass 2, dirt 4, forest 8)
+    u.groundRockLook = mc2::options::current().groundRockLook | (s->snowLook ? 256 : 0);   // bit 256: MC2_SNOW_LOOK on a snow map
+    if (!g_terrainStonyEarth) u.groundRockLook &= ~1024;   // desert and moon ground sets: mclib/terrain_init.cpp
+    u.snowLayer = mc2::terrain::snowLayerBase;
+    u.snowGround = s->snowGround;
+    // TERRAIN-BAKE: bit per baked material (rock 1, grass 2, dirt 4, forest 8); from bit 8 the stony-earth base layer + 1.
+    u.bakedDetail    = s->bakedDetailReady ? 15 | ((s->bakedEarthBase + 1) << 8) : 0;
     u.concreteDetail = (concreteLadder && !mc2::options::current().stockOverlayConcrete && s->concreteDetailReady && feed.lightingEnabled && feed.detailEnabled) ? 1 : 0;
     if (u.concreteDetail && s->cliffRockPresent) u.concreteDetail |= 2;   // TERRAIN-CLIFF-ROCK (bit 2: rock layers 2/3 bound)
     if (u.concreteDetail && (u.concreteDetail & 2) && g_terrainAuthoredMaterialsOnly && !s->concreteDetailRockKey.empty()) u.concreteDetail |= 8;   // TERRAIN-BIOME (bit 8: biome cliff rock on an authored-only mission)
     if (u.concreteDetail && g_terrainBiomeArid) u.concreteDetail |= 4;    // TERRAIN-BIOME (bit 4: arid cliff/talus/ripple material)
     if (u.concreteDetail && g_terrainBiomeArid && g_terrainBiomeNoTalusBlocks) u.concreteDetail |= 16;   // bit 16: no scattered talus lumps
     if (u.concreteDetail && s->cliffDisplacementFlat && mc2::gate::get<"MC2_TERRAIN_TAP_CULL">()) u.concreteDetail |= 32;   // bit 32: no cliff displacement reads
+    if (u.concreteDetail && s->concreteDetailWorn) u.concreteDetail |= 64;   // AIRFIELD-WORN (bit 64: worn pad/road layers + edge table)
     u.concreteDetailStrength = 0.15f;   // normal gain over the cooked 2K sets; tuned in a viewed RTS-zoom montage
     u.detailTiling   = feed.detailTiling;
     u.detailStrength = feed.detailStrength;
@@ -660,6 +668,7 @@ static void record_object_id_clear(VkCommandBuffer cb, VkImage image) {
     vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, 0, nullptr, 0, nullptr, 1, &ib);
 }
 
+#include "vulkan_terrain_stones_pass.inl"   // TERRAIN-STONES
 struct TerrainRecPlan {
     std::vector<mc2::hud_mask::Rect> hudRects;   // MC2_HUD_SKIP, main view: pixels the HUD hides wholly
     VkImage objectIdImage = VK_NULL_HANDLE;   // main view only: the object-id image this pass zeroes before the scene pass (null: none, or a reflection)
@@ -677,6 +686,7 @@ struct TerrainRecPlan {
     int w = 0, h = 0; float jx = 0, jy = 0, clearColor[4]{};
     VkBuffer drawBuf = VK_NULL_HANDLE; VkDeviceAddress recBase = 0; VkDeviceSize cmdBase = 0;
     std::vector<Run> patchRuns, skirtRuns;
+    StoneDraws stones;   // TERRAIN-STONES
     mc2vk::LightLists::Pending lightLists;
     TerrainCacheBake cacheBake;   // TERRAIN-CACHE-PROTO: tiles drawn before the terrain pass
     VkQueryPool timerPool = VK_NULL_HANDLE; uint32_t timerCount = 0;
@@ -750,6 +760,7 @@ static void record_ground_late(const TerrainRecPlan& p, VkCommandBuffer cb) {
     vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.playout, 0, 1, &p.set, 4, p.dynOffs);
     if (p.sunSet) vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.playout, 1, 1, &p.sunSet, 0, nullptr);
     record_ground_draws(p, cb, true, false);
+    stoneRecord(cb, p.stones);   // TERRAIN-STONES
     dr::end(*p.ctx, cb);
 }
 static bool record_terrain_cmds(const TerrainRecPlan& p, VkCommandBuffer cb) {
@@ -807,7 +818,7 @@ static bool record_terrain_cmds(const TerrainRecPlan& p, VkCommandBuffer cb) {
         record_ground_draws(p, cb, false, true);
         mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipe);
     }
-    if (!p.colourWaits) record_ground_draws(p, cb, true, true);
+    if (!p.colourWaits) { record_ground_draws(p, cb, true, true); stoneRecord(cb, p.stones); }   // TERRAIN-STONES: after the colour, early or late
 
     mc2vk::dynrender::end(*p.ctx, cb);
     gpuScope.end();
@@ -1013,6 +1024,7 @@ static bool record_terrain(TerrainIsland* s, mc2vk::VulkanContext& rctx, uint32_
     // returned as a callback over copied handles (VulkanContext::submitRecorded): it touches nothing of the island.
     TerrainRecPlan plan;
     plan.cacheBake = std::move(cacheBake);
+    if (!reflected && leanFeed) plan.stones = stonePrepare(s, *leanFeed, par, w);   // TERRAIN-STONES
     { mc2_hitch2::Scope c("terrain.rt.lightLists"); plan.lightLists = s->lightLists.claim(rctx, par); }
     if (!reflected) { plan.timerCount = s->gpuTimer.count; plan.timerPool = s->gpuTimer.claim(); }
     // A scene clear that already ran this frame (first ground frame after one without ground) zeroed the image: not twice.
@@ -1162,6 +1174,7 @@ static bool borrow_terrain_images(TerrainIsland* s) {
     borrow(s->matNormalTexture, main->matNormalTexture);
     borrow(s->bakedDetailTexture, main->bakedDetailTexture);
     s->bakedDetailReady = main->bakedDetailReady;
+    s->bakedEarthBase = main->bakedEarthBase;
     borrow(s->concreteDetailTexture, main->concreteDetailTexture);
     borrow(s->grassAlbedoTexture, main->grassAlbedoTexture);
     borrow(s->shoreFoamTexture, main->shoreFoamTexture);
@@ -1173,6 +1186,7 @@ static bool borrow_terrain_images(TerrainIsland* s) {
     s->matNormalReady = main->matNormalReady;
     s->matNormalLayers = main->matNormalLayers;
     s->concreteDetailReady = main->concreteDetailReady;
+    s->concreteDetailWorn = main->concreteDetailWorn;
     s->cliffRockPresent = main->cliffRockPresent;
     s->cliffRockHasHeight = main->cliffRockHasHeight;
     return true;

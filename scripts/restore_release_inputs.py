@@ -152,7 +152,8 @@ def plan(pins_dir: Path | None = None) -> list[tuple[str, str, str | None, bool]
         for name in install_sky_tiers.required(tier):
             rows.append((f"data/hdr/{name}", f"sky-ship-1/hdr-tiers/{name}", None, tier == REQUIRED_SKY_TIER))
     for rel, digest in release_packer.LATE_DATA.items():
-        rows.append((rel, f"{Path(release_packer.LATE_DATA_DIR).name}/{Path(rel).name}", digest, True))
+        ground = rel in release_packer.ground_look_files()
+        rows.append((rel, f"{Path(release_packer.GROUND_LOOK_DIR).name}/{rel}" if ground else f"{Path(release_packer.LATE_DATA_DIR).name}/{Path(rel).name}", digest, True))
     for name in release_packer.UI_REMASTER_SETS:
         for rel, digest in sorted(release_packer.ui_remaster_pins((name,), pins_dir).items()):
             rows.append((rel, f"{Path(release_packer.UI_REMASTER_ROOT).name}/{name}/{Path(rel).name}", digest, True))

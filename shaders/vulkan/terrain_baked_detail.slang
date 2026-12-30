@@ -99,6 +99,17 @@ public struct ForestMaterial : IBakedMaterial
     public static float fadeScale() { return 1.0; }
     public static bool hasAo() { return false; }
 }
+// Stony earth for bare slopes: three layers (L, D, F) after main's, only loaded with GroundRockLook bit 1024.
+public static int gEarthBase = -1;   // first of the three, from the frame data; -1 = not loaded (the caller sets it)
+public struct EarthMaterial : IBakedMaterial
+{
+    public static int layerL() { return gEarthBase; }
+    public static int layerD() { return gEarthBase + 1; }
+    public static bool hasFine() { return true; }
+    public static int layerF() { return gEarthBase + 2; }
+    public static float fadeScale() { return 1.0; }
+    public static bool hasAo() { return false; }
+}
 
 public struct BakedCommon
 {

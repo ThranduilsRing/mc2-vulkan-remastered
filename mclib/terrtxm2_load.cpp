@@ -15,8 +15,10 @@
 #include "mc2fmt.h"
 #include "tga_scratch.h"
 #include "terrain_normal_load.h"
+#include "Gates/own/MC2_SNOW_LOOK.h"
 #include "Gates/render_options.h"
 #include "../GameOS/gameos/terrain_field_store.h"
+#include "../RenderCore/TreeCanopy.h"   // canopy::currentMission
 #include "../GameOS/gameos/gos_render.h"
 #include "../GameOS/gameos/load_scope.h"
 
@@ -252,19 +254,22 @@ long TerrainColorMap::init (char *fileName)
 				auto authoredNormal = detailPath[0] ? mc2::textures::loadCookedSidecar(detailPath)
 					: decltype(mc2::textures::loadCookedSidecar(detailPath)){};
 				MC2_LOAD_SCOPE("materialArrays.loadCookedNormals");
-				std::vector<RenderCore::KtxImage> cooked(8);
+				// MC2_SNOW_LOOK: three snow layers on top, and only on the maps looked at; everywhere else the picture is today's.
+				const std::string_view snowMap = mc2::canopy::currentMission;   // campaign, saved game and quick start all set it
+				const bool snowLooked = snowMap == "mc2_15" || snowMap == "mc2_18" || snowMap == "mc2_20";
+				std::vector<RenderCore::KtxImage> cooked(mc2::gate::get<"MC2_SNOW_LOOK">() && snowLooked ? 11 : 8);
 				FullPathFileName grassPath, dirtPath;
 				grassPath.init(texturePath, normalNames[1], ".tga");
 				dirtPath.init(texturePath, normalNames[2], ".tga");
 				bool turf = false, sand = false;
-				std::array<std::string, 8> layerFile;   // the file each loaded layer came from, to name a rejected one
-				std::array<bool, 8> reported{};
+				std::array<std::string, 11> layerFile;   // the file each loaded layer came from, to name a rejected one
+				std::array<bool, 11> reported{};
 				usedCooked = mc2::terrain::loadCookedNormals(std::span(cooked), LookupModOwner(grassPath) != nullptr, LookupModOwner(dirtPath) != nullptr,
 					[&](int mat, bool alt) {
 						if (mat == 0 && authoredNormal) return authoredNormal;
 						FullPathFileName nmPath;
-						nmPath.init(texturePath, normalNames[mat], ".tga");
-						const char* source = alt ? (mat == 7 ? mc2::terrain::kBeachSandSource : mat == 6 ? mc2::terrain::kForestFloorSource : mat == 1 ? mc2::terrain::kGrassTurfSource : mc2::terrain::kDirtSandSource) : static_cast<const char*>(nmPath);
+						nmPath.init(texturePath, normalNames[mat < 8 ? mat : 8], ".tga");
+						const char* source = alt ? (mat == 10 ? "data/terrain_layers/snow_lumps_normal.tga" : mat == 9 ? "data/terrain_layers/snow_crust_normal.tga" : mat == 8 ? "data/terrain_layers/snow_powder_normal.tga" :mat == 7 ? mc2::terrain::kBeachSandSource : mat == 6 ? mc2::terrain::kForestFloorSource : mat == 1 ? mc2::terrain::kGrassTurfSource : mc2::terrain::kDirtSandSource) : static_cast<const char*>(nmPath);
 						std::optional<RenderCore::KtxImage> layer;
 						// GroundRockLook bit 2: the aerial_grass_rock ground rock (tools/mc2texcook/cook_rock_aerial.py); a missing file keeps the stock layer.
 						if (mat == 0 && (mc2::options::current().groundRockLook & 2) != 0) {
@@ -273,7 +278,7 @@ long TerrainColorMap::init (char *fileName)
 							else { static bool warned = false; if (!warned) { warned = true; mc2::fmt::print_out("[GroundRockLook] WARN: data/terrain_layers/rock_aerial_grass_rock_normal.ktx2 missing; stock rock layer kept\n"); } }
 						}
 						if (!layer) layer = prefetch.take(source);
-						if (mat >= 0 && mat < 8) layerFile[static_cast<size_t>(mat)] = source;
+						if (mat >= 0 && mat < 11) layerFile[static_cast<size_t>(mat)] = source;
 						if (mat == 1) turf = alt && layer.has_value();
 						if (mat == 2) sand = alt && layer.has_value();
 						return layer;
@@ -282,7 +287,7 @@ long TerrainColorMap::init (char *fileName)
 						MC2_LOAD_SCOPE("materialArrays.setMaterialNormals");
 						const bool ok = fields->setMaterialNormals(layers);
 						if (!ok)
-							if (const auto bad = mc2::terrain::firstLayerMismatch(layers); bad && bad->index < 8 && !reported[bad->index]) {
+							if (const auto bad = mc2::terrain::firstLayerMismatch(layers); bad && bad->index < 11 && !reported[bad->index]) {
 								reported[bad->index] = true;   // the stack is retried with fewer layers: say it once
 								mc2::fmt::print_out("[MOD] ERROR terrain detail layer {:d} '{}' not used: {}. Layers must match the stock 2048x2048 layers; the game falls back to its own.\n",
 									mc2::fmt::as_i32(static_cast<int>(bad->index)), mc2::fmt::safe(layerFile[bad->index].c_str()), mc2::fmt::safe(bad->text.c_str()));
@@ -321,7 +326,18 @@ long TerrainColorMap::init (char *fileName)
 							layers.push_back(std::move(*layer));
 						}
 						MC2_LOAD_SCOPE("materialArrays.bakedDetail.set");
-						baked = layers.size() == 10 && fields->setBakedDetail(layers);
+						// GroundRockLook bit 1024: layers 10..12 = stony earth for bare slopes; a missing file -> a copy of the dirt layer.
+						if (layers.size() == 10 && (mc2::options::current().groundRockLook & 1024) != 0) {
+							for (const int dirt : {1, 5, 9}) {
+								std::optional<RenderCore::KtxImage> earth =
+									mc2::textures::loadCookedSidecar(std::string("data/terrain_layers/baked_earth/") + kBaked[dirt] + ".tga");
+								if (!earth || earth->width != layers[0].width)
+									mc2::fmt::print_out("[GroundRockLook] WARN: data/terrain_layers/baked_earth/{} missing; dirt layer used\n", kBaked[dirt]);
+								RenderCore::KtxImage copy = (earth && earth->width == layers[0].width) ? std::move(*earth) : layers[dirt];
+								layers.push_back(std::move(copy));
+							}
+						}
+						baked = (layers.size() == 10 || layers.size() == 13) && fields->setBakedDetail(layers);
 					}
 					if (!baked) fields->setBakedDetail({});
 					mc2::fmt::print_out("[SPLATTING] baked ground detail: {}\n", baked ? "on" : "off (old taps)");

@@ -1293,8 +1293,8 @@ void MissionInterfaceManager::doMove(const glm::vec3& pos)
 	controlGui.setDefaultSpeed();
 }
 
-// Feedback at the point of a move order: the stock waypoint art for 2 s. The walk arrow is the stock size; the run marker
-// (the arrow with a bar on top) is stock size x the player's CursorSize scale.
+// Feedback at the point of a move order: the stock waypoint art for 2 s, kept at a fixed screen size by the HUD canvas
+// scale (rescaled each frame so the camera zoom does not shrink it).
 void MissionInterfaceManager::showMoveOrderFeedback (const glm::vec3& pos)
 {
 	if (mc2::guiinput::markerNeedsRebuild(moveOrderMarker != nullptr, moveOrderMarkerBarArt, !controlGui.getWalk())) {
@@ -1305,6 +1305,7 @@ void MissionInterfaceManager::showMoveOrderFeedback (const glm::vec3& pos)
 		moveOrderMarker->setIsHudElement();
 		moveOrderMarkerBarArt = !controlGui.getWalk();
 	}
+	moveOrderPoint = pos;
 	moveOrderMarker->setObjectParameters(pos, moveOrderMarker->rotation, false, 0, 0);
 	const float scale = mc2::feedback::waypointMarkerScale(moveOrderMarkerBarArt, mc2::options::current().cursorSize);
 	if (moveOrderMarkerBarArt)
@@ -1312,6 +1313,164 @@ void MissionInterfaceManager::showMoveOrderFeedback (const glm::vec3& pos)
 	moveOrderMarkerUntil = mc2::render_view::clock().scenarioTime + 2.0f;
 	if (mc2_diag::tagRequested("MOVE_MARKER"))
 		mc2::fmt::print_out("[MOVE_MARKER] order pos={},{},{} until={} scale={:.2f} barArt={}\n", pos.x, pos.y, pos.z, moveOrderMarkerUntil, scale, moveOrderMarkerBarArt);
+}
+
+// Selected player units with a move order: one goal mark per shared goal, until the unit arrives or gets another order.
+void MissionInterfaceManager::extractMoveGoalMarks (mc2::render_view::HudSnapshot& hud)
+{
+	hud.moveGoalMarks.clear();
+	hud.moveGoalUnits.clear();
+	hud.moveGoalRun.clear();
+	Team* pTeam = Team::home;
+	const long homeCmdr = Commander::home ? Commander::home->getId() : -1;
+	unsigned slot = 0;   // the unit's place in the bar: the roster order of the units that are there
+	for (long i = 0; pTeam && i < pTeam->getRosterSize(); ++i) {
+		Mover* m = static_cast<Mover*>(pTeam->getMover(i));
+		if (m && m->getExists() && !m->isDestroyed()) ++slot;
+		if (!m || !m->isSelected() || !m->getExists() || m->isDestroyed() || m->isDisabled()
+			|| !commanderIdIs(m->getCommander(), homeCmdr)) continue;
+		MechWarrior* pilot = m->getPilot();
+		TacticalOrderPtr order = pilot ? pilot->getCurTacOrder() : nullptr;
+		if (!order || order->code != TACTICAL_ORDER_MOVETO_POINT) continue;
+		glm::vec3 goal = order->getWayPoint(0);
+		if (goal.x == 0.0f && goal.y == 0.0f) continue;
+		goal.z = TerrainRuntime::markerElevation(goal);
+		const unsigned bit = slot >= 1 && slot <= 32 ? 1u << (slot - 1) : 0u;
+			const char run = order->moveParams.wayPath.mode[0] == TRAVEL_MODE_FAST ? 1 : 0;
+		bool shared = false;
+		for (size_t g = 0; g < hud.moveGoalMarks.size(); ++g)
+			if (mc2::feedback::sameMoveGoal(goal.x, goal.y, hud.moveGoalMarks[g].x, hud.moveGoalMarks[g].y)) {
+				hud.moveGoalUnits[g] |= bit;
+				shared = true;
+				break;
+			}
+		if (!shared) {
+			hud.moveGoalMarks.push_back(goal);
+			hud.moveGoalUnits.push_back(bit);
+			hud.moveGoalRun.push_back(run);
+		}
+	}
+}
+
+static void drawMoveGoalMark (float sx, float sy, float radius, float digitRadius, unsigned long face, unsigned units, bool run)
+{
+	// One form for the big move arrow and the goal marks: a hollow orange arrowhead (tip on the goal, pointing straight down)
+	// with a dark outline, and above it, clear of the head, the bar slots of the units that walk there, in seven-segment digits.
+	struct Seg { float ax, ay, bx, by; };
+	Seg seg[48];
+	int n = 0;
+	const float h = radius * 3.0f, w = radius * 1.4f;
+	seg[n++] = {sx, sy, sx - w, sy - h};
+	seg[n++] = {sx - w, sy - h, sx, sy - h * 0.7f};
+	seg[n++] = {sx, sy - h * 0.7f, sx + w, sy - h};
+	seg[n++] = {sx + w, sy - h, sx, sy};
+	if (run) {   // a run is told from a walk by a second, nested head
+		const float h2 = h * 0.55f, w2 = w * 0.55f, y0 = sy - h * 0.45f;
+		seg[n++] = {sx, y0, sx - w2, y0 - h2};
+		seg[n++] = {sx - w2, y0 - h2, sx, y0 - h2 * 0.7f};
+		seg[n++] = {sx, y0 - h2 * 0.7f, sx + w2, y0 - h2};
+		seg[n++] = {sx + w2, y0 - h2, sx, y0};
+	}
+	// digits: a b c d e f g
+	static const unsigned char kGlyph[10] = {0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f};
+	const int arrowSegs = n;
+	const float dw = digitRadius * 1.5f, dh = digitRadius * 3.0f, gap = digitRadius * 1.0f;   // 1.5x the former digit
+	char text[24];
+	int len = 0;
+	for (unsigned bit = 0; bit < 32 && len < 5; ++bit)
+		if (units & (1u << bit)) {
+			const unsigned num = bit + 1;
+			if (len > 0) text[len++] = ' ';
+			if (num >= 10) text[len++] = static_cast<char>('0' + num / 10);
+			text[len++] = static_cast<char>('0' + num % 10);
+		}
+	const float total = len * (dw + gap) - gap;
+	float x = sx - total * 0.5f;
+	const float top = sy - h - digitRadius * 1.6f - dh;   // a clear gap between the head and the digits
+	for (int c = 0; c < len && n + 7 <= 48; ++c, x += dw + gap) {
+		if (text[c] == ' ') continue;
+		const unsigned char g = kGlyph[text[c] - '0'];
+		const float xl = x, xr = x + dw, ym = top + dh * 0.5f, yb = top + dh;
+		if (g & 1)  seg[n++] = {xl, top, xr, top};
+		if (g & 2)  seg[n++] = {xr, top, xr, ym};
+		if (g & 4)  seg[n++] = {xr, ym, xr, yb};
+		if (g & 8)  seg[n++] = {xl, yb, xr, yb};
+		if (g & 16) seg[n++] = {xl, ym, xl, yb};
+		if (g & 32) seg[n++] = {xl, top, xl, ym};
+		if (g & 64) seg[n++] = {xl, ym, xr, ym};
+	}
+	// 2 px strokes at 1080p (4 at 4K) inside a dark ring: outline pass first, then the face
+	// the head and the digits each take the stroke of their own size
+	auto stroke = [&](int from, int to, float r) {
+		const int t = std::max(2, static_cast<int>(r / 3.5f + 0.5f));
+		const int ring = std::max(1, t / 2);
+		for (int pass = 0; pass < 2; ++pass)
+			for (int dy = -ring; dy < t + ring; ++dy)
+				for (int dx = -ring; dx < t + ring; ++dx) {
+					const bool inFace = dx >= 0 && dx < t && dy >= 0 && dy < t;
+					if (inFace != (pass == 1)) continue;
+					gos_VERTEX v[2];
+					for (auto& vertex : v) {
+						vertex.z = 0.0f; vertex.rhw = 0.5f; vertex.u = vertex.v = 0.0f; vertex.frgb = 0;
+						vertex.argb = pass == 0 ? 0xff000000u : face;
+					}
+					for (int s = from; s < to; ++s) {
+						v[0].x = seg[s].ax + dx; v[0].y = seg[s].ay + dy;
+						v[1].x = seg[s].bx + dx; v[1].y = seg[s].by + dy;
+						gos_DrawLines(v, 2);
+					}
+				}
+	};
+	stroke(0, arrowSegs, radius);
+	stroke(arrowSegs, n, digitRadius);
+}
+
+// Draw thread: persistent orange goal marks, in the same colour as the move arrow, with a dark outline. No line to the unit.
+void MissionInterfaceManager::drawMoveGoalMarks (void)
+{
+	if (!eye) return;
+	const auto& hud = mc2::render_view::hud();
+	if (hud.moveGoalMarks.empty() && !hud.moveArrowOn) return;
+	const float radius = mc2::feedback::moveGoalMarkSize(static_cast<float>(Environment.screenHeight));
+	const bool previousScaleExempt = gos_GetHudScaleExempt();
+	const int previousCanvasMode = gos_GetHudCanvasExemptMode();
+	gos_SetHudScaleExempt(true);
+	gos_SetHudCanvasExemptMode(1);
+	gos_SetRenderState(gos_State_Texture, 0);
+	gos_SetRenderState(gos_State_ZWrite, 0);
+	gos_SetRenderState(gos_State_ZCompare, 0);
+	gos_SetRenderState(gos_State_AlphaMode, gos_Alpha_AlphaInvAlpha);
+	float vmx, vmy, vax, vay;
+	gos_GetViewport(&vmx, &vmy, &vax, &vay);
+	const unsigned long face = (0xffu << 24) | (SB_ORANGE & 0xffffffu);
+	const glm::vec3 eyePos = renderToMc2(eye->getCameraOrigin());   // the camera is in render axes, the goals and the ground sampler in MC2 axes
+	// a mark is shown only for a goal on the screen, inside the view distance and not behind ground (no depth test: it would float in sky or water)
+	auto place = [&](const glm::vec3& goal, float& sx, float& sy) {
+		const ModernClipResult clip = eye->projectModernClipGL(goal);
+		if (clip.clip.w <= 0.05f) return false;
+		sx = vax + (clip.clip.x / clip.clip.w * 0.5f + 0.5f) * vmx;
+		sy = vay + (1.0f - (clip.clip.y / clip.clip.w * 0.5f + 0.5f)) * vmy;
+		if (sx < vax || sx > vax + vmx || sy < vay || sy > vay + vmy) return false;   // a goal off the screen shows nothing
+		return mc2::feedback::groundPointSeen(eyePos.x, eyePos.y, eyePos.z, goal.x, goal.y, goal.z, eye->getFarClipDistance(), 3.0f,
+			[](float x, float y) { return TerrainRuntime::sampleVisibleGroundHeight(glm::vec3(x, y, 0.0f)); });
+	};
+	const float bigRadius = mc2::feedback::moveArrowHeight(static_cast<float>(Environment.screenHeight))
+		* mc2::feedback::waypointMarkerScale(moveOrderMarkerBarArt, mc2::options::current().cursorSize) / 3.0f;
+	int bigGoal = -1;   // the goal mark under the big arrow: the arrow takes its place and its digits
+	if (hud.moveArrowOn)
+		for (size_t g = 0; g < hud.moveGoalMarks.size(); ++g)
+			if (mc2::feedback::sameMoveGoal(hud.moveArrowPos.x, hud.moveArrowPos.y, hud.moveGoalMarks[g].x, hud.moveGoalMarks[g].y)) bigGoal = static_cast<int>(g);
+	for (size_t g = 0; g < hud.moveGoalMarks.size(); ++g) {
+		if (static_cast<int>(g) == bigGoal) continue;
+		float sx, sy;
+		if (place(hud.moveGoalMarks[g], sx, sy))
+			drawMoveGoalMark(sx, sy, radius, radius, face, g < hud.moveGoalUnits.size() ? hud.moveGoalUnits[g] : 0u, g < hud.moveGoalRun.size() && hud.moveGoalRun[g]);
+	}
+	float bx, by;
+	if (hud.moveArrowOn && place(hud.moveArrowPos, bx, by))
+		drawMoveGoalMark(bx, by, bigRadius, radius, face, bigGoal >= 0 && static_cast<size_t>(bigGoal) < hud.moveGoalUnits.size() ? hud.moveGoalUnits[bigGoal] : 0u, moveOrderMarkerBarArt);
+	gos_SetHudCanvasExemptMode(previousCanvasMode);
+	gos_SetHudScaleExempt(previousScaleExempt);
 }
 
 bool MissionInterfaceManager::makePatrolPath()

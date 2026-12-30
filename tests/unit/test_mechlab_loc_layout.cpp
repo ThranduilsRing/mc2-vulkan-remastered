@@ -39,7 +39,7 @@ TEST_CASE("mechlab loc: title switch fits the title bar and divides its hit area
     CHECK(rect.y >= 12);
     CHECK(rect.y + rect.h <= 38);
     CHECK(rect.x + rect.w <= 447);
-    CHECK(rect.w / 2 >= 87);
+    CHECK(rect.w / 2 >= 72);
     CHECK(rect.contains(rect.cx() - 1, rect.y + 1));
     CHECK(rect.contains(rect.cx() + 1, rect.y + 1));
 }

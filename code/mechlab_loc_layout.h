@@ -57,7 +57,7 @@ inline const char* panelTitle(int p) {
 inline constexpr float kDx = 72;   // record sheet shifted right by kDx; the freed width goes to the mech preview (narrower component list)
 inline constexpr float kAreaX = 217 + kDx, kAreaY = 150, kColW = 102, kGap = 5;
 inline constexpr int kCellW = 52;
-inline constexpr Rect kPreview{25,130,184 + kDx,356};   // below the LOCATIONS | CLASSIC strip, ends above the armor/heat counters (y 488)
+inline constexpr Rect kPreview{25,134,184 + kDx,352};   // below the LOCATIONS | CLASSIC strip, ends above the armor/heat counters (y 488)
 // Classic-view electronics slots (sensor, ECM, probe): a row along the top of the component grid (rects[13] is kAreaX..+316, from y 130),
 // in the empty area above the weapon grid. Inside rects[13] so click/drag/REMOVE reach them; the old slot sat over the preview, outside it.
 inline constexpr int kElectronicsSlotW = 2 * kCellW, kElectronicsSlotGap = 2, kElectronicsSlotY = 134, kElectronicsSlotMax = 3;
@@ -94,7 +94,7 @@ inline ItemRects componentItemRects(int cellsW, int cellsH) {
     if (cellsW > 1) { r.heatIcon = {4, 18, 15, 15};  r.heat = {21, 18, 16, 15};  r.weightIcon = {40, 18, 15, 15};  r.weight = {57, 18, 19, 15}; }
     else            { r.heatIcon = {189 - kDx, 35, 15, 15};  r.heat = {149 - kDx, 35, 37, 15};
                       r.weightIcon = {189 - kDx, 52, 15, 15};  r.weight = {149 - kDx, 52, 37, 15};  r.item.h = std::max(r.item.h, 69.f); }
-    r.warn = {r.icon.x, r.icon.y + 6, r.icon.w, r.icon.h - 6};
+    r.warn = r.icon;   // the whole picture: the HEAT EXCEEDED band is centred on it
     return r;
 }
 inline bool torso(int p) { return p >= 1 && p <= 3; }
@@ -117,7 +117,7 @@ inline Rect itemRowRect(int p, int k, int) {
     const auto r = panelRect(p);
     return {r.x+2,r.y+equipmentY(p)+k*(torso(p) ? 9.f : kRowItemH),r.w-4,torso(p) ? 9.f : kRowItemH};
 }// LOCATIONS | CLASSIC switch, above the panels.
-inline Rect toggleRect() { return {252, 16, 174, 15}; }   // right end of the title bar, clear of the C-bills icon
+inline Rect toggleRect() { return {104, 16, 150, 16}; }   // the same box on the bay and the lab: mc2::chrome::layout (gui/PlayerChrome.h)
 // Experimental-layout action grid: ADD/REMOVE in row 1, the defs UNDO/RESET in row 2, STRIP ARMOR/MAX ARMOR in row 3, STRIP WEAPONS in row 4.
 inline Rect actionCellRect(int cell) { return {195.f + (cell % 2) * 69, 59.f + (cell / 2) * 18, 66, 17}; }
 inline Rect actionRect(int i) { static constexpr int cell[]{0, 1, 4, 5, 6}; return actionCellRect(i >= 0 && i < 5 ? cell[i] : 0); }

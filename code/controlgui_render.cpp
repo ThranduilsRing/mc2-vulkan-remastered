@@ -610,6 +610,7 @@ void ControlGui::extractHudSnapshot()
     }
     hud.objectiveStatus = resultsStatus(objective_script_bridge::missionIsScriptHeld(), hud.ended,
         hud.ended && mission->terminationResult > mis_PLAYER_DRAW, hud.objectiveStatus);
+    hud.objectiveStatus = endedStatus(hud.ended && !MPlayer, hud.ended ? static_cast<int>(mission->terminationResult) : 0, hud.objectiveStatus);
     tacMap.extractHudBlips();
     if (infoWnd) infoWnd->extractHudSnapshot();
 }

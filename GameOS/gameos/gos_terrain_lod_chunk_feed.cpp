@@ -4,6 +4,7 @@
 #include "mc2fmt.h"
 #include "Gates/preferences_values.h"
 #include "terrain_field_store.h"
+#include "airfield_wear_table.h"
 
 #include "water_planar_terrain.h"
 #include "utils/colour_grade.h"
@@ -221,6 +222,22 @@ extern "C" int mc2_terrain_tier1_get_load_feed(Mc2TerrainTier1Feed* out)
     out->cementCpu          = cementMatchesMap ? fields->cementWords().data() : nullptr;
     out->cementBytes        = (cementMatchesMap ? fields->cementWords().size() : cementPlane) * sizeof(unsigned int);
     out->cementVersion      = fields->cementVersion();
+    // AIRFIELD-WORN: the edge-distance table rides behind the two word planes (concrete_detail.slang reads it). Off = unchanged bytes.
+    if (mc2airfield::active() && cementLive && cementMatchesMap) {
+        static std::vector<uint32_t> joined;
+        static uint64_t joinedVersion = 0;
+        const mc2airfield::Table& table = mc2airfield::airfieldTable();
+        const uint64_t version = fields->cementVersion() + table.version * 1000003ull;
+        if (version != joinedVersion) {
+            joined = fields->cementWords();
+            joined.resize(2 * cementPlane, 0u);
+            joined.insert(joined.end(), table.words.begin(), table.words.end());
+            joinedVersion = version;
+        }
+        out->cementCpu     = joined.data();
+        out->cementBytes   = joined.size() * sizeof(unsigned int);
+        out->cementVersion = version;
+    }
 
     // VK-TERRAIN-VISUALDISPLACE-FAR-1 (rung 5): hand the 4x visual-height bake SSBO +
     // mode-2 params to the island. Armed ONLY when the sub-gate is on AND the GL displace

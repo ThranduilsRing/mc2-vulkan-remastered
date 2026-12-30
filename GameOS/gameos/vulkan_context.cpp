@@ -873,7 +873,7 @@ bool VulkanContext::init(bool wantPresent) {
     // PrimitiveId in a fragment shader requires geometryShader, even
     // though the pipeline itself contains no geometry stage.
     const auto& treeOptions = mc2::options::current();
-    if (treeOptions.updatedTrees && treeOptions.restoredLeaves && rtSel_.rayQuery &&
+    if ((treeOptions.restoredLeaves || mc2::options::g_treesUndecided) && rtSel_.rayQuery &&
         optionalWaterFeatures.geometryShader && optionalWaterFeatures.robustBufferAccess) {
         enableFeatures.features.geometryShader = VK_TRUE;
         enableFeatures.features.robustBufferAccess = VK_TRUE;

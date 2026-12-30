@@ -3,7 +3,7 @@
 
 namespace mc2::net {
 namespace {
-constexpr std::uint32_t inputMessage = 1, hashMessage = 2, endMessage = 3, maxOrders = 128;
+constexpr std::uint32_t inputMessage = 1, hashMessage = 2, endMessage = 3, resumeMessage = 4, ackMessage = 5, maxOrders = 128;
 void encodeFrame(save::Archive& a, std::uint32_t& kind, sim::Tick& tick,
     std::vector<sim::OrderEnvelope>& orders, std::uint32_t& skip) {
     a(kind, tick); a.sequence(orders, maxOrders); a(skip);
@@ -52,7 +52,7 @@ void Lockstep::sendFrame(sim::Tick tick, std::vector<sim::OrderEnvelope> orders,
     if (!a.good() || a.bytes().size() > maxPacketBytes) { error_ = "MP input batch exceeds limit"; return; }
     frames_[tick].orders[slot_] = std::move(orders);
     frames_[tick].skip[slot_] = skip;
-    outgoing_.push_back(a.bytes());
+    emit(inputMessage, tick, a.bytes());
 }
 void Lockstep::seal() {
     if (!error_.empty() || executing_) return;
@@ -67,6 +67,14 @@ void Lockstep::seal() {
 void Lockstep::receive(std::span<const std::uint8_t> packet) {
     if (!error_.empty()) return;
     if (packet.size() > maxPacketBytes) { error_ = "MP packet exceeds limit"; return; }
+    save::Archive head(packet);
+    std::uint32_t first = 0;
+    head(first);
+    if (head.good() && (first == resumeMessage || first == ackMessage)) return control(first, head);
+    record(packet);
+    if (error_.empty()) ++received_;
+}
+void Lockstep::record(std::span<const std::uint8_t> packet) {
     save::Archive a(packet);
     std::uint32_t kind = 0;
     sim::Tick tick = 0;
@@ -136,14 +144,118 @@ void Lockstep::finishMission(Outcome outcome) {
     auto kind = endMessage;
     auto value = static_cast<std::uint32_t>(outcome);
     a(kind, completed_, value);
-    outgoing_.push_back(a.bytes());   // after the hash finishTick queued for this step
+    emit(endMessage, completed_, a.bytes());   // after the hash finishTick queued for this step
     compareEnd();
 }
 bool Lockstep::endAgreed() const {
     // Every step, not only the last, is confirmed by both games.
     return error_.empty() && localEnd_ && remoteEnd_ && confirmed_ == completed_;
 }
-std::vector<save::Bytes> Lockstep::takeOutgoing() { return std::exchange(outgoing_, {}); }
+void Lockstep::emit(std::uint32_t kind, sim::Tick tick, save::Bytes bytes) {
+    journal_.push_back({++sent_, kind, tick, std::move(bytes)});
+    if (kind != endMessage) ++kept_[kind == inputMessage ? 0 : 1];
+    while (kept_[0] > historyBatches || kept_[1] > historyBatches) {
+        if (journal_.front().kind != endMessage) --kept_[journal_.front().kind == inputMessage ? 0 : 1];
+        journal_.pop_front();
+    }
+}
+const Lockstep::Record* Lockstep::at(std::uint64_t number) {
+    if (journal_.empty() || number < journal_.front().number || number > sent_) { stop("MP_DESYNC resume history missing"); return nullptr; }
+    return &journal_[number - journal_.front().number];
+}
+const save::Bytes* Lockstep::batch(sim::Tick tick) const {
+    for (const auto& r : journal_) if (r.kind == inputMessage && r.tick == tick) return &r.bytes;
+    return nullptr;
+}
+const StateHash* Lockstep::digest(sim::Tick tick) const {
+    const auto it = history_.find(tick);
+    return it == history_.end() ? nullptr : &it->second;
+}
+void Lockstep::beginResume() {
+    resume_ = stateOut_ = true;
+    peerKnown_ = false;
+    nextSend_ = sent_ + 1;
+}
+bool Lockstep::catchingUp() const {
+    return error_.empty() && resume_ && peerKnown_ && received_ >= peerSent_ && completed_ < target_;
+}
+bool Lockstep::resumed() const {
+    return error_.empty() && resume_ && peerKnown_ && !executing_ && !stateOut_ && nextSend_ > sent_ && received_ >= peerSent_ &&
+        completed_ >= target_ && confirmed_ >= target_;
+}
+// The state of this game (4: steps done, records received and sent, the other end seen, the last hashes) and the receipt count (5).
+void Lockstep::control(std::uint32_t kind, save::Archive& a) {
+    if (kind == ackMessage) {
+        std::uint64_t count{};
+        a(count);
+        if (!a.finish() || count > sent_) return stop("MP_DESYNC invalid acknowledgement");
+        if (resume_ && peerKnown_ && count >= peerAcked_ && count < nextSend_) peerAcked_ = count;
+        return;
+    }
+    sim::Tick step{};
+    std::uint64_t got{}, sent{};
+    std::uint32_t end{};
+    std::vector<StateHash> hashes;
+    a(step, got, sent, end);
+    a.sequence(hashes, historyBatches);
+    if (!a.finish() || !resume_ || peerKnown_ || end > 1 || hashes.size() > step || got > sent_ || sent < received_ ||
+        step > completed_ + hashWindow + 1 || completed_ > step + hashWindow + 1 ||
+        (got < sent_ && (journal_.empty() || journal_.front().number > got + 1)))
+        return stop("MP_DESYNC invalid resume state");
+    // Every step both games hold is compared before anything is replayed: a difference ends the match at its own step.
+    for (std::size_t i = 0; i < hashes.size(); ++i) {
+        const auto tick = step - hashes.size() + 1 + i;
+        const auto* mine = digest(tick);
+        if (mine && *mine != hashes[i]) {
+            divergence_ = Divergence{tick, *mine, hashes[i]};
+            error_ = "MP_DESYNC tick=" + std::to_string(tick);
+            return;
+        }
+    }
+    peerKnown_ = true;
+    peerAcked_ = got;
+    nextSend_ = got + 1;
+    peerSent_ = sent;
+    peerEnd_ = end != 0;
+    target_ = (std::max)(step, completed_);
+}
+std::vector<save::Bytes> Lockstep::takeOutgoing() {
+    std::vector<save::Bytes> out;
+    if (!resume_) {
+        for (; nextSend_ <= sent_; ++nextSend_) if (const auto* r = at(nextSend_)) out.push_back(r->bytes);
+        return out;
+    }
+    if (stateOut_) {
+        stateOut_ = false;
+        save::Archive a;
+        auto kind = resumeMessage;
+        std::vector<StateHash> hashes;
+        for (const auto& [tick, hash] : history_) hashes.push_back(hash);
+        std::uint32_t end = remoteEnd_ ? 1 : 0;
+        a(kind, completed_, received_, sent_, end);
+        a.sequence(hashes, historyBatches);
+        ackedReceived_ = received_;   // the state carries the receipt count
+        out.push_back(a.bytes());
+    }
+    if (!peerKnown_) return out;
+    std::size_t unanswered = 0;
+    for (auto n = peerAcked_ + 1; n < nextSend_; ++n) if (const auto* r = at(n)) unanswered += r->bytes.size();
+    while (nextSend_ <= sent_ && error_.empty() && (!unanswered || unanswered < replayWindow)) {
+        const auto* r = at(nextSend_);
+        if (!r) break;
+        unanswered += r->bytes.size();
+        out.push_back(r->bytes);
+        ++nextSend_;
+    }
+    if (received_ != ackedReceived_) {
+        save::Archive a;
+        auto kind = ackMessage;
+        a(kind, received_);
+        ackedReceived_ = received_;
+        out.push_back(a.bytes());
+    }
+    return out;
+}
 bool Lockstep::ready() const {
     if (!error_.empty() || executing_ || localEnd_) return false;
     if (remoteEnd_ && completed_ >= remoteEnd_->tick) return false;   // the other game has no further step
@@ -182,10 +294,12 @@ void Lockstep::finishTick(StateHash hash) {
     ++completed_;
     frames_.erase(completed_);
     hashes_[completed_][slot_] = hash;
+    history_[completed_] = hash;
+    if (history_.size() > historyBatches) history_.erase(history_.begin());
     save::Archive a;
     auto kind = hashMessage;
     a(kind, completed_, hash);
-    outgoing_.push_back(a.bytes());
+    emit(hashMessage, completed_, a.bytes());
     compare(completed_);
 }
 }

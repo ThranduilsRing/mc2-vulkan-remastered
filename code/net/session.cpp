@@ -1,4 +1,6 @@
 #include "session.h"
+#include "turn_crypto.h"
+#include "lobby_client.h"
 #include "relay_path.h"
 #include "sim_code_identity.h"
 #include "Gates/gate_cold.h"
@@ -29,7 +31,65 @@
 
 namespace mc2::net {
 namespace {
-enum class Wire : std::uint8_t { Hello = 1, Sync, Timing, Loaded, Application };
+enum class Wire : std::uint8_t { Hello = 1, Sync, Timing, Loaded, Application, Secret, Signed };
+enum class Kind : std::uint8_t { Request, Challenge, Proof, Accepted, Data, Ping, Pong, Leave, Receipt, Desync, Close, Room };
+using Nonce = std::array<std::uint8_t, 16>;
+struct Stamp {
+    std::uint32_t version{}, role{}, generation{};
+    Nonce guest{}, host{};
+    std::uint64_t sequence{};
+    std::uint8_t kind{};
+    void fields(save::Archive& a) { a(version, role, generation, guest, host, sequence, kind); }
+};
+struct Channel {
+    save::Digest secret{};
+    Stamp id{};
+    std::uint64_t tx = 0, rx = 0;
+    save::Bytes sign(Kind kind, std::span<const std::uint8_t> data = {}) {
+        Stamp stamp = id;
+        stamp.kind = static_cast<std::uint8_t>(kind);
+        if (kind >= Kind::Data) stamp.sequence = ++tx;
+        save::Archive a;
+        stamp.fields(a);
+        auto bytes = a.bytes();
+        bytes.insert(bytes.end(), data.begin(), data.end());
+        const auto mac = turncrypto::hmacSha1(secret, bytes);
+        bytes.insert(bytes.end(), mac.begin(), mac.end());
+        return bytes;
+    }
+    bool verify(std::span<const std::uint8_t>& bytes, Stamp& stamp) const {
+        constexpr auto n = turncrypto::Mac{}.size();
+        if (bytes.size() < n || !turncrypto::equal(bytes.last(n), turncrypto::hmacSha1(secret, bytes.first(bytes.size() - n)))) return false;
+        bytes = bytes.first(bytes.size() - n);
+        save::Archive a(bytes);
+        stamp.fields(a);
+        if (!a.good() || stamp.version != id.version || stamp.role != (id.role ^ 1u)) return false;
+        bytes = bytes.last(a.remaining());
+        return true;
+    }
+    bool matches(const Stamp& stamp) const {
+        return stamp.generation == id.generation && stamp.guest == id.guest && stamp.host == id.host;
+    }
+    bool accept(const Stamp& stamp) {
+        if (!matches(stamp) || stamp.sequence != rx + 1) return false;
+        ++rx;
+        return true;
+    }
+};
+struct Outage {
+    std::uint32_t since{}, heard{}, ping{}, pong{}, started{};
+    unsigned attempt{};
+    bool active{}, expired{};
+    void lost(std::uint32_t now) {
+        if (!active) since = now;
+        active = true;
+        started = now;
+    }
+    unsigned left(std::uint32_t now) const {
+        return !active || now - since >= 60000 ? 0 : 60 - (now - since) / 1000;
+    }
+    bool silent(std::uint32_t now) const { return now - heard >= 4000; }
+};
 }
 std::vector<std::string> lanAddresses() { return platform::LocalIpv4Addresses(); }
 std::string allInterfacesEndpoint(std::string_view endpoint) {
@@ -54,7 +114,63 @@ void fields(save::Archive& a, Identity& id) {
         if (archive.reading()) component.name.assign(name.begin(), name.end());
         archive(component.digest);
     });
+    // Display text only: the name is cleaned again on receipt (24 characters, caught control and broken UTF-8 bytes dropped).
+    std::vector<std::uint8_t> playerName(id.playerName.begin(), id.playerName.end());
+    a.sequence(playerName, 96);
+    if (a.reading()) id.playerName = lobbyCleanText(std::string(playerName.begin(), playerName.end()), 24);
+    std::vector<std::uint8_t> packs(id.packs.begin(), id.packs.end());   // display text too: cleaned again on receipt
+    a.sequence(packs, 400);
+    if (a.reading()) id.packs = cleanPacks(std::string(packs.begin(), packs.end()));
+    a(id.dataKb);
 }
+}
+std::string cleanPacks(std::string_view text) {
+    std::string result;
+    unsigned entries = 0;
+    for (std::size_t begin = 0; begin < text.size() && entries < 16;) {
+        auto end = text.find(';', begin);
+        if (end == text.npos) end = text.size();
+        const auto entry = text.substr(begin, end - begin);
+        begin = end + 1;
+        const bool plain = !entry.empty() && entry.size() <= 64 && std::ranges::all_of(entry, [](char c) {
+            return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '.' || c == '-' || c == '=';
+        });
+        if (!plain || result.size() + entry.size() + 1 > 400) continue;   // a spoiled entry is dropped, not repaired
+        result += std::string(entry) + ';';
+        ++entries;
+    }
+    return result;
+}
+std::string packsDifference(std::string_view own, std::string_view other) {
+    const auto parse = [](std::string_view list) {
+        std::map<std::string, std::string> packs;
+        for (std::size_t begin = 0; begin < list.size();) {
+            auto end = list.find(';', begin);
+            if (end == list.npos) end = list.size();
+            const auto entry = list.substr(begin, end - begin);
+            const auto eq = entry.find('=');
+            packs[std::string(entry.substr(0, eq))] = eq == entry.npos ? std::string() : std::string(entry.substr(eq + 1));
+            begin = end + 1;
+        }
+        return packs;
+    };
+    const auto mine = parse(own), theirs = parse(other);
+    std::string missingHere, missingThere, differs;
+    const auto add = [](std::string& list, const std::string& name) {
+        if (list.size() < 60) list += (list.empty() ? "" : ", ") + name;
+        else if (!list.ends_with("...")) list += ", ...";
+    };
+    for (const auto& [name, version] : theirs) {
+        const auto found = mine.find(name);
+        if (found == mine.end()) add(missingHere, name);
+        else if (found->second != version) add(differs, name);
+    }
+    for (const auto& [name, version] : mine) if (!theirs.contains(name)) add(missingThere, name);
+    std::string text;
+    if (!missingHere.empty()) text += " You do not have: " + missingHere + ".";
+    if (!missingThere.empty()) text += " The other player does not have: " + missingThere + ".";
+    if (!differs.empty()) text += " A different version on each PC: " + differs + ".";
+    return text.empty() ? text : "The two players use other mods." + text;
 }
 std::string digestText(const save::Digest& digest) {
     constexpr char hex[] = "0123456789abcdef";
@@ -83,9 +199,15 @@ std::string versionsDiffer(std::uint32_t own, std::uint32_t other) {
     return "The two players have different versions of the game (this PC: " + std::to_string(own) + ", other PC: " +
         std::to_string(other) + "). Install the same version on both PCs.";
 }
+std::string playerDisplayName(std::string_view name, bool host) {
+    const std::string clean = lobbyCleanText(name, 24);
+    return clean.empty() ? std::string(host ? "Host" : "Player 2") : clean;
+}
 save::Bytes hello(const Identity& identity, std::uint32_t version) {
     save::Archive a;
     auto id = identity;
+    id.playerName = lobbyCleanText(identity.playerName, 24);
+    id.packs = cleanPacks(identity.packs);
     auto tag = magic;
     a(tag, version);
     fields(a, id);
@@ -503,53 +625,145 @@ SimFiles SimTransfer::readFiles() const {
     return result;
 }
 bool LobbyState::isPacket(std::span<const std::uint8_t> packet) {
-    return packet.size() >= 4 && packet[0] >= 1 && packet[0] <= 3 &&
+    return packet.size() >= 4 && packet[0] >= 1 && packet[0] <= 6 &&
         packet[1] == 'B' && packet[2] == 'O' && packet[3] == 'L';
+}
+namespace {
+constexpr std::uint32_t lobbyReadyKind = 0x4c4f4201, lobbyOfferKind = 0x4c4f4202, lobbyStartKind = 0x4c4f4203,
+    lobbyCancelKind = 0x4c4f4204, lobbyGoKind = 0x4c4f4205, lobbyGoAckKind = 0x4c4f4206;
+save::Bytes lobbyNumber(std::uint32_t kind, std::uint32_t number) {
+    save::Archive a;
+    a(kind, number);
+    return a.bytes();
+}
+}
+void LobbyState::stopCount() {
+    counting = goSent_ = false;
+}
+unsigned LobbyState::secondsLeft(Clock::time_point now) const {
+    if (!counting || now >= deadline) return 0;
+    return static_cast<unsigned>(std::chrono::ceil<std::chrono::seconds>(deadline - now).count());
 }
 save::Bytes LobbyState::offer() {
     if (!hosting) return {};
     save::Archive a;
-    std::uint32_t kind = 0x4c4f4202;
+    std::uint32_t kind = lobbyOfferKind;
     std::vector<std::uint8_t> name(mission.begin(), mission.end());
-    a(kind); a.sequence(name, 32);
+    ++revision;
+    a(kind); a.sequence(name, 32); a(revision, rules.difficulty, rules.unlimitedAmmo);
     offered = true;
     return a.bytes();
 }
+save::Bytes LobbyState::change(std::string_view newMission, Rules newRules) {
+    if (!hosting || !offered || started || committed() || !error.empty()) return {};
+    if (newMission == mission && newRules == rules) return {};
+    if (counting) outbox.push_back(lobbyNumber(lobbyCancelKind, proposal));
+    stopCount();
+    mission = std::string(newMission);
+    rules = newRules;
+    localReady = peerReady = false;
+    return offer();
+}
 save::Bytes LobbyState::ready(bool value) {
-    if (!offered || started || !error.empty()) return {};
+    if (!offered || started || committed() || !error.empty()) return {};
     localReady = value;
+    if (!value && counting) {
+        // Within the count: the host is told with this mark, and stops the start on both sides.
+        if (hosting) outbox.push_back(lobbyNumber(lobbyCancelKind, proposal));
+        stopCount();
+    }
     save::Archive a;
-    std::uint32_t kind = 0x4c4f4201;
-    a(kind, value);
+    std::uint32_t kind = lobbyReadyKind;
+    a(kind, value, revision);
     return a.bytes();
 }
-save::Bytes LobbyState::start() {
+save::Bytes LobbyState::start(Clock::time_point now) {
     if (!hosting || !canStart()) return {};
-    started = true;
+    counting = true;
+    goSent_ = false;
+    ++proposal;
+    deadline = now + std::chrono::seconds(countdownSeconds);
     save::Archive a;
-    std::uint32_t kind = 0x4c4f4203;
-    a(kind);
+    std::uint32_t kind = lobbyStartKind;
+    a(kind, proposal, revision);
     return a.bytes();
 }
-void LobbyState::receive(std::span<const std::uint8_t> packet) {
+void LobbyState::advance(Clock::time_point now) {
+    if (!hosting || !counting || goSent_ || now < deadline || !error.empty()) return;
+    goSent_ = true;
+    outbox.push_back(lobbyNumber(lobbyGoKind, proposal));
+}
+void LobbyState::receive(std::span<const std::uint8_t> packet, Clock::time_point now) {
     if (!error.empty()) return;
     save::Archive a(packet);
     std::uint32_t kind = 0;
     a(kind);
-    if (kind == 0x4c4f4202 && !hosting && !offered) {
+    if (kind == lobbyOfferKind && !hosting) {
         std::vector<std::uint8_t> name;
         a.sequence(name, 32);
+        std::uint32_t number = 0, difficulty = 0, ammo = 0;
+        a(number, difficulty, ammo);
         const std::string selected(name.begin(), name.end());
         if (selected.size() != 6 || selected.substr(0, 4) != "mc2_" ||
             selected.substr(4) < "01" || selected.substr(4) > "24" ||
             selected.find_first_not_of("0123456789", 4) != selected.npos) a.reject("stock mission required");
-        if (a.finish()) { mission = selected; offered = true; return; }
-    } else if (kind == 0x4c4f4201 && offered) {
+        if (number <= revision || !validMatchSettings(difficulty, ammo)) a.reject("lobby offer out of order");
+        if (!started && a.finish()) {
+            mission = selected;
+            rules = {difficulty, ammo};
+            revision = number;
+            offered = true;
+            localReady = peerReady = false;   // another offer: both decide again
+            stopCount();
+            return;
+        }
+    } else if (kind == lobbyReadyKind && offered) {
         bool value = false;
-        a(value);
-        if (a.finish()) { if (!started) peerReady = value; return; }
-    } else if (kind == 0x4c4f4203 && !hosting && offered && peerReady && !started) {
-        if (a.finish()) { started = true; return; }
+        std::uint32_t number = 0;
+        a(value, number);
+        if (a.finish()) {
+            if (started || number != revision) return;   // a mark for an offer that is gone, or after the commitment
+            peerReady = value;
+            if (!value && counting) {
+                // The guest's mark is the host's to act on; the host's own is only a notice of the stop.
+                if (hosting) outbox.push_back(lobbyNumber(lobbyCancelKind, proposal));
+                stopCount();
+            }
+            return;
+        }
+    } else if (kind == lobbyStartKind && !hosting && offered && peerReady && localReady && !started && !counting) {
+        std::uint32_t number = 0, offerNumber = 0;
+        a(number, offerNumber);
+        if (a.finish() && offerNumber == revision) {
+            counting = true;
+            proposal = number;
+            deadline = now + std::chrono::seconds(countdownSeconds);
+            return;
+        }
+    } else if (kind == lobbyStartKind && !hosting && offered && !started) {
+        return;   // a start of an offer this player no longer agrees to: the answer to the go stops it
+    } else if (kind == lobbyCancelKind && !hosting) {
+        std::uint32_t number = 0;
+        a(number);
+        if (a.finish()) { if (counting && number == proposal) stopCount(); return; }
+    } else if (kind == lobbyGoKind && !hosting) {
+        std::uint32_t number = 0;
+        a(number);
+        if (a.finish()) {
+            if (counting && number == proposal && localReady && peerReady && !started) {
+                started = true;
+                counting = false;
+                outbox.push_back(lobbyNumber(lobbyGoAckKind, number));
+            }
+            return;
+        }
+    } else if (kind == lobbyGoAckKind && hosting) {
+        std::uint32_t number = 0;
+        a(number);
+        if (a.finish()) {
+            if (counting && goSent_ && number == proposal && localReady && peerReady && !started) { started = true; counting = false; }
+            return;
+        }
     }
     error = "MP invalid lobby message or premature start";
 }
@@ -614,6 +828,43 @@ std::optional<LinkSetup::Control> LinkSetup::receive(Control message, std::uint3
     stop("MP invalid timing negotiation");
     return {};
 }
+#ifdef MC2_NET_RUNTIME_TESTS
+bool testResumeChannel() {
+    Channel a, b;
+    a.id.role = 1;
+    turncrypto::randomBytes(a.secret);
+    b.secret = a.secret;
+    turncrypto::randomBytes(a.id.guest);
+    turncrypto::randomBytes(a.id.host);
+    b.id.guest = a.id.guest;
+    b.id.host = a.id.host;
+    Stamp stamp;
+    const auto read = [&](std::span<const std::uint8_t> bytes) { return b.verify(bytes, stamp) && b.matches(stamp); };
+    const auto proof = a.sign(Kind::Proof);
+    if (!read(proof)) return false;
+    b.secret[0] ^= 1;
+    if (read(proof)) return false;
+    b.secret = a.secret;
+    ++b.id.host[0];
+    if (read(proof)) return false;
+    --b.id.host[0];
+    const auto record = a.sign(Kind::Data);
+    if (!read(record) || !b.accept(stamp) || b.accept(stamp)) return false;
+    ++b.id.generation;
+    return !read(record) && !read(proof);
+}
+bool testResumeClock() {
+    Outage g;
+    if (g.silent(3999) || !g.silent(4000)) return false;
+    g.lost(4000);
+    if (g.left(4000) != 60) return false;
+    g.lost(45000);
+    if (g.left(63999) != 1 || g.left(64000)) return false;
+    g.active = false;
+    g.lost(65000);
+    return g.left(65000) == 60;
+}
+#endif
 struct Session::Impl {
     // open() initializes before publishing to worker; destruction joins before cleanup.
     // mutex protects every field below, all ENet calls, setup, identity and packet queues.
@@ -628,6 +879,15 @@ struct Session::Impl {
     bool localLoaded = false, loadedSent = false, missionTransportReady = false;
     ENetHost* host = nullptr;
     ENetPeer* peer = nullptr;
+    // The match's link to the same partner: the secret of the first handshake, the identity of the live link and the one being offered.
+    Channel channel, offer;
+    Outage gap;
+    ENetAddress original{};
+    bool keyed = false, signedLink = false, probing = false, leaving = false, offerLive = false, markerPending = false;
+    bool terminalSent = false, terminalAcked = false;
+    // Back to the waiting room after a mission: each game says so with a signed record. Only when this game has sent its own and has
+    // read the other's does the link go back to what it was before the mission (unsigned records, no load barrier), on both sides at once.
+    bool roomWanted = false, roomSent = false, peerRoom = false, roomDone = false;
     Identity identity;
     std::optional<Identity> peerIdentity;
     std::unique_ptr<SimTransfer> transfer;
@@ -649,6 +909,8 @@ struct Session::Impl {
     void dropVisitor() {
         peer = nullptr;
         peerIdentity.reset();
+        channel = {};
+        keyed = false;
         transferStarted = transferReady = false;
         loadProgress = {};
         if (transfer) {
@@ -734,7 +996,7 @@ struct Session::Impl {
         std::unique_lock lock(mutex);
         closing = true;
         teardownDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeouts.teardown);
-        if (peer && peer->state != ENET_PEER_STATE_DISCONNECTED) enet_peer_disconnect_later(peer, closeCode);
+        if (peer && peer->state != ENET_PEER_STATE_DISCONNECTED) enet_peer_disconnect_later(peer, signedLink && !leaving ? Session::closeLeft : closeCode);
         while (peer && peer->state != ENET_PEER_STATE_DISCONNECTED) {
             service(lock);
             if (peer->state != ENET_PEER_STATE_DISCONNECTED)
@@ -752,7 +1014,9 @@ struct Session::Impl {
     }
     void fail(std::string message, std::uint32_t code = Session::closeFault) {
         if (!error.empty()) return;
+        if (signedLink && !probing && !leaving && peer) { leaving = true; save::Archive a; a(code); secure(Kind::Close, a.bytes()); }
         error = std::move(message);
+        // A deliberate end of this game is no lost link: the other game gets the reason as a signed record, ahead of the disconnect.
         setup.stop(error);
         teardownDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeouts.teardown);
         if (peer) { enet_peer_disconnect(peer, code); enet_host_flush(host); }
@@ -767,6 +1031,165 @@ struct Session::Impl {
         if (enet_peer_send(peer, bulk ? 1 : 0, outgoing) < 0) {
             enet_packet_destroy(outgoing); fail("ENet send failed");
         }
+    }
+    static bool endRecord(std::span<const std::uint8_t> bytes) {
+        return bytes.size() >= 4 && bytes[0] == 3 && !bytes[1] && !bytes[2] && !bytes[3];   // the match end of Lockstep
+    }
+    void secure(Kind kind, std::span<const std::uint8_t> data = {}) {
+        if (peer) transmit(channel.sign(kind, data), Wire::Signed);
+    }
+    void offered(Kind kind) {
+        if (peer) transmit(offer.sign(kind), Wire::Signed);
+    }
+    // The first moment both games are loaded: from here every record is signed with the secret of the first handshake.
+    void enterMission() {
+        if (signedLink || !loadEpoch || !loaded() || !error.empty()) return;
+        if (!keyed || !peer) { fail("MP missing session secret"); return; }
+        channel.id.version = version;
+        channel.id.role = setup.hosting ? 0u : 1u;
+        channel.tx = channel.rx = 0;
+        original = peer->address;
+        gap = {};
+        gap.heard = gap.ping = gap.pong = enet_time_get();
+        probing = leaving = markerPending = terminalSent = terminalAcked = false;
+        signedLink = missionTransportReady = true;
+    }
+    void toRoom() {
+        signedLink = missionTransportReady = probing = leaving = markerPending = offerLive = false;
+        loadEpoch = peerLoadedEpoch = 0;
+        localLoaded = loadedSent = false;
+        terminalSent = terminalAcked = false;
+        roomWanted = roomSent = peerRoom = false;
+        roomDone = true;
+        gap = {};
+        loadProgress = {};
+        received.clear();   // records of the mission that is over
+        queuedBytes = 0;
+    }
+    // On a lost link the record waits: the game that wants the room says so as soon as the link is back.
+    void sendRoom() {
+        if (!roomWanted || roomSent || !signedLink || probing || leaving || !peer || !error.empty()) return;
+        secure(Kind::Room);
+        roomSent = true;
+        if (peerRoom) toRoom();
+    }
+    void lose(std::uint32_t now) {
+        if (peer) enet_peer_reset(peer);
+        peer = nullptr;
+        gap.lost(now);
+        probing = true;
+        offerLive = markerPending = false;
+    }
+    void monitor(std::uint32_t now) {
+        sendRoom();
+        if (!signedLink || leaving) return;
+        if (gap.active && !gap.left(now)) {
+            gap.expired = true;
+            fail("MP peer disconnected", Session::closeLost);   // the other game ends as it lost the link, not as a fault
+            return;
+        }
+        if (probing) {
+            // A visitor that does not prove itself within three seconds frees the only place again.
+            if (peer && now - gap.started >= 3000) lose(now);
+            if (!setup.hosting && !peer && now - gap.started >= 250 && !(nat.route && nat.route->failed())) {
+                connectTo(original);
+                gap.started = now;
+            }
+        } else if (gap.silent(now)) lose(now);
+        else if (now - gap.ping >= 1000) {
+            gap.ping = now;
+            save::Archive a;
+            a(now);
+            secure(Kind::Ping, a.bytes());
+        }
+    }
+    // A new ENet connection while the match is paused: only the same address as the first one may try, and nothing changes until
+    // the proof of the secret is through.
+    void candidate(ENetPeer* visitor, unsigned protocol) {
+        if (!probing || (peer && peer != visitor) || visitor->address.host != original.host || visitor->address.port != original.port ||
+            (setup.hosting && protocol != version)) { enet_peer_reset(visitor); return; }
+        peer = visitor;
+        gap.started = enet_time_get();
+        offerLive = false;
+        if (!setup.hosting) {
+            offer = channel;
+            turncrypto::randomBytes(offer.id.guest);
+            offered(Kind::Request);
+        }
+    }
+    void resumed(std::uint32_t now) {
+        channel.id = offer.id;
+        channel.tx = channel.rx = 0;
+        probing = offerLive = false;
+        roomSent = false;   // a Room record of the old link may have been lost with it
+        gap.heard = gap.ping = gap.pong = now;
+        ++gap.attempt;
+        markerPending = true;
+        if (received.size() >= maxQueuedPackets) fail("MP receive queue exceeds limit");
+        else received.emplace_back();   // the empty record: what came before is the old link's, what follows the new one's
+    }
+    // One signed record of the paused or the running match. True: `bytes` is now a game record for the caller.
+    bool verified(std::span<const std::uint8_t>& bytes) {
+        Stamp stamp;
+        enterMission();   // the other game can be through its barrier, and signing, before this worker saw the end of its own
+        if (!keyed || !signedLink || !peer || !channel.verify(bytes, stamp)) return false;
+        const auto kind = static_cast<Kind>(stamp.kind);
+        const auto now = enet_time_get();
+        if (probing) {
+            if (stamp.sequence || !bytes.empty()) return false;
+            const auto& id = channel.id;
+            if (setup.hosting) {
+                if (kind == Kind::Request) {
+                    if (stamp.generation > id.generation || stamp.guest == id.guest) return false;
+                    offer = channel;
+                    offer.id.guest = stamp.guest;
+                    turncrypto::randomBytes(offer.id.host);
+                    offer.id.generation = id.generation + 1;
+                    offerLive = true;
+                    offered(Kind::Challenge);
+                } else if (kind == Kind::Proof && offerLive && offer.matches(stamp)) {
+                    offered(Kind::Accepted);
+                    resumed(now);
+                }
+            } else if (kind == Kind::Challenge) {
+                if (stamp.guest != offer.id.guest || stamp.generation <= id.generation) return false;
+                offer.id.generation = stamp.generation;
+                offer.id.host = stamp.host;
+                offerLive = true;
+                offered(Kind::Proof);
+            } else if (kind == Kind::Accepted && offerLive && offer.matches(stamp)) resumed(now);
+            return false;
+        }
+        if (kind < Kind::Data || !channel.accept(stamp)) return false;
+        if (kind == Kind::Data) {
+            if (endRecord(bytes)) secure(Kind::Receipt);
+            return true;
+        }
+        if (kind == Kind::Close) {
+            save::Archive a(bytes);
+            std::uint32_t code{};
+            a(code);
+            if (a.finish()) peerCloseCode = code;
+            leaving = true;
+            fail("MP peer disconnected", Session::closeLeft);
+        } else if (kind == Kind::Room) {
+            peerRoom = true;
+            if (roomSent) toRoom();
+        } else if (kind == Kind::Leave || kind == Kind::Desync) {
+            peerCloseCode = kind == Kind::Leave ? Session::closeLeft : Session::closeDesync;
+            leaving = true;
+            fail("MP peer disconnected");
+        } else if (kind == Kind::Ping) secure(Kind::Pong, bytes);
+        else if (kind == Kind::Pong) {
+            save::Archive a(bytes);
+            std::uint32_t when{};
+            a(when);
+            if (a.finish() && now - when < 4000 && when > gap.pong) {   // an answer to a ping of this link, newer than the last one
+                gap.pong = when;
+                gap.heard = now;
+            }
+        } else if (kind == Kind::Receipt) terminalAcked = true;
+        return false;
     }
     void control(std::optional<LinkSetup::Control> message) {
         if (!message) return;
@@ -837,7 +1260,7 @@ void Session::Impl::connectTo(const ENetAddress& address) {
 void Session::Impl::start(ENetAddress* bind, ENetAddress* connect, bool meeting) {
     host = enet_host_create(bind, 1, 2, 0, 0);
     if (!host) throw std::runtime_error("ENet host creation failed");
-    host->maximumPacketSize = maxPacketBytes + 1;
+    host->maximumPacketSize = maxPacketBytes + 96;
     host->maximumWaitingData = 8 * 1024 * 1024;
     if (meeting) {
         host->intercept = &Impl::intercept;
@@ -865,7 +1288,8 @@ void Session::Impl::natPump() {
     if (nat.route && turnServer.port) nat.route->server(turnServer);
     for (const auto& datagram : nat.step(enet_time_get())) rawSend(host, datagram);
     if (nat.route && nat.route->failed()) {
-        if (nat.route->connectedAlready()) fail(nat.route->reason());   // a relay lost mid-match: its own plain sentence
+        // A relay allocation cannot be replaced by a resume over the original route: its own reason ends the match.
+        if (signedLink || nat.route->connectedAlready()) fail(nat.route->reason());
         return;
     }
     if (nat.route && nat.route->route() == RelayPath::Route::Relay) host->mtu = relayMtu;   // before ENet connects: the smaller of the two is used
@@ -1061,13 +1485,20 @@ void Session::Impl::service(std::unique_lock<std::mutex>& lock) {
         return;
     }
     s.natPump();
+    s.monitor(enet_time_get());
+    if (!s.error.empty()) return;
     ENetEvent event{};
     // Nonblocking, bounded work; frames and the owner desktop keep running during a stall.
     for (unsigned count = 0; count < 128; ++count) {
         const auto result = enet_host_service(s.host, &event, 0);
-        if (result < 0) { s.fail("ENet service failed"); break; }
+        if (result < 0) {
+            if (s.signedLink) s.lose(enet_time_get());
+            else s.fail("ENet service failed");
+            break;
+        }
         if (!result) break;
         if (event.type == ENET_EVENT_TYPE_CONNECT) {
+            if (s.signedLink) { s.candidate(event.peer, event.data); continue; }
             if (s.setup.hosting && event.data != s.version) {
                 // Repeated until the visitor answers, a single datagram can get lost. The host has one place, so not for long.
                 enet_peer_timeout(event.peer, 8, 2000, 4000);
@@ -1086,8 +1517,26 @@ void Session::Impl::service(std::unique_lock<std::mutex>& lock) {
             if (event.peer != s.peer) { enet_packet_destroy(event.packet); continue; }
             s.progressAt = std::chrono::steady_clock::now();
             const std::span<const std::uint8_t> frame(event.packet->data, event.packet->dataLength);
-            const auto type = frame.empty() ? Wire{} : static_cast<Wire>(frame[0]);
-            const auto packet = frame.empty() ? frame : frame.subspan(1);
+            auto type = frame.empty() ? Wire{} : static_cast<Wire>(frame[0]);
+            auto packet = frame.empty() ? frame : frame.subspan(1);
+            if (type == Wire::Signed) {
+                if (!s.verified(packet)) {
+                    enet_packet_destroy(event.packet);
+                    if (!s.error.empty()) break;
+                    continue;
+                }
+                type = Wire::Application;
+            } else if (type == Wire::Secret && !s.setup.hosting && s.peerIdentity && !s.keyed &&
+                       packet.size() == s.channel.secret.size()) {
+                std::copy(packet.begin(), packet.end(), s.channel.secret.begin());
+                s.keyed = true;
+                enet_packet_destroy(event.packet);
+                continue;
+            } else if (type == Wire::Application && s.loadEpoch && s.peerLoadedEpoch == s.loadEpoch) {
+                // Once the barrier is through, a record that is not signed is nobody's.
+                enet_packet_destroy(event.packet);
+                continue;
+            }
             if (type == Wire::Sync && s.transferStarted && !s.transferReady) {
                     // The worker owns the unfinished transfer; publish readiness only after relocking.
                     save::Bytes reply;
@@ -1104,7 +1553,17 @@ void Session::Impl::service(std::unique_lock<std::mutex>& lock) {
             } else if (type == Wire::Hello && s.setup.phase == LinkSetup::Phase::Identity && !s.transferStarted) {
                     Identity accepted;
                     auto mismatch = checkHello(packet, s.identity, &accepted, s.version);
-                    if (mismatch.empty()) { s.peerIdentity = std::move(accepted); s.refusal.clear(); }
+                    if (mismatch.empty()) {
+                        s.peerIdentity = std::move(accepted);
+                        s.refusal.clear();
+                        if (s.setup.hosting) {
+                            // Sent in clear on purpose: it keeps an outsider out of the resume (continuity of the same partner),
+                            // it does not prove identity against somebody who watched this handshake.
+                            turncrypto::randomBytes(s.channel.secret);
+                            s.transmit(s.channel.secret, Wire::Secret);
+                            s.keyed = true;
+                        }
+                    }
                     else s.refuse(refusalText(mismatch, s.version, s.setup.hosting));
                     if (!mismatch.empty() && s.setup.hosting) {
                         enet_peer_disconnect_later(s.peer, s.version);
@@ -1140,6 +1599,10 @@ void Session::Impl::service(std::unique_lock<std::mutex>& lock) {
             if (!s.error.empty()) break;
         } else if (event.type == ENET_EVENT_TYPE_DISCONNECT) {
             if (event.peer != s.peer) continue;
+            if (s.signedLink && !s.leaving && s.error.empty() && event.data == Session::closeLost) {   // a close code is the other game ending on purpose: it never comes back
+                s.lose(enet_time_get());
+                continue;
+            }
             // The other loader can stall before the timing probes even start.
             if (event.data == Session::closeLoadStall && (s.transferReady || s.setup.phase == LinkSetup::Phase::Ready)) {
                 s.peerCloseCode = event.data;
@@ -1218,9 +1681,7 @@ void Session::Impl::service(std::unique_lock<std::mutex>& lock) {
             s.transmit(a.bytes(), Wire::Loaded);
             s.loadedSent = true;
         }
-        if (s.loaded() && !s.missionTransportReady) {
-            s.missionTransportReady = true;
-        }
+        if (s.loaded() && !s.missionTransportReady) s.enterMission();
     }
     enet_host_flush(s.host);
 }
@@ -1232,6 +1693,7 @@ std::vector<save::Bytes> Session::pump() {
     std::vector<save::Bytes> received;
     received.swap(s.received);
     s.queuedBytes = 0;
+    s.markerPending = false;   // the replacement is handed over: what the game sends from now on is for the new link
     return received;
 }
 void Session::send(std::span<const std::uint8_t> packet) {
@@ -1240,8 +1702,27 @@ void Session::send(std::span<const std::uint8_t> packet) {
     if (!s.error.empty()) return;
     if (s.setup.phase != LinkSetup::Phase::Ready) { s.fail("MP session is not connected"); return; }
     if (packet.empty() || packet.size() > maxPacketBytes) { s.fail("invalid MP packet size"); return; }
-    s.transmit(packet);
+    s.enterMission();   // connected() turns true before the worker's next round: the first record already goes out signed
+    if (!s.error.empty()) return;
+    if (s.signedLink) {
+        if (Impl::endRecord(packet)) s.terminalSent = true;
+        // Not on a lost link, nor before the game took the replacement over: the sender's own history sends it again after the proof.
+        if (s.probing || s.markerPending || s.leaving) return;
+        s.secure(Kind::Data, packet);
+    } else s.transmit(packet);
     enet_host_flush(s.host);
+}
+Session::Recovery Session::recovery() const {
+    std::lock_guard lock(impl_->mutex);
+    const auto& s = *impl_;
+    const bool open = s.gap.active && !s.gap.expired && s.error.empty();
+    return {open ? (std::max)(1u, s.gap.left(enet_time_get())) : 0u, s.probing ? 0u : s.gap.attempt, s.gap.expired,
+        !s.terminalSent || s.terminalAcked};
+}
+void Session::recovered(unsigned attempt) {
+    std::lock_guard lock(impl_->mutex);
+    auto& s = *impl_;
+    if (s.gap.active && !s.probing && s.gap.attempt == attempt) s.gap.active = false;
 }
 void Session::useProtocol(std::uint32_t version) { std::lock_guard lock(impl_->mutex); impl_->version = version; }
 std::optional<Session::Refusal> Session::lastRefusal() const {
@@ -1345,10 +1826,23 @@ void Session::missionLoading(bool loading) {
     std::lock_guard lock(impl_->mutex);
     if (loading) {
         impl_->loadProgress = {};
+        impl_->roomDone = impl_->roomWanted = impl_->roomSent = impl_->peerRoom = false;
         ++impl_->loadEpoch;
+        impl_->gap = {};
+        impl_->signedLink = impl_->probing = impl_->leaving = impl_->markerPending = false;
+        impl_->terminalSent = impl_->terminalAcked = false;
         impl_->localLoaded = impl_->loadedSent = impl_->missionTransportReady = false;
     } else impl_->localLoaded = true;
 }
+void Session::leaveMission() {
+    std::lock_guard lock(impl_->mutex);
+    auto& s = *impl_;
+    if (!s.signedLink || !s.error.empty() || s.roomDone) return;
+    s.roomWanted = true;
+    s.sendRoom();
+    enet_host_flush(s.host);
+}
+bool Session::inRoom() const { std::lock_guard lock(impl_->mutex); return impl_->roomDone && impl_->error.empty(); }
 void Session::loadCheckpoint() {
     std::lock_guard lock(impl_->mutex);
     impl_->loadProgress = std::chrono::steady_clock::now();
@@ -1359,7 +1853,17 @@ std::uint32_t Session::jitter() const { std::lock_guard lock(impl_->mutex); retu
 std::uint32_t Session::measuredRtt() const { std::lock_guard lock(impl_->mutex); return impl_->setup.rtt; }
 std::uint32_t Session::measuredJitter() const { std::lock_guard lock(impl_->mutex); return impl_->setup.jitter; }
 std::string Session::error() const { std::lock_guard lock(impl_->mutex); return impl_->error; }
-void Session::closeWith(std::uint32_t code) { std::lock_guard lock(impl_->mutex); impl_->closeCode = code; }
+void Session::closeWith(std::uint32_t code) {
+    auto& s = *impl_;
+    std::lock_guard lock(s.mutex);
+    s.closeCode = code;
+    s.leaving = true;
+    if (s.signedLink && !s.probing && s.peer && s.error.empty()) {
+        if (code == closeLeft || code == closeDesync) s.secure(code == closeLeft ? Kind::Leave : Kind::Desync);
+        else { save::Archive a; a(code); s.secure(Kind::Close, a.bytes()); }
+        enet_host_flush(s.host);
+    }
+}
 std::uint32_t Session::peerCloseCode() const { std::lock_guard lock(impl_->mutex); return impl_->peerCloseCode; }
 bool Session::transportClosed() const {
     std::lock_guard lock(impl_->mutex);

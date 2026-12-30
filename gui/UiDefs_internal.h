@@ -93,6 +93,7 @@ struct UiElement {
     Rect rect0, textRect0;        // authored rects, kept by the first setElementRect so a relayout is always from the authored values
     bool hasRect0 = false;
     bool forceDisabled = false;   // runtime grey-out for defs-only buttons (no legacy aButton)
+    bool lookDisabled = false;    // grey-out look only: the button still takes clicks and keyboard focus
     bool fromAnimation = false;
     bool outline = false;
     bool textOutline = false;   // legacy aButton data.outlineText: draw a hollow

@@ -519,7 +519,7 @@ GuiButton {
     controlModel = "composite_hit_art_text_v1"
     linkedLayers = "hit,art,text"
     editMode = "linked_control_with_independent_text"
-    textRect = "33,550,85,30"
+    textRect = "19,550,99,30"
     textRectMode = "explicit_legacy"
     textLegacyId = 27101
     textKey = "legacy.mc2res.27101"
@@ -550,9 +550,9 @@ GuiButton {
     textAnchor = "center"
     legacyTextAlignmentSource = "aButton::init default Alignment=2"
     wrapText = false
-    textX = 33
+    textX = 19
     textY = 550
-    textWidth = 85
+    textWidth = 99
     textHeight = 30
     legacyTextRectSource = "XTextLocation/YTextLocation/TextWidth/TextHeight"
     normalTextColorArgb = "0xff005392"
@@ -669,7 +669,7 @@ GuiButton {
     controlModel = "composite_hit_art_text_v1"
     linkedLayers = "hit,art,text"
     editMode = "linked_control_with_independent_text"
-    textRect = "680,550,85,30"
+    textRect = "680,550,100,30"
     textRectMode = "explicit_legacy"
     textLegacyId = 27100
     textKey = "legacy.mc2res.27100"
@@ -702,7 +702,7 @@ GuiButton {
     wrapText = false
     textX = 680
     textY = 550
-    textWidth = 85
+    textWidth = 100
     textHeight = 30
     legacyTextRectSource = "XTextLocation/YTextLocation/TextWidth/TextHeight"
     normalTextColorArgb = "0xff005392"

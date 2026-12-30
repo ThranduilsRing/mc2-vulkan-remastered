@@ -6,9 +6,15 @@
 #include "../GuiRuntime/GraphicsPanelLayout.h"
 #include "../GameOS/gameos/tune_mode_state.h"
 #include "../mclib/ui_chrome_sheets.h"
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <string>
+#include <vector>
 #include "Gates/gate.h"
+#include "../3rdparty/imgui/imgui.h"
+#include "PlayerChrome.h"
+#include "PlayerChrome.inl"
 
 namespace uidefs_detail {
 
@@ -413,9 +419,22 @@ void renderTextElement(UiElement& e, int xOffset, int yOffset, unsigned int colo
         return;
 
     const Rect& local = e.hasTextRect ? e.textRect : e.rect;
-    const FRect r = scaledRect(local, xOffset, yOffset, s);
+    FRect r = scaledRect(local, xOffset, yOffset, s);
     int fontPx = scaledFontSize(e.fontSize, s);
-    if (readableOptionsPageKey(e.key)) {
+    if (e.key == "game.mcl_gamerules.text.description") {
+        // Only the left column owns help. Grow upwards as far as y=424, below AMMUNITION.
+        r.h -= 6.0f * s.sy;   // finish four units above the steel at y=586
+        std::vector<std::string> lines;
+        if (GuiRuntime::CalcUiTextWrapLines(e.text.c_str(), r.w, fontPx, e.fontPath.c_str(), lines)) {
+            const float extra = std::clamp(fontPx * static_cast<float>(lines.size()) - r.h, 0.0f, 100.0f * s.sy);
+            r.y -= extra;
+            r.h += extra;
+        }
+    } else if (e.key == "game.mcl_gamerules.text.title") {
+        std::vector<std::string> lines;
+        while (fontPx > 8 && GuiRuntime::CalcUiTextWrapLines(e.text.c_str(), r.w, fontPx, e.fontPath.c_str(), lines) && lines.size() > 1)
+            --fontPx;
+    } else if (readableOptionsPageKey(e.key)) {
         const float uiS = smallScreenUiScale(s);
         if (uiS > 1.0f) {
             fontPx = mc2::options::gfxpanel::layout::pageFontPx(e.fontSize, s.sy, uiS);

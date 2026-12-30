@@ -1,7 +1,9 @@
 // Shared offline and mission-load evaluator of the existing terrain macro-color response.
 #pragma once
 #include "terrain_surface_asset.h"
+#include <array>
 #include <atomic>
+#include <cmath>
 #include <functional>
 #include <memory>
 
@@ -73,7 +75,26 @@ private:
 };
 // RGBA8 = grass, dirt, snow, concrete; rock is the remaining weight. Terrain
 // material indices and authored control weights override the legacy color import.
+// MC2_SNOW_LOOK: what decides where on a snow map the snow lies (the painted map only says how much a region has).
+struct SnowShape {
+    std::span<const float> height;   // heightSide^2 map vertices, row 0 at the south edge
+    uint32_t heightSide = 0;
+    float span = 0;                  // world units across the map
+    float sun[3] = {0, 0, 1};        // unit direction to the sun, x/y world, z up
+    float waterLevel = -1e30f;
+    float* ground = nullptr;          // out, 3 floats: mean painted colour of the bare land beside the snow
+};
 std::vector<uint8_t> cookSurfaceMaterials(const SurfaceAsset& surface,
     std::span<const float> materials, uint32_t side, std::span<const uint8_t> control, uint32_t controlSide,
-    uint32_t width, uint32_t height, bool sandProfile = false);
+    uint32_t width, uint32_t height, bool sandProfile = false,
+    float snowNearTexels = 0.0f,   // > 0: MC2_SNOW_LOOK, snow from the painted colour (shade counts near bright snow)
+    const SnowShape* snowShape = nullptr);   // with it: the painted share, laid out by sun, wind and ground shape
+// The one wind of a snow map (shader twin: snow_cover.slang snowWindTo): away from the sun, turned by +35 degrees.
+inline std::array<float, 2> snowWindTo(float sunX, float sunY) {
+    const float len = std::sqrt(sunX * sunX + sunY * sunY);
+    if (len < 0.0001f) return {0.8f, -0.6f};
+    const float ax = -sunX / len, ay = -sunY / len;
+    return {0.819152f * ax - 0.573576f * ay, 0.573576f * ax + 0.819152f * ay};
+}
+
 } // namespace mc2terrain

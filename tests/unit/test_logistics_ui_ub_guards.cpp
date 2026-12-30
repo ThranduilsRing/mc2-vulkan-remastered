@@ -159,9 +159,9 @@ TEST_CASE("ui ub #55: variant File Name read goes through readCsvFileName") {
 
 TEST_CASE("ui ub #59: logisticsdialog blurb buffer is initialised") {
     const auto src = readSource("code/logisticsdialog.cpp");
-    const auto fn = slice(src, "char blurb[1024]", "int LogisticsMapInfoDialog::init()");
+    const auto fn = slice(src, "char blurb[4096]", "int LogisticsMapInfoDialog::init()");
     REQUIRE_FALSE(fn.empty());
-    CHECK(declInitialized(fn, "char blurb[1024]"));
+    CHECK(declInitialized(fn, "char blurb[4096]"));
 }
 
 TEST_CASE("ui ub #60: tmpColor is initialised and getOptimalRangeString always writes its colour") {
@@ -188,9 +188,14 @@ TEST_CASE("ui ub #61 rangeTextColor: a part without a range gets the fallback co
     CHECK(rangeTextColor(-1, kFallback) == kFallback);
     CHECK(rangeTextColor(4, kFallback) == kFallback);
     CHECK(rangeTextColor(0x7fffffff, kFallback) == kFallback);
-    CHECK(rangeTextColor(0, kFallback) == 0xff6e7c00u);        // short
-    CHECK(rangeTextColor(1, kFallback) == 0xff005392u);        // medium
-    CHECK(rangeTextColor(2, kFallback) == 0xffa21600u);        // long
+    CHECK(rangeTextColor(0, kFallback) == kRangeColors[0]);      // short
+    CHECK(rangeTextColor(1, kFallback) == kRangeColors[1]);      // medium
+    CHECK(rangeTextColor(2, kFallback) == kRangeColors[2]);      // long
+    for (const auto c : kRangeColors) CHECK(contrastOnBlack(c) >= 4.5);
+    CHECK(rangeLetterSuffix(0) == " (S)");
+    CHECK(rangeLetterSuffix(1) == " (M)");
+    CHECK(rangeLetterSuffix(2) == " (L)");
+    CHECK(rangeLetterSuffix(3).empty());
     CHECK(rangeTextColor(kNoRange, 0x12345678u) == 0x12345678u);
 }
 
@@ -365,6 +370,19 @@ TEST_CASE("1665 quit choice: one save after a win, none after a loss, multiplaye
     CHECK(quitSaveChoice(true, true, true, false) == QuitSave::None);
 }
 
+TEST_CASE("1663 empty team only dims NEXT; weight buttons dim when off") {
+    const std::string upd = readSource("code/mechbayscreen_update.cpp");
+    CHECK(upd.find("setDefsElementDisabled( \"game.mcl_mb_layout.button.next_button\", overLimit );") != std::string::npos);
+    CHECK(upd.find("setDefsElementLookDisabled( \"game.mcl_mb_layout.button.next_button\", emptyTeam );") != std::string::npos);
+    CHECK(upd.find("status = NEXT;") != std::string::npos);
+    const std::string ui = readSource("gui/UiDefs_draw.cpp");
+    CHECK(ui.find("if (e.forceDisabled)") != std::string::npos);
+    CHECK(ui.find("lookDisabled") == std::string::npos);   // the look flag never removes clicks or keyboard focus
+    for (const char* f : {"data/defs/ui/packages/default/game/mcl_mb_layout.fit",
+                          "data/defs/ui/packages/default/game/mcl_mb_layout_classic.fit"})
+        CHECK(readSource(f).find("disabledTextColorArgb = \"0xff8c9e00\"") != std::string::npos);
+}
+
 TEST_CASE("1657 storage rows keep hide-price settings and grouped prices") {
     const auto ctor = slice(readSource("code/mechlistbox.cpp"), "MechListBoxItem::MechListBoxItem(", "\nMechListBoxItem::~MechListBoxItem()");
     const size_t guard = ctor.find("if ( !s_templateItem )"), copy = ctor.find("*this = *s_templateItem;");
@@ -373,5 +391,50 @@ TEST_CASE("1657 storage rows keep hide-price settings and grouped prices") {
     CHECK(guard < copy);
     CHECK(copy < draw);
     CHECK(copy < anim);
-    CHECK(ctor.find("costText.setText( mc2::shell::grouped( std::to_string( pMech->getCost() ) ) );") != std::string::npos);
+    CHECK(ctor.find("costText.setText( mc2::shell::grouped( std::to_string( saleValue( *pMech ) ) ) );") != std::string::npos);
+}
+
+TEST_CASE("1669 shop disabled name stays readable and the Mech Lab parts list prefixes only when it fits") {
+    CHECK(contrastRatio(kShopDisabledTextColor, 0xff060a0fu) >= 4.5);
+    CHECK(readSource("code/mechpurchasescreen.cpp").find("kShopDisabledTextColor") != std::string::npos);
+    const auto parts = readSource("code/componentlistbox.cpp");
+    CHECK(parts.find("rangeLetterSuffix( pComponent->getRangeType() )") != std::string::npos);
+    CHECK(parts.find("name.font.width(") == std::string::npos);   // the bitmap-face width test hid every letter
+    CHECK(parts.find("name.setText( marked );") != std::string::npos);
+}
+
+TEST_CASE("1583 shop rows sort by a heading, a second click turns the order, and the owned-Mech delta carries its sign") {
+    std::vector<ShopRow> rows = {{0, 50.f, 300, 90, 900000}, {1, 20.f, 100, 140, 300000}, {2, 80.f, 500, 60, 1500000}};
+    ShopSort by = ShopSort::Listed;
+    bool descending = true;
+    clickShopHeading(by, descending, ShopSort::Price);
+    REQUIRE(by == ShopSort::Price);
+    CHECK_FALSE(descending);
+    sortShopRows(rows, by, descending);
+    CHECK(rows[0].index == 1);
+    clickShopHeading(by, descending, ShopSort::Price);
+    CHECK(descending);
+    sortShopRows(rows, by, descending);
+    CHECK(rows[0].index == 2);
+    clickShopHeading(by, descending, ShopSort::Speed);
+    CHECK_FALSE(descending);
+    sortShopRows(rows, by, descending);
+    CHECK(rows[0].index == 2);
+    CHECK(signedDelta(40) == "+40");
+    CHECK(signedDelta(-5) == "-5");
+    CHECK(signedDelta(0) == "+0");
+}
+
+TEST_CASE("1707 shop, lab and briefing small errors stay repaired") {
+    const auto shop = readSource("code/mechpurchasescreen.cpp");
+    CHECK(shop.find("\"'MECHS\"") != std::string::npos);
+    CHECK(shop.find("\" 'Mechs\"") != std::string::npos);
+    CHECK(shop.find("\"> \" : \"\"") == std::string::npos);                      // one mark on a group heading, not an arrow and a ">"
+    CHECK(shop.find("shopRowLabel(mech->getChassisDisplayName()") != std::string::npos);
+    CHECK(shop.find("renderRangeLegend(xOffset, yOffset)") != std::string::npos);
+    CHECK(shop.find("TextColored(ImVec4(((argb") == std::string::npos);          // the legend is not above the 'Mech list
+    const auto lab = readSource("code/mechlabscreen.cpp");
+    CHECK(lab.find("mc2::shell::grouped( std::to_string( LogisticsData::instance->getCBills() ) )") != std::string::npos);
+    CHECK(lab.find("bounds[3] + 27.f") == std::string::npos);
+    CHECK(readSource("data/defs/ui/packages/default/game/mcl_mn.fit").find("textRect = \"33,550,85,30\"") == std::string::npos);
 }

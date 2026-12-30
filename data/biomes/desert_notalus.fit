@@ -18,5 +18,6 @@ f TintDirtB = 0.36
 f TintStrengthScale = 1.7
 f Arid = 1
 f TalusBlocks = 0
+f GroundGrass = 1
 
 FITend

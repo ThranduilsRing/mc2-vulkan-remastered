@@ -271,6 +271,13 @@ float3 rtSunDiskDir(SunRing g, float2 d) {
     return normalize(g.L + g.tanT * ((c * d.x - n * d.y) * g.T + (n * d.x + c * d.y) * g.B));
 }
 float rtSunVisibilityRing(SunRing g, float floorFactor, float ceiling) {
+#ifndef MC2_RT_SUN_BAKE   // a sun disk under .057 degrees half-angle (moverShadowSharpness 3, the default, has .05): its penumbra is under one
+    // world unit wide at 512, so one ray along the sun answers for the whole ring. The baked sun map keeps all sixteen.
+    if (g.tanT < 0.001) {
+        RT_CENSUS(RT_CENSUS_SUN_SINGLE_RAY);
+        return 1.0 - rtSunRayOcclusion(g.origin, g.L);
+    }
+#endif
     float blocked = 0.0;
     uint pattern = 0u;
     bool whole = true;   // no see-through (fence) ray so far

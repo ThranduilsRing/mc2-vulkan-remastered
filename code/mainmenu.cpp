@@ -264,12 +264,12 @@ void mc2::net::drawResultPage() {
     }
     userInput->mouseOn();
     if (!began) {
-        const auto row = [](const char* who, const SideTally& side) {
+        const auto row = [](std::string_view who, const SideTally& side) {
             return std::format("{}: {} {}, {} lost, {} destroyed", who, side.started, side.started == 1 ? "unit" : "units", side.lost, side.destroyed);
         };
         const char* result = page.outcome == Outcome::Won ? "Mission won" : page.outcome == Outcome::Lost ? "Mission lost" : "Draw";
         const std::string text = std::format("{}: {}, {}\n{}\n{}\n{}", page.mission, result, matchClock(page.stats.ticks),
-            row("Host", page.stats.side[0]), row("Player 2", page.stats.side[1]), row("Enemy", page.stats.side[2]));
+            row(mc2::net::matchPlayerName(true), page.stats.side[0]), row(mc2::net::matchPlayerName(false), page.stats.side[1]), row("Enemy", page.stats.side[2]));
         dialog->setText(IDS_DIALOG_OK, IDS_DIALOG_OK, IDS_DIALOG_OK);
         dialog->setText(text.c_str());
         dialog->begin();
@@ -1273,6 +1273,16 @@ void MainMenu::update()
 					beginAnim.begin();
 					showCampaignRefusal( bHostLeftDlg, "This campaign could not be started: its campaign file is missing or damaged." );
 				}
+			}
+			else if ( dlg->backToCampaignChoice() )
+			{
+				// Escape/BACK on the New Campaign rules page steps one page back to the campaign choice (the picker).
+				stagedCampaign.cancel();
+				rulesFrom.reset();
+				endAnim.begin();
+				beginAnim.end();
+				bLoadCampaign = true;
+				LogisticsSaveDialog::instance()->beginCampaign();
 			}
 			else
 			{

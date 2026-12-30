@@ -39,7 +39,7 @@
     },
     {
       "array": [
-        1227
+        1257
       ],
       "binding": 13,
       "class": "textures",
@@ -120,7 +120,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_1206"
+          "type": "_1236"
         }
       ],
       "name": "uPropMaterials",
@@ -158,7 +158,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_2082"
+          "type": "_2112"
         }
       ],
       "name": "poolLights",
@@ -333,7 +333,7 @@
           "name": "albedoExtent",
           "offset": 160,
           "row_major": false,
-          "type": "_612"
+          "type": "_615"
         }
       ],
       "name": "ColorFrameUBO_std140",
@@ -404,7 +404,7 @@
           "name": "coverage",
           "offset": 144,
           "row_major": false,
-          "type": "_4471"
+          "type": "_4501"
         }
       ],
       "name": "MoverShadowFrame_std140",
@@ -412,7 +412,7 @@
     },
     {
       "binding": 0,
-      "block_size": 580,
+      "block_size": 588,
       "members": [
         {
           "array": [],
@@ -1421,6 +1421,24 @@
           "offset": 576,
           "row_major": false,
           "type": "int"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "snowLayer",
+          "offset": 580,
+          "row_major": false,
+          "type": "int"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "snowGround",
+          "offset": 584,
+          "row_major": false,
+          "type": "int"
         }
       ],
       "name": "TerrainFrameUBO_std140",
@@ -1437,7 +1455,7 @@
           "name": "shDiffuse",
           "offset": 0,
           "row_major": false,
-          "type": "_765"
+          "type": "_768"
         },
         {
           "array": [],
@@ -1473,7 +1491,7 @@
           "name": "sunAuthFromLive",
           "offset": 192,
           "row_major": false,
-          "type": "_767"
+          "type": "_770"
         },
         {
           "array": [],

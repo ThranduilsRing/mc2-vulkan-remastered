@@ -27,6 +27,7 @@ struct CanopyPass {
         mc2vk::OwnedBuffer slots;
         VkDescriptorSet set{};
     } frame[frames];
+    ~CanopyPass() { for (auto& f : frame) vkImageResourceDestroy(&f.ids,VK_NULL_HANDLE); }   // keeps the live-image count right at exit
     mc2vk::OwnedDescriptorSetLayout dsl;
     mc2vk::OwnedDescriptorPool pool;
     mc2vk::OwnedPipelineLayout layout;

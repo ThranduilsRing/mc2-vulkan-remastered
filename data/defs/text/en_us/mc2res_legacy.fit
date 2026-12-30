@@ -43984,3 +43984,80 @@ String {
     category = "logistics"
     sourceFile = "data/defs/text/en_us/logistics.fit"
 }
+
+String {
+    key = "legacy.mc2res.60060"
+    text = "AIR"
+    legacyId = 60060
+    legacySymbol = "IDS_SUPPORT_NAME_AIRSTRIKE"
+    source = "mc2res"
+    sourceKey = "ui.support.name.airstrike"
+    category = "logistics"
+    sourceFile = "data/defs/text/en_us/logistics.fit"
+}
+
+String {
+    key = "legacy.mc2res.60061"
+    text = "ARTY"
+    legacyId = 60061
+    legacySymbol = "IDS_SUPPORT_NAME_ARTILLERY"
+    source = "mc2res"
+    sourceKey = "ui.support.name.artillery"
+    category = "logistics"
+    sourceFile = "data/defs/text/en_us/logistics.fit"
+}
+
+String {
+    key = "legacy.mc2res.60062"
+    text = "SCAN"
+    legacyId = 60062
+    legacySymbol = "IDS_SUPPORT_NAME_SENSOR"
+    source = "mc2res"
+    sourceKey = "ui.support.name.sensor"
+    category = "logistics"
+    sourceFile = "data/defs/text/en_us/logistics.fit"
+}
+
+String {
+    key = "legacy.mc2res.60063"
+    text = "FIX"
+    legacyId = 60063
+    legacySymbol = "IDS_SUPPORT_NAME_REPAIR"
+    source = "mc2res"
+    sourceKey = "ui.support.name.repair"
+    category = "logistics"
+    sourceFile = "data/defs/text/en_us/logistics.fit"
+}
+
+String {
+    key = "legacy.mc2res.60064"
+    text = "HELI"
+    legacyId = 60064
+    legacySymbol = "IDS_SUPPORT_NAME_SCOUT"
+    source = "mc2res"
+    sourceKey = "ui.support.name.scout"
+    category = "logistics"
+    sourceFile = "data/defs/text/en_us/logistics.fit"
+}
+
+String {
+    key = "legacy.mc2res.60065"
+    text = "MINE"
+    legacyId = 60065
+    legacySymbol = "IDS_SUPPORT_NAME_MINES"
+    source = "mc2res"
+    sourceKey = "ui.support.name.mines"
+    category = "logistics"
+    sourceFile = "data/defs/text/en_us/logistics.fit"
+}
+
+String {
+    key = "legacy.mc2res.60066"
+    text = "SALV"
+    legacyId = 60066
+    legacySymbol = "IDS_SUPPORT_NAME_SALVAGE"
+    source = "mc2res"
+    sourceKey = "ui.support.name.salvage"
+    category = "logistics"
+    sourceFile = "data/defs/text/en_us/logistics.fit"
+}

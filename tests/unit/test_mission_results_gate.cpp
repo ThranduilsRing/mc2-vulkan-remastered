@@ -25,6 +25,16 @@ TEST_CASE("results page: a script-held mission waits for its script, a stock mis
 	CHECK(blackSeconds(9.0f, false, 1.0f) == 0.0f);
 }
 
+TEST_CASE("results headline: the mission's end beats an open goal, and a loss beats done goals") {
+	CHECK(endedStatus(true, 5, 0) == 1);    // won as the script ended it, a goal still open
+	CHECK(endedStatus(true, 4, 0) == 1);
+	CHECK(endedStatus(true, 1, 1) == 2);    // lost, every goal done
+	CHECK(endedStatus(true, 2, 0) == 2);
+	CHECK(endedStatus(true, 3, 1) == 1);    // a draw keeps the goal list
+	CHECK(endedStatus(true, 0, 2) == 2);
+	CHECK(endedStatus(false, 5, 0) == 0);   // not ended: the goal list
+}
+
 TEST_CASE("results slide: final keyframe uses the screen scale") {
 	std::ifstream input(std::filesystem::path(MC2_REPO_ROOT) / "code/controlgui_objectives.cpp");
 	REQUIRE(input.good());

@@ -1609,6 +1609,7 @@ long Mission::update (void)
 			if (bridgeHold)
 				s_tickClock.reset();
 			if (mc2::net::active()) mc2::net::prepareTick(false);
+			if (mc2::net::active() && mc2::net::recoveryPaused()) s_tickClock.reset();
 			const int ticks = mc2::net::active() ? s_tickClock.advance(realSeconds, 1.0) : firstFrame ? 1
 				: bridgeHold ? mc2::observation::bridgeTakeSteps(mc2::sim::kBridgeMaxStepsPerFrame)
 				: s_tickClock.advance(realSeconds, simSpeedGetMultiplier());
@@ -1623,7 +1624,8 @@ long Mission::update (void)
 			for (int tick = 0; tick < ticks; ++tick)
 			{
 				if (mc2::net::active() && !mc2::net::prepareTick()) {
-					s_tickClock.defer(ticks - tick);
+					if (mc2::net::recoveryPaused()) s_tickClock.reset();
+					else s_tickClock.defer(ticks - tick);
 					if (tick == 0 && updatePass(true, true, false, false, earlyResult)) return earlyResult;
 					break;
 				}

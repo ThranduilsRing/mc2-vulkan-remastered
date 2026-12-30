@@ -22,6 +22,18 @@ OptionsArea.h			: Interface for the OptionsArea component.
 #include"alistbox.h"
 #include"attributemeter.h"
 
+struct ImVec2;
+
+// The options pages' MC2-style widgets (steel button, game slider), shared with the Advanced rules window.
+namespace mcui
+{
+bool button(const char* label, ImVec2 size, bool selected = false, bool whiteWhenSelected = false);
+bool slider(const char* id, float* v, float lo, float hi, const char* fmt = nullptr);
+bool number(const char* id, float* v, float lo, float hi, const char* shown, float w, bool autoLow = false, const char* most = nullptr);   // the value beside a slider: click it and type
+bool typing();   // a number is being typed: Escape and Enter belong to it
+bool keyboardOn(const char* id);   // the keyboard or gamepad stands on this item
+}
+
 class aButton;
 
 class CPrefs;
@@ -114,7 +126,7 @@ public:
 	void cancel();
 	void cancelCapture();
 	void reset( const CPrefs& newPrefs);
-	const char* helpText() const { return hoveredHelp ? hoveredHelp : "Changes show at once. ACCEPT keeps them, CANCEL brings the old ones back."; }
+	const char* helpText() const { return hoveredHelp ? hoveredHelp : "ACCEPT keeps your changes. CANCEL restores the previous settings."; }
 	bool ownsEscape() { return resetPrompt || listOpen || resolutionList.IsExpanded(); }   // Escape closes the DEFAULT question or the open list
 	bool sizePicked = false;   // end(): the player picked a list size; ACCEPT applies it even when it is the saved one (a window resized by hand)
 

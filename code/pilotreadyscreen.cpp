@@ -22,6 +22,7 @@ PilotReadyScreen.cpp			: Implementation of the PilotReadyScreen component.
 #include"chatwindow.h"
 #include"../GuiRuntime/GuiRuntime.h"
 #include "mc2fmt.h"
+#include "campaign_shell.h"
 #include "../GameOS/gameos/input_capture_policy.h"
 #include "pilot_drag_rule.h"
 
@@ -283,6 +284,11 @@ void PilotReadyScreen::begin()
 				pilotListBox.AddItem( std::make_unique<LogisticsPilotListBoxItem>( pilots[i] ).release() );
 			}
 		}
+		if ( const auto* first = pilotListBox.GetItem( 0 ) )
+		{	// The list shows whole rows only: its height is a multiple of the row pitch (the list's own spacing between rows), so the last name is never cut through.
+			const long pitch = static_cast<long>( first->height() ) + pilotListBox.getSpaceBetweenItems();
+			pilotListBox.resize( static_cast<long>( pilotListBox.width() ), std::max( pitch, static_cast<long>( rects[0].height() ) / pitch * pitch ) );
+		}
 
 
 
@@ -459,8 +465,8 @@ void PilotReadyScreen::drawHirePanel()
 	text( 150, 568, 470, 20, std::format( "PROJECTED BALANCE {} C-BILLS", balance ), balance < 0 ? 0xffd04040 : 0xffffffff, 18, 0 );
 
 	constexpr const char* chrome = "game.mcl_pr_layout.button.main_menu_button";
-	drawDefsButtonArt( chrome, X( 552 ), Y( 60 ), 226 * sx, 20 * sy, "HIRE PILOTS", fs( 16 ), hireOpen );
-	hireHits.push_back( { X( 552 ), Y( 60 ), 226 * sx, 20 * sy, nullptr, 1 } );
+	drawDefsButtonArt( chrome, X( 678 ), Y( 60 ), 100 * sx, 20 * sy, "HIRE PILOTS", fs( 16 ), hireOpen );
+	hireHits.push_back( { X( 678 ), Y( 60 ), 100 * sx, 20 * sy, nullptr, 1 } );
 	if ( !hireOpen )
 		return;
 
@@ -572,7 +578,7 @@ void PilotReadyScreen::update()
 		char str[64];
 
 		// RP
-		(*std::format_to_n( str, sizeof(str) - 1, "{:d} ", mc2::fmt::as_i32(LogisticsData::instance->getCBills()) ).out = '\0');
+		(*std::format_to_n( str, sizeof(str) - 1, "{} ", mc2::shell::grouped( std::to_string( LogisticsData::instance->getCBills() ) ) ).out = '\0');
 		textObjects[1].setText( str );
 		setDefsElementText( "game.mcl_pr_layout.text.cbills_text", str );
 

@@ -79,10 +79,10 @@ GuiButton {
     helpDescSource = "mc2res"
     helpDescMissing = false
     legacyFontId = 27223
-    legacyFontComment = "use AgencyFB14"
+    legacyFontComment = "use AgencyFB17"
     font = "Agency Regular"
     fontStyle = "Regular"
-    fontSize = 14
+    fontSize = 17
     bold = false
     italic = false
     textAlign = "center"
@@ -182,7 +182,7 @@ GuiButton {
     controlModel = "composite_hit_art_text_v1"
     linkedLayers = "hit,art,text"
     editMode = "linked_control_with_independent_text"
-    textRect = "333,67,145,23"
+    textRect = "312,67,176,23"
     textRectMode = "explicit_legacy"
     textLegacyId = 27201
     textKey = "legacy.mc2res.27201"
@@ -213,9 +213,9 @@ GuiButton {
     textAnchor = "center"
     legacyTextAlignmentSource = "aButton::init default Alignment=2"
     wrapText = false
-    textX = 333
+    textX = 312
     textY = 67
-    textWidth = 145
+    textWidth = 176
     textHeight = 23
     legacyTextRectSource = "XTextLocation/YTextLocation/TextWidth/TextHeight"
     normalTextColorArgb = "0xffc66600"
@@ -225,7 +225,7 @@ GuiButton {
     pressedOverlayColorArgb = "0xffffffff"
     highlightTextColorArgb = "0xffffffff"
     highlightOverlayColorArgb = "0xffffffff"
-    disabledTextColorArgb = "0xff373737"
+    disabledTextColorArgb = "0xff888888"
     disabledOverlayColorArgb = "0xff373737"
     buttonOverlayEnabled = true
     buttonOverlayAlpha = 0.30
@@ -282,9 +282,9 @@ GuiButton {
     legacyDisabledAnimationTimeStamps = 2
     legacyDisabledAnimationLoops = false
     legacyDisabledAnimTime0 = 0.0
-    legacyDisabledAnimColor0 = 0xff373737
+    legacyDisabledAnimColor0 = 0xff888888
     legacyDisabledAnimTime1 = 0.5
-    legacyDisabledAnimColor1 = 0xff373737
+    legacyDisabledAnimColor1 = 0xff888888
 }
 
 GuiImage {
@@ -336,7 +336,7 @@ GuiButton {
     controlModel = "composite_hit_art_text_v1"
     linkedLayers = "hit,art,text"
     editMode = "linked_control_with_independent_text"
-    textRect = "321,113,145,23"
+    textRect = "312,113,176,23"
     textRectMode = "explicit_legacy"
     textLegacyId = 27204
     textKey = "legacy.mc2res.27204"
@@ -367,9 +367,9 @@ GuiButton {
     textAnchor = "center"
     legacyTextAlignmentSource = "aButton::init default Alignment=2"
     wrapText = false
-    textX = 321
+    textX = 312
     textY = 113
-    textWidth = 145
+    textWidth = 176
     textHeight = 23
     legacyTextRectSource = "XTextLocation/YTextLocation/TextWidth/TextHeight"
     normalTextColorArgb = "0xffc66600"
@@ -379,7 +379,7 @@ GuiButton {
     pressedOverlayColorArgb = "0xffffffff"
     highlightTextColorArgb = "0xffffffff"
     highlightOverlayColorArgb = "0xffffffff"
-    disabledTextColorArgb = "0xff373737"
+    disabledTextColorArgb = "0xff888888"
     disabledOverlayColorArgb = "0xff373737"
     buttonOverlayEnabled = true
     buttonOverlayAlpha = 0.30
@@ -436,9 +436,9 @@ GuiButton {
     legacyDisabledAnimationTimeStamps = 2
     legacyDisabledAnimationLoops = false
     legacyDisabledAnimTime0 = 0.0
-    legacyDisabledAnimColor0 = 0xff373737
+    legacyDisabledAnimColor0 = 0xff888888
     legacyDisabledAnimTime1 = 0.5
-    legacyDisabledAnimColor1 = 0xff373737
+    legacyDisabledAnimColor1 = 0xff888888
 }
 
 GuiImage {
@@ -1986,13 +1986,13 @@ GuiText {
     layer = "help"
     aliasOverride = "help text"
     sourceControlType = "Text4"
-    rect = "146,542,456,55"
+    rect = "146,543,507,50"
     legacyLocalRect = "146,542,456,55"
     legacyRectSource = "xywh"
     uiPackage = "default"
     rectModel = "legacy_imgui.modern_rect_v1"
-    controlRect = "146,542,456,55"
-    textRect = "146,542,456,55"
+    controlRect = "146,543,507,50"
+    textRect = "146,543,507,50"
     textRectMode = "control_rect_fallback"
     textLegacyId = 0
     visible = false
@@ -2003,9 +2003,9 @@ GuiText {
     textMissingReason = "symbol_only_from_strings_res_h"
     legacyFontId = 27322
     legacyFontComment = "arialnarrow8"
-    font = "Agency Regular"
+    font = "Liberation Sans"
     fontStyle = "Regular"
-    fontSize = 8
+    fontSize = 15
     bold = false
     italic = false
     textAlign = "left"

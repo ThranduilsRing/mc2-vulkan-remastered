@@ -32,7 +32,9 @@
 
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include <memory>
+#include <algorithm>
 #include "missiongui_shared_internal.h"
+#include "order_feedback.h"
 #include "sim_speed.h"
 #include "waypoint_latch.h"
 #include "mc2fmt.h"
@@ -509,11 +511,14 @@ void MissionInterfaceManager::extractHudSnapshot()
         helpTextHeaderID = 0;   // the name is the whole text; a header would draw it twice
     }
     controlGui.extractHudSnapshot();
+    extractMoveGoalMarks(mc2::render_view::stagingHud());
     if (moveOrderMarker && mc2::render_view::stagingClock().scenarioTime < moveOrderMarkerUntil)
     {
-        moveOrderMarker->recalcBounds();   // not in the object lists either: refresh and record here, the draw reads the copy
-        moveOrderMarker->update();
-        moveOrderMarker->captureDrawRecord();
+        // The stock waypoint mesh is no longer drawn: the big arrow is the goal mark's own form (straight, dark edge), drawn by drawMoveGoalMarks.
+        auto& hud = mc2::render_view::stagingHud();
+        hud.moveArrowOn = true;
+        hud.moveArrowPos = moveOrderPoint;
+        hud.moveArrowPos.z = TerrainRuntime::markerElevation(moveOrderPoint);
     }
     auto& rows = mc2::render_view::stagingHud().vtols;
     rows.clear();
@@ -528,11 +533,6 @@ void MissionInterfaceManager::extractHudSnapshot()
 
 void MissionInterfaceManager::drawVTOL (void)
 {
-	if (moveOrderMarker && mc2::render_view::clock().scenarioTime < moveOrderMarkerUntil) {
-		if (mc2_diag::tagRequested("MOVE_MARKER"))
-			mc2::fmt::print_out("[MOVE_MARKER] draw visible={} rotation={} time={}\n", moveOrderMarker->canBeSeen(), moveOrderMarker->rotation, mc2::render_view::clock().scenarioTime);
-		moveOrderMarker->render();
-	}
 	for (const auto& row : mc2::render_view::hud().vtols)
 	{
 		if (row.appearance)
@@ -758,6 +758,7 @@ void MissionInterfaceManager::render (void)
 	}
 
 	gos_SetRenderState( gos_State_IsHUD, 1 );
+	drawMoveGoalMarks();   // world feedback: over the scene, under the chrome
 	{ controlGui.render( isPaused() && !isPausedWithoutMenu() ); }
 	gos_SetRenderState( gos_State_IsHUD, 0 );
 

@@ -55,6 +55,7 @@ VSOut main(uint vertexID : SV_VulkanVertexID, uint instanceID : SV_VulkanInstanc
     uint denseId = dense[instanceID];
     if (denseId == 0x7fffffffu) { o.position = float4(2.0, 2.0, 2.0, 1.0); return o; }   // unfilled thinned slot: no geometry
     VegInstance i = unpackVegetation(inst[denseId & 0x7fffffffu]);
+    if (vegIsTuft(i, D)) { o.position = float4(2.0, 2.0, 2.0, 1.0); return o; }   // ground grass: grass_tuft.vert draws it
     // Keep rejected fringe slots in the capped list, but emit no geometry.
     if ((i.atlasFrame & 56u) == 40u) {
         o.position = float4(2.0, 2.0, 2.0, 1.0);

@@ -19,6 +19,7 @@
 #include "Gates/render_options.h"
 #include "Gates/gate_cold.h"
 #include "mc2fmt.h"
+#include <iterator>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -28,12 +29,19 @@
 #include <vector>
 #include "../../RenderCore/EngineView.h"
 extern const float* gos_GetTerrainMVPMat4();
+extern bool g_terrainBiomeActive, g_terrainBiomeGrass;   // mclib/terrain_init.cpp: set before the mission's scatter loads
 namespace {
 uint32_t populationCount = 0;   // instances resident on the device
-bool groundPebbles = false;
+bool groundPebbles = false, groundGrass = false;
+constexpr float kGrassBlades[] = {
+#include "grass_tufts.inc"
+};
+static_assert(std::size(kGrassBlades) == (1 + 8 * 16 * 4) * 4);
+constexpr uint32_t kGrassTuftsFlag = 160;   // CullParams flags.z above 1 = ground grass (vegIsTuft)
 std::vector<uint32_t> visibility(1024, 2u);
 uint32_t visibilityBlocks = 1024, footprintCount = 0;
 bool initialized = false, atlasReady = false, summaryEmitted = false;
+bool blankAtlas = false;   // no card art could be read (packed installs): ground grass binds a blank one, it samples no card
 uint32_t peak = 0;
 int frameDraws = 0, sessionDraws = 0;
 const char* reason = "no_call";
@@ -162,11 +170,18 @@ mc2tex::TextureArrayCpu cardsFromAtlas(const mc2tex::DecodedTexture& decoded) {
 }
 
 }
-void GosVegetation::latchGroundPebbles() { groundPebbles = mc2::options::current().groundPebbles; }
+void GosVegetation::latchGroundPebbles() {
+    // A biome set (desert, moon) carries no meadow unless it says GroundGrass = 1 (mc2_24's dry grassland).
+    const bool barren = g_terrainBiomeActive && !g_terrainBiomeGrass;
+    groundPebbles = mc2::options::current().groundPebbles;
+    groundGrass = mc2::options::current().groundGrass && !barren && !mc2::gate::get<"MC2_VEGETATION_CARDS">() && mc2::gate::str<"MC2_GROUND_COVER">().empty();
+}
+bool GosVegetation::groundGrassActive() { return groundGrass && mc2::gate::str<"MC2_GROUND_COVER">().empty(); }
 std::string GosVegetation::groundCoverName() {
     std::string name = mc2::gate::str<"MC2_GROUND_COVER">();
     if (name == "off") return {};
     if (!name.empty()) return name;
+    if (groundGrass) return "ground-grass";
     return !mc2::gate::get<"MC2_VEGETATION_CARDS">() && groundPebbles ? "pebbles" : std::string();
 }
 bool GosVegetation::isEnabled() { return mc2::gate::get<"MC2_VEGETATION_MODULE">() && !mc2::options::lowCost() && (mc2::gate::get<"MC2_VEGETATION_CARDS">() || !groundCoverName().empty()); }
@@ -200,7 +215,7 @@ void GosVegetation::shutdown() {
     emitSummary();
     populationCount = 0;
     visibility.assign(1024, 2u);
-    initialized = atlasReady = false;
+    initialized = atlasReady = blankAtlas = false;
     peak = 0;
     frameDraws = sessionDraws = 0;
     reason = "no_call";
@@ -219,7 +234,7 @@ uint32_t GosVegetation::populationCapacity(uint32_t requested, float mapSpan) {
     while (lo < hi) {
         const uint32_t mid = lo + (hi - lo + 1) / 2;
         const uint64_t regions = static_cast<uint64_t>(mid) < regionBound ? static_cast<uint64_t>(mid) : regionBound;
-        if (mc2veg::State::strideFor(mid, regions) == 1) lo = mid; else hi = mid - 1;
+        if (mc2veg::State::strideFor(mid, regions, groundGrassActive()) == 1) lo = mid; else hi = mid - 1;
     }
     if (lo < cap) mc2::fmt::print_err("[VK_RESIDENCY v1] vegetation capacity sized to fit the largest whole population (no thinning): requested_max={:d} capacity={:d}\n", mc2::fmt::as_u32(cap), mc2::fmt::as_u32(lo));
     return lo;
@@ -227,9 +242,9 @@ uint32_t GosVegetation::populationCapacity(uint32_t requested, float mapSpan) {
 
 static_assert(sizeof(mc2::vegetation::PopulationRegion) == sizeof(mc2veg::GpuRegion));
 static_assert(offsetof(mc2::vegetation::PopulationRegion, first) == offsetof(mc2veg::GpuRegion, first));
-uint32_t GosVegetation::populationStride(const mc2::vegetation::Population& p) { return mc2veg::State::strideFor(p.instances.size(),p.regions.size()); }
+uint32_t GosVegetation::populationStride(const mc2::vegetation::Population& p) { return mc2veg::State::strideFor(p.instances.size(),p.regions.size(),groundGrassActive()); }
 mc2::vegetation::Population GosVegetation::buildResidentPopulation(std::span<const Instance> data) {
-    return mc2::vegetation::buildPopulationWith(data, [](size_t n, size_t m) { return mc2veg::State::strideFor(n,m); });
+    return mc2::vegetation::buildPopulationWith(data, [](size_t n, size_t m) { return mc2veg::State::strideFor(n,m,groundGrassActive()); });
 }
 bool GosVegetation::uploadPopulation(const mc2::vegetation::Population& population, UploadInfo* info, const std::function<void()>& afterUpload) {
     if (!initialized || !mc2vk::engineVulkanContextValid()) return false;
@@ -240,6 +255,7 @@ bool GosVegetation::uploadPopulation(const mc2::vegetation::Population& populati
     bool ok;
     {
         MC2_LOAD_SCOPE("upload.veg.population");
+        mc2veg::State::instance().setBlades(groundGrassActive() ? std::span<const float>(kGrassBlades) : std::span<const float>());
         ok = mc2veg::State::instance().upload(mc2vk::getOrCreateEngineVulkanContext(), population.instances, population.regions);
     }
     d.uploadMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now()-t).count();
@@ -281,7 +297,14 @@ void GosVegetation::flush(float lx, float ly, float lz, float lw, float time,
     frameDraws = 0;
     if (!isEnabled()) { reason="disabled"; return; }
     if (populationCount == 0) { reason="no_instances"; return; }
-    if (!atlasReady) { reason="no_atlas"; return; }
+    if (!atlasReady && groundGrassActive() && !blankAtlas) {
+        mc2tex::TextureArrayCpu blank;
+        blank.width = blank.height = 4; blank.layers = 8; blank.vkFormat = mc2tex::kVkFormatRgba8Unorm;
+        blank.levels.emplace_back(4 * 4 * 8 * 4, uint8_t{0});
+        mc2_vk_vfx_vegetation_atlas(blank);
+        blankAtlas = true;
+    }
+    if (!atlasReady && !(blankAtlas && groundGrassActive())) { reason="no_atlas"; return; }
     const auto* mvp = gos_GetTerrainMVPMat4();
     auto* pp = getGosPostProcess();
     if (!mvp || !pp) { reason="missing_buffers"; return; }
@@ -308,7 +331,7 @@ void GosVegetation::flush(float lx, float ly, float lz, float lw, float time,
     cp.counts[3]=chunkSide>0 ? static_cast<uint32_t>(chunkSide) : 0u;
     cp.flags[0]=force ? 1u : 0u;
     cp.flags[1]=lookBytes;
-    cp.flags[2]=trimCards ? 1u : 0u;
+    cp.flags[2]=groundGrassActive() ? kGrassTuftsFlag : trimCards ? 1u : 0u;
     if (!RenderCore::sceneCategoryVisible(RenderCore::kSceneTrees)) reason="debug_view_hidden";
     else if (mc2_vk_vfx_vegetation_run(cp,mvp,visibility,pp->getWidth(),pp->getHeight())) {
         frameDraws=1; ++sessionDraws; reason="submitted";

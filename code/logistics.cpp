@@ -150,6 +150,8 @@ void Logistics::returnToMenuFromMatch (void)
 	setLogisticsState( log_SPLASH );
 	userInput->mouseOn();
 	justStartMission = false;
+	// 1785: after an agreed end both players are back in the waiting room, on the same link; without one the menu stays as it is.
+	mc2::net::enterRoom();
 }
 
 //----------------------------------------------------------------------------------

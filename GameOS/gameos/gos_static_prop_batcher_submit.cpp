@@ -477,7 +477,7 @@ bool GpuStaticPropBatcher::submitMultiShape(TG_MultiShape* multi,
     uint32_t treePaint[3]{};
     if (pop == GpuStaticPropPopulation::Tree) {
         const auto& m = multi->walkOrigin_;
-        variation = mc2::treeVariation({m[0][3], m[1][3], m[2][3]});
+        variation = mc2::treeVariation({m[0][3], m[1][3], m[2][3]}, multi->myMultiType ? multi->myMultiType->treeScale : 1.f);
         std::memcpy(treePaint, variation.tint.data(), sizeof(treePaint));
     }
     // Second pass: submit each eligible child, silently skipping those the

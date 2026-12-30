@@ -1,6 +1,7 @@
 #include "Platform/FileSystem.hpp"
 #include "Platform/NativeFile.hpp"
 #include "logistics_save_version.h"
+#include "campaign_shell.h"
 #include "save_delete_target.h"
 #include "Platform/Dialog.hpp"
 #include <array>
@@ -52,6 +53,14 @@ LogisticsDialog.cpp			: Implementation of the LogisticsDialog component.
 
 // "Load from file": the native open dialog answers on its own thread; the Load menu arms it on open and disarms it on close.
 static mc2::ui::FilePickState g_filePick;
+// The money in a save's line reads with separators like everywhere else: the number the message just printed is replaced by its grouped form.
+static std::string withSeparators( std::string line, long value )
+{
+	const std::string plain = std::to_string( value );
+	const auto at = line.rfind( plain );
+	if ( at != std::string::npos ) line.replace( at, plain.size(), mc2::shell::grouped( plain ) );
+	return line;
+}
 
 std::unique_ptr<LogisticsOKDialog> LogisticsOKDialog::s_instance = nullptr;
 std::unique_ptr<LogisticsSaveDialog> LogisticsSaveDialog::s_instance = nullptr;
@@ -98,6 +107,7 @@ void LogisticsDialog::begin()
 	status = RUNNING;
 	bDone = 0;
 	enterCancels = false;
+	escapeFromField = false;
 	soundSystem->playDigitalSample( LOG_MAINMENUBUTTON );
 
 
@@ -108,6 +118,7 @@ void LogisticsDialog::begin()
 LogisticsDialog::LogisticsDialog()
 {
 	oldFont = -1;
+	escapeFromField = false;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -266,9 +277,13 @@ void LogisticsDialog::update(bool dismissOnOutsideClick)
 			
 		}
 	}
+	if ( gos_GetKeyStatus( KEY_ESCAPE ) == KEY_PRESSED && bFocus )
+		escapeFromField = true;
 	if ( gos_GetKeyStatus( KEY_ESCAPE ) == KEY_RELEASED )
 		{
-			if ( getButton( NO /*MB_MSG_MAINMENU*/ ) )
+			if ( escapeFromField )
+				escapeFromField = false;	// the focused text field took this Escape (order 1575); the page stays
+			else if ( getButton( NO /*MB_MSG_MAINMENU*/ ) )
 			{
 				if ( getButton( NO )->isEnabled() )
 					handleMessage( aMSG_LEFTMOUSEDOWN, NO );
@@ -1430,10 +1445,10 @@ void LogisticsSaveDialog::updateMissionInfo()
 				std::snprintf( moneyLine, sizeof( moneyLine ), moneyLabel, cBills );
 			else
 				std::snprintf( moneyLine, sizeof( moneyLine ), "RESOURCE POINTS:  %ld", cBills );
-			strcat( real, moneyLine );
+			strcat( real, withSeparators( moneyLine, cBills ).c_str() );
 		}
 		else
-			strcat( real, mc2msg::message<IDS_DIALOG_CBILLS>( cBills ).c_str() );
+			strcat( real, withSeparators( mc2msg::message<IDS_DIALOG_CBILLS>( cBills ), cBills ).c_str() );
 		strcat( real, "\n" );
 
 		time_t time = file.getFileMTime();

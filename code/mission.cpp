@@ -9,6 +9,7 @@
 #include "render_submissions.h"
 #include "objective_script_bridge.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
+#include "../GuiRuntime/GuiRuntime.h"
 #ifdef MC2_IMGUI
 #include "../GuiRuntime/EditorInspector.h"
 #endif
@@ -927,10 +928,42 @@ void Mission::forceTerminate (unsigned long result) {
 
 long Mission::render (void)
 {
+    static std::chrono::steady_clock::time_point holdSince{};   // the start of the present wait; the short hold shows after 1 s
     if (mc2::net::waitingForPeer() && ImGui::GetCurrentContext()) {
-        const auto* viewport = ImGui::GetMainViewport();
-        ImGui::GetForegroundDrawList()->AddText(ImVec2(viewport->WorkPos.x + 24, viewport->WorkPos.y + 24),
-            IM_COL32(255, 255, 255, 255), "Waiting for other player");
+        const auto now = std::chrono::steady_clock::now();
+        if (holdSince == std::chrono::steady_clock::time_point{}) holdSince = now;
+        const std::string text = mc2::net::waitingText();
+        const bool lost = text.find('\n') != std::string::npos;
+        if (lost || now - holdSince >= std::chrono::seconds(1)) {
+            // An MC2 box: dark fill, amber frame and amber text in the face of the pages (18 px at 1080 lines, 14 px at 800).
+            const auto* viewport = ImGui::GetMainViewport();
+            const float px = std::max(14.f, std::round(18.f * viewport->WorkSize.y / 1080.f));
+            ImFont* font = static_cast<ImFont*>(GuiRuntime::FindUiFont("agency", static_cast<int>(px)));
+            if (!font) font = ImGui::GetFont();
+            const float pad = std::round(px * 0.8f), line = px * 1.3f;
+            std::vector<std::string> lines;
+            for (size_t at = 0, to; at <= text.size(); at = to + 1) {
+                to = text.find('\n', at);
+                if (to == std::string::npos) to = text.size();
+                lines.push_back(text.substr(at, to - at));
+            }
+            float width = 0;
+            for (const auto& l : lines) width = std::max(width, font->CalcTextSizeA(px, FLT_MAX, 0.f, l.c_str()).x);
+            const ImVec2 size(width + 2 * pad, lines.size() * line + 2 * pad - (line - px));
+            const ImVec2 a(viewport->WorkPos.x + std::round((viewport->WorkSize.x - size.x) / 2), viewport->WorkPos.y + std::round(viewport->WorkSize.y * 0.08f));
+            const ImVec2 b(a.x + size.x, a.y + size.y);
+            auto* dl = ImGui::GetForegroundDrawList();
+            const ImU32 amber = IM_COL32(255, 138, 0, 255);
+            dl->AddRectFilled(a, b, IM_COL32(8, 6, 2, 235));
+            dl->AddRect(a, b, amber, 0.f, 0, 2.f);
+            dl->AddRect(ImVec2(a.x + 5, a.y + 5), ImVec2(b.x - 5, b.y - 5), IM_COL32(255, 138, 0, 115), 0.f, 0, 1.f);
+            for (size_t i = 0; i < lines.size(); ++i) {
+                const float w = font->CalcTextSizeA(px, FLT_MAX, 0.f, lines[i].c_str()).x;
+                dl->AddText(font, px, ImVec2(std::round(a.x + (size.x - w) / 2), a.y + pad + i * line), amber, lines[i].c_str());
+            }
+        }
+    } else {
+        holdSince = {};
     }
 	mc2::sim::PresentationScope presentationScope;
 	ZoneScopedN("Camera.UpdateRenderers Mission.render");

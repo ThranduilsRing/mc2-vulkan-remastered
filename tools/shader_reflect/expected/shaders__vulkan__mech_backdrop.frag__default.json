@@ -1,6 +1,27 @@
 {
   "defines": [],
-  "descriptors": [],
+  "descriptors": [
+    {
+      "array": [
+        0
+      ],
+      "binding": 0,
+      "class": "separate_images",
+      "name": "gTex",
+      "set": 2,
+      "type": "texture2D"
+    },
+    {
+      "array": [
+        16
+      ],
+      "binding": 1,
+      "class": "separate_samplers",
+      "name": "gSamp",
+      "set": 2,
+      "type": "sampler"
+    }
+  ],
   "outputs": [
     {
       "location": 0,

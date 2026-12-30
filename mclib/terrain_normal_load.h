@@ -53,6 +53,7 @@ inline constexpr const char* kForestFloorSource = "data/terrain_layers/forest_fl
 // forest layer (the array is contiguous), so it is only taken when layer 6 loaded; absent -> the shader keeps the dirt relief on the beach.
 inline constexpr const char* kBeachSandSource = "data/terrain_layers/beach_sand_normal.tga";  // loads its .ktx2 sidecar
 inline constexpr std::size_t kRequiredNormalLayers = 6;
+inline int snowLayerBase = -1;   // MC2_SNOW_LOOK: where the loaded snow layers start in the detail-normal array; -1 = not loaded
 template<class Layer, class Load, class Accept>
 bool loadCookedNormals(std::span<Layer> out, bool grassModded, bool dirtModded, Load load, Accept accept) {
     bool alt = false;
@@ -74,6 +75,19 @@ bool loadCookedNormals(std::span<Layer> out, bool grassModded, bool dirtModded, 
     if (forest && out.size() > kRequiredNormalLayers + 1) {
         auto layer = load(static_cast<int>(kRequiredNormalLayers + 1), true);
         if (layer) { out[kRequiredNormalLayers + 1] = std::move(*layer); beach = true; }
+    }
+    // The three MC2_SNOW_LOOK layers (patch cover, crust, lumps), appended after main's when `out` has room. load() knows them by
+    // the slots of `out` behind the sand; the shader learns where they landed from snowLayerBase, never from a fixed number.
+    snowLayerBase = -1;
+    if (beach && out.size() > kRequiredNormalLayers + 4) {
+        constexpr std::size_t first = kRequiredNormalLayers + 2;
+        auto cover = load(static_cast<int>(first), true);
+        auto crust = cover ? load(static_cast<int>(first + 1), true) : decltype(cover){};
+        auto lumps = crust ? load(static_cast<int>(first + 2), true) : decltype(cover){};
+        if (cover && crust && lumps) {
+            out[first] = std::move(*cover); out[first + 1] = std::move(*crust); out[first + 2] = std::move(*lumps);
+            if (accept(std::span<const Layer>(out.data(), first + 3))) { snowLayerBase = static_cast<int>(first); return true; }
+        }
     }
     if (beach && accept(std::span<const Layer>(out.data(), kRequiredNormalLayers + 2))) return true;
     if (forest && accept(std::span<const Layer>(out.data(), kRequiredNormalLayers + 1))) return true;

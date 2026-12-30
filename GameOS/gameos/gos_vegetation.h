@@ -81,7 +81,9 @@ namespace GosVegetation {
     // True when the green natural-ground mottle belongs to the active look: pebbles-only keeps the terrain exactly as without vegetation.
     [[nodiscard]] bool groundMottleWanted();
     [[nodiscard]] bool isEnabled();       // MC2_VEGETATION_CARDS, or an active ground-cover preset (a named look implies the cards are on)
-    void latchGroundPebbles();
+    void latchGroundPebbles();   // also latches GroundGrass and loads its blade shapes
+    // True while the latched mission draws ground grass (the option is on, its blade file loaded, no gate picks another cover).
+    bool groundGrassActive();
     // The ground-cover preset to load: MC2_GROUND_COVER=<name> (or "off"), else "pebbles" while the GroundPebbles player option is on and the
     // vegetation cards are not forced on by their own gate; empty = no preset.
     [[nodiscard]] std::string groundCoverName();

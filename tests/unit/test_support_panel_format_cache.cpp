@@ -57,3 +57,10 @@ TEST_CASE("support panel cost cache: hit formats nothing, miss formats once, slo
     cache.get(9, 7, scratch, fmtFn(7));
     CHECK(formats == before + 2);
 }
+
+TEST_CASE("support names: readable when the fitted name stays 9 px high")
+{
+    CHECK(mc2gui::supportNameReadable(40, 40, 9));
+    CHECK(mc2gui::supportNameReadable(40, 45, 11));
+    CHECK_FALSE(mc2gui::supportNameReadable(40, 80, 11));
+}

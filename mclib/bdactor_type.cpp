@@ -904,16 +904,34 @@ void TreeAppearanceType::init (mc2::czstring fileName)
 			ModelOverrideRegistry::instance().resolve("tree", treeBaseName);
         extern bool InEditor;
         const auto& options = mc2::options::current();
-        if (options.updatedTrees && options.restoredLeaves && mc2::canopy::available && !InEditor && ov &&
+        // A pack that lies in mods/ but is not mounted has no textures: its trees must never draw then.
+        // Other providers bring their own textures and answer for themselves.
+        const bool leavesOn = mc2::options::newTrees(options), packMounted = LookupModOwner("data/tgl/1024/a_canopy_tc1_1.tga") != nullptr;
+        const bool newTrees = leavesOn && packMounted;
+        if (leavesOn && mc2::canopy::available && !InEditor && ov && (packMounted || !ov->fromTreePack()) &&
             ModelOverrideRegistry::instance().selectedCondition(missionName, treeBaseName).empty())
-            canopy = ModelOverrideRegistry::readCanopy(*ov, missionName);
-        const bool treeMakerEligible = !ov || ov->canopyOnly || ov->manifestDir == "data/model_overrides";
-        if (ov && ov->canopyOnly) {
+            canopy = ModelOverrideRegistry::readCanopy(*ov, mc2::canopy::currentMission);
+        // The pack holds the kinds that can be drawn from a few shared twigs: five conifers, one broadleaf tree and one oak. They stand in for every other
+        // living broadleaf tree at that tree's height. Drawing only: the stock shape keeps its place in the simulation.
+        bool standsIn = false;
+        if ((!ov || ov->manifestDir == "data/model_overrides") && newTrees && mc2::canopy::available && !InEditor)
+            if (const char* standIn = mc2::canopy::standIn(treeBaseName, mc2::canopy::currentMission))
+                if (const auto* other = ModelOverrideRegistry::instance().resolve("tree", standIn); other && other->fromTreePack()) {
+                    canopy = ModelOverrideRegistry::readCanopy(*other, mc2::canopy::currentMission);
+                    if (canopy) { ov = other; standsIn = true; }
+                    else mc2::fmt::print_err("[CANOPY_PASS v1] pack tree {} refused, {} keeps its old model\n", standIn, mc2::fmt::safe(treeBaseName));
+                }
+        // The pack's trees draw only through the leaf pass. Without it the tree falls back to the model the game had before the pack.
+        const bool fromTreePack = ov && ov->fromTreePack();
+        if (fromTreePack && !canopy && newTrees) mc2::fmt::print_err("[CANOPY_PASS v1] pack tree {} refused, the old model stays\n", mc2::fmt::safe(treeBaseName));
+        if (fromTreePack && !canopy) ov = ModelOverrideRegistry::instance().withoutTreePack(*ov);
+        const bool treeMakerEligible = !ov || ov->canopyOnly || fromTreePack || ov->manifestDir == "data/model_overrides";
+        if (ov && (ov->canopyOnly || (fromTreePack && canopy))) {
             // Reuse the position-based variant choice. Unlike tree maker,
             // the cooked geometry must keep its exact packet coordinates.
             auto add = [&](const ModelOverrideRecord& record,
                            std::shared_ptr<const mc2::canopy::Chain> chain, unsigned weight) {
-                if (!chain || !mc2::canopy::species[chain->kind].solidBudget) return;
+                if (!chain) return;
                 TreeMakerChain variant{};
                 variant.weight = weight;
                 variant.canopy = std::move(chain);
@@ -926,10 +944,13 @@ void TreeAppearanceType::init (mc2::czstring fileName)
                     shape->SetFilter(true);
                     variant.materials[i] = &record;
                 }
+                const float stock = treeShape[0]->maxBox.y - treeShape[0]->minBox.y, cooked = variant.shapes[0]->maxBox.y - variant.shapes[0]->minBox.y;
+                if (standsIn && stock > 0.f && cooked > 0.f)
+                    for (auto& shape : variant.shapes) shape->treeScale = stock / cooked;
                 treeMakerChains.push_back(std::move(variant));
             };
             // Weight 16 to 1 per listed poplar: 4 of 20 placements, picked by the same position hash.
-            const auto mix = ModelOverrideRegistry::readCanopyMix(*ov, missionName);
+            const auto mix = ModelOverrideRegistry::readCanopyMix(*ov, mc2::canopy::currentMission);
             add(*ov, canopy, mix.empty() ? 2 : 16);
             if (!treeMakerChains.empty()) {
                 for (const auto& name : mix) {
@@ -937,7 +958,7 @@ void TreeAppearanceType::init (mc2::czstring fileName)
                     const auto* other = registry.resolve("tree", name.c_str());
                     if (other && other->manifestDir == ov->manifestDir && other->canopyOnly &&
                         registry.selectedCondition(missionName, other->appearanceName).empty())
-                        add(*other, registry.readCanopy(*other, missionName), 1);
+                        add(*other, registry.readCanopy(*other, mc2::canopy::currentMission), 1);
                 }
                 const auto& profile = mc2::canopy::species[canopy->kind];
                 for (size_t i = 1; i < 4; ++i) renderLodDistance[i] = float(profile.distances[i-1]);
@@ -946,7 +967,7 @@ void TreeAppearanceType::init (mc2::czstring fileName)
                     const auto* other = registry.resolve("tree", profile.alternate.data());
                     if (other && other->manifestDir == ov->manifestDir && other->canopyOnly &&
                         registry.selectedCondition(missionName, other->appearanceName).empty())
-                        add(*other, registry.readCanopy(*other, missionName), 1);
+                        add(*other, registry.readCanopy(*other, mc2::canopy::currentMission), 1);
                 }
             } else {
                 // An unselected mission must not re-import these as ordinary
@@ -958,26 +979,31 @@ void TreeAppearanceType::init (mc2::czstring fileName)
         // Bare wood uses ordinary opaque meshes and needs no leaf pass.
         // As with Tree Maker, the stock shape remains the simulation authority.
         std::vector<ModelOverrideRegistry::TreeMakerVariant> variants;
-        if (!ov && options.updatedTrees && options.restoredLeaves && !InEditor && !baseShapeLoadFailed)
+        if (!ov && leavesOn && !InEditor && !baseShapeLoadFailed)
             variants = ModelOverrideRegistry::instance().resolveSnags(treeBaseName);
+        if (!packMounted && !variants.empty() && variants.front().levels[0]->fromTreePack()) variants.clear();
         if (variants.empty() && (!ov || (!canopy && ov->manifestDir == "data/model_overrides")))
             variants = ModelOverrideRegistry::resolveTreeMaker(fileName, treeBaseName, missionName);
+        // Tree Maker's broadleaf trees (oversized dark leaves) are never drawn. They still answer the radius question below, so the simulation is unchanged.
+        const bool withheld = !variants.empty() && std::string_view(variants.front().levels[0]->appearanceName).starts_with("broadleaf_");
+        if (withheld) variants.clear();
         for (const auto& variant : variants) {
             const auto& maker = variant.levels;
-            const bool snag = maker[0]->overrideClass == "snag";
+            const bool packed = maker[0]->overrideClass == "snag";   // one record holds all four levels
+            const bool snag = packed && !maker[0]->appearanceName.starts_with("palm");   // bare wood; the pack's palms keep the crown flags
 			std::array<std::unique_ptr<TG_TypeMultiShape>, 4> shapes;
 			for (size_t lod = 0; lod < shapes.size(); ++lod) {
 				shapes[lod] = std::make_unique<TG_TypeMultiShape>();
-				const auto& source = snag && lod ? maker[0]->lods[lod-1].sourceRelPath : maker[lod]->sourceRelPath;
-				if (!importOverrideRenderShape(*maker[lod], source, treeBaseName, snag ? "snag" : "tree maker", shapes[lod].get())) {
+				const auto& source = packed && lod ? maker[0]->lods[lod-1].sourceRelPath : maker[lod]->sourceRelPath;
+				if (!importOverrideRenderShape(*maker[lod], source, treeBaseName, packed ? "snag" : "tree maker", shapes[lod].get())) {
 					shapes[lod].reset();
 					break;
 				}
-				shapes[lod]->SetAlphaTest(true);
+				shapes[lod]->SetAlphaTest(!snag);   // bare wood is opaque: with the crown flag a falling dead tree would sway and shade like leaves
 				shapes[lod]->SetFilter(true);
 			}
 			// A missing file must not reroll the surviving variants.
-			if (snag && !shapes.back()) {
+			if (packed && !shapes.back()) {
 				treeMakerChains.clear();
 				break;
 			}
@@ -1015,7 +1041,8 @@ void TreeAppearanceType::init (mc2::czstring fileName)
         // The simulation radius pins the stock extent iff the RestoredLeaves-off path would install a Tree Maker chain: never the snag or canopy chain, never the switch.
         {
             bool probeImports = false;
-            if (treeMakerEligible && options.restoredLeaves)
+            const bool probe = options.restoredLeaves || withheld;
+            if (treeMakerEligible && probe)
                 for (const auto& variant : ModelOverrideRegistry::resolveTreeMaker(fileName, treeBaseName, missionName, true)) {
                     bool all = true;
                     for (size_t lod = 0; lod < 4 && all; ++lod) {
@@ -1025,7 +1052,7 @@ void TreeAppearanceType::init (mc2::czstring fileName)
                     }
                     if (all) { probeImports = true; break; }
                 }
-            stockPinsRadius = mc2::treebounds::stockPinDecision(options.restoredLeaves, treeMakerEligible, !treeMakerChains.empty(), probeImports);
+            stockPinsRadius = mc2::treebounds::stockPinDecision(probe, treeMakerEligible, !treeMakerChains.empty(), probeImports);
         }
         treeMakerMeshHash = 2166136261u;
         for (unsigned char c : std::string_view(treeBaseName))
@@ -1102,7 +1129,16 @@ void TreeAppearanceType::init (mc2::czstring fileName)
 	}
 
 	drawnBox = {};
-	const auto draws = [&](const std::unique_ptr<TG_TypeMultiShape>& shape) { if (shape) shape->growDrawnBox(drawnBox); };
+	const auto draws = [&](const std::unique_ptr<TG_TypeMultiShape>& shape) {
+		if (!shape) return;
+		mc2::DrawnBox box;
+		shape->growDrawnBox(box);
+		if (box.mn.x > box.mx.x) return;
+		const float scale = shape->treeScale;
+		drawnBox.mn = glm::min(drawnBox.mn, box.mn * scale);
+		drawnBox.mx = glm::max(drawnBox.mx, box.mx * scale);
+		drawnBox.part = std::max(drawnBox.part, box.part * scale);
+	};
 	for (const auto& shape : treeShape) draws(shape);
 	for (const auto& shape : treeRenderShape) draws(shape);
 	for (const auto& chain : treeMakerChains) for (const auto& shape : chain.shapes) draws(shape);

@@ -32,6 +32,8 @@ class LogisticsMech;
 CLASS DESCRIPTION
 LogisticsMechDisplay:
 **************************************************************************************************/
+class LogisticsVariant;
+
 class LogisticsMechDisplay : public LogisticsScreen
 {
 	public:
@@ -44,9 +46,13 @@ class LogisticsMechDisplay : public LogisticsScreen
 		virtual void		render(int xOffset, int yOffset);
 		int					init( );
 		void				setMech( LogisticsMech* pMech, bool bFromLB = 0 );
+		// The owned variant whose armour and speed the shown values are compared with (nullptr: no comparison).
+		void				setCompareVariant( const LogisticsVariant* pVariant );
 
 private:
 		LogisticsMech*		pCurMech;
+		const LogisticsVariant*	pCompareVariant = nullptr;
+		void				showArmorAndSpeed();
 		AttributeMeter		attributeMeters[3];
 		SimpleCamera		mechCamera;
 		ComponentListBox	componentListBox;

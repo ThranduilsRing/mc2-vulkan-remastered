@@ -206,6 +206,18 @@ TEST_CASE("NetLobbyClient/list, host with a guest, join by code, close") {
     CHECK(hostBody.find("udp") == std::string::npos);   // no STUN answer: nothing to say
 }
 
+TEST_CASE("NetLobbyClient/list reads the optional private flag and refuses a non-boolean") {
+    auto open = firstOf(R"({"games":[{"id":"g1","name":"a","build":"0123456789abcdef","private":false}]})");
+    REQUIRE(open.kind == LobbyEvent::Kind::Games);
+    REQUIRE(open.games.size() == 1);
+    CHECK_FALSE(open.games[0].isPrivate);
+    auto hidden = firstOf(R"({"games":[{"id":"g1","name":"a","build":"0123456789abcdef","private":true}]})");
+    REQUIRE(hidden.kind == LobbyEvent::Kind::Games);
+    REQUIRE(hidden.games.size() == 1);
+    CHECK(hidden.games[0].isPrivate);
+    CHECK(firstOf(R"({"games":[{"id":"g1","name":"a","build":"0123456789abcdef","private":"yes"}]})").errorCode == "bad_response");
+}
+
 TEST_CASE("NetLobbyClient/broken, too long, 404, 429 and wrong answers are plain errors") {
     CHECK(firstOf("{\"games\":[{").errorCode == "bad_response");
     CHECK(firstOf("[1,2]").errorCode == "bad_response");

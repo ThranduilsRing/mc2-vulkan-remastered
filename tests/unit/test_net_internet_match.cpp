@@ -30,6 +30,11 @@ struct FakeNat : InternetNat {
     std::vector<std::pair<std::uint64_t, std::vector<std::string>>> meets;
     std::vector<std::pair<std::uint64_t, std::vector<std::string>>> relayMeets;
     std::vector<std::string> credentials, offers;
+    struct LobbyCall { bool host = false; std::string mission, name; };
+    std::vector<LobbyCall> lobbies;
+    void openLobby(bool host, std::string_view mission, std::string_view name) override {
+        lobbies.push_back({host, std::string(mission), std::string(name)});
+    }
     int starts = 0, cancels = 0;
     void meetWithRelay(std::uint64_t n, std::vector<std::string> p) override { relayMeets.emplace_back(n, std::move(p)); meeting.state = Meeting::State::Probing; meeting.active = true; }
     void configureRelay(TurnCredentials c, std::string_view offer) override { if (!c.username.empty()) credentials.push_back(c.username); if (!offer.empty()) offers.emplace_back(offer); }
@@ -603,6 +608,130 @@ TEST_CASE("internet match: direct silent, both sides use the relay: ask until cr
     g.nat.meeting.relayOffer = true;
     g.step(10);
     CHECK(g.service.relays.size() == 1);
+}
+
+TEST_CASE("internet match: play now picks the oldest public game of the same build and mods, never our own") {
+    const std::string build = "0123456789abcdef", mods = "fedcba9876543210";
+    const auto game = [&](std::string id, std::int64_t age, std::string gbuild, std::string gmods, bool priv = false) {
+        LobbyGame g; g.id = std::move(id); g.age = age; g.build = std::move(gbuild); g.mods = std::move(gmods); g.isPrivate = priv;
+        g.name = "P"; g.mission = "mc2_01"; return g;
+    };
+    std::vector<LobbyGame> games;
+    games.push_back(game("other-version", 100, "1111111111111111", mods));
+    games.push_back(game("other-mods", 90, build, "2222222222222222"));
+    games.push_back(game("own", 80, build, mods));
+    games.push_back(game("private", 70, build, mods, true));
+    games.push_back(game("tried", 60, build, mods));
+    games.push_back(game("oldest-open", 50, build, mods));
+    games.push_back(game("newer", 10, build, mods));
+    const std::set<std::string> own{"own"}, tried{"tried"};
+    const auto* picked = playNowPick(games, build, mods, own, tried);
+    REQUIRE(picked);
+    CHECK(picked->id == "oldest-open");
+    const std::set<std::string> moreTried{"tried", "oldest-open"};
+    picked = playNowPick(games, build, mods, own, moreTried);
+    REQUIRE(picked);
+    CHECK(picked->id == "newer");
+    const std::set<std::string> allTried{"tried", "oldest-open", "newer"};
+    CHECK(playNowPick(games, build, mods, own, allTried) == nullptr);
+    CHECK(playNowPick(games, "3333333333333333", mods, own, tried) == nullptr);
+    // Equal age: the service's order stands.
+    std::vector<LobbyGame> tie{game("first", 20, build, mods), game("second", 20, build, mods)};
+    picked = playNowPick(tie, build, mods, {}, {});
+    REQUIRE(picked);
+    CHECK(picked->id == "first");
+}
+
+TEST_CASE("internet match: play now with no open game hosts the chosen mission in the open list with its notice") {
+    Rig r;
+    auto join = setup(); join.id.clear();
+    auto host = setup(); host.mission = "mc2_03"; host.title = "Hawk's game"; host.isPrivate = true;
+    r.match.startPlayNow(join, host, r.now);
+    CHECK(r.match.phase() == InternetMatch::Phase::Listing);
+    r.step();
+    CHECK(r.service.lists == 1);
+    LobbyEvent e; e.kind = LobbyEvent::Kind::Games;
+    r.service.events.push_back(e);
+    r.step();
+    CHECK(r.match.hosting());
+    CHECK(r.match.phase() == InternetMatch::Phase::Opening);
+    REQUIRE(r.nat.lobbies.size() == 1);
+    CHECK(r.nat.lobbies[0].host);
+    CHECK(r.nat.lobbies[0].mission == "mc2_03");
+    CHECK(r.nat.lobbies[0].name == "Joe");
+    CHECK(r.match.notice() == playNowNoGameNotice);
+    r.step(2);
+    REQUIRE(r.service.hosts.size() == 1);
+    CHECK(r.service.hosts[0].mission == "mc2_03");
+    CHECK(r.service.hosts[0].title == "Hawk's game");
+    CHECK_FALSE(r.service.hosts[0].isPrivate);
+}
+
+TEST_CASE("internet match: play now joins the oldest, tries the next once after a failed join, then hosts") {
+    Rig r;
+    auto join = setup(); join.id.clear();
+    auto host = setup(); host.mission = "mc2_04"; host.title = "Hawk's game"; host.isPrivate = true;
+    r.match.startPlayNow(join, host, r.now);
+    r.step();
+    LobbyEvent e; e.kind = LobbyEvent::Kind::Games;
+    LobbyGame oldest; oldest.id = "a1"; oldest.age = 50; oldest.build = join.build; oldest.mods = join.mods; oldest.name = "Ann"; oldest.mission = "mc2_02";
+    LobbyGame next = oldest; next.id = "a2"; next.age = 30; next.name = "Ben";
+    e.games = {next, oldest};   // the service order is not oldest first
+    r.service.events.push_back(e);
+    r.step();
+    CHECK(r.match.phase() == InternetMatch::Phase::Opening);
+    REQUIRE(r.nat.lobbies.size() == 1);
+    CHECK_FALSE(r.nat.lobbies[0].host);
+    CHECK(r.nat.lobbies[0].mission == "mc2_01");
+    r.step(2);
+    REQUIRE(r.service.joins.size() == 1);
+    CHECK(r.service.joins[0].id == "a1");
+    r.service.events.push_back(error("full"));
+    r.step();   // retry the next game once
+    CHECK(r.match.phase() == InternetMatch::Phase::Finding);
+    REQUIRE(r.nat.lobbies.size() == 2);
+    CHECK_FALSE(r.nat.lobbies[1].host);
+    r.step();
+    REQUIRE(r.service.joins.size() == 2);
+    CHECK(r.service.joins[1].id == "a2");
+    r.service.events.push_back(joined(g1));
+    r.step();
+    CHECK(r.match.phase() == InternetMatch::Phase::Meeting);
+    r.nat.meeting.state = Meeting::State::Failed;
+    r.nat.meeting.reason = "No answer from the other PC.";
+    r.step();   // no way through: host the chosen mission
+    CHECK(r.match.hosting());
+    REQUIRE(r.nat.lobbies.size() == 3);
+    CHECK(r.nat.lobbies[2].host);
+    CHECK(r.nat.lobbies[2].mission == "mc2_04");
+    CHECK(r.match.notice() == playNowNoGameNotice);
+    r.step(2);
+    REQUIRE(r.service.hosts.size() == 1);
+    CHECK_FALSE(r.service.hosts[0].isPrivate);
+    CHECK(r.service.hosts[0].mission == "mc2_04");
+}
+
+TEST_CASE("internet match: play now cancel works at every moment and stops what it started") {
+    for (int stop = 0; stop <= 5; ++stop) {
+        Rig r;
+        auto join = setup(); join.id.clear();
+        auto host = setup(); host.mission = "mc2_04";
+        r.match.startPlayNow(join, host, r.now);
+        r.step();
+        LobbyEvent e; e.kind = LobbyEvent::Kind::Games;
+        LobbyGame g; g.id = "a1"; g.age = 5; g.build = join.build; g.mods = join.mods;
+        e.games = {g};
+        r.service.events.push_back(e);
+        for (int i = 0; i < stop; ++i) r.step();
+        r.match.cancel();
+        CHECK(r.match.phase() == InternetMatch::Phase::Idle);
+        const int calls = r.service.calls();
+        const int lobbies = static_cast<int>(r.nat.lobbies.size());
+        r.service.events.push_back(e);
+        r.step(5);
+        CHECK(r.service.calls() == calls);
+        CHECK(static_cast<int>(r.nat.lobbies.size()) == lobbies);
+    }
 }
 
 TEST_CASE("internet match: the service says relay off: no more asking, the old sentence at the end of the meeting; cancel stops the asking") {

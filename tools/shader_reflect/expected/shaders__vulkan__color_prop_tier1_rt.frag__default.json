@@ -39,7 +39,7 @@
     },
     {
       "array": [
-        1246
+        1300
       ],
       "binding": 13,
       "class": "textures",
@@ -78,6 +78,14 @@
       "name": "u_cementArt",
       "set": 1,
       "type": "sampler2DArray"
+    },
+    {
+      "array": [],
+      "binding": 15,
+      "class": "textures",
+      "name": "u_materialWeights",
+      "set": 1,
+      "type": "sampler2D"
     },
     {
       "array": [],
@@ -200,7 +208,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_1225"
+          "type": "_1279"
         }
       ],
       "name": "uPropMaterials",
@@ -238,7 +246,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_2101"
+          "type": "_2155"
         }
       ],
       "name": "poolLights",
@@ -295,7 +303,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_3022"
+          "type": "_3081"
         }
       ],
       "name": "sunRows",
@@ -322,7 +330,7 @@
     },
     {
       "binding": 3,
-      "block_size": 36,
+      "block_size": 8252,
       "members": [
         {
           "array": [],
@@ -397,13 +405,49 @@
           "type": "float"
         },
         {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunEdgeFlags",
+          "offset": 36,
+          "row_major": false,
+          "type": "uint"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunMoverMaskMinZ",
+          "offset": 40,
+          "row_major": false,
+          "type": "float"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunMoverMaskSun",
+          "offset": 44,
+          "row_major": false,
+          "type": "_2929"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunMoverMask",
+          "offset": 60,
+          "row_major": false,
+          "type": "_2931"
+        },
+        {
           "array": [
             0
           ],
           "array_stride": 4,
           "matrix_stride": null,
           "name": "sunWaterOcc",
-          "offset": 36,
+          "offset": 8252,
           "row_major": false,
           "type": "uint"
         }
@@ -561,7 +605,7 @@
           "name": "albedoExtent",
           "offset": 160,
           "row_major": false,
-          "type": "_631"
+          "type": "_658"
         }
       ],
       "name": "ColorFrameUBO_std140",
@@ -632,7 +676,7 @@
           "name": "coverage",
           "offset": 144,
           "row_major": false,
-          "type": "_5014"
+          "type": "_5073"
         }
       ],
       "name": "MoverShadowFrame_std140",
@@ -640,7 +684,7 @@
     },
     {
       "binding": 0,
-      "block_size": 580,
+      "block_size": 588,
       "members": [
         {
           "array": [],
@@ -1649,6 +1693,24 @@
           "offset": 576,
           "row_major": false,
           "type": "int"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "snowLayer",
+          "offset": 580,
+          "row_major": false,
+          "type": "int"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "snowGround",
+          "offset": 584,
+          "row_major": false,
+          "type": "int"
         }
       ],
       "name": "TerrainFrameUBO_std140",
@@ -1665,7 +1727,7 @@
           "name": "shDiffuse",
           "offset": 0,
           "row_major": false,
-          "type": "_784"
+          "type": "_811"
         },
         {
           "array": [],
@@ -1701,7 +1763,7 @@
           "name": "sunAuthFromLive",
           "offset": 192,
           "row_major": false,
-          "type": "_786"
+          "type": "_813"
         },
         {
           "array": [],

@@ -129,6 +129,7 @@ struct RenderOptions {
     bool groundAo = true;
     // Scattered ground pebbles (small stones on open ground; the grass look is untouched). A player setting; ships OFF (owner 2026-12-11).
     bool groundPebbles = false;
+    bool groundGrass = false;   // real grass blades on grassy ground; starts on where the new trees do (prefs_io)
     // Sky + weather engine module (GameAdapters/SkyWeatherModule.h): the atmosphere (aerial perspective), volumetric cloud shadows and authored mission weather. Off = the classic frame (HDRI sky, legacy cloud shadows and rain). Ships OFF (owner 12-11: mc2_01 read too dark).
     bool skyWeather = false;
     // Bright-day sky: the overcast-mapped daylight missions (sky 4, mc2_01) use the clear-day HDRI instead of the grey-purple one (owner 12-20, "too dark for 2 PM on an island"). Night and dusk missions unchanged. Ships OFF until the owner accepts the look.
@@ -163,7 +164,8 @@ struct RenderOptions {
     int terrainLowKeep = 0;
     // Bare-rock ground look (owner 12-09, mc2_10 night): bit 1 night exposure (bright prelit ground rolled off and cooled by night), 2 aerial_grass_rock
     // material, 4 ground parallax from its height, 8 flatter tone, 16 flatter relief, 32 a gentler night exposure (same roll-off, higher knee and softer curve; wins over bit 1's curve). 0 = the earlier look. The owner picks the shipped mix.
-    int groundRockLook = 0;
+    // Earth slopes: 512 darker flanks, 1024 stony earth (data/terrain_layers/baked_earth/), 2048 side light.
+    int groundRockLook = 3584;   // the three slope bits on by default (owner 12-30); GroundRockLook=0 gives the plain slopes
     // Accessibility (the options screen's ACCESSIBILITY page, GraphicsPanelModel Section::AccessVisual / AccessControls). Every default is the
     // shipped game; each item appends its options here, one block.
     bool reduceFlashes = false; // ACCESS-07: explosion lights and additive particle flashes (explosions, muzzle fire, impacts) at 35% brightness (code/access_flash.h)
@@ -261,9 +263,10 @@ inline constexpr Option kOptions[] = {
     detail::longOpt ("CameraView",                    &RenderOptions::cameraView, 0, 2),
     detail::floatOpt("CameraFov",                     &RenderOptions::cameraFov, 0.0, 90.0),
     detail::boolOpt ("PilotHealthBar",                &RenderOptions::pilotHealthBar),
-    detail::longOpt ("GroundRockLook",                &RenderOptions::groundRockLook, 0, 255),
+    detail::longOpt ("GroundRockLook",                &RenderOptions::groundRockLook, 0, 32767),
     detail::boolOpt ("GroundAo",                      &RenderOptions::groundAo),
     detail::boolOpt ("GroundPebbles",                 &RenderOptions::groundPebbles),
+    detail::boolOpt ("GroundGrass",                   &RenderOptions::groundGrass),
     detail::boolOpt ("SkyWeather",                    &RenderOptions::skyWeather),
     detail::boolOpt ("BrightDaySky",                  &RenderOptions::brightDaySky),
     detail::boolOpt ("DaylightBoost",                 &RenderOptions::daylightBoost),
@@ -560,6 +563,9 @@ inline long g_quickstartAI = 0;
 inline bool rtSupported(const DeviceInfo& d = g_device) { return !d.known || d.rayQuery; }
 // Ray-traced options need ray queries: without them they are forced off in everything the game reads, at every launch. The saved value is
 // never edited by this (the options screen restores it on save), so moving the install to an RT card brings the player's choice back.
+// The new trees need both tree rows and ray-traced sun shadows; without one of them the game draws the trees it drew before.
+inline bool g_treesUndecided = false;   // options.cfg has no RestoredLeaves yet: CPrefs::load decides it from the card, after the device exists
+inline bool newTrees(const RenderOptions& o) { return o.updatedTrees && o.restoredLeaves && o.rtSunShadows; }
 inline void clampToDevice(RenderOptions& o, const DeviceInfo& d = g_device) {
     if (!rtSupported(d)) { o.rtSunShadows = false; o.rtTreeShadows = false; }
 }
