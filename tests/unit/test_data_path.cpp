@@ -111,8 +111,12 @@ TEST_CASE("data_path/miss index: absent name, casing, added file and absent fold
     CHECK(index.SurelyAbsent((t.root / "New/Folder.txt").generic_string()));
     t.File("New/Folder.txt");
     CHECK_FALSE(index.SurelyAbsent((t.root / "New/folder.txt").generic_string()));
+    t.File("Data/Other.txt");
+    t.File("Data/Written.txt");
     index.NoteFileAdded((data / "Written.txt").generic_string());
     CHECK_FALSE(index.SurelyAbsent((data / "written.txt").generic_string()));
+    CHECK_FALSE(index.SurelyAbsent((data / "other.txt").generic_string()));
+    CHECK_FALSE(index.SurelyAbsent((data / "\xC3\x84.tga").generic_string()));
 }
 
 TEST_CASE("data_path/OpenData reads a re-cased file and passes write modes through")

@@ -46,6 +46,7 @@ const CaseIndex::Dir* CaseIndex::Lookup(const fs::path& dir, Refresh refresh)
     std::error_code ec;
     fresh.stamp = fs::last_write_time(listed, ec);
     if (ec) {
+        if (ec != std::errc::no_such_file_or_directory && ec != std::errc::not_a_directory) return nullptr; // unknown, not absent
         // An absent folder is remembered through its parent's stamp; a created folder changes that stamp.
         const fs::path parent = listed.parent_path();
         const fs::path watched = parent.empty() ? fs::path(".") : parent;
@@ -66,7 +67,10 @@ const CaseIndex::Dir* CaseIndex::Lookup(const fs::path& dir, Refresh refresh)
         return nullptr; // unreadable directory: not cached
     }
     // A scan that failed partway keeps what it found, but never matches a directory stamp: the next IfChanged lookup scans again.
-    if (ec) fresh.stamp = (fs::file_time_type::min)();
+    if (ec) {
+        fresh.stamp = (fs::file_time_type::min)();
+        fresh.partial = true;
+    }
     return &(dirs_[key] = std::move(fresh));
 }
 
@@ -81,10 +85,13 @@ bool CaseIndex::SurelyAbsent(std::string_view input)
     const fs::path dir = path.parent_path();
     const Dir* listing = Lookup(dir, Refresh::Never);
     if (!listing) return false;
+    // Wine folds non-ASCII case too; the listing only folds ASCII, so such names are never answered from it.
+    for (const char c : name)
+        if (static_cast<unsigned char>(c) >= 0x80) return false;
     const std::string folded = FoldAscii(name);
     if (!listing->absent && listing->byLower.find(folded) != listing->byLower.end()) return false;
     listing = Lookup(dir, Refresh::IfChanged);
-    if (!listing) return false;
+    if (!listing || listing->partial) return false;
     if (listing->absent) return true;
     return listing->byLower.find(folded) == listing->byLower.end();
 }
@@ -101,15 +108,8 @@ void CaseIndex::NoteFileAdded(std::string_view input)
     const std::string key = dir.empty() ? std::string(".") : dir.generic_string();
     auto it = dirs_.find(key);
     if (it == dirs_.end()) return;
-    if (it->second.absent) {
-        dirs_.erase(it);
-        return;
-    }
-    auto& names = it->second.byLower[FoldAscii(name)];
-    if (std::find(names.begin(), names.end(), name) == names.end()) names.push_back(name);
-    std::error_code ec;
-    it->second.stamp = fs::last_write_time(dir.empty() ? fs::path(".") : dir, ec);
-    if (ec) dirs_.erase(it);
+    // Drop the listing: advancing its stamp would also hide files added by others; the next lookup scans again.
+    dirs_.erase(it);
 }
 
 const std::vector<std::string>* CaseIndex::Names(const fs::path& dir, const std::string& name, Refresh refresh)
