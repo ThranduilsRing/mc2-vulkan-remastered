@@ -22,6 +22,7 @@
 #include "vulkan_terrain_island.h"
 #include "terrain_field_store.h"
 #include "Gates/own/MC2_RIVER_FLOW.h"
+#include "Gates/own/MC2_WATER_SEA_CONST.h"
 void gos_GetTerrainChunkGridInfo(int* mapSide, float* halfMap);
 #include "mc2_diag_verbose.h"
 #include "../../mclib/battle_bench_wait.h"
@@ -1027,6 +1028,13 @@ static int run_water(
                 draw_water_indirect(s, cb, par);
                 absorbScope.end();
                 mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, shadePipe);
+            }
+            // MC2_WATER_SEA_CONST: variety 5 with shoreline look 1 (mission 1's atoll) compiled into the colour shader.
+            static const bool seaConst = mc2::gate::get<"MC2_WATER_SEA_CONST">();
+            if (seaConst && mc2::options::current().shorelineLook == 1 && mc2::gate::get<"MC2_WATER_SHORE_VARIETY">() == 5) {
+                const VkShaderModule module = earlyWater ? (sun ? s->fragEarlySun : s->fragEarly).get() : (sun ? s->fragSun : s->frag).get();
+                if (const VkPipeline sea = seaWaterPipeline(s, slotCtx.driverId(), module, (sun ? 2 : 0) + (earlyWater ? 1 : 0), slotCtx.tracker().frameNo()))
+                    mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, sea);
             }
             mc2::battlebench::add(mc2::battlebench::DrawWater), draw_water_indirect(s, cb, par);
         }

@@ -270,6 +270,44 @@ static bool visit_water_pipelines(WaterIsland* s, VkDriverId waterDrv, bool dept
     return true;
 }
 
+// The colour pipeline again with one shade module and spec constant 18 (the atoll sea compiled in); `use` gets the create info.
+static void with_sea_spec(WaterIsland* s, VkDriverId driver, VkShaderModule colour, const auto& use) {
+    visit_water_pipelines(s, driver, false, [&](std::string_view name, mc2vk::OwnedPipeline&, const VkGraphicsPipelineCreateInfo& gp) {
+        if (name != "main") return true;
+        VkPipelineShaderStageCreateInfo stages[2]{gp.pStages[0], gp.pStages[1]};
+        const VkSpecializationInfo& base = *stages[1].pSpecializationInfo;
+        std::vector<VkSpecializationMapEntry> entries(base.pMapEntries, base.pMapEntries + base.mapEntryCount);
+        std::vector<char> data(static_cast<const char*>(base.pData), static_cast<const char*>(base.pData) + base.dataSize);
+        const int32_t on = 1;
+        entries.push_back({18, static_cast<uint32_t>(data.size()), sizeof(on)});
+        data.insert(data.end(), reinterpret_cast<const char*>(&on), reinterpret_cast<const char*>(&on) + sizeof(on));
+        const VkSpecializationInfo spec{static_cast<uint32_t>(entries.size()), entries.data(), data.size(), data.data()};
+        stages[1].module = colour; stages[1].pSpecializationInfo = &spec;
+        VkGraphicsPipelineCreateInfo mine = gp; mine.pStages = stages;
+        use(mine);
+        return false;
+    });
+}
+
+// MC2_WATER_SEA_CONST: the pipeline for one shade module, built on a worker; until it is there the general one draws.
+VkPipeline seaWaterPipeline(WaterIsland* s, VkDriverId driver, VkShaderModule colour, int slot, uint64_t frame) {
+    auto& building = s->seaBuilding[slot];
+    if (!s->seaAsked[slot]) {
+        s->seaAsked[slot] = true;
+        building = std::async(std::launch::async, [s, driver, colour] {
+            mc2vk::OwnedPipeline pipe;
+            with_sea_spec(s, driver, colour, [&](const VkGraphicsPipelineCreateInfo& gp) {
+                mc2vk::create(pipe, s->device, [&](auto* h) { return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &gp, nullptr, h); });
+            });
+            return pipe;
+        });
+    } else if (building.valid() && building.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        s->seaPipe[slot] = building.get();
+        vlog("[WATER_SEA_CONST] compile slot=%d ok=%d frame=%llu", slot, static_cast<int>(static_cast<bool>(s->seaPipe[slot])), static_cast<unsigned long long>(frame));
+    }
+    return s->seaPipe[slot].get();
+}
+
 static bool earlyVariant(std::string_view name) {
     return name == "early" || name == "early-sun";
 }
