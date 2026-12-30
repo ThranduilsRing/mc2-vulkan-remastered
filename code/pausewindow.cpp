@@ -216,18 +216,8 @@ void PauseWindow::update()
 		}
 	}
 
-	gosEnum_KeyIndex key;
-	bool bShift, bCtrl, bAlt;
-	MissionInterfaceManager::instance()->getHotKey( std::to_underlying(OBJECTVIES_COMMAND_KEY), key, bShift, bCtrl, bAlt );
-
-	
-	// hack, mission gui message isn't getting here...
-	if ( gos_GetKeyStatus( key ) != KEY_HELD 
-		&& gos_GetKeyStatus( key ) == KEY_PRESSED )
-	{
-		if (auto* b = buttonById(OBJECTIVES)) b->toggle(); // big big hack.
-	}
-
+	if (auto* b = buttonById(OBJECTIVES))
+		b->press(ControlGui::instance->objectivesStarted());
 
 	if ( currentTime != 0 )
 	{
