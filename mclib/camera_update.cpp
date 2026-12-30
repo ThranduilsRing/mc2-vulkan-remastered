@@ -318,7 +318,7 @@ long Camera::update (void)
 			}
 			else
 			{
-				nightFactor = (NIGHT_START_PITCH - lightPitch) / (NIGHT_START_PITCH - NIGHT_LIGHT_PITCH);
+				nightFactor = (NIGHT_START_PITCH - lightAltitude) / (NIGHT_START_PITCH - NIGHT_LIGHT_PITCH);
 			}
 		}
 	}
