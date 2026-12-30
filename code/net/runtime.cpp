@@ -161,6 +161,7 @@ void recordStop(StopReason reason) {
     const auto text = log.make_preferred().u8string();
     stopNotice = StopNotice{reason, std::string(text.begin(), text.end()), std::chrono::steady_clock::now()};
 }
+const char* const transferLimitText = "simulation data exceeds transfer limit";
 [[noreturn]] void fail(std::string_view reason) {
     SessionStopped stopped{std::string(reason)};
     std::fprintf(stderr, "Multiplayer stopped: %.*s\n", static_cast<int>(reason.size()), reason.data());
@@ -297,7 +298,7 @@ void readSimFile(const vfs::Entry& entry, SimFiles& files, std::size_t& total, s
     if (imported || localSimAsset(entry.key)) {
         // Local models and clips never travel, only their SHA-256 does: the per-file and total byte caps
         // belong to the bytes that are transferred, so a large model is hashed in chunks instead of loaded whole.
-        if (total > maxSimDataBytes || files.size() >= maxSimFiles) fail("simulation data exceeds transfer limit");
+        if (total > maxSimDataBytes || files.size() >= maxSimFiles) fail(transferLimitText);
         save::Sha256 hash;
         std::vector<std::uint8_t> chunk(1u << 20);
         for (std::size_t offset = 0; offset < size;) {
@@ -324,7 +325,7 @@ void readSimFile(const vfs::Entry& entry, SimFiles& files, std::size_t& total, s
     }
     total += size;
     if (size > save::maxFileBytes || total > maxSimDataBytes || files.size() >= maxSimFiles)
-        fail("simulation data exceeds transfer limit");
+        fail(transferLimitText);
     save::Bytes bytes(size);
     if (size && file.read(bytes.data(), static_cast<long>(size)) != static_cast<long>(size))
         fail("cannot read simulation data: " + entry.key);
@@ -650,10 +651,11 @@ const char* const restartText = "Restart the game and open Multiplayer before yo
 // A mount too big for the lobby (a campaign's layers stay mounted) gets one plain sentence, not a raw limit text.
 std::string lobbyReadText(const char* what) {
     const std::string_view text(what);
-    return text.find("exceeds") != text.npos || text.find("oversized") != text.npos ? std::string(restartText) : std::string(text);
+    return std::string(text);
 }
 std::string lobbyStopText(const SessionStopped& stopped) {
-    return stopped.reason.empty() ? std::string(restartText) : stopped.reason;   // the reason as it was: no substring guess at a limit text
+    // Only the transfer limit (a mount too big for the lobby) and a Leave get the restart sentence; every other reason is shown as it was.
+    return stopped.reason.empty() || stopped.reason == transferLimitText ? std::string(restartText) : stopped.reason;
 }
 bool lobbyConnected() { return lobbyTransport && lobbyTransport->connected() && lobby.error.empty(); }
 namespace {
@@ -1655,7 +1657,7 @@ void testLobbyMountFailure() {
     userDirectory = previous;
 }
 void testLobbyReadFailure() {
-    CHECK(lobbyReadText("simulation data exceeds transfer limit") == restartText);
+    CHECK(lobbyStopText(SessionStopped{transferLimitText}) == restartText);
     CHECK(lobbyReadText(testHookText) == testHookText);
     CHECK(lobbyStopText(SessionStopped{"cannot read data/oversized_vehicle.fit"}) == "cannot read data/oversized_vehicle.fit");
     CHECK(lobbyStopText(SessionStopped{}) == restartText);

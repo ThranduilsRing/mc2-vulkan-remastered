@@ -758,6 +758,9 @@ TEST_CASE("newest save: (group, completedMissions, name) is order-independent")
 	} while (std::next_permutation(idx, idx + 4));
 	CHECK(orders == 24);
 	CHECK_FALSE(mc2::NewestSave().valid());
+	// Block 0 is missing: the saved Mission0=1 names the second block that exists, which is block 2.
+	CHECK(mc2::completedBlocks({false, true, true}, {1}) == std::vector<long>{2});
+	CHECK(mc2::completedBlocks({true, true, true}, {0, 2}) == std::vector<long>{0, 2});
 }
 
 // Size-stripped alias rung and the ordered candidate chain (File::open order: mod -> loose -> stripped -> FST).

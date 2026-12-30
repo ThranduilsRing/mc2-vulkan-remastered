@@ -22,6 +22,7 @@ MPLoadMap.cpp			: Implementation of the MPLoadMap component.
 #include "save_select.h"
 #include "logistics_save_version.h"
 #include <set>
+#include <vector>
 #include "campaign_preview.h"
 #include "resource_messages.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
@@ -482,13 +483,21 @@ void MPLoadMap::seedFromCampaign()
 							     mc2::logistics_save::clampSavedCount( count ).outOfRange )
 								continue;
 
-							long ordinal = 0;	// the campaign loader skips missing mission blocks, and a save indexes the blocks that remain
+							// The campaign loader skips missing mission blocks, and a save indexes the blocks that remain.
+							std::vector<bool> exists( static_cast<size_t>( count ) );
+							for ( int j = 0; j < count; j++ )
+							{
+								mc2::fmt::to_buf(blockName, "Group{:d}Mission{:d}", mc2::fmt::as_i32(i), mc2::fmt::as_i32(j));
+								exists[j] = NO_ERR == campaignFile.seekBlock( blockName );
+							}
+							const std::vector<long> listed = mc2::completedBlocks( exists, completed );
+
 							for ( int j = 0; j < count; j++ )
 							{
 								mc2::fmt::to_buf(blockName, "Group{:d}Mission{:d}", mc2::fmt::as_i32(i), mc2::fmt::as_i32(j));
 								if ( NO_ERR == campaignFile.seekBlock( blockName ) )
 								{
-									if ( i == group && !completed.contains( ordinal++ ) )
+									if ( i == group && std::ranges::find( listed, static_cast<long>( j ) ) == listed.end() )
 										continue;
 									char tmpFileName[255] = {};
 									const long fileNameResult = campaignFile.readIdString( "FileName", tmpFileName, 255 );
