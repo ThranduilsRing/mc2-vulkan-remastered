@@ -3,6 +3,7 @@
 #include "../../mclib/mission_codec.h"
 #include "../../code/unitdesg.h"
 #include "../../code/brain_memory_limits.h"
+#include "../../code/warrior_types.h"
 
 #include <algorithm>
 #include <bit>
@@ -14,7 +15,7 @@
 namespace editor::document {
 namespace {
 // Runtime reserves warrior slot zero and loads at most MAX_WARRIORS - 1 assignments.
-constexpr std::int64_t creationWarriorLimit = 119;
+constexpr std::int64_t creationWarriorLimit = MAX_WARRIORS - 1;
 struct Edit { Span span; std::string text; };
 const Section* root(const Syntax& syntax, std::string_view name)
 {

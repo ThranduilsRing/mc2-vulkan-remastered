@@ -628,7 +628,7 @@ TEST_CASE("document/structural readers reject malformed references and nested bl
 
 TEST_CASE("document/unit creation rejects assignments beyond runtime warrior capacity")
 {
-    auto input = fit(); input.replace(input.find("NumWarriors = 2"), 15, "NumWarriors = 119");
+    auto input = fit(); input.replace(input.find("NumWarriors = 2"), 15, "NumWarriors = 1024");
     auto loaded = MissionDocument::decode(input, pak(), "capacity", {}); REQUIRE(loaded);
     CommandHistory history(*loaded); const auto result = history.insertUnit(newUnit());
     REQUIRE_FALSE(result); CHECK(result.error().reason == "runtime_warrior_limit");
