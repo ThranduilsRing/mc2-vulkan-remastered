@@ -656,6 +656,7 @@ TEST_CASE("faulty ABL scripts end cleanly") {
     };
     const auto body = [](const std::string& code) { return "module m;\nvar static integer a;\nstatic integer i;\nstatic integer[4] list;\ncode\n" + code + "\nendmodule.\n"; };
     CHECK(play(body("a = 16777217;")) == 16777217);
+    CHECK(play(body("i = -2147483648; a = i mod (-1) + 7;")) == 7);
     CHECK(play(body("i = (-32768) * 65536; a = i mod (-1) + 7;")) == 7);
     CHECK(play(body("i = (-32768) * 65536; a = i / (-1);")) == 0);
     CHECK(play(body("if (\"east\" == \"west\") then a = 1; endif;")) == 0);
