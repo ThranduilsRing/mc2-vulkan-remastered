@@ -119,9 +119,8 @@ static int objCollectWarnings(CObjective* obj, const char* warn[OBJ_MAX_WARNINGS
     if (!obj)
         return 0;
 
-    // No completion (success) condition: the objective can never be completed.
     if (obj->m_conditions.entries.size() == 0 && n < OBJ_MAX_WARNINGS)
-        warn[n++] = "No completion condition -- objective can never be met.";
+        warn[n++] = "No completion conditions. Succeeds when eligible unless a failure condition takes precedence.";
 
     // Hidden trigger that also asks to show a marker: the marker is meaningless
     // for a hidden trigger and will not be presented to the player.
