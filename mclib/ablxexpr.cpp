@@ -243,7 +243,7 @@ TypePtr execFactor (void) {
 		case TKN_STRING: {
 			SymTableNodePtr nodePtr = getCodeSymTableNodePtr();
 			long length = static_cast<long>(strlen(nodePtr->name));
-			if (length > 1) {
+			if (length != 1) {
 				//-----------------------------------------------------------------------
 				// Remember, the double quotes are on the back and front of the string...
 				pushAddress(nodePtr->info);
