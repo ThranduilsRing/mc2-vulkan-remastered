@@ -379,9 +379,29 @@ bool ModifyBuildingAction::doRedo()
     auto iter3 = buildingAppearanceCopies.begin();
     auto iter4 = buildingIDs.begin();
 
-    for (auto iter = buildingCopyPtrs.begin(); iter != buildingCopyPtrs.end(); ++iter)
+    // Every target is found before the first one changes: a group move leaves old and new
+    // positions overlapping, so a lookup made after an earlier swap would find the wrong object.
+    // The noted object is the stable identity; the position finds it only when it is gone.
+    EditorObjectMgr* mgr = EditorObjectMgr::instance();
+    auto buildingList = mgr->getBuildings();
+    auto unitList = mgr->getUnits();
+    auto dropList = mgr->getDropZones();
+    const auto isLive = [&](EditorObject* p) {
+        return p && (std::find(buildingList.begin(), buildingList.end(), p) != buildingList.end() ||
+                     std::find(unitList.begin(), unitList.end(), p) != unitList.end() ||
+                     std::find(dropList.begin(), dropList.end(), p) != dropList.end());
+    };
+    std::vector<EditorObject*> targets;
+    for (size_t i = 0; i < buildingCopyPtrs.size(); ++i)
     {
-        EditorObject *pBuilding = EditorObjectMgr::instance()->getObjectAtLocation((*iter4).x, (*iter4).y);
+        EditorObject* p = i < buildingPtrs.size() ? buildingPtrs[i] : nullptr;
+        targets.push_back(isLive(p) ? p : mgr->getObjectAtLocation(buildingIDs[i].x, buildingIDs[i].y));
+    }
+    auto iterT = targets.begin();
+
+    for (auto iter = buildingCopyPtrs.begin(); iter != buildingCopyPtrs.end(); ++iter, ++iterT)
+    {
+        EditorObject *pBuilding = *iterT;
 
         if (pBuilding)
         {
