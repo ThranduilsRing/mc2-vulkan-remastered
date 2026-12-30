@@ -350,6 +350,7 @@ TEST_CASE("campaign skip (1196): the last mission is refused and nothing changes
     CHECK(info.getCBills() == balance);
     CHECK(info.getSkippedMissions().empty());
 
+    info.groups[0].infos[3]->hidden = 0;              // the two wins above would have unhidden it; hidden missions are not selectable
     REQUIRE(info.setNextMission("m3").has_value());   // the optional mission, while the mandatory m2 is still open
     CHECK(info.canSkipMission());                     // there is something to go on to
     REQUIRE(info.skipMission());
