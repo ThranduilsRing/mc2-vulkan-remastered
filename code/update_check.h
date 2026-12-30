@@ -93,6 +93,9 @@ std::string hexDigest(const std::uint8_t* digest, std::size_t n);
 // `progress`, when given, counts the bytes read so far.
 std::string fileSha256(const std::filesystem::path& path, const std::atomic<bool>* cancel = nullptr, std::atomic<std::uint64_t>* progress = nullptr);
 
+// A whole small file, nullopt when it cannot be opened, sized or read to its full length (a local I/O failure, not damaged content).
+std::optional<std::string> readWholeFile(const std::filesystem::path& path);
+
 // <game>/.mc2-update/state.txt as the helpers write it: one word, then a reason line.
 struct State {
     std::string word;     // ready, applying, done, rolledback, failed

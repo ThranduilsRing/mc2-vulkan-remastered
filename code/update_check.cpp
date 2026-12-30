@@ -231,6 +231,18 @@ std::string fileSha256(const fs::path& path, const std::atomic<bool>* cancel, st
     return hexDigest(d.data(), d.size());
 }
 
+std::optional<std::string> readWholeFile(const fs::path& path) {
+    std::error_code ec;
+    const auto size = fs::file_size(path, ec);
+    if (ec) return std::nullopt;
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return std::nullopt;
+    std::string text(static_cast<std::size_t>(size), '\0');
+    in.read(text.data(), static_cast<std::streamsize>(text.size()));
+    if (in.bad() || static_cast<std::size_t>(in.gcount()) != text.size()) return std::nullopt;
+    return text;
+}
+
 std::optional<State> parseState(std::string_view text) {
     State s;
     const auto end = text.find('\n');
@@ -567,7 +579,7 @@ void Updater::run(int job, fs::path game) {
             const auto r = get(asset.url, sink, true);
             done = true;
             meter.join();
-            if (sink.file) std::fclose(sink.file);
+            if (sink.file && std::fclose(sink.file) != 0) sink.ioError = true;   // the last buffered write can fail here
             if (stop_ || cancel_) return fail("Download stopped. UPDATE goes on where it stopped.");
             if (sink.ioError) return fail("The game folder cannot be written. Get the update from the release page.", true);
             if (sink.tooLong) { fs::remove(part, ec); return fail("A download was larger than the release says. Try again later."); }
@@ -576,7 +588,9 @@ void Updater::run(int job, fs::path game) {
             if (answer == Answer::Refuse || (r.rc != CURLE_OK && answer != Answer::Complete))
                 return fail("The download did not finish. UPDATE goes on where it stopped.");
         }
-        if (fs::file_size(part, ec) != asset.size || ec) { fs::remove(part, ec); return fail("A download has the wrong size. Try again."); }
+        const auto partSize = fs::file_size(part, ec);
+        if (ec) return fail("The downloaded file cannot be read. UPDATE goes on where it stopped.");   // a local I/O error: the file is kept
+        if (partSize != asset.size) { fs::remove(part, ec); return fail("A download has the wrong size. Try again."); }
         fs::rename(part, final, ec);
         if (ec) return fail("The game folder cannot be written. Get the update from the release page.", true);
         if (asset.name == sumsName) listFetchedNow = true;
@@ -586,18 +600,16 @@ void Updater::run(int job, fs::path game) {
     }
     // Every file is checked against SHA256SUMS.txt before anything starts; on a mismatch the list goes (and the file, when the list is
     // fresh), so the next try fetches the list again before it judges the file (removeOnBadSum).
-    std::string sumsText;
-    {
-        std::ifstream in(work / sumsName, std::ios::binary);
-        sumsText.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-    }
-    const auto sums = parseSums(sumsText);
+    const auto sumsText = readWholeFile(work / sumsName);
+    if (!sumsText) return fail("The checksum list cannot be read. Close any program that holds it and try again.");   // kept: not damaged
+    const auto sums = parseSums(*sumsText);
     { std::lock_guard lk(m_); status_.checking = true; }   // the window says "checking", not a stuck 0 %
     if (!sums) { fs::remove(work / sumsName, ec); return fail("The checksum list is damaged. Try again."); }
     for (const auto& name : wantedFiles(platform_, release.version)) {
         const auto it = sums->find(name);
         const std::string got = fileSha256(work / name, &cancel_, &checked_);
         if (cancel_ || stop_) return fail("Download stopped. UPDATE goes on where it stopped.");
+        if (got.empty()) return fail("A downloaded file cannot be read. Close any program that holds it and try again.");   // I/O, not a wrong sum: kept
         if (it == sums->end() || got != it->second) {
             bool kept = false;   // a damaged file that cannot be removed (a scanner holds it) would fail the same way on every try
             for (const auto& gone : removeOnBadSum(name, listFetchedNow)) {
