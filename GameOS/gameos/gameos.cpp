@@ -278,7 +278,7 @@ __int64 __stdcall gos_GetDriveFreeSpace(char* Path) {
         MC2_LOG(Core, Debug, "statvfs: {}", mc2::fmt::safe(strerror(error)));
         return 0; // callers treat 0 as a full disk
     }
-    return static_cast<__int64>(volume.f_bsize) * static_cast<__int64>(volume.f_bfree);
+    return static_cast<__int64>(volume.f_frsize) * static_cast<__int64>(volume.f_bavail);
 #else
     // DISK-GUARD-1: query the volume the caller named. If that fails (a file path, a UNC root we cannot query) fall
     // back to the current drive and say so on stderr: SPEW compiles away in shipping builds, and the figure then
