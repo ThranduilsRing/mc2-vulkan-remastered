@@ -113,6 +113,11 @@ SimFiles lobbyFiles;
 std::set<std::string> lobbyEffects;
 std::size_t lobbyReadIndex = 0, lobbyReadBytes = 0;
 bool lobbyReading = false;
+// A guest's computer name is looked up off the main thread (a dead resolver blocks for a minute); Back drops this and a late answer
+// is written into a block nobody reads.
+struct GuestLookup { std::mutex m; std::string address; bool done = false; };
+std::shared_ptr<GuestLookup> guestLookup;
+std::chrono::steady_clock::time_point guestLookupBegan;
 bool lobbyMeeting = false;   // internet play: the socket is bound by openForMeeting and nobody is connected to yet
 std::chrono::steady_clock::time_point lobbyBegan;
 std::unique_ptr<Lockstep> gate;
@@ -626,6 +631,7 @@ void endMission() {
 }
 void closeLobby() {
     lobbyReading = false;
+    guestLookup.reset();
     lobbyMeeting = false;
     lobbyEntries.clear(); lobbyFiles.clear(); lobbyEffects.clear();
     lobbyReadIndex = lobbyReadBytes = 0;
@@ -805,7 +811,34 @@ void pumpLobby() {
             // thousands of frames (about 12 minutes at the 5 fps a rendered loopback pair gets); a per-frame time
             // budget stays responsive and finishes in seconds. At least 8 files a frame so a slow disk still advances.
             readLobbyBatch(std::chrono::milliseconds(6));
-            if (lobbyReadIndex == lobbyEntries.size()) {
+            // A typed computer name (not an address) is resolved first, without blocking the frame; the open() below then gets the address.
+            const auto colon = endpoint.rfind(':');
+            const std::string host = endpoint.substr(0, colon);
+            const bool named = !lobby.hosting && !lobbyMeeting && !host.empty() &&
+                host.find_first_not_of("0123456789.") != std::string::npos;
+            bool waitingForName = false;
+            if (lobbyReadIndex == lobbyEntries.size() && named) {
+                if (!guestLookup) {
+                    guestLookup = std::make_shared<GuestLookup>();
+                    guestLookupBegan = std::chrono::steady_clock::now();
+                    const unsigned port = colon == std::string::npos ? 23460u : static_cast<unsigned>(std::atoi(endpoint.c_str() + colon + 1));
+                    std::thread([state = guestLookup, host, port] {
+                        const auto address = Session::resolveIpv4(host, static_cast<std::uint16_t>(port));
+                        std::lock_guard lock(state->m);
+                        state->address = address;
+                        state->done = true;
+                    }).detach();
+                }
+                std::lock_guard lock(guestLookup->m);
+                if (guestLookup->done) {
+                    if (guestLookup->address.empty()) throw std::runtime_error("That computer name could not be found. Check the name, or use the address of the other PC.");
+                    endpoint = guestLookup->address;
+                } else if (std::chrono::steady_clock::now() - guestLookupBegan >= std::chrono::seconds(15)) {
+                    throw std::runtime_error("The computer name was not answered within 15 seconds. Use the address of the other PC instead.");
+                } else waitingForName = true;
+            }
+            if (lobbyReadIndex == lobbyEntries.size() && !waitingForName) {
+                guestLookup.reset();
                 lobbyIdentity.content = simDataHash(lobbyFiles);
                 lobbyIdentity.destructionEffects = destructionEffectsHash(lobbyEffects);
                 lobbyTransport = std::make_unique<Session>();
