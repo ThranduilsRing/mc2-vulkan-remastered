@@ -169,7 +169,7 @@ TEST_CASE("net turn Allocate with a 401 challenge, permission by address, the gu
     CHECK_FALSE(client.receive(other, 45));   // same address, another port after the choice
 }
 
-TEST_CASE("net turn a wrong credential, a forged or damaged answer and a lost request") {
+TEST_CASE("net turn a wrong credential fails the allocation") {
     {
         FakeTurn server; TurnClient client;
         client.start(server.server, guestAdvertised, {server.username, "wrong-password"}, 0);
@@ -178,7 +178,7 @@ TEST_CASE("net turn a wrong credential, a forged or damaged answer and a lost re
     }
 }
 
-TEST_CASE("net turn a stale nonce is answered with a fresh signed request, refresh and channel run apart, a refused channel keeps indications") {
+TEST_CASE("net turn a stale nonce is answered with a fresh signed request, refresh and channel run apart, teardown") {
     FakeTurn server; TurnClient client;
     allocate(client, server, guestActual);
     REQUIRE(client.learn(guestActual, 30));
@@ -286,7 +286,7 @@ TEST_CASE("net relay path no direct way: after 3 s the relay is used, one way is
     CHECK_FALSE(sim.turn.allocated);
 }
 
-TEST_CASE("net relay path a working direct way is chosen without the relay; nothing works: it ends with the plain reason; another number is ignored") {
+TEST_CASE("net relay path a working direct way is chosen without the relay; nothing works: it ends with the plain reason") {
     {
         Sim sim; sim.direct = true;
         sim.run(2900);

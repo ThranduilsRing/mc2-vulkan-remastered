@@ -10,7 +10,7 @@ packages=(clang-20 libc++-20-dev libc++abi-20-dev lld cmake ninja-build pkg-conf
   autoconf autoconf-archive automake libtool libltdl-dev autopoint gettext bison flex
   zlib1g-dev libavformat-dev
   libavcodec-dev libavutil-dev libswscale-dev libswresample-dev libvulkan-dev
-  libcurl4-openssl-dev glslang-tools spirv-cross python3-pytest python3-pytest-xdist python3-psutil python3-scipy python3-numpy python3-pil python3-venv
+  libcurl4-openssl-dev libssl-dev glslang-tools spirv-cross python3-pytest python3-pytest-xdist python3-psutil python3-scipy python3-numpy python3-pil python3-venv
   xvfb mesa-vulkan-drivers)
 missing=()
 for package in "${packages[@]}"; do

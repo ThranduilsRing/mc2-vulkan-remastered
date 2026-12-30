@@ -82,6 +82,7 @@ void RelayPath::select(Route route, Endpoint from) {
 }
 
 void RelayPath::step(std::uint32_t now, std::vector<Datagram>& out) {
+    if (completing() && now - begin_ >= deadline - interval) extended_ = true;
     if (!failed_ && !connected_ && now - begin_ >= limit()) {
         failed_ = true;
         reason_ = meetingFailureText(false);

@@ -864,7 +864,10 @@ void Session::Impl::natPump() {
     }
     if (nat.route && turnServer.port) nat.route->server(turnServer);
     for (const auto& datagram : nat.step(enet_time_get())) rawSend(host, datagram);
-    if (nat.route && nat.route->failed()) return;
+    if (nat.route && nat.route->failed()) {
+        if (nat.route->connectedAlready()) fail(nat.route->reason());   // a relay lost mid-match: its own plain sentence
+        return;
+    }
     if (nat.route && nat.route->route() == RelayPath::Route::Relay) host->mtu = relayMtu;   // before ENet connects: the smaller of the two is used
     if (wantConnect && !peer) {
         std::optional<Endpoint> reached;

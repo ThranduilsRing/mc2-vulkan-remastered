@@ -45,13 +45,13 @@ private:
     bool candidate(Endpoint from) const;
     void select(Route route, Endpoint from);
     bool completing() const;
-    std::uint32_t limit() const { return deadline + (completing() ? extension : 0); }
+    std::uint32_t limit() const { return deadline + (extended_ || completing() ? extension : 0); }
     bool host_;
     std::uint64_t number_;
     std::vector<Endpoint> candidates_;
     Endpoint advertised_{};
     std::uint32_t begin_, last_ = 0;
-    bool forceRelay_, sent_ = false, accepted_ = false, connected_ = false, failed_ = false, haveCredentials_ = false, startedTurn_ = false, releasedTurn_ = false;
+    bool forceRelay_, sent_ = false, accepted_ = false, connected_ = false, failed_ = false, haveCredentials_ = false, startedTurn_ = false, releasedTurn_ = false, extended_ = false;   // extended_: the extra 5 s was earned while a relay was completing and stays
     Route selected_ = Route::None;
     Endpoint target_{}, offer_{}, server_{};
     TurnCredentials credentials_;
