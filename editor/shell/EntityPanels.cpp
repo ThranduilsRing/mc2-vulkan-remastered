@@ -74,6 +74,11 @@ void EntityPanels::refresh()
         if (!brainSidecarDirty_[i]) brainSidecarDrafts_[i] = document_.brainSidecars()[i].value_or("");
     if (const auto* e = document_.entity(unit_)) {
         unitDraft_.objectNumber = e->objectNumber;
+        unitDraft_.variant = 0;
+        if (const auto* field = e->section ? document_.find(*e->section, "VariantNumber") : nullptr;
+            field && field->value.size() == 1)
+            if (const auto* value = std::get_if<std::int64_t>(&field->value[0]); value && *value >= 0 && *value <= 15)
+                unitDraft_.variant = static_cast<std::uint32_t>(*value);
         unitDraft_.objectProfile = e->objectProfile.value_or("");
         unitDraft_.csvFile = e->csvFile.value_or("");
         unitDraft_.transform = {e->position, e->rotation}; unitTeam_ = static_cast<int>(e->team);
