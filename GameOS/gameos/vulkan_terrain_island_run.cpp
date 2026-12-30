@@ -1632,7 +1632,7 @@ void drain() {
         draws(cb);
         return vkEndCommandBuffer(cb) == VK_SUCCESS;
     };
-    auto done = [](bool ok) { if (!ok) { setFallback("record_failed"); if (TerrainIsland* s = parkedIsland()) s->disabled = true; } };
+    auto done = [](bool ok) { if (!ok) setFallback("ground_last_failed"); };   // costs this frame its ground colour; the terrain stays on
     if (mc2vk::getOrCreateEngineVulkanContext().submitRecorded(std::move(record), std::move(done), nullptr) == VK_SUCCESS) submitted();
 }
 bool attach(std::function<void(VkCommandBuffer)> more) {

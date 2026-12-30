@@ -30,16 +30,19 @@ private:
 };
 
 // Which order this frame takes. Ground last saves shading, but the card has nothing to do until the props are recorded; so it pays only while the card is
-// behind (still at work on the frame before when this one starts). The picture is the same either way. Slow to change, so one odd frame does nothing.
+// behind (still at work on the frame before when this one starts). The picture is the same either way. Slow to change: a clear majority of
+// frames has to ask for it, and a new order stays for at least kStay frames, because the order itself changes how late the card is.
 class Order {
 public:
     bool next(bool cardBehind) {
-        level_ = cardBehind ? (level_ < 8 ? level_ + 1 : 8) : (level_ > 0 ? level_ - 1 : 0);
-        if (level_ >= 6) last_ = true; else if (level_ <= 2) last_ = false;
+        level_ = cardBehind ? (level_ < 30 ? level_ + 1 : 30) : (level_ > 0 ? level_ - 1 : 0);
+        if (stay_ > 0) { --stay_; return last_; }
+        if (last_ ? level_ <= 6 : level_ >= 24) { last_ = !last_; stay_ = kStay; }
         return last_;
     }
+    static constexpr int kStay = 120;
 private:
-    int level_ = 0;
+    int level_ = 0, stay_ = 0;
     bool last_ = false;
 };
 
