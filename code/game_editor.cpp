@@ -1208,6 +1208,7 @@ void draw() {
         if (document && ImGui::Button("Place Tool")) {
             placementOpen = !placementOpen;
             if (placementOpen) GuiRuntime::FocusEditorPanel("Place Tool");
+            else placementArmed = false;
         }
         if (history) {
             ImGui::BeginDisabled(!history->canUndo());
