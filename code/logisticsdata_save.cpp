@@ -777,24 +777,6 @@ std::expected<void, long> LogisticsData::readSavedVariants(
 
 bool equipmentAddPublishes();   // logisticsdata_init.cpp
 
-std::expected<void, long> LogisticsData::probeSavedVariants(FitIniFile& file)
-{
-	if (!instance)
-		return {};
-	LogisticsData& live = *instance;
-	const auto wanted = savedChassisNames(file);
-	if (!wanted)
-		return std::unexpected(wanted.error());   // load() refuses it after teardown
-	const bool missing = std::ranges::any_of(*wanted, [&](std::string_view stem) {
-		return std::ranges::none_of(live.variants, [&](const auto& v) { return mc2purchase::sameStem(std::filesystem::path(v->getFileName()).stem().string(), stem); });
-	});
-	if (missing || mc2::inventory_restore::catalogNeedsRebuild(live.catalogBuild, savedPurchaseAll(file)))
-		return preflightModCampaignSave(file);   // load() rebuilds the catalogue first; the same throwaway-catalogue check, before teardown
-	VARIANT_LIST scratchVariants;
-	std::vector<LayoutNote> scratchNotes;
-	return live.readSavedVariants(file, scratchVariants, scratchNotes);
-}
-
 std::string LogisticsData::firstUnrestorableMech(FitIniFile& file, const VARIANT_LIST& savedVariants)
 {
 	namespace ir = mc2::inventory_restore;
@@ -835,6 +817,24 @@ std::string LogisticsData::firstUnrestorableMech(FitIniFile& file, const VARIANT
 		return "'Mech " + saved.variant + " (" + (saved.chassis.empty() ? std::string("unknown chassis") : ir::chassisStem(saved.chassis)) + ")";
 	}
 	return {};
+}
+
+std::expected<void, long> LogisticsData::probeSavedVariants(FitIniFile& file)
+{
+	if (!instance)
+		return {};
+	LogisticsData& live = *instance;
+	const auto wanted = savedChassisNames(file);
+	if (!wanted)
+		return std::unexpected(wanted.error());   // load() refuses it after teardown
+	const bool missing = std::ranges::any_of(*wanted, [&](std::string_view stem) {
+		return std::ranges::none_of(live.variants, [&](const auto& v) { return mc2purchase::sameStem(std::filesystem::path(v->getFileName()).stem().string(), stem); });
+	});
+	if (missing || mc2::inventory_restore::catalogNeedsRebuild(live.catalogBuild, savedPurchaseAll(file)))
+		return preflightModCampaignSave(file);   // load() rebuilds the catalogue first; the same throwaway-catalogue check, before teardown
+	VARIANT_LIST scratchVariants;
+	std::vector<LayoutNote> scratchNotes;
+	return live.readSavedVariants(file, scratchVariants, scratchNotes);
 }
 
 std::expected<void, long> LogisticsData::preflightModCampaignSave(FitIniFile& file)

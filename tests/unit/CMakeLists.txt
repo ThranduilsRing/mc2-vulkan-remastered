@@ -1654,7 +1654,7 @@ mc2_height_slice(refused_load code/logisticsdata_save.cpp
 mc2_height_slice(refused_preflight code/logisticsdata_save.cpp
     "std::expected<void, long> LogisticsData::preflightModCampaignSave(" "std::expected<void, long> LogisticsData::readSavedVariant(\n")
 mc2_height_slice(refused_reader code/logisticsdata_save.cpp
-    "static bool variantCountInRange(" "std::expected<void, long> LogisticsData::preflightModCampaignSave(")
+    "static bool variantCountInRange(" "std::expected<void, long> LogisticsData::probeSavedVariants(")
 mc2_height_slice(refused_save code/logisticsdata_save.cpp
     "\t// A roster the loader refuses (a count past the cap)" "\tfile.writeBlock( \"Version\" );")
 mc2_height_slice(refused_rules code/mechbayscreen_update.cpp
