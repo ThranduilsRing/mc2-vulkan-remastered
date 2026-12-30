@@ -30,7 +30,8 @@ extern CPrefs prefs;
 
 namespace {
 bool& coopOpen = mc2::net::lobbyVisible();
-bool lobbySearch = false;   // the last join was "Find game on this network"
+enum class JoinMode { Address, Search, Internet };
+JoinMode joinMode = JoinMode::Address;
 
 // What the lobby shows: one line when the connection opens and one per message.
 void logCoopLobby(const mc2::net::LobbyState& state) {
@@ -52,7 +53,9 @@ void logCoopLobby(const mc2::net::LobbyState& state) {
 }
 // A plain sentence for the common lobby faults; state.error keeps its text for the logs and the proof tools.
 std::string lobbyErrorText(const mc2::net::LobbyState& s) {
-    if (lobbySearch && !s.hosting && s.error == "MP peer disconnected")
+    if (joinMode == JoinMode::Internet && !s.hosting && s.error == "MP peer disconnected")
+        return "The host left or the connection was lost. Join again from the game list or ask the host for a new code.";
+    if (joinMode == JoinMode::Search && !s.hosting && s.error == "MP peer disconnected")
         return "No game answered on this network. The host must press HOST GAME first. With a VPN or a second network, type the host's address instead.";
     if (s.error == "MP peer disconnected") return s.hosting ? "The other player left or the connection was lost. Press HOST GAME to wait again."
         : "No answer from the host, or the host closed the lobby. Check the address, that the host pressed HOST GAME, and that the host's firewall lets the game through (UDP, the port in the address).";
@@ -125,6 +128,7 @@ void internetStep(bool list) {
 void internetClose() {
     addressesRead = false;
     auto& page = internetPage;
+    page.codeError.clear();
     if (!page.match) return;
     page.match->cancel();
     page.handoff.clear();
@@ -309,6 +313,7 @@ void drawInternetPart(int& selectedMission) {
     const auto pickedState = picked ? mc2::net::gameState(*picked, mc2::net::internetBuildText(), internetModsText()) : mc2::net::GameState::Same;
     ImGui::BeginDisabled(!picked || pickedState != mc2::net::GameState::Same);
     if (mcButton("JOIN", 160 * s)) {
+        joinMode = JoinMode::Internet;
         mc2::net::openMeetingLobby(false, "mc2_01");
         auto setup = internetSetup({}, {});
         setup.id = picked->id;
@@ -336,6 +341,7 @@ void drawInternetPart(int& selectedMission) {
     ImGui::SameLine();
     ImGui::SetNextItemWidth(170 * s);
     const bool entered = ImGui::InputText("##net_code", page.code, sizeof(page.code), ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CharsUppercase);
+    if (ImGui::IsItemEdited()) page.codeError.clear();
     ImGui::SameLine();
     const bool joinByCode = mcButton("JOIN BY CODE", 0.f) || entered;
     if (joinByCode) {
@@ -343,6 +349,7 @@ void drawInternetPart(int& selectedMission) {
         if (normal.empty()) page.codeError = mc2::net::internetErrorText("bad_code", {});
         else {
             page.codeError.clear();
+            joinMode = JoinMode::Internet;
             mc2::net::openMeetingLobby(false, "mc2_01");
             auto setup = internetSetup({}, {});
             setup.code = normal;
@@ -434,10 +441,10 @@ void drawHomePart(int& selectedMission, const std::vector<std::string>& addresse
     }
     if (!internetProofNames()) coopProofItem("Host");
     ImGui::SameLine();
-    if (mcButton("JOIN GAME", 220 * s, false, true)) { lobbySearch = false; mc2::net::openLobby(false, endpoint, "mc2_01"); }
+    if (mcButton("JOIN GAME", 220 * s, false, true)) { joinMode = JoinMode::Address; mc2::net::openLobby(false, endpoint, "mc2_01"); }
     if (!internetProofNames()) coopProofItem("Join");
     ImGui::SameLine();
-    if (mcButton("FIND GAME", 220 * s, false, true)) { lobbySearch = true; mc2::net::openLobby(false, "255.255.255.255" + port, "mc2_01"); }
+    if (mcButton("FIND GAME", 220 * s, false, true)) { joinMode = JoinMode::Search; mc2::net::openLobby(false, "255.255.255.255" + port, "mc2_01"); }
     ImGui::Dummy(ImVec2(0, 4 * s));
     ImGui::TextUnformatted("FIND GAME looks on this network only. The host presses HOST GAME first.");
     ImGui::Dummy(ImVec2(0, 14 * s));
@@ -620,7 +627,7 @@ void mc2::coop_page::draw() {
     } else if (!state.offered && state.opened && state.error.empty()) {
         ImGui::Dummy(ImVec2(0, 10 * s));
         heading(state.hosting ? "HOSTING" : "JOINING");
-        ImGui::TextUnformatted(state.hosting ? "Waiting for the other player..." : lobbySearch ? "Looking for a game on this network..." : "Connecting...");
+        ImGui::TextUnformatted(state.hosting ? "Waiting for the other player..." : joinMode == JoinMode::Search ? "Looking for a game on this network..." : "Connecting...");
         if (state.hosting) drawAddresses(addresses, hostedPort);
     }
     ImGui::EndChild();
