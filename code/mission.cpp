@@ -9,6 +9,9 @@
 #include "render_submissions.h"
 #include "objective_script_bridge.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
+#ifdef MC2_IMGUI
+#include "../GuiRuntime/EditorInspector.h"
+#endif
 #include "script_reveal.h"
 //******************************************************************************************
 //	mission.cpp - This file contains the mission class code
@@ -1311,6 +1314,9 @@ void Mission::destroy (bool initLogistics)
 	saveInMissionSave = false;
 	missionTest = {};
 	ZoneScopedN("Mission.Destroy");
+#ifdef MC2_IMGUI
+	EditorInspector::clear();   // the picked object and the window do not outlive the mission
+#endif
     script_reveal::beginMission();
     mc2::render_view::resetClock();
     mission_phase_mark("mission_destroy");   // the warm-up state and the spare host-memory reservation end with the mission
