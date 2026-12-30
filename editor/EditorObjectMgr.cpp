@@ -979,7 +979,9 @@ EditorObjectMgr::Building::~Building()
 bool EditorObjectMgr::moveBuilding( EditorObject* pInfo, long cellJ, long cellI )
 {
 	
-	if (getObjectAtCell( cellJ, cellI ) && (getObjectAtCell( cellJ, cellI ) != pInfo))
+	// Staying in the object's own cell is never a collision (shared cells, rotate-only edits).
+	const bool sameCell = ( pInfo->cellRow == cellJ && pInfo->cellColumn == cellI );
+	if (!sameCell && getObjectAtCell( cellJ, cellI ) && (getObjectAtCell( cellJ, cellI ) != pInfo))
 	{
 		return false;
 	}
