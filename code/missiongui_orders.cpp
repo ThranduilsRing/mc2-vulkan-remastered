@@ -555,6 +555,12 @@ int MissionInterfaceManager::aimArm()
 		
 	if ( pMech && pMech->getMoveType() == MOVETYPE_GROUND)
 	{
+		if ( pMech->body[MECH_BODY_LOCATION_LARM].damageState == IS_DAMAGE_DESTROYED
+			&& pMech->body[MECH_BODY_LOCATION_RARM].damageState == IS_DAMAGE_DESTROYED )
+		{
+			userInput->setMouseCursor( mState_DONT );
+			return 1;
+		}
 		if ( anySelectedWithoutAreaEffect() && commandClicked )
 		{
 			TacticalOrder tacOrder;
@@ -579,12 +585,6 @@ int MissionInterfaceManager::aimArm()
 		if (!anySelectedWithoutAreaEffect())
 		{
 			//Can't aim shot.  No weapon which is not area effect available!
-			userInput->setMouseCursor( mState_DONT );
-			return 1;		
-		}
-		else if ( pMech->body[MECH_BODY_LOCATION_LARM].damageState == IS_DAMAGE_DESTROYED 
-			&& pMech->body[MECH_BODY_LOCATION_RARM].damageState == IS_DAMAGE_DESTROYED )
-		{
 			userInput->setMouseCursor( mState_DONT );
 			return 1;		
 		}
