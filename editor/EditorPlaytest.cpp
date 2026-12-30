@@ -867,18 +867,27 @@ void Start(bool saveFirst, std::function<void(const EditorTaskRunner::TaskResult
 		std::error_code ec;
 		const fs::path destination = AbsPath(modDstRoot);
 		const fs::path backup = fs::path(exeDir) / (s_modId + ".playtest-stock.bak");
+		// Every filesystem call is checked on its own: a stat error must never leave the
+		// destination marked for deletion without a backup behind it.
+		const auto lowered = [](const fs::path& p) { std::string s = p.string(); for (char& c : s) c = (char)tolower((unsigned char)c); return s + "\\"; };
 		const bool existing = fs::exists(destination, ec);
-		// Never move a folder that holds the project itself out of the way.
+		if (ec) { snprintf(s_status, sizeof(s_status), "Cannot inspect installed mod: %s", ec.message().c_str()); return; }
 		const fs::path projectRoot = fs::weakly_canonical(AbsPath(s_modRoot), ec);
+		if (ec) { snprintf(s_status, sizeof(s_status), "Cannot resolve project folder: %s", ec.message().c_str()); return; }
 		const fs::path stagedRoot = fs::weakly_canonical(destination, ec);
-		const std::string projectLow = [&] { std::string s = projectRoot.string(); for (char& c : s) c = (char)tolower((unsigned char)c); return s + "\\"; }();
-		const std::string stagedLow = [&] { std::string s = stagedRoot.string(); for (char& c : s) c = (char)tolower((unsigned char)c); return s + "\\"; }();
-		if (projectLow.compare(0, stagedLow.size(), stagedLow) == 0)
+		if (ec) { snprintf(s_status, sizeof(s_status), "Cannot resolve installed mod: %s", ec.message().c_str()); return; }
+		const fs::path missionFile = fs::weakly_canonical(AbsPath(savedPak), ec);
+		if (ec) { snprintf(s_status, sizeof(s_status), "Cannot resolve mission path: %s", ec.message().c_str()); return; }
+		// Never move a folder that holds the project or the open mission out of the way.
+		const std::string stagedLow = lowered(stagedRoot);
+		if (lowered(projectRoot).compare(0, stagedLow.size(), stagedLow) == 0 ||
+			lowered(missionFile).compare(0, stagedLow.size(), stagedLow) == 0)
 		{
-			snprintf(s_status, sizeof(s_status), "The project folder lies inside the game's mod folder; refusing to stage.");
+			snprintf(s_status, sizeof(s_status), "The project or mission lies inside the game's mod folder; refusing to stage.");
 			return;
 		}
-		if (ec || fs::exists(backup, ec) || ec)
+		const bool backupExists = fs::exists(backup, ec);
+		if (ec || backupExists)
 		{
 			snprintf(s_status, sizeof(s_status), "Cannot safely stage mod. Check for a previous playtest backup.");
 			return;
