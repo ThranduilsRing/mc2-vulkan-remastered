@@ -1056,8 +1056,7 @@ static void BuildModLayers(ModLayerState& state, mc2::czstring modsRoot) {
     // MC2_ACTIVE_MOD is re-read here on every mount: the editor's mod picker changes it
     // with _putenv_s at run time, so no reader may cache it in a static.
     std::string envModStr = mc2::gate::str<"MC2_ACTIVE_MOD">();
-    if (envModStr == "magic-brain-1.45") envModStr.clear(); // AI-rule profile; never a manual overlay.
-    if (envModStr == "mc2-industrial-kit" || envModStr == "mc2-vehicle-kit") envModStr.clear(); // Bundled art is never an active user layer.
+    if (!mc2::vfs::canActivateMod(envModStr)) envModStr.clear();
     const char* envMod = envModStr.c_str();
     const bool stockMode = !envMod[0];
     // MODDING-14: the Graphics switch mounts the Remastered Buildings add-on (same predicate as the model-override registry).
@@ -1364,6 +1363,12 @@ static void BuildModLayers(ModLayerState& state, mc2::czstring modsRoot) {
     state.mounted = true;
     state.reportModId = modId;
     state.reportLabel = envMod;
+}
+
+std::string mc2::vfs::activeModId()
+{
+    const auto lock = mc2::vfs::internal::lockModLayers();
+    return g_activeModId;
 }
 
 void InitModSearchPaths(mc2::czstring modsRoot) {

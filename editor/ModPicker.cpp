@@ -3,6 +3,7 @@
 //-------------------------------------------------------------------------------------------------
 #include "stdafx.h"
 #include "ModPicker.h"
+#include "vfs.h"
 #include "Gates/gate_cold.h"
 #include "Gates/gate_name.h"
 
@@ -24,7 +25,15 @@ namespace
 	std::vector<std::string> s_mods;       // discovered mod folder names
 	bool  s_scanned  = false;
 	int   s_selected = 0;                  // 0 = None (stock); else s_mods[idx-1]
-	char  s_active[128] = "";              // active mod folder name ("" = stock)
+	std::string s_active;
+
+	void SyncSelection()
+	{
+		s_active = mc2::vfs::activeModId();
+		s_selected = 0;
+		for (int i = 0; i < (int)s_mods.size(); ++i)
+			if (!_stricmp(s_mods[i].c_str(), s_active.c_str())) { s_selected = i + 1; break; }
+	}
 
 }
 
@@ -41,12 +50,13 @@ void ScanMods()
 		do
 		{
 			if ( ( fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY ) &&
-			     fd.cFileName[0] != '.' )
+			     fd.cFileName[0] != '.' && mc2::vfs::canActivateMod(fd.cFileName) )
 				s_mods.push_back( fd.cFileName );
 		}
 		while ( FindNextFileA( h, &fd ) );
 		FindClose( h );
 	}
+	SyncSelection();
 	s_scanned = true;
 }
 
@@ -73,15 +83,14 @@ void Activate( const char* modId, const char* modsRoot )
 	_putenv_s( mc2::gate::name<"MC2_ACTIVE_MOD">(), id );
 	mc2::gate::invalidate( mc2::gate::name<"MC2_ACTIVE_MOD">() );
 	InitModSearchPaths( modsRoot );
-	strncpy( s_active, id, sizeof( s_active ) - 1 );
-	s_active[sizeof( s_active ) - 1] = '\0';
-
-	s_selected = 0;
-	for ( int i = 0; i < (int)s_mods.size(); ++i )
-		if ( s_mods[i] == id ) { s_selected = i + 1; break; }
+	SyncSelection();
 }
 
-const char* ActiveMod() { return s_active; }
+const char* ActiveMod()
+{
+	if (!s_scanned) ScanMods();
+	return s_active.c_str();
+}
 
 #ifdef MC2_IMGUI
 void Draw()

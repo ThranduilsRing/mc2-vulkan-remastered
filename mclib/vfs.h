@@ -27,6 +27,12 @@ class FastFile;
 
 namespace mc2::vfs {
 
+std::string activeModId();
+inline bool canActivateMod(std::string_view id)
+{
+    return id != "magic-brain-1.45" && id != "mc2-industrial-kit" && id != "mc2-vehicle-kit";
+}
+
 enum class Provider { Mod, Loose, Pak, Fst };
 class PakZip;
 
