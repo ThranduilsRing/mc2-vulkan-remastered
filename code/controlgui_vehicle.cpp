@@ -29,12 +29,13 @@ void ControlGui::updateVehicleTab(int mouseX, int mouseY, bool bLOS )
 
 	if ( !CampaignHud::active() ) updateSupportPage2( mouseX, mouseY );   // its tab and rows sit at stock places the campaign display does not draw
 	const bool page1Showing = vehicleTabActive && supportPage2.empty();
-	{
+	const auto holdPurchase = [&] {   // before any greying clears a press, and again right after a click that charged
 		bool pressedNow[LAST_VEHICLE] = {};
 		for ( int i = 0; i < LAST_VEHICLE; i++ )
 			pressedNow[i] = ( vehicleButtons[i].state & ControlButton::PRESSED ) != 0;
-		mc2::holdPressed( heldButtons, pressedNow, LAST_VEHICLE, addingArtillery || addingVehicle || addingSalvage );   // before any greying clears a press
-	}
+		mc2::holdPressed( heldButtons, pressedNow, LAST_VEHICLE, addingArtillery || addingVehicle || addingSalvage );
+	};
+	holdPurchase();
 
 	if ( vehicleTabActive && !CampaignHud::active() && !MPlayer && userInput->isLeftClick() && LogisticsData::instance->economyProfile().rpExchange )
 	{
@@ -91,6 +92,7 @@ void ControlGui::updateVehicleTab(int mouseX, int mouseY, bool bLOS )
 				{
 					{
 						handleVehicleClick( vehicleButtons[i].ID );
+						holdPurchase();
 					}
 				}
 		
