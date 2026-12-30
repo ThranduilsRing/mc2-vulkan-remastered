@@ -229,6 +229,9 @@ int GetKeyStatus(int key)
     } else if ((key & 0xFF) == KEY_LSHIFT) {
         left = SDL_SCANCODE_LSHIFT;
         right = SDL_SCANCODE_RSHIFT;
+    } else if ((key & 0xFF) == KEY_RETURN) {
+        left = SDL_SCANCODE_RETURN;
+        right = SDL_SCANCODE_KP_ENTER;
     }
     if (left != SDL_SCANCODE_UNKNOWN) {
         return static_cast<int>(input::capture::combinedModifierEdge(
