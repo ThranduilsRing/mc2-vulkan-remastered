@@ -1005,9 +1005,9 @@ void EditorInterface::renderMissionToolsImGui()
 
 	// --- Test Mission: launch the game on the current .pak --------------------
 	ImGui::TextUnformatted("Test Mission");
-	char* s_gameExe = EditorPlaytest::GameExePathBuffer();
+	static char s_gameExe[512] = "A:/Games/mc2-opengl/mc2-win64-v0.4/mc2.exe";
 	ImGui::SetNextItemWidth(-1.f);
-	ImGui::InputText("##gameexe", s_gameExe, EditorPlaytest::GameExePathBufferSize());
+	ImGui::InputText("##gameexe", s_gameExe, sizeof(s_gameExe));
 
 	// GAP 1 -- active-mod propagation. ModPicker::Activate() set MC2_ACTIVE_MOD in
 	// THIS (editor) process via _putenv_s. EditorTaskRunner launches the game with
@@ -1056,6 +1056,20 @@ void EditorInterface::renderMissionToolsImGui()
 	         "Launch Game on this Mission [mod: %s]", modLabel);
 	if (ImGui::Button(launchLabel, ImVec2(-1.f, 0.f)))
 	{
+		// Game loads a mission directly from a -mission <pak> argument (same flag
+		// the editor itself accepts). Launch async via the existing task runner so
+		// the editor UI never blocks; progress/exit show in the Task Monitor.
+		// Child inherits MC2_ACTIVE_MOD from the editor env (see GAP 1 above).
+		EditorTaskRunner::TaskSpec spec;
+		spec.name = "Test Mission";
+		char cmd[1100];
+		snprintf(cmd, sizeof(cmd), "\"%s\" -mission \"%s\"", s_gameExe, missionPath);
+		spec.commandLine = cmd;
+		spec.envExtra.emplace_back(std::string(mc2::gate::name<"MC2_UI_SCRIPT">()), std::string());
+		// cwd = the game exe's directory (best effort; "" inherits if unknown).
+		std::string exeDir(s_gameExe);
+		size_t slash = exeDir.find_last_of("/\\");
+		spec.workingDirectory = (slash != std::string::npos) ? exeDir.substr(0, slash) : std::string();
 
 		// GAP 3 -- playtest archive (ruling C3). When the launch completes, write a
 		// small record to mods/<id-or-"stock">/.modproject/playtest/<ts>/playtest.json.
@@ -1121,7 +1135,10 @@ void EditorInterface::renderMissionToolsImGui()
 				fclose(jf);
 			}
 		};
-		EditorPlaytest::Start(false, archive);
+		spec.onSuccessMainThread = archive;
+		spec.onFailureMainThread = archive;   // archive crashes/nonzero exits too.
+
+		EditorTaskRunner::StartTask(spec);
 	}
 	if (!haveMission) ImGui::EndDisabled();
 	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && !haveMission)

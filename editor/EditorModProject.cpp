@@ -420,56 +420,26 @@ bool ImportMission(const char* srcPakPath, bool overwriteOk, std::string* outImp
 		}
 	}
 
-	namespace fs = std::filesystem;
-	const fs::path stage = fs::path(destDir) / (std::string(stem) + ".import-tmp");
-	std::error_code ec;
-	if (!fs::create_directory(stage, ec))
-	{
-		snprintf(s_status, sizeof(s_status), "Import Mission: staging directory unavailable.");
-		return false;
-	}
-	struct Entry { fs::path dst, staged, backup; bool backed = false, published = false; };
-	std::vector<Entry> entries;
+	// Second pass: copy.
+	int copied = 0;
+	std::string importedPak;
 	for (const Sib& sb : sibs)
 	{
-		const auto input = fs::path(srcDir) / sb.srcName;
-		if (sb.optional && !fs::exists(input, ec) && !ec) continue;
-		if (ec) break;
-		entries.push_back({fs::path(destDir) / sb.dstName, stage / sb.dstName, stage / (sb.dstName + ".bak")});
-		if (!fs::copy_file(input, entries.back().staged, ec)) break;
-	}
-	for (auto& e : entries)
-	{
-		if (ec) break;
-		if (overwriteOk && fs::exists(e.dst, ec))
+		std::string s = srcDir + "\\" + sb.srcName;
+		if (!FileExists(s.c_str()))
+			continue;
+		std::string d = destDir + "\\" + sb.dstName;
+		SetFileAttributesA(d.c_str(), FILE_ATTRIBUTE_NORMAL);
+		if (!CopyFileA(s.c_str(), d.c_str(), FALSE))
 		{
-			fs::rename(e.dst, e.backup, ec);
-			if (ec) break;
-			e.backed = true;
+			snprintf(s_status, sizeof(s_status),
+				"Import Mission: copy failed for '%s' (err %lu).", sb.dstName.c_str(), GetLastError());
+			return false;
 		}
-		if (ec) break;
-		if (!MoveFileA(e.staged.string().c_str(), e.dst.string().c_str()))
-			ec = std::error_code(GetLastError(), std::system_category());
-		else e.published = true;
+		++copied;
+		if (sb.srcName == std::string(stem) + ".pak")
+			importedPak = d;
 	}
-	if (ec)
-	{
-		bool restored = true;
-		for (auto it = entries.rbegin(); it != entries.rend(); ++it)
-		{
-			std::error_code undo;
-			if (it->published) fs::remove(it->dst, undo);
-			if (!undo && it->backed) fs::rename(it->backup, it->dst, undo);
-			if (undo) restored = false;
-		}
-		snprintf(s_status, sizeof(s_status), "Import failed: %s. %s", ec.message().c_str(),
-			restored ? "Original files retained." : "Recovery files retained in .import-tmp.");
-		if (restored) fs::remove_all(stage, ec);
-		return false;
-	}
-	fs::remove_all(stage, ec);
-	const int copied = static_cast<int>(entries.size());
-	const std::string importedPak = entries.front().dst.string();
 
 	if (outImportedPak)
 		*outImportedPak = importedPak;

@@ -1437,7 +1437,6 @@ int EditorMFCApp::ExitInstance()
 	// HANDLE) -- concurrent smoke / standalone mc2.exe instances are untouched. The Job
 	// Object (kill-on-job-close) is the crash-path backstop; this is the clean-exit path.
 	EditorTaskRunner::ShutdownKillRunning();
-	EditorPlaytest::RestorePending();
 
 	{
 		Environment.TerminateGameEngine();

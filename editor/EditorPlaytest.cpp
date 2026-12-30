@@ -75,7 +75,6 @@ std::string  s_lastLogPath;
 // Files the single-mission bridge placed in <install>\data\missions (043-C4); Restore()d when
 // the playtest ends so a stock mission with the same stem is never lost.
 std::vector<PlaytestBridge::Record> s_bridgeRecords;
-std::filesystem::path s_modDestination, s_modBackup;
 constexpr const char* lastArchiveFile = "editor-last-playtest.txt";
 bool s_archiveRecallDone = false;   // set once a run starts: the file then only describes an older session
 
@@ -510,7 +509,7 @@ void OnFinished(const EditorTaskRunner::TaskResult& res)
 {
 	s_state = State::Idle;
 	s_task  = EditorTaskRunner::kInvalidTask;
-	RestorePending();
+	PlaytestBridge::Restore(s_bridgeRecords);
 
 	const bool pass = (res.exitCode == 0);
 
@@ -562,7 +561,7 @@ void OnCancelled()
 {
 	s_state = State::Idle;
 	s_task  = EditorTaskRunner::kInvalidTask;
-	RestorePending();
+	PlaytestBridge::Restore(s_bridgeRecords);
 
 	const char* missionPath = EditorData::instance ? EditorData::instance->getMapName() : nullptr;
 	(void)missionPath;
@@ -572,39 +571,6 @@ void OnCancelled()
 } // anonymous namespace
 
 // --- public API -----------------------------------------------------------------------
-
-void RestorePending()
-{
-	PlaytestBridge::Restore(s_bridgeRecords);
-	if (s_modDestination.empty()) return;
-	namespace fs = std::filesystem;
-	std::error_code ec;
-	// The editor may have opened and saved a mission inside the staged folder during the
-	// run; never delete work: keep the folder and the backup, and Start() will refuse.
-	const char* openMission = EditorData::instance ? EditorData::instance->getMapName() : nullptr;
-	if (openMission && openMission[0])
-	{
-		const auto lowered = [](const fs::path& p) { std::string s = p.string(); for (char& c : s) c = (char)tolower((unsigned char)c); return s + "\\"; };
-		const std::string stagedLow = lowered(s_modDestination);
-		if (lowered(AbsPath(openMission)).compare(0, stagedLow.size(), stagedLow) == 0)
-		{
-			fprintf(stderr, "Playtest mod restoration skipped: the open mission is inside %s (backup %s kept)\n",
-				s_modDestination.string().c_str(), s_modBackup.string().c_str());
-			return;
-		}
-	}
-	fs::remove_all(s_modDestination, ec);
-	if (!ec && !s_modBackup.empty())
-		fs::rename(s_modBackup, s_modDestination, ec);
-	if (ec)
-	{
-		fprintf(stderr, "Playtest mod restoration failed: %s (%s)\n",
-			s_modBackup.string().c_str(), ec.message().c_str());
-		return;
-	}
-	s_modDestination.clear();
-	s_modBackup.clear();
-}
 
 bool IsRunning()
 {
@@ -663,15 +629,10 @@ bool CanPlaytest()
 	return (missionPath && missionPath[0]);
 }
 
-void Start(bool saveFirst, std::function<void(const EditorTaskRunner::TaskResult&)> archive)
+void Start()
 {
 	if (IsRunning())
 		return;
-	if (!s_modDestination.empty())
-	{
-		snprintf(s_status, sizeof(s_status), "Previous mod restoration failed. Check the backup before retrying.");
-		return;
-	}
 
 	// Clear the prior run's completion record so the `-playtest` CLI accessors do
 	// not read a stale exit code/log path before this run finishes.
@@ -706,7 +667,6 @@ void Start(bool saveFirst, std::function<void(const EditorTaskRunner::TaskResult
 	std::string snapShrinkWarn;            // appended to Running status if the tripwire trips
 	unsigned long long snapFitBytes = 0;   // original .fit size for the shrink tripwire
 	bool snapTookThisRun = false;
-	if (saveFirst)
 	{
 		std::string origDir, origBase;
 		SplitPath(missionPath, origDir, origBase);
@@ -751,7 +711,7 @@ void Start(bool saveFirst, std::function<void(const EditorTaskRunner::TaskResult
 	// (setMapName) + writes .old backups; a non-mutating shadow copy to .playtest/ would
 	// need a >50-line EditorData refactor -- out of slice budget.  We launch the saved pak.
 	std::string savedPak = missionPath;
-	if (saveFirst && !EditorData::instance->save(savedPak.c_str()))
+	if (!EditorData::instance->save(savedPak.c_str()))
 	{
 		snprintf(s_status, sizeof(s_status), "Mission save failed -- aborting playtest.");
 		return;
@@ -881,53 +841,6 @@ void Start(bool saveFirst, std::function<void(const EditorTaskRunner::TaskResult
 		std::string srcDataDir = s_modRoot + "\\data";
 		std::string dstDataDir = modDstRoot + "\\data";
 
-		namespace fs = std::filesystem;
-		if (s_modId.empty() || s_modId == "." || s_modId == ".." ||
-			s_modId.find_first_of("/\\:") != std::string::npos)
-		{
-			snprintf(s_status, sizeof(s_status), "Invalid playtest mod id.");
-			return;
-		}
-		std::error_code ec;
-		const fs::path destination = AbsPath(modDstRoot);
-		const fs::path backup = fs::path(exeDir) / (s_modId + ".playtest-stock.bak");
-		// Every filesystem call is checked on its own: a stat error must never leave the
-		// destination marked for deletion without a backup behind it.
-		const auto lowered = [](const fs::path& p) { std::string s = p.string(); for (char& c : s) c = (char)tolower((unsigned char)c); return s + "\\"; };
-		const bool existing = fs::exists(destination, ec);
-		if (ec) { snprintf(s_status, sizeof(s_status), "Cannot inspect installed mod: %s", ec.message().c_str()); return; }
-		const fs::path projectRoot = fs::weakly_canonical(AbsPath(s_modRoot), ec);
-		if (ec) { snprintf(s_status, sizeof(s_status), "Cannot resolve project folder: %s", ec.message().c_str()); return; }
-		const fs::path stagedRoot = fs::weakly_canonical(destination, ec);
-		if (ec) { snprintf(s_status, sizeof(s_status), "Cannot resolve installed mod: %s", ec.message().c_str()); return; }
-		const fs::path missionFile = fs::weakly_canonical(AbsPath(savedPak), ec);
-		if (ec) { snprintf(s_status, sizeof(s_status), "Cannot resolve mission path: %s", ec.message().c_str()); return; }
-		// Never move a folder that holds the project or the open mission out of the way.
-		const std::string stagedLow = lowered(stagedRoot);
-		if (lowered(projectRoot).compare(0, stagedLow.size(), stagedLow) == 0 ||
-			lowered(missionFile).compare(0, stagedLow.size(), stagedLow) == 0)
-		{
-			snprintf(s_status, sizeof(s_status), "The project or mission lies inside the game's mod folder; refusing to stage.");
-			return;
-		}
-		const bool backupExists = fs::exists(backup, ec);
-		if (ec || backupExists)
-		{
-			snprintf(s_status, sizeof(s_status), "Cannot safely stage mod. Check for a previous playtest backup.");
-			return;
-		}
-		if (existing)
-		{
-			fs::rename(destination, backup, ec);
-			if (ec)
-			{
-				snprintf(s_status, sizeof(s_status), "Cannot back up installed mod: %s", ec.message().c_str());
-				return;
-			}
-			s_modBackup = backup;
-		}
-		s_modDestination = destination;
-
 		int copied = 0;
 		std::string failSrc, failDst;
 		if (!MirrorTreeIncremental(srcDataDir, dstDataDir, &copied, &failSrc, &failDst))
@@ -935,7 +848,6 @@ void Start(bool saveFirst, std::function<void(const EditorTaskRunner::TaskResult
 			snprintf(s_status, sizeof(s_status),
 				"Failed bridging mod data (%s -> %s), err %lu; aborting playtest.",
 				failSrc.c_str(), failDst.c_str(), GetLastError());
-			RestorePending();
 			return;
 		}
 
@@ -951,7 +863,6 @@ void Start(bool saveFirst, std::function<void(const EditorTaskRunner::TaskResult
 				snprintf(s_status, sizeof(s_status),
 					"Failed bridging mod.json into game (%s), err %lu; aborting playtest.",
 					srcModJson.c_str(), GetLastError());
-				RestorePending();
 				return;
 			}
 			if (r > 0)
@@ -1067,13 +978,8 @@ void Start(bool saveFirst, std::function<void(const EditorTaskRunner::TaskResult
 	// The exercise belongs to the editor process, not its playtest child.
 	spec.envExtra.emplace_back(std::string(mc2::gate::name<"MC2_UI_SCRIPT">()), std::string());
 	spec.workingDirectory = exeDir;
-	spec.onSuccessMainThread = spec.onFailureMainThread =
-		[archive](const EditorTaskRunner::TaskResult& result)
-		{
-			OnFinished(result);
-			if (archive)
-				archive(result);
-		};
+	spec.onSuccessMainThread = &OnFinished;
+	spec.onFailureMainThread = &OnFinished;
 	spec.onCancelMainThread  = &OnCancelled;
 	spec.onLineMainThread    = &BridgeParseLine;   // runtime bridge v0 (mover.state)
 
@@ -1100,7 +1006,7 @@ void Start(bool saveFirst, std::function<void(const EditorTaskRunner::TaskResult
 	if (s_task == EditorTaskRunner::kInvalidTask)
 	{
 		s_state = State::Idle;
-		RestorePending();
+		PlaytestBridge::Restore(s_bridgeRecords);
 		snprintf(s_status, sizeof(s_status), "Failed to launch game process.");
 		return;
 	}
