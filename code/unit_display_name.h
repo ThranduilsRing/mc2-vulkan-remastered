@@ -5,6 +5,7 @@
 // lookup that trusts the slot alone puts that word on screen.
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -34,7 +35,7 @@ inline void readNameCell(Csv& csv, long row, long col, long& id, char* text, siz
 	}
 	const size_t sign = !whole.empty() && (whole.front() == '-' || whole.front() == '+');
 	if (whole.size() > sign && whole.find_first_not_of("0123456789", sign) == std::string_view::npos) {
-		csv.readLong(row, col, id);
+		id = std::strtol(whole.data(), nullptr, 10);
 		return;
 	}
 	if (textSize == 0) return;
