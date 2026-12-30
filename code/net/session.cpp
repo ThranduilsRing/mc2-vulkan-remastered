@@ -1,4 +1,5 @@
 #include "session.h"
+#include "relay_path.h"
 #include "sim_code_identity.h"
 #include "Gates/gate_cold.h"
 #include "Gates/gate_row.h"
@@ -14,6 +15,7 @@
 #include <charconv>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <stdexcept>
 #include <algorithm>
 #include <iterator>
@@ -667,11 +669,57 @@ struct Session::Impl {
     struct Resolving { std::mutex mutex; int done = 0; std::array<Endpoint, 2> found{}; };
     std::shared_ptr<Resolving> resolving;
     std::vector<std::string> home;   // NatReport::home, asked once per natStart
+    Endpoint turnServer{};   // the relay server, when one is known
+    static constexpr std::uint32_t relayMtu = 1200;   // a relayed datagram grows by up to 36 bytes; direct matches keep ENet's default
     static inline thread_local Impl* serviced = nullptr;
     static int intercept(ENetHost* enet, ENetEvent*) {
         if (!serviced) return 0;
-        const Endpoint from{ENET_NET_TO_HOST_32(enet->receivedAddress.host), enet->receivedAddress.port};
-        return serviced->nat.onPacket(from, {enet->receivedData, enet->receivedDataLength}) ? 1 : 0;
+        Endpoint from{ENET_NET_TO_HOST_32(enet->receivedAddress.host), enet->receivedAddress.port};
+        std::span<const std::uint8_t> packet{enet->receivedData, enet->receivedDataLength};
+        auto& route = serviced->nat.route;
+        if (!route) return serviced->nat.onPacket(from, packet) ? 1 : 0;
+        try {
+            if (route->receive(from, packet, enet_time_get())) return 1;
+            // ENet gets the guest's own address and the bytes without the relay's wrapping, in its own receive buffer.
+            if (packet.data() != enet->receivedData) std::memmove(enet->receivedData, packet.data(), packet.size());
+            enet->receivedDataLength = packet.size();
+            enet->receivedAddress.host = ENET_HOST_TO_NET_32(from.ip);
+            enet->receivedAddress.port = from.port;
+            return 0;
+        } catch (...) {
+            return -1;
+        }
+    }
+    // A datagram that is not ENet's (meeting and relay control): straight to the socket.
+    static int rawSend(ENetHost* enet, const Datagram& datagram) {
+        ENetAddress to{ENET_HOST_TO_NET_32(datagram.to.ip), datagram.to.port};
+        ENetBuffer buffer;
+        buffer.data = const_cast<std::uint8_t*>(datagram.bytes.data());
+        buffer.dataLength = datagram.bytes.size();
+        return enet_socket_send(enet->socket, &to, &buffer, 1);   // nonblocking; a lost datagram is the normal case
+    }
+    // Every ENet datagram of a meeting session. Only the host of a relayed match changes it: the relay server wraps it for the guest.
+    static int ENET_CALLBACK sendDatagram(ENetHost* enet, const ENetAddress* destination, const ENetBuffer* buffers, std::size_t count, void* context) {
+        auto& self = *static_cast<Impl*>(context);
+        try {
+            const auto& route = self.nat.route;
+            if (!route || route->route() != RelayPath::Route::Relay || !self.setup.hosting) return enet_socket_send(enet->socket, destination, buffers, count);
+            const Endpoint peer{ENET_NET_TO_HOST_32(destination->host), destination->port};
+            if (!route->ready() || route->target() != peer) return -1;
+            std::array<std::uint8_t, ENET_PROTOCOL_MAXIMUM_MTU> gathered;
+            std::size_t used = 0;
+            for (std::size_t i = 0; i < count; ++i) {
+                const auto n = buffers[i].dataLength;
+                if (n > gathered.size() - used) return -1;
+                if (n) std::memcpy(gathered.data() + used, buffers[i].data, n);
+                used += n;
+            }
+            if (!used || used > relayMtu) return -1;
+            const int sent = rawSend(enet, route->outgoing(peer, {gathered.data(), used}));
+            return sent <= 0 ? sent : static_cast<int>(used);   // ENet counts its own datagram length
+        } catch (...) {
+            return -1;
+        }
     }
     void natPump();
     void start(ENetAddress* bind, ENetAddress* connect, bool meeting);
@@ -691,6 +739,13 @@ struct Session::Impl {
             service(lock);
             if (peer->state != ENET_PEER_STATE_DISCONNECTED)
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        if (host && nat.route) {   // the allocation outlives ENet's last disconnect packets
+            try {
+                std::vector<Datagram> out;
+                nat.route->close(out);
+                for (const auto& datagram : out) rawSend(host, datagram);
+            } catch (...) {}   // an allocation that is not deleted ends by itself
         }
         if (host) enet_host_destroy(host);
         if (initialized) enet_deinitialize();
@@ -784,7 +839,11 @@ void Session::Impl::start(ENetAddress* bind, ENetAddress* connect, bool meeting)
     if (!host) throw std::runtime_error("ENet host creation failed");
     host->maximumPacketSize = maxPacketBytes + 1;
     host->maximumWaitingData = 8 * 1024 * 1024;
-    if (meeting) host->intercept = &Impl::intercept;
+    if (meeting) {
+        host->intercept = &Impl::intercept;
+        host->sendCallback = &Impl::sendDatagram;
+        host->sendContext = this;
+    }
     if (connect) connectTo(*connect);
     worker = std::thread([s = this] {
         std::unique_lock lock(s->mutex);
@@ -803,18 +862,20 @@ void Session::Impl::natPump() {
             if (shared->found[i].port) nat.setStunServer(i, std::exchange(shared->found[i], Endpoint{}));
         if (shared->done == 2) resolving.reset();
     }
-    for (const auto& datagram : nat.step(enet_time_get())) {
-        ENetAddress to{ENET_HOST_TO_NET_32(datagram.to.ip), datagram.to.port};
-        ENetBuffer buffer;
-        buffer.data = const_cast<std::uint8_t*>(datagram.bytes.data());
-        buffer.dataLength = datagram.bytes.size();
-        enet_socket_send(host->socket, &to, &buffer, 1);   // nonblocking; a lost datagram is the normal case
-    }
+    if (nat.route && turnServer.port) nat.route->server(turnServer);
+    for (const auto& datagram : nat.step(enet_time_get())) rawSend(host, datagram);
+    if (nat.route && nat.route->failed()) return;
+    if (nat.route && nat.route->route() == RelayPath::Route::Relay) host->mtu = relayMtu;   // before ENet connects: the smaller of the two is used
     if (wantConnect && !peer) {
-        if (const auto* meeting = nat.meeting(); meeting && meeting->reached()) {
+        std::optional<Endpoint> reached;
+        if (nat.route) {
+            if (nat.route->ready()) reached = nat.route->target();
+        } else if (const auto* meeting = nat.meeting(); meeting && meeting->reached()) {
+            reached = *meeting->reached();
+        }
+        if (reached) {
             wantConnect = false;
-            const auto reached = *meeting->reached();
-            ENetAddress to{ENET_HOST_TO_NET_32(reached.ip), reached.port};
+            ENetAddress to{ENET_HOST_TO_NET_32(reached->ip), reached->port};
             connectTo(to);
         }
     }
@@ -892,9 +953,55 @@ void Session::meet(std::uint64_t number, std::vector<std::string> partnerAddress
     }
     impl_->nat.startMeeting(number, std::move(partner), enet_time_get());
 }
+void Session::meetWithRelay(std::uint64_t number, std::vector<std::string> partnerAddresses, bool forceRelay) {
+    std::lock_guard lock(impl_->mutex);
+    if (!impl_->host || partnerAddresses.empty()) return;
+    // The list service gives the publicly seen address last.
+    const auto advertised = parseEndpoint(partnerAddresses.back());
+    if (!advertised) return;
+    std::vector<Endpoint> partner;
+    for (const auto& text : partnerAddresses) {
+        const auto endpoint = parseEndpoint(text);
+        if (endpoint && std::find(partner.begin(), partner.end(), *endpoint) == partner.end()) partner.push_back(*endpoint);
+    }
+    auto route = std::make_shared<RelayPath>(impl_->setup.hosting, number, std::move(partner), *advertised, enet_time_get(), forceRelay);
+    if (impl_->turnServer.port) route->server(impl_->turnServer);
+    impl_->host->mtu = ENET_HOST_DEFAULT_MTU;
+    impl_->nat.startRoute(std::move(route));
+}
+void Session::configureRelay(TurnCredentials credentials, std::string_view offeredAddress) {
+    std::lock_guard lock(impl_->mutex);
+    auto& route = impl_->nat.route;
+    if (!route || route->failed()) return;
+    if (credentials.valid()) route->credentials(std::move(credentials));
+    if (!offeredAddress.empty())
+        if (const auto offer = parseEndpoint(offeredAddress)) route->offer(*offer);
+}
+void Session::relayServer(std::string_view address) {
+    std::lock_guard lock(impl_->mutex);
+    if (const auto server = parseEndpoint(address)) impl_->turnServer = *server;
+}
 Session::MeetingReport Session::meetingReport() const {
     std::lock_guard lock(impl_->mutex);
     MeetingReport report;
+    if (const auto& route = impl_->nat.route) {
+        report.active = true;
+        report.reason = route->reason();
+        report.relayWanted = route->assistanceWanted(enet_time_get());
+        report.relaySelected = route->route() == RelayPath::Route::Relay;
+        report.relayCredentials = route->hasCredentials();
+        report.relayOffer = route->hasOffer();
+        if (const auto publish = route->publishable(); publish.port) report.relayAddress = endpointText(publish);
+        if (route->failed()) {
+            report.state = Meeting::State::Failed;
+        } else if (route->connectedAlready()) {   // reached once ENet has connected: a lost last packet cannot close the lobby early
+            report.state = Meeting::State::Reached;
+            report.reached = endpointText(route->target());
+        } else {
+            report.state = Meeting::State::Probing;
+        }
+        return report;
+    }
     if (const auto* meeting = impl_->nat.meeting()) {
         report.active = true;
         report.state = meeting->state();
@@ -906,7 +1013,16 @@ Session::MeetingReport Session::meetingReport() const {
 }
 void Session::natCancel(bool keepMapping) {
     std::lock_guard lock(impl_->mutex);
+    // A relayed match that has connected keeps its way (and the allocation) when the match starts; otherwise the allocation is given back.
+    auto route = impl_->nat.route;
+    const bool retain = keepMapping && route && route->connectedAlready();
+    if (route && !retain && impl_->host) {
+        std::vector<Datagram> out;
+        route->close(out);
+        for (const auto& datagram : out) Impl::rawSend(impl_->host, datagram);
+    }
     impl_->nat.cancel();
+    if (retain) impl_->nat.route = std::move(route);
     impl_->wantConnect = false;
     impl_->resolving.reset();
     if (!keepMapping) impl_->mapper.stop(0);
@@ -944,6 +1060,7 @@ void Session::Impl::service(std::unique_lock<std::mutex>& lock) {
                 continue;
             }
             s.peer = event.peer;
+            if (s.nat.route) s.nat.route->connected();
             s.visitorSince = s.progressAt = std::chrono::steady_clock::now();
             enet_peer_timeout(s.peer, 8, s.timeouts.minimum, s.timeouts.maximum);
             enet_peer_ping_interval(s.peer, (std::max)(1u, (std::min)(250u, s.timeouts.minimum / 2)));
@@ -1013,7 +1130,8 @@ void Session::Impl::service(std::unique_lock<std::mutex>& lock) {
                 s.fail(Session::loadStalled);
                 break;
             }
-            if (s.setup.hosting && s.setup.phase != LinkSetup::Phase::Ready && !(s.nat.meeting() && s.nat.meeting()->reached())) {
+            if (s.setup.hosting && s.setup.phase != LinkSetup::Phase::Ready && !(s.nat.meeting() && s.nat.meeting()->reached()) &&
+                !(s.nat.route && s.nat.route->connectedAlready())) {
                 // The visitor's game stopped before the match began (at hello, in the transfer or in timing): it refused
                 // this host or cancelled, and only it knows why. The lobby stays open for the next visitor.
                 if (event.data == 1) s.refuse("A player tried to join, but their game ended the connection. The message on their PC says why.");
