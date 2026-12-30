@@ -764,6 +764,10 @@ bool upload_geometry_once(MechIsland* s) {
                 const VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT | VK_ACCESS_SHADER_READ_BIT};
                 vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
             });
+            if (!uctx.flushUploads().gfx) {
+                s->vbo.reset(); s->ibo.reset();
+                return false;
+            }
             s->geomGen = feed.geomGen; s->vboBytes = feed.vboBytes; s->vertexStride = feed.vertexStride;
             g_health.geomVerts = static_cast<unsigned long>((feed.vboBytes / (feed.vertexStride ? feed.vertexStride : 1))); s->geomUploaded = true;
             mc2vk::bumpDescEpoch();
