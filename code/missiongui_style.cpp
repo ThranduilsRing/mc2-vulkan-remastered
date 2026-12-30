@@ -596,7 +596,7 @@ void MissionInterfaceManager::updateOldStyle( bool shiftDn, bool altDn, bool ctr
 	// correctly blocks the pick only when the user is interacting with ImGui.
 	bool pickedByInspector = false;
 #ifdef MC2_IMGUI
-	if (ctrlDn && shiftDn && leftClicked && !ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow)) {
+	if (ctrlDn && shiftDn && leftClicked && gosdebugkeys::devKeysOn() && !ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow)) {
 		GameplayPickRequest inspReq;
 		inspReq.mouseX               = mouseX;
 		inspReq.mouseY               = mouseY;
@@ -979,7 +979,7 @@ void MissionInterfaceManager::updateAOEStyle(bool shiftDn, bool altDn, bool ctrl
 	// correctly blocks the pick only when the user is interacting with ImGui.
 	bool pickedByInspector = false;
 #ifdef MC2_IMGUI
-	if (ctrlDn && shiftDn && leftClicked && !ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow)) {
+	if (ctrlDn && shiftDn && leftClicked && gosdebugkeys::devKeysOn() && !ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow)) {
 		GameplayPickRequest inspReq;
 		inspReq.mouseX               = mouseX;
 		inspReq.mouseY               = mouseY;
