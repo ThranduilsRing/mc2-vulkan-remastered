@@ -72,7 +72,7 @@ bool Eraser::paint( glm::vec3& worldPos, int screenX, int screenY )
 	{
 		CTeams originalTeams = EditorData::instance->TeamsRef();
 		EditorData::instance->handleObjectInvalidation(pInfo);
-		if (!(originalTeams == EditorData::instance->TeamsRef())) {
+		if (!pCurAction->teamsActionIsSet && !(originalTeams == EditorData::instance->TeamsRef())) {
 			pCurAction->teamsAction.PreviousTeams(originalTeams);
 			pCurAction->teamsActionIsSet = true;
 		}
