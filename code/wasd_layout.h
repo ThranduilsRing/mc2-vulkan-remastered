@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <span>
+#include <string>
 
 namespace mc2::wasdkeys {
 
@@ -58,5 +59,15 @@ inline long persistedKey(long key, bool moved, int cmd) {
 
 // A bare WASD letter pans only while no command (stock or user-bound) owns that exact key.
 inline bool panAliasActive(std::span<const long> keys, const PanAlias& a) { return !keyTaken(keys, a.key); }
+
+inline std::string panLabel(std::span<const long> keys) {
+	std::string label;
+	for (const auto& a : kPanAliases) {
+		if (!panAliasActive(keys, a)) continue;
+		if (!label.empty()) label += " / ";
+		label += static_cast<char>(a.key);
+	}
+	return label;
+}
 
 }  // namespace mc2::wasdkeys

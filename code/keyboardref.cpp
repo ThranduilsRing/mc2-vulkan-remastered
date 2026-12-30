@@ -163,10 +163,17 @@ void KeyboardRef::reseed( MissionInterfaceManager::Command* commands )
 
 	// WASD layout: a pan row, plus the two moved commands that have no stock help text, so every moved key is listed.
 	const bool wasdOn = mc2::options::current().wasdLayout;
+	std::string panKeys;
+	if (wasdOn) {
+		long keys[MAX_COMMAND];
+		for (int i = 0; i < MAX_COMMAND; ++i) keys[i] = commands[i].key;
+		panKeys = mc2::wasdkeys::panLabel(keys);
+	}
 	for (int i = 0; i <= (wasdOn ? MAX_COMMAND + 3 : MAX_COMMAND); i++ )
 	{
 		const bool wheel = i == MAX_COMMAND;
 		const bool pan = i == MAX_COMMAND + 1;
+		if (pan && panKeys.empty()) continue;
 		const int extraCmd = i == MAX_COMMAND + 2 ? mc2::wasdkeys::kDefaultAttack : i == MAX_COMMAND + 3 ? mc2::wasdkeys::kConserveAmmo : -1;
 		const bool noKey = wheel || pan;
 		if ( wheel || pan || extraCmd >= 0 || commands[i].hotKeyDescriptionText != -1 )
@@ -176,7 +183,7 @@ void KeyboardRef::reseed( MissionInterfaceManager::Command* commands )
 			else if (extraCmd >= 0) strcpy(descText, extraCmd == mc2::wasdkeys::kDefaultAttack ? "Default attack" : "Conserve ammo");
 			else cLoadString( commands[i].hotKeyDescriptionText, descText, 127 );
 			long key = noKey ? 0 : commands[extraCmd >= 0 ? extraCmd : i].key;
-			const char* pKey = wheel ? "Mouse wheel" : pan ? "W / A / S / D" : gos_DescribeKey( (key & 0x000fffff) << 8 );
+			const char* pKey = wheel ? "Mouse wheel" : pan ? panKeys.c_str() : gos_DescribeKey( (key & 0x000fffff) << 8 );
 			strcpy( keysString, pKey );
 
 			if ( ((key & SHIFT)) )
