@@ -54,6 +54,16 @@ struct Fixture {
 };
 }
 
+TEST_CASE("Campaign save lookup preserves extension spelling and exact stem case") {
+    const auto files = mc2::saveLeaves({"Commander.FIT", "Scout.FiT", "other.txt", "Alpha.FIT", "Alpha.fit"});
+    CHECK(files.size() == 4);
+    CHECK(mc2::saveLeaf(files, "Commander") == "Commander.FIT");
+    CHECK(mc2::saveLeaf(files, "Scout") == "Scout.FiT");
+    CHECK(mc2::saveLeaf(files, "Alpha") == "Alpha.fit");
+    CHECK(mc2::saveLeaf(files, "alpha") == "alpha.fit");
+    CHECK(mc2::saveLeaf(files, "New") == "New.fit");
+}
+
 TEST_CASE("MC1 checks the actual save even when the list omits it") {
     Fixture fx;
     using enum mc2::SaveDecision;

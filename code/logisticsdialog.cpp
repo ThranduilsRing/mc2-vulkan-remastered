@@ -670,6 +670,7 @@ void LogisticsSaveDialog::choose( bool load, const std::string& name )
 {
 	if ( !load ) { begin(); requestSave( name ); return; }
 	beginLoad( true );
+	saveLeaves = mc2::saveLeaves( mc2::platform::GlobLooseFiles( savePath, "*" ) );
 	selectedName = name;
 	status = YES;
 	end();
@@ -753,19 +754,25 @@ bool LogisticsSaveDialog::toggleClickedGroup( long row )
     return true;
 }
 
+std::string LogisticsSaveDialog::savePathFor( const std::string& name ) const
+{
+	return std::string( savePath ) + mc2::saveLeaf( saveLeaves, name );
+}
+
 void LogisticsSaveDialog::initDialog( mc2::czstring path, bool bCampaign )
 {
 	gameListBox.removeAllItems( true );
 	campaignEntries = PlayerFrontEnd::otherModCampaigns();
 	if (bCampaign) { openCampaignGroups.clear(); rebuildCampaignList(); return; }
 
-	const auto leaves = mc2::platform::GlobLooseFiles( path, "*.fit" );
-	for ( const auto& leaf : leaves )
+	saveLeaves = mc2::saveLeaves( mc2::platform::GlobLooseFiles( path, "*" ) );
+	for ( const auto& leaf : saveLeaves )
 	{
 		const std::string full = std::string( path ) + leaf;
 		if ( leaf.size() <= 4 || !mc2::platform::IsLooseFile( full.c_str() ) || !isCorrectVersionCampaignSave( full ) )
 			continue;
 		const std::string stem = leaf.substr( 0, leaf.size() - 4 );
+		if ( mc2::saveLeaf( saveLeaves, stem ) != leaf ) continue;
 		auto entry = std::make_unique<aLocalizedListItem>();
 		*entry = s_instance->templateItem;
 		entry->setText( stem.c_str() );
@@ -1121,7 +1128,7 @@ void LogisticsSaveDialog::update()
 		getButton( YES )->disable( false );
 	}
 	else if ( bLoad && !bCampaign && !fileName.empty() )
-		getButton( YES )->disable( fileName != selectedName || !mc2::platform::IsLooseFile( (std::string( savePath ) + selectedName + ".fit").c_str() ) );
+		getButton( YES )->disable( fileName != selectedName || !mc2::platform::IsLooseFile( savePathFor( selectedName ).c_str() ) );
 	else if ( bCampaign && !fileName.empty() )
 	{
 		FullPathFileName path;
@@ -1164,7 +1171,7 @@ void LogisticsSaveDialog::update()
 		LogisticsOKDialog::instance()->update();
 		if ( YES == LogisticsOKDialog::instance()->getStatus() )
 		{
-			const std::string name = std::string( bCampaign ? campaignPath : savePath ) + deleteTargetName + ".fit";
+			const std::string name = bCampaign ? std::string( campaignPath ) + deleteTargetName + ".fit" : savePathFor( deleteTargetName );
 			if ( !deleteTargetName.empty() )
 			{
 				// delete the file
@@ -1347,7 +1354,7 @@ void LogisticsSaveDialog::updateMissionInfo()
     std::string mod;
     if (bCampaign) mod = selectedName.substr(0, selectedName.find("::"));
     else if (!selectedName.empty()) {
-        const std::string path = std::string(savePath) + selectedName + ".fit";
+        const std::string path = savePathFor( selectedName );
         FitIniFile save;
         char recorded[256] = {};
         const bool hasActiveMod = save.open(path.c_str(), READ, 50, true) == NO_ERR && save.seekBlock("General") == NO_ERR &&
@@ -1375,7 +1382,7 @@ void LogisticsSaveDialog::updateMissionInfo()
 	}
 
 
-	const std::string fileName = std::string( savePath ) + selectedName + ".fit";
+	const std::string fileName = savePathFor( selectedName );
 
 	FitIniFile file;
 	if ( NO_ERR == file.open( fileName.c_str(), READ, 50, true ) )
@@ -1631,7 +1638,7 @@ void LogisticsSaveDialog::requestSave( std::string name )
 	const std::string leaf = mc2::saveFileName( std::move( name ) );
 	if ( leaf.empty() ) return;
 	confirmed = false;
-	targetPath = std::string( savePath ) + leaf;
+	targetPath = savePathFor( leaf.substr( 0, leaf.size() - 4 ) );
 	const auto exists = mc2::saveExists( targetPath );
 	if ( !exists ) targetPath.clear();
 	else if ( *exists )

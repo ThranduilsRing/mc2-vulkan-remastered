@@ -1288,7 +1288,7 @@ void MainMenu::update()
 			
 			auto* dialog = LogisticsSaveDialog::instance();
 			const std::string path = bSave ? dialog->saveTarget() : !dialog->getExternalPath().empty()
-				? dialog->getExternalPath() : std::string( savePath ) + dialog->getFileName() + ".fit";
+				? dialog->getExternalPath() : dialog->savePathFor( dialog->getFileName() );
 			const char* name = path.size() < 1024 ? path.c_str() : "";
 
 			FitIniFile file;

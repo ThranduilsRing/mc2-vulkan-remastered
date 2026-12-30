@@ -706,14 +706,16 @@ private:
 		}
 	}
 
-	static std::string savePathOf( const std::string& name ) { return std::string( savePath ) + name + ".fit"; }
+	std::string savePathOf( const std::string& name ) const { return std::string( savePath ) + mc2::saveLeaf( saveLeaves_, name ); }
 
 	void readSaves()
 	{
 		saves_.clear();
-		for ( const std::string& leaf : mc2::platform::GlobLooseFiles( savePath, "*.fit" ) )
+		saveLeaves_ = mc2::saveLeaves( mc2::platform::GlobLooseFiles( savePath, "*" ) );
+		for ( const std::string& leaf : saveLeaves_ )
 		{
-			const std::string name = mc2::str::file_stem( leaf ), path = savePathOf( name );
+			const std::string name = mc2::str::file_stem( leaf ), path = std::string( savePath ) + leaf;
+			if ( mc2::saveLeaf( saveLeaves_, name ) != leaf ) continue;
 			if ( !isCorrectVersionCampaignSave( path ) ) continue;
 			std::error_code none;
 			// libc++ has no clock_cast: move the file clock's time to the system clock by the difference of the two "now"s.
@@ -1875,6 +1877,7 @@ private:
 	std::map<std::string, std::string, std::less<>> vars_, files_;
 	std::map<std::string, mc2::TextureRef, std::less<>> textures_;
 	std::vector<Row> objectives_, salvage_, saves_;
+	std::vector<std::string> saveLeaves_;
 	std::map<std::string, long, std::less<>> lost_units_;
 	std::vector<Marker> markers_;
 	bool won_ = true, lost_ = false;

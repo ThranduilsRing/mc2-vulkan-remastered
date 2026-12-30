@@ -195,6 +195,7 @@ class LogisticsSaveDialog : public LogisticsDialog
 		virtual int			handleMessage( unsigned long, unsigned long );
 
 		const std::string& getFileName( ){ return selectedName; }
+		std::string savePathFor( const std::string& name ) const;
 		// Non-empty when the player picked a save with LOAD FROM FILE: load this path in place, not savePath + getFileName().
 		const std::string& getExternalPath() const { return externalPath; }
 		const std::string& saveTarget() const { return targetPath; }
@@ -219,6 +220,7 @@ class LogisticsSaveDialog : public LogisticsDialog
         bool toggleClickedGroup( long row );   // the row is a group header: toggle it, rebuild, true
 
 		std::string	selectedName;
+		std::vector<std::string> saveLeaves;
 		std::string	deleteTargetName;	// the save the confirmed Delete removes; set when the prompt opens
 		std::string	externalPath;
 		std::string	loadFileError;

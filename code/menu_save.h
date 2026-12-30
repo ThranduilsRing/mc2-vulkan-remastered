@@ -27,6 +27,27 @@ inline std::string saveFileName(std::string name)
     return name.empty() ? name : name + ".fit";
 }
 
+inline std::vector<std::string> saveLeaves(std::vector<std::string> files)
+{
+    std::erase_if(files, [](const std::string& leaf) {
+        return leaf.size() <= 4 || !std::equal(leaf.end() - 4, leaf.end(), ".fit",
+            [](unsigned char c, char lower) { return std::tolower(c) == lower; });
+    });
+    return files;
+}
+
+inline std::string saveLeaf(const std::vector<std::string>& files, const std::string& stem)
+{
+    const std::string canonical = stem + ".fit";
+    const std::string* match = nullptr;
+    for (const auto& leaf : files) {
+        if (leaf.size() != canonical.size() || !leaf.starts_with(stem)) continue;
+        if (leaf == canonical) return leaf;
+        if (!match) match = &leaf;
+    }
+    return match ? *match : canonical;
+}
+
 // The campaign shell keeps bare names: its save list and savePathOf add ".fit" themselves.
 inline std::string saveStem(std::string name)
 {
