@@ -1,5 +1,6 @@
 #ifndef UNIT_BRAIN_PANEL_H
 #define UNIT_BRAIN_PANEL_H
+#include <cstdint>
 /***************************************************************
 * FILENAME: UnitBrainPanel.h
 * DESCRIPTION: Editor "AI / Brain / Orders" inspector panel.
@@ -28,8 +29,8 @@ public:
 	// selection or deleted unit is handled). Set by the panel's "Add Waypoints"
 	// button; auto-ends when the panel closes or the target unit deselects.
 	static bool WaypointPlaceActive();
-	static long WaypointPlaceTargetId();
-	static void BeginWaypointPlace( long unitId );
+	static std::uint64_t WaypointPlaceTargetId();
+	static void BeginWaypointPlace( std::uint64_t unitId );
 	static void EndWaypointPlace();
 	// Append a clicked map point to the placement-target unit (undoable). Called
 	// from EditorInterface::handleLeftButtonDown. Returns true if the click was

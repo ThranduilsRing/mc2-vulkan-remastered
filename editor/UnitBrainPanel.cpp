@@ -11,6 +11,7 @@
 
 #include "UnitBrainPanel.h"
 
+#include <cstdint>
 #include "imgui.h"
 #include "UnitActionFlowPanel.h"   // Inline condition/trigger/action flow
 
@@ -45,21 +46,21 @@ bool s_open = false;
 // Waypoint placement mode state (see header). Target is held by editor id so a
 // changed selection or a deleted unit never dangles.
 bool s_placeActive = false;
-long s_placeTargetId = 0;
+std::uint64_t s_placeTargetId = 0;
 int s_routePoint = -1;
 std::unique_ptr<ModifyUnitOrderAction> s_routeDrag;
 bool s_routeMoved = false;
 int s_routeScreenX = 0, s_routeScreenY = 0;
 
 // Find a Unit by editor id (placement target / re-find). getUnits() is a copy.
-Unit* findUnitById( long id )
+Unit* findUnitById( std::uint64_t id )
 {
 	EditorObjectMgr* mgr = EditorObjectMgr::instance();
 	if ( !mgr )
 		return nullptr;
 	EditorObjectMgr::UNIT_LIST list = mgr->getUnits();
 	for ( auto it = list.begin(); it != list.end(); it++ )
-		if ( *it && (*it)->getID() == id )
+		if ( *it && (*it)->instanceId() == id )
 			return *it;
 	return nullptr;
 }
@@ -190,7 +191,7 @@ bool UnitBrainPanel::SmokeProbe()
 	if (!unit)
 		return false;
 	const auto count = unit->getWaypointCount();
-	BeginWaypointPlace(unit->getID());
+	BeginWaypointPlace(unit->instanceId());
 	const bool placed = HandlePlacementClick(32.0f, 48.0f, 0.0f);
 	bool gestures = placed && unit->getWaypointCount() == count + 1;
 	if (gestures && ActionUndoMgr::instance)
@@ -216,8 +217,8 @@ bool UnitBrainPanel::SmokeProbe()
 }
 
 bool UnitBrainPanel::WaypointPlaceActive()   { return s_placeActive; }
-long UnitBrainPanel::WaypointPlaceTargetId() { return s_placeTargetId; }
-void UnitBrainPanel::BeginWaypointPlace(long unitId)
+std::uint64_t UnitBrainPanel::WaypointPlaceTargetId() { return s_placeTargetId; }
+void UnitBrainPanel::BeginWaypointPlace(std::uint64_t unitId)
 {
 	EndWaypointPlace();
 	s_placeActive = true;
@@ -357,9 +358,9 @@ bool UnitBrainPanel::HandlePlacementClick( float worldX, float worldY, float wor
 
 void UnitBrainPanel::Draw()
 {
-	static long lastSelected = 0;
+	static std::uint64_t lastSelected = 0;
 	Unit* selected = dynamic_cast<Unit*>(firstSelected(nullptr));
-	const long selectedId = selected ? selected->getID() : 0;
+	const std::uint64_t selectedId = selected ? selected->instanceId() : 0;
 	const bool changed = selectedId != lastSelected;
 	if (changed)
 	{
@@ -458,7 +459,7 @@ void UnitBrainPanel::Draw()
 		ImGui::TextWrapped("Click terrain to append (max 8). Drag a point to move; Ctrl-click a point to delete. Ctrl+Z undoes each edit. Esc stops.");
 
 		// Placement mode toggle (this unit). While active, map clicks append points.
-		const bool placingThis = s_placeActive && (s_placeTargetId == obj->getID());
+		const bool placingThis = s_placeActive && (s_placeTargetId == obj->instanceId());
 		if (placingThis)
 		{
 			ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.70f, 0.25f, 0.15f, 1.0f));
@@ -469,7 +470,7 @@ void UnitBrainPanel::Draw()
 		else
 		{
 			if (ImGui::Button("Add Waypoints"))
-				UnitBrainPanel::BeginWaypointPlace(obj->getID());
+				UnitBrainPanel::BeginWaypointPlace(obj->instanceId());
 		}
 		ImGui::SameLine();
 		if (ImGui::Button("Remove Last") && unit->getWaypointCount() > 0)

@@ -385,7 +385,7 @@ void EditorInterface::runWorkflowSmoke(const char* campaignPath)
 		loadedBrain->setOrderAuthored(true);
 		clear->commit(loadedBrain);
 		undoMgr.AddAction(clear);
-		UnitBrainPanel::BeginWaypointPlace(loadedBrain->getID());
+		UnitBrainPanel::BeginWaypointPlace(loadedBrain->instanceId());
 		for (const auto offset : {glm::vec3(96, 0, 0), glm::vec3(96, 96, 0), glm::vec3(0, 96, 0)})
 		{
 			auto point = brainPosition + offset;
