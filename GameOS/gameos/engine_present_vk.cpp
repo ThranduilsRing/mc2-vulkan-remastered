@@ -2171,7 +2171,9 @@ bool EnginePresentVk::renderNativeCompositeVisual(float exposure,
         ? mc2SharedSceneColorGetResource(MC2_SHARED_SCENE_OBJECT_ID)
         : nullptr;
     const bool objectIdDirectChain = needsObjectId && objectIdDirectChainCandidate;
-    if (needsObjectId && (!objectId || !objectIdDirectChain))
+    if (viewMode == 3 && (!objectId || !objectIdDirectChain || !objectId->view))
+        engineIdxBase = 0;
+    if (viewMode == 1 && (!objectId || !objectIdDirectChain))
         return false;
     if (!scene)
         return false;
