@@ -646,7 +646,7 @@ bool Mover::recover (void) {
 
 		if (repairCount == 0) 
 		{
-			for (long i = 0; i < numOther; i++) 
+			for (long i = 0; i < numOther + numWeapons; i++) 
 			{
 				MasterComponentPtr component = &MasterComponent::masterList[inventory[i].masterID];
 				switch (component->getForm()) {
