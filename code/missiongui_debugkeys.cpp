@@ -722,10 +722,9 @@ int MissionInterfaceManager::toggleHotKeys()
 	{
 		keyboardRef->reseed( commands );
 
-		if ( !isPaused() )
-			togglePauseWithoutMenu();
+		hotKeysPaused = !isPaused() && togglePauseWithoutMenu() == 1;
 	}
-	else if ( !bDrawHotKeys && isPaused() && isPausedWithoutMenu() )
+	else if ( hotKeysPaused && isPausedWithoutMenu() )
 		togglePauseWithoutMenu();
 	return 1;
 }
