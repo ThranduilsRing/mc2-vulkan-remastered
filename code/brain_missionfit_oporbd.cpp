@@ -397,7 +397,16 @@ int parseMissionFitBrains(mc2::czstring text, MissionFitBrain* out, int maxOut) 
             if (opening != SubKind::None) {
                 MissionFitOpordSlot* s = slotFor(cur, opening);
                 if (s) slotParseLine(*s, buf);               // single-line content (type=, etc.)
-                else /* Tactics */ tacticParseLine(cur, buf);
+                else {                                       // Tactics: "Tactics { A = 1.0; B = 0.0 }", items after the opener
+                    char* item = std::strchr(buf, '{') + 1;
+                    if (char* close = std::strchr(item, '}')) *close = '\0';
+                    while (char* sep = std::strchr(item, ';')) {
+                        *sep = '\0';
+                        tacticParseLine(cur, item);
+                        item = sep + 1;
+                    }
+                    tacticParseLine(cur, item);
+                }
                 if (after > before) {                        // multi-line sub-block stays open
                     sub = opening;
                     subDepth = before + 1;                   // the sub-block body lives here
