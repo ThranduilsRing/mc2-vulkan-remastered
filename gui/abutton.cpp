@@ -790,6 +790,7 @@ void aAnimButton::update( const aAnimation& animData )
 	}
 	else
 		aButton::render();
+	move( -xPos, -yPos );
 
 
 
