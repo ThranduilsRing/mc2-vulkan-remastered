@@ -72,8 +72,6 @@ void PacketFile::clear()
 	packetBase = 0;
 	numPackets = 0;
 	m_seekTable.clear();
-	m_ends.clear();
-	m_endsBuilt = false;
 }
 
 //---------------------------------------------------------------------------
@@ -158,8 +156,6 @@ int PacketFile::checkSumFile()
 //---------------------------------------------------------------------------
 long PacketFile::afterOpen (void)
 {
-	m_ends.clear();
-	m_endsBuilt = false;
 	if (fileMode == READ && getLength() < 8)
 		return PACKET_OUT_OF_RANGE;
 
@@ -360,34 +356,11 @@ auto PacketFile::seekPacket(int packet) -> int
 	// Physical order need not equal packet number order. The nearest greater
 	// non-null start bounds this payload, including out-of-order editor writes.
 	int end = getLength();
-	if (fileMode == READ)
+	for (const auto entry : m_seekTable)
 	{
-		// The table cannot change while the file is read: sort its offsets once instead of scanning the whole directory per seek.
-		if (!m_endsBuilt)
-		{
-			m_ends.clear();
-			for (const auto entry : m_seekTable)
-			{
-				const int other = GetPacketOffset(entry);
-				if (GetPacketType(entry) != STORAGE_TYPE_NUL && other < end)
-					m_ends.push_back(other);
-			}
-			std::sort(m_ends.begin(), m_ends.end());
-			m_ends.erase(std::unique(m_ends.begin(), m_ends.end()), m_ends.end());
-			m_endsBuilt = true;
-		}
-		const auto next = std::upper_bound(m_ends.begin(), m_ends.end(), start);
-		if (next != m_ends.end())
-			end = *next;
-	}
-	else
-	{
-		for (const auto entry : m_seekTable)
-		{
-			const int other = GetPacketOffset(entry);
-			if (GetPacketType(entry) != STORAGE_TYPE_NUL && other > start && other < end)
-				end = other;
-		}
+		const int other = GetPacketOffset(entry);
+		if (GetPacketType(entry) != STORAGE_TYPE_NUL && other > start && other < end)
+			end = other;
 	}
 
 	if (start < kTableStart + 4 * numPackets || end < start || static_cast<unsigned long>(end) > getLength())

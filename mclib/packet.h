@@ -72,14 +72,6 @@ class PacketFile : public File
 		// Empty means each entry is read from and written to the file directly.
 		std::vector<int> m_seekTable;
 
-		// Read-only files: the sorted distinct physical offsets of the non-null entries, built on the first seek (a payload ends where the next starts).
-		// Dropped on clear, open and close; a file that is written never uses it.
-		std::vector<int> m_ends;
-		bool m_endsBuilt = false;
-
-		// Compression output kept between writePacket calls.
-		std::vector<unsigned char> m_packScratch;
-
 		bool usesCheckSum;
 
 	//Member Functions
