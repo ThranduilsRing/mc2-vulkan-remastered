@@ -142,6 +142,7 @@ void ForestDlg::OnSave()
 			forest.radius = m_radius;
 	
 		forest.setFileName( dlg.m_ofn.lpstrFile );
+		forest.name = m_Name;
 		forest.save();
 
 		OnInitDialog();
