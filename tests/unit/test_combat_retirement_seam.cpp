@@ -1314,6 +1314,15 @@ TEST_CASE("g10 fire chunk initializes all fields and uses a 32 bit unsigned wire
     CHECK(chunk.hitLocation == static_cast<char>(-1)); CHECK(chunk.data == 0);
 }
 
+TEST_CASE("a challenger is resolved through the watch list") {
+    World world;
+    BattleMech victim, challenger;
+    challenger.watchID = 1; challenger.setExists(true);
+    world.objects->entries[1] = &challenger;
+    victim.setChallenger(&challenger);
+    CHECK(victim.getChallenger() == &challenger);
+}
+
 TEST_CASE("setChallenger with no unit stores challenger 0 instead of dereferencing null") {
     struct Mech : BattleMech { GameObjectWatchID wid() const { return challengerWID; } };
     const bool oldInitialize = GameObject::initialize;

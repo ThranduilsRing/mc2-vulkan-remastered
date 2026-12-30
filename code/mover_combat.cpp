@@ -621,7 +621,7 @@ void Mover::setChallenger (GameObjectPtr challenger) {
 GameObjectPtr Mover::getChallenger (void) {
 
 	// We ASSUME a disabled challenger is as good as none...
-	GameObjectPtr obj = ObjectManager->get(challengerWID);
+	GameObjectPtr obj = ObjectManager->getByWatchID(challengerWID);
 	if (obj && obj->isDisabled()) {
 		challengerWID = 0;
 		return(nullptr);
