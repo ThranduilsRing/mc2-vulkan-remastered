@@ -412,4 +412,8 @@ TEST_CASE("components/a save written before placement gives the purchase back on
     const auto strike = mc2::pendingSupport(true, counts, large, costs, 3, 0);
     CHECK((strike.points == 0 && strike.strikeButton == 0));
     CHECK(mc2::pendingSupport(false, counts, large, costs, 3, 0).strikeButton == -1);
+    // A craft on its way keeps the adding flags set but is paid and placed: a save in flight refunds nothing, in RP or strikes.
+    CHECK(mc2::awaitsPlacement(true, false));
+    CHECK_FALSE(mc2::awaitsPlacement(true, true));
+    CHECK_FALSE(mc2::awaitsPlacement(false, false));
 }

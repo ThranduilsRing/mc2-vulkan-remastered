@@ -41,6 +41,11 @@ void MissionInterfaceManager::Save (FitIniFilePtr file)
 	}
 }
 
+bool MissionInterfaceManager::homeVtolActive (void) const
+{
+	return Commander::home && paintingVtol[Commander::home->getId()];
+}
+
 void MissionInterfaceManager::Load (FitIniFilePtr file)
 {
 	long vtolNum = Commander::home->getId();

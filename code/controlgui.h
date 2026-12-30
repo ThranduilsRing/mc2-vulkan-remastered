@@ -276,7 +276,7 @@ class ControlGui
 		bool	isAddingVehicle(){ return addingVehicle; }
 		bool	isAddingAirstrike() { return addingArtillery; }
 		bool	isAddingSalvage() { return addingSalvage; }
-		mc2::PendingSupport	pendingSupport();   // the paid purchase waiting for placement (a save writes it as not yet bought)
+		mc2::PendingSupport	pendingSupport( bool craftInFlight );   // the paid purchase waiting for placement (a save writes it as not yet bought); none once its craft flies
 		bool	isButtonPressed( int ID ) { return getButton( ID )->state & ControlButton::PRESSED; }
 		bool	getMines();
 		bool	getSalvage();

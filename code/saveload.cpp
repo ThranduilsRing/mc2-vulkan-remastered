@@ -233,7 +233,7 @@ void Mission::save (mc2::czstring saveFileName)
 	tempFile.writeIdString( "MissionName"						, missionFileName);
 	tempFile.writeIdFloat( "TimeLimit"							, m_timeLimit );
 	// A purchase still waiting for placement is saved as not yet bought: the reload has no placement in progress to spend it on.
-	const mc2::PendingSupport pending = missionInterface ? missionInterface->getControlGui()->pendingSupport() : mc2::PendingSupport{};
+	const mc2::PendingSupport pending = missionInterface ? missionInterface->getControlGui()->pendingSupport( missionInterface->homeVtolActive() ) : mc2::PendingSupport{};
 	mc2::StrikeCounts savedStrikes = LogisticsData::instance->strikes;
 	if ( pending.strikeButton >= 0 )
 		++savedStrikes.left[pending.strikeButton];

@@ -48,6 +48,8 @@ struct StrikeCounts {
 };
 // The purchase paid for and not yet placed. pressed[i] = stock button i is selected; page2Cost = the selected support-page entry's cost (0 = none).
 // Nothing is pending once the craft is placed or dispatched (adding is false then).
+// The adding flags stay set until the craft leaves; a craft already flying is placed and paid for, so it is not pending.
+inline bool awaitsPlacement(bool addingFlags, bool craftInFlight) { return addingFlags && !craftInFlight; }
 inline PendingSupport pendingSupport(bool adding, const StrikeCounts& strikes, const bool* pressed, const long* costs, int buttons, long page2Cost) {
     PendingSupport pending;
     if (!adding) return pending;

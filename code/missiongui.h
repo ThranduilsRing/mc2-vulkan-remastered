@@ -260,7 +260,8 @@ public:
 		int update( bool bLeftClick, bool bRightClick, int mouseX, int mouseY, GameObject* pTarget, bool bLOS ); // check for each key in the list
 		
 		void	updateVTol();
-		
+		bool homeVtolActive (void) const;   // the home commander's support craft is on its way: its purchase is paid and placed
+
 		ControlGui *getControlGui (void)
 		{
 			return &controlGui;

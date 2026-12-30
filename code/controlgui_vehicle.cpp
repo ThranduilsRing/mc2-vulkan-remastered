@@ -434,7 +434,7 @@ void ControlGui::unPressAllVehicleButtons()
 	mc2::callin::placed( page2Selected );   // placed (its cost stays spent)
 }
 
-mc2::PendingSupport ControlGui::pendingSupport()
+mc2::PendingSupport ControlGui::pendingSupport( bool craftInFlight )
 {
 	if ( !LogisticsData::instance )
 		return {};
@@ -442,7 +442,8 @@ mc2::PendingSupport ControlGui::pendingSupport()
 	for ( int i = 0; i < LAST_VEHICLE - 1; i++ )
 		pressed[i] = ( vehicleButtons[i].state & ControlButton::PRESSED ) != 0;
 	const long page2Cost = ( page2Selected >= 0 && page2Selected < static_cast<int>( supportPage2.size() ) ) ? static_cast<long>( supportPage2[page2Selected].cost ) : 0;
-	return mc2::pendingSupport( addingArtillery || addingVehicle || addingSalvage, LogisticsData::instance->strikes, pressed, vehicleCosts, LAST_VEHICLE - 1, page2Cost );
+	// The adding flags stay set while the craft flies (the departure clears them): a flying craft is bought and placed, nothing to give back.
+	return mc2::pendingSupport( mc2::awaitsPlacement( addingArtillery || addingVehicle || addingSalvage, craftInFlight ), LogisticsData::instance->strikes, pressed, vehicleCosts, LAST_VEHICLE - 1, page2Cost );
 }
 
 void ControlGui::disableAllVehicleButtons()
