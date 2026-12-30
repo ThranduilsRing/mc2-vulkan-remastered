@@ -59,6 +59,8 @@ const CaseIndex::Dir* CaseIndex::Lookup(const fs::path& dir, Refresh refresh)
     ec.clear();
     ++scans_;
     for (fs::directory_iterator entries(listed, ec), end; !ec && entries != end; entries.increment(ec)) {
+        for (const auto c : entries->path().filename().native())
+            if (c < 0 || c > 0x7F) fresh.partial = true; // Wine matches non-ASCII case too: this list cannot prove absence
         std::string name = entries->path().filename().string();
         fresh.byLower[FoldAscii(name)].push_back(std::move(name));
     }

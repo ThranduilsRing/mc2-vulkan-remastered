@@ -43,7 +43,7 @@ private:
         std::filesystem::file_time_type stamp;
         std::unordered_map<std::string, std::vector<std::string>> byLower;
         bool absent = false;
-        bool partial = false; // enumeration failed partway: never proof of absence
+        bool partial = false; // enumeration failed partway or has non-ASCII names: never proof of absence
     };
     enum class Refresh { Never, IfChanged, Force };
     const Dir* Lookup(const std::filesystem::path& dir, Refresh refresh);
