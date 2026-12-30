@@ -4,6 +4,7 @@
 
 #include "vfs.h"
 #include "../GameOS/gameos/utils/mc2log.h"
+#include "Platform/DataPath.hpp"
 #include <filesystem>
 #ifdef _WIN32
 #include <process.h>
@@ -36,8 +37,10 @@ bool write (mc2::czstring path, std::initializer_list<Block> blocks)
 {
 	mc2::vfs::guardWrite(path);
 	const Failure failed = cache::replace(std::filesystem::path(path), processId(), blocks);
-	if (failed == Failure::None)
+	if (failed == Failure::None) {
+		mc2::platform::NoteLooseWrite(path);
 		mc2::vfs::noteWrite(path);
+	}
 	else
 		MC2_LOG_ONCE(Io, Error, "terrain: cache file {} was not replaced ({}); it keeps its old bytes", path, failureText(failed));
 	return failed == Failure::None;
@@ -51,6 +54,8 @@ bool copyFile (mc2::czstring from, mc2::czstring to)
 	const Failure failed = cache::copy(std::filesystem::path(from), std::filesystem::path(to), processId());
 	if (failed != Failure::None)
 		MC2_LOG_ONCE(Io, Error, "terrain: cache file {} was not replaced with a copy of {} ({}); it keeps its old bytes", to, from, failureText(failed));
+	else
+		mc2::platform::NoteLooseWrite(to);
 	return failed == Failure::None;
 }
 }

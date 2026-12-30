@@ -8,6 +8,7 @@
 #include <cctype>
 #include <utility>
 #include <cstring>
+#include "Platform/DataPath.hpp"
 
 inline std::string assetLower(std::string_view text)
 {
@@ -30,8 +31,11 @@ inline bool verifiedLooseStockAsset(const std::filesystem::path& path)
     const auto ext = assetLower(path.extension().string());
     if (!looseTexture(path) && ext != ".ini" && ext != ".glb" &&
         !assetLower(path.filename().string()).ends_with(".mcasset.json")) return false;
+    if (mc2::platform::LoosePathSureAbsent(path.string())) return false;
+    const std::string stampPath = path.string() + ".cookstamp";
+    if (mc2::platform::LoosePathSureAbsent(stampPath)) return false;
     std::error_code error;
-    const bool hasStamp = std::filesystem::exists(path.string() + ".cookstamp", error);
+    const bool hasStamp = std::filesystem::exists(stampPath, error);
     if (error) return false;
     if (!hasStamp) return false;
     std::ifstream stamp(path.string() + ".cookstamp"); // path-audit: loose-only cook provenance
@@ -53,6 +57,7 @@ inline bool verifiedLooseStockAsset(const std::filesystem::path& path)
 inline bool looseAssetDiffers(std::string_view name, std::span<const unsigned char> stock)
 {
     const std::filesystem::path path(name);
+    if (mc2::platform::LoosePathSureAbsent(name)) return false;
     std::error_code error;
     if (!std::filesystem::is_regular_file(path, error)) return false;
     const auto size = std::filesystem::file_size(path, error);
@@ -74,6 +79,7 @@ inline bool userLooseBuildingAsset(std::string_view name, std::string_view owner
                                    StockReader&& readStock)
 {
     if (!owner.empty() && assetLower(owner) != "mc2-industrial-kit") return true;
+    if (mc2::platform::LoosePathSureAbsent(name)) return false;
     std::error_code error;
     if (!std::filesystem::is_regular_file(std::filesystem::path(name), error)) return false;
     if (verifiedLooseStockAsset(std::filesystem::path(name))) return false;

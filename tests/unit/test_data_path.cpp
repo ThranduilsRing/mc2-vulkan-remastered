@@ -97,6 +97,24 @@ TEST_CASE("data_path/index never guesses between case aliases")
 }
 #endif
 
+TEST_CASE("data_path/miss index: absent name, casing, added file and absent folder")
+{
+    TempTree t("miss");
+    t.File("Data/Present.TXT");
+    CaseIndex index;
+    const fs::path data = t.root / "Data";
+    CHECK(index.SurelyAbsent((data / "missing.txt").generic_string()));
+    CHECK_FALSE(index.SurelyAbsent((data / "present.txt").generic_string()));
+    CHECK_FALSE(index.SurelyAbsent((data / "PRESENT.TXT").generic_string()));
+    t.File("Data/Later.txt");
+    CHECK_FALSE(index.SurelyAbsent((data / "later.txt").generic_string()));
+    CHECK(index.SurelyAbsent((t.root / "New/Folder.txt").generic_string()));
+    t.File("New/Folder.txt");
+    CHECK_FALSE(index.SurelyAbsent((t.root / "New/folder.txt").generic_string()));
+    index.NoteFileAdded((data / "Written.txt").generic_string());
+    CHECK_FALSE(index.SurelyAbsent((data / "written.txt").generic_string()));
+}
+
 TEST_CASE("data_path/OpenData reads a re-cased file and passes write modes through")
 {
     TempTree t("open");

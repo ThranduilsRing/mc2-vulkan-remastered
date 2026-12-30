@@ -20,6 +20,7 @@
 #include <unordered_set>
 #include <atomic>
 #include <chrono>
+#include "Platform/DataPath.hpp"
 
 namespace mc2::content {
 namespace {
@@ -161,6 +162,7 @@ std::shared_ptr<Pack> openPack(std::string_view pathView) {
     auto& slot = g_packs[path];
     if (slot) return slot;
     slot = std::make_shared<Pack>();
+    if (mc2::platform::LoosePathSureAbsent(path)) return slot;
     std::error_code ec;
     const uint64_t size = std::filesystem::file_size(path, ec);
     if (ec || size < packHeaderBytes) return slot;
@@ -273,11 +275,14 @@ void emitBlob(const Asset& asset, std::string_view sourcePath, const std::vector
     if (!loc) return;
     const uint64_t key = hash(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(loc->rel.data()), loc->rel.size()), precookParamHash(asset));
     std::error_code ec;
-    const uint64_t size = loc->physical.empty() ? 0 : std::filesystem::file_size(loc->physical, ec);
+    uint64_t size = 0;
     int64_t mtime = 0;
-    if (!ec && !loc->physical.empty()) {
-        const auto mt = std::filesystem::last_write_time(loc->physical, ec);
-        if (!ec) mtime = static_cast<int64_t>(mt.time_since_epoch().count());
+    if (!loc->physical.empty() && !mc2::platform::LoosePathSureAbsent(loc->physical)) {
+        size = std::filesystem::file_size(loc->physical, ec);
+        if (!ec) {
+            const auto mt = std::filesystem::last_write_time(loc->physical, ec);
+            if (!ec) mtime = static_cast<int64_t>(mt.time_since_epoch().count());
+        }
     }
     const uint64_t digest = mc2::vfs::contentDigest(std::string(sourcePath));
     std::lock_guard lock(g_emitMutex);
@@ -383,7 +388,7 @@ bool loadCached(Asset& asset, std::string_view sourcePath) {
     if (const auto loc = locate(sourcePath)) {
         PrecookSource stamp;
         std::error_code ec;
-        if (loc->checkSize && !std::filesystem::exists(loc->physical, ec)) {
+        if (loc->checkSize && (mc2::platform::LoosePathSureAbsent(loc->physical) || !std::filesystem::exists(loc->physical, ec))) {
             ec.clear();   // the raw source is not installed: a pack entry (stamped at pack time) is the only copy there is
         } else if (loc->checkSize) {
             stamp.size = std::filesystem::file_size(loc->physical, ec);

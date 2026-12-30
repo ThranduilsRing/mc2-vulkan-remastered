@@ -387,7 +387,7 @@ void buildLocked()
 			const std::filesystem::path file = sound ? asked : std::filesystem::path(mc2::platform::ResolveDataPath(asked.string()));
 			if (!sound) {
 				std::error_code ec;
-				if (!std::filesystem::is_regular_file(file, ec)) {
+				if (mc2::platform::LoosePathSureAbsent(file.string()) || !std::filesystem::is_regular_file(file, ec)) {
 					if (declared && reportedMissing.insert(file.generic_string()).second)
 						mc2::fmt::print_out("[PAK] declared pack missing {} for {}\n", mc2::fmt::safe(file.generic_string().c_str()),
 						                    mc2::fmt::safe(std::string(mount).c_str()));
@@ -458,7 +458,7 @@ void buildLocked()
 				const auto next = std::filesystem::path(mc2::platform::ResolveDataPath(
 					(file.parent_path() / (file.stem().string() + "-" + std::to_string(part) + ".mc2pak")).string()));
 				std::error_code ec;
-				if (!std::filesystem::is_regular_file(next, ec)) break;
+				if (mc2::platform::LoosePathSureAbsent(next.string()) || !std::filesystem::is_regular_file(next, ec)) break;
 				mountPack(next, prov, mount);
 			}
 		};
@@ -757,6 +757,7 @@ uint64_t contentDigest(std::string_view path, bool verify, std::vector<uint8_t>*
 	if (!verify) {
 		const auto fast = resolve(k, [](const Entry& candidate) {
 			if (candidate.pak || candidate.provider == Provider::Fst) return true;
+			if (mc2::platform::LoosePathSureAbsent(candidate.physicalPath)) return false;
 			std::error_code ec;
 			return std::filesystem::is_regular_file(candidate.physicalPath, ec); // path-audit: loose-only; stat probe of the normalized ladder candidate's physical file.
 		});
@@ -784,6 +785,7 @@ uint64_t contentDigest(std::string_view path, bool verify, std::vector<uint8_t>*
 	std::string archive;
 	if (const auto e = resolve(k, [](const Entry& candidate) {
 		if (candidate.pak || candidate.provider == Provider::Fst) return true;
+		if (mc2::platform::LoosePathSureAbsent(candidate.physicalPath)) return false;
 		std::error_code ec;
 		return std::filesystem::is_regular_file(candidate.physicalPath, ec) && std::ifstream(candidate.physicalPath, std::ios::binary).is_open(); // path-audit: loose-only; probe the normalized ladder candidate's physical file.
 	})) {
@@ -923,7 +925,7 @@ std::optional<Entry> resolve(std::string_view logicalKey, bool (*readable)(const
 		if (readable) ok = readable(e);
 		else if (e.pak) ok = e.pak->find(e.member()) != nullptr;
 		else if (e.provider != Provider::Fst) {
-			FILE* fp = e.physicalPath.empty() ? nullptr : fopen(e.physicalPath.c_str(), "rb"); // path-audit: loose-only; ladder probes its normalized candidate's physical file.
+			FILE* fp = (e.physicalPath.empty() || mc2::platform::LoosePathSureAbsent(e.physicalPath)) ? nullptr : fopen(e.physicalPath.c_str(), "rb"); // path-audit: loose-only; ladder probes its normalized candidate's physical file.
 			ok = fp != nullptr;
 			if (fp) fclose(fp);
 		}

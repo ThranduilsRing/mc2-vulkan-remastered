@@ -29,14 +29,20 @@ public:
     explicit CaseIndex(std::chrono::milliseconds settle = std::chrono::milliseconds(2000)) : settle_(settle) {}
     // Path with each existing component replaced by its on-disk spelling; unmatched components are kept.
     std::string Resolve(std::string_view path);
+    // True only when the cached folder listing says the name is absent (a present name is still opened/statted by the caller).
+    bool SurelyAbsent(std::string_view path);
+    // A file the game just wrote: keep a cached folder listing from hiding it.
+    void NoteFileAdded(std::string_view path);
     void Clear();
     // Directory listings performed so far (test hook for the cache contract).
     std::size_t Scans() const { return scans_; }
+    std::size_t Folders() const { return dirs_.size(); }
 
 private:
     struct Dir {
         std::filesystem::file_time_type stamp;
         std::unordered_map<std::string, std::vector<std::string>> byLower;
+        bool absent = false;
     };
     enum class Refresh { Never, IfChanged, Force };
     const Dir* Lookup(const std::filesystem::path& dir, Refresh refresh);
@@ -48,6 +54,16 @@ private:
 
 // Windows: path unchanged. POSIX: path unchanged when it exists, otherwise case-folded via the shared index.
 std::string ResolveDataPath(std::string_view path);
+
+// Wine/Proton detection: the crash report's ntdll wine_get_version probe, shared by the miss index.
+const char* WineVersion();
+bool RunningUnderWine();
+// True only under Wine when a cached folder listing proves the loose path absent; always false elsewhere.
+bool LoosePathSureAbsent(std::string_view path);
+// Keeps the miss index current when the game itself writes a loose file.
+void NoteLooseWrite(std::string_view path);
+// One mission-load line when the miss index is active.
+void LogMissIndexSummary();
 
 // fopen / ifstream with ResolveDataPath applied. Write modes are passed through unresolved.
 std::FILE* OpenData(const char* path, const char* mode = "rb");

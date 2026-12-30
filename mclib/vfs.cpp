@@ -1,5 +1,6 @@
 #include "Platform/FileSystem.hpp"
 #include "Platform/NativeFile.hpp"
+#include "Platform/DataPath.hpp"
 #include "Platform/Clock.hpp"
 #include "steady_ticks.h"
 #include "campaign_mod_catalogue.h"
@@ -984,7 +985,7 @@ static bool stockHas(std::string_view k) {
     const std::string path(k);
     long handle = -1;
     std::error_code ec;
-    if (std::filesystem::exists(path, ec) || FastFileFind(path.c_str(), handle) != nullptr) return true;
+    if ((!mc2::platform::LoosePathSureAbsent(path) && std::filesystem::exists(path, ec)) || FastFileFind(path.c_str(), handle) != nullptr) return true;
     for (const auto& candidate : mc2::vfs::candidates(mc2::vfs::key(path)))
         if (candidate.provider != mc2::vfs::Provider::Mod) return true;
     return false;

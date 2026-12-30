@@ -4,7 +4,9 @@
 #include <mutex>
 #include <system_error>
 
-#ifndef PLATFORM_WINDOWS
+#ifdef PLATFORM_WINDOWS
+#include <windows.h>
+#else
 #include <unistd.h>
 #endif
 
@@ -29,17 +31,30 @@ constexpr bool kStatIsCaseExact = true;
 const CaseIndex::Dir* CaseIndex::Lookup(const fs::path& dir, Refresh refresh)
 {
     const std::string key = dir.empty() ? std::string(".") : dir.generic_string();
-    std::error_code ec;
     const fs::path listed = dir.empty() ? fs::path(".") : dir;
     auto it = dirs_.find(key);
     if (it != dirs_.end() && refresh != Refresh::Force) {
         if (refresh == Refresh::Never) return &it->second;
-        const auto stamp = fs::last_write_time(listed, ec);
+        std::error_code ec;
+        const fs::path parent = listed.parent_path();
+        const fs::path watched = it->second.absent ? (parent.empty() ? fs::path(".") : parent) : listed;
+        const auto stamp = fs::last_write_time(watched, ec);
         const bool settled = stamp < fs::file_time_type::clock::now() - settle_;
         if (!ec && stamp == it->second.stamp && settled) return &it->second;
     }
     Dir fresh;
+    std::error_code ec;
     fresh.stamp = fs::last_write_time(listed, ec);
+    if (ec) {
+        // An absent folder is remembered through its parent's stamp; a created folder changes that stamp.
+        const fs::path parent = listed.parent_path();
+        const fs::path watched = parent.empty() ? fs::path(".") : parent;
+        std::error_code parentEc;
+        fresh.stamp = fs::last_write_time(watched, parentEc);
+        if (parentEc) return nullptr;
+        fresh.absent = true;
+        return &(dirs_[key] = std::move(fresh));
+    }
     ec.clear();
     ++scans_;
     for (fs::directory_iterator entries(listed, ec), end; !ec && entries != end; entries.increment(ec)) {
@@ -48,11 +63,53 @@ const CaseIndex::Dir* CaseIndex::Lookup(const fs::path& dir, Refresh refresh)
     }
     if (ec && fresh.byLower.empty()) {
         dirs_.erase(key);
-        return nullptr; // unreadable or absent directory: not cached
+        return nullptr; // unreadable directory: not cached
     }
     // A scan that failed partway keeps what it found, but never matches a directory stamp: the next IfChanged lookup scans again.
     if (ec) fresh.stamp = fs::file_time_type::min();
     return &(dirs_[key] = std::move(fresh));
+}
+
+bool CaseIndex::SurelyAbsent(std::string_view input)
+{
+    if (input.empty()) return false;
+    std::string normalized(input);
+    std::replace(normalized.begin(), normalized.end(), '\\', '/');
+    const fs::path path(normalized);
+    const std::string name = path.filename().string();
+    if (name.empty() || name == "." || name == "..") return false;
+    const fs::path dir = path.parent_path();
+    const Dir* listing = Lookup(dir, Refresh::Never);
+    if (!listing) return false;
+    const std::string folded = FoldAscii(name);
+    if (!listing->absent && listing->byLower.find(folded) != listing->byLower.end()) return false;
+    listing = Lookup(dir, Refresh::IfChanged);
+    if (!listing) return false;
+    if (listing->absent) return true;
+    return listing->byLower.find(folded) == listing->byLower.end();
+}
+
+void CaseIndex::NoteFileAdded(std::string_view input)
+{
+    if (input.empty()) return;
+    std::string normalized(input);
+    std::replace(normalized.begin(), normalized.end(), '\\', '/');
+    const fs::path path(normalized);
+    const std::string name = path.filename().string();
+    if (name.empty() || name == "." || name == "..") return;
+    const fs::path dir = path.parent_path();
+    const std::string key = dir.empty() ? std::string(".") : dir.generic_string();
+    auto it = dirs_.find(key);
+    if (it == dirs_.end()) return;
+    if (it->second.absent) {
+        dirs_.erase(it);
+        return;
+    }
+    auto& names = it->second.byLower[FoldAscii(name)];
+    if (std::find(names.begin(), names.end(), name) == names.end()) names.push_back(name);
+    std::error_code ec;
+    it->second.stamp = fs::last_write_time(dir.empty() ? fs::path(".") : dir, ec);
+    if (ec) dirs_.erase(it);
 }
 
 const std::vector<std::string>* CaseIndex::Names(const fs::path& dir, const std::string& name, Refresh refresh)
@@ -106,6 +163,90 @@ std::string ResolveDataPath(std::string_view path)
     static CaseIndex index;
     std::lock_guard<std::mutex> guard(lock);
     return index.Resolve(s);
+#endif
+}
+
+namespace {
+#ifdef PLATFORM_WINDOWS
+const char* ProbeWineVersion()
+{
+    const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    if (!ntdll) return nullptr;
+    using Fn = const char* (__cdecl*)();
+    const auto get = reinterpret_cast<Fn>(GetProcAddress(ntdll, "wine_get_version"));
+    if (!get) return nullptr;
+    const char* version = nullptr;
+    __try { version = get(); } __except (EXCEPTION_EXECUTE_HANDLER) { version = nullptr; }
+    return version && version[0] ? version : nullptr;
+}
+#else
+const char* ProbeWineVersion() { return nullptr; }
+#endif
+
+bool IndexableLoosePath(std::string_view path)
+{
+    if (path.empty() || path.find('\0') != std::string_view::npos || path.find("..") != std::string_view::npos) return false;
+    if (path.size() > 1 && path[1] == ':') return false;
+    if (path[0] == '/' || path[0] == '\\') return false;
+    return true;
+}
+
+struct MissIndex {
+    std::mutex lock;
+    CaseIndex index;
+    std::size_t answered = 0;
+};
+
+MissIndex& missIndex()
+{
+    static MissIndex state;
+    return state;
+}
+} // namespace
+
+const char* WineVersion()
+{
+    static const char* version = ProbeWineVersion();
+    return version;
+}
+
+bool RunningUnderWine() { return WineVersion() != nullptr; }
+
+bool LoosePathSureAbsent(std::string_view path)
+{
+#ifdef PLATFORM_WINDOWS
+    if (!RunningUnderWine() || !IndexableLoosePath(path)) return false;
+    MissIndex& state = missIndex();
+    std::lock_guard<std::mutex> guard(state.lock);
+    if (!state.index.SurelyAbsent(path)) return false;
+    ++state.answered;
+    return true;
+#else
+    (void)path;
+    return false;
+#endif
+}
+
+void NoteLooseWrite(std::string_view path)
+{
+#ifdef PLATFORM_WINDOWS
+    if (!RunningUnderWine() || !IndexableLoosePath(path)) return;
+    MissIndex& state = missIndex();
+    std::lock_guard<std::mutex> guard(state.lock);
+    state.index.NoteFileAdded(path);
+#else
+    (void)path;
+#endif
+}
+
+void LogMissIndexSummary()
+{
+#ifdef PLATFORM_WINDOWS
+    if (!RunningUnderWine()) return;
+    MissIndex& state = missIndex();
+    std::lock_guard<std::mutex> guard(state.lock);
+    std::fprintf(stdout, "[MISS_INDEX v1] folders=%zu answered=%zu\n", state.index.Folders(), state.answered);
+    std::fflush(stdout);
 #endif
 }
 

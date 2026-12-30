@@ -20,6 +20,7 @@
 #include "pak_zip.h"
 #include <filesystem>
 #endif
+#include "Platform/DataPath.hpp"
 #include <algorithm>
 #include <climits>
 #include "../GameOS/gameos/load_scope.h"
@@ -97,7 +98,7 @@ std::string LookupArchivePath(std::string_view dataPath)
 			if (!fastFiles[a]) continue;
 			std::error_code ec;
 			const std::string name = fastFiles[a]->getFileName();
-			if (mc2::vfs::key(std::filesystem::path(name).filename().string()) == pakEntry->source && std::filesystem::is_regular_file(name, ec))
+			if (mc2::vfs::key(std::filesystem::path(name).filename().string()) == pakEntry->source && !mc2::platform::LoosePathSureAbsent(name) && std::filesystem::is_regular_file(name, ec))
 				return name;
 		}
 		return {};

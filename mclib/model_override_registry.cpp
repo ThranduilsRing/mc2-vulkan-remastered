@@ -504,7 +504,8 @@ void ModelOverrideRegistry::probeTreeModels(const std::filesystem::path& root) {
     for (auto& r : records_) {
         if (r.overrideClass != "tree" || r.manifestDir != "data/model_overrides") continue;
         std::error_code ec;
-        r.sourcePresent = std::filesystem::exists(root / r.manifestDir / r.sourceRelPath, ec);   // path-audit: loose-only (Assimp opens the GLB directly)
+        const auto sourcePath = root / r.manifestDir / r.sourceRelPath;
+        r.sourcePresent = !mc2::platform::LoosePathSureAbsent(sourcePath.string()) && std::filesystem::exists(sourcePath, ec);   // path-audit: loose-only (Assimp opens the GLB directly)
         treeModels_ = treeModels_ || r.sourcePresent;
     }
 }

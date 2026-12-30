@@ -16,6 +16,7 @@
 //     the stack — no resource file required.
 
 #include "Platform/Crash.hpp"
+#include "Platform/DataPath.hpp"
 #include "gos_crashpad.h"
 #include "render_backend_select.h"
 #include "mclib/sim_overlap.h"
@@ -368,13 +369,7 @@ static void note_windows_version()
 // Wine/Proton exports its version from ntdll; real Windows has no such export, so it leaves no note.
 static void note_wine_version()
 {
-    using Fn = const char* (__cdecl*)();
-    const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
-    const auto get = ntdll ? reinterpret_cast<Fn>(GetProcAddress(ntdll, "wine_get_version")) : nullptr;
-    if (!get) return;
-    const char* version = nullptr;
-    __try { version = get(); } __except (EXCEPTION_EXECUTE_HANDLER) { version = nullptr; }
-    if (version && version[0]) crashbundle_note_system("wine", version);
+    if (const char* version = mc2::platform::WineVersion()) crashbundle_note_system("wine", version);
 }
 
 // ---------------------------------------------------------------------------
