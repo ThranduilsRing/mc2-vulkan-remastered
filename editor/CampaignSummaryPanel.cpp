@@ -273,6 +273,10 @@ void CampaignSummaryPanel::Draw()
     {
         const CGroupData& grp = s_campaign.m_GroupList[opIndex];
         const unsigned long missionCount = static_cast<unsigned long>(grp.m_MissionList.size());
+        int mandatory = 0;
+        for (const CMissionData& mission : grp.m_MissionList)
+            if (mission.m_IsMandatory) ++mandatory;
+        const int required = mandatory > grp.m_NumMissionsToComplete ? mandatory : grp.m_NumMissionsToComplete;
         const bool unnamed   = campEmpty(grp.m_Label);
         const bool standinPre = campIsStandin(grp.m_PreVideoFile);
         const bool standinVid = campIsStandin(grp.m_VideoFile);
@@ -295,7 +299,7 @@ void CampaignSummaryPanel::Draw()
         {
             char nofm[32];
             std::snprintf(nofm, sizeof(nofm), "[%d of %lu]",
-                          grp.m_NumMissionsToComplete, missionCount);
+                          required, missionCount);
             campBadge(nofm, kInfoCol);
             if (unnamed)     { ImGui::SameLine(); campBadge("[Unnamed]", kWarnCol); }
             if (noMissions)  { ImGui::SameLine(); campBadge("[No missions]", kWarnCol); }
@@ -309,7 +313,7 @@ void CampaignSummaryPanel::Draw()
 
         // Progression, in plain English.
         if (missionCount > 0 &&
-            (unsigned long)grp.m_NumMissionsToComplete >= missionCount)
+            (unsigned long)required >= missionCount)
         {
             ImGui::Text("All missions required (%lu of %lu)",
                         missionCount, missionCount);
@@ -317,9 +321,9 @@ void CampaignSummaryPanel::Draw()
         else if (missionCount > 0)
         {
             ImGui::Text("Complete %d of %lu missions to advance",
-                        grp.m_NumMissionsToComplete, missionCount);
+                        required, missionCount);
             ImGui::TextDisabled("Player may skip %lu",
-                                missionCount - (unsigned long)grp.m_NumMissionsToComplete);
+                                missionCount - (unsigned long)required);
         }
         else
         {
@@ -344,8 +348,9 @@ void CampaignSummaryPanel::Draw()
             ImGui::Text("Missions:");
             for (const CMissionData& m : grp.m_MissionList)
             {
-                ImGui::BulletText("%s",
-                    campEmpty(m.m_MissionFile) ? "(empty filename)" : campStr(m.m_MissionFile));
+                ImGui::BulletText("%s%s",
+                    campEmpty(m.m_MissionFile) ? "(empty filename)" : campStr(m.m_MissionFile),
+                    m.m_IsMandatory ? " (mandatory)" : "");
             }
         }
 
