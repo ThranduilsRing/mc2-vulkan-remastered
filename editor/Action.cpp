@@ -25,6 +25,7 @@
 #include "Action.h"
 #include "TerrTxm.h"
 #include "EditorData.h"
+#include "../code/save_staged.h"
 
 ActionUndoMgr* ActionUndoMgr::instance = nullptr;
 
@@ -383,18 +384,12 @@ bool ModifyBuildingAction::doRedo()
     // positions overlapping, so a lookup made after an earlier swap would find the wrong object.
     // The instance id is the stable identity (recreated objects keep it; a freed address can be reused).
     EditorObjectMgr* mgr = EditorObjectMgr::instance();
-    auto buildingList = mgr->getBuildings();
-    auto unitList = mgr->getUnits();
-    auto dropList = mgr->getDropZones();
-    const auto byId = [&](std::uint64_t id) -> EditorObject* {
-        for (EditorObject* p : buildingList) if (p && p->instanceId() == id) return p;
-        for (EditorObject* p : unitList) if (p && p->instanceId() == id) return p;
-        for (EditorObject* p : dropList) if (p && p->instanceId() == id) return p;
-        return nullptr;
-    };
-    std::vector<EditorObject*> targets;
-    for (size_t i = 0; i < buildingCopyPtrs.size(); ++i)
-        targets.push_back(byId(buildingInstanceIds[i]));
+    const auto buildingList = mgr->getBuildings();
+    const auto unitList = mgr->getUnits();
+    const auto dropList = mgr->getDropZones();
+    const std::vector<EditorObject*> targets = mc2::targetsByInstanceId<EditorObject>(
+        buildingInstanceIds, std::vector<std::vector<EditorObject*>>{
+            { buildingList.begin(), buildingList.end() }, { unitList.begin(), unitList.end() }, { dropList.begin(), dropList.end() } });
     auto iterT = targets.begin();
 
     for (auto iter = buildingCopyPtrs.begin(); iter != buildingCopyPtrs.end(); ++iter, ++iterT)

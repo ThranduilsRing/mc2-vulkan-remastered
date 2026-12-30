@@ -527,6 +527,13 @@ int EditorInterface::SaveAs()
 			return IDCANCEL;
 		}
 		{
+			char stem[1024];
+			_splitpath( pakName.c_str(), nullptr, nullptr, stem, nullptr );
+			if ( mc2::companionNameClashes( stem ) )
+			{
+				if ( !g_cliSuppressModals ) AfxMessageBox( "The mission name cannot end in .tga: its terrain files would replace another mission's." );
+				return IDCANCEL;
+			}
 			const std::string fitName = mc2::finalFitName( pakName );
 			if ( mc2::saveAsAsks( pakName != fileDlg.m_ofn.lpstrFile,
 				GetFileAttributes( pakName.c_str() ) != INVALID_FILE_ATTRIBUTES,

@@ -9,6 +9,8 @@
 #include "Platform/Process.hpp"
 #include <string>
 #include <string_view>
+#include <cstdint>
+#include <vector>
 #include <string.h>
 #include "utils/mc2log.h"
 #include "../mclib/mc2fmt.h"
@@ -77,6 +79,29 @@ inline std::string finalPakName(std::string typed)
 inline bool saveAsAsks(bool nameChanged, bool pakExists, bool fitExists)
 {
     return fitExists || (nameChanged && pakExists);
+}
+
+// A mission name whose stem already ends in ".tga" (raid.tga.pak): the companion file names swallow their own ".tga", so the copies would land on raid.tga, another mission's file.
+inline bool companionNameClashes(std::string_view stem)
+{
+    return stem.size() >= 4 && _stricmp(std::string(stem.substr(stem.size() - 4)).c_str(), ".tga") == 0;
+}
+
+// The objects of a group action, found by stable instance id and all before any is changed (positions of a moved group overlap).
+template <class Obj, class Lists>
+std::vector<Obj*> targetsByInstanceId(const std::vector<std::uint64_t>& ids, const Lists& lists)
+{
+    std::vector<Obj*> out;
+    for (const std::uint64_t id : ids)
+    {
+        Obj* found = nullptr;
+        for (const auto& list : lists)
+            for (Obj* p : list)
+                if (!found && p && p->instanceId() == id)
+                    found = p;
+        out.push_back(found);
+    }
+    return out;
 }
 
 // The .fit beside a mission file: the last extension of the file name (not of a folder) becomes ".fit"; open and save both use it.

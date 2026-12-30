@@ -579,16 +579,27 @@ TEST_CASE("Save As: raid.v2 becomes raid.v2.pak, so its .fit is raid.v2.fit; a t
 
 TEST_CASE("group undo: every target is found before the first one is swapped")
 {
-    std::ifstream in(std::string(MC2_REPO_ROOT) + "/editor/Action.cpp", std::ios::binary);
-    std::ostringstream o; o << in.rdbuf();
-    const std::string src = o.str();
-    const size_t redo = src.find("bool ModifyBuildingAction::doRedo()");
-    const size_t found = src.find("targets.push_back(", redo);
-    const size_t swap = src.find("CastAndCopy(*pBuilding)", redo);
-    CHECK(found != std::string::npos);
-    CHECK(found < swap);
-    CHECK(src.find("getObjectAtLocation(", redo) > src.find("bool ModifyBuildingAction::undo()", redo));   // not in doRedo
-    CHECK(src.find("instanceId() == id", redo) < swap);   // targets by instance id, not by address or position
+    struct Obj { std::uint64_t id; float x; std::uint64_t instanceId() const { return id; } };
+    Obj a{1, 0.f}, b{2, 256.f};
+    const std::vector<std::uint64_t> ids{1, 2};
+    const auto pick = [&] { return mc2::targetsByInstanceId<Obj>(ids, std::vector<std::vector<Obj*>>{ { &a, &b } }); };
+    a.x -= 256.f; b.x -= 256.f;   // group drag: B now sits where A started
+    auto t = pick();
+    CHECK(t[0] == &a);
+    CHECK(t[1] == &b);
+    std::swap(a.x, b.x);          // a swap of one changes positions; identity must still hold
+    t = pick();
+    CHECK(t[0] == &a);
+    CHECK(t[1] == &b);
+    CHECK(mc2::targetsByInstanceId<Obj>({3}, std::vector<std::vector<Obj*>>{ { &a, &b } })[0] == nullptr);
+}
+
+TEST_CASE("Save As refuses a name whose stem ends in .tga, which would overwrite another mission's terrain file")
+{
+    CHECK(mc2::companionNameClashes("raid.tga"));
+    CHECK(mc2::companionNameClashes("raid.TGA"));
+    CHECK(!mc2::companionNameClashes("raid.v2"));
+    CHECK(!mc2::companionNameClashes("tga"));
 }
 
 TEST_CASE("Save As asks about a lone .fit even when the typed name was already a .pak name")
