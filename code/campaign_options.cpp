@@ -115,6 +115,7 @@ void CampaignOptions::press( std::size_t index, int step )
 	notice.clear();
 	if ( !row.enabled ) return;
 	const bool on = row.tick != Tick::On;	// a mixed box becomes ticked
+	const auto previousMods = rules->mods;
 	switch ( row.kind )
 	{
 		case Kind::Vanilla:
@@ -135,8 +136,7 @@ void CampaignOptions::press( std::size_t index, int step )
 		if ( !on || !mc2::mods::selected( rules->mods, addon.id ) ) continue;
 		const auto clash = mc2::mods::conflict( addon, campaign.addons, rules->mods );
 		if ( clash.empty() ) continue;
-		if ( row.kind == Kind::Units ) ch::setUnits( campaign, *rules, boxes[row.box], false );
-		if ( row.kind == Kind::Weapons ) ch::setWeapons( campaign, *rules, false );
+		if ( row.kind == Kind::Units || row.kind == Kind::Weapons ) rules->mods = previousMods;
 		notice = addon.name + " and " + clash.substr( 0, clash.find( ": " ) ) + " change the same files. Only one of them can be on.";
 		break;
 	}
@@ -210,7 +210,12 @@ CampaignOptions::Pressed CampaignOptions::step()
 			focus = i;
 			showFocus = false;
 		}
-		if ( click && i < rows.size() ) press( i );
+		if ( click && i < rows.size() )
+		{
+			const float left = at.x + 300 * scale;
+			const bool back = rows[i].kind == Kind::Difficulty && mouse.x >= left && mouse.x < left + ( at.w - 308 * scale ) / 2;
+			press( i, back ? -1 : 1 );
+		}
 		break;
 	}
 	for ( const int k : { KEY_UP, KEY_DOWN, KEY_TAB, KEY_LEFT, KEY_RIGHT } )
