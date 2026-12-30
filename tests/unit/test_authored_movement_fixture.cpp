@@ -1477,24 +1477,41 @@ TEST_CASE("AuthoredOrderProduction/a bad global map area cell refuses move data 
     CHECK((start >= 0 && goal >= 0 && GlobalMoveMap[0]->calcPath(start, goal, globalPath, 90, 40, 90, 140) > 0));
 }
 
+TEST_CASE("MissionMap counts mines on partial edge tiles") {
+    MovementWorld world;
+    MissionMap map; map.init(179, 179);
+    map.setMine(178, 178, 1);
+    map.rebuildTileMineCounts();
+    CHECK(map.tileHasMines(59, 59));
+    map.setMine(178, 178, 0);
+    CHECK_FALSE(map.tileHasMines(59, 59));
+}
+
 TEST_CASE("AuthoredOrderProduction/an old mission path graph keeps the validated grid and rebuilds all three maps") {
     MovementWorld world; MOVE_init(21);
     const std::string path = (std::filesystem::temp_directory_path() / "mc2_old_path_graph.pak").string();
     MissionMap map; map.init(180, 180); // Must fit MovementWorld's 60 terrain vertices per side.
     for (auto& cell : map.map) cell.data = 0x400u; // passable interior
     map.cellAt(120, 172).data = 0x2f2u;             // m0101's impassable cell
-    PacketFile out; REQUIRE(out.create(path.c_str()) == NO_ERR); out.reserve(4 + 3 * 17 + 2);
+    constexpr int packets = 13 + 3 + (2 + NUM_DOOR_OFFSETS) * 2;
+    PacketFile out; REQUIRE(out.create(path.c_str()) == NO_ERR); out.reserve(4 + 3 * packets + 2);
     REQUIRE(map.write(&out, 0, false) == 4);
-    int32_t header[]{0x022511, 180, 180, 30, 6, 6, 1, 0, 0, 0};
+    int32_t header[]{0x022511, 180, 180, 30, 6, 6, 3, 2, 4, 0};
+    GlobalMapArea areas[3]{};
+    areas[0].numDoors = areas[2].numDoors = 1;
+    areas[1].numDoors = 2;
     int32_t zero = 0;
     for (int mapIndex = 0; mapIndex < 3; ++mapIndex) {
-        for (int i = 0; i < 10; ++i) REQUIRE(out.writePacket(4 + mapIndex * 17 + i, reinterpret_cast<MemoryPtr>(&header[i]), sizeof(header[i])) > 0);
-        for (int i = 10; i < 17; ++i) REQUIRE(out.writePacket(4 + mapIndex * 17 + i, reinterpret_cast<MemoryPtr>(&zero), sizeof(zero)) > 0);
+        const int base = 4 + mapIndex * packets;
+        for (int i = 0; i < 10; ++i) REQUIRE(out.writePacket(base + i, reinterpret_cast<MemoryPtr>(&header[i]), sizeof(header[i])) > 0);
+        REQUIRE(out.writePacket(base + 10, reinterpret_cast<MemoryPtr>(&zero), sizeof(zero)) > 0);
+        REQUIRE(out.writePacket(base + 11, reinterpret_cast<MemoryPtr>(areas), sizeof(areas)) > 0);
+        for (int i = 12; i < packets; ++i) REQUIRE(out.writePacket(base + i, reinterpret_cast<MemoryPtr>(&zero), sizeof(zero)) > 0);
     }
-    REQUIRE(out.writePacket(4 + 3 * 17, reinterpret_cast<MemoryPtr>(&zero), sizeof(zero)) > 0);
-    REQUIRE(out.writePacket(4 + 3 * 17 + 1, reinterpret_cast<MemoryPtr>(&zero), sizeof(zero)) > 0);
+    REQUIRE(out.writePacket(4 + 3 * packets, reinterpret_cast<MemoryPtr>(&zero), sizeof(zero)) > 0);
+    REQUIRE(out.writePacket(4 + 3 * packets + 1, reinterpret_cast<MemoryPtr>(&zero), sizeof(zero)) > 0);
     out.close(); PacketFile in; REQUIRE(in.open(path.c_str()) == NO_ERR);
-    CHECK(MOVE_readData(&in, 0) == 4 + 3 * 17 + 2);
+    CHECK(MOVE_readData(&in, 0) == 4 + 3 * packets + 2);
     in.close(); std::remove(path.c_str());
     REQUIRE(GameMap != nullptr);
     CHECK(GameMap->width == 180); CHECK(GameMap->height == 180);
