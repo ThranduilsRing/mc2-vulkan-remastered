@@ -1132,7 +1132,7 @@ void sampleFrameInput() {
 	// Weapon groups: LMB / RMB / MMB, mirrored on N / V / B for scripted runs (Space is the jump key); F is the alpha strike.
 	if (userInput->getMouseLeftButtonState() == MC2_MOUSE_DOWN || userInput->getKeyDown(KEY_N)) in.fireGroups |= 1;
 	if (userInput->getMouseRightButtonState() == MC2_MOUSE_DOWN || userInput->getKeyDown(KEY_V)) in.fireGroups |= 2;
-	if (userInput->isMiddleClick() || userInput->getKeyDown(KEY_B)) in.fireGroups |= 4;
+	if (userInput->getKeyDown(KEY_MMOUSE) || userInput->getKeyDown(KEY_B)) in.fireGroups |= 4;
 	if (userInput->getKeyDown(KEY_G)) in.fireGroups |= 8;
 	in.alpha = userInput->getKeyDown(KEY_F);
 	{   // Weapon-list edits (edge-triggered, OR-ed until a sim tick consumes them): [ ] move the highlight, 1-4 put the highlighted weapon in / out
