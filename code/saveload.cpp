@@ -22,6 +22,7 @@
 #include "../mclib/campaign_mod_catalogue.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
 #include <optional>
+#include <random>
 #include <span>
 #include "combat_clock_archive.h"
 #include "save_brain_section.h"
@@ -665,8 +666,10 @@ static bool s_stagingIoFailed = false;
 static bool stageLoadPackets(MissionLoadFrame& f, const mc2::IntermediateHooks& hooks = {}) {
 	f.scriptPacket = savedScriptPacket(f.loadFile);
 	f.logisticsPacket = f.saveV2 ? std::optional<long>(static_cast<long>(f.sectionsPacket) - 3) : mc2::savedLogisticsPacket(f.loadFile);
-	(*std::format_to_n(f.tmpString, sizeof(f.tmpString) - 1, "mc2load-{:d}-{:d}", mc2::fmt::as_i32(mc2::platform::ProcessId()),
-		mc2::fmt::as_i32(mc2::time::ticks32())).out = '\0');
+	// A shared temp folder (Linux /tmp) must not offer a name another user can guess: a random part joins the process and time.
+	std::random_device entropy;
+	(*std::format_to_n(f.tmpString, sizeof(f.tmpString) - 1, "mc2load-{:d}-{:d}-{:08x}{:08x}", mc2::fmt::as_i32(mc2::platform::ProcessId()),
+		mc2::fmt::as_i32(mc2::time::ticks32()), static_cast<unsigned>(entropy()), static_cast<unsigned>(entropy())).out = '\0');
 	// The scratch lives in the user's temp folder, not beside the saves: a save folder that is read-only still loads.
 	std::error_code tempEc;
 	std::string scratchDir = std::filesystem::temp_directory_path(tempEc).string();
