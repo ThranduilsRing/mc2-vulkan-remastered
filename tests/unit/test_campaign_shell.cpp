@@ -129,6 +129,8 @@ TEST_CASE( "campaign shell: a page file is read, a bad one is refused with its r
 	CHECK( page.items[0].name == "menu" );
 	CHECK( mc2::shell::hasWayOut( page, false ) );
 	CHECK_FALSE( mc2::shell::hasWayOut( page, true ) );   // `launch` does not close a result page
+	page.items.back().action = "set:tab=ready;go:mechbay";
+	CHECK( mc2::shell::hasWayOut( page, false ) );
 	CHECK( mc2::shell::inFolder( "pilot_a.png" ) );
 	for ( const char* out : { "../a.png", "b/..\\a.png", "/a.png", "\\a.png", "C:a.png" } ) CHECK_FALSE( mc2::shell::inFolder( out ) );
 	f.blocks["Item1"]["Type"] = "window";
