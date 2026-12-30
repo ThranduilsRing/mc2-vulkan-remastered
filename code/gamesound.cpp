@@ -358,7 +358,9 @@ void GameSoundSystem::update (void)
 	mc2::captions::tick(mc2::options::runtimePreferences().captions);	// caption expiry runs on the wall clock, whether or not the HUD draws
 #endif
 
-	if (GeneralAlarm && (generalAlarmTimer < ALARM_TIME))
+	if (!GeneralAlarm)
+		generalAlarmTimer = 0.0f;
+	else if (generalAlarmTimer < ALARM_TIME)
 	{
 #ifndef VIEWER
 		if (generalAlarmTimer == 0.0f && mc2::options::runtimePreferences().captions)
