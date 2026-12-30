@@ -791,6 +791,17 @@ bool Mission::openSaveFile(MissionLoadFrame& f) {
 		}
 		f.sectionsPacket = static_cast<DWORD>(last);
 	}
+	else {
+		// A supported v1 save names its campaign the same way: an owned mech of an uninstalled pack or a broken campaign refuses the load here,
+		// before the running mission is torn down. The AI mode stays as v1 loads set it.
+		long unusedAi = 0;
+		const auto packet = mc2::savedLogisticsPacket(loadFile);
+		if (!packet || !savedCampaignLoads(loadFile, static_cast<int>(*packet), unusedAi)) {
+			mc2::fmt::print_err("[SAVE v1] event=reject reason=campaign file={}\n", mc2::fmt::safe(loadFileName));
+			f.incompatibleSave = f.campaignRefused = true;
+			return true;
+		}
+	}
 	{
 		// The running mission is the only one a quickload can resume in place: refuse another mission's (or mod's) save before teardown.
 		const std::string campaignText = f.saveV2 ? savedPacketText(loadFile, static_cast<int>(f.sectionsPacket) - 3) : std::string{};
