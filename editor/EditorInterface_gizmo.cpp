@@ -50,8 +50,8 @@ void EditorInterface::updateGizmoDrag(const glm::mat4& delta)
 	const float yaw = glm::degrees(atan2f(delta[0][1], delta[0][0]));
 	for (const GizmoObjectStart& item : dragObjects) {
 		const glm::vec3 p = glm::vec3(delta * glm::vec4(item.position, 1.f));
-		if (glm::length(p - item.position) > .001f || fabsf(yaw) > .001f) changed = true;
-		applyObjectTransform(item.object, p.x, p.y, item.yaw + yaw, dragAction.get());
+		if (applyObjectTransform(item.object, p.x, p.y, item.yaw + yaw, dragAction.get()) &&
+			(glm::length(p - item.position) > .001f || fabsf(yaw) > .001f)) changed = true;
 	}
 }
 
@@ -104,12 +104,13 @@ void EditorInterface::renderGizmo()
 		// Placement remains terrain-locked: expose XY translation and yaw only.
 		const auto op = operation == ImGuizmo::TRANSLATE
 			? ImGuizmo::OPERATION(ImGuizmo::TRANSLATE_X | ImGuizmo::TRANSLATE_Y) : operation;
-		const bool edited = ImGuizmo::Manipulate(glm::value_ptr(view), glm::value_ptr(projection),
+		const auto before = manipulated;
+		ImGuizmo::Manipulate(glm::value_ptr(view), glm::value_ptr(projection),
 			op, local ? ImGuizmo::LOCAL : ImGuizmo::WORLD, glm::value_ptr(manipulated),
 			nullptr, snap ? steps : nullptr);
 		objectHovered = ImGuizmo::IsOver();
 		if (ImGuizmo::IsUsing() && !dragAction) beginGizmoDrag();
-		if (edited && dragAction) updateGizmoDrag(manipulated * glm::inverse(dragStart));
+		if (manipulated != before && dragAction) updateGizmoDrag(manipulated * glm::inverse(dragStart));
 	}
 	if (dragAction && !ImGuizmo::IsUsing()) endGizmoDrag();
 
