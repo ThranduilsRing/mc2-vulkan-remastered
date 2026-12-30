@@ -168,7 +168,7 @@ TEST_CASE("virtual pad: hotplug, poll, detach") {
     CHECK_FALSE(sourceDown(state(), kSrcRT));
     SDL_CloseJoystick(js);
     SDL_DetachVirtualJoystick(id);
-    while (SDL_PollEvent(&e)) handleEvent(e);
+    while (SDL_PollEvent(&e)) if (e.type != SDL_EVENT_GAMEPAD_BUTTON_DOWN) handleEvent(e);   // removal only; the presses above were set up, not tapped
     poll();
     REQUIRE(state().id == second);
     CHECK(firstSourceDown(state()) == -1);
@@ -184,7 +184,7 @@ TEST_CASE("virtual pad: hotplug, poll, detach") {
     CHECK(sourceDown(state(), kSrcRT));
     SDL_CloseJoystick(ps);
     SDL_DetachVirtualJoystick(second);
-    while (SDL_PollEvent(&e)) handleEvent(e);
+    while (SDL_PollEvent(&e)) if (e.type != SDL_EVENT_GAMEPAD_BUTTON_DOWN) handleEvent(e);
     poll();
     CHECK(openCount() == 0);
     CHECK_FALSE(state().connected);
