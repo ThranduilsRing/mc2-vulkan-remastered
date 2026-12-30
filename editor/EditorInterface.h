@@ -420,6 +420,8 @@ private:
 	HACCEL						m_hAccelTable;
 
 	bool						rightDrag;
+	CPoint rightDown;
+	bool rightMoved = false;
 	unsigned long				lastRightClickTime;
 
 	HBITMAP m_hSplashBitMap;

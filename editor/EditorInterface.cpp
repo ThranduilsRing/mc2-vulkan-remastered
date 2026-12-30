@@ -462,6 +462,7 @@ int EditorInterface::PaintTerrain( int type )
 	{
 			// No toolbar entry -> menuId = brushId (type). Highlight never matches it.
 			setActiveBrush( new TerrainBrush( type ), type, type );
+			m_paintMaterialType = type;
 			ChangeCursor( IDC_PAINT );
 
 	}
