@@ -662,7 +662,7 @@ void GroundVehicle::updateMovement (void) {
 		startUpThisFrame = false;
 		setStatus(OBJECT_STATUS_NORMAL);
 		soundSystem->playDigitalSample(VEHICLE_POWERDN,getPosition());
-		control.settings.groundVehicle.throttle = 0;
+		control.settings.groundVehicle.throttle = 100;
 		return;
 	}
 
@@ -882,7 +882,7 @@ void GroundVehicle::netUpdateMovement (void) {
 	if (startUpThisFrame) {
 		startUpThisFrame = false;
 		setStatus(OBJECT_STATUS_NORMAL);
-		control.settings.groundVehicle.throttle = 0;
+		control.settings.groundVehicle.throttle = 100;
 		return;
 	}
 
