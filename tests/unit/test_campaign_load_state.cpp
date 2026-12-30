@@ -190,6 +190,20 @@ TEST_CASE("campaign load (#64): picking another mission after a load moves the s
     CHECK(again.getCBills() == info.getCBills());
 }
 
+TEST_CASE("campaign selection (1728): choosing another mission after an automatic advance takes back no allowance that was never paid") {
+    Campaign c;
+    LogisticsMissionInfo info;
+    Campaign::init(info);
+    REQUIRE(info.setNextMission("m0").has_value());
+    info.setMissionComplete();   // m1 (200) is named without payment
+    REQUIRE(info.currentMissionName == "m1");
+    const long balance = info.getCBills();
+    REQUIRE(info.setNextMission("m2").has_value());
+    CHECK(info.getCBills() == balance + 300);
+    REQUIRE(info.setNextMission("m1").has_value());
+    CHECK(info.getCBills() == balance + 200);
+}
+
 TEST_CASE("campaign load (#65): a missing MissionN entry is not read as mission 0, and an index counts once") {
     Campaign c;
     writeSave("l CompletedMissions = 2\r\nl Mission0 = 2\r\n");   // Mission1 absent

@@ -292,6 +292,7 @@ class LogisticsMissionInfo
 		long					groupCount;
 
 		long					CBills;
+		long					creditedAllowance = 0;	// the current mission's AdditionalCBills that CBills holds: only this is taken back when another mission is picked
 		mc2::rules::GameRules	rules;
 		bool					finishedAtLoad = false;	// load() saw a Group at or past groupCount
 		bool					rulesHaveAi = false;	// the loaded save recorded the AI mode

@@ -147,6 +147,7 @@ std::expected<void, long> LogisticsMissionInfo::setNextMission( mc2::czstring mi
 			missionFile.close();	
 
 			CBills = pInfo->additionalCBills;
+			creditedAllowance = 0;
 
 			pInfo->enableAirStrike = MPlayer->missionSettings.airStrike;
 			pInfo->enableArtilleryPiece = MPlayer->missionSettings.guardTower;
@@ -184,12 +185,7 @@ std::expected<void, long> LogisticsMissionInfo::setNextMission( mc2::czstring mi
 						if ( NO_ERR != purchaseFile.open( (*iter)->purchaseFileName.c_str() ) )
 							MC2_LOG(Io, Error, "campaign: mission {} names purchase file {} which cannot be opened; playing with an empty shop", (*iter)->fileName, (*iter)->purchaseFileName);
 					}
-					if ( currentMission != -1 )
-					{
-						MissionInfo* pInfo = pGroup->mission(currentMission);
-						if ( !(pInfo)->completed )
-							CBills -= pInfo->additionalCBills;
-					}
+					CBills -= creditedAllowance;   // only what selection put into the balance: advancing names a mission without paying it
 		
 					// drop weight bought for the mission being left is given back, like its additional C-Bills above
 					std::string nextName = mc2::str::erase_first( (*iter)->fileName, ".fit" );
@@ -198,7 +194,8 @@ std::expected<void, long> LogisticsMissionInfo::setNextMission( mc2::czstring mi
 
 					currentMission = count;
 					currentMissionName = std::move( nextName );
-					CBills += (*iter)->additionalCBills;
+					creditedAllowance = (*iter)->additionalCBills;
+					CBills += creditedAllowance;
 				}
 
 				break;
@@ -235,6 +232,7 @@ std::expected<void, long> LogisticsMissionInfo::setMissionAnyStage( mc2::czstrin
 			{
 				currentStage = s;
 				currentMission = count;
+				creditedAllowance = 0;
 				currentMissionName = mc2::str::erase_first( info->fileName, ".fit" );
 				return {};
 			}
@@ -309,6 +307,7 @@ void LogisticsMissionInfo::setSingleMission( mc2::czstring missionFileName )
 	if ( result != NO_ERR || !pInfo->additionalCBills )
 		pInfo->additionalCBills = 1200 * fTmp + 100000;
 	CBills = pInfo->additionalCBills;
+	creditedAllowance = 0;
 	
 }
 
@@ -343,6 +342,7 @@ std::expected<void, long> LogisticsMissionInfo::setContractMission( const std::s
 	*groups[0].infos[0] = std::move( next );
 	currentStage = 0;
 	currentMission = 0;
+	creditedAllowance = 0;   // the contract slot pays nothing
 	currentMissionName = std::move( nextName );
 	return {};
 }
@@ -410,6 +410,7 @@ void LogisticsMissionInfo::setMissionComplete( bool pay )
 	lastMission = currentMission;
 	lastMissionName = currentMissionName;
 	dropWeight = {};	// bought drop weight was for the mission just finished
+	creditedAllowance = 0;	// the mission now named is not paid until it is picked
 
 	MissionGroup* pGroup = &groups[currentStage];
 	if ( pay && pGroup && currentMission > -1 )	// a skipped mission (skipMission) leaves its C-Bills unpaid

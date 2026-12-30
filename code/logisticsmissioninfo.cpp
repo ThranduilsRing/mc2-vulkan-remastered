@@ -80,6 +80,7 @@ void LogisticsMissionInfo::clear()
 	currentMissionName = mc2::str::from_c( missionName );
 	groupCount = 0;
 	CBills = 0;
+	creditedAllowance = 0;
 	dropWeight = {};
 	rules = mc2::rules::GameRules{};
 	rulesHaveAi = false;
@@ -158,6 +159,7 @@ std::expected<void, long> LogisticsMissionInfo::init( FitIniFile& file )
 	}
 
 	result = file.readIdLong( "CBills", CBills );
+	creditedAllowance = 0;
 	dropWeight = {};
 
 	finalVideoName = objective_text::readPlain( file, "FinalVideo" ).value_or( std::string() );
@@ -458,6 +460,7 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file, const mc
 
 	// reset rp
 	file.readIdLong( "CBills", CBills );
+	creditedAllowance = 0;
 
 	// bought drop weight (absent = none). It is held aside until the current mission is chosen below: it applies to that mission or is refunded.
 	long dwPurchases = 0;
@@ -633,6 +636,7 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file, const mc
 		}
 		// The saved balance holds pNext's payment: swap it for the payment of the mission now current.
 		CBills = savedCBills - pNext->additionalCBills + ( chosen ? chosen->additionalCBills : 0 );
+		creditedAllowance = chosen ? chosen->additionalCBills : 0;   // as the swap above assumes: the saved balance holds the allowance
 	}
 
 	if ( !savedDropWeight.mission.empty() && savedDropWeight.mission == currentMissionName )
