@@ -12,6 +12,7 @@ LogisticsMissionInfo.cpp			: Implementation of the LogisticsMissionInfo componen
 #include "mc2str.h"
 #include "objective_text.h"
 #include "purchase_catalog.h"
+#include "rules_switch.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 
 #include <algorithm>
@@ -80,6 +81,8 @@ void LogisticsMissionInfo::clear()
 	currentMissionName = mc2::str::from_c( missionName );
 	groupCount = 0;
 	CBills = 0;
+	creditedAllowance = 0;
+	missionPage = 0;
 	dropWeight = {};
 	rules = mc2::rules::GameRules{};
 	rulesHaveAi = false;
@@ -158,6 +161,7 @@ std::expected<void, long> LogisticsMissionInfo::init( FitIniFile& file )
 	}
 
 	result = file.readIdLong( "CBills", CBills );
+	creditedAllowance = 0;
 	dropWeight = {};
 
 	finalVideoName = objective_text::readPlain( file, "FinalVideo" ).value_or( std::string() );
@@ -458,6 +462,11 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file, const mc
 
 	// reset rp
 	file.readIdLong( "CBills", CBills );
+	creditedAllowance = 0;
+	// A save from before this key and written after an advance cannot be told apart from one that holds the allowance: it loads as it always did.
+	// Written only when the current mission was named by advancing, without its allowance in the balance; an older save has none and holds it.
+	bool allowancePending = false;
+	file.readIdBoolean( "AllowancePending", allowancePending );
 
 	// bought drop weight (absent = none). It is held aside until the current mission is chosen below: it applies to that mission or is refunded.
 	long dwPurchases = 0;
@@ -632,7 +641,16 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file, const mc
 			MC2_LOG(Io, Error, "campaign save: no open mission of stage {} could be selected", currentStage);
 		}
 		// The saved balance holds pNext's payment: swap it for the payment of the mission now current.
-		CBills = savedCBills - pNext->additionalCBills + ( chosen ? chosen->additionalCBills : 0 );
+		if ( chosen == pNext && allowancePending )
+		{
+			CBills = savedCBills;
+			creditedAllowance = 0;
+		}
+		else
+		{
+			CBills = savedCBills - ( allowancePending ? 0 : pNext->additionalCBills ) + ( chosen ? chosen->additionalCBills : 0 );
+			creditedAllowance = chosen ? chosen->additionalCBills : 0;
+		}
 	}
 
 	if ( !savedDropWeight.mission.empty() && savedDropWeight.mission == currentMissionName )
@@ -667,6 +685,8 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file, const mc
 
 	// Bonus tech of the stock missions this save has already passed: an older save, or one that jumped stages, may not hold it.
 	// A mission skipped after a loss (item 1196) passed nothing: its bonus file is not handed out.
+	// A rules-switch scratch save was just written from the live campaign: it holds exactly the awards earned, so nothing is reconstructed.
+	if ( !mc2::rules_switch::tolerantLoad() )
 	{
 		const auto skipped = [this]( std::string_view fileName ) {
 			const std::string name = mc2::str::erase_first( fileName, ".fit" );
@@ -723,6 +743,8 @@ void LogisticsMissionInfo::save( FitIniFile& file, const std::optional<mc2::care
 		MissionGroup* pGroup = &groups[currentStage];
 
 		file.writeIdBoolean( "BigMoviePlayed", pGroup->bigVideoShown);
+		if ( !bMultiplayer && currentMission >= 0 && !creditedAllowance && pGroup->mission(currentMission)->additionalCBills )
+			file.writeIdBoolean( "AllowancePending", true );
 
 		// write out the name of the mission, for ease of filling dialog
 		if ( homeLabel )

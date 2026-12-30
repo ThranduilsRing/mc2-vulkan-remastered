@@ -1428,6 +1428,12 @@ extern "C" int mc2_vk_shadow_island_movers_ready() {
     return productReady(g_dynShadowReadyThisFrame) ? 1 : 0;
 }
 
+// The raster mover map has casters this frame (mechs outside the TLAS, sway props, leaves without a BLAS): their boxes are listed nowhere else.
+extern "C" int mc2_vk_shadow_island_raster_casters() {
+    const ShadowIsland* s = parkedIsland();
+    return (productReady(g_dynShadowReadyThisFrame) && s && s->mover.frame().flags[0] != 0) ? 1 : 0;
+}
+
 // LOCAL-LIGHTS-2: the producer may assign shadow tiles only while the island renders them.
 extern "C" int mc2_vk_local_shadows_capable() {
     const ShadowIsland* s = parkedIsland();

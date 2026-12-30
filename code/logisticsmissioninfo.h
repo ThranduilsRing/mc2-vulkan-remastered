@@ -50,6 +50,11 @@ class LogisticsMissionInfo
 
 		long getAvailableMissions( const char** missions, int& numberOfEm );
 		long getCurrentMissions( const char** missions, int& numberOfEm );
+		// More than six open missions are listed six at a time: a page of the open ones, mandatory first. One page otherwise.
+		int missionPageCount() const;
+		int missionPageIndex() const { return missionPage; }
+		void cycleMissionPage( int step );
+		void showPageOfCurrent();	// opens the page that lists the current mission
 
 		// Null lookup names mean empty; selection rejects null/empty names.
 		bool getMissionAvailable( mc2::czstring missionName );
@@ -292,6 +297,8 @@ class LogisticsMissionInfo
 		long					groupCount;
 
 		long					CBills;
+		int						missionPage = 0;	// which six of a long open list getCurrentMissions shows
+		long					creditedAllowance = 0;	// the current mission's AdditionalCBills that CBills holds: only this is taken back when another mission is picked
 		mc2::rules::GameRules	rules;
 		bool					finishedAtLoad = false;	// load() saw a Group at or past groupCount
 		bool					rulesHaveAi = false;	// the loaded save recorded the AI mode

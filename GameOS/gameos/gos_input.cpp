@@ -272,8 +272,9 @@ void handleMouseMotion(const SDL_Event* event) {
     s_padKeep.mouseMoved();
     g_mouse_info.x_ = motion.x;
     g_mouse_info.y_ = motion.y;
-    g_mouse_info.rel_x_ = motion.xrel;
-    g_mouse_info.rel_y_ = motion.yrel;
+    // Every motion event of the frame counts; beginUpdateMouseState starts the next frame at zero.
+    g_mouse_info.rel_x_ += motion.xrel;
+    g_mouse_info.rel_y_ += motion.yrel;
 }
 
 void handleMouseButton(const SDL_Event* event) {
@@ -544,13 +545,21 @@ void runSDLAcceptance() {
     check("focus-regain", gos_GetKey() == a);
     key(SDL_SCANCODE_A, false);
     SDL_Event event = {};
+    beginUpdateMouseState();
     event.type = SDL_EVENT_MOUSE_MOTION;
     event.motion.x = 120; event.motion.y = 75; event.motion.xrel = 7; event.motion.yrel = -3;
     handleMouseMotion(&event);
     check("mouse-absolute-relative", g_mouse_info.x_ == 120 && g_mouse_info.y_ == 75 && g_mouse_info.rel_x_ == 7 && g_mouse_info.rel_y_ == -3);
-    event.motion.xrel = 2;
+    beginUpdateMouseState();
+    event.motion.x = 130; event.motion.xrel = 4; event.motion.yrel = 0;
     handleMouseMotion(&event);
-    check("mouse-last-motion", g_mouse_info.rel_x_ == 2);
+    event.motion.x = 135; event.motion.xrel = 5;
+    handleMouseMotion(&event);
+    event.motion.x = 138; event.motion.xrel = 3;
+    handleMouseMotion(&event);
+    check("mouse-motion-accumulates", g_mouse_info.rel_x_ == 12 && g_mouse_info.x_ == 138);
+    beginUpdateMouseState();
+    check("mouse-motion-next-frame-zero", g_mouse_info.rel_x_ == 0 && g_mouse_info.x_ == 138);
     event = {};
     event.type = SDL_EVENT_MOUSE_WHEEL; event.wheel.y = -2; event.wheel.integer_y = -2;
     handleMouseWheel(&event);

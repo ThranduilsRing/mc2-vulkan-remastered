@@ -39,3 +39,16 @@ TEST_CASE("draw plan: an empty list or empty ring plans nothing") {
     CHECK(planDrawPieces(0, 256, 65535, chunk, cursor).empty());
     CHECK(planDrawPieces(5, 0, 65535, chunk, cursor).empty());
 }
+
+// Trigger: GameOS/gameos/vulkan_terrain_lean.h (MC2_TERRAIN_LEAN mover reach).
+#include "vulkan_terrain_lean.h"
+TEST_CASE("lean ground drops mover terms only when every mover caster is known") {
+    using namespace vk_terrain_detail::lean;
+    CHECK(leanMoversKnown(true, false));
+    CHECK_FALSE(leanMoversKnown(true, true));    // the raster mover map has casters no list holds
+    CHECK_FALSE(leanMoversKnown(false, false));
+    const auto r = reachRect(2990.0f, 2990.0f, 3010.0f, 3010.0f, 100.0f, 0.0f, 1.0f);   // a mover far from the map centre
+    CHECK(r[0] < 2990.0f);
+    CHECK(r[2] > 3010.0f);
+    CHECK(r[0] > 2000.0f);
+}

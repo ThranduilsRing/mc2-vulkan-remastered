@@ -17,6 +17,7 @@
 #include <bit>
 #include "Gates/own/MC2_CLIFF_READS_PROBE.h"
 #include "Gates/own/MC2_GROUND_SKIP_DETAIL.h"
+#include "Gates/own/MC2_TERRAIN_TRIM.h"
 
 namespace vk_water_detail { bool reflect_live_active(); }
 
@@ -136,6 +137,7 @@ const PatchMesh* getOrBuildPatch(TerrainIsland* s, int qcX, int qcY, int lodStep
       if (vmaMapMemory(s->allocator, pm.ibo.allocation(), &p) == VK_SUCCESS) {
           std::memcpy(p, indices.data(), static_cast<size_t>(iboBytes)); vmaUnmapMemory(s->allocator, pm.ibo.allocation()); } }
 
+    pm.idx = std::move(indices); pm.mx = static_cast<int>(quadsX); pm.my = static_cast<int>(quadsY);
     if (fine) return &(s->diagPatchCache[dkey] = std::move(pm));
     return &(cache[key] = std::move(pm));
 }
@@ -623,6 +625,7 @@ void terrain_fill_pipeline(TerrainPipelineBuild& B, const TerrainPipelineRecipe&
     if (!mc2::gate::get<"MC2_TERRAIN_TAP_CULL">()) add(36, 0);   // TERRAIN-READS-2: every terrain texture read, as before
     if (mc2::gate::get<"MC2_GROUND_SKIP_DETAIL">()) add(39, 1);   // 1490: skip the stored detail read where live detail fully replaces it
     if (mc2::gate::get<"MC2_CLIFF_READS_PROBE">()) add(40, 1);   // 1490: measuring only: crApply scan is one constant (flat cliffs)
+    if (!r.planar && !r.skirt && mc2::gate::get<"MC2_TERRAIN_TRIM">()) { add(42, 20); add(43, 1); }   // ground only: rock relief above weight 0.2; no concrete detail on the 1/255 weight
     // TERRAIN-CACHE-PROTO: the main patches sample the material cache; skirts and the reflected pass keep the live material.
     if (!r.planar && !r.skirt && r.cache) add(35, terrainCacheMode() == 2 ? 3 : 1);
     if (key) {
@@ -632,6 +635,7 @@ void terrain_fill_pipeline(TerrainPipelineBuild& B, const TerrainPipelineRecipe&
         for (unsigned i = 0; i < quality.size(); ++i) add(32 + i, quality[i]);
         add(37, key->cliffFlat());
         add(38, key->debugView());
+        if (key->lean() != 0) add(41, key->lean());
     }
     B.spec = VkSpecializationInfo{n, B.entries.data(), n * sizeof(int32_t), B.data.data()};
     B.stages[1].pSpecializationInfo = n ? &B.spec : nullptr;

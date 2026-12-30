@@ -1205,12 +1205,23 @@ void OptionsGraphics::drawPanel()
 				{
 					namespace gpad = gos::gamepad;
 					// A waiting rebind takes the first button pressed after every button was released; clicking the row again cancels it.
+					static std::string padRejectNote;   // why the last press was refused, shown under the actions
 					if (padRebind >= 0 && gpad::g_heldSource >= 0 && padWaitReleased)
 					{
-						gpad::g_bindings.src[static_cast<size_t>(padRebind)] = gpad::g_heldSource;
-						std::snprintf(prefs.gamepadBindings, sizeof(prefs.gamepadBindings), "%s", gpad::formatBindings(gpad::g_bindings).c_str());
-						padRebind = -1;
-						changed = true;   // one save writes the key
+						if (padRebind == gpad::kTakeMech && !gpad::takeMechTacticalEligible(gpad::g_bindings, gpad::g_heldSource))
+						{
+							// The tactical view cannot activate this one: keep the working assignment.
+							padRejectNote = "Take / release mech cannot use a trigger or a button the tactical view already uses. Choose another button.";
+							padRebind = -1;
+						}
+						else
+						{
+							padRejectNote.clear();
+							gpad::g_bindings.src[static_cast<size_t>(padRebind)] = gpad::g_heldSource;
+							std::snprintf(prefs.gamepadBindings, sizeof(prefs.gamepadBindings), "%s", gpad::formatBindings(gpad::g_bindings).c_str());
+							padRebind = -1;
+							changed = true;   // one save writes the key
+						}
 					}
 					padWaitReleased = gpad::g_heldSource < 0;
 					// The button just bound stays out of the game until it is released: held, it would act as its new action (Menu on X = Escape, CANCEL).
@@ -1228,6 +1239,8 @@ void OptionsGraphics::drawPanel()
 						}
 						ImGui::PopStyleColor();
 						endRow();
+						if (a == gpad::kTakeMech && !padRejectNote.empty())
+							ImGui::TextColored(amberDim, "%s", padRejectNote.c_str());
 					}
 					beginRow("Gamepad", "Puts every pad button back to its shipped action.");
 					if (ImGui::Button("RESET PAD", ImVec2(colW - labelW, 0.f)))

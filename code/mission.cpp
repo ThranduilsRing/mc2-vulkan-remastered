@@ -1,5 +1,6 @@
 #include "Gates/match_settings.h"
 #include "steady_ticks.h"
+#include "tacticaloverview.h"
 #include "game_rules.h"
 #include "footprints.h"
 #include "vk_scene_renderer.h"
@@ -1356,6 +1357,8 @@ void Mission::destroy (bool initLogistics)
 	delete missionBrainParams;
 	missionBrainParams = nullptr;
 
+
+	g_tacticalOverview.reset();
 
 	if (eye)
 	{

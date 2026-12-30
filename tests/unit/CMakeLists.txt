@@ -93,6 +93,10 @@ add_executable(mc2_tests
     test_net_session.cpp
     test_net_nat.cpp
     ${MC2_WORKTREE_ROOT}/code/net/nat.cpp
+    test_net_turn.cpp   # 1776: the relay client against a fake TURN server, and the agreed way (direct or relay)
+    ${MC2_WORKTREE_ROOT}/code/net/turn_crypto.cpp
+    ${MC2_WORKTREE_ROOT}/code/net/turn.cpp
+    ${MC2_WORKTREE_ROOT}/code/net/relay_path.cpp
     test_match_end.cpp
     ${MC2_WORKTREE_ROOT}/code/net/session.cpp
     test_net_lockstep.cpp
@@ -645,6 +649,12 @@ else()
 endif()
 target_link_libraries(mc2_tests PRIVATE CURL::libcurl)   # test_net_lobby_client (on Windows the static 3rdparty/curl)
 if(WIN32)
+    target_link_libraries(mc2_tests PRIVATE bcrypt)   # turn_crypto
+elseif(NOT APPLE)
+    find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+    target_link_libraries(mc2_tests PRIVATE OpenSSL::Crypto)
+endif()
+if(WIN32)
     target_link_libraries(mc2_tests PRIVATE ole32 windowscodecs)
 else()
     target_sources(mc2_tests PRIVATE
@@ -814,6 +824,7 @@ target_sources(mc2_tests PRIVATE
     test_bounded_text.cpp
     test_mech_load_bounds.cpp
     test_mover_sim_rules.cpp
+    test_mover_ammo_rules.cpp
     test_group_goals.cpp  # move goal search blocks out-of-map cells over stale goalMap contents (offline)
     test_caption_queue.cpp  # ACCESS-13: caption queue order, reading time, bounded waiting list (offline, header-only code/caption_queue.h)
     test_radio_captions.cpp  # ACCESS-01: one caption line per radio call, speaker label, HUD box placement (header-only code/radio_captions.h)

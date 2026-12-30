@@ -9,6 +9,7 @@
 #undef private
 #include "inifile.h"
 #include "paths.h"
+#include "rules_switch.h"
 
 #include <cstdio>
 #include <cstring>
@@ -190,6 +191,35 @@ TEST_CASE("campaign load (#64): picking another mission after a load moves the s
     CHECK(again.getCBills() == info.getCBills());
 }
 
+TEST_CASE("campaign selection (1728): choosing another mission after an automatic advance takes back no allowance that was never paid") {
+    Campaign c;
+    LogisticsMissionInfo info;
+    Campaign::init(info);
+    REQUIRE(info.setNextMission("m0").has_value());
+    info.setMissionComplete();   // m1 (200) is named without payment
+    REQUIRE(info.currentMissionName == "m1");
+    const long balance = info.getCBills();
+    REQUIRE(info.setNextMission("m2").has_value());
+    CHECK(info.getCBills() == balance + 300);
+    REQUIRE(info.setNextMission("m1").has_value());
+    CHECK(info.getCBills() == balance + 200);
+}
+
+TEST_CASE("campaign selection (1728): a save written after an advance picks the same balance as playing on without the load") {
+    Campaign c;
+    LogisticsMissionInfo info, again;
+    Campaign::init(info);
+    REQUIRE(info.setNextMission("m0").has_value());
+    REQUIRE(info.skipMission());   // m1 is named, its allowance not in the balance
+    Campaign::save(info);
+    CHECK(saveText().find("AllowancePending") != std::string::npos);
+    Campaign::load(again);
+    CHECK(again.getCBills() == info.getCBills());
+    REQUIRE(info.setNextMission("m2").has_value());
+    REQUIRE(again.setNextMission("m2").has_value());
+    CHECK(again.getCBills() == info.getCBills());
+}
+
 TEST_CASE("campaign load (#65): a missing MissionN entry is not read as mission 0, and an index counts once") {
     Campaign c;
     writeSave("l CompletedMissions = 2\r\nl Mission0 = 2\r\n");   // Mission1 absent
@@ -236,6 +266,19 @@ TEST_CASE("campaign load (#147): a save keeps its technology awards; a passed mi
 
     LogisticsMissionInfo again;
     Campaign::load(again);
+    CHECK_FALSE(hasPurchaseFile(again, "PurBonus11"));
+}
+
+TEST_CASE("campaign rules switch (1728): the scratch reload grants no technology the player did not win") {
+    Campaign c(true);
+    LogisticsMissionInfo info, again;
+    Campaign::init(info);
+    info.groups[0].infos[0]->completed = 1;   // mc2_11 done, its technology objective not
+    REQUIRE(info.setNextMission("mc2_12").has_value());
+    Campaign::save(info);
+    mc2::rules_switch::state().repairLoad = true;
+    Campaign::load(again);
+    mc2::rules_switch::state().repairLoad = false;
     CHECK_FALSE(hasPurchaseFile(again, "PurBonus11"));
 }
 

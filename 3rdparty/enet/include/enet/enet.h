@@ -170,6 +170,8 @@ typedef struct _ENetOutgoingCommand
    enet_uint16  unreliableSequenceNumber;
    enet_uint32  sentTime;
    enet_uint32  roundTripTimeout;
+   enet_uint32  mc2BaseTimeout; /* MC2: first resend wait and first send time, kept to date the uncapped schedule of the tries rule */
+   enet_uint32  mc2FirstSent;
    enet_uint32  queueTime;
    enet_uint32  fragmentOffset;
    enet_uint16  fragmentLength;
@@ -345,6 +347,9 @@ typedef enet_uint32 (ENET_CALLBACK * ENetChecksumCallback) (const ENetBuffer * b
 
 /** Callback for intercepting received raw UDP packets. Should return 1 to intercept, 0 to ignore, or -1 to propagate an error. */
 typedef int (ENET_CALLBACK * ENetInterceptCallback) (struct _ENetHost * host, struct _ENetEvent * event);
+
+/** Callback that sends one outgoing datagram in place of enet_socket_send. Returns the bytes sent or -1 on error. */
+typedef int (ENET_CALLBACK * ENetSendCallback) (struct _ENetHost * host, const ENetAddress * address, const ENetBuffer * buffers, size_t bufferCount, void * context);
  
 /** An ENet host for communicating with peers.
   *
@@ -400,6 +405,8 @@ typedef struct _ENetHost
    size_t               duplicatePeers;              /**< optional number of allowed peers from duplicate IPs, defaults to ENET_PROTOCOL_MAXIMUM_PEER_ID */
    size_t               maximumPacketSize;           /**< the maximum allowable packet size that may be sent or received on a peer */
    size_t               maximumWaitingData;          /**< the maximum aggregate amount of buffer space a peer may use waiting for packets to be delivered */
+   ENetSendCallback     sendCallback;                /**< optional: replaces enet_socket_send for every outgoing datagram */
+   void *               sendContext;                 /**< passed to sendCallback */
 } ENetHost;
 
 /**

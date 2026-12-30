@@ -1371,19 +1371,48 @@ enet_protocol_check_timeouts (ENetHost * host, ENetPeer * peer, ENetEvent * even
            ENET_TIME_LESS (outgoingCommand -> sentTime, peer -> earliestTimeout))
          peer -> earliestTimeout = outgoingCommand -> sentTime;
 
+       /* MC2 change: the tries rule keeps the time upstream gave it. Upstream's doubling waits (base x 2^k)
+          put this packet's checks at base x (2^j - 1) after its first send; with capped waits the tries come
+          sooner, so the rule also waits for the first of those check times at which the silence, counted from
+          earliestTimeout, is past timeoutMinimum and the tries limit is reached. */
+       {
+          long long uncapped = 0, offset = (int) (outgoingCommand -> mc2FirstSent - peer -> earliestTimeout);
+          int tries;
+
+          for (tries = 1; tries < 31; ++ tries)
+          {
+             uncapped = (long long) outgoingCommand -> mc2BaseTimeout * (((long long) 1 << tries) - 1);
+             if ((1 << (tries - 1)) >= (int) peer -> timeoutLimit && offset + uncapped >= (long long) peer -> timeoutMinimum)
+               break;
+          }
+
        if (peer -> earliestTimeout != 0 &&
              (ENET_TIME_DIFFERENCE (host -> serviceTime, peer -> earliestTimeout) >= peer -> timeoutMaximum ||
-               ((1 << (outgoingCommand -> sendAttempts - 1)) >= peer -> timeoutLimit &&
-                 ENET_TIME_DIFFERENCE (host -> serviceTime, peer -> earliestTimeout) >= peer -> timeoutMinimum)))
+               ((1 << (outgoingCommand -> sendAttempts > 31 ? 30 : outgoingCommand -> sendAttempts - 1)) >= peer -> timeoutLimit &&
+                 ENET_TIME_DIFFERENCE (host -> serviceTime, peer -> earliestTimeout) >= peer -> timeoutMinimum &&
+                 (long long) (int) (host -> serviceTime - outgoingCommand -> mc2FirstSent) >= uncapped)))
        {
           enet_protocol_notify_disconnect (host, peer, event);
 
           return 1;
        }
+       }
 
        ++ peer -> packetsLost;
 
-       outgoingCommand -> roundTripTimeout *= 2;
+       /* MC2 change: the resend wait doubles as upstream, but never past 2 x rtt + 4 x variance
+          (at least 100 ms, at most 500 ms): lockstep sends nothing new while a step is missing, so an
+          unbounded doubling (0.5, 1, 2, 4, 8 s) froze the match. A wait already above the bound is kept;
+          the silence rules (timeoutMinimum / timeoutMaximum) are unchanged. */
+       {
+          enet_uint32 cap = 2 * peer -> roundTripTime + 4 * peer -> roundTripTimeVariance;
+
+          if (cap < 100) cap = 100;
+          if (cap > 500) cap = 500;
+          outgoingCommand -> roundTripTimeout *= 2;
+          if (outgoingCommand -> roundTripTimeout > cap)
+            outgoingCommand -> roundTripTimeout = outgoingCommand -> roundTripTimeout / 2 > cap ? outgoingCommand -> roundTripTimeout / 2 : cap;
+       }
 
        if (outgoingCommand -> packet != NULL)
        {
@@ -1503,7 +1532,11 @@ enet_protocol_check_outgoing_commands (ENetHost * host, ENetPeer * peer, ENetLis
           ++ outgoingCommand -> sendAttempts;
  
           if (outgoingCommand -> roundTripTimeout == 0)
+          {
             outgoingCommand -> roundTripTimeout = peer -> roundTripTime + 4 * peer -> roundTripTimeVariance;
+            outgoingCommand -> mc2BaseTimeout = outgoingCommand -> roundTripTimeout > 0 ? outgoingCommand -> roundTripTimeout : 1;
+            outgoingCommand -> mc2FirstSent = host -> serviceTime;
+          }
 
           if (enet_list_empty (& peer -> sentReliableCommands))
             peer -> nextTimeout = host -> serviceTime + outgoingCommand -> roundTripTimeout;
@@ -1724,7 +1757,10 @@ enet_protocol_send_outgoing_commands (ENetHost * host, ENetEvent * event, int ch
 
         currentPeer -> lastSendTime = host -> serviceTime;
 
-        sentLength = enet_socket_send (host -> socket, & currentPeer -> address, host -> buffers, host -> bufferCount);
+        if (host -> sendCallback != NULL)
+          sentLength = host -> sendCallback (host, & currentPeer -> address, host -> buffers, host -> bufferCount, host -> sendContext);
+        else
+          sentLength = enet_socket_send (host -> socket, & currentPeer -> address, host -> buffers, host -> bufferCount);
 
         enet_protocol_remove_sent_unreliable_commands (currentPeer, & sentUnreliableCommands);
 

@@ -320,6 +320,26 @@ void TacticalOrder::setWayPoint (long index, glm::vec3 wayPoint) {
 
 //---------------------------------------------------------------------------
 
+bool TacticalOrder::repeatsMoveRequest (TacticalOrder& requested, const glm::vec3& storedGoal, const glm::vec3& originalGoal) {
+
+	// This order's waypoint 0 is rewritten to the computed path end and its count depends on who generated it (a planner move has none),
+	// so everything else is compared with that waypoint and count taken over, and the requested destination and speed are checked apart.
+	if (code != TACTICAL_ORDER_MOVETO_POINT)
+		return(false);
+	TacticalOrder probe = requested;
+	probe.moveParams.wayPath.numPoints = moveParams.wayPath.numPoints;
+	probe.setWayPoint(0, getWayPoint(0));
+	if (!probe.equals(this))
+		return(false);
+	if (moveParams.wayPath.mode[0] != requested.moveParams.wayPath.mode[0])
+		return(false);
+	const glm::vec3 want = requested.getWayPoint(0);
+	const auto atGoal = [&](const glm::vec3& g) { return (g.x == want.x) && (g.y == want.y); };
+	return(atGoal(storedGoal) || atGoal(originalGoal));
+}
+
+//---------------------------------------------------------------------------
+
 void TacticalOrder::addWayPoint (glm::vec3 wayPoint, long travelMode) {
 
 	if (moveParams.wayPath.numPoints == MAX_WAYPTS)
@@ -1036,6 +1056,11 @@ long TacticalOrder::execute (MechWarriorPtr warrior, long& message) {
 				// Targeting a terrain location...
 				warrior->setLastTarget(nullptr);
 				warrior->getVehicle()->calcFireRanges();
+				{	// Same stance resolution as an object attack, stored in the order so movement logic reads it too.
+					const auto stanced = mc2::stance::apply(mc2::stance::getFor(warrior->getIndex(), warrior->onHomeTeam(), mc2::net::active()), {static_cast<long>(attackParams.range), attackParams.pursue});
+					attackParams.range = static_cast<FireRangeType>(stanced.range);
+					attackParams.pursue = stanced.pursue;
+				}
 				//-------------------------------------------------------------------
 				// If we want to refuse the order if the range is beyond our personal
 				// attack range, uncomment the following if/then...
@@ -1068,6 +1093,11 @@ long TacticalOrder::execute (MechWarriorPtr warrior, long& message) {
 			// Targeting a terrain location...
 			warrior->setLastTarget(nullptr);
 			warrior->getVehicle()->calcFireRanges();
+			{	// Same stance resolution as an object attack, stored in the order so movement logic reads it too.
+				const auto stanced = mc2::stance::apply(mc2::stance::getFor(warrior->getIndex(), warrior->onHomeTeam(), mc2::net::active()), {static_cast<long>(attackParams.range), attackParams.pursue});
+				attackParams.range = static_cast<FireRangeType>(stanced.range);
+				attackParams.pursue = stanced.pursue;
+			}
 			//-------------------------------------------------------------------
 			// If we want to refuse the order if the range is beyond our personal
 			// attack range, uncomment the following if/then...
@@ -1147,7 +1177,8 @@ long TacticalOrder::execute (MechWarriorPtr warrior, long& message) {
 				BuildingPtr repairBuilding = static_cast<BuildingPtr>(target);
 				if ((repairBuilding->getRefitPoints() > 0.0) &&
 					(repairBuilding->refitBuddyWID == 0) &&
-					((warrior->getVehicle()->getObjectClass() == BATTLEMECH && repairBuilding->getFlag(OBJECT_FLAG_MECHBAY)) ||
+					((warrior->getVehicle()->getObjectClass() == BATTLEMECH && repairBuilding->getFlag(OBJECT_FLAG_MECHBAY) &&
+					  warrior->getVehicle()->needsRefit()) ||	// a healthy mech must not reserve the bay
 					 (warrior->getVehicle()->getObjectClass() == GROUNDVEHICLE && !repairBuilding->getFlag(OBJECT_FLAG_MECHBAY))))
 				{
 					unsigned long params = TACORDER_PARAM_FACE_OBJECT;
@@ -1588,7 +1619,17 @@ long TacticalOrder::status (MechWarriorPtr warrior) {
 				switch(stage) {
 					case 1:	// move
 						if (warrior->getMovePath()->numStepsWhenNotPaused == 0 && warrior->getMovePathRequest() == nullptr)
-							stage++;
+						{
+							// Repairs need the mech at the bay: a path that ended elsewhere (jump in flight, replaced move) releases the bay.
+							if (warrior->getVehicle()->distanceFrom(target->getPosition()) < Mover::refitRange)
+								stage++;
+							else
+							{
+								(static_cast<BuildingPtr>(target))->refitBuddyWID = 0;
+								warrior->getVehicle()->refitBuddyWID = 0;
+								result = TACORDER_SUCCESS;
+							}
+						}
 						break;
 					case 2: // power-down (or other cool animation...)
 						if (time == 0)
@@ -1608,7 +1649,7 @@ long TacticalOrder::status (MechWarriorPtr warrior) {
 						{
 							float pointsUsed = 0;
 							float pointsAvailable = target->getRefitPoints();
-							long result = warrior->getVehicle()->refit(pointsAvailable, pointsUsed);
+							long result = warrior->getVehicle()->refit(pointsAvailable, pointsUsed, false, REFIT_BAY);
 							target->burnRefitPoints(pointsUsed);
 							if (MPlayer) 
 							{
@@ -1755,7 +1796,14 @@ long TacticalOrder::status (MechWarriorPtr warrior) {
 				result = TACORDER_FAILURE;
 				GameObjectPtr blockerList[MAX_MOVERS];
 				long numBlockers = target->getCaptureBlocker(warrior->getVehicle(), blockerList);
-				if (target->getTeam() == warrior->getTeam()) {
+				if (target->isDestroyed()) {
+					// A destroyed target stays registered as a wreck: end the order once instead of pathing to it forever.
+					warrior->clearMoveOrders();
+					statusCode = 1;
+					result = TACORDER_SUCCESS;
+					warrior->radioMessage(RADIO_CANNOT_CAPTURE, true);
+				}
+				else if (target->getTeam() == warrior->getTeam()) {
 					//--------------------------------
 					// our team already captured it...
 					result = TACORDER_SUCCESS;
@@ -1890,6 +1938,9 @@ bool TacticalOrder::equals (TacticalOrder* tacOrder) {
 			for (long i = 0; i < numCoords; i++) {
 				if (moveParams.wayPath.points[i] != tacOrder->moveParams.wayPath.points[i])
 					return(false);
+			}
+			// One travel mode per point: the entries past numPoints were never written.
+			for (long i = 0; i < moveParams.wayPath.numPoints; i++) {
 				if (moveParams.wayPath.mode[i] != tacOrder->moveParams.wayPath.mode[i])
 					return(false);
 			}
@@ -1922,6 +1973,9 @@ bool TacticalOrder::equals (TacticalOrder* tacOrder) {
 		case TACTICAL_ORDER_EJECT:
 			break;
 		case TACTICAL_ORDER_ATTACK_OBJECT:
+			// A conserving-ammo and an ordinary attack on the same target are different orders (setLastTarget refreshes the stored state).
+			if (attackParams.type != tacOrder->attackParams.type)
+				return(false);
 			if (attackParams.method != tacOrder->attackParams.method)
 				return(false);
 			if (attackParams.range != tacOrder->attackParams.range)

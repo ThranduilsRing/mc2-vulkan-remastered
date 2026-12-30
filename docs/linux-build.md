@@ -34,7 +34,7 @@ versions pinned in `3rdparty/vcpkg.json` through vcpkg into a shared directory
 (`MC2_DEPS`, default `~/.cache/mc2-deps`). That build needs `git`, `curl`, `zip`,
 `unzip`, `pkg-config`, autoconf, automake, libtool and network access. Install
 system development packages for zlib, FFmpeg
-(avformat/avcodec/avutil/swscale/swresample), libvulkan, libcurl, plus CMake 3.25
+(avformat/avcodec/avutil/swscale/swresample), libvulkan, libcurl, libssl (libcrypto, for the relay's hashes), plus CMake 3.25
 or later, Ninja, glslang-tools and spirv-cross; `scripts/ci_linux.sh` has the
 exact apt list. Set `JOBS` to the lane allocation.
 

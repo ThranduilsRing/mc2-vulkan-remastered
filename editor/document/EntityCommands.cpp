@@ -303,7 +303,7 @@ std::expected<void, LoadError> CommandHistory::transform(EntityId id, const Tran
             const auto column = (x + halfMap) * (3.0f / 128.0f);
             for (const auto& [key, cell] : {std::pair{"CellX", row}, std::pair{"CellY", column}})
                 if (const auto* field = document_.find(entry.section, key)) {
-                    if (cell < std::numeric_limits<int>::min() || static_cast<double>(cell) > std::numeric_limits<int>::max())
+                    if (cell < 0.0f || static_cast<double>(cell) > std::numeric_limits<int>::max())
                         return reject("invalid_transform");
                     const auto value = static_cast<std::uint32_t>(static_cast<int>(cell));
                     if (field->value != Value{static_cast<std::int64_t>(value)})

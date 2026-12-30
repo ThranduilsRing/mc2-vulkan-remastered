@@ -1,6 +1,7 @@
 #pragma once
 #include "../save_archive.h"
 #include "nat.h"
+#include "turn.h"
 #include <functional>
 #include <memory>
 #include <iosfwd>
@@ -180,9 +181,18 @@ public:
         unsigned strangers = 0;          // Meeting::strangers
         std::string reached, reason;     // reason: the plain sentence, when the state is Failed
         bool active = false;
+        bool relayWanted = false, relaySelected = false, relayCredentials = false, relayOffer = false;   // meetWithRelay only
+        std::string relayAddress;        // the host's relayed address, once it exists and is to be handed to the guest
     };
     // Sends the small packets to at most 8 "ip:port" addresses (given order, local ones first) for at most 10 seconds.
     void meet(std::uint64_t number, std::vector<std::string> partnerAddresses);
+    // The same, and when the direct way is silent after 3 s also through the relay: one way is agreed and kept. The publicly seen address of the
+    // partner is the last of the list. forceRelay: no direct packets (developer test, MC2_MP_STUN=relay).
+    void meetWithRelay(std::uint64_t number, std::vector<std::string> partnerAddresses, bool forceRelay = false);
+    // Host: the credentials of the list service. Guest: the relayed address ("ip:port") of the host.
+    void configureRelay(TurnCredentials credentials, std::string_view offeredAddress);
+    // The relay server as "ip:port" (an address, no name); natStart does not look one up.
+    void relayServer(std::string_view address);
     MeetingReport meetingReport() const;
     // Stops the packets, the STUN questions and the router mapping; the session stays open. keepMapping: the match starts, the
     // mapping stays until the session ends (a router may drop the live flow together with its rule).

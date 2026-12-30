@@ -52,6 +52,42 @@ long LogisticsMissionInfo::getAvailableMissions( const char** missions, int& num
 	return 0;
 }
 
+int LogisticsMissionInfo::missionPageCount() const
+{
+	if ( !groups || currentStage < 0 || currentStage >= groupCount )
+		return 1;
+	int open = 0;
+	for ( const auto& info : groups[currentStage].infos )
+		if ( !info->hidden && !info->completed )
+			++open;
+	return open > kMaxMissionsShown ? ( open + kMaxMissionsShown - 1 ) / kMaxMissionsShown : 1;
+}
+
+void LogisticsMissionInfo::showPageOfCurrent()
+{
+	missionPage = 0;
+	if ( missionPageCount() < 2 )
+		return;
+	// The order getCurrentMissions pages in: open missions, mandatory first, each in the author's order.
+	std::vector<const MissionInfo*> open;
+	for ( const auto& info : groups[currentStage].infos )
+		if ( !info->hidden && !info->completed )
+			open.push_back( info.get() );
+	std::ranges::stable_partition( open, []( const MissionInfo* m ) { return m->mandatory; } );
+	for ( size_t i = 0; i < open.size(); ++i )
+		if ( mc2::str::iequals( mc2::str::erase_first( open[i]->fileName, ".fit" ), currentMissionName ) )
+		{
+			missionPage = static_cast<int>( i ) / kMaxMissionsShown;
+			return;
+		}
+}
+
+void LogisticsMissionInfo::cycleMissionPage( int step )
+{
+	const int pages = missionPageCount();
+	missionPage = pages > 1 ? ( ( missionPage + step ) % pages + pages ) % pages : 0;
+}
+
 long LogisticsMissionInfo::getCurrentMissions( const char** missions, int& numberOfEm )
 {
 	if ( !groups || currentStage < 0 || currentStage >= groupCount )
@@ -70,11 +106,21 @@ long LogisticsMissionInfo::getCurrentMissions( const char** missions, int& numbe
 
 	if ( std::ssize( shown ) > kMaxMissionsShown )
 	{
+		const int pages = missionPageCount();
 		// The page has six markers: open missions first (a mandatory one is never left out), then finished ones, each in the author's order.
 		const auto rank = []( const MissionInfo* m ) { return m->completed ? 2 : ( m->mandatory ? 0 : 1 ); };
 		std::vector<const MissionInfo*> byRank = shown;
 		std::stable_sort( byRank.begin(), byRank.end(), [&]( const MissionInfo* a, const MissionInfo* b ) { return rank( a ) < rank( b ); } );
-		byRank.resize( kMaxMissionsShown );
+		if ( pages > 1 )
+		{
+			// Open missions only, a page of six each; the finished ones are not paged through.
+			const int open = static_cast<int>( std::ranges::count_if( shown, []( const MissionInfo* m ) { return !m->completed; } ) );
+			const int first = ( missionPage % pages ) * kMaxMissionsShown;
+			byRank.erase( byRank.begin() + std::min( open, first + kMaxMissionsShown ), byRank.end() );
+			byRank.erase( byRank.begin(), byRank.begin() + first );
+		}
+		else
+			byRank.resize( kMaxMissionsShown );
 		std::vector<const MissionInfo*> kept;
 		for ( const MissionInfo* m : shown )
 			if ( !m->completed && std::find( byRank.begin(), byRank.end(), m ) != byRank.end() )
@@ -147,6 +193,7 @@ std::expected<void, long> LogisticsMissionInfo::setNextMission( mc2::czstring mi
 			missionFile.close();	
 
 			CBills = pInfo->additionalCBills;
+			creditedAllowance = 0;
 
 			pInfo->enableAirStrike = MPlayer->missionSettings.airStrike;
 			pInfo->enableArtilleryPiece = MPlayer->missionSettings.guardTower;
@@ -184,12 +231,7 @@ std::expected<void, long> LogisticsMissionInfo::setNextMission( mc2::czstring mi
 						if ( NO_ERR != purchaseFile.open( (*iter)->purchaseFileName.c_str() ) )
 							MC2_LOG(Io, Error, "campaign: mission {} names purchase file {} which cannot be opened; playing with an empty shop", (*iter)->fileName, (*iter)->purchaseFileName);
 					}
-					if ( currentMission != -1 )
-					{
-						MissionInfo* pInfo = pGroup->mission(currentMission);
-						if ( !(pInfo)->completed )
-							CBills -= pInfo->additionalCBills;
-					}
+					CBills -= creditedAllowance;   // only what selection put into the balance: advancing names a mission without paying it
 		
 					// drop weight bought for the mission being left is given back, like its additional C-Bills above
 					std::string nextName = mc2::str::erase_first( (*iter)->fileName, ".fit" );
@@ -198,7 +240,8 @@ std::expected<void, long> LogisticsMissionInfo::setNextMission( mc2::czstring mi
 
 					currentMission = count;
 					currentMissionName = std::move( nextName );
-					CBills += (*iter)->additionalCBills;
+					creditedAllowance = (*iter)->additionalCBills;
+					CBills += creditedAllowance;
 				}
 
 				break;
@@ -235,6 +278,7 @@ std::expected<void, long> LogisticsMissionInfo::setMissionAnyStage( mc2::czstrin
 			{
 				currentStage = s;
 				currentMission = count;
+				creditedAllowance = 0;
 				currentMissionName = mc2::str::erase_first( info->fileName, ".fit" );
 				return {};
 			}
@@ -309,6 +353,7 @@ void LogisticsMissionInfo::setSingleMission( mc2::czstring missionFileName )
 	if ( result != NO_ERR || !pInfo->additionalCBills )
 		pInfo->additionalCBills = 1200 * fTmp + 100000;
 	CBills = pInfo->additionalCBills;
+	creditedAllowance = 0;
 	
 }
 
@@ -343,6 +388,7 @@ std::expected<void, long> LogisticsMissionInfo::setContractMission( const std::s
 	*groups[0].infos[0] = std::move( next );
 	currentStage = 0;
 	currentMission = 0;
+	creditedAllowance = 0;   // the contract slot pays nothing
 	currentMissionName = std::move( nextName );
 	return {};
 }
@@ -410,6 +456,8 @@ void LogisticsMissionInfo::setMissionComplete( bool pay )
 	lastMission = currentMission;
 	lastMissionName = currentMissionName;
 	dropWeight = {};	// bought drop weight was for the mission just finished
+	creditedAllowance = 0;	// the mission now named is not paid until it is picked
+	missionPage = 0;
 
 	MissionGroup* pGroup = &groups[currentStage];
 	if ( pay && pGroup && currentMission > -1 )	// a skipped mission (skipMission) leaves its C-Bills unpaid

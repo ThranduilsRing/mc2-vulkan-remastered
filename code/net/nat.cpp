@@ -1,4 +1,5 @@
 #include "nat.h"
+#include "relay_path.h"
 #include <plum/plum.h>
 #include <algorithm>
 #include <atomic>
@@ -163,10 +164,16 @@ void Meeting::cancel() { if (state_ == State::Probing) state_ = State::Cancelled
 
 void NatAgent::startStun(Endpoint first, Endpoint second, std::uint32_t nowMs, std::uint64_t seed) { stun_.emplace(first, second, nowMs, seed); stunAskedAt_ = nowMs; }
 void NatAgent::startMeeting(std::uint64_t number, std::vector<Endpoint> partner, std::uint32_t nowMs) {
+    route.reset();
     meeting_.emplace(number, std::move(partner), nowMs, stun_ && (stun_->state() == StunProbe::State::Asking ? symmetric_ : stun_->symmetric()));
 }
-void NatAgent::cancel() { stun_.reset(); meeting_.reset(); pending_.clear(); }
+void NatAgent::startRoute(std::shared_ptr<RelayPath> path) { meeting_.reset(); pending_.clear(); route = std::move(path); }
+void NatAgent::cancel() { route.reset(); stun_.reset(); meeting_.reset(); pending_.clear(); }
 std::vector<Datagram> NatAgent::step(std::uint32_t nowMs) {
+    if (route) {
+        route->step(nowMs, pending_);
+        return std::exchange(pending_, {});
+    }
     const bool meetingOn = meeting_ && (meeting_->state() == Meeting::State::Probing || meeting_->state() == Meeting::State::Reached);
     if (stun_ && !meetingOn && stun_->state() != StunProbe::State::Asking && nowMs - stunAskedAt_ >= stunRefreshMs) {
         symmetric_ = stun_->symmetric();

@@ -195,7 +195,11 @@ void MissionInterfaceManager::issueAttack(GameObject& tgt, std::span<Mover* cons
 			if (tacOrder.attackParams.range == FIRERANGE_CURRENT)
 				tacOrder.attackParams.pursue = false;
 			else if (controlGui.getFireFromCurrentPos())
+			{
+				// Explicit hold-position intent travels as FIRERANGE_CURRENT so a unit stance cannot turn it back into pursuit.
+				tacOrder.attackParams.range = FIRERANGE_CURRENT;
 				tacOrder.attackParams.pursue = false;
+			}
 			else
 				tacOrder.attackParams.pursue = true;
 			tacOrder.pack(nullptr, nullptr);
@@ -255,8 +259,15 @@ int MissionInterfaceManager::alphaStrike(GameObjectPtr alphaTarget)
 		for (long i = 0; Team::home && i < Team::home->getRosterSize(); ++i) {
 			auto* mover = Team::home->getMover(i);
 			if (mover->isSelected() && commanderIsHome(mover->getCommander()) && mover->getPilot()) {
-				alphaTarget = mover->getPilot()->getCurTacOrder()->getTarget();
-				if (alphaTarget) { fallback = true; break; }
+				// Only an active attack order supplies a fallback; a Guard order also stores a target.
+				auto* cur = mover->getPilot()->getCurTacOrder();
+				if (cur->code != TACTICAL_ORDER_ATTACK_OBJECT) continue;
+				GameObjectPtr candidate = cur->getTarget();
+				if (!candidate || candidate->isDestroyed() || candidate->isDisabled() ||
+					mover->isFriendly(candidate->getTeam())) continue;
+				alphaTarget = candidate;
+				fallback = true;
+				break;
 			}
 		}
 	}
@@ -276,8 +287,8 @@ int MissionInterfaceManager::alphaStrike(GameObjectPtr alphaTarget)
 		auto* mover = Team::home->getMover(i);
 		if (!mover->isSelected() || !commanderIsHome(mover->getCommander()) ||
 			mover->getObjectClass() != BATTLEMECH) continue;
-		order.attackParams.range = static_cast<FireRangeType>(mover->attackRange);
-		order.attackParams.pursue = mover->attackRange != FIRERANGE_CURRENT && !controlGui.getFireFromCurrentPos();
+		order.attackParams.range = static_cast<FireRangeType>(controlGui.getFireFromCurrentPos() ? FIRERANGE_CURRENT : mover->attackRange);
+		order.attackParams.pursue = order.attackParams.range != FIRERANGE_CURRENT;
 		order.pack(nullptr, nullptr);
 		if (MPlayer && !MPlayer->isServer()) MPlayer->sendPlayerOrder(&order, false, 1, &mover);
 		else mover->handleTacticalOrder(order);
@@ -859,13 +870,27 @@ int MissionInterfaceManager::handleOrders( TacticalOrder& order)
 			if (pMover->isSelected() && commanderIsHome(pMover->getCommander()))
 				numMovers++;
 		}
+		if (numMovers > 0 && selectionIsHelicopters()) {
+			// Air destinations ignore ground passability: spread a group on a small ring around the clicked point.
+			const glm::vec3 centre = order.getWayPoint(0);
+			for (long i = 0; i < numMovers; i++) {
+				moveGoals[i] = centre;
+				if (numMovers > 1) {
+					const float angle = 6.2831853f * static_cast<float>(i) / static_cast<float>(numMovers);
+					moveGoals[i].x += std::cos(angle) * Terrain::worldUnitsPerVertex;
+					moveGoals[i].y += std::sin(angle) * Terrain::worldUnitsPerVertex;
+				}
+			}
+		}
+		else {
 		const long found = MoverGroup::calcMoveGoals(order.getWayPoint(0), numMovers, moveGoals);
-		if (found <= 0 && !selectionIsHelicopters()) {
+		if (found <= 0) {
 			soundSystem->playDigitalSample( INVALID_GUI );
 			return 0;
 		}
 		for (long i = std::max(found, 0L); i < numMovers; i++)
 			moveGoals[i] = order.getWayPoint(0);
+		}
 		isMoveOrder = true;
 	}
 
@@ -875,6 +900,8 @@ int MissionInterfaceManager::handleOrders( TacticalOrder& order)
 		Mover* pMover = static_cast<Mover*>(pTeam->getMover( i ));
 		if ( pMover->isSelected() && commanderIsHome(pMover->getCommander()) )
 		{
+			if (order.code == TACTICAL_ORDER_GETFIXED && !pMover->needsRefit())
+				continue;	// only damaged mechs queue for the bay
 			if (isMoveOrder ) {
 				order.setWayPoint(0, moveGoals[numMovers++]);
 				order.pack(nullptr, nullptr);
@@ -884,18 +911,28 @@ int MissionInterfaceManager::handleOrders( TacticalOrder& order)
 				}
 			else
 			{
-				order.attackParams.range = static_cast<FireRangeType>(pMover->attackRange);
-				order.pack( nullptr, nullptr );
+				TacticalOrder moverOrder = order;	// per recipient: one unit's hold-position must not change the next unit's order
+				moverOrder.attackParams.range = static_cast<FireRangeType>(pMover->attackRange);
+				if (moverOrder.code == TACTICAL_ORDER_ATTACK_OBJECT || moverOrder.code == TACTICAL_ORDER_ATTACK_POINT)
+				{
+					// C / force-fire from here: explicit hold-position intent, so a unit stance cannot turn it back into pursuit.
+					if (controlGui.getFireFromCurrentPos())
+						moverOrder.attackParams.range = FIRERANGE_CURRENT;
+					// A mover set to Hold Position fires from where it stands whichever way the order was built.
+					if (moverOrder.attackParams.range == FIRERANGE_CURRENT)
+						moverOrder.attackParams.pursue = false;
+				}
+				moverOrder.pack( nullptr, nullptr );
 				if ( waypointDown() ) // way point one
 				{
-					pMover->handleTacticalOrder(order, 0, true);
+					pMover->handleTacticalOrder(moverOrder, 0, true);
 				}
 				else if ( controlGui.getMines() )
 				{
-					pMover->handleTacticalOrder(order, 0, true);
+					pMover->handleTacticalOrder(moverOrder, 0, true);
 				}
 				else
-					pMover->handleTacticalOrder(order);
+					pMover->handleTacticalOrder(moverOrder);
 			}
 
 		}

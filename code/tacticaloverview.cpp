@@ -158,6 +158,19 @@ void TacticalOverview::flOnHotkeyL()
         flOnCancel();           // L again disarms (covers ARMED and mid-drag)
 }
 
+void TacticalOverview::reset() {
+    if (returnSnap_.valid) {   // the ceiling is global: put the gameplay one back before the camera goes
+        Camera::AltitudeMaximumLo = returnSnap_.maxAltLo;
+        Camera::AltitudeMaximumHi = returnSnap_.maxAltHi;
+    }
+    state_ = TacticalOverviewState{};
+    returnSnap_ = CamSnapshot{};
+    userPannedInOverview_ = false;
+    cardHitCount_ = 0;
+    suppressRelease_ = false;
+    flOnCancel();
+}
+
 void TacticalOverview::flOnCancel()
 {
     flState_ = FL_IDLE;

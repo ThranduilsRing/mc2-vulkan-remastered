@@ -230,6 +230,8 @@ void execAddMoverToPlayer (void) {
 	TeamPtr team = Team::teams[teamId];
 	if (!team)
 		return;
+	if (cmdrId < 0 || cmdrId >= MAX_COMMANDERS)
+		return;
 
 	// MW4: a single wrecked 'mech handed over in a script-held mission is a prize; setMissionCompleted brings it home whole.
 	const auto markPrize = [](MoverPtr m) {
@@ -1005,13 +1007,15 @@ void execGetWeapons (void) {
 		switch (infoType) {
 			case 0: {
 				for (long curWeapon = mover->numOther; curWeapon < (mover->numOther + mover->numWeapons); curWeapon++)
-					weaponList[numWpns++] = mover->inventory[curWeapon].masterID;
+					if (numWpns < MAX_WEAPONS_PER_MOVER)
+						weaponList[numWpns++] = mover->inventory[curWeapon].masterID;
 				}
 				break;
 			case 1: {
 				for (long curWeapon = mover->numOther; curWeapon < (mover->numOther + mover->numWeapons); curWeapon++) {
 					if (!mover->inventory[curWeapon].disabled && (mover->getWeaponShots(curWeapon) > 0))
-						weaponList[numWpns++] = mover->inventory[curWeapon].masterID;
+						if (numWpns < MAX_WEAPONS_PER_MOVER)
+							weaponList[numWpns++] = mover->inventory[curWeapon].masterID;
 				}
 				#ifdef BUGLOG
 				if ((numWpns != mover->numFunctionalWeapons) && BugLog) {
@@ -1049,12 +1053,13 @@ void execSetMoveArea (void) {
 	float* center = ABLi_popRealPtr();
 	float radius = ABLi_popReal();
 
-	if (s_ablArgGuard && !center) {
-		abl_arg_guard_log("execSetMoveArea", "center");
+	if (!center) {
+		if (s_ablArgGuard)
+			abl_arg_guard_log("execSetMoveArea", "center");
 		return;
 	}
 
-	if (CurObject->isMover()) {
+	if (CurObject && CurObject->isMover()) {
 		glm::vec3 loc;
 		loc.x = center[0];
 		loc.y = center[1];

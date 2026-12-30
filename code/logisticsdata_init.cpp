@@ -108,7 +108,7 @@ void LogisticsData::init()
 //*************************************************************************************************
 // SMART-LOAD-1: Phase A only -- loads campaign tree (missionInfo), skips mech-bay data.
 // Gate OFF falls through to full init().
-static bool equipmentAddPublishes();
+bool equipmentAddPublishes();   // also read by the cross-mod save probe (logisticsdata_save.cpp)
 void LogisticsData::initFast()
 {
 	if ( !s_smartLoad ) { init(); return; }
@@ -170,7 +170,7 @@ void LogisticsData::ensureMechBayDataLoaded( mc2::czstring trigger )
 }
 
 // The catalog build publishes the weapon table and the equipment ADD rows (globals no layer switch takes back) when this is true.
-static bool equipmentAddPublishes()
+bool equipmentAddPublishes()
 {
 	return equipmentPackageAccessAllowed(
 		mc2UnitProfileDataEnabled() && mc2EquipmentAddEnabled(),
@@ -918,6 +918,11 @@ int LogisticsData::getAvailableMissions( const char** missionNames, long& count 
 
 
 }
+
+int LogisticsData::missionPageCount() const { return missionInfo ? missionInfo->missionPageCount() : 1; }
+int LogisticsData::missionPageIndex() const { return missionInfo ? missionInfo->missionPageIndex() : 0; }
+void LogisticsData::cycleMissionPage( int step ) { if ( missionInfo ) missionInfo->cycleMissionPage( step ); }
+void LogisticsData::showPageOfCurrentMission() { if ( missionInfo ) missionInfo->showPageOfCurrent(); }
 
 int LogisticsData::getCurrentMissions( const char** missionNames, long& count )
 {

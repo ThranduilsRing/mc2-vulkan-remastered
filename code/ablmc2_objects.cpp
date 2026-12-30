@@ -321,9 +321,12 @@ void execObjectStatus (void) {
 		// No Group Check of actual status, return -1.
 		// If any unit member is still alive, then the unit is...
 		bool disabled = true;
+		bool allDestroyed = true;
 		long numObjects = getMovers(objectId, moverList);
 		for (long i = 0; i < numObjects; i++) {
 			long status = moverList[i]->getStatus();
+			if (status != OBJECT_STATUS_DESTROYED)
+				allDestroyed = false;
 			if ((status != OBJECT_STATUS_DESTROYED) && (status != OBJECT_STATUS_DISABLED)) {
 				MechWarriorPtr pilot = moverList[i]->getPilot();
 				if (pilot && (pilot->getStatus() != WARRIOR_STATUS_WITHDRAWN)) {
@@ -332,7 +335,9 @@ void execObjectStatus (void) {
 				}
 			}
 		}
-		if (disabled)
+		if (allDestroyed)
+			result = OBJECT_STATUS_DESTROYED;
+		else if (disabled)
 			result = OBJECT_STATUS_DISABLED;
 		else
 			result = OBJECT_STATUS_NORMAL;

@@ -151,7 +151,10 @@ void MechWarrior::techBrainThink() {
 	in.enemiesNear = enemiesNear;
 	in.leaderLost = prevLeaderDead && st.leader != static_cast<std::uint64_t>(vehicleWID);
 	in.alliesLost = st.lastAlliesAlive > alliesAlive && !in.leaderLost ? st.lastAlliesAlive - alliesAlive : 0;
-	in.courage = static_cast<int>(static_cast<unsigned char>(courage));
+	{   // Stored courage is a 0..100 percentage (default 40, as in applyPilotModulation); the morale formula takes 0..10.
+		const int raw = static_cast<int>(static_cast<unsigned char>(courage));
+		in.courage = std::clamp((raw + 5) / 10, 0, 10);
+	}
 	const tb::MoraleState before = st.morale.state;
 	if (kp.attacks) {
 		tb::updateMorale(st.morale, in, lp.moraleScale);

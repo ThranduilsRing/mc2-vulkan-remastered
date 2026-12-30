@@ -4,6 +4,7 @@
 #include "pilot_journal.h"
 #include "../GameOS/gameos/gos_joystick.h"
 #include "../GameOS/gameos/gos_gamepad.h"
+#include "../GameOS/gameos/gos_render.h"
 #include "pilot_weapon_groups.h"
 #include "pilot_targeting.h"
 #include "game_rules.h"
@@ -943,6 +944,7 @@ glm::vec3 moveVector(const BattleMech* m) {
 }
 bool holdsBrake(const BattleMech* m) { return !isPossessed(m) || g.blocked || (g.state.throttle == 0.0f && g.cur.held.turn == 0.0f && !g.turnedLegs); }   // no path steps: the stock brake would pull a walking pilot mech back to stand every tick
 static bool s_menuOpen = false;
+static mc2::pilot::mouse::Tracker s_mouse;   // the pointer baseline: dropped whenever it means nothing (menu, focus, tactical)
 void setMenuOpen(bool open) { s_menuOpen = open; }
 bool menuOpen() { return s_menuOpen; }
 // Trace only: where the pointer is in the menu / confirm dialog and which button it is over (the scripted-click proof reads these).
@@ -1062,7 +1064,7 @@ void sampleFrameInput() {
 	s_pilotHint = enabled() && !mc2::render_view::hud().ended && !g.mech && loadingDoorsOpen() &&
 		(hintNow < 8.0f || (g.hintFromTime > -900.0f && hintNow >= g.hintFromTime && hintNow < g.hintFromTime + 8.0f));
 	if (!enabled() || !userInput) return;
-	if (s_menuOpen) { g.mouseAccX = g.mouseAccY = 0.0f; return; }   // the in-mission menu owns keys and mouse: no steering, no fire
+	if (s_menuOpen) { g.mouseAccX = g.mouseAccY = 0.0f; s_mouse.step(false, 0.0f, 0.0f); return; }   // the in-mission menu owns keys and mouse: no steering, no fire
 	{   // frame cost per view: wall time between render frames, averaged over 120-frame windows
 		static auto s_prev = std::chrono::steady_clock::now();
 		static int s_key = -2, s_n = 0;
@@ -1116,17 +1118,16 @@ void sampleFrameInput() {
 	in.twistKey = axis(userInput->getKeyDown(KEY_Q), userInput->getKeyDown(KEY_E));
 	// Mouse: RELATIVE movement since the last frame, accumulated until a sim tick consumes it (a pointer parked at an edge, or one
 	// that never moved, must not read as a held twist). Right = twist right, up = aim up.
-	static float s_prevX = -1.0f, s_prevY = -1.0f;
 	const float nx = userInput->normMouseX(), ny = userInput->normMouseY();
-	// A pointer that jumps (window focus, first placement) is not a drag: only small per-frame travel counts.
-	if (s_prevX >= 0.0f && std::fabs(nx - s_prevX) < 0.2f && std::fabs(ny - s_prevY) < 0.2f) { g.mouseAccX += nx - s_prevX; g.mouseAccY += ny - s_prevY; }
-	s_prevX = nx; s_prevY = ny;
+	const bool pilotView = g.mech && g.view != View::Tactical;
+	const auto md = s_mouse.step(pilotView && !gos_WindowUnfocused() && !s_menuOpen, nx, ny);   // focus, menu, tactical: the baseline is dropped
+	g.mouseAccX += md.dx; g.mouseAccY += md.dy;
 	// The pad feeds relative deltas only. The absolute pointer above never sees them.
-	if (g.mech && g.view != View::Tactical)
+	if (pilotView)
 		gos::gamepad::frameInput().addPilotAim(g.mouseAccX, g.mouseAccY);
-	if (g.mech && g.view != View::Tactical && (std::fabs(nx - 0.5f) > 0.25f || std::fabs(ny - 0.5f) > 0.25f)) {   // the pointer is hidden and only its travel counts: bring it back to the middle before it parks at a window edge
+	if (pilotView && (std::fabs(nx - 0.5f) > 0.25f || std::fabs(ny - 0.5f) > 0.25f)) {   // the pointer is hidden and only its travel counts: bring it back to the middle before it parks at a window edge
 		userInput->setMousePos(0.5f * userInput->logicalW(), 0.5f * userInput->logicalH());   // a no-op under automation (cursor control suppressed)
-		s_prevX = s_prevY = 0.5f;
+		s_mouse.recentred(!gos_CursorCaptureForbidden(graphics::getSDLWindow(), nullptr));   // the condition gos_SetMousePosition itself returns early on
 	}
 	// Weapon groups: LMB / RMB / MMB, mirrored on N / V / B for scripted runs (Space is the jump key); F is the alpha strike.
 	if (userInput->getMouseLeftButtonState() == MC2_MOUSE_DOWN || userInput->getKeyDown(KEY_N)) in.fireGroups |= 1;
@@ -1298,11 +1299,13 @@ void simTickBegin() {
 		if (t.mouseSet && mc2::replay::playing()) { g.mouseSens = t.mouseSens; g.invertY = t.invertY; g.mouseFromJournal = true; }
 		if (t.assist) { g.assistMode = clampAimAssist(t.assist - 1); mc2::fmt::print_out("[PILOT v1] tick={} event=assist mode={}\n", g.tick, g.assistMode); }
 		g.jump.tick(t.held.jump);   // a press, not a hold: one hop per press
+		if (!g.mech || g.view == View::Tactical) g.jump.pending = false;   // a press in the tactical view is not a pilot jump
 	}
 	if (g.mech && (g.mech->isDestroyed() || g.mech->isDisabled())) {
 		mc2::fmt::print_out("[PILOT v1] tick={} event=lost reason=mech_down\n", g.tick);
 		saveGroups(g.mech);
 		g.hintFromTime = scenarioTime;
+		g.recenter = true; g.recenterPos = g.mech->getPosition();   // the same tactical camera restoration as a manual release
 		g.mech = nullptr;
 		g.view = View::Tactical;
 		if (pilotOnly()) loseMission();
@@ -1584,7 +1587,7 @@ void noteBlocked(const BattleMech* m, float wantedX, float wantedY) {
 }
 
 bool takeJumpRequest(const BattleMech* m) {
-	if (!isPossessed(m) || !g.jump.pending) return false;
+	if (!isPossessed(m) || g.view == View::Tactical || !g.jump.pending) return false;   // a press taken in the same tick as F7 to tactical is no pilot jump
 	g.jump.pending = false;
 	return true;
 }
@@ -1619,7 +1622,7 @@ DriveOut driveStep(float turnRate, float torsoLimit, float torsoRate, float tors
 	if (g.view == View::Tactical) { in = Input{}; in.fullStop = true; }   // the tactical camera owns the keyboard: the mech holds a full stop
 	in.steerByMouse = g.steerMode == 0 && g.view != View::Tactical;
 	// The settings in force this tick (simTickBegin): the options live, read per tick so they apply at once; the journal's under replay.
-	in.mouseX = clamp01(-g.cur.mouseAccX * mc2::pilot::mouse::twistGain(g.mouseSens));
+	if (g.view != View::Tactical) in.mouseX = clamp01(-g.cur.mouseAccX * mc2::pilot::mouse::twistGain(g.mouseSens));   // the tactical camera owns the pointer: zero up to the core
 	if (g.shutdown) { in.fullStop = true; in.fullThrottle = false; in.throttleKey = 0.0f; }   // a shut-down mech coasts to a halt
 	{   // Blocked: the sim's collision stop, or no translation for a while although the throttle asks for it. Drop the setting and stand.
 		const bool wants = g.state.throttle != 0.0f && !g.shutdown && g.view != View::Tactical;

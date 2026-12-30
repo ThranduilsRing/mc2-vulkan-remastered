@@ -353,6 +353,7 @@ class TacticalOrder {
 		GameObjectPtr getTarget (void);
 
 		bool equals (TacticalOrder* tacOrder);
+		bool repeatsMoveRequest (TacticalOrder& requested, const glm::vec3& storedGoal, const glm::vec3& originalGoal);
 
 		char getStatusCode (void) {
 			return(statusCode);

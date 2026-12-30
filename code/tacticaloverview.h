@@ -50,6 +50,7 @@ public:
     // on the later mouse-RELEASE frame. Arm suppression on the card press; the
     // release handler consumes it so the move under the card doesn't also fire.
     void armReleaseSuppression() { suppressRelease_ = true; }
+    void reset();   // mission teardown: blend, return pose, saved ceiling, card hits and release suppression
     bool consumeReleaseSuppression() { bool s = suppressRelease_; suppressRelease_ = false; return s; }
 
     // --- Formation line (MC2_TACMAP_FORMATION_LINE, default OFF) ---

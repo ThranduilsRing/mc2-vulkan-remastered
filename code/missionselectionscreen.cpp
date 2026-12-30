@@ -223,6 +223,18 @@ void MissionSelectionScreen::update()
 	LogisticsScreen::update();
 	operationScreen.update();
 
+	// More than six open missions: PgUp / PgDn, or the wheel over the map, turn the page inside the six markers.
+	if ( status == RUNNING && LogisticsData::instance->missionPageCount() > 1 )
+	{
+		const long wheel = rects[MAP_RECT].pointInside( userInput->getMouseX(), userInput->getMouseY() ) ? userInput->getMouseWheelDelta() : 0;
+		const bool back = wheel > 0 || gos_GetKeyStatus( KEY_PRIOR ) == KEY_PRESSED;
+		if ( back || wheel < 0 || gos_GetKeyStatus( KEY_NEXT ) == KEY_PRESSED )
+		{
+			LogisticsData::instance->cycleMissionPage( back ? -1 : 1 );
+			showPage( true );
+		}
+	}
+
 	long oldButton = -1;
 	int highlightButton = -1;
 
@@ -399,6 +411,13 @@ void MissionSelectionScreen::begin()
 		}
 	}
 
+	LogisticsData::instance->showPageOfCurrentMission();   // the list opens on the page that holds the pick
+	showPage();
+}
+
+// Fills the six markers from the current page of open missions (one page unless more than six are open).
+void MissionSelectionScreen::showPage( bool keepPick )
+{
 	missionCount = MAX_MISSIONS_IN_GROUP;
 	int result = LogisticsData::instance->getCurrentMissions( missionNames, missionCount );
 	if ( result != NO_ERR )
@@ -437,6 +456,11 @@ void MissionSelectionScreen::begin()
 		}
 		else
 		{
+			if ( LogisticsData::instance->missionPageCount() > 1 )
+			{
+				operationScreen.buttons[i].showGUIWindow( 1 );   // a shorter last page hid it
+				operationScreen.buttons[i].press( false );
+			}
 			operationScreen.buttons[i].setID( MSG_FIRST_MISSION + i );
 			operationScreen.buttons[i].setPressFX( LOG_SELECT );
 			bool selectable = LogisticsData::instance->getMissionAvailable( missionNames[i] );
@@ -473,7 +497,9 @@ void MissionSelectionScreen::begin()
 	}
 
 	// The current mission was refused (its marker is off): fall back to the first marker that can be selected.
-	for ( int k = 0; !bPressed && k < missionCount && k < operationScreen.buttonCount; k++ )
+	// A page turn leaves the player's pick alone while that mission is still open, even when it is on another page.
+	const bool keepOther = keepPick && !selMissionName.empty() && LogisticsData::instance->getMissionAvailable( selMissionName.c_str() );
+	for ( int k = 0; !bPressed && !keepOther && k < missionCount && k < operationScreen.buttonCount; k++ )
 	{
 		if ( !operationScreen.buttons[k].isEnabled() )
 			continue;
@@ -486,6 +512,8 @@ void MissionSelectionScreen::begin()
 		else
 			operationScreen.buttons[k].press( false );
 	}
+	if ( keepOther && !bPressed )
+		updateListBox();   // the page number
 
 	for ( ; i < operationScreen.buttonCount; i++ )
 	{
@@ -493,7 +521,7 @@ void MissionSelectionScreen::begin()
 	}
 
 	// A single-mission group has nothing to pick: on a generic layout its marker would sit over stock art.
-	if ( missionCount == 1 && operationLayoutIsGenericPlaceholder() && operationScreen.buttonCount > 0 )
+	if ( missionCount == 1 && LogisticsData::instance->missionPageCount() == 1 && operationLayoutIsGenericPlaceholder() && operationScreen.buttonCount > 0 )
 	{
 		operationScreen.buttons[0].showGUIWindow( 0 );
 		operationScreen.setDefsElementVisible( operationPageKey() + ".button.mission_2", false );
@@ -651,6 +679,8 @@ void MissionSelectionScreen::updateListBox( const char* message )
 		if ( mc2::gate::get<"MC2_DEV_SHELL">() )
 		if ( const std::string tier = missionTierLabel( LogisticsData::instance->getCurrentMission() ); !tier.empty() )
 			md = tier + "\n" + md;
+		if ( const int pages = LogisticsData::instance->missionPageCount(); pages > 1 )
+			md = std::format( "Page {}/{}  (PgUp / PgDn, or the wheel over the map)\n{}", LogisticsData::instance->missionPageIndex() + 1, pages, md );
 	}
 	setDefsElementText( "game.mission_selection.runtime_text.current_mission_name", mn.c_str() );
 	setDefsElementText( "game.mission_selection.runtime_text.current_mission_blurb", md.c_str() );

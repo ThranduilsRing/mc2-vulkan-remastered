@@ -73,6 +73,7 @@ struct CareerScenarioHarness {
         return static_cast<std::size_t>(std::count_if(data().variants.begin(), data().variants.end(), [](auto& v) { return v->isAvailable(); }));
     }
     static std::vector<std::string> lastGroupMissions() { return data().missionInfo->lastGroupMissionNames(); }
+    static void omitCompatChassis() { data().catalogBuild = {.leftOut = true}; }
     static void completeMission(LogisticsData& d) { d.missionInfo->setMissionComplete(); }
     static bool missionOpen(LogisticsData& d, const std::string& mission) { return d.missionInfo->isMissionOpen(mission.c_str()); }
     static bool holdsPurchaseFile(LogisticsData& d, std::string_view stem) {
@@ -1048,6 +1049,27 @@ TEST_CASE("S36 random order: the starter lance never grants an available variant
     REQUIRE(boardEntry(data));
     CHECK(H::hiddenInInventory() == 0);   // the lance holds no hidden unit
     CHECK(cr::rosterDeployable(data.careerRoster()));
+}
+
+TEST_CASE("solo: a Purchase All catalog rebuild keeps the second map and its rules") {
+    SCENARIO_WORLD_NO_MOD();
+    mc2::rules::GameRules solo;
+    data.setSingleMission("mc2_01", &solo);
+    H::omitCompatChassis();
+    const auto generation = data.catalogGeneration();
+    solo.mods = "@purchase-all";
+    data.setSingleMission("mc2_02", &solo);
+    REQUIRE(data.catalogGeneration() != generation);
+    CHECK(data.startedAsSolo());
+    CHECK(data.getCurrentMission() == "mc2_02");
+    CHECK(data.rules().mods == solo.mods);
+}
+
+TEST_CASE("campaign: a fresh roster inherits no paid pilots") {
+    SCENARIO_WORLD_NO_MOD();
+    data.hiredPilots.insert("previous_hire");
+    REQUIRE(data.startNewCampaign(std::string(cr::stockCampaign).c_str()));
+    CHECK_FALSE(data.hiredPilots.contains("previous_hire"));
 }
 
 // Item 1060. S37..S40 play with no campaign mod mounted; S43 is what START reads before it switches layers.

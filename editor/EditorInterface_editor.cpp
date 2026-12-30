@@ -979,7 +979,7 @@ void EditorInterface::handleNewMenuMessage( long specificMessage )
 		paintBuildings( specificMessage );
 	}
 
-	if ( specificMessage >= ID_TERRAINS_BLUEWATER - 1 && specificMessage <= ID_TERRAINS_BLUEWATER + 255 )
+	if ( specificMessage >= ID_TERRAINS_BLUEWATER && specificMessage <= ID_TERRAINS_BLUEWATER + 255 )
 	{
 		PaintTerrain( specificMessage - ID_TERRAINS_BLUEWATER );
 		return;

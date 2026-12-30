@@ -220,6 +220,32 @@ void KeyboardRef::reseed( MissionInterfaceManager::Command* commands )
 
 		}
 	}
+
+	const auto addFixedRow = [&]( const char* keys, const char* desc )
+	{
+		aTextListItem* item = new aTextListItem( IDS_KEYBOARD_REF_FONT );
+		*item = listItemTemplate;
+		item->setText( keys );
+		item->setAlignment( 1 );
+
+		listBox.AddItem( item );
+
+		long yVal = item->y();
+
+		item = new aTextListItem( IDS_KEYBOARD_REF_FONT );
+		*item = listItemTemplate2;
+		long xVal = listItemTemplate2.left();
+		item->setText( desc );
+		item->setAlignment( 0 );
+
+		listBox.AddItem( item );
+
+		item->moveTo( xVal + listBox.left(), yVal );
+	};
+
+	addFixedRow( "F6", "Tactical overview" );
+	addFixedRow( "F7", "Sensor rings" );
+	addFixedRow( "Shift+F8", "Weapon range rings" );
 }
 
 int	KeyboardRef::handleMessage( unsigned long who, unsigned long )

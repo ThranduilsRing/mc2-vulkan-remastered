@@ -1606,3 +1606,54 @@ TEST_CASE("CommandReplay/queued height is fixed before drawing") {
     REQUIRE(actors.pilot.peekQueuedTacOrder(0, &after) == 0);
     CHECK(before.getWayPoint(0).z == after.getWayPoint(0).z);
 }
+
+#include "brain_tactic_select.h"
+
+TEST_CASE("OrderEquality/a counted single-point move compares only the travel modes that were written") {
+    ::TacticalOrder a, b;
+    a.init(ORDER_ORIGIN_COMMANDER, TACTICAL_ORDER_MOVETO_POINT, false);
+    b.init(ORDER_ORIGIN_COMMANDER, TACTICAL_ORDER_MOVETO_POINT, false);
+    a.moveParams.wayPath.mode[1] = 1; a.moveParams.wayPath.mode[2] = 2; // never written by addWayPoint: must not decide equality
+    b.moveParams.wayPath.mode[1] = 5; b.moveParams.wayPath.mode[2] = 6;
+    a.addWayPoint(glm::vec3(10, 20, 0), TRAVEL_MODE_FAST);
+    b.addWayPoint(glm::vec3(10, 20, 0), TRAVEL_MODE_FAST);
+    CHECK(a.equals(&b));
+    b.setWayPoint(0, glm::vec3(11, 20, 0));
+    CHECK_FALSE(a.equals(&b));
+}
+
+TEST_CASE("OrderEquality/a repeated move request keeps its route, a changed destination or speed makes a new one") {
+    ::TacticalOrder planner, request, other;   // planner: generated with no counted waypoint, endpoint rewritten by the path
+    planner.init(ORDER_ORIGIN_COMMANDER, TACTICAL_ORDER_MOVETO_POINT, false);
+    planner.setWayPoint(0, glm::vec3(77, 88, 0));
+    planner.moveParams.wayPath.mode[0] = TRAVEL_MODE_SLOW;
+    const glm::vec3 goal(10, 20, 0), none(-999999, -999999, -999999);
+    request.init(ORDER_ORIGIN_COMMANDER, TACTICAL_ORDER_MOVETO_POINT, false);
+    request.addWayPoint(goal, TRAVEL_MODE_SLOW);
+    CHECK(planner.repeatsMoveRequest(request, goal, none));
+    other.init(ORDER_ORIGIN_COMMANDER, TACTICAL_ORDER_MOVETO_POINT, false);
+    other.addWayPoint(glm::vec3(11, 20, 0), TRAVEL_MODE_SLOW);
+    CHECK_FALSE(planner.repeatsMoveRequest(other, goal, none));      // changed destination
+    ::TacticalOrder run;
+    run.init(ORDER_ORIGIN_COMMANDER, TACTICAL_ORDER_MOVETO_POINT, false);
+    run.addWayPoint(goal, TRAVEL_MODE_FAST);
+    CHECK_FALSE(planner.repeatsMoveRequest(run, goal, none));        // walk to run
+    planner.moveParams.wayPath.mode[0] = TRAVEL_MODE_FAST;
+    CHECK(planner.repeatsMoveRequest(run, goal, none));
+    CHECK_FALSE(planner.repeatsMoveRequest(request, goal, none));    // run to walk
+}
+
+TEST_CASE("TacticSelect/stored percentage attributes map monotonically to the 0..10 rating") {
+    float base[NUM_TACTICS];
+    for (float& w : base) w = 1.0f;
+    const auto pursue = [&](int aggressiveness, int courage) {
+        float eff[NUM_TACTICS];
+        applyPilotModulation(base, eff, NUM_TACTICS, 50, aggressiveness, courage);
+        return eff[TACTIC_PURSUE];
+    };
+    CHECK(pursue(50, 10) == 0.0f);                  // courage 10% is rating 1: below the commit threshold, as 11% is
+    CHECK(pursue(50, 11) == 0.0f);
+    CHECK(pursue(50, 40) > 0.0f);
+    CHECK(pursue(10, 50) <= pursue(20, 50));        // more aggressive never weighs pursuit lower
+    CHECK(pursue(20, 50) <= pursue(100, 50));
+}

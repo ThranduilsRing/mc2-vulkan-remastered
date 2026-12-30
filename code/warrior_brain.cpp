@@ -669,13 +669,16 @@ long MechWarrior::mainDecisionTree (void) {
 	const bool turnDone = isTurnOrder(curTacOrder) && getVehicle() &&
 		(fabs(getVehicle()->relFacingTo(curTacOrder.attackParams.targetPoint)) <= TURN_ORDER_ARC);
 	if ((curTacOrder.code != TACTICAL_ORDER_NONE) && (turnDone || (curTacOrder.status(this) == TACORDER_SUCCESS))) {
-		bool playerOrderQueued = false;
-		if ((orderState == ORDERSTATE_PLAYER) && tacOrderQueueExecuting) {
+		// A replacement received this update stays pending; the queue is advanced only when none is.
+		bool playerOrderQueued = newTacOrderReceived[ORDERSTATE_PLAYER];
+		if ((orderState == ORDERSTATE_PLAYER) && tacOrderQueueExecuting && !playerOrderQueued) {
 			executeTacOrderQueue();
 			playerOrderQueued = newTacOrderReceived[ORDERSTATE_PLAYER];
 		}
+		// An alarm order that completes hands the pending player order to clearCurTacOrder, which installs it: it is not pending after that.
+		const bool consumedByClear = (orderState == ORDERSTATE_ALARM);
 		clearCurTacOrder();
-		newTacOrderReceived[ORDERSTATE_PLAYER] = playerOrderQueued;
+		newTacOrderReceived[ORDERSTATE_PLAYER] = playerOrderQueued && !consumedByClear;
 	}
 
 	// If we're without orders now, let's record the time...
@@ -896,6 +899,13 @@ long MechWarrior::mainDecisionTree (void) {
 		if (orderState == ORDERSTATE_PLAYER)
 			radioMessage(message, true);
 		setCurTacOrder(newTacOrder);
+		// The eligibility computed before this order was installed belongs to the previous target: refresh it before updateActions can fire.
+		if (GameObjectPtr newTarget = getCurrentTarget())
+			weaponsStatusResult = calcWeaponsStatus(newTarget, weaponsStatus);
+		else if (curTacOrder.code == TACTICAL_ORDER_ATTACK_POINT && !isTurnOrder(curTacOrder)) {
+			glm::vec3 pos = getAttackTargetPoint();
+			weaponsStatusResult = calcWeaponsStatus(nullptr, weaponsStatus, &pos);
+		}
 		if (useGoalPlan) {
 			glm::vec3 movePoint = newTacOrder.getWayPoint(0);
 			if (!newTacOrder.subOrder)

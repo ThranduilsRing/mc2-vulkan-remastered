@@ -54,6 +54,13 @@ void applyPilotModulation(const float wBase[], float wEff[], int numTactics,
     for (int i = 0; i < numTactics; i++)
         wEff[i] = (wBase[i] < 0.0f) ? 0.0f : wBase[i];
 
+    // Both callers pass the stored pilot attributes, which are 0..100 percentages (courage defaults to 40); the weights below are written for
+    // 0..10. The scale is the source's, never guessed from the value, so a higher attribute never maps to a lower rating.
+    const auto rating = [](int v) { return std::clamp((v + 5) / 10, 0, 10); };
+    aggressiveness = rating(aggressiveness);
+    gunnery        = rating(gunnery);
+    courage        = rating(courage);
+
     // Normalised stat values [0..1]
     float aggNorm  = static_cast<float>(aggressiveness) / 10.0f;
     float gunNorm  = static_cast<float>(gunnery)        / 10.0f;

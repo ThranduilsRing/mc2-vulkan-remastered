@@ -525,7 +525,7 @@ void Updater::run(int job, fs::path game) {
         const auto done = fs::file_size(work / asset.name, e);
         if (!e && done == asset.size) { held += asset.size; continue; }
         const auto partial = fs::file_size(work / (asset.name + ".part"), e);
-        if (!e) held += (std::min)(partial, asset.size);
+        if (!e) held += (std::min<std::uint64_t>)(partial, asset.size);
     }
     const std::uint64_t needed = neededSpace(release.totalBytes(), held);
     const auto space = fs::space(work, ec);

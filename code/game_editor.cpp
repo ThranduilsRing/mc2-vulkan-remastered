@@ -235,7 +235,9 @@ bool canRevert() {
     return loose || std::filesystem::exists(savePath(saveMission, "_ai.fit"), error) ||
         std::filesystem::exists(savePath(saveMission, "_specials.fit"), error);
 }
+void settleTerrainStroke();
 void requestExit() {
+    settleTerrainStroke();
     if (game_editor::exitNeedsConfirm(hasEdits())) confirmExit = true;
     else leaving = true;
 }
@@ -922,6 +924,11 @@ void finishTerrainStroke() {
     terrainTouched.clear();
 }
 
+// A stroke still held down is committed first, so exit and close see the edit; no further stroke starts until a new click.
+void settleTerrainStroke() {
+    if (land && land->mapData && !terrainBeforeStroke.empty()) finishTerrainStroke();
+}
+
 void sync() {
     if (revision == document->revision()) return;
     for (const auto& [id, object] : objects) {
@@ -958,17 +965,22 @@ void bind() {
     std::unordered_set<GameObject*> used;
     for (const auto& entity : document->entities()) {
         GameObject* match = nullptr;
-        if (entity.exportedPart) match = ObjectManager->findByPartId(static_cast<long>(*entity.exportedPart));
-        if (!match) {
-            double best = 1.0;
+        if (entity.exportedPart) {
+            match = mission->getPartObject(static_cast<long>(*entity.exportedPart));
+            if (match && used.count(match)) match = nullptr;
+        } else {
+            // Positional matching only for a non-mover of the same object type; two such candidates in reach are ambiguous and stay unbound.
+            int inReach = 0;
             for (long handle = 1; handle <= ObjectManager->getMaxObjects(); ++handle) {
                 auto* candidate = ObjectManager->get(handle);
-                if (!candidate || !candidate->getExists() || used.count(candidate)) continue;
+                if (!candidate || !candidate->getExists() || used.count(candidate) || candidate->isMover()) continue;
+                auto* type = candidate->getObjectType();
+                if (!type || static_cast<std::uint32_t>(type->getObjTypeNum()) != entity.objectNumber) continue;
                 const auto position = candidate->getPosition();
-                const double distance = std::hypot(position.x - entity.position[0], position.y - entity.position[1]);
-                if (distance >= best) continue;
-                best = std::min(best, distance); match = candidate;
+                if (std::hypot(position.x - entity.position[0], position.y - entity.position[1]) >= 1.0) continue;
+                ++inReach; match = candidate;
             }
+            if (inReach != 1) match = nullptr;
         }
         if (match) {
             objects.emplace(entity.id.value, match);
@@ -1097,7 +1109,9 @@ void enter(bool menu) {
     if (defaultedMission) std::strcpy(missionName, "mc2_01");
 }
 bool confirmWindowClose(std::string_view reason) {
-    if (!GuiRuntime::IsEditorMode() || !hasEdits()) return false;
+    if (!GuiRuntime::IsEditorMode()) return false;
+    settleTerrainStroke();
+    if (!hasEdits()) return false;
     exitConfirmation.requestClose(reason);
     confirmExit = true;
     return true;
@@ -1387,17 +1401,22 @@ void draw() {
             sceneKeyboard = scene && !io.WantCaptureMouse && !popupOpen;
     }
     if (popupOpen) sceneKeyboard = false;
+    // The dock rect is in ImGui points; the camera viewport is in drawable pixels (2x on a Retina display).
+    float viewMulX = 0, viewMulY = 0, viewAddX = 0, viewAddY = 0;
+    gos_GetViewport(&viewMulX, &viewMulY, &viewAddX, &viewAddY);
+    const long pickX = static_cast<long>((io.MousePos.x - x) * (viewMulX > 0 ? viewMulX / w : 1.f));
+    const long pickY = static_cast<long>((io.MousePos.y - y) * (viewMulY > 0 ? viewMulY / h : 1.f));
     if (scene && !io.WantCaptureMouse) {
         if (placementArmed && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
             glm::vec3 hit;
-            if (eye->pickTerrainRay(io.MousePos.x - x, io.MousePos.y - y, hit, nullptr, true)) placeObject(hit);
+            if (eye->pickTerrainRay(pickX, pickY, hit, nullptr, true)) placeObject(hit);
         } else if (waypointPick.value && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
             const auto* entity = document->entity(selected);
             if (!entity || !entity->exportedPart) {
                 waypointPick = {};
             } else {
                 glm::vec3 hit;
-                if (eye->pickTerrainRay(io.MousePos.x - x, io.MousePos.y - y, hit, nullptr, true)) {
+                if (eye->pickTerrainRay(pickX, pickY, hit, nullptr, true)) {
                     if (!route) route = PatrolPath{*entity->exportedPart, "Patrol"};
                     std::uint32_t id = 1;
                     while (std::ranges::find(route->points, id, &PatrolPoint::id) != route->points.end()) ++id;
@@ -1408,17 +1427,19 @@ void draw() {
             }
         } else if (areaPick.value && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
             glm::vec3 hit;
-            if (eye->pickTerrainRay(io.MousePos.x - x, io.MousePos.y - y, hit, nullptr, true)) {
+            if (eye->pickTerrainRay(pickX, pickY, hit, nullptr, true)) {
                 result(history->setObjectiveAreaCenter(areaPick, hit.x, hit.y));
                 areaPick = {};
             }
         } else if (!placementArmed && !areaPick.value && terrainBrush != TerrainBrush::select && land && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
             glm::vec3 hit;
-            if (eye->pickTerrainRay(io.MousePos.x - x, io.MousePos.y - y, hit, nullptr, true))
+            if (eye->pickTerrainRay(pickX, pickY, hit, nullptr, true))
                 paintTerrain(hit, ImGui::IsMouseClicked(ImGuiMouseButton_Left));
         } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGuizmo::IsOver()) {
             auto* picked = pickGameplaySelection(userInput->getMouseX(), userInput->getMouseY());
-            for (const auto& [id, object] : objects) if (object == picked) { select({id}); break; }
+            EntityId hit{};
+            for (const auto& [id, object] : objects) if (object == picked) { hit = {id}; break; }
+            select(hit);
         }
         if (ImGui::IsMouseDragging(ImGuiMouseButton_Right)) {
             eye->rotateLeft(-io.MouseDelta.x * .2f); eye->tiltUp(-io.MouseDelta.y * .2f);

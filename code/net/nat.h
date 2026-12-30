@@ -95,9 +95,13 @@ private:
 };
 std::string meetingFailureText(bool localSymmetric);
 
+class RelayPath;
 // What a move through the pieces above looks like to the caller (Session): one object, one place for the ENet intercept.
 class NatAgent {
 public:
+    // A meeting that may also go through the relay replaces the plain one while it is set (the caller makes it with startRoute).
+    std::shared_ptr<RelayPath> route;
+    void startRoute(std::shared_ptr<RelayPath> path);
     void startStun(Endpoint first, Endpoint second, std::uint32_t nowMs, std::uint64_t seed);
     void setStunServer(std::size_t i, Endpoint server) { if (stun_) stun_->setServer(i, server); }
     void startMeeting(std::uint64_t number, std::vector<Endpoint> partner, std::uint32_t nowMs);

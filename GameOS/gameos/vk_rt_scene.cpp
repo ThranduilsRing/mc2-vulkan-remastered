@@ -62,6 +62,7 @@
 #include "vulkan_mover_shadow.h"
 #include "vulkan_shadow_island_live.h"
 #include "vulkan_terrain_island.h"
+#include "vulkan_terrain_lean.h"
 #include "Gates/own/MC2_SHADOW_MOVER_SOFT.h"
 #include "Gates/own/MC2_SUN_EDGE_RAYS.h"
 
@@ -1737,6 +1738,53 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
         if (std::all_of(bake.ready.begin(), bake.ready.end(), [](uint8_t ready) { return ready != 0; }))
             MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "bake_complete chunks={} frames={}", count, bake.batch);
     }
+}
+
+// Terrain classes (MC2_TERRAIN_LEAN). Each caster box grows by the ray reach (512, or less when it is lower) in every direction.
+bool sunReachRects(float floorZ, std::vector<std::array<float, 4>>& statics, std::vector<std::array<float, 4>>& movers) {
+    statics.clear();
+    movers.clear();
+    if (!State::exists()) return false;   // no ray scene: the raster mover map casts the mech shadows and its casters are not listed here
+    State& s = State::instance();
+    if (!s.tlas) return false;
+    float sun[4]{};
+    if (!readMoverShadowSun(sun)) return false;
+    const float len = std::sqrt(sun[0] * sun[0] + sun[1] * sun[1] + sun[2] * sun[2]);
+    const float rise = len > 0.0f ? sun[2] / len - std::abs(sun[3]) : 0.0f;
+    if (!(rise > 0.01f)) return false;
+    const auto add = [&](std::vector<std::array<float, 4>>& out, float x0, float y0, float x1, float y1, float zTop) {
+        out.push_back(vk_terrain_detail::lean::reachRect(x0, y0, x1, y1, zTop, floorZ, rise));
+    };
+    for (const auto& instance : s.staticInst) {
+        if (!(instance.mask & (kMaskSunProp | kMaskCutout | kMaskTree))) continue;
+        const auto it = s.sunCasterBounds.find(instance.accelerationStructureReference);
+        if (it == s.sunCasterBounds.end()) return false;
+        const auto& local = it->second;
+        float lo[3], hi[3];
+        for (int axis = 0; axis < 3; ++axis) {
+            const auto& row = instance.transform.matrix[axis];
+            lo[axis] = hi[axis] = row[3];
+            for (int j = 0; j < 3; ++j) {
+                const float a = row[j] * local[j], b = row[j] * local[j + 3];
+                lo[axis] += std::min(a, b);
+                hi[axis] += std::max(a, b);
+            }
+        }
+        if (!std::isfinite(lo[0] + lo[1] + hi[0] + hi[1] + hi[2])) return false;
+        add(statics, lo[0], lo[1], hi[0], hi[1], hi[2]);
+    }
+    if (s.moverTlasDirty && s.instStage.empty() && s.moverLive != 0) return false;
+    // Casters that only the raster mover map draws (sway props, types without a BLAS, movers without one) have no box here: unknown.
+    if (s.liveSway != 0 || s.liveNoBlas != 0 || !s.moverBoxesOk) return false;
+    for (const Mover& m : s.movers)
+        if (!m.blas) return false;
+    for (const CasterBox& b : s.moverBoxes) {   // the world boxes the mover mask is built from (the mech instances' own transforms are the identity)
+        float half[3];
+        for (int axis = 0; axis < 3; ++axis) half[axis] = std::abs(b.ax[0][axis]) + std::abs(b.ax[1][axis]) + std::abs(b.ax[2][axis]);
+        if (!std::isfinite(b.c[0] + b.c[1] + b.c[2] + half[0] + half[1] + half[2])) return false;
+        add(movers, b.c[0] - half[0], b.c[1] - half[1], b.c[0] + half[0], b.c[1] + half[1], b.c[2] + half[2]);
+    }
+    return true;
 }
 
 bool sunMoversReady() {
