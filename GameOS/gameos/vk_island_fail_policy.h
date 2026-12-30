@@ -138,7 +138,7 @@ inline IslandInitAction onIslandInitFailure(IslandKind kind, bool reachedBuild, 
         const std::string message = std::string("the ") + islandKindName(kind) + " renderer failed to initialise (" + vkResultName(vkResult) +
                                     ", " + why + ")" +
                                     (vkResult != kVkAdmissionDenied ? "" : mc2::options::costShadowQuality() == 0
-                                         ? "\n\nThe graphics card has too little free video memory, also for the Low preset. Close other programs that use it."
+                                         ? "\n\nThere is not enough free video memory. Close other programs that use it."
                                          : "\n\nThere is not enough video memory. Pick the Low preset in Options, then start the "
                                            "game again (Low applies after a restart).");
         mc2::fatalBackendFailure(message.c_str());
