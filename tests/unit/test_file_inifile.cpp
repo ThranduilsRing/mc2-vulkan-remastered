@@ -345,6 +345,19 @@ TEST_CASE("FitIniFile parses a .fit fixture from disk")
 	CHECK(!fit.isOpen());
 }
 
+TEST_CASE("FIT reads long decimals and a final boolean without a footer") {
+    std::string text = "FITini\r\n[B]\r\nf[3] R = 120.000000,150.000000,200.000000\r\nb Last = TRUE";
+    FitIniFile fit;
+    REQUIRE(fit.open(text.data(), static_cast<int>(text.size())) == NO_ERR);
+    REQUIRE(fit.seekBlock("B") == NO_ERR);
+    float r[3]{};
+    REQUIRE(fit.readIdFloatArray("R", r, 3) == NO_ERR);
+    CHECK((r[0] == 120 && r[1] == 150 && r[2] == 200));
+    bool last = false;
+    REQUIRE(fit.readIdBoolean("Last", last) == NO_ERR);
+    CHECK(last);
+}
+
 TEST_CASE("FitIniFile::open(buffer,len) parses in-memory .fit text (FITINI-INMEM)")
 {
 	// Caller-owned mutable buffer: File::open(buffer,len) aliases the memory
