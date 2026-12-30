@@ -184,7 +184,7 @@ private:
             while (static_cast<int>(pending_.size()) < remaining && !eof_) {
                 const auto frames = drwav_read_pcm_frames_f32(&wav_, static_cast<drwav_uint64>(batchFrames_), pcm_.data());
                 if (frames) {
-                    mc2audio::remapChannels(pcm_.data(), static_cast<size_t>(frames), static_cast<int>(wav_.channels), outChannels_, mapped_);
+                    mc2audio::remapChannels(pcm_.data(), static_cast<size_t>(frames), static_cast<int>(wav_.channels), outChannels_, mapped_, wav_.fmt.channelMask);
                     resampler_->push(mapped_.data(), static_cast<size_t>(frames), scratch_);
                 } else {
                     eof_ = true;

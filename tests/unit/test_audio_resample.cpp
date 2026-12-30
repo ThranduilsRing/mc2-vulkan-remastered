@@ -137,3 +137,14 @@ TEST_CASE("AudioResample/5.1 folds to stereo with center and surrounds, LFE out,
     mc2audio::remapChannels(pair, 1, 2, 1, down);
     CHECK(down[0] == doctest::Approx(0.5f));
 }
+
+TEST_CASE("AudioResample/three channels distinguish center from LFE") {
+    const float frame[] = {0, 0, 1};
+    std::vector<float> out;
+    mc2audio::remapChannels(frame, 1, 3, 2, out, 0x7);
+    CHECK(out[0] > 0);
+    CHECK(out[0] == out[1]);
+    mc2audio::remapChannels(frame, 1, 3, 2, out);
+    CHECK(out[0] == 0);
+    CHECK(out[1] == 0);
+}

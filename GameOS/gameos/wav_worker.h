@@ -84,7 +84,7 @@ public:
             std::vector<float> source(static_cast<size_t>(wav.totalPCMFrameCount) * wav.channels);
             const auto frames = drwav_read_pcm_frames_f32(&wav, wav.totalPCMFrameCount, source.data());
             if (!frames) return chunk;
-            return convert(std::move(source), static_cast<size_t>(frames), static_cast<int>(wav.channels), static_cast<int>(wav.sampleRate), rate, channels, floatOut);
+            return convert(std::move(source), static_cast<size_t>(frames), static_cast<int>(wav.channels), static_cast<int>(wav.sampleRate), rate, channels, floatOut, wav.fmt.channelMask);
         });
         return submit(std::move(task));
     }
@@ -112,12 +112,12 @@ public:
 private:
     // Resamples at the smaller channel count (mono clips filter one channel, not two), then
     // maps channels; both steps are linear per frame, so the order leaves the samples unchanged.
-    static WavChunk convert(std::vector<float> source, size_t frames, int srcChannels, int srcRate, int rate, int channels, bool floatOut) {
+    static WavChunk convert(std::vector<float> source, size_t frames, int srcChannels, int srcRate, int rate, int channels, bool floatOut, uint32_t mask = 0) {
         WavChunk chunk(nullptr, MIX_DestroyAudio);
         std::vector<float> out;
         if (srcChannels > channels) {
             std::vector<float> mapped;
-            mc2audio::remapChannels(source.data(), frames, srcChannels, channels, mapped);
+            mc2audio::remapChannels(source.data(), frames, srcChannels, channels, mapped, mask);
             source = {};
             out = mc2audio::resampleAll(mapped.data(), frames, channels, srcRate, rate);
         } else {
