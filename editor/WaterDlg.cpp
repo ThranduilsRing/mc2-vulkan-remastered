@@ -77,11 +77,9 @@ BOOL WaterDlg::OnInitDialog()
 
 void WaterDlg::OnOK() 
 {
-	UpdateData(TRUE);
+	if (!UpdateData(TRUE)) return;
 	alphaDeep <<= 24;
 	alphaMiddle <<= 24;
 	alphaShallow <<= 24;
-	UpdateData(FALSE);
-
-	CDialog::OnOK();
+	EndDialog(IDOK);
 }
