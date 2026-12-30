@@ -2615,6 +2615,7 @@ void OptionsGamePlay::reset(const CPrefs& newPrefs)
 
 	rects[36].setColor( newPrefs.baseColor );
 	rects[37].setColor( newPrefs.highlightColor );
+	applyColorPreview();
 	colorPanelOpen = false;
 	colorHexEditing = false;
 
