@@ -630,6 +630,8 @@ void closeLobby() {
     lobbyEntries.clear(); lobbyFiles.clear(); lobbyEffects.clear();
     lobbyReadIndex = lobbyReadBytes = 0;
     clearMatchData();
+    // Back before Ready is a cancellation the host is told about; without the code it only sees a dead visitor.
+    if (lobbyTransport && !lobby.hosting && !lobby.started && lobby.error.empty()) lobbyTransport->closeWith(Session::closeLeft);
     lobbyTransport.reset();
     lobbyPending.clear();
     lobby = {};

@@ -1147,6 +1147,7 @@ void Session::Impl::service(std::unique_lock<std::mutex>& lock) {
                 // The visitor's game stopped before the match began (at hello, in the transfer or in timing): it refused
                 // this host or cancelled, and only it knows why. The lobby stays open for the next visitor.
                 if (event.data == 1) s.refuse("A player tried to join, but their game ended the connection. The message on their PC says why.");
+                else if (event.data == Session::closeLeft) s.refuse("A player started to join, then cancelled. The place is free again.");
                 s.dropVisitor();
                 continue;
             }
