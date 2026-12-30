@@ -127,7 +127,8 @@ void BuildingSettingsDlg::applyChanges()
 	// is needed for the change to show.
 	for ( auto iter = units.begin(); iter != units.end(); iter++ )
 	{
-		(*iter)->setDamage( m_bDamaged ? true : false );
+		if (m_bDamaged != BST_INDETERMINATE)
+			(*iter)->setDamage( m_bDamaged == BST_CHECKED );
 	}
 
 	unsigned long base=0, color1=0, color2=0;
@@ -370,14 +371,13 @@ void BuildingSettingsDlg::updateMemberVariables()
 		}
 	}
 
-	// initialize the damaged checkbox from the building(s); if a multi-select
-	// disagrees, leave it unchecked (applyChanges only writes the explicit state on OK)
+	// An indeterminate checkbox preserves each building's damage.
 	m_bDamaged = pEditorObject->getDamage() ? TRUE : FALSE;
 	for ( iter = units.begin(); iter != units.end(); iter++ )
 	{
 		if ( ((*iter)->getDamage() ? TRUE : FALSE) != m_bDamaged )
 		{
-			m_bDamaged = FALSE;
+			m_bDamaged = BST_INDETERMINATE;
 			break;
 		}
 	}
