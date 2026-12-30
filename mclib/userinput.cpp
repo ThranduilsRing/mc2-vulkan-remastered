@@ -503,8 +503,7 @@ void UserInput::update (void)
 		// We just clicked down.  If mouseUpTime is < threshold, this was a double click
 		if (mouseRightUpTime && mouseRightUpTime < mouseDblClickThreshold)
 			rightDoubleClick = true;
-		else
-			rightClick = true;
+		rightClick = true;
 
 		// Anchor the drag at the CURRENT (this-frame) click position, not
 		// lastMouseXPosition (the PREVIOUS frame's position). The press is
