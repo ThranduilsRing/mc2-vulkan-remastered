@@ -1240,7 +1240,11 @@ void Mission::start (void)
 			loadProgress = 0.0f;
 	}
 	for (long i = 0; i < NumGameObjectsToDisplay; i++)
-		DEBUGWINS_setGameObject(-1, ObjectManager->getByWatchID(parts[GameObjectWindowList[i]].objectWID));
+	{
+		const long part = GameObjectWindowList[i];
+		if (parts && part > 0 && static_cast<unsigned long>(part) <= numParts)
+			DEBUGWINS_setGameObject(-1, ObjectManager->getByWatchID(parts[part].objectWID));
+	}
 }
 
 //----------------------------------------------------------------------------------
