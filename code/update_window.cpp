@@ -113,8 +113,7 @@ void readLastState() {
         // notice from being shown a second time.
         // The record names the version it was written for, so a later update still shows its notice.
         const std::string noticedText = readText(root / "noticed.txt", 64);
-        const bool noticed = noticedText.substr(0, noticedText.find_first_of("
-")) == MC2_RELEASE_VERSION;
+        const bool noticed = noticedText.substr(0, noticedText.find_first_of("\r\n")) ==MC2_RELEASE_VERSION;
         cleaning = true;
         std::thread([root, running = *running] {
             std::error_code e1;
