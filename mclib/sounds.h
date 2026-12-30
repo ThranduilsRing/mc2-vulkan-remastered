@@ -124,7 +124,7 @@ inline constexpr int LOAD_DOORS_OPENING = 111;
 inline constexpr int LOG_TEAM_CHAT = 112;
 inline constexpr int LOG_CHAT = 113;
 inline constexpr int HELICOPTER_DEATH = 114;
-inline constexpr int LOG_UNREADY = 16;
+inline constexpr int LOG_UNREADY = 115;
 inline constexpr int SALVAGE_CRAFT = 116;
 
 //---------------------------------------------------------------------------
