@@ -256,13 +256,13 @@ void MissionInterfaceManager::updateRollovers()
 
 	long cursor = userInput->getMouseCursor();
 
-	if ( ( cursor >= mState_RUN1 && cursor <= mState_RUN1 + 64) )
+	if ( mc2::guiinput::inCursorBank(cursor, mState_RUN1) )
 	{
 		helpTextID = 0;
 		controlGui.setRolloverHelpText( IDS_RUN_CURSOR_LEFT_HELP );
 	}
 
-	else if ( ( cursor >= mState_JUMP1 && cursor <= mState_JUMP1 + 64 ) )
+	else if ( mc2::guiinput::inCursorBank(cursor, mState_JUMP1) )
 	{
 		helpTextID = 0;
 		controlGui.setRolloverHelpText( IDS_JUMP_CURSOR_LEFT_HELP );
@@ -311,7 +311,8 @@ void MissionInterfaceManager::updateRollovers()
 			case mState_GENERIC_ATTACK:
 			case mState_ATTACK_LOS:
 				helpTextID = 0;
-				controlGui.setRolloverHelpText( IDS_ATTACK_CURSOR_LEFT_HELP );
+				controlGui.setRolloverHelpText( hotKeyIsPressed( std::to_underlying(FORCE_FIRE_KEY) )
+					? IDS_FORCE_FIRE_CURSOR_LEFT_HELP : IDS_ATTACK_CURSOR_LEFT_HELP );
 				break;
 
 			case mState_ENERGY_WEAPONS:
@@ -323,7 +324,7 @@ void MissionInterfaceManager::updateRollovers()
 			case mState_CURPOS_ATTACK:
 			case mState_CURPOS_ATTACK_LOS:
 				helpTextID = 0;
-				if ( gos_GetKeyStatus( (gosEnum_KeyIndex)commands[std::to_underlying(FORCE_FIRE_KEY)].key ) == KEY_HELD )
+				if ( hotKeyIsPressed( std::to_underlying(FORCE_FIRE_KEY) ) )
 					controlGui.setRolloverHelpText(  IDS_FORCE_FIRE_CURSOR_LEFT_HELP );
 				else
 					controlGui.setRolloverHelpText( IDS_FIRE_FROM_CURRENT_POSITION_CURSOR_LEFT_HELP );

@@ -9,6 +9,8 @@
 
 namespace mc2::guiinput {
 
+inline bool inCursorBank(long cursor, long base) { return cursor >= base && cursor < base + 64; }
+
 // #104: Options > Controls > Rotate speed scales the continuous keyboard rotation rate (degrees per second), not just the snap size.
 inline float scaledRotateRate(float degPerSec, float speedMult) { return degPerSec * speedMult; }
 

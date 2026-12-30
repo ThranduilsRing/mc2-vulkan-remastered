@@ -573,7 +573,7 @@ long MissionInterfaceManager::makeTargetCursor( bool lineOfSight, long moverCoun
 		{
 			if ( target->getObjectType()->getSubType() == BUILDING_SUBTYPE_LANDBRIDGE )
 			{
-				if ( gos_GetKeyStatus( static_cast<gosEnum_KeyIndex>(commands[std::to_underlying(FORCE_FIRE_KEY)].key) ) == KEY_HELD ||
+				if ( hotKeyIsPressed( std::to_underlying(FORCE_FIRE_KEY) ) ||
 					 controlGui.getFireFromCurrentPos() )
 				{
 					target->setTargeted(true);
@@ -611,7 +611,7 @@ long MissionInterfaceManager::makeTargetCursor( bool lineOfSight, long moverCoun
 			}
 			else if ( targetTeam && !controlGui.getGuard() &&
 				Team::home->isFriendly( targetTeam ) && 				
-				gos_GetKeyStatus( static_cast<gosEnum_KeyIndex>(commands[std::to_underlying(FORCE_FIRE_KEY)].key) ) != KEY_HELD // not forcing fire
+				!hotKeyIsPressed( std::to_underlying(FORCE_FIRE_KEY) )
 				&& controlGui.getCurrentRange() == FIRERANGE_OPTIMAL ) // range attacks now are force fire
 			{
 				return makeNoTargetCursor( false, lineOfSight, 0, 0, moverCount, nonMoverCount );
@@ -637,7 +637,7 @@ long MissionInterfaceManager::makeTargetCursor( bool lineOfSight, long moverCoun
 		if (target)
 			target->setTargeted(true);
 	}
-	else if ( gos_GetKeyStatus( static_cast<gosEnum_KeyIndex>(commands[std::to_underlying(FORCE_FIRE_KEY)].key) ) == KEY_HELD
+	else if ( hotKeyIsPressed( std::to_underlying(FORCE_FIRE_KEY) )
 		|| ( controlGui.getCurrentRange() != FIRERANGE_OPTIMAL && controlGui.getCurrentRange() != FIRERANGE_CURRENT ) )
 	{
 		currentCursor = makeRangeCursor( lineOfSight );
@@ -699,7 +699,7 @@ long MissionInterfaceManager::makeNoTargetCursor( bool passable, bool lineOfSigh
 	if ( !moverCount )
 		cursorType = mState_NORMAL;
 
-	if ( gos_GetKeyStatus( static_cast<gosEnum_KeyIndex>(commands[std::to_underlying(FORCE_FIRE_KEY)].key) ) == KEY_HELD // not forcing fire
+	if ( hotKeyIsPressed( std::to_underlying(FORCE_FIRE_KEY) )
 				|| controlGui.getFireFromCurrentPos() )
 	{
 		return makeRangeCursor( lineOfSight );
@@ -760,6 +760,8 @@ long MissionInterfaceManager::makeNoTargetCursor( bool passable, bool lineOfSigh
 
 		else
 		{
+			if ( (!passable && !selectionIsHelicopters()) || (controlGui.getJump() && !canJumpToWPos()) )
+				return mState_DONT;
 			cursorType  = lineOfSight ? mState_WALKWAYPT_LOS : mState_WALKWAYPT;
 			if ( controlGui.getRun() )
 				cursorType  = lineOfSight ? mState_RUNWAYPT_LOS : mState_RUNWAYPT;

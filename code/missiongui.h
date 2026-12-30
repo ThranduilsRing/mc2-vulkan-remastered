@@ -188,6 +188,8 @@ public:
 		bool						bPausedWithoutMenu;
 		bool						bEnergyWeapons;
 		bool						bDrawHotKeys;
+		bool hotKeysPaused = false;
+		bool commandActive[MAX_COMMAND]{};
 		long						resolution;
 		
 		//-----------------------------------------------
