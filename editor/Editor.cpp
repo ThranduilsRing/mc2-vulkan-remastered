@@ -510,10 +510,23 @@ void InitializeGameEngine()
 			if (Camera::MIN_ORTHO < 0.0f)
 				Camera::MIN_ORTHO = 0.0f;
 
-			if (Camera::MIN_PERSPECTIVE > Camera::MAX_PERSPECTIVE)
-				std::swap(Camera::MIN_PERSPECTIVE, Camera::MAX_PERSPECTIVE);
-			if (Camera::MIN_ORTHO > Camera::MAX_ORTHO)
-				std::swap(Camera::MIN_ORTHO, Camera::MAX_ORTHO);
+			// Same normalisation as mechcmd2.cpp: clamp both ends, order them, keep a positive span (EditorCamera divides by it).
+			auto normalizeAngles = [](float& lo, float& hi)
+			{
+				hi = std::max(0.0f, std::min(hi, 90.0f));
+				lo = std::max(0.0f, std::min(lo, 90.0f));
+				if (lo > hi)
+					std::swap(lo, hi);
+				if (lo >= hi)
+				{
+					if (hi > 0.0f)
+						lo = std::max(0.0f, hi - 1.0f);
+					else
+						hi = 1.0f;
+				}
+			};
+			normalizeAngles(Camera::MIN_PERSPECTIVE, Camera::MAX_PERSPECTIVE);
+			normalizeAngles(Camera::MIN_ORTHO, Camera::MAX_ORTHO);
 
 			result = systemFile->readIdFloat("AltitudeMinimum",Camera::AltitudeMinimum);
 			if (result != NO_ERR)
