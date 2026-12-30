@@ -2252,7 +2252,7 @@ flags:
     verified: true
   - name: MC2_SEA_BED_SKIP
     kind: Int
-    default: 0
+    default: 70
     rule: Prefix
     owner: terrain
     doc: "Bed under water the water hides wholly is drawn as map colour only: optical depth in tenths past which (70 = tested); 0 = off."
