@@ -33,7 +33,7 @@ constexpr long hoverNameId(long contactStatus, float tonnage, long descId, bool 
             return IDS_SENSOR_HEAVY_VEHICLE;
         }
         if (tonnage < 40) return IDS_SENSOR_LIGHT_MECH;
-        if (tonnage < 65) return IDS_SENSOR_MEDIUM_MECH;
+        if (tonnage < 60) return IDS_SENSOR_MEDIUM_MECH;
         if (tonnage < 80) return IDS_SENSOR_HEAVY_MECH;
         return IDS_SENSOR_ASSAULT_MECH;
     }
