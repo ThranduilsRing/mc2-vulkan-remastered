@@ -1092,6 +1092,17 @@ void reloadSame(LogisticsData& data, cr::Phase phase) {
 }
 }
 
+TEST_CASE("ALL MAPS: PICK cannot substitute another offer with the same contract id") {
+    SCENARIO_WORLD_NO_MOD();
+    REQUIRE(startCompany(data, cr::Order::allMaps, "Board Company").empty());
+    cr::previewOffer() = 0;
+    cr::previewLines();
+    REQUIRE_FALSE(cr::displayedOffer.source.mission.empty());
+    cr::displayedOffer.source.mission += "_old";
+    cr::previewPrimary();
+    CHECK(data.career.phase == cr::Phase::board);
+}
+
 TEST_CASE("S37 no mod, ALL MAPS: a company starts, wins a map, loses a map and keeps roster and money through a save and load in every phase") {
     SCENARIO_WORLD_NO_MOD();
     REQUIRE(startCompany(data, cr::Order::allMaps, "Stock Company").empty());

@@ -97,11 +97,12 @@ int CareerDialog::handleMessage( unsigned long, unsigned long who )
 void CareerDialog::update()
 {
 	if ( bDone ) return;
-	if ( mc2::career::packMapsArrived() ) refresh();
+	const bool arrived = mc2::career::packMapsArrived();
 	menuBackground.update();
 	userInput->mouseOn();
 	userInput->setMouseCursor( mState_NORMAL );
 	LogisticsScreen::update();
+	if ( arrived && !bDone ) refresh();
 	if ( gos_GetKeyStatus( KEY_ESCAPE ) == KEY_RELEASED ) handleMessage( 0, kBack );
 }
 

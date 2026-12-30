@@ -51,6 +51,7 @@ inline constexpr std::string_view newCompany = "Ember Quay Company";
 inline bool previewOrderSelectable() { return LogisticsData::instance && LogisticsData::instance->career.phase == Phase::inactive && LogisticsData::instance->careerRaw.empty(); }
 // Which of the board's offers the window shows (OTHER OFFER steps through them); PICK takes that one.
 inline std::size_t& previewOffer() { static std::size_t shown = 0; return shown; }
+inline Contract displayedOffer;
 inline const Contract& shownOffer(const std::vector<Contract>& offers) { return offers[previewOffer() % offers.size()]; }
 // Board entry (the starter lance for a depleted roster) runs BEFORE the offers and the buttons are worked out: PICK is hidden while
 // nothing is offered, so recovery behind PICK could never run. Latched in the adapter (cheap when nothing changed); the dialog calls it on
@@ -80,6 +81,7 @@ inline bool packMapsArrived() {
     return seen = true;
 }
 inline std::vector<std::string> previewLines() {
+    displayedOffer = {};
     std::vector<std::string> out{"START COMPANY > PICK CONTRACT > LAUNCH > DEBRIEF > SETTLE", previewDescription(previewOrder())};
     if (!LogisticsData::instance) return out;
     auto& data = *LogisticsData::instance;
@@ -105,6 +107,7 @@ inline std::vector<std::string> previewLines() {
                                                                             : "No contract is offered: the campaign is over, or no mission qualifies.");
             else {
                 const auto& offer = shownOffer(offers);
+                displayedOffer = offer;
                 out.push_back(std::format("{} | {}", shownTitle(state, offer.source), offer.source.employer));
                 out.push_back(std::format("{} | {}: {} | Days: {}{}", offer.source.objective, packContract(state, offer.source) ? "Pay" : "Bonus", offer.source.payout, offer.days,
                     offers.size() > 1 ? std::format(" | Offer {} of {}", previewOffer() % offers.size() + 1, offers.size()) : std::string()));
@@ -157,6 +160,13 @@ inline Action previewPrimary() {
         if (!data.careerBoardEntry()) { notice = "No contract can be offered: the company has no pilot who can take a mech."; break; }
         const auto offers = data.careerOffers();
         if (!offers.empty()) {
+            if (state.order == Order::allMaps) {
+                const auto& pick = shownOffer(offers);
+                const auto& a = pick.source;
+                const auto& b = displayedOffer.source;
+                if (pick.id != displayedOffer.id || pick.days != displayedOffer.days || a.mod != b.mod || a.mission != b.mission ||
+                    a.fingerprint != b.fingerprint || a.employer != b.employer || a.payout != b.payout) break;
+            }
             notice = data.acceptCareerContract(shownOffer(offers));   // refusal text, or "" when frozen
             if (notice.empty()) { notice = "Contract frozen."; previewOffer() = 0; }
         }
