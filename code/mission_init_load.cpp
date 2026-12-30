@@ -237,14 +237,15 @@ void Mission::loadMissionFitOpord(MissionInitFrame& f) {
 	// NOT fopen). Gate MC2_BRAIN_MISSIONFIT_OPORD (default OFF). Populates the existing
 	// MechBrainRuntime patrol structures (BRAIN-OPORD-COREPATROL-1); the brain bundle drives them
 	// (the patrol FIELDS persist through later _ai.fit/tactic loaders, which only touch mode).
-	if (opordEnabled && authoredLoaded) {
+	if (opordEnabled && authoredLoaded && numWarriors) {
 		{
-			MissionFitBrain* mfBrains = static_cast<MissionFitBrain*>(malloc(sizeof(MissionFitBrain) * 128));
+			const int capacity = static_cast<int>(numWarriors);
+			MissionFitBrain* mfBrains = static_cast<MissionFitBrain*>(malloc(sizeof(MissionFitBrain) * capacity));
 			if (!mfBrains) {
 				mc2::content::error(mc2::content::Kind::MissionData, static_cast<const char*>(missionFileName), "mission order block allocation failed; AI orders not loaded");
 			}
 			if (mfBrains) {
-				int mfN = parseMissionFitBrains(authoredMissionText.c_str(), mfBrains, 128);
+				int mfN = parseMissionFitBrains(authoredMissionText.c_str(), mfBrains, capacity);
 				int mfPatrol = 0, mfGuard = 0, mfSentry = 0, mfEscort = 0, mfOther = 0;
 				for (int r = 0; r < mfN; ++r) {
 					const MissionFitBrain& b = mfBrains[r];
@@ -301,9 +302,8 @@ void Mission::loadMissionFitOpord(MissionInitFrame& f) {
 							rt->guardHold = true; rt->sentryAsleep = (rt->swPoweredDown == 1); ++mfSentry; break;
 						case 4: {   // Escort
 							int ei = b.primary.escortTargetIndex;
-							if (ei >= 1 && static_cast<unsigned long>(ei) <= numWarriors && MechWarrior::warriorList[ei] &&
-							    MechWarrior::warriorList[ei]->getVehicle())
-								rt->escortTargetWID = MechWarrior::warriorList[ei]->getVehicle()->getWatchID();
+							if (ei >= 1 && static_cast<unsigned long>(ei) <= numWarriors)
+								f.escortTarget[b.warriorIndex] = ei;
 							rt->escortMoving = true; rt->guardHold = true; ++mfEscort; break;
 						}
 						case 2: {   // MoveTo - move to destination once, then hold + engage
