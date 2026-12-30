@@ -22,6 +22,7 @@
 #include "save_staged.h"
 #include "menu_save.h"
 #include "logisticsdialog.h"
+#include "optionsscreenwrapper.h"
 #include <string_view>
 #include <chrono>
 #include "Gates/preferences_values.h"
@@ -50,10 +51,17 @@ static std::chrono::steady_clock::time_point lastAskableUpdate;
 template <class F> struct AtExit { F f; ~AtExit() { f(); } };
 template <class F> AtExit( F ) -> AtExit<F>;
 
+extern std::unique_ptr<OptionsScreenWrapper> optionsScreenWrapper;   // mechcmd2.cpp
+// The question uses the one shared LogisticsOKDialog, which the Options screen uses too: while Options is up, a close behaves as on main.
+static bool optionsOpen() { return optionsScreenWrapper && !optionsScreenWrapper->isDone(); }
+
 // Called by the window-close path in gameosmain.cpp: true = the request is kept and the pages ask the player.
 bool mc2_deferWindowClose( std::string_view )
 {
 	// update() stops running while the dev key StopSteps holds the sim: nobody would answer then.
+	// Never without a person at the PC (a scripted run answers nothing), as the question after a lost mission.
+	if ( ( gos_NoUserPresentRequested() && !mc2::gate::get<"MC2_SOAK_SCRIPTED_RESULTS">() ) || optionsOpen() )
+		return false;
 	if ( !resultPagesAskable || std::chrono::steady_clock::now() - lastAskableUpdate > std::chrono::milliseconds( 500 ) || !mission || mission->isActive() || !LogisticsOKDialog::instance() )
 		return false;
 	if ( closeAsk == CloseAsk::None )
@@ -515,6 +523,8 @@ long Logistics::update (void)
 		userInput->setMouseCursor( mState_LOGISTICS );
 	//Stop doing this every frame.  ONLY turn it on when we need to!!
 
+	if ( optionsOpen() )
+		closeAsk = CloseAsk::None, closeRequested = false;	// Options took the dialog: its answers are not ours
 	if ( missionResults && ( closeAsk != CloseAsk::None || closeRequested ) )
 	{
 		auto* ask = LogisticsOKDialog::instance();

@@ -346,6 +346,8 @@ TEST_CASE("1665 closing the game on the won mission's result pages finishes and 
     CHECK(blocked.find("promotePilot()") != std::string::npos);                  // any promoted pilot whose list has not run out may owe a pick
     CHECK(blocked.find("s_curPromotion") == std::string::npos);                  // not only the panel that is open this frame
     CHECK(logistics.find("lastAskableUpdate") != std::string::npos);             // a stopped update loop holds no close
+    CHECK(slice(logistics, "bool mc2_deferWindowClose(", "\n}").find("optionsOpen()") != std::string::npos);   // Options owns the shared dialog then
+    CHECK(slice(logistics, "bool mc2_deferWindowClose(", "\n}").find("gos_NoUserPresentRequested()") != std::string::npos);   // no person, no question
     REQUIRE_FALSE(slice(results, "void MissionResults::retryQuitSave()", "\n}").empty());
     CHECK(logistics.find("AtExit publishAskable") != std::string::npos);         // the close is held only while the pages are really up
     CHECK(readSource("GameOS/gameos/gameosmain.cpp").find("std::exchange(g_windowCloseSeen, false)") != std::string::npos);   // a signal still ends the game
