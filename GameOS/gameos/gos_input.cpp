@@ -393,6 +393,10 @@ bool padPointerNorm(float* nx, float* ny, bool* down) {
 void updateMouseState() {
     MouseInfo* mi = &g_mouse_info;
     g_script.tick();   // MC2_INPUT_SCRIPT: once per frame, before this frame's state is read
+    const auto oldPad = gos::gamepad::state().id;
+    Uint32 padButtons = 0;
+    for (int i = 0; i < MouseInfo::NUM_BUTTONS; ++i)
+        if (s_padSynth.mouse[i]) padButtons |= SDL_BUTTON_MASK(i + 1);
     stepGamepad(mi);
 
     Uint32 button_state = mc2::platform::InputMouseButtons();
@@ -414,6 +418,17 @@ void updateMouseState() {
     }
     for (int i = 0; i < MouseInfo::NUM_BUTTONS; ++i)
         if (s_padSynth.mouse[i]) button_state |= SDL_BUTTON_MASK(i + 1);
+    if (oldPad && oldPad != gos::gamepad::state().id) {
+        // Cancel only gestures that lost their last source with the old pad.
+        const Uint32 lost = padButtons & ~button_state;
+        for (int i = 0; i < MouseInfo::NUM_BUTTONS; ++i)
+            if (lost & SDL_BUTTON_MASK(i + 1)) mi->button_state_[i] = KS_FREE;
+#ifdef MC2_IMGUI
+        if ((lost & SDL_BUTTON_LMASK) && GImGui && GImGui->ActiveIdSource == ImGuiInputSource_Mouse &&
+            GImGui->ActiveIdMouseButton == 0)
+            ImGui::ClearActiveID();
+#endif
+    }
     button_state = g_pointer_capture.sample(button_state,
         capture::mouseButtonsReachGame({ s_imguiWantsMouse, s_imguiHoversMouse, s_gameModalActive }));
 

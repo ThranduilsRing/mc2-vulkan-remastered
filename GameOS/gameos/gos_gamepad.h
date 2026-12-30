@@ -40,6 +40,7 @@ struct State {
     bool connected = false;
     float lx = 0, ly = 0, rx = 0, ry = 0, lt = 0, rt = 0;
     uint32_t buttons = 0;
+    SDL_JoystickID id = 0;
 };
 
 // Rescale so the deadzone edge maps to 0 and full deflection to 1, then apply the curve; direction is preserved.

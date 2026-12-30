@@ -120,12 +120,13 @@ TEST_CASE("virtual pad: hotplug, poll, detach") {
     while (SDL_PollEvent(&e)) handleEvent(e);
     SDL_Joystick* ps = SDL_OpenJoystick(second);
     REQUIRE(ps != nullptr);
+    SDL_SetJoystickVirtualAxis(ps, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 32767);
     SDL_SetJoystickVirtualButton(ps, SDL_GAMEPAD_BUTTON_EAST, true);
     for (int i = 0; i < 2; ++i) { poll(); CHECK(state().buttons == 0); }
     // It does when something on it is pressed, and names its own buttons. The first pad gets back the same way, also by a trigger.
     SDL_SetJoystickVirtualButton(ps, SDL_GAMEPAD_BUTTON_NORTH, true);
     poll();
-    CHECK(state().buttons == (BTN_B | BTN_Y));
+    CHECK(state().buttons == BTN_Y);
     CHECK(std::string_view(sourceLabel(kSrcB)) == "Circle");
     CHECK(std::string_view(sourceLabel(kSrcLB)) == "LB");
     SDL_SetJoystickVirtualAxis(js, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 32767);
@@ -133,11 +134,24 @@ TEST_CASE("virtual pad: hotplug, poll, detach") {
     CHECK(state().buttons == 0);
     CHECK(state().lt > 0.9f);
     CHECK(std::string_view(sourceLabel(kSrcB)) != "Circle");
-    SDL_CloseJoystick(ps);
-    SDL_DetachVirtualJoystick(second);
-
     SDL_CloseJoystick(js);
     SDL_DetachVirtualJoystick(id);
+    while (SDL_PollEvent(&e)) handleEvent(e);
+    poll();
+    REQUIRE(state().id == second);
+    CHECK(firstSourceDown(state()) == -1);
+    poll();
+    CHECK(firstSourceDown(state()) == -1);
+    SDL_SetJoystickVirtualButton(ps, SDL_GAMEPAD_BUTTON_EAST, false);
+    SDL_SetJoystickVirtualAxis(ps, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, -32768);
+    poll();
+    SDL_SetJoystickVirtualButton(ps, SDL_GAMEPAD_BUTTON_EAST, true);
+    SDL_SetJoystickVirtualAxis(ps, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 32767);
+    poll();
+    CHECK(state().buttons == BTN_B);
+    CHECK(sourceDown(state(), kSrcRT));
+    SDL_CloseJoystick(ps);
+    SDL_DetachVirtualJoystick(second);
     while (SDL_PollEvent(&e)) handleEvent(e);
     poll();
     CHECK(openCount() == 0);

@@ -9,6 +9,8 @@ namespace gos::gamepad {
 namespace {
 struct Pad {
     SDL_Gamepad* g;
+    uint32_t blocked = 0;
+    bool blockLT = false, blockRT = false;
     uint32_t held = ~0u;   // what was held at the last poll; at first everything, so what is already down never counts as pressed
 };
 std::vector<Pad> s_pads;   // the one in use first
@@ -100,13 +102,27 @@ void poll() {
     for (size_t i = 0; i < s_pads.size(); ++i)   // every pad, each keeps its own held state
         if (pressed(s_pads[i])) used = std::min(used, i);
     if (used < s_pads.size()) std::swap(s_pads.front(), s_pads[used]);
+    // Remember binding sources held while inactive, including the pad we just left.
+    for (size_t i = 1; i < s_pads.size(); ++i) {
+        Pad& p = s_pads[i];
+        p.blocked = p.held;
+        p.blockLT = triggerValue(axis(p.g, SDL_GAMEPAD_AXIS_LEFT_TRIGGER), kTuning) > 0.5f;
+        p.blockRT = triggerValue(axis(p.g, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER), kTuning) > 0.5f;
+    }
+    Pad& pad = s_pads.front();
+    pad.blocked &= pad.held;
     SDL_Gamepad* g = s_pads.front().g;
+    s_state.id = SDL_GetGamepadID(g);
     s_state.connected = true;
     // SDL stick Y is +down; the state is +up.
     radialDeadzone(axis(g, SDL_GAMEPAD_AXIS_LEFTX), -axis(g, SDL_GAMEPAD_AXIS_LEFTY), kTuning, &s_state.lx, &s_state.ly);
     radialDeadzone(axis(g, SDL_GAMEPAD_AXIS_RIGHTX), -axis(g, SDL_GAMEPAD_AXIS_RIGHTY), kTuning, &s_state.rx, &s_state.ry);
     s_state.lt = triggerValue(std::max(axis(g, SDL_GAMEPAD_AXIS_LEFT_TRIGGER), 0.0f), kTuning);
     s_state.rt = triggerValue(std::max(axis(g, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER), 0.0f), kTuning);
+    pad.blockLT = pad.blockLT && sourceDown(s_state, kSrcLT);
+    pad.blockRT = pad.blockRT && sourceDown(s_state, kSrcRT);
+    if (pad.blockLT) s_state.lt = 0;
+    if (pad.blockRT) s_state.rt = 0;
     struct { SDL_GamepadButton sb; uint32_t b; } map[] = {
         {SDL_GAMEPAD_BUTTON_SOUTH, BTN_A}, {SDL_GAMEPAD_BUTTON_EAST, BTN_B}, {SDL_GAMEPAD_BUTTON_WEST, BTN_X},
         {SDL_GAMEPAD_BUTTON_NORTH, BTN_Y}, {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, BTN_LB},
@@ -117,7 +133,7 @@ void poll() {
         {SDL_GAMEPAD_BUTTON_RIGHT_STICK, BTN_RSTICK},
     };
     for (const auto& m : map)
-        if (SDL_GetGamepadButton(g, m.sb)) s_state.buttons |= m.b;
+        if ((pad.held & ~pad.blocked) & (1u << m.sb)) s_state.buttons |= m.b;
 }
 
 const State& state() { return s_state; }
