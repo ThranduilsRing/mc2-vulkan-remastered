@@ -97,16 +97,50 @@ inline void needs(const std::filesystem::path& root, std::string_view id, std::s
             if (const auto ids = split(dep.get<std::string>()); ids.size() == 1 && out.insert(ids.front()).second) needs(root, ids.front(), out);
 }
 // The first pack the mod.json of `id` asks for (closure) whose data folder is not installed; empty when all are there.
-inline std::string missingNeed(const std::filesystem::path& root, std::string_view id) {
+// A release marker counts only when the archives it names are on disk (the VFS mounts by the same names, mclib/vfs_index.cpp).
+inline bool markerPayloadThere(const std::filesystem::path& dir, const std::filesystem::path& paks, bool& marked) {
+    const auto numbered = [](std::string_view n, std::string_view prefix) {
+        return n.starts_with(prefix) && n.size() > prefix.size() && n.find_first_not_of("0123456789", prefix.size()) == std::string_view::npos;
+    };
+    std::error_code ec;
+    bool there = true;
+    if (std::ifstream shared(dir / ".release-shared"); shared) {
+        marked = true;
+        for (std::string unit; shared >> unit; )
+            if (numbered(unit, "shared-") && !std::filesystem::is_regular_file(paks / (unit + ".mc2pak"), ec)) there = false;
+    }
+    if (std::ifstream packs(dir / ".release-packs"); packs) {
+        marked = true;
+        for (std::string name; packs >> name; ) {
+            if (!name.ends_with(".mc2pak")) continue;
+            name.resize(name.size() - 7);
+            if (name == "mod" || numbered(name, "mod-")) there &= std::filesystem::is_regular_file(dir / (name + ".mc2pak"), ec);
+            else if (name.starts_with("paks/shared-")) there &= std::filesystem::is_regular_file(paks.parent_path() / (name + ".mc2pak"), ec);
+        }
+    }
+    return there;
+}
+// The first pack the mod.json of `id` asks for (closure) whose payload is not installed; empty when all are there. `paks` is the shared
+// archive folder the release markers name.
+inline std::string missingNeed(const std::filesystem::path& root, std::string_view id, const std::filesystem::path& paks = {}) {
     std::set<std::string> wanted;
     needs(root, id, wanted);
+    const auto sharedPaks = paks.empty() ? root.parent_path() / "paks" : paks;
     std::error_code ec;
     for (const auto& pack : wanted) {
-        // The VFS also mounts a pack that ships only packed data (mod*.mc2pak) or the release-shared marker.
-        bool there = std::filesystem::is_directory(root / pack / "data", ec) || std::filesystem::exists(root / pack / ".release-shared", ec) ||
-                     std::filesystem::exists(root / pack / ".release-packs", ec);
-        for (std::filesystem::directory_iterator it(root / pack, ec), end; !there && it != end && !ec; it.increment(ec))
-            there = it->path().extension() == ".mc2pak";
+        // The VFS also mounts a pack that ships only packed data (mod*.mc2pak) or the release markers: a marker is judged by its archives.
+        bool marked = false;
+        bool there = markerPayloadThere(root / pack, sharedPaks, marked);
+        if (!marked) {
+            there = false;
+            ec.clear();
+            // A bare data/ folder counts only when it holds a file.
+            for (std::filesystem::recursive_directory_iterator it(root / pack / "data", ec), end; !there && it != end && !ec; it.increment(ec))
+                there = it->is_regular_file(ec);
+            ec.clear();
+            for (std::filesystem::directory_iterator it(root / pack, ec), end; !there && it != end && !ec; it.increment(ec))
+                there = it->path().extension() == ".mc2pak";
+        }
         if (!there) return pack;
     }
     return {};

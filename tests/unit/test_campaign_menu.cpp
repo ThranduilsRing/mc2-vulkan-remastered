@@ -70,11 +70,23 @@ TEST_CASE("campaign menu/a campaign whose declared pack folder is gone names it 
     fs::remove_all(root);
     fs::create_directories(root / "camp");
     fs::create_directories(root / "mw4_mechs" / "data");
+    std::ofstream(root / "mw4_mechs" / "data" / "a.txt") << "x";
     std::ofstream(root / "camp" / "mod.json") << R"({"dependencies":["mw4_mechs","mw4_objects"]})";
     CHECK(mc2::mods::missingNeed(root, "camp") == "mw4_objects");
     fs::create_directories(root / "mw4_objects" / "data");
+    CHECK(mc2::mods::missingNeed(root, "camp") == "mw4_objects");   // a bare data/ folder with no file is not content
+    std::ofstream(root / "mw4_objects" / "data" / "b.txt") << "x";
     CHECK(mc2::mods::missingNeed(root, "camp").empty());
     CHECK(mc2::mods::missingNeed(root, "").empty());
+    // A release marker counts only while the archive it names is on disk, whatever data/ holds.
+    std::ofstream(root / "mw4_objects" / ".release-packs") << "mod.mc2pak\npaks/shared-1.mc2pak\n";
+    CHECK(mc2::mods::missingNeed(root, "camp") == "mw4_objects");
+    std::ofstream(root / "mw4_objects" / "mod.mc2pak") << "x";
+    const auto paks = root / "paks";
+    CHECK(mc2::mods::missingNeed(root, "camp", paks) == "mw4_objects");   // the shared archive it names is still gone
+    fs::create_directories(paks);
+    std::ofstream(paks / "shared-1.mc2pak") << "x";
+    CHECK(mc2::mods::missingNeed(root, "camp", paks).empty());
     fs::remove_all(root);
 }
 
