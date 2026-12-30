@@ -258,6 +258,14 @@ struct FitIniFile {
         out = std::stol(value->second);
         return NO_ERR;
     }
+    long readIdBoolean(std::string_view key, bool& out) {
+        const auto block = blocks.find(current);
+        if (block == blocks.end()) return INVALID_FILE_NAME;
+        const auto value = block->second.find(std::string(key));
+        if (value == block->second.end()) return INVALID_FILE_NAME;
+        out = value->second == "1";
+        return NO_ERR;
+    }
     long create(const char*) { return NO_ERR; }
     void writeBlock(const char*) { ++writes; }
     void close() {}
@@ -273,6 +281,7 @@ std::optional<std::string> readPlain(FitIniFile& file, const char* key) {
 }
 namespace mc2purchase {
 bool sameStem(std::string_view a, std::string_view b) { return ir::sameChassis(a, b); }
+std::string chassisSource(std::string_view) { return {}; }
 }
 namespace mc2 {
 namespace logistics_save = ::mc2::logistics_save;
@@ -334,6 +343,7 @@ struct Variant {
     bool designer = true;
     Chassis chassis;
     const char* getFileName() const { return fileName.c_str(); }
+    const char* getName() const { return "Stock"; }
     bool isDesignerMech() const { return designer; }
     const Chassis* getChassis() const { return &chassis; }
     long save(FitIniFile& file, int) { file.writeBlock("Variant"); return NO_ERR; }
@@ -446,6 +456,7 @@ struct LogisticsData {
         return {};
     }
     std::expected<void, long> readSavedVariants(FitIniFile&, VARIANT_LIST&, std::vector<LayoutNote>&);
+    std::string firstUnrestorableMech(FitIniFile&, const VARIANT_LIST&);
     std::expected<void, long> preflightModCampaignSave(FitIniFile&);
     std::expected<void, long> load(FitIniFile&);
     void setRules(int value) { currentRules = value; }
@@ -557,16 +568,26 @@ TEST_CASE("refused campaign: invalid variants are refused before any rebuild") {
     CHECK(f.live.savedChassisWanted == std::vector<std::string>{"oldchassis"});
 }
 
-TEST_CASE("refused campaign: inventory-only missing mech remains a dropped-mech load") {
+TEST_CASE("refused campaign: an owned mech the catalog cannot give back refuses the load before any commit (1737)") {
+    namespace fs = std::filesystem;
     Fixture f;
     auto file = saved("nosuchmech", false);
-    REQUIRE(f.live.load(file).has_value());
-    CHECK(f.live.rebuilds == 1);
-    CHECK(f.live.commits == 1);
-    CHECK(LogisticsData::probes == 0);
-    // The production inventory decision still reports the missing mech.
-    const auto decision = ir::decide({"nosuchmech", std::string(""), "Ghost", true}, catalog());
-    CHECK(decision.kind == ir::Match::Dropped);
+    std::string expected = "'Mech  (nosuchmech)";
+    SUBCASE("no PurchasePack") {}
+    SUBCASE("a compat pack") { file.blocks["Inventory0"]["PurchasePack"] = "mc2x-compat"; }
+    SUBCASE("an installed pack folder whose chassis data is gone") {
+        file.blocks["Inventory0"]["PurchasePack"] = "gonepack1737#scratch";
+        expected = "gonepack1737";
+        fs::create_directories("mods/gonepack1737");
+    }
+    CHECK(f.live.load(file) == std::unexpected(CAMPAIGN_SAVE_PACK_MISSING));
+    CHECK(missingPackName() == expected);
+    CHECK(f.live.commits == 0);
+    CHECK(f.live.savedChassisWanted == std::vector<std::string>{"oldchassis"});
+    CHECK(LogisticsData::instance == &f.live);
+    std::error_code ec;
+    fs::remove_all("mods/gonepack1737", ec);
+    fs::remove("mods", ec);   // only if it is empty
 }
 
 TEST_CASE("refused campaign: existing and pending catalogs need no probe") {

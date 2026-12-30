@@ -1247,7 +1247,7 @@ void Mission::load (mc2::czstring loadFileName)
 			else if (s_stagingIoFailed)
 				mc2::fmt::to_buf(message, "Quick Load could not write its temporary file. The save is fine; the current mission goes on.");
 			else if (f.campaignRefused && !missingPackName().empty())
-				mc2::fmt::to_buf(message, "This saved game needs the pack folder '{}', which is not installed. The save was not changed.", missingPackName());
+				mc2::fmt::to_buf(message, "{}", missingPackSentence(false));
 			else if (f.campaignRefused)
 				mc2::fmt::to_buf(message, "This saved game could not be loaded: its campaign file is missing or damaged.");
 			else if (f.otherMissionRefused)

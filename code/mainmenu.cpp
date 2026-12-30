@@ -1377,7 +1377,7 @@ void MainMenu::update()
 					file.close();
 					static std::string packRefusal;   // the dialog keeps the pointer
 					if ( savedLoad.error() == CAMPAIGN_SAVE_PACK_MISSING )
-						packRefusal = "This saved game needs the pack folder '" + missingPackName() + "', which is not installed. Install it and load again. The save was not changed.";
+						packRefusal = missingPackSentence( true );
 					showCampaignRefusal( bHostLeftDlg, savedLoad.error() == CAMPAIGN_SAVE_PACK_MISSING
 						? packRefusal.c_str()
 						: savedLoad.error() == CAMPAIGN_SAVE_FINISHED

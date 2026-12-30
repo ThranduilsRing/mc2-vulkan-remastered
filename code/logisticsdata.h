@@ -153,6 +153,7 @@ public:
 	// A quickload's check before the running mission is torn down: the saved custom variants read against the live catalogue into
 	// throwaway lists. A save that needs a catalogue rebuild is checked by preflightModCampaignSave instead.
 	static std::expected<void, long> probeSavedVariants(FitIniFile& file);
+	std::string firstUnrestorableMech(FitIniFile& file, const VARIANT_LIST& savedVariants);   // "" = every owned mech comes back; else what missingPackName() takes
 
 	// Game rules of the running campaign / skirmish (code/game_rules.h). Editable between missions; the next mission start publishes the
 	// snapshot mc2::rules::current(). There is no campaign dirty flag: the next save carries the new rules.

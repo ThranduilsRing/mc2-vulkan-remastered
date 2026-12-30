@@ -417,6 +417,7 @@ static bool savedPurchaseAll(FitIniFile& file)
 
 std::expected<void, long> LogisticsData::validateCampaignSave(FitIniFile& file)
 {
+	missingPackName().clear();   // a refusal never names the pack of an earlier attempt
 	long result = file.seekBlock( "Version" );
 	if (result != NO_ERR)
 	{
@@ -533,6 +534,14 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 	{
 		savedChassisWanted = std::move(previousWanted);
 		return staged;
+	}
+	// An owned mech the catalog cannot give back would be dropped, and the next save would keep the smaller roster: refuse before anything changes.
+	if (auto lost = firstUnrestorableMech(file, savedVariants); !lost.empty())
+	{
+		MC2_LOG(Io, Error, "logistics: the save owns a mech that cannot be restored ({}); refusing the load, the save is unchanged", lost);
+		missingPackName() = std::move(lost);
+		savedChassisWanted = std::move(previousWanted);
+		return std::unexpected(CAMPAIGN_SAVE_PACK_MISSING);
 	}
 
 	if (!missionInfo)
@@ -784,6 +793,37 @@ std::expected<void, long> LogisticsData::probeSavedVariants(FitIniFile& file)
 	VARIANT_LIST scratchVariants;
 	std::vector<LayoutNote> scratchNotes;
 	return live.readSavedVariants(file, scratchVariants, scratchNotes);
+}
+
+std::string LogisticsData::firstUnrestorableMech(FitIniFile& file, const VARIANT_LIST& savedVariants)
+{
+	namespace ir = mc2::inventory_restore;
+	std::vector<ir::Candidate> candidates;
+	for (const VARIANT_LIST* list : std::initializer_list<const VARIANT_LIST*>{&variants, &savedVariants})
+		for (const auto& v : *list)
+			candidates.push_back({ mc2purchase::chassisSource(v->getFileName()), v->getFileName(), v->getName(), v->isDesignerMech() });
+	long entries = 0;
+	file.seekBlock("General");
+	file.readIdLong("InventoryCount", entries);
+	entries = mc2::logistics_save::clampSavedCount(entries).value;
+	for (long i = 0; i < entries; ++i)
+	{
+		if (file.seekBlock(std::format("Inventory{}", i).c_str()) != NO_ERR)
+			continue;
+		ir::Saved saved;
+		saved.variant = objective_text::readPlain(file, "Variant").value_or(std::string());
+		saved.chassis = objective_text::readPlain(file, "Chassis").value_or(std::string());
+		saved.pack = objective_text::readPlain(file, "PurchasePack");
+		bool designerFlag = false;
+		if (file.readIdBoolean("Designer", designerFlag) == NO_ERR)
+			saved.designer = designerFlag;
+		if (saved.chassis.empty() || ir::decide(saved, candidates).kind != ir::Match::Dropped)
+			continue;
+		if (saved.pack && !saved.pack->empty() && !ir::compatPack(*saved.pack))
+			return saved.pack->substr(0, saved.pack->find('#'));
+		return "'Mech " + saved.variant + " (" + ir::chassisStem(saved.chassis) + ")";
+	}
+	return {};
 }
 
 std::expected<void, long> LogisticsData::preflightModCampaignSave(FitIniFile& file)

@@ -19,6 +19,13 @@ inline constexpr long CAMPAIGN_SAVE_FINISHED = -4;
 inline constexpr long CAMPAIGN_SAVE_OTHER_LAYOUT = -3;   // the campaign file has other groups than the one this save was made with
 inline constexpr long CAMPAIGN_SAVE_PACK_MISSING = -5;   // the save needs a mod pack folder that is not installed; its name is in missingPackName()
 inline std::string& missingPackName() { static std::string name; return name; }
+// missingPackName() holds a pack folder, or "'Mech <variant> (<chassis>)" when no folder is named. The refusal sentence takes the same fork.
+inline std::string missingPackSentence(bool installHint) {
+	const std::string& name = missingPackName();
+	if (name.starts_with("'Mech "))
+		return "This saved game needs the " + name + ", whose pack is not installed. The save was not changed.";
+	return "This saved game needs the pack folder '" + name + "', which is not installed. " + (installHint ? "Install it and load again. " : "") + "The save was not changed.";
+}
 inline constexpr int INVALID_SKILL = 1004;
 inline constexpr int WRONG_PARAMS = 1005;
 inline constexpr int NOT_ENOUGH_RESOURCE_POINTS = 1006;
