@@ -257,6 +257,11 @@ long TG_TypeShape::ParseASEFile (BYTE *aseBuffer, mc2::czstring fileName)
 			faceData += strlen(faceId);
 			if (!readNumber(faceData, numberData, sizeof(numberData)))
 				return refuse(ASE_NUM_TVFACES);
+			if (atol(numberData) == 0)
+				textureVertices = nullptr;
+		}
+		if (faceData && textureVertices)
+		{
 	
 			glm::vec3 tVFaces;
 	
@@ -412,6 +417,11 @@ long TG_TypeShape::ParseASEFile (BYTE *aseBuffer, mc2::czstring fileName)
 			faceData += strlen(faceId);
 			if (!readNumber(faceData, numberData, sizeof(numberData)))
 				return refuse(ASE_NUM_CVFACES);
+			if (atol(numberData) == 0)
+				colourVertices = nullptr;
+		}
+		if (faceData && colourVertices)
+		{
 
 			glm::vec3 cVFaces;
 
