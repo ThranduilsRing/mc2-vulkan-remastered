@@ -169,9 +169,13 @@ std::uint32_t GetKey()
 
     // The character the key types on the player's own layout; Shift counts, Caps Lock does not.
     SDL_Keymod modifiers = SDL_KMOD_NONE;
-    if (keyboard->last_state_[SDL_SCANCODE_LSHIFT] != 0 || keyboard->last_state_[SDL_SCANCODE_RSHIFT] != 0)
+    const auto down = [keyboard](SDL_Scancode key) {
+        const auto state = keyboard->last_state_[key];
+        return state == KEY_PRESSED || state == KEY_HELD;
+    };
+    if (down(SDL_SCANCODE_LSHIFT) || down(SDL_SCANCODE_RSHIFT))
         modifiers = SDL_KMOD_SHIFT;
-    if (keyboard->last_state_[SDL_SCANCODE_RALT] != 0)
+    if (down(SDL_SCANCODE_RALT))
         modifiers |= SDL_KMOD_MODE;   // AltGr
     SDL_Keycode keycode = SDL_GetKeyFromScancode(sdlScancode, modifiers, false);
     if (keycode > 127 && (modifiers & SDL_KMOD_MODE))
