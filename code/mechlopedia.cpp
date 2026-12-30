@@ -644,7 +644,11 @@ namespace {
 void cleanLegacyDescription( std::string& text )
 {
 	std::erase( text, '\\' );
-	std::replace( text.begin(), text.end(), '/', '\n' );
+	// A slash is a line break unless it sits inside a word or number ("AC/10", "assault/siege").
+	const auto alnum = []( char ch ) { return std::isalnum( static_cast<unsigned char>( ch ) ) != 0; };
+	for ( size_t i = 0; i < text.size(); ++i )
+		if ( text[i] == '/' && !( i > 0 && i + 1 < text.size() && alnum( text[i - 1] ) && alnum( text[i + 1] ) ) )
+			text[i] = '\n';
 }
 
 } // namespace
