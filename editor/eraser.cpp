@@ -41,7 +41,8 @@ Action* Eraser::endPaint()
 	Action* pRetAction = nullptr;
 	if (pCurAction)
 	{
-		if ( !pCurAction->vertexInfoList.empty() || !pCurAction->bldgAction.objInfoPtrList.empty() )
+		if ( !pCurAction->vertexInfoList.empty() || !pCurAction->bldgAction.objInfoPtrList.empty()
+			|| !pCurAction->mineAction.mineInfoList.empty() )
 		{
 			pRetAction = pCurAction;
 		}
@@ -117,20 +118,15 @@ bool Eraser::paint( glm::vec3& worldPos, int screenX, int screenY )
 			return true;
 		}
 
-		if ( GameMap && GameMap->getMine( cellRow, cellCol ) )
-		{
-			GameMap->setMine( cellRow, cellCol, 0 );
-		}
-		
+		const bool erasedMine = pCurAction->eraseMine(cellRow, cellCol);
+
 		long terrainType = land->getTerrain(tileRow, tileCol);
 		if (isCementType(terrainType))
 		{
 			land->setTerrain(tileRow, tileCol, DEFAULT_TERRAIN);
 		}
+		return erasedMine;
 	}
-
-	return false;
-
 }
 bool Eraser::canPaint( glm::vec3& worldPos, int screenX, int screenY, int flags )
 {
@@ -245,7 +241,7 @@ Action* Eraser::applyToSelection()
 						{
 							long cellRow = j * MAPCELL_DIM + jcell;
 							long cellCol = i * MAPCELL_DIM + icell;
-							GameMap->setMine(cellRow,cellCol,0);
+							pRetAction->eraseMine(cellRow, cellCol);
 						}
 					}
 				}
@@ -254,6 +250,17 @@ Action* Eraser::applyToSelection()
 	}
 
 	return pRetAction;
+}
+
+bool Eraser::EraserAction::eraseMine(int row, int col)
+{
+	if (!GameMap) return false;
+	const auto mine = GameMap->getMine(row, col);
+	if (!mine) return false;
+	MineBrush::MineAction::CTileMineInfo info{row, col, mine};
+	mineAction.AddChangedTileMineInfo(info);
+	GameMap->setMine(row, col, 0);
+	return true;
 }
 
 bool Eraser::EraserAction::undo()
@@ -266,6 +273,7 @@ bool Eraser::EraserAction::undo()
 	{
 		bRetVal = teamsAction.undo() && bRetVal;
 	}
+	bRetVal = mineAction.undo() && bRetVal;
 	bRetVal = ActionPaintTile::undo() && bRetVal;
 	return bRetVal;
 }
@@ -280,6 +288,7 @@ bool Eraser::EraserAction::redo()
 	}
 	bRetVal = linkAction.redo() && bRetVal;
 	bRetVal = bldgAction.undo() && bRetVal;
+	bRetVal = mineAction.redo() && bRetVal;
 	bRetVal = ActionPaintTile::undo() && bRetVal;
 	return bRetVal;
 
