@@ -482,13 +482,14 @@ void MPLoadMap::seedFromCampaign()
 							     mc2::logistics_save::clampSavedCount( count ).outOfRange )
 								continue;
 
+							long ordinal = 0;	// the campaign loader skips missing mission blocks, and a save indexes the blocks that remain
 							for ( int j = 0; j < count; j++ )
 							{
-								if ( i == group && !completed.contains( j ) )
-									continue;
 								mc2::fmt::to_buf(blockName, "Group{:d}Mission{:d}", mc2::fmt::as_i32(i), mc2::fmt::as_i32(j));
 								if ( NO_ERR == campaignFile.seekBlock( blockName ) )
 								{
+									if ( i == group && !completed.contains( ordinal++ ) )
+										continue;
 									char tmpFileName[255] = {};
 									const long fileNameResult = campaignFile.readIdString( "FileName", tmpFileName, 255 );
 									if ( !mc2::mpui::fitStringUsable( fileNameResult, std::string_view( tmpFileName, sizeof(tmpFileName) ) ) )

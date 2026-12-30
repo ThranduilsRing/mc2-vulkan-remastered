@@ -653,7 +653,7 @@ std::string lobbyReadText(const char* what) {
     return text.find("exceeds") != text.npos || text.find("oversized") != text.npos ? std::string(restartText) : std::string(text);
 }
 std::string lobbyStopText(const SessionStopped& stopped) {
-    return stopped.reason.empty() ? std::string(restartText) : lobbyReadText(stopped.reason.c_str());
+    return stopped.reason.empty() ? std::string(restartText) : stopped.reason;   // the reason as it was: no substring guess at a limit text
 }
 bool lobbyConnected() { return lobbyTransport && lobbyTransport->connected() && lobby.error.empty(); }
 namespace {
@@ -1657,6 +1657,8 @@ void testLobbyMountFailure() {
 void testLobbyReadFailure() {
     CHECK(lobbyReadText("simulation data exceeds transfer limit") == restartText);
     CHECK(lobbyReadText(testHookText) == testHookText);
+    CHECK(lobbyStopText(SessionStopped{"cannot read data/oversized_vehicle.fit"}) == "cannot read data/oversized_vehicle.fit");
+    CHECK(lobbyStopText(SessionStopped{}) == restartText);
     const auto previous = userDirectory;
     previousUserDirectory = previous;
     userDirectory = previous / "mp-test-redirect";
