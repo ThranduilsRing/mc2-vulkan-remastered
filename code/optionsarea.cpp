@@ -1115,13 +1115,16 @@ void OptionsGraphics::drawPanel()
 						ImGui::SetNextItemWidth(colW - labelW - appliesW);
 					const auto sliderFloat = [&]( float& value, float lo, float hi, auto&& text ) {
 						const float valueW = ImGui::CalcTextSize( "00000 nits" ).x + 4.f * kx;
-						ImGui::SetNextItemWidth( std::max( 1.f, colW - labelW - ( showApplies ? appliesW : 0.f ) - valueW ) );
+						// The slider keeps a usable travel: in a narrow column (small screen, large text) the value drops to its own line.
+						const float room = colW - labelW - ( showApplies ? appliesW : 0.f );
+						const bool stacked = room - valueW < 120.f * kx;
+						ImGui::SetNextItemWidth( std::max( 1.f, stacked ? room : room - valueW ) );
 						// A typed value (Ctrl-click) is held to the slider range; a non-finite one falls to the low end.
 						const bool moved = ImGui::SliderFloat( "##v", &value, lo, hi, "", ImGuiSliderFlags_AlwaysClamp );
 						if ( !std::isfinite( value ) ) value = lo;
 						char shown[32];
 						text( value, shown, sizeof shown );
-						ImGui::SameLine( 0.f, 4.f * kx );
+						if ( !stacked ) ImGui::SameLine( 0.f, 4.f * kx );
 						ImGui::AlignTextToFramePadding();
 						ImGui::TextUnformatted( shown );
 						return moved;
