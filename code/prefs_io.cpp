@@ -119,6 +119,10 @@ int CPrefs::load(mc2::czstring name) {
     FitIniFile file;
     if (!sourceText_.empty() && file.open(sourceText_.data(), static_cast<int>(sourceText_.size())) == NO_ERR) {
         mc2::options::loadPreferences(file, *this);
+        if (const auto raw = mc2::options::cfg::get(sourceText_, "AudioDevice"); raw && raw->starts_with('"') && raw->ends_with('"')) {
+            const auto device = mc2::earlycfg::stringValue(*raw);
+            if (device.size() < sizeof(audioDevice)) std::memcpy(audioDevice, device.c_str(), device.size() + 1);
+        }
         mc2::rules::loadCfgText(gameRules, sourceText_);
 #ifndef VIEWER
         loadPreferenceHotKeys(file);

@@ -551,6 +551,12 @@ struct FsInstall {
 
 std::string cfgWith(const char* body) { return std::string("FITini\r\n[MechCommander2]\r\n") + body + "FITend\r\n"; }
 
+TEST_CASE("Preferences/Options and startup agree on the first quoted audio device") {
+    FsInstall install(cfgWith("st AudioDevice = \"Desk \"USB\"\"\r\nst AudioDevice = \"\"\r\n"));
+    CHECK(std::string(prefs.audioDevice) == "Desk \"USB\"");
+    CHECK(mc2::earlycfg::parseStartup(FsInstall::readText()).audioDevice == prefs.audioDevice);
+}
+
 // One process lifetime over FakeSdl. The renderer's whole fullscreen state is the production FsState (what gos_render.cpp's g_fs is): create, show,
 // resize, toggle, deferred entry, hook and saved size are calls on it, as in the renderer. CPrefs::modeFailed / savedFullscreenSize are the hook's
 // body and the saved size, early_cfg.h's setStartupPick the startup pick. What the unit binary cannot run (the SDL ops, and the one-line calls from
