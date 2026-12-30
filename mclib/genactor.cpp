@@ -385,8 +385,10 @@ void GenericAppearance::setObjStatus (long oStatus)
 					
 					if (fileExists(textureName))
 					{
-						DWORD gosTextureHandle = mc2::textures::load(textureName,gos_Texture_Solid,gosHint_DisableMipmap | gosHint_DontShrink);
+						const bool alpha = !S_strnicmp(txmName, "a_", 2);
+						DWORD gosTextureHandle = mc2::textures::load(textureName,alpha ? gos_Texture_Alpha : gos_Texture_Solid,gosHint_DisableMipmap | gosHint_DontShrink);
 						genShape->SetTextureHandle(i,gosTextureHandle);
+						genShape->SetTextureAlpha(i,alpha);
 					}
 					else
 					{
