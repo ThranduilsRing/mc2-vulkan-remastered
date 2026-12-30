@@ -627,6 +627,28 @@ TEST_CASE("game rules: campaign mod conflicts and campaign-only ladder selection
     fs::remove_all(root);
 }
 
+TEST_CASE("game rules: one numbered shared archive named by two manifest formats is not a conflict") {
+    const fs::path top = "game_rules_shared_part_fixture", root = top / "mods";
+    fs::remove_all(top);
+    fs::create_directories(root / "a");
+    fs::create_directories(root / "b");
+    fs::create_directories(top / "paks");
+    std::ofstream(root / "a/mod.json") << R"({"id":"a"})";
+    std::ofstream(root / "b/mod.json") << R"({"id":"b"})";
+    std::ofstream(root / "a/.release-packs") << "paks/shared-5-2.mc2pak\n";
+    std::ofstream(root / "b/.release-shared") << "shared-5\n";
+    std::string error;
+    for (const char* name : {"shared-5", "shared-5-2"}) {
+        mc2::vfs::PakWriter writer((top / "paks" / (std::string(name) + ".mc2pak")).string(), {{"unit", "0000000000000000", 0, 0}});
+        REQUIRE(writer.add(std::string("data/") + name + ".fit", "unit", std::vector<uint8_t>{'x'}, &error));
+        REQUIRE(writer.finish(&error));
+    }
+    const auto addons = mc2::mods::catalogue(root);
+    REQUIRE(addons.size() == 2);
+    CHECK(mc2::mods::conflict(addons[0], addons, "b").empty());
+    fs::remove_all(top);
+}
+
 TEST_CASE("game rules: the legacy save migration never auto-mounts Remastered Buildings (Classic buildings stay the default on load)") {
     // A save or mission with no Mods selection migrates every add-on older builds auto-mounted; remastered-buildings is opt-in only.
     CHECK_FALSE(mc2::mods::legacyAutoMounted("remastered-buildings"));

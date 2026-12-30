@@ -38,10 +38,14 @@ inline std::set<std::string> files(const std::filesystem::path& root, std::strin
         }
     };
     std::error_code ec;
-    const auto parts = [&](const std::filesystem::path& stem) {
+    const auto parts = [&](const std::filesystem::path& stem, const std::string& shared) {
         for (unsigned part = 1; ; ++part) {
             const auto path = stem.string() + (part == 1 ? "" : "-" + std::to_string(part)) + ".mc2pak";
-            if (std::filesystem::is_regular_file(path, ec)) archive(path);
+            if (std::filesystem::is_regular_file(path, ec)) {
+                // Same owner name as the .release-packs route gives this archive, so one archive never conflicts with itself.
+                if (!shared.empty()) owner = shared + (part == 1 ? "" : "-" + std::to_string(part));
+                archive(path);
+            }
             else if (part > 1) break;
         }
     };
@@ -65,11 +69,10 @@ inline std::set<std::string> files(const std::filesystem::path& root, std::strin
             }
         }
     } else {
-        parts(dir / "mod");
+        parts(dir / "mod", "");
         std::ifstream shared(dir / ".release-shared");
         for (std::string unit; shared >> unit; ) if (unit.starts_with("shared-") && digits(unit.substr(7))) {
-            owner = "paks/" + unit;
-            parts(root.parent_path() / owner);
+            parts(root.parent_path() / "paks" / unit, "paks/" + unit);
         }
     }
     owner = id;
