@@ -429,6 +429,20 @@ TEST_CASE("mechlab loc #82: migration keeps both weapons when first-fit region c
     checkInvariants(c, in, r);
 }
 
+TEST_CASE("mechlab migration tries another cell in the same region") {
+    mc2pkg::PackageChassis c;
+    c.payload = 10.f;
+    c.regions = {{"A", 0, 0, 3, 3}};
+    for (int i = 0; i < 4; ++i)
+        c.hardpoints.push_back({"A.Energy." + std::to_string(i), "A", E});
+    const auto h = grid(7, 7, 2, 1, E, 156, 1.f);
+    const auto v = grid(7, 7, 1, 2, E, 156, 1.f);
+    const std::vector<LoadoutItem> in = {h, h, v, v};
+    const auto r = migrateLoadout(c, in);
+    CHECK(r.dropped == 0);
+    checkInvariants(c, in, r);
+}
+
 // Item 1586: UNDO walks back every step of a lab session; parts, places and money end where they began.
 namespace {
 struct LabState {

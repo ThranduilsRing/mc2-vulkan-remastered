@@ -323,6 +323,7 @@ inline LoadoutResult solveLoadout(const mc2pkg::PackageChassis& c, const std::ve
         std::vector<Choice> cur, best;
         bool haveBest = false;
         int budget = 20000;
+        bool allCells = false;
         std::function<void(size_t)> dfs = [&](size_t k) {
             if (budget <= 0 || (haveBest && best.size() == todo.size())) return;
             --budget;
@@ -337,16 +338,29 @@ inline LoadoutResult solveLoadout(const mc2pkg::PackageChassis& c, const std::ve
             for (size_t ri = 0; ri < c.regions.size(); ++ri) {
                 const Explained e = explain(c, existing, cd, static_cast<int>(ri));
                 if (e.reason != Reason::Legal) continue;
-                mc2pkg::Placed placed = p;
-                placed.x = e.x; placed.y = e.y;
-                existing.push_back(placed);
-                cur.push_back({todo[k], e.x, e.y});
-                dfs(k + 1);
-                cur.pop_back();
-                existing.pop_back();
+                const auto& region = c.regions[ri];
+                for (int y = e.y; y + p.h <= region.y + region.h; ++y) {
+                    for (int x = y == e.y ? e.x : region.x; x + p.w <= region.x + region.w; ++x) {
+                        if (budget <= 0 || (haveBest && best.size() == todo.size())) return;
+                        if (!cellsFree(existing, x, y, p.w, p.h)) continue;
+                        mc2pkg::Placed placed = p;
+                        placed.x = x; placed.y = y;
+                        if (mc2pkg::checkAdd(c, existing, placed) != mc2pkg::Verdict::Legal) continue;
+                        existing.push_back(placed);
+                        cur.push_back({todo[k], x, y});
+                        dfs(k + 1);
+                        cur.pop_back();
+                        existing.pop_back();
+                        if (!allCells) break;
+                    }
+                    if (!allCells) break;
+                }
             }
             dfs(k + 1);   // this weapon stays unplaced
         };
+        dfs(0);
+        allCells = true;   // second pass: every legal cell of a region, not only the first
+        budget = 20000;
         dfs(0);
         for (const Choice& ch : best) place(ch.item, ch.x, ch.y);
     }
