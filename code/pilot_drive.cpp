@@ -208,7 +208,9 @@ BattleMech* pickOnlyMech() {
 	if (g.onlySeatPart >= 0) kept = g.onlySeatPart;
 	else if (loadedWid) {
 		if (GameObjectPtr o = ObjectManager ? ObjectManager->getByWatchID(loadedWid) : nullptr) kept = static_cast<int>(o->getPartId());
+		else g.onlySeatWid = loadedWid;   // Keep the missing seat through the input and simulation picks.
 	}
+	if (g.onlySeatWid && !kept) return nullptr;
 	const auto id = pickOnlySeat({c, static_cast<std::size_t>(n)}, kept);
 	const auto found = std::find_if(c, c + n, [&id](const MechCand& k) { return id && k.id == *id; });
 	if (kept && id && *id == *kept) { g.onlySeatPart = *kept; if (loadedWid && !g.onlySeatWid) g.onlySeatWid = loadedWid; }   // a seat found again after a load stays the seat of this session
@@ -566,8 +568,7 @@ int cooledHeat(const BattleMech* m, int heat, int cap) {
 	return mc2::heat::dissipate(heat, coolingCapacity(cap, m->chassisHeatPoints, g.sinkPercent), 20);
 }
 
-// Fire what the held group buttons ask for at the current aim point; heat is charged per shot, shutdown at capacity.
-void fireHeld(BattleMech* m, const Aim& aim) {
+int coolCockpit(BattleMech* m) {
 	const int cap = m->heatState.capacity > 0 ? m->heatState.capacity : mc2::heat::capacityMilli(30, 0);
 	g.heatMilli = cooledHeat(m, g.heatMilli, cap);
 	if (g.shutdown && g.heatMilli <= cap / 2) { g.shutdown = false; mc2::fmt::print_out("[PILOT v1] tick={} event=restart heat={}\n", g.tick, g.heatMilli); }
@@ -575,6 +576,10 @@ void fireHeld(BattleMech* m, const Aim& aim) {
 		g.shutdown = true; g.state.throttle = 0.0f;
 		mc2::fmt::print_out("[PILOT v1] tick={} event=shutdown heat={}/{}\n", g.tick, g.heatMilli, cap);
 	}
+	return cap;
+}
+
+void fireHeld(BattleMech* m, const Aim& aim, int cap) {
 	g.fireWarning = nullptr;
 	g.directMeters = aim.meters;
 	if (!g.cur.held.alpha && !g.cur.held.fireGroups) return;
@@ -1098,7 +1103,7 @@ void sampleFrameInput() {
 	if (toggleKey && !g.prevToggleKey && f8Possesses(userInput->shift(), true) && !ordersLocked()) g.wantToggle = true;   // Shift+F8 is the weapon range rings (mechcmd2_frame.cpp); prevToggleKey stays the raw key so letting go of Shift first does not possess
 	if (viewKey && !g.prevViewKey) g.wantView = true;
 	if (pilotOnly() && !g.mech && eye && !eye->inMovieMode && !Mission::terminationCounterStarted) {   // at the start (after the opening film) and after a load: take the seat
-		g.onlyNone = !pickOnlyMech();
+		g.onlyNone = !pickOnlyMech() && !g.onlySeatWid;
 		if (!g.onlyNone) g.wantToggle = true;
 	}
 	{   // Tab / Shift+Tab: the next / previous own mech, only while a pilot view owns the keyboard
@@ -1253,14 +1258,21 @@ void releaseWhenDisabled() {
 	if (g.mech->getPilot()) g.mech->getPilot()->orderStop(false, true);
 	g.mech->setDrawBars(true); g.mech->setDrawBrackets(true); g.mech->setDrawText(true);
 	mc2::fmt::print_out("[PILOT v1] tick={} event=release reason=option_off\n", g.tick);
+	saveGroups(g.mech);
+	auto heat = std::move(g.savedHeat);
 	const long keepTick = g.tick;
 	dropIcon(s_ownIcon); dropIcon(s_tgtIcon); for (DollIcon& ri : s_rosterIcon) dropIcon(ri);
 	g = Session{};
 	g.tick = keepTick;
+	g.savedHeat = std::move(heat);
 }
 
 void simTickBegin() {
-	if (!enabled()) { releaseWhenDisabled(); return; }
+	if (!enabled()) {
+		releaseWhenDisabled();
+		for (auto& [id, heat] : g.savedHeat) if (g.tick - heat.leftTick < 600) --heat.leftTick;
+		return;
+	}
 	validateSessionSim();
 	++g.tick;
 	{   // The tick's whole pilot input in one value: live (journaled while a replay records) or read back from the journal.
@@ -1328,6 +1340,8 @@ void simTickBegin() {
 		} else if (BattleMech* m = pilotOnly() ? pickOnlyMech() : pickLanceMech()) {
 			if (m->isDestroyed() || m->isDisabled()) loseMission();   // pilot only: a save made after the loss
 			else possess(m);
+		} else if (pilotOnly() && g.onlySeatWid) {
+			loseMission();
 		} else {
 			g.noMechUntil = g.tick + 150;
 			mc2::fmt::print_out("[PILOT v1] tick={} event=nomech\n", g.tick);
@@ -1357,6 +1371,7 @@ void simTickBegin() {
 		g.previousArm = -1.0f;
 		mc2::fmt::print_out("[PILOT v1] tick={} event=view view={}\n", g.tick, g.view == View::Chase ? "chase" : g.view == View::Cockpit ? "cockpit" : "tactical");
 	}
+	const int cockpitCap = g.mech ? coolCockpit(g.mech) : 0;
 	if (g.mech && g.view != View::Tactical) {
 		g.mech->setDrawBars(false); g.mech->setDrawBrackets(false); g.mech->setDrawText(false);   // the HUD replaces the tactical selection bar and brackets
 		if (g.cur.wops & kOpShoulderSwap) g.shoulderSide = -g.shoulderSide;
@@ -1498,7 +1513,7 @@ void simTickBegin() {
 			shot.meters = g.lockMeters;
 			shot.lockOnly = true;
 		}
-		if (shot.valid) fireHeld(g.mech, shot);
+		if (shot.valid) fireHeld(g.mech, shot, cockpitCap);
 		g.prevFire = g.cur.held.fireGroups;
 		g.prevAlpha = g.cur.held.alpha;
 	}
