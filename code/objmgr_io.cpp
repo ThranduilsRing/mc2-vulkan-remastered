@@ -803,7 +803,7 @@ std::optional<std::string_view> GameObjectManager::checkSavedObjects (PacketFile
 		ObjectManagerData data{};
 		const auto size = sizeAt(static_cast<uint32_t>(p));
 		if (managerValues) {
-			if (size != 68) continue;   // the loader's exact unpacked size for the tagged manager record: other packets are not decompressed
+			if (size < 8 || size > mc2::save::maxFileBytes) continue;
 			mc2::save::Bytes bytes(size);
 			if (file->readPacket(static_cast<int>(p), bytes.data()) != size) continue;
 			mc2::save::Archive probe(bytes);
@@ -840,33 +840,6 @@ std::optional<std::string_view> GameObjectManager::checkSavedObjects (PacketFile
 			verdict = "object_capacity_mismatch";
 			break;
 		}
-		// Load indexes Terrain::objBlockInfo with blockNumber and keeps vertexNumber as a vertex of a 20 x 20 block.
-		// The running mission is the saved one (other_mission is refused earlier), so its block table is the bound.
-		auto badPlacement = [](const TerrainObjectData& t) {
-			return t.vertexNumber < 0 || t.vertexNumber >= 400 || t.blockNumber < 0 ||
-				(Terrain::numObjBlocks > 0 && t.blockNumber >= Terrain::numObjBlocks);
-		};
-		auto taggedPlacementBad = [&](const mc2::save::Bytes& bytes, int c) {
-			if (c == kTerrain) {
-				mc2::save::TerrainRecord record;
-				return mc2::save::decodeTaggedRecord(bytes, record, mc2::save::terrainTag) && badPlacement(record.value);
-			}
-			if (c == kBuilding) {
-				mc2::save::BuildingRecord record;
-				return mc2::save::decodeTaggedRecord(bytes, record, mc2::save::buildingTag) && badPlacement(record.value);
-			}
-			if (c == kTurret) {
-				TurretData value{};
-				return mc2::save::decodeObjectSlot<mc2::save::TurretRecord>(bytes, value, kTurret) && badPlacement(value);
-			}
-			if (c == kGate) {
-				GateData value{};
-				return mc2::save::decodeObjectSlot<mc2::save::GateRecord>(bytes, value, kGate) && badPlacement(value);
-			}
-			return false;
-		};
-		// The class check reads every slot's bytes; the placement of a tagged slot is judged from the same bytes (0 = not seen, 1 = fine, 2 = bad).
-		std::vector<char> placementSeen(static_cast<size_t>(slotCount(h)) + 1, 0);
 		auto classAt = [&](std::uint32_t packet, std::uint32_t slot) -> std::optional<int> {
 			const auto size = sizeAt(packet);
 			if (size < 8 || size > mc2::save::maxFileBytes) return std::nullopt;
@@ -874,8 +847,6 @@ std::optional<std::string_view> GameObjectManager::checkSavedObjects (PacketFile
 			if (file->readPacket(packet, bytes.data()) != size) return std::nullopt;
 			const auto c = mc2::save::objectSlotClass(bytes);
 			if (!c || !mc2::save::validObjectSlot(bytes, *c, slot)) return std::nullopt;
-			if (static_cast<long>(packet) == p + 1 + static_cast<long>(slot) && slot < placementSeen.size())
-				placementSeen[slot] = taggedPlacementBad(bytes, *c) ? 2 : 1;
 			return c;
 		};
 		const auto why = objectValues
@@ -893,12 +864,14 @@ std::optional<std::string_view> GameObjectManager::checkSavedObjects (PacketFile
 					break;
 				}
 			}
+			// Load indexes Terrain::objBlockInfo with blockNumber and keeps vertexNumber as a vertex of a 20 x 20 block.
+			// The running mission is the saved one (other_mission is refused earlier), so its block table is the bound.
+			auto badPlacement = [](const TerrainObjectData& t) {
+				return t.vertexNumber < 0 || t.vertexNumber >= 400 || t.blockNumber < 0 ||
+					(Terrain::numObjBlocks > 0 && t.blockNumber >= Terrain::numObjBlocks);
+			};
 			bool placementBad = false;
 			for (long slot = 0; slot <= slotCount(h) && !placementBad; ++slot) {
-				if (objectValues && placementSeen[static_cast<size_t>(slot)]) {   // judged with the class check above
-					placementBad = placementSeen[static_cast<size_t>(slot)] == 2;
-					continue;
-				}
 				const auto packet = static_cast<int>(p + 1 + slot);
 				const auto size = sizeAt(static_cast<uint32_t>(packet));
 				if (size == 0 || size > mc2::save::maxFileBytes) continue;
@@ -911,7 +884,19 @@ std::optional<std::string_view> GameObjectManager::checkSavedObjects (PacketFile
 				if (objectValues) {
 					const auto c = mc2::save::objectSlotClass(bytes);
 					if (!c) continue;
-					placementBad = taggedPlacementBad(bytes, *c);
+					if (*c == kTerrain) {
+						mc2::save::TerrainRecord record;
+						placementBad = mc2::save::decodeTaggedRecord(bytes, record, mc2::save::terrainTag) && badPlacement(record.value);
+					} else if (*c == kBuilding) {
+						mc2::save::BuildingRecord record;
+						placementBad = mc2::save::decodeTaggedRecord(bytes, record, mc2::save::buildingTag) && badPlacement(record.value);
+					} else if (*c == kTurret) {
+						TurretData value{};
+						placementBad = mc2::save::decodeObjectSlot<mc2::save::TurretRecord>(bytes, value, kTurret) && badPlacement(value);
+					} else if (*c == kGate) {
+						GateData value{};
+						placementBad = mc2::save::decodeObjectSlot<mc2::save::GateRecord>(bytes, value, kGate) && badPlacement(value);
+					}
 				} else if (size == sizeof(TerrainObjectData)) {
 					placementBad = badPlacement(*reinterpret_cast<const TerrainObjectData*>(bytes.data()));
 				} else if (size == sizeof(BuildingData)) {
