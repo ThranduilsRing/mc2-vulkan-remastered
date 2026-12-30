@@ -5,5 +5,5 @@
 
 namespace mc2::gate::detail {
 template <>
-inline constexpr IndexEntry kOwn<"MC2_GROUND_LAST"> = {"MC2_GROUND_LAST", Kind::Bool, Rule::DefOnLead0, {}};
+inline constexpr IndexEntry kOwn<"MC2_GROUND_LAST"> = {"MC2_GROUND_LAST", Kind::Int, Rule::Prefix, {}};
 }

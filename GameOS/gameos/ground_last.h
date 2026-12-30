@@ -29,4 +29,18 @@ private:
     uint64_t frame_ = 0;
 };
 
+// Which order this frame takes. Ground last saves shading, but the card has nothing to do until the props are recorded; so it pays only while the card is
+// behind (still at work on the frame before when this one starts). The picture is the same either way. Slow to change, so one odd frame does nothing.
+class Order {
+public:
+    bool next(bool cardBehind) {
+        level_ = cardBehind ? (level_ < 8 ? level_ + 1 : 8) : (level_ > 0 ? level_ - 1 : 0);
+        if (level_ >= 6) last_ = true; else if (level_ <= 2) last_ = false;
+        return last_;
+    }
+private:
+    int level_ = 0;
+    bool last_ = false;
+};
+
 }  // namespace mc2::ground_last

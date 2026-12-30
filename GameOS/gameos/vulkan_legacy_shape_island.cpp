@@ -406,7 +406,7 @@ bool init_island(Island* s, int w, int h) {
             // MC2_GROUND_LAST: the solid pass draws before the waiting ground colour and marks its pixels like every depth writer.
             if (ds.depthWriteEnable && mc2vk::dynrender::formatHasStencil(s->sceneDepthFmt) && mc2::gate::get<"MC2_GROUND_LAST">()) {
                 ds.stencilTestEnable = VK_TRUE;
-                ds.front = ds.back = {VK_STENCIL_OP_KEEP, VK_STENCIL_OP_REPLACE, VK_STENCIL_OP_KEEP, VK_COMPARE_OP_ALWAYS, 0xffu, 0xffu, 2u};
+                ds.front = ds.back = {VK_STENCIL_OP_KEEP, VK_STENCIL_OP_REPLACE, VK_STENCIL_OP_KEEP, VK_COMPARE_OP_ALWAYS, 0xffu, 3u, 2u};
             }
             VkPipelineColorBlendAttachmentState cba[2]{};
             const VkColorComponentFlags all = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |

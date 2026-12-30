@@ -1587,8 +1587,26 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
 }
 
 namespace mc2::ground_last {
-void open() { g_groundLastOpen = mc2::gate::get<"MC2_GROUND_LAST">(); }
-void close() { drain(); g_groundLastOpen = false; }
+static Order g_order;
+static bool g_nextLast = false;
+void open() {
+    const int mode = mc2::gate::get<"MC2_GROUND_LAST">();   // 0 never, 1 while the card is behind, 2 always
+    g_groundLastOpen = mode == 2 || (mode == 1 && g_nextLast);
+}
+// At close() the props of this frame are recorded. If the card has finished the frame before by now, it would have waited for them.
+void close() {
+    drain();
+    g_groundLastOpen = false;
+    if (mc2::gate::get<"MC2_GROUND_LAST">() != 1) return;
+    auto& ctx = mc2vk::getOrCreateEngineVulkanContext();
+    const uint64_t frame = ctx.tracker().frameNo();
+    static uint32_t told = 0, n = 0, late = 0;
+    late += g_nextLast;
+    const bool next = g_order.next(frame > 1 && !ctx.isCompleteNow(ctx.tracker().frameTicket(frame - 1)));
+    if ((next != g_nextLast && told++ < 12) || ++n % 1024 == 0)
+        vlog("[GROUND_LAST] frame=%llu next frame draws the ground %s; last in %u of %u frames", static_cast<unsigned long long>(frame), next ? "last" : "first", late, n);
+    g_nextLast = next;
+}
 std::function<void(VkCommandBuffer)> peek() {
     TerrainIsland* s = parkedIsland();
     if (!s) return {};

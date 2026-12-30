@@ -1143,7 +1143,7 @@ void prop_fill_pipeline(PropPipelineBuild& b, const PropPipelineRecipe& r, PropV
     // MC2_GROUND_LAST: whoever writes depth after the ground's depth marks the pixel (2; the plants' own 1 comes from the canopy pass).
     if (b.ds.depthWriteEnable && mc2vk::dynrender::formatHasStencil(r.depthFmt) && mc2::gate::get<"MC2_GROUND_LAST">()) {
         b.ds.stencilTestEnable = VK_TRUE;
-        b.ds.front = b.ds.back = {VK_STENCIL_OP_KEEP, VK_STENCIL_OP_REPLACE, VK_STENCIL_OP_KEEP, VK_COMPARE_OP_ALWAYS, 0xffu, 0xffu, 2u};
+        b.ds.front = b.ds.back = {VK_STENCIL_OP_KEEP, VK_STENCIL_OP_REPLACE, VK_STENCIL_OP_KEEP, VK_COMPARE_OP_ALWAYS, 0xffu, 3u, 2u};
     }
     const VkColorComponentFlags all = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
     for (auto& a : b.cba) { a.blendEnable = VK_FALSE; a.colorWriteMask = all; }

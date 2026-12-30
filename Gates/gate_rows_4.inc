@@ -193,4 +193,4 @@ L(Lead0, "MC2_WINDOW_OFFSCREEN", Bool, false, "unclassified", "", "NOFOCUS-HARDE
 // history: docs/gate-history.md#MC2_XFORM_PARITY_FATAL
 L(Lead1, "MC2_XFORM_PARITY_FATAL", Bool, false, "code", "", "XFORM-CONVENTION-HARNESS-1: promote the F1-3C clip-space parity probe (code/gamecam.cpp) to a HARD invariant.", registry(Trace, "MC2_XFORM_PARITY_FATAL", -1, false) | verified),
 
-L(DefOnLead0, "MC2_GROUND_LAST", Bool, true, "terrain", "2027-03-16", "RESEARCH 96: the ground's colour and the sky are drawn after the opaque props and plants, its depth as before. MC2_GROUND_LAST=0 switches it off.", passthrough | verified),
+P("MC2_GROUND_LAST", Int, 1, "terrain", "2027-03-16", "The ground's colour and the sky are drawn after the opaque props and plants, its depth as before: 0 never, 1 in frames where the card is behind, 2 always.", clampRange(0, 2) | passthrough | verified),

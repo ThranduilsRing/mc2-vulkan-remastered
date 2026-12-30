@@ -20,3 +20,12 @@ TEST_CASE("ground last: waiting draws are recorded once, in order, and only for 
     CHECK_FALSE(w.peek(7));
     CHECK_FALSE(w.attach(7, [](std::vector<int>*) {}));
 }
+
+TEST_CASE("ground last: the order follows a card that stays behind, not one odd frame") {
+    mc2::ground_last::Order o;
+    for (int i = 0; i < 5; ++i) CHECK_FALSE(o.next(true));
+    CHECK(o.next(true));
+    for (int i = 0; i < 3; ++i) CHECK(o.next(false));
+    CHECK_FALSE(o.next(false));
+    for (int i = 0; i < 40; ++i) CHECK_FALSE(o.next(i % 2 == 0));
+}

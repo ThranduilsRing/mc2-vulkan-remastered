@@ -1062,12 +1062,13 @@ flags:
     smoke_passthrough: true
     verified: true
   - name: MC2_GROUND_LAST
-    kind: Bool
-    default: true
-    rule: DefOnLead0
+    kind: Int
+    default: 1
+    rule: Prefix
     owner: terrain
     retire_by: 2027-03-16
-    doc: "RESEARCH 96: the ground's colour and the sky are drawn after the opaque props and plants, its depth as before. MC2_GROUND_LAST=0 switches it off."
+    doc: "The ground's colour and the sky are drawn after the opaque props and plants, its depth as before: 0 never, 1 in frames where the card is behind, 2 always."
+    range: {lo: 0, hi: 2, style: clamp}
     smoke_passthrough: true
     verified: true
   - name: MC2_GROUND_SKIP_DETAIL

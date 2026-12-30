@@ -231,6 +231,7 @@ public:
     // Refreshes the completed counter from the timeline semaphore (cheap; once per frame begin is enough).
     void poll() const;
     bool isComplete(const GpuTicket& t) const;
+    bool isCompleteNow(const GpuTicket& t) const;   // asks the card without sending the open batch (isComplete and poll do): for a hint, not for reuse
     // Blocks until the ticket completes or the timeout passes. A timeout or a lost device is logged with `why`; returns whether the ticket is complete.
     bool wait(const GpuTicket& t, uint64_t timeoutNs, std::string_view why) const;
     // Non-blocking host sync point for a completed ticket: vkWaitSemaphores with a zero timeout. True once the host observed the ticket through a

@@ -1447,6 +1447,15 @@ void VulkanContext::poll() const {
     infra::checkDeviceResult(result, "vkGetSemaphoreCounterValue");
 }
 
+bool VulkanContext::isCompleteNow(const GpuTicket& t) const {
+    if (tracker_.isComplete(t)) return true;
+    uint64_t v = 0;
+    if (gfxTimeline_ == VK_NULL_HANDLE || vkGetSemaphoreCounterValue(device_, gfxTimeline_, &v) != VK_SUCCESS) return false;
+    const auto lock = lockSubmit(submitMutex_);
+    tracker_.setCompleted(QueueKind::Graphics, v);
+    return tracker_.isComplete(t);
+}
+
 bool VulkanContext::isComplete(const GpuTicket& t) const {
     if (tracker_.isComplete(t)) return true;
     poll();
