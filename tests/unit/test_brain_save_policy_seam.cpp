@@ -99,7 +99,7 @@ TEST_CASE("save fields: BRN1 section fixed tick and mission variables") {
 
 #define BRAIN_SCALARS &T::mode, &T::activeOpordSlot, &T::opordFallbackPolicy, &T::completionFlags, \
     &T::tacticWeights, &T::weightsNormalized, &T::selectedTactic, &T::pendingEventMask, \
-    &T::lastRequestOrdersFrame, &T::initialHoldPushed, &T::dispatchEffectApplied, &T::ejectEffectApplied, \
+    &T::opordMoveTick, &T::initialHoldPushed, &T::dispatchEffectApplied, &T::ejectEffectApplied, \
     &T::guardEffectApplied, &T::moveToEffectApplied, &T::attackEffectApplied, &T::retreatEffectApplied, \
     &T::currentState, &T::prevState, &T::patrolWaypointCount, &T::patrolWaypointIndex, \
     &T::patrolWaypoints, &T::patrolLoop, &T::patrolActive, &T::patrolStarted, &T::engageRadius, \
@@ -130,7 +130,7 @@ TEST_CASE("save fields: BRN1 task and runtime scalar census") {
     auto sample = save_probe::patterned<T>(BRAIN_SCALARS);
     SAVE_FIELD_SHAPE(sample, mode, activeOpordSlot, opordFallbackPolicy, completionFlags,
         tacticWeights, weightsNormalized, selectedTactic, pendingEventMask, pad,
-        lastRequestOrdersFrame, initialHoldPushed, dispatchEffectApplied, ejectEffectApplied,
+        opordMoveTick, initialHoldPushed, dispatchEffectApplied, ejectEffectApplied,
         guardEffectApplied, moveToEffectApplied, attackEffectApplied, retreatEffectApplied,
         currentState, prevState, specialBody, varStore, specialIndex, patrolWaypointCount,
         patrolWaypointIndex, patrolWaypoints, patrolLoop, patrolActive, patrolStarted,

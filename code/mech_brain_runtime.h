@@ -129,7 +129,7 @@ struct MechBrainRuntime {
     int              selectedTactic      = 0;       // TacticType enum value
     uint8_t          pendingEventMask    = 0;       // PilotAlarmType event bits
     uint8_t          _pad[1]             = {};
-    uint32_t         lastRequestOrdersFrame = 0;    // g_mc2FrameCounter at last RequestOrdersTask push
+    uint32_t         opordMoveTick = 0;    // reuses the unused BRN1 lastRequestOrdersFrame word
     uint8_t          initialHoldPushed      = 0;    // 1 = initial HOLD_TASK already pushed (BRAIN-RUNTIME-1B)
     uint8_t          dispatchEffectApplied  = 0;    // 1 = BrainSpecial effect (POWERDOWN) applied once (DISPATCH-1B)
     uint8_t          ejectEffectApplied     = 0;    // 1 = Unit.Eject EJECT order issued once (DISPATCH-EFFECT-UNITEJECT-1)

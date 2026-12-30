@@ -61,7 +61,7 @@ static void brainRuntime(Archive& a, MechBrainRuntime& r, std::uint32_t version)
     if (a.good() && std::to_underlying(r.mode) > 2) { a.reject("brain_mode"); return; }
     a(r.activeOpordSlot, r.opordFallbackPolicy, r.completionFlags, r.weightsNormalized, r.pendingEventMask,
       r.initialHoldPushed, r.dispatchEffectApplied, r.ejectEffectApplied, r.guardEffectApplied, r.moveToEffectApplied,
-      r.attackEffectApplied, r.retreatEffectApplied, r.lastRequestOrdersFrame);
+      r.attackEffectApplied, r.retreatEffectApplied, r.opordMoveTick);
     for (float& w : r.tacticWeights) a(w);
     auto tactic = static_cast<std::int32_t>(r.selectedTactic);
     a(tactic);

@@ -623,7 +623,7 @@ bool bodyHasCoreAttack(const BrainSpecialBody& body) {
         // OPORD.CoreAttack effect/slot; match either spelling (both 16-char prefixes).
         if ((std::strncmp(v, "OPORD.CoreAttack", 16) == 0
              || std::strncmp(v, "Brain.CoreAttack", 16) == 0)
-            && (vn == 16 || v[16] == ' '))
+            && (vn == 16 || v[16] == ' ' || v[16] == '\t'))
             return true;
     }
     return false;
@@ -652,7 +652,7 @@ bool bodyHasCorePatrol(const BrainSpecialBody& body) {
         const char* v = resolveVerbAliasToken(verb.c_str(), abuf);
         size_t vn = std::strlen(v);
         if (std::strncmp(v, "OPORD.CorePatrol", 16) == 0
-            && (vn == 16 || v[16] == ' '))
+            && (vn == 16 || v[16] == ' ' || v[16] == '\t'))
             return true;
     }
     return false;
@@ -688,8 +688,9 @@ static bool isFlowControlVerbToken(mc2::czstring v) {
 // bodyHasFlowControl — true if the body carries any WAIT/WAIT_UNTIL/STOP verb.
 // (The scanner only emits these when MC2_BRAIN_FLOW=1, so gate-OFF bodies never match.)
 bool bodyHasFlowControl(const BrainSpecialBody& body) {
+    char aliasBuf[256];
     for (const std::string& verb : body.verbs)
-        if (isFlowControlVerbToken(verb.c_str()))
+        if (isFlowControlVerbToken(resolveVerbAliasToken(verb.c_str(), aliasBuf)))
             return true;
     return false;
 }
@@ -703,7 +704,7 @@ bool brainFlowActiveForBody(const BrainSpecialBody& body) {
 
 // True if vpCanon is one of the GENERAL-slot effect verbs (the once-per-mission orders).
 // Used for the per-verb-index refire guard while flow gating is active.
-// OPORD.CorePatrol is intentionally excluded — patrolActive is its own re-emit guard.
+// CorePatrol records a successful once-mode start separately.
 static bool isGeneralEffectVerbToken(mc2::czstring v) {
     if (std::strcmp(v, "Brain.CorePower false") == 0) return true;
     if (std::strcmp(v, "Unit.Eject") == 0)            return true;
@@ -712,7 +713,7 @@ static bool isGeneralEffectVerbToken(mc2::czstring v) {
     if ((std::strncmp(v, "OPORD.CoreMoveTo", 16) == 0
          || std::strncmp(v, "OPORD.CoreAttack", 16) == 0
          || std::strncmp(v, "Brain.CoreAttack", 16) == 0)
-        && (v[16] == ' ' || v[16] == '\0'))
+        && (v[16] == ' ' || v[16] == '\t' || v[16] == '\0'))
         return true;
     return false;
 }
@@ -772,7 +773,7 @@ static bool parseWaitUntilCondition(mc2::czstring verbStr, char outKey[32], char
     const char* ke = std::strchr(p, close);
     if (!ke || ke == p) return false;
     size_t kl = static_cast<size_t>((ke - p));
-    kl = std::min<decltype(kl)>(kl, 31);
+    if (kl > 31) return false;
     std::memcpy(outKey, p, kl); outKey[kl] = '\0';
     p = ke + 1;
     while (*p == ' ' || *p == '\t') ++p;
@@ -1072,10 +1073,10 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
                 char wKey[32], wVal[32];
                 bool missionScope = false;
                 if (!parseWaitUntilCondition(vpCanon, wKey, wVal, &missionScope)) {
-                    std::fprintf(stderr, "[BRAIN_FLOW_WAIT_UNTIL_PARSE_FAIL] verb=%s wid=%d (opens; malformed)\n",
-                                 vp, wid);
-                    std::fflush(stderr);
-                    ws->satisfied = 1;   // soft-fail OPEN: a malformed WAIT_UNTIL must not wedge the body
+                    if (!ws->armed)
+                        std::fprintf(stderr, "[BRAIN_FLOW_WAIT_UNTIL_PARSE_FAIL] verb=%s wid=%d (closed; malformed)\n", vp, wid);
+                    ws->armed = 1;
+                    flowGateOpen = false;
                     continue;
                 }
                 const char* cur = missionScope
@@ -1161,7 +1162,7 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
             applyCoreMoveTo(warrior, wid, runtime, appliedEffect, f);
         } else if ((std::strncmp(vpCanon, "OPORD.CoreAttack", 16) == 0
                     || std::strncmp(vpCanon, "Brain.CoreAttack", 16) == 0)
-                   && (vpCanon[16] == ' ' || vpCanon[16] == '\0')) {
+                   && (vpCanon[16] == ' ' || vpCanon[16] == '\t' || vpCanon[16] == '\0')) {
             applyCoreAttack(warrior, wid, runtime, appliedEffect, f);
         } else if (std::strcmp(vpCanon, "Unit.Retreat") == 0) {
             applyUnitRetreat(warrior, wid, runtime, appliedEffect);
@@ -1172,8 +1173,12 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
                    (vpCanon[27] == ' ' || vpCanon[27] == '\0')) {
             applySetTargetPriority(wid, runtime, f);
         } else if (s_brainPatrolGate() && std::strncmp(vpCanon, "OPORD.CorePatrol", 16) == 0 &&
-                   (vpCanon[16] == ' ' || vpCanon[16] == '\0')) {
+                   (vpCanon[16] == ' ' || vpCanon[16] == '\t' || vpCanon[16] == '\0')) {
+            const auto idx = static_cast<uint16_t>(verbIdx);
+            if (runtime && flowVerbFired(runtime, idx)) continue;
+            const bool starting = runtime && !runtime->patrolActive;
             applyCorePatrol(warrior, wid, runtime, appliedEffect, f);
+            if (starting && runtime->patrolActive && !runtime->patrolLoop) flowMarkFired(runtime, idx);
         } else if (fsmGate && std::strncmp(vpCanon, "Unit.SetState", 13) == 0 &&
                    (vpCanon[13] == ' ' || vpCanon[13] == '\t' || vpCanon[13] == '\0')) {
             if (applySetState(warrior, wid, f)) return appliedEffect;
@@ -1778,7 +1783,8 @@ bool tickOpordMove(MechWarrior* warrior, MechBrainRuntime* runtime, int wid) {
     if (!veh || veh->isDisabled()) return false;
     if (!s_intentQueueEnabled()) return false;
     // Throttle: only re-evaluate the move every 16 brain ticks.
-    if ((getBrainTickIndex() % 16u) != 0u) return false;
+    if (!runtime->escortMoving && !(runtime->guardHold && runtime->swReturnToPost == 1 && runtime->postSet)) return false;
+    if ((runtime->opordMoveTick++ % 16u) != 0u) return false;
 
     // Escort — follow the escortee (or hand off to the next slot if the escortee is gone).
     if (runtime->escortMoving && runtime->escortTargetWID != 0) {
