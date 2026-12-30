@@ -654,15 +654,15 @@ void GroundVehicle::updateMovement (void) {
 		startUpThisFrame = false;
 		setStatus(OBJECT_STATUS_SHUTDOWN);
 		control.settings.groundVehicle.throttle = 0;
-		soundSystem->playDigitalSample(VEHICLE_POWERUP,getPosition());
+		soundSystem->playDigitalSample(VEHICLE_POWERDN,getPosition());
 		return;
 	}
 
 	if (startUpThisFrame) {
 		startUpThisFrame = false;
 		setStatus(OBJECT_STATUS_NORMAL);
-		soundSystem->playDigitalSample(VEHICLE_POWERDN,getPosition());
-		control.settings.groundVehicle.throttle = 100;
+		soundSystem->playDigitalSample(VEHICLE_POWERUP,getPosition());
+		control.settings.groundVehicle.throttle = 0;
 		return;
 	}
 
@@ -882,7 +882,7 @@ void GroundVehicle::netUpdateMovement (void) {
 	if (startUpThisFrame) {
 		startUpThisFrame = false;
 		setStatus(OBJECT_STATUS_NORMAL);
-		control.settings.groundVehicle.throttle = 100;
+		control.settings.groundVehicle.throttle = 0;
 		return;
 	}
 
