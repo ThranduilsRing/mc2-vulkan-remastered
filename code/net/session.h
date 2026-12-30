@@ -111,6 +111,8 @@ struct LobbyState {
     bool hosting = false, offered = false, localReady = false, peerReady = false, started = false;
     std::string mission = "mc2_01", error;
     bool opened = false;    // the files are read and the connection is open
+    bool preparing = false; // the mission files are being read (or a name looked up) before the connection opens; `mission` is what will be offered
+    unsigned percent = 0;   // how far the read is
     bool refused = false;   // `error` says why the two games cannot play together
     std::string notice;     // host: a player was refused; the lobby stays open
     std::uint32_t notices = 0;   // refusals so far, so the same text twice is still seen as a second one

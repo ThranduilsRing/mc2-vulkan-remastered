@@ -571,7 +571,7 @@ void mc2::coop_page::draw() {
     drawFrame();
     const auto& state = mc2::net::lobbyState();
     const bool internetRunning = internetBusy();
-    const bool idleLobby = !state.opened && !state.offered && !mc2::net::lobbyConnected();
+    const bool idleLobby = !state.opened && !state.offered && !state.preparing && !mc2::net::lobbyConnected();   // while preparing, mission, mode and Host stay out of reach
 
     // Title row: MULTIPLAYER, the small "experimental" line, the two tabs.
     ImGui::PushFont(title);
@@ -611,6 +611,10 @@ void mc2::coop_page::draw() {
         drawInternetBusy(state, closeNow);
     } else if (state.offered && state.error.empty()) {
         drawWaitingRoom(state);
+    } else if (state.preparing && state.error.empty()) {
+        ImGui::Dummy(ImVec2(0, 10 * s));
+        heading(state.hosting ? "HOSTING" : "JOINING");
+        ImGui::Text("Preparing %s for the other player... %u%%", state.mission.c_str(), state.percent);
     } else if (!state.offered && state.opened && state.error.empty()) {
         ImGui::Dummy(ImVec2(0, 10 * s));
         heading(state.hosting ? "HOSTING" : "JOINING");

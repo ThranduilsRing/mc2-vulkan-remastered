@@ -685,6 +685,7 @@ void openLobby(bool host, std::string_view address, std::string_view mission) {
         if (lobbyEntries.empty()) fail("simulation manifest is empty");
         endpoint = address;
         lobbyReading = true;
+        lobby.preparing = true;
         lobbyBegan = std::chrono::steady_clock::now();
     } catch (const std::exception& error) { lobby.error = lobbyReadText(error.what()); }
     catch (const SessionStopped&) { lobby.error = restartText; status = 0; }
@@ -811,6 +812,7 @@ void pumpLobby() {
             // thousands of frames (about 12 minutes at the 5 fps a rendered loopback pair gets); a per-frame time
             // budget stays responsive and finishes in seconds. At least 8 files a frame so a slow disk still advances.
             readLobbyBatch(std::chrono::milliseconds(6));
+            if (!lobbyEntries.empty()) lobby.percent = static_cast<unsigned>(100 * lobbyReadIndex / lobbyEntries.size());
             // A typed computer name (not an address) is resolved first, without blocking the frame; the open() below then gets the address.
             const auto colon = endpoint.rfind(':');
             const std::string host = endpoint.substr(0, colon);
@@ -846,13 +848,14 @@ void pumpLobby() {
                 if (lobbyMeeting) lobbyTransport->openForMeeting(lobby.hosting, endpoint, lobbyIdentity, std::move(lobbyFiles), matchCacheBase());
                 else lobbyTransport->open(lobby.hosting, endpoint, lobbyIdentity, std::move(lobbyFiles), matchCacheBase());
                 lobby.opened = true;
+                lobby.preparing = false;
                 lobbyReading = false;
                 lobbyEntries.clear();
             }
         } catch (const std::exception& error) { lobby.error = lobbyReadText(error.what()); }
         catch (const SessionStopped&) { lobby.error = restartText; status = 0; }
         if (!lobby.error.empty()) {
-            lobbyReading = false; lobbyEntries.clear(); lobbyFiles.clear();
+            lobbyReading = false; lobby.preparing = false; lobbyEntries.clear(); lobbyFiles.clear();
             lobbyTransport.reset(); restoreUserDirectory();
         }
     }
