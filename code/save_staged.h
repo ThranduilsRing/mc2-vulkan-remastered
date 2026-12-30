@@ -9,6 +9,7 @@
 #include "Platform/Process.hpp"
 #include <string>
 #include <string_view>
+#include <cctype>
 #include <cstdint>
 #include <vector>
 #include <string.h>
@@ -81,10 +82,18 @@ inline bool saveAsAsks(bool nameChanged, bool pakExists, bool fitExists)
     return fitExists || (nameChanged && pakExists);
 }
 
-// A mission name whose stem already ends in ".tga" (raid.tga.pak): the companion file names swallow their own ".tga", so the copies would land on raid.tga, another mission's file.
+// A mission name whose stem ends in a companion extension (raid.tga, raid.height, raid.burnin, raid.detail, raid.water, raid.waterNNNN):
+// its terrain copies would land on the files of the mission "raid". Save As refuses such a name.
 inline bool companionNameClashes(std::string_view stem)
 {
-    return stem.size() >= 4 && _stricmp(std::string(stem.substr(stem.size() - 4)).c_str(), ".tga") == 0;
+    const size_t dot = stem.find_last_of('.');
+    if (dot == std::string_view::npos)
+        return false;
+    const std::string ext(stem.substr(dot + 1));
+    for (const char* c : { "tga", "height", "burnin", "detail", "water" })
+        if (_stricmp(ext.c_str(), c) == 0)
+            return true;
+    return ext.size() == 9 && _strnicmp(ext.c_str(), "water", 5) == 0 && std::isdigit((unsigned char)ext[5]) && std::isdigit((unsigned char)ext[8]);
 }
 
 // The objects of a group action, found by stable instance id and all before any is changed (positions of a moved group overlap).
@@ -102,6 +111,14 @@ std::vector<Obj*> targetsByInstanceId(const std::vector<std::uint64_t>& ids, con
         out.push_back(found);
     }
     return out;
+}
+
+// Runs f(target, index) for every target of a group action, in order; the index pairs it with its saved state.
+template <class Obj, class F>
+void applyToTargets(const std::vector<Obj*>& targets, F&& f)
+{
+    for (size_t n = 0; n < targets.size(); ++n)
+        f(targets[n], n);
 }
 
 // The .fit beside a mission file: the last extension of the file name (not of a folder) becomes ".fit"; open and save both use it.

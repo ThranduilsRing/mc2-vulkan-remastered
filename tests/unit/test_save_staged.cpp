@@ -577,20 +577,23 @@ TEST_CASE("Save As: raid.v2 becomes raid.v2.pak, so its .fit is raid.v2.fit; a t
     CHECK(mc2::finalPakName("raid.PAK") == "raid.PAK");
 }
 
-TEST_CASE("group undo: every target is found before the first one is swapped")
+TEST_CASE("group undo and redo: each object gets its own saved state after an overlapping move")
 {
     struct Obj { std::uint64_t id; float x; std::uint64_t instanceId() const { return id; } };
-    Obj a{1, 0.f}, b{2, 256.f};
+    Obj a{1, -256.f}, b{2, 0.f};            // A and B after a group drag of -256 (A was at 0, B at 256)
+    std::vector<float> saved{0.f, 256.f};   // the states before the move, one per object, in action order
     const std::vector<std::uint64_t> ids{1, 2};
-    const auto pick = [&] { return mc2::targetsByInstanceId<Obj>(ids, std::vector<std::vector<Obj*>>{ { &a, &b } }); };
-    a.x -= 256.f; b.x -= 256.f;   // group drag: B now sits where A started
-    auto t = pick();
-    CHECK(t[0] == &a);
-    CHECK(t[1] == &b);
-    std::swap(a.x, b.x);          // a swap of one changes positions; identity must still hold
-    t = pick();
-    CHECK(t[0] == &a);
-    CHECK(t[1] == &b);
+    const auto swapAll = [&]
+    {
+        const auto t = mc2::targetsByInstanceId<Obj>(ids, std::vector<std::vector<Obj*>>{ { &a, &b } });
+        mc2::applyToTargets(t, [&](Obj* o, size_t n) { std::swap(o->x, saved[n]); });
+    };
+    swapAll();   // undo
+    CHECK(a.x == 0.f);
+    CHECK(b.x == 256.f);
+    swapAll();   // redo
+    CHECK(a.x == -256.f);
+    CHECK(b.x == 0.f);
     CHECK(mc2::targetsByInstanceId<Obj>({3}, std::vector<std::vector<Obj*>>{ { &a, &b } })[0] == nullptr);
 }
 
@@ -599,6 +602,9 @@ TEST_CASE("Save As refuses a name whose stem ends in .tga, which would overwrite
     CHECK(mc2::companionNameClashes("raid.tga"));
     CHECK(mc2::companionNameClashes("raid.TGA"));
     CHECK(!mc2::companionNameClashes("raid.v2"));
+    CHECK(mc2::companionNameClashes("raid.height"));   // would land on raid.height.tga of mission raid
+    CHECK(mc2::companionNameClashes("raid.burnin"));
+    CHECK(mc2::companionNameClashes("raid.water0012"));
     CHECK(!mc2::companionNameClashes("tga"));
 }
 

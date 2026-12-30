@@ -377,9 +377,6 @@ bool ModifyBuildingAction::doRedo()
 {
     bool bRetVal = true;
 
-    auto iter3 = buildingAppearanceCopies.begin();
-    auto iter4 = buildingIDs.begin();
-
     // Every target is found before the first one changes: a group move leaves old and new
     // positions overlapping, so a lookup made after an earlier swap would find the wrong object.
     // The instance id is the stable identity (recreated objects keep it; a freed address can be reused).
@@ -390,11 +387,12 @@ bool ModifyBuildingAction::doRedo()
     const std::vector<EditorObject*> targets = mc2::targetsByInstanceId<EditorObject>(
         buildingInstanceIds, std::vector<std::vector<EditorObject*>>{
             { buildingList.begin(), buildingList.end() }, { unitList.begin(), unitList.end() }, { dropList.begin(), dropList.end() } });
-    auto iterT = targets.begin();
 
-    for (auto iter = buildingCopyPtrs.begin(); iter != buildingCopyPtrs.end(); ++iter, ++iterT)
+    mc2::applyToTargets(targets, [&](EditorObject* pBuilding, size_t n)
     {
-        EditorObject *pBuilding = *iterT;
+        auto iter = buildingCopyPtrs.begin() + n;
+        auto iter3 = buildingAppearanceCopies.begin() + n;
+        auto iter4 = buildingIDs.begin() + n;
 
         if (pBuilding)
         {
@@ -441,10 +439,7 @@ bool ModifyBuildingAction::doRedo()
         {
             gosASSERT(false);
         }
-
-        iter3++;
-        iter4++;
-    }
+    });
 
     return bRetVal;
 }
