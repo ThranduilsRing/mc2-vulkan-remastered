@@ -17,9 +17,9 @@ public:
     // objectMotionWritten: the mech island wrote the shared object-motion image this frame (it is then in
     // SHADER_READ_ONLY_OPTIMAL); its pixels override the camera vector.
     void record(VkCommandBuffer cb, const VkImageResource& depth, uint32_t renderFrame, bool objectMotionWritten);
-    // Debug inset (ImGui Graphics Options "Motion Vectors") over an RGBA8 target that is in
+    // Debug inset (ImGui Graphics Options "Motion Vectors") over a present target that is in
     // COLOR_ATTACHMENT_OPTIMAL. Draws only when record() ran since the last call.
-    bool recordDebug(VkCommandBuffer cb, VkImageView target, uint32_t w, uint32_t h);
+    bool recordDebug(VkCommandBuffer cb, VkImageView target, VkFormat fmt, uint32_t w, uint32_t h);
     void reset();
     VkImageView view() const;
     // R8 reactive/transparency mask, render resolution, same lifetime and layout as view(). The

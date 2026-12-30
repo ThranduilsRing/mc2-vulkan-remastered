@@ -3010,7 +3010,7 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
     s.pendingShadowDebugView = VK_NULL_HANDLE;
     // Motion-vector debug inset (Graphics Options): after the composite, before HUD/ImGui.
     if (s.showMotionVectorsDebug)
-        (void)s.motionVectors.recordDebug(s.curCbuf(), s.sharedImg.view.get(), s.imgW, s.imgH);
+        (void)s.motionVectors.recordDebug(s.curCbuf(), s.sharedImg.view.get(), s.presentFmt, s.imgW, s.imgH);
 
     // VK-TAIL-HOOK-1: final native-tail seam. The composite left the shared image
     // in COLOR_ATTACHMENT layout; native HUD/ImGui commands attach here before the
