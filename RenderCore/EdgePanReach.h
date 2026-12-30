@@ -40,6 +40,31 @@ inline VisibleFractions visibleWindowFractions(float winX, float winY, float win
     return { e.left / winW, e.top / winH, 1.0f - e.right / winW, 1.0f - e.bottom / winH };
 }
 
+// The display area a window spans, from its clipped part on each display (x, y, w, h in desktop points; empty parts
+// skipped). Parts that tile their bounding box (side by side monitors) give that box; parts that leave a gap
+// (staggered monitors) give the biggest part, so no area without a display counts as visible.
+struct ReachRect { int x, y, w, h; };
+
+inline ReachRect spannedDisplayRect(const ReachRect* parts, int count)
+{
+    ReachRect box{ 0, 0, 0, 0 }, biggest{ 0, 0, 0, 0 };
+    long long sum = 0;
+    for (int i = 0; i < count; ++i) {
+        const ReachRect& p = parts[i];
+        if (p.w <= 0 || p.h <= 0)
+            continue;
+        const long long area = static_cast<long long>(p.w) * p.h;
+        sum += area;
+        if (area > static_cast<long long>(biggest.w) * biggest.h)
+            biggest = p;
+        if (box.w <= 0) { box = p; continue; }
+        const int x2 = std::max(box.x + box.w, p.x + p.w), y2 = std::max(box.y + box.h, p.y + p.h);
+        box.x = std::min(box.x, p.x); box.y = std::min(box.y, p.y);
+        box.w = x2 - box.x; box.h = y2 - box.y;
+    }
+    return sum == static_cast<long long>(box.w) * box.h ? box : biggest;
+}
+
 // The video panel's shift from its place in the HUD canvas to the top-right corner of the visible area, as
 // fractions of the full surface (add fx * width, fy * height in whatever space the panel is drawn in). The panel
 // keeps its authored margin from the canvas corner, so the canvas box (box* in surface pixels, surface surfW x

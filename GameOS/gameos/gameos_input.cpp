@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <memory>
+#include <vector>
 
 #include "gameos.hpp"
 #include "gos_input.h"
@@ -236,15 +237,14 @@ void gos_GetVisibleRectFractions(float* left, float* top, float* right, float* b
             const SDL_Rect win = {wx, wy, ww, wh};
             int count = 0;
             std::unique_ptr<SDL_DisplayID, decltype(&SDL_free)> ids(SDL_GetDisplays(&count), SDL_free);
+            std::vector<mc2::ReachRect> parts;
             for (int i = 0; ids && i < count; ++i) {
                 SDL_Rect bounds, part;
-                if (!SDL_GetDisplayBounds(ids.get()[i], &bounds) || !SDL_GetRectIntersection(&win, &bounds, &part))
-                    continue;
-                if (d.w <= 0) { d = part; continue; }   // first display the window reaches
-                const int x1 = std::min(d.x, part.x), y1 = std::min(d.y, part.y);
-                const int x2 = std::max(d.x + d.w, part.x + part.w), y2 = std::max(d.y + d.h, part.y + part.h);
-                d = SDL_Rect{x1, y1, x2 - x1, y2 - y1};
+                if (SDL_GetDisplayBounds(ids.get()[i], &bounds) && SDL_GetRectIntersection(&win, &bounds, &part))
+                    parts.push_back({part.x, part.y, part.w, part.h});
             }
+            const mc2::ReachRect span = mc2::spannedDisplayRect(parts.data(), static_cast<int>(parts.size()));
+            d = SDL_Rect{span.x, span.y, span.w, span.h};
             if (ww > 0 && wh > 0 && (d.w > 0 || SDL_GetDisplayBounds(SDL_GetDisplayForWindow(window), &d))) {
                 const auto v = mc2::visibleWindowFractions(wx, wy, ww, wh, d.x, d.y, d.w, d.h);
                 s_visible[0] = v.left; s_visible[1] = v.top; s_visible[2] = v.right; s_visible[3] = v.bottom;
