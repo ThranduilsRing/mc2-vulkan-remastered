@@ -95,7 +95,7 @@ std::string objReadableCondition(CObjectiveCondition *cond) {
 			(cond->Species() == MOVE_ALL_UNITS_TO_AREA) ? "all units" :
 			(cond->Species() == MOVE_ALL_SURVIVING_UNITS_TO_AREA) ? "all surviving units" :
 			"all surviving 'Mechs";
-		out = std::format("Move {} into area ({:.0f}, {:.0f}) radius {:.0f}", who, x, y, r);
+		out = std::format("Move {} into area ({}, {}) radius {}", who, x, y, r);
 		break;
 	}
 
@@ -113,7 +113,7 @@ std::string objReadableCondition(CObjectiveCondition *cond) {
 		float t = 0.f;
 		if (CElapsedMissionTime *p = dynamic_cast<CElapsedMissionTime *>(cond))
 			t = p->Time();
-		out = std::format("After {:.0f} seconds of mission time", t);
+		out = std::format("After {} seconds of mission time", t);
 		break;
 	}
 

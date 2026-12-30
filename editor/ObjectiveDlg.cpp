@@ -713,10 +713,10 @@ void ObjectiveDlg::OnObjectiveLocateConditionButton()
 		haveTarget = true;
 	}
 
-	if (!haveTarget && (0 != m_ModifiedObjective.DisplayMarker())) {
-		// The objective marker supplies a location when the condition has none.
-		locX = m_ModifiedObjective.MarkerX();
-		locY = m_ModifiedObjective.MarkerY();
+	if (!UpdateData(TRUE)) return;
+	if (!haveTarget && m_DisplayMarkerCheckButton) {
+		locX = m_XEdit;
+		locY = m_YEdit;
 		haveTarget = true;
 	}
 
@@ -725,14 +725,9 @@ void ObjectiveDlg::OnObjectiveLocateConditionButton()
 		return;
 	}
 
-	// Keep dialog edits while Locate temporarily returns control to the map.
-	SaveDialogValues();
-	pEditor->objectivesEditState.ModifiedObjective = m_ModifiedObjective;
-	pEditor->objectivesEditState.listID = CObjectivesEditState::SUCCESS_CONDITION;
-	pEditor->objectivesEditState.nConditionSpeciesSelectionIndex = (&m_ComboBox)->GetCurSel();
-	pEditor->objectivesEditState.nActionSpeciesSelectionIndex = (&m_ActionComboBox)->GetCurSel();
-	pEditor->objectivesEditState.nFailureConditionSpeciesSelectionIndex = (&m_FailureConditionComboBox)->GetCurSel();
-	pEditor->objectivesEditState.nFailureActionSpeciesSelectionIndex = (&m_FailureActionComboBox)->GetCurSel();
+	if (IDYES != AfxMessageBox(_T("Locate closes both dialogs and discards all unsaved objective edits. Continue?"),
+		MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2))
+		return;
 
 	// Locate runs after the modal dialog returns, when the map is available.
 	pEditor->objectivesEditState.pendingLocate = true;
