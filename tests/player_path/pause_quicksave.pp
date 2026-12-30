@@ -11,6 +11,7 @@
 #! expect \[FIRST60 v1\]
 #! expect \[SAVELOAD\] op=save file=\S*savegame
 #! expect \[SAVELOAD\] op=load_slotMission file=\S*savegame
+#! expect \[SAVELOAD\] op=save_done file=\S*savegame
 #! forbid op=save_ABORT_diskspace
 #! forbid save: (?:couldn't open|writer threw|writing .* failed|couldn't restore)
 await \[FIRST60 v1\] 300
@@ -18,7 +19,7 @@ wait 400
 key ESCAPE
 wait 90
 click 700 154
-await \[SAVELOAD\] op=save 30
+await \[SAVELOAD\] op=save_done 30
 wait 30
 key ESCAPE
 wait 90

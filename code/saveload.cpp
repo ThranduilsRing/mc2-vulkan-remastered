@@ -441,6 +441,8 @@ void Mission::save (mc2::czstring saveFileName)
 	[]( const auto& scratch ) { mc2::platform::RemovePath( scratch.c_str() ); } );
 	if ( !saved )
 		soundSystem->playDigitalSample(INVALID_GUI);
+	else
+		saveloadTrace("save_done", saveFileName, missionFileName);
 
 	while (mc2IsInMouseTimer)
 		;
