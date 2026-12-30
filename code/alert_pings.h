@@ -44,8 +44,8 @@ inline float alphaAt(double age) {
 class PingList {
 public:
     void push(const void* key, float x, float y, float z, double now) {
-        for (Ping& p : pings_)
-            if (p.key == key) { p = Ping{key, x, y, z, now}; return; }
+        const auto existing = std::find_if(pings_.begin(), pings_.end(), [key](const Ping& p) { return p.key == key; });
+        if (existing != pings_.end()) pings_.erase(existing);
         if (pings_.size() >= kMaxPings) pings_.erase(pings_.begin());
         pings_.push_back(Ping{key, x, y, z, now});
     }

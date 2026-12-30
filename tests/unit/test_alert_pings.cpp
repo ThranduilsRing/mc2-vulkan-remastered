@@ -42,6 +42,9 @@ TEST_CASE("alert pings: the same pilot restarts its ping, the list is bounded") 
     for (std::size_t i = 1; i < kMaxPings + 2; ++i) list.push(&pilots[i], 0.f, 0.f, 0.f, 3.0);
     CHECK(list.pings().size() == kMaxPings);
     CHECK(list.pings().front().key != &pilots[0]);   // the oldest gave way
+    list.push(&pilots[2], 0.f, 0.f, 0.f, 3.1);       // a refreshed ping is the newest, not the next to go
+    list.push(&pilots[0], 0.f, 0.f, 0.f, 3.2);
+    CHECK(list.pings().front().key == &pilots[4]);
 }
 
 TEST_CASE("alert pings: requests are bounded and ignore null pilots") {
