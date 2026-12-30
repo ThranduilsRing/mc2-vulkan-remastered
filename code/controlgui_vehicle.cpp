@@ -314,6 +314,9 @@ void ControlGui::handleVehicleClick( int ID )
 		return;
 	}
 
+	if ( ID != STOP_VEHICLE && ( getButton( ID )->state & ControlButton::PRESSED ) )
+		return;   // a purchase already waits on this button: a second click would charge twice and the record holds one price
+
 	if ((ID == STOP_VEHICLE) && paintingMyVtol)
 	{
 		//You cannot stop it once the VTOL is in flight, no matter what the button looks like.
