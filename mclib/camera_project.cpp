@@ -173,14 +173,10 @@ bool Camera::screenToGroundPlaneApprox (long screenX, long screenY, glm::vec3 &o
 		glm::vec3 v; v.x = wx*invW; v.y = wy*invW; v.z = wz*invW;
 		return v;
 	};
-	// GL-swapped (x'=-x, y'=z, z'=y) -> MC2 world (x=-glX, y=glZ, z=glY).
-	auto renderToMc2 = [](const glm::vec3& g) -> glm::vec3 {
-		glm::vec3 r; mc2ToRender(r, g); return r;
-	};
 
-	// REVERSE-Z, ZERO_TO_ONE: near plane is NDC z=1, far is z=0 (see inverseProject).
-	glm::vec3 ro = renderToMc2(unprojectNDC(1.0f));    // near
-	glm::vec3 rf = renderToMc2(unprojectNDC( 0.0f));   // far
+	// worldToClipGL already includes the axis swap. Its inverse returns MC2 coordinates.
+	const glm::vec3 ro = unprojectNDC(1.0f);   // reverse-Z near
+	const glm::vec3 rf = unprojectNDC(0.0f);   // reverse-Z far
 
 	const float dz = rf.z - ro.z;
 	if (fabsf(dz) < 1e-6f) { outWorld = ro; outWorld.z = 0.0f; return false; }
