@@ -51,7 +51,7 @@ struct RenderOptions {
     bool rememberGameSpeed = false; // new missions start at the speed the player last chose (default off: every mission starts at 1x)
     float lastGameSpeed = 1.0f; // the remembered speed (0.25..4); written when the player changes the speed, not a row
     int healthBars = 1; // unit health bars: 0 Off (no target bars), 1 Targets (shipped), 2 Damaged (plus every unit below full health), 3 Always
-    bool grass = true; // terrain grass look (the turf albedo and detail normals, terrainLadder bit 2); off drops them on the normal path; read at mission load
+    bool grass = true; // terrain grass look (the turf albedo and detail normals, terrainLadder bit 2); on puts bit 2 back on the normal path, off drops it; read at mission load
     int perfReadout = 0; // FPS / frame-time text in the screen corner: 0 Off (default), 1 FPS, 2 FPS + CPU ms + GPU ms (GameOS/gameos/perf_readout.h)
     int maxZoomOut = 0; // how far the camera may pull back: 0 Stock (default), 1 Far (Gates/zoom_out.h); read at mission load
     int autosave = 0; // rotating Autosave1..3 slots: 0 Off (default), 1 Mission start, 2 Every 5 min, 3 Every 10 min (code/autosave.h)
@@ -512,8 +512,12 @@ inline int g_appliedShadowQuality = -1;
 inline int costShadowQuality() { return g_appliedShadowQuality >= 0 ? g_appliedShadowQuality : current().shadowQuality; }
 inline bool lowCost() { return current().baseQuality < 2 || costShadowQuality() == 0; }
 // Terrain cost ladder bit test (see RenderOptions::terrainLadder); the lean presets pay only for what TerrainLowKeep keeps (default none).
-// Grass off drops ladder bit 2 (detail normals + turf albedo: the terrain grass) on the normal path; the Low/Potato path is unchanged.
-inline bool terrainLadder(int bit) { return ((lowCost() ? current().terrainLowKeep : (current().terrainLadder & (current().grass ? ~0 : ~2))) & bit) != 0; }
+// On the normal path the Grass row owns bit 2 (detail normals + turf albedo): on puts it back even when the ladder starts without it (the Apple
+// tier), off drops it; every other bit comes from terrainLadder. The Low/Potato path is unchanged.
+inline bool terrainLadder(int bit) {
+    if (lowCost()) return (current().terrainLowKeep & bit) != 0;
+    return (((current().terrainLadder & ~2) | (current().grass ? 2 : 0)) & bit) != 0;
+}
 // Terrain detail / baked / turf / concrete images resident (the lean presets skip them unless TerrainLowKeep bit 64 keeps them).
 inline bool terrainImages() { return !lowCost() || (current().terrainLowKeep & 64) != 0; }
 // The narrower scene colour/normal formats (R11G11B10F / RGBA8) the lean presets use, unless TerrainLowKeep bit 128 keeps the full-width ones.

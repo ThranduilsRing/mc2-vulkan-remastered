@@ -198,3 +198,62 @@ TEST_CASE("auto quality/an Apple GPU starts at 70 percent render scale with the 
         CHECK(o.terrainLadder == mo::RenderOptions{}.terrainLadder);
     }
 }
+
+TEST_CASE("auto quality/Apple grass starts off as shown and the player's Grass choice wins, also after a restart") {
+    const auto m1 = dev("Apple M1", 1, 10922, false, true, true);
+    const auto savedCurrent = mo::g_current;
+    const bool savedPublished = mo::g_published;
+    const bool savedChanged = mo::g_publishChanged;
+    const int savedEarly = mo::g_earlyReads;
+    const int savedApplied = mo::g_appliedShadowQuality;
+    const auto savedDevice = mo::g_device;
+    mo::g_device = m1;
+    mo::g_appliedShadowQuality = 2;   // the Apple tier's High preset
+
+    mo::RenderOptions r; gp::Toggles t;
+    aq::applyPick(aq::pickPreset(m1), r, t);
+    CHECK_FALSE(r.grass);                       // automatic: the Grass row shows off, as it really is
+    CHECK((r.terrainLadder & 2) == 0);          // the measured reduction stays the tier's start value
+    CHECK(aq::shownPreset(r, t, m1).preset == gp::Preset::High);
+    mo::publish(r);
+    CHECK_FALSE(mo::terrainLadder(2));          // automatic: the terrain grass is off
+
+    r.grass = true;                             // the player turns Grass on
+    mo::publish(r);
+    CHECK(mo::terrainLadder(2));                // the player's choice puts the grass bit back
+
+    r.grass = false;                            // and off again
+    mo::publish(r);
+    CHECK_FALSE(mo::terrainLadder(2));
+
+    // A restart with the player's saved choice: options.cfg carries the Apple ladder and the Grass row; no automatic pick runs.
+    const std::string ownOn = "FITini\r\n[MechCommander2]\r\nb Grass = TRUE\r\nl TerrainLadder = 61\r\nFITend\r\n";
+    CHECK(aq::hasSavedGraphics(ownOn));
+    mo::RenderOptions reloadedOn;
+    mo::cfg::loadFromText(reloadedOn, ownOn);
+    mo::publish(reloadedOn);
+    CHECK(mo::terrainLadder(2));                // own choice on survives the restart
+
+    const std::string ownOff = "FITini\r\n[MechCommander2]\r\nb Grass = FALSE\r\nl TerrainLadder = 61\r\nFITend\r\n";
+    mo::RenderOptions reloadedOff;
+    mo::cfg::loadFromText(reloadedOff, ownOff);
+    mo::publish(reloadedOff);
+    CHECK_FALSE(mo::terrainLadder(2));          // own choice off survives the restart
+
+    // Other machines stay exactly as they are: their pick leaves Grass alone and the full ladder.
+    for (const auto& d : {dev("RTX 4060", 2, 8188, true), dev("GTX 1050 Ti", 2, 4096, false), dev("Radeon 780M", 1, 16384, true, true)}) {
+        mo::RenderOptions o; gp::Toggles tt;
+        aq::applyPick(aq::pickPreset(d), o, tt);
+        CHECK(o.grass);
+        CHECK(o.terrainLadder == 63);
+        mo::publish(o);
+        CHECK(mo::terrainLadder(2));
+    }
+
+    mo::g_current = savedCurrent;
+    mo::g_published = savedPublished;
+    mo::g_publishChanged = savedChanged;
+    mo::g_earlyReads = savedEarly;
+    mo::g_appliedShadowQuality = savedApplied;
+    mo::g_device = savedDevice;
+}

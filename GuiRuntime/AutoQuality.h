@@ -28,12 +28,14 @@ struct Pick {
     float renderScale = 0.f;
     int terrainLadder = -1;
     bool rayTraced = true;   // ray-traced sun and tree shadows as applyPick leaves them (off for the Steam Deck tier)
+    bool grassOff = false;   // Apple tier starts with Grass off (the measured M1 saving); other tiers leave the Grass row alone
 };
 
 // Apple GPUs (every Mac): the M1 Air held 24 fps on mc2_01 and 16 on mc2_10 at full scale, with the terrain fragment pass 75% of the GPU frame.
 // Owner 2026-12-08: 60 fps beats terrain detail on the Mac and a 70% render scale is acceptable there.
 // M1 measurements (mc2_10, 70% scale): the terrain pass is 24 ms with the full ladder and 7 ms without ladder bit 2 (the detail normals and turf albedo
-// in the terrain fragment shader); bits 1, 4, 8, 32 cost almost nothing and anisotropy is not the cost. So the tier drops only bit 2: 63 - 2.
+// in the terrain fragment shader); bits 1, 4, 8, 32 cost almost nothing and anisotropy is not the cost. So the tier starts with the Grass row off
+// (which clears bit 2 on the normal path) and the ladder without it: 63 - 2; the player can turn Grass back on.
 inline constexpr float kAppleRenderScale = 0.7f;
 inline constexpr int kAppleTerrainLadder = 61;
 
@@ -53,7 +55,7 @@ inline Pick pickPreset(const DeviceInfo& d) {
     if (!d.known) return {Tier::Unknown, gp::Preset::High, false, "device unknown"};
     if (d.type == 4) return {Tier::Software, gp::Preset::Low, false, "software device"};
     const unsigned long long mib = (d.unifiedMemory ? d.vramBytes / 4 : d.vramBytes) / kMiB;
-    if (d.apple) return {Tier::Apple, mib < kAppleHighMiB ? gp::Preset::Low : gp::Preset::High, false, "Apple GPU: 70% render scale, lean terrain shading", kAppleRenderScale, kAppleTerrainLadder};
+    if (d.apple) return {Tier::Apple, mib < kAppleHighMiB ? gp::Preset::Low : gp::Preset::High, false, "Apple GPU: 70% render scale, lean terrain shading", kAppleRenderScale, kAppleTerrainLadder, true, true};
     if (isSteamDeck(d)) return {Tier::Deck, gp::Preset::Medium, false, "Steam Deck: Medium at 75% render scale, ray-traced shadows off", kDeckRenderScale, -1, false};
     if (mib < kUltraMiB) return {Tier::SmallMemory, gp::Preset::Low, false, "under 3 GiB of video memory for the game"};
     if (d.type != 2 && d.type != 3) return {Tier::Standard, gp::Preset::High, false, "integrated or unified memory"};
@@ -72,6 +74,7 @@ inline void applyPick(const Pick& p, RenderOptions& r, gp::Toggles& t) {
     gp::applyPreset(p.preset, r, t);
     applyTierCuts(p, r);
     if (p.textureAuto) r.textureQuality = -1;
+    if (p.grassOff) r.grass = false;
     r.rtSunShadows = r.rtTreeShadows = p.rayTraced;
 }
 
