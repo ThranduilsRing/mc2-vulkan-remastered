@@ -198,3 +198,12 @@ TEST_CASE("auto quality/an Apple GPU starts at 70 percent render scale with the 
         CHECK(o.terrainLadder == mo::RenderOptions{}.terrainLadder);
     }
 }
+
+TEST_CASE("auto quality/Apple automatic Grass is off, player choice wins and survives reload") {
+    const auto m1 = dev("Apple M1", 1, 10922, false, true, true); mo::RenderOptions r; gp::Toggles t; aq::applyPick(aq::pickPreset(m1), r, t);
+    mo::publish(r); CHECK_FALSE(r.grass); CHECK_FALSE(mo::terrainLadder(2));
+    r.grass = true; mo::publish(r); CHECK(mo::terrainLadder(2)); r.grass = false; mo::publish(r); CHECK_FALSE(mo::terrainLadder(2));
+    std::string cfg = "FITini\r\n[MechCommander2]\r\nFITend\r\n"; const auto* g = mo::find("Grass"); const auto* l = mo::find("TerrainLadder"); mo::RenderOptions reloaded;
+    cfg = mc2::options::cfg::set(cfg, *g, "TRUE"); cfg = mc2::options::cfg::set(cfg, *l, "61"); mc2::options::cfg::loadFromText(reloaded, cfg); mo::publish(reloaded); CHECK(reloaded.grass); CHECK(mo::terrainLadder(2));
+    cfg = mc2::options::cfg::set(cfg, *g, "FALSE"); mc2::options::cfg::loadFromText(reloaded, cfg); mo::publish(reloaded); CHECK_FALSE(reloaded.grass); CHECK_FALSE(mo::terrainLadder(2));
+}

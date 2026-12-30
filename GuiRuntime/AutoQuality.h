@@ -63,7 +63,10 @@ inline Pick pickPreset(const DeviceInfo& d) {
 
 inline void applyTierCuts(const Pick& p, RenderOptions& r) {
     if (p.renderScale > 0.f) { r.renderScale = p.renderScale; gp::reconcileUpscaler(r); }
-    if (p.terrainLadder >= 0) r.terrainLadder = p.terrainLadder;
+    if (p.terrainLadder >= 0) {
+        r.terrainLadder = p.terrainLadder;
+        r.grass = (p.terrainLadder & 2) != 0;   // the automatic cut shows Grass off
+    }
 }
 
 // Apply the pick to the settings. Ray tracing stays on in every tier except the Steam Deck tier (the Low and Medium presets turn it off; the owner

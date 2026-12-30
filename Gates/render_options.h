@@ -512,8 +512,11 @@ inline int g_appliedShadowQuality = -1;
 inline int costShadowQuality() { return g_appliedShadowQuality >= 0 ? g_appliedShadowQuality : current().shadowQuality; }
 inline bool lowCost() { return current().baseQuality < 2 || costShadowQuality() == 0; }
 // Terrain cost ladder bit test (see RenderOptions::terrainLadder); the lean presets pay only for what TerrainLowKeep keeps (default none).
-// Grass off drops ladder bit 2 (detail normals + turf albedo: the terrain grass) on the normal path; the Low/Potato path is unchanged.
-inline bool terrainLadder(int bit) { return ((lowCost() ? current().terrainLowKeep : (current().terrainLadder & (current().grass ? ~0 : ~2))) & bit) != 0; }
+// Grass sets ladder bit 2 (detail normals + turf albedo: the terrain grass) on the normal path, restoring it over the automatic cut; the Low/Potato path is unchanged.
+inline bool terrainLadder(int bit) {
+    const int ladder = lowCost() ? current().terrainLowKeep : ((current().terrainLadder & ~2) | (current().grass ? 2 : 0));
+    return (ladder & bit) != 0;
+}
 // Terrain detail / baked / turf / concrete images resident (the lean presets skip them unless TerrainLowKeep bit 64 keeps them).
 inline bool terrainImages() { return !lowCost() || (current().terrainLowKeep & 64) != 0; }
 // The narrower scene colour/normal formats (R11G11B10F / RGBA8) the lean presets use, unless TerrainLowKeep bit 128 keeps the full-width ones.
