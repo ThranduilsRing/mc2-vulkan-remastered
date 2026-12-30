@@ -230,6 +230,8 @@ void execAddMoverToPlayer (void) {
 	TeamPtr team = Team::teams[teamId];
 	if (!team)
 		return;
+	if (cmdrId < 0 || cmdrId >= MAX_COMMANDERS)
+		return;
 
 	// MW4: a single wrecked 'mech handed over in a script-held mission is a prize; setMissionCompleted brings it home whole.
 	const auto markPrize = [](MoverPtr m) {
