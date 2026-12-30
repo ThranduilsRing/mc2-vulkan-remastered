@@ -537,7 +537,7 @@ void Updater::run(int job, fs::path game) {
     const std::uint64_t needed = neededSpace(release.totalBytes(), held);
     const auto space = fs::space(work, ec);
     if (!ec && space.available < needed)
-        return fail("Not enough free disk space. The update needs " + std::to_string(needed >> 20) + " MB.");
+        return fail("Not enough free disk space. The update needs " + std::to_string((needed + (1ull << 20) - 1) >> 20) + " MiB.");
     std::uint64_t finished = 0;
     bool listFetchedNow = false;   // SHA256SUMS.txt came over the network in this attempt (not a kept copy from an earlier one)
     for (const auto& asset : release.files) {
