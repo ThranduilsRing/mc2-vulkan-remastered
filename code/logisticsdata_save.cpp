@@ -764,8 +764,8 @@ std::expected<void, long> LogisticsData::preflightModCampaignSave(FitIniFile& fi
 	struct RestoreProbeGlobals {
 		PackageChassisRegistrySnapshot packages = packageChassisSnapshotRegistry();
 		EquipmentAddFillSnapshot equipment = equipmentSnapshotAddFill();
-		bool isolate = equipmentAddPublishes();   // without the ADD pass the running table is what the load right after validates with
 		bool masterWasEmpty = !MasterComponent::masterList;
+		bool isolate = !masterWasEmpty && equipmentAddPublishes();   // without the ADD pass the running table is what the load right after validates with
 		decltype(MasterComponent::masterList) master = isolate ? std::exchange(MasterComponent::masterList, nullptr) : nullptr;
 		long size = isolate ? std::exchange(MasterComponent::numComponents, 0L) : 0L;
 		long arm = MasterComponent::armActuatorID, leg = MasterComponent::legActuatorID;
