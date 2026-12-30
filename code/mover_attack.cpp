@@ -285,11 +285,11 @@ void Mover::ammoExplosion (long ammoIndex) {
 				  MasterComponent::masterList[ammoMasterId].getAmmoExplosiveDamage();
 	inventory[ammoIndex].amount = 0;
 
-	if (inventory[ammoIndex].ammoIndex == -1)
+	if (numAmmoTypes > 0 && inventory[ammoIndex].ammoIndex == -1)
 		Fatal(-1," Bad Ammo Index in Ammo Explosion ");
 
-	Assert(inventory[ammoIndex].ammoIndex < numAmmoTypes,inventory[ammoIndex].ammoIndex," Too Many Ammo Types ");
-	Assert(inventory[ammoIndex].ammoIndex >= 0,inventory[ammoIndex].ammoIndex," not enough Ammo Types ");
+	if (numAmmoTypes > 0) Assert(inventory[ammoIndex].ammoIndex < numAmmoTypes,inventory[ammoIndex].ammoIndex," Too Many Ammo Types ");
+	if (numAmmoTypes > 0) Assert(inventory[ammoIndex].ammoIndex >= 0,inventory[ammoIndex].ammoIndex," not enough Ammo Types ");
 
 	if (inventory[ammoIndex].ammoIndex >= 0 &&
 		inventory[ammoIndex].ammoIndex < numAmmoTypes &&

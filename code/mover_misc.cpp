@@ -519,7 +519,7 @@ void Mover::Load (MoverData *data)
 	const int pools = std::clamp<int>(numAmmoTypes, 0, MAX_AMMO_TYPES);
 	for (int i = firstBin; i < endBin; ++i) {
 		auto& bin = inventory[i];
-		if (bin.amount <= 0 || (bin.ammoIndex >= 0 && bin.ammoIndex < pools)) continue;
+		if (bin.amount <= 0) continue; if (bin.ammoIndex >= 0 && bin.ammoIndex < pools) continue; if (pools > 0) bin.ammoIndex = 0;
 		for (short pool = 0; pool < pools; ++pool) {
 			if (ammoTypeTotal[pool].masterId == bin.masterID) {
 				bin.ammoIndex = pool;
