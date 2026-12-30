@@ -59,8 +59,15 @@ const CaseIndex::Dir* CaseIndex::Lookup(const fs::path& dir, Refresh refresh)
     ec.clear();
     ++scans_;
     for (fs::directory_iterator entries(listed, ec), end; !ec && entries != end; entries.increment(ec)) {
+        bool wide = false;
         for (const auto c : entries->path().filename().native())
-            if (c < 0 || c > 0x7F) fresh.partial = true; // Wine matches non-ASCII case too: this list cannot prove absence
+            if (c < 0 || c > 0x7F) wide = true;
+        if (wide) {
+            fresh.partial = true; // Wine matches non-ASCII case too: this list cannot prove absence
+#ifdef PLATFORM_WINDOWS
+            continue;             // .string() may throw for such a name
+#endif
+        }
         std::string name = entries->path().filename().string();
         fresh.byLower[FoldAscii(name)].push_back(std::move(name));
     }
