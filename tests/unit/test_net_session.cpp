@@ -38,6 +38,10 @@ TEST_CASE("NetLobby/front-end eligibility rejects campaign logistics") {
     CHECK(net::lobbyFrontEndEligible(true));
     CHECK_FALSE(net::lobbyFrontEndEligible(false));
 }
+TEST_CASE("NetLobby/a computer name resolves with no session open, and an unknown one is empty") {
+    CHECK(net::Session::resolveIpv4("localhost", 23460).ends_with(":23460"));
+    CHECK(net::Session::resolveIpv4("", 23460).empty());
+}
 TEST_CASE("NetStop/every stop has one id and one plain sentence, an unknown one the general sentence") {
     using net::Session; using net::StopReason;
     struct Row { const char* error; std::uint32_t code; StopReason reason; const char *id, *begins; bool log; };
@@ -55,6 +59,7 @@ TEST_CASE("NetStop/every stop has one id and one plain sentence, an unknown one 
         {"MP peer stalled (120 seconds without an agreed tick)", 0, StopReason::PeerStall, "peer_stall", "The match stopped because the other player's game made no agreed progress", false},
         {"MP loading timeout (600 seconds)", 0, StopReason::Fault, "fault", "The match was stopped by a problem.", true},
         {Session::loadStalled, Session::closeLoadStall, StopReason::LoadStall, "load_stall", Session::loadStalled, false},
+        {net::unconfirmedOutcome, 0, StopReason::Unconfirmed, "unconfirmed", "The match ended, but the other player's game did not confirm", false},
         {"something new", 0, StopReason::Fault, "fault", "The match was stopped by a problem.", true},
     };
     for (const auto& row : rows) {

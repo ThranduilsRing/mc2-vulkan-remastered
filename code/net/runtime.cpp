@@ -824,6 +824,7 @@ void pumpLobby() {
                     guestLookup = std::make_shared<GuestLookup>();
                     guestLookupBegan = std::chrono::steady_clock::now();
                     const unsigned port = colon == std::string::npos ? 23460u : static_cast<unsigned>(std::atoi(endpoint.c_str() + colon + 1));
+                    if (!port || port > 65535) { guestLookup.reset(); throw std::runtime_error("invalid MP endpoint (IP:port or PC name:port required)"); }
                     std::thread([state = guestLookup, host, port] {
                         const auto address = Session::resolveIpv4(host, static_cast<std::uint16_t>(port));
                         std::lock_guard lock(state->m);
@@ -921,6 +922,7 @@ std::string takeLobbyStart() {
 int exitStatus() { return status; }
 StopReason stopReason(std::string_view error, std::uint32_t peerCloseCode) {
     if (error == Session::loadStalled) return StopReason::LoadStall;
+    if (error == unconfirmedOutcome) return StopReason::Unconfirmed;
     if (error == progressTimeout(true, 120000)) return StopReason::PeerStall;   // the loading timeout stays a fault of its own
     if (error.starts_with("MP_DESYNC") || error.starts_with("MP terminal step or outcome")) return StopReason::Desync;
     if (error.starts_with("The two players have different versions") || error.starts_with("protocol version mismatch") || error.starts_with("simulation code version mismatch")) return StopReason::Version;
@@ -941,6 +943,7 @@ const char* stopReasonId(StopReason reason) {
     case StopReason::Self: return "self";
     case StopReason::LoadStall: return "load_stall";
     case StopReason::PeerStall: return "peer_stall";
+    case StopReason::Unconfirmed: return "unconfirmed";
     case StopReason::Fault: break;
     }
     return "fault";
@@ -953,6 +956,7 @@ std::string stopSentence(const StopNotice& notice) {
     case StopReason::Version: return "The two players have different versions of the game.";
     case StopReason::Self: return {};
     case StopReason::LoadStall: return Session::loadStalled;
+    case StopReason::Unconfirmed: return "The match ended, but the other player's game did not confirm the result, so no result is shown.";
     case StopReason::PeerStall: return "The match stopped because the other player's game made no agreed progress for two minutes.";
     case StopReason::Fault: break;
     }
@@ -1296,7 +1300,7 @@ bool pumpMissionEnd() {
         // A match the other player left, or never confirmed, has no result both games share: the player is told why (the stop
         // sentence), not handed an ordinary result. --host/--join keeps its exit-code path.
         if (!gate->endAgreed() && origin == MissionOrigin::Lobby)
-            fail(error.empty() ? "MP final outcome not confirmed by the other player" : error);
+            fail(error.empty() ? unconfirmedOutcome : error);
         endRowWritten = true;
     }
     return endRowWritten;
@@ -1424,7 +1428,7 @@ TEST_CASE("NetRuntime/the match end waits for the other game and sends every hel
         CHECK_THROWS_AS(pumpMissionEnd(), SessionStopped);
         CHECK(sent.size() == 2);   // the held tail was delivered first
         REQUIRE(stopNotice);
-        CHECK(stopNotice->reason == (left ? StopReason::Left : StopReason::Fault));
+        CHECK(stopNotice->reason == (left ? StopReason::Left : StopReason::Unconfirmed));
         stopNotice.reset();
         return;
     }

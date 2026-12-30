@@ -990,7 +990,11 @@ void Session::relayServer(std::string_view address) {
 std::string Session::resolveIpv4(std::string_view name, std::uint16_t port) {
     ENetAddress address{};
     const std::string text(name);
-    if (text.empty() || enet_address_set_host(&address, text.c_str()) != 0 || !address.host) return {};
+    // Called before any Session is open (the guest lookup): Winsock has to be up for the name lookup; the count nests.
+    if (text.empty() || enet_initialize() != 0) return {};
+    const bool found = enet_address_set_host(&address, text.c_str()) == 0 && address.host;
+    enet_deinitialize();
+    if (!found) return {};
     return endpointText(Endpoint{ENET_NET_TO_HOST_32(address.host), port});
 }
 Session::MeetingReport Session::meetingReport() const {
