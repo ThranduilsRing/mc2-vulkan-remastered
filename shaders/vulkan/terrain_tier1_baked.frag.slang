@@ -47,6 +47,9 @@ float3 mv_lampPoolNormal(float3 wp, float3 macroN, float lod);
 #define LM(b) ((kSp_lean & (b)) != 0 && kTerrainCache != 2)
 #endif
 #include "terrain/debug_view.slang"
+// kSeaBed (MC2_SEA_BED_SKIP): the water dims what lies under it by exp(-k * colour depth * (1 + 1 / eye.z)). Where colour depth * path, in world
+// units, passes this, nothing of the bed can reach the picture: the bed is the map's colour and no more. 0 = as before.
+[[vk::constant_id(48)]] const int kSeaBed = 0;
 #ifdef MC2_RT_SUN_SHADOWS
 #define MC2_TERRAIN_RT_TREE_RECEIVER 1
 #define MC2_RT_RAY_CENSUS_PASS 0   // PERF-52 census pass id (rt_ray_census.glsl; inert unless MC2_RT_RAY_CENSUS)
@@ -419,6 +422,27 @@ void main() {
         if (dot(n * sign(n.z), mc2ToRender(uT.cameraPosMC2.xyz) - v_worldPos) < 0.0) discard;
     }
     if (kPlanarReflection != 0 && v_worldPos.z < uT.shorelineWaterElev) discard;
+    if (kSeaBed != 0 && kPlanarReflection == 0 && uT.shorelineWaterElev > v_worldPos.z) {
+        const float3 toEye = normalize(mc2ToRender(uT.cameraPosMC2.xyz) - v_worldPos);
+        // The water takes its depth where the eye's ray enters it, not over this pixel. The highest of the nine grid heights around that place
+        // (less 8 wu for the fine surface) bounds both its true and its soft depth from below.
+        const float2 entry = v_worldPos.xy + toEye.xy * ((uT.shorelineWaterElev - v_worldPos.z) / max(toEye.z, 1e-3));
+        if (toEye.z > 0.0 && edgeHazeAmount(entry, uT.halfMap) == 0.0) {
+            const int2 at = int2(clamp(float2(entry.x + uT.halfMap, uT.halfMap - entry.y) / 128.0, float2(0.0), float2(uT.mapSide - 1)) + 0.5);
+            float top = -1e9;
+            [unroll] for (int y = -1; y <= 1; ++y)
+                [unroll] for (int x = -1; x <= 1; ++x) {
+                    const int2 n = clamp(at + int2(x, y), int2(0), int2(uT.mapSide - 1));
+                    top = max(top, uH_heights[n.y * uT.mapSide + n.x]);
+                }
+            if ((uT.shorelineWaterElev - top - 8.0) * (1.0 + 1.0 / max(toEye.z, 0.25)) > float(kSeaBed)) {
+                const float2 uv = float2(v_worldPos.x - uT.atlasTopLeftX, uT.atlasTopLeftY - v_worldPos.y) * uT.atlasOneOverWorldUnits;
+                fragColor = float4(u_colormap.SampleLevel(uv, 4.0).rgb, 1.0);
+                GBuffer1 = float4(0.5, 0.5, 1.0, 1.0);
+                return;
+            }
+        }
+    }
     // TERRAIN-CACHE-PROTO: both are spec-constant conditions, so the unused half of the shader is compiled out.
     const bool cached = !TS_authoredMaterialsOnly && (kTerrainCache == 1 || kTerrainCache == 3) && uCache.level[0].x > 0.0;
     const bool baking = kTerrainCache == 2;

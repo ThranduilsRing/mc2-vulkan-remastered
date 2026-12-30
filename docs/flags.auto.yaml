@@ -2250,6 +2250,15 @@ flags:
     doc: ""
     tokens: "|Legacy|Modern"
     verified: true
+  - name: MC2_SEA_BED_SKIP
+    kind: Int
+    default: 0
+    rule: Prefix
+    owner: terrain
+    doc: "Bed under water the water hides wholly is drawn as map colour only: optical depth in tenths past which (70 = tested); 0 = off."
+    range: {lo: 0, hi: 200, style: clamp}
+    smoke_passthrough: true
+    verified: true
   - name: MC2_SELECTION_PICKING_PREDICATE_MODE
     kind: Enum
     default: ""
