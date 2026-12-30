@@ -433,9 +433,8 @@ void Mission::advanceCombatClock(float seconds)
 	}
 }
 
-// Begin the GPU cull frame and update the objects, or only their appearances while frozen.
+// Once a tick starts, finish it even if interface input just paused the next tick.
 void Mission::updateObjectManager() {
-	if (mc2SimTickFrozen(missionInterface) && !MPlayer) return;
 	{ ZoneScopedN("GameLogic.Mission.TickPrep"); mc2::diagnostic::SimPhaseSpan _ph(mc2::diagnostic::SimPhase::TickPrep);
 	ObjectManager->snapshotMoverPoses();
 	updateMissionTest(false);
@@ -479,10 +478,10 @@ void Mission::updateDisplacementDamp() {
 // Update sensors and collisions.
 void Mission::updateSimSystems() {
 	{ ZoneScopedN("GameLogic.Mission.VTol"); MisScope _ms(MS_VTOL); mc2::diagnostic::SimPhaseSpan _ph(mc2::diagnostic::SimPhase::Vtol); missionInterface->updateVTol(); }
-	if (useSensors && ( !mc2SimTickFrozen(missionInterface) || MPlayer ) )
+	if (useSensors)
 		{ ZoneScopedN("GameLogic.Mission.Sensors"); mc2::diagnostic::SimPhaseSpan _ph(mc2::diagnostic::SimPhase::Sensors); SensorManager->update(); }
 
-	if (useCollisions && ( !mc2SimTickFrozen(missionInterface) || MPlayer ) )
+	if (useCollisions)
 		{ ZoneScopedN("GameLogic.Mission.Collisions"); mc2::diagnostic::SimPhaseSpan _ph(mc2::diagnostic::SimPhase::Collisions); ObjectManager->updateCollisions(); }
 }
 
@@ -1314,7 +1313,6 @@ bool Mission::updatePass(bool tickMode, bool runFrame, bool runSim, bool advance
 
 		if (missionBrain)
 		{
-			if ( !mc2SimTickFrozen(missionInterface) || MPlayer )
 			{
 				mc2_abl_trace::FireScope ablFire("mission", -1);
 				long ablStmts;
@@ -1471,6 +1469,7 @@ void Mission::overlapKick()
 		const uint64_t budget = tickBudgetBegin();
 		for (int tick = 0; tick < ticks; ++tick)
 		{
+			if (tick > 0 && mc2SimTickFrozen(missionInterface)) break;
 			if (tick > 0 && autosaveDue()) { s_pre.unrun = ticks - tick; break; }   // the autosave tick and the rest run on Main
 			mc2::overlap::setSimulationFrame(firstFrame + static_cast<uint32_t>(tick));
 			s_extraTickInFrame = tick > 0;
@@ -1585,7 +1584,7 @@ long Mission::update (void)
 			// A save request stopped the worker: its unrun ticks run here, serially, in the order the serial loop
 			// runs them (the first one's updateTickClock writes the save on Main).
 			const uint64_t budget = tickBudgetBegin();
-			for (int tick = 0; tick < pre.unrun && !loadInMissionSave; ++tick)
+			for (int tick = 0; tick < pre.unrun && !loadInMissionSave && !mc2SimTickFrozen(missionInterface); ++tick)
 			{
 				s_extraTickInFrame = true;
 				g_mc2FrameCounter.fetch_add(1, std::memory_order_relaxed);
@@ -1639,6 +1638,7 @@ long Mission::update (void)
 				mc2::observation::bridgeNoteTicks(1);
 				if (ended)
 					return earlyResult;
+				if (!MPlayer && mc2SimTickFrozen(missionInterface)) break;
 				if (mc2::net::active() && scenarioResult != mis_PLAYING) break;   // the last step: no banked step runs after it
 				if (loadInMissionSave) break;   // let the outer loop load before another tick
 				if (!bridgeHold && tickBudgetSpent(budget)) { s_tickClock.defer(ticks - tick - 1); break; }
