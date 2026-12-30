@@ -11,9 +11,10 @@ ControlGui.h			: Interface for the ControlGui component.  This thing holds the t
 #ifndef GAMETACMAP_H
 #include <memory>
 #include <vector>
-#include "call_in_rp.h"
 #include"gametacmap.h"
 #endif
+
+#include "call_in_rp.h"
 
 #ifndef FORCEGROUPBAR_H
 #include"forcegroupbar.h"
