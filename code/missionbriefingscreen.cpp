@@ -29,6 +29,7 @@
 #include "mc2fmt.h"
 #include "mission_init_caps.h"
 #include "loading_detail.h"
+#include "../mclib/vfs.h"
 
 
 constexpr int MAP_INDEX = 32;
@@ -315,7 +316,7 @@ void MissionBriefingScreen::update()
 		bClicked = true;
 		for ( int i = 0; i < MAX_OBJECTIVES; i++ )
 		{
-			if ( objectiveButtons[i] &&
+			if ( objectiveButtons[i] && objectiveButtons[i]->isShowing() &&
 				objectiveButtons[i]->pointInside( static_cast<long>( screenMouse.x ), static_cast<long>( screenMouse.y ) ) )
 			{
 				// find the item that has this objective
@@ -401,23 +402,19 @@ void MissionBriefingScreen::update()
 		selItem++;
 		restartTour = false;
 
-		// wrap if necessary
-		if ( selItem >= missionListBox.GetItemCount() )
-			selItem = 0;
-
-		// find next viable item
-		while( true )
+		const long rows = missionListBox.GetItemCount();
+		long next = selItem;
+		selItem = -1;
+		for ( long left = rows; left > 0; --left )
 		{
-			if ( selItem >= missionListBox.GetItemCount() )
+			if ( next >= rows )
+				next = 0;
+			if ( missionListBox.GetItem(next)->getID() != -1 )
 			{
-				selItem = -1;
+				selItem = next;
 				break;
 			}
-			else if ( missionListBox.GetItem(selItem)->getID() == -1 )
-				selItem++;
-
-			else
-				break;
+			++next;
 		}
 
 		missionListBox.SelectItem( selItem );
@@ -487,6 +484,12 @@ static long previewTextureFromImage( std::string_view imagePath, bool generated 
 	const std::string path( imagePath );
 	if ( generated )
 	{
+		static auto seen = mc2::vfs::generation();
+		if ( const auto current = mc2::vfs::generation(); current != seen )
+		{
+			generatedCache.clear();
+			seen = current;
+		}
 		if ( generatedCache.contains( path ) )
 			return mc2::textures::fromPixels( generatedCache.at( path ).data(), gos_Texture_Solid, 0, 256 );
 	}
@@ -817,9 +820,10 @@ void MissionBriefingScreen::begin()
 					modelScales[count] = pObjective->ModelScale();
 
 					count++;
-					buttonCount++;
 				}
 			}
+			if ( pObjective->Priority() == j )
+				buttonCount++;
 			i++;
 		}
 	}
