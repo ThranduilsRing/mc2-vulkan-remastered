@@ -1758,7 +1758,7 @@ class Camera
 
 		glm::vec3 getRotation (void)
 		{
-			glm::vec3 rot(0.0,0.0,0.0);
+			glm::vec3 rot(0.0,0.0,cameraAltitude);
 			rot.x = projectionAngle;
 			rot.y = cameraRotation;
 			

@@ -952,6 +952,19 @@ TEST_CASE("CampaignCompletion/outro can end before the first letterbox update") 
     camera.endMovieMode();
     camera.updateLetterboxAndFade();
     CHECK_FALSE(Camera::inMovieMode);
+    CHECK(camera.getRotation().z == camera.getCameraAltitude());
+    camera.setMovieMode();
+    camera.endMovieMode();
+    camera.setMovieMode();
+    camera.fadeToColor(0xff000000u, frameLength * 0.5f);
+    camera.updateLetterboxAndFade();
+    REQUIRE(Camera::inMovieMode);
+    REQUIRE(camera.filmIsBlack());
+    camera.endMovieMode();
+    camera.updateLetterboxAndFade();
+    REQUIRE_FALSE(Camera::inMovieMode);
+    camera.setMovieMode();
+    CHECK_FALSE(camera.filmIsBlack());
 }
 
 TEST_CASE("ObjectiveProtection/friendly target only fails after incapacitation") {
