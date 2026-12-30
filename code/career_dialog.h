@@ -29,6 +29,7 @@ public:
 	virtual ~CareerDialog();
 
 private:
+	bool confirmLeave = false;
 	LogisticsScreen menuBackground;
 	CareerDialog( const CareerDialog& ) = delete;
 	CareerDialog& operator=( const CareerDialog& ) = delete;
