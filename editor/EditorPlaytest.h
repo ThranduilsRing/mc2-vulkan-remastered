@@ -15,8 +15,11 @@
 #ifndef EDITOR_PLAYTEST_H
 #define EDITOR_PLAYTEST_H
 
+#include <functional>
 #include <string>
 #include <vector>
+
+namespace EditorTaskRunner { struct TaskResult; }
 
 namespace EditorPlaytest
 {
@@ -88,7 +91,14 @@ namespace EditorPlaytest
 	// Begin a playtest: save mission in place, resolve game exe, launch child.
 	// On any pre-launch failure (no mission, exe missing) sets an error status and
 	// returns without launching.  Safe to call only when CanPlaytest() is true.
-	void Start();
+	// saveFirst=false launches the mission as saved (no snapshot, no save); `archive`
+	// runs after the standard completion handler.
+	void Start(bool saveFirst = true,
+		std::function<void(const EditorTaskRunner::TaskResult&)> archive = {});
+
+	// Put back every game-install file the playtest staged (mission bridge records and
+	// an external mod directory). Safe to call when nothing is pending.
+	void RestorePending();
 
 	// Terminate the running playtest child (TerminateProcess via EditorTaskRunner).
 	// No-op when idle.
