@@ -576,7 +576,6 @@ int MissionInterfaceManager::loadHotKeys( FitIniFile& file )
 int MissionInterfaceManager::setHotKey( int whichCommand, gosEnum_KeyIndex newKey, bool bShift, bool bControl, bool bAlt )
 {
 	gosASSERT( whichCommand < MAX_COMMAND );
-	long oldKey = commands[whichCommand].key;
 	long key = newKey;
 	if ( bShift )
 		key |= SHIFT;
@@ -591,7 +590,7 @@ int MissionInterfaceManager::setHotKey( int whichCommand, gosEnum_KeyIndex newKe
 	{
 		for (auto & command : commands)
 		{
-			if ( (command.key & WAYPT) && ((command.key & ~static_cast<long>(WAYPT)) == (oldKey & ~static_cast<long>(WAYPT))) )
+			if ( command.key != -1 && (command.key & WAYPT) && command.function == commands[whichCommand].function )
 			{
 				command.key = key | WAYPT;
 			}
