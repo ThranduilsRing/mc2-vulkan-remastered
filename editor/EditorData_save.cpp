@@ -388,8 +388,21 @@ bool EditorData::save( const char* fileName, bool quickSave )
 		return false;
 	}
 
+	// The .fit twin is named from the .pak: any other name could share a .fit with another mission.
+	{
+		const size_t nameLen = strlen(fileName);
+		if (nameLen < 4 || _stricmp(fileName + nameLen - 4, ".pak") != 0)
+		{
+			EditorDataTrace("EditorData::save: refused, %s is not a .pak name", fileName);
+			printf("[SAVE_REFUSED v1] reason=not_pak\n");
+			fflush(stdout);
+			EditorInterface::instance()->UnsetBusyMode();
+			return false;
+		}
+	}
+
 	char path[256];
-	
+
 	// append ".pak"
 	strcpy( path, fileName );
 	
