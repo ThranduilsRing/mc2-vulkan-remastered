@@ -34,10 +34,13 @@ private:
 // frames has to ask for it, and a new order stays for at least kStay frames, because the order itself changes how late the card is.
 class Order {
 public:
-    bool next(bool cardBehind) {
+    // atStart: the card is still at work on the frame before when the scene starts; atEnd: still so when the props are recorded.
+    // Ground last makes the card finish earlier, so going back asks for more: idle already at the start. Between the two the order stays.
+    bool next(bool atStart, bool atEnd) {
+        const bool cardBehind = last_ ? atStart : atEnd;
         level_ = cardBehind ? (level_ < 30 ? level_ + 1 : 30) : (level_ > 0 ? level_ - 1 : 0);
         if (stay_ > 0) { --stay_; return last_; }
-        if (last_ ? level_ <= 6 : level_ >= 24) { last_ = !last_; stay_ = kStay; }
+        if (last_ ? level_ <= 6 : level_ >= 24) { last_ = !last_; stay_ = kStay; level_ = last_ ? 30 : 0; }
         return last_;
     }
     static constexpr int kStay = 120;

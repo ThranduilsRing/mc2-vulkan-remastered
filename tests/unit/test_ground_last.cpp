@@ -23,9 +23,10 @@ TEST_CASE("ground last: waiting draws are recorded once, in order, and only for 
 
 TEST_CASE("ground last: the order follows a card that stays behind, not one odd frame") {
     mc2::ground_last::Order o;
-    for (int i = 0; i < 23; ++i) CHECK_FALSE(o.next(true));
-    CHECK(o.next(true));
-    for (int i = 0; i < mc2::ground_last::Order::kStay; ++i) CHECK(o.next(false));
-    CHECK_FALSE(o.next(false));
-    for (int i = 0; i < 400; ++i) CHECK_FALSE(o.next(i % 2 == 0));
+    for (int i = 0; i < 23; ++i) CHECK_FALSE(o.next(true, true));
+    CHECK(o.next(true, true));
+    for (int i = 0; i < 400; ++i) CHECK(o.next(true, false));   // done by the end of the scene, not at its start: the order stays
+    for (int i = 0; i < 23; ++i) CHECK(o.next(false, false));
+    CHECK_FALSE(o.next(false, false));
+    for (int i = 0; i < 400; ++i) CHECK_FALSE(o.next(false, i % 2 == 0));
 }
