@@ -278,6 +278,7 @@ void InspectorPanel::Draw()
     // Per-target edit buffers; reload whenever the selected object changes.
     static EditorObject* s_editTarget = nullptr;
     static float s_ex = 0.f, s_ey = 0.f, s_ez = 0.f, s_eyaw = 0.f;
+    static float liveX, liveY, liveYaw;
 
     auto reloadFields = [&]() {
         if (app) {
@@ -285,11 +286,15 @@ void InspectorPanel::Draw()
             s_ey   = app->position.y;
             s_ez   = app->position.z;
             s_eyaw = app->rotation;
+            liveX = s_ex;
+            liveY = s_ey;
+            liveYaw = s_eyaw;
         }
         s_editTarget = obj;
     };
 
-    if (obj != s_editTarget)
+    if (obj != s_editTarget || (app && (app->position.x != liveX || app->position.y != liveY ||
+        app->position.z != s_ez || app->rotation != liveYaw)))
         reloadFields();
 
     if (!transformSupported)
