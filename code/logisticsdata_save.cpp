@@ -1362,6 +1362,14 @@ void LogisticsData::removeMechFromInventory( mc2::czstring mechName, mc2::czstri
 	}
 }
 
+LogisticsPilot* LogisticsData::getPilotByFileName( std::string_view fileName )
+{
+	for ( auto& pilot : pilots )
+		if ( mc2::str::iequals( pilot.getFileName(), fileName ) )
+			return &pilot;
+	return nullptr;
+}
+
 std::optional<std::reference_wrapper<LogisticsPilot>> LogisticsData::getPilot( mc2::czstring pilotName )
 {
 	const std::string wanted = mc2::str::from_c( pilotName );

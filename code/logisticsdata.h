@@ -73,6 +73,7 @@ public:
 	LogisticsPilot*		getPilot( int pilotID );
 	// Nullable lookup names retain their historical null-as-empty contract.
 	std::optional<std::reference_wrapper<LogisticsPilot>> getPilot( mc2::czstring pilotName );
+	LogisticsPilot* getPilotByFileName( std::string_view fileName );
 	int					getPilotCount();
 	int					getPilots( LogisticsPilot**, long& count );
 	std::optional<std::reference_wrapper<const std::string>> getBestPilot( long mechWeight );
