@@ -212,9 +212,16 @@ TEST_CASE("net a guest that cancels before Ready is told to the host, which free
     Session host({50, 200, 80});
     host.open(true, loopbackEndpoint(23495), identity);
     {
-        Session guest(Session::Timeouts{50, 200, 80});
-        guest.open(false, loopbackEndpoint(23495), identity);
-        guest.closeWith(Session::closeLeft);   // Back during synchronization: no pump of the host first
+        RawPeer guest(testPort(23495));   // connected, not Ready: Back during synchronization
+        REQUIRE(guest.peer);
+        bool connected = false;
+        REQUIRE(until([&] { return connected; }, [&] {
+            host.pump();
+            ENetEvent event{};
+            while (enet_host_service(guest.host, &event, 0) > 0) if (event.type == ENET_EVENT_TYPE_CONNECT) connected = true;
+        }));
+        enet_peer_disconnect(guest.peer, Session::closeLeft);
+        enet_host_flush(guest.host);
     }
     REQUIRE(until([&] { host.pump(); return host.lastRefusal().has_value(); }, [] {}));
     CHECK(host.lastRefusal()->text.find("cancelled") != std::string::npos);
