@@ -213,6 +213,11 @@ struct CombatRetirementSeam {
         frame.loadFileName = path;
         return owner.openSaveFile(frame) && frame.incompatibleSave;
     }
+    static bool reportsOpenFailure(Mission& owner, const char* path) {
+        MissionLoadFrame frame{};
+        frame.loadFileName = path;
+        return owner.openSaveFile(frame) && frame.openFailed && !frame.incompatibleSave;
+    }
     static void loadMovement(Mission& owner, MissionLoadFrame& frame) { owner.loadMovement(frame); }
     static void update(Mission& owner) { owner.updateObjectManager(); }
     static void complete(Mission& owner) { owner.completeOrderSimulationTick(); }
@@ -231,6 +236,11 @@ struct CombatRetirementSeam {
         std::destroy_at(&owner.orderFixtureReceipt);
     }
 };
+
+TEST_CASE("Quick Load reports a missing file separately from a version mismatch") {
+    CombatRetirementSeam::Storage storage;
+    CHECK(CombatRetirementSeam::reportsOpenFailure(storage.owner, "tests/fixtures/saves/missing-quicksave.ims"));
+}
 
 TEST_CASE("save fixtures: shipped legacy mod saves refuse before teardown") {
     CombatRetirementSeam::Storage storage;

@@ -697,8 +697,10 @@ bool Mission::openSaveFile(MissionLoadFrame& f) {
 	auto& loadFileName = f.loadFileName; auto& loadFile = f.loadFile; auto& result = f.result;
 	auto& currentPacket = f.currentPacket;
 	result = loadFile.open(loadFileName, READ, 50, true);
-	if (result != NO_ERR)
+	if (result != NO_ERR) {
+		f.openFailed = true;
 		return true;
+	}
 
 	currentPacket = 0;
 
@@ -1197,9 +1199,11 @@ void Mission::load (mc2::czstring loadFileName)
 	loadPrologue(f);
 
 	auto showIncompatibleSave = [&] {
-		if (f.incompatibleSave) {
+		if (f.openFailed || f.incompatibleSave) {
 			char message[128]{};
-			if (f.campaignRefused)
+			if (f.openFailed)
+				mc2::fmt::to_buf(message, "The quicksave could not be read.");
+			else if (f.campaignRefused)
 				mc2::fmt::to_buf(message, "This saved game could not be loaded: its campaign file is missing or damaged.");
 			else if (f.otherMissionRefused)
 				mc2::fmt::to_buf(message, "Quick Load refused: different mission or mod. Use Load Game to change missions.");
