@@ -569,3 +569,23 @@ TEST_CASE("scenario timer snapshot restores every field, expired, paused-updatin
     CHECK(paused.snapshot().updateWhilePaused);
     CHECK(Timer().snapshot().expired);   // a legacy save's default timer
 }
+
+TEST_CASE("Save As: raid.v2 becomes raid.v2.pak, so its .fit is raid.v2.fit; a typed .pak stays")
+{
+    CHECK(mc2::finalPakName("raid.v2") == "raid.v2.pak");
+    CHECK(mc2::finalPakName("raid") == "raid.pak");
+    CHECK(mc2::finalPakName("raid.PAK") == "raid.PAK");
+}
+
+TEST_CASE("group undo: every target is found before the first one is swapped")
+{
+    std::ifstream in(std::string(MC2_REPO_ROOT) + "/editor/Action.cpp", std::ios::binary);
+    std::ostringstream o; o << in.rdbuf();
+    const std::string src = o.str();
+    const size_t redo = src.find("bool ModifyBuildingAction::doRedo()");
+    const size_t found = src.find("targets.push_back(", redo);
+    const size_t swap = src.find("CastAndCopy(*pBuilding)", redo);
+    CHECK(found != std::string::npos);
+    CHECK(found < swap);
+    CHECK(src.find("getObjectAtLocation((*iter4)", redo) == std::string::npos);
+}

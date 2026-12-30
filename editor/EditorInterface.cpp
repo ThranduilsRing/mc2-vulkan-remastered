@@ -12,6 +12,7 @@
 #include "../RenderCore/axis_convert.h"
 #include "Gates/gate.h"
 #include "tga_scratch.h"
+#include "../code/save_staged.h"
 #include <algorithm>
 #include <chrono>
 
@@ -519,9 +520,7 @@ int EditorInterface::SaveAs()
 	if (  IDOK == retVal )
 	{
 		// The final .pak name is settled first: the overwrite question, the copies and the .fit all use it.
-		std::string pakName = fileDlg.m_ofn.lpstrFile;
-		if ( pakName.size() < 4 || _stricmp( pakName.c_str() + pakName.size() - 4, ".pak" ) != 0 )
-			pakName += ".pak";
+		const std::string pakName = mc2::finalPakName( fileDlg.m_ofn.lpstrFile );
 		if ( pakName != fileDlg.m_ofn.lpstrFile )
 		{
 			std::string fitName = pakName.substr( 0, pakName.size() - 4 ) + ".fit";

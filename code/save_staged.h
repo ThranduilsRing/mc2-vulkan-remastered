@@ -9,6 +9,7 @@
 #include "Platform/Process.hpp"
 #include <string>
 #include <string_view>
+#include <string.h>
 #include "utils/mc2log.h"
 #include "../mclib/mc2fmt.h"
 
@@ -62,6 +63,14 @@ bool restoreSetAside(std::string_view backupPath, std::string_view finalPath, Re
     }
     MC2_LOG(Io, Error, "save: couldn't restore {}; the previous file is still in {}", mc2::fmt::safe(std::string(finalPath).c_str()), mc2::fmt::safe(backup.c_str()));
     return false;
+}
+
+// The final mission name of a Save As: what was typed, with ".pak" added unless it already ends so (raid.v2 -> raid.v2.pak).
+inline std::string finalPakName(std::string typed)
+{
+    if (typed.size() < 4 || _stricmp(typed.c_str() + typed.size() - 4, ".pak") != 0)
+        typed += ".pak";
+    return typed;
 }
 
 } // namespace mc2
