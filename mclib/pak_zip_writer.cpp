@@ -115,6 +115,7 @@ PakWriter::PakWriter(std::string outPath, std::vector<PakZip::Source> sources, P
     for (const auto& s : i.sources) i.sourceNames.insert(s.name);
     if (i.opt.dryRun) return;
     std::error_code ec;
+    if (std::filesystem::is_directory(i.out, ec)) { i.failed = true; return; }
     if (std::filesystem::path(i.out).has_parent_path()) std::filesystem::create_directories(std::filesystem::path(i.out).parent_path(), ec);
     // never truncate a file we did not create: take the first temp name that is free
     for (unsigned n = 0; n < 64 && i.temp.empty(); ++n) {
@@ -235,7 +236,6 @@ bool PakWriter::finish(std::string* error) {
     if (!i.f && i.f.fail()) return fail("write failed: " + i.temp);
     std::error_code ec;
     std::filesystem::rename(i.temp, i.out, ec);
-    if (ec) { std::filesystem::remove(i.out, ec); std::filesystem::rename(i.temp, i.out, ec); }
     if (ec) return fail("rename failed: " + ec.message());
     i.finished = true;
     i.stats.archiveBytes = i.pos;
