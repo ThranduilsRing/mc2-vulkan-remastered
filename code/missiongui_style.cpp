@@ -1203,7 +1203,15 @@ void MissionInterfaceManager::orderMenuBeginFrame()
     // ImGui frame clock: advances once per engine frame whether or not this update ran (headless has no menu).
     orderMenuFrame = GuiRuntime::FrameActive() ? static_cast<std::uint64_t>(ImGui::GetFrameCount()) : orderMenuFrame + 1;
     const bool open = orderMenu.isOpen();
-    if (!open && !orderMenu.escClaimed) return;
+    // Leave in a match is Escape's own edge, not whatever key Toggle Pause is bound to; a press the order menu claimed stays its.
+    static bool s_escWas = false;
+    const bool escDown = userInput->getKeyDown(KEY_ESCAPE);
+    const bool escEdge = escDown && !s_escWas;
+    s_escWas = escDown;
+    if (!open && !orderMenu.escClaimed) {
+        if (escEdge && mc2::net::active()) mc2::net::leaveQuestion.escape();
+        return;
+    }
     const bool ok = !open || menuContextValid(&*orderMenu.captured);
     if (auto why = orderMenu.beginFrame(orderMenuFrame, ok, userInput->getKeyDown(KEY_ESCAPE))) {
         if (GuiRuntime::FrameActive() && ImGui::BeginPopup(kOrderMenuPopup)) {

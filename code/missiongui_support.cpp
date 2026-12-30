@@ -731,12 +731,8 @@ int MissionInterfaceManager::showObjectives(bool on)
 
 int MissionInterfaceManager::togglePause()
 {
-	if (mc2::net::active())
-	{
-		// No pause in a match. P, the Pause key and the command bar button come here too; only Esc asks to leave.
-		if (userInput->getKeyDown(KEY_ESCAPE)) mc2::net::leaveQuestion.escape();
-		return 0;
-	}
+	// No pause in a match. P, the Pause key and the command bar button come here too; Leave is Escape's own edge (orderMenuBeginFrame).
+	if (mc2::net::active()) return 0;
 	// The quit/abort question answers Escape on its release: resuming on the press would leave it up for the next pause.
 	if ( bPaused && !bPausedWithoutMenu && controlGui.getPauseWnd() && controlGui.getPauseWnd()->confirmDialogUp() )
 		return 0;
