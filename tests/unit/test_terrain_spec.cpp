@@ -1,6 +1,7 @@
 #include "doctest.h"
 #include "../../GameOS/gameos/terrain_field_store.h"
 #include "../../GameOS/gameos/vulkan_terrain_spec_key.h"
+#include "../../GameOS/gameos/vulkan_terrain_lean.h"
 #include "../../RenderCore/gpu_abi/GpuTerrainFrameUBO.h"
 #include <atomic>
 #include <memory>
@@ -245,4 +246,10 @@ TEST_CASE("terrain_spec/invalidation retires cached entries and invalid keys sta
     CHECK(retired == 1); CHECK(tick(t, key, compile) == nullptr);
     const TerrainSpecKey invalid{uint64_t{1} << 25};
     stable(t, invalid, compile); CHECK_FALSE(t.compiling()); CHECK(tick(t, invalid, compile) == nullptr);
+}
+TEST_CASE("terrain_spec/lean keeps the steep code on a diagonal slope") {
+    namespace lean = vk_terrain_detail::lean;
+    std::vector<float> h(16); for (int i = 0; i < 16; ++i) h[i] = 64.0f * (i % 4 + i / 4);   // 0.5 rise per step in x and in y: nz 0.816
+    lean::Inputs in; in.heights = h.data(); in.side = 4;
+    CHECK((lean::allowedByGround(1, 1, in) & lean::kSteep) == 0);
 }

@@ -27,9 +27,10 @@ inline uint8_t classOf(uint32_t allowed) {
 // Mover shadows are known (the ground may drop its mover terms) only when the ray scene lists every mover box and the raster mover map has no caster.
 inline bool leanMoversKnown(bool rectsKnown, bool rasterCasters) { return rectsKnown && !rasterCasters; }
 
-// The ground rectangle {x0, y0, x1, y1} a caster box can shadow: the box grown by the ray reach (512 wu, less when it is low) and 16 wu.
-inline std::array<float, 4> reachRect(float x0, float y0, float x1, float y1, float zTop, float floorZ, float rise) {
-    const float reach = std::min(512.0f, std::max(0.0f, zTop - floorZ) / rise) + 16.0f;
+// The ground rectangle {x0, y0, x1, y1} a caster box can shadow: the box grown by the ray reach (cap, less when it is low) and 16 wu.
+// cap: the ray length, 512 wu for static props, 2048 for movers (kSunMoverRayReach).
+inline std::array<float, 4> reachRect(float x0, float y0, float x1, float y1, float zTop, float floorZ, float rise, float cap = 512.0f) {
+    const float reach = std::min(cap, std::max(0.0f, zTop - floorZ) / rise) + 16.0f;
     return {x0 - reach, y0 - reach, x1 + reach, y1 + reach};
 }
 
@@ -47,21 +48,21 @@ inline uint32_t allowedByGround(int qx, int qy, const Inputs& in) {
     const int x0 = std::max(qx - kMargin, 0), y0 = std::max(qy - kMargin, 0);
     const int x1 = std::min(qx + 1 + kMargin, in.side - 1), y1 = std::min(qy + 1 + kMargin, in.side - 1);
     uint32_t a = kAll;
-    float zmin = 1e30f, gmax = 0.0f;
+    float zmin = 1e30f, gx = 0.0f, gy = 0.0f;   // largest x and y steps: together an upper bound of the slope, diagonals included
     const auto scan = [&](const float* h, int side, int k, float step) {
         const int ex = std::min(x1 * k, side - 1), ey = std::min(y1 * k, side - 1);
         for (int y = y0 * k; y <= ey; ++y)
             for (int x = x0 * k; x <= ex; ++x) {
                 const float z = h[static_cast<size_t>(y) * side + x];
                 zmin = std::min(zmin, z);
-                if (x < ex) gmax = std::max(gmax, std::abs(h[static_cast<size_t>(y) * side + x + 1] - z) / step);
-                if (y < ey) gmax = std::max(gmax, std::abs(h[static_cast<size_t>(y + 1) * side + x] - z) / step);
+                if (x < ex) gx = std::max(gx, std::abs(h[static_cast<size_t>(y) * side + x + 1] - z) / step);
+                if (y < ey) gy = std::max(gy, std::abs(h[static_cast<size_t>(y + 1) * side + x] - z) / step);
             }
     };
     scan(in.heights, in.side, 1, 128.0f);
     if (in.visual && in.visSide == (in.side - 1) * 4 + 1) scan(in.visual, in.visSide, 4, 32.0f);
     if (in.shoreOn && zmin < in.waterZ + in.shoreBand) a &= ~kShore;
-    if (gmax > in.maxGradient) a &= ~kSteep;
+    if (std::hypot(gx, gy) > in.maxGradient) a &= ~kSteep;
     return a;
 }
 

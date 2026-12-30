@@ -1752,8 +1752,8 @@ bool sunReachRects(float floorZ, std::vector<std::array<float, 4>>& statics, std
     const float len = std::sqrt(sun[0] * sun[0] + sun[1] * sun[1] + sun[2] * sun[2]);
     const float rise = len > 0.0f ? sun[2] / len - std::abs(sun[3]) : 0.0f;
     if (!(rise > 0.01f)) return false;
-    const auto add = [&](std::vector<std::array<float, 4>>& out, float x0, float y0, float x1, float y1, float zTop) {
-        out.push_back(vk_terrain_detail::lean::reachRect(x0, y0, x1, y1, zTop, floorZ, rise));
+    const auto add = [&](std::vector<std::array<float, 4>>& out, float x0, float y0, float x1, float y1, float zTop, float cap = 512.0f) {
+        out.push_back(vk_terrain_detail::lean::reachRect(x0, y0, x1, y1, zTop, floorZ, rise, cap));
     };
     for (const auto& instance : s.staticInst) {
         if (!(instance.mask & (kMaskSunProp | kMaskCutout | kMaskTree))) continue;
@@ -1782,7 +1782,7 @@ bool sunReachRects(float floorZ, std::vector<std::array<float, 4>>& statics, std
         float half[3];
         for (int axis = 0; axis < 3; ++axis) half[axis] = std::abs(b.ax[0][axis]) + std::abs(b.ax[1][axis]) + std::abs(b.ax[2][axis]);
         if (!std::isfinite(b.c[0] + b.c[1] + b.c[2] + half[0] + half[1] + half[2])) return false;
-        add(movers, b.c[0] - half[0], b.c[1] - half[1], b.c[0] + half[0], b.c[1] + half[1], b.c[2] + half[2]);
+        add(movers, b.c[0] - half[0], b.c[1] - half[1], b.c[0] + half[0], b.c[1] + half[1], b.c[2] + half[2], 2048.0f);   // a mover ray is longer (kSunMoverRayReach)
     }
     return true;
 }

@@ -51,4 +51,5 @@ TEST_CASE("lean ground drops mover terms only when every mover caster is known")
     CHECK(r[0] < 2990.0f);
     CHECK(r[2] > 3010.0f);
     CHECK(r[0] > 2000.0f);
+    CHECK(reachRect(0.0f, 0.0f, 0.0f, 0.0f, 100.0f, 0.0f, 0.05f, 2048.0f)[2] == 2016.0f);   // low sun: a mover's shadow goes past 512
 }
