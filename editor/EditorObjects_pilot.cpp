@@ -223,10 +223,13 @@ bool Brain::load( FitIniFile* file, int warriorNumber )
 	}
 	staticBlocks.clear();
 	if (!EditorBounds::BrainCellCountOk(numStaticVars)) return false;
+	bool blockMissing = false;
 	for (long i = 0; i < numStaticVars; ++i)
 	{
 		sprintf(text, "Warrior%dStatic%ld", warriorNumber, i);
-		if (file->seekBlock(text) != NO_ERR) break;   // main's editor saved the count without the blocks: keep what exists
+		// Main's editor saved the count without any block: that is accepted. A partial set
+		// is refused below, since a save would drop the blocks that exist.
+		if (file->seekBlock(text) != NO_ERR) { blockMissing = true; continue; }
 		std::string body;
 		while (!file->eof())
 		{
@@ -241,6 +244,7 @@ bool Brain::load( FitIniFile* file, int warriorNumber )
 			body.resize(body.size() - 2);   // the blank line before the next block is not content
 		staticBlocks.push_back(std::move(body));
 	}
+	if (blockMissing && !staticBlocks.empty()) return false;
 	
 	return true;
 }
