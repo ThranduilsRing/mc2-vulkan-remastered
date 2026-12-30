@@ -271,7 +271,8 @@ void EditorInterface::handleMouseMove( int PosX, int PosY )
 			land->worldToCell( np, row, col );
 			if ( !EditorBounds::CellOnMap( row, col, land->realVerticesMapSide ) )
 				return;		// off-map drag: moveBuilding would store a raw out-of-range cell
-			EditorObjectMgr::instance()->moveBuilding( pObj, row, col );
+			if ( !EditorObjectMgr::instance()->moveBuilding( pObj, row, col ) ) return;
+			m_dragObjMoved = true;
 			np.z = land->getTerrainElevation( np );
 			pApp->position = np;
 			// Invalidate the baked static recipe BEFORE update() so update() runs
@@ -298,7 +299,6 @@ void EditorInterface::handleMouseMove( int PosX, int PosY )
 		{
 			dragMoveOne( m_pDragObject );
 		}
-		m_dragObjMoved = true;
 		return;
 	}
 
@@ -462,7 +462,10 @@ void EditorInterface::handleLeftButtonUp( int PosX, int PosY )
 	if ( m_pDragObject )
 	{
 		if ( m_dragObjMoved && m_pDragAction )
+		{
+			m_pDragAction->updateNotedObjectPositions();
 			undoMgr.AddAction( m_pDragAction );
+		}
 		else
 			delete m_pDragAction;
 		m_pDragAction = nullptr;
