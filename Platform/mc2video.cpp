@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <algorithm>   // std::min
 #include <bit>
+#include <vector>
 
 #include "file.h"   // fileExists
 #include "vfs.h"
@@ -153,6 +154,8 @@ struct VideoSession {
     AVCodecContext*  vCodec    = nullptr;
     SwsContext*      sws       = nullptr;
     AVFrame*         vFrame    = nullptr;
+    AVFrame*         dueFrame  = nullptr;
+    double           frameDuration = 0.0;
     AVPacket*        pkt       = nullptr;
     int              srcW = 0, srcH = 0;
     double           sar = 1.0;
@@ -203,6 +206,8 @@ struct VideoSession {
     bool             audioFlushing = false;
     bool             audioSidecar = false;
     int64_t          audioFramesQueued = 0;
+    int64_t          silenceFrames = 0;
+    bool             audioFrameHeld = false;
     double           audioOrigin = 0.0;
     double           audioTailWall = -1.0;
 
@@ -237,6 +242,8 @@ static void rewindAudio(VideoSession* s)
     if (s->aCodec) avcodec_flush_buffers(s->aCodec);
     if (s->swr) { swr_close(s->swr); swr_init(s->swr); }
     s->audioFramesQueued = 0;
+    s->silenceFrames = 0;
+    s->audioFrameHeld = false;
     s->audioOrigin = 0.0;
     s->audioTailWall = -1.0;
     s->audioEOF = s->audioFlushing = false;
@@ -469,7 +476,9 @@ VideoSession* video_open(const VideoOpenParams& p, VideoOpenResult* out)
     if (!s->sws) { video_close(sessionOwner.release()); return nullptr; }
 
     s->vFrame = av_frame_alloc();
+    s->dueFrame = av_frame_alloc();
     s->pkt    = av_packet_alloc();
+    if (!s->vFrame || !s->dueFrame || !s->pkt) { video_close(sessionOwner.release()); return nullptr; }
 
     s->texHandle = gos_NewEmptyTexture(gos_Texture_Alpha,
                                         "mc2video",
@@ -545,6 +554,7 @@ void video_close(VideoSession* s)
         s->texHandle = 0;
     }
     if (s->vFrame)  { av_frame_free(&s->vFrame); }
+    if (s->dueFrame) { av_frame_free(&s->dueFrame); }
     if (s->pkt)     { av_packet_free(&s->pkt); }
     if (s->sws)     { sws_freeContext(s->sws); s->sws = nullptr; }
     if (s->vCodec)  { avcodec_free_context(&s->vCodec); }
@@ -669,13 +679,30 @@ static void bufferAudio(VideoSession* s, VideoDecodeBudget& budget)
     auto* snd = reinterpret_cast<SoundSystem*>(soundSystem);
     while (s->audioFramesQueued - snd->videoPCMSamplesConsumed() < s->aOutRate / 2) {
         if (!budget.take()) return;
-        int ret = avcodec_receive_frame(s->aCodec, s->aFrame);
+        if (s->silenceFrames > 0) {
+            const int frames = static_cast<int>(std::min<int64_t>(s->silenceFrames, 4096));
+            const std::vector<int16_t> silence(static_cast<size_t>(frames) * s->aOutChannels, 0);
+            snd->pushVideoPCMSamples(silence.data(), frames);
+            s->audioFramesQueued += frames;
+            s->silenceFrames -= frames;
+            continue;
+        }
+        int ret = s->audioFrameHeld ? 0 : avcodec_receive_frame(s->aCodec, s->aFrame);
+        s->audioFrameHeld = false;
         bool draining = ret == AVERROR_EOF;
         if (ret == 0 || draining) {
             auto* af = s->aFrame;
             if (ret == 0 && s->audioFramesQueued == 0 && af->best_effort_timestamp != AV_NOPTS_VALUE) {
                 s->audioOrigin = af->best_effort_timestamp * av_q2d(s->aFmt->streams[s->aStream]->time_base);
                 if (!s->audioSidecar) s->audioOrigin -= s->videoOrigin;
+                if (!s->audioSidecar && s->audioOrigin > 0.0) {
+                    s->silenceFrames = static_cast<int64_t>(s->audioOrigin * s->aOutRate + 0.5);
+                    s->audioOrigin = 0.0;
+                    if (s->silenceFrames > 0) {
+                        s->audioFrameHeld = true;
+                        continue;
+                    }
+                }
             }
             int count = draining ? 0 : af->nb_samples;
             int capacity = static_cast<int>(av_rescale_rnd(
@@ -785,24 +812,30 @@ bool video_update(VideoSession* s)
     double masterNow = videoMasterClock(s);
 
     // Future frames remain pending until their presentation time.
+    bool due = false;
+    double duePTS = 0.0;
+    const auto retain = [&](double pts) {
+        av_frame_unref(s->dueFrame);
+        av_frame_move_ref(s->dueFrame, s->vFrame);
+        duePTS = pts;
+        due = true;
+    };
     if (s->pendingFrameValid) {
         if (s->pendingFramePTS > masterNow) {
             return false;
         }
-        if (masterNow - s->pendingFramePTS <= 2.0 / s->fps) {
-            uploadFrameToTexture(s);
-            s->presentedPTS = s->pendingFramePTS;
-        }
+        retain(s->pendingFramePTS);
         s->pendingFrameValid = false;
     }
 
-    // Decode ahead for presentation; severely late frames need no upload.
+    // Only a newer due picture supersedes the current one.
     for (;;) {
         int r = decodeNextVideoFrame(s, budget);
-        if (r == 0) return false; // Deferred work keeps the decoder and pending packets intact.
+        if (r == 0) break;
         if (r < 0) {
+            if (due) break;
             // Keep the final picture until its duration and the audio tail finish.
-            if (masterNow < s->decodedPTS + 1.0 / s->fps ||
+            if (masterNow < s->decodedPTS + s->frameDuration ||
                 (s->audioStreamStarted && !s->audioStallLogged &&
                  (!s->audioEOF || reinterpret_cast<SoundSystem*>(soundSystem)->videoPCMSamplesConsumed() < s->audioFramesQueued)))
                 return false;
@@ -819,23 +852,29 @@ bool video_update(VideoSession* s)
                      ? (s->decodedPTS < 0.0 ? 0.0 : s->decodedPTS + 1.0 / s->fps)
                      : s->vFrame->best_effort_timestamp * s->timeBase - s->videoOrigin;
         s->decodedPTS = pts;
+#if LIBAVUTIL_VERSION_MAJOR >= 58
+        const auto duration = s->vFrame->duration;
+#else
+        const auto duration = s->vFrame->pkt_duration;
+#endif
+        s->frameDuration = duration > 0 ? duration * s->timeBase : 1.0 / s->fps;
         masterNow = videoMasterClock(s);
 
         if (pts > masterNow) {
             s->pendingFrameValid = true;
             s->pendingFramePTS   = pts;
-            return false;
+            break;
         }
-
-        // Severely late frames would prolong catch-up without improving playback.
-        const double lateThreshold = 2.0 / (s->fps > 0 ? s->fps : 30.0);
-        if (masterNow - pts > lateThreshold) {
-            continue;
-        }
-
-        uploadFrameToTexture(s);
-        s->presentedPTS = pts;
+        retain(pts);
     }
+    if (due) {
+        std::swap(s->vFrame, s->dueFrame);
+        uploadFrameToTexture(s);
+        std::swap(s->vFrame, s->dueFrame);
+        av_frame_unref(s->dueFrame);
+        s->presentedPTS = duePTS;
+    }
+    return false;
 }
 
 unsigned int video_get_texture(VideoSession* s)
@@ -980,6 +1019,7 @@ void video_restart(VideoSession* s)
     if (s->vCodec) avcodec_flush_buffers(s->vCodec);
     rewindAudio(s);
     s->decodedPTS = -1.0;
+    s->frameDuration = 0.0;
     s->nextSyncTrace = 0.0;
     s->eof = false;
     s->paused = false;
