@@ -614,6 +614,16 @@ TEST_CASE("game rules: campaign mod conflicts and campaign-only ladder selection
     CHECK(mc2::mods::selected(selection, "first"));
     mc2::mods::toggle(selection, "first");
     CHECK(selection.empty());
+    fs::create_directories(root / "shared/data/missions");
+    std::ofstream(root / "shared/mod.json") << R"({"hidden":true})";
+    std::ofstream(root / "shared/data/missions/gamesys.fit") << "shared";
+    for (const auto* id : {"first", "visual"})
+        std::ofstream(root / id / "mod.json") << R"({"dependencies":["shared"]})";
+    const auto linked = mc2::mods::catalogue(root);
+    REQUIRE(linked.size() == 5);
+    CHECK(mc2::mods::conflict(linked[4], linked, "first").empty());
+    CHECK(mc2::mods::dependencies("first,shared,hires", "", linked) == "hires");
+    CHECK(mc2::mods::dependencies("first,shared,hires", "visual", linked) == "visual,shared,hires");
     fs::remove_all(root);
 }
 

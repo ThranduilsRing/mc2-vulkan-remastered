@@ -1,23 +1,78 @@
 #pragma once
 #include "campaign_mods.h"
+#include "pak_zip.h"
 #include "../GameOS/gameos/load_scope.h"
 #include <filesystem>
 #include <fstream>
 #include "../3rdparty/include/nlohmann/json.hpp"
 namespace mc2::mods {
-inline std::set<std::string> files(const std::filesystem::path& root, std::string_view id, std::set<std::string>& visited) {
+inline std::set<std::string> files(const std::filesystem::path& root, std::string_view id, std::set<std::string>& visited, Addon& addon) {
     std::set<std::string> result;
     const auto [position, inserted] = visited.emplace(id);
     if (!inserted) return result;
     const auto dir = root / id;
     std::ifstream stream(dir / "mod.json");
     auto json = nlohmann::json::parse(stream, nullptr, false);
+    const bool graphics = json.is_object() &&
+        (json["type"] == "texture" || json["type"] == "textures" || json["radioGroup"] == "texture-quality");
+    if (!graphics && !compatBase(id) && id != "mc2-industrial-kit" && id != "mc2-vehicle-kit")
+        addon.managed.emplace(id);
     if (json.is_object() && json.contains("dependencies") && json["dependencies"].is_array())
         for (const auto& dep : json["dependencies"]) if (dep.is_string()) {
             const auto ids = split(dep.get<std::string>());
-            if (ids.size() == 1) result.merge(files(root, ids.front(), visited));
+            if (ids.size() == 1) result.merge(files(root, ids.front(), visited, addon));
         }
+    std::string owner(id);
+    const auto add = [&](std::string key) {
+        addon.owners[key].insert(owner);
+        result.insert(std::move(key));
+    };
+    const auto archive = [&](const std::filesystem::path& path) {
+        mc2::vfs::PakZip pak(path.string());
+        if (!pak.valid()) return;
+        for (const auto& [key, entry] : pak.entries()) {
+            if (!key.starts_with("data/")) continue;
+            if (key.ends_with(".tga.ktx2") || key.ends_with(".png.ktx2") || key.ends_with(".jpg.ktx2"))
+                add(key.substr(0, key.size() - 5));
+            else add(key);
+        }
+    };
     std::error_code ec;
+    const auto parts = [&](const std::filesystem::path& stem) {
+        for (unsigned part = 1; ; ++part) {
+            const auto path = stem.string() + (part == 1 ? "" : "-" + std::to_string(part)) + ".mc2pak";
+            if (std::filesystem::is_regular_file(path, ec)) archive(path);
+            else if (part > 1) break;
+        }
+    };
+    const auto digits = [](std::string_view n) {
+        return !n.empty() && n.find_first_not_of("0123456789") == std::string_view::npos;
+    };
+    std::ifstream list(dir / ".release-packs");
+    if (list) {
+        for (std::string name; list >> name; ) {
+            if (!name.ends_with(".mc2pak")) continue;
+            const auto stem = name.substr(0, name.size() - 7);
+            if (stem == "mod" || (stem.starts_with("mod-") && digits(stem.substr(4)))) {
+                owner = id;
+                archive(dir / name);
+            } else if (stem.starts_with("paks/shared-")) {
+                const auto n = stem.substr(12);
+                const auto dash = n.find('-');
+                if (!digits(n.substr(0, dash)) || (dash != n.npos && !digits(n.substr(dash + 1)))) continue;
+                owner = stem;
+                archive(root.parent_path() / name);
+            }
+        }
+    } else {
+        parts(dir / "mod");
+        std::ifstream shared(dir / ".release-shared");
+        for (std::string unit; shared >> unit; ) if (unit.starts_with("shared-") && digits(unit.substr(7))) {
+            owner = "paks/" + unit;
+            parts(root.parent_path() / owner);
+        }
+    }
+    owner = id;
     for (std::filesystem::recursive_directory_iterator it(dir / "data", ec), end; it != end && !ec; it.increment(ec)) {
         if (it->path().filename().string().starts_with('.')) { if (it->is_directory(ec)) it.disable_recursion_pending(); continue; }
         if (!it->is_regular_file(ec)) {
@@ -26,7 +81,7 @@ inline std::set<std::string> files(const std::filesystem::path& root, std::strin
         }
         auto key = it->path().lexically_relative(dir).generic_string();
         std::transform(key.begin(), key.end(), key.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        result.insert(std::move(key));
+        add(std::move(key));
     }
     return result;
 }
@@ -75,9 +130,13 @@ inline std::vector<Addon> catalogue(const std::filesystem::path& root) {
         if (id == "mc2-industrial-kit" || id == "mc2-vehicle-kit" || type == "textures" || type == "texture" ||
             text("radioGroup") == "texture-quality") continue;
         std::set<std::string> visited;
-        auto keys = files(root, id, visited);
-        const bool units = addsUnits(json, keys);
-        out.push_back({id, text("name", id), text("description"), std::move(keys), std::vector<std::string>(visited.begin(), visited.end()), type == "dependency", units});
+        Addon addon{id, text("name", id), text("description")};
+        auto keys = files(root, id, visited, addon);
+        addon.units = addsUnits(json, keys);
+        addon.files = std::move(keys);
+        addon.layers.assign(visited.begin(), visited.end());
+        addon.base = type == "dependency";
+        out.push_back(std::move(addon));
     }
     std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.id < b.id; });
     return out;
