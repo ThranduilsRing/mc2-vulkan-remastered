@@ -206,6 +206,24 @@ TEST_CASE("net a peer that leaves, one that failed and one that went silent are 
     CHECK(end(23494, [](auto& client) { client.reset(); }) == net::StopReason::Lost);
 }
 
+TEST_CASE("net a guest that cancels before Ready is told to the host, which frees the place for the next guest") {
+    using net::Session;
+    const net::Identity identity{{}, {}, "mc2_01", 7};
+    Session host({50, 200, 80});
+    host.open(true, loopbackEndpoint(23495), identity);
+    {
+        Session guest(Session::Timeouts{50, 200, 80});
+        guest.open(false, loopbackEndpoint(23495), identity);
+        guest.closeWith(Session::closeLeft);   // Back during synchronization: no pump of the host first
+    }
+    REQUIRE(until([&] { host.pump(); return host.lastRefusal().has_value(); }, [] {}));
+    CHECK(host.lastRefusal()->text.find("cancelled") != std::string::npos);
+    CHECK(host.error().empty());
+    Session next(Session::Timeouts{50, 200, 80});
+    next.open(false, loopbackEndpoint(23495), identity);
+    CHECK(until([&] { return host.connected() && next.connected(); }, [&] { host.pump(); next.pump(); }));
+}
+
 TEST_CASE("net unilateral protocol failure disconnects with reliable traffic outstanding") {
     net::Session host;
     net::Identity identity{{}, {}, "mc2_01", 7};
