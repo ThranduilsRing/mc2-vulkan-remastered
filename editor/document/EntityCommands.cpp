@@ -405,6 +405,12 @@ std::expected<void, LoadError> CommandHistory::erase(EntityId id)
             for (auto key : {"IndicesOfAlternatives", "AlternativeStartIndex"}) {
                 const auto* field = find(*syntax, *section, key);
                 if (!field) continue;
+                if (std::string_view(key) == "AlternativeStartIndex") {
+                    // An explicit zero alternative count leaves the start cursor inactive.
+                    const auto* n = find(*syntax, *section, "NumAlternatives");
+                    if (n && n->value.size() == 1 && std::holds_alternative<std::int64_t>(n->value[0]) &&
+                        std::get<std::int64_t>(n->value[0]) == 0) continue;
+                }
                 auto values = field->value;
                 for (auto& value : values) {
                     auto* index = std::get_if<std::int64_t>(&value);

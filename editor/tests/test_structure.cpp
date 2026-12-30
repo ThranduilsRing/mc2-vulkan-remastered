@@ -676,6 +676,16 @@ TEST_CASE("document/extension names cannot alias identity paths or Part referenc
     REQUIRE(history.undo()); REQUIRE(history.undo()); CHECK(loaded->fitBytes() == input);
 }
 
+TEST_CASE("document/inactive alternative cursor does not prevent deletion")
+{
+    auto input = fit();
+    input.insert(input.find("[Part2]"), "ul NumAlternatives = 0\r\nul AlternativeStartIndex = 2\r\n");
+    auto doc = MissionDocument::decode(input, pak(), "cursor", {}); REQUIRE(doc);
+    CommandHistory history(*doc);
+    REQUIRE(history.erase(doc->entities()[3].id));
+    REQUIRE(history.undo()); CHECK(doc->fitBytes() == input);
+}
+
 TEST_CASE("document/Part index references compact without changing Warrior references")
 {
     auto doc = document(); CommandHistory history(doc);
