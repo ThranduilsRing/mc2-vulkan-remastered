@@ -87,6 +87,11 @@ bool CMissionData::Save(FitIniFile &fitFile) {
 
 bool CMissionData::Read(FitIniFile &fitFile) {
 	int result;
+	m_IsMandatory = false;
+	m_PurchasingEnabled = true;
+	m_MissionSelectionEnabled = false;
+	m_Hidden = false;
+	m_VideoOverride.Empty();
 	result = sReadIdString(fitFile, "FileName", m_MissionFile);
 	result = sReadIdBoolean(fitFile, "Mandatory", m_IsMandatory);
 	result = sReadIdBoolean(fitFile, "Hidden", m_Hidden);
