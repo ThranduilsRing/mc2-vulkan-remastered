@@ -564,12 +564,7 @@ void ForceGroupBar::update( bool takesClicks, bool rawMouse )
 
 
 	// unselect all if appropriate
-	if ( bSelect && !shiftDn && inRegion(screen.x, screen.y) 
-		&& !ControlGui::instance->isSelectingInfoObject() && (!ControlGui::instance->getRepair()
-		&& !MissionInterfaceManager::instance()->hotKeyIsPressed( std::to_underlying(EJECT_COMMAND_INDEX) )
-		&& !ControlGui::instance->getGuard()
-		|| useLeftRightMouseProfile) )
-	{
+	const auto clearSelection = [] {
 		Team* pTeam = Team::home;
 		for ( int i = 0; i < pTeam->rosterSize; ++i )
 		{
@@ -579,7 +574,7 @@ void ForceGroupBar::update( bool takesClicks, bool rawMouse )
 				pMover->setSelected( false );
 			}
 		}
-	}
+	};
 
 	
 	// remove dead mechs
@@ -618,28 +613,19 @@ void ForceGroupBar::update( bool takesClicks, bool rawMouse )
 		if ( icons[i]->inRegion( screen.x, screen.y ) )
 		{
 			icons[i]->unit->setTargeted(true); 
+			const bool select = bSelect && mc2::net::selectable(static_cast<std::uint32_t>(icons[i]->unit->getWatchID(false)));
+			if ( select && !shiftDn && !ControlGui::instance->isSelectingInfoObject()
+				&& (useLeftRightMouseProfile || (!ControlGui::instance->getRepair() && !ControlGui::instance->getGuard()
+				&& !MissionInterfaceManager::instance()->hotKeyIsPressed( std::to_underlying(EJECT_COMMAND_INDEX) ))) )
+				clearSelection();
 			if ( ControlGui::instance->getRepair() )
 			{
 				if ( !MissionInterfaceManager::instance()->canRepair(icons[i]->unit ) )
 				{
 					userInput->setMouseCursor( mState_XREPAIR );
 				
-					// need to go back and unselect everything
-					if ( bSelect  )
-					{
-						if ( !shiftDn )
-						{
-							Team* pTeam = Team::home;
-							for ( int j = 0; j < pTeam->rosterSize; ++j )
-							{
-								Mover* pMover = static_cast<Mover*>(pTeam->getMover( j ));
-								if (commanderIsHome(pMover->getCommander()))
-								{
-									pMover->setSelected( false );
-								}
-							}
-						}						
-					}
+					if ( select && !shiftDn )
+						clearSelection();
 				}
 				else
 				{
@@ -657,7 +643,8 @@ void ForceGroupBar::update( bool takesClicks, bool rawMouse )
 
 			if ( bSelect && !ControlGui::instance->infoButtonPressed() )
 			{
-				if ( !(ControlGui::instance->getRepair() && MissionInterfaceManager::instance()->canRepair(icons[i]->unit ) && !useLeftRightMouseProfile) )
+				if ( select && (useLeftRightMouseProfile || (!ControlGui::instance->getGuard()
+					&& !(ControlGui::instance->getRepair() && MissionInterfaceManager::instance()->canRepair(icons[i]->unit)))) )
 					icons[i]->click( shiftDn ); 
 
 				ControlGui::instance->setInfoWndMover( icons[i]->unit );	
