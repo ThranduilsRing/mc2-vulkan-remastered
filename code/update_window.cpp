@@ -108,18 +108,30 @@ void readLastState() {
         if (!running || !doneIsOurs(*state, *running, fs::is_directory(root / MC2_RELEASE_VERSION, ec))) return;   // another copy's done
         // Off the drawing thread (600 MB, thousands of files). Leaving the game cuts it short: state.txt goes with the rest, and what is
         // left is deleted by the same rule at a later start or stays harmlessly inside .mc2-update.
+        // A file that could not go (a scanner holds an old ZIP) keeps state.txt, so the next start tries again; noticed.txt then keeps the
+        // notice from being shown a second time.
+        const bool noticed = fs::exists(root / "noticed.txt", ec);
         cleaning = true;
         std::thread([root, running = *running] {
             std::error_code e1;
             std::vector<fs::path> gone;
-            for (const auto& e : fs::directory_iterator(root, e1)) {
+            fs::directory_iterator it(root, e1);
+            for (; !e1 && it != fs::directory_iterator(); it.increment(e1)) {
                 std::error_code e2;
-                if (removedWhenDone(e.path().filename().string(), e.is_directory(e2), running)) gone.push_back(e.path());
+                if (removedWhenDone(it->path().filename().string(), it->is_directory(e2), running)) gone.push_back(it->path());
             }
+            bool complete = !e1;
             std::stable_partition(gone.begin(), gone.end(), [](const fs::path& p) { return p.filename() != "state.txt"; });   // state.txt last: cut short, the done notice is not shown twice
-            for (const auto& p : gone) fs::remove_all(p, e1);
+            for (const auto& p : gone) {
+                if (p.filename() == "state.txt" && !complete) continue;   // the completion record stays while an old file does
+                std::error_code rc;
+                fs::remove_all(p, rc);
+                if (rc || fs::exists(fs::symlink_status(p, rc))) complete = false;
+            }
+            if (!complete) std::ofstream(root / "noticed.txt", std::ios::binary | std::ios::trunc) << "noticed\n";
             cleaning = false;
         }).detach();
+        if (noticed) return;   // a retry of a cleanup whose notice was already shown
     }
     lastState = *state;
 }
