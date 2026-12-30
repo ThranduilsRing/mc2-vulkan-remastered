@@ -294,7 +294,7 @@ void ControlGui::setChatText( const char* playerName, const char* message, unsig
 	strncpy( chatInfos[i].playerName, playerName, sizeof(chatInfos[i].playerName) - 1 );
 	chatInfos[i].playerName[sizeof(chatInfos[i].playerName) - 1] = '\0';
 	chatInfos[i].time = scenarioTime;
-	chatInfos[i].chatTextColor = chatColor;
+	chatInfos[i].chatTextColor = chatColor ? chatColor : 0xffffffff;
 	objectiveObservationSink("chat", "stored", "accepted", chatInfos[i].message);
 
 	long totalHeight = chatEdit.font.height( chatInfos[i].message, chatEdit.width() );
