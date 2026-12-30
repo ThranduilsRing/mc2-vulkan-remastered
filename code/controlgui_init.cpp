@@ -324,7 +324,12 @@ void ControlGui::publishHudMask()
 	for (long i = 0; i < rectCount; i++) {
 		if ((static_cast<uint32_t>(rectInfos[i].color) >> 24) != 255) continue;
 		const GUI_RECT& r = rectInfos[i].rect;
-		Piece p{static_cast<float>(r.left), static_cast<float>(r.top), static_cast<float>(r.right), static_cast<float>(r.bottom), {}, false};
+		// drawRect clips to the screen before drawing; the mask must use the same clipped rectangle
+		const long maxX = Environment.screenWidth, maxY = Environment.screenHeight;
+		const long cl = std::clamp(r.left, 0L, maxX), cr = std::clamp(r.right, 0L, maxX);
+		const long ct = std::clamp(r.top, 0L, maxY), cb = std::clamp(r.bottom, 0L, maxY);
+		if (cr <= cl || cb <= ct) continue;
+		Piece p{static_cast<float>(cl), static_cast<float>(ct), static_cast<float>(cr), static_cast<float>(cb), {}, false};
 		const float cy = (p.t + p.b) * 0.5f;
 		place(p.l, p.t, cy); place(p.r, p.b, cy);
 		pieces.push_back(p);
