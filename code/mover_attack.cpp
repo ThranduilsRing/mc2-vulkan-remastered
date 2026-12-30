@@ -7,6 +7,7 @@
 #include "Gates/gate.h"
 #include "called_shot_floor.h"
 #include "game_rules.h"
+#include "mover_ammo_rules.h"
 static_assert(called_shot::kOff == mc2::rules::kCalledOff && called_shot::kFloors == mc2::rules::kCalledFloors && called_shot::kClassic == mc2::rules::kCalledClassic);
 
 
@@ -285,16 +286,10 @@ void Mover::ammoExplosion (long ammoIndex) {
 				  MasterComponent::masterList[ammoMasterId].getAmmoExplosiveDamage();
 	inventory[ammoIndex].amount = 0;
 
-	if (numAmmoTypes > 0 && inventory[ammoIndex].ammoIndex == -1)
-		Fatal(-1," Bad Ammo Index in Ammo Explosion ");
-
-	if (numAmmoTypes > 0) Assert(inventory[ammoIndex].ammoIndex < numAmmoTypes,inventory[ammoIndex].ammoIndex," Too Many Ammo Types ");
-	if (numAmmoTypes > 0) Assert(inventory[ammoIndex].ammoIndex >= 0,inventory[ammoIndex].ammoIndex," not enough Ammo Types ");
-
-	if (inventory[ammoIndex].ammoIndex >= 0 &&
-		inventory[ammoIndex].ammoIndex < numAmmoTypes &&
-		inventory[ammoIndex].ammoIndex < MAX_AMMO_TYPES)
-		ammoTypeTotal[inventory[ammoIndex].ammoIndex].curAmount -= remainingAmmo;
+	const int ammoPool = mc2::mover_ammo::explosionPool(inventory[ammoIndex].ammoIndex,
+		static_cast<int>(std::min<long>(numAmmoTypes, MAX_AMMO_TYPES)));
+	if (ammoPool >= 0)
+		ammoTypeTotal[ammoPool].curAmount -= remainingAmmo;
 
 	// We can use the bodyLocation as the hitLocation since the location codes
 	// for all body locations are the same as the armor location codes.

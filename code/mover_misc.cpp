@@ -5,6 +5,7 @@
 // Mover: sensor text, waypoint drawing, optimal cells, mover placement, ejection and Save/CopyTo/Load.
 // Declared in mover.h; shared names in mover_internal.h.
 #include "mover_internal.h"
+#include "mover_ammo_rules.h"
 
  
 void Mover::drawSensorTextHelp (float screenX, float screenY, long resID, DWORD color, bool drawBOLD)
@@ -519,13 +520,9 @@ void Mover::Load (MoverData *data)
 	const int pools = std::clamp<int>(numAmmoTypes, 0, MAX_AMMO_TYPES);
 	for (int i = firstBin; i < endBin; ++i) {
 		auto& bin = inventory[i];
-		if (bin.amount <= 0) continue; if (bin.ammoIndex >= 0 && bin.ammoIndex < pools) continue; if (pools > 0) bin.ammoIndex = 0;
-		for (short pool = 0; pool < pools; ++pool) {
-			if (ammoTypeTotal[pool].masterId == bin.masterID) {
-				bin.ammoIndex = pool;
-				break;
-			}
-		}
+		if (bin.amount <= 0) continue;
+		bin.ammoIndex = static_cast<short>(mc2::mover_ammo::relinkBin(bin.ammoIndex, pools, bin.masterID,
+			[&](int pool) { return static_cast<long>(ammoTypeTotal[pool].masterId); }));
 	}
 	pilotHandle                           = data->pilotHandle;                                
 																							
