@@ -16,6 +16,7 @@
 #include <set>
 #include <algorithm>
 #include <chrono>
+#include <charconv>
 #include <tuple>
 #include <deque>
 #include <cstdio>
@@ -823,7 +824,12 @@ void pumpLobby() {
                 if (!guestLookup) {
                     guestLookup = std::make_shared<GuestLookup>();
                     guestLookupBegan = std::chrono::steady_clock::now();
-                    const unsigned port = colon == std::string::npos ? 23460u : static_cast<unsigned>(std::atoi(endpoint.c_str() + colon + 1));
+                    unsigned port = 23460;
+                    if (colon != std::string::npos) {   // as Session::open reads it: the whole suffix has to be the number
+                        const char* first = endpoint.data() + colon + 1;
+                        const auto parsed = std::from_chars(first, endpoint.data() + endpoint.size(), port);
+                        if (parsed.ec != std::errc{} || parsed.ptr != endpoint.data() + endpoint.size()) port = 0;
+                    }
                     if (!port || port > 65535) { guestLookup.reset(); throw std::runtime_error("invalid MP endpoint (IP:port or PC name:port required)"); }
                     std::thread([state = guestLookup, host, port] {
                         const auto address = Session::resolveIpv4(host, static_cast<std::uint16_t>(port));

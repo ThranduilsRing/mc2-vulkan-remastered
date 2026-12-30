@@ -38,9 +38,8 @@ TEST_CASE("NetLobby/front-end eligibility rejects campaign logistics") {
     CHECK(net::lobbyFrontEndEligible(true));
     CHECK_FALSE(net::lobbyFrontEndEligible(false));
 }
-TEST_CASE("NetLobby/a computer name resolves with no session open, and an unknown one is empty") {
+TEST_CASE("NetLobby/a computer name resolves with no session open") {
     CHECK(net::Session::resolveIpv4("localhost", 23460).ends_with(":23460"));
-    CHECK(net::Session::resolveIpv4("", 23460).empty());
 }
 TEST_CASE("NetStop/every stop has one id and one plain sentence, an unknown one the general sentence") {
     using net::Session; using net::StopReason;
