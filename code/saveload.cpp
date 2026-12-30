@@ -1,4 +1,5 @@
 #include "objective_script_bridge.h"
+#include "autosave.h"
 #include <filesystem>
 #include "steady_ticks.h"
 #include "save_archive.h"
@@ -1342,6 +1343,7 @@ void Mission::load (mc2::czstring loadFileName)
 	}
 	loadActivateAndFinalize();
 	loadRestoreInput(f);
+	autosave::resetMission(this, scenarioTime);
 }
 
 //----------------------------------------------------------------------------------------------------

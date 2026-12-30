@@ -97,6 +97,10 @@ TEST_CASE("autosave: triggers - off by default, start once, timed period, blocke
     CHECK(tick(Mode::Timed, 401.0, false));
     CHECK_FALSE(tick(Mode::Timed, 500.0, false));
     CHECK_FALSE(autosave::wouldWrite(t, &m, Mode::Timed, 500.0, 300.0, false));
+    t.reset(&m, 120.0);   // a quickload back to 120 s: not a new mission, the next timed save is 300 s on
+    CHECK_FALSE(autosave::wouldWrite(t, &m, Mode::Timed, 120.0, 300.0, false));
+    CHECK_FALSE(tick(Mode::Timed, 419.0, false));
+    CHECK(tick(Mode::Timed, 420.0, false));
 }
 
 // Astra HIGH 12-19 #5: a failed write must not consume the trigger (Mission::save returns early below 5 MiB free).

@@ -33,8 +33,10 @@ struct Trigger {
     double lastAttemptTime = -1.0; // mission seconds of the last attempt; the clock moves past it within one mission
     double retryAt = -1.0;         // after a failed write, no attempt before this mission time
     const void* mission = nullptr; // the Mission object this state belongs to
-    void reset() { *this = Trigger{}; }
+    void reset(const void* owner = nullptr, double baseline = -1.0) { *this = Trigger{}; mission = owner; lastWriteTime = baseline; }
 };
+// Re-arms the mission trigger: baseline <0 owes a mission-start write, a loaded save passes its clock so it is not taken for a new mission.
+void resetMission(const void* owner, double baseline = -1.0);
 // Would an autosave be written now? Does not change t. blocked = cutscene, briefing, multiplayer, paused-by-menu.
 // intervalSeconds is the timed period.
 bool due(const Trigger& t, Mode mode, double missionSeconds, double intervalSeconds, bool blocked);

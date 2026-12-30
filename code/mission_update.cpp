@@ -73,6 +73,8 @@ static bool s_extraTickInFrame = false;
 //: Autosave trigger state (sim-owned: updateTickClock writes it, overlapKick and its worker loop only peek).
 static autosave::Trigger s_autosave;
 
+void autosave::resetMission(const void* owner, double baseline) { s_autosave.reset(owner, baseline); }
+
 namespace {
 	static const bool s_misSplit = mc2::gate::get<"MC2_MISSION_SPLIT">();
 	enum class MisPhase : int { MS_LAND_UPDATE=0, MS_PATHMGR, MS_CLEAR_BLOCKS, MS_CLEAR_VERTS,
