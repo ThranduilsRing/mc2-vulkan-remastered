@@ -146,6 +146,19 @@ inline std::vector<int> assignMounts(const PackageChassis& c, const std::vector<
             if (!r) { ok = false; continue; }
             auto k = ap ? take(r->location, Mount::AntiPersonnel) : std::nullopt;
             if (!k) k = take(r->location, p.category);
+            // Keep the preferred assignments unless an earlier AP user can free the needed mount.
+            if (ap && !k) {
+                for (size_t j = 0; j < i; ++j) {
+                    if (out[j] < 0) continue;
+                    const auto& hp = c.hardpoints[out[j]];
+                    if (hp.location != r->location || hp.mount != Mount::AntiPersonnel) continue;
+                    if (auto spare = take(r->location, items[j].category)) {
+                        k = out[j];
+                        out[j] = *spare;
+                        break;
+                    }
+                }
+            }
             if (!k) ok = false;
             out[i] = k.value_or(-1);
         }
