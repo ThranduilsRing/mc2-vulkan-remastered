@@ -140,11 +140,9 @@ bool EditorInterface::applyObjectTransform( EditorObject* obj, float worldX, flo
 
 	int row = 0, col = 0;
 	land->worldToCell( newPos, row, col );
-	if ( !EditorObjectMgr::instance()->moveBuilding( obj, row, col ) )
-	{
-		if (!pending) delete pAction;
-		return false;
-	}
+	// Cell/link bookkeeping (best-effort, mirrors drag-move which ignores the
+	// return), then override with the precise free XY and terrain-locked Z.
+	EditorObjectMgr::instance()->moveBuilding( obj, row, col );
 
 	ObjectAppearance* pApp = obj->appearance();
 	newPos.z = land->getTerrainElevation( newPos );

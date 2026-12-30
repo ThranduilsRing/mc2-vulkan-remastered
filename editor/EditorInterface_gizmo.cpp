@@ -50,8 +50,8 @@ void EditorInterface::updateGizmoDrag(const glm::mat4& delta)
 	const float yaw = glm::degrees(atan2f(delta[0][1], delta[0][0]));
 	for (const GizmoObjectStart& item : dragObjects) {
 		const glm::vec3 p = glm::vec3(delta * glm::vec4(item.position, 1.f));
-		if (applyObjectTransform(item.object, p.x, p.y, item.yaw + yaw, dragAction.get()) &&
-			(glm::length(p - item.position) > .001f || fabsf(yaw) > .001f)) changed = true;
+		if (glm::length(p - item.position) > .001f || fabsf(yaw) > .001f) changed = true;
+		applyObjectTransform(item.object, p.x, p.y, item.yaw + yaw, dragAction.get());
 	}
 }
 

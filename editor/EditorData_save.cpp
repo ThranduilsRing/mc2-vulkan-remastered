@@ -404,8 +404,10 @@ bool EditorData::save( const char* fileName, bool quickSave )
 	const bool pakSetAside = MoveFileEx(originalPath, backupPath, MOVEFILE_COPY_ALLOWED | MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
 
 	CString newOriginalFit = originalPath;
-	if (newOriginalFit.Right(4).CompareNoCase(".pak") == 0)
-		newOriginalFit.Truncate(newOriginalFit.GetLength() - 4);
+	// Same rule as open (initTerrainFromPCV): the file name's own extension becomes .fit.
+	const int dot = newOriginalFit.ReverseFind('.');
+	if (dot > newOriginalFit.ReverseFind('\\') && dot > newOriginalFit.ReverseFind('/'))
+		newOriginalFit.Truncate(dot);
 	newOriginalFit += ".fit";
 	CString backupFit = newOriginalFit + ".old";
 	//remove(backupPath);
