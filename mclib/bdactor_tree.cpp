@@ -258,12 +258,10 @@ void TreeAppearance::setObjectParameters (const glm::vec3 &pos, float Rot, long 
                 treeShape = treeShapeOwner_.get();
             }
         }
-        // Varied trees share the original stock box from init(). Do
-        // not pin the intact extent over the smaller damage shape later.
-        if (!treeMakerChain->varied())
-            if (const auto* stock = appearType->getTreeCollisionShape(0))
-                if (stock->extentRadius > OBBRadius) OBBRadius = stock->extentRadius;
     }
+    // The radius never depends on which chain renders the tree (RestoredLeaves, snags, canopy): main pinned it for every Tree Maker tree.
+    if (const auto* stock = appearType->getTreeCollisionShape(0))
+        OBBRadius = mc2::treebounds::stockPinnedRadius(OBBRadius, stock->extentRadius, treeMakerChain || appearType->stockPinsRadius);
 
 	if (actualRotation != Rot) actualRotation = Rot;
 

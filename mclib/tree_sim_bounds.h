@@ -16,6 +16,12 @@ const Shape* gameplayShape(const Shape* instanceShape, const Shape* stock, const
     return (destroyed && stockDamage) ? stockDamage : stock;
 }
 
+// A tree that has (or would have on main) a Tree Maker mapping keeps the intact stock extent in its radius, whatever chain kind or graphics option renders it.
+inline float stockPinnedRadius(float obbRadius, float stockExtent, bool treeMakerMapped)
+{
+    return treeMakerMapped && stockExtent > obbRadius ? stockExtent : obbRadius;
+}
+
 inline float gameplayRadius(float obbRadius, float shapeExtent)
 {
     return obbRadius > shapeExtent ? obbRadius : shapeExtent;

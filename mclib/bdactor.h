@@ -660,6 +660,7 @@ class TreeAppearanceType : public AppearanceType
         std::shared_ptr<const mc2::canopy::Chain> canopy;
         std::vector<TreeMakerChain> treeMakerChains;
         uint32_t treeMakerMeshHash = 0;
+        bool stockPinsRadius = false;   // a dead tree that keeps its stock model still pins the stock extent, as on main
         const TreeMakerChain* chooseTreeMaker(const glm::vec3& position) const;
 		long						treeRenderShapeLodCount;
 		bool						updatedTrees = false;

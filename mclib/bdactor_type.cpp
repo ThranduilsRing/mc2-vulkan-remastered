@@ -961,6 +961,12 @@ void TreeAppearanceType::init (mc2::czstring fileName)
             variants = ModelOverrideRegistry::instance().resolveSnags(treeBaseName);
         if (variants.empty() && (!ov || (!canopy && ov->manifestDir == "data/model_overrides")))
             variants = ModelOverrideRegistry::resolveTreeMaker(fileName, treeBaseName, missionName);
+        // With RestoredLeaves on, a placed dead tree keeps its stock model and so has no chain; its radius still pins the stock extent.
+        if (variants.empty() && options.updatedTrees && options.restoredLeaves) {
+            std::string lowered(treeBaseName);
+            std::transform(lowered.begin(), lowered.end(), lowered.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+            stockPinsRadius = ModelOverrideRegistry::keepStockTree(lowered, "open_pine") || ModelOverrideRegistry::keepStockTree(lowered, "broadleaf");
+        }
         for (const auto& variant : variants) {
             const auto& maker = variant.levels;
             const bool snag = maker[0]->overrideClass == "snag";

@@ -43,3 +43,10 @@ TEST_CASE("tree OBB radius is measured on the stock box")
     const glm::vec3 c(pos.x + 3 + 0.5f, pos.y + 3 - 0.5f, pos.z + 12 + 0.25f);
     CHECK(obbRadius(pos, kStock.minBox, kStock.maxBox, center, -1.0f) >= glm::length(c) - 1e-3f);
 }
+
+TEST_CASE("tree bounds/the stock pin does not depend on the chain kind or RestoredLeaves") {
+    using namespace mc2::treebounds;
+    CHECK(stockPinnedRadius(3.0f, 8.0f, true) == 8.0f);
+    CHECK(stockPinnedRadius(9.0f, 8.0f, true) == 9.0f);
+    CHECK(stockPinnedRadius(3.0f, 8.0f, false) == 3.0f);
+}
