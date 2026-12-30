@@ -61,6 +61,7 @@ TEST_CASE("equipmentAddFillDecide: explicit-only, free-only, first-wins, no-255"
     CHECK(equipmentAddFillDecide(true, 156, N, true, true, false) == EQADD_SKIP_SELF_OVERRIDE);
     // duplicate claim: first-wins
     CHECK(equipmentAddFillDecide(true, 40, N, false, false, true) == EQADD_SKIP_DUPLICATE);
+    CHECK(equipmentAddFillDecide(true, 40, N, true, false, true) == EQADD_SKIP_DUPLICATE);
 }
 
 TEST_CASE("mc2ComponentRowPopulated: the string-table-name divergence class") {
@@ -136,11 +137,11 @@ TEST_CASE("buildEquipmentAddCsvLine: dual-consumer column layout (row-156 shape)
     CHECK(cols[1] == "EnergyWeapon");      // form (initEXCEL) / Type (logistics)
     CHECK(cols[2] == "Hot Medium Laser");  // name column, comma stripped
     CHECK(cols[3] == "1");                 // size / (ignored crit col)
-    CHECK(cols[4] == "4.20");              // recycle
-    CHECK(cols[5] == "4.50");              // heat
-    CHECK(cols[6] == "2.00");              // tonnage / weight
-    CHECK(cols[7] == "3.20");              // damage
-    CHECK(cols[8] == "120.00");            // CV / (ignored BR)
+    CHECK(cols[4] == "4.2");               // recycle
+    CHECK(cols[5] == "4.5");               // heat
+    CHECK(cols[6] == "2");                 // tonnage / weight
+    CHECK(cols[7] == "3.2");               // damage
+    CHECK(cols[8] == "120");               // CV / (ignored BR)
     CHECK(cols[9] == "2100");              // resourcePoints / cost
     CHECK(cols[10] == "short");            // range bucket
     // crit columns 11..18 in Head,CT,LT,RT,LA,RA,LL,RL order (default)
@@ -158,9 +159,13 @@ TEST_CASE("buildEquipmentAddCsvLine: dual-consumer column layout (row-156 shape)
 
     // ammo-linked variant: ammoType token flips to '1', Ammo column carries the ordinal
     f.ammoMasterId = 199;
+    f.recycle = 0.004f;
     cols = splitCsv(buildEquipmentAddCsvLine(f));
+    CHECK(cols[4] == "0.004");
     CHECK(cols[19] == "1");
     CHECK(cols[22] == "199");
+    f.formOrdinal = equipmentAddKindToFormOrdinal("Sensor", "");
+    CHECK(splitCsv(buildEquipmentAddCsvLine(f))[1] == "Sensors");
 }
 
 TEST_CASE("validator EQV_ADD_* mirrors the engine fill rules") {
