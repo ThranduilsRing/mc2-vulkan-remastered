@@ -268,6 +268,7 @@ long MechWarrior::getEventHistory (long alarmCode, int* paramList) {
 	long numValidTriggers = 0;
 	switch (alarmCode) {
 		case PILOT_ALARM_ATTACK_ORDER:
+		case PILOT_ALARM_NEW_MOVER:
 		case PILOT_ALARM_DEATH_OF_MATE:
 		case PILOT_ALARM_KILLED_TARGET:
 		case PILOT_ALARM_FRIENDLY_VEHICLE_CRIPPLED:
