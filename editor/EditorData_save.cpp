@@ -403,14 +403,11 @@ bool EditorData::save( const char* fileName, bool quickSave )
 	//rename(originalPath, backupPath);
 	const bool pakSetAside = MoveFileEx(originalPath, backupPath, MOVEFILE_COPY_ALLOWED | MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
 
-	CString backupFit;
-	CString newOriginalFit;
-	newOriginalFit = originalPath;
-	newOriginalFit.MakeLower();
-	newOriginalFit.Replace(".pak",".fit");
-	backupFit = backupPath;
-	backupFit.MakeLower();
-	backupFit.Replace( ".pak", ".fit" );
+	CString newOriginalFit = originalPath;
+	if (newOriginalFit.Right(4).CompareNoCase(".pak") == 0)
+		newOriginalFit.Truncate(newOriginalFit.GetLength() - 4);
+	newOriginalFit += ".fit";
+	CString backupFit = newOriginalFit + ".old";
 	//remove(backupPath);
 	//rename(originalPath, backupPath);
 	const bool fitSetAside = MoveFileEx(newOriginalFit, backupFit, MOVEFILE_COPY_ALLOWED | MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
@@ -576,13 +573,8 @@ bool EditorData::save( const char* fileName, bool quickSave )
 	if (file.writeFailed())
 		bRetVal = false;   // a cut-off .pak (disk full) is a failed save: the originals go back below
 
-	CString newFit;
-	newFit = fileName;
-	newFit.MakeLower();
-	newFit.Replace( ".pak", ".fit" );
-
 	FitIniFile fitFile;
-	int result = fitFile.create( (char*)(LPCSTR)newFit );
+	int result = fitFile.create( (char*)(LPCSTR)newOriginalFit );
 	if ( result != NO_ERR )
 	{
 		char buffer[512];
