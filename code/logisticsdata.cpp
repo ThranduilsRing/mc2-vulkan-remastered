@@ -598,6 +598,7 @@ void	LogisticsData::setSingleMission( mc2::czstring pName, const mc2::rules::Gam
 	campaignChosen = false;
 	careerTrip.reset();   // leaveHome sets it after this call
 	resetCampaignRoster();
+	resetCampaignGlobalVars();
 	career = {};   // a solo mission is not the loaded career's: its saves must not carry that company or kept career block
 	careerRaw.clear();
 	careerRawLost = false;
