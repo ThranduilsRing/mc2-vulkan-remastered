@@ -54,7 +54,7 @@ static int get_next_break(const char* text) {
 }
 
 // How many characters of text go on the first line, and their width. count is unused: the text ends with a zero byte.
-// Words are taken one by one; a word fits while the width so far plus the word stays below region_width.
+// A word fits when the line including it is no wider than region_width.
 int findTextBreak(const char* text, const int count, const gosFont* font, const int region_width, int* out_str_width)
 {
     (void)count;
@@ -68,7 +68,7 @@ int findTextBreak(const char* text, const int count, const gosFont* font, const 
         for(int i = 0; i < word_len; ++i)
             word_width += font->getCharAdvance(static_cast<unsigned char>(text[taken + i]));
 
-        if(width + word_width >= region_width) {
+        if(width + word_width > region_width) {
             if(nothing_taken) {
                 // Too wide even alone: take it whole anyway; the next character starts the next line.
                 taken += word_len;
