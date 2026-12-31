@@ -155,7 +155,7 @@ float headlandWeight(float3 wp, float up, float parentUp) {
         }
         const float d = cliffPlane(gCliffAsset, 1, wp.xy), lo = cliffParam(gCliffAsset, 7);
         // Only gentle old ground fades in at the inland border; where the old slope is a wall, the new rock stays rock up to its edge.
-        const float wall = cliffParam(gCliffAsset, 14) > .5 ? 1.0 - smoothstep(.62, .80, parentUp) : 0.0;
+        const float wall = cliffParam(gCliffAsset, 14) > .5 ? 1.0 - smoothstep(.80, .88, parentUp) : 0.0;   // .80 = 37 degrees
         if (d <= lo && wall <= 0.0) return 0.0;
         gBroad = fbm(wp.xy / 44.0 + wp.z * float2(.021, -.013), 3);
         gRag = cliffRag(gCliffAsset, wp);
