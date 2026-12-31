@@ -736,7 +736,7 @@ TEST_CASE("updater: --undo refuses when the old files are gone or the update is 
 }
 
 TEST_CASE("updater: the game puts an older helper's .new settings in place once, only over a shipped copy, never over an edit") {
-    const fs::path shipped = read(fs::path(MC2_UPDATE_SOURCE_ROOT) / "res" / "system.cfg");
+    const std::string shipped = read(fs::path(MC2_UPDATE_SOURCE_ROOT) / "res" / "system.cfg");
     const auto game = scratch("repair_settings");
     write(game / "system.cfg", shipped);               write(game / "system.cfg.new", "ours 0.2.5");
     write(game / ".mc2-factory/system.cfg", "ours 0.2.5");
