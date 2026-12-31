@@ -397,6 +397,14 @@ void MissionInterfaceManager::update (void)
 			float buttonPosY = (targetButton->location[0].y + targetButton->location[1].y +
 								targetButton->location[2].y + targetButton->location[3].y) * 0.25f;
 
+			// The authored centre goes to where the button is drawn (band scale, HUD canvas).
+			{
+				float fx = buttonPosX, fy = buttonPosY;
+				gos_HudForwardFraction(fx, fy);
+				buttonPosX = fx * userInput->logicalW();
+				buttonPosY = fy * userInput->logicalH();
+			}
+
 			float realMouseX = userInput->realMouseX();
 			float realMouseY = userInput->realMouseY();
 
@@ -453,6 +461,14 @@ void MissionInterfaceManager::update (void)
 			float buttonPosX = (targetButton->rect.left + targetButton->rect.right) * 0.5f;
 
 			float buttonPosY = (targetButton->rect.top + targetButton->rect.bottom) * 0.5f;
+
+			// The authored centre goes to where the rect is drawn (band scale, HUD canvas).
+			{
+				float fx = buttonPosX, fy = buttonPosY;
+				gos_HudForwardFraction(fx, fy);
+				buttonPosX = fx * userInput->logicalW();
+				buttonPosY = fy * userInput->logicalH();
+			}
 
 			float realMouseX = userInput->realMouseX();
 			float realMouseY = userInput->realMouseY();
