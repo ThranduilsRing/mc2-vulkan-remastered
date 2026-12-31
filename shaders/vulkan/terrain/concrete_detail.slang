@@ -327,13 +327,7 @@ void cdApply(int layer, float2 wp, float2 dx, float2 dy, float3 L, float w, inou
             if (!asphalt) {
                 float2 k = floor(wp / 32.0 + 0.5), j = abs(wp - k * 32.0);
                 padJoint = saturate((2.5 - min(j.x, j.y)) / 0.8);
-                if (padJoint > 0.0) {   // read in the joint's own band only (under 30 % of the slab)
-                    // one slow noise per joint line, read along it, so a joint comes and goes anywhere on its length; the
-                    // north-south lines (the paving lanes' seams) stay stronger, about half of the cross joints nearly vanish
-                    bool seam = j.x < j.y;
-                    float n = awNoise(seam ? k.x * 517.0 : wp.x, seam ? wp.y : k.y * 517.0, 90.0, 132);
-                    padVis = seam ? 0.35 + 0.65 * saturate((n - 0.35) * 2.5) : saturate((n - 0.45) * 3.0);
-                }
+                if (padJoint > 0.0) padVis = awPadVis(wp.x, wp.y);   // read in the joint's own band only (under 30 % of the slab)
             }
             if (art == CD_LAYER_PAD) {
                 spot = cdSpot(wp, spotAt, spotHole);

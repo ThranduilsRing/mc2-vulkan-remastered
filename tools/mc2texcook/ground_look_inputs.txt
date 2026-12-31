@@ -1,14 +1,19 @@
 Data files of the five ground looks (stones, airfield, slopes, snow, litter): sources, licence, switch, what a missing file does.
 The rows of tools/cooked_outputs.json without a cook script in this repository name this file.
-All textures are Poly Haven scans, CC0 (https://polyhaven.com/a/<name>); stone geometry is our own.
+Textures are Poly Haven scans, CC0 (https://polyhaven.com/a/<name>), unless a block says otherwise; stone geometry is our own.
 The files are not downloaded or cooked at deploy time: take them from the release inputs, sha256 as in cooked_outputs.json.
 
-airfield  switch MC2_AIRFIELD_WORN, off by default (mission mc2_01 only)
+airfield  switch MC2_AIRFIELD_WORN, on by default (=0 off; mission mc2_01 only, not on weak cards)
   data/terrain_layers/concrete_detail_{pad,road,old,broken,grass,silt,stone}_worn.ktx2  (tracked)
   cooked by tools/mc2texcook/cook_concrete_detail.py --worn
-  gravel_concrete_03, asphalt_04, asphalt_02, aerial_asphalt_01, cracked_concrete, concrete_debris, withered_grass,
+  Poly Haven: gravel_concrete_03, asphalt_04, asphalt_02, aerial_asphalt_01, concrete_debris, withered_grass,
   winter_leaves, concrete_floor_01
-  missing: one log line "AIRFIELD_WORN: ... off", today's look
+  ambientCG, CC0 (https://ambientcg.com/view?id=<name>): Concrete044C ("old": shape, height, normal), Concrete044D (its tone)
+  data/terrain_layers/airfield_wear.ktx2, airfield_cracks.ktx2, airfield_cracks_pad.raw, airfield_cracks_road.raw
+  our own generators (plates, cracks, crumbs, chips, flake noise; CC0); airfield_wear.ktx2 also holds about a tenth of the
+  Concrete044C displacement (ambientCG, CC0) as fine edge form
+  missing: a worn layer, airfield_wear.ktx2 or airfield_cracks.ktx2: one log line "AIRFIELD_WORN: ... off", today's look;
+  the two .raw: the joint weeds follow the wear mask alone
 
 snow      switch MC2_SNOW_LOOK, on by default (=0 off; missions mc2_15, mc2_18, mc2_20)
   data/terrain_layers/snow_powder_normal.ktx2, snow_crust_normal.ktx2, snow_lumps_normal.ktx2  (all three)

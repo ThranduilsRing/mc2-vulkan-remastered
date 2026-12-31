@@ -59,6 +59,16 @@ AW_FN float awNoise(float x, float y, float period, int seed) {
                  awMix(awHash(ix, iy + 1, seed), awHash(ix + 1, iy + 1, seed), tx), ty);
 }
 
+// How much of the pad slab joint nearest to this point is drawn: the ground fades its joints by it and the joint weeds follow. One slow
+// noise per joint line, read along it, so a joint comes and goes anywhere on its length; the north-south lines (the paving lanes'
+// seams) stay stronger, about half of the cross joints nearly vanish. Continuous in the noise, so awHash is all that must round alike.
+AW_FN float awPadVis(float x, float y) {
+    float kx = floor(x / 32.0f + 0.5f), ky = floor(y / 32.0f + 0.5f);
+    bool seam = abs(x - kx * 32.0f) < abs(y - ky * 32.0f);
+    float n = awNoise(seam ? kx * 517.0f : x, seam ? y : ky * 517.0f, 90.0f, 132);
+    return seam ? 0.35f + 0.65f * awSat((n - 0.35f) * 2.5f) : awSat((n - 0.45f) * 3.0f);
+}
+
 // 1 at the middle of a rubble heap, 0 outside it. At most one heap per 220 wu square; rubble is placed on these, grass keeps off them.
 AW_FN float awHeap(float x, float y) {
     float cx = floor(x / 220.0f), cy = floor(y / 220.0f);

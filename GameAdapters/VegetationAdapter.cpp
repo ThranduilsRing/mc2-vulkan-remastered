@@ -615,7 +615,12 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* land, MissionMap* gameMap)
                 const size_t at = (static_cast<size_t>(static_cast<int>(std::floor(v)) & (kEdge - 1)) * kEdge + static_cast<size_t>(static_cast<int>(std::floor(u)) & (kEdge - 1))) * 2;
                 const auto& texel = gaps[run ? 1 : 0];
                 const float straw = static_cast<uint8_t>(texel[at]) / 255.0f, away = (static_cast<uint8_t>(texel[at + 1]) / 255.0f - 0.5f) * 8.0f;
-                return smoothstep01(0.03f, 0.18f, straw) * (1.0f - smoothstep01(0.9f, 1.8f, away));
+                float open = smoothstep01(0.03f, 0.18f, straw) * (1.0f - smoothstep01(0.9f, 1.8f, away));
+                if (!run) {   // no weeds where the ground no longer draws the slab joint (padJoint in concrete_detail.slang)
+                    const float joint = std::min(std::abs(x - std::floor(x / 32.0f + 0.5f) * 32.0f), std::abs(y - std::floor(y / 32.0f + 0.5f) * 32.0f));
+                    if (joint < 2.5f) open *= awMix(1.0f, awPadVis(x, y), awSat((2.5f - joint) / 0.8f));
+                }
+                return open;
             };
             // 1 beside trees, 0 from about 45 m on: the paving is mostly whole in the open and overgrown toward the woods.
             const auto nearTrees = [&](const glm::vec3& at) {
