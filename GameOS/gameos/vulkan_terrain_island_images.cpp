@@ -1,5 +1,6 @@
 // VK terrain island: height snapshot and audit, the colormap / cement / material-normal imports and the shadow image copies.
 // Declared in the class headers; shared names in vulkan_terrain_island_internal.h.
+#include "scanned_cliff_stream.h"
 #include "shore_foam_texture.h"
 #include "vulkan_terrain_island_internal.h"
 #include "gos_terrain_indirect.h"
@@ -19,6 +20,7 @@
 #include "terrain_cliff_dense_mesh.h"
 #include "gameos.hpp"
 #include "gos_render.h"
+#include "diagnostic_trace.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -1115,13 +1117,129 @@ bool snapshot_cement(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
     return true;
 }
 
+static bool uploadHeadland(TerrainIsland* s, const mc2::cliff::Asset& a) {
+    using namespace mc2::cliff;
+    static_assert(sizeof(Record) == sizeof(TerrainPatchConstants) &&
+                  offsetof(Record, visualMode) == offsetof(TerrainPatchConstants, visualMode));
+    static_assert(sizeof(Draw) == sizeof(VkDrawIndexedIndirectCommand));
+    const auto stream = pack(a);
+    s->cliffCommands = stream.commands;
+    s->cliffStripCommands = stream.stripCommands;
+    s->cliffIndices = stream.indices;
+    s->cliffBytes = stream.bytes.size();
+    s->cliffItems = stream.items;
+    // Device-local memory the CPU cannot see, filled through a staging buffer. A host-writable request lands in the 256 MiB
+    // bar window on a card without resizable BAR, and in system memory once that is full: every cliff vertex then crosses
+    // the bus each frame. The shader's float4 reads require 16-byte alignment even if the driver's index alignment is 4.
+    const VkBufferUsageFlags use = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
+        VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    mc2vk::OwnedBuffer stage;
+    if (!stage.createFilled(s->allocator, s->device, stream.bytes.data(), s->cliffBytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, "terrain.headland.stage") ||
+        !s->cliffBuffer.createDeviceLocal(s->allocator, s->device, s->cliffBytes, use, "terrain.headland", -1, -1, 16)) return false;
+    if (!mc2vk::submitOneShot(mc2vk::getOrCreateEngineVulkanContext(), [&](VkCommandBuffer cb) {
+            const VkBufferCopy copy{0, 0, s->cliffBytes};
+            vkCmdCopyBuffer(cb, stage.get(), s->cliffBuffer.get(), 1, &copy);
+            const VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_TRANSFER_WRITE_BIT,
+                VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_INDIRECT_COMMAND_READ_BIT};
+            vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT |
+                VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
+        }, "headland_upload")) { s->cliffBuffer.reset(); return false; }
+    vlog("HEADLAND: cliff buffer %.1f MB, device local", s->cliffBytes / 1048576.0);
+
+    // Level-major arrays. The headland's own layers keep 2048; the further assets' charts (two layers each, eight or sixteen
+    // when paged) lie in their own array and start at mip `drop`.
+    const auto upload = [&](const char* name, unsigned drop, unsigned layers, const auto& add) {
+        auto image = std::make_shared<RenderCore::KtxImage>();
+        image->width = image->height = 2048 >> drop;
+        image->vkFormat = VK_FORMAT_BC7_UNORM_BLOCK;
+        image->isCompressed = true;
+        image->blockSizeBytes = 16;
+        image->mipCount = 12 - drop;
+        for (unsigned i = drop; i < 12; ++i) {
+            image->mipByteOffsets.push_back(image->pixels.size());
+            add(image->pixels, i);
+        }
+        RenderCore::TextureKey key;
+        key.source = RenderCore::makeTextureSourceId("terrain", name,
+            RenderCore::textureContentHash(image->pixels.data(), image->pixels.size()));
+        key.format = image->vkFormat;
+        key.hints = gosHint_MipmapFilter0;
+        const uint16_t side = uint16_t(2048 >> drop);
+        return mc2vk::getOrCreateEngineVulkanContext().textures().acquire(
+            key, std::move(image), {side, side, side, side}, layers, true);
+    };
+    // A cliff that stands in for the headland draws none of the headland's own chart and scan photos: only the last layer
+    // (the tiling rock photo) goes up. The shaders keep asking for layer 8; an array clamps the layer to its last one.
+    const unsigned first = a.replaced() ? a.layers - 1 : 0, kept = a.layers - first;
+    s->cliffTiles = upload("headland.r5", 0, kept, [&](auto& out, unsigned i) {
+        size_t at = 0;
+        for (unsigned m = 0; m < i; ++m) at += levelBytes(m, a.layers);
+        out.insert(out.end(), a.tiles.begin() + at + levelBytes(i, first), a.tiles.begin() + at + levelBytes(i, a.layers));
+    });
+    if (a.extra.empty()) return static_cast<bool>(s->cliffTiles);
+    unsigned layers = 0;
+    for (const auto& e : a.extra) layers += 2*static_cast<unsigned>(e->tiles.size() / chartBytes(2));
+    s->cliffCharts = upload("cliff.charts", a.drop, layers, [&](auto& out, unsigned i) {
+        for (const auto& e : a.extra) {
+            const size_t pages = e->tiles.size() / chartBytes(2);
+            size_t at = 0;
+            for (unsigned m = 0; m < i; ++m) at += levelBytes(m) * pages;
+            out.insert(out.end(), e->tiles.begin() + at, e->tiles.begin() + at + levelBytes(i) * pages);
+        }
+    });
+    return s->cliffTiles && s->cliffCharts;
+}
+
+static bool prepareHeadland(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, const std::shared_ptr<const mc2::cliff::Asset>& asset) {
+    auto& ctx = mc2vk::getOrCreateEngineVulkanContext();
+    if (s->headland.owner_before(asset) || asset.owner_before(s->headland)) {
+        if (s->cliffBuffer) ctx.retire(std::move(s->cliffBuffer), s->cliffBytes);
+        s->cliffTiles = {};
+        s->cliffCharts = {};
+        s->cliffItems.clear();
+        s->cliffExtra.clear();
+        s->cliffUploaded = false;
+        s->headland = asset;
+        s->cliffList = asset && !asset->extra.empty();
+        if (s->cliffSurface) s->visualHeightReady = false;
+        if (!asset) return false;
+        if (!s->scans.ready(s->cliffList, bool(s->depthPipe), s->planar, bool(s->sunPipe))) {
+            vlog("HEADLAND: missing cliff pipeline, keeping terrain");
+            return false;
+        }
+        s->cliffUploaded = uploadHeadland(s, *asset);
+        if (!s->cliffUploaded) vlog("HEADLAND: upload failed, keeping terrain");
+    }
+    if (!asset || !feed.visualHeightCpu || !s->cliffUploaded || !s->cliffBuffer.deviceAddress() || !s->concreteDetailSamp || !s->colormapSamp ||
+        mc2vk::infra::materialBiasStale(s->sampBias) ||
+        !s->cliffTiles.view() || !ctx.textures().ready(s->cliffTiles.get()) ||
+        (s->cliffList && (!s->cliffCharts.view() || !ctx.textures().ready(s->cliffCharts.get()))) ||
+        (s->planar && !asset->drawable.load())) return false;
+    s->cliffHead = !asset->replaced() && mc2::cliff::visible(feed.worldToClipGL);
+    // Each further asset is culled once as a whole and picks its level by the camera's distance to its box; only the parts of
+    // an asset in view are then culled by their own boxes.
+    std::array<unsigned, mc2::cliff::maxEntries> want{};
+    for (size_t k = 0; k < asset->extra.size(); ++k) {
+        const auto& box = asset->extra[k]->box;
+        want[k] = mc2::cliff::boxVisible(feed.worldToClipGL, box)
+            ? mc2::cliff::boxLevel(box, -feed.cameraPosMC2[0], feed.cameraPosMC2[2], feed.cameraPosMC2[1]) : mc2::cliff::levels;
+    }
+    s->cliffExtra.clear();
+    for (const auto& it : s->cliffItems)
+        if (it.level == want[it.asset] && mc2::cliff::boxVisible(feed.worldToClipGL, it.box))
+            s->cliffExtra.push_back(it.record);
+    s->cliffVisible = s->cliffHead || !s->cliffExtra.empty();
+    s->cliffLevel = mc2::cliff::level(-feed.cameraPosMC2[0]+60.f, feed.cameraPosMC2[2]-825.f, feed.cameraPosMC2[1]-520.f);
+    return true;
+}
+
 // VK-TERRAIN-VISUALDISPLACE-FAR-1: copy the store's 4x visual-heightfield bake (the GL
 // binding-26 bytes) into the VK-owned buffer when the feed version changes. Version-gated
 // mission-load copy, mirroring snapshot_cement — the
 // bake is uploaded once per mission (gos_TerrainLodChunk_UploadVisualHeightFull), so
 // this is a cheap no-op on every other frame. Fail-soft: on any failure
 // visualHeightReady stays false -> UBO visualMode forced 0 -> VS draws undisplaced.
-bool snapshot_visual_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
+static bool copyVisualHeight(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, const mc2::cliff::Asset* asset) {
     if (!feed.visualHeightCpu || !feed.waterShoreCellsCpu || feed.visualHeightBytes == 0) return false;
     // Planes: [V*V visual][2*V*V shore][(V+2)^2 filtered heights][2*V*V fine gradients][4*V*V the coast for the surf].
     const int side = feed.visualSide;
@@ -1130,10 +1248,14 @@ bool snapshot_visual_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
     const VkDeviceSize filteredBytes = static_cast<VkDeviceSize>(terrain_fine_height::apronCount(side) * sizeof(float));
     const VkDeviceSize gradientOffset = 3 * static_cast<VkDeviceSize>(feed.visualHeightBytes) + filteredBytes;
     const VkDeviceSize surfOffset = gradientOffset + 2 * static_cast<VkDeviceSize>(feed.visualHeightBytes);   // shore_surf.slang ssShore indexes it
-    const VkDeviceSize bytes = surfOffset + 4 * static_cast<VkDeviceSize>(feed.visualHeightBytes);
+    const VkDeviceSize cliffOffset = surfOffset + 4 * static_cast<VkDeviceSize>(feed.visualHeightBytes);
+    const VkDeviceSize bytes = cliffOffset + (asset ? (asset->surface.size() + asset->table.size())*sizeof(float) : 0);
     const gosPostProcess* pp = getGosPostProcess();
     const float waterLevel = pp ? pp->getWaterElevation() : -1e30f;
-    if (feed.visualHeightVersion == s->visualHeightVersionCopied && s->visualHeightReady && waterLevel == s->surfShoreLevel) return true;
+    // A different provider can reuse the parent bake. Its appended chart
+    // is stale until we have copied it to a fresh buffer as well.
+    if (bool(asset) == bool(s->cliffSurface) && feed.visualHeightVersion == s->visualHeightVersionCopied &&
+        s->visualHeightReady && waterLevel == s->surfShoreLevel) return true;
     // Ensure capacity (grow-only, like the cement buffer).
     if (!s->visualHeightBuf || bytes > s->visualHeightCapBytes) {
         const VkDeviceSize cap = std::bit_ceil(static_cast<uint64_t>(bytes + bytes / 4 + 4096));
@@ -1149,13 +1271,14 @@ bool snapshot_visual_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
         !replace_host_buffer(s, s->visualHeightBuf, s->visualHeightCapBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "terrain.visualHeightBuf")) return false;
     write_descriptors(s);
     void* p = nullptr;
+    s->visualHeightReady = false;
     if (vmaMapMemory(s->allocator, s->visualHeightBuf.allocation(), &p) != VK_SUCCESS) return false;
     std::memcpy(p, feed.visualHeightCpu, static_cast<size_t>(feed.visualHeightBytes));
     std::memcpy(static_cast<char*>(p) + feed.visualHeightBytes, feed.waterShoreCellsCpu,
                 static_cast<size_t>(2 * feed.visualHeightBytes));
     // The fragment indexes this plane at 3*V*V, so it must sit right after the shore planes (visualHeightBytes == V*V*4, gos_terrain_lod_chunk_feed.cpp).
     std::vector<float> filtered(terrain_fine_height::apronCount(side));
-    terrain_fine_height::bake(feed.visualHeightCpu, side, filtered.data());
+    terrain_fine_height::bake(feed.visualHeightCpu, side, filtered.data(), asset);
     std::memcpy(static_cast<char*>(p) + 3 * static_cast<size_t>(feed.visualHeightBytes), filtered.data(), static_cast<size_t>(filteredBytes));
     {
         MC2_LOAD_SCOPE("cook.terrain.fineGradients");
@@ -1166,6 +1289,13 @@ bool snapshot_visual_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
         MC2_LOAD_SCOPE("cook.terrain.surfShore");
         const auto shore = mc2::surfshore::build({feed.visualHeightCpu, static_cast<size_t>(side) * side}, side, waterLevel, feed.halfMap);
         std::memcpy(static_cast<char*>(p) + surfOffset, shore.data(), shore.size() * sizeof(shore[0]));
+    }
+    s->cliffSurface = 0;
+    if (asset) {
+        const size_t surface = asset->surface.size()*sizeof(float);
+        std::memcpy(static_cast<char*>(p)+cliffOffset, asset->surface.data(), surface);
+        std::memcpy(static_cast<char*>(p)+cliffOffset+surface, asset->table.data(), bytes-cliffOffset-surface);
+        s->cliffSurface = static_cast<int32_t>(cliffOffset/sizeof(float));
     }
     vmaUnmapMemory(s->allocator, s->visualHeightBuf.allocation());
     s->surfShoreLevel = waterLevel;
@@ -1183,6 +1313,21 @@ bool snapshot_visual_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
 }
 
 // ---------------------------------------------------------------------------
+bool snapshot_visual_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
+    if (!s->cliffLayout) return copyVisualHeight(s, feed, nullptr);
+    const auto asset = mc2::cliff::current.load();
+    const bool ready = prepareHeadland(s, feed, feed.mapSide == 100 ? asset : nullptr) &&
+                       copyVisualHeight(s, feed, asset.get());
+    const bool copied = ready || copyVisualHeight(s, feed, nullptr);
+    if (!copied) s->visualHeightReady = false;
+    if (ready != s->cliffReady) {
+        s->cliffReady = ready;
+        write_descriptors(s);
+    }
+    if (asset && !s->planar) asset->drawable.store(ready);
+    return copied;
+}
+
 // Shadow maps the terrain samples: the static sun map (binding 5), the single dynamic map (binding 7) and the cascades (bindings 8, 9). All of them
 // are the VK shadow island's images; this island only owns 1x1 dummies that keep each binding valid before the first product.
 // ---------------------------------------------------------------------------
@@ -1544,16 +1689,22 @@ void import_concrete_detail(TerrainIsland* s) {
 void refresh_biased_samplers(TerrainIsland* s) {
     if (!mc2vk::infra::materialBiasStale(s->sampBias)) return;
     auto& ctx = mc2vk::getOrCreateEngineVulkanContext();
-    const bool hadCm = static_cast<bool>(s->colormapSamp), hadCe = static_cast<bool>(s->cementSamp), hadMn = static_cast<bool>(s->matNormalSamp), hadCd = static_cast<bool>(s->concreteDetailSamp);
-    if (hadCm) ctx.retire(std::move(s->colormapSamp));
-    if (hadCe) ctx.retire(std::move(s->cementSamp));
-    if (hadMn) ctx.retire(std::move(s->matNormalSamp));
-    if (hadCd) ctx.retire(std::move(s->concreteDetailSamp));
-    if (hadCm) create_colormap_sampler(s);
-    if (hadCe) create_cement_sampler(s);
-    if (hadMn) create_matnormal_sampler(s);
-    if (hadCd) create_concrete_detail_sampler(s);
-    if (!hadCm && !hadCe && !hadMn && !hadCd) { VkSamplerCreateInfo probe{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO}; mc2vk::infra::materialSampler(probe); s->sampBias = probe.mipLodBias; }
+    const float oldBias = s->sampBias;
+    bool retry = false;
+    const auto refresh = [&](auto& sampler, auto create) {
+        if (!sampler) return;
+        auto old = std::move(sampler);
+        if (create(s)) ctx.retire(std::move(old));
+        else {
+            sampler = std::move(old);
+            retry = true;
+        }
+    };
+    refresh(s->colormapSamp, create_colormap_sampler);
+    refresh(s->cementSamp, create_cement_sampler);
+    refresh(s->matNormalSamp, create_matnormal_sampler);
+    refresh(s->concreteDetailSamp, create_concrete_detail_sampler);
+    if (retry) s->sampBias = oldBias;
     mc2vk::bumpDescEpoch();
     write_descriptors(s, -1);
 }

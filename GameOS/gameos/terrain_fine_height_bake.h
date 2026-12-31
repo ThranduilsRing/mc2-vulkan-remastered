@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include "scanned_cliff.h"
 
 namespace terrain_fine_height {
 #include "../../shaders/vulkan/include/terrain_cliff_surface.glsl"
@@ -16,13 +17,14 @@ inline size_t apronCount(int side) { return static_cast<size_t>(side + 2) * stat
 // and cliffFineGrad steps one beyond, so the grid must be exactly (mapSide-1)*4+1 wide for every read to land in -1..side.
 inline bool vertexReadsInsideApron(int mapSide, int visualSide) { return mapSide >= 2 && visualSide == (mapSide - 1) * 4 + 1; }
 
-inline void bake(const float* raw, int side, float* out) {
+// `cliff`: the loaded scanned cliff, or null. Behind it the plane keeps the true height (mc2::cliff::trueGround).
+inline void bake(const float* raw, int side, float* out, const mc2::cliff::Asset* cliff = nullptr) {
     const auto tap = [raw, side](int x, int y) {
         return raw[static_cast<size_t>(std::clamp(y, 0, side - 1)) * static_cast<size_t>(side) + static_cast<size_t>(std::clamp(x, 0, side - 1))];
     };
     for (int y = -1; y <= side; ++y)
         for (int x = -1; x <= side; ++x)
-            *out++ = cliffVisualHeight(tap, x, y);
+            *out++ = mc2::cliff::trueGround(cliff, x, y, side, cliffVisualHeight(tap, x, y), tap(x, y));
 }
 
 // Interior taps have all four neighbours in the filtered apron.

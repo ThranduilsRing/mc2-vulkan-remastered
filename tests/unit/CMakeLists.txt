@@ -158,6 +158,7 @@ add_executable(mc2_tests
     ${MC2_WORKTREE_ROOT}/mclib/cliff_decal_tuning.cpp  # the cliff wall's draw matrix, for test_angular_cull
     test_sim_tick_cut.cpp  # SIM-TICK-CUT: terrain tick list + occupied-cell collision walk match the legacy scans
     test_present_handoff.cpp
+    test_scanned_cliff.cpp
     test_terrain_cliff_dense_mesh.cpp  # TERRAIN-CLIFF-DISPLACE S1: dense cliff mesh counts, no T-junction, D = 2 fallback (header-only)
     test_terrain_record_cache.cpp  # H8 terrain-submit-cut: record cache (static camera 0 rebuilds, one dirty = one)
     test_present_mode_select.cpp  # VSync option to present mode: On is strict FIFO
@@ -1829,6 +1830,14 @@ target_sources(mc2_tests PRIVATE test_brain_value_count.cpp)
 mc2_height_slice(terrain_prepass_predicate GameOS/gameos/vulkan_terrain_island_internal.h
     "constexpr bool terrainPrepassActive(" "struct TerrainPipelineRecipe {")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/terrain_prepass_predicate.inc" CONTENT "${terrain_prepass_predicate}")
+mc2_height_slice(terrain_bindings GameOS/gameos/vulkan_terrain_island_island.cpp
+    "void terrain_set_bindings(" "static bool cliffLayoutAvailable(")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/terrain_bindings.inc" CONTENT "${terrain_bindings}")
+mc2_height_slice(cliff_pipelines GameOS/gameos/vulkan_terrain_island_internal.h
+    "struct CliffPipelines {" "// The island state.")
+mc2_height_slice(cliff_recipes GameOS/gameos/vulkan_terrain_island_island.cpp
+    "static void cliffPipelines(" "bool terrain_use_slang(")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/cliff_recipes.inc" CONTENT "${cliff_pipelines}${cliff_recipes}")
 mc2_height_slice(terrain_depth_overrides GameOS/gameos/vulkan_terrain_island_island.cpp
     "    if (r.depthOnly) {" "    unsigned n = 0;")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/terrain_depth_overrides.inc" CONTENT "${terrain_depth_overrides}")

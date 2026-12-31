@@ -85,7 +85,11 @@ void mv_cliffMaterial(float3 macroN, float3 planeLod, float blocked, inout float
     float3  camW = mc2ToRender(uT.cameraPosMC2.xyz);
     float3  Vw   = normalize(camW - wp);   // fragment -> eye, MC2 world
     float relief = 1.0 - smoothstep(0.0, 4.0, dot(planeLod, wn));
+#ifdef MC2_CLIFF_STRIP
+    float depth = MATV_CLIFF_POM_DEPTH / ts * relief;
+#else
     float depth = MATV_CLIFF_POM_DEPTH / ts * relief * (1.0 - v_cliffShare);   // TERRAIN-CLIFF-DISPLACE: the vertex relief carries share v_cliffShare
+#endif
     float steps = MATV_CLIFF_POM_STEPS;
     float2 vpX = Vw.yz / max(abs(Vw.x), 0.30);
     float2 vpY = Vw.xz / max(abs(Vw.y), 0.30);

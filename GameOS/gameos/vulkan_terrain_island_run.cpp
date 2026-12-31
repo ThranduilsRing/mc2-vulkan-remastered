@@ -447,6 +447,7 @@ void fill_frame_ubo(TerrainIsland* s, const Mc2TerrainTier1Feed& feed,
                            const Mc2TerrainTier1Patch& patch,
                            int32_t vkPoolLights, int32_t vkGridDim, TerrainFrameUBO& u) {
     std::memcpy(u.worldToClipGL, feed.worldToClipGL, sizeof(u.worldToClipGL));
+    u._csmPad1 = s->cliffReady && s->cliffVisible ? s->cliffSurface : 0;
     u.mapSide      = feed.mapSide;
     u.halfMap      = feed.halfMap;
     u.blockOriginX = patch.blockOriginX;
@@ -735,6 +736,12 @@ struct TerrainRecPlan {
     VkBuffer drawBuf = VK_NULL_HANDLE; VkDeviceAddress recBase = 0; VkDeviceSize cmdBase = 0;
     std::vector<Run> patchRuns, skirtRuns;
     StoneDraws stones;   // TERRAIN-STONES
+    VkBuffer cliff = VK_NULL_HANDLE;
+    VkPipeline cliffDepth = VK_NULL_HANDLE, cliffPipe = VK_NULL_HANDLE, cliffStripPipe = VK_NULL_HANDLE;   // the headland colour pass: the cliff shader, then the ground shader for the join strip
+    VkDeviceAddress cliffRec = 0;
+    VkDeviceSize cliffCmd = 0, cliffIndex = 0, cliffStripDelta = 0;   // the strip's commands lie this far behind the full ones
+    bool cliffHead = true;   // the headland's own 18 meshes are in view
+    std::vector<uint32_t> cliffExtra; VkDeviceAddress cliffBase = 0; VkDeviceSize cliffCmdBase = 0;   // further assets: one draw per record
     mc2vk::LightLists::Pending lightLists;
     TerrainCacheBake cacheBake;   // TERRAIN-CACHE-PROTO: tiles drawn before the terrain pass
     VkQueryPool timerPool = VK_NULL_HANDLE; uint32_t timerCount = 0;
@@ -747,6 +754,35 @@ struct TerrainRecPlan {
 static void record_ground_draws(const TerrainRecPlan& p, VkCommandBuffer cb, bool colour, bool stats) {
     // One record (TerrainPatchConstants, read through buffer device address by gl_DrawID) and one VkDrawIndexedIndirectCommand per draw; a run of
     // consecutive draws that share a mesh is one vkCmdDrawIndexedIndirect. All patches draw first, then all skirt strips.
+    const auto drawHeadland = [&](bool census) {
+        if (p.cliff) {
+            vkCmdBindIndexBuffer(cb, p.cliff, p.cliffIndex, VK_INDEX_TYPE_UINT16);
+            if (census) mc2::battlebench::add(mc2::battlebench::DrawTerrain);
+            const auto meshes = [&](VkDeviceSize delta) {
+                if (p.cliffHead) {
+                    vkCmdPushConstants(cb, p.playout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(p.cliffRec), &p.cliffRec);
+                    vkCmdDrawIndexedIndirect(cb, p.cliff, p.cliffCmd + delta, mc2::cliff::meshes, sizeof(VkDrawIndexedIndirectCommand));
+                }
+                for (const uint32_t record : p.cliffExtra) {
+                    const VkDeviceAddress at = p.cliffBase + record*sizeof(TerrainPatchConstants);
+                    vkCmdPushConstants(cb, p.playout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(at), &at);
+                    vkCmdDrawIndexedIndirect(cb, p.cliff, p.cliffCmdBase + delta + record*sizeof(VkDrawIndexedIndirectCommand), 1, sizeof(VkDrawIndexedIndirectCommand));
+                }
+            };
+            {
+                ::mc2vk::gpuprof::Scope scanScope(cb, p.embedded ? "VKIsl.Headland.Reflection" :
+                    census ? "VKIsl.Headland.Color" : "VKIsl.Headland.Depth", __FILE__, static_cast<uint32_t>(__LINE__), stats);
+                mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, census ? p.cliffPipe : p.cliffDepth);
+                meshes(0);
+            }
+            if (census) {
+                ::mc2vk::gpuprof::Scope stripScope(cb, "VKIsl.Headland.Strip", __FILE__, static_cast<uint32_t>(__LINE__), stats);
+                mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.cliffStripPipe);
+                meshes(p.cliffStripDelta);
+            }
+            mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, census ? p.pipe : p.depthPipe);
+        }
+    };
     const auto drawRuns = [&](const std::vector<TerrainRecPlan::Run>& runs, bool census = true) {
         for (const TerrainRecPlan::Run& r : runs) {
             const VkDeviceSize vboOff = 0;
@@ -781,6 +817,7 @@ static void record_ground_draws(const TerrainRecPlan& p, VkCommandBuffer cb, boo
         }
         if (bound != p.pipe) mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipe);
     };
+    drawHeadland(colour); // Pipeline statistics queries must be siblings.
     if (!colour) {
         drawRuns(p.patchRuns, false);
         if (!p.skirtRuns.empty()) { mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.skirtDepthPipe); drawRuns(p.skirtRuns, false); }
@@ -1074,6 +1111,20 @@ static bool record_terrain(TerrainIsland* s, mc2vk::VulkanContext& rctx, uint32_
     TerrainRecPlan plan;
     plan.cacheBake = std::move(cacheBake);
     if (!reflected && leanFeed) plan.stones = stonePrepare(s, *leanFeed, par, w);   // TERRAIN-STONES
+    if (s->cliffReady && s->cliffVisible) {
+        const unsigned start = s->cliffLevel * mc2::cliff::meshes;
+        plan.cliff = s->cliffBuffer.get();
+        plan.cliffRec = s->cliffBuffer.deviceAddress() + start*sizeof(TerrainPatchConstants);
+        plan.cliffCmd = s->cliffCommands + start*sizeof(VkDrawIndexedIndirectCommand);
+        plan.cliffIndex = s->cliffIndices;
+        plan.cliffHead = s->cliffHead; plan.cliffExtra = s->cliffExtra;
+        plan.cliffBase = s->cliffBuffer.deviceAddress(); plan.cliffCmdBase = s->cliffCommands;
+        plan.cliffDepth = s->scans.depth.get();
+        plan.cliffPipe = s->scans.rock[s->cliffList].get();
+        plan.cliffStripPipe = s->scans.strip[s->cliffList].get();
+        plan.cliffStripDelta = s->cliffStripCommands - s->cliffCommands;
+        if (s->stripSelected) plan.cliffStripPipe = s->stripSelected;
+    }
     { mc2_hitch2::Scope c("terrain.rt.lightLists"); plan.lightLists = s->lightLists.claim(rctx, par); }
     if (!reflected) { plan.timerCount = s->gpuTimer.count; plan.timerPool = s->gpuTimer.claim(); }
     // A scene clear that already ran this frame (first ground frame after one without ground) zeroed the image: not twice.
@@ -1087,7 +1138,10 @@ static bool record_terrain(TerrainIsland* s, mc2vk::VulkanContext& rctx, uint32_
     plan.depthFormat = s->depthRes->format;
     plan.pipe = s->specSelected; plan.skirtPipe = s->skirtPipe.get();
     if (!reflected && terrainPrepassActive(static_cast<bool>(s->depthPipe),
-            !RenderCore::sceneCategoryVisible(RenderCore::kSceneTerrain))) { plan.depthPipe = s->depthPipe.get(); plan.skirtDepthPipe = s->skirtDepthPipe.get(); }
+            !RenderCore::sceneCategoryVisible(RenderCore::kSceneTerrain))) {
+        plan.depthPipe = plan.cliff ? s->scans.cutDepth[s->cliffList].get() : s->depthPipe.get();
+        plan.skirtDepthPipe = plan.cliff ? s->scans.cutSkirtDepth[s->cliffList].get() : s->skirtDepthPipe.get();
+    } else if (plan.cliff && !reflected && !s->depthPipe) plan.skirtPipe = s->scans.skirt.get();
     plan.sunSet = s->sunSet;
     plan.playout = s->playout.get(); plan.set = s->set[par]; plan.w = w; plan.h = h;
     if (!reflected && mc2vk::dynrender::formatHasStencil(plan.depthFormat)) plan.hudRects = mc2::hud_mask::take(w, h);
@@ -1098,7 +1152,7 @@ static bool record_terrain(TerrainIsland* s, mc2vk::VulkanContext& rctx, uint32_
         // Metal draws the generic mirror pipeline as screen-tile blocks of garbage (KosmicKrisp, M1); the specialised one is right. Until it is
         // compiled (about 10 s on a first start) the sea mirrors sky and objects only.
         const VkDriverId driver = rctx.driverId();
-        plan.mirrorWaits = plan.pipe == s->planarPipe.get() && (driver == VK_DRIVER_ID_MESA_KOSMICKRISP || driver == VK_DRIVER_ID_MOLTENVK);
+        plan.mirrorWaits = (plan.pipe == s->planarPipe.get() || plan.pipe == s->scans.ground[0].get()) && (driver == VK_DRIVER_ID_MESA_KOSMICKRISP || driver == VK_DRIVER_ID_MOLTENVK);
         plan.w = (w + reflected->divisor - 1) / reflected->divisor; plan.h = (h + reflected->divisor - 1) / reflected->divisor;
         if (reflected->scissor.extent.width) plan.scissor=reflected->scissor;
         plan.colorView = reflected->color; plan.normalView = VK_NULL_HANDLE; plan.depthView = reflected->depth;
@@ -1180,7 +1234,9 @@ static bool record_terrain(TerrainIsland* s, mc2vk::VulkanContext& rctx, uint32_
         }
     };
     resolveRuns(st.patchRuns, false, plan.patchRuns);
-    if (!reflected && leanFeed && mc2::gate::get<"MC2_TERRAIN_LEAN">() != 0) lean_prepare(s, *leanFeed, st, plan, par);
+    // Only the full colour pipeline cuts the footprint without a depth pass.
+    if (!reflected && leanFeed && mc2::gate::get<"MC2_TERRAIN_LEAN">() != 0 && !(plan.cliff && !plan.depthPipe))
+        lean_prepare(s, *leanFeed, st, plan, par);
     resolveRuns(st.skirtRuns, true, plan.skirtRuns);
     drawnOut = patchN;
     skirtDrawnOut = st.skirtN;
@@ -1333,7 +1389,7 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     // visual-height bake (no-op unless the sub-gate armed the feed fields AND the bake
     // version changed). Fail-soft: not-ready -> UBO visualMode forced 0 (undisplaced).
     hsImp.end();
-    if (feed.visualHeightCpu) {
+    if (!s->cliffLayout && feed.visualHeightCpu) {
         mc2_hitch2::Scope hsVis("copies.visualHeight");
         snapshot_visual_height(s, feed);
     }
@@ -1405,6 +1461,7 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
       } }
     us_fence_wait = usSince(tFence0);
     refresh_biased_samplers(s);
+    if (s->cliffLayout) snapshot_visual_height(s, feed);
     s->setBoundFrame[par] = rctx.frameContext().frame;
     bool moverBound;
     { ZoneScopedN("VKIsl.Terrain.BindMoverShadow"); mc2_hitch2::Scope hs("terrain.bind_mover_shadow"); moverBound = mc2vk::bindMoverShadowDescriptors(s->device,s->set[par],&s->moverStamp[par]); }
@@ -1445,10 +1502,21 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
         s->sunSets[par].writeTlas(s->device, 0, sunTlas);
         s->sunSet = s->sunSets[par].set();
     }
-    const TerrainPipelineRecipe specRecipe{s->device, s->vert.get(), useSun ? s->sunFrag.get() : s->frag.get(), s->playout.get(),
+    const bool cut = s->cliffReady && s->cliffVisible && !s->depthPipe;
+    const auto frag = cut ? s->scans.cutFrag[useSun].get() : useSun ? s->sunFrag.get() : s->frag.get();
+    const TerrainPipelineRecipe specRecipe{s->device, s->vert.get(), frag, s->playout.get(),
         s->colorRes->format, s->normalRes->format, s->depthRes->format, common.csmDebugMode, target != nullptr, false, rctx.tracker().frameNo(),
-        s->materialCache != nullptr, false, target == nullptr && static_cast<bool>(s->depthPipe), rctx.driverId()};
-    auto& variants = useSun ? s->sunVariants : s->specVariants;
+        s->materialCache != nullptr, false, target == nullptr && static_cast<bool>(s->depthPipe), rctx.driverId(), s->groundMask};
+    auto& variants = cut ? s->cutVariants[useSun] : useSun ? s->sunVariants : s->specVariants;
+    const auto launch = [](auto work) {
+        // Use the affinity-limited, below-normal replay pool. Independent
+        // async tasks for main and reflection would bypass its CPU reserve.
+        std::packaged_task task(std::move(work));
+        auto future = task.get_future();
+        if (!mc2vk::warm::trySpecialization(std::packaged_task<void()>(std::move(task))))
+            return decltype(future){};
+        return future;
+    };
     const auto* variant = variants.select(specKey, mc2::gate::get<"MC2_TERRAIN_SPEC">(),
         [specRecipe, specKey] {
             const auto begin = std::chrono::steady_clock::now();
@@ -1457,23 +1525,15 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
                 static_cast<unsigned long long>(specKey.bits), static_cast<int>(specRecipe.cache), static_cast<bool>(pipe), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count());
             return pipe;
         }, [&rctx](mc2vk::OwnedPipeline&& pipe) { rctx.retire(std::move(pipe)); },
-        [](auto work) {
-            // Use the affinity-limited, below-normal replay pool. Independent
-            // async tasks for main and reflection would bypass its CPU reserve.
-            std::packaged_task task(std::move(work));
-            auto future = task.get_future();
-            if (!mc2vk::warm::trySpecialization(std::packaged_task<void()>(std::move(task))))
-                return decltype(future){};
-            return future;
-        });
+        launch);
     // A baked reflection is kept: recorded while Metal still waits for the specialised pipeline, it would stay without terrain.
     if (target && target->useTargetView && !variant &&
         (rctx.driverId() == VK_DRIVER_ID_MESA_KOSMICKRISP || rctx.driverId() == VK_DRIVER_ID_MOLTENVK))
         return 0;
-    s->specSelected = variant ? variant->get() : (useSun ? s->sunPipe.get() : target ? s->planarPipe.get() : s->pipe.get());
+    s->specSelected = variant ? variant->get() : cut ? s->scans.ground[useSun].get() : (useSun ? s->sunPipe.get() : target ? s->planarPipe.get() : s->pipe.get());
     // MC2_TERRAIN_LEAN: one pipeline per ground class (spec constant 41), selected like the full one; null until compiled (the full shader draws meanwhile).
     for (auto& pipe : s->leanSelected) pipe = VK_NULL_HANDLE;
-    if (const int leanMode = mc2::gate::get<"MC2_TERRAIN_LEAN">(); leanMode != 0 && !target && specKey.valid() && variant) {
+    if (const int leanMode = mc2::gate::get<"MC2_TERRAIN_LEAN">(); leanMode != 0 && !target && !cut && specKey.valid() && variant) {
         s->leanRayed = mc2vk::rt::scene::sunMoversDemanded();
         const lean::Classes& classes = lean::classes(s->leanRayed);
         for (uint32_t c = 0; c < classes.size(); ++c) {
@@ -1483,16 +1543,21 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
                     auto pipe = build_terrain_pipeline(specRecipe, &leanKey);
                     vlog("[TERRAIN_LEAN] compile key=%llu lean=%d ok=%d", static_cast<unsigned long long>(leanKey.bits), leanKey.lean(), static_cast<bool>(pipe));
                     return pipe;
-                }, [&rctx](mc2vk::OwnedPipeline&& pipe) { rctx.retire(std::move(pipe)); },
-                [](auto work) {   // the same affinity-limited replay pool as the full ground pipeline above
-                    std::packaged_task task(std::move(work));
-                    auto future = task.get_future();
-                    if (!mc2vk::warm::trySpecialization(std::packaged_task<void()>(std::move(task))))
-                        return decltype(future){};
-                    return future;
-                });
+                }, [&rctx](mc2vk::OwnedPipeline&& pipe) { rctx.retire(std::move(pipe)); }, launch);
             if (lv) s->leanSelected[c] = lv->get();
         }
+    }
+    s->stripSelected = VK_NULL_HANDLE;
+    if (s->cliffReady && s->cliffVisible) {
+        const bool list = s->cliffList;
+        auto recipe = specRecipe;
+        recipe.headland = true;   // the join band keeps the full ground shader (no TRIM), like the unspecialised strip
+        recipe.vert = s->scans.vert.get();
+        recipe.frag = s->scans.stripFrag[list].get();
+        const auto* strip = s->stripVariants[list].select(specKey, mc2::gate::get<"MC2_TERRAIN_SPEC">(),
+            [recipe, specKey] { return build_terrain_pipeline(recipe, &specKey); },
+            [&rctx](mc2vk::OwnedPipeline&& pipe) { rctx.retire(std::move(pipe)); }, launch);
+        if (strip) s->stripSelected = strip->get();
     }
     // Fable 12-16 (perf-3ms review section 5): the log read specVariants.compiling() even when the sun table was selected.
     if (s->specLoggedKey != specKey.bits || s->specLoggedPipe != s->specSelected || s->specLoggedCompiling != variants.compiling()) {

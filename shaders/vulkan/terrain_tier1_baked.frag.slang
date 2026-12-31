@@ -99,6 +99,10 @@ float3 mv_lampPoolNormal(float3 wp, float3 macroN, float lod);
 #include "terrain/edge_haze.slang"   // edgeHazeAmount + EDGE_HAZE_SKY, shared with GL
 
 layout(location = 0) in float3 v_worldPos;
+#if defined(MC2_CLIFF_SHADER) || defined(MC2_CLIFF_STRIP)
+layout(location = 2) in float3 scanNormal;
+layout(location = 3) in float4 scanMaterial;
+#endif
 layout(location = 1) in float v_cliffShare;   // the vertex relief's share of the cliff parallax depth
 [[vk::constant_id(0)]] const int kCsmDebugMode = 0;   // vk-present-instance 8: spec constant from MC2_SHADOW_DEBUG_MODE; mode 0 compiles the debug chain out
 layout(location = 0) out float4 fragColor;   // MRT0 color
@@ -467,6 +471,15 @@ float2 terrainCacheNearDetail(float4 w, float macroNz, float2 uv, float2 wpDx, f
     return acc.xy;
 }
 
+#if defined(MC2_CLIFF_SHADER) || defined(MC2_CLIFF_STRIP)
+#include "terrain/headland.slang"
+#elif defined(MC2_CLIFF_LIST)
+#include "terrain/headland_cut.slang"
+#endif
+
+#ifdef MC2_CLIFF_SHADER
+#include "terrain/cliff_frag.slang"
+#else
 [shader("fragment")]
 void main() {
     if (dvHidden(DV_TERRAIN)) discard;   // scene debug view: terrain hidden
@@ -477,6 +490,15 @@ void main() {
         if (dot(n * sign(n.z), mc2ToRender(uT.cameraPosMC2.xyz) - v_worldPos) < 0.0) discard;
     }
     if (kPlanarReflection != 0 && v_worldPos.z < uT.shorelineWaterElev) discard;
+#ifdef MC2_CLIFF_STRIP
+#ifdef MC2_CLIFF_LIST
+    gCliffAsset = cliffAssetAt(v_worldPos.xy);
+#endif
+    gCliffTurf = scanMaterial.z;
+    if (headlandWeight(v_worldPos, normalize(scanNormal + 1e-7).z, mv_smoothTerrainNormal(v_worldPos.xy).z) >= .999) discard;
+#elif defined(MC2_CLIFF_LIST)
+    if (kTerrainCache != 2 && uT._csmPad1 > 0 && headlandCut(v_worldPos.xy)) discard;
+#endif
     if (kSeaBed != 0 && kPlanarReflection == 0 && uT.shorelineWaterElev > v_worldPos.z) {
         const float3 toEye = normalize(mc2ToRender(uT.cameraPosMC2.xyz) - v_worldPos);
         // The water takes its depth where the eye's ray enters it, not over this pixel. The highest of the nine grid heights around that place
@@ -985,7 +1007,13 @@ void main() {
     float snowOnSlab = 0.0;
     if (mv_snowSlabOn() && pureConcrete > 1.5 / 255.0 && v_worldPos.z >= uT.shorelineWaterElev)
         snowOnSlab = mv_snowSlab(materials, pureConcrete,baseColor, materialSnow);
+#ifdef MC2_CLIFF_STRIP
+    HeadlandRock rock = headlandRock(v_worldPos, v_cliffShare, scanNormal, scanMaterial, baseNormal.z);
+    const float3 dvSrcAlbedo = lerp(baseColor, rock.albedo, rock.weight);
+    base = lerp(base, rock.albedo, rock.weight);
+#else
     const float3 dvSrcAlbedo = baseColor;   // scene debug views: clay / lighting only shade a constant albedo
+#endif
     baseColor = dvAlbedo(baseColor);
     base = dvAlbedo(base);
     float3 lit = base;
@@ -1164,6 +1192,9 @@ void main() {
             N = normalize(lerp(N, roadN, roadCoverage));
             normalLight *= lerp(1.0, roadRelief, roadCoverage);
         }
+#ifdef MC2_CLIFF_STRIP
+        applyHeadland(rock, N, macroN, baseNormal, resolveLampNormal);
+#endif
         gbufN = N;
 
         // Static ground mask and current-frame movers share the same visibility
@@ -1189,6 +1220,9 @@ void main() {
 #endif
         float shadow = min(lerp(staticS, lerp(1.0, staticS, cliffSun), cliffShare), dynS);
         gbufShadow = shadow;
+#ifdef MC2_CLIFF_STRIP
+        lightHeadland(rock, lightDir, staticS, dynS, baseColor, normalLight, cliffSun, shadow);
+#endif
         // CSM-BLACKOUT-RECON-1: one-shot debug viz (env MC2_SHADOW_DEBUG_MODE=N).
         // Resolve before local lighting so the debug inputs do not stay live through its loop. Bypasses the normal composite so each channel can be inspected in
         // isolation on a live capture. No effect when kCsmDebugMode==0.
@@ -1423,3 +1457,4 @@ void main() {
     // a=1.0 (handles own shadow, the class every consumer keys on; screen_shadow skips a>0.5 before reading rgb).
     GBuffer1 = float4(gbufN * 0.5 + 0.5, (248.0 + 7.0 * gbufShadow) / 255.0);   // 248..255 of 255 (terrain class, shadow term in the low levels): above trees 247, water 0.875 and the 0.75 / 0.5 thresholds; an 8-bit target keeps it apart from trees
 }
+#endif

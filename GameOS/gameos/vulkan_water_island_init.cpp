@@ -7,6 +7,8 @@
 #include "Gates/own/MC2_HUD_SKIP.h"
 #include "vk_pipeline_registry.h"
 #include "Gates/render_options.h"
+#include "Gates/own/MC2_SCANNED_HEADLAND.h"
+#include "scanned_cliff.h"
 int gos_GetWaterFsDebugMode();
 
 
@@ -331,6 +333,11 @@ void requestEarlyWater(WaterIsland* s, VkDriverId driver, bool sun, uint64_t fra
     });
 }
 
+bool wantCliffList() {
+    if (!mc2::gate::get<"MC2_SCANNED_HEADLAND">()) return false;
+    return bool(mc2::cliff::drawnAsset());
+}
+
 bool init_island(WaterIsland* s, int w, int h) {
     s->w = w; s->h = h; s->sceneGen = mc2SharedSceneColorGeneration();
     s->lowQuality = mc2::options::current().baseQuality < 2;
@@ -429,13 +436,21 @@ bool init_island(WaterIsland* s, int w, int h) {
     // cull none; MRT alpha-blend SRC_ALPHA/ONE_MINUS_SRC_ALPHA on both color atts). ----
     {
         s->vert = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "water_geom.vert.spv"));
-        s->frag = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "water_geom.frag.spv"));
+        s->cliffList = wantCliffList();
+        const std::string cliffs = s->cliffList ? "_list" : "";
+        // A partial shader installation must still draw water.
+        const auto water = [&](const char* name) {
+            mc2vk::OwnedShaderModule m(s->device, load_spv(s->device, spv_dir() + name + cliffs + ".frag.spv"));
+            if (!m && !cliffs.empty()) m = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + name + ".frag.spv"));
+            return m;
+        };
+        s->frag = water("water_geom");
         if (!s->vert || !s->frag) { setFallback("spv_load_failed"); return false; }
 
         if (!s->groundLighting.init(s->device, true)) return false;
         if (ctx.rt().rayQuery) {
-            s->fragSun = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "water_geom_rt.frag.spv"));
-            s->fragEarlySun = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "water_geom_early_rt.frag.spv"));
+            s->fragSun = water("water_geom_rt");
+            s->fragEarlySun = water("water_geom_early_rt");
             s->sunReady = s->fragSun && s->fragEarlySun;
             for (auto& sunSet : s->sunSets)
                 if (!sunSet.create(ctx, mc2vk::rt::kSunShadowBindings, 0, VK_SHADER_STAGE_FRAGMENT_BIT)) s->sunReady = false;
@@ -447,7 +462,7 @@ bool init_island(WaterIsland* s, int w, int h) {
             vlog("vkCreatePipelineLayout failed."); return false;
         }
 
-        s->fragEarly = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "water_geom_early.frag.spv"));
+        s->fragEarly = water("water_geom_early");
         if (!s->fragEarly) { setFallback("spv_load_failed"); return false; }
         const int debugMode = gos_GetWaterFsDebugMode();
         if (!visit_water_pipelines(s, ctx.driverId(), debugMode == 10 || debugMode == 11,
@@ -534,14 +549,27 @@ void mc2vk::pipereg::enumerateWater(const Environment& env, const warm::ShaderFn
     })) return;
 
     const int debugMode = gos_GetWaterFsDebugMode();
-    visit_water_pipelines(&recipe, env.driverId, debugMode == 10 || debugMode == 11,
-        [&](std::string_view name, mc2vk::OwnedPipeline&, const VkGraphicsPipelineCreateInfo& gp) {
-            out.push_back({"water", std::string(name), warm::captureGraphics(gp, shaders), earlyVariant(name)});
-            return true;
-        });
-    if (reflect_live_active()) {
-        with_mask_coverage(&recipe, [&](const VkGraphicsPipelineCreateInfo& gp) {
-            out.push_back({"water", "reflection-coverage", warm::captureGraphics(gp, shaders)});
-        });
+    const auto describe = [&](std::string_view suffix) {
+        visit_water_pipelines(&recipe, env.driverId, debugMode == 10 || debugMode == 11,
+            [&](std::string_view name, mc2vk::OwnedPipeline&, const VkGraphicsPipelineCreateInfo& gp) {
+                out.push_back({"water", std::string(name).append(suffix), warm::captureGraphics(gp, shaders), earlyVariant(name)});
+                return true;
+            });
+        if (reflect_live_active()) {
+            with_mask_coverage(&recipe, [&](const VkGraphicsPipelineCreateInfo& gp) {
+                out.push_back({"water", std::string("reflection-coverage").append(suffix), warm::captureGraphics(gp, shaders)});
+            });
+        }
+    };
+    describe("");
+    if (!mc2::gate::get<"MC2_SCANNED_HEADLAND">()) return;
+    recipe.frag = load("water_geom_list.frag.spv");
+    recipe.fragEarly = load("water_geom_early_list.frag.spv");
+    if (!recipe.frag || !recipe.fragEarly) return;
+    if (recipe.sunReady) {
+        recipe.fragSun = load("water_geom_rt_list.frag.spv");
+        recipe.fragEarlySun = load("water_geom_early_rt_list.frag.spv");
+        recipe.sunReady = recipe.fragSun && recipe.fragEarlySun;
     }
+    describe("-cliffs");
 }

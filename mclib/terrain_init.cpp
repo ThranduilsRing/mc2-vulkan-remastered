@@ -1,5 +1,11 @@
 // Terrain: Terrain::init (mission terrain load), the block / mover list helpers it uses.
 // Declared in the class headers; shared names in terrain_internal.h.
+#include "../GameOS/gameos/scanned_cliff_stream.h"
+#include "Gates/own/MC2_CLIFF_BUDGET_MB.h"
+#include "Gates/own/MC2_CLIFF_CHART_DROP.h"
+#include "Gates/own/MC2_SCANNED_HEADLAND.h"
+#include "vfs.h"
+#include <fstream>
 #include "Platform/DataPath.hpp"
 #include "mc2_czstring.h"
 #include <algorithm>
@@ -1411,6 +1417,42 @@ void Terrain::initMaterialProfile() {
 	}
 }
 
+// Use the same provider resolution as the surface cook. A custom terrain
+// can reuse the stock mission name without sharing the headland's footprint.
+static void loadHeadland(const char* stem, std::span<const float> elevations)
+{
+    if (!mc2::gate::get<"MC2_SCANNED_HEADLAND">() || !stem || _stricmp(stem, "mc2_01") ||
+        elevations.size() != 10000 || mc2terrain::gameplayHeightSig(100, elevations) != "100 61fed104fce7e94d") return;
+
+    const auto source = mc2::vfs::resolve("data/missions/mc2_01.beauty/headland.r5");
+    if (!source) return;
+    // Opening an archive member inflates the entire file before its headers can be checked.
+    if (source->pak || source->physicalPath.empty()) {
+        mc2::fmt::print_out("[HEADLAND] need a seekable rock file, keeping terrain\n");
+        return;
+    }
+    std::ifstream file(source->physicalPath, std::ios::binary | std::ios::ate);
+    const size_t size = static_cast<size_t>(file.tellg());
+    const size_t budget = size_t(mc2::gate::get<"MC2_CLIFF_BUDGET_MB">()) << 20;
+    const unsigned asked = static_cast<unsigned>(mc2::gate::get<"MC2_CLIFF_CHART_DROP">());
+    const auto read = [&](size_t offset, void* dst, size_t n) {
+        return bool(file.seekg(offset).read(static_cast<char*>(dst), n));
+    };
+    if (auto drop = mc2::cliff::planUpload(size, asked, budget, read)) {
+        std::vector<uint8_t> bytes(size);
+        mc2::cliff::refused = "short read";
+        if (read(0, bytes.data(), size)) {
+            if (auto asset = mc2::cliff::decode(bytes)) {
+                asset->drop = *drop;
+                mc2::cliff::current.store(std::move(asset));
+                mc2::fmt::print_out("[HEADLAND] loaded R6, chart drop {}\n", *drop);
+                return;
+            }
+        }
+    }
+    mc2::fmt::print_out("[HEADLAND] keeping terrain: {}\n", mc2::fmt::safe(mc2::cliff::refused));
+}
+
 // Mission terrain load: heap, textures, block lists, map data, the optional LOD-chunk metadata and
 // sidecar uploads, then the vertex / quad lists and the colour-map and material-profile setup.
 // Each phase is a member helper declared in terrain.h, in execution order.
@@ -1423,6 +1465,7 @@ long Terrain::init( unsigned long verticesPerMapSide, PacketFile* pakFile, unsig
 	mc2terrain::setSurfaceMissionCook({});
 	mc2terrain::roadTiles.clear();
 	mc2terrain::fieldKinds.clear();
+	mc2::cliff::current.store({});
 	colour_grade::reset();   // the grade is latched again by the first lighting publish of this mission
 	if (auto* fields = gos_TerrainFieldStore()) fields->clearSurfaceAsset();
 	initMapExtents(verticesPerMapSide, visibleVertices);
@@ -1471,6 +1514,7 @@ long Terrain::init( unsigned long verticesPerMapSide, PacketFile* pakFile, unsig
 		{
 			TerrainLodInitFrame lf;
 			lodHeightUpload(lf);
+			loadHeadland(terrainName, lf.elev);
 			s_beautySig = computeBeautySig(terrainName ? terrainName : "",static_cast<int>(realVerticesMapSide), lf.elev);
 			lodControlMap();
 			lodOverlayV2();

@@ -1,0 +1,10 @@
+{
+  "defines": [],
+  "descriptors": [],
+  "outputs": [],
+  "shader": "shaders/vulkan/terrain_headland_depth.frag",
+  "ssbos": [],
+  "stage": "frag",
+  "ubos": [],
+  "variant": "default"
+}

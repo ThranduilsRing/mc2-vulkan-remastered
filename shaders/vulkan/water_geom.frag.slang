@@ -71,6 +71,9 @@ float sampleH(int x, int y) {
     return uH_heights[clamp(x, 0, uT.mapSide - 1) + clamp(y, 0, uT.mapSide - 1) * uT.mapSide];
 }
 #include "terrain/terrain_cliff_surface.slang"
+#ifdef MC2_CLIFF_LIST
+#include "terrain/cliff_assets.slang"
+#endif
 float hiresBlendW() { return clamp(uT.visualDisplaceFar, 0.0, 1.0); }
 float hiresEdgeW(int fx, int fy) {
     int maxF = (uT.mapSide - 1) * 4;
@@ -900,6 +903,31 @@ void main([[vk::location(0)]] float4 Color,
         }
         fieldThick = F.f7.x - fineCenter;
     }
+#ifdef MC2_CLIFF_LIST
+    // A separate render-only height chart follows the wall and loose
+    // blocks down to the tide. Keep raster coverage and wave motion intact.
+    bool headland = hasVisual && uT._csmPad1 > 0 &&
+        all(WorldPos.xy >= float2(-720,370)) && all(WorldPos.xy <= float2(600,1280));
+    headland = headland && !headlandReplaced();
+    if (headland) {
+        float2 q = (WorldPos.xy - float2(-760,340)) * .4;
+        int i = uT._csmPad1 + int(q.x) + 576*int(q.y);
+        float2 t = frac(q);
+        float h = lerp(lerp(heightsFine[i], heightsFine[i+1], t.x),
+                       lerp(heightsFine[i+576], heightsFine[i+577], t.x), t.y);
+        fieldThick = F.f7.x - h;
+        tent = false;
+    }
+    // Further scanned cliffs: inside a footprint the water's depth comes from the cliff's own render heights, not the old bed.
+    for (uint m = hasVisual ? cliffMaskAt(WorldPos.xy) : 0; m != 0; m &= m - 1) {
+        const uint k = firstbitlow(m) + 1;
+        if (cliffPlane(k, 0, WorldPos.xy) >= 0.0) {
+            fieldThick = F.f7.x - cliffPlane(k, 2, WorldPos.xy);
+            headland = true;
+            tent = false;
+        }
+    }
+#endif
     // Raster depth still owns coverage, including patch stitching and morph.
     float softnessThick = fieldThick;
     const float fieldThickFw = fwidth(fieldThick);
@@ -954,6 +982,9 @@ void main([[vk::location(0)]] float4 Color,
         shoreGrad = lerp(-float2((h20 + 2.0 * h21 + h22) - (h00 + 2.0 * h01 + h02),
                               (h02 + 2.0 * h12 + h22) - (h00 + 2.0 * h10 + h20)) / (8.0 * gh), shoreGrad, farTent);
     }
+#ifdef MC2_CLIFF_LIST
+    if (!headland)
+#endif
     if (hasVisual && !tent && farTent < 1.0) shoreGrad = float2(0.0);
     float shoreSlope = max(length(shoreGrad), 0.08);
     float shoreDistance = max(shoreDepth, 0.0) / shoreSlope;

@@ -11,6 +11,7 @@
 //---------------------------------------------------------------------------
 // Include Files
 
+#include "../GameOS/gameos/scanned_cliff.h"
 #include "terrain_internal.h"
 #include "terrain_packet_side.h"
 #include "terrain_runtime.h"
@@ -551,6 +552,7 @@ void Terrain::purgeTransitions (void)
 //---------------------------------------------------------------------------
 void Terrain::destroy (void)
 {
+	mc2::cliff::current.store({});
 	mc2_vk_terrain_colormap_early_abandon();   // a load given up ends the early ground-colour cook; its result is dropped
 
 	// VPL-#shadow C-1 (CRITICAL): re-arm the one-shot full-map static

@@ -7,6 +7,7 @@
 
 
 
+#include "scanned_cliff_stream.h"
 #include <volk.h>
 
 #include <vk_mem_alloc.h>
@@ -162,6 +163,18 @@ struct OvlState {
     std::unordered_map<uint32_t, OvlTex> texs;   // key: gos texture handle
 };
 
+struct CliffPipelines {
+    mc2vk::OwnedShaderModule vert, stripFrag[2], cutFrag[2];
+    mc2vk::OwnedPipeline rock[2], strip[2], cutDepth[2], cutSkirtDepth[2];
+    mc2vk::OwnedPipeline depth, ground[2], skirt;
+
+    bool ready(bool list, bool prepass, bool planar, bool sun) const {
+        if (!rock[list] || !strip[list]) return false;
+        if (prepass) return depth && cutDepth[list] && cutSkirtDepth[list];
+        return ground[0] && (planar || skirt) && (!sun || ground[1]);
+    }
+};
+
 // The island state. The engine context owns it while it is parked (IslandSlot::Terrain), so the objects below are released by the context ahead of
 // the allocator and device they were made on. The owners are declared in creation order and released in reverse.
 struct TerrainIsland : mc2vk::IslandState {
@@ -229,8 +242,25 @@ struct TerrainIsland : mc2vk::IslandState {
     // IDENTICAL (double-sided, reverse-Z GEQUAL, opaque), matching GL's skirt draw
     // which reuses the same terrain program + GL state, just a different VAO/attribs.
     mc2vk::OwnedPipeline        skirtPipe;
+    CliffPipelines scans;
+    mc2::terrain::TerrainSpecVariants<mc2vk::OwnedPipeline> stripVariants[2], cutVariants[2];
+    VkPipeline stripSelected = VK_NULL_HANDLE;
+    VkDeviceSize cliffStripCommands = 0;
     mc2vk::OwnedPipeline        depthPipe, skirtDepthPipe;   // PERF-54 A1: the depth-only twins of pipe / skirtPipe (empty with the gate off)
     mc2vk::OwnedShaderModule    skirtVert;
+
+    // Per-view, immutable until the provider changes. The command worker
+    // captures handles and offsets only, never a pointer into mission data.
+    std::weak_ptr<const mc2::cliff::Asset> headland;
+    mc2vk::OwnedBuffer cliffBuffer;
+    mc2vk::ResidentTextureRef cliffTiles, cliffCharts;   // the headland's array; the further assets' charts (may be empty)
+    bool cliffLayout = false, cliffUploaded = false, cliffList = false;
+    VkDeviceSize cliffBytes = 0, cliffCommands = 0, cliffIndices = 0;
+    bool cliffReady = false, cliffVisible = false, cliffHead = false;
+    std::vector<mc2::cliff::Item> cliffItems;      // the further assets' draws
+    std::vector<uint32_t> cliffExtra;               // the records among them to draw this frame
+    unsigned cliffLevel = 0;
+    int32_t cliffSurface = 0;
 
     // VK-owned snapshot of the GL height SSBO (binding 23 -> here binding 1).
     mc2vk::OwnedBuffer      heightBuf;
@@ -427,7 +457,16 @@ struct TerrainIsland : mc2vk::IslandState {
     TerrainIsland() = default;
     // retireIsland waits for GPU idle before reset (vulkan_context.cpp); failed
     // initialization also waits before fresh.reset (vulkan_terrain_island_run.cpp).
-    ~TerrainIsland() override { sunVariants.drain(); specVariants.drain(); for (auto& v : leanVariants) v.drain(); for (auto& v : leanSunVariants) v.drain(); gpuTimer.destroy(); }
+    ~TerrainIsland() override {
+        if (!planar && cliffReady) if (auto asset = headland.lock()) asset->drawable.store(false);
+        sunVariants.drain();
+        specVariants.drain();
+        for (auto& v : stripVariants) v.drain();
+        for (auto& v : cutVariants) v.drain();
+        for (auto& v : leanVariants) v.drain();
+        for (auto& v : leanSunVariants) v.drain();
+        gpuTimer.destroy();
+    }
 };
 
 const uint32_t kOvlTexPerPool = 480;   // textures per pool of the overlay's descriptor chain
@@ -524,12 +563,14 @@ struct TerrainPipelineRecipe {
     bool planar = false, skirt = false;
     uint64_t frame = UINT64_MAX;
     bool cache = false;
-    // PERF-54 A1 (gate MC2_TERRAIN_DEPTH_PREPASS): depthOnly = vertex stage only, colour masked, depth written; depthEqual = the colour pipeline at depth EQUAL, no write.
+    // PERF-54 A1 (gate MC2_TERRAIN_DEPTH_PREPASS): depthOnly masks colour and writes depth; depthEqual = the colour pipeline at depth EQUAL, no write.
     bool depthOnly = false, depthEqual = false;
     // Snapshot on the render owner. Looking up the context on a planar
     // compile worker would wait for presentation and assert render ownership.
     VkDriverId driver = VK_DRIVER_ID_MAX_ENUM;
     int32_t groundMask = -1;
+    bool maskedDepth = false;
+    bool headland = false;   // the scanned headland's cliff and join band pipelines
 };
 mc2vk::OwnedPipeline build_terrain_pipeline(const TerrainPipelineRecipe& recipe,
     const mc2::terrain::TerrainSpecKey* key = nullptr);
@@ -561,8 +602,8 @@ struct TerrainPipelineBuild {
     VkGraphicsPipelineCreateInfo gp{};
 };
 void terrain_fill_pipeline(TerrainPipelineBuild& b, const TerrainPipelineRecipe& recipe, const mc2::terrain::TerrainSpecKey* key, VkDriverId driver);
-// The terrain descriptor set (23 bindings), written once for the island and the registry.
-void terrain_set_bindings(VkDescriptorSetLayoutBinding (&b)[29]);
+// Live terrain, three cache bindings and two optional cliff arrays.
+constexpr uint32_t maxTerrainBindings = 31;
 // True when the Slang (baked ground detail) terrain shaders are the first choice on this device.
 bool terrain_use_slang(bool shaderInt64);
 

@@ -5,6 +5,7 @@
 #include "vk_pipeline_registry.h"
 #include "vk_rt_descriptors.h"
 #include "vulkan_terrain_island_internal.h"
+#include "Gates/own/MC2_SCANNED_HEADLAND.h"
 #include "Gates/gate_cold.h"
 #include "Gates/render_options.h"
 #include "terrain_diagonal.h"
@@ -301,7 +302,7 @@ void write_descriptors(TerrainIsland* s, int parity) {
     }
     for (VkBuffer& b : s->ringBound[i]) b = VK_NULL_HANDLE;
     VkDescriptorBufferInfo hInfo{ s->heightBuf.get(), 0, VK_WHOLE_SIZE };
-    VkWriteDescriptorSet w[28]{};
+    VkWriteDescriptorSet w[maxTerrainBindings]{};
     uint32_t n = 0;
     w[n].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w[n].dstSet = s->set[i];
     w[n].dstBinding = 1; w[n].descriptorCount = 1;
@@ -441,6 +442,17 @@ void write_descriptors(TerrainIsland* s, int parity) {
         w[n].dstBinding = 5; w[n].descriptorCount = 1;
         w[n].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w[n].pImageInfo = &foamInfo; ++n;
     }
+    VkDescriptorImageInfo scans[2]{};
+    if (s->cliffLayout && s->concreteDetailTexture && s->concreteDetailSamp) {
+        const auto dummy = s->concreteDetailTexture.view();
+        scans[0] = {s->concreteDetailSamp.get(), s->cliffReady ? s->cliffTiles.view() : dummy, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        const bool charts = s->cliffReady && s->cliffList && s->colormapSamp;
+        scans[1] = {charts ? s->colormapSamp.get() : s->concreteDetailSamp.get(),
+                    charts ? s->cliffCharts.view() : dummy, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        for (unsigned k = 0; k < 2; ++k)
+            w[n++] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, s->set[i], 31 + k, 0, 1,
+                      VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &scans[k]};
+    }
     vkUpdateDescriptorSets(s->device, n, w, 0, nullptr);
     terrainCacheWriteDescriptors(s, i);
     s->setRev[i] = mc2vk::nextDescRevision();   // ground-lighting copies of this set are stale
@@ -501,7 +513,7 @@ bool terrain_fragments(const auto& load, bool slang, bool sun, bool tryCache,
     return false;
 }
 
-void terrain_set_bindings(VkDescriptorSetLayoutBinding (&b)[29]) {
+void terrain_set_bindings(VkDescriptorSetLayoutBinding (&b)[maxTerrainBindings], bool cache, bool cliffs, uint32_t& count) {
     b[0].binding = 0; b[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
     b[0].descriptorCount = 1; b[0].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     // VK-TERRAIN-DETAIL: binding 1 (height SSBO) is now ALSO read by the FS
@@ -565,12 +577,81 @@ void terrain_set_bindings(VkDescriptorSetLayoutBinding (&b)[29]) {
     b[22] = b[13]; b[22].binding = 23;   // TERRAIN-BAKE: baked ground-detail array
     b[23] = b[13]; b[23].binding = 5;    // the foam lace of the surf (shore_surf.slang ssLace)
     b[24] = b[13]; b[24].binding = 9;     // FOREST-FLOOR: litter array
-    // TERRAIN-CACHE-PROTO: 27 = cache rectangles (UBO), 28/29 = cache albedo / detail arrays (FS).
     b[25] = b[13]; b[25].binding = 30;   // AIRFIELD-WORN: joints and cracks
     b[26].binding = 27; b[26].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     b[26].descriptorCount = 1; b[26].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     b[27] = b[13]; b[27].binding = 28;
     b[28] = b[13]; b[28].binding = 29;
+    count = cache ? 29 : 26;
+    if (cliffs) for (unsigned slot : {31u, 32u}) {
+        b[count] = b[13];
+        b[count++].binding = slot;
+    }
+}
+
+static bool cliffLayoutAvailable(VkPhysicalDevice phys, bool cache, bool rayQuery, bool slang) {
+    if (!slang || !mc2::gate::get<"MC2_SCANNED_HEADLAND">()) return false;
+    VkPhysicalDeviceProperties props;
+    vkGetPhysicalDeviceProperties(phys, &props);
+    const auto& l = props.limits;
+    const unsigned samplers = (cache ? 21u : 19u) + (rayQuery ? 8u : 0u);
+    return samplers <= std::min({l.maxPerStageDescriptorSamplers, l.maxDescriptorSetSamplers,
+                                 l.maxPerStageDescriptorSampledImages, l.maxDescriptorSetSampledImages});
+}
+
+static void cliffPipelines(CliffPipelines& p, TerrainPipelineRecipe base, VkShaderModule skirt, bool sun,
+                           const auto& load, const auto& emit) {
+    p.vert = load("terrain_tier1_cliff_list.vert.spv");
+    if (!p.vert) return;
+    auto scan = base;
+    scan.vert = p.vert.get();
+    scan.headland = true;
+    if (base.depthEqual) {
+        auto depth = scan;
+        depth.depthEqual = false;
+        depth.depthOnly = true;
+        emit("cliff-depth", depth, p.depth);
+    } else {
+        // Without a prepass both the ground and its skirts own depth. One cut handles either file format.
+        for (int rt = 0; rt <= int(sun); ++rt) {
+            auto& frag = p.cutFrag[rt];
+            frag = base.cache ? load(rt ? "terrain_tier1_baked_rt_list.frag.spv" : "terrain_tier1_baked_list.frag.spv")
+                              : load(rt ? "terrain_tier1_live_rt_list.frag.spv" : "terrain_tier1_live_list.frag.spv");
+            if (!frag) continue;
+            auto cut = base;
+            cut.frag = frag.get();
+            emit(base.planar ? "planar-cut" : rt ? "sun-cut" : "main-cut", cut, p.ground[rt]);
+            if (!rt && !base.planar) {
+                cut.vert = skirt;
+                cut.skirt = true;
+                emit("skirt-cut", cut, p.skirt);
+            }
+        }
+    }
+    for (int list : {0, 1}) {
+        auto rock = load(list ? "terrain_cliff_list.frag.spv" : "terrain_cliff.frag.spv");
+        auto& strip = p.stripFrag[list];
+        strip = base.cache ? load(list ? "terrain_tier1_baked_cliffstrip_list.frag.spv" : "terrain_tier1_baked_cliffstrip.frag.spv")
+                           : load(list ? "terrain_tier1_live_cliffstrip_list.frag.spv" : "terrain_tier1_live_cliffstrip.frag.spv");
+        if (!rock || !strip) continue;
+        scan.cache = false;
+        scan.frag = rock.get();
+        emit(list ? "cliffs" : "cliff", scan, p.rock[list]);
+        scan.cache = base.cache;
+        scan.frag = strip.get();
+        emit(list ? "cliffs-strip" : "cliff-strip", scan, p.strip[list]);
+        if (!base.depthEqual) continue;
+        auto mask = load(list ? "terrain_headland_depth_list.frag.spv" : "terrain_headland_depth.frag.spv");
+        if (!mask) continue;
+        auto cut = base;
+        cut.depthEqual = false;
+        cut.depthOnly = cut.maskedDepth = true;
+        cut.frag = mask.get();
+        emit(list ? "cliffs-cut-depth" : "cliff-cut-depth", cut, p.cutDepth[list]);
+        cut.vert = skirt;
+        cut.skirt = true;
+        emit(list ? "cliffs-skirt-depth" : "cliff-skirt-depth", cut, p.cutSkirtDepth[list]);
+    }
 }
 
 bool terrain_use_slang(bool shaderInt64) { return mc2::gate::get<"MC2_TERRAIN_SLANG">() && shaderInt64; }
@@ -585,6 +666,7 @@ void terrain_fill_pipeline(TerrainPipelineBuild& B, const TerrainPipelineRecipe&
     B.vin.vertexBindingDescriptionCount = 1; B.vin.pVertexBindingDescriptions = &B.vib;
     B.vin.vertexAttributeDescriptionCount = r.skirt ? 2 : 1; B.vin.pVertexAttributeDescriptions = B.via;
 
+    if (r.headland) B.vin.vertexBindingDescriptionCount = B.vin.vertexAttributeDescriptionCount = 0;
     B.ia.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
     B.ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
 
@@ -627,9 +709,9 @@ void terrain_fill_pipeline(TerrainPipelineBuild& B, const TerrainPipelineRecipe&
         B.ds.stencilTestEnable = VK_TRUE;
         B.ds.front = B.ds.back = {VK_STENCIL_OP_KEEP, VK_STENCIL_OP_KEEP, VK_STENCIL_OP_KEEP, VK_COMPARE_OP_EQUAL, 0xffu, 0u, 0u};
     }
-    if (r.depthOnly) {   // PERF-54 A1: same vertex module and data as the colour pipeline, no fragment stage, every colour output masked
+    if (r.depthOnly) {   // PERF-54 A1: same geometry as colour, every colour output masked. Only the scanned cliff's cutout needs a fragment stage
         for (auto& a : B.cba) a.colorWriteMask = 0;
-        B.stages[1] = {};
+        if (!r.maskedDepth) B.stages[1] = {};
     } else if (r.depthEqual) {   // the colour pass keeps only the fragment that won the pre-pass depth
         B.ds.depthWriteEnable = VK_FALSE; B.ds.depthCompareOp = VK_COMPARE_OP_EQUAL;
     }
@@ -658,9 +740,9 @@ void terrain_fill_pipeline(TerrainPipelineBuild& B, const TerrainPipelineRecipe&
     if (!mc2::gate::get<"MC2_TERRAIN_TAP_CULL">()) add(36, 0);   // TERRAIN-READS-2: every terrain texture read, as before
     if (mc2::gate::get<"MC2_GROUND_SKIP_DETAIL">()) add(39, 1);   // 1490: skip the stored detail read where live detail fully replaces it
     if (mc2::gate::get<"MC2_CLIFF_READS_PROBE">()) add(40, 1);   // 1490: measuring only: crApply scan is one constant (flat cliffs)
-    if (!r.planar && !r.skirt && mc2::gate::get<"MC2_TERRAIN_TRIM">()) { add(42, 20); add(43, 1); }   // ground only: rock relief above weight 0.2; no concrete detail on the 1/255 weight
+    if (!r.planar && !r.skirt && !r.headland && mc2::gate::get<"MC2_TERRAIN_TRIM">()) { add(42, 20); add(43, 1); }   // ground only: rock relief above weight 0.2; no concrete detail on the 1/255 weight
     // MC2_SEA_BED_SKIP (constant 48): only the coastal look's clear water (variety 5) hides its bed this fast; 0.039 per wu is its weakest channel.
-    if (const int tau = mc2::gate::get<"MC2_SEA_BED_SKIP">(); !r.planar && !r.skirt && tau > 0 && mc2::options::current().shorelineLook == 1 && mc2::gate::get<"MC2_WATER_SHORE_VARIETY">() == 5)
+    if (const int tau = mc2::gate::get<"MC2_SEA_BED_SKIP">(); !r.planar && !r.skirt && !r.headland && tau > 0 && mc2::options::current().shorelineLook == 1 && mc2::gate::get<"MC2_WATER_SHORE_VARIETY">() == 5)
         add(48, static_cast<int32_t>(static_cast<float>(tau) / (10.0f * 0.039f) + 0.5f));
     // TERRAIN-CACHE-PROTO: the main patches sample the material cache; skirts and the reflected pass keep the live material.
     if (!r.planar && !r.skirt && r.cache) add(35, terrainCacheMode() == 2 ? 3 : 1);
@@ -676,7 +758,9 @@ void terrain_fill_pipeline(TerrainPipelineBuild& B, const TerrainPipelineRecipe&
     B.spec = VkSpecializationInfo{n, B.entries.data(), n * sizeof(int32_t), B.data.data()};
     B.stages[1].pSpecializationInfo = n ? &B.spec : nullptr;
     B.gp.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-    B.gp.stageCount = r.depthOnly ? 1 : 2; B.gp.pStages = B.stages;
+    B.gp.stageCount = r.depthOnly ? 1 : 2;
+    if (r.maskedDepth) B.gp.stageCount = 2;
+    B.gp.pStages = B.stages;
     B.gp.pVertexInputState = &B.vin; B.gp.pInputAssemblyState = &B.ia;
     B.gp.pViewportState = &B.vps; B.gp.pRasterizationState = &B.rs;
     B.gp.pMultisampleState = &B.ms; B.gp.pDepthStencilState = &B.ds; B.gp.pColorBlendState = &B.cb;
@@ -868,11 +952,12 @@ bool init_island(TerrainIsland* s, int w, int h) {
     bool cache = terrain_fragments(load, slang, sun, requested && slang && terrainCacheSupported(s->phys),
                                    s->frag, s->sunFrag);
     const auto makeLayout = [&]() {
-        VkDescriptorSetLayoutBinding b[29]{};
-        terrain_set_bindings(b);
+        VkDescriptorSetLayoutBinding b[maxTerrainBindings]{};
+        s->cliffLayout = cliffLayoutAvailable(s->phys, cache, ctx.rt().rayQuery, slang);
         VkDescriptorSetLayoutCreateInfo lci{};
         lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-        lci.bindingCount = cache ? 29 : 26; lci.pBindings = b;
+        terrain_set_bindings(b, cache, s->cliffLayout, lci.bindingCount);
+        lci.pBindings = b;
         if (!mc2vk::create(s->dsl, s->device, [&](auto* h) { return vkCreateDescriptorSetLayout(s->device, &lci, nullptr, h); })) {
             vlog("vkCreateDescriptorSetLayout failed."); return false;
         }
@@ -880,9 +965,9 @@ bool init_island(TerrainIsland* s, int w, int h) {
         VkDescriptorPoolSize sizes[5]{};
         sizes[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;  sizes[0].descriptorCount = 1 * mc2vk::kMaxFramesInFlight;
         sizes[1].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;          sizes[1].descriptorCount = 3 * mc2vk::kMaxFramesInFlight;  // (height + cement + visual-height) x2
-        // Image samplers per set: colormap, cement, static shadow, matNormalArray, dyn shadow, csm array, csm full map,
-        // shoreline mask, shore field; two sets.
-        sizes[2].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;  sizes[2].descriptorCount = (cache ? 22 : 20) * mc2vk::kMaxFramesInFlight;
+        sizes[2].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        for (uint32_t i = 0; i < lci.bindingCount; ++i)
+            if (b[i].descriptorType == sizes[2].type) sizes[2].descriptorCount += mc2vk::kMaxFramesInFlight;
         sizes[3].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;  sizes[3].descriptorCount = 3 * mc2vk::kMaxFramesInFlight;  // light pool + grid header + grid indices, x2
         sizes[4].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER; sizes[4].descriptorCount = (cache ? 3 : 2) * mc2vk::kMaxFramesInFlight;   // mover shadow frame (25) + environment (26) + terrain cache (27)
         VkDescriptorPoolCreateInfo pci{};
@@ -950,7 +1035,6 @@ bool init_island(TerrainIsland* s, int w, int h) {
         if (s->planar) s->planarPipe = build_terrain_pipeline(recipe);
         if (s->planar && !s->planarPipe) { vlog("vkCreateGraphicsPipelines (planar) failed."); setFallback("pipeline_failed"); return false; }
         if (!s->planar) mc2vk::nameObject(s->device, s->pipe.get(), "terrain.pipe");
-
         // VK-TERRAIN-SKIRT (rung 4): second pipeline, same layout/renderpass/raster/
         // depth/blend state as above -- only the shader modules + vertex-input state
         // differ (2 attributes: ivec2 localOffset + int isSkirtFlag, mirrors GL's
@@ -960,6 +1044,12 @@ bool init_island(TerrainIsland* s, int w, int h) {
             setFallback("spv_load_failed"); return false;
         }
 
+        if (s->cliffLayout) {
+            recipe.planar = s->planar;
+            recipe.depthEqual = prepass;
+            cliffPipelines(s->scans, recipe, s->skirtVert.get(), sun, load,
+                [](const char*, const auto& r, auto& pipe) { pipe = build_terrain_pipeline(r); });
+        }
         recipe.vert = s->skirtVert.get(); recipe.frag = s->frag.get();   // the skirt fragment program is the main patch's (one source, byte-identical SPIR-V)
         recipe.planar = false; recipe.skirt = true; recipe.depthEqual = prepass;
         if (!s->planar) s->skirtPipe = build_terrain_pipeline(recipe);
@@ -1025,10 +1115,10 @@ void mc2vk::pipereg::enumerateTerrain(const Environment& env, const warm::Shader
         const bool cache = terrain_fragments(ownedLoad, slang, sun, static_cast<bool>(bakeVert), frag, sunFrag);
         if (!frag || (sun && !sunFrag)) return;
 
-        VkDescriptorSetLayoutBinding bindings[29]{};
-        terrain_set_bindings(bindings);
+        VkDescriptorSetLayoutBinding bindings[maxTerrainBindings]{};
+        const bool cliffs = cliffLayoutAvailable(env.physical, cache, env.rayQuery, slang);
         VkDescriptorSetLayoutCreateInfo ci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-        ci.bindingCount = cache ? 29 : 26;
+        terrain_set_bindings(bindings, cache, cliffs, ci.bindingCount);
         ci.pBindings = bindings;
         mc2vk::OwnedDescriptorSetLayout terrainLayout;
         if (!mc2vk::create(terrainLayout, dev, [&](auto* h) { return vkCreateDescriptorSetLayout(dev, &ci, nullptr, h); })) return;
@@ -1055,6 +1145,12 @@ void mc2vk::pipereg::enumerateTerrain(const Environment& env, const warm::Shader
         if (planar) return;
 
         recipe.depthEqual = mc2::gate::get<"MC2_TERRAIN_DEPTH_PREPASS">();
+        if (cliffs) {
+            // Only the cliff cutout's depth-only pipeline is mask-free; its colour pipelines would match no mission pipeline.
+            CliffPipelines scans;
+            cliffPipelines(scans, recipe, skirtVert.get(), sun, ownedLoad,
+                [&](const char* name, const auto& r, auto&) { if (r.depthOnly) describe(name, r); });
+        }
         if (recipe.depthEqual) {
             recipe.depthEqual = false; recipe.depthOnly = true;
             recipe.vert = skirtVert.get(); recipe.skirt = true;

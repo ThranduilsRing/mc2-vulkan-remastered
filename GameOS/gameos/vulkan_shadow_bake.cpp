@@ -20,6 +20,7 @@
 #include "shadow_dirty_tiles.h"
 #include "static_caster_set.h"
 #include "terrain_field_store.h"
+#include "scanned_cliff.h"
 #include "terrain_diagonal.h"
 #include "vk_depth_caster_pipeline.h"
 #include "vk_dynamic_rendering.h"
@@ -337,6 +338,7 @@ std::optional<ShadowBake::BakeKeys> ShadowBake::inputsReady(const ShadowBakeInpu
     h = mc2shadow::fnv1a(art, sizeof(art), h);
     const uint64_t hv = maskReady_ ? bakedHeightVersion_ : store->heightVersion();
     h = mc2shadow::fnv1a(&hv, sizeof(hv), h);
+    if (mc2::cliff::drawnAsset()) h = mc2shadow::fnv1a("M1R6", 4, h);
     if (maskReady_ && store->heightVersion() != bakedHeightVersion_ && !loggedHeightDrift_) {
         loggedHeightDrift_ = true;
         blog("terrain heights changed after the bake (crater or edit): the mask keeps the baked heights until dirty tiles exist (P5).");
@@ -632,7 +634,8 @@ bool ShadowBake::readHeightGrid() {
     const int sourceSide = visual ? store->visualSide() : coarseSide;
     const float blend = terrainVisualDisplaceFarParam();
     const std::span<const float> source = visual ? std::span<const float>(store->visualHeight()) : std::span<const float>(store->height());
-    const HeightStamp stamp{store->heightGeneration(), store->visualHeightVersion(), sourceSide, visual, blend};
+    const auto cliff = mc2::cliff::drawnAsset();
+    const HeightStamp stamp{store->heightGeneration(), store->visualHeightVersion(), sourceSide, visual, blend, bool(cliff)};
     const size_t plane = static_cast<size_t>(sourceSide) * sourceSide;
     // PERF-03.3 slice 4: when only claimed coarse patches changed since the last read, recompute just their texels (bit-identical to the full pass).
     const bool region = stamp == heightsStamp_ && heights_.size() == plane * 2 && rowTop_.size() == static_cast<size_t>(sourceSide) &&
@@ -641,12 +644,14 @@ bool ShadowBake::readHeightGrid() {
     if (region) {
         if (heightEdits_.any) {
             const auto r = mc2shadow::heightPatchTexels(heightEdits_.x0, heightEdits_.y0, heightEdits_.x1, heightEdits_.y1, sourceSide, visual);
-            mc2shadow::maskHeightRegion(heights_, source, sourceSide, visual, store->height(), blend, r);
+            mc2shadow::maskHeightRegion(heights_, source, sourceSide, visual, store->height(), blend, r, cliff.get());
+            mc2::cliff::shadowHeights(heights_, sourceSide, cliff.get());
             rowLo = r.y0; rowHi = r.y1;
         } else rowHi = -1;
     } else {
-        heights_ = mc2shadow::maskHeightGrid(source, sourceSide, sourceSide - 1, visual, store->height(), blend);
+        heights_ = mc2shadow::maskHeightGrid(source, sourceSide, sourceSide - 1, visual, store->height(), blend, cliff.get());
         if (heights_.empty()) return false;
+        mc2::cliff::shadowHeights(heights_, sourceSide, cliff.get());
         heightSide_ = sourceSide;
         heightSpacing_ = static_cast<float>(coarseSide - 1) * mc2shadow::kWorldUnitsPerVertex / static_cast<float>(heightSide_ - 1);
         // Second plane: the draw mesh chooses diagonals from RAW bake corners,
@@ -1740,7 +1745,8 @@ bool ShadowBake::recordObjectMap(VkCommandBuffer cb, const ShadowBakeInputs& in,
     // The mesh is world-space positions and the rows are light-basis boxes: only a height edit or a sun (basis) change invalidates them. A caster-top change
     // only moves the object window (the matrix), which the pass re-uploads; rebuilding the 2.4 M-index mesh for it cost 32 ms at mission start.
     const bool sameBasis = terrainRowsBasis_.toward.x == basis_.toward.x && terrainRowsBasis_.toward.y == basis_.toward.y && terrainRowsBasis_.toward.z == basis_.toward.z;
-    const bool heightsStale = terrainIndexCount_ == 0 || objectHeightVersion_ != store->heightVersion();
+    const auto cliff = mc2::cliff::drawnAsset();
+    const bool heightsStale = terrainIndexCount_ == 0 || objectHeightVersion_ != store->heightVersion() || meshStamp_.cliffs != bool(cliff);
     if (heightsStale || !sameBasis) {
         const bool visual = terrainVisualDisplaceGateOn() && !store->visualHeight().empty() && store->visualSide() == (store->mapSide() - 1) * 4 + 1;
         const int side = visual ? store->visualSide() : store->mapSide();
@@ -1755,13 +1761,14 @@ bool ShadowBake::recordObjectMap(VkCommandBuffer cb, const ShadowBakeInputs& in,
             mc2_hitch2::Scope objHeights("shadow.obj.heights");
             // The dirty path's grid is this very field (same source, side and blend) when it was read at this height version: share it.
             const float blend = terrainVisualDisplaceFarParam();
-            const HeightStamp stamp{store->heightGeneration(), store->visualHeightVersion(), side, visual, blend};
+            const HeightStamp stamp{store->heightGeneration(), store->visualHeightVersion(), side, visual, blend, bool(cliff)};
             const size_t plane = static_cast<size_t>(side) * side;
             std::vector<float> ownHeight;
             std::span<const float> height;
             if (stamp == heightsStamp_ && readHeightVersion_ == store->heightVersion() && heights_.size() == plane * 2) height = std::span<const float>(heights_.data(), plane);
             else {
-                ownHeight = mc2shadow::maskHeightGrid(visual ? store->visualHeight() : store->height(), side, side - 1, visual, store->height(), blend);
+                ownHeight = mc2shadow::maskHeightGrid(visual ? store->visualHeight() : store->height(), side, side - 1, visual, store->height(), blend, cliff.get());
+                mc2::cliff::shadowHeights(ownHeight, side, cliff.get());
                 height = ownHeight;
             }
             objHeights.end();

@@ -218,6 +218,7 @@ private:
         int side = 0;
         bool visual = false;
         float blend = 0.0f;
+        bool cliffs = false;
         bool operator==(const HeightStamp&) const = default;
     };
     HeightStamp heightsStamp_, meshStamp_;

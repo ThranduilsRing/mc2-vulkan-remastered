@@ -93,6 +93,7 @@ struct WaterIsland : mc2vk::IslandState {
     int  waitStrikes = 0;
     bool inited   = false;
     bool lowQuality = false;
+    bool cliffList = false;   // the scan table can contain just the headland
     bool useInterop = false;
     bool tier1    = false;   // rung 6: in-place shared scene GBuffer co-write
 
@@ -304,6 +305,7 @@ bool upload_recipes_device(WaterIsland* s, const void* recipes, uint32_t recipeC
 bool ensure_hdri(WaterIsland* s, uint64_t hdriGeneration);
 bool import_shore_tex(WaterIsland* s, const void* texels, int texelsW, int texelsH, bool isFloat, mc2vk::ResidentTextureRef& texture, bool* real);
 bool ensure_shore(WaterIsland* s);
+bool wantCliffList();
 bool init_island(WaterIsland* s, int w, int h);
 void requestEarlyWater(WaterIsland* s, VkDriverId driver, bool sun, uint64_t frame);
 VkPipeline seaWaterPipeline(WaterIsland* s, VkDriverId driver, VkShaderModule colour, int slot, uint64_t frame);   // MC2_WATER_SEA_CONST

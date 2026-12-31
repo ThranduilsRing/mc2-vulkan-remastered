@@ -270,6 +270,7 @@ TerrainCacheBake terrainCacheUpdate(TerrainIsland* s,const Mc2TerrainTier1Feed& 
              u.vegetationEnabled, u.groundMottleOn, u.groundRockLook, u.shorelineOn, u.shorelineWaterElev, u.concreteDetail,
              u.bakedDetail, u.normalFlatPeriod, u.normalFlatStrength, u.normalSlopePeriod, u.normalSlopeStrength,
              u.normalCliffPeriod, u.normalCliffStrength, u.normalCementPeriod, u.normalCementStrength);
+    if (s->cliffReady) hard.add(s->cliffSurface);
     soft.add(s->heightVersionCopied, s->cementVersionCopied, s->visualHeightVersionCopied,
              s->cementVersionImported, s->materialSurfaceVersion, s->materialTypesVersion, s->materialControlVersion,
              s->materialCoverageVersion, s->materialTexture.view(), s->matNormalVersionImported, s->matNormalTexture.view(),

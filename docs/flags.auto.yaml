@@ -428,6 +428,24 @@ flags:
     owner: mech
     doc: ""
     verified: true
+  - name: MC2_CLIFF_BUDGET_MB
+    kind: Int
+    default: 256
+    rule: Std
+    owner: terrain
+    doc: "Card memory for loaded scanned cliffs; above it every further chart drops top mips until it fits."
+    range: {lo: 1, hi: 4096, style: clamp}
+    smoke_passthrough: true
+    verified: true
+  - name: MC2_CLIFF_CHART_DROP
+    kind: Int
+    default: 0
+    rule: Std
+    owner: terrain
+    doc: "Top mips skipped in the further cliffs' charts at load (0 = full size)."
+    range: {lo: 0, hi: 4, style: clamp}
+    smoke_passthrough: true
+    verified: true
   - name: MC2_CLIFF_READS_PROBE
     kind: Bool
     default: false
@@ -2284,6 +2302,14 @@ flags:
     rule: Std
     owner: code
     doc: "Player-path harness only: directory used instead of ~/.mechcommander2/savegame for saves and quick saves; scripts/run_player_path.py always sets it."
+    smoke_passthrough: true
+    verified: true
+  - name: MC2_SCANNED_HEADLAND
+    kind: Bool
+    default: false
+    rule: Lead0
+    owner: terrain
+    doc: "Draw the optional R5 scanned cliff provider on stock mc2_01 terrain."
     smoke_passthrough: true
     verified: true
   - name: MC2_SCRATCH

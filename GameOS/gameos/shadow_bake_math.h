@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdint>
 #include "../../shaders/include/terrain_cliff_math.hglsl"
+#include "scanned_cliff.h"
 
 namespace mc2shadow {
 
@@ -291,11 +292,11 @@ inline void fullHeightRows(std::span<float> out, int side, int x0, int y0, int x
 
 // Fills out[] (side*side, side = min(sourceSide, maskTexels+1)) for the texels in [x0,x1]x[y0,y1].
 inline void maskHeightRows(std::span<float> out, std::span<const float> source, int sourceSide, int side, bool visual, std::span<const float> coarse,
-                           float blend, int x0, int y0, int x1, int y1) {
+                           float blend, int x0, int y0, int x1, int y1, const mc2::cliff::Asset* cliff = nullptr) {
     const double scale = static_cast<double>(sourceSide - 1) / (side - 1);
     const auto at = [&](int x, int y) {
         if (!visual) return source[static_cast<size_t>(y) * sourceSide + x];
-        const float fine = visualCliffHeight(source, sourceSide, x, y);
+        const float fine = mc2::cliff::trueGround(cliff, x, y, sourceSide, visualCliffHeight(source, sourceSide, x, y), source[static_cast<size_t>(y) * sourceSide + x]);
         if (coarse.empty()) return fine;
         // Match hiresNearHeight's coarse blend and exact two-cell map-border fade.
         const int cs = (sourceSide - 1) / 4 + 1;
@@ -326,11 +327,11 @@ inline void maskHeightRows(std::span<float> out, std::span<const float> source, 
 }
 
 inline std::vector<float> maskHeightGrid(std::span<const float> source, int sourceSide, int maskTexels, bool visual = false,
-                                       std::span<const float> coarse = {}, float blend = 1.0f) {
+                                       std::span<const float> coarse = {}, float blend = 1.0f, const mc2::cliff::Asset* cliff = nullptr) {
     if (sourceSide < 2 || source.size() < static_cast<size_t>(sourceSide) * sourceSide || maskTexels < 1) return {};
     const int side = (std::min)(sourceSide, maskTexels + 1);
     std::vector<float> out(static_cast<size_t>(side) * side);
-    maskHeightRows(out, source, sourceSide, side, visual, coarse, blend, 0, 0, side - 1, side - 1);
+    maskHeightRows(out, source, sourceSide, side, visual, coarse, blend, 0, 0, side - 1, side - 1, cliff);
     return out;
 }
 
@@ -346,9 +347,9 @@ inline TexelRect heightPatchTexels(int px0, int py0, int px1, int py1, int side,
 // Recomputes just `r` of a grid previously produced by maskHeightGrid(source, sourceSide, sourceSide - 1, ...); bit-identical to a full recompute
 // when only the coarse patch behind `r` changed since.
 inline void maskHeightRegion(std::vector<float>& grid, std::span<const float> source, int sourceSide, bool visual, std::span<const float> coarse,
-                             float blend, const TexelRect& r) {
+                             float blend, const TexelRect& r, const mc2::cliff::Asset* cliff = nullptr) {
     if (grid.size() < static_cast<size_t>(sourceSide) * sourceSide || r.x1 < r.x0 || r.y1 < r.y0) return;
-    maskHeightRows(grid, source, sourceSide, sourceSide, visual, coarse, blend, r.x0, r.y0, r.x1, r.y1);
+    maskHeightRows(grid, source, sourceSide, sourceSide, visual, coarse, blend, r.x0, r.y0, r.x1, r.y1, cliff);
 }
 
 // Which coarse height edits a cached derivation has seen. The store hands each patch out once and counts them (patchSerial); the region path is

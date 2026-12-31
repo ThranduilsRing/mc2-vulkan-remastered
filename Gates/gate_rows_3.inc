@@ -136,6 +136,9 @@ P("MC2_TERRAIN_CACHE_L1_MUL", Int, 4, "terrain", "", "TERRAIN-CACHE-PROTO: level
 P("MC2_TERRAIN_CACHE_LIVE_REACH", Int, 2, "terrain", "", "TERRAIN-CACHE-PROTO: live detail reach: 0 finest texel only, 1 to level 1 (LOD1 chunks), 2 to level 2 (LOD2 too, default); fades at the edge.", clampRange(0, 2) | passthrough | verified),
 P("MC2_TERRAIN_CACHE_TEXEL", Int, 50, "terrain", "", "TERRAIN-CACHE-PROTO: finest cache texel in 1/100 world unit.", clampRange(12, 400) | passthrough | verified),
 // TERRAIN-CLIFF-DISPLACE S1: dense LOD0 cliff blocks (visualMode 3) displaced along the macro normal in terrain_cliff_displace.slang.
+G("MC2_CLIFF_BUDGET_MB", Int, 256, "terrain", "", "Card memory for loaded scanned cliffs; above it every further chart drops top mips until it fits.", clampRange(1, 4096) | passthrough | verified),
+G("MC2_CLIFF_CHART_DROP", Int, 0, "terrain", "", "Top mips skipped in the further cliffs' charts at load (0 = full size).", clampRange(0, 4) | passthrough | verified),
+L(Lead0, "MC2_SCANNED_HEADLAND", Bool, false, "terrain", "", "Draw the optional R5 scanned cliff provider on stock mc2_01 terrain.", passthrough | verified),
 // Render-only; off by default since 12-26 (owner); =1 turns it on at amplitude 60. history: docs/gate-history.md#MC2_TERRAIN_CLIFF_DISPLACE (the old GL tess spike reused the name).
 L(Lead0, "MC2_TERRAIN_CLIFF_DISPLACE", Bool, false, "terrain", "", "TERRAIN-CLIFF-DISPLACE S1: vertex relief on impassable cliffs within 2500 wu (dense LOD0 mesh, 8 wu a vertex). Main view only.", verified),
 P("MC2_TERRAIN_CLIFF_DISPLACE_AMP", Float, 60.0, "terrain", "", "TERRAIN-CLIFF-DISPLACE S1: outward cliff relief amplitude, world units (0 = off).", passthrough | clampRange(0.0, 64.0) | verified),
