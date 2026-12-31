@@ -63,8 +63,9 @@ inline bool belowFullArmor(std::span<const float> cur, std::span<const unsigned 
 }
 
 // #1944: the mouse is on the HUD for the pick only when it is over a widget as DRAWN. The raw test (authored rects, full width)
-// over-claims beside and above the shrunk bar; the HUD-inverse test is right at the sides. Both must agree.
-inline bool overDrawnHud(bool inAuthoredRaw, bool inAuthoredHudInverse) { return inAuthoredRaw && inAuthoredHudInverse; }
+// over-claims beside and above a shrunk bar and misses a bar drawn larger than authored (UI scale Large/Largest on ultrawide);
+// the HUD-inverse test is the drawn place in both cases, so it alone decides.
+inline bool overDrawnHud(bool inAuthoredHudInverse) { return inAuthoredHudInverse; }
 
 // Pure model of one authored widget rect drawn at `scale` about the bottom-centre anchor, then placed in a canvas box
 // (cx, cw = box left and width on a screen sw wide; the box is full height). True when (x, y) is inside the DRAWN rect.

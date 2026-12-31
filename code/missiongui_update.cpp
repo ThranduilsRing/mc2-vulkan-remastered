@@ -940,13 +940,15 @@ void MissionInterfaceManager::update (void)
 	// order/drag suppression so the ae7e1794 widget-click fix is unchanged.
 	// 1944: the raw rects are authored full-width and at 100%, the bar is drawn smaller (HUD scale, centred canvas on 21:9), so
 	// the raw test alone also claimed open ground beside and above the bar. It now counts only where the drawn widget is too.
-	bool bRawGui = controlGui.inRegion( mouseX, mouseY, isPaused() && !isPausedWithoutMenu() );
+	// 1949: the raw rects are no longer consulted: a bar drawn LARGER than authored (UI scale Large/Largest on ultrawide) has drawn
+	// widget parts outside its authored rect, and the HUD-inverse test below is the drawn place at every scale.
+	bool bRawGui = false;
 
 	// check and see if its in the control area
 	// HUD command bar draws shrunk -> test the region in HUD-inverse space (the
 	// raw mouseX/mouseY locals stay raw for terrain inverseProject below).
 	const bool bHudInv = controlGui.inRegion( userInput->getMouseHudX(), userInput->getMouseHudY(), isPaused() && !isPausedWithoutMenu() );
-	bRawGui = mc2::guiinput::overDrawnHud( bRawGui, bHudInv );
+	bRawGui = mc2::guiinput::overDrawnHud( bHudInv );
 	if ( bHudInv )
 	{
 		bGui = true;

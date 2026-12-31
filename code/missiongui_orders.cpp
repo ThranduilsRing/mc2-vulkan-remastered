@@ -705,7 +705,7 @@ int MissionInterfaceManager::eject()
 		userInput->setMouseCursor( mState_EJECT );
 	
 	}
-	else if ( !controlGui.forceGroupBar.inRegion( userInput->getMouseX(), userInput->getMouseY() ) )
+	else if ( !controlGui.forceGroupBar.inRegion( userInput->getMouseHudX(), userInput->getMouseHudY() ) )   // the icons are tested in HUD space, as the bar's own update does
 		userInput->setMouseCursor( mState_XEJECT );
 	return 1;
 }
