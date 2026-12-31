@@ -732,7 +732,7 @@ static std::optional<ModJson> ReadModJson(const char* jsonPath) {
     ModJson mj{JsonGetString(buf.c_str(), "id"), JsonGetString(buf.c_str(), "name"), JsonGetStringArray(buf.c_str(), "dependencies"),
                JsonGetStringArray(buf.c_str(), "capabilities"), JsonGetString(buf.c_str(), "type"), JsonGetString(buf.c_str(), "campaign")};
     // A manifest without an id is still a manifest: the folder name is its id, the rest (dependencies, capabilities) stays.
-    if (mj.id.empty()) mj.id = std::filesystem::path(jsonPath).parent_path().filename().string();
+    mj.id = mc2::mods::manifestId(mj.id, std::filesystem::path(jsonPath).parent_path().filename().string());
     // The id and dependency names become folder names of files the game writes (.modindex-cache): no path may leave the mods folder.
     if (mc2::mods::split(mj.id).size() != 1) return std::nullopt;
     std::erase_if(mj.deps, [](const std::string& dep) { return mc2::mods::split(dep).size() != 1; });

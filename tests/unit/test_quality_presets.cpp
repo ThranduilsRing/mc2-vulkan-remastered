@@ -67,7 +67,7 @@ TEST_CASE("campaign menu/asset mission and malformed manifest discovery") {
     CHECK(packKind("", "carver_probe", false, true) == "campaign");
     CHECK(packKind("", "desertfoxformcosetup", true, true) == "campaign");
     CHECK(packKind("", "mco-compat", true, true) == "dependency");
-    CHECK(packProblem(Json::object(), false, true, false, "mcosetup628(1)").empty());
+    CHECK_FALSE(packProblem(Json::object(), false, true, false, "mcosetup628(1)").empty());
     CHECK_FALSE(packProblem(Json::object(), false, true, true, "mcosetup628(1)").empty());
     CHECK_FALSE(packProblem(Json::object(), false, false, false, "nested").empty());
     CHECK_FALSE(packProblem(Json::parse("{", nullptr, false), true, true, false, "bad").empty());
@@ -79,6 +79,9 @@ TEST_CASE("campaign menu/asset mission and malformed manifest discovery") {
     CHECK_FALSE(packProblem(Json{{"dependencies", "base"}}, true, true, false, "bad").empty());
     CHECK(packProblem(Json{{"id", "pack"}, {"type", "assets"}, {"dependencies", Json::array({"base"})}}, true, true, false, "pack").empty());
     CHECK_FALSE(packProblem(Json::object(), false, true, false, "bad;name").empty());
+    CHECK(packProblem(Json{{"type", "assets"}}, true, true, false, "mod(1)") == "Rename the folder: letters, numbers, - and _ only.");
+    CHECK(mc2::mods::manifestId("", "my_mod") == "my_mod");
+    CHECK(mc2::mods::manifestId("real", "my_mod") == "real");
     CHECK(packProblem(Json::object(), false, true, false, "my mod") == "Rename the folder: letters, numbers, - and _ only.");
     CHECK(packProblem(Json{{"type", "assets"}}, true, true, false, "my_mod-2").empty());
 }
