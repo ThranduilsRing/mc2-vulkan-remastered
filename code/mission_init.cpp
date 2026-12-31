@@ -19,6 +19,7 @@
 #include "Gates/gate_cold.h"   // str<>()
 #include "mission_init_frame.h"
 #include "tacmap.h"
+#include "../GameOS/gameos/airfield_wear_table.h"
 #include "mission_commander_team.h"
 #include "mission_init_caps.h"
 #include "script_reveal.h"
@@ -1098,6 +1099,7 @@ void Mission::init (mc2::czstring missionName, MissionLoadType loadType, long dr
 	} simulationPhase;
 	extern int g_lightProbeSetupPath; g_lightProbeSetupPath = 1; // [GPUPROPS v1]
 	ZoneScopedN("Mission::init"); MC2_LOAD_SCOPE("Mission::init");
+	mc2airfield::setMission(missionName);   // MC2_AIRFIELD_WORN: drawing only
 	MissionInitFrame f;
 	mc2::content::resetMission();
 	if (LogisticsData::instance) LogisticsData::instance->publishRules(); // immutable game-rules snapshot for this mission (code/game_rules.h)

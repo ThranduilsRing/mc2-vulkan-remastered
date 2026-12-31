@@ -1154,35 +1154,43 @@ std::shared_ptr<const RenderCore::KtxImage> concrete_bc7_array(const std::vector
     return RenderCore::ktxStackBc7Layers(layers);
 }
 
-// AIRFIELD-WORN: the cooked joints and cracks (layer 0 pad, 1 asphalt), a BC7 KTX2 with 2 array layers. The sidecar loader
-// takes single images only, so the two layers are cut apart here and stacked like the detail layers. Null = today's look.
-static std::shared_ptr<const RenderCore::KtxImage> airfield_cracks_array() {
-    std::FILE* f = mc2::platform::OpenData("data/terrain_layers/airfield_cracks.ktx2", "rb");
-    if (!f) return {};
+// AIRFIELD-WORN: the cooked joints and cracks (layers 0 pad, 1 asphalt) and the pad's wear slabs (layer 2), BC7 4096 KTX2
+// files. The sidecar loader takes single images only, so the layers are read here and stacked like the detail layers.
+// `count` = the file's layers (1 = a plain 2D image).
+static bool read_airfield_layers(const char* path, RenderCore::KtxImage* layers, uint32_t count) {
+    std::FILE* f = mc2::platform::OpenData(path, "rb");
+    if (!f) return false;
     constexpr uint32_t kEdge = 4096, kLevels = 13, kHead = 80 + 24 * kLevels;
     uint8_t head[kHead];
     const auto u32 = [&](size_t at) { uint32_t v; std::memcpy(&v, head + at, 4); return v; };
     const auto u64 = [&](size_t at) { uint64_t v; std::memcpy(&v, head + at, 8); return v; };
-    // vkFormat BC7, 4096 x 4096, depth 0, 2 layers, 1 face, 13 levels, no supercompression
+    // vkFormat BC7, 4096 x 4096, depth 0, 1 face, 13 levels, no supercompression
     bool ok = std::fread(head, 1, kHead, f) == kHead && std::memcmp(head + 1, "KTX 20", 6) == 0 && u32(12) == 145 && u32(20) == kEdge &&
-              u32(24) == kEdge && u32(28) == 0 && u32(32) == 2 && u32(36) == 1 && u32(40) == kLevels && u32(44) == 0;
-    RenderCore::KtxImage layers[2];
-    for (auto& img : layers) {
+              u32(24) == kEdge && u32(28) == 0 && std::max(u32(32), 1u) == count && u32(36) == 1 && u32(40) == kLevels && u32(44) == 0;
+    for (uint32_t l = 0; l < count; ++l) {
+        RenderCore::KtxImage& img = layers[l];
         img.width = img.height = static_cast<int>(kEdge); img.vkFormat = 145; img.isCompressed = true; img.blockSizeBytes = 16;
         img.mipCount = static_cast<int>(kLevels);
     }
     for (uint32_t level = 0; ok && level < kLevels; ++level) {
         const uint32_t blocks = (std::max(kEdge >> level, 1u) + 3) / 4;
         const size_t bytes = static_cast<size_t>(blocks) * blocks * 16;
-        ok = u64(80 + 24 * level + 8) == 2 * bytes && std::fseek(f, static_cast<long>(u64(80 + 24 * level)), SEEK_SET) == 0;
-        for (auto& img : layers) {
+        ok = u64(80 + 24 * level + 8) == count * bytes && std::fseek(f, static_cast<long>(u64(80 + 24 * level)), SEEK_SET) == 0;
+        for (uint32_t l = 0; l < count; ++l) {
+            RenderCore::KtxImage& img = layers[l];
             img.mipByteOffsets.push_back(img.pixels.size());
             img.pixels.resize(img.pixels.size() + bytes);
             ok = ok && std::fread(img.pixels.data() + img.mipByteOffsets.back(), 1, bytes, f) == bytes;
         }
     }
     std::fclose(f);
-    if (!ok) { vlog("AIRFIELD: airfield_cracks.ktx2 is not the expected 2-layer BC7 file."); return {}; }
+    if (!ok) vlog("AIRFIELD: an airfield KTX2 is not the expected 4096 BC7 file.");
+    return ok;
+}
+static std::shared_ptr<const RenderCore::KtxImage> airfield_cracks_array() {
+    RenderCore::KtxImage layers[3];
+    if (!read_airfield_layers("data/terrain_layers/airfield_cracks.ktx2", layers, 2) ||
+        !read_airfield_layers("data/terrain_layers/airfield_wear.ktx2", layers + 2, 1)) return {};
     return RenderCore::ktxStackBc7Layers(layers);
 }
 
@@ -1276,7 +1284,7 @@ void import_concrete_detail(TerrainIsland* s) {
                                                          RenderCore::textureContentHash(cracks->pixels.data(), cracks->pixels.size()));
             key.format = cracks->vkFormat; key.hints = gosHint_MipmapFilter0;
             const uint32_t w = static_cast<uint32_t>(cracks->width);
-            s->airfieldCracksTexture = tx.acquire(key, std::move(cracks), {w, w, w, w}, 2, true);
+            s->airfieldCracksTexture = tx.acquire(key, std::move(cracks), {w, w, w, w}, 3, true);
         }
         worn = static_cast<bool>(s->airfieldCracksTexture);
     }

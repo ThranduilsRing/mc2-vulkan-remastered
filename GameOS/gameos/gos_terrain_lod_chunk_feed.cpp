@@ -232,6 +232,7 @@ extern "C" int mc2_terrain_tier1_get_load_feed(Mc2TerrainTier1Feed* out)
             joined = fields->cementWords();
             joined.resize(2 * cementPlane, 0u);
             joined.insert(joined.end(), table.words.begin(), table.words.end());
+            joined.insert(joined.end(), table.trees.begin(), table.trees.end());
             joinedVersion = version;
         }
         out->cementCpu     = joined.data();

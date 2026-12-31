@@ -4,6 +4,7 @@
 // Switch MC2_AIRFIELD_WORN, default off. Drawing only.
 #pragma once
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <string_view>
@@ -19,19 +20,33 @@
 
 namespace mc2airfield {
 
+// The mission being played, set by Mission::init and Mission::load. Not the command line's `missionName`: a campaign or a
+// loaded game does not set that one.
+inline bool g_isAirfieldMission = false;
+inline void setMission(std::string_view name) {
+    name = name.substr(name.find_last_of("/\\") + 1);
+    name = name.substr(0, name.find('.'));
+    static constexpr std::string_view kStem = "mc2_01";
+    g_isAirfieldMission = name.size() == kStem.size() &&
+        std::equal(name.begin(), name.end(), kStem.begin(), [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == b; });
+}
+
 inline bool active() {
-    return mc2::options::wornLook() && mc2::canopy::currentMission == "mc2_01";   // campaign, saved game and quick start all set it
+    return mc2::options::wornLook() && g_isAirfieldMission;   // wornLook: the switch, and off on weak cards unless asked for
 }
 
 // The outlines on the ground of the mission's buildings, fences and wrecks (world x y, four corners), filled at mission load
 // by code/airfield_footprints.h.
 struct Footprint { float p[4][2]; };
 inline std::vector<Footprint> g_footprints;
+struct TreeSpot { float x, y; };
+inline std::vector<TreeSpot> g_trees;   // their roots break the concrete
 inline uint32_t g_footVersion = 0;
 
 struct Table {
     std::vector<uint32_t> words;   // AW_NX x AW_NY, see awCornerDist / awCornerWall
     std::vector<uint8_t> runway;   // AW_NX x AW_NY, 1 = runway tile (no blades)
+    std::vector<uint32_t> trees;   // AW_NX x AW_NY, four corner bytes: how much tree roots are at work there
     uint64_t version = 0;          // the cement-word and footprint versions it was built from
 };
 inline Table g_table;
@@ -87,6 +102,33 @@ inline const Table& airfieldTable() {
         Terrain::mapData->getOverlay(row, col, kind, offset);
         return kind == RUNWAY;
     };
+    // Tree strength at the corner points: full within 9 m of a trunk, gone by 22 m. Only there is the concrete badly broken.
+    std::vector<float> tree(d.size(), 0.0f);
+    for (const TreeSpot& t : g_trees) {
+        const int x0 = std::max(0, static_cast<int>((t.x - 112.0f - AW_X0) / AW_CELL)), x1 = std::min(w - 1, static_cast<int>((t.x + 112.0f - AW_X0) / AW_CELL) + 1);
+        const int y0 = std::max(0, static_cast<int>((t.y - 112.0f - AW_Y0) / AW_CELL)), y1 = std::min(h - 1, static_cast<int>((t.y + 112.0f - AW_Y0) / AW_CELL) + 1);
+        for (int y = y0; y <= y1; ++y)
+            for (int x = x0; x <= x1; ++x) {
+                const float r = std::hypot(AW_X0 + x * AW_CELL - t.x, AW_Y0 + y * AW_CELL - t.y);
+                float& v = tree[static_cast<size_t>(y) * w + x];
+                v = std::max(v, std::clamp((110.0f - r) / 65.0f, 0.0f, 1.0f));
+            }
+    }
+    {   // where roots reach the concrete at all (one line in the log)
+        int n = 0; float sx = 0.0f, sy = 0.0f, best = 0.0f;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                const size_t at = static_cast<size_t>(y) * w + x;
+                if (tree[at] > 0.3f && d[at] > 8.0f) { ++n; sx += AW_X0 + x * AW_CELL; sy += AW_Y0 + y * AW_CELL; best = std::max(best, tree[at]); }
+            }
+        fprintf(stderr, "[AIRFIELD] roots: corners=%d strongest=%.2f middle %.0f %.0f\n", n, best, n ? sx / n : 0.0f, n ? sy / n : 0.0f);
+    }
+    g_table.trees.assign(static_cast<size_t>(AW_NX) * AW_NY, 0);
+    for (int y = 0; y < AW_NY; ++y)
+        for (int x = 0; x < AW_NX; ++x)
+            for (int k = 0; k < 4; ++k)
+                g_table.trees[static_cast<size_t>(y) * AW_NX + x] |=
+                    static_cast<uint32_t>(tree[static_cast<size_t>(y + (k >> 1)) * w + x + (k & 1)] * 255.0f + 0.5f) << (8 * k);
     // distance to the nearest building, fence or wreck outline (15 = none near), at the same corner points
     std::vector<float> wall(d.size(), 15.0f);
     for (const Footprint& f : g_footprints) {
@@ -162,6 +204,7 @@ inline AirfieldWear airfieldAt(float wx, float wy) {
     if (!edgeAt(wx, wy, dist, noGrass)) return AirfieldWear{};
     const float px = (wx - AW_X0) / AW_CELL, py = (wy - AW_Y0) / AW_CELL;
     const uint32_t word = g_table.words[static_cast<size_t>(py) * AW_NX + static_cast<size_t>(px)];
-    return awWall(awEval(wx, wy, dist, noGrass), wx, wy, awCornerWall(word, px - std::floor(px), py - std::floor(py)));
+    const float tree = awCornerTree(g_table.trees[static_cast<size_t>(py) * AW_NX + static_cast<size_t>(px)], px - std::floor(px), py - std::floor(py));
+    return awWall(awEval(wx, wy, dist, noGrass, tree), wx, wy, awCornerWall(word, px - std::floor(px), py - std::floor(py)));
 }
 }
