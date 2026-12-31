@@ -60,6 +60,7 @@ for s in run-mc2-macos.sh run-mc2-linux.sh launch; do
     wg=$work/wait-$s; mkgame "$wg"; mkdir -p "$wg/.mc2-new" "$wg/.mc2-update"; echo applying > "$wg/.mc2-update/state.txt"
     printf '#!/bin/sh\ntouch started\n' > "$wg/mc2"; chmod +x "$wg/mc2"; printf '#!/bin/sh\ntouch finished\n' > "$wg/.mc2-new/install.sh"
     case $s in launch) cp "$repo/macos/launch.sh" "$wg/run-mc2" ;; *) cp "$repo/$s" "$wg/run-mc2" ;; esac
+    mkdir -p "$wg/lib"; for so in avcodec.so.63 avformat.so.63 avutil.so.61 swresample.so.7 swscale.so.10; do echo x > "$wg/lib/lib$so"; done   # the Linux start asks for them
     go() { MC2_GAME_DIR=$wg MC2_LDD=true MC2_UPDATE_WAIT=$1 sh "$wg/run-mc2" >/dev/null 2>"$work/wait.err"; }
     mkdir -p "$work/scr"; stand "$work/scr" 30; echo "$stand_pid" > "$wg/.mc2-update/helper.pid"
     rc=0; go 2 || rc=$?   # no .ready yet (the helper still unpacks): the start still waits and stops
