@@ -935,6 +935,7 @@ TEST_CASE("ABL builtin stack balance: getobjectmaxdmg returns the type's durabil
 {
 	Fixture fixture;
 	ABLi_addFunction("getobjectmaxdmg", false, "i", "i", execGetObjectMaxDmg);
+	const bool previousInitialize = std::exchange(GameObject::initialize, true);	// on the stack: no zero-filled heap block
 	Durable<TerrainObject, TerrainObjectType> terrain;
 	Durable<Turret, DurableTurretType> turret;
 	Durable<Gate, DurableGateType> gate;
@@ -953,5 +954,6 @@ TEST_CASE("ABL builtin stack balance: getobjectmaxdmg returns the type's durabil
 		CHECK(m.getStaticData()[0].integer == 200);	// main read the 50 taken, or the type read as a TerrainObjectType
 	}
 	CurObject = savedObject;
+	GameObject::initialize = previousInitialize;
 	CHECK(fixture.fatal.empty());
 }
