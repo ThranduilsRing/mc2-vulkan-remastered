@@ -714,6 +714,8 @@ void main() {
         cdAirfieldGround(v_worldPos.xy, uEnv.sunDirLive.xy, awBase, awConcrete, materials);
         mv_lampMaterials = materials;
     }
+    // Paving below the water carries no snow (its map share is laid from the shore's snow).
+    if (mv_snowSlabOn() && v_worldPos.z < uT.shorelineWaterElev) materials.z *= saturate(1.0 - materials.w);
     float materialSnow = materials.z;
     float4 materialW = float4(max(1.0 - materials.x - materials.y - materials.w, 0.0), materials.x, materials.y, materials.w);
     float3 baseNormal = mv_smoothTerrainNormal(v_worldPos.xy);
