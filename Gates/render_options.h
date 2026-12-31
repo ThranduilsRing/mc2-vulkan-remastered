@@ -30,6 +30,7 @@ struct RenderOptions {
     int cameraView = 2; // 0 Stock, 1 Closer, 2 Wide
     float cameraFov = 0.0f; // horizontal field of view in degrees (30..90); 0 = the Camera view preset's own lens
     int uiScale = 1; // in-mission HUD and pause menu scale: 0 75%, 1 100% (the shipped look), 2 125%, 3 150%
+    int moveMarkers = 3; // marks of move orders: 0 Off, 1 only the arrow at the click, 2 also the unit numbers for 5 seconds, 3 until the units arrive
     bool pilotHealthBar = true; // six health pips in a row above the pilot portrait on the roster card
     int cursorSize = 0; // mouse cursor scale: 0 1x, 1 1.5x, 2 2x, 3 3x
     int textScale = 0; // ACCESS-03: menu, options and ImGui panel text size: 0 100% (the shipped look), 1 125%, 2 150%, 3 175%, 4 200%
@@ -264,6 +265,7 @@ inline constexpr Option kOptions[] = {
     detail::longOpt ("ValleyFog",                     &RenderOptions::valleyFog, 0, 2),
     detail::longOpt ("CameraView",                    &RenderOptions::cameraView, 0, 2),
     detail::floatOpt("CameraFov",                     &RenderOptions::cameraFov, 0.0, 90.0),
+    detail::longOpt ("MoveMarkers",                   &RenderOptions::moveMarkers, 0, 3),
     detail::boolOpt ("PilotHealthBar",                &RenderOptions::pilotHealthBar),
     detail::longOpt ("GroundSlopeLook",               &RenderOptions::groundRockLook, 0, 16777215),
     detail::boolOpt ("GroundAo",                      &RenderOptions::groundAo),

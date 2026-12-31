@@ -50,10 +50,24 @@ inline float waypointMarkerScale( bool barArt, int cursorSize )
 	return barArt ? mc2::cursorScaleFactor( cursorSize ) : 1.0f;
 }
 
-// The move-order arrow is sized from the HUD canvas (800x600, scaled to the display): 60 px high at 1080p and 120 px at 4K.
+// The move-order arrow is sized from the HUD canvas (800x600, scaled to the display): 28 px high at 1080p and 56 px at 4K, times the
+// square root of the cursor size step (60 px times the full step was massive).
 inline float moveArrowHeight( float logicalScreenHeight )
 {
-	return 60.0f * logicalScreenHeight / 1080.0f;
+	return 28.0f * logicalScreenHeight / 1080.0f;
+}
+
+// Half the width of a mark's stroke; never under 0.75 HUD units, so small marks stay readable.
+inline float markStrokeHalfWidth( float radius )
+{
+	return std::max( 0.75f, radius / 7.0f );
+}
+
+// Option MoveMarkers: 0 none, 1 only the arrow at the click, 2 the unit marks until five seconds after the order (the arrow takes the
+// first two), 3 until the units arrive.
+inline bool moveGoalMarksShown( int option, float now, float arrowUntil )
+{
+	return option == 3 || ( option == 2 && now < arrowUntil + 3.0f );
 }
 
 // Persistent goal mark: a small diamond, half-diagonal 7 px at 1080p and 14 px at 4K.

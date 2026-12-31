@@ -51,14 +51,26 @@ TEST_CASE("order feedback/bar markers are stock size times the cursor scale and 
     CHECK(waypointMarkerScale(true, -1) == 1.0f);
 }
 
-TEST_CASE("order feedback/move arrow is at least 40 px at 1080p and twice at 4K; shared goals dedupe") {
+TEST_CASE("order feedback/move arrow is 25 to 35 px at 1080p and twice at 4K; shared goals dedupe") {
     using namespace mc2::feedback;
     const float h1080 = moveArrowHeight(600.0f) * 1080.0f / 600.0f;
-    CHECK(h1080 >= 40.0f);
+    CHECK(h1080 >= 25.0f);
     CHECK(moveArrowHeight(600.0f) * 2160.0f / 600.0f == doctest::Approx(2.0f * h1080));
+    CHECK(h1080 <= 35.0f);   // 60 px was massive
+    CHECK(markStrokeHalfWidth(moveGoalMarkSize(600.0f)) >= 0.75f);   // small marks keep a solid stroke
+    CHECK(markStrokeHalfWidth(21.0f) == doctest::Approx(3.0f));
     CHECK(moveGoalMarkSize(600.0f) > 0.0f);
     CHECK(sameMoveGoal(10.0f, 20.0f, 10.2f, 20.1f));
     CHECK_FALSE(sameMoveGoal(10.0f, 20.0f, 12.0f, 20.0f));
+}
+
+TEST_CASE("order feedback/the move marker option: none, click only, five seconds, until arrival") {
+    using mc2::feedback::moveGoalMarksShown;
+    const float arrowUntil = 12.0f;   // ordered at 10 s
+    for (int option : {0, 1}) CHECK_FALSE(moveGoalMarksShown(option, 11.0f, arrowUntil));
+    CHECK(moveGoalMarksShown(2, 14.9f, arrowUntil));
+    CHECK_FALSE(moveGoalMarksShown(2, 15.0f, arrowUntil));
+    CHECK(moveGoalMarksShown(3, 500.0f, arrowUntil));
 }
 
 TEST_CASE("order feedback/goal marks that overlap on screen join, with their digits or none, and come apart near") {
