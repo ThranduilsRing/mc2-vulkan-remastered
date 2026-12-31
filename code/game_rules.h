@@ -679,6 +679,8 @@ inline GameRules rulesToPublish(bool networked, const GameRules& g) { return net
 
 // A ground vehicle fires from a weapon node only when the appearance gave one (node >= 0) that is not recycling. Node indices run after the smoke
 // nodes (2..5 for four weapon nodes), so no fixed upper bound: the appearance reports a non-node index as recycling for ever (9999).
+// A mech location (arm 5, leg 7, ...) aimed at a vehicle lands on one of its four sides (front, left, right, rear): no random draw, same on every peer.
+inline long vehicleHitSide(long location, long numLocations) { return location >= numLocations ? location % 4 : location; }
 inline bool vehicleMuzzleRefused(long node, float recycleTime) { return node < 0 || recycleTime > 0.0f; }
 
 }  // namespace mc2::rules

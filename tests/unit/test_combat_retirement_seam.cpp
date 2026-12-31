@@ -1343,3 +1343,14 @@ TEST_CASE("a vehicle fires from every weapon node of its appearance (indices 2..
     CHECK(mc2::rules::vehicleMuzzleRefused(-1, 0.0f));
     CHECK(mc2::rules::vehicleMuzzleRefused(6, 9999.0f));
 }
+
+TEST_CASE("an aimed mech location on a vehicle lands on a side, vehicle locations stay as they are") {
+    for (long loc = 0; loc < 5; ++loc)
+        CHECK(mc2::rules::vehicleHitSide(loc, 5) == loc);
+    for (long loc = 5; loc <= 11; ++loc) {
+        const long side = mc2::rules::vehicleHitSide(loc, 5);
+        CHECK(side >= 0);
+        CHECK(side < 4);
+    }
+    CHECK(mc2::rules::vehicleHitSide(-1, 5) == -1);
+}

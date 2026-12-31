@@ -299,6 +299,7 @@ long GroundVehicle::handleWeaponHit (WeaponShotInfoPtr shotInfo, bool addMultipl
 	WeaponShotInfo startShotInfo = *shotInfo;
 	GameObjectPtr attacker = ObjectManager->getByWatchID(shotInfo->attackerWID);
 
+	shotInfo->hitLocation = mc2::rules::vehicleHitSide(shotInfo->hitLocation, NUM_GROUNDVEHICLE_LOCATIONS);
 	if ((shotInfo->hitLocation < 0) || (shotInfo->hitLocation >= NUM_GROUNDVEHICLE_LOCATIONS)) {
 		char attackerStr[30];
 		if (attacker) {
