@@ -929,15 +929,16 @@ template<class Base, class Type> struct Durable : Base {
 	ObjectTypePtr getObjectType() override { return &type; }
 };
 struct DurableGateType : GateType { DurableGateType() { dmgLevel = 200; } };
+struct DurableTurretType : TurretType { DurableTurretType() { damageLevel = 200.0f; } };
 }
 TEST_CASE("ABL builtin stack balance: getobjectmaxdmg returns the type's durability, not the damage taken")
 {
 	Fixture fixture;
 	ABLi_addFunction("getobjectmaxdmg", false, "i", "i", execGetObjectMaxDmg);
 	Durable<TerrainObject, TerrainObjectType> terrain;
-	Durable<Turret, TurretType> turret;
+	Durable<Turret, DurableTurretType> turret;
 	Durable<Gate, DurableGateType> gate;
-	terrain.type.damageLevel = turret.type.damageLevel = 200.0f;
+	terrain.type.damageLevel = 200.0f;
 	turret.objectClass = TURRET;
 	gate.objectClass = GATE;
 	GameObjectPtr savedObject = CurObject;
