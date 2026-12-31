@@ -19,9 +19,25 @@
     },
     {
       "array": [],
+      "binding": 5,
+      "class": "textures",
+      "name": "u_shoreFoam",
+      "set": 0,
+      "type": "sampler2D"
+    },
+    {
+      "array": [],
       "binding": 6,
       "class": "textures",
       "name": "u_matNormalArray",
+      "set": 0,
+      "type": "sampler2DArray"
+    },
+    {
+      "array": [],
+      "binding": 9,
+      "class": "textures",
+      "name": "u_litter",
       "set": 0,
       "type": "sampler2DArray"
     },
@@ -104,6 +120,14 @@
       "name": "moverShadowMap",
       "set": 0,
       "type": "sampler2D"
+    },
+    {
+      "array": [],
+      "binding": 30,
+      "class": "textures",
+      "name": "u_airfieldCracks",
+      "set": 0,
+      "type": "sampler2DArray"
     }
   ],
   "outputs": [
@@ -190,7 +214,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_13608"
+          "type": "_27050"
         }
       ],
       "name": "poolLights",
@@ -239,7 +263,7 @@
   "ubos": [
     {
       "binding": 0,
-      "block_size": 580,
+      "block_size": 592,
       "members": [
         {
           "array": [],
@@ -1248,6 +1272,33 @@
           "offset": 576,
           "row_major": false,
           "type": "int"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "snowLayer",
+          "offset": 580,
+          "row_major": false,
+          "type": "int"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "snowGround",
+          "offset": 584,
+          "row_major": false,
+          "type": "int"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "roadLayer",
+          "offset": 588,
+          "row_major": false,
+          "type": "int"
         }
       ],
       "name": "TerrainFrameUBO_std140",
@@ -1318,7 +1369,7 @@
           "name": "coverage",
           "offset": 144,
           "row_major": false,
-          "type": "_1503"
+          "type": "_3131"
         }
       ],
       "name": "MoverShadowFrame_std140",
@@ -1335,7 +1386,7 @@
           "name": "shDiffuse",
           "offset": 0,
           "row_major": false,
-          "type": "_937"
+          "type": "_1365"
         },
         {
           "array": [],
@@ -1371,7 +1422,7 @@
           "name": "sunAuthFromLive",
           "offset": 192,
           "row_major": false,
-          "type": "_940"
+          "type": "_1368"
         },
         {
           "array": [],

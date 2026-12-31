@@ -19,9 +19,25 @@
     },
     {
       "array": [],
+      "binding": 5,
+      "class": "textures",
+      "name": "u_shoreFoam",
+      "set": 0,
+      "type": "sampler2D"
+    },
+    {
+      "array": [],
       "binding": 6,
       "class": "textures",
       "name": "u_matNormalArray",
+      "set": 0,
+      "type": "sampler2DArray"
+    },
+    {
+      "array": [],
+      "binding": 9,
+      "class": "textures",
+      "name": "u_litter",
       "set": 0,
       "type": "sampler2DArray"
     },
@@ -112,6 +128,14 @@
       "name": "moverShadowMap",
       "set": 0,
       "type": "sampler2D"
+    },
+    {
+      "array": [],
+      "binding": 30,
+      "class": "textures",
+      "name": "u_airfieldCracks",
+      "set": 0,
+      "type": "sampler2DArray"
     },
     {
       "array": [],
@@ -278,7 +302,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_15466"
+          "type": "_30919"
         }
       ],
       "name": "poolLights",
@@ -335,7 +359,7 @@
           "name": "sunRows",
           "offset": 0,
           "row_major": false,
-          "type": "_12407"
+          "type": "_25052"
         }
       ],
       "name": "SunMaterialRows",
@@ -362,7 +386,7 @@
     },
     {
       "binding": 3,
-      "block_size": 36,
+      "block_size": 8252,
       "members": [
         {
           "array": [],
@@ -437,13 +461,49 @@
           "type": "float"
         },
         {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunEdgeFlags",
+          "offset": 36,
+          "row_major": false,
+          "type": "uint"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunMoverMaskMinZ",
+          "offset": 40,
+          "row_major": false,
+          "type": "float"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunMoverMaskSun",
+          "offset": 44,
+          "row_major": false,
+          "type": "_24827"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunMoverMask",
+          "offset": 60,
+          "row_major": false,
+          "type": "_24829"
+        },
+        {
           "array": [
             0
           ],
           "array_stride": 4,
           "matrix_stride": null,
           "name": "sunWaterOcc",
-          "offset": 36,
+          "offset": 8252,
           "row_major": false,
           "type": "uint"
         }
@@ -475,7 +535,7 @@
   "ubos": [
     {
       "binding": 0,
-      "block_size": 580,
+      "block_size": 592,
       "members": [
         {
           "array": [],
@@ -1484,6 +1544,33 @@
           "offset": 576,
           "row_major": false,
           "type": "int"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "snowLayer",
+          "offset": 580,
+          "row_major": false,
+          "type": "int"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "snowGround",
+          "offset": 584,
+          "row_major": false,
+          "type": "int"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "roadLayer",
+          "offset": 588,
+          "row_major": false,
+          "type": "int"
         }
       ],
       "name": "TerrainFrameUBO_std140",
@@ -1554,7 +1641,7 @@
           "name": "coverage",
           "offset": 144,
           "row_major": false,
-          "type": "_1536"
+          "type": "_3208"
         }
       ],
       "name": "MoverShadowFrame_std140",
@@ -1571,7 +1658,7 @@
           "name": "shDiffuse",
           "offset": 0,
           "row_major": false,
-          "type": "_970"
+          "type": "_1443"
         },
         {
           "array": [],
@@ -1607,7 +1694,7 @@
           "name": "sunAuthFromLive",
           "offset": 192,
           "row_major": false,
-          "type": "_973"
+          "type": "_1446"
         },
         {
           "array": [],

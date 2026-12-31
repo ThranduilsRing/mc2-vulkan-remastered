@@ -437,7 +437,7 @@
     },
     {
       "binding": 0,
-      "block_size": 588,
+      "block_size": 592,
       "members": [
         {
           "array": [],
@@ -1462,6 +1462,15 @@
           "matrix_stride": null,
           "name": "snowGround",
           "offset": 584,
+          "row_major": false,
+          "type": "int"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "roadLayer",
+          "offset": 588,
           "row_major": false,
           "type": "int"
         }

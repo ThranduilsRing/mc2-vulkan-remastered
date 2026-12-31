@@ -17,7 +17,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_91"
+          "type": "_119"
         }
       ],
       "name": "StructuredBuffer",
@@ -36,7 +36,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_539"
+          "type": "_678"
         }
       ],
       "name": "StructuredBuffer",
@@ -55,7 +55,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_609"
+          "type": "_749"
         }
       ],
       "name": "RWStructuredBuffer",
@@ -79,13 +79,32 @@
       ],
       "name": "RWStructuredBuffer",
       "set": 0
+    },
+    {
+      "binding": 5,
+      "block_size": 0,
+      "members": [
+        {
+          "array": [
+            0
+          ],
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "row_major": false,
+          "type": "float"
+        }
+      ],
+      "name": "StructuredBuffer",
+      "set": 0
     }
   ],
   "stage": "comp",
   "ubos": [
     {
       "binding": 3,
-      "block_size": 96,
+      "block_size": 112,
       "members": [
         {
           "array": [],
@@ -140,6 +159,15 @@
           "offset": 80,
           "row_major": false,
           "type": "ivec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "shore",
+          "offset": 96,
+          "row_major": false,
+          "type": "vec4"
         }
       ],
       "name": "WaterCullParams_std140",
