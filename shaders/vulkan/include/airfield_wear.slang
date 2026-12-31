@@ -1,7 +1,8 @@
 // airfield_wear.slang -- wear mask of mc2_01's abandoned airfield. ONE source for the CPU (RenderCore/AirfieldWear.h includes this file)
 // and the ground shader (terrain/concrete_detail.slang): grass blades, soil and cracks fall on the same places.
 // Scalar float / uint code only, so it is valid C++ and Slang. Units: world units (5 = 1 m). d = distance inward from the nearest
-// edge of concrete or road (0 outside). No sin-based noise: an integer hash.
+// edge of concrete or road (0 outside). No sin-based noise: a float hash
+// whose steps round alike on both sides (awMul, awAdd).
 #ifndef MC2_AIRFIELD_WEAR_SLANG
 #define MC2_AIRFIELD_WEAR_SLANG
 #ifndef AW_FN
@@ -23,13 +24,26 @@ AW_FN float awMax(float a, float b) { return a > b ? a : b; }
 AW_FN float awMin(float a, float b) { return a < b ? a : b; }
 AW_FN float awMix(float a, float b, float t) { return a + (b - a) * t; }
 
+// One multiply, one add, never fused or regrouped by a driver: awHash is floor()ed and compared on both sides, so both must round alike.
+// slangc drops `precise`, hence the instructions. The C++ build has no fused multiply-add (cmake/Mc2SimFpContract.cmake).
+#ifdef __cplusplus
+AW_FN float awMul(float a, float b) { return a * b; }
+AW_FN float awAdd(float a, float b) { return a + b; }
+#else
+float awMul(float a, float b) {
+    return spirv_asm { %r : $$float = OpFMul $a $b; OpDecorate %r NoContraction; result : $$float = OpCopyObject %r; };
+}
+float awAdd(float a, float b) {
+    return spirv_asm { %r : $$float = OpFAdd $a $b; OpDecorate %r NoContraction; result : $$float = OpCopyObject %r; };
+}
+#endif
+
 AW_FN float awHash(int x, int y, int seed) {
     // float arithmetic only: integer multiplies run at a quarter of the rate on the GPU, and the noise was most of the cost
-    float a = float(x) * 0.1031f, b = float(y) * 0.1030f, c = float(seed) * 0.0973f;
+    float a = awMul(float(x), 0.1031f), b = awMul(float(y), 0.1030f), c = awMul(float(seed), 0.0973f);
     a -= floor(a); b -= floor(b); c -= floor(c);
-    float k = a * (c + 31.32f) + b * (b + 31.32f) + c * (a + 31.32f);
-    a += k; b += k; c += k;
-    float h = (a + b) * c;
+    float k = awAdd(awAdd(awMul(a, awAdd(c, 31.32f)), awMul(b, awAdd(b, 31.32f))), awMul(c, awAdd(a, 31.32f)));
+    float h = awMul(awAdd(awAdd(a, k), awAdd(b, k)), awAdd(c, k));
     return h - floor(h);
 }
 
