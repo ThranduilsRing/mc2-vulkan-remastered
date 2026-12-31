@@ -331,6 +331,8 @@ constexpr int MM_MSG_ENCYCLOPEDIA = 96;
 constexpr int MM_MSG_EXIT = 97;
 constexpr int MM_MSG_SINGLE_MISSION = 98;
 constexpr int MM_MSG_LEGAL = 99;
+constexpr int MM_MSG_MODS = 101;
+constexpr int MM_MSG_UPDATE = 102;
 
 extern volatile bool mc2IsInMouseTimer;
 extern volatile bool mc2IsInDisplayBackBuffer;
@@ -393,55 +395,29 @@ mcui::MenuWindow::~MenuWindow()
 
 bool mcui::menuButton(const char* label) { return button(label, {}); }
 
-namespace {
-// Like BACK TO COMPANY, only the last frame's drawn entries can take a click. Capture the press through release,
-// including a drag off the button, before the menu's click-outside handler gets a chance to act.
-struct MenuEntry {
-    mc2::chrome::Box box{};
-    bool hot = false, held = false;
-    double since = 0;
-
-    bool over() const {
-        const auto mouse = ImGui::GetIO().MousePos;
-        return box.contains(mouse.x, mouse.y);
+// The rows of the menu list. UPDATE joins them, above EXIT, while there is one to show; the others then move closer together.
+static void layoutMenuRows(MainMenu& menu, const std::string& update, bool title)
+{
+    static constexpr const char* kRows[] = {"start_new_campaign", "load_game", "save_game", "multiplayer", "skirmish", "options",
+        "encyclopedia", "mods", "return_to_game", "editor", "update", "exit"};
+    const std::string page = "game.mcl_mm.button.";
+    // Mods are chosen on the title menu only, not over a running campaign.
+    menu.setDefsElementDisabled(page + "mods", !title);
+    menu.setDefsElementHelpReason(page + "mods", title ? "Switch mods on or off and import campaigns." : "Return to the title menu to change mods.");
+    menu.setDefsElementHelpReason(page + "update", "A new version is ready to download.");
+    menu.setDefsElementVisible(page + "update", !update.empty());
+    if (!update.empty()) {
+        menu.setDefsElementText(page + "update", update);
+        menu.setDefsElementTextColor(page + "update", 0xffffffff);
     }
-    bool takeClick(void (*open)()) {
-        if (!box.w || !ImGui::GetCurrentContext()) { held = hot = false; return false; }
-        if (!held && userInput->isLeftClick() && over()) {
-            held = true;
-            since = ImGui::GetTime();
-            userInput->clearLeftClick();
-            mc2::gui::playSound(LOG_VIDEOBUTTONS);
-        }
-        if (!held) return false;
-        if (userInput->getMouseLeftButtonState() != MC2_MOUSE_DOWN) {
-            held = false;
-            if (userInput->leftMouseReleased() && over()) open();
-        }
-        return true;
+    const int count = update.empty() ? 11 : 12, height = update.empty() ? 28 : 26;
+    int row = 0;
+    for (const char* name : kRows) {
+        if (update.empty() && std::string_view(name) == "update") continue;
+        const int y = 122 + ((365 - height) * row++ + (count - 1) / 2) / (count - 1);   // the frame's opening: 122..487
+        menu.setDefsElementRect(page + name, 274, y, 256, height);
+        menu.setDefsElementRect(page + name, 274, y, 256, height, true);
     }
-    void draw(MainMenu& menu, const char* row, const char* text, bool bright) {
-        float x, y, w, h;
-        if (!ImGui::GetCurrentContext() || !menu.getDefsElementScreenRect(row, x, y, w, h)) return;
-        // Text0 occupies the upper right. The left opening spans x=21..211 on the 800-wide page.
-        // Inset both edges by eight and align with SAVE GAME and MULTIPLAYER below the top frame.
-        const float sx = w / 256.f, origin = x - 274 * sx;
-        const float left = std::round(origin + 29 * sx), right = std::round(origin + 203 * sx);
-        box = {left, std::round(y), right - left, std::round(y + h) - std::round(y)};
-        if (suppressMenuUpdate) held = false;   // a notice appeared during the press
-        const bool hover = !suppressMenuUpdate && over();
-        if (hover && !hot && !held) {
-            since = ImGui::GetTime();
-            mc2::gui::playSound(LOG_DIGITALHIGHLIGHT);
-        }
-        hot = hover;
-        // Hold the update offer at the bright first highlight frame until the pointer starts its normal animation.
-        const float highlight = hover ? static_cast<float>(ImGui::GetTime() - since) : (bright ? 0.f : -1.f);
-        if (!menu.drawDefsButtonArt(row, box.x, box.y, box.w, box.h, text, 0, hover && held, highlight))
-            box = {};
-    }
-};
-MenuEntry modsEntry, updateEntry;
 }
 
 void SplashIntro::init()
@@ -623,7 +599,6 @@ void MainMenu::end()
 	mc2::modsmenu::closeWindow();
 	mc2::update::menu::setWindowOpen(false);
 	suppressMenuUpdate = false;
-	modsEntry = updateEntry = {};
 
 }
 
@@ -765,6 +740,12 @@ int	MainMenu::handleMessage( unsigned long what, unsigned long who )
 		case 100:
             game_editor::enter(true);
             return 1;
+		case MM_MSG_MODS:
+			if ( bDrawBackground ) mc2::modsmenu::openWindow();
+			return 1;
+		case MM_MSG_UPDATE:
+			mc2::update::menu::setWindowOpen(true);
+			return 1;
 		case MM_MSG_NEW_CAMPAIGN:
 			if ( MPlayer )
 			{
@@ -1016,8 +997,6 @@ void MainMenu::update()
         return;
     }
     if (coopOpen || suppressMenuUpdate) return;
-    if (modsEntry.takeClick(mc2::modsmenu::openWindow) ||
-        updateEntry.takeClick([] { mc2::update::menu::setWindowOpen(true); })) return;
     if (LogisticsData::instance && LogisticsData::instance->careerTrip && !introMovie && !bHostLeftDlg &&
         (mc2::career::returnsNow(LogisticsData::instance->careerTrip, bDrawBackground) || (tripEntryDrawn && CareerDialog::entryClicked(*this))))
     {
@@ -1916,7 +1895,7 @@ static void menuShotLastDone(mc2::czstring, bool ok, int w, int h)
 void MainMenu::render()
 {
 	tripEntryDrawn = false;
-	modsEntry.box = updateEntry.box = {};
+	layoutMenuRows(*this, bDrawBackground ? mc2::update::menu::buttonLabel() : std::string(), bDrawBackground);
 	const bool windowWasOpen = std::exchange(suppressMenuUpdate, false);
 	gos_SetUiCanvasActive( !introMovie );
     if (ImGui::GetCurrentContext()) ImGui::GetIO().MouseDrawCursor = true;
@@ -2098,9 +2077,6 @@ void MainMenu::render()
 		{
 			if (mc2::update::menu::draw(!mc2::modsmenu::isOpen())) gos_TerminateApplication();
 			if (!suppressMenuUpdate) mc2::modsmenu::drawWindow();
-			modsEntry.draw(*this, "game.mcl_mm.button.save_game", "MODS", false);
-			const auto& label = mc2::update::menu::buttonLabel();
-			if (!label.empty()) updateEntry.draw(*this, "game.mcl_mm.button.multiplayer", label.c_str(), true);
 			if (mc2::career::previewEnabled() && CareerDialog::init())
 			{
 				CareerDialog::drawEntry(*this, textObjects[1].font.getTempHandle());
