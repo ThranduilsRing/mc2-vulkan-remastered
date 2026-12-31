@@ -1,5 +1,6 @@
 #include "doctest.h"
 #include "../../GuiRuntime/AutoQuality.h"
+#include "../../Gates/ground_looks.h"
 #include <string>
 #include <vector>
 
@@ -232,5 +233,16 @@ TEST_CASE("auto quality/Apple automatic Grass is off, player choice wins and sur
     mo::RenderOptions lowSaved; mc2::options::cfg::loadFromText(lowSaved, lowCfg); mo::publish(lowSaved);
     CHECK(mo::lowCost()); CHECK(lowSaved.grass); CHECK(mo::terrainLadder(2)); CHECK(mo::terrainImages());
     lowCfg = mc2::options::cfg::set(lowCfg, *g, "FALSE"); mc2::options::cfg::loadFromText(lowSaved, lowCfg); mo::publish(lowSaved); CHECK_FALSE(mo::terrainLadder(2));
+    mo::g_device = {};
+}
+
+TEST_CASE("auto quality/a mission loaded on Low still loads the ground layers a raised budget needs, except on a weak card") {
+    mo::RenderOptions low;
+    low.baseQuality = 1;
+    mo::publish(low);
+    mo::setDevice(dev("RX 7900 XTX", 2, 24560, true));
+    CHECK((mo::leanGround() && mo::loadEarthLayers()));
+    mo::setDevice(dev("GTX 1050", 2, 2048, false));
+    CHECK_FALSE(mo::loadEarthLayers());
     mo::g_device = {};
 }

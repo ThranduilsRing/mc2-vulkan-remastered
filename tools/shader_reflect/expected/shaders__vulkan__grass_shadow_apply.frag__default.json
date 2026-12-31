@@ -1,0 +1,25 @@
+{
+  "defines": [],
+  "descriptors": [
+    {
+      "array": [],
+      "binding": 0,
+      "class": "separate_images",
+      "name": "shadowMask",
+      "set": 0,
+      "type": "texture2D"
+    }
+  ],
+  "outputs": [
+    {
+      "location": 0,
+      "name": "entryPointParam_main",
+      "type": "vec4"
+    }
+  ],
+  "shader": "shaders/vulkan/grass_shadow_apply.frag",
+  "ssbos": [],
+  "stage": "frag",
+  "ubos": [],
+  "variant": "default"
+}

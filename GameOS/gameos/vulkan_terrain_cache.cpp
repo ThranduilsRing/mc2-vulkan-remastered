@@ -271,7 +271,8 @@ TerrainCacheBake terrainCacheUpdate(TerrainIsland* s, const Mc2TerrainTier1Feed&
     soft.add(s->heightVersionCopied, s->cementVersionCopied, s->visualHeightVersionCopied,
              s->cementVersionImported, s->materialSurfaceVersion, s->materialTypesVersion, s->materialControlVersion,
              s->materialCoverageVersion, s->materialTexture.view(), s->matNormalVersionImported, s->matNormalTexture.view(),
-             s->bakedDetailVersion, s->forestTreeVersionImported);
+             s->bakedDetailVersion, s->forestTreeVersionImported,
+             s->cementTexture.view(), s->bakedDetailTexture.view());   // a tile baked from the placeholder is baked again when the array lands
     {
         EnvironmentUBO env;
         mc2::environment::fillGpu(visualTuning_environment(), mc2SceneLightScale(), env,

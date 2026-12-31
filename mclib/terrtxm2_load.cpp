@@ -255,7 +255,7 @@ long TerrainColorMap::init (char *fileName)
 					: decltype(mc2::textures::loadCookedSidecar(detailPath)){};
 				MC2_LOAD_SCOPE("materialArrays.loadCookedNormals");
 				// MC2_SNOW_LOOK: three snow layers on top, and only on the maps looked at; everywhere else the picture is today's.
-				std::vector<RenderCore::KtxImage> cooked(mc2::options::snowLook() && mc2::options::snowMap() ? 11 : 8);
+				std::vector<RenderCore::KtxImage> cooked(mc2::options::loadSnowLayers() ? 11 : 8);
 				FullPathFileName grassPath, dirtPath;
 				grassPath.init(texturePath, normalNames[1], ".tga");
 				dirtPath.init(texturePath, normalNames[2], ".tga");
@@ -325,7 +325,7 @@ long TerrainColorMap::init (char *fileName)
 						}
 						MC2_LOAD_SCOPE("materialArrays.bakedDetail.set");
 						// GroundRockLook bit 1024: layers 10..12 = stony earth for bare slopes; a missing file -> a copy of the dirt layer.
-						if (layers.size() == 10 && (mc2::options::groundLook() & 1024) != 0) {
+						if (layers.size() == 10 && mc2::options::loadEarthLayers()) {
 							for (const int dirt : {1, 5, 9}) {
 								std::optional<RenderCore::KtxImage> earth =
 									mc2::textures::loadCookedSidecar(std::string("data/terrain_layers/baked_earth/") + kBaked[dirt] + ".tga");

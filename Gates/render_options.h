@@ -532,12 +532,14 @@ inline int textureTier() { return resolveTextureTier(current().textureQuality, g
 inline int g_appliedShadowQuality = -1;
 inline int costShadowQuality() { return g_appliedShadowQuality >= 0 ? g_appliedShadowQuality : current().shadowQuality; }
 inline bool lowCost() { return current().baseQuality < 2 || costShadowQuality() == 0; }
-inline bool leanGround() {
+// The device alone, whatever the settings: such a card never gets the full ground without a hand-set switch.
+inline bool leanDevice() {
     const auto& d = g_device;
     const bool deck = d.vendorId == 0x1002 && (d.deviceId == 0x163F || d.deviceId == 0x1435);
-    return lowCost() || (d.known && (d.apple || deck || d.type == 4 ||
-        ((d.unifiedMemory ? d.vramBytes / 4 : d.vramBytes) >> 20) < 2900));
+    return d.known && (d.apple || deck || d.type == 4 ||
+        ((d.unifiedMemory ? d.vramBytes / 4 : d.vramBytes) >> 20) < 2900);
 }
+inline bool leanGround() { return lowCost() || leanDevice(); }
 inline int groundLook() { return !current().groundRockExplicit && leanGround() ? 0 : current().groundRockLook; }
 // Terrain cost ladder bit test (see RenderOptions::terrainLadder); the lean presets pay only for what TerrainLowKeep keeps (default none).
 // Apple GPUs keep the tier's ladder (61) and its images even on a Low/Potato preset (an 8 GB M1 starts on Low), so the Grass row still governs
