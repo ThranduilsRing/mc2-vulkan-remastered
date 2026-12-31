@@ -243,14 +243,6 @@ void drawWindow() {
     if (!loaded) reload();
     const auto* viewport = ImGui::GetMainViewport();
     const float layoutScale = std::max(1.f, viewport->WorkSize.y / 1080.f);
-    int canvasX = 0, canvasY = 0, canvasW = static_cast<int>(viewport->WorkSize.x), canvasH = static_cast<int>(viewport->WorkSize.y);
-    gos_ComputeUiCanvasBox(canvasW, canvasH, &canvasX, &canvasY, &canvasW, &canvasH);
-    {   // start inside the visible UI canvas, not in the letterbox bar or at the default offset
-        const float margin = 12 * layoutScale;
-        ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + canvasX + margin, viewport->WorkPos.y + canvasY + margin), ImGuiCond_FirstUseEver);
-        ImGui::SetNextWindowSize(ImVec2(std::min(520 * layoutScale, std::max(100.0f, canvasW - 2 * margin)),
-            std::min(380 * layoutScale, std::max(100.0f, canvasH - 2 * margin))), ImGuiCond_FirstUseEver);
-    }
     mcui::MenuWindow window("Mods");
     ImGui::SameLine();
     if (mcui::menuButton("Close")) windowOpen = false;

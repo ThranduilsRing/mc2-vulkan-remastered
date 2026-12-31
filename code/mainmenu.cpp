@@ -378,6 +378,8 @@ mcui::MenuWindow::MenuWindow(const char* title, float width)
         // Leave room for the Mods checkboxes even with enlarged interface text.
         const float w = std::min(16 * ImGui::GetFontSize() + 36 * scale, v->WorkSize.x * .94f);
         ImGui::SetNextWindowSizeConstraints({w, 0}, {v->WorkSize.x, v->WorkSize.y});
+        ImGui::SetNextWindowSize({std::max(w, v->WorkSize.x * .42f), v->WorkSize.y * .7f}, ImGuiCond_Appearing);
+        ImGui::SetNextWindowPos({v->WorkPos.x + v->WorkSize.x * .5f, v->WorkPos.y + v->WorkSize.y * .5f}, ImGuiCond_Appearing, {.5f, .5f});
     }
     ImGui::Begin(title, nullptr, flags);
     const auto p = ImGui::GetWindowPos(), z = ImGui::GetWindowSize();
