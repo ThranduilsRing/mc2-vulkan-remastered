@@ -304,7 +304,8 @@ S041c | mods/remastered-trees/LICENSES.txt -> 0
 S041d | tools/mc2texcook/ground_look_inputs.txt -> 0
   Poly Haven scans, CC0 1.0 Universal (https://polyhaven.com/a/<name>). Airfield: gravel_concrete_03, asphalt_04, asphalt_02,
   aerial_asphalt_01, concrete_debris, withered_grass, winter_leaves, concrete_floor_01; ambientCG Concrete044C and Concrete044D, CC0. Snow: snow_field_aerial, snow_02,
-  snow_03. Slopes: rocky_trail, brown_mud_02. Forest floor: forest_leaves_04, forest_leaves_03. Stones: rock_boulder_dry, rock_08, rock_05, rock_04, rock_boulder_cracked, rock_face_03,
+  snow_03. Slopes: rocky_trail, brown_mud_02. Open ground: coast_sand_01, aerial_grass_rock, sparse_grass, brown_mud_02, rocky_terrain_02, rocks_ground_09,
+  forest_ground_04. Forest floor: forest_leaves_04, forest_leaves_03. Stones: rock_boulder_dry, rock_08, rock_05, rock_04, rock_boulder_cracked, rock_face_03,
   rock_ground, leafy_grass, dirt_floor, brown_mud_rocks_01, withered_grass. The stone meshes are our own.
 S041e | data/art/CREDITS-mech-bay-hall.txt -> 0
   Own render; Poly Haven hangar_concrete_floor, metal_plate, metal_plate_02, box_profile_metal_sheet, CC0 1.0 Universal.
