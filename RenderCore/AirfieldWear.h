@@ -6,6 +6,7 @@
 #pragma once
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 
 namespace mc2airfield {
 using std::abs;
@@ -14,6 +15,19 @@ using std::sqrt;
 using uint = std::uint32_t;
 #define AW_FN inline
 #define AW_OUTF float&
+#include "../shaders/vulkan/include/airfield_sites.slang"
+// One paved rectangle per mission; the shader picks the same one by uT.concreteDetail bits 128..512 (terrain/concrete_detail.slang).
+struct AwSite { float x0, y0; int nx, ny; };
+inline constexpr AwSite kAwSites[] = {AW_SITES};
+inline constexpr const char* kAwMissions[] = {"mc2_01", "mc2_16", "mc2_14", "mc2_11", "mc2_m04", "mc2_m05", "mc2_06"};
+static_assert(std::size(kAwSites) == std::size(kAwMissions) && std::size(kAwSites) <= 8);
+inline int g_awSite = 0;   // written by mc2airfield::setMission
+#define AW_HOME (::mc2airfield::g_awSite == 0)   // mc2_01: its runways and dirt lie at fixed places
+#define AW_AMOUNT (::mc2airfield::g_awSite == AW_HALF_SITE ? 0.5f : 1.0f)
+#define AW_X0 (::mc2airfield::kAwSites[::mc2airfield::g_awSite].x0)
+#define AW_Y0 (::mc2airfield::kAwSites[::mc2airfield::g_awSite].y0)
+#define AW_NX (::mc2airfield::kAwSites[::mc2airfield::g_awSite].nx)
+#define AW_NY (::mc2airfield::kAwSites[::mc2airfield::g_awSite].ny)
 #include "../shaders/vulkan/include/airfield_wear.slang"
 #undef AW_OUTF
 #undef AW_FN

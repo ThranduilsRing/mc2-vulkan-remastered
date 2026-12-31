@@ -40,7 +40,7 @@ template<class Ubo> TerrainSpecKey terrainSpecKey(const Ubo& u, bool planar = fa
         u.detailReady, u.concreteDetail & ~32 & 3, u.visualMode, u.shorelineOn, u.shorelineHasMask}};
     TerrainSpecKey key{(uint64_t{static_cast<uint32_t>(u.csmDebugMode)} << 32) | (uint64_t{planar} << 24), formats};
     // Bit 64 (worn airfield) is not keyed: the shader tests it at run time, behind the mission mask (spec ID 49).
-    if (u.concreteDetail < 0 || (u.concreteDetail & ~(32 | 64)) > 31) return {uint64_t{1} << 25}; // only the known concrete flag bits are carried
+    if (u.concreteDetail < 0 || (u.concreteDetail & ~(32 | 64 | (7 << 7))) > 31) return {uint64_t{1} << 25}; // only the known concrete flag bits are carried
     for (unsigned i = 0; i < v.size(); ++i) {
         if (v[i] < 0 || v[i] > 3) return {uint64_t{1} << 25}; // generic preserves unsupported values
         // Both terrain fragments read ID 31 only inside shorelineOn == 1.

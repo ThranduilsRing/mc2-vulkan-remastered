@@ -50,6 +50,7 @@ extern bool g_terrainSandGround;   // mclib/terrain_init.cpp: sand map, bit 1024
 #include "vk_water_planar.h"
 #include "water_planar_terrain.h"
 #include "gos_vegetation.h"
+#include "../../RenderCore/AirfieldWear.h"   // mc2airfield::g_awSite
 
 
 // ===========================================================================
@@ -506,6 +507,7 @@ void fill_frame_ubo(TerrainIsland* s, const Mc2TerrainTier1Feed& feed,
     if (u.concreteDetail && g_terrainBiomeArid && g_terrainBiomeNoTalusBlocks) u.concreteDetail |= 16;   // bit 16: no scattered talus lumps
     if (u.concreteDetail && s->cliffDisplacementFlat && mc2::gate::get<"MC2_TERRAIN_TAP_CULL">()) u.concreteDetail |= 32;   // bit 32: no cliff displacement reads
     if (u.concreteDetail && s->concreteDetailWorn) u.concreteDetail |= 64;   // AIRFIELD-WORN (bit 64: worn pad/road layers + edge table)
+    if (u.concreteDetail & 64) u.concreteDetail |= mc2airfield::g_awSite << 7;   // bits 128..512: which mission's place the table lies over
     u.concreteDetailStrength = 0.15f;   // normal gain over the cooked 2K sets; tuned in a viewed RTS-zoom montage
     u.detailTiling   = feed.detailTiling;
     u.detailStrength = feed.detailStrength;

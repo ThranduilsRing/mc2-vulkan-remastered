@@ -25,6 +25,15 @@
 #define CD_LAYER_PAD  0
 #define CD_LAYER_ROAD 1
 
+#include "../include/airfield_sites.slang"
+static const int4 CD_SITES[] = {AW_SITES};
+#define CD_SITE CD_SITES[(uT.concreteDetail >> 7) & 7]   // the mission's own place
+#define AW_HOME ((uT.concreteDetail & (7 << 7)) == 0)     // mc2_01
+#define AW_AMOUNT (((uT.concreteDetail >> 7) & 7) == AW_HALF_SITE ? 0.5 : 1.0)
+#define AW_X0 float(CD_SITE.x)
+#define AW_Y0 float(CD_SITE.y)
+#define AW_NX CD_SITE.z
+#define AW_NY CD_SITE.w
 #include "../include/airfield_wear.slang"
 
 // One relief target for material-weight concrete, pads and adopted road art.
@@ -153,7 +162,7 @@ bool cdAirfieldWord(float2 wp, out uint word, out float2 f) {
     word = 0u; f = frac(float2(px, py));
     if (!(px >= 0.0 && py >= 0.0 && px < float(AW_NX) && py < float(AW_NY) && bufLength(uC_cementWordsF) >= 2 * plane + AW_NX * AW_NY)) return false;
     word = uC_cementWordsF[2 * plane + int(px) + int(py) * AW_NX];
-    return true;
+    return AW_HOME || word != 0u;   // not mc2_01: 0 = no worn pad here (country roads keep their asphalt)
 }
 
 // How much tree roots are at work at `wp` (the plane behind the airfield table); 0 off the table.
@@ -212,11 +221,12 @@ void cdRoadWear(float2 wp, float2 dx, float2 dy, float scanLum, inout float3 col
     color = lerp(float3(grey * 0.78) * float3(1.02, 1.0, 0.96), color * 0.8, 0.25 + 0.55 * paint);
     color *= max(1.0 + (scanLum - 1.0) * 0.6, 0.5) * (1.0 + 0.2 * (awNoise(wp.x, wp.y, 60.0, 124) - 0.5));
     if (paint > 0.0) color *= lerp(1.0, awNoise(wp.x, wp.y, 9.0, 73) > 0.55 ? 0.66 : 0.95, paint);
-    if (near2 <= 0.0) return;
-    float2 q = wp + (float2(awNoise(wp.x, wp.y, 11.0, 125), awNoise(wp.x, wp.y, 11.0, 126)) - 0.5) * 7.0;
-    float c = saturate((0.030 - abs(awNoise(q.x, q.y, 19.0, 127) - 0.5)) * 40.0);
-    c = max(c, saturate((0.6 - abs(q.y - floor(q.y / 32.0 + 0.5) * 32.0)) * 1.6) * saturate((awNoise(wp.x, wp.y, 37.0, 6) - 0.26) * 8.0));
-    color *= 1.0 - 0.5 * c * near2;
+    if (near2 > 0.0) {
+        float2 q = wp + (float2(awNoise(wp.x, wp.y, 11.0, 125), awNoise(wp.x, wp.y, 11.0, 126)) - 0.5) * 7.0;
+        float c = saturate((0.030 - abs(awNoise(q.x, q.y, 19.0, 127) - 0.5)) * 40.0);
+        c = max(c, saturate((0.6 - abs(q.y - floor(q.y / 32.0 + 0.5) * 32.0)) * 1.6) * saturate((awNoise(wp.x, wp.y, 37.0, 6) - 0.26) * 8.0));
+        color *= 1.0 - 0.5 * c * near2;
+    }
 }
 
 // One read of the crack texture (LAYOUT.md of the cook). dx, dy are the pixel's footprint from before any branch.
@@ -254,7 +264,7 @@ float cdSpot(float2 wp, out float2 at, out float hole) {
     float q = (length(d) + (awNoise(wp.x, wp.y, 6.0, 147) - 0.5) * min(r, 9.0)) / r;
     if (q >= 1.0) return 0.0;
     float tree = cdTree(c);
-    if (pick >= 0.04 + 0.5 * tree) return 0.0;   // in the open about one slab in 25
+    if (pick >= (0.04 + 0.5 * tree) * AW_AMOUNT) return 0.0;   // in the open about one slab in 25
     // four places of the asphalt layer where the net is dense
     int which = int(awHash(k.x, k.y, 144) * 3.999);
     at = (which == 0 ? float2(358.0, 40.0) : which == 1 ? float2(154.0, 85.0) : which == 2 ? float2(229.0, 213.0) : float2(354.0, 156.0)) + wp - c;
@@ -337,7 +347,7 @@ void cdApply(int layer, float2 wp, float2 dx, float2 dy, float3 L, float w, inou
                 flake = max(flake, saturate(tree * 1.5) * (0.6 + 0.1 * saturate(1.0 - aw.edge / 30.0)));
                 if (tree > 0.85 && awHash(int(floor(wp.x / 32.0)), int(floor(wp.y / 32.0)), 179) < 0.25)
                     flake = max(flake, 0.7);   // here and there a slab right at the trunks is far gone
-                flake *= 1.0 - saturate(spot * 3.0 - 0.5);  // inside a spot the net is what shows (and no third picture)
+                flake *= (1.0 - saturate(spot * 3.0 - 0.5)) * AW_AMOUNT;  // inside a spot the net is what shows (and no third picture)
             }
         }
     }
@@ -382,9 +392,10 @@ void cdApply(int layer, float2 wp, float2 dx, float2 dy, float3 L, float w, inou
         strength *= saturate(1.0 + (0.5 - d.height) * 1.2);
         // where the two runways' joint mappings meet, their lines would draw corners: faded out in the crossing
         strength *= lerp(0.15, 1.0, saturate((max(abs(wp.x - 3518.0), abs(wp.y + 577.0)) - 30.0) / 16.0));
+        strength *= AW_AMOUNT;
         core = saturate(m.r * 1.35) * strength;
         soft = m.g * (1.0 - core) * strength;
-        sprout = m.b * (-0.6 + 2.6 * d.height);
+        sprout = m.b * (-0.6 + 2.6 * d.height) * AW_AMOUNT;
         // a slab joint is a thin faint line: a quarter of the relief, no pale rim, gone where its stretch does not show
         if (padJoint > 0.0) {
             core = lerp(core, saturate(m.r * 1.35) * saturate(1.0 + (0.5 - d.height) * 1.2) * 0.42 * padVis, padJoint);
