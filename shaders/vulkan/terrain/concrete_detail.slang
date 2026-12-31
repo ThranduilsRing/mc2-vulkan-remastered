@@ -62,8 +62,8 @@ MaterialDetail cdEval(int layer, float2 wp, float2 dx, float2 dy) {
         // and not from far away, where both average to the same tone.
         float patches = 0.0, near2 = layer != 6 && layer != 7 && layer != CD_LAYER_PAD ?saturate((2.0 - min(length(dx), length(dy))) * 2.0) : 0.0;
         if (near2 > 0.0) patches = (awNoise(wp.x, wp.y, 29.0, 85) - 0.5) * 5.0 + 0.5;   // the grass and silt patches are small already
-        // the second reading only where it gets a share: below -.4 the heights cannot lift it past nothing
-        if (near2 > 0.0 && patches > -0.4) {
+        // the second reading only where it can get a share: its height is at most 1, so this is the most the share below can be
+        if (near2 > 0.0 && patches + (1.0 - a.z) * 1.5 > 0.0) {
             float kb = kScale * 1.382;   // the second reading smaller, so neither lies over 1.3 times the scan's true size
             float4 b = u_concreteDetail.SampleGrad(float3(mul(turnB, q) * kb + float2(0.37, 0.61), float(layer)), mul(turnB, dx) * kb, mul(turnB, dy) * kb);
             b.xy = 0.5 + mul(turnB, b.xy - 0.5);
