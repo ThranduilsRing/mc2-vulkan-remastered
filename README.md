@@ -11,7 +11,7 @@
 
 **MechCommander 2, rebuilt on a new Vulkan engine. Same missions, same rules, free to play.**
 
-[Download](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest) · [Install guide](docs/STARTER-GUIDE.md) · [What's new](docs/release-notes/0.2.2.md) · [Known issues](docs/release-notes/0.2.1.md#known-issues) · [Modding](#modding) · [Build it yourself](#build-it-yourself) · [Discussions](https://github.com/ThranduilsRing/mc2-vulkan-remastered/discussions)
+[Download](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest) · [Install guide](docs/STARTER-GUIDE.md) · [What's new](docs/release-notes/0.2.2.md) · [Known issues](docs/release-notes/0.2.2.md#known-issues) · [Modding](#modding) · [Build it yourself](#build-it-yourself) · [Discussions](https://github.com/ThranduilsRing/mc2-vulkan-remastered/discussions)
 
 </div>
 
@@ -45,11 +45,23 @@ MechCommander 2 Remastered is a free, rebuilt game engine for the 2001 tactical 
 |---|---|---|
 | Play the original campaign | Install the base files and the update, run `mc2.exe`, choose New Campaign | [Install guide](docs/STARTER-GUIDE.md) |
 | Play community campaigns | Also download the two campaign zips; they hold the community campaigns, picked in New Campaign | [Release page](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest), [Modding](#modding) |
-| Play with a gamepad | Plug it in and rebind buttons on the Controls page in Options (new in 0.2.0, not tested with a real controller yet) | [0.2.0 notes](docs/release-notes/0.2.0.md#interface) |
+| Play with a gamepad | Plug it in and rebind buttons on the Controls page in Options; it works in pilot mode and the tactical view | [0.2.0 notes](docs/release-notes/0.2.0.md#interface) |
 | Play two together over the internet or a home network (experimental) | Both PCs need the same version, the same mods and the same operating system; open Multiplayer, choose a name, and open or join a match | [0.2.2 notes](docs/release-notes/0.2.2.md) |
-| Use mechs from your own BattleTech (2018) or MechWarrior 5 | Open the Mods window and use the import tool (Windows, experimental; the game is not included) | [0.2.0 notes](docs/release-notes/0.2.0.md#modding-and-editor) |
+| Use mechs from your own BattleTech (2018) or MechWarrior 5, or campaigns from your own MechCommander 1 or MechWarrior 4: Mercenaries | Open the Mods window and use the import tool (Windows, experimental; the games are not included) | [0.2.0 notes](docs/release-notes/0.2.0.md#modding-and-editor) |
 | Make a mod | Start with the modding guide | [Modding guide](docs/modding-guide.md), [Modding](#modding) |
 | Build it yourself | Clone the repo and build with Ninja | [Build it yourself](#build-it-yourself) |
+
+## New in 0.2.2
+
+- **High-resolution trees on every map.** Leaves move and trees fall.
+- **New ground:** grass, bushes and undergrowth, pebbles and rocks, leaves on the forest floor, snow that lies where wind and sun leave it, and a worn airfield in the first mission.
+- **Internet co-op (experimental):** pick a name, open a match, wait together in a room and play again. If the two PCs can't reach each other, the match goes through a relay.
+- **Update button:** the main menu shows new versions and can install them. Saves, options and mods stay.
+- **Calmer screens:** a dark hangar in the mech bay, fewer lines and boxes in the menus, and values you can type.
+- **Steam Deck and other 16:10 screens:** menus fill the screen, and a fresh install picks fitting settings.
+- **MIT license** for our own code.
+
+Weak graphics cards start with the old trees and ground; you can turn the new ones on in the graphics options. All changes, fixes and known issues are in the [0.2.2 notes](docs/release-notes/0.2.2.md).
 
 ## What is new against the original
 
@@ -62,7 +74,7 @@ MechCommander 2 Remastered is a free, rebuilt game engine for the 2001 tactical 
 - Pilot mode: drive a mech yourself (F8), on by default in single-player missions.
 - Gamepad support, a new Options page for controls, and a game speed that is remembered.
 - [Accessibility options](https://thranduilsring.github.io/mc2-vulkan-remastered/accessibility/): colour-blind map colours, map shapes, fewer flashes, larger text and health bars, radio subtitles, mono audio, quarter speed, automatic pauses, and menus by keyboard. All off by default.
-- High-resolution trees on every map, with grass, brush, pebbles and rocks on the ground (new in 0.2.2). How the trees are drawn: [a live paper on full-detail trees](https://thranduilsring.github.io/mc2-vulkan-remastered/twig-trees/).
+- High-resolution trees on every map, with grass, brush, pebbles and rocks on the ground. How the trees are drawn: [a live paper on full-detail trees](https://thranduilsring.github.io/mc2-vulkan-remastered/twig-trees/).
 - A Mods button on the main menu, community campaigns in an optional download, and an experimental import tool for your own MechCommander 1 or MechWarrior 4: Mercenaries campaigns and for BattleTech (2018) or MechWarrior 5 mechs (Windows).
 - Linux and Apple Silicon Mac packages (experimental).
 
@@ -97,7 +109,7 @@ A fully rebuilt game engine for MechCommander 2, playable on Windows 10, Windows
 
 This is a hobby/passion project, free of charge, and I am using it to learn about render engines. I am continually optimizing and building - I have implemented some of the latest Vulkan features.
 
-Multiplayer co-op is in the main menu as an experimental feature; matches between two PCs are still being tested.
+Multiplayer co-op is in the main menu as an experimental feature. Two PCs can play one stock mission together, over a home network or the internet.
 
 Some features I have added: fast weapons, especially PPCs (no bending PPCs); splash damage on soft targets from missiles (mostly infantry); the ability to change sim speed, 0.25x - 4x. I have also spent significant time getting the existing community campaigns (~35 campaigns, plus variations) playable.
 
