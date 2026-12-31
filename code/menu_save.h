@@ -124,7 +124,8 @@ inline std::string variantName(std::string_view typed, size_t maxLen, const std:
 }
 
 // The playthrough the running campaign belongs to, kept in the "Playthrough" key of its saves' [General] block. A new campaign gets a new
-// id. A load keeps the saved id or starts a new one for a legacy save.
+// id, a load takes the save's. A save from before the key has none until its first after-mission save: it cannot prove that it owns an
+// existing one, so that save takes a free name, and loading alone changes nothing in the next save.
 inline std::string campaignPlaythrough;
 
 inline std::string newPlaythroughId()
@@ -132,6 +133,12 @@ inline std::string newPlaythroughId()
     std::random_device device;
     const auto now = static_cast<std::uint64_t>( std::chrono::system_clock::now().time_since_epoch().count() );
     return std::format( "{:016x}", ( static_cast<std::uint64_t>( device() ) << 32 | device() ) ^ now );
+}
+
+inline const std::string& playthroughForAutosave()
+{
+    if ( campaignPlaythrough.empty() ) campaignPlaythrough = newPlaythroughId();
+    return campaignPlaythrough;
 }
 
 struct AutosaveOwner { std::string campaign, mod; bool present = false, marked = false, error = false; std::string playthrough; };

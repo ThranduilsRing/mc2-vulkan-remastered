@@ -301,7 +301,7 @@ std::string mc2::saveMissionResult( std::string base, bool won )
 	CharLower( base.data() );
 	const auto choose = [&] {
 		return autosaveName( base, won, LogisticsData::instance->getCampaignName(),
-			PlayerFrontEnd::saveModField( PlayerFrontEnd::activeModId() ), readOwner, campaignPlaythrough );
+			PlayerFrontEnd::saveModField( PlayerFrontEnd::activeModId() ), readOwner, playthroughForAutosave() );
 	};
 	const auto target = choose();
 	if ( target.name.empty() ) return kSaveFailedText;

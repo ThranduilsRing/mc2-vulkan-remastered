@@ -572,9 +572,7 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 	layoutNotes = std::move(savedNotes);
 
 	file.seekBlock("General");
-	mc2::campaignPlaythrough = objective_text::readPlain( file, "Playthrough" ).value_or( std::string() );
-	if ( mc2::campaignPlaythrough.empty() ) // An old save cannot prove ownership of any existing autosave.
-		mc2::campaignPlaythrough = mc2::newPlaythroughId();
+	mc2::campaignPlaythrough = objective_text::readPlain( file, "Playthrough" ).value_or( std::string() );   // "" for a save from before the key; its next after-mission save starts one
 	long pilotCount = 0, inventoryCount = 0;
 	file.readIdLong( "PilotCount", pilotCount );
 	file.readIdLong( "InventoryCount", inventoryCount );

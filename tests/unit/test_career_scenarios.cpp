@@ -1011,7 +1011,7 @@ TEST_CASE("S34 stock campaign: a save of a finished campaign without a career lo
     CHECK_FALSE(data.campaignOver());   // load() clamps the group, as on origin/main
 }
 
-TEST_CASE("1789 playthrough: a campaign save keeps its id and a legacy save gets a fresh one") {
+TEST_CASE("1789 playthrough: a campaign save keeps its id and a legacy save gets a fresh one with its first after-mission save") {
     SCENARIO_WORLD();
     const std::string first = mc2::campaignPlaythrough;
     std::filesystem::create_directories(savePath);
@@ -1041,9 +1041,12 @@ TEST_CASE("1789 playthrough: a campaign save keeps its id and a legacy save gets
     REQUIRE_FALSE(mc2::campaignPlaythrough.empty());
     const auto previous = mc2::campaignPlaythrough;
     read(withoutId);
-    CHECK_FALSE(mc2::campaignPlaythrough.empty());
-    CHECK(mc2::campaignPlaythrough != previous);
-    CHECK(mc2::campaignPlaythrough != first);
+    CHECK(mc2::campaignPlaythrough.empty());   // loading alone adds nothing to the next save
+    const auto fresh = mc2::playthroughForAutosave();
+    CHECK_FALSE(fresh.empty());
+    CHECK(fresh != previous);
+    CHECK(fresh != first);
+    CHECK(mc2::playthroughForAutosave() == fresh);
     std::filesystem::remove(withId);
     std::filesystem::remove(withoutId);
 }
