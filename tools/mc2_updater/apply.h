@@ -671,6 +671,28 @@ inline Outcome recover(const Options& o) {
     if (!undo(o, *j)) return {Result::Failed, "could not undo the stopped update; the next start tries again"};
     return {Result::RolledBack, "the update was stopped and undone"};
 }
+// After an undo: the records finish() wrote go back. A file the update accepted as the factory copy (target == source) is the factory copy again,
+// so the record is the old file (or stays, when old and new are the same bytes); a file laid aside as .new has no old record to give back.
+// False = a record could not be put right: the caller says so and the next --undo repeats this (it skips every record that is already right).
+inline bool giveRecordsBack(const Options& o, const Journal& j) {
+    std::error_code ec;
+    for (const auto& s : j.plan) {
+        if (!factoryFile(s.source)) continue;
+        const auto record = o.game / ".mc2-factory" / fromUtf8(s.source), game = o.game / fromUtf8(s.target), temp = o.game / ".mc2-factory" / fromUtf8(s.source + ".tmp");
+        if (planState(record, s) != 0) continue;   // only our own record, never one an earlier update wrote
+        if (!s.hadOld || s.target != s.source) { removeFile(record); continue; }
+        const int now = planState(game, s);
+        if (now == 0) continue;   // old and new are the same bytes: the record is right
+        if (now == 2) return false;
+        ec.clear();
+        fs::copy_file(game, temp, fs::copy_options::overwrite_existing, ec);
+        if (!ec && moveFile(temp, record, o.retry)) continue;
+        fs::remove(temp, ec);
+        return false;
+    }
+    return true;
+}
+
 
 // `--undo`: puts the old files back after a finished update, while <work>/old is there (the game removes it at the next main menu).
 // undo() works by what is on disk, so a second call after a cut goes on and a second call after the end changes nothing. The factory
@@ -681,26 +703,16 @@ inline Outcome undoCommitted(const Options& o) {
     std::error_code ec;
     const auto j = readJournal(work);
     if (!j) return {Result::Failed, "there is no update of " + o.version + " to undo"};
-    if (j->undone) return {Result::RolledBack, "the update of " + o.version + " was already undone"};
+    if (j->undone) {   // also after a cut between the "undone" line and the records: the pass skips every record that is already right
+        if (j->undoing && !giveRecordsBack(o, *j)) return {Result::Failed, "the factory records could not be put right; run --undo again"};
+        return {Result::RolledBack, "the update of " + o.version + " was already undone"};
+    }
     if (!j->committed) return {Result::Failed, "the update of " + o.version + " is not finished: start the game, it finishes or undoes it"};
     if (!fs::is_directory(work / "old", ec)) return {Result::Failed, "the old files are gone: the new version reached its main menu"};
     // Before anything moves: a cut or a failed undo is then "applying" for the game, which starts this helper again (never a delete of old/).
     if (!j->undoing && !durableAppend(work / "journal.txt", "undoing")) return {Result::Failed, "the working folder cannot be written"};
     if (!undo(o, *j)) return {Result::Failed, "could not undo the update; the next start tries again"};
-    // The records only now. A file the update accepted as the factory copy (target == source) is the factory copy again: it is the record.
-    // A file laid aside as .new has no old record to give back; ours goes, and an old file nobody knows is the player's.
-    for (const auto& s : j->plan) {
-        if (!factoryFile(s.source)) continue;
-        const auto record = o.game / ".mc2-factory" / fromUtf8(s.source), game = o.game / fromUtf8(s.target), temp = o.game / ".mc2-factory" / fromUtf8(s.source + ".tmp");
-        if (planState(record, s) != 0) continue;   // only our own record, never one an earlier update wrote
-        if (s.hadOld && s.target == s.source && planState(game, s) == 1) {
-            ec.clear();
-            fs::copy_file(game, temp, fs::copy_options::overwrite_existing, ec);
-            if (!ec && moveFile(temp, record, o.retry)) continue;
-            fs::remove(temp, ec);
-        }
-        removeFile(record);
-    }
+    if (!giveRecordsBack(o, *j)) return {Result::Failed, "the factory records could not be put right; run --undo again"};
     return {Result::RolledBack, "the update of " + o.version + " was undone"};
 }
 

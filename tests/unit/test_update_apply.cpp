@@ -750,7 +750,10 @@ TEST_CASE("updater: --undo after a finished update gives the bytes of before, a 
 TEST_CASE("updater: after an --undo the record of an accepted factory file is the old file, so the next update replaces it") {
     const auto game = scratch("undo_record");
     const std::string mod = "mods/magic-x/a.csv";
-    const auto o = install(game, makeZip({{"mc2.exe", newExe}, {mod, "new 1"}}));
+    const std::string same = "mods/magic-x/b.csv";
+    const auto o = install(game, makeZip({{"mc2.exe", newExe}, {mod, "new 1"}, {same, "unchanged"}}));
+    write(game / same, "unchanged");
+    write(game / ".mc2-factory" / same, "unchanged");
     write(game / mod, "old factory");
     write(game / ".mc2-factory" / mod, "old factory");
     REQUIRE(apply(o).result == Result::Done);
@@ -758,9 +761,13 @@ TEST_CASE("updater: after an --undo the record of an accepted factory file is th
     REQUIRE(undoCommitted(o).result == Result::RolledBack);
     CHECK(read(game / mod) == "old factory");
     CHECK(read(game / ".mc2-factory" / mod) == "old factory");
-    REQUIRE(apply(o).result == Result::Done);   // the same update again
+    CHECK(read(game / ".mc2-factory" / same) == "unchanged");   // the same bytes before and after: the record stays
+    write(o.zip, makeZip({{"mc2.exe", newExe}, {mod, "new 1"}, {same, "changed in the next release"}}));
+    REQUIRE(apply(o).result == Result::Done);   // the update again, now with b.csv changed
     CHECK(read(game / mod) == "new 1");
     CHECK_FALSE(fs::exists(game / (mod + ".new")));
+    CHECK(read(game / same) == "changed in the next release");
+    CHECK_FALSE(fs::exists(game / (same + ".new")));
     fs::remove_all(game);
 }
 
