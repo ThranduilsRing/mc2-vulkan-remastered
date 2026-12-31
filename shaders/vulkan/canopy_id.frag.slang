@@ -2,7 +2,7 @@
 [[vk::binding(5,3)]] Sampler2DArray<float4> pictures;
 [[vk::constant_id(0)]] const int masked=0;
 struct Input {
-    [[vk::location(0)]] float2 uv;
+    [[vk::location(0)]] centroid float2 uv;
     [[vk::location(1)]] nointerpolation uint scan;
     [[vk::location(2)]] nointerpolation uint slot;
 };

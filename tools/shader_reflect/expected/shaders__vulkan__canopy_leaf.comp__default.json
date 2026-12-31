@@ -1,0 +1,279 @@
+{
+  "defines": [],
+  "descriptors": [],
+  "outputs": [],
+  "shader": "shaders/vulkan/canopy_leaf.comp",
+  "ssbos": [
+    {
+      "binding": 17,
+      "block_size": 0,
+      "members": [
+        {
+          "array": [
+            0
+          ],
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "row_major": false,
+          "type": "uint"
+        }
+      ],
+      "name": "compact",
+      "set": 0
+    },
+    {
+      "binding": 0,
+      "block_size": 0,
+      "members": [
+        {
+          "array": [
+            0
+          ],
+          "array_stride": 48,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "row_major": false,
+          "type": "_176"
+        }
+      ],
+      "name": "slots",
+      "set": 3
+    },
+    {
+      "binding": 1,
+      "block_size": 0,
+      "members": [
+        {
+          "array": [
+            0
+          ],
+          "array_stride": 112,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "row_major": false,
+          "type": "_203"
+        }
+      ],
+      "name": "trees",
+      "set": 3
+    },
+    {
+      "binding": 2,
+      "block_size": 0,
+      "members": [
+        {
+          "array": [
+            0
+          ],
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "row_major": false,
+          "type": "uint"
+        }
+      ],
+      "name": "stream",
+      "set": 3
+    },
+    {
+      "binding": 0,
+      "block_size": 0,
+      "members": [
+        {
+          "array": [
+            0
+          ],
+          "array_stride": 8,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "row_major": false,
+          "type": "uint64_t"
+        }
+      ],
+      "name": "winners",
+      "set": 4
+    },
+    {
+      "binding": 1,
+      "block_size": 0,
+      "members": [
+        {
+          "array": [
+            0
+          ],
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "row_major": false,
+          "type": "uint"
+        }
+      ],
+      "name": "large",
+      "set": 4
+    },
+    {
+      "binding": 2,
+      "block_size": 0,
+      "members": [
+        {
+          "array": [
+            0
+          ],
+          "array_stride": 8,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "row_major": false,
+          "type": "uvec2"
+        }
+      ],
+      "name": "largeLeaf",
+      "set": 4
+    }
+  ],
+  "stage": "comp",
+  "ubos": [
+    {
+      "binding": 0,
+      "block_size": 224,
+      "members": [
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": 16,
+          "name": "worldToClipGL",
+          "offset": 0,
+          "row_major": false,
+          "type": "mat4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "objectDepthBias",
+          "offset": 64,
+          "row_major": false,
+          "type": "float"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "instBase",
+          "offset": 68,
+          "row_major": false,
+          "type": "int"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "materialReady",
+          "offset": 72,
+          "row_major": false,
+          "type": "int"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "materialReadyOn",
+          "offset": 76,
+          "row_major": false,
+          "type": "int"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sway",
+          "offset": 80,
+          "row_major": false,
+          "type": "vec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "iblShStrength",
+          "offset": 96,
+          "row_major": false,
+          "type": "float"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "lightingReady",
+          "offset": 100,
+          "row_major": false,
+          "type": "int"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "lightFloor",
+          "offset": 104,
+          "row_major": false,
+          "type": "float"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "hotTableReady",
+          "offset": 108,
+          "row_major": false,
+          "type": "int"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "cameraWorldPos",
+          "offset": 112,
+          "row_major": false,
+          "type": "vec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "poolF",
+          "offset": 128,
+          "row_major": false,
+          "type": "vec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "poolI",
+          "offset": 144,
+          "row_major": false,
+          "type": "ivec4"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "albedoExtent",
+          "offset": 160,
+          "row_major": false,
+          "type": "_733"
+        }
+      ],
+      "name": "ColorFrameUBO_std140",
+      "set": 0
+    }
+  ],
+  "variant": "default"
+}

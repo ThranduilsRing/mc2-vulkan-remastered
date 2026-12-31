@@ -54,6 +54,18 @@ CANOPY_FN float plantWiden(uint kind, float wide) {
     float share = kind==4u ? .2f : kind==6u ? .4f : 1.f;
     return wide>1.f ? 1.f+(wide-1.f)*share : wide;
 }
+
+// Leaves are one or two pixels wide: with one look per pixel a crown blinks when the camera moves. The leaf pass keeps two looks (canopyId,
+// 0 = no leaf there). This is the leaves' share of a pixel; what lies behind the crown gets the rest.
+CANOPY_FN float canopyShare(uint a, uint b) { return (a!=0u ? .5f : 0.f)+(b!=0u ? .5f : 0.f); }
+
+// Far trees draw fewer and larger leaves (TreeCanopy.h leavesHalved). The list is sorted by place, so every 2nd, 4th, ... leaf still fills the
+// whole crown. seed: another choice for each tree. Each step keeps a part of the step before, and a leaf shrinks to nothing before it goes.
+CANOPY_FN uint canopyDrawn(uint count, float halved) { return halved>0.f ? (count&~31u)>>uint(halved) : count; }
+CANOPY_FN uint canopyRecord(uint drawn, float halved, uint seed) { return halved>0.f ? (drawn<<uint(halved))^(seed&31u) : drawn; }
+CANOPY_FN float canopyRecordSize(uint drawn, float halved, float growth) {
+    return halved>0.f ? ((drawn&1u)!=0u ? growth*(1.f-(halved-float(uint(halved)))) : growth) : 1.f;
+}
 #undef CANOPY_FN
 #ifdef __cplusplus
 }

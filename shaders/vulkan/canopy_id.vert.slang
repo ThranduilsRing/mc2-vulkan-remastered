@@ -4,7 +4,7 @@
 #include "include/prop_packet_vk.slang"
 [[vk::binding(17,0)]] StructuredBuffer<uint> compact;
 struct Output {
-    [[vk::location(0)]] float2 uv;
+    [[vk::location(0)]] centroid float2 uv;
     [[vk::location(1)]] nointerpolation uint scan;
     [[vk::location(2)]] nointerpolation uint slot;
 };

@@ -908,6 +908,8 @@ bool VulkanContext::init(bool wantPresent) {
         en11.storageBuffer16BitAccess = q11.storageBuffer16BitAccess;
         en11.uniformAndStorageBuffer16BitAccess = q11.uniformAndStorageBuffer16BitAccess;
         en12.shaderFloat16 = q12.shaderFloat16;
+        en12.shaderBufferInt64Atomics = q12.shaderBufferInt64Atomics;
+        leafAtomics_ = shaderInt64_ && q12.shaderBufferInt64Atomics;
         en12.separateDepthStencilLayouts = q12.separateDepthStencilLayouts;
         temporalFeatures_ = q.features.shaderInt16 && q11.storageBuffer16BitAccess && q11.uniformAndStorageBuffer16BitAccess &&
                             q12.shaderFloat16 && q12.separateDepthStencilLayouts;

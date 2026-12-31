@@ -1,4 +1,6 @@
 #include "doctest.h"
+#include <algorithm>
+#include <vector>
 #include "shaders/include/canopy_math.hglsl"
 #include "RenderCore/TreeCanopy.h"
 #include "RenderCore/TreeVariation.h"
@@ -258,6 +260,59 @@ TEST_CASE("Ferns and leaf cover do not turn into widened plates at middle distan
         CHECK(plantWiden(kind,.5f)==.5f);       // blades that fold away still do
     }
     for (uint kind : {0u,1u,2u,3u,5u,7u}) { CHECK(plantNearScale(kind)==1); CHECK(plantWiden(kind,1.8f)==1.8f); }
+}
+
+TEST_CASE("A leaf edge gliding through a pixel changes it in two steps") {
+    const float at[2]={.25f,.75f};   // the two looks from the left; the leaf covers everything left of the edge
+    float last=0, biggest=0;
+    for (int k=0;k<=100;++k) {
+        const float share=canopyShare(at[0]<k/100.f ? 7u : 0u, at[1]<k/100.f ? 7u : 0u);
+        biggest=(std::max)(biggest,share-last); last=share;
+    }
+    CHECK(last==1);
+    CHECK(biggest<=.5f);   // one look per pixel: a jump from 0 to 1, the blinking of the crowns
+}
+
+TEST_CASE("Far trees lose leaves without a jump and without a hole") {
+    for (uint count : {700u,4096u,5003u}) for (uint seed : {0u,13u,31u}) {
+        std::vector<float> before(count,1.f);
+        float area=float(count);
+        for (int step=0;step<=500;++step) {
+            const float halved=step*.01f, growth=leafGrowth(halved);
+            std::vector<float> size(count,0.f);
+            for (uint j=0;j<canopyDrawn(count,halved);++j) {
+                const uint record=canopyRecord(j,halved,seed);
+                REQUIRE(record<count);
+                REQUIRE(size[record]==0);   // no leaf twice
+                size[record]=canopyRecordSize(j,halved,growth);
+            }
+            float sum=0, jump=0;
+            uint late=0;
+            for (uint i=0;i<count;++i) {
+                sum+=size[i]*size[i];
+                if (i<(count&~31u)) jump=(std::max)(jump,std::abs(size[i]-before[i])); else late+=before[i]>0 && size[i]==0;
+            }
+            CHECK(jump<.05f);
+            CHECK(late<32);
+            CHECK(std::abs(sum-area)<.05f*count);
+            CHECK(sum>.4f*count);
+            before=size; area=sum;
+        }
+    }
+}
+
+TEST_CASE("Far wood moves less than a pixel and gets coarser only with distance") {
+    Fit fit{}; fit.height=68;
+    const float m[12]={1,0,0,0, 0,1,0,0, 0,0,1,0}, width=2560;
+    unsigned before=0;
+    for (float z=100; z<40000; z*=1.1f) {
+        const float clip[16]={1.2f,0,0,0, 0,2,0,0, 0,0,0,1, 0,0,1,z};   // straight ahead, z units away
+        const unsigned step=woodStep(fit,m,clip,width);
+        CHECK(step>=before); CHECK(step<=woodSteps);
+        if (step) CHECK(woodError(step)*.5f*width*1.2f/z<1.f);
+        before=step;
+    }
+    CHECK(before==woodSteps);
 }
 
 TEST_CASE("A field of near and far ferns side by side stays in the leaf pass") {

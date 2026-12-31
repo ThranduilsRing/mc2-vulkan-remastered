@@ -56,6 +56,10 @@ extern uint32_t g_mc2RenderFrame;   // mclib/tgl.cpp
 #include "gos_static_prop_registry.h"   // OBJECT-ID-1: getRecipeIndexForType
 #include "gos_static_prop_batcher.h"
 #include "../../RenderCore/TreeCanopy.h"
+#include "../../code/job_system.h"
+#include "meshoptimizer.h"
+#include <array>
+#include "../../shaders/include/canopy_math.hglsl"   // canopyDrawn
 #include "Gates/canopy_status.h"
 #include "Gates/preferences_values.h"   // runtimePreferences().useShadows
 #include "Platform/DataPath.hpp"
@@ -1006,7 +1010,7 @@ void prop_set_layout(PropSetLayoutDesc& d, bool tier1, bool materialBindings, bo
     b[nb].binding = 0; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
     const bool triFilter = tier1 && mc2::gate::get<"MC2_TREE_SMALLTRI_CULL">();   // PERF-TREES S5: the filter pass reads the frame UBO and the instances too
     const VkShaderStageFlags filterStage = triFilter ? VK_SHADER_STAGE_COMPUTE_BIT : 0;
-    b[nb].descriptorCount = 1; b[nb].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | filterStage; ++nb;
+    b[nb].descriptorCount = 1; b[nb].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT; ++nb;   // compute: canopy_leaf and the small-triangle filter
     b[nb].binding = 1; b[nb].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;
     b[nb].descriptorCount = 1; b[nb].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | filterStage; ++nb;
     if (materialBindings) {
@@ -2283,14 +2287,14 @@ static bool record_props_cmds(const PropRecPlan& plan, VkCommandBuffer cb) {
             const auto& trees=plan.canopy;
             auto& ctx=mc2vk::engineVulkanContextNoWait();
             mc2vk::dynrender::end(ctx,cb);
-            drawCanopy(cb,trees,plan.cmdBuf,plan.depthView,plan.depthFmt,scissor,plan.direct);
+            drawCanopy(cb,trees,plan.cmdBuf,plan.depthView,plan.depthFmt,scissor,plan.direct,plan.set,plan.nDyn,plan.dynOffsets);
             t1_begin_pass(plan.views,plan.depthView,plan.depthFmt,cb,uint32_t(plan.w),uint32_t(plan.h));
             mc2vk::infra::bind(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,trees.resolve);
             const PropPacketPush size{0,uint32_t(plan.w),uint32_t(plan.h)};
             vkCmdPushConstants(cb,trees.layout,CanopyPass::stages,0,sizeof(size),&size);
             VkViewport full{0,0,float(plan.w),float(plan.h),0,1};
             vkCmdSetViewport(cb,0,1,&full);
-            vkCmdDraw(cb,3,1,0,0);
+            { MC2_VK_GPU_SCOPE(shadeScope,cb,"VKIsl.Canopy.Shade"); vkCmdDraw(cb,3,1,0,0); }
             vkCmdSetViewport(cb,0,1,&vp);
             vkCmdBindIndexBuffer(cb,plan.ibo,0,VK_INDEX_TYPE_UINT32);
         }
@@ -2300,6 +2304,17 @@ static bool record_props_cmds(const PropRecPlan& plan, VkCommandBuffer cb) {
             plan.lateGround(cb);
             t1_begin_pass(plan.views, plan.depthView, plan.depthFmt, cb, static_cast<uint32_t>(plan.w), static_cast<uint32_t>(plan.h));
             bindState();   // the ground bound its own sets over ours
+        }
+        if (plan.canopy.edge) {   // rims of the crowns, over the ground and sky behind them
+            const auto& trees=plan.canopy;
+            vkCmdBindDescriptorSets(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,trees.layout,3,1,&trees.set,0,nullptr);
+            mc2vk::infra::bind(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,trees.edge);
+            const PropPacketPush size{0,uint32_t(plan.w),uint32_t(plan.h)};
+            vkCmdPushConstants(cb,trees.layout,CanopyPass::stages,0,sizeof(size),&size);
+            const VkViewport full{0,0,float(plan.w),float(plan.h),0,1};
+            vkCmdSetViewport(cb,0,1,&full);
+            { MC2_VK_GPU_SCOPE(shadeScope,cb,"VKIsl.Canopy.Rim"); vkCmdDraw(cb,3,1,0,0); }
+            bindState();
         }
         MC2_VK_GPU_SCOPE(fringeScope, cb, "VKIsl.Props.Fringe");
         for (uint32_t d = 0; d < 2; ++d) drawList(d ? plan.fringeDblPipe : plan.fringePipe, plan.listStart[kListFringe + d], plan.counts[kListFringe + d], kListFringe + d);

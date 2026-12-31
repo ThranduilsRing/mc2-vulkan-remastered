@@ -183,6 +183,33 @@ inline bool needlesOpen(const Fit& fit, const float* m, const float* clip, float
 }
 
 inline constexpr uint32_t maxRows = 16384;   // 14 bits in canopy_math.hglsl
+// Leaves shorter than this on screen, in pixels, get fewer and larger: they shimmer, and most of the pass is spent on them.
+inline constexpr float leafPixels = 4.f;
+// How often the number of leaves of this tree is halved, with a fraction for the way between two steps.
+inline float leavesHalved(const Fit& fit, const float* m, const float* clip, float width) {
+    const float z = -clip[3]*m[3] + clip[7]*m[11] + clip[11]*(m[7]+.5f*fit.height*m[5]) + clip[15];
+    const float focal = .5f*width*std::sqrt(clip[0]*clip[0]+clip[4]*clip[4]+clip[8]*clip[8]);
+    const float pixels = fit.length*std::abs(m[5])*focal*.7853981634f/(std::max)(z,1.f);
+    return std::clamp(2.f*std::log2(leafPixels/(std::max)(pixels,.01f)),0.f,5.f);
+}
+// Half the leaves would need 1.41 times the size for the same summed area. A little less: fewer leaves hide each other less.
+inline float leafGrowth(float halved) { return std::exp2(.4f*halved); }
+
+// Coarser trunks and branches for far trees: step k may move the outline by woodError(k) units, and a tree takes the largest step
+// that stays below woodPixels on screen at the side of the crown nearest to the eye. Step 0 is the full wood.
+inline constexpr unsigned woodSteps = 5;
+inline constexpr float woodPixels = .7f;
+inline float woodError(unsigned step) { return .1f*float(1u<<(step-1)); }
+inline unsigned woodStep(const Fit& fit, const float* m, const float* clip, float width) {
+    const float size = std::abs(m[5]);
+    const float z = -clip[3]*m[3] + clip[7]*m[11] + clip[11]*(m[7]+.5f*fit.height*size) + clip[15];
+    const float focal = .5f*width*std::sqrt(clip[0]*clip[0]+clip[4]*clip[4]+clip[8]*clip[8]);
+    const float unit = size*focal/(std::max)(z-.6f*fit.height*size,1.f);   // pixels per unit
+    unsigned step = 0;
+    while (step<woodSteps && woodError(step+1)*unit<=woodPixels) ++step;
+    return step;
+}
+
 // Near and far plants of one kind stand mixed, and each change between them is a command of its own: a fern field needs thousands. Past the
 // limit the whole view falls back to the ordinary drawing, which is slower and looks different.
 inline constexpr uint64_t maxCommands = 12000;

@@ -1,24 +1,30 @@
 #define MC2_RT_SUN_SHADOWS 1
 #define CANOPY_RESOLVE 1
+#ifndef CANOPY_LOOKS
+#define CANOPY_LOOKS 2   // 1: canopy_resolve_one.frag
+#endif
 #include "color_prop_tier1.frag.slang"
 #include "include/canopy_geometry.slang"
 #include "include/canopy_light.slang"
 #include "include/canopy_material.slang"
 [[vk::binding(5,3)]] Sampler2DArray<float4> pictures;
+#if CANOPY_LOOKS>1
+[[vk::binding(6,3)]] Texture2DMS<uint> numbers;
+#else
 [[vk::binding(6,3)]] Texture2D<uint> numbers;
+#endif
 [[vk::binding(15,1)]] Sampler2D<float4> u_materialWeights;   // the ground's own, for its snow cover
 #include "include/snow_cover.slang"
 #include "include/canopy_snow.slang"
 
-[shader("fragment")]
-StageOutput main(float4 pixel:SV_Position) {
-    uint raw=numbers.Load(int3(int2(pixel.xy),0));
-    if (canopyNumber(raw)==0) discard;
+// One leaf or piece of wood as seen at one place of the picture.
+bool shadeTree(uint raw, float2 at, out StageOutput output) {
+    output=(StageOutput)0;
     uint slot=canopyNumber(raw)-1u;
     CanopySlot row=slots[slot];
     GpuStaticPropInstance inst=trees[slot];
     uint prim=canopyPrimitive(raw);
-    if (prim>=row.triangles) discard;
+    if (prim>=row.triangles) return false;
     bool foliage=row.mode==1 || row.mode==2 || row.mode>=5;
     uint first=row.first+prim*3;
     uint3 idx=row.mode==0 ? uint3(original[first],original[first+1],original[first+2])
@@ -31,7 +37,7 @@ StageOutput main(float4 pixel:SV_Position) {
     float2 halfSize=float2(uPacketBase.packetBase,uPacketBase.directIndex)*.5;
     float2 p=a.clip.xy*rw.x*halfSize;
     float2 e=b.clip.xy*rw.y*halfSize-p,h=c.clip.xy*rw.z*halfSize-p;
-    float2 r=pixel.xy-row.jitter-halfSize-p;
+    float2 r=at-row.jitter-halfSize-p;
     float area=e.x*h.y-e.y*h.x, inv=1.0/area;
     frontFacing=area>0;   // clockwise on screen, the raster front face
     float3 dx=float3(e.y-h.y,h.y,-e.y)*inv*rw;
@@ -103,7 +109,7 @@ StageOutput main(float4 pixel:SV_Position) {
         float up=N.z+leeSnow(vWorldPos.xy-root.xy,L.xy), open=1.;
         if (foliage) {
             up+=.6*(cardUp.z-N.z);
-            uint split=stream[row.split+idx.x/4];
+            uint split=stream[row.split+canopyLeaf(idx.x/4,row,inst)];
             float sky=float(back ? split>>28 : (split>>24)&15u)/15.;
             open=lerp(.12,1.,smoothstep(.04,.55,sky*sky));   // the crown's inside stays green
             // The top: high above the foot and close to the trunk. Its shoots stand steep but in the open.
@@ -122,7 +128,7 @@ StageOutput main(float4 pixel:SV_Position) {
     float lit=back?light.z:light.x;
     float through=back?light.x:light.z;
     float t=foliage?.3*(1.-snow):0.;   // a snow cap passes no light
-    uint leaf=idx.x/4;
+    uint leaf=foliage ? canopyLeaf(idx.x/4,row,inst) : 0;
     if (foliage) {
         uint split=stream[row.split+leaf];
         uint bin=uint(phase)&7u;
@@ -166,9 +172,43 @@ StageOutput main(float4 pixel:SV_Position) {
     float elevation=normalize(back?-authored:authored).z;
     rgb*=1.0-uEnv.lightingParams.w*(0.10+0.12*max(elevation,0.0));
     rgb=lerp(rgb,uEnv.hemiSky.rgb*float3(0.72,0.79,0.88),uEnv.nightState.w*smoothstep(0.5,0.95,elevation)*0.55);
-    StageOutput output;
     output.oColor=float4(rgb,1);
     output.oGBuffer1=float4(N*.5+.5,.96875);
     output.oObjectId=row.objectId;
+    return true;
+}
+
+#if CANOPY_LOOKS>1
+// Two looks per pixel (canopy_math.hglsl), after Crassin et al., Aggregate G-Buffer Anti-Aliasing, 2016. Two different leaves are both shaded and
+// averaged; the first one gives normal and object. The offsets are Vulkan's standard sample locations.
+[[vk::constant_id(30)]] const int rim=0;   // 0: pixels full of leaves; 1: the half covered ones, blended over what is behind
+[shader("fragment")]
+StageOutput main(float4 pixel:SV_Position) {
+    int2 place=int2(pixel.xy);
+    uint2 raw=uint2(numbers.Load(place,0),numbers.Load(place,1));
+    float share=canopyShare(raw.x,raw.y);
+    if (rim==0 ? share<1. : share!=.5) discard;
+    bool same=raw.x==raw.y;
+    StageOutput output=(StageOutput)0;
+    float3 sum=float3(0);
+    float total=0.;
+    [loop] for (int k=0;k<(same?1:2);++k) {   // a loop, not two calls: a quarter faster
+        StageOutput other;
+        if (raw[k]!=0u && shadeTree(raw[k],pixel.xy+(same ? 0. : k==0 ? .25 : -.25),other)) {
+            if (total==0.) output=other;
+            sum+=other.oColor.rgb; total+=1.;
+        }
+    }
+    if (total==0.) discard;
+    output.oColor=float4(sum/total,share);
     return output;
 }
+#else
+[shader("fragment")]
+StageOutput main(float4 pixel:SV_Position) {
+    uint raw=numbers.Load(int3(int2(pixel.xy),0));
+    StageOutput output;
+    if (canopyNumber(raw)==0 || !shadeTree(raw,pixel.xy,output)) discard;
+    return output;
+}
+#endif

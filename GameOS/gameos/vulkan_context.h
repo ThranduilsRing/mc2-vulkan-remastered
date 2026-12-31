@@ -163,6 +163,7 @@ public:
     // True when shaderInt64 was enabled (the Slang terrain shaders build a pointer from a device address); the terrain keeps its GLSL shaders otherwise.
     bool canopyEnabled() const { return canopyEnabled_; }
     bool shaderInt64Enabled() const { return shaderInt64_; }
+    bool leafAtomicsEnabled() const { return leafAtomics_; }   // 64-bit integers and 64-bit atomics on buffers: leaves drawn by compute
     profile::Route route(std::string_view item) const { return profile::routeOf(profile_, item); }
 
     // Records a synchronization2 barrier through the entry point of the device's route: the core 1.3 name, or the KHR name on a 1.2 device that has the
@@ -363,6 +364,7 @@ private:
     bool             luidValid_         = false;
     bool             temporalFeatures_  = false;   // see temporalFeaturesEnabled()
     bool             canopyEnabled_     = false;
+    bool             leafAtomics_       = false;
     bool             shaderInt64_       = false;   // see shaderInt64Enabled()
 
     EngineContextHealth health_;
