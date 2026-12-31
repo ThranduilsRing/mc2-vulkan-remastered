@@ -166,7 +166,7 @@ struct RenderOptions {
     // material, 4 ground parallax from its height, 8 flatter tone, 16 flatter relief, 32 a gentler night exposure (same roll-off, higher knee and softer curve; wins over bit 1's curve). 0 = the earlier look. The owner picks the shipped mix.
     // Earth slopes: 512 darker flanks, 1024 stony earth (data/terrain_layers/baked_earth/), 2048 side light.
     // In options.cfg it is GroundSlopeLook. The older name GroundRockLook (0.2.0/0.2.1 wrote 0 there on a first save) counts only when not 0.
-    int groundRockLook = 7680;   // slope bits 512 to 4096 on by default (owner 12-30); GroundSlopeLook=0 gives the plain slopes
+    int groundRockLook = 105984;   // on by default (owner 12-30): slopes 512 to 4096, forest floor 32768, its soft light 65536; GroundSlopeLook=0 gives the plain ground
     // Accessibility (the options screen's ACCESSIBILITY page, GraphicsPanelModel Section::AccessVisual / AccessControls). Every default is the
     // shipped game; each item appends its options here, one block.
     bool reduceFlashes = false; // ACCESS-07: explosion lights and additive particle flashes (explosions, muzzle fire, impacts) at 35% brightness (code/access_flash.h)
@@ -265,7 +265,7 @@ inline constexpr Option kOptions[] = {
     detail::longOpt ("CameraView",                    &RenderOptions::cameraView, 0, 2),
     detail::floatOpt("CameraFov",                     &RenderOptions::cameraFov, 0.0, 90.0),
     detail::boolOpt ("PilotHealthBar",                &RenderOptions::pilotHealthBar),
-    detail::longOpt ("GroundSlopeLook",               &RenderOptions::groundRockLook, 0, 32767),
+    detail::longOpt ("GroundSlopeLook",               &RenderOptions::groundRockLook, 0, 131071),
     detail::boolOpt ("GroundAo",                      &RenderOptions::groundAo),
     detail::boolOpt ("GroundPebbles",                 &RenderOptions::groundPebbles),
     detail::boolOpt ("GroundGrass",                   &RenderOptions::groundGrass),

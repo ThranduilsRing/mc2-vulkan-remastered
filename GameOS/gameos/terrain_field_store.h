@@ -114,8 +114,11 @@ public:
     WaterShoreHeightKind waterShoreHeightKind() const { return waterShoreHeightKind_; }
 
     // World (x,y) pairs of the loaded mission's trees (the forest-floor mask is splatted from them); a new version on every set.
-    void setTreePositions(std::vector<float> xy);
+    // `leafy` and `conifers`: the subsets of `xy` that shed leaves and needles (the forest floor); palms are in neither.
+    void setTreePositions(std::vector<float> xy, std::vector<float> leafy = {}, std::vector<float> conifers = {});
+    const std::vector<float>& leafTreePositions() const { return leafXY_; }
     const std::vector<float>& treePositions() const { return treeXY_; }
+    const std::vector<float>& coniferPositions() const { return coniferXY_; }
     uint64_t treeVersion() const { return treeVersion_; }
 
     // Cliff relief keep-out of the loaded mission: one byte per 32 wu cell (side = 4 * quads), 1 = no relief there (something to stand on: passable
@@ -144,6 +147,11 @@ public:
     // Layers: grass L, dirt L, rock L, forest L, grass H, dirt H. Cleared (and false returned) on any mismatch; the shader then keeps the old taps.
     bool setBakedDetail(std::span<const RenderCore::KtxImage> layers);
     const MaterialNormalArray& bakedDetail() const { return bakedDetail_; }
+
+    // FOREST-FLOOR (GroundRockLook bit 32768): needle and leaf litter, layers colour+height x2 then slope normals x2; the same
+    // BC7 rules as the baked array. Cleared (and false returned) on any mismatch or an empty span.
+    bool setLitter(std::span<const RenderCore::KtxImage> layers);
+    const MaterialNormalArray& litter() const { return litter_; }
 
     bool setSurfaceAsset(SurfaceAsset asset, uint64_t expectedSource);
     bool loadSurfaceAsset(std::span<const uint8_t> bytes, uint64_t expectedSource);
@@ -177,6 +185,7 @@ private:
     WaterShoreHeightKind waterShoreHeightKind_ = WaterShoreHeightKind::RawHeight;
     FieldImage<uint8_t> cementAtlas_;
     std::vector<float> treeXY_;
+    std::vector<float> leafXY_, coniferXY_;
     uint64_t treeVersion_ = 0;
     std::vector<uint8_t> reliefKeepOut_;
     int reliefKeepOutSide_ = 0;
@@ -184,6 +193,7 @@ private:
     ColormapAtlas colormapAtlas_;
     MaterialNormalArray materialNormals_;
     MaterialNormalArray bakedDetail_;
+    MaterialNormalArray litter_;
     SurfaceAsset surfaceAsset_;
     uint64_t surfaceVersion_ = 0;
 };

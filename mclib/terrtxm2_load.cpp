@@ -340,6 +340,17 @@ long TerrainColorMap::init (char *fileName)
 					if (!baked) fields->setBakedDetail({});
 					mc2::fmt::print_out("[SPLATTING] baked ground detail: {}\n", baked ? "on" : "off (old taps)");
 				}
+				{
+					// FOREST-FLOOR (GroundRockLook bit 32768): needle and leaf litter; a missing file = no litter.
+					std::vector<RenderCore::KtxImage> litter;
+					if (mc2::options::loadForestLayers())
+						for (const char* name : {"needles", "leaves", "needles_normal", "leaves_normal"}) {
+							auto layer = mc2::textures::loadCookedSidecar(std::string("data/terrain_layers/litter_") + name + ".tga");
+							if (!layer) { mc2::fmt::print_out("[GroundRockLook] WARN: data/terrain_layers/litter_{}.ktx2 missing; no forest litter\n", name); break; }
+							litter.push_back(std::move(*layer));
+						}
+					fields->setLitter(litter);
+				}
 				mc2::fmt::print_out("[SPLATTING] cooked detail normals: {}{}\n", usedCooked ? "cooked sidecars" : "absent, TGA import",
 					usedCooked && turf ? ", grass layer = grass_turf_normal" : "");
 		});

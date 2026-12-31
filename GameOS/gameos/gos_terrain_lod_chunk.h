@@ -133,7 +133,8 @@ void gos_TerrainLodChunk_UploadCementWordsFull(const unsigned int* words, int co
 void gos_TerrainLodChunk_UploadControlMap(const unsigned char* rgba, int side);
 
 // Tree placements of the loaded mission (count world (x,y) float pairs): the terrain forest-floor layer is driven from them.
-void gos_TerrainLodChunk_UploadTreePositions(std::span<const float> xy);
+void gos_TerrainLodChunk_UploadTreePositions(std::span<const float> xy, std::span<const float> leafy = {},
+                                               std::span<const float> conifers = {});
 
 // Cliff relief keep-out of the loaded mission: side x side bytes (side = 4 * the map's quads, one per 32 wu cell), 1 = a cell with something to
 // stand on (walkable ground, road, cement, building, tree) that takes no cliff relief. Once per map load.

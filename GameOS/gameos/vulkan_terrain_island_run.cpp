@@ -370,6 +370,7 @@ extern "C" int mc2_vk_terrain_island_prewarm(int w, int h) {
     import_grass_albedo(s);
     import_matnormal(s, feed); g::pump_loading_events();
     import_baked_detail(s); g::pump_loading_events();
+    import_litter(s);
     if (feed.visualHeightCpu) snapshot_visual_height(s, feed);
     // The light-grid compute pipeline otherwise compiles inside the first drawn frame.
     if (mc2::gate::get<"MC2_LIGHT_GRID">()) (void)s->lightLists.prewarm(mc2vk::getOrCreateEngineVulkanContext());
@@ -484,6 +485,8 @@ void fill_frame_ubo(TerrainIsland* s, const Mc2TerrainTier1Feed& feed,
     const bool stonyEarth = g_terrainStonyEarth && s->bakedDetailReady && s->bakedEarthBase >= 0;
     if (!stonyEarth && !g_terrainSandGround) u.groundRockLook &= ~1024;
     if (!g_terrainStonyEarth) u.groundRockLook &= ~(512 | 2048);   // flank darkening and side light: not on desert and moon sets
+    if (!g_terrainStonyEarth || !s->litterTexture) u.groundRockLook &= ~32768;   // forest floor: not on those, not without its textures
+    if (!g_terrainStonyEarth || s->snowLook) u.groundRockLook &= ~65536;   // soft relief: not on desert, moon and snow sets
     u.snowLayer = mc2::terrain::snowLayerBase;
     u.snowGround = s->snowGround;
     // TERRAIN-BAKE: bit per baked material (rock 1, grass 2, dirt 4, forest 8); from bit 8 the stony-earth base layer + 1.
@@ -1209,6 +1212,7 @@ static bool borrow_terrain_images(TerrainIsland* s) {
     borrow(s->forestMaskTexture, main->forestMaskTexture);
     borrow(s->matNormalTexture, main->matNormalTexture);
     borrow(s->bakedDetailTexture, main->bakedDetailTexture);
+    borrow(s->litterTexture, main->litterTexture);
     s->bakedDetailReady = main->bakedDetailReady;
     s->bakedEarthBase = main->bakedEarthBase;
     borrow(s->concreteDetailTexture, main->concreteDetailTexture);
@@ -1304,6 +1308,7 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
         import_grass_albedo(s);
         import_matnormal(s, feed);
         import_baked_detail(s);
+        import_litter(s);
     }
     snapshot_cement(s, feed);
 

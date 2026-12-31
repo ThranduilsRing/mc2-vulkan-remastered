@@ -23,6 +23,8 @@
 #include "watch_list_save_data.h"
 #include "mission_codec.h"
 #include "mc2fmt.h"
+#include "../RenderCore/TreeCanopy.h"
+#include "Gates/ground_looks.h"
 #include "veg_dumps.h"
 #include "../mclib/fast_hash.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
@@ -410,6 +412,29 @@ void GameObjectManager::primeTerrainObjectsForMissionLoad (volatile float& progr
 // MC2_STATIC_PROP_MISSION_LOAD_REG defaults on; disabling it leaves first-render registration.
 void GameObjectManager::registerStaticPropsForMissionLoad() {
 	ZoneScopedN("GameObjectManager::registerStaticPropsForMissionLoad"); MC2_LOAD_SCOPE("GameObjectManager::registerStaticPropsForMissionLoad");
+	// Forest litter (GroundRockLook bit 32768, drawing only): needles under pines and firs, leaves under the other trees, nothing under
+	// palms and dead trees. Here because both a mission start and a saved game come through.
+	if (mc2::options::loadForestLayers()) {
+		std::vector<float> all, leaf, needle;
+		for (long i = 0; i < numTerrainObjects; ++i) {
+			TerrainObjectPtr obj = terrainObjects[i];
+			if (!obj || obj->getSubType() != TERROBJ_TREE) continue;
+			const glm::vec3 p = obj->getPosition();
+			all.insert(all.end(), {p.x, p.y});
+			auto* tree = dynamic_cast<TreeAppearance*>(obj->getAppearance());
+			if (!tree || !tree->appearType || !tree->appearType->name) continue;
+			std::string name = tree->appearType->name;
+			if (const auto slash = name.find_last_of("/\\"); slash != name.npos) name.erase(0, slash + 1);
+			name = name.substr(0, name.find('.'));
+			for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+			if (const char* standIn = mc2::canopy::standIn(name, mc2::canopy::currentMission)) name = standIn;
+			if (name.contains("palm") || name.contains("dead")) continue;
+			auto& kind = name.contains("pine") || name.contains("fir") || name.contains("spruce") || name.contains("redwood") ? needle : leaf;
+			kind.insert(kind.end(), {p.x, p.y});
+		}
+		std::fprintf(stderr, "[FOREST_FLOOR v1] trees=%zu leaf=%zu needle=%zu\n", all.size() / 2, leaf.size() / 2, needle.size() / 2);
+		gos_TerrainLodChunk_UploadTreePositions(all, leaf, needle);
+	}
 	// Cliff relief keep-out (render only): the cells with something to stand on take no relief. Read once per map load (a tree that falls later
 	// causes no jump); the move map, terrain and overlays are all in place here, and the overlays are purged at the first mission update.
 	if (land && Terrain::mapData && Terrain::realVerticesMapSide > 1) {

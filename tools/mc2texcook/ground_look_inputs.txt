@@ -1,4 +1,4 @@
-Data files of the four ground looks (stones, airfield, slopes, snow): sources, licence, switch, what a missing file does.
+Data files of the five ground looks (stones, airfield, slopes, snow, litter): sources, licence, switch, what a missing file does.
 The rows of tools/cooked_outputs.json without a cook script in this repository name this file.
 All textures are Poly Haven scans, CC0 (https://polyhaven.com/a/<name>); stone geometry is our own.
 The files are not downloaded or cooked at deploy time: take them from the release inputs, sha256 as in cooked_outputs.json.
@@ -25,3 +25,8 @@ stones    switch MC2_TERRAIN_STONES, on by default (=0 off)
   rock_boulder_dry, rock_08, rock_05, rock_04, rock_boulder_cracked, rock_face_03, rock_ground, leafy_grass, dirt_floor,
   brown_mud_rocks_01, withered_grass
   missing: one log line "[STONES] ... is missing or not readable", no stones
+
+litter    option GroundSlopeLook bit 32768, on by default (not on desert or moon ground sets, not on weak cards)
+  data/terrain_layers/litter_needles.ktx2, litter_needles_normal.ktx2, litter_leaves.ktx2, litter_leaves_normal.ktx2  (all four)
+  forest_leaves_04 (needles), forest_leaves_03 (leaves); cooked by tools/mc2texcook/cook_forest_floor.py --litter <scan dir>
+  missing: one "[GroundRockLook] WARN" line, no forest floor
