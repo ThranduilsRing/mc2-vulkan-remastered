@@ -18,6 +18,10 @@ MainMenu.cpp			: Implementation of the MainMenu component.
 #include "career_preview.h"
 #include "career_dialog.h"
 #include "mods_window.h"
+#include "menu_window.h"
+#include "optionsarea.h"
+#include "../gui/PlayerChrome.h"
+#include "../gui/sound.h"
 #include "update_check.h"
 #include "coop_page.h"
 #include "prewarm.h"
@@ -37,6 +41,7 @@ MainMenu.cpp			: Implementation of the MainMenu component.
 #include <cstdlib>
 #include <cstring>
 #include <format>
+#include <utility>
 #include"multplyr.h"
 
 #include"prefs.h"
@@ -341,6 +346,104 @@ extern bool bInvokeOptionsScreenFlag;
 bool	MainMenu::bDrawMechlopedia = false;;
 bool	MainMenu::bLoadShown = false;
 
+static bool suppressMenuUpdate = false;   // set by a window drawn this frame, cleared at the start of the next render
+
+mcui::MenuWindow::MenuWindow(const char* title, float width)
+{
+    suppressMenuUpdate = true;
+    const auto* v = ImGui::GetMainViewport();
+    const float scale = std::max(1.f, v->WorkSize.y / 1080.f);
+    ImGui::PushFont(static_cast<ImFont*>(GuiRuntime::FindUiFont("agency", static_cast<int>(18 * scale))));
+    ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(255, 138, 13, 255));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32_BLACK);
+    ImGui::PushStyleColor(ImGuiCol_Button, 0u);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, 0u);
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, 0u);
+    ImGui::PushStyleColor(ImGuiCol_Header, IM_COL32(61, 33, 0, 255));
+    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, IM_COL32(87, 46, 0, 255));
+    ImGui::PushStyleColor(ImGuiCol_PlotHistogram, IM_COL32(168, 90, 8, 255));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10 * scale, 5 * scale));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18 * scale, 14 * scale));
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoSavedSettings;
+    if (width > 0) {
+        const float w = std::min(width * ImGui::GetFontSize() / 18.f, v->WorkSize.x * .94f);
+        ImGui::SetNextWindowPos({v->WorkPos.x + v->WorkSize.x * .5f, v->WorkPos.y + v->WorkSize.y * .5f}, ImGuiCond_Always, {.5f, .5f});
+        ImGui::SetNextWindowSizeConstraints({w, 0}, {w, v->WorkSize.y * .94f});
+        flags |= ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove;
+    } else {
+        // Leave room for the Mods checkboxes even with enlarged interface text.
+        const float w = std::min(16 * ImGui::GetFontSize() + 36 * scale, v->WorkSize.x * .94f);
+        ImGui::SetNextWindowSizeConstraints({w, 0}, {v->WorkSize.x, v->WorkSize.y});
+    }
+    ImGui::Begin(title, nullptr, flags);
+    const auto p = ImGui::GetWindowPos(), z = ImGui::GetWindowSize();
+    mc2::chrome::panel({p.x, p.y, z.x, z.y}, ImGui::GetWindowDrawList());
+    ImGui::TextUnformatted(title);
+}
+
+mcui::MenuWindow::~MenuWindow()
+{
+    ImGui::End();
+    ImGui::PopStyleVar(4);
+    ImGui::PopStyleColor(8);
+    ImGui::PopFont();
+}
+
+bool mcui::menuButton(const char* label) { return button(label, {}); }
+
+namespace {
+// Like BACK TO COMPANY, only the last frame's drawn entries can take a click. Capture the press through release,
+// including a drag off the button, before the menu's click-outside handler gets a chance to act.
+struct MenuEntry {
+    mc2::chrome::Box box{};
+    bool hot = false, held = false;
+    double since = 0;
+
+    bool over() const {
+        const auto mouse = ImGui::GetIO().MousePos;
+        return box.contains(mouse.x, mouse.y);
+    }
+    bool takeClick(void (*open)()) {
+        if (!box.w || !ImGui::GetCurrentContext()) { held = hot = false; return false; }
+        if (!held && userInput->isLeftClick() && over()) {
+            held = true;
+            since = ImGui::GetTime();
+            userInput->clearLeftClick();
+            mc2::gui::playSound(LOG_VIDEOBUTTONS);
+        }
+        if (!held) return false;
+        if (userInput->getMouseLeftButtonState() != MC2_MOUSE_DOWN) {
+            held = false;
+            if (userInput->leftMouseReleased() && over()) open();
+        }
+        return true;
+    }
+    void draw(MainMenu& menu, const char* row, const char* text, bool bright) {
+        float x, y, w, h;
+        if (!ImGui::GetCurrentContext() || !menu.getDefsElementScreenRect(row, x, y, w, h)) return;
+        // Text0 occupies the upper right. The left opening spans x=21..211 on the 800-wide page.
+        // Inset both edges by eight and align with SAVE GAME and MULTIPLAYER below the top frame.
+        const float sx = w / 256.f, origin = x - 274 * sx;
+        const float left = std::round(origin + 29 * sx), right = std::round(origin + 203 * sx);
+        box = {left, std::round(y), right - left, std::round(y + h) - std::round(y)};
+        if (suppressMenuUpdate) held = false;   // a notice appeared during the press
+        const bool hover = !suppressMenuUpdate && over();
+        if (hover && !hot && !held) {
+            since = ImGui::GetTime();
+            mc2::gui::playSound(LOG_DIGITALHIGHLIGHT);
+        }
+        hot = hover;
+        // Hold the update offer at the bright first highlight frame until the pointer starts its normal animation.
+        const float highlight = hover ? static_cast<float>(ImGui::GetTime() - since) : (bright ? 0.f : -1.f);
+        if (!menu.drawDefsButtonArt(row, box.x, box.y, box.w, box.h, text, 0, hover && held, highlight))
+            box = {};
+    }
+};
+MenuEntry modsEntry, updateEntry;
+}
+
 void SplashIntro::init()
 {
 	FullPathFileName path;
@@ -518,6 +621,9 @@ void MainMenu::end()
 	bHostLeftDlg = 0;
 	mc2::career::closePreview();   // leaving the menu always closes the preview window
 	mc2::modsmenu::closeWindow();
+	mc2::update::menu::setWindowOpen(false);
+	suppressMenuUpdate = false;
+	modsEntry = updateEntry = {};
 
 }
 
@@ -909,7 +1015,9 @@ void MainMenu::update()
         }
         return;
     }
-    if (coopOpen || mc2::modsmenu::suppressMenuUpdate()) return;
+    if (coopOpen || suppressMenuUpdate) return;
+    if (modsEntry.takeClick(mc2::modsmenu::openWindow) ||
+        updateEntry.takeClick([] { mc2::update::menu::setWindowOpen(true); })) return;
     if (LogisticsData::instance && LogisticsData::instance->careerTrip && !introMovie && !bHostLeftDlg &&
         (mc2::career::returnsNow(LogisticsData::instance->careerTrip, bDrawBackground) || (tripEntryDrawn && CareerDialog::entryClicked(*this))))
     {
@@ -1808,6 +1916,8 @@ static void menuShotLastDone(mc2::czstring, bool ok, int w, int h)
 void MainMenu::render()
 {
 	tripEntryDrawn = false;
+	modsEntry.box = updateEntry.box = {};
+	const bool windowWasOpen = std::exchange(suppressMenuUpdate, false);
 	gos_SetUiCanvasActive( !introMovie );
     if (ImGui::GetCurrentContext()) ImGui::GetIO().MouseDrawCursor = true;
     // Dev capture: MC2_SCREENSHOT_AT_FRAME=-6 + MC2_SCREENSHOT_PATH=<stem> saves <stem>.menu1/.menu2/.menu3.tga on the
@@ -1845,12 +1955,15 @@ void MainMenu::render()
             stopDialogShown = true;
         }
     }
-    if (!introMovie && !bOptions && !bDrawMechlopedia && !coopOpen)
+    if (!introMovie && !bOptions && !bDrawMechlopedia && !coopOpen) {
+        if (windowWasOpen && ImGui::GetCurrentContext()) ImGui::BeginDisabled();   // credits links behind a menu window
         // Owner 11-15: the community/credits panel appears only once the real menu
         // does, i.e. after the splash logo animation (render() returns early until then).
         PlayerFrontEnd::drawMainMenu(bDrawBackground && !bLegal && !bRulesDlg && !mc2::career::previewOpen &&
                                      !bSave && !bLoad && !bLoadSingle && !bLoadCampaign &&
                                      (intro.allAnimObjectsDone() || introOver || bHostLeftDlg));
+        if (windowWasOpen && ImGui::GetCurrentContext()) ImGui::EndDisabled();
+    }
     if (!introMovie && bDrawBackground && !bOptions && !bDrawMechlopedia)
         if (coopOpen) mc2::coop_page::draw();
 	if (introMovie)
@@ -1983,13 +2096,16 @@ void MainMenu::render()
 		}
 		else if (bDrawBackground && !bLegal && !bRulesDlg && !bHostLeftDlg && !mc2::career::previewOpen && (intro.allAnimObjectsDone() || introOver))
 		{
+			if (mc2::update::menu::draw(!mc2::modsmenu::isOpen())) gos_TerminateApplication();
+			if (!suppressMenuUpdate) mc2::modsmenu::drawWindow();
+			modsEntry.draw(*this, "game.mcl_mm.button.save_game", "MODS", false);
+			const auto& label = mc2::update::menu::buttonLabel();
+			if (!label.empty()) updateEntry.draw(*this, "game.mcl_mm.button.multiplayer", label.c_str(), true);
 			if (mc2::career::previewEnabled() && CareerDialog::init())
 			{
 				CareerDialog::drawEntry(*this, textObjects[1].font.getTempHandle());
-				if (CareerDialog::entryClicked(*this)) CareerDialog::instance()->begin();
+				if (!suppressMenuUpdate && CareerDialog::entryClicked(*this)) CareerDialog::instance()->begin();
 			}
-			if (mc2::update::menu::draw(!mc2::modsmenu::isOpen())) gos_TerminateApplication();   // 1559: the update notice; true = its helper runs, quit
-			mc2::modsmenu::drawWindow();
 		}
 		const auto* button = getButton(MM_MSG_MULTIPLAYER);
 		float x = button ? button->globalLeft() : 0, y = button ? button->globalTop() : 0, w = button ? button->width() : 0, h = button ? button->height() : 0;

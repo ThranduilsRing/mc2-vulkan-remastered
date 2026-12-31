@@ -193,7 +193,7 @@ public:
     // overlay dynamic content (e.g. mission-briefing objective markers) aligned to it.
     bool getElementScreenRect(const std::string& key, float& x, float& y, float& w, float& h);
     bool drawButtonArt(const std::string& key, float x, float y, float w, float h,
-                       const char* label, int fontSize, bool pressed);
+                       const char* label, int fontSize, bool pressed, float highlightTime = -1.f);
     // Authored page-local rect of an element (800x600 logical units).
     bool getElementPageRect(const std::string& key, long& x, long& y, long& w, long& h) const;
     // page mirrors this legacy control section?

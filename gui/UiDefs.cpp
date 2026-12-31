@@ -6,6 +6,7 @@
 #include "../GameOS/gameos/utils/mc2log.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
 #include <chrono>
+#include <span>
 #include "../GameOS/gameos/gos_input.h"
 #include "Gates/render_options.h"
 #include "Gates/gate.h"
@@ -620,14 +621,34 @@ bool UiDefs::GameOSPage::coversLegacyControl(const char* kind, int index) const
     return false;
 }
 
+static int renderElements(std::span<UiElement> elements, int xOffset, int yOffset, const PageScale& s,
+                          float frameDelta, bool suppressAnimationElements);
+
 bool UiDefs::GameOSPage::drawButtonArt(const std::string& key, float x, float y, float w, float h,
-                                     const char* label, int fontSize, bool pressed)
+                                     const char* label, int fontSize, bool pressed, float highlightTime)
 {
     for (UiElement& source : impl->elements) {
         if (source.key != key || source.kind != UiElement::Button || source.uvW <= 0 || source.uvH <= 0)
             continue;
         ensureTexture(source);
         UiElement art = source;
+        if (label && !fontSize && art.fontSize > 0 && art.rect.w > 0 && art.rect.h > 0) {
+            // Run a copy through the page painter. It has its own hover clock and never joins the keyboard focus ring.
+            const PageScale scale{w / art.rect.w, h / art.rect.h, x, y};
+            art.rect.x = art.rect.y = 0;
+            art.hasTextRect = art.keyboardFocus = false;
+            art.text = label;
+            art.btnState = pressed ? UiElement::BtnState::HighlightPressed :
+                           highlightTime >= 0 ? UiElement::BtnState::Hover : UiElement::BtnState::Normal;
+            art.animTimeHover = art.animTimeHighlightPressed = std::max(0.f, highlightTime);
+            // Keep even a four-digit-per-part version on one line between the frame corners.
+            if (auto* font = static_cast<ImFont*>(GuiRuntime::FindUiFont(art.fontPath.c_str(), scaledFontSize(art.fontSize, scale)))) {
+                const float width = font->CalcTextSizeA(art.fontSize * scale.sy, FLT_MAX, 0, label).x;
+                const float fit = std::min({font->Scale, .68f * art.rect.h / art.fontSize, .88f * w / std::max(1.f, width)});
+                art.fontSize = std::max(1, static_cast<int>(art.fontSize * fit));
+            }
+            return renderElements({&art, 1}, 0, 0, scale, 0.f, false) != 0;
+        }
         if (pressed && art.uvPressedX >= 0) {
             art.uvX = art.uvPressedX;
             art.uvY = art.uvPressedY;
@@ -1127,6 +1148,20 @@ void UiDefs::GameOSPage::render(int xOffset, int yOffset)
                     (int)impl->elements.size());
     }
 
+    const int drawn = renderElements(impl->elements, xOffset, yOffset, s, frameDelta, impl->suppressAnimationElements);
+    // A loaded page with no draw output yields to the legacy screen next frame.
+    impl->hasRendered = true;
+    impl->lastRenderDrawCount = drawn;
+    if (drawn == 0 && !impl->legacyPassthrough && !impl->zeroDrawLogged) {
+        impl->zeroDrawLogged = true;
+        uiDefsLog("page '%s' rendered ZERO draw commands (elements=%zu) -- fail-soft to legacy screen next frame",
+                  impl->key.empty() ? "<none>" : impl->key.c_str(), impl->elements.size());
+    }
+}
+
+static int renderElements(std::span<UiElement> elements, int xOffset, int yOffset, const PageScale& s,
+                          float frameDelta, bool suppressAnimationElements)
+{
     // Legacy LogisticsScreen::render draws in z-passes, not file order:
     //   1. fully-opaque filled rects (panel backings, behind everything)
     //   2. statics/images
@@ -1142,16 +1177,16 @@ void UiDefs::GameOSPage::render(int xOffset, int yOffset)
     // GUI bridge (e.g. the splash intro page is ONLY animation elements --
     // without this it would false-positive the zero-draw fail-soft).
     int drawn = 0;
-    if (impl->suppressAnimationElements) {
-        for (const UiElement& e : impl->elements)
+    if (suppressAnimationElements) {
+        for (const UiElement& e : elements)
             if (e.visible && e.fromAnimation)
                 ++drawn;
     }
     for (int pass = 0; pass < PassCount; ++pass) {
-        for (UiElement& e : impl->elements) {
+        for (UiElement& e : elements) {
             if (!e.visible)
                 continue;
-            if (e.fromAnimation && impl->suppressAnimationElements)
+            if (e.fromAnimation && suppressAnimationElements)
                 continue;
 
             switch (pass) {
@@ -1382,7 +1417,7 @@ void UiDefs::GameOSPage::render(int xOffset, int yOffset)
     // rendered last so the draw-list elements above don't overlap the editable
     // area.  Each element's editBuffer is owned here and handed directly to
     // ImGui; hasFocus is stored back so callers can query keyboard capture.
-    for (UiElement& e : impl->elements) {
+    for (UiElement& e : elements) {
         if (e.kind != UiElement::EditBox || !e.visible)
             continue;
         ++drawn;
@@ -1398,14 +1433,7 @@ void UiDefs::GameOSPage::render(int xOffset, int yOffset)
 
     }
 
-    // A loaded page with no draw output yields to the legacy screen next frame.
-    impl->hasRendered = true;
-    impl->lastRenderDrawCount = drawn;
-    if (drawn == 0 && !impl->legacyPassthrough && !impl->zeroDrawLogged) {
-        impl->zeroDrawLogged = true;
-        uiDefsLog("page '%s' rendered ZERO draw commands (elements=%zu) -- fail-soft to legacy screen next frame",
-                  impl->key.empty() ? "<none>" : impl->key.c_str(), impl->elements.size());
-    }
+    return drawn;
 }
 
 bool UiDefs::GameOSPage::lastRenderProducedOutput() const

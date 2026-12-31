@@ -183,6 +183,8 @@ private:
 // The main-menu box (code/update_window.cpp). draw() is called each frame from MainMenu::render() where the title menu is up and no other
 // window is open (`menuFree`); it returns true once the helper runs and the game must quit the normal way.
 namespace menu {
+const std::string& buttonLabel();   // empty when there is no offer or download
+void setWindowOpen(bool open);
 bool draw(bool menuFree);
 }
 
