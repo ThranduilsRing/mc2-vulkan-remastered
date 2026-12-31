@@ -126,6 +126,7 @@ std::string text(const Json& json, std::string_view key, std::string_view fallba
 ImportNotice sourceNotice(const Json& status) {
     if (!status.contains("sources") || !status["sources"].is_object()) return {};
     for (const auto& [name, entry] : status["sources"].items()) {
+        if (name.starts_with('_')) continue;   // an import work folder, no source (status left by an older build)
         const std::string why = entry.is_object() ? text(entry, "error") : std::string();
         if (!why.empty()) return {"mods/" + name + " could not be converted:\n" + why.substr(0, (std::min)(why.find('\n'), std::size_t{400})) + "\nMore in campaign-auto.log beside the game.", false};
     }

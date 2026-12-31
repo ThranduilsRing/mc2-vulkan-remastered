@@ -358,7 +358,10 @@ TEST_CASE("campaign menu/a loose mission mod needs no conversion, so no Python n
     put(root / "raw" / "data" / "campaign" / "campaign.fit", "[Campaign]\n");
     CHECK(importSourceCandidate(root / "raw"));
     CHECK(importSourcesPresent(root));
+    put(root / "_converting_mw4" / "stock" / "data" / "campaign" / "x.fit", "[Campaign]\n");
+    CHECK_FALSE(importSourceCandidate(root / "_converting_mw4"));   // another importer's work folder is no source
     fs::remove_all(root / "raw");
+    CHECK_FALSE(importSourcesPresent(root));
     put(root / "packed" / "Data" / "campaign" / "campaign.fit", "[Campaign]\n");
     CHECK(importSourcesPresent(root));
     fs::remove_all(root.parent_path());

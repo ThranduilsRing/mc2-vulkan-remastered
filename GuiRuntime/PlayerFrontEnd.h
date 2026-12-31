@@ -48,7 +48,7 @@ inline bool importSourceCandidate(const std::filesystem::path& source) {
     namespace fs = std::filesystem;
     std::error_code ec;
     const std::string name = source.filename().string();
-    if (!fs::is_directory(source, ec) || name.empty() || name.front() == '.') return false;
+    if (!fs::is_directory(source, ec) || name.empty() || name.front() == '.' || name.front() == '_') return false;   // '_converting_*' is another importer's work folder
     if (fs::exists(source / "mod.json", ec) || fs::exists(source / ".campaign-import.json", ec)) return false;
     std::vector<fs::path> roots{source};
     for (fs::directory_iterator i(source, ec), end; !ec && i != end; i.increment(ec))
