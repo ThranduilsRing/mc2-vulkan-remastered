@@ -463,7 +463,7 @@ HeadlandRock headlandRock(float3 wp, float share, float3 geometric, float4 mater
     photo.gradient *= 1.0 - .4 * wet;   // wet stone is smoother
     coarse = lerp(coarse, rock.macro, .2 * wet);
     rock.normal = normalize(coarse - (photo.gradient - rock.macro * dot(photo.gradient, rock.macro)) + 1e-7);
-    rock.albedo *= lerp(float3(1.0), float3(.70, .62, .54), endTone);
+    rock.albedo *= lerp(float3(1.0), float3(.70, .655, .605), endTone);
     if (rock.turf > 0.0 || rock.bridge > 0.0 || rock.moss > 0.0) rock.map = headlandGround(wp, muv, mdu, mdv, footprint);
 #ifdef MC2_CLIFF_LIST
     if (gCliffAsset != 0 && cliffParam(gCliffAsset, 15) > .5 && rock.turf > 0.0)   // bare soil between grass and rock
