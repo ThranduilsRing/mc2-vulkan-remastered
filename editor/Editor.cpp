@@ -200,6 +200,7 @@ void DoGameLogic()
 
 }
 
+extern long ffLastError;   // fastfile.cpp
 void InitializeGameEngine()
 {
 	InEditor = true;
@@ -466,7 +467,8 @@ void InitializeGameEngine()
 				while (systemFile->readIdString(fastFileId,fileName,99) == NO_ERR)
 				{
 					bool result = FastFileInit(fileName);
-					if (!result)
+					// An absent file (ffLastError 2) is normal in the pak release, as in mechcmd2.cpp.
+					if (!result && ffLastError != 2)
 						STOP(("Unable to startup fastfiles.  Probably an old one in the directory!!"));
 
 					fileNum++;
