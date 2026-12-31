@@ -244,6 +244,8 @@ static void textureUVs(UiElement& e, float& u1, float& v1, float& u2, float& v2)
         uvScale = mc2::textures::uvScale(e.textureNode);
     if (uvScale < 1) uvScale = 1;
 
+    if (e.uvSheet > 0) logicalWidth = logicalHeight = e.uvSheet;   // a sharper copy of the picture keeps the same crop
+
     if (logicalWidth > 0 && logicalHeight > 0) {
         const float effW = static_cast<float>(logicalWidth)  / static_cast<float>(uvScale);
         const float effH = static_cast<float>(logicalHeight) / static_cast<float>(uvScale);
