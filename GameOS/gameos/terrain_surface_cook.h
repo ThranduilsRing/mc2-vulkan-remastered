@@ -1,5 +1,6 @@
 // Shared offline and mission-load evaluator of the existing terrain macro-color response.
 #pragma once
+#include "snow_slab_objects.h"
 #include "terrain_surface_asset.h"
 #include <array>
 #include <atomic>
@@ -73,6 +74,19 @@ private:
     struct State;
     std::unique_ptr<State> state_;
 };
+// `left` and `top`: the world place of the map's corner (texel 0, 0); `sunX`, `sunY`, `sunZ`: toward the sun, unit length.
+void spreadPavingSnow(std::span<const uint8_t> base, std::span<uint8_t> rgba, int w, int h, float span, float left, float top,
+                      float sunX, float sunY, float sunZ, std::span<const SlabObject> objects);
+// Which sides of each cement-atlas cell its asphalt reaches: bit 0 north, 1 south, 2 west, 3 east (row-major cells).
+std::vector<uint8_t> roadArtSides(std::span<const uint8_t> atlas, int atlasSide, int grid, int count);
+// Roads that stop in open ground, for snow to bury their last metres (drawing only; terrain_snow_slab.slang). `words`:
+// the cement words, plane 0 pads and plane 1 road art, side^2 each, tile row 0 at the north edge. An end has its road
+// (by the art: in-town roads are painted into the paving cells) joined behind, none to the sides or ahead, and no solid
+// paving ahead. Every tile with a street gets its sides in the road word, bits 17 (north), 18 (south), 19 (west), 20
+// (east); an end also bit 21 (it crosses the tile) or 22 (it stops at the middle). Ends at the map edge or at an object
+// are left. Returns the ends as {x, y, side 0..3}.
+std::vector<std::array<int, 3>> markRoadEnds(std::span<uint32_t> words, int side, std::span<const uint8_t> art,
+                                             std::span<const SlabObject> objects);
 // RGBA8 = grass, dirt, snow, concrete; rock is the remaining weight. Terrain
 // material indices and authored control weights override the legacy color import.
 // MC2_SNOW_LOOK: what decides where on a snow map the snow lies (the painted map only says how much a region has).

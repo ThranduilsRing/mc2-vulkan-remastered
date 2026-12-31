@@ -43,6 +43,7 @@
 #include <new>
 #include "tacmap.h"
 #include "airfield_footprints.h"
+#include "snow_footprints.h"
 #include "terrain_clutter_collect.h"
 
 static void applySaveSections(std::string_view fileName, const mc2::save::SectionContainer& sections, mc2::sim::TacticalOrderQueue& orderQueue);
@@ -936,6 +937,7 @@ void Mission::loadActivateAndFinalize() {
 	prewarmStaticPropLightBakes(*ObjectManager, eye);
 	ObjectManager->buildStaticShadowCasterSet(); // quickload cleared the static caster set in onMapLoad; rebuild it as mission_init_load does
 	// As Mission::init: the worn airfield, its weeds and the stones read the loaded mission (drawing only).
+	mc2snow::collectObjects();
 	mc2airfield::collectFootprints();
 	GameAdapters::GroundScatter::loadMission(land, GameMap);
 	mc2::clutter::collectMission();

@@ -16,6 +16,7 @@
 #include "mc2fmt.h"
 #include "tga_scratch.h"
 #include "terrain_normal_load.h"
+#include "snow_melt_map.h"
 #include "Gates/ground_looks.h"
 #include "Gates/render_options.h"
 #include "../GameOS/gameos/terrain_field_store.h"
@@ -302,7 +303,10 @@ long TerrainColorMap::init (char *fileName)
 					: decltype(mc2::textures::loadCookedSidecar(detailPath)){};
 				MC2_LOAD_SCOPE("materialArrays.loadCookedNormals");
 				// MC2_SNOW_LOOK: three snow layers on top, and only on the maps looked at; everywhere else the picture is today's.
-				std::vector<RenderCore::KtxImage> cooked(mc2::options::loadSnowLayers() ? 11 : 8);
+				std::vector<RenderCore::KtxImage> cooked(!mc2::options::loadSnowLayers() ? 8 : mc2::options::loadSnowMeltLayer() ? 12 : 11);
+				// The melt-time map is simulated and laid out beside the layer loads; the load only copies it.
+				std::shared_future<std::vector<std::vector<uint8_t>>> meltChain;
+				if (cooked.size() > 11) meltChain = std::async(std::launch::async, mc2::terrain::snowMeltChain, 2048, 12).share();
 				FullPathFileName grassPath, dirtPath;
 				grassPath.init(texturePath, normalNames[1], ".tga");
 				dirtPath.init(texturePath, normalNames[2], ".tga");
@@ -312,6 +316,20 @@ long TerrainColorMap::init (char *fileName)
 				usedCooked = mc2::terrain::loadCookedNormals(std::span(cooked), LookupModOwner(grassPath) != nullptr, LookupModOwner(dirtPath) != nullptr,
 					[&](int mat, bool alt) {
 						if (mat == 0 && authoredNormal) return authoredNormal;
+						if (mat == 11) {   // the melt-time map: made here, in the shape of the snow's cover layer
+							auto melt = mc2::textures::loadCookedSidecar("data/terrain_layers/snow_powder_normal.tga");
+							if (!melt || melt->isCompressed || melt->width != melt->height || melt->mipCount < 1 ||
+								melt->mipByteOffsets.size() < static_cast<size_t>(melt->mipCount)) return decltype(melt){};
+							const auto start = std::chrono::steady_clock::now();
+							// made beside the layer loads for the stock shape; another shape is made here
+							const auto made = melt->width == 2048 && melt->mipCount == 12
+								? meltChain.get() : mc2::terrain::snowMeltChain(melt->width, melt->mipCount);
+							for (int mip = 0; mip < melt->mipCount; ++mip)
+								std::memcpy(melt->pixels.data() + melt->mipByteOffsets[static_cast<size_t>(mip)], made[static_cast<size_t>(mip)].data(), made[static_cast<size_t>(mip)].size());
+							mc2::fmt::print_out("[SNOW_LOOK] melt-time map waited for and laid out in {:d} ms\n",
+								mc2::fmt::as_i32(static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count())));
+							return melt;
+						}
 						FullPathFileName nmPath;
 						nmPath.init(texturePath, normalNames[mat < 8 ? mat : 8], ".tga");
 						const char* source = alt ? (mat == 10 ? "data/terrain_layers/snow_lumps_normal.tga" : mat == 9 ? "data/terrain_layers/snow_crust_normal.tga" : mat == 8 ? "data/terrain_layers/snow_powder_normal.tga" :mat == 7 ? mc2::terrain::kBeachSandSource : mat == 6 ? mc2::terrain::kForestFloorSource : mat == 1 ? mc2::terrain::kGrassTurfSource : mc2::terrain::kDirtSandSource) : static_cast<const char*>(nmPath);

@@ -716,6 +716,8 @@ void import_materials(TerrainIsland* s) {
     const bool baseSame = fields->surfaceVersion() == s->materialSurfaceVersion && types.version == s->materialTypesVersion &&
                           control.version == s->materialControlVersion && g_terrainMaterialProfile == s->materialProfile;
     const uint64_t coverageVersion = gos_terrain_indirect_HardSurfaceVersion();
+    static uint32_t slabObjects = 0;   // the outlines arrive when the mission has loaded: then lay the slab snow again
+    if (slabObjects != mc2terrain::g_slabObjectVersion) { slabObjects = mc2terrain::g_slabObjectVersion; s->materialCoverageVersion = ~0ull; }
     if (baseSame && coverageVersion == s->materialCoverageVersion) return;
     // Packed hits retain exactly these center/nearest samples; misses retain the full cook.
     // Always classify at this capped size so both paths produce identical material bytes.
@@ -790,6 +792,17 @@ void import_materials(TerrainIsland* s) {
                       clampTo(std::floor(ty(q[3])), h), clampTo(std::ceil(ty(q[1])) + 1.0f, h));
         }
     }
+    if (s->snowLook && (mc2::options::current().groundRockLook & 262144) != 0) {
+        const auto start = std::chrono::steady_clock::now();
+        float sx = 0, sy = 0, sz = 1;
+        gos_GetTerrainLightDir(&sx, &sy, &sz);
+        const float len = std::max(std::sqrt(sx * sx + sy * sy + sz * sz), 0.001f);
+        mc2terrain::spreadPavingSnow(base, s->materialFinal, static_cast<int>(w), static_cast<int>(h), span,
+                                     s->colormapCookParams[0], s->colormapCookParams[1], sx / len, sy / len, sz / len,
+                                     mc2terrain::g_slabObjects);
+        vlog("SNOW_LOOK: snow under paving spread in %.0f ms.",
+             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+    }
     // Coverage-only updates swap in once the new texture is resident; a new mission replaces it at once
     // (the previous texture retires through the residency service; no GPU idle).
     if (base.empty()) {
@@ -822,7 +835,7 @@ int32_t missionGroundMask(bool earth, bool sand) {
     if (!sand && !(earth && mc2::options::terrainImages() && baked.image && baked.layers == 13)) mask &= ~1024;
     if (mc2airfield::active() && mc2::options::terrainLadder(8) && !mc2::options::current().stockOverlayConcrete) mask |= 8192;
     // By mission name: the cover itself is laid out later; a map with too little painted snow leaves the frame's bit 256 unset.
-    if (mc2::options::snowLook() && mc2::options::snowMap() && !g_terrainBiomeActive) mask |= 256;
+    if (mc2::options::snowLook() && mc2::options::snowMap() && !g_terrainBiomeActive) mask |= 256 | (mc2::options::groundLook() & 262144);   // 262144: snow on paving and roads
     mc2::fmt::print_err("[GROUND_MASK v1] mask={} earth={} sand={}\n", mask, earth ? 1 : 0, sand ? 1 : 0);
     return mask;
 }
@@ -1033,6 +1046,24 @@ bool snapshot_cement(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
     // too when an edit/load publishes only cement, so old art cannot survive it.
     std::memset(p, 0, static_cast<size_t>(s->cementCapBytes));
     if (feed.cementCpu) std::memcpy(p, feed.cementCpu, static_cast<size_t>(feed.cementBytes));
+    // Snow on paving: mark where roads stop in open ground. Only the snow look reads these bits.
+    const size_t plane = static_cast<size_t>(feed.mapSide) * feed.mapSide;
+    if (feed.cementCpu && feed.cementBytes >= 2 * plane * sizeof(uint32_t) &&
+        (mc2::options::current().groundRockLook & 262144) != 0) {
+        std::vector<uint8_t> art;
+        if (feed.cementAtlasRgba && feed.cementAtlasSide > 0)
+            art = mc2terrain::roadArtSides(std::span(feed.cementAtlasRgba, static_cast<size_t>(feed.cementAtlasSide) * feed.cementAtlasSide * 4),
+                                           feed.cementAtlasSide, feed.cementGridSide, feed.cementLayerCount);
+        const auto ends = mc2terrain::markRoadEnds(std::span(static_cast<uint32_t*>(p), 2 * plane), feed.mapSide, art, mc2terrain::g_slabObjects);
+        std::string list;
+        for (const auto& e : ends) {
+            const float x = (e[0] + 0.5f) * 128.0f - feed.halfMap, y = feed.halfMap - (e[1] + 0.5f) * 128.0f;
+            list += " (" + std::to_string(static_cast<int>(x)) + "," + std::to_string(static_cast<int>(y)) + "," + "NSWE"[e[2]] + ")";
+        }
+        vlog("SNOW_LOOK: %zu road ends in open ground:%s", ends.size(), list.c_str());
+        int layers = 0, sideCount = 0;
+        for (const uint8_t a : art) { layers += (a & 15) != 0; sideCount += std::popcount(static_cast<unsigned>(a & 15)); }
+        vlog("SNOW_LOOK: road art (atlas one texel in from each side, luma under 100): %d sides on %d of %zu layers", sideCount, layers, art.size());    }
     vmaUnmapMemory(s->allocator, s->cementBuf.allocation());
     s->cementVersionCopied = feed.cementVersion;
     s->cementWordsReady = true;

@@ -785,6 +785,167 @@ std::vector<float> snowLayout(const std::vector<float>& painted, int w, int h, c
 }
 } // namespace
 
+// Why snow has melted off a slab: the warm sunny side of walls and the ground round dark things. Why it has stayed: the
+// shade behind buildings. Both from the objects' outlines and the map's sun, on the material map's texels (about 3 m).
+namespace {
+void snowReasons(std::vector<float>& melt, std::vector<float>& shade, int w, int h, float span, float left, float top,
+                 float sunX, float sunY, float sunZ, std::span<const SlabObject> objects) {
+    const float flat = std::max(std::sqrt(sunX * sunX + sunY * sunY), 1e-3f), dx = sunX / flat, dy = sunY / flat;
+    const float run = std::clamp(flat / std::max(sunZ, 0.05f), 0.2f, 3.0f);   // shadow length per unit of height
+    const float tw = span / w, th = span / h;
+    // Row bands side by side: a band looks at every object and keeps to its own rows.
+    snowRows(h, [&](int from, int to) { for (const SlabObject& o : objects) {
+        float x0 = o.p[0][0], x1 = x0, y0 = o.p[0][1], y1 = y0;
+        for (int k = 1; k < 4; ++k) {
+            x0 = std::min(x0, o.p[k][0]); x1 = std::max(x1, o.p[k][0]);
+            y0 = std::min(y0, o.p[k][1]); y1 = std::max(y1, o.p[k][1]);
+        }
+        const float wide = std::max(x1 - x0, y1 - y0);
+        const bool small = wide > 18.0f && wide < 110.0f && o.height < 60.0f;   // posts and pegs melt nothing
+        const float heat = std::min(35.0f + 0.3f * o.height, 90.0f), length = std::min(o.height * run, 500.0f);
+        const float reach = std::max(heat, length);
+        const int ax = std::clamp(static_cast<int>((x0 - reach - left) / tw), 0, w), bx = std::clamp(static_cast<int>((x1 + reach - left) / tw) + 1, 0, w);
+        const int ay = std::clamp(static_cast<int>((top - y1 - reach) / th), from, to), by = std::clamp(static_cast<int>((top - y0 + reach) / th) + 1, from, to);
+        const auto inside = [&](float px, float py) {
+            int turns = 0;
+            for (int k = 0; k < 4; ++k) {
+                const float ex = o.p[(k + 1) & 3][0] - o.p[k][0], ey = o.p[(k + 1) & 3][1] - o.p[k][1];
+                turns += ex * (py - o.p[k][1]) - ey * (px - o.p[k][0]) > 0 ? 1 : -1;
+            }
+            return turns == 4 || turns == -4;
+        };
+        for (int y = ay; y < by; ++y) for (int x = ax; x < bx; ++x) {
+            const float px = left + (x + 0.5f) * tw, py = top - (y + 0.5f) * th;
+            const size_t i = static_cast<size_t>(y) * w + x;
+            float best = 1e30f, nx = 0, ny = 0;
+            for (int k = 0; k < 4; ++k) {
+                const float ex = o.p[(k + 1) & 3][0] - o.p[k][0], ey = o.p[(k + 1) & 3][1] - o.p[k][1];
+                const float t = std::clamp(((px - o.p[k][0]) * ex + (py - o.p[k][1]) * ey) / std::max(ex * ex + ey * ey, 1e-3f), 0.0f, 1.0f);
+                const float qx = px - o.p[k][0] - t * ex, qy = py - o.p[k][1] - t * ey, d = qx * qx + qy * qy;
+                if (d < best) { best = d; nx = qx; ny = qy; }
+            }
+            const float d = std::sqrt(best), facing = (nx * dx + ny * dy) / std::max(d, 1e-3f);
+            const bool under = inside(px, py);
+            if (!under) {
+                if (d < heat) melt[i] = std::max(melt[i], (1.0f - snowStep(0.35f * heat, heat, d)) * snowStep(-0.1f, 0.5f, facing) *
+                                                             snowStep(12.0f, 40.0f, o.height));
+                if (small && d < 30.0f) melt[i] = std::max(melt[i], 0.75f * (1.0f - snowStep(8.0f, 30.0f, d)));
+                for (float t = 6.0f; t < length; t += 12.0f)
+                    if (inside(px + dx * t, py + dy * t)) { shade[i] = std::max(shade[i], 1.0f - snowStep(0.7f * length, length, t)); break; }
+            }
+        }
+    } });
+}
+}  // namespace
+
+// Snow under paving and roads: B of a hard texel holds how much of the slab there still lies under snow. It takes the snow
+// share of the open ground around it (about 160 wu, or about 500 wu in the middle of a large town), thins out toward bare
+// ground, and loses what has melted (snowReasons). Rebuilt from the immutable base weights and the current hard coverage
+// (A), so a coverage change needs no other state.
+void spreadPavingSnow(std::span<const uint8_t> base, std::span<uint8_t> rgba, int w, int h, float span, float left, float top,
+                      float sunX, float sunY, float sunZ, std::span<const SlabObject> objects) {
+    if (span <= 0 || base.size() < static_cast<size_t>(w) * h * 4 || rgba.size() < base.size()) return;
+    const size_t n = static_cast<size_t>(w) * h;
+    std::vector<float> open(n), snow(n), melt(n), shade(n);
+    for (size_t i = 0; i < n; ++i) {
+        open[i] = 1.0f - rgba[4*i+3] / 255.0f;
+        snow[i] = open[i] * base[4*i+2] / 255.0f;
+    }
+    snowReasons(melt, shade, w, h, span, left, top, sunX, sunY, sunZ, objects);
+    const int r = std::max(1, static_cast<int>(160.0f * w / span + 0.5f));
+    const auto blur = [&](const std::vector<float>& field, int radius) {
+        return snowBox(snowBox(field, w, h, radius), w, h, std::max(1, radius / 4));
+    };
+    std::vector<float> support, mass, wideSupport, wideMass, edgeSupport, edgeMass;
+    {   // beside each other: this runs on the loading screen
+        const std::jthread t1([&] { support = blur(open, r); }), t2([&] { mass = blur(snow, r); }),
+            t3([&] { wideSupport = blur(open, 3 * r); }), t4([&] { wideMass = blur(snow, 3 * r); });
+        // Beside bare ground the slab's snow thins out over the last few metres instead of ending in the slab's straight line.
+        edgeSupport = snowBox(open, w, h, 2);
+        edgeMass = snowBox(snow, w, h, 2);
+    }
+    snowRows(h, [&](int from, int to) { for (size_t i = static_cast<size_t>(from) * w; i < static_cast<size_t>(to) * w; ++i) {
+        if (open[i] == 1.0f) continue;
+        const float local = base[4*i+2] / 255.0f;
+        const float wide = std::lerp(local, wideMass[i] / std::max(0.001f, wideSupport[i]), snowStep(0.001f, 0.04f, wideSupport[i]));
+        const float share = std::lerp(wide, mass[i] / std::max(0.001f, support[i]), snowStep(0.02f, 0.2f, support[i]));
+        const float beside = snowStep(0.05f, 0.6f, edgeMass[i] / std::max(0.001f, edgeSupport[i]));
+        const float edge = snowStep(0.0f, 0.3f, edgeSupport[i]);
+        // the middle of a slab lies high and clears in broad places; next to deep snow it stays covered
+        const float wx = (i % w) * span / w, wy = (i / w) * span / h;
+        const float middle = 0.3f * snowStep(0.56f, 0.78f, snowNoiseAt(wx / 230.0f, wy / 230.0f, 7)) * (1.0f - edge);
+        const float bare = std::clamp((0.02f + 0.85f * melt[i] + middle) * (1.0f - 0.9f * shade[i]) * (1.0f - edge * beside), 0.0f, 1.0f);   // beside snow a melted place ends before the border
+        const float pad = snowStep(0.05f, 0.85f, share) * std::lerp(1.0f, beside, edge) * (1.0f - bare);
+        rgba[4*i+2] = static_cast<uint8_t>(std::lround(255 * std::clamp(std::lerp(pad, local, open[i]), 0.0f, 1.0f)));
+    } });
+}
+
+std::vector<uint8_t> roadArtSides(std::span<const uint8_t> atlas, int atlasSide, int grid, int count) {
+    if (grid <= 0 || atlasSide < grid * 16 || count <= 0 || count > grid * grid ||
+        atlas.size() < static_cast<size_t>(atlasSide) * atlasSide * 4) return {};
+    const int cell = atlasSide / grid, strip = std::max(cell / 16, 2);
+    std::vector<uint8_t> sides(static_cast<size_t>(count));
+    for (int k = 0; k < count; ++k) for (int d = 0; d < 4; ++d) {
+        int middle = 0, ends = 0;
+        for (int a = 0; a < cell; ++a) for (int b = 1; b <= strip; ++b) {   // one texel in: the very edge may be a seam
+            const int u = d < 2 ? a : d == 2 ? b : cell - 1 - b, v = d < 2 ? (d == 0 ? b : cell - 1 - b) : a;
+            const uint8_t* t = &atlas[(static_cast<size_t>((k / grid) * cell + v) * atlasSide + (k % grid) * cell + u) * 4];
+            const bool dark = t[3] > 127 && 299 * t[0] + 587 * t[1] + 114 * t[2] < 100000;   // asphalt about 70, concrete about 150
+            if (a >= cell * 2 / 5 && a < cell * 3 / 5) middle += dark;
+            else if (a < cell / 5 || a >= cell * 4 / 5) ends += dark;
+        }
+        // a street crosses a side in its middle and leaves its ends alone; a dark rim line or a dark pad does not
+        if (middle > 0.7f * (cell / 5) * strip && ends < 0.25f * (2 * cell / 5) * strip)
+            sides[static_cast<size_t>(k)] |= static_cast<uint8_t>(1 << d);
+    }
+    return sides;
+}
+
+std::vector<std::array<int, 3>> markRoadEnds(std::span<uint32_t> words, int side, std::span<const uint8_t> art,
+                                             std::span<const SlabObject> objects) {
+    std::vector<std::array<int, 3>> ends;
+    const size_t plane = static_cast<size_t>(side) * side;
+    if (side < 8 || art.empty() || words.size() < 2 * plane) return ends;
+    // the sides of a tile its road art reaches: the road word's art, else the paving's
+    const auto reaches = [&](int x, int y) {
+        const size_t i = static_cast<size_t>(y) * side + x;
+        const uint32_t word = (words[plane + i] & 0x80000000u) ? words[plane + i] : words[i];
+        const uint32_t layer = word & 0xffffu;
+        return (word & 0x80000000u) && layer < art.size() ? art[layer] : uint8_t{0};
+    };
+    const float half = side * 64.0f;   // 128 wu a tile
+    static constexpr int kWay[4][2] = {{0, -1}, {0, 1}, {-1, 0}, {1, 0}};   // north, south, west, east
+    static constexpr int kBack[4] = {1, 0, 3, 2};
+    for (int y = 0; y < side; ++y) for (int x = 0; x < side; ++x) {
+        const uint8_t here = reaches(x, y);
+        if (!here) continue;
+        // bits 17-20: the sides the street reaches; the shader lays the road's snow along its middle line
+        words[plane + static_cast<size_t>(y) * side + x] |= static_cast<uint32_t>(here) << 17;
+        if (x < 3 || y < 3 || x >= side - 3 || y >= side - 3) continue;   // a road into the map edge does not end
+        for (int d = 0; d < 4; ++d) {
+            const int dx = kWay[d][0], dy = kWay[d][1], back = kBack[d];
+            // comes from behind, joined there, and nothing leaves to the sides
+            if (!(here & (1 << back)) || !(reaches(x - dx, y - dy) & (1 << d))) continue;
+            if (here & ~((1 << back) | (1 << d))) continue;
+            if (reaches(x + dx, y + dy) & (1 << back)) continue;   // goes on
+            // open ground ahead: no solid paving there (a transition cell is its rim)
+            const uint32_t ahead = words[static_cast<size_t>(y + dy) * side + x + dx];
+            if ((ahead & 0x80000000u) && !(ahead & 0x40000000u)) continue;
+            const float cx = (x + dx + 0.5f) * 128.0f - half, cy = half - (y + dy + 0.5f) * 128.0f;
+            bool blocked = false;
+            for (const SlabObject& o : objects) {
+                const float ox = 0.25f * (o.p[0][0] + o.p[1][0] + o.p[2][0] + o.p[3][0]), oy = 0.25f * (o.p[0][1] + o.p[1][1] + o.p[2][1] + o.p[3][1]);
+                blocked = blocked || (std::abs(ox - cx) < 80.0f && std::abs(oy - cy) < 80.0f);
+            }
+            if (blocked) continue;
+            // bit 21: the end crosses the tile; bit 22: the art stops at the tile's middle
+            words[plane + static_cast<size_t>(y) * side + x] |= (here & (1 << d)) ? 1u << 21 : 1u << 22;
+            ends.push_back({x, y, d});
+        }
+    }
+    return ends;
+}
+
 std::vector<uint8_t> cookSurfaceMaterials(const SurfaceAsset& surface,
     std::span<const float> materials, uint32_t side, std::span<const uint8_t> control, uint32_t controlSide,
     uint32_t width, uint32_t height, bool sandProfile, float snowNearTexels, const SnowShape* snowShape) {

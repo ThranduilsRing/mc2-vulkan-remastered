@@ -482,7 +482,8 @@ void fill_frame_ubo(TerrainIsland* s, const Mc2TerrainTier1Feed& feed,
     // 0: not imported, 1: imported, 2: imported and carrying the cliff layer (layer 5), which the cliff material samples.
     u.detailReady    = !s->matNormalReady ? 0 : (s->matNormalLayers > 5u ? 2 : 1);
     u.nfhStrength    = feed.nfhStrength;
-    u.groundRockLook = (mc2::options::groundLook() & (255 | 7680 | 32768 | 65536 | 524288)) | (s->snowLook ? 256 : 0);
+    u.groundRockLook = (mc2::options::groundLook() & (255 | 7680 | 32768 | 65536 | 262144 | 524288)) | (s->snowLook ? 256 : 0);   // bit 256: MC2_SNOW_LOOK on a snow map
+    if (!s->snowLook || !mc2::terrain::snowMeltLayer) u.groundRockLook &= ~262144;
     // Bit 1024: stony earth where its layers are loaded, own sand on a sand map, else nothing.
     const bool stonyEarth = g_terrainStonyEarth && s->bakedDetailReady && s->bakedEarthBase >= 0;
     if (!stonyEarth && !g_terrainSandGround) u.groundRockLook &= ~1024;

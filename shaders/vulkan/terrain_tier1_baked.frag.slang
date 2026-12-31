@@ -435,6 +435,7 @@ static float2 ffDx, ffDy;
 #include "terrain/terrain_cement_art.slang"   // cCutLt, shadeRoadArt, shadeRoadArtTile
 #include "terrain/terrain_cache.slang"   // TERRAIN-CACHE-PROTO: kTerrainCache, terrainCacheSample
 #include "terrain/terrain_forest_floor.slang"   // GroundRockLook bit 32768: litter under the trees
+#include "terrain/terrain_snow_slab.slang"   // snow on paving and roads (GroundRockLook 262144)
 
 // TERRAIN-CACHE-PROTO near detail: the frequencies the finest cache texel cannot hold, as a live high-pass of the baked high band
 // (the tap at the pixel footprint minus the same tap at the cache texel footprint), blended by the same material weights as
@@ -587,7 +588,11 @@ void main() {
             // Word bit23 => the atlas cell carries its own coverage in alpha; composite OVER base.
             bool cementOwnAlpha = (cw & 0x00800000u) != 0u;
             if (isTransition && cementOwnAlpha) {
-                float4 edge = concreteSample(cTileUV, int2(ctX, ctY), 0, cGx, cGy);
+                // Snow on paving: the slab's straight edge frays by about a metre (two sizes of noise move the look-up).
+                const float2 fray = !mv_snowSlabOn() ? float2(0.0) :
+                    0.09 * (float2(mv_snowNoise(v_worldPos.xy / 19.0 + 91.0).x, mv_snowNoise(v_worldPos.xy / 19.0 + 37.0).x) - 0.5) +
+                    0.035 * (float2(mv_snowNoise(v_worldPos.xy / 4.0 + 13.0).x, mv_snowNoise(v_worldPos.xy / 4.0 + 57.0).x) - 0.5);
+                float4 edge = concreteSample(cTileUV + fray, int2(ctX, ctY), 0, cGx, cGy);
                 float cOwnA = edge.a;
                 cementColor = lerp(edge.rgb * cementReceiverLight(), cementColor, step(0.999, cementTexel.a));
                 base = lerp(base, cementColor, cOwnA);
@@ -718,10 +723,12 @@ void main() {
         const float cover = mv_snowCover(materialSnow) * smoothstep(0.40, 0.65, abs(baseNormal.z));   // walls keep their rock
         materialW.yz *= (1.0 - cover) / max(1.0 - materialSnow, 0.004);
         materialW.x = max(1.0 - materialW.y - materialW.z - materialW.w - cover, 0.0);
-        if (TS_colormapReady != 0 && materialW.w < 0.5 && v_worldPos.z >= uT.shorelineWaterElev)   // pads and the bed keep their paint
+        if (TS_colormapReady != 0 && materialW.w < 0.5 && v_worldPos.z >= uT.shorelineWaterElev &&
+            !(mv_snowSlabOn() && pureConcrete > 0.0))   // pads and the bed keep their paint
             base = mv_snowBare(base, materials.z, saturate((uEnv.sceneLight.x - 0.55) / 0.45));
-        base = mv_snowGround(base, cover);
-        materialSnow = cover * (1.0 - 0.8 * mv_snowSpeck(cover));
+        const bool slab = mv_snowSlabOn() && pureConcrete > 0.99;   // its edge shade and specks would pepper the slab
+        if (!slab) base = mv_snowGround(base, cover);
+        materialSnow = slab ? cover : cover * (1.0 - 0.8 * mv_snowSpeck(cover));
     }
     TerrainCacheSample tc = (TerrainCacheSample)0;
     float2 tcDx = float2(0.0), tcDy = float2(0.0);
@@ -972,6 +979,9 @@ void main() {
         max(dot(cliffDx.yz, cliffDx.yz), dot(cliffDy.yz, cliffDy.yz)),
         max(dot(cliffDx.xz, cliffDx.xz), dot(cliffDy.xz, cliffDy.xz)),
         max(dot(cliffDx.xy, cliffDx.xy), dot(cliffDy.xy, cliffDy.xy))))));
+    float snowOnSlab = 0.0;
+    if (mv_snowSlabOn() && pureConcrete > 1.5 / 255.0 && v_worldPos.z >= uT.shorelineWaterElev)
+        snowOnSlab = mv_snowSlab(materials, pureConcrete,baseColor, materialSnow);
     const float3 dvSrcAlbedo = baseColor;   // scene debug views: clay / lighting only shade a constant albedo
     baseColor = dvAlbedo(baseColor);
     base = dvAlbedo(base);
@@ -1090,6 +1100,8 @@ void main() {
         // Evaluate the ratio after material sampling so its inputs do not stay
         // live across the detail/cliff texture walks. dbgBaseN already retains
         // the macro normal; flat receivers keep its default (0,0,1).
+        if (snowOnSlab > 0.0 && TS_detailEnabled != 0 && !TERRAIN_CUT_DETAIL)
+            N = normalize(N + float3(snowOnSlab * uT.normalFlatStrength * uT.detailStrength * mv_snowSlope(), 0.0));
         float3 macroN = normalize(float3(dbgBaseN.xy / max(dbgBaseN.z, 0.2) * uT.nfhStrength, 1.0));
         float macroNdotL = max(dot(macroN, lightDir), normalLightFloor);
         // Equal normals give exactly one, including when detail is disabled.
@@ -1138,7 +1150,9 @@ void main() {
         rtSunPixelWorld = rtSunFinestPixelWorld(cdWpDx, cdWpDy);   // sun cache screen-footprint switch (rt_terrain_sun_cache.glsl)
         rtSunPixelDx = ddx(v_worldPos); rtSunPixelDy = ddy(v_worldPos);   // the pixel's ground footprint for the cutout filter
 #endif
-        if (!TS_authoredMaterialsOnly && !TERRAIN_CUT_DETAIL && TS_concreteDetail != 0 && pureConcrete > (kSp_trimConcrete != 0 ? 1.5 / 255.0 : 0.0)) cdApply(cdRoad > 0.5 ? CD_LAYER_ROAD : CD_LAYER_PAD, v_worldPos.xy, cdWpDx, cdWpDy, lightDir, pureConcrete, baseColor, normalLight, cdSpec, N, normalize(mc2ToRender(uT.cameraPosMC2.xyz) - v_worldPos));
+        const float slabBare = pureConcrete - snowOnSlab;   // the concrete relief fades under the snow
+        if (!TS_authoredMaterialsOnly && !TERRAIN_CUT_DETAIL && TS_concreteDetail != 0 && slabBare > (kSp_trimConcrete != 0 ? 1.5 / 255.0 : 0.0)) cdApply(cdRoad > 0.5 ? CD_LAYER_ROAD : CD_LAYER_PAD, v_worldPos.xy, cdWpDx, cdWpDy, lightDir, slabBare, baseColor, normalLight, cdSpec, N, normalize(mc2ToRender(uT.cameraPosMC2.xyz) - v_worldPos));
+        roadCoverage *= 1.0 - snowOnSlab;
         if (roadCoverage > 0.0) {
             // The road follows the real terrain: carry the macro tilt through the detail normal and take the sun
             // relief relative to the flat slab the other cement receives (the albedo is unlit, unlike the colormap).
