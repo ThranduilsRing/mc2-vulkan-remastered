@@ -25,6 +25,7 @@ PilotReadyScreen.cpp			: Implementation of the PilotReadyScreen component.
 #include "campaign_shell.h"
 #include "../GameOS/gameos/input_capture_policy.h"
 #include "pilot_drag_rule.h"
+#include "../gui/ImageCrop.h"
 
 PilotReadyScreen* PilotReadyScreen::s_instance = nullptr;
 
@@ -1046,9 +1047,10 @@ void PilotReadyScreen::setPilot( LogisticsPilot* pPilot )
 		// picture. PILOT-PHOTO-UV-1: the photo is a 92x128 crop inside a padded
 		// (colorkeyed) texture -- pass the sub-rect explicitly, mirroring the
 		// legacy statics[67].setUVs(0,0,92,128); dst = the fit-authored rect.
+		const auto crop = mc2::ui::kPilotPortrait;
 		setDefsElementImageRegion( "game.mcl_pr_layout.image.this_rect_defines_the_placement",
-			str, 0, 0, 92, 128, 398, 344, 92, 128,
-			/*legacyUvSpace*/ false, 128 );   // the crop is in the stock 128 px sheet, whatever size the installed picture has
+			str, crop.x, crop.y, crop.w, crop.h, 398, 344, 92, 128,
+			/*legacyUvSpace*/ false, mc2::ui::kPilotPortraitSheet );   // the crop is in the stock 128 px sheet, whatever size the installed picture has
 	}
 
 	// update pilot specific stuff

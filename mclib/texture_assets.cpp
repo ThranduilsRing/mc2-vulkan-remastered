@@ -15,6 +15,7 @@
 #include "tex_resolve_table.h"
 #include "file.h"
 #include "tgainfo.h"
+#include "../gui/ImageCrop.h"
 #include "fastfile.h"
 #include "../GameOS/gameos/texture_decode.h"
 #include "../GameOS/gameos/gos_render.h"
@@ -280,10 +281,8 @@ static bool tryReadTgaLogicalSize(File& textureFile, mc2::czstring name, DWORD& 
         const auto bytes = ReadArchiveBytes(name, kMaxSourceBytes);
         if (bytes.size() >= sizeof(TGAFileHeader)) {
             TGAFileHeader authored{}; memcpy(&authored,bytes.data(),sizeof(authored));
-            if (authored.width>0 && authored.height>0) {
-                const DWORD sx=header.width/authored.width, sy=header.height/authored.height;
-                uvScale=(sx && sx==sy && header.width%authored.width==0 && header.height%authored.height==0) ? sx : 1;
-            }
+            if (authored.width>0 && authored.height>0)
+                uvScale=static_cast<DWORD>(mc2::ui::sheetScale(header.width,header.height,authored.width,authored.height));
         }
     }
 	const DWORD scale = uvScale ? uvScale : 1;
