@@ -90,6 +90,8 @@ float shadeRoadArtTile(out float3 outColor, out bool outPad) {
             float coverage = edge.a;
             art.rgb = lerp(edge.rgb, art.rgb, step(0.999, art.a));
             if (coverage > 0.0) {
+                if (raEligible(road, RA_OVERLAY, v_worldPos.xy))
+                    art.rgb = raArt(art.rgb, road, v_worldPos.xy, roadDx, roadDy);
                 outColor = roadArtAlbedo(art, road, cw, roadDx, roadDy, outPad);
                 return coverage;
             }

@@ -168,7 +168,8 @@ struct TerrainFrameUBO {
     int32_t groundRockLook;   // GroundRockLook player option bits (render_options.h); 0 = the earlier ground look
     int32_t snowLayer;    // MC2_SNOW_LOOK: first of the snow's three layers in the detail-normal array; -1 = not loaded
     int32_t snowGround;   // MC2_SNOW_LOOK: packed colour (10 bits a channel) of the map's bare ground
-    int32_t _pad[109];  // @cpp_only slot tail padding to the 1024B stride
+    int32_t roadLayer;    // ROAD-ASPHALT: layer of the road asphalt in the concrete-detail array; -1 = not loaded
+    int32_t _pad[108];  // @cpp_only slot tail padding to the 1024B stride
 };
 
 #include "GpuTerrainFrameUBO.layout.gen.h"

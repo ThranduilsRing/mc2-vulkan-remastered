@@ -33,6 +33,66 @@ std::filesystem::path surfaceCacheTestDir(const char* name) {
 }
 }
 
+TEST_CASE("asphalt follows the drawn layer and connected streets") {
+    using namespace mc2terrain;
+    constexpr int side = 5, plane = side * side;
+    constexpr uint32_t valid = 0x80000000u, snow = 0x007e0000u;
+    std::array<uint32_t, 2 * plane> words{};
+    std::array<RoadTile, plane> tiles{};
+    constexpr std::array<uint8_t, 3> art{12, 3, 0};
+    auto* roads = words.data() + plane;
+    words[0] = words[1] = valid;
+    words[2] = 0xc0800000u;   // Own alpha, same art as a street.
+    words[3] = 0xc0000000u;   // Borrowed corner layer.
+    words[4] = words[5] = valid;   // Different rows cannot join.
+    roads[0] = snow;
+    tiles[6] = tiles[7] = tiles[8] = RoadTile::Paved;
+    roads[6] = valid | 0x10001u;
+    words[6] = 0xc0800002u;
+    words[7] = valid;
+    roads[7] = valid | 0x10001u;   // Adopts solid paving.
+    words[8] = 0xc0800000u;       // Paved id without road art.
+    tiles[9] = RoadTile::Other;
+    roads[9] = valid;
+    REQUIRE(markAsphalt(words, side, tiles, art));
+    CHECK(roads[0] == (snow | 0x32000000u));
+    CHECK(roads[1] == 0x32000000u);
+    for (int i : {2, 3, 4, 5, 8}) CHECK(roads[i] == 0u);
+    CHECK(roads[6] == 0x8d010001u);
+    CHECK(roads[7] == (valid | 0x10001u));
+    CHECK(roads[9] == valid);
+}
+
+TEST_CASE("runway connections exclude cooked roads and fallback decals") {
+    using namespace mc2terrain;
+    std::array<uint32_t, 32> words{};
+    std::array<RoadTile, 16> tiles{};
+    constexpr std::array<uint8_t, 1> art{12};
+    tiles[0] = RoadTile::Runway;
+    tiles[1] = tiles[2] = RoadTile::Paved;
+    words[17] = 0x80010000u;
+    words[18] = kRoadDecal;
+    CHECK_FALSE(markAsphalt(words, 4, tiles, art));
+    CHECK(words[17] == 0x80010000u);
+    CHECK(words[18] == 0u);
+    tiles[12] = RoadTile::Paved;
+    words[28] = kRoadDecal | 0xffffu;
+    CHECK(markAsphalt(words, 4, tiles, art));
+    CHECK(words[28] == kRoadDecal);
+}
+
+TEST_CASE("an airport keeps its short links and leaves the town's streets") {
+    using namespace mc2terrain;
+    std::array<uint32_t, 128> words{};
+    std::array<RoadTile, 64> tiles{};
+    constexpr std::array<uint8_t, 1> art{12};
+    tiles[0] = RoadTile::Runway;
+    for (int i = 1; i < 7; ++i) words[i] = 0x80000000u;
+    tiles[3] = tiles[4] = RoadTile::Paved;   // laid into the paving: still painted
+    CHECK(markAsphalt(words, 8, tiles, art));
+    for (int i = 1; i < 7; ++i) CHECK(((words[64 + i] >> 25) & 1u) == (i > 2 ? 1u : 0u));
+}
+
 TEST_CASE("terrain projected error: plane, interior ridge and partial edge") {
     std::vector<float> heights(21 * 21);
     for (int y = 0; y < 21; ++y) for (int x = 0; x < 21; ++x) heights[x + y * 21] = float(x + 2 * y);

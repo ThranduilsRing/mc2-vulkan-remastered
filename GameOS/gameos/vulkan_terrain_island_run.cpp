@@ -229,7 +229,7 @@ static uint64_t groundSettings() {   // the look bits fill the low 32; the other
     const auto bit = [](bool on, int at) { return static_cast<uint64_t>(on) << at; };
     return static_cast<uint32_t>(mc2::options::groundLook()) | bit(mc2::options::snowLook(), 32)
         | bit(mc2::options::current().stockOverlayConcrete, 33) | bit(mc2::options::terrainLadder(8), 34)
-        | bit(mc2::options::terrainImages(), 35) | bit(mc2::options::wornLook(), 36);
+        | bit(mc2::options::terrainImages(), 35) | bit(mc2::options::wornLook(), 36) | bit(mc2::options::roadLook(), 37);
 }
 // Birth/(re)init the island for the given scene target size, independent of any per-frame feed. Returns true when the parked island
 // is live (inited, not disabled). Factored out of run() so the LOD loop can prepare the island before deciding to skip LOD0.
@@ -501,6 +501,8 @@ void fill_frame_ubo(TerrainIsland* s, const Mc2TerrainTier1Feed& feed,
     // TERRAIN-BAKE: bit per baked material (rock 1, grass 2, dirt 4, forest 8); from bit 8 the stony-earth base layer + 1.
     u.bakedDetail    = s->bakedDetailReady ? 15 | (stonyEarth ? (s->bakedEarthBase + 1) << 8 : 0) : 0;
     u.concreteDetail = (concreteLadder && !mc2::options::current().stockOverlayConcrete && s->concreteDetailReady && feed.lightingEnabled && feed.detailEnabled) ? 1 : 0;
+    u.roadLayer = u.concreteDetail && u.detailEnabled && s->hasAsphalt && mc2::options::roadLook() ? s->roadLayer : -1;
+    if (u.roadLayer >= 0) u.groundRockLook |= mc2::options::kRoadAsphalt;
     if (u.concreteDetail && s->cliffRockPresent) u.concreteDetail |= 2;   // TERRAIN-CLIFF-ROCK (bit 2: rock layers 2/3 bound)
     if (u.concreteDetail && (u.concreteDetail & 2) && g_terrainAuthoredMaterialsOnly && !s->concreteDetailRockKey.empty()) u.concreteDetail |= 8;   // TERRAIN-BIOME (bit 8: biome cliff rock on an authored-only mission)
     if (u.concreteDetail && g_terrainBiomeArid) u.concreteDetail |= 4;    // TERRAIN-BIOME (bit 4: arid cliff/talus/ripple material)
@@ -1240,6 +1242,7 @@ static bool borrow_terrain_images(TerrainIsland* s) {
     s->matNormalLayers = main->matNormalLayers;
     s->concreteDetailReady = main->concreteDetailReady;
     s->concreteDetailWorn = main->concreteDetailWorn;
+    s->roadLayer = main->roadLayer;
     s->cliffRockPresent = main->cliffRockPresent;
     s->cliffRockHasHeight = main->cliffRockHasHeight;
     return true;

@@ -6,8 +6,8 @@
   "specializationParams": [],
   "artifact": "mech.frag.default.dbbae7d3.spv",
   "spv_dir": "shaders/spv",
-  "source_sha256": "f57f823ece1bb7a276b3206ff231752cebe7ffc04c979e701aa24c0c8e31787b",
-  "spirv_sha256": "2bc3251a30e159b118972817787049161d392cec0512a43d2d3c79981d76d149",
+  "source_sha256": "3337d7924eac6becc5b6090ccf5edfb7415d9ff86a08f4c2ca2f63043db8e0d9",
+  "spirv_sha256": "a474524f474d9855afba39d6eb790e8af8fb334477118b355bfc3fb179cc7bcc",
   "bindings": {
     "ubos": [
       {
@@ -27,7 +27,7 @@
       {
         "type": "_939",
         "name": "TerrainFrameUBO_std140",
-        "block_size": 580,
+        "block_size": 592,
         "set": 1,
         "binding": 0
       },
@@ -917,6 +917,21 @@
           "name": "groundRockLook",
           "type": "int",
           "offset": 576
+        },
+        {
+          "name": "snowLayer",
+          "type": "int",
+          "offset": 580
+        },
+        {
+          "name": "snowGround",
+          "type": "int",
+          "offset": 584
+        },
+        {
+          "name": "roadLayer",
+          "type": "int",
+          "offset": 588
         }
       ]
     },

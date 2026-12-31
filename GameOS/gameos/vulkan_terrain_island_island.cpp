@@ -405,9 +405,9 @@ void write_descriptors(TerrainIsland* s, int parity) {
         w[n].dstBinding = 18; w[n].descriptorCount = 1;
         w[n].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w[n].pImageInfo = &cdInfo; ++n;
     }
-    // AIRFIELD-WORN: binding 30, joints and cracks. The detail array stands in while there are none (bit 64 off: never read).
+    // The detail array stands in until the joint and crack layers are resident.
     const VkDescriptorImageInfo cracksInfo{s->concreteDetailSamp.get(),
-        s->airfieldCracksTexture && s->concreteDetailWorn ? s->airfieldCracksTexture.view() : s->concreteDetailTexture.view(),
+        s->airfieldCracksTexture ? s->airfieldCracksTexture.view() : s->concreteDetailTexture.view(),
         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
     if (s->concreteDetailSamp && s->concreteDetailTexture) {
         w[n].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w[n].dstSet = s->set[i];

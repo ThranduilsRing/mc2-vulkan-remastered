@@ -121,5 +121,6 @@ layout(set = TERRAIN_RESOURCE_SET, binding = 0, std140) uniform TerrainFrameUBO 
     int   groundRockLook;  // off 576
     int   snowLayer;  // off 580
     int   snowGround;  // off 584
+    int   roadLayer;  // off 588
 } uT;
 #endif

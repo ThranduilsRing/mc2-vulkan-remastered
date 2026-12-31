@@ -211,6 +211,8 @@ void cdAirfieldGround(float2 wp, float2 sunXY, inout float3 base, inout float pu
     pureConcrete *= 1.0 - gone;
 }
 
+#include "terrain_road_asphalt.slang"
+
 // One call for a surface: evaluates the detail and applies it to the caller's colour (AO), sun-shading term and sheen, weighted by w.
 // The airfield's roads that lie over the ground as decals: the runway's wear (joints, cracks, flaked paint, dulled tone).
 void cdRoadWear(float2 wp, float2 dx, float2 dy, float scanLum, inout float3 color) {
@@ -320,8 +322,11 @@ void cdLivedIn(float2 wp, float2 dx, float2 dy, float3 L, float w, inout float3 
 }
 
 void cdApply(int layer, float2 wp, float2 dx, float2 dy, float3 L, float w, inout float3 color, inout float nl, inout float3 spec, inout float3 N, float3 V = float3(0.0, 0.0, 1.0)) {
-    if (!TS_worn) {   // every other concrete: today's arithmetic, word for word
-        MaterialDetail d = cdEval(layer, wp, dx, dy);
+    bool wornStreet = layer == CD_LAYER_ROAD && raEligible(raTileWord(wp), RA_OVERLAY | RA_STREET, wp);
+    if (!TS_worn || wornStreet) {
+        MaterialDetail d;
+        if (wornStreet) d = raGrain(wp, dx, dy);
+        else d = cdEval(layer, wp, dx, dy);
         float diff; float3 sp;
         cdShade(d, normalize(L), uT.ambientDayGate, diff, sp);
         color *= lerp(1.0, d.ao, 0.5 * w) * lerp(1.0, d.lum, w);

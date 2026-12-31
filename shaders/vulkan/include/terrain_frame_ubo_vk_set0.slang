@@ -121,6 +121,7 @@ struct TerrainFrameUBO {
     int   groundRockLook;  // off 576
     int   snowLayer;  // off 580
     int   snowGround;  // off 584
+    int   roadLayer;  // off 588
 };
 [[vk::binding(0, 0)]] ConstantBuffer<TerrainFrameUBO> uT;
 #endif

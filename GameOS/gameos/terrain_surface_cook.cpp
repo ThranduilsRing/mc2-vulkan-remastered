@@ -899,6 +899,67 @@ std::vector<uint8_t> roadArtSides(std::span<const uint8_t> atlas, int atlasSide,
     return sides;
 }
 
+bool markAsphalt(std::span<uint32_t> words, int side, std::span<const RoadTile> tiles, std::span<const uint8_t> art) {
+    const size_t width = static_cast<size_t>(side), plane = width * width;
+    if (side < 2 || words.size() < 2 * plane || tiles.size() != plane) return false;
+    auto roads = words.subspan(plane, plane);
+    constexpr uint32_t valid = 0x80000000u, overlay = 1u << 24, street = 1u << 25;
+    std::vector<uint8_t> sides(plane), field(plane);   // field: 1 + the painted street tiles in a row since the last runway or taxiway tile
+    std::vector<size_t> open;
+    for (size_t i = 0; i < plane; ++i) {
+        if (tiles[i] == RoadTile::Runway) { field[i] = 1; open.push_back(i); }
+        const bool solid = (words[i] & 0xc0000000u) == valid;
+        // Only a whole paving cell can supply a painted street. A transition can borrow a corner's layer.
+        const bool separate = (roads[i] & (valid | kRoadDecal)) != 0;
+        if (separate) {
+            if (tiles[i] != RoadTile::Paved || (solid && (roads[i] & 0x10000u))) continue;
+        } else if (!solid || (tiles[i] != RoadTile::Empty && tiles[i] != RoadTile::Paved)) continue;
+        const uint32_t layer = (separate ? roads[i] : words[i]) & 0xffffu;
+        if (layer < art.size()) sides[i] = art[layer];
+    }
+    const auto neighbour = [width, plane](size_t i, int d) {
+        if (d == 0) return i >= width ? i - width : plane;
+        if (d == 1) return i + width < plane ? i + width : plane;
+        if (d == 2) return i % width ? i - 1 : plane;
+        return (i + 1) % width ? i + 1 : plane;
+    };
+    // Taxiways share the paved overlay type: they and their short painted links keep their look. A longer painted run is a street,
+    // so an airport does not take the town behind it along.
+    constexpr int kLink = 2;
+    while (!open.empty()) {
+        const size_t i = open.back();
+        open.pop_back();
+        for (int d = 0; d < 4; ++d) {
+            const size_t j = neighbour(i, d);
+            if (j >= plane || (tiles[j] != RoadTile::Paved && !sides[j])) continue;
+            const bool own = (roads[j] & (valid | kRoadDecal)) != 0;   // a piece of its own; else painted into the paving, whatever its type says
+            const int run = own ? 1 : field[i] + 1;
+            if (run > 1 + kLink || (field[j] && field[j] <= run)) continue;
+            field[j] = static_cast<uint8_t>(run);
+            open.push_back(j);
+        }
+    }
+    bool any = false;
+    for (size_t i = 0; i < plane; ++i) {
+        const bool decal = (roads[i] & kRoadDecal) != 0;
+        if (decal) roads[i] &= ~0xffffu;
+        if (field[i]) { roads[i] &= ~kRoadDecal; continue; }
+        if (!decal && !sides[i]) continue;
+        if (!decal && !(roads[i] & valid)) {
+            bool joined = false;
+            for (int d = 0; d < 4; ++d) {
+                const size_t j = neighbour(i, d);
+                if (j < plane && (sides[i] & (1 << d)) && (sides[j] & (1 << (d ^ 1)))) joined = true;
+            }
+            if (!joined) continue;
+        }
+        if (!decal) roads[i] |= (roads[i] & valid) ? overlay : street;
+        roads[i] |= uint32_t{sides[i]} << 26;
+        any = true;
+    }
+    return any;
+}
+
 std::vector<std::array<int, 3>> markRoadEnds(std::span<uint32_t> words, int side, std::span<const uint8_t> art,
                                              std::span<const SlabObject> objects) {
     std::vector<std::array<int, 3>> ends;

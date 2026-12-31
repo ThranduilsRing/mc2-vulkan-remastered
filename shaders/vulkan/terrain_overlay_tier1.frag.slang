@@ -58,7 +58,10 @@ void main([[vk::location(0)]] float3 WorldPos,
 
     float4 c;
     c.a = tex_color.a;                                         // shape always from the decal texture
-    if (c.a < 0.5) discard;   // before the cement albedo fetch, matching GLSL
+    if (c.a < 0.5) discard;
+    uint road = raTileWord(WorldPos.xy);
+    bool asphalt = !ovAdoptAlbedo && raEligible(road, RA_DECAL, WorldPos.xy);
+    if (asphalt) tex_color.rgb = raArt(tex_color.rgb, road, WorldPos.xy, cdWpDx, cdWpDy);
     if (ovAdoptAlbedo) {
         c.rgb = overlayCementAlbedo(ovCw, WorldPos.xy, cdWpDx, cdWpDy);
     } else {
@@ -82,7 +85,9 @@ void main([[vk::location(0)]] float3 WorldPos,
     float3 cdSpec = float3(0.0);
     float3 surfaceN = shadowN;
     if (uT.concreteDetail != 0) {
-        MaterialDetail cd = cdEval(ovAdoptAlbedo ? CD_LAYER_PAD : CD_LAYER_ROAD, WorldPos.xy, cdWpDx, cdWpDy);
+        MaterialDetail cd;
+        if (asphalt) cd = raGrain(WorldPos.xy, cdWpDx, cdWpDy);
+        else cd = cdEval(ovAdoptAlbedo ? CD_LAYER_PAD : CD_LAYER_ROAD, WorldPos.xy, cdWpDx, cdWpDy);
         float cdDiff; float3 cdSp;
         cdShade(cd, lightDir3, uT.ambientDayGate, cdDiff, cdSp);
         c.rgb *= lerp(1.0, cd.ao, 0.5) * cd.lum * cdDiff;
