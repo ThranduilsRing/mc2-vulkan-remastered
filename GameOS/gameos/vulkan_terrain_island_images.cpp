@@ -1386,7 +1386,12 @@ void import_concrete_detail(TerrainIsland* s) {
     static const char* const kWornExtra[5] = {"data/terrain_layers/concrete_detail_old_worn.ktx2", "data/terrain_layers/concrete_detail_broken_worn.ktx2",
                                              "data/terrain_layers/concrete_detail_grass_worn.ktx2", "data/terrain_layers/concrete_detail_silt_worn.ktx2",
                                              "data/terrain_layers/concrete_detail_stone_worn.ktx2"};
-    static const char* const kStockRockFiles[2] = {"data/terrain_layers/cliff_rock_ah.ktx2", "data/terrain_layers/cliff_rock_nra.ktx2"};
+    static const char* const kFaceRockFiles[2] = {"data/terrain_layers/cliff_rock_face_ah.ktx2", "data/terrain_layers/cliff_rock_face_nra.ktx2"};
+    static const char* const kOldRockFiles[2] = {"data/terrain_layers/cliff_rock_ah.ktx2", "data/terrain_layers/cliff_rock_nra.ktx2"};
+    // The rock face pair is the standard rock; a mod's own rock under the older names wins over it, and so does the older pair when a face file is missing.
+    const bool faceRock = !LookupModOwner(kOldRockFiles[0]) && !LookupModOwner(kOldRockFiles[1]) && concrete_bc7_array({kFaceRockFiles[0], kFaceRockFiles[1]});
+    const char* const* kStockRockFiles = faceRock ? kFaceRockFiles : kOldRockFiles;
+    vlog("CLIFF-ROCK: standard rock = %s", kStockRockFiles[0]);
     const char* kRockFiles[2] = {biomeRock.empty() ? kStockRockFiles[0] : g_terrainBiomeCliffAh.c_str(),
                                  biomeRock.empty() ? kStockRockFiles[1] : g_terrainBiomeCliffNra.c_str()};
     // The worn set is one array of nine layers (pad, road, rock pair, cracked, broken, grass, silt, stone): all of it or today's look.
