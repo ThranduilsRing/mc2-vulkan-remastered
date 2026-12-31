@@ -719,7 +719,7 @@ void import_materials(TerrainIsland* s) {
     static uint32_t slabObjects = 0;   // the outlines arrive when the mission has loaded: then lay the slab snow again
     if (slabObjects != mc2terrain::g_slabObjectVersion) { slabObjects = mc2terrain::g_slabObjectVersion; s->materialCoverageVersion = ~0ull; }
     // The same switch as fill_frame_ubo's bit 262144: without the drawing, no snow data under the paving. It can flip with the Rendering budget.
-    const auto slabSnow = [&] { return s->snowLook && (mc2::options::groundLook() & 262144) != 0 && mc2::terrain::snowMeltLayer; };
+    const auto slabSnow = [&] { return s->snowLook && terrain_use_slang(mc2vk::getOrCreateEngineVulkanContext().shaderInt64Enabled()) && (mc2::options::groundLook() & 262144) != 0 && mc2::terrain::snowMeltLayer; };
     static bool slabSnowLaid = false;
     if (baseSame && slabSnow() != slabSnowLaid) { s->materialFinal.clear(); s->materialCoverageVersion = ~0ull; }   // lay everything again
     if (baseSame && coverageVersion == s->materialCoverageVersion) return;
