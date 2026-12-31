@@ -154,10 +154,12 @@ float headlandWeight(float3 wp, float up, float parentUp) {
             return 1.0 - max(gTurfCover.y * smoothstep(.72, .88, parentUp), headlandCrest(wp, up, parentUp));
         }
         const float d = cliffPlane(gCliffAsset, 1, wp.xy), lo = cliffParam(gCliffAsset, 7);
-        if (d <= lo) return 0.0;
+        // Only gentle old ground fades in at the inland border; where the old slope is a wall, the new rock stays rock up to its edge.
+        const float wall = cliffParam(gCliffAsset, 14) > .5 ? 1.0 - smoothstep(.62, .80, parentUp) : 0.0;
+        if (d <= lo && wall <= 0.0) return 0.0;
         gBroad = fbm(wp.xy / 44.0 + wp.z * float2(.021, -.013), 3);
         gRag = cliffRag(gCliffAsset, wp);
-        const float join = smoothstep(lo, cliffParam(gCliffAsset, 8), d - gRag);
+        const float join = max(smoothstep(lo, cliffParam(gCliffAsset, 8), d - gRag), wall);
         return cliffParam(gCliffAsset, 14) > .5 ? min(join, 1.0 - headlandCrest(wp, up, parentUp)) : join;
     }
 #endif
