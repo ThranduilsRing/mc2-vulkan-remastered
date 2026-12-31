@@ -304,6 +304,8 @@ long MechWarrior::runBrain (void) {
 		}
 
 		brainErr = brain->getInteger();
+		if (pendingBrainHandle > -1)
+			setBrain(std::exchange(pendingBrainHandle, -1));
 		switch (brainErr) {
 			case 0:
 				// No error...

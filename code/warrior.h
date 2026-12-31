@@ -1191,6 +1191,9 @@ class MechWarrior {
 
 		long setBrain (long brainHandle);
 
+		// A script asked for a new brain while this one was running: runBrain swaps it in once the running module has returned.
+		long pendingBrainHandle = -1;
+
 		void setBrainName (mc2::czstring brainName);
 		
 		ABLModulePtr getBrain (void) {

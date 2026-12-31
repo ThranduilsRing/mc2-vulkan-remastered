@@ -976,3 +976,58 @@ TEST_CASE("ABL builtin stack balance: getobjectmaxdmg returns the type's durabil
 	GameObject::initialize = previousInitialize;
 	CHECK(fixture.fatal.empty());
 }
+
+// setbrain gave the unit only the name; an unknown name keeps the old brain; a brain that names its own unit is swapped after it
+// returns, never freed while it runs.
+TEST_CASE("ABL setbrain: the unit runs the named brain, an unknown name keeps the old one, a self-swap waits for the return")
+{
+	Fixture fixture;
+	ABLi_addFunction("setbrain", false, "iC", nullptr, execSetBrainFixed);
+	const std::string savedPath = warriorPath;
+	warriorPath[0] = '\0';
+	fixture.sources["a.abl"] = "module a;\nvar static integer n;\ncode\nn = n + 1;\nsetbrain(-1, \"b\");\nendmodule.\n";
+	fixture.sources["b.abl"] = "module b;\nvar static integer n;\ncode\nn = n + 10;\nendmodule.\n";
+	fixture.sources["boss.abl"] = "module boss;\nvar static integer n;\ncode\nsetbrain(-1, \"zzz\");\nsetbrain(-1, \"b\");\nendmodule.\n";
+	const int a = ABLi_preProcess("a.abl");
+	const int b = ABLi_preProcess("b.abl");
+	const int boss = ABLi_preProcess("boss.abl");
+	REQUIRE(a >= 0);
+	REQUIRE(b >= 0);
+	REQUIRE(boss >= 0);
+
+	const bool previousInitialize = std::exchange(GameObject::initialize, true);
+	const unsigned long previousIcon = std::exchange(Mover::holdFireIconHandle, 1ul);
+	Watches objects;
+	GameObjectManager* const previousObjects = std::exchange(ObjectManager, &objects);
+	MechWarrior pilot;
+	SteeredMech mech;
+	objects.entries[1] = &mech;
+	mech.attach(pilot);
+	pilot.setVehicle(&mech);
+	GameObjectPtr savedObject = CurObject;
+	CurObject = &mech;
+
+	// own brain a asks for b: the running module stays, the swap is queued
+	REQUIRE(pilot.setBrain(a) == ABL_NO_ERR);
+	ABLModulePtr first = pilot.getBrain();
+	first->execute();
+	CHECK(pilot.getBrain() == first);
+	CHECK(pilot.pendingBrainHandle == b);
+	pilot.pendingBrainHandle = -1;
+
+	// another module (the mission script) names an unknown brain, then b: the unit runs b
+	ABLModule script;
+	REQUIRE(script.init(boss) == ABL_NO_ERR);
+	script.execute();
+	CHECK(std::strcmp(pilot.getBrainString(), "b") == 0);
+	REQUIRE(pilot.getBrain() != nullptr);
+	pilot.getBrain()->execute();
+	CHECK(pilot.getBrain()->getStaticData()[0].integer == 10);
+
+	CurObject = savedObject;
+	objects.entries[1] = nullptr;
+	ObjectManager = previousObjects;
+	Mover::holdFireIconHandle = previousIcon;
+	GameObject::initialize = previousInitialize;
+	std::strcpy(warriorPath, savedPath.c_str());
+}

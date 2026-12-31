@@ -50,26 +50,42 @@ static inline void omniTrace (mc2::czstring tag) {
 	DEBUGWINS_print(s, 0);
 }
 
+// setTextMsg / setLargeMsg: integer type, a text or a string-resource id, integer seconds. The text goes to the screen the way setBisMsg's does
+// (the chat lines wrap a long text and stack two in a row) and to the debug window.
+static void showScriptMsg (mc2::czstring tag) {
+
+	ABLi_popInteger();  // message type
+	ABLStackItem value;
+	ABLi_popAnything(&value);
+	const int seconds = ABLi_popInteger();
+
+	char resource[1024] = {};
+	mc2::czstring text = nullptr;
+	if (value.type == std::to_underlying(ABLStackItemType::ABL_STACKITEM_CHAR_PTR) && value.data.characterPtr) {
+		text = value.data.characterPtr;
+	}
+	else if (value.type == std::to_underlying(ABLStackItemType::ABL_STACKITEM_INTEGER)) {
+		cLoadString(value.data.integer, resource, sizeof(resource) - 1);
+		text = resource;
+	}
+	if (!text || !text[0])
+		return;
+	std::string line = text;
+	std::replace(line.begin(), line.end(), '&', '\n');
+	if (ControlGui::instance)
+		ControlGui::instance->setChatText("", line.c_str(), 0xf0000000, 0, seconds);
+	char s[512];
+	mc2::fmt::to_buf(s, "{} {}", mc2::fmt::safe(tag), mc2::fmt::safe(line.c_str()));
+	DEBUGWINS_print(s, 0);
+}
+
 void execSetTextMsg (void) {
 
 	//Display short text message (Omnitech).
 	//		PARAMS: integer type, any msg, integer seconds
 	//		Returns: nothing
 
-	long msgType = ABLi_popInteger();
-	ABLStackItem value;
-	ABLi_popAnything(&value);
-	long seconds = ABLi_popInteger();
-	(void)msgType; (void)seconds;
-
-	char s[512];
-	if (value.type == std::to_underlying(ABLStackItemType::ABL_STACKITEM_CHAR_PTR) && value.data.characterPtr)
-		mc2::fmt::to_buf(s, "[OMNI.TEXT] {}", mc2::fmt::safe(value.data.characterPtr));
-	else if (value.type == std::to_underlying(ABLStackItemType::ABL_STACKITEM_INTEGER))
-		mc2::fmt::to_buf(s, "[OMNI.TEXT] #{:d}", mc2::fmt::as_i32(value.data.integer));
-	else
-		mc2::fmt::to_buf(s, "[OMNI.TEXT] (type={:d})", mc2::fmt::as_i32(static_cast<int>(value.type)));
-	DEBUGWINS_print(s, 0);
+	showScriptMsg("[OMNI.TEXT]");
 }
 
 void execSetLargeMsg (void) {
@@ -78,20 +94,7 @@ void execSetLargeMsg (void) {
 	//		PARAMS: integer type, any msg, integer seconds
 	//		Returns: nothing
 
-	long msgType = ABLi_popInteger();
-	ABLStackItem value;
-	ABLi_popAnything(&value);
-	long seconds = ABLi_popInteger();
-	(void)msgType; (void)seconds;
-
-	char s[512];
-	if (value.type == std::to_underlying(ABLStackItemType::ABL_STACKITEM_CHAR_PTR) && value.data.characterPtr)
-		mc2::fmt::to_buf(s, "[OMNI.LARGE] {}", mc2::fmt::safe(value.data.characterPtr));
-	else if (value.type == std::to_underlying(ABLStackItemType::ABL_STACKITEM_INTEGER))
-		mc2::fmt::to_buf(s, "[OMNI.LARGE] #{:d}", mc2::fmt::as_i32(value.data.integer));
-	else
-		mc2::fmt::to_buf(s, "[OMNI.LARGE] (type={:d})", mc2::fmt::as_i32(static_cast<int>(value.type)));
-	DEBUGWINS_print(s, 0);
+	showScriptMsg("[OMNI.LARGE]");
 }
 
 // ABL char arrays need not be nul-terminated.
@@ -393,6 +396,33 @@ void execRemoveMoverFromPlayer (void) {
 	}
 }
 
+// Gives a unit the named brain script, as Mission::addMover does. A script that is not found or does not compile leaves the unit its
+// brain (one log line). A brain that names its own unit swaps once it has returned: replacing it now would free the running module.
+static void giveUnitBrain (GameObjectPtr obj, mc2::czstring brainName) {
+
+	if (!obj || !obj->isMover() || !brainName || !brainName[0])
+		return;
+	MechWarriorPtr pilot = static_cast<MoverPtr>(obj)->getPilot();
+	if (!pilot)
+		return;
+	if (MPlayer || mc2::net::active()) {
+		pilot->setBrainName(brainName);  // a match brain is set at creation on every machine
+		return;
+	}
+	FullPathFileName path(warriorPath, brainName, ".abl");
+	long numErrors = 0, numLines = 0;
+	const long handle = ABLi_preProcess(path, &numErrors, &numLines);
+	if (handle < 0 || numErrors != 0) {
+		mc2::content::error(mc2::content::Kind::MissionData, brainName, "script brain not found or does not compile; the unit keeps its brain");
+		return;
+	}
+	pilot->setBrainName(brainName);
+	if (pilot->getBrain() && pilot->getBrain() == g_ablExec->CurModule)
+		pilot->pendingBrainHandle = handle;
+	else
+		pilot->setBrain(handle);
+}
+
 void execSetBrainFixed (void) {
 
 	//Replace a unit's brain script by name (Omnitech). partId -1 = CurObject.
@@ -404,12 +434,7 @@ void execSetBrainFixed (void) {
 	if (!brainName)
 		return;
 
-	GameObjectPtr obj = (partId == -1) ? CurObject : getObject(partId);
-	if (obj && obj->isMover()) {
-		MoverPtr m = static_cast<MoverPtr>(obj);
-		if (m->getPilot())
-			m->getPilot()->setBrainName(brainName);
-	}
+	giveUnitBrain((partId == -1) ? CurObject : getObject(partId), brainName);
 }
 
 void execSetPartId (void) {
@@ -437,12 +462,7 @@ void execSetBrainNew (void) {
 	if (!brainName)
 		return;
 
-	GameObjectPtr obj = (partId == -1) ? CurObject : getObject(partId);
-	if (obj && obj->isMover()) {
-		MoverPtr m = static_cast<MoverPtr>(obj);
-		if (m->getPilot())
-			m->getPilot()->setBrainName(brainName);
-	}
+	giveUnitBrain((partId == -1) ? CurObject : getObject(partId), brainName);
 }
 
 void execDestroyMechBodyLocation (void) {
@@ -780,12 +800,7 @@ void execAddNewPilot (void) {
 	char* brainName = ABLi_popCharPtr();
 	(void)pilotName;
 
-	GameObjectPtr obj = getObject(partId);
-	if (obj && obj->isMover() && brainName) {
-		MoverPtr m = static_cast<MoverPtr>(obj);
-		if (m->getPilot())
-			m->getPilot()->setBrainName(brainName);
-	}
+	giveUnitBrain(getObject(partId), brainName);
 	omniTrace("addnewpilot");
 }
 
@@ -800,12 +815,7 @@ void execAddNewPilotToPlayer (void) {
 	char* brainName = ABLi_popCharPtr();
 	(void)pilotName;
 
-	GameObjectPtr obj = getObject(partId);
-	if (obj && obj->isMover() && brainName) {
-		MoverPtr m = static_cast<MoverPtr>(obj);
-		if (m->getPilot())
-			m->getPilot()->setBrainName(brainName);
-	}
+	giveUnitBrain(getObject(partId), brainName);
 	omniTrace("addnewpilottoplayer");
 }
 
