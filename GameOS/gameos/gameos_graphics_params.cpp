@@ -186,11 +186,12 @@ bool gos_GetHudScaleActive()        { return s_hud_scale_active; }
 void gos_SetHudScaleExempt(bool on) { s_hud_scale_exempt = on; }
 bool gos_GetHudScaleExempt()        { return s_hud_scale_exempt; }
 
-void gos_HudInverseMousePoint(float& x, float& y) {
-    // UI-ASPECT-ANCHOR-1: invert the mission HUD-canvas remap FIRST (draw order
-    // is shrink -> canvas, so the inverse is canvas -> shrink). Maps the
+// Canvas part of the inverse alone: for chrome drawn canvas-remapped but not band-scaled (the pause panel).
+void gos_HudCanvasInversePoint(float& x, float& y) {
+    // UI-ASPECT-ANCHOR-1: invert the mission HUD-canvas remap (draw order is
+    // shrink -> canvas, so the inverse is canvas -> shrink). Maps the
     // full-logical mouse point back into the pre-canvas authored space the
-    // band/anchor math below expects. Must stay in sync with the canvas block
+    // band/anchor math expects. Must stay in sync with the canvas block
     // in gosRenderer::flushHUDBatch().
     if (gosRendererLogicalWidth() > 0) {
         int bx = 0, by = 0, bw = 0, bh = 0;
@@ -206,6 +207,10 @@ void gos_HudInverseMousePoint(float& x, float& y) {
             if (fy > 0.0f) y = (y - ly) / fy;
         }
     }
+}
+
+void gos_HudInverseMousePoint(float& x, float& y) {
+    gos_HudCanvasInversePoint(x, y);
     // Inverse of the single-anchor bottom-center HUD transform. Must stay in
     // sync with gosRenderer::flushHUDBatch() above.
     const float scale = gos_GetHudScaleEffective();

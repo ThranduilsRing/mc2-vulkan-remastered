@@ -2241,6 +2241,8 @@ void gos_EndHudPanel(size_t firstDraw, float scale);
 // clicked on, returns the "authored" pixel coord where the game logic placed
 // the HUD element. No-op when scale == 1.0. Safe to call every frame.
 void  gos_HudInverseMousePoint(float& x, float& y);
+// The canvas part of the above alone, for chrome drawn canvas-remapped but not band-scaled (the pause panel).
+void  gos_HudCanvasInversePoint(float& x, float& y);
 
 // UI-ASPECT-ANCHOR-1: 16:9 UI canvas. Front-end screens (MainMenu /
 // MissionBegin render) assert per frame; auto-latched at flushHUDBatch.
