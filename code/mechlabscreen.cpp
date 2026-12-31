@@ -2993,6 +2993,20 @@ void gatherPanelItems(LogisticsVariant* v, int panel, std::vector<LocItem>& out)
 		}
 	}
 }
+// A unit tracks 10 ammo kinds (MAX_AMMO_TYPES, mover.h; energy weapons share one); a design past that has weapons that cannot fire.
+bool tooManyAmmoKinds(const std::vector<LogisticsComponent*>& comps)
+{
+	std::vector<long> kinds;
+	for (LogisticsComponent* c : comps) {
+		if (!c || c->getID() < 0 || c->getID() >= MasterComponent::numComponents) continue;
+		MasterComponent& m = MasterComponent::masterList[c->getID()];
+		const ComponentFormType form = m.getForm();
+		if (form != COMPONENT_FORM_WEAPON && form != COMPONENT_FORM_WEAPON_ENERGY && form != COMPONENT_FORM_WEAPON_BALLISTIC && form != COMPONENT_FORM_WEAPON_MISSILE) continue;
+		const long kind = m.getWeaponAmmoType() != WEAPON_AMMO_NONE ? static_cast<long>(m.getWeaponAmmoMasterId()) : -1;
+		if (std::find(kinds.begin(),kinds.end(),kind) == kinds.end()) kinds.push_back(kind);
+	}
+	return kinds.size() > 10;
+}
 const char* mountLetter(mc2pkg::Mount m)
 {
 	switch (m) {
@@ -3448,7 +3462,7 @@ void MechLabScreen::drawLocationView(float tbSx, float tbSy, float tbOx, float t
 	const int unallocated = std::max(0,pool-mc2::armor::total(allocation));
 	text({r.x+3,r.y+34,r.w-6,10},"UNALLOCATED "+std::to_string(unallocated));
 	const bool touched = ml::showLayoutArmorWarnings(pVariant->locationRecord().edited,pVariant->hasExplicitArmor());
-	const std::string warning = touched && !pVariant->getChassis()->armorEditable ? "ARMOR DISPLAY-ONLY" : ml::overweight(pc != nullptr,mc2pkg::massUsed(placed),pc ? pc->payload : 0.f) ? "OVERWEIGHT" :
+	const std::string warning = touched && !pVariant->getChassis()->armorEditable ? "ARMOR DISPLAY-ONLY" : ml::overweight(pc != nullptr,mc2pkg::massUsed(placed),pc ? pc->payload : 0.f) ? "OVERWEIGHT" : tooManyAmmoKinds(comps) ? "TOO MANY AMMO TYPES" :
 		pVariant->getHeat()>pVariant->getMaxHeat() ? "TOO HOT" : touched && pVariant->isLayoutGrandfathered() ? "LAYOUT WARNING" : touched && unallocated ? "UNALLOCATED ARMOR " + std::to_string(unallocated) : "READY";
 	if (warning == "LAYOUT WARNING") {
 		// The cause and the save consequence, in the 3 free rows (the box is one 8pt line wide).
