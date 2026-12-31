@@ -699,6 +699,42 @@ TEST_CASE("updater: the game puts an older updater's .new tree files in place, o
     fs::remove_all(game);
 }
 
+TEST_CASE("updater: --undo after a finished update gives the bytes of before, a second undo and a cut one change nothing wrong") {
+    const auto game = scratch("undo_done");
+    const auto o = install(game);
+    const auto before = snapshot(game);
+    REQUIRE(apply(o).result == Result::Done);
+    CHECK(snapshot(game) != before);
+    // a cut half way: one old file already back, its kept copy still there, the journal not closed
+    const auto old = workFolder(game, "0.2.2") / "old" / "data/a.txt";
+    REQUIRE(fs::exists(old));
+    fs::rename(old, game / "data/a.txt");
+    write(workFolder(game, "0.2.2") / "old" / "data/a.txt", "a old");
+    CHECK(undoCommitted(o).result == Result::RolledBack);
+    CHECK(snapshot(game) == before);
+    CHECK_FALSE(fs::exists(game / ".mc2-factory" / "system.cfg"));   // our record went with the files it described
+    const auto again = undoCommitted(o);
+    CHECK(again.result == Result::RolledBack);
+    CHECK(snapshot(game) == before);
+    fs::remove_all(workFolder(game, "0.2.2") / "old");
+    write(game / "data/a.txt", "a old");
+    CHECK(undoCommitted(o).result == Result::RolledBack);   // the journal says undone: nothing is touched
+    CHECK(snapshot(game) == before);
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: --undo refuses when the old files are gone or the update is not finished") {
+    const auto game = scratch("undo_refused");
+    const auto o = install(game);
+    CHECK(undoCommitted(o).result == Result::Failed);   // no journal
+    REQUIRE(apply(o).result == Result::Done);
+    const auto after = snapshot(game);
+    fs::remove_all(workFolder(game, "0.2.2") / "old");
+    CHECK(undoCommitted(o).result == Result::Failed);
+    CHECK(snapshot(game) == after);
+    fs::remove_all(game);
+}
+
 TEST_CASE("updater: the game puts an older helper's .new settings in place once, only over a shipped copy, never over an edit") {
     const fs::path shipped = read(fs::path(MC2_UPDATE_SOURCE_ROOT) / "res" / "system.cfg");
     const auto game = scratch("repair_settings");

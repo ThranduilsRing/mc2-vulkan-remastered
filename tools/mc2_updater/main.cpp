@@ -103,7 +103,7 @@ struct Args {
     fs::path game, zip;
     std::string version;
     int pid = 0;
-    bool restart = false;
+    bool restart = false, undo = false;
 };
 bool parseArgs(Args& a) {
     int argc = 0;
@@ -117,10 +117,11 @@ bool parseArgs(Args& a) {
         else if (k == L"--version" && hasValue) a.version = narrow(argv[++i]);
         else if (k == L"--wait-pid" && hasValue) a.pid = _wtoi(argv[++i]);
         else if (k == L"--restart") a.restart = true;
+        else if (k == L"--undo") a.undo = true;
         else { LocalFree(argv); return false; }
     }
     LocalFree(argv);
-    return !a.game.empty() && !a.zip.empty() && up::versionParts(a.version);
+    return !a.game.empty() && (a.undo || !a.zip.empty()) && up::versionParts(a.version);
 }
 
 int work(const Args& a) {
@@ -157,7 +158,7 @@ int work(const Args& a) {
     o.version = a.version;
     o.resumed = resumed;
     o.progress = [](double p, const std::string& text) { part = p; say(wide(text)); };
-    const auto r = up::apply(o);
+    const auto r = a.undo ? up::undoCommitted(o) : up::apply(o);
     int code = 1;
     switch (r.result) {
     case up::Result::Done: code = end("done", r.reason, L"Done. The game starts again."); break;

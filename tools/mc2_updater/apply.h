@@ -670,6 +670,27 @@ inline Outcome recover(const Options& o) {
     return {Result::RolledBack, "the update was stopped and undone"};
 }
 
+// `--undo`: puts the old files back after a finished update, while <work>/old is there (the game removes it at the next main menu).
+// undo() works by what is on disk, so a second call after a cut goes on and a second call after the end changes nothing. The factory
+// records of the files that were put in place go: the old file is then known by the table of shipped copies, never by a record that is ours.
+inline Outcome undoCommitted(const Options& o) {
+    if (!versionParts(o.version)) return {Result::Failed, "the version is not of the form X.Y.Z"};
+    const fs::path work = workFolder(o.game, o.version);
+    std::error_code ec;
+    const auto j = readJournal(work);
+    if (!j) return {Result::Failed, "there is no update of " + o.version + " to undo"};
+    if (j->undone) return {Result::RolledBack, "the update of " + o.version + " was already undone"};
+    if (!j->committed) return {Result::Failed, "the update of " + o.version + " is not finished: start the game, it finishes or undoes it"};
+    if (!fs::is_directory(work / "old", ec)) return {Result::Failed, "the old files are gone: the new version reached its main menu"};
+    for (const auto& s : j->plan) {
+        if (!factoryFile(s.source)) continue;
+        const auto record = o.game / ".mc2-factory" / fromUtf8(s.source);
+        if (planState(record, s) == 0) removeFile(record);   // only our own record, never one an earlier update wrote
+    }
+    if (!undo(o, *j)) return {Result::Failed, "could not undo the update; run it again"};
+    return {Result::RolledBack, "the update of " + o.version + " was undone"};
+}
+
 // Unpack and check the whole zip into <work>/new. Nothing in the game folder changes here.
 inline Outcome unpack(const Options& o, std::vector<ZipEntry>& entries) {
     const fs::path work = workFolder(o.game, o.version);
