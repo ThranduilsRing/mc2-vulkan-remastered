@@ -412,6 +412,7 @@ void drawInternetPart(int& selectedMission) {
     const bool haveName = !currentPlayerName().empty();
     ImGui::BeginDisabled(!haveName);
     if (mcButton("PLAY NOW", -1.f, false, true)) {
+        joinMode = JoinMode::Internet;
         auto joinSetup = internetSetup({}, {});
         auto hostSetup = internetSetup(stockMissionName(selectedMission), currentGameTitle());
         hostSetup.isPrivate = false;
@@ -449,7 +450,8 @@ void drawInternetPart(int& selectedMission) {
                     const std::string missionName = missionTitle(game.mission);
                     ImGui::TableNextRow();
                     ImGui::TableNextColumn();
-                    ImGui::PushID(row++);
+                    ++row;
+                    ImGui::PushID(game.id.c_str());
                     if (state == mc2::net::GameState::OtherVersion) ImGui::PushStyleColor(ImGuiCol_Text, red);
                     const auto pos = ImGui::GetCursorScreenPos();
                     if (ImGui::Selectable("##game", selected == &game, ImGuiSelectableFlags_SpanAllColumns)) match.pick(game.id);
@@ -699,7 +701,7 @@ void drawWaitingRoom(const mc2::net::LobbyState& state) {
     row(state.hostName, state.hosting ? state.localReady : state.peerReady);
     row(state.guestName, state.hosting ? state.peerReady : state.localReady);
     ImGui::Dummy(ImVec2(0, 12 * s));
-    ImGui::BeginDisabled(state.committed());
+    ImGui::BeginDisabled(!state.offered || state.committed());
     if (mcButton(state.localReady ? "NOT READY" : "I AM READY", 240 * s, state.localReady, true)) mc2::net::lobbyReady(!state.localReady);
     if (!state.localReady) coopProofItem("Ready");
     ImGui::EndDisabled();
@@ -756,7 +758,8 @@ void mc2::coop_page::draw() {
     const bool hasService = !serviceAddress().empty();
     if (!tabChosen) { homeTab = !hasService; tabChosen = true; }
     if (!hasService) homeTab = true;
-    internetStep(!homeTab && !mc2::net::lobbyState().rematch);
+    const auto& lobby = mc2::net::lobbyState();
+    internetStep(!homeTab && (!lobby.rematch || !lobby.error.empty()));
 
     const float width = std::min(1180 * s, viewport->WorkSize.x * 0.94f), height = std::min(820 * s, viewport->WorkSize.y * 0.94f);
     ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f, viewport->WorkPos.y + viewport->WorkSize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));

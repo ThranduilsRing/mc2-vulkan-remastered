@@ -530,7 +530,7 @@ void SoundSystem::update (void)
 		for (long i=0;i<MAX_DIGITAL_SAMPLES;i++)
 		{
 			gosAudio_PlayMode sampleStatus = gosAudio_GetChannelPlayMode(i);
-			if (sampleStatus == gosAudio_PlayOnce || (sampleStatus == gosAudio_Loop && fadeDown[i]))
+			if (sampleStatus == gosAudio_PlayOnce || sampleStatus == gosAudio_Loop)
 			{
 				if (fadeDown[i])
 				{
@@ -880,6 +880,12 @@ bool SoundSystem::isPlayingVoiceOver (void)
 }
 
 //---------------------------------------------------------------------------
+bool SoundSystem::scriptVoiceBusy()
+{
+	// The script waits for queued speech too. The scheduler must still be able to start it.
+	return !pendingStreams.empty() || isPlayingVoiceOver();
+}
+
 void SoundSystem::updateDigitalStreams()
 {
     if (pendingStreams.empty() || isPlayingVoiceOver() || isChannelPlaying(RADIO_CHANNEL) ||

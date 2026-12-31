@@ -250,10 +250,7 @@ CampaignOptions::Pressed CampaignOptions::step()
 	if ( hold > 0 ) { --hold; return Pressed::None; }
 	pressed = Pressed::None;
 	LogisticsScreen::update();
-	// The game's pointer, as the buttons use it: a game pad moves that one, ImGui's follows the mouse only.
-	const auto screen = ImGui::GetIO().DisplaySize;
-	const ImVec2 mouse( static_cast<float>( userInput->getMouseX() ) * screen.x / static_cast<float>( std::max( 1, static_cast<int>( Environment.screenWidth ) ) ),
-		static_cast<float>( userInput->getMouseY() ) * screen.y / static_cast<float>( std::max( 1, static_cast<int>( Environment.screenHeight ) ) ) );
+	const ImVec2 mouse = ImGui::GetIO().MousePos;   // Same screen coordinates as the centered rows.
 	const bool moved = mouse.x != pointerX || mouse.y != pointerY;
 	pointerX = mouse.x;
 	pointerY = mouse.y;

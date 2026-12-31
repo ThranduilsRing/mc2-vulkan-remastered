@@ -384,6 +384,12 @@ bool UiDefs::GameOSPage::load(const char* path)
     return true;
 }
 
+void UiDefs::GameOSPage::resetKeyboardFocus()
+{
+    impl->keyboardFocus = -1;
+    for (auto& e : impl->elements) e.keyboardFocus = false;
+}
+
 void UiDefs::GameOSPage::clear()
 {
     if (!impl)

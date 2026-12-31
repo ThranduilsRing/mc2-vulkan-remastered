@@ -79,7 +79,7 @@ struct Channel {
 struct Outage {
     std::uint32_t since{}, heard{}, ping{}, pong{}, started{};
     unsigned attempt{};
-    bool active{}, expired{};
+    bool active{}, expired{}, atResult{};
     void lost(std::uint32_t now) {
         if (!active) since = now;
         active = true;
@@ -87,6 +87,10 @@ struct Outage {
     }
     unsigned left(std::uint32_t now) const {
         return !active || now - since >= 60000 ? 0 : 60 - (now - since) / 1000;
+    }
+    bool freshPong(std::uint32_t now, std::uint32_t when) const {
+        // Compare ages because the millisecond clock wraps.
+        return now - when < 4000 && now - when < now - pong;
     }
     bool silent(std::uint32_t now) const { return now - heard >= 4000; }
 };
@@ -855,6 +859,8 @@ bool testResumeChannel() {
 }
 bool testResumeClock() {
     Outage g;
+    g.pong = 0xfffffff0u;
+    if (!g.freshPong(20, 5) || g.freshPong(20, 0xffffffe0u) || g.freshPong(20, 21)) return false;
     if (g.silent(3999) || !g.silent(4000)) return false;
     g.lost(4000);
     if (g.left(4000) != 60) return false;
@@ -1080,15 +1086,22 @@ struct Session::Impl {
         probing = true;
         offerLive = markerPending = false;
     }
+    bool halfOpenVisitor() const {
+        return setup.hosting && !peer && host->peers[0].state == ENET_PEER_STATE_ACKNOWLEDGING_CONNECT;
+    }
     void monitor(std::uint32_t now) {
         sendRoom();
         if (!signedLink || leaving) return;
+        // The result screen has no lockstep pump to acknowledge a restored link.
+        if (gap.atResult && !probing) gap.active = false;
         if (gap.active && !gap.left(now)) {
             gap.expired = true;
             fail("MP peer disconnected", Session::closeLost);   // the other game ends as it lost the link, not as a fault
             return;
         }
         if (probing) {
+            // ENet occupies the only slot even before it delivers CONNECT.
+            if (halfOpenVisitor()) enet_peer_timeout(&host->peers[0], 8, 3000, 3000);
             // A visitor that does not prove itself within three seconds frees the only place again.
             if (peer && now - gap.started >= 3000) lose(now);
             if (!setup.hosting && !peer && now - gap.started >= 250 && !(nat.route && nat.route->failed())) {
@@ -1109,6 +1122,7 @@ struct Session::Impl {
         if (!probing || (peer && peer != visitor) || visitor->address.host != original.host || visitor->address.port != original.port ||
             (setup.hosting && protocol != version)) { enet_peer_reset(visitor); return; }
         peer = visitor;
+        enet_peer_timeout(peer, 8, timeouts.minimum, timeouts.maximum);
         gap.started = enet_time_get();
         offerLive = false;
         if (!setup.hosting) {
@@ -1184,7 +1198,7 @@ struct Session::Impl {
             save::Archive a(bytes);
             std::uint32_t when{};
             a(when);
-            if (a.finish() && now - when < 4000 && when > gap.pong) {   // an answer to a ping of this link, newer than the last one
+            if (a.finish() && gap.freshPong(now, when)) {
                 gap.pong = when;
                 gap.heard = now;
             }
@@ -1290,6 +1304,7 @@ void Session::Impl::natPump() {
     if (nat.route && nat.route->failed()) {
         // A relay allocation cannot be replaced by a resume over the original route: its own reason ends the match.
         if (signedLink || nat.route->connectedAlready()) fail(nat.route->reason());
+        else if (halfOpenVisitor()) enet_peer_reset(&host->peers[0]);
         return;
     }
     if (nat.route && nat.route->route() == RelayPath::Route::Relay) host->mtu = relayMtu;   // before ENet connects: the smaller of the two is used
@@ -1833,6 +1848,10 @@ void Session::missionLoading(bool loading) {
         impl_->terminalSent = impl_->terminalAcked = false;
         impl_->localLoaded = impl_->loadedSent = impl_->missionTransportReady = false;
     } else impl_->localLoaded = true;
+}
+void Session::resultReady() {
+    std::lock_guard lock(impl_->mutex);
+    impl_->gap.atResult = true;
 }
 void Session::leaveMission() {
     std::lock_guard lock(impl_->mutex);

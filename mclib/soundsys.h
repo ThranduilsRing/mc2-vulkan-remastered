@@ -322,6 +322,7 @@ class SoundSystem
 		bool isPlayingSample(long sampleId);
 		bool isChannelPlaying (long channelId);
 		bool isPlayingVoiceOver (void);
+		bool scriptVoiceBusy();
 
 		long playBettySample (unsigned long bettySampleId);
 		void stopBettySample (void);

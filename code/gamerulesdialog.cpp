@@ -825,12 +825,13 @@ void GameRulesDialog::update()
 	{
 		float vx, vy, vw, vh, vu;
 		const bool over = barRect( vx, vy, vw, vh, vu ) && mc2::dropdown::contains( Area{ vx, vy, vw, vh }, mouse.x, mouse.y );
-		if ( over && userInput->isLeftClick() )
+		const auto delta = ImGui::GetIO().MouseDelta;
+		if ( over && ( !showFocus || delta.x != 0 || delta.y != 0 || userInput->isLeftClick() ) )
 		{
 			barFocus = showFocus = modsLit = false;
-			if ( !listWasOpen ) flipVanilla();
+			if ( !listWasOpen && userInput->isLeftClick() ) flipVanilla();
 		}
-		barLit = over || ( barFocus && showFocus );
+		barLit = showFocus ? barFocus : over;
 	}
     // One help line only: the row under the pointer or with the focus, with its name in front (rowHelp/refreshMods).
     const bool modHelp = modsLit && !showFocus;

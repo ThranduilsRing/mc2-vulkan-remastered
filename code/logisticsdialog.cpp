@@ -106,6 +106,7 @@ void LogisticsDialog::begin()
 	exitAnim.end();
 	status = RUNNING;
 	bDone = 0;
+	resetDefsKeyboardFocus();   // A reused question must not inherit the previous answer.
 	enterCancels = false;
 	escapeFromField = false;
 	soundSystem->playDigitalSample( LOG_MAINMENUBUTTON );
@@ -623,8 +624,7 @@ void LogisticsSaveDialog::beginLoad(bool bSkipSaveScan)
 {
 	g_filePick.arm();
 	beginFadeIn( 0 );
-	// LOAD mode: the editbox is a read-only display of the selected save (driven
-	// by the list selection). Don't focus it -- an active ImGui InputText keeps
+	// Don't focus the filename on open -- an active ImGui InputText keeps
 	// its own buffer (ignoring external setEditText) and renders below the page's
 	// foreground rects. The EditBox pass draws the value in the foreground when
 	// the box is not actively being edited.
@@ -1143,7 +1143,23 @@ void LogisticsSaveDialog::update()
 		getButton( YES )->disable( false );
 	}
 	else if ( bLoad && !bCampaign && !fileName.empty() )
+	{
+		// Only the scanned list contains compatible saves. A typed path cannot bypass it.
+		if ( status == RUNNING && !bDeletePrompt && fileName != selectedName )
+		{
+			for ( int i = 0; i < gameListBox.GetItemCount(); ++i )
+			{
+				auto* item = static_cast<aLocalizedListItem*>(gameListBox.GetItem(i));
+				if ( fileName != item->getHiddenText() ) continue;
+				selectedName = fileName;
+				gameListBox.SelectItem( i );
+				setDefsListSelection( "game.mcl_sm.list.game_list", i );
+				updateMissionInfo();
+				break;
+			}
+		}
 		getButton( YES )->disable( fileName != selectedName || !mc2::platform::IsLooseFile( savePathFor( selectedName ).c_str() ) );
+	}
 	else if ( bCampaign && !fileName.empty() )
 	{
 		FullPathFileName path;
@@ -1694,7 +1710,7 @@ int	LogisticsSaveDialog::handleMessage( unsigned long what, unsigned long who )
 			requestSave( std::move( str ) );
 			return 0;
 		}
-		if ( !bCampaign && selectedName.empty() ) return 0;
+		if ( !bCampaign && ( selectedName.empty() || str != selectedName ) ) return 0;
 		status = YES;
 		beginFadeOut( 1.0 );
 		end();

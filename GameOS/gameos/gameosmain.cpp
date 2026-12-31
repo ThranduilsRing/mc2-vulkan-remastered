@@ -918,7 +918,7 @@ static bool resumeStoppedUpdate(int argc, char** argv)
     }
     if (!std::filesystem::exists(up::workRoot(game) / "state.txt", ec)) return false;   // no helper and no update ever started
     if (up::startAction(editor, false, {}) != up::StartAction::Recover) return false;
-    if (const auto others = mc2::platform::OtherGameProcesses(); !others || *others > 0) return false;   // a second running game
+    // The helper checks for other games and editors running from this install.
     const auto command = up::resumeCommand(game, mc2::platform::ProcessId());
     if (command.empty()) return false;
     const int tries = up::resumeTries(game);

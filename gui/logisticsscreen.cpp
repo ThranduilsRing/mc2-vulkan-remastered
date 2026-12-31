@@ -537,6 +537,11 @@ void LogisticsScreen::update()
 }
 
 
+void LogisticsScreen::resetDefsKeyboardFocus()
+{
+	if ( defsUiPage ) defsUiPage->resetKeyboardFocus();
+}
+
 bool LogisticsScreen::hasDefsUiPage() const
 {
 	return defsUiPage && defsUiPage->isLoaded();

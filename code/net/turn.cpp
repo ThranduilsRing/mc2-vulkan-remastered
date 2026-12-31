@@ -246,7 +246,9 @@ void TurnClient::step(std::uint32_t now, std::vector<Datagram>& out) {
     }
     if (!active_) return;
     auto& r = *active_;
-    const std::uint32_t timeout = r.method == Allocate ? 4500u : r.method == ChannelBind && !bound_ ? 2500u : 12000u;
+    // Renewals can span the match recovery window while the allocation is still valid.
+    const std::uint32_t timeout = r.method == Allocate ? 4500u :
+        r.method == ChannelBind && !bound_ ? 2500u : usable() ? 65000u : 12000u;
     if (now - r.started >= timeout) {
         if (r.method == ChannelBind && !bound_) {   // Send and Data indications still work
             active_.reset();

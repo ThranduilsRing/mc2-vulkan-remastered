@@ -280,6 +280,7 @@ public:
     };
     LoadSnapshot loadSnapshot() const;
     virtual void missionLoading(bool loading);
+    void resultReady();
     // After a finished mission: this game is ready for the waiting room. The link changes back to its lobby form (unsigned records, no
     // load barrier) once the other game said the same; inRoom() turns true then, on both sides before either sends a lobby record.
     virtual void leaveMission();

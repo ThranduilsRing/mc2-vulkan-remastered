@@ -101,6 +101,7 @@ uint64_t TextureResidency::legacyUiId(uint32_t gosHandle, uint32_t width, uint32
     // Dynamic pages keep the last completed frame. Replacing a pending frame every tick could cancel every upload before publication.
     if (displaySpace && format==VK_FORMAT_BC7_SRGB_BLOCK) format=VK_FORMAT_BC7_UNORM_BLOCK;
     requestUiTexture(e,bytes,[&] { return acquirePixels(width,height,format,bytes->data(),count,mipmaps,1,false,levels); });
+    if (displaySpace && e.texture && e.pending) residents_.at(e.pending.get().raw()).uiReplacement=true;
     return RenderCore::uiTextureId(e.texture ? e.texture.get() : e.pending.get());
 }
 
@@ -217,7 +218,9 @@ std::shared_ptr<TextureResidency::Image> TextureResidency::upload(const RenderCo
     const bool placeholder=static_cast<uint64_t>(w)*h<=4;
     const uint64_t admitBytes=static_cast<uint64_t>(expected)*2 + 128*1024;
     const uint64_t limit=infra::budget();
-    const bool textureFits=placeholder || RenderCore::gpuFits(admitBytes<=RenderCore::smallUploadBytes ? RenderCore::smallTextureBudget(limit) : RenderCore::textureResidencyBudget(limit),limit-infra::headroom(),0,admitBytes);
+    // A small replacement must progress even when the old UI page occupies the reserve.
+    const bool replacement=async && admitBytes<=RenderCore::smallUploadBytes && residents_.at(async->handle.raw()).uiReplacement;
+    const bool textureFits=placeholder || replacement || RenderCore::gpuFits(admitBytes<=RenderCore::smallUploadBytes ? RenderCore::smallTextureBudget(limit) : RenderCore::textureResidencyBudget(limit),limit-infra::headroom(),0,admitBytes);
     const bool overLimit=textureExceedsPolicy(w,h,static_cast<uint64_t>(expected)*2,maxEdge,RenderCore::textureUploadCap(policy,mc2::options::current().shadowQuality,infra::physicalBudget()));
     if (overLimit || !textureFits || !infra::admit(admitBytes)) {
         // The reduced copy is what a deferred request keeps, so the next pump does not reduce the same image again.

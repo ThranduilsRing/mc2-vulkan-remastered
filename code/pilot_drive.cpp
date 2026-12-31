@@ -1066,7 +1066,7 @@ void noteMenuPointer(std::string_view what, float mx, float my, int hit, float x
 	s_lastHit = hit; s_lastBx = bx; s_lastBy = by;
 	mc2::fmt::print_out("[PILOT v1] tick={} event=menu_pointer what={} x={:.0f} y={:.0f} hit={} rect={:.0f},{:.0f},{:.0f},{:.0f}\n", g.tick, what, mx, my, hit, x0, y0, x1, y1);
 }
-bool commandKeyPasses(bool isEscape) { return ordersLocked() ? isEscape : commandKeyPassesInPilotView(g.view == View::Tactical || !g.mech, s_menuOpen, isEscape); }
+bool commandKeyPasses(bool isPause) { return ordersLocked() ? isPause : commandKeyPassesInPilotView(g.view == View::Tactical || !g.mech, s_menuOpen, isPause); }
 bool hidesGui() { return pilotOwnsScreen(g.mech != nullptr, g.view != View::Tactical && enabled(), s_menuOpen); }
 static bool g_foliageFadeOn = true;
 void setFoliageFade(bool on) { g_foliageFadeOn = on; }
@@ -1365,7 +1365,11 @@ void releaseWhenDisabled() {
 	auto heat = std::move(g.savedHeat);
 	const long keepTick = g.tick;
 	dropIcon(s_ownIcon); dropIcon(s_tgtIcon); for (DollIcon& ri : s_rosterIcon) dropIcon(ri);
+	const bool restoreCamera = g.view != View::Tactical;
+	const auto position = g.mech->getPosition();
 	g = Session{};
+	g.recenter = restoreCamera;
+	g.recenterPos = position;
 	g.tick = keepTick;
 	g.savedHeat = std::move(heat);
 }
@@ -1903,7 +1907,7 @@ static void collectObstructions(camera::Vec3 eye, const camera::Rig& view) {
 void updateCamera(GameCamera& cam) {
 	mc2::overlap::assertSimQuiescent("pilot::updateCamera");   // Main, logic phase (GameCamera::update): reads the possessed mech and the session
 	validateSessionPresentation();
-	gos::visual_capture::gameOwnsCamera = g.mech && g.view != View::Tactical;
+	gos::visual_capture::gameOwnsCamera = hidesGui();
 	g_pilotLiftJumpCull = g.mech && g.view != View::Tactical;
 	g_pilotJumpFlameScale = (g.mech && g.view != View::Tactical) ? 0.7f : 1.0f;   // owner: the jet flame "a tad smaller" in the pilot views; the tactical view keeps the stock size
 	{   // the pilot views look almost vertically above the horizon; the stock tactical camera stops at its own limit, restored on leaving

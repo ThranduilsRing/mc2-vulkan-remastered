@@ -637,6 +637,7 @@ void endMission() {
         session->error().empty() && !session->transportClosed();
     roomSession.reset();
     if (keepRoom) {
+        session->resultReady();
         roomSession = std::move(session);
         roomIdentity = lobbyIdentity;
         roomEffects = lobbyEffects;
@@ -1262,7 +1263,9 @@ bool selectable(std::uint32_t watchId) {
 }
 bool submitLocal(sim::OrderEnvelope envelope) {
     for (auto ref : envelope.recipients) if (!owns(ref, localSlot())) return false;
-    if (!scripting && session && session->recovery().seconds) return false;   // the match is paused: no new order of the player
+    // A modifier release completes orders already queued before the pause.
+    if (!scripting && session && session->recovery().seconds &&
+        envelope.payload.kind != sim::OrderKind::WaypointsDone) return false;
     return session && session->connected() && gate && gate->queue(std::move(envelope));
 }
 bool submitScriptOrder(sim::OrderEnvelope envelope, const PlayerSubmit& submit) {
@@ -1507,7 +1510,7 @@ bool pumpMissionEnd() {
         // A match the other player left, or never confirmed, has no result both games share: the player is told why (the stop
         // sentence), not handed an ordinary result. --host/--join keeps its exit-code path.
         // The other game's own unconfirmed stop closes its link with closeFault: that is the same unconfirmed end, not a fault.
-        if (!gate->endAgreed() && origin == MissionOrigin::Lobby)
+        if (!finished && origin == MissionOrigin::Lobby)
             fail(error.empty() || gap.expired || session->peerCloseCode() == Session::closeFault ? unconfirmedOutcome : error);   // 60 s of gap without the other end: unconfirmed, not lost
         endRowWritten = true;
     }
@@ -1576,6 +1579,15 @@ void testResumeGap() {
     CHECK_NOTHROW(stateHashes(1, StateHash{}));   // inside the step: it is finished and written
     CHECK(lastHashTick == 1);
     CHECK_FALSE(prepareTick(true));   // after it: the next one waits
+    SUBCASE("only the waypoint release passes the recovery pause") {
+        hosting = true;
+        roster = {{1, 1}};
+        sim::OrderEnvelope order;
+        order.recipients = roster;
+        CHECK_FALSE(submitLocal(order));
+        order.payload.kind = sim::OrderKind::WaypointsDone;
+        CHECK(submitLocal(order));
+    }
     SUBCASE("the expiry stops with the lost sentence and tells the other game") {
         gate = std::make_unique<Lockstep>(0);   // no step held from the other game: the stop is at once
         lastProgress = std::chrono::steady_clock::now();
@@ -1753,6 +1765,16 @@ TEST_CASE("NetRuntime/the match end waits for the other game and sends every hel
         CHECK_FALSE(pumpMissionEnd());
         transport->gap.delivered = true;
         CHECK(pumpMissionEnd());
+    }
+    SUBCASE("a lobby result needs delivery even when the other end arrived") {
+        origin = MissionOrigin::Lobby;
+        for (auto& packet : delayed) packet.due = {};
+        transport->gap = {0, 1, true, false};
+        transport->fault = "MP peer disconnected";
+        CHECK_THROWS_AS(pumpMissionEnd(), SessionStopped);
+        REQUIRE(stopNotice);
+        CHECK(stopNotice->reason == StopReason::Unconfirmed);
+        stopNotice.reset();
     }
     SUBCASE("a desync disconnect never releases a draw") {
         transport->fault = "MP peer disconnected";

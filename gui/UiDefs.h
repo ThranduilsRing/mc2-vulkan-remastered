@@ -134,6 +134,7 @@ public:
     bool load(const char* path);
     bool useSoloMissionFrame(int mountX, int mountY, bool modsPanel);
     void clear();
+    void resetKeyboardFocus();
 
     bool isLoaded() const;
     const char* key() const;

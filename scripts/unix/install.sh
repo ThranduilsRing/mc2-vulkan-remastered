@@ -216,10 +216,15 @@ campaigns="mc2-campaigns-pt1 mc2-campaigns-pt2"
 
 # What is still to do. A 0.1.4 install has the stock pak and no stamp: it needs the update only.
 data_ok= engine_ok= need_base=1
-# The game also needs the building and tree textures (paks/loose.mc2pak of mc2-base-pt1, or a loose data/tgl/128): without them a stamp is not believed.
-base_whole() { [ -f "$1/paks/stock.mc2pak" ] && { [ -f "$1/paks/loose.mc2pak" ] || [ -n "$(ls -A "$1/data/tgl/128" 2>/dev/null)" ]; }; }
+# Match the startup checks, including installations with loose textures or sound.
+base_whole() {
+    [ -f "$1/paks/stock.mc2pak" ] &&
+    { [ -f "$1/paks/loose.mc2pak" ] || [ -n "$(ls -A "$1/data/tgl/128" 2>/dev/null)" ]; } &&
+    { [ -f "$1/paks/sound.mc2pak" ] || [ -n "$(ls -A "$1/data/sound" 2>/dev/null)" ]; }
+}
 base_whole "$game" && [ ! -e "$game/.mc2-base-unfinished" ] && need_base=   # the marker is left by an older installer that stopped half way
-[ -z "$need_base" ] && [ "$(sed -n 1p "$game/.mc2-data" 2>/dev/null)" = "$update" ] && data_ok=1
+[ -z "$need_base" ] && [ -s "$game/paks/extras.mc2pak" ] &&
+    [ "$(sed -n 1p "$game/.mc2-data" 2>/dev/null)" = "$update" ] && data_ok=1
 cmp -s "$engine/PACKAGE.txt" "$game/.mc2-engine" && engine_ok=1
 # Line 2 of .mc2-data says the campaign zips are unpacked. Campaign zips downloaded later are found and unpacked on a later run.
 camp_have= camp_dir=
@@ -343,7 +348,8 @@ if [ -n "$new_engine" ] || [ -n "$data_list" ]; then
     new_open=$new
     printf '%s\n' "$ti_owner" > "$new/.owner"
     for z in $data_list; do unpack "$z"; done
-    [ -z "$need_base" ] || [ -z "$data_list" ] || base_whole "$new" || die "the base zips are incomplete (paks/stock.mc2pak and paks/loose.mc2pak are needed): download mc2-base-pt1 and mc2-base-pt2 again, or extract them completely."
+    [ -z "$need_base" ] || [ -z "$data_list" ] || base_whole "$new" || die "the base zips are incomplete (stock, textures and sound are needed): download mc2-base-pt1 and mc2-base-pt2 again, or extract them completely."
+    [ -z "$data_list" ] || [ -s "$new/paks/extras.mc2pak" ] || die "The update is incomplete. Download $update.zip or extract it completely."
     [ -z "$stamp" ] || printf '%s\n' "$stamp" > "$new/.mc2-data"
     [ -z "$new_engine" ] || say "Copying the program ..."
     # Program and shaders belong together and a running program is never written to: the new files are copied beside the old
@@ -396,6 +402,11 @@ if [ -n "$new_engine" ] || [ -n "$data_list" ]; then
                 say "Kept your changed $mf; the new version of this release is beside it as $sc_name."
             fi
         done < "$new/.mods.list"
+        # A campaign-only pass does not stage the engine's bundled mods.
+        if [ -f "$game/.mc2-mods.sha" ]; then
+            awk 'FILENAME == ARGV[1] { seen[$0]=1; next } !(substr($0,67) in seen)' \
+                "$new/.mods.list" "$game/.mc2-mods.sha" >> "$new/.mc2-mods.sha" || die "Keeping the mod file records failed."
+        fi
         rm -f "$new/.mods.list"
     fi
     cp "$engine/PACKAGE.txt" "$new/.mc2-engine"

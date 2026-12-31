@@ -22,6 +22,7 @@
 #include "net/match_ui.h"
 #include "match_stop.h"
 #include "logisticsdialog.h"
+#include "pausewindow.h"
 #include "tick_commit.h"
 #include <chrono>
 #include "match_keys.h"
@@ -618,8 +619,10 @@ void __stdcall DoGameLogic()
 			static bool s_optionsAsked = false;
 			const bool optionsAsked = bInvokeOptionsScreenFlag
 				|| (userInput->getKeyDown(KEY_O) && userInput->ctrl() && !userInput->alt() && !userInput->shift());
+			const auto* pw = ControlGui::instance ? ControlGui::instance->getPauseWnd() : nullptr;
+			const bool questionUp = mc2_closeQuestionUp() || (pw && pw->confirmDialogUp());
 			const auto options = mc2::net::optionsDecision({optionsAsked, s_optionsAsked,
-				optionsScreenWrapper && !optionsScreenWrapper->isDone(), mc2::net::active(), mc2::net::lobbyVisible(), mc2_closeQuestionUp()});
+				optionsScreenWrapper && !optionsScreenWrapper->isDone(), mc2::net::active(), mc2::net::lobbyVisible(), questionUp});
 			s_optionsAsked = optionsAsked;
 			bInvokeOptionsScreenFlag = false;
 			if (options.notice)

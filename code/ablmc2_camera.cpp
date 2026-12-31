@@ -807,7 +807,7 @@ void execIsPlayingVoiceOver(void)
 		ABLi_pushBoolean(playing);
 	}
 	else
-		ABLi_pushBoolean(soundSystem->isPlayingVoiceOver());
+		ABLi_pushBoolean(soundSystem->scriptVoiceBusy());
 }
 
 void execStopVoiceOver(void)

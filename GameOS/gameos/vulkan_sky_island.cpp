@@ -207,7 +207,7 @@ bool ensure_hdri(Island* s, uint64_t generation) {
         hdri = [&] { MC2_LOAD_SCOPE("sky.hdri.acquire"); return mc2vk::acquireSharedHdri(s->phys, generation, &reason); }();
     }
     if (generation != 0 && !hdri.real) vlog("HDRI not imported (%s) -- black sky.", reason);
-    if (!hdri.texture) return false;
+    if (!hdri.texture) { s->hdriAttempted = false; return false; }
     // Load-only barrier: decode, upload and publish before the first sky frame.
     if (!ctx.textures().ready(hdri.texture.get())) { MC2_LOAD_SCOPE("sky.hdri.finishLoading"); ctx.textures().finishLoading(); }
     if (!ctx.textures().ready(hdri.texture.get()) || hdri.texture.view() == VK_NULL_HANDLE) { vlog("HDRI image not resident -- no sky this frame."); s->hdriAttempted = false; return false; }

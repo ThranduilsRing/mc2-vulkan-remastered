@@ -102,6 +102,7 @@ class LogisticsScreen : public aObject
 	// use this to suppress legacy GameOS draws that would otherwise be
 	// composited UNDER the ImGui layer and double-drawn.
 	bool hasDefsUiPage() const;
+	void resetDefsKeyboardFocus();
 
 	// loaded AND actually producing draw output
 	// (or legacy-passthrough). False => render/update use the legacy path
