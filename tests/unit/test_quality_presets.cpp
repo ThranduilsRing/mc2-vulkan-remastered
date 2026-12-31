@@ -79,6 +79,8 @@ TEST_CASE("campaign menu/asset mission and malformed manifest discovery") {
     CHECK_FALSE(packProblem(Json{{"dependencies", "base"}}, true, true, false, "bad").empty());
     CHECK(packProblem(Json{{"id", "pack"}, {"type", "assets"}, {"dependencies", Json::array({"base"})}}, true, true, false, "pack").empty());
     CHECK_FALSE(packProblem(Json::object(), false, true, false, "bad;name").empty());
+    CHECK(packProblem(Json::object(), false, true, false, "my mod") == "Rename the folder: letters, numbers, - and _ only.");
+    CHECK(packProblem(Json{{"type", "assets"}}, true, true, false, "my_mod-2").empty());
 }
 
 TEST_CASE("base presets retain stock vegetation and reserve detail for Medium and High") {

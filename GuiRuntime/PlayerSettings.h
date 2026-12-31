@@ -125,6 +125,7 @@ inline std::string packKind(std::string_view declared, std::string_view id, bool
 inline std::string packProblem(const nlohmann::json& manifest, bool manifestExists, bool hasData,
                                bool hasArchives, std::string_view id) {
     if (id.find_first_of(",;") != std::string_view::npos) return "Folder name contains a dependency separator; rename it.";
+    if (id.find(' ') != std::string_view::npos) return "Rename the folder: letters, numbers, - and _ only.";
     if (!hasData) return "No data/ folder; import the extracted campaign folder first.";
     if (manifestExists && !manifest.is_object()) return "Invalid mod.json: expected a JSON object.";
     for (const auto* key : {"id", "name", "type"})
