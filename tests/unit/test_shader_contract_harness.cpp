@@ -273,3 +273,18 @@ TEST_CASE("shader_contract_harness/missing_fixture" * doctest::should_fail()) {
 }
 
 }
+
+TEST_CASE("a stone's shadow and contact follow its own outline") {
+    using namespace mc2::stones;
+    // A flat bar 1.0 long and 0.4 wide, its lowest corner (under the origin) wider than what shows.
+    std::vector<Vertex> verts{{{0.5f, 0.2f, 0.3f}, 0, {}, 0}, {{-0.5f, -0.2f, 0.3f}, 0, {}, 0}, {{0.0f, 0.9f, -0.2f}, 0, {}, 0}};
+    const std::vector<Mesh> meshes(3, Mesh{0, 3, 0.3f, 0});
+    std::vector<Mesh> near, far;
+    feet(verts, meshes, near, far);
+    REQUIRE(near.size() == 1); REQUIRE(far.size() == 1);
+    CHECK(near[0].count == 72); CHECK(far[0].count == 24);
+    CHECK(far[0].first + far[0].count == verts.size());
+    CHECK(verts[near[0].first].v == 0.0f); CHECK(verts[near[0].first + 36].v == 1.0f); CHECK(verts[far[0].first].v == 1.0f);
+    CHECK(verts[near[0].first + 1].p[0] == doctest::Approx(0.5f));       // along the bar
+    CHECK(verts[near[0].first + 3 * 3 + 1].p[1] == doctest::Approx(0.2f));   // across it: the buried corner does not count
+}

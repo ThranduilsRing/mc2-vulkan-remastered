@@ -2,7 +2,7 @@
 // ground's colour. Included by vulkan_terrain_island_run.cpp. It uses the ground's own pipeline layout and descriptor sets
 // (already bound): meshes and instances are read through buffer device addresses. The places of each mesh set
 // (mc2::stones::kSets) are built once per height version; each frame the main thread picks the visible ones by level into
-// this frame's buffer. First the soft contacts (multiplied), then the meshes. Off on the low presets (as ground grass is)
+// this frame's buffer. First the meshes, then their shadows and thin contacts on the ground (multiplied). Off on the low presets (as ground grass is)
 // and on moon-type ground.
 #include "terrain_stones.h"
 #include "Gates/ground_looks.h"
@@ -28,7 +28,7 @@ struct StoneSetState {
     mc2vk::OwnedBuffer verts, atlas, all, args[mc2vk::kMaxFramesInFlight], heads[mc2vk::kMaxFramesInFlight];
     std::vector<mc2::stones::Mesh> meshes;
     std::vector<mc2::stones::Mesh> tiny;   // one per mesh: 8 triangles, for a stone of few pixels
-    mc2::stones::Mesh disc, disc6;
+    std::vector<mc2::stones::Mesh> feet, feetFar;   // one per mesh: its contact and shadow on the ground
     mc2::stones::Field field;
     std::vector<StoneRun> runs;   // within a run the largest piece is first
     std::vector<uint32_t> runFirst;   // runs of region i: [runFirst[i], runFirst[i+1])
@@ -135,8 +135,8 @@ void stoneLoad(TerrainIsland* s) {
         StoneSetState& set = c.set[size_t(k)];
         std::vector<mc2::stones::Vertex> verts;
         std::vector<uint32_t> atlas;
-        set.packed = mc2::stones::loadPack(mc2::stones::kSets[k].pack, verts, set.meshes, atlas, set.disc)
-            && (mc2::stones::coarse(verts, set.meshes, set.tiny, set.disc6), true)
+        set.packed = mc2::stones::loadPack(mc2::stones::kSets[k].pack, verts, set.meshes, atlas)
+            && (mc2::stones::coarse(verts, set.meshes, set.tiny), mc2::stones::feet(verts, set.meshes, set.feet, set.feetFar), true)
             && stoneFill(s, set.verts, verts.data(), verts.size() * sizeof(mc2::stones::Vertex), verts.size() * sizeof(mc2::stones::Vertex), kStoneAddress, "stones.verts")
             && stoneFill(s, set.atlas, atlas.data(), atlas.size() * 4, atlas.size() * 4, kStoneAddress, "stones.atlas");
         if (!set.packed) fprintf(stderr, "[STONES] %s is missing or not readable: that set is not drawn\n", mc2::stones::kSets[k].pack);
@@ -257,8 +257,8 @@ StoneDraws stonePrepare(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, uint3
                     solid.push_back({mesh.count, count, mesh.first, run.first});
                     pick.tris += size_t(mesh.count / 3) * count;
                     pick.pieces += count;
-                    const Mesh& disc = px > 24.0f ? set.disc : set.disc6;
-                    if (const uint32_t contacts = atLeast(3.0f)) foot.push_back({disc.count, contacts, disc.first, run.first});   // a smaller one darkens its own foot
+                    const Mesh& disc = px > 24.0f ? set.feet[run.mesh] : set.feetFar[run.mesh];
+                    if (const uint32_t contacts = atLeast(3.0f)) foot.push_back({disc.count, contacts, disc.first, run.first});   // a smaller one has none
                 }
             }
             pick.solid = static_cast<uint32_t>(solid.size()); pick.foot = static_cast<uint32_t>(foot.size());

@@ -1,4 +1,4 @@
-// TERRAIN-STONES (MC2_TERRAIN_STONES): the small stones and their soft contact. Instances and mesh are read through buffer
+// TERRAIN-STONES (MC2_TERRAIN_STONES): the small stones, their shadows and contacts on the ground. Instances and mesh are read through buffer
 // device addresses; firstInstance is the draw's first stone, firstVertex the mesh.
 #include "include/terrain_frame_ubo_vk_set0.slang"   // the matrix declared as the ground vertex shader reads it
 #include "include/environment_ubo_vk.slang"
@@ -7,11 +7,14 @@ struct StoneHead { uint64_t instances; uint64_t verts; uint64_t atlas; float foc
 struct StonePC { StoneHead* head; };
 [[vk::push_constant]] StonePC uS;
 
+// How far the two fans reach past the stone's outline; terrain_stones.frag fades between the outline and there.
+static const float kStoneContactRim = 1.22, kStoneShadowRim = 1.10;
+
 struct Varyings {
     float4 position : SV_Position;
     [[vk::location(0)]] float3 wp;
     [[vk::location(1)]] float3 normal;
-    [[vk::location(2)]] float4 local;        // xy: texture coordinate, z: height above the ground in wu, w: contact weight
+    [[vk::location(2)]] float4 local;        // xy: texture coordinate, z: height above the ground in wu, w: unused
     [[vk::location(3)]] nointerpolation float4 info;   // contact pass, seed, size, fade
     [[vk::location(4)]] nointerpolation float2 up;     // the ground normal xy
     [[vk::location(5)]] nointerpolation uint2 atlas;
@@ -38,11 +41,16 @@ Varyings main(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanInstance
     float fade, above = 0.0;
     float3 t, s, u = up;
     if (h.foot > 0.5) {
-        // The darker soil round the foot, a little longer away from the sun.
+        // On the ground beside the stone: its outline a little widened (the contact), or drawn out away from the sun (its shadow).
         const float3 sun = normalize(uEnv.sunDirLive.xyz);
         const float2 away = -sun.xy / max(length(sun.xy), 1e-3);
-        const float cast = size * 0.22 * min(length(sun.xy) / max(sun.z, 0.3), 1.6);
-        const float2 d = p.xy * size * 0.72 + away * max(dot(p.xy, away), 0.0) * cast;
+        const float2 turn = float2(cos(b.x), sin(b.x));
+        float2 d = (turn * p.x + float2(-turn.y, turn.x) * p.y) * size;
+        if (n.w > 0.5) {
+            const float cast = max(p.z * size - buried, 0.0) * min(length(sun.xy) / max(sun.z, 0.05), 2.5);
+            const float side = p.w > 0.0 ? smoothstep(-0.25, 0.45, dot(d, away) / max(length(d), 1e-3)) : 0.5;   // 0 towards the sun, 1 at the far end
+            d = d * lerp(1.0, 0.62, side * p.w) * kStoneShadowRim + away * cast * side;
+        } else d *= kStoneContactRim;
         wp = float3(a.xy + d, a.z + buried - dot(d, up.xy) / up.z + 0.12);
         fade = saturate((px - 2.0) / 3.0);
         t = float3(1.0, 0.0, 0.0); s = float3(0.0, 1.0, 0.0);
@@ -60,7 +68,7 @@ Varyings main(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanInstance
     o.position = mul(transpose(uT.worldToClipGL), float4(wp, 1.0));
     o.wp = wp;
     o.normal = t * n.x + s * n.y + u * n.z;
-    o.local = float4(p.w, n.w, above, h.foot > 0.5 ? p.w : 0.0);
+    o.local = float4(p.w, n.w, above, 0.0);
     o.info = float4(h.foot > 0.5 ? -1.0 : px, seed, size, fade);   // x: size on screen in pixels, below 0 the contact pass
     o.up = gn;
     o.own = h.own;
