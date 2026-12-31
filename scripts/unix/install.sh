@@ -168,7 +168,7 @@ settle_state() {   # game, rc of the finish
     [ "$(sed -n 1p "$ss_root/state.txt" 2>/dev/null)" = applying ] || return 0
     if helper_alive "$1"; then return 0; fi
     [ ! -f "$1/.mc2-new/.ready" ] || return 0
-    ss_ver=$(sed -n 's/^version=//p' "$1/.mc2-engine" 2>/dev/null)
+    ss_ver=$(sed -n 's/^version=//p' "$1/.mc2-engine" 2>/dev/null) || ss_ver=   # a manual installation has no such file
     if [ "$2" -eq 0 ] && [ -n "$ss_ver" ] && [ -d "$ss_root/$ss_ver" ]; then ss_text=done
     else ss_text="failed
 The update was interrupted. Install it again."; fi

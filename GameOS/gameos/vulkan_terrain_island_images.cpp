@@ -33,6 +33,7 @@
 #include <string_view>
 #include "../../RenderCore/KtxLoader.h"
 #include "../../mclib/texture_assets.h"
+#include "../../mclib/file.h"   // ReadArchiveBytes
 #include "Gates/gate_cold.h"
 #include "terrain_surface_cook.h"
 #include "../../mclib/terrain_normal_load.h"   // snowLayerBase
@@ -1243,14 +1244,22 @@ std::shared_ptr<const RenderCore::KtxImage> concrete_bc7_array(const std::vector
 // files. The sidecar loader takes single images only, so the layers are read here and stacked like the detail layers.
 // `count` = the file's layers (1 = a plain 2D image).
 static bool read_airfield_layers(const char* path, RenderCore::KtxImage* layers, uint32_t count) {
-    std::FILE* f = mc2::platform::OpenData(path, "rb");
-    if (!f) return false;
+    // A release carries these files inside extras.mc2pak, a source tree has them loose.
+    const std::unique_ptr<std::FILE, int (*)(std::FILE*)> f(mc2::platform::OpenData(path, "rb"), &std::fclose);
+    const auto packed = f ? std::vector<unsigned char>{} : ReadArchiveBytes(path, 64u << 20);
+    if (!f && packed.empty()) { vlog("AIRFIELD: %s is missing.", path); return false; }
+    const auto readAt = [&](uint64_t at, void* to, size_t n) {
+        if (f) return std::fseek(f.get(), static_cast<long>(at), SEEK_SET) == 0 && std::fread(to, 1, n, f.get()) == n;
+        if (at > packed.size() || n > packed.size() - at) return false;
+        std::memcpy(to, packed.data() + at, n);
+        return true;
+    };
     constexpr uint32_t kEdge = 4096, kLevels = 13, kHead = 80 + 24 * kLevels;
     uint8_t head[kHead];
     const auto u32 = [&](size_t at) { uint32_t v; std::memcpy(&v, head + at, 4); return v; };
     const auto u64 = [&](size_t at) { uint64_t v; std::memcpy(&v, head + at, 8); return v; };
     // vkFormat BC7, 4096 x 4096, depth 0, 1 face, 13 levels, no supercompression
-    bool ok = std::fread(head, 1, kHead, f) == kHead && std::memcmp(head + 1, "KTX 20", 6) == 0 && u32(12) == 145 && u32(20) == kEdge &&
+    bool ok = readAt(0, head, kHead) && std::memcmp(head + 1, "KTX 20", 6) == 0 && u32(12) == 145 && u32(20) == kEdge &&
               u32(24) == kEdge && u32(28) == 0 && std::max(u32(32), 1u) == count && u32(36) == 1 && u32(40) == kLevels && u32(44) == 0;
     for (uint32_t l = 0; l < count; ++l) {
         RenderCore::KtxImage& img = layers[l];
@@ -1260,15 +1269,15 @@ static bool read_airfield_layers(const char* path, RenderCore::KtxImage* layers,
     for (uint32_t level = 0; ok && level < kLevels; ++level) {
         const uint32_t blocks = (std::max(kEdge >> level, 1u) + 3) / 4;
         const size_t bytes = static_cast<size_t>(blocks) * blocks * 16;
-        ok = u64(80 + 24 * level + 8) == count * bytes && std::fseek(f, static_cast<long>(u64(80 + 24 * level)), SEEK_SET) == 0;
+        const uint64_t at = u64(80 + 24 * level);
+        ok = u64(80 + 24 * level + 8) == count * bytes;
         for (uint32_t l = 0; l < count; ++l) {
             RenderCore::KtxImage& img = layers[l];
             img.mipByteOffsets.push_back(img.pixels.size());
             img.pixels.resize(img.pixels.size() + bytes);
-            ok = ok && std::fread(img.pixels.data() + img.mipByteOffsets.back(), 1, bytes, f) == bytes;
+            ok = ok && readAt(at + l * static_cast<uint64_t>(bytes), img.pixels.data() + img.mipByteOffsets.back(), bytes);
         }
     }
-    std::fclose(f);
     if (!ok) vlog("AIRFIELD: an airfield KTX2 is not the expected 4096 BC7 file.");
     return ok;
 }
