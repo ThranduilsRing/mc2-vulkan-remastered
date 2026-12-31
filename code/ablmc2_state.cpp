@@ -505,7 +505,7 @@ void execSetGlobalValue (void) {
 	//		Returns: nothing
 
 	long variableNum = ABLi_popInteger();
-	float value = ABLi_popReal();
+	float value = ABLi_popIntegerReal();
 
 	if ((variableNum >= 0) && (variableNum < MAX_GLOBAL_MISSION_VALUES))
 		globalMissionValues[variableNum] = value;
@@ -518,9 +518,9 @@ void execSetObjectivePos (void) {
 	//		Returns: nothing
 
 	long variableNum = ABLi_popInteger();
-	float X = ABLi_popReal();
-	float Y = ABLi_popReal();
-	float Z = ABLi_popReal();
+	float X = ABLi_popIntegerReal();
+	float Y = ABLi_popIntegerReal();
+	float Z = ABLi_popIntegerReal();
 
 	mission->setObjectivePos(variableNum, X, Y, Z);
 }	
@@ -679,7 +679,7 @@ void execSetRevealed (void) {
     // MC1 calls setRevealed(enable, radius, position). Use the existing
     // player sensor probe rather than introducing a second visibility system.
     const long enabled = ABLi_popInteger();
-    const float radius = ABLi_popReal();
+    const float radius = ABLi_popIntegerReal();
     const float* point = ABLi_popRealPtr();
     // Only an MC1 port mission (script-held objectives) takes the probe; every other mission keeps the old team scan.
     const bool scriptHeld = objective_script_bridge::missionIsScriptHeld();

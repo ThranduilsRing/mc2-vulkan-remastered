@@ -1031,3 +1031,19 @@ TEST_CASE("ABL setbrain: the unit runs the named brain, an unknown name keeps th
 	GameObject::initialize = previousInitialize;
 	std::strcpy(warriorPath, savedPath.c_str());
 }
+
+// A `*` argument takes an integer or a real; the body read the real member of an integer (300 became 4.2e-43).
+TEST_CASE("ABL integer-or-real arguments: setglobalvalue stores 300 for 300 and for 300.0")
+{
+	Fixture fixture;
+	ABLi_addFunction("setglobalvalue", false, "i*", nullptr, execSetGlobalValue);
+	const float saved = globalMissionValues[3];
+	for (const auto& [call, expected] : {std::pair{"setglobalvalue(3, 300);", 300.0f}, std::pair{"setglobalvalue(3, 250.0);", 250.0f}}) {
+		fixture.sources["m.abl"] = std::string("module m;\ncode\n") + call + "\nendmodule.\n";
+		ABLModule m;
+		REQUIRE(m.init(ABLi_preProcess("m.abl")) == ABL_NO_ERR);
+		m.execute();
+		CHECK(globalMissionValues[3] == expected);
+	}
+	globalMissionValues[3] = saved;
+}

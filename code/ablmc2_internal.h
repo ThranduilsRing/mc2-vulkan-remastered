@@ -128,7 +128,7 @@ extern long	CurObjectClass;
 extern MechWarriorPtr	CurWarrior;
 extern GameObjectPtr	CurContact;
 extern long	CurAlarm;
-extern MoverPtr	moverList[256];
+extern MoverPtr	moverList[MAX_MOVERS];
 extern bool	TacOrderOrigin;
 extern long	CurMultiplayCode;
 extern long	CurMultiplayParam;
@@ -236,7 +236,7 @@ inline long getMovers (long partId, MoverPtr* list, bool existsOnly) {
 	}
 
 	return(numObjects);
-}
+}
 
 // Non-exec functions shared across the translation units.
 void execSetWillRequestHelp (void);
