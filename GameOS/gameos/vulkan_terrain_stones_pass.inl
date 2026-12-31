@@ -5,7 +5,7 @@
 // this frame's buffer. First the soft contacts (multiplied), then the meshes. Off on the low presets (as ground grass is)
 // and on moon-type ground.
 #include "terrain_stones.h"
-#include "Gates/own/MC2_TERRAIN_STONES.h"
+#include "Gates/ground_looks.h"
 
 struct StoneDraws {
     VkPipeline solid = VK_NULL_HANDLE, foot = VK_NULL_HANDLE;
@@ -147,7 +147,7 @@ void stoneLoad(TerrainIsland* s) {
 StoneDraws stonePrepare(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, uint32_t par, int width) {
     using namespace mc2::stones;
     StoneDraws d;
-    if (!mc2::gate::get<"MC2_TERRAIN_STONES">() || mc2::options::lowCost() || g_terrainAuthoredMaterialsOnly || !feed.heightCpu || s->planar) return d;
+    if (!mc2::options::stonesLook() || mc2::options::lowCost() ||g_terrainAuthoredMaterialsOnly || !feed.heightCpu || s->planar) return d;
     StonePassState& c = stonesOf(s);
     if (!c.tried) stoneLoad(s);
     if (!c.solid || !c.foot) return d;

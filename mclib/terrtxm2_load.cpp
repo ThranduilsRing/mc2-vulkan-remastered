@@ -2,6 +2,7 @@
 // Declared in the class headers; shared names in terrtxm2_internal.h.
 #include "Platform/DataPath.hpp"
 #include "mc2_czstring.h"
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <future>
@@ -15,7 +16,8 @@
 #include "mc2fmt.h"
 #include "tga_scratch.h"
 #include "terrain_normal_load.h"
-#include "Gates/own/MC2_SNOW_LOOK.h"
+#include "snow_melt_map.h"
+#include "Gates/ground_looks.h"
 #include "Gates/render_options.h"
 #include "../GameOS/gameos/terrain_field_store.h"
 #include "../RenderCore/TreeCanopy.h"   // canopy::currentMission
@@ -47,10 +49,49 @@ private:
     std::map<std::string, std::future<std::optional<RenderCore::KtxImage>>, std::less<>> jobs_;
 };
 
+// GroundRockLook bits for ground layers whose scans are drawn at their real size (data/terrain_layers/baked_ground/):
+// 524288 dirt and sand, 2097152 turf, 4194304 rock, 8388608 forest base and beach sand (1048576 is the asphalt roads). normalLayer = detail-normal array
+// layer, baked = its places in the baked array (L, D, F; -1 = none).
+struct RealSizeLayer { int bit; int normalLayer; const char* normal; const char* path; int baked[3]; };
+constexpr RealSizeLayer kRealSize[] = {
+    {524288, 2, "dirt_sand_normal", "data/terrain_layers/baked_ground/dirt_sand_normal.tga", {1, 5, 9}},
+    {2097152, 1, "grass_turf_normal", "data/terrain_layers/baked_ground/grass_turf_normal.tga", {0, 4, 8}},
+    {4194304, 0, "mat0_normal", "data/terrain_layers/baked_ground/mat0_normal.tga", {2, 6, -1}},
+    {8388608, 6, "forest_floor_normal", "data/terrain_layers/baked_ground/forest_floor_normal.tga", {3, 7, -1}},
+    {8388608, 7, "beach_sand_normal", "data/terrain_layers/baked_ground/beach_sand_normal.tga", {-1, -1, -1}},
+};
+
 constexpr const char* kDetailNormalNames[9] = {
     "mat0_normal", "mat1_normal", "mat2_normal", "mat3_normal", "mat4_normal",
     "mat5_normal", "mat6_normal", "mat7_normal", "mat8_normal"
 };
+constexpr const char* kBakedNames[10] = {"grass_L", "dirt_L", "rock_L", "forest_L", "grass_D", "dirt_D", "rock_D", "forest_D", "grass_F", "dirt_F"};
+
+// Whether a mod brings its own file for a source (the picture or its cooked sidecar).
+bool modOwns(std::string source) {
+    if (LookupModOwner(source.c_str())) return true;
+    source.replace(source.rfind('.'), std::string::npos, ".ktx2");
+    return LookupModOwner(source.c_str()) != nullptr;
+}
+
+// Whether a material takes its real-size files on this load: asked for, and no mod brings its own file for the stock normal or one of
+// the stock baked layers (a mod's ground always wins, for the whole material).
+bool usesRealSize(const RealSizeLayer& own) {
+    if (!mc2::options::loadGroundLayers(own.bit)) return false;
+    FullPathFileName rockPath;
+    rockPath.init(texturePath, kDetailNormalNames[0], ".tga");
+    const char* stock = own.normalLayer == 0 ? static_cast<const char*>(rockPath) : own.normalLayer == 1 ? mc2::terrain::kGrassTurfSource :
+        own.normalLayer == 2 ? mc2::terrain::kDirtSandSource : own.normalLayer == 6 ? mc2::terrain::kForestFloorSource : mc2::terrain::kBeachSandSource;
+    if (modOwns(stock)) return false;
+    return std::ranges::none_of(own.baked, [](int at) { return at >= 0 && modOwns(std::string("data/terrain_layers/baked/") + kBakedNames[at] + ".tga"); });
+}
+
+// The real-size file that takes a detail-normal layer's place on this load; nullptr = the stock file.
+const char* realSizeNormal(int normalLayer) {
+    for (const auto& own : kRealSize)
+        if (own.normalLayer == normalLayer && usesRealSize(own)) return own.path;
+    return nullptr;
+}
 
 // The sources the material block asks for on the usual path (stock files: grass and dirt take their alt sources, then the forest and
 // beach layers and the baked set). A biome file with AuthoredOnly replaces the rock normal and disables the baked set, so those stay
@@ -68,20 +109,27 @@ void startDetailPrefetch(SidecarPrefetch& prefetch, std::string_view fileName) {
     grassPath.init(texturePath, kDetailNormalNames[1], ".tga");
     dirtPath.init(texturePath, kDetailNormalNames[2], ".tga");
     rockPath.init(texturePath, kDetailNormalNames[0], ".tga");
+    // A real-size layer (kRealSize) takes the stock file's place: read it instead; if it is missing, the stock file loads when asked for.
+    const auto start = [&](int layer, const char* stock) { const char* own = realSizeNormal(layer); prefetch.start(own ? own : stock); };
     for (int mat = 0; mat < 6; ++mat) {
         if (mat == 0 && biome) continue;
-        if (mat == 1 && !LookupModOwner(grassPath)) { prefetch.start(mc2::terrain::kGrassTurfSource); continue; }
-        if (mat == 2 && !LookupModOwner(dirtPath)) { prefetch.start(mc2::terrain::kDirtSandSource); continue; }
+        if (mat == 1 && !LookupModOwner(grassPath)) { start(mat, mc2::terrain::kGrassTurfSource); continue; }
+        if (mat == 2 && !LookupModOwner(dirtPath)) { start(mat, mc2::terrain::kDirtSandSource); continue; }
         FullPathFileName nmPath;
         nmPath.init(texturePath, kDetailNormalNames[mat], ".tga");
-        prefetch.start(static_cast<const char*>(nmPath));
+        if (mat == 0) start(mat, static_cast<const char*>(nmPath));
+        else prefetch.start(static_cast<const char*>(nmPath));
     }
-    prefetch.start(mc2::terrain::kForestFloorSource);
-    prefetch.start(mc2::terrain::kBeachSandSource);
+    start(6, mc2::terrain::kForestFloorSource);
+    start(7, mc2::terrain::kBeachSandSource);
     // The baked set is used only with the stock turf and sand layers (turf && sand in the material block): a grass or dirt override never uses it.
     if (!biome && !LookupModOwner(rockPath) && !LookupModOwner(grassPath) && !LookupModOwner(dirtPath)) {
-        static const char* const kBakedNames[10] = {"grass_L", "dirt_L", "rock_L", "forest_L", "grass_D", "dirt_D", "rock_D", "forest_D", "grass_F", "dirt_F"};
-        for (const char* name : kBakedNames) prefetch.start(std::string("data/terrain_layers/baked/") + name + ".tga");
+        for (int at = 0; at < 10; ++at) {
+            bool real = false;
+            for (const auto& own : kRealSize)
+                if (own.normalLayer != 7 && (at == own.baked[0] || at == own.baked[1] || at == own.baked[2])) real = usesRealSize(own);
+            prefetch.start(std::string(real ? "data/terrain_layers/baked_ground/" : "data/terrain_layers/baked/") + kBakedNames[at] + ".tga");
+        }
     }
 }
 }
@@ -255,9 +303,10 @@ long TerrainColorMap::init (char *fileName)
 					: decltype(mc2::textures::loadCookedSidecar(detailPath)){};
 				MC2_LOAD_SCOPE("materialArrays.loadCookedNormals");
 				// MC2_SNOW_LOOK: three snow layers on top, and only on the maps looked at; everywhere else the picture is today's.
-				const std::string_view snowMap = mc2::canopy::currentMission;   // campaign, saved game and quick start all set it
-				const bool snowLooked = snowMap == "mc2_15" || snowMap == "mc2_18" || snowMap == "mc2_20";
-				std::vector<RenderCore::KtxImage> cooked(mc2::gate::get<"MC2_SNOW_LOOK">() && snowLooked ? 11 : 8);
+				std::vector<RenderCore::KtxImage> cooked(!mc2::options::loadSnowLayers() ? 8 : mc2::options::loadSnowMeltLayer() ? 12 : 11);
+				// The melt-time map is simulated and laid out beside the layer loads; the load only copies it.
+				std::shared_future<std::vector<std::vector<uint8_t>>> meltChain;
+				if (cooked.size() > 11) meltChain = std::async(std::launch::async, mc2::terrain::snowMeltChain, 2048, 12).share();
 				FullPathFileName grassPath, dirtPath;
 				grassPath.init(texturePath, normalNames[1], ".tga");
 				dirtPath.init(texturePath, normalNames[2], ".tga");
@@ -267,6 +316,20 @@ long TerrainColorMap::init (char *fileName)
 				usedCooked = mc2::terrain::loadCookedNormals(std::span(cooked), LookupModOwner(grassPath) != nullptr, LookupModOwner(dirtPath) != nullptr,
 					[&](int mat, bool alt) {
 						if (mat == 0 && authoredNormal) return authoredNormal;
+						if (mat == 11) {   // the melt-time map: made here, in the shape of the snow's cover layer
+							auto melt = mc2::textures::loadCookedSidecar("data/terrain_layers/snow_powder_normal.tga");
+							if (!melt || melt->isCompressed || melt->width != melt->height || melt->mipCount < 1 ||
+								melt->mipByteOffsets.size() < static_cast<size_t>(melt->mipCount)) return decltype(melt){};
+							const auto start = std::chrono::steady_clock::now();
+							// made beside the layer loads for the stock shape; another shape is made here
+							const auto made = melt->width == 2048 && melt->mipCount == 12
+								? meltChain.get() : mc2::terrain::snowMeltChain(melt->width, melt->mipCount);
+							for (int mip = 0; mip < melt->mipCount; ++mip)
+								std::memcpy(melt->pixels.data() + melt->mipByteOffsets[static_cast<size_t>(mip)], made[static_cast<size_t>(mip)].data(), made[static_cast<size_t>(mip)].size());
+							mc2::fmt::print_out("[SNOW_LOOK] melt-time map waited for and laid out in {:d} ms\n",
+								mc2::fmt::as_i32(static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count())));
+							return melt;
+						}
 						FullPathFileName nmPath;
 						nmPath.init(texturePath, normalNames[mat < 8 ? mat : 8], ".tga");
 						const char* source = alt ? (mat == 10 ? "data/terrain_layers/snow_lumps_normal.tga" : mat == 9 ? "data/terrain_layers/snow_crust_normal.tga" : mat == 8 ? "data/terrain_layers/snow_powder_normal.tga" :mat == 7 ? mc2::terrain::kBeachSandSource : mat == 6 ? mc2::terrain::kForestFloorSource : mat == 1 ? mc2::terrain::kGrassTurfSource : mc2::terrain::kDirtSandSource) : static_cast<const char*>(nmPath);
@@ -276,6 +339,13 @@ long TerrainColorMap::init (char *fileName)
 							layer = mc2::textures::loadCookedSidecar("data/terrain_layers/rock_aerial_grass_rock_normal.tga");
 							if (layer) source = "data/terrain_layers/rock_aerial_grass_rock_normal.tga";
 							else { static bool warned = false; if (!warned) { warned = true; mc2::fmt::print_out("[GroundRockLook] WARN: data/terrain_layers/rock_aerial_grass_rock_normal.ktx2 missing; stock rock layer kept\n"); } }
+						}
+						// GroundRockLook real-size layers (kRealSize): the same layout composed from scans at their true size; a missing file keeps the stock layer.
+						for (const auto& own : kRealSize) {
+							if (mat != own.normalLayer || (mat != 0 && !alt) || !usesRealSize(own)) continue;
+							layer = prefetch.take(own.path);
+							if (layer) source = own.path;
+							else mc2::fmt::print_out("[GroundRockLook] WARN: data/terrain_layers/baked_ground/{}.ktx2 missing; stock layer kept\n", own.normal);
 						}
 						if (!layer) layer = prefetch.take(source);
 						if (mat >= 0 && mat < 11) layerFile[static_cast<size_t>(mat)] = source;
@@ -308,10 +378,31 @@ long TerrainColorMap::init (char *fileName)
 					rockPath.init(texturePath, normalNames[0], ".tga");
 					if (usedCooked && turf && sand && !authoredNormal && fields->materialNormals().layers >= 7 && !LookupModOwner(rockPath)) {
 						MC2_LOAD_SCOPE("materialArrays.bakedDetail");
-						static const char* const kBaked[10] = {"grass_L", "dirt_L", "rock_L", "forest_L", "grass_D", "dirt_D", "rock_D", "forest_D", "grass_F", "dirt_F"};
 						std::vector<RenderCore::KtxImage> layers;
-						for (const char* name : kBaked) {
+						// GroundRockLook real-size layers (kRealSize): each material's baked layers, all of them or none; their places'
+						// stock files are not read.
+						std::array<std::optional<RenderCore::KtxImage>, 10> realSize;
+						for (const auto& own : kRealSize) {
+							if (own.normalLayer == 7 || !usesRealSize(own)) continue;
+							std::vector<RenderCore::KtxImage> ground;
+							for (const int at : own.baked) {
+								if (at < 0) continue;
+								std::optional<RenderCore::KtxImage> image =
+									prefetch.take(std::string("data/terrain_layers/baked_ground/") + kBakedNames[at] + ".tga");
+								if (!image || (!ground.empty() && image->width != ground[0].width)) break;
+								ground.push_back(std::move(*image));
+							}
+							const size_t need = own.baked[2] < 0 ? 2u : 3u;
+							if (ground.size() == need) {
+								for (size_t i = 0; i < need; ++i) realSize[static_cast<size_t>(own.baked[i])] = std::move(ground[i]);
+								mc2::fmt::print_out("[GroundRockLook] real-size baked layers: {}\n", own.normal);
+							} else
+								mc2::fmt::print_out("[GroundRockLook] WARN: baked_ground layers of {} missing; stock baked layers kept\n", own.normal);
+						}
+						for (int at = 0; at < 10; ++at) {
 							MC2_LOAD_SCOPE("materialArrays.bakedDetail.layer");
+							if (auto& own = realSize[static_cast<size_t>(at)]) { layers.push_back(std::move(*own)); continue; }
+							const char* const name = kBakedNames[at];
 							const std::string source = std::string("data/terrain_layers/baked/") + name + ".tga";
 							// GroundRockLook bit 2: the rock pair baked from aerial_grass_rock; missing -> the stock pair.
 							std::optional<RenderCore::KtxImage> layer;
@@ -327,12 +418,15 @@ long TerrainColorMap::init (char *fileName)
 						}
 						MC2_LOAD_SCOPE("materialArrays.bakedDetail.set");
 						// GroundRockLook bit 1024: layers 10..12 = stony earth for bare slopes; a missing file -> a copy of the dirt layer.
-						if (layers.size() == 10 && (mc2::options::current().groundRockLook & 1024) != 0) {
+						if (layers.size() == 10 && mc2::options::loadEarthLayers()) {
 							for (const int dirt : {1, 5, 9}) {
-								std::optional<RenderCore::KtxImage> earth =
-									mc2::textures::loadCookedSidecar(std::string("data/terrain_layers/baked_earth/") + kBaked[dirt] + ".tga");
-								if (!earth || earth->width != layers[0].width)
-									mc2::fmt::print_out("[GroundRockLook] WARN: data/terrain_layers/baked_earth/{} missing; dirt layer used\n", kBaked[dirt]);
+								// A mod's own dirt also covers the slopes.
+								std::optional<RenderCore::KtxImage> earth;
+								const bool modDirt = modOwns(mc2::terrain::kDirtSandSource) || modOwns(std::string("data/terrain_layers/baked/") + kBakedNames[dirt] + ".tga");
+								if (!modDirt)
+									earth = mc2::textures::loadCookedSidecar(std::string("data/terrain_layers/baked_earth/") + kBakedNames[dirt] + ".tga");
+								if (!modDirt && (!earth || earth->width != layers[0].width))
+									mc2::fmt::print_out("[GroundRockLook] WARN: data/terrain_layers/baked_earth/{} missing; dirt layer used\n", kBakedNames[dirt]);
 								RenderCore::KtxImage copy = (earth && earth->width == layers[0].width) ? std::move(*earth) : layers[dirt];
 								layers.push_back(std::move(copy));
 							}
@@ -341,6 +435,17 @@ long TerrainColorMap::init (char *fileName)
 					}
 					if (!baked) fields->setBakedDetail({});
 					mc2::fmt::print_out("[SPLATTING] baked ground detail: {}\n", baked ? "on" : "off (old taps)");
+				}
+				{
+					// FOREST-FLOOR (GroundRockLook bit 32768): needle and leaf litter; a missing file = no litter.
+					std::vector<RenderCore::KtxImage> litter;
+					if (mc2::options::loadForestLayers())
+						for (const char* name : {"needles", "leaves", "needles_normal", "leaves_normal"}) {
+							auto layer = mc2::textures::loadCookedSidecar(std::string("data/terrain_layers/litter_") + name + ".tga");
+							if (!layer) { mc2::fmt::print_out("[GroundRockLook] WARN: data/terrain_layers/litter_{}.ktx2 missing; no forest litter\n", name); break; }
+							litter.push_back(std::move(*layer));
+						}
+					fields->setLitter(litter);
 				}
 				mc2::fmt::print_out("[SPLATTING] cooked detail normals: {}{}\n", usedCooked ? "cooked sidecars" : "absent, TGA import",
 					usedCooked && turf ? ", grass layer = grass_turf_normal" : "");

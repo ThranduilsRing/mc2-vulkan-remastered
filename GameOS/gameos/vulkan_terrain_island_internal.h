@@ -259,7 +259,7 @@ struct TerrainIsland : mc2vk::IslandState {
     // (g_atlasGLTex). Sampled image + view + sampler; binding 2. Keyed by the GL tex
     // name so a re-built atlas (per-mission) re-imports.
     bool descriptorsDirty[mc2vk::kMaxFramesInFlight] = {};
-    std::array<VkImageView,7> boundTextures[mc2vk::kMaxFramesInFlight]{};
+    std::array<VkImageView,10> boundTextures[mc2vk::kMaxFramesInFlight]{};
     mc2vk::ResidentTextureRef colormapTexture;
     mc2vk::OwnedSampler     colormapSamp;
     float                   sampBias = 0.0f;   // mip bias the colormap / cement / matNormal / concreteDetail samplers were built with
@@ -296,6 +296,7 @@ struct TerrainIsland : mc2vk::IslandState {
     std::vector<uint8_t> materialBase, materialFinal;  // coverage-free weights (cached per surface/types/control/profile) and base + hard-surface coverage
     uint32_t materialW = 0, materialH = 0;
     int materialProfile = -1;
+    int32_t groundMask = -1;
     bool snowLook = false;
     int snowGround = 0;   // MC2_SNOW_LOOK: packed bare-ground colour   // MC2_SNOW_LOOK and this map has painted snow
     uint64_t materialSurfaceVersion = 0, materialTypesVersion = 0, materialControlVersion = 0, materialCoverageVersion = 0;
@@ -332,9 +333,13 @@ struct TerrainIsland : mc2vk::IslandState {
     mc2vk::ResidentTextureRef bakedDetailTexture;
     uint64_t      bakedDetailVersion = 0;            // field-store version of the baked array last imported
     bool          bakedDetailReady = false;
+    // FOREST-FLOOR: binding 9, the litter array.
+    mc2vk::ResidentTextureRef litterTexture, litterPending;   // pending until the upload is resident
+    uint64_t      litterVersion = 0;
     int           bakedEarthBase = -1;               // first of the stony-earth layers in that array, -1 = not loaded
     // CONCRETE-ROAD-PBR-DETAIL: binding 18, 2-layer RGBA8 array (0 pad concrete, 1 road asphalt): normal xy, roughness, AO.
     mc2vk::ResidentTextureRef concreteDetailTexture;
+    mc2vk::ResidentTextureRef airfieldCracksTexture;   // AIRFIELD-WORN: binding 30, joints and cracks (2 layers); empty = not worn
     mc2vk::OwnedSampler     concreteDetailSamp;
     bool          concreteDetailReady = false;
     bool          concreteDetailWorn = false;          // AIRFIELD-WORN: layers 0/1 of the bound array are the worn pair
@@ -432,6 +437,7 @@ bool ensure_dummy_shore_mask(TerrainIsland* s);
 void import_shore_mask(TerrainIsland* s, const Mc2TerrainTier1Feed& feed);
 bool ensure_dummy_materials(TerrainIsland* s);
 void import_materials(TerrainIsland* s);
+int32_t missionGroundMask(bool earth, bool sand);
 bool ensure_dummy_forest_mask(TerrainIsland* s);
 void import_forest_mask(TerrainIsland* s);
 bool snapshot_cement(TerrainIsland* s, const Mc2TerrainTier1Feed& feed);
@@ -444,6 +450,13 @@ bool bind_static_shadow(TerrainIsland* s, const Mc2TerrainTier1Feed& feed);
 bool ensure_dummy_matnormal(TerrainIsland* s);
 void import_matnormal(TerrainIsland* s, const Mc2TerrainTier1Feed& feed);
 void import_baked_detail(TerrainIsland* s);
+void import_litter(TerrainIsland* s);
+// The images a set must be written again for when their residency changes; the ground and the overlays share the sets and this list.
+inline std::array<VkImageView,10> watchedViews(const TerrainIsland* s) {
+    return {s->colormapTexture.view(), s->cementTexture.view(), s->shoreMaskTexture.view(), s->matNormalTexture.view(), s->materialTexture.view(),
+            s->macroGradientTexture.view(), s->staticVisibilityDummy.view(), s->forestMaskTexture.view(), s->litterTexture.view(),
+            s->bakedDetailTexture.view()};
+}
 bool ensure_dummy_concrete_detail(TerrainIsland* s);
 void import_concrete_detail(TerrainIsland* s);
 void import_grass_albedo(TerrainIsland* s);
@@ -511,6 +524,7 @@ struct TerrainPipelineRecipe {
     // Snapshot on the render owner. Looking up the context on a planar
     // compile worker would wait for presentation and assert render ownership.
     VkDriverId driver = VK_DRIVER_ID_MAX_ENUM;
+    int32_t groundMask = -1;
 };
 mc2vk::OwnedPipeline build_terrain_pipeline(const TerrainPipelineRecipe& recipe,
     const mc2::terrain::TerrainSpecKey* key = nullptr);
@@ -543,7 +557,7 @@ struct TerrainPipelineBuild {
 };
 void terrain_fill_pipeline(TerrainPipelineBuild& b, const TerrainPipelineRecipe& recipe, const mc2::terrain::TerrainSpecKey* key, VkDriverId driver);
 // The terrain descriptor set (23 bindings), written once for the island and the registry.
-void terrain_set_bindings(VkDescriptorSetLayoutBinding (&b)[27]);
+void terrain_set_bindings(VkDescriptorSetLayoutBinding (&b)[29]);
 // True when the Slang (baked ground detail) terrain shaders are the first choice on this device.
 bool terrain_use_slang(bool shaderInt64);
 

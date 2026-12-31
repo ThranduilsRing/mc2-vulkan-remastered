@@ -2,5 +2,6 @@ FITini
 
 [TerrainMaterials]
 st Biome = "desert"
+b SandGround = true
 
 FITend

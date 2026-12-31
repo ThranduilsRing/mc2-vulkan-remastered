@@ -353,8 +353,8 @@ bool State::prepareGrass(mc2vk::VulkanContext& ctx, VkCommandBuffer cb, uint32_t
     }
     MC2_VK_GPU_SCOPE(gpuScope, cb, "VKIsl.VegetationPrep");
     const VkPipelineStageFlags cs = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
-    // Three draws: 16 x 4, 8 x 3 and 4 x 2 blades x points (2 vertices a point plus 2 joins); first vertex = class * 256.
-    const uint32_t draws[12] = {16 * 10, 0, 0, 0, 8 * 8, 0, 256, 0, 4 * 6, 0, 512, 0};
+    // Three draws: 24 x 4, 12 x 3 and 6 x 2 blades x points (2 vertices a point plus 2 joins); first vertex = class * 256.
+    const uint32_t draws[12] = {24 * 10, 0, 0, 0, 12 * 8, 0, 256, 0, 6 * 6, 0, 512, 0};
     vkCmdUpdateBuffer(cb, s.grassDraws.get(), 0, sizeof(draws), draws);
     mc2vk::cmdBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, cs, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
     const uint32_t dyn[1] = {paramsDynOffset_[par]};

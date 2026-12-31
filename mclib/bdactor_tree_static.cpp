@@ -11,6 +11,11 @@ extern uint32_t mc2LightSlotBakedHighWater();
 #include "../GameOS/gameos/load_scope.h"
 #include "../RenderCore/axis_convert.h"
 #include "../RenderCore/TreeVariation.h"
+#include "../RenderCore/TreeCanopy.h"
+#include "tree_undergrowth.h"
+#include "../GameOS/gameos/terrain_field_store.h"
+#include "../Gates/render_options.h"
+#include "Gates/own/MC2_TREE_UNDERGROWTH.h"
 #include "mc2fmt.h"
 #include "../GameOS/gameos/static_caster_set.h"   // shadow-bake caster events
 
@@ -391,6 +396,7 @@ void TreeAppearance::registerStatic() {
 		int32_t regIdx = -1;
 		if (!lodMiss && !batch.empty()) {
 			// Mission overlay: extra render instances beside stock trees, never GameObjects or LOS/pathing cells.
+			const size_t parentRows = batch.size();   // this tree alone, before the overlay adds its second copy
 			const std::string missionName = Terrain::terrainName ? Terrain::terrainName : "";
 			const float decorationOffset = treeStaticCaches().decorationOffset(missionName, [&missionName] {
 				float offset = 0.0f;
@@ -422,6 +428,60 @@ void TreeAppearance::registerStatic() {
 						batch.push_back(copy);
 					}
 				}
+			}
+			if (!undergrowthPlaced_ && !damaged && treeMakerChain && treeMakerChain->canopy && land && mc2::options::current().groundGrass &&
+			    mc2::gate::get<"MC2_TREE_UNDERGROWTH">()) {
+				undergrowthPlaced_ = true;
+				undergrowth_ = std::make_shared<std::vector<GpuStaticPropInstance>>();
+				auto& placed = treeStaticCaches().undergrowth;
+				const auto* store = gos_TerrainFieldStore();
+				const size_t trees = store ? store->treePositions().size() / 2 : 0;
+				const float share = std::min(1.0f, 0.40f * static_cast<float>(mc2::undergrowth::kBudget) / static_cast<float>(std::max<size_t>(trees, 1)));
+				const auto* type = getTreeRenderShape(0);
+				const float tall = type->maxBox.y * std::abs(batch[0].modelMatrix[5]);
+				const bool conifer = mc2::canopy::species[treeMakerChain->canopy->kind].solidBudget != 0;
+				auto& sources = treeStaticCaches().plantSources;
+				if (std::none_of(sources.begin(), sources.end(), [&](const auto& s) { return s.type == type; }))
+					sources.push_back({type, conifer, position.x, position.y, xlatPosition.y, tall, {batch.begin(), batch.begin() + static_cast<std::ptrdiff_t>(parentRows)}});
+				std::vector<size_t> alike;
+				for (size_t i = 0; i < sources.size(); ++i) if (sources[i].conifer == conifer) alike.push_back(i);
+				mc2::undergrowth::Plant plants[mc2::undergrowth::kMost];
+				const int n = mc2::undergrowth::plantsOf({position.x, position.y}, conifer, share, plants);
+				for (int k = 0; k < n && placed < mc2::undergrowth::kBudget; ++k) {
+					const auto& p = plants[k];
+					const glm::vec3 at = position + glm::vec3(p.offset, 0.0f);
+					const auto& source = sources[alike[std::min(static_cast<size_t>(p.source * static_cast<float>(alike.size())), alike.size() - 1)]];
+					if (!treeDecorationAllowed(at, 4.0f)) continue;
+					const float ground = TerrainRuntime::sampleVisibleGroundHeight(at);
+					float low = ground, high = ground;
+					for (const glm::vec3 d : {glm::vec3(6, 0, 0), glm::vec3(-6, 0, 0), glm::vec3(0, 6, 0), glm::vec3(0, -6, 0)}) {
+						const float z = TerrainRuntime::sampleVisibleGroundHeight(at + d);
+						low = std::min(low, z); high = std::max(high, z);
+					}
+					if (low < Terrain::waterElevation + 12.0f || high - low > 8.0f) continue;   // not on the beach, not on a cliff
+					const float root = low + (ground - low) * 0.5f - p.sink * p.scale * p.high * source.tall;
+					const float c = std::cos(p.yaw) * p.scale, s = std::sin(p.yaw) * p.scale;
+					for (auto copy : source.rows) {
+						float* m = copy.modelMatrix;   // three rows by four, and the last row
+						for (int r = 0; r < 3; ++r) {
+							const float x = m[4*r], y = m[4*r+1], z = m[4*r+2];
+							const float across = x * c - z * s, along = x * s + z * c;
+							m[4*r] = across * p.wide[0]; m[4*r+2] = along * p.wide[1];
+							m[4*r+1] = y * p.scale * p.high + across * p.lean[0] + along * p.lean[1];
+						}
+						m[3] -= at.x - source.x; m[7] += root - source.foot; m[11] += at.y - source.y;
+						for (int ch = 0; ch < 3; ++ch) copy.fogRGB[ch] *= p.tint[ch];
+						undergrowth_->push_back(copy);
+					}
+					undergrowthReach_ = std::max(undergrowthReach_, glm::length(glm::vec3(p.offset, root - xlatPosition.y)) + 45.0f);
+					if (++placed == 1) mc2::fmt::print_err("[TREE_UNDERGROWTH v1] first plant, trees={} share={}\n", mc2::fmt::as_size(trees), share);
+					if (placed % 500 == 0) mc2::fmt::print_err("[TREE_UNDERGROWTH v1] plants={}\n", mc2::fmt::as_u32(placed));
+				}
+			}
+			if (undergrowth_ && !undergrowth_->empty()) {
+				batch.insert(batch.end(), undergrowth_->begin(), undergrowth_->end());
+				drawnReach_ = std::max(drawnReach_, undergrowthReach_);
+				markTerrainPresentationDirty();   // a view test made with the smaller bound is stale
 			}
 			// TREE-OVERRIDE-LOD-MVP forced-LOD FIX (2026-06-03): pass treeShape
 			// (the ALWAYS-LIVE LOD0 per-instance shape) as the recipe `multi`, NOT

@@ -86,7 +86,8 @@ TEST_CASE("terrain_spec/every concrete flag combination is valid and round trips
         seen.insert({k.bits, k.quality});
     }
     CHECK(seen.size() == 64);
-    u.concreteDetail = 64; CHECK_FALSE(terrainSpecKey(u).valid());
+    u.concreteDetail = 64 | 3; CHECK(terrainSpecKey(u).valid());
+    u.concreteDetail = 128; CHECK_FALSE(terrainSpecKey(u).valid());
     u.concreteDetail = -1; CHECK_FALSE(terrainSpecKey(u).valid());
 }
 TEST_CASE("terrain_spec/only the legacy shore band consumes the mask") {

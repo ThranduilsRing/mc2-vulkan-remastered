@@ -6,10 +6,13 @@
 #include "vk_one_shot.h"
 #include "vk_texture_pending.h"
 #include "texture_decode.h"
-#include "Gates/own/MC2_SNOW_LOOK.h"
+#include "Gates/ground_looks.h"
 #include "load_scope.h"
 #include "terrain_field_store.h"
 #include "airfield_wear_table.h"
+#include "Platform/DataPath.hpp"
+#include <cstdio>
+#include <cstring>
 #include "terrain_forest_mask.h"
 #include "cement_layers.h"
 #include "terrain_fine_height_bake.h"
@@ -639,7 +642,24 @@ void import_forest_mask(TerrainIsland* s) {
     while (kEdge < 4096 && extentWu / static_cast<float>(kEdge) > kCanopyRadius * 0.5f) kEdge *= 2;
     std::vector<uint8_t> density;
     mc2terrain::splatForestMask(fields->treePositions(), params[0], params[1], 1.0f / params[2], kEdge, kEdge, kCanopyRadius, density);
-    if (!upload_sampled_image(s, s->forestMaskTexture, VK_FORMAT_R8_UNORM, kEdge, kEdge, density.data(), density.size())) {
+    // r = every tree, g = leaf-shedding trees, b = needle trees, a = 1 - the wide splat of both.
+    // Without the litter bit the two subsets are empty and the mask stays one channel.
+    const bool species = !fields->leafTreePositions().empty() || !fields->coniferPositions().empty();
+    std::vector<uint8_t> leafy, conifers, blown, all(species ? density.size() * 4 : 0);
+    if (species) {
+        constexpr float kLitterRadius = 90.0f;   // wu: the large oaks shade that far (as the grass thinning); half cover near 63
+        constexpr float kLitterPeak = 0.80f;
+        mc2terrain::splatForestMask(fields->leafTreePositions(), params[0], params[1], 1.0f / params[2], kEdge, kEdge, kLitterRadius, leafy, kLitterPeak);
+        // Pines shed under their own crown only: a tighter, weaker splat, so a single one gets a ring and only a stand closes.
+        mc2terrain::splatForestMask(fields->coniferPositions(), params[0], params[1], 1.0f / params[2], kEdge, kEdge, 45.0f, conifers, 0.60f);
+        // a = how far leaves are blown (leaf trees only, about 2.5 crown radii), inverted: the one-channel mask then reads as none.
+        mc2terrain::splatForestMask(fields->leafTreePositions(), params[0], params[1], 1.0f / params[2], kEdge, kEdge, 150.0f, blown);
+        for (size_t i = 0; i < density.size(); ++i) {
+            all[4 * i] = density[i]; all[4 * i + 1] = leafy[i]; all[4 * i + 2] = conifers[i]; all[4 * i + 3] = static_cast<uint8_t>(255 - blown[i]);
+        }
+    }
+    const std::vector<uint8_t>& texels = species ? all : density;
+    if (!upload_sampled_image(s, s->forestMaskTexture, species ? VK_FORMAT_R8G8B8A8_UNORM : VK_FORMAT_R8_UNORM, kEdge, kEdge, texels.data(), texels.size())) {
         vlog("FOREST_MASK: upload failed; no forest floor this mission.");
         s->forestTreeVersionImported = fields->treeVersion();   // latch: no per-frame retry or log spam until the trees or atlas change
         s->forestParamsImported = params;
@@ -649,6 +669,38 @@ void import_forest_mask(TerrainIsland* s) {
     s->forestParamsImported = params;
     vlog("FOREST_MASK: %zu trees splatted into %dx%d (canopy %.0f wu).", fields->treePositions().size() / 2, kEdge, kEdge, kCanopyRadius);
     write_descriptors(s);
+}
+
+// FOREST-FLOOR: the litter array (GroundRockLook bit 32768). Absent or still uploading -> the bit is cleared in the frame data.
+void import_litter(TerrainIsland* s) {
+    const auto* fields = gos_TerrainFieldStore();
+    const auto* litter = (fields && mc2::options::terrainImages()) ? &fields->litter() : nullptr;
+    if (!litter || !litter->image) {
+        s->litterVersion = 0; s->litterPending = {};
+        if (s->litterTexture) { s->litterTexture = {}; write_descriptors(s); }
+        return;
+    }
+    if (litter->version == s->litterVersion) {
+        if (s->litterPending && mc2vk::getOrCreateEngineVulkanContext().textures().ready(s->litterPending.get())) {
+            s->litterTexture = std::move(s->litterPending);
+            write_descriptors(s);
+            vlog("FOREST_FLOOR: the litter array is resident and bound.");
+        }
+        return;
+    }
+    s->litterVersion = litter->version;
+    s->litterTexture = {}; s->litterPending = {};
+    write_descriptors(s);   // a refused array must not leave the last map's litter bound
+    const uint32_t side = static_cast<uint32_t>(litter->image->width);
+    RenderCore::TextureKey key;
+    key.source = RenderCore::makeTextureSourceId("terrain-litter", "bc7-array", litter->version);
+    key.format = litter->image->vkFormat; key.hints = gosHint_MipmapFilter0;
+    if (auto tex = mc2vk::getOrCreateEngineVulkanContext().textures().acquire(key, litter->image, {side, side, side, side}, litter->layers, true)) {
+        s->litterPending = std::move(tex);
+        vlog("FOREST_FLOOR: requested the litter array %ux%u x%u layers.", side, side, litter->layers);
+    } else {
+        vlog("FOREST_FLOOR: the litter array was refused; no litter.");
+    }
 }
 
 void import_materials(TerrainIsland* s) {
@@ -664,6 +716,12 @@ void import_materials(TerrainIsland* s) {
     const bool baseSame = fields->surfaceVersion() == s->materialSurfaceVersion && types.version == s->materialTypesVersion &&
                           control.version == s->materialControlVersion && g_terrainMaterialProfile == s->materialProfile;
     const uint64_t coverageVersion = gos_terrain_indirect_HardSurfaceVersion();
+    static uint32_t slabObjects = 0;   // the outlines arrive when the mission has loaded: then lay the slab snow again
+    if (slabObjects != mc2terrain::g_slabObjectVersion) { slabObjects = mc2terrain::g_slabObjectVersion; s->materialCoverageVersion = ~0ull; }
+    // The same switch as fill_frame_ubo's bit 262144: without the drawing, no snow data under the paving. It can flip with the Rendering budget.
+    const auto slabSnow = [&] { return s->snowLook && terrain_use_slang(mc2vk::getOrCreateEngineVulkanContext().shaderInt64Enabled()) && (mc2::options::groundLook() & 262144) != 0 && mc2::terrain::snowMeltLayer; };
+    static bool slabSnowLaid = false;
+    if (baseSame && slabSnow() != slabSnowLaid) { s->materialFinal.clear(); s->materialCoverageVersion = ~0ull; }   // lay everything again
     if (baseSame && coverageVersion == s->materialCoverageVersion) return;
     // Packed hits retain exactly these center/nearest samples; misses retain the full cook.
     // Always classify at this capped size so both paths produce identical material bytes.
@@ -677,9 +735,9 @@ void import_materials(TerrainIsland* s) {
         s->snowLook = false;
         // MC2_SNOW_LOOK: only a map with painted snow (over 0.5 % of its ground) changes; 320 wu: how far painted shade looks for bright snow.
         // Without its detail layers (data/terrain_layers/snow_*_normal.ktx2) the look is white felt: then today's look stays.
-        if (mc2::gate::get<"MC2_SNOW_LOOK">() && mc2::terrain::snowLayerBase < 0)
+        if (mc2::options::snowLook() && mc2::terrain::snowLayerBase < 0)
             vlog("SNOW_LOOK: off here (a map not looked at, or a snow layer is missing).");
-        if (mc2::gate::get<"MC2_SNOW_LOOK">() && mc2::terrain::snowLayerBase >= 0 && !g_terrainBiomeActive && types.width > 1 && w > 0) {
+        if (mc2::options::snowLook() && mc2::terrain::snowLayerBase >= 0 && !g_terrainBiomeActive && types.width > 1 && w > 0) {
             mc2terrain::SnowShape shape;
             shape.height = fields->height(); shape.heightSide = static_cast<uint32_t>(fields->mapSide());
             shape.span = static_cast<float>(types.width) * 128.0f;
@@ -738,6 +796,18 @@ void import_materials(TerrainIsland* s) {
                       clampTo(std::floor(ty(q[3])), h), clampTo(std::ceil(ty(q[1])) + 1.0f, h));
         }
     }
+    slabSnowLaid = slabSnow();
+    if (slabSnowLaid) {
+        const auto start = std::chrono::steady_clock::now();
+        float sx = 0, sy = 0, sz = 1;
+        gos_GetTerrainLightDir(&sx, &sy, &sz);
+        const float len = std::max(std::sqrt(sx * sx + sy * sy + sz * sz), 0.001f);
+        mc2terrain::spreadPavingSnow(base, s->materialFinal, static_cast<int>(w), static_cast<int>(h), span,
+                                     s->colormapCookParams[0], s->colormapCookParams[1], sx / len, sy / len, sz / len,
+                                     mc2terrain::g_slabObjects);
+        vlog("SNOW_LOOK: snow under paving spread in %.0f ms.",
+             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+    }
     // Coverage-only updates swap in once the new texture is resident; a new mission replaces it at once
     // (the previous texture retires through the residency service; no GPU idle).
     if (base.empty()) {
@@ -761,6 +831,19 @@ void import_materials(TerrainIsland* s) {
     vlog("MATERIALS: %s %ux%u semantic weights (%zu bytes).", incremental ? "patched" : "baked", w, h, s->materialFinal.size());
 }
 
+int32_t missionGroundMask(bool earth, bool sand) {
+    const auto* fields = gos_TerrainFieldStore();
+    if (!fields) return -1;
+    const auto& baked = fields->bakedDetail();
+    int mask = mc2::options::groundLook() & (255 | 512 | 1024 | 2048 | 4096 | 32768 | 65536 | 524288);
+    if (!earth) mask &= ~(512 | 2048);
+    if (!sand && !(earth && mc2::options::terrainImages() && baked.image && baked.layers == 13)) mask &= ~1024;
+    if (mc2airfield::active() && mc2::options::terrainLadder(8) && !mc2::options::current().stockOverlayConcrete) mask |= 8192;
+    // By mission name: the cover itself is laid out later; a map with too little painted snow leaves the frame's bit 256 unset.
+    if (mc2::options::snowLook() && mc2::options::snowMap() && !g_terrainBiomeActive) mask |= 256 | (mc2::options::groundLook() & 262144);   // 262144: snow on paving and roads
+    mc2::fmt::print_err("[GROUND_MASK v1] mask={} earth={} sand={}\n", mask, earth ? 1 : 0, sand ? 1 : 0);
+    return mask;
+}
 // Copy-once import of the mission's shoreline mask sidecar from the terrain field store, again whenever its version changes.
 // A mission without a sidecar keeps the dummy (pure elevation bands, as GL without one).
 void import_shore_mask(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
@@ -968,6 +1051,24 @@ bool snapshot_cement(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
     // too when an edit/load publishes only cement, so old art cannot survive it.
     std::memset(p, 0, static_cast<size_t>(s->cementCapBytes));
     if (feed.cementCpu) std::memcpy(p, feed.cementCpu, static_cast<size_t>(feed.cementBytes));
+    // Snow on paving: mark where roads stop in open ground. Only the snow look reads these bits.
+    const size_t plane = static_cast<size_t>(feed.mapSide) * feed.mapSide;
+    if (feed.cementCpu && feed.cementBytes >= 2 * plane * sizeof(uint32_t) &&
+        (mc2::options::current().groundRockLook & 262144) != 0) {
+        std::vector<uint8_t> art;
+        if (feed.cementAtlasRgba && feed.cementAtlasSide > 0)
+            art = mc2terrain::roadArtSides(std::span(feed.cementAtlasRgba, static_cast<size_t>(feed.cementAtlasSide) * feed.cementAtlasSide * 4),
+                                           feed.cementAtlasSide, feed.cementGridSide, feed.cementLayerCount);
+        const auto ends = mc2terrain::markRoadEnds(std::span(static_cast<uint32_t*>(p), 2 * plane), feed.mapSide, art, mc2terrain::g_slabObjects);
+        std::string list;
+        for (const auto& e : ends) {
+            const float x = (e[0] + 0.5f) * 128.0f - feed.halfMap, y = feed.halfMap - (e[1] + 0.5f) * 128.0f;
+            list += " (" + std::to_string(static_cast<int>(x)) + "," + std::to_string(static_cast<int>(y)) + "," + "NSWE"[e[2]] + ")";
+        }
+        vlog("SNOW_LOOK: %zu road ends in open ground:%s", ends.size(), list.c_str());
+        int layers = 0, sideCount = 0;
+        for (const uint8_t a : art) { layers += (a & 15) != 0; sideCount += std::popcount(static_cast<unsigned>(a & 15)); }
+        vlog("SNOW_LOOK: road art (atlas one texel in from each side, luma under 100): %d sides on %d of %zu layers", sideCount, layers, art.size());    }
     vmaUnmapMemory(s->allocator, s->cementBuf.allocation());
     s->cementVersionCopied = feed.cementVersion;
     s->cementWordsReady = true;
@@ -1138,6 +1239,46 @@ std::shared_ptr<const RenderCore::KtxImage> concrete_bc7_array(const std::vector
     return RenderCore::ktxStackBc7Layers(layers);
 }
 
+// AIRFIELD-WORN: the cooked joints and cracks (layers 0 pad, 1 asphalt) and the pad's wear slabs (layer 2), BC7 4096 KTX2
+// files. The sidecar loader takes single images only, so the layers are read here and stacked like the detail layers.
+// `count` = the file's layers (1 = a plain 2D image).
+static bool read_airfield_layers(const char* path, RenderCore::KtxImage* layers, uint32_t count) {
+    std::FILE* f = mc2::platform::OpenData(path, "rb");
+    if (!f) return false;
+    constexpr uint32_t kEdge = 4096, kLevels = 13, kHead = 80 + 24 * kLevels;
+    uint8_t head[kHead];
+    const auto u32 = [&](size_t at) { uint32_t v; std::memcpy(&v, head + at, 4); return v; };
+    const auto u64 = [&](size_t at) { uint64_t v; std::memcpy(&v, head + at, 8); return v; };
+    // vkFormat BC7, 4096 x 4096, depth 0, 1 face, 13 levels, no supercompression
+    bool ok = std::fread(head, 1, kHead, f) == kHead && std::memcmp(head + 1, "KTX 20", 6) == 0 && u32(12) == 145 && u32(20) == kEdge &&
+              u32(24) == kEdge && u32(28) == 0 && std::max(u32(32), 1u) == count && u32(36) == 1 && u32(40) == kLevels && u32(44) == 0;
+    for (uint32_t l = 0; l < count; ++l) {
+        RenderCore::KtxImage& img = layers[l];
+        img.width = img.height = static_cast<int>(kEdge); img.vkFormat = 145; img.isCompressed = true; img.blockSizeBytes = 16;
+        img.mipCount = static_cast<int>(kLevels);
+    }
+    for (uint32_t level = 0; ok && level < kLevels; ++level) {
+        const uint32_t blocks = (std::max(kEdge >> level, 1u) + 3) / 4;
+        const size_t bytes = static_cast<size_t>(blocks) * blocks * 16;
+        ok = u64(80 + 24 * level + 8) == count * bytes && std::fseek(f, static_cast<long>(u64(80 + 24 * level)), SEEK_SET) == 0;
+        for (uint32_t l = 0; l < count; ++l) {
+            RenderCore::KtxImage& img = layers[l];
+            img.mipByteOffsets.push_back(img.pixels.size());
+            img.pixels.resize(img.pixels.size() + bytes);
+            ok = ok && std::fread(img.pixels.data() + img.mipByteOffsets.back(), 1, bytes, f) == bytes;
+        }
+    }
+    std::fclose(f);
+    if (!ok) vlog("AIRFIELD: an airfield KTX2 is not the expected 4096 BC7 file.");
+    return ok;
+}
+static std::shared_ptr<const RenderCore::KtxImage> airfield_cracks_array() {
+    RenderCore::KtxImage layers[3];
+    if (!read_airfield_layers("data/terrain_layers/airfield_cracks.ktx2", layers, 2) ||
+        !read_airfield_layers("data/terrain_layers/airfield_wear.ktx2", layers + 2, 1)) return {};
+    return RenderCore::ktxStackBc7Layers(layers);
+}
+
 void import_grass_albedo(TerrainIsland* s) {
     auto& textures = mc2vk::getOrCreateEngineVulkanContext().textures();
     if (!s->shoreFoamReady && s->shoreFoamTexture && textures.ready(s->shoreFoamTexture.get())) {
@@ -1178,10 +1319,13 @@ void import_concrete_detail(TerrainIsland* s) {
     auto& tx = mc2vk::getOrCreateEngineVulkanContext().textures();
     static uint32_t lostRetries = 0;                     // a dropped upload is retried a few times, never every frame
     if (s->concreteDetailPending) {                      // the upload is asynchronous: until it lands the residency service hands out a placeholder view
-        if (mc2vk::residentTextureLost(s->concreteDetailPending, [&](auto h) { return tx.contains(h); })) {
+        const auto live = [&](auto h) { return tx.contains(h); };
+        if (mc2vk::residentTextureLost(s->concreteDetailPending, live) ||
+            (s->concreteDetailPendingWorn && mc2vk::residentTextureLost(s->airfieldCracksTexture, live))) {   // the worn set waits for both
             s->concreteDetailPending = {};
             if (lostRetries++ < 3) s->concreteDetailTried = false;   // a dropped upload is retried, not left as the base look for good
-        } else if (!tx.ready(s->concreteDetailPending.get())) return;
+        } else if (!tx.ready(s->concreteDetailPending.get()) ||
+                   (s->concreteDetailPendingWorn && !tx.ready(s->airfieldCracksTexture.get()))) return;
         else {
             s->concreteDetailTexture = std::move(s->concreteDetailPending);
             s->concreteDetailReady = true;
@@ -1215,6 +1359,19 @@ void import_concrete_detail(TerrainIsland* s) {
                                      kWornExtra[0], kWornExtra[1], kWornExtra[2], kWornExtra[3], kWornExtra[4]})) {
         vlog("AIRFIELD_WORN: a layer file (data/terrain_layers/concrete_detail_*_worn.ktx2) is missing or unusable: off.");
         worn = false;
+    }
+    s->airfieldCracksTexture = {};
+    if (worn) {   // no crack file = today's look
+        auto cracks = airfield_cracks_array();
+        if (cracks) {
+            RenderCore::TextureKey key;
+            key.source = RenderCore::makeTextureSourceId("terrain-airfield-cracks", "bc7-array",
+                                                         RenderCore::textureContentHash(cracks->pixels.data(), cracks->pixels.size()));
+            key.format = cracks->vkFormat; key.hints = gosHint_MipmapFilter0;
+            const uint32_t w = static_cast<uint32_t>(cracks->width);
+            s->airfieldCracksTexture = tx.acquire(key, std::move(cracks), {w, w, w, w}, 3, true);
+        }
+        worn = static_cast<bool>(s->airfieldCracksTexture);
     }
     if (worn) kFiles = kWorn;
     s->concreteDetailPendingWorn = worn;

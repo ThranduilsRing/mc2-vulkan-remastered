@@ -9,6 +9,7 @@
 #include "GroundScatter.h" // module boundary (VEGETATION-06.2); GroundScatter.cpp forwards onto this adapter
 #include "Platform/ContractProcess.hpp"
 #include "vegetation_population_cache.h"
+#include "../GameOS/gameos/airfield_wear_table.h"
 #include "../GameOS/gameos/load_scope.h"
 #include "vegetation_noise.h"
 #include "vegetation_clumps.h"
@@ -16,6 +17,7 @@
 #include "vegetation_hardsurface.h"
 #include "mc2_diag_verbose.h"
 #include "Gates/gate.h"
+#include "Gates/own/MC2_GRASS_CROWN_THIN.h"
 #include "Gates/gate_cold.h"
 
 // Engine side.
@@ -38,6 +40,7 @@
 
 #include "../../GameOS/gameos/diagnostic_trace.h"
 
+#include <array>
 #include <vector>
 #include <chrono>
 #include <algorithm> // std::max
@@ -515,6 +518,29 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* land, MissionMap* gameMap)
         });
         // Finish lazy coverage updates before workers read terrain and static masks.
         (void)gos_terrain_indirect_HardSurfaceCoverage(originX, originY);
+        // Closed tree crowns over the ground, 0 to 1: grass thins out there so that the litter shows. One tree alone counts little.
+        constexpr float kCrownTexel = 8.0f;   // wu
+        const int crownSide = GosVegetation::groundGrassActive() && mc2::gate::get<"MC2_GRASS_CROWN_THIN">() ? std::max(1, static_cast<int>(mapSpan / kCrownTexel)) : 0;
+        std::vector<float> crownOpen(static_cast<size_t>(crownSide) * crownSide, 1.0f);
+        if (const auto* store = gos_TerrainFieldStore(); store && crownSide > 0) {
+            const auto& xy = store->treePositions();
+            constexpr float kReach = 90.0f, kPeak = 0.5f;   // wu; the large oaks shade that far
+            const int r = static_cast<int>(kReach / kCrownTexel) + 1;
+            for (size_t t = 0; t + 1 < xy.size(); t += 2) {
+                const float tx = (xy[t] - originX) / kCrownTexel, ty = (originY - xy[t + 1]) / kCrownTexel;
+                for (int y = std::max(0, static_cast<int>(ty) - r); y <= std::min(crownSide - 1, static_cast<int>(ty) + r); ++y)
+                    for (int x = std::max(0, static_cast<int>(tx) - r); x <= std::min(crownSide - 1, static_cast<int>(tx) + r); ++x) {
+                        const float d = std::hypot(static_cast<float>(x) + 0.5f - tx, static_cast<float>(y) + 0.5f - ty) * kCrownTexel / kReach;
+                        crownOpen[static_cast<size_t>(y) * crownSide + x] *= 1.0f - kPeak * smoothstep01(0.0f, 1.0f, 1.0f - d * d);
+                    }
+            }
+            mc2::fmt::print_err("[VEGETATION] crowns: {} trees\n", mc2::fmt::as_u32(xy.size() / 2));
+        }
+        const auto crownAt = [&](float x, float y) {   // x right, y down from the map's corner
+            const int cx = static_cast<int>(x / kCrownTexel), cy = static_cast<int>(y / kCrownTexel);
+            return cx < 0 || cy < 0 || cx >= crownSide || cy >= crownSide ? 0.0f
+                : smoothstep01(0.20f, 0.50f, 1.0f - crownOpen[static_cast<size_t>(cy) * crownSide + cx]);
+        };
         struct FieldBatch {
             std::vector<GosVegetation::Instance> instances;
             int gaps = 0, flowers = 0;
@@ -563,6 +589,15 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* land, MissionMap* gameMap)
                 inst.scale = blade.scale * (flower ? 0.55f : tuftHeight);   // flowers sit on short stalks
                 // role 0: the shader bends field blades downwind; bit 2 = white wildflower heads.
                 inst.atlasFrame = blade.frame | (flower ? kFieldFlowerBit : 0u);
+                if (GosVegetation::groundGrassActive() && gameMap) {   // no flowers in this mode: their bit marks tufts near trees
+                    int cr=0,cc=0,trees=0; land->worldToCell(bpos,cr,cc);
+                    for (int dr=-1; dr<=1; ++dr) for (int dc=-1; dc<=1; ++dc)
+                        trees += gameMap->inBounds(cr+dr,cc+dc) && gameMap->cellAt(cr+dr,cc+dc).getForest() ? (dr==0 && dc==0 ? 3 : 1) : 0;
+                    if (hashf(bx*0.61f+7.0f,by*0.83f+29.0f)*4.0f < static_cast<float>(trees)) inst.atlasFrame |= kFieldFlowerBit;
+                    // Tufts have no card picture: their two frame bits carry the crown cover in thirds, rounded at random.
+                    const float thirds = crownAt(bx-originX, originY-by)*3.0f + hashf(bx*0.47f-3.0f,by*0.67f+13.0f);
+                    inst.atlasFrame = (inst.atlasFrame & ~3u) | static_cast<uint32_t>(std::clamp(static_cast<int>(thirds), 0, 3));
+                }
                 inst.atlasFrame |= fieldEdgeRole(edgeProbability,hashf(bx+71.0f,by-137.0f));
                 batch.flowers += flower ? 1 : 0;
                 inst.seed = blade.seed;
@@ -577,6 +612,88 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* land, MissionMap* gameMap)
             });
         fieldGaps = field.gaps;
         fieldFlowers = field.flowers;
+        if (GosVegetation::groundGrassActive() && mc2airfield::active() && gameMap) {
+            using namespace mc2airfield;
+            // Weeds of the abandoned airfield, only where the ground's own wear mask opens the paving. In a joint or crack: rows of
+            // small tufts with gaps; larger ones only where the ground is open all around. Units: 5 = 1 m.
+            constexpr float kStep = 1.6f, kAround = 2.6f;
+            const mc2airfield::Table& table = mc2airfield::airfieldTable();
+            const size_t before = instances.size();
+            // The drawn joints and cracks, 512 x 512 at 1 wu, two bytes: straw lying in the gap, distance to its line (.5 + wu / 8).
+            // Pad and asphalt have their own; the mapping is the ground shader's. Without the files the wear mask alone decides.
+            constexpr int kEdge = 512;
+            std::array<std::vector<char>, 2> gaps;
+            for (size_t n = 0; n < 2; ++n) {
+                gaps[n].resize(static_cast<size_t>(kEdge) * kEdge * 2);
+                auto in = mc2::platform::OpenDataStream(n ? "data/terrain_layers/airfield_cracks_road.raw" : "data/terrain_layers/airfield_cracks_pad.raw", std::ios::binary);
+                if (!in.read(gaps[n].data(), static_cast<std::streamsize>(gaps[n].size()))) gaps[n].clear();
+            }
+            const bool drawnGaps = !gaps[0].empty() && !gaps[1].empty();
+            const auto gapGrass = [&](float x, float y) {
+                // The ground shader's mapping (cdCracks in terrain/concrete_detail.slang): asphalt follows its run, a pad block of 256 is shifted by whole slabs.
+                const bool rect = awRunway(x, y), run = rect ? awAsphalt(x, y) > 0.0f : awStrip(x, y);
+                float u = x, v = y;
+                if (run && awRunwayEast(x, y) && !awAlongNorth(x, y)) { u = y + 577.0f; v = x; }
+                else if (run) u = awRunwayNorth(x, y) ? x - 3518.0f : x + 128.0f;
+                else {
+                    const int bx = static_cast<int>(std::floor(x / 256.0f)), by = static_cast<int>(std::floor(y / 256.0f));
+                    u += std::floor(awHash(bx, by, 130) * 16.0f) * 32.0f; v += std::floor(awHash(bx, by, 131) * 16.0f) * 32.0f;
+                }
+                const size_t at = (static_cast<size_t>(static_cast<int>(std::floor(v)) & (kEdge - 1)) * kEdge + static_cast<size_t>(static_cast<int>(std::floor(u)) & (kEdge - 1))) * 2;
+                const auto& texel = gaps[run ? 1 : 0];
+                const float straw = static_cast<uint8_t>(texel[at]) / 255.0f, away = (static_cast<uint8_t>(texel[at + 1]) / 255.0f - 0.5f) * 8.0f;
+                float open = smoothstep01(0.03f, 0.18f, straw) * (1.0f - smoothstep01(0.9f, 1.8f, away));
+                if (!run) {   // no weeds where the ground no longer draws the slab joint (padJoint in concrete_detail.slang)
+                    const float joint = std::min(std::abs(x - std::floor(x / 32.0f + 0.5f) * 32.0f), std::abs(y - std::floor(y / 32.0f + 0.5f) * 32.0f));
+                    if (joint < 2.5f) open *= awMix(1.0f, awPadVis(x, y), awSat((2.5f - joint) / 0.8f));
+                }
+                return open;
+            };
+            // 1 beside trees, 0 from about 45 m on: the paving is mostly whole in the open and overgrown toward the woods.
+            const auto nearTrees = [&](const glm::vec3& at) {
+                constexpr int kReach = 5;
+                int row = 0, col = 0, best = kReach * kReach + 1; land->worldToCell(at, row, col);
+                for (int dr = -kReach; dr <= kReach; ++dr) for (int dc = -kReach; dc <= kReach; ++dc)
+                    if (dr*dr + dc*dc < best && gameMap->inBounds(row + dr, col + dc) && gameMap->cellAt(row + dr, col + dc).getForest()) best = dr*dr + dc*dc;
+                return 1.0f - smoothstep01(1.0f, static_cast<float>(kReach), std::sqrt(static_cast<float>(best)));
+            };
+            size_t inGaps = 0;
+            const int cells = table.words.size() == static_cast<size_t>(AW_NX) * AW_NY ? AW_NX * AW_NY : 0;   // no table without the mission's paving
+            for (int c = 0; c < cells; ++c) {
+                if ((table.words[static_cast<size_t>(c)] & 0x0F0F0F0Fu) == 0) continue;   // no paving in this cell
+                for (int k = 0; k < 25 && static_cast<int>(instances.size()) < maxInst; ++k) {
+                    const float x = AW_X0 + (c % AW_NX) * AW_CELL + (k % 5) * kStep, y = AW_Y0 + (c / AW_NX) * AW_CELL + (k / 5) * kStep;
+                    const float wx = x + kStep*hashf(x*0.71f+3.0f, y*0.57f-11.0f), wy = y + kStep*hashf(x*0.43f-29.0f, y*0.83f+5.0f);
+                    const AirfieldWear wear = mc2airfield::airfieldAt(wx, wy);
+                    const float worn = drawnGaps ? wear.grass * wear.gone : wear.grass;   // whole slabs carry weeds only in their gaps
+                    const float gap = drawnGaps ? gapGrass(wx, wy) : 0.0f;
+                    if (std::max(worn, gap) < 0.35f || (!drawnGaps && awNoise(wx, wy, 11.0f, 313) < 0.42f)) continue;   // the gaps in a row
+                    float open = 1.0f;
+                    for (int n = 0; n < 4; ++n)
+                        open = std::min(open, mc2airfield::airfieldAt(wx + (n == 0 ? kAround : n == 1 ? -kAround : 0.0f), wy + (n == 2 ? kAround : n == 3 ? -kAround : 0.0f)).grass);
+                    open = smoothstep01(0.25f, 0.7f, open) * (drawnGaps ? wear.gone : 1.0f);
+                    const float grass = drawnGaps ? std::max(gap, worn * open) : worn;   // where the ground draws its gaps, only they and broken ground carry weeds
+                    if (grass < 0.35f) continue;
+                    const float share = drawnGaps ? 0.45f + 0.85f * nearTrees(glm::vec3(wx, wy, 0)) : 0.75f;
+                    if (hashf(wx*1.31f+41.0f, wy*0.97f-23.0f) >= grass * std::max(share - 0.55f*open, 0.2f)) continue;   // large tufts stand further apart
+                    if (gos_terrain_indirect_HardSurfaceCoverageReadOnly(wx, wy) < kHardFalloffLo) continue;   // open ground has its own grass
+                    const glm::vec3 pos(wx, wy, 0);
+                    if (fieldOccupied(pos)) continue;
+                    const float size = hashf(wx*0.19f+7.0f, wy*0.29f);
+                    GosVegetation::Instance inst;
+                    inst.x = wx-originX-mapSpan*0.5f;
+                    inst.y = wy-originY+mapSpan*0.5f;
+                    inst.z = TerrainRuntime::sampleVisibleGroundHeight(pos)-0.05f;
+                    inst.yaw = hashf(wx*0.37f, wy*0.53f)*6.2831853f;
+                    inst.scale = (drawnGaps ? 0.7f : 1.0f) + 2.0f*size*size*size + open*(0.8f + 3.2f*size*size);
+                    inst.atlasFrame = 8u | kWeedFlagBit;
+                    inst.seed = hashf(wx*0.91f-13.0f, wy*1.17f+31.0f);
+                    instances.push_back(inst);
+                    inGaps += gap > worn * open ? 1 : 0;
+                }
+            }
+            mc2::fmt::print_err("[AIRFIELD] weeds placed: {} in drawn gaps: {} files={}\n", mc2::fmt::as_u32(instances.size()-before), mc2::fmt::as_u32(inGaps), drawnGaps ? 1 : 0);
+        }
         if (cover.rocksPer100 > 0.0f) {
             // Rocks: expected count per placement cell from the preset density, clustered by a coarse noise field and boosted on slopes;
             // each rock passes the same water, road, building and cliff tests as a blade. Boulders may carry pebble satellites.

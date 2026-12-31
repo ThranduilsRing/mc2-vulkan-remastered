@@ -111,6 +111,10 @@ bool propHidden(uint id) {
     float3 maxClip = float3(-3.402823466e+38);
     float4 maxSide = float4(-3.402823466e+38); // per side plane: max over corners of the padded inside-distance (w+x, w-x, w+y, w-y)
     float4 swayPad = (inst.flags & 4u) != 0u ? 1.5 * (abs(params.worldToClip[0]) + 0.6 * abs(params.worldToClip[1])) : float4(0.0);
+    // The larger leaves of undergrowth reach past the model's box (hzb_prop_bounds.h twin).
+    float3 up = mul(float4(0.0, 1.0, 0.0, 0.0), transpose(inst.modelMatrix)).xyz;
+    if ((inst.flags & 4u) != 0u && dot(up, up) < 0.16)
+        swayPad += 13.5 * length(up) * (abs(params.worldToClip[0]) + abs(params.worldToClip[1]) + abs(params.worldToClip[2]));
     for (int corner = 0; corner < 8; ++corner) {
         float4 p = float4((corner & 1) != 0 ? local.hi.x : local.lo.x,
                           (corner & 2) != 0 ? local.hi.y : local.lo.y,

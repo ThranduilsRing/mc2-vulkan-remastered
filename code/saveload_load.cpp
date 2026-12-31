@@ -43,6 +43,7 @@
 #include <new>
 #include "tacmap.h"
 #include "airfield_footprints.h"
+#include "snow_footprints.h"
 #include "terrain_clutter_collect.h"
 
 static void applySaveSections(std::string_view fileName, const mc2::save::SectionContainer& sections, mc2::sim::TacticalOrderQueue& orderQueue);
@@ -613,6 +614,7 @@ void Mission::loadWeatherCamera(MissionLoadFrame& f) {
 	gosASSERT(eye != nullptr);
 
 	mc2SetMissionLightProfileName(missionFileName);   // LOCAL-LIGHTS-4: the save's MissionName (authored mission)
+	mc2airfield::setMission(missionFileName);         // MC2_AIRFIELD_WORN: a loaded game too (drawing only)
 	eye->allowTimeOfDay = true;   // as on the fresh-load path (mission_init_load.cpp): a sidecar timeOfDay curve must survive a quickload
 	result = eye->init(&missionFile);
 	gosASSERT(result == NO_ERR);
@@ -934,10 +936,11 @@ void Mission::loadActivateAndFinalize() {
 	eye->primeActiveLightsForPrewarm();
 	prewarmStaticPropLightBakes(*ObjectManager, eye);
 	ObjectManager->buildStaticShadowCasterSet(); // quickload cleared the static caster set in onMapLoad; rebuild it as mission_init_load does
-	GameAdapters::GroundScatter::loadMission(land, GameMap);
-	// As Mission::init: the stones and the worn airfield read the loaded mission (drawing only).
-	mc2::clutter::collectMission();
+	// As Mission::init: the worn airfield, its weeds and the stones read the loaded mission (drawing only).
+	mc2snow::collectObjects();
 	mc2airfield::collectFootprints();
+	GameAdapters::GroundScatter::loadMission(land, GameMap);
+	mc2::clutter::collectMission();
 	// Same barriers as a fresh load (mission_init_load.cpp): terrain sun, then the forest bake, so recipes keep their bake bits after a quickload.
 	{ const glm::vec3 sun = eye->sunDirection(); gos_SetTerrainLightDir(sun.x, sun.y, sun.z);
 	  GpuStaticPropRegistry::dumpVegReg("finalized");

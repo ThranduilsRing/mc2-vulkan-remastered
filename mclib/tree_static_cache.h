@@ -2,6 +2,9 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <vector>
+
+#include "../RenderCore/gpu_abi/GpuStaticPropInstance.h"
 
 // Per-mission caches of the static tree path. endMission() runs when the tree appearance types are destroyed (their shapes are freed).
 class TreeStaticCaches {
@@ -22,7 +25,11 @@ public:
         }
         return decorationOffset_;
     }
-    void endMission() { radius_.clear(); decorationLoaded_ = false; }
+    void endMission() { radius_.clear(); decorationLoaded_ = false; undergrowth = 0; plantSources.clear(); }
+    unsigned undergrowth = 0;   // small plants placed on this map so far (tree_undergrowth.h)
+    // One healthy tree of each model on this map, to make small plants of: its rows and where it stands.
+    struct PlantSource { const void* type; bool conifer; float x, y, foot, tall; std::vector<GpuStaticPropInstance> rows; };
+    std::vector<PlantSource> plantSources;
 private:
     std::unordered_map<const void*, float> radius_;
     std::string decorationMission_;

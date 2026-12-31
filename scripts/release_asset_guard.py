@@ -94,6 +94,7 @@ MW5_GENERATOR = b"tools/" + b"mw5_mechs"
 MW5_NODES = (b"Torso_" + b"Twist", b"Foot0" + b"_", b"Weld" + b"Target_", b"_DM" + b"0")
 PAK_MAGIC = struct.pack("<I", 0x5A6F12E1)
 MC2_PACKET_MAGIC = struct.pack("<I", 0xFEEDFACE)
+OWN_PAKS = {"data/terrain_stones/stones.pak": b"STN1"}   # our own container, GameOS/gameos/terrain_stones.h
 IOSTORE_MAGIC = b"-==-" * 4
 UNREAL_MAGICS = (struct.pack("<I", 0x9E2A83C1), b"ACTR" + b"HEAD", b"ANIM" + b"HEAD")
 MAGICS = (b"UnityFS", b"UnityWeb", b"UnityRaw", b"Kaydara FBX Binary")
@@ -366,7 +367,7 @@ def _inspect(name: str, stream, *, reject_archives: bool = False, pak: str | Non
     while chunk := stream.read(CHUNK_SIZE):
         json_chunk = chunk
         if first:
-            mc2_packet = chunk.startswith(MC2_PACKET_MAGIC)
+            mc2_packet = chunk.startswith(OWN_PAKS.get(name, MC2_PACKET_MAGIC))
             if reject_archives and chunk.startswith(ARCHIVE_MAGICS):
                 return [f"{name}: nested archive not allowed in release payload"]
             if chunk.startswith(RIG_BLOB_MAGIC):

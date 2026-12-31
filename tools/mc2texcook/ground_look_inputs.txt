@@ -1,21 +1,26 @@
-Data files of the four ground looks (stones, airfield, slopes, snow): sources, licence, switch, what a missing file does.
+Data files of the five ground looks (stones, airfield, slopes, snow, litter): sources, licence, switch, what a missing file does.
 The rows of tools/cooked_outputs.json without a cook script in this repository name this file.
-All textures are Poly Haven scans, CC0 (https://polyhaven.com/a/<name>); stone geometry is our own.
+Textures are Poly Haven scans, CC0 (https://polyhaven.com/a/<name>), unless a block says otherwise; stone geometry is our own.
 The files are not downloaded or cooked at deploy time: take them from the release inputs, sha256 as in cooked_outputs.json.
 
-airfield  switch MC2_AIRFIELD_WORN, off by default (mission mc2_01 only)
+airfield  switch MC2_AIRFIELD_WORN, on by default (=0 off; mission mc2_01 only, not on weak cards)
   data/terrain_layers/concrete_detail_{pad,road,old,broken,grass,silt,stone}_worn.ktx2  (tracked)
   cooked by tools/mc2texcook/cook_concrete_detail.py --worn
-  gravel_concrete_03, asphalt_04, asphalt_02, aerial_asphalt_01, cracked_concrete, concrete_debris, withered_grass,
+  Poly Haven: gravel_concrete_03, asphalt_04, asphalt_02, aerial_asphalt_01, concrete_debris, withered_grass,
   winter_leaves, concrete_floor_01
-  missing: one log line "AIRFIELD_WORN: ... off", today's look
+  ambientCG, CC0 (https://ambientcg.com/view?id=<name>): Concrete044C ("old": shape, height, normal), Concrete044D (its tone)
+  data/terrain_layers/airfield_wear.ktx2, airfield_cracks.ktx2, airfield_cracks_pad.raw, airfield_cracks_road.raw
+  our own generators (plates, cracks, crumbs, chips, flake noise; CC0); airfield_wear.ktx2 also holds about a tenth of the
+  Concrete044C displacement (ambientCG, CC0) as fine edge form
+  missing: a worn layer, airfield_wear.ktx2 or airfield_cracks.ktx2: one log line "AIRFIELD_WORN: ... off", today's look;
+  the two .raw: the joint weeds follow the wear mask alone
 
 snow      switch MC2_SNOW_LOOK, on by default (=0 off; missions mc2_15, mc2_18, mc2_20)
   data/terrain_layers/snow_powder_normal.ktx2, snow_crust_normal.ktx2, snow_lumps_normal.ktx2  (all three)
   snow_field_aerial, snow_02, snow_03
   missing: one log line "SNOW_LOOK: snow layers not loaded: off.", today's look
 
-slopes    option GroundRockLook bit 1024, on by default (not on desert or moon ground sets)
+slopes    option GroundSlopeLook bit 1024, on by default (not on desert or moon ground sets)
   data/terrain_layers/baked_earth/dirt_L.ktx2, dirt_D.ktx2, dirt_F.ktx2
   rocky_trail, brown_mud_02
   missing: one "[GroundRockLook] WARN" line per file, the stock dirt layer is used
@@ -25,3 +30,17 @@ stones    switch MC2_TERRAIN_STONES, on by default (=0 off)
   rock_boulder_dry, rock_08, rock_05, rock_04, rock_boulder_cracked, rock_face_03, rock_ground, leafy_grass, dirt_floor,
   brown_mud_rocks_01, withered_grass
   missing: one log line "[STONES] ... is missing or not readable", no stones
+
+litter   option GroundSlopeLook bit 32768, on by default (not on desert or moon ground sets, not on weak cards)
+  data/terrain_layers/litter_needles.ktx2, litter_needles_normal.ktx2, litter_leaves.ktx2, litter_leaves_normal.ktx2  (all four)
+  forest_leaves_04 (needles), forest_leaves_03 (leaves); cooked by tools/mc2texcook/cook_forest_floor.py --litter <scan dir>
+  missing: one "[GroundRockLook] WARN" line, no forest floor
+
+realsize option GroundRockLook bits 524288 dirt/sand, 2097152 turf, 4194304 rock, 8388608 forest base and beach sand; on by default, not on weak cards
+  data/terrain_layers/baked_ground/: dirt_sand_normal, dirt_L, dirt_D, dirt_F, grass_turf_normal, grass_L, grass_D, grass_F,
+  mat0_normal, rock_L, rock_D, forest_floor_normal, forest_L, forest_D, beach_sand_normal (.ktx2)
+  Each scan is laid at its real size (hex tiling at cook time): dirt coast_sand_01 (near reading too); turf aerial_grass_rock,
+  sparse_grass, brown_mud_02; rock rocky_terrain_02, rocks_ground_09; forest base forest_ground_04; beach coast_sand_01.
+  Cooked outside this repository (cook2.py; the dirt layers by cook_ground.py; both kept beside the release inputs). Bit 524288
+  also reads the painted map no finer than 12 m on open ground and takes the drawn wind ripples off.
+  missing: one "[GroundRockLook] WARN" line per material, the stock layer is used

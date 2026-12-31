@@ -16,6 +16,7 @@ struct TerrainSpecKey {
     // Bits 4..6: concreteDetail bits 4 (arid), 8 (authored-only biome cliff), 16 (no talus) that do not fit the 2-bit field; values() reassembles them into spec ID 28.
     // Bit 7: a scene debug view is active (spec ID 38 = 1); clear compiles the debug_view helpers out of the lit pipeline.
     uint32_t quality = 0;
+    int32_t groundMask = -1;
     bool valid() const { return !(bits & (uint64_t{1} << 25)); }
     std::array<int32_t, 12> values() const {
         std::array<int32_t, 12> out{};
@@ -30,7 +31,7 @@ struct TerrainSpecKey {
     int32_t debugView() const { return static_cast<int32_t>((quality >> 7) & 1u); }
     int32_t lean() const { return static_cast<int32_t>((quality >> 8) & 511u); }   // bits 8..16: spec constant 39 (MC2_TERRAIN_LEAN class mask, tint), 0 the full ground shader
     TerrainSpecKey asLean(int mode) const { TerrainSpecKey k = *this; k.quality = (k.quality & ~(511u << 8)) | (static_cast<uint32_t>(mode & 511) << 8); return k; }
-    bool operator==(TerrainSpecKey b) const { return bits == b.bits && formats == b.formats && quality == b.quality; }
+    bool operator==(const TerrainSpecKey&) const = default;
     bool operator!=(TerrainSpecKey b) const { return !(*this == b); }
 };
 template<class Ubo> TerrainSpecKey terrainSpecKey(const Ubo& u, bool planar = false, std::array<uint32_t, 3> formats = {}, bool debugView = false) {
@@ -38,7 +39,8 @@ template<class Ubo> TerrainSpecKey terrainSpecKey(const Ubo& u, bool planar = fa
         u.cementDiagConnect, u.lightingEnabled, u.enableShadows, u.detailEnabled,
         u.detailReady, u.concreteDetail & ~32 & 3, u.visualMode, u.shorelineOn, u.shorelineHasMask}};
     TerrainSpecKey key{(uint64_t{static_cast<uint32_t>(u.csmDebugMode)} << 32) | (uint64_t{planar} << 24), formats};
-    if (u.concreteDetail < 0 || (u.concreteDetail & ~32) > 31) return {uint64_t{1} << 25}; // only the known concrete flag bits are carried
+    // Bit 64 (worn airfield) is not keyed: the shader tests it at run time, behind the mission mask (spec ID 49).
+    if (u.concreteDetail < 0 || (u.concreteDetail & ~(32 | 64)) > 31) return {uint64_t{1} << 25}; // only the known concrete flag bits are carried
     for (unsigned i = 0; i < v.size(); ++i) {
         if (v[i] < 0 || v[i] > 3) return {uint64_t{1} << 25}; // generic preserves unsupported values
         // Both terrain fragments read ID 31 only inside shorelineOn == 1.

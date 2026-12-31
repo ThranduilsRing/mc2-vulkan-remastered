@@ -6,12 +6,12 @@ using uint = unsigned;
 #else
 #define CANOPY_FN
 #endif
-CANOPY_FN uint canopyId(uint slot, uint prim, bool front) {
-    return (slot+1u) | (prim<<13) | (front ? 0u : 0x80000000u);
+// 14 bits row number, 18 bits triangle: TreeCanopy.h room() holds both limits. The side comes from the winding (canopy_resolve).
+CANOPY_FN uint canopyId(uint slot, uint prim) {
+    return (slot+1u) | (prim<<14);
 }
-CANOPY_FN uint canopyNumber(uint id) { return id & 8191u; } // zero means clear
-CANOPY_FN uint canopyPrimitive(uint id) { return (id>>13) & 0x3ffffu; }
-CANOPY_FN bool canopyFront(uint id) { return (id>>31)==0u; }
+CANOPY_FN uint canopyNumber(uint id) { return id & 16383u; } // zero means clear
+CANOPY_FN uint canopyPrimitive(uint id) { return id>>14; }
 
 // Each cube has six tetrahedra ordered by the first two axes of its path
 // from the low to the high corner. The remaining axis is 3-first-second.

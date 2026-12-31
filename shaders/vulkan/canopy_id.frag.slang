@@ -7,7 +7,7 @@ struct Input {
     [[vk::location(2)]] nointerpolation uint slot;
 };
 [shader("fragment")]
-uint main(Input i,uint prim:SV_PrimitiveID,bool front:SV_IsFrontFace):SV_Target0 {
+uint main(Input i,uint prim:SV_PrimitiveID):SV_Target0 {
     if(masked!=0 && pictures.Sample(float3(i.uv,float(i.scan))).a < .5) discard;
-    return canopyId(i.slot,prim,front);
+    return canopyId(i.slot,prim);
 }

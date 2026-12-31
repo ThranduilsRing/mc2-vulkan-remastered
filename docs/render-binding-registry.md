@@ -231,6 +231,13 @@ reviewers don't try to "clean them up":
 
 ---
 
+## Vulkan terrain island, set 0: ground-look images (0.2.2)
+
+| Binding | Name | What | Declared in |
+|---|---|---|---|
+| 9 | `u_litter` | FOREST-FLOOR: litter array, 4 layers (needles and leaves colour+height, then their slopes); the legacy normal array stands in while absent | `shaders/vulkan/terrain/terrain_forest_floor.slang`, `vulkan_terrain_island_island.cpp` |
+| 20 | `u_forestMask` | tree mask: R8, or with the litter bit RGBA8 (all trees, leaf trees, needle trees, 1 - wide leaf-fall splat) | `terrain_tier1_baked.frag.slang`, `vulkan_terrain_island_images.cpp` |
+
 ## Cross-references
 
 - `RenderCore/ViewUniforms.h` — `kViewUniformsBinding = 3` and authoritative

@@ -32,6 +32,7 @@
 
 #include "content_error.h"
 #include "airfield_footprints.h"
+#include "snow_footprints.h"
 #include "mission_input_guard.h"
 #include "../GameOS/gameos/load_scope.h"
 #include "terrain_clutter_collect.h"
@@ -838,6 +839,7 @@ void Mission::initDisableAndObjectives(MissionInitFrame& f) {
 		Team::teams[i]->loadObjectives(missionFile);
 	mc2::clutter::collectMission();   // TERRAIN-STONES (research): drawing only
 
+	mc2snow::collectObjects();   // snow on paving: drawing only
 	mc2airfield::collectFootprints();   // MC2_AIRFIELD_WORN: drawing only
 /*	numObjectives = 0; // this refers to the number of *old* objectives
 	objectives = 0;

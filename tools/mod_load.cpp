@@ -15,6 +15,8 @@
 #include <io.h>
 #include <string>
 
+extern long ffLastError;   // fastfile.cpp
+
 int main(int argc, char** argv)
 {
     using nlohmann::json;
@@ -49,8 +51,8 @@ int main(int argc, char** argv)
             for (long i = 0; i < maxFastFiles; ++i) {
                 char name[256];
                 const auto key = "File" + std::to_string(i);
-                if (config.readIdString(key.c_str(), name, 255) != NO_ERR || !FastFileInit(name) ||
-                    (!fastFiles[numFastFiles - 1]->isOpen() && !stockPak))
+                // FastFileInit lists nothing for an absent file (ffLastError 2).
+                if (config.readIdString(key.c_str(), name, 255) != NO_ERR || (!FastFileInit(name) && !(stockPak && ffLastError == 2)))
                     throw std::runtime_error("FastFile open failed: " + key);
             }
         }

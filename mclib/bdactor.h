@@ -935,6 +935,9 @@ class TreeAppearance : public ObjectAppearance
 		virtual void setObjStatus (long oStatus);
 
 		float										drawScale_ = 1.0f;	// last scale(), for the view cull
+		std::shared_ptr<std::vector<struct GpuStaticPropInstance>>	undergrowth_;	// small plants beside this tree; they stay when it falls
+		bool										undergrowthPlaced_ = false;
+		float										undergrowthReach_ = 0.0f;
 		float										drawnReach_ = 0.0f;	// how far from the foot registerStatic put the tree or its second copy
 		virtual void scale (float scaleFactor)
 		{

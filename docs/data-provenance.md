@@ -332,3 +332,12 @@ the high-passed luma of the sand_01 diffuse (grain only: the sand hue comes from
 that diffuse, and the light and shade from the map's own colormap). No MC2 stock art is used: the stock set has no beach or sand
 texture, only the six ground normals. Cooked output kept at `G:/mc2-release-inputs/shoreline-sand/` with its sha256 in
 `tools/cooked_outputs.json`.
+
+### AIRFIELD-WORN — worn concrete of the mission 1 airfield (2026-12-30)
+
+`data/terrain_layers/concrete_detail_old_worn.ktx2` (the flaked skin of the slabs) is cooked by
+`tools/mc2texcook/cook_concrete_detail.py --worn` from ambientCG `Concrete044C` (shape, height, normal) and `Concrete044D`
+(tone), and `data/terrain_layers/airfield_wear.ktx2` takes about a tenth of the `Concrete044C` displacement as fine edge form.
+Both scans are CC0 1.0 Universal (https://ambientcg.com/view?id=Concrete044C, https://ambientcg.com/view?id=Concrete044D).
+The other six worn layers are Poly Haven CC0 scans and the crack and wear patterns are our own generators; the full list is in
+`tools/mc2texcook/ground_look_inputs.txt`.

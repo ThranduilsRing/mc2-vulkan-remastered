@@ -54,6 +54,7 @@ inline constexpr const char* kForestFloorSource = "data/terrain_layers/forest_fl
 inline constexpr const char* kBeachSandSource = "data/terrain_layers/beach_sand_normal.tga";  // loads its .ktx2 sidecar
 inline constexpr std::size_t kRequiredNormalLayers = 6;
 inline int snowLayerBase = -1;   // MC2_SNOW_LOOK: where the loaded snow layers start in the detail-normal array; -1 = not loaded
+inline bool snowMeltLayer = false;   // the melt-time map (snow_melt_map.h) lies behind them, at snowLayerBase + 3
 template<class Layer, class Load, class Accept>
 bool loadCookedNormals(std::span<Layer> out, bool grassModded, bool dirtModded, Load load, Accept accept) {
     bool alt = false;
@@ -79,6 +80,7 @@ bool loadCookedNormals(std::span<Layer> out, bool grassModded, bool dirtModded, 
     // The three MC2_SNOW_LOOK layers (patch cover, crust, lumps), appended after main's when `out` has room. load() knows them by
     // the slots of `out` behind the sand; the shader learns where they landed from snowLayerBase, never from a fixed number.
     snowLayerBase = -1;
+    snowMeltLayer = false;
     if (beach && out.size() > kRequiredNormalLayers + 4) {
         constexpr std::size_t first = kRequiredNormalLayers + 2;
         auto cover = load(static_cast<int>(first), true);
@@ -86,6 +88,11 @@ bool loadCookedNormals(std::span<Layer> out, bool grassModded, bool dirtModded, 
         auto lumps = crust ? load(static_cast<int>(first + 2), true) : decltype(cover){};
         if (cover && crust && lumps) {
             out[first] = std::move(*cover); out[first + 1] = std::move(*crust); out[first + 2] = std::move(*lumps);
+            if (out.size() > first + 3)
+                if (auto melt = load(static_cast<int>(first + 3), true)) {
+                    out[first + 3] = std::move(*melt);
+                    if (accept(std::span<const Layer>(out.data(), first + 4))) { snowLayerBase = static_cast<int>(first); snowMeltLayer = true; return true; }
+                }
             if (accept(std::span<const Layer>(out.data(), first + 3))) { snowLayerBase = static_cast<int>(first); return true; }
         }
     }

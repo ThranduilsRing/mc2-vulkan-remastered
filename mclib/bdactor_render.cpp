@@ -800,10 +800,17 @@ long TreeAppearance::render (long depthFixup)
 				// submission with no late-reg flag, snapshot the leaf batch into the
 				// registry. Subsequent frames use the static path above.
 				// Pass treeShape as multi so flush() can patch lightDataIndex each frame.
+				auto batch = submittedToGpu ? GpuStaticPropBatcher::instance().getLastBuiltBatch() : std::vector<GpuStaticPropInstance>{};
+				if (submittedToGpu && undergrowth_) {
+					// The small plants beside a falling, burnt or felled tree stay where they are.
+					batch.insert(batch.end(), undergrowth_->begin(), undergrowth_->end());
+					for (auto plant : *undergrowth_) {
+						plant.lightDataIndex = treeShape->getCachedGpuLightIndex();
+						GpuStaticPropBatcher::instance().submitCachedInstance(plant);
+					}
+				}
 				if (submittedToGpu && !shadowIsMoving() && !staticReg[activeLOD].registered
 				        && !needsFullBakeNextFrame) {
-					const auto& batch =
-						GpuStaticPropBatcher::instance().getLastBuiltBatch();
 					int32_t legacyIdx = -1;
 					(void)GameAdapters::StaticProp::syncStaticProp(
 						treeShape, batch.data(), batch.size(), &legacyIdx);

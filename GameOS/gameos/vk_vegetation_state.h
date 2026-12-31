@@ -101,7 +101,7 @@ public:
     bool grass() const { return static_cast<bool>(slot_[0].grassList); }
     // Something is left for the card pipelines: all of a card population, but only the stones beside ground grass.
     bool hasCards() const { return !grass() || stones_; }
-    void drawGrass(VkCommandBuffer cb, uint32_t par) const { vkCmdDrawIndirect(cb, slot_[par].grassDraws.get(), 0, 3, 16); }
+    void drawGrass(VkCommandBuffer cb, uint32_t par, uint32_t classes = 3) const { vkCmdDrawIndirect(cb, slot_[par].grassDraws.get(), 0, classes, 16); }
 
     VkBuffer instances() const { return instances_.get(); }
     VkBuffer regions() const { return regions_.get(); }
