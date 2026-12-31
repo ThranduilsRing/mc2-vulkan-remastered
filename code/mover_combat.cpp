@@ -872,9 +872,11 @@ void Mover::calcAmmoTotals (void)
 						tooManyAmmoKinds = true;
 						mc2::content::error(mc2::content::Kind::WeaponAmmo, name, "more ammo kinds than MAX_AMMO_TYPES; the extra weapons cannot fire");
 					}
-					if (MasterComponent::masterList[weaponMasterId].getWeaponAmmoType() != WEAPON_AMMO_NONE)
+					const int slot = mc2::mover_ammo::newKindSlot(numAmmoTypes, MAX_AMMO_TYPES,
+						MasterComponent::masterList[weaponMasterId].getWeaponAmmoType() == WEAPON_AMMO_NONE);
+					if (slot < 0)
 						continue;
-					numAmmoTypes = MAX_AMMO_TYPES - 1;
+					numAmmoTypes = slot;
 				}
 				totalList[numAmmoTypes].masterId = MasterComponent::masterList[weaponMasterId].getWeaponAmmoMasterId();
 				if (MasterComponent::masterList[weaponMasterId].getWeaponAmmoType() != WEAPON_AMMO_NONE) 

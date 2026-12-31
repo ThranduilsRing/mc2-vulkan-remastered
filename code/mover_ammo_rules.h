@@ -10,6 +10,15 @@ inline int explosionPool(int cachedIndex, int pools)
 	return cachedIndex >= 0 && cachedIndex < pools ? cachedIndex : -1;
 }
 
+// Pool slot for a newly met ammo kind with `count` kinds counted, or -1 when it is not added. The unlimited (energy) kind
+// always finds a place: past the limit it takes the last counted kind's slot.
+inline int newKindSlot(int count, int maxKinds, bool unlimited)
+{
+	if (count < maxKinds)
+		return count;
+	return unlimited ? maxKinds - 1 : -1;
+}
+
 // A saved bin keeps a valid cached pool; otherwise it is relinked by master id and stays -1 when no pool matches.
 template <class PoolMasterId>
 inline int relinkBin(int cachedIndex, int pools, long binMasterId, PoolMasterId poolMasterId)
