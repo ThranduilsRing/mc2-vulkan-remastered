@@ -22,6 +22,17 @@ inline int relinkBin(int cachedIndex, int pools, long binMasterId, PoolMasterId 
 	return -1;
 }
 
+// The most a refit can bring the pool to: a disabled bin takes no rounds, so its share of maxAmount is gone.
+template <class Tally, class Bin>
+inline int reachable(const Tally& pool, std::span<Bin> bins)
+{
+	long long most = pool.curAmount;
+	for (const auto& bin : bins)
+		if (!bin.disabled && bin.masterID == pool.masterId && bin.amount < bin.startAmount)
+			most += bin.startAmount - bin.amount;
+	return static_cast<int>(std::min<long long>(most, pool.maxAmount));
+}
+
 // A cycle must buy at least one whole round. Explosions use the bin, firing uses the pool.
 template <class Tally, class Bin>
 inline void rearm(Tally& pool, int index, std::span<Bin> bins, float rate, float share, float& supply)

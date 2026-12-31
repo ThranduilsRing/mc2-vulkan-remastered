@@ -54,7 +54,7 @@ const char* orderName( mc2::career::Order order )
 std::string LogisticsData::quickSavePath()
 {
 	// Never fall back to the stock quicksave when an imported company has no free slot.
-	if ( instance && instance->career.active() && instance->hubSavePath().empty() ) return {};
+	if ( instance && !mc2::career::quickSaveAllowed( instance->career.active(), instance->hubSavePath() ) ) return {};
 	return companyQuickPath( instance ? mc2::career::quickSaveName( instance->career ) : std::string( mc2::career::stockQuickSave ) );
 }
 

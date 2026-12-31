@@ -42,3 +42,21 @@ TEST_CASE("mover ammo rules/refit pays for a whole round and restores its explos
     CHECK(points == 4);
     CHECK(pool.curAmount == 1);
 }
+
+TEST_CASE("mover ammo rules/a pool whose live bins are full is done although a bin was lost") {
+    struct { int masterId, curAmount, maxAmount; } pool{4, 60, 200};
+    struct Bin { int masterID, amount, startAmount, ammoIndex; bool disabled; };
+    Bin bins[] = {{4, 0, 100, 0, true}, {4, 60, 100, 0}, {5, 0, 100, 1}};
+    const auto most = [&] { return mc2::mover_ammo::reachable(pool, std::span<Bin>(bins)); };
+    CHECK(most() == 100);
+    float points = 1000;
+    mc2::mover_ammo::rearm(pool, 0, std::span<Bin>(bins), 1, 1000, points);
+    CHECK(pool.curAmount == 100);
+    CHECK(pool.curAmount >= most());   // finished: the bay lets go and nobody sends the unit back
+    bins[1].disabled = true;
+    pool.curAmount = 0;
+    CHECK(most() == 0);   // its only bins are gone: nothing to fetch
+    bins[0].disabled = bins[1].disabled = false;
+    bins[1].amount = 0;
+    CHECK(most() == 200);
+}

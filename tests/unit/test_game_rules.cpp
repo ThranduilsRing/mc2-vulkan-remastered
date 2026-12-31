@@ -1792,3 +1792,11 @@ TEST_CASE("game rules: a save between missions keeps the campaign's Pilot only, 
     g_current = wasCurrent;
     g_published = wasPublished;
 }
+
+TEST_CASE("mods: a pack the company's mechs come from stays on, and so does the pack that switches it") {
+    const std::set<std::string> owned{"mech-pack"}, none;
+    CHECK(mc2::inventory_restore::companyNeedsPack(owned, "mech-pack", none));
+    CHECK(mc2::inventory_restore::companyNeedsPack(owned, "parent", std::set<std::string>{"other", "mech-pack"}));
+    CHECK_FALSE(mc2::inventory_restore::companyNeedsPack(owned, "parent", std::set<std::string>{"other"}));
+    CHECK_FALSE(mc2::inventory_restore::companyNeedsPack(none, "mech-pack", none));
+}

@@ -181,9 +181,7 @@ std::set<std::string> ownedPacks;
 bool lockedOwned(std::size_t i, std::string_view mods) {
 	if ( i < kBuiltins || !mc2::mods::selected(mods, modId(i)) ) return false;
 	const auto& addon = addons()[i - kBuiltins];
-	return std::ranges::any_of(ownedPacks, [&](const auto& pack) {
-		return mc2::inventory_restore::samePack(pack, addon.id) || addon.managed.contains(pack);
-	});
+	return mc2::inventory_restore::companyNeedsPack(ownedPacks, addon.id, addon.managed);
 }
 }  // namespace
 

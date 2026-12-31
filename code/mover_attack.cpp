@@ -432,7 +432,7 @@ bool Mover::refit (float pointsAvailable, float& pointsUsed, bool ammoOnly, int 
 		}
 
 		for (long i = 0; i < std::min<long>(numAmmoTypes, MAX_AMMO_TYPES); i++)
-			if (ammoTypeTotal[i].curAmount < ammoTypeTotal[i].maxAmount)
+			if (ammoTypeTotal[i].curAmount < ammoReachable(i))
 				rearmCount++;
 
 		if (pilot && pilot->getRadio())
@@ -488,7 +488,7 @@ bool Mover::refit (float pointsAvailable, float& pointsUsed, bool ammoOnly, int 
 			if (ammoTypeTotal[i].masterId < 0 || ammoTypeTotal[i].masterId >= MasterComponent::numComponents ||
 				!(MasterComponent::masterList[ammoTypeTotal[i].masterId].getAmmoPerTon() > 0))
 				continue;
-			if ((rearmCount > 0) && (refitPoints > 0.0) && (ammoTypeTotal[i].curAmount < ammoTypeTotal[i].maxAmount)) {
+			if ((rearmCount > 0) && (refitPoints > 0.0) && (ammoTypeTotal[i].curAmount < ammoReachable(i))) {
 				bool recalc = (ammoTypeTotal[i].curAmount == 0);
 				const float rate = refitCostArray[AMMO_REFIT_COST][source] * MasterComponent::masterList[ammoTypeTotal[i].masterId].getAmmoPerTon();
 				const int first = numOther + numWeapons;
@@ -518,7 +518,7 @@ bool Mover::refit (float pointsAvailable, float& pointsUsed, bool ammoOnly, int 
 
 		if (repairCount == 0)
 			for (int i = 0; i < std::min<long>(numAmmoTypes, MAX_AMMO_TYPES); i++)
-				if (ammoTypeTotal[i].curAmount < ammoTypeTotal[i].maxAmount) {
+				if (ammoTypeTotal[i].curAmount < ammoReachable(i)) {
 					rearmCount++;
 					break;
 				}

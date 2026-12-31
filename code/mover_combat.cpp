@@ -14,6 +14,7 @@
 #include "component_rules.h"
 #include "mission_init_caps.h"
 #include "../GameOS/gameos/utils/mc2log.h"
+#include "mover_ammo_rules.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -1088,13 +1089,21 @@ bool Mover::needsRefit(void) {
 		}
 		if (!result)
 			for (long ammo = 0; ammo < numAmmoTypes; ammo++)
-				if (ammoTypeTotal[ammo].curAmount < ammoTypeTotal[ammo].maxAmount)
+				if (ammoTypeTotal[ammo].curAmount < ammoReachable(ammo))
 				{
 					result = true;
 					break;
 				}
 	}
 	return result;
+}
+
+int Mover::ammoReachable (long ammoTypeIndex) {
+
+	const int first = numOther + numWeapons;
+	if (first + numAmmos > MAX_MOVER_INVENTORY_ITEMS)
+		return ammoTypeTotal[ammoTypeIndex].curAmount;	// refit skips such a mover too
+	return mc2::mover_ammo::reachable(ammoTypeTotal[ammoTypeIndex], std::span(inventory + first, numAmmos));
 }
 
 long Mover::reduceAmmo (long ammoMasterId, long amount) {

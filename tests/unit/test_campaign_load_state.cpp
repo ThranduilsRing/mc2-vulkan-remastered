@@ -9,6 +9,7 @@
 #undef private
 #include "inifile.h"
 #include "menu_save.h"
+#include "career_home.h"
 #include "objective_text.h"
 #include "paths.h"
 #include "rules_switch.h"
@@ -544,4 +545,20 @@ TEST_CASE("campaign playthrough (1789): two starts of one campaign both keep the
     CHECK(again.name != "auto m1");
     CHECK(old.files["auto m1"].find("\"Old\"") != std::string::npos);
     CHECK(old.save(alpha, "New").name != "auto m1");
+}
+
+TEST_CASE("career: only a company's own file keeps its save slot; no free slot means no quicksave") {
+    const auto dir = std::filesystem::temp_directory_path() / "mc2_slot_owner";
+    std::filesystem::create_directories(dir);
+    const auto own = (dir / "company.fit").string(), copy = (dir / "copy.fit").string();
+    for (const auto& f : {own, copy}) std::ofstream(f) << "same text";
+    CHECK(mc2::career::ownsSaveSlot(own.c_str(), own));
+    CHECK_FALSE(mc2::career::ownsSaveSlot(copy.c_str(), own));                          // a copy of the file gets its own slot
+    CHECK_FALSE(mc2::career::ownsSaveSlot(copy.c_str(), (dir / "gone.fit").string()));
+    CHECK_FALSE(mc2::career::ownsSaveSlot(own.c_str(), ""));
+    CHECK_FALSE(mc2::career::ownsSaveSlot(nullptr, own));
+    CHECK(mc2::career::quickSaveAllowed(false, ""));
+    CHECK(mc2::career::quickSaveAllowed(true, "company"));
+    CHECK_FALSE(mc2::career::quickSaveAllowed(true, ""));
+    std::filesystem::remove_all(dir);
 }

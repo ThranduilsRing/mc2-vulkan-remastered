@@ -676,9 +676,7 @@ static std::expected<void, long> loadCampaignSave(FitIniFile& file, Mechlopedia*
 	{
 		// A copy must not inherit another company's local hub or quicksave slot.
 		auto& data = *LogisticsData::instance;
-		std::error_code ec;
-		if ( !file.getFilename() || !std::filesystem::equivalent( std::filesystem::u8path(file.getFilename()),
-				std::filesystem::u8path(data.careerSaveFile()), ec ) )
+		if ( !mc2::career::ownsSaveSlot( file.getFilename(), data.careerSaveFile() ) )
 		{
 			data.career.saveName.clear();
 			data.hubSavePath();
