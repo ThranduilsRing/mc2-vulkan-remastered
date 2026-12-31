@@ -8,6 +8,8 @@
 #include "abl_script_events.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 #include <climits>
+#include <set>
+#include <string_view>
 #include "game_rules.h"
 #include "brain_execution_policy.h"
 #include "Gates/gate_cold.h"
@@ -269,9 +271,24 @@ void addUnitSteeringFunctions (void) {
 	ABLi_addFunction("orderunitshootpoint",   false, "iR",     "i", execOrderUnitShootPoint);
 }
 
+// Only literals from the registration list are retained. All brains share the mission's ABL session.
+static std::set<std::string_view> mc2xWarnings;
+
+static void mc2xUnsupported (const char* name) {
+	if (mc2xWarnings.insert(name).second)
+		mc2::fmt::print_err("[ABL v1] event=unsupported_mc2x builtin={} mission={}\n",
+			mc2::fmt::safe(name), mc2::fmt::safe(mission ? mission->getMissionFileName() : ""));
+}
+
+static void unsupportedCallIn (const char* name) {
+	ABLi_popBoolean();
+	mc2xUnsupported(name);
+}
+
 void initABL (void) {
 
 	abl::resetEventBudgets();
+	mc2xWarnings.clear();
 
 	ABLFile::remainingCB = ablFileRemainingCB;
 	ABLi_init(65535, // Runtime stack slots
@@ -622,6 +639,48 @@ void initABL (void) {
 	ABLi_addFunction("fieldpointvisible", false, "i", "b", execFieldPointVisible);
 	ABLi_addFunction("setgroupmode", false, "ii", nullptr, execSetGroupMode);
 	ABLi_addFunction("getgroupmode", false, "i", "i", execGetGroupMode);
+
+	// Append only. MC2X names are fallbacks, even for level-zero mission variables.
+	auto mc2x = [](const char* name, const char* args, const char* result, void (*callback)()) {
+		enterStandardRoutine(name, -1, false, args, result, callback, true);
+	};
+	mc2x("mapsize", nullptr, "i", [] { ABLi_pushInteger(Terrain::realVerticesMapSide); });
+	mc2x("getpilotphoto", "i", "i", execGetPilotPhoto);
+	mc2x("getcurrenttonnage", "i", "r", execGetCurrentTonnage);
+	mc2x("setunitwounds", "ii", nullptr, execSetPilotWounds);
+	mc2x("setnewpilot", "iCC", nullptr, execSetNewPilot);
+	mc2x("setbismsg", "iCi", nullptr, execSetBisMsg);
+	mc2x("togglesalavagecraft", nullptr, nullptr, execTogglePlayerSalvage);
+	mc2x("setairstrikeenabled", "b", nullptr, [] { execSetSupport(ControlGui::LARGE_AIRSTRIKE); });
+	mc2x("setartillerypieceenabled", "b", nullptr, [] { execSetSupport(ControlGui::GUARD_TOWER); });
+	mc2x("setsensorstrikeenabled", "b", nullptr, [] { execSetSupport(ControlGui::SENSOR_PROBE); });
+	mc2x("setscoutcopterenabled", "b", nullptr, [] { execSetSupport(ControlGui::PEGASUS_SCOUT); });
+	mc2x("setdroneenabled", "b", nullptr, [] { execSetCallIn("pmp_drone"); });
+	mc2x("sethumveeenabled", "b", nullptr, [] { execSetCallIn("pmp_humvee"); });
+	mc2x("setrescueenabled", "b", nullptr, [] { execSetCallIn("pmp_rescue"); });
+	mc2x("setstingerenabled", "b", nullptr, [] { execSetCallIn("pmp_stinger"); });
+	mc2x("setsupplyenabled", "b", nullptr, [] { execSetCallIn("pmp_supply"); });
+	mc2x("settransportenabled", "b", nullptr, [] { execSetCallIn("pmp_transport"); });
+	mc2x("setdeployerenabled", "b", nullptr, [] { unsupportedCallIn("setdeployerenabled"); });
+	mc2x("setelementalenabled", "b", nullptr, [] { unsupportedCallIn("setelementalenabled"); });
+	mc2x("sethoverenabled", "b", nullptr, [] { unsupportedCallIn("sethoverenabled"); });
+	mc2x("setmarinesenabled", "b", nullptr, [] { unsupportedCallIn("setmarinesenabled"); });
+	mc2x("setspotterenabled", "b", nullptr, [] { unsupportedCallIn("setspotterenabled"); });
+	mc2x("toggledeployer", nullptr, nullptr, [] { mc2xUnsupported("toggledeployer"); });
+	mc2x("addmovertoinventory", "iii", nullptr, [] {
+		ABLi_popInteger();
+		ABLi_popInteger();
+		ABLi_popInteger();
+		mc2xUnsupported("addmovertoinventory");
+	});
+	// The colon cannot occur in an identifier. Only the compiler selects these alternate forms.
+	mc2x(":removemoverfromplayer", "i", nullptr, execRemovePlayerMover);
+	mc2x(":autorepairwithinradius", "ir", "i", [] {
+		ABLi_popInteger();
+		ABLi_popReal();
+		mc2xUnsupported("autorepairwithinradius");
+		ABLi_pushInteger(0);
+	});
 
 	logAblFunctionTableCapacity();
 }

@@ -15,6 +15,7 @@ ControlGui.h			: Interface for the ControlGui component.  This thing holds the t
 #endif
 
 #include "call_in_rp.h"
+#include <optional>
 
 #ifndef FORCEGROUPBAR_H
 #include"forcegroupbar.h"
@@ -255,6 +256,9 @@ class ControlGui
 		};
 
 		inline static constexpr auto LAST_VEHICLE = MAX_VEHICLE - LARGE_AIRSTRIKE;
+		void setScriptSupport( VehicleCommands command, bool enabled );
+		void toggleScriptSalvage();
+		void setScriptCallIn( const char* pilot, bool enabled );
 
 		bool	isDefaultSpeed();
 		void	toggleDefaultSpeed( );
@@ -338,7 +342,7 @@ class ControlGui
 
 
 		void	setChatText( const char* playerName, const char* message, unsigned long backgroundColor, 
-			unsigned long textColor );
+			unsigned long textColor, int seconds = 0 );
 		void	toggleChat( bool setTeamOnly );
 		void eatChatKey();
 		void	cancelInfo();
@@ -359,6 +363,7 @@ class ControlGui
 			char message[2 * objective_text::kMaxTextLength + 1];
 			unsigned long backgroundColor;
 			unsigned long time;
+			unsigned long seconds; // zero uses the usual chat lifetime
 			unsigned long messageLength; // number of lines
 			unsigned long chatTextColor;
 		};
@@ -384,6 +389,7 @@ class ControlGui
 
 
 		static long			vehicleCosts[LAST_VEHICLE];
+		std::optional<bool> scriptSupport[LAST_VEHICLE];
 
 		// Second support page (MC2X call-in units), loaded from data\art\supportpage2.fit when a campaign ships it.
 		struct SupportPage2Entry
@@ -394,6 +400,7 @@ class ControlGui
 			long objectNumber;
 			long helpCaption;
 			long helpDesc;
+			bool enabled = true;
 		};
 		std::vector<SupportPage2Entry>	supportPage2;
 		bool				page2Active = false;     // the extra tab is showing (the support tab stays pressed)

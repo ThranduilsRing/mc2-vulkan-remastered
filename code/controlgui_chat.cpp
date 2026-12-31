@@ -273,11 +273,11 @@ void ControlGui::eatChatKey()
 		personalEdit.setFocus( false );
 }
 
-void ControlGui::setChatText( const char* playerName, const char* message, unsigned long color, unsigned long chatColor )
+void ControlGui::setChatText( const char* playerName, const char* message, unsigned long color, unsigned long chatColor, int seconds )
 {
 	if (mc2::tick::defer(mc2::tick::Queue::MoverUi,
-			[this, name = std::string(playerName), msg = std::string(message), color, chatColor] {
-				setChatText(name.c_str(), msg.c_str(), color, chatColor);
+			[this, name = std::string(playerName), msg = std::string(message), color, chatColor, seconds] {
+				setChatText(name.c_str(), msg.c_str(), color, chatColor, seconds);
 			}))
 		return;
     int i = 0;
@@ -294,6 +294,7 @@ void ControlGui::setChatText( const char* playerName, const char* message, unsig
 	strncpy( chatInfos[i].playerName, playerName, sizeof(chatInfos[i].playerName) - 1 );
 	chatInfos[i].playerName[sizeof(chatInfos[i].playerName) - 1] = '\0';
 	chatInfos[i].time = scenarioTime;
+	chatInfos[i].seconds = seconds > 0 ? seconds : 0;
 	chatInfos[i].chatTextColor = chatColor ? chatColor : 0xffffffff;
 	objectiveObservationSink("chat", "stored", "accepted", chatInfos[i].message);
 
@@ -348,9 +349,15 @@ void ControlGui::renderChatText()
 
 	int lineCount = 0;
 	int curTime = static_cast<int>(mc2::render_view::clock().scenarioTime);   // draw reads the extract-time clock, not the tick-owned global
+	// A short MC2X notice can expire before the entry above it.
+	const auto expired = [curTime](const ChatInfo& entry) {
+		return entry.seconds && curTime - entry.time >= entry.seconds;
+	};
     int i;
     for ( i = MAX_CHAT_COUNT - 1; i >= 0; i-- )
 	{
+		if ( expired( chatInfos[i] ) )
+			continue;
 		if ( chatInfos[i].messageLength && curTime - chatInfos[i].time < CHAT_DISPLAY_TIME )
 		{
 			lineCount += chatInfos[i].messageLength;
@@ -369,7 +376,7 @@ void ControlGui::renderChatText()
 
 	for ( ; i < MAX_CHAT_COUNT; i++ )
 	{
-		if ( i < 0 )
+		if ( i < 0 || expired( chatInfos[i] ) )
 			continue;
 
 		if ( lineCount > MAX_CHAT_COUNT )

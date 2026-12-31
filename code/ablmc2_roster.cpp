@@ -12,9 +12,11 @@
 #include "../GuiRuntime/PlayerFrontEnd.h"
 #include "logisticsdata.h"
 #include "logisticsmissioninfo.h"
+#include "tick_commit.h"
 #include <algorithm>
 #include <iterator>
 #include <span>
+#include <string>
 
 
 #include "mc2fmt.h"
@@ -90,6 +92,87 @@ void execSetLargeMsg (void) {
 	else
 		mc2::fmt::to_buf(s, "[OMNI.LARGE] (type={:d})", mc2::fmt::as_i32(static_cast<int>(value.type)));
 	DEBUGWINS_print(s, 0);
+}
+
+// ABL char arrays need not be nul-terminated.
+static std::string popScriptText () {
+	const auto text = ABLi_popCharBuf();
+	return {text.begin(), std::find(text.begin(), text.end(), '\0')};
+}
+
+void execSetBisMsg (void) {
+	ABLi_popInteger();  // channel zero in all observed calls
+	auto text = popScriptText();
+	const int seconds = ABLi_popInteger();
+	std::replace(text.begin(), text.end(), '&', '\n');
+	if (ControlGui::instance && !text.empty())
+		ControlGui::instance->setChatText("", text.c_str(), 0xf0000000, 0, seconds);
+}
+
+void execGetPilotPhoto (void) {
+	GameObjectPtr obj = getObject(ABLi_popInteger());
+	MechWarriorPtr pilot = obj ? obj->getPilot() : nullptr;
+	ABLi_pushInteger(pilot ? pilot->getPhotoIndex() : -1);
+}
+
+void execGetCurrentTonnage (void) {
+	GameObjectPtr obj = getObject(ABLi_popInteger());
+	ABLi_pushReal(obj ? obj->getTonnage() : 0.0f);
+}
+
+void execSetNewPilot (void) {
+	const int partId = ABLi_popInteger();
+	auto profile = popScriptText();
+	const auto brain = popScriptText();
+	if (!mission || !mission->missionInterface || !Commander::home || !LogisticsData::instance || MPlayer || mc2::net::active())
+		return;
+	GameObjectPtr obj = getObject(partId);
+	if (!obj || !obj->isMover() || !obj->getPilot() || obj->getPilot()->getBrain() == g_ablExec->CurModule)
+		return;  // replacing the caller would free its executing module
+	auto* mover = static_cast<MoverPtr>(obj);
+	auto* commander = mover->getCommander();
+	if (!commander || !commander->getTeam() || profile.empty() || brain.empty())
+		return;
+
+	// Warlords calls this after addMoverToPlayer. Finish the handover using the
+	// commander's team. Check both files before loadPilot retires the old pilot.
+	FullPathFileName fit(warriorPath, profile.c_str(), ".fit");
+	FullPathFileName abl(warriorPath, brain.c_str(), ".abl");
+	if (fileExists(fit) && fileExists(abl) && ABLi_preProcess(abl) >= 0)
+		mission->tradeMover(mover, commander->getTeam()->getId(), commander->getId(), profile.data(), brain.c_str());
+}
+
+void execRemovePlayerMover (void) {
+	GameObjectPtr obj = getObject(ABLi_popInteger());
+	if (obj && obj->isMover() && Team::home && commanderIdIs(Commander::home, obj->getCommanderId())) {
+		auto* mover = static_cast<MoverPtr>(obj);
+		Team::home->removeFromRoster(mover);
+		if (ControlGui::instance)
+			ControlGui::instance->removeMover(mover);
+	}
+}
+
+// Commit support changes alongside the other HUD updates after the simulation tick.
+template<class F> static void scriptSupportUi (F update) {
+	if (MPlayer || mc2::net::active())
+		return;
+	auto apply = [update] { if (ControlGui::instance) update(*ControlGui::instance); };
+	if (!mc2::tick::defer(mc2::tick::Queue::MoverUi, apply))
+		apply();
+}
+
+void execSetSupport (ControlGui::VehicleCommands command) {
+	const bool enabled = ABLi_popBoolean();
+	scriptSupportUi([=](ControlGui& gui) { gui.setScriptSupport(command, enabled); });
+}
+
+void execTogglePlayerSalvage (void) {
+	scriptSupportUi([](ControlGui& gui) { gui.toggleScriptSalvage(); });
+}
+
+void execSetCallIn (const char* pilot) {
+	const bool enabled = ABLi_popBoolean();
+	scriptSupportUi([=](ControlGui& gui) { gui.setScriptCallIn(pilot, enabled); });
 }
 
 void execSetMissionTune (void) {

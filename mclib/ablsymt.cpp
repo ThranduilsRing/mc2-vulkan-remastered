@@ -43,6 +43,7 @@
 // GLOBALS
 
 SymTableNodePtr		SymTableDisplay[MAX_NESTING_LEVEL];
+static SymTableNodePtr fallbackRoutines;
 
 ABLModulePtr		LibrariesUsed[MAX_LIBRARIES_USED];
 long				NumLibrariesUsed = 0;
@@ -378,7 +379,9 @@ SymTableNodePtr searchSymTableDisplay (mc2::czstring name) {
 	SymTableNodePtr nodePtr = searchLibrarySymTableDisplay(text);
 	if (nodePtr)
 		recordLibraryUsed(nodePtr);
-	return(nodePtr);
+	// Mission eternals are declared at level zero. Keep compatibility names out of
+	// that tree so declarations (including library members) always win.
+	return(nodePtr ? nodePtr : searchSymTable(text, fallbackRoutines));
 }
 
 //***************************************************************************
@@ -503,7 +506,7 @@ SymTableNodePtr extractSymTable (SymTableNodePtr* tableRoot, SymTableNodePtr nod
 
 //***************************************************************************
 
-void enterStandardRoutine (mc2::czstring name, long routineKey, bool isOrder, mc2::czstring paramList, mc2::czstring returnType, void (*callback)(void)) {
+void enterStandardRoutine (mc2::czstring name, long routineKey, bool isOrder, mc2::czstring paramList, mc2::czstring returnType, void (*callback)(void), bool fallback) {
 
 	long tableIndex = routineKey;
 	if (tableIndex == -1) {
@@ -531,8 +534,7 @@ void enterStandardRoutine (mc2::czstring name, long routineKey, bool isOrder, mc
 			mc2::fmt::as_ptr(reinterpret_cast<void*>(callback)));
 	}
 
-	SymTableNodePtr routineIdPtr;
-	enterNameLocalSymTable(routineIdPtr, name);
+	SymTableNodePtr routineIdPtr = enterSymTable(name, fallback ? &fallbackRoutines : &SymTableDisplay[level]);
 	
 	routineIdPtr->defn.key = DFN_FUNCTION;
 	routineIdPtr->defn.info.routine.key = static_cast<RoutineKey>(tableIndex);
@@ -638,6 +640,7 @@ void initSymTable (void) {
 	//---------------------------------
 	// Init the level-0 symbol table...
 	SymTableDisplay[0] = nullptr;
+	fallbackRoutines = nullptr;
 	
 	//----------------------------------------------------------------------
 	// Set up the basic variable types as identifiers in the symbol table...

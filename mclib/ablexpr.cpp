@@ -242,6 +242,10 @@ TypePtr factor (void) {
 			searchAndFindAllSymTables(IdPtr);
 			switch (IdPtr->defn.key) {
 				case DFN_FUNCTION:
+					// MC2X tests a repair status. Statement calls still use the original void routine.
+					if (IdPtr->defn.info.routine.key >= NUM_ABL_ROUTINES && !strcmp(IdPtr->name, "autorepairwithinradius"))
+						if (auto* query = searchSymTableDisplay(":autorepairwithinradius"))
+							IdPtr = query;
 					crunchSymTableNodePtr(IdPtr);
 					getToken();
 					thisType = routineCall(IdPtr, 1);
