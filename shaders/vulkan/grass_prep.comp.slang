@@ -82,8 +82,6 @@ void main(uint3 gid : SV_DispatchThreadID) {
     float2 uv = float2((i.pos.x - uT.atlasTopLeftX) * uT.atlasOneOverWorldUnits, (uT.atlasTopLeftY - i.pos.y) * uT.atlasOneOverWorldUnits);
     bool desert = (D.flags.z & 1u) != 0u, nearTree = (i.atlasFrame & 4u) != 0u;
     bool weed = (i.atlasFrame & 64u) != 0u;   // in a joint or crack of the airfield: the painted map under it is concrete
-    // Snow buries the plants: full below a quarter cover, none above .55.
-    if (groundSnowCover(i.pos.xy) > 0.25 + 0.30 * frac(i.seed * 53.17)) return;
     float grass = weed ? 1.0 : desert ? 0.0 : grassGround(uv);
     float2 cell = float2(i.pos.x + uT.halfMap, uT.halfMap - i.pos.y) / 128.0;
     float3 rootN = normalize(float3(u_macroGradient.SampleLevel((cell + 1.5) / float(uT.mapSide + 2), 0.0).rg, 1.0));

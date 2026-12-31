@@ -149,6 +149,9 @@ TEST_CASE("Preferences/an automatic slope look stays automatic across a save; a 
     const auto released = read(file("l GroundRockLook = 0"));   // 0.2.0/0.2.1 wrote this for everybody
     CHECK_FALSE(released.groundRockExplicit);
     CHECK(released.groundRockLook == RenderOptions{}.groundRockLook);
+    const auto testBuild = read(file("l GroundRockLook = 3584"));   // main wrote its default of 12-30 for everybody
+    CHECK_FALSE(testBuild.groundRockExplicit);
+    CHECK(testBuild.groundRockLook == RenderOptions{}.groundRockLook);
     CHECK(read(file("l GroundRockLook = 3")).groundRockLook == 3);
     CHECK(read(file("l GroundRockLook = 3")).groundRockExplicit);
     const auto off = read(file("l GroundSlopeLook = 0\r\nl GroundRockLook = 3"));
