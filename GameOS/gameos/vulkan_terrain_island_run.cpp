@@ -1551,7 +1551,7 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     if (s->cliffReady && s->cliffVisible) {
         const bool list = s->cliffList;
         auto recipe = specRecipe;
-        recipe.headland = true;   // the join band keeps the full ground shader (no TRIM), like the unspecialised strip
+        recipe.headland = true;   // the join band: no vertex input, no sea bed skip
         recipe.vert = s->scans.vert.get();
         recipe.frag = s->scans.stripFrag[list].get();
         const auto* strip = s->stripVariants[list].select(specKey, mc2::gate::get<"MC2_TERRAIN_SPEC">(),

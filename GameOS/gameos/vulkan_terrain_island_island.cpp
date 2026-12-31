@@ -740,7 +740,7 @@ void terrain_fill_pipeline(TerrainPipelineBuild& B, const TerrainPipelineRecipe&
     if (!mc2::gate::get<"MC2_TERRAIN_TAP_CULL">()) add(36, 0);   // TERRAIN-READS-2: every terrain texture read, as before
     if (mc2::gate::get<"MC2_GROUND_SKIP_DETAIL">()) add(39, 1);   // 1490: skip the stored detail read where live detail fully replaces it
     if (mc2::gate::get<"MC2_CLIFF_READS_PROBE">()) add(40, 1);   // 1490: measuring only: crApply scan is one constant (flat cliffs)
-    if (!r.planar && !r.skirt && !r.headland && mc2::gate::get<"MC2_TERRAIN_TRIM">()) { add(42, 20); add(43, 1); }   // ground only: rock relief above weight 0.2; no concrete detail on the 1/255 weight
+    if (!r.planar && !r.skirt && mc2::gate::get<"MC2_TERRAIN_TRIM">()) { add(42, 20); add(43, 1); }   // ground and the scanned cliffs' join: rock relief above weight 0.2; no concrete detail on the 1/255 weight
     // MC2_SEA_BED_SKIP (constant 48): only the coastal look's clear water (variety 5) hides its bed this fast; 0.039 per wu is its weakest channel.
     if (const int tau = mc2::gate::get<"MC2_SEA_BED_SKIP">(); !r.planar && !r.skirt && !r.headland && tau > 0 && mc2::options::current().shorelineLook == 1 && mc2::gate::get<"MC2_WATER_SHORE_VARIETY">() == 5)
         add(48, static_cast<int32_t>(static_cast<float>(tau) / (10.0f * 0.039f) + 0.5f));

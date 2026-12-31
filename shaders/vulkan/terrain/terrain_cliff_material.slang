@@ -86,7 +86,7 @@ void mv_cliffMaterial(float3 macroN, float3 planeLod, float blocked, inout float
     float3  Vw   = normalize(camW - wp);   // fragment -> eye, MC2 world
     float relief = 1.0 - smoothstep(0.0, 4.0, dot(planeLod, wn));
 #ifdef MC2_CLIFF_STRIP
-    float depth = MATV_CLIFF_POM_DEPTH / ts * relief;
+    float depth = 0.0;   // the steep ground beside the join has its relief in the mesh and marches nothing: neither does the join
 #else
     float depth = MATV_CLIFF_POM_DEPTH / ts * relief * (1.0 - v_cliffShare);   // TERRAIN-CLIFF-DISPLACE: the vertex relief carries share v_cliffShare
 #endif
