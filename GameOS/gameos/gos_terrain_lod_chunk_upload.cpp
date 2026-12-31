@@ -106,9 +106,11 @@ void gos_TerrainLodChunk_UploadTerrainTypeFull(const float* types, int mapSide)
     if (auto* store = gos_TerrainFieldStore()) (void)store->setTerrainTypes(types, mapSide);
 }
 
-void gos_TerrainLodChunk_UploadTreePositions(std::span<const float> xy)
+void gos_TerrainLodChunk_UploadTreePositions(std::span<const float> xy, std::span<const float> leafy, std::span<const float> conifers)
 {
-    if (auto* store = gos_TerrainFieldStore()) store->setTreePositions(std::vector<float>(xy.begin(), xy.end()));
+    if (auto* store = gos_TerrainFieldStore())
+        store->setTreePositions(std::vector<float>(xy.begin(), xy.end()), std::vector<float>(leafy.begin(), leafy.end()),
+                                std::vector<float>(conifers.begin(), conifers.end()));
 }
 
 void gos_TerrainLodChunk_UploadReliefKeepOut(std::span<const uint8_t> cells, int side)

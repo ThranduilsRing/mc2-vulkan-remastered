@@ -17,7 +17,7 @@ namespace mc2terrain {
 // Atlas convention shared with the colormap: texel (x,y) centre = world (originX + (x+.5)/w*span, originY - (y+.5)/h*span).
 // `xy` holds world (x,y) pairs. `out` is resized to w*h.
 inline void splatForestMask(std::span<const float> xy, float originX, float originY, float span, int w, int h,
-                            float canopyRadius, std::vector<uint8_t>& out) {
+                            float canopyRadius, std::vector<uint8_t>& out, float peak = 1.0f) {   // peak: one trunk's value
     const bool validGrid = w > 0 && h > 0;
     out.assign(validGrid ? static_cast<size_t>(w) * static_cast<size_t>(h) : 0, 0);
     const size_t count = xy.size() / 2;
@@ -36,7 +36,7 @@ inline void splatForestMask(std::span<const float> xy, float originX, float orig
             const float d2 = (dx * dx + dy * dy) * invR2;
             if (d2 >= 1.0f) continue;
             const float u = 1.0f - d2;       // 1 at the trunk, 0 at the canopy edge
-            clear[static_cast<size_t>(y) * w + x] *= 1.0f - u * u * (3.0f - 2.0f * u);   // smoothstep falloff
+            clear[static_cast<size_t>(y) * w + x] *= 1.0f - peak * u * u * (3.0f - 2.0f * u);   // smoothstep falloff
         }
     }
     for (size_t k = 0; k < out.size(); ++k) out[k] = static_cast<uint8_t>(std::lround((1.0f - clear[k]) * 255.0f));

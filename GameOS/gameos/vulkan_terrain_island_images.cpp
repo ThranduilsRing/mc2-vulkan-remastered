@@ -642,7 +642,24 @@ void import_forest_mask(TerrainIsland* s) {
     while (kEdge < 4096 && extentWu / static_cast<float>(kEdge) > kCanopyRadius * 0.5f) kEdge *= 2;
     std::vector<uint8_t> density;
     mc2terrain::splatForestMask(fields->treePositions(), params[0], params[1], 1.0f / params[2], kEdge, kEdge, kCanopyRadius, density);
-    if (!upload_sampled_image(s, s->forestMaskTexture, VK_FORMAT_R8_UNORM, kEdge, kEdge, density.data(), density.size())) {
+    // r = every tree, g = leaf-shedding trees, b = needle trees, a = 1 - the wide splat of both.
+    // Without the litter bit the two subsets are empty and the mask stays one channel.
+    const bool species = !fields->leafTreePositions().empty() || !fields->coniferPositions().empty();
+    std::vector<uint8_t> leafy, conifers, blown, all(species ? density.size() * 4 : 0);
+    if (species) {
+        constexpr float kLitterRadius = 90.0f;   // wu: the large oaks shade that far (as the grass thinning); half cover near 63
+        constexpr float kLitterPeak = 0.80f;
+        mc2terrain::splatForestMask(fields->leafTreePositions(), params[0], params[1], 1.0f / params[2], kEdge, kEdge, kLitterRadius, leafy, kLitterPeak);
+        // Pines shed under their own crown only: a tighter, weaker splat, so a single one gets a ring and only a stand closes.
+        mc2terrain::splatForestMask(fields->coniferPositions(), params[0], params[1], 1.0f / params[2], kEdge, kEdge, 45.0f, conifers, 0.60f);
+        // a = how far leaves are blown (leaf trees only, about 2.5 crown radii), inverted: the one-channel mask then reads as none.
+        mc2terrain::splatForestMask(fields->leafTreePositions(), params[0], params[1], 1.0f / params[2], kEdge, kEdge, 150.0f, blown);
+        for (size_t i = 0; i < density.size(); ++i) {
+            all[4 * i] = density[i]; all[4 * i + 1] = leafy[i]; all[4 * i + 2] = conifers[i]; all[4 * i + 3] = static_cast<uint8_t>(255 - blown[i]);
+        }
+    }
+    const std::vector<uint8_t>& texels = species ? all : density;
+    if (!upload_sampled_image(s, s->forestMaskTexture, species ? VK_FORMAT_R8G8B8A8_UNORM : VK_FORMAT_R8_UNORM, kEdge, kEdge, texels.data(), texels.size())) {
         vlog("FOREST_MASK: upload failed; no forest floor this mission.");
         s->forestTreeVersionImported = fields->treeVersion();   // latch: no per-frame retry or log spam until the trees or atlas change
         s->forestParamsImported = params;
@@ -652,6 +669,31 @@ void import_forest_mask(TerrainIsland* s) {
     s->forestParamsImported = params;
     vlog("FOREST_MASK: %zu trees splatted into %dx%d (canopy %.0f wu).", fields->treePositions().size() / 2, kEdge, kEdge, kCanopyRadius);
     write_descriptors(s);
+}
+
+// FOREST-FLOOR: the litter array (GroundRockLook bit 32768). Absent -> the bit is cleared in the frame data.
+void import_litter(TerrainIsland* s) {
+    const auto* fields = gos_TerrainFieldStore();
+    const auto* litter = (fields && mc2::options::terrainImages()) ? &fields->litter() : nullptr;
+    if (!litter || !litter->image) {
+        if (s->litterTexture) { s->litterVersion = 0; s->litterTexture = {}; write_descriptors(s); }
+        return;
+    }
+    if (litter->version == s->litterVersion) return;
+    s->litterVersion = litter->version;
+    s->litterTexture = {};
+    write_descriptors(s);   // a refused array must not leave the last map's litter bound
+    const uint32_t side = static_cast<uint32_t>(litter->image->width);
+    RenderCore::TextureKey key;
+    key.source = RenderCore::makeTextureSourceId("terrain-litter", "bc7-array", litter->version);
+    key.format = litter->image->vkFormat; key.hints = gosHint_MipmapFilter0;
+    if (auto tex = mc2vk::getOrCreateEngineVulkanContext().textures().acquire(key, litter->image, {side, side, side, side}, litter->layers, true)) {
+        s->litterTexture = std::move(tex);
+        write_descriptors(s);
+        vlog("FOREST_FLOOR: imported the litter array %ux%u x%u layers.", side, side, litter->layers);
+    } else {
+        vlog("FOREST_FLOOR: the litter array was refused; no litter.");
+    }
 }
 
 void import_materials(TerrainIsland* s) {

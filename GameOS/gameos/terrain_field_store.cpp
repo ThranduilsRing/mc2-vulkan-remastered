@@ -216,8 +216,10 @@ bool TerrainFieldStore::setWaterShoreHeight(const float* heights, int width, int
     return true;
 }
 
-void TerrainFieldStore::setTreePositions(std::vector<float> xy) {
+void TerrainFieldStore::setTreePositions(std::vector<float> xy, std::vector<float> leafy, std::vector<float> conifers) {
     treeXY_ = std::move(xy);
+    leafXY_ = std::move(leafy);
+    coniferXY_ = std::move(conifers);
     treeVersion_ = nextVersion();
 }
 
@@ -323,9 +325,8 @@ bool TerrainFieldStore::setMaterialNormals(std::span<const RenderCore::KtxImage>
     return true;
 }
 
-bool TerrainFieldStore::setBakedDetail(std::span<const RenderCore::KtxImage> layers) {
-    bakedDetail_ = {};
-    if (layers.size() != 10 && layers.size() != 13) return false;   // 13: with the three stony-earth layers
+// The layers as one BC7 array image, level-major; null unless every layer is BC7 UNORM, square, the same size and mip-complete.
+static std::shared_ptr<RenderCore::KtxImage> stackBc7(std::span<const RenderCore::KtxImage> layers) {
     const auto& first = layers.front();
     int fullChain = 1;
     for (int edge = first.width; edge > 1; edge >>= 1) ++fullChain;
@@ -346,7 +347,7 @@ bool TerrainFieldStore::setBakedDetail(std::span<const RenderCore::KtxImage> lay
             if (mc2_diag::tagRequested("TERRAIN_FIELDS"))
                 MC2_LOG(Core, Warn, "[TERRAIN_FIELDS v1] rejected a baked ground-detail layer of {:d}x{:d}, format {:d}, {:d} mips",
                         mc2::fmt::as_i32(l.width), mc2::fmt::as_i32(l.height), mc2::fmt::as_u32(l.vkFormat), mc2::fmt::as_i32(l.mipCount));
-            return false;
+            return nullptr;
         }
     }
     auto array = std::make_shared<RenderCore::KtxImage>();
@@ -364,7 +365,24 @@ bool TerrainFieldStore::setBakedDetail(std::span<const RenderCore::KtxImage> lay
             array->pixels.insert(array->pixels.end(), begin, begin + static_cast<ptrdiff_t>(bytes));
         }
     }
+    return array;
+}
+
+bool TerrainFieldStore::setBakedDetail(std::span<const RenderCore::KtxImage> layers) {
+    bakedDetail_ = {};
+    if (layers.size() != 10 && layers.size() != 13) return false;   // 13: with the three stony-earth layers
+    auto array = stackBc7(layers);
+    if (!array) return false;
     bakedDetail_ = {std::move(array), static_cast<uint32_t>(layers.size()), nextVersion()};
+    return true;
+}
+
+bool TerrainFieldStore::setLitter(std::span<const RenderCore::KtxImage> layers) {
+    litter_ = {};
+    if (layers.size() != 4) return false;
+    auto array = stackBc7(layers);
+    if (!array) return false;
+    litter_ = {std::move(array), 4u, nextVersion()};
     return true;
 }
 

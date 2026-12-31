@@ -333,6 +333,9 @@ struct TerrainIsland : mc2vk::IslandState {
     mc2vk::ResidentTextureRef bakedDetailTexture;
     uint64_t      bakedDetailVersion = 0;            // field-store version of the baked array last imported
     bool          bakedDetailReady = false;
+    // FOREST-FLOOR: binding 9, the litter array.
+    mc2vk::ResidentTextureRef litterTexture;
+    uint64_t      litterVersion = 0;
     int           bakedEarthBase = -1;               // first of the stony-earth layers in that array, -1 = not loaded
     // CONCRETE-ROAD-PBR-DETAIL: binding 18, 2-layer RGBA8 array (0 pad concrete, 1 road asphalt): normal xy, roughness, AO.
     mc2vk::ResidentTextureRef concreteDetailTexture;
@@ -447,6 +450,7 @@ bool bind_static_shadow(TerrainIsland* s, const Mc2TerrainTier1Feed& feed);
 bool ensure_dummy_matnormal(TerrainIsland* s);
 void import_matnormal(TerrainIsland* s, const Mc2TerrainTier1Feed& feed);
 void import_baked_detail(TerrainIsland* s);
+void import_litter(TerrainIsland* s);
 bool ensure_dummy_concrete_detail(TerrainIsland* s);
 void import_concrete_detail(TerrainIsland* s);
 void import_grass_albedo(TerrainIsland* s);
@@ -547,7 +551,7 @@ struct TerrainPipelineBuild {
 };
 void terrain_fill_pipeline(TerrainPipelineBuild& b, const TerrainPipelineRecipe& recipe, const mc2::terrain::TerrainSpecKey* key, VkDriverId driver);
 // The terrain descriptor set (23 bindings), written once for the island and the registry.
-void terrain_set_bindings(VkDescriptorSetLayoutBinding (&b)[28]);
+void terrain_set_bindings(VkDescriptorSetLayoutBinding (&b)[29]);
 // True when the Slang (baked ground detail) terrain shaders are the first choice on this device.
 bool terrain_use_slang(bool shaderInt64);
 
