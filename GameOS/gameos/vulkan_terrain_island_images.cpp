@@ -671,26 +671,33 @@ void import_forest_mask(TerrainIsland* s) {
     write_descriptors(s);
 }
 
-// FOREST-FLOOR: the litter array (GroundRockLook bit 32768). Absent -> the bit is cleared in the frame data.
+// FOREST-FLOOR: the litter array (GroundRockLook bit 32768). Absent or still uploading -> the bit is cleared in the frame data.
 void import_litter(TerrainIsland* s) {
     const auto* fields = gos_TerrainFieldStore();
     const auto* litter = (fields && mc2::options::terrainImages()) ? &fields->litter() : nullptr;
     if (!litter || !litter->image) {
-        if (s->litterTexture) { s->litterVersion = 0; s->litterTexture = {}; write_descriptors(s); }
+        s->litterVersion = 0; s->litterPending = {};
+        if (s->litterTexture) { s->litterTexture = {}; write_descriptors(s); }
         return;
     }
-    if (litter->version == s->litterVersion) return;
+    if (litter->version == s->litterVersion) {
+        if (s->litterPending && mc2vk::getOrCreateEngineVulkanContext().textures().ready(s->litterPending.get())) {
+            s->litterTexture = std::move(s->litterPending);
+            write_descriptors(s);
+            vlog("FOREST_FLOOR: the litter array is resident and bound.");
+        }
+        return;
+    }
     s->litterVersion = litter->version;
-    s->litterTexture = {};
+    s->litterTexture = {}; s->litterPending = {};
     write_descriptors(s);   // a refused array must not leave the last map's litter bound
     const uint32_t side = static_cast<uint32_t>(litter->image->width);
     RenderCore::TextureKey key;
     key.source = RenderCore::makeTextureSourceId("terrain-litter", "bc7-array", litter->version);
     key.format = litter->image->vkFormat; key.hints = gosHint_MipmapFilter0;
     if (auto tex = mc2vk::getOrCreateEngineVulkanContext().textures().acquire(key, litter->image, {side, side, side, side}, litter->layers, true)) {
-        s->litterTexture = std::move(tex);
-        write_descriptors(s);
-        vlog("FOREST_FLOOR: imported the litter array %ux%u x%u layers.", side, side, litter->layers);
+        s->litterPending = std::move(tex);
+        vlog("FOREST_FLOOR: requested the litter array %ux%u x%u layers.", side, side, litter->layers);
     } else {
         vlog("FOREST_FLOOR: the litter array was refused; no litter.");
     }

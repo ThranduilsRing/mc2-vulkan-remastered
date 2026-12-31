@@ -259,7 +259,7 @@ struct TerrainIsland : mc2vk::IslandState {
     // (g_atlasGLTex). Sampled image + view + sampler; binding 2. Keyed by the GL tex
     // name so a re-built atlas (per-mission) re-imports.
     bool descriptorsDirty[mc2vk::kMaxFramesInFlight] = {};
-    std::array<VkImageView,7> boundTextures[mc2vk::kMaxFramesInFlight]{};
+    std::array<VkImageView,9> boundTextures[mc2vk::kMaxFramesInFlight]{};
     mc2vk::ResidentTextureRef colormapTexture;
     mc2vk::OwnedSampler     colormapSamp;
     float                   sampBias = 0.0f;   // mip bias the colormap / cement / matNormal / concreteDetail samplers were built with
@@ -334,7 +334,7 @@ struct TerrainIsland : mc2vk::IslandState {
     uint64_t      bakedDetailVersion = 0;            // field-store version of the baked array last imported
     bool          bakedDetailReady = false;
     // FOREST-FLOOR: binding 9, the litter array.
-    mc2vk::ResidentTextureRef litterTexture;
+    mc2vk::ResidentTextureRef litterTexture, litterPending;   // pending until the upload is resident
     uint64_t      litterVersion = 0;
     int           bakedEarthBase = -1;               // first of the stony-earth layers in that array, -1 = not loaded
     // CONCRETE-ROAD-PBR-DETAIL: binding 18, 2-layer RGBA8 array (0 pad concrete, 1 road asphalt): normal xy, roughness, AO.
@@ -451,6 +451,11 @@ bool ensure_dummy_matnormal(TerrainIsland* s);
 void import_matnormal(TerrainIsland* s, const Mc2TerrainTier1Feed& feed);
 void import_baked_detail(TerrainIsland* s);
 void import_litter(TerrainIsland* s);
+// The images a set must be written again for when their residency changes; the ground and the overlays share the sets and this list.
+inline std::array<VkImageView,9> watchedViews(const TerrainIsland* s) {
+    return {s->colormapTexture.view(), s->cementTexture.view(), s->shoreMaskTexture.view(), s->matNormalTexture.view(), s->materialTexture.view(),
+            s->macroGradientTexture.view(), s->staticVisibilityDummy.view(), s->forestMaskTexture.view(), s->litterTexture.view()};
+}
 bool ensure_dummy_concrete_detail(TerrainIsland* s);
 void import_concrete_detail(TerrainIsland* s);
 void import_grass_albedo(TerrainIsland* s);

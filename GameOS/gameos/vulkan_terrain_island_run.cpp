@@ -225,8 +225,8 @@ static int32_t loadGroundMask = -1;
 static int loadGroundSettings = 0;
 // The options the ground mask is worked out from; a preset change inside a mission changes them.
 static int groundSettings() {
-    return mc2::options::groundLook() | (mc2::options::snowLook() << 16) | (mc2::options::current().stockOverlayConcrete << 17)
-        | (mc2::options::terrainLadder(8) << 18) | (mc2::options::terrainImages() << 19) | (mc2::options::wornLook() << 20);
+    return mc2::options::groundLook() | (mc2::options::snowLook() << 17) | (mc2::options::current().stockOverlayConcrete << 18)
+        | (mc2::options::terrainLadder(8) << 19) | (mc2::options::terrainImages() << 20) | (mc2::options::wornLook() << 21);
 }
 // Birth/(re)init the island for the given scene target size, independent of any per-frame feed. Returns true when the parked island
 // is live (inited, not disabled). Factored out of run() so the LOD loop can prepare the island before deciding to skip LOD0.
@@ -1393,7 +1393,7 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     { ZoneScopedN("VKIsl.Terrain.BindMoverShadow"); mc2_hitch2::Scope hs("terrain.bind_mover_shadow"); moverBound = mc2vk::bindMoverShadowDescriptors(s->device,s->set[par],&s->moverStamp[par]); }
     if (!moverBound) { setFallback("mover_receiver_unavailable"); s->disabled=true; return 0; }
     if (!bind_environment(s,par)) { setFallback("environment_slice_unavailable"); s->disabled=true; return 0; }
-    const std::array<VkImageView,7> views{s->colormapTexture.view(),s->cementTexture.view(),s->shoreMaskTexture.view(),s->matNormalTexture.view(),s->materialTexture.view(),s->macroGradientTexture.view(),s->staticVisibilityDummy.view()};
+    const auto views = watchedViews(s);
     if (s->descriptorsDirty[par] || s->boundTextures[par]!=views) {
         ZoneScopedN("VKIsl.Terrain.WriteDescriptors"); mc2_hitch2::Scope hs("terrain.write_descriptors");
         write_descriptors(s,static_cast<int>(par)); s->boundTextures[par]=views;
