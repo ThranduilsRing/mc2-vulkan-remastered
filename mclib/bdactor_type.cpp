@@ -20,8 +20,6 @@
 #include "../RenderCore/PropLodState.h"
 #include "../RenderCore/TreeCanopy.h"
 
-extern char missionName[];
-
 // The model's name for the MC2_TREE_HIDE diagnostic: its appearance and source path (empty when the record is unknown).
 static std::string lodModelName(const ModelOverrideRecord* rec)
 {
@@ -516,7 +514,7 @@ void BldgAppearanceType::init (mc2::czstring fileName)
 			mc2::fmt::print_err("[MODOVERRIDE] building '{}': user assets take priority over bundled kit\n", fileName);
 		if (ov && !userOverridesKit)
 		{
-			const std::string condName = ModelOverrideRegistry::instance().selectedCondition(missionName, bldgBaseName);
+			const std::string condName = ModelOverrideRegistry::instance().selectedCondition(mc2::canopy::currentMission, bldgBaseName);
 			const ModelOverrideCondition* cond = ov->condition(condName);
 			const std::string& intactSrc = cond ? cond->intact.sourceRelPath : ov->sourceRelPath;
 			const ModelOverrideChain& destroyed = (cond && cond->destroyed.present()) ? cond->destroyed : ov->destroyed;
@@ -909,7 +907,7 @@ void TreeAppearanceType::init (mc2::czstring fileName)
         const bool leavesOn = mc2::options::newTrees(options), packMounted = LookupModOwner("data/tgl/1024/a_canopy_tc1_1.tga") != nullptr;
         const bool newTrees = leavesOn && packMounted;
         if (leavesOn && mc2::canopy::available && !InEditor && ov && (packMounted || !ov->fromTreePack()) &&
-            ModelOverrideRegistry::instance().selectedCondition(missionName, treeBaseName).empty())
+            ModelOverrideRegistry::instance().selectedCondition(mc2::canopy::currentMission, treeBaseName).empty())
             canopy = ModelOverrideRegistry::readCanopy(*ov, mc2::canopy::currentMission);
         // The pack holds the kinds that can be drawn from a few shared twigs: five conifers, one broadleaf tree and one oak. They stand in for every other
         // living broadleaf tree at that tree's height. Drawing only: the stock shape keeps its place in the simulation.
@@ -957,7 +955,7 @@ void TreeAppearanceType::init (mc2::czstring fileName)
                     const auto& registry = ModelOverrideRegistry::instance();
                     const auto* other = registry.resolve("tree", name.c_str());
                     if (other && other->manifestDir == ov->manifestDir && other->canopyOnly &&
-                        registry.selectedCondition(missionName, other->appearanceName).empty())
+                        registry.selectedCondition(mc2::canopy::currentMission, other->appearanceName).empty())
                         add(*other, registry.readCanopy(*other, mc2::canopy::currentMission), 1);
                 }
                 const auto& profile = mc2::canopy::species[canopy->kind];
@@ -966,7 +964,7 @@ void TreeAppearanceType::init (mc2::czstring fileName)
                     const auto& registry = ModelOverrideRegistry::instance();
                     const auto* other = registry.resolve("tree", profile.alternate.data());
                     if (other && other->manifestDir == ov->manifestDir && other->canopyOnly &&
-                        registry.selectedCondition(missionName, other->appearanceName).empty())
+                        registry.selectedCondition(mc2::canopy::currentMission, other->appearanceName).empty())
                         add(*other, registry.readCanopy(*other, mc2::canopy::currentMission), 1);
                 }
             } else {
@@ -983,7 +981,7 @@ void TreeAppearanceType::init (mc2::czstring fileName)
             variants = ModelOverrideRegistry::instance().resolveSnags(treeBaseName);
         if (!packMounted && !variants.empty() && variants.front().levels[0]->fromTreePack()) variants.clear();
         if (variants.empty() && (!ov || (!canopy && ov->manifestDir == "data/model_overrides")))
-            variants = ModelOverrideRegistry::resolveTreeMaker(fileName, treeBaseName, missionName);
+            variants = ModelOverrideRegistry::resolveTreeMaker(fileName, treeBaseName, mc2::canopy::currentMission);
         // Tree Maker's broadleaf trees (oversized dark leaves) are never drawn. They still answer the radius question below, so the simulation is unchanged.
         const bool withheld = !variants.empty() && std::string_view(variants.front().levels[0]->appearanceName).starts_with("broadleaf_");
         if (withheld) variants.clear();
@@ -1043,7 +1041,7 @@ void TreeAppearanceType::init (mc2::czstring fileName)
             bool probeImports = false;
             const bool probe = options.restoredLeaves || withheld;
             if (treeMakerEligible && probe)
-                for (const auto& variant : ModelOverrideRegistry::resolveTreeMaker(fileName, treeBaseName, missionName, true)) {
+                for (const auto& variant : ModelOverrideRegistry::resolveTreeMaker(fileName, treeBaseName, mc2::canopy::currentMission, true)) {
                     bool all = true;
                     for (size_t lod = 0; lod < 4 && all; ++lod) {
                         TG_TypeMultiShape probe;
@@ -1059,7 +1057,7 @@ void TreeAppearanceType::init (mc2::czstring fileName)
             treeMakerMeshHash = (treeMakerMeshHash ^ c) * 16777619u;
 		if (treeMakerChains.empty() && ov)
 		{
-            const std::string conditionName = ModelOverrideRegistry::instance().selectedCondition(missionName, treeBaseName);
+            const std::string conditionName = ModelOverrideRegistry::instance().selectedCondition(mc2::canopy::currentMission, treeBaseName);
             const auto* condition = ov->condition(conditionName);
             const auto& source = condition ? condition->intact.sourceRelPath : ov->sourceRelPath;
             const auto& lods = condition ? condition->intact.lods : ov->lods;

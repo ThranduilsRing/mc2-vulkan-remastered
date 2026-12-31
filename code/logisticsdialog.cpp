@@ -893,7 +893,7 @@ bool isCorrectVersionCampaignSave(std::string_view path)
 
 bool validateSaveFileForLoad(std::string_view path)
 {
-	if ( path.size() >= 1024 || !isCorrectVersionCampaignSave( path ) )
+	if ( !isCorrectVersionCampaignSave( path ) )
 		return false;
 	FitIniFile file;
 	if ( NO_ERR != file.open( std::string( path ).c_str(), READ, 50, true ) )
@@ -1214,7 +1214,7 @@ void LogisticsSaveDialog::update()
 				aListItem* pItem = gameListBox.GetItem( 0 );
 				if ( pItem )
 				{
-					pItem->select();
+					gameListBox.SelectItem( 0 );
 					const char* itemText = (static_cast<aTextListItem*>(pItem))->getText();
 					if ( hasDefsEditBox() )
 						setDefsEditText( kSvEditKey, itemText ? itemText : "" );
@@ -1222,6 +1222,7 @@ void LogisticsSaveDialog::update()
 						edits[0].setEntry( itemText );
 					selectedName = mc2::str::from_c( ( (static_cast<aLocalizedListItem*>(pItem))->getHiddenText() ) );
 				}
+				updateMissionInfo();
 
 		}
 		else if ( NO == LogisticsOKDialog::instance()->getStatus() )
@@ -1385,6 +1386,8 @@ void LogisticsSaveDialog::updateMissionInfo()
 
 	if ( selectedName.empty() )
 	{
+		setDefsElementText( kSvInfoKey, "" );
+		textObjects[2].setText( "" );
 		setDefsElementTextureNode( kSvMapKey, 0 );
 		statics[MAP_STATIC].setColor( 0 );
 		return;
@@ -1421,7 +1424,10 @@ void LogisticsSaveDialog::updateMissionInfo()
 
 		if ( NO_ERR == file.readIdString( "MissionFileName", tmp, 255 ) )
 		{
-			long textureHandle = MissionBriefingScreen::getMissionTGA( tmp, true );
+			mc2::campaign_preview::Plan plan;
+			if ( !mod.empty() && mod != PlayerFrontEnd::activeModId() )
+				plan = mc2::campaign_preview::missionPlan( "mods", mod, tmp );
+			long textureHandle = MissionBriefingScreen::getMissionTGA( tmp, true, plan.hasSource() ? &plan : nullptr );
 
 			setDefsElementTextureNode( kSvMapKey, textureHandle );
 			statics[MAP_STATIC].setTexture( textureHandle );

@@ -162,12 +162,12 @@ void MechBayScreen::update()
 					bool freeName = false;
 					for ( int n = 0; n < 1000 && !freeName; ++n )
 					{
-						path.init( savePath, std::format( "rules-switch-{}", n ).c_str(), ".fit" );
+						path.init( savePath, std::format( "rules-switch-{}", n ).c_str(), ".fit", true );
 						std::error_code existsError;
 						freeName = !std::filesystem::exists( static_cast<const char*>( path ), existsError ) && !existsError;
 					}
 					FitIniFile file;
-					bool written = freeName && NO_ERR == file.create( path ) && LogisticsData::instance->save( file ) == 0;
+					bool written = freeName && NO_ERR == file.createWithCase( path ) && LogisticsData::instance->save( file ) == 0;
 					if ( written )
 					{
 						file.close();

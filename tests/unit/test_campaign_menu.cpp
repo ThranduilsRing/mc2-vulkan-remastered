@@ -81,7 +81,7 @@ TEST_CASE("campaign menu/a campaign whose declared pack folder is gone names it 
     // A release marker counts only while the archive it names is on disk, whatever data/ holds.
     std::ofstream(root / "mw4_objects" / ".release-packs") << "mod.mc2pak\npaks/shared-1.mc2pak\n";
     CHECK(mc2::mods::missingNeed(root, "camp") == "mw4_objects");
-    std::ofstream(root / "mw4_objects" / "mod.mc2pak") << "x";
+    std::ofstream(root / "mw4_objects" / "Mod.MC2PAK") << "x";
     const auto paks = root / "paks";
     CHECK(mc2::mods::missingNeed(root, "camp", paks) == "mw4_objects");   // the shared archive it names is still gone
     fs::create_directories(paks);

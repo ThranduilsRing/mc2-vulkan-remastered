@@ -866,6 +866,7 @@ long GroundVehicle::init (FitIniFile* vehicleFile)
 			case COMPONENT_FORM_SENSOR:
 				sensor = curItem;
 				sensorSystem = SensorManager->newSensor();
+				if (!sensorSystem) break;
 				sensorSystem->setOwner(this);
 				sensorSystem->setRange(MasterComponent::masterList[inventory[sensor].masterID].getSensorRange());
 				break;

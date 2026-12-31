@@ -179,7 +179,11 @@ bool lockedBase(std::size_t i) { return i >= kBuiltins && ((!campaignBase.empty(
 // The packs the mechs and vehicles of the running campaign's company come from (begin). Such a pack cannot be switched off: a reload without it drops them.
 std::set<std::string> ownedPacks;
 bool lockedOwned(std::size_t i, std::string_view mods) {
-	return i >= kBuiltins && mc2::mods::selected(mods, modId(i)) && std::ranges::any_of(ownedPacks, [&](const auto& pack) { return mc2::inventory_restore::samePack(pack, modId(i)); });
+	if ( i < kBuiltins || !mc2::mods::selected(mods, modId(i)) ) return false;
+	const auto& addon = addons()[i - kBuiltins];
+	return std::ranges::any_of(ownedPacks, [&](const auto& pack) {
+		return mc2::inventory_restore::samePack(pack, addon.id) || addon.managed.contains(pack);
+	});
 }
 }  // namespace
 
@@ -303,7 +307,7 @@ void GameRulesDialog::begin( const mc2::rules::GameRules& start, bool campaignSt
 	setDefsElementVisible( "game.mcl_gamerules.button.defaults", !oneControl );
 	setDefsElementDisabled( "game.mcl_gamerules.button.defaults", oneControl );
 	barFocus = barLit = false;
-	focusRow = -1;
+	if ( fromOptions ) focusRow = -1;
 	barSeen = working;
 	setDefsElementText( "game.mcl_gamerules.button.advanced", fromOptions ? "FINE TUNING" : "ADVANCED" );
 	refreshRows();
@@ -642,9 +646,12 @@ int GameRulesDialog::handleMessage( unsigned long, unsigned long who )
 	}
 	else if ( who == kLaunch || who == YES )
 	{
-		const auto addons = mc2::mods::catalogue("mods");
-		for ( const auto& addon : addons )
-			if ( mc2::mods::selected(working.mods, addon.id) && !mc2::mods::conflict(addon, addons, working.mods).empty() ) return 0;
+		if ( !inCampaign || mc2::mods::layerSelectionDiffers(working.mods, LogisticsData::instance->rules().mods) )
+		{
+			const auto addons = mc2::mods::catalogue("mods");
+			for ( const auto& addon : addons )
+				if ( mc2::mods::selected(working.mods, addon.id) && !mc2::mods::conflict(addon, addons, working.mods).empty() ) return 0;
+		}
 		// Mark an explicit empty choice so the next campaign does not substitute its defaults.
 		if ( working.mods.empty() ) working.mods = "-";
 		// AMMUNITION is a preference, not a rule: it applies on ACCEPT only, like the rows, and is saved with the options.
@@ -820,10 +827,10 @@ void GameRulesDialog::update()
 	{
 		float vx, vy, vw, vh, vu;
 		const bool over = barRect( vx, vy, vw, vh, vu ) && mc2::dropdown::contains( Area{ vx, vy, vw, vh }, mouse.x, mouse.y );
-		if ( over )
+		if ( over && userInput->isLeftClick() )
 		{
 			barFocus = showFocus = modsLit = false;
-			if ( !listWasOpen && userInput->isLeftClick() ) flipVanilla();
+			if ( !listWasOpen ) flipVanilla();
 		}
 		barLit = over || ( barFocus && showFocus );
 	}
@@ -1266,7 +1273,7 @@ void GameRulesDialog::drawAdvancedBody( float s )
 				advancedNotice = "Could not read " + entry.path().filename().string();
 				continue;
 			}
-			rules::GameRules loaded = working;
+			rules::GameRules loaded{};
 			std::vector<std::string> changed, problems;
 			rules::applyModRulesText( loaded, text.str(), changed, problems );
 			const std::string keepMods = working.mods;

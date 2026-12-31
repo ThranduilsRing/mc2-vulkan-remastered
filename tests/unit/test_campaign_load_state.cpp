@@ -484,7 +484,7 @@ TEST_CASE("campaign skip (1196): Go on never calls setMissionCompleted, and the 
     CHECK(ask.find("LogisticsData::instance->skipLostMission()") != std::string::npos);
     CHECK(ask.find("missionResults->afterWin=true;") != std::string::npos);          // the autosave of a win's name, not _retry (1189)
     CHECK(ask.find("setMissionCompleted(") == std::string::npos);
-    CHECK(lg.find("if(skipAskOpen)LogisticsOKDialog::instance()->render();") != std::string::npos);
+    CHECK(lg.find("if(skipAskOpen||closeAsk!=CloseAsk::None)LogisticsOKDialog::instance()->render();") != std::string::npos);
 }
 
 namespace {
@@ -537,9 +537,11 @@ TEST_CASE("campaign playthrough (1789): two starts of one campaign both keep the
     CHECK((alphaAgain.name == first.name && alphaAgain.overwrite));
     CHECK(folder.files.size() == 2);
 
-    AutosaveFolder old;   // a save from before the id: the game loaded from it goes on writing the same file
+    AutosaveFolder old;
     old.save("", "Old");
     const auto again = old.save("", "Old2");
-    CHECK((again.name == "auto m1" && again.overwrite));
+    CHECK_FALSE(again.overwrite);
+    CHECK(again.name != "auto m1");
+    CHECK(old.files["auto m1"].find("\"Old\"") != std::string::npos);
     CHECK(old.save(alpha, "New").name != "auto m1");
 }

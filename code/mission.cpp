@@ -1663,6 +1663,12 @@ long Mission::setObjectiveType (long objectiveNum, ObjectiveType type)
 	if (auto* goal = homeObjective(objectiveNum); goal && type <= SecondaryGoal) {
 		Team::home->numPrimaryObjectives += (type == PrimaryGoal) - (goal->Priority() == 1);
 		goal->Priority(static_cast<int>(type) + 1);
+		int primary = 0, secondary = 0;
+		for (auto* item : Team::home->objectives) {
+			const int ordinal = item->Priority() == 1 ? ++primary : ++secondary;
+			if (item->DisplayMarker() == NUMERIC)
+				item->showScriptMarker(item->MarkerX(), item->MarkerY(), ordinal);
+		}
 	}
 	return(NO_ERR);
 }	

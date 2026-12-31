@@ -243,6 +243,29 @@ TEST_CASE("campaign results use the completed mission's salvage and pilot review
     CHECK_FALSE(info.skipPilotReview());
 }
 
+TEST_CASE("campaign advancement skips locked missions before and across a stage boundary") {
+    LogisticsMissionInfo info;
+    info.groupCount = 2;
+    info.groups = std::make_unique<LogisticsMissionInfo::MissionGroup[]>(2);
+    for (int i = 0; i < 2; ++i) {
+        auto& group = info.groups[i];
+        group.numberToBeCompleted = 2;
+        for (const char* name : {"locked", "first", "last"}) {
+            auto m = std::make_unique<LogisticsMissionInfo::MissionInfo>();
+            m->fileName = name;
+            m->hidden = group.infos.empty();
+            m->mandatory = i == 1;
+            group.infos.push_back(std::move(m));
+        }
+    }
+    info.currentMission = 1;
+    info.setMissionComplete();
+    CHECK(info.getCurrentMission() == "last");
+    info.setMissionComplete();
+    CHECK(info.getCurrentMission() == "first");
+    CHECK(info.currentStage == 1);
+}
+
 TEST_CASE("campaign places: the stage being played answers, even when it names no places") {
     LogisticsMissionInfo info;
     info.groupCount = 2;
@@ -274,6 +297,11 @@ TEST_CASE("solo mission loads the player's lance: logistics is played, not quick
     CHECK(info.isSingleMission());
     CHECK(info.startedAsSolo());
     CHECK_FALSE(info.skipLogistics());
+    CHECK(info.getCurrentDropWeight() == 200);
+    writeFit("lmi_solo_mission", "[MissionSettings]\r\nst MissionName = \"Honor Guard\"\r\nst Blurb2 = \"b\"\r\n");
+    info.setSingleMission("lmi_solo_mission");
+    CHECK(info.getCurrentDropWeight() == 300);
+    CHECK(info.getCBills() == 460000);
 
     std::snprintf(missionPath, sizeof saved, "%s", saved);
     std::remove(path.c_str());

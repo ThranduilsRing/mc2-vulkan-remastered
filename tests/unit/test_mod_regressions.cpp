@@ -34,6 +34,17 @@ TEST_CASE("mod mount order agrees with first-wins VFS including duplicate env de
     CHECK(order == std::vector<std::string>{"mods/kit", "mods/shared", "mods/exodus"});
 }
 
+TEST_CASE("model overrides include nested dependencies below their parent") {
+    ModFixture fixture;
+    std::filesystem::create_directories(fixture.root / "mods/parent");
+    fixture.write("mods/parent/mod.json", R"({"dependencies":["hidden"]})");
+    const auto previous = std::filesystem::current_path();
+    std::filesystem::current_path(fixture.root);
+    const auto order = modelOverrideMountOrder("campaign", "", {"parent"});
+    std::filesystem::current_path(previous);
+    CHECK(order == std::vector<std::string>{"mods/hidden", "mods/parent", "mods/campaign"});
+}
+
 TEST_CASE("model merge keeps unrelated entries and provider-relative sources") {
     ModFixture fixture;
     const auto path = fixture.write("models.json", model);

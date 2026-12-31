@@ -229,6 +229,7 @@ long SalvageMechScreen::vehicleRowCount()
 
 void SalvageMechScreen::init(FitIniFile* file)
 {
+	s_refusedClick = false;
 	LogisticsScreen::init( *file, "SalvageAreaStatic", "SalvageAreaText", "SalvageAreaRect",
 		"SalvageAreaButton" );
 	

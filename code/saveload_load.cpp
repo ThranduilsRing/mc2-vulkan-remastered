@@ -618,6 +618,9 @@ void Mission::loadWeatherCamera(MissionLoadFrame& f) {
 	eye->allowTimeOfDay = true;   // as on the fresh-load path (mission_init_load.cpp): a sidecar timeOfDay curve must survive a quickload
 	result = eye->init(&missionFile);
 	gosASSERT(result == NO_ERR);
+	float scale = 0;
+	if (missionFile.seekBlock("Cameras") == NO_ERR && missionFile.readIdFloat("NewScale", scale) == NO_ERR && scale >= 0 && scale <= 1)
+		eye->zoomValue(Camera::AltitudeMinimum + (1.0f - scale) * eye->getMaximumCameraAltitude());
 	eye->inMovieMode = false;
 
 	loadProgress = 96.0;
@@ -917,10 +920,12 @@ void Mission::loadActivateAndFinalize() {
 	const glm::vec3 savedCameraPosition = eye->getPosition();
 	const float savedPitch = eye->getProjectionAngle();
 	const float savedYaw = eye->getCameraRotation();
+	const float savedAltitude = eye->getCameraAltitude();
 	eye->activate();
 	eye->setPosition(savedCameraPosition,false);
 	eye->setCameraRotation(savedYaw, savedYaw);
 	eye->tiltValue(savedPitch);
+	eye->zoomValue(savedAltitude);
 	eye->update();
 	loadProgress = 100.f;
 

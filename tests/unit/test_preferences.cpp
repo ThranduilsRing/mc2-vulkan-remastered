@@ -448,6 +448,17 @@ TEST_CASE("Atomic write/ruleset seam writes today's bytes and never touches the 
     CHECK(countFiles(".") == 2);
 }
 
+TEST_CASE("Atomic write/CPrefs an unreadable file cannot be replaced with defaults") {
+    ScratchDirectory scratch;
+    fs::create_directory("options.cfg");
+    CPrefs settings;
+    CHECK(settings.load() != 0);
+    fs::rename("options.cfg", "unreadable");
+    std::ofstream("options.cfg") << "original";
+    CHECK_FALSE(settings.save().has_value());
+    CHECK(slurp("options.cfg") == "original");
+}
+
 TEST_CASE("Atomic write/CPrefs commit keeps options.cfg through an interrupted replace and retries cleanly") {
     ScratchDirectory scratch;
     const auto originalRuntime = mc2::options::runtimePreferences();

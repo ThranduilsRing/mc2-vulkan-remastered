@@ -19,3 +19,26 @@ TEST_CASE("mover ammo rules/saved bin links only to a matching pool") {
     CHECK(relinkBin(1, 2, 99, id) == 1);
     CHECK(relinkBin(5, 2, 20, id) == 1);
 }
+
+TEST_CASE("mover ammo rules/refit pays for a whole round and restores its explosive bin") {
+    struct { int masterId, curAmount, maxAmount; } pool{4, 0, 10};
+    struct Bin { int masterID, amount, startAmount, ammoIndex; bool disabled; };
+    Bin bins[] = {{4, 0, 10, -1, true}, {5, 0, 10, 1}, {4, 0, 10, -1}};
+    const auto cycle = [&](float& points) { mc2::mover_ammo::rearm(pool, 0, std::span<Bin>(bins), 0.5f, 1, points); };
+    float points = 3;
+    cycle(points);
+    CHECK(points == 1);
+    CHECK(pool.curAmount == 1);
+    CHECK(bins[2].amount == 1);
+    CHECK(bins[2].ammoIndex == 0);
+    CHECK(bins[0].amount == 0);
+    CHECK(bins[1].amount == 0);
+    cycle(points);
+    CHECK(points == 1);
+    CHECK(pool.curAmount == 1);
+    bins[2].disabled = true;
+    points = 4;
+    mc2::mover_ammo::rearm(pool, 0, std::span<Bin>(bins), 1.5f, 1, points);
+    CHECK(points == 4);
+    CHECK(pool.curAmount == 1);
+}

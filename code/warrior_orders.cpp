@@ -506,7 +506,7 @@ long MechWarrior::orderAttackPoint (bool unitOrder, long origin, glm::vec3 locat
 	bool pursue = ((params & TACORDER_PARAM_PURSUE) != 0);
 	bool jump = ((params & TACORDER_PARAM_JUMP) != 0);
 
-	{	// Player stance applies to point attacks as it does to object attacks (orderAttackObject); hold-position fire stays as ordered.
+	if (origin != ORDER_ORIGIN_COMMANDER) { // Scripted turns use point attacks without pursuit.
 		const auto stanced = mc2::stance::apply(mc2::stance::getFor(index, onHomeTeam(), mc2::net::active()), {range, pursue});
 		range = stanced.range;
 		pursue = stanced.pursue;

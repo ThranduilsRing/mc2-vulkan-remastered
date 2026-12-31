@@ -1035,6 +1035,7 @@ void GroundVehicle::Load (GroundVehicleData *data)
 	 && static_cast<long>(inventory[sensor].masterID) < MasterComponent::numComponents)
 	{
 		sensorSystem = SensorManager->newSensor();
+		if (!sensorSystem) return;
 		sensorSystem->setOwner(this);
 		sensorSystem->setRange(MasterComponent::masterList[inventory[sensor].masterID].getSensorRange());
 		SensorManager->addTeamSensor(teamId, sensorSystem);

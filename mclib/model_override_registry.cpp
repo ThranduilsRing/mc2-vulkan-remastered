@@ -495,6 +495,8 @@ const ModelOverrideRecord* ModelOverrideRegistry::resolveBuilding(mc2::czstring 
     return tree && !tree->canopyOnly ? tree : nullptr;
 }
 
+static std::vector<std::string> activeModJsonDeps(std::string_view activeMod);
+
 std::vector<std::string> modelOverrideMountOrder(std::string_view activeMod, std::string_view envDeps,
                                                  const std::vector<std::string>& modJsonDeps) {
     // mclib/vfs.cpp InitModSearchPaths: deps = mod.json deps, then MC2_MOD_DEPS (comma/semicolon, highest-priority-first),
@@ -508,6 +510,7 @@ std::vector<std::string> modelOverrideMountOrder(std::string_view activeMod, std
         if (!d.empty() && d != mc2::mods::kChosenPacks && std::find(deps.begin(), deps.end(), d) == deps.end()) deps.push_back(d);
         i = j + 1;
     }
+    mc2::mods::expandDependencies(deps, activeModJsonDeps);
     std::vector<std::string> out;
     for (auto it = deps.rbegin(); it != deps.rend(); ++it)
         if (*it != activeMod) out.push_back("mods/" + *it);

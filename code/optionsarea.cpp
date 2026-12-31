@@ -2848,7 +2848,7 @@ void OptionsGamePlay::begin()
 	helpTextArrayID = 2;
 	colorTab = 0;
 	reset(prefs);
-	if (LogisticsData::instance && !MPlayer && !mc2::net::active()) {
+	if (LogisticsData::instance && LogisticsData::instance->campaignChosen && !MPlayer && !mc2::net::active()) {
 		aiChoice = LogisticsData::instance->rules().ai;
 		setDefsElementText("game.mcl_optionsgameplay.button.ai", aiButtonText(aiChoice));
 	}

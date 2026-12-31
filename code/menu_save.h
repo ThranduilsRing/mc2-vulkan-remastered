@@ -124,7 +124,7 @@ inline std::string variantName(std::string_view typed, size_t maxLen, const std:
 }
 
 // The playthrough the running campaign belongs to, kept in the "Playthrough" key of its saves' [General] block. A new campaign gets a new
-// id; a load takes the save's. A save from before the key has none: its playthrough stays "" and goes on writing the files it always wrote.
+// id. A load keeps the saved id or starts a new one for a legacy save.
 inline std::string campaignPlaythrough;
 
 inline std::string newPlaythroughId()
@@ -161,7 +161,7 @@ AutosaveTarget autosaveName(std::string base, bool won, std::string_view running
         const AutosaveOwner o = readOwner( name );
         if ( o.error ) return {};
         if ( !o.present ) return { name, false };
-        if ( o.marked && !o.mod.empty() && o.mod == runningMod && stemOf( o.campaign ) == runningStem && o.playthrough == runningPlaythrough )
+        if ( !runningPlaythrough.empty() && o.marked && !o.mod.empty() && o.mod == runningMod && stemOf( o.campaign ) == runningStem && o.playthrough == runningPlaythrough )
             return { name, true };
         name = n == 1 ? suffixed : suffixed + "_" + std::to_string( n );
     }

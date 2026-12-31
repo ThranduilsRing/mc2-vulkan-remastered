@@ -232,7 +232,11 @@ void LogisticsData::applyExtra( const std::vector<LogisticsMech*>& entries )
 	// No slot in a legacy save: keep the deployment inferred from its pilots.
 	for ( const auto& [i, slot] : extra.slots )
 		if ( i < std::ssize( entries ) && entries[i] && !footHidden( entries[i]->getVariant() ) )
+		{
 			entries[i]->setForceGroup( slot );
+			if ( slot && isVehicleUnit( entries[i] ) && !entries[i]->getPilot() )
+				entries[i]->setPilot( getVehiclePilot() );
+		}
 	int skipped = extra.bad;
 	for ( const MechRow& row : extra.mechs )
 	{

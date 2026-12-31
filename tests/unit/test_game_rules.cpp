@@ -624,6 +624,8 @@ TEST_CASE("game rules: campaign mod conflicts and campaign-only ladder selection
     CHECK(mc2::mods::conflict(linked[4], linked, "first").empty());
     CHECK(mc2::mods::dependencies("first,shared,hires", "", linked) == "hires");
     CHECK(mc2::mods::dependencies("first,shared,hires", "visual", linked) == "visual,shared,hires");
+    std::ofstream(root / "visual/mod.json") << R"({"dependencies":["shared","second","shared"]})";
+    CHECK(mc2::mods::dependencies("", "visual", mc2::mods::catalogue(root)) == "visual,shared,second");
     fs::remove_all(root);
 }
 

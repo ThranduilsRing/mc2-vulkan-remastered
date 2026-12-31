@@ -614,28 +614,43 @@ void MainMenu::setDrawBackground( bool bNewDrawBackground )
 }
 
 // The mod layers a campaign save was made under (mounted in this session before it loads).
-static PlayerFrontEnd::ModLayers saveLayers( FitIniFile& file )
+static PlayerFrontEnd::ModLayers saveLayers( FitIniFile& file, mc2::rules::GameRules rules )
 {
-	char mod[256] = {}, deps[1024] = {};
-	const bool recorded = file.seekBlock( "General" ) == NO_ERR && file.readIdString( "ActiveMod", mod, sizeof(mod) - 1 ) == NO_ERR &&
-		file.readIdString( "ModDeps", deps, sizeof(deps) - 1 ) == NO_ERR;
+	char mod[256] = {}, deps[2048] = {};
+	const bool recorded = file.seekBlock( "General" ) == NO_ERR && file.readIdString( "ActiveMod", mod, sizeof(mod) ) == NO_ERR &&
+		file.readIdString( "ModDeps", deps, sizeof(deps) ) == NO_ERR;
 	// An older save names its packs only through the legacy rules migration (no Mods key): load it under the layers those rules need.
-	const auto rules = mc2::rules::readFit( file, mc2::rules::legacyCampaignMods );
+	mc2::rules::migrateLegacyMods( rules, mc2::rules::legacyCampaignMods() );
 	return { PlayerFrontEnd::saveLoadMod( recorded, mod, PlayerFrontEnd::activeModId() ),
 		mc2::mods::dependencies( PlayerFrontEnd::loadModField( deps ), rules.mods, mc2::mods::catalogue( "mods" ) ) };
 }
 
 static std::expected<void, long> loadCampaignSave(FitIniFile& file, Mechlopedia*& mechlopedia)
 {
-	const auto layers = saveLayers(file);
-	// A campaign whose declared packs are not all installed starts or resumes incomplete (the mount skips them): refuse before anything is mounted.
-	if (!layers.mod.empty())
-		if (auto missing = mc2::mods::missingNeed("mods", layers.mod); !missing.empty())
-		{
-			MC2_LOG(Io, Error, "campaign save: campaign '{}' needs pack '{}', which is not installed; refusing the load, the save is unchanged", layers.mod, missing);
-			missingPackName() = std::move(missing);
-			return std::unexpected(CAMPAIGN_SAVE_PACK_MISSING);
-		}
+	const auto recordedRules = mc2::rules::readFit(file);
+	const auto layers = saveLayers(file, recordedRules);
+	// Old saves inherit the current defaults. Only check explicitly recorded add-ons.
+	auto missingPack = []( const std::string& id ) {
+		std::error_code ec;
+		const auto dir = std::filesystem::path("mods") / id;
+		bool marked = false;
+		if ( !std::filesystem::is_directory(dir, ec) || !mc2::mods::markerPayloadThere(dir, "paks", marked) ) return id;
+		return mc2::mods::missingNeed("mods", id);
+	};
+	std::string missing;
+	if ( !layers.mod.empty() ) missing = missingPack(layers.mod);
+	for ( const auto& id : mc2::mods::split(recordedRules.mods) )
+	{
+		if ( !missing.empty() ) break;
+		if ( id.starts_with('@') || mc2::mods::autoPack(id) || mc2::mods::compatBase(id) || id == "compat-core" ) continue;
+		missing = missingPack(id);
+	}
+	if ( !missing.empty() )
+	{
+		MC2_LOG(Io, Error, "campaign save: missing pack '{}', refusing the load", missing);
+		missingPackName() = std::move(missing);
+		return std::unexpected(CAMPAIGN_SAVE_PACK_MISSING);
+	}
 	const PlayerFrontEnd::ModLayers previous{PlayerFrontEnd::activeModId(), PlayerFrontEnd::activeModDeps()};
 	const ModSwitchLoad load("save_load.mount");
 	if (layers != previous)
@@ -657,6 +672,18 @@ static std::expected<void, long> loadCampaignSave(FitIniFile& file, Mechlopedia*
 	}
 	modSwitchStage("save_load.campaign");
 	const auto loaded = LogisticsData::instance->load(file);
+	if ( loaded && LogisticsData::instance->career.active() && !mc2::rules_switch::state().repairLoad )
+	{
+		// A copy must not inherit another company's local hub or quicksave slot.
+		auto& data = *LogisticsData::instance;
+		std::error_code ec;
+		if ( !file.getFilename() || !std::filesystem::equivalent( std::filesystem::u8path(file.getFilename()),
+				std::filesystem::u8path(data.careerSaveFile()), ec ) )
+		{
+			data.career.saveName.clear();
+			data.hubSavePath();
+		}
+	}
 	if (loaded) mc2::career::previewNotice().clear();
 	return loaded;
 }
@@ -1040,15 +1067,16 @@ void MainMenu::update()
 			mc2::rules_switch::state().repairLoad = false;
 			file.close();
 		}
-		std::error_code removeError;
-		std::filesystem::remove( name, removeError );   // scratch: never left in the Load list
 		if ( loaded )
 		{
+			std::error_code removeError;
+			std::filesystem::remove( name, removeError );
 			LogisticsData::instance->noteRulesSwitch();
 			status = missionEntryStatus();
 		}
 		else
-			showCampaignRefusal( bHostLeftDlg, "The rules could not be switched for this campaign; reload your last save." );
+			showCampaignRefusal( bHostLeftDlg, std::format( "The rules could not be switched. The recovery copy is {} in the save folder.",
+				std::filesystem::path( name ).filename().string() ).c_str() );
 		return;
 	}
 	// MC2_BOOT_LOAD_SAVE=<save .fit>: test hook. One-shot, same sequence as the Load dialog (mount the save's mod layers, then
@@ -1396,7 +1424,7 @@ void MainMenu::update()
 			auto* dialog = LogisticsSaveDialog::instance();
 			const std::string path = bSave ? dialog->saveTarget() : !dialog->getExternalPath().empty()
 				? dialog->getExternalPath() : dialog->savePathFor( dialog->getFileName() );
-			const char* name = path.size() < 1024 ? path.c_str() : "";
+			const char* name = path.c_str();
 
 			FitIniFile file;
 			if ( bSave )
