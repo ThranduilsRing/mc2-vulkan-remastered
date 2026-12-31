@@ -611,11 +611,12 @@ void __stdcall DoGameLogic()
 			if (mc2::net::leaveQuestion.takeLeave())
 				mc2::net::leaveMatch();	// into the handler below, outside any tick
 
+			extern bool mc2_closeQuestionUp();   // logistics.cpp
 			static bool s_optionsAsked = false;
 			const bool optionsAsked = bInvokeOptionsScreenFlag
 				|| (userInput->getKeyDown(KEY_O) && userInput->ctrl() && !userInput->alt() && !userInput->shift());
 			const auto options = mc2::net::optionsDecision({optionsAsked, s_optionsAsked,
-				optionsScreenWrapper && !optionsScreenWrapper->isDone(), mc2::net::active(), mc2::net::lobbyVisible()});
+				optionsScreenWrapper && !optionsScreenWrapper->isDone(), mc2::net::active(), mc2::net::lobbyVisible(), mc2_closeQuestionUp()});
 			s_optionsAsked = optionsAsked;
 			bInvokeOptionsScreenFlag = false;
 			if (options.notice)

@@ -5,11 +5,12 @@
 namespace mc2::net {
 
 // Ctrl+O (or the pause menu's Options button). An open page skips Mission::update, which stops the other player's game too.
-struct OptionsRequest { bool requested, requestedBefore, pageOpen, matchActive, lobbyVisible; };
+// closeAsked: the result pages ask about a window close; the question and Options share one dialog.
+struct OptionsRequest { bool requested, requestedBefore, pageOpen, matchActive, lobbyVisible, closeAsked; };
 struct OptionsDecision { bool open, runMission, notice; };
 constexpr OptionsDecision optionsDecision(const OptionsRequest& r) {
     // The match test is part of the decision to open and not a branch behind it: a held, refused key must not cost a step.
-    const bool open = r.requested && !r.matchActive && !r.lobbyVisible;
+    const bool open = r.requested && !r.matchActive && !r.lobbyVisible && !r.closeAsked;
     return {open, !open && !r.pageOpen, r.requested && !r.requestedBefore && r.matchActive};
 }
 

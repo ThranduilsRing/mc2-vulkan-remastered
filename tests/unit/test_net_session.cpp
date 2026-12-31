@@ -93,6 +93,7 @@ TEST_CASE("NetStop/the options key never holds a match up") {
         {{true, false, false, true, false}, false, true, true},      // a match: refused, one notice, the step still runs
         {{true, true, false, true, false}, false, true, false},      // held: no second notice, the step still runs
         {{true, false, false, false, true}, false, true, false},     // the lobby: the host may start at any moment
+        {{true, false, false, false, false, true}, false, true, false},   // RETRY / EXIT WITHOUT SAVING is up: Options must not take its dialog
     };
     for (const auto& row : rows) {
         const auto got = net::optionsDecision(row.in);

@@ -22,6 +22,7 @@
 #include "save_staged.h"
 #include "menu_save.h"
 #include "logisticsdialog.h"
+#include "logistics_ui_guards.h"
 #include "optionsscreenwrapper.h"
 #include <string_view>
 #include <chrono>
@@ -62,12 +63,15 @@ bool mc2_deferWindowClose( std::string_view )
 	// Never without a person at the PC (a scripted run answers nothing), as the question after a lost mission.
 	if ( ( gos_NoUserPresentRequested() && !mc2::gate::get<"MC2_SOAK_SCRIPTED_RESULTS">() ) || optionsOpen() )
 		return false;
-	if ( !resultPagesAskable || std::chrono::steady_clock::now() - lastAskableUpdate > std::chrono::milliseconds( 500 ) || !mission || mission->isActive() || !LogisticsOKDialog::instance() )
+	if ( !resultPagesAskable || std::chrono::steady_clock::now() - lastAskableUpdate > std::chrono::milliseconds( 500 ) || !LogisticsOKDialog::instance() )
 		return false;
 	if ( closeAsk == CloseAsk::None )
 		closeRequested = true;
 	return true;
 }
+
+// The Options screen stays shut meanwhile: it shares the dialog, and after a failed save the pages behind are settled and gone.
+bool mc2_closeQuestionUp() { return closeAsk != CloseAsk::None || closeRequested; }
 
 // GAMEPLAY-18.6: a career contract is settled only in the main menu's career window (CareerPreview) or by the MC2_BOOT_CAREER hook.
 // With neither, the debrief and the return to the menu are skipped: the contract stays as saved and the campaign flow is the stock one,
@@ -440,8 +444,8 @@ long Logistics::update (void)
 	// Published on every way out of this update, from the state it leaves: a close that comes during a video, a notice or after
 	// Continue is not held back for pages that are gone.
 	const AtExit publishAskable{ [this] {
-		resultPagesAskable = logisticsState == log_RESULTS && !bMovie && !saveNoticeOpen && !skipAskOpen && missionResults &&
-			( closeAsk != CloseAsk::None || missionResults->quitNeedsAsk() );
+		resultPagesAskable = mc2::logistics_ui::closeAskable( { logisticsState == log_RESULTS && missionResults, bMovie != nullptr, saveNoticeOpen, skipAskOpen,
+			closeAsk != CloseAsk::None, missionResults && missionResults->quitNeedsAsk() } );
 		lastAskableUpdate = std::chrono::steady_clock::now();
 		if ( !resultPagesAskable )
 			closeRequested = false;
@@ -523,8 +527,6 @@ long Logistics::update (void)
 		userInput->setMouseCursor( mState_LOGISTICS );
 	//Stop doing this every frame.  ONLY turn it on when we need to!!
 
-	if ( optionsOpen() )
-		closeAsk = CloseAsk::None, closeRequested = false;	// Options took the dialog: its answers are not ours
 	if ( missionResults && ( closeAsk != CloseAsk::None || closeRequested ) )
 	{
 		auto* ask = LogisticsOKDialog::instance();

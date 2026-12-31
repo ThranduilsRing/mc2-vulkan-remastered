@@ -349,6 +349,7 @@ TEST_CASE("1665 closing the game on the won mission's result pages finishes and 
     CHECK(slice(logistics, "bool mc2_deferWindowClose(", "\n}").find("optionsOpen()") != std::string::npos);   // Options owns the shared dialog then
     CHECK(slice(logistics, "bool mc2_deferWindowClose(", "\n}").find("gos_NoUserPresentRequested()") != std::string::npos);   // no person, no question
     REQUIRE_FALSE(slice(results, "void MissionResults::retryQuitSave()", "\n}").empty());
+    CHECK(slice(logistics, "bool mc2_deferWindowClose(", "\n}").find("isActive") == std::string::npos);   // a won last mission is still active there
     CHECK(logistics.find("AtExit publishAskable") != std::string::npos);         // the close is held only while the pages are really up
     CHECK(readSource("GameOS/gameos/gameosmain.cpp").find("std::exchange(g_windowCloseSeen, false)") != std::string::npos);   // a signal still ends the game
     CHECK(close.find("setMissionCompleted") == std::string::npos);               // the reward is not paid twice
@@ -377,6 +378,13 @@ TEST_CASE("1665 closing the game on the won mission's result pages finishes and 
 }
 
 TEST_CASE("1665 quit choice: one save after a win, none after a loss, multiplayer or a finished end") {
+    CHECK(closeAskable({true, false, false, false, false, true}));    // also with a won last mission still standing behind the pages
+    CHECK(closeAskable({true, false, false, false, true, false}));    // a failed save has settled the pages: its question stays
+    CHECK_FALSE(closeAskable({false, false, false, false, false, true}));
+    CHECK_FALSE(closeAskable({true, true, false, false, false, true}));
+    CHECK_FALSE(closeAskable({true, false, true, false, false, true}));
+    CHECK_FALSE(closeAskable({true, false, false, true, false, true}));
+    CHECK_FALSE(closeAskable({true, false, false, false, false, false}));
     CHECK(quitSaveChoice(false, true, false, false) == QuitSave::Autosave);
     CHECK(quitSaveChoice(false, true, false, true) == QuitSave::Autosave);
     CHECK(quitSaveChoice(false, false, true, false) == QuitSave::FinalSave);
