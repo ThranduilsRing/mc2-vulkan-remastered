@@ -468,6 +468,23 @@ TEST_CASE("updater: a placed file that cannot be read at rollback leaves the jou
     fs::remove_all(game);
 }
 
+TEST_CASE("updater: a record that is held during the --undo leaves the undo open for the next try") {
+    const auto game = scratch("undo_held_record");
+    const auto o = install(game);
+    write(game / ".mc2-factory/system.cfg", "record of the update before");
+    REQUIRE(apply(o).result == Result::Done);
+    const std::wstring held = (game / ".mc2-factory/system.cfg").wstring();
+    HANDLE h = CreateFileW(held.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    REQUIRE(h != INVALID_HANDLE_VALUE);
+    CHECK(undoCommitted(o).result == Result::Failed);
+    CHECK(readJournal(workFolder(game, "0.2.2"))->undoCut());   // the state stays applying: the game resumes it, nothing deletes the helper
+    CloseHandle(h);
+    CHECK(undoCommitted(o).result == Result::RolledBack);
+    CHECK(read(game / ".mc2-factory/system.cfg") == "record of the update before");
+    CHECK_FALSE(readJournal(workFolder(game, "0.2.2"))->undoCut());
+    fs::remove_all(game);
+}
+
 TEST_CASE("updater: an --undo that fails on a held file keeps old/ and is resumed, not ended as failed") {
     const auto game = scratch("undo_held");
     auto o = install(game);
@@ -751,7 +768,9 @@ TEST_CASE("updater: after an --undo the record of an accepted factory file is th
     const auto game = scratch("undo_record");
     const std::string mod = "mods/magic-x/a.csv";
     const std::string same = "mods/magic-x/b.csv";
-    const auto o = install(game, makeZip({{"mc2.exe", newExe}, {mod, "new 1"}, {same, "unchanged"}}));
+    const auto o = install(game, makeZip({{"mc2.exe", newExe}, {mod, "new 1"}, {same, "unchanged"}, {"mods/magic-x/d.csv", "shipped d 2"}}));
+    write(game / "mods/magic-x/d.csv", "edited by the player");
+    write(game / ".mc2-factory/mods/magic-x/d.csv", "shipped d 1");
     write(game / same, "unchanged");
     write(game / ".mc2-factory" / same, "unchanged");
     write(game / mod, "old factory");
@@ -762,6 +781,19 @@ TEST_CASE("updater: after an --undo the record of an accepted factory file is th
     CHECK(read(game / mod) == "old factory");
     CHECK(read(game / ".mc2-factory" / mod) == "old factory");
     CHECK(read(game / ".mc2-factory" / same) == "unchanged");   // the same bytes before and after: the record stays
+    CHECK(read(game / ".mc2-factory/mods/magic-x/d.csv") == "shipped d 1");   // laid aside as .new: its old record is back, the edit untouched
+    CHECK(read(game / "mods/magic-x/d.csv") == "edited by the player");
+    {   // a cut between the "undone" line and the records: the next --undo puts the record back, once
+        write(game / ".mc2-factory/mods/magic-x/d.csv", "shipped d 2");
+        const auto journal = workFolder(game, "0.2.2") / "journal.txt";
+        auto text = read(journal);
+        text.erase(text.rfind("records"));
+        write(journal, text);
+        REQUIRE(readJournal(workFolder(game, "0.2.2"))->undoCut());
+        CHECK(undoCommitted(o).result == Result::RolledBack);
+        CHECK(read(game / ".mc2-factory/mods/magic-x/d.csv") == "shipped d 1");
+        CHECK_FALSE(readJournal(workFolder(game, "0.2.2"))->undoCut());
+    }
     write(o.zip, makeZip({{"mc2.exe", newExe}, {mod, "new 1"}, {same, "changed in the next release"}}));
     REQUIRE(apply(o).result == Result::Done);   // the update again, now with b.csv changed
     CHECK(read(game / mod) == "new 1");

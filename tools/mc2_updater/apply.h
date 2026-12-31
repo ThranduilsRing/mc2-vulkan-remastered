@@ -410,10 +410,10 @@ inline bool durableAppend(const fs::path& path, std::string_view line) {
 struct Journal {
     std::string version;
     std::vector<Step> plan;
-    bool begun = false, committed = false, undone = false, finished = false, undoing = false;
+    bool begun = false, committed = false, undone = false, finished = false, undoing = false, records = false;
     std::vector<std::string> started;   // "step N <what>" lines: what the helper began (the rename itself may not have happened)
     bool unfinished() const { return begun && !committed && !undone; }   // a kill or a power cut stopped it: go on or undo
-    bool undoCut() const { return undoing && !undone; }   // an --undo began and did not end: the helper goes on with it (never the game's delete of old/)
+    bool undoCut() const { return undoing && !(undone && records); }   // an --undo began and did not end (files or records): the helper goes on with it, never the game's delete of old/
     bool began(const std::string& what) const { return std::find(started.begin(), started.end(), what) != started.end(); }
 };
 inline std::optional<Journal> readJournal(const fs::path& work) {
@@ -449,6 +449,7 @@ inline std::optional<Journal> readJournal(const fs::path& work) {
         else if (line == "undone") { j.undone = true; j.committed = false; }   // an undo that followed a commit that was not flushed wins
         else if (line == "finished") j.finished = true;
         else if (line == "undoing") j.undoing = true;
+        else if (line == "records") j.records = true;
     }
     return j;
 }
@@ -576,6 +577,18 @@ inline bool finish(const Options& o, const Journal& j) {
         // A copy that fails must not end as finished: the next update would take our untouched setting for one the player changed. The old record
         // stays (the copy goes to a temp name first); no "finished" line, so the next start tries again.
         const auto record = o.game / ".mc2-factory" / fromUtf8(s.source);
+        // The record this one replaces is kept (or "none"), once, for --undo: it gives back exactly that, never a guess from the game folder.
+        const auto kept = work / "records-before" / fromUtf8(s.source), none = work / "records-before" / fromUtf8(s.source + ".none");
+        if (!fs::exists(kept, ec) && !fs::exists(none, ec)) {
+            ec.clear();
+            fs::create_directories(kept.parent_path(), ec);
+            if (!ec && fs::exists(record)) fs::copy_file(record, kept, fs::copy_options::overwrite_existing, ec);
+            else if (!ec) std::ofstream(none, std::ios::binary) << "none\n";
+            if (ec || (!fs::exists(kept) && !fs::exists(none))) {
+                writeLog(o.game, "the factory record of " + s.source + " could not be kept for the undo; the next start tries again");
+                return false;
+            }
+        }
         const auto temp = o.game / ".mc2-factory" / fromUtf8(s.source + ".tmp");
         ec.clear();
         fs::create_directories(record.parent_path(), ec);
@@ -671,49 +684,49 @@ inline Outcome recover(const Options& o) {
     if (!undo(o, *j)) return {Result::Failed, "could not undo the stopped update; the next start tries again"};
     return {Result::RolledBack, "the update was stopped and undone"};
 }
-// After an undo: the records finish() wrote go back. A file the update accepted as the factory copy (target == source) is the factory copy again,
-// so the record is the old file (or stays, when old and new are the same bytes); a file laid aside as .new has no old record to give back.
-// False = a record could not be put right: the caller says so and the next --undo repeats this (it skips every record that is already right).
+// After an undo: the records finish() replaced come back, exactly as they were kept under <work>/records-before (or removed when there was none).
+// Nothing is read from the game folder, so a player's edit is never taken for a factory copy. Repeating it gives the same end. A journal without
+// the kept records (an older helper made it) leaves the records alone. False = a record could not be put back (a scanner): the undo is not over.
 inline bool giveRecordsBack(const Options& o, const Journal& j) {
+    const fs::path work = workFolder(o.game, j.version);
     std::error_code ec;
     for (const auto& s : j.plan) {
         if (!factoryFile(s.source)) continue;
-        const auto record = o.game / ".mc2-factory" / fromUtf8(s.source), game = o.game / fromUtf8(s.target), temp = o.game / ".mc2-factory" / fromUtf8(s.source + ".tmp");
-        if (planState(record, s) != 0) continue;   // only our own record, never one an earlier update wrote
-        if (!s.hadOld || s.target != s.source) { removeFile(record); continue; }
-        const int now = planState(game, s);
-        if (now == 0) continue;   // old and new are the same bytes: the record is right
-        if (now == 2) return false;
-        ec.clear();
-        fs::copy_file(game, temp, fs::copy_options::overwrite_existing, ec);
-        if (!ec && moveFile(temp, record, o.retry)) continue;
-        fs::remove(temp, ec);
-        return false;
+        const auto record = o.game / ".mc2-factory" / fromUtf8(s.source), temp = o.game / ".mc2-factory" / fromUtf8(s.source + ".tmp");
+        const auto kept = work / "records-before" / fromUtf8(s.source), none = work / "records-before" / fromUtf8(s.source + ".none");
+        if (fs::exists(kept, ec)) {
+            fs::create_directories(record.parent_path(), ec);
+            ec.clear();
+            fs::copy_file(kept, temp, fs::copy_options::overwrite_existing, ec);
+            if (!ec && moveFile(temp, record, o.retry)) continue;
+            fs::remove(temp, ec);
+            return false;
+        }
+        if (fs::exists(none, ec)) removeFile(record);
     }
     return true;
 }
 
-
 // `--undo`: puts the old files back after a finished update, while <work>/old is there (the game removes it at the next main menu).
-// undo() works by what is on disk, so a second call after a cut goes on and a second call after the end changes nothing. The factory
-// records of the files put in place are given back after the undo (the factory copy that was there, or none).
+// undo() works by what is on disk, so a second call after a cut goes on and a second call after the end changes nothing. The journal says
+// "undoing" before anything moves and "records" at the very end: until then the helper is resumed (state stays applying), never ended as failed.
 inline Outcome undoCommitted(const Options& o) {
     if (!versionParts(o.version)) return {Result::Failed, "the version is not of the form X.Y.Z"};
     const fs::path work = workFolder(o.game, o.version);
     std::error_code ec;
     const auto j = readJournal(work);
     if (!j) return {Result::Failed, "there is no update of " + o.version + " to undo"};
-    if (j->undone) {   // also after a cut between the "undone" line and the records: the pass skips every record that is already right
-        if (j->undoing && !giveRecordsBack(o, *j)) return {Result::Failed, "the factory records could not be put right; run --undo again"};
-        return {Result::RolledBack, "the update of " + o.version + " was already undone"};
-    }
+    const auto recordsDone = [&] {
+        if (!giveRecordsBack(o, *j)) return Outcome{Result::Failed, "the factory records could not be put right; the next start tries again"};
+        if (!durableAppend(work / "journal.txt", "records")) return Outcome{Result::Failed, "the working folder cannot be written"};
+        return Outcome{Result::RolledBack, "the update of " + o.version + " was undone"};
+    };
+    if (j->undone) return j->undoing && !j->records ? recordsDone() : Outcome{Result::RolledBack, "the update of " + o.version + " was already undone"};
     if (!j->committed) return {Result::Failed, "the update of " + o.version + " is not finished: start the game, it finishes or undoes it"};
     if (!fs::is_directory(work / "old", ec)) return {Result::Failed, "the old files are gone: the new version reached its main menu"};
-    // Before anything moves: a cut or a failed undo is then "applying" for the game, which starts this helper again (never a delete of old/).
     if (!j->undoing && !durableAppend(work / "journal.txt", "undoing")) return {Result::Failed, "the working folder cannot be written"};
     if (!undo(o, *j)) return {Result::Failed, "could not undo the update; the next start tries again"};
-    if (!giveRecordsBack(o, *j)) return {Result::Failed, "the factory records could not be put right; run --undo again"};
-    return {Result::RolledBack, "the update of " + o.version + " was undone"};
+    return recordsDone();
 }
 
 // Unpack and check the whole zip into <work>/new. Nothing in the game folder changes here.
@@ -772,6 +785,7 @@ inline Outcome apply(const Options& o) {
         if (!j->finished && !j->undone && (j->committed || j->begun || o.resumed)) return recover(o);
         fs::remove(work / "journal.txt", ec);
         fs::remove_all(work / "old", ec);
+        fs::remove_all(work / "records-before", ec);
     } else if (o.resumed && journalAbsent(work)) {
         return {Result::RolledBack, "the update was stopped before it changed the game"};   // cut off before the journal header reached the disk
     }
@@ -788,6 +802,7 @@ inline Outcome apply(const Options& o) {
     j.version = o.version;
     j.plan = makePlan(o.game, work, entries);
     fs::remove_all(work / "old", ec);
+    fs::remove_all(work / "records-before", ec);   // the kept records of an earlier run of this version are not this run's
     fs::create_directories(work / "old", ec);
     std::string text;
     for (const auto& s : j.plan)
