@@ -812,7 +812,7 @@ long MechWarrior::calcMovePath (long selectionIndex, unsigned long moveParams) {
 		GlobalMapDoorPtr globalDoor = &GlobalMoveMap[myVehicle->getMoveLevel()]->doors[globalStep->goalDoor];
 		if (curGlobalStep < (numGlobalSteps - 1)) {
 			const GlobalMapPtr globalMap = GlobalMoveMap[myVehicle->getMoveLevel()];
-			const bool startOffMap = globalMap->areas[startArea].offMap;
+			const bool startOffMap = (startArea >= 0) && globalMap->areas[startArea].offMap;
 			if (!globalDoor->open && mc2_diag::tagRequested("PATH")) {
 				const GlobalMapAreaPtr doorAreas = globalMap->areas;
 				const long door0 = globalDoor->area[0];
