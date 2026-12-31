@@ -100,7 +100,7 @@ def road_maps(src):
 
 # AIRFIELD-WORN (mc2_01): role, Poly Haven CC0 scan, tiles per layer, keep of the wide blotches, extra large-shape scan
 WORN = (("pad", "gravel_concrete_03", 4, 0.4, "asphalt_04"), ("road", "asphalt_02", 3, 0.4, "aerial_asphalt_01"),
-        ("old", "cracked_concrete", 4, 0.4, None), ("broken", "concrete_debris", 4, 0.4, None),
+        ("old", "Concrete044C", 4, 0.4, None), ("broken", "concrete_debris", 4, 0.4, None),   # "old" = flaked skin
         ("grass", "withered_grass", 4, 0.3, None), ("silt", "winter_leaves", 4, 0.3, None), ("stone", "concrete_floor_01", 4, 0.4, None))
 
 
@@ -120,6 +120,28 @@ def scan_ratio(src, scan, keep):
     return 1.0 + (ratio - wide) * 1.15 + (wide - 1.0) * keep, lum
 
 
+def synth(channels, tiles):
+    """A wrapping SIZE x SIZE tile of random soft-edged pieces (about 70 cm) of the scan at its size in a tiles x tiles layer;
+    all channels from the same places, contrast kept in the overlaps."""
+    small = [cv2.resize(c, (SIZE // tiles, SIZE // tiles), interpolation=cv2.INTER_AREA) for c in channels]
+    side, patch, step = SIZE // tiles, SIZE * 7 // 96, SIZE * 5 // 128
+    ramp = np.sin(np.pi * (np.arange(patch) + 0.5) / patch) ** 2
+    weight = np.outer(ramp, ramp).astype(np.float32)
+    rng = np.random.default_rng(1)
+    means = [float(c.mean()) for c in small]
+    total = [np.zeros((SIZE, SIZE), np.float32) for _ in small]
+    square = np.zeros((SIZE, SIZE), np.float32)
+    for gy in range(0, SIZE, step):
+        for gx in range(0, SIZE, step):
+            ys, xs = (gy + int(rng.integers(0, step // 2)) + np.arange(patch)) % SIZE, (gx + int(rng.integers(0, step // 2)) + np.arange(patch)) % SIZE
+            sy, sx = (int(rng.integers(0, side)) + np.arange(patch)) % side, (int(rng.integers(0, side)) + np.arange(patch)) % side
+            at, take = np.ix_(ys, xs), np.ix_(sy, sx)
+            for t, c, m in zip(total, small, means):
+                t[at] += weight * (c[take] - m)
+            square[at] += weight * weight
+    return tuple(m + t / np.sqrt(np.maximum(square, 1e-6)) for t, m in zip(total, means))
+
+
 def worn_maps(src, scan, tiles, keep, large):
     """RGBA = (normal.x, normal.y, HEIGHT 0..1, brightness relative to the scan's mean times 0.5, occlusion folded in).
     <src>/<scan>/<scan>_{diff,nor_gl,disp,ao}_2k.* as Poly Haven serves them; a scan without disp takes its brightness as height."""
@@ -136,6 +158,7 @@ def worn_maps(src, scan, tiles, keep, large):
     # single striking marks (a long crack, a dark spot) would give the repeat away: heal them with a shifted copy
     nx0, ny0 = n[:, :, 0], n[:, :, 1]
     road = scan == "asphalt_02"   # the runway: its stone grain at full strength, its three big cracks healed
+    flaked = scan == "Concrete044C"   # ambientCG Concrete044C, CC0: cast concrete with its skin flaked off (about 2 m)
     if road:
         ratio = 1.0 + (ratio - 1.0) * 1.35
     if scan != "cracked_concrete":   # that one's cracks are the point, in patches only
@@ -160,7 +183,7 @@ def worn_maps(src, scan, tiles, keep, large):
             return a * (1.0 - mark) + fill * mark
 
         nx0, ny0, ratio, h = heal(nx0), heal(ny0), heal(ratio), heal(h)
-        if road:   # no stripes: the scan's wheel tracks and seams would make a weave once the two turned readings cross
+        if road or flaked:   # no stripes: wheel tracks, seams, board lines
             for axis in (0, 1):
                 band = _blur_wrap(np.repeat(ratio.mean(axis=axis, keepdims=True), SIZE, axis=axis), 3.0)
                 ratio = ratio * (float(ratio.mean()) / np.maximum(band, 1e-3))
@@ -168,9 +191,20 @@ def worn_maps(src, scan, tiles, keep, large):
     def tile(a):
         return rs(np.tile(a, (tiles, tiles)))
 
-    nx, ny, ratio, h = (tile(a) for a in (nx0, ny0, ratio, h))
+    if road or scan == "gravel_concrete_03":   # one tile of random pieces at true grain size, not the same scan 3 x 3 or 4 x 4
+        ratio = np.clip(ratio, ratio.mean() - 2.2 * ratio.std(), ratio.mean() + 2.2 * ratio.std())   # no striking stones
+        nx, ny, ratio, h = synth((nx0, ny0, ratio, h), tiles)
+    else:
+        nx, ny, ratio, h = (tile(a) for a in (nx0, ny0, ratio, h))
     if large:   # one copy over the whole layer: only its wide pale and dark shapes, weak (its arcs and cracks blurred away)
         ratio = ratio * (1.0 + (_blur_wrap(scan_ratio(src, large, 1.0)[0], 24.0) - 1.0) * (0.9 if large == "aerial_asphalt_01" else 0.45))
+    if road:   # grain only: nothing wider than about 1.5 m in the layer (large tone comes from the world, never tiled)
+        ratio = ratio / np.maximum(_blur_wrap(ratio, 36.0), 1e-3)
+    if flaked:   # tone from the all-flaked sister 044D (shape, height and normal stay 044C's); nothing over about .7 m
+        ratio = tile(scan_ratio(src, "Concrete044D", keep)[0])
+        ratio = np.minimum(ratio / np.maximum(_blur_wrap(ratio, 16.0), 1e-3), 1.1)
+    if scan == "gravel_concrete_03":   # the base concrete: grain only, the same everywhere
+        ratio = ratio / np.maximum(_blur_wrap(ratio, 36.0), 1e-3)
     return np.clip(nx, 0, 1), np.clip(ny, 0, 1), h, np.clip(ratio / max(float(ratio.mean()), 1e-3), 0.1, 1.95) * 0.5
 
 

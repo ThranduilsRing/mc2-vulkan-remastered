@@ -1,5 +1,5 @@
 // airfield_footprints.h -- MC2_AIRFIELD_WORN: the ground outlines of mc2_01's buildings, fences and wrecks, for the dirt
-// drifts and the contact shade at their foot. Included where a mission finishes loading (mission_init_load.cpp, saveload_load.cpp). Reads;
+// drifts and the contact shade at their foot. Called after the objects are loaded (new mission and loaded game). Reads;
 // writes nothing of the game.
 #pragma once
 #include "../GameOS/gameos/airfield_wear_table.h"
@@ -32,11 +32,19 @@ inline void collectFootprints() {
         }
         g_footprints.push_back(f);
     };
+    g_trees.clear();
     for (long i = 0; i < ObjectManager->numTerrainObjects; ++i) {
         auto* obj = ObjectManager->getTerrainObject(i);
-        if (obj && obj->getSubType() != TERROBJ_TREE) add(obj);
+        if (!obj) continue;
+        if (obj->getSubType() != TERROBJ_TREE) { add(obj); continue; }
+        // only what has a trunk: the "tree" kind also holds knee-high bushes and small props, which break no concrete
+        const AppearanceType* shape = obj->getAppearance() ? obj->getAppearance()->getAppearanceType() : nullptr;
+        if (!shape || std::fabs(shape->typeLowerRight.y - shape->typeUpperLeft.y) < 30.0f) continue;
+        const glm::vec3 p = obj->getPosition();
+        if (p.x > AW_X0 - 64.0f && p.y > AW_Y0 - 64.0f && p.x < AW_X0 + AW_NX * AW_CELL + 64.0f && p.y < AW_Y0 + AW_NY * AW_CELL + 64.0f)
+            g_trees.push_back({p.x, p.y});
     }
     for (long i = 0; i < ObjectManager->numBuildings; ++i) add(ObjectManager->getBuilding(i));
-    fprintf(stderr, "[AIRFIELD] footprints=%zu\n", g_footprints.size());
+    fprintf(stderr, "[AIRFIELD] footprints=%zu trees=%zu\n", g_footprints.size(), g_trees.size());
 }
 }  // namespace mc2airfield

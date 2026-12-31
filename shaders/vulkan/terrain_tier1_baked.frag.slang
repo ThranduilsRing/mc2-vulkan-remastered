@@ -1115,7 +1115,7 @@ void main() {
         rtSunPixelWorld = rtSunFinestPixelWorld(cdWpDx, cdWpDy);   // sun cache screen-footprint switch (rt_terrain_sun_cache.glsl)
         rtSunPixelDx = ddx(v_worldPos); rtSunPixelDy = ddy(v_worldPos);   // the pixel's ground footprint for the cutout filter
 #endif
-        if (!TS_authoredMaterialsOnly && !TERRAIN_CUT_DETAIL && TS_concreteDetail != 0 && pureConcrete > (kSp_trimConcrete != 0 ? 1.5 / 255.0 : 0.0)) cdApply(cdRoad > 0.5 ? CD_LAYER_ROAD : CD_LAYER_PAD, v_worldPos.xy, cdWpDx, cdWpDy, lightDir, pureConcrete, baseColor, normalLight, cdSpec, N);
+        if (!TS_authoredMaterialsOnly && !TERRAIN_CUT_DETAIL && TS_concreteDetail != 0 && pureConcrete > (kSp_trimConcrete != 0 ? 1.5 / 255.0 : 0.0)) cdApply(cdRoad > 0.5 ? CD_LAYER_ROAD : CD_LAYER_PAD, v_worldPos.xy, cdWpDx, cdWpDy, lightDir, pureConcrete, baseColor, normalLight, cdSpec, N, normalize(mc2ToRender(uT.cameraPosMC2.xyz) - v_worldPos));
         if (roadCoverage > 0.0) {
             // The road follows the real terrain: carry the macro tilt through the detail normal and take the sun
             // relief relative to the flat slab the other cement receives (the albedo is unlit, unlike the colormap).

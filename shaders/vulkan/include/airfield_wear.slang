@@ -24,9 +24,13 @@ AW_FN float awMin(float a, float b) { return a < b ? a : b; }
 AW_FN float awMix(float a, float b, float t) { return a + (b - a) * t; }
 
 AW_FN float awHash(int x, int y, int seed) {
-    uint h = uint(x) * 0x8da6b343u ^ uint(y) * 0xd8163841u ^ uint(seed) * 0xcb1ab31fu;
-    h ^= h >> 15u; h *= 0x2c1b3c6du; h ^= h >> 12u; h *= 0x297a2d39u; h ^= h >> 15u;
-    return float(h >> 8u) * (1.0f / 16777216.0f);
+    // float arithmetic only: integer multiplies run at a quarter of the rate on the GPU, and the noise was most of the cost
+    float a = float(x) * 0.1031f, b = float(y) * 0.1030f, c = float(seed) * 0.0973f;
+    a -= floor(a); b -= floor(b); c -= floor(c);
+    float k = a * (c + 31.32f) + b * (b + 31.32f) + c * (a + 31.32f);
+    a += k; b += k; c += k;
+    float h = (a + b) * c;
+    return h - floor(h);
 }
 
 // Value noise 0..1 of the given period.
@@ -130,30 +134,36 @@ AW_FN float awSilt(float x, float y, float rag) {
 
 // The slab's broken border: signed distance in wu (> 0 on the slab). `fray` returns the same before whole slabs, corners and
 // loose pieces. fine2 = noise(9, 4), grain = noise(3.5, 30).
-AW_FN float awBorder(float x, float y, float d, float fine2, float grain, AW_OUTF fray) {
+// Without trees the slabs end nearly whole, slightly chipped; `tree` (0..1) brings the deep bites and missing slabs.
+AW_FN float awBorder(float x, float y, float d, float fine2, float grain, float tree, AW_OUTF fray) {
     // grass grows over the edge in tongues (.5..3 m), here and there a deep bite; slab corners near the edge are broken off
     float tongue = awSat((awNoise(x, y, 26.0f, 5) - 0.42f) / 0.25f);
     if (tongue > 0.0f) tongue *= 0.4f + 0.6f * awNoise(x, y, 90.0f, 25);
-    float depth = 2.0f + 14.0f * tongue + 13.0f * awSat((awNoise(x, y, 130.0f, 52) - 0.66f) / 0.1f);
-    float torn = d + (fine2 - 0.5f) * 7.0f + (grain - 0.5f) * 5.0f;
+    float depth = 1.0f + 4.0f * tongue + tree * (5.0f + 9.0f * tongue);   // deeper holes read as paint on the slab
+    float torn = d + (fine2 - 0.5f) * (3.0f + 4.0f * tree) + (grain - 0.5f) * (2.0f + 3.0f * tree);
     float s = torn - depth;
     fray = s;
     float cx = x - floor(x / AW_SLAB + 0.5f) * AW_SLAB, cy = y - floor(y / AW_SLAB + 0.5f) * AW_SLAB;
     int kx = int(floor(x / AW_SLAB + 0.5f)), ky = int(floor(y / AW_SLAB + 0.5f));
-    if (d < 29.0f && awHash(kx, ky, 26) < 0.4f) {
-        float corner = abs(cx) + abs(cy) + (fine2 - 0.5f) * 7.0f + (grain - 0.5f) * 3.0f, size = 9.0f + 15.0f * awHash(kx, ky, 27);
+    if (d < 29.0f && awHash(kx, ky, 26) < 0.15f + 0.3f * tree) {
+        float corner = abs(cx) + abs(cy) + (fine2 - 0.5f) * 5.0f + (grain - 0.5f) * 3.0f, size = 4.0f + (4.0f + 16.0f * tree) * awHash(kx, ky, 27);
         s = awMin(s, corner - size);
     }
     // (s also decides where the border is for the ground pass; awEval adds nothing to it after this function)
     // for stretches the border follows the joints: whole slabs are gone, straight sides of 6 m
     float sx = floor(x / 32.0f), sy = floor(y / 32.0f);
     // (not on the road that leaves the field to the north: two slabs wide, a missing one reads as a square hole)
-    if (y < 200.0f && d < 30.0f && awHash(int(sx), int(sy), 93) < 0.45f && awNoise(sx * 32.0f, sy * 32.0f, 130.0f, 92) > 0.56f) {
+    if (y < 200.0f && d < 14.0f && tree > 0.6f &&awHash(int(sx), int(sy), 93) < 0.3f && awNoise(sx * 32.0f, sy * 32.0f, 130.0f, 92) > 0.56f) {
         float wobble = (fine2 - 0.5f) * 2.5f + (grain - 0.5f) * 1.6f;
         s = awMin(s, awMax(abs(x - sx * 32.0f - 16.0f), abs(y - sy * 32.0f - 16.0f)) - 15.6f + wobble);
     }
+    // the edge breaks along angled plates (about 4 by 3 m, turned 30 degrees), never in right-angled steps
+    if (s > -12.0f && s < 12.0f)
+        s += (awHash(int(floor((0.866f * x + 0.5f * y) / 21.0f)), int(floor((0.866f * y - 0.5f * x) / 15.0f)), 160) - 0.5f) * (2.0f + 11.0f * tree);
+    // the table's distance ends at 30: from there on the concrete is whole, whatever the noise says (no holes in the open)
+    s = awMax(s, (d - 27.0f) * 6.0f);
     // loose broken pieces lying just off the edge (about three in 10 m)
-    if (s < -1.5f && s > -10.0f) {
+    if (s < -1.5f && s > -10.0f && tree > 0.25f) {
         float px = floor(x / 9.0f), py = floor(y / 9.0f);
         float ax = x - (px + 0.3f + 0.4f * awHash(int(px), int(py), 99)) * 9.0f, ay = y - (py + 0.3f + 0.4f * awHash(int(py), int(px), 100)) * 9.0f;
         if (awHash(int(px), int(py), 101) < 0.28f && abs(ax) * 0.8f + abs(ay) + (grain - 0.5f) * 2.0f < 1.2f + 2.0f * awHash(int(px), int(py), 102)) s = 1.0f;
@@ -163,13 +173,20 @@ AW_FN float awBorder(float x, float y, float d, float fine2, float grain, AW_OUT
 
 // noGrass: runway and road surface. Age shows as LINES (joints, branching cracks, straw in them), the tone stays calm.
 // Noise is only asked where it can change something: this runs for every concrete pixel.
-AW_FN AirfieldWear awEval(float x, float y, float d, float noGrass) {
+AW_FN AirfieldWear awEval(float x, float y, float d, float noGrass, float tree) {
     AirfieldWear o;
     float inside = awSat(d * 0.6f);
     o.wear = 0.0f;
-    float fine = awNoise(x, y, 22.0f, 3), fine2 = awNoise(x, y, 9.0f, 4), grain = awNoise(x, y, 3.5f, 30);
-    float fray = 0.0f;
-    float s = awBorder(x, y, d, fine2, grain, fray);
+    // far inside a slab field and away from trees nothing of the broken border shows (the table ends at 30 wu): its noise
+    // is not computed there. The pads' stains compute theirs only where a stain can lie.
+    float fine2 = 0.5f, grain = 0.5f;
+    float fray = 25.0f, s = 25.0f;
+    bool border = d < 29.9f || tree > 0.0f;
+    if (border) {
+        fine2 = awNoise(x, y, 9.0f, 4);
+        grain = awNoise(x, y, 3.5f, 30);
+        s = awBorder(x, y, d, fine2, grain, tree, fray);
+    }
     float gone = awSat(0.5f - s * 1.2f);
     // joints and cracks are the cooked texture's (airfield_cracks.ktx2, read in concrete_detail.slang), not this file's
     o.crack = 0.0f;
@@ -178,11 +195,10 @@ AW_FN AirfieldWear awEval(float x, float y, float d, float noGrass) {
     o.straw = fringe * (1.0f - gone);
     // silt: seven patches on the field, each lying on a joint. Else dirt only as a line at the foot of things (awWall).
     o.soil = 0.0f;
-    if (noGrass <= 0.5f && awSilt(x, y, 0.9f) > 0.0f)
+    if (noGrass <= 0.5f && awSilt(x, y, 0.9f) > 0.0f) {
+        if (!border) grain = awNoise(x, y, 3.5f, 30);
         o.soil = awSilt(x, y, (awNoise(x, y, 5.0f, 77) - 0.5f) * 1.1f + (grain - 0.5f) * 0.6f) * inside * (1.0f - gone) * 0.75f;
-    // dirt film on the slab's first 2 to 8 m from the broken edge
-    float film = awSat(1.0f - s / (10.0f + 28.0f * fine)) * (1.0f - noGrass) * (1.0f - gone);
-    if (film > 0.0f) o.soil = awMax(o.soil, film * awSat((awNoise(x, y, 7.0f, 94) - 0.42f) * 3.0f) * 0.45f);
+    }
     // where grass tufts may stand: full on the ground side, falling over the slab's first 4 m, and in every joint and crack
     float g = awMax(awMax(o.straw, o.crack), awMax(gone, awSat(1.0f - s / 20.0f) * inside));
     o.grass = g * inside * awSat(1.0f - 2.5f * awHeap(x, y));   // 0 off the hard surface: the meadow there is not ours
@@ -197,18 +213,37 @@ AW_FN AirfieldWear awEval(float x, float y, float d, float noGrass) {
         float run = north ? y : x, side = north ? x : y;
         float streak = awNoise(side * 9.0f, run, 190.0f, 71) - 0.5f;
         float fade = awSat((awMax(abs(x - 3518.0f), abs(y + 577.0f)) - 38.0f) / 45.0f);
-        o.tone = 1.0f + 0.22f * streak * fade;
+        // long soft wheel lanes along the run, their strength changing over 30 to 120 m, and a few oil or repair spots
+        float lanes = (awNoise(side, run * 0.04f, 11.0f, 72) - 0.5f) * awSat(awNoise(x, y, 260.0f, 73) * 2.0f - 0.3f);
+        float oil = awSat((awNoise(x, y, 26.0f, 74) - 0.74f) * 7.0f);
+        o.tone = 1.0f + (0.22f * streak + 0.22f * lanes) * fade - 0.18f * oil * fade;
         // three straight repairs, a little darker
         if ((abs(x - 3502.0f) < 17.0f && abs(y + 872.0f) < 30.0f) || (abs(x - 3040.0f) < 34.0f && abs(y + 566.0f) < 14.0f)
             || (abs(x - 3538.0f) < 15.0f && abs(y + 178.0f) < 22.0f))
             o.tone *= 0.86f;
     } else {
         // bleached pads with a few ragged dark weathering blotches
-        float blot = awSat((awNoise(x, y, 170.0f, 43) - 0.40f) / 0.2f);
-        if (blot > 0.0f)
+        float cloud = awNoise(x, y, 170.0f, 43);   // also the soft clouds that run across the slabs
+        float blot = awSat((cloud - 0.40f) / 0.2f);
+        if (blot > 0.0f) {
+            if (!border) { fine2 = awNoise(x, y, 9.0f, 4); grain = awNoise(x, y, 3.5f, 30); }
+            float fine = awNoise(x, y, 22.0f, 3);
             blot *= awSat((awNoise(x + (fine - 0.5f) * 20.0f, y + (fine2 - 0.5f) * 20.0f, 34.0f, 42) + (grain - 0.5f) * 0.3f - 0.66f) * 6.0f);
-        o.tone = (y > -600.0f ? 1.04f : 0.95f) * (1.0f - 0.16f * blot);   // whole pads of two ages, never slab by slab
+        }
+        o.tone = (y > -600.0f ? 1.04f : 0.95f) * (1.0f - 0.16f * blot) * (0.93f + 0.14f * cloud);   // whole pads of two ages, never slab by slab
     }
+    // paving lanes 32 wu wide along the run (pads: north-south), cut into sections of uneven length, each a slightly
+    // different grey (+-6 %), straight borders
+    bool eastRun = noGrass > 0.5f && !awAlongNorth(x, y) && awRunwayEast(x, y);
+    // borders exactly on the drawn joints (cdCracks' mapping: the runways from their middle lines, else world x), and on
+    // the pads the sections end on whole slabs; the asphalt has no regular cross joint, so its lanes run unbroken
+    float over_ = eastRun ? y + 577.0f : (noGrass > 0.5f && awRunwayNorth(x, y) ? x - 3518.0f : x);
+    int lane = int(floor(over_ / 32.0f));
+    int slabs = 3 + int(awHash(lane, 3, 172) * 5.99f);
+    int section = noGrass > 0.5f ? 0 : (int(floor(y / 32.0f)) + 512 + int(awHash(lane, 5, 173) * 7.99f)) / slabs;
+    float laneTone = noGrass > 0.5f ? 0.94f + 0.12f * awHash(lane, section, 174) : 0.97f + 0.06f * awHash(lane, section, 174);   // pads: half the step
+    if (noGrass > 0.5f) laneTone = awMix(1.0f, laneTone, awSat((awMax(abs(x - 3518.0f), abs(y + 577.0f)) - 40.0f) / 40.0f));
+    o.tone *= laneTone;
     o.rust = 0.0f;
     return o;
 }
@@ -247,6 +282,11 @@ AW_FN float awTint(float painted, float lum, int channel, float soil, float gras
 AW_FN float awCornerDist(uint word, float tx, float ty) {
     float a = float(word & 15u), b = float((word >> 8u) & 15u), c = float((word >> 16u) & 15u), e = float((word >> 24u) & 15u);
     return 2.0f * awMix(awMix(a, b, tx), awMix(c, e, tx), ty);
+}
+// The tree table's word: four corner bytes, 255 = right among trunks.
+AW_FN float awCornerTree(uint word, float tx, float ty) {
+    float a = float(word & 255u), b = float((word >> 8u) & 255u), c = float((word >> 16u) & 255u), e = float((word >> 24u) & 255u);
+    return awMix(awMix(a, b, tx), awMix(c, e, tx), ty) * (1.0f / 255.0f);
 }
 AW_FN float awCornerWall(uint word, float tx, float ty) {
     float a = float((word >> 4u) & 15u), b = float((word >> 12u) & 15u), c = float((word >> 20u) & 15u), e = float((word >> 28u) & 15u);

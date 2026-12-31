@@ -40,6 +40,7 @@
 #include "../GameOS/gameos/visual_tuning_profile.h"
 #include "../GameOS/gameos/terrain_material_lib.h"
 #include "../GameOS/gameos/gpu_memory_report.h"
+#include "airfield_footprints.h"
 #include <new>
 #include "tacmap.h"
 #include "airfield_footprints.h"
@@ -613,6 +614,7 @@ void Mission::loadWeatherCamera(MissionLoadFrame& f) {
 	gosASSERT(eye != nullptr);
 
 	mc2SetMissionLightProfileName(missionFileName);   // LOCAL-LIGHTS-4: the save's MissionName (authored mission)
+	mc2airfield::setMission(missionFileName);         // MC2_AIRFIELD_WORN: a loaded game too (drawing only)
 	eye->allowTimeOfDay = true;   // as on the fresh-load path (mission_init_load.cpp): a sidecar timeOfDay curve must survive a quickload
 	result = eye->init(&missionFile);
 	gosASSERT(result == NO_ERR);

@@ -5,5 +5,5 @@
 
 namespace mc2::gate::detail {
 template <>
-inline constexpr IndexEntry kOwn<"MC2_AIRFIELD_WORN"> = {"MC2_AIRFIELD_WORN", Kind::Bool, Rule::Lead0, {}};
+inline constexpr IndexEntry kOwn<"MC2_AIRFIELD_WORN"> = {"MC2_AIRFIELD_WORN", Kind::Bool, Rule::DefOnLead0, {}};
 }
