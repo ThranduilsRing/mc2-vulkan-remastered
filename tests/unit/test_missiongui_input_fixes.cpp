@@ -74,6 +74,20 @@ TEST_CASE("#111 damaged health bar detects armor below max") {
     const float full[2] = {10.f, 20.f};
     CHECK_FALSE(belowFullArmor(full, mx)); CHECK_FALSE(belowFullArmor(std::span<const float>(cur, 0), mx));
 }
+TEST_CASE("#1944 ground beside and above the drawn bar is not HUD, drawn widgets are, at 16:9 and 21:9") {
+    CHECK(overDrawnHud(true, true)); CHECK_FALSE(overDrawnHud(true, false)); CHECK_FALSE(overDrawnHud(false, true));
+    // authored panel: full width tab strip 0..sw, 235 px high at the bottom, drawn at 0.8; 21:9 canvas is the centred 16:9 box
+    struct Scr { float sw, sh, cx, cw; } const scr[2] = { {1920.f, 1080.f, 0.f, 1920.f}, {3440.f, 1440.f, 700.f, 2560.f} };
+    for (const Scr& s : scr) {
+        const float t = s.sh - 235.f, sc = 0.8f;
+        auto on = [&](float x, float y) { return overDrawnRect(x, y, 0.f, t, s.sw, s.sh, s.sw, s.sh, sc, s.cx, s.cw); };
+        const float top = s.sh - 235.f * sc;
+        CHECK(on(s.cx + s.cw * 0.5f, s.sh - 10.f));          // on the bar
+        CHECK_FALSE(on(s.cx + s.cw * 0.5f, top - 85.f));     // above the drawn tabs
+        CHECK_FALSE(on(s.cx + 2.f, top - 1.f));              // just above the left corner
+        if (s.cx > 0.f) { CHECK_FALSE(on(s.cx - 20.f, s.sh - 10.f)); CHECK_FALSE(on(s.sw - 5.f, s.sh - 10.f)); }   // beside the canvas
+    }
+}
 #else
 TEST_CASE("mission GUI input fix helpers are present") { CHECK(false); }
 #endif

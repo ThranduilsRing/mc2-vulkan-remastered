@@ -922,12 +922,16 @@ void MissionInterfaceManager::update (void)
 	// subset of its authored rect, so raw-in-authored-region still returns true when
 	// the cursor is genuinely over a drawn widget. bGui (HUD-inverse) is kept for
 	// order/drag suppression so the ae7e1794 widget-click fix is unchanged.
+	// 1944: the raw rects are authored full-width and at 100%, the bar is drawn smaller (HUD scale, centred canvas on 21:9), so
+	// the raw test alone also claimed open ground beside and above the bar. It now counts only where the drawn widget is too.
 	bool bRawGui = controlGui.inRegion( mouseX, mouseY, isPaused() && !isPausedWithoutMenu() );
 
 	// check and see if its in the control area
 	// HUD command bar draws shrunk -> test the region in HUD-inverse space (the
 	// raw mouseX/mouseY locals stay raw for terrain inverseProject below).
-	if ( controlGui.inRegion( userInput->getMouseHudX(), userInput->getMouseHudY(), isPaused() && !isPausedWithoutMenu() ) )
+	const bool bHudInv = controlGui.inRegion( userInput->getMouseHudX(), userInput->getMouseHudY(), isPaused() && !isPausedWithoutMenu() );
+	bRawGui = mc2::guiinput::overDrawnHud( bRawGui, bHudInv );
+	if ( bHudInv )
 	{
 		bGui = true;
 		if ( userInput->isLeftClick() && !userInput->isLeftDrag() )
