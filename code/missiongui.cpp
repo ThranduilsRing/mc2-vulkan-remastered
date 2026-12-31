@@ -512,7 +512,7 @@ void MissionInterfaceManager::extractHudSnapshot()
     }
     controlGui.extractHudSnapshot();
     extractMoveGoalMarks(mc2::render_view::stagingHud());
-    if (moveOrderMarker && mc2::render_view::stagingClock().scenarioTime < moveOrderMarkerUntil)
+    if (moveOrderMarker && mc2::options::current().moveMarkers > 0 && mc2::render_view::stagingClock().scenarioTime < moveOrderMarkerUntil)
     {
         // The stock waypoint mesh is no longer drawn: the big arrow is the goal mark's own form (straight, dark edge), drawn by drawMoveGoalMarks.
         auto& hud = mc2::render_view::stagingHud();

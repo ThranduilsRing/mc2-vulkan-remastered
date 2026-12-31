@@ -30,6 +30,7 @@ LogisticsDialog.cpp			: Implementation of the LogisticsDialog component.
 #include"logisticsdialog.h"
 #include "menu_focus.h"   // ACCESS-10: a keyboard-focused button owns Enter
 #include "../GuiRuntime/PlayerFrontEnd.h"
+#include "../GuiRuntime/GuiRuntime.h"
 #include "campaign_preview.h"
 #include "imgui.h"
 #include "vfs.h"
@@ -1647,19 +1648,14 @@ void LogisticsSaveDialog::render()
     if ((bCampaign || bLoad) && ImGui::GetCurrentContext() && enterAnim.isDone() && !exitAnim.isAnimating()) {
         float x, y, w, h;
         if (getDefsElementScreenRect("game.mcl_sm.button.delete_button", x, y, w, h)) {
-            ImGui::SetNextWindowPos(ImVec2(x, y - 3 * h));
-            ImGui::SetNextWindowSize(ImVec2(w, 2.8f * h));
-            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-            ImGui::Begin("##campaign_author", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoInputs);
-            ImGui::SetWindowFontScale(h / 32.0f);
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.52f, 0, 1));
-            if ( bLoad && !bCampaign && !gameListBox.GetItemCount() )
-                ImGui::TextWrapped("No saved games yet");
-            else
-                ImGui::TextWrapped("Author: %s", campaignAuthor.c_str());
-            ImGui::PopStyleColor();
-            ImGui::End();
-            ImGui::PopStyleVar();
+            // The screen's own font (Agency, as the defs page), wrapped; the size steps down until every line fits the box.
+            const std::string line = ( bLoad && !bCampaign && !gameListBox.GetItemCount() ) ? std::string( "No saved games yet" ) : "Author: " + campaignAuthor;
+            const float boxH = 2.8f * h;
+            int px = std::max( 8, static_cast<int>( h * 0.5f + 0.5f ) );
+            std::vector<std::string> wrapped;
+            while ( px > 8 && GuiRuntime::CalcUiTextWrapLines( line.c_str(), w, px, "Agency Regular", wrapped ) && wrapped.size() * px * 1.2f > boxH )
+                --px;
+            GuiRuntime::DrawUiText( x, y - 3 * h, w, boxH, line.c_str(), 0xffff8500, px, 0, "Agency Regular" );
         }
     }
 

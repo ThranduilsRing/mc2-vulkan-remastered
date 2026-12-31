@@ -51,14 +51,51 @@ TEST_CASE("order feedback/bar markers are stock size times the cursor scale and 
     CHECK(waypointMarkerScale(true, -1) == 1.0f);
 }
 
-TEST_CASE("order feedback/move arrow is at least 40 px at 1080p and twice at 4K; shared goals dedupe") {
+TEST_CASE("order feedback/move arrow is 25 to 35 px at 1080p and twice at 4K; shared goals dedupe") {
     using namespace mc2::feedback;
     const float h1080 = moveArrowHeight(600.0f) * 1080.0f / 600.0f;
-    CHECK(h1080 >= 40.0f);
+    CHECK(h1080 >= 25.0f);
     CHECK(moveArrowHeight(600.0f) * 2160.0f / 600.0f == doctest::Approx(2.0f * h1080));
+    CHECK(h1080 <= 35.0f);   // 60 px was massive
+    CHECK(markStrokeHalfWidth(moveGoalMarkSize(600.0f)) >= 0.75f);   // small marks keep a solid stroke
+    CHECK(markStrokeHalfWidth(21.0f) == doctest::Approx(3.0f));
     CHECK(moveGoalMarkSize(600.0f) > 0.0f);
     CHECK(sameMoveGoal(10.0f, 20.0f, 10.2f, 20.1f));
     CHECK_FALSE(sameMoveGoal(10.0f, 20.0f, 12.0f, 20.0f));
+}
+
+TEST_CASE("order feedback/the move marker option: none, click only, five seconds, until arrival") {
+    using mc2::feedback::moveGoalMarksShown;
+    const float arrowUntil = 12.0f;   // ordered at 10 s
+    for (int option : {0, 1}) CHECK_FALSE(moveGoalMarksShown(option, 11.0f, arrowUntil));
+    CHECK(moveGoalMarksShown(2, 14.9f, arrowUntil));
+    CHECK_FALSE(moveGoalMarksShown(2, 15.0f, arrowUntil));
+    CHECK(moveGoalMarksShown(3, 500.0f, arrowUntil));
+}
+
+TEST_CASE("order feedback/goal marks that overlap on screen join, with their digits or none, and come apart near") {
+    using namespace mc2::feedback;
+    const float r = 7.0f;
+    const auto slot = [](int n) { return 1u << (n - 1); };
+    // far: four units, four goals a few world units apart, all within a few pixels
+    const std::vector<ScreenMark> far{{500, 400, slot(1), false, 1}, {503, 401, slot(2), true, 1}, {498, 402, slot(3), false, 1}, {501, 399, slot(4), false, 1}};
+    const auto one = joinOverlappingMarks(far, r);
+    REQUIRE(one.size() == 1);
+    CHECK(one[0].count == 4);
+    CHECK(one[0].run);
+    CHECK(one[0].units == 0u);   // "1 2 3 4" is 7 characters: no digits
+    // two units fit: the digits are both, in order
+    const auto two = joinOverlappingMarks({far[0], far[1]}, r);
+    REQUIRE(two.size() == 1);
+    CHECK(two[0].units == (slot(1) | slot(2)));
+    CHECK(markDigitLength(slot(10) | slot(11)) == 5);
+    CHECK(markDigitLength(slot(1) | slot(2) | slot(3)) == 5);
+    // near: the same goals a hand apart on screen stay separate and keep their own digits
+    const std::vector<ScreenMark> near{{300, 400, slot(1), false, 1}, {420, 400, slot(2), false, 1}, {540, 400, slot(3), false, 1}, {660, 400, slot(4), false, 1}};
+    const auto apart = joinOverlappingMarks(near, r);
+    REQUIRE(apart.size() == 4);
+    CHECK(apart[3].units == slot(4));
+    CHECK(joinOverlappingMarks({}, r).empty());
 }
 
 TEST_CASE("order feedback/a goal mark is shown only for a ground point the eye can see") {

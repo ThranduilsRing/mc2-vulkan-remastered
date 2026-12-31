@@ -272,6 +272,67 @@ bool removedWhenDone(const std::string& name, bool folder, const Version& runnin
     return v && !(*v > running);
 }
 
+namespace {
+bool sameFileBytes(const fs::path& a, const fs::path& b) {
+    std::error_code ec;
+    if (fs::file_size(a, ec) != fs::file_size(b, ec) || ec) return false;
+    std::ifstream x(a, std::ios::binary), y(b, std::ios::binary);
+    if (!x.is_open() || !y.is_open()) return false;
+    std::string bx(1 << 16, '\0'), by(1 << 16, '\0');
+    while (x && y) {
+        x.read(bx.data(), static_cast<std::streamsize>(bx.size()));
+        y.read(by.data(), static_cast<std::streamsize>(by.size()));
+        if (x.gcount() != y.gcount() || bx.compare(0, static_cast<std::size_t>(x.gcount()), by, 0, static_cast<std::size_t>(y.gcount())) != 0) return false;
+    }
+    return x.eof() && y.eof();
+}
+// "<name>.new" is 1, "<name>.new2" is 2...; 0 = not a leftover. `base` gets the name without the ending.
+int leftoverNumber(const std::string& name, std::string& base) {
+    const auto at = name.rfind(".new");
+    if (at == std::string::npos || at == 0) return 0;
+    const std::string tail = name.substr(at + 4);
+    base = name.substr(0, at);
+    if (tail.empty()) return 1;
+    if (!digits(tail, 4) || tail[0] == '0' || tail == "1") return 0;
+    return std::atoi(tail.c_str());
+}
+}  // namespace
+
+std::vector<std::string> repairOwnPackLeftovers(const fs::path& game) {
+    std::vector<std::string> log;
+    const fs::path pack = game / "mods" / "remastered-trees";
+    std::error_code ec;
+    if (!fs::is_directory(fs::symlink_status(pack, ec))) return log;
+    std::map<fs::path, std::map<int, fs::path>> found;   // base file -> number -> leftover
+    for (fs::recursive_directory_iterator it(pack, ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code e2;
+        const auto status = it->symlink_status(e2);
+        if (e2 || !fs::is_regular_file(status)) continue;   // links and folders are never followed or touched
+        std::string base;
+        const int n = leftoverNumber(it->path().filename().string(), base);
+        if (n) found[it->path().parent_path() / base][n] = it->path();
+    }
+    for (const auto& [target, leftovers] : found) {
+        std::error_code e;
+        const fs::path rel = fs::relative(target, game, e);
+        const fs::path record = game / ".mc2-factory" / rel;
+        const fs::path& newest = leftovers.rbegin()->second;
+        const auto tstatus = fs::symlink_status(target, e);
+        if (fs::exists(tstatus) && !fs::is_regular_file(tstatus)) { log.push_back("tree repair: " + rel.generic_string() + " is not a plain file, left alone"); continue; }
+        if (e || !fs::is_regular_file(fs::symlink_status(record, e)) || !sameFileBytes(newest, record)) {
+            log.push_back("tree repair: " + rel.generic_string() + ": no factory record or other bytes, left alone");
+            continue;
+        }
+        std::vector<fs::path> same;   // leftovers that are only copies of the record or of the file about to be replaced
+        for (const auto& [n, p] : leftovers)
+            if (p != newest && (sameFileBytes(p, record) || (fs::exists(target, e) && sameFileBytes(p, target)))) same.push_back(p);
+        fs::rename(newest, target, e);   // one replacing rename, same folder
+        if (e) { log.push_back("tree repair: " + rel.generic_string() + " could not be replaced: " + e.message()); continue; }
+        for (const auto& p : same) fs::remove(p, e);
+    }
+    return log;
+}
+
 bool updateCheckOn(std::string_view optionsText) {
     const auto v = mc2::options::cfg::get(optionsText, "UpdateCheck");
     if (!v) return true;

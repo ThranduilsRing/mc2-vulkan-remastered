@@ -1323,6 +1323,7 @@ void MissionInterfaceManager::extractMoveGoalMarks (mc2::render_view::HudSnapsho
 	hud.moveGoalMarks.clear();
 	hud.moveGoalUnits.clear();
 	hud.moveGoalRun.clear();
+	if (!mc2::feedback::moveGoalMarksShown(mc2::options::current().moveMarkers, mc2::render_view::stagingClock().scenarioTime, moveOrderMarkerUntil)) return;
 	const long homeCmdr = Commander::home ? Commander::home->getId() : -1;
 	for (int i = 0; i < rosterIconCount(); ++i) {
 		Mover* m = rosterIconMover(i);
@@ -1399,27 +1400,33 @@ static void drawMoveGoalMark (float sx, float sy, float radius, float digitRadiu
 		if (g & 32) seg[n++] = {xl, top, xl, ym};
 		if (g & 64) seg[n++] = {xl, ym, xr, ym};
 	}
-	// 2 px strokes at 1080p (4 at 4K) inside a dark ring: outline pass first, then the face
-	// the head and the digits each take the stroke of their own size
+	// Solid strokes: one quad per stroke with a disc at each end, the dark edge first, then the face. (Shifted copies of a one-pixel
+	// line leave gaps wherever one HUD unit is more than one pixel: the mark looked like several thin ones on top of each other.)
+	auto quad = [](const float (&p)[8], DWORD argb) {
+		gos_VERTEX v[4];
+		for (int i = 0; i < 4; ++i) {
+			v[i].x = p[2 * i]; v[i].y = p[2 * i + 1];
+			v[i].z = 0.0f; v[i].rhw = 0.5f; v[i].u = v[i].v = 0.0f; v[i].frgb = 0; v[i].argb = argb;
+		}
+		gos_DrawQuads(v, 4);
+	};
 	auto stroke = [&](int from, int to, float r) {
-		const int t = std::max(2, static_cast<int>(r / 3.5f + 0.5f));
-		const int ring = std::max(1, t / 2);
-		for (int pass = 0; pass < 2; ++pass)
-			for (int dy = -ring; dy < t + ring; ++dy)
-				for (int dx = -ring; dx < t + ring; ++dx) {
-					const bool inFace = dx >= 0 && dx < t && dy >= 0 && dy < t;
-					if (inFace != (pass == 1)) continue;
-					gos_VERTEX v[2];
-					for (auto& vertex : v) {
-						vertex.z = 0.0f; vertex.rhw = 0.5f; vertex.u = vertex.v = 0.0f; vertex.frgb = 0;
-						vertex.argb = pass == 0 ? 0xff000000u : face;
-					}
-					for (int s = from; s < to; ++s) {
-						v[0].x = seg[s].ax + dx; v[0].y = seg[s].ay + dy;
-						v[1].x = seg[s].bx + dx; v[1].y = seg[s].by + dy;
-						gos_DrawLines(v, 2);
-					}
+		const float half = mc2::feedback::markStrokeHalfWidth(r);
+		for (int pass = 0; pass < 2; ++pass) {
+			const DWORD argb = pass == 0 ? 0xff000000u : static_cast<DWORD>(face);
+			const float hw = pass == 0 ? half * 1.9f : half;
+			for (int s = from; s < to; ++s) {
+				const float dx = seg[s].bx - seg[s].ax, dy = seg[s].by - seg[s].ay, len = std::sqrt(dx * dx + dy * dy);
+				if (len < 0.001f) continue;
+				const float nx = -dy / len * hw, ny = dx / len * hw;
+				quad({seg[s].ax + nx, seg[s].ay + ny, seg[s].bx + nx, seg[s].by + ny, seg[s].bx - nx, seg[s].by - ny, seg[s].ax - nx, seg[s].ay - ny}, argb);
+				for (const auto& [cx, cy] : {std::pair{seg[s].ax, seg[s].ay}, std::pair{seg[s].bx, seg[s].by}}) {
+					const float d = hw * 0.7071f;   // two turned squares: a round end
+					quad({cx - d, cy - d, cx + d, cy - d, cx + d, cy + d, cx - d, cy + d}, argb);
+					quad({cx - hw, cy, cx, cy - hw, cx + hw, cy, cx, cy + hw}, argb);
 				}
+			}
+		}
 	};
 	stroke(0, arrowSegs, radius);
 	stroke(arrowSegs, n, digitRadius);
@@ -1455,20 +1462,20 @@ void MissionInterfaceManager::drawMoveGoalMarks (void)
 			[](float x, float y) { return TerrainRuntime::sampleVisibleGroundHeight(glm::vec3(x, y, 0.0f)); });
 	};
 	const float bigRadius = mc2::feedback::moveArrowHeight(static_cast<float>(Environment.screenHeight))
-		* mc2::feedback::waypointMarkerScale(moveOrderMarkerBarArt, mc2::options::current().cursorSize) / 3.0f;
-	int bigGoal = -1;   // the goal mark under the big arrow: the arrow takes its place and its digits
-	if (hud.moveArrowOn)
-		for (size_t g = 0; g < hud.moveGoalMarks.size(); ++g)
-			if (mc2::feedback::sameMoveGoal(hud.moveArrowPos.x, hud.moveArrowPos.y, hud.moveGoalMarks[g].x, hud.moveGoalMarks[g].y)) bigGoal = static_cast<int>(g);
-	for (size_t g = 0; g < hud.moveGoalMarks.size(); ++g) {
-		if (static_cast<int>(g) == bigGoal) continue;
+		* std::sqrt(mc2::feedback::waypointMarkerScale(moveOrderMarkerBarArt, mc2::options::current().cursorSize)) / 3.0f;
+	std::vector<mc2::feedback::ScreenMark> placed;   // marks that overlap on the screen are drawn as one (far away they lie on one spot)
+	// while the arrow of the order just given shows, it stands alone: the lasting marks follow when it goes
+	const bool lasting = !hud.moveArrowOn;
+	for (size_t g = 0; lasting && g < hud.moveGoalMarks.size(); ++g) {
 		float sx, sy;
 		if (place(hud.moveGoalMarks[g], sx, sy))
-			drawMoveGoalMark(sx, sy, radius, radius, face, g < hud.moveGoalUnits.size() ? hud.moveGoalUnits[g] : 0u, g < hud.moveGoalRun.size() && hud.moveGoalRun[g]);
+			placed.push_back({sx, sy, g < hud.moveGoalUnits.size() ? hud.moveGoalUnits[g] : 0u, g < hud.moveGoalRun.size() && hud.moveGoalRun[g], 1});
 	}
+	for (const auto& m : mc2::feedback::joinOverlappingMarks(placed, radius))
+		drawMoveGoalMark(m.x, m.y, radius, radius, face, m.units, m.run);
 	float bx, by;
 	if (hud.moveArrowOn && place(hud.moveArrowPos, bx, by))
-		drawMoveGoalMark(bx, by, bigRadius, radius, face, bigGoal >= 0 && static_cast<size_t>(bigGoal) < hud.moveGoalUnits.size() ? hud.moveGoalUnits[bigGoal] : 0u, moveOrderMarkerBarArt);
+		drawMoveGoalMark(bx, by, bigRadius, radius, face, 0u, moveOrderMarkerBarArt);
 	gos_SetHudCanvasExemptMode(previousCanvasMode);
 	gos_SetHudScaleExempt(previousScaleExempt);
 }

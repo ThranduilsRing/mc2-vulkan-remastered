@@ -64,3 +64,24 @@ TEST_CASE("support names: readable when the fitted name stays 9 px high")
     CHECK(mc2gui::supportNameReadable(40, 45, 11));
     CHECK_FALSE(mc2gui::supportNameReadable(40, 80, 11));
 }
+
+TEST_CASE("support panel: the resource points are painted visibly, in one piece and inside the panel") {
+    unsigned colour = 0;
+    int paints = 0;
+    std::string shown;
+    long x = 0;
+    const auto draw = [&](long points) {
+        mc2gui::drawPointsLine("RESOURCE POINTS:  %ld", points, 8, 6, 157,
+            [&](const char* text) { colour = 0; return static_cast<long>(std::strlen(text)) * 8; },   // the real font's width() resets the colour too
+            [&](const char* text, long at) { colour = 0xff5c96c2u; shown = text; x = at; ++paints; });
+    };
+    draw(22000);
+    CHECK(colour == 0xff5c96c2u);   // 0.2.2 and 0.2.3 measured again after setting the colour: the line was invisible
+    CHECK(paints == 1);
+    CHECK(shown == "RESOURCE POINTS:22000");
+    CHECK(x == 6);
+    mc2gui::drawPointsLine("RP %ld", 50, 8, 6, 157, [](const char* text) { return static_cast<long>(std::strlen(text)) * 8; },
+        [&](const char* text, long at) { shown = text; x = at; });
+    CHECK(shown == "RP 50");
+    CHECK(x == 8);
+}

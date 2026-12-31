@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <vector>
 
 namespace mc2::feedback {
 
@@ -49,10 +50,24 @@ inline float waypointMarkerScale( bool barArt, int cursorSize )
 	return barArt ? mc2::cursorScaleFactor( cursorSize ) : 1.0f;
 }
 
-// The move-order arrow is sized from the HUD canvas (800x600, scaled to the display): 60 px high at 1080p and 120 px at 4K.
+// The move-order arrow is sized from the HUD canvas (800x600, scaled to the display): 28 px high at 1080p and 56 px at 4K, times the
+// square root of the cursor size step (60 px times the full step was massive).
 inline float moveArrowHeight( float logicalScreenHeight )
 {
-	return 60.0f * logicalScreenHeight / 1080.0f;
+	return 28.0f * logicalScreenHeight / 1080.0f;
+}
+
+// Half the width of a mark's stroke; never under 0.75 HUD units, so small marks stay readable.
+inline float markStrokeHalfWidth( float radius )
+{
+	return std::max( 0.75f, radius / 7.0f );
+}
+
+// Option MoveMarkers: 0 none, 1 only the arrow at the click, 2 the unit marks until five seconds after the order (the arrow takes the
+// first two), 3 until the units arrive.
+inline bool moveGoalMarksShown( int option, float now, float arrowUntil )
+{
+	return option == 3 || ( option == 2 && now < arrowUntil + 3.0f );
 }
 
 // Persistent goal mark: a small diamond, half-diagonal 7 px at 1080p and 14 px at 4K.
@@ -66,6 +81,39 @@ inline bool sameMoveGoal( float ax, float ay, float bx, float by )
 {
 	const float dx = ax - bx, dy = ay - by;
 	return dx * dx + dy * dy <= 1.0f;
+}
+
+// Goal marks that would overlap ON SCREEN are drawn as one (far away, every unit's own mark lies on the same spot). `units` is the
+// bit set of bar slots (bit n = slot n+1). The digits of a joined mark are its units in order; they must fit the five characters the
+// mark has room for ("1 2 3", "10 11"), else the joined mark shows none. Marks come apart again as the camera comes near.
+struct ScreenMark { float x, y; unsigned units; bool run; int count; };
+inline constexpr int kMarkDigitChars = 5;
+inline int markDigitLength( unsigned units )
+{
+	int len = 0;
+	for ( unsigned bit = 0; bit < 32; ++bit )
+		if ( units & ( 1u << bit ) )
+			len += ( len ? 1 : 0 ) + ( bit + 1 >= 10 ? 2 : 1 );
+	return len;
+}
+// The box is 4 radii wide and 5 high, measured from the first mark of a joined group (no chaining: a long row stays several marks).
+inline std::vector<ScreenMark> joinOverlappingMarks( const std::vector<ScreenMark>& marks, float radius )
+{
+	std::vector<ScreenMark> out;
+	for ( const auto& m : marks )
+	{
+		ScreenMark* into = nullptr;
+		for ( auto& g : out )
+			if ( std::fabs( g.x - m.x ) <= 4.0f * radius && std::fabs( g.y - m.y ) <= 5.0f * radius ) { into = &g; break; }
+		if ( !into ) { out.push_back( m ); out.back().count = 1; continue; }
+		into->units |= m.units;
+		into->run = into->run || m.run;
+		++into->count;
+	}
+	for ( auto& g : out )
+		if ( g.count > 1 && markDigitLength( g.units ) > kMarkDigitChars )
+			g.units = 0;
+	return out;
 }
 
 // A ground point is on view when it lies inside the far clip and no ground between the eye and it rises above the line of sight
