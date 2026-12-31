@@ -67,6 +67,25 @@ bool tgaFits(std::span<const uint8_t> bytes) {
     return imageType == 10 && (bpp == 24 || bpp == 32) && bytes.size() > kHeader + descLen;
 }
 
+// A 256-colour TGA (stock bunkers, some campaign turrets) written out as the full-colour file the loader reads; empty = not one,
+// or malformed.
+std::vector<uint8_t> expandPalettedTga(std::span<const uint8_t> b) {
+    if (b.size() <= 18 || b[1] != 1 || b[2] != 1 || b[16] != 8 || (b[7] != 24 && b[7] != 32)) return {};
+    const auto word = [&](size_t at) { return static_cast<size_t>(b[at]) | static_cast<size_t>(b[at + 1]) << 8; };
+    const size_t first = word(3), count = word(5), n = word(12) * word(14), entry = b[7] / 8, map = 18 + b[0], indices = map + count * entry;
+    if (n == 0 || word(12) > kMaxTgaEdge || word(14) > kMaxTgaEdge || b.size() < indices + n) return {};
+    std::vector<uint8_t> out(18 + n * entry);
+    out[2] = 2;
+    std::copy_n(b.begin() + 12, 6, out.begin() + 12);   // size and row order stay
+    out[16] = b[7];
+    for (size_t i = 0; i < n; ++i) {
+        const size_t index = b[indices + i];
+        if (index < first || index - first >= count) return {};
+        std::copy_n(b.begin() + map + (index - first) * entry, entry, out.begin() + 18 + i * entry);
+    }
+    return out;
+}
+
 bool endsWithTga(const char* path) {
     const size_t n = std::strlen(path);
     return n >= 4 && _stricmp(path + n - 4, ".tga") == 0;
@@ -205,6 +224,8 @@ std::optional<DecodedTexture> decodeMemory(const uint8_t* bytes, size_t size, co
     }
     // The texture cache stores raw file bytes; the signature picks the decoder (UI pages reference .png art through this path).
     const bool png = hasPngSignature(std::span<const uint8_t>(bytes, size));
+    const auto expanded = expandPalettedTga(std::span<const uint8_t>(bytes, size));
+    if (!expanded.empty()) { bytes = expanded.data(); size = expanded.size(); }
     if (!png && !tgaFits(std::span<const uint8_t>(bytes, size))) {
         MC2_LOG(Core, Warn, "[TEXTURE_DECODE v1] rejected {}: truncated or unsupported TGA ({:d} bytes)",
                 mc2::fmt::safe(nameForLog ? nameForLog : "NO NAME"), mc2::fmt::as_size(size));
