@@ -11,7 +11,7 @@ namespace mc2airfield {
 inline void collectFootprints() {
     g_footprints.clear();
     ++g_footVersion;
-    if (!active() || !ObjectManager) return;
+    if (!g_isAirfieldMission || !mc2::options::loadWornLook() || !ObjectManager) return;   // not active(): the Rendering budget can be raised inside the mission
     const auto add = [&](GameObjectPtr obj) {
         if (!obj || !obj->getAppearance()) return;
         const AppearanceType* shape = obj->getAppearance()->getAppearanceType();
