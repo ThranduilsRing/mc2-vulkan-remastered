@@ -612,7 +612,7 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* land, MissionMap* gameMap)
             });
         fieldGaps = field.gaps;
         fieldFlowers = field.flowers;
-        if (GosVegetation::groundGrassActive() && mc2airfield::active() && gameMap) {
+        if (GosVegetation::groundGrassActive() && mc2airfield::active() && gameMap && mc2::options::terrainLadder(8) && !mc2::options::current().stockOverlayConcrete) {   // the ground draws its cracks under the same switches
             using namespace mc2airfield;
             // Weeds of the abandoned airfield, only where the ground's own wear mask opens the paving. In a joint or crack: rows of
             // small tufts with gaps; larger ones only where the ground is open all around. Units: 5 = 1 m.
