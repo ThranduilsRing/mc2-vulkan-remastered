@@ -4,7 +4,9 @@
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
+#include <cstdio>
 #include <cstring>
+#include <string>
 
 namespace mc2gui {
 
@@ -14,6 +16,23 @@ inline bool supportNameReadable(int boxWidth, int textWidth, int fontHeight)
     if (boxWidth <= 0 || textWidth <= 0 || fontHeight <= 0) return false;
     const float fit = textWidth > boxWidth ? static_cast<float>(boxWidth) / textWidth : 1.f;
     return fontHeight * fit >= 9.f;
+}
+
+// The resource points under the support buttons: spaces before the number go when the line is too long, then it starts further
+// left. `paint` runs once and last: no text is measured after it has set the colour.
+template <class Measure, class Paint>
+void drawPointsLine(std::string format, long points, long left, long minLeft, long right, Measure measure, Paint paint)
+{
+    char text[256];
+    const auto write = [&] { std::snprintf(text, sizeof(text), format.c_str(), points); };
+    write();
+    long width = measure(text);
+    for (std::size_t at = format.find("%ld"); at != std::string::npos && at > 0 && format[at - 1] == ' ' && width > right - left; --at) {
+        format.erase(at - 1, 1);
+        write();
+        width = measure(text);
+    }
+    paint(text, std::min(left, std::max(minLeft, right - width)));
 }
 
 template <std::size_t N>

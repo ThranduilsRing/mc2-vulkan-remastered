@@ -311,28 +311,20 @@ void ControlGui::renderVehicleTab()
 
 	cLoadString( IDS_RP, originalStr, 256 );
 	const long points = mc2::render_view::hud().resourcePoints;
-	std::snprintf( buffer, sizeof(buffer), originalStr, points );
 	const auto drawRp = [&] {
 		// The tactical map and support tab share the same panel interior.
 		const auto& panel = rectInfos[0].rect;
 		const long right = panel.right - 8;	// clear of the frame, six digits included
-		if ( char* value = std::strstr( originalStr, "%ld" ) )
-		{
-			while ( value > originalStr && value[-1] == ' ' &&
-				static_cast<long>(vehicleFont.width( buffer )) > right - left )
-			{
-				std::memmove( value - 1, value, std::strlen( value ) + 1 );
-				--value;
-				std::snprintf( buffer, sizeof(buffer), originalStr, points );
-			}
-		}
-		gos_TextSetAttributes( vehicleFont.getTempHandle(), 0xff5c96c2,
-			vehicleFont.getSize(), false, true, false, false );
-		// With the spaces gone a six-digit balance still runs on: start further left rather than cut it.
-		const long x0 = std::min( left, std::max( static_cast<long>( panel.left ) + 2, right - static_cast<long>( vehicleFont.width( buffer ) ) ) );
-		gos_TextSetPosition( x0, top );
-		gos_TextSetRegion( x0, top, right, panel.bottom );
-		gos_TextDrawSingleLine( buffer );
+		// Measuring a text resets the text colour to invisible, so the colour is set in the paint step, after the last measurement.
+		mc2gui::drawPointsLine( originalStr, points, left, panel.left + 2, right,
+			[&]( const char* text ) { return static_cast<long>( vehicleFont.width( text ) ); },
+			[&]( const char* text, long x0 ) {
+				gos_TextSetAttributes( vehicleFont.getTempHandle(), 0xff5c96c2,
+					vehicleFont.getSize(), false, true, false, false );
+				gos_TextSetPosition( x0, top );
+				gos_TextSetRegion( x0, top, right, panel.bottom );
+				gos_TextDrawSingleLine( text );
+			} );
 	};
 
 	//We are there.  Start flashing.
