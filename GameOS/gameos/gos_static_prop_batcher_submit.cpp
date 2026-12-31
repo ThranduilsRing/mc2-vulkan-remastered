@@ -153,7 +153,7 @@ bool GpuStaticPropBatcher::submitMultiShape(TG_MultiShape* multi,
                                             GpuStaticPropPopulation pop,
                                             const TG_LightContext& lights,
                                             const char* callerName,
-                                            uint32_t actorTint) {
+                                            uint32_t actorTint, bool varyTreeModel) {
     initTraceOnce();
     s_lastBuiltBatch.clear();  // Stage 3.C: reset per-call accumulator
     // Clear the late-reg signal at the top of every call so a stale "true"
@@ -552,7 +552,8 @@ bool GpuStaticPropBatcher::submitMultiShape(TG_MultiShape* multi,
 
         // rec.shapeToWorld is LinearMatrix4D; convert to Matrix4D for submit().
         glm::mat4 xform = glm::mat4(rec.shapeToWorld);
-        const bool varyTree = pop == GpuStaticPropPopulation::Tree && s_types[s_typeIndex.at(child->myType->stableId())].isOverride;
+        const bool varyTree = pop == GpuStaticPropPopulation::Tree && varyTreeModel &&
+            s_types[s_typeIndex.at(child->myType->stableId())].isOverride;
         if (varyTree) {
             xform = xform * glm::inverse(multi->walkOrigin_) * variation.local * multi->walkOrigin_;
             flags |= 128u; // fogRGB.xyz carries multiplicative tree tint instead of team paint.

@@ -244,7 +244,8 @@ public:
                                         GpuStaticPropPopulation pop,
                                         const TG_LightContext& lights,
                                         const char* callerName = nullptr,
-                                        uint32_t actorTint = 0x0002ffffu /*kNeutral|I=1: prop_light_contract.h*/);
+                                        uint32_t actorTint = 0x0002ffffu /*kNeutral|I=1: prop_light_contract.h*/,
+                                        bool varyTreeModel = false /*the standing tree's own turn, size and tint (TreeMakerChain::varied)*/);
 
     // Slice 2 (object-offload): cheap, side-effect-free eligibility query.
     // Returns true iff every leaf SHAPE_NODE under `multi` is currently
