@@ -215,6 +215,7 @@ struct TerrainIsland : mc2vk::IslandState {
     mc2::terrain::TerrainSpecVariants<mc2vk::OwnedPipeline> specVariants;
     mc2::terrain::TerrainSpecVariants<mc2vk::OwnedPipeline> leanVariants[3], leanSunVariants[3];   // MC2_TERRAIN_LEAN: the lean ground pipelines, one per class
     VkPipeline specSelected = VK_NULL_HANDLE, leanSelected[3] = {};
+    bool leanRayed = true;   // the class set of leanSelected (lean::classes)
     mc2vk::OwnedBuffer leanCmdBuf[mc2vk::kMaxFramesInFlight]; VkDeviceSize leanCmdCap[mc2vk::kMaxFramesInFlight] = {};   // MC2_TERRAIN_LEAN: per class, one indirect command per patch draw
     uint64_t specLoggedKey = UINT64_MAX;
     VkPipeline specLoggedPipe = VK_NULL_HANDLE;

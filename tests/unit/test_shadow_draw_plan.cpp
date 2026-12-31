@@ -47,6 +47,12 @@ TEST_CASE("lean ground drops mover terms only when every mover caster is known")
     CHECK(leanMoversKnown(true, false));
     CHECK_FALSE(leanMoversKnown(true, true));    // the raster mover map has casters no list holds
     CHECK_FALSE(leanMoversKnown(false, false));
+    // Without ray shadows no quad may drop its mover terms, yet open ground still gets a lean class (it all drew full before).
+    CHECK(classOf(kAll & ~kRays, true) == 0);
+    CHECK(classOf(kAll & ~kRays, false) == 1);
+    CHECK(classOf(kAll & ~kRays & ~kShore, false) == 2);
+    CHECK(classOf(kAll & ~kRays & ~kSteep, false) == 0);
+    for (const uint32_t removed : classes(false)) CHECK((removed & kRays) == 0);
     const auto r = reachRect(2990.0f, 2990.0f, 3010.0f, 3010.0f, 100.0f, 0.0f, 1.0f);   // a mover far from the map centre
     CHECK(r[0] < 2990.0f);
     CHECK(r[2] > 3010.0f);

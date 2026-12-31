@@ -613,7 +613,7 @@ struct TerrainRecordState {
     // a patch is sorted again only when one of them changed under it.
     static constexpr uint8_t kUnknown = 0xFF;
     std::vector<uint8_t> leanGround, leanTrees, leanCasters, leanCastersNext;
-    std::array<uint64_t, 6> leanGroundKey{}; std::array<uint64_t, 2> leanCasterKey{UINT64_MAX, UINT64_MAX}; bool leanKnown = false;
+    std::array<uint64_t, 6> leanGroundKey{}; std::array<uint64_t, 2> leanCasterKey{UINT64_MAX, UINT64_MAX}; bool leanKnown = false, leanRayed = true;
     float leanFloorZ = 0.0f; uint64_t leanFloorVersion = UINT64_MAX; double leanMaxUs = 0.0;
     std::unordered_map<uint64_t, LeanPatch> leanPatches; mc2vk::OwnedBuffer leanArena; uint32_t leanUsed = 0, leanCap = 0, leanSorts = 0;
     double leanCpuUs = 0.0; uint32_t leanFrames = 0;
@@ -871,8 +871,8 @@ static bool lean_prepare(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, Terr
         st.leanGroundKey = groundKey;
         st.leanGround.assign(static_cast<size_t>(quads) * quads, TerrainRecordState::kUnknown);
     }
-    if (newGround || known != st.leanKnown) {
-        st.leanKnown = known;
+    if (newGround || known != st.leanKnown || s->leanRayed != st.leanRayed) {
+        st.leanKnown = known; st.leanRayed = s->leanRayed;
         for (auto& [id, e] : st.leanPatches) e.ready = false;
     }
     const bool newCasters = newGround || casterKey != st.leanCasterKey;
@@ -941,7 +941,7 @@ static bool lean_prepare(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, Terr
                         uint32_t a = 255u;
                         for (int y = j * qh / pm.my; y <= ((j + 1) * qh - 1) / pm.my; ++y)
                             for (int x = k * qw / pm.mx; x <= ((k + 1) * qw - 1) / pm.mx; ++x) a &= allow[static_cast<size_t>(y) * qw + x];
-                        cls[static_cast<size_t>(j) * pm.mx + k] = lean::classOf(a);
+                        cls[static_cast<size_t>(j) * pm.mx + k] = lean::classOf(a, st.leanRayed);
                     }
                 if (e.cls != cls) {
                     if (!room()) return false;
@@ -1410,8 +1410,10 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     // MC2_TERRAIN_LEAN: one pipeline per ground class (spec constant 41), selected like the full one; null until compiled (the full shader draws meanwhile).
     for (auto& pipe : s->leanSelected) pipe = VK_NULL_HANDLE;
     if (const int leanMode = mc2::gate::get<"MC2_TERRAIN_LEAN">(); leanMode != 0 && !target && specKey.valid() && variant) {
-        for (uint32_t c = 0; c < lean::kClasses.size(); ++c) {
-            const auto leanKey = specKey.asLean(static_cast<int>(lean::kClasses[c] | (leanMode == 2 ? lean::kTint : 0u)));
+        s->leanRayed = mc2vk::rt::scene::sunMoversDemanded();
+        const lean::Classes& classes = lean::classes(s->leanRayed);
+        for (uint32_t c = 0; c < classes.size(); ++c) {
+            const auto leanKey = specKey.asLean(static_cast<int>(classes[c] | (leanMode == 2 ? lean::kTint : 0u)));
             const auto* lv = (useSun ? s->leanSunVariants : s->leanVariants)[c].select(leanKey, true,
                 [specRecipe, leanKey] {
                     auto pipe = build_terrain_pipeline(specRecipe, &leanKey);

@@ -15,12 +15,18 @@ namespace vk_terrain_detail::lean {
 // There is no concrete bit: the cached ground's concrete weight is 1/255-rounded, not 0, on natural ground, so removing it changed pixels.
 enum Part : uint32_t { kRaysStatic = 1, kRaysMover = 2, kForest = 4, kShore = 16, kSteep = 32, kAll = 55, kTint = 64 };
 // The lean classes in priority order (what each removes). Index 0 of every per-class array is the full shader.
-inline constexpr std::array<uint32_t, 2> kClasses{kAll, kAll & ~kShore};
-inline constexpr uint32_t kClassCount = static_cast<uint32_t>(kClasses.size()) + 1;
+// Two sets. With ray-traced sun shadows the ray parts are the dear ones and go first. Without them (no ray hardware, or the option off) no quad
+// can prove it needs no mover term, so the classes keep those parts (one map read) and still drop the rest; else every quad would draw full.
+using Classes = std::array<uint32_t, 2>;
+inline constexpr uint32_t kRays = kRaysStatic | kRaysMover;
+inline constexpr Classes kClassesRayed{kAll, kAll & ~kShore}, kClassesRayless{kAll & ~kRays, kAll & ~kRays & ~kShore};
+inline constexpr const Classes& classes(bool rayed) { return rayed ? kClassesRayed : kClassesRayless; }
+inline constexpr uint32_t kClassCount = static_cast<uint32_t>(kClassesRayed.size()) + 1;
 
-inline uint8_t classOf(uint32_t allowed) {
-    for (uint32_t c = 0; c < kClasses.size(); ++c)
-        if ((kClasses[c] & ~allowed) == 0) return static_cast<uint8_t>(c + 1);
+inline uint8_t classOf(uint32_t allowed, bool rayed) {
+    const Classes& set = classes(rayed);
+    for (uint32_t c = 0; c < set.size(); ++c)
+        if ((set[c] & ~allowed) == 0) return static_cast<uint8_t>(c + 1);
     return 0;
 }
 
