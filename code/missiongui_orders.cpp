@@ -1460,12 +1460,15 @@ void MissionInterfaceManager::drawMoveGoalMarks (void)
 	if (hud.moveArrowOn)
 		for (size_t g = 0; g < hud.moveGoalMarks.size(); ++g)
 			if (mc2::feedback::sameMoveGoal(hud.moveArrowPos.x, hud.moveArrowPos.y, hud.moveGoalMarks[g].x, hud.moveGoalMarks[g].y)) bigGoal = static_cast<int>(g);
+	std::vector<mc2::feedback::ScreenMark> placed;   // marks that overlap on the screen are drawn as one (far away they lie on one spot)
 	for (size_t g = 0; g < hud.moveGoalMarks.size(); ++g) {
 		if (static_cast<int>(g) == bigGoal) continue;
 		float sx, sy;
 		if (place(hud.moveGoalMarks[g], sx, sy))
-			drawMoveGoalMark(sx, sy, radius, radius, face, g < hud.moveGoalUnits.size() ? hud.moveGoalUnits[g] : 0u, g < hud.moveGoalRun.size() && hud.moveGoalRun[g]);
+			placed.push_back({sx, sy, g < hud.moveGoalUnits.size() ? hud.moveGoalUnits[g] : 0u, g < hud.moveGoalRun.size() && hud.moveGoalRun[g], 1});
 	}
+	for (const auto& m : mc2::feedback::joinOverlappingMarks(placed, radius))
+		drawMoveGoalMark(m.x, m.y, radius, radius, face, m.units, m.run);
 	float bx, by;
 	if (hud.moveArrowOn && place(hud.moveArrowPos, bx, by))
 		drawMoveGoalMark(bx, by, bigRadius, radius, face, bigGoal >= 0 && static_cast<size_t>(bigGoal) < hud.moveGoalUnits.size() ? hud.moveGoalUnits[bigGoal] : 0u, moveOrderMarkerBarArt);
