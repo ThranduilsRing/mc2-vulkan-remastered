@@ -22,6 +22,12 @@ constexpr Action turretAssessedAction(Action current, TurretPick pick, bool canC
 enum class CaptureStep { Capture, AttackDefender };
 constexpr CaptureStep captureStep(bool blocked) { return blocked ? CaptureStep::AttackDefender : CaptureStep::Capture; }
 
+// calcTacOrder: an attack or capture goal whose object is gone (freed while the goal was stored) cannot be planned; the caller drops the goal.
+template <class Action>
+constexpr bool goalRunnable(Action action, bool hasTarget, Action attack, Action capture) {
+	return hasTarget || (action != attack && action != capture);
+}
+
 // TechBrain layer: whether it keeps thinking for this unit. Under the authored pursuit order, or while it withdraws under its
 // own retreat order (or that order ended at the post), so morale keeps updating and the unit can rally. Any other order wins.
 constexpr bool techBrainEngaged(bool authoredPursuit, bool withdrawing, bool ownMoveOrder, bool noOrder) {
