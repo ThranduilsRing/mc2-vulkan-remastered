@@ -369,7 +369,7 @@ def validate_mc2x_tables(root, files, campaigns, layers):
             raise ValueError(f"{name}: unresolved object packets: {unresolved}")
 
 
-def repair_shared_components(existing, root, scratch):
+def repair_shared_components(existing, root, scratch, built_from_root=False):
     """Validate shared ammo against its own source, including on unchanged imports."""
     report = existing / "mc2x_import_report.json"
     provenance = json.loads(report.read_text()) if report.is_file() else {}
@@ -387,12 +387,21 @@ def repair_shared_components(existing, root, scratch):
                     legacy.manifest.source_fingerprint(str(path)) == legacy_identity)
         if matches(root, supplied_hash):
             origin = root
-        elif not origin.is_dir() or not matches(origin, digest(source_files(origin))):
+        elif not origin.is_dir():
+            # A base from a ZIP or EXE was unpacked into a scratch folder that is gone: keep the installed table.
+            if not (existing / "data/objects/compbas.csv").is_file():
+                raise ValueError(f"Missing shared component table {existing / 'data/objects/compbas.csv'}; "
+                                 "re-import the full MC2X-CVE-G base ZIP, EXE or folder first "
+                                 f"(recorded source: {origin}).")
+            return
+        elif not matches(origin, digest(source_files(origin))):
             raise ValueError("Shared component source is missing or changed; supply the original "
                              "full MC2X-CVE-G base ZIP, EXE or folder and re-import it "
                              f"(recorded source: {origin}).")
-    else:
+    elif built_from_root or legacy._is_cveg_shaped(root):
         origin = root
+    else:
+        return   # no report: only the MC2X base itself may write the table all MC2X campaigns share
     destination = existing / "data/objects/compbas.csv"
     candidates = source_files(origin) if origin.is_dir() else {}
     raw = None
@@ -615,7 +624,7 @@ def import_campaign(source, deploy):
                 if rc not in (0, None):
                     raise ValueError(f"Compatibility converter failed: {rc}")
                 if compat == "mc2x-compat":
-                    repair_shared_components(staged / "mods" / compat, root, scratch)
+                    repair_shared_components(staged / "mods" / compat, root, scratch, built_from_root=True)
                 pending.append(compat)
                 refs.insert(0, str(staged / "mods" / compat / "data"))
         out = staged / "mods" / mod_id
@@ -722,7 +731,7 @@ def auto_import(deploy):
     publish(state["message"])
     candidates = []
     for source in sorted(mods.iterdir()):
-        if (not source.is_dir() or source.name.startswith(".") or
+        if (not source.is_dir() or source.name[:1] in (".", "_") or
                 (source / "mod.json").exists() or (source / ".campaign-import.json").exists()):
             continue
         roots = [source] + sorted(p for p in source.iterdir() if p.is_dir())
