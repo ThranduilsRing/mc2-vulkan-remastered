@@ -10,7 +10,7 @@ playing, and is honest about what works and what isn't fully verified yet.
 ## 1. Get the build
 
 - Download `mc2-base-pt1.zip`, `mc2-base-pt2.zip`, the optional `mc2-campaigns-pt1.zip` and
-  `mc2-campaigns-pt2.zip`, and the update `mc2-update-0.2.2.zip` last, all from the
+  `mc2-campaigns-pt2.zip`, and the update `mc2-update-0.2.3.zip` last, all from the
   [latest release](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest).
   Extract them in that order into one empty folder. The result contains `mc2.exe`, `data/`,
   `mods/`, and `shaders/`.
