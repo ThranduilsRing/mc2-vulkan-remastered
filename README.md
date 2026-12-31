@@ -44,7 +44,7 @@ MechCommander 2 Remastered is a free, rebuilt game engine for the 2001 tactical 
 | Start with | Do this | Read more |
 |---|---|---|
 | Play the original campaign | Install the base files and the update, run `mc2.exe`, choose New Campaign | [Install guide](docs/STARTER-GUIDE.md) |
-| Play community campaigns | Also download the two campaign zips; they hold the community campaigns, picked in New Campaign | [Release page](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/tag/vulkan-0.2.0), [Modding](#modding) |
+| Play community campaigns | Also download the two campaign zips; they hold the community campaigns, picked in New Campaign | [Release page](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest), [Modding](#modding) |
 | Play with a gamepad | Plug it in and rebind buttons on the Controls page in Options (new in 0.2.0, not tested with a real controller yet) | [0.2.0 notes](docs/release-notes/0.2.0.md#interface) |
 | Play two together over the internet or a home network (experimental) | Both PCs need the same version, the same mods and the same operating system; open Multiplayer, choose a name, and open or join a match | [0.2.2 notes](docs/release-notes/0.2.2.md) |
 | Use mechs from your own BattleTech (2018) or MechWarrior 5 | Open the Mods window and use the import tool (Windows, experimental; the game is not included) | [0.2.0 notes](docs/release-notes/0.2.0.md#modding-and-editor) |
@@ -72,8 +72,8 @@ More in the [0.2.2](docs/release-notes/0.2.2.md) and [0.2.0 release notes](docs/
 
 **Windows**
 
-1. Download `mc2-base-pt1.zip` and `mc2-base-pt2.zip` from the [0.2.0 page](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/tag/vulkan-0.2.0). For the community campaigns, also download `mc2-campaigns-pt1.zip` and `mc2-campaigns-pt2.zip`.
-2. Download `mc2-update-0.2.2.zip` from the [latest release](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest).
+1. Download `mc2-base-pt1.zip` and `mc2-base-pt2.zip` from the [latest release](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest). For the community campaigns, also download `mc2-campaigns-pt1.zip` and `mc2-campaigns-pt2.zip`.
+2. Download `mc2-update-0.2.2.zip` from the same page.
 3. Extract the zips into one new, empty folder, in that order, with the update last. Do not use Program Files.
 4. Run `mc2.exe`. The first start compiles shaders, so it takes longer than later starts.
 
@@ -157,7 +157,7 @@ Playing:
 - Windows 10 or 11, 64-bit. Also Linux x86-64, or a Mac with Apple Silicon (M1 or newer; tested only on an M1 MacBook Air; Intel Macs are not supported).
 - Windows 10 version 1903 or newer. Do not install under Program Files. The first start compiles shaders. 6 GB of video memory is advised: 4 GB runs High up to 1440p, 2 to 3 GB runs Low at 1080p, and integrated graphics need 16 GB of RAM and the Low setting (0.2.0 release notes).
 - A GPU and current driver supporting Vulkan 1.2 with descriptor indexing, timeline semaphores, buffer device address, dynamic rendering and synchronization2. Unsupported devices fail at startup. On a Mac, the KosmicKrisp driver from the Vulkan SDK provides this on top of Metal.
-- About 7 GB of downloads with the campaigns (7.2 GB by the 0.2.0 file sizes) and about 9.3 GB once extracted, so about 17 GB free while unpacking. The zip list and install steps are on the [release page](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest).
+- About 7.8 GB of downloads with the campaigns and about 10 GB once extracted, so about 18 GB free while unpacking. The zip list and install steps are on the [release page](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest).
 
 Building:
 
