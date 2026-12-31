@@ -2,6 +2,7 @@
 #include "../../GuiRuntime/AutoQuality.h"
 #include "../../Gates/ground_looks.h"
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace aq = mc2::options::autoquality;
@@ -241,8 +242,10 @@ TEST_CASE("auto quality/a mission loaded on Low still loads the ground layers a 
     low.baseQuality = 1;
     mo::publish(low);
     mo::setDevice(dev("RX 7900 XTX", 2, 24560, true));
-    CHECK((mo::leanGround() && mo::loadEarthLayers()));
+    const auto mission = std::exchange(mc2::canopy::currentMission, "mc2_15");
+    CHECK((mo::leanGround() && mo::loadEarthLayers() && mo::loadSnowLayers() && mo::loadWornLook() && !mo::wornLook()));
     mo::setDevice(dev("GTX 1050", 2, 2048, false));
-    CHECK_FALSE(mo::loadEarthLayers());
+    CHECK_FALSE((mo::loadEarthLayers() || mo::loadSnowLayers() || mo::loadWornLook()));
+    mc2::canopy::currentMission = mission;
     mo::g_device = {};
 }

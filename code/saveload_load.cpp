@@ -40,7 +40,6 @@
 #include "../GameOS/gameos/visual_tuning_profile.h"
 #include "../GameOS/gameos/terrain_material_lib.h"
 #include "../GameOS/gameos/gpu_memory_report.h"
-#include "airfield_footprints.h"
 #include <new>
 #include "tacmap.h"
 #include "airfield_footprints.h"

@@ -1,7 +1,7 @@
 // airfield_wear_table.h -- edge distance of mc2_01's concrete and roads, built on the main thread from the hard-surface field
 // (cement words + road art, the same data the ground is drawn from). Read by the ground shader (appended to the cement-word
 // buffer) and by CPU placement (grass, rubble): call airfieldTable() once on the main thread, then airfieldAt() anywhere.
-// Switch MC2_AIRFIELD_WORN, default off. Drawing only.
+// Switch MC2_AIRFIELD_WORN, default on (off on weak cards). Drawing only.
 #pragma once
 #include <algorithm>
 #include <cctype>
