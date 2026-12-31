@@ -43,6 +43,7 @@ class OptionsScreenWrapper
 
 		void begin();
 		void end();
+		void closeForQuestion();	// the player closes the window over the result pages: leave as CANCEL does, the next update reports opt_DONE
 		bool isDone() { return (!isActive); }
 
 	private:

@@ -339,14 +339,18 @@ TEST_CASE("1665 closing the game on the won mission's result pages finishes and 
     REQUIRE_FALSE(save.empty());
     CHECK(save.find("end();") != std::string::npos);                             // the same save path, format unchanged
     CHECK(save.find("hubSaveFailed") != std::string::npos);                      // a career's failed hub save is a failed save: RETRY is asked
-    CHECK(slice(results, "void MissionResults::retryQuitSave()", "\n}").find("settle") == std::string::npos);   // a retry saves again and settles nothing twice
+    const std::string retry = slice(results, "void MissionResults::retryQuitSave()", "\n}");
+    for (const char* settles : {"closeOnQuit", "updateSalvage", "updatePilots"}) CHECK(retry.find(settles) == std::string::npos);   // a retry saves again and settles nothing twice
     const std::string blocked = slice(results, "bool MissionResults::quitBlocked() const", "\n}");
     REQUIRE_FALSE(blocked.empty());
     CHECK(blocked.find("pShellScreen") != std::string::npos);                    // the campaign's own page settles itself: no quit does
     CHECK(blocked.find("promotePilot()") != std::string::npos);                  // any promoted pilot whose list has not run out may owe a pick
     CHECK(blocked.find("s_curPromotion") == std::string::npos);                  // not only the panel that is open this frame
-    CHECK(logistics.find("lastAskableUpdate") != std::string::npos);             // a stopped update loop holds no close
-    CHECK(slice(logistics, "bool mc2_deferWindowClose(", "\n}").find("optionsOpen()") != std::string::npos);   // Options owns the shared dialog then
+    // Options before the close (a specialty may be owed): the close is kept, Options goes first, the question waits for its dialog, held steps run on.
+    CHECK(slice(logistics, "bool mc2_deferWindowClose(", "\n}").find("optionsOpen()") == std::string::npos);
+    CHECK(logistics.find("( closeRequested && !optionsOpen() )") != std::string::npos);
+    CHECK(slice(frame, "if (mc2_closeQuestionUp())\n\t\t\t\t\toptionsScreenWrapper->", "optionsScreenWrapper->update();").find("closeForQuestion();") != std::string::npos);
+    CHECK(frame.find("if (mc2_closeQuestionUp())\n\t\t\tdoTransformMath = true;") != std::string::npos);
     CHECK(slice(logistics, "bool mc2_deferWindowClose(", "\n}").find("gos_NoUserPresentRequested()") != std::string::npos);   // no person, no question
     REQUIRE_FALSE(slice(results, "void MissionResults::retryQuitSave()", "\n}").empty());
     CHECK(slice(logistics, "bool mc2_deferWindowClose(", "\n}").find("isActive") == std::string::npos);   // a won last mission is still active there

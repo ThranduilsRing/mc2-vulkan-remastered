@@ -4,6 +4,13 @@
 #include <algorithm>
 #include <string_view>
 
+std::string mc2::platform::MachineName()
+{
+    char name[MAX_COMPUTERNAME_LENGTH + 1]{};
+    DWORD size = sizeof(name);
+    return GetComputerNameA(name, &size) ? std::string(name, size) : std::string();
+}
+
 std::vector<std::string> mc2::platform::LocalIpv4Addresses()
 {
     std::vector<std::string> result;

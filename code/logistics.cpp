@@ -25,7 +25,6 @@
 #include "logistics_ui_guards.h"
 #include "optionsscreenwrapper.h"
 #include <string_view>
-#include <chrono>
 #include "Gates/preferences_values.h"
 #include "career_preview.h"
 #include "net/runtime.h"
@@ -48,29 +47,26 @@ static CloseAsk closeAsk = CloseAsk::None;
 static bool closeRequested = false;
 static bool closeBlocked = false;	// the question holds only BACK: a specialty pick or the campaign's result page is open
 static bool resultPagesAskable = false;	// the state Logistics::update left behind: the pages hold a win and no video or notice stands over them
-static std::chrono::steady_clock::time_point lastAskableUpdate;
 template <class F> struct AtExit { F f; ~AtExit() { f(); } };
 template <class F> AtExit( F ) -> AtExit<F>;
 
 extern std::unique_ptr<OptionsScreenWrapper> optionsScreenWrapper;   // mechcmd2.cpp
-// The question uses the one shared LogisticsOKDialog, which the Options screen uses too: while Options is up, a close behaves as on main.
+// The question uses the one shared LogisticsOKDialog, which the Options screen uses too: a close first closes Options, then asks.
 static bool optionsOpen() { return optionsScreenWrapper && !optionsScreenWrapper->isDone(); }
 
 // Called by the window-close path in gameosmain.cpp: true = the request is kept and the pages ask the player.
 bool mc2_deferWindowClose( std::string_view )
 {
-	// update() stops running while the dev key StopSteps holds the sim: nobody would answer then.
 	// Never without a person at the PC (a scripted run answers nothing), as the question after a lost mission.
-	if ( ( gos_NoUserPresentRequested() && !mc2::gate::get<"MC2_SOAK_SCRIPTED_RESULTS">() ) || optionsOpen() )
-		return false;
-	if ( !resultPagesAskable || std::chrono::steady_clock::now() - lastAskableUpdate > std::chrono::milliseconds( 500 ) || !LogisticsOKDialog::instance() )
+	if ( ( gos_NoUserPresentRequested() && !mc2::gate::get<"MC2_SOAK_SCRIPTED_RESULTS">() ) || !resultPagesAskable || !LogisticsOKDialog::instance() )
 		return false;
 	if ( closeAsk == CloseAsk::None )
 		closeRequested = true;
 	return true;
 }
 
-// The Options screen stays shut meanwhile: it shares the dialog, and after a failed save the pages behind are settled and gone.
+// The Options screen stays shut meanwhile: it shares the dialog, and after a failed save the pages behind are settled and gone. The frame loop
+// closes an open one and lets held steps (the dev key StopSteps) run again, so that the question can come up and be answered.
 bool mc2_closeQuestionUp() { return closeAsk != CloseAsk::None || closeRequested; }
 
 // GAMEPLAY-18.6: a career contract is settled only in the main menu's career window (CareerPreview) or by the MC2_BOOT_CAREER hook.
@@ -446,7 +442,6 @@ long Logistics::update (void)
 	const AtExit publishAskable{ [this] {
 		resultPagesAskable = mc2::logistics_ui::closeAskable( { logisticsState == log_RESULTS && missionResults, bMovie != nullptr, saveNoticeOpen, skipAskOpen,
 			closeAsk != CloseAsk::None, missionResults && missionResults->quitNeedsAsk() } );
-		lastAskableUpdate = std::chrono::steady_clock::now();
 		if ( !resultPagesAskable )
 			closeRequested = false;
 	} };
@@ -527,7 +522,7 @@ long Logistics::update (void)
 		userInput->setMouseCursor( mState_LOGISTICS );
 	//Stop doing this every frame.  ONLY turn it on when we need to!!
 
-	if ( missionResults && ( closeAsk != CloseAsk::None || closeRequested ) )
+	if ( missionResults && ( closeAsk != CloseAsk::None || ( closeRequested && !optionsOpen() ) ) )
 	{
 		auto* ask = LogisticsOKDialog::instance();
 		const auto settle = [&]( bool retry ) {

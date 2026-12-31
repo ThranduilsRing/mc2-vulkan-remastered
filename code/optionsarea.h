@@ -53,6 +53,7 @@ public:
 	int			handleMessage( unsigned long, unsigned long ) override;
 
 	void updateOptions(); // put into inventory
+	void closeForQuestion();	// done at once, as CANCEL: a window close wants to ask over the result pages
 
 	bool				bDone;
 

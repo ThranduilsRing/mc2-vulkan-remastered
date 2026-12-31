@@ -36,6 +36,7 @@
 #ifdef MC2_NET_RUNTIME_TESTS
 #include "doctest.h"
 #endif
+#include "Platform/Network.hpp"
 #include "Platform/Process.hpp"
 
 #ifndef MC2_NET_RUNTIME_TESTS
@@ -727,11 +728,6 @@ namespace {
 // Removes the stamp folders of earlier lobbies. Only a plain folder named by digits (our own stamp) directly in mp-sessions, never a link or
 // junction, and only one whose owner.pid names THIS machine and a process that is gone and that nothing wrote to within a day. A folder with no
 // mark (an older build), another machine's (one install on a share) or an unreadable one is never removed.
-std::string lobbyHost() {
-    for (const char* name : {"COMPUTERNAME", "HOSTNAME"})
-        if (const char* value = std::getenv(name); value && *value) return value;
-    return {};
-}
 void pruneOldLobbyDirectories() {
     namespace fs = std::filesystem;
     std::error_code ec;
@@ -748,7 +744,7 @@ void pruneOldLobbyDirectories() {
         int ownerPid = 0;
         std::ifstream pidFile(it->path() / "owner.pid");
         if (!std::getline(pidFile, ownerHost) || !(pidFile >> ownerPid) || ownerPid <= 0) continue;
-        if (ownerHost.empty() || ownerHost != lobbyHost() || mc2::platform::ProcessAlive(ownerPid)) continue;
+        if (ownerHost.empty() || ownerHost != mc2::platform::MachineName() || mc2::platform::ProcessAlive(ownerPid)) continue;
         pidFile.close();
         auto newest = fs::last_write_time(it->path(), entryError);
         bool linked = false;
@@ -766,7 +762,7 @@ void pruneOldLobbyDirectories() {
 // The in-use mark pruneOldLobbyDirectories honours; a lobby that cannot write it must not run from an unmarked folder.
 bool markLobbyDirectory(const std::filesystem::path& directory) {
     std::ofstream out(directory / "owner.pid");
-    out << lobbyHost() << '\n' << mc2::platform::ProcessId() << '\n';
+    out << mc2::platform::MachineName() << '\n' << mc2::platform::ProcessId() << '\n';
     out.close();
     return !out.fail();
 }
@@ -2078,8 +2074,8 @@ void testUserDirectoryLifecycle() {
     SUBCASE("a new lobby removes only old, dead, own-machine digit-named session folders") {
         namespace fs = std::filesystem;
         const auto old = fs::file_time_type::clock::now() - std::chrono::hours(48);
-        const auto host = lobbyHost();
-        WARN_MESSAGE(!host.empty(), "no host name in this environment: nothing is removed, the removal check is skipped");
+        const auto host = mc2::platform::MachineName();
+        REQUIRE_FALSE(host.empty());   // from the system, not from COMPUTERNAME / HOSTNAME, which a desktop start may lack
         const int gonePid = 2147483000, livePid = mc2::platform::ProcessId();
         // name, host line, pid: 111 removable; 222 recent; 333 live pid; 444 has a link inside; 555 has a recent file; 666 another machine; 777 no mark
         struct Entry { const char* name; std::string host; int pid; };
@@ -2102,7 +2098,7 @@ void testUserDirectoryLifecycle() {
         }
         fs::last_write_time(root / "mp-sessions" / "555", old);   // the folder's own date is old again: only the file inside protects it
         redirect();
-        if (!host.empty()) CHECK_FALSE(fs::exists(root / "mp-sessions" / "111"));
+        CHECK_FALSE(fs::exists(root / "mp-sessions" / "111"));
         for (const char* kept : {"222", "333", "555", "666", "777", "keepme"})
             CHECK(fs::exists(root / "mp-sessions" / kept));
         // A link inside: kept, and the link's target untouched. Windows without link rights cannot make one: say so, never skip silently.
