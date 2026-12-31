@@ -588,10 +588,10 @@ void main() {
             // Word bit23 => the atlas cell carries its own coverage in alpha; composite OVER base.
             bool cementOwnAlpha = (cw & 0x00800000u) != 0u;
             if (isTransition && cementOwnAlpha) {
-                // Snow on paving: the slab's straight edge frays by about a metre (two sizes of noise move the look-up).
-                const float2 fray = !mv_snowSlabOn() ? float2(0.0) :
+                // Snow on paving: the slab's straight edge frays by about a metre (two sizes of noise move the look-up), only where snow lies: dirt tracks keep their edge.
+                const float2 fray = !mv_snowSlabOn() || materials.z <= 0.02 ? float2(0.0) : smoothstep(0.02, 0.14, materials.z) * (
                     0.09 * (float2(mv_snowNoise(v_worldPos.xy / 19.0 + 91.0).x, mv_snowNoise(v_worldPos.xy / 19.0 + 37.0).x) - 0.5) +
-                    0.035 * (float2(mv_snowNoise(v_worldPos.xy / 4.0 + 13.0).x, mv_snowNoise(v_worldPos.xy / 4.0 + 57.0).x) - 0.5);
+                    0.035 * (float2(mv_snowNoise(v_worldPos.xy / 4.0 + 13.0).x, mv_snowNoise(v_worldPos.xy / 4.0 + 57.0).x) - 0.5));
                 float4 edge = concreteSample(cTileUV + fray, int2(ctX, ctY), 0, cGx, cGy);
                 float cOwnA = edge.a;
                 cementColor = lerp(edge.rgb * cementReceiverLight(), cementColor, step(0.999, cementTexel.a));
