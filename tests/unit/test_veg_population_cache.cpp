@@ -25,6 +25,16 @@ TEST_CASE("veg population identity refactor") {
 }
 
 
+TEST_CASE("veg population of a huge map stays within one indirect dispatch") {
+    std::vector<GosVegetation::Instance> far;
+    for (int x = -260; x < 260; x += 2) for (int y = -260; y < 260; y += 2) far.push_back({x * 128.0f + 64.0f, y * 128.0f + 64.0f, 0, 0, 5, 1, 0.3f});
+    const auto p = buildPopulation(far, 1);
+    CHECK(p.instances.size() == far.size());
+    CHECK(p.regions.size() <= 65535u);
+    for (const auto& r : p.regions) for (uint32_t i = r.first; i < r.last; ++i)
+        REQUIRE(std::hypot(p.instances[i].x - r.x, p.instances[i].y - r.y) <= r.radius);
+}
+
 TEST_CASE("veg population codec identity and stale blobs") {
     PopulationRecord r;
     r.population=buildPopulation(std::vector<GosVegetation::Instance>{{256,0,3,0.2f,5,1,0.3f},{1,1,7,0.7f,6,2,0.4f},{2,2,-1,0.9f,8,3,0.5f},{-1,1,2,1.2f,9,4,0.6f}},1);

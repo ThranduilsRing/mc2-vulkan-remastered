@@ -40,15 +40,22 @@ struct Population {
     std::vector<PopulationRegion> regions;
     uint32_t stride = 1;
 };
-inline auto cell(const GosVegetation::Instance& i) {
-    return std::pair{static_cast<int>(std::floor(i.x/128.0f)),static_cast<int>(std::floor(i.y/128.0f))};
+// 128 units, more on a map so large that its regions would pass the 65535 groups of one indirect dispatch: at most 256 a side.
+inline float regionPitch(std::span<const GosVegetation::Instance> data) {
+    float extent = 0.0f;
+    for (const auto& i : data) extent = std::max({extent, std::abs(i.x), std::abs(i.y)});
+    return std::max(128.0f, std::floor(extent / 127.0f) + 1.0f);
 }
 template<class ChooseStride>
 inline Population buildPopulationWith(std::span<const GosVegetation::Instance> data, ChooseStride chooseStride) {
     Population result;
     // Placement is immutable between uploads. Group nearby clumps once so the device walk rejects regions instead of revisiting the whole map.
     std::vector<GosVegetation::Instance> sorted(data.begin(), data.end());
-    std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) { return cell(a) < cell(b); });
+    const float pitch = regionPitch(data);
+    const auto cell = [pitch](const GosVegetation::Instance& i) {
+        return std::pair{static_cast<int>(std::floor(i.x / pitch)), static_cast<int>(std::floor(i.y / pitch))};
+    };
+    std::sort(sorted.begin(), sorted.end(), [&](const auto& a, const auto& b) { return cell(a) < cell(b); });
     // Over the preset ceiling or the live GPU headroom: keep every Nth clump (the sort keeps the thinning even per cell) instead of dropping all vegetation.
     {
         size_t regions0 = 0;
@@ -79,8 +86,8 @@ inline Population buildPopulationWith(std::span<const GosVegetation::Instance> d
             pad = std::max(pad, 1.5f * sorted[j].scale);
         }
         const auto [cellX, cellY] = key;
-        gpuRegions.push_back({(cellX + 0.5f) * 128.0f, (cellY + 0.5f) * 128.0f, (lo + hi) * 0.5f,
-            std::sqrt(2.0f * 64.0f * 64.0f + (hi - lo) * (hi - lo) * 0.25f) + pad, static_cast<uint32_t>(begin), static_cast<uint32_t>(end), 0u, 0u});
+        gpuRegions.push_back({(cellX + 0.5f) * pitch, (cellY + 0.5f) * pitch, (lo + hi) * 0.5f,
+            std::sqrt(0.5f * pitch * pitch + (hi - lo) * (hi - lo) * 0.25f) + pad, static_cast<uint32_t>(begin), static_cast<uint32_t>(end), 0u, 0u});
         begin = end;
     }
     return result;
@@ -127,8 +134,8 @@ inline SourceBytes serializeSource(const SourceInput& in, Group group = {}) {
 }
 inline constexpr uint32_t kFormat = 1;
 // Placement/classification/grid/beach; clumps/noise/hardsurface; packInstance;
-// sort key, 128-WU cells and region maths. Compiled build identity also guards code/toolchain changes.
-inline constexpr uint32_t kProducer = 1;
+// sort key, region size and maths. Compiled build identity also guards code/toolchain changes.
+inline constexpr uint32_t kProducer = 2;
 using Digest = mc2::save::Digest;
 struct CapacityInterval { uint64_t lo = 0, hi = 0; bool contains(uint64_t n) const { return n >= lo && n < hi; } };
 inline std::optional<CapacityInterval> capacityInterval(uint64_t c, uint64_t f, uint32_t k, uint32_t k0, uint64_t cap) {

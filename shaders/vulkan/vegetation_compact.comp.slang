@@ -26,7 +26,8 @@ bool nearFoot(VegInstance i) {
     for (uint k = 0u; k < uint(P.grid.w); ++k) {
         uint base = uint(P.grid.z) + k * 4u;
         float3 foot = asfloat(uint3(blockVis[base], blockVis[base + 1u], blockVis[base + 2u]));
-        if (length(i.pos.xy - foot.xy) < (foot.z + max(1.0, foot.z * 0.25)) * 1.01 + 0.05) return true;
+        float reach = vegIsTuft(i, P) ? foot.z * 1.3 + 1.0 : foot.z + max(1.0, foot.z * 0.25);   // as far as each draw bends its plants
+        if (length(i.pos.xy - foot.xy) < reach * 1.01 + 0.05) return true;
     }
     return false;
 }

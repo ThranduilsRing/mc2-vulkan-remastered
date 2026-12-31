@@ -8,6 +8,7 @@
 #include <vector>
 #include "terrain.h"
 #include "terrain_runtime.h"
+#include "../GameOS/gameos/terrain_diagonal.h"
 #include "Gates/gate.h"
 
 #include <cstdlib>
@@ -80,6 +81,13 @@ static float sampleSurface(const glm::vec3& worldPos, const std::vector<float>& 
 	if (y0 >= s_cpuVisualV - 1) y0 = s_cpuVisualV - 2;
 	const float tx = fx - static_cast<float>(x0), ty = fy - static_cast<float>(y0);
 	const float* p = surface.data() + static_cast<size_t>(y0) * s_cpuVisualV + x0;
+	if (triangles) {   // the drawn quad is split along its flatter diagonal, chosen on the raw bake
+		const int s = s_cpuVisualV;
+		const float* raw = s_cpuVisualHeight.data() + (p - surface.data());
+		if (mc2terrain::quadSplitsTrBl(raw[0], raw[1], raw[s], raw[s+1]))
+			return tx + ty <= 1 ? p[0] + (p[1]-p[0])*tx + (p[s]-p[0])*ty
+			                    : p[s+1] + (p[s]-p[s+1])*(1-tx) + (p[1]-p[s+1])*(1-ty);
+	}
 	if (triangles) return ty >= tx ? p[0] + (p[s_cpuVisualV+1]-p[s_cpuVisualV])*tx + (p[s_cpuVisualV]-p[0])*ty
 	                              : p[0] + (p[1]-p[0])*tx + (p[s_cpuVisualV+1]-p[1])*ty;
 	return (p[0] * (1 - tx) + p[1] * tx) * (1 - ty) + (p[s_cpuVisualV] * (1 - tx) + p[s_cpuVisualV + 1] * tx) * ty;

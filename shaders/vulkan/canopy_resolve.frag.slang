@@ -156,7 +156,7 @@ StageOutput main(float4 pixel:SV_Position) {
     float3 rgb=propEncodeColor(linearRGB);
     rgb+=propEncodeColor(albedo)*propPoolLight(float3(1))+inst.aRGBHighlight.rgb*inst.aRGBHighlight.a;
     if ((inst.flags&128u)!=0) rgb*=lerp(inst.fogRGB.xyz,float3(1),snow);
-    float elevation=normalize(back?-vFrontNormalStuff:vFrontNormalStuff).z;
+    float elevation=normalize(back?-authored:authored).z;
     rgb*=1.0-uEnv.lightingParams.w*(0.10+0.12*max(elevation,0.0));
     rgb=lerp(rgb,uEnv.hemiSky.rgb*float3(0.72,0.79,0.88),uEnv.nightState.w*smoothstep(0.5,0.95,elevation)*0.55);
     StageOutput output;

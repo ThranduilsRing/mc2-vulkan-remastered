@@ -804,7 +804,8 @@ bool init_island(VfxIsland* s, int w, int h) {
     return true;
 }
 
-// Ground grass pipelines, made for the first mission that grows it. A failure costs the grass, never the island's other effects.
+// Ground grass pipelines, made for the first mission that grows it. A failure costs the grass, never the island's other effects;
+// a failed ray traced variant costs only that: the ordinary one draws in its place.
 void ensure_grass(VfxIsland* s, int w, int h) {
     if (s->grassTried || !s->vegetationPipe || !GosVegetation::groundGrassActive()) return;
     s->grassTried = true;
@@ -812,11 +813,12 @@ void ensure_grass(VfxIsland* s, int w, int h) {
     s->grassVert = load("grass_tuft.vert.spv");
     s->grassFrag = load("grass_tuft.frag.spv");
     if (s->sunReady) s->grassSunFrag = load("grass_tuft_rt.frag.spv");
-    if (s->grassVert && s->grassFrag && (!s->sunReady || s->grassSunFrag)) {
+    if (s->grassVert && s->grassFrag) {
         s->grassDepthPipe = make_pipeline(s, w, h, false, false, true, 1, false, true);
         s->grassPipe = make_pipeline(s, w, h, false, false, true, 1);
-        if (s->sunReady) s->grassSunPipe = make_pipeline(s, w, h, false, false, true, 1, false, false, false, true);
-        s->grassReady = s->grassDepthPipe && s->grassPipe && (!s->sunReady || s->grassSunPipe);
+        if (s->grassSunFrag) s->grassSunPipe = make_pipeline(s, w, h, false, false, true, 1, false, false, false, true);
+        s->grassReady = s->grassDepthPipe && s->grassPipe;
+        if (s->grassReady && s->sunReady && !s->grassSunPipe) mc2::fmt::print_err("[VEG_GPU] ground grass: no ray traced pipeline, the ordinary one draws\n");
     }
     // Without its shadow the grass still draws.
     if (s->grassReady) {
@@ -1492,7 +1494,7 @@ bool mc2_vk_vfx_vegetation_run(const mc2veg::CullParams& params, const float* wo
         mc2vk::infra::setSceneViewport(cb, static_cast<uint32_t>(w), static_cast<uint32_t>(h));
         // On the bare ground, before any blade: what the grass then covers never shows it.
         // Ray-traced sun shadows can be off, or not ready this frame, on a card that has them: then the ordinary variant draws.
-        const VkPipeline grassShadow = (sunTlas ? s->grassShadowSunPipe : s->grassShadowPipe).get();
+        const VkPipeline grassShadow = (sunTlas && s->grassShadowSunPipe ? s->grassShadowSunPipe : s->grassShadowPipe).get();
         const bool shadowed = grass && grassShadow && mc2::options::runtimePreferences().useShadows;
         if (shadowed) {
             MC2_VK_GPU_SCOPE(shadowScope, cb, "VKIsl.Vegetation.Shadow");
@@ -1523,7 +1525,7 @@ bool mc2_vk_vfx_vegetation_run(const mc2veg::CullParams& params, const float* wo
             MC2_VK_GPU_SCOPE(shadeScope, cb, "VKIsl.Vegetation.Shade");
             if (veg->hasCards()) veg->drawIndirect(cb, vegPar);
             if (grass) {
-                mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, (sunTlas ? s->grassSunPipe : s->grassPipe).get());
+                mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, (sunTlas && s->grassSunPipe ? s->grassSunPipe : s->grassPipe).get());
                 veg->drawGrass(cb, vegPar);
             }
         }

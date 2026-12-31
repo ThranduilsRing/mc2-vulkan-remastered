@@ -8,6 +8,7 @@
 #include "Gates/gate.h"
 #include "Gates/match_settings.h"
 #include "Gates/render_options.h"
+#include "GameOS/gameos/terrain_diagonal.h"
 #include "mc2fmt.h"
 #include "doctest.h"
 #include "../../tools/mc2_modlint/modlint_input.h"
@@ -233,6 +234,9 @@ TEST_CASE("contact pick: visual sampler uses accepted 4x bake and clears on unlo
     CHECK(TerrainRuntime::sampleVisualHeight(middle) == 50);
     CHECK(TerrainRuntime::sampleGameplayHeight(middle) == 17);
     CHECK(TerrainRuntime::sampleVisualHeight(corner + glm::vec3(-1, 0, 0)) == 17);
+    const float saddle[4] = {120, 100, 100, 112};   // drawn split along its flatter diagonal, top right to bottom left
+    TerrainRuntime::setCpuVisualHeight(saddle, 2);
+    CHECK(TerrainRuntime::sampleVisibleGroundHeight(middle) == 100);
     TerrainRuntime::setCpuVisualHeight(nullptr, 0);
     CHECK(TerrainRuntime::sampleVisualHeight(middle) == 17);
     land = nullptr;
