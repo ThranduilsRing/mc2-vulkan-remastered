@@ -172,8 +172,9 @@ inline bool sourceCard(const Fit& fit, const float* m, const float* clip, float 
     return fit.length*std::abs(m[5])*focal*.7853981634f >= 16.f*z;
 }
 
+inline constexpr uint32_t maxRows = 16384;   // 14 bits in canopy_math.hglsl
 inline bool room(uint64_t slots, uint64_t commands, uint64_t triangles) {
-    return slots < 8192 && commands < 1600 && triangles && triangles <= (1u<<18);
+    return slots < maxRows && commands < 1600 && triangles && triangles <= (1u<<18);
 }
 
 inline bool canSplit(bool reflected, bool sun, bool hot) {

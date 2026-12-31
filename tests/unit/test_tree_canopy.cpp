@@ -111,8 +111,8 @@ TEST_CASE("Canopy uses horizontal focal length at crown depth for either sign of
     CHECK(sourceCard(fit,m,clip,2048));
     clip[15]=900;
     CHECK_FALSE(sourceCard(fit,m,clip,2048));
-    CHECK(room(8191,1599,1u<<18));
-    CHECK_FALSE(room(8192,1,1));
+    CHECK(room(16383,1599,1u<<18));
+    CHECK_FALSE(room(16384,1,1));
     CHECK_FALSE(room(1,1600,1));
     CHECK_FALSE(room(1,1,(1u<<18)+1));
 }
@@ -132,12 +132,11 @@ TEST_CASE("Canopy visibility uses the current main view and the shared packet pr
     for (auto& tree : species) for (unsigned level : {0u,1u}) {
         const auto count=tree.solidBudget ? (level ? tree.solidBudget : largest) : tree.fits[level].count;
         // Last winner on the back face, after compaction to a nonzero slot.
-        const unsigned id=canopyId(18,2*count-1,false);
+        const unsigned id=canopyId(18,2*count-1);
         const unsigned prim=canopyPrimitive(id);
         CHECK(indices.at(3*prim+2)==4*count-1);
         CHECK(indices.at(3*prim)/4==count-1);
         CHECK(canopyNumber(id)-1==18);
-        CHECK_FALSE(canopyFront(id));
     }
 }
 
@@ -150,7 +149,7 @@ TEST_CASE("Pruned kites keep record and winner order in each group of four") {
     const auto full=kiteIndices(11500), thin=prunedIndices(11500);
     REQUIRE(thin.size()==full.size()*3/4);
     for (unsigned j=0;j<thin.size()/6;++j) {
-        auto at=3*canopyPrimitive(canopyId(18,2*j,false));
+        auto at=3*canopyPrimitive(canopyId(18,2*j));
         auto leaf=thin[at]/4;
         REQUIRE(leaf/4==j/3);
         if (j) CHECK(leaf>thin[at-6]/4);
@@ -168,16 +167,15 @@ TEST_CASE("Reverse Z and equal depth choose the same source after HZB compaction
             unsigned slot=direct?i:compact[i];
             if (depth[slot]>=z) {
                 z=depth[slot];
-                id=canopyId(slot,0x3ffffu,slot!=12);
+                id=canopyId(slot,0x3ffffu);
             }
         }
         return id;
     };
     CHECK(canopyNumber(0)==0);
-    CHECK(canopyId(8190,0x3ffffu,false)==0xffffffffu);
+    CHECK(canopyId(16382,0x3ffffu)==0xffffffffu);
     CHECK(winner(false)==winner(true));
     CHECK(canopyNumber(winner(false))==13);
-    CHECK_FALSE(canopyFront(winner(false)));
     CHECK(canopyPrimitive(winner(true))==0x3ffffu);
 }
 
@@ -209,9 +207,9 @@ TEST_CASE("Wood retains winding, order and primitive-to-source mapping after col
     std::vector<uint32_t> indices{0,1,2,0,4,3,3,2,1}, out;
     CHECK(appendWood(vb,indices,out));
     CHECK(out==std::vector<uint32_t>{0,1,2,3,2,1});
-    const uint32_t id=0x80000000u | (1u<<13) | 8191;
-    CHECK(out[3*((id>>13)&0x3ffffu)]==3);
-    CHECK((id&8191u)-1==8190);
+    const uint32_t id=canopyId(16382,1);
+    CHECK(out[3*(canopyPrimitive(id))]==3);
+    CHECK(canopyNumber(id)-1==16382);
     auto hash=mc2::content::fastHash(vb);
     Packet packet{0,5,mc2::content::fastHash({reinterpret_cast<uint8_t*>(indices.data()),36},hash),false};
     CHECK(matchesPacket(packet,5,vb,indices));

@@ -42,7 +42,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_142"
+          "type": "_160"
         }
       ],
       "name": "inst",
@@ -157,7 +157,7 @@
           "name": "D",
           "offset": 0,
           "row_major": false,
-          "type": "_297"
+          "type": "_315"
         }
       ],
       "name": "VegParams_std140",
@@ -1208,7 +1208,7 @@
           "name": "shDiffuse",
           "offset": 0,
           "row_major": false,
-          "type": "_1214"
+          "type": "_1261"
         },
         {
           "array": [],
@@ -1244,7 +1244,7 @@
           "name": "sunAuthFromLive",
           "offset": 192,
           "row_major": false,
-          "type": "_1217"
+          "type": "_1264"
         },
         {
           "array": [],

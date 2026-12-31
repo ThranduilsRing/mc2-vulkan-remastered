@@ -44,6 +44,12 @@ inline ProjectedProp project_prop(const GpuStaticPropInstance& inst, const float
     float maxSide[4] = {-FLT_MAX, -FLT_MAX, -FLT_MAX, -FLT_MAX}; // w+x, w-x, w+y, w-y, padded (mirrors hzb_cull.comp.slang)
     if ((inst.flags & 4u) != 0u)
         for (int a = 0; a < 4; ++a) swayPad[a] = 1.5f * (std::abs(worldToClip[a]) + 0.6f * std::abs(worldToClip[4+a]));
+    // Undergrowth has leaves up to 2.3 times the model's (canopy_geometry.slang plantForm); the longest reach 13.5 model units further.
+    const float* up = inst.modelMatrix;
+    const float size2 = up[1] * up[1] + up[5] * up[5] + up[9] * up[9];
+    if ((inst.flags & 4u) != 0u && size2 < 0.16f)
+        for (int a = 0; a < 4; ++a)
+            swayPad[a] += 13.5f * std::sqrt(size2) * (std::abs(worldToClip[a]) + std::abs(worldToClip[4+a]) + std::abs(worldToClip[8+a]));
     for (int corner = 0; corner < 8; ++corner) {
         const float p[4] = {corner & 1 ? b.hi[0] : b.lo[0], corner & 2 ? b.hi[1] : b.lo[1], corner & 4 ? b.hi[2] : b.lo[2], 1};
         float stuff[3] = {};

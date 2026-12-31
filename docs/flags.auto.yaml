@@ -1061,6 +1061,15 @@ flags:
     doc: ""
     smoke_passthrough: true
     verified: true
+  - name: MC2_GRASS_CROWN_THIN
+    kind: Bool
+    default: true
+    rule: Lead0Kill
+    owner: terrain
+    retire_by: 2027-03-31
+    doc: "Kill switch: =0 keeps the ground grass at full density under closed tree crowns, with no room for the forest litter."
+    smoke_passthrough: true
+    verified: true
   - name: MC2_GROUND_COVER
     kind: String
     default: ""
@@ -3119,6 +3128,15 @@ flags:
     rule: Std
     owner: props
     doc: "Tree sun ray: 0=A 16-ray ring, 1=B one hard ray, 2=C movers only (default; B changed no pixel, +1.2-1.4 ms at 4K); +10*N keeps A within N wu."
+    verified: true
+  - name: MC2_TREE_UNDERGROWTH
+    kind: Bool
+    default: true
+    rule: Lead0Kill
+    owner: terrain
+    retire_by: 2027-03-31
+    doc: "Kill switch: =0 leaves out the saplings and bushes beside the new trees (drawn with GroundGrass on)."
+    smoke_passthrough: true
     verified: true
   - name: MC2_UI_COMMAND_FILE
     kind: String

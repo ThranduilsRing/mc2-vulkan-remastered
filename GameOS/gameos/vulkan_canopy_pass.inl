@@ -63,7 +63,7 @@ struct CanopyPass {
             if (MC2_VK_ALLOC_SETS(dev,&alloc,&f.set)!=VK_SUCCESS ||
                 !vkImageResourceCreate(&f.ids,dev,s->phys,s->w,s->h,format,
                     VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_SAMPLED_BIT,"canopy.ids") ||
-                !make_buffer(s,f.slots,sizeof(Slot)*8192,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,true,"canopy.slots")) return false;
+                !make_buffer(s,f.slots,sizeof(Slot)*mc2::canopy::maxRows,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,true,"canopy.slots")) return false;
         }
         return true;
     }
@@ -169,7 +169,7 @@ static bool canDrawCanopy(ColorPropIsland* s, const Mc2ShadowGeomFeed& feed, boo
     const auto textures=s->propTexSlots+26u; // prop buckets, ground, sun cutouts, scans and IDs
     return l.maxBoundDescriptorSets>=4 && l.maxPushConstantsSize>=sizeof(PropPacketPush) &&
         l.maxStorageBufferRange>=feed.vboBytes && l.maxStorageBufferRange>=feed.iboBytes &&
-        l.maxStorageBufferRange>=8192*sizeof(GpuStaticPropInstance) && l.maxImageArrayLayers>=128 &&
+        l.maxStorageBufferRange>=mc2::canopy::maxRows*sizeof(GpuStaticPropInstance) && l.maxImageArrayLayers>=128 &&
         l.maxPerStageDescriptorStorageBuffers>=15 && l.maxDescriptorSetStorageBuffers>=19 &&
         l.maxPerStageDescriptorSampledImages>=textures && l.maxDescriptorSetSampledImages>=textures &&
         l.maxPerStageDescriptorSamplers>=textures && l.maxDescriptorSetSamplers>=textures &&
@@ -289,6 +289,8 @@ static bool splitCanopy(ColorPropIsland* s, uint32_t par, const float* clip, uin
     using namespace mc2::canopy;
     auto& pass=*s->canopy;
     const auto& snapshot=s->gpu[par].instanceSnapshot;
+    static uint32_t peak=0;   // how near the busiest view comes to the row limit, one line per 1000 rows
+    if (count>=peak+1000) { peak=count; std::fprintf(stderr,"[CANOPY_PASS v1] rows=%u of %u\n",count,mc2::canopy::maxRows); }
     if (!clip || !count || !room(count,0,1) || snapshot.size()!=count*sizeof(GpuStaticPropInstance)) return false;
     if (!canopyTexturesResident(s)) return false;
     std::vector<CanopyPass::Slot> rows(count);

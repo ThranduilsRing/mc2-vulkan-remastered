@@ -17,6 +17,7 @@
 #include "vegetation_hardsurface.h"
 #include "mc2_diag_verbose.h"
 #include "Gates/gate.h"
+#include "Gates/own/MC2_GRASS_CROWN_THIN.h"
 #include "Gates/gate_cold.h"
 
 // Engine side.
@@ -517,6 +518,29 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* land, MissionMap* gameMap)
         });
         // Finish lazy coverage updates before workers read terrain and static masks.
         (void)gos_terrain_indirect_HardSurfaceCoverage(originX, originY);
+        // Closed tree crowns over the ground, 0 to 1: grass thins out there so that the litter shows. One tree alone counts little.
+        constexpr float kCrownTexel = 8.0f;   // wu
+        const int crownSide = GosVegetation::groundGrassActive() && mc2::gate::get<"MC2_GRASS_CROWN_THIN">() ? std::max(1, static_cast<int>(mapSpan / kCrownTexel)) : 0;
+        std::vector<float> crownOpen(static_cast<size_t>(crownSide) * crownSide, 1.0f);
+        if (const auto* store = gos_TerrainFieldStore(); store && crownSide > 0) {
+            const auto& xy = store->treePositions();
+            constexpr float kReach = 90.0f, kPeak = 0.5f;   // wu; the large oaks shade that far
+            const int r = static_cast<int>(kReach / kCrownTexel) + 1;
+            for (size_t t = 0; t + 1 < xy.size(); t += 2) {
+                const float tx = (xy[t] - originX) / kCrownTexel, ty = (originY - xy[t + 1]) / kCrownTexel;
+                for (int y = std::max(0, static_cast<int>(ty) - r); y <= std::min(crownSide - 1, static_cast<int>(ty) + r); ++y)
+                    for (int x = std::max(0, static_cast<int>(tx) - r); x <= std::min(crownSide - 1, static_cast<int>(tx) + r); ++x) {
+                        const float d = std::hypot(static_cast<float>(x) + 0.5f - tx, static_cast<float>(y) + 0.5f - ty) * kCrownTexel / kReach;
+                        crownOpen[static_cast<size_t>(y) * crownSide + x] *= 1.0f - kPeak * smoothstep01(0.0f, 1.0f, 1.0f - d * d);
+                    }
+            }
+            mc2::fmt::print_err("[VEGETATION] crowns: {} trees\n", mc2::fmt::as_u32(xy.size() / 2));
+        }
+        const auto crownAt = [&](float x, float y) {   // x right, y down from the map's corner
+            const int cx = static_cast<int>(x / kCrownTexel), cy = static_cast<int>(y / kCrownTexel);
+            return cx < 0 || cy < 0 || cx >= crownSide || cy >= crownSide ? 0.0f
+                : smoothstep01(0.20f, 0.50f, 1.0f - crownOpen[static_cast<size_t>(cy) * crownSide + cx]);
+        };
         struct FieldBatch {
             std::vector<GosVegetation::Instance> instances;
             int gaps = 0, flowers = 0;
@@ -570,6 +594,9 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* land, MissionMap* gameMap)
                     for (int dr=-1; dr<=1; ++dr) for (int dc=-1; dc<=1; ++dc)
                         trees += gameMap->inBounds(cr+dr,cc+dc) && gameMap->cellAt(cr+dr,cc+dc).getForest() ? (dr==0 && dc==0 ? 3 : 1) : 0;
                     if (hashf(bx*0.61f+7.0f,by*0.83f+29.0f)*4.0f < static_cast<float>(trees)) inst.atlasFrame |= kFieldFlowerBit;
+                    // Tufts have no card picture: their two frame bits carry the crown cover in thirds, rounded at random.
+                    const float thirds = crownAt(bx-originX, originY-by)*3.0f + hashf(bx*0.47f-3.0f,by*0.67f+13.0f);
+                    inst.atlasFrame = (inst.atlasFrame & ~3u) | static_cast<uint32_t>(std::clamp(static_cast<int>(thirds), 0, 3));
                 }
                 inst.atlasFrame |= fieldEdgeRole(edgeProbability,hashf(bx+71.0f,by-137.0f));
                 batch.flowers += flower ? 1 : 0;

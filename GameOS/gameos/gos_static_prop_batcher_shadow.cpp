@@ -245,6 +245,20 @@ extern "C" int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out) {
                     const float dx = o.x - cx, dy = o.y - cy, dz = o.z - cz;
                     d = std::sqrt(dx * dx + dy * dy + dz * dz);
                 }
+                // Undergrowth (tree_undergrowth.h) is a tree at a fraction of its size: the same detail per pixel comes that much nearer,
+                // and a plant a few pixels high is not drawn at all.
+                // Size, not height: a felled tree lies flat at full size.
+                const float* up = b->modelMatrix;
+                const float size = authored && staticOnly ? std::sqrt(up[1] * up[1] + up[5] * up[5] + up[9] * up[9]) : 1.0f;
+                const bool plant = size < 0.4f;   // steps from one level to the next: only the leaf pass knows its own leaf size and gaps
+                if (plant) {
+                    d *= 1.5f / (std::max)(size, 0.02f);   // coarser by half: nobody counts the leaves of a bush
+                    if (d > 13500.0f) {
+                        if (slots) ++slots;
+                        if (snapshots) *snapshots++ = uint8_t{255};
+                        continue;
+                    }
+                }
                 if (s_statsOn && g.tree) maxDistance = (std::max)(maxDistance, d);
                 uint8_t& lod = slots ? s_lodState.dense(*slots++) : s_lodState[propLodKey(*b)];
                 int blendTier = -1;
@@ -253,7 +267,7 @@ extern "C" int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out) {
                 if (staticOnly) {
                     for (int tier = 1; tier < g.count; ++tier) {
                         const float lo = lower[tier], hi = upper[tier];
-                        if ((authored ? d >= lo : d > lo) && d < hi) {
+                        if (!plant && (authored ? d >= lo : d > lo) && d < hi) {
                             blendTier = tier;
                             blend = (d - lo) / (hi - lo);
                             break;

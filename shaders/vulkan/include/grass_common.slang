@@ -28,9 +28,8 @@ bool brushSpot(float2 xy, float seed, float field, out BrushSpot spot) {
         float reach = length(xy - middle) / (kBrushCellWU * lerp(0.26, 0.50, brushRandom(cell, 4.0)));
         if (reach >= spot.reach) continue;
         float pick = brushRandom(cell, 5.0);
-        spot = BrushSpot(pick < 0.70 ? 0u : pick < 0.90 ? 1u : 2u, reach, length(xy - middle) > 0.01 ? normalize(xy - middle) : float2(1.0, 0.0));
+        spot = BrushSpot(pick < 0.76 ? 0u : 1u, reach, length(xy - middle) > 0.01 ? normalize(xy - middle) : float2(1.0, 0.0));
     }
-    if (spot.kind == 2u && spot.reach > 0.55) spot.kind = 3u;
     return spot.kind != 3u || frac(seed * 41.3 + 0.17) < 0.07;
 }
 // A dry tuft keeps its foot colour in one word (0 to 2, 10 bits each), which leaves two words for its place in the clump.

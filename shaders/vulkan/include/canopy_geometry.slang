@@ -45,6 +45,19 @@ float4 cage(float3 p, uint cell, bool leaf, GpuStaticPropInstance inst) {
     return float4(d,f-dot(d,origin));
 }
 
+// Small plants (tree_undergrowth.h) are tree models at a fraction of their size. Each gets its own leaf size and its own gaps, whole
+// cubes of leaves at a time, so its outline is not the tree's. The id pass and the winner shader must agree on every leaf: integers only,
+// no sine, whose last bits may differ between two shader stages.
+struct PlantForm { float leaf; uint keep, seed; };   // leaf size; how many of 1024 leaf cubes stay
+uint plantHash(uint v) { v=v*747796405u+2891336453u; v=((v>>((v>>28)+4))^v)*277803737u; return (v>>22)^v; }
+PlantForm plantForm(GpuStaticPropInstance inst) {
+    float3 up=mul(float4(0,1,0,0),transpose(inst.modelMatrix)).xyz;
+    if (dot(up,up)>=.16) return PlantForm(1,1024,0);
+    float3 at=mul(float4(0,0,0,1),transpose(inst.modelMatrix)).xyz;
+    uint seed=plantHash(asuint(at.x)^plantHash(asuint(at.z)));
+    float b=float(seed&1023u)/1024.;
+    return PlantForm(1+1.3*b*b,737u+((seed>>10)&1023u)*287u/1023u,seed);
+}
 struct CanopyVertex {
     float4 clip;
     float3 world, normal, rest;   // rest: tree-local position without wind, for marks fixed to the tree
@@ -68,6 +81,10 @@ CanopyVertex projectTree(uint index, CanopySlot row, GpuStaticPropInstance inst)
         float2 q=row.mode==1 ? float2(k==0||k==3?-.5:.5,k<2?-1:1)
                              : float2(k==1?.5:k==3?-.5:0,k==0?-1:k==2?1:0);
         o.tag=stream[at+8];
+        cell=stream[at+4]>>17;
+        PlantForm form=plantForm(inst);
+        b*=form.leaf; c*=form.leaf;
+        if (form.keep<1024u && (plantHash(form.seed+cell/6)&1023u)>=form.keep) { b=float3(0); c=float3(0); }
         float width=row.mode==1 ? 1. : float(o.tag>>24)*.01;
 #if defined(MC2_CANOPY_PRUNE)
         // Only the second index range drops one blade in four. Preserve
@@ -75,10 +92,9 @@ CanopyVertex projectTree(uint index, CanopySlot row, GpuStaticPropInstance inst)
         if (row.mode==2 && row.first!=0) width*=4./3.;
 #endif
         p=float3(a[0],a[1],a[2])+q.x*width*b+q.y*c;
-        local=normalize(cross(b,c))*((stream[at+4]&65536u)!=0?-1:1);
+        local=normalize(cross(b,c)+float3(0,1e-9,0))*((stream[at+4]&65536u)!=0?-1:1);
         // Reconstruct the same crease as the fallback GLB from its two axes.
         if (row.mode==5 && (k&1u)!=0) p-=local*(.15*length(b));
-        cell=stream[at+4]>>17;
         o.uv=float2(.5+((o.tag&32u)!=0?-q.x:q.x),.5+.5*q.y);
         o.light=stream[at+(k==3?6:5+k)];
     } else {

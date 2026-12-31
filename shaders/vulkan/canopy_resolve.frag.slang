@@ -17,7 +17,6 @@ StageOutput main(float4 pixel:SV_Position) {
     uint slot=canopyNumber(raw)-1u;
     CanopySlot row=slots[slot];
     GpuStaticPropInstance inst=trees[slot];
-    frontFacing=canopyFront(raw);
     uint prim=canopyPrimitive(raw);
     if (prim>=row.triangles) discard;
     bool foliage=row.mode==1 || row.mode==2 || row.mode==5;
@@ -33,7 +32,8 @@ StageOutput main(float4 pixel:SV_Position) {
     float2 p=a.clip.xy*rw.x*halfSize;
     float2 e=b.clip.xy*rw.y*halfSize-p,h=c.clip.xy*rw.z*halfSize-p;
     float2 r=pixel.xy-row.jitter-halfSize-p;
-    float inv=1.0/(e.x*h.y-e.y*h.x);
+    float area=e.x*h.y-e.y*h.x, inv=1.0/area;
+    frontFacing=area>0;   // clockwise on screen, the raster front face
     float3 dx=float3(e.y-h.y,h.y,-e.y)*inv*rw;
     float3 dy=float3(h.x-e.x,-h.x,e.x)*inv*rw;
     float3 weight=float3(rw.x,0,0)+r.x*dx+r.y*dy;

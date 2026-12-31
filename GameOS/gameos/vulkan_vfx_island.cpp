@@ -1499,7 +1499,7 @@ bool mc2_vk_vfx_vegetation_run(const mc2veg::CullParams& params, const float* wo
             s->grassShadowMask.begin(slotCtx, cb, static_cast<uint32_t>(w), static_cast<uint32_t>(h), s->sDepthRes->view.get(), s->sceneDepthFmt);
             mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, grassShadow);
             bindSets();
-            veg->drawGrass(cb, vegPar, 2);
+            veg->drawGrass(cb, vegPar);   // every class: neighbours on both sides of a class line must match
             s->grassShadowMask.end(slotCtx, cb);
         }
         mc2vk::dynrender::beginSceneLoad(slotCtx, cb, static_cast<uint32_t>(w), static_cast<uint32_t>(h), s->sColorRes->view.get(), s->sNormalRes->view.get(),
