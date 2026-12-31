@@ -110,4 +110,10 @@ constexpr int32_t decode_fire_range(uint32_t word1) {
 	return static_cast<int32_t>(word1 & kAttackRangeMask) - kFireRangeBias;
 }
 
+// Refit stage 1 (move) ends once the truck stands within range of the mech, even while it still has steps or a path request.
+// Power-down (stage 2) and the truck's opening animation follow from that, not from the end of the walk.
+constexpr bool refit_in_range(float distance, float range) {
+	return distance < range;
+}
+
 } // namespace tacorder_wire

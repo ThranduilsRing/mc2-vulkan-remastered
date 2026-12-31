@@ -1532,14 +1532,14 @@ long TacticalOrder::status (MechWarriorPtr warrior) {
 				switch(stage) 
 				{
 					case 1:	// move
-						if (warrior->getMovePath()->numStepsWhenNotPaused == 0 && warrior->getMovePathRequest() == nullptr)
+						if (tacorder_wire::refit_in_range(warrior->getVehicle()->distanceFrom(target->getPosition()), Mover::refitRange))
 						{
-							if (warrior->getVehicle()->distanceFrom(target->getPosition()) < Mover::refitRange)
-							{
-								stage++;
-								time = 0;
-							}
-							else if (time != 0 && scenarioTime > time + 5)
+							stage++;
+							time = 0;
+						}
+						else if (warrior->getMovePath()->numStepsWhenNotPaused == 0 && warrior->getMovePathRequest() == nullptr)
+						{
+							if (time != 0 && scenarioTime > time + 5)
 							{
 								(static_cast<MoverPtr>(target))->refitBuddyWID = 0;
 								warrior->getVehicle()->refitBuddyWID = 0;
@@ -1562,6 +1562,7 @@ long TacticalOrder::status (MechWarriorPtr warrior) {
 						if (time == 0)
 						{
 							target->getPilot()->orderPowerDown(unitOrder, ORDER_ORIGIN_SELF);
+							(static_cast<GroundVehiclePtr>(warrior->getVehicle()))->refitting = true;	// opens the truck and starts sound and sparks
 							time = scenarioTime;
 						}
 						else if (scenarioTime > time + 3)
