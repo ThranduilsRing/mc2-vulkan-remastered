@@ -25,26 +25,25 @@ release_install() {
     install_lock=
 }
 die() { printf 'install: %s\n' "$*" >&2; release_lock; [ -z "$new_open" ] || rm -rf "$new_open"; release_install; exit 1; }
-# A pid can be reused after a reboot. Both BSD and Linux ps expose the process start in local time.
-process_start() { LC_ALL=C TZ=UTC0 ps -p "$1" -o lstart= 2>/dev/null | tr -cd '[:alnum:]'; }
-owner_alive() {   # pid.start, or just a pid from an older installer
+# A pid can be reused, so its start is recorded too. Linux: boot id and ticks since boot (ps shows clock time there, which moves
+# when the clock is set). macOS keeps the start itself.
+process_start() {
+    if [ -d /proc/self ]; then
+        ps_boot=$(tr -cd '[:alnum:]' 2>/dev/null < /proc/sys/kernel/random/boot_id) || return 0
+        ps_tick=$(sed 's/.*) //' "/proc/$1/stat" 2>/dev/null | awk 'NR == 1 {print $20}')
+        [ -z "$ps_boot" ] || [ -z "$ps_tick" ] || printf 'L%sT%s' "$ps_boot" "$ps_tick"
+    else
+        LC_ALL=C TZ=UTC0 ps -p "$1" -o lstart= 2>/dev/null | tr -cd '[:alnum:]'
+    fi
+}
+owner_alive() {   # pid.start, or just a pid from an older installer. What cannot be compared counts as alive.
     oa_pid=${1%%.*}
     case $oa_pid in ""|0|*[!0-9]*) return 0 ;; esac
     oa_start=$(process_start "$oa_pid")
     if [ -z "$oa_start" ]; then kill -0 "$oa_pid" 2>/dev/null; return; fi
-    if [ "$1" = "$oa_pid" ]; then
-        # A legacy pid file from before this boot cannot belong to that process.
-        if [ -r /proc/stat ]; then
-            oa_boot=$(awk '$1 == "btime" {print $2}' /proc/stat)
-            oa_written=$(stat -c %Y "$2" 2>/dev/null) || return 0
-        else
-            oa_boot=$(sysctl -n kern.boottime 2>/dev/null | awk '{print $4+0}')
-            oa_written=$(stat -f %m "$2" 2>/dev/null) || return 0
-        fi
-        [ -z "$oa_boot" ] || [ "$oa_written" -ge "$oa_boot" ]
-        return
-    fi
-    [ "$1" = "$oa_pid." ] || [ "$1" = "$oa_pid.$oa_start" ]
+    case $1 in "$oa_pid"|"$oa_pid."|"$oa_pid.$oa_start") return 0 ;; esac
+    case $oa_start in L*T*) case ${1#*.} in L*) ;; *) return 0 ;; esac ;; esac
+    return 1
 }
 # Remove only the observed owner's marker. A late second reclaimer cannot rmdir a new, occupied lock.
 take_install_lock() {   # game
@@ -65,7 +64,7 @@ take_install_lock() {   # game
             else
                 ti_old=${ti_mark##*/owner.}
             fi
-            if owner_alive "$ti_old" "$ti_mark"; then die "another installation into $1 is running; nothing was changed. Start again when it is done."; fi
+            if owner_alive "$ti_old"; then die "another installation into $1 is running; nothing was changed. Start again when it is done. If none is running, delete the folder .mc2-install.lock in the game folder."; fi
             if [ "$ti_mark" = "$ti_lock/pid" ]; then rm -f "$ti_mark"; else rmdir "$ti_mark" 2>/dev/null || true; fi
         done
         rmdir "$ti_lock" 2>/dev/null || sleep 1
@@ -197,7 +196,7 @@ clear_stale_new() {   # game
     # An older unpacker wrote just its pid. Without an owner, keep the day-old rule.
     cs_pid=$(cat "$cs_new/.owner" 2>/dev/null || true)
     if [ -n "$cs_pid" ]; then
-        if owner_alive "$cs_pid" "$cs_new/.owner"; then return 0; fi
+        if owner_alive "$cs_pid"; then return 0; fi
     else
         [ -n "$(find "$cs_new" -maxdepth 0 -mmin +1440 2>/dev/null)" ] || return 0
     fi
@@ -337,7 +336,7 @@ if [ -n "$new_engine" ] || [ -n "$data_list" ]; then
     take_install_lock "$game"
     # Whatever the lock says, a staging folder that a living installer unpacks into is never deleted.
     ow_pid=$(cat "$new/.owner" 2>/dev/null || true)
-    if [ -n "$ow_pid" ] && owner_alive "$ow_pid" "$new/.owner"; then die "another installation is unpacking into $game; nothing was changed. Start again when it is done."; fi
+    if [ -n "$ow_pid" ] && owner_alive "$ow_pid"; then die "another installation is unpacking into $game; nothing was changed. Start again when it is done."; fi
     [ ! -f "$new/.ready" ] || die "an earlier update is still waiting to be finished; everything was kept. Start the game again, then update again."
     rm -rf "$new"
     mkdir -p "$new/.mc2-factory"

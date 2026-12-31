@@ -291,9 +291,18 @@ sh "$pkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 &
 g=$work/stolen; mkgame "$g"; mkdir -p "$g/.mc2-new/data"; : > "$g/.mc2-new/data/part"; echo "$stand_pid" > "$g/.mc2-new/.owner"
 sh "$pkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 && bad "an installer unpacked over a live installer's staging"
 [ -f "$g/.mc2-new/data/part" ] || bad "an installer deleted a live installer's staging"
+# Setting the clock moves the start that ps shows on Linux. The live owner keeps its lock and its staging.
+if [ -d /proc/self ]; then
+    eval "$(sed -n '/^process_start()/,/^}/p' "$pkg/install.sh")"
+    owner=$stand_pid.$(process_start "$stand_pid"); g=$work/clock; mkgame "$g"
+    mkdir -p "$g/.mc2-install.lock/owner.$owner" "$g/.mc2-new/data" "$work/clockbin"; : > "$g/.mc2-new/data/part"; echo "$owner" > "$g/.mc2-new/.owner"
+    printf '#!/bin/sh\necho Sat Jan 1 00:00:01 2000\n' > "$work/clockbin/ps"; chmod +x "$work/clockbin/ps"
+    PATH=$work/clockbin:$PATH sh "$pkg/install.sh" --game "$g" --zips "$work/zips" --no-menu >/dev/null 2>&1 && bad "a clock change took the lock from a live installer"
+    [ -f "$g/.mc2-new/data/part" ] && [ -d "$g/.mc2-install.lock/owner.$owner" ] || bad "a clock change deleted a live installer's staging"
+fi
 # A live pid with a different start is a reused pid. Recover its lock and partial staging too.
 kill "$stand_pid" 2>/dev/null || true
-for owner in "$$.old" ""; do
+for owner in "$$.Lold" ""; do
     g=$work/deadlock; mkgame "$g"; mkdir "$g/.mc2-install.lock"
     if [ -n "$owner" ]; then
         mkdir "$g/.mc2-install.lock/owner.$owner" "$g/.mc2-new"
