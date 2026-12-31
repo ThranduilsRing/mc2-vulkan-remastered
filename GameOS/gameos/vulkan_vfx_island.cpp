@@ -29,6 +29,7 @@
 #include "vk_render_pass_timer.h"
 #include "vk_gpu_profile.h"   // VK-GPU-ZONES: MC2_VK_GPU_SCOPE
 #include "Gates/gate_cold.h"   // str<>()
+#include "Gates/preferences_values.h"   // runtimePreferences().useShadows
 
 #include <vk_mem_alloc.h>
 
@@ -226,8 +227,8 @@ struct VfxIsland : mc2vk::IslandState {
     mc2vk::OwnedShaderModule vegShadeSunFrag;
     mc2vk::OwnedPipeline vegetationSunPipe, vegetationSunFringePipe;
     // Ground grass blades (grass_tuft.*): drawn from the lists of grass_prep; the depth pass has no fragment stage.
-    mc2vk::OwnedShaderModule grassVert, grassFrag, grassSunFrag;
-    mc2vk::OwnedPipeline grassDepthPipe, grassPipe, grassSunPipe;
+    mc2vk::OwnedShaderModule grassVert, grassFrag, grassSunFrag, grassShadowVert, grassShadowFrag, grassShadowSunFrag;
+    mc2vk::OwnedPipeline grassDepthPipe, grassPipe, grassSunPipe, grassShadowPipe, grassShadowSunPipe;   // shadow: near blades laid on the ground, darkening it
     bool grassTried = false, grassReady = false;   // built by ensure_grass on the first mission that grows grass
     mc2vk::rt::RayQuerySet sunSets[mc2vk::kMaxFramesInFlight];
     bool sunReady = false;
@@ -482,6 +483,14 @@ auto with_vfx_pipeline(const VfxIsland* s, int w, int h, bool additive, bool one
     stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; stages[1].module = vegetation ? (depthOnly ? s->vegFrag.get() : sunShadow ? s->vegShadeSunFrag.get() : s->vegShadeFrag.get()) : s->frag.get(); stages[1].pName = "main";
     if (indexed) { stages[0].module = s->indexedVert.get(); stages[1].module = s->indexedFrag.get(); }
     const bool tuft = vegetation && tubeMode == 1;
+    if (vegetation && tubeMode == 2) {   // ground grass shadow: multiplies the ground's colour, touches nothing else
+        ds.depthCompareOp = VK_COMPARE_OP_GREATER_OR_EQUAL;
+        cba[0].blendEnable = VK_TRUE;
+        cba[0].srcColorBlendFactor = cba[0].srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+        cba[0].dstColorBlendFactor = VK_BLEND_FACTOR_SRC_COLOR; cba[0].dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+        cba[1].colorWriteMask = 0;
+        stages[0].module = s->grassShadowVert.get(); stages[1].module = (sunShadow ? s->grassShadowSunFrag : s->grassShadowFrag).get();
+    }
     if (tuft) { stages[0].module = s->grassVert.get(); stages[1].module = sunShadow ? s->grassSunFrag.get() : s->grassFrag.get(); }
     const VkBool32 vegetationModes[]{depthOnly ? VK_TRUE : VK_FALSE, fringe ? VK_TRUE : VK_FALSE, s->debugViewBuilt ? VK_TRUE : VK_FALSE};
     const VkSpecializationMapEntry vegetationEntries[]{{0, 0, sizeof(VkBool32)}, {1, sizeof(VkBool32), sizeof(VkBool32)}, {2, 2 * sizeof(VkBool32), sizeof(VkBool32)}};
@@ -807,6 +816,15 @@ void ensure_grass(VfxIsland* s, int w, int h) {
         s->grassPipe = make_pipeline(s, w, h, false, false, true, 1);
         if (s->sunReady) s->grassSunPipe = make_pipeline(s, w, h, false, false, true, 1, false, false, false, true);
         s->grassReady = s->grassDepthPipe && s->grassPipe && (!s->sunReady || s->grassSunPipe);
+    }
+    // Without its shadow the grass still draws.
+    if (s->grassReady) {
+        s->grassShadowVert = load("grass_shadow.vert.spv");
+        s->grassShadowFrag = load("grass_shadow.frag.spv");
+        if (s->sunReady) s->grassShadowSunFrag = load("grass_shadow_rt.frag.spv");
+        if (s->grassShadowVert && s->grassShadowFrag) s->grassShadowPipe = make_pipeline(s, w, h, false, false, true, 2);
+        if (s->grassShadowVert && s->grassShadowSunFrag) s->grassShadowSunPipe = make_pipeline(s, w, h, false, false, true, 2, false, false, false, true);
+        if (!s->grassShadowPipe || (s->sunReady && !s->grassShadowSunPipe)) mc2::fmt::print_err("[VEG_GPU] ground grass shadow pipeline unavailable\n");
     }
     if (!s->grassReady) mc2::fmt::print_err("[VEG_GPU] ground grass pipelines unavailable: no grass is drawn\n");
 }
@@ -1462,6 +1480,22 @@ bool mc2_vk_vfx_vegetation_run(const mc2veg::CullParams& params, const float* wo
         vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->vegLayout.get(), 2, 1, &drawSet, 2, drawDyn);
         const VkDescriptorSet groundSet = s->groundLighting[par % kVfxCallsPerFrame].set(vegPar);
         vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->vegLayout.get(), 3, 1, &groundSet, 4, ground->offsets.data());
+        auto sunTlas = s->sunReady ? mc2vk::rt::scene::sunShadowTlas() : VK_NULL_HANDLE;
+        if (sunTlas && !mc2vk::rt::scene::writeSunCutouts(s->sunSets[vegPar])) sunTlas = VK_NULL_HANDLE;
+        if (sunTlas) {
+            s->sunSets[vegPar].writeTlas(s->device, 0, sunTlas);
+            const VkDescriptorSet sunSet = s->sunSets[vegPar].set();
+            vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->vegLayout.get(), 4, 1, &sunSet, 0, nullptr);
+        }
+        // On the bare ground, before any blade: what the grass then covers never shows it.
+        // Ray-traced sun shadows can be off, or not ready this frame, on a card that has them: then the ordinary variant draws.
+        const VkPipeline grassShadow = (sunTlas ? s->grassShadowSunPipe : s->grassShadowPipe).get();
+        if (grass && grassShadow && mc2::options::runtimePreferences().useShadows) {
+            MC2_VK_GPU_SCOPE(shadowScope, cb, "VKIsl.Vegetation.Shadow");
+            mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, grassShadow);
+            veg->drawGrass(cb, vegPar, 2);
+            mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->vegetationDepthPipe.get());
+        }
         {
             MC2_VK_GPU_SCOPE(depthScope, cb, "VKIsl.Vegetation.Depth");
             if (veg->hasCards()) veg->drawIndirect(cb, vegPar);
@@ -1469,13 +1503,6 @@ bool mc2_vk_vfx_vegetation_run(const mc2veg::CullParams& params, const float* wo
                 mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->grassDepthPipe.get());
                 veg->drawGrass(cb, vegPar);
             }
-        }
-        auto sunTlas = s->sunReady ? mc2vk::rt::scene::sunShadowTlas() : VK_NULL_HANDLE;
-        if (sunTlas && !mc2vk::rt::scene::writeSunCutouts(s->sunSets[vegPar])) sunTlas = VK_NULL_HANDLE;
-        if (sunTlas) {
-            s->sunSets[vegPar].writeTlas(s->device, 0, sunTlas);
-            const VkDescriptorSet sunSet = s->sunSets[vegPar].set();
-            vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->vegLayout.get(), 4, 1, &sunSet, 0, nullptr);
         }
         mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, (sunTlas ? s->vegetationSunPipe : s->vegetationPipe).get());   // shading pass; the bound sets stay valid (same layout)
         {

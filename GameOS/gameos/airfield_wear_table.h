@@ -13,14 +13,14 @@
 #include "../../RenderCore/TreeCanopy.h"   // canopy::currentMission
 #include "../../mclib/mapdata.h"
 #include "../../mclib/terrain.h"
-#include "Gates/own/MC2_AIRFIELD_WORN.h"
+#include "Gates/ground_looks.h"
 #include "gos_terrain_indirect.h"
 #include "terrain_field_store.h"
 
 namespace mc2airfield {
 
 inline bool active() {
-    return mc2::gate::get<"MC2_AIRFIELD_WORN">() && mc2::canopy::currentMission == "mc2_01";   // campaign, saved game and quick start all set it
+    return mc2::options::wornLook() && mc2::canopy::currentMission == "mc2_01";   // campaign, saved game and quick start all set it
 }
 
 // The outlines on the ground of the mission's buildings, fences and wrecks (world x y, four corners), filled at mission load
@@ -105,7 +105,8 @@ inline const Table& airfieldTable() {
                     left = std::max(left, s); right = std::max(right, -s);
                 }
                 float& v = wall[static_cast<size_t>(y) * w + x];
-                v = std::min(v, std::max(0.0f, std::min(left, right)));
+                const float out = std::min(left, right);   // < 0 inside the outline: nothing is painted deep inside a thing
+                if (out > -4.0f) v = std::min(v, std::max(0.0f, out));
             }
     }
     g_table.words.assign(static_cast<size_t>(AW_NX) * AW_NY, 0);

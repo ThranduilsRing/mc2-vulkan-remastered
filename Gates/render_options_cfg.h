@@ -164,6 +164,11 @@ inline int loadFromText(RenderOptions& o, std::string_view text, std::vector<Rej
         if (why == Verdict::Ok) ++applied;
         else if (rejects) rejects->push_back({opt.key, *v, why});
     }
+    // The older slope key: its 0 is what 0.2.0/0.2.1 wrote for every player, so only another value is a choice.
+    if (const auto old = get(text, "GroundRockLook"); old && !get(text, "GroundSlopeLook")) {
+        const std::string_view value = opt_detail::trim(*old);
+        if (value != "0" && setFromText(o, *find("GroundSlopeLook"), value) == Verdict::Ok) ++applied;
+    }
     return applied;
 }
 

@@ -30,7 +30,7 @@ static const float2 kSnowFineRot = float2(0.799, -0.602);    // cos, sin of -37 
 static const float2 kSnowCoarseRot = float2(0.921, 0.390);   // 23 degrees
 static const float kSnowFineScale = 1.0 / 113.0, kSnowCoarseScale = 1.0 / 307.0;
 
-bool mv_snowOn() { return (uT.groundRockLook & 256) != 0; }
+bool mv_snowOn() { return (TS_groundLook & 256) != 0; }
 
 float2 mv_snowRot(float2 v, float2 r) { return float2(r.x * v.x - r.y * v.y, r.y * v.x + r.x * v.y); }
 
@@ -99,6 +99,11 @@ float mv_snowCover(float weight) {
     mv_snowCoverValue = weight;
     if (weight <= 0.004 || weight >= 0.996 || uT.snowLayer < 0) return weight;
     const float footprint = min(length(mv_snowDx), length(mv_snowDy));
+    // Where no patch can change the answer, nothing is read: the height below stays within 1.71 of zero, so the argument of
+    // the step stays within weight +- 4.105 weight (1 - weight), outside 0.33 - width .. 0.67 + width.
+    const float tail = min(weight, 1.0 - weight);
+    if (tail + 4.105 * tail * (1.0 - tail) < 0.329 - min(0.04 * footprint, 0.2))
+        return mv_snowCoverValue = step(0.5, weight);
     const float tussock = footprint < 2.2 ? (mv_snowMiddle().b - 0.5) * (1.0 - smoothstep(1.4, 2.2, footprint)) : 0.0, width = min(0.04 * footprint, 0.2);
     const float cover = mv_snowCoverAt(v_worldPos.xy, weight, tussock, width);
     mv_snowCoverValue = cover;
@@ -164,7 +169,8 @@ void mv_snowNear() {
     float shade = lerp(0.35 * clamp(dark, -0.16, 0.2), 0.6 * dark, thin);
     // Wind ridges and shallow drifts of 1 to 6 m: the field's smoothed forms, drawn out across the wind.
     const float2 form = float2(230.0, 520.0);
-    const float4 ridge = u_matNormalArray.SampleGrad(float3(q / form + 0.31, float(MAT_LAYER_SNOW_POWDER)), 5.0 * qx / form, 5.0 * qy / form);
+    float4 ridge = float4(0.5);   // weighted by `closed`: not read on thin snow
+    if (thin < 1.0) ridge = u_matNormalArray.SampleGrad(float3(q / form + 0.31, float(MAT_LAYER_SNOW_POWDER)), 5.0 * qx / form, 5.0 * qy / form);
     const float closed = 1.0 - thin, top = clamp(ridge.b - 0.5, -0.12, 0.12);
     const float2 r = closed * (ridge.rg * float2(2.0, -2.0) + float2(-1.0, 1.0));
     slope += 0.65 * r;
@@ -180,7 +186,8 @@ void mv_snowNear() {
         if (powder > 0.01) s += powder * mv_snowScan(float(MAT_LAYER_SNOW_LUMPS), uv * 0.9, ux * 0.9, uy * 0.9);
         const float2 g = s.rg * float2(2.0, -2.0) + float2(-1.0, 1.0);
         // Smooth packed beside rough crusted, patches of 5 to 25 m long along the wind, from the field's own colour.
-        const float packed = u_matNormalArray.SampleLevel(float3(q / float2(1100.0, 480.0) + 0.67, float(MAT_LAYER_SNOW_POWDER)), 5.0).b;
+        float packed = 0.5;   // weighted by 1 - thin: not read on thin snow
+        if (thin < 1.0) packed = u_matNormalArray.SampleLevel(float3(q / float2(1100.0, 480.0) + 0.67, float(MAT_LAYER_SNOW_POWDER)), 5.0).b;
         const float grain = near * lerp(1.0, lerp(1.1, 0.3, smoothstep(0.45, 0.57, packed)), 1.0 - thin);
         mv_snowGrain = 1.25 * grain * (wind * g.x + across * g.y);
         shade += grain * (0.36 * (s.b - 0.5) + 0.09 * (s.a - 0.5));

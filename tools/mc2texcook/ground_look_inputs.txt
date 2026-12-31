@@ -15,7 +15,7 @@ snow      switch MC2_SNOW_LOOK, on by default (=0 off; missions mc2_15, mc2_18, 
   snow_field_aerial, snow_02, snow_03
   missing: one log line "SNOW_LOOK: snow layers not loaded: off.", today's look
 
-slopes    option GroundRockLook bit 1024, on by default (not on desert or moon ground sets)
+slopes    option GroundSlopeLook bit 1024, on by default (not on desert or moon ground sets)
   data/terrain_layers/baked_earth/dirt_L.ktx2, dirt_D.ktx2, dirt_F.ktx2
   rocky_trail, brown_mud_02
   missing: one "[GroundRockLook] WARN" line per file, the stock dirt layer is used

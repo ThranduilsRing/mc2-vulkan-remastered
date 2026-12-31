@@ -21,7 +21,10 @@
  "unpinned": [
   {"out": "data/terrain_layers/grass_turf_normal.ktx2", "cook": "tools/mc2texcook/cook_grass_turf.py", "sha256": "e064d122b819467b5d27cde2f7cba692abe0fb60b9c8af28a0a37949312aa74c", "required": true, "provision": "worktree"},
   {"out": "data/terrain_layers/dirt_sand_normal.ktx2", "cook": "tools/mc2texcook/cook_dirt_sand.py", "sha256": "e87cf7c2440582c92be908da9825d5349f580b84f5baddb2eb09c1d1a269e382", "required": true, "provision": "worktree"},
-  {"out": "data/terrain_layers/forest_floor_normal.ktx2", "cook": "tools/mc2texcook/cook_forest_floor.py", "sha256": "b59baa68b6d64f800d0213f7e90032be52decb32e014a92690c4f8a14646305f", "required": true, "provision": "worktree"},
+  {"out": "data/terrain_layers/airfield_cracks.ktx2", "cook": "tools/mc2texcook/ground_look_inputs.txt", "sha256": "8714c0adaea03a8d74fd8a06a681e1a50a058d2aa5dae0544db669f43fff16a8", "required": false, "provision": "worktree"},
+  {"out": "data/terrain_layers/airfield_cracks_pad.raw", "cook": "tools/mc2texcook/ground_look_inputs.txt", "sha256": "7a10416c0c97b0e197b8d472fc73300e792adab44faab2fef36542a5450ee1f1", "required": false, "provision": "worktree"},
+  {"out": "data/terrain_layers/airfield_cracks_road.raw", "cook": "tools/mc2texcook/ground_look_inputs.txt", "sha256": "381abf1c930302e4f8a0a53ad45b92145c166e861999401d37f5db74b00d1855", "required": false, "provision": "worktree"},
+  {"out": "data/terrain_layers/forest_floor_normal.ktx2","cook": "tools/mc2texcook/cook_forest_floor.py", "sha256": "b59baa68b6d64f800d0213f7e90032be52decb32e014a92690c4f8a14646305f", "required": true, "provision": "worktree"},
   {"out": "data/terrain_layers/beach_sand_normal.ktx2", "cook": "tools/mc2texcook/cook_beach_sand.py", "sha256": "20e6d023f3b477b79c8599bb71c548f06b645e8636bc7f3a44c0785f4ea6be51", "required": false, "provision": "worktree"},
   {"out": "data/terrain_layers/concrete_detail_pad.ktx2", "cook": "tools/mc2texcook/cook_concrete_detail.py", "required": true, "provision": "published"},
   {"out": "data/terrain_layers/concrete_detail_road.ktx2", "cook": "tools/mc2texcook/cook_concrete_detail.py", "required": true, "provision": "published"},

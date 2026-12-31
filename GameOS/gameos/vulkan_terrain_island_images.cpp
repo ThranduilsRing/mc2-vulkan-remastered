@@ -6,10 +6,13 @@
 #include "vk_one_shot.h"
 #include "vk_texture_pending.h"
 #include "texture_decode.h"
-#include "Gates/own/MC2_SNOW_LOOK.h"
+#include "Gates/ground_looks.h"
 #include "load_scope.h"
 #include "terrain_field_store.h"
 #include "airfield_wear_table.h"
+#include "Platform/DataPath.hpp"
+#include <cstdio>
+#include <cstring>
 #include "terrain_forest_mask.h"
 #include "cement_layers.h"
 #include "terrain_fine_height_bake.h"
@@ -677,9 +680,9 @@ void import_materials(TerrainIsland* s) {
         s->snowLook = false;
         // MC2_SNOW_LOOK: only a map with painted snow (over 0.5 % of its ground) changes; 320 wu: how far painted shade looks for bright snow.
         // Without its detail layers (data/terrain_layers/snow_*_normal.ktx2) the look is white felt: then today's look stays.
-        if (mc2::gate::get<"MC2_SNOW_LOOK">() && mc2::terrain::snowLayerBase < 0)
+        if (mc2::options::snowLook() && mc2::terrain::snowLayerBase < 0)
             vlog("SNOW_LOOK: off here (a map not looked at, or a snow layer is missing).");
-        if (mc2::gate::get<"MC2_SNOW_LOOK">() && mc2::terrain::snowLayerBase >= 0 && !g_terrainBiomeActive && types.width > 1 && w > 0) {
+        if (mc2::options::snowLook() && mc2::terrain::snowLayerBase >= 0 && !g_terrainBiomeActive && types.width > 1 && w > 0) {
             mc2terrain::SnowShape shape;
             shape.height = fields->height(); shape.heightSide = static_cast<uint32_t>(fields->mapSide());
             shape.span = static_cast<float>(types.width) * 128.0f;
@@ -761,6 +764,19 @@ void import_materials(TerrainIsland* s) {
     vlog("MATERIALS: %s %ux%u semantic weights (%zu bytes).", incremental ? "patched" : "baked", w, h, s->materialFinal.size());
 }
 
+int32_t missionGroundMask(bool earth, bool sand) {
+    const auto* fields = gos_TerrainFieldStore();
+    if (!fields) return -1;
+    const auto& baked = fields->bakedDetail();
+    int mask = mc2::options::groundLook() & (255 | 512 | 1024 | 2048 | 4096 | 32768 | 65536);
+    if (!earth) mask &= ~(512 | 2048);
+    if (!sand && !(earth && mc2::options::terrainImages() && baked.image && baked.layers == 13)) mask &= ~1024;
+    if (mc2airfield::active() && mc2::options::terrainLadder(8) && !mc2::options::current().stockOverlayConcrete) mask |= 8192;
+    // By mission name: the cover itself is laid out later; a map with too little painted snow leaves the frame's bit 256 unset.
+    if (mc2::options::snowLook() && mc2::options::snowMap() && !g_terrainBiomeActive) mask |= 256;
+    mc2::fmt::print_err("[GROUND_MASK v1] mask={} earth={} sand={}\n", mask, earth ? 1 : 0, sand ? 1 : 0);
+    return mask;
+}
 // Copy-once import of the mission's shoreline mask sidecar from the terrain field store, again whenever its version changes.
 // A mission without a sidecar keeps the dummy (pure elevation bands, as GL without one).
 void import_shore_mask(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
@@ -1138,6 +1154,38 @@ std::shared_ptr<const RenderCore::KtxImage> concrete_bc7_array(const std::vector
     return RenderCore::ktxStackBc7Layers(layers);
 }
 
+// AIRFIELD-WORN: the cooked joints and cracks (layer 0 pad, 1 asphalt), a BC7 KTX2 with 2 array layers. The sidecar loader
+// takes single images only, so the two layers are cut apart here and stacked like the detail layers. Null = today's look.
+static std::shared_ptr<const RenderCore::KtxImage> airfield_cracks_array() {
+    std::FILE* f = mc2::platform::OpenData("data/terrain_layers/airfield_cracks.ktx2", "rb");
+    if (!f) return {};
+    constexpr uint32_t kEdge = 4096, kLevels = 13, kHead = 80 + 24 * kLevels;
+    uint8_t head[kHead];
+    const auto u32 = [&](size_t at) { uint32_t v; std::memcpy(&v, head + at, 4); return v; };
+    const auto u64 = [&](size_t at) { uint64_t v; std::memcpy(&v, head + at, 8); return v; };
+    // vkFormat BC7, 4096 x 4096, depth 0, 2 layers, 1 face, 13 levels, no supercompression
+    bool ok = std::fread(head, 1, kHead, f) == kHead && std::memcmp(head + 1, "KTX 20", 6) == 0 && u32(12) == 145 && u32(20) == kEdge &&
+              u32(24) == kEdge && u32(28) == 0 && u32(32) == 2 && u32(36) == 1 && u32(40) == kLevels && u32(44) == 0;
+    RenderCore::KtxImage layers[2];
+    for (auto& img : layers) {
+        img.width = img.height = static_cast<int>(kEdge); img.vkFormat = 145; img.isCompressed = true; img.blockSizeBytes = 16;
+        img.mipCount = static_cast<int>(kLevels);
+    }
+    for (uint32_t level = 0; ok && level < kLevels; ++level) {
+        const uint32_t blocks = (std::max(kEdge >> level, 1u) + 3) / 4;
+        const size_t bytes = static_cast<size_t>(blocks) * blocks * 16;
+        ok = u64(80 + 24 * level + 8) == 2 * bytes && std::fseek(f, static_cast<long>(u64(80 + 24 * level)), SEEK_SET) == 0;
+        for (auto& img : layers) {
+            img.mipByteOffsets.push_back(img.pixels.size());
+            img.pixels.resize(img.pixels.size() + bytes);
+            ok = ok && std::fread(img.pixels.data() + img.mipByteOffsets.back(), 1, bytes, f) == bytes;
+        }
+    }
+    std::fclose(f);
+    if (!ok) { vlog("AIRFIELD: airfield_cracks.ktx2 is not the expected 2-layer BC7 file."); return {}; }
+    return RenderCore::ktxStackBc7Layers(layers);
+}
+
 void import_grass_albedo(TerrainIsland* s) {
     auto& textures = mc2vk::getOrCreateEngineVulkanContext().textures();
     if (!s->shoreFoamReady && s->shoreFoamTexture && textures.ready(s->shoreFoamTexture.get())) {
@@ -1178,10 +1226,13 @@ void import_concrete_detail(TerrainIsland* s) {
     auto& tx = mc2vk::getOrCreateEngineVulkanContext().textures();
     static uint32_t lostRetries = 0;                     // a dropped upload is retried a few times, never every frame
     if (s->concreteDetailPending) {                      // the upload is asynchronous: until it lands the residency service hands out a placeholder view
-        if (mc2vk::residentTextureLost(s->concreteDetailPending, [&](auto h) { return tx.contains(h); })) {
+        const auto live = [&](auto h) { return tx.contains(h); };
+        if (mc2vk::residentTextureLost(s->concreteDetailPending, live) ||
+            (s->concreteDetailPendingWorn && mc2vk::residentTextureLost(s->airfieldCracksTexture, live))) {   // the worn set waits for both
             s->concreteDetailPending = {};
             if (lostRetries++ < 3) s->concreteDetailTried = false;   // a dropped upload is retried, not left as the base look for good
-        } else if (!tx.ready(s->concreteDetailPending.get())) return;
+        } else if (!tx.ready(s->concreteDetailPending.get()) ||
+                   (s->concreteDetailPendingWorn && !tx.ready(s->airfieldCracksTexture.get()))) return;
         else {
             s->concreteDetailTexture = std::move(s->concreteDetailPending);
             s->concreteDetailReady = true;
@@ -1215,6 +1266,19 @@ void import_concrete_detail(TerrainIsland* s) {
                                      kWornExtra[0], kWornExtra[1], kWornExtra[2], kWornExtra[3], kWornExtra[4]})) {
         vlog("AIRFIELD_WORN: a layer file (data/terrain_layers/concrete_detail_*_worn.ktx2) is missing or unusable: off.");
         worn = false;
+    }
+    s->airfieldCracksTexture = {};
+    if (worn) {   // no crack file = today's look
+        auto cracks = airfield_cracks_array();
+        if (cracks) {
+            RenderCore::TextureKey key;
+            key.source = RenderCore::makeTextureSourceId("terrain-airfield-cracks", "bc7-array",
+                                                         RenderCore::textureContentHash(cracks->pixels.data(), cracks->pixels.size()));
+            key.format = cracks->vkFormat; key.hints = gosHint_MipmapFilter0;
+            const uint32_t w = static_cast<uint32_t>(cracks->width);
+            s->airfieldCracksTexture = tx.acquire(key, std::move(cracks), {w, w, w, w}, 2, true);
+        }
+        worn = static_cast<bool>(s->airfieldCracksTexture);
     }
     if (worn) kFiles = kWorn;
     s->concreteDetailPendingWorn = worn;

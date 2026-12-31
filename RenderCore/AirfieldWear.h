@@ -13,6 +13,8 @@ using std::floor;
 using std::sqrt;
 using uint = std::uint32_t;
 #define AW_FN inline
+#define AW_OUTF float&
 #include "../shaders/vulkan/include/airfield_wear.slang"
+#undef AW_OUTF
 #undef AW_FN
 }

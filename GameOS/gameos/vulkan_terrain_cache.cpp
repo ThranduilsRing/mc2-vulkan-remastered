@@ -119,14 +119,14 @@ bool clearToGeneral(TerrainIsland* s, TerrainCache& c) {
 }
 
 // The bake and its startup recipe use the same specialization and two cache attachment formats.
-auto withBakePipeline(VkShaderModule vert, VkShaderModule frag, VkPipelineLayout layout, const auto& use) {
+auto withBakePipeline(VkShaderModule vert, VkShaderModule frag, VkPipelineLayout layout, int32_t mask, const auto& use) {
     VkPipelineShaderStageCreateInfo stages[2]{};
     for (auto& st : stages) { st.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO; st.pName = "main"; }
     stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT; stages[0].module = vert;
     stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; stages[1].module = frag;
-    const int32_t bake = 2;
-    const VkSpecializationMapEntry entry{35, 0, sizeof(bake)};
-    const VkSpecializationInfo spec{1, &entry, sizeof(bake), &bake};
+    const int32_t data[] = {2, mask};
+    const VkSpecializationMapEntry entries[] = {{35, 0, 4}, {49, 4, 4}};
+    const VkSpecializationInfo spec{2, entries, sizeof(data), data};
     stages[1].pSpecializationInfo = &spec;
     VkPipelineVertexInputStateCreateInfo vin{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
     VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
@@ -159,7 +159,7 @@ auto withBakePipeline(VkShaderModule vert, VkShaderModule frag, VkPipelineLayout
 bool buildBakePipeline(TerrainIsland* s, TerrainCache& c) {
     c.bakeVert = load_spv(s->device, spv_dir() + "terrain_cache_bake.vert.spv");
     if (!c.bakeVert || !s->frag) return false;
-    return withBakePipeline(c.bakeVert.get(), s->frag.get(), s->playout.get(), [&](const VkGraphicsPipelineCreateInfo& gp) {
+    return withBakePipeline(c.bakeVert.get(), s->frag.get(), s->playout.get(), s->groundMask, [&](const VkGraphicsPipelineCreateInfo& gp) {
         return mc2vk::create(c.bakePipe, s->device, [&](auto* h) {
             return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &gp, nullptr, h, mc2vk::getOrCreateEngineVulkanContext().tracker().frameNo());
         });
@@ -170,7 +170,7 @@ bool buildBakePipeline(TerrainIsland* s, TerrainCache& c) {
 
 mc2vk::warm::EntryPtr describeTerrainCacheBake(VkShaderModule vert, VkShaderModule frag,
         VkPipelineLayout layout, const mc2vk::warm::ShaderFn& shaders) {
-    return withBakePipeline(vert, frag, layout, [&](const VkGraphicsPipelineCreateInfo& gp) {
+    return withBakePipeline(vert, frag, layout, -1, [&](const VkGraphicsPipelineCreateInfo& gp) {
         return mc2vk::warm::captureGraphics(gp, shaders);
     });
 }

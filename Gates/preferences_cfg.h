@@ -100,6 +100,9 @@ template<class P> std::vector<PreferenceValue> preferenceSnapshot(const P& p, co
         out.push_back({std::string(key), preferenceText(value, type), type});
     });
     for (const Option& option : kOptions) withValue(render, option, [&](const auto& value) {
+        // GroundSlopeLook in the file counts as the player's own choice (weak cards then get it too): never write the automatic value.
+        if (std::string_view(option.key) == "GroundSlopeLook" && !render.groundRockExplicit && render.groundRockLook == RenderOptions{}.groundRockLook)
+            return;
         const char type = cfg::typeLetter(option);
         out.push_back({option.key, preferenceText(value, type), type});
     });

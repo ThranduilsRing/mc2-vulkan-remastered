@@ -86,6 +86,7 @@ void main([[vk::location(0)]] float3 WorldPos,
         float cdDiff; float3 cdSp;
         cdShade(cd, lightDir3, uT.ambientDayGate, cdDiff, cdSp);
         c.rgb *= lerp(1.0, cd.ao, 0.5) * cd.lum * cdDiff;
+        if (!ovAdoptAlbedo) cdRoadWear(WorldPos.xy, cdWpDx, cdWpDy, cd.lum, c.rgb);
         cdSpec = cdSp;
         surfaceN = cd.n;
     }

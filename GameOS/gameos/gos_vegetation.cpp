@@ -29,7 +29,7 @@
 #include <vector>
 #include "../../RenderCore/EngineView.h"
 extern const float* gos_GetTerrainMVPMat4();
-extern bool g_terrainBiomeActive, g_terrainBiomeGrass;   // mclib/terrain_init.cpp: set before the mission's scatter loads
+extern bool g_terrainBiomeActive; extern int g_terrainBiomeGrass;   // mclib/terrain_init.cpp: set before the mission's scatter loads
 namespace {
 uint32_t populationCount = 0;   // instances resident on the device
 bool groundPebbles = false, groundGrass = false;
@@ -37,7 +37,7 @@ constexpr float kGrassBlades[] = {
 #include "grass_tufts.inc"
 };
 static_assert(std::size(kGrassBlades) == (1 + 8 * 16 * 4) * 4);
-constexpr uint32_t kGrassTuftsFlag = 160;   // CullParams flags.z above 1 = ground grass (vegIsTuft)
+constexpr uint32_t kGrassTuftsFlag = 160;   // CullParams flags.z above 1 = ground grass (vegIsTuft); lowest bit = only dry brush
 std::vector<uint32_t> visibility(1024, 2u);
 uint32_t visibilityBlocks = 1024, footprintCount = 0;
 bool initialized = false, atlasReady = false, summaryEmitted = false;
@@ -171,8 +171,8 @@ mc2tex::TextureArrayCpu cardsFromAtlas(const mc2tex::DecodedTexture& decoded) {
 
 }
 void GosVegetation::latchGroundPebbles() {
-    // A biome set (desert, moon) carries no meadow unless it says GroundGrass = 1 (mc2_24's dry grassland).
-    const bool barren = g_terrainBiomeActive && !g_terrainBiomeGrass;
+    // A biome set (desert, moon) carries no meadow unless it says GroundGrass = 1 (mc2_24's dry grassland) or 2 (dry brush, no green).
+    const bool barren = g_terrainBiomeActive && g_terrainBiomeGrass == 0;
     groundPebbles = mc2::options::current().groundPebbles;
     groundGrass = mc2::options::current().groundGrass && !barren && !mc2::gate::get<"MC2_VEGETATION_CARDS">() && mc2::gate::str<"MC2_GROUND_COVER">().empty();
 }
@@ -185,7 +185,7 @@ std::string GosVegetation::groundCoverName() {
     return !mc2::gate::get<"MC2_VEGETATION_CARDS">() && groundPebbles ? "pebbles" : std::string();
 }
 bool GosVegetation::isEnabled() { return mc2::gate::get<"MC2_VEGETATION_MODULE">() && !mc2::options::lowCost() && (mc2::gate::get<"MC2_VEGETATION_CARDS">() || !groundCoverName().empty()); }
-bool GosVegetation::groundMottleWanted() { return isEnabled() && groundCoverName() != "pebbles"; }
+bool GosVegetation::groundMottleWanted() { return (isEnabled() && groundCoverName() != "pebbles") && !(g_terrainBiomeActive && g_terrainBiomeGrass == 2); }   // no green meadow patches between desert brush
 void GosVegetation::setLook(uint32_t packed) { lookBytes = packed; }
 uint32_t GosVegetation::instanceCount() { return populationCount; }
 void GosVegetation::setAtlasPath(mc2::czstring path) { atlasOverride = path; }
@@ -331,7 +331,7 @@ void GosVegetation::flush(float lx, float ly, float lz, float lw, float time,
     cp.counts[3]=chunkSide>0 ? static_cast<uint32_t>(chunkSide) : 0u;
     cp.flags[0]=force ? 1u : 0u;
     cp.flags[1]=lookBytes;
-    cp.flags[2]=groundGrassActive() ? kGrassTuftsFlag : trimCards ? 1u : 0u;
+    cp.flags[2]=groundGrassActive() ? kGrassTuftsFlag | (g_terrainBiomeActive && g_terrainBiomeGrass == 2 ? 1u : 0u) : trimCards ? 1u : 0u;
     if (!RenderCore::sceneCategoryVisible(RenderCore::kSceneTrees)) reason="debug_view_hidden";
     else if (mc2_vk_vfx_vegetation_run(cp,mvp,visibility,pp->getWidth(),pp->getHeight())) {
         frameDraws=1; ++sessionDraws; reason="submitted";

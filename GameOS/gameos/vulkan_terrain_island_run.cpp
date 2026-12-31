@@ -7,7 +7,8 @@ extern bool g_terrainAuthoredMaterialsOnly;
 extern bool g_terrainAuthoredDetailNormal;
 extern bool g_terrainBiomeNoTalusBlocks;   // mclib/terrain_init.cpp: biome TalusBlocks = 0
 extern bool g_terrainBiomeArid;   // mclib/terrain_init.cpp: the mission biome asks for the desert cliff/talus/ripple material
-extern bool g_terrainStonyEarth;   // mclib/terrain_init.cpp: GroundRockLook bit 1024 applies on this ground
+extern bool g_terrainStonyEarth;   // mclib/terrain_init.cpp: the stony earth of GroundRockLook bit 1024 is laid on this ground
+extern bool g_terrainSandGround;   // mclib/terrain_init.cpp: sand map, bit 1024 keeps the ground's own sand instead
 #include "diagnostic_trace.h"
 #include "Gates/gate_cold.h"
 #include "vulkan_ground_last.h"
@@ -31,6 +32,7 @@ extern bool g_terrainStonyEarth;   // mclib/terrain_init.cpp: GroundRockLook bit
 #include "mc2fmt.h"
 #include "gos_vegetation.h"
 #include "Gates/render_options.h"
+#include "Gates/ground_looks.h"
 #include <algorithm>
 #include <bit>
 #include <numeric>
@@ -219,12 +221,30 @@ extern "C" int mc2_vk_terrain_island_ready() {
     return 1;
 }
 
+static int32_t loadGroundMask = -1;
+static int loadGroundSettings = 0;
+// The options the ground mask is worked out from; a preset change inside a mission changes them.
+static int groundSettings() {
+    return mc2::options::groundLook() | (mc2::options::snowLook() << 16) | (mc2::options::current().stockOverlayConcrete << 17)
+        | (mc2::options::terrainLadder(8) << 18) | (mc2::options::terrainImages() << 19) | (mc2::options::wornLook() << 20);
+}
 // Birth/(re)init the island for the given scene target size, independent of any per-frame feed. Returns true when the parked island
 // is live (inited, not disabled). Factored out of run() so the LOD loop can prepare the island before deciding to skip LOD0.
 // Init failure follows vk_island_fail_policy.h: not ready yet -> retry next frame; a build failure -> fatal (one transient retry).
 bool ensure_island_ready(int w, int h) {
     if (w <= 0 || h <= 0) return false;
     mc2vk::VulkanContext& slotCtx = mc2vk::getOrCreateEngineVulkanContext();
+    // The looks are compiled per mission: after a graphics change the mask is worked out again and the island is built anew.
+    if (const int settings = groundSettings(); loadGroundMask >= 0 && settings != loadGroundSettings) {
+        loadGroundSettings = settings;
+        if (const int32_t mask = missionGroundMask(g_terrainStonyEarth, g_terrainSandGround); mask >= 0 && mask != loadGroundMask) {
+            loadGroundMask = mask;
+            if (parkedIsland()) {
+                slotCtx.retireIsland(mc2vk::IslandSlot::Water);
+                slotCtx.retireIsland(mc2vk::IslandSlot::Terrain);
+            }
+        }
+    }
     if (TerrainIsland* parked = parkedIsland(); parked && (parked->w != w || parked->h != h || parked->sceneGen != mc2SharedSceneColorGeneration())) {
         // Only the shared scene views depend on the size: a resize keeps the island with its resident images (concrete detail, colormap, ...)
         // and re-points the views; only a changed attachment format needs fresh pipelines (water owns planar views of the resident images).
@@ -240,6 +260,7 @@ bool ensure_island_ready(int w, int h) {
     }
     if (!islandSlot()) {
         auto fresh = std::make_unique<TerrainIsland>();
+        fresh->groundMask = loadGroundMask;
         (void)mc2vk::takeLastCreateFailure();
         if (!init_island(fresh.get(), w, h)) {
             slotCtx.waitIdle("terrain_init_failure");   // objects made before the failure may have been submitted
@@ -325,9 +346,16 @@ static void warm_command_buffers(TerrainIsland* s, int w, int h) {
 }
 
 extern "C" int mc2_vk_terrain_island_prewarm(int w, int h) {
-    if (!ensure_island_ready(w, h)) return 0;
     Mc2TerrainTier1Feed feed{};
     if (!mc2_terrain_tier1_get_load_feed(&feed)) return 0;
+    loadGroundMask = missionGroundMask(g_terrainStonyEarth, g_terrainSandGround);
+    loadGroundSettings = groundSettings();
+    if (auto* old = parkedIsland(); old && old->groundMask != loadGroundMask) {
+        auto& ctx = mc2vk::getOrCreateEngineVulkanContext();
+        ctx.retireIsland(mc2vk::IslandSlot::Water);
+        ctx.retireIsland(mc2vk::IslandSlot::Terrain);
+    }
+    if (!ensure_island_ready(w, h)) return 0;
     auto* s = parkedIsland();
     if (!snapshot_height(s, feed)) return 0;
     // Each import is its own wait on the GPU or the disk: pump between them so the loading screen keeps presenting.
@@ -451,12 +479,15 @@ void fill_frame_ubo(TerrainIsland* s, const Mc2TerrainTier1Feed& feed,
     // 0: not imported, 1: imported, 2: imported and carrying the cliff layer (layer 5), which the cliff material samples.
     u.detailReady    = !s->matNormalReady ? 0 : (s->matNormalLayers > 5u ? 2 : 1);
     u.nfhStrength    = feed.nfhStrength;
-    u.groundRockLook = mc2::options::current().groundRockLook | (s->snowLook ? 256 : 0);   // bit 256: MC2_SNOW_LOOK on a snow map
-    if (!g_terrainStonyEarth) u.groundRockLook &= ~1024;   // desert and moon ground sets: mclib/terrain_init.cpp
+    u.groundRockLook = (mc2::options::groundLook() & (255 | 7680 | 32768 | 65536)) | (s->snowLook ? 256 : 0);
+    // Bit 1024: stony earth where its layers are loaded, own sand on a sand map, else nothing.
+    const bool stonyEarth = g_terrainStonyEarth && s->bakedDetailReady && s->bakedEarthBase >= 0;
+    if (!stonyEarth && !g_terrainSandGround) u.groundRockLook &= ~1024;
+    if (!g_terrainStonyEarth) u.groundRockLook &= ~(512 | 2048);   // flank darkening and side light: not on desert and moon sets
     u.snowLayer = mc2::terrain::snowLayerBase;
     u.snowGround = s->snowGround;
     // TERRAIN-BAKE: bit per baked material (rock 1, grass 2, dirt 4, forest 8); from bit 8 the stony-earth base layer + 1.
-    u.bakedDetail    = s->bakedDetailReady ? 15 | ((s->bakedEarthBase + 1) << 8) : 0;
+    u.bakedDetail    = s->bakedDetailReady ? 15 | (stonyEarth ? (s->bakedEarthBase + 1) << 8 : 0) : 0;
     u.concreteDetail = (concreteLadder && !mc2::options::current().stockOverlayConcrete && s->concreteDetailReady && feed.lightingEnabled && feed.detailEnabled) ? 1 : 0;
     if (u.concreteDetail && s->cliffRockPresent) u.concreteDetail |= 2;   // TERRAIN-CLIFF-ROCK (bit 2: rock layers 2/3 bound)
     if (u.concreteDetail && (u.concreteDetail & 2) && g_terrainAuthoredMaterialsOnly && !s->concreteDetailRockKey.empty()) u.concreteDetail |= 8;   // TERRAIN-BIOME (bit 8: biome cliff rock on an authored-only mission)
@@ -1181,6 +1212,7 @@ static bool borrow_terrain_images(TerrainIsland* s) {
     s->bakedDetailReady = main->bakedDetailReady;
     s->bakedEarthBase = main->bakedEarthBase;
     borrow(s->concreteDetailTexture, main->concreteDetailTexture);
+    borrow(s->airfieldCracksTexture, main->airfieldCracksTexture);
     borrow(s->grassAlbedoTexture, main->grassAlbedoTexture);
     borrow(s->shoreFoamTexture, main->shoreFoamTexture);
     s->colormapReady = main->colormapReady;
@@ -1376,9 +1408,10 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     // A miss uses generic immediately, even when readiness changes mid-compile.
     const auto specBegin = std::chrono::steady_clock::now();
     mc2_hitch2::Scope specScope("terrain.spec");
-    const auto specKey = mc2::terrain::terrainSpecKey(common, target != nullptr,
+    auto specKey = mc2::terrain::terrainSpecKey(common, target != nullptr,
         {static_cast<uint32_t>(s->colorRes->format), static_cast<uint32_t>(s->normalRes->format), static_cast<uint32_t>(s->depthRes->format)},
         RenderCore::sceneDebugShaderActive());
+    specKey.groundMask = s->groundMask;
     const auto sunTlas = target ? nullptr : mc2vk::rt::scene::sunShadowTlas();
     if (sunTlas && s->sunPipe && feed.shadowsEnabled) {
         mc2_hitch2::Scope bakeSunScope("terrain.bakeSun");
@@ -1726,6 +1759,7 @@ bool prewarmTerrain(std::unique_ptr<mc2vk::IslandState>& state, int w, int h) {
     if (!state) {
         auto fresh = std::make_unique<PlanarTerrain>();
         fresh->planar = true;
+        fresh->groundMask = loadGroundMask;
         if (!init_island(fresh.get(), w, h)) return false;
         state = std::move(fresh);
     }

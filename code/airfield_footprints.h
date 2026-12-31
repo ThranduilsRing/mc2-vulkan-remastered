@@ -20,6 +20,9 @@ inline void collectFootprints() {
         if (p.x < AW_X0 || p.y < AW_Y0 || p.x > AW_X0 + AW_NX * AW_CELL || p.y > AW_Y0 + AW_NY * AW_CELL) return;
         const glm::vec3 a = shape->typeUpperLeft, b = shape->typeLowerRight;   // model box: x across, y up, z along
         if (std::fabs(b.y - a.y) < 8.0f) return;                               // flat things (pads, markers) stand on nothing
+        // wrecks and vehicles just stand on the concrete: nothing under or around them (their boxes reach out to the wing tips)
+        for (const char* wreck : {"shilonep", "slayerp", "privatejet", "ordnancetruckprop"})
+            if (shape->name && S_stricmp(shape->name, wreck) == 0) return;
         const float c = std::cos(obj->getRotation() * 0.017453293f), s = std::sin(obj->getRotation() * 0.017453293f);
         const float corner[4][2] = {{a.x, a.z}, {b.x, a.z}, {b.x, b.z}, {a.x, b.z}};
         Footprint f;

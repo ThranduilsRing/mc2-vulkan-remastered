@@ -60,7 +60,7 @@ TEST_CASE("graphics panel/no player option without a row") {
     const std::set<std::string> notPlayerFacing = {
         "WaterReflections", "ShorelineLegacySuppress", "CpuPhongRetire", "StaticPropAmbient",
         "StaticPropIblSh", "StaticPropIblSunRotate", "StaticPropIblSunRotateFloor", "StaticPropPbr", "SunAxisFix", "SunElevationFix",
-        "MechLabLocations", "MechBayExperimental", "LastGameSpeed", "TerrainLadder", "TerrainLowKeep", "GroundRockLook",
+        "MechLabLocations", "MechBayExperimental", "LastGameSpeed", "TerrainLadder", "TerrainLowKeep", "GroundSlopeLook",
         "BrightDaySky", "DaylightBoost",
         "VfxSoftParticles", "VfxLitParticles"};   // the Vulkan renderer never applies them: no row, the keys still load   // look candidates awaiting the owner OK; they get a row when accepted
     std::set<std::string> rowKeys;

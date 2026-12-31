@@ -165,7 +165,8 @@ struct RenderOptions {
     // Bare-rock ground look (owner 12-09, mc2_10 night): bit 1 night exposure (bright prelit ground rolled off and cooled by night), 2 aerial_grass_rock
     // material, 4 ground parallax from its height, 8 flatter tone, 16 flatter relief, 32 a gentler night exposure (same roll-off, higher knee and softer curve; wins over bit 1's curve). 0 = the earlier look. The owner picks the shipped mix.
     // Earth slopes: 512 darker flanks, 1024 stony earth (data/terrain_layers/baked_earth/), 2048 side light.
-    int groundRockLook = 3584;   // the three slope bits on by default (owner 12-30); GroundRockLook=0 gives the plain slopes
+    // In options.cfg it is GroundSlopeLook. The older name GroundRockLook (0.2.0/0.2.1 wrote 0 there on a first save) counts only when not 0.
+    int groundRockLook = 7680;   // slope bits 512 to 4096 on by default (owner 12-30); GroundSlopeLook=0 gives the plain slopes
     // Accessibility (the options screen's ACCESSIBILITY page, GraphicsPanelModel Section::AccessVisual / AccessControls). Every default is the
     // shipped game; each item appends its options here, one block.
     bool reduceFlashes = false; // ACCESS-07: explosion lights and additive particle flashes (explosions, muzzle fire, impacts) at 35% brightness (code/access_flash.h)
@@ -176,6 +177,7 @@ struct RenderOptions {
     float uiSoundVolume = 1.0f;  // ACCESS-09: interface sounds (clicks, window, logistics) relative to the effects volume, 0..1; 1 = stock
     bool  keyboardMenus = false; // ACCESS-10: Tab/Shift+Tab/arrows move a visible focus over menu buttons, Enter/Space presses (gui/menu_focus.h)
     bool  screenReader = false;  // ACCESS-11 prototype: announce the keyboard-focused menu item (gui/screen_reader.h; log backend only, no speech yet)
+    bool groundRockExplicit = false;
     bool operator==(const RenderOptions&) const = default;
 };
 
@@ -263,7 +265,7 @@ inline constexpr Option kOptions[] = {
     detail::longOpt ("CameraView",                    &RenderOptions::cameraView, 0, 2),
     detail::floatOpt("CameraFov",                     &RenderOptions::cameraFov, 0.0, 90.0),
     detail::boolOpt ("PilotHealthBar",                &RenderOptions::pilotHealthBar),
-    detail::longOpt ("GroundRockLook",                &RenderOptions::groundRockLook, 0, 32767),
+    detail::longOpt ("GroundSlopeLook",               &RenderOptions::groundRockLook, 0, 32767),
     detail::boolOpt ("GroundAo",                      &RenderOptions::groundAo),
     detail::boolOpt ("GroundPebbles",                 &RenderOptions::groundPebbles),
     detail::boolOpt ("GroundGrass",                   &RenderOptions::groundGrass),
@@ -312,6 +314,7 @@ enum class Verdict { Ok, Garbage, OutOfRange, UnknownKey };
 inline Verdict setLong(RenderOptions& o, const Option& opt, long v) {
     if (opt.kind != Kind::Long) return Verdict::Garbage;
     if (double(v) < opt.lo || double(v) > opt.hi) return Verdict::OutOfRange;
+    if (opt.l == &RenderOptions::groundRockLook) o.groundRockExplicit = true;
     o.*(opt.l) = static_cast<int>(v);
     return Verdict::Ok;
 }
@@ -340,6 +343,7 @@ inline std::string_view trim(std::string_view s) {
 
 // Keys are case-insensitive, like the options.cfg reader and the launcher editor.
 inline const Option* find(std::string_view key) {
+    if (detail::equalsNoCase(key, "GroundRockLook")) key = "GroundSlopeLook";   // the older name, for overrides and scripts
     for (const Option& opt : kOptions)
         if (detail::equalsNoCase(key, opt.key)) return &opt;
     return nullptr;
@@ -528,6 +532,13 @@ inline int textureTier() { return resolveTextureTier(current().textureQuality, g
 inline int g_appliedShadowQuality = -1;
 inline int costShadowQuality() { return g_appliedShadowQuality >= 0 ? g_appliedShadowQuality : current().shadowQuality; }
 inline bool lowCost() { return current().baseQuality < 2 || costShadowQuality() == 0; }
+inline bool leanGround() {
+    const auto& d = g_device;
+    const bool deck = d.vendorId == 0x1002 && (d.deviceId == 0x163F || d.deviceId == 0x1435);
+    return lowCost() || (d.known && (d.apple || deck || d.type == 4 ||
+        ((d.unifiedMemory ? d.vramBytes / 4 : d.vramBytes) >> 20) < 2900));
+}
+inline int groundLook() { return !current().groundRockExplicit && leanGround() ? 0 : current().groundRockLook; }
 // Terrain cost ladder bit test (see RenderOptions::terrainLadder); the lean presets pay only for what TerrainLowKeep keeps (default none).
 // Apple GPUs keep the tier's ladder (61) and its images even on a Low/Potato preset (an 8 GB M1 starts on Low), so the Grass row still governs
 // bit 2 (detail normals + turf albedo: the terrain grass); other Low/Potato machines stay on TerrainLowKeep.

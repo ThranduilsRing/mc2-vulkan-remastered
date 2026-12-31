@@ -138,6 +138,26 @@ TEST_CASE("Preferences/Captions defaults off, round-trips, and an untouched file
     CHECK(reloaded.MusicVolume == 64);
 }
 
+TEST_CASE("Preferences/an automatic slope look stays automatic across a save; a chosen 0 is kept") {
+    Preferences settings; RenderOptions render;
+    const auto created = mc2::options::rewritePreferences("", {}, mc2::options::preferenceSnapshot(settings, render));
+    CHECK(created.find("GroundSlopeLook") == std::string::npos);
+    CHECK(created.find("GroundRockLook") == std::string::npos);
+    const auto file = [](const char* line) { return std::string("FITini \r\n\r\n[MechCommander2]\r\n") + line + "\r\nFITend \r\n"; };
+    const auto read = [&](const std::string& text) { Preferences p; RenderOptions r; load(text, p, r); return r; };
+    CHECK_FALSE(read(created).groundRockExplicit);
+    const auto released = read(file("l GroundRockLook = 0"));   // 0.2.0/0.2.1 wrote this for everybody
+    CHECK_FALSE(released.groundRockExplicit);
+    CHECK(released.groundRockLook == RenderOptions{}.groundRockLook);
+    CHECK(read(file("l GroundRockLook = 3")).groundRockLook == 3);
+    CHECK(read(file("l GroundRockLook = 3")).groundRockExplicit);
+    const auto off = read(file("l GroundSlopeLook = 0\r\nl GroundRockLook = 3"));
+    CHECK(off.groundRockExplicit);
+    CHECK(off.groundRockLook == 0);
+    const auto kept = mc2::options::rewritePreferences("", {}, mc2::options::preferenceSnapshot(Preferences{}, off));
+    CHECK(kept.find("GroundSlopeLook = 0") != std::string::npos);
+}
+
 TEST_CASE("Preferences/unchanged options.cfg retains every byte") {
     const char* source = std::getenv("MC2_PREFS_TEST_CFG");
     const std::string text = source ? mc2::options::cfg::readTextFile(source) :

@@ -314,9 +314,10 @@ float cliffToneReferenceLuma() {
 #undef mv_detailNormal
 // Ground detail repairs, all default off, one GroundRockLook bit each (a define forces one on for test builds):
 // 2048 relief where the sun cannot draw it, 512 darker clod flanks, 1024 earth detail stays on slopes.
-#define SD_A ((uT.groundRockLook & 2048) != 0)   // side light on slopes
-#define SD_B ((uT.groundRockLook & 512) != 0)    // darker flanks
-#define SD_E ((uT.groundRockLook & 1024) != 0)   // stony earth on slopes
+#define SD_A ((TS_groundLook & 2048) != 0)   // side light on slopes
+#define SD_B ((TS_groundLook & 512) != 0)    // darker flanks
+#define SD_E ((TS_groundLook & 1024) != 0 && (uT.bakedDetail >> 8) != 0)   // stony earth on slopes
+#define SD_OWN ((TS_groundLook & 1024) != 0 && (uT.bakedDetail >> 8) == 0)  // no stony earth (desert): the ground's own sand stays
 // The repairs act on painted earth slopes from about 11 degrees to 46-52: flat ground, steep faces, grass and grey ground stay.
 float sdBand(float nz) { nz = abs(nz); return (1.0 - smoothstep(0.965, 0.98, nz)) * smoothstep(0.62, 0.69, nz); }
 static float sdPaint = 1.0;   // how much the ground is painted as earth (brown), set where the slope share is taken
@@ -326,6 +327,24 @@ float sdPainted(float3 c) {   // brown: clearly more red than blue, and green we
 // mv_groundDetailWeights takes the earth's weight away on slopes and gives it to nothing, so a bare slope has no earth relief at
 // all. Put most of it back; blocked cliff faces are still drawn over by the cliff material.
 static float sdEarthW = 0.0;   // that share, drawn with the stony-earth layers; the stock layers keep their weights
+// Ground sets without stony earth (desert): all natural ground is the sand layer with its ripples, over the slope too, up to a ragged
+// line cut by the cliff scan's height (full to about 30 degrees, gone by about 42). The colour classes' rock and grass shares are what
+// left smooth grey patches. Colour is left as it is. Returns the share of the finished normal the sand keeps against cliff and rock.
+float sdOwnSand(inout float4 w, float dirt, float macroNz, float2 worldXY) {
+    const float nz = abs(macroNz);
+    if (nz < 0.66) return 0.0;
+    float h = 0.5;
+    if (nz < 0.96) {
+        const float texWU = 700.0;
+        const float texels = mv_detailTexelGM * MATV_WU_PER_TILE / max(uT.detailTiling * texWU, 1e-4);
+        h = mv_cliffHeight(worldXY / texWU, log2(max(texels, 1.0)));
+    }
+    const float keep = smoothstep(0.73, 0.85, nz + (h - 0.5) * 0.22);
+    const float sand = dirt + w.x + w.y;
+    w.z = lerp(w.z, sand, keep);
+    w.xy *= 1.0 - keep;
+    return keep * saturate(sand * 1.5) * smoothstep(0.0, 0.3, cliffRockWeight(nz));
+}
 // Grass, the painted turf and the forest floor under the canopy mask, keeps main's look: the repairs fade out over it.
 float sdSoil(float grassW) { return (1.0 - smoothstep(0.35, 0.65, max(grassW, mv_forestMix))) * sdPaint; }
 // Inside the slope band the whole earth (the stock dirt that is left and the lost part) is drawn as stony earth.
@@ -645,7 +664,7 @@ void main() {
         cementHit = cementHit || roadCoverage > 0.5;
     }
     // AIRFIELD-WORN: broken-away slab is natural ground from here on (mc2_01 only, bit 64)
-    if (!cached && (uT.concreteDetail & 64) != 0 && pureConcrete > 0.0) {
+    if (!cached && TS_worn && pureConcrete > 0.0) {
         cdAirfieldGround(v_worldPos.xy, uEnv.sunDirLive.xy, base, pureConcrete, materials);
         mv_lampMaterials = materials;   // the late detail resolve must see the same ground
         cementHit = cementHit && pureConcrete > 0.5;
@@ -670,7 +689,7 @@ void main() {
     if (TS_authoredMaterialsOnly) materials = float4(0.0);
     // AIRFIELD-WORN: the cache holds the broken-away ground's colour; the live ground terms need its material weights too
     uint awWord; float2 awF;
-    if (cached && (uT.concreteDetail & 64) != 0 && cdAirfieldWord(v_worldPos.xy, awWord, awF) && awWord != 0u) {
+    if (cached && TS_worn && cdAirfieldWord(v_worldPos.xy, awWord, awF) && awWord != 0u) {
         float3 awBase = base;
         float awConcrete = 1.0;
         cdAirfieldGround(v_worldPos.xy, uEnv.sunDirLive.xy, awBase, awConcrete, materials);
@@ -786,10 +805,10 @@ void main() {
         // GroundRockLook bit 1 (owner 12-09, "isn't it night?"): by night the prelit colormap's bright ground (bare rock, snow) rolls off toward
         // moonlit grey-blue; dark ground is untouched. Pools, mechs and props light separately.
         // Bit 32 is the gentler step of the same roll-off (higher knee, softer curve: bare rock stays readable as moonlit rock instead of near black).
-        if ((uT.groundRockLook & 33) != 0 && uEnv.sceneLight.x < 1.0) {
+        if ((TS_groundLook & 33) != 0 && uEnv.sceneLight.x < 1.0) {
             float night = saturate((1.0 - uEnv.sceneLight.x) / 0.45);   // 0 by day, 1 at full night (kNightGroundScale 0.55)
             float gl = dot(baseColor, float3(0.299, 0.587, 0.114));
-            const bool gentle = (uT.groundRockLook & 32) != 0;
+            const bool gentle = (TS_groundLook & 32) != 0;
             const float kKnee = gentle ? 0.32 : 0.18;
             float gc = gl > kKnee ? kKnee * pow(gl / kKnee, gentle ? 0.55 : 0.25) : gl;
             // Owner 12-10 "night ground too blue": the tint was (0.80, 0.93, 1.15), B/R 1.44. Now half the authored hue is kept (the rock's warm brown
@@ -801,9 +820,9 @@ void main() {
         }
         // GroundRockLook bits 64 / 128 (owner 12-09, "good except the actual ground being too bright"): the ground's own unlit night body is
         // scaled down (x0.55 / x0.35). Lamp pools are added after the lit body, so cones stay bright against the darker ground.
-        if ((uT.groundRockLook & 192) != 0 && uEnv.sceneLight.x < 1.0) {
+        if ((TS_groundLook & 192) != 0 && uEnv.sceneLight.x < 1.0) {
             float night = saturate((1.0 - uEnv.sceneLight.x) / 0.45);
-            baseColor *= lerp(1.0, (uT.groundRockLook & 128) != 0 ? 0.35 : 0.55, night * (1.0 - F3pc));
+            baseColor *= lerp(1.0, (TS_groundLook & 128) != 0 ? 0.35 : 0.55, night * (1.0 - F3pc));
         }
     }
     // GROUND-MOTTLE-REF3 (owner ref 3): a world-space olive / yellow-green sward mottled with dry straw patches
@@ -915,8 +934,9 @@ void main() {
         if (!TS_authoredMaterialsOnly && TS_lightingEnabled != 0 && TS_detailEnabled != 0 && TS_detailReady != 0 &&
             uT.detailStrength != 0.0 && pureConcrete < 1.0) {
             float4 bakeW = mv_groundDetailWeights(materialW, baseNormal.z);
-            sdPaint = sdPainted(baseColor);
+            if (SD_A || SD_B || SD_E) sdPaint = sdPainted(baseColor);
             if (SD_E) sdEarthW = sdEarth(bakeW, materialW.z, baseNormal.z);
+            if (SD_OWN) sdOwnSand(bakeW, materialW.z, baseNormal.z, v_worldPos.xy);
             float3 dN = mv_detailNormal(bakeW, materialSnow, v_worldPos.xy, baseNormal.z, detailUvDx, detailUvDy);
             bakeN = dN.xy;
             bakeAo = 1.0 - 0.45 * clamp(length(mv_cavityNormal.xy * uT.detailStrength) * 1.2, 0.0, 1.0);
@@ -954,10 +974,12 @@ void main() {
         if (TS_detailEnabled != 0 && pureConcrete < 1.0) {
             float3 baseN = baseNormal;
             float4 detailW = mv_groundDetailWeights(materialW, baseN.z);
-            sdPaint = sdPainted(baseColor);
+            if (SD_A || SD_B || SD_E) sdPaint = sdPainted(baseColor);
             if (SD_E) sdEarthW = sdEarth(detailW, materialW.z, baseN.z);
+            float sdOwn = 0.0;
+            if (SD_OWN) sdOwn = sdOwnSand(detailW, materialW.z, baseN.z, v_worldPos.xy);
             float3 dN    = float3(0.0);
-            if ((uT.groundRockLook & 4) != 0 && !TS_authoredMaterialsOnly && !TERRAIN_CUT_DETAIL && TS_detailReady != 0 && detailW.x > 0.02)
+            if ((TS_groundLook & 4) != 0 && !TS_authoredMaterialsOnly && !TERRAIN_CUT_DETAIL && TS_detailReady != 0 && detailW.x > 0.02)
                 mv_groundPomShift = mv_groundParallax(v_worldPos.xy + seabedOffset, max(log2(max(mv_detailTexelGM, 1e-6)), 0.0)) * detailW.x;
             float liveShare = 0.0;   // mode 2: share of the live detail normal and material AO over the cached ones
             bool skipStoredDetail = false;
@@ -1003,9 +1025,13 @@ void main() {
                 }
             }
             float3 macroPert = float3(baseN.xy / max(baseN.z, 0.2) * uT.nfhStrength, 1.0);
-            float3 pert = macroPert + float3(dN.xy * uT.detailStrength * (((uT.groundRockLook & 16) != 0) ? lerp(1.0, 0.45, detailW.x) : 1.0), 0.0);
+            float3 pert = macroPert + float3(dN.xy * uT.detailStrength * (((TS_groundLook & 16) != 0) ? lerp(1.0, 0.45, detailW.x) : 1.0), 0.0);
             N = normalize(pert);
+            const float3 sdSandN = N;
             if (!TS_authoredMaterialsOnly) {
+                // Side projection: the detail normal laid from above is taken off the faces the rock is projected onto from the side.
+                const float sdSide = crSideShare(baseN.z);
+                if (sdSide > 0.0) N = normalize(lerp(N, normalize(macroPert), sdSide));
                 // TERRAIN-TAP-CULL: every reader of `blocked` returns early without rock or navigable weight (desert uses it on flats).
                 bool cliffRead = kTerrainTapCull == 0 || (TS_concreteDetail & 4) != 0 || detailW.x > 0.01 || cliffRockWeight(abs(baseN.z)) > 0.01;
                 float blocked = cliffRead ? crTerrainCliff(v_worldPos.xy) : 0.0;
@@ -1021,7 +1047,7 @@ void main() {
                 if ((TS_concreteDetail & 2) != 0) crApply(baseN, cliffDx * MATV_CLIFF_TS, cliffDy * MATV_CLIFF_TS, cliffLod, blocked, N, baseColor);
                 else if (TS_detailReady >= 2) mv_cliffMaterial(baseN, cliffLod, blocked, N, baseColor);
                 // Where the cliff material gave way, keep its darker average, so the bank is as bright as before.
-                baseColor *= 1.0 - 0.25 * (sdBlocked0 - blocked) * cliffRockWeight(abs(baseN.z));
+                if (SD_E) baseColor *= 1.0 - 0.25 * (sdBlocked0 - blocked) * cliffRockWeight(abs(baseN.z));
                 if (TS_detailReady != 0) crNavigable(baseN, cliffDx * MATV_CLIFF_TS, cliffDy * MATV_CLIFF_TS,
                                                    (1.0 - blocked) * saturate((max(detailW.x, cliffRockWeight(abs(baseN.z))) - float(kSp_trimRock) * 0.01) / (1.0 - float(kSp_trimRock) * 0.01)) *
                                                    (mv_snowOn() ? 1.0 - materialSnow : 1.0), N, baseColor);
@@ -1030,6 +1056,7 @@ void main() {
             else if ((TS_concreteDetail & 8) != 0)   // authored-only biome (moon): its crater rock on the steep faces, everything else stays authored
                 crApply(baseN, cliffDx * MATV_CLIFF_TS, cliffDy * MATV_CLIFF_TS, cliffLod, crTerrainCliff(v_worldPos.xy), N, baseColor);
             if (TERRAIN_CUT_DETAIL) N = normalize(macroPert);
+            else if (sdOwn > 0.0) N = normalize(lerp(N, sdSandN, sdOwn));
             // Dirt and rock have no colour layer: where the drawn normal leans off the smooth slope (clod flanks, joints) the ground
             // is a little darker and redder, flat tops lighter. No read; works from the cache's normal and the rock's alike.
             if (SD_B) {
@@ -1059,7 +1086,9 @@ void main() {
         if (SD_A) {
             const float3 fill = normalize(float3(-0.5 * lightDir.xy, 1.0));
             float3 across = fill - macroN * dot(fill, macroN);
-            across = dot(across, across) > 0.01 ? normalize(across) : normalize(float3(-lightDir.xy, 0.0));
+            // Where the slope nearly faces the fill light there is no across direction: fade the light out. (A level vector there
+            // leans against the slope and lifted it by up to 45 % inside a hard edge.)
+            across /= max(length(across), 0.1);
             sdFill = clamp(1.0 + 1.3 * dot(N, across), 0.6, 1.45);
         }
         float snowLight = 1.0;   // MC2_SNOW_LOOK: snow carries no painted shade, so the land's own shape gets the real sun
@@ -1073,7 +1102,7 @@ void main() {
             normalLight *= lerp(1.0, snowLight, materialSnow * saturate((uEnv.sceneLight.x - 0.55) / 0.45));
             N = normalize(lerp(N, macroN, 0.6 * soft));   // what else reads the normal sees the same soft relief
             // The scans' fine grain is not part of that limit: it shades to about .7 / 1.2.
-            mv_snowNear();
+            if (materialSnow > 0.0) mv_snowNear();   // bare walls keep their rock: the result would be multiplied by 0
             normalLight *= 1.0 + materialSnow * clamp(dot(mv_snowGrain + 0.45 * mv_snowRidge, lightDir.xy) / max(lightDir.z, 0.3), -0.3, 0.2) *
                                      saturate((uEnv.sceneLight.x - 0.55) / 0.45);
         }

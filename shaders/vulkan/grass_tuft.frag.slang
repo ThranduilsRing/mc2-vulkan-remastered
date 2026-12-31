@@ -41,8 +41,17 @@ FOut main(
         staticS = min(staticS, rtSunShadowFactorCeilEx(v_footPos, v_rootN, moverFrame.sun.xyz, false, min(staticS, dynS), true));
 #endif
     float shadow = min(staticS, dynS);
+#ifdef GRASS_SHADOW
+    // What the ground loses in shadow, down to the floor every sun shadow has (none at night); 1 where it is in shadow already.
+    float level = computeNdotLBand(v_rootN, uEnv.sunDirLive.xyz);
+    float3 sunny = shadeGround(float3(0.3), v_rootN, level, shadow, 0.0, v_worldPos, v_rootN, false, 0.0);
+    float3 dark = shadeGround(float3(0.3), v_rootN, level, min(shadow, sunShadowFloor(0.4)), 0.0, v_worldPos, v_rootN, false, 0.0);
+    o.color = float4(lerp(float3(1.0), saturate(dark / max(sunny, float3(1e-4))), v_tip), 1.0);
+    o.normal = float4(0.0);
+    return o;
+#endif
     // Thin-leaf transmission, bounded and shadowed with direct light once.
-    float normalLight = computeNdotLBand(N, uEnv.sunDirLive.xyz) + 0.08 * max(dot(-cardN, uEnv.sunDirLive.xyz), 0.0) * v_tip;
+    float normalLight = computeNdotLBand(N, uEnv.sunDirLive.xyz) + 0.24 * max(dot(-cardN, uEnv.sunDirLive.xyz), 0.0) * v_tip;
     const float3 dvSrcAlbedo = albedo;
     albedo = dvAlbedo(albedo);
     float3 lit = uT.lightingEnabled != 0 ? shadeGround(albedo, v_rootN, normalLight, shadow, 0.0, v_worldPos, v_rootN, false, 0.0) : albedo;

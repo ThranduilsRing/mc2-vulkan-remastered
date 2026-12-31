@@ -296,6 +296,7 @@ struct TerrainIsland : mc2vk::IslandState {
     std::vector<uint8_t> materialBase, materialFinal;  // coverage-free weights (cached per surface/types/control/profile) and base + hard-surface coverage
     uint32_t materialW = 0, materialH = 0;
     int materialProfile = -1;
+    int32_t groundMask = -1;
     bool snowLook = false;
     int snowGround = 0;   // MC2_SNOW_LOOK: packed bare-ground colour   // MC2_SNOW_LOOK and this map has painted snow
     uint64_t materialSurfaceVersion = 0, materialTypesVersion = 0, materialControlVersion = 0, materialCoverageVersion = 0;
@@ -335,6 +336,7 @@ struct TerrainIsland : mc2vk::IslandState {
     int           bakedEarthBase = -1;               // first of the stony-earth layers in that array, -1 = not loaded
     // CONCRETE-ROAD-PBR-DETAIL: binding 18, 2-layer RGBA8 array (0 pad concrete, 1 road asphalt): normal xy, roughness, AO.
     mc2vk::ResidentTextureRef concreteDetailTexture;
+    mc2vk::ResidentTextureRef airfieldCracksTexture;   // AIRFIELD-WORN: binding 30, joints and cracks (2 layers); empty = not worn
     mc2vk::OwnedSampler     concreteDetailSamp;
     bool          concreteDetailReady = false;
     bool          concreteDetailWorn = false;          // AIRFIELD-WORN: layers 0/1 of the bound array are the worn pair
@@ -432,6 +434,7 @@ bool ensure_dummy_shore_mask(TerrainIsland* s);
 void import_shore_mask(TerrainIsland* s, const Mc2TerrainTier1Feed& feed);
 bool ensure_dummy_materials(TerrainIsland* s);
 void import_materials(TerrainIsland* s);
+int32_t missionGroundMask(bool earth, bool sand);
 bool ensure_dummy_forest_mask(TerrainIsland* s);
 void import_forest_mask(TerrainIsland* s);
 bool snapshot_cement(TerrainIsland* s, const Mc2TerrainTier1Feed& feed);
@@ -511,6 +514,7 @@ struct TerrainPipelineRecipe {
     // Snapshot on the render owner. Looking up the context on a planar
     // compile worker would wait for presentation and assert render ownership.
     VkDriverId driver = VK_DRIVER_ID_MAX_ENUM;
+    int32_t groundMask = -1;
 };
 mc2vk::OwnedPipeline build_terrain_pipeline(const TerrainPipelineRecipe& recipe,
     const mc2::terrain::TerrainSpecKey* key = nullptr);
@@ -543,7 +547,7 @@ struct TerrainPipelineBuild {
 };
 void terrain_fill_pipeline(TerrainPipelineBuild& b, const TerrainPipelineRecipe& recipe, const mc2::terrain::TerrainSpecKey* key, VkDriverId driver);
 // The terrain descriptor set (23 bindings), written once for the island and the registry.
-void terrain_set_bindings(VkDescriptorSetLayoutBinding (&b)[27]);
+void terrain_set_bindings(VkDescriptorSetLayoutBinding (&b)[28]);
 // True when the Slang (baked ground detail) terrain shaders are the first choice on this device.
 bool terrain_use_slang(bool shaderInt64);
 

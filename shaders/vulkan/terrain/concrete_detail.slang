@@ -17,6 +17,9 @@
 // RGBA = (normal.x, normal.y, roughness, ao); layer 0 = poured concrete (pads), layer 1 = asphalt (roads, runway).
 [[vk::binding(18, 0)]] Sampler2DArray<float4> u_concreteDetail;
 [[vk::binding(15, 0)]] Sampler2D<float4> u_materialWeights;   // grass, dirt, snow, hard surface
+// AIRFIELD-WORN: cooked joints and cracks, layer 0 pad, 1 asphalt: R open gap, G chipped shoulder, B straw in the gap,
+// A signed distance to the line (never darkness). 512 wu a tile; u = world +x, v = world +y.
+[[vk::binding(30, 0)]] Sampler2DArray<float4> u_airfieldCracks;
 #include "world_patch_noise.slang"
 
 #define CD_LAYER_PAD  0
@@ -41,7 +44,7 @@ struct MaterialDetail {
 // `dx`/`dy` are the screen derivatives of the world XY, taken in uniform control flow by the caller (this runs in divergent branches).
 MaterialDetail cdEval(int layer, float2 wp, float2 dx, float2 dy) {
     float kScale = 1.0 / uT.normalCementPeriod;
-    bool worn = (uT.concreteDetail & 64) != 0;
+    bool worn = TS_worn;
     float4 a;
     if (worn) {
         // AIRFIELD-WORN: never one plain tile. Two turned readings at an uneven size ratio (1 : .618, 37 and 101 degrees); which
@@ -50,12 +53,15 @@ MaterialDetail cdEval(int layer, float2 wp, float2 dx, float2 dy) {
         const float2x2 turnA = float2x2(0.7986, -0.6018, 0.6018, 0.7986), turnB = float2x2(-0.1908, -0.9816, 0.9816, -0.1908);
         a = u_concreteDetail.SampleGrad(float3(mul(turnA, q) * kScale, float(layer)), mul(turnA, dx) * kScale, mul(turnA, dy) * kScale);
         a.xy = 0.5 + mul(turnA, a.xy - 0.5);   // the normal back into the world frame (green is negated, so the same turn)
-        if (layer != 6 && layer != 7) {   // the grass and silt patches are small and broken already
+        // Only the pixel's main layer, only where the choice can fall on the second (the scans' heights move it by 1.5 at most),
+        // and not from far away, where both average to the same tone.
+        float patches = 0.0, near2 = layer != 6 && layer != 7 ? saturate((2.0 - min(length(dx), length(dy))) * 2.0) : 0.0;
+        if (near2 > 0.0) patches = (awNoise(wp.x, wp.y, 29.0, 85) - 0.5) * 5.0 + 0.5;   // the grass and silt patches are small already
+        if (near2 > 0.0 && patches > -1.5) {
             float kb = kScale * 1.382;   // the second reading smaller, so neither lies over 1.3 times the scan's true size
             float4 b = u_concreteDetail.SampleGrad(float3(mul(turnB, q) * kb + float2(0.37, 0.61), float(layer)), mul(turnB, dx) * kb, mul(turnB, dy) * kb);
             b.xy = 0.5 + mul(turnB, b.xy - 0.5);
-            float t = saturate((awNoise(wp.x, wp.y, 29.0, 85) - 0.5) * 5.0 + (b.z - a.z) * 1.5 + 0.5);
-            a = lerp(a, b, t);
+            a = lerp(a, b, saturate(patches + (b.z - a.z) * 1.5) * near2);
         }
     } else {
         float lod = log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8)) * 0.5 + log2(kScale * 0.5 * float(texSize2D(u_concreteDetail).x));
@@ -118,25 +124,61 @@ void cdAirfieldGround(float2 wp, float2 sunXY, inout float3 base, inout float pu
     uint word; float2 f;
     if (!cdAirfieldWord(wp, word, f)) return;
     float dist = awCornerDist(word, f.x, f.y);
-    AirfieldWear aw = awEval(wp.x, wp.y, dist, 0.0);
-    if (aw.gone <= 0.0) return;
+    float fray;   // the border alone: the whole wear is worked out once, by cdApply
+    float s = awBorder(wp.x, wp.y, dist, awNoise(wp.x, wp.y, 9.0, 4), awNoise(wp.x, wp.y, 3.5, 30), fray);
+    float gone = awSat(0.5 - s * 1.2);
+    if (gone <= 0.0) return;
     float2 away = cdOutward(word);
     float2 p = wp + away * (2.0 * dist + 10.0);
     float2 uv = float2((p.x - uT.atlasTopLeftX) * uT.atlasOneOverWorldUnits, (uT.atlasTopLeftY - p.y) * uT.atlasOneOverWorldUnits);
     float3 ground = u_colormap.SampleLevel(uv, 1.5).rgb;
-    float s = aw.edge;
     float grit = u_concreteDetail.SampleLevel(float3(wp / 22.0, 5.0), 3.0).a * 2.0;
     float zone = saturate(1.0 + s / (6.0 + 14.0 * awNoise(wp.x, wp.y, 23.0, 103))) * (0.35 + 0.65 * awNoise(wp.x, wp.y, 6.0, 104));
     float lum = dot(ground, float3(0.299, 0.587, 0.114));
     ground = lerp(ground, lum * float3(1.12, 0.96, 0.72) * clamp(grit, 0.6, 1.5), zone * 0.75);
     float shade = dot(away, sunXY) < 0.0 ? 0.45 : 0.2;   // the edge stands over the earth: darker away from the sun
     ground *= 1.0 - shade * saturate(1.0 + s / 2.0) * saturate(awNoise(wp.x, wp.y, 55.0, 105) * 2.5 - 0.5);
-    base = lerp(base, ground, aw.gone);
-    materials = lerp(materials, u_materialWeights.SampleLevel(uv, 0.0), aw.gone);
-    pureConcrete *= 1.0 - aw.gone;
+    base = lerp(base, ground, gone);
+    materials = lerp(materials, u_materialWeights.SampleLevel(uv, 0.0), gone);
+    pureConcrete *= 1.0 - gone;
 }
 
 // One call for a surface: evaluates the detail and applies it to the caller's colour (AO), sun-shading term and sheen, weighted by w.
+// The airfield's roads that lie over the ground as decals: the runway's wear (joints, cracks, flaked paint, dulled tone).
+void cdRoadWear(float2 wp, float2 dx, float2 dy, float scanLum, inout float3 color) {
+    uint word; float2 f;
+    if (!TS_worn || !cdAirfieldWord(wp, word, f)) return;
+    float foot = min(length(dx), length(dy)), near2 = saturate((3.0 - foot) * 0.5);
+    float lum = dot(color, float3(0.299, 0.587, 0.114));
+    float paint = saturate((lum - 0.55) * 8.0);
+    // the runway's pale neutral asphalt; the stock strip's line marks faded and crackled
+    float grey = lum / max(scanLum, 0.3);
+    color = lerp(float3(grey * 0.78) * float3(1.02, 1.0, 0.96), color * 0.8, 0.25 + 0.55 * paint);
+    color *= max(1.0 + (scanLum - 1.0) * 0.6, 0.5) * (1.0 + 0.2 * (awNoise(wp.x, wp.y, 60.0, 124) - 0.5));
+    if (paint > 0.0) color *= lerp(1.0, awNoise(wp.x, wp.y, 9.0, 73) > 0.55 ? 0.66 : 0.95, paint);
+    if (near2 <= 0.0) return;
+    float2 q = wp + (float2(awNoise(wp.x, wp.y, 11.0, 125), awNoise(wp.x, wp.y, 11.0, 126)) - 0.5) * 7.0;
+    float c = saturate((0.030 - abs(awNoise(q.x, q.y, 19.0, 127) - 0.5)) * 40.0);
+    c = max(c, saturate((0.6 - abs(q.y - floor(q.y / 32.0 + 0.5) * 32.0)) * 1.6) * saturate((awNoise(wp.x, wp.y, 37.0, 6) - 0.26) * 8.0));
+    color *= 1.0 - 0.5 * c * near2;
+}
+
+// One read of the crack texture (LAYOUT.md of the cook). dx, dy are the pixel's footprint from before any branch.
+float4 cdCracks(float2 wp, float2 dx, float2 dy, bool asphalt) {
+    const float k = 1.0 / 512.0;
+    if (asphalt) {
+        // long joints along the run: the east-west runway takes the axes swapped; other roads another strip of the tile
+        if (awRunwayEast(wp.x, wp.y) && !awAlongNorth(wp.x, wp.y))
+            return u_airfieldCracks.SampleGrad(float3((wp.y + 577.0) * k, wp.x * k, 1.0), dx.yx * k, dy.yx * k);
+        float u = awRunwayNorth(wp.x, wp.y) ? wp.x - 3518.0 : wp.x + 128.0;
+        return u_airfieldCracks.SampleGrad(float3(u * k, wp.y * k, 1.0), dx * k, dy * k);
+    }
+    // pad: every 256 wu block shifted by whole slabs, so the 102 m tile is not seen to repeat
+    int2 block = int2(floor(wp / 256.0));
+    float2 shift = floor(float2(awHash(block.x, block.y, 130), awHash(block.x, block.y, 131)) * 16.0) * 32.0;
+    return u_airfieldCracks.SampleGrad(float3((wp + shift) * k, 0.0), dx * k, dy * k);
+}
+
 void cdApply(int layer, float2 wp, float2 dx, float2 dy, float3 L, float w, inout float3 color, inout float nl, inout float3 spec, inout float3 N) {
     float lumW = w;
     int art = layer;
@@ -145,7 +187,7 @@ void cdApply(int layer, float2 wp, float2 dx, float2 dy, float3 L, float w, inou
     AirfieldWear aw = {};
     bool worn = false;
     bool asphalt = false;   // dark surface: the runways and the asphalt roads
-    if ((uT.concreteDetail & 64) != 0) {
+    if (TS_worn) {
         uint word; float2 f;
         lumW = 0.0;   // worn art only on the airfield's own table
         if (cdAirfieldWord(wp, word, f)) {
@@ -153,7 +195,9 @@ void cdApply(int layer, float2 wp, float2 dx, float2 dy, float3 L, float w, inou
             // on the runways the asphalt is a measured strip; what lies beside it in the runway tile is pad concrete
             bool rect = awRunway(wp.x, wp.y);
             if (rect) edgeA = awAsphalt(wp.x, wp.y);
-            asphalt = rect ? edgeA > 0.0 : layer == CD_LAYER_ROAD && dot(color, float3(0.299, 0.587, 0.114)) < 0.30;
+            // every road on the table is old asphalt. The road flag alone is not enough: transition cells carry it too (their
+            // cut-away texels are dark), which turned square blocks of pad into blotched asphalt.
+            asphalt = rect ? edgeA > 0.0 : awStrip(wp.x, wp.y) || (layer == CD_LAYER_ROAD && dot(color, float3(0.299, 0.587, 0.114)) < 0.30);
             if (rect && !asphalt) {   // the same painted pad as beyond the tile edge, at this pixel's own place in the tile
                 // (in the crossing's corners both ways, or the sample lands on the other runway)
                 float2 out_ = float2(awRunwayNorth(wp.x, wp.y) ? (wp.x > 3518.0 ? 96.0 : -96.0) : 0.0,
@@ -178,7 +222,7 @@ void cdApply(int layer, float2 wp, float2 dx, float2 dy, float3 L, float w, inou
             away = cdOutward(word);
             // one base per pixel: the crumbling slab edge, the concrete under the runway's top layer, asphalt, or the pad with
             // its worn-off zones (exposed stones, 8) and cracked zones (4)
-            art = aw.edge < 3.0 ? 5 : (aw.old > 0.5 ? CD_LAYER_PAD : (asphalt ? CD_LAYER_ROAD : CD_LAYER_PAD));
+            art = aw.edge < 3.0 ? 5 : (asphalt ? CD_LAYER_ROAD : CD_LAYER_PAD);
             if (art == CD_LAYER_PAD && aw.old < 0.5) {
                 float torn = (awNoise(wp.x, wp.y, 3.0, 89) - 0.5) * 0.12;
                 if (awNoise(wp.x, wp.y, 55.0, 86) + torn > 0.72) art = 8;
@@ -187,39 +231,49 @@ void cdApply(int layer, float2 wp, float2 dx, float2 dy, float3 L, float w, inou
         }
     }
     MaterialDetail d = cdEval(art, wp, dx, dy);
+    float core = 0.0, soft = 0.0, sprout = 0.0;   // open gap, chipped shoulder, straw in it
+    if (worn) {
+        float4 m = cdCracks(wp, dx, dy, asphalt);
+        // the pad's joints weaker than cooked and uneven, both crumbling where the scan's stones stand high
+        float strength = asphalt ? 1.0 : 0.62 * (0.5 + 0.5 * saturate(awNoise(wp.x, wp.y, 190.0, 132) * 2.0 - 0.5));
+        strength *= saturate(1.0 + (0.5 - d.height) * 1.2);
+        core = saturate(m.r * 1.35) * strength;
+        soft = m.g * (1.0 - core) * strength;
+        sprout = m.b * (-0.25 + 3.0 * d.height);
+        if (soft > 0.0)   // the wall that faces the sun is lit, the other one shaded
+            d.n = normalize(float3(d.n.xy - (m.a >= 0.5 ? 1.0 : -1.0) * float2(0.5592, 0.829) * soft * 1.1, d.n.z));
+    }
     float diff; float3 sp;
     cdShade(d, normalize(L), uT.ambientDayGate, diff, sp);
     if (worn) {
             float foot = max(length(dx), length(dy));   // world units under a pixel
             // joints are chipped by the surface's own height, and faded once a pixel is much wider, so they do not sparkle
-            float crack = aw.crack > 0.02 ? smoothstep(0.25, 0.65, aw.crack + (0.5 - d.height) * 0.6) : 0.0;
+            float crack = 0.0;   // the crack texture's gap is applied after the tint
             // fades go by the SHORTER derivative: the longer one takes the detail from every slanted view
             float fine_ = clamp(1.0 / max(min(length(dx), length(dy)), 1e-3), 0.0, 1.0);
-            crack = lerp(aw.crack, crack, saturate(2.0 - min(length(dx), length(dy)))) * fine_ * 0.75;
-            if (asphalt) d.lum = max(1.0 + (d.lum - 1.0) * 1.5, 0.3);   // the dark binder's pale grit carries
+            if (asphalt) d.lum = max(1.0 + (d.lum - 1.0) * 1.6, 0.3);   // the pale stones in the old binder carry
             float lum = dot(color, float3(0.299, 0.587, 0.114));
             float ref = asphalt ? min(lum, 0.30) * 2.3 : lum;   // the brightness of lit concrete here
             float3 face = color;
-            if (asphalt && lum > 0.30) {   // paint: still strong, crackled, here and there flaked off
-                float flaked = d.height + 1.4 * (awNoise(wp.x, wp.y, 9.0, 73) - 0.5) < 0.30 ? 0.55 : 0.95;
-                face *= lerp(0.9, flaked, fine_);
-            } else if (asphalt) {                          // dark blue-grey; the grit is the scan's
-                face *= float3(0.97, 1.0, 1.05);
+            if (asphalt && lum > 0.30 && color.r - color.b < 0.07 && !awStrip(wp.x, wp.y)) {   // white paint, crackled, flaked in places
+                float flaked = d.height + 1.4 * (awNoise(wp.x, wp.y, 9.0, 73) - 0.5) < 0.30 ? 0.62 : 0.97;
+                face *= lerp(0.93, flaked, fine_);
+            } else if (asphalt) {
+                // old asphalt is bleached: pale neutral grey; a tenth is left of the stock picture's marks (its wide cracks go)
+                face = lerp(0.40 * cementReceiverLight() * float3(1.02, 1.0, 0.96), color * 1.5, 0.1);
             }
-            if (aw.old > 0.5) face = ref * float3(0.57, 0.54, 0.51);   // the paler concrete under the peeled layer
             if (asphalt && awRunway(wp.x, wp.y)) {       // the closed-runway crosses: old off-white paint, the grain through it
                 float cover = awCross(wp.x, wp.y, max(length(dx) + length(dy), 0.3));
                 // worn through where the grain stands low and towards a few patches; the joints run through
-                cover *= (d.height + 1.6 * (awNoise(wp.x, wp.y, 7.0, 81) - 0.5) < 0.28 ? 0.4 : 0.93) * (1.0 - 0.85 * max(aw.straw, crack));
+                cover *= (d.height + 1.6 * (awNoise(wp.x, wp.y, 7.0, 81) - 0.5) < 0.28 ? 0.4 : 0.93) * (1.0 - 0.85 * max(aw.straw, core));
                 face = lerp(face, ref * float3(1.34, 1.32, 1.24) * (0.7 + 0.3 * d.lum), cover);
             }
             float faceLum = dot(face, float3(0.299, 0.587, 0.114));
             // a pad is never asphalt, also at night: scaled up so the asphalt rule of awTint stays off it
-            float k = !asphalt || aw.old > 0.5 ? max(1.0, 0.45 / max(faceLum, 1e-3)) : 1.0;
-            // dry grass or silt on top, one of them per pixel: its scan says where the edge runs, its grain and normal
+            float k = !asphalt ? max(1.0, 0.45 / max(faceLum, 1e-3)) : 1.0;            // dry grass or silt on top, one of them per pixel: its scan says where the edge runs, its grain and normal
             float soil = aw.soil, straw = aw.straw, grain = d.lum;
             float want = max(soil, straw);
-            if (want > 0.03) {
+            if (want > 0.05) {
                 bool isGrass = straw >= soil;
                 float cover = want;
                 if (foot < 2.5) {
@@ -237,13 +291,15 @@ void cdApply(int layer, float2 wp, float2 dx, float2 dy, float3 L, float w, inou
             float3 tinted = float3(awTint(face.x * k, faceLum * k, 0, soil, straw, crack, aw.wear),
                                    awTint(face.y * k, faceLum * k, 1, soil, straw, crack, aw.wear),
                                    awTint(face.z * k, faceLum * k, 2, soil, straw, crack, aw.wear)) / k * aw.tone;
-            tinted = lerp(tinted, tinted * float3(1.08, 0.82, 0.60), aw.rust * 0.75);
-            // straw runs to olive here and there
-            tinted = lerp(tinted, tinted * float3(0.84, 0.93, 0.74), straw * saturate((awNoise(wp.x, wp.y, 21.0, 90) - 0.45) * 4.0));
+            tinted = lerp(tinted, tinted * float3(1.08, 0.82, 0.60), aw.rust * 0.75);            // straw runs to olive here and there
+            if (straw > 0.0) tinted = lerp(tinted, tinted * float3(0.84, 0.93, 0.74), straw * saturate((awNoise(wp.x, wp.y, 21.0, 90) - 0.45) * 4.0));
             // the border asphalt to concrete: on half its length they just meet; elsewhere 0 to .4 m of dirt, crumbled, here
             // and there a little grass
-            float wide = 2.0 * saturate((awNoise(wp.x, wp.y, 45.0, 107) - 0.5) * 4.0) * (0.3 + 1.4 * awNoise(wp.x, wp.y, 4.5, 108));
-            float joint = saturate((wide * 0.5 - abs(edgeA + wide * 0.35)) * 2.0) * saturate((awNoise(wp.x, wp.y, 1.6, 109) - 0.3) * 4.0)
+            float wide = 0.0, joint = 0.0;
+            if (edgeA > -4.0 && edgeA < 1.0 && foot < 2.5)
+                wide = 2.0 * saturate((awNoise(wp.x, wp.y, 45.0, 107) - 0.5) * 4.0) * (0.3 + 1.4 * awNoise(wp.x, wp.y, 4.5, 108));
+            if (wide > 0.0)
+                joint = saturate((wide * 0.5 - abs(edgeA + wide * 0.35)) * 2.0) * saturate((awNoise(wp.x, wp.y, 1.6, 109) - 0.3) * 4.0)
                         * saturate(2.5 - foot);
             if (joint > 0.0) {
                 float3 fill = ref * (awNoise(wp.x, wp.y, 3.0, 106) > 0.64 ? float3(0.74, 0.66, 0.47) : float3(0.62, 0.56, 0.48));
@@ -256,8 +312,16 @@ void cdApply(int layer, float2 wp, float2 dx, float2 dy, float3 L, float w, inou
                 tinted *= dot(away, L.xy) > 0.0 ? 1.0 + 0.25 * raised * saturate(1.0 - aw.edge / 2.2)
                                                 : 1.0 - 0.38 * saturate(1.0 - aw.edge / 1.6);
             }
+            // joints and cracks: chipped shoulder a little darker and browner, the gap dark, dry straw and soil where it lies
+            tinted *= 1.0 - soft * float3(0.20, 0.23, 0.27);
+            tinted = lerp(tinted, tinted * float3(0.27, 0.245, 0.215), core);
+            if (sprout > 0.0) {
+                float h = min(d.height / 0.45, 1.1);   // the cook's recipe, a step darker: on the game's lit pads it sparkled
+                float3 straw_ = lerp(float3(0.31, 0.27, 0.22) * (0.6 + 0.4 * h), float3(0.55, 0.49, 0.36) * h, saturate((d.height - 0.40) * 2.8));
+                tinted = lerp(tinted, straw_ * cementReceiverLight() * 0.75, saturate(sprout) * 0.8);
+            }
             color = lerp(color, tinted, w);
-            lumW = w * max(aw.strong, edgeA > -30.0 ? 0.6 : 0.0);    }
+            lumW = w * max(asphalt ? 1.0 : aw.strong, edgeA > -30.0 ? 0.6 : 0.0);    }
     color *= lerp(1.0, d.ao, 0.5 * w) * lerp(1.0, d.lum, lumW);
     nl *= lerp(1.0, diff, w);
     spec += sp * w;

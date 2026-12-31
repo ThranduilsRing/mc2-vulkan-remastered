@@ -1295,8 +1295,9 @@ extern void gos_GetTerrainTintRock(float* r, float* g, float* b);
 extern void gos_GetTerrainTintGrass(float* r, float* g, float* b);
 extern void gos_GetTerrainTintDirt(float* r, float* g, float* b);
 extern float gos_GetTerrainTintStrengthScale();
-bool g_terrainBiomeGrass = false;    // biome GroundGrass = 1: the Ground grass option may grow blades on this set
+int g_terrainBiomeGrass = 0;    // biome GroundGrass: 1 = the Ground grass option grows grass on this set, 2 = only dry brush
 bool g_terrainBiomeActive = false;   // a biome was resolved for this mission: the ColourGrade tint scale does not apply
+bool g_terrainSandGround = false;    // mission biome file SandGround = true: a sand map, bit 1024 keeps the sand ripples on all natural ground
 bool g_terrainStonyEarth = true;     // GroundRockLook bit 1024 applies on this mission's ground (set at load, below)
 static void applyTerrainBiome(FitIniFile* mission) {
 	static bool tintsApplied = false;
@@ -1307,7 +1308,7 @@ static void applyTerrainBiome(FitIniFile* mission) {
 	g_terrainBiomeNoTalusBlocks = false;
 	g_terrainBiomeDetail2k = false;
 	g_terrainBiomeActive = false;
-	g_terrainBiomeGrass = false;
+	g_terrainBiomeGrass = 0;
 	char set[64] = {};
 	FitIniFile biome;
 	std::string path;
@@ -1343,7 +1344,7 @@ static void applyTerrainBiome(FitIniFile* mission) {
 	tintsApplied = true;
 	g_terrainBiomeActive = true;
 	g_terrainBiomeArid = num("Arid", 0.0f) > 0.5f;
-	g_terrainBiomeGrass = num("GroundGrass", 0.0f) > 0.5f;
+	g_terrainBiomeGrass = static_cast<int>(num("GroundGrass", 0.0f) + 0.5f);
 	g_terrainBiomeNoTalusBlocks = num("TalusBlocks", 1.0f) < 0.5f;
 	g_terrainBiomeDetail2k = num("DetailSize", 1024.0f) >= 2048.0f;
 	char ah[256] = {}, nra[256] = {};
@@ -1390,11 +1391,18 @@ void Terrain::initMaterialProfile() {
 			mc2::fmt::print_out("[TerrainMaterials] authored-only path={}\n", mc2::fmt::safe(biomePath.c_str()));
 		}
 		FitIniFile missionBiome;
-		applyTerrainBiome(missionBiome.open(biomePath.c_str()) == NO_ERR ? &missionBiome : nullptr);
+		const bool named = missionBiome.open(biomePath.c_str()) == NO_ERR;
+		applyTerrainBiome(named ? &missionBiome : nullptr);
+		bool sandGround = false;
+		const bool sandNamed = named && missionBiome.seekBlock("TerrainMaterials") == NO_ERR &&
+			missionBiome.readIdBoolean("SandGround", sandGround) == NO_ERR && sandGround;
 		// GroundRockLook bit 1024 lays stony earth on slopes. A ground set of its own without grass (desert, moon) loses its sand
 		// ripples under it in smooth patches, so only the base ground and the sets that grow grass get it.
-		g_terrainStonyEarth = !g_terrainAuthoredMaterialsOnly && (!g_terrainBiomeActive || g_terrainBiomeGrass);
-		if (!g_terrainStonyEarth) mc2::fmt::print_out("[TerrainBiome] slopes: no stony earth on this mission's ground set\n");
+		g_terrainStonyEarth = !g_terrainAuthoredMaterialsOnly && (!g_terrainBiomeActive || g_terrainBiomeGrass == 1);   // 2 = dry brush only
+		// Dry grassland shares the desert set with the sand maps, so the sand map says so itself (SandGround).
+		g_terrainSandGround = sandNamed && !g_terrainStonyEarth && !g_terrainAuthoredMaterialsOnly;
+		if (!g_terrainStonyEarth) mc2::fmt::print_out("[TerrainBiome] slopes: no stony earth on this mission's ground set{}\n",
+			g_terrainSandGround ? ", sand ground (ripples kept)" : "");
 	}
 }
 

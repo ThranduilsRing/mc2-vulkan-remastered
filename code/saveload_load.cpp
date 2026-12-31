@@ -934,10 +934,10 @@ void Mission::loadActivateAndFinalize() {
 	eye->primeActiveLightsForPrewarm();
 	prewarmStaticPropLightBakes(*ObjectManager, eye);
 	ObjectManager->buildStaticShadowCasterSet(); // quickload cleared the static caster set in onMapLoad; rebuild it as mission_init_load does
-	GameAdapters::GroundScatter::loadMission(land, GameMap);
-	// As Mission::init: the stones and the worn airfield read the loaded mission (drawing only).
-	mc2::clutter::collectMission();
+	// As Mission::init: the worn airfield, its weeds and the stones read the loaded mission (drawing only).
 	mc2airfield::collectFootprints();
+	GameAdapters::GroundScatter::loadMission(land, GameMap);
+	mc2::clutter::collectMission();
 	// Same barriers as a fresh load (mission_init_load.cpp): terrain sun, then the forest bake, so recipes keep their bake bits after a quickload.
 	{ const glm::vec3 sun = eye->sunDirection(); gos_SetTerrainLightDir(sun.x, sun.y, sun.z);
 	  GpuStaticPropRegistry::dumpVegReg("finalized");

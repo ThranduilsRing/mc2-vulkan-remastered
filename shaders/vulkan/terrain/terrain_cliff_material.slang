@@ -46,6 +46,19 @@ float2 mv_cliffParallaxPlane(float2 uv, float2 viewPlane, float depth, float ste
     return lerp(curUV, prevUV, clamp(t, 0.0, 1.0));
 }
 
+// GroundRockLook bit 4096: a face steeper than about 35 degrees (blended in over 5) takes its rock from the side only (the plane it faces most, two where
+// it turns), so no top-down projection is smeared down it. `w` = the plane weights of the caller, summing to 1.
+#define SD_SIDE ((TS_groundLook & 4096) != 0)
+float crSideShare(float nz) { return SD_SIDE ? 1.0 - smoothstep(0.766, 0.819, abs(nz)) : 0.0; }
+float3 crSideW(float3 macroN, float3 w) {
+    const float s = crSideShare(macroN.z);
+    if (s <= 0.0) return w;
+    float2 a = macroN.xy * macroN.xy;
+    a *= a;
+    a /= max(a.x + a.y, 1e-8);
+    return lerp(w, float3(a, 0.0), s);
+}
+
 // Steep cells: the rock normal is projected from the WORLD axes (triplanar) instead of the top-down per-tile UV, which removes the vertical
 // stretch on a cliff face. The shading normal is mixed strongly toward the height gradient of the cliff displacement (its RGB normal is too
 // smooth to catch light), and the albedo is darkened by the displacement (groove relief). `N` is the detail-perturbed normal on entry and
@@ -55,6 +68,7 @@ void mv_cliffMaterial(float3 macroN, float3 planeLod, float blocked, inout float
     float cb = cliffRockWeight(abs(macroN.z)) * blocked;
     if (cb <= 0.01) return;
     float3 wn = abs(macroN); wn /= (wn.x + wn.y + wn.z + 1e-5);
+    wn = crSideW(macroN, wn);
     // Constant-one heights give zero tilt, but the normalization epsilon still affects groove darkening.
     if (TS_cliffFlat) {
         if (!TERRAIN_CUT_DETAIL) N = normalize(lerp(N, normalize(macroN), cb));
@@ -150,6 +164,7 @@ void crNavigable(float3 macroN, float3 dx, float3 dy, float weight, inout float3
     wp.xy += mv_groundPomShift;
 #endif
     float3 w = abs(macroN); w *= w; w *= w; w /= (w.x + w.y + w.z + 1e-5);
+    w = crSideW(macroN, w);
     float h = 0.0, used = 0.0; float3 tilt = float3(0.0);
     for (int i = 0; i < 3; ++i) {
         if (w[i] < 0.05) continue;
@@ -168,8 +183,8 @@ void crNavigable(float3 macroN, float3 dx, float3 dy, float weight, inout float3
     color *= lerp(1.0, lerp(1.0, (0.78 + 0.44 * h) * (0.9 + 0.2 * wpn_value(wp.xy / 900.0)), contrast), weight);
     N = normalize(lerp(N, normalize(macroN + tilt * 0.4 * uT.normalSlopeStrength), weight * 0.8));
 #else
-    float toneK = (uT.groundRockLook & 8) != 0 ? 0.4 : 1.0;      // GroundRockLook bit 8: flatter tone (less blotchy contrast)
-    float reliefK = (uT.groundRockLook & 16) != 0 ? 0.45 : 1.0;  // GroundRockLook bit 16: flatter relief (smoother surface)
+    float toneK = (TS_groundLook & 8) != 0 ? 0.4 : 1.0;      // GroundRockLook bit 8: flatter tone (less blotchy contrast)
+    float reliefK = (TS_groundLook & 16) != 0 ? 0.45 : 1.0;  // GroundRockLook bit 16: flatter relief (smoother surface)
     float toneMul = lerp(1.0, (0.78 + 0.44 * h) * (0.9 + 0.2 * wpn_value(wp.xy / 900.0)), toneK);
     color *= lerp(1.0, lerp(1.0, toneMul, contrast), weight);   // macro variation + cliff-like contrast
     N = normalize(lerp(N, normalize(macroN + tilt * 0.4 * uT.normalSlopeStrength * reliefK), weight * 0.8));
@@ -180,6 +195,7 @@ void crApply(float3 macroN, float3 wpDx, float3 wpDy, float3 planeLod, float blo
     if (cb * blocked <= 0.01) return;
     float3 wp = v_worldPos;
     float3 w = abs(macroN); w *= w; w *= w; w /= (w.x + w.y + w.z + 1e-5);
+    w = crSideW(macroN, w);
     float3 ah = float3(0.0); float h = 0.0; float3 tilt = float3(0.0); float ao = 0.0;
     for (int i = 0; i < 3; ++i) {
         float wi = w[i];
@@ -243,17 +259,19 @@ void crDesert(float3 macroN, float px, float wpxy, float rippleMask, bool noBloc
         float s = wp.z + warp;
         float band = 0.5 + 0.5 * sin(s * 0.21) * (0.7 + 0.3 * sin(s * 0.047));     // thick beds, world anchored
         float fine = sin(s * 1.9 + wpn_value(wp.xy / 11.0) * 3.0);                  // cross-bedding laminae
-        float u = dot(wp.xy, hp) / 15.0, v = s / 9.0;
+        float u = SD_SIDE ? 0.0 : dot(wp.xy, hp) / 15.0, v = s / 9.0;   // side look: no upright joints or block edges
         float2 cell = float2(floor(u + 0.35 * sin(v * 1.7)), floor(v));
         float blk = crHash(cell);
         float2 f = frac(float2(u + 0.35 * sin(v * 1.7), v));
+        if (SD_SIDE) f.x = 0.5;
         float joint = 1.0 - smoothstep(0.0, 0.07, min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)) * (1.0 + 0.4 * blk));
         float ledge = cos(s * 0.21) * 0.21 * (0.7 + 0.3 * sin(s * 0.047)) + fine * 0.10;
         float3 facet = float3(hn * (blk - 0.5) * 0.8, 0.0) + float3(hp * (crHash(cell + 7.0) - 0.5) * 0.7, 0.0);
         float cap = 1.0 - smoothstep(0.16, 0.46, nz);                               // steepest band: the vertical caprock
-        float streak = wpn_value(float2(u * 0.55, s / 70.0));                         // desert-varnish streaks run down the face
+        float streak = SD_SIDE ? 0.0 : wpn_value(float2(u * 0.55, s / 70.0));          // desert-varnish streaks run down the face
         float3 tilt = float3(0.0, 0.0, ledge * (2.4 + 1.2 * cap)) + facet * (1.0 + 0.6 * cap) - float3(hn * joint * (1.1 + 0.5 * cap), 0.0);   // strong normal: lit ledge tops, facets, recessed joints
-        float3 faceN = normalize(macroN + tilt * (1.0 - smoothstep(2.0, 9.0, px)));
+        float3 faceN = SD_SIDE ? normalize(N + tilt * (0.5 * (1.0 - smoothstep(2.0, 9.0, px))))   // the scan's own relief stays
+                               : normalize(macroN + tilt * (1.0 - smoothstep(2.0, 9.0, px)));
         N = normalize(lerp(N, faceN, face));
         float tone = lerp(0.50, 1.0, band) * (0.86 + 0.28 * blk) * (1.0 - 0.55 * joint) * (0.92 + 0.08 * fine)
                    * (1.0 + 0.55 * ledge) * (1.0 - 0.30 * smoothstep(0.55, 0.9, streak));   // ledge tops catch light, undersides and streaks go dark

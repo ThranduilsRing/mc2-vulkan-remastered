@@ -135,22 +135,42 @@ def worn_maps(src, scan, tiles, keep, large):
 
     # single striking marks (a long crack, a dark spot) would give the repeat away: heal them with a shifted copy
     nx0, ny0 = n[:, :, 0], n[:, :, 1]
+    road = scan == "asphalt_02"   # the runway: its stone grain at full strength, its three big cracks healed
+    if road:
+        ratio = 1.0 + (ratio - 1.0) * 1.35
     if scan != "cracked_concrete":   # that one's cracks are the point, in patches only
         soft = _blur_wrap(ratio, 3.0)
+        shifts = ((SIZE * 7 // 19, SIZE * 5 // 13), (SIZE * 3 // 11, SIZE * 13 // 17), (SIZE * 11 // 13, SIZE * 2 // 7))
         mark = (np.abs(soft - 1.0) > 3.0 * float(soft.std())).astype(np.float32)
+        if road:   # the cracks: thin dark things that run long (single stones stay)
+            dark = cv2.morphologyEx(soft, cv2.MORPH_CLOSE, np.ones((17, 17), np.uint8)) - soft
+            thin = cv2.dilate((dark > 2.2 * float(dark.std())).astype(np.uint8), np.ones((5, 5), np.uint8))
+            count, labels, stats, _ = cv2.connectedComponentsWithStats(thin)
+            long_ = np.maximum(stats[:, cv2.CC_STAT_WIDTH], stats[:, cv2.CC_STAT_HEIGHT]) > SIZE // 24
+            long_[0] = False
+            mark = np.maximum(mark, long_[labels].astype(np.float32))
         mark = np.clip(_blur_wrap(cv2.dilate(mark, np.ones((15, 15), np.uint8)), 5.0) * 1.5, 0.0, 1.0)
 
         def heal(a):
-            return a * (1.0 - mark) + np.roll(a, (SIZE * 7 // 19, SIZE * 5 // 13), (0, 1)) * mark
+            # each marked pixel from the first shifted copy that is clean there
+            fill, left = np.roll(a, shifts[0], (0, 1)), np.roll(mark, shifts[0], (0, 1))
+            for shift in shifts[1:]:
+                fill = fill * (1.0 - left) + np.roll(a, shift, (0, 1)) * left
+                left = left * np.roll(mark, shift, (0, 1))
+            return a * (1.0 - mark) + fill * mark
 
         nx0, ny0, ratio, h = heal(nx0), heal(ny0), heal(ratio), heal(h)
+        if road:   # no stripes: the scan's wheel tracks and seams would make a weave once the two turned readings cross
+            for axis in (0, 1):
+                band = _blur_wrap(np.repeat(ratio.mean(axis=axis, keepdims=True), SIZE, axis=axis), 3.0)
+                ratio = ratio * (float(ratio.mean()) / np.maximum(band, 1e-3))
 
     def tile(a):
         return rs(np.tile(a, (tiles, tiles)))
 
     nx, ny, ratio, h = (tile(a) for a in (nx0, ny0, ratio, h))
     if large:   # one copy over the whole layer: only its wide pale and dark shapes, weak (its arcs and cracks blurred away)
-        ratio = ratio * (1.0 + (_blur_wrap(scan_ratio(src, large, 1.0)[0], 24.0) - 1.0) * 0.45)
+        ratio = ratio * (1.0 + (_blur_wrap(scan_ratio(src, large, 1.0)[0], 24.0) - 1.0) * (0.9 if large == "aerial_asphalt_01" else 0.45))
     return np.clip(nx, 0, 1), np.clip(ny, 0, 1), h, np.clip(ratio / max(float(ratio.mean()), 1e-3), 0.1, 1.95) * 0.5
 
 
