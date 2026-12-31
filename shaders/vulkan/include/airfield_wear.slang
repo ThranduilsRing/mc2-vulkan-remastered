@@ -255,7 +255,7 @@ AW_FN AirfieldWear awEval(float x, float y, float d, float noGrass, float tree) 
             float fine = awNoise(x, y, 22.0f, 3);
             blot *= awSat((awNoise(x + (fine - 0.5f) * 20.0f, y + (fine2 - 0.5f) * 20.0f, 34.0f, 42) + (grain - 0.5f) * 0.3f - 0.66f) * 6.0f);
         }
-        o.tone = (y > -600.0f ? 1.04f : 0.95f) * (1.0f - 0.16f * AW_AMOUNT * blot) * (0.93f + 0.14f * cloud);   // whole pads of two ages, never slab by slab
+        o.tone = (!AW_HOME ? 1.0f : y > -600.0f ? 1.04f : 0.95f) * (1.0f - 0.16f * AW_AMOUNT * blot) * (0.93f + 0.14f * cloud);   // whole pads of two ages, never slab by slab
     }
     // paving lanes 32 wu wide along the run (pads: north-south), cut into sections of uneven length, each a slightly
     // different grey (+-6 %), straight borders

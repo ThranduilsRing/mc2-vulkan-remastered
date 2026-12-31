@@ -264,7 +264,7 @@ float cdSpot(float2 wp, out float2 at, out float hole) {
     float q = (length(d) + (awNoise(wp.x, wp.y, 6.0, 147) - 0.5) * min(r, 9.0)) / r;
     if (q >= 1.0) return 0.0;
     float tree = cdTree(c);
-    if (pick >= (0.04 + 0.5 * tree) * AW_AMOUNT) return 0.0;   // in the open about one slab in 25
+    if (AW_AMOUNT < 1.0 || pick >= 0.04 + 0.5 * tree) return 0.0;   // in the open about one slab in 25
     // four places of the asphalt layer where the net is dense
     int which = int(awHash(k.x, k.y, 144) * 3.999);
     at = (which == 0 ? float2(358.0, 40.0) : which == 1 ? float2(154.0, 85.0) : which == 2 ? float2(229.0, 213.0) : float2(354.0, 156.0)) + wp - c;
@@ -440,7 +440,7 @@ void cdApply(int layer, float2 wp, float2 dx, float2 dy, float3 L, float w, inou
                 float flaked = d.height + 1.4 * (awNoise(wp.x, wp.y, 9.0, 73) - 0.5) < 0.30 ? 0.62 : 0.97;
                 // never darker than the bleached asphalt round it (the stock picture's dim dashes drew hard dark pieces)
                 face = max(face * lerp(0.93, flaked, fine_), 0.40 * cementReceiverLight() * float3(1.02, 1.0, 0.96));
-            } else if (asphalt) {
+            } else if (asphalt && AW_HOME) {   // elsewhere the road keeps its own paint, or single road pieces turn pale
                 // old asphalt is bleached: pale neutral grey; a tenth is left of the stock picture's marks (its wide cracks go)
                 face = lerp(0.40 * cementReceiverLight() * float3(1.02, 1.0, 0.96), color * 1.5, 0.1);
             }
