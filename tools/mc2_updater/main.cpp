@@ -128,7 +128,7 @@ int work(const Args& a) {
     const auto end = [&](std::string_view word, const std::string& reason, const wchar_t* shown) {
         // A resumed run that stops early (the game still open, a scanner on the folder) must not hide a half-done journal: stay at applying.
         const auto j = up::readJournal(up::workFolder(a.game, a.version));
-        if (word != "done" && j && (j->unfinished() || (j->committed && !j->finished))) word = "applying";
+        if (word != "done" && j && (j->unfinished() || j->undoCut() || (j->committed && !j->finished))) word = "applying";
         up::writeState(a.game, word, word == "applying" ? "version " + a.version : reason);   // applying always names its version (resumeCommand)
         if (word != "applying") up::clearResumeTries(a.game);   // the game counts its restarts of this helper; an end that is no stop resets it
         up::writeLog(a.game, std::string(word) + ": " + reason);
@@ -167,7 +167,7 @@ int work(const Args& a) {
         // A journal that is begun but not closed: the game folder may be half way. Stay at applying so the next start of the game
         // starts this helper again to finish or undo it.
         const auto j = up::readJournal(up::workFolder(a.game, a.version));
-        if (j && (j->unfinished() || (j->committed && !j->finished))) {   // committed but the factory record failed: the folder is new, the game finishes it
+        if (j && (j->unfinished() || j->undoCut() || (j->committed && !j->finished))) {   // committed but the factory record failed: the folder is new, the game finishes it
             up::writeState(a.game, "applying", "version " + a.version);
             up::writeLog(a.game, "unfinished: " + r.reason);
             say(L"The update stopped half way. Start the game again to finish it.");

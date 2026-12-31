@@ -467,6 +467,30 @@ TEST_CASE("updater: a placed file that cannot be read at rollback leaves the jou
     CHECK(snapshot(game) == before);
     fs::remove_all(game);
 }
+
+TEST_CASE("updater: an --undo that fails on a held file keeps old/ and is resumed, not ended as failed") {
+    const auto game = scratch("undo_held");
+    auto o = install(game);
+    const Snapshot before = snapshot(game);
+    REQUIRE(apply(o).result == Result::Done);
+    const auto work = workFolder(game, "0.2.2");
+    write(work / "mc2_updater.exe", "helper");
+    const std::wstring held = (game / "data/a.txt").wstring();
+    HANDLE h = CreateFileW(held.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    REQUIRE(h != INVALID_HANDLE_VALUE);
+    CHECK(undoCommitted(o).result == Result::Failed);
+    CHECK(fs::is_directory(work / "old"));
+    REQUIRE(readJournal(work));
+    CHECK(readJournal(work)->undoCut());
+    REQUIRE(writeState(game, "applying", "version 0.2.2"));
+    const auto resume = resumeCommand(game, 1);
+    REQUIRE_FALSE(resume.empty());
+    CHECK(std::find(resume.begin(), resume.end(), "--undo") != resume.end());
+    CloseHandle(h);
+    CHECK(undoCommitted(o).result == Result::RolledBack);
+    CHECK(snapshot(game) == before);
+    fs::remove_all(game);
+}
 #endif
 
 TEST_CASE("updater: read-only files are replaced and the kept copy stays read-only") {
@@ -720,6 +744,23 @@ TEST_CASE("updater: --undo after a finished update gives the bytes of before, a 
     write(game / "data/a.txt", "a old");
     CHECK(undoCommitted(o).result == Result::RolledBack);   // the journal says undone: nothing is touched
     CHECK(snapshot(game) == before);
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: after an --undo the record of an accepted factory file is the old file, so the next update replaces it") {
+    const auto game = scratch("undo_record");
+    const std::string mod = "mods/magic-x/a.csv";
+    const auto o = install(game, makeZip({{"mc2.exe", newExe}, {mod, "new 1"}}));
+    write(game / mod, "old factory");
+    write(game / ".mc2-factory" / mod, "old factory");
+    REQUIRE(apply(o).result == Result::Done);
+    CHECK(read(game / ".mc2-factory" / mod) == "new 1");
+    REQUIRE(undoCommitted(o).result == Result::RolledBack);
+    CHECK(read(game / mod) == "old factory");
+    CHECK(read(game / ".mc2-factory" / mod) == "old factory");
+    REQUIRE(apply(o).result == Result::Done);   // the same update again
+    CHECK(read(game / mod) == "new 1");
+    CHECK_FALSE(fs::exists(game / (mod + ".new")));
     fs::remove_all(game);
 }
 
