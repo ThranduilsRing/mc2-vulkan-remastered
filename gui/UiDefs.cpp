@@ -63,8 +63,9 @@ static int updateKeyboardFocus(int& focus, std::vector<UiElement>& elements, Log
     // Tab starts the focus before "Keyboard menus" was ever switched on, so the options that hold the switch can be reached by key; the
     // option off and no focus yet, every other key is left alone.
     const bool tabStart = gos_GetKeyStatus(KEY_TAB) == KEY_PRESSED;
-    if (!(mc2::options::current().keyboardMenus || focus >= 0 || tabStart || mc2::menufocus::pendingEntry(target)) || mc2::menufocus::pageHasOwnKeyboard(pageKey.c_str()) || comboOpen || editing) {
+    if (!(mc2::options::current().keyboardMenus || focus >= 0 || tabStart || mc2::menufocus::pendingEntry(target) || mc2::menufocus::layoutHolds(target)) || mc2::menufocus::pageHasOwnKeyboard(pageKey.c_str()) || comboOpen || editing) {
         focus = -1;
+        mc2::menufocus::dropLayoutFocus(target);
     } else {
         std::vector<mc2::menufocus::Item> items(elements.size());
         for (std::size_t i = 0; i < elements.size(); ++i) {
@@ -82,13 +83,18 @@ static int updateKeyboardFocus(int& focus, std::vector<UiElement>& elements, Log
         const bool onList = focus >= 0 && focus < static_cast<int>(elements.size()) && elements[focus].kind == UiElement::List;
         const bool onSlider = focus >= 0 && focus < static_cast<int>(elements.size()) && elements[focus].kind == UiElement::Slider;
         if (mc2::menufocus::widgetKeepsKey(onList, onSlider, key)) key = K::None;
-        if (clicked) focus = -1;
-        else if (key != K::None || mc2::menufocus::inGroup(target)) focus = mc2::menufocus::route(target, items, focus, key);
+        if (clicked) {
+            focus = -1;
+            mc2::menufocus::dropLayoutFocus(target);
+        } else {
+            // The layout switch (Mech Lab / Mech Bay) is two more stops of this ring: while a half holds the focus no button does.
+            mc2::menufocus::routeKeys(target, items, focus, key, gos_GetKeyStatus(KEY_RETURN) == KEY_RELEASED || gos_GetKeyStatus(KEY_SPACE) == KEY_RELEASED);
+        }
         if (focus >= static_cast<int>(items.size()) || (focus >= 0 && !items[focus].enabled)) focus = -1;
     }
     for (std::size_t i = 0; i < elements.size(); ++i) elements[i].keyboardFocus = static_cast<int>(i) == focus;
     // Only a focused button owns Enter; a focused list or slider leaves it to the screen's own handler (it loads the selected save).
-    mc2::menufocus::setKeyboardFocusOwner(target, focus >= 0 && focus < static_cast<int>(elements.size()) && elements[focus].kind == UiElement::Button);
+    mc2::menufocus::setKeyboardFocusOwner(target, mc2::menufocus::layoutHolds(target) || (focus >= 0 && focus < static_cast<int>(elements.size()) && elements[focus].kind == UiElement::Button));
     static mc2::screenreader::AnnounceQueue queue;
     if (!mc2::options::current().screenReader) {
         queue.clear();   // off: no pushes, no drains, and nothing stale waits for the next enable

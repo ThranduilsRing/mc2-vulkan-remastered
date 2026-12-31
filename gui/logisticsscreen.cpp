@@ -15,6 +15,7 @@ LogisticsScreen.cpp			: Implementation of the LogisticsScreen component.
 #include"aanimobject.h"
 #include"userinput.h"
 #include"UiDefs.h"
+#include"menu_focus.h"
 #include "../GuiRuntime/GuiRuntime.h"
 #include "../GameOS/gameos/gos_profiler.h"
 #include <cstdio>
@@ -413,33 +414,15 @@ aRect* LogisticsScreen::getRect( long who )
 }
 
 //-------------------------------------------------------------------------------------------------
-// The EXPERIMENTAL / CLASSIC switch by keyboard: Tab walks none -> EXPERIMENTAL -> CLASSIC -> none, Left and Right pick
-// a half, Enter or Space returns the focused half (0 or 1) on its press edge; -1 otherwise.
+// The EXPERIMENTAL / CLASSIC switch by keyboard: the two halves are the last two stops of the page's own focus ring
+// (UiDefs.cpp updateKeyboardFocus, gui/menu_focus.h), so one key cycle acts on one control. This registers the switch for the
+// frame and returns the half the ring activated (0 or 1) on Enter or Space release; -1 otherwise.
 int LogisticsScreen::layoutKeyActivation( bool allowed )
 {
-	static const gosEnum_KeyIndex keys[5] = { KEY_TAB, KEY_LEFT, KEY_RIGHT, KEY_RETURN, KEY_SPACE };
-	static bool held[5] = {};
-	bool pressed[5];
-	for ( int i = 0; i < 5; ++i )
-	{
-		const bool down = userInput->getKeyDown( keys[i] );
-		pressed[i] = down && !held[i];
-		held[i] = down;
-	}
-	if ( !allowed )
-	{
-		layoutFocus = -1;
-		return -1;
-	}
-	if ( pressed[0] )
-		layoutFocus = layoutFocus >= 1 ? -1 : layoutFocus + 1;
-	else if ( layoutFocus >= 0 )
-	{
-		if ( pressed[1] ) layoutFocus = 0;
-		else if ( pressed[2] ) layoutFocus = 1;
-		else if ( pressed[3] || pressed[4] ) return layoutFocus;
-	}
-	return -1;
+	mc2::menufocus::setLayoutSwitch( this, allowed );
+	const int half = mc2::menufocus::takeLayoutActivation( this );
+	layoutFocus = mc2::menufocus::layoutHolds( this ) ? mc2::menufocus::layoutSlot().focus : -1;
+	return half;
 }
 
 //-------------------------------------------------------------------------------------------------

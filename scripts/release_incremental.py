@@ -163,6 +163,13 @@ def stage_canopy_pack(dest: Path, pack: Path, pins: Path = REPO / "scripts/relea
     if wrong or not want:
         raise SystemExit(f"[incremental] FAIL: {pack} is not the accepted tree pack ({len(wrong)} file(s): {', '.join(wrong[:3])})")
     target = dest / "mods/remastered-trees"
+    # The target is erased before the copy: a source that is the target, lies under it or holds it would be erased with it.
+    source_dir, target_dir = pack.resolve(), target.resolve()
+    if source_dir == target_dir:
+        print(f"[incremental] new trees already in place and verified: {len(want)} files under mods/remastered-trees", flush=True)
+        return len(want)
+    if source_dir.is_relative_to(target_dir) or target_dir.is_relative_to(source_dir):
+        raise SystemExit(f"[incremental] FAIL: tree pack {pack} and {target} overlap; nothing was changed")
     shutil.rmtree(target, ignore_errors=True)
     for name in sorted(want):
         (target / name).parent.mkdir(parents=True, exist_ok=True)
