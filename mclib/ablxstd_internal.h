@@ -30,6 +30,7 @@ extern DebuggerPtr		debugger;
 extern bool s_ablArgGuard;
 extern bool s_ablRuntimeSoftfail;
 extern bool eofFlag;
+extern int g_ablArgReads;
 extern bool SkipOrder;
 extern TokenCodeType ExitRoutineCodeSegment[2];
 extern TokenCodeType ExitOrderCodeSegment[2];

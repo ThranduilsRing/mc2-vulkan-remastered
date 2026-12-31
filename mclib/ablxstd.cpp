@@ -172,9 +172,9 @@ static void balanceBuiltinStack (int key, StackItemPtr expectedTos) {
 
 // Skips a standard routine's arguments without calling its callback: each argument is evaluated and dropped (a real
 // by-reference argument is one symbol reference), leaving the code cursor on the closing ')' as a callback's pops would.
-static void skipStandardArguments (int key) {
+static void skipStandardArguments (int key, long first = 0) {
 	const long numParams = FunctionInfoTable[key].numParams;
-	for (long i = 0; i < numParams; ++i) {
+	for (long i = first; i < numParams; ++i) {
 		getCodeToken();
 		if (FunctionInfoTable[key].params[i] == PARAM_TYPE_REAL_REF) {
 			getCodeSymTableNodePtr();
@@ -259,7 +259,22 @@ TypePtr execStandardRoutineCall (SymTableNodePtr routineIdPtr, bool skipOrder) {
 					// The callback evaluates its own arguments out of the code stream (ABLi_pop* run the expression and pop it), so the
 					// stack holds no arguments at the call: the net effect of a well-formed builtin is its result slot, if it has one.
 					StackItemPtr expectedTos = g_ablExec->tos + ((FunctionInfoTable[key].returnType == RETURN_TYPE_NONE) ? 0 : 1);
+					// A body that reads another number of arguments than it declares leaves the code cursor inside the argument list, and the
+					// statement loop then runs the same token for ever. A call nested in an argument restores the count of its caller.
+					const int readsBefore = g_ablArgReads;
 					(*cb)();
+					const long reads = g_ablArgReads - readsBefore;
+					g_ablArgReads = readsBefore;
+					if (reads != FunctionInfoTable[key].numParams) {
+						static bool reportedArgs[MAX_STANDARD_FUNCTIONS] = {};
+						if (key < MAX_STANDARD_FUNCTIONS && !reportedArgs[key]) {
+							reportedArgs[key] = true;
+							mc2::fmt::print_err("[ABL_ARG_COUNT] builtin key={:d} ({}) read {:d} argument(s), declares {:d}\n", mc2::fmt::as_i32(key),
+								mc2::fmt::safe(routineIdPtr->name), mc2::fmt::as_i32(reads), mc2::fmt::as_i32(FunctionInfoTable[key].numParams));
+						}
+						if (reads >= 0 && reads < FunctionInfoTable[key].numParams)
+							skipStandardArguments(key, reads);
+					}
 					balanceBuiltinStack(key, expectedTos);
 				} else {
 					char err[255];

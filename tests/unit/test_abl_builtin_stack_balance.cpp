@@ -186,6 +186,25 @@ TEST_CASE("ABL builtin stack balance: a refused callback consumes its arguments 
 	CHECK(fixture.fatal.empty());
 }
 
+// A body that reads fewer arguments than it declares left the code cursor inside the list and the statement loop never ended.
+void readsOneOfThree() { ++calls; ABLi_popInteger(); }
+TEST_CASE("ABL builtin argument count: a body that reads less than it declares logs and the next statement runs")
+{
+	Fixture fixture;
+	ABLi_addFunction("probe", false, nullptr, "i", probe);
+	ABLi_addFunction("tbshort", false, "iii", nullptr, readsOneOfThree);
+	ABLi_addFunction("setsalvage", false, "iii", "b", execSetSalvage);
+	ABLi_addFunction("setsalvagestatus", false, "ib", "b", execSetSalvageStatus);
+	ABLi_addFunction("addprisoner", false, "ii", "i", execAddPrisoner);
+	ABLi_addFunction("sortweapons", false, "Iii", "i", execSortWeapons);
+	GameObjectPtr savedObject = CurObject;
+	CurObject = nullptr;
+	CHECK(run(fixture, "tbshort(1, 2, 3);\nsetsalvage(1, 2, 3);\nsetsalvagestatus(1, true);\naddprisoner(1, 2);\nsortweapons(local, 3, 0);") == 5);
+	CHECK(probeDepth == kFrameDepth);
+	CHECK(fixture.fatal.empty());
+	CurObject = savedObject;
+}
+
 // isgateopen contract (HUNT-021-05): the REAL binding (registered "i" -> "b") must pop the id and push the gate state; an absent gate
 // reads false. Id -1 names CurObject, null here, so the lookup misses without needing an object manager.
 TEST_CASE("ABL gate query: the real isgateopen consumes its id; compound expressions and later statements stay correct")

@@ -600,8 +600,9 @@ void execSetSalvage (void) {
 
 	ABLi_popInteger();
 	ABLi_popInteger();
+	ABLi_popInteger();
 
-	ABLi_pokeInteger(0);
+	ABLi_pushBoolean(false);
 #ifdef USE_SALVAGE
 	GameObjectPtr obj = getObject(objectId);
 	if (obj) {
@@ -633,8 +634,9 @@ void execSetSalvageStatus (void){
 	//		RETURN: BOOLEAN				True if function succeeds
 
 	ABLi_popInteger();
+	ABLi_popBoolean();
 
-	ABLi_pokeBoolean(false);
+	ABLi_pushBoolean(false);
 #ifdef USE_SALVAGE
 	GameObjectPtr obj = getObject(objectId);
 	if (obj && TACMAP && (object->isMover() || object->isBuilding())) {
@@ -1025,8 +1027,9 @@ void execAddPrisoner (void) {
 	//		RETURN: 0 if successful
 
 	ABLi_popInteger();
+	ABLi_popInteger();
 
-	ABLi_pokeInteger(-1);
+	ABLi_pushInteger(-1);
 
 #ifdef USE_PRISONS
 	if (prison && prison->isBuilding() && mission)
