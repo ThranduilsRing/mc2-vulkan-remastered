@@ -687,6 +687,22 @@ TEST_CASE("updater: the game puts an older updater's .new tree files in place, o
     fs::remove_all(game);
 }
 
+TEST_CASE("updater: the repair removes only leftovers equal to the record or the replaced file, never a player's .newN") {
+    const std::string tree = "mods/remastered-trees/data/palm.glb";
+    const auto game = scratch("repair_keep");
+    write(game / tree, "old");
+    write(game / (tree + ".new"), "old");            // a copy of the replaced file: goes
+    write(game / (tree + ".new2"), "player edit");   // the player's own: stays
+    write(game / (tree + ".new3"), "ours");          // the newest, equal to the record: put in place
+    write(game / ".mc2-factory" / tree, "ours");
+    mc2::update::repairOwnPackLeftovers(game);
+    CHECK(read(game / tree) == "ours");
+    CHECK_FALSE(fs::exists(game / (tree + ".new")));
+    CHECK(read(game / (tree + ".new2")) == "player edit");
+    CHECK_FALSE(fs::exists(game / (tree + ".new3")));
+    fs::remove_all(game);
+}
+
 TEST_CASE("updater: a new file that is gone before the commit is rolled back, never reported as done") {
     const auto game = scratch("vanished");
     auto o = install(game);
