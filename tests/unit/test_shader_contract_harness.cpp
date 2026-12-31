@@ -10,6 +10,8 @@
 #include "Gates/gate_cold.h"
 #include "terrain_diagonal.h"
 #include "terrain_stones.h"
+#define WATER_CALM_FN inline
+#include "shaders/vulkan/include/water_calm.slang"
 
 #include <cstdlib>
 #include <filesystem>
@@ -137,6 +139,14 @@ TEST_CASE("shader_contract_harness/stones_lie_on_the_drawn_triangle") {
     CHECK(g.at(-8, 8) == doctest::Approx(110));       // u = v = 0.25, the TL triangle
     g.spacing = 128; g.half = 64;                     // the coarse ground keeps TL-BR
     CHECK(g.at(0, 0) == doctest::Approx(116));
+}
+
+TEST_CASE("shader_contract_harness/lakes_lie_still") {   // mission 16: the sea's wind waves drew streaks on the lakes
+    CHECK(waterCalm(0.0f, 0.0f, false) == doctest::Approx(0.15f));   // lake
+    CHECK(waterCalm(0.0f, 1.0f, false) == doctest::Approx(0.4f));    // river
+    CHECK(waterCalm(1.0f, 0.0f, false) == doctest::Approx(1.0f));    // open sea
+    CHECK(waterCalm(1.0f, 1.0f, false) == doctest::Approx(1.0f));    // river mouth in the open sea
+    CHECK(waterCalm(0.0f, 0.0f, true) == doctest::Approx(1.0f));     // atoll sea
 }
 
 TEST_CASE("shader_contract_harness/referenced_shaders_exist") {
