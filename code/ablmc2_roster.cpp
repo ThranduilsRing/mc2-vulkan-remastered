@@ -7,6 +7,7 @@
 // Declared in ablmc2_internal.h; registered, in order, by initABL in ablmc2.cpp.
 #include "mc2_czstring.h"
 #include "ablmc2_internal.h"
+#include "content_error.h"
 #include "abl_script_events.h"
 #include "objective_script_bridge.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
