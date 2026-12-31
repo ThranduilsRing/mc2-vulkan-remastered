@@ -837,6 +837,7 @@ int32_t missionGroundMask(bool earth, bool sand) {
     if (!fields) return -1;
     const auto& baked = fields->bakedDetail();
     int mask = mc2::options::groundLook() & (255 | 512 | 1024 | 2048 | 4096 | 32768 | 65536 | 524288);
+    if (mc2::options::terrainLadder(2)) mask |= 16384;   // no bit of this shader: the grass detail is compiled in or out, so a change must rebuild
     if (!earth) mask &= ~(512 | 2048);
     if (!sand && !(earth && mc2::options::terrainImages() && baked.image && baked.layers == 13)) mask &= ~1024;
     if (mc2airfield::active() && mc2::options::terrainLadder(8) && !mc2::options::current().stockOverlayConcrete) mask |= 8192;
@@ -1351,7 +1352,9 @@ void import_concrete_detail(TerrainIsland* s) {
     }
     // TERRAIN-BIOME: the mission's biome names its own cliff rock pair; a mission that wants another pair than the resident one re-imports.
     const std::string biomeRock = g_terrainBiomeCliffAh.empty() ? std::string() : g_terrainBiomeCliffAh + "|" + g_terrainBiomeCliffNra;
-    bool worn = mc2airfield::active();   // AIRFIELD-WORN: mc2_01's own pad/road pair; part of the re-import key
+    // AIRFIELD-WORN: mc2_01's own pad/road pair; part of the re-import key. A mod's own concrete or road wins over it.
+    bool worn = mc2airfield::active() && !LookupModOwner("data/terrain_layers/concrete_detail_pad.ktx2") &&
+                !LookupModOwner("data/terrain_layers/concrete_detail_road.ktx2");
     const std::string request = worn ? biomeRock + "|worn" : biomeRock;
     if (s->concreteDetailTried && s->concreteDetailRockRequest != request) s->concreteDetailTried = false;
     if (s->concreteDetailTried) return;

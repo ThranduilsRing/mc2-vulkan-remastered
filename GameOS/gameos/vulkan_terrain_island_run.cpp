@@ -491,6 +491,11 @@ void fill_frame_ubo(TerrainIsland* s, const Mc2TerrainTier1Feed& feed,
     if (!g_terrainStonyEarth || !s->litterTexture) u.groundRockLook &= ~32768;   // forest floor: not on those, not without its textures
     if (!g_terrainStonyEarth || s->snowLook) u.groundRockLook &= ~65536;   // soft relief: not on desert, moon and snow sets
     u.snowLayer = mc2::terrain::snowLayerBase;
+    // Snow reads its layers from the detail array: without them on the card (a refused upload leaves the one-layer placeholder) the stock look stays.
+    if (s->snowLook && (u.snowLayer < 0 || !s->matNormalReady ||
+                        s->matNormalLayers < static_cast<uint32_t>(u.snowLayer + (mc2::terrain::snowMeltLayer ? 4 : 3)) ||
+                        !mc2vk::getOrCreateEngineVulkanContext().textures().ready(s->matNormalTexture.get())))
+        u.groundRockLook &= ~(256 | 262144);
     u.snowGround = s->snowGround;
     // TERRAIN-BAKE: bit per baked material (rock 1, grass 2, dirt 4, forest 8); from bit 8 the stony-earth base layer + 1.
     u.bakedDetail    = s->bakedDetailReady ? 15 | (stonyEarth ? (s->bakedEarthBase + 1) << 8 : 0) : 0;
@@ -1212,6 +1217,8 @@ static bool borrow_terrain_images(TerrainIsland* s) {
     borrow(s->cementTexture, main->cementTexture);
     borrow(s->shoreMaskTexture, main->shoreMaskTexture);
     borrow(s->materialTexture, main->materialTexture);
+    s->snowLook = main->snowLook;       // the mirrored bank carries the same snow as the bank
+    s->snowGround = main->snowGround;
     borrow(s->forestMaskTexture, main->forestMaskTexture);
     borrow(s->matNormalTexture, main->matNormalTexture);
     borrow(s->bakedDetailTexture, main->bakedDetailTexture);
@@ -1452,6 +1459,10 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
                 return decltype(future){};
             return future;
         });
+    // A baked reflection is kept: recorded while Metal still waits for the specialised pipeline, it would stay without terrain.
+    if (target && target->useTargetView && !variant &&
+        (rctx.driverId() == VK_DRIVER_ID_MESA_KOSMICKRISP || rctx.driverId() == VK_DRIVER_ID_MOLTENVK))
+        return 0;
     s->specSelected = variant ? variant->get() : (useSun ? s->sunPipe.get() : target ? s->planarPipe.get() : s->pipe.get());
     // MC2_TERRAIN_LEAN: one pipeline per ground class (spec constant 41), selected like the full one; null until compiled (the full shader draws meanwhile).
     for (auto& pipe : s->leanSelected) pipe = VK_NULL_HANDLE;

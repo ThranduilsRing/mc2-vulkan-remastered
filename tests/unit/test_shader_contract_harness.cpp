@@ -9,6 +9,7 @@
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"
 #include "terrain_diagonal.h"
+#include "terrain_stones.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -125,6 +126,17 @@ TEST_CASE("shader_contract_harness/water_raw_saddle_diagonal") {
     CHECK(shader.find("t.x + t.y <= 1.0") != std::string::npos);
     CHECK(mc2terrain::quadSplitsTrBl(0.0f, 1.0f, 1.0f, 0.2f));
     CHECK_FALSE(mc2terrain::quadSplitsTrBl(0.0f, 1.0f, 1.0f, 0.0f));
+}
+
+TEST_CASE("shader_contract_harness/stones_lie_on_the_drawn_triangle") {
+    const float h[4] = {120, 100, 100, 112};   // TL TR BL BR: splits along TR-BL
+    mc2::stones::Land g;
+    g.h = h; g.side = 2; g.spacing = 32; g.half = 16;
+    CHECK(g.at(0, 0) == doctest::Approx(100));        // the crease; the smooth patch gives 108
+    CHECK(g.at(8, -8) == doctest::Approx(106));       // u = v = 0.75, the BR triangle
+    CHECK(g.at(-8, 8) == doctest::Approx(110));       // u = v = 0.25, the TL triangle
+    g.spacing = 128; g.half = 64;                     // the coarse ground keeps TL-BR
+    CHECK(g.at(0, 0) == doctest::Approx(116));
 }
 
 TEST_CASE("shader_contract_harness/referenced_shaders_exist") {

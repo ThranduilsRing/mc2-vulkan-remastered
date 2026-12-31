@@ -313,7 +313,7 @@ long TerrainColorMap::init (char *fileName)
 				bool turf = false, sand = false;
 				std::array<std::string, 11> layerFile;   // the file each loaded layer came from, to name a rejected one
 				std::array<bool, 11> reported{};
-				usedCooked = mc2::terrain::loadCookedNormals(std::span(cooked), LookupModOwner(grassPath) != nullptr, LookupModOwner(dirtPath) != nullptr,
+				usedCooked = mc2::terrain::loadCookedNormals(std::span(cooked), modOwns(static_cast<const char*>(grassPath)), modOwns(static_cast<const char*>(dirtPath)),
 					[&](int mat, bool alt) {
 						if (mat == 0 && authoredNormal) return authoredNormal;
 						if (mat == 11) {   // the melt-time map: made here, in the shape of the snow's cover layer
