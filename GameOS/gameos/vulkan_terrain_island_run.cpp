@@ -237,7 +237,7 @@ bool ensure_island_ready(int w, int h) {
     if (w <= 0 || h <= 0) return false;
     mc2vk::VulkanContext& slotCtx = mc2vk::getOrCreateEngineVulkanContext();
     // The looks are compiled per mission: after a graphics change the mask is worked out again and the island is built anew.
-    if (const int settings = groundSettings(); loadGroundMask >= 0 && settings != loadGroundSettings) {
+    if (const uint64_t settings = groundSettings(); loadGroundMask >= 0 && settings != loadGroundSettings) {
         loadGroundSettings = settings;
         if (const int32_t mask = missionGroundMask(g_terrainStonyEarth, g_terrainSandGround); mask >= 0 && mask != loadGroundMask) {
             loadGroundMask = mask;

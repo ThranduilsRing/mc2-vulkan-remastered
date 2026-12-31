@@ -955,7 +955,6 @@ void main() {
             if (SD_E) sdEarthW = sdEarth(bakeW, materialW.z, baseNormal.z);
             if (SD_OWN) sdOwnSand(bakeW, materialW.z, baseNormal.z, v_worldPos.xy);
             float3 dN = mv_detailNormal(bakeW, materialSnow, v_worldPos.xy, baseNormal.z, detailUvDx, detailUvDy);
-            if (bgOn()) baseColor *= 1.0 + mv_bgGrain * (1.0 - pureConcrete);
             bakeN = dN.xy;
             bakeAo = 1.0 - 0.45 * clamp(length(mv_cavityNormal.xy * uT.detailStrength) * 1.2, 0.0, 1.0);
             bakeAo = lerp(bakeAo, lerp(bakeAo, mv_srcAoSum / max(mv_srcAoW, 1e-4), clamp(mv_srcAoW, 0.0, 1.0)), uT.groundAoSource);
@@ -1085,7 +1084,8 @@ void main() {
             if (ffWeight > 0.0 || ffOutW > 0.0) ffGround(macroPert, N, baseColor);   // forest floor under the crowns
             dbgBaseN = baseN; dbgDN = dN;                        // CSM-BLACKOUT-RECON-1 taps
             N = normalize(lerp(N, float3(0.0, 0.0, 1.0), pureConcrete));
-            if (bgOn()) baseColor *= 1.0 + mv_bgGrain * (1.0 - pureConcrete) * (mv_snowOn() ? 1.0 - materialSnow : 1.0);
+            // Live only, never in the cache: where the live detail has faded out a pixel covers more than the grain.
+            if (bgOn()) baseColor *= 1.0 + mv_bgGrain * (cached ? liveShare : 1.0) * (1.0 - pureConcrete) * (mv_snowOn() ? 1.0 - materialSnow : 1.0);
         }
         // Evaluate the ratio after material sampling so its inputs do not stay
         // live across the detail/cliff texture walks. dbgBaseN already retains
