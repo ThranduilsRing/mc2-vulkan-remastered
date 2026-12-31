@@ -402,9 +402,12 @@ long TerrainColorMap::init (char *fileName)
 						// GroundRockLook bit 1024: layers 10..12 = stony earth for bare slopes; a missing file -> a copy of the dirt layer.
 						if (layers.size() == 10 && mc2::options::loadEarthLayers()) {
 							for (const int dirt : {1, 5, 9}) {
-								std::optional<RenderCore::KtxImage> earth =
-									mc2::textures::loadCookedSidecar(std::string("data/terrain_layers/baked_earth/") + kBakedNames[dirt] + ".tga");
-								if (!earth || earth->width != layers[0].width)
+								// A mod's own dirt also covers the slopes.
+								std::optional<RenderCore::KtxImage> earth;
+								const bool modDirt = modOwns(mc2::terrain::kDirtSandSource) || modOwns(std::string("data/terrain_layers/baked/") + kBakedNames[dirt] + ".tga");
+								if (!modDirt)
+									earth = mc2::textures::loadCookedSidecar(std::string("data/terrain_layers/baked_earth/") + kBakedNames[dirt] + ".tga");
+								if (!modDirt && (!earth || earth->width != layers[0].width))
 									mc2::fmt::print_out("[GroundRockLook] WARN: data/terrain_layers/baked_earth/{} missing; dirt layer used\n", kBakedNames[dirt]);
 								RenderCore::KtxImage copy = (earth && earth->width == layers[0].width) ? std::move(*earth) : layers[dirt];
 								layers.push_back(std::move(copy));
