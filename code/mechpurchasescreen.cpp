@@ -240,7 +240,7 @@ void MechPurchaseScreen::update()
 		setMech( purchaseSelection );
 
 	}
-	else if ( pCurSell )
+	else
 		setMech( pCurSell );
 	mechDisplay.setCompareVariant( compareVariant() );
 
@@ -406,20 +406,18 @@ void MechPurchaseScreen::begin()
 	purchaseSelection = nullptr;
 	lastStorageVariant = nullptr;
 	purchaseMechs.clear();
-	// initialize both the inventory and icon lists
-	auto mechList = LogisticsData::instance->getInventory();
-	prevInventory.clear();
-
 	LogisticsMech* pSelMech = nullptr;
-
 	oldCBillsAmount = LogisticsData::instance->getCBills();
-	openingCBills = LogisticsData::instance->getCBills();
-	openingStock = LogisticsData::instance->extra.stock;
-
-
-	for (auto & mechElem : mechList)
-		if ( !mechElem->getForceGroup() )
-			prevInventory.push_back( *mechElem );
+	// Returning from the main menu resumes the same transaction.
+	if ( !openingCBills )
+	{
+		prevInventory.clear();
+		openingCBills = LogisticsData::instance->getCBills();
+		openingStock = LogisticsData::instance->extra.stock;
+		for ( auto* mech : LogisticsData::instance->getInventory() )
+			if ( !mech->getForceGroup() )
+				prevInventory.push_back( *mech );
+	}
 	purchaseCategory = mc2purchase::Category::All;
 	fillStorageList();
 
@@ -511,6 +509,8 @@ void MechPurchaseScreen::end()
 	inventoryListBox.removeAllItems(true);
 
 	mechDisplay.setMech( nullptr );
+	mechDisplay.setCompareVariant( nullptr );
+	openingCBills.reset();
 	purchaseSelection = nullptr;
 	purchaseMechs.clear();
 	purchaseGroups.clear();
@@ -661,6 +661,8 @@ void MechPurchaseScreen::addSelectedMech()
 
 void MechPurchaseScreen::addMech( LogisticsMech* pMech )
 {
+	if ( status != RUNNING )
+		return;
 	if (!LogisticsData::instance->purchaseMech(pMech->getVariant()))
 	{
 		flashTime = .0001f;

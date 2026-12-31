@@ -229,6 +229,8 @@ bool slider(const char* id, float* v, float lo, float hi, const char* fmt)
 	ImGui::PushStyleVar(ImGuiStyleVar_GrabMinSize, grip);
 	const bool moved = ImGui::SliderFloat(id, v, lo, hi, "", ImGuiSliderFlags_AlwaysClamp);
 	ImGui::PopStyleVar();
+	if (ImGui::TempInputIsActive(ImGui::GetID(id)))
+		lastTypedFrame = ImGui::GetFrameCount();
 	const bool active = ImGui::IsItemActive(), focused = ImGui::IsItemFocused(), itemHot = ImGui::IsItemHovered();
 	ImGui::SetCursorScreenPos(ImVec2(r.x, r.y));
 	ImGui::Dummy(ImVec2(r.w, r.h));
@@ -612,15 +614,17 @@ void OptionsXScreen::update()
 
 		return;
 	}
-	if ( curTab == 3 && static_cast<OptionsHotKeys&>(*tabAreas[3]).isShowingDialog() )
+	if ( (curTab == 0 && static_cast<OptionsGraphics&>(*tabAreas[0]).isShowingDialog()) ||
+	     (curTab == 3 && static_cast<OptionsHotKeys&>(*tabAreas[3]).isShowingDialog()) )
 	{
-		tabAreas[3]->update();
+		tabAreas[curTab]->update();
 		return;
 	}
 
 	// An Escape pressed while the DEFAULT question, a list or the CUSTOM COLOR panel is open closes that one only; the release must not cancel the screen.
 	if ( gos_GetKeyStatus( KEY_ESCAPE ) == KEY_PRESSED )
 		escapeInTab = ( curTab == 0 && static_cast<OptionsGraphics*>(tabAreas[0].get())->ownsEscape() )
+			|| ( curTab == 1 && static_cast<OptionsAudio*>(tabAreas[1].get())->ownsEscape() )
 			|| ( curTab == 2 && static_cast<OptionsGamePlay*>(tabAreas[2].get())->ownsEscape() )
 			|| mcui::typing();   // ... and one pressed while a number is typed ends only that entry
 	if ( curTab != 3 && gos_GetKeyStatus( KEY_ESCAPE ) == KEY_RELEASED && !escapeInTab )
@@ -2083,6 +2087,7 @@ void OptionsAudio::drawExtraRows()
 		if (stack) ImGui::PopStyleVar();
 		ImGui::PopFont();
 	}
+	listOpen = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
 	ImGui::End();
 	// Each volume as a number that can be typed, right of its HIGH label.
 	static const char* const kVolume[5][2] = { { "slider.master_digital", "text.high_for_master_digital_volume" }, { "slider.music", "text.high_for_music_vol" },
@@ -2805,7 +2810,7 @@ void OptionsGamePlay::update()
 
 	LogisticsScreen::update();
 
-	if (colorPanelOpen && gos_GetKeyStatus(KEY_ESCAPE) == KEY_PRESSED && !mcui::typing())
+	if (colorPanelOpen && gos_GetKeyStatus(KEY_ESCAPE) == KEY_PRESSED && !colorHexEditing && !mcui::typing())
 		cancelColorPanel();
 	if (hasDefsUiPage() && ImGui::GetCurrentContext() != nullptr)
 		return;
@@ -2848,7 +2853,7 @@ void OptionsGamePlay::begin()
 	helpTextArrayID = 2;
 	colorTab = 0;
 	reset(prefs);
-	if (LogisticsData::instance && !MPlayer && !mc2::net::active()) {
+	if (LogisticsData::instance && LogisticsData::instance->campaignChosen && !MPlayer && !mc2::net::active()) {
 		aiChoice = LogisticsData::instance->rules().ai;
 		setDefsElementText("game.mcl_optionsgameplay.button.ai", aiButtonText(aiChoice));
 	}
@@ -3006,14 +3011,20 @@ void OptionsHotKeys::render()
 	LogisticsScreen::render();
 }
 
-// True when a hidden shortcut (a command with no row in the list) already runs `command`'s action on `key`: the chord would fire it twice in one frame.
+// Dispatch ignores the old extended-key bit. Keep it in saved bindings.
+static bool sameHotKey( long a, long b )
+{
+	return (a & ~0x100L) == (b & ~0x100L);
+}
+
+// A hidden shortcut for the same action would fire it twice in one frame.
 static bool hiddenAliasDuplicates( long command, long key )
 {
 	const auto* commands = MissionInterfaceManager::getCommands();
 	if ( command < 0 || command >= MAX_COMMAND )
 		return false;
 	for ( int c = 0; c < MAX_COMMAND; ++c )
-		if ( c != command && commands[c].hotKeyDescriptionText == -1 && commands[c].key == key && commands[c].function == commands[command].function )
+		if ( c != command && commands[c].hotKeyDescriptionText == -1 && sameHotKey( commands[c].key, key ) && commands[c].function == commands[command].function )
 			return true;
 	return false;
 }
@@ -3021,7 +3032,7 @@ static bool hiddenAliasDuplicates( long command, long key )
 // Where the swap handler sends the partner: its default key when no row holds it, else the key the edited row gives up.
 static long swapPartnerDestinationOf( long partnerDefault, long editedKey, const std::vector<long>& rowKeys )
 {
-	if ( std::find( rowKeys.begin(), rowKeys.end(), partnerDefault ) == rowKeys.end() )
+	if ( std::none_of( rowKeys.begin(), rowKeys.end(), [=](long k) { return sameHotKey( k, partnerDefault ); } ) )
 		return partnerDefault;
 	return editedKey;
 }
@@ -3067,7 +3078,7 @@ void OptionsHotKeys::update()
 							i, static_cast<void*>(pTmpItem),
 							pTmpItem ? static_cast<unsigned long>(pTmpItem->getHotKey()) : 0UL,
 							pTmpItem ? static_cast<long>(pTmpItem->getCommand()) : -1L);
-						if ( pTmpItem->getHotKey() == curHotKey  && pTmpItem != pItemToSet )
+						if ( sameHotKey( pTmpItem->getHotKey(), curHotKey )  && pTmpItem != pItemToSet )
 						{
 
 							// first we've got to see if we can set to the default
@@ -3078,7 +3089,7 @@ void OptionsHotKeys::update()
 							for ( int j = 0; j < hotKeyList.GetItemCount(); j++ )
 							{
 								HotKeyListItem* pCheckItem = static_cast<HotKeyListItem*>(hotKeyList.GetItem( j ));
-								if ( pCheckItem->getHotKey() == defaultKey )
+								if ( sameHotKey( pCheckItem->getHotKey(), defaultKey ) )
 								{
 									defaultKey = -1;
 									break;
@@ -3162,7 +3173,7 @@ void OptionsHotKeys::update()
 					for ( int i = 0; i < hotKeyList.GetItemCount() && !duplicate; ++i )
 					{
 						HotKeyListItem* pOther = static_cast<HotKeyListItem*>(hotKeyList.GetItem( i ));
-						if ( pOther->getHotKey() == tmpKey && pOther != pItem )
+						if ( sameHotKey( pOther->getHotKey(), tmpKey ) && pOther != pItem )
 							duplicate = hiddenAliasDuplicates( pOther->getCommand(), swapPartnerDestinationOf( MissionInterfaceManager::getOldKeys()[pOther->getCommand()], pItem->getHotKey(), rowKeys ) );
 					}
 					if ( duplicate )
@@ -3176,7 +3187,7 @@ void OptionsHotKeys::update()
 				for ( int i = 0; i < hotKeyList.GetItemCount(); i++ )
 				{
 					HotKeyListItem* pTmpItem = static_cast<HotKeyListItem*>(hotKeyList.GetItem( i ));
-					if ( pTmpItem->getHotKey() == curHotKey  && pTmpItem != pItem )
+					if ( sameHotKey( pTmpItem->getHotKey(), curHotKey )  && pTmpItem != pItem )
 					{
 						HK_TRACE("event=conflict_found i=%d pTmpItem=%p hotKey=0x%08lx bShowDlg_was=%d",
 							i, static_cast<void*>(pTmpItem), static_cast<unsigned long>(pTmpItem->getHotKey()), bShowDlg ? 1 : 0);

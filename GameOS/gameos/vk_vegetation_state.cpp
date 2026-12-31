@@ -63,7 +63,7 @@ void State::clear(mc2vk::VulkanContext& ctx) {
 }
 
 uint32_t State::strideFor(uint64_t instances, uint64_t regions, bool grass) {
-    return RenderCore::vegetationStride(instances, regions, RenderCore::gpuResidencyPolicy(mc2::options::current().shadowQuality).vegetation, mc2vk::infra::headroom(), grass);
+    return RenderCore::vegetationStride(instances, regions, RenderCore::gpuResidencyPolicy(mc2::options::costShadowQuality()).vegetation, mc2vk::infra::headroom(), grass);
 }
 
 bool State::upload(mc2vk::VulkanContext& ctx, std::span<const GpuInstance> instances, std::span<const GpuRegion> regions) {
@@ -76,7 +76,7 @@ bool State::upload(mc2vk::VulkanContext& ctx, std::span<const GpuInstance> insta
     const VkDeviceSize maxRange = properties.limits.maxStorageBufferRange;
     const VkDeviceSize instBytes = instances.size_bytes(), regBytes = regions.size_bytes();
     const uint32_t visibleCapacity = static_cast<uint32_t>(std::min(instances.size(), static_cast<size_t>(mc2::vegetation::kVisibleCapacity)));
-    const auto policy = RenderCore::gpuResidencyPolicy(mc2::options::current().shadowQuality);
+    const auto policy = RenderCore::gpuResidencyPolicy(mc2::options::costShadowQuality());
     // The shared packed model (strideFor and the placer's capacity use the same one) against the preset ceiling; the
     // load-time staging overlap is added for the live-headroom admission.
     const uint64_t residentBytes = RenderCore::vegetationBytes(instances.size(), regions.size());

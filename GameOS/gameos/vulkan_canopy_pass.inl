@@ -13,7 +13,7 @@ struct CanopyPass {
     struct Geometry {
         mc2::canopy::Fit fit{};
         bool leaves{};
-        bool solidBlade{};
+        bool solidBlade{}, needles{};
         uint32_t base{}, first{}, count{};
     };
     std::vector<Geometry> types;
@@ -151,7 +151,8 @@ static bool canDrawCanopy(ColorPropIsland* s, const Mc2ShadowGeomFeed& feed, boo
     const auto& options=mc2::options::current();
     // The pass draws only with a sun TLAS, which exists only while ray traced sun shadows are on: without them the
     // ID images, slot buffers and atlas would hold graphics memory for a pass that never runs.
-    if (!options.updatedTrees || !options.restoredLeaves || s->imageSource || !s->sunReady ||
+    // Which trees a mission has is decided at its load (canopyTypes below), not by the tree options of the moment: those wait for the next one.
+    if (s->imageSource || !s->sunReady ||
         (!ignoreSunShadows && !options.rtSunShadows) || !mc2vk::getOrCreateEngineVulkanContext().canopyEnabled() || s->triFilterPipe ||
         feed.vertexStride!=40 || s->debugViewBuilt || s->w<=0 || s->h<=0) return false;
     const auto types=canopyTypes();
@@ -201,6 +202,7 @@ static std::unique_ptr<CanopyPass> makeCanopy(ColorPropIsland* s,const Mc2Shadow
         geo.fit=chain.fits[type.canopyLevel];
         geo.leaves=type.canopyLeaves;
         geo.solidBlade=geo.leaves && mc2::canopy::species[chain.kind].solidBudget;
+        geo.needles=geo.solidBlade && mc2::canopy::hasNeedles(mc2::canopy::species[chain.kind]);
         geo.base=static_cast<uint32_t>(words.size());
         if (geo.leaves) {
             // One descriptor is shared by all species, even across mod mounts.
@@ -322,7 +324,7 @@ static bool splitCanopy(ColorPropIsland* s, uint32_t par, const float* clip, uin
             if (inst.typeID!=tid) return false;
             const bool nearView=sourceCard(geo.fit,inst.modelMatrix,clip,float(s->w));
             // A folded blade has no source rectangle, even at macro distance.
-            const unsigned mode=inst.fogRGB[3]!=staticRow ? 4 : geo.solidBlade ? 5 :
+            const unsigned mode=inst.fogRGB[3]!=staticRow ? 4 : geo.solidBlade ? (geo.needles && needlesOpen(geo.fit,inst.modelMatrix,clip,float(s->w))?6:5) :
                                 geo.leaves ? (nearView?1:2) : (nearView?0:3);
             if (mode==4) {
                 if (last==4) ++ordinary.back().count;
@@ -336,6 +338,7 @@ static bool splitCanopy(ColorPropIsland* s, uint32_t par, const float* clip, uin
                 row.off=off; row.on=s->materialReadyOn ? on : -1;
                 row.scaleX=pk<s->packetUvScaleX.size() ? s->packetUvScaleX[pk] : 1.f;
                 row.scaleY=pk<s->packetUvScaleY.size() ? s->packetUvScaleY[pk] : 1.f;
+                if (mode==6) row.scaleX=.5f*float(s->w)*std::sqrt(clip[0]*clip[0]+clip[4]*clip[4]+clip[8]*clip[8]);
                 row.object=object; row.jitter[0]=jitter[0]; row.jitter[1]=jitter[1];
                 row.triangles=(mode==0 ? packet.indexCount : geo.count)/3;
                 if (last==mode) {
@@ -343,7 +346,11 @@ static bool splitCanopy(ColorPropIsland* s, uint32_t par, const float* clip, uin
                     ++extra.back().count;
                 } else {
                     ++commands;
-                    if (!room(count,commands,row.triangles)) return false;
+                    if (!room(count,commands,row.triangles)) {
+                        static bool told=false;
+                        if (!std::exchange(told,true)) std::fprintf(stderr,"[CANOPY_PASS v1] WARN too many draws (%llu) for the leaf pass: ordinary drawing\n",static_cast<unsigned long long>(commands));
+                        return false;
+                    }
                     PropRunRow rr{i,1,{},{}};
                     rr.metadata={tid,1};
                     rr.range[kListCount-1][0]=static_cast<uint32_t>(plan.draws.size());
@@ -351,7 +358,7 @@ static bool splitCanopy(ColorPropIsland* s, uint32_t par, const float* clip, uin
                     extra.push_back(rr);
                     PropDrawCmd cmd{3*row.triangles,1,row.first,geo.leaves ? 0 : int32_t(packet.baseVertex),i};
                     const bool dbl=s->authoredReady && pk<s->packetDoubleSided.size() && s->packetDoubleSided[pk];
-                    plan.draws.push_back({cmd,mode==1 ? pass.masked[dbl].get() : pass.solid[dbl].get(),
+                    plan.draws.push_back({cmd,mode==1 || mode==6 ? pass.masked[dbl].get() : pass.solid[dbl].get(),
                         mode==0 ? s->ibo.get() : pass.stream.get()});
                 }
             }
@@ -359,6 +366,8 @@ static bool splitCanopy(ColorPropIsland* s, uint32_t par, const float* clip, uin
         }
     }
     if (plan.draws.empty() || !room(count,commands,1) || !pass.bind(s,par,rows)) return false;
+    static uint64_t busiest=0;
+    if (commands>=busiest+500) { busiest=commands; std::fprintf(stderr,"[CANOPY_PASS v1] commands=%llu of %llu\n",static_cast<unsigned long long>(commands),static_cast<unsigned long long>(maxCommands)); }
     plan.layout=pass.layout.get(); plan.resolve=pass.resolve.get();
     {
         // One line per mission start: trees and leaves the canopy pass draws in its first frame.

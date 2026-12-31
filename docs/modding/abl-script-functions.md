@@ -51,3 +51,45 @@ always-revealed query result for that mission.
   clear either argument. A negative slot keeps the selected point. A live, detected mover takes precedence while in contact. Losing it restores
   the point. A designation grants no weapon lock. `setUnitSensorVisible(unit, false)` suppresses radar
   and guidance even for friendly movers. Direct sight still works and reveal restores the original signature.
+
+## MC2X mission compatibility
+
+The 0.2.2 run at `2573b2afa9` had 41 failed mission scripts. Zaccarias had only a failed
+warrior script, bringing the total to 42 missions. **Uses** counts distinct campaign/mission
+pairs with the form in a failing file, including calls after its first error and excluding
+comments. **First** counts pairs where that form was on the first error line of a file.
+A mission can have several failing files. Repeated unit loads count once.
+
+| Identifier | Args | Argument types in order | Uses | First | Behavior |
+|---|---:|---|---:|---:|---|
+| `mapsize` | 0 | none | 41 | 9 | Integer switch value. All 41 scripts declare it as an eternal. Nine missions have patrol brains that read it. Without a declaration the terrain side in vertices is used. |
+| `setBisMsg` | 3 | integer, char[], integer | 27 | 4 | Show text in the HUD for the given seconds. All calls use channel 0. Each `&` starts a line. |
+| `getPilotPhoto` | 1 | integer | 15 | 15 | Return the pilot's integer PictureIndex or -1. Uprise finds Rebel by index 63. |
+| `getCurrentTonnage` | 1 | integer | 7 | 5 | Return the object's tonnage as a real, or zero for a missing object. |
+| `setNewPilot` | 3 | integer, char[], char[] | 3 | 3 | Assign the named pilot profile and brain to the transferred mover. |
+| `setUnitWounds` | 2 | integer, integer | 1 | 1 | Apply the existing pilot wound setter to the unit id and wound count. |
+| `setPilotWounds` | 2 | integer, integer | 1 | 0 | Existing setter. REAP2 M19 passes an integer oxygen counter. |
+| `removeMoverFromPlayer` | 1 | integer | 1 | 1 | Remove the mover from the home roster and HUD. Dungeons destroys it separately. |
+| `autoRepairWithinRadius` | 2 | integer, real | 3 | 3 | The callers compare the result with 2. Return integer 0 without issuing a repair order. |
+| `addMoverToInventory` | 3 | integer, integer, integer | 2 | 0 | No-op. Calls pass a part id, 0 or 1, and 0. The inventory flags are unknown. |
+| `toggleSalavageCraft` | 0 | none | 3 | 3 | Toggle salvage availability. The spelling is in the scripts. |
+| `setAirStrikeEnabled` | 1 | boolean | 1 | 0 | Enable or disable air strikes. |
+| `setArtilleryPieceEnabled` | 1 | boolean | 2 | 1 | Control mobile artillery. |
+| `setSensorStrikeEnabled` | 1 | boolean | 4 | 1 | Control sensor probes. |
+| `setScoutCopterEnabled` | 1 | boolean | 3 | 0 | Control scout copters. |
+| `setDroneEnabled` | 1 | boolean | 5 | 0 | Control the drone on the MC2X support page. |
+| `setRescueEnabled` | 1 | boolean | 4 | 0 | Control the rescue vehicle. |
+| `setSupplyEnabled` | 1 | boolean | 2 | 0 | Control the supply vehicle. |
+| `setHumveeEnabled` | 1 | boolean | 1 | 0 | Control the Humvee. |
+| `setStingerEnabled` | 1 | boolean | 1 | 0 | Control the Stinger. |
+| `setTransportEnabled` | 1 | boolean | 1 | 0 | Control the transport VTOL. |
+| `setMarinesEnabled` | 1 | boolean | 4 | 2 | No matching marine support entry. |
+| `setElementalEnabled` | 1 | boolean | 3 | 0 | No matching Elemental entry. |
+| `setHoverEnabled` | 1 | boolean | 2 | 0 | No unambiguous hovercraft entry. REAP distinguishes hover and lander. |
+| `setSpotterEnabled` | 1 | boolean | 2 | 1 | No matching spotter entry. |
+| `setDeployerEnabled` | 1 | boolean | 1 | 1 | No matching deployer entry. |
+| `toggleDeployer` | 0 | none | 3 | 3 | No matching deployer entry. |
+
+Unsupported calls consume their arguments and log `event=unsupported_mc2x` once per command
+per mission. The existing void repair statement and three-argument removal keep their original
+signatures. Mission variables, functions and library members take precedence over new names.

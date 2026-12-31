@@ -17,7 +17,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_372"
+          "type": "_381"
         }
       ],
       "name": "uInstances",
@@ -230,7 +230,7 @@
           "name": "albedoExtent",
           "offset": 160,
           "row_major": false,
-          "type": "_347"
+          "type": "_356"
         }
       ],
       "name": "ColorFrameUBO_std140",
@@ -247,7 +247,7 @@
           "name": "shDiffuse",
           "offset": 0,
           "row_major": false,
-          "type": "_1007"
+          "type": "_1048"
         },
         {
           "array": [],
@@ -283,7 +283,7 @@
           "name": "sunAuthFromLive",
           "offset": 192,
           "row_major": false,
-          "type": "_1009"
+          "type": "_1050"
         },
         {
           "array": [],

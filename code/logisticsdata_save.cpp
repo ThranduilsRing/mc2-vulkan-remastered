@@ -269,7 +269,7 @@ long	LogisticsData::save( FitIniFile& file, bool afterMission )
 	// from [General]). Written before missionInfo->save, which ends in its own [AdditionalPurchaseFiles]/[GameRules] blocks.
 	file.writeIdString( "ActiveMod", PlayerFrontEnd::saveModField( PlayerFrontEnd::activeModId() ).c_str() );
 	file.writeIdString( "ModDeps", PlayerFrontEnd::saveModField( mc2::mods::dependencies(PlayerFrontEnd::activeModDeps(), rules().mods, mc2::mods::catalogue("mods")) ).c_str() );
-	// An extra key MC2 never reads: the playthrough whose after-mission saves this one may replace (menu_save.h). A save from before it keeps none.
+	// Only this playthrough may replace its after-mission saves.
 	if ( !mc2::campaignPlaythrough.empty() ) file.writeIdString( "Playthrough", mc2::campaignPlaythrough.c_str() );
 
 	// save the campaign info
@@ -572,7 +572,7 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 	layoutNotes = std::move(savedNotes);
 
 	file.seekBlock("General");
-	mc2::campaignPlaythrough = objective_text::readPlain( file, "Playthrough" ).value_or( std::string() );   // "" for a save from before the key
+	mc2::campaignPlaythrough = objective_text::readPlain( file, "Playthrough" ).value_or( std::string() );   // "" for a save from before the key; its next after-mission save starts one
 	long pilotCount = 0, inventoryCount = 0;
 	file.readIdLong( "PilotCount", pilotCount );
 	file.readIdLong( "InventoryCount", inventoryCount );
@@ -1278,7 +1278,9 @@ void	LogisticsData::setMissionCompleted( )
 
 				DWORD base, highlight1, highlight2;
 				(static_cast<Mech3DAppearance*>(pMover->getAppearance()))->getPaintScheme( base, highlight1, highlight2 );
-				LogisticsPilot* pPilot = getPilot( pMover->getPilot()->getName() ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
+				LogisticsPilot* pPilot = getPilotByFileName( pMover->getPilot()->getPortraitKey() );
+				if ( !pPilot ) // Older mission saves may only have the display name.
+					pPilot = getPilot( pMover->getPilot()->getName() ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
 
 				{
 					static const bool s_lfResolve = false;

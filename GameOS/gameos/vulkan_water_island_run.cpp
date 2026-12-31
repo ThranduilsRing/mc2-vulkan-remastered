@@ -507,14 +507,16 @@ static int run_water(
     bool hdriOk;
     { ZoneScopedN("VKIsl.Water.EnsureHdri"); mc2_hitch2::Scope hs("water.ensureHdri"); hdriOk = ensure_hdri(s, hdriGeneration); }
     if (!hdriOk) {
-        setFallback("hdri_binding_setup_failed"); s->disabled = true; return 0;
+        // A full texture table can free slots after the in-flight frames retire.
+        if (!s->hdriSampler) s->disabled = true;
+        setFallback("hdri_binding_setup_failed"); return 0;
     }
 
     // VK-PARITY-WATER-SHORE-1: shore height/mask copy-once import (binding 3/4).
     bool shoreOk;
     { ZoneScopedN("VKIsl.Water.EnsureShore"); mc2_hitch2::Scope hs("water.ensureShore"); shoreOk = ensure_shore(s); }
     if (!shoreOk) {
-        setFallback("shore_binding_setup_failed"); s->disabled = true; return 0;
+        setFallback("shore_binding_setup_failed"); return 0;
     }
 
     // Snapshot forbidden COLOR counters (prove none fire on the interop path).
@@ -667,7 +669,8 @@ static int run_water(
     if (s->mirrorRefused && !reflect_live_active()) s->mirrorRefused = false;   // the quality changed: the next High tries the mirror again
     if (s->mapHasWater && s->reflectionLive != (reflect_live_active() && !s->mirrorRefused) && !init_reflection(s)) { setFallback("reflection_init_failed"); s->disabled = true; return 0; }
     refresh_hdri_sampler(s);
-    const std::array<VkImageView,4> views{s->hdriTexture.view(),s->shHTexture.view(),s->shMTexture.view(),s->maskView};
+    const std::array<VkImageView,5> views{s->hdriTexture.view(),s->shHTexture.view(),
+        s->shMTexture.view(),s->maskView,s->foamTexture.view()};
     if (s->imageDescriptorsDirty[par] || s->boundTextures[par]!=views) {
         write_descriptors(s,static_cast<int>(par)); s->boundTextures[par]=views;
     }

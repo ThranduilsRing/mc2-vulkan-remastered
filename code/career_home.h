@@ -5,6 +5,7 @@
 #include "career_content.h"
 #include "career_state.h"
 #include <optional>
+#include <filesystem>
 #include <string>
 #include <string_view>
 
@@ -29,6 +30,14 @@ template<class Taken> std::string freeSaveName(std::string_view company, Taken&&
 // The in-mission quick save's file name: a career has its own, everybody else the stock one. Without this two companies, or a company and a
 // normal campaign, would overwrite each other's quick save.
 inline constexpr std::string_view stockQuickSave = "testgame";
+// A loaded career save keeps its company's slot only when it is that slot's own file; a copy must not write over the other company's saves.
+inline bool ownsSaveSlot(const char* loaded, const std::string& slotFile)
+{
+    std::error_code ec;
+    return loaded && !slotFile.empty() && std::filesystem::equivalent(std::filesystem::u8path(loaded), std::filesystem::u8path(slotFile), ec) && !ec;
+}
+// A company without a free slot has no quicksave: never the stock one.
+inline bool quickSaveAllowed(bool companyActive, const std::string& slot) { return !companyActive || !slot.empty(); }
 inline std::string quickSaveName(const State& s) { return std::string(s.active() && !s.saveName.empty() ? std::string_view(s.saveName) : stockQuickSave); }
 
 // The base-game map that belongs in the home campaign's slot now; "" = none: another order, a pack's map, or between contracts. `Phase::ready`

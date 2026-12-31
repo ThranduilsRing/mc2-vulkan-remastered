@@ -248,7 +248,7 @@ SymTableNodePtr searchSymTableDisplay (mc2::czstring name);
 SymTableNodePtr enterSymTable (mc2::czstring name, SymTableNodePtr* ptrToNodePtr);
 SymTableNodePtr insertSymTable (SymTableNodePtr* tableRoot, SymTableNodePtr newNode);
 SymTableNodePtr extractSymTable (SymTableNodePtr* tableRoot, SymTableNodePtr nodeKill);
-void enterStandardRoutine (mc2::czstring name, long routineKey, bool isOrder, mc2::czstring paramList, mc2::czstring returnType, void (*callback)(void));
+void enterStandardRoutine (mc2::czstring name, long routineKey, bool isOrder, mc2::czstring paramList, mc2::czstring returnType, void (*callback)(void), bool fallback = false);
 void enterScope (SymTableNodePtr symTableRoot);
 SymTableNodePtr exitScope (void);
 void initSymTable (void);

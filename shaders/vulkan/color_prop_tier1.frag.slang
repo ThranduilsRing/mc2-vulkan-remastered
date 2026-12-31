@@ -51,6 +51,7 @@ struct StageInput {
     [[vk::location(4)]] nointerpolation int vLayerOn;  // alpha-ON albedo array layer (-1 = none)
     [[vk::location(5)]] nointerpolation float2 vUvScale;  // FENCE-UVSCALE-1: this packet's uvScaleX/Y
     [[vk::location(6)]] float3 vWorldPos;
+    [[vk::location(7)]] float3 vRest;
     [[vk::location(8)]] nointerpolation float3 vSunColor;
     [[vk::location(9)]] nointerpolation float4 vHighlight;   // objective / selection highlight (static_prop.frag: c.rgb += rgb * a)
     [[vk::location(10)]] float3 vMaterialSeed;
@@ -486,7 +487,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
                     float top = smoothstep(4.0, 9.0, rel.z / max(length(rel.xy), 1.0));
                     up += 0.5 * top; open = max(open, 0.85 * top);
                 }
-                treeSnow = snowCover(ground, up, rel) * open;
+                treeSnow = snowCover(ground, up, input.vRest) * open;
                 albedo = lerp(albedo, kSnowAlbedo, treeSnow);
                 t *= 1.0 - treeSnow;
             }
@@ -545,9 +546,10 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
         }
     }
     float3 dvRgb;
-    rgb *= 1.0 - uEnv.lightingParams.w * (0.10 + 0.12 * max(outputNormalStuff.z, 0.0));
+    float weatherUp = treeMaterial ? outputNormalStuff.y : outputNormalStuff.z;   // tree models are Y-up
+    rgb *= 1.0 - uEnv.lightingParams.w * (0.10 + 0.12 * max(weatherUp, 0.0));
     rgb = lerp(rgb, uEnv.hemiSky.rgb * float3(0.72, 0.79, 0.88),
-              uEnv.nightState.w * smoothstep(0.5, 0.95, outputNormalStuff.z) * 0.55);
+              uEnv.nightState.w * smoothstep(0.5, 0.95, weatherUp) * 0.55);
     if (haveAlbedo && dvUnlit(materialAlbedo, mc2ToRender(outputNormalStuff), dvRgb)) rgb = dvRgb;
     output.oColor = float4(rgb, cover);
     // location 1: GBuffer1 — bit-adjacent to static_prop.frag:657-661, which selects

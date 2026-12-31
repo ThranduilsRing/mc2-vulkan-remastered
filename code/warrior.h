@@ -762,6 +762,8 @@ class MechWarrior {
 			return(name);
 		}
 
+		int getPhotoIndex (void) const { return photoIndex; }
+
 		// Runtime-only (not in MechWarriorData): the profile stem the portrait manifest is keyed by.
 		const char* getPortraitKey (void) const {
 			return portraitKey;

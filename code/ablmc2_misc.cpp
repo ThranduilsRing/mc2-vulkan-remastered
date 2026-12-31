@@ -170,7 +170,7 @@ void execGetFixed (void) {
 								for (int loc = 0; loc < vehicle->numArmorLocations; ++loc)
 									needsRepair |= vehicle->armor[loc].curArmor < vehicle->armor[loc].maxArmor;
 								for (int ammo = 0; ammo < vehicle->numAmmoTypes; ++ammo)
-									needsRepair |= vehicle->ammoTypeTotal[ammo].curAmount < vehicle->ammoTypeTotal[ammo].maxAmount;
+									needsRepair |= vehicle->ammoTypeTotal[ammo].curAmount < vehicle->ammoReachable(ammo);
 								if (needsRepair) {
 									if (vehicle->getPilot()->orderGetFixed(ORDER_ORIGIN_COMMANDER, bay, params) == NO_ERR)
 										result = 0;

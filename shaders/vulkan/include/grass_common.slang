@@ -3,6 +3,7 @@
 // blades and points fold away while the remaining blades widen, so a tuft looks the same on both sides of a class boundary.
 #ifndef MC2_GRASS_COMMON_SLANG
 #define MC2_GRASS_COMMON_SLANG
+#include "../../include/canopy_math.hglsl"   // plantNearScale, plantWiden
 static const float kGrassMidWU = 450.0, kGrassFarWU = 1050.0;   // class boundaries (spread per tuft by grassClassDistance)
 static const float kGrassWideMid = 1.8, kGrassWideFar = 3.2;     // half-width factor that keeps the cover with 12 and 6 blades
 static const uint kGrassClassVerts = 256u;                       // first vertex of class c is c * this (the class in SV_VulkanVertexID)

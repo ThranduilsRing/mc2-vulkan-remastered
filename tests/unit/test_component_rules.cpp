@@ -405,3 +405,15 @@ TEST_CASE("components/a paid purchase is one record: cancel, STOP and a save giv
     CHECK(mc2::pendingSupport(paid, true, true).strikeButton == -1);
     CHECK(mc2::pendingSupport(paid, false, false).strikeButton == -1);
 }
+
+TEST_CASE("support switches of a mission script survive a save: on, off and untouched buttons come back as they were") {
+    const std::optional<bool> set[] = {std::nullopt, false, true, std::nullopt};
+    const auto text = mc2::switchText(set);
+    CHECK(text == "-01-");
+    for (size_t i = 0; i < std::size(set); ++i) CHECK(mc2::switchAt(text, i) == set[i]);
+    // Nothing switched: no record, so a stock save stays as it was; an older save (no record) and a longer page fall back to the rule.
+    CHECK(mc2::switchText(std::vector<std::optional<bool>>(5)).empty());
+    CHECK_FALSE(mc2::switchAt("", 0).has_value());
+    CHECK_FALSE(mc2::switchAt("01", 7).has_value());
+    CHECK_FALSE(mc2::switchAt("x", 0).has_value());
+}

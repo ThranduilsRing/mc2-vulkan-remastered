@@ -106,6 +106,7 @@ void LogisticsDialog::begin()
 	exitAnim.end();
 	status = RUNNING;
 	bDone = 0;
+	resetDefsKeyboardFocus();   // A reused question must not inherit the previous answer.
 	enterCancels = false;
 	escapeFromField = false;
 	soundSystem->playDigitalSample( LOG_MAINMENUBUTTON );
@@ -623,8 +624,7 @@ void LogisticsSaveDialog::beginLoad(bool bSkipSaveScan)
 {
 	g_filePick.arm();
 	beginFadeIn( 0 );
-	// LOAD mode: the editbox is a read-only display of the selected save (driven
-	// by the list selection). Don't focus it -- an active ImGui InputText keeps
+	// Don't focus the filename on open -- an active ImGui InputText keeps
 	// its own buffer (ignoring external setEditText) and renders below the page's
 	// foreground rects. The EditBox pass draws the value in the foreground when
 	// the box is not actively being edited.
@@ -893,7 +893,7 @@ bool isCorrectVersionCampaignSave(std::string_view path)
 
 bool validateSaveFileForLoad(std::string_view path)
 {
-	if ( path.size() >= 1024 || !isCorrectVersionCampaignSave( path ) )
+	if ( !isCorrectVersionCampaignSave( path ) )
 		return false;
 	FitIniFile file;
 	if ( NO_ERR != file.open( std::string( path ).c_str(), READ, 50, true ) )
@@ -1143,7 +1143,23 @@ void LogisticsSaveDialog::update()
 		getButton( YES )->disable( false );
 	}
 	else if ( bLoad && !bCampaign && !fileName.empty() )
+	{
+		// Only the scanned list contains compatible saves. A typed path cannot bypass it.
+		if ( status == RUNNING && !bDeletePrompt && fileName != selectedName )
+		{
+			for ( int i = 0; i < gameListBox.GetItemCount(); ++i )
+			{
+				auto* item = static_cast<aLocalizedListItem*>(gameListBox.GetItem(i));
+				if ( fileName != item->getHiddenText() ) continue;
+				selectedName = fileName;
+				gameListBox.SelectItem( i );
+				setDefsListSelection( "game.mcl_sm.list.game_list", i );
+				updateMissionInfo();
+				break;
+			}
+		}
 		getButton( YES )->disable( fileName != selectedName || !mc2::platform::IsLooseFile( savePathFor( selectedName ).c_str() ) );
+	}
 	else if ( bCampaign && !fileName.empty() )
 	{
 		FullPathFileName path;
@@ -1214,7 +1230,7 @@ void LogisticsSaveDialog::update()
 				aListItem* pItem = gameListBox.GetItem( 0 );
 				if ( pItem )
 				{
-					pItem->select();
+					gameListBox.SelectItem( 0 );
 					const char* itemText = (static_cast<aTextListItem*>(pItem))->getText();
 					if ( hasDefsEditBox() )
 						setDefsEditText( kSvEditKey, itemText ? itemText : "" );
@@ -1222,6 +1238,7 @@ void LogisticsSaveDialog::update()
 						edits[0].setEntry( itemText );
 					selectedName = mc2::str::from_c( ( (static_cast<aLocalizedListItem*>(pItem))->getHiddenText() ) );
 				}
+				updateMissionInfo();
 
 		}
 		else if ( NO == LogisticsOKDialog::instance()->getStatus() )
@@ -1385,6 +1402,8 @@ void LogisticsSaveDialog::updateMissionInfo()
 
 	if ( selectedName.empty() )
 	{
+		setDefsElementText( kSvInfoKey, "" );
+		textObjects[2].setText( "" );
 		setDefsElementTextureNode( kSvMapKey, 0 );
 		statics[MAP_STATIC].setColor( 0 );
 		return;
@@ -1421,7 +1440,10 @@ void LogisticsSaveDialog::updateMissionInfo()
 
 		if ( NO_ERR == file.readIdString( "MissionFileName", tmp, 255 ) )
 		{
-			long textureHandle = MissionBriefingScreen::getMissionTGA( tmp, true );
+			mc2::campaign_preview::Plan plan;
+			if ( !mod.empty() && mod != PlayerFrontEnd::activeModId() )
+				plan = mc2::campaign_preview::missionPlan( "mods", mod, tmp );
+			long textureHandle = MissionBriefingScreen::getMissionTGA( tmp, true, plan.hasSource() ? &plan : nullptr );
 
 			setDefsElementTextureNode( kSvMapKey, textureHandle );
 			statics[MAP_STATIC].setTexture( textureHandle );
@@ -1688,7 +1710,7 @@ int	LogisticsSaveDialog::handleMessage( unsigned long what, unsigned long who )
 			requestSave( std::move( str ) );
 			return 0;
 		}
-		if ( !bCampaign && selectedName.empty() ) return 0;
+		if ( !bCampaign && ( selectedName.empty() || str != selectedName ) ) return 0;
 		status = YES;
 		beginFadeOut( 1.0 );
 		end();

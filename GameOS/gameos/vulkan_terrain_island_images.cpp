@@ -33,6 +33,7 @@
 #include <string_view>
 #include "../../RenderCore/KtxLoader.h"
 #include "../../mclib/texture_assets.h"
+#include "../../mclib/file.h"
 #include "Gates/gate_cold.h"
 #include "terrain_surface_cook.h"
 #include "../../mclib/terrain_normal_load.h"   // snowLayerBase
@@ -836,9 +837,10 @@ int32_t missionGroundMask(bool earth, bool sand) {
     if (!fields) return -1;
     const auto& baked = fields->bakedDetail();
     int mask = mc2::options::groundLook() & (255 | 512 | 1024 | 2048 | 4096 | 32768 | 65536 | 524288);
+    if (mc2::options::terrainLadder(2)) mask |= 16384;   // no bit of this shader: the grass detail is compiled in or out, so a change must rebuild
     if (!earth) mask &= ~(512 | 2048);
     if (!sand && !(earth && mc2::options::terrainImages() && baked.image && baked.layers == 13)) mask &= ~1024;
-    if (mc2airfield::active() && mc2::options::terrainLadder(8) && !mc2::options::current().stockOverlayConcrete) mask |= 8192;
+    if (mc2::options::wornLook() && mc2::options::terrainLadder(8) && !mc2::options::current().stockOverlayConcrete) mask |= mc2airfield::active() ? 8192 | 16777216 : 8192;
     // By mission name: the cover itself is laid out later; a map with too little painted snow leaves the frame's bit 256 unset.
     if (mc2::options::snowLook() && mc2::options::snowMap() && !g_terrainBiomeActive) mask |= 256 | (mc2::options::groundLook() & 262144);   // 262144: snow on paving and roads
     mc2::fmt::print_err("[GROUND_MASK v1] mask={} earth={} sand={}\n", mask, earth ? 1 : 0, sand ? 1 : 0);
@@ -1243,14 +1245,24 @@ std::shared_ptr<const RenderCore::KtxImage> concrete_bc7_array(const std::vector
 // files. The sidecar loader takes single images only, so the layers are read here and stacked like the detail layers.
 // `count` = the file's layers (1 = a plain 2D image).
 static bool read_airfield_layers(const char* path, RenderCore::KtxImage* layers, uint32_t count) {
-    std::FILE* f = mc2::platform::OpenData(path, "rb");
-    if (!f) return false;
+    // A release carries these files inside extras.mc2pak, a source tree has them loose.
+    std::vector<unsigned char> packed;
+    if (File file; file.open(path) == NO_ERR && file.fileSize() > 0) {
+        packed.resize(file.fileSize());
+        if (file.read(packed.data(), static_cast<int>(packed.size())) != static_cast<long>(packed.size())) packed.clear();
+    }
+    if (packed.empty()) { vlog("AIRFIELD: %s is missing.", path); return false; }
+    const auto readAt = [&](uint64_t at, void* to, size_t n) {
+        if (at > packed.size() || n > packed.size() - at) return false;
+        std::memcpy(to, packed.data() + at, n);
+        return true;
+    };
     constexpr uint32_t kEdge = 4096, kLevels = 13, kHead = 80 + 24 * kLevels;
     uint8_t head[kHead];
     const auto u32 = [&](size_t at) { uint32_t v; std::memcpy(&v, head + at, 4); return v; };
     const auto u64 = [&](size_t at) { uint64_t v; std::memcpy(&v, head + at, 8); return v; };
     // vkFormat BC7, 4096 x 4096, depth 0, 1 face, 13 levels, no supercompression
-    bool ok = std::fread(head, 1, kHead, f) == kHead && std::memcmp(head + 1, "KTX 20", 6) == 0 && u32(12) == 145 && u32(20) == kEdge &&
+    bool ok = readAt(0, head, kHead) && std::memcmp(head + 1, "KTX 20", 6) == 0 && u32(12) == 145 && u32(20) == kEdge &&
               u32(24) == kEdge && u32(28) == 0 && std::max(u32(32), 1u) == count && u32(36) == 1 && u32(40) == kLevels && u32(44) == 0;
     for (uint32_t l = 0; l < count; ++l) {
         RenderCore::KtxImage& img = layers[l];
@@ -1260,15 +1272,15 @@ static bool read_airfield_layers(const char* path, RenderCore::KtxImage* layers,
     for (uint32_t level = 0; ok && level < kLevels; ++level) {
         const uint32_t blocks = (std::max(kEdge >> level, 1u) + 3) / 4;
         const size_t bytes = static_cast<size_t>(blocks) * blocks * 16;
-        ok = u64(80 + 24 * level + 8) == count * bytes && std::fseek(f, static_cast<long>(u64(80 + 24 * level)), SEEK_SET) == 0;
+        const uint64_t at = u64(80 + 24 * level);
+        ok = u64(80 + 24 * level + 8) == count * bytes;
         for (uint32_t l = 0; l < count; ++l) {
             RenderCore::KtxImage& img = layers[l];
             img.mipByteOffsets.push_back(img.pixels.size());
             img.pixels.resize(img.pixels.size() + bytes);
-            ok = ok && std::fread(img.pixels.data() + img.mipByteOffsets.back(), 1, bytes, f) == bytes;
+            ok = ok && readAt(at + l * static_cast<uint64_t>(bytes), img.pixels.data() + img.mipByteOffsets.back(), bytes);
         }
     }
-    std::fclose(f);
     if (!ok) vlog("AIRFIELD: an airfield KTX2 is not the expected 4096 BC7 file.");
     return ok;
 }
@@ -1340,7 +1352,9 @@ void import_concrete_detail(TerrainIsland* s) {
     }
     // TERRAIN-BIOME: the mission's biome names its own cliff rock pair; a mission that wants another pair than the resident one re-imports.
     const std::string biomeRock = g_terrainBiomeCliffAh.empty() ? std::string() : g_terrainBiomeCliffAh + "|" + g_terrainBiomeCliffNra;
-    bool worn = mc2airfield::active();   // AIRFIELD-WORN: mc2_01's own pad/road pair; part of the re-import key
+    // AIRFIELD-WORN: the worn pad/road pair, on every mission; part of the re-import key. A mod's own concrete or road wins over it.
+    bool worn = mc2::options::wornLook() && !LookupModOwner("data/terrain_layers/concrete_detail_pad.ktx2") &&
+                !LookupModOwner("data/terrain_layers/concrete_detail_road.ktx2");
     const std::string request = worn ? biomeRock + "|worn" : biomeRock;
     if (s->concreteDetailTried && s->concreteDetailRockRequest != request) s->concreteDetailTried = false;
     if (s->concreteDetailTried) return;
@@ -1354,8 +1368,11 @@ void import_concrete_detail(TerrainIsland* s) {
     static const char* const kWornExtra[5] = {"data/terrain_layers/concrete_detail_old_worn.ktx2", "data/terrain_layers/concrete_detail_broken_worn.ktx2",
                                              "data/terrain_layers/concrete_detail_grass_worn.ktx2", "data/terrain_layers/concrete_detail_silt_worn.ktx2",
                                              "data/terrain_layers/concrete_detail_stone_worn.ktx2"};
+    static const char* const kStockRockFiles[2] = {"data/terrain_layers/cliff_rock_ah.ktx2", "data/terrain_layers/cliff_rock_nra.ktx2"};
+    const char* kRockFiles[2] = {biomeRock.empty() ? kStockRockFiles[0] : g_terrainBiomeCliffAh.c_str(),
+                                 biomeRock.empty() ? kStockRockFiles[1] : g_terrainBiomeCliffNra.c_str()};
     // The worn set is one array of nine layers (pad, road, rock pair, cracked, broken, grass, silt, stone): all of it or today's look.
-    if (worn && !concrete_bc7_array({kWorn[0], kWorn[1], "data/terrain_layers/cliff_rock_ah.ktx2", "data/terrain_layers/cliff_rock_nra.ktx2",
+    if (worn && !concrete_bc7_array({kWorn[0], kWorn[1], kRockFiles[0], kRockFiles[1],   // the mission's own rock: another size = today's look
                                      kWornExtra[0], kWornExtra[1], kWornExtra[2], kWornExtra[3], kWornExtra[4]})) {
         vlog("AIRFIELD_WORN: a layer file (data/terrain_layers/concrete_detail_*_worn.ktx2) is missing or unusable: off.");
         worn = false;
@@ -1375,9 +1392,6 @@ void import_concrete_detail(TerrainIsland* s) {
     }
     if (worn) kFiles = kWorn;
     s->concreteDetailPendingWorn = worn;
-    static const char* const kStockRockFiles[2] = {"data/terrain_layers/cliff_rock_ah.ktx2", "data/terrain_layers/cliff_rock_nra.ktx2"};
-    const char* kRockFiles[2] = {biomeRock.empty() ? kStockRockFiles[0] : g_terrainBiomeCliffAh.c_str(),
-                                 biomeRock.empty() ? kStockRockFiles[1] : g_terrainBiomeCliffNra.c_str()};
     // Preferred: one BC7 array holding every layer's authored mip chain, uploaded as-is (no decode, no runtime mips).
     // A layer that is not BC7 with a full chain at the first layer's size (a mod file) sends the whole set down the decode path below.
     {

@@ -133,6 +133,7 @@ void Mover::initOptimalCells (long numIncrements) {
 
 // A mover occupies a door of its own movement layer only while it is on the ground.
 static bool DoorBlockerCounts(MoverPtr mover, int moveLevel) {
+	if (!mover || !mover->getExists()) return false;
 	return mc2::moverBlocksLayer(mover->getMoveLevel() == 2, mover->isJumping(), moveLevel == 2);
 }
 
@@ -220,6 +221,7 @@ void PlaceStationaryMovers (MoveMap* map) {
 	long numMovers = ObjectManager->getNumMovers();
 	for (long i = 0; i < numMovers; i++) {
 		MoverPtr mover = ObjectManager->getMover(i);
+		if (!mover || !mover->getExists()) continue;
 		if (mc2::moverBlocksLayer(mover->getMoveLevel() == 2, mover->isJumping(), mapIsAir) && (mover->getObjectClass() != ELEMENTAL) && (mover->getWatchID() != map->moverWID) && (mover->getWatchID() != RamObjectWID) && !mover->isDisabled()) {
 			int cellRow = 0, cellCol = 0;
 			mover->getCellPosition(cellRow, cellCol);

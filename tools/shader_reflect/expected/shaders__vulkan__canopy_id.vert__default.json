@@ -36,7 +36,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_60"
+          "type": "_63"
         }
       ],
       "name": "slots",
@@ -55,7 +55,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_71"
+          "type": "_74"
         }
       ],
       "name": "trees",
@@ -230,7 +230,7 @@
           "name": "albedoExtent",
           "offset": 160,
           "row_major": false,
-          "type": "_876"
+          "type": "_534"
         }
       ],
       "name": "ColorFrameUBO_std140",

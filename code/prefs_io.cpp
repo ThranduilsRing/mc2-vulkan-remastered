@@ -112,7 +112,10 @@ int CPrefs::load(mc2::czstring name) {
     path.init("./", name, ".cfg");
     loadedDefault_ = S_stricmp(name, "options") == 0;
     const char* namePath = path;
-    sourceText_ = mc2::options::cfg::readTextFile(mc2::net::userFile(namePath).c_str());
+    auto source = mc2::options::cfg::readForUpdate(mc2::net::userFile(namePath).c_str());
+    readFailed_ = !source;
+    if (readFailed_) return -1;
+    sourceText_ = std::move(*source);
     static_cast<mc2::options::Preferences&>(*this) = mc2::options::Preferences{};
     gameRules = mc2::rules::newCampaignDefaults();   // no stored rules: a new campaign starts from the Magic packs
     applyModRuleDefaults(gameRules);                 // then the mods' rule defaults; the player's own stored keys below win
@@ -148,7 +151,8 @@ int CPrefs::load(mc2::czstring name) {
     // Settings from before the new trees do not know their row: decide it once from the card. The next save writes both rows, also when switched off.
     if (mc2::options::autoquality::startsWithNewTrees(mc2::options::g_device) && !gos_UnattendedRunRequested() && !mc2::gate::get<"MC2_SMOKE_MODE">() &&
         !mc2::options::cfg::get(sourceText_, "RestoredLeaves")) {
-        render.updatedTrees = render.restoredLeaves = true;
+        if (!mc2::options::cfg::get(sourceText_, "UpdatedTrees")) render.updatedTrees = true;
+        render.restoredLeaves = render.updatedTrees;
         std::erase_if(loadedValues_, [](const auto& v) { return v.key == "UpdatedTrees" || v.key == "RestoredLeaves"; });
     }
     // Ground grass starts on the same cards, decided once the same way.
@@ -260,6 +264,7 @@ std::expected<void, int> CPrefs::restore(const CPrefs& opened) {
 }
 
 std::expected<void, int> CPrefs::writeText(std::string text) {
+    if (readFailed_) return std::unexpected(-1);
     // Stage beside options.cfg, then one same-directory replace: there is never a moment with no options.cfg, and a failure leaves it untouched.
     // options.cfg.old is a best-effort copy of the file about to be replaced. State advances only after the replace took.
     const auto current = mc2::net::userFile("options.cfg");

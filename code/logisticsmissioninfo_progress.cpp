@@ -345,13 +345,8 @@ void LogisticsMissionInfo::setSingleMission( mc2::czstring missionFileName )
 
 	readMissionInfo( missionFile, pInfo );
 
-	float fTmp;
-	long result = missionFile.readIdFloat( "DropWeightLimit", fTmp );
-	pInfo->dropWeight = fTmp;
-
-	result = missionFile.readIdLong("AdditionalCBills", pInfo->additionalCBills );
-	if ( result != NO_ERR || !pInfo->additionalCBills )
-		pInfo->additionalCBills = 1200 * fTmp + 100000;
+	if ( !pInfo->additionalCBills )
+		pInfo->additionalCBills = 1200 * pInfo->dropWeight + 100000;
 	CBills = pInfo->additionalCBills;
 	creditedAllowance = 0;
 	
@@ -528,7 +523,15 @@ void LogisticsMissionInfo::setMissionComplete( bool pay )
 
 	if ( currentStage < groupCount )
 	{
-		currentMissionName = groups[currentStage].mission(currentMission)->fileName;
+		auto& group = groups[currentStage];
+		// Check after the reveal, including the first mission of a new group.
+		if ( group.mission(currentMission)->hidden )
+		{
+			const auto open = std::ranges::find_if( group.infos, []( const auto& m ) { return !m->hidden && !m->completed; } );
+			if ( open != group.infos.end() )
+				currentMission = static_cast<long>( open - group.infos.begin() );
+		}
+		currentMissionName = group.mission(currentMission)->fileName;
 	}
 }
 

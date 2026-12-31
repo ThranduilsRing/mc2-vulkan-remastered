@@ -24,7 +24,8 @@ bool enabled();                       // MC2_PILOT_MODE
 bool pilotOnly();                     // the "Pilot only" game rule is in force: one mech from start to end, no commander view (never in a match)
 unsigned long onlySeatWatchId();      // pilot only: the watch id of the mech being driven (a save names it), else 0
 void setLoadedSeat(unsigned long wid);   // a load found the seat in its save (0 = the save names none)
-bool ordersLocked();                  // pilotOnly() and the force has a mech to drive: the tactical selection, orders and hotkeys (all but Esc) are off
+bool ordersLocked();                  // pilotOnly() and the force has a mech to drive: the tactical selection, orders and hotkeys (all but Pause) are off
+void setCameraTime(float alpha, int pendingTicks);   // before the frame part: how far the frame stands into the latest step; ticks still to run in this frame
 void sampleFrameInput();              // once per render frame: held keys + pointer into the pending input
 void simTickBegin();                  // once per sim tick, before the movers update: applies possess/release/view requests
 bool isPossessed(const BattleMech* m);
@@ -41,7 +42,7 @@ bool drawReadsLiveSim();              // Main, once per frame before the early k
 void setMenuOpen(bool open);       // the in-mission menu (pause) is open: the pilot yields keys, mouse and screen
 bool menuOpen();
 void noteMenuPointer(std::string_view what, float mx, float my, int hit, float x0, float y0, float x1, float y1);   // trace only: pointer position and hit button inside the menu / confirm dialog
-bool commandKeyPasses(bool isEscape);   // a stock command-table key reaches the tactical handler: always in tactical view, only Esc (the menu) in a pilot view, everything while the menu is open
+bool commandKeyPasses(bool isPause);   // The configured Pause command also works while driving.
 void noteStockMouseDropped();      // the stock GUI was denied a pointer event this frame (trace only)
 bool stockMouseReaches();           // false while the pilot view owns the pointer
 bool hidesGui();                   // pilot view owns the screen: the tactical GUI and command bar are hidden

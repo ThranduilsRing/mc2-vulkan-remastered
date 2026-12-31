@@ -18,6 +18,10 @@ MainMenu.cpp			: Implementation of the MainMenu component.
 #include "career_preview.h"
 #include "career_dialog.h"
 #include "mods_window.h"
+#include "menu_window.h"
+#include "optionsarea.h"
+#include "../gui/PlayerChrome.h"
+#include "../gui/sound.h"
 #include "update_check.h"
 #include "coop_page.h"
 #include "prewarm.h"
@@ -37,6 +41,7 @@ MainMenu.cpp			: Implementation of the MainMenu component.
 #include <cstdlib>
 #include <cstring>
 #include <format>
+#include <utility>
 #include"multplyr.h"
 
 #include"prefs.h"
@@ -326,6 +331,8 @@ constexpr int MM_MSG_ENCYCLOPEDIA = 96;
 constexpr int MM_MSG_EXIT = 97;
 constexpr int MM_MSG_SINGLE_MISSION = 98;
 constexpr int MM_MSG_LEGAL = 99;
+constexpr int MM_MSG_MODS = 101;
+constexpr int MM_MSG_UPDATE = 102;
 
 extern volatile bool mc2IsInMouseTimer;
 extern volatile bool mc2IsInDisplayBackBuffer;
@@ -340,6 +347,80 @@ extern void (*AsynFunc)(RECT& WinRect,DDSURFACEDESC2& mouseSurfaceDesc );
 extern bool bInvokeOptionsScreenFlag;
 bool	MainMenu::bDrawMechlopedia = false;;
 bool	MainMenu::bLoadShown = false;
+
+static bool suppressMenuUpdate = false;   // set by a window drawn this frame, cleared at the start of the next render
+
+mcui::MenuWindow::MenuWindow(const char* title, float width)
+{
+    suppressMenuUpdate = true;
+    const auto* v = ImGui::GetMainViewport();
+    const float scale = std::max(1.f, v->WorkSize.y / 1080.f);
+    ImGui::PushFont(static_cast<ImFont*>(GuiRuntime::FindUiFont("agency", static_cast<int>(18 * scale))));
+    ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(255, 138, 13, 255));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32_BLACK);
+    ImGui::PushStyleColor(ImGuiCol_Button, 0u);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, 0u);
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, 0u);
+    ImGui::PushStyleColor(ImGuiCol_Header, IM_COL32(61, 33, 0, 255));
+    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, IM_COL32(87, 46, 0, 255));
+    ImGui::PushStyleColor(ImGuiCol_PlotHistogram, IM_COL32(168, 90, 8, 255));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10 * scale, 5 * scale));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18 * scale, 14 * scale));
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoSavedSettings;
+    if (width > 0) {
+        const float w = std::min(width * ImGui::GetFontSize() / 18.f, v->WorkSize.x * .94f);
+        ImGui::SetNextWindowPos({v->WorkPos.x + v->WorkSize.x * .5f, v->WorkPos.y + v->WorkSize.y * .5f}, ImGuiCond_Always, {.5f, .5f});
+        ImGui::SetNextWindowSizeConstraints({w, 0}, {w, v->WorkSize.y * .94f});
+        flags |= ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove;
+    } else {
+        // Leave room for the Mods checkboxes even with enlarged interface text.
+        const float w = std::min(16 * ImGui::GetFontSize() + 36 * scale, v->WorkSize.x * .94f);
+        ImGui::SetNextWindowSizeConstraints({w, 0}, {v->WorkSize.x, v->WorkSize.y});
+        ImGui::SetNextWindowSize({std::max(w, v->WorkSize.x * .42f), v->WorkSize.y * .7f}, ImGuiCond_Appearing);
+        ImGui::SetNextWindowPos({v->WorkPos.x + v->WorkSize.x * .5f, v->WorkPos.y + v->WorkSize.y * .5f}, ImGuiCond_Appearing, {.5f, .5f});
+    }
+    ImGui::Begin(title, nullptr, flags);
+    const auto p = ImGui::GetWindowPos(), z = ImGui::GetWindowSize();
+    mc2::chrome::panel({p.x, p.y, z.x, z.y}, ImGui::GetWindowDrawList());
+    ImGui::TextUnformatted(title);
+}
+
+mcui::MenuWindow::~MenuWindow()
+{
+    ImGui::End();
+    ImGui::PopStyleVar(4);
+    ImGui::PopStyleColor(8);
+    ImGui::PopFont();
+}
+
+bool mcui::menuButton(const char* label) { return button(label, {}); }
+
+// The rows of the menu list. UPDATE joins them, above EXIT, while there is one to show; the others then move closer together.
+static void layoutMenuRows(MainMenu& menu, const std::string& update, bool title)
+{
+    static constexpr const char* kRows[] = {"start_new_campaign", "load_game", "save_game", "multiplayer", "skirmish", "options",
+        "encyclopedia", "mods", "return_to_game", "editor", "update", "exit"};
+    const std::string page = "game.mcl_mm.button.";
+    // Mods are chosen on the title menu only, not over a running campaign.
+    menu.setDefsElementDisabled(page + "mods", !title);
+    menu.setDefsElementHelpReason(page + "mods", title ? "Switch mods on or off and import campaigns." : "Return to the title menu to change mods.");
+    menu.setDefsElementHelpReason(page + "update", "A new version is ready to download.");
+    menu.setDefsElementVisible(page + "update", !update.empty());
+    if (!update.empty()) {
+        menu.setDefsElementText(page + "update", update);
+        menu.setDefsElementTextColor(page + "update", 0xffffffff);
+    }
+    const int count = update.empty() ? 11 : 12, height = update.empty() ? 28 : 26;
+    int row = 0;
+    for (const char* name : kRows) {
+        if (update.empty() && std::string_view(name) == "update") continue;
+        const int y = 122 + ((365 - height) * row++ + (count - 1) / 2) / (count - 1);   // the frame's opening: 122..487
+        menu.setDefsElementRect(page + name, 274, y, 256, height);
+        menu.setDefsElementRect(page + name, 274, y, 256, height, true);
+    }
+}
 
 void SplashIntro::init()
 {
@@ -518,6 +599,8 @@ void MainMenu::end()
 	bHostLeftDlg = 0;
 	mc2::career::closePreview();   // leaving the menu always closes the preview window
 	mc2::modsmenu::closeWindow();
+	mc2::update::menu::setWindowOpen(false);
+	suppressMenuUpdate = false;
 
 }
 
@@ -531,28 +614,43 @@ void MainMenu::setDrawBackground( bool bNewDrawBackground )
 }
 
 // The mod layers a campaign save was made under (mounted in this session before it loads).
-static PlayerFrontEnd::ModLayers saveLayers( FitIniFile& file )
+static PlayerFrontEnd::ModLayers saveLayers( FitIniFile& file, mc2::rules::GameRules rules )
 {
-	char mod[256] = {}, deps[1024] = {};
-	const bool recorded = file.seekBlock( "General" ) == NO_ERR && file.readIdString( "ActiveMod", mod, sizeof(mod) - 1 ) == NO_ERR &&
-		file.readIdString( "ModDeps", deps, sizeof(deps) - 1 ) == NO_ERR;
+	char mod[256] = {}, deps[2048] = {};
+	const bool recorded = file.seekBlock( "General" ) == NO_ERR && file.readIdString( "ActiveMod", mod, sizeof(mod) ) == NO_ERR &&
+		file.readIdString( "ModDeps", deps, sizeof(deps) ) == NO_ERR;
 	// An older save names its packs only through the legacy rules migration (no Mods key): load it under the layers those rules need.
-	const auto rules = mc2::rules::readFit( file, mc2::rules::legacyCampaignMods );
+	mc2::rules::migrateLegacyMods( rules, mc2::rules::legacyCampaignMods() );
 	return { PlayerFrontEnd::saveLoadMod( recorded, mod, PlayerFrontEnd::activeModId() ),
 		mc2::mods::dependencies( PlayerFrontEnd::loadModField( deps ), rules.mods, mc2::mods::catalogue( "mods" ) ) };
 }
 
 static std::expected<void, long> loadCampaignSave(FitIniFile& file, Mechlopedia*& mechlopedia)
 {
-	const auto layers = saveLayers(file);
-	// A campaign whose declared packs are not all installed starts or resumes incomplete (the mount skips them): refuse before anything is mounted.
-	if (!layers.mod.empty())
-		if (auto missing = mc2::mods::missingNeed("mods", layers.mod); !missing.empty())
-		{
-			MC2_LOG(Io, Error, "campaign save: campaign '{}' needs pack '{}', which is not installed; refusing the load, the save is unchanged", layers.mod, missing);
-			missingPackName() = std::move(missing);
-			return std::unexpected(CAMPAIGN_SAVE_PACK_MISSING);
-		}
+	const auto recordedRules = mc2::rules::readFit(file);
+	const auto layers = saveLayers(file, recordedRules);
+	// Old saves inherit the current defaults. Only check explicitly recorded add-ons.
+	auto missingPack = []( const std::string& id ) {
+		std::error_code ec;
+		const auto dir = std::filesystem::path("mods") / id;
+		bool marked = false;
+		if ( !std::filesystem::is_directory(dir, ec) || !mc2::mods::markerPayloadThere(dir, "paks", marked) ) return id;
+		return mc2::mods::missingNeed("mods", id);
+	};
+	std::string missing;
+	if ( !layers.mod.empty() ) missing = missingPack(layers.mod);
+	for ( const auto& id : mc2::mods::split(recordedRules.mods) )
+	{
+		if ( !missing.empty() ) break;
+		if ( id.starts_with('@') || mc2::mods::autoPack(id) || mc2::mods::compatBase(id) || mc2::mods::looksOnly(id) || id == "compat-core" ) continue;
+		missing = missingPack(id);
+	}
+	if ( !missing.empty() )
+	{
+		MC2_LOG(Io, Error, "campaign save: missing pack '{}', refusing the load", missing);
+		missingPackName() = std::move(missing);
+		return std::unexpected(CAMPAIGN_SAVE_PACK_MISSING);
+	}
 	const PlayerFrontEnd::ModLayers previous{PlayerFrontEnd::activeModId(), PlayerFrontEnd::activeModDeps()};
 	const ModSwitchLoad load("save_load.mount");
 	if (layers != previous)
@@ -574,6 +672,16 @@ static std::expected<void, long> loadCampaignSave(FitIniFile& file, Mechlopedia*
 	}
 	modSwitchStage("save_load.campaign");
 	const auto loaded = LogisticsData::instance->load(file);
+	if ( loaded && LogisticsData::instance->career.active() && !mc2::rules_switch::state().repairLoad )
+	{
+		// A copy must not inherit another company's local hub or quicksave slot.
+		auto& data = *LogisticsData::instance;
+		if ( !mc2::career::ownsSaveSlot( file.getFilename(), data.careerSaveFile() ) )
+		{
+			data.career.saveName.clear();
+			data.hubSavePath();
+		}
+	}
 	if (loaded) mc2::career::previewNotice().clear();
 	return loaded;
 }
@@ -659,6 +767,12 @@ int	MainMenu::handleMessage( unsigned long what, unsigned long who )
 		case 100:
             game_editor::enter(true);
             return 1;
+		case MM_MSG_MODS:
+			if ( bDrawBackground ) mc2::modsmenu::openWindow();
+			return 1;
+		case MM_MSG_UPDATE:
+			mc2::update::menu::setWindowOpen(true);
+			return 1;
 		case MM_MSG_NEW_CAMPAIGN:
 			if ( MPlayer )
 			{
@@ -909,7 +1023,7 @@ void MainMenu::update()
         }
         return;
     }
-    if (coopOpen || mc2::modsmenu::suppressMenuUpdate()) return;
+    if (coopOpen || suppressMenuUpdate) return;
     if (LogisticsData::instance && LogisticsData::instance->careerTrip && !introMovie && !bHostLeftDlg &&
         (mc2::career::returnsNow(LogisticsData::instance->careerTrip, bDrawBackground) || (tripEntryDrawn && CareerDialog::entryClicked(*this))))
     {
@@ -951,15 +1065,16 @@ void MainMenu::update()
 			mc2::rules_switch::state().repairLoad = false;
 			file.close();
 		}
-		std::error_code removeError;
-		std::filesystem::remove( name, removeError );   // scratch: never left in the Load list
 		if ( loaded )
 		{
+			std::error_code removeError;
+			std::filesystem::remove( name, removeError );
 			LogisticsData::instance->noteRulesSwitch();
 			status = missionEntryStatus();
 		}
 		else
-			showCampaignRefusal( bHostLeftDlg, "The rules could not be switched for this campaign; reload your last save." );
+			showCampaignRefusal( bHostLeftDlg, std::format( "The rules could not be switched. The recovery copy is {} in the save folder.",
+				std::filesystem::path( name ).filename().string() ).c_str() );
 		return;
 	}
 	// MC2_BOOT_LOAD_SAVE=<save .fit>: test hook. One-shot, same sequence as the Load dialog (mount the save's mod layers, then
@@ -1307,7 +1422,7 @@ void MainMenu::update()
 			auto* dialog = LogisticsSaveDialog::instance();
 			const std::string path = bSave ? dialog->saveTarget() : !dialog->getExternalPath().empty()
 				? dialog->getExternalPath() : dialog->savePathFor( dialog->getFileName() );
-			const char* name = path.size() < 1024 ? path.c_str() : "";
+			const char* name = path.c_str();
 
 			FitIniFile file;
 			if ( bSave )
@@ -1808,6 +1923,8 @@ static void menuShotLastDone(mc2::czstring, bool ok, int w, int h)
 void MainMenu::render()
 {
 	tripEntryDrawn = false;
+	layoutMenuRows(*this, bDrawBackground ? mc2::update::menu::buttonLabel() : std::string(), bDrawBackground);
+	const bool windowWasOpen = std::exchange(suppressMenuUpdate, false);
 	gos_SetUiCanvasActive( !introMovie );
     if (ImGui::GetCurrentContext()) ImGui::GetIO().MouseDrawCursor = true;
     // Dev capture: MC2_SCREENSHOT_AT_FRAME=-6 + MC2_SCREENSHOT_PATH=<stem> saves <stem>.menu1/.menu2/.menu3.tga on the
@@ -1845,12 +1962,15 @@ void MainMenu::render()
             stopDialogShown = true;
         }
     }
-    if (!introMovie && !bOptions && !bDrawMechlopedia && !coopOpen)
+    if (!introMovie && !bOptions && !bDrawMechlopedia && !coopOpen) {
+        if (windowWasOpen && ImGui::GetCurrentContext()) ImGui::BeginDisabled();   // credits links behind a menu window
         // Owner 11-15: the community/credits panel appears only once the real menu
         // does, i.e. after the splash logo animation (render() returns early until then).
         PlayerFrontEnd::drawMainMenu(bDrawBackground && !bLegal && !bRulesDlg && !mc2::career::previewOpen &&
                                      !bSave && !bLoad && !bLoadSingle && !bLoadCampaign &&
                                      (intro.allAnimObjectsDone() || introOver || bHostLeftDlg));
+        if (windowWasOpen && ImGui::GetCurrentContext()) ImGui::EndDisabled();
+    }
     if (!introMovie && bDrawBackground && !bOptions && !bDrawMechlopedia)
         if (coopOpen) mc2::coop_page::draw();
 	if (introMovie)
@@ -1983,13 +2103,13 @@ void MainMenu::render()
 		}
 		else if (bDrawBackground && !bLegal && !bRulesDlg && !bHostLeftDlg && !mc2::career::previewOpen && (intro.allAnimObjectsDone() || introOver))
 		{
+			if (mc2::update::menu::draw(!mc2::modsmenu::isOpen())) gos_TerminateApplication();
+			if (!suppressMenuUpdate) mc2::modsmenu::drawWindow();
 			if (mc2::career::previewEnabled() && CareerDialog::init())
 			{
 				CareerDialog::drawEntry(*this, textObjects[1].font.getTempHandle());
-				if (CareerDialog::entryClicked(*this)) CareerDialog::instance()->begin();
+				if (!suppressMenuUpdate && CareerDialog::entryClicked(*this)) CareerDialog::instance()->begin();
 			}
-			if (mc2::update::menu::draw(!mc2::modsmenu::isOpen())) gos_TerminateApplication();   // 1559: the update notice; true = its helper runs, quit
-			mc2::modsmenu::drawWindow();
 		}
 		const auto* button = getButton(MM_MSG_MULTIPLAYER);
 		float x = button ? button->globalLeft() : 0, y = button ? button->globalTop() : 0, w = button ? button->width() : 0, h = button ? button->height() : 0;

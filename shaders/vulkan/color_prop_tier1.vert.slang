@@ -24,6 +24,7 @@ struct StageOutput {
     [[vk::location(4)]] nointerpolation int vLayerOn;  // alpha-ON albedo array layer (-1 = none)
     [[vk::location(5)]] nointerpolation float2 vUvScale;  // FENCE-UVSCALE-1: this packet's uvScaleX/Y
     [[vk::location(6)]] float3 vWorldPos;
+    [[vk::location(7)]] float3 vRest;   // the unswayed place on the model: snow clumps stick to it
     [[vk::location(8)]] nointerpolation float3 vSunColor;
     [[vk::location(9)]] nointerpolation float4 vHighlight;
     [[vk::location(10)]] float3 vMaterialSeed;
@@ -145,6 +146,7 @@ float3 hotColorBaseLight(uint startV, float3 colouredSeed, bool lightsOut, float
 [shader("vertex")]
 StageOutput main(StageInput input, out float4 position : SV_Position) {
     StageOutput output = {};
+    output.vRest = input.a_position;
     uint instanceID = spirv_asm { result : $$uint = OpLoad builtin(InstanceIndex:uint) };
     uint drawID = spirv_asm {
         OpCapability DrawParameters;

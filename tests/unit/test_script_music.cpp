@@ -249,7 +249,9 @@ TEST_CASE("Match sound wiring: voice query and stop use the script clock only in
 	REQUIRE(clock != std::string::npos);
 	CHECK(query.find("if (mc2::net::active())") < clock);
 	CHECK(clock < query.find("else"));
-	CHECK(query.find("else") < query.find("ABLi_pushBoolean(soundSystem->isPlayingVoiceOver())"));
+	const auto solo = query.find("ABLi_pushBoolean(soundSystem->scriptVoiceBusy())");
+	REQUIRE(solo != std::string::npos);
+	CHECK(query.find("else") < solo);
 	checkScriptSoundBeforeDevice("code/ablmc2_camera.cpp", "void execStopVoiceOver",
 		"matchScriptVoice.stop()", "soundSystem->stopSupportSample");
 }

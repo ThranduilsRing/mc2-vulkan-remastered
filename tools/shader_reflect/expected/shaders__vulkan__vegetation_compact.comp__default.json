@@ -189,7 +189,7 @@
           "name": "P",
           "offset": 0,
           "row_major": false,
-          "type": "_602"
+          "type": "_606"
         }
       ],
       "name": "VegParams_std140",

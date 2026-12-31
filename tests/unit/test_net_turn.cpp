@@ -184,7 +184,10 @@ TEST_CASE("net turn a stale nonce is answered with a fresh signed request, refre
     REQUIRE(client.learn(guestActual, 30));
     exchangeControl(client, server, 31);
     REQUIRE(server.bindings == 1);
-    exchangeControl(client, server, 181000);
+    std::vector<Datagram> lost;
+    client.step(181000, lost);
+    REQUIRE_FALSE(lost.empty());
+    exchangeControl(client, server, 195000);   // renewal response after a 14 s outage
     CHECK(server.bindings == 2);
     server.staleNext = true;
     exchangeControl(client, server, 301000);

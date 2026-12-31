@@ -3,6 +3,7 @@
 // UiDefs: page scaling and per-element drawing.
 // Declared in UiDefs_internal.h.
 #include "UiDefs_internal.h"
+#include "ImageCrop.h"
 #include "../GuiRuntime/GraphicsPanelLayout.h"
 #include "../GameOS/gameos/tune_mode_state.h"
 #include "../mclib/ui_chrome_sheets.h"
@@ -242,20 +243,8 @@ static void textureUVs(UiElement& e, float& u1, float& v1, float& u2, float& v2)
     DWORD uvScale = 1;
     if (e.uvLegacySpace && e.textureNode && mc2::textures::ready())
         uvScale = mc2::textures::uvScale(e.textureNode);
-    if (uvScale < 1) uvScale = 1;
-
-    if (logicalWidth > 0 && logicalHeight > 0) {
-        const float effW = static_cast<float>(logicalWidth)  / static_cast<float>(uvScale);
-        const float effH = static_cast<float>(logicalHeight) / static_cast<float>(uvScale);
-        u1 = static_cast<float>(e.uvX) / effW;
-        v1 = static_cast<float>(e.uvY) / effH;
-        u2 = static_cast<float>(e.uvX + e.uvW) / effW;
-        v2 = static_cast<float>(e.uvY + e.uvH) / effH;
-        if (u2 > 1.0f) u2 = 1.0f;
-        if (v2 > 1.0f) v2 = 1.0f;
-        if (u1 > 1.0f) u1 = 1.0f;
-        if (v1 > 1.0f) v1 = 1.0f;
-    }
+    const auto uv = mc2::ui::cropUvs({e.uvX, e.uvY, e.uvW, e.uvH}, logicalWidth, logicalHeight, static_cast<int>(uvScale), e.uvSheet);
+    u1 = uv.u1; v1 = uv.v1; u2 = uv.u2; v2 = uv.v2;
 }
 
 void drawUiRectElement(const FRect& r, unsigned int color, bool filled)

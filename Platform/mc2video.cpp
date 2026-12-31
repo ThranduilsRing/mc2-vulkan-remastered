@@ -201,6 +201,7 @@ struct VideoSession {
     int              aOutChannels = 0;
     uint8_t*         aPCM = nullptr;
     size_t           aPCMBytes = 0;
+    int              pcmOffset = 0, pcmRemaining = 0;
     bool             audioStreamStarted = false;
     bool             audioEOF = false;
     bool             audioFlushing = false;
@@ -242,6 +243,7 @@ static void rewindAudio(VideoSession* s)
     if (s->aCodec) avcodec_flush_buffers(s->aCodec);
     if (s->swr) { swr_close(s->swr); swr_init(s->swr); }
     s->audioFramesQueued = 0;
+    s->pcmOffset = s->pcmRemaining = 0;
     s->silenceFrames = 0;
     s->audioFrameHeld = false;
     s->audioOrigin = 0.0;
@@ -678,6 +680,17 @@ static void bufferAudio(VideoSession* s, VideoDecodeBudget& budget)
     }
     auto* snd = reinterpret_cast<SoundSystem*>(soundSystem);
     while (s->audioFramesQueued - snd->videoPCMSamplesConsumed() < s->aOutRate / 2) {
+        // Below half a second queued, one more second always fits the two-second ring.
+        // Drain the converted block before another decode can overwrite it.
+        if (s->pcmRemaining > 0) {
+            const int n = std::min(s->pcmRemaining, s->aOutRate);
+            snd->pushVideoPCMSamples(reinterpret_cast<const int16_t*>(s->aPCM)
+                + static_cast<size_t>(s->pcmOffset) * s->aOutChannels, n);
+            s->pcmOffset += n;
+            s->pcmRemaining -= n;
+            s->audioFramesQueued += n;
+            continue;
+        }
         if (!budget.take()) return;
         if (s->silenceFrames > 0) {
             const int frames = static_cast<int>(std::min<int64_t>(s->silenceFrames, 4096));
@@ -728,13 +741,13 @@ static void bufferAudio(VideoSession* s, VideoDecodeBudget& budget)
                 for (int i = 0; i < frames * s->aOutChannels; ++i)
                     samples[i] = static_cast<int16_t>(samples[i] * gain);
             }
-            snd->pushVideoPCMSamples(reinterpret_cast<int16_t*>(pcm), frames);
+            s->pcmOffset = 0;
+            s->pcmRemaining = frames;
             if (frames > 0 && s->audioFramesQueued == 0) {
                 startup_phase("first_audio_queued");
                 VIDEO_LOG("audio samples submitted: path={} frames={:d} rate={:d} ch={:d}", mc2::fmt::safe(s->aFmt->url),
                           mc2::fmt::as_i32(frames), mc2::fmt::as_i32(s->aOutRate), mc2::fmt::as_i32(s->aOutChannels));
             }
-            s->audioFramesQueued += frames;
             if (draining && frames == 0) { s->audioEOF = true; return; }
             continue;
         }

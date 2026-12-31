@@ -127,18 +127,19 @@ GrassOut main(uint vertexID : SV_VulkanVertexID, uint instanceID : SV_VulkanInst
     bool weed = dry && kind == 5u, dead = weed && frac(i.seed * 7.13) > 0.50;
     bool tallStalk = dry && !twig && !weed && !fern && !cover && (kind == 3u ? blade < 1u + uint(brushHash(i.seed, 75u) * 2.6) : blade == 0u && frac(i.seed * 23.7) < 0.45);
     float d = max(distance(i.pos, D.cam.xyz), 1.0);
-    float dj = grassClassDistance(i.pos, i.seed, D.cam.xyz);
+    float dj = grassClassDistance(i.pos, i.seed, D.cam.xyz) * (dry ? plantNearScale(kind) : 1.0);
     // 0 at the near side of a class, 1 where the next class takes over.
     float morph = cls == 2u ? 0.0 : saturate((dj / (cls == 0u ? kGrassMidWU : kGrassFarWU) - 0.7) / 0.3);
     float wide = cls == 0u ? lerp(1.0, kGrassWideMid, morph) : cls == 1u ? lerp(kGrassWideMid, kGrassWideFar, morph) : kGrassWideFar;
     if (cls != 2u && blade >= (cls == 0u ? 12u : 6u)) wide = (cls == 0u ? 1.0 : kGrassWideMid) * (1.0 - morph);
+    if (fern || cover) wide = plantWiden(kind, wide);   // widening strands keeps a meadow closed; a leaf becomes a plate
     float far = clamp(d / kGrassNearWU, 1.0, 2.6);                       // fewer survivors: each one is wider
     float height = i.scale * vegLodScale(i, D) * lerp(0.65, 1.0, grass);
     if (!dry && (i.atlasFrame & 8u) != 0u) height *= 1.0 - 0.12 * float(i.atlasFrame & 3u);   // lower under closed crowns
     // A clump is a dome: full height in the middle, half at the rim. Single flowering stalks stand well above it.
     if (weed) {   // four to fourteen blades of unequal length
         float own = brushHash(i.seed, blade + 80u);
-        height *= float(blade) < lerp(4.0, 14.0, brushHash(i.seed, 70u)) || cls != 0u ? lerp(0.35, 1.0, own) * (dead ? 0.8 : 1.0) : 0.0;
+        height *= float(blade) < lerp(4.0, 14.0, brushHash(i.seed, 70u)) ? lerp(0.35, 1.0, own) * (dead ? 0.8 : 1.0) : 0.0;
     } else if (dry) {
         float dome = sqrt(max(1.0 - reach * reach, 0.0)), own = brushHash(i.seed, blade + 80u);
         height *= tallStalk ? lerp(0.9, 1.7, own) : kind == 0u ? lerp(0.55, 1.35, dome) * lerp(0.60, 1.10, own)
@@ -170,7 +171,7 @@ GrassOut main(uint vertexID : SV_VulkanVertexID, uint instanceID : SV_VulkanInst
         s[3] = float4(s[3].xy + off, s[3].z * (1.0 - bend * 0.30), s[3].w * slim * 0.5);
     }
     // Beside the eye (a pilot, not the commander's camera) a leaf that turns its flat side to the camera is a plate: it lies as it grows.
-    float close = cls == 0u && (fern || cover) ? 1.0 - smoothstep(110.0, 260.0, d) : 0.0;
+    float close = cls == 0u && (fern || cover) ? 1.0 - (fern ? smoothstep(300.0, 560.0, d) : smoothstep(110.0, 260.0, d)) : 0.0;
     float3 plane = float3(0.0);
     if (fern || cover) height *= fern ? smoothstep(22.0, 120.0, d) : smoothstep(8.0, 45.0, d);   // 24 blades are too few for a plant that fills the view: none right at the eye
     if (twig) {
@@ -210,19 +211,20 @@ GrassOut main(uint vertexID : SV_VulkanVertexID, uint instanceID : SV_VulkanInst
             s[3] = float4(at + way * 1.10, top * 0.92, 0.003);
         }
     }
-    // Spine points that the next class does not have move onto its chord before the hand-over.
+    // A spine point that the next class does not have slides into the root before the hand-over, with its width, wind and direction:
+    // then both classes draw the same ribbon (on the chord it kept its own width and wind, and the blade jumped).
     float4 p, q;
     float t, sign_ = level + 1u == points ? -1.0 : 1.0;
     if (cls == 0u) {
-        float4 s1 = lerp(s[1], (s[0] + s[2]) * 0.5, morph);
+        float4 s1 = lerp(s[1], s[0], morph);
         p = level == 0u ? s[0] : level == 1u ? s1 : level == 2u ? s[2] : s[3];
-        q = level == 0u ? s1 : level == 1u ? s[2] : level == 2u ? s[3] : s[2];
-        t = float(level) / 3.0;
+        q = level == 0u ? lerp(s[1], s[2], morph) : level == 1u ? s[2] : level == 2u ? s[3] : s[2];
+        t = level == 1u ? (1.0 - morph) / 3.0 : float(level) / 3.0;
     } else if (cls == 1u) {
-        float4 s2 = lerp(s[2], lerp(s[0], s[3], 2.0 / 3.0), morph);
+        float4 s2 = lerp(s[2], s[0], morph);
         p = level == 0u ? s[0] : level == 1u ? s2 : s[3];
-        q = level == 0u ? s2 : level == 1u ? s[3] : s2;
-        t = level == 0u ? 0.0 : level == 1u ? 2.0 / 3.0 : 1.0;
+        q = level == 0u ? lerp(s[2], s[3], morph) : level == 1u ? s[3] : s2;
+        t = level == 0u ? 0.0 : level == 1u ? (1.0 - morph) * (2.0 / 3.0) : 1.0;
     } else {
         p = level == 0u ? s[0] : s[3];
         q = level == 0u ? s[3] : s[0];
@@ -253,14 +255,15 @@ GrassOut main(uint vertexID : SV_VulkanVertexID, uint instanceID : SV_VulkanInst
     // Thin blades let light through: their shadow stays short, about half of the height above the ground at every point.
     float3 slide = (groundN * dot(sun, groundN) - sun) / climb;
     slide *= min(1.0, 0.6 / max(length(slide), 1e-4));
-    float lift = max(dot(world - i.pos, groundN), 0.0);
+    float3 root = i.pos + float3(0.0, 0.0, weed ? 0.05 : 0.5);   // the ground itself: the placer sinks the feet by this much (VegetationAdapter.cpp)
+    float lift = max(dot(world - root, groundN), 0.0);
     float3 stem = twig ? float3(0.0) : float3(s[0].x * cy - s[0].y * sy, s[0].x * sy + s[0].y * cy, 0.0) * height;
     stem -= groundN * dot(stem, groundN);   // on a slope the shadow stays on the ground
-    float3 lie = world - i.pos - groundN * lift - stem + slide * lift;
+    float3 lie = world - root - groundN * lift - stem + slide * lift;
     lie *= min(1.0, 0.6 * lift / max(length(lie), 1e-4));
     float3 flat = along - groundN * dot(along, groundN) + slide * dot(along, groundN);
     across = dot(flat, flat) > 1e-6 ? normalize(cross(groundN, flat)) : float3(1.0, 0.0, 0.0);
-    world = i.pos + stem + lie;
+    world = root + stem + lie;
     // The sun is a disc: the way the light runs from the blade to the ground, long under a low sun, widens the shadow and pales it.
     float blur = lift / climb * 0.02, soft = half_ / max(half_ + blur, 1e-4);
     half_ += blur;

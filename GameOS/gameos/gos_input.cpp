@@ -365,8 +365,22 @@ static void stepGamepad(MouseInfo* mi) {
     int winW = 0, winH = 0;
     if (g_sdl_window) SDL_GetWindowSize(g_sdl_window, &winW, &winH);
     const float uiScale = winH > 0 ? static_cast<float>(winH) / 1080.0f : 1.0f;
-    gos::gamepad::synthesize(gos::gamepad::state(), gos::visual_capture::gameOwnsCamera, uiScale, dt, &s_padSynth, gos::gamepad::g_bindings);
-    if (gos::visual_capture::gameOwnsCamera || !gos::gamepad::state().connected) press = {};
+    auto pad = gos::gamepad::state();
+    const bool pilot = gos::visual_capture::gameOwnsCamera;
+    // A held pilot button must be released before it can act on the map or menu.
+    static gos::gamepad::State pilotHeld;
+    if (pilot) pilotHeld = pad;
+    else if (pad.id != pilotHeld.id) pilotHeld = {};
+    else {
+        pilotHeld.buttons &= pad.buttons;
+        pad.buttons &= ~pilotHeld.buttons;
+        if (pad.lt <= 0.5f) pilotHeld.lt = 0;
+        if (pad.rt <= 0.5f) pilotHeld.rt = 0;
+        if (pilotHeld.lt > 0.5f) pad.lt = 0;
+        if (pilotHeld.rt > 0.5f) pad.rt = 0;
+    }
+    gos::gamepad::synthesize(pad, pilot, uiScale, dt, &s_padSynth, gos::gamepad::g_bindings);
+    if (pilot || !pad.connected) press = {};
     else {
         s_padSynth.mouse[0] = press.sample(s_padSynth.mouse[0],
             frameWidth != Environment.drawableWidth || frameHeight != Environment.drawableHeight || ::gos_RendererResizePending());

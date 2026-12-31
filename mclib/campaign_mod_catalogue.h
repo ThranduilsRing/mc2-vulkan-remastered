@@ -1,6 +1,7 @@
 #pragma once
 #include "campaign_mods.h"
 #include "pak_zip.h"
+#include "Platform/DataPath.hpp"
 #include "../GameOS/gameos/load_scope.h"
 #include <filesystem>
 #include <fstream>
@@ -10,6 +11,7 @@ inline std::set<std::string> files(const std::filesystem::path& root, std::strin
     std::set<std::string> result;
     const auto [position, inserted] = visited.emplace(id);
     if (!inserted) return result;
+    addon.layers.emplace_back(id);
     const auto dir = root / id;
     std::ifstream stream(dir / "mod.json");
     auto json = nlohmann::json::parse(stream, nullptr, false);
@@ -103,19 +105,22 @@ inline bool markerPayloadThere(const std::filesystem::path& dir, const std::file
         return n.starts_with(prefix) && n.size() > prefix.size() && n.find_first_not_of("0123456789", prefix.size()) == std::string_view::npos;
     };
     std::error_code ec;
+    const auto present = [&](const std::filesystem::path& path) {
+        return std::filesystem::is_regular_file(mc2::platform::ResolveDataPath(path.generic_string()), ec);
+    };
     bool there = true;
     if (std::ifstream shared(dir / ".release-shared"); shared) {
         marked = true;
         for (std::string unit; shared >> unit; )
-            if (numbered(unit, "shared-") && !std::filesystem::is_regular_file(paks / (unit + ".mc2pak"), ec)) there = false;
+            if (numbered(unit, "shared-") && !present(paks / (unit + ".mc2pak"))) there = false;
     }
     if (std::ifstream packs(dir / ".release-packs"); packs) {
         marked = true;
         for (std::string name; packs >> name; ) {
             if (!name.ends_with(".mc2pak")) continue;
             name.resize(name.size() - 7);
-            if (name == "mod" || numbered(name, "mod-")) there &= std::filesystem::is_regular_file(dir / (name + ".mc2pak"), ec);
-            else if (name.starts_with("paks/shared-") || name == "paks/sound") there &= std::filesystem::is_regular_file(paks.parent_path() / (name + ".mc2pak"), ec);
+            if (name == "mod" || numbered(name, "mod-")) there &= present(dir / (name + ".mc2pak"));
+            else if (name.starts_with("paks/shared-") || name == "paks/sound") there &= present(paks.parent_path() / (name + ".mc2pak"));
         }
     }
     return there;
@@ -186,7 +191,6 @@ inline std::vector<Addon> catalogue(const std::filesystem::path& root) {
         auto keys = files(root, id, visited, addon);
         addon.units = addsUnits(json, keys);
         addon.files = std::move(keys);
-        addon.layers.assign(visited.begin(), visited.end());
         addon.base = type == "dependency";
         out.push_back(std::move(addon));
     }

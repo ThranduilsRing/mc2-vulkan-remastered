@@ -19,7 +19,7 @@ StageOutput main(float4 pixel:SV_Position) {
     GpuStaticPropInstance inst=trees[slot];
     uint prim=canopyPrimitive(raw);
     if (prim>=row.triangles) discard;
-    bool foliage=row.mode==1 || row.mode==2 || row.mode==5;
+    bool foliage=row.mode==1 || row.mode==2 || row.mode>=5;
     uint first=row.first+prim*3;
     uint3 idx=row.mode==0 ? uint3(original[first],original[first+1],original[first+2])
                           : uint3(stream[first],stream[first+1],stream[first+2]);
@@ -66,7 +66,14 @@ StageOutput main(float4 pixel:SV_Position) {
         float layer=float(tag&95u);
         tex=pictures.SampleLevel(float3(scan,layer),lod).rgb;
         // Solid blades store the ordinary sheet's LOD gain in the branch byte.
-        if (row.mode==5) tex*=float((tag>>16)&255u)/128.;
+        if (row.mode>=5) tex*=float((tag>>16)&255u)/128.;
+        if (row.mode==6) {
+            // The twig is brown, needles are darker at their foot, and no two in a row are quite alike.
+            float x=abs(scan.x-.5)*2.;
+            float twig=(1.-smoothstep(.10,.18,x*canopySprayWide(a.open)))*a.open;
+            tex*=lerp(1.,lerp(.72,1.14,x),a.open);
+            tex=lerp(tex,float3(.30,.23,.16),.65*twig);
+        }
         detail=pictures.SampleLevel(float3(scan,layer+32.),lod);
         float3 Ng=normalize(cross(wx,wy)+float3(1e-12));
         if(dot(Ng,V)<0) Ng=-Ng;
@@ -88,7 +95,7 @@ StageOutput main(float4 pixel:SV_Position) {
             tex=on?uAlbedoOn[k].SampleGrad(at,gx,gy).rgb:uAlbedo[k].SampleGrad(at,gx,gy).rgb;
     }
     float3 albedo=propDecodeColor(tex);
-    if (foliage && row.mode!=5) albedo*=tintLeaf(tag);
+    if (foliage && row.mode<5) albedo*=tintLeaf(tag);
     float snow=0.;
     float3 root=mc2ToRender(mul(float4(0,0,0,1),transpose(inst.modelMatrix)).xyz);
     float ground=groundSnow(root.xy);
@@ -156,7 +163,7 @@ StageOutput main(float4 pixel:SV_Position) {
     float3 rgb=propEncodeColor(linearRGB);
     rgb+=propEncodeColor(albedo)*propPoolLight(float3(1))+inst.aRGBHighlight.rgb*inst.aRGBHighlight.a;
     if ((inst.flags&128u)!=0) rgb*=lerp(inst.fogRGB.xyz,float3(1),snow);
-    float elevation=normalize(back?-vFrontNormalStuff:vFrontNormalStuff).z;
+    float elevation=normalize(back?-authored:authored).z;
     rgb*=1.0-uEnv.lightingParams.w*(0.10+0.12*max(elevation,0.0));
     rgb=lerp(rgb,uEnv.hemiSky.rgb*float3(0.72,0.79,0.88),uEnv.nightState.w*smoothstep(0.5,0.95,elevation)*0.55);
     StageOutput output;

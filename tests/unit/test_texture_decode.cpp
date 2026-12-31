@@ -1170,3 +1170,16 @@ TEST_CASE("Image loaders fail cleanly on truncated, zero-size and short-read TGA
     std::rewind(f);
     CHECK_FALSE(img.loadBMP(f));  // closes f
 }
+
+TEST_CASE("texture decode: a 256-colour TGA reads like its full-colour twin") {
+    std::vector<uint8_t> f(18, 0);
+    f[0] = 1; f[1] = f[2] = 1; f[5] = 2; f[7] = 24; f[12] = 2; f[14] = 1; f[16] = 8;   // one id byte, two colours, 2x1
+    f.insert(f.end(), {'x', 30, 20, 10, 60, 50, 40, 1, 0});
+    const auto t = mc2tex::decodeMemory(f.data(), f.size(), "pal.tga", gos_Texture_Solid, 0);
+    REQUIRE(t);
+    CHECK(t->pixels == std::vector<uint8_t>{40, 50, 60, 10, 20, 30});
+    f.back() = 2;   // an index past the palette
+    CHECK_FALSE(mc2tex::decodeMemory(f.data(), f.size(), "pal.tga", gos_Texture_Solid, 0));
+    f.pop_back();   // cut short
+    CHECK_FALSE(mc2tex::decodeMemory(f.data(), f.size(), "pal.tga", gos_Texture_Solid, 0));
+}

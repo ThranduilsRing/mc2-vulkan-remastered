@@ -17,7 +17,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_466"
+          "type": "_477"
         }
       ],
       "name": "inst",
@@ -167,7 +167,7 @@
           "name": "D",
           "offset": 0,
           "row_major": false,
-          "type": "_436"
+          "type": "_447"
         }
       ],
       "name": "VegDrawParams_std140",

@@ -29,7 +29,7 @@ namespace {
 std::string companySavePath( const std::string& name )
 {
 	FullPathFileName path;
-	path.init( savePath, name.c_str(), ".fit" );
+	path.init( savePath, name.c_str(), ".fit", true );
 	return std::string( path );
 }
 std::string companyQuickPath( const std::string& name ) { return std::string( savePath ) + PATH_SEPARATOR + name + ".ims"; }
@@ -53,6 +53,8 @@ const char* orderName( mc2::career::Order order )
 
 std::string LogisticsData::quickSavePath()
 {
+	// Never fall back to the stock quicksave when an imported company has no free slot.
+	if ( instance && !mc2::career::quickSaveAllowed( instance->career.active(), instance->hubSavePath() ) ) return {};
 	return companyQuickPath( instance ? mc2::career::quickSaveName( instance->career ) : std::string( mc2::career::stockQuickSave ) );
 }
 

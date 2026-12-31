@@ -816,6 +816,13 @@ glm::vec3 Mech3DAppearance::getWeaponNodePosition (long nodeId)
 			result.x = wp[0]; result.y = wp[1]; result.z = wp[2] - pv_.lift;
 			return result;
 		}
+		// Drawing only: the package names a bone this rig lacks (a torso gun of the BT2018 Catapult), so the shot is drawn from
+		// the centre torso instead of the ground between the feet.
+		if (!pv_.sim && mc2mechanim::GetImportedNodeWorld(static_cast<const void*>(mechShape), tKey, "weapon_centertorso",
+				static_cast<const float*>(glm::value_ptr(mechShape->GetShapeRec(0)->shapeToWorld)), wp, true)) {
+			result.x = wp[0]; result.y = wp[1]; result.z = wp[2] - pv_.lift;
+			return result;
+		}
 	}
 
    	glm::quat qRotation;
@@ -858,12 +865,27 @@ glm::vec3 Mech3DAppearance::getWeaponNodePosition (long nodeId)
 				if (id && id[0]) shapeNodes.emplace_back(id);
 			}
 			const auto has = [&](const std::string& n) { return mechShape->GetNodeNameId(n.c_str()) >= 0; };
-			const auto restPosition = [&](const std::string& n, glm::vec3& out) -> bool {
+			// The place of a node in the mech's own frame (x right, y up, z back). An imported model keeps every centre relative
+			// to its parent, a stock shape keeps both forms: adding up the relative ones to the root is right for either.
+			const auto framePosition = [&](const std::string& n, glm::vec3& out, bool& imported) -> bool {
 				const long idx = mechShape->GetNodeNameId(n.c_str());
 				if (idx < 0) return false;
 				const TG_ShapeRec* rec = mechShape->GetShapeRec(static_cast<int>(idx));
 				if (!rec || !rec->node || !rec->node->GetMyType()) return false;
-				out = rec->node->GetMyType()->GetNodeCenter();   // x right, y up, z back in the mech's own frame
+				out = glm::vec3(0.0f);
+				imported = rec->parentNode && rec->node->GetMyType()->GetNodeCenter() == rec->node->GetMyType()->GetRelativeNodeCenter();
+				for (int depth = 0; rec && rec->node && rec->node->GetMyType() && depth < 64; rec = rec->parentNode, ++depth)
+					out += rec->parentNode ? rec->node->GetMyType()->GetRelativeNodeCenter() : rec->node->GetMyType()->GetNodeCenter();
+				return true;
+			};
+			// Imported models may stand off their origin, so "behind the back plate" counts from their torso pivot.
+			glm::vec3 torso(0.0f);
+			bool importedTorso = false;
+			const float backShift = framePosition("joint_torso", torso, importedTorso) && importedTorso ? torso.z : 0.0f;
+			const auto restPosition = [&](const std::string& n, glm::vec3& out) -> bool {
+				bool unused = false;
+				if (!framePosition(n, out, unused)) return false;
+				out.z -= backShift;
 				return true;
 			};
 			const std::string placed = weaponNodePlace(authored, weaponNodes, shapeNodes, has, restPosition,

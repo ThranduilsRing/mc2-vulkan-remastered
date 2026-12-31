@@ -88,6 +88,11 @@ inline bool catalogNeedsRebuild(const CatalogBuild& built, bool purchaseAll) {
     return purchaseAll != built.purchaseAll && (purchaseAll ? built.leftOut : built.addedByPurchaseAll);
 }
 
+// The company's mechs need this pack: it is one of their packs, or the one that switches such a pack on and off.
+template <class Owned, class Managed> bool companyNeedsPack(const Owned& owned, std::string_view id, const Managed& managed) {
+    for (const auto& pack : owned) if (samePack(pack, id) || managed.contains(pack)) return true;
+    return false;
+}
 inline bool packAgrees(const Candidate& c, const Saved& s) { return !s.pack || s.pack->empty() || samePack(c.pack, *s.pack); }
 
 // 1. the saved variant of the saved chassis (pack and designer flag preferred, neither required);

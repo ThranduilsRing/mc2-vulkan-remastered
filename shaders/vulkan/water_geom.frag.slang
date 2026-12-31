@@ -330,6 +330,7 @@ float4 bakedReflection(float3 origin, float3 ray) {
 #define RF_PLANE uH_heights   // 1093: the river flow follows the open-sea field in the height buffer
 #include "include/river_flow.slang"
 #include "include/water_shallow.slang"
+#include "include/water_calm.slang"
 #include "include/water_atoll.slang"    // the atoll sea of a map (value 5 with F.hazeHorizon.w > 0)
 
 // ---- glsl-studies ports (MIT, shaders/PROVENANCE): constants and maths verbatim, lengths rescaled to world units ----
@@ -1073,6 +1074,11 @@ void main([[vk::location(0)]] float4 Color,
                 bankDir = dot(bankDir, river.dir) < 0.0 ? -bankDir : bankDir;   // the way along the bank is the flow's, never the shore's guess
                 waveSlope = lerp(waveSlope, rfRippleSlope(WorldPos.xy, river, bankDir, riverBank, riverStrength, time, footprint) + 0.15 * wind.slope, river.mask);
                 riverFlow = river.dir; riverAmt = river.mask;
+            }
+            if (!atoll && openSea < 1.0) {   // 1091: lakes lie still. The sea's wind waves drew short light and dark streaks all over them; a river keeps a little more
+                const float calm = waterCalm(openSea, river.mask, atoll);
+                waveSlope *= calm;
+                wind.slope *= calm; wind.seen *= calm * calm; wind.lost *= calm * calm;
             }
         }
         if (atoll) {

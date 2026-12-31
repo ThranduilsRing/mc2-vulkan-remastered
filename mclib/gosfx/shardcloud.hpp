@@ -84,6 +84,7 @@ namespace gosFX
 
 		using Specification = ShardCloud__Specification;
 		using Particle = ShardCloud__Particle;
+		static inline float cockpitNearDistance = 0.0f;  // world units, zero outside the cockpit
 
 		static constexpr int
 			ParticleSize =

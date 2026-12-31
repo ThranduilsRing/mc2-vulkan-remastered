@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "../include/terrain_clutter_world.h"
+#include "terrain_diagonal.h"
 
 namespace mc2::stones {
 inline constexpr int kMaxMeshes = 64, kLods = 3;   // meshes of one set, levels of one mesh
@@ -117,9 +118,12 @@ struct Land {
         const float fx = std::clamp((x + half) / spacing, 0.0f, float(side - 1) - 0.001f), fy = std::clamp((half - y) / spacing, 0.0f, float(side - 1) - 0.001f);
         const int i = int(fx), j = int(fy);
         const float u = fx - float(i), v = fy - float(j);
-        const float a = h[j * side + i] + (h[j * side + i + 1] - h[j * side + i]) * u;
-        const float b = h[(j + 1) * side + i] + (h[(j + 1) * side + i + 1] - h[(j + 1) * side + i]) * u;
-        return a + (b - a) * v;
+        // On the drawn triangle, not the smooth patch between the corners: on a steep quad a stone would float above it.
+        const float* p = h + j * side + i;
+        const float tl = p[0], tr = p[1], bl = p[side], br = p[side + 1];
+        if (spacing < 64.0f && mc2terrain::quadSplitsTrBl(tl, tr, bl, br))   // only the baked fine surface picks its diagonal
+            return u + v <= 1 ? tl + (tr - tl) * u + (bl - tl) * v : br + (bl - br) * (1 - u) + (tr - br) * (1 - v);
+        return v >= u ? tl + (br - bl) * u + (bl - tl) * v : tl + (tr - tl) * u + (br - tr) * v;
     }
     // How far the ground here stands above the chord of a coarser patch (far levels of detail cut a crest off like that).
     float sag(float x, float y) const {

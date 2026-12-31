@@ -2503,9 +2503,6 @@ bool EnginePresentVk::prewarmPipelines() {
     else if (!ensureHudColorObjects(s)) failedStep = "hud color objects";
     else if (!ensureHudTexObjects(s)) failedStep = "hud texture objects";
     else if (ImGui::GetCurrentContext() && !ensureImguiVulkan(s)) failedStep = "imgui vulkan";
-    else if (!s.spatialAA.prepare(*s.ctx, s.scaledComposite.image ? s.scaledComposite : s.sharedImg,
-                                  s.hdr && mc2::options::current().spatialAA != 0 ? 2 : mc2::options::current().spatialAA))
-        failedStep = "spatial AA";
     if (failedStep) {
         health_.fallback_reason = std::string("prewarm: ") + failedStep;
         if (!g_lastBadSpv.empty()) health_.fallback_reason += " (missing or unreadable shader file: " + g_lastBadSpv + ")";
@@ -2872,7 +2869,12 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
     // Resize: if the GL drawable changed, rebuild the shared image + swapchain to
     // match the game window's new size (OS-driven resize / DPI change).
     s.failedResize.onFrame(s.imgW, s.imgH, drawableW, drawableH);
-    if (mc2::present::decideResize(s.imgW, s.imgH, drawableW, drawableH, s.failedResize.w, s.failedResize.h) == mc2::present::ResizeAction::Apply) {
+    const auto resize = mc2::present::decideResize(s.imgW, s.imgH, drawableW, drawableH, s.failedResize.w, s.failedResize.h);
+    if (resize == mc2::present::ResizeAction::HoldFailed && sceneSizeMismatchesPresent(s)) {
+        health_.fallback_reason = "resize rollback no longer matches scene";
+        return false;
+    }
+    if (resize == mc2::present::ResizeAction::Apply) {
         // A minimize after main sampled the drawable leaves a zero surface extent: the rebuild would fail and the failure handoff would tear the
         // whole present stack down (mc2_01 window_cycle). Skip the frame; the size is still pending next frame.
         if (!s.offscreen) {

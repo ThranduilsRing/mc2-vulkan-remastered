@@ -384,6 +384,12 @@ bool UiDefs::GameOSPage::load(const char* path)
     return true;
 }
 
+void UiDefs::GameOSPage::resetKeyboardFocus()
+{
+    impl->keyboardFocus = -1;
+    for (auto& e : impl->elements) e.keyboardFocus = false;
+}
+
 void UiDefs::GameOSPage::clear()
 {
     if (!impl)
@@ -705,7 +711,7 @@ bool UiDefs::GameOSPage::setElementImageRegion(const std::string& key,
                                                const std::string& texturePath,
                                                int uvX, int uvY, int uvW, int uvH,
                                                int dstX, int dstY, int dstW, int dstH,
-                                               bool legacyUvSpace)
+                                               bool legacyUvSpace, int uvSheet)
 {
     if (!isLoaded()) return false;
     for (UiElement& e : impl->elements) {
@@ -724,6 +730,7 @@ bool UiDefs::GameOSPage::setElementImageRegion(const std::string& key,
         }
         e.uvX = uvX; e.uvY = uvY; e.uvW = uvW; e.uvH = uvH;
         e.uvLegacySpace = legacyUvSpace;
+        e.uvSheet = uvSheet;
         e.flipV = false;
         e.rect = { dstX, dstY, dstW, dstH };
         return true;

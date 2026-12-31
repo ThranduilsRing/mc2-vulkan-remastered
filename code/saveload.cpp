@@ -159,6 +159,10 @@ static long createSaveFit( FitIniFile& file, const char* name )
 void Mission::save (mc2::czstring saveFileName)
 {
 	if (mc2::net::active()) return;
+	if (!*saveFileName) {
+		soundSystem->playDigitalSample(INVALID_GUI);
+		return;
+	}
 	struct SimulationPhase {
 		bool previous = simPresentationPass;
 		SimulationPhase() { simPresentationPass = false; }
@@ -702,6 +706,12 @@ static bool stageLoadPackets(MissionLoadFrame& f, const mc2::IntermediateHooks& 
 		s_stagingIoFailed = mc2::readWholePacket(f.loadFile, 2, mc2::save::maxFileBytes) &&
 			mc2::readWholePacket(f.loadFile, *f.scriptPacket, mc2::save::maxFileBytes) &&
 			mc2::readWholePacket(f.loadFile, *f.logisticsPacket, mc2::save::maxFileBytes);
+		if (s_stagingIoFailed && scratchDir != savePath) {
+			f.scriptScratch.init(savePath, f.tmpString, ".abl", true);
+			staged = mc2::stageLoadPackets(f.loadFile, {2, *f.scriptPacket, *f.logisticsPacket},
+				static_cast<const char*>(f.scriptScratch), mc2::save::maxFileBytes, hooks);
+			s_stagingIoFailed = !staged;
+		}
 	}
 	if (!staged) {
 		MC2_LOG(Io, Warn, "save: a packet the load needs (mission, script {} or campaign {}) is missing, short or could not be staged; the load is refused",

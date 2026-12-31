@@ -12,11 +12,10 @@
 #define AW_OUTF out float   // C++ (RenderCore/AirfieldWear.h) makes it a reference
 #endif
 
-static const float AW_X0 = 1900.0f;       // airfield rectangle (mc2_01)
-static const float AW_Y0 = -2000.0f;
+// The rectangle of the worn paving: AW_X0, AW_Y0 its south-west corner, AW_NX, AW_NY its cells east and north. The includer defines them,
+// because each mission has its own (airfield_sites.slang), and AW_HOME: true on mc2_01, whose runways and dirt lie at fixed places,
+// and AW_AMOUNT: how worn the place is, 1 or 0.5.
 static const float AW_CELL = 8.0f;        // edge-distance table cell
-static const int AW_NX = 325;             // cells east
-static const int AW_NY = 513;             // cells north
 static const float AW_SLAB = 64.0f;       // slab joint spacing, on the tile grid
 
 AW_FN float awSat(float v) { return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v); }
@@ -66,7 +65,7 @@ AW_FN float awPadVis(float x, float y) {
     float kx = floor(x / 32.0f + 0.5f), ky = floor(y / 32.0f + 0.5f);
     bool seam = abs(x - kx * 32.0f) < abs(y - ky * 32.0f);
     float n = awNoise(seam ? kx * 517.0f : x, seam ? y : ky * 517.0f, 90.0f, 132);
-    return seam ? 0.35f + 0.65f * awSat((n - 0.35f) * 2.5f) : awSat((n - 0.45f) * 3.0f);
+    return (seam ? 0.35f + 0.65f * awSat((n - 0.35f) * 2.5f) : awSat((n - 0.45f) * 3.0f)) * (0.4f + 0.6f * AW_AMOUNT);
 }
 
 // 1 at the middle of a rubble heap, 0 outside it. At most one heap per 220 wu square; rubble is placed on these, grass keeps off them.
@@ -96,8 +95,8 @@ struct AirfieldWear {
 
 // The two runways as they lie in mc2_01's map: the overlay tiles are 128 wu wide, the painted asphalt in them 76
 // (measured with world grid lines in the picture): north-south about x 3518, east-west about y -577.
-AW_FN bool awRunwayNorth(float x, float y) { return abs(x - 3518.0f) < 64.0f && y > -1660.0f && y < 252.0f; }
-AW_FN bool awRunwayEast(float x, float y) { return abs(y + 577.0f) < 64.0f && x > 2432.0f && x < 4088.0f; }
+AW_FN bool awRunwayNorth(float x, float y) { return AW_HOME && abs(x - 3518.0f) < 64.0f && y > -1660.0f && y < 252.0f; }
+AW_FN bool awRunwayEast(float x, float y) { return AW_HOME && abs(y + 577.0f) < 64.0f && x > 2432.0f && x < 4088.0f; }
 AW_FN bool awRunway(float x, float y) { return awRunwayNorth(x, y) || awRunwayEast(x, y); }
 // Which run a point of the asphalt belongs to (the crossing is split along its diagonals).
 AW_FN bool awAlongNorth(float x, float y) { return awRunwayNorth(x, y) && !(awRunwayEast(x, y) && abs(x - 3518.0f) > abs(y + 577.0f)); }
@@ -113,7 +112,7 @@ AW_FN float awAsphalt(float x, float y) {
 
 // The two light stock road strips west of the north-south runway (mc2_01), old asphalt like the rest.
 AW_FN bool awStrip(float x, float y) {
-    return (abs(x - 3648.0f) < 20.0f && y > -325.0f && y < 1200.0f) || (x > 3660.0f && x < 3910.0f && y > 46.0f && y < 84.0f);
+    return AW_HOME && ((abs(x - 3648.0f) < 20.0f && y > -325.0f && y < 1200.0f) || (x > 3660.0f && x < 3910.0f && y > 46.0f && y < 84.0f));
 }
 
 // One painted cross of a closed runway at (u, v) from its middle: two bars 3.2 m wide at 45 degrees, tips cut straight,
@@ -150,6 +149,7 @@ AW_FN float awPatch(float x, float y, float cx, float cy, float len, float rag) 
 }
 // The whole field has seven, all on the north-south pad joints (x a multiple of 32).
 AW_FN float awSilt(float x, float y, float rag) {
+    if (!AW_HOME) return 0.0f;
     float s = awMax(awPatch(x, y, 2688.0f, -808.0f, 17.0f, rag), awPatch(x, y, 2912.0f, -700.0f, 11.0f, rag));
     s = awMax(s, awMax(awPatch(x, y, 2400.0f, -1010.0f, 14.0f, rag), awPatch(x, y, 3200.0f, -452.0f, 9.0f, rag)));
     s = awMax(s, awMax(awPatch(x, y, 3008.0f, -230.0f, 15.0f, rag), awPatch(x, y, 3392.0f, -906.0f, 18.0f, rag)));
@@ -166,10 +166,11 @@ AW_FN float awBorder(float x, float y, float d, float fine2, float grain, float 
     float depth = 1.0f + 4.0f * tongue + tree * (5.0f + 9.0f * tongue);   // deeper holes read as paint on the slab
     float torn = d + (fine2 - 0.5f) * (3.0f + 4.0f * tree) + (grain - 0.5f) * (2.0f + 3.0f * tree);
     float s = torn - depth;
+    s = awMix(d, s, AW_AMOUNT);
     fray = s;
     float cx = x - floor(x / AW_SLAB + 0.5f) * AW_SLAB, cy = y - floor(y / AW_SLAB + 0.5f) * AW_SLAB;
     int kx = int(floor(x / AW_SLAB + 0.5f)), ky = int(floor(y / AW_SLAB + 0.5f));
-    if (d < 29.0f && awHash(kx, ky, 26) < 0.15f + 0.3f * tree) {
+    if (d < 29.0f && awHash(kx, ky, 26) < (0.15f + 0.3f * tree) * AW_AMOUNT) {
         float corner = abs(cx) + abs(cy) + (fine2 - 0.5f) * 5.0f + (grain - 0.5f) * 3.0f, size = 4.0f + (4.0f + 16.0f * tree) * awHash(kx, ky, 27);
         s = awMin(s, corner - size);
     }
@@ -183,7 +184,7 @@ AW_FN float awBorder(float x, float y, float d, float fine2, float grain, float 
     }
     // the edge breaks along angled plates (about 4 by 3 m, turned 30 degrees), never in right-angled steps
     if (s > -12.0f && s < 12.0f)
-        s += (awHash(int(floor((0.866f * x + 0.5f * y) / 21.0f)), int(floor((0.866f * y - 0.5f * x) / 15.0f)), 160) - 0.5f) * (2.0f + 11.0f * tree);
+        s += (awHash(int(floor((0.866f * x + 0.5f * y) / 21.0f)), int(floor((0.866f * y - 0.5f * x) / 15.0f)), 160) - 0.5f) * (2.0f + 11.0f * tree) * AW_AMOUNT;
     // the table's distance ends at 30: from there on the concrete is whole, whatever the noise says (no holes in the open)
     s = awMax(s, (d - 27.0f) * 6.0f);
     // loose broken pieces lying just off the edge (about three in 10 m)
@@ -254,7 +255,7 @@ AW_FN AirfieldWear awEval(float x, float y, float d, float noGrass, float tree) 
             float fine = awNoise(x, y, 22.0f, 3);
             blot *= awSat((awNoise(x + (fine - 0.5f) * 20.0f, y + (fine2 - 0.5f) * 20.0f, 34.0f, 42) + (grain - 0.5f) * 0.3f - 0.66f) * 6.0f);
         }
-        o.tone = (y > -600.0f ? 1.04f : 0.95f) * (1.0f - 0.16f * blot) * (0.93f + 0.14f * cloud);   // whole pads of two ages, never slab by slab
+        o.tone = (!AW_HOME ? 1.0f : y > -600.0f ? 1.04f : 0.95f) * (1.0f - 0.16f * AW_AMOUNT * blot) * (0.93f + 0.14f * cloud);   // whole pads of two ages, never slab by slab
     }
     // paving lanes 32 wu wide along the run (pads: north-south), cut into sections of uneven length, each a slightly
     // different grey (+-6 %), straight borders
@@ -282,7 +283,7 @@ AW_FN AirfieldWear awWall(AirfieldWear o, float x, float y, float w) {
     float drift = awSat((reach - w + (grain - 0.5f) * 2.0f) * 0.8f) * awSat((awNoise(x, y, 7.0f, 95) - 0.36f) * 4.0f);
     o.soil = awMax(o.soil, drift * 0.75f);
     o.tone *= 1.0f - 0.24f * awSat(1.0f - w / 5.0f);
-    o.rust = awSat((awNoise(x, y, 7.0f, 51) - 0.66f) * 5.0f) * awSat(1.0f - w / 13.0f);
+    o.rust = awSat((awNoise(x, y, 7.0f, 51) - 0.66f) * 5.0f) * awSat(1.0f - w / 13.0f) * AW_AMOUNT;
     o.gone = o.gone * awSat(w / 8.0f);
     o.old = o.old * awSat(w - 6.0f);
     return o;

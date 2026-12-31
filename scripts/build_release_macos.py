@@ -84,7 +84,7 @@ def stage_installer(stage: Path, zip_order: list[str]) -> None:
 
 # Windows-only engine zip members: binaries, runtime DLLs, launchers and the Windows player guides.
 WINDOWS_ONLY_SUFFIXES = (".exe", ".dll", ".bat", ".pdb")
-WINDOWS_ONLY_NAMES = {"INSTALL.txt", "RELEASE_README.md"}
+WINDOWS_ONLY_NAMES = {"INSTALL.txt", "RELEASE_README.md", "READ ME FIRST.txt"}
 
 
 # The three default packs that ship with the engine; every other mods/ tree (the Magic Expansion campaign) is campaign data.

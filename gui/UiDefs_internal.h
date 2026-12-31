@@ -123,6 +123,7 @@ struct UiElement {
     int uvW = 0;
     int uvH = 0;
     bool uvLegacySpace = false; // uvXYWH addressed in legacy size/uvScale space
+    int  uvSheet = 0;           // side of the square sheet the UVs were written for; 0 = the texture's own size
     unsigned int fillColor = 0x00000000;
     unsigned int borderColor = 0xff505050;
     unsigned int textColor = 0xffffffff;

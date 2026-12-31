@@ -891,6 +891,8 @@ int MissionInterfaceManager::handleOrders( TacticalOrder& order)
 					const float angle = 6.2831853f * static_cast<float>(i) / static_cast<float>(numMovers);
 					moveGoals[i].x += std::cos(angle) * Terrain::worldUnitsPerVertex;
 					moveGoals[i].y += std::sin(angle) * Terrain::worldUnitsPerVertex;
+					if (!Terrain::IsGameSelectTerrainPosition(moveGoals[i]))
+						moveGoals[i] = centre;
 				}
 			}
 		}
@@ -1321,12 +1323,10 @@ void MissionInterfaceManager::extractMoveGoalMarks (mc2::render_view::HudSnapsho
 	hud.moveGoalMarks.clear();
 	hud.moveGoalUnits.clear();
 	hud.moveGoalRun.clear();
-	Team* pTeam = Team::home;
 	const long homeCmdr = Commander::home ? Commander::home->getId() : -1;
-	unsigned slot = 0;   // the unit's place in the bar: the roster order of the units that are there
-	for (long i = 0; pTeam && i < pTeam->getRosterSize(); ++i) {
-		Mover* m = static_cast<Mover*>(pTeam->getMover(i));
-		if (m && m->getExists() && !m->isDestroyed()) ++slot;
+	for (int i = 0; i < rosterIconCount(); ++i) {
+		Mover* m = rosterIconMover(i);
+		const unsigned slot = i + 1;
 		if (!m || !m->isSelected() || !m->getExists() || m->isDestroyed() || m->isDisabled()
 			|| !commanderIdIs(m->getCommander(), homeCmdr)) continue;
 		MechWarrior* pilot = m->getPilot();
@@ -1532,6 +1532,8 @@ int MissionInterfaceManager::forceShot()
 			tacOrder.attackParams.range = static_cast<FireRangeType>(FIRERANGE_OPTIMAL);
 			tacOrder.attackParams.pursue = controlGui.getFireFromCurrentPos() ? false : true;
 			tacOrder.moveParams.wayPath.mode[0] = controlGui.getWalk() ?  TRAVEL_MODE_SLOW : TRAVEL_MODE_FAST;
+			if ( !target ) // Travel mode is serialized with the waypoint.
+				tacOrder.addWayPoint( wPos, tacOrder.moveParams.wayPath.mode[0] );
 			
 			soundSystem->playDigitalSample(BUTTON5);
 

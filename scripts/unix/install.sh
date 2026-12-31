@@ -19,24 +19,62 @@ done
 say() { printf '%s\n' "$*"; }
 swap_lock= new_open= install_lock=
 release_lock() { [ -z "$swap_lock" ] || rm -rf "$swap_lock"; swap_lock=; }
-release_install() { [ -z "$install_lock" ] || [ "$(cat "$install_lock/pid" 2>/dev/null || true)" != "$$" ] || rm -rf "$install_lock"; install_lock=; }
+release_install() {
+    [ -n "$install_lock" ] || return 0
+    rmdir "$install_lock/owner.$ti_owner" "$install_lock" 2>/dev/null || true
+    install_lock=
+}
 die() { printf 'install: %s\n' "$*" >&2; release_lock; [ -z "$new_open" ] || rm -rf "$new_open"; release_install; exit 1; }
-# One installation per game folder: it holds this lock from before any look at .mc2-new until the swap is done. A lock is never taken
-# from another owner: where its owner is gone, the installer stops and says so (the swap lock below is repeatable, this one is not).
+# A pid can be reused, so its start is recorded too. Linux: boot id and ticks since boot (ps shows clock time there, which moves
+# when the clock is set). macOS keeps the start itself.
+process_start() {
+    if [ -d /proc/self ]; then
+        ps_boot=$(tr -cd '[:alnum:]' 2>/dev/null < /proc/sys/kernel/random/boot_id) || return 0
+        ps_tick=$(sed 's/.*) //' "/proc/$1/stat" 2>/dev/null | awk 'NR == 1 {print $20}')
+        [ -z "$ps_boot" ] || [ -z "$ps_tick" ] || printf 'L%sT%s' "$ps_boot" "$ps_tick"
+    else
+        LC_ALL=C TZ=UTC0 ps -p "$1" -o lstart= 2>/dev/null | tr -cd '[:alnum:]'
+    fi
+}
+owner_alive() {   # pid.start, or just a pid from an older installer. What cannot be compared counts as alive.
+    oa_pid=${1%%.*}
+    case $oa_pid in ""|0|*[!0-9]*) return 0 ;; esac
+    oa_start=$(process_start "$oa_pid")
+    if [ -z "$oa_start" ]; then kill -0 "$oa_pid" 2>/dev/null; return; fi
+    case $1 in "$oa_pid"|"$oa_pid."|"$oa_pid.$oa_start") return 0 ;; esac
+    case $oa_start in L*T*) case ${1#*.} in L*) ;; *) return 0 ;; esac ;; esac
+    return 1
+}
+# Remove only the observed owner's marker. A late second reclaimer cannot rmdir a new, occupied lock.
 take_install_lock() {   # game
     [ -z "$install_lock" ] || return 0
     ti_lock="$1/.mc2-install.lock"; ti_try=0
+    ti_owner="$$.$(process_start "$$")"
     until mkdir "$ti_lock" 2>/dev/null; do
         ti_try=$((ti_try + 1))
-        ti_pid=$(cat "$ti_lock/pid" 2>/dev/null || true)
-        if [ -n "$ti_pid" ] && kill -0 "$ti_pid" 2>/dev/null; then die "another installation into $1 is running; nothing was changed. Start again when it is done."; fi
+        [ "$ti_try" -le 8 ] && [ ! -L "$ti_lock" ] || die "cannot take the installation lock in $1; check the game folder and start again."
         if [ ! -d "$ti_lock" ]; then [ "$ti_try" -le 3 ] || die "the game folder $1 cannot be written; nothing was changed. Make it writable, then start again."; continue; fi
-        if [ -n "$ti_pid" ] || [ "$ti_try" -gt 5 ]; then die "an earlier installation into $1 was stopped without ending; nothing was changed. Delete the folder .mc2-install.lock in the game folder, then start again."; fi
-        sleep 1   # a lock without a pid yet: its owner is just starting
+        # An older installer may still be writing its pid.
+        if [ "$ti_try" -le 2 ] && [ ! -s "$ti_lock/pid" ]; then sleep 1; continue; fi
+        for ti_mark in "$ti_lock"/owner.* "$ti_lock/pid"; do
+            [ -e "$ti_mark" ] || continue
+            if [ "$ti_mark" = "$ti_lock/pid" ]; then
+                ti_old=$(cat "$ti_mark" 2>/dev/null) || continue
+                [ -n "$ti_old" ] || { rm -f "$ti_mark"; continue; }
+            else
+                ti_old=${ti_mark##*/owner.}
+            fi
+            if owner_alive "$ti_old"; then die "another installation into $1 is running; nothing was changed. Start again when it is done. If none is running, delete the folder .mc2-install.lock in the game folder."; fi
+            if [ "$ti_mark" = "$ti_lock/pid" ]; then rm -f "$ti_mark"; else rmdir "$ti_mark" 2>/dev/null || true; fi
+        done
+        rmdir "$ti_lock" 2>/dev/null || sleep 1
     done
-    printf '%s\n' "$$" > "$ti_lock/pid"
+    mkdir "$ti_lock/owner.$ti_owner" 2>/dev/null || die "cannot mark the installation lock in $1; start again."
     install_lock=$ti_lock
     trap release_install EXIT
+    # Another starter may have removed an empty lock between the two mkdir calls.
+    set -- "$ti_lock"/*
+    [ "$#" = 1 ] && [ "$1" = "$ti_lock/owner.$ti_owner" ] || die "another installation is starting; try again later."
 }
 # One finisher at a time: the lock is a folder holding its owner's pid. The lock of a dead owner is moved away (one mv wins) and retaken.
 take_lock() {
@@ -129,7 +167,7 @@ settle_state() {   # game, rc of the finish
     [ "$(sed -n 1p "$ss_root/state.txt" 2>/dev/null)" = applying ] || return 0
     if helper_alive "$1"; then return 0; fi
     [ ! -f "$1/.mc2-new/.ready" ] || return 0
-    ss_ver=$(sed -n 's/^version=//p' "$1/.mc2-engine" 2>/dev/null)
+    ss_ver=$(sed -n 's/^version=//p' "$1/.mc2-engine" 2>/dev/null) || ss_ver=   # a manual installation has no such file
     if [ "$2" -eq 0 ] && [ -n "$ss_ver" ] && [ -d "$ss_root/$ss_ver" ]; then ss_text=done
     else ss_text="failed
 The update was interrupted. Install it again."; fi
@@ -155,11 +193,10 @@ clear_stale_new() {   # game
     [ -d "$cs_new" ] || return 0
     [ ! -f "$cs_new/.ready" ] || return 0
     if helper_alive "$1"; then return 0; fi
-    # The unpacking writes its pid to .owner: a live owner keeps the folder; without .owner only a day-old folder goes.
+    # An older unpacker wrote just its pid. Without an owner, keep the day-old rule.
     cs_pid=$(cat "$cs_new/.owner" 2>/dev/null || true)
     if [ -n "$cs_pid" ]; then
-        case $cs_pid in *[!0-9]*) return 0 ;; esac
-        ! kill -0 "$cs_pid" 2>/dev/null || return 0
+        if owner_alive "$cs_pid"; then return 0; fi
     else
         [ -n "$(find "$cs_new" -maxdepth 0 -mmin +1440 2>/dev/null)" ] || return 0
     fi
@@ -179,10 +216,15 @@ campaigns="mc2-campaigns-pt1 mc2-campaigns-pt2"
 
 # What is still to do. A 0.1.4 install has the stock pak and no stamp: it needs the update only.
 data_ok= engine_ok= need_base=1
-# The game also needs the building and tree textures (paks/loose.mc2pak of mc2-base-pt1, or a loose data/tgl/128): without them a stamp is not believed.
-base_whole() { [ -f "$1/paks/stock.mc2pak" ] && { [ -f "$1/paks/loose.mc2pak" ] || [ -n "$(ls -A "$1/data/tgl/128" 2>/dev/null)" ]; }; }
+# Match the startup checks, including installations with loose textures or sound.
+base_whole() {
+    [ -f "$1/paks/stock.mc2pak" ] &&
+    { [ -f "$1/paks/loose.mc2pak" ] || [ -n "$(ls -A "$1/data/tgl/128" 2>/dev/null)" ]; } &&
+    { [ -f "$1/paks/sound.mc2pak" ] || [ -n "$(ls -A "$1/data/sound" 2>/dev/null)" ]; }
+}
 base_whole "$game" && [ ! -e "$game/.mc2-base-unfinished" ] && need_base=   # the marker is left by an older installer that stopped half way
-[ -z "$need_base" ] && [ "$(sed -n 1p "$game/.mc2-data" 2>/dev/null)" = "$update" ] && data_ok=1
+[ -z "$need_base" ] && [ -s "$game/paks/extras.mc2pak" ] &&
+    [ "$(sed -n 1p "$game/.mc2-data" 2>/dev/null)" = "$update" ] && data_ok=1
 cmp -s "$engine/PACKAGE.txt" "$game/.mc2-engine" && engine_ok=1
 # Line 2 of .mc2-data says the campaign zips are unpacked. Campaign zips downloaded later are found and unpacked on a later run.
 camp_have= camp_dir=
@@ -299,14 +341,15 @@ if [ -n "$new_engine" ] || [ -n "$data_list" ]; then
     take_install_lock "$game"
     # Whatever the lock says, a staging folder that a living installer unpacks into is never deleted.
     ow_pid=$(cat "$new/.owner" 2>/dev/null || true)
-    case $ow_pid in ""|*[!0-9]*|"$$") ;; *) ! kill -0 "$ow_pid" 2>/dev/null || die "another installation is unpacking into $game; nothing was changed. Start again when it is done." ;; esac
+    if [ -n "$ow_pid" ] && owner_alive "$ow_pid"; then die "another installation is unpacking into $game; nothing was changed. Start again when it is done."; fi
     [ ! -f "$new/.ready" ] || die "an earlier update is still waiting to be finished; everything was kept. Start the game again, then update again."
     rm -rf "$new"
     mkdir -p "$new/.mc2-factory"
     new_open=$new
-    printf '%s\n' "$$" > "$new/.owner"
+    printf '%s\n' "$ti_owner" > "$new/.owner"
     for z in $data_list; do unpack "$z"; done
-    [ -z "$need_base" ] || [ -z "$data_list" ] || base_whole "$new" || die "the base zips are incomplete (paks/stock.mc2pak and paks/loose.mc2pak are needed): download mc2-base-pt1 and mc2-base-pt2 again, or extract them completely."
+    [ -z "$need_base" ] || [ -z "$data_list" ] || base_whole "$new" || die "the base zips are incomplete (stock, textures and sound are needed): download mc2-base-pt1 and mc2-base-pt2 again, or extract them completely."
+    [ -z "$data_list" ] || [ -s "$new/paks/extras.mc2pak" ] || die "The update is incomplete. Download $update.zip or extract it completely."
     [ -z "$stamp" ] || printf '%s\n' "$stamp" > "$new/.mc2-data"
     [ -z "$new_engine" ] || say "Copying the program ..."
     # Program and shaders belong together and a running program is never written to: the new files are copied beside the old
@@ -359,6 +402,11 @@ if [ -n "$new_engine" ] || [ -n "$data_list" ]; then
                 say "Kept your changed $mf; the new version of this release is beside it as $sc_name."
             fi
         done < "$new/.mods.list"
+        # A campaign-only pass does not stage the engine's bundled mods.
+        if [ -f "$game/.mc2-mods.sha" ]; then
+            awk 'FILENAME == ARGV[1] { seen[$0]=1; next } !(substr($0,67) in seen)' \
+                "$new/.mods.list" "$game/.mc2-mods.sha" >> "$new/.mc2-mods.sha" || die "Keeping the mod file records failed."
+        fi
         rm -f "$new/.mods.list"
     fi
     cp "$engine/PACKAGE.txt" "$new/.mc2-engine"

@@ -75,7 +75,7 @@ void TreeAppearance::init (AppearanceTypePtr tree, GameObjectPtr obj)
 		static auto* texturesRest = mc2::load::entry("tree.textures.further");
 		// Tree-maker materials were bound from the cooked pack at type load.
 		// Keep those bindings so the static registry can use the shared type.
-		if (!treeMakerChain)
+		if (!treeMakerChain && !appearType->isImportedTree(treeShape->GetMultiType()))
 		{
 		mc2::load::Scope scope(first ? texturesFirst : texturesRest);
 		appearType->textureBindings.apply(*treeShape, [](mc2::czstring txmName, bool alpha) {
@@ -198,7 +198,8 @@ void TreeAppearance::setObjStatus (long oStatus)
 		}
 
 		if (treeShape && !(treeMakerChain &&
-		                   treeShape->GetMultiType() == getTreeRenderShape(0)))
+		                   treeShape->GetMultiType() == getTreeRenderShape(0)) &&
+		    !appearType->isImportedTree(treeShape->GetMultiType()))
 		{
 			for (long i=0;i<treeShape->GetNumTextures();i++)
 			{

@@ -432,7 +432,7 @@ bool Mover::refit (float pointsAvailable, float& pointsUsed, bool ammoOnly, int 
 		}
 
 		for (long i = 0; i < std::min<long>(numAmmoTypes, MAX_AMMO_TYPES); i++)
-			if (ammoTypeTotal[i].curAmount < ammoTypeTotal[i].maxAmount)
+			if (ammoTypeTotal[i].curAmount < ammoReachable(i))
 				rearmCount++;
 
 		if (pilot && pilot->getRadio())
@@ -488,18 +488,13 @@ bool Mover::refit (float pointsAvailable, float& pointsUsed, bool ammoOnly, int 
 			if (ammoTypeTotal[i].masterId < 0 || ammoTypeTotal[i].masterId >= MasterComponent::numComponents ||
 				!(MasterComponent::masterList[ammoTypeTotal[i].masterId].getAmmoPerTon() > 0))
 				continue;
-			if ((rearmCount > 0) && (refitPoints > 0.0) && (ammoTypeTotal[i].curAmount < ammoTypeTotal[i].maxAmount)) {
+			if ((rearmCount > 0) && (refitPoints > 0.0) && (ammoTypeTotal[i].curAmount < ammoReachable(i))) {
 				bool recalc = (ammoTypeTotal[i].curAmount == 0);
-				float pointsToUse = areaMax / rearmCount;
-				pointsToUse = std::min(pointsToUse, refitPoints);
-				float repairValue = pointsToUse * refitCostArray[AMMO_REFIT_COST][source] * MasterComponent::masterList[ammoTypeTotal[i].masterId].getAmmoPerTon();
-				if ((ammoTypeTotal[i].curAmount + repairValue) > ammoTypeTotal[i].maxAmount) {
-					repairValue = ammoTypeTotal[i].maxAmount - ammoTypeTotal[i].curAmount;
-					pointsToUse = repairValue / (refitCostArray[AMMO_REFIT_COST][source] * MasterComponent::masterList[ammoTypeTotal[i].masterId].getAmmoPerTon());
-				}
-				ammoTypeTotal[i].curAmount += repairValue;
-				refitPoints -= pointsToUse;
-				if (recalc) {
+				const float rate = refitCostArray[AMMO_REFIT_COST][source] * MasterComponent::masterList[ammoTypeTotal[i].masterId].getAmmoPerTon();
+				const int first = numOther + numWeapons;
+				if (first + numAmmos > MAX_MOVER_INVENTORY_ITEMS) continue;
+				mc2::mover_ammo::rearm(ammoTypeTotal[i], i, std::span(inventory + first, numAmmos), rate, areaMax / rearmCount, refitPoints);
+				if (recalc && ammoTypeTotal[i].curAmount > 0) {
 					calcWeaponEffectiveness(false);
 					calcFireRanges();
 				}
@@ -523,7 +518,7 @@ bool Mover::refit (float pointsAvailable, float& pointsUsed, bool ammoOnly, int 
 
 		if (repairCount == 0)
 			for (int i = 0; i < std::min<long>(numAmmoTypes, MAX_AMMO_TYPES); i++)
-				if (ammoTypeTotal[i].curAmount < ammoTypeTotal[i].maxAmount) {
+				if (ammoTypeTotal[i].curAmount < ammoReachable(i)) {
 					rearmCount++;
 					break;
 				}
@@ -538,8 +533,9 @@ bool Mover::refit (float pointsAvailable, float& pointsUsed, bool ammoOnly, int 
 			}
 			result = true;
 		}
-		}
-	else {
+	}
+	// Release the bay if no remaining bin can take a round or the supply cannot pay for one.
+	if (!result && refitPoints == pointsAvailable) {
 		if (getCommanderId() == Commander::home->getId())
 		{
 			getPilot()->radioMessage(RADIO_REFIT_INCOMPLETE, TRUE);

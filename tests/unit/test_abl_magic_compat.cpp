@@ -165,6 +165,50 @@ TEST_CASE("ABLCompile/a type that names itself is a compile error, not a null de
 	CHECK_FALSE(compile(fixture, "selftype.abl", false).empty());
 }
 
+TEST_CASE("ABLCompile/MC2X calls coexist with the original statement signatures") {
+	Sources sources;
+	sources["calls.abl"] = R"(module calls;
+var static integer photo;
+code
+switch mapsize case 240: setBisMsg(0, "Rebel Must Survive !", 6); endcase; endswitch;
+photo = getPilotPhoto(512);
+if getCurrentTonnage(512) >= 280 then setNewPilot(512, "pmwrepair", "mc2xplay"); endif;
+setPilotWounds(2050, 2); setUnitWounds(2051, 3);
+removeMoverFromPlayer(512, 0, 0); removeMoverFromPlayer(513);
+autoRepairWithinRadius(-1, 500);
+endmodule.
+)";
+	sources["probe.abl"] = "module probe;\nvar static integer result;\ncode\n"
+		"setMarinesEnabled(true); setDeployerEnabled(false); toggleDeployer; setSpotterEnabled(true);\n"
+		"addMoverToInventory(512, 1, 0);\n"
+		"if (autoRepairWithinRadius(-1, 600.0) <> 2) then result = result + 1; endif;\nendmodule.\n";
+	sources["bad.abl"] = "module bad;\ncode\nremoveMoverFromPlayer(513, 0);\nendmodule.\n";
+	Fixture fixture(sources);
+	const auto* repair = searchSymTableDisplay("autorepairwithinradius");
+	REQUIRE(repair);
+	const auto& original = FunctionInfoTable[static_cast<int>(repair->defn.info.routine.key)];
+	CHECK(original.returnType == RETURN_TYPE_NONE);
+	CHECK(original.params[1] == PARAM_TYPE_INTEGER_REAL);
+	REQUIRE(compile(fixture, "calls.abl", false).empty());
+	CHECK_FALSE(compile(fixture, "bad.abl", false).empty());
+	ABLModule probe;
+	REQUIRE(probe.init(ABLi_preProcess("probe.abl")) == ABL_NO_ERR);
+	probe.execute();
+	probe.execute();
+	CHECK(probe.getStaticData()[0].integer == 2);
+}
+
+TEST_CASE("ABLCompile/mission declarations take precedence over MC2X fallbacks") {
+	Sources sources;
+	sources["custom.abl"] = "module custom;\nvar eternal integer mapsize; static boolean toggleDeployer;\n"
+		"function getPilotPhoto : integer;\ncode\nreturn(240);\nendfunction;\n"
+		"code\nmapsize = getPilotPhoto; toggleDeployer = false;\nendmodule.\n";
+	sources["patrol.abl"] = "module patrol;\ncode\nswitch mapsize case 240: setMarinesEnabled(true); endcase; endswitch;\nendmodule.\n";
+	Fixture fixture(sources);
+	REQUIRE(compile(fixture, "custom.abl", false).empty());
+	CHECK(compile(fixture, "patrol.abl", false).empty());
+}
+
 TEST_CASE("MagicBrain/every campaign warrior compiles FixABL'd against the Magic library with the real compiler") {
 	namespace fs = std::filesystem;
 	const fs::path install = fs::is_regular_file("mission.fst") ? fs::current_path() : fs::path("A:/Games/mc2-opengl/mc2-win64-v0.4c");

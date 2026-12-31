@@ -22,6 +22,7 @@
 #include "net/match_ui.h"
 #include "match_stop.h"
 #include "logisticsdialog.h"
+#include "pausewindow.h"
 #include "tick_commit.h"
 #include <chrono>
 #include "match_keys.h"
@@ -618,8 +619,10 @@ void __stdcall DoGameLogic()
 			static bool s_optionsAsked = false;
 			const bool optionsAsked = bInvokeOptionsScreenFlag
 				|| (userInput->getKeyDown(KEY_O) && userInput->ctrl() && !userInput->alt() && !userInput->shift());
+			const auto* pw = ControlGui::instance ? ControlGui::instance->getPauseWnd() : nullptr;
+			const bool questionUp = mc2_closeQuestionUp() || (pw && pw->confirmDialogUp());
 			const auto options = mc2::net::optionsDecision({optionsAsked, s_optionsAsked,
-				optionsScreenWrapper && !optionsScreenWrapper->isDone(), mc2::net::active(), mc2::net::lobbyVisible(), mc2_closeQuestionUp()});
+				optionsScreenWrapper && !optionsScreenWrapper->isDone(), mc2::net::active(), mc2::net::lobbyVisible(), questionUp});
 			s_optionsAsked = optionsAsked;
 			bInvokeOptionsScreenFlag = false;
 			if (options.notice)
@@ -839,8 +842,6 @@ void __stdcall DoGameLogic()
 #endif
 		if (loadInMissionSave)
 		{
-            char savegame_path[1024];
-            S_snprintf(savegame_path, sizeof(savegame_path)/sizeof(savegame_path[0]), "%s", LogisticsData::quickSavePath().c_str());
 #ifdef MC2_ALLOC_STATS
 			static int s_reloadNo = 0;
 			extern void mc2AllocStatsSnapshot(long long*, long long*);
@@ -852,7 +853,7 @@ void __stdcall DoGameLogic()
 			if (s_track) mc2AllocTrackNextGen();
 			mc2::fmt::print_out("[ALLOC_RELOAD] n={} phase=pre live={} bytes={} t={}\n", mc2::fmt::as_i32(s_reloadNo), mc2::fmt::as_i64(liveBefore), mc2::fmt::as_i64(bytesBefore), mc2::fmt::as_i64(static_cast<long long>(scenarioTime * 1000.0)));
 #endif
-            mission->load(savegame_path);
+            mission->load(LogisticsData::quickSavePath().c_str());
 #ifdef MC2_ALLOC_STATS
 			{
 				long long liveAfter = 0, bytesAfter = 0;
@@ -868,8 +869,8 @@ void __stdcall DoGameLogic()
 			if (g_resaveAfterQuickload)
 			{
 				g_resaveAfterQuickload = false;
-				S_snprintf(savegame_path, sizeof(savegame_path)/sizeof(savegame_path[0]), "%s" PATH_SEPARATOR "testgame_resave.ims", savePath);
-				mission->save(savegame_path);
+				const std::string path = std::string(savePath) + PATH_SEPARATOR "testgame_resave.ims";
+				mission->save(path.c_str());
 			}
 		}
 	}

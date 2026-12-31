@@ -218,19 +218,20 @@ void mc2CacheOrBakeStaticGpuLight(TG_MultiShape* shape,
 	// the mission's night lighting fully applied -- keep a too-bright day-ish
 	// row forever: stable per-building, zoom-invariant (user report, mc2_10
 	// night; proven by MC2_LIGHTBAKE=0 vs default pixel diff at saved_212019).
-	// Fix: ONE soft invalidation of the bake CACHE (recipe slots + high-water
-	// preserved -- entries lazily re-gather into the same permanent slots) a
-	// few frames after mission-ready, when mission lighting is final.
+	// Drop load-time cache entries on the first live gather, then again when lighting
+	// settles. Both keep the permanent slots and only re-gather on demand.
 	// Killswitch: MC2_LIGHTBAKE_REBAKE_ON_READY=0.
 	{
 		static const bool s_rebakeOnReady = mc2::gate::get<"MC2_LIGHTBAKE_REBAKE_ON_READY">();
 		bool&            s_rebakeDone = s_lightBakeRebakeDone;  // [BAKEORD v1] file-scope
 		uint32_t&        s_readyFrame = s_lightBakeReadyFrame;  // file-scope: re-armed per mission
 		if (s_rebakeOnReady && !s_rebakeDone && SmokeMode::missionHasStarted()) {
+			extern void mc2InvalidateBakedStaticLightCache();
 			if (s_readyFrame == 0) {
 				s_readyFrame = g_mc2FrameCounter.load(std::memory_order_relaxed) ? g_mc2FrameCounter.load(std::memory_order_relaxed) : 1;
+				// Prewarm ran without the visible actor's terrain colour or tree sun mask.
+				mc2InvalidateBakedStaticLightCache();
 			} else if (g_mc2FrameCounter.load(std::memory_order_relaxed) >= s_readyFrame + 8) {
-				extern void mc2InvalidateBakedStaticLightCache();
 				mc2InvalidateBakedStaticLightCache();
 				s_rebakeDone = true;
 				s_lightRebakeEpoch.settle([](void* owner) { static_cast<BldgAppearance*>(owner)->requestLightRebake(); });

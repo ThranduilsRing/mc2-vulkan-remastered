@@ -161,19 +161,20 @@ TEST_CASE("save after a mission: a good save leaves the notice empty") {
 TEST_CASE("autosave name: another campaign keeps the earlier campaign's file (1241)") {
     std::map<std::string, mc2::AutosaveOwner> disk;   // name -> who wrote it
     const auto name = [&](bool won, const char* campaign, const char* mod) {
-        return mc2::autosaveName("Auto m1", won, campaign, mod, [&](const std::string& n) { return disk.count(n) ? disk[n] : mc2::AutosaveOwner{}; }).name;
+        return mc2::autosaveName("Auto m1", won, campaign, mod, [&](const std::string& n) { return disk.count(n) ? disk[n] : mc2::AutosaveOwner{}; }, "running").name;
     };
     CHECK(name(true, "data/campaign/campaign.fit", "-") == "Auto m1");   // no file yet
     disk["Auto m1"] = {"data/campaign/campaign.fit", "-", true};
     CHECK(name(true, "campaign.fit", "-") == "Auto m1_campaign");
-    disk["Auto m1_campaign"] = {"campaign.fit", "-", true, true};
+    disk["Auto m1_campaign"] = {"campaign.fit", "-", true, true, false, "running"};
     CHECK(name(true, "campaign.fit", "-") == "Auto m1_campaign");
     disk["Auto m1"].marked = true;
+    disk["Auto m1"].playthrough = "running";
     CHECK(name(true, "data/campaign/Campaign.fit", "-") == "Auto m1");   // the same campaign keeps its name
     CHECK(name(true, "data/campaign/Other.fit", "-") == "Auto m1_other");
     CHECK(name(true, "campaign.fit", "modx") == "Auto m1_modx_campaign");
     CHECK(name(false, "data/campaign/Other.fit", "-") == "Auto m1_retry");   // a loss has its own file, free here
-    disk["Auto m1_modx_campaign"] = {"campaign.fit", "modx", true, true};
+    disk["Auto m1_modx_campaign"] = {"campaign.fit", "modx", true, true, false, "running"};
     CHECK(name(true, "campaign.fit", "modx") == "Auto m1_modx_campaign");   // its own suffixed file
     CHECK(name(true, "campaign.fit", "mody") == "Auto m1_mody_campaign");   // two mods never share a file
     disk["Auto m1"] = {"campaign.fit", "", true};   // an older save without ActiveMod: owner unknown, never replaced

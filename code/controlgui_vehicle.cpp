@@ -18,6 +18,42 @@
 #include <utility>
 
 
+void ControlGui::setScriptSupport( VehicleCommands command, bool enabled )
+{
+	scriptSupport[command - LARGE_AIRSTRIKE] = enabled;
+}
+
+void ControlGui::toggleScriptSalvage()
+{
+	auto& enabled = scriptSupport[RECOVERY_TEAM - LARGE_AIRSTRIKE];
+	enabled = !enabled.value_or( LogisticsData::instance && LogisticsData::instance->canHaveSalavageCraft() );
+}
+
+void ControlGui::setScriptCallIn( const char* pilot, bool enabled )
+{
+	for ( auto& entry : supportPage2 )
+		if ( !strcmp( entry.pilot, pilot ) )
+			entry.enabled = enabled;
+}
+
+std::string ControlGui::scriptSupportText( bool callIns ) const
+{
+	if ( !callIns )
+		return mc2::switchText( scriptSupport );
+	std::vector<std::optional<bool>> off;
+	for ( const auto& entry : supportPage2 )
+		off.push_back( entry.enabled ? std::nullopt : std::optional( false ) );
+	return mc2::switchText( off );
+}
+
+void ControlGui::restoreScriptSupport( std::string_view support, std::string_view callIns )
+{
+	for ( size_t i = 0; i < std::size( scriptSupport ); ++i )
+		scriptSupport[i] = mc2::switchAt( support, i );
+	for ( size_t i = 0; i < supportPage2.size(); ++i )
+		supportPage2[i].enabled = mc2::switchAt( callIns, i ).value_or( true );
+}
+
 void ControlGui::updateVehicleTab(int mouseX, int mouseY, bool bLOS )
 {
 	// slice C site 6: "is the vehicle tab active" comes from the registry
@@ -151,19 +187,23 @@ void ControlGui::updateVehicleTab(int mouseX, int mouseY, bool bLOS )
 			getButton( 	RECOVERY_TEAM )->disable( true );  
 			}
 		else if ( !strikes.on ) {
-			if ( !LogisticsData::instance->canHaveAirStrike()   )
+			// A script can change campaign availability, never cost, pilot or unit limits.
+			const auto available = [this]( VehicleCommands command, bool normal ) {
+				return scriptSupport[command - LARGE_AIRSTRIKE].value_or( normal );
+			};
+			if ( !available( LARGE_AIRSTRIKE, LogisticsData::instance->canHaveAirStrike() ) )
 				getButton( 	LARGE_AIRSTRIKE )->disable( true );
-			if ( !LogisticsData::instance->canHaveArtilleryPiece() )
+			if ( !available( GUARD_TOWER, LogisticsData::instance->canHaveArtilleryPiece() ) )
 				getButton( 	GUARD_TOWER )->disable( true );
-			if ( !LogisticsData::instance->canHaveSensorStrike() )
+			if ( !available( SENSOR_PROBE, LogisticsData::instance->canHaveSensorStrike() ) )
 				getButton( 	SENSOR_PROBE )->disable( true );
 			if ( !LogisticsData::instance->canHaveRepairTruck() )
 				getButton( 	REPAIR_VEHICLE )->disable( true );
-			if ( !LogisticsData::instance->canHaveScoutCopter() )
+			if ( !available( PEGASUS_SCOUT, LogisticsData::instance->canHaveScoutCopter() ) )
 				getButton( 	PEGASUS_SCOUT )->disable( true );
 			if ( !LogisticsData::instance->canHaveMineLayer() )
 				getButton( 	MINELAYER )->disable( true );
-			if ( !LogisticsData::instance->canHaveSalavageCraft() )
+			if ( !available( RECOVERY_TEAM, LogisticsData::instance->canHaveSalavageCraft() ) )
 				getButton( 	RECOVERY_TEAM )->disable( true );  
 		}
 	}
@@ -862,7 +902,7 @@ void ControlGui::updateSupportPage2( int mouseX, int mouseY )
 			continue;
 		const bool isCancel = i == cancel;
 		const bool ok = isCancel ? page2Selected >= 0
-			: !busy && supportPage2[i].cost <= LogisticsData::instance->getResourcePoints() && forceGroupBar.getIconCount() < maxUnits;
+			: supportPage2[i].enabled && !busy && supportPage2[i].cost <= LogisticsData::instance->getResourcePoints() && forceGroupBar.getIconCount() < maxUnits;
 		if ( !isCancel )
 		{
 			helpTextHeaderID = supportPage2[i].helpCaption;
@@ -932,7 +972,7 @@ void ControlGui::renderSupportPage2()
 		else
 			mc2::fmt::to_buf( buffer, "{:d}", mc2::fmt::as_i32( e.cost ) );
 		const bool picked = page2Selected == i;
-		const bool on = picked || ( !busy && e.cost <= rp && forceGroupBar.getIconCount() < MAX_ICONS );
+		const bool on = picked || ( e.enabled && !busy && e.cost <= rp && forceGroupBar.getIconCount() < MAX_ICONS );
 		cell( page2CellRect( i - first ), e.label, buffer, picked ? 0xffffffff : on ? 0xff5c96c2 : 0xff7f7f7f, picked ? 0xffffffff : 0xff005392 );
 	}
 	cell( page2CellRect( cancel - first ), "CANCEL", {}, page2Selected >= 0 ? 0xff5c96c2 : 0xff7f7f7f, 0xff005392 );

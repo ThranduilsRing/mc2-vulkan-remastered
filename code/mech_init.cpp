@@ -755,6 +755,7 @@ long BattleMech::init (FitIniFile* mechFile) {
 					case COMPONENT_FORM_SENSOR:
 						sensor = spaceData[0];
 						sensorSystem = SensorManager->newSensor();
+						if (!sensorSystem) break;
 						sensorSystem->setOwner(this);
 						sensorSystem->setRange(MasterComponent::masterList[inventory[sensor].masterID].getSensorRange());
 						break;

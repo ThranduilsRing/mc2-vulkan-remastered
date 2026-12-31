@@ -739,6 +739,13 @@ class TreeAppearanceType : public AppearanceType
 			// no override populated for this or any lower index → stock
 			return treeShape[std::min(lod, static_cast<long>(MAX_LODS) - 1)].get();
 		}
+		// A replacement tree of a mod: it brings its own textures, and it is drawn as its author built it.
+		bool isImportedTree(const TG_TypeMultiShape* shape) const
+		{
+			if (!shape) return false;
+			for (const auto& own : treeRenderShape) if (own.get() == shape) return true;
+			return treeDmgRenderShape.get() == shape;
+		}
         TG_TypeMultiShape* getTreeDamageRenderShape() { return treeDmgRenderShape ? treeDmgRenderShape.get() : treeDmgShape.get(); }
         void registerRenderShapes();
 		TG_TypeMultiShape* getTreeCollisionShape (long lod) { return treeShape[lod].get(); }

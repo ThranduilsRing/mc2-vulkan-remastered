@@ -4,7 +4,6 @@
 // Switch MC2_AIRFIELD_WORN, default on (off on weak cards). Drawing only.
 #pragma once
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <string_view>
@@ -26,11 +25,11 @@ inline bool g_isAirfieldMission = false;
 inline void setMission(std::string_view name) {
     name = name.substr(name.find_last_of("/\\") + 1);
     name = name.substr(0, name.find('.'));
-    static constexpr std::string_view kStem = "mc2_01";
-    g_isAirfieldMission = name.size() == kStem.size() &&
-        std::equal(name.begin(), name.end(), kStem.begin(), [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == b; });
+    g_awSite = siteOf(name);
+    g_isAirfieldMission = g_awSite != AW_NO_SITE;
 }
 
+// True where a table of broken paving lies over the mission. The worn concrete itself is drawn on every mission: wornLook() alone.
 inline bool active() {
     return mc2::options::wornLook() && g_isAirfieldMission;   // wornLook: the switch, and off on weak cards unless asked for
 }
@@ -57,7 +56,7 @@ inline const Table& airfieldTable() {
     const uint64_t version = store ? store->cementVersion() : 0;
     const uint64_t key = version + (static_cast<uint64_t>(g_footVersion) << 40);
     if (version == 0 || g_table.version == key || !Terrain::mapData) return g_table;
-    constexpr int w = AW_NX + 1, h = AW_NY + 1;
+    const int w = AW_NX + 1, h = AW_NY + 1;
     std::vector<float> d(static_cast<size_t>(w) * h);
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x)
@@ -76,6 +75,23 @@ inline const Table& airfieldTable() {
                             if (was[at + oy * w + ox] == grow) d[at] = grow;
                 }
         }
+    }
+    // Other missions than mc2_01: only the wide pads are worn. What is narrower than 13 cells (104 wu) is a country road and keeps its asphalt: six cells in,
+    // then six out again, square like the pads. mc2_01's roads belong to its airfield.
+    std::vector<uint8_t> pad(d.size(), 1);
+    if (g_awSite != 0) {
+        for (size_t i = 0; i < d.size(); ++i) pad[i] = d[i] > 0.0f;
+        for (const uint8_t spread : {uint8_t{0}, uint8_t{1}})
+            for (int pass = 0; pass < 12; ++pass) {   // one cell along x, then one along y, six times
+                const std::vector<uint8_t> was = pad;
+                const int step = pass & 1 ? w : 1;
+                for (int y = 0; y < h; ++y)
+                    for (int x = 0; x < w; ++x) {
+                        const size_t at = static_cast<size_t>(y) * w + x;
+                        const bool lo = pass & 1 ? y > 0 : x > 0, hi = pass & 1 ? y + 1 < h : x + 1 < w;
+                        if ((lo && was[at - step] == spread) || (hi && was[at + step] == spread)) pad[at] = spread;
+                    }
+            }
     }
     // two-pass chamfer distance to the nearest point that is not hard surface
     const auto relax = [&](int x, int y, int ox, int oy, float step) {
@@ -155,6 +171,8 @@ inline const Table& airfieldTable() {
     g_table.runway.assign(static_cast<size_t>(AW_NX) * AW_NY, 0);
     for (int y = 0; y < AW_NY; ++y)
         for (int x = 0; x < AW_NX; ++x) {
+            const size_t corner = static_cast<size_t>(y) * w + x;
+            if (!pad[corner] && !pad[corner + 1] && !pad[corner + w] && !pad[corner + w + 1]) continue;   // word 0: no worn paving here
             uint32_t word = 0;
             for (int k = 0; k < 4; ++k) {
                 const size_t at = static_cast<size_t>(y + (k >> 1)) * w + x + (k & 1);

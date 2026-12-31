@@ -206,6 +206,9 @@ TypePtr standardRoutineCall (SymTableNodePtr routineIdPtr) {
 					syntaxError(ABL_ERR_SYNTAX_WRONG_NUMBER_OF_PARAMS);
 				}
 			else {
+				// Dungeons omits team and commander. Retain the original three-argument
+				// binding unless the first (type-checked) argument also ends the call.
+				char* removeSlot = !strcmp(routineIdPtr->name, "removemoverfromplayer") ? lastCrunchedNodeSlot() : nullptr;
 				if (curToken == TKN_LPAREN)
 					getToken();
 				else
@@ -276,6 +279,13 @@ TypePtr standardRoutineCall (SymTableNodePtr routineIdPtr) {
 							if ((paramType->form != FRM_ARRAY) || (paramType->info.array.elementTypePtr != BooleanTypePtr))
 								syntaxError(ABL_ERR_SYNTAX_INCOMPATIBLE_TYPES);
 							break;
+					}
+					if (i == 0 && removeSlot && curToken == TKN_RPAREN) {
+						if (auto* single = searchSymTableDisplay(":removemoverfromplayer")) {
+							patchCrunchedNode(removeSlot, single);
+							getToken();
+							return(nullptr);
+						}
 					}
 					if (i == (numParams - 1))
 						ifTokenGetElseError(TKN_RPAREN, ABL_ERR_SYNTAX_MISSING_RPAREN);

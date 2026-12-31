@@ -1456,7 +1456,7 @@ int MissionInterfaceManager::update( bool leftClickedClick, bool rightClickedCli
 	setTarget( pTarget );
 
 
-	if ( !bRetVal && !mc2::pilot::ordersLocked() )
+	if ( !bRetVal && mc2::pilot::commandKeyPasses(false) )
 	{
 		for ( int j = KEY_0; j < KEY_9 + 1; j++ )
 		{
@@ -1478,7 +1478,8 @@ int MissionInterfaceManager::update( bool leftClickedClick, bool rightClickedCli
 	for ( ; i < last; i++ )
 	{
 		// Pilot view owns the letter keys (W/A/S/D/E...), so MC2's command hotkeys stay quiet.
-		if (!mc2::pilot::commandKeyPasses((commands[i].key & 0x0000000ff) == KEY_ESCAPE))
+		const bool pause = commands[i].function == &MissionInterfaceManager::togglePause && commands[i].hotKeyDescriptionText != -1;
+		if (!mc2::pilot::commandKeyPasses(pause))
 			continue;
 		// Reserved command slots have no action. Polling their zero key emits
 		// synchronous PAUSE diagnostics three times per frame.
@@ -1532,8 +1533,7 @@ int MissionInterfaceManager::update( bool leftClickedClick, bool rightClickedCli
 				terrainLineChanged = turn;
 			}	
 		}
-		else if ( gos_GetKeyStatus( gosEnum_KeyIndex(key & 0x000fffff) ) == KEY_RELEASED 
-			&& commands[i].releaseFunction && commandActive[i] )
+		else if ( commands[i].releaseFunction && commandActive[i] )   // Focus loss can skip KEY_RELEASED.
 		{
 			commandActive[i] = false;
 			if ( (this->*commands[i].releaseFunction)() )

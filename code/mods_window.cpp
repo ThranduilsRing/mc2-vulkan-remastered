@@ -1,4 +1,5 @@
 #include "mods_window.h"
+#include "menu_window.h"
 #include "imgui.h"
 #include "gameos.hpp"
 #include "Platform/Process.hpp"
@@ -17,7 +18,7 @@
 
 namespace mc2::modsmenu {
 namespace {
-bool windowOpen = false, windowDrawn = false;
+bool windowOpen = false;
 std::vector<PlayerFrontEnd::modsmodel::PackRow> rows;
 PlayerFrontEnd::modsmodel::Saved saved;
 bool loaded = false;
@@ -166,7 +167,7 @@ void draw(float uiScale) {
         else ImGui::TextWrapped("%s", r.folder.c_str());
         if (!r.running) {
             ImGui::BeginDisabled(anyRunning || dialogOpen);
-            if (ImGui::Button("Folder...")) {
+            if (mcui::menuButton("Folder...")) {
                 { std::lock_guard<std::mutex> lock(pickMutex); pickedFor = static_cast<int>(i); }
                 mc2::platform::PickFolder(r.folder.empty() ? nullptr : r.folder.c_str(), [](const char* p) {
                     std::lock_guard<std::mutex> lock(pickMutex);
@@ -175,13 +176,15 @@ void draw(float uiScale) {
             }
             ImGui::SameLine();
             ImGui::BeginDisabled(r.folder.empty() || r.finding);
-            if (ImGui::Button("IMPORT")) { r.percent = 0; r.last.clear(); start(i, false); }
+            if (mcui::menuButton("IMPORT")) { r.percent = 0; r.last.clear(); start(i, false); }
             ImGui::EndDisabled();
             ImGui::EndDisabled();
         } else {
-            ImGui::ProgressBar(r.percent / 100.0f, ImVec2(260 * uiScale, 0));
+            const float room = ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize("Cancel").x -
+                2 * ImGui::GetStyle().FramePadding.x - ImGui::GetStyle().ItemSpacing.x;
+            ImGui::ProgressBar(r.percent / 100.0f, ImVec2(std::clamp(room, 1.f, 260 * uiScale), 0));
             ImGui::SameLine();
-            if (ImGui::Button("Cancel")) cancel(i);
+            if (mcui::menuButton("Cancel")) cancel(i);
         }
         if (!r.last.empty()) ImGui::TextWrapped("%s", r.last.c_str());
         ImGui::Unindent();
@@ -216,57 +219,33 @@ void reload() {
 }
 }
 
-bool suppressMenuUpdate() {
-    if (!windowOpen) return false;
-    if (!windowDrawn) { windowOpen = false; return false; }   // a window that stopped being drawn can never soft-lock the menu
-    windowDrawn = false;
-    return ImGui::GetCurrentContext() && ImGui::GetIO().WantCaptureMouse;
-}
+void openWindow() { windowOpen = true; loaded = false; }
 bool isOpen() { return windowOpen; }
-void closeWindow() { windowOpen = windowDrawn = loaded = false; }
+void closeWindow() { windowOpen = loaded = false; }
 
 void drawWindow() {
     if (!ImGui::GetCurrentContext()) return;
     using namespace PlayerFrontEnd;
-    const auto* viewport = ImGui::GetMainViewport();
-    const float workH = std::max(1.0f, viewport->WorkSize.y);
-    const float textScale = std::max(1.0f, 1080.0f / workH);
-    const float layoutScale = std::max(1.0f, workH / 1080.0f) * textScale;
-    int canvasX = 0, canvasY = 0, canvasW = static_cast<int>(viewport->WorkSize.x), canvasH = static_cast<int>(viewport->WorkSize.y);
-    gos_ComputeUiCanvasBox(canvasW, canvasH, &canvasX, &canvasY, &canvasW, &canvasH);
-    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + canvasX + canvasW - 12, viewport->WorkPos.y + 56), ImGuiCond_Always, ImVec2(1, 0));
-    ImGui::Begin("Mods entry", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDecoration);
-    ImGui::SetWindowFontScale(layoutScale);
-    if (ImGui::Button("MODS") && !windowOpen) { windowOpen = true; loaded = false; }
-    ImGui::End();
-    if (const auto& n = importNotice(); !n.text.empty()) {
-        ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - 12, viewport->WorkPos.y + 100), ImGuiCond_Always, ImVec2(1, 0));
-        ImGui::SetNextWindowSize(ImVec2(420, 0), ImGuiCond_Always);
-        ImGui::Begin("Campaigns not converted", nullptr, ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove);
+    if (const auto& n = importNotice(); !windowOpen && !n.text.empty()) {
+        mcui::MenuWindow notice("Campaigns not converted", 420);
         ImGui::TextWrapped("%s", n.text.c_str());
         if (n.python) {
             if (ImGui::TextLink("Get Python (python.org)")) mc2::platform::OpenUrl("https://www.python.org/downloads/");
             ImGui::TextWrapped("%s", importInstallHelp(mc2::platform::PythonCommand().front()));
         }
-        const bool again = ImGui::Button("Try again");
+        const bool again = mcui::menuButton("Try again");
         ImGui::SameLine();
-        const bool close = ImGui::Button("Close");
-        ImGui::End();
+        const bool close = mcui::menuButton("Close");
         if (again) retryImport(); else if (close) dismissImportNotice();   // after the last use of n
     }
     if (!windowOpen) return;
     if (gos_GetKeyStatus(KEY_ESCAPE) == KEY_RELEASED) { windowOpen = false; return; }
-    windowDrawn = true;
     if (!loaded) reload();
-    {   // start inside the visible UI canvas, not in the letterbox bar or at the default offset
-        const float margin = 12 * layoutScale;
-        ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + canvasX + margin, viewport->WorkPos.y + canvasY + margin), ImGuiCond_FirstUseEver);
-        ImGui::SetNextWindowSize(ImVec2(std::min(520 * layoutScale, std::max(100.0f, canvasW - 2 * margin)),
-            std::min(380 * layoutScale, std::max(100.0f, canvasH - 2 * margin))), ImGuiCond_FirstUseEver);
-    }
-    ImGui::Begin("Mods", &windowOpen, ImGuiWindowFlags_NoSavedSettings);
-    ImGui::SetWindowFontScale(textScale);
-    if (ImGui::Button("Close")) windowOpen = false;
+    const auto* viewport = ImGui::GetMainViewport();
+    const float layoutScale = std::max(1.f, viewport->WorkSize.y / 1080.f);
+    mcui::MenuWindow window("Mods");
+    ImGui::SameLine();
+    if (mcui::menuButton("Close")) windowOpen = false;
     ImGui::Separator();
     ImGui::TextWrapped("Choices apply the next time the game starts.");
 #ifdef _WIN32
@@ -311,12 +290,11 @@ void drawWindow() {
         if (modsmodel::saveGeneratedDefinitions(saveContentSettings, generated)) { error.clear(); loaded = false; }
         else error = "Could not save options.cfg.";
     }
-    if (ImGui::Button("Open mods folder")) {
+    if (mcui::menuButton("Open mods folder")) {
         std::error_code ec;
         const auto folder = std::filesystem::absolute("mods", ec);
         if (!ec) mc2::platform::OpenFolder(folder.wstring().c_str());
     }
     if (!error.empty()) ImGui::TextWrapped("%s", error.c_str());
-    ImGui::End();
 }
 }

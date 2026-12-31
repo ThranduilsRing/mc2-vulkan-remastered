@@ -1145,6 +1145,7 @@ void MissionBriefingScreen::addObjectiveButton( float fX, float fY, int count, i
 		if ( !objectiveButtons[i])
 		{
 			objectiveButtons[i] = std::move(pButtonText);
+			if ( !display ) break;
 			// map-fraction (0..1) of this marker, for drawing on the scaled defs map.
 			objMarkerFx[i] = ( fX / mapWidth + 1.f ) * 0.5f;
 			objMarkerFy[i] = ( -fY / mapHeight + 1.f ) * 0.5f;

@@ -1692,8 +1692,9 @@ long Building::handleWeaponHit (WeaponShotInfoPtr shotInfo, bool addMultiplayChu
 						for (long j = 0; j < numMovers; ++j)	// ascending: every hit draws random numbers
 						{
 							MoverPtr pMover = ObjectManager->getMover(j);
-							// A jumping mech or an aircraft is not standing on the bridge.
-							if (pMover && pMover->getExists() && !pMover->isJumping() && (pMover->getMoveLevel() != 2))
+							// The jump gesture starts while the mech is still on the deck.
+							if (pMover && pMover->getExists() && pMover->getMoveLevel() != 2 &&
+								!(pMover->getAppearance() && pMover->getAppearance()->isJumpAirborne()))
 							{
 								int cellRow = 0;
 								int cellCol = 0;

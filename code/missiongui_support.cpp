@@ -30,7 +30,7 @@ gos::gamepad::Hotkey gamepadCommandHotkey(int command)
 [[maybe_unused]] const bool s_gamepadHotkeyHooked = (gos::gamepad::g_commandHotkey = &gamepadCommandHotkey, true);
 bool gamepadTacticalLive()
 {
-	if (!mission || !mission->isActive()) return false;
+	if (!mission || !mission->isActive() || mc2::net::leaveQuestion.open()) return false;
 	// The quit/abort question owns the pad: a tactical binding on Ctrl+Enter must not confirm it.
 	const PauseWindow* pw = ControlGui::instance ? ControlGui::instance->getPauseWnd() : nullptr;
 	return !(pw && pw->confirmDialogUp());

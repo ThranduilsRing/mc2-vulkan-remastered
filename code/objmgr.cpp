@@ -1,4 +1,3 @@
-#include "objective_script_bridge.h"
 #include "mc2_czstring.h"
 #include "tick_commit.h"
 //---------------------------------------------------------------------------
@@ -420,7 +419,7 @@ GroundVehiclePtr GameObjectManager::getOpenVehicle (long* openIndex)
 	for (long i=0;i<maxVehicles;i++)
 	{
 		// A slot that carries a mission part id is a unit the mission still has to create (or one it already used).
-		if (!vehicles[i]->getExists() && !(objective_script_bridge::missionIsScriptHeld() && isMissionPartId(vehicles[i]->getPartId())))
+		if (!vehicles[i]->getExists() && !isMissionPartId(vehicles[i]->getPartId()))
 		{
 			// The caller publishes max(numVehicles, i + 1) once the slot is initialized.
 			if (openIndex)

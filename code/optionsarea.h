@@ -67,7 +67,7 @@ private:
 	int						curTab;
 	bool			bShowWarning;
 	bool			bSaveError = false;	// ACCEPT could not write options.cfg: the message is up and the page stays open
-	bool			escapeInTab = false;	// the last Escape press belonged to the Graphics tab's DEFAULT question or open list
+	bool			escapeInTab = false;	// the last Escape press belonged to a control on the current tab
 
 
 };
@@ -128,6 +128,7 @@ public:
 	void cancelCapture();
 	void reset( const CPrefs& newPrefs);
 	const char* helpText() const { return hoveredHelp ? hoveredHelp : "ACCEPT keeps your changes. CANCEL restores the previous settings."; }
+	bool isShowingDialog() const { return resetPrompt; }
 	bool ownsEscape() { return resetPrompt || listOpen || resolutionList.IsExpanded(); }   // Escape closes the DEFAULT question or the open list
 	bool sizePicked = false;   // end(): the player picked a list size; ACCEPT applies it even when it is the saved one (a window resized by hand)
 
@@ -167,6 +168,7 @@ private:
 class OptionsAudio : public LogisticsScreen
 {
 	public:
+		bool ownsEscape() const { return listOpen; }
 		void init(long xOffset, long yOffset);
 		void render() override;
 		void update() override;
@@ -177,6 +179,7 @@ class OptionsAudio : public LogisticsScreen
 		int		handleMessage( unsigned long message, unsigned long fromWho ) override;
 
 	private:
+		bool listOpen = false;
 		void drawExtraRows();   // In background + Output device (ImGui, right of the sliders)
 
 		ScrollX		scrollBars[5];

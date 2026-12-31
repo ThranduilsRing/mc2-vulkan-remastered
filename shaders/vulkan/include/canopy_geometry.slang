@@ -63,10 +63,11 @@ struct CanopyVertex {
     float3 world, normal, rest;   // rest: tree-local position without wind, for marks fixed to the tree
     float2 uv;
     uint light, tag;
+    float open;
 };
 CanopyVertex projectTree(uint index, CanopySlot row, GpuStaticPropInstance inst) {
     CanopyVertex o = {};
-    bool leaf = row.mode==1 || row.mode==2 || row.mode==5;
+    bool leaf = row.mode==1 || row.mode==2 || row.mode>=5;
     float3 p, local;
     uint cell=0;
     if (leaf) {
@@ -78,7 +79,7 @@ CanopyVertex projectTree(uint index, CanopySlot row, GpuStaticPropInstance inst)
         }
         float3 b=float3(a[3],a[4],a[5]), c=float3(a[6],a[7],a[8]);
         uint k=index&3;
-        float2 q=row.mode==1 ? float2(k==0||k==3?-.5:.5,k<2?-1:1)
+        float2 q=(row.mode==1 || row.mode==6) ? float2(k==0||k==3?-.5:.5,k<2?-1:1)
                              : float2(k==1?.5:k==3?-.5:0,k==0?-1:k==2?1:0);
         o.tag=stream[at+8];
         cell=stream[at+4]>>17;
@@ -91,6 +92,14 @@ CanopyVertex projectTree(uint index, CanopySlot row, GpuStaticPropInstance inst)
         // expected area without changing the root, tip or scan coordinates.
         if (row.mode==2 && row.first!=0) width*=4./3.;
 #endif
+        if (row.mode==6) {
+            // Width of the blade in pixels at its root decides how far it has opened; material.z holds pixels per unit at depth one.
+            float3 at0=mc2ToRender(mul(float4(a[0],a[1],a[2],1),transpose(inst.modelMatrix)).xyz);
+            float depth=mul(transpose(uFrame.worldToClipGL),float4(at0,1)).w;
+            float3 up=mul(float4(0,1,0,0),transpose(inst.modelMatrix)).xyz;
+            o.open=smoothstep(1.,2.,length(b)*length(up)*asfloat(row.material.z)/max(depth,1.));
+            width*=canopySprayWide(o.open);
+        }
         p=float3(a[0],a[1],a[2])+q.x*width*b+q.y*c;
         local=normalize(cross(b,c)+float3(0,1e-9,0))*((stream[at+4]&65536u)!=0?-1:1);
         // Reconstruct the same crease as the fallback GLB from its two axes.

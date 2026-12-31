@@ -493,7 +493,7 @@ void main([[vk::location(0)]] float3 worldPos,
         cementHit = cementHit || roadCoverage > 0.5;
     }
     // AIRFIELD-WORN: broken-away slab is natural ground from here on (mc2_01 only, bit 64)
-    if (TS_worn && pureConcrete > 0.0) {
+    if (TS_wornTable && pureConcrete > 0.0) {
         cdAirfieldGround(v_worldPos.xy, uEnv.sunDirLive.xy, base, pureConcrete, materials);
         mv_lampMaterials = materials;   // the late detail resolve must see the same ground
         cementHit = cementHit && pureConcrete > 0.5;

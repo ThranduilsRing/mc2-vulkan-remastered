@@ -87,6 +87,7 @@ inline constexpr unsigned actionModes(int action) {
 
 inline bool tacticalConflict(const Bindings& b, int action, int source) {
     if (!(actionModes(action) & 2u)) return false;
+    if (source == b.src[kTakeMech]) return true;
     for (int i = 0; i < kActionCount; ++i)
         if (i != action && (actionModes(i) & 2u) && b.src[static_cast<size_t>(i)] == source) return true;
     return false;

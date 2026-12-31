@@ -214,6 +214,26 @@ Placement placeChase(Rig r, float size, float previous, const std::vector<Blocke
 	return {placed, arm};
 }
 
+// The camera of a frame between two steps. The step's eye stands at the mech's place when that step began, while the mech is drawn
+// moving on: without this the mech slid against the camera and snapped back at every step. The eye keeps its place beside the DRAWN
+// foot; its offset and the view turn from the last step's to this one's. Drawing only, the sight and the shots keep the step's rig.
+inline Rig drawnRig(const Rig& last, Vec3 lastFoot, const Rig& now, Vec3 nowFoot, Vec3 drawnFoot, float t) {
+	const auto place = [&](Vec3 a, Vec3 b) {
+		const Vec3 from = sub(a, lastFoot);
+		return add(drawnFoot, add(from, mul(sub(sub(b, nowFoot), from), t)));
+	};
+	Rig r = now;
+	r.slot = place(last.slot, now.slot);
+	r.anchor = place(last.anchor, now.anchor);
+	r.eye = place(last.eye, now.eye);
+	r.yawDeg = last.yawDeg + std::remainder(now.yawDeg - last.yawDeg, 360.0f) * t;
+	r.pitchDeg = last.pitchDeg + (now.pitchDeg - last.pitchDeg) * t;
+	const float p = rad(r.pitchDeg), y = rad(r.yawDeg);
+	r.forward = {std::sin(y) * std::cos(p), -std::cos(y) * std::cos(p), -std::sin(p)};
+	r.focus = add(r.eye, mul(r.forward, kFocusAheadM));
+	return r;
+}
+
 // A visual bake can rise above the gameplay height. First slide along the ray:
 // toward an elevated hit, away from a low one. Never cross the hit. For a
 // near-level ray, lift only the displayed eye and re-aim at the same point.

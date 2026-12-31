@@ -9,6 +9,14 @@ void MissionInterfaceManager::Save (FitIniFilePtr file)
 	//If VTOL or Karnov are active AND HAVEN'T FINISHED THEIR OPERATION, save them, what vehicle they are going to drop or what mech they were fixing.
 	long vtolNum = Commander::home->getId();
 
+	// The script's own variables come back, so it never repeats a call that switched a support on or off.
+	const std::string support = controlGui.scriptSupportText(false), callIns = controlGui.scriptSupportText(true);
+	if (!support.empty() || !callIns.empty()) {
+		file->writeBlock("ScriptSupport");
+		file->writeIdString("Support", support.c_str());
+		file->writeIdString("CallIns", callIns.c_str());
+	}
+
 	if (vTol[vtolNum] && paintingVtol[vtolNum])
 	{
 		file->writeBlock("VTOLData");
@@ -50,6 +58,13 @@ void MissionInterfaceManager::Load (FitIniFilePtr file)
 {
 	long vtolNum = Commander::home->getId();
 	long commanderID = vtolNum;
+
+	if (file->seekBlock("ScriptSupport") == NO_ERR) {
+		char support[64] = {}, callIns[64] = {};
+		file->readIdString("Support", support, sizeof(support) - 1);
+		file->readIdString("CallIns", callIns, sizeof(callIns) - 1);
+		controlGui.restoreScriptSupport(support, callIns);
+	}
 
 	if (file->seekBlock("VTOLData") == NO_ERR)
 	{

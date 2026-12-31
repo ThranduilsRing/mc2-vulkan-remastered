@@ -41,6 +41,7 @@ struct SoundSystem {
     bool isChannelPlaying(int channel) { return channel != RADIO_CHANNEL && otherSpeech; }
     void update() {}
     bool isPlayingVoiceOver();
+    bool scriptVoiceBusy();
     std::vector<std::string> pendingStreams, wavPlays;
     void startDigitalStream(const char* name) { wavPlays.emplace_back(name); stream3Handle = this; }
     void updateDigitalStreams();
@@ -140,6 +141,8 @@ TEST_CASE("MissionAudio/objective WAVs wait for Renard and busy speech in FIFO o
     videoPcmActive = false;
     sound.otherSpeech = true;
     sound.updateDigitalStreams();
+    CHECK(sound.scriptVoiceBusy());
+    CHECK_FALSE(sound.isPlayingVoiceOver());
     CHECK(sound.wavPlays.empty());
     sound.otherSpeech = false;
     sound.updateDigitalStreams();

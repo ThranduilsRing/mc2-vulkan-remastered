@@ -1631,6 +1631,7 @@ public:
 		virtual void deductWeaponShot (long weaponIndex, long ammoAmount = 1);
 
 		virtual bool needsRefit(void);
+		int ammoReachable(long ammoTypeIndex);	// the most of this ammo a refit can bring aboard; its start amount while every bin works
 		
 		virtual auto sortWeapons(int* weaponList, long* valueList, long listSize, long sortType, bool skillCheck) -> long;
 

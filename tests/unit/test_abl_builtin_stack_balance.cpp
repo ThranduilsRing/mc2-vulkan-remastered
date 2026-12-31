@@ -929,15 +929,17 @@ template<class Base, class Type> struct Durable : Base {
 	ObjectTypePtr getObjectType() override { return &type; }
 };
 struct DurableGateType : GateType { DurableGateType() { dmgLevel = 200; } };
+struct DurableTurretType : TurretType { DurableTurretType() { damageLevel = 200.0f; } };
 }
 TEST_CASE("ABL builtin stack balance: getobjectmaxdmg returns the type's durability, not the damage taken")
 {
 	Fixture fixture;
 	ABLi_addFunction("getobjectmaxdmg", false, "i", "i", execGetObjectMaxDmg);
+	const bool previousInitialize = std::exchange(GameObject::initialize, true);	// on the stack: no zero-filled heap block
 	Durable<TerrainObject, TerrainObjectType> terrain;
-	Durable<Turret, TurretType> turret;
+	Durable<Turret, DurableTurretType> turret;
 	Durable<Gate, DurableGateType> gate;
-	terrain.type.damageLevel = turret.type.damageLevel = 200.0f;
+	terrain.type.damageLevel = 200.0f;
 	turret.objectClass = TURRET;
 	gate.objectClass = GATE;
 	GameObjectPtr savedObject = CurObject;
@@ -952,5 +954,6 @@ TEST_CASE("ABL builtin stack balance: getobjectmaxdmg returns the type's durabil
 		CHECK(m.getStaticData()[0].integer == 200);	// main read the 50 taken, or the type read as a TerrainObjectType
 	}
 	CurObject = savedObject;
+	GameObject::initialize = previousInitialize;
 	CHECK(fixture.fatal.empty());
 }

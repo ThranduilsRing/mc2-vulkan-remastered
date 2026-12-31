@@ -209,3 +209,20 @@ TEST_CASE("ground-path helicopter carries its hull above the map anchor") {
 	nodes[1].z = 91;
 	CHECK_FALSE(camera::raisedHull(nodes, 91, 14));
 }
+
+TEST_CASE("the drawn mech stands still in the chase picture between two steps") {
+	using namespace camera;
+	// Steady run with a turn over north: 0.8 m and 3 degrees a step.
+	const auto foot = [](float s) { return Vec3{0, 0.8f * s, 0}; };
+	const auto rig = [&](float s) { return chaseRig(foot(s), 359.f + 3.f * s, 0, 0, 0); };
+	float last = -1e9f;
+	for (int frame = 0; frame < 20; ++frame) {   // 10 frames a step
+		const float t = (frame % 10) / 10.f, s = static_cast<float>(frame / 10);
+		const Vec3 mech = add(foot(s + 1), mul(sub(foot(s + 2), foot(s + 1)), t));
+		const Rig r = drawnRig(rig(s), foot(s), rig(s + 1), foot(s + 1), mech, t);
+		CHECK(len(sub(r.slot, mech)) == doctest::Approx(kAnchorHeightM));
+		CHECK(len(sub(r.eye, r.slot)) == doctest::Approx(kArmLengthM).epsilon(.001));
+		if (frame) CHECK(r.yawDeg - last == doctest::Approx(.3f).epsilon(.01));
+		last = r.yawDeg;
+	}
+}

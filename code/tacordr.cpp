@@ -1093,7 +1093,7 @@ long TacticalOrder::execute (MechWarriorPtr warrior, long& message) {
 			// Targeting a terrain location...
 			warrior->setLastTarget(nullptr);
 			warrior->getVehicle()->calcFireRanges();
-			{	// Same stance resolution as an object attack, stored in the order so movement logic reads it too.
+			if (origin != ORDER_ORIGIN_COMMANDER) {
 				const auto stanced = mc2::stance::apply(mc2::stance::getFor(warrior->getIndex(), warrior->onHomeTeam(), mc2::net::active()), {static_cast<long>(attackParams.range), attackParams.pursue});
 				attackParams.range = static_cast<FireRangeType>(stanced.range);
 				attackParams.pursue = stanced.pursue;
@@ -1189,6 +1189,12 @@ long TacticalOrder::execute (MechWarriorPtr warrior, long& message) {
 
 					result = warrior->orderMoveToPoint(unitOrder, false, origin, repairBuilding->getPosition(), selectionIndex, params);
 					time = 0;
+					if (result == TACORDER_SUCCESS && warrior->getVehicle()->distanceFrom(repairBuilding->getPosition()) < Mover::refitRange)
+					{
+						// Already inside. The repair order still needs the bay reservation.
+						warrior->clearMoveOrders();
+						result = TACORDER_FAILURE;
+					}
 					if (result == TACORDER_FAILURE)
 					{
 						repairBuilding->refitBuddyWID = warrior->getVehicle()->getWatchID();

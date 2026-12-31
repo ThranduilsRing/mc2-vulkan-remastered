@@ -111,9 +111,9 @@ TEST_CASE("Canopy uses horizontal focal length at crown depth for either sign of
     CHECK(sourceCard(fit,m,clip,2048));
     clip[15]=900;
     CHECK_FALSE(sourceCard(fit,m,clip,2048));
-    CHECK(room(16383,1599,1u<<18));
+    CHECK(room(16383,maxCommands-1,1u<<18));
     CHECK_FALSE(room(16384,1,1));
-    CHECK_FALSE(room(1,1600,1));
+    CHECK_FALSE(room(1,maxCommands,1));
     CHECK_FALSE(room(1,1,(1u<<18)+1));
 }
 
@@ -228,4 +228,39 @@ TEST_CASE("Restored leaves require both options and all device features") {
     CHECK(startup(true,true,false,true)==State::Unsupported);
     CHECK(startup(true,true,true,false)==State::Unsupported);
     CHECK(startup(true,true,true,true)==State::Waiting);
+}
+
+TEST_CASE("Near conifer blades open into needles and keep their covered area") {
+    auto look=[](float open) {
+        float area=0; int most=0;
+        for (int side=0;side<2;++side) for (int i=0;i<64;++i) {
+            int runs=0; bool was=false;
+            for (int j=0;j<512;++j) {   // along the twig: how many separate needles does this line cross?
+                const bool in=canopySpray((i+.5f)/64,(j+.5f)/512,side,open);
+                area+=in; runs+=in && !was; was=in;
+            }
+            most=(std::max)(most,runs);
+        }
+        return std::pair(area*canopySprayWide(open),most);
+    };
+    const auto solid=look(0), full=look(1);
+    CHECK(solid.second==1);
+    CHECK(full.second>=6);        // the old rule drew one solid blade at any distance
+    for (int k=1;k<=8;++k) {
+        const float share=look(k/8.f).first/solid.first;
+        CAPTURE(k); CHECK(share>.8f); CHECK(share<1.7f);
+    }
+}
+TEST_CASE("Ferns and leaf cover do not turn into widened plates at middle distance") {
+    for (uint kind : {4u,6u}) {
+        CHECK(700*plantNearScale(kind)<450);    // all blades at 700 units; the strands' limit is 450
+        CHECK(plantWiden(kind,1.8f)<1.4f);
+        CHECK(plantWiden(kind,.5f)==.5f);       // blades that fold away still do
+    }
+    for (uint kind : {0u,1u,2u,3u,5u,7u}) { CHECK(plantNearScale(kind)==1); CHECK(plantWiden(kind,1.8f)==1.8f); }
+}
+
+TEST_CASE("A field of near and far ferns side by side stays in the leaf pass") {
+    CHECK(mc2::canopy::room(7688,2*7688/3,2));   // map 24, near the ground: 1600 commands were not enough
+    CHECK_FALSE(mc2::canopy::room(7688,mc2::canopy::maxCommands,2));
 }

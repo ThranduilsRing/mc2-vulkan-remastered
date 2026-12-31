@@ -624,6 +624,8 @@ TEST_CASE("game rules: campaign mod conflicts and campaign-only ladder selection
     CHECK(mc2::mods::conflict(linked[4], linked, "first").empty());
     CHECK(mc2::mods::dependencies("first,shared,hires", "", linked) == "hires");
     CHECK(mc2::mods::dependencies("first,shared,hires", "visual", linked) == "visual,shared,hires");
+    std::ofstream(root / "visual/mod.json") << R"({"dependencies":["shared","second","shared"]})";
+    CHECK(mc2::mods::dependencies("", "visual", mc2::mods::catalogue(root)) == "visual,shared,second");
     fs::remove_all(root);
 }
 
@@ -653,6 +655,9 @@ TEST_CASE("game rules: one numbered shared archive named by two manifest formats
 TEST_CASE("game rules: the legacy save migration never auto-mounts Remastered Buildings (Classic buildings stay the default on load)") {
     // A save or mission with no Mods selection migrates every add-on older builds auto-mounted; remastered-buildings is opt-in only.
     CHECK_FALSE(mc2::mods::legacyAutoMounted("remastered-buildings"));
+    // A campaign saved with a looks-only pack loads without it; one with mechs or rules does not.
+    for (const char* id : {"remastered-buildings", "remastered-trees", "modern-tree-pack-v1"}) CHECK(mc2::mods::looksOnly(id));
+    for (const char* id : {"mw5_mechs", "magic-gamesys-tweaks", "compat-core", ""}) CHECK_FALSE(mc2::mods::looksOnly(id));
     CHECK_FALSE(mc2::mods::legacyAutoMounted("compat-core"));
     CHECK_FALSE(mc2::mods::legacyAutoMounted("mc2x-compat"));
     CHECK_FALSE(mc2::mods::legacyAutoMounted("mco-compat"));
@@ -1789,4 +1794,12 @@ TEST_CASE("game rules: a save between missions keeps the campaign's Pilot only, 
     }
     g_current = wasCurrent;
     g_published = wasPublished;
+}
+
+TEST_CASE("mods: a pack the company's mechs come from stays on, and so does the pack that switches it") {
+    const std::set<std::string> owned{"mech-pack"}, none;
+    CHECK(mc2::inventory_restore::companyNeedsPack(owned, "mech-pack", none));
+    CHECK(mc2::inventory_restore::companyNeedsPack(owned, "parent", std::set<std::string>{"other", "mech-pack"}));
+    CHECK_FALSE(mc2::inventory_restore::companyNeedsPack(owned, "parent", std::set<std::string>{"other"}));
+    CHECK_FALSE(mc2::inventory_restore::companyNeedsPack(none, "mech-pack", none));
 }

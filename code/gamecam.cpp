@@ -1365,6 +1365,7 @@ long GameCamera::update (void)
 	{	// Cockpit view: its own near plane and field of view (options); the FOV that was live on entry comes back on leaving (pilot_drive_core.h)
 		static mc2::pilot::CockpitFovRestore s_cockpitFov;
 		const std::optional<mc2::pilot::CockpitLens> lens = mc2::pilot::cockpitLens();
+		gosFX::ShardCloud::cockpitNearDistance = lens ? 6.0f * worldUnitsPerMeter : 0.0f;
 		if (lens) Camera::NearPlaneDistance = lens->nearPlane;	// negative, like the stock near plane
 		float fov = getFieldOfView();
 		if (s_cockpitFov.step(lens ? &*lens : nullptr, fov)) setFieldOfView(fov);

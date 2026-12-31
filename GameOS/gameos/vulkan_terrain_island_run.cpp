@@ -50,6 +50,7 @@ extern bool g_terrainSandGround;   // mclib/terrain_init.cpp: sand map, bit 1024
 #include "vk_water_planar.h"
 #include "water_planar_terrain.h"
 #include "gos_vegetation.h"
+#include "../../RenderCore/AirfieldWear.h"   // mc2airfield::g_awSite
 
 
 // ===========================================================================
@@ -491,6 +492,11 @@ void fill_frame_ubo(TerrainIsland* s, const Mc2TerrainTier1Feed& feed,
     if (!g_terrainStonyEarth || !s->litterTexture) u.groundRockLook &= ~32768;   // forest floor: not on those, not without its textures
     if (!g_terrainStonyEarth || s->snowLook) u.groundRockLook &= ~65536;   // soft relief: not on desert, moon and snow sets
     u.snowLayer = mc2::terrain::snowLayerBase;
+    // Snow reads its layers from the detail array: without them on the card (a refused upload leaves the one-layer placeholder) the stock look stays.
+    if (s->snowLook && (u.snowLayer < 0 || !s->matNormalReady ||
+                        s->matNormalLayers < static_cast<uint32_t>(u.snowLayer + (mc2::terrain::snowMeltLayer ? 4 : 3)) ||
+                        !mc2vk::getOrCreateEngineVulkanContext().textures().ready(s->matNormalTexture.get())))
+        u.groundRockLook &= ~(256 | 262144);
     u.snowGround = s->snowGround;
     // TERRAIN-BAKE: bit per baked material (rock 1, grass 2, dirt 4, forest 8); from bit 8 the stony-earth base layer + 1.
     u.bakedDetail    = s->bakedDetailReady ? 15 | (stonyEarth ? (s->bakedEarthBase + 1) << 8 : 0) : 0;
@@ -501,6 +507,7 @@ void fill_frame_ubo(TerrainIsland* s, const Mc2TerrainTier1Feed& feed,
     if (u.concreteDetail && g_terrainBiomeArid && g_terrainBiomeNoTalusBlocks) u.concreteDetail |= 16;   // bit 16: no scattered talus lumps
     if (u.concreteDetail && s->cliffDisplacementFlat && mc2::gate::get<"MC2_TERRAIN_TAP_CULL">()) u.concreteDetail |= 32;   // bit 32: no cliff displacement reads
     if (u.concreteDetail && s->concreteDetailWorn) u.concreteDetail |= 64;   // AIRFIELD-WORN (bit 64: worn pad/road layers + edge table)
+    if (u.concreteDetail & 64) u.concreteDetail |= mc2airfield::g_awSite << 7;   // bits 128..512: which mission's place the table lies over
     u.concreteDetailStrength = 0.15f;   // normal gain over the cooked 2K sets; tuned in a viewed RTS-zoom montage
     u.detailTiling   = feed.detailTiling;
     u.detailStrength = feed.detailStrength;
@@ -1212,6 +1219,8 @@ static bool borrow_terrain_images(TerrainIsland* s) {
     borrow(s->cementTexture, main->cementTexture);
     borrow(s->shoreMaskTexture, main->shoreMaskTexture);
     borrow(s->materialTexture, main->materialTexture);
+    s->snowLook = main->snowLook;       // the mirrored bank carries the same snow as the bank
+    s->snowGround = main->snowGround;
     borrow(s->forestMaskTexture, main->forestMaskTexture);
     borrow(s->matNormalTexture, main->matNormalTexture);
     borrow(s->bakedDetailTexture, main->bakedDetailTexture);
@@ -1452,6 +1461,10 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
                 return decltype(future){};
             return future;
         });
+    // A baked reflection is kept: recorded while Metal still waits for the specialised pipeline, it would stay without terrain.
+    if (target && target->useTargetView && !variant &&
+        (rctx.driverId() == VK_DRIVER_ID_MESA_KOSMICKRISP || rctx.driverId() == VK_DRIVER_ID_MOLTENVK))
+        return 0;
     s->specSelected = variant ? variant->get() : (useSun ? s->sunPipe.get() : target ? s->planarPipe.get() : s->pipe.get());
     // MC2_TERRAIN_LEAN: one pipeline per ground class (spec constant 41), selected like the full one; null until compiled (the full shader draws meanwhile).
     for (auto& pipe : s->leanSelected) pipe = VK_NULL_HANDLE;

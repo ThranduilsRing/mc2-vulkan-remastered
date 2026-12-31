@@ -135,7 +135,7 @@ struct WaterIsland : mc2vk::IslandState {
     // the island patches fsParams' u_waterHdriLod slot to -1 (SH-L2 fallback,
     // same semantics GL uses when isHdriReady()==false).
     bool          hdriRealImported = false;   // real GL HDRI bytes present (not dummy)
-    bool          hdriAttempted    = false;   // import tried once (success or fail)
+    bool          hdriAttempted    = false;
     uint64_t      hdriGeneration   = 0;       // the CPU HDRI load generation the import came from
 
     // VK-PARITY-WATER-SHORE-1: copy-once imports of the GL water-shore textures
@@ -214,7 +214,7 @@ struct WaterIsland : mc2vk::IslandState {
     mc2vk::OwnedDescriptorSetLayout dsl;
     mc2vk::OwnedDescriptorPool pool;
     bool imageDescriptorsDirty[mc2vk::kMaxFramesInFlight]={};
-    std::array<VkImageView,4> boundTextures[mc2vk::kMaxFramesInFlight]{};
+    std::array<VkImageView,5> boundTextures[mc2vk::kMaxFramesInFlight]{};
     // The shadow bake's mask (binding 7) while the bake is ready; the shader reads it only when the frame's f7.z says so.
     VkImageView maskView = VK_NULL_HANDLE;
     bool hdriSourceReal=false,shHSourceReal=false,shMSourceReal=false;

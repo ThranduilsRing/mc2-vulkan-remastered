@@ -1434,7 +1434,7 @@ mc2::player::UnitIntent producePlayerIntent(MechWarrior* warrior,
                 urgent |= ally->body[loc].curInternalStructure > 0
                     && ally->body[loc].curInternalStructure < ally->body[loc].maxInternalStructure * 0.85f;
             for (long ammo = 0; ammo < ally->numAmmoTypes; ++ammo)
-                urgent |= ally->ammoTypeTotal[ammo].curAmount < ally->ammoTypeTotal[ammo].maxAmount * 0.25f;
+                urgent |= ally->ammoTypeTotal[ammo].curAmount < ally->ammoReachable(ammo) * 0.25f;
             const float score = (2.0f - (total > 0 ? remaining / total : 1.0f))
                 / (50.0f + unit->distanceFrom(ally->getPosition()));
             if (urgent && score > woundedScore) { woundedScore = score; wounded = ally; }

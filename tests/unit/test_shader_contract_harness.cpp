@@ -9,6 +9,10 @@
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"
 #include "terrain_diagonal.h"
+#include "terrain_stones.h"
+#include "RenderCore/AirfieldWear.h"
+#define WATER_CALM_FN inline
+#include "shaders/vulkan/include/water_calm.slang"
 
 #include <cstdlib>
 #include <filesystem>
@@ -125,6 +129,42 @@ TEST_CASE("shader_contract_harness/water_raw_saddle_diagonal") {
     CHECK(shader.find("t.x + t.y <= 1.0") != std::string::npos);
     CHECK(mc2terrain::quadSplitsTrBl(0.0f, 1.0f, 1.0f, 0.2f));
     CHECK_FALSE(mc2terrain::quadSplitsTrBl(0.0f, 1.0f, 1.0f, 0.0f));
+}
+
+TEST_CASE("shader_contract_harness/stones_lie_on_the_drawn_triangle") {
+    const float h[4] = {120, 100, 100, 112};   // TL TR BL BR: splits along TR-BL
+    mc2::stones::Land g;
+    g.h = h; g.side = 2; g.spacing = 32; g.half = 16;
+    CHECK(g.at(0, 0) == doctest::Approx(100));        // the crease; the smooth patch gives 108
+    CHECK(g.at(8, -8) == doctest::Approx(106));       // u = v = 0.75, the BR triangle
+    CHECK(g.at(-8, 8) == doctest::Approx(110));       // u = v = 0.25, the TL triangle
+    g.spacing = 128; g.half = 64;                     // the coarse ground keeps TL-BR
+    CHECK(g.at(0, 0) == doctest::Approx(116));
+}
+
+TEST_CASE("shader_contract_harness/worn_concrete_places") {
+    using mc2airfield::strengthAt;
+    CHECK(strengthAt("mc2_01", 3518.0f, -577.0f) == 1.0f);     // the abandoned airfield's crossing
+    CHECK(strengthAt("MC2_16", -3100.0f, 4500.0f) == 1.0f);    // north base, any case of the name
+    CHECK(strengthAt("mc2_16", -4500.0f, -1100.0f) == 1.0f);   // west base
+    CHECK(strengthAt("mc2_16", -250.0f, -4400.0f) == 0.25f);    // south base: no crumbled cement
+    CHECK(strengthAt("mc2_16", 5300.0f, 400.0f) == 0.25f);      // east base
+    CHECK(strengthAt("mc2_14", -380.0f, 0.0f) == 1.0f);
+    CHECK(strengthAt("mc2_11", 1400.0f, -3900.0f) == 1.0f);
+    CHECK(strengthAt("mc2_m04", 570.0f, 190.0f) == 1.0f);
+    CHECK(strengthAt("mc2_m05", 60.0f, 60.0f) == 1.0f);
+    CHECK(strengthAt("mc2_06", -1800.0f, -4300.0f) == 0.5f);   // Base Delta 5
+    CHECK(strengthAt("mc2_06", 1300.0f, 3900.0f) == 0.25f);     // its far checkpoint
+    CHECK(strengthAt("mc2_22", 4300.0f, 2900.0f) == 0.25f);     // the palace is lived in
+    CHECK(strengthAt("", 0.0f, 0.0f) == 0.25f);
+}
+
+TEST_CASE("shader_contract_harness/lakes_lie_still") {   // mission 16: the sea's wind waves drew streaks on the lakes
+    CHECK(waterCalm(0.0f, 0.0f, false) == doctest::Approx(0.15f));   // lake
+    CHECK(waterCalm(0.0f, 1.0f, false) == doctest::Approx(0.4f));    // river
+    CHECK(waterCalm(1.0f, 0.0f, false) == doctest::Approx(1.0f));    // open sea
+    CHECK(waterCalm(1.0f, 1.0f, false) == doctest::Approx(1.0f));    // river mouth in the open sea
+    CHECK(waterCalm(0.0f, 0.0f, true) == doctest::Approx(1.0f));     // atoll sea
 }
 
 TEST_CASE("shader_contract_harness/referenced_shaders_exist") {

@@ -18,5 +18,6 @@ Output main(out float4 position:SV_Position) {
     position=p.clip;
     o.uv=p.uv;
     o.scan=p.tag&95u;
+    if (slots[o.slot].mode==6) o.scan|=128u|(uint(p.open*255.+.5)<<8);
     return o;
 }

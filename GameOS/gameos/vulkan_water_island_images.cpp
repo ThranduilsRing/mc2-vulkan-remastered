@@ -507,7 +507,7 @@ bool ensure_hdri(WaterIsland* s, uint64_t hdriGeneration) {
     const bool haveReal = shared.real;
     const VkFormat fmt = shared.fmt; const int w = shared.w, h = shared.h; const uint32_t mips = shared.mips;
     auto& texture = shared.texture;
-    if (!texture) return false;
+    if (!texture) { s->hdriAttempted = false; return false; }
     s->hdriTexture=std::move(texture); s->hdriSourceReal=haveReal;
     s->hdriRealImported=false;
     // Real art is published after the service upload ticket; descriptors follow the retired slot.
