@@ -438,7 +438,13 @@ bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ = std::n
 bool sunMoversDemanded();
 // Terrain classes (MC2_TERRAIN_LEAN): the world rectangles (x0, y0, x1, y1) where a ground sun ray could meet a static caster, and where it could meet
 // a live mover; false = unknown (sun unreadable or too low). Trees are not included: the caller has their positions.
-bool sunReachRects(float floorZ, std::vector<std::array<float, 4>>& statics, std::vector<std::array<float, 4>>& movers);
+// The static rectangles are kept and rebuilt only when the static TLAS is published again (or the sun or floor changes); `version` changes only
+// when their content does (0 = none). The movers are listed afresh.
+struct SunCasterReach {
+    const std::vector<std::array<float, 4>>* statics = nullptr;
+    uint64_t version = 0;
+};
+bool sunReachRects(float floorZ, SunCasterReach& casters, std::vector<std::array<float, 4>>& movers);
 bool sunMoversReady();
 // True when recordMovers will place this live rigid leaf in the movers TLAS (its shadow is ray traced); false keeps it in the raster mover map.
 bool liveLeafTraced(uint32_t typeId, uint32_t instanceFlags);

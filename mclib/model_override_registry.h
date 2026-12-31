@@ -36,6 +36,7 @@ struct ModelOverrideMaterial {
     float metallic = 0.0f;
 };
 
+namespace mc2::canopy { struct Chain; }
 struct ModelOverrideRecord;
 
 struct ModelOverrideLod {
@@ -64,7 +65,7 @@ struct ModelOverrideRecord {
     // Explicit opt-in for thin fence coverage composited after vegetation.
     bool lateCoverageFringe = false;
     std::vector<ModelOverrideMaterial> materials;
-    std::string overrideClass;    // "staticprop" | "tree" | "vehicle" -- NORMALIZED lowercase
+    std::string overrideClass;    // "staticprop" | "tree" | "vehicle" | "snag" -- normalized lowercase
     std::string appearanceName;   // from "replaces" after ':' -- NORMALIZED lowercase
     std::string sourceRelPath;    // pristine intact LOD0 (.glb/.gltf, manifest-relative)
     std::string manifestDir;      // directory from which this record's paths resolve
@@ -73,6 +74,8 @@ struct ModelOverrideRecord {
     // override convention (x and y negated). Tree-maker output is detected from the file and needs no field.
     bool        upAxisY = false;
     bool        sourcePresent = true;   // the install's own tree models: false when the GLB is not installed (the release ships none), so the stock tree draws
+    bool        fromTreePack() const { return manifestDir == "mods/remastered-trees/data/model_overrides"; }
+    bool        canopyOnly = false;     // needs a validated, mission-selected chain
     std::vector<ModelOverrideLod> lods;        // pristine intact LOD1.. (ascending)
     ModelOverrideChain destroyed;              // pristine destroyed chain (optional)
     std::vector<ModelOverrideCondition> conditions;
@@ -106,15 +109,27 @@ public:
         std::array<const ModelOverrideRecord*, 4> levels{};
         unsigned weight;
     };
+    static bool keepStockTree(std::string_view name, std::string_view species);
+    // A placed snag keeps its stock model only while restored leaves are on; with the switch off the Tree Maker crown stays as before.
+    static bool keepsStockModel(std::string_view name, std::string_view species, bool restoredLeaves) { return restoredLeaves && keepStockTree(name, species); }
+    // Separate keys let a provider share wood across sizes without
+    // displacing any explicit tree or building replacement.
+    std::vector<TreeMakerVariant> resolveSnags(std::string_view shape) const;
     static std::vector<TreeMakerVariant> resolveTreeMaker(mc2::czstring appearance, mc2::czstring shape,
-                                                         std::string_view mission);
+                                                         std::string_view mission, bool asIfRestoredLeavesOff = false);
     // A building object's record: its staticProp record, else the tree record of the same shape name (mod pines and
     // broadleafs are buildings that reuse the stock tree shapes).
     const ModelOverrideRecord* resolveBuilding(mc2::czstring shapeName) const;
+    // The install record that a record of the new trees' pack covers, or null.
+    const ModelOverrideRecord* withoutTreePack(const ModelOverrideRecord& record) const;
+    static std::shared_ptr<const mc2::canopy::Chain> readCanopy(const ModelOverrideRecord& record,
+                                                                 std::string_view mission);
+    // Appearance names the provider's canopy.json draws in place of part of this tree on this mission (drawing only).
+    static std::vector<std::string> readCanopyMix(const ModelOverrideRecord& record, std::string_view mission);
     int count() const { return static_cast<int>(records_.size()); }
     const std::vector<ModelOverrideRecord>& records() const { return records_; }   // pack build: every declared model
     // True when at least one install tree model is on disk. False in a release install: Updated Trees then has nothing to switch to.
-    bool hasTreeModels() const { return treeModels_; }
+    bool hasTreeModels(bool countTreePack = true) const { return treeModels_ || (countTreePack && treePack_); }
     // Marks each install tree record by whether its GLB exists under `root`/<manifestDir>.
     void probeTreeModels(const std::filesystem::path& root);
     const std::string& manifestDir() const { return manifestDir_; }
@@ -122,10 +137,10 @@ public:
     static void reloadForModLayers();   // in-session mod-layer switch: the next instance() merges the newly mounted providers
 private:
     struct Selection { std::string mission, appearance, condition; };
-    std::vector<ModelOverrideRecord> records_;
+    std::vector<ModelOverrideRecord> records_, underTreePack_;
     std::vector<Selection> selections_;
     std::string manifestDir_;
-    bool treeModels_ = false;
+    bool treeModels_ = false, treePack_ = false;
 };
 
 // The Updated Trees option, honoured only when tree models are installed (otherwise stock trees, no cook, no load errors).

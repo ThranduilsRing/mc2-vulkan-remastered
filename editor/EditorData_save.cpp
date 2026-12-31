@@ -388,8 +388,18 @@ bool EditorData::save( const char* fileName, bool quickSave )
 		return false;
 	}
 
+	// The fixed path buffers below hold the name plus ".old"; a longer one is refused before anything is touched.
+	if ( strlen( fileName ) + 5 > 256 )
+	{
+		const char* msg = "The mission name is too long to save.";
+		EditorDataTrace("EditorData::save: refused, %s", msg);
+		if (!g_cliSuppressModals) AfxMessageBox(msg);
+		EditorInterface::instance()->UnsetBusyMode();
+		return false;
+	}
+
 	char path[256];
-	
+
 	// append ".pak"
 	strcpy( path, fileName );
 	
@@ -405,12 +415,8 @@ bool EditorData::save( const char* fileName, bool quickSave )
 
 	CString backupFit;
 	CString newOriginalFit;
-	newOriginalFit = originalPath;
-	newOriginalFit.MakeLower();
-	newOriginalFit.Replace(".pak",".fit");
-	backupFit = backupPath;
-	backupFit.MakeLower();
-	backupFit.Replace( ".pak", ".fit" );
+	newOriginalFit = mc2::finalFitName( originalPath ).c_str();
+	backupFit = newOriginalFit + ".old";
 	//remove(backupPath);
 	//rename(originalPath, backupPath);
 	const bool fitSetAside = MoveFileEx(newOriginalFit, backupFit, MOVEFILE_COPY_ALLOWED | MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
@@ -577,9 +583,7 @@ bool EditorData::save( const char* fileName, bool quickSave )
 		bRetVal = false;   // a cut-off .pak (disk full) is a failed save: the originals go back below
 
 	CString newFit;
-	newFit = fileName;
-	newFit.MakeLower();
-	newFit.Replace( ".pak", ".fit" );
+	newFit = mc2::finalFitName( fileName ).c_str();
 
 	FitIniFile fitFile;
 	int result = fitFile.create( (char*)(LPCSTR)newFit );

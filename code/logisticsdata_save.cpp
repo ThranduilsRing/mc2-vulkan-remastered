@@ -13,11 +13,13 @@
 #include "logisticsdata_internal.h"
 #include "content_error.h"
 #include "mc2fmt.h"
+#include "save_exactness.h"
 #include "mc2str.h"
 #include "objective_text.h"
 #include "purchase_catalog.h"
 #include "inventory_restore.h"
 #include "economy_rules.h"
+#include "menu_save.h"
 #include "net/runtime.h"
 #include "objective_script_bridge.h"
 #include "gvehicl.h"
@@ -209,6 +211,9 @@ static std::expected<std::vector<std::string>, long> savedChassisNames(FitIniFil
 	return mc2::inventory_restore::savedChassisStems(named);
 }
 
+void saveCampaignGlobalVars(int (&out)[16]);   // ablmc2_roster.cpp (mission.h)
+void restoreCampaignGlobalVars(const int (&in)[16]);
+
 long	LogisticsData::save( FitIniFile& file, bool afterMission )
 {
 	// A roster the loader refuses (a count past the cap) is never written: the staged writer keeps the previous save.
@@ -264,6 +269,8 @@ long	LogisticsData::save( FitIniFile& file, bool afterMission )
 	// from [General]). Written before missionInfo->save, which ends in its own [AdditionalPurchaseFiles]/[GameRules] blocks.
 	file.writeIdString( "ActiveMod", PlayerFrontEnd::saveModField( PlayerFrontEnd::activeModId() ).c_str() );
 	file.writeIdString( "ModDeps", PlayerFrontEnd::saveModField( mc2::mods::dependencies(PlayerFrontEnd::activeModDeps(), rules().mods, mc2::mods::catalogue("mods")) ).c_str() );
+	// An extra key MC2 never reads: the playthrough whose after-mission saves this one may replace (menu_save.h). A save from before it keeps none.
+	if ( !mc2::campaignPlaythrough.empty() ) file.writeIdString( "Playthrough", mc2::campaignPlaythrough.c_str() );
 
 	// save the campaign info
 	missionInfo->save( file, mc2::career::homeSaveLabel( career ) );
@@ -302,6 +309,11 @@ long	LogisticsData::save( FitIniFile& file, bool afterMission )
 		}
 
 	if ( !saveExtra( file ) ) return BAD_WRITE_ERR;
+	{
+		int vars[16];
+		saveCampaignGlobalVars( vars );
+		mc2::save::writeCampaignVars( file, vars );
+	}
 	if ( file.writeFailed() ) return BAD_WRITE_ERR;   // a refused or short write above (the sub-saves' results are not returned)
 
 	switch (mc2::career::save(file, career, careerRaw, careerRawLost))
@@ -408,6 +420,7 @@ static bool savedPurchaseAll(FitIniFile& file)
 
 std::expected<void, long> LogisticsData::validateCampaignSave(FitIniFile& file)
 {
+	missingPackName().clear();   // a refusal never names the pack of an earlier attempt
 	long result = file.seekBlock( "Version" );
 	if (result != NO_ERR)
 	{
@@ -439,6 +452,17 @@ std::expected<void, long> LogisticsData::validateCampaignSave(FitIniFile& file)
 	{
 		MC2_LOG(Io, Error, "logistics: save {} is outside 0..{}; refusing the file", offender, mc2::logistics_save::kMaxSavedCount);
 		return std::unexpected(INVALID_FILE_NAME);
+	}
+
+	// An owned mech whose pack is gone would be dropped by the restore and the next save would keep the smaller roster: refuse before anything changes.
+	{
+		auto missing = mc2::logistics_save::missingSavedPack( file, []( FitIniFile& block ) { return objective_text::readPlain( block, "PurchasePack" ); } );
+		if ( !missing.empty() )
+		{
+			MC2_LOG(Io, Error, "logistics: the save owns mechs of pack '{}', which is not installed; refusing the load, the save is unchanged", missing);
+			missingPackName() = std::move( missing );
+			return std::unexpected(CAMPAIGN_SAVE_PACK_MISSING);
+		}
 	}
 
 	LogisticsMissionInfo probe;
@@ -514,6 +538,14 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 		savedChassisWanted = std::move(previousWanted);
 		return staged;
 	}
+	// An owned mech the catalog cannot give back would be dropped, and the next save would keep the smaller roster: refuse before anything changes.
+	if (auto lost = firstUnrestorableMech(file, savedVariants); !lost.empty())
+	{
+		MC2_LOG(Io, Error, "logistics: the save owns a mech that cannot be restored ({}); refusing the load, the save is unchanged", lost);
+		missingPackName() = std::move(lost);
+		savedChassisWanted = std::move(previousWanted);
+		return std::unexpected(CAMPAIGN_SAVE_PACK_MISSING);
+	}
 
 	if (!missionInfo)
 		missionInfo = std::make_unique_for_overwrite<LogisticsMissionInfo>();
@@ -540,6 +572,7 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 	layoutNotes = std::move(savedNotes);
 
 	file.seekBlock("General");
+	mc2::campaignPlaythrough = objective_text::readPlain( file, "Playthrough" ).value_or( std::string() );   // "" for a save from before the key
 	long pilotCount = 0, inventoryCount = 0;
 	file.readIdLong( "PilotCount", pilotCount );
 	file.readIdLong( "InventoryCount", inventoryCount );
@@ -702,8 +735,13 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 				career.completed.push_back( std::move( mission ) );
 
 
-	//Start finding the Leaks
-	//systemHeap->dumpRecordLog();
+	// The campaign script variables (ablmc2_roster.cpp). Read into a zeroed copy and applied only here, after the load took: an
+	// older save has no block and starts every slot at zero.
+	{
+		int vars[16];
+		mc2::save::readCampaignVars( file, vars );
+		restoreCampaignGlobalVars( vars );
+	}
 
 	return {};
 }
@@ -743,6 +781,73 @@ std::expected<void, long> LogisticsData::readSavedVariants(
 
 bool equipmentAddPublishes();   // logisticsdata_init.cpp
 
+std::string LogisticsData::firstUnrestorableMech(FitIniFile& file, const VARIANT_LIST& savedVariants)
+{
+	namespace ir = mc2::inventory_restore;
+	// loadMech looks in the catalog after resetCampaignRoster(), where clearVariants() has removed every variant that is not a designer mech:
+	// what survives is the designer entries of the live list plus the save's own variants.
+	std::vector<const VARIANT_LIST::value_type::element_type*> restored;
+	for (const auto& v : variants)
+		if (v->isDesignerMech())
+			restored.push_back(v.get());
+	for (const auto& v : savedVariants)
+		restored.push_back(v.get());
+	std::vector<ir::Candidate> candidates;
+	for (const auto* v : restored)
+		candidates.push_back({ mc2purchase::chassisSource(v->getFileName()), v->getFileName(), v->getName(), v->isDesignerMech() });
+	long entries = 0;
+	file.seekBlock("General");
+	file.readIdLong("InventoryCount", entries);
+	entries = mc2::logistics_save::clampSavedCount(entries).value;
+	for (long i = 0; i < entries; ++i)
+	{
+		if (file.seekBlock(std::format("Inventory{}", i).c_str()) != NO_ERR)
+			continue;
+		ir::Saved saved;
+		saved.variant = objective_text::readPlain(file, "Variant").value_or(std::string());
+		saved.chassis = objective_text::readPlain(file, "Chassis").value_or(std::string());
+		saved.pack = objective_text::readPlain(file, "PurchasePack");
+		bool designerFlag = false;
+		if (file.readIdBoolean("Designer", designerFlag) == NO_ERR)
+			saved.designer = designerFlag;
+		if (ir::decide(saved, candidates).kind != ir::Match::Dropped)
+			continue;
+		// A save-extra campaign names a mech by its profile key, which loadMech turns into the variant name, but only for a variant of the
+		// saved chassis: a key that matches another chassis restores nothing.
+		if (!saved.variant.empty() && saved.designer.value_or(true) && std::ranges::any_of(restored, [&](const auto* v) { return v->matchesKey(saved.variant) && ir::sameChassis(v->getFileName(), saved.chassis); }))
+			continue;
+		if (saved.pack && !saved.pack->empty() && !ir::compatPack(*saved.pack))
+			return saved.pack->substr(0, saved.pack->find('#'));
+		return "'Mech " + saved.variant + " (" + (saved.chassis.empty() ? std::string("unknown chassis") : ir::chassisStem(saved.chassis)) + ")";
+	}
+	return {};
+}
+
+std::expected<void, long> LogisticsData::probeSavedVariants(FitIniFile& file)
+{
+	if (!instance)
+		return {};
+	LogisticsData& live = *instance;
+	const auto wanted = savedChassisNames(file);
+	if (!wanted)
+		return std::unexpected(wanted.error());   // load() refuses it after teardown
+	const bool missing = std::ranges::any_of(*wanted, [&](std::string_view stem) {
+		return std::ranges::none_of(live.variants, [&](const auto& v) { return mc2purchase::sameStem(std::filesystem::path(v->getFileName()).stem().string(), stem); });
+	});
+	if (missing || mc2::inventory_restore::catalogNeedsRebuild(live.catalogBuild, savedPurchaseAll(file)))
+		return preflightModCampaignSave(file);   // load() rebuilds the catalogue first; the same throwaway-catalogue check, before teardown
+	VARIANT_LIST scratchVariants;
+	std::vector<LayoutNote> scratchNotes;
+	if (auto read = live.readSavedVariants(file, scratchVariants, scratchNotes); !read)
+		return read;
+	if (auto lost = live.firstUnrestorableMech(file, scratchVariants); !lost.empty())
+	{
+		missingPackName() = std::move(lost);   // load() refuses the same save after teardown: say so before it
+		return std::unexpected(CAMPAIGN_SAVE_PACK_MISSING);
+	}
+	return {};
+}
+
 std::expected<void, long> LogisticsData::preflightModCampaignSave(FitIniFile& file)
 {
 	if (auto validated = validateCampaignSave(file); !validated)
@@ -750,11 +855,8 @@ std::expected<void, long> LogisticsData::preflightModCampaignSave(FitIniFile& fi
 	auto wanted = savedChassisNames(file);
 	if (!wanted)
 		return std::unexpected(wanted.error());
-	long count = 0;
-	file.seekBlock("General");
-	file.readIdLong("VariantCount", count);
-	if (count == 0)
-		return {};
+	// Even a save with no custom variants is probed: an owned mech the prospective catalog lacks must refuse the load before the live campaign
+	// is rebuilt (reloadForModLayers clears it).
 
 	// Catalog construction can publish these globals under the save's mounted layers. The weapon table and the equipment ADD
 	// pass only run into an empty table, so a table a previously played package left would hide the target package's ADD
@@ -802,6 +904,13 @@ std::expected<void, long> LogisticsData::preflightModCampaignSave(FitIniFile& fi
 	VARIANT_LIST savedVariants;
 	std::vector<LayoutNote> savedNotes;
 	auto result = probe.readSavedVariants(file, savedVariants, savedNotes);
+	if (result)
+		if (auto lost = probe.firstUnrestorableMech(file, savedVariants); !lost.empty())
+		{
+			MC2_LOG(Io, Error, "logistics: the save owns a mech that cannot be restored ({}); refusing the load before the catalog is rebuilt", lost);
+			missingPackName() = std::move(lost);
+			result = std::unexpected(CAMPAIGN_SAVE_PACK_MISSING);
+		}
 	globals.accepted = result.has_value();
 	return result;
 }
@@ -1328,6 +1437,14 @@ void LogisticsData::removeMechFromInventory( mc2::czstring mechName, mc2::czstri
 			cancelMechModfications();
 		std::erase_if( inventory, [pMech](const auto& mech) { return mech.get() == &pMech->get(); } );
 	}
+}
+
+LogisticsPilot* LogisticsData::getPilotByFileName( std::string_view fileName )
+{
+	for ( auto& pilot : pilots )
+		if ( mc2::str::iequals( pilot.getFileName(), fileName ) )
+			return &pilot;
+	return nullptr;
 }
 
 std::optional<std::reference_wrapper<LogisticsPilot>> LogisticsData::getPilot( mc2::czstring pilotName )

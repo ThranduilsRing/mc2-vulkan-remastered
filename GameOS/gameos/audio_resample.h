@@ -7,6 +7,7 @@
 // phase. SDL's built-in converter is a short linear/low-order filter; the
 // 22 kHz game assets alias and image audibly through it.
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -186,7 +187,7 @@ inline void writeSamples(std::span<const float> in, bool floatOut, uint8_t* out)
 // Left/right weights of each source channel when folding 3-8 channels to stereo, in SDL2/WAVE order:
 // 3 = FL FR LFE, 4 = FL FR BL BR, 5 = FL FR LFE BL BR, 6 = FL FR FC LFE BL BR,
 // 7 = FL FR FC LFE BC SL SR, 8 = FL FR FC LFE BL BR SL SR. Center and surrounds at -3 dB, LFE dropped.
-inline void stereoDownmixWeights(int inCh, float* left, float* right) {
+inline void stereoDownmixWeights(int inCh, float* left, float* right, uint32_t mask = 0) {
     constexpr float h = 0.70710678f;
     enum class Kind { FL, FR, FC, LFE, BC, SLEFT, SRIGHT };
     using enum Kind;
@@ -198,10 +199,18 @@ inline void stereoDownmixWeights(int inCh, float* left, float* right) {
         {FL, FR, FC, LFE, BC, SLEFT, SRIGHT},
         {FL, FR, FC, LFE, SLEFT, SRIGHT, SLEFT, SRIGHT},
     };
-    float sum = 0;
+    // WAVEFORMATEXTENSIBLE interleaves speakers in ascending mask-bit order.
+    static constexpr Kind speakers[] = {
+        FL, FR, FC, LFE, SLEFT, SRIGHT, SLEFT, SRIGHT, BC, SLEFT, SRIGHT,
+        BC, SLEFT, FC, SRIGHT, SLEFT, BC, SRIGHT
+    };
+    if ((mask >> 18) || std::popcount(mask) != inCh) mask = 0;
+    float sum = 0, sumRight = 0;
     for (int c = 0; c < inCh; ++c) {
         float l = 0, r = 0;
-        switch (layouts[inCh - 3][c]) {
+        const Kind kind = mask ? speakers[std::countr_zero(mask)] : layouts[inCh - 3][c];
+        if (mask) mask &= mask - 1;
+        switch (kind) {
             case FL: l = 1; break;
             case FR: r = 1; break;
             case FC: l = r = h; break;
@@ -210,22 +219,23 @@ inline void stereoDownmixWeights(int inCh, float* left, float* right) {
             case SLEFT: l = h; break;
             case SRIGHT: r = h; break;
         }
-        left[c] = l; right[c] = r; sum += l;
+        left[c] = l; right[c] = r; sum += l; sumRight += r;
     }
     // Normalized so a fully correlated source cannot clip.
+    sum = std::max(sum, sumRight);
     for (int c = 0; c < inCh; ++c) { left[c] /= sum; right[c] /= sum; }
 }
 
 // Maps interleaved float frames between channel counts: mono duplicates, 3-8 channels fold to stereo,
 // anything to mono averages; other reductions keep the leading channels.
-inline void remapChannels(const float* in, size_t frames, int inCh, int outCh, std::vector<float>& out) {
+inline void remapChannels(const float* in, size_t frames, int inCh, int outCh, std::vector<float>& out, uint32_t mask = 0) {
     out.resize(frames * outCh);
     if (inCh > outCh && outCh <= 2 && inCh <= 8) {
         float left[8] = {}, right[8] = {};
         if (inCh == 2) {
             left[0] = left[1] = 0.5f;
         } else {
-            stereoDownmixWeights(inCh, left, right);
+            stereoDownmixWeights(inCh, left, right, mask);
             // Mono is the mean of the stereo fold, so LFE stays out of it too.
             if (outCh == 1) for (int c = 0; c < inCh; ++c) left[c] = 0.5f * (left[c] + right[c]);
         }

@@ -52,6 +52,7 @@ protected:
 	mcScrollButton		scrollTab;
 
 	long			lastY;
+	float			repeatPixels = 0.f;
 	long			scrollInc;
 	long			pageInc;
 	unsigned long   color;

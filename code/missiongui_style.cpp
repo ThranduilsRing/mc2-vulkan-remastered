@@ -546,7 +546,8 @@ void MissionInterfaceManager::updateOldStyle( bool shiftDn, bool altDn, bool ctr
 					doRepairBay(target);
 				else if ( controlGui.isSelectingInfoObject() && target->isMover() )
 					controlGui.setInfoWndMover( static_cast<Mover*>(target) );
-				else if ( target->isMover() && !target->isDisabled() && target->getCommanderId() == Commander::home->getId() )
+				else if ( target->isMover() && !target->isDisabled() && target->getCommanderId() == Commander::home->getId() &&
+					mc2::net::selectable(static_cast<std::uint32_t>(target->getWatchID(false))) )
 				{
 					for (long i=0;i<pTeam->getRosterSize();i++)
 					{
@@ -595,7 +596,7 @@ void MissionInterfaceManager::updateOldStyle( bool shiftDn, bool altDn, bool ctr
 	// correctly blocks the pick only when the user is interacting with ImGui.
 	bool pickedByInspector = false;
 #ifdef MC2_IMGUI
-	if (ctrlDn && shiftDn && leftClicked && !ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow)) {
+	if (ctrlDn && shiftDn && leftClicked && gosdebugkeys::devKeysOn() && !ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow)) {
 		GameplayPickRequest inspReq;
 		inspReq.mouseX               = mouseX;
 		inspReq.mouseY               = mouseY;
@@ -939,7 +940,7 @@ void MissionInterfaceManager::updateAOEStyle(bool shiftDn, bool altDn, bool ctrl
 						target->setSelected( false );
 					}
 				}
-				else if ( target->isMover() )
+				else if ( target->isMover() && mc2::net::selectable(static_cast<std::uint32_t>(target->getWatchID(false))) )
 				{
 					for (long i=0;i<pTeam->getRosterSize();i++)
 					{
@@ -978,7 +979,7 @@ void MissionInterfaceManager::updateAOEStyle(bool shiftDn, bool altDn, bool ctrl
 	// correctly blocks the pick only when the user is interacting with ImGui.
 	bool pickedByInspector = false;
 #ifdef MC2_IMGUI
-	if (ctrlDn && shiftDn && leftClicked && !ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow)) {
+	if (ctrlDn && shiftDn && leftClicked && gosdebugkeys::devKeysOn() && !ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow)) {
 		GameplayPickRequest inspReq;
 		inspReq.mouseX               = mouseX;
 		inspReq.mouseY               = mouseY;
@@ -1203,7 +1204,15 @@ void MissionInterfaceManager::orderMenuBeginFrame()
     // ImGui frame clock: advances once per engine frame whether or not this update ran (headless has no menu).
     orderMenuFrame = GuiRuntime::FrameActive() ? static_cast<std::uint64_t>(ImGui::GetFrameCount()) : orderMenuFrame + 1;
     const bool open = orderMenu.isOpen();
-    if (!open && !orderMenu.escClaimed) return;
+    // Leave in a match is Escape's own edge, not whatever key Toggle Pause is bound to; a press the order menu claimed stays its.
+    static bool s_escWas = false;
+    const bool escDown = userInput->getKeyDown(KEY_ESCAPE);
+    const bool escEdge = escDown && !s_escWas;
+    s_escWas = escDown;
+    if (!open && !orderMenu.escClaimed) {
+        if (escEdge && mc2::net::active()) mc2::net::leaveQuestion.escape();
+        return;
+    }
     const bool ok = !open || menuContextValid(&*orderMenu.captured);
     if (auto why = orderMenu.beginFrame(orderMenuFrame, ok, userInput->getKeyDown(KEY_ESCAPE))) {
         if (GuiRuntime::FrameActive() && ImGui::BeginPopup(kOrderMenuPopup)) {
@@ -1464,6 +1473,8 @@ int MissionInterfaceManager::update( bool leftClickedClick, bool rightClickedCli
 		}
 	}
 
+	if ( !mc2::pilot::commandKeyPasses(false) )
+		bEnergyWeapons = false;
 	for ( ; i < last; i++ )
 	{
 		// Pilot view owns the letter keys (W/A/S/D/E...), so MC2's command hotkeys stay quiet.
@@ -1486,6 +1497,8 @@ int MissionInterfaceManager::update( bool leftClickedClick, bool rightClickedCli
 			continue;
 		if ( userInput->getKeyDown( gosEnum_KeyIndex(key & 0x0000000ff) ) )
 		{
+			if ( commands[i].releaseFunction && gos_GetKeyStatus( gosEnum_KeyIndex(key & 0xff) ) == KEY_PRESSED )
+				commandActive[i] = false;
 			// The order menu claims Esc for its own cancel; releases are never filtered (the release branch below).
 			if ( orderMenu.pressBlocked( (key & 0x0000000ff) == KEY_ESCAPE ) )
 				continue;
@@ -1507,19 +1520,22 @@ int MissionInterfaceManager::update( bool leftClickedClick, bool rightClickedCli
 
 			if ( !commands[i].singleClick )
 			{
+				commandActive[i] = true;
 				if ( (this->*commands[i].function)() )
 					bRetVal = 1;
 			}
 			else if ( gos_GetKeyStatus( (gosEnum_KeyIndex)(key & 0x000fffff) ) != KEY_HELD )
 			{
+				commandActive[i] = commands[i].function != nullptr;
 				if ( this->commands[i].function && (this->*commands[i].function)() )
 					bRetVal = 1;
 				terrainLineChanged = turn;
 			}	
 		}
 		else if ( gos_GetKeyStatus( gosEnum_KeyIndex(key & 0x000fffff) ) == KEY_RELEASED 
-			&& commands[i].releaseFunction )
+			&& commands[i].releaseFunction && commandActive[i] )
 		{
+			commandActive[i] = false;
 			if ( (this->*commands[i].releaseFunction)() )
 				bRetVal = 1;
 		}
@@ -1535,9 +1551,7 @@ bool MissionInterfaceManager::wasdMoved[MAX_COMMAND] = {};
 
 void MissionInterfaceManager::syncWasdLayout()
 {
-	long keys[MAX_COMMAND];
-	for ( int i = 0; i < MAX_COMMAND; i++ )
-		keys[i] = commands[i].key;
+	auto keys = wasdKeys();
 	mc2::wasdkeys::sync( std::span<long>( keys ), std::span<bool>( wasdMoved ), mc2::options::current().wasdLayout );
 	for ( int i = 0; i < MAX_COMMAND; i++ )
 		commands[i].key = keys[i];
@@ -1551,9 +1565,7 @@ int MissionInterfaceManager::wasdPan()
 		return 0;
 	if ( !mc2::pilot::commandKeyPasses( false ) )
 		return 0;
-	long keys[MAX_COMMAND];
-	for ( int i = 0; i < MAX_COMMAND; i++ )
-		keys[i] = commands[i].key;
+	const auto keys = wasdKeys();
 	int acted = 0;
 	for ( size_t k = 0; k < mc2::wasdkeys::kPanAliasCount; k++ )
 	{

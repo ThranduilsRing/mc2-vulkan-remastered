@@ -648,9 +648,146 @@ std::optional<SurfaceAsset> resolveSurfaceAsset(const SurfaceCookInput& input, s
     return cooked;
 }
 
+namespace {
+float snowStep(float lo, float hi, float v) {
+    const float t = std::clamp((v - lo) / (hi - lo), 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+// fn(y0, y1) over disjoint row bands, the caller among the workers; the result does not depend on the count.
+template <class F> void snowRows(int h, const F& fn) {
+    const int lanes = std::clamp(static_cast<int>(std::thread::hardware_concurrency()) - 1, 1, 15), band = (h + lanes - 1) / lanes;
+    std::vector<std::jthread> pool;
+    for (int y = band; y < h; y += band) pool.emplace_back([&fn, y, band, h] { fn(y, std::min(y + band, h)); });
+    fn(0, std::min(band, h));
+}
+// Mean over a square of radius r texels, clipped at the edges.
+std::vector<float> snowBox(const std::vector<float>& m, int w, int h, int r) {
+    std::vector<double> sum(static_cast<size_t>(w + 1) * (h + 1), 0.0);
+    snowRows(h, [&](int from, int to) {   // row sums first, then down the columns: the same additions as one pass
+        for (int y = from; y < to; ++y) {
+            double row = 0;
+            for (int x = 0; x < w; ++x) sum[static_cast<size_t>(y + 1) * (w + 1) + x + 1] = row += m[static_cast<size_t>(y) * w + x];
+        }
+    });
+    snowRows(w, [&](int from, int to) {
+        for (int y = 1; y < h; ++y) for (int x = from + 1; x <= to; ++x)
+            sum[static_cast<size_t>(y + 1) * (w + 1) + x] += sum[static_cast<size_t>(y) * (w + 1) + x];
+    });
+    std::vector<float> out(m.size());
+    snowRows(h, [&](int from, int to) {
+        for (int y = from; y < to; ++y) for (int x = 0; x < w; ++x) {
+            const int x0 = std::max(x - r, 0), x1 = std::min(x + r + 1, w), y0 = std::max(y - r, 0), y1 = std::min(y + r + 1, h);
+            out[static_cast<size_t>(y) * w + x] = static_cast<float>((sum[static_cast<size_t>(y1) * (w + 1) + x1] - sum[static_cast<size_t>(y0) * (w + 1) + x1] -
+                sum[static_cast<size_t>(y1) * (w + 1) + x0] + sum[static_cast<size_t>(y0) * (w + 1) + x0]) / static_cast<double>((x1 - x0) * (y1 - y0)));
+        }
+    });
+    return out;
+}
+float snowLattice(int x, int y, uint32_t seed) {
+    uint32_t h = static_cast<uint32_t>(x) * 73856093u ^ static_cast<uint32_t>(y) * 19349663u ^ seed * 83492791u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    return static_cast<float>(h >> 24) / 255.0f - 0.5f;
+}
+float snowNoiseAt(float x, float y, uint32_t seed) {
+    const int ix = static_cast<int>(std::floor(x)), iy = static_cast<int>(std::floor(y));
+    float fx = x - ix, fy = y - iy;
+    fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+    return std::lerp(std::lerp(snowLattice(ix, iy, seed), snowLattice(ix + 1, iy, seed), fx),
+                     std::lerp(snowLattice(ix, iy + 1, seed), snowLattice(ix + 1, iy + 1, seed), fx), fy);
+}
+// The cover (0..1) of a snow map. painted = the colour map's snow share per texel (row 0 north).
+// Score: faces away from the sun, hollow, lee of the one wind, high, and a little of the paint and of noise; then per region
+// (about 150 m) the threshold that leaves the region's painted share above it.
+std::vector<float> snowLayout(const std::vector<float>& painted, int w, int h, const mc2terrain::SnowShape& shape) {
+    const size_t count = static_cast<size_t>(w) * h;
+    const float tw = shape.span / static_cast<float>(w);
+    const int side = static_cast<int>(shape.heightSide);
+    const auto texels = [&](float wu) { return std::max(1, static_cast<int>(wu / tw + 0.5f)); };
+    std::vector<float> z(count);
+    snowRows(h, [&](int from, int to) {
+        for (int y = from; y < to; ++y) for (int x = 0; x < w; ++x) {
+            const float vx = (x + 0.5f) * side / w, vy = (y + 0.5f) * side / h;
+            const int ix = std::clamp(static_cast<int>(vx), 0, side - 2), iy = std::clamp(static_cast<int>(vy), 0, side - 2);
+            const float fx = std::clamp(vx - ix, 0.0f, 1.0f), fy = std::clamp(vy - iy, 0.0f, 1.0f);
+            const auto at = [&](int cx, int row) { return shape.height[static_cast<size_t>(side - 1 - row) * side + cx]; };
+            z[static_cast<size_t>(y) * w + x] = std::lerp(std::lerp(at(ix, iy), at(ix + 1, iy), fx), std::lerp(at(ix, iy + 1), at(ix + 1, iy + 1), fx), fy);
+        }
+    });
+    z = snowBox(snowBox(z, w, h, texels(60.0f)), w, h, texels(60.0f));
+    std::vector<float> low40, low120, paint;
+    {
+        const std::jthread t1([&] { low40 = snowBox(z, w, h, texels(200.0f)); }), t2([&] { low120 = snowBox(z, w, h, texels(600.0f)); });
+        paint = snowBox(painted, w, h, texels(60.0f));
+    }
+    const auto wind = mc2terrain::snowWindTo(shape.sun[0], shape.sun[1]);
+    std::vector<float> sunTerm(count), lee(count), steep(count), land(count);
+    double mean = 0, sunSq = 0, leeSq = 0, sq40 = 0, sq120 = 0;
+    snowRows(h, [&](int from, int to) {
+    for (int y = from; y < to; ++y) for (int x = 0; x < w; ++x) {
+        const size_t i = static_cast<size_t>(y) * w + x;
+        const float gx = (z[static_cast<size_t>(y) * w + std::min(x + 1, w - 1)] - z[static_cast<size_t>(y) * w + std::max(x - 1, 0)]) / (2 * tw);
+        const float gy = (z[static_cast<size_t>(std::max(y - 1, 0)) * w + x] - z[static_cast<size_t>(std::min(y + 1, h - 1)) * w + x]) / (2 * tw);
+        const float inv = 1.0f / std::sqrt(gx * gx + gy * gy + 1.0f);
+        sunTerm[i] = shape.sun[2] - (-gx * shape.sun[0] - gy * shape.sun[1] + shape.sun[2]) * inv;   // > 0: faces away
+        lee[i] = -(gx * wind[0] + gy * wind[1]);
+        steep[i] = std::acos(std::clamp(inv, -1.0f, 1.0f)) * 57.29578f;
+        land[i] = z[i] < shape.waterLevel ? 0.0f : 1.0f;
+    }
+    });
+    for (size_t i = 0; i < count; ++i) mean += z[i];
+    mean /= static_cast<double>(count);
+    double sunMean = 0, leeMean = 0;
+    for (size_t i = 0; i < count; ++i) { sunMean += sunTerm[i]; leeMean += lee[i]; }
+    sunMean /= count; leeMean /= count;
+    for (size_t i = 0; i < count; ++i) {
+        sunSq += (sunTerm[i] - sunMean) * (sunTerm[i] - sunMean); leeSq += (lee[i] - leeMean) * (lee[i] - leeMean);
+        sq40 += static_cast<double>(low40[i] - z[i]) * (low40[i] - z[i]); sq120 += static_cast<double>(low120[i] - z[i]) * (low120[i] - z[i]);
+    }
+    const auto dev = [&](double sq, float floor) { return std::max(static_cast<float>(std::sqrt(sq / static_cast<double>(count))), floor); };
+    const float sunDev = dev(sunSq, 0.04f), leeDev = dev(leeSq, 0.08f), dev40 = dev(sq40, 12.0f), dev120 = dev(sq120, 30.0f);
+    std::vector<float> score(count);
+    snowRows(h, [&](int from, int to) {
+        for (int y = from; y < to; ++y) for (int x = 0; x < w; ++x) {
+            const size_t i = static_cast<size_t>(y) * w + x;
+            const float wx = x * tw, wy = y * tw;
+            score[i] = 1.4f * sunTerm[i] / sunDev + 0.55f * (low40[i] - z[i]) / dev40 + 0.35f * (low120[i] - z[i]) / dev120 +
+                       0.5f * lee[i] / leeDev + 0.15f * (z[i] - static_cast<float>(mean)) / 100.0f + 0.7f * (paint[i] - 0.5f) +
+                       0.55f * snowNoiseAt(wx / 90.0f, wy / 90.0f, 1) + 0.6f * snowNoiseAt(wx / 40.0f, wy / 40.0f, 2);
+        }
+    });
+    const int region = texels(350.0f);
+    const auto reg = [&](const std::vector<float>& m) { return snowBox(snowBox(m, w, h, region), w, h, region / 2); };
+    std::vector<float> a(count), b(count), c(count);
+    for (size_t i = 0; i < count; ++i) { a[i] = painted[i] * land[i]; b[i] = score[i] * land[i]; c[i] = score[i] * score[i] * land[i]; }
+    std::vector<float> weight, share, mu, second;
+    {
+        const std::jthread t1([&] { share = reg(a); }), t2([&] { mu = reg(b); }), t3([&] { second = reg(c); });
+        weight = reg(land);
+    }
+    std::vector<float> cover(count);
+    snowRows(h, [&](int from, int to) {
+        for (size_t i = static_cast<size_t>(from) * w; i < static_cast<size_t>(to) * w; ++i) {
+            const float n = std::max(weight[i], 1e-3f), s = share[i] / n, m = mu[i] / n;
+            const float sd = std::sqrt(std::max(second[i] / n - m * m, 0.04f));
+            // Normal quantile of 1 - s (Abramowitz and Stegun 26.2.23): the threshold that leaves the share s above it.
+            const float p = std::clamp(1.0f - s, 1e-4f, 1.0f - 1e-4f), t = std::sqrt(-2.0f * std::log(std::min(p, 1.0f - p)));
+            float q = t - (2.515517f + 0.802853f * t + 0.010328f * t * t) / (1.0f + 1.432788f * t + 0.189269f * t * t + 0.001308f * t * t * t);
+            if (p < 0.5f) q = -q;
+            float v = snowStep(-0.7f, 0.7f, (score[i] - m) / sd - q);   // a wide edge: thin, broken snow (the shader sharpens it)
+            v = std::max(v * snowStep(0.02f, 0.10f, s), snowStep(0.88f, 0.98f, s));
+            cover[i] = v * (1.0f - snowStep(35.0f, 45.0f, steep[i])) * land[i];
+        }
+    });
+    // Lone specks far from any snow go.
+    const std::vector<float> around = snowBox(cover, w, h, texels(200.0f));
+    for (size_t i = 0; i < count; ++i) cover[i] *= snowStep(0.03f, 0.09f, around[i]);
+    return snowBox(cover, w, h, 1);
+}
+} // namespace
+
 std::vector<uint8_t> cookSurfaceMaterials(const SurfaceAsset& surface,
     std::span<const float> materials, uint32_t side, std::span<const uint8_t> control, uint32_t controlSide,
-    uint32_t width, uint32_t height, bool sandProfile) {
+    uint32_t width, uint32_t height, bool sandProfile, float snowNearTexels, const SnowShape* snowShape) {
     if (!validSurfaceAsset(surface, surface.sourceHash) || !sizeOk(width, height) ||
         (!materials.empty() && (side < 2 || materials.size() != static_cast<uint64_t>(side) * side)) ||
         (!control.empty() && (controlSide < 1 || control.size() != static_cast<uint64_t>(controlSide) * controlSide * 4))) return {};
@@ -658,15 +795,86 @@ std::vector<uint8_t> cookSurfaceMaterials(const SurfaceAsset& surface,
         const float t = std::clamp((v - lo) / (hi - lo), 0.0f, 1.0f);
         return t * t * (3.0f - 2.0f * t);
     };
-    std::vector<uint8_t> result(static_cast<size_t>(width) * height * 4);
-    for (uint32_t y = 0; y < height; ++y) for (uint32_t x = 0; x < width; ++x) {
+    const auto colorAt = [&](uint32_t x, uint32_t y) -> const SurfaceColor& {
         const float u = (static_cast<float>(x) + 0.5f) / width, v = (static_cast<float>(y) + 0.5f) / height;
-        const auto& c = surface.macroColor[static_cast<size_t>(std::min(static_cast<uint32_t>(v * surface.height), surface.height - 1)) * surface.width +
-                                           std::min(static_cast<uint32_t>(u * surface.width), surface.width - 1)];
+        return surface.macroColor[static_cast<size_t>(std::min(static_cast<uint32_t>(v * surface.height), surface.height - 1)) * surface.width +
+                                  std::min(static_cast<uint32_t>(u * surface.width), surface.width - 1)];
+    };
+    // MC2_SNOW_LOOK (snowNearTexels > 0): snow read from the painted colour with the trees' numbers (canopy_snow.slang):
+    // bright and neutral to blue, plus painted blue shade where bright snow lies within snowNearTexels.
+    const auto brightSnow = [&](const SurfaceColor& c) {
+        const float high = std::max({c[0], c[1], c[2], 0.004f}), low = std::min({c[0], c[1], c[2]});
+        return smooth(0.38f, 0.52f, 0.299f * c[0] + 0.587f * c[1] + 0.114f * c[2] + 0.8f * (c[2] - c[0])) *
+               (1.0f - smooth(0.16f, 0.28f, (high - low) / high)) * (1.0f - smooth(0.08f, 0.13f, (c[0] - c[2]) / high));
+    };
+    // Wider than the trees' shade: painted shade on snow reaches near black with hardly any blue left, and left unclassed it
+    // reads as bare brown-grey ground inside the snow field. The bright-snow gate keeps maps without snow at nothing.
+    const auto shadedSnow = [&](const SurfaceColor& c) {
+        const float high = std::max({c[0], c[1], c[2], 0.004f});
+        return smooth(-0.02f, 0.06f, (c[2] - c[0]) / high) * smooth(-0.04f, 0.03f, (c[2] - c[1]) / high) *
+               smooth(0.025f, 0.07f, 0.299f * c[0] + 0.587f * c[1] + 0.114f * c[2]);
+    };
+    const bool paintedSnow = snowNearTexels > 0.0f;
+    std::vector<double> brightSum;   // summed-area table of brightSnow, (width+1) x (height+1)
+    if (paintedSnow) {
+        brightSum.assign(static_cast<size_t>(width + 1) * (height + 1), 0.0);
+        for (uint32_t y = 0; y < height; ++y) {
+            double row = 0;
+            for (uint32_t x = 0; x < width; ++x) {
+                row += brightSnow(colorAt(x, y));
+                brightSum[static_cast<size_t>(y + 1) * (width + 1) + x + 1] = brightSum[static_cast<size_t>(y) * (width + 1) + x + 1] + row;
+            }
+        }
+    }
+    const auto brightNear = [&](uint32_t x, uint32_t y) {
+        const uint32_t r = static_cast<uint32_t>(snowNearTexels + 0.5f);
+        const size_t x0 = x > r ? x - r : 0, y0 = y > r ? y - r : 0, x1 = std::min(x + r + 1, width), y1 = std::min(y + r + 1, height);
+        const size_t w1 = static_cast<size_t>(width) + 1;
+        return static_cast<float>((brightSum[y1 * w1 + x1] - brightSum[y0 * w1 + x1] - brightSum[y1 * w1 + x0] + brightSum[y0 * w1 + x0]) /
+                                  static_cast<double>((x1 - x0) * (y1 - y0)));
+    };
+    std::vector<float> laid;   // the cover laid out by sun, wind and ground shape (empty: the painted texel decides)
+    if (paintedSnow && snowShape && snowShape->heightSide >= 2 && snowShape->span > 0 &&
+        snowShape->height.size() >= static_cast<size_t>(snowShape->heightSide) * snowShape->heightSide) {
+        // The share: painted snow, and blue-grey paint in the painting's shadows where bright snow lies within 100 m.
+        std::vector<float> painted(static_cast<size_t>(width) * height), lit(painted.size());
+        for (uint32_t y = 0; y < height; ++y) for (uint32_t x = 0; x < width; ++x) {
+            const auto& c = colorAt(x, y);
+            const float high = std::max({c[0], c[1], c[2], 0.004f});
+            const float blueShade = smooth(0.02f, 0.10f, (c[2] - c[0]) / high) * smooth(-0.01f, 0.05f, (c[2] - c[1]) / high) *
+                                    smooth(0.025f, 0.07f, 0.299f * c[0] + 0.587f * c[1] + 0.114f * c[2]);
+            const size_t i = static_cast<size_t>(y) * width + x;
+            lit[i] = brightSnow(c);
+            painted[i] = std::max({lit[i], shadedSnow(c) * smooth(0.02f, 0.12f, brightNear(x, y)), 0.75f * blueShade});
+        }
+        const std::vector<float> wide = snowBox(lit, static_cast<int>(width), static_cast<int>(height), static_cast<int>(2.0f * snowNearTexels + 0.5f));
+        for (size_t i = 0; i < painted.size(); ++i) painted[i] *= smooth(0.01f, 0.05f, wide[i]);
+        laid = snowLayout(painted, static_cast<int>(width), static_cast<int>(height), *snowShape);
+        if (snowShape->ground) {   // what the shader puts where the painting has snow and none lies
+            const std::vector<float> beside = snowBox(painted, static_cast<int>(width), static_cast<int>(height), static_cast<int>(snowNearTexels + 0.5f));
+            double sum[3] = {0, 0, 0}, count = 0;
+            for (uint32_t y = 0; y < height; ++y) for (uint32_t x = 0; x < width; ++x) {
+                const size_t i = static_cast<size_t>(y) * width + x;
+                const auto& c = colorAt(x, y);
+                if (beside[i] < 0.05f || painted[i] > 0.05f || c[2] > c[0] + 0.02f) continue;   // water, shade and snow are not ground
+                for (int k = 0; k < 3; ++k) sum[k] += c[static_cast<size_t>(k)];
+                ++count;
+            }
+            const float fallback[3] = {0.24f, 0.23f, 0.17f};
+            for (int k = 0; k < 3; ++k) snowShape->ground[k] = count > 100 ? static_cast<float>(sum[k] / count) : fallback[k];
+        }
+    }
+    std::vector<uint8_t> result(static_cast<size_t>(width) * height * 4);
+    snowRows(static_cast<int>(height), [&](int from, int to) {   // every texel stands alone
+    for (uint32_t y = static_cast<uint32_t>(from); y < static_cast<uint32_t>(to); ++y) for (uint32_t x = 0; x < width; ++x) {
+        const float u = (static_cast<float>(x) + 0.5f) / width, v = (static_cast<float>(y) + 0.5f) / height;
+        const auto& c = colorAt(x, y);
         const float bright = std::max({c[0], c[1], c[2]});
         const float darkest = std::min({c[0], c[1], c[2]});
         const float saturation = (bright - darkest) / std::max(bright, 1e-10f);
-        float snow = smooth(0.25f, 0.55f, smooth(0.15f, 0.03f, saturation) * smooth(0.42f, 0.62f, bright));
+        float snow = paintedSnow ? std::max(brightSnow(c), shadedSnow(c) * smooth(0.02f, 0.12f, brightNear(x, y)))
+                                 : smooth(0.25f, 0.55f, smooth(0.15f, 0.03f, saturation) * smooth(0.42f, 0.62f, bright));
+        if (!laid.empty()) snow = laid[static_cast<size_t>(y) * width + x];
         // Color is an import fallback for older maps, never fragment work.
         float grass = smooth(-0.02f, 0.06f, c[1] - c[0]) * smooth(0.22f, 0.40f, c[1]);
         float dirt = smooth(-0.02f, 0.06f, c[0] - c[1]) * smooth(0.22f, 0.45f, c[0]);
@@ -696,7 +904,7 @@ std::vector<uint8_t> cookSurfaceMaterials(const SurfaceAsset& surface,
             const float semantic = semanticGrass + semanticDirt;
             grass = grass * (1.0f - semantic) + semanticGrass;
             dirt = dirt * (1.0f - semantic) + semanticDirt;
-            snow *= 1.0f - semantic;
+            if (!paintedSnow) snow *= 1.0f - semantic;   // the painted map is the truth for snow, as for the trees
         }
         float concrete = 0;
         if (!control.empty()) {
@@ -719,6 +927,7 @@ std::vector<uint8_t> cookSurfaceMaterials(const SurfaceAsset& surface,
             result[i+k] = static_cast<uint8_t>(q); if (k != 2) remaining -= q;
         }
     }
+    });
     return result;
 }
 } // namespace mc2terrain

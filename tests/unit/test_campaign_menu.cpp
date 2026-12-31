@@ -64,6 +64,36 @@ TEST_CASE("campaign menu/lists stock and every installed mod campaign, standalon
     fs::remove_all(root.parent_path());
 }
 
+TEST_CASE("campaign menu/a campaign whose declared pack folder is gone names it (1737)") {
+    namespace fs = std::filesystem;
+    const auto root = fs::temp_directory_path() / "mc2_1737_needs";
+    fs::remove_all(root);
+    fs::create_directories(root / "camp");
+    fs::create_directories(root / "mw4_mechs" / "data");
+    std::ofstream(root / "mw4_mechs" / "data" / "a.txt") << "x";
+    std::ofstream(root / "camp" / "mod.json") << R"({"dependencies":["mw4_mechs","mw4_objects"]})";
+    CHECK(mc2::mods::missingNeed(root, "camp") == "mw4_objects");
+    fs::create_directories(root / "mw4_objects" / "data");
+    CHECK(mc2::mods::missingNeed(root, "camp") == "mw4_objects");   // a bare data/ folder with no file is not content
+    std::ofstream(root / "mw4_objects" / "data" / "b.txt") << "x";
+    CHECK(mc2::mods::missingNeed(root, "camp").empty());
+    CHECK(mc2::mods::missingNeed(root, "").empty());
+    // A release marker counts only while the archive it names is on disk, whatever data/ holds.
+    std::ofstream(root / "mw4_objects" / ".release-packs") << "mod.mc2pak\npaks/shared-1.mc2pak\n";
+    CHECK(mc2::mods::missingNeed(root, "camp") == "mw4_objects");
+    std::ofstream(root / "mw4_objects" / "mod.mc2pak") << "x";
+    const auto paks = root / "paks";
+    CHECK(mc2::mods::missingNeed(root, "camp", paks) == "mw4_objects");   // the shared archive it names is still gone
+    fs::create_directories(paks);
+    std::ofstream(paks / "shared-1.mc2pak") << "x";
+    CHECK(mc2::mods::missingNeed(root, "camp", paks).empty());
+    std::ofstream(root / "mw4_objects" / ".release-packs") << "mod.mc2pak\npaks/shared-1.mc2pak\npaks/sound.mc2pak\n";
+    CHECK(mc2::mods::missingNeed(root, "camp", paks) == "mw4_objects");   // its declared sound archive is gone
+    std::ofstream(paks / "sound.mc2pak") << "x";
+    CHECK(mc2::mods::missingNeed(root, "camp", paks).empty());
+    fs::remove_all(root);
+}
+
 TEST_CASE("campaign menu/Game List rows: untagged stock, tagged Keid-V, collapsible MechCommander Omnitech and MC2X") {
     using namespace PlayerFrontEnd;
     const fs::path root = fs::temp_directory_path() / "mc2_campaign_group_fixture";
@@ -275,6 +305,8 @@ TEST_CASE("campaign menu/Solo Missions offers each playable mission of every ins
     CHECK((pack.empty() && stem.empty()));
     CHECK_FALSE(splitPackMission("keid::campaign", pack, stem));
     CHECK(modMissionEntries(scanModCampaigns(root), [](std::string_view id) { return id == "keid"; }).empty());
+    put(root / "keid" / ".release-packs", "paks/shared-7.mc2pak\n");
+    CHECK(modMissionEntries(scanModCampaigns(root)).empty());
     fs::remove_all(root.parent_path());
 }
 

@@ -40,6 +40,7 @@ struct State {
     bool connected = false;
     float lx = 0, ly = 0, rx = 0, ry = 0, lt = 0, rt = 0;
     uint32_t buttons = 0;
+    SDL_JoystickID id = 0;
 };
 
 // Rescale so the deadzone edge maps to 0 and full deflection to 1, then apply the curve; direction is preserved.
@@ -49,7 +50,7 @@ float triggerValue(float raw01, const Tuning& t);
 // Opens the gamepad subsystem. Safe to call repeatedly; false when SDL cannot provide it (the game then runs without a pad).
 bool init();
 void shutdown();
-// SDL_EVENT_GAMEPAD_ADDED / REMOVED (other event types are ignored).
+// Gamepad add, removal, button down and window focus loss.
 void handleEvent(const SDL_Event& e);
 // Once per frame: drops a pad that went away, reads the pad in use (the one that was last pressed: button, trigger or stick) into state().
 void poll();

@@ -325,7 +325,7 @@ long WeaponBolt::update (void)
 				else if (targetPosition && (aimedTargetWID || surface != mc2::pilot::Surface::Air))
 				{
 
-					if (!fixedPoint || surface == mc2::pilot::Surface::Land) {
+					if (!fixedPoint || surface != mc2::pilot::Surface::Air) {
 						int cellRow{}, cellCol{};
 		
 						land->worldToCell(*targetPosition, cellRow, cellCol);
@@ -437,7 +437,7 @@ long WeaponBolt::update (void)
 				else if (targetPosition && (aimedTargetWID || surface != mc2::pilot::Surface::Air))
 				{
 
-					if (!fixedPoint || surface == mc2::pilot::Surface::Land) {
+					if (!fixedPoint || surface != mc2::pilot::Surface::Air) {
 						int cellRow{}, cellCol{};
 		
 						land->worldToCell(*targetPosition, cellRow, cellCol);

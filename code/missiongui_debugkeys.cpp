@@ -518,7 +518,8 @@ bool MissionInterfaceManager::selectionIsHelicopters( )
 unsigned long long MissionInterfaceManager::hotKeysFingerprint() {
     unsigned long long hash = 14695981039346656037ull;
     auto add = [&](unsigned long long value) { hash ^= value; hash *= 1099511628211ull; };
-    for (int i = 0; i < MAX_COMMAND; ++i) add(mc2::wasdkeys::persistedKey(commands[i].key, wasdMoved[i], i));
+    const auto keys = wasdKeys();
+    for (int i = 0; i < MAX_COMMAND; ++i) add(mc2::wasdkeys::persistedKey(keys, wasdMoved[i], i));
     add(WAYPOINT_KEY); add(useLeftRightMouseProfile);
     return hash;
 }
@@ -527,7 +528,8 @@ int MissionInterfaceManager::saveHotKeys(std::string& text) {
         text = mc2::options::cfg::setRaw(std::move(text), "Keyboard", key, type, std::string(value));
     };
     set("KeyboardVersion", 'l', std::to_string(MAX_COMMAND));
-    for (int i = 0; i < MAX_COMMAND; ++i) set("Key" + std::to_string(i), 'l', std::to_string(mc2::wasdkeys::persistedKey(commands[i].key, wasdMoved[i], i)));   // the layout's own moves are not saved
+    const auto keys = wasdKeys();
+    for (int i = 0; i < MAX_COMMAND; ++i) set("Key" + std::to_string(i), 'l', std::to_string(mc2::wasdkeys::persistedKey(keys, wasdMoved[i], i)));
     set("WayPointKey", 'l', std::to_string(static_cast<long>(WAYPOINT_KEY)));
     set("UseLeftRightMouseProfile", 'b', useLeftRightMouseProfile ? "TRUE" : "FALSE");
     return 0;
@@ -576,7 +578,6 @@ int MissionInterfaceManager::loadHotKeys( FitIniFile& file )
 int MissionInterfaceManager::setHotKey( int whichCommand, gosEnum_KeyIndex newKey, bool bShift, bool bControl, bool bAlt )
 {
 	gosASSERT( whichCommand < MAX_COMMAND );
-	long oldKey = commands[whichCommand].key;
 	long key = newKey;
 	if ( bShift )
 		key |= SHIFT;
@@ -591,7 +592,7 @@ int MissionInterfaceManager::setHotKey( int whichCommand, gosEnum_KeyIndex newKe
 	{
 		for (auto & command : commands)
 		{
-			if ( (command.key & WAYPT) && ((command.key & ~static_cast<long>(WAYPT)) == (oldKey & ~static_cast<long>(WAYPT))) )
+			if ( command.key != -1 && (command.key & WAYPT) && command.function == commands[whichCommand].function )
 			{
 				command.key = key | WAYPT;
 			}
@@ -722,10 +723,9 @@ int MissionInterfaceManager::toggleHotKeys()
 	{
 		keyboardRef->reseed( commands );
 
-		if ( !isPaused() )
-			togglePauseWithoutMenu();
+		hotKeysPaused = !isPaused() && togglePauseWithoutMenu() == 1;
 	}
-	else if ( !bDrawHotKeys && isPaused() && isPausedWithoutMenu() )
+	else if ( hotKeysPaused && isPausedWithoutMenu() )
 		togglePauseWithoutMenu();
 	return 1;
 }

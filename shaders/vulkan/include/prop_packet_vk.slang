@@ -18,9 +18,12 @@ struct PacketBasePC {   // vertex and fragment stages (16 B)
 [[vk::push_constant]] PacketBasePC uPacketBase;
 
 // The producer aligns each 32-byte row to 16 bytes. VS reads the first
-// half and FS the second. Load the used half once, including on two-sided
-// draws. Bitcasts preserve the UV scales and packed object ID exactly.
+// half and FS the second. The row is read through its own struct type (a
+// pointer cast to int4* is an OpBitcast that crashes Mesa Dozen's translator).
+// Bitcasts preserve the UV scales and packed object ID exactly.
 int4 packetHalf(uint row, uint halfIndex) {
-    int4* words = (int4*)(uPacketBase.rows + row) + halfIndex;
-    return spirv_asm { result : $$int4 = OpLoad $words Aligned 16 };
+    PropPacket p = uPacketBase.rows[row];
+    if (halfIndex == 0u)
+        return int4(p.packetLayerOff, p.packetLayerOn, asint(p.packetUvScaleX), asint(p.packetUvScaleY));
+    return int4(p.packetAlphaTest, p.coverageFringePass, p.materialId, p.objectId);
 }

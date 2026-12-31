@@ -11,6 +11,7 @@
 
 #include "UnitBrainPanel.h"
 
+#include <cstdint>
 #include "imgui.h"
 #include "UnitActionFlowPanel.h"   // Inline condition/trigger/action flow
 
@@ -45,21 +46,21 @@ bool s_open = false;
 // Waypoint placement mode state (see header). Target is held by editor id so a
 // changed selection or a deleted unit never dangles.
 bool s_placeActive = false;
-long s_placeTargetId = 0;
+std::uint64_t s_placeTargetId = 0;
 int s_routePoint = -1;
 std::unique_ptr<ModifyUnitOrderAction> s_routeDrag;
 bool s_routeMoved = false;
 int s_routeScreenX = 0, s_routeScreenY = 0;
 
 // Find a Unit by editor id (placement target / re-find). getUnits() is a copy.
-Unit* findUnitById( long id )
+Unit* findUnitById( std::uint64_t id )
 {
 	EditorObjectMgr* mgr = EditorObjectMgr::instance();
 	if ( !mgr )
 		return nullptr;
 	EditorObjectMgr::UNIT_LIST list = mgr->getUnits();
 	for ( auto it = list.begin(); it != list.end(); it++ )
-		if ( *it && (*it)->getID() == id )
+		if ( *it && (*it)->instanceId() == id )
 			return *it;
 	return nullptr;
 }
@@ -79,7 +80,6 @@ void applyOrderEdit( Unit* unit, Mutate mut )
 	ModifyUnitOrderAction* act = new ModifyUnitOrderAction();
 	act->capture( unit );
 	mut();
-	if (unit->getWaypointCount() == 0) unit->setOrderType(Unit::ORDER_NONE);
 	unit->setOrderAuthored( true );   // editor now owns this unit's order -> persisted on save
 	act->commit( unit );
 	ActionUndoMgr::instance->AddAction( act );
@@ -190,7 +190,7 @@ bool UnitBrainPanel::SmokeProbe()
 	if (!unit)
 		return false;
 	const auto count = unit->getWaypointCount();
-	BeginWaypointPlace(unit->getID());
+	BeginWaypointPlace(unit->instanceId());
 	const bool placed = HandlePlacementClick(32.0f, 48.0f, 0.0f);
 	bool gestures = placed && unit->getWaypointCount() == count + 1;
 	if (gestures && ActionUndoMgr::instance)
@@ -216,8 +216,8 @@ bool UnitBrainPanel::SmokeProbe()
 }
 
 bool UnitBrainPanel::WaypointPlaceActive()   { return s_placeActive; }
-long UnitBrainPanel::WaypointPlaceTargetId() { return s_placeTargetId; }
-void UnitBrainPanel::BeginWaypointPlace(long unitId)
+std::uint64_t UnitBrainPanel::WaypointPlaceTargetId() { return s_placeTargetId; }
+void UnitBrainPanel::BeginWaypointPlace(std::uint64_t unitId)
 {
 	EndWaypointPlace();
 	s_placeActive = true;
@@ -292,6 +292,7 @@ void UnitBrainPanel::HandleRouteMove(Camera* eye, int screenX, int screenY)
 	const float dx = static_cast<float>(screenX - s_routeScreenX), dy = static_cast<float>(screenY - s_routeScreenY);
 	point.x += (py.y * dx - py.x * dy) / det;
 	point.y += (px.x * dy - px.y * dx) / det;
+	if (!Terrain::IsValidTerrainPosition(point)) return;
 	if (land) point.z = land->getTerrainElevation(point);
 	MoveRoutePoint(point.x, point.y, point.z);
 	s_routeScreenX = screenX; s_routeScreenY = screenY;
@@ -306,6 +307,7 @@ void UnitBrainPanel::DeleteRoutePoint()
 	applyOrderEdit(unit, [&]() {
 		unit->clearWaypoints();
 		for (const auto& p : points) unit->addWaypoint(p);
+		if (points.empty()) unit->setOrderType(Unit::ORDER_NONE);
 	});
 	s_routePoint = -1;
 }
@@ -315,6 +317,7 @@ void UnitBrainPanel::MoveRoutePoint(float worldX, float worldY, float worldZ)
 	if (!s_routeDrag || !unit || !unit->isSelected()) { EndWaypointPlace(); return; }
 	auto points = unit->getWaypoints();
 	if (s_routePoint < 0 || static_cast<size_t>(s_routePoint) >= points.size()) return;
+	if (!std::isfinite(worldZ) || !Terrain::IsValidTerrainPosition(glm::vec3(worldX, worldY, worldZ))) return;
 	if (points[s_routePoint] == glm::vec3(worldX, worldY, worldZ)) return;
 	s_routeMoved = true;
 	points[s_routePoint] = glm::vec3(worldX, worldY, worldZ);
@@ -345,6 +348,7 @@ bool UnitBrainPanel::HandlePlacementClick( float worldX, float worldY, float wor
 	}
 	if (unit->getWaypointCount() >= 8) return true;
 	glm::vec3 wp; wp.x = worldX; wp.y = worldY; wp.z = worldZ;
+	if (!std::isfinite(worldZ) || !Terrain::IsValidTerrainPosition(wp)) return true;
 	applyOrderEdit( unit, [&]() {
 		// Adding a path implies an order — default a None unit to PATROL on first point.
 		if ( unit->getOrderType() == Unit::ORDER_NONE )
@@ -357,9 +361,9 @@ bool UnitBrainPanel::HandlePlacementClick( float worldX, float worldY, float wor
 
 void UnitBrainPanel::Draw()
 {
-	static long lastSelected = 0;
+	static std::uint64_t lastSelected = 0;
 	Unit* selected = dynamic_cast<Unit*>(firstSelected(nullptr));
-	const long selectedId = selected ? selected->getID() : 0;
+	const std::uint64_t selectedId = selected ? selected->instanceId() : 0;
 	const bool changed = selectedId != lastSelected;
 	if (changed)
 	{
@@ -458,7 +462,7 @@ void UnitBrainPanel::Draw()
 		ImGui::TextWrapped("Click terrain to append (max 8). Drag a point to move; Ctrl-click a point to delete. Ctrl+Z undoes each edit. Esc stops.");
 
 		// Placement mode toggle (this unit). While active, map clicks append points.
-		const bool placingThis = s_placeActive && (s_placeTargetId == obj->getID());
+		const bool placingThis = s_placeActive && (s_placeTargetId == obj->instanceId());
 		if (placingThis)
 		{
 			ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.70f, 0.25f, 0.15f, 1.0f));
@@ -469,14 +473,17 @@ void UnitBrainPanel::Draw()
 		else
 		{
 			if (ImGui::Button("Add Waypoints"))
-				UnitBrainPanel::BeginWaypointPlace(obj->getID());
+				UnitBrainPanel::BeginWaypointPlace(obj->instanceId());
 		}
 		ImGui::SameLine();
 		if (ImGui::Button("Remove Last") && unit->getWaypointCount() > 0)
-			applyOrderEdit(unit, [&]() { unit->removeLastWaypoint(); });
+			applyOrderEdit(unit, [&]() {
+				unit->removeLastWaypoint();
+				if (!unit->getWaypointCount()) unit->setOrderType(Unit::ORDER_NONE);
+			});
 		ImGui::SameLine();
-		if (ImGui::Button("Clear") && unit->getWaypointCount() > 0)
-			applyOrderEdit(unit, [&]() { unit->clearWaypoints(); });
+		if (ImGui::Button("Clear") && (unit->getWaypointCount() || unit->getOrderType() != Unit::ORDER_NONE))
+			applyOrderEdit(unit, [&]() { unit->clearWaypoints(); unit->setOrderType(Unit::ORDER_NONE); });
 
 		// Point list.
 		const std::vector<glm::vec3>& wps = unit->getWaypoints();
@@ -488,7 +495,7 @@ void UnitBrainPanel::Draw()
 		if (!wps.empty())
 			ImGui::EndChild();
 
-		ImGui::TextWrapped("Save the mission to use this route in game.");
+		ImGui::TextWrapped("Save to store this route. An applicable enhanced OPORD overrides it in game.");
 	}
 
 

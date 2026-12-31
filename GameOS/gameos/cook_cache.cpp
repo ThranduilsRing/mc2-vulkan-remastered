@@ -16,6 +16,7 @@
 #include <SDL3/SDL_filesystem.h>
 
 #include "Platform/FileSystem.hpp"
+#include "Platform/DataPath.hpp"
 
 namespace mc2cache {
 
@@ -43,6 +44,7 @@ std::filesystem::path entryPath(std::string_view dir, const CacheKind& kind, uin
 std::optional<std::vector<uint8_t>> readEntry(std::string_view dir, const CacheKind& kind, uint64_t key) {
     if (dir.empty() || key == 0) return {};
     const auto path = entryPath(dir, kind, key);
+    if (mc2::platform::LoosePathSureAbsent(path.string())) return {};
     std::error_code ec;
     const auto size = std::filesystem::file_size(path, ec);
     if (ec || size == 0 || (kind.maxBytes != 0 && size > kind.maxBytes)) return {};
@@ -96,6 +98,7 @@ bool writeEntry(std::string_view dir, const CacheKind& kind, uint64_t key, std::
         const auto published = readEntry(dir, kind, key);
         return published && std::ranges::equal(*published, bytes);
     }
+    mc2::platform::NoteLooseWrite(path.string());
     // Bound disk use per kind: keep the newest maxFiles entries, sweep this kind's stale temp files.
     const std::string tracker = std::string(dir) + '|' + std::string(kind.prefix);
     {

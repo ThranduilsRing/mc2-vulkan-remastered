@@ -2,6 +2,7 @@
 #include "../save_archive.h"
 #include "nat.h"
 #include "turn.h"
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <iosfwd>
@@ -10,7 +11,7 @@
 #include <deque>
 
 namespace mc2::net {
-inline constexpr std::uint32_t protocolVersion = 14;
+inline constexpr std::uint32_t protocolVersion = 18;
 // The host refuses a visitor with another number by closing the connection with its own number. Smaller numbers are close codes:
 // the refusal exists since version 8, so no copy of the game that refuses this way has a smaller number.
 inline constexpr std::uint32_t firstVersionCode = 8;
@@ -92,6 +93,9 @@ struct Identity {
     std::uint32_t cameraView = 2;
     float cameraFov = 0.0f; // zero selects the preset lens, for ABL only
     save::Digest destructionEffects{}; // availability of the TGL destruction effects on this PC
+    std::string playerName;            // display text only: cleaned (lobbyCleanText, 24 characters) on both sides, never sim state
+    std::string packs;                 // display text only: "name=version;" per mounted pack (cleanPacks), never sim state
+    std::uint32_t dataKb = 0;          // the host's match files in KiB, shown to the guest before the download; display only
     bool validCamera() const { return cameraView <= 2 && cameraFov >= 0 && cameraFov <= 90; }
     bool operator==(const Identity&) const = default;
 };
@@ -103,22 +107,62 @@ std::string checkHello(std::span<const std::uint8_t> packet, const Identity& loc
     std::uint32_t version = protocolVersion);
 // The player's sentence for two copies of the game with different numbers.
 std::string versionsDiffer(std::uint32_t own, std::uint32_t other);
+// Waiting room and sentence display name: lobbyCleanText, at most 24 characters; empty falls back to "Host" or "Player 2".
+std::string playerDisplayName(std::string_view name, bool host);
 inline constexpr std::uint32_t maxDifficulty = 3;
+// The pack list as it travels: at most 16 entries "name=version;" of 0-9 a-z A-Z _ . - only, 400 characters.
+std::string cleanPacks(std::string_view text);
+// The player's sentence for two pack lists that differ (missing here, missing there, another version); empty when equal.
+std::string packsDifference(std::string_view own, std::string_view other);
 bool validMatchSettings(std::uint32_t difficulty, std::uint32_t unlimitedAmmo);
 
 struct LobbyState {
     static bool isPacket(std::span<const std::uint8_t> packet);
     bool hosting = false, offered = false, localReady = false, peerReady = false, started = false;
     std::string mission = "mc2_01", error;
+    std::string hostName = "Host", guestName = "Player 2";   // display names from the session hello; never sim state
     bool opened = false;    // the files are read and the connection is open
+    bool preparing = false; // the mission files are being read (or a name looked up) before the connection opens; `mission` is what will be offered
+    unsigned percent = 0;   // how far the read is
     bool refused = false;   // `error` says why the two games cannot play together
     std::string notice;     // host: a player was refused; the lobby stays open
     std::uint32_t notices = 0;   // refusals so far, so the same text twice is still seen as a second one
-    bool canStart() const { return offered && localReady && peerReady && !started && error.empty(); }
+    bool rematch = false;   // the room after a finished mission: the same two players, the same connection
+    bool returning = false; // rematch: the other player has not left the result page yet
+    std::uint32_t closeCode = 0;   // rematch: how the other game closed, once `error` is set
+    // The host's choices that change what the match is like; both players read them before they press ready.
+    struct Rules {
+        std::uint32_t difficulty = 1, unlimitedAmmo = 1;
+        bool operator==(const Rules&) const = default;
+    };
+    Rules rules;
+    std::string playedMission;   // rematch: the match just played, for PLAY AGAIN
+    Rules playedRules;
+    std::uint32_t dataKb = 0;   // the size of the host's game files of this match in KiB, once known (the guest: from the host's hello)
+    std::string packsNote;   // the other player's mods against ours, once its hello is in; empty when they are the same
+    std::uint32_t revision = 0;   // the host's offers count; a ready mark of another number belongs to an older offer
+    using Clock = std::chrono::steady_clock;
+    static constexpr unsigned countdownSeconds = 3;
+    bool counting = false;   // a start was proposed: both show the count, and the host commits only when the guest agrees
+    std::uint32_t proposal = 0;
+    Clock::time_point deadline{};
+    std::vector<save::Bytes> outbox;   // what the lobby owes the other game; the runtime sends it in order
+    // Host: the go is out, the guest may be loading already, so the start can no longer be taken back from here.
+    bool committed() const { return hosting && counting && goSent_; }
+    bool canStart() const { return offered && localReady && peerReady && !counting && !started && error.empty(); }
+    // Whole seconds left of the count (at least 1 while it runs); 0 once it has run out and the other game's answer is awaited.
+    unsigned secondsLeft(Clock::time_point now) const;
     save::Bytes offer();
+    // Host: another mission or other rules. Both ready marks go. Empty: nothing changed.
+    save::Bytes change(std::string_view newMission, Rules newRules);
     save::Bytes ready(bool value);
-    save::Bytes start();
-    void receive(std::span<const std::uint8_t> packet);
+    save::Bytes start(Clock::time_point now = Clock::now());
+    // Host: the count has run out, so the commitment goes to the guest.
+    void advance(Clock::time_point now = Clock::now());
+    void receive(std::span<const std::uint8_t> packet, Clock::time_point now = Clock::now());
+private:
+    bool goSent_ = false;
+    void stopCount();
 };
 
 // Both peers settle their frame cadence before four reliable timing probes.
@@ -213,12 +257,19 @@ public:
     std::uint16_t boundPort() const;
     bool dataReady() const;
     // The peer's identity once its hello was accepted (the host's match settings are read from it).
-    std::optional<Identity> peerIdentity() const;
+    virtual std::optional<Identity> peerIdentity() const;
     // Both gate on the published dataReady(); mounting is idempotent and matchFiles() is unavailable once mounted.
     SimFiles matchFiles() const;
     save::Digest mountMatchData();
     // As mountMatchData, but an empty result (no throw) when the transfer is not ready, decided under the same lock as the mount.
     std::optional<save::Digest> tryMountMatchData();
+    // A lost link in a mission pauses the match for up to 60 s. seconds: left of them while the gap is open, else 0; attempt: how
+    // many authenticated replacements this match had; expired: the time ran out; delivered: the last terminal record was acknowledged.
+    // An empty entry in pump() marks an authenticated replacement, in receive order: the other game saw nothing of what was sent before.
+    struct Recovery { unsigned seconds = 0, attempt = 0; bool expired = false, delivered = true; };
+    virtual Recovery recovery() const;
+    // The game caught up after replacement number `attempt`: the gap is closed and its 60 s are given back.
+    virtual void recovered(unsigned attempt);
     virtual std::vector<save::Bytes> pump();
     virtual void send(std::span<const std::uint8_t> packet);
     // Transport negotiated, and (in a mission) both LOADED markers sent and received.
@@ -229,6 +280,10 @@ public:
     };
     LoadSnapshot loadSnapshot() const;
     virtual void missionLoading(bool loading);
+    // After a finished mission: this game is ready for the waiting room. The link changes back to its lobby form (unsigned records, no
+    // load barrier) once the other game said the same; inRoom() turns true then, on both sides before either sends a lobby record.
+    virtual void leaveMission();
+    virtual bool inRoom() const;
     void loadCheckpoint();
     static constexpr const char* loadStalled = "The match stopped because loading made no progress for a minute.";
     std::uint32_t inputDelay() const;

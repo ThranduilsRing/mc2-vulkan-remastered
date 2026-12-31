@@ -9,6 +9,8 @@ using namespace mc2::beam_vfx;
 TEST_CASE("beam profile ids follow the stock sprites, mod sprites stay classic") {
     CHECK(profileForTexture("fx_laser01") == 1);
     CHECK(profileForTexture("FX_Laser02.tga") == 2);
+    CHECK(profileForTexture("fx_laser01.custom") == 0);
+    CHECK(profileForTexture("fx_laser01.custom.tga") == 0);
     CHECK(profileForTexture("effects/fx_laser03") == 3);
     CHECK(profileForTexture("fx_laser04") == 4);
     CHECK(profileForTexture("fx_hpgbeam") == 0);

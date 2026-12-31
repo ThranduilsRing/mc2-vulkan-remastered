@@ -414,7 +414,7 @@ void drawObjectProperties(const Entity& entity) {
         return value ? *value : fallback;
     };
     bool repair = number("SelfRepairBehavior", 1) != 0;
-    if (ImGui::Checkbox("Self Repair", &repair)) change("SelfRepairBehavior", std::int64_t{repair});
+    ImGui::TextDisabled("Self Repair: %s (legacy field, ignored by game)", repair ? "enabled" : "disabled");
     auto squad = number("SquadNum", 0);
     if (ImGui::InputScalar("Squad", ImGuiDataType_S64, &squad, nullptr, nullptr, nullptr, ImGuiInputTextFlags_EnterReturnsTrue))
         change("SquadNum", squad);
@@ -716,7 +716,8 @@ void drawConditions(const editor::document::Objective& objective, std::size_t li
 void drawObjectives() {
     static NodeId selection;
     static int team = 0;
-    ImGui::SliderInt("Team", &team, 0, 7);
+    const auto previous = selection;
+    if (ImGui::SliderInt("Team", &team, 0, 7)) areaPick = {};
     if (ImGui::Button("Add objective")) {
         auto added = history->addObjective(team);
         if (added) selection = *added;
@@ -741,9 +742,11 @@ void drawObjectives() {
         }
         ImGui::EndCombo();
     }
+    if (selection != previous || !objective) areaPick = {};
     if (!objective) return;
     if (ImGui::Button("Delete objective")) {
         result(history->deleteObjective(selection));
+        areaPick = {};
         return;
     }
     const auto* priority = document->objectiveScalar(selection, "Priority");
@@ -1205,6 +1208,7 @@ void draw() {
         if (document && ImGui::Button("Place Tool")) {
             placementOpen = !placementOpen;
             if (placementOpen) GuiRuntime::FocusEditorPanel("Place Tool");
+            else placementArmed = false;
         }
         if (history) {
             ImGui::BeginDisabled(!history->canUndo());
@@ -1259,8 +1263,8 @@ void draw() {
         ImGui::Checkbox("Grid", &grid);
         ImGui::Checkbox("Passability", &passability);
         if (document && land && ImGui::CollapsingHeader("Terrain editing")) drawTerrainTools();
-        ImGui::RadioButton("Move [W]", !rotate); if (ImGui::IsItemClicked()) rotate = false;
-        ImGui::RadioButton("Yaw [E]", rotate); if (ImGui::IsItemClicked()) rotate = true;
+        ImGui::RadioButton("Move", !rotate); if (ImGui::IsItemClicked()) rotate = false;
+        ImGui::RadioButton("Yaw", rotate); if (ImGui::IsItemClicked()) rotate = true;
         ImGui::TextWrapped("Scene: click to select. WASD/arrows or middle drag: pan. Right drag: orbit. Wheel: zoom. Esc: exit.");
         ImGui::TextWrapped("%s", status.c_str());
         if (ImGui::Button("Exit Editor")) requestExit();
@@ -1369,12 +1373,10 @@ void draw() {
                 if (ImGui::Button("Rotate +45")) { draft.rotation += 45; result(history->transform(selected, draft)); sync(); }
                 if (ImGui::Button("Delete")) { result(history->erase(selected)); sync(); }
                 if (source.packetRecord && ImGui::Button("Place copy +X")) {
-                    BuildingPlacement building;
-                    building.objectNumber = source.objectNumber;
-                    building.transform = {source.position, source.rotation};
-                    building.transform.position[0] += Terrain::worldUnitsPerCell * 2;
-                    building.team = static_cast<std::int32_t>(source.team);
-                    auto inserted = history->insertBuilding(building);
+                    auto inserted = document->buildingCopy(source.id).and_then([](BuildingPlacement building) {
+                        building.transform.position[0] += Terrain::worldUnitsPerCell * 2;
+                        return history->insertBuilding(building);
+                    });
                     if (inserted) { select(*inserted); reload = true; }
                     else status = inserted.error().reason;
                 }

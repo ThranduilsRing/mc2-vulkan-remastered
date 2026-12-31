@@ -13,6 +13,7 @@ struct ScreenCell { const char* name; int x; int y; int page = 0; };
 inline constexpr int kPromotionCell = -4;
 // Options pages share one grid cell; the page tells them apart (0 = the main Graphics rows, also every other screen).
 inline constexpr int kPageAdvanced = 1, kPageControls = 2, kPageAccessibility = 3, kPageTab1 = 4;   // kPageTab1 + 0..2 = the main page on its QUALITY, EFFECTS, PERFORMANCE tab
+inline constexpr int kPageAudio = 7;   // + 0..2 = the AUDIO, GAMEPLAY, HOTKEYS pages
 inline int g_optionsPage = 0;   // written by OptionsGraphics each frame, read by MainMenu::render for the Options cell
 inline constexpr ScreenCell kScreens[] = {
     {"mainmenu", -1, -1},
@@ -26,6 +27,9 @@ inline constexpr ScreenCell kScreens[] = {
     {"options_tab1", -6, -6, kPageTab1},       // ... and the main page on its QUALITY tab (DISPLAY is "options")
     {"options_tab2", -6, -6, kPageTab1 + 1},   // EFFECTS tab
     {"options_tab3", -6, -6, kPageTab1 + 2},   // PERFORMANCE tab
+    {"options_audio", -6, -6, kPageAudio},
+    {"options_gameplay", -6, -6, kPageAudio + 1},
+    {"options_hotkeys", -6, -6, kPageAudio + 2},
     {"loadgame", -3, -3},
     {"loadsave", -3, -3},   // the saved-game Load dialog (MC2_BOOT_TO_SCREEN=loadsave); the campaign picker is loadgame
     {"encyclopedia", -2, -2},
@@ -59,7 +63,12 @@ inline const ScreenCell* findScreen(std::string_view id) {
 inline constexpr int pageOfTab(int tab) { return tab > 0 ? kPageTab1 + tab - 1 : 0; }
 inline int tabOfScreen(std::string_view id) {
     const ScreenCell* c = findScreen(id);
-    return c && c->page >= kPageTab1 ? c->page - kPageTab1 + 1 : 0;
+    return c && c->page >= kPageTab1 && c->page < kPageAudio ? c->page - kPageTab1 + 1 : 0;
+}
+// 1..3 = AUDIO, GAMEPLAY, HOTKEYS; 0 = the Graphics page.
+inline int optionsPageOfScreen(std::string_view id) {
+    const ScreenCell* c = findScreen(id);
+    return c && c->page >= kPageAudio ? c->page - kPageAudio + 1 : 0;
 }
 
 struct Spec {

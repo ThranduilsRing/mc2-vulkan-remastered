@@ -42,6 +42,16 @@ public:
 	void move( long x, long y );
 
 	bool justSelected(){ return bJustSelected; }
+	void fitBayLabels()
+	{
+		const long pitch = pilotName.globalY() - chassisName.globalY();
+		for ( aText* label : { &chassisName, &pilotName } )
+		{
+			const long w = static_cast<long>(outline.width()) - 2 * label->globalX();
+			if ( w > 0 && pitch > 0 && label->width() > w )
+				label->resize( w, pitch );
+		}
+	}
 	void select( bool bSelect );
 	bool isSelected();
 

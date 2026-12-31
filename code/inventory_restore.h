@@ -56,6 +56,17 @@ struct Decision {
 inline bool compatPack(std::string_view p) { return sameText(p, "mc2x-compat") || sameText(p, "mco-compat") || sameText(p, "compat-core"); }
 inline bool samePack(std::string_view a, std::string_view b) { return sameText(a, b) || (compatPack(a) && compatPack(b)); }
 
+// The first pack a save's inventory records as a mech's source that is not installed ("" = none; the compat kits are judged by the catalog,
+// which accepts any of them). `installed` answers for one pack folder.
+template<class Installed>
+std::string firstMissingPack(const std::vector<std::string>& packs, Installed&& installed) {
+    for (const auto& id : packs) {
+        const std::string pack = id.substr(0, id.find('#'));   // a layer id ("camp#scratch") names the folder before the '#'
+        if (!pack.empty() && !compatPack(pack) && !installed(pack)) return pack;
+    }
+    return {};
+}
+
 // The chassis stems a save names (inventory entries and player variants), each once, lower case. The catalog must offer every one of them.
 inline std::vector<std::string> savedChassisStems(const std::vector<std::string>& chassisPaths) {
     std::vector<std::string> out;

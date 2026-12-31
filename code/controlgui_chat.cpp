@@ -294,7 +294,7 @@ void ControlGui::setChatText( const char* playerName, const char* message, unsig
 	strncpy( chatInfos[i].playerName, playerName, sizeof(chatInfos[i].playerName) - 1 );
 	chatInfos[i].playerName[sizeof(chatInfos[i].playerName) - 1] = '\0';
 	chatInfos[i].time = scenarioTime;
-	chatInfos[i].chatTextColor = chatColor;
+	chatInfos[i].chatTextColor = chatColor ? chatColor : 0xffffffff;
 	objectiveObservationSink("chat", "stored", "accepted", chatInfos[i].message);
 
 	long totalHeight = chatEdit.font.height( chatInfos[i].message, chatEdit.width() );
@@ -305,6 +305,8 @@ void ControlGui::setChatText( const char* playerName, const char* message, unsig
 
 	if ( chatInfos[i].messageLength > 1 )
 		chatInfos[i].messageLength --;
+	if ( chatInfos[i].messageLength > MAX_CHAT_COUNT )   // a long message must not push itself out of the draw loop
+		chatInfos[i].messageLength = MAX_CHAT_COUNT;
 
 	if ( MPlayer && ChatWindow::instance() )
 	{
@@ -357,6 +359,9 @@ void ControlGui::renderChatText()
 		if ( lineCount > MAX_CHAT_COUNT || curTime - chatInfos[i].time > CHAT_DISPLAY_TIME )
 			break;
 	}
+
+	if ( i >= 0 && lineCount > MAX_CHAT_COUNT )
+		lineCount -= chatInfos[i].messageLength;   // the entry that overflowed is not drawn, so it does not count
 
 	i++;
 

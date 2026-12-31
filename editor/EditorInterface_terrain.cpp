@@ -185,7 +185,6 @@ int EditorInterface::SelectSlopes()
 		float maxHeight = float(fabs(float(tan( maxAngle * float(PI)/180.f ) * land->worldUnitsPerVertex)));
 
 		float centerElv;
-		float tmpElv;
 
 		int left;
 		int right;
@@ -204,35 +203,14 @@ int EditorInterface::SelectSlopes()
 				bottom = j + 1 < land->realVerticesMapSide ? j + 1 : j;
 
 				centerElv = land->getVertexHeight( j * land->realVerticesMapSide + i );
-				tmpElv = land->getVertexHeight( top * land->realVerticesMapSide + left ); 
-				if ( fabs(tmpElv - centerElv) >= minHeight && fabs(tmpElv - centerElv) <= maxHeight )
-				{
+				const auto matches = [&](int row, int col) {
+					if (row == j && col == i) return false;
+					const float span = row != j && col != i ? sqrtf(2.f) : 1.f;
+					const float rise = fabsf(land->getVertexHeight(row * land->realVerticesMapSide + col) - centerElv);
+					return rise >= minHeight * span && rise <= maxHeight * span;
+				};
+				if (matches(top, left) || matches(top, right) || matches(bottom, right) || matches(bottom, left))
 					land->selectVertex( j, i );
-				}
-				else
-				{
-					tmpElv = land->getVertexHeight( top * land->realVerticesMapSide + right );
-					if ( fabs(tmpElv - centerElv) >= minHeight && fabs(tmpElv - centerElv) <= maxHeight )
-					{
-						land->selectVertex( j, i );
-					}
-					else
-					{
-						tmpElv = land->getVertexHeight( bottom * land->realVerticesMapSide + right );
-						if ( fabs(tmpElv - centerElv) >= minHeight && fabs(tmpElv - centerElv) <= maxHeight )
-						{
-							land->selectVertex( j, i );
-						}
-						else
-						{
-							tmpElv = land->getVertexHeight( bottom * land->realVerticesMapSide + left );
-							if ( fabs(tmpElv - centerElv) >= minHeight && fabs(tmpElv - centerElv) <= maxHeight )
-							{
-								land->selectVertex( j, i );
-							}
-						}
-					}
-				}
 			}
 		}// done looping over vertices
 	}
@@ -445,6 +423,7 @@ int EditorInterface::AssignElevation()
 				{
 					if ( land->isVertexSelected( j, i ) )
 					{
+						pAction->addChangedVertexInfo(j, i);
 						land->setVertexHeight( j * land->realVerticesMapSide + i, (float)dlg.GetVal() );
 					}
 				}

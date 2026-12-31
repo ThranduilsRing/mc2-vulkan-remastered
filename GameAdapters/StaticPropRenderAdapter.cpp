@@ -10,6 +10,7 @@
 #include "../RenderWorld/RenderWorld.h"
 #include "../RenderCore/RenderObjectDesc.h"
 #include "../RenderCore/StaticPropInstanceDesc.h"
+#include "../RenderCore/TreeCanopy.h"
 // m5 fix: late-spawn path uses the new return-recipe accessor.
 #include "gos_static_prop_registry.h"
 // C1 fix: adapter is one of the two seams for POD-mirror translation;
@@ -68,6 +69,7 @@ void beginMissionEarly() {
 //   RenderWorld::init()                                   ← old thin beginMission()
 // missionName may be nullptr/empty — falls back to "default" IBL set.
 void beginMissionLate(const char* missionName) {
+    mc2::canopy::setMission(missionName ? missionName : "");   // before the first tree type loads
     GpuStaticPropBatcher::setMissionForIbl(missionName);
     GpuStaticPropRegistry::init();
     RenderWorld::init();

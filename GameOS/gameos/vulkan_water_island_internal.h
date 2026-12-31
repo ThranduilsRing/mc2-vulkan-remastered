@@ -49,6 +49,7 @@
 #include <vector>
 #include <string>
 #include <functional>
+#include <future>
 #include <chrono>
 
 // ---------------------------------------------------------------------------
@@ -235,6 +236,8 @@ struct WaterIsland : mc2vk::IslandState {
     mc2vk::rt::RayQuerySet sunSets[mc2vk::kMaxFramesInFlight];
     bool sunReady = false;
     mc2vk::OwnedPipeline debugWater[3];
+    // MC2_WATER_SEA_CONST: the atoll sea compiled in, one per shade module (sun, early).
+    mc2vk::OwnedPipeline seaPipe[4]; std::future<mc2vk::OwnedPipeline> seaBuilding[4]; bool seaAsked[4]{};
     mc2vk::OwnedCommandPool cpool[mc2vk::kMaxFramesInFlight];   // per-slot pools: vkResetCommandPool per frame; cpool[0] also serves the synchronous one-shot
 
     // STEP 3.4P: the native Vulkan lighting + cull/pack producers (declared last: released first). `nativeFailed` = init was tried and refused, so the
@@ -303,6 +306,7 @@ bool import_shore_tex(WaterIsland* s, const void* texels, int texelsW, int texel
 bool ensure_shore(WaterIsland* s);
 bool init_island(WaterIsland* s, int w, int h);
 void requestEarlyWater(WaterIsland* s, VkDriverId driver, bool sun, uint64_t frame);
+VkPipeline seaWaterPipeline(WaterIsland* s, VkDriverId driver, VkShaderModule colour, int slot, uint64_t frame);   // MC2_WATER_SEA_CONST
 }  // namespace vk_water_detail
 
 

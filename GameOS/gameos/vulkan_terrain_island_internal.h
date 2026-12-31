@@ -17,6 +17,7 @@
 #include "vk_rt_descriptors.h"
 #include "vulkan_terrain_spec_key.h"
 #include "terrain_height_planes.h"
+#include "ground_last.h"
 #include "vk_texture_residency.h"
 #include "vk_gpu_timestamps.h"   // VK-DRAW-PERF-1: MC2_VK_GPU_TIMESTAMPS GPU segment timers
 #include "vulkan_context.h"
@@ -163,6 +164,7 @@ struct OvlState {
 // The island state. The engine context owns it while it is parked (IslandSlot::Terrain), so the objects below are released by the context ahead of
 // the allocator and device they were made on. The owners are declared in creation order and released in reverse.
 struct TerrainIsland : mc2vk::IslandState {
+    std::shared_ptr<void> stones;   // the stone pass's pipelines and buffers (vulkan_terrain_stones_pass.inl)
     bool planar = false;
     bool disabled = false;
     int  waitStrikes = 0;
@@ -213,6 +215,7 @@ struct TerrainIsland : mc2vk::IslandState {
     mc2::terrain::TerrainSpecVariants<mc2vk::OwnedPipeline> specVariants;
     mc2::terrain::TerrainSpecVariants<mc2vk::OwnedPipeline> leanVariants[3], leanSunVariants[3];   // MC2_TERRAIN_LEAN: the lean ground pipelines, one per class
     VkPipeline specSelected = VK_NULL_HANDLE, leanSelected[3] = {};
+    bool leanRayed = true;   // the class set of leanSelected (lean::classes)
     mc2vk::OwnedBuffer leanCmdBuf[mc2vk::kMaxFramesInFlight]; VkDeviceSize leanCmdCap[mc2vk::kMaxFramesInFlight] = {};   // MC2_TERRAIN_LEAN: per class, one indirect command per patch draw
     uint64_t specLoggedKey = UINT64_MAX;
     VkPipeline specLoggedPipe = VK_NULL_HANDLE;
@@ -293,6 +296,8 @@ struct TerrainIsland : mc2vk::IslandState {
     std::vector<uint8_t> materialBase, materialFinal;  // coverage-free weights (cached per surface/types/control/profile) and base + hard-surface coverage
     uint32_t materialW = 0, materialH = 0;
     int materialProfile = -1;
+    bool snowLook = false;
+    int snowGround = 0;   // MC2_SNOW_LOOK: packed bare-ground colour   // MC2_SNOW_LOOK and this map has painted snow
     uint64_t materialSurfaceVersion = 0, materialTypesVersion = 0, materialControlVersion = 0, materialCoverageVersion = 0;
     mc2vk::OwnedBuffer      cementBuf;
     VkDeviceSize  cementCapBytes = 0;
@@ -327,10 +332,13 @@ struct TerrainIsland : mc2vk::IslandState {
     mc2vk::ResidentTextureRef bakedDetailTexture;
     uint64_t      bakedDetailVersion = 0;            // field-store version of the baked array last imported
     bool          bakedDetailReady = false;
+    int           bakedEarthBase = -1;               // first of the stony-earth layers in that array, -1 = not loaded
     // CONCRETE-ROAD-PBR-DETAIL: binding 18, 2-layer RGBA8 array (0 pad concrete, 1 road asphalt): normal xy, roughness, AO.
     mc2vk::ResidentTextureRef concreteDetailTexture;
     mc2vk::OwnedSampler     concreteDetailSamp;
     bool          concreteDetailReady = false;
+    bool          concreteDetailWorn = false;          // AIRFIELD-WORN: layers 0/1 of the bound array are the worn pair
+    bool          concreteDetailPendingWorn = false;
     bool          concreteDetailTried = false;
     std::string   concreteDetailRockKey;        // TERRAIN-BIOME: "<albedo>|<nra>" of the rock pair RESIDENT in the bound array; empty = the stock rock (also after a biome fallback)
     std::string   concreteDetailRockRequest;    // the rock pair the last import attempt asked for; gates re-import so a fallen-back biome is not retried every frame
@@ -391,6 +399,7 @@ struct TerrainIsland : mc2vk::IslandState {
     // GPU-FRONTIER-1: per engine frame slot, the last submit that used the slot's command buffer / descriptor set. The terrain run, the overlay
     // (which draws through the run's set[slot]) and the scene clear each wait on their own previous submit only.
     mc2vk::GpuTicket  submitted[mc2vk::kMaxFramesInFlight], ovlSubmitted[mc2vk::kMaxFramesInFlight], clearSubmitted[mc2vk::kMaxFramesInFlight];
+    mc2::ground_last::Waiting<VkCommandBuffer> groundLast[mc2vk::kMaxFramesInFlight];   // MC2_GROUND_LAST: the slot's ground colour, not yet recorded
     std::array<uint64_t, mc2vk::kMaxFramesInFlight> setBoundFrame = [] {
         std::array<uint64_t, mc2vk::kMaxFramesInFlight> frames; frames.fill(UINT64_MAX); return frames;
     }();   // engine frame in which set[slot] was last rewritten (mover binding, dirty textures)
@@ -525,8 +534,8 @@ struct TerrainPipelineBuild {
     VkDynamicState dyn[2]{};
     VkPipelineDynamicStateCreateInfo dsci{};
     VkPipelineShaderStageCreateInfo stages[2]{};
-    std::array<int32_t, 24> data{};
-    std::array<VkSpecializationMapEntry, 24> entries{};
+    std::array<int32_t, 48> data{};
+    std::array<VkSpecializationMapEntry, 48> entries{};
     VkSpecializationInfo spec{};
     VkFormat formats[2]{};
     VkPipelineRenderingCreateInfo rendering{};

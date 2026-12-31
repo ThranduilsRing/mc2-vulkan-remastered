@@ -119,17 +119,26 @@ void slotReset(MissionFitOpordSlot& s) {
 }
 
 // Parse one slot-body line (type/loop/Waypoint/target) into slot s.
-void slotParseLine(MissionFitOpordSlot& s, mc2::czstring buf) {
+void slotParseLine(MissionFitOpordSlot& s, char* buf) {
     char tok[24];
     if (s.type[0] == '\0' && lineKeyToken(buf, "type", tok, sizeof(tok))) copyTok(s.type, sizeof(s.type), tok);
     if (lineKeyToken(buf, "loop", tok, sizeof(tok))) s.loop = (std::strcmp(tok, "true") == 0);
-    if (std::strstr(buf, "Waypoint") && s.waypointCount < kMissionFitMaxWaypoints) {
+    // One waypoint at a time: its text runs to the closing brace, the next "Waypoint" or the end of the line, so several
+    // on one line stay separate points and every layout that read before still reads.
+    for (char* next = buf; s.waypointCount < kMissionFitMaxWaypoints && (next = std::strstr(next, "Waypoint")); ) {
+        next += sizeof("Waypoint") - 1;
+        char* end = next + std::strcspn(next, "}");
+        if (char* more = std::strstr(next, "Waypoint"); more && more < end) end = more;
+        const char kept = *end;
+        *end = '\0';
         float x, y;
-        if (axisFloat(buf, 'x', &x) && axisFloat(buf, 'y', &y)) {
+        if (axisFloat(next, 'x', &x) && axisFloat(next, 'y', &y)) {
             s.waypoints[s.waypointCount].x = x;
             s.waypoints[s.waypointCount].y = y;
             ++s.waypointCount;
         }
+        *end = kept;
+        next = end;
     }
     // Escort target: "target = WarriorN" or "EscortTarget = N".
     if (std::strstr(buf, "EscortTarget")) {
@@ -384,7 +393,16 @@ int parseMissionFitBrains(mc2::czstring text, MissionFitBrain* out, int maxOut) 
             if (opening != SubKind::None) {
                 MissionFitOpordSlot* s = slotFor(cur, opening);
                 if (s) slotParseLine(*s, buf);               // single-line content (type=, etc.)
-                else /* Tactics */ tacticParseLine(cur, buf);
+                else {                                       // Tactics: "Tactics { A = 1.0; B = 0.0 }", items after the opener
+                    char* item = std::strchr(buf, '{') + 1;
+                    if (char* close = std::strchr(item, '}')) *close = '\0';
+                    while (char* sep = std::strchr(item, ';')) {
+                        *sep = '\0';
+                        tacticParseLine(cur, item);
+                        item = sep + 1;
+                    }
+                    tacticParseLine(cur, item);
+                }
                 if (after > before) {                        // multi-line sub-block stays open
                     sub = opening;
                     subDepth = before + 1;                   // the sub-block body lives here

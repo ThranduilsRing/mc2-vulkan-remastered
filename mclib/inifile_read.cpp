@@ -75,7 +75,7 @@ long FitIniFile::readIdFloat (std::string_view varName, float &value)
 	}
 	while((testy != 0) && (logicalPosition < endOfBlock));
 	
-	if (logicalPosition >= endOfBlock)
+	if (testy != 0)
 	{
 		value = 0.0;
 		return(VARIABLE_NOT_FOUND);
@@ -128,7 +128,7 @@ long FitIniFile::readIdDouble (std::string_view varName, double &value)
 	}
 	while((testy != 0) && (logicalPosition < endOfBlock));
 	
-	if (logicalPosition >= endOfBlock)
+	if (testy != 0)
 	{
 		value = 0.0;
 		return(VARIABLE_NOT_FOUND);
@@ -189,7 +189,7 @@ long FitIniFile::readIdLong (std::string_view varName, long &value)
 	}
 	while((testy != 0) && (logicalPosition < endOfBlock));
 	
-	if (logicalPosition >= endOfBlock)
+	if (testy != 0)
 	{
 		value = 0;
 		return(VARIABLE_NOT_FOUND);
@@ -242,7 +242,7 @@ long FitIniFile::readIdBoolean (std::string_view varName, bool &value)
 	}
 	while((testy != 0) && (logicalPosition < endOfBlock));
 	
-	if (logicalPosition >= endOfBlock)
+	if (testy != 0)
 	{
 		value = 0;
 		return(VARIABLE_NOT_FOUND);
@@ -295,7 +295,7 @@ long FitIniFile::readIdShort (std::string_view varName, short &value)
 	}
 	while((testy != 0) && (logicalPosition < endOfBlock));
 	
-	if (logicalPosition >= endOfBlock)
+	if (testy != 0)
 	{
 		value = 0;
 		return(VARIABLE_NOT_FOUND);
@@ -348,7 +348,7 @@ long FitIniFile::readIdChar (std::string_view varName, char &value)
 	}
 	while((testy != 0) && (logicalPosition < endOfBlock));
 	
-	if (logicalPosition >= endOfBlock)
+	if (testy != 0)
 	{
 		value = 0;
 		return(VARIABLE_NOT_FOUND);
@@ -421,7 +421,7 @@ long FitIniFile::readIdULong (std::string_view varName, uint64_t &value)
 	}
 	while((testy != 0) && (logicalPosition < endOfBlock));
 	
-	if (logicalPosition >= endOfBlock)
+	if (testy != 0)
 	{
 		value = 0;
 		return(VARIABLE_NOT_FOUND);
@@ -474,7 +474,7 @@ long FitIniFile::readIdUShort (std::string_view varName, unsigned short &value)
 	}
 	while((testy != 0) && (logicalPosition < endOfBlock));
 	
-	if (logicalPosition >= endOfBlock)
+	if (testy != 0)
 	{
 		value = 0;
 		return(VARIABLE_NOT_FOUND);
@@ -527,7 +527,7 @@ long FitIniFile::readIdUChar (std::string_view varName, unsigned char &value)
 	}
 	while((testy != 0) && (logicalPosition < endOfBlock));
 	
-	if (logicalPosition >= endOfBlock)
+	if (testy != 0)
 	{
 		value = 0;
 		return(VARIABLE_NOT_FOUND);
@@ -619,7 +619,7 @@ long FitIniFile::readIdString (std::string_view varName, char *result, unsigned 
 	}
 	while((testy != 0) && (logicalPosition < endOfBlock));
 	
-	if (logicalPosition >= endOfBlock)
+	if (testy != 0)
 	{
 		return(VARIABLE_NOT_FOUND);
 	}
@@ -636,6 +636,7 @@ long FitIniFile::readIdString (std::string_view varName, char *result, unsigned 
 		// strings can span more than one line, make sure there is another equal sign
 		if ( pFirstEqual && !strstr( pFirstEqual+1, "\"" ) ) 
 		{
+			if (logicalPosition >= endOfBlock) return SYNTAX_ERROR;
 			// The first line keeps its line break, like every continuation line below.
 			if ( strlen( line ) + 1 < sizeof( line ) )
 				strcat( equalSign, "\n" );
@@ -711,7 +712,7 @@ long FitIniFile::getIdStringLength (std::string_view varName)
 	}
 	while((testy != 0) && (logicalPosition < endOfBlock));
 	
-	if (logicalPosition >= endOfBlock)
+	if (testy != 0)
 	{
 		return(VARIABLE_NOT_FOUND);
 	}

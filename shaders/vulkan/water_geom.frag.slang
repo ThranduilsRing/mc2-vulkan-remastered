@@ -33,6 +33,8 @@ float2 planarLookupUV(float2 screenUV, float2 shift, float2 screenSize, float2 i
 // Low compiles out shoreline detail; reflection quality remains the player's choice.
 [[vk::constant_id(15)]] const int kLowWater = 0;
 [[vk::constant_id(16)]] const int kSwellFade = 0;   // Metal only: fade each swell train by pixel footprint and cap the central-difference step (grazing aliasing is far stronger on KosmicKrisp)
+// MC2_WATER_SEA_CONST: 1 compiles the atoll sea in (variety 5, shoreline look 1) instead of reading it per pixel.
+[[vk::constant_id(18)]] const int kWaterSea = 0;
 // White shore foam (waterline, swash, breakers, wash) is off (owner 11-28: shoreFoamStrength 0); twin of kShoreFoam in
 // gos_postprocess.h. Tune mode can raise the strength. Open-water whitecaps and actor wakes are not shore foam and stay.
 #define kShoreFoam (F.foam.x > 0.0)
@@ -964,12 +966,12 @@ void main([[vk::location(0)]] float4 Color,
     float      waveVar = kLowWater != 0 ? 0.02 : 0.0;
     float2  waveSlope = float2(0.0);
     float packetSize = float(texSize3D(u_wavePackets).x);
-    const bool sea5 = int(F.foam.w + 0.5) == 5;
+    const bool sea5 = kWaterSea != 0 || int(F.foam.w + 0.5) == 5;
     if (kLowWater == 0 && debugMode != 3 && !sea5) waveSlope = waterWaveSlope(WorldPos.xy, time, footprint, RIPPLE_GAIN / 0.22, packetSize, farBits, waveVar);
-    int shorelineLook = max(int(F.f3.w + 0.5) - 1, 0);
+    int shorelineLook = kWaterSea != 0 ? 1 : max(int(F.f3.w + 0.5) - 1, 0);
     // WATER-SHORE-VARIETY (owner 12-18 WATER-B): F.foam.w picks the look, 0 = A (main as before), 1 = B (shore run-up + patch variety + HF
     // shading off the glint), 2 = C (cheaper: run-up lip, wider near reflection floor; wave breakup is on for B and C via F.f9.w).
-    const int wv = int(F.foam.w + 0.5);
+    const int wv = kWaterSea != 0 ? 5 : int(F.foam.w + 0.5);
     const bool wvB = wv == 1 || wv == 3 || wv == 4;   // the B look's colour variety and off-glint shading (3/4 carry it)
     float slick = 0.0;
     float hfKeep = 1.0 - smoothstep(1.5, 5.0, footprint);   // HF facet shading fades as the facets drop under a few pixels (no far sparkle)
@@ -1476,7 +1478,7 @@ void main([[vk::location(0)]] float4 Color,
             float3 lampSpec;
             float3 poolTerm = waterPoolLights(WorldPos, waveN, vdir, specAlpha2, lampSpec);
             col += min(lampSpec * (LAMP_SPEC_GAIN * glintScale), float3(shorelineLook == 1 ? 0.25 : 4.0));   // coastal: no lamp flecks on the fine ripples
-            col += poolTerm;
+            col += poolTerm * waterCol;   // the water body scatters lamp light with its own colour; at full strength a night lake read as a white sheet
         }
     }
 

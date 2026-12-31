@@ -63,7 +63,35 @@ inline Pick pickPreset(const DeviceInfo& d) {
 
 inline void applyTierCuts(const Pick& p, RenderOptions& r) {
     if (p.renderScale > 0.f) { r.renderScale = p.renderScale; gp::reconcileUpscaler(r); }
-    if (p.terrainLadder >= 0) r.terrainLadder = p.terrainLadder;
+    if (p.terrainLadder >= 0) {
+        r.terrainLadder = p.terrainLadder;
+        r.grass = (p.terrainLadder & 2) != 0;   // the automatic cut shows Grass off
+    }
+}
+
+// The new trees start on for cards of about 1.5 times an RTX 2070 SUPER or more, told by name (owner 12-30); everybody else picks them in the menu.
+// Measured 12-30 at 1080p Ultra: +9 to +11 ms on an RTX 2070 SUPER, +3 to +5 ms on an RX 7900 XTX. The other cards are placed by their usual ranking, not
+// measured. NVIDIA from the 30 series: x80 and x90; from the 40 series also x70. AMD: 6800 XT, 6900 up, 7800 up, 9070 up. Laptop chips run a class lower.
+inline constexpr unsigned long long kNewTreesMiB = 7600;   // and they have to fit
+inline bool fastForNewTrees(std::string_view name) {
+    const bool laptop = name.find("Laptop") != std::string_view::npos || name.find("Max-Q") != std::string_view::npos;
+    const auto model = [&](std::string_view brand) {   // the four-digit number after the brand, 0 = none
+        const size_t at = name.find(brand);
+        int n = 0, digits = 0;
+        if (at != std::string_view::npos)
+            for (size_t i = at + brand.size(); i < name.size() && name[i] >= '0' && name[i] <= '9'; ++i, ++digits) n = n * 10 + (name[i] - '0');
+        return digits == 4 ? n : 0;
+    };
+    if (const int n = model("RTX "))   // RTX A4000 and the like have no plain number
+        return laptop ? n >= 4000 && n % 100 >= 80 : (n >= 3000 && n % 100 >= 80) || (n >= 4000 && n % 100 >= 70);
+    if (const int n = model("RX ")) {
+        const bool mobile = laptop || name.find(std::to_string(n) + "M") != std::string_view::npos || name.find(std::to_string(n) + "S") != std::string_view::npos;
+        return !mobile && ((n == 6800 && name.find("6800 XT") != std::string_view::npos) || (n >= 6900 && n < 7000) || (n >= 7800 && n < 8000) || (n >= 9070 && n < 9100));
+    }
+    return false;
+}
+inline bool startsWithNewTrees(const DeviceInfo& d) {
+    return d.known && d.type == 2 && d.rayQuery && !d.unifiedMemory && !d.apple && !isSteamDeck(d) && d.vramBytes / kMiB >= kNewTreesMiB && fastForNewTrees(d.name);
 }
 
 // Apply the pick to the settings. Ray tracing stays on in every tier except the Steam Deck tier (the Low and Medium presets turn it off; the owner

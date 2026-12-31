@@ -44,8 +44,10 @@
 #include "PlaytestBridge.h"
 
 #include <cstdio>
+#include <fstream>
 #include <cstring>
 #include <ctime>
+#include <fstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -74,6 +76,8 @@ std::string  s_lastLogPath;
 // Files the single-mission bridge placed in <install>\data\missions (043-C4); Restore()d when
 // the playtest ends so a stock mission with the same stem is never lost.
 std::vector<PlaytestBridge::Record> s_bridgeRecords;
+constexpr const char* lastArchiveFile = "editor-last-playtest.txt";
+bool s_archiveRecallDone = false;   // set once a run starts: the file then only describes an older session
 
 // Smoke-child mode (set by SetSmokeChildEnv before Start()): when true the
 // launched game gets MC2_SMOKE_MODE=1 + `--mission <stem> --duration <sec>` so
@@ -91,6 +95,7 @@ int          s_smokeChildSeconds = 30;
 std::vector<EditorPlaytest::MoverSnapshot> s_liveMovers;    // published (last complete burst)
 std::vector<EditorPlaytest::MoverSnapshot> s_burstMovers;   // accumulating current burst
 unsigned long s_liveMoversStamp = 0;
+unsigned long s_burstStamp = 0;
 
 // --- helpers --------------------------------------------------------------------------
 
@@ -179,9 +184,7 @@ void ResolveExe()
 
 	// Probe candidates relative to the editor's working directory.
 	const char* candidates[] = {
-		"..\\mc2-win64-v0.4\\mc2.exe",
 		".\\mc2.exe",
-		"mc2.exe",
 	};
 	for (int i = 0; i < (int)(sizeof(candidates) / sizeof(candidates[0])); ++i)
 	{
@@ -242,8 +245,10 @@ std::string ArchiveLog(const std::string& missionPak, const std::string& log,
 	FILE* f = nullptr;
 	if (fopen_s(&f, logPath.c_str(), "wb") == 0 && f)
 	{
-		fwrite(log.data(), 1, log.size(), f);
-		fclose(f);
+		const bool written = fwrite(log.data(), 1, log.size(), f) == log.size();
+		const bool closed = fclose(f) == 0;
+		if (!written || !closed)
+			return std::string();
 		return logPath;
 	}
 	return std::string();
@@ -295,10 +300,10 @@ int CopyFileIncremental(const std::string& src, const std::string& dst)
 	unsigned long long sM = FileMTime(src.c_str());
 	unsigned long long dM = FileMTime(dst.c_str());
 	const bool dstExists = (dM != 0) || FileExists(dst.c_str());
-	if (dstExists && sM != 0 && sM <= dM)
-		return 0;   // up to date -- skip
 	if (SamePath(AbsPath(src), AbsPath(dst)))
 		return 0;   // same file (CopyFile onto itself fails err 32) -- nothing to do
+	if (dstExists && sM != 0 && sM <= dM)
+		return 0;   // up to date -- skip
 	if (!CopyFileA(src.c_str(), dst.c_str(), FALSE))
 		return -1;
 	return 1;
@@ -430,7 +435,8 @@ void BridgeParseLine(const std::string& line)
 	if (line.find(" begin]") != std::string::npos)
 	{
 		s_liveMovers      = s_burstMovers;
-		s_liveMoversStamp = mc2::time::ticks32();
+		s_liveMoversStamp = s_burstStamp;
+		s_burstStamp = mc2::time::ticks32();
 		s_burstMovers.clear();
 		return;
 	}
@@ -511,30 +517,29 @@ void OnFinished(const EditorTaskRunner::TaskResult& res)
 	// CRASH-LOG GUARANTEE: archive on BOTH success and failure (onSuccess + onFailure both
 	// route here).  Append the exit-code verdict INTO the archived log itself so a crash
 	// (nonzero exit) is self-documenting even when read in isolation.
-	std::string logBody = res.log;
+	char tail[96];
+	snprintf(tail, sizeof(tail), "\n[playtest] exit code %d (%s)\n",
+		res.exitCode, pass ? "PASS" : "FAIL");
+	std::string logPath = res.archivePath;
+	if (!logPath.empty())
 	{
-		char tail[96];
-		snprintf(tail, sizeof(tail), "\n[playtest] exit code %d (%s)\n",
-			res.exitCode, pass ? "PASS" : "FAIL");
-		logBody += tail;
+		std::ofstream out(logPath, std::ios::binary | std::ios::app);
+		if (res.exitCode == -1) out << res.log;
+		out << tail;
+		out.close();
+		if (!out) logPath.clear();
 	}
-
-	const char* missionPath = EditorData::instance ? EditorData::instance->getMapName() : nullptr;
-	std::string logPath = (missionPath && missionPath[0])
-		? ArchiveLog(missionPath, logBody)
-		: std::string();
 	std::string last = LastLine(res.log);
 
 	// Completion record for the headless `-playtest` CLI smoke accessors.
 	s_lastExitCode = res.exitCode;
 	s_lastLogPath  = logPath;
+	if (!logPath.empty())
+		std::ofstream(lastArchiveFile, std::ios::trunc) << AbsPath(logPath) << '\n';
 
-	// Playtest Results panel: parse the just-archived log (we have the exact body in hand,
-	// so parse the text directly rather than re-reading the file we just wrote). Pure read;
-	// no engine telemetry added. Skipped only when the archive write failed (no path).
-	EditorPlaytestResults::SetResult(
-		EditorPlaytestResults::ParseLogText(logBody,
-			logPath.empty() ? nullptr : logPath.c_str()));
+	EditorPlaytestResults::SetResult(logPath.empty()
+		? EditorPlaytestResults::ParseLogText(res.log + tail, nullptr)
+		: EditorPlaytestResults::ParseLogFile(logPath.c_str()));
 
 	char modTag[160] = "";
 	if (s_modActive)
@@ -582,6 +587,13 @@ int LastExitCode()
 
 const char* LastLogPath()
 {
+	if (!s_archiveRecallDone && s_lastLogPath.empty() && !IsRunning())
+	{
+		s_archiveRecallDone = true;
+		std::ifstream in(lastArchiveFile);
+		std::getline(in, s_lastLogPath);
+		if (!FileExists(s_lastLogPath.c_str())) s_lastLogPath.clear();
+	}
 	return s_lastLogPath.c_str();
 }
 
@@ -624,11 +636,13 @@ void Start()
 	// not read a stale exit code/log path before this run finishes.
 	s_lastExitCode = -1;
 	s_lastLogPath.clear();
+	s_archiveRecallDone = true;
 
 	// Reset runtime-bridge telemetry for the new run.
 	s_liveMovers.clear();
 	s_burstMovers.clear();
 	s_liveMoversStamp = 0;
+	s_burstStamp = 0;
 
 	if (!EditorData::instance)
 	{
@@ -735,7 +749,17 @@ void Start()
 	{
 		// Prefer the active Mod Project's id/root (explicit binding wins over path sniffing);
 		// fall back to path-derived `...\mods\<id>\...` detection when no project is open.
-		if (EditorModProject::IsActive() && EditorModProject::Id()[0])
+		// The project binds only a mission that lives inside it; a mission picked from
+		// elsewhere (stock or another mod) is detected from its own path instead.
+		auto lowerAbs = [](std::string s) {
+			s = AbsPath(s);
+			for (char& c : s) c = (char)tolower((unsigned char)c);
+			return s + "\\";
+		};
+		const bool inProject = EditorModProject::IsActive() && EditorModProject::Id()[0] &&
+			lowerAbs(savedPak).compare(0, lowerAbs(EditorModProject::RootPath()).size(),
+				lowerAbs(EditorModProject::RootPath())) == 0;
+		if (inProject)
 		{
 			s_modId   = EditorModProject::Id();
 			s_modRoot = EditorModProject::RootPath();
@@ -793,11 +817,12 @@ void Start()
 	// Require a real path-component boundary so "C:\games\mc2" does not spuriously prefix
 	// "C:\games\mc2-mods\...": modRoot must be strictly longer than exeDir AND the next
 	// char must be a path separator.
-	bool modUnderExe = s_modActive &&
-		modRootAbsLow.size() > exeDirAbsLow.size() &&
-		modRootAbsLow.compare(0, exeDirAbsLow.size(), exeDirAbsLow) == 0 &&
-		(modRootAbsLow[exeDirAbsLow.size()] == '\\' ||
-		 modRootAbsLow[exeDirAbsLow.size()] == '/');
+	// The engine mounts only <exeDir>\mods\<id>, so only that exact root counts as "under".
+	// Another spelling of the same folder (subst, mapped drive) counts as that root too.
+	std::error_code sameEc;
+	bool modUnderExe = s_modActive && (SamePath(modRootAbsLow,
+		AbsPath(exeDir + "\\mods\\" + s_modId)) ||
+		std::filesystem::equivalent(s_modRoot, exeDir + "\\mods\\" + s_modId, sameEc));
 
 	std::string bridgeNote;          // appended to Running status (file-count breadcrumb)
 
@@ -975,6 +1000,7 @@ void Start()
 	if (s_smokeChild)
 		spec.envExtra.push_back(std::make_pair(std::string(mc2::gate::name<"MC2_SMOKE_MODE">()), std::string("1")));
 
+	spec.archivePath = ArchiveLog(savedPak, "");
 	s_task = EditorTaskRunner::StartTask(spec);
 	if (s_task == EditorTaskRunner::kInvalidTask)
 	{
@@ -1011,7 +1037,7 @@ void Stop()
 		std::string note = "Playtest STOPPED by user (process terminated).\n";
 		note += "Status at stop: ";
 		note += s_status;
-		note += "\n(Full process stdout/stderr is not retained on user-stop.)\n";
+		note += "\n";
 		ArchiveLog(missionPath, note, "stopped-");
 	}
 

@@ -52,7 +52,12 @@ class ContentWriter {
         WriteFile(journal_, record.data(), DWORD(record.size()), &wrote, nullptr);
     }
 public:
-    ~ContentWriter() { if (journal_ != INVALID_HANDLE_VALUE) CloseHandle(journal_); }
+    ~ContentWriter() {
+        if (journal_ != INVALID_HANDLE_VALUE) {
+            CloseHandle(journal_);
+            DeleteFileA(path_);
+        }
+    }
     bool init(std::string_view path) {
         const std::string nul(path);
         if (nul.size() >= MAX_PATH) return false;   // no journal beats an invalid-parameter abort on a deep install path

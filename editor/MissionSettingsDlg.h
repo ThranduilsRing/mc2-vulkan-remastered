@@ -45,7 +45,7 @@ public:
 	CString	m_AuthorEdit;
 	int		m_MaxPlayers;
 	int		m_MaxTeams;
-	int		m_TimeLimit;
+	float		m_TimeLimit;
 	BOOL	m_SinglePlayerCheck;
 	int		m_InitialResourcePoints;
 	CString	m_ScenarioTune;
@@ -64,7 +64,7 @@ public:
 	BOOL	m_ScoutCopterCheck;
 	BOOL	m_SensorProbeCheck;
 	BOOL	m_UnlimitedAmmoCheck;
-	int		m_DropWeightLimit;
+	float		m_DropWeightLimit;
 	BOOL	m_ArtilleryPieceCheck;
 	BOOL	m_RPsForMechsCheck;
 	CString	m_MissionNameEdit;

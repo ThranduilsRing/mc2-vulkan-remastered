@@ -66,6 +66,20 @@ struct Fixture {
 };
 Fixture* Fixture::current = nullptr;
 
+TEST_CASE("ABL rejects a self-referencing constant") {
+	Fixture fixture;
+	fixture.sources["m.abl"] = "module m;\nconst n = n;\ncode\nendmodule.\n";
+	CHECK(ABLi_preProcess("m.abl") == -1);
+}
+
+TEST_CASE("ABL nested includes use the current directory") {
+	Fixture fixture;
+	fixture.sources["m.abl"] = "module m;\n#include_ \"sub/rules.abi\"\ncode\nendmodule.\n";
+	fixture.sources["sub/rules.abi"] = "#include_ \"constants.abi\"\n";
+	fixture.sources["sub/constants.abi"] = "const n = 1;\n";
+	CHECK(ABLi_preProcess("m.abl") >= 0);
+}
+
 long probeDepth = -1;  // interpreter stack depth above the frame base, sampled by the `probe` builtin
 void probe() { probeDepth = static_cast<long>(g_ablExec->tos - g_ablExec->stackFrameBasePtr); ABLi_pushInteger(0); }
 int calls = 0;  // the dispatcher skips a callback below the Windows code-address floor; a test that never ran its builtin proves nothing
@@ -391,11 +405,12 @@ TEST_CASE("ABL script logs: an old log is replaced by the new text")
 	for (const char* text : {"first run, longer", "x"}) {
 		auto* file = UserFile::getNewFile();
 		REQUIRE(file->open("again.txt") == 0);
+		file->write(std::string(198, 'a').c_str());
 		file->write(text);
 		file->close();
 	}
 	std::ifstream in(directory.root / "script-logs/again.txt", std::ios::binary);
-	CHECK(std::string(std::istreambuf_iterator<char>(in), {}) == "x\n");
+	CHECK(std::string(std::istreambuf_iterator<char>(in), {}) == std::string(198, 'a') + "\nx\n");
 }
 
 TEST_CASE("ABL script logs: an open that may have made a file counts toward the 16-file limit even when it is refused")
@@ -640,6 +655,12 @@ TEST_CASE("faulty ABL scripts end cleanly") {
         return static_cast<int>(m.getStaticData()[0].integer);
     };
     const auto body = [](const std::string& code) { return "module m;\nvar static integer a;\nstatic integer i;\nstatic integer[4] list;\ncode\n" + code + "\nendmodule.\n"; };
+    CHECK(play(body("a = 16777217;")) == 16777217);
+    CHECK(play(body("a = 4278190080;")) == static_cast<int>(0xFF000000u));   // a colour in the stock scripts of missions 8, 17, 18
+    CHECK(play(body("i = (-32768) * 65536; a = i mod (-1) + 7;")) == 7);
+    CHECK(play(body("i = (-32768) * 65536; a = i / (-1);")) == 0);
+    CHECK(play(body("if (\"east\" == \"west\") then a = 1; endif;")) == 0);
+    CHECK(play(body("if (\"east\" <> \"east\") then a = 1; endif;")) == 0);
     CHECK(play(body("while (1 == 1) do i = 1; endwhile;\na = 5;")) == 5);
     CHECK(play(body("repeat i = 1; until (1 == 2);\na = 6;")) == 6);
     CHECK(play(body("for i = 1 to 2147483000 do a = 1; endfor;\na = 7;")) == 7);
@@ -651,6 +672,7 @@ TEST_CASE("faulty ABL scripts end cleanly") {
     CHECK(result == 7);
 
     const std::string fsm = "fsm m : integer;\nvar static integer a;\n";
+    CHECK(play(fsm + "state done;\ncode\na = a + 2;\nendstate;\nstate start;\ncode\nif (a == 0) then trans done; a = 1; endif;\nendstate;\nendfsm.\n", 1) == 2);
     CHECK(play(fsm + "state start;\ncode\na = a + 1;\ntransback;\nendstate;\nendfsm.\n") == 2);
     CHECK(play(fsm + "state start;\ncode\na = a + 1;\ntrans nowhere;\nendstate;\nendfsm.\n") == 2);
     CHECK(play(fsm + "state first;\ncode\na = 1;\nendstate;\nendfsm.\n") == 0);
@@ -669,6 +691,36 @@ TEST_CASE("faulty ABL scripts end cleanly") {
     CHECK(play(body("a = " + std::string(200, '(') + "9" + std::string(200, ')') + ";")) == 9);
     CHECK(play(body("a = " + std::string(300, '(') + "9" + std::string(300, ')') + ";")) == -1);
     CHECK(play("module m;\nvar static integer a;\nstatic integer[10000000] list;\ncode\na = 1;\nendmodule.\n") == -1);
+}
+
+TEST_CASE("ABL nested includes preserve quoted text and empty strings") {
+	Fixture fixture;
+	fixture.sources["m.abl"] = "module m;\nvar static char[16] a;\nstatic char[16] b;\ncode\n#include_ \"sub/a.abi\"\nendmodule.\n";
+	fixture.sources["sub/a.abi"] = "#include_ \"b.abi\"\n";
+	fixture.sources["sub/b.abi"] = "a = \"#2//ok\";\nb = \"before\";\nb = \"\";\n";
+	ABLModule m;
+	REQUIRE(m.init(ABLi_preProcess("m.abl")) == ABL_NO_ERR);
+	m.execute();
+	CHECK(std::strcmp(m.getStaticData()[0].address, "#2//ok") == 0);
+	CHECK(m.getStaticData()[1].address[0] == '\0');
+}
+TEST_CASE("ABL nested builtins preserve completed orders and state names") {
+	Fixture fixture;
+	calls = 0;
+	ABLi_addFunction("testorder", true, "b", "i", [] {
+		ABLi_popBoolean();
+		if (!ABLi_getSkipOrder()) ++calls;
+		ABLi_pushInteger(1);
+	});
+	fixture.sources["m.abl"] = "fsm m : integer;\nvar static char[16] label;\nstatic integer h;\nstate start;\ncode\n"
+		"label = \"Start\";\nh = getstatehandle(label);\ntestorder(getflag(1,1));\nendstate;\nendfsm.\n";
+	ABLModule m;
+	REQUIRE(m.init(ABLi_preProcess("m.abl")) == ABL_NO_ERR);
+	m.execute();
+	m.execute();
+	CHECK(calls == 1);
+	CHECK(m.getStaticData()[1].integer > 0);
+	CHECK(std::strcmp(m.getStaticData()[0].address, "Start") == 0);
 }
 
 TEST_CASE("ABL string literals that match named symbols stay literals") {
@@ -868,4 +920,37 @@ TEST_CASE("ABL builtin stack balance: the unit steering functions read and set o
 	ObjectManager = previousObjects;
 	Mover::holdFireIconHandle = previousIcon;
 	GameObject::initialize = previousInitialize;
+}
+
+namespace {
+template<class Base, class Type> struct Durable : Base {
+	Type type;
+	Durable() { this->damage = 50.0f; }
+	ObjectTypePtr getObjectType() override { return &type; }
+};
+struct DurableGateType : GateType { DurableGateType() { dmgLevel = 200; } };
+}
+TEST_CASE("ABL builtin stack balance: getobjectmaxdmg returns the type's durability, not the damage taken")
+{
+	Fixture fixture;
+	ABLi_addFunction("getobjectmaxdmg", false, "i", "i", execGetObjectMaxDmg);
+	Durable<TerrainObject, TerrainObjectType> terrain;
+	Durable<Turret, TurretType> turret;
+	Durable<Gate, DurableGateType> gate;
+	terrain.type.damageLevel = turret.type.damageLevel = 200.0f;
+	turret.objectClass = TURRET;
+	gate.objectClass = GATE;
+	GameObjectPtr savedObject = CurObject;
+	fixture.sources["m.abl"] = "module m : integer;\nvar\nstatic integer maxdmg;\ncode\nmaxdmg = getobjectmaxdmg(-1);\nreturn (0);\nendmodule.\n";
+	const int handle = ABLi_preProcess("m.abl");
+	REQUIRE(handle >= 0);
+	for (GameObjectPtr object : {static_cast<GameObjectPtr>(&terrain), static_cast<GameObjectPtr>(&turret), static_cast<GameObjectPtr>(&gate)}) {
+		CurObject = object;
+		ABLModule m;
+		REQUIRE(m.init(handle) == ABL_NO_ERR);
+		m.execute();
+		CHECK(m.getStaticData()[0].integer == 200);	// main read the 50 taken, or the type read as a TerrainObjectType
+	}
+	CurObject = savedObject;
+	CHECK(fixture.fatal.empty());
 }

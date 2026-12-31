@@ -26,6 +26,8 @@ data/art/*
 !data/art/mcl_mc_*.tga
 !data/art/mc2_component_*.tga
 !data/art/mcl_menu_backdrop_d.ktx2
+!data/art/mech_bay_hall.ktx2
+!data/art/CREDITS-mech-bay-hall.txt
 !data/art/mcl_menu_planet_anim_*.ktx2
 !data/defs/
 !data/fonts/

@@ -57,6 +57,14 @@ inline bool axisCaptured(float now, float rest) { return std::fabs(now - rest) >
 // 0..1 on a frame where the lever moved by more than kLeverMoved since the last time it did, else -1 (no change). rearm() = "just taken".
 struct Lever {
     float ref = -1.0f;   // the level when last read as moved / when the mech was taken; <0 = not known yet
+    unsigned device = 0;
+    float stepFrom(unsigned id, float level) {
+        if (device == id) return step(level);
+        const bool replaced = device != 0;
+        device = id;
+        ref = level;
+        return replaced ? 0.0f : -1.0f;
+    }
     float step(float level) {
         if (ref < 0.0f) { ref = level; return -1.0f; }
         if (std::fabs(level - ref) <= kLeverMoved) return -1.0f;

@@ -43,3 +43,26 @@ TEST_CASE("tree OBB radius is measured on the stock box")
     const glm::vec3 c(pos.x + 3 + 0.5f, pos.y + 3 - 0.5f, pos.z + 12 + 0.25f);
     CHECK(obbRadius(pos, kStock.minBox, kStock.maxBox, center, -1.0f) >= glm::length(c) - 1e-3f);
 }
+
+TEST_CASE("tree bounds/the stock pin does not depend on the chain kind or RestoredLeaves") {
+    using namespace mc2::treebounds;
+    CHECK(stockPinnedRadius(3.0f, 8.0f, true) == 8.0f);
+    CHECK(stockPinnedRadius(9.0f, 8.0f, true) == 9.0f);
+    CHECK(stockPinnedRadius(3.0f, 8.0f, false) == 3.0f);
+}
+
+TEST_CASE("tree bounds/the pin decision is the same with RestoredLeaves on and off") {
+    using namespace mc2::treebounds;
+    // Inputs: eligible, off-path chain installed (switch off), Tree Maker probe imports (switch on); the Tree Maker outcome is the same fact.
+    for (bool eligible : {false, true})
+        for (bool treeMaker : {false, true}) {
+            const bool off = stockPinDecision(false, eligible, treeMaker, false);
+            const bool on = stockPinDecision(true, eligible, false, treeMaker);   // the snag or canopy chain installed: no Tree Maker chain
+            CHECK(on == off);
+            CHECK(off == (eligible && treeMaker));
+        }
+    // Snag failure or canopy chain with the pack present pins; no pack or a mod override does not.
+    CHECK(stockPinnedRadius(3.0f, 8.0f, stockPinDecision(true, true, false, true)) == 8.0f);
+    CHECK(stockPinnedRadius(3.0f, 8.0f, stockPinDecision(true, true, true, false)) == 3.0f);
+    CHECK(stockPinnedRadius(3.0f, 8.0f, stockPinDecision(true, false, false, true)) == 3.0f);
+}

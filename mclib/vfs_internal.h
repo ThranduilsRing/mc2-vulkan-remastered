@@ -11,10 +11,11 @@ struct ModFileEntry {
     std::string path;   // absolute path to real file
     std::string modId;  // owning mod id (for logging)
 };
+using ModShadows = std::unordered_map<std::string, std::vector<ModFileEntry>>;
 
 namespace mc2::vfs::internal {
 const std::unordered_map<std::string, ModFileEntry>& modIndex();                      // priority-resolved winner per key
-const std::unordered_map<std::string, std::vector<std::string>>& modShadowedBy();     // key -> mod ids that lost
+const ModShadows& modShadowedBy();
 const std::unordered_map<std::string, int>& modPriority();
 bool allowsPackedModEntry(std::string_view modId, std::string_view key);
 bool refusesPackedStockProp(std::string_view modId, std::string_view key, const std::function<bool(std::string_view)>& inPack,

@@ -138,10 +138,10 @@ bool EditorInterface::applyObjectTransform( EditorObject* obj, float worldX, flo
 	newPos.y = worldY;
 	newPos.z = obj->appearance()->position.z;
 
-	// Cell/link bookkeeping (best-effort, mirrors drag-move which ignores the
-	// return), then override with the precise free XY and terrain-locked Z.
 	int row = 0, col = 0;
 	land->worldToCell( newPos, row, col );
+	// Cell/link bookkeeping (best-effort, mirrors drag-move which ignores the
+	// return), then override with the precise free XY and terrain-locked Z.
 	EditorObjectMgr::instance()->moveBuilding( obj, row, col );
 
 	ObjectAppearance* pApp = obj->appearance();
@@ -369,9 +369,7 @@ void EditorInterface::OnFoliageGenerate()
 
 void EditorInterface::OnFoliageRegenSel()
 {
-	// v1: selected-superchunk regeneration is not yet wired; regenerate the full
-	// foliage set deterministically (same per-superchunk seeds -> stable result).
-	OnFoliageGenerate();
+	// Disabled until the generator can preserve foliage outside the selection.
 }
 
 void EditorInterface::OnFoliageClear()

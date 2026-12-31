@@ -16,6 +16,19 @@ const Shape* gameplayShape(const Shape* instanceShape, const Shape* stock, const
     return (destroyed && stockDamage) ? stockDamage : stock;
 }
 
+// A tree that has (or would have on main) a Tree Maker mapping keeps the intact stock extent in its radius, whatever chain kind or graphics option renders it.
+inline float stockPinnedRadius(float obbRadius, float stockExtent, bool treeMakerMapped)
+{
+    return treeMakerMapped && stockExtent > obbRadius ? stockExtent : obbRadius;
+}
+
+// The pin is a property of what the RestoredLeaves-off path installs, so it takes no switch, snag or canopy input.
+// With the switch off the installed chains are Tree Maker's; with it on they may be snag or canopy chains, so the probe of the Tree Maker import answers instead.
+inline bool stockPinDecision(bool restoredLeaves, bool treeMakerEligible, bool anyChainInstalled, bool treeMakerProbeImports)
+{
+    return treeMakerEligible && (restoredLeaves ? treeMakerProbeImports : anyChainInstalled);
+}
+
 inline float gameplayRadius(float obbRadius, float shapeExtent)
 {
     return obbRadius > shapeExtent ? obbRadius : shapeExtent;

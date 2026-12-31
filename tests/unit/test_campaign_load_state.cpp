@@ -8,6 +8,8 @@
 #include "logisticsmissioninfo.h"
 #undef private
 #include "inifile.h"
+#include "menu_save.h"
+#include "objective_text.h"
 #include "paths.h"
 #include "rules_switch.h"
 
@@ -15,6 +17,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <sstream>
 #include <string>
 
@@ -350,6 +353,7 @@ TEST_CASE("campaign skip (1196): the last mission is refused and nothing changes
     CHECK(info.getCBills() == balance);
     CHECK(info.getSkippedMissions().empty());
 
+    info.groups[0].infos[3]->hidden = 0;              // the two wins above would have unhidden it; hidden missions are not selectable
     REQUIRE(info.setNextMission("m3").has_value());   // the optional mission, while the mandatory m2 is still open
     CHECK(info.canSkipMission());                     // there is something to go on to
     REQUIRE(info.skipMission());
@@ -377,6 +381,68 @@ TEST_CASE("campaign skip (1196): a skipped mission hands out no bonus file, not 
     CHECK(again.getSkippedMissions() == list);
     CHECK(again.currentMissionName == "mc2_12");
     CHECK_FALSE(hasPurchaseFile(again, "PurBonus11"));   // the load fills in passed missions' awards, never a skipped one's
+}
+
+TEST_CASE("campaign skip (1755): a quicksave and reload keeps the mission's bonus boundary, so a skip drops only its file") {
+    Campaign c(true);
+    LogisticsMissionInfo info;
+    Campaign::init(info);
+    REQUIRE(info.setNextMission("mc2_11").has_value());
+    info.addBonusPurchaseFile("PurHeld");
+    info.markPurchaseFilesAtMissionStart();
+    info.addBonusPurchaseFile("PurBonus11");
+    Campaign::save(info);
+
+    LogisticsMissionInfo again;
+    Campaign::load(again);
+    REQUIRE(hasPurchaseFile(again, "PurBonus11"));
+    REQUIRE(again.currentMissionName == "mc2_11");
+    REQUIRE(again.skipMission());
+    CHECK(hasPurchaseFile(again, "PurHeld"));
+    CHECK_FALSE(hasPurchaseFile(again, "PurBonus11"));
+}
+
+TEST_CASE("campaign script variables (1755): all sixteen are written, and restored only at the end of a load that took (source pin)") {
+    const std::string src = readSource("code/logisticsdata_save.cpp");
+    const std::string saveFn = between(src, "LogisticsData::save(FitIniFile&file,boolafterMission)", "LogisticsData::resetCampaignRoster");
+    CHECK(saveFn.find("saveCampaignGlobalVars(vars)") != std::string::npos);
+    CHECK(saveFn.find("writeCampaignVars(file,vars)") != std::string::npos);   // the block itself round-trips in test_save_staged
+    const std::string loadFn = between(src, "LogisticsData::load(FitIniFile&file)", "LogisticsData::loadVariant");
+    const auto read = loadFn.find("readCampaignVars(file,vars)");
+    REQUIRE(read != std::string::npos);
+    CHECK(loadFn.find("restoreCampaignGlobalVars(vars)", read) != std::string::npos);
+    CHECK(loadFn.find("restoreCampaignGlobalVars") == loadFn.rfind("restoreCampaignGlobalVars"));   // one call, none on a failing path
+    CHECK(loadFn.find("returnstd::unexpected", read) == std::string::npos);
+}
+
+TEST_CASE("quickload (1755): saved variants are read against the live catalogue while staging, before any teardown (source pin)") {
+    const std::string stage = between(readSource("code/saveload.cpp"), "staticboolstageLoadPackets(MissionLoadFrame&f", "//Apacket'stext");
+    const auto probe = stage.find("LogisticsData::probeSavedVariants(");
+    REQUIRE(probe != std::string::npos);
+    CHECK(stage.find("returnfalse;", probe) != std::string::npos);   // v1 and v2 both stage here; a refusal keeps the running mission
+    CHECK(stage.find("f.logisticsText=", probe) != std::string::npos);   // the text is handed on only after the probe passed
+    const std::string probeFn = between(readSource("code/logisticsdata_save.cpp"), "LogisticsData::probeSavedVariants(", "LogisticsData::preflightModCampaignSave(FitIniFile&file){");
+    CHECK(probeFn.find("scratchVariants") != std::string::npos);   // throwaway destinations: the live catalogue is not touched
+    CHECK(probeFn.find("reloadForModLayers") == std::string::npos);
+}
+
+TEST_CASE("campaign name (1755): the imported MW4 contracts file shows its own title, a stock NameID elsewhere is untouched") {
+    const std::string body = "[Campaign]\r\nl NameID = 60021\r\nst CampaignName = \"MechWarrior 4\"\r\nl GroupCount = 1\r\nl CBills = 0\r\n"
+                             "[Group0]\r\nl NumberToComplete = 1\r\nl MissionCount = 0\r\n";
+    writeText("mw4_contracts.fit", body);
+    writeText(kCampaign, body);
+    LogisticsMissionInfo mw4, other;
+    FitIniFile a, b;
+    REQUIRE(a.open("mw4_contracts.fit") == NO_ERR);
+    mw4.init(a);
+    REQUIRE(b.open(kCampaign) == NO_ERR);
+    other.init(b);
+    CHECK(mw4.campaignDisplayName == "MechWarrior 4");
+    CHECK(other.campaignDisplayName != "MechWarrior 4");
+    a.close();
+    b.close();
+    std::remove("mw4_contracts.fit");
+    std::remove(kCampaign);
 }
 
 TEST_CASE("campaign skip (1196): the keys are optional, a count out of range is harmless, and a save without them leaves no old list") {
@@ -419,4 +485,61 @@ TEST_CASE("campaign skip (1196): Go on never calls setMissionCompleted, and the 
     CHECK(ask.find("missionResults->afterWin=true;") != std::string::npos);          // the autosave of a win's name, not _retry (1189)
     CHECK(ask.find("setMissionCompleted(") == std::string::npos);
     CHECK(lg.find("if(skipAskOpen)LogisticsOKDialog::instance()->render();") != std::string::npos);
+}
+
+namespace {
+
+// 1789: after-mission saves of the stock campaign as the save folder holds them (name -> file text); the owner is read back from the
+// text with the keys MissionResults' readOwner reads.
+struct AutosaveFolder {
+    std::map<std::string, std::string> files;
+    ~AutosaveFolder() { std::remove(kSave); }
+    mc2::AutosaveOwner owner(const std::string& name) {
+        mc2::AutosaveOwner o;
+        o.present = files.count(name) != 0;
+        FitIniFile in;
+        long mark = 0;
+        if (o.present) writeText(kSave, files[name]);
+        if (o.present && in.open(kSave) == NO_ERR && in.seekBlock("General") == NO_ERR && in.readIdLong("AfterMissionSave", mark) == NO_ERR && mark == 1) {
+            o.marked = true;
+            o.campaign = objective_text::readPlain(in, "CampaignFile").value_or("");
+            o.mod = objective_text::readPlain(in, "ActiveMod").value_or("");
+            o.playthrough = objective_text::readPlain(in, "Playthrough").value_or("");
+        }
+        return o;
+    }
+    // The autosave after a won m1 of the running playthrough; the file text names the pilot.
+    mc2::AutosaveTarget save(const std::string& playthrough, const std::string& pilot) {
+        const auto target = mc2::autosaveName("auto m1", true, "data/campaign/campaign.fit", "-",
+                                              [&](const std::string& n) { return owner(n); }, playthrough);
+        REQUIRE_FALSE(target.name.empty());
+        files[target.name] = "[General]\r\nl AfterMissionSave = 1\r\nst ActiveMod = \"-\"\r\nst CampaignFile = \"data/campaign/campaign.fit\"\r\n" +
+                             (playthrough.empty() ? std::string() : "st Playthrough = \"" + playthrough + "\"\r\n") + "st PlayerName = \"" + pilot + "\"\r\n";
+        return target;
+    }
+};
+
+}
+
+TEST_CASE("campaign playthrough (1789): two starts of one campaign both keep their save of a mission, also after a restart; an old save keeps its file") {
+    AutosaveFolder folder;
+    const std::string alpha = mc2::newPlaythroughId(), bravo = mc2::newPlaythroughId();
+    REQUIRE(alpha != bravo);
+    const auto first = folder.save(alpha, "Alpha"), second = folder.save(bravo, "Bravo");
+    CHECK(first.name == "auto m1");
+    CHECK(second.name != first.name);
+    CHECK_FALSE(second.overwrite);
+    // Restart: each start loads its own save, which hands its playthrough back, and wins m1 again.
+    CHECK(folder.owner(first.name).playthrough == alpha);
+    const auto bravoAgain = folder.save(folder.owner(second.name).playthrough, "Bravo2");
+    const auto alphaAgain = folder.save(folder.owner(first.name).playthrough, "Alpha2");
+    CHECK((bravoAgain.name == second.name && bravoAgain.overwrite));
+    CHECK((alphaAgain.name == first.name && alphaAgain.overwrite));
+    CHECK(folder.files.size() == 2);
+
+    AutosaveFolder old;   // a save from before the id: the game loaded from it goes on writing the same file
+    old.save("", "Old");
+    const auto again = old.save("", "Old2");
+    CHECK((again.name == "auto m1" && again.overwrite));
+    CHECK(old.save(alpha, "New").name != "auto m1");
 }

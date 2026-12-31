@@ -82,10 +82,10 @@ void TelemetryPanel::Draw()
     if (ActionUndoMgr::instance != nullptr)
     {
         ActionUndoMgr* um = ActionUndoMgr::instance;
-        const int pos   = um->GetCurrentPosition();
+        const int undo  = um->GetCurrentPosition() + 1;
         const int count = um->GetActionCount();
-        const int redo  = (count > pos) ? (count - pos) : 0;
-        ImGui::Text("Undo depth: %d", pos);
+        const int redo  = count - undo;
+        ImGui::Text("Undo depth: %d", undo);
         ImGui::Text("Redo depth: %d", redo);
         if (um->HaveUndo())
         {
@@ -108,8 +108,8 @@ void TelemetryPanel::Draw()
     const long vside = Terrain::realVerticesMapSide;
     if (vside > 0)
     {
-        // Cell grid side is one fewer than the vertex side.
-        ImGui::Text("Cells:      %ld x %ld", vside - 1, vside - 1);
+        const long cells = vside * MAPCELL_DIM;
+        ImGui::Text("Cells:      %ld x %ld", cells, cells);
         ImGui::Text("World:      %.0f units", Terrain::worldUnitsMapSide);
     }
     else

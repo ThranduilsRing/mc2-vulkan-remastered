@@ -58,7 +58,8 @@ bool CPlayBIK::EditDialog() {
 			int ret = GetCurrentDirectory(CurrentDirectoryBufferLength, CurrentDirectoryBuffer.get());
 			assert(CurrentDirectoryBufferLength - 1 == ret);
 			ret = -1;
-			if (pathname.GetLength() > (CurrentDirectoryBufferLength - 1)) {
+			if (CurrentDirectoryBufferLength > 1 && pathname.GetLength() > CurrentDirectoryBufferLength &&
+			    pathname[CurrentDirectoryBufferLength - 1] == _T('\\')) {
 				ret = _tcsnicmp(CurrentDirectoryBuffer.get(), pathname.GetBuffer(0), CurrentDirectoryBufferLength - 1);
 			}
 			CurrentDirectoryBuffer.reset();
@@ -120,7 +121,8 @@ bool CPlayWAV::EditDialog() {
 			int ret = GetCurrentDirectory(CurrentDirectoryBufferLength, CurrentDirectoryBuffer.get());
 			assert(CurrentDirectoryBufferLength - 1 == ret);
 			ret = -1;
-			if (pathname.GetLength() > (CurrentDirectoryBufferLength - 1)) {
+			if (CurrentDirectoryBufferLength > 1 && pathname.GetLength() > CurrentDirectoryBufferLength &&
+			    pathname[CurrentDirectoryBufferLength - 1] == _T('\\')) {
 				ret = _tcsnicmp(CurrentDirectoryBuffer.get(), pathname.GetBuffer(0), CurrentDirectoryBufferLength - 1);
 			}
 			CurrentDirectoryBuffer.reset();
@@ -329,7 +331,8 @@ bool CMakeNewTechnologyAvailable::EditDialog() {
 			int ret = GetCurrentDirectory(CurrentDirectoryBufferLength, CurrentDirectoryBuffer.get());
 			assert(CurrentDirectoryBufferLength - 1 == ret);
 			ret = -1;
-			if (pathname.GetLength() > (CurrentDirectoryBufferLength - 1)) {
+			if (CurrentDirectoryBufferLength > 1 && pathname.GetLength() > CurrentDirectoryBufferLength &&
+			    pathname[CurrentDirectoryBufferLength - 1] == _T('\\')) {
 				ret = _tcsnicmp(CurrentDirectoryBuffer.get(), pathname.GetBuffer(0), CurrentDirectoryBufferLength - 1);
 			}
 			CurrentDirectoryBuffer.reset();

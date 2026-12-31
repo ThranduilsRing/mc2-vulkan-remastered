@@ -31,6 +31,13 @@ template <class L> void checkPendingRelease(L& l) {
 }
 #if MC2_GUIINPUT_FIX
 using namespace mc2::guiinput;
+TEST_CASE("Run and jump cursor banks stop before the next cursor") {
+    CHECK(inCursorBank(175, 112));
+    CHECK_FALSE(inCursorBank(176, 112));
+    CHECK(inCursorBank(176, 176));
+    CHECK(inCursorBank(239, 176));
+    CHECK_FALSE(inCursorBank(240, 176));
+}
 TEST_CASE("#104 rotate speed multiplier scales the continuous keyboard rate") {
     CHECK(scaledRotateRate(45.0f, 4.0f) == doctest::Approx(180.0f));
     CHECK(scaledRotateRate(45.0f, 1.0f) == doctest::Approx(45.0f));

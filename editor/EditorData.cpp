@@ -18,6 +18,7 @@
 #include "EditorData_internal.h"
 #include "Gates/gate.h"
 #include "AssetThumbnailCache.h"
+#include "FoliageRender.h"
 
 
 // Patch savefix: MOVE packet readiness is tracked separately from terrain readiness.
@@ -98,8 +99,11 @@ EditorData::~EditorData()
 bool EditorData::clear()
 {
 	AssetThumbnailCache::clear();
+	FoliageRender::Clear();
 	EditorResetMissionCamera();
 	gEditorDataMoveDataReadyForFullSave = false;
+	GameMap = nullptr;  // MOVE owns the grid. A new mission has no mines to copy yet.
+	strcpy(missionScriptName, "M0101");
 	EditorDataTrace("EditorData::clear: move data marked not ready");
 
 	// ActionUndoMgr::instance is set by EditorInterface's constructor (it holds

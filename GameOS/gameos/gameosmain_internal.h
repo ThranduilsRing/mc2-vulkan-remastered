@@ -144,6 +144,7 @@ void gos_DestroyRenderer();           // flushes diagnostics, then frees post-pr
 void gos_RendererBeginFrame();        // every begin needs its end: the pair counts nested frames
 void gos_RendererEndFrame();
 void gos_RendererHandleEvents();      // applies resize and fullscreen changes; does nothing in a headless run
+bool gos_RendererResizePending();     // a screen-mode change is waiting for gos_RendererHandleEvents
 extern void gos_RendererFlushHUDBatch();
 void gos_RenderUpdateDebugInput();    // one step of the draw-call stepping keys, while Alt+D has them on
 extern void gos_RenderEnableDebugDrawCalls();

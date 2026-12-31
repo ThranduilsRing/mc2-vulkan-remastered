@@ -91,7 +91,7 @@ void MissionSettingsDlg::DoDataExchange(CDataExchange* pDX)
 	DDX_Text(pDX, IDC_MAX_TEAMS_EDIT, m_MaxTeams);
 	DDV_MinMaxInt(pDX, m_MaxTeams, 2, 8);
 	DDX_Text(pDX, IDC_TIME_LIMIT_EDIT, m_TimeLimit);
-	DDV_MinMaxInt(pDX, m_TimeLimit, -1, 2147483647);
+	DDV_MinMaxFloat(pDX, m_TimeLimit, -1.f, 2147483647.f);
 	DDX_Check(pDX, IDC_SINGLE_PLAYER_CHECK, m_SinglePlayerCheck);
 	DDX_Text(pDX, IDC_INITIAL_RESOURCE_POINTS_EDIT, m_InitialResourcePoints);
 	DDX_CBString(pDX, IDC_SCENARIO_TUNE_COMBO, m_ScenarioTune);
@@ -112,7 +112,7 @@ void MissionSettingsDlg::DoDataExchange(CDataExchange* pDX)
 	DDX_Check(pDX, IDC_SENSOR_PROBE_CHECK, m_SensorProbeCheck);
 	DDX_Check(pDX, IDC_UNLIMITED_AMMO_CHECK, m_UnlimitedAmmoCheck);
 	DDX_Text(pDX, IDC_DROP_WEIGHT_EDIT, m_DropWeightLimit);
-	DDV_MinMaxInt(pDX, m_DropWeightLimit, 30, 999);
+	DDV_MinMaxFloat(pDX, m_DropWeightLimit, 30.f, 999.f);
 	DDX_Check(pDX, IDC_ARTILLERY_PIECE_CHECK, m_ArtilleryPieceCheck);
 	DDX_Check(pDX, IDC_RPS_FOR_MECHS_CHECK, m_RPsForMechsCheck);
 	DDX_Text(pDX, IDC_MISSION_NAME_EDIT, m_MissionNameEdit);
@@ -224,7 +224,8 @@ void MissionSettingsDlg::OnBrowseButton()
 			int ret = GetCurrentDirectory(CurrentDirectoryBufferLength, CurrentDirectoryBuffer);
 			assert(CurrentDirectoryBufferLength - 1 == ret);
 			ret = -1;
-			if (pathname.GetLength() > (CurrentDirectoryBufferLength - 1)) {
+			if (CurrentDirectoryBufferLength > 1 && pathname.GetLength() > CurrentDirectoryBufferLength &&
+			    pathname[CurrentDirectoryBufferLength - 1] == _T('\\')) {
 				ret = _tcsnicmp(CurrentDirectoryBuffer, pathname.GetBuffer(0), CurrentDirectoryBufferLength - 1);
 			}
 			free(CurrentDirectoryBuffer); CurrentDirectoryBuffer = 0;

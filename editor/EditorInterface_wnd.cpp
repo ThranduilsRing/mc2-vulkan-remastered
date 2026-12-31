@@ -11,7 +11,7 @@ afx_msg void EditorInterface::OnCommand(UINT nID)
 
 void EditorInterface::UpdateButton( CCmdUI* pButton )
 {
-	pButton->Enable( true );
+	pButton->Enable( pButton->m_nID != ID_FOLIAGE_REGENSEL );
 
 	if ( pButton->m_nID == ID_DROPZONES_ADD || pButton->m_nID == ID_DROPZONES_VTOL )
 	{
@@ -70,11 +70,11 @@ BOOL EditorInterface::PreCreateWindow(CREATESTRUCT& cs)
 	return CWnd ::PreCreateWindow(cs);
 }
 
-void EditorInterface::OnKeyUp(UINT nChar, UINT nRepCnt, UINT nFlags) 
+void EditorInterface::restoreSpaceDrag()
 {
 	// Restore only when the space key-down installed the drag tool; an unmatched key-up would
 	// otherwise leave curBrush null (prevBrush was never saved) and crash the next click.
-	if ( nChar == KEY_SPACE && dynamic_cast<DragTool*>( curBrush ) )
+	if ( dragging && dynamic_cast<DragTool*>( curBrush ) )
 	{
 		KillCurBrush();
 		curBrush = prevBrush;
@@ -88,6 +88,11 @@ void EditorInterface::OnKeyUp(UINT nChar, UINT nRepCnt, UINT nFlags)
 		ChangeCursor( oldCursor );
 		syncScrollBars();
 	}
+}
+
+void EditorInterface::OnKeyUp(UINT nChar, UINT nRepCnt, UINT nFlags)
+{
+	if ( nChar == KEY_SPACE ) restoreSpaceDrag();
 
 	lastKey = -1;
 	
@@ -103,6 +108,8 @@ void EditorInterface::OnRButtonDown(UINT nFlags, CPoint point)
 	lastX = point.x;
 	lastY = point.y;
 	rightDrag = true;
+	rightDown = point;
+	rightMoved = false;
 	lastRightClickTime = mc2::time::ticks32();
 
 #ifdef MC2_IMGUI
@@ -123,7 +130,9 @@ void EditorInterface::OnRButtonUp(UINT nFlags, CPoint point)
 		ImGui::GetIO().AddMouseButtonEvent(1, false);
 #endif
 
-	if ( mc2::time::ticks32() - lastRightClickTime < 200 )
+	if (!rightMoved && abs(point.x - rightDown.x) < GetSystemMetrics(SM_CXDRAG) &&
+		abs(point.y - rightDown.y) < GetSystemMetrics(SM_CYDRAG) &&
+		mc2::time::ticks32() - lastRightClickTime < 200)
 	{
 		Select();
 	}

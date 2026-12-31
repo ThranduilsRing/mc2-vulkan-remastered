@@ -6,6 +6,7 @@
 //
 
 #include "stdafx.h"
+#include <algorithm>
 #include <memory>
 #include "resource.h"
 #include "BuildingSettingsDlg.h"
@@ -127,7 +128,8 @@ void BuildingSettingsDlg::applyChanges()
 	// is needed for the change to show.
 	for ( auto iter = units.begin(); iter != units.end(); iter++ )
 	{
-		(*iter)->setDamage( m_bDamaged ? true : false );
+		if (m_bDamaged != BST_INDETERMINATE)
+			(*iter)->setDamage( m_bDamaged == BST_CHECKED );
 	}
 
 	unsigned long base=0, color1=0, color2=0;
@@ -259,12 +261,10 @@ void BuildingSettingsDlg::updateMemberVariables()
 	EditorObject* pEditorObject = units.front();
 
 	m_Alignment = pEditorObject->getAlignment();
-	if (m_Alignment == -1)
-		m_Alignment = 8;			//Move it to the neutral select button
 
 	for ( auto iter = units.begin(); iter != units.end(); iter++ )
 	{
-		if ( ((*iter)->getAlignment() != m_Alignment) && ((*iter)->getAlignment() != -1))
+		if ( (*iter)->getAlignment() != pEditorObject->getAlignment() )
 		{
 			m_Alignment = -1;
 			break;
@@ -279,6 +279,8 @@ void BuildingSettingsDlg::updateMemberVariables()
 
 		}
 	}
+	if (m_Alignment == -1 && pEditorObject->getAlignment() == -1 &&
+		std::all_of(units.begin(), units.end(), [](auto* unit) { return unit->getAlignment() == -1; })) m_Alignment = 8;
 
 	if ( forest != -1 )
 	{
@@ -370,14 +372,13 @@ void BuildingSettingsDlg::updateMemberVariables()
 		}
 	}
 
-	// initialize the damaged checkbox from the building(s); if a multi-select
-	// disagrees, leave it unchecked (applyChanges only writes the explicit state on OK)
+	// An indeterminate checkbox preserves each building's damage.
 	m_bDamaged = pEditorObject->getDamage() ? TRUE : FALSE;
 	for ( iter = units.begin(); iter != units.end(); iter++ )
 	{
 		if ( ((*iter)->getDamage() ? TRUE : FALSE) != m_bDamaged )
 		{
-			m_bDamaged = FALSE;
+			m_bDamaged = BST_INDETERMINATE;
 			break;
 		}
 	}

@@ -364,6 +364,7 @@ TEST_CASE("purchase_catalog/remastered buildings mount only from the Graphics sw
     CHECK(mountInstalledPack("remastered-buildings", true, "", true));
     CHECK(mountInstalledPack("remastered-buildings", false, "", true));
     CHECK(mountInstalledPack("remastered-buildings", true, "bt2018_mechs, remastered-buildings", false));
+    CHECK(mountInstalledPack("remastered-trees", true, "", false));   // the tree rows decide at mission load, not the mount
     // Every other pack keeps the old rule.
     CHECK(mountInstalledPack("sample_variant", false, "", false));
     CHECK_FALSE(mountInstalledPack("sample_variant", true, "", true));

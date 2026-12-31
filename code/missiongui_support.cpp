@@ -731,15 +731,12 @@ int MissionInterfaceManager::showObjectives(bool on)
 
 int MissionInterfaceManager::togglePause()
 {
-	if (mc2::net::active())
-	{
-		// No pause in a match. P, the Pause key and the command bar button come here too; only Esc asks to leave.
-		if (userInput->getKeyDown(KEY_ESCAPE)) mc2::net::leaveQuestion.escape();
-		return 0;
-	}
+	// No pause in a match. P, the Pause key and the command bar button come here too; Leave is Escape's own edge (orderMenuBeginFrame).
+	if (mc2::net::active()) return 0;
 	// The quit/abort question answers Escape on its release: resuming on the press would leave it up for the next pause.
 	if ( bPaused && !bPausedWithoutMenu && controlGui.getPauseWnd() && controlGui.getPauseWnd()->confirmDialogUp() )
 		return 0;
+	hotKeysPaused = false;	// any pause change ends the key-help page's claim on the pause
 	if ( !bPausedWithoutMenu )
 	{
 		bPaused ^= 1;
@@ -770,6 +767,7 @@ int MissionInterfaceManager::togglePauseWithoutMenu()
 	{
 		if ( !bPaused )
 		{
+			hotKeysPaused = false;
 			bPausedWithoutMenu = 1;
 			bPaused = 1;
 			return 1;
@@ -782,6 +780,7 @@ int MissionInterfaceManager::togglePauseWithoutMenu()
 	else
 	{
 		gosASSERT(bPaused);
+		hotKeysPaused = false;
 		bPausedWithoutMenu = 0;
 		bPaused = 0;
 		return 1;
@@ -805,6 +804,7 @@ bool MissionInterfaceManager::isPaused()
 void MissionInterfaceManager::setPausedForCapture(bool paused)
 {
 	if (mc2::net::active()) return;
+	hotKeysPaused = false;
 	bPaused = paused ? 1 : 0;
 	bPausedWithoutMenu = paused ? 1 : 0;
 }
@@ -819,6 +819,7 @@ int MissionInterfaceManager::getCapturePauseState()
 // the player had paused without the menu before the capture fired.
 void MissionInterfaceManager::restoreCapturePauseState(int packed)
 {
+	hotKeysPaused = false;
 	bPaused = (packed >> 1) & 1;
 	bPausedWithoutMenu = packed & 1;
 }
@@ -887,10 +888,8 @@ int MissionInterfaceManager::infoButtonReleased()
 }
 int MissionInterfaceManager::energyWeapons()
 {
-	if ( gos_GetKeyStatus( (gosEnum_KeyIndex)(commands[std::to_underlying(ENERGY_WEAPON_INDEX)].key & 0x0000ffff) ) == KEY_HELD )
-		bEnergyWeapons = 1;	
-	else
-		bEnergyWeapons = 0;
+	const auto key = commands[std::to_underlying(ENERGY_WEAPON_INDEX)].key;
+	bEnergyWeapons = userInput->getKeyDown( static_cast<gosEnum_KeyIndex>(key & 0xff) );
 	return 0;
 }
 int MissionInterfaceManager::sendAirstrike()

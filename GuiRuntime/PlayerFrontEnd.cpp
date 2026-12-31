@@ -333,6 +333,11 @@ bool campaignLayers(std::string_view key, ModLayers& layers, std::string& fit) {
         campaignRefusalText = "This campaign is unavailable: " + installed.unavailable + ".";
         return false;
     }
+    if (!mod.empty())
+        if (const auto missing = mc2::mods::missingNeed("mods", mod); !missing.empty()) {
+            campaignRefusalText = "This campaign needs the pack folder '" + missing + "', which is not installed.";
+            return false;
+        }
     // The mounted texture pack and add-ons stay; the campaign's compatibility base replaces the mounted one.
     scan();
     campaign = mod;

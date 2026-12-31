@@ -42,6 +42,8 @@
 #include "../GameOS/gameos/gpu_memory_report.h"
 #include <new>
 #include "tacmap.h"
+#include "airfield_footprints.h"
+#include "terrain_clutter_collect.h"
 
 static void applySaveSections(std::string_view fileName, const mc2::save::SectionContainer& sections, mc2::sim::TacticalOrderQueue& orderQueue);
 // FIX1 music, held from applySaveSections until loadActivateAndFinalize re-arms the mission tune.
@@ -363,7 +365,7 @@ void Mission::loadParts(MissionLoadFrame& f) {
 					if (haveWID)
 						parts[i].objectWID = savedWID;
 					if (haveSquad)
-						parts[i].squadId = static_cast<char>(savedSquad);
+						parts[i].squadId = savedSquad;
 				}
 			}
 
@@ -896,17 +898,27 @@ void Mission::loadActivateAndFinalize() {
 		SensorManager->getTeamSensor(team)->scanBattlefield();
 	SensorSystemManager::enemyInLOS = enemyInLOS;
 	// Re-arm the script's music clock after teardown stopped it, before resumed ABL can branch on silence.
-	soundSystem->playABLDigitalMusic(missionTuneNum);
-	// FIX1: the script's own music view overrides that re-arm (it may have stopped, ended or switched tunes).
-	if (s_restoredMusic)
+	// FIX1: a save that holds the script's own music view (it may have stopped, ended or switched tunes) plays that, not the opening tune;
+	// an older save has none and keeps the mission tune.
+	if (s_restoredMusic) {
+		soundSystem->stopABLMusic();
+		if (s_restoredMusic->id >= 0)
+			soundSystem->playDigitalMusic(s_restoredMusic->id);   // playback only: the script clock is restored below
 		soundSystem->restoreScriptMusic(s_restoredMusic->id, s_restoredMusic->remaining, s_restoredMusic->loops);
+	} else {
+		soundSystem->playABLDigitalMusic(missionTuneNum);
+	}
 	s_restoredMusic.reset();
 	ObjectManager->snapshotMoverPoses();
 	ObjectManager->extractRenderSnapshots();
 	// activate() re-centres on the first mover; a resumed game keeps the camera it was saved with.
 	const glm::vec3 savedCameraPosition = eye->getPosition();
+	const float savedPitch = eye->getProjectionAngle();
+	const float savedYaw = eye->getCameraRotation();
 	eye->activate();
 	eye->setPosition(savedCameraPosition,false);
+	eye->setCameraRotation(savedYaw, savedYaw);
+	eye->tiltValue(savedPitch);
 	eye->update();
 	loadProgress = 100.f;
 
@@ -923,6 +935,9 @@ void Mission::loadActivateAndFinalize() {
 	prewarmStaticPropLightBakes(*ObjectManager, eye);
 	ObjectManager->buildStaticShadowCasterSet(); // quickload cleared the static caster set in onMapLoad; rebuild it as mission_init_load does
 	GameAdapters::GroundScatter::loadMission(land, GameMap);
+	// As Mission::init: the stones and the worn airfield read the loaded mission (drawing only).
+	mc2::clutter::collectMission();
+	mc2airfield::collectFootprints();
 	// Same barriers as a fresh load (mission_init_load.cpp): terrain sun, then the forest bake, so recipes keep their bake bits after a quickload.
 	{ const glm::vec3 sun = eye->sunDirection(); gos_SetTerrainLightDir(sun.x, sun.y, sun.z);
 	  GpuStaticPropRegistry::dumpVegReg("finalized");

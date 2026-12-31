@@ -8,6 +8,7 @@
 #include "called_shot_floor.h"
 #include "game_rules.h"
 #include "mover_ammo_rules.h"
+#include "mover_recovery_rules.h"
 static_assert(called_shot::kOff == mc2::rules::kCalledOff && called_shot::kFloors == mc2::rules::kCalledFloors && called_shot::kClassic == mc2::rules::kCalledClassic);
 
 
@@ -287,7 +288,7 @@ void Mover::ammoExplosion (long ammoIndex) {
 	long bodyLocation = inventory[ammoIndex].bodyLocation;
 	long remainingAmmo = inventory[ammoIndex].amount;
 	float damage = static_cast<float>(remainingAmmo) *
-				  MasterComponent::masterList[ammoMasterId].getAmmoExplosiveDamage();
+				  ((ammoMasterId >= 0 && ammoMasterId < MasterComponent::numComponents) ? MasterComponent::masterList[ammoMasterId].getAmmoExplosiveDamage() : 0.0f);
 	inventory[ammoIndex].amount = 0;
 
 	const int ammoPool = mc2::mover_ammo::explosionPool(inventory[ammoIndex].ammoIndex,
@@ -646,8 +647,11 @@ bool Mover::recover (void) {
 
 		if (repairCount == 0) 
 		{
-			for (long i = 0; i < numOther; i++) 
+			for (long i = 0; i < numOther + numWeapons; i++) 
 			{
+				if (!mc2::mover_recovery::restoreOnRecover(i, numOther, numWeapons, inventory[i].bodyLocation,
+						[&](int location) { return location < numBodyLocations && body[location].damageState == IS_DAMAGE_DESTROYED; }))
+					continue;
 				MasterComponentPtr component = &MasterComponent::masterList[inventory[i].masterID];
 				switch (component->getForm()) {
 					case COMPONENT_FORM_WEAPON:
@@ -667,7 +671,7 @@ bool Mover::recover (void) {
 
 			for (long i = 0; i < numBodyLocations; i++)
 				for (long j = 0; j < NumLocationCriticalSpaces[i]; j++)
-					if (body[i].criticalSpaces[j].inventoryID < 255)
+					if (body[i].criticalSpaces[j].inventoryID < std::min<long>(numOther + numWeapons + numAmmos, MAX_MOVER_INVENTORY_ITEMS))
 						body[i].criticalSpaces[j].hit = inventory[body[i].criticalSpaces[j].inventoryID].disabled;
 
 			if (getObjectClass() == BATTLEMECH)

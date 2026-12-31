@@ -115,6 +115,14 @@ int LogisticsMechIcon::init( FitIniFile& file, const long* slot )
 				unit_icons::scaleCardChild( *o, static_cast<float>(o->globalX()), static_cast<float>(o->globalY()), k, false );
 			t.outline.move( static_cast<float>(slot[0] - t.outline.globalX()), static_cast<float>(slot[1] - t.outline.globalY()) );
 			t.outline.resize( slot[2], slot[3] );
+			const auto fitLabel = [&]( aText& label, long bottom ) {
+				const long w = slot[2] - 2 * label.globalX();
+				const long h = bottom - label.globalY();
+				if ( w > 0 && h > 0 )
+					label.resize( std::min( w, static_cast<long>( label.width() ) ), std::min( h, static_cast<long>( label.height() ) ) );
+			};
+			fitLabel( t.chassisName, t.pilotName.globalY() );
+			fitLabel( t.pilotName, t.iconConnector.globalY() );
 		}
 	}
 	

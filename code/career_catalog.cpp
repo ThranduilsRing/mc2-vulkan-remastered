@@ -57,7 +57,7 @@ BaseMaps scanBaseMaps() {
 }
 
 std::string packFile(std::string_view pack, std::string_view mission, std::string_view extension) {
-    return "mods/" + std::string(pack) + "/data/missions/" + std::string(mission) + std::string(extension);
+    return PlayerFrontEnd::onDisk("mods/" + std::string(pack) + "/data/missions/" + std::string(mission) + std::string(extension)).generic_string();
 }
 // Runs on a thread of its own: plain file reads only, no log, no file index, no string catalogue.
 std::vector<PackFile> readPackFiles(const std::vector<PlayerFrontEnd::CampaignMenuEntry>& rows) {

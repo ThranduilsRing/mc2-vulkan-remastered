@@ -334,6 +334,8 @@ void gos_RendererFlushHUDBatch() {
 int gosRendererLogicalWidth()  { return g_gos_renderer ? g_gos_renderer->getWidth()  : 0; }
 int gosRendererLogicalHeight() { return g_gos_renderer ? g_gos_renderer->getHeight() : 0; }
 
+bool gos_RendererResizePending() { return liveRenderer().resizePending(); }   // a mode change the frame applies after process_events
+
 void gos_RendererHandleEvents() {
     liveRenderer().handleEvents();
 }

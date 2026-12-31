@@ -1285,11 +1285,11 @@ public:
 		}
 #endif
 
-		virtual void setSquadId (char newSquadId) {
+		virtual void setSquadId (int32_t newSquadId) {
 			squadId = newSquadId;
 		}
 
-		virtual char getSquadId (void) {
+		virtual int32_t getSquadId (void) {
 			return(squadId);
 		}
 

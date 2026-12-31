@@ -86,7 +86,8 @@ void RelayPath::step(std::uint32_t now, std::vector<Datagram>& out) {
     if ((completing() || selected_ != Route::None) && now - begin_ >= deadline - interval) extended_ = true;
     if (!failed_ && !connected_ && now - begin_ >= limit()) {
         failed_ = true;
-        reason_ = meetingFailureText(symmetric_);
+        reason_ = accepted_ ? "The other player answered, but the connection could not be completed."
+                            : meetingFailureText(symmetric_);
         if (startedTurn_ && !releasedTurn_) {
             turn_.close(pending_);
             releasedTurn_ = true;

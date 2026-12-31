@@ -114,6 +114,8 @@ TEST_CASE("wasd layout on: no duplicate bindings, every command still bound, WAS
 	CHECK(changed == 4);
 	for (const auto& r : mc2::wasdkeys::kRemaps) { CHECK(on[r.cmd] == r.wasd); CHECK(!contains(t.keys, r.wasd)); }
 	for (const auto& a : mc2::wasdkeys::kPanAliases) CHECK(mc2::wasdkeys::panAliasActive(on, a));
+	CHECK(mc2::wasdkeys::panLabel(on) == "W / A / S / D");
+	CHECK(mc2::wasdkeys::panLabel(t.keys).empty());
 	// Stock: the letters belong to commands, so a pan alias would be inactive without the move.
 	for (const auto& a : mc2::wasdkeys::kPanAliases) CHECK_FALSE(mc2::wasdkeys::panAliasActive(t.keys, a));
 }
@@ -142,6 +144,7 @@ TEST_CASE("wasd layout: explicit user bindings win") {
 		auto on = layout(keys, moved, true);
 		CHECK(on[kShortAttack] == 'S');
 		CHECK_FALSE(panAliasActive(on, kPanAliases[2]));
+		CHECK(panLabel(on) == "W / A / D");
 		CHECK(dupCount(on) == dupCount(t.keys));
 	}
 	{   // a user who bound short attack to Z themselves keeps it when the layout is turned off
@@ -154,6 +157,17 @@ TEST_CASE("wasd layout: explicit user bindings win") {
 		auto keys = t.keys;
 		std::vector<char> moved(keys.size(), 0);
 		auto on = layout(keys, moved, true);
-		CHECK(persistedKey(on[kConserveAmmo], moved[kConserveAmmo] != 0, kConserveAmmo) == 'W');
+		CHECK(persistedKey(on, moved[kConserveAmmo] != 0, kConserveAmmo) == 'W');
+		on[8] = 'S';
+		CHECK(persistedKey(on, moved[kShortAttack] != 0, kShortAttack) == 'Z');
+		CHECK(layout(on, moved, false)[kShortAttack] == 'Z');
+	}
+	{
+		long keys[] = {'S', 'Z'};
+		bool moved[] = {false};
+		sync(keys, moved, true);
+		CHECK(keys[0] == 'S');
+		keys[1] = 'W';
+		CHECK_FALSE(panAliasActive(keys, kPanAliases[0]));
 	}
 }

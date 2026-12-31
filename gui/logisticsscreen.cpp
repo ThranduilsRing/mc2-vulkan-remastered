@@ -13,7 +13,9 @@ LogisticsScreen.cpp			: Implementation of the LogisticsScreen component.
 #include"aedit.h"
 #include"err.h"
 #include"aanimobject.h"
+#include"userinput.h"
 #include"UiDefs.h"
+#include"menu_focus.h"
 #include "../GuiRuntime/GuiRuntime.h"
 #include "../GameOS/gameos/gos_profiler.h"
 #include <cstdio>
@@ -412,6 +414,18 @@ aRect* LogisticsScreen::getRect( long who )
 }
 
 //-------------------------------------------------------------------------------------------------
+// The EXPERIMENTAL / CLASSIC switch by keyboard: the two halves are the last two stops of the page's own focus ring
+// (UiDefs.cpp updateKeyboardFocus, gui/menu_focus.h), so one key cycle acts on one control. This registers the switch for the
+// frame and returns the half the ring activated (0 or 1) on Enter or Space release; -1 otherwise.
+int LogisticsScreen::layoutKeyActivation( bool allowed )
+{
+	mc2::menufocus::setLayoutSwitch( this, allowed );
+	const int half = mc2::menufocus::takeLayoutActivation( this );
+	layoutFocus = mc2::menufocus::layoutHolds( this ) ? mc2::menufocus::layoutSlot().focus : -1;
+	return half;
+}
+
+//-------------------------------------------------------------------------------------------------
 void LogisticsScreen::update()
 {
 	for ( int i = 0; i < staticCount; i++ )
@@ -467,6 +481,8 @@ void LogisticsScreen::update()
 				strncpy( tmp, addText, 1023 );
 				tmp[1023] = 0;
 			}
+			else if ( helpTextID == kHelpReasonOnly )
+				tmp[0] = 0;
 			else
 				cLoadString( helpTextID, tmp, 1024 );
 			helpText = tmp;
@@ -1339,6 +1355,12 @@ bool LogisticsScreen::setDefsElementDisabled(const std::string& key, bool disabl
 {
 	if (!defsUiPage || !defsUiPage->isLoaded()) return false;
 	return defsUiPage->setElementDisabled(key, disabled);
+}
+
+bool LogisticsScreen::setDefsElementLookDisabled(const std::string& key, bool lookDisabled)
+{
+	if (!defsUiPage || !defsUiPage->isLoaded()) return false;
+	return defsUiPage->setElementLookDisabled(key, lookDisabled);
 }
 
 bool LogisticsScreen::setDefsElementHelpReason(const std::string& key, const std::string& reason)

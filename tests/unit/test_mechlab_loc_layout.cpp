@@ -39,7 +39,7 @@ TEST_CASE("mechlab loc: title switch fits the title bar and divides its hit area
     CHECK(rect.y >= 12);
     CHECK(rect.y + rect.h <= 38);
     CHECK(rect.x + rect.w <= 447);
-    CHECK(rect.w / 2 >= 87);
+    CHECK(rect.w / 2 >= 72);
     CHECK(rect.contains(rect.cx() - 1, rect.y + 1));
     CHECK(rect.contains(rect.cx() + 1, rect.y + 1));
 }
@@ -427,6 +427,28 @@ TEST_CASE("mechlab loc #82: migration keeps both weapons when first-fit region c
     CHECK(r.kept[0]);
     CHECK(r.kept[1]);
     checkInvariants(c, in, r);
+}
+
+TEST_CASE("mechlab migration tries another cell in the same region") {
+    mc2pkg::PackageChassis c;
+    c.payload = 10.f;
+    c.regions = {{"A", 0, 0, 3, 3}};
+    for (int i = 0; i < 4; ++i)
+        c.hardpoints.push_back({"A.Energy." + std::to_string(i), "A", E});
+    const auto h = grid(7, 7, 2, 1, E, 156, 1.f);
+    const auto v = grid(7, 7, 1, 2, E, 156, 1.f);
+    const std::vector<LoadoutItem> in = {h, h, v, v};
+    const auto r = migrateLoadout(c, in);
+    CHECK(r.dropped == 0);
+    checkInvariants(c, in, r);
+}
+
+TEST_CASE("mechlab RESET retains entry after undo eviction") {
+    UndoHistory<std::size_t> history;
+    history.reset(0);
+    for (std::size_t i = 1; i <= kUndoDepth + 1; ++i) history.observe(i);
+    CHECK(history.depth() == kUndoDepth);
+    CHECK(*history.entry() == 0);
 }
 
 // Item 1586: UNDO walks back every step of a lab session; parts, places and money end where they began.

@@ -40,6 +40,7 @@ namespace EditorTaskRunner
 		int         exitCode = -1;
 		std::string name;
 		std::string log;     // full captured stdout+stderr tail
+		std::string archivePath;
 	};
 
 	struct TaskSpec
@@ -65,6 +66,7 @@ namespace EditorTaskRunner
 		// mutex; the main thread drains + invokes this. Used by the runtime bridge
 		// to parse [MOVER v1] telemetry off the editor's single GL/MFC thread.
 		std::function<void(const std::string&)> onLineMainThread;
+		std::string archivePath; // optional full output, independent of monitor limits
 	};
 
 	// Start a task.  Returns kInvalidTask if the process could not be launched.

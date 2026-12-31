@@ -109,7 +109,7 @@ inline constexpr int LOG_HIGHLIGHTBUTTONS = 96;
 inline constexpr int LOG_EXITGAME = 97;
 inline constexpr int LOG_CLICKONBUTTON = 98;
 inline constexpr int MINE_EXPLOSION = 99;
-inline constexpr int LOG_DIGITALHIGHLIGHT = 96;
+inline constexpr int LOG_DIGITALHIGHLIGHT = 100;
 inline constexpr int REPAIRBAY_FX = 101;
 inline constexpr int LOG_PILOTMEDAL = 102;
 inline constexpr int LOG_KILLMARKER = 103;
@@ -124,7 +124,7 @@ inline constexpr int LOAD_DOORS_OPENING = 111;
 inline constexpr int LOG_TEAM_CHAT = 112;
 inline constexpr int LOG_CHAT = 113;
 inline constexpr int HELICOPTER_DEATH = 114;
-inline constexpr int LOG_UNREADY = 16;
+inline constexpr int LOG_UNREADY = 115;
 inline constexpr int SALVAGE_CRAFT = 116;
 
 //---------------------------------------------------------------------------

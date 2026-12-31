@@ -19,6 +19,8 @@
 #include "../GuiRuntime/GuiRuntime.h"
 #include "../gui/dropdown_hit_test.h"
 #include "../gui/UiDefs.h"
+#include "../gui/PlayerChrome.h"
+#include "optionsarea.h"
 #include "../GameOS/gameos/gos_input.h"
 #include <algorithm>
 #include <cctype>
@@ -51,10 +53,11 @@ std::string sliderKey( std::size_t row ) { return std::string( "game.mcl_gamerul
 std::string valueKey( std::size_t row ) { return std::string( "game.mcl_gamerules.text.value" ).append( std::to_string( row ) ); }
 std::string rowKey( std::string_view kind, std::size_t row ) { return std::string( "game.mcl_gamerules." ).append( kind ).append( ".row" ).append( std::to_string( row ) ); }
 
-// "PilotSkillWeight" -> "PILOT SKILL WEIGHT", "CBillMultiplier" -> "C BILL MULTIPLIER".
+// "PilotSkillWeight" -> "PILOT SKILL WEIGHT", "CBillMultiplier" -> "C-BILL MULTIPLIER".
 std::string labelFor( std::string_view key )
 {
 	if ( key == "AI" ) return "AI BEHAVIOUR";	// its other half is the AI DIFFICULTY row below
+	if ( key == "CBillMultiplier" ) return "C-BILL MULTIPLIER";
 	std::string out;
 	for ( std::size_t i = 0; i < key.size(); ++i )
 	{
@@ -83,6 +86,17 @@ std::string valueText( const mc2::rules::GameRules& g, const mc2::rules::Rule& r
 
 using mc2::rules::ruleActive;
 constexpr long kMountX = 169, kMountY = 200, kModsX = 640;   // the mods column sits kModsX right of the rules column
+// The VANILLA ONLY bar of a campaign's full list stands over both columns and every row moves down kBarShift units; the rules the page hides
+// leave 36 units each, so the help line and the buttons keep their place (checked here).
+constexpr int kBarShift = 56, kBarHeight = 52;
+constexpr int hiddenRuleUnits()
+{
+	int n = 0;
+	for ( std::size_t i = 0; i < mc2::rules::kRowCount; ++i )
+		if ( mc2::rules::ruleOfRow( i ) < mc2::rules::kRuleCount && !ruleActive( mc2::rules::kRules[mc2::rules::ruleOfRow( i )].key ) ) n += 36;
+	return n;
+}
+static_assert( hiddenRuleUnits() >= kBarShift, "the rows moved down by the VANILLA ONLY bar must still end above the help line" );
 constexpr std::size_t kModRows = GameRulesDialog::kPageRows - 1;   // all rows above the help text (owner 12-05: a 10-row cap scrolled needlessly); the last row is only free where hidden rules move it up
 std::vector<mc2::mods::Addon>& addonList() { static auto value = mc2::mods::catalogue("mods"); return value; }
 const auto& addons() { return addonList(); }
@@ -105,15 +119,15 @@ std::string modId(std::size_t i) { return i < kBuiltins ? builtins[i].id : addon
 std::string modName(std::size_t i) {
 	if (i < kBuiltins) return builtins[i].name;
 	const auto& a = addons()[i - kBuiltins];
-	if (a.id == kCompatCore) return "MCO/MC2X MECHS";
+	if (a.id == kCompatCore) return "MCO/MC2X 'MECHS";
 	if (a.id == "mc2x-compat") return "MC2X MECHS AND MODELS";   // fallback rows when compat-core is not installed
 	if (a.id == "mco-compat") return "MCO MECHS AND MODELS";
 	if (a.id == "core_unlocks") return "RARE WEAPONS";
 	if (a.id == "sample_equipment") return "HOT MEDIUM LASER";
 	if (a.id == "sample_new_variant") return "ATLAS SAMPLER";
 	if (a.id == "sample_variant") return "ATLAS LASERBOAT";
-	if (a.id == "magic-ballistic-weapons") return "MAGIC BALLISTIC WEAPONS (REBALANCE)";
-	if (a.id == "magic-gamesys-tweaks") return "MAGIC GAMESYS TWEAKS (REBALANCE)";
+	if (a.id == "magic-ballistic-weapons") return "WEAPONS";
+	if (a.id == "magic-gamesys-tweaks") return "GAME RULES";
 	return a.name.substr(0, a.name.find(" ("));
 }
 std::string modDescription(std::size_t i) {
@@ -125,8 +139,8 @@ std::string modDescription(std::size_t i) {
 	if (a.id == "sample_equipment") return "Adds a harder-hitting medium laser.";
 	if (a.id == "sample_new_variant") return "Adds an Atlas with ER PPC and large laser.";
 	if (a.id == "sample_variant") return "Adds an Atlas loaded with energy weapons.";
-	if (a.id == "magic-ballistic-weapons") return "Changes stock weapon sizes and stats and adds or restores parts (Mk II ECM, advanced sensors). OFF = stock MechCommander 2 weapons and parts.";
-	if (a.id == "magic-gamesys-tweaks") return "Retunes weapon ranges, sensors and AI pilot skills. OFF = stock MechCommander 2 values.";
+	if (a.id == "magic-ballistic-weapons") return "Switches the Magic Ballistic Weapons mod: stock weapon sizes and stats change and parts are added or restored (Mk II ECM, advanced sensors). OFF = stock MechCommander 2 weapons and parts.";
+	if (a.id == "magic-gamesys-tweaks") return "Switches the Magic Game Rules mod: weapon ranges, sensors and AI pilot skills are retuned. OFF = stock MechCommander 2 values.";
 	return "Adds gameplay content for this campaign.";
 }
 std::string includedPack(std::size_t i, std::string_view selection) {
@@ -147,8 +161,15 @@ std::size_t slotOfRule( std::size_t rule ) { return mc2::rules::rowOfRule( rule 
 std::size_t aiSlot() { for ( std::size_t i = 0; i < mc2::rules::kRuleCount; ++i ) if ( mc2::rules::kRules[i].key == "AI" ) return slotOfRule( i ); return kRows; }
 // hoverOption: 0..2 an AI behaviour box, kHeaderOption the difficulty header, 10..13 an entry of the open level list.
 constexpr int kHeaderOption = 9;
+std::string rowName( std::size_t slot )
+{
+	if ( slot == kDifficultySlot ) return "AI DIFFICULTY";
+	if ( slot == kAmmoSlot ) return "AMMUNITION";
+	const std::size_t ri = ruleOfSlot( slot );
+	return ri < mc2::rules::kRuleCount ? labelFor( mc2::rules::kRules[ri].key ) : std::string{};
+}
 struct Area { float x, y, w, h; };
-constexpr unsigned int kActiveColor = 0xffc66600, kGreyColor = 0xff6b6b6b, kActiveValueColor = 0xff5C96C2;
+constexpr unsigned int kActiveColor = 0xffc66600, kGreyColor = 0xff858585, kActiveValueColor = 0xff5C96C2;
 std::string modsTitle = "MODS";
 UiDefs::WheelRows modsWheel;
 std::string campaignBase;   // the running campaign's own compat base: the other compat row is locked off
@@ -213,6 +234,9 @@ void GameRulesDialog::begin( const mc2::rules::GameRules& start, bool campaignSt
 	working = start;
 	editMods = true;	// owner 12-11: every mod row and the AI are editable at any time, a running campaign included
 	inCampaign = runningCampaign;
+	choosingCampaign = campaignStart;
+	backToChoice = false;
+	advancedEscapeField = false;
 	ownedPacks.clear();
 	if ( runningCampaign )
 		for ( const auto& mech : LogisticsData::instance->getInventory() )
@@ -266,12 +290,21 @@ void GameRulesDialog::begin( const mc2::rules::GameRules& start, bool campaignSt
 		}
 		options.open( working, std::move( campaign ), campaignStart, stockCampaign );
 	}
-	// As the ADVANCED list of the campaign options screen this page has BACK, one RESET and the BattleTech preset; that screen has the START button.
-	setDefsElementVisible( "game.mcl_gamerules.button.accept", !fromOptions );
-	setDefsElementDisabled( "game.mcl_gamerules.button.accept", fromOptions );
+	// The full list can START/APPLY with the rules shown too (the same launch path as the options page's START); BACK returns to the options page.
+	setDefsElementVisible( "game.mcl_gamerules.button.accept", true );
+	setDefsElementDisabled( "game.mcl_gamerules.button.accept", false );
+	if ( fromOptions ) setDefsElementText( "game.mcl_gamerules.button.accept", campaignStart ? "START" : "APPLY" );
 	modsPanel.setDefsElementVisible( "game.mcl_gamerules.button.defaults", !fromOptions );
 	modsPanel.setDefsElementDisabled( "game.mcl_gamerules.button.defaults", fromOptions );
-	setDefsElementText( "game.mcl_gamerules.button.defaults", fromOptions ? "RESET ALL" : "DEFAULTS" );
+	// A new campaign's RESET ALL did what VANILLA ONLY does (every rule and pack as the campaign ships it), so the bar replaced it; a running
+	// campaign keeps it: it goes back to as shipped but keeps the extra 'Mechs the company owns, which VANILLA ONLY cannot give back.
+	const bool oneControl = fromOptions && campaignStart;
+	setDefsElementText( "game.mcl_gamerules.button.defaults", fromOptions ? "RESET ALL" : "DEFAULTS" );	// first: setting text reveals the button
+	setDefsElementVisible( "game.mcl_gamerules.button.defaults", !oneControl );
+	setDefsElementDisabled( "game.mcl_gamerules.button.defaults", oneControl );
+	barFocus = barLit = false;
+	focusRow = -1;
+	barSeen = working;
 	setDefsElementText( "game.mcl_gamerules.button.advanced", fromOptions ? "FINE TUNING" : "ADVANCED" );
 	refreshRows();
 	soundSystem->playDigitalSample( LOG_MAINMENUBUTTON );
@@ -293,7 +326,7 @@ void GameRulesDialog::refreshRows()
 		const bool hidden = state.hidden;
 		for ( const char* kind : { "button", "slider" } )
 			setDefsElementDisabled( rowKey( kind, i ), state.disabled );
-		const int shift = state.shift;
+		const int shift = state.shift + barShift();
 		if ( i == aiSlot() ) aiShift = shift;
 		for ( const char* kind : { "text", "button", "slider" } )
 			setDefsElementShiftY( rowKey( kind, i ), shift );
@@ -307,6 +340,11 @@ void GameRulesDialog::refreshRows()
 		}
 	}
 	for ( const char* k : kAiKeys ) setDefsElementShiftY( aiKey( k ), aiShift );
+	for ( std::size_t i = 0; i < kPageRows; ++i )	// the mods column moves with them
+	{
+		for ( const char* kind : { "text", "button", "slider" } ) modsPanel.setDefsElementShiftY( rowKey( kind, i ), barShift() );
+		modsPanel.setDefsElementShiftY( valueKey( i ), barShift() + 7 );
+	}
 	for ( std::size_t i = 0; i < kPageRows; ++i )
 	{
 		const std::size_t ri = ruleOfSlot( i );
@@ -427,20 +465,29 @@ bool GameRulesDialog::listRect( float& x, float& y, float& w, float& h )
 // describes that option instead, so the same line is the option's tooltip.
 std::string GameRulesDialog::rowHelp() const
 {
-	if ( hoverOption >= 0 && hoverOption < 3 ) return std::string( mc2::rules::aiBehaviourHelp( hoverOption, mc2::brainpolicy::profileInstalled() ) );
-	if ( hoverOption == kHeaderOption ) return std::string( mc2::rules::kAiDifficultyHelp );
-	if ( highlightedRow == static_cast<int>( kDifficultySlot ) )
+	std::string help;
+	if ( barLit ) return "VANILLA ONLY - " + options.vanillaHelp();
+	if ( hoverOption >= 0 && hoverOption < 3 ) help = std::string( mc2::rules::aiBehaviourHelp( hoverOption, mc2::brainpolicy::profileInstalled() ) );
+	else if ( hoverOption == kHeaderOption ) help = std::string( mc2::rules::kAiDifficultyHelp );
+	else if ( highlightedRow == static_cast<int>( kDifficultySlot ) )
 	{
-		if ( mc2::rules::aiMode( working.ai ) != mc2::rules::AiMode::TechBrain ) return std::string( mc2::rules::kAiNoLevelHelp );
-		return std::string( mc2::rules::aiLevelHelp( hoverOption >= 10 ? hoverOption - 10 : techLevel ) );
+		if ( mc2::rules::aiMode( working.ai ) != mc2::rules::AiMode::TechBrain ) help = std::string( mc2::rules::kAiNoLevelHelp );
+		else help = std::string( mc2::rules::aiLevelHelp( hoverOption >= 10 ? hoverOption - 10 : techLevel ) );
 	}
-	if ( highlightedRow == static_cast<int>( kAmmoSlot ) )
-		return ammoUnlimited ? "AMMUNITION UNLIMITED - weapons never run out of ammo. This is the original game's default."
+	else if ( highlightedRow == static_cast<int>( kAmmoSlot ) )
+		help = ammoUnlimited ? "AMMUNITION UNLIMITED - weapons never run out of ammo. This is the original game's default."
 			: "AMMUNITION LIMITED - weapons use up the ammo loaded in the Mech Lab and can run dry in battle, as in the original game's option.";
-	const std::size_t ri = ruleOfSlot( highlightedRow < 0 ? 0 : static_cast<std::size_t>( highlightedRow ) );
-	if ( ri >= mc2::rules::kRuleCount ) return {};
-	const mc2::rules::Rule& r = mc2::rules::kRules[ri];
-	return ( ruleActive( r.key ) ? std::string{} : std::string( "Not active yet. " ) ) + mc2::rules::ruleDescription( r, mc2::rules::getLong( working, r ) );
+	else
+	{
+		const std::size_t ri = ruleOfSlot( highlightedRow < 0 ? 0 : static_cast<std::size_t>( highlightedRow ) );
+		if ( ri >= mc2::rules::kRuleCount ) return {};
+		const mc2::rules::Rule& r = mc2::rules::kRules[ri];
+		help = ( ruleActive( r.key ) ? std::string{} : std::string( "Not active yet. " ) ) + mc2::rules::ruleDescription( r, mc2::rules::getLong( working, r ) );
+	}
+	// Say which row the single help line explains: its name first.
+	const std::string name = rowName( highlightedRow < 0 ? 0 : static_cast<std::size_t>( highlightedRow ) );
+	if ( name.empty() || help.empty() || help.starts_with( name ) ) return help;
+	return name + " - " + help;
 }
 
 int GameRulesDialog::ModsPanel::handleMessage(unsigned long message, unsigned long who)
@@ -514,7 +561,10 @@ void GameRulesDialog::refreshMods()
     if (inCampaign && highlightedMod >= static_cast<int>(kBuiltins) && modId(highlightedMod) != "@purchase-vehicles")
         description += " In a running campaign APPLY rebuilds the weapon list: a part that no longer exists or fits is removed from its mech and refunded.";
     if (lockedOwned(static_cast<std::size_t>(highlightedMod), working.mods)) description = "Your company owns mechs or vehicles of this pack, so it stays on.";
-    modsPanel.setDefsElementText("game.mcl_gamerules.text.description", modNotice.empty() ? description : modNotice);
+    const std::string modHelp = modNotice.empty() ? description : modNotice;
+    const std::string modLabel = highlightedMod >= 0 ? modName(static_cast<std::size_t>(highlightedMod)) : std::string{};
+    modsPanel.help = modLabel.empty() || modHelp.starts_with(modLabel) ? modHelp : modLabel + " - " + modHelp;
+    modsPanel.setDefsElementText("game.mcl_gamerules.text.description", "");
 
 }
 
@@ -535,7 +585,7 @@ void GameRulesDialog::cycleRow( std::size_t row )
 int GameRulesDialog::handleMessage( unsigned long, unsigned long who )
 {
 	if ( bDone ) return 0;
-	if ( fromOptions && !optionsOpen && ( who == kLaunch || who == YES || who == kBack || who == NO ) )
+	if ( fromOptions && !optionsOpen && ( who == YES || who == kBack || who == NO ) )
 	{
 		optionsOpen = true;	// the ADVANCED list goes back to the options screen with its changes
 		aiOpen = false;
@@ -605,6 +655,7 @@ int GameRulesDialog::handleMessage( unsigned long, unsigned long who )
 	}
 	else if ( who == kBack || who == NO )
 	{
+		if ( choosingCampaign ) backToChoice = true;	// New Campaign: one page back to the campaign choice
 		status = NO;
 		bDone = true;
 	}
@@ -623,7 +674,7 @@ void GameRulesDialog::pollSliders()
 		const auto value = mc2::rules::activeSliderValue( r, pos, lastSlider[i] );
 		if ( !value ) continue;
 		focusRow = static_cast<int>( i );
-		showFocus = false;	// pointer use: no outline
+		showFocus = barFocus = false;	// pointer use: no outline
 		const long v = *value;
 		if ( v != mc2::rules::getLong( working, r ) )
 		{
@@ -643,6 +694,32 @@ void GameRulesDialog::moveFocus( int dir )
 		const int i = ( ( focusRow < 0 ? ( dir > 0 ? -1 : 0 ) : focusRow ) + dir * k % n + n ) % n;
 		if ( mc2::rules::isSlider( mc2::rules::kRules[i] ) && ruleActive( mc2::rules::kRules[i].key ) ) { focusRow = i; return; }
 	}
+}
+
+int GameRulesDialog::barShift() const { return fromOptions ? kBarShift : 0; }
+
+// The bar stands where the first row stood (the rows are moved down by barShift), from the left column's edge to the mods column's.
+bool GameRulesDialog::barRect( float& x, float& y, float& w, float& h, float& unit )
+{
+	float rx, ry, rw, rh, mx, my, mw, mh;
+	if ( !fromOptions || !getDefsElementScreenRect( rowKey( "text", 0 ), rx, ry, rw, rh ) || rh <= 0 || !modsPanel.getDefsElementScreenRect( rowKey( "button", 0 ), mx, my, mw, mh ) ) return false;
+	unit = rh / 32.0f;
+	x = rx - 8 * rw / 290;	// match the outline and leave 36 page units on each side
+	y = ry - kBarShift * unit;
+	w = mx + mw + 5 * rw / 290 - x;
+	h = kBarHeight * unit;
+	return true;
+}
+
+// One state with the first page (CampaignOptions): on = the campaign's own rules, off = the player's mix comes back.
+void GameRulesDialog::flipVanilla()
+{
+	if ( !options.vanillaEnabled() ) return;	// a running campaign that keeps extra 'Mechs: greyed, the help line says why
+	options.toggleVanilla();
+	barSeen = working;
+	aiOpen = false;
+	soundSystem->playDigitalSample( LOG_MAINMENUBUTTON );
+	refreshRows();
 }
 
 void GameRulesDialog::update()
@@ -665,7 +742,12 @@ void GameRulesDialog::update()
 		// Modal: the panel (drawAdvanced) owns the pointer; the page behind neither highlights nor clicks. Esc closes the panel, not the dialog.
 		userInput->mouseOn();
 		userInput->setMouseCursor( mState_NORMAL );
-		if ( gos_GetKeyStatus( KEY_ESCAPE ) == KEY_RELEASED ) advancedOpen = false;
+		if ( gos_GetKeyStatus( KEY_ESCAPE ) == KEY_PRESSED && ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput ) advancedEscapeField = true;
+		if ( gos_GetKeyStatus( KEY_ESCAPE ) == KEY_RELEASED )
+		{
+			if ( advancedEscapeField ) advancedEscapeField = false;	// the text field took this Escape; the panel stays
+			else advancedOpen = false;
+		}
 		return;
 	}
 	userInput->mouseOn();
@@ -716,7 +798,7 @@ void GameRulesDialog::update()
     const bool inList = listUp && mc2::dropdown::overList(true, listArea, mouse.x, mouse.y);
     const bool onHeader = getDefsElementScreenRect(rowKey("button", kDifficultySlot), bx, by, bw, bh) && mc2::dropdown::contains(Area{bx, by, bw, bh}, mouse.x, mouse.y);
     if (listUp && mc2::dropdown::outsideClick(listWasOpen, listArea, onHeader, mouse.x, mouse.y) && userInput->isLeftClick()) { aiOpen = false; refreshAi(); }
-    if (inList) { highlightedRow = static_cast<int>(kDifficultySlot); showFocus = false; }
+    if (inList) { highlightedRow = static_cast<int>(kDifficultySlot); showFocus = modsLit = false; }
     for (std::size_t slot = 0; slot < kPageRows && !inList; ++slot) {
         const auto ri = ruleOfSlot(slot);
         float x, y, w, h;
@@ -728,12 +810,26 @@ void GameRulesDialog::update()
     // The AI option under the pointer, if any: the help line describes that option instead of the row's current choice.
     hoverOption = -1;
     for (int b = 0; b < 3; ++b)
-        if (getDefsElementScreenRect(aiKey(kAiKeys[b]), bx, by, bw, bh) && mc2::dropdown::contains(Area{bx, by, bw, bh}, mouse.x, mouse.y)) { hoverOption = b; highlightedRow = static_cast<int>(aiSlot()); showFocus = false; }
-    if (onHeader && mc2::rules::aiMode(working.ai) == mc2::rules::AiMode::TechBrain) { hoverOption = kHeaderOption; highlightedRow = static_cast<int>(kDifficultySlot); showFocus = false; }
+        if (getDefsElementScreenRect(aiKey(kAiKeys[b]), bx, by, bw, bh) && mc2::dropdown::contains(Area{bx, by, bw, bh}, mouse.x, mouse.y)) { hoverOption = b; highlightedRow = static_cast<int>(aiSlot()); showFocus = modsLit = false; }
+    if (onHeader && mc2::rules::aiMode(working.ai) == mc2::rules::AiMode::TechBrain) { hoverOption = kHeaderOption; highlightedRow = static_cast<int>(kDifficultySlot); showFocus = modsLit = false; }
     for (long l = 0; inList && l < mc2::rules::kTechBrainLevels; ++l)
         if (getDefsElementScreenRect(aiKey(kAiKeys[3 + l]), bx, by, bw, bh) && mc2::dropdown::contains(Area{bx, by, bw, bh}, mouse.x, mouse.y)) hoverOption = 10 + static_cast<int>(l);
     if (showFocus && focusRow >= 0) highlightedRow = static_cast<int>(slotOfRule(static_cast<std::size_t>(focusRow)));
-    setDefsElementText("game.mcl_gamerules.text.description", rowHelp());
+	// The VANILLA ONLY bar: lit under the pointer or by the keyboard (barFocus), a click flips it; a row changed on the list switched it off.
+	if ( fromOptions && working != barSeen ) { barSeen = working; options.followRules(); }
+	{
+		float vx, vy, vw, vh, vu;
+		const bool over = barRect( vx, vy, vw, vh, vu ) && mc2::dropdown::contains( Area{ vx, vy, vw, vh }, mouse.x, mouse.y );
+		if ( over )
+		{
+			barFocus = showFocus = modsLit = false;
+			if ( !listWasOpen && userInput->isLeftClick() ) flipVanilla();
+		}
+		barLit = over || ( barFocus && showFocus );
+	}
+    // One help line only: the row under the pointer or with the focus, with its name in front (rowHelp/refreshMods).
+    const bool modHelp = modsLit && !showFocus;
+    setDefsElementText("game.mcl_gamerules.text.description", modHelp ? modsPanel.help : rowHelp());
 	pollSliders();
 	if ( focusRow >= 0 )
 	{
@@ -749,10 +845,23 @@ void GameRulesDialog::update()
 			soundSystem->playDigitalSample( LOG_MAINMENUBUTTON );
 			refreshRows();
 		}
-		if ( gos_GetKeyStatus( KEY_UP ) == KEY_RELEASED ) moveFocus( -1 );
+		if ( fromOptions ) {}	// below: the bar is one more stop of the same ring
+		else if ( gos_GetKeyStatus( KEY_UP ) == KEY_RELEASED ) moveFocus( -1 );
 		else if ( gos_GetKeyStatus( KEY_DOWN ) == KEY_RELEASED || gos_GetKeyStatus( KEY_TAB ) == KEY_RELEASED ) moveFocus( 1 );
 	}
-	if ( gos_GetKeyStatus( KEY_RETURN ) == KEY_RELEASED ) handleMessage( 0, kLaunch );
+	const bool up = gos_GetKeyStatus( KEY_UP ) == KEY_RELEASED, down = gos_GetKeyStatus( KEY_DOWN ) == KEY_RELEASED || gos_GetKeyStatus( KEY_TAB ) == KEY_RELEASED;
+	if ( fromOptions && ( up || down ) )
+	{
+		// Up and Down (Tab) walk the bar and then the sliders in a ring, as the first page walks its rows; the pad sends the same keys.
+		const int before = focusRow;
+		if ( barFocus ) { barFocus = false; focusRow = -1; moveFocus( up ? -1 : 1 ); }
+		else if ( focusRow < 0 ) barFocus = true;
+		else { moveFocus( up ? -1 : 1 ); if ( up ? focusRow >= before : focusRow <= before ) { barFocus = true; focusRow = -1; } }
+		showFocus = true;
+		barLit = barFocus;
+	}
+	if ( barFocus && showFocus && ( gos_GetKeyStatus( KEY_RETURN ) == KEY_RELEASED || gos_GetKeyStatus( KEY_SPACE ) == KEY_RELEASED ) ) flipVanilla();
+	else if ( gos_GetKeyStatus( KEY_RETURN ) == KEY_RELEASED ) handleMessage( 0, kLaunch );
 	else if ( gos_GetKeyStatus( KEY_ESCAPE ) == KEY_RELEASED ) { if ( aiOpen ) { aiOpen = false; refreshAi(); } else handleMessage( 0, kBack ); }
 }
 
@@ -768,6 +877,10 @@ void GameRulesDialog::render()
 		gos_SetHudScaleExempt( false );
 		return;
 	}
+	// BACK, PRESET and START in the colours of the first page: the two blue, START orange.
+	setDefsElementTextColor( "game.mcl_gamerules.button.back", kActiveValueColor );
+	setDefsElementTextColor( "game.mcl_gamerules.button.preset", kActiveValueColor );
+	setDefsElementTextColor( "game.mcl_gamerules.button.accept", kActiveValueColor );
 	LogisticsScreen::render( 0, 0 );
 	// Default mark (orange tick above the groove) and the keyboard focus outline, per slider row.
 	for ( std::size_t i = 0; i < mc2::rules::kRuleCount; ++i )
@@ -798,19 +911,19 @@ void GameRulesDialog::render()
 	}
     float hx = 0, hy = 0, hw = 0, hh = 0;
     // One frame on the page: in the mods column while the pointer was there last, else in the rules column.
-    if (highlightedRow >= 0 && highlightedRow < static_cast<int>(kPageRows) && (!modsLit || showFocus) && getDefsElementScreenRect(rowKey("text", static_cast<std::size_t>(highlightedRow)), hx, hy, hw, hh))
-        drawDefsRect(hx - 8, hy, 540 * hw / 290 + 10, hh, kActiveValueColor, false);
+	if ( float vx, vy, vw, vh, vu; barRect( vx, vy, vw, vh, vu ) ) options.drawVanilla( vx, vy, vw, vh, vu, barLit, barFocus && showFocus );
+    if (!barLit && highlightedRow >= 0 && highlightedRow < static_cast<int>(kPageRows) && (!modsLit || showFocus) && getDefsElementScreenRect(rowKey("text", static_cast<std::size_t>(highlightedRow)), hx, hy, hw, hh))
+        mc2::chrome::corners({hx - 8 * hw / 290, hy, 553 * hw / 290, hh});
 	gos_SetHudScaleExempt( false );
 	modsPanel.render(0, 0);
 	drawAdvanced();
-    if (modsLit && !showFocus && highlightedMod >= modOffset && highlightedMod < modOffset + static_cast<int>(kModRows) && modsPanel.getDefsElementScreenRect(rowKey("text", highlightedMod - modOffset), hx, hy, hw, hh))
-        drawDefsRect(hx - 8, hy, 540 * hw / 290 + 10, hh, kActiveValueColor, false);
+    if (!barLit && modsLit && !showFocus && highlightedMod >= modOffset && highlightedMod < modOffset + static_cast<int>(kModRows) && modsPanel.getDefsElementScreenRect(rowKey("text", highlightedMod - modOffset), hx, hy, hw, hh))
+        mc2::chrome::corners({hx - 8 * hw / 290, hy, 553 * hw / 290, hh});
 	float x, y, w, h;
 	if (const int total = static_cast<int>(addons().size() + kBuiltins); total > static_cast<int>(kModRows) && modsTrack(x, y, w, h)) {
 		const float thumbH = std::max(w, h * kModRows / total);
 		const float thumbY = y + (h - thumbH) * modOffset / (total - static_cast<int>(kModRows));
-		drawDefsRect(x, y, w, h, kActiveColor, false);
-		drawDefsRect(x + 2, thumbY + 2, w - 4, thumbH - 4, modsDrag ? kActiveValueColor : kActiveColor, true);
+		mc2::chrome::scroll({x, y, w, h}, {x + 2, thumbY + 2, w - 4, thumbH - 4}, {false, modsDrag});
 	}
 }
 
@@ -833,6 +946,30 @@ bool GameRulesDialog::modsTrack(float& x, float& y, float& w, float& h)
 // ruleset against <user data>/rulesets/<name>.cfg (the format of docs/game-rulesets.md, also a valid mod game_rules.cfg).
 // WHY: a modal ImGui window over the page, so it adds no hit-testing boxes to the defs page; the page behind is idle while it is up.
 namespace {
+// The stock tick stands on the centre of the game slider's grip at that value (grip and end caps as mcui::slider lays them out).
+float stockTick( float left, float right, float t, long )
+{
+	const float h = ImGui::GetFrameHeight(), grip = std::max( ImGui::GetStyle().GrabMinSize, h * 0.6f ), cap = mc2::chrome::sliderEnd( h );
+	return left + cap + grip * 0.5f + std::clamp( t, 0.0f, 1.0f ) * std::max( 1.0f, right - left - 2.0f * cap - grip );
+}
+// An integer slider drawn by the game's art.
+bool sliderInt( const char* id, int* v, int lo, int hi )
+{
+	float f = static_cast<float>( *v );
+	if ( !mcui::slider( id, &f, static_cast<float>( lo ), static_cast<float>( hi ) ) ) return false;
+	const int n = static_cast<int>( std::lround( f ) );
+	if ( n == *v ) return false;
+	*v = n;
+	return true;
+}
+// The value beside such a slider: click it and type.
+bool numberInt( const char* id, int* v, int lo, int hi, const std::string& shown, float w )
+{
+	float f = static_cast<float>( *v );
+	if ( !mcui::number( id, &f, static_cast<float>( lo ), static_cast<float>( hi ), shown.c_str(), w ) ) return false;
+	*v = static_cast<int>( std::lround( f ) );
+	return true;
+}
 std::filesystem::path rulesetFolder() { return std::filesystem::path( mc2::net::userFile( "rulesets" ) ); }
 std::string cleanName( std::string_view raw )
 {
@@ -912,9 +1049,46 @@ mc2::rules::StockBands readStockBands( const mc2::rules::GameRules& g, std::stri
 }
 }  // namespace
 
+// The window wears the look of the Mods window and the other new pages: the UI's own font (never under 15 px), black field, amber frame, no system title bar.
 void GameRulesDialog::drawAdvanced()
 {
 	if ( !advancedOpen || !ImGui::GetCurrentContext() ) return;
+	const auto* viewport = ImGui::GetMainViewport();
+	const float s = std::max( 0.3f, viewport->WorkSize.y / 1080.0f );
+	ImFont* const font = static_cast<ImFont*>( GuiRuntime::FindUiFont( "agency", std::max( 19, static_cast<int>( std::lround( 20.0f * s ) ) ) ) );
+	const ImVec4 amber( 1.f, 0.54f, 0.f, 1.f ), amberDim( 1.f, 0.54f, 0.f, 0.45f ), field( 0.055f, 0.08f, 0.13f, 1.f ), hover( 0.24f, 0.13f, 0.f, 1.f ), press( 0.34f, 0.18f, 0.f, 1.f );
+	ImGui::PushStyleColor( ImGuiCol_WindowBg, ImVec4( 0.f, 0.f, 0.f, 1.f ) );
+	ImGui::PushStyleColor( ImGuiCol_Text, amber );
+	ImGui::PushStyleColor( ImGuiCol_TextDisabled, ImVec4( 1.f, 0.54f, 0.f, 0.76f ) );
+	const ImVec4 clear( 0.f, 0.f, 0.f, 0.f );   // the MC2 art of PlayerChrome (mcui::) is the frame of every control
+	ImGui::PushStyleColor( ImGuiCol_FrameBg, clear );
+	ImGui::PushStyleColor( ImGuiCol_Border, amber );
+	ImGui::PushStyleColor( ImGuiCol_Button, clear );
+	ImGui::PushStyleColor( ImGuiCol_ButtonHovered, clear );
+	ImGui::PushStyleColor( ImGuiCol_ButtonActive, clear );
+	ImGui::PushStyleColor( ImGuiCol_FrameBgHovered, clear );
+	ImGui::PushStyleColor( ImGuiCol_FrameBgActive, clear );
+	ImGui::PushStyleColor( ImGuiCol_Header, hover );
+	ImGui::PushStyleColor( ImGuiCol_HeaderHovered, press );
+	ImGui::PushStyleColor( ImGuiCol_Tab, field );
+	ImGui::PushStyleColor( ImGuiCol_TabHovered, hover );
+	ImGui::PushStyleColor( ImGuiCol_TabSelected, press );
+	ImGui::PushStyleColor( ImGuiCol_SliderGrab, clear );
+	ImGui::PushStyleColor( ImGuiCol_SliderGrabActive, clear );
+	ImGui::PushStyleColor( ImGuiCol_Separator, amberDim );
+	ImGui::PushStyleVar( ImGuiStyleVar_WindowBorderSize, 0.0f );   // the steel frame is drawn by PlayerChrome
+	ImGui::PushStyleVar( ImGuiStyleVar_FramePadding, ImVec2( 8.0f * s, 5.0f * s ) );
+	ImGui::PushStyleVar( ImGuiStyleVar_WindowPadding, ImVec2( 18.0f * s, 14.0f * s ) );
+	if ( font ) ImGui::PushFont( font );
+	drawAdvancedBody( s );
+	if ( font ) ImGui::PopFont();
+	ImGui::PopStyleVar( 3 );
+	ImGui::PopStyleColor( 18 );
+}
+
+static std::string_view advancedHelp;
+void GameRulesDialog::drawAdvancedBody( float s )
+{
 	namespace rules = mc2::rules;
 	const auto* viewport = ImGui::GetMainViewport();
 	// Everything is sized in font heights, because the UI already scales its font with the display: a second window font scale made the panel
@@ -922,9 +1096,9 @@ void GameRulesDialog::drawAdvanced()
 	const float em = ImGui::GetFontSize();
 	float labelW = 0.0f;
 	for ( std::size_t i = 0; i < rules::kAdvancedCount; ++i ) labelW = std::max( labelW, ImGui::CalcTextSize( std::string( rules::kAdvancedInfo[i].label ).c_str() ).x );
-	labelW += em;
-	const float sliderW = 30.0f * em;
-	float panelW = std::max( labelW + sliderW + 14.0f * em, 92.0f * em );   // the Weapon ranges table is 12 + 3 x 25 em wide
+	labelW += 2.5f * em;
+	const float sliderW = 14.0f * em;
+	float panelW = std::max( labelW + sliderW + 16.0f * em, 78.0f * em );   // the Weapon ranges table is 11 + 3 x 21 em wide
 	panelW = std::min( panelW, viewport->WorkSize.x * 0.95f );
 	if ( !stockLoaded ) { stockBands = readStockBands( working, stockSource ); stockLoaded = true; }
 	// A dimmed screen behind the panel, so the page's own text does not read through it.
@@ -932,66 +1106,137 @@ void GameRulesDialog::drawAdvanced()
 	ImGui::SetNextWindowPos( ImVec2( viewport->WorkPos.x + viewport->WorkSize.x * 0.5f, viewport->WorkPos.y + viewport->WorkSize.y * 0.5f ), ImGuiCond_Always, ImVec2( 0.5f, 0.5f ) );
 	ImGui::SetNextWindowSizeConstraints( ImVec2( panelW, 0.0f ), ImVec2( panelW, viewport->WorkSize.y * 0.96f ) );
 	ImGui::SetNextWindowBgAlpha( 1.0f );
-	ImGui::Begin( "ADVANCED RULES##gamerules_advanced", nullptr, ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize );
-	ImGui::TextWrapped( "Fine tuning for single player. Multiplayer always uses the original rules." );
-	if ( !ImGui::BeginTabBar( "##advanced_tabs" ) ) { ImGui::End(); return; }
-	const int wanted = advancedTabWanted;
-	advancedTabWanted = -1;
-	const rules::GameRules stock;
-	if ( ImGui::BeginTabItem( "Combat and battle value", nullptr, wanted == 0 ? ImGuiTabItemFlags_SetSelected : 0 ) )
+	ImGui::Begin( "##gamerules_advanced", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_AlwaysAutoResize );
 	{
-	ImGui::TextDisabled( "As a percent of stock." );
+		const ImVec2 wp = ImGui::GetWindowPos(), ws = ImGui::GetWindowSize();
+		mc2::chrome::panel( { wp.x, wp.y, ws.x, ws.y }, ImGui::GetWindowDrawList() );
+		ImFont* const bold = static_cast<ImFont*>( GuiRuntime::FindUiFont( "agency_bold", std::max( 24, static_cast<int>( std::lround( 40.0f * s ) ) ) ) );
+		if ( bold ) ImGui::PushFont( bold );
+		ImGui::TextUnformatted( "ADVANCED RULES" );
+		if ( bold ) ImGui::PopFont();
+	}
+	advancedHelp = {};   // the rule under the mouse (or the keyboard) explains itself in the one help line below the list
+	// Two steel tab buttons; the chosen one is amber.
+	static int tab = 0;
+	if ( advancedTabWanted >= 0 ) tab = advancedTabWanted;
+	advancedTabWanted = -1;
+	if ( mcui::button( "Combat and battle value", ImVec2( 0.0f, 0.0f ), tab == 0 ) ) tab = 0;
+	ImGui::SameLine();
+	if ( mcui::button( "Weapon ranges", ImVec2( 0.0f, 0.0f ), tab == 1 ) ) tab = 1;
+	const rules::GameRules stock;
+	// The rule list scrolls inside its own child; the Reset / Save / BACK rows below it stay on screen (sized from the last frame's heights).
+	static float listH = 1.0e4f, footH = 0.0f, wholeH = 0.0f;   // wholeH: the last rule that fits whole (from the last frame)
+	const float maxList = std::max( 4.0f * em, viewport->WorkSize.y * 0.96f - ImGui::GetCursorPosY() - ( footH > 0.0f ? footH : 9.0f * em ) - ImGui::GetStyle().WindowPadding.y - ImGui::GetStyle().ItemSpacing.y );
+	ImGui::BeginChild( "##advanced_list", ImVec2( 0.0f, listH <= maxList ? listH : wholeH > 0.0f ? wholeH : maxList ), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar );
+	wholeH = 0.0f;
+	if ( tab == 0 )
+	{
+	// One line per rule in two columns: BATTLE VALUE stands beside the rules that change the fight; a narrow window puts them under each other.
+	const float gap = ImGui::GetStyle().ItemSpacing.x, valueW = ImGui::CalcTextSize( "200%" ).x + 14.0f, rowW = labelW + sliderW + gap + valueW + gap + ImGui::CalcTextSize( "stock 100%" ).x;
+	const bool twoColumns = ImGui::GetContentRegionAvail().x >= 2.0f * rowW + 2.0f * em;
+	const ImVec2 top = ImGui::GetCursorPos();
+	float bottom = top.y;
+	for ( int column = 0; column < ( twoColumns ? 2 : 1 ); ++column )
+	{
+	ImGui::SetCursorPos( ImVec2( top.x + ( column ? rowW + 2.0f * em : 0.0f ), top.y ) );
+	ImGui::BeginGroup();
 	std::string_view group;
 	for ( std::size_t i = 0; i < rules::kAdvancedCount; ++i )
 	{
 		const rules::Rule& r = rules::kAdvancedRules[i];
 		const rules::AdvancedInfo& info = rules::kAdvancedInfo[i];
+		if ( twoColumns && ( info.group == "BATTLE VALUE" ) != ( column == 1 ) ) continue;
 		if ( info.group != group )
 		{
 			group = info.group;
-			ImGui::Spacing();
+			ImGui::Dummy( ImVec2( 0.0f, 0.4f * em ) );
 			ImGui::TextColored( ImVec4( 0.78f, 0.40f, 0.0f, 1.0f ), "%s", std::string( group ).c_str() );
 		}
 		int v = static_cast<int>( rules::getLong( working, r ) );
 		const long s = rules::getLong( stock, r );
 		ImGui::PushID( static_cast<int>( i ) );
+		const ImVec2 row = ImGui::GetCursorScreenPos();
+		if ( ( ImGui::IsWindowHovered( ImGuiHoveredFlags_AllowWhenBlockedByActiveItem ) && ImGui::IsMouseHoveringRect( row, ImVec2( row.x + rowW, row.y + ImGui::GetFrameHeightWithSpacing() ) ) ) || ( advancedHelp.empty() && mcui::keyboardOn( "##v" ) ) )
+			advancedHelp = info.help;
 		ImGui::AlignTextToFramePadding();
-		ImGui::Text( "%s", std::string( info.label ).c_str() );
+		ImGui::TextUnformatted( info.label.data(), info.label.data() + info.label.size() );
 		ImGui::SameLine( labelW );
 		ImGui::SetNextItemWidth( sliderW );
-		if ( ImGui::SliderInt( "##v", &v, static_cast<int>( r.lo ), static_cast<int>( r.hi ), "%d%%" ) ) rules::setLong( working, r, v );
-		{	// A tick at the stock value: the ranges differ per knob, so equal handle positions would mean different things.
+		if ( sliderInt( "##v", &v, static_cast<int>( r.lo ), static_cast<int>( r.hi ) ) ) rules::setLong( working, r, v );
+		if ( v != s )
+		{	// A changed rule shows a small tick at its stock value.
 			const ImVec2 lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
 			const float t = ( static_cast<float>( s ) - static_cast<float>( r.lo ) ) / static_cast<float>( r.hi - r.lo );
-			const float x = lo.x + 2.0f + t * ( hi.x - lo.x - 4.0f );
-			ImGui::GetWindowDrawList()->AddLine( ImVec2( x, lo.y + 1.0f ), ImVec2( x, hi.y - 1.0f ), IM_COL32( 255, 255, 255, 200 ), 2.0f );
+			const float x = stockTick( lo.x, hi.x, t, r.hi - r.lo );
+			ImGui::GetWindowDrawList()->AddLine( ImVec2( x, lo.y + 0.62f * ( hi.y - lo.y ) ), ImVec2( x, lo.y + 0.85f * ( hi.y - lo.y ) ), IM_COL32( 150, 162, 176, 255 ), 2.0f );
 		}
-		ImGui::SameLine();
-		ImGui::TextDisabled( "stock %ld%%", s );
-		if ( v != s ) { ImGui::SameLine(); ImGui::TextColored( ImVec4( 0.78f, 0.40f, 0.0f, 1.0f ), "changed" ); }
-		ImGui::PushTextWrapPos();
-		ImGui::TextDisabled( "%s", std::string( info.help ).c_str() );
-		ImGui::PopTextWrapPos();
+		const std::string value = std::to_string( v ) + "%";
+		ImGui::SameLine( labelW + sliderW + gap );	// the number stands beside the slider: a handle never covers it
+		if ( numberInt( "##n", &v, static_cast<int>( r.lo ), static_cast<int>( r.hi ), value, valueW ) ) rules::setLong( working, r, v );
+		if ( v != s )
+		{	// only a changed rule names its stock value
+			ImGui::SameLine();
+			ImGui::AlignTextToFramePadding();
+			ImGui::TextDisabled( "stock %ld%%", s );
+		}
+		if ( ImGui::GetCursorPosY() <= maxList ) wholeH = std::max( wholeH, ImGui::GetCursorPosY() );
 		ImGui::PopID();
 	}
-	ImGui::EndTabItem();
+	ImGui::EndGroup();
+	bottom = std::max( bottom, ImGui::GetCursorPosY() );
 	}
-	if ( ImGui::BeginTabItem( "Weapon ranges", nullptr, wanted == 1 ? ImGuiTabItemFlags_SetSelected : 0 ) )
-	{
+	ImGui::SetCursorPosY( bottom );
+	ImGui::Dummy( ImVec2( 0.0f, 0.0f ) );
+	}
+	else
 		drawRanges( em );
-		ImGui::EndTabItem();
+	{	// The list's own bar is off (it stood outside the frame): the game's track runs inside the right rail, the wheel still scrolls.
+		const float range = ImGui::GetScrollMaxY();
+		listH = ImGui::GetCursorPosY();   // the content's own height, so the page is no taller than its rules
+		if ( range > 0.0f )
+		{
+			const ImVec2 wp = ImGui::GetWindowPos(), ws = ImGui::GetWindowSize();
+			const float w = std::max( 8.0f, em * 0.7f );
+			const mc2::chrome::Box track{ wp.x + ws.x - w, wp.y + 2.0f, w, ws.y - 4.0f };
+			const float thumbH = std::max( w, track.h * ws.y / ( ws.y + range ) ), thumbY = track.y + ( track.h - thumbH ) * ImGui::GetScrollY() / range;
+			const bool over = ImGui::IsMouseHoveringRect( ImVec2( track.x - 4.0f, track.y ), ImVec2( track.x + w + 4.0f, track.y + track.h ) );
+			static bool dragging = false;
+			if ( ImGui::IsMouseClicked( 0 ) && over ) dragging = true;
+			if ( !ImGui::IsMouseDown( 0 ) ) dragging = false;
+			if ( dragging ) ImGui::SetScrollY( std::clamp( ( ImGui::GetMousePos().y - track.y - thumbH * 0.5f ) / ( track.h - thumbH ), 0.0f, 1.0f ) * range );
+			mc2::chrome::scroll( track, { track.x + 2.0f, thumbY + 2.0f, w - 4.0f, thumbH - 4.0f }, { over, dragging }, ImGui::GetWindowDrawList() );
+		}
 	}
-	ImGui::EndTabBar();
+	ImGui::EndChild();
+	const float footStartY = ImGui::GetCursorPosY();
+	{	// Two lines are always kept, so nothing moves while the text changes.
+		const float y = ImGui::GetCursorPosY() + 0.4f * em;
+		ImGui::SetCursorPosY( y );
+		const std::string text( !advancedHelp.empty() ? std::string( advancedHelp ) : !advancedNotice.empty() ? std::string( advancedNotice ) :
+			tab == 0 ? std::string( "Point at a rule to read what it does. Single player only." ) : "Longest reach in meters; the headings name the stock value (" + stockSource + "). Drag a slider or type a number. Single player only." );
+		ImGui::PushTextWrapPos();
+		ImGui::TextDisabled( "%s", text.c_str() );
+		ImGui::PopTextWrapPos();
+		ImGui::SetCursorPosY( y + 2.0f * ImGui::GetTextLineHeight() + ImGui::GetStyle().ItemSpacing.y );
+		ImGui::Dummy( ImVec2( 0.0f, 0.0f ) );
+	}
 	ImGui::Separator();
-	if ( ImGui::Button( "Reset to stock" ) ) { rules::resetAdvanced( working ); advancedNotice = "Advanced rules reset to stock."; }
+	if ( mcui::button( "BACK  (ESC)", ImVec2( 220.0f * s, 0.0f ) ) ) advancedOpen = false;
+	ImGui::SameLine( 0.0f, 2.0f * em );
+	if ( mcui::button( "Reset to stock", ImVec2( 0.0f, 0.0f ) ) ) { rules::resetAdvanced( working ); advancedNotice = "Advanced rules reset to stock."; }
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth( 14.0f * em );
+	{
+		const ImVec2 at = ImGui::GetCursorScreenPos();
+		mc2::chrome::edit( { at.x, at.y, ImGui::CalcItemWidth(), ImGui::GetFrameHeight() }, {}, ImGui::GetWindowDrawList() );
+	}
 	ImGui::InputText( "##name", rulesetName, sizeof( rulesetName ) );
 	ImGui::SameLine();
-	if ( ImGui::Button( "Save ruleset..." ) )
+	if ( mcui::button( "Save ruleset...", ImVec2( 0.0f, 0.0f ) ) )
 	{
 		const std::string name = cleanName( rulesetName );
-		if ( name.empty() ) advancedNotice = "Type a file name first.";
+		if ( name != rulesetName ) advancedNotice = "Use only letters, digits, spaces, hyphens and underscores.";
+		else if ( name.empty() ) advancedNotice = "Type a file name first.";
 		else
 		{
 			std::error_code ec;
@@ -1001,18 +1246,26 @@ void GameRulesDialog::drawAdvanced()
 			advancedNotice = !failed ? "Saved " + path.string() : "Could not write " + path.string() + " (" + failed + "); the old file is untouched";
 		}
 	}
-	ImGui::Text( "Saved rulesets (click to load):" );
 	std::error_code ec;
 	int shown = 0;
 	for ( const auto& entry : std::filesystem::directory_iterator( rulesetFolder(), ec ) )
 	{
-		if ( ec || entry.path().extension() != ".cfg" || shown >= 8 ) continue;
-		++shown;
-		if ( ImGui::Selectable( entry.path().stem().string().c_str() ) )
+		if ( ec || entry.path().extension() != ".cfg" ) continue;
+		const std::string name = entry.path().stem().string();
+		if ( !shown++ ) { ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted( "Load:" ); }
+		ImGui::SameLine();
+		if ( ImGui::GetContentRegionAvail().x < ImGui::CalcTextSize( name.c_str() ).x + 2.0f * ImGui::GetStyle().FramePadding.x ) ImGui::NewLine();
+		if ( mcui::button( name.c_str(), ImVec2( 0.0f, 0.0f ) ) )
 		{
 			std::ifstream in( entry.path(), std::ios::binary ); // data-path-seam: the player's own saved ruleset in the user data folder // path-audit: loose-only
 			std::stringstream text;
 			text << in.rdbuf();
+			std::error_code readError;
+			if ( !in || text.bad() || text.view().size() != entry.file_size( readError ) || readError )
+			{
+				advancedNotice = "Could not read " + entry.path().filename().string();
+				continue;
+			}
 			rules::GameRules loaded = working;
 			std::vector<std::string> changed, problems;
 			rules::applyModRulesText( loaded, text.str(), changed, problems );
@@ -1023,10 +1276,7 @@ void GameRulesDialog::drawAdvanced()
 			advancedNotice = "Loaded " + entry.path().filename().string() + ": " + std::to_string( changed.size() ) + " rules" + ( problems.empty() ? "" : ", " + std::to_string( problems.size() ) + " bad line(s) skipped" );
 		}
 	}
-	if ( !shown ) ImGui::TextDisabled( "none yet" );
-	if ( !advancedNotice.empty() ) ImGui::TextWrapped( "%s", advancedNotice.c_str() );
-	ImGui::Separator();
-	if ( ImGui::Button( "Close (Esc)" ) ) advancedOpen = false;
+	footH = ImGui::GetCursorPosY() - footStartY;
 	ImGui::End();
 }
 
@@ -1037,17 +1287,28 @@ void GameRulesDialog::drawRanges( float em )
 {
 	namespace rules = mc2::rules;
 	const ImVec4 orange( 0.78f, 0.40f, 0.0f, 1.0f );
-	ImGui::PushTextWrapPos();
-	ImGui::TextDisabled( "Maximum reach in meters of each weapon class's Short, Medium and Long range. Each weapon keeps its own band; its minimum range scales with the "
-		"band. Weapons a mod adds follow their band." );
-	ImGui::PopTextWrapPos();
-	const ImGuiTableFlags flags = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_PadOuterX;
+	const ImGuiTableFlags flags = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_PadOuterX;
 	if ( !ImGui::BeginTable( "##weapon_ranges", 4, flags ) ) return;
-	const float sliderW = 8.0f * em;   // the value text sits to the right of the slider so the grab handle never covers it
-	const float textW = 16.0f * em;
-	ImGui::TableSetupColumn( "WEAPON", ImGuiTableColumnFlags_WidthFixed, 12.0f * em );
-	for ( int b = 0; b < rules::kRangeBands; ++b ) ImGui::TableSetupColumn( std::string( rules::kRangeBandLabels[b] ).c_str(), ImGuiTableColumnFlags_WidthFixed, sliderW + textW + em );
+	// The value text sits right of the slider so the grab handle never covers it. On a narrow page the sliders shrink, then go: the numbers stay.
+	const float numberW = ImGui::CalcTextSize( "0000 m" ).x + 14.0f, gap = ImGui::GetStyle().ItemSpacing.x;
+	const float space = ImGui::GetContentRegionAvail().x - 8.0f * ImGui::GetStyle().CellPadding.x;
+	const bool roomy = space >= 53.5f * em;
+	float nameW = 10.0f * em, sliderW = 7.0f * em, textW = 6.5f * em;
+	if ( !roomy )
+	{
+		nameW = 0.0f;
+		for ( const auto& label : rules::kRangeClassLabels ) nameW = std::max( nameW, ImGui::CalcTextSize( std::string( label ).c_str() ).x + 0.5f * em );
+		textW = numberW + gap;
+		sliderW = std::max( 0.0f, ( space - nameW ) / rules::kRangeBands - textW - em );
+	}
+	const bool sliders = sliderW >= 3.0f * em;
+	if ( !sliders ) sliderW = 0.0f;
+	ImGui::TableSetupColumn( "WEAPON", ImGuiTableColumnFlags_WidthFixed, nameW );
+	for ( int b = 0; b < rules::kRangeBands; ++b )   // the default is named once, in the header: the cells carry only the number
+		ImGui::TableSetupColumn( ( std::string( rules::kRangeBandLabels[b] ) + " (" + std::to_string( static_cast<long>( stockBands.hi[b] + 0.5f ) ) + " m)" ).c_str(), ImGuiTableColumnFlags_WidthFixed, sliderW + textW + em );
+	ImGui::PushStyleColor( ImGuiCol_TableHeaderBg, ImVec4( 0.f, 0.f, 0.f, 0.f ) );
 	ImGui::TableHeadersRow();
+	ImGui::PopStyleColor();
 	static const long kSliderMax[rules::kRangeBands] = { 300, 450, rules::kRangeMax };
 	for ( int c = 0; c < rules::kRangeClassCount; ++c )
 	{
@@ -1058,7 +1319,7 @@ void GameRulesDialog::drawRanges( float em )
 		ImGui::TableSetColumnIndex( 0 );
 		ImGui::AlignTextToFramePadding();
 		ImGui::TextColored( changed ? orange : ImGui::GetStyle().Colors[ImGuiCol_Text], "%s", std::string( rules::kRangeClassLabels[c] ).c_str() );
-		if ( ImGui::IsItemHovered() ) ImGui::SetTooltip( "%s", std::string( rules::kRangeClassHelp[c] ).c_str() );
+		if ( ImGui::IsItemHovered() ) advancedHelp = rules::kRangeClassHelp[c];
 		for ( int b = 0; b < rules::kRangeBands; ++b )
 		{
 			ImGui::TableSetColumnIndex( 1 + b );
@@ -1070,29 +1331,25 @@ void GameRulesDialog::drawRanges( float em )
 			const long wanted = atStock ? stockHi : working.weaponRange[slot];
 			const bool forced = v != wanted;
 			std::string label;
-			if ( forced ) label = std::to_string( v ) + " m (raised above " + std::string( rules::kRangeBandLabels[b > 0 ? b - 1 : 0] ) + ")";
-			else if ( atStock ) label = stockSource + " (" + std::to_string( v ) + " m)";
-			else label = std::to_string( v ) + " m (default " + std::to_string( stockHi ) + ")";
+			label = std::to_string( v ) + " m";
 			ImGui::PushID( b );
-			ImGui::SetNextItemWidth( sliderW );
-			if ( ImGui::SliderInt( "##r", &v, static_cast<int>( rules::kRangeMin ), static_cast<int>( kSliderMax[b] ), "" ) )
+			if ( sliders ) ImGui::SetNextItemWidth( sliderW );
+			if ( sliders && sliderInt( "##r", &v, static_cast<int>( rules::kRangeMin ), static_cast<int>( kSliderMax[b] ) ) )
 				working.weaponRange[slot] = rules::editedRangeValue( v, b, reach.hi, stockBands.hi[b] );
+			if ( sliders && v != stockHi )
 			{	// A tick at the stock value, as on the percent knobs.
 				const ImVec2 lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
 				const float t = ( static_cast<float>( stockHi ) - static_cast<float>( rules::kRangeMin ) ) / static_cast<float>( kSliderMax[b] - rules::kRangeMin );
-				const float x = lo.x + 2.0f + std::clamp( t, 0.0f, 1.0f ) *( hi.x - lo.x - 4.0f );
-				ImGui::GetWindowDrawList()->AddLine( ImVec2( x, lo.y + 1.0f ), ImVec2( x, hi.y - 1.0f ), IM_COL32( 255, 255, 255, 200 ), 2.0f );
+				const float x = stockTick( lo.x, hi.x, t, kSliderMax[b] - rules::kRangeMin );
+				ImGui::GetWindowDrawList()->AddLine( ImVec2( x, lo.y + 0.62f * ( hi.y - lo.y ) ), ImVec2( x, lo.y + 0.85f * ( hi.y - lo.y ) ), IM_COL32( 150, 162, 176, 255 ), 2.0f );
 			}
-			ImGui::SameLine();
-			ImGui::AlignTextToFramePadding();
-			if ( forced ) ImGui::TextColored( orange, "%s", label.c_str() );
-			else ImGui::TextUnformatted( label.c_str() );
+			if ( sliders ) ImGui::SameLine();
+			if ( numberInt( "##n", &v, static_cast<int>( rules::kRangeMin ), static_cast<int>( kSliderMax[b] ), label, numberW ) )
+				working.weaponRange[slot] = rules::editedRangeValue( v, b, reach.hi, stockBands.hi[b] );
+			if ( forced && roomy ) { ImGui::SameLine(); ImGui::AlignTextToFramePadding(); ImGui::TextColored( orange, "raised" ); }
 			ImGui::PopID();
 		}
 		ImGui::PopID();
 	}
 	ImGui::EndTable();
-	ImGui::PushTextWrapPos();
-	ImGui::TextDisabled( "Ctrl+click a slider to type a number. The Short, Medium and Long range-specialist pilot bonuses and the Short/Medium/Long attack orders keep their fixed distances." );
-	ImGui::PopTextWrapPos();
 }

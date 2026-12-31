@@ -1,5 +1,6 @@
 #include "Platform/FileSystem.hpp"
 #include "Platform/NativeFile.hpp"
+#include "Platform/DataPath.hpp"
 #include "Platform/Clock.hpp"
 #include "steady_ticks.h"
 #include "campaign_mod_catalogue.h"
@@ -60,9 +61,7 @@
 // ModFileEntry lives in vfs_internal.h (shared with vfs_index.cpp).
 
 static std::unordered_map<std::string, ModFileEntry> g_modIndex;
-// Shadowed-by map: key -> list of mod ids that were overridden at index time.
-// Built alongside g_modIndex in IndexModData; queried at level-2 emit.
-static std::unordered_map<std::string, std::vector<std::string>> g_shadowedBy;
+static ModShadows g_shadowedBy;
 static std::string g_activeModId;
 static std::unordered_set<std::string> g_stockCompatTextures;
 static std::string g_modsAbsRoot;   // absolute mods root with trailing '/', set by InitModSearchPaths
@@ -74,7 +73,7 @@ static std::unordered_map<std::string, std::vector<std::string>> g_modCapabiliti
 // under the VFS index lock, so a lookup during a mount never indexes half-filled containers.
 struct ModLayerState {
     std::unordered_map<std::string, ModFileEntry> index;
-    std::unordered_map<std::string, std::vector<std::string>> shadowedBy;
+    ModShadows shadowedBy;
     std::unordered_map<std::string, int> priority;
     std::unordered_map<std::string, std::vector<std::string>> capabilities;
     std::unordered_set<std::string> compatTextures;
@@ -223,7 +222,7 @@ std::string NormalizeKey(std::string_view p) {
 //   level of recursion.  Used by IndexModDataCached for the optional summary log.
 static void IndexModData(
     std::unordered_map<std::string, ModFileEntry>& idx,
-    std::unordered_map<std::string, std::vector<std::string>>& shadowed,
+    ModShadows& shadowed,
     const char* dataDir, const char* relBase, const char* modId,
     int* skippedDotCount = nullptr
 ) {
@@ -271,7 +270,7 @@ static void IndexModData(
                 // Track for level-2 shadowed[] field (built regardless of log level so
                 // the map is ready when a level-2 run starts; overhead is one vector push
                 // per dup which is rare — only fires when two mods ship the same file).
-                shadowed[key].push_back(modId);
+                shadowed[key].push_back({fullChild, modId});
             }
         }
     }
@@ -282,32 +281,27 @@ static void IndexModData(
 // a single sequential file read on repeat runs.
 //
 // Cache file: mods/<modId>/.modindex-cache  (plain text, tab-separated)
-// Invalidation (MOD-INDEX-CACHE-MTIME-1, v2): a validity SIGNATURE stored in
-//   the cache -- non-dot file count + max mtime over all non-dot files AND
-//   dirs from ONE full recursive walk of data/ -- recomputed and compared on
-//   load. (v1 compared cache mtime vs 2-level dir mtimes, which missed content
-//   edits and deep adds: new def files stayed invisible until the cache was
-//   hand-deleted.) A v1 cache has no sig line -> rebuilds once.
+// v3 adds an order-independent hash of each relative file name and its mtime.
 // Force rebuild: MC2_REBUILD_MOD_CACHE=1
 //
 // Cache format:
-//   MC2MODIDX 2\n
+//   MC2MODIDX 3\n
 //   modid <id>\n
-//   sig <fileCount> <maxMtimeU64>\n
+//   sig <fileCount> <maxMtimeU64> <treeHash>\n
 //   count <N>\n
 //   <key>\t<absPath>\t<modId>\n   (N lines)
 // ---------------------------------------------------------------------------
 #include "mod_cache_sig.h"   // pure sig parse/format/match (doctest-covered)
 
-static const char* kCacheHeader = "MC2MODIDX 2";
-static const int   kCacheVersion = 2;
+static const char* kCacheHeader = "MC2MODIDX 3";
 
 // One full recursive metadata walk of the mod's data/ tree: count non-dot
 // files, track max last-write time over non-dot files AND directories (dir
 // mtimes catch renames, which keep file mtimes + count unchanged). Skip rule
 // mirrors IndexModData (ruling C4: any '.'-prefixed entry is invisible).
 // Load-time only -- metadata reads, no content I/O.
-static void ComputeModDataSignature(const char* dataDir, ModCacheSignature* sig) {
+static void ComputeModDataSignature(const char* dataDir, ModCacheSignature* sig, size_t rootLen = 0) {
+    if (!rootLen) rootLen = std::strlen(dataDir);
     modMountCheckpoint();
     mc2::platform::PathInfo directoryInfo;
     if (mc2::platform::QueryPath(dataDir, &directoryInfo))
@@ -319,9 +313,11 @@ static void ComputeModDataSignature(const char* dataDir, ModCacheSignature* sig)
         sig->maxMtime = std::max(sig->maxMtime, static_cast<decltype(sig->maxMtime)>(std::max<std::int64_t>(0, info.modified)));
         if (info.type == mc2::platform::PathType::Directory) {
             child += '/';
-            ComputeModDataSignature(child.c_str(), sig);
+            ComputeModDataSignature(child.c_str(), sig, rootLen);
         } else {
             ++sig->fileCount;
+            const auto* name = reinterpret_cast<const uint8_t*>(child.data() + rootLen);
+            sig->treeHash ^= mc2::content::fastHash(std::span(name, child.size() - rootLen), static_cast<uint64_t>(info.modified));
         }
     }
 }
@@ -337,7 +333,7 @@ static void WriteModIndexCache(
 ) {
     FILE* f = fopen(cachePath, "wb");
     if (!f) return;
-    char sigLine[64];
+    char sigLine[80];
     formatModCacheSigLine(sig, sigLine, sizeof(sigLine));
     mc2::fmt::print(f, "{}\n", mc2::fmt::safe(kCacheHeader));
     mc2::fmt::print(f, "modid {}\n", modId);
@@ -352,7 +348,7 @@ static void WriteModIndexCache(
 // Returns number of entries loaded, or nullopt on format error.
 static std::optional<int> LoadModIndexCache(
     std::unordered_map<std::string, ModFileEntry>& idx,
-    std::unordered_map<std::string, std::vector<std::string>>& shadowed,
+    ModShadows& shadowed,
     mc2::czstring cachePath,
     std::string_view expectedModId,
     const ModCacheSignature& expectedSig,
@@ -415,8 +411,8 @@ static std::optional<int> LoadModIndexCache(
             const size_t n = dataDir.size();
             bool same = path.size() >= n;
             for (size_t i = 0; same && i < n; ++i) {
-                char a = path[i] == '\\' ? '/' : static_cast<char>(tolower(static_cast<unsigned char>(path[i])));
-                char b = dataDir[i] == '\\' ? '/' : static_cast<char>(tolower(static_cast<unsigned char>(dataDir[i])));
+                char a = path[i] == '\\' ? '/' : path[i];
+                char b = dataDir[i] == '\\' ? '/' : dataDir[i];
                 same = a == b;
             }
             if (!same) { fclose(f); return std::nullopt; }
@@ -441,7 +437,7 @@ static std::optional<int> LoadModIndexCache(
                        key.c_str(), existingEntry.modId.c_str(), modid.c_str());
                 fflush(stdout);
             }
-            shadowed[key].push_back(modid);
+            shadowed[key].push_back({path, modid});
         }
         loaded++;
     }
@@ -452,7 +448,7 @@ static std::optional<int> LoadModIndexCache(
 // Returns true if cache was valid and loaded, false if a fresh scan is needed.
 static bool TryLoadModCache(
     std::unordered_map<std::string, ModFileEntry>& idx,
-    std::unordered_map<std::string, std::vector<std::string>>& shadowed,
+    ModShadows& shadowed,
     const char* absModRoot,   // e.g. "A:/Games/.../mods/"
     const char* modId,        // e.g. "mc2x-pbr"
     const char* dataDir,      // e.g. "...mods/mc2x-pbr/data/"
@@ -497,7 +493,7 @@ static bool TryLoadModCache(
 // Build fresh index for one mod layer and write cache.
 static void IndexModDataCached(
     std::unordered_map<std::string, ModFileEntry>& idx,
-    std::unordered_map<std::string, std::vector<std::string>>& shadowed,
+    ModShadows& shadowed,
     const char* absModRoot,
     const char* modId,
     const char* dataDir,
@@ -506,7 +502,7 @@ static void IndexModDataCached(
 ) {
     // Snapshot keys before to identify newly added entries after the walk.
     std::unordered_map<std::string, ModFileEntry> layer;
-    std::unordered_map<std::string, std::vector<std::string>> layerShadowed;
+    ModShadows layerShadowed;
     int skippedDot = 0;
     IndexModData(layer, layerShadowed, dataDir, relBase, modId, &skippedDot);
 
@@ -529,7 +525,7 @@ static void IndexModDataCached(
                        key.c_str(), existingEntry.modId.c_str(), mc2::fmt::safe(modId));
                 fflush(stdout);
             }
-            shadowed[key].push_back(modId);
+            shadowed[key].push_back(entry);
         }
     }
 
@@ -629,7 +625,23 @@ static std::unordered_set<std::string> compatMechAssetsCached(
     constexpr std::string_view dir = "cache/vfs";
     std::string ids = kCompatAssetsHeader;
     for (const auto& layer : layers) ids += "\n" + layer.modId;
-    const uint64_t key = mc2::content::fastHash(std::span(reinterpret_cast<const uint8_t*>(ids.data()), ids.size()));
+    uint64_t key = mc2::content::fastHash(std::span(reinterpret_cast<const uint8_t*>(ids.data()), ids.size()));
+    // The layer timestamp can stay unchanged when a kit replaces an appearance INI.
+    for (const auto& [name, entry] : files) {
+        if (!name.starts_with("data/tgl/") || !name.ends_with(".ini") ||
+            !files.contains(name.substr(0, name.size() - 4) + "leftarm.tgl")) continue;
+        modMountCheckpoint();
+        std::ifstream in(entry->path, std::ios::binary);
+        if (!in) return compatMechAssets(files, compatTextures);
+        auto digest = mc2::content::fastHash(std::span(reinterpret_cast<const uint8_t*>(name.data()), name.size()));
+        uint8_t bytes[8192];
+        do {
+            in.read(reinterpret_cast<char*>(bytes), sizeof(bytes));
+            digest = mc2::content::fastHash(std::span(bytes, static_cast<size_t>(in.gcount())), digest);
+        } while (in);
+        if (!in.eof()) return compatMechAssets(files, compatTextures);
+        key ^= digest;
+    }
     if (!mc2::gate::get<"MC2_REBUILD_MOD_CACHE">()) {
         if (const auto bytes = mc2cache::readEntry(dir, kind, key)) {
             if (auto cached = parseCompatAssetsCache(std::string(bytes->begin(), bytes->end()), layers)) {
@@ -662,9 +674,17 @@ static std::string JsonGetString(const char* json, const char* key) {
     while (*p == ' ' || *p == ':' || *p == '\t' || *p == '\r' || *p == '\n') p++;
     if (*p != '"') return {};
     p++;
-    const char* end = strchr(p, '"');
-    if (!end) return {};
-    return std::string(p, static_cast<size_t>((end - p)));
+    std::string out;
+    for (; *p && *p != '"'; ++p) {
+        if (*p == '\\' && p[1]) {
+            ++p;
+            out += *p == 'n' ? '\n' : *p == 't' ? '\t' : *p == 'r' ? '\r' : *p;   // \" \\ \/ and the short escapes; \uXXXX stays literal
+            continue;
+        }
+        out += *p;
+    }
+    if (*p != '"') return {};
+    return out;
 }
 
 // Extract string array from "key": ["a","b",...].
@@ -828,6 +848,7 @@ static bool capabilityEquals(std::string_view a, std::string_view b) {
 }
 
 static bool modHasCapabilityLocked(std::string_view modId, std::string_view capability) {
+    if (modId.ends_with("#scratch")) modId.remove_suffix(8);
     for (const auto& [id, caps] : g_modCapabilities)
         if (id == modId)
             return std::ranges::any_of(caps, [&](std::string_view c) { return capabilityEquals(c, capability); });
@@ -925,7 +946,7 @@ static bool ModFileSize(const std::string& path, unsigned long long& size) {
     return true;
 }
 
-static void ScanModDuplicateContent(const char* absRoot, const std::string& activeId) {
+static void ScanModDuplicateContent(const std::string& activeId) {
     const auto t0 = mc2::time::ticks64();
     size_t scanned = 0, conflicts = 0, identical = 0, printed = 0;
     const size_t printCap = logFileResolve ? static_cast<size_t>(-1) : 200;
@@ -943,14 +964,7 @@ static void ScanModDuplicateContent(const char* absRoot, const std::string& acti
         const ModFileEntry& win = g_modIndex.at(key);
         std::vector<std::pair<std::string, std::string>> losers;   // layer label, path
         if (auto sit = g_shadowedBy.find(key); sit != g_shadowedBy.end()) {
-            const auto& [shadowedKey, ids] = *sit;
-            for (const std::string& id : ids) {
-                const size_t h = id.rfind("#scratch");
-                std::string path = h != std::string::npos
-                    ? std::string(absRoot) + id.substr(0, h) + "/.scratch/" + key
-                    : std::string(absRoot) + id + "/" + key;
-                losers.emplace_back(id, std::move(path));
-            }
+            for (const auto& entry : sit->second) losers.emplace_back(entry.modId, entry.path);
         }
         unsigned long long sz = 0;
         if (ModFileSize(key, sz)) losers.emplace_back("stock", key);
@@ -984,7 +998,7 @@ static bool stockHas(std::string_view k) {
     const std::string path(k);
     long handle = -1;
     std::error_code ec;
-    if (std::filesystem::exists(path, ec) || FastFileFind(path.c_str(), handle) != nullptr) return true;
+    if ((!mc2::platform::LoosePathSureAbsent(path) && std::filesystem::exists(path, ec)) || FastFileFind(path.c_str(), handle) != nullptr) return true;
     for (const auto& candidate : mc2::vfs::candidates(mc2::vfs::key(path)))
         if (candidate.provider != mc2::vfs::Provider::Mod) return true;
     return false;
@@ -1042,8 +1056,7 @@ static void BuildModLayers(ModLayerState& state, mc2::czstring modsRoot) {
     // MC2_ACTIVE_MOD is re-read here on every mount: the editor's mod picker changes it
     // with _putenv_s at run time, so no reader may cache it in a static.
     std::string envModStr = mc2::gate::str<"MC2_ACTIVE_MOD">();
-    if (envModStr == "magic-brain-1.45") envModStr.clear(); // AI-rule profile; never a manual overlay.
-    if (envModStr == "mc2-industrial-kit" || envModStr == "mc2-vehicle-kit") envModStr.clear(); // Bundled art is never an active user layer.
+    if (!mc2::vfs::canActivateMod(envModStr)) envModStr.clear();
     const char* envMod = envModStr.c_str();
     const bool stockMode = !envMod[0];
     // MODDING-14: the Graphics switch mounts the Remastered Buildings add-on (same predicate as the model-override registry).
@@ -1097,7 +1110,7 @@ static void BuildModLayers(ModLayerState& state, mc2::czstring modsRoot) {
         return;
     }
     std::memcpy(absRoot, rootWithSep->c_str(), rootWithSep->size() + 1);
-    state.modsAbsRoot = absRoot;   // the VFS index derives shadowed-mod physical paths from it
+    state.modsAbsRoot = absRoot;
 
     // Read active mod's mod.json for dependencies.
     char jsonPath[MAX_PATH];
@@ -1212,7 +1225,7 @@ static void BuildModLayers(ModLayerState& state, mc2::czstring modsRoot) {
         const auto dir = (std::filesystem::path(absRoot) / dep / "data" / "").generic_string();
         std::error_code ec;
         if (!std::filesystem::is_directory(dir, ec)) continue;
-        std::unordered_map<std::string, std::vector<std::string>> shadowed;
+        ModShadows shadowed;
         auto& layer = compatLayers[i];
         auto& keyed = compatKey.emplace_back(CompatAssetsLayer{dep, {}});
         if (!TryLoadModCache(layer, shadowed, absRoot, dep.c_str(), dir.c_str(), &keyed.sig))
@@ -1242,7 +1255,7 @@ static void BuildModLayers(ModLayerState& state, mc2::czstring modsRoot) {
                         [](const std::string& path) { return stockHas(path); })) continue;
                 const auto [where, inserted] = state.index.try_emplace(key, entry);
                 if (!inserted)
-                    state.shadowedBy[key].push_back(dep);
+                    state.shadowedBy[key].push_back(entry);
             }
         } else {
             const std::string depJson = std::string(absRoot) + dep + "/mod.json";
@@ -1323,8 +1336,7 @@ static void BuildModLayers(ModLayerState& state, mc2::czstring modsRoot) {
             e.winnerModId = entry.modId;
             auto sit = state.shadowedBy.find(key);
             if (sit != state.shadowedBy.end()) {
-                const auto& [shadowedKey, ids] = *sit;
-                e.shadowedModIds = ids;
+                for (const auto& loser : sit->second) e.shadowedModIds.push_back(loser.modId);
             }
             // A scratch override of its own project is intentional, not a conflict.
             if (const size_t h = e.winnerModId.rfind("#scratch"); h != std::string::npos) {
@@ -1353,6 +1365,12 @@ static void BuildModLayers(ModLayerState& state, mc2::czstring modsRoot) {
     state.reportLabel = envMod;
 }
 
+std::string mc2::vfs::activeModId()
+{
+    const auto lock = mc2::vfs::internal::lockModLayers();
+    return g_activeModId;
+}
+
 void InitModSearchPaths(mc2::czstring modsRoot) {
     ModLayerState state;
     BuildModLayers(state, modsRoot);
@@ -1368,7 +1386,7 @@ void InitModSearchPaths(mc2::czstring modsRoot) {
         if (!state.modsAbsRoot.empty()) g_modsAbsRoot.swap(state.modsAbsRoot);
     });
     if (state.mounted) {
-        ScanModDuplicateContent(g_modsAbsRoot.c_str(), state.reportModId);
+        ScanModDuplicateContent(state.reportModId);
         mc2::fmt::print_out("[mod] ready: active='{}' total={:d} files\n", mc2::fmt::safe(state.reportLabel.c_str()), mc2::fmt::as_size(g_modIndex.size()));
         fflush(stdout);
     }
@@ -1380,7 +1398,7 @@ void InitModSearchPaths(mc2::czstring modsRoot) {
 // ---------------------------------------------------------------------------
 namespace mc2::vfs::internal {
 const std::unordered_map<std::string, ModFileEntry>& modIndex() { return g_modIndex; }
-const std::unordered_map<std::string, std::vector<std::string>>& modShadowedBy() { return g_shadowedBy; }
+const ModShadows& modShadowedBy() { return g_shadowedBy; }
 const std::unordered_map<std::string, int>& modPriority() { return g_modPriority; }
 bool allowsPackedModEntry(std::string_view modId, std::string_view key)
 {

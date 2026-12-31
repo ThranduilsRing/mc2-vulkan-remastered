@@ -1,6 +1,7 @@
 #include "Platform/FileSystem.hpp"
 #include "Platform/NativeFile.hpp"
 #include "logistics_save_version.h"
+#include "campaign_shell.h"
 #include "save_delete_target.h"
 #include "Platform/Dialog.hpp"
 #include <array>
@@ -52,6 +53,14 @@ LogisticsDialog.cpp			: Implementation of the LogisticsDialog component.
 
 // "Load from file": the native open dialog answers on its own thread; the Load menu arms it on open and disarms it on close.
 static mc2::ui::FilePickState g_filePick;
+// The money in a save's line reads with separators like everywhere else: the number the message just printed is replaced by its grouped form.
+static std::string withSeparators( std::string line, long value )
+{
+	const std::string plain = std::to_string( value );
+	const auto at = line.rfind( plain );
+	if ( at != std::string::npos ) line.replace( at, plain.size(), mc2::shell::grouped( plain ) );
+	return line;
+}
 
 std::unique_ptr<LogisticsOKDialog> LogisticsOKDialog::s_instance = nullptr;
 std::unique_ptr<LogisticsSaveDialog> LogisticsSaveDialog::s_instance = nullptr;
@@ -98,6 +107,7 @@ void LogisticsDialog::begin()
 	status = RUNNING;
 	bDone = 0;
 	enterCancels = false;
+	escapeFromField = false;
 	soundSystem->playDigitalSample( LOG_MAINMENUBUTTON );
 
 
@@ -108,6 +118,7 @@ void LogisticsDialog::begin()
 LogisticsDialog::LogisticsDialog()
 {
 	oldFont = -1;
+	escapeFromField = false;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -266,9 +277,13 @@ void LogisticsDialog::update(bool dismissOnOutsideClick)
 			
 		}
 	}
+	if ( gos_GetKeyStatus( KEY_ESCAPE ) == KEY_PRESSED && bFocus )
+		escapeFromField = true;
 	if ( gos_GetKeyStatus( KEY_ESCAPE ) == KEY_RELEASED )
 		{
-			if ( getButton( NO /*MB_MSG_MAINMENU*/ ) )
+			if ( escapeFromField )
+				escapeFromField = false;	// the focused text field took this Escape (order 1575); the page stays
+			else if ( getButton( NO /*MB_MSG_MAINMENU*/ ) )
 			{
 				if ( getButton( NO )->isEnabled() )
 					handleMessage( aMSG_LEFTMOUSEDOWN, NO );
@@ -670,6 +685,7 @@ void LogisticsSaveDialog::choose( bool load, const std::string& name )
 {
 	if ( !load ) { begin(); requestSave( name ); return; }
 	beginLoad( true );
+	saveLeaves = mc2::saveLeaves( mc2::platform::GlobLooseFiles( savePath, "*" ) );
 	selectedName = name;
 	status = YES;
 	end();
@@ -753,19 +769,25 @@ bool LogisticsSaveDialog::toggleClickedGroup( long row )
     return true;
 }
 
+std::string LogisticsSaveDialog::savePathFor( const std::string& name ) const
+{
+	return std::string( savePath ) + mc2::saveLeaf( saveLeaves, name );
+}
+
 void LogisticsSaveDialog::initDialog( mc2::czstring path, bool bCampaign )
 {
 	gameListBox.removeAllItems( true );
 	campaignEntries = PlayerFrontEnd::otherModCampaigns();
 	if (bCampaign) { openCampaignGroups.clear(); rebuildCampaignList(); return; }
 
-	const auto leaves = mc2::platform::GlobLooseFiles( path, "*.fit" );
-	for ( const auto& leaf : leaves )
+	saveLeaves = mc2::saveLeaves( mc2::platform::GlobLooseFiles( path, "*" ) );
+	for ( const auto& leaf : saveLeaves )
 	{
 		const std::string full = std::string( path ) + leaf;
 		if ( leaf.size() <= 4 || !mc2::platform::IsLooseFile( full.c_str() ) || !isCorrectVersionCampaignSave( full ) )
 			continue;
 		const std::string stem = leaf.substr( 0, leaf.size() - 4 );
+		if ( mc2::saveLeaf( saveLeaves, stem ) != leaf ) continue;
 		auto entry = std::make_unique<aLocalizedListItem>();
 		*entry = s_instance->templateItem;
 		entry->setText( stem.c_str() );
@@ -992,7 +1014,7 @@ void LogisticsSaveDialog::renderLoadFromFile()
 	const ImVec2 text = ImGui::GetFont()->CalcTextSizeA( size, FLT_MAX, 0.f, label );
 	draw->AddText( ImGui::GetFont(), size, ImVec2( x + ( w - text.x ) * 0.5f, y + ( h - text.y ) * 0.5f ), ink, label );
 	if ( !loadFileError.empty() )
-		draw->AddText( ImGui::GetFont(), h * 0.42f, ImVec2( x - w * 0.15f, y + h * 1.15f ), IM_COL32( 255, 80, 60, 255 ), loadFileError.c_str() );
+		draw->AddText( ImGui::GetFont(), h * 0.42f, ImVec2( x - w * 0.15f, y + h * 1.15f ), IM_COL32( 255, 80, 60, 255 ), loadFileError.c_str(), nullptr, w * 1.3f );
 	ImGui::End();
 	ImGui::PopStyleVar();
 }
@@ -1121,7 +1143,7 @@ void LogisticsSaveDialog::update()
 		getButton( YES )->disable( false );
 	}
 	else if ( bLoad && !bCampaign && !fileName.empty() )
-		getButton( YES )->disable( !mc2::platform::IsLooseFile( (std::string( savePath ) + fileName + ".fit").c_str() ) );
+		getButton( YES )->disable( fileName != selectedName || !mc2::platform::IsLooseFile( savePathFor( selectedName ).c_str() ) );
 	else if ( bCampaign && !fileName.empty() )
 	{
 		FullPathFileName path;
@@ -1164,7 +1186,7 @@ void LogisticsSaveDialog::update()
 		LogisticsOKDialog::instance()->update();
 		if ( YES == LogisticsOKDialog::instance()->getStatus() )
 		{
-			const std::string name = std::string( bCampaign ? campaignPath : savePath ) + deleteTargetName + ".fit";
+			const std::string name = bCampaign ? std::string( campaignPath ) + deleteTargetName + ".fit" : savePathFor( deleteTargetName );
 			if ( !deleteTargetName.empty() )
 			{
 				// delete the file
@@ -1347,7 +1369,7 @@ void LogisticsSaveDialog::updateMissionInfo()
     std::string mod;
     if (bCampaign) mod = selectedName.substr(0, selectedName.find("::"));
     else if (!selectedName.empty()) {
-        const std::string path = std::string(savePath) + selectedName + ".fit";
+        const std::string path = savePathFor( selectedName );
         FitIniFile save;
         char recorded[256] = {};
         const bool hasActiveMod = save.open(path.c_str(), READ, 50, true) == NO_ERR && save.seekBlock("General") == NO_ERR &&
@@ -1375,7 +1397,7 @@ void LogisticsSaveDialog::updateMissionInfo()
 	}
 
 
-	const std::string fileName = std::string( savePath ) + selectedName + ".fit";
+	const std::string fileName = savePathFor( selectedName );
 
 	FitIniFile file;
 	if ( NO_ERR == file.open( fileName.c_str(), READ, 50, true ) )
@@ -1423,20 +1445,20 @@ void LogisticsSaveDialog::updateMissionInfo()
 				std::snprintf( moneyLine, sizeof( moneyLine ), moneyLabel, cBills );
 			else
 				std::snprintf( moneyLine, sizeof( moneyLine ), "RESOURCE POINTS:  %ld", cBills );
-			strcat( real, moneyLine );
+			strcat( real, withSeparators( moneyLine, cBills ).c_str() );
 		}
 		else
-			strcat( real, mc2msg::message<IDS_DIALOG_CBILLS>( cBills ).c_str() );
+			strcat( real, withSeparators( mc2msg::message<IDS_DIALOG_CBILLS>( cBills ), cBills ).c_str() );
 		strcat( real, "\n" );
 
 		time_t time = file.getFileMTime();
 		struct tm* ptm = localtime(&time);
 
-		char* timeStr = gos_GetFormattedTime( ptm->tm_hour, ptm->tm_min, ptm->tm_sec );
-		char* dateStr = gos_GetFormattedDate( 0, ptm->tm_year + 1900, ptm->tm_mon + 1, ptm->tm_mday );
+		std::unique_ptr<char[]> timeStr( gos_GetFormattedTime( ptm->tm_hour, ptm->tm_min, ptm->tm_sec ) );
+		std::unique_ptr<char[]> dateStr( gos_GetFormattedDate( 0, ptm->tm_year + 1900, ptm->tm_mon + 1, ptm->tm_mday ) );
 
 
-		strcat( real, mc2msg::message<IDS_DIALOG_TIME>( dateStr, timeStr ).c_str() );
+		strcat( real, mc2msg::message<IDS_DIALOG_TIME>( dateStr.get(), timeStr.get() ).c_str() );
 
 
 		setDefsElementText( kSvInfoKey, real );
@@ -1631,7 +1653,7 @@ void LogisticsSaveDialog::requestSave( std::string name )
 	const std::string leaf = mc2::saveFileName( std::move( name ) );
 	if ( leaf.empty() ) return;
 	confirmed = false;
-	targetPath = std::string( savePath ) + leaf;
+	targetPath = savePathFor( leaf.substr( 0, leaf.size() - 4 ) );
 	const auto exists = mc2::saveExists( targetPath );
 	if ( !exists ) targetPath.clear();
 	else if ( *exists )
@@ -1666,7 +1688,7 @@ int	LogisticsSaveDialog::handleMessage( unsigned long what, unsigned long who )
 			requestSave( std::move( str ) );
 			return 0;
 		}
-		if ( !bCampaign ) selectedName = str;
+		if ( !bCampaign && selectedName.empty() ) return 0;
 		status = YES;
 		beginFadeOut( 1.0 );
 		end();
@@ -2488,8 +2510,9 @@ void LogisticsMapInfoDialog::setMap( mc2::czstring pFileName )
 
 			textObjects[1].setText( totalText );
 
-			char blurb[1024] = {};
-			long result = file.readIdString("Blurb2", blurb, 1023 );
+			char blurb[4096] = {};
+			long result = file.readIdString("Blurb2", blurb, sizeof(blurb) );
+			if (result != NO_ERR) blurb[0] = 0;
 
 			bool tmpBool = false;
 			result = file.readIdBoolean("Blurb2UseResourceString", tmpBool);
@@ -2499,7 +2522,7 @@ void LogisticsMapInfoDialog::setMap( mc2::czstring pFileName )
 				result = file.readIdULong("Blurb2ResourceStringID", tmpInt);
 				if (NO_ERR == result)
 				{
-					cLoadString( tmpInt, blurb, 1024 );
+					cLoadString( tmpInt, blurb, sizeof(blurb) );
 				}
 			}
 

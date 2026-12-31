@@ -42,6 +42,7 @@
 #endif
 
 #include"../GameOS/gameos/gos_profiler.h"
+#include "../GameOS/gameos/gos_input.h"
 
 #include"platform_windows.h"
 
@@ -310,10 +311,17 @@ void UserInput::setMouseCursor (long state)
 	nativeCursorDirty = true;
 }
 
+void UserInput::presentNativeCursor()
+{
+	if (nativeCursorDirty || padCursor != input::padOwnsPointer())
+		syncNativeCursor();
+}
+
 void UserInput::syncNativeCursor()
 {
 	nativeCursorDirty = false;
-	SDL_Cursor* const native = cursors ? cursors->nativeCursors.get(mouseState, mouseFrame) : nullptr;
+	padCursor = input::padOwnsPointer();
+	SDL_Cursor* const native = !padCursor && cursors ? cursors->nativeCursors.get(mouseState, mouseFrame) : nullptr;
 	if (mc2_diag::tagRequested("CURSOR")) {
 		static SDL_Cursor* s_last = nullptr;
 		static bool s_lastVis = false;
@@ -495,8 +503,7 @@ void UserInput::update (void)
 		// We just clicked down.  If mouseUpTime is < threshold, this was a double click
 		if (mouseRightUpTime && mouseRightUpTime < mouseDblClickThreshold)
 			rightDoubleClick = true;
-		else
-			rightClick = true;
+		rightClick = true;
 
 		// Anchor the drag at the CURRENT (this-frame) click position, not
 		// lastMouseXPosition (the PREVIOUS frame's position). The press is

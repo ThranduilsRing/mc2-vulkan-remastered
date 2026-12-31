@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include "Platform/FileSystem.hpp"
 #include <iterator>
 #include <memory>
@@ -309,7 +310,7 @@ void init(mc2::czstring sessionId, int pid) {
              << ",\"tid\":0"
              << ",\"frame\":0"
              << ",\"ts_ms\":0"
-             << ",\"written_epoch\":" << static_cast<double>(nowUs) / 1e6
+             << ",\"written_epoch\":" << std::format("{:.6f}", static_cast<double>(nowUs) / 1e6)
              << ",\"data\":{\"event\":\"diagnostic_trace_initialized\""
              << ",\"tags_mode\":" << (s.allTags ? "\"all\"" : "\"whitelist\"")
              << "}}\n";
@@ -392,7 +393,7 @@ bool writeEvent(mc2::czstring tag, int version, uint64_t frame, mc2::czstring da
          << ",\"tid\":" << static_cast<unsigned long>(tid)
          << ",\"frame\":" << static_cast<unsigned long long>(frame)
          << ",\"ts_ms\":" << static_cast<long long>(elapsedMs)
-         << ",\"written_epoch\":" << static_cast<double>(nowUs) / 1e6
+         << ",\"written_epoch\":" << std::format("{:.6f}", static_cast<double>(nowUs) / 1e6)
          << ",\"data\":" << dataJson
          << "}\n";
 

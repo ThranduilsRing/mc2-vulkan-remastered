@@ -43,8 +43,6 @@ bool Part::restoreRecord(const mc2::save::Part& record, mc2::save::Diagnostic di
 	try {
 		auto checked = record;
 		validation(checked);
-		if (record.squadId < (std::numeric_limits<char>::min)() ||
-			record.squadId > (std::numeric_limits<char>::max)()) validation.reject("part_squad_narrowing");
 		if (!validation.finish()) return false;
 		Part candidate = *this;
 		candidate.objectWID = record.objectWID;
@@ -64,7 +62,7 @@ bool Part::restoreRecord(const mc2::save::Part& record, mc2::save::Diagnostic di
 		candidate.alignment = record.alignment;
 		candidate.teamId = record.teamId;
 		candidate.commanderID = record.commanderID;
-		candidate.squadId = static_cast<char>(record.squadId);
+		candidate.squadId = record.squadId;
 		candidate.myIcon = record.myIcon;
 		candidate.controlType = record.controlType;
 		candidate.controlDataType = record.controlDataType;

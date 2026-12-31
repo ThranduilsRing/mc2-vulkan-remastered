@@ -28,6 +28,11 @@ inline std::optional<std::string> resolve(std::string_view typed, const std::vec
 	return std::nullopt;
 }
 
+// A confirm deletes only the save the question was asked about, never one picked since.
+inline bool confirmed(std::string_view asked, std::string_view current) {
+	return !asked.empty() && asked == current;
+}
+
 // The file the removal deletes: the stored name keeps its case (a Linux or Mac save "Day1" is not "day1.fit").
 inline std::string removalPath(std::string_view dir, std::string_view stored) {
 	std::string path(dir);

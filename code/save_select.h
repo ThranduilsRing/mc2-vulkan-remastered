@@ -6,8 +6,10 @@
 #pragma once
 
 #include <cctype>
+#include <set>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace mc2 {
 
@@ -44,5 +46,17 @@ struct NewestSave {
 		group = g; missions = m; name = std::string(n);
 	}
 };
+
+// A save indexes the mission blocks that exist (the campaign loader skips a missing block and compacts the rest).
+// exists[j] = block j of the group is present; returns the block numbers whose compacted ordinal is in `completed`.
+inline std::vector<long> completedBlocks(const std::vector<bool>& exists, const std::set<long>& completed)
+{
+	std::vector<long> blocks;
+	long ordinal = 0;
+	for (size_t j = 0; j < exists.size(); ++j)
+		if (exists[j] && completed.contains(ordinal++))
+			blocks.push_back(static_cast<long>(j));
+	return blocks;
+}
 
 } // namespace mc2

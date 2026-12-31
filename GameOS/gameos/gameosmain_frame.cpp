@@ -644,16 +644,15 @@ void frameSwapWindow(graphics::RenderWindowHandle win) {
 
 // Sleep to the mission / menu frame cap; 0 = none. The caller already took VSync On into account.
 void frameFrameCap(int s_fps_cap_mission, int s_fps_cap_menu, uint64_t start_tick) {
+        const bool inMission = gos_GetHudScaleActive() || GuiRuntime::IsEditorMode();
+        const int cap = inMission ? s_fps_cap_mission : s_fps_cap_menu;
         if (mc2vk::present_thread::enabled()) {
-            const int cap = SmokeMode::missionHasStarted() ? s_fps_cap_mission : s_fps_cap_menu;
             mc2vk::present_thread::pace(cap);
             return;
         }
         // Frame cap: sleep to hold target frame time and reduce GPU thrashing.
         // Menus remain bounded even on high-refresh FIFO displays.
         {
-            bool inMission = SmokeMode::missionHasStarted();
-            int cap = inMission ? s_fps_cap_mission : s_fps_cap_menu;
             static bool s_capTraceLast = !inMission;
             static const bool s_capTrace = false;
             if (s_capTrace && s_capTraceLast != inMission) {

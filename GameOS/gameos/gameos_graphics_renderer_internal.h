@@ -122,6 +122,7 @@ class gosRenderer {
             reqWidth = width;
             pendingRequest = true;
         }
+        bool resizePending() const { return pendingRequest; }
 
         void pushRenderStates(); void popRenderStates(); void applyRenderStates();
         void drawQuads(gos_VERTEX* verts, int numVerts);

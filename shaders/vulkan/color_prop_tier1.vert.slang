@@ -141,6 +141,7 @@ float3 hotColorBaseLight(uint startV, float3 colouredSeed, bool lightsOut, float
 [[vk::binding(17, 0)]] StructuredBuffer<uint> uCompact;
 
 // Depth EQUAL needs invariant Position for both passes. slang_compile restores the decoration.
+#include "include/canopy_light.slang"
 [shader("vertex")]
 StageOutput main(StageInput input, out float4 position : SV_Position) {
     StageOutput output = {};
@@ -188,8 +189,15 @@ StageOutput main(StageInput input, out float4 position : SV_Position) {
     uint canopyBase = inst.typeID * 3u;
     float3 canopy = uFrame.hotTableReady != 0 && canopyBase + 2u < hotCount
         ? float3(uTypeHot[canopyBase].w, uTypeHot[canopyBase+1u].w, uTypeHot[canopyBase+2u].w) : float3(0);
+    bool directional = canopy.y < -4096.0;
+    if (directional) canopy.y = -canopy.y - 4096.0;
     bool tree = canopy.y > 0.0 && (inst.flags & 2u) == 0u;
     int4 packet = packetHalf(output.vPacketIdx, 0u);
+    if (directional && inst.fogRGB.w >= 4.0 && inst.fogRGB.w < 4.5 &&
+        (kOpaqueOnly != 0 || packetHalf(output.vPacketIdx, 1u).x == 0)) {
+        position = float4(2,2,2,1);
+        return output;
+    }
     // Tree on a fringe row: the FS discards every such fragment (propCoverage cuts all tree fringe fragments;
     // the opaque-fragment cut drops the rest), except on an alpha-ON packet without the alpha-test bit, which
     // routeFringe never emits. vTree.y > 0.5 there iff `tree` here (0, or 0.6..1 on every vertex). Clip the
@@ -225,7 +233,9 @@ StageOutput main(StageInput input, out float4 position : SV_Position) {
     }
     float3 localNormal = input.a_normal;
     float3 backNormal = -input.a_normal;
-    if (tree && (inst.flags & 4u) != 0u) {
+    if (directional && tree) {
+        output.vTree = canopyLight(vertexLight, canopyPhase(inst));
+    } else if (tree && (inst.flags & 4u) != 0u) {
         float3 crown = float3(input.a_position.x / canopy.y, (input.a_position.y - canopy.x) / abs(canopy.z), input.a_position.z / canopy.y);
         if (dot(crown,crown) > 1e-6) {
             localNormal = normalize(lerp(normalize(input.a_normal), normalize(crown), 0.7));
@@ -285,7 +295,7 @@ StageOutput main(StageInput input, out float4 position : SV_Position) {
     output.vMaterialFlags = inst.flags;
     output.vTeam = asuint(inst.fogRGB.xyz);
     // Self-lit card (the power generator's Coil): an emitter, full bright day and night, unlit by sun, ambient or night dimming.
-    if (startV == 0xfcffffffu) {
+    if (!directional && startV == 0xfcffffffu) {
         output.vMaterialSeed = float3(2.0);   // marker read by the fragment shader
         output.vMaterialSun = float3(0);
         output.vArgb = float3(1.5);
@@ -311,21 +321,8 @@ StageOutput main(StageInput input, out float4 position : SV_Position) {
     float ndl    = alphaTestPacket ? abs(ndlRaw) : max(ndlRaw, 0.0);
 
     // One environment SH source plus the authored vertex emission.
-    const float3 kSunColor = float3(0.95, 0.93, 0.86);
-    // Light contract (mclib/prop_light_contract.h): the sun colour is Camera::getLight*(I) from the
-    // frame S/A/F and the actor's terrain light I carried in inst.actorTint; no light-row read.
-    uint lightWord = inst.actorTint;
-    bool sunOff = (lightWord & 0x10000u) != 0u;
-    float propI = ((lightWord & 0x20000u) != 0u) ? 1.0 : float(lightWord & 0xffffu) / 65535.0;
-    float3 contractC = (propI > 0.0)
-        ? min(max(floor(round(uEnv.sunLive.rgb * 255.0) * propI + round(uEnv.ambLive.rgb * 255.0)), float3(uFrame.lightFloor)), float3(255.0))
-        : max(round(uEnv.ambLive.rgb * 255.0), float3(uFrame.lightFloor));
-    bool sunFound = (uFrame.lightingReady != 0) && !sunOff;
-    // The live pitch is in propI (terrain light at the live sun) and in ndl above; pitchUndo (encoded, like the seed's x R) puts it back at the authored elevation.
-    float3 sunColorFed = sunFound ? contractC / 255.0 * uEnv.pitchUndo.rgb : float3(0.0);
-    float3 sunTerm = (uFrame.lightingReady != 0) ? sunColorFed : kSunColor;
+    float3 sunTerm = propSunTerm(inst, output.vSunColor);
     output.vMaterialSun = sunTerm;
-    output.vSunColor = sunFound ? sunColorFed : float3(0.0);
 
     // Every tree uses the same fragment lighting, independent of imported
     // white vertex seeds or quality. Low tiers only omit detail-map sampling.

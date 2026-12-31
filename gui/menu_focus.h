@@ -132,6 +132,9 @@ inline void setGroup(const void* parent, const void* child, bool childActive) {
     else if (!childActive && g.parent == parent) g = {};
 }
 inline bool inGroup(const void* screen) { return screen && (groupSlot().parent == screen || groupSlot().child == screen); }
+inline bool pendingEntry(const void* screen) {
+    return screen && groupSlot().holder == screen && groupSlot().entering != 0;
+}
 
 // ONE KEYBOARD OWNER (review 12-28): while a screen runs a focus group (Options) the focus ring above is the only owner of Tab, the
 // arrows, Enter and Space for the whole key cycle. ImGui's own keyboard navigation stands down (text entry aside), so one Space cannot
@@ -179,6 +182,66 @@ inline int route(const void* self, const std::vector<Item>& items, int focus, Ke
             if (wrapsPast(items, focus, dir)) return handOff(dir);
     }
     return navigate(items, focus, key);
+}
+
+// ONE FOCUS RING FOR THE LAYOUT SWITCH (review 12-30): the EXPERIMENTAL / CLASSIC halves of Mech Lab and Mech Bay are two more stops after
+// the page's last button in the same Tab cycle (Tab past the last button -> EXPERIMENTAL -> CLASSIC -> the first button; Shift+Tab backwards).
+// While a half holds the focus the page's buttons hold none and do not act, so one key cycle acts on one control. Left/Right pick a half;
+// Enter or Space on release returns it once, to the screen that registered the switch.
+struct LayoutSwitch {
+    const void* screen = nullptr;
+    int focus = -1;       // 0 EXPERIMENTAL, 1 CLASSIC, -1 none
+    int activated = -1;   // half pressed this frame
+};
+inline LayoutSwitch& layoutSlot() {
+    static LayoutSwitch s;
+    return s;
+}
+inline void setLayoutSwitch(const void* screen, bool allowed) {
+    LayoutSwitch& s = layoutSlot();
+    if (allowed) {
+        if (s.screen != screen) s = {screen, -1, -1};
+    } else if (s.screen == screen) {
+        s = {};
+    }
+}
+inline bool layoutHolds(const void* screen) { return screen && layoutSlot().screen == screen && layoutSlot().focus >= 0; }
+inline bool hasLayoutSwitch(const void* screen) { return screen && layoutSlot().screen == screen; }
+inline void dropLayoutFocus(const void* screen) {
+    if (hasLayoutSwitch(screen)) layoutSlot().focus = -1;
+}
+inline int takeLayoutActivation(const void* screen) {
+    LayoutSwitch& s = layoutSlot();
+    if (!hasLayoutSwitch(screen)) return -1;
+    const int half = s.activated;
+    s.activated = -1;
+    return half;
+}
+// One frame of the switch inside the page's ring. `ringFocus` is the page's own focus (item index, -1 none), changed in place.
+inline void routeLayout(const void* screen, const std::vector<Item>& items, int& ringFocus, Key key, bool released) {
+    LayoutSwitch& s = layoutSlot();
+    if (!hasLayoutSwitch(screen)) return;
+    if (s.focus >= 0) {
+        ringFocus = -1;
+        if (key == Key::Next || key == Key::Prev) {
+            const int dir = key == Key::Next ? 1 : -1;
+            const int half = s.focus + dir;
+            if (half >= 0 && half <= 1) s.focus = half;
+            else { s.focus = -1; ringFocus = step(items, -1, dir); }
+        } else if (key == Key::Left) s.focus = 0;
+        else if (key == Key::Right) s.focus = 1;
+        else if (released) s.activated = s.focus;
+    } else if ((key == Key::Next || key == Key::Prev) && wrapsPast(items, ringFocus, key == Key::Next ? 1 : -1)) {
+        s.focus = key == Key::Next ? 0 : 1;
+        ringFocus = -1;
+    }
+}
+
+// One frame of keys for a page: the layout switch first (it may take or give back the focus), the page's own route() when it did neither.
+inline void routeKeys(const void* screen, const std::vector<Item>& items, int& focus, Key key, bool released) {
+    const bool wasHeld = layoutHolds(screen);
+    routeLayout(screen, items, focus, key, released);
+    if (!wasHeld && !layoutHolds(screen) && (key != Key::None || inGroup(screen))) focus = route(screen, items, focus, key);
 }
 
 // KEYBOARD ACTIVATION HAND-OFF (review 12-20): a page whose target screen keeps its own selection state (the mission markers) learns of an

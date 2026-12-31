@@ -33,6 +33,7 @@ struct Preferences {
     char bitDepth = 32;
     bool saveTranscripts = false;
     bool alertPings = false;   // ACCESS-06: a unit's call for help pings the tactical map (options.cfg AlertPings)
+    bool compassStatus = false;
     bool tutorials = true;
     bool careerPreview = false;   // shows the main-menu 'Career (Preview)' window; off until the owner decides (options.cfg CareerPreview)
     bool slowSpeeds = false;            // ACCESS-15: game-speed button/keys also step down to 0.25x (options.cfg SlowSpeeds)
@@ -50,6 +51,7 @@ struct Preferences {
     char insigniaFile[256]{};
     char unitName[10][256]{};
     char playerName[10][256]{};
+    char gameTitle[48 * 4 + 1]{};     // HOST A GAME title (options.cfg GameTitle); empty = the player's name + "'s game"
     char ipAddresses[10][24]{};
 };
 // The applied settings. CPrefs also owns a draft for the options screen's Apply/Cancel behavior.

@@ -6,8 +6,10 @@
 #include "vk_one_shot.h"
 #include "vk_texture_pending.h"
 #include "texture_decode.h"
+#include "Gates/own/MC2_SNOW_LOOK.h"
 #include "load_scope.h"
 #include "terrain_field_store.h"
+#include "airfield_wear_table.h"
 #include "terrain_forest_mask.h"
 #include "cement_layers.h"
 #include "terrain_fine_height_bake.h"
@@ -30,6 +32,7 @@
 #include "../../mclib/texture_assets.h"
 #include "Gates/gate_cold.h"
 #include "terrain_surface_cook.h"
+#include "../../mclib/terrain_normal_load.h"   // snowLayerBase
 #include "Gates/render_options.h"
 #include "../../code/job_system.h"
 #include "../../RenderCore/surf_shore.h"
@@ -41,6 +44,7 @@
 #include "gos_postprocess.h"
 #include "mc2fmt.h"
 
+extern bool g_terrainBiomeActive;   // mclib/terrain_init.cpp: a mission with a biome set (desert, moon) has no snow
 extern bool g_terrainBiomeDetail2k;   // mclib/terrain_init.cpp: the biome's rock pair is 2048, so pad/road load their 2K cooks
 extern std::string g_terrainBiomeCliffAh, g_terrainBiomeCliffNra;   // mclib/terrain_init.cpp: the mission biome's cliff rock pair ("" = stock)
 
@@ -666,8 +670,42 @@ void import_materials(TerrainIsland* s) {
     const uint32_t w = std::min(surface.width, 1024u);
     const uint32_t h = std::min(surface.height, 1024u);
     if (!baseSame || s->materialW != w || s->materialH != h) {
-        s->materialBase = mc2terrain::cookSurfaceMaterials(surface, types.texels, static_cast<uint32_t>(types.width),
-                              control.texels, static_cast<uint32_t>(control.width), w, h, g_terrainMaterialProfile == 1);
+        const auto cook = [&](float snowNearTexels, const mc2terrain::SnowShape* shape = nullptr) {
+            return mc2terrain::cookSurfaceMaterials(surface, types.texels, static_cast<uint32_t>(types.width),
+                control.texels, static_cast<uint32_t>(control.width), w, h, g_terrainMaterialProfile == 1, snowNearTexels, shape);
+        };
+        s->snowLook = false;
+        // MC2_SNOW_LOOK: only a map with painted snow (over 0.5 % of its ground) changes; 320 wu: how far painted shade looks for bright snow.
+        // Without its detail layers (data/terrain_layers/snow_*_normal.ktx2) the look is white felt: then today's look stays.
+        if (mc2::gate::get<"MC2_SNOW_LOOK">() && mc2::terrain::snowLayerBase < 0)
+            vlog("SNOW_LOOK: off here (a map not looked at, or a snow layer is missing).");
+        if (mc2::gate::get<"MC2_SNOW_LOOK">() && mc2::terrain::snowLayerBase >= 0 && !g_terrainBiomeActive && types.width > 1 && w > 0) {
+            mc2terrain::SnowShape shape;
+            shape.height = fields->height(); shape.heightSide = static_cast<uint32_t>(fields->mapSide());
+            shape.span = static_cast<float>(types.width) * 128.0f;
+            shape.waterLevel = s->openSeaLevel;
+            float sx = 0, sy = 0, sz = 1;
+            gos_GetTerrainLightDir(&sx, &sy, &sz);
+            const float len = std::sqrt(sx * sx + sy * sy + sz * sz);
+            if (len > 0.001f) { shape.sun[0] = sx / len; shape.sun[1] = sy / len; shape.sun[2] = sz / len; }
+            float ground[3] = {0.24f, 0.23f, 0.17f};
+            shape.ground = ground;
+            const auto start = std::chrono::steady_clock::now();
+            s->materialBase = cook(320.0f * static_cast<float>(w) / shape.span, &shape);
+            vlog("SNOW_LOOK: cover laid out in %.0f ms, sun (%.3f, %.3f, %.3f), water %.1f.",
+                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(),
+                 shape.sun[0], shape.sun[1], shape.sun[2], shape.waterLevel);
+            size_t snowTexels = 0;
+            for (size_t i = 2; i < s->materialBase.size(); i += 4) snowTexels += s->materialBase[i] > 127;
+            const double share = s->materialBase.empty() ? 0.0 : static_cast<double>(snowTexels) * 4.0 / static_cast<double>(s->materialBase.size());
+            // Off where the look would take more pale paint off the ground than it lays snow on (thin frost the cook
+            // does not count): that map keeps today's picture.
+            s->snowLook = share > 0.005;
+            s->snowGround = 0;   // the bare-ground colour, 10 bits a channel
+            for (int k = 0; k < 3; ++k) s->snowGround |= static_cast<int>(std::clamp(ground[k], 0.0f, 1.0f) * 1023.0f + 0.5f) << (10 * k);
+            vlog("SNOW_LOOK: painted snow on %.2f %% of the ground map: %s.", share * 100.0, s->snowLook ? "on" : "off");
+        }
+        if (!s->snowLook) s->materialBase = cook(0.0f);
         s->materialW = w; s->materialH = h;
         s->materialProfile = g_terrainMaterialProfile;
     }
@@ -896,6 +934,7 @@ void import_baked_detail(TerrainIsland* s) {
     if (auto tex = mc2vk::getOrCreateEngineVulkanContext().textures().acquire(key, baked->image, {side, side, side, side}, baked->layers, true)) {
         s->bakedDetailTexture = std::move(tex);
         s->bakedDetailReady = true;
+        s->bakedEarthBase = baked->layers == 13 ? 10 : -1;
         write_descriptors(s);
         vlog("VK-TERRAIN-BAKE: imported the baked ground-detail array %ux%u x%u layers, %d mips.", side, side, baked->layers, baked->image->mipCount);
     } else {
@@ -1146,6 +1185,7 @@ void import_concrete_detail(TerrainIsland* s) {
         else {
             s->concreteDetailTexture = std::move(s->concreteDetailPending);
             s->concreteDetailReady = true;
+            s->concreteDetailWorn = s->concreteDetailPendingWorn;
             s->concreteDetailRockKey = std::move(s->concreteDetailPendingRockKey);   // the rock flags follow the bound array, not the upload
             s->cliffRockPresent = s->concreteDetailPendingCliffRock;
             s->cliffRockHasHeight = s->concreteDetailPendingRockHeight;
@@ -1156,14 +1196,28 @@ void import_concrete_detail(TerrainIsland* s) {
     }
     // TERRAIN-BIOME: the mission's biome names its own cliff rock pair; a mission that wants another pair than the resident one re-imports.
     const std::string biomeRock = g_terrainBiomeCliffAh.empty() ? std::string() : g_terrainBiomeCliffAh + "|" + g_terrainBiomeCliffNra;
-    if (s->concreteDetailTried && s->concreteDetailRockRequest != biomeRock) s->concreteDetailTried = false;
+    bool worn = mc2airfield::active();   // AIRFIELD-WORN: mc2_01's own pad/road pair; part of the re-import key
+    const std::string request = worn ? biomeRock + "|worn" : biomeRock;
+    if (s->concreteDetailTried && s->concreteDetailRockRequest != request) s->concreteDetailTried = false;
     if (s->concreteDetailTried) return;
     s->concreteDetailTried = true;                       // one attempt per rock set; a missing sidecar is the base game look
-    s->concreteDetailRockRequest = biomeRock;
+    s->concreteDetailRockRequest = request;
     std::string loadedRockKey = biomeRock;               // what the imported array really holds: cleared when the biome pair fell back to the stock rock
     static const char* const kFiles1k[2] = {"data/terrain_layers/concrete_detail_pad.ktx2", "data/terrain_layers/concrete_detail_road.ktx2"};
     static const char* const kFiles2k[2] = {"data/terrain_layers/concrete_detail_pad_2k.ktx2", "data/terrain_layers/concrete_detail_road_2k.ktx2"};
     const char* const* kFiles = g_terrainBiomeDetail2k && !biomeRock.empty() ? kFiles2k : kFiles1k;   // the array stacks equal sizes
+    static const char* const kWorn[2] = {"data/terrain_layers/concrete_detail_pad_worn.ktx2", "data/terrain_layers/concrete_detail_road_worn.ktx2"};
+    static const char* const kWornExtra[5] = {"data/terrain_layers/concrete_detail_old_worn.ktx2", "data/terrain_layers/concrete_detail_broken_worn.ktx2",
+                                             "data/terrain_layers/concrete_detail_grass_worn.ktx2", "data/terrain_layers/concrete_detail_silt_worn.ktx2",
+                                             "data/terrain_layers/concrete_detail_stone_worn.ktx2"};
+    // The worn set is one array of nine layers (pad, road, rock pair, cracked, broken, grass, silt, stone): all of it or today's look.
+    if (worn && !concrete_bc7_array({kWorn[0], kWorn[1], "data/terrain_layers/cliff_rock_ah.ktx2", "data/terrain_layers/cliff_rock_nra.ktx2",
+                                     kWornExtra[0], kWornExtra[1], kWornExtra[2], kWornExtra[3], kWornExtra[4]})) {
+        vlog("AIRFIELD_WORN: a layer file (data/terrain_layers/concrete_detail_*_worn.ktx2) is missing or unusable: off.");
+        worn = false;
+    }
+    if (worn) kFiles = kWorn;
+    s->concreteDetailPendingWorn = worn;
     static const char* const kStockRockFiles[2] = {"data/terrain_layers/cliff_rock_ah.ktx2", "data/terrain_layers/cliff_rock_nra.ktx2"};
     const char* kRockFiles[2] = {biomeRock.empty() ? kStockRockFiles[0] : g_terrainBiomeCliffAh.c_str(),
                                  biomeRock.empty() ? kStockRockFiles[1] : g_terrainBiomeCliffNra.c_str()};
@@ -1171,18 +1225,20 @@ void import_concrete_detail(TerrainIsland* s) {
     // A layer that is not BC7 with a full chain at the first layer's size (a mod file) sends the whole set down the decode path below.
     {
         std::vector<const char*> files{kFiles[0], kFiles[1], kRockFiles[0], kRockFiles[1]};
+        if (worn) files.insert(files.end(), std::begin(kWornExtra), std::end(kWornExtra));
         auto array = concrete_bc7_array(files);
         if (!array && !biomeRock.empty()) {   // the biome's pair is absent or unusable: the stock rock beats no rock
             vlog("CLIFF-ROCK: biome rock %s unusable; using the stock rock.", kRockFiles[0]);
             kRockFiles[0] = kStockRockFiles[0]; kRockFiles[1] = kStockRockFiles[1];
             loadedRockKey.clear();
-            kFiles = kFiles1k;   // the stock rock is 1024: the 2K pad/road no longer stack with it
+            kFiles = worn ? kWorn : kFiles1k;   // the stock rock is 1024: the 2K pad/road no longer stack with it
             files = {kFiles[0], kFiles[1], kRockFiles[0], kRockFiles[1]};
+            if (worn) files.insert(files.end(), std::begin(kWornExtra), std::end(kWornExtra));
             array = concrete_bc7_array(files);
         }
-        if (!array) { files.resize(2); array = concrete_bc7_array(files); }
+        if (!array) { files.resize(2); array = concrete_bc7_array(files); s->concreteDetailPendingWorn = false; }
         if (array) {
-            const bool rock = files.size() == 4;
+            const bool rock = files.size() >= 4;
             const bool rockHeight = rock && rock_array_height_varies(*array);
             RenderCore::TextureKey key;
             key.source = RenderCore::makeTextureSourceId("terrain-concrete-detail", rock ? "bc7-array-rock" : "bc7-array",

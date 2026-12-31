@@ -213,6 +213,11 @@ struct CombatRetirementSeam {
         frame.loadFileName = path;
         return owner.openSaveFile(frame) && frame.incompatibleSave;
     }
+    static bool reportsOpenFailure(Mission& owner, const char* path) {
+        MissionLoadFrame frame{};
+        frame.loadFileName = path;
+        return owner.openSaveFile(frame) && frame.openFailed && !frame.incompatibleSave;
+    }
     static void loadMovement(Mission& owner, MissionLoadFrame& frame) { owner.loadMovement(frame); }
     static void update(Mission& owner) { owner.updateObjectManager(); }
     static void complete(Mission& owner) { owner.completeOrderSimulationTick(); }
@@ -231,6 +236,11 @@ struct CombatRetirementSeam {
         std::destroy_at(&owner.orderFixtureReceipt);
     }
 };
+
+TEST_CASE("Quick Load reports a missing file separately from a version mismatch") {
+    CombatRetirementSeam::Storage storage;
+    CHECK(CombatRetirementSeam::reportsOpenFailure(storage.owner, "tests/fixtures/saves/missing-quicksave.ims"));
+}
 
 TEST_CASE("save fixtures: shipped legacy mod saves refuse before teardown") {
     CombatRetirementSeam::Storage storage;
@@ -1302,6 +1312,15 @@ TEST_CASE("g10 fire chunk initializes all fields and uses a 32 bit unsigned wire
     CHECK(chunk.weaponIndex == 0); CHECK_FALSE(chunk.hit);
     CHECK(chunk.entryAngle == 0); CHECK(chunk.numMissiles == 0);
     CHECK(chunk.hitLocation == static_cast<char>(-1)); CHECK(chunk.data == 0);
+}
+
+TEST_CASE("a challenger is resolved through the watch list") {
+    World world;
+    BattleMech victim, challenger;
+    challenger.watchID = 1; challenger.setExists(true);
+    world.objects->entries[1] = &challenger;
+    victim.setChallenger(&challenger);
+    CHECK(victim.getChallenger() == &challenger);
 }
 
 TEST_CASE("setChallenger with no unit stores challenger 0 instead of dereferencing null") {

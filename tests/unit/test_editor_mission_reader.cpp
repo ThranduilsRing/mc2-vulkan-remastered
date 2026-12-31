@@ -30,6 +30,23 @@ std::string fixture(const char* name, std::string_view bytes)
 }
 }
 
+TEST_CASE("editor validates scenario text and keeps declaration-like briefing lines")
+{
+    for (const auto script : {"bad", "\"ok\""})
+    {
+        EditorFit::MissionTextReader reader;
+        const auto bytes = std::format("FITini\n[MissionSettings]\nuc scenarioTuneNum = 0\nst MissionName = \"M\"\n"
+            "st Blurb2 = \"first\nL flank = secure\nlast\"\n[Script]\nst ScenarioScript = {}\n"
+            "[Objectives Version]\nul Version = 3\nFitEnd\n", script);
+        REQUIRE(reader.open(fixture("briefing.fit", bytes).c_str()) == NO_ERR);
+        CHECK(reader.requiredFields(0, {}, {}, 1023) == (std::string_view(script) == "\"ok\""));
+        REQUIRE(reader.seekBlock("MissionSettings") == NO_ERR);
+        std::string value;
+        REQUIRE(reader.text("Blurb2", value) == EditorFit::TextStatus::Read);
+        CHECK(value == "first\r\nL flank = secure\r\nlast");
+    }
+}
+
 TEST_CASE("editor model defaults replace stale optional values")
 {
     for (const unsigned mask : {1u, 2u, 4u, 7u})

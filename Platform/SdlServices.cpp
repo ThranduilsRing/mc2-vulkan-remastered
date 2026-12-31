@@ -35,6 +35,7 @@ std::vector<std::string> GlobLooseFiles(const char* directory, const char* patte
 
 bool QueryPath(const char* path, PathInfo* result)
 {
+    if (LoosePathSureAbsent(path)) return false;
     SDL_PathInfo info;
     if (!SDL_GetPathInfo(ResolveDataPath(path).c_str(), result ? &info : nullptr))
         return false;
@@ -75,6 +76,7 @@ const char* ExecutableDirectory() { return SDL_GetBasePath(); }
 
 bool ReadLooseFile(const char* path, void* buffer, std::size_t capacity, std::size_t& size)
 {
+    if (LoosePathSureAbsent(path)) return false;
     SDL_IOStream* file = SDL_IOFromFile(ResolveDataPath(path).c_str(), "rb");
     if (!file)
         return false;

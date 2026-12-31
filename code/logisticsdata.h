@@ -73,6 +73,7 @@ public:
 	LogisticsPilot*		getPilot( int pilotID );
 	// Nullable lookup names retain their historical null-as-empty contract.
 	std::optional<std::reference_wrapper<LogisticsPilot>> getPilot( mc2::czstring pilotName );
+	LogisticsPilot* getPilotByFileName( std::string_view fileName );
 	int					getPilotCount();
 	int					getPilots( LogisticsPilot**, long& count );
 	std::optional<std::reference_wrapper<const std::string>> getBestPilot( long mechWeight );
@@ -149,6 +150,9 @@ public:
 	std::expected<void, long> load( FitIniFile& file );
 	static std::expected<void, long> validateCampaignSave(FitIniFile& file);
 	static std::expected<void, long> preflightModCampaignSave(FitIniFile& file);
+	// A quickload's check before the running mission is torn down: the saved custom variants read against the live catalogue into
+	// throwaway lists. A save that needs a catalogue rebuild is checked by preflightModCampaignSave instead.
+	static std::expected<void, long> probeSavedVariants(FitIniFile& file);
 
 	// Game rules of the running campaign / skirmish (code/game_rules.h). Editable between missions; the next mission start publishes the
 	// snapshot mc2::rules::current(). There is no campaign dirty flag: the next save carries the new rules.
@@ -267,7 +271,7 @@ public:
 	std::string buyPart( long id );
 	std::string tradeWeapon( int id, bool buy );
 	std::string saveRefit( LogisticsMech* unit, LogisticsVariant& draft );
-	std::string			movePart( LogisticsMech* from, LogisticsMech* to, std::string_view part );
+	std::string			movePart( LogisticsMech* from, LogisticsMech* to, int id, long slot );
 	const LogisticsMissionInfo&	campaignInfo() const { return *missionInfo; }
 	std::expected<void, int> purchaseMech( LogisticsVariant* pVar );
 	std::expected<void, int> sellMech( LogisticsMech* pVar );
@@ -484,6 +488,7 @@ private:
 
 	std::expected<void, long> loadVariant( FitIniFile& file );
 	std::expected<void, long> readSavedVariants(FitIniFile& file, VARIANT_LIST& destination, std::vector<LayoutNote>& notes);
+	std::string firstUnrestorableMech(FitIniFile& file, const VARIANT_LIST& savedVariants);   // "" = every owned mech comes back; else what missingPackName() takes
 	std::expected<void, long> readSavedVariant(FitIniFile& file, VARIANT_LIST& destination, std::vector<LayoutNote>& notes);
 	std::vector<LayoutNote>	layoutNotes;
 	mc2::inventory_restore::Report restoreReport;   // what the last load() could not return as saved

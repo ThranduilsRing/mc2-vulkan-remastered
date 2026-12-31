@@ -5,6 +5,7 @@
 #include "mc2fmt.h"
 #include "effect_resources.h"
 #include "../GameOS/gameos/hitch_stats.h"
+#include "../GameOS/gameos/vulkan_ground_last.h"
 #include "../GameOS/gameos/vulkan_vfx_island.h"  // mission-unload sprite descriptor pool chain reset
 
 static bool isAllConcreteTerrainBatch(const gos_VERTEX* vertices, DWORD totalVertices)
@@ -80,9 +81,11 @@ void mc2::VkSceneRenderer::renderLists (RenderSubmissions& submissions)
 	{ mc2_hitch2::Scope hs("rl.staticPropFlush"); renderListsStaticPropRegistryFlush(submissions); }
 	{ ZoneScopedN("RL.renderListsDynamicShadowPass"); mc2_hitch2::Scope hs("rl.dynShadow"); renderListsDynamicShadowPass(submissions); }
 	// Terrain samples the current mover map, after its producer has submitted.
+	mc2::ground_last::open();   // MC2_GROUND_LAST: drained after the opaque props and plants (renderListsGpuStaticProps), at the latest at close()
 	{ ZoneScopedN("RL.TerrainFlush"); mc2_hitch2::Scope hs("rl.terrainFlush"); Terrain::flushDrawCommands(); }
 	{ ZoneScopedN("RL.renderListsTerrainSolid"); mc2_hitch2::Scope hs("rl.terrainSolid"); renderListsTerrainSolid(submissions); }
 	{ ZoneScopedN("RL.renderListsGpuStaticProps"); mc2_hitch2::Scope hs("rl.gpuStaticProps"); renderListsGpuStaticProps(submissions); }
+	mc2::ground_last::close();
 	{ ZoneScopedN("RL.renderListsOverlayBatches"); mc2_hitch2::Scope hs("rl.overlayBatches"); renderListsOverlayBatches(submissions); }
 	{ ZoneScopedN("RL.renderListsOverlaysOld"); mc2_hitch2::Scope hs("rl.overlaysOld"); renderListsOverlaysOld(submissions); }
 }

@@ -31,6 +31,21 @@ TEST_CASE("FSR modes follow their render scale and hide where no provider exists
     for (const gp::Row& row : gp::kRows) CHECK(std::string_view(row.key) != "VfxSoftParticles");
 }
 
+TEST_CASE("auto quality/the new trees start on by the card's name") {
+    for (const char* n : {"AMD Radeon RX 7900 XTX", "AMD Radeon RX 6800 XT (RADV NAVI21)", "AMD Radeon RX 9070 XT", "AMD Radeon RX 7800 XT", "NVIDIA GeForce RTX 3080",
+                          "NVIDIA GeForce RTX 4070", "NVIDIA GeForce RTX 5070 Ti", "NVIDIA GeForce RTX 4090 Laptop GPU"})
+        CHECK_MESSAGE(aq::startsWithNewTrees(dev(n, 2, 10240, true)), n);
+    for (const char* n : {"NVIDIA GeForce RTX 2070 SUPER", "NVIDIA GeForce RTX 3060", "NVIDIA GeForce RTX 3070 Ti", "NVIDIA GeForce RTX 4060 Ti", "NVIDIA GeForce RTX 4070 Laptop GPU",
+                          "NVIDIA RTX A4000", "AMD Radeon RX 6800", "AMD Radeon RX 7600 XT", "AMD Radeon RX 7900M", "AMD Radeon RX 9060 XT", "Intel(R) Arc(TM) B580 Graphics", "RTX ", ""})
+        CHECK_FALSE_MESSAGE(aq::startsWithNewTrees(dev(n, 2, 16368, true)), n);
+    CHECK_FALSE(aq::startsWithNewTrees(dev("NVIDIA GeForce RTX 4090", 2, 24576, false)));
+    for (const auto& d : {dev("GTX 1050 Ti", 2, 4096, false), dev("RTX 2060", 2, 6144, true), dev("GTX 1080", 2, 8192, false),
+                          dev("Radeon 780M", 1, 16384, true, true), dev("Apple M2", 1, 16384, true, true, true), mo::DeviceInfo{}})
+        CHECK_FALSE(aq::startsWithNewTrees(d));
+    mo::RenderOptions r; r.updatedTrees = r.restoredLeaves = r.rtSunShadows = true;
+    CHECK(mo::newTrees(r)); r.rtSunShadows = false; CHECK_FALSE(mo::newTrees(r));
+}
+
 TEST_CASE("auto quality/tier table over device descriptions") {
     struct Row { mo::DeviceInfo d; aq::Tier tier; gp::Preset preset; bool textureAuto; };
     const std::vector<Row> rows = {
@@ -127,7 +142,7 @@ TEST_CASE("auto quality/a card without ray queries has RT forced off and its row
     CHECK(mo::rtSupported(mo::DeviceInfo{}));   // no device (tools): nothing forced
     int rtRows = 0;
     for (const auto& row : gp::kRows) rtRows += gp::rowNeedsRayTracing(row) ? 1 : 0;
-    CHECK(rtRows == 2);
+    CHECK(rtRows == 3);
     gp::Toggles t;
     CHECK(aq::shownPreset(r, t, noRt).preset == gp::Preset::High);   // High's RT bit is clamped before comparing
 }
@@ -197,4 +212,25 @@ TEST_CASE("auto quality/an Apple GPU starts at 70 percent render scale with the 
         CHECK(o.renderScale == 1.f);   // Windows and Linux cards keep full scale
         CHECK(o.terrainLadder == mo::RenderOptions{}.terrainLadder);
     }
+}
+
+TEST_CASE("auto quality/Apple automatic Grass is off, player choice wins and survives reload") {
+    const auto m1 = dev("Apple M1", 1, 10922, false, true, true); mo::RenderOptions r; gp::Toggles t; aq::applyPick(aq::pickPreset(m1), r, t);
+    mo::publish(r); CHECK_FALSE(r.grass); CHECK_FALSE(mo::terrainLadder(2));
+    r.grass = true; mo::publish(r); CHECK(mo::terrainLadder(2)); r.grass = false; mo::publish(r); CHECK_FALSE(mo::terrainLadder(2));
+    std::string cfg = "FITini\r\n[MechCommander2]\r\nFITend\r\n"; const auto* g = mo::find("Grass"); const auto* l = mo::find("TerrainLadder"); mo::RenderOptions reloaded;
+    cfg = mc2::options::cfg::set(cfg, *g, "TRUE"); cfg = mc2::options::cfg::set(cfg, *l, "61"); mc2::options::cfg::loadFromText(reloaded, cfg); mo::publish(reloaded); CHECK(reloaded.grass); CHECK(mo::terrainLadder(2));
+    cfg = mc2::options::cfg::set(cfg, *g, "FALSE"); mc2::options::cfg::loadFromText(reloaded, cfg); mo::publish(reloaded); CHECK_FALSE(reloaded.grass); CHECK_FALSE(mo::terrainLadder(2));
+    const auto m1low = dev("Apple M1, 8 GB", 1, 5461, false, true, true);
+    mo::setDevice(m1low);
+    mo::RenderOptions low8; gp::Toggles t8; aq::applyPick(aq::pickPreset(m1low), low8, t8);
+    mo::publish(low8); CHECK(low8.baseQuality == 1); CHECK_FALSE(low8.grass); CHECK_FALSE(mo::terrainLadder(2));
+    low8.grass = true; mo::publish(low8); CHECK(mo::terrainLadder(2)); CHECK(mo::terrainImages());
+    low8.grass = false; mo::publish(low8); CHECK_FALSE(mo::terrainLadder(2));
+    const auto* bq = mo::find("BaseQuality"); std::string lowCfg = "FITini\r\n[MechCommander2]\r\nFITend\r\n"; const auto* l2 = mo::find("TerrainLadder");
+    lowCfg = mc2::options::cfg::set(lowCfg, *g, "TRUE"); lowCfg = mc2::options::cfg::set(lowCfg, *l2, "61"); lowCfg = mc2::options::cfg::set(lowCfg, *bq, "1");
+    mo::RenderOptions lowSaved; mc2::options::cfg::loadFromText(lowSaved, lowCfg); mo::publish(lowSaved);
+    CHECK(mo::lowCost()); CHECK(lowSaved.grass); CHECK(mo::terrainLadder(2)); CHECK(mo::terrainImages());
+    lowCfg = mc2::options::cfg::set(lowCfg, *g, "FALSE"); mc2::options::cfg::loadFromText(lowSaved, lowCfg); mo::publish(lowSaved); CHECK_FALSE(mo::terrainLadder(2));
+    mo::g_device = {};
 }

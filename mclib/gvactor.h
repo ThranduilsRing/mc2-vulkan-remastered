@@ -54,6 +54,7 @@ inline constexpr int MAX_GV_ANIMATIONS = 10;
 //***********************************************************************
 class GVAppearanceType : public AppearanceType
 {
+	void loadDefinition (mc2::czstring fileName);
 	public:
 	
 		std::unique_ptr<TG_TypeMultiShape> gvShape[MAX_LODS];
@@ -306,9 +307,9 @@ class GVAppearance : public ObjectAppearance
 		mc2::textures::StockPbrTextures stockPbr;
 		DWORD										localTextureHandle;
 		
-		DWORD										psRed;
-		DWORD										psBlue;
-		DWORD										psGreen;
+		DWORD										psRed = 0x00808080;
+		DWORD										psBlue = 0x00808080;
+		DWORD										psGreen = 0x00808080;
 
 		float										flashDuration;
 		float										duration;

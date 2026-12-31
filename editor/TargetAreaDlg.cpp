@@ -66,6 +66,7 @@ BOOL TargetAreaDlg::OnInitDialog()
 		    (CObjectivesEditState::PICK_AREA == pEditor->objectivesEditState.pendingPickTarget)) {
 			(*m_pTargetCenterX) = pEditor->objectivesEditState.pendingPickX;
 			(*m_pTargetCenterY) = pEditor->objectivesEditState.pendingPickY;
+			(*m_pTargetRadius) = pEditor->objectivesEditState.pendingAreaRadius;
 
 			// One-shot: clear the result + discriminator and leave object-select-only
 			// mode so the normal modal accept/cancel flow resumes from here.
@@ -196,6 +197,7 @@ void TargetAreaDlg::OnPickCenter()
 	// in ObjectiveDlg::OnInitDialog does NOT swallow it; this dialog's OnInitDialog
 	// consumes it on re-entry. Reuses the shared pending-pick fields (only one pick
 	// in flight at a time).
+	pEditor->objectivesEditState.pendingAreaRadius = *m_pTargetRadius;
 	pEditor->objectivesEditState.pendingPickPoint = true;
 	pEditor->objectivesEditState.pendingPickResultReady = false;
 	pEditor->objectivesEditState.pendingPickTarget = CObjectivesEditState::PICK_AREA;

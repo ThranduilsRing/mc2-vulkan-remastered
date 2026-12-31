@@ -110,7 +110,8 @@ void Instance::create_particle(size_t index) {
         p.radius = root(p.half_x * p.half_x + p.half_y * p.half_y);
     } else if (ordinal() == 7) p.radius = record_.radius;
     else if (ordinal() == 8) {
-        p.effect = std::make_unique<Instance>(records_, record_.child_effect, random_, execute_flag | dynamic_world_space);
+        if (record_.child_effect == UINT32_MAX) return;
+        p.effect =std::make_unique<Instance>(records_, record_.child_effect, random_, execute_flag | dynamic_world_space);
         p.radius = 0;
         math::buildTranslation(p.effect->local_to_parent, p.position);
         math::buildRotation(p.effect->local_to_parent, p.rotation);
@@ -167,6 +168,7 @@ bool Instance::animate_particle(size_t index, const glm::mat4& inverse, double t
         p.scale = curve("m_pScale", p.age, p.seed);
     }
     if (ordinal() == 8) {
+        if (!p.effect) return false;
         math::buildTranslation(p.effect->local_to_parent, p.position);
         math::buildRotation(p.effect->local_to_parent, p.rotation);
         if (p.effect->execute({time, local_to_world_})) {

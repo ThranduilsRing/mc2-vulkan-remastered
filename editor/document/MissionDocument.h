@@ -351,6 +351,7 @@ public:
     void importBrainSidecars(BrainSidecars files) { savedBrainSidecars_ = brainSidecars_ = std::move(files); }
     bool hasMarkerReference(EntityId id) const;
     std::expected<std::optional<NodeId>, LoadError> markerReference(EntityId id) const;
+    std::expected<BuildingPlacement, LoadError> buildingCopy(EntityId id) const;
     std::string fitBytes() const;
     // The stem of the map this one was made from: written as [ColorMap] ColorMapName when the FIT names none,
     // so a copy keeps the ground that the game finds by file stem.

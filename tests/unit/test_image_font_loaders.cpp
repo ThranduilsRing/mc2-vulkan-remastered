@@ -150,6 +150,12 @@ TEST_CASE("16-bit uncompressed TGA decodes to RGBA8 (#34)")
 	CHECK(img.getPixels()[0] == 0xF8);
 	CHECK(img.getPixels()[3] == 0xFF);
 	CHECK(img.getPixels()[5] == 0xF8);
+	CHECK(img.getPixels()[7] == 0xFF);
+	b[17] = 0x31;
+	REQUIRE(img.loadTGA(b.data(), b.size()));
+	CHECK(img.getPixels()[1] == 0xF8);
+	CHECK(img.getPixels()[3] == 0);
+	CHECK(img.getPixels()[4] == 0xF8);
 }
 
 TEST_CASE(".glyph pre-fold: u + minx past INT32_MAX is rejected, not wrapped (#14)")

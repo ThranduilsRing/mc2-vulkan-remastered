@@ -343,13 +343,14 @@ static bool renderMenuFontText( aText& label, int boxX, int boxY, int boxWidth, 
 		begin = end + 1;
 	}
 	// The black panel ends below the label: only the detail lines that fit are drawn.
-	if ( fit > 0 && lines.size() > fit )
+	if ( lines.size() > fit )
 		lines.resize( fit );
+	const int statSize = std::max( detailSize, std::min( 16, static_cast<int>( line ) ) );
 	for ( std::size_t index = 0; index < lines.size(); ++index )
 	{
 		const bool headline = index == 0;
 		GuiRuntime::DrawUiText( detailX, detailY + static_cast<float>( index ) * line, detailWidth, line, lines[index].c_str(),
-		                        headline ? bright : stat, detailSize, align, "Agency Regular" );
+		                        headline ? bright : stat, statSize, align, "Agency Regular" );
 	}
 	return true;
 }

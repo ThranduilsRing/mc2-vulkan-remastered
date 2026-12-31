@@ -54,6 +54,16 @@ struct Fixture {
 };
 }
 
+TEST_CASE("Campaign save lookup preserves extension spelling and exact stem case") {
+    const auto files = mc2::saveLeaves({"Commander.FIT", "Scout.FiT", "other.txt", "Alpha.FIT", "Alpha.fit"});
+    CHECK(files.size() == 4);
+    CHECK(mc2::saveLeaf(files, "Commander") == "Commander.FIT");
+    CHECK(mc2::saveLeaf(files, "Scout") == "Scout.FiT");
+    CHECK(mc2::saveLeaf(files, "Alpha") == "Alpha.fit");
+    CHECK(mc2::saveLeaf(files, "alpha") == "alpha.fit");
+    CHECK(mc2::saveLeaf(files, "New") == "New.fit");
+}
+
 TEST_CASE("MC1 checks the actual save even when the list omits it") {
     Fixture fx;
     using enum mc2::SaveDecision;
@@ -203,6 +213,8 @@ TEST_CASE("menu save: a typed name loses the characters Windows refuses, before 
 TEST_CASE("variant name: a typed .fit and end blanks never cut a name down to a stock design (1271)") {
     CHECK(mc2::variantName("Enfield Prime T.fit", 24) == "Enfield Prime T");
     CHECK(mc2::variantName("Enfield Prime T.FIT", 14) == "Enfield Prime");   // cut at 14, blank gone: the guard sees the stock name
+    CHECK(mc2::variantName(std::string(23, 'a') + "\xC2\xA2", 24) == std::string(23, 'a'));
+    CHECK(mc2::variantName(std::string(22, 'a') + "\xC2\xA2!", 24) == std::string(22, 'a') + "\xC2\xA2");
     CHECK(mc2::variantName("  Raven 2 ", 24) == "Raven 2");
     CHECK(mc2::variantName("a/b:c", 24) == "abc");
     CHECK(mc2::variantName(" .fit", 24).empty());
@@ -230,6 +242,9 @@ TEST_CASE("variant name: a listed name comes back as stored, blank and length in
 }
 
 TEST_CASE("the campaign shell gets the bare save name") {
+    CHECK(mc2::listedSaveStem("Alpha.2.fit") == "Alpha.2");
+    CHECK(mc2::listedSaveStem("Alpha.FIT") == "Alpha");
+    CHECK(mc2::listedSaveStem(".fit").empty());
     CHECK(mc2::saveStem("Day1") == "Day1");
     CHECK(mc2::saveStem("Day1.fit") == "Day1");
     CHECK(mc2::saveStem("Day1.FIT. ") == "Day1");

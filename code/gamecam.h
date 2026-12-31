@@ -24,6 +24,7 @@
 #ifndef OBJMGR_H
 #include"objmgr.h"
 #endif
+#include "prefs.h"
 
 //---------------------------------------------------------------------------
 class GameCamera : public Camera
@@ -55,12 +56,7 @@ class GameCamera : public Camera
 			compass = nullptr;
 			lastShadowLightPitch = 0.0f;
 
-			DWORD szData = sizeof(drawCompass);
-			gos_LoadDataFromRegistry("CompassStatus", &drawCompass, &szData);
-
-			//Check if data not in registry yet.  Goober!
-			if (!szData)
-				drawCompass = false;	// owner 11-23: compass off by default (backslash toggles it, the choice is saved)
+			drawCompass = prefs.compassStatus;
 		}
 			
 		~GameCamera (void)
@@ -144,12 +140,8 @@ class GameCamera : public Camera
 
 		void toggleCompass()
 		{
-			drawCompass ^= true;
-
-			//Save current Compass state to registry.
-			// Saves us having to put it into the prefs files.
-			DWORD szData = sizeof(drawCompass);
-			gos_SaveDataToRegistry( "CompassStatus",  &drawCompass,  szData );
+			prefs.compassStatus = drawCompass = !drawCompass;
+			(void)prefs.save();
 		}
 };		
 

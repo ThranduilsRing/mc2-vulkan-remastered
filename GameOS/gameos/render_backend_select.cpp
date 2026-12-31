@@ -76,7 +76,11 @@ void fatalBackendFailure(const char* reason, void (*writeBundle)()) {
         text = "MechCommander 2 could not start the Vulkan renderer:\n\n";
         text += why;
         text += "\n\nUpdate your graphics driver and make sure the GPU supports the Vulkan 1.2 device profile."
+#if defined(__linux__)
+                "\n\nIf you just installed or updated the game, rerun install.sh from the extracted Linux package.";
+#else
                 "\n\nIf you have just installed or updated the game: close it, extract the zip again into the game folder and allow replacement.";
+#endif
     }
     // An unattended crash sink can terminate immediately: log the dialog before entering it.
     if (automated) mc2::platform::ShowFatalDialog(text.c_str(), true);

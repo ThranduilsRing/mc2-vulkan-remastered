@@ -499,7 +499,7 @@ void execSetTargetPriority (void) {
 void execSetDebugWindow (void) {
 
 	// SetDebugWindow:	Sets the game object for the specified debug window.
-	//		PARAMS:	integer			debug window id (0 thru 3)
+	//		PARAMS:	integer			debug window id (0 thru 2)
 	//				integer			object id
 	//		RETURN: integer			object id, if set. Else 0.
 
@@ -507,7 +507,7 @@ void execSetDebugWindow (void) {
 	long objectID = ABLi_popInteger();
 	
 	GameObjectPtr obj = getObject(objectID);
-	if (obj)
+	if (obj && windowIndex >= 0 && windowIndex < 3)
 		DEBUGWINS_setGameObject(windowIndex, obj);
 	else
 		objectID = 0;

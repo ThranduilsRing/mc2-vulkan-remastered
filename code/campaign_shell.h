@@ -443,7 +443,15 @@ inline void debriefRetry( Page& page )
 inline bool hasWayOut( const Page& page, bool result )
 {
 	return std::ranges::any_of( page.items, [result]( const Item& it ) {
-		return result ? it.action == "next" || it.action.ends_with( ";next" ) : it.action == "launch" || it.action == "mainmenu" || it.action.starts_with( "go:" ) || it.action.starts_with( "page:" );
+		std::string_view actions = it.action;
+		for ( ;; )
+		{
+			const auto end = actions.find( ';' );
+			const auto a = actions.substr( 0, end );
+			if ( result ? a == "next" : a == "launch" || a == "mainmenu" || a.starts_with( "go:" ) || a.starts_with( "page:" ) ) return true;
+			if ( end == actions.npos ) return false;
+			actions.remove_prefix( end + 1 );
+		}
 	} );
 }
 

@@ -944,6 +944,15 @@ void onPostRenderFrame(unsigned int frame, int sceneW, int sceneH) {
     const std::string mission = SmokeMode::state().mission.empty()
         ? std::string("unknown") : SmokeMode::state().mission;
 
+    // Record the rendered pose before advancing a pan or reapplying a bookmark.
+    if (eye) {
+        g_renderedPos = eye->getPosition();
+        const glm::vec3 rr = eye->getRotation();
+        g_renderedProj = rr.x;
+        g_renderedRot  = rr.y;
+        g_renderedAlt  = eye->cameraAltitude;
+    }
+
     // ---- (0) frame sequence: live sim, scripted camera pan (see SeqCfg) -----
     if (seqActive) {
         // Continuous pan: the camera moves every render frame as in play (step-and-hold leaves zero camera motion at most captures).
@@ -1134,15 +1143,6 @@ void onPostRenderFrame(unsigned int frame, int sceneW, int sceneH) {
         // this holds from the first settle frame; the check is a bounded guard
         // against any residual/future scripted writer that still yanks the camera.
         const int kMaxPoseExtend = 30;
-        // Stash the pose THIS just-rendered frame used (eye pre-reapply) so the
-        // sidecar records the true rendered pose, not the value we re-assert below.
-        if (eye) {
-            g_renderedPos = eye->getPosition();
-            glm::vec3 rr = eye->getRotation();
-            g_renderedProj = rr.x;
-            g_renderedRot  = rr.y;
-            g_renderedAlt  = eye->cameraAltitude;
-        }
         const bool renderedOk = rendered_pose_matches(g_replay.marks[g_replay.idx]);
         // Re-apply each settle frame (and re-freeze scripted overrides) so any
         // residual swoop/goal logic cannot drift the pose. Sim is frozen, so

@@ -12,10 +12,19 @@ void EntityPanels::brainPaths()
         constexpr std::array labels{"AI source (_ai.fit)", "Specials source (_specials.fit)"};
         for (std::size_t i = 0; i < labels.size(); ++i) {
             ImGui::PushID(static_cast<int>(i));
-            ImGui::InputTextMultiline(labels[i], &brainSidecarDrafts_[i], ImVec2(-1, 160));
-            if (ImGui::Button("Apply source")) report(history_.setBrainSidecar(i, brainSidecarDrafts_[i]));
+            if (ImGui::InputTextMultiline(labels[i], &brainSidecarDrafts_[i], ImVec2(-1, 160)))
+                brainSidecarDirty_[i] = true;
+            const bool apply = ImGui::Button("Apply source");
             ImGui::SameLine();
-            if (ImGui::Button("Remove sidecar")) report(history_.setBrainSidecar(i, std::nullopt));
+            const bool remove = ImGui::Button("Remove sidecar");
+            if (apply || remove) {
+                auto result = history_.setBrainSidecar(i, remove ? std::nullopt : std::optional{brainSidecarDrafts_[i]});
+                if (result) {
+                    brainSidecarDrafts_[i] = document_.brainSidecars()[i].value_or("");
+                    brainSidecarDirty_[i] = false;
+                }
+                report(std::move(result));
+            }
             ImGui::PopID();
         }
         ImGui::TreePop();

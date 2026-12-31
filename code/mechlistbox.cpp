@@ -34,6 +34,12 @@ static bool cheatInfiniteMoney() { const bool on = mc2::rules::campaignToggle("@
 #include "mc2str.h"
 #include "campaign_shell.h"
 
+// What Sell pays: the base cost less the repair the unit still needs (LogisticsData::sellMech).
+static long saleValue( const LogisticsMech& mech )
+{
+	return std::max( 0L, static_cast<long>( mech.getCost() ) - LogisticsData::instance->repairCost( mech ) );
+}
+
 std::unique_ptr<MechListBoxItem> MechListBoxItem::s_templateItem = nullptr;
 
 bool MechListBoxItem::bAddCalledThisFrame = 0;
@@ -182,17 +188,32 @@ MechListBoxItem::MechListBoxItem( LogisticsMech* pRefMech, long count, bool show
 		// Storage rows (no price column): narrow the name columns so the bay's storage column can be thin.
 		constexpr long kTrim = 35;
 		chassisName.resize( static_cast<long>( chassisName.width() ) - kTrim, static_cast<long>( chassisName.height() ) );
-		variantName.resize( static_cast<long>( variantName.width() ) - kTrim, static_cast<long>( variantName.height() ) );
-		weightText.move( -kTrim, 0 );
+		// The second line can also use the hidden price column.
+		const long room = outline.globalRight() - kTrim - variantName.globalX() - 4;
+		if ( room > 0 ) variantName.resize( room, static_cast<long>( variantName.height() ) );
+		weightText.move( -kTrim, chassisName.globalY() - weightText.globalY() );
 		weightIcon.move( -kTrim, 0 );
 		outline.resize( static_cast<long>( outline.width() ) - kTrim, static_cast<long>( outline.height() ) );
+	}
+	else
+	{
+		// The two 15-unit icon boxes define the shop's text baselines.
+		auto alignText = []( aText& text, aObject& icon ) {
+			text.moveTo( static_cast<long>( text.left() ), static_cast<long>( icon.top() ) );
+			text.resize( static_cast<long>( text.width() ), static_cast<long>( icon.height() ) );
+		};
+		alignText( chassisName, weightIcon );
+		alignText( weightText, weightIcon );
+		alignText( countText, costIcon );
+		alignText( variantName, costIcon );
+		alignText( costText, costIcon );
 	}
 	aObject::init( 0, outline.top(), outline.width(), outline.height() );
 	setColor( 0, 0 );
 
 	chassisName.setText( pMech->getChassisDisplayName().c_str() );
 	
-	costText.setText( mc2::shell::grouped( std::to_string( pMech->getCost() ) ) );
+	costText.setText( mc2::shell::grouped( std::to_string( saleValue( *pMech ) ) ) );
 
 	char text[32];
 	mechCount = LogisticsData::instance->getVariantsInInventory( pRefMech->getVariant(), bIncludeForceGroup );
@@ -360,6 +381,7 @@ void MechListBoxItem::update()
 	mechCount = LogisticsData::instance->getVariantsInInventory( pMech->getVariant(), bIncludeForceGroup );
 	if ( oldMechCount != mechCount )
 	{
+		costText.setText( mc2::shell::grouped( std::to_string( saleValue( *pMech ) ) ) );
 		animTime = .0001f;
 	}
 	mc2::fmt::to_buf(text, "{:d}", mc2::fmt::as_i32(mechCount));
@@ -423,7 +445,8 @@ void MechListBoxItem::update()
 			animations[bOrange][i].setState( aAnimGroup::NORMAL );
 	}
 
-	if ( userInput->isLeftDoubleClick() && isInside && state != aListItem::DISABLED && isShowing() )
+	if ( userInput->isLeftDoubleClick() && isInside && state != aListItem::DISABLED && isShowing()
+		&& ownerList && ownerList->pointInside( userInput->getMouseX(), userInput->getMouseY() ) )
 		doAdd();
 
 	aObject::update();
@@ -456,6 +479,8 @@ void MechListBoxItem::render()
 				if ( !animTime || pChildren[i] != &countText )
 				{
 					long color = animations[bOrange][index].getCurrentColor( animations[bOrange][index].getState());
+					if ( drawCBills && ( pChildren[i] == &variantName || pChildren[i] == &costText ) && static_cast<unsigned int>( color ) == 0xff846643u )
+						color = static_cast<long>( 0xffc39863u );
 					pChildren[i]->setColor( unit_icons::logisticsIconColor(pChildren[i] == &mechIcon && fullColorArt, color) );
 				}
 
@@ -524,6 +549,7 @@ long MechListBox::AddItem(std::unique_ptr<aListItem> itemString)
 		return ITEM_OUT_OF_RANGE;	// not a mech item, or no mech to sort by
 	{
 		const std::string addedName = pItem->getMech()->getChassisDisplayName();
+		pItem->ownerList = this;
 		pItem->bOrange = bOrange;
 		pItem->bIncludeForceGroup = bIncludeForceGroup;
 

@@ -3,6 +3,7 @@
 #include "../../code/save_staged.h"
 #include "../../code/save_intermediate.h"
 #include "../../code/save_prizes.h"
+#include "../../code/save_exactness.h"
 #include "../../code/field_guide.h"
 #include "../../Platform/FileSystem.hpp"
 #include "../../Platform/NativeFile.hpp"
@@ -15,6 +16,7 @@
 #include "file.h"
 #include "inifile.h"
 #include "packet.h"
+#include "timing.h"
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -469,4 +471,153 @@ TEST_CASE("mission load staged/a short or empty packet refuses the load before t
             expectLoadRefused(v2, save);
         }
     }
+}
+
+namespace {
+// A FIT text written by the real save helpers and read back through a FitIniFile.
+struct FitRoundTrip {
+    std::filesystem::path path = std::filesystem::temp_directory_path() / "mc2_1755_roundtrip.fit";
+    FitIniFile out;
+    FitIniFile in;
+    FitRoundTrip() { REQUIRE(out.create(path.string().c_str()) == NO_ERR); out.writeBlock("MissionSettings"); }
+    void reopen() { out.close(); REQUIRE(in.open(path.string().c_str()) == NO_ERR); in.seekBlock("MissionSettings"); }
+    ~FitRoundTrip() { in.close(); std::error_code ec; std::filesystem::remove(path, ec); }
+};
+}
+
+TEST_CASE("campaign script variables round-trip in all sixteen slots, and an older save reads all zeros") {
+    int vars[16];
+    for (int i = 0; i < 16; ++i) vars[i] = (i + 1) * 1000 - 7 * i;
+    vars[3] = -42;
+    {
+        FitRoundTrip f;
+        mc2::save::writeCampaignVars(f.out, vars);
+        f.reopen();
+        int back[16];
+        std::fill(std::begin(back), std::end(back), 99);
+        mc2::save::readCampaignVars(f.in, back);
+        for (int i = 0; i < 16; ++i) CHECK(back[i] == vars[i]);
+    }
+    {
+        FitRoundTrip f;   // no CampaignGlobalVars block
+        f.reopen();
+        int back[16];
+        std::fill(std::begin(back), std::end(back), 99);
+        mc2::save::readCampaignVars(f.in, back);
+        for (int i = 0; i < 16; ++i) CHECK(back[i] == 0);
+    }
+}
+
+TEST_CASE("scenario script state round-trips alarm, every mission value and all eight timers, and an older save keeps the live values") {
+    float values[50];
+    for (int i = 0; i < 50; ++i) values[i] = 0.1f * static_cast<float>(i) + 1.0f / 3.0f;
+    Timer::State timers[8];
+    for (int t = 0; t < 8; ++t) timers[t] = {50.1f + static_cast<float>(t) / 7.0f, 20.3f - static_cast<float>(t), t % 2 == 0, t % 3 == 0};
+    timers[5].currentTime = -0.25f;
+    {
+        FitRoundTrip f;
+        mc2::save::writeScriptState<FitIniFile, Timer::State>(f.out, true, std::span<const float>(values), std::span<const Timer::State>(timers));
+        f.reopen();
+        float backValues[50];
+        std::fill(std::begin(backValues), std::end(backValues), -5.0f);
+        Timer::State backTimers[8];
+        bool alarm = false;
+        REQUIRE(mc2::save::readScriptState<FitIniFile, Timer::State>(f.in, alarm, backValues, backTimers));
+        CHECK(alarm);
+        for (int i = 0; i < 50; ++i) CHECK(backValues[i] == values[i]);
+        for (int t = 0; t < 8; ++t) {
+            CHECK(backTimers[t].startTime == timers[t].startTime);
+            CHECK(backTimers[t].currentTime == timers[t].currentTime);
+            CHECK(backTimers[t].expired == timers[t].expired);
+            CHECK(backTimers[t].updateWhilePaused == timers[t].updateWhilePaused);
+        }
+    }
+    {
+        FitRoundTrip f;   // a legacy save: no ScriptStateSaved
+        f.reopen();
+        float live[50];
+        std::fill(std::begin(live), std::end(live), 7.5f);
+        Timer::State liveTimers[8];
+        liveTimers[2].currentTime = 12.0f;
+        bool alarm = true;
+        CHECK_FALSE(mc2::save::readScriptState<FitIniFile, Timer::State>(f.in, alarm, live, liveTimers));
+        CHECK(alarm);
+        CHECK(live[49] == 7.5f);
+        CHECK(liveTimers[2].currentTime == 12.0f);
+    }
+}
+
+TEST_CASE("scenario timer snapshot restores every field, expired, paused-updating and running alike") {
+    Timer running, expired, paused;
+    running.setTimer(50.1f);
+    expired.setTimer(0.0f);
+    paused.setTimer(12.25f);
+    paused.setUpdateWhilePaused(true);
+    const Timer::State a = running.snapshot(), b = expired.snapshot(), c = paused.snapshot();
+    running.setTimer(1.0f);
+    expired.setTimer(99.5f);
+    paused.init();
+    running.restore(a);
+    expired.restore(b);
+    paused.restore(c);
+    CHECK(running.getCurrentTime() == 50.1f);
+    CHECK(running.snapshot().startTime == 50.1f);
+    CHECK(expired.isExpired() == b.expired);
+    CHECK(running.isExpired() == a.expired);
+    CHECK(expired.getCurrentTime() == 0.0f);
+    CHECK(paused.getCurrentTime() == 12.25f);
+    CHECK(paused.snapshot().updateWhilePaused);
+    CHECK(Timer().snapshot().expired);   // a legacy save's default timer
+}
+
+TEST_CASE("Save As: raid.v2 becomes raid.v2.pak, so its .fit is raid.v2.fit; a typed .pak stays")
+{
+    CHECK(mc2::finalPakName("raid.v2") == "raid.v2.pak");
+    CHECK(mc2::finalPakName("raid") == "raid.pak");
+    CHECK(mc2::finalPakName("raid.PAK") == "raid.PAK");
+}
+
+TEST_CASE("group undo and redo: each object gets its own saved state after an overlapping move")
+{
+    struct Obj { std::uint64_t id; float x; std::uint64_t instanceId() const { return id; } };
+    Obj a{1, -256.f}, b{2, 0.f};            // A and B after a group drag of -256 (A was at 0, B at 256)
+    std::vector<float> saved{0.f, 256.f};   // the states before the move, one per object, in action order
+    const std::vector<std::uint64_t> ids{1, 2};
+    const auto swapAll = [&]
+    {
+        const auto t = mc2::targetsByInstanceId<Obj>(ids, std::vector<std::vector<Obj*>>{ { &a, &b } });
+        mc2::applyToTargets(t, [&](Obj* o, size_t n) { std::swap(o->x, saved[n]); });
+    };
+    swapAll();   // undo
+    CHECK(a.x == 0.f);
+    CHECK(b.x == 256.f);
+    swapAll();   // redo
+    CHECK(a.x == -256.f);
+    CHECK(b.x == 0.f);
+    CHECK(mc2::targetsByInstanceId<Obj>({3}, std::vector<std::vector<Obj*>>{ { &a, &b } })[0] == nullptr);
+}
+
+
+TEST_CASE("Save As asks about a lone .fit even when the typed name was already a .pak name")
+{
+    CHECK(mc2::saveAsAsks(false, false, true, false));    // mc2_09.biome.pak typed, only mc2_09.biome.fit on disk
+    CHECK(!mc2::saveAsAsks(false, true, false, true));   // the file dialog asked about the .pak itself
+    CHECK(mc2::saveAsAsks(true, true, false, false));     // name was extended: the dialog never saw this .pak
+    CHECK(mc2::saveAsAsks(false, false, false, true));   // new raid.pak, but raid.height.tga of mission raid.height is on disk
+    CHECK(!mc2::saveAsAsks(false, false, false, false));
+}
+
+TEST_CASE("Save As refuses a stem ending in .tga, in any case, and nothing near it")
+{
+    CHECK(mc2::saveAsStemRefused("raid.height.tga"));
+    CHECK(mc2::saveAsStemRefused("raid.TGA"));
+    CHECK(!mc2::saveAsStemRefused("raid.tga."));
+    CHECK(!mc2::saveAsStemRefused("raidtga"));
+}
+
+TEST_CASE("the .fit follows the file name's last extension, never a .pak inside the path")
+{
+    CHECK(mc2::finalFitName("raid.pak2.pak") == "raid.pak2.fit");
+    CHECK(mc2::finalFitName("maps.pak\\raid.pak") == "maps.pak\\raid.fit");
+    CHECK(mc2::finalFitName("maps.pak\\raid") == "maps.pak\\raid.fit");
 }

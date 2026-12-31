@@ -14,6 +14,8 @@ ControlGui.h			: Interface for the ControlGui component.  This thing holds the t
 #include"gametacmap.h"
 #endif
 
+#include "call_in_rp.h"
+
 #ifndef FORCEGROUPBAR_H
 #include"forcegroupbar.h"
 #endif
@@ -42,6 +44,7 @@ ControlGui.h			: Interface for the ControlGui component.  This thing holds the t
 #include"mc2movie.h"
 #endif
 #include"RenderCore/EdgePanReach.h"
+#include "objective_text.h"
 
 #ifndef MPSTATS_H
 #include"mpstats.h"
@@ -273,6 +276,7 @@ class ControlGui
 		bool	isAddingVehicle(){ return addingVehicle; }
 		bool	isAddingAirstrike() { return addingArtillery; }
 		bool	isAddingSalvage() { return addingSalvage; }
+		mc2::PendingSupport	pendingSupport( bool craftInFlight );   // the paid purchase waiting for placement (a save writes it as not yet bought); none once its craft flies
 		bool	isButtonPressed( int ID ) { return getButton( ID )->state & ControlButton::PRESSED; }
 		bool	getMines();
 		bool	getSalvage();
@@ -316,7 +320,8 @@ class ControlGui
 				}
 			}
 		}		
-		void	pressLargeAirstrikeButton() { handleVehicleClick( LARGE_AIRSTRIKE ); }		
+		void	pressLargeAirstrikeButton() { handleVehicleClick( LARGE_AIRSTRIKE ); }
+		void	pressSupportButton( int ID ) { handleVehicleClick( ID ); }   // the click on a support button, as the mouse does it (capture fixture)
 		void	pressSensorStrikeButton() 
 		{ 
 			for ( int i = 0; i < LAST_VEHICLE; i++ )
@@ -351,7 +356,7 @@ class ControlGui
 		struct ChatInfo
 		{
 			char playerName[32];
-			char message[128];
+			char message[2 * objective_text::kMaxTextLength + 1];
 			unsigned long backgroundColor;
 			unsigned long time;
 			unsigned long messageLength; // number of lines
@@ -392,7 +397,7 @@ class ControlGui
 		};
 		std::vector<SupportPage2Entry>	supportPage2;
 		bool				page2Active = false;     // the extra tab is showing (the support tab stays pressed)
-		int					page2Selected = -1;      // entry awaiting placement; its cost is already spent
+		mc2::PendingSupport	paid; int page2Selected = -1;   // paid: what the purchase awaiting placement cost, written where RP is charged; page2Selected: support-page entry awaiting placement
 		void loadSupportPage2();
 	public:
 		bool showSupportPage( int page );            // 1 = stock support page, 2 = call-in page; false when the campaign has no page 2
@@ -413,6 +418,8 @@ class ControlGui
 		float frameScale = -1.f;
 		int frameWidth = 0, frameHeight = 0;
 		void bakeFrame();
+		std::vector<uint8_t> frameSolid;	// MC2_HUD_SKIP: the frame atlas, 1 where a texel is fully opaque
+		uint32_t frameEdge = 0;
 		long				staticCount;
 
 		std::unique_ptr<StaticInfo[]>			objectiveInfos; //2nd to last one is check, last is x
@@ -527,6 +534,8 @@ class ControlGui
 
 		// UI-COMMAND-CHANNEL-1: pause-window access for the file command
 		void prepareHudFrame() { bakeFrame(); }
+		// MC2_HUD_SKIP: hands the renderer the pixels this frame's HUD hides wholly (hud_mask.h). Call before the mission is drawn.
+		void publishHudMask();
 		// channel (missiongui.cpp) — routes `press pause.*` through the same
 		// PauseWindow::handleClick the ImGui/legacy buttons use.
 		PauseWindow* getPauseWnd() { return pauseWnd.get(); }

@@ -150,7 +150,9 @@ float propCoverage(float a, float lod) {
     // Leaves are masked surfaces, not translucent cards. The same cut applies
     // to stock, imported and coarse foliage; transmission is lighting below.
     if (vTree.y > 0.5) {
-        if (uPacket.coverageFringePass != 0 || a < (1.0 / 3.0)) discard;
+        float cut = 1.0 / 3.0;
+        if (vLodBlend >= 4.0) cut = lerp(1.001, cut, smoothstep(4.0,4.5,vLodBlend));
+        if (uPacket.coverageFringePass != 0 || a < cut) discard;
         return 1.0;
     }
     // Mode 2 uses this same LOD-aware coverage; only its fringe scheduling
@@ -196,7 +198,7 @@ float3 propPoolLight(float3 albedo) {
 #include "include/prop_material_vk.slang"
 #include "include/prop_lighting_compat_vk.slang"
 
-float treeVisibility(float3 N) {
+float treeVisibility(float3 N, bool directional) {
     float visibility = kPlanarReflection != 0 && kReflectCutMovers != 0 ? 1.0 : moverVisibility(vWorldPos, N);
     if (uFrame.poolF.w > 1.0 && uT.enableShadows != 0) {
         float4 p = mul(transpose(uT.staticLightSpaceMatrix), float4(vWorldPos + N * 0.25, 1.0));
@@ -212,6 +214,8 @@ float treeVisibility(float3 N) {
     RT_CENSUS_IF(!(visibility > 0.0) && kPlanarReflection == 0 && uT.enableShadows != 0, RT_CENSUS_TREE_RASTER_ZERO);
     if (visibility > 0.0 && kPlanarReflection == 0 && uT.enableShadows != 0) {
         int rayMode = (kTreeSunRay != 0 && kTreeSunNear > 0 && distance(vWorldPos, uFrame.cameraWorldPos.xyz) < float(kTreeSunNear)) ? 0 : kTreeSunRay;
+        // Authored sun shares already include the canopy. Cast only for movers.
+        if (directional) rayMode = 2;
         visibility = min(visibility, rayMode == 0 ? rtMoverSunVisibility(vWorldPos, N, moverFrame.sun.xyz) : rtTreeSunVisibility(vWorldPos, N, moverFrame.sun.xyz, rayMode));
     }
 #endif
@@ -228,6 +232,12 @@ void propIsoGrad(inout float2 gx, inout float2 gy, float2 ts) {
     float rho = exp2(propIsoLod(gx, gy, ts));
     gx = float2(rho / ts.x, 0.0); gy = float2(0.0, rho / ts.y);
 }
+#ifndef CANOPY_RESOLVE
+#ifdef MC2_RT_SUN_SHADOWS
+[[vk::binding(15,1)]] Sampler2D<float4> u_materialWeights;   // the ground's own, for its snow cover
+#include "include/snow_cover.slang"
+#include "include/canopy_snow.slang"   // living trees are drawn only with the traced sun
+#endif
 [shader("fragment")]
 StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
     StageOutput output = {};
@@ -262,8 +272,12 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
     // Specular AA (player option PropSpecularAA, bit 8 of cameraWorldPos.w clears it): screen-space normal variance for propAuthoredColor.
     float3 geomN = normalize(vNormalStuff + float3(1e-6));
     float3 dNx = ddx(geomN), dNy = ddy(geomN);
+#ifdef MC2_RT_SUN_SHADOWS
+    float3 faceN = cross(ddx(vWorldPos), ddy(vWorldPos));   // for the snow on trees
+#endif
+    float treeSnow = 0.0;
     float kernelVar = (int(uFrame.cameraWorldPos.w) & 256) != 0 ? 0.0 : 0.25 * (dot(dNx, dNx) + dot(dNy, dNy));
-    if (abs(vLodBlend) >= 2.0) {
+    if (abs(vLodBlend) >= 2.0 && vLodBlend < 4.0) {
         // Pixel-sized cells anchored to the instance's projected origin. A pan
         // translates both ends equally; both LODs share the origin and seed.
         float4 p = mul(transpose(uFrame.worldToClipGL), float4(vWorldPos, 1.0));
@@ -444,12 +458,42 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
         // The root plate sits on the ground: it takes the terrain's lighting (full sky, real sun visibility, no forest
         // bake floor) so it matches the ground around it instead of reading as a black patch under the canopy.
         float forestSky = lerp(vTree.z, 1.0, baseBlend);
-        float vis = (vTree.w < 1.0 || baseBlend > 0.0) ? treeVisibility(N) : 1.0;
+        bool directional = vTree.y > 1.001; // V3 bounce always starts at 0.002
+        float vis = (directional || vTree.w < 1.0 || baseBlend > 0.0) ? treeVisibility(N, directional) : 1.0;
         float sunFactor = lerp(vTree.w*lerp(vis, 1.0, vTree.w), vis, baseBlend); // above the baked shadow line the crown is lit
         float3 irradiance = incidentLight(max(ambient,float3(0))*vTree.x*materialAO*forestSky, direct, float3(1), sunFactor);
         // Mission SH already carries the night sky. A second fixed fill overwhelms
         // that dim ambient on lighter foliage, independently of the mission light.
         rgb = propEncodeColor(albedo * (irradiance / 3.14159265));
+        // Bare wood (instance flag bit 3) is lit by the same sky term as living bark.
+        if (directional || (vMaterialFlags & 8u) != 0u) {
+            float t = foliage ? 0.3 : 0.0;
+            float openSky = frontFacing ? lerp(vTree.x,vTree.z,t) : lerp(vTree.z,vTree.x,t);
+            float c = dot(N,L);
+            float3 sun = propDecodeColor(vMaterialSun) * propNightDirectShare();
+            float3 flux = sun * (max(c,0.0)*(1.0-t)+max(-c,0.0)*t);
+            albedo = propDecodeColor(materialAlbedo);
+#ifdef MC2_RT_SUN_SHADOWS
+            // A living tree between two detail levels keeps its snow: the same rule as canopy_resolve.frag.
+            float ground = directional ? groundSnow(vLodOrigin.xy) : 0.0;
+            if (ground > 0.0) {
+                float3 rel = vWorldPos - vLodOrigin;
+                float up = N.z + leeSnow(rel.xy, L.xy), open = 1.0;
+                if (foliage) {
+                    float face = faceN.z / max(length(faceN), 1e-12);
+                    up += 0.6 * ((dot(faceN, uFrame.cameraWorldPos.xyz - vWorldPos) < 0.0 ? -face : face) - N.z);
+                    open = lerp(0.12, 1.0, smoothstep(0.04, 0.55, frontFacing ? vTree.x : vTree.z));
+                    float top = smoothstep(4.0, 9.0, rel.z / max(length(rel.xy), 1.0));
+                    up += 0.5 * top; open = max(open, 0.85 * top);
+                }
+                treeSnow = snowCover(ground, up, rel) * open;
+                albedo = lerp(albedo, kSnowAlbedo, treeSnow);
+                t *= 1.0 - treeSnow;
+            }
+#endif
+            float3 sky = uEnv.hemiSky.rgb * uEnv.ambRelight.rgb;
+            rgb = propEncodeColor(albedo * (sky*openSky + max(0.0,vTree.y-1.0)*propNightDirectShare() + flux*vis*vTree.w));
+        }
         float3 treePoolLight = float3(0);
         if (any(poolLight != float3(0))) treePoolLight = propEncodeColor(albedo) * poolLight;
         rgb += treePoolLight + vHighlight.rgb*vHighlight.a;
@@ -467,7 +511,7 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
         }
     }
 
-    if ((vMaterialFlags & 128u) != 0u) rgb *= asfloat(vTeam);
+    if ((vMaterialFlags & 128u) != 0u) rgb *= lerp(asfloat(vTeam), float3(1), treeSnow);
     // Material inputs only: bypass prop lighting, windows and ORM coverage for inspection.
     // Missing maps use the same class scalars and geometric normal as normal rendering.
     int debugView = int(uFrame.cameraWorldPos.w) & 255;
@@ -545,3 +589,5 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
     output.oObjectId = uint(uPacket.objectId);
     return output;
 }
+
+#endif

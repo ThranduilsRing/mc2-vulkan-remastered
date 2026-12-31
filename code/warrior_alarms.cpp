@@ -268,6 +268,7 @@ long MechWarrior::getEventHistory (long alarmCode, int* paramList) {
 	long numValidTriggers = 0;
 	switch (alarmCode) {
 		case PILOT_ALARM_ATTACK_ORDER:
+		case PILOT_ALARM_NEW_MOVER:
 		case PILOT_ALARM_DEATH_OF_MATE:
 		case PILOT_ALARM_KILLED_TARGET:
 		case PILOT_ALARM_FRIENDLY_VEHICLE_CRIPPLED:
@@ -363,8 +364,16 @@ long MechWarrior::handleAlarm (long alarmCode, unsigned long triggerId) {
 		CurContact = nullptr;
 		CurAlarm = alarmCode;
 
-		brain->execute(nullptr, brainAlarmCallback[alarmCode]);
-		
+		if (alarmCode == PILOT_ALARM_VEHICLE_INCAPACITATED) {
+			auto& history = alarmHistory[alarmCode];
+			const auto saved = history;
+			history.numTriggers = 1;
+			history.trigger[0] = static_cast<int32_t>(triggerId);
+			brain->execute(nullptr, brainAlarmCallback[alarmCode]);
+			history = saved;
+		} else
+			brain->execute(nullptr, brainAlarmCallback[alarmCode]);
+
 		CurGroup = nullptr;
 		CurObject = nullptr;
 		CurObjectClass = 0;

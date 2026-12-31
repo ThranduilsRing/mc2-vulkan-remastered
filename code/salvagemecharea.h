@@ -42,7 +42,8 @@ class SalvageMechArea : public LogisticsScreen
 	virtual void render(long xOffset, long yOffset);
 	virtual void update();
 
-	
+	bool loadoutScrolls() const { return loadoutListBox.rowsScroll(); }
+
 	protected:
 
 	LogisticsVariant*		unit;
@@ -82,8 +83,11 @@ public:
 
 private:
 
+	void				toggleAllThatFits();
+
 	aListBox			salvageListBox;
 	aText				stockText;   // the vehicle stockpile line under the list
+	bool				allFitsHover = false;
 
 	SalvageMechArea		selMechArea;
 	aAnimation			exitAnim;
@@ -109,6 +113,9 @@ public:
 	bool				isChecked();
 	LogisticsVariant*	getMech(){ return pVariant; }
 	bool				isVehicle() const { return isVehicleUnit; }
+	bool				canTick() const { return pVariant != nullptr && checkButton != nullptr; }
+	long				price() const { return static_cast<long>( costToSalvage ); }
+	void				setTicked( bool on );
 
 	SalvageListItem( Mover* pUnit, bool isMech );
 
@@ -130,8 +137,8 @@ private:
 	aAnimation			highlightAnim;
 	aAnimation			normalAnim;
 
-	int					salvageAmount;
-	float				costToSalvage;
+	int					salvageAmount = 0;
+	float				costToSalvage = 0;
 	ForceGroupIcon*		icon;
 	bool				isVehicleUnit = false;	// ticked: received into the deployable inventory or the stockpile, never the mech bay as a mech
 	LogisticsVariant*	pVariant;

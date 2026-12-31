@@ -111,12 +111,19 @@ struct PakWriter::Impl {
 PakWriter::PakWriter(std::string outPath, std::vector<PakZip::Source> sources, PakWriteOptions options)
     : impl_(std::make_unique<Impl>()) {
     auto& i = *impl_;
-    i.out = std::move(outPath); i.temp = i.out + ".tmp"; i.sources = std::move(sources); i.opt = options;
+    i.out = std::move(outPath); i.sources = std::move(sources); i.opt = options;
     for (const auto& s : i.sources) i.sourceNames.insert(s.name);
     if (i.opt.dryRun) return;
     std::error_code ec;
+    if (std::filesystem::is_directory(i.out, ec)) { i.failed = true; return; }
     if (std::filesystem::path(i.out).has_parent_path()) std::filesystem::create_directories(std::filesystem::path(i.out).parent_path(), ec);
-    i.f.open(i.temp, std::ios::binary | std::ios::trunc);
+    // never truncate a file we did not create: take the first temp name that is free
+    for (unsigned n = 0; n < 64 && i.temp.empty(); ++n) {
+        const auto candidate = i.out + ".tmp." + std::to_string(n);
+        i.f.open(candidate, std::ios::binary | std::ios::noreplace);  // exclusive create: two packers cannot share a name
+        if (i.f.is_open()) i.temp = candidate;
+    }
+    if (i.temp.empty()) { i.failed = true; return; }
     i.cctx = ZSTD_createCCtx();
     std::string json = "{\"format\":1,\"sources\":[";
     for (size_t k = 0; k < i.sources.size(); ++k) {
@@ -133,13 +140,14 @@ PakWriter::~PakWriter() {
     if (!impl_) return;
     if (impl_->cctx) ZSTD_freeCCtx(impl_->cctx);
     if (impl_->f.is_open()) impl_->f.close();
-    if (!impl_->finished && !impl_->opt.dryRun) { std::error_code ec; std::filesystem::remove(impl_->temp, ec); }
+    if (!impl_->finished && !impl_->temp.empty()) { std::error_code ec; std::filesystem::remove(impl_->temp, ec); }
 }
 const PakWriteStats& PakWriter::stats() const { return impl_->stats; }
 
 bool PakWriter::add(std::string_view name, std::string_view source, const std::vector<uint8_t>& bytes, std::string* error) {
     auto& i = *impl_;
     auto fail = [&](std::string m) { i.failed = true; if (error) *error = std::move(m); return false; };
+    if (i.failed) return fail("writer unavailable (output is a directory, or no free .tmp.N name): " + i.out);
     const std::string k(name);
     if (k.empty() || k != key(k) || k == "mc2pak.json" || k == "mc2pak.aliases" || k.find('\0') != std::string::npos)
         return fail("unusable entry name: " + k);
@@ -227,7 +235,6 @@ bool PakWriter::finish(std::string* error) {
     if (!i.f && i.f.fail()) return fail("write failed: " + i.temp);
     std::error_code ec;
     std::filesystem::rename(i.temp, i.out, ec);
-    if (ec) { std::filesystem::remove(i.out, ec); std::filesystem::rename(i.temp, i.out, ec); }
     if (ec) return fail("rename failed: " + ec.message());
     i.finished = true;
     i.stats.archiveBytes = i.pos;
@@ -249,7 +256,7 @@ bool packDirectory(std::string_view dirView, std::string_view outView, const Pak
     for (fs::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
         if (!it->is_regular_file(ec)) continue;
         std::error_code pe;
-        if (const auto p = fs::weakly_canonical(it->path(), pe).generic_string(); p == outAbs || p == outAbs + ".tmp") continue;  // never pack our own output
+        if (const auto p = fs::weakly_canonical(it->path(), pe).generic_string(); p == outAbs || p == outAbs + ".tmp" || p.starts_with(outAbs + ".tmp.")) continue;  // never pack our own output
         const auto rel = fs::relative(it->path(), root).generic_u8string();
         auto k = key(std::string(reinterpret_cast<const char*>(rel.data()), rel.size()));
         if (const auto [pos, fresh] = seen.insert(k); !fresh) return fail("names collide after lowercasing: " + k);
@@ -263,6 +270,7 @@ bool packDirectory(std::string_view dirView, std::string_view outView, const Pak
     PakWriter w(outPath, {src}, options);
     std::vector<uint8_t> bytes;
     for (const auto& item : items) {
+        if (item.size > kMaxInRamImage) return fail("entry too large for the in-RAM reader: " + item.key);
         std::ifstream f(item.path, std::ios::binary); // path-audit: loose-only (pak builder reads the loose source tree it packs)
         bytes.assign(static_cast<size_t>(item.size), 0);
         if (!f.read(reinterpret_cast<char*>(bytes.data()), std::streamsize(bytes.size()))) return fail("read failed: " + item.key);

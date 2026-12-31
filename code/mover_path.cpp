@@ -1010,6 +1010,10 @@ int Mover::calcEscapePath (MovePathPtr path,
 			moveParams |= MOVEPARAM_SWEEP_MINES;
 		if (followRoads)
 			moveParams |= MOVEPARAM_FOLLOW_ROADS;
+		if (isMech())
+			moveParams |= MOVEPARAM_WATER_SHALLOW;
+		if (moveLevel == 1)
+			moveParams |= MOVEPARAM_WATER_SHALLOW | MOVEPARAM_WATER_DEEP;
 		PathFindMap[SIMPLE_PATHMAP]->setMover(getWatchID(), getTeamId(), isLayingMines());
 		PathFindMap[SIMPLE_PATHMAP]->setUp(mapULr,
 						   mapULc,

@@ -4,8 +4,12 @@
 // at close, so the replace happens only when writeFailed() is still false after it.
 #include <algorithm>
 #include <cctype>
+#include <chrono>
+#include <cstdint>
 #include <filesystem>
+#include <format>
 #include <optional>
+#include <random>
 #include <string>
 #include <vector>
 #include <string_view>
@@ -25,6 +29,33 @@ inline std::string saveFileName(std::string name)
         name.resize(name.size() - 4);
     }
     return name.empty() ? name : name + ".fit";
+}
+
+inline std::vector<std::string> saveLeaves(std::vector<std::string> files)
+{
+    std::erase_if(files, [](const std::string& leaf) {
+        return leaf.size() <= 4 || !std::equal(leaf.end() - 4, leaf.end(), ".fit",
+            [](unsigned char c, char lower) { return std::tolower(c) == lower; });
+    });
+    return files;
+}
+
+inline std::string saveLeaf(const std::vector<std::string>& files, const std::string& stem)
+{
+    const std::string canonical = stem + ".fit";
+    const std::string* match = nullptr;
+    for (const auto& leaf : files) {
+        if (leaf.size() != canonical.size() || !leaf.starts_with(stem)) continue;
+        if (leaf == canonical) return leaf;
+        if (!match) match = &leaf;
+    }
+    return match ? *match : canonical;
+}
+
+// A leaf from the save listing: only the trailing ".fit" goes, so "Alpha.2.fit" stays "Alpha.2".
+inline std::string listedSaveStem(const std::string& leaf)
+{
+    return leaf.size() > 4 ? leaf.substr(0, leaf.size() - 4) : std::string{};
 }
 
 // The campaign shell keeps bare names: its save list and savePathOf add ".fit" themselves.
@@ -81,7 +112,10 @@ inline std::string variantName(std::string_view typed, size_t maxLen, const std:
         if ( ext == ".fit" ) name.erase( name.size() - 4 );
     }
     std::erase_if( name, []( char c ) { return std::string_view( "\\/:*'.,<>?\"|%" ).find( c ) != std::string_view::npos || static_cast<unsigned char>( c ) < 32; } );
-    if ( name.size() > maxLen ) name.resize( maxLen );
+    if ( name.size() > maxLen ) {
+        while ( maxLen && (static_cast<unsigned char>( name[maxLen] ) & 0xc0) == 0x80 ) --maxLen;
+        name.resize( maxLen );
+    }
     const auto first = name.find_first_not_of( ' ' );
     if ( first == std::string::npos ) return {};
     name.erase( 0, first );
@@ -89,12 +123,25 @@ inline std::string variantName(std::string_view typed, size_t maxLen, const std:
     return name;
 }
 
-struct AutosaveOwner { std::string campaign, mod; bool present = false, marked = false, error = false; };
+// The playthrough the running campaign belongs to, kept in the "Playthrough" key of its saves' [General] block. A new campaign gets a new
+// id; a load takes the save's. A save from before the key has none: its playthrough stays "" and goes on writing the files it always wrote.
+inline std::string campaignPlaythrough;
+
+inline std::string newPlaythroughId()
+{
+    std::random_device device;
+    const auto now = static_cast<std::uint64_t>( std::chrono::system_clock::now().time_since_epoch().count() );
+    return std::format( "{:016x}", ( static_cast<std::uint64_t>( device() ) << 32 | device() ) ^ now );
+}
+
+struct AutosaveOwner { std::string campaign, mod; bool present = false, marked = false, error = false; std::string playthrough; };
 
 struct AutosaveTarget { std::string name; bool overwrite = false; };
 
+// An after-mission save is replaced only by the playthrough that wrote it; another start of the same campaign takes the next free name.
 template <class ReadOwner>
-AutosaveTarget autosaveName(std::string base, bool won, std::string_view runningCampaign, std::string_view runningMod, ReadOwner&& readOwner)
+AutosaveTarget autosaveName(std::string base, bool won, std::string_view runningCampaign, std::string_view runningMod, ReadOwner&& readOwner,
+    std::string_view runningPlaythrough = {})
 {
     const auto stemOf = []( std::string_view path ) {
         if ( const auto slash = path.find_last_of( "/\\" ); slash != std::string_view::npos ) path.remove_prefix( slash + 1 );
@@ -114,7 +161,7 @@ AutosaveTarget autosaveName(std::string base, bool won, std::string_view running
         const AutosaveOwner o = readOwner( name );
         if ( o.error ) return {};
         if ( !o.present ) return { name, false };
-        if ( o.marked && !o.mod.empty() && o.mod == runningMod && stemOf( o.campaign ) == runningStem )
+        if ( o.marked && !o.mod.empty() && o.mod == runningMod && stemOf( o.campaign ) == runningStem && o.playthrough == runningPlaythrough )
             return { name, true };
         name = n == 1 ? suffixed : suffixed + "_" + std::to_string( n );
     }

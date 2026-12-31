@@ -614,7 +614,40 @@ TEST_CASE("game rules: campaign mod conflicts and campaign-only ladder selection
     CHECK(mc2::mods::selected(selection, "first"));
     mc2::mods::toggle(selection, "first");
     CHECK(selection.empty());
+    fs::create_directories(root / "shared/data/missions");
+    std::ofstream(root / "shared/mod.json") << R"({"hidden":true})";
+    std::ofstream(root / "shared/data/missions/gamesys.fit") << "shared";
+    for (const auto* id : {"first", "visual"})
+        std::ofstream(root / id / "mod.json") << R"({"dependencies":["shared"]})";
+    const auto linked = mc2::mods::catalogue(root);
+    REQUIRE(linked.size() == 5);
+    CHECK(mc2::mods::conflict(linked[4], linked, "first").empty());
+    CHECK(mc2::mods::dependencies("first,shared,hires", "", linked) == "hires");
+    CHECK(mc2::mods::dependencies("first,shared,hires", "visual", linked) == "visual,shared,hires");
     fs::remove_all(root);
+}
+
+TEST_CASE("game rules: one numbered shared archive named by two manifest formats is not a conflict") {
+    namespace fs = std::filesystem;
+    const fs::path top = "game_rules_shared_part_fixture", root = top / "mods";
+    fs::remove_all(top);
+    fs::create_directories(root / "a");
+    fs::create_directories(root / "b");
+    fs::create_directories(top / "paks");
+    std::ofstream(root / "a/mod.json") << R"({"id":"a"})";
+    std::ofstream(root / "b/mod.json") << R"({"id":"b"})";
+    std::ofstream(root / "a/.release-packs") << "paks/shared-5-2.mc2pak\n";
+    std::ofstream(root / "b/.release-shared") << "shared-5\n";
+    std::string error;
+    for (const char* name : {"shared-5", "shared-5-2"}) {
+        mc2::vfs::PakWriter writer((top / "paks" / (std::string(name) + ".mc2pak")).string(), {{"unit", "0000000000000000", 0, 0}});
+        REQUIRE(writer.add(std::string("data/") + name + ".fit", "unit", std::vector<uint8_t>{'x'}, &error));
+        REQUIRE(writer.finish(&error));
+    }
+    const auto addons = mc2::mods::catalogue(root);
+    REQUIRE(addons.size() == 2);
+    CHECK(mc2::mods::conflict(addons[0], addons, "b").empty());
+    fs::remove_all(top);
 }
 
 TEST_CASE("game rules: the legacy save migration never auto-mounts Remastered Buildings (Classic buildings stay the default on load)") {
@@ -1703,6 +1736,29 @@ TEST_CASE("game rules: the campaign options screen: vanilla means no packs, one 
     ch::setUnits(c, g, foreign[0], true);
     CHECK(ch::unitTick(c, g, foreign[0]) == ch::Tick::Off);
     CHECK(ch::canBeVanilla(c, g));
+}
+
+TEST_CASE("game rules: New Campaign Escape goes back to the picker, one named help line, START on the rules page") {
+    const auto rules = rules974Source("code/gamerulesdialog.cpp");
+    CHECK(rules.find("if ( choosingCampaign ) backToChoice = true;") != std::string::npos);
+    CHECK(rules.find("setDefsElementVisible( \"game.mcl_gamerules.button.accept\", true );") != std::string::npos);
+    CHECK(rules.find("if ( fromOptions && !optionsOpen && ( who == YES || who == kBack || who == NO ) )") != std::string::npos);
+    CHECK(rules.find("const bool modHelp = modsLit && !showFocus;") != std::string::npos);
+    CHECK(rules.find("return name + \" - \" + help;") != std::string::npos);
+    CHECK(rules974Source("code/mainmenu.cpp").find("else if ( dlg->backToCampaignChoice() )") != std::string::npos);
+    CHECK(rules974Source("code/logisticsdialog.cpp").find("if ( gos_GetKeyStatus( KEY_ESCAPE ) == KEY_PRESSED && bFocus )") != std::string::npos);
+}
+
+TEST_CASE("game rules: the rules page behind ADVANCED has the first page's VANILLA ONLY bar, one state, and no second RESET ALL on a new campaign") {
+    const auto rules = rules974Source("code/gamerulesdialog.cpp"), options = rules974Source("code/campaign_options.cpp");
+    CHECK(rules.find("options.drawVanilla( vx, vy, vw, vh, vu, barLit, barFocus && showFocus );") != std::string::npos);
+    CHECK(rules.find("options.toggleVanilla();") != std::string::npos);
+    CHECK(rules.find("if ( fromOptions && working != barSeen ) { barSeen = working; options.followRules(); }") != std::string::npos);
+    CHECK(rules.find("const bool oneControl = fromOptions && campaignStart;") != std::string::npos);
+    CHECK(rules.find("static_assert( hiddenRuleUnits() >= kBarShift") != std::string::npos);
+    CHECK(rules.find("if ( barLit ) return \"VANILLA ONLY - \" + options.vanillaHelp();") != std::string::npos);
+    CHECK(options.find("drawBar( row, at, s, lit && showFocus, false );") != std::string::npos);
+    CHECK(options.find("vanillaOn = mc2::choices::returnedVanilla( campaign, *rules, custom, vanillaOn );") != std::string::npos);
 }
 
 TEST_CASE("game rules: returning from the full list keeps the rules that became vanilla as the OFF mix") {

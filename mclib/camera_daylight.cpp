@@ -159,6 +159,9 @@ void Camera::updateLetterboxAndFade (void)
 			letterBoxTime = 0.0f;
 			inMovieMode = false;
 			startEnding = false;
+			inFadeMode = false;
+			fadeAlpha = 0;
+			fadeColor = 0;
 		}
 
 		const float letterBoxPercent = letterBoxTime / MaxLetterBoxTime;

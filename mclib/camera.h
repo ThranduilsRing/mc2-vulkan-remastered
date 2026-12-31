@@ -1678,8 +1678,13 @@ class Camera
 				letterBoxPos = 0.0f;		//Start letterboxing;
 				letterBoxTime = 0.0f;
 			}
+			else if (startEnding)
+			{
+				startEnding = false;
+				forceMovieEnd = false;
+			}
 		}
-		
+
 		void endMovieMode (void)
 		{
 			if (inMovieMode)
@@ -1753,7 +1758,7 @@ class Camera
 
 		glm::vec3 getRotation (void)
 		{
-			glm::vec3 rot(0.0,0.0,0.0);
+			glm::vec3 rot(0.0,0.0,cameraAltitude);
 			rot.x = projectionAngle;
 			rot.y = cameraRotation;
 			

@@ -62,7 +62,7 @@ const Group* find(const std::vector<Group>& groups, const std::string& name) {
 TEST_CASE("missions/the catalogue finds missions and campaigns by content and groups them") {
     const fs::path root = fs::temp_directory_path() / ("mc2_mission_catalog_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     FakeInstall install;
-    add(install, "mc2_01", missionFit("", true), true);          // packed, named by resource string
+    add(install, "mc2_01", "[Terrain]\n[MissionSettings]\nst MissionName = raw\nb MissionNameUseResourceString = 1\nul MissionNameResourceStringID = 57001\n", true);
     add(install, "mc2_02", missionFit("Second Light"), true);
     add(install, "tut_01", missionFit("First Steps"), true);
     add(install, "zz_found_loose", missionFit("Lost In The Folder"), false);   // a name the game never heard of
@@ -85,6 +85,7 @@ TEST_CASE("missions/the catalogue finds missions and campaigns by content and gr
     REQUIRE(mod.read("data/missions/../missions/cm1.fit").has_value());
     CHECK(mod.read("data/missions/../missions/cm1.fit") == mod.read("data/missions/cm1.fit"));
     write(root / "mods/cool-mod/data/missions/cm1.pak", "PAK");
+    write(root / "mods/cool-mod/data/missions/mc2_01.fit", missionFit("Override"));
     write(root / "mods/cool-mod/data/missions/spare.fit", missionFit("Spare"));
     write(root / "mods/cool-mod/data/missions/spare.pak", "PAK");
     DirSource addon(root / "mods" / "just-art");
@@ -101,6 +102,9 @@ TEST_CASE("missions/the catalogue finds missions and campaigns by content and gr
     CHECK_FALSE(stock->missions[0].overridden);
     CHECK(stock->missions[1].title == "Second Light");
     CHECK(stock->missions[1].overridden);   // packed + a loose copy: Revert to shipped applies
+    install.packedKeys.insert("data/missions/mc2_01.pak");
+    install.looseKeys.insert("data/missions/mc2_01.pak");
+    CHECK(makeMission({"", &install}, "mc2_01").overridden);
     const Group* training = find(groups, "[Stock] Training/other");
     REQUIRE(training);
     CHECK(training->missions.size() == 1);
@@ -108,7 +112,7 @@ TEST_CASE("missions/the catalogue finds missions and campaigns by content and gr
     REQUIRE(other);
     std::set<std::string> otherNames;
     for (const auto& m : other->missions) otherNames.insert(m.name);
-    CHECK(otherNames == std::set<std::string>{"subdir/deep", "zz_found_loose", "spare"});
+    CHECK(otherNames == std::set<std::string>{"subdir/deep", "zz_found_loose", "spare", "mc2_01"});
     const Group* modGroup = find(groups, "[Mod] Cool Campaign");
     REQUIRE(modGroup);
     REQUIRE(modGroup->missions.size() == 1);

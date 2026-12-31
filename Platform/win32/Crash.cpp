@@ -16,6 +16,7 @@
 //     the stack — no resource file required.
 
 #include "Platform/Crash.hpp"
+#include "Platform/DataPath.hpp"
 #include "gos_crashpad.h"
 #include "render_backend_select.h"
 #include "mclib/sim_overlap.h"
@@ -368,13 +369,7 @@ static void note_windows_version()
 // Wine/Proton exports its version from ntdll; real Windows has no such export, so it leaves no note.
 static void note_wine_version()
 {
-    using Fn = const char* (__cdecl*)();
-    const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
-    const auto get = ntdll ? reinterpret_cast<Fn>(GetProcAddress(ntdll, "wine_get_version")) : nullptr;
-    if (!get) return;
-    const char* version = nullptr;
-    __try { version = get(); } __except (EXCEPTION_EXECUTE_HANDLER) { version = nullptr; }
-    if (version && version[0]) crashbundle_note_system("wine", version);
+    if (const char* version = mc2::platform::WineVersion()) crashbundle_note_system("wine", version);
 }
 
 // ---------------------------------------------------------------------------
@@ -741,7 +736,8 @@ static uint64_t process_created(HANDLE process)
 }
 
 // A crash folder holding crash.txt = header + `body`, plus the ring; `ep` adds the stack of the caller.
-static bool write_exit_record(std::string_view body, EXCEPTION_POINTERS* ep)
+static bool write_exit_record(std::string_view body, EXCEPTION_POINTERS* ep,
+                              const std::filesystem::path& trace = {})
 {
     build_crash_folder();
     static char txt[32 * 1024];
@@ -749,6 +745,12 @@ static bool write_exit_record(std::string_view body, EXCEPTION_POINTERS* ep)
     if (ep) n = format_crash_txt(ep, txt, sizeof txt);
     else sbuff(txt, sizeof txt, &n, "MC2 Remastered Crash Report\nFingerprint: %s\n", MC2_BUILD_FP_LITERAL);
     sbuff(txt, sizeof txt, &n, "%.*s\n", static_cast<int>(body.size()), body.data());
+    if (!trace.empty()) {
+        std::error_code ec;
+        const auto copy = std::filesystem::path(g_crash_folderW) / "diagnostic_trace.jsonl";
+        if (std::filesystem::copy_file(trace, copy, ec))
+            sbuff(txt, sizeof txt, &n, "Last events: diagnostic_trace.jsonl in this folder (GitHub takes it only inside a .zip)\n");
+    }
     const bool written = write_file_all(g_crash_txtA, txt, static_cast<DWORD>(n)) != FALSE;
     if (ep) write_ring_snapshot();   // the ring is this process's: it belongs only to an exit seen live
     mc2::fmt::print_err("[CRASHBUNDLE] {} bundle={}\n", body.substr(0, body.find('\n')), mc2::fmt::safe(g_crash_folderA));
@@ -819,10 +821,9 @@ static void record_orphaned_sessions(const std::filesystem::path& dir)
             const std::string body = "Reason: unclean exit: session pid " + std::to_string(s->pid) +
                 " ended with no exit record and no crash bundle (no handler ran: external kill, stack overflow inside the handler, "
                 "or fast-fail)\nSession build: " + s->build +
-                "\nLast events: debug_state/diagnostic_trace.jsonl beside the game (GitHub takes it only inside a .zip)" +
                 (vkState.empty() ? std::string() : "\nLast state of that session:\n" + vkState);
             if (!mc2::crash::retireOrphanedSentinel(*s, mc2::crash::parseSentinel(stopped), [&] {
-                    const bool ok = write_exit_record(body, nullptr);
+                    const bool ok = write_exit_record(body, nullptr, dir / "diagnostic_trace.jsonl");
                     if (ok) g_previousReport = g_crash_folderW;
                     return ok;
                 })) continue;
@@ -1129,7 +1130,8 @@ extern "C" void crashbundle_init(void)
         const auto journalDir = std::filesystem::path(g_cfg.exe_dir) / "debug_state";
         std::error_code journalEc;
         std::filesystem::create_directories(journalDir, journalEc);
-        if (g_content.init((journalDir / "crash_content.jsonl").string()))
+        const auto journal = "crash_content_" + std::to_string(GetCurrentProcessId()) + ".jsonl";
+        if (g_content.init((journalDir / journal).string()))
             g_content.mod("base", -1);
         record_orphaned_sessions(journalDir);
     } catch (...) {}

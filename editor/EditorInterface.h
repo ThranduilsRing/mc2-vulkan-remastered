@@ -328,6 +328,7 @@ private:
 	int CampaignEditor();
 
 	void KillCurBrush();
+	void restoreSpaceDrag();
 
 	// EDITOR-SIMPLIFY-S1: single source of truth for the active tool. Tears down the
 	// old brush (KillCurBrush) and sets curBrush/currentBrushID/currentBrushMenuID in
@@ -420,6 +421,8 @@ private:
 	HACCEL						m_hAccelTable;
 
 	bool						rightDrag;
+	CPoint rightDown;
+	bool rightMoved = false;
 	unsigned long				lastRightClickTime;
 
 	HBITMAP m_hSplashBitMap;

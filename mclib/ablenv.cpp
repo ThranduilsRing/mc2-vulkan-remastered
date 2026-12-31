@@ -11,6 +11,7 @@
 #include<stdio.h>
 #include<stdlib.h>
 #include<string.h>
+#include <array>
 #include <cassert>
 #include<new>
 #include<set>
@@ -326,6 +327,8 @@ constexpr unsigned scriptRejectLogLimit = 16;
 // One log file per handle, opened so that nothing outside script-logs can be reached through it (Platform/NativeFile.hpp).
 mc2::platform::ContainedLogFile scriptSinks[MAX_USER_FILES];
 unsigned scriptBytes[MAX_USER_FILES];
+using ScriptLogs = std::array<mc2::save::BoundedText<64>, MAX_USER_FILES>;
+constexpr auto scriptLogsTag = mc2::save::fourcc('A', 'L', 'O', 'G');
 std::vector<std::string> scriptLogNames;  // distinct names (lower case) that were tried for a sink since setup
 unsigned scriptRejectsLogged = 0;
 
@@ -418,6 +421,7 @@ long UserFile::open (mc2::czstring fileName) {
 	numLines = 0;
 	totalLines = 0;
 	if (handle >= 0 && handle < MAX_USER_FILES) {
+		strcpy(this->fileName, fileName);
 		scriptBytes[handle] = 0;
 		openScriptSink(handle, fileName);
 	}
@@ -431,19 +435,11 @@ long UserFile::open (mc2::czstring fileName) {
 void UserFile::write (mc2::czstring s) {
 
 	if (!inUse || handle < 0 || handle >= MAX_USER_FILES || scriptBytes[handle] >= scriptByteLimit) return;
-	static char buffer[MAX_USER_FILE_LINELEN];
-	
+
 	if (numLines == MAX_USER_FILE_LINES)
 		dump();
-	
-    const char* text = s;
-    S_snprintf(buffer, MAX_USER_FILE_LINELEN - 1, "%s\n", text);
-    if (strlen(text) > MAX_USER_FILE_LINELEN - 1)
-        buffer[MAX_USER_FILE_LINELEN - 1] = 0;
-    //
 
-	strncpy(lines[numLines], buffer, MAX_USER_FILE_LINELEN - 1);
-	lines[numLines][MAX_USER_FILE_LINELEN - 1] = 0;
+	S_snprintf(lines[numLines], sizeof(lines[numLines]), "%.*s\n", MAX_USER_FILE_LINELEN - 2, static_cast<const char*>(s));
 	// The sink is binary, so the bytes on disk are the stored bytes; past the limit filewrite does nothing.
 	const auto bytes = static_cast<unsigned>(strlen(lines[numLines]));
 	if (bytes > scriptByteLimit - scriptBytes[handle]) {
@@ -921,7 +917,8 @@ void ABLModule::read (ABLFile* moduleFile, bool values) {
 				if (!result) {
 					char err[255];
 					mc2::fmt::to_buf(err, "ABL: Unable to read staticData.address [Module {:d}]", mc2::fmt::as_i32(id));
-					ABL_Fatal(0, err);
+					failAblValueRead(err);
+					return;
 				}
 				}
 			else {
@@ -936,7 +933,8 @@ void ABLModule::read (ABLFile* moduleFile, bool values) {
 				if (!result) {
 					char err[255];
 					mc2::fmt::to_buf(err, "ABL: Unable to read staticData [Module {:d}]", mc2::fmt::as_i32(id));
-					ABL_Fatal(0, err);
+					failAblValueRead(err);
+					return;
 				}
 			}
 	}
@@ -1753,7 +1751,17 @@ void ABLi_saveEnvironment (ABLFile* ablFile, bool values) {
 		if (ModuleInstanceRegistry[i])
 			ModuleInstanceRegistry[i]->write(ablFile, values);
 	}
-	if (values) return; // Order flags are explicit module fields in this format.
+	if (values) {
+		ScriptLogs logs{};
+		bool anyOpen = false;
+		for (auto* file : UserFile::files)
+			if (file->inUse) {
+				logs[file->handle].bytes = file->fileName;
+				anyOpen = true;
+			}
+		if (anyOpen) writeAblRecord(ablFile, std::move(logs), scriptLogsTag);
+		return;
+	}
 	bool anyCompleted = false;
 	for (int i = 0; i < NumModules && !anyCompleted; i++)
 		for (long w = 0; w < orderFlagWords(ModuleInstanceRegistry[i]); w++)
@@ -1854,11 +1862,18 @@ void ABLi_loadEnvironment (ABLFile* ablFile, bool malloc, bool values) {
 		StackItemPtr dataPtr = reinterpret_cast<StackItemPtr>(stack) + i;
 		if (values)
 			readAblVariable(ablFile, *dataPtr, EternalVariablesSizes[i]);
-		else if (EternalVariablesSizes[i] > 0)
-			ablFile->read(reinterpret_cast<unsigned char*>(dataPtr->address), EternalVariablesSizes[i]);
+		else if (EternalVariablesSizes[i] > 0) {
+			if (ablFile->read(reinterpret_cast<unsigned char*>(dataPtr->address), EternalVariablesSizes[i]) != EternalVariablesSizes[i]) {
+				failAblValueRead("ABL: short read of a legacy eternal variable");
+				return;
+			}
+		}
 		else
 		{
-			ablFile->read(reinterpret_cast<unsigned char*>(dataPtr), sizeof(StackItem));
+			if (ablFile->read(reinterpret_cast<unsigned char*>(dataPtr), sizeof(StackItem)) != static_cast<long>(sizeof(StackItem))) {
+				failAblValueRead("ABL: short read of a legacy eternal scalar");
+				return;
+			}
 			clearScalarSlotPointerArm(dataPtr);
 		}
 		if (g_ablValueReadFailed) return;
@@ -1886,7 +1901,23 @@ void ABLi_loadEnvironment (ABLFile* ablFile, bool malloc, bool values) {
 		readOrder.push_back(module);
 	}
 	if (values) {
-		if (ablFile->remaining() != 0) failAblValueRead("ABL: trailing value records");
+		ScriptLogs logs{};
+		if (ablFile->remaining() != 0)
+			logs = readAblRecord<ScriptLogs>(ablFile, scriptLogsTag);
+		if (g_ablValueReadFailed) return;
+		if (ablFile->remaining() != 0) return failAblValueRead("ABL: trailing value records");
+		for (const auto& log : logs)
+			if (!log.bytes.empty() && (log.bytes.contains('\0') || !scriptLogName(log.bytes.c_str())))
+				return failAblValueRead("ABL: invalid saved log name");
+		for (int i = 0; i < MAX_USER_FILES; ++i) {
+			auto* file = UserFile::files[i];
+			file->close();
+			if (logs[i].bytes.empty()) continue;
+			strcpy(file->fileName, logs[i].bytes.c_str());
+			file->inUse = true;
+			scriptBytes[i] = 0;
+			// The handle stays reserved with its name. No sink is opened: opening replaces the log, so later writes are not logged.
+		}
 		return;
 	}
 

@@ -150,6 +150,8 @@ void Logistics::returnToMenuFromMatch (void)
 	setLogisticsState( log_SPLASH );
 	userInput->mouseOn();
 	justStartMission = false;
+	// 1785: after an agreed end both players are back in the waiting room, on the same link; without one the menu stays as it is.
+	mc2::net::enterRoom();
 }
 
 //----------------------------------------------------------------------------------
@@ -418,14 +420,14 @@ long Logistics::update (void)
 		bool result = bMovie->update();
 		if (result)
 		{
-			if ( LogisticsData::instance->campaignOver() && !S_strnicmp( bMovie->getMovieName(), "credits", 7 ) )
+			if ( LogisticsData::instance->campaignOver() && !S_stricmp( bMovie->getMovieName(), "credits" ) )
 			{
 				missionBegin->beginSplash();
 			}
 
 			//Check if we are cinema5.  If we are, spool up the credits and play those.
 			// Otherwise, same as before Mr. Sulu.  Stay with him...
-			if ( !S_strnicmp( bMovie->getMovieName(), "cinema5", 7 ) )
+			if ( !S_stricmp( bMovie->getMovieName(), "cinema5" ) )
 			{
 				//OLD Movie's Over.
 				//Whack it.

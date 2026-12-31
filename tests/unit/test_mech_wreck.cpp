@@ -1,5 +1,6 @@
 #include "doctest.h"
 #include "mech_death_policy.h"
+#include "mover_recovery_rules.h"
 #include <initializer_list>
 #include <limits>
 
@@ -60,4 +61,14 @@ TEST_CASE("mech wreck: retain fall animation unless a posed replacement hulk exi
     CHECK(mc2wreck::animate(false, false));
     CHECK(mc2wreck::animate(true, false));
     CHECK_FALSE(mc2wreck::animate(true, true));
+}
+
+TEST_CASE("mover recovery: weapons in still-destroyed arms stay down, surviving-location weapons recover") {
+    const bool destroyed[] = {false, false, false, false, true, true, false, false}; // left and right arm lost
+    auto gone = [&](int loc) { return destroyed[loc]; };
+    const long numOther = 2, numWeapons = 3;
+    CHECK_FALSE(mc2::mover_recovery::restoreOnRecover(2, numOther, numWeapons, 4, gone)); // left arm weapon
+    CHECK_FALSE(mc2::mover_recovery::restoreOnRecover(3, numOther, numWeapons, 5, gone)); // right arm weapon
+    CHECK(mc2::mover_recovery::restoreOnRecover(4, numOther, numWeapons, 1, gone));      // torso weapon
+    CHECK(mc2::mover_recovery::restoreOnRecover(0, numOther, numWeapons, 4, gone));      // non-weapon item
 }

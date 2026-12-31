@@ -138,10 +138,9 @@ struct MotionVectors::Impl {
         return makeFullscreenPipeline(dev, layout.get(), fmts, "motion_vectors.frag.spv",
                                       VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT, pipeline, 2);
     }
-    bool initDebug(VkImageView target, uint32_t w, uint32_t h) {
+    bool initDebug(VkImageView target, VkFormat fmt, uint32_t w, uint32_t h) {
         const auto dev = ctx->device();
         if (!debugPipeline) {   // LOAD pass over the present image, no layout change; recordDebug brackets it with the stage/access dependencies
-            const VkFormat fmt = VK_FORMAT_R8G8B8A8_UNORM;
             if (!makeFullscreenPipeline(dev, layout.get(), &fmt, "motion_vectors_debug.frag.spv",
                     VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT,
                     debugPipeline)) return false;
@@ -273,12 +272,12 @@ void MotionVectors::record(VkCommandBuffer cb, const VkImageResource& depth, uin
                          0, 0, nullptr, 0, nullptr, 1, &b);
     s.recorded = true;
 }
-bool MotionVectors::recordDebug(VkCommandBuffer cb, VkImageView target, uint32_t w, uint32_t h) {
+bool MotionVectors::recordDebug(VkCommandBuffer cb, VkImageView target, VkFormat fmt, uint32_t w, uint32_t h) {
     if (!impl_ || !impl_->recorded || impl_->debugFailed || target == VK_NULL_HANDLE || w < 64 || h < 64) return false;
     auto& s = *impl_;
     s.recorded = false;
     if (s.debugTarget != target || !s.debugPipeline) {
-        if (!s.initDebug(target, w, h)) { s.debugFailed = true; return false; }
+        if (!s.initDebug(target, fmt, w, h)) { s.debugFailed = true; return false; }
     }
     MC2_VK_GPU_SCOPE(timer, cb, "VKIsl.Present.MotionVectorsDebug");
     // LOAD pass with no layout transition: chain against the previous writer of the present image and its later readers explicitly.

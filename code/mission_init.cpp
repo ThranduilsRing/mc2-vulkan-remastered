@@ -290,6 +290,7 @@ void Mission::initGameSystemRanges(MissionInitFrame& f) {
 	result = gameSystemFile->readIdFloat("BaseSensorRange",baseSensorRange);
 	MC2_VERIFY(result == NO_ERR, "Mission::init: [General] missing BaseSensorRange");
 
+	for (int i = 0; i < 256; ++i) visualRangeTable[i] = 0;
 	result = gameSystemFile->readIdLongArray("VisualRangeTable",visualRangeTable,256);
 	MC2_VERIFY(result == NO_ERR, "Mission::init: [General] missing VisualRangeTable");
 
@@ -1148,6 +1149,14 @@ void Mission::init (mc2::czstring missionName, MissionLoadType loadType, long dr
 	{ ZoneScopedN("init.preloadTickSpawnTypes"); MC2_LOAD_SCOPE("init.preloadTickSpawnTypes"); ObjectManager->preloadTickSpawnTypes(); }   // G7: the overlap worker must never load an object type
 	{ ZoneScopedN("init.initGpuAndLighting"); MC2_LOAD_SCOPE("init.initGpuAndLighting"); initGpuAndLighting(); }
 	{ ZoneScopedN("init.initSpawnActors"); MC2_LOAD_SCOPE("init.initSpawnActors"); initSpawnActors(loadType); }
+	for (unsigned long i = 1; i <= f.numWarriors; ++i) {
+		const int target = f.escortTarget[i];
+		if (!target) continue;
+		auto* escort = MechWarrior::warriorList[i];
+		auto* pilot = MechWarrior::warriorList[target];
+		if (escort && escort->getBrainRuntime() && pilot && pilot->getVehicle())
+			escort->getBrainRuntime()->escortTargetWID = pilot->getVehicle()->getWatchID();
+	}
 	{ ZoneScopedN("init.initTerrainObjectsLoad"); MC2_LOAD_SCOPE("init.initTerrainObjectsLoad"); initTerrainObjectsLoad(commandersToLoad, f); }
 	graphics::pump_loading_events();
 	{ ZoneScopedN("init.initDisableAndObjectives"); MC2_LOAD_SCOPE("init.initDisableAndObjectives"); initDisableAndObjectives(f); }

@@ -124,6 +124,16 @@ TEST_CASE("precook: an emitted blob packed into mods/<id>/precooked.mc2pc loads 
     CHECK(e.mtime == mtimeOf(source));
     writeBytes(e.pack, packBytes({e.item()}));
 
+    SUBCASE("another mod with the same relative source and settings cannot overwrite this blob") {
+        fs::create_directories("mods/other/data");
+        writeText("mods/other/data/x.tgl", "xyz");
+        auto other = sample();
+        other.nodes[0].vertices[2].position.x += 1;
+        setPrecookEmitDir((s.dir / "emit").string());
+        REQUIRE(cook(other, "mods/other/data/x.tgl"));
+        setPrecookEmitDir("");
+        CHECK(emitOne(s.dir / "emit").blob == e.blob);
+    }
     SUBCASE("hit: decoded asset equals the cooked one and cook() skips it") {
         Asset loaded;
         loaded.parameters = "axis:2";

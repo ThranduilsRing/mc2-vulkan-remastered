@@ -536,6 +536,9 @@ TEST_CASE("ABLSave/tagged values restore static variables and completed orders")
         auto* module = new ABLModule;
         REQUIRE(module->init(handle) == ABL_NO_ERR);
         module->execute();
+        auto* log = UserFile::files[1];
+        std::strcpy(log->fileName, "resume.log");
+        log->inUse = true;
         image = saveEnvironment("resume.sav", true);
         module->execute();
         expected = countsOf(*module);
@@ -546,6 +549,10 @@ TEST_CASE("ABLSave/tagged values restore static variables and completed orders")
         fixture.sources["resume.abl"] = kResumeModule;
         auto* module = loadEnvironment(fixture, image, true);
         REQUIRE(module != nullptr);
+        REQUIRE_FALSE(ABLi_environmentLoadFailed());
+        CHECK(UserFile::getNewFile() == UserFile::files[0]);
+        CHECK(UserFile::files[1]->inUse);
+        CHECK(std::string(UserFile::files[1]->fileName) == "resume.log");
         module->execute();
         const auto actual = countsOf(*module);
         CHECK(actual.first == expected.first);
@@ -637,6 +644,36 @@ TEST_CASE("ABLSave/legacy counts and marker stop even when fatal returns") {
     CHECK(ABLi_environmentLoadFailed());
     CHECK(NumModules == 0);
     file.close();
+}
+
+TEST_CASE("ABLSave/legacy eternal and static reads that come up short fail the load") {
+    const char* script = "module values;\nvar\neternal integer[3] retained;\n"
+        "static integer[3] local;\ncode\nendmodule.\n";
+    std::string image;
+    {
+        CompileFixture fixture(true);
+        fixture.sources["values.abl"] = script;
+        const int handle = ABLi_preProcess("values.abl");
+        REQUIRE(handle >= 0);
+        auto* module = new ABLModule;
+        REQUIRE(module->init(handle) == ABL_NO_ERR);
+        image = saveEnvironment("values.sav", false);
+        delete module;
+    }
+    bool shortEternal = false, shortStatic = false;
+    for (size_t n = 0; n < image.size(); ++n) {
+        CompileFixture fixture(true);
+        fixture.sources["values.abl"] = script;
+        fixture.sources["cut.sav"] = image.substr(0, n);
+        ABLFile file;
+        REQUIRE(file.open("cut.sav") == 0);
+        CHECK_NOTHROW(ABLi_loadEnvironment(&file, true, false));
+        shortEternal = shortEternal || fixture.fatalMessage.find("legacy eternal") != std::string::npos;
+        if (fixture.fatalMessage.find("staticData") != std::string::npos) { shortStatic = true; CHECK(ABLi_environmentLoadFailed()); }   // red on base: it went on
+        file.close();
+    }
+    CHECK(shortEternal);
+    CHECK(shortStatic);
 }
 
 TEST_CASE("ABLSave/corrupt value records stop with a returning fatal callback") {
@@ -1641,6 +1678,29 @@ TEST_CASE("OrderEquality/a repeated move request keeps its route, a changed dest
     planner.moveParams.wayPath.mode[0] = TRAVEL_MODE_FAST;
     CHECK(planner.repeatsMoveRequest(run, goal, none));
     CHECK_FALSE(planner.repeatsMoveRequest(request, goal, none));    // run to walk
+}
+
+TEST_CASE("OrderEquality/object orders that differ in travel speed or movement flags are different orders") {
+    const auto make = [](TacticalOrderCode code) {
+        ::TacticalOrder o;
+        o.init(ORDER_ORIGIN_COMMANDER, code, false);
+        o.moveParams.wayPath.mode[0] = TRAVEL_MODE_SLOW;
+        return o;
+    };
+    ::TacticalOrder a = make(TACTICAL_ORDER_MOVETO_OBJECT), b = make(TACTICAL_ORDER_MOVETO_OBJECT);
+    CHECK(a.equals(&b));
+    b.moveParams.wayPath.mode[0] = TRAVEL_MODE_FAST;
+    CHECK_FALSE(a.equals(&b));
+    b = make(TACTICAL_ORDER_MOVETO_OBJECT); b.moveParams.faceObject = !a.moveParams.faceObject;
+    CHECK_FALSE(a.equals(&b));
+    b = make(TACTICAL_ORDER_MOVETO_OBJECT); b.moveParams.jump = !a.moveParams.jump;
+    CHECK_FALSE(a.equals(&b));
+    b = make(TACTICAL_ORDER_MOVETO_OBJECT); b.moveParams.keepMoving = !a.moveParams.keepMoving;
+    CHECK_FALSE(a.equals(&b));
+    a = make(TACTICAL_ORDER_ATTACK_OBJECT); b = make(TACTICAL_ORDER_ATTACK_OBJECT);
+    CHECK(a.equals(&b));
+    b.moveParams.wayPath.mode[0] = TRAVEL_MODE_FAST;                 // walk vs run on the same target
+    CHECK_FALSE(a.equals(&b));
 }
 
 TEST_CASE("TacticSelect/stored percentage attributes map monotonically to the 0..10 rating") {

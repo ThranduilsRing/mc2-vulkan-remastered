@@ -28,6 +28,8 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <filesystem>
+#include <nlohmann/json.hpp>
 
 namespace EditorModProject
 {
@@ -131,16 +133,9 @@ bool WriteFileText(const char* path, const std::string& text)
 
 std::string JsonGetString(const std::string& json, const char* key)
 {
-	std::string needle = std::string("\"") + key + "\"";
-	size_t pos = json.find(needle);
-	if (pos == std::string::npos) return std::string();
-	const char* p = json.c_str() + pos + needle.size();
-	while (*p == ' ' || *p == ':' || *p == '\t' || *p == '\r' || *p == '\n') p++;
-	if (*p != '"') return std::string();
-	p++;
-	const char* end = strchr(p, '"');
-	if (!end) return std::string();
-	return std::string(p, (size_t)(end - p));
+	const auto doc = nlohmann::json::parse(json, nullptr, false);
+	const auto it = doc.find(key);
+	return it != doc.end() && it->is_string() ? it->get<std::string>() : std::string();
 }
 
 std::vector<std::string> JsonGetStringArray(const std::string& json, const char* key)
@@ -238,7 +233,8 @@ void Bind(const std::string& rootAbs, const std::string& id, const std::string& 
 	s_saveDir = rootAbs + "\\data\\missions";
 
 	// Mount the mod for asset loading (pre-load selector; takes effect on next mission load).
-	ModPicker::Activate(id.c_str());
+	const auto parent = std::filesystem::path(rootAbs).parent_path().string();
+	ModPicker::Activate(id.c_str(), parent.c_str());
 
 	WritePointer(rootAbs);
 	WriteEditorJson(rootAbs, id, version);
@@ -290,6 +286,11 @@ bool Open(const char* folder, bool offerCreate)
 		std::string js = ReadFileText(jsonPath.c_str());
 		std::string jid = JsonGetString(js, "id");
 		if (!jid.empty()) id = jid;          // honor explicit id over folder name
+		if (_stricmp(id.c_str(), LastComponent(rootAbs).c_str()) != 0)
+		{
+			snprintf(s_status, sizeof(s_status), "Project folder must match manifest id '%s'.", id.c_str());
+			return false;
+		}
 		name    = JsonGetString(js, "name");
 		version = JsonGetString(js, "version");
 		deps    = JsonGetStringArray(js, "dependencies");
@@ -392,11 +393,11 @@ bool ImportMission(const char* srcPakPath, bool overwriteOk, std::string* outImp
 	std::string destDir = s_root + "\\data\\missions";
 	MakeDirTree(destDir);
 
-	// Sibling set: .pak (required), .fit (required if present), _purchase.fit (optional).
+	// A mission requires both the pack and its definition.
 	struct Sib { std::string srcName; std::string dstName; bool optional; };
 	std::vector<Sib> sibs;
 	sibs.push_back({ std::string(stem) + ".pak",          std::string(stem) + ".pak",          false });
-	sibs.push_back({ std::string(stem) + ".fit",          std::string(stem) + ".fit",          true  });
+	sibs.push_back({ std::string(stem) + ".fit",          std::string(stem) + ".fit",          false });
 	sibs.push_back({ std::string(stem) + "_purchase.fit", std::string(stem) + "_purchase.fit", true  });
 
 	// First pass: existence + overwrite check.
@@ -404,7 +405,11 @@ bool ImportMission(const char* srcPakPath, bool overwriteOk, std::string* outImp
 	{
 		std::string s = srcDir + "\\" + sb.srcName;
 		if (!FileExists(s.c_str()))
-			continue;  // optional sibling absent -> skip; .pak presence already verified above
+		{
+			if (sb.optional) continue;
+			snprintf(s_status, sizeof(s_status), "Import Mission: missing '%s'.", s.c_str());
+			return false;
+		}
 		std::string d = destDir + "\\" + sb.dstName;
 		if (FileExists(d.c_str()) && !overwriteOk)
 		{
@@ -446,6 +451,8 @@ bool ImportMission(const char* srcPakPath, bool overwriteOk, std::string* outImp
 
 void Close()
 {
+	WritePointer("");
+	ModPicker::Activate("");
 	s_active = false;
 	s_root.clear();
 	s_id.clear();
@@ -570,7 +577,8 @@ void Draw()
 	if (ImGui::Button("Import Mission into Project...", ImVec2(-1.f, 0.f)))
 	{
 		std::string srcPak = PickPakFile();
-		if (!srcPak.empty())
+		if (!srcPak.empty() && EditorInterface::instance() &&
+			EditorInterface::instance()->PromptAndSaveIfNecessary() != IDCANCEL)
 		{
 			s_pendingImportPak = srcPak;
 			// First attempt without overwrite: ImportMission reports a conflict if any

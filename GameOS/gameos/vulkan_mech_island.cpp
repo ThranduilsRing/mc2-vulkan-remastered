@@ -764,6 +764,10 @@ bool upload_geometry_once(MechIsland* s) {
                 const VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT | VK_ACCESS_SHADER_READ_BIT};
                 vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
             });
+            if (!uctx.flushUploads().gfx) {
+                s->vbo.reset(); s->ibo.reset();
+                return false;
+            }
             s->geomGen = feed.geomGen; s->vboBytes = feed.vboBytes; s->vertexStride = feed.vertexStride;
             g_health.geomVerts = static_cast<unsigned long>((feed.vboBytes / (feed.vertexStride ? feed.vertexStride : 1))); s->geomUploaded = true;
             mc2vk::bumpDescEpoch();
@@ -1380,6 +1384,7 @@ bool record_mech_preview(MechIsland* s, VkCommandBuffer cb, const Mc2MechFrameFe
             vkCmdSetScissor(cb, 0, 1, &bsc);
         }
         mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->backdropPipe.get());
+        dctx.textures().table().bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->playout.get(), 2);
         vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->playout.get(), 0, 1, &s->frameSets[par], 6, dynOffsets);
         vkCmdDraw(cb, 3, 1, 0, 0);
         vkCmdSetViewport(cb, 0, 1, &vp);
@@ -1483,6 +1488,13 @@ static int mech_preview_flush_impl(void* colorView, void* normalView, void* dept
     s->materialReady = false;
     for (uint32_t r=0; r<feed.runCount; ++r)
         if (feed.runs[r].indexCount && feed.runs[r].instanceCount) materials[r] = resolve_run(s, feed.runs[r], par);
+    // Backdrop hall picture: its table slot only once the image is resident (slot 0 = the shader draws the formula).
+    uint32_t hallSlot = 0;
+    if (auto& residency = rctx.textures(); RenderCore::isUiTextureId(q.backdropTex) && residency.ready(RenderCore::uiTextureHandle(q.backdropTex)))
+        if (auto ref = residency.retain(RenderCore::uiTextureHandle(q.backdropTex))) {
+            hallSlot = residency.table().resolve(residency.slot(ref.get()));
+            s->frameTextures[par].push_back(std::move(ref));
+        }
 
     { MechFrameUBO u{};
       std::memcpy(u.worldToClipGL, q.worldToClipGL, sizeof(u.worldToClipGL));
@@ -1502,6 +1514,10 @@ static int mech_preview_flush_impl(void* colorView, void* normalView, void* dept
           u.poolF[2] = 0.30f * q.groundH / bw;
           u.poolF[3] = 0.045f * q.groundH / bh;
       }
+      // mech_backdrop.frag: hall picture slot, the panel box's pixel aspect (w/h) and feet row (uv) for the cover fit; no other preview shader reads .xyz.
+      u.fogColorRGB[0] = static_cast<float>(hallSlot);
+      u.fogColorRGB[1] = bh > 0 && h > 0 ? (bw * static_cast<float>(w) / 800.0f) / (bh * static_cast<float>(h) / 600.0f) : 1.0f;
+      u.fogColorRGB[2] = q.floorY > 0.0f && bh > 0 ? std::clamp((q.floorY - by) / bh, 0.5f, 0.97f) : 0.85f;
       if (q.floorY > 0.0f && bh > 0)
           u.shadeC[2] = std::min((q.floorY - by) / bh - 0.035f, 0.93f);   // backdrop wall/floor line (uv, y down), just above the feet
       for (int k = 0; k < 4; ++k) u.cameraWorldPos[k] = q.cameraWorldPos[k];

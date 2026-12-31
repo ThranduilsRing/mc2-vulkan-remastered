@@ -215,8 +215,8 @@ void ObjectivesDlg::OnObjectivesAddButton()
 	} else {
 		if (true == result) {
 			m_ModifiedObjectives.entries.push_back(pNewObjective);
-			m_List.SetCurSel(m_List.GetCount() - 1);
 			syncObjectivesListWithListBox(&m_ModifiedObjectives, &m_List);
+			m_List.SetCurSel(m_List.GetCount() - 1);
 			nSelectionIndex = m_List.GetCurSel();
 		} else {
 			delete pNewObjective; pNewObjective = 0;
@@ -331,8 +331,8 @@ void ObjectivesDlg::OnObjectivesAddFromTemplateButton()
 	} else {
 		if (true == result) {
 			m_ModifiedObjectives.entries.push_back(pNewObjective);
-			m_List.SetCurSel(m_List.GetCount() - 1);
 			syncObjectivesListWithListBox(&m_ModifiedObjectives, &m_List);
+			m_List.SetCurSel(m_List.GetCount() - 1);
 			nSelectionIndex = m_List.GetCurSel();
 		} else {
 			delete pNewObjective; pNewObjective = 0;

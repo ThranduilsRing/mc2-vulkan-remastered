@@ -64,6 +64,7 @@ class MechLabScreen;
 
 void initABL (void);
 void closeABL (void);
+extern ModuleEntryPtr ModuleRegistry;	// null once closeABL has run
 
 //Tutorial
 // Please save these two flags with the saveGames!!
@@ -437,14 +438,8 @@ enum class SoakCheckState : int
 	RETURN_TO_BAY   = 5,  // returning to [2][1] so normal advance fires
 };
 
-void MissionBegin::begin()
+void MissionBegin::loadTutorial()
 {
-	ZoneScopedN("MissionBegin::begin");
-	bReadyToLoad = 0;
-	{ ZoneScopedN("MissionBegin::begin initABL");
-	initABL();
-	}
-
 	//-----------------------------------------------
 	// Tutorial Data
 	animationRunning = false;
@@ -494,6 +489,16 @@ void MissionBegin::begin()
 		brainfile.empty() ? "(none)" : brainfile.c_str(),
 		mc2::fmt::as_i32((logisticsBrain != nullptr) ? 1 : 0));
 	fflush(stdout);
+}
+
+void MissionBegin::begin()
+{
+	ZoneScopedN("MissionBegin::begin");
+	bReadyToLoad = 0;
+	{ ZoneScopedN("MissionBegin::begin initABL");
+	initABL();
+	}
+	loadTutorial();
 
 	//---------------------------------------------
 	DWORD localRenderer = prefs.renderer;
@@ -561,6 +566,8 @@ void MissionBegin::begin()
 				curScreenY = 1;
 				screens[3][1] = singlePlayerScreens[0][1].get();
 			}
+			else
+				curScreenX = 4;
 		}
 
 		if ( screens[curScreenX][curScreenY] )
@@ -849,9 +856,9 @@ long MissionBegin::getCurrentScreenId()
 		inMechLab = true;
 
 	if ((screenId != 20) && inPurchase)
-		FirstTimePurchase = false;
-	else if ((screenId != 22) && inMechLab)
-		FirstTimeMechLab = false;
+		FirstTimePurchase = inPurchase = false;
+	if ((screenId != 22) && inMechLab)
+		FirstTimeMechLab = inMechLab = false;
 
 	if ((screenId == 20) && !FirstTimePurchase)
 		screenId = 0;
@@ -923,6 +930,10 @@ bool MissionBegin::updateSplash() {
 				LogisticsScreen*		pCurScreen = currentScreen();
 				if ( pCurScreen )
 					pCurScreen->end();
+				// closing a finished campaign closed ABL; the tutorial brain needs a live environment
+				if ( !ModuleRegistry )
+					initABL();
+				loadTutorial();
 				fillSoloGrid();
 				if ( LogisticsData::instance->skipLogistics() )
 				{

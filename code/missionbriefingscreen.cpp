@@ -27,8 +27,11 @@
 #include"chatwindow.h"
 #include"gamesound.h"
 #include "mc2fmt.h"
+#include "imgui.h"
+#include "campaign_shell.h"
 #include "mission_init_caps.h"
 #include "loading_detail.h"
+#include "../mclib/vfs.h"
 
 
 constexpr int MAP_INDEX = 32;
@@ -41,6 +44,20 @@ constexpr float kObjectiveModelBoost = 2.3f;
 
 
 namespace {
+constexpr unsigned long kActiveObjectiveColor = 0xffffb04a;
+// Spaces as wide as the active goal's "> " mark in the list's face, so a goal without the mark lines up with the one that has it.
+std::string objectiveMarkPad()
+{
+	constexpr int px = 16;
+	if ( auto* font = static_cast<ImFont*>( GuiRuntime::FindUiFont( "agency", px ) ) )
+	{
+		const float mark = font->CalcTextSizeA( static_cast<float>( px ), FLT_MAX, 0.f, "> " ).x;
+		const float space = font->CalcTextSizeA( static_cast<float>( px ), FLT_MAX, 0.f, " " ).x;
+		if ( space > 0.f )
+			return std::string( static_cast<std::size_t>( std::max( 1L, std::lround( mark / space ) ) ), ' ' );
+	}
+	return "  ";
+}
 // Legacy briefing strings embed font-control backslashes and use '/' as a hard line
 // break; strip the '\' and turn '/' into newlines (mirrors mechlopedia's cleanLegacyDescription).
 std::string cleanBriefingText( const char* text )
@@ -206,10 +223,10 @@ void MissionBriefingScreen::render(int xOffset, int yOffset )
 		if (clipped) GuiRuntime::PopUiClipRect();
 	}
 
-	// Re-sync objective line colours each frame so the auto-cycling selection (which
-	// recolours the hidden listbox items) shows in the defs GuiList.
+	// Re-sync objective rows each frame so the auto-cycling selection's mark and
+	// colour show in the defs GuiList.
 	if ( activeTab == 0 )
-		syncObjectivesToDefs( false );
+		syncObjectivesToDefs( true );
 	if ( briefingTabs.any() && xOffset == 0 && yOffset == 0 )
 		drawBriefingTabs();
 
@@ -239,6 +256,33 @@ void MissionBriefingScreen::render(int xOffset, int yOffset )
 				// Position (display space, centred) = also the click hit-box.
 				objectiveButtons[i]->moveTo( static_cast<long>(( px - ms / 2.f )), static_cast<long>(( py - ms / 2.f )) );
 				objectiveButtons[i]->resize( ms, ms );
+			}
+			// Keep each objective inside its own button: separate a nearby pair when the new box fits the map and clears the others.
+			for ( int i = 0; i < MAX_OBJECTIVES; ++i )
+			{
+				auto* b = objectiveButtons[i].get();
+				if ( !b || objMarkerFx[i] < 0.f ) continue;
+				const long x = b->globalX(), y = b->globalY();
+				for ( int j = 0; j < i; ++j )
+				{
+					const auto* a = objectiveButtons[j].get();
+					if ( !a || objMarkerFx[j] < 0.f ) continue;
+					const long dx = x - a->globalX(), dy = y - a->globalY();
+					const long gap = ms + 2 - std::max( std::abs( dx ), std::abs( dy ) );
+					if ( gap <= 2 || gap >= ms / 2 ) continue;
+					long nx = x, ny = y;
+					if ( std::abs( dx ) >= std::abs( dy ) ) nx += dx < 0 ? -gap : gap;
+					else ny += dy < 0 ? -gap : gap;
+					if ( nx < mx || ny < my || nx + ms > mx + mw || ny + ms > my + mh ) continue;
+					bool clear = MPlayer || dropZoneFx < 0.f ||
+					             std::abs( nx + ms / 2.f - ( mx + dropZoneFx * mw ) ) > ms + 1 ||
+					             std::abs( ny + ms / 2.f - ( my + dropZoneFy * mh ) ) > ms + 1;
+					for ( int k = 0; k < MAX_OBJECTIVES; ++k )
+						if ( const auto* c = objectiveButtons[k].get(); c && k != i && objMarkerFx[k] >= 0.f &&
+						     std::abs( nx - c->globalX() ) <= ms && std::abs( ny - c->globalY() ) <= ms )
+							clear = false;
+					if ( clear ) { b->moveTo( nx, ny ); break; }
+				}
 			}
 			if ( !MPlayer && dropZoneFx >= 0.f )
 			{
@@ -315,7 +359,7 @@ void MissionBriefingScreen::update()
 		bClicked = true;
 		for ( int i = 0; i < MAX_OBJECTIVES; i++ )
 		{
-			if ( objectiveButtons[i] &&
+			if ( objectiveButtons[i] && objectiveButtons[i]->isShowing() && objMarkerFx[i] >= 0.f &&
 				objectiveButtons[i]->pointInside( static_cast<long>( screenMouse.x ), static_cast<long>( screenMouse.y ) ) )
 			{
 				// find the item that has this objective
@@ -374,10 +418,10 @@ void MissionBriefingScreen::update()
 				statics[35].showGUIWindow( true );
 			}
 
-			missionListBox.GetItem( selItem )->setColor( 0xffff0000 );
+			missionListBox.GetItem( selItem )->setColor( kActiveObjectiveColor );
 
 			if ( objectiveButtons[ID] )
-				objectiveButtons[ID]->setColor( 0xffff0000 );
+				objectiveButtons[ID]->setColor( kActiveObjectiveColor );
 		}
 
 
@@ -401,23 +445,19 @@ void MissionBriefingScreen::update()
 		selItem++;
 		restartTour = false;
 
-		// wrap if necessary
-		if ( selItem >= missionListBox.GetItemCount() )
-			selItem = 0;
-
-		// find next viable item
-		while( true )
+		const long rows = missionListBox.GetItemCount();
+		long next = selItem;
+		selItem = -1;
+		for ( long left = rows; left > 0; --left )
 		{
-			if ( selItem >= missionListBox.GetItemCount() )
+			if ( next >= rows )
+				next = 0;
+			if ( missionListBox.GetItem(next)->getID() != -1 )
 			{
-				selItem = -1;
+				selItem = next;
 				break;
 			}
-			else if ( missionListBox.GetItem(selItem)->getID() == -1 )
-				selItem++;
-
-			else
-				break;
+			++next;
 		}
 
 		missionListBox.SelectItem( selItem );
@@ -431,9 +471,9 @@ void MissionBriefingScreen::update()
 			int ID = missionListBox.GetItem(selItem)->getID();
 			if ( ID != -1 )
 			{
-				missionListBox.GetItem( selItem )->setColor( 0xffff0000 );
+				missionListBox.GetItem( selItem )->setColor( kActiveObjectiveColor );
 				if ( objectiveButtons[ID] )
-					objectiveButtons[ID]->setColor( 0xffff0000 );
+					objectiveButtons[ID]->setColor( kActiveObjectiveColor );
 				camera.setObject( objectiveModels[ID].c_str(), modelTypes[ID], modelColors[ID][0],
 					modelColors[ID][1], modelColors[ID][2]);
 				camera.setScale( modelScales[ID] * kObjectiveModelBoost );
@@ -487,6 +527,12 @@ static long previewTextureFromImage( std::string_view imagePath, bool generated 
 	const std::string path( imagePath );
 	if ( generated )
 	{
+		static auto seen = mc2::vfs::generation();
+		if ( const auto current = mc2::vfs::generation(); current != seen )
+		{
+			generatedCache.clear();
+			seen = current;
+		}
 		if ( generatedCache.contains( path ) )
 			return mc2::textures::fromPixels( generatedCache.at( path ).data(), gos_Texture_Solid, 0, 256 );
 	}
@@ -721,9 +767,6 @@ void MissionBriefingScreen::begin()
 	if ( NO_ERR == fitFile.seekBlock( "TacMap" ) ) fitFile.readIdLong( "Rotate45", turned );
 	mapTurned = turned == 1;
 
-	// put initial divider in list box
-	addItem(IDS_MN_DIVIDER, 0xff005392, -1);
-
 	fitFile.seekBlock( "MissionSettings" );
 
 	long result = fitFile.seekBlock( "MissionSettings" );
@@ -747,8 +790,6 @@ void MissionBriefingScreen::begin()
 
 	}
 
-	addItem(IDS_MN_DIVIDER, 0xff005392, -1);
-	addItem( IDS_MN_MISSION_OBJECTIVES, 0xff005392, -1 );
 	addItem(IDS_MN_DIVIDER, 0xff005392, -1);
 
 	// put in primary objectives
@@ -817,9 +858,10 @@ void MissionBriefingScreen::begin()
 					modelScales[count] = pObjective->ModelScale();
 
 					count++;
-					buttonCount++;
 				}
 			}
+			if ( pObjective->Priority() == j )
+				buttonCount++;
 			i++;
 		}
 	}
@@ -879,11 +921,15 @@ void MissionBriefingScreen::begin()
 	// auto-cycle highlight logic reads its items) but move it off-screen so the legacy
 	// aListBox doesn't render over the defs list.
 	syncObjectivesToDefs( true );
+	setDefsListKeyboard( "game.mcl_mn.list.mission_objectives", false, true );
 	missionListBox.moveTo( -9000, -9000 );
 
 	int RP = LogisticsData::instance->getCBills();
 	char text[32];
-	mc2::fmt::to_buf( text, "{:d} ", mc2::fmt::as_i32(RP) );
+	{
+		const std::string money = mc2::shell::grouped( std::to_string( RP ) ) + " ";
+		mc2::fmt::to_buf( text, "{}", money.c_str() );
+	}
 	textObjects[RP_INDEX].setText( text );
 	setDefsElementText( "game.mcl_mn.text.cbills_text", text );
 
@@ -951,12 +997,17 @@ void MissionBriefingScreen::syncObjectivesToDefs( bool setItems )
 {
 	std::vector<std::string>  objLines;
 	std::vector<unsigned int> objColors;
+	const long selected = missionListBox.GetSelectedItem();
 	for ( long i = 0; i < missionListBox.GetItemCount(); ++i )
 	{
 		aTextListItem* pItem = static_cast<aTextListItem*>(missionListBox.GetItem( i ));
 		if ( !pItem ) continue;
-		const std::string  clean = cleanBriefingText( pItem->getText() );
-		const unsigned int color = static_cast<unsigned int>(pItem->getColor());
+		const bool active = i == selected && pItem->getID() >= 0;
+		std::string clean = cleanBriefingText( pItem->getText() );
+		// every goal keeps one indent: the mark has a column of its own, and the goals without it stand on spaces of the same width
+		if ( pItem->getID() >= 0 )
+			clean = ( active ? std::string( "> " ) : objectiveMarkPad() ) + clean;
+		const unsigned int color = active ? static_cast<unsigned int>(kActiveObjectiveColor) : static_cast<unsigned int>(pItem->getColor());
 		// BRIEFING-WRAP-1: wrap with the defs GuiList's OWN pixel metrics (same
 		// font/size/row width the renderer uses) so each pushed line is exactly
 		// one visual line. The old fixed 88-char wrap produced lines wider than

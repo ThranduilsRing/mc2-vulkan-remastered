@@ -15,6 +15,8 @@ LogisticsMechDisplay.cpp			: Implementation of the LogisticsMechDisplay componen
 #include "mc2str.h"
 #include "mc2_czstring.h"
 #include "bounded_text.h"
+#include "logistics_ui_guards.h"
+#include "logisticsvariant.h"
 
 LogisticsMechDisplay::LogisticsMechDisplay(  )
 {
@@ -128,6 +130,37 @@ int	LogisticsMechDisplay::init( )
 
 //-------------------------------------------------------------------------------------------------
 
+// Armour and speed of the 'Mech on show; with a comparison 'Mech the change to it follows, e.g. "300 (+40)".
+void LogisticsMechDisplay::showArmorAndSpeed()
+{
+	if ( !pCurMech )
+		return;
+	const LogisticsVariant* shown = pCurMech->getVariant();
+	const bool compare = pCompareVariant && pCompareVariant != shown;
+	std::string armor = std::to_string( pCurMech->getArmor() );
+	const int speed = pCurMech->getDisplaySpeed().value_or(-1);
+	std::string speedText = std::to_string( speed );
+	if ( compare )
+	{
+		armor += " (" + mc2::logistics_ui::signedDelta( pCurMech->getArmor() - pCompareVariant->getArmor() ) + ")";
+		const auto other = pCompareVariant->getDisplaySpeed();
+		if ( speed >= 0 && other )
+			speedText += " (" + mc2::logistics_ui::signedDelta( speed - *other ) + ")";
+	}
+	textObjects[4].setText( armor.c_str() );
+	setDefsElementText( "game.mcl_mechinfo.text.for_mech_armor", armor );
+	textObjects[5].setText( speedText.c_str() );
+	setDefsElementText( "game.mcl_mechinfo.text.for_mech_speed", speedText );
+}
+
+void LogisticsMechDisplay::setCompareVariant( const LogisticsVariant* pVariant )
+{
+	if ( pVariant == pCompareVariant )
+		return;
+	pCompareVariant = pVariant;
+	showArmorAndSpeed();
+}
+
 void LogisticsMechDisplay::setMech( LogisticsMech* pMech, bool bFromLB )
 {
 		if ( pMech != pCurMech )
@@ -157,13 +190,7 @@ void LogisticsMechDisplay::setMech( LogisticsMech* pMech, bool bFromLB )
 				cLoadString( rangeID, rangeBuf, sizeof( rangeBuf ) - 1 );
 				setDefsElementText( "game.mcl_mechinfo.text.for_mech_range", rangeBuf );
 
-				mc2::fmt::to_buf(text, "{:d}", mc2::fmt::as_i32(pCurMech->getArmor()));
-				textObjects[4].setText( text );
-				setDefsElementText( "game.mcl_mechinfo.text.for_mech_armor", text );
-
-				mc2::fmt::to_buf(text, "{:d}", mc2::fmt::as_i32(pCurMech->getDisplaySpeed().value_or(-1)));
-				textObjects[5].setText( text );
-				setDefsElementText( "game.mcl_mechinfo.text.for_mech_speed", text );
+				showArmorAndSpeed();
 
 				mc2::fmt::to_buf(text, "{:d}", mc2::fmt::as_i32(pCurMech->getJumpRange() * 25));
 				textObjects[6].setText( text );
@@ -181,7 +208,7 @@ void LogisticsMechDisplay::setMech( LogisticsMech* pMech, bool bFromLB )
 					mechCamera.setMech(mc2::str::file_stem(pMech->getFileName()).c_str(), prefs.baseColor, prefs.highlightColor, prefs.highlightColor);
 				mechCamera.setScale( pMech->getVariant()->getChassis()->getScale() );
 				if ( mechCamera.hasObject() )
-					mechCamera.setFramedPose( 0.9f, -35.f, 15.f );	// the mech bay's fit-to-panel framing: any chassis is centred, never clipped
+					mechCamera.setFramedPose( 0.8f, -35.f, 15.f );	// 80% of the panel height like the campaign shell: the animation never cuts a foot
 
 				componentListBox.setMech( pCurMech->getVariant() );
 				syncWeaponLoadout( this, componentListBox, "game.mcl_mechinfo.list.loadout" );

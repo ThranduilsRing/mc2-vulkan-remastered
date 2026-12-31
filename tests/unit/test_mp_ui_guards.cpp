@@ -158,14 +158,21 @@ TEST_CASE("session insertion is stable and compares ASCII text")
     CHECK(insertSessionBefore("2/8", "10/8", true));
     CHECK(insertSessionBefore("10/8", "2/8", false));
 }
-TEST_CASE("map stem keeps extension matching quirks")
+TEST_CASE("map stem removes only a final case-insensitive .fit")
 {
     const char* input[] = {"mc2_01", "mc2_01.fit", "MC2_01.FIT", "mc2_01.Fit", "a.fit.fit", "a.fitted", "A.FIT.fit", ".fit"};
-    const char* output[] = {"mc2_01", "mc2_01", "MC2_01", "mc2_01.Fit", "a", "a", "A.FIT", ""};
+    const char* output[] = {"mc2_01", "mc2_01", "MC2_01", "mc2_01", "a.fit", "a.fitted", "A.FIT", ""};
     for (int i = 0; i < 8; ++i) CHECK(mapStem(input[i]) == output[i]);
 }
 TEST_CASE("multiplayer directories include their trailing separator")
 {
     CHECK(multiplayerFolder("transcripts", "/") == "data/multiplayer/transcripts/");
     CHECK(multiplayerFolder("insignia", "\\") == "data\\multiplayer\\insignia\\");
+}
+TEST_CASE("solo mission page drops multiplayer wording")
+{
+    const auto cpp = source("code/mploadmap.cpp");
+    CHECK(has(cpp, "setDefsElementText( kMpMainHeaderKey, \"SOLO MISSION\" );"));
+    CHECK(has(cpp, "setDefsElementVisible( kMpMaxPlayersKey, !bIsSingle );"));
+    CHECK(has(cpp, "mc2::str::iequals( b, trim( title ) )"));
 }

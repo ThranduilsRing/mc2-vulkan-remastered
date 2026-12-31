@@ -51,7 +51,8 @@ bool LogisticsData::settleWeaponSupply(LogisticsVariant* target, bool commit) {
 	for (const auto& [id, count] : weaponCounts(oldVariant)) delta[id] -= count;
 	for (const auto& [id, count] : delta) {
 		auto component = getComponent(static_cast<int>(id));
-		if (component && !component->get().isAvailable() && count > missionInfo->weaponSupply.spare[id]) return false;
+		const auto& spare = missionInfo->weaponSupply.spare;
+		if (component && !component->get().isAvailable() && count > (spare.contains(id) ? spare.at(id) : 0)) return false;
 	}
 	if (!missionInfo->weaponSupply.allows(cap, delta)) return false;
 	if (commit) missionInfo->weaponSupply.settle(delta);

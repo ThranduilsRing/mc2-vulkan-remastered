@@ -37,6 +37,7 @@ struct RenderOptions {
     bool iffShapes = false; // ACCESS-02: tactical-map shape cues: enemy blips get a diamond, neutral a bar (default OFF = stock map)
     bool remasteredBuildings = false; // bundled building art (default OFF = Classic, owner 2026-11-13); Classic leaves campaign/mod assets intact
     bool updatedTrees = false;
+    bool restoredLeaves = false;
     int menuStyle = 0; // main-menu frame and buttons: 0 Classic (default until the owner picks), 1 Remastered clean, 2 Remastered worn; applies at the next launch
     int pilotAimAssist = 0; // piloted fire: 0 Off (pure manual aim, default), 1 Lock assist (a shot whose ray strikes nothing goes at the locked target); 2 reserved (widen this range and the panel row to add it)
     int pilotCamera = 1; // piloted view on taking a mech: 0 Centered chase, 1 Over the shoulder (default), 2 Cockpit
@@ -128,6 +129,7 @@ struct RenderOptions {
     bool groundAo = true;
     // Scattered ground pebbles (small stones on open ground; the grass look is untouched). A player setting; ships OFF (owner 2026-12-11).
     bool groundPebbles = false;
+    bool groundGrass = false;   // real grass blades on grassy ground; starts on where the new trees do (prefs_io)
     // Sky + weather engine module (GameAdapters/SkyWeatherModule.h): the atmosphere (aerial perspective), volumetric cloud shadows and authored mission weather. Off = the classic frame (HDRI sky, legacy cloud shadows and rain). Ships OFF (owner 12-11: mc2_01 read too dark).
     bool skyWeather = false;
     // Bright-day sky: the overcast-mapped daylight missions (sky 4, mc2_01) use the clear-day HDRI instead of the grey-purple one (owner 12-20, "too dark for 2 PM on an island"). Night and dusk missions unchanged. Ships OFF until the owner accepts the look.
@@ -162,7 +164,8 @@ struct RenderOptions {
     int terrainLowKeep = 0;
     // Bare-rock ground look (owner 12-09, mc2_10 night): bit 1 night exposure (bright prelit ground rolled off and cooled by night), 2 aerial_grass_rock
     // material, 4 ground parallax from its height, 8 flatter tone, 16 flatter relief, 32 a gentler night exposure (same roll-off, higher knee and softer curve; wins over bit 1's curve). 0 = the earlier look. The owner picks the shipped mix.
-    int groundRockLook = 0;
+    // Earth slopes: 512 darker flanks, 1024 stony earth (data/terrain_layers/baked_earth/), 2048 side light.
+    int groundRockLook = 3584;   // the three slope bits on by default (owner 12-30); GroundRockLook=0 gives the plain slopes
     // Accessibility (the options screen's ACCESSIBILITY page, GraphicsPanelModel Section::AccessVisual / AccessControls). Every default is the
     // shipped game; each item appends its options here, one block.
     bool reduceFlashes = false; // ACCESS-07: explosion lights and additive particle flashes (explosions, muzzle fire, impacts) at 35% brightness (code/access_flash.h)
@@ -260,9 +263,10 @@ inline constexpr Option kOptions[] = {
     detail::longOpt ("CameraView",                    &RenderOptions::cameraView, 0, 2),
     detail::floatOpt("CameraFov",                     &RenderOptions::cameraFov, 0.0, 90.0),
     detail::boolOpt ("PilotHealthBar",                &RenderOptions::pilotHealthBar),
-    detail::longOpt ("GroundRockLook",                &RenderOptions::groundRockLook, 0, 255),
+    detail::longOpt ("GroundRockLook",                &RenderOptions::groundRockLook, 0, 32767),
     detail::boolOpt ("GroundAo",                      &RenderOptions::groundAo),
     detail::boolOpt ("GroundPebbles",                 &RenderOptions::groundPebbles),
+    detail::boolOpt ("GroundGrass",                   &RenderOptions::groundGrass),
     detail::boolOpt ("SkyWeather",                    &RenderOptions::skyWeather),
     detail::boolOpt ("BrightDaySky",                  &RenderOptions::brightDaySky),
     detail::boolOpt ("DaylightBoost",                 &RenderOptions::daylightBoost),
@@ -279,7 +283,8 @@ inline constexpr Option kOptions[] = {
     detail::floatOpt("TexMipBias",                    &RenderOptions::texMipBias, -1.0, 1.0),
     detail::boolOpt ("PropSpecularAA",                &RenderOptions::propSpecularAA),
     detail::floatOpt("RenderScale",                   &RenderOptions::renderScale, 0.5, 1.0),
-    detail::boolOpt ("UpdatedTrees",                  &RenderOptions::updatedTrees),
+    detail::boolOpt ("RestoredLeaves",                &RenderOptions::restoredLeaves),
+    detail::boolOpt ("UpdatedTrees",                &RenderOptions::updatedTrees),
     detail::boolOpt ("BeamLighting",                  &RenderOptions::beamLighting),
     detail::boolOpt ("AnimatedMenuPlanet",            &RenderOptions::animatedMenuPlanet),
     detail::longOpt ("MenuStyle",                     &RenderOptions::menuStyle, 0, 2),
@@ -491,6 +496,20 @@ inline int vsyncFrameCap(int missionCap, int displayHz, bool overrideSet) {
     return overrideSet || (displayHz > 0 && missionCap >= displayHz) ? 0 : missionCap;
 }
 
+// The graphics card the renderer picked, published once by the Vulkan device init (known=false before it, and in tools with no device).
+// type is the VkPhysicalDeviceType value: 0 other, 1 integrated, 2 discrete, 3 virtual, 4 CPU/software.
+struct DeviceInfo {
+    bool known = false;
+    std::string name;
+    int type = 0;
+    unsigned long long vramBytes = 0;   // device-local memory
+    bool unifiedMemory = false;         // integrated/software device, or one heap shared with the host
+    bool rayQuery = false;              // inline ray queries usable (what every RT option needs)
+    bool apple = false;                 // an Apple GPU (Metal underneath, tile-based, shared memory): the Mac tier keys on it
+    unsigned vendorId = 0;              // PCI vendor id (VkPhysicalDeviceProperties::vendorID)
+    unsigned deviceId = 0;              // PCI device id (VkPhysicalDeviceProperties::deviceID)
+};
+inline DeviceInfo g_device;
 inline unsigned long long g_deviceVramBytes = 0;
 // Resolved texture tier 0 Low .. 3 Ultra. Auto (-1) picks by VRAM; unknown VRAM or <= 512 MB is Low (the potato floor: stock resolution, no
 // overlay normal maps). Pure function of the option and g_deviceVramBytes so the harness can test it.
@@ -510,10 +529,15 @@ inline int g_appliedShadowQuality = -1;
 inline int costShadowQuality() { return g_appliedShadowQuality >= 0 ? g_appliedShadowQuality : current().shadowQuality; }
 inline bool lowCost() { return current().baseQuality < 2 || costShadowQuality() == 0; }
 // Terrain cost ladder bit test (see RenderOptions::terrainLadder); the lean presets pay only for what TerrainLowKeep keeps (default none).
-// Grass off drops ladder bit 2 (detail normals + turf albedo: the terrain grass) on the normal path; the Low/Potato path is unchanged.
-inline bool terrainLadder(int bit) { return ((lowCost() ? current().terrainLowKeep : (current().terrainLadder & (current().grass ? ~0 : ~2))) & bit) != 0; }
+// Apple GPUs keep the tier's ladder (61) and its images even on a Low/Potato preset (an 8 GB M1 starts on Low), so the Grass row still governs
+// bit 2 (detail normals + turf albedo: the terrain grass); other Low/Potato machines stay on TerrainLowKeep.
+inline bool leanTerrain() { return lowCost() && !g_device.apple; }
+inline bool terrainLadder(int bit) {
+    const int ladder = leanTerrain() ? current().terrainLowKeep : ((current().terrainLadder & ~2) | (current().grass ? 2 : 0));
+    return (ladder & bit) != 0;
+}
 // Terrain detail / baked / turf / concrete images resident (the lean presets skip them unless TerrainLowKeep bit 64 keeps them).
-inline bool terrainImages() { return !lowCost() || (current().terrainLowKeep & 64) != 0; }
+inline bool terrainImages() { return !leanTerrain() || (current().terrainLowKeep & 64) != 0; }
 // The narrower scene colour/normal formats (R11G11B10F / RGBA8) the lean presets use, unless TerrainLowKeep bit 128 keeps the full-width ones.
 inline bool leanSceneFormats() { return lowCost() && (current().terrainLowKeep & 128) == 0; }
 // Shadow maps off on the lean presets, unless TerrainLowKeep bit 256 keeps them.
@@ -536,23 +560,12 @@ inline bool buildingArtArgument(std::string_view argument) {
 inline std::string g_activeOverrides;
 inline long g_quickstartAI = 0;
 
-// The graphics card the renderer picked, published once by the Vulkan device init (known=false before it, and in tools with no device).
-// type is the VkPhysicalDeviceType value: 0 other, 1 integrated, 2 discrete, 3 virtual, 4 CPU/software.
-struct DeviceInfo {
-    bool known = false;
-    std::string name;
-    int type = 0;
-    unsigned long long vramBytes = 0;   // device-local memory
-    bool unifiedMemory = false;         // integrated/software device, or one heap shared with the host
-    bool rayQuery = false;              // inline ray queries usable (what every RT option needs)
-    bool apple = false;                 // an Apple GPU (Metal underneath, tile-based, shared memory): the Mac tier keys on it
-    unsigned vendorId = 0;              // PCI vendor id (VkPhysicalDeviceProperties::vendorID)
-    unsigned deviceId = 0;              // PCI device id (VkPhysicalDeviceProperties::deviceID)
-};
-inline DeviceInfo g_device;
 inline bool rtSupported(const DeviceInfo& d = g_device) { return !d.known || d.rayQuery; }
 // Ray-traced options need ray queries: without them they are forced off in everything the game reads, at every launch. The saved value is
 // never edited by this (the options screen restores it on save), so moving the install to an RT card brings the player's choice back.
+// The new trees need both tree rows and ray-traced sun shadows; without one of them the game draws the trees it drew before.
+inline bool g_treesUndecided = false;   // options.cfg has no RestoredLeaves yet: CPrefs::load decides it from the card, after the device exists
+inline bool newTrees(const RenderOptions& o) { return o.updatedTrees && o.restoredLeaves && o.rtSunShadows; }
 inline void clampToDevice(RenderOptions& o, const DeviceInfo& d = g_device) {
     if (!rtSupported(d)) { o.rtSunShadows = false; o.rtTreeShadows = false; }
 }

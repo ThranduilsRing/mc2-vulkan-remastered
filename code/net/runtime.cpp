@@ -2,6 +2,7 @@
 #include "internet_match.h"
 #include "../../mclib/content_error.h"
 #include "user_paths.h"
+#include "Platform/FileSystem.hpp"
 #ifndef MC2_NET_RUNTIME_TESTS
 #include "../../mclib/file.h"
 #include "../../mclib/inifile.h"
@@ -11,10 +12,12 @@
 #endif
 #include "Gates/gate.h"
 #include "../../mclib/vfs.h"
+#include <array>
 #include <thread>
 #include <set>
 #include <algorithm>
 #include <chrono>
+#include <charconv>
 #include <tuple>
 #include <deque>
 #include <cstdio>
@@ -47,9 +50,12 @@ namespace {
 bool enabled = false, hosting = false;
 constexpr const char* rngRequired = "Multiplayer needs deterministic random numbers. Remove MC2_DETERMINISTIC_RNG=0 and restart the game.";
 std::uint32_t rosterTargetCount = 0;
+std::string localPacks;
 // Everything this PC says about itself, for both ways of joining.
-Identity localIdentity(const save::Digest& code, std::string_view mission) {
+Identity localIdentity(const save::Digest& code, std::string_view mission, std::string_view playerName = {}) {
     Identity identity{code, {}, std::string(mission), 0};
+    identity.playerName = lobbyCleanText(playerName, 24);
+    identity.packs = localPacks;
     identity.syncData = true;
     identity.roster = rosterTargetCount;
     identity.difficulty = static_cast<std::uint32_t>(std::clamp<long>(mc2::options::runtimePreferences().GameDifficulty, 0, maxDifficulty));
@@ -63,19 +69,21 @@ Identity localIdentity(const save::Digest& code, std::string_view mission) {
 #endif
     return identity;
 }
+LobbyState::Rules matchRules, lastRules;   // the host's rules of the match that starts or ran; the guest's copy comes from the offer
+bool matchRulesSet = false;
 std::uint32_t protocolNumber = protocolVersion;   // another number only from the `protocol` row of a proof's orders.txt
 bool skipAgreedNow = false;
 [[noreturn]] void fail(std::string_view reason);
 // The host's values drive the match on both peers; the joining peer reads them from the host's accepted hello.
 void applyMatchSettings(Identity& own, const std::optional<Identity>& peer) {
+    if (matchRulesSet) { own.difficulty = matchRules.difficulty; own.unlimitedAmmo = matchRules.unlimitedAmmo; }
     if (!hosting) {
 #ifdef MC2_NET_RUNTIME_TESTS
         if (!peer) return;
 #else
         if (!peer) fail("MP host settings were not received");
 #endif
-        own.difficulty = peer->difficulty;
-        own.unlimitedAmmo = peer->unlimitedAmmo;
+        if (!matchRulesSet) { own.difficulty = peer->difficulty; own.unlimitedAmmo = peer->unlimitedAmmo; }
         own.cpuPhongRetire = peer->cpuPhongRetire;
         own.realLos = peer->realLos;
         own.aoeStyle = peer->aoeStyle;
@@ -112,8 +120,19 @@ SimFiles lobbyFiles;
 std::set<std::string> lobbyEffects;
 std::size_t lobbyReadIndex = 0, lobbyReadBytes = 0;
 bool lobbyReading = false;
+// A guest's computer name is looked up off the main thread (a dead resolver blocks for a minute); Back drops this and a late answer
+// is written into a block nobody reads.
+struct GuestLookup { std::mutex m; std::string address; bool done = false; };
+std::shared_ptr<GuestLookup> guestLookup;
+std::chrono::steady_clock::time_point guestLookupBegan;
 bool lobbyMeeting = false;   // internet play: the socket is bound by openForMeeting and nobody is connected to yet
 std::chrono::steady_clock::time_point lobbyBegan;
+// After an agreed end the link, the mounted match files and the lobby identity stay for the waiting room (enterRoom).
+std::unique_ptr<Session> roomSession;
+Identity roomIdentity;
+std::set<std::string> roomEffects;
+bool roomHosting = false, matchStopped = false;
+std::string lastMission;
 std::unique_ptr<Lockstep> gate;
 std::vector<sim::ObjectRef> roster;
 std::vector<std::uint32_t> rosterWatchIds;
@@ -137,6 +156,8 @@ std::string lastObjectiveRow;
 bool endRowWritten = false;   // the agreed end is over; survives endMission(): the headless quit check runs after the mission is torn down
 EndMission endCallback;
 std::chrono::steady_clock::time_point endBegan;
+// Host and guest of the running match, for the screen only: the mission hello carries no names (it is recorded).
+std::array<std::string, 2> matchNames{"Host", "Player 2"};
 std::string traceName = "session.trace";   // a second lobby match in the same --mp-user-dir writes session-2.trace
 std::uint32_t delayMs = 0;
 // `<step> 0 delay <ms>` rows (test shim): from that completed step on, this game's packets leave <ms> later.
@@ -145,6 +166,8 @@ std::vector<DelayStep> delaySteps;
 std::size_t nextDelay = 0;
 struct DelayedPacket { std::chrono::steady_clock::time_point due; save::Bytes bytes; };
 std::deque<DelayedPacket> delayed;
+unsigned attempt = 0;        // the link replacements this match took over (Session::recovery().attempt)
+bool scripting = false;      // a scripted order is being entered: it is part of the match, a click of the player during a gap is not
 void clearMatchData();
 std::optional<StopNotice> stopNotice;   // outside LobbyState: endMission() clears that
 // Origin, close code and trace path have to be read before endMission() clears them.
@@ -152,21 +175,26 @@ void recordStop(StopReason reason) {
     std::error_code ec;
     auto log = std::filesystem::absolute(userFile(traceName), ec);
     const auto text = log.make_preferred().u8string();
-    stopNotice = StopNotice{reason, std::string(text.begin(), text.end()), std::chrono::steady_clock::now()};
+    std::string peerName;
+    if (session && session->peerIdentity()) peerName = matchNames[hosting ? 1 : 0];
+    stopNotice = StopNotice{reason, std::string(text.begin(), text.end()), std::chrono::steady_clock::now(), std::move(peerName)};
 }
+const char* const transferLimitText = "simulation data exceeds transfer limit";
 [[noreturn]] void fail(std::string_view reason) {
+    SessionStopped stopped{std::string(reason)};
     std::fprintf(stderr, "Multiplayer stopped: %.*s\n", static_cast<int>(reason.size()), reason.data());
     if (trace) { trace << "STOP " << reason << '\n' << std::flush; }
     std::fflush(nullptr);
     const bool lobbyMatch = origin == MissionOrigin::Lobby;
     const auto why = stopReason(reason, session ? session->peerCloseCode() : Session::closeLost);
-    if (session) session->closeWith(why == StopReason::Desync ? Session::closeDesync : Session::closeFault);
+    if (session) session->closeWith(why == StopReason::Desync ? Session::closeDesync : why == StopReason::Lost ? Session::closeLost : Session::closeFault);
     if (lobbyMatch) recordStop(why);
     fromLobby = false;
+    matchStopped = true;
     endMission();
     restoreUserDirectory();
     if (!lobbyMatch) status = 3;   // None included: a --host/--join run can stop before beginMission names the origin
-    throw SessionStopped{};
+    throw stopped;
 }
 save::Digest executableHash() {
 #ifdef MC2_NET_RUNTIME_TESTS
@@ -289,7 +317,7 @@ void readSimFile(const vfs::Entry& entry, SimFiles& files, std::size_t& total, s
     if (imported || localSimAsset(entry.key)) {
         // Local models and clips never travel, only their SHA-256 does: the per-file and total byte caps
         // belong to the bytes that are transferred, so a large model is hashed in chunks instead of loaded whole.
-        if (total > maxSimDataBytes || files.size() >= maxSimFiles) fail("simulation data exceeds transfer limit");
+        if (total > maxSimDataBytes || files.size() >= maxSimFiles) fail(transferLimitText);
         save::Sha256 hash;
         std::vector<std::uint8_t> chunk(1u << 20);
         for (std::size_t offset = 0; offset < size;) {
@@ -316,7 +344,7 @@ void readSimFile(const vfs::Entry& entry, SimFiles& files, std::size_t& total, s
     }
     total += size;
     if (size > save::maxFileBytes || total > maxSimDataBytes || files.size() >= maxSimFiles)
-        fail("simulation data exceeds transfer limit");
+        fail(transferLimitText);
     save::Bytes bytes(size);
     if (size && file.read(bytes.data(), static_cast<long>(size)) != static_cast<long>(size))
         fail("cannot read simulation data: " + entry.key);
@@ -362,6 +390,14 @@ void reportRefusal() {
     refusalsReported = refusal->count;
     std::fprintf(stderr, "Multiplayer: handshake refused: %s\n", refusal->text.c_str());
     trace << "REFUSED handshake refused: " << refusal->text << '\n' << std::flush;
+}
+// A replaced link: what the held packets were is in the gate's history, which sends it again where the other game needs it.
+void acceptPacket(const save::Bytes& packet) {
+    if (!packet.empty()) { gate->receive(packet); return; }
+    ++attempt;
+    delayed.clear();
+    gate->beginResume();
+    trace << "RESUME attempt=" << attempt << " tick=" << gate->completed() << '\n' << std::flush;
 }
 void flushOutgoing() {
     const auto now = std::chrono::steady_clock::now();
@@ -565,9 +601,13 @@ void configure(int argc, char** argv) {
     if (userDirectory.empty()) throw std::runtime_error("MP requires a unique --mp-user-dir");
     std::filesystem::create_directories(userDirectory);
     // Immutable startup settings are copied once; all subsequent preference writes are private.
-    for (const auto* name : {"prefs.cfg", "options.cfg", "orgprefs.cfg"})
+    // A lobby session starts from the preferences of the folder the game was using, then from the working directory's.
+    for (const auto* name : {"prefs.cfg", "options.cfg", "orgprefs.cfg"}) {
+        if (ownsUserDirectory && !previousUserDirectory.empty() && std::filesystem::exists(previousUserDirectory / name) && !std::filesystem::exists(userFile(name)))
+            std::filesystem::copy_file(previousUserDirectory / name, userFile(name));
         if (std::filesystem::exists(name) && !std::filesystem::exists(userFile(name)))
             std::filesystem::copy_file(name, userFile(name));
+    }
     readOrders();
 }
 void redirectLogs() {
@@ -591,13 +631,25 @@ void endMission() {
     case MissionOrigin::CommandLine:
     case MissionOrigin::SinglePlayer: break;
     }
+    // An agreed end of a lobby match with the link still up: the two players go back to the waiting room together.
+    const bool keepRoom = missionOrigin() == MissionOrigin::Lobby && !matchStopped && endRowWritten && session &&
+        session->error().empty() && !session->transportClosed();
+    roomSession.reset();
+    if (keepRoom) {
+        roomSession = std::move(session);
+        roomIdentity = lobbyIdentity;
+        roomEffects = lobbyEffects;
+        roomHosting = hosting;
+    }
     session.reset();
-    clearMatchData();
+    if (!keepRoom) { clearMatchData(); matchRulesSet = false; }
     gate.reset();
     enabled = hosting = false;
     endpoint.clear();
     orderQueue = nullptr;
     delayed.clear();
+    attempt = 0;
+    scripting = false;
     admission.reset();
     playerSubmit = {};
     targetLookup = {};
@@ -606,7 +658,13 @@ void endMission() {
     startingUnits.clear();
     missionIdentity = lobbyIdentity = {};
     missionHandshakePending = fromLobby = false;
-    closeLobby();
+    if (keepRoom) {
+        lobbyReading = false; guestLookup.reset(); lobbyMeeting = false;
+        lobbyEntries.clear(); lobbyFiles.clear(); lobbyEffects.clear();
+        lobbyReadIndex = lobbyReadBytes = 0;
+        lobbyPending.clear();
+        lobby = {};
+    } else closeLobby();
     lobbyBegan = began = lastProgress = {};
     scripted.clear(); groupLookup = nullptr; unitLookup = nullptr;
     nextScript = forcedDesyncTick = delayMs = 0;
@@ -621,11 +679,15 @@ void endMission() {
 }
 void closeLobby() {
     lobbyReading = false;
+    guestLookup.reset();
     lobbyMeeting = false;
     lobbyEntries.clear(); lobbyFiles.clear(); lobbyEffects.clear();
     lobbyReadIndex = lobbyReadBytes = 0;
     clearMatchData();
+    // Back before Ready is a cancellation the host is told about; without the code it only sees a dead visitor.
+    if (lobbyTransport && (!lobby.hosting || lobby.rematch) && !lobby.started && lobby.error.empty()) lobbyTransport->closeWith(Session::closeLeft);
     lobbyTransport.reset();
+    roomSession.reset(); roomEffects.clear();
     lobbyPending.clear();
     lobby = {};
     restoreUserDirectory();
@@ -635,16 +697,41 @@ const char* const restartText = "Restart the game and open Multiplayer before yo
 // A mount too big for the lobby (a campaign's layers stay mounted) gets one plain sentence, not a raw limit text.
 std::string lobbyReadText(const char* what) {
     const std::string_view text(what);
-    return text.find("exceeds") != text.npos || text.find("oversized") != text.npos ? std::string(restartText) : std::string(text);
+    return std::string(text);
 }
-bool lobbyConnected() { return lobbyTransport && lobbyTransport->connected() && lobby.error.empty(); }
+std::string lobbyStopText(const SessionStopped& stopped) {
+    // Only the transfer limit (a mount too big for the lobby) and a Leave get the restart sentence; every other reason is shown as it was.
+    return stopped.reason.empty() || stopped.reason == transferLimitText ? std::string(restartText) : stopped.reason;
+}
+bool lobbyConnected() { return lobbyTransport && !lobby.returning && lobbyTransport->connected() && lobby.error.empty(); }
+bool enterRoom() {
+    if (!roomSession) return false;
+    lobby = {};
+    lobby.hosting = roomHosting;
+    lobby.mission = lastMission;
+    lobby.rules = lastRules;
+    lobby.playedMission = lastMission;
+    lobby.playedRules = lastRules;
+    lobby.opened = lobby.rematch = lobby.returning = true;
+    lobbyTransport = std::move(roomSession);
+    lobbyIdentity = roomIdentity;
+    lobbyEffects = std::move(roomEffects);
+    roomEffects.clear();
+    lobbyBegan = std::chrono::steady_clock::now();
+    matchStopped = false;
+    coopOpen = true;
+    lobbyTransport->leaveMission();
+    return true;
+}
 namespace {
 void prepareLobbyDirectory() {
     if (!explicitUserDirectory) {
         previousUserDirectory = userDirectory;
         ownsUserDirectory = true;
         const auto stamp = std::chrono::system_clock::now().time_since_epoch().count();
-        auto directory = std::filesystem::absolute("mp-sessions/" + std::to_string(stamp)).string();
+        // The Linux package may sit on a read-only installation: its writable state root takes the session folders.
+        const auto& stateRoot = mc2::platform::runtimeStateRoot;
+        auto directory = (stateRoot.empty() ? std::filesystem::absolute("mp-sessions") : stateRoot / "mp-sessions").string() + "/" + std::to_string(stamp);
         auto exe = executable.string();
         std::string option = "--mp-user-dir";
         char* args[] = {exe.data(), option.data(), directory.data()};
@@ -657,7 +744,7 @@ void prepareLobbyDirectory() {
     }
 }
 }
-void openLobby(bool host, std::string_view address, std::string_view mission) {
+void openLobby(bool host, std::string_view address, std::string_view mission, std::string_view playerName) {
     closeLobby();
     lobby.hosting = host;
     lobby.mission = mission;
@@ -665,14 +752,15 @@ void openLobby(bool host, std::string_view address, std::string_view mission) {
         if (enabled) throw std::runtime_error("MP mission already active");
         if (!gate::get<"MC2_DETERMINISTIC_RNG">()) throw std::runtime_error(rngRequired);
         prepareLobbyDirectory();
-        lobbyIdentity = localIdentity(executableHash(), "lobby");
+        lobbyIdentity = localIdentity(executableHash(), "lobby", playerName);
         lobbyEntries = simEntries();
         if (lobbyEntries.empty()) fail("simulation manifest is empty");
         endpoint = address;
         lobbyReading = true;
+        lobby.preparing = true;
         lobbyBegan = std::chrono::steady_clock::now();
     } catch (const std::exception& error) { lobby.error = lobbyReadText(error.what()); }
-    catch (const SessionStopped&) { lobby.error = restartText; status = 0; }
+    catch (const SessionStopped& stopped) { lobby.error = lobbyStopText(stopped); status = 0; }
     if (!lobby.error.empty()) {
         lobbyTransport.reset();
         restoreUserDirectory();
@@ -759,6 +847,7 @@ public:
         return lobbyTransport->meetingReport();
     }
     void natCancel() override { if (lobbyTransport) lobbyTransport->natCancel(); }
+    void openLobby(bool host, std::string_view mission, std::string_view playerName) override { openMeetingLobby(host, mission, playerName); }
 private:
     static constexpr const char* relayServerName = "turn.cloudflare.com";
     static constexpr std::uint16_t relayServerPort = 3478;
@@ -770,8 +859,8 @@ InternetNat& internetNat() {
     static SessionNat nat;
     return nat;
 }
-void openMeetingLobby(bool host, std::string_view mission) {
-    openLobby(host, internetLoopback() ? "127.0.0.1:0" : "0.0.0.0:0", mission);
+void openMeetingLobby(bool host, std::string_view mission, std::string_view playerName) {
+    openLobby(host, internetLoopback() ? "127.0.0.1:0" : "0.0.0.0:0", mission, playerName);
     lobbyMeeting = true;   // after openLobby, whose closeLobby clears it
 }
 std::string internetBuildText() { return digestText(executableHash()).substr(0, 16); }
@@ -782,6 +871,21 @@ void readLobbyBatch(std::chrono::milliseconds budget) {
     while (lobbyReadIndex < lobbyEntries.size() &&
            (lobbyReadIndex < minimum || std::chrono::steady_clock::now() - began < budget))
         readSimFile(lobbyEntries[lobbyReadIndex++], lobbyFiles, lobbyReadBytes, lobbyEffects, lobbyIdentity);
+}
+// The waiting room's two names: the local one from the identity and the other from its hello.
+static void updateLobbyNames() {
+    const auto local = playerDisplayName(lobbyIdentity.playerName, lobby.hosting);
+    std::optional<Identity> peer;
+    if (lobbyTransport) peer = lobbyTransport->peerIdentity();
+    if (lobby.hosting) {
+        lobby.hostName = local;
+        lobby.guestName = peer ? playerDisplayName(peer->playerName, false) : std::string("Player 2");
+    } else {
+        lobby.guestName = local;
+        lobby.hostName = peer ? playerDisplayName(peer->playerName, true) : std::string("Host");
+    }
+    lobby.dataKb = lobby.hosting ? lobbyIdentity.dataKb : peer ? peer->dataKb : 0;
+    lobby.packsNote = peer ? packsDifference(lobbyIdentity.packs, peer->packs) : std::string();
 }
 bool lobbyDataReady(const Session& transport) {
 #ifdef MC2_NET_RUNTIME_TESTS
@@ -796,21 +900,58 @@ void pumpLobby() {
             // thousands of frames (about 12 minutes at the 5 fps a rendered loopback pair gets); a per-frame time
             // budget stays responsive and finishes in seconds. At least 8 files a frame so a slow disk still advances.
             readLobbyBatch(std::chrono::milliseconds(6));
-            if (lobbyReadIndex == lobbyEntries.size()) {
+            if (!lobbyEntries.empty()) lobby.percent = static_cast<unsigned>(100 * lobbyReadIndex / lobbyEntries.size());
+            // A typed computer name (not an address) is resolved first, without blocking the frame; the open() below then gets the address.
+            const auto colon = endpoint.rfind(':');
+            const std::string host = endpoint.substr(0, colon);
+            const bool named = !lobby.hosting && !lobbyMeeting && !host.empty() &&
+                host.find_first_not_of("0123456789.") != std::string::npos;
+            bool waitingForName = false;
+            if (lobbyReadIndex == lobbyEntries.size() && named) {
+                if (!guestLookup) {
+                    guestLookup = std::make_shared<GuestLookup>();
+                    guestLookupBegan = std::chrono::steady_clock::now();
+                    unsigned port = 23460;
+                    if (colon != std::string::npos) {   // as Session::open reads it: the whole suffix has to be the number
+                        const char* first = endpoint.data() + colon + 1;
+                        const auto parsed = std::from_chars(first, endpoint.data() + endpoint.size(), port);
+                        if (parsed.ec != std::errc{} || parsed.ptr != endpoint.data() + endpoint.size()) port = 0;
+                    }
+                    if (!port || port > 65535) { guestLookup.reset(); throw std::runtime_error("invalid MP endpoint (IP:port or PC name:port required)"); }
+                    std::thread([state = guestLookup, host, port] {
+                        const auto address = Session::resolveIpv4(host, static_cast<std::uint16_t>(port));
+                        std::lock_guard lock(state->m);
+                        state->address = address;
+                        state->done = true;
+                    }).detach();
+                }
+                std::lock_guard lock(guestLookup->m);
+                if (guestLookup->done) {
+                    if (guestLookup->address.empty()) throw std::runtime_error("That computer name could not be found. Check the name, or use the address of the other PC.");
+                    endpoint = guestLookup->address;
+                } else if (std::chrono::steady_clock::now() - guestLookupBegan >= std::chrono::seconds(15)) {
+                    throw std::runtime_error("The computer name was not answered within 15 seconds. Use the address of the other PC instead.");
+                } else waitingForName = true;
+            }
+            if (lobbyReadIndex == lobbyEntries.size() && !waitingForName) {
+                guestLookup.reset();
                 lobbyIdentity.content = simDataHash(lobbyFiles);
                 lobbyIdentity.destructionEffects = destructionEffectsHash(lobbyEffects);
+                lobbyIdentity.dataKb = static_cast<std::uint32_t>((std::min<std::size_t>)(lobbyReadBytes / 1024, 0xffffffffu));
                 lobbyTransport = std::make_unique<Session>();
                 lobbyTransport->useProtocol(protocolNumber);
                 if (lobbyMeeting) lobbyTransport->openForMeeting(lobby.hosting, endpoint, lobbyIdentity, std::move(lobbyFiles), matchCacheBase());
                 else lobbyTransport->open(lobby.hosting, endpoint, lobbyIdentity, std::move(lobbyFiles), matchCacheBase());
                 lobby.opened = true;
+                if (lobby.hosting) lobby.rules = {lobbyIdentity.difficulty, lobbyIdentity.unlimitedAmmo};
+                lobby.preparing = false;
                 lobbyReading = false;
                 lobbyEntries.clear();
             }
         } catch (const std::exception& error) { lobby.error = lobbyReadText(error.what()); }
-        catch (const SessionStopped&) { lobby.error = restartText; status = 0; }
+        catch (const SessionStopped& stopped) { lobby.error = lobbyStopText(stopped); status = 0; }
         if (!lobby.error.empty()) {
-            lobbyReading = false; lobbyEntries.clear(); lobbyFiles.clear();
+            lobbyReading = false; lobby.preparing = false; lobbyEntries.clear(); lobbyFiles.clear();
             lobbyTransport.reset(); restoreUserDirectory();
         }
     }
@@ -824,10 +965,16 @@ void pumpLobby() {
             return;
         }
     }
-    for (const auto& packet : lobbyTransport->pump()) {
-        if (lobby.started) lobbyPending.push_back(packet);
-        else lobby.receive(packet);
-    }
+    if (lobby.returning && lobbyTransport->inRoom()) lobby.returning = false;
+    if (!lobby.returning)
+        for (const auto& packet : lobbyTransport->pump()) {
+            if (lobby.started) lobbyPending.push_back(packet);
+            else lobby.receive(packet);
+        }
+    if (lobby.hosting && !lobby.returning) lobby.advance();
+    if (lobbyConnected()) for (const auto& packet : lobby.outbox) lobbyTransport->send(packet);
+    lobby.outbox.clear();
+    updateLobbyNames();
     const auto refusal = lobbyTransport->lastRefusal();
     if (!lobbyTransport->error().empty()) {
         lobby.refused = !lobby.hosting && refusal;
@@ -841,6 +988,7 @@ void pumpLobby() {
     if (lobby.error.empty() && !lobbyConnected() && std::chrono::steady_clock::now() - lobbyBegan >= std::chrono::seconds(600))
         lobby.error = "MP loading timeout (600 seconds)";
     if (!lobby.error.empty()) {
+        lobby.closeCode = lobbyTransport->peerCloseCode();
         lobby.offered = lobby.localReady = lobby.peerReady = lobby.started = lobby.opened = false;
         lobby.notice.clear();
         lobbyTransport.reset();
@@ -849,9 +997,15 @@ void pumpLobby() {
         restoreUserDirectory();
     }
 }
+void setLocalPacks(std::string_view packs) { localPacks = cleanPacks(packs); }
 void lobbyReady(bool value) {
     if (!lobbyConnected()) return;
     const auto packet = lobby.ready(value);
+    if (!packet.empty()) lobbyTransport->send(packet);
+}
+void lobbyChange(std::string_view mission, LobbyState::Rules rules) {
+    if (!lobbyConnected()) return;
+    const auto packet = lobby.change(mission, rules);
     if (!packet.empty()) lobbyTransport->send(packet);
 }
 void lobbyStart() {
@@ -869,6 +1023,8 @@ std::string takeLobbyStart() {
     origin = MissionOrigin::Lobby;
     coopOpen = false;
     auto mission = std::move(lobby.mission);
+    lastMission = mission; lastRules = matchRules = lobby.rules; matchRulesSet = true;
+    matchNames = {lobby.hostName, lobby.guestName};
     lobby = {};
     if (lobbyStartHook) lobbyStartHook();
     return mission;
@@ -876,6 +1032,8 @@ std::string takeLobbyStart() {
 int exitStatus() { return status; }
 StopReason stopReason(std::string_view error, std::uint32_t peerCloseCode) {
     if (error == Session::loadStalled) return StopReason::LoadStall;
+    if (error == unconfirmedOutcome) return StopReason::Unconfirmed;
+    if (error == progressTimeout(true, 120000)) return StopReason::PeerStall;   // the loading timeout stays a fault of its own
     if (error.starts_with("MP_DESYNC") || error.starts_with("MP terminal step or outcome")) return StopReason::Desync;
     if (error.starts_with("The two players have different versions") || error.starts_with("protocol version mismatch") || error.starts_with("simulation code version mismatch")) return StopReason::Version;
     if (error != "MP peer disconnected") return StopReason::Fault;
@@ -894,18 +1052,22 @@ const char* stopReasonId(StopReason reason) {
     case StopReason::Version: return "version";
     case StopReason::Self: return "self";
     case StopReason::LoadStall: return "load_stall";
+    case StopReason::PeerStall: return "peer_stall";
+    case StopReason::Unconfirmed: return "unconfirmed";
     case StopReason::Fault: break;
     }
     return "fault";
 }
 std::string stopSentence(const StopNotice& notice) {
     switch (notice.reason) {
-    case StopReason::Lost: return "The connection to the other player was lost.";
-    case StopReason::Left: return "The other player left the match.";
+    case StopReason::Lost: return notice.peerName.empty() ? "The connection to the other player was lost." : "The connection to " + notice.peerName + " was lost.";
+    case StopReason::Left: return notice.peerName.empty() ? "The other player left the match." : notice.peerName + " left the match.";
     case StopReason::Desync: return "The two games no longer matched, so the match was stopped. Details: " + notice.log;
     case StopReason::Version: return "The two players have different versions of the game.";
     case StopReason::Self: return {};
     case StopReason::LoadStall: return Session::loadStalled;
+    case StopReason::Unconfirmed: return "The match ended, but the other player's game did not confirm the result, so no result is shown.";
+    case StopReason::PeerStall: return "The match stopped because the other player's game made no agreed progress for two minutes.";
     case StopReason::Fault: break;
     }
     return "The match was stopped by a problem. Details: " + notice.log;
@@ -916,6 +1078,7 @@ std::optional<StopNotice> takeStopNotice() { return std::exchange(stopNotice, st
     if (session) session->closeWith(Session::closeLeft);
     if (origin == MissionOrigin::Lobby) recordStop(StopReason::Self);
     fromLobby = false;
+    matchStopped = true;
     endMission();
     throw SessionStopped{};
 }
@@ -937,6 +1100,7 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
     if (!enabled) { origin = MissionOrigin::SinglePlayer; missionRunning = true; endRowWritten = false; return; }
     if (missionRunning) fail("MP mission already active");
     missionRunning = true;
+    matchStopped = false;
     lastHashTick = 0; terminalWritten = endRowWritten = false; lastObjectiveRow.clear();
     if (!fromLobby) origin = MissionOrigin::CommandLine;
     // Equal gate settings alone cannot make two wall-clock seeds agree.
@@ -954,6 +1118,7 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
     try { readOrders(); } catch (const std::exception& error) { fail(error.what()); }
     // The lobby identity already carries the values this peer had when it opened.
     Identity identity = fromLobby ? lobbyIdentity : localIdentity(executableHash(), mission);
+    identity.playerName.clear();   // the mission hello is recorded with the session: no name in any file
     identity.mission = mission;
     identity.seed = seed;
     identity.roster = rosterTargetCount; // both peers must top up the same roster (checkHello refuses a mismatch)
@@ -1047,11 +1212,13 @@ std::uint32_t unitSlot(std::uint32_t watchId) {
 bool selectable(std::uint32_t watchId) {
     // Presentation-only: the other player's lance stays visible but never takes this peer's selection (the sim never reads it).
     const auto found = std::ranges::find(rosterWatchIds, watchId);
-    if (found == rosterWatchIds.end()) return true;
+    // A unit outside the roster (a rescued reinforcement) is admitted for slot 0 only; selection has to agree with admission.
+    if (found == rosterWatchIds.end()) return rosterWatchIds.empty() || unitSlot(watchId) == localSlot();
     return owns(roster[static_cast<std::size_t>(found - rosterWatchIds.begin())], localSlot());
 }
 bool submitLocal(sim::OrderEnvelope envelope) {
     for (auto ref : envelope.recipients) if (!owns(ref, localSlot())) return false;
+    if (!scripting && session && session->recovery().seconds) return false;   // the match is paused: no new order of the player
     return session && session->connected() && gate && gate->queue(std::move(envelope));
 }
 bool submitScriptOrder(sim::OrderEnvelope envelope, const PlayerSubmit& submit) {
@@ -1083,6 +1250,12 @@ bool prepareTick(bool due) {
     packets.insert(packets.end(), std::make_move_iterator(incoming.begin()), std::make_move_iterator(incoming.end()));
     const bool hadGate = gate != nullptr;
     for (const auto& packet : packets) {
+        if (packet.empty()) {
+            // The replacement can be proven before the first step: the gate is made here, the marker is its first input.
+            if (!gate && session->connected() && !missionHandshakePending) gate = std::make_unique<Lockstep>(localSlot(), session->inputDelay());
+            if (gate) acceptPacket(packet);
+            continue;
+        }
         if (LobbyState::isPacket(packet)) continue; // A Ready update can cross the host's committed Start.
         if (missionHandshakePending) {
             Identity peer;
@@ -1130,10 +1303,23 @@ bool prepareTick(bool due) {
     if (gate && !session->error().empty()) {
         // The link is gone. Take what reached this game before it went, then stop only if the next step is not held:
         // the other game ending first must not cut off the step this one already has.
-        for (const auto& packet : session->pump()) if (!LobbyState::isPacket(packet)) gate->receive(packet);
+        for (const auto& packet : session->pump()) if (packet.empty() || !LobbyState::isPacket(packet)) acceptPacket(packet);
         if (!gate->ready() || session->peerCloseCode() == Session::closeDesync) gate->stop(session->error());
     }
     if (gate) checkError();
+    if (gate && gate->resuming() && gate->resumed()) {
+        // Both games stand on the same step with the same hashes: the pause ends, and its 60 s are given back.
+        gate->endResume();
+        session->recovered(attempt);
+        lastProgress = endBegan = std::chrono::steady_clock::now();
+        trace << "RESUMED attempt=" << attempt << " tick=" << gate->completed() << '\n' << std::flush;
+    }
+    if (recoveryPaused()) {
+        // Nothing runs, but the state and the replay go out and the other game's come in; the stop watch waits.
+        flushOutgoing();
+        lastProgress = std::chrono::steady_clock::now();
+        return false;
+    }
     const auto age = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - (gate ? lastProgress : began)).count();
     if (const auto* timeout = progressTimeout(gate != nullptr, static_cast<std::uint64_t>(age))) fail(timeout);
@@ -1145,7 +1331,9 @@ bool prepareTick(bool due) {
             !queue.registerSource({id, sim::SourceKind::Peer})) fail("cannot register MP order source");
     }
     applyDelaySteps();
+    scripting = true;
     scriptOrders(due && gate->ready());
+    scripting = false;
     gate->seal();
     flushOutgoing();
     if (!due || !gate->ready()) return false;
@@ -1173,14 +1361,30 @@ bool prepareTick(bool due) {
 }
 bool requestMovieSkip() {
     if (!enabled) return false;   // solo play keeps its own path
-    if (gate) gate->requestSkip();
+    if (gate && (scripting || !session->recovery().seconds)) gate->requestSkip();
     return true;                   // an MP match never reads the key: before the barrier the request is dropped
 }
 bool movieSkipAgreed() { return enabled && skipAgreedNow; }
+// The gap is open and the game is not running through steps of the other one's it still lacks.
+bool recoveryPaused() {
+    if (!enabled || !session || !gate) return false;
+    const auto gap = session->recovery();
+    return gap.seconds && (gap.attempt != attempt || !gate->catchingUp());
+}
+const std::string& matchPlayerName(bool host) { return matchNames[host ? 0 : 1]; }
+std::string waitingText() {
+    const auto seconds = session ? session->recovery().seconds : 0u;
+    if (!seconds) return "Waiting for other player";
+    std::string name = "the other player";
+    if (session->peerIdentity()) name = matchNames[hosting ? 1 : 0];
+    return "CONNECTION LOST\nWaiting for " + name + ": " + std::to_string(seconds) + " s";
+}
 bool waitingForPeer() {
     // Runtime and UI state are main-thread-only; the transport exposes copied snapshots.
+    if (enabled && session && !endRowWritten && session->recovery().seconds) return true;
     return enabled && session && (!gate || std::chrono::steady_clock::now() - lastProgress >= std::chrono::milliseconds(500));
 }
+bool submissionReady() { return !enabled || (session && session->connected() && gate && !session->recovery().seconds); }
 void stateHashes(std::uint64_t tick, const StateHash& values) {
     if (!enabled) return;
     if (!gate || tick != gate->completed() + 1) fail("MP state hash tick mismatch");
@@ -1230,7 +1434,12 @@ void missionEnded(Outcome outcome) {
 bool pumpMissionEnd() {
     if (!terminalWritten) return true;   // nothing to agree on (no T row could be written): the result is not held back
     if (endRowWritten) return true;
-    for (const auto& packet : session->pump()) if (!LobbyState::isPacket(packet)) gate->receive(packet);
+    for (const auto& packet : session->pump()) if (packet.empty() || !LobbyState::isPacket(packet)) acceptPacket(packet);
+    if (gate->resuming() && gate->resumed()) {
+        gate->endResume();
+        session->recovered(attempt);
+        trace << "RESUMED attempt=" << attempt << " tick=" << gate->completed() << '\n' << std::flush;
+    }
     flushOutgoing();
     checkError();   // a different last hash or outcome stops this game too
     const auto age = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - endBegan).count();
@@ -1238,12 +1447,25 @@ bool pumpMissionEnd() {
     // even if its final packet never arrived.
     const auto error = session->error();
     if (!error.empty() && session->peerCloseCode() == Session::closeDesync) fail(error);
-    if (endWaitDone(gate->endAgreed() && delayed.empty(), !error.empty(), static_cast<std::uint64_t>(age))) {
+    // A paused match keeps its end open for the whole gap, unless both ends are in and the other game holds ours.
+    const auto gap = session->recovery();
+    // Done only once the other game has our end too: it needs our history until then, should the link break before that.
+    const bool finished = gate->endAgreed() && delayed.empty() && (gap.delivered || gate->peerHasEnd()) && !gate->resuming();
+    if (gap.seconds && error.empty() && !finished) {
+        endBegan = std::chrono::steady_clock::now();
+        return false;
+    }
+    if (endWaitDone(finished, !error.empty(), static_cast<std::uint64_t>(age))) {
         // A timeout or a lost link must not drop the tail the proof delay still holds.
         while (!delayed.empty()) { session->send(delayed.front().bytes); delayed.pop_front(); }
-        endRowWritten = true;
         trace << "END agreed=" << (gate->endAgreed() ? 1 : 0) << " link=" << (error.empty() ? "open" : "lost")
               << " wait_ms=" << age << '\n' << std::flush;
+        // A match the other player left, or never confirmed, has no result both games share: the player is told why (the stop
+        // sentence), not handed an ordinary result. --host/--join keeps its exit-code path.
+        // The other game's own unconfirmed stop closes its link with closeFault: that is the same unconfirmed end, not a fault.
+        if (!gate->endAgreed() && origin == MissionOrigin::Lobby)
+            fail(error.empty() || gap.expired || session->peerCloseCode() == Session::closeFault ? unconfirmedOutcome : error);   // 60 s of gap without the other end: unconfirmed, not lost
+        endRowWritten = true;
     }
     return endRowWritten;
 }
@@ -1254,7 +1476,9 @@ struct RecordedSession final : Session {
     std::vector<save::Bytes> incoming;
     std::string fault;
     std::optional<Refusal> refusal;
+    std::optional<Identity> peer;
     std::optional<Refusal> lastRefusal() const override { return refusal; }
+    std::optional<Identity> peerIdentity() const override { return peer; }
     explicit RecordedSession(std::vector<save::Bytes>& output) : sent(output) {}
     void send(std::span<const std::uint8_t> bytes) override { sent.emplace_back(bytes.begin(), bytes.end()); }
     std::vector<save::Bytes> pump() override { return std::exchange(incoming, {}); }
@@ -1266,10 +1490,94 @@ struct RecordedSession final : Session {
     static inline std::uint32_t closedWith = Session::closeLost;   // outlives the session, which the stop destroys
     void closeWith(std::uint32_t code) override { closedWith = code; }
     std::uint32_t peerCloseCode() const override { return remoteCode; }
+    Recovery gap;
+    Recovery recovery() const override { return gap; }
+    void recovered(unsigned) override { gap = {}; }
 };
 struct RuntimeAdmission final : sim::OrderAdmissionValidator {
     bool permitted(const sim::OrderSource&, const sim::OrderEnvelope&) const override { return true; }
 };
+}
+static std::string testScratch(std::string_view name);
+// 1784: a gap that is open stops the game before the next step, never inside one; Leave and the expiry work in it, and the end waits.
+void testResumeGap() {
+    std::vector<save::Bytes> sent;
+    sim::TacticalOrderQueue queue;
+    const auto previous = userDirectory;
+    userDirectory = std::filesystem::temp_directory_path() / testScratch("mc2-mp-resume-gap-test");
+    std::filesystem::create_directories(userDirectory);
+    struct Cleanup {
+        std::filesystem::path previous;
+        ~Cleanup() { endMission(); std::filesystem::remove_all(userDirectory); userDirectory = previous; status = 0; }
+    } cleanup{previous};
+    content::resetMission();
+    enabled = true;
+    origin = MissionOrigin::CommandLine;
+    missionHandshakePending = false;
+    lastProgress = std::chrono::steady_clock::now();
+    session = std::make_unique<RecordedSession>(sent);
+    auto* recording = static_cast<RecordedSession*>(session.get());
+    gate = std::make_unique<Lockstep>(0);
+    bindQueue(queue, std::make_unique<RuntimeAdmission>(), {}, {});
+    Lockstep peer(1);
+    recording->incoming = peer.takeOutgoing();
+    recording->gap = {40, 1, false, true};
+    CHECK_FALSE(prepareTick(true));   // before a step: it waits, no stop
+    CHECK(gate->completed() == 0);
+    CHECK(waitingText().find("CONNECTION LOST\nWaiting for ") == 0);
+    CHECK(waitingText().find(": 40 s") != std::string::npos);
+    recording->gap = {};
+    REQUIRE(prepareTick(true));       // the gap closed: the step runs
+    recording->gap = {40, 1, false, true};
+    CHECK_NOTHROW(stateHashes(1, StateHash{}));   // inside the step: it is finished and written
+    CHECK(lastHashTick == 1);
+    CHECK_FALSE(prepareTick(true));   // after it: the next one waits
+    SUBCASE("the expiry stops with the lost sentence and tells the other game") {
+        gate = std::make_unique<Lockstep>(0);   // no step held from the other game: the stop is at once
+        lastProgress = std::chrono::steady_clock::now();
+        recording->gap = {0, 1, true, true};
+        recording->fault = "MP peer disconnected";
+        CHECK_THROWS_AS(prepareTick(true), SessionStopped);
+        CHECK(RecordedSession::closedWith == Session::closeLost);
+        CHECK(status == 3);
+    }
+    SUBCASE("Leave while paused tells the other game left") {
+        CHECK_THROWS_AS(leaveMatch(), SessionStopped);
+        CHECK(RecordedSession::closedWith == Session::closeLeft);
+    }
+    SUBCASE("the end is held while the gap is open, and an expired gap without the other end is unconfirmed") {
+        origin = MissionOrigin::Lobby;
+        terminalWritten = true; endRowWritten = false;
+        CHECK_FALSE(pumpMissionEnd());
+        CHECK_FALSE(endRowWritten);
+        recording->gap = {0, 1, true, false};
+        recording->fault = "MP peer disconnected";
+        CHECK_THROWS_AS(pumpMissionEnd(), SessionStopped);
+        const auto notice = takeStopNotice();
+        REQUIRE(notice);
+        CHECK(notice->reason == StopReason::Unconfirmed);
+    }
+}
+// 1784: the replaced link can be proven before this game made its first step (the gate does not exist yet): the marker is no input.
+void testResumeMarker() {
+    std::vector<save::Bytes> sent;
+    sim::TacticalOrderQueue queue;
+    struct Cleanup { ~Cleanup() { endMission(); status = 0; } } cleanup;
+    content::resetMission();
+    enabled = true;
+    origin = MissionOrigin::CommandLine;
+    missionHandshakePending = false;
+    lastProgress = began = std::chrono::steady_clock::now();   // no gate yet: the loading clock counts
+    session = std::make_unique<RecordedSession>(sent);
+    auto* recording = static_cast<RecordedSession*>(session.get());
+    REQUIRE_FALSE(gate);
+    bindQueue(queue, std::make_unique<RuntimeAdmission>(), {}, {});
+    recording->incoming = {save::Bytes{}};
+    CHECK_NOTHROW(prepareTick(true));
+    CHECK(gate);
+    CHECK(attempt == 1);
+    CHECK(gate->resuming());
+    CHECK(gate->error().empty());
 }
 // 219: the other game closing at the end must not stop this one inside a step it already holds (runtime.cpp prepareTick and
 // the end of stateHashes; sweep2 mc2_04/mc2_06 ended `STOP MP peer disconnected` with code 3).
@@ -1358,6 +1666,26 @@ TEST_CASE("NetRuntime/the match end waits for the other game and sends every hel
     CHECK_FALSE(missionOver());
     REQUIRE(delayed.size() == 2);   // the last hash, then the end
     CHECK(sent.empty());
+    SUBCASE("in a lobby match a departure or a missing agreement is a stop, not a result") {
+        origin = MissionOrigin::Lobby;   // the other player has not agreed to the end
+        for (auto& packet : delayed) packet.due = {};
+        SUBCASE("left") {
+            transport->fault = "MP peer disconnected";
+            transport->remoteCode = Session::closeLeft;
+        }
+        SUBCASE("timeout") { endBegan -= std::chrono::milliseconds(endWaitMs); }
+        SUBCASE("the other game timed out first and closed with a fault") {
+            transport->fault = "MP peer disconnected";
+            transport->remoteCode = Session::closeFault;
+        }
+        const bool left = !transport->fault.empty() && transport->remoteCode == Session::closeLeft;   // the stop ends the session: read it first
+        CHECK_THROWS_AS(pumpMissionEnd(), SessionStopped);
+        CHECK(sent.size() == 2);   // the held tail was delivered first
+        REQUIRE(stopNotice);
+        CHECK(stopNotice->reason == (left ? StopReason::Left : StopReason::Unconfirmed));
+        stopNotice.reset();
+        return;
+    }
     peer.finishTick({}); peer.finishMission(Outcome::Draw);
     transport->incoming = peer.takeOutgoing();
     CHECK_FALSE(pumpMissionEnd());   // both ended, but the delay still holds our last two packets
@@ -1374,6 +1702,13 @@ TEST_CASE("NetRuntime/the match end waits for the other game and sends every hel
         CHECK(pumpMissionEnd());
         CHECK(delayed.empty());
         CHECK(sent.size() == 2);
+    }
+    SUBCASE("the result waits until the other game has our end") {
+        for (auto& packet : delayed) packet.due = {};
+        transport->gap.delivered = false;
+        CHECK_FALSE(pumpMissionEnd());
+        transport->gap.delivered = true;
+        CHECK(pumpMissionEnd());
     }
     SUBCASE("a desync disconnect never releases a draw") {
         transport->fault = "MP peer disconnected";
@@ -1538,6 +1873,39 @@ void testLobbyPeerLoss() {
     closeLobby();
     lobbyBegan = {};
 }
+void testLobbyPlayerNames() {
+    std::vector<save::Bytes> sent;
+    auto transport = std::make_unique<RecordedSession>(sent);
+    auto* result = transport.get();
+    result->ready = false;
+    Identity peer; peer.mission = "mc2_01"; peer.playerName = "  Raven\x01\xE2\x80\xAE ";
+    result->peer = peer;
+    lobbyIdentity = Identity{}; lobbyIdentity.mission = "lobby"; lobbyIdentity.playerName = " Hawk ";
+    lobby = {}; lobby.hosting = true; lobby.opened = true; lobby.mission = "mc2_01";
+    lobbyBegan = std::chrono::steady_clock::now();
+    lobbyTransport = std::move(transport);
+    pumpLobby();
+    CHECK(lobby.hostName == "Hawk");
+    CHECK(lobby.guestName == "Raven");
+    closeLobby();
+    CHECK(lobby.hostName == "Host"); CHECK(lobby.guestName == "Player 2");
+    std::vector<save::Bytes> sent2;
+    auto guestTransport = std::make_unique<RecordedSession>(sent2);
+    auto* guest = guestTransport.get();
+    guest->ready = false;
+    Identity emptyPeer; emptyPeer.mission = "mc2_01";
+    guest->peer = emptyPeer;
+    lobbyIdentity = Identity{}; lobbyIdentity.mission = "lobby";
+    lobby = {}; lobby.hosting = false; lobby.opened = true; lobby.mission = "mc2_01";
+    lobbyBegan = std::chrono::steady_clock::now();
+    lobbyTransport = std::move(guestTransport);
+    pumpLobby();
+    CHECK(lobby.guestName == "Player 2");
+    CHECK(lobby.hostName == "Host");
+    closeLobby();
+    lobbyBegan = {};
+    lobbyIdentity = {};
+}
 void testLobbyMountFailure() {
     const auto previous = userDirectory;
     std::vector<save::Bytes> sent;
@@ -1566,8 +1934,10 @@ void testLobbyMountFailure() {
     userDirectory = previous;
 }
 void testLobbyReadFailure() {
-    CHECK(lobbyReadText("simulation data exceeds transfer limit") == restartText);
+    CHECK(lobbyStopText(SessionStopped{transferLimitText}) == restartText);
     CHECK(lobbyReadText(testHookText) == testHookText);
+    CHECK(lobbyStopText(SessionStopped{"cannot read data/oversized_vehicle.fit"}) == "cannot read data/oversized_vehicle.fit");
+    CHECK(lobbyStopText(SessionStopped{}) == restartText);
     const auto previous = userDirectory;
     previousUserDirectory = previous;
     userDirectory = previous / "mp-test-redirect";
@@ -1633,6 +2003,18 @@ void testUserDirectoryLifecycle() {
     SUBCASE("cancel and repeated cleanup and re-entry") {
         redirect(); closeLobby(); restored(); closeLobby(); restored();
         redirect(); closeLobby(); restored();
+    }
+    SUBCASE("a guest's Back before Ready sends the cancel code; a failed lobby or a host does not") {
+        std::vector<save::Bytes> sent;
+        for (const bool guestCase : {true, false}) for (const bool failed : {false, true}) {
+            redirect();
+            RecordedSession::closedWith = Session::closeLost;
+            lobbyTransport = std::make_unique<RecordedSession>(sent);
+            lobby.hosting = !guestCase;
+            if (failed) lobby.error = "x";
+            closeLobby();
+            CHECK((RecordedSession::closedWith == Session::closeLeft) == (guestCase && !failed));
+        }
     }
     SUBCASE("lobby file IO is deferred and pending loads cancel or fail cleanly") {
         executable = root / "fixture.exe";
@@ -1841,6 +2223,7 @@ void testMissionLifecycle() {
     endMission(); clean();
     launch(secondSent);
     auto* recording = static_cast<RecordedSession*>(session.get());
+    CHECK(missionIdentity.playerName.empty());   // a recorded hello carries no name
     recording->incoming.push_back(hello(missionIdentity));
     bindQueue(queue, std::make_unique<RuntimeAdmission>(), {}, {});
     CHECK_FALSE(prepareTick(false)); // Transmits the new mission's sealed batch through the stub.
@@ -1855,7 +2238,7 @@ void testMissionLifecycle() {
     // A stopped lobby match: exit code stays 0, and one notice names the reason and the trace (227).
     status = 0;
     struct Case { const char* error; std::uint32_t remote; StopReason want; std::uint32_t told; };
-    for (const auto& c : {Case{"MP peer disconnected", Session::closeLost, StopReason::Lost, Session::closeFault},
+    for (const auto& c : {Case{"MP peer disconnected", Session::closeLost, StopReason::Lost, Session::closeLost},
                           Case{"MP peer disconnected", Session::closeLeft, StopReason::Left, Session::closeFault},
                           Case{"MP peer disconnected", Session::closeFault, StopReason::Fault, Session::closeFault},
                           Case{"MP peer disconnected", Session::closeDesync, StopReason::Desync, Session::closeDesync}}) {

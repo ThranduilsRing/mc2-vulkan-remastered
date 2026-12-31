@@ -605,7 +605,7 @@ void MechIcon::update()
 		rearDamage[5] = 3;
 	else if ( backTmp < .3 )
 		rearDamage[5] = 2;
-	else if ( backTmp < .5 )
+	else if ( backTmp < .6 )
 		rearDamage[5] = 1;
 
 
@@ -638,7 +638,7 @@ void MechIcon::update()
 		rearDamage[4] = 3;
 	else if ( backTmp < .3 )
 		rearDamage[4] = 2;
-	else if ( backTmp < .4 )
+	else if ( backTmp < .6 )
 		rearDamage[4] = 1;
 
 
@@ -1194,7 +1194,7 @@ int ForceGroupIcon::sort( const void* p1, const void* p2 )
 	bool bv2 = dynamic_cast<VehicleIcon*>(m2) ? 1 : 0;
 
 
-	for ( int i = 1; i < 10; ++i )
+	for ( int i = 1; i <= 10; ++i )
 	{
 		bool bM1 =  m1->unit->isInUnitGroup( i == 10 ? 0 : i );
 		bool bM2 =  m2->unit->isInUnitGroup( i == 10 ? 0 : i );

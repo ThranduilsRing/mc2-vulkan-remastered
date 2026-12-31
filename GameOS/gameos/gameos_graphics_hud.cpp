@@ -54,7 +54,7 @@ static int get_next_break(const char* text) {
 }
 
 // How many characters of text go on the first line, and their width. count is unused: the text ends with a zero byte.
-// Words are taken one by one; a word fits while the width so far plus the word stays below region_width.
+// A word fits when the line including it is no wider than region_width.
 int findTextBreak(const char* text, const int count, const gosFont* font, const int region_width, int* out_str_width)
 {
     (void)count;
@@ -66,9 +66,9 @@ int findTextBreak(const char* text, const int count, const gosFont* font, const 
         const int word_len = get_next_break(text + taken);
         int word_width = 0;
         for(int i = 0; i < word_len; ++i)
-            word_width += font->getCharAdvance(text[taken + i]);
+            word_width += font->getCharAdvance(static_cast<unsigned char>(text[taken + i]));
 
-        if(width + word_width >= region_width) {
+        if(width + word_width > region_width) {
             if(nothing_taken) {
                 // Too wide even alone: take it whole anyway; the next character starts the next line.
                 taken += word_len;
@@ -175,7 +175,7 @@ void gosRenderer::drawText(mc2::czstring text, bool singleLine) {
             return findTextBreak(text + pos, count - pos, font, layout.regionWidth, &width);
         width = 0;
         for (int i = pos; i < count; ++i)
-            width += font->getCharAdvance(text[i]);
+            width += font->getCharAdvance(static_cast<unsigned char>(text[i]));
         return count - pos;
     };
     int widest_line = 0;
@@ -214,7 +214,7 @@ void gosRenderer::drawText(mc2::czstring text, bool singleLine) {
             for(int i=0; i<num_chars; ++i) {
                 const char c = text[pos + i];
                 if(static_cast<unsigned char>(c) < 0x20) continue;
-                const int adv = font->getCharAdvance(c);
+                const int adv = font->getCharAdvance(static_cast<unsigned char>(c));
                 if(w + adv + dots_w > layout.regionWidth) break;
                 clipped.push_back(c);
                 w += adv;
@@ -242,7 +242,7 @@ void gosRenderer::drawText(mc2::czstring text, bool singleLine) {
 
         for(int i=0; i<line_chars; ++i) {
 
-            const char c = line[i];
+            const unsigned char c = static_cast<unsigned char>(line[i]);
 
             // Control characters get no quad. The line splitter still counts the trailing
             // newline in a line's length so the next line advances; .glyph files give
@@ -994,7 +994,7 @@ void __stdcall gos_TextStringLength( DWORD* Width, DWORD* Height, const char *fm
             current = 0;
             ++lines;
         } else {
-            current += font->getCharAdvance(*p);   // signed as in drawText, or measured and drawn widths differ
+            current += font->getCharAdvance(static_cast<unsigned char>(*p));
         }
     }
     widest = std::max(widest, current);

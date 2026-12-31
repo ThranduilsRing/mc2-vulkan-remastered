@@ -127,9 +127,9 @@ bool parseTgaHeader(const unsigned char *h, TgaInfo &info)
 }
 
 // One stored pixel to its output form (at most four bytes).
-void convertTgaPixel(unsigned bpp, const unsigned char *s, unsigned char *d)
+void convertTgaPixel(const TgaInfo &info, const unsigned char *s, unsigned char *d)
 {
-    switch (bpp) {
+    switch (info.bpp) {
     case 8:
         d[0] = s[0];
         break;
@@ -138,7 +138,7 @@ void convertTgaPixel(unsigned bpp, const unsigned char *s, unsigned char *d)
         d[0] = static_cast<unsigned char>(((v >> 10) & 0x1F) << 3);
         d[1] = static_cast<unsigned char>(((v >> 5) & 0x1F) << 3);
         d[2] = static_cast<unsigned char>((v & 0x1F) << 3);
-        d[3] = (v & 0x8000u) ? 255 : 0;
+        d[3] = (!(info.flags & 0x0F) || (v & 0x8000u)) ? 255 : 0;
         break;
     }
     case 24:
@@ -177,7 +177,7 @@ std::unique_ptr<unsigned char[]> decodeTga(const TgaInfo &info, const unsigned c
     if (!info.packed) {
         if (srcLen / srcBpp < pixelCount) return nullptr;
         for (size_t i = 0; i < pixelCount; ++i)
-            convertTgaPixel(info.bpp, src + i * srcBpp, dst + i * dstBpp);
+            convertTgaPixel(info, src + i * srcBpp, dst + i * dstBpp);
     } else {
         size_t pos = 0;
         size_t done = 0;
@@ -188,7 +188,7 @@ std::unique_ptr<unsigned char[]> decodeTga(const TgaInfo &info, const unsigned c
             if (head & 0x80) {
                 if (srcLen - pos < srcBpp) return nullptr;
                 unsigned char px[4];
-                convertTgaPixel(info.bpp, src + pos, px);
+                convertTgaPixel(info, src + pos, px);
                 pos += srcBpp;
                 count = std::min(count, pixelCount - done);  // surplus pixels are dropped
                 for (; count > 0; --count, ++done)
@@ -196,13 +196,20 @@ std::unique_ptr<unsigned char[]> decodeTga(const TgaInfo &info, const unsigned c
             } else {
                 for (; count > 0 && done < pixelCount; --count, ++done) {
                     if (srcLen - pos < srcBpp) return nullptr;
-                    convertTgaPixel(info.bpp, src + pos, dst + done * dstBpp);
+                    convertTgaPixel(info, src + pos, dst + done * dstBpp);
                     pos += srcBpp;
                 }
             }
         }
     }
 
+    if (info.flags & 0x10) {
+        for (size_t y = 0; y < info.height; ++y) {
+            auto *row = dst + y * info.width * dstBpp;
+            for (size_t x = 0; x < info.width / 2; ++x)
+                std::swap_ranges(row + x * dstBpp, row + (x + 1) * dstBpp, row + (info.width - 1 - x) * dstBpp);
+        }
+    }
     if (!(info.flags & kTgaTopRowFirst)) {
         // Stored bottom row first: turn it so the top row comes first.
         const size_t rowBytes = static_cast<size_t>(info.width) * dstBpp;

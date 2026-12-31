@@ -78,7 +78,7 @@ struct LiveParts {
         std::string content = "FITini\n[Parts]\nul NumParts = 2\n";
         for (int i = 1; i <= 2; ++i) {
             content += "[Part" + std::to_string(i) + "]\n"
-                "ul squadNum = 1\nl[1] IndicesOfAlternatives = -1\n"
+                "ul squadNum = 329\nl[1] IndicesOfAlternatives = -1\n"
                 "ul ObjectNumber = " + std::to_string(40 + i) + "\nul ControlType = 2\nul ControlDataType = 1\n"
                 "st ObjectProfile = \"profile\"\nst CSVFile = \"modmech\"\n"
                 "ul VariantNumber = 3\nul Pilot = " + std::to_string(i) + "\nf PositionX = -0.0\nf PositionY = " + std::to_string(i * 12.5f) + "\n"
@@ -123,7 +123,7 @@ mc2::save::Part expectedPart(int index) {
     expected.alignment = 0;
     expected.teamId = 0;
     expected.commanderID = 0;
-    expected.squadId = 1;
+    expected.squadId = 329;
     expected.myIcon = 1;
     expected.controlType = 2;
     expected.controlDataType = 1;
@@ -222,20 +222,18 @@ TEST_CASE("real fresh mission Part init retains identity and omitted CSV hints")
     CHECK(std::string(part->csvFile) == "destination_hint");
 }
 
-TEST_CASE("Part restore validates the whole record and narrowing before publishing") {
+TEST_CASE("Part restore validates the whole record before publishing") {
     LiveParts live;
     auto* part = live.mission.getPart(1);
     auto original = part->saveRecord();
-    for (int defect = 0; defect < 8; ++defect) {
+    for (int defect = 0; defect < 6; ++defect) {
         auto bad = original;
         if (defect == 0) bad.position.y = std::numeric_limits<float>::infinity();
         if (defect == 1) bad.controlType = 4;
         if (defect == 2) bad.profileName.bytes = "123456789";
         if (defect == 3) bad.profileName.bytes = "../asset";
-        if (defect == 4) bad.squadId = 128;
-        if (defect == 5) bad.squadId = -129;
-        if (defect == 6) bad.profileName.encoding = 3;
-        if (defect == 7) bad.profileName.encoding = 1;
+        if (defect == 4) bad.profileName.encoding = 3;
+        if (defect == 5) bad.profileName.encoding = 1;
         std::vector<std::string> logs;
         CHECK_FALSE(part->restoreRecord(bad, [&](std::string_view line) { logs.emplace_back(line); }));
         CHECK(logs.size() == 1);
@@ -268,11 +266,10 @@ TEST_CASE("developer section import is transactional including the final Part") 
     checkExpected(*live.mission.getPart(1), 1);
     checkExpected(*live.mission.getPart(2), 2);
     CHECK(MissionPartArchiveTest::reserved(live.mission).saveRecord() == reserved);
-    for (int defect = 0; defect < 23; ++defect) {
+    for (int defect = 1; defect < 23; ++defect) {
         mc2::save::development::PartSection snapshot;
         snapshot.parts = {original, second};
         snapshot.parts[0].position.y = 33;
-        if (defect == 0) snapshot.parts[1].squadId = 128;
         if (defect == 1) snapshot.parts[1].pilot = MAX_WARRIORS;
         if (defect == 2) snapshot.parts[1].objectWID = MAX_WATCHES;
         if (defect == 3) snapshot.parts.pop_back();

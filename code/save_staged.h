@@ -7,8 +7,12 @@
 #include <cstdio>
 #include <exception>
 #include "Platform/Process.hpp"
+#include "platform_str.h"
 #include <string>
 #include <string_view>
+#include <cstdint>
+#include <vector>
+#include <string.h>
 #include "utils/mc2log.h"
 #include "../mclib/mc2fmt.h"
 
@@ -62,6 +66,63 @@ bool restoreSetAside(std::string_view backupPath, std::string_view finalPath, Re
     }
     MC2_LOG(Io, Error, "save: couldn't restore {}; the previous file is still in {}", mc2::fmt::safe(std::string(finalPath).c_str()), mc2::fmt::safe(backup.c_str()));
     return false;
+}
+
+// The final mission name of a Save As: what was typed, with ".pak" added unless it already ends so (raid.v2 -> raid.v2.pak).
+inline std::string finalPakName(std::string typed)
+{
+    if (typed.size() < 4 || S_stricmp(typed.c_str() + typed.size() - 4, ".pak") != 0)
+        typed += ".pak";
+    return typed;
+}
+
+// A Save As stem ending in ".tga" (any case) is refused: FullPathFileName adds no suffix a name already ends in, so raid.height.tga would merge two terrain files.
+inline bool saveAsStemRefused(const char* stem)
+{
+    const size_t n = std::strlen(stem);
+    return n >= 4 && S_stricmp(stem + n - 4, ".tga") == 0;
+}
+
+// Whether Save As asks before replacing: the file dialog already asked about a .pak it was given as typed, but never about the .fit,
+// nor about terrain files that exist while the mission itself does not (they belong to another mission, e.g. raid.height.tga vs raid).
+inline bool saveAsAsks(bool nameChanged, bool pakExists, bool fitExists, bool companionExists)
+{
+    return fitExists || (nameChanged && pakExists) || (companionExists && !pakExists);
+}
+
+// The objects of a group action, found by stable instance id and all before any is changed (positions of a moved group overlap).
+template <class Obj, class Lists>
+std::vector<Obj*> targetsByInstanceId(const std::vector<std::uint64_t>& ids, const Lists& lists)
+{
+    std::vector<Obj*> out;
+    for (const std::uint64_t id : ids)
+    {
+        Obj* found = nullptr;
+        for (const auto& list : lists)
+            for (Obj* p : list)
+                if (!found && p && p->instanceId() == id)
+                    found = p;
+        out.push_back(found);
+    }
+    return out;
+}
+
+// Runs f(target, index) for every target of a group action, in order; the index pairs it with its saved state.
+template <class Obj, class F>
+void applyToTargets(const std::vector<Obj*>& targets, F&& f)
+{
+    for (size_t n = 0; n < targets.size(); ++n)
+        f(targets[n], n);
+}
+
+// The .fit beside a mission file: the last extension of the file name (not of a folder) becomes ".fit"; open and save both use it.
+inline std::string finalFitName(std::string pak)
+{
+    const size_t dot = pak.find_last_of('.');
+    const size_t slash = pak.find_last_of("\\/");
+    if (dot == std::string::npos || (slash != std::string::npos && dot < slash))
+        return pak + ".fit";
+    return pak.substr(0, dot) + ".fit";
 }
 
 } // namespace mc2

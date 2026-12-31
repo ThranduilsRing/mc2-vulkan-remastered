@@ -279,6 +279,7 @@ static void route_event(const SDL_Event& event)
         case SDL_EVENT_MOUSE_WHEEL:
             return input::handleMouseWheel(&event);
         case SDL_EVENT_GAMEPAD_ADDED:
+        case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
         case SDL_EVENT_GAMEPAD_REMOVED:
             return gos::gamepad::handleEvent(event);
         case SDL_EVENT_JOYSTICK_ADDED:
@@ -342,6 +343,7 @@ static void route_event(const SDL_Event& event)
             graphics::apply_os_cursor_policy("focus_lost", false);
             ::g_focus_lost = true;
             input::setInputFocus(false);
+            gos::gamepad::handleEvent(event);
             return;
     }
 }
@@ -819,6 +821,7 @@ extern "C" void mission_phase_report()
 {
     mc2::vfs::flushContentDigests();   // digests taken after the terrain-objects flush (later load phases) stay for the next start
     mc2::vfs::reportPakIo();
+    mc2::platform::LogMissIndexSummary();
     graphics::main_phase("mission_load_end_events");
     graphics::end_loading_events();
     if (!SmokeMode::state().headless && g_loadingWindow) {
@@ -1377,7 +1380,10 @@ int gameos_main(int argc, char** argv)
 #endif
     const bool editorOpen = GuiRuntime::IsEditorMode();   // read every frame: the 60 limit ends when the editor returns to the menu
     if (pacing.frameRateLimit == 6 || (s_vsync_active && (pacing.frameRateLimit != 0 || editorOpen))) {
-        if (const auto* mode = SDL_GetDesktopDisplayMode(displayIndex ? displayIndex : SDL_GetPrimaryDisplay())) displayMode = *mode;
+        const SDL_DisplayID display = displayIndex ? displayIndex : SDL_GetPrimaryDisplay();
+        const auto* mode = SDL_GetCurrentDisplayMode(display);
+        if (!mode) mode = SDL_GetDesktopDisplayMode(display);
+        if (mode) displayMode = *mode;
     }
     const int displayHz = static_cast<int>(displayMode.refresh_rate + 0.99f);   // 59.94 Hz is 60: truncating capped it one frame low
     const int s_fps_cap_menu = mc2::options::effectiveFrameCap(pacing.frameRateLimit, displayHz, fpsCapIsSet, fpsCapSet, false);
@@ -1529,6 +1535,10 @@ int gameos_main(int argc, char** argv)
 #ifdef MC2_IMGUI
     if (!headless) GuiRuntime::Shutdown();
 #endif
+    // A shader compile running in the driver has to end before the device goes; on a first start that takes many seconds.
+    // The window is gone meanwhile, and the hang dump waits (it still comes after 60 s).
+    const graphics::HangLoadScope closing;
+    if (!headless) if (SDL_Window* const w = graphics::getSDLWindow()) SDL_HideWindow(w);
     if (!headless) gos_DestroyRenderer();   // headless: process exit frees the state-only renderer
     mc2::fmt::print_err("[SHUTDOWN] renderer end\n"); std::fflush(stderr);
 

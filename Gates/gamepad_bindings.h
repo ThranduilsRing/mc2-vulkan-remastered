@@ -85,6 +85,13 @@ inline constexpr unsigned actionModes(int action) {
     }
 }
 
+inline bool tacticalConflict(const Bindings& b, int action, int source) {
+    if (!(actionModes(action) & 2u)) return false;
+    for (int i = 0; i < kActionCount; ++i)
+        if (i != action && (actionModes(i) & 2u) && b.src[static_cast<size_t>(i)] == source) return true;
+    return false;
+}
+
 // "FIRE1=X;VIEW=B": only the actions that differ from the defaults. Empty text = the defaults; an unknown action or button is skipped.
 inline Bindings parseBindings(std::string_view text) {
     Bindings b;
@@ -102,14 +109,14 @@ inline Bindings parseBindings(std::string_view text) {
         }
     }
     for (int a = 0; a < kActionCount; ++a) {
-        if (saved[static_cast<size_t>(a)]) continue;
+        if (saved[static_cast<size_t>(a)] && !(actionModes(a) & 2u)) continue;
         for (int o = 0; o < kActionCount; ++o) {
-            if (!saved[static_cast<size_t>(o)]) continue;
+            if (!saved[static_cast<size_t>(o)] || a == o) continue;
+            if (saved[static_cast<size_t>(a)] && a != kSelect && (o > a || !(actionModes(o) & 2u))) continue;
             if (a == kSelect) {
                 // The primary menu click is never lost to a saved action on its button (an older TACTSEL=A save): the saved one gives way.
                 if (b.src[static_cast<size_t>(o)] == b.src[static_cast<size_t>(a)] && (actionModes(a) & actionModes(o)) != 0) {
                     b.src[static_cast<size_t>(o)] = -1;
-                    break;
                 }
                 continue;
             }

@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <map>
 #include <cctype>
 #include <set>
 #include <string>
@@ -39,13 +40,19 @@ struct Addon {
     std::vector<std::string> layers;
     bool base = false; // type=dependency compat base (MC2X/MCO): mounts below every other add-on
     bool units = false; // adds or changes mechs or vehicles: a box of its own on the campaign options screen
+    std::map<std::string, std::set<std::string>> owners;
+    std::set<std::string> managed;
 };
 inline std::string conflict(const Addon& candidate, const std::vector<Addon>& addons, std::string_view selection) {
     for (const auto& other : addons) {
         if (other.id == candidate.id || !selected(selection, other.id)) continue;
         if (other.base != candidate.base) continue; // base vs add-on: dependencies() mounts the add-on above, it wins per file
-        for (const auto& key : candidate.files)
-            if (other.files.contains(key)) return other.name + ": " + key;
+        for (const auto& key : candidate.files) {
+            if (!other.files.contains(key)) continue;
+            const auto a = candidate.owners.find(key), b = other.owners.find(key);
+            if (a != candidate.owners.end() && b != other.owners.end() && a->second == b->second) continue;
+            return other.name + ": " + key;
+        }
     }
     return {};
 }
@@ -133,7 +140,9 @@ inline std::string dependencies(std::string_view mounted, std::string_view selec
             for (const auto& layer : addon.layers) if (!selected(result, layer)) append(layer);
     }
     for (const auto& id : split(mounted))
-        if (id != kChosenPacks && !autoPack(id) && !selected(result, id) && std::none_of(addons.begin(), addons.end(), [&](const auto& a) { return a.id == id; })) append(id);
+        if (id != kChosenPacks && !autoPack(id) && !selected(result, id) && std::none_of(addons.begin(), addons.end(), [&](const auto& a) {
+            return a.id == id || (selected(mounted, a.id) && a.managed.contains(id));
+        })) append(id);
     // Lowest, where these packs also mount by themselves.
     for (const auto& id : split(selection)) if ((autoPack(id) || id == kChosenPacks) && !selected(result, id)) append(id);
     return result;

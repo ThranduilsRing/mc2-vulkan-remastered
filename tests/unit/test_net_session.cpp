@@ -25,6 +25,7 @@
 using namespace mc2;
 namespace mc2::net {
 void testLobbyPeerLoss();
+void testLobbyPlayerNames();
 void testLobbyMountFailure();
 void testLobbyReadFailure();
 void testLobbyReadBatching();
@@ -33,10 +34,17 @@ void testMissionLifecycle();
 void testTerminalRow();
 void testImportedFiles();
 void testUserDirectoryLifecycle();
+void testResumeMarker();
+void testResumeGap();
+bool testResumeChannel();
+bool testResumeClock();
 }
 TEST_CASE("NetLobby/front-end eligibility rejects campaign logistics") {
     CHECK(net::lobbyFrontEndEligible(true));
     CHECK_FALSE(net::lobbyFrontEndEligible(false));
+}
+TEST_CASE("NetLobby/a computer name resolves with no session open") {
+    CHECK(net::Session::resolveIpv4("localhost", 23460).ends_with(":23460"));
 }
 TEST_CASE("NetStop/every stop has one id and one plain sentence, an unknown one the general sentence") {
     using net::Session; using net::StopReason;
@@ -52,9 +60,10 @@ TEST_CASE("NetStop/every stop has one id and one plain sentence, an unknown one 
         {"protocol version mismatch", 0, StopReason::Version, "version", "The two players have different versions", false},
         {"simulation code version mismatch; install a compatible simulation build", 0, StopReason::Version, "version", "The two players have different versions", false},
         {"MP content load errors; see [CONTENT] filenames in the log", 0, StopReason::Fault, "fault", "The match was stopped by a problem.", true},
-        {"MP peer stalled (120 seconds without an agreed tick)", 0, StopReason::Fault, "fault", "The match was stopped by a problem.", true},
+        {"MP peer stalled (120 seconds without an agreed tick)", 0, StopReason::PeerStall, "peer_stall", "The match stopped because the other player's game made no agreed progress", false},
         {"MP loading timeout (600 seconds)", 0, StopReason::Fault, "fault", "The match was stopped by a problem.", true},
         {Session::loadStalled, Session::closeLoadStall, StopReason::LoadStall, "load_stall", Session::loadStalled, false},
+        {net::unconfirmedOutcome, 0, StopReason::Unconfirmed, "unconfirmed", "The match ended, but the other player's game did not confirm", false},
         {"something new", 0, StopReason::Fault, "fault", "The match was stopped by a problem.", true},
     };
     for (const auto& row : rows) {
@@ -68,6 +77,9 @@ TEST_CASE("NetStop/every stop has one id and one plain sentence, an unknown one 
         CHECK((text.find("session.trace") != text.npos) == row.log);
     }
     CHECK(net::stopSentence({StopReason::Self, "x", {}}).empty());   // the player who left needs no explanation
+    CHECK(net::stopSentence({StopReason::Left, "x", {}, "Raven"}) == "Raven left the match.");
+    CHECK(net::stopSentence({StopReason::Left, "x", {}, "Host"}) == "Host left the match.");
+    CHECK(net::stopSentence({StopReason::Lost, "x", {}, "Raven"}) == "The connection to Raven was lost.");
 }
 TEST_CASE("NetStop/the options key never holds a match up") {
     // {asked, asked before, page open, match, lobby} -> {open, run the mission, notice}
@@ -123,9 +135,12 @@ TEST_CASE("NetStop/the Leave question: one press of Esc does one thing in every 
 TEST_CASE("NetRuntime/automatic user directory lifecycle") { net::testUserDirectoryLifecycle(); }
 TEST_CASE("NetLobby/budgeted lobby read batching hashes identically to the fixed 8-file loop") { net::testLobbyReadBatching(); }
 TEST_CASE("NetLobby/peer loss after offer restores Host-Join controls") { net::testLobbyPeerLoss(); }
+TEST_CASE("NetLobby/waiting room names come from the session handshake with Host and Player 2 fallbacks") { net::testLobbyPlayerNames(); }
 TEST_CASE("NetLobby/match-data mount failure ends the lobby with an error and restores the user directory") { net::testLobbyMountFailure(); }
 TEST_CASE("NetLobby/mid-batch read failure clears lobby read state and restores the user directory") { net::testLobbyReadFailure(); }
 TEST_CASE("NetRuntime/content load errors abort before LOADED or a simulation tick") { net::testContentLoadFailure(); }
+TEST_CASE("NetRuntime/1784 a gap that is open stops the game before a step, Leave and the expiry work in it, and the end waits") { net::testResumeGap(); }
+TEST_CASE("NetRuntime/1784 the marker of a replaced link before the first step makes the gate and starts the resume") { net::testResumeMarker(); }
 TEST_CASE("NetRuntime/terminal T row once per mission after the last H row") { net::testTerminalRow(); }
 TEST_CASE("NetRuntime/converted game files require identical installs before transfer") { net::testImportedFiles(); }
 TEST_CASE("NetRuntime/lobby MP teardown SP teardown second MP has no retained mission state") { net::testMissionLifecycle(); }
@@ -200,6 +215,31 @@ TEST_CASE("net a peer that leaves, one that failed and one that went silent are 
     CHECK(end(23492, [](auto& client) { client->send({}); }) == net::StopReason::Fault);
     CHECK(end(23493, [](auto& client) { client->closeWith(Session::closeDesync); client.reset(); }) == net::StopReason::Desync);
     CHECK(end(23494, [](auto& client) { client.reset(); }) == net::StopReason::Lost);
+}
+
+TEST_CASE("net a guest that cancels before Ready is told to the host, which frees the place for the next guest") {
+    using net::Session;
+    const net::Identity identity{{}, {}, "mc2_01", 7};
+    Session host({50, 200, 80});
+    host.open(true, loopbackEndpoint(23495), identity);
+    {
+        RawPeer guest(testPort(23495));   // connected, not Ready: Back during synchronization
+        REQUIRE(guest.peer);
+        bool connected = false;
+        REQUIRE(until([&] { return connected; }, [&] {
+            host.pump();
+            ENetEvent event{};
+            while (enet_host_service(guest.host, &event, 0) > 0) if (event.type == ENET_EVENT_TYPE_CONNECT) connected = true;
+        }));
+        enet_peer_disconnect(guest.peer, Session::closeLeft);
+        enet_host_flush(guest.host);
+    }
+    REQUIRE(until([&] { host.pump(); return host.lastRefusal().has_value(); }, [] {}));
+    CHECK(host.lastRefusal()->text.find("cancelled") != std::string::npos);
+    CHECK(host.error().empty());
+    Session next(Session::Timeouts{50, 200, 80});
+    next.open(false, loopbackEndpoint(23495), identity);
+    CHECK(until([&] { return host.connected() && next.connected(); }, [&] { host.pump(); next.pump(); }));
 }
 
 TEST_CASE("net unilateral protocol failure disconnects with reliable traffic outstanding") {
@@ -327,11 +367,11 @@ struct CloseLosingRelay {
         }
     }
 };
-constexpr std::string_view olderHost = "The two players have different versions of the game (this PC: 14, other PC: 13). Install the same version on both PCs.";
+constexpr std::string_view olderHost = "The two players have different versions of the game (this PC: 18, other PC: 13). Install the same version on both PCs.";
 }
 
 TEST_CASE("net 963 a guest that a host refuses for its version names both numbers; close codes do not") {
-    REQUIRE(net::protocolVersion == 14);
+    REQUIRE(net::protocolVersion == 18);
     struct Row { unsigned code; std::string_view text; bool refusal; };
     for (const Row row : {Row{13, olderHost, true}, Row{0, "MP peer disconnected", false}, Row{1, "MP peer disconnected", false},
              Row{7, "MP peer disconnected", false}, Row{net::protocolVersion, "MP peer disconnected", false}}) {
@@ -378,8 +418,8 @@ TEST_CASE("net 963 the host says which visitor it refused, keeps listening and f
     struct Row { net::Identity identity; std::string_view host, guest, raw; };
     unsigned count = 2;
     for (const auto& row : {
-             Row{otherBuild, "A player tried to join. The two players have different versions of the game (both have number 14, but not the same build). Install the same version on both PCs.",
-                 "The two players have different versions of the game (both have number 14, but not the same build). Install the same version on both PCs.",
+             Row{otherBuild, "A player tried to join. The two players have different versions of the game (both have number 18, but not the same build). Install the same version on both PCs.",
+                 "The two players have different versions of the game (both have number 18, but not the same build). Install the same version on both PCs.",
                  "simulation code version mismatch; install a compatible simulation build"},
              Row{otherFiles, "The two players have different game files, so install the same mods and imported games on both PCs.",
                  "The two players have different game files, so install the same mods and imported games on both PCs.",
@@ -441,7 +481,7 @@ TEST_CASE("net 963 the refusal reaches the guest although its first datagram is 
     guest.open(false, loopbackEndpoint(23485), identity);
     REQUIRE(until([&] { return !guest.error().empty(); }, [&] { relay.step(); }, 5000));
     CHECK(relay.lost == 1);
-    CHECK(guest.error() == "The two players have different versions of the game (this PC: 13, other PC: 14). Install the same version on both PCs.");
+    CHECK(guest.error() == "The two players have different versions of the game (this PC: 13, other PC: 18). Install the same version on both PCs.");
     REQUIRE(host.lastRefusal());
     CHECK(host.lastRefusal()->text == "A player tried to join. " + std::string(olderHost));
     CHECK(host.error().empty());
@@ -692,15 +732,69 @@ TEST_CASE("net session handshake accepts only identical protocol/executable/cont
     CHECK(net::checkHello(net::hello(remote), id) == "MP roster mismatch");
     CHECK(net::checkHello(net::hello(id), remote) == "MP roster mismatch");
     auto wrong = packet; wrong[4] = net::protocolVersion + 1;
-    CHECK(net::checkHello(wrong, id) == net::versionsDiffer(14, 15));
+    CHECK(net::checkHello(wrong, id) == net::versionsDiffer(18, 19));
     wrong.resize(8); wrong[4] = 13; // older layout: the header alone explains the refusal
     CHECK(net::checkHello(wrong, id) == olderHost);
     CHECK(packet[0] == 'M'); CHECK(packet[1] == '2');
-    CHECK(packet[packet.size() - 60] == 0x39); // seed precedes sync capability, match rules, effect digest and component count
+    CHECK(packet[packet.size() - 72] == 0x39); // seed precedes sync capability, match rules, effect digest, components, name, packs and file size
 }
 
+TEST_CASE("net 1783 the hello carries a cleaned display name; strangers' names are cleaned or refused on receipt") {
+    net::Identity id; id.mission = "mc2_01";
+    id.playerName = "  Hawk\x01\xE2\x80\xAE\xC0\xAF  ";
+    net::Identity seen;
+    REQUIRE(net::checkHello(net::hello(id), id, &seen).empty());
+    CHECK(seen.playerName == "Hawk");
+    id.playerName = std::string(40, 'x');
+    REQUIRE(net::checkHello(net::hello(id), id, &seen).empty());
+    CHECK(seen.playerName == std::string(24, 'x'));
+    // Names come from strangers: raw bytes of the name field (the last sequence of the packet) are checked on receipt.
+    // The two sides need not share a name: it is display text only, never part of the handshake match.
+    net::Identity hawk; hawk.mission = "mc2_01"; hawk.playerName = "Hawk";
+    net::Identity raven = hawk; raven.playerName = "Raven";
+    REQUIRE(net::checkHello(net::hello(raven), hawk, &seen).empty());
+    CHECK(seen.playerName == "Raven");
+    const net::Identity base{{}, {}, "mc2_01", 0};
+    const auto packet = net::hello(base);
+    REQUIRE(packet.size() >= 4);
+    const auto withRawName = [&](std::string_view raw) {
+        auto p = packet;
+        p.resize(p.size() - 12);   // the name, then the empty pack list and the file size
+        const auto count = static_cast<std::uint32_t>(raw.size());
+        for (int i = 0; i < 4; ++i) p.push_back(static_cast<std::uint8_t>(count >> (i * 8)));
+        p.insert(p.end(), raw.begin(), raw.end());
+        p.insert(p.end(), 8, 0);
+        return p;
+    };
+    CHECK(net::checkHello(withRawName("  A\x01" "B\xFF" "C  "), base, &seen).empty());
+    CHECK(seen.playerName == "ABC");
+    CHECK(net::checkHello(withRawName(std::string(96, 'z')), base, &seen).empty());
+    CHECK(seen.playerName == std::string(24, 'z'));
+    CHECK_FALSE(net::checkHello(withRawName(std::string(200, 'z')), base, &seen).empty());
+    // Both roles: empty or bad falls back to Host / Player 2; never a name of the player's own system.
+    CHECK(net::playerDisplayName("", true) == "Host");
+    CHECK(net::playerDisplayName("", false) == "Player 2");
+    CHECK(net::playerDisplayName(" \x01\xFF\x7F ", false) == "Player 2");
+    CHECK(net::playerDisplayName(" Raven ", false) == "Raven");
+    CHECK(net::playerDisplayName(std::string(40, 'y'), true) == std::string(24, 'y'));
+}
+
+TEST_CASE("net session carries the pack list and the file size, cleaned, and names the pack that differs") {
+    net::Identity id; id.mission = "mc2_01";
+    id.packs = "mco-compat=2.0;bad name=1;mw4_campaign=1.1;"; id.dataKb = 34000;
+    net::Identity seen;
+    CHECK(net::checkHello(net::hello(id), id, &seen).empty());
+    CHECK(seen.packs == "mco-compat=2.0;mw4_campaign=1.1;");   // the spoiled entry is dropped on receipt
+    CHECK(seen.dataKb == 34000);
+    CHECK(net::cleanPacks(std::string(500, 'a') + ";x=1;") == "x=1;");
+    CHECK(net::packsDifference("a=1;b=1;", "b=1;a=1;").empty());
+    const auto text = net::packsDifference("a=1;b=1;c=1;", "b=2;c=1;d=1;");
+    CHECK(text.find("You do not have: d.") != text.npos);
+    CHECK(text.find("The other player does not have: a.") != text.npos);
+    CHECK(text.find("different version on each PC: b.") != text.npos);
+}
 TEST_CASE("net session rejects changed heat profile content without data sync") {
-    CHECK(net::protocolVersion == 14);
+    CHECK(net::protocolVersion == 18);
     net::Identity local, remote;
     local.mission = "mc2_01";
     const save::Bytes heatFit{1, 20, 60, 0};
@@ -826,6 +920,53 @@ TEST_CASE("net LOADED barrier holds the fast peer until the cold peer finishes")
     settle();
     CHECK(host.connected()); CHECK(client.connected());
     CHECK(host.error().empty()); CHECK(client.error().empty());
+}
+
+// 1784: after the barrier every record is signed and a lost link is waited for; a game that ends on purpose says so, so the other
+// game does not count 60 s for a link that was closed on it.
+TEST_CASE("net 1784 a deliberate end of the other game on a signed link is no lost link: it ends at once with its own code") {
+    using net::Session;
+    for (const bool failure : {false, true}) {
+        Session host({50, 200, 80}), client({50, 200, 80});
+        net::Identity id{{}, {}, "mc2_01", 7};
+        const auto address = loopbackEndpoint(failure ? 23521 : 23520);
+        host.open(true, address, id);
+        client.open(false, address, id);
+        REQUIRE(until([&] { return host.connected() && client.connected(); }, [&] { host.pump(); client.pump(); }));
+        host.missionLoading(true); client.missionLoading(true);
+        host.missionLoading(false); client.missionLoading(false);
+        REQUIRE(until([&] { return host.connected() && client.connected(); }, [&] { host.pump(); client.pump(); }));
+        const std::vector<std::uint8_t> record{1, 0, 0, 0, 1};
+        host.send(record); client.send(record);   // the barrier is passed: from here on the link is a signed one
+        until([] { return false; }, [&] { host.pump(); client.pump(); }, 150);
+        if (failure) client.send({});            // a session fault of the other game: closeFault
+        else client.closeWith(Session::closeFault);
+        CAPTURE(failure); CAPTURE(client.error()); CAPTURE(host.connected()); CAPTURE(client.connected());
+        REQUIRE(until([&] { return !host.error().empty(); }, [&] { host.pump(); client.pump(); }, 1000));
+        CHECK(host.peerCloseCode() == Session::closeFault);
+        CHECK(host.recovery().seconds == 0);
+    }
+}
+
+TEST_CASE("net 1784 a game that quits on a signed link ends the match at once for the other game, with no wait for a way back") {
+    using net::Session;
+    Session host({50, 200, 80});
+    auto client = std::make_unique<Session>(Session::Timeouts{50, 200, 80});
+    net::Identity id{{}, {}, "mc2_01", 7};
+    const auto address = loopbackEndpoint(23522);
+    host.open(true, address, id);
+    client->open(false, address, id);
+    REQUIRE(until([&] { return host.connected() && client->connected(); }, [&] { host.pump(); client->pump(); }));
+    host.missionLoading(true); client->missionLoading(true);
+    host.missionLoading(false); client->missionLoading(false);
+    REQUIRE(until([&] { return host.connected() && client->connected(); }, [&] { host.pump(); client->pump(); }));
+    const std::vector<std::uint8_t> record{1, 0, 0, 0, 1};
+    host.send(record); client->send(record);
+    until([] { return false; }, [&] { host.pump(); client->pump(); }, 150);
+    client.reset();                          // the window was closed: no closeWith
+    REQUIRE(until([&] { return !host.error().empty(); }, [&] { host.pump(); }, 1000));
+    CHECK(host.peerCloseCode() == Session::closeLeft);
+    CHECK(host.recovery().seconds == 0);
 }
 
 TEST_CASE("net load stall ends both sessions even before the guest pumps timing probes") {
@@ -1089,19 +1230,93 @@ TEST_CASE("net simulation identity includes resolved simulation gates") {
     CHECK(net::simCodeHash() == original);
 }
 
-TEST_CASE("NetLobby/ready crossing committed start preserves the mission transition") {
+// Delivers what a lobby owes the other one, until nothing is left.
+static void lobbyExchange(net::LobbyState& from, net::LobbyState& to, net::LobbyState::Clock::time_point now) {
+    auto out = std::move(from.outbox);
+    from.outbox.clear();
+    for (const auto& packet : out) to.receive(packet, now);
+}
+TEST_CASE("NetLobby/a start counts down on both sides, and NOT READY within it stops it on both") {
+    using Clock = net::LobbyState::Clock;
+    const auto t0 = Clock::now();
     net::LobbyState host, client;
     host.hosting = true;
-    client.receive(host.offer());
-    client.receive(host.ready(true));
-    host.receive(client.ready(true));
-    const auto start = host.start();
-    const auto unready = client.ready(false);
-    CHECK(net::LobbyState::isPacket(unready));
-    host.receive(unready);
-    client.receive(start);
-    CHECK(host.started); CHECK(client.started);
+    host.rules = {2, 0};
+    client.receive(host.offer(), t0);
+    CHECK(client.rules.difficulty == 2); CHECK(client.rules.unlimitedAmmo == 0);
+    client.receive(host.ready(true), t0);
+    host.receive(client.ready(true), t0);
+    client.receive(host.start(t0), t0);
+    CHECK(host.counting); CHECK(client.counting);
+    CHECK(client.secondsLeft(t0) == 3);
+    CHECK(client.secondsLeft(t0 + std::chrono::milliseconds(1500)) == 2);
+    CHECK_FALSE(host.canStart());
+    const auto unready = client.ready(false);   // within the count
+    CHECK_FALSE(client.counting);
+    host.receive(unready, t0 + std::chrono::seconds(1));
+    CHECK_FALSE(host.counting);
+    lobbyExchange(host, client, t0 + std::chrono::seconds(1));
+    host.advance(t0 + std::chrono::seconds(4));
+    CHECK(host.outbox.empty());   // no go for a start that was stopped
+    CHECK_FALSE(host.started); CHECK_FALSE(client.started);
     CHECK(host.error.empty()); CHECK(client.error.empty());
+    // Ready again: the count runs out and the start is committed only when the guest agrees.
+    host.receive(client.ready(true), t0);
+    client.receive(host.start(t0), t0);
+    host.advance(t0 + std::chrono::seconds(2));
+    CHECK(host.outbox.empty());
+    host.advance(t0 + std::chrono::seconds(3));
+    CHECK(host.outbox.size() == 1);
+    CHECK_FALSE(host.started);
+    lobbyExchange(host, client, t0 + std::chrono::seconds(3));
+    CHECK(client.started);
+    lobbyExchange(client, host, t0 + std::chrono::seconds(3));
+    CHECK(host.started);
+}
+TEST_CASE("NetLobby/a go meets a guest that took its ready back: no start on either side") {
+    using Clock = net::LobbyState::Clock;
+    const auto t0 = Clock::now();
+    net::LobbyState host, client;
+    host.hosting = true;
+    client.receive(host.offer(), t0);
+    client.receive(host.ready(true), t0);
+    host.receive(client.ready(true), t0);
+    client.receive(host.start(t0), t0);
+    host.advance(t0 + std::chrono::seconds(3));
+    CHECK(host.committed());                    // the go is out: the host cannot take the start back
+    CHECK(host.ready(false).empty()); CHECK(host.localReady);
+    CHECK(host.change("mc2_02", host.rules).empty());
+    const auto unready = client.ready(false);   // crosses the go
+    lobbyExchange(host, client, t0 + std::chrono::seconds(3));
+    CHECK_FALSE(client.started);
+    CHECK(client.outbox.empty());
+    host.receive(unready, t0 + std::chrono::seconds(3));
+    CHECK_FALSE(host.started); CHECK_FALSE(host.counting);
+}
+TEST_CASE("NetLobby/a change by the host takes both ready marks away and an old mark is not counted") {
+    using Clock = net::LobbyState::Clock;
+    const auto t0 = Clock::now();
+    net::LobbyState host, client;
+    host.hosting = true;
+    client.receive(host.offer(), t0);
+    const auto staleReady = client.ready(true);   // belongs to offer 1
+    client.receive(host.ready(true), t0);
+    host.receive(staleReady, t0);
+    REQUIRE(host.peerReady);
+    const auto changed = host.change("mc2_05", {3, 1});
+    CHECK_FALSE(host.localReady); CHECK_FALSE(host.peerReady);
+    CHECK(host.change("mc2_05", {3, 1}).empty());   // nothing changed, nothing sent
+    client.receive(changed, t0);
+    CHECK(client.mission == "mc2_05"); CHECK(client.rules.difficulty == 3);
+    CHECK_FALSE(client.localReady); CHECK_FALSE(client.peerReady);
+    host.receive(staleReady, t0);   // the mark of the old offer arrives late
+    CHECK_FALSE(host.peerReady);
+    CHECK(host.error.empty());
+    host.receive(client.ready(true), t0);
+    CHECK(host.peerReady);
+    net::LobbyState replay;
+    replay.receive(changed, t0); replay.receive(changed, t0);   // an offer that is not newer is no offer
+    CHECK_FALSE(replay.error.empty());
 }
 
 TEST_CASE("net simulation finish preserves the content digest and rejects tampering") {
@@ -1249,6 +1464,10 @@ TEST_CASE("net lobby releases only two ready players and validates host mission 
     CHECK(client.start().empty());
     const auto startPacket = host.start();
     client.receive(startPacket);
+    CHECK(host.counting); CHECK(client.counting);   // committed by the guest's answer after the count (below)
+    host.advance(net::LobbyState::Clock::now() + std::chrono::seconds(4));
+    lobbyExchange(host, client, net::LobbyState::Clock::now());
+    lobbyExchange(client, host, net::LobbyState::Clock::now());
     CHECK(host.started); CHECK(client.started);
     net::LobbyState premature;
     premature.receive(startPacket);
@@ -1732,4 +1951,12 @@ TEST_CASE("net 1183 different local model mods say so in a sentence, not a raw f
     auto packet = host.begin();
     for (unsigned i = 0; i < 40 && client.error.empty() && !host.ready; ++i) { auto r = client.receive(packet); packet = r.empty() ? host.stream() : host.receive(r); }
     CHECK(client.error.find("different model or animation mods") != std::string::npos);
+}
+
+TEST_CASE("net 1784 a resumed link takes only records of the same partner: wrong key, wrong nonce, replay and old generation change nothing") {
+    CHECK(net::testResumeChannel());
+}
+
+TEST_CASE("net 1784 the outage clock: 4 s silence is a loss, 60 s from the first loss is the end, and a recovery gives them back") {
+    CHECK(net::testResumeClock());
 }

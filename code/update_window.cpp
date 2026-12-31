@@ -8,6 +8,7 @@
 #include "Gates/gate_cold.h"   // str<>()
 #include "Gates/render_options_cfg.h"
 #include "../GameOS/gameos/gos_render.h"
+#include <cstring>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -108,18 +109,36 @@ void readLastState() {
         if (!running || !doneIsOurs(*state, *running, fs::is_directory(root / MC2_RELEASE_VERSION, ec))) return;   // another copy's done
         // Off the drawing thread (600 MB, thousands of files). Leaving the game cuts it short: state.txt goes with the rest, and what is
         // left is deleted by the same rule at a later start or stays harmlessly inside .mc2-update.
+        // A file that could not go (a scanner holds an old ZIP) keeps state.txt, so the next start tries again; noticed.txt then keeps the
+        // notice from being shown a second time.
+        // The record names the version it was written for, so a later update still shows its notice.
+        const std::string noticedText = readText(root / "noticed.txt", 64);
+        const bool noticed = noticedText.substr(0, noticedText.find_first_of("\r\n")) ==MC2_RELEASE_VERSION;
         cleaning = true;
         std::thread([root, running = *running] {
             std::error_code e1;
             std::vector<fs::path> gone;
-            for (const auto& e : fs::directory_iterator(root, e1)) {
+            fs::directory_iterator it(root, e1);
+            for (; !e1 && it != fs::directory_iterator(); it.increment(e1)) {
                 std::error_code e2;
-                if (removedWhenDone(e.path().filename().string(), e.is_directory(e2), running)) gone.push_back(e.path());
+                if (removedWhenDone(it->path().filename().string(), it->is_directory(e2), running)) gone.push_back(it->path());
             }
-            std::stable_partition(gone.begin(), gone.end(), [](const fs::path& p) { return p.filename() != "state.txt"; });   // state.txt last: cut short, the done notice is not shown twice
-            for (const auto& p : gone) fs::remove_all(p, e1);
+            bool complete = !e1;
+            // Order: old files, then this version's own folder (the retry needs it to know the record is ours), then state.txt last:
+            // cut short, the done notice is not shown twice.
+            const std::string own = versionText(running);
+            const auto rank = [&](const fs::path& p) { return p.filename() == "state.txt" ? 2 : p.filename() == own ? 1 : 0; };
+            std::stable_sort(gone.begin(), gone.end(), [&](const fs::path& a, const fs::path& b) { return rank(a) < rank(b); });
+            for (const auto& p : gone) {
+                if (rank(p) > 0 && !complete) continue;   // the record and its folder stay while an old file does
+                std::error_code rc;
+                fs::remove_all(p, rc);
+                if (rc || fs::exists(fs::symlink_status(p, rc))) complete = false;
+            }
+            if (!complete) std::ofstream(root / "noticed.txt", std::ios::binary | std::ios::trunc) << MC2_RELEASE_VERSION << "\n";
             cleaning = false;
         }).detach();
+        if (noticed) return;   // a retry of a cleanup whose notice was already shown
     }
     lastState = *state;
 }
@@ -170,6 +189,14 @@ bool startHelper(const Release& release) {
     return true;
 }
 
+// The next button goes on the same row while it fits inside the window, else on the next row (enlarged text or a small window).
+void nextButtonOnRow(const char* label) {
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const float width = ImGui::CalcTextSize(label).x + 2 * style.FramePadding.x;
+    const float right = ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - style.WindowPadding.x;
+    if (ImGui::GetItemRectMax().x + style.ItemSpacing.x + width <= right) ImGui::SameLine();
+}
+
 ImVec2 boxPos(const ImGuiViewport* v, float scale) { return ImVec2(v->WorkPos.x + v->WorkSize.x - 12 * scale, v->WorkPos.y + v->WorkSize.y - 12 * scale); }
 }   // namespace
 
@@ -183,7 +210,6 @@ bool draw(bool menuFree) {
         ImGui::SetNextWindowPos(boxPos(viewport, scale), ImGuiCond_Always, ImVec2(1, 1));
         ImGui::SetNextWindowSize(ImVec2(380 * scale, 0), ImGuiCond_Always);
         ImGui::Begin(title, nullptr, ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize);
-        ImGui::SetWindowFontScale(scale);
     };
     if (!lastState.word.empty()) {
         open("Update");
@@ -195,7 +221,7 @@ bool draw(bool menuFree) {
             ImGui::TextWrapped("%s", lastState.word == "rolledback" ? "The update was undone. The game is as before." : "The update failed.");
             if (!lastState.reason.empty()) ImGui::TextWrapped("%s", lastState.reason.c_str());
             if (ImGui::Button("OPEN PAGE")) mc2::platform::OpenUrl(releasesPage);
-            ImGui::SameLine();
+            nextButtonOnRow("OK");
             close = ImGui::Button("OK");
         }
         ImGui::End();
@@ -229,9 +255,9 @@ bool draw(bool menuFree) {
                 updater->download(gameFolder());
             else { mc2::platform::OpenUrl(r.page.c_str()); hidden = true; }
         }
-        ImGui::SameLine();
+        nextButtonOnRow("WHAT IS NEW");
         if (ImGui::Button("WHAT IS NEW")) mc2::platform::OpenUrl(r.page.c_str());
-        ImGui::SameLine();
+        nextButtonOnRow("LATER");
         if (ImGui::Button("LATER")) { remember(r.version); hidden = true; }
         break;
     }
@@ -260,9 +286,9 @@ bool draw(bool menuFree) {
             if (ImGui::Button("UPDATE")) updater->download(gameFolder());
             ImGui::EndDisabled();
         }
-        if (!s.folderRefused) ImGui::SameLine();
+        if (!s.folderRefused) nextButtonOnRow("OPEN PAGE");
         if (ImGui::Button("OPEN PAGE")) mc2::platform::OpenUrl(r.page.c_str());
-        ImGui::SameLine();
+        nextButtonOnRow("LATER");
         if (ImGui::Button("LATER")) hidden = true;
         break;
     case Updater::Phase::Ready:

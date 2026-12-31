@@ -1,5 +1,6 @@
 #include "pilot_drive.h"
 #include "pilot_drive_core.h"
+#include "pilot_hud_layout.h"
 #include "icon_registry.h"
 #include "vk_scene_renderer.h"
 #include <atomic>
@@ -555,11 +556,12 @@ void __stdcall DoGameLogic()
 				s_tacOvF6Was = f6Down;
 			}
 
+			const bool overlayKeys = mission && mission->isActive() && (!optionsScreenWrapper || optionsScreenWrapper->isDone());
 			{
 				extern bool g_sensorViewOn;
 				static bool s_f7Was = false;
 				bool f7Down = userInput->getKeyDown(KEY_F7);
-				if (f7Down && !mc2::pilot::possessing() && !s_f7Was)   // F7 belongs to the pilot view cycle only while a mech is possessed
+				if (overlayKeys && f7Down && !mc2::pilot::possessing() && !s_f7Was)   // F7 belongs to the pilot view cycle only while a mech is possessed
 					g_sensorViewOn = !g_sensorViewOn;
 				s_f7Was = f7Down;
 			}
@@ -568,9 +570,14 @@ void __stdcall DoGameLogic()
 				extern bool g_weaponViewOn;
 				static bool s_f8Was = false;
 				bool f8Down = userInput->getKeyDown(KEY_F8);
-				if (f8Down && !s_f8Was && mc2::pilot::f8TogglesWeaponView(userInput->shift(), mc2::pilot::requested()))   // Shift+F8 always; plain F8 only where pilot mode is not asked for
+				if (overlayKeys && f8Down && !s_f8Was && mc2::pilot::f8TogglesWeaponView(userInput->shift(), mc2::pilot::requested()))   // Shift+F8 always; plain F8 only where pilot mode is not asked for
 					g_weaponViewOn = !g_weaponViewOn;
 				s_f8Was = f8Down;
+			}
+			if (!(mission && mission->isActive()) && !mc2::pilot::mw4SensorMission())   // the overlays belong to a mission: none carries over a teardown
+			{
+				extern bool g_sensorViewOn, g_weaponViewOn;
+				g_sensorViewOn = g_weaponViewOn = false;
 			}
 
 			// Formation line (MC2_TACMAP_FORMATION_LINE): L arms while F6

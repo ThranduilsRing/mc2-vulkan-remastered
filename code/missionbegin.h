@@ -87,6 +87,7 @@ class MissionBegin
 		// MissionBegin::update phases (missionbegin.cpp); callers use update().
 		void updateDumpFrontEndState();
 		bool updateSplash();
+		void loadTutorial();
 		void updateTutorialAnimation(LogisticsScreen* pCurScreen);
 		void updateSoakAutoPurchase();
 		void updateSoakScreenWalk(LogisticsScreen* pCurScreen, bool& soakForceNext);

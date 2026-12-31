@@ -23,6 +23,34 @@ float objectivesPanelScale() {
     return mc2::objectives_panel::scaleForCanvasHeight(height) * step;
 }
 
+// Digit runs of four or more get thousands separators ("13000" -> "13,000"), like the shop's prices.
+std::string groupDigits(const std::string& in) {
+    std::string out;
+    size_t i = 0;
+    while (i < in.size()) {
+        if (in[i] < '0' || in[i] > '9') { out += in[i++]; continue; }
+        size_t j = i;
+        while (j < in.size() && in[j] >= '0' && in[j] <= '9') j++;
+        for (size_t k = i; k < j; k++) {
+            out += in[k];
+            const size_t left = j - k - 1;
+            if (left > 0 && left % 3 == 0 && j - i > 3) out += ',';
+        }
+        i = j;
+    }
+    return out;
+}
+
+// The right-aligned figure of one results row.
+std::string objectiveTotalText(const ObjectiveUiRow& row) {
+    if (!row.amount.empty())
+        return groupDigits(row.amount);
+    return groupDigits(std::to_string(row.succeeded ? row.points : 0));
+}
+
+// Width of the widest figure of the rows being drawn, so every row's dots end at one place.
+long s_objectiveFigureWidth = 0;
+
 // Transform the complete queued panel so bitmap text, shadows and artwork
 // share one scale, with no second shrink when a long row crosses the 60% band.
 struct ObjectivesScaleScope {
@@ -113,14 +141,15 @@ void ControlGui::renderResults()
 		else
 		{
 			delta = mc2::objectives_panel::slideRestingDelta(missionResultsMoveInfo[RESULTS_MOVE_COUNT - 1].position, Environment.screenWidth, missionStatusInfos[0].location[0].y);
-			// grey down the screen
-			GUI_RECT rect = { 0, 0, Environment.screenWidth, Environment.screenHeight };
-			drawEmptyRect( rect, 0x44000000 );
+			// (the full-screen outline that was drawn here showed as a thin black line down the right side and along the top)
 			if ( resultsTime < missionResultsMoveInfo[RESULTS_MOVE_COUNT - 1].time + .25 )
 				startObjectives( 1 );
 		}
 
 
+		// the slide target scales with the width: at 1920x1080 it ran past the top edge. The whole panel stays on the screen.
+		if ( missionStatusInfoCount > 0 )
+			delta = (std::max)( delta, 8.0f * static_cast<float>(Environment.screenHeight) / 1080.0f - missionStatusInfos[0].location[0].y );
 		for ( int i = 0; i < missionStatusInfoCount; i++ )
 		{
 			missionStatusInfos[i].move( 0, delta );
@@ -147,14 +176,29 @@ void ControlGui::renderResults()
 
 		}
 
+		// a dark ground behind the headline so the pale text reads on every sky
+		drawRect( missionStatusRect.rect, 0xc0101820 );
 		gos_TextDrawBackground( missionStatusRect.rect.left, missionStatusRect.rect.top, missionStatusRect.rect.right,
 			missionStatusRect.rect.bottom, 0xff000000 );
 
-		missionResultsFont.render( text, missionStatusRect.rect.left, missionStatusRect.rect.top, 
-			missionStatusRect.rect.right - missionStatusRect.rect.left,
-			missionStatusRect.rect.bottom - missionStatusRect.rect.top,
-			missionStatusRect.color,
-			0, 3 );
+		// the headline at 2x the panel font, bright, centred in the panel's visible rect
+		// the font size is baked into the atlas (the Size argument is ignored): the next size of the panel's family, the stock font when it is missing
+		static HGOSFONT3D bigFont = gos_LoadFont( "assets" PATH_SEPARATOR "graphics" PATH_SEPARATOR "agencyfb20.d3f" );
+		gos_TextSetAttributes( bigFont ? bigFont : missionResultsFont.getTempHandle(), 0xffffffff, 1.0f, false, true, false, false, 3 );
+		// centred on the frame the panel pieces draw (not on the inner text rect, which starts right of the frame's middle)
+		float frameL = 1.0e9f, frameR = -1.0e9f, frameT = 1.0e9f, frameB = -1.0e9f;
+		for ( int i = 0; i < missionStatusInfoCount; i++ )
+			for ( int k = 0; k < 4; k++ )
+			{
+				frameL = (std::min)( frameL, missionStatusInfos[i].location[k].x );
+				frameR = (std::max)( frameR, missionStatusInfos[i].location[k].x );
+				frameT = (std::min)( frameT, missionStatusInfos[i].location[k].y );
+				frameB = (std::max)( frameB, missionStatusInfos[i].location[k].y );
+			}
+		gos_TextSetRegion( static_cast<long>(frameL), static_cast<long>(frameT), static_cast<long>(frameR), static_cast<long>(frameB) );
+		// wrap type 3 centres the line inside the region (X and Y): the position is the region's corner
+		gos_TextSetPosition( static_cast<long>(frameL), static_cast<long>(frameT) );
+		gos_TextDraw( text );
 
 		float fadeTime = objectiveTime - objectiveMoveInfo[OBJECTVE_MOVE_COUNT - 1].time - 3.0f 
 			- mc2::render_view::hud().objectiveCount;
@@ -327,16 +371,23 @@ void ControlGui::renderObjectivesImGui()
 
 	char buffer[256];
 
+	ObjectiveUiRow rows[100];
+	const int nRows = gatherObjectiveRows( rows, 100 );
+	bool hasSecondary = false;
+	for ( int r = 0; r < nRows && !hasSecondary; r++ )
+		hasSecondary = !rows[r].primary;
+	// the results list stands over the scene: a dark see-through plate under it, so the dots and TOTAL never run over a 'Mech
+	if ( renderStatusInfo )
+		dl->AddRectFilled( ImVec2( AX( 14.0f + shiftX ), AY( static_cast<float>(OBJECTIVESTOP) - 4.0f ) ),
+			ImVec2( AX( static_cast<float>(OBJECTIVESTOTALRIGHT) + 8.0f ),
+				AY( static_cast<float>(OBJECTIVESTOP + OBJECTIVESSKIP * ( nRows + 2 ) + ( hasSecondary ? OBJEECTIVESHEADERSKIP : 0 )) ) ),
+			IM_COL32( 0, 0, 0, 140 ) );
+
 	// "Primary Objectives" header
 	cLoadString( IDS_PRIMARY, buffer, 245 );
 	ShadowText( AX( OBJECTIVEHEADERLEFT + shiftX ), AY( OBJECTIVESTOP ), 0xffffffff, buffer );
 
-	ObjectiveUiRow rows[100];
-	const int nRows = gatherObjectiveRows( rows, 100 );
-
-	StaticInfo* boxTile   = objectiveInfos ? &objectiveInfos[objectiveInfoCount - 3] : nullptr;
 	StaticInfo* checkTile = objectiveInfos ? &objectiveInfos[objectiveInfoCount - 2] : nullptr;
-	StaticInfo* xTile     = objectiveInfos ? &objectiveInfos[objectiveInfoCount - 1] : nullptr;
 
 	long pos = OBJECTIVESTOP;
 	pos += OBJECTIVESSKIP;
@@ -381,14 +432,30 @@ void ControlGui::renderObjectivesImGui()
 				AY( static_cast<float>(yPos) ), static_cast<unsigned long>(row.color), dots );
 		}
 
-		// little box + check/X marks (authored x from the fit statics; y
-		// follows the row like the legacy setLocation calls)
-		if ( boxTile )
-			StaticTile( *boxTile, boxTile->location[0].x, static_cast<float>(( yPos + OBJECTIVEBOXSKIP )) );
-		if ( row.failed && xTile )
-			StaticTile( *xTile, xTile->location[0].x, static_cast<float>(( yPos + OBJECTIVECHECKSKIP )) );
-		else if ( row.succeeded && checkTile )
-			StaticTile( *checkTile, checkTile->location[0].x, static_cast<float>(( yPos + OBJECTIVECHECKSKIP )) );
+		// little box + check/X marks, all the size of the tick, at the tick's
+		// authored position (x from the fit static; y follows the row).
+		if ( checkTile )
+		{
+			const float tickX = checkTile->location[0].x;
+			const float tickY = static_cast<float>( yPos + OBJECTIVECHECKSKIP );
+			const float tickW = static_cast<float>( checkTile->width() );
+			const float tickH = static_cast<float>( checkTile->height() );
+			const unsigned long col = static_cast<unsigned long>( row.color );
+			const float lineWidth = (std::max)( 1.0f, sx );
+			const bool lostMission = mc2::render_view::hud().ended && !mc2::render_view::hud().won;
+			if ( row.failed || ( lostMission && !row.succeeded ) )   // a goal left open in a lost mission is crossed, not an empty box
+			{
+				dl->AddLine( ImVec2( AX( tickX ), AY( tickY ) ),
+					ImVec2( AX( tickX + tickW ), AY( tickY + tickH ) ), argb2im( col ), lineWidth );
+				dl->AddLine( ImVec2( AX( tickX + tickW ), AY( tickY ) ),
+					ImVec2( AX( tickX ), AY( tickY + tickH ) ), argb2im( col ), lineWidth );
+			}
+			else if ( row.succeeded )
+				StaticTile( *checkTile, tickX, tickY );
+			else
+				dl->AddRect( ImVec2( AX( tickX ), AY( tickY ) ),
+					ImVec2( AX( tickX + tickW ), AY( tickY + tickH ) ), argb2im( col ), 0.0f, 0, lineWidth );
+		}
 	};
 
 	// primary objectives
@@ -414,10 +481,13 @@ void ControlGui::renderObjectivesImGui()
 
 	pos -= OBJECTIVESSKIP;
 
-	// "Secondary Objectives" header
-	cLoadString( IDS_SECONDARY, buffer, 245 );
-	pos += OBJEECTIVESHEADERSKIP;
-	ShadowText( AX( OBJECTIVEHEADERLEFT + shiftX ), AY( static_cast<float>(pos) ), 0xffffffff, buffer );
+	if ( hasSecondary )
+	{
+		// "Secondary Objectives" header
+		cLoadString( IDS_SECONDARY, buffer, 245 );
+		pos += OBJEECTIVESHEADERSKIP;
+		ShadowText( AX( OBJECTIVEHEADERLEFT + shiftX ), AY( static_cast<float>(pos) ), 0xffffffff, buffer );
+	}
 
 	// secondary objectives
 	for ( int r = 0; r < nRows; r++ )
@@ -720,11 +790,7 @@ void ControlGui::RenderObjectives()
 		}
 
 
-		// draw "Primary"
 		char buffer[256];
-		cLoadString( IDS_PRIMARY, buffer, 245 );
-		drawShadowText( 0xffffffff, 0xff000000, guiFont.getTempHandle(), OBJECTIVEHEADERLEFT, OBJECTIVESTOP, 1, buffer, 0,
-			guiFont.getSize() );
 
 		// draw primary objectives
 		unsigned long pos = OBJECTIVESTOP;
@@ -735,6 +801,30 @@ void ControlGui::RenderObjectives()
 		// same order, same colors; the draw + timing side-effects stay here.
 		ObjectiveUiRow objRows[100];
 		const int nObjRows = gatherObjectiveRows( objRows, 100 );
+		bool hasSecondary = false;
+		s_objectiveFigureWidth = 0;
+		for ( int r = 0; r < nObjRows; r++ )
+		{
+			if ( !objRows[r].primary )
+				hasSecondary = true;
+			s_objectiveFigureWidth = (std::max)( s_objectiveFigureWidth,
+				static_cast<long>( guiFont.width( objectiveTotalText( objRows[r] ).c_str() ) ) );
+		}
+
+		// a dark plate under the whole list (rows, dots, TOTAL), so it reads on a bright sky; drawn before the text, only while the list is open
+		{
+			const long lines = nObjRows + 1 + ( renderStatusInfo ? 1 : 0 );
+			const float plateLeft = (std::min)( objectiveInfos[objectiveInfoCount - 2].location[0].x, static_cast<float>(OBJECTIVEHEADERLEFT) ) - 6.0f;
+			GUI_RECT plate = { static_cast<long>(plateLeft), static_cast<long>(OBJECTIVESTOP) - 4,
+				static_cast<long>(OBJECTIVESTOTALRIGHT) + 8,
+				static_cast<long>(OBJECTIVESTOP + OBJECTIVESSKIP * lines + ( hasSecondary ? OBJEECTIVESHEADERSKIP : 0 )) };
+			drawRect( plate, 0xb4000000 );
+		}
+
+		// draw "Primary" (after the plate, or the plate would darken it)
+		cLoadString( IDS_PRIMARY, buffer, 245 );
+		drawShadowText( 0xffffffff, 0xff000000, guiFont.getTempHandle(), OBJECTIVEHEADERLEFT, OBJECTIVESTOP, 1, buffer, 0,
+			guiFont.getSize() );
 
 		float objectiveCount = -objectiveMoveInfo[OBJECTVE_MOVE_COUNT-1].time;
 		int sum = 0;
@@ -763,11 +853,14 @@ void ControlGui::RenderObjectives()
 
 		pos -= OBJECTIVESSKIP;
 
-		// draw "Secondary"
-		cLoadString( IDS_SECONDARY, buffer, 245 );
-		pos += OBJEECTIVESHEADERSKIP;
-		drawShadowText( 0xffffffff, 0xff000000, guiFont.getTempHandle(), OBJECTIVEHEADERLEFT, pos, 1, buffer, 0,
-			guiFont.getSize() );
+		if ( hasSecondary )
+		{
+			// draw "Secondary"
+			cLoadString( IDS_SECONDARY, buffer, 245 );
+			pos += OBJEECTIVESHEADERSKIP;
+			drawShadowText( 0xffffffff, 0xff000000, guiFont.getTempHandle(), OBJECTIVEHEADERLEFT, pos, 1, buffer, 0,
+				guiFont.getSize() );
+		}
 
 		// draw secondary objectives
 		for ( int r = 0; r < nObjRows; r++ )
@@ -800,6 +893,12 @@ void ControlGui::RenderObjectives()
 			char total2[256];
 			cLoadString( IDS_TOTAL, total2, 255 );
 			sprintf( total, total2, sum );
+			{
+				// the sum with thousands separators, like the rows' figures
+				const std::string grouped = groupDigits( total );
+				strncpy( total, grouped.c_str(), 255 );
+				total[255] = 0;
+			}
 			unsigned long width = guiFont.width( total );
 			drawShadowText( 0xffffffff, 0xff000000, guiFont.getTempHandle(), OBJECTIVESTOTALRIGHT - width, pos, 0, total,
 				0, guiFont.getSize() );
@@ -897,15 +996,10 @@ void ControlGui::renderObjective( const ObjectiveUiRow& row, long xPos, long yPo
 		long descWidth;
 		long dotWidth;
 
-		char total[64];
-		int amount = row.succeeded ? row.points : 0;
-		mc2::fmt::to_buf(total, "{:d}", mc2::fmt::as_i32(amount));
-		if ( !row.amount.empty() ) {
-			strncpy( total, row.amount.c_str(), 63 );
-			total[63] = 0;
-		}
+		const std::string totalText = objectiveTotalText( row );
+		const char* total = totalText.c_str();
 		width = guiFont.width( total );
-		
+
 		// draw total
 		drawShadowText( 0xffffffff, 0xff000000, guiFont.getTempHandle(), OBJECTIVESTOTALRIGHT - width, yPos, 0, total, 0,
 			guiFont.getSize() );
@@ -921,61 +1015,82 @@ void ControlGui::renderObjective( const ObjectiveUiRow& row, long xPos, long yPo
 		gosASSERT(0 < dotWidth);
 		float dotRealWidth = ((static_cast<float>(dotWidth))/20.f);
 
-		float totalLength = (OBJECTIVESTOTALRIGHT - width - xPos - descWidth);
-		long numberOfDots = (totalLength)/dotRealWidth;
-
-		if (3 > numberOfDots)
+		// every row: dots from two spaces after the text to one common end, one space before the widest figure
+		gos_TextStringLength( &tmpULong1, &tmpULong2, " " );
+		const float spaceW = tmpULong1 > 0 ? static_cast<float>(tmpULong1) : dotRealWidth;
+		const float figureW = static_cast<float>( (std::max)( s_objectiveFigureWidth, width ) );
+		const float dotStart = static_cast<float>(xPos + descWidth) + 2.0f * spaceW;
+		const float dotEnd = static_cast<float>(OBJECTIVESTOTALRIGHT) - figureW - spaceW;
+		long numberOfDots = static_cast<long>( (dotEnd - dotStart) / dotRealWidth );
+		numberOfDots = (std::clamp)( numberOfDots, 0L, 255L );
+		if ( numberOfDots > 0 )
 		{
-			numberOfDots = 3;
+			char dots[256];
+			for ( long i = 0; i < numberOfDots; i++ )
+				dots[i] = '.';
+			dots[numberOfDots] = 0;
+			drawShadowText( color, 0xff000000, guiFont.getTempHandle(), static_cast<long>(dotStart), yPos, 0, dots,
+				0, guiFont.getSize() );
 		}
-		
-		char* dots = static_cast<char*>(MC2_STACK_ALLOC( sizeof( char ) * (numberOfDots+1) ));
-        int i;
-		for (i = 0; i < numberOfDots - 2; i++ )
-			dots[i] = '.';
-		
-		dots[i] = 0;
-
-		float dotFinalLength = dotRealWidth * static_cast<float>((numberOfDots - 2));
-
-		drawShadowText( color, 0xff000000, guiFont.getTempHandle(), OBJECTIVESTOTALRIGHT - width - dotFinalLength, yPos, 0, dots,
-			0, guiFont.getSize() );
 	}
 
-	// draw little boxes and check marks
-	float height = objectiveInfos[objectiveInfoCount-3].location[2].y - objectiveInfos[objectiveInfoCount-3].location[0].y;
+	// draw little boxes and check marks, all the size of the tick and at its position
+	const int tickIndex = objectiveInfoCount - 2;
+	const long tickX = static_cast<long>(objectiveInfos[tickIndex].location[0].x);
+	const long tickW = static_cast<long>(objectiveInfos[tickIndex].location[3].x - objectiveInfos[tickIndex].location[0].x);
+	const long tickH = static_cast<long>(objectiveInfos[tickIndex].location[1].y - objectiveInfos[tickIndex].location[0].y);
+	// centred on the capitals of the goal text; the authored offset when the font gives no capital
+	gos_FontGlyphDesc cap{};
+	const long tickY = yPos + ( gos_FontGetGlyphDesc( guiFont.getTempHandle(), 'H', &cap ) && cap.height > 0
+		? cap.offY + ( cap.height - tickH ) / 2 : OBJECTIVECHECKSKIP );
+	const unsigned long markerColor = static_cast<unsigned long>(row.color);
 
-	objectiveInfos[objectiveInfoCount-3].location[0].y =yPos + OBJECTIVEBOXSKIP;
-	objectiveInfos[objectiveInfoCount-3].location[3].y =yPos + OBJECTIVEBOXSKIP;
-	objectiveInfos[objectiveInfoCount-3].location[1].y =yPos + OBJECTIVEBOXSKIP + height;
-	objectiveInfos[objectiveInfoCount-3].location[2].y =yPos + OBJECTIVEBOXSKIP + height;
-	int x = objectiveInfos[objectiveInfoCount-3].location[0].x;
-	objectiveInfos[objectiveInfoCount-3].setLocation( x, yPos + OBJECTIVEBOXSKIP );
-	objectiveInfos[objectiveInfoCount-3].render();
-
-	if ( row.failed )
+	// The three marks (open box, cross, tick) are one size and one line weight: strokes 2 px wide in the row's colour
+	// inside a dark outline, so they read on dark ground and in fog like the letters do.
+	const long x0 = tickX, y0 = tickY, x1 = tickX + tickW - 1, y1 = tickY + tickH - 1;
+	long seg[4][4];
+	int nSeg = 0;
+	auto addSeg = [&]( long ax, long ay, long bx, long by ) { seg[nSeg][0] = ax; seg[nSeg][1] = ay; seg[nSeg][2] = bx; seg[nSeg][3] = by; nSeg++; };
+	if ( row.succeeded )
 	{
-		float height = objectiveInfos[objectiveInfoCount-1].location[2].y - objectiveInfos[objectiveInfoCount-1].location[0].y;
-		objectiveInfos[objectiveInfoCount-1].location[0].y =yPos + OBJECTIVECHECKSKIP;
-		objectiveInfos[objectiveInfoCount-1].location[3].y =yPos + OBJECTIVECHECKSKIP;
-		objectiveInfos[objectiveInfoCount-1].location[1].y =yPos + OBJECTIVECHECKSKIP + height;
-		objectiveInfos[objectiveInfoCount-1].location[2].y =yPos + OBJECTIVECHECKSKIP + height;
-		int x = objectiveInfos[objectiveInfoCount-1].location[0].x;
-
-		objectiveInfos[objectiveInfoCount-1].setLocation( x, yPos + OBJECTIVECHECKSKIP );
-		objectiveInfos[objectiveInfoCount-1].render();
-
+		const long mx = x0 + tickW * 2 / 5, my = y1 - tickH / 8;
+		addSeg( x0 + tickW / 8, y0 + tickH / 2, mx, my );
+		addSeg( mx, my, x1, y0 + tickH / 10 );
 	}
-	else if ( row.succeeded )
+	else if ( row.failed || ( mc2::render_view::hud().ended && mc2::render_view::hud().objectiveStatus != OS_SUCCESSFUL ) )   // a goal left open in a lost mission is crossed too
 	{
-		float height = objectiveInfos[objectiveInfoCount-2].location[2].y - objectiveInfos[objectiveInfoCount-2].location[0].y;
-		objectiveInfos[objectiveInfoCount-2].location[0].y =yPos + OBJECTIVECHECKSKIP;
-		objectiveInfos[objectiveInfoCount-2].location[3].y =yPos + OBJECTIVECHECKSKIP;
-		objectiveInfos[objectiveInfoCount-2].location[1].y =yPos + OBJECTIVECHECKSKIP + height;
-		objectiveInfos[objectiveInfoCount-2].location[2].y =yPos + OBJECTIVECHECKSKIP + height;
-		int x = objectiveInfos[objectiveInfoCount-2].location[0].x;
+		addSeg( x0, y0, x1, y1 );
+		addSeg( x1, y0, x0, y1 );
+	}
+	else
+	{
+		addSeg( x0, y0, x1, y0 );
+		addSeg( x1, y0, x1, y1 );
+		addSeg( x1, y1, x0, y1 );
+		addSeg( x0, y1, x0, y0 );
+	}
 
-		objectiveInfos[objectiveInfoCount-2].setLocation( x, yPos + OBJECTIVECHECKSKIP );
-		objectiveInfos[objectiveInfoCount-2].render();
-	}		
+	gos_SetRenderState( gos_State_Texture, 0 );
+	gos_SetRenderState( gos_State_ZWrite, 0 );
+	gos_SetRenderState( gos_State_ZCompare, 0 );
+	gos_SetRenderState( gos_State_AlphaMode, gos_Alpha_AlphaInvAlpha );
+	// pass 0: the outline (the ring round the 2x2 stroke), pass 1: the stroke
+	for ( int pass = 0; pass < 2; pass++ )
+		for ( long dy = -1; dy <= 2; dy++ )
+			for ( long dx = -1; dx <= 2; dx++ )
+			{
+				const bool inStroke = dx >= 0 && dx <= 1 && dy >= 0 && dy <= 1;
+				if ( inStroke != ( pass == 1 ) )
+					continue;
+				gos_VERTEX ln[2];
+				for (auto& v : ln) { v.z = 0; v.rhw = 1.0f; v.argb = pass ? markerColor : 0xff000000; v.frgb = 0; v.u = v.v = 0; }
+				for ( int s = 0; s < nSeg; s++ )
+				{
+					ln[0].x = static_cast<float>(seg[s][0] + dx);
+					ln[0].y = static_cast<float>(seg[s][1] + dy);
+					ln[1].x = static_cast<float>(seg[s][2] + dx);
+					ln[1].y = static_cast<float>(seg[s][3] + dy);
+					gos_DrawLines( ln, 2 );
+				}
+			}
 }

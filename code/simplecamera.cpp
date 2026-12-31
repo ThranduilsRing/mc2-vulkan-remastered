@@ -10,6 +10,7 @@
 #include "../GameOS/gameos/vulkan_mech_island.h"
 #include "../GameOS/gameos/gos_mech_batcher.h"
 #include "../GameOS/gameos/gos_postprocess.h"
+#include "texture_assets.h"
 /*************************************************************************************************\
 SimpleCamera.cpp	: Implementation of the SimpleCamera component.
 //---------------------------------------------------------------------------//
@@ -57,6 +58,22 @@ void ProbeGatherLightsForList(TG_LightPtr* lights, unsigned long nLights, TG_HWL
 // Mech lab: the in-game GPU mech material path into the panel (vulkan_mech_island.cpp, preview pass). One GPU
 // panel mech per frame (the batcher snapshot holds one flush); a second camera that frame keeps its CPU draw.
 // Returns true when a request was posted; the CPU draw may still be needed until the island reports a draw.
+// The hall picture behind the preview mech: loaded once and pinned, with its mip chain. Asked for when a preview camera is
+// set up, so it is resident before the panel first shows; 0 (file missing, or not up yet) keeps the shader's drawn backdrop.
+static uint64_t mechBayHallTexture()
+{
+	static DWORD asset = 0;
+	if (!asset && mc2::textures::ready())
+	{
+		constexpr const char* kPath = "data/art/mech_bay_hall.ktx2";	// load() gives a magenta stand-in for a missing file
+		asset = fileExists(kPath) ? mc2::textures::load(kPath, gos_Texture_Solid, gosHint_DontShrink | gosHint_MipmapFilter0) : 0xffffffffu;
+		if (asset && asset != 0xffffffffu)
+			mc2::textures::pin(asset);
+	}
+	const DWORD handle = asset && asset != 0xffffffffu ? mc2::textures::sourceId(asset) : 0;
+	return handle ? gos_GetMaterialTextureId(handle) : 0;
+}
+
 static bool postMechPreviewGpu( Camera& cam, Mech3DAppearance* mech, float vpX, float vpY, float vpW, float vpH,
                                 float groundX, float groundY, float groundH, float floorY, const float* clipRect, bool backdrop, bool skipMech )
 {
@@ -99,6 +116,7 @@ static bool postMechPreviewGpu( Camera& cam, Mech3DAppearance* mech, float vpX, 
 	q.groundX = groundX; q.groundY = groundY; q.groundH = groundH; q.floorY = floorY;
 	q.backdrop = backdrop ? 1 : 0;
 	q.skipMech = skipMech ? 1 : 0;
+	q.backdropTex = backdrop ? mechBayHallTexture() : 0;
 	if ( gosPostProcess* pp = getGosPostProcess() )
 	{
 		q.sceneW = pp->getWidth();
@@ -185,6 +203,7 @@ void SimpleCamera::init( float left, float top, float right, float bottom )
 	bounds[2] = right;
 	bounds[3] = bottom;
 
+	mechBayHallTexture();
 }
 
 ////////////////////////////////////////////////
@@ -422,7 +441,7 @@ void SimpleCamera::render(long xOffset, long yOffset)
 						// different panel. Fit the current pose before either renderer draws it.
 						if ( framed_ && w > 1.f && h > 1.f && pw > 0.f && ph > 0.f )
 						{
-							scale = std::min( fillFrac_ * ph / h, 0.94f * pw / w );
+							scale = std::min( fillFrac_ * ph / h, widthFrac_ * pw / w );
 							floorY_ = ( bounds[1] + bounds[3] + h * scale ) * 0.5f;
 						}
 						const float cx = (g_previewBoundsMinX + g_previewBoundsMaxX) * 0.5f;
@@ -643,7 +662,7 @@ long SimpleCamera::update()
 		eye = this;
 		Camera::update();
 
-		if ( framed_ )
+		auto advanceFit = [&]()
 		{
 			projectionAngle = framedPitch_;
 			// Fit phases (kFitIters iterations): the first fits height + width at the base yaw; the last kSweepIters
@@ -660,7 +679,7 @@ long SimpleCamera::update()
 				{
 					// Size ~ 1/tan(fov/2) at a fixed distance (a long lens: moving the camera in distorts the
 					// model and pushes it into the near plane); then centre across and vertically.
-					const float su = std::max(h / (fillFrac_ * rh), w / (0.94f * rw));	// unclamped: the converged size
+					const float su = std::max(h / (fillFrac_ * rh), w / (widthFrac_ * rw));	// unclamped: the converged size
 					const float s = std::clamp(su, 0.5f, 2.f);
 					floorY_ = 0.5f * ( bounds[1] + bounds[3] ) + 0.5f * h / su;	// predicted feet row after this fit step (centred, scaled by 1/s)
 					framedFov_ = 2.f * std::atan(std::tan(framedFov_ * 0.5f * DEGREES_TO_RADS) * s) / DEGREES_TO_RADS;
@@ -675,11 +694,17 @@ long SimpleCamera::update()
 				if ( fitIters_ > 0 )
 					--fitIters_;
 				const float cx = 0.5f * (bounds[0] + bounds[2]), rw = bounds[2] - bounds[0];
-				const float half = std::max(cx - drawn_[0], drawn_[2] - cx);
+				// Vehicles and buildings stand still (their origin is off the middle, so a swing would carry them out of the
+				// frame): keep them centred across and widen only for a manual turn.
+				const bool still = !dynamic_cast<Mech3DAppearance*>(pObject.get());
+				const float half = still ? 0.5f * (drawn_[2] - drawn_[0]) : std::max(cx - drawn_[0], drawn_[2] - cx);
+				if ( still )
+					fudgeX += cx - 0.5f * (drawn_[0] + drawn_[2]);
 				maxHalf_ = std::max(maxHalf_, half);
-				if (half > 0.47f * rw)
+				const float swayHalf = 0.5f * widthFrac_;
+				if (half > swayHalf * rw && !( still && fitIters_ > 0 ))
 				{
-					const float s = std::min(half / (0.47f * rw), 2.f);
+					const float s = std::min(half / (swayHalf * rw), 2.f);
 					framedFov_ = 2.f * std::atan(std::tan(framedFov_ * 0.5f * DEGREES_TO_RADS) * s) / DEGREES_TO_RADS;
 					fudgeY += ( bounds[1] + bounds[3] ) * 0.5f - ( drawn_[1] + drawn_[3] ) * 0.5f;
 					++widens_;
@@ -717,7 +742,9 @@ long SimpleCamera::update()
 			AltitudeTight = sharedAlt;
 			camera_fov = framedFov_;
 			cosHalfFOV = std::cos( camera_fov * DEGREES_TO_RADS );
-		}
+		};
+		if ( framed_ )
+			advanceFit();
 		else
 			ZoomTight();
 
@@ -727,7 +754,7 @@ long SimpleCamera::update()
 		{
 			// Idle turntable once the fit has settled; the clock keeps running while paused so a drag does not bank a jump.
 			const double now = std::chrono::duration<double>( std::chrono::steady_clock::now().time_since_epoch() ).count();
-			if ( fitIters_ == 0 && !turntablePaused_ && turntableLastT_ > 0.0 )
+			if ( fitIters_ == 0 && !turntablePaused_ && turntableLastT_ > 0.0 && dynamic_cast<Mech3DAppearance*>(pObject.get()) )
 			{
 				const float step = 10.f * static_cast<float>(std::min(now - turntableLastT_, 0.1));
 				swayPhase_ += step / 30.f; rotation = swayBase_ + 30.f * std::sin(swayPhase_);	// +-30 deg swing, peak 10 deg/s
@@ -736,7 +763,7 @@ long SimpleCamera::update()
 				if (previousTurn < 360.f && turnAccum_ >= 360.f)
 					if (mc2_diag::tagRequested("MECH_PREVIEW_FIT"))
 						MC2_LOG(Ui, Info, "[MECH_PREVIEW_FIT] chassis={} maxHalfW={} limit={} rectHalf={} widens={} fov={}",
-							fitChassis_, maxHalf_, 0.47f * (bounds[2] - bounds[0]), 0.5f * (bounds[2] - bounds[0]), widens_, framedFov_);
+							fitChassis_, maxHalf_, 0.5f * widthFrac_ * (bounds[2] - bounds[0]), 0.5f * (bounds[2] - bounds[0]), widens_, framedFov_);
 			}
 			turntableLastT_ = now;
 			pObject->rotation = this->rotation;
@@ -757,6 +784,46 @@ long SimpleCamera::update()
 		pObject->update();
         if (animationCamera == this) mc2mechanim::previewAnimation = nullptr;
 		pObject->setVisibility(true,true);
+		// Measure the panel sweep on one pose without ticking animation or submitting draws.
+		if ( fitting() )
+		{
+			auto* mech = dynamic_cast<Mech3DAppearance*>(pObject.get());
+			auto* shape = mech ? mech->previewShape() : nullptr;
+			if ( shape )
+			{
+				auto origin = mc2ToRender(mechPos);
+				// Same viewport render() measures and draws with: viewMulX/Y and the panel offset, which follows fudgeX/Y as the fit moves them.
+				// The first update of a page runs before any render() has read the preview target's size (800x600): viewMulX/Y are still 0.
+				const bool sized = viewMulX > 0.f && viewMulY > 0.f;
+				const float mulX = sized ? viewMulX : 800.f, mulY = sized ? viewMulY : 600.f;
+				screenResolution.x = mulX;
+				screenResolution.y = mulY;
+				const auto measure = [&]()
+				{
+					auto yaw = mc2::math::quatFromEulerSim(mc2::math::Euler(0.f, this->rotation * DEGREES_TO_RADS, 0.f));
+					shape->TransformMultiShape_HierarchyOnly(&origin, &yaw);
+					calculateProjectionConstants();
+					auto view = getViewUniforms();
+					view.SetCameraMatrices(cameraOrigin, cameraToClip);
+					view.SetViewport(mulX, mulY, (bounds[2] + bounds[0] - mulX) / 2.f + fudgeX,
+					                 (bounds[1] + bounds[3] - mulY) / 2.f + fudgeY);
+					g_previewCaptureBounds = g_previewBoundsOnly = true;
+					g_previewBoundsMinX = g_previewBoundsMinY = 1e9f;
+					g_previewBoundsMaxX = g_previewBoundsMaxY = -1e9f;
+					shape->PreviewDraw(view);
+					g_previewCaptureBounds = g_previewBoundsOnly = false;
+					if ( g_previewBoundsMaxX < g_previewBoundsMinX ) // nothing projected: the sweep would widen from the sentinel
+						return false;
+					drawn_[0] = g_previewBoundsMinX; drawn_[1] = g_previewBoundsMinY;
+					drawn_[2] = g_previewBoundsMaxX; drawn_[3] = g_previewBoundsMaxY;
+					haveDrawn_ = true;
+					return true;
+				};
+				while ( fitting() && measure() )
+					advanceFit();
+				measure(); // observe the last correction too: the first drawn frame's framing and contact shadow read it
+			}
+		}
 
 		if ( mc2::gate::get<"MC2_LOG_PREVIEW">() )
 		{
@@ -916,7 +983,11 @@ void SimpleCamera::setMech(mc2::czstring fileName, long baseColor, long highligh
 		modelCredit_ = readModelCredit(manifest);
 	pObject = std::make_unique<Mech3DAppearance>();
 	pObject->init( appearanceType );
-	pObject->setGestureGoal(2);
+	// In the bay the mech is shut down: the last frame of its power-down clip. One without that clip stands, and so does a target in the briefing.
+	if ( !fitToPanel_ && appearanceType->getNumFrames(GesturePark) > 1 )
+		static_cast<Mech3DAppearance*>(pObject.get())->setGesture(GesturePark);
+	else
+		pObject->setGestureGoal(2);
 	pObject->resetPaintScheme( highlight1, highlight2, baseColor );
 	pObject->rotation = rotation;
 	turnRadius_ = turnHalfHeight_ = 0.f;

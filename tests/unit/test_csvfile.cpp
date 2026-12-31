@@ -299,6 +299,13 @@ TEST_CASE("CSVFile cached reopen matches legacy disk rows and cells")
 		unsigned rows() const { return totalRows; }
 		unsigned cols() const { return totalCols; }
 	} disk, ram;
+	{ std::ofstream out(path, std::ios::binary); out << "A, \t,B\rX,Y,Z\r"; }
+	REQUIRE(disk.openDisk(path.c_str()) == NO_ERR);
+	char cell[8]{};
+	CHECK(disk.readString(1, 2, cell, sizeof(cell)) == 1);
+	REQUIRE(disk.readString(2, 1, cell, sizeof(cell)) == NO_ERR);
+	CHECK(std::strcmp(cell, "X") == 0);
+	disk.close();
 	const std::string inputs[] = { "A,B\n\nC,D\nE,F\n", "\n\n\nA,B\n\n", "A,B\r\n\r\nC,D\r\n",
 		"A,B\r\n\nC,D\nE,F\r\n", "A,B\nC,D", "\"A,\nB\",C\nD,E\n", "A,B\rX,Y\r", "",
 		std::string(2046, 'x') + "\n\nC,D\n", std::string(2047, 'x') + "\n\nC,D\n",

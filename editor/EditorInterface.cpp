@@ -12,6 +12,9 @@
 #include "../RenderCore/axis_convert.h"
 #include "Gates/gate.h"
 #include "tga_scratch.h"
+#include "../code/save_staged.h"
+#include <algorithm>
+#include <chrono>
 
 
 // ---------------------------------------------------------------------------
@@ -130,6 +133,7 @@ void EditorInterface::handleKeyDown( int Key )
 
 		if ( Key == KEY_ESCAPE)
 		{
+			restoreSpaceDrag();
 			UnitBrainPanel::EndWaypointPlace();
 			Select();
 			DragRough();
@@ -271,6 +275,8 @@ void EditorInterface::updateCameraInput()
 	bool scrollDn = (GetAsyncKeyState(KEY_DOWN)  && !shiftDn && !ctrlDn && !altDn);
 	bool scrollLf = (GetAsyncKeyState(KEY_LEFT)  && !shiftDn && !ctrlDn && !altDn);
 	bool scrollRt = (GetAsyncKeyState(KEY_RIGHT) && !shiftDn && !ctrlDn && !altDn);
+	const bool typing = ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput;
+	if (typing) scrollUp = scrollDn = scrollLf = scrollRt = false;
 
 	// Mouse-edge scrolling: cursor within 24px of any viewport edge pans the camera.
 	// Suppressed when ImGui owns the mouse and when the editor is not the foreground window.
@@ -318,6 +324,11 @@ void EditorInterface::updateCameraInput()
 	if (scrollRt) { eye->moveRight(scrollFactor); syncScrollBars(); }
 	if (scrollDn) { eye->moveDown(scrollFactor);  syncScrollBars(); }
 	if (scrollUp) { eye->moveUp(scrollFactor);    syncScrollBars(); }
+	const auto now = std::chrono::steady_clock::now();
+	static auto previous = now;
+	const float seconds = std::chrono::duration<float>(now - previous).count();
+	previous = now;
+	if (typing) return;
 
 	if (zoomOut)
 	{
@@ -351,10 +362,11 @@ void EditorInterface::updateCameraInput()
 		syncScrollBars();
 	}
 
-	if (rotateLightRt) eye->rotateLightRight(rotationInc);
-	if (rotateLightLf) eye->rotateLightLeft(rotationInc);
-	if (rotateLightUp) eye->rotateLightUp(rotationInc);
-	if (rotateLightDn) eye->rotateLightDown(rotationInc);
+	const float step = rotationInc * (std::min)(seconds, 0.25f) / baseFrameLength;
+	if (rotateLightRt) eye->rotateLightRight(step);
+	if (rotateLightLf) eye->rotateLightLeft(step);
+	if (rotateLightUp) eye->rotateLightUp(step);
+	if (rotateLightDn) eye->rotateLightDown(step);
 }
 
 void EditorInterface::KillCurBrush()
@@ -462,6 +474,7 @@ int EditorInterface::PaintTerrain( int type )
 	{
 			// No toolbar entry -> menuId = brushId (type). Highlight never matches it.
 			setActiveBrush( new TerrainBrush( type ), type, type );
+			m_paintMaterialType = type;
 			ChangeCursor( IDC_PAINT );
 
 	}
@@ -470,6 +483,8 @@ int EditorInterface::PaintTerrain( int type )
 }
 
 bool EditorBackgroundLaunch();   // EditorMFC.cpp
+extern bool g_cliSuppressModals;
+#include <string>
 
 int EditorInterface::SaveAs()
 {
@@ -504,9 +519,54 @@ int EditorInterface::SaveAs()
 	retVal = fileDlg.DoModal();
 	if (  IDOK == retVal )
 	{
+		// The final .pak name is settled first: the overwrite question, the copies and the .fit all use it.
+		const std::string pakName = mc2::finalPakName( fileDlg.m_ofn.lpstrFile );
+		if ( pakName.size() + 5 > 256 )
+		{
+			if ( !g_cliSuppressModals ) AfxMessageBox( "The mission name is too long to save." );
+			return IDCANCEL;
+		}
+		{
+			char stem[1024];
+			_splitpath( pakName.c_str(), nullptr, nullptr, stem, nullptr );
+			// FullPathFileName adds no suffix a name already ends in: "raid.height.tga" would put two different terrain files into one.
+			if ( mc2::saveAsStemRefused( stem ) )
+			{
+				if ( !g_cliSuppressModals ) AfxMessageBox( "A mission name cannot end in .tga." );
+				return IDCANCEL;
+			}
+			// The terrain copies below land on these files; one that exists while this mission does not belongs to another mission.
+			bool companionExists = false;
+			{
+				std::vector<std::pair<const char*, std::string>> dests{ { terrainPath, ".tga" }, { terrainPath, ".height.tga" }, { texturePath, ".tga" },
+					{ texturePath, ".burnin.tga" }, { texturePath, ".detail.tga" }, { texturePath, ".water.tga" } };
+				for ( long i = 0; i < MAX_WATER_DETAIL_TEXTURES; ++i )
+				{
+					char ext[256];
+					sprintf( ext, ".water%04d.tga", i );
+					dests.push_back( { texturePath, ext } );
+				}
+				for ( const auto& d : dests )
+				{
+					FullPathFileName f;
+					f.init( d.first, stem, d.second.c_str() );
+					if ( GetFileAttributes( f ) != INVALID_FILE_ATTRIBUTES )
+						companionExists = true;
+				}
+			}
+			const std::string fitName = mc2::finalFitName( pakName );
+			if ( mc2::saveAsAsks( pakName != fileDlg.m_ofn.lpstrFile,
+				GetFileAttributes( pakName.c_str() ) != INVALID_FILE_ATTRIBUTES,
+				GetFileAttributes( fitName.c_str() ) != INVALID_FILE_ATTRIBUTES, companionExists ) )
+			{
+				const std::string ask = pakName + " or its terrain files already exist. Replace them?";
+				if ( g_cliSuppressModals || AfxMessageBox( ask.c_str(), MB_YESNO | MB_ICONQUESTION ) != IDYES )
+					return IDCANCEL;
+			}
+		}
 		SetBusyMode();
-		const char* pFile = fileDlg.m_ofn.lpstrFile;
-		
+		const char* pFile = pakName.c_str();
+
 		//-----------------------------------------------------
 		//New Stuff here.
 		// Must resave the following for the new map methods to insure goodness.

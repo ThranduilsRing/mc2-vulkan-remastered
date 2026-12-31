@@ -105,6 +105,10 @@ TEST_CASE("campaign missions: a hidden seventh mission is allowed; seven visible
     int count = 8;
     CHECK(hidden.getCurrentMissions(names, count) == 0);
     CHECK(count == 6);
+    count = 8;
+    CHECK(hidden.getAvailableMissions(names, count) == 0);
+    CHECK(count == 6);
+    CHECK_FALSE(hidden.setNextMission("lmi_seven_6").has_value());
     count = 0;
     hidden.getCurrentMissions(nullptr, count);   // the mission page asks for the count first, with no array
     CHECK(count == 6);
@@ -237,6 +241,23 @@ TEST_CASE("campaign results use the completed mission's salvage and pilot review
     CHECK(info.getLastMission() == "chosen");
     CHECK_FALSE(info.skipSalvageScreen());
     CHECK_FALSE(info.skipPilotReview());
+}
+
+TEST_CASE("campaign places: the stage being played answers, even when it names no places") {
+    LogisticsMissionInfo info;
+    info.groupCount = 2;
+    info.groups = std::make_unique<LogisticsMissionInfo::MissionGroup[]>(2);
+    for (int g = 0; g < 2; ++g) {
+        auto mission = std::make_unique<LogisticsMissionInfo::MissionInfo>();
+        mission->fileName = "shared";
+        mission->places = g == 0 ? 4 : 0;
+        info.groups[g].infos.push_back(std::move(mission));
+    }
+    info.currentMissionName = "shared";
+    info.currentStage = 1;
+    CHECK(info.getPlaces() == 12);
+    info.currentStage = 0;
+    CHECK(info.getPlaces() == 4);
 }
 
 TEST_CASE("solo mission loads the player's lance: logistics is played, not quickstarted") {

@@ -82,6 +82,7 @@ inline Plan missionPlan(const fs::path& modsRoot, std::string_view mod, std::str
         if (fs::exists(png)) p.png = std::move(png);
         if (!p.missionFit.empty() || !p.pak.empty() || !p.png.empty()) break;
     }
+    if (p.missionFit.empty()) p.missionFit = find(fs::path("data/missions") / (stem + ".fit"));
     std::string color = p.missionFit.empty() ? std::string() : fitValue(slurp(p.missionFit), "ColorMap", "ColorMapName");
     if (color.empty()) color = p.mission;
     for (const char* suffix : {".burnin.jpg", ".burnin.tga", ".tga", ".jpg", ".png"})

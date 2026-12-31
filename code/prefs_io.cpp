@@ -119,6 +119,10 @@ int CPrefs::load(mc2::czstring name) {
     FitIniFile file;
     if (!sourceText_.empty() && file.open(sourceText_.data(), static_cast<int>(sourceText_.size())) == NO_ERR) {
         mc2::options::loadPreferences(file, *this);
+        if (const auto raw = mc2::options::cfg::get(sourceText_, "AudioDevice"); raw && raw->starts_with('"') && raw->ends_with('"')) {
+            const auto device = mc2::earlycfg::stringValue(*raw);
+            if (device.size() < sizeof(audioDevice)) std::memcpy(audioDevice, device.c_str(), device.size() + 1);
+        }
         mc2::rules::loadCfgText(gameRules, sourceText_);
 #ifndef VIEWER
         loadPreferenceHotKeys(file);
@@ -141,6 +145,21 @@ int CPrefs::load(mc2::czstring name) {
     autoPickGraphics();
     mc2::options::gfxpanel::resolveUnavailable(render);   // a temporal mode this build has no provider for shows what the renderer runs
     loadedValues_ = snapshotValues();
+    // Settings from before the new trees do not know their row: decide it once from the card. The next save writes both rows, also when switched off.
+    if (mc2::options::autoquality::startsWithNewTrees(mc2::options::g_device) && !gos_UnattendedRunRequested() && !mc2::gate::get<"MC2_SMOKE_MODE">() &&
+        !mc2::options::cfg::get(sourceText_, "RestoredLeaves")) {
+        render.updatedTrees = render.restoredLeaves = true;
+        std::erase_if(loadedValues_, [](const auto& v) { return v.key == "UpdatedTrees" || v.key == "RestoredLeaves"; });
+    }
+    // Ground grass starts on the same cards, decided once the same way.
+    if (mc2::options::autoquality::startsWithNewTrees(mc2::options::g_device) && !gos_UnattendedRunRequested() && !mc2::gate::get<"MC2_SMOKE_MODE">() &&
+        !mc2::options::cfg::get(sourceText_, "GroundGrass")) {
+        render.groundGrass = true;
+        std::erase_if(loadedValues_, [](const auto& v) { return v.key == "GroundGrass"; });
+    }
+    // While the whole preset is chosen by the card, nothing of it is written by an unrelated save: a file with only these rows would look like the
+    // player's own graphics settings at the next start and the rest of the preset would be lost.
+    if (mc2::options::autoquality::g_chosen.active) loadedValues_ = snapshotValues();
     // Startup reads these before SoundSystem exists; loading the defaults-screen draft must not publish it.
     if (this == &prefs) mc2::options::runtimePreferences() = static_cast<const mc2::options::Preferences&>(*this);
 #ifndef VIEWER

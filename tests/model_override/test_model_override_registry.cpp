@@ -1,15 +1,178 @@
 // Minimal assert-based runner. Returns nonzero on any failure.
 // Fixtures dir comes from argv[1]; the compiled binary lives in the build tree.
 #include "model_override_registry.h"
+#include "RenderCore/TreeCanopy.h"
+#include "Gates/render_options.h"
+#include <chrono>
 #include <cstdio>
 #include <string>
 #include "loose_asset_priority.h"
+#include <nlohmann/json.hpp>
 
 static int failures = 0;
 #define CHECK(c) do{ if(!(c)){ printf("FAIL %s:%d %s\n",__FILE__,__LINE__,#c); ++failures; } }while(0)
 
+// Optional second argument supplies only the eight rights-controlled
+// *.leaves files and pictures.bin. Model and texture bytes are stand-ins,
+// so this exercises dependency checks without distributing the artwork.
+static void checkCanopy(const std::filesystem::path& fixtures, const char* golden) {
+    namespace fs = std::filesystem;
+    using namespace mc2::canopy;
+    const auto root = fs::temp_directory_path() /
+        ("mc2-canopy-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    if (!fs::create_directory(root)) { CHECK(false); return; }
+    const auto dir = root/"data/model_overrides", textures = root/"data/tgl/1024";
+    fs::create_directories(dir);
+    fs::create_directories(textures);
+    fs::copy_file(fixtures/"models.json",dir/"models.json");
+    ModelOverrideRegistry registry;
+    CHECK(registry.loadFromFile((dir/"models.json").string(),dir.generic_string())==4);
+    const auto* first = registry.resolve("tree","tc1_1");
+    CHECK(first);
+    if (first) CHECK(!registry.readCanopy(*first,"mc2_01")); // older provider
+    fs::copy_file(fixtures/"canopy.json",dir/"canopy.json");
+    std::ofstream(textures/"fixture.tga") << "fixture.tga";
+    if (golden) fs::copy_file(fs::path(golden)/"pictures.bin",dir/"pictures.bin");
+    for (unsigned k=0; k<pinnedSpecies; ++k) {
+        const auto* rec = registry.resolve("tree",species[k].appearance.data());
+        CHECK(rec);
+        if (!rec) continue;
+        fs::create_directories(dir/species[k].family);
+        for (unsigned i=0; i<4; ++i) {
+            auto& path = i ? rec->lods.at(i-1).sourceRelPath : rec->sourceRelPath;
+            std::ofstream(dir/path) << path;
+        }
+        CHECK(!registry.readCanopy(*rec,"mc2_01")); // missing cook
+        if (!golden) continue;
+        for (unsigned l=0; l<2; ++l) {
+            const auto file = rec->appearanceName+"."+std::to_string(l)+".leaves";
+            fs::copy_file(fs::path(golden)/file,dir/file);
+        }
+        CHECK(!registry.readCanopy(*rec,"mc2_02"));
+        auto chain = registry.readCanopy(*rec,"mc2_01");
+        CHECK(chain && chain->kind==k);
+        if (!chain) continue;
+        for (unsigned l=0; l<2; ++l) {
+            const auto& words = chain->words[l];
+            std::vector<Leaf> leaves(species[k].fits[l].count);
+            std::memcpy(leaves.data(),words.data(),leaves.size()*sizeof(Leaf));
+            auto bytes = cook(k,l,leaves,std::span(words).last(leaves.size()));
+            CHECK(bytes.size()==words.size()*4);
+            CHECK(!bytes.empty() && !std::memcmp(bytes.data(),words.data(),bytes.size()));
+            std::vector<uint32_t> decoded;
+            CHECK(!decode(bytes,(k+1)%4,l,decoded));
+            if (!bytes.empty()) bytes.pop_back();
+            CHECK(!decode(bytes,k,l,decoded));
+        }
+        std::ofstream(dir/rec->sourceRelPath) << "changed";
+        CHECK(!registry.readCanopy(*rec,"mc2_01"));
+        std::ofstream(dir/rec->sourceRelPath) << rec->sourceRelPath;
+    }
+    if (first) {
+        // Exercise variable counts without needing any artwork or the lab atlas.
+        std::vector<uint8_t> atlas(scanBytes);
+        auto write = [&](const auto& path, const auto& data) {
+            std::ofstream(dir/path,std::ios::binary).write(reinterpret_cast<const char*>(data.data()),data.size());
+            return mc2::content::fastHash(data);
+        };
+        auto doc = nlohmann::json::parse(std::ifstream(dir/"canopy.json"));
+        doc["version"] = 2;
+        doc["pictures"] = write("pictures.bin",atlas);
+        auto& fits = doc["chains"]["tc1_1"]["fits"];
+        Leaf leaf{};
+        leaf.tag = (100u<<24)|8;
+        leaf.axes[1] = leaf.axes[3] = 0x3c000000;
+        std::vector<uint8_t> data(44);
+        std::memcpy(data.data(),&leaf,sizeof leaf);
+        for (int i=0;i<2;++i)
+            fits.push_back({{"digest",write("tc1_1."+std::to_string(i)+".leaves",data)},
+                            {"count",1},{"height",55},{"length",2.5}});
+        auto load = [&] {
+            std::ofstream(dir/"canopy.json") << doc;
+            return registry.readCanopy(*first,"mc2_01");
+        };
+        auto chain = load();
+        CHECK(chain && chain->fits[0].length==2.5f && chain->words[1].size()==11);
+        doc["version"] = 1;
+        CHECK(!load());
+        doc["version"] = 2;
+        fits[0]["count"] = 4294967297ull;
+        CHECK(!load());
+        fits[0]["count"] = 1;
+        fits[1]["length"] = -1;
+        CHECK(!load());
+        fits[1]["length"] = 1;
+        atlas.back() = 1;
+        write("pictures.bin",atlas);
+        CHECK(!load());
+    }
+    fs::remove(textures/"fixture.tga");
+    if (first) CHECK(!registry.readCanopy(*first,"mc2_01"));
+    fs::remove_all(root);
+}
+
 int main(int argc, char** argv) {
     const std::string dir = (argc > 1) ? argv[1] : "fixtures";
+    checkCanopy(std::filesystem::path(dir)/"canopy",argc>2 ? argv[2] : nullptr);
+    for (auto name : {"pine1dead", "pine2dead", "pine3dead"}) {
+        CHECK(ModelOverrideRegistry::keepStockTree(name, "open_pine"));
+        CHECK(!ModelOverrideRegistry::keepStockTree(name, "snag"));
+    }
+    for (auto name : {"oak1dead", "oak2dead", "oak3dead", "maple1dead", "maple2dead", "maple3dead", "birch3dead"}) {
+        CHECK(ModelOverrideRegistry::keepStockTree(name, "broadleaf"));
+        CHECK(!ModelOverrideRegistry::keepStockTree(name, "snag"));
+    }
+    CHECK(!ModelOverrideRegistry::keepStockTree("pine3", "open_pine"));
+    CHECK(!ModelOverrideRegistry::keepStockTree("maple1", "broadleaf"));
+    CHECK(!ModelOverrideRegistry::keepStockTree("moddead", "broadleaf"));
+    CHECK(!ModelOverrideRegistry::keepsStockModel("pine1dead", "open_pine", false));
+    CHECK(!ModelOverrideRegistry::keepsStockModel("oak2dead", "broadleaf", false));
+    CHECK(ModelOverrideRegistry::keepsStockModel("pine1dead", "open_pine", true));
+    {
+        ModelOverrideRegistry registry;
+        CHECK(registry.resolveSnags("oak2dead").empty());
+        auto path = std::filesystem::temp_directory_path() /
+            ("mc2-snags-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".json");
+        nlohmann::json doc;
+        auto add = [&](std::string key) {
+            nlohmann::json e{{"replaces", key}, {"type", "model"}, {"renderOnly", true},
+                             {"fallback", "stock"}, {"source", "near.glb"}, {"upAxis", "y"}};
+            e["materials"]["version"]=2;
+            e["materials"]["slots"].push_back({{"slot",0},{"reviewed",true},{"class","wood"},{"alphaMode","OPAQUE"}});
+            for (int i=1; i<=3; ++i)
+                e["lods"].push_back({{"lod",i},{"distance",400*i},{"source","far.glb"}});
+            doc["overrides"].push_back(e);
+        };
+        auto load = [&](const char* dir) {
+            std::ofstream(path) << doc;
+            registry.mergeFromFile(path.string(), dir);
+            doc.clear();
+        };
+        for (auto name : {"island","small","jacaranda","leaning","poplar","poplar_b","pine","fir","young_pine","young_fir"})
+            add(std::string("snag:")+name);
+        for (auto name : {"snag:palm_a", "snag:palm_b"}) {
+            add(name);
+            doc["overrides"].back()["materials"]["slots"].push_back({{"slot",1},{"reviewed",true},{"class","wood"},{"alphaMode","MASK"}});
+        }
+        load("mods/woods");
+        for (auto name : {"palm", "Palms", "alienpalmtree2"}) CHECK(registry.resolveSnags(name).size()==2);
+        for (auto name : {"Oak2Dead","maple1dead","Willow3Dead","birch2dead","birchclump1dead"})
+            CHECK(registry.resolveSnags(name).size()==3);
+        CHECK(registry.resolveSnags("pine1dead").size()==4);
+        CHECK(registry.resolveSnags("pine1").empty());
+        CHECK(registry.resolveSnags("moddead").empty());
+        CHECK(!registry.resolveBuilding("pine"));
+        add("snag:poplar");
+        doc["overrides"].back()["lods"][2]["lod"]=4;
+        load("mods/woods");
+        CHECK(registry.resolveSnags("birch3dead").empty());
+        add("snag:island");
+        add("tree:pine1dead");
+        load("mods/other");
+        CHECK(registry.resolveSnags("oak2dead").empty());
+        CHECK(registry.resolveSnags("pine1dead").empty());
+        std::filesystem::remove(path);
+    }
     auto fx = [&](const char* f){ return dir + "/" + f; };
 
     {
@@ -214,6 +377,27 @@ int main(int argc, char** argv) {
             CHECK(dirs[1] == "mods/mc2-vehicle-kit/data/model_overrides");
             CHECK(dirs[2] == "mods/bt2018-props/data/model_overrides");
         }
+        {   // the new trees: above the install's own record, below a mod's, and the covered record comes back while they are off
+            const fs::path saved = fs::current_path();
+            write("remastered-trees", R"({"overrides":[
+                {"type":"model","replaces":"tree:tc1_1","source":"new.glb","fallback":"stock","renderOnly":true,"scale":1.0},
+                {"type":"model","replaces":"tree:tc1_2","source":"new.glb","fallback":"stock","renderOnly":true,"scale":1.0}]})");
+            write("own", R"({"overrides":[{"type":"model","replaces":"tree:tc1_2","source":"own.glb","fallback":"stock","renderOnly":true,"scale":1.0}]})");
+            fs::create_directories(root / "data/model_overrides");
+            std::ofstream(root / "data/model_overrides/models.json") << R"({"overrides":[{"type":"model","replaces":"tree:tc1_1","source":"old.glb","fallback":"stock","renderOnly":true,"scale":1.0}]})";
+            fs::current_path(root);
+            ModelOverrideRegistry t;
+            for (const auto& d : modelOverrideProviderDirs(modelOverrideMountOrder("own", "", {}))) t.mergeFromFile(d + "/models.json", d);
+            fs::current_path(saved);
+            std::ofstream(root / "data/model_overrides/old.glb") << "x";
+            t.probeTreeModels(root);
+            fs::remove_all(root / "data"); fs::remove_all(root / "mods/remastered-trees");
+            mc2::options::g_current.updatedTrees = true;   // the high-detail trees' own switch: without it the install's models never draw
+            const auto* covered = t.resolve("tree", "tc1_1");
+            CHECK((covered && covered->fromTreePack() && t.withoutTreePack(*covered) && t.withoutTreePack(*covered)->sourceRelPath == "old.glb"));
+            CHECK((t.resolve("tree", "tc1_2") && t.resolve("tree", "tc1_2")->sourceRelPath == "own.glb"));
+            mc2::options::g_current = {};
+        }
         ModelOverrideRegistry r;
         for (const auto& d : dirs) r.mergeFromFile((root / d / "models.json").string(), d);
         CHECK(r.count() == 4);
@@ -302,6 +486,8 @@ int main(int argc, char** argv) {
         const auto dirs = modelOverrideTextureDirs(box, "oak/l0.glb");
         CHECK(dirs.size() == 2 && dirs[0] == "mods/m/data/model_overrides/oak" && dirs[1] == "mods/m/data/model_overrides");
         CHECK(modelOverrideTextureDirs(box, "flat.glb").size() == 1);
+        box.canopyOnly = true;
+        CHECK(modelOverrideTextureDirs(box, "oak/l0.glb") == std::vector<std::string>{"mods/m/data/tgl/1024"});
         fs::remove_all(root);
     }
     printf(failures ? "TESTS FAILED (%d)\n" : "ALL TESTS PASSED\n", failures);

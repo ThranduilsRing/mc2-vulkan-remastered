@@ -36,7 +36,7 @@ inline HudLayout makeHudLayout(float w, float h) {
 	l.compass = {w * 0.5f - 320.0f * u, 18.0f * u, 640.0f * u, 38.0f * u};
 	l.roster = {ms, 24.0f * u, 340.0f * u, 130.0f * u};
 	l.radar = {w * 0.5f - 95.0f * u, h - m - 190.0f * u, 190.0f * u, 190.0f * u};
-	l.weaponTable = {w - ms - 408.0f * u, h - 40.0f * u, 408.0f * u, 0.0f};   // bottom-anchored: the height follows the weapon count
+	l.weaponTable = {w - ms - 472 * u, h - m, 472 * u, 0};   // outer edges, anchored at the bottom
 	l.hints = {(40.0f * u > ms ? 40.0f * u : ms), h * 0.4f, 0.0f, 0.0f};
 	return l;
 }
@@ -136,7 +136,7 @@ inline void mw4DisplayName(char* dst, std::size_t cap, std::string_view src) {
 }
 
 // What the MW4 display shows, read by pilot_drive.cpp from the sim and handed to the drawing as plain numbers (no sim types in the drawing).
-struct Mw4Weapon { char name[40] = {}, ammo[8] = {}; unsigned groupMask = 0; bool dead = false; float fill = 1.0f; };   // fill: 1 ready, <1 recycling
+struct Mw4Weapon { char name[40] = {}, ammo[8] = {}; unsigned groupMask = 0; bool dead = false, empty = false; float fill = 1.0f; };   // fill: 1 ready, <1 recycling
 struct Mw4Blip {
 	float right = 0.0f, fwd = 0.0f;
 	char kind = 'f';   // enemy, friend, objective or navigation point

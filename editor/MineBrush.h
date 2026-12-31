@@ -37,6 +37,7 @@ class MineBrush: public Brush
 	virtual Action* applyToSelection();
 
 	private:
+		friend class Eraser;
 
 
 		class MineAction : public Action

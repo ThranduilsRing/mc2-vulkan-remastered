@@ -24,13 +24,13 @@ struct CompatAssets {
     std::unordered_set<std::string> textures;  // stock-size texture leaf names those models reference
 };
 
-inline constexpr const char* kCompatAssetsHeader = "MC2COMPATASSETS 1";
+inline constexpr const char* kCompatAssetsHeader = "MC2COMPATASSETS 2";
 
 inline std::string formatCompatAssetsCache(const std::vector<CompatAssetsLayer>& layers, const CompatAssets& assets) {
     std::string out = std::string(kCompatAssetsHeader) + "\n";
     char line[96];
     for (const auto& layer : layers) {
-        std::snprintf(line, sizeof(line), " %llu %llu\n", layer.sig.fileCount, layer.sig.maxMtime);
+        std::snprintf(line, sizeof(line), " %llu %llu %llu\n", layer.sig.fileCount, layer.sig.maxMtime, layer.sig.treeHash);
         out += "layer " + layer.modId + line;
     }
     const auto section = [&](const char* name, const std::unordered_set<std::string>& items) {
@@ -51,7 +51,7 @@ inline std::optional<CompatAssets> parseCompatAssetsCache(const std::string& tex
     while (std::getline(in, line) && line.rfind("layer ", 0) == 0) {
         std::istringstream fields(line.substr(6));
         CompatAssetsLayer layer;
-        if (!(fields >> layer.modId >> layer.sig.fileCount >> layer.sig.maxMtime)) return std::nullopt;
+        if (!(fields >> layer.modId >> layer.sig.fileCount >> layer.sig.maxMtime >> layer.sig.treeHash)) return std::nullopt;
         stored.push_back(std::move(layer));
     }
     if (stored != layers) return std::nullopt;

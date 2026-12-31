@@ -606,7 +606,8 @@ BOOL EditorMFCApp::InitInstance()
 
 	// Auto-reopen the last Mod Project (interactive only -- never in a headless smoke, and
 	// ReopenLastIfAny opens NO dialogs regardless). Binds save-dir default + remounts the mod.
-	if (g_cliExitAfterSec <= 0)
+	if (g_cliExitAfterSec <= 0 && g_cliMissionPath.empty() && g_cliPickUi.empty() &&
+		mc2::gate::str<"MC2_ACTIVE_MOD">().empty())
 		EditorModProject::ReopenLastIfAny();
 
 	// Start the smoke driver thread NOW (before the blocking init/gen/save on the

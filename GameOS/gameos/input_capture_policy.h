@@ -81,7 +81,7 @@ struct PendingEdges {
         frame.state.fill(-1);
         while (!events.empty()) {
             const auto [index, down] = events.front();
-            if (frame.state[index] != -1 || (onePress && down && frame.firstPress != -1)) break;
+            if (frame.state[index] != -1 || (onePress && frame.firstPress != -1)) break;
             frame.state[index] = static_cast<int>(down);
             if (down && frame.firstPress == -1) frame.firstPress = static_cast<int>(index);
             events.pop_front();
@@ -149,6 +149,20 @@ struct PointerCapture {
 inline bool startsWidgetDrag(bool dragging, bool anchorInside) {
     return dragging && anchorInside;
 }
+
+// ImGui hit-tests last frame's clipped windows. Wait for one resized layout before a new press.
+struct PadPress {
+    bool pending = false, held = false;
+    bool sample(bool down, bool resized) {
+        if (resized && !held) {
+            pending |= down;
+            return false;
+        }
+        held = down || pending;
+        pending = false;
+        return held;
+    }
+};
 
 // The menu pointer belongs to the pad from its first cursor move or press until the physical mouse moves: an idle stick must not hand the
 // pointer back to a mouse that rests elsewhere.

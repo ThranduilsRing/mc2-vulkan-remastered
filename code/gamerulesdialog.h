@@ -33,6 +33,8 @@ public:
 	const mc2::rules::GameRules& rules() const { return working; }
 	// What the next new campaign and Solo Missions start from: the player's own choices, also when this campaign plays on VANILLA ONLY.
 	const mc2::rules::GameRules& remembered() const { return fromOptions ? options.chosen() : working; }
+	// Escape/BACK on the New Campaign options page steps back to the campaign choice (the picker).
+	bool backToCampaignChoice() const { return backToChoice; }
 	// The Advanced panel (range, damage, heat, Battle Value knobs; Save / Load ruleset). Opened by the ADVANCED button; callable for the screenshot harness.
 	void openAdvanced() { optionsOpen = false; advancedOpen = true; advancedNotice.clear(); advancedTabWanted = 0; stockLoaded = false; }
 	void openAdvancedSample();	// front-end screenshots: the Weapon ranges page with a few ranges and knobs away from stock
@@ -51,6 +53,7 @@ private:
 
 	struct ModsPanel : LogisticsScreen {
 		GameRulesDialog* owner = nullptr;
+		std::string help;
 		int handleMessage(unsigned long, unsigned long who) override;
 	} modsPanel;
 	bool modsDrag = false;	// the mods scroll thumb is held
@@ -64,6 +67,10 @@ private:
 	std::string rowHelp() const;
 	bool listRect(float& x, float& y, float& w, float& h);
 	void cycleRow( std::size_t row );
+	// The VANILLA ONLY bar over both columns of a campaign's full list (one state with the first page, CampaignOptions). barRect = its screen rect.
+	int barShift() const;	// units every row moves down to make room for it (0 without the bar)
+	bool barRect( float& x, float& y, float& w, float& h, float& unit );
+	void flipVanilla();
 	void pollSliders();
 	void moveFocus( int dir );
 
@@ -78,6 +85,9 @@ private:
 	bool editMods = false;
 	bool inCampaign = false;		// the dialog edits a running campaign: its mod rows warn that APPLY rebuilds the loadouts
 	bool stockCampaign = true;		// the campaign edited is the stock one (a staged pick's mod, else the mounted one): DEFAULTS = vanilla, else the Magic AI
+	bool barFocus = false;			// the keyboard is on the VANILLA ONLY bar (Space or Enter flips it)
+	mc2::rules::GameRules barSeen;	// the rules as of the last look: a change on the list since then switches VANILLA ONLY off
+	bool barLit = false;			// the pointer or the keyboard is on the bar: it is outlined and the help line explains it
 	bool showFocus = false;			// the focus outline appears only after keyboard use
 	bool advancedOpen = false;		// the modal Advanced panel is up: it takes all input, the page behind is drawn but idle
 	std::string advancedNotice;		// result line of the last Save / Load ruleset
@@ -87,12 +97,16 @@ private:
 	mc2::rules::StockBands stockBands;
 	std::string stockSource = "MC2 Default";	// who set stockBands: "MC2 Default", or the selected mod whose gamesys.fit replaces it
 	void drawAdvanced();
+	void drawAdvancedBody( float s );
 	void drawRanges( float em );
 
 	mc2::rules::GameRules working;
 	CampaignOptions options;		// the first page for a campaign; this page is then its ADVANCED list
 	bool fromOptions = false;		// this dialog began on that page: BACK returns to it
 	bool optionsOpen = false;		// that page is up
+	bool choosingCampaign = false;	// started as New Campaign: Escape/BACK goes back to the campaign picker
+	bool backToChoice = false;		// this dialog ended by stepping back to the campaign picker
+	bool advancedEscapeField = false;	// the Escape press began in the Advanced ruleset name field: it ends that edit first
 	static std::unique_ptr<GameRulesDialog> s_instance;
 };
 

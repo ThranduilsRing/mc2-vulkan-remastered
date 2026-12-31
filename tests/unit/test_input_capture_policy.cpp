@@ -21,6 +21,9 @@ TEST_CASE("input edges preserve a full tap and the order of queued presses") {
     CHECK(next.firstPress == 1);
     CHECK(next.down(1, false, false));
     CHECK_FALSE(latch.take(true).down(1, false, true));
+    latch.events = {{1, true}, {4, false}};
+    CHECK(latch.take(true).down(4, false, true));
+    CHECK_FALSE(latch.take(true).down(4, false, true));
 }
 
 TEST_CASE("input edges combine right-only modifiers and overlapping holds") {
@@ -307,6 +310,16 @@ TEST_CASE("input_capture_policy: a handed-over press is Pressed this frame and r
     CHECK(game.sample(1, true) == 1);
     CHECK(game.yield() == 0);
     CHECK(game.edge(Edge::Pressed, 1, game.sample(0, true)) == Edge::Released);
+}
+
+TEST_CASE("input_capture_policy: resize delays a pad tap without interrupting a drag") {
+    input::capture::PadPress press;
+    CHECK_FALSE(press.sample(true, true));
+    CHECK(press.sample(false, false));
+    CHECK_FALSE(press.sample(false, false));
+    CHECK(press.sample(true, false));
+    CHECK(press.sample(true, true));
+    CHECK_FALSE(press.sample(false, true));
 }
 
 TEST_CASE("input_capture_policy: the pad keeps the menu pointer through an idle stick until the mouse moves") {

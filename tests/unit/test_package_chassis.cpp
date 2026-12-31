@@ -126,6 +126,9 @@ TEST_CASE("package chassis: anti-personnel items prefer the AP mount, then their
     REQUIRE(ok);
     CHECK(c.hardpoints[m[0]].mount == Mount::AntiPersonnel);
     CHECK(c.hardpoints[m[1]].mount == Mount::Ballistic);
+    const Placed flamer = item(1, 0, 1, 1, Mount::Energy, 68, 1);
+    CHECK(checkAdd(c, {flamer}, v[0]) == Verdict::Legal);
+    CHECK(checkAdd(c, {v[0]}, flamer) == Verdict::Legal);
     // A second AP-capable MG in the arm: the AP mount is taken and the arm has no Ballistic mount.
     v.push_back(item(1, 0, 1, 1, Mount::Ballistic, 67, 0.5f));
     assignMounts(c, v, &ok);

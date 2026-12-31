@@ -1,6 +1,7 @@
 // ABL standard routines: the return, print, concat, math, file, module, random and state-handle standard routines.
 // Declared in the class headers; shared names in ablxstd_internal.h.
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
+#include <string>
 #include "ablxstd_internal.h"
 #include "abl_script_events.h"
 #include "abl_string_append.h"
@@ -518,8 +519,9 @@ void execStdResetOrders (void) {
 
 void execStdGetStateHandle (void) {
 
-	char* name = ABLi_popCharPtr();
-	int stateHandle = g_ablExec->CurFSM ? g_ablExec->CurFSM->findStateHandle(S_strlwr(name)) : 0;
+	const auto text = ABLi_popCharBuf();
+	std::string name(text.begin(), std::ranges::find(text, '\0'));
+	int stateHandle = g_ablExec->CurFSM ? g_ablExec->CurFSM->findStateHandle(S_strlwr(name.data())) : 0;
 	ABLi_pushInteger(stateHandle);
 }
 

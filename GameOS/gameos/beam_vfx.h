@@ -17,10 +17,10 @@ namespace mc2::beam_vfx {
 inline unsigned profileForTexture(std::string_view name) {
     const size_t slash = name.find_last_of("/\\");
     std::string_view base = slash == std::string_view::npos ? name : name.substr(slash + 1);
-    base = base.substr(0, base.find('.'));
     if (base.size() > 15) return 0;
     char lower[16]{};
     for (size_t n = 0; n < base.size(); ++n) lower[n] = static_cast<char>(std::tolower(static_cast<unsigned char>(base[n])));
+    if (std::string_view(lower, base.size()).ends_with(".tga")) base.remove_suffix(4);
     const char* const names[4] = {"fx_laser01", "fx_laser02", "fx_laser03", "fx_laser04"};
     for (unsigned i = 0; i < 4; ++i)
         if (std::string_view(lower, base.size()) == names[i]) return i + 1;

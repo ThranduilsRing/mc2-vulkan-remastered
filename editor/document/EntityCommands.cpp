@@ -3,6 +3,7 @@
 #include "../../mclib/mission_codec.h"
 #include "../../code/unitdesg.h"
 #include "../../code/brain_memory_limits.h"
+#include "../../code/warrior_types.h"
 
 #include <algorithm>
 #include <bit>
@@ -14,7 +15,7 @@
 namespace editor::document {
 namespace {
 // Runtime reserves warrior slot zero and loads at most MAX_WARRIORS - 1 assignments.
-constexpr std::int64_t creationWarriorLimit = 119;
+constexpr std::int64_t creationWarriorLimit = MAX_WARRIORS - 1;
 struct Edit { Span span; std::string text; };
 const Section* root(const Syntax& syntax, std::string_view name)
 {
@@ -404,6 +405,12 @@ std::expected<void, LoadError> CommandHistory::erase(EntityId id)
             for (auto key : {"IndicesOfAlternatives", "AlternativeStartIndex"}) {
                 const auto* field = find(*syntax, *section, key);
                 if (!field) continue;
+                if (std::string_view(key) == "AlternativeStartIndex") {
+                    // An explicit zero alternative count leaves the start cursor inactive.
+                    const auto* n = find(*syntax, *section, "NumAlternatives");
+                    if (n && n->value.size() == 1 && std::holds_alternative<std::int64_t>(n->value[0]) &&
+                        std::get<std::int64_t>(n->value[0]) == 0) continue;
+                }
                 auto values = field->value;
                 for (auto& value : values) {
                     auto* index = std::get_if<std::int64_t>(&value);
@@ -679,10 +686,10 @@ std::span<const MissionSettingField> missionSettingFields()
     static constexpr MissionSettingField fields[] = {
         {"MissionName", "Mission Title", "st", 0, 255}, {"MissionNameUseResourceString", "Use Title String ID", "b"},
         {"MissionNameResourceStringID", "Title String ID", "ul", 0, INT32_MAX},
-        {"Blurb", "Results Text", "st", 0, 2000}, {"BlurbUseResourceString", "Use Results String ID", "b"},
-        {"BlurbResourceStringID", "Results String ID", "ul", 0, INT32_MAX},
-        {"Blurb2", "Briefing Text", "st", 0, 2000}, {"Blurb2UseResourceString", "Use Briefing String ID", "b"},
-        {"Blurb2ResourceStringID", "Briefing String ID", "ul", 0, INT32_MAX},
+        {"Blurb", "Mission Briefing", "st", 0, 2000}, {"BlurbUseResourceString", "Use Briefing String ID", "b"},
+        {"BlurbResourceStringID", "Briefing String ID", "ul", 0, INT32_MAX},
+        {"Blurb2", "Mission Selection Description", "st", 0, 2000}, {"Blurb2UseResourceString", "Use Selection String ID", "b"},
+        {"Blurb2ResourceStringID", "Selection String ID", "ul", 0, INT32_MAX},
         {"Author", "Author", "st", 0, 255}, {"TimeLimit", "Time Limit (seconds)", "f", -1, INT32_MAX},
         {"DropWeightLimit", "Drop Weight Limit", "f", 30, 999}, {"ResourcePoints", "Resource Points", "l", 0, INT32_MAX},
         {"IsSinglePlayer", "Single Player (0 or 1)", "ul", 0, 1},

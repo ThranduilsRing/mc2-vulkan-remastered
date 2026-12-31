@@ -45,8 +45,9 @@ void _TG_Animation::SaveBinaryCopy (File *binFile)
 //-------------------------------------------------------------------------------
 bool _TG_Animation::LoadBinaryCopy (File *binFile)
 {
-	binFile->read(reinterpret_cast<MemoryPtr>(nodeId),TG_NODE_ID);
+	if (binFile->read(reinterpret_cast<MemoryPtr>(nodeId), TG_NODE_ID) != TG_NODE_ID) return false;
 	nodeId[TG_NODE_ID - 1] = '\0';		// file content: a full 25-byte id has no NUL
+	const auto start = binFile->getLogicalPosition();
 	File &animReader = *binFile;
 	shapeId = animReader.readInt();
 	numFrames = animReader.readInt();
@@ -55,6 +56,7 @@ bool _TG_Animation::LoadBinaryCopy (File *binFile)
 	
 	const auto quatRAM = binFile->readInt();
 	const auto posRAM = binFile->readInt();
+	if (binFile->getLogicalPosition() - start != 4 * sizeof(int) + 2 * sizeof(float)) return false;
 
 	// Frame counts and track sizes are file content: a track must be exactly numFrames records, and no animation has this many frames.
 	constexpr DWORD kMaxFrames = 100000;
@@ -76,7 +78,7 @@ bool _TG_Animation::LoadBinaryCopy (File *binFile)
 	{
 		quatStore.resize(numFrames);
 		quat = quatStore.data();
-		binFile->read(reinterpret_cast<MemoryPtr>(quat),quatRAM);
+		if (binFile->read(reinterpret_cast<MemoryPtr>(quat), quatRAM) != quatRAM) return false;
 	}
 	else
 		quat = nullptr;
@@ -85,7 +87,7 @@ bool _TG_Animation::LoadBinaryCopy (File *binFile)
 	{
 		posStore.resize(numFrames);
 		pos = posStore.data();
-		binFile->read(reinterpret_cast<MemoryPtr>(pos),posRAM);
+		if (binFile->read(reinterpret_cast<MemoryPtr>(pos), posRAM) != posRAM) return false;
 	}
 	else
 		pos = nullptr;
@@ -95,18 +97,23 @@ bool _TG_Animation::LoadBinaryCopy (File *binFile)
 //-------------------------------------------------------------------------------
 long TG_AnimateShape::LoadBinaryCopy (mc2::czstring fileName)
 {
-	bindingId_ = nextAnimationBindingId();
+	destroy();
 	File binFile;
 	long result = binFile.open(fileName);
 	if (result != NO_ERR)
 		return -1;
 		
 	const auto animFileVersion = binFile.readInt();
+	if (binFile.getLogicalPosition() != sizeof(int)) return -1;
 	if (animFileVersion == CURRENT_ANIM_VERSION)
 	{
 		File &animLoader = binFile;
 		count = animLoader.readInt();
 		
+		if (binFile.getLogicalPosition() != 2 * sizeof(int)) {
+			destroy();
+			return -1;
+		}
 		if (count)
 		{
 			if (count < 0 || count > 4096)
@@ -309,9 +316,6 @@ long TG_AnimateShape::LoadTGMultiShapeAnimationFromASE (mc2::czstring fileName, 
 			while (animScan != nullptr)
 			{
 				animScan += strlen(ASE_ANIMATION);
-				if (*animScan)
-					animScan++;
-	
 				//------------------------------------------------------
 				// We found a TM_ANIMATION Section.
 				// Check if the VERY NEXT LINE is the correct NodeName
@@ -397,6 +401,7 @@ long TG_AnimateShape::LoadTGMultiShapeAnimationFromASE (mc2::czstring fileName, 
 							char *scanData;
 							mc2::fmt::to_buf(nodeName, "{} {:d}", mc2::fmt::safe(ASE_ANIM_POS_SAMPLE), mc2::fmt::as_i32(static_cast<int>(timeStamp)));
 							scanData = strstr(LineData,nodeName);
+							if (scanData && strspn(scanData + strlen(nodeName), "0123456789")) scanData = nullptr;
 		
 							if (scanData)
 							{
@@ -478,6 +483,7 @@ long TG_AnimateShape::LoadTGMultiShapeAnimationFromASE (mc2::czstring fileName, 
 							char *scanData;
 							mc2::fmt::to_buf(nodeName, "{} {:d}", mc2::fmt::safe(ASE_ANIM_ROT_SAMPLE), mc2::fmt::as_i32(static_cast<int>(timeStamp)));
 							scanData = strstr(LineData,nodeName);
+							if (scanData && strspn(scanData + strlen(nodeName), "0123456789")) scanData = nullptr;
 		
 							glm::quat thisFrame;
 	

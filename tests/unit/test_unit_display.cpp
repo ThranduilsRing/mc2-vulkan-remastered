@@ -173,6 +173,15 @@ TEST_CASE("unit display: placeholders and missing markers are not names") {
     CHECK(mc2::names::resolve("", "", "", "").empty());
 }
 
+TEST_CASE("unit display: encyclopedia vehicles keep distinct fallback names sharing a NameID and drop duplicates") {
+    std::vector<std::string> seen;
+    // Two valid vehicles with NameID 0 but different authored/fallback names, then a genuine duplicate.
+    CHECK(mc2::names::firstDisplayName(seen, "Bulldog"));
+    CHECK(mc2::names::firstDisplayName(seen, "Drillson"));
+    CHECK_FALSE(mc2::names::firstDisplayName(seen, "bulldog"));
+    CHECK_FALSE(mc2::names::firstDisplayName(seen, "undefined"));
+}
+
 TEST_CASE("unit icons: a sheet that reached the named path yields its first cell, one icon stays whole") {
     using unit_icons::firstCell;
     const std::pair<int, int> cell{25, 30}, whole{64, 64};
@@ -427,11 +436,13 @@ TEST_CASE("unit display: a NameID cell is a slot only when the whole cell is one
     mc2::names::readNameCell(master, 5, 3, id, text, sizeof(text));     // the file's last row
     CHECK(id == -7);
     Ram quoted;
-    REQUIRE(quoted.load("Name,Type\n  \"Storm Crow Custom\"  ,MECH\n") == NO_ERR);
+    REQUIRE(quoted.load("Name,Type\n  \"Storm Crow Custom\"  ,MECH\n\"+32081\",VEHICLE\n") == NO_ERR);
     id = 0;
     mc2::names::readNameCell(quoted, 2, 1, id, text, sizeof(text));
     CHECK(id == 0);
     CHECK(std::string(text) == "Storm Crow Custom");
+    mc2::names::readNameCell(quoted, 3, 1, id, text, sizeof(text));
+    CHECK(id == 32081);
 }
 
 }

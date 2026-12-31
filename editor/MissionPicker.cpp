@@ -234,13 +234,14 @@ protected:
 		{
 			confirmRevert_ = true;
 			SetDlgItemText(IDC_MP_REVERT, "Click again: delete my copy");
-			SetDlgItemText(IDC_MP_INFO, ("Revert deletes " + overridePath(InstallRoot(), *m, ".pak").string() + " and .fit. The shipped mission is used again.").c_str());
+			SetDlgItemText(IDC_MP_INFO, ("Revert deletes loose copies of " + m->name + " with shipped backups.").c_str());
 			return;
 		}
 		const std::string name = m->name;
 		std::error_code ec;
 		for (const char* ext : {".pak", ".fit"})
 		{
+			if (!VfsSource{}.packed("data/missions/" + name + ext)) continue;
 			fs::remove(overridePath(InstallRoot(), *m, ext), ec);
 			if (ec)
 			{

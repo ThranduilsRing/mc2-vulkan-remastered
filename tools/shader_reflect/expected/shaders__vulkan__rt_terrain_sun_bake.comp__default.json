@@ -98,7 +98,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_965"
+          "type": "_1029"
         }
       ],
       "name": "sunRows",
@@ -125,7 +125,7 @@
     },
     {
       "binding": 3,
-      "block_size": 36,
+      "block_size": 8252,
       "members": [
         {
           "array": [],
@@ -200,13 +200,49 @@
           "type": "float"
         },
         {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunEdgeFlags",
+          "offset": 36,
+          "row_major": false,
+          "type": "uint"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunMoverMaskMinZ",
+          "offset": 40,
+          "row_major": false,
+          "type": "float"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunMoverMaskSun",
+          "offset": 44,
+          "row_major": false,
+          "type": "_1081"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunMoverMask",
+          "offset": 60,
+          "row_major": false,
+          "type": "_1083"
+        },
+        {
           "array": [
             0
           ],
           "array_stride": 4,
           "matrix_stride": null,
           "name": "sunWaterOcc",
-          "offset": 36,
+          "offset": 8252,
           "row_major": false,
           "type": "uint"
         }

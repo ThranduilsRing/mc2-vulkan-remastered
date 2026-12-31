@@ -5,8 +5,10 @@
 // lookup that trusts the slot alone puts that word on screen.
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace mc2::names {
 
@@ -33,7 +35,7 @@ inline void readNameCell(Csv& csv, long row, long col, long& id, char* text, siz
 	}
 	const size_t sign = !whole.empty() && (whole.front() == '-' || whole.front() == '+');
 	if (whole.size() > sign && whole.find_first_not_of("0123456789", sign) == std::string_view::npos) {
-		csv.readLong(row, col, id);
+		id = std::strtol(whole.data(), nullptr, 10);
 		return;
 	}
 	if (textSize == 0) return;
@@ -53,6 +55,16 @@ inline bool usable(std::string_view text) {
 	if (text.empty()) return false;
 	for (const std::string_view marker : {"undefined", "<missing-string", "NULL for ID"})
 		if (text.size() >= marker.size() && iequals(text.substr(0, marker.size()), marker)) return false;
+	return true;
+}
+
+// Which names a list shows: usable, and once per resolved display name (ASCII case-insensitive).
+// Mod vehicles can share an unresolved NameID (often 0) while resolving to distinct authored or fallback names.
+inline bool firstDisplayName(std::vector<std::string>& seen, std::string_view name) {
+	if (!usable(name)) return false;
+	for (const auto& prior : seen)
+		if (iequals(prior, name)) return false;
+	seen.emplace_back(name);
 	return true;
 }
 

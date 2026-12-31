@@ -77,8 +77,7 @@ void TacMap::tacMapToWorld( const Stuff::Vector2DOf<long>& screen, int xSize, in
 	}
 	else
 	{
-		world.x = land->cellColToWorldCoord[cellX];
-		world.y = land->cellRowToWorldCoord[cellY];
+		land->cellToWorld(cellY, cellX, world);
 
 		world.z = land->getTerrainElevation( world );
 	}

@@ -160,6 +160,9 @@ public:
     // Runtime grey-out of a defs-only button.
     bool setElementDisabled(const std::string& key, bool disabled);
 
+    // Grey-out look only: draws the disabled state, the button stays clickable and focusable.
+    bool setElementLookDisabled(const std::string& key, bool lookDisabled);
+
     // Short reason shown with the help text while the button is disabled.
     bool setElementHelpReason(const std::string& key, const std::string& reason);
 

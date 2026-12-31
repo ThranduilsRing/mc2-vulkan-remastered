@@ -31,6 +31,7 @@ Eraser:
 #ifndef LINKBRUSH_H
 #include "LinkBrush.h"
 #endif
+#include "MineBrush.h"
 
 #ifndef EDITORINTERFACE_H
 #include "EditorInterface.h" /*only for the definition of TeamsAction*/
@@ -61,6 +62,8 @@ class Eraser: public Brush
 
 			BuildingBrush::BuildingAction bldgAction;
 			LinkBrush::LinkAction linkAction;
+			MineBrush::MineAction mineAction;
+			bool eraseMine(int row, int col);
 			/*deleting a building that is referred to by an objective condition requires a TeamAction
 			to record the objective change*/
 			bool teamsActionIsSet;

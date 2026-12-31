@@ -572,7 +572,7 @@ class MissionMap {
 		// from cell contents at the end of init(PacketFile*). Lets the per-frame
 		// terrain quad loop skip the inner cell scan for mine-free tiles.
 		std::vector<unsigned char>	tileMineCount;
-		long                tileMineCountWidth;  // = width / MAPCELL_DIM (cached)
+		long                tileMineCountWidth;  // Includes a partial edge tile.
 
 	public:
 
@@ -733,8 +733,9 @@ class MissionMap {
 		bool tileHasMines (long tileR, long tileC) const {
 			if (tileMineCount.empty()) return true;
 			if (tileR < 0 || tileC < 0) return false;
-			if (tileR >= (height / MAPCELL_DIM) || tileC >= tileMineCountWidth) return false;
-			return std::mdspan<const unsigned char, std::dextents<std::size_t, 2>>(tileMineCount.data(), static_cast<std::size_t>(height / MAPCELL_DIM), static_cast<std::size_t>(tileMineCountWidth))[tileR, tileC] > 0;
+			const long rows = (height + MAPCELL_DIM - 1) / MAPCELL_DIM;
+			if (tileR >= rows || tileC >= tileMineCountWidth) return false;
+			return std::mdspan<const unsigned char, std::dextents<std::size_t, 2>>(tileMineCount.data(), static_cast<std::size_t>(rows), static_cast<std::size_t>(tileMineCountWidth))[tileR, tileC] > 0;
 		}
 
 		// Rebuilds tileMineCount from current cell contents. Called after a packet

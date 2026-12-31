@@ -132,12 +132,12 @@ class gos_VERTEXManager
 
 		void init (long maxVertices)
 		{
-			totalVertices = maxVertices;
-			DWORD heapSize = totalVertices * sizeof(gos_VERTEX);
-			std::free(storage);
-			storage = std::calloc(1, heapSize);
-			gosASSERT(storage != nullptr);
-			reset();
+			destroy();
+			// a failed allocation leaves zero capacity: getVertexBlock then returns nullptr
+			if (maxVertices > 0)
+				storage = std::calloc(static_cast<size_t>(maxVertices), sizeof(gos_VERTEX));
+			if (storage)
+				totalVertices = maxVertices;
 		}
 
 		gos_VERTEX *getVertexBlock(long numVertices)

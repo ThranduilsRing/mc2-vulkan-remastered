@@ -28,7 +28,7 @@ bool exportMissionPackage(const std::filesystem::path& mission,
         if (!std::regex_match(stem, std::regex("[A-Za-z0-9][A-Za-z0-9._-]*")) || stem.back() == '.')
             throw std::runtime_error("Invalid mission filename.");
         std::map<std::string, std::string> payload;
-        for (const auto* suffix : {".pak", ".fit", "_purchase.fit", ".burnin.jpg", ".foliage.json", "_ai.fit", "_specials.fit"}) {
+        for (const auto* suffix : {".pak", ".fit", "_purchase.fit", ".burnin.jpg", ".foliage.json", ".weather.json", "_ai.fit", "_specials.fit"}) {
             const auto path = fs::path(source.string() + suffix);
             if (!fs::exists(path) && std::string_view(suffix) != ".pak" && std::string_view(suffix) != ".fit") continue;
             std::ifstream input(path, std::ios::binary);

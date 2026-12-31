@@ -61,15 +61,17 @@ TEST_CASE("crash-bundle/profile scrub stops at a path separator") {
     fs::create_directories(dir);
     struct Cleanup { fs::path path; ~Cleanup() { std::error_code ec; fs::remove_all(path, ec); } } cleanup{dir};
     SetEnvironmentVariableA("USERPROFILE", "C:\\Users\\user");
+    std::string text;
     {
         mc2::crash::ContentWriter writer;
         REQUIRE(writer.init((dir / "j.jsonl").string()));
         writer.savePoint("a", "C:\\Users\\user\\save.fit");
         writer.savePoint("b", "C:\\Users\\Joel\\save.fit");
         writer.image("big.tga", std::string(70000, 'x').data(), 70000);
+        std::ifstream in(dir / "j.jsonl", std::ios::binary);
+        text.assign(std::istreambuf_iterator<char>(in), {});
     }
-    std::ifstream in(dir / "j.jsonl", std::ios::binary);
-    const std::string text{std::istreambuf_iterator<char>(in), {}};
+    CHECK_FALSE(fs::exists(dir / "j.jsonl"));   // a clean close removes the per-process journal
     CHECK(text.find("%USERPROFILE%\\\\save.fit") != std::string::npos);
     CHECK(text.find("C:\\\\Users\\\\Joel\\\\save.fit") != std::string::npos);
     const std::string prefix(65536, 'x');   // the hash covers the first 64 KiB, "bytes" the whole file

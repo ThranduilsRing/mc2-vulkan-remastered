@@ -19,6 +19,14 @@
     },
     {
       "array": [],
+      "binding": 5,
+      "class": "textures",
+      "name": "u_shoreFoam",
+      "set": 0,
+      "type": "sampler2D"
+    },
+    {
+      "array": [],
       "binding": 6,
       "class": "textures",
       "name": "u_matNormalArray",
@@ -206,7 +214,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_15072"
+          "type": "_21429"
         }
       ],
       "name": "poolLights",
@@ -255,7 +263,7 @@
   "ubos": [
     {
       "binding": 0,
-      "block_size": 580,
+      "block_size": 588,
       "members": [
         {
           "array": [],
@@ -1264,6 +1272,24 @@
           "offset": 576,
           "row_major": false,
           "type": "int"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "snowLayer",
+          "offset": 580,
+          "row_major": false,
+          "type": "int"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "snowGround",
+          "offset": 584,
+          "row_major": false,
+          "type": "int"
         }
       ],
       "name": "TerrainFrameUBO_std140",
@@ -1334,7 +1360,7 @@
           "name": "coverage",
           "offset": 144,
           "row_major": false,
-          "type": "_1696"
+          "type": "_2259"
         }
       ],
       "name": "MoverShadowFrame_std140",
@@ -1351,7 +1377,7 @@
           "name": "shDiffuse",
           "offset": 0,
           "row_major": false,
-          "type": "_1094"
+          "type": "_1444"
         },
         {
           "array": [],
@@ -1387,7 +1413,7 @@
           "name": "sunAuthFromLive",
           "offset": 192,
           "row_major": false,
-          "type": "_1097"
+          "type": "_1447"
         },
         {
           "array": [],
@@ -1503,7 +1529,7 @@
           "name": "level",
           "offset": 0,
           "row_major": false,
-          "type": "_1097"
+          "type": "_1447"
         },
         {
           "array": [],
@@ -1512,7 +1538,7 @@
           "name": "rect",
           "offset": 48,
           "row_major": false,
-          "type": "_1097"
+          "type": "_1447"
         }
       ],
       "name": "TerrainCacheInfo_std140",

@@ -17,6 +17,7 @@
 #include <atomic>
 #include <cctype>
 #include <deque>
+#include <fstream>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -182,6 +183,15 @@ static void WorkerMain(std::shared_ptr<Task> t)
 	std::vector<char> envBlock = BuildEnvBlock(t->spec.envExtra);
 	LPVOID envPtr = envBlock.empty() ? nullptr : (LPVOID)envBlock.data();
 
+	if (t->cancelRequested.load())
+	{
+		CloseHandle(hWrite);
+		CloseHandle(hRead);
+		std::lock_guard<std::mutex> lk(s_mutex);
+		t->status = Status::Cancelled;
+		t->workerDone = true;
+		return;
+	}
 	BOOL ok = CreateProcessA(
 		nullptr, cmd.data(), nullptr, nullptr,
 		TRUE,                              // inherit handles (the pipe write end)
@@ -209,6 +219,7 @@ static void WorkerMain(std::shared_ptr<Task> t)
 		std::lock_guard<std::mutex> lk(s_mutex);
 		t->status   = Status::Running;
 		t->hProcess = pi.hProcess;
+		if (t->cancelRequested.load()) TerminateProcess(pi.hProcess, 1);
 
 		// Assign the child to our kill-on-job-close job so it dies with the editor
 		// even on an editor crash. Best-effort: if the job can't be created/assigned
@@ -220,6 +231,9 @@ static void WorkerMain(std::shared_ptr<Task> t)
 	}
 
 	// Read the combined pipe, splitting on newlines.
+	std::ofstream archive;
+	if (!t->spec.archivePath.empty())
+		archive.open(t->spec.archivePath, std::ios::binary);
 	std::string pending;
 	char buf[4096];
 	for (;;)
@@ -228,6 +242,7 @@ static void WorkerMain(std::shared_ptr<Task> t)
 		BOOL r = ReadFile(hRead, buf, sizeof(buf), &n, nullptr);
 		if (!r || n == 0)
 			break;                          // pipe closed (child exited) or error
+		if (archive.is_open()) archive.write(buf, n);
 
 		std::lock_guard<std::mutex> lk(s_mutex);
 		for (DWORD i = 0; i < n; ++i)
@@ -250,8 +265,10 @@ static void WorkerMain(std::shared_ptr<Task> t)
 	DWORD code = 1;
 	GetExitCodeProcess(pi.hProcess, &code);
 
+	if (archive.is_open()) archive.close();
 	{
 		std::lock_guard<std::mutex> lk(s_mutex);
+		if (archive.fail()) t->spec.archivePath.clear();
 		t->exitCode = (int)code;
 		if (t->cancelRequested.load())      t->status = Status::Cancelled;
 		else if (code == 0)               { t->status = Status::Succeeded; t->progress = 100; }
@@ -457,6 +474,7 @@ void PumpMainThread()
 			res.exitCode = t->exitCode;
 			res.name     = t->spec.name;
 			res.log      = t->log;
+			res.archivePath = t->spec.archivePath;
 			st       = t->status;
 			onSucc   = t->spec.onSuccessMainThread;
 			onFail   = t->spec.onFailureMainThread;
@@ -486,15 +504,24 @@ void ShutdownKillRunning()
 	// Cook/asset python children are killed too -- an orphaned generator outliving its
 	// editor is also undesirable. Image-name kills are deliberately avoided so
 	// concurrent smoke / standalone mc2.exe instances survive.
-	std::lock_guard<std::mutex> lk(s_mutex);
-	for (auto& t : s_tasks)
+	std::vector<std::shared_ptr<Task>> tasks;
 	{
-		if (t->status != Status::Running)
-			continue;
-		t->cancelRequested.store(true);
-		if (t->hProcess)
-			TerminateProcess(t->hProcess, 1);
+		std::lock_guard<std::mutex> lk(s_mutex);
+		tasks = s_tasks;
+		for (auto& t : tasks)
+		{
+			if (t->status != Status::Running && t->status != Status::Pending)
+				continue;
+			t->cancelRequested.store(true);
+			if (t->hProcess)
+				TerminateProcess(t->hProcess, 1);
+		}
 	}
+	// Wait for the workers outside the lock (they take s_mutex on exit) so a child
+	// launched after the sweep is still stopped and its callbacks have settled.
+	for (auto& t : tasks)
+		if (t->worker.joinable())
+			t->worker.join();
 
 	// Closing the job handle is redundant after the explicit terminates above, but if
 	// any child slipped in between, kill-on-close finishes the job. Leave the handle to

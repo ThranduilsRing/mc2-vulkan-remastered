@@ -148,10 +148,13 @@ inline bool insertSessionBefore(const char* existing, const char* incoming, bool
 }
 inline std::string mapStem(std::string_view name)
 {
-    auto cut = name.find(".fit");
-    if (cut == std::string_view::npos)
-        cut = name.find(".FIT");
-    return std::string(name.substr(0, cut));
+    const auto dot = name.rfind('.');
+    if (dot != std::string_view::npos && name.size() - dot == 4 &&
+        (name[dot + 1] == 'f' || name[dot + 1] == 'F') &&
+        (name[dot + 2] == 'i' || name[dot + 2] == 'I') &&
+        (name[dot + 3] == 't' || name[dot + 3] == 'T'))
+        name = name.substr(0, dot);
+    return std::string(name);
 }
 inline std::string multiplayerFolder(std::string_view child, std::string_view separator)
 {

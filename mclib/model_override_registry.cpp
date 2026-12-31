@@ -1,6 +1,7 @@
 // model_override_registry.cpp -- see the header.
 // ONLY engine TU permitted to include nlohmann/json (scripts/check-json-isolation.sh).
 #include "Platform/DataPath.hpp"
+#include "../RenderCore/TreeCanopy.h"
 #include "mc2_czstring.h"
 #include "model_override_registry.h"
 #include <nlohmann/json.hpp>
@@ -13,6 +14,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <utility>
 #include "../RenderCore/SurfaceMaterial.h"
 #include "Gates/gate.h"
@@ -232,7 +234,10 @@ static std::vector<ModelOverrideRecord> parseManifest(std::string_view manifestP
             std::string cls  = normalizeKey(replaces.substr(0, colon));
             std::string name = normalizeKey(replaces.substr(colon + 1));
             if (cls.empty() || name.empty()) { logDrop("empty class or name in replaces", key); continue; }
-            if (cls != "staticprop" && cls != "tree" && cls != "vehicle") { logDrop("class not staticProp|tree|vehicle", key); continue; }
+            if (cls != "staticprop" && cls != "tree" && cls != "vehicle" && cls != "snag") {
+                logDrop("class not staticProp|tree|vehicle|snag", key);
+                continue;
+            }
             if (e.contains("class") && normalizeKey(e.value("class", std::string())) != cls) {
                 logDrop("class field disagrees with replaces", key); continue;
             }
@@ -245,6 +250,7 @@ static std::vector<ModelOverrideRecord> parseManifest(std::string_view manifestP
             rec.sourceRelPath  = source;
             rec.manifestDir    = dir;
             rec.scale          = scale;
+            rec.canopyOnly = cls == "tree" && e.value("canopyOnly", false);
             rec.lateCoverageFringe = e.contains("lateCoverageFringe") &&
                 e["lateCoverageFringe"].is_boolean() && e["lateCoverageFringe"].get<bool>();
             parseMaterials(e, rec);
@@ -292,7 +298,10 @@ int ModelOverrideRegistry::mergeFromFile(std::string_view manifestPath, std::str
     for (auto& rec : parseManifest(manifestPath, manifestDir)) {
         auto it = std::find_if(records_.begin(), records_.end(), [&](const auto& r) {
             return r.overrideClass == rec.overrideClass && r.appearanceName == rec.appearanceName; });
-        if (it != records_.end()) *it = std::move(rec);
+        if (it != records_.end()) {
+            if (rec.fromTreePack()) underTreePack_.push_back(std::move(*it));   // drawn again while the new trees are off
+            *it = std::move(rec);
+        }
         else records_.push_back(std::move(rec));
         ++merged;
     }
@@ -354,8 +363,64 @@ const ModelOverrideRecord* ModelOverrideRegistry::resolve(mc2::czstring override
     return nullptr;
 }
 
+bool ModelOverrideRegistry::keepStockTree(std::string_view name, std::string_view species) {
+    // These are placed snags even before damage. Scaling a live Tree Maker
+    // crown to their short trunks leaves dark bushes under the canopy.
+    // Match the installed fallback pair so purpose-built dead models still win.
+    if (species == "open_pine")
+        return name == "pine1dead" || name == "pine2dead" || name == "pine3dead";
+    if (species == "broadleaf")
+        return name == "oak1dead" || name == "oak2dead" || name == "oak3dead" ||
+               name == "maple1dead" || name == "maple2dead" || name == "maple3dead" ||
+               name == "birch1dead" || name == "birch2dead" || name == "birch3dead" || name == "birchclump1dead";
+    return false;
+}
+
+std::vector<ModelOverrideRegistry::TreeMakerVariant> ModelOverrideRegistry::resolveSnags(std::string_view shape) const {
+    // Order is part of the XY roll. Keep the set intact even if a higher
+    // layer supplies only one member: never mix providers within a family.
+    static constexpr const char* pines[] = {"pine", "fir", "young_pine", "young_fir"};
+    static constexpr const char* willows[] = {"leaning", "island", "jacaranda"};
+    static constexpr const char* birches[] = {"poplar", "small", "poplar_b"};
+    static constexpr const char* hardwoods[] = {"island", "jacaranda", "small"};
+    static constexpr const char* palms[] = {"palm_a", "palm_b"};
+    const auto name = normalizeKey(shape);
+    std::span<const char* const> family;
+    if (keepStockTree(name, "open_pine"))
+        family = pines;
+    else if (name == "willow1dead" || name == "willow2dead" || name == "willow3dead")
+        family = willows;
+    else if (name.starts_with("palm") || name.starts_with("alienpalm"))
+        family = palms;
+    else if (keepStockTree(name, "broadleaf"))
+        family = name.starts_with("birch") ? std::span(birches) : std::span(hardwoods);
+    else
+        return {};
+    if (resolve("tree", name.c_str())) return {};
+
+    std::vector<TreeMakerVariant> variants;
+    for (auto key : family) {
+        const auto* record = resolve("snag", key);
+        if (!record || !record->upAxisY || record->lods.size() != 3 || (family.data() != palms && record->materials.size() != 1) || record->materials.empty() ||
+            (!variants.empty() && variants.front().levels[0]->manifestDir != record->manifestDir))
+            return {};
+        const auto& bark = record->materials.front();   // a palm adds its leaf slot behind the bark
+        if (bark.slot || bark.materialClass != std::to_underlying(RenderCore::SurfaceClass::Wood) ||
+            bark.alphaMode != std::to_underlying(RenderCore::SurfaceAlpha::Opaque)) return {};
+        // All variants share the type's distance array and one bark slot.
+        for (int i = 0; i < 3; ++i) {
+            const auto& lod = record->lods[i];
+            if (lod.lod != i+1 || lod.distance != 400.f*(i+1) || lod.material) return {};
+        }
+        TreeMakerVariant variant{{}, 1};
+        variant.levels.fill(record);
+        variants.push_back(variant);
+    }
+    return variants;
+}
+
 std::vector<ModelOverrideRegistry::TreeMakerVariant> ModelOverrideRegistry::resolveTreeMaker(
-    mc2::czstring appearance, mc2::czstring shape, std::string_view mission) {
+    mc2::czstring appearance, mc2::czstring shape, std::string_view mission, bool asIfRestoredLeavesOff) {
     if (!mc2::options::current().updatedTrees) return {};
     struct Pack {
         ModelOverrideRegistry models;
@@ -378,7 +443,7 @@ std::vector<ModelOverrideRegistry::TreeMakerVariant> ModelOverrideRegistry::reso
     if (it == pack.mapping.end()) it = pack.mapping.find(name);
     if (it == pack.mapping.end()) return {};
     const auto& [stockName, mappedSpecies] = *it;
-    if (mappedSpecies.empty()) return {};
+    if (mappedSpecies.empty() || keepsStockModel(stockName, mappedSpecies, !asIfRestoredLeavesOff && mc2::options::current().restoredLeaves)) return {};
 
     std::vector<TreeMakerVariant> variants;
     auto append = [&](std::string_view species, unsigned weight) {
@@ -414,9 +479,20 @@ std::vector<ModelOverrideRegistry::TreeMakerVariant> ModelOverrideRegistry::reso
     return variants;
 }
 
+const ModelOverrideRecord* ModelOverrideRegistry::withoutTreePack(const ModelOverrideRecord& record) const {
+    const auto it = std::ranges::find_if(underTreePack_, [&](const auto& r) {
+        return r.overrideClass == record.overrideClass && r.appearanceName == record.appearanceName; });
+    if (it == underTreePack_.end() || (it->overrideClass == "tree" && (!mc2::options::current().updatedTrees || !it->sourcePresent))) return nullptr;   // as resolve()
+    return &*it;
+}
+
 const ModelOverrideRecord* ModelOverrideRegistry::resolveBuilding(mc2::czstring shapeName) const {
     const ModelOverrideRecord* prop = resolve("staticProp", shapeName);
-    return prop ? prop : resolve("tree", shapeName);
+    if (prop) return prop;
+    const auto* tree = resolve("tree", shapeName);
+    if (tree && tree->fromTreePack()) tree = withoutTreePack(*tree);   // a tree placed as a building has no leaf pass
+    // The compatibility building path doesn't select a mission canopy.
+    return tree && !tree->canopyOnly ? tree : nullptr;
 }
 
 std::vector<std::string> modelOverrideMountOrder(std::string_view activeMod, std::string_view envDeps,
@@ -445,6 +521,10 @@ std::vector<std::string> modelOverrideProviderDirs(const std::vector<std::string
         return (std::filesystem::path(root) / "data" / "model_overrides").generic_string();
     };
     out.push_back("data/model_overrides");
+    // The new trees need no selection. They stand right above the install's own records, so every campaign's or mod's own tree wins.
+    const std::string trees = providerDir("mods/" + std::string(mc2purchase::kRemasteredTreesPack));
+    std::error_code ec;
+    if (std::filesystem::exists(trees + "/models.json", ec)) out.push_back(trees);
     for (const auto& root : mountOrder) {
         const std::string dir = providerDir(root);
         if (std::find(out.begin(), out.end(), dir) == out.end()) out.push_back(dir);
@@ -472,6 +552,9 @@ bool modelOverrideReadsYUp(const ModelOverrideRecord& rec, std::string_view glbP
 std::vector<std::string> modelOverrideTextureDirs(const ModelOverrideRecord& rec, std::string_view sourceRelPath) {
     std::vector<std::string> dirs;
     const std::filesystem::path base(rec.manifestDir);
+    // Read exactly the directory whose bytes readCanopy validated, even
+    // when the user's stock object texture size selects a different path.
+    if (rec.canopyOnly) return {(base.parent_path() / "tgl" / "1024").generic_string()};
     const std::string own = (base / std::filesystem::path(sourceRelPath).parent_path()).generic_string();
     for (std::string d : {own, base.generic_string()}) {
         while (d.size() > 1 && d.back() == '/') d.pop_back();
@@ -501,16 +584,20 @@ static std::unique_ptr<std::once_flag>& modelOverridesLoad() {
 }
 void ModelOverrideRegistry::probeTreeModels(const std::filesystem::path& root) {
     treeModels_ = false;
-    for (auto& r : records_) {
+    treePack_ = std::ranges::any_of(records_, [](const auto& r) { return r.fromTreePack(); });
+    for (auto* list : {&records_, &underTreePack_}) for (auto& r : *list) {
         if (r.overrideClass != "tree" || r.manifestDir != "data/model_overrides") continue;
         std::error_code ec;
-        r.sourcePresent = std::filesystem::exists(root / r.manifestDir / r.sourceRelPath, ec);   // path-audit: loose-only (Assimp opens the GLB directly)
+        const auto sourcePath = root / r.manifestDir / r.sourceRelPath;
+        r.sourcePresent = !mc2::platform::LoosePathSureAbsent(sourcePath.string()) && std::filesystem::exists(sourcePath, ec);   // path-audit: loose-only (Assimp opens the GLB directly)
         treeModels_ = treeModels_ || r.sourcePresent;
     }
 }
 
 bool updatedTreesActive() {
-    return mc2::options::current().updatedTrees && ModelOverrideRegistry::instance().hasTreeModels();
+    // A release ships no install models, only the new trees' pack: with those switched off its trees are the stock ones.
+    const auto& options = mc2::options::current();
+    return options.updatedTrees && ModelOverrideRegistry::instance().hasTreeModels(mc2::options::newTrees(options));
 }
 void ModelOverrideRegistry::reloadForModLayers() { modelOverridesLoad() = std::make_unique<std::once_flag>(); }
 
@@ -548,4 +635,116 @@ ModelOverrideRegistry& ModelOverrideRegistry::instance() {
         fflush(stderr);
     });
     return g;
+}
+
+// An optional companion to the winning provider. Never mount a pack or
+// search a lower layer after the user has selected a different model.
+std::shared_ptr<const mc2::canopy::Chain> ModelOverrideRegistry::readCanopy(
+        const ModelOverrideRecord& record, std::string_view mission) try {
+    using namespace mc2::canopy;
+    if (record.overrideClass != "tree" || record.lods.size() != 3) return {};
+    const std::filesystem::path root(record.manifestDir);
+    auto read = [](const std::filesystem::path& path, size_t limit) {
+        auto file = mc2::platform::OpenDataStream(path, std::ios::binary | std::ios::ate);
+        const std::streamoff size = file.tellg();
+        if (size <= 0 || uint64_t(size) > limit) return std::vector<uint8_t>{};
+        std::vector<uint8_t> data(static_cast<size_t>(size));
+        if (!file.seekg(0).read(reinterpret_cast<char*>(data.data()), size)) data.clear();
+        return data;
+    };
+    auto matches = [&](const auto& path, uint64_t hash) {
+        auto data = read(path, 64u << 20);
+        return !data.empty() && mc2::content::fastHash(data) == hash;
+    };
+    auto manifest = read(root/"canopy.json", 65536);
+    if (manifest.empty()) return {};
+    const auto doc = json::parse(manifest);
+    const auto& version = doc.at("version");
+    if (!version.is_number_unsigned() || (version != 1 && version != 2) || (doc.contains("missions") && !doc.at("missions").at(missionStem(mission)).get<bool>()) ||   // no list = every map
+        !doc.at("models").is_number_unsigned() || !matches(root/"models.json", doc.at("models").get<uint64_t>())) return {};
+    auto result = std::make_shared<Chain>();
+    result->directory = record.manifestDir;
+    while (result->kind < std::size(species) && species[result->kind].appearance != record.appearanceName)
+        ++result->kind;
+    if (result->kind == std::size(species)) return {};
+    const auto& tree = species[result->kind];
+    if (tree.solidBudget && (version != 2 || !record.canopyOnly)) return {};
+    const auto& entry = doc.at("chains").at(record.appearanceName);
+    if (version == 2) {
+        if (!doc.at("pictures").is_number_unsigned() || !entry.at("fits").is_array() ||
+            entry.at("fits").size() != 2) return {};
+        result->pictures = doc.at("pictures").get<uint64_t>();
+    }
+    if (entry.at("family") != std::string(tree.family) || entry.at("textures").empty() ||
+        !entry.at("textures").is_object() || !entry.at("sources").is_array() || entry.at("sources").size() != 4 ||
+        !entry.at("packets").is_array() || entry.at("packets").size() != 2) return {};
+    for (auto& [name, hash] : entry.at("textures").items()) {
+        if (!hash.is_number_unsigned() || name.empty() || name.find_first_of(":/\\") != std::string::npos || name.find("..") != std::string::npos ||
+            name.find('\0') != std::string::npos || !matches(root.parent_path()/"tgl"/"1024"/name, hash.get<uint64_t>())) return {};
+    }
+    for (unsigned i = 0; i < 4; ++i) {
+        if (i && (record.lods[i-1].lod != int(i) || record.lods[i-1].distance != float(tree.distances[i-1]))) return {};
+        auto& path = i ? record.lods[i-1].sourceRelPath : record.sourceRelPath;
+        if (!entry.at("sources").at(i).is_number_unsigned() || !path.starts_with(std::string(tree.family)+"/") ||
+            !matches(root/path, entry.at("sources").at(i).get<uint64_t>())) return {};
+        if (i >= 2) continue;
+        const auto& rows = entry.at("packets").at(i);
+        // One crown and two wood draws. Never replace only part of a tree.
+        if (!rows.is_array() || rows.size() != 3) return {};
+        unsigned leaves = 0;
+        for (const auto& row : rows) {
+            for (const char* field : {"node", "material"})
+                if (!row.at(field).is_number_unsigned() || row.at(field).get<uint64_t>() > UINT32_MAX) return {};
+            if (!row.at("digest").is_number_unsigned()) return {};
+            Packet p{row.at("node").get<uint32_t>(), row.at("material").get<uint32_t>(),
+                     row.at("digest").get<uint64_t>(), row.at("leaves").get<bool>()};
+            for (const auto& prev : result->packets[i]) if (prev.node == p.node) return {};
+            leaves += p.leaves;
+            result->packets[i].push_back(p);
+        }
+        auto data = read(root/(record.appearanceName+"."+std::to_string(i)+".leaves"), 4u << 20);
+        auto& fit = result->fits[i];
+        fit = tree.fits[i];
+        if (version == 2) {
+            const auto& f = entry.at("fits").at(i);
+            if (!f.at("digest").is_number_unsigned() || !f.at("count").is_number_unsigned() ||
+                f.at("count").get<uint64_t>() > UINT32_MAX || !f.at("length").is_number() ||
+                !f.at("height").is_number()) return {};
+            fit = {f.at("count").get<uint32_t>(), f.at("digest").get<uint64_t>(),
+                   f.at("length").get<float>(), f.at("height").get<float>()};
+        }
+        if (leaves != 1 || !decodeFit(data, tree, fit, result->words[i])) return {};
+    }
+    // Every tree kind of a pack names the same 22 MB of leaf pictures: read and check them once per pack.
+    static std::mutex checkedLock;
+    static std::map<std::string, std::pair<uint64_t, std::filesystem::file_time_type>> checked;
+    const std::lock_guard lock(checkedLock);
+    std::error_code timeError;
+    const std::pair seen{result->pictures, std::filesystem::last_write_time(root/"pictures.bin", timeError)};
+    const auto known = checked.find(root.generic_string());
+    if (timeError || known == checked.end() || known->second != seen) {
+        const auto pictures = read(root/"pictures.bin", scanBytes);
+        if (pictures.size() != scanBytes || mc2::content::fastHash(pictures) != result->pictures) return {};
+        checked[root.generic_string()] = seen;
+    }
+    return result;
+} catch (const std::exception&) {
+    return {};
+}
+
+std::vector<std::string> ModelOverrideRegistry::readCanopyMix(const ModelOverrideRecord& record,
+                                                              std::string_view mission) try {
+    auto file = mc2::platform::OpenDataStream(std::filesystem::path(record.manifestDir)/"canopy.json",
+                                              std::ios::binary | std::ios::ate);
+    const std::streamoff size = file.tellg();
+    if (size <= 0 || size > 65536) return {};
+    std::string text(static_cast<size_t>(size), '\0');
+    if (!file.seekg(0).read(text.data(), size)) return {};
+    const auto doc = json::parse(text);
+    std::vector<std::string> names;
+    for (const auto& name : doc.at("mix").at(missionStem(mission)).at(record.appearanceName))
+        names.push_back(name.get<std::string>());
+    return names;
+} catch (const std::exception&) {
+    return {};
 }

@@ -1,10 +1,12 @@
 #include "objective_script_bridge.h"
+#include "autosave.h"
 #include <filesystem>
 #include "steady_ticks.h"
 #include "save_archive.h"
 #include "save_staged.h"
 #include "Platform/FileSystem.hpp"
 #include "Platform/NativeFile.hpp"
+#include "Platform/Process.hpp"
 #include "save_intermediate.h"
 #include "save_prizes.h"
 #include "../GameOS/gameos/crash_content.h"
@@ -21,6 +23,7 @@
 #include "../mclib/campaign_mod_catalogue.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
 #include <optional>
+#include <random>
 #include <span>
 #include "combat_clock_archive.h"
 #include "save_brain_section.h"
@@ -43,11 +46,14 @@
 #include "mc2fmt.h"
 #include "pilot_drive.h"
 #include "mission_load_frame.h"
+#include "logisticserrors.h"
+#include "objective_text.h"
 #include "logistics.h"
 #include "missionbegin.h"
 #include "../GameAdapters/MechRenderAdapter.h"
 #include "../GameOS/gameos/gpu_memory_report.h"
 extern float MaxExtractUnitDistance;
+extern bool GeneralAlarm;
 // Old readers must reject extended warrior packets before reading their native prefix.
 static constexpr char orderSaveVersion[] = "MC2SAVE.WQT2";  // v1 stamp; v2 saves write mc2::save::saveStampV2
 // The mission clocks accumulate float ticks; the legacy "{:f}" text keeps six decimals, which is coarser than one ulp below
@@ -229,9 +235,14 @@ void Mission::save (mc2::czstring saveFileName)
 	tempFile.writeBlock( "MissionSettings" );
 	tempFile.writeIdString( "MissionName"						, missionFileName);
 	tempFile.writeIdFloat( "TimeLimit"							, m_timeLimit );
-	tempFile.writeIdLong( "ResourcePoints"						, LogisticsData::instance->getResourcePoints() );
+	// A purchase still waiting for placement is saved as not yet bought: the reload has no placement in progress to spend it on.
+	const mc2::PendingSupport pending = missionInterface ? missionInterface->getControlGui()->pendingSupport( missionInterface->homeVtolActive() ) : mc2::PendingSupport{};
+	mc2::StrikeCounts savedStrikes = LogisticsData::instance->strikes;
+	if ( pending.strikeButton >= 0 )
+		++savedStrikes.left[pending.strikeButton];
+	tempFile.writeIdLong( "ResourcePoints"						, LogisticsData::instance->getResourcePoints() + pending.points );
 	tempFile.writeIdUChar( "scenarioTuneNum"					, missionTuneNum );
-	LogisticsData::instance->strikes.save([&](const char* key, long n) { tempFile.writeIdLong(key, n); });
+	savedStrikes.save([&](const char* key, long n) { tempFile.writeIdLong(key, n); });
 
 	tempFile.writeIdLong("OperationId"							, operationId);
 	tempFile.writeIdLong("MissionId"							, missionId);
@@ -243,6 +254,16 @@ void Mission::save (mc2::czstring saveFileName)
 	tempFile.writeIdFloat("DropZoneX"							, dropZone.x);
 	tempFile.writeIdFloat("DropZoneY"							, dropZone.y);
 	tempFile.writeIdFloat("DropZoneZ"							, dropZone.z);
+
+	// Script-visible state a resumed mission continues from: the alarm, the native mission values and the eight scenario timers.
+	// A save without these keys (older builds) leaves the live values as the load found them.
+	{
+		std::vector<Timer::State> timerStates;
+		if (timerManager)
+			for (int id = SCENARIO_TIMER_1; id <= SCENARIO_TIMER_8; ++id)
+				timerStates.push_back(timerManager->getTimer(id)->snapshot());
+		mc2::save::writeScriptState<FitIniFile, Timer::State>(tempFile, GeneralAlarm, std::span<const float>(globalMissionValues, MAX_GLOBAL_MISSION_VALUES), timerStates);
+	}
 
 	tempFile.writeBlock("Parts");
 	tempFile.writeIdULong("NumParts",numParts);
@@ -430,6 +451,8 @@ void Mission::save (mc2::czstring saveFileName)
 	[]( const auto& scratch ) { mc2::platform::RemovePath( scratch.c_str() ); } );
 	if ( !saved )
 		soundSystem->playDigitalSample(INVALID_GUI);
+	else
+		saveloadTrace("save_done", saveFileName, missionFileName);
 
 	while (mc2IsInMouseTimer)
 		;
@@ -529,7 +552,7 @@ void Part::Load (FitIniFilePtr file, long partNum)
 	if (result != NO_ERR)
 		STOP(("Part %d CommanderId missing from In-Mission Save",partNum));
 
-	result = file->readIdChar("SquadId",squadId);
+	result = file->readIdInt("SquadId",squadId);
 	if (result != NO_ERR)
 		STOP(("Part %d SquadId missing from In-Mission Save",partNum));
 
@@ -589,6 +612,7 @@ void Mission::loadPrologue(MissionLoadFrame& f) {
 // The campaign a save names must still load: probe the logistics packet, parsed in memory, before the running mission is torn down.
 static bool savedCampaignLoads(PacketFile& loadFile, int packet, long& savedAi) {
 	savedAi = mc2::rules::current().ai;   // a save that never recorded the AI mode keeps the running one
+	missingPackName().clear();
 	const auto bytes = mc2::readWholePacket(loadFile, packet, mc2::save::maxFileBytes);
 	if (!bytes)
 		return false;
@@ -597,6 +621,16 @@ static bool savedCampaignLoads(PacketFile& loadFile, int packet, long& savedAi) 
 		return false;
 	// An oversized roster count refuses the load before the running mission is torn down (LogisticsData::validateCampaignSave rule).
 	const bool countsOk = mc2::logistics_save::completeSave(logisticsFile) && mc2::logistics_save::savedCountsValid(logisticsFile);
+	// An owned mech of an uninstalled pack refuses the load here too, before the running mission is torn down; the sentence names the folder.
+	if (countsOk) {
+		auto missing = mc2::logistics_save::missingSavedPack(logisticsFile, [](FitIniFile& block) { return objective_text::readPlain(block, "PurchasePack"); });
+		if (!missing.empty()) {
+			MC2_LOG(Io, Error, "in-mission save: the save owns mechs of pack '{}', which is not installed; the load is refused, the save is unchanged", missing);
+			missingPackName() = std::move(missing);
+			logisticsFile.close();
+			return false;
+		}
+	}
 	LogisticsMissionInfo probe;
 	const bool ok = countsOk && probe.load(logisticsFile).has_value();
 	if (ok && probe.rulesHadAi()) savedAi = probe.getRules().ai;
@@ -638,20 +672,47 @@ static std::optional<long> savedScriptPacket(PacketFile& file) {
 	return p + 2;
 }
 
+// The last staging failed on the temp file while every packet read whole: the message says so instead of "incompatible".
+static bool s_stagingIoFailed = false;
+
 // Read and check every packet the load needs as text before the running mission is torn down: the mission .fti and the campaign
 // FIT (parsed in memory later) and the ABL environment (its reader takes a file name, so its scratch file is written and read back).
 static bool stageLoadPackets(MissionLoadFrame& f, const mc2::IntermediateHooks& hooks = {}) {
 	f.scriptPacket = savedScriptPacket(f.loadFile);
 	f.logisticsPacket = f.saveV2 ? std::optional<long>(static_cast<long>(f.sectionsPacket) - 3) : mc2::savedLogisticsPacket(f.loadFile);
-	(*std::format_to_n(f.tmpString, sizeof(f.tmpString) - 1, "load{:d}", mc2::fmt::as_i32(mc2::time::ticks32())).out = '\0');
-	f.scriptScratch.init(savePath, f.tmpString, ".abl", true);
+	// A shared temp folder (Linux /tmp) must not offer a name another user can guess: a random part joins the process and time.
+	std::random_device entropy;
+	(*std::format_to_n(f.tmpString, sizeof(f.tmpString) - 1, "mc2load-{:d}-{:d}-{:08x}{:08x}", mc2::fmt::as_i32(mc2::platform::ProcessId()),
+		mc2::fmt::as_i32(mc2::time::ticks32()), static_cast<unsigned>(entropy()), static_cast<unsigned>(entropy())).out = '\0');
+	// The scratch lives in the user's temp folder, not beside the saves: a save folder that is read-only still loads.
+	std::error_code tempEc;
+	std::string scratchDir = std::filesystem::temp_directory_path(tempEc).string();
+	if (tempEc || scratchDir.empty())
+		scratchDir = savePath;
+	else if (scratchDir.back() != '/' && scratchDir.back() != '\\')
+		scratchDir += static_cast<char>(std::filesystem::path::preferred_separator);
+	f.scriptScratch.init(scratchDir.c_str(), f.tmpString, ".abl", true);
+	s_stagingIoFailed = false;
 	auto staged = f.scriptPacket && f.logisticsPacket
 		? mc2::stageLoadPackets(f.loadFile, {2, *f.scriptPacket, *f.logisticsPacket}, static_cast<const char*>(f.scriptScratch),
 			mc2::save::maxFileBytes, hooks)
 		: std::nullopt;
+	if (!staged && f.scriptPacket && f.logisticsPacket) {
+		// Content that reads whole but could not be staged is a local I/O failure, not an incompatible save.
+		s_stagingIoFailed = mc2::readWholePacket(f.loadFile, 2, mc2::save::maxFileBytes) &&
+			mc2::readWholePacket(f.loadFile, *f.scriptPacket, mc2::save::maxFileBytes) &&
+			mc2::readWholePacket(f.loadFile, *f.logisticsPacket, mc2::save::maxFileBytes);
+	}
 	if (!staged) {
 		MC2_LOG(Io, Warn, "save: a packet the load needs (mission, script {} or campaign {}) is missing, short or could not be staged; the load is refused",
 			f.scriptPacket.value_or(-1), f.logisticsPacket.value_or(-1));
+		return false;
+	}
+	// A custom variant naming a component the mounted catalogue lacks would fail the campaign load after the teardown: refuse it now.
+	FitIniFile logisticsProbe;
+	if (logisticsProbe.open(reinterpret_cast<const char*>(staged->logistics.data()), static_cast<int>(staged->logistics.size())) == NO_ERR &&
+		!LogisticsData::probeSavedVariants(logisticsProbe)) {
+		MC2_LOG(Io, Warn, "save: a saved custom variant does not fit the mounted equipment catalogue; the load is refused and the running mission stays");
 		return false;
 	}
 	f.missionText = std::move(staged->mission);
@@ -677,8 +738,10 @@ bool Mission::openSaveFile(MissionLoadFrame& f) {
 	auto& loadFileName = f.loadFileName; auto& loadFile = f.loadFile; auto& result = f.result;
 	auto& currentPacket = f.currentPacket;
 	result = loadFile.open(loadFileName, READ, 50, true);
-	if (result != NO_ERR)
+	if (result != NO_ERR) {
+		f.openFailed = true;
 		return true;
+	}
 
 	currentPacket = 0;
 
@@ -728,6 +791,17 @@ bool Mission::openSaveFile(MissionLoadFrame& f) {
 			return true;
 		}
 		f.sectionsPacket = static_cast<DWORD>(last);
+	}
+	else {
+		// A supported v1 save names its campaign the same way: an owned mech of an uninstalled pack or a broken campaign refuses the load here,
+		// before the running mission is torn down. The AI mode stays as v1 loads set it.
+		long unusedAi = 0;
+		const auto packet = mc2::savedLogisticsPacket(loadFile);
+		if (!packet || !savedCampaignLoads(loadFile, static_cast<int>(*packet), unusedAi)) {
+			mc2::fmt::print_err("[SAVE v1] event=reject reason=campaign file={}\n", mc2::fmt::safe(loadFileName));
+			f.incompatibleSave = f.campaignRefused = true;
+			return true;
+		}
 	}
 	{
 		// The running mission is the only one a quickload can resume in place: refuse another mission's (or mod's) save before teardown.
@@ -906,6 +980,7 @@ void Mission::loadGameSystemRanges(MissionLoadFrame& f) {
 	result = gameSystemFile->readIdFloat("BaseSensorRange",baseSensorRange);
 	gosASSERT(result == NO_ERR);
 
+	for (int i = 0; i < 256; ++i) visualRangeTable[i] = 0;
 	result = gameSystemFile->readIdLongArray("VisualRangeTable",visualRangeTable,256);
 	gosASSERT(result == NO_ERR);
 
@@ -1113,6 +1188,18 @@ void Mission::loadMissionSettings(MissionLoadFrame& f) {
 	if (result != NO_ERR)
 		STOP(("DropZoneZ missing from IN-Mission Save"));
 
+	// The script state of a save from this build (see Mission::save); an older save has no flag and keeps what the load left.
+	{
+		Timer::State timerStates[SCENARIO_TIMER_8 - SCENARIO_TIMER_1 + 1];
+		bool alarm = GeneralAlarm;
+		if (mc2::save::readScriptState<FitIniFile, Timer::State>(missionFile, alarm, std::span<float>(globalMissionValues, MAX_GLOBAL_MISSION_VALUES), timerStates)) {
+			GeneralAlarm = alarm;
+			if (timerManager)
+				for (int id = SCENARIO_TIMER_1; id <= SCENARIO_TIMER_8; ++id)
+					timerManager->getTimer(id)->restore(timerStates[id - SCENARIO_TIMER_1]);
+		}
+	}
+
 	result = missionFile.seekBlock("TheSky");
 	if (result != NO_ERR)
 		theSkyNumber = DEFAULT_SKY;
@@ -1160,13 +1247,20 @@ void Mission::load (mc2::czstring loadFileName)
 		~SimulationPhase() { simPresentationPass = previous; }
 	} simulationPhase;
 	MissionLoadFrame f;
+	s_stagingIoFailed = false;   // the flag belongs to this load: an earlier refusal must not word a later one
 	f.loadFileName = loadFileName;
 	loadPrologue(f);
 
 	auto showIncompatibleSave = [&] {
-		if (f.incompatibleSave) {
-			char message[128]{};
-			if (f.campaignRefused)
+		if (f.openFailed || f.incompatibleSave) {
+			char message[256]{};
+			if (f.openFailed)
+				mc2::fmt::to_buf(message, "The quicksave could not be read.");
+			else if (s_stagingIoFailed)
+				mc2::fmt::to_buf(message, "Quick Load could not write its temporary file. The save is fine; the current mission goes on.");
+			else if (f.campaignRefused && !missingPackName().empty())
+				mc2::fmt::to_buf(message, "{}", missingPackSentence(false));
+			else if (f.campaignRefused)
 				mc2::fmt::to_buf(message, "This saved game could not be loaded: its campaign file is missing or damaged.");
 			else if (f.otherMissionRefused)
 				mc2::fmt::to_buf(message, "Quick Load refused: different mission or mod. Use Load Game to change missions.");
@@ -1249,6 +1343,7 @@ void Mission::load (mc2::czstring loadFileName)
 	}
 	loadActivateAndFinalize();
 	loadRestoreInput(f);
+	autosave::resetMission(this, scenarioTime);
 }
 
 //----------------------------------------------------------------------------------------------------

@@ -493,6 +493,13 @@ bool gameplayPickRect(GameObjectPtr obj, PickRect& rect, bool margin = true) {
     return rect.right >= 0 && rect.bottom >= 0 && rect.left < Environment.screenWidth && rect.top < Environment.screenHeight;
 }
 
+bool hiddenByContact(GameObjectPtr obj) {
+    return obj->isMover() && !ShowMovers
+        && !(MPlayer && MPlayer->allUnitsDestroyed[MPlayer->commanderID])
+        && obj->getTeamId() != Team::home->getId() && !obj->isDisabled()
+        && !static_cast<Mover*>(obj)->contactView.blip;
+}
+
 bool gameplayPickEligible(GameObjectPtr obj, bool skipDisabled) {
     if (!obj || !obj->getExists() || obj->inTransport() || obj->isDestroyed()) return false;
     const long cls = obj->getObjectClass();
@@ -500,12 +507,7 @@ bool gameplayPickEligible(GameObjectPtr obj, bool skipDisabled) {
         || (skipDisabled && obj->isDisabled())) return false;
     if (!obj->isMover() && (!obj->getAppearance() || obj->isDisabled() || !obj->isSelectable()))
         return false;
-    // Apply the existing UI contact restriction before ranking so an unseen
-    // enemy cannot hide a visible friendly farther down the candidate stack.
-    if (obj->isMover() && !ShowMovers
-        && !(MPlayer && MPlayer->allUnitsDestroyed[MPlayer->commanderID])
-        && obj->getTeamId() != Team::home->getId() && !obj->isDisabled()
-        && !static_cast<Mover*>(obj)->contactView.blip) return false;
+    if (hiddenByContact(obj)) return false;
     return !obj->isMover() || (obj->isOnGUI() && Terrain::IsGameSelectTerrainPosition(obj->getPosition()));
 }
 
@@ -736,6 +738,7 @@ GameObjectPtr pickGameplayObjects(long x, long y, std::span<GameObjectPtr> list,
         // Vegetation is neither a target nor a pick occluder.
         if (obj->getObjectClass() == TREE) continue;
         if (!obj->getAppearance()->canBeSeen()) { rejectEnemy(obj, "not_in_view"); continue; }
+        if (hiddenByContact(obj)) continue;
         PickRect rect;
         if (!gameplayPickRect(obj, rect)) { rejectEnemy(obj, "no_rect"); continue; }
         if (!rect.contains(x, y)) { rejectEnemy(obj, "rect_miss"); continue; }

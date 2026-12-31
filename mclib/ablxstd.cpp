@@ -221,6 +221,10 @@ TypePtr execStandardRoutineCall (SymTableNodePtr routineIdPtr, bool skipOrder) {
 			}
 			if (FunctionInfoTable[key].numParams > 0)
 				getCodeToken();
+			struct RestoreOrder {
+				bool previous;
+				~RestoreOrder() { SkipOrder = previous; }
+			} restore{SkipOrder};
 			SkipOrder = skipOrder;
 			// Guard: FunctionCallbackTable slots can hold non-NULL uninitialized
 			// garbage (e.g. 0x00000000DDFD690B — low 16 bits repeat across runs,

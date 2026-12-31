@@ -12,6 +12,7 @@
 // Mission: the second half of the Mission::init load sequence -- warriors and brains, movers and parts,
 // terrain objects, commanders, the HUD and the geometry finalize. The first half and the orchestrator are in mission_init.cpp.
 #include "mission_internal.h"
+#include "autosave.h"
 #include "net/runtime.h"
 #include "net/script_view.h"
 #include "Gates/match_settings.h"
@@ -30,8 +31,10 @@
 #include "../mclib/mlr/mlrtexturepool.hpp"
 
 #include "content_error.h"
+#include "airfield_footprints.h"
 #include "mission_input_guard.h"
 #include "../GameOS/gameos/load_scope.h"
+#include "terrain_clutter_collect.h"
 
 extern "C" void mc2_vk_sky_acquire_hdri_early(void);
 
@@ -237,14 +240,15 @@ void Mission::loadMissionFitOpord(MissionInitFrame& f) {
 	// NOT fopen). Gate MC2_BRAIN_MISSIONFIT_OPORD (default OFF). Populates the existing
 	// MechBrainRuntime patrol structures (BRAIN-OPORD-COREPATROL-1); the brain bundle drives them
 	// (the patrol FIELDS persist through later _ai.fit/tactic loaders, which only touch mode).
-	if (opordEnabled && authoredLoaded) {
+	if (opordEnabled && authoredLoaded && numWarriors) {
 		{
-			MissionFitBrain* mfBrains = static_cast<MissionFitBrain*>(malloc(sizeof(MissionFitBrain) * 128));
+			const int capacity = static_cast<int>(numWarriors);
+			MissionFitBrain* mfBrains = static_cast<MissionFitBrain*>(malloc(sizeof(MissionFitBrain) * capacity));
 			if (!mfBrains) {
 				mc2::content::error(mc2::content::Kind::MissionData, static_cast<const char*>(missionFileName), "mission order block allocation failed; AI orders not loaded");
 			}
 			if (mfBrains) {
-				int mfN = parseMissionFitBrains(authoredMissionText.c_str(), mfBrains, 128);
+				int mfN = parseMissionFitBrains(authoredMissionText.c_str(), mfBrains, capacity);
 				int mfPatrol = 0, mfGuard = 0, mfSentry = 0, mfEscort = 0, mfOther = 0;
 				for (int r = 0; r < mfN; ++r) {
 					const MissionFitBrain& b = mfBrains[r];
@@ -301,9 +305,8 @@ void Mission::loadMissionFitOpord(MissionInitFrame& f) {
 							rt->guardHold = true; rt->sentryAsleep = (rt->swPoweredDown == 1); ++mfSentry; break;
 						case 4: {   // Escort
 							int ei = b.primary.escortTargetIndex;
-							if (ei >= 1 && static_cast<unsigned long>(ei) <= numWarriors && MechWarrior::warriorList[ei] &&
-							    MechWarrior::warriorList[ei]->getVehicle())
-								rt->escortTargetWID = MechWarrior::warriorList[ei]->getVehicle()->getWatchID();
+							if (ei >= 1 && static_cast<unsigned long>(ei) <= numWarriors)
+								f.escortTarget[b.warriorIndex] = ei;
 							rt->escortMoving = true; rt->guardHold = true; ++mfEscort; break;
 						}
 						case 2: {   // MoveTo - move to destination once, then hold + engage
@@ -833,7 +836,9 @@ void Mission::initDisableAndObjectives(MissionInitFrame& f) {
 
 	for (int i = 0; i <= maxTeamID; i++)
 		Team::teams[i]->loadObjectives(missionFile);
+	mc2::clutter::collectMission();   // TERRAIN-STONES (research): drawing only
 
+	mc2airfield::collectFootprints();   // MC2_AIRFIELD_WORN: drawing only
 /*	numObjectives = 0; // this refers to the number of *old* objectives
 	objectives = 0;
 
@@ -969,6 +974,7 @@ void Mission::initCommanders(char (*commandersToLoad)[3], MissionInitFrame& f) {
 
 	LastTimeGetTime = 0xffffffff;
 	scenarioTime = 0.0;
+	autosave::resetMission(this);
 	if (mc2::net::active()) { resetMatchScriptSounds(); resetCampaignGlobalVars(); }
 	MissionStartTime = 0;
 	runningTime = 0.0;

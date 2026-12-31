@@ -74,8 +74,10 @@ void main(uint3 gid : SV_GroupID, uint lid : SV_GroupIndex)
     if (lid == 0u) {
         // Retain the shared layout without reading dense in the optimized shader.
         // The vegetation card is two instanced eight-vertex strips (first vertex 0 and 8).
+        // With ground grass the cards left are the stones (one strip); the tufts are drawn from grass_prep's lists.
+        const bool tufts = P.flags.z > 1u;
         args[0] = retainUnusedBindings() ? dense[0] : 8u; args[1] = drawn; args[2] = 0u; args[3] = 0u;
-        args[4] = 8u; args[5] = drawn; args[6] = 8u; args[7] = 0u;
+        args[4] = 8u; args[5] = tufts ? 0u : drawn; args[6] = 8u; args[7] = 0u;
         args[8] = drawn;
         args[9] = total;    // unclamped survivors, read back for the once-per-run cap log
         args[10] = 0u;      // re-arm the done counter for the next frame

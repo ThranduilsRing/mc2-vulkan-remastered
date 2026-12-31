@@ -10,6 +10,7 @@ extern uint32_t mc2LightSlotBakedHighWater();
 #include "tree_static_cache.h"
 #include "../GameOS/gameos/load_scope.h"
 #include "../RenderCore/axis_convert.h"
+#include "../RenderCore/TreeVariation.h"
 #include "mc2fmt.h"
 #include "../GameOS/gameos/static_caster_set.h"   // shadow-bake caster events
 
@@ -249,11 +250,16 @@ void TreeAppearance::registerStatic() {
 	glm::vec3 xlatPosition;
 	xlatPosition.x = -position.x;
 	xlatPosition.y = TerrainRuntime::sampleVisibleGroundHeight(position);
+	const bool vary = treeMakerChain && treeMakerChain->varied() &&
+		treeShape->GetMultiType() == getTreeRenderShape(0) &&
+		status != OBJECT_STATUS_DESTROYED && status != OBJECT_STATUS_DISABLED;
+	const float standInScale = vary ? getTreeRenderShape(0)->treeScale : 1.f;
 	if (appearType && (treeMakerChain || appearType->treeRenderShape[0]))
-		if (const float r = treeRootRadius(getTreeRenderShape(0)); r > 0.0f)
+		if (const float r = treeRootRadius(getTreeRenderShape(0)) * (vary ? 1.1f * standInScale : 1.f); r > 0.0f)
 			for (const glm::vec3 d : {glm::vec3(r, 0, 0), glm::vec3(-r, 0, 0), glm::vec3(0, r, 0), glm::vec3(0, -r, 0)})
 				xlatPosition.y = std::min(xlatPosition.y, TerrainRuntime::sampleVisibleGroundHeight(position + d));
 	xlatPosition.z = position.y;
+	const auto variation = vary ? mc2::treeVariation(xlatPosition, standInScale) : mc2::TreeVariation{};
 	// The view cull works from the foot: the drop on a slope counts, and so does the second copy placed below.
 	const float groundDrop = TerrainRuntime::sampleVisibleGroundHeight(position) - xlatPosition.y;
 	drawnReach_ = groundDrop;
@@ -315,8 +321,13 @@ void TreeAppearance::registerStatic() {
 			uint32_t flags = 0;
 			if (child->GetLightsOut())   flags |= (1u << 0);
 			if (child->GetIsWindow())    flags |= (1u << 1);
-			if (child->GetIsAlphaTest())   flags |= (1u << 2);   // FOLIAGE-ALPHAFLAG-1: kFlagIsAlphaTest, as submitMultiShape sets it
+			// Bare wood is opaque: the crown flag would also drop its forest-light floor and bend its normals toward a crown centre.
+			if (child->GetIsAlphaTest() && !(treeMakerChain && treeMakerChain->snag))   flags |= (1u << 2);   // FOLIAGE-ALPHAFLAG-1: kFlagIsAlphaTest, as submitMultiShape sets it
+			if (treeMakerChain && treeMakerChain->snag) flags |= (1u << 3);   // bare wood: sky light path in color_prop_tier1.frag; bit 3 is shared with kFlagDecalFill, read only inside treeMaterial
 			glm::mat4 xform = glm::mat4(rec->shapeToWorld);
+			// All three cooked nodes share a flat origin. Apply the same
+			// local turn and scale before the world translation on each one.
+			if (vary) xform = variation.local * xform;
 			GpuStaticPropInstance inst;
 			if (!GpuStaticPropBatcher::instance().buildRecipeFromShape(
 					child, xform,
@@ -333,6 +344,10 @@ void TreeAppearance::registerStatic() {
 				break;
 			}
 			inst.actorTint = tintByte;
+			if (vary) {
+				inst.flags |= 128u;
+				std::copy(variation.tint.begin(), variation.tint.end(), inst.fogRGB);
+			}
 			if (seamProbe)
 				mc2::fmt::print_err("[SEAMPROBE] tree buildRecipe HIT name={} lod={:d} leaf={:d} child={:016X} node={} typeID={:d}\n",
 					mc2::fmt::safe(appearType->name), mc2::fmt::as_i32(lod), mc2::fmt::as_i32(i), mc2::fmt::as_ptr(static_cast<void*>(child)), mc2::fmt::safe(child->getNodeName()), mc2::fmt::as_u32(inst.typeID)), fflush(stderr);

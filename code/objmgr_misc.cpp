@@ -507,15 +507,13 @@ WeaponBoltPtr GameObjectManager::createWeaponBolt (long effectId)
 
 ArtilleryPtr GameObjectManager::createArtillery (long artilleryType, glm::vec3& position) 
 {
+	static constexpr long strikeObjectId[NUM_ARTILLERY_TYPES] = { SMALL_ARTLRY, BIG_ARTLRY, SENSOR_ARTLRY };
+	if (artilleryType < 0 || artilleryType >= NUM_ARTILLERY_TYPES) return nullptr;
+	ObjectTypePtr objectType = getObjectType(strikeObjectId[artilleryType]);
+	if (!objectType || objectType->getObjectTypeClass() != ARTILLERY_TYPE) return nullptr;
 	ArtilleryPtr artillery = getArtillery();
 	if (artillery) 
 	{
-		static long strikeObjectId[NUM_ARTILLERY_TYPES] = 
-		{
-			SMALL_ARTLRY, BIG_ARTLRY, SENSOR_ARTLRY
-		};
-		
- 		ObjectTypePtr objectType = getObjectType(strikeObjectId[artilleryType]);
 		artillery->init(false, objectType);
 		artillery->setPosition(position);
 		artillery->setExists(true);

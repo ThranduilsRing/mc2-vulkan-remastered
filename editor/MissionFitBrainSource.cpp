@@ -22,9 +22,9 @@ namespace {
 	char            s_lastPath[512] = { 0 };
 }
 
-bool Refresh()
+bool Refresh(const char* fitPath)
 {
-	const char* mapName = EditorData::getMapName();
+	const char* mapName = fitPath ? fitPath : EditorData::getMapName();
 	if ( !mapName || !mapName[0] )
 	{
 		s_brainCount = 0;
@@ -41,7 +41,7 @@ bool Refresh()
 	size_t plen = strlen( pathBuf );
 	if ( plen >= 4 && 0 == _stricmp( pathBuf + plen - 4, ".pak" ) )
 		strcpy( pathBuf + plen - 4, ".fit" );             // mc2_24.pak -> mc2_24.fit
-	else if ( plen + 4 < sizeof( pathBuf ) )
+	else if ( !fitPath && plen + 4 < sizeof( pathBuf ) )
 		strcpy( pathBuf + plen, ".fit" );                 // no .pak ext: just append
 	const char* path = pathBuf;
 

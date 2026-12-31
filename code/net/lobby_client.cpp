@@ -101,7 +101,7 @@ bool validAddress(std::string_view s) {
 
 const char* errorText(const std::string& code) {
     static const std::pair<const char*, const char*> table[] = {
-        {"bad_request", "The list service did not accept the request."}, {"not_found", "That game is no longer in the list."},
+        {"bad_request", "The list service did not accept this. Try another player name or game name."}, {"not_found", "That game is no longer in the list."},
         {"full", "That game is already full."}, {"too_many", "Too many requests. Try again in a moment."},
         {"old_version", "The game versions do not match."}, {"closed", "The game has been closed."},
         {"bad_code", "That is not a valid game code."}, {"ipv4_only", "The list service needs an IPv4 connection."}, {"no_service", "The internet list is not available."},
@@ -215,6 +215,10 @@ bool parseGames(std::string_view body, std::vector<LobbyGame>& out) {
         if (const auto age = g.find("age"); age != g.end()) {
             if (!age->is_number_integer() || age->get<std::int64_t>() < 0 || age->get<std::int64_t>() > 31536000) return false;
             game.age = age->get<std::int64_t>();
+        }
+        if (const auto p = g.find("private"); p != g.end()) {
+            if (!p->is_boolean()) return false;
+            game.isPrivate = p->get<bool>();
         }
         out.push_back(std::move(game));
     }
@@ -659,6 +663,7 @@ void LobbyClient::emit(const Job& job, LobbyEvent event, int backOff) {
         if (event.kind == LobbyEvent::Kind::Error) event.kind = LobbyEvent::Kind::ListError;
     }
     const auto now = Clock::now();
+    const bool recovered = job.kind == Job::Kind::Wait && backOff < 0 && backoff_ != 0;
     if (backOff == 1) {
         const int next = backoff_ == 0 ? 2 : std::min(60, backoff_ * 2);
         backoff_ = next;
@@ -676,7 +681,7 @@ void LobbyClient::emit(const Job& job, LobbyEvent event, int backOff) {
             fresh.push_back(std::move(g));
         }
         if (seen_.size() > 8) seen_.erase(seen_.begin(), seen_.end() - 8);
-        if (fresh.empty()) return;
+        if (fresh.empty() && !recovered) return;
         event.guests = std::move(fresh);
     }
     if (event.kind == LobbyEvent::Kind::Hosted) {

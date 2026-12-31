@@ -48,7 +48,7 @@ static const PaletteCommand s_commands[] =
     { ID_FILE_OPEN2,         "Open",                 "File",    "Ctrl+O"  },
     { ID_FILE_SAVE,          "Save",                 "File",    "Ctrl+S"  },
     { ID_FILE_SAVEAS,        "Save As",              "File",    ""        },
-    { ID_FILE_QUICKSAVE,     "Quick Save",           "File",    "F5"      },
+    { ID_FILE_QUICKSAVE,     "Quick Save",           "File",    "Ctrl+Q"  },
     { ID_FILE_EXIT,          "Exit",                 "File",    "Alt+F4"  },
 
     // Edit
@@ -146,7 +146,7 @@ static void cpDispatch(int mfcId)
 {
     EditorInterface* ei = EditorInterface::instance();
     if (ei)
-        ei->handleNewMenuMessage((long)mfcId);
+        ei->SendMessage(WM_COMMAND, MAKEWPARAM(mfcId, 0), 0);
     CommandPalette::Close();
 }
 

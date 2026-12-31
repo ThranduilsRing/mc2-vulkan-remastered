@@ -4,6 +4,7 @@
 #include "campaign_mounts.h"
 #include "package_chassis.h"
 #include "campaign_extra_game.h"
+#include "economy_rules.h"
 #include "logisticsmissioninfo.h"
 #include <chrono>
 #include <cmath>
@@ -86,6 +87,11 @@ struct Row
 	LogisticsPilot* pilot = nullptr;
 	long offer = -1;
 	long x = -1, y = -1;   // fitted weapon cell
+	struct Part { int id = -1; long slot = -1; };
+	Part part;
+	std::map<std::string, std::vector<Part>, std::less<>> payloadParts;
+	std::size_t objective = 0;
+	std::filesystem::file_time_type stamp{};
 };
 
 void addPilot( Row& r, LogisticsPilot* p )
@@ -159,11 +165,15 @@ void addVariant( Row& r, LogisticsVariant* v, const std::string& bullet )
 		else kinds.emplace_back( parts[i]->getName(), 1 );
 	for ( const auto& [name, many] : kinds ) r.value["counted"].append( std::to_string( many ) ).append( " " ).append( name ).append( "\n" );
 	// The same by reach, weakest first, as the original lists them: short, medium, long, and what is no weapon.
-	std::ranges::stable_sort( parts, parts + count, {}, &LogisticsComponent::getDamage );
-	for ( long i = 0; i < count; ++i )
+	std::vector<long> slots;
+	for ( long i = 0; i < count; ++i ) slots.push_back( i );
+	std::ranges::stable_sort( slots, {}, [&]( long i ) { return parts[i]->getDamage(); } );
+	for ( long i : slots )
 	{
 		const int reach = parts[i]->isWeapon() ? std::clamp<int>( parts[i]->getRangeType(), 0, 2 ) : 3;
-		r.value[std::array{ "short", "medium", "long", "other" }[reach]].append( bullet ).append( parts[i]->getName() ).append( "\n" );
+		const auto section = std::array{ "short", "medium", "long", "other" }[reach];
+		r.value[section].append( bullet ).append( parts[i]->getName() ).append( "\n" );
+		r.payloadParts[section].push_back( { parts[i]->getID(), i } );
 	}
 }
 
@@ -394,7 +404,16 @@ public:
 		focus_.reset();
 		film_.reset();
 		// Expand each step after the preceding init/set has run, just as for a click.
-		if ( !page_.start.empty() && shown( page_.startShow, look() ) ) act( page_.start );
+		startPage();
+	}
+
+	void startPage()
+	{
+		if ( page_.start.empty() || !shown( page_.startShow, look() ) ) return;
+		if ( startDepth_ >= 16 ) { refused_ = true; note_ = "Too many page redirects."; return; }
+		++startDepth_;
+		act( page_.start );
+		--startDepth_;
 	}
 	void end() override { status = DONE; lab_ = {}; film_.reset(); camera_.setMech( nullptr ); shownModel_.clear(); drag_ = {}; arrow_ = {}; pull_ = {}; }   // a finished page draws nothing behind the next screen
 
@@ -554,7 +573,7 @@ private:
 				if ( it.row == list.name && !it.right.empty() && over( it, x, y ) && shown( it.show, look( &r ) ) )
 				{
 					pick( r );
-					if ( it.name == "load" ) selected_.value["part"] = partAt( it, x, y, r, n );
+					if ( it.name == "load" ) selected_.part = partAt( it, x, y, r, n );
 					act( it.right );
 					return true;
 				}
@@ -622,6 +641,7 @@ private:
 			{
 				auto* ld = LogisticsData::instance;
 				if ( confirm_ == "quit" ) gos_TerminateApplication();
+				// Restart gets a new playthrough id on purpose: its after-mission saves never replace the run it restarts.
 				else if ( const mc2::rules::GameRules loadedRules = ld->rules();   // a copy: the start clears the campaign it came from
 					ld->startNewCampaign( mc2::str::file_stem( ld->getCampaignName() ).c_str(), true, &loadedRules ) ) status = RESTART;
 				else note_ = "Could not start the campaign.";
@@ -677,6 +697,7 @@ private:
 
 	void pick( const Row& r )
 	{
+		if ( vars_["ask"] == "delete" && !same( r ) ) vars_["ask"].clear();
 		selected_ = r;
 		if ( r.mech ) lastMech_ = r.mech;
 		if ( !r.value.contains( "savetime" ) ) return;
@@ -693,14 +714,16 @@ private:
 		}
 	}
 
-	static std::string savePathOf( const std::string& name ) { return std::string( savePath ) + name + ".fit"; }
+	std::string savePathOf( const std::string& name ) const { return std::string( savePath ) + mc2::saveLeaf( saveLeaves_, name ); }
 
 	void readSaves()
 	{
 		saves_.clear();
-		for ( const std::string& leaf : mc2::platform::GlobLooseFiles( savePath, "*.fit" ) )
+		saveLeaves_ = mc2::saveLeaves( mc2::platform::GlobLooseFiles( savePath, "*" ) );
+		for ( const std::string& leaf : saveLeaves_ )
 		{
-			const std::string name = mc2::str::file_stem( leaf ), path = savePathOf( name );
+			const std::string name = mc2::listedSaveStem( leaf ), path = std::string( savePath ) + leaf;
+			if ( mc2::saveLeaf( saveLeaves_, name ) != leaf ) continue;
 			if ( !isCorrectVersionCampaignSave( path ) ) continue;
 			std::error_code none;
 			// libc++ has no clock_cast: move the file clock's time to the system clock by the difference of the two "now"s.
@@ -710,8 +733,9 @@ private:
 			char date[32] = "";
 			if ( const std::tm* local = std::localtime( &t ); local && !none ) std::strftime( date, sizeof( date ), "%Y-%m-%d %H:%M", local );
 			saves_.emplace_back().value = { { "file", name }, { "savetime", date } };
+			saves_.back().stamp = stamp;
 		}
-		std::ranges::sort( saves_, std::greater{}, []( const Row& r ) { return r.value.at( "savetime" ); } );
+		std::ranges::sort( saves_, std::greater{}, &Row::stamp );
 	}
 
 	// The save with this name in the list, as it is written on disk; empty = there is none.
@@ -993,7 +1017,7 @@ private:
 				// Offers have source prices, but bought pieces share a bin by fitted component.
 				const char* name = part->get().getName();
 				long owned = 0;
-				if ( const auto bin = ld->extra.parts.find( name ); bin != ld->extra.parts.end() )
+				if ( const auto bin = ld->extra.parts.find( extra::partKey( part->get().getID() ) ); bin != ld->extra.parts.end() )
 				{
 					const auto& [partName, pieces] = *bin;
 					owned = pieces;
@@ -1009,14 +1033,17 @@ private:
 			ld->getAllComponents( nullptr, count );
 			std::vector<LogisticsComponent*> all( count );
 			ld->getAllComponents( all.data(), count );
-			for ( const auto& [name, have] : ld->extra.parts )
+			for ( auto* part : all )
 			{
-				if ( have <= 0 ) continue;
+				const auto bin = ld->extra.parts.find( extra::partKey( part->getID() ) );
+				if ( bin == ld->extra.parts.end() || bin->second <= 0 ) continue;
+				const char* name = part->getName();
 				Row& r = out.emplace_back();
-				r.value = { { "part", name }, { "count", std::to_string( have ) }, { "name", name } };
-				for ( int i = 0; i < count; ++i )
-					if ( mc2::str::iequals( std::string_view( all[i]->getName() ), name ) ) r.value["weight"] = std::to_string( std::lround( all[i]->getWeight() ) );
+				r.part.id = part->getID();
+				r.value = { { "part", name }, { "count", std::to_string( bin->second ) }, { "name", name } };
+				r.value["weight"] = whole( part->getWeight() );
 			}
+			std::ranges::stable_sort( out, {}, []( const Row& r ) -> const auto& { return r.value.at( "part" ); } );
 		}
 		else if ( source == "saves" ) return saves_;
 		else if ( source == "objectives" ) return objectives_;
@@ -1040,10 +1067,13 @@ private:
 				// MW4 pays the contract on a hidden goal. A visible secondary can be worth zero.
 				if ( result && !mw4 && o->Priority() != 1 && o->ResourcePoints() == 0 ) continue;
 				const bool done = result && o->ReportedStatus() == OS_SUCCESSFUL;
-				if ( done ) reward_ += o->ResourcePoints();
+				// A result row shows what the payout rules credit (the same scaling endMission applies).
+				const int shown = result ? mc2::rules::payoutScaled( o->ResourcePoints(), mc2::rules::current().cbillMultiplier ) : o->ResourcePoints();
+				if ( done ) reward_ += shown;
 				Row& r = objectives_.emplace_back();
+				r.objective = objectives_.size();
 				r.value = { { "name", o->LocalizedDescription() }, { "number", std::to_string( objectives_.size() ) }, { "primary", o->Priority() == 1 ? "1" : "" },
-					{ "reward", std::to_string( o->ResourcePoints() ) }, { "done", done ? "1" : "" } };
+					{ "reward", std::to_string( shown ) }, { "done", done ? "1" : "" } };
 				if ( o->DisplayMarker() && mapW > 0 && mapH > 0 )
 				{
 					float x = ( o->MarkerX() / mapW + 1 ) / 2, y = ( 1 - o->MarkerY() / mapH ) / 2;
@@ -1078,7 +1108,7 @@ private:
 		{
 			for ( const char* key : { "enemy", "enemymechs", "enemypilots", "own", "ownmechs" } ) lost_units_[key] = losses( key );
 			if ( Team::home ) add( Team::home->objectives, std::fabs( w ), std::fabs( h ), true, turned == 1 );
-			if ( mw4 )
+			if ( mw4 || won_ )
 				reward_ = won_ ? LogisticsData::instance->objectivePayment : 0;
 			std::ranges::stable_sort( objectives_, {}, []( const Row& r ) { return r.value.at( "primary" ).empty(); } );
 			if ( const auto second = std::ranges::find_if( objectives_, []( const Row& r ) { return r.value.at( "primary" ).empty(); } ); second != objectives_.end() && second != objectives_.begin() )
@@ -1102,12 +1132,12 @@ private:
 		auto* ld = LogisticsData::instance;
 		const auto lance = ld->getForceGroup();
 		if ( lance.empty() ) return "Deploy at least one unit.";
-		if ( ld->campaignInfo().linear().saveExtra && std::ssize( lance ) > ld->getPlaces() )
+		if ( std::ssize( lance ) > ld->getPlaces() )
 			return "Too many units for this mission. Move some to reserve.";
 		if ( ld->isOverDropLimit() ) return "The drop weight is over the limit.";
 		for ( LogisticsMech* m : lance )
 		{
-			if ( !m->getPilot() && !ld->isVehicleUnit( m ) ) return m->getName() + " has no pilot.";
+			if ( !m->getPilot() ) return m->getName() + " has no pilot.";
 			if ( m->damage.wreck ) return m->getName() + " must be repaired first.";
 		}
 		return {};
@@ -1252,6 +1282,7 @@ private:
 				if ( ld->campaignInfo().linear().packageLab ) lastMech_ = nullptr;
 				focus_.reset();
 				if ( !ld->campaignInfo().linear().packageLab || std::ranges::any_of( page_.items, []( const Item& it ) { return it.source == "saves"; } ) ) readSaves();
+				startPage();
 			}
 			else
 			{
@@ -1305,12 +1336,15 @@ private:
 			const std::string name = savedAs( selected_.value["file"] );
 			if ( vars_["ask"] != "delete" )
 			{
+				deleteName_ = name;
 				if ( !name.empty() ) vars_["ask"] = "delete";
 				else note_ = "Pick a saved game.";
 				return;
 			}
 			vars_["ask"].clear();
-			if ( !name.empty() ) mc2::platform::RemovePath( savePathOf( name ).c_str() );
+			if ( !mc2::save_delete::confirmed( deleteName_, name ) ) return;
+			mc2::platform::RemovePath( savePathOf( deleteName_ ).c_str() );
+			deleteName_.clear();
 			selected_ = {};
 			readSaves();
 		}
@@ -1449,7 +1483,7 @@ private:
 	void movePart( std::string_view verb )
 	{
 		auto* ld = LogisticsData::instance;
-		const std::string part = selected_.value.contains( "part" ) ? selected_.value.at( "part" ) : std::string();
+		const auto part = selected_.part;
 		LogisticsMech* target = dropping_ ? dropMech_ : lastMech_;
 		LogisticsMech *from = nullptr, *to = nullptr;
 		if ( verb == "takepart" ) from = selected_.mech;
@@ -1457,16 +1491,18 @@ private:
 		else { from = selected_.mech; to = dropMech_; }
 		if ( verb == "fitpart" && !to ) { note_ = "Pick a 'Mech first."; return; }
 		if ( verb == "movepart" && ( !dropping_ || !to || to == from ) ) return;
-		if ( part.empty() ) return;
-		note_ = ld->movePart( from, to, part );
+		if ( part.id < 0 ) return;
+		note_ = ld->movePart( from, to, part.id, part.slot );
 		refused_ = !note_.empty();
 		reselect();
 	}
 
 	bool same( const Row& a ) const
 	{
+		if ( a.objective || selected_.objective ) return a.objective == selected_.objective;
 		if ( a.value.contains( "cell" ) ) return a.value.at( "cell" ) == value( "sel.cell", nullptr );
 		if ( a.offer >= 0 ) return a.offer == selected_.offer && ( !a.value.contains( "side" ) || a.value.at( "side" ) == value( "sel.side", nullptr ) );
+		if ( !a.mech && a.part.id >= 0 ) return !selected_.mech && a.part.id == selected_.part.id;
 		if ( !selected_.mech && !a.mech && a.value.contains( "part" ) ) return a.value.at( "part" ) == value( "sel.part", nullptr );
 		if ( a.mech || selected_.mech ) return a.mech == selected_.mech;
 		if ( a.variant || selected_.variant ) return a.variant == selected_.variant;
@@ -1503,7 +1539,7 @@ private:
 				if ( it.row == list.name && !it.drag.empty() && over( it, x, y ) && shown( it.show, look( &all[i] ) ) )
 				{
 					Row row = all[i];
-					if ( it.name == "load" && ( row.value["part"] = partAt( it, x, y, row, i ) ).empty() ) continue;
+					if ( it.name == "load" && ( row.part = partAt( it, x, y, row, i ) ).id < 0 ) continue;
 					drag_ = { list.name + "." + it.name, {}, it.drag, std::move( row ), mouseX_, mouseY_, false };
 					return true;
 				}
@@ -1670,16 +1706,24 @@ private:
 		return true;
 	}
 
-	// The part named on the line of the payload box under the mouse (bullet line of its text), empty = none. `entry` = the list entry the box belongs to.
-	std::string partAt( const Item& it, long x, long y, const Row& row, std::size_t entry )
+	// Match the bullet to its original slot in the order the page expands the range sections.
+	Row::Part partAt( const Item& it, long x, long y, const Row& row, std::size_t entry )
 	{
 		const Rect r = at( it.x + x, it.y + y, it.w, it.h );
 		Laid L;
 		if ( !r.has( mouseX_, mouseY_ ) || !lay( it, r, textOf( it, &row ), L ) ) return {};
 		const long line = static_cast<long>( ( mouseY_ - r.y ) / L.line ) + ( it.name.empty() ? 0 : scroll_[it.name + "#" + std::to_string( entry )] );
 		if ( line < 0 || line >= static_cast<long>( L.lines.size() ) ) return {};
-		const std::string_view words = paragraph( L.lines[line].text, 0, 0 ).text;
-		return words.starts_with( page_.bullet ) ? std::string( words.substr( page_.bullet.size() ) ) : std::string();
+		const auto bullet = [&]( const Line& l ) { return paragraph( l.text, 0, 0 ).text.starts_with( page_.bullet ); };
+		if ( !bullet( L.lines[line] ) ) return {};
+		auto index = std::count_if( L.lines.begin(), L.lines.begin() + line, bullet );
+		Row::Part hit;
+		expand( it.text, [&]( std::string_view key ) {
+			if ( const auto group = row.payloadParts.find( key ); group != row.payloadParts.end() )
+				for ( auto part : group->second ) if ( index-- == 0 ) hit = part;
+			return std::string();
+		} );
+		return hit;
 	}
 
 	void text( const Item& it, const Rect& r, const std::string& words, const Row* row )
@@ -1830,6 +1874,8 @@ private:
 	bool overlay_ = false;
 	std::string confirm_;
 	std::string overwritePath_;
+	std::string deleteName_;
+	int startDepth_ = 0;
 	Fit fit_;
 	float mouseX_ = 0, mouseY_ = 0;
 	Row selected_, dropRow_;
@@ -1851,6 +1897,7 @@ private:
 	std::map<std::string, std::string, std::less<>> vars_, files_;
 	std::map<std::string, mc2::TextureRef, std::less<>> textures_;
 	std::vector<Row> objectives_, salvage_, saves_;
+	std::vector<std::string> saveLeaves_;
 	std::map<std::string, long, std::less<>> lost_units_;
 	std::vector<Marker> markers_;
 	bool won_ = true, lost_ = false;
@@ -1975,6 +2022,7 @@ void grantStart()
 		const auto now = ld->getInventory();   // without foot infantry the campaign does not sell
 		if ( now.size() == before ) continue;
 		LogisticsMech* m = now.back();
+		if ( !m->getPilot() && ld->isVehicleUnit( m ) ) m->setPilot( ld->getVehiclePilot() );
 		if ( ld->canAddMechToForceGroup( m ) ) (void)ld->addMechToForceGroup( m, ++units );
 	}
 	// Without its units the campaign needs the money its own file gives.

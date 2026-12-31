@@ -9,6 +9,10 @@
 #include "render_submissions.h"
 #include "objective_script_bridge.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
+#include "../GuiRuntime/GuiRuntime.h"
+#ifdef MC2_IMGUI
+#include "../GuiRuntime/EditorInspector.h"
+#endif
 #include "script_reveal.h"
 //******************************************************************************************
 //	mission.cpp - This file contains the mission class code
@@ -71,6 +75,7 @@ struct MissionOrderAccess {
 using MissionOrderApplication = mc2::sim::MoverOrderApplication<::TacticalOrder, MissionOrderAccess>;
 struct PeerAdmission final : mc2::sim::OrderAdmissionValidator {
     Mission& owner;
+    mutable mc2::sim::Tick lastRefusal = 0;
     explicit PeerAdmission(Mission& mission) : owner(mission) {}
     bool permitted(const mc2::sim::OrderSource& source, const mc2::sim::OrderEnvelope& e) const override {
         if (!mc2::net::active() || source.kind != mc2::sim::SourceKind::Peer ||
@@ -85,6 +90,10 @@ struct PeerAdmission final : mc2::sim::OrderAdmissionValidator {
         if (reason) {
             mc2::fmt::print_err("Multiplayer live admission rejected: tick={} source={} sequence={} reason={}\n",
                 e.applyTick, e.sourceId, e.sequence, reason);
+            if (e.sourceId == mc2::net::peerSourceBase + mc2::net::localSlot() && e.applyTick != lastRefusal && soundSystem) {
+                lastRefusal = e.applyTick;
+                soundSystem->playDigitalSample(INVALID_GUI);
+            }
             return false;
         }
         return application.permitted(ui, e);
@@ -919,16 +928,49 @@ void Mission::forceTerminate (unsigned long result) {
 
 long Mission::render (void)
 {
+    static std::chrono::steady_clock::time_point holdSince{};   // the start of the present wait; the short hold shows after 1 s
     if (mc2::net::waitingForPeer() && ImGui::GetCurrentContext()) {
-        const auto* viewport = ImGui::GetMainViewport();
-        ImGui::GetForegroundDrawList()->AddText(ImVec2(viewport->WorkPos.x + 24, viewport->WorkPos.y + 24),
-            IM_COL32(255, 255, 255, 255), "Waiting for other player");
+        const auto now = std::chrono::steady_clock::now();
+        if (holdSince == std::chrono::steady_clock::time_point{}) holdSince = now;
+        const std::string text = mc2::net::waitingText();
+        const bool lost = text.find('\n') != std::string::npos;
+        if (lost || now - holdSince >= std::chrono::seconds(1)) {
+            // An MC2 box: dark fill, amber frame and amber text in the face of the pages (18 px at 1080 lines, 14 px at 800).
+            const auto* viewport = ImGui::GetMainViewport();
+            const float px = std::max(14.f, std::round(18.f * viewport->WorkSize.y / 1080.f));
+            ImFont* font = static_cast<ImFont*>(GuiRuntime::FindUiFont("agency", static_cast<int>(px)));
+            if (!font) font = ImGui::GetFont();
+            const float pad = std::round(px * 0.8f), line = px * 1.3f;
+            std::vector<std::string> lines;
+            for (size_t at = 0, to; at <= text.size(); at = to + 1) {
+                to = text.find('\n', at);
+                if (to == std::string::npos) to = text.size();
+                lines.push_back(text.substr(at, to - at));
+            }
+            float width = 0;
+            for (const auto& l : lines) width = std::max(width, font->CalcTextSizeA(px, FLT_MAX, 0.f, l.c_str()).x);
+            const ImVec2 size(width + 2 * pad, lines.size() * line + 2 * pad - (line - px));
+            const ImVec2 a(viewport->WorkPos.x + std::round((viewport->WorkSize.x - size.x) / 2), viewport->WorkPos.y + std::round(viewport->WorkSize.y * 0.08f));
+            const ImVec2 b(a.x + size.x, a.y + size.y);
+            auto* dl = ImGui::GetForegroundDrawList();
+            const ImU32 amber = IM_COL32(255, 138, 0, 255);
+            dl->AddRectFilled(a, b, IM_COL32(8, 6, 2, 235));
+            dl->AddRect(a, b, amber, 0.f, 0, 2.f);
+            dl->AddRect(ImVec2(a.x + 5, a.y + 5), ImVec2(b.x - 5, b.y - 5), IM_COL32(255, 138, 0, 115), 0.f, 0, 1.f);
+            for (size_t i = 0; i < lines.size(); ++i) {
+                const float w = font->CalcTextSizeA(px, FLT_MAX, 0.f, lines[i].c_str()).x;
+                dl->AddText(font, px, ImVec2(std::round(a.x + (size.x - w) / 2), a.y + pad + i * line), amber, lines[i].c_str());
+            }
+        }
+    } else {
+        holdSince = {};
     }
 	mc2::sim::PresentationScope presentationScope;
 	ZoneScopedN("Camera.UpdateRenderers Mission.render");
 	if (mc2::render_view::clock().missionActive)   // the extracted flag: the overlapped tick can end the mission mid-draw
 	{
 		if (KillAmbientLight) eye->setKillAmbient(true);   // a modulator of the camera's light (a time-of-day curve cannot override it)
+		if (missionInterface && !editorMode) missionInterface->publishHudMask();
 		{ ZoneScopedN("Camera.UpdateRenderers eye.render"); mc2_hitch2::Scope hitchEye("mission.eyeRender"); eye->render(); }
 
 		//-----------------------------------------------------
@@ -1240,7 +1282,11 @@ void Mission::start (void)
 			loadProgress = 0.0f;
 	}
 	for (long i = 0; i < NumGameObjectsToDisplay; i++)
-		DEBUGWINS_setGameObject(-1, ObjectManager->getByWatchID(parts[GameObjectWindowList[i]].objectWID));
+	{
+		const long part = GameObjectWindowList[i];
+		if (parts && part > 0 && static_cast<unsigned long>(part) <= numParts)
+			DEBUGWINS_setGameObject(-1, ObjectManager->getByWatchID(parts[part].objectWID));
+	}
 }
 
 //----------------------------------------------------------------------------------
@@ -1304,8 +1350,12 @@ void Mission::resetTeamsAndCommanders()
 //----------------------------------------------------------------------------------
 void Mission::destroy (bool initLogistics)
 {
+	saveInMissionSave = false;
 	missionTest = {};
 	ZoneScopedN("Mission.Destroy");
+#ifdef MC2_IMGUI
+	EditorInspector::clear();   // the picked object and the window do not outlive the mission
+#endif
     script_reveal::beginMission();
     mc2::render_view::resetClock();
     mission_phase_mark("mission_destroy");   // the warm-up state and the spare host-memory reservation end with the mission
@@ -1600,31 +1650,32 @@ ObjectiveStatus Mission::checkObjectiveStatus (long objectiveNum)
 }	
 
 //----------------------------------------------------------------------------------
+static CObjective* homeObjective(long index)
+{
+	if (Team::home && index >= 0)
+		for (auto* goal : Team::home->objectives)
+			if (index-- == 0) return goal;
+	return nullptr;
+}
+
 long Mission::setObjectiveType (long objectiveNum, ObjectiveType type)
 {
-	gosASSERT((objectiveNum >= 0) && objectiveNum < static_cast<long>(numObjectives));
-
-	if (objectives)
-		objectives[objectiveNum].type = type;
-	
+	if (auto* goal = homeObjective(objectiveNum); goal && type <= SecondaryGoal) {
+		Team::home->numPrimaryObjectives += (type == PrimaryGoal) - (goal->Priority() == 1);
+		goal->Priority(static_cast<int>(type) + 1);
+	}
 	return(NO_ERR);
 }	
 
 //----------------------------------------------------------------------------------
 ObjectiveType Mission::checkObjectiveType (long objectiveNum)
 {
-	gosASSERT((objectiveNum >= 0) && objectiveNum < static_cast<long>(numObjectives));
-		
-	ObjectiveType result = PrimaryGoal;
-	
-	if (objectives)
-		result = objectives[objectiveNum].type;
-	
-	return(result);
+	auto* goal = homeObjective(objectiveNum);
+	return goal && goal->Priority() != 1 ? SecondaryGoal : PrimaryGoal;
 }	
 
 //----------------------------------------------------------------------------------
-void Mission::setObjectivePos (long objectiveNum, float realX, float realY, float realZ)
+void Mission::setObjectivePos (long objectiveNum, float realX, float realY, float /*realZ*/)
 {
 	if (objective_script_bridge::missionIsScriptHeld() && PlayerFrontEnd::activeModId() == "mc1_campaign") {
 		long i = 0;
@@ -1638,12 +1689,8 @@ void Mission::setObjectivePos (long objectiveNum, float realX, float realY, floa
 		}
 		return;
 	}
-	gosASSERT((objectiveNum >= 0) && objectiveNum < static_cast<long>(numObjectives));
-		
-	if (objectives)
-	{
-		objectives[objectiveNum].position.x = realX;
-		objectives[objectiveNum].position.y = realY;
-		objectives[objectiveNum].position.z = realZ;
+	if (auto* goal = homeObjective(objectiveNum)) {
+		goal->MarkerX(realX);
+		goal->MarkerY(realY);
 	}
 }

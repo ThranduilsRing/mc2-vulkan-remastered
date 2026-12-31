@@ -269,6 +269,7 @@ static std::atomic<bool> g_sceneWarmPending{false};
 void startWarmup(VkDriverId driverId, bool shaderInt64, bool rayQuery) {
     if(!g_pendingWarm.pending) return;
     g_pendingWarm.pending=false;
+    if(driverId==VK_DRIVER_ID_MESA_DOZEN) g_pendingWarm.enabled=false;   // Vulkan over Direct3D 12: the replay crashes inside the driver; pipelines are made on first use
     auto& s=state();
     std::vector<mc2vk::warm::RegistryRecipe> recipes;
     if(g_pendingWarm.enabled) {

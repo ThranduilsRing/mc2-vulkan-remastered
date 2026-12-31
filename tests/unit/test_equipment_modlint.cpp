@@ -95,6 +95,12 @@ TEST_CASE("equipment modlint: weapon with no fire executor -> EQV_WEAPON_NO_FIRE
     CHECK(f[0].code == EQV_WEAPON_NO_FIRE_EXECUTOR);
 }
 
+TEST_CASE("equipment modlint: unknown fire executor") {
+    auto f = lint(R"({"kind":"Weapon","category":"Energy","fire_executor":"beam_direkt"})");
+    REQUIRE(f.size() == 1);
+    CHECK(f[0].code == EQV_FIRE_EXECUTOR_UNBOUND);
+}
+
 TEST_CASE("equipment modlint: weapon with unauthored category -> EQV_WEAPON_NO_CATEGORY") {
     auto f = lint(R"({"equip_id":"myMod:blank","kind":"Weapon","category_authored":false})");
     REQUIRE(f.size() == 1);

@@ -15,6 +15,8 @@
 #include "sim_speed.h"
 #include "net/runtime.h"
 #include "bounded_text.h"
+#include "alert_pings.h"
+#include "Gates/preferences_values.h"
 
 
 
@@ -708,7 +710,7 @@ bool limitFrequency = true;
 	if (message >= RADIO_MESSAGE_COUNT)
 		return;
 
-  	if (radio && active() && (message != -1) && GetMissionTurn() > 0) 
+	if ((radio || mc2::alerts::isAlertCall(message)) && active() && message != -1 && GetMissionTurn() > 0)
 	{
 		if (underHomeCommand()) 
 		{
@@ -746,9 +748,17 @@ bool limitFrequency = true;
 				
 			radioLog.lastMessageTime = scenarioTime;
             // Radios are mission-owned. A reused pilot slot receives another radio.
-            auto speak = [this, requestedRadio = radio, message] {
-                if (radio == requestedRadio)
-                    radioLog.lastMessage = requestedRadio->playMessage(static_cast<RadioMessageType>(message));
+            auto speak = [this, requestedRadio = radio, vehicle = vehicleWID, message] {
+                if (radio != requestedRadio) return;
+                if (!requestedRadio) {
+                    if (vehicle != vehicleWID || !mc2::options::runtimePreferences().alertPings || !getTeam() || getTeam() != Team::home) return;
+                    if (auto* unit = getVehicle()) {
+                        const auto at = unit->getPosition();
+                        mc2::alerts::request(this, at.x, at.y, at.z, gos_GetElapsedTime(1));
+                    }
+                    return;
+                }
+                radioLog.lastMessage = requestedRadio->playMessage(static_cast<RadioMessageType>(message));
             };
             if (!mc2::tick::defer(mc2::tick::Queue::Sound, speak)) speak();
 			radioLog.lastMessageType = static_cast<RadioMessageType>(message);

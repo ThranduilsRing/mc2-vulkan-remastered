@@ -757,7 +757,7 @@ TEST_CASE("mod VFS layer 0: a .scratch override wins; a planted duplicate is rep
 	_mkdir((scr + "/data").c_str());
 	_mkdir((scr + "/data/mvh_scratch_data").c_str());
 	const char *kDup = "data/mvh_scratch_data/dup.txt";
-	writeFile(jsonBase() + "/mod.json", kModJson);
+	writeFile(jsonBase() + "/mod.json", R"({"id":"jsontestmod","dependencies":["jsondep"],"capabilities":["package_chassis"],"name":"Heavy \"Metal\" Pack"})");
 	writeFile(jsonBase() + "/" + kModRelPath, "FROM-ACTIVE");
 	writeFile(jsonBase() + "/" + kDup, "ACTIVE-DUP");
 	writeFile(depBase() + "/" + kDup, "DEP-DUP");
@@ -777,6 +777,14 @@ TEST_CASE("mod VFS layer 0: a .scratch override wins; a planted duplicate is rep
 	const char *owner = LookupModOwner(kModRelPath);
 	REQUIRE(owner != nullptr);
 	CHECK(std::string(owner).find("#scratch") != std::string::npos);
+	CHECK(ModOwnerHasCapability(kModRelPath, "package_chassis"));
+	CHECK(ModDisplayName(kJsonFolder) == "Heavy \"Metal\" Pack");
+	const auto checkParent = [] {
+		const auto chain = mc2::vfs::candidates(kModRelPath);
+		REQUIRE(chain.size() >= 2);
+		CHECK(chain[1].physicalPath.ends_with(jsonBase() + "/" + kModRelPath));
+	};
+	checkParent();
 	CHECK(out.find("[mod] conflict:") != std::string::npos);
 	CHECK(out.find("dup.txt") != std::string::npos);
 	CHECK(out.find(std::string("[MODCONFLICT_DUPLICATE_FILE] ") + kModRelPath) == std::string::npos);
@@ -784,6 +792,7 @@ TEST_CASE("mod VFS layer 0: a .scratch override wins; a planted duplicate is rep
 	// Cache hit: shadowed bookkeeping must survive the cache path.
 	_putenv_s(kEnvRebuildCache, "");
 	out = captureStdout([] { InitModSearchPaths(kJsonModsRoot); });
+	checkParent();
 	// Remount closed/flushed the previous JSONL stream.
 	{
 		FILE* trace = fopen(tracePath, "rb");

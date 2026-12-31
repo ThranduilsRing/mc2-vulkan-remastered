@@ -264,6 +264,34 @@ def repair_chassis_refs(out, refs, deploy):
     return result
 
 
+def split_cargo_squads(out):
+    """mw2_2_3 ships both CargoTrucks (Part17, Part18) in squad 23, so its script never sees the second truck: Part18 moves to squad 24.
+
+    Only that exact shape is touched; a mission already corrected, or with other data in those parts, stays byte for byte."""
+    mission = next((p for p in (out / "data/missions").glob("*.fit") if p.name.lower() == "mw2_2_3.fit"), None) \
+        if (out / "data/missions").is_dir() else None
+    if mission is None:
+        return False
+    text = mission.read_bytes().decode("latin1")
+    blocks = {}
+    for number in (17, 18):
+        found = re.search(rf"^\[Part{number}\][ \t]*\r?\n(?:(?!\[).*\r?\n?)*", text, re.M)
+        if not found:
+            return False
+        blocks[number] = found
+    squad = re.compile(r"^(ul[ \t]+SquadNum[ \t]*=[ \t]*)(\d+)", re.M)
+    for found in blocks.values():
+        body = found.group(0)
+        name = re.search(r'^st[ \t]+CSVFile[ \t]*=[ \t]*"([^"]*)"', body, re.M)
+        current = squad.search(body)
+        if not name or name[1].lower() != "cargotruck" or not current or current[2] != "23":
+            return False
+    body = blocks[18].group(0)
+    fixed = squad.sub(lambda m: m[1] + "24", body, count=1)
+    mission.write_bytes((text[:blocks[18].start()] + fixed + text[blocks[18].end():]).encode("latin1"))
+    return True
+
+
 def fill_campaign_object_slots(root, out, refs):
     """Fill compatibility-table holes from the campaign's authored object definitions."""
     buildings = root / "data/art/buildings.csv"
@@ -618,6 +646,7 @@ def import_campaign(source, deploy):
             raw = fit.read_bytes()
             if b"MechWarriror" in raw:
                 fit.write_bytes(spelled(raw.decode("latin1")).encode("latin1"))
+        split_cargo_squads(out)
         magic = compat == "mco-compat" and any(c["fit"] == "tutorial" for c in campaigns) and any(c["fit"] == "campaign" for c in campaigns)
         group = {"mco-compat": "MechCommander Omnitech", "mc2x-compat": "MC2X"}.get(compat, "")
         author = "Original campaign authors (see the supplied campaign credits)"

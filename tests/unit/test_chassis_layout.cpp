@@ -150,6 +150,16 @@ TEST_CASE("chassis_layout: omni matching and pinned keys") {
     CHECK(checkPlace(l, placed, {ballistic, 4, 1, 0}, 4).verdict == PlaceVerdict::NoFreeHardpoint);
 }
 
+TEST_CASE("chassis_layout: package refits reserve saved slots even after the new item") {
+    PackageChassis package;
+    package.regions = {{"LeftArm", 0, 0, 3, 3}};
+    LocationVariant record;
+    record.items = {{40, 0, 0, 1}, {40, 1, 0, 1, 4, 0}};
+    mapLegacyLocations(roomy(), record, {weapon(), weapon()}, &package);
+    CHECK_FALSE(record.grandfathered);
+    CHECK(record.items[0].slot == 1);
+}
+
 TEST_CASE("chassis_layout: legacy electronics fixed equipment and implicit ammo boundaries") {
     auto l = roomy(); LocationVariant record; std::vector<LayoutComponent> specs;
     auto add = [&](EquipmentKind kind, bool ammo = false) {

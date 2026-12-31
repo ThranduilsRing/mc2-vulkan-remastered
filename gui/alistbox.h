@@ -204,6 +204,11 @@ public:
 	bool				pointInScrollBar( long mouseX, long mouseY );
 	float				getScrollPos() {return  scrollBar ?  scrollBar->GetScrollPos() : 0; }
 
+	// The scroll bar and its frame are drawn only while the rows do not fit (a page that has no use for an idle frame).
+	void				hideIdleScrollBar( bool hide ){ idleScrollBarHidden = hide; }
+	// True when the last drawn frame had a row outside the box.
+	bool				rowsScroll() const { return rowsOutOfRange; }
+
 protected:
 	long		itemCount;
 	long		itemSelected;
@@ -213,6 +218,8 @@ protected:
 	mcScrollBar*	scrollBar;
 	long		itemHeight;
 	bool		scrollActive;
+	bool		idleScrollBarHidden = false;
+	bool		rowsOutOfRange = false;
 	bool		singleCheck;
 
 	int			clickSFX;

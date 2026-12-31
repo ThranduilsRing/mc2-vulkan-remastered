@@ -46,6 +46,8 @@ namespace UnitActionFlowPanel
 			const char* end = nl ? nl : (p + strlen(p));
 			// work on this line [p, end)
 			std::string lineStr(p, end);
+			if (const auto comment = lineStr.find("//"); comment != std::string::npos)
+				lineStr.resize(comment);
 			const char* line = lineStr.c_str();
 
 			// fsm <name>;
@@ -77,8 +79,15 @@ namespace UnitActionFlowPanel
 						items.push_back({ 'C', trimClip(line, line + lineStr.size()) });
 				}
 				// Actions (the verbs that drive the unit).
-				if (strstr(line, "corePower"))
-					items.push_back({ 'A', strstr(line, "corePower(true") ? "power up" : "power down" });
+				if (const char* power = strstr(line, "corePower")) {
+					const char* arg = strchr(power, '(');
+					if (arg) {
+						++arg;
+						arg += strspn(arg, " \t");
+						if (!_strnicmp(arg, "true", 4)) items.push_back({ 'A', "power up" });
+						else if (!_strnicmp(arg, "false", 5)) items.push_back({ 'A', "power down" });
+					}
+				}
 				else if (strstr(line, "coreGuard"))                                  items.push_back({ 'A', "guard / hold" });
 				else if (strstr(line, "coreEject"))                                  items.push_back({ 'A', "eject" });
 				else if (strstr(line, "magicAttack") || strstr(line, "coreAttack"))  items.push_back({ 'A', "attack target" });

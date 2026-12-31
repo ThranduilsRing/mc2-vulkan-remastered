@@ -25,6 +25,7 @@
 #include "Action.h"
 #include "TerrTxm.h"
 #include "EditorData.h"
+#include "../code/save_staged.h"
 
 ActionUndoMgr* ActionUndoMgr::instance = nullptr;
 
@@ -376,12 +377,22 @@ bool ModifyBuildingAction::doRedo()
 {
     bool bRetVal = true;
 
-    auto iter3 = buildingAppearanceCopies.begin();
-    auto iter4 = buildingIDs.begin();
+    // Every target is found before the first one changes: a group move leaves old and new
+    // positions overlapping, so a lookup made after an earlier swap would find the wrong object.
+    // The instance id is the stable identity (recreated objects keep it; a freed address can be reused).
+    EditorObjectMgr* mgr = EditorObjectMgr::instance();
+    const auto buildingList = mgr->getBuildings();
+    const auto unitList = mgr->getUnits();
+    const auto dropList = mgr->getDropZones();
+    const std::vector<EditorObject*> targets = mc2::targetsByInstanceId<EditorObject>(
+        buildingInstanceIds, std::vector<std::vector<EditorObject*>>{
+            { buildingList.begin(), buildingList.end() }, { unitList.begin(), unitList.end() }, { dropList.begin(), dropList.end() } });
 
-    for (auto iter = buildingCopyPtrs.begin(); iter != buildingCopyPtrs.end(); ++iter)
+    mc2::applyToTargets(targets, [&](EditorObject* pBuilding, size_t n)
     {
-        EditorObject *pBuilding = EditorObjectMgr::instance()->getObjectAtLocation((*iter4).x, (*iter4).y);
+        auto iter = buildingCopyPtrs.begin() + n;
+        auto iter3 = buildingAppearanceCopies.begin() + n;
+        auto iter4 = buildingIDs.begin() + n;
 
         if (pBuilding)
         {
@@ -428,10 +439,7 @@ bool ModifyBuildingAction::doRedo()
         {
             gosASSERT(false);
         }
-
-        iter3++;
-        iter4++;
-    }
+    });
 
     return bRetVal;
 }
@@ -461,6 +469,7 @@ void ModifyBuildingAction::addBuildingInfo(EditorObject& info)
     buildingAppearanceCopies.push_back(appearanceSnapshot);
 
     buildingPtrs.push_back( &info );
+    buildingInstanceIds.push_back( info.instanceId() );
 
     CObjectID id;
     id.x = info.getPosition().x;
@@ -577,7 +586,7 @@ void ModifyUnitOrderAction::capture( Unit* unit )
 {
 	if ( !unit )
 		return;
-	m_unitId = unit->getID();
+	m_unitId = unit->instanceId();
 	EditorOrderSnapFromUnit( unit, m_before.orderType, m_before.stance, m_before.waypoints );
 	m_before.authored = unit->isOrderAuthored();
 }
@@ -601,7 +610,7 @@ bool ModifyUnitOrderAction::apply( const Snap& s )
 	for ( auto it = list.begin(); it != list.end(); it++ )
 	{
 		Unit* u = *it;
-		if ( !u || u->getID() != m_unitId )
+		if ( !u || u->instanceId() != m_unitId )
 			continue;
 		u->setOrderType( s.orderType );
 		u->setStance( s.stance );

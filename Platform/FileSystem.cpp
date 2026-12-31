@@ -33,7 +33,7 @@ void ProbeStartupMemory()
 #ifdef PLATFORM_WINDOWS
     constexpr std::size_t size = 123000000;
     if (void* allocation = VirtualAlloc(nullptr, size, MEM_COMMIT, PAGE_READWRITE))
-        VirtualFree(allocation, size, MEM_RELEASE);
+        VirtualFree(allocation, 0, MEM_RELEASE);
 #endif
 }
 

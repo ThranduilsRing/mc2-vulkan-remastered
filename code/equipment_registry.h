@@ -481,9 +481,9 @@ equipmentAddFillDecide(bool hasOrdinal, long ord, long numComponents,
     if (!hasOrdinal)                       return EQADD_SKIP_NO_ORDINAL;
     if (ord < 0 || ord >= numComponents ||
         ord >= 255 /* 0xff sentinel */)    return EQADD_SKIP_ORDINAL_RANGE;
+    if (alreadyClaimed)                    return EQADD_SKIP_DUPLICATE;
     if (rowPopulated)
         return selfOverride ? EQADD_SKIP_SELF_OVERRIDE : EQADD_SKIP_POPULATED;
-    if (alreadyClaimed)                    return EQADD_SKIP_DUPLICATE;
     return EQADD_FILL;
 }
 
@@ -598,7 +598,7 @@ struct EquipmentAddRowFields {
 inline std::string buildEquipmentAddCsvLine(const EquipmentAddRowFields& f) {
     // ComponentFormString spellings (cmponent.cpp table order == CFORM_*).
     static const char* kFormNames[] = {
-        "Simple", "Cockpit", "Sensor", "Actuator", "Engine", "HeatSink",
+        "Simple", "Cockpit", "Sensors", "Actuator", "Engine", "HeatSink",
         "Weapon", "EnergyWeapon", "BallisticWeapon", "MissileWeapon", "Ammo",
         "JumpJet", "Case", "LifeSupport", "Gyroscope", "PowerAmplifier",
         "ECM", "Probe", "Jammer", "Bulk"
@@ -607,7 +607,7 @@ inline std::string buildEquipmentAddCsvLine(const EquipmentAddRowFields& f) {
     char num[64];
     std::string line;
     auto addF = [&](float v) {
-        (*std::format_to_n(num, sizeof(num) - 1, "{:.2f}", static_cast<double>(v)).out = '\0');
+        (*std::format_to_n(num, sizeof(num) - 1, "{}", v).out = '\0');
         line += num; line += ",";
     };
     auto addI = [&](long v) {

@@ -31,6 +31,7 @@ struct MissionInitFrame {
 	long numErrors;
 	long numLinesProcessed;
 	unsigned long numWarriors;
+	int escortTarget[MAX_WARRIORS]{};
 	bool loadBrainParameters;
 	long soakBrainsLoaded;
 	long soakBrainsFailed;

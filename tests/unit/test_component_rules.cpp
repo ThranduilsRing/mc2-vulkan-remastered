@@ -326,24 +326,6 @@ TEST_CASE("components/strike counts: a mission without them pays with RP, with t
     for (int i = 0; i < 8; ++i) CHECK(back.left[i] == used.left[i]);
     CHECK((back.left[0] == 4 && back.left[1] == 3 && back.left[4] == 0));
 }
-TEST_CASE("components/call-in select-cancel refunds once; select-place spends once") {
-    const long costs[] = {100, 250};
-    auto costOf = [&](std::size_t i) { return costs[i]; };
-    long rp = 1000;
-    int selected = -1;
-    mc2::callin::select(selected, 1); rp -= costs[1];
-    CHECK(rp == 750);
-    rp += mc2::callin::cancel(selected, 2, costOf);
-    CHECK(rp == 1000);
-    rp += mc2::callin::cancel(selected, 2, costOf); // second cancel: nothing selected
-    CHECK(rp == 1000);
-    mc2::callin::select(selected, 0); rp -= costs[0];
-    mc2::callin::placed(selected);
-    rp += mc2::callin::cancel(selected, 2, costOf); // after placement a cancel never refunds
-    CHECK(rp == 900);
-    int bad = 7;
-    CHECK(mc2::callin::cancel(bad, 2, costOf) == 0);
-}
 
 // Trigger: MasterComponent::initEXCEL master-ID field (corrupt compbase rows).
 TEST_CASE("components/master id parse rejects missing, junk and out-of-range ids") {
@@ -393,4 +375,33 @@ TEST_CASE("components/the type column finds its form in any case, an unknown wor
     CHECK(formOf("Simple").value_or(-1) == 0);
     CHECK(formOf("bulk").value_or(-1) == 19);
     for (const char* text : {"undefined", "Energy", ""}) CHECK_FALSE(formOf(text).has_value());
+}
+TEST_CASE("components/a paid purchase is one record: cancel, STOP and a save give back exactly what was paid") {
+    // 22000 RP; a truck (3000) is charged, cancelled, and an airstrike (7000) bought in the same frame, then a save, then STOP.
+    long rp = 22000;
+    mc2::PendingSupport paid;
+    mc2::charge(paid, 3000, -1);
+    rp -= 3000;
+    rp += mc2::takeRefund(paid).points;
+    mc2::charge(paid, 7000, -1);
+    rp -= 7000;
+    CHECK(rp + mc2::pendingSupport(paid, true, false).points == 22000);   // a save written now
+    rp += mc2::takeRefund(paid).points;
+    CHECK(rp == 22000);
+    CHECK((paid.points == 0 && paid.strikeButton == -1));
+    CHECK(mc2::takeRefund(paid).points == 0);   // given back once
+    // The record never looks at buttons: a full roster greying the truck's button changes nothing, cancel returns the 3000.
+    mc2::charge(paid, 3000, -1);
+    rp -= 3000;
+    rp += mc2::takeRefund(paid).points;
+    CHECK(rp == 22000);
+    // Dispatch clears the record without a refund: a later STOP gives nothing back.
+    mc2::charge(paid, 3000, -1);
+    mc2::dispatched(paid);
+    CHECK(mc2::takeRefund(paid).points == 0);
+    // A strike count is given back as the count, no RP; a craft in flight (placed and paid) or a dispatch saves nothing back.
+    mc2::charge(paid, 0, 1);
+    CHECK(mc2::pendingSupport(paid, true, false).strikeButton == 1);
+    CHECK(mc2::pendingSupport(paid, true, true).strikeButton == -1);
+    CHECK(mc2::pendingSupport(paid, false, false).strikeButton == -1);
 }

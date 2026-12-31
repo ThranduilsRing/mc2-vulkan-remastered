@@ -482,7 +482,9 @@ std::vector<uint8_t> controlled_catalog(unsigned orientation) {
     card.m_alignZUsingX = orientation & 2; card.m_alignZUsingY = orientation & 4;
     card.m_USize.SetCurve(0.25f); card.m_VSize.SetCurve(0.5f); card.m_index.m_ageCurve.SetCurve(0.0f, 7.0f); card.m_animated = true;
     cloud.m_USize.SetCurve(0.25f); cloud.m_VSize.SetCurve(0.5f); cloud.m_pIndex.m_ageCurve.SetCurve(0.0f, 7.0f); cloud.m_animated = true;
-    effects.m_particleEffectID = 1;
+    CHECK(effects.m_particleEffectID == UINT32_MAX);
+    if (orientation) effects.m_particleEffectID = 1;
+    else point.m_particlesPerSecond = gosFX::ComplexCurve{};
     tube.m_maxProfileCount = 6;
     tube.m_profileType = static_cast<gosFX::Tube::Specification::ProfileType>(orientation);
     tube.m_insideOut = orientation & 1;

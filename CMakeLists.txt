@@ -1093,6 +1093,10 @@ if(MC2_BUILD_TESTS)
   add_subdirectory(tests/static_natural_skip)
 endif()
 
+if(ENABLE_ASSIMP_IMPORTER)
+  add_subdirectory(tools/canopy_cook out/tools/canopy_cook)
+endif()
+
 add_subdirectory(3rdparty/enet out/3rdparty/enet EXCLUDE_FROM_ALL)
 set(PLUM_NO_EXAMPLE ON CACHE BOOL "" FORCE)
 set(PLUM_WARNINGS_AS_ERRORS OFF CACHE BOOL "" FORCE)

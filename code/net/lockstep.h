@@ -2,6 +2,7 @@
 #include "session.h"
 #include "match_end.h"
 #include "../tactical_order_queue.h"
+#include <deque>
 #include <map>
 
 namespace mc2::net {
@@ -9,6 +10,8 @@ inline constexpr sim::Tick inputDelay = 3;
 // A step may start while the other game's checksum of the last completed step is at most this many steps behind; a difference is
 // still found at its own step, and the end of the match waits until every step is confirmed.
 inline constexpr sim::Tick hashWindow = 30;
+// Records kept for a replaced link, and the bytes of them sent again before the other game answers (its receive queue is 512 KiB).
+inline constexpr std::size_t historyBatches = 64, replayWindow = 128 * 1024;
 inline constexpr std::uint32_t peerSourceBase = 100;
 using StateHash = std::array<std::uint64_t, 5>;
 struct Divergence {
@@ -38,6 +41,23 @@ public:
     // Both games ended on the same step with the same outcome and the same hashes for it.
     bool endAgreed() const;
     sim::Tick completed() const { return completed_; }
+    sim::Tick confirmed() const { return confirmed_; }
+    // The last 64 sealed batches (exact bytes, empty ones and movie skips included) and the last 64 hashes of this game, kept for a
+    // replaced link; null for a step that was never sealed or is older.
+    const save::Bytes* batch(sim::Tick tick) const;
+    const StateHash* digest(sim::Tick tick) const;
+    // A replaced link: nothing sent before it is known to have arrived. The next takeOutgoing() starts with our state (steps, records
+    // received, the last hashes); the other game's state says what to send again, once each, ahead of anything new, with at most
+    // replayWindow bytes unanswered. Its hashes are compared with ours at once: a difference stops with the desync text.
+    void beginResume();
+    bool resuming() const { return resume_; }
+    // The other game's state is known and all it had sent is here; steps may run until both are at the higher one.
+    bool catchingUp() const;
+    // Both at the higher step, every hash through it agrees, everything sent again: normal play may go on (endResume()).
+    bool resumed() const;
+    void endResume() { resume_ = false; }
+    // The other game holds our end record.
+    bool peerHasEnd() const { return peerEnd_; }
     const std::string& error() const { return error_; }
     const std::optional<Divergence>& divergence() const { return divergence_; }
 private:
@@ -53,7 +73,17 @@ private:
     std::map<sim::Tick, Frame> frames_;
     std::map<sim::Tick, std::array<std::optional<StateHash>, 2>> hashes_;
     std::vector<sim::OrderEnvelope> pending_;
-    std::vector<save::Bytes> outgoing_;
+    struct Record { std::uint64_t number; std::uint32_t kind; sim::Tick tick; save::Bytes bytes; };
+    std::deque<Record> journal_;   // every record sent, numbered from 1; the last 64 batches and 64 hashes stay
+    std::map<sim::Tick, StateHash> history_;
+    std::uint64_t sent_ = 0, received_ = 0, nextSend_ = 1, peerAcked_ = 0, peerSent_ = 0, ackedReceived_ = 0;
+    sim::Tick target_ = 0;
+    bool resume_ = false, stateOut_ = false, peerKnown_ = false, peerEnd_ = false;
+    std::array<std::size_t, 2> kept_{};
+    void emit(std::uint32_t kind, sim::Tick tick, save::Bytes bytes);
+    const Record* at(std::uint64_t number);
+    void control(std::uint32_t kind, save::Archive& a);
+    void record(std::span<const std::uint8_t> packet);
     std::string error_;
     std::optional<Divergence> divergence_;
     struct End { sim::Tick tick; Outcome outcome; };

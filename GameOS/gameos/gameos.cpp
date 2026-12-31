@@ -76,9 +76,8 @@ double g_prev_elapsed_time_value = -1.0;
 double __stdcall gos_GetElapsedTime(int /*RealTime*/)
 {
 #if !defined(PLATFORM_WINDOWS)
-    // The fraction is dropped, so off Windows this value steps once per second.
-    const std::uint64_t wholeSeconds = mc2::platform::Counter() / mc2::platform::CounterFrequency();
-    const double elapsed = timing_math::advance_elapsed_clamp(g_prev_elapsed_time_value, static_cast<double>(wholeSeconds), Environment.MaxTimeDelta);
+    const double seconds = static_cast<double>(mc2::platform::Counter()) / static_cast<double>(mc2::platform::CounterFrequency());
+    const double elapsed = timing_math::advance_elapsed_clamp(g_prev_elapsed_time_value, seconds, Environment.MaxTimeDelta);
     g_prev_elapsed_time_value = elapsed;
     return elapsed;
 #else
@@ -279,7 +278,7 @@ __int64 __stdcall gos_GetDriveFreeSpace(char* Path) {
         MC2_LOG(Core, Debug, "statvfs: {}", mc2::fmt::safe(strerror(error)));
         return 0; // callers treat 0 as a full disk
     }
-    return static_cast<__int64>(volume.f_bsize) * static_cast<__int64>(volume.f_bfree);
+    return static_cast<__int64>(volume.f_frsize) * static_cast<__int64>(volume.f_bavail);
 #else
     // DISK-GUARD-1: query the volume the caller named. If that fails (a file path, a UNC root we cannot query) fall
     // back to the current drive and say so on stderr: SPEW compiles away in shipping builds, and the figure then

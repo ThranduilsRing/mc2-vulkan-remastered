@@ -44,6 +44,7 @@
 #include "EditorData.h"   // EditorData::instance, CTeams/CTeam, ObjectivesRef()
 #include "Objective.h"    // CObjective(s), condition/action lists, species enums
 #include <string>
+#include <format>
 
 #include <cstdio>
 #include <cstring>
@@ -119,9 +120,8 @@ static int objCollectWarnings(CObjective* obj, const char* warn[OBJ_MAX_WARNINGS
     if (!obj)
         return 0;
 
-    // No completion (success) condition: the objective can never be completed.
     if (obj->m_conditions.entries.size() == 0 && n < OBJ_MAX_WARNINGS)
-        warn[n++] = "No completion condition -- objective can never be met.";
+        warn[n++] = "No completion conditions. Succeeds when eligible unless a failure condition takes precedence.";
 
     // Hidden trigger that also asks to show a marker: the marker is meaningless
     // for a hidden trigger and will not be presented to the player.
@@ -233,10 +233,9 @@ static void objBadges(CObjective* obj, char* out, size_t cap)
     // Flag-gated activation.
     if (obj->ActivateOnFlag()) OBJ_APPEND("[Flag-gated]");
 
-    // No failure path at all.
     if (obj->m_failureConditionList.entries.size() == 0 &&
         obj->m_failureActionList.entries.size() == 0)
-        OBJ_APPEND("[No Failure]");
+        OBJ_APPEND("[No explicit failure conditions or actions]");
 
     // Warning marker.
     if (objHasWarning(obj)) OBJ_APPEND("[!]");
@@ -245,17 +244,12 @@ static void objBadges(CObjective* obj, char* out, size_t cap)
 }
 
 // Build the readable title text for a row / header.
-static void objTitleText(CObjective* obj, int objIndex, char* out, size_t cap)
+static std::string objTitleText(CObjective* obj)
 {
     if (obj->TitleUseResourceString())
-    {
-        std::snprintf(out, cap, "%d: (resource string #%d)", objIndex,
-                      obj->TitleResourceStringID());
-        return;
-    }
+        return std::format("(resource string #{})", obj->TitleResourceStringID());
     const std::string& title = obj->Title();
-    const char* t = title.c_str();
-    std::snprintf(out, cap, "%d: %s", objIndex, (t && t[0]) ? t : "(untitled)");
+    return title.empty() ? "(untitled)" : title;
 }
 
 // Plain-English activation line for the card header.
@@ -298,14 +292,10 @@ static void objDrawFlow(CObjective* obj)
         return;
     }
 
-    // Title (strip the leading "idx: " the list adds; the card shows no index).
-    char title[160];
-    objTitleText(obj, 0, title, sizeof(title));
-    const char* colon = std::strchr(title, ':');
-    ImGui::TextWrapped("%s", colon ? colon + 2 : title);
+    ImGui::TextWrapped("%s", objTitleText(obj).c_str());
 
     // Header badge line.
-    char badges[128];
+    char badges[192];
     objBadges(obj, badges, sizeof(badges));
     ImGui::TextDisabled("%s", badges);
 
@@ -379,7 +369,7 @@ static void objDrawFlow(CObjective* obj)
     else
     {
         ImGui::Separator();
-        ImGui::TextDisabled("No failure path (objective cannot be failed).");
+        ImGui::TextDisabled("No explicit failure conditions or actions.");
     }
 }
 
@@ -432,13 +422,12 @@ static bool objDrawListRow(CObjective* obj, int team, int objIndex)
     if (!obj)
         return false;
 
-    char title[160], badges[128], row[320];
-    objTitleText(obj, objIndex, title, sizeof(title));
+    char badges[192];
     objBadges(obj, badges, sizeof(badges));
-    std::snprintf(row, sizeof(row), "%s  %s###obj_%p", title, badges, (void*)obj);
+    const auto row = std::format("{}: {}  {}###obj_{}", objIndex, objTitleText(obj), badges, static_cast<const void*>(obj));
 
     bool selected = (obj == s_sel);
-    if (ImGui::Selectable(row, selected))
+    if (ImGui::Selectable(row.c_str(), selected))
     {
         s_sel = obj;
         s_selTeam = team;
@@ -536,7 +525,7 @@ void ObjectivesSummaryPanel::Draw()
 
         char teamHdr[64];
         std::snprintf(teamHdr, sizeof(teamHdr), "Team %d (%lu)###objteam%d",
-                      t, (unsigned long)objs.entries.size(), t);
+                      t + 1, (unsigned long)objs.entries.size(), t);
         if (!ImGui::CollapsingHeader(teamHdr, ImGuiTreeNodeFlags_DefaultOpen))
             continue;
 
@@ -556,7 +545,7 @@ void ObjectivesSummaryPanel::Draw()
     ImGui::SameLine();
     ImGui::BeginChild("obj_flow", ImVec2(-230.f * k, 0.f), true);
     if (s_sel && s_selTeam >= 0)
-        ImGui::TextDisabled("Team %d", s_selTeam);
+        ImGui::TextDisabled("Team %d", s_selTeam + 1);
     objDrawFlow(s_sel);
     ImGui::EndChild();
 

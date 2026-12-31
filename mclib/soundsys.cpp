@@ -142,7 +142,8 @@ long SoundSystem::init (mc2::czstring soundFileName)
 		gosASSERT(result == NO_ERR);
 
 		result = soundFile.readIdFloat("MaxSoundDistance",maxSoundDistance);
-		gosASSERT(result == NO_ERR);
+		if (result != NO_ERR || !std::isfinite(maxSoundDistance) || maxSoundDistance <= 0.0f)
+			maxSoundDistance = FALLOFF_DISTANCE;
 
 		//-----------------------------------------------------------------------
 		// Startup the Sound packet File with the sound Blocks in it.
@@ -599,14 +600,14 @@ std::optional<long> SoundSystem::playDigitalMusic (long musicId)
 						slot = 1;
 
 						//Need to check if stream1 ever got all the way faded up!
-						musicSlots[0].fade.time = (musicSlots[0].fade.time > 0.0f) ? -musicSlots[0].fade.time : -streamFadeDownTime;
+						musicSlots[0].fade.time = (musicSlots[0].fade.time > 0.0f) ? std::min(musicSlots[0].fade.time - streamFadeDownTime, -0.001f) : -streamFadeDownTime;	// resume from the current gain
 					}
 					else if (!musicSlots[0].fade.active)
 					{
 						slot = 0;
 
 						//Need to check if stream2 ever got all the way faded up!
-						musicSlots[1].fade.time = (musicSlots[1].fade.time > 0.0f) ? -musicSlots[1].fade.time : -streamFadeDownTime;
+						musicSlots[1].fade.time = (musicSlots[1].fade.time > 0.0f) ? std::min(musicSlots[1].fade.time - streamFadeDownTime, -0.001f) : -streamFadeDownTime;	// resume from the current gain
 					}
 					else
 					{
@@ -932,15 +933,15 @@ long SoundSystem::playDigitalSample (unsigned long sampleId, glm::vec3 pos, bool
 				glm::vec3 distance;
 				distance = eye->getPosition() - pos;
 				float dist = glm::length(distance);
-				if (dist < FALLOFF_DISTANCE)
-					distanceVolume = (FALLOFF_DISTANCE - dist) / FALLOFF_DISTANCE;
+				if (dist < maxSoundDistance)
+					distanceVolume = (maxSoundDistance - dist) / maxSoundDistance;
 				else
 					return -1;		//Do not play sound.  TOO far away!!
 
 				//Figure out where in stereo field to play.
-				OppRotate(distance,eye->getRotation().y);
+				OppRotate(distance,-eye->getCameraRotation());
 
-				panVolume = distance.x / (FALLOFF_DISTANCE * 0.5f);
+				panVolume = (eye->getUsePerspective() ? distance.x : -distance.x) / (maxSoundDistance * 0.5f);
 				panVolume = std::clamp(panVolume, -1.0f, 1.0f);
 			}
 

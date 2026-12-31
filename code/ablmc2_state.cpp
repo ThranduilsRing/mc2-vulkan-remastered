@@ -442,10 +442,13 @@ void execGetObjectMaxDmg (void) {
 	ABLi_pokeInteger(0);
 	GameObjectPtr obj = getObject(objectNum);
 	if (obj) {
-		float damage = obj->getDamage();
+		// Turret and Gate inherit TerrainObject::getDamageLevel, which reads their type as a TerrainObjectType: ask their own types.
+		float damage = obj->getObjectClass() == TURRET ? static_cast<TurretTypePtr>(obj->getObjectType())->getDamageLevel()
+			: obj->getObjectClass() == GATE ? static_cast<float>(static_cast<GateTypePtr>(obj->getObjectType())->getDamageLvl())
+			: obj->getDamageLevel();
 		ABLi_pokeInteger(static_cast<long>(damage));
 	}
-}	
+}
 
 void execSetObjectDamage (void) {
 
@@ -926,7 +929,8 @@ void execCallStrike (void) {
 	strikeLoc.z = ABLi_popReal();
 	bool clanStrike = ABLi_popBoolean();
 
-	GameObjectPtr target = getObject(targetId);
+	// Target id -1 is an explicit coordinate request (getObject would answer the calling spotter).
+	GameObjectPtr target = (targetId == -1) ? nullptr : getObject(targetId);
 
 	if (target)
 		IfaceCallStrike(strikeType, nullptr, target, false);
@@ -970,7 +974,7 @@ void execCallStrikeEx (void) {
 
 	timeToImpact = std::max<decltype(timeToImpact)>(timeToImpact, 0.0);
 
-	GameObjectPtr target = getObject(targetId);
+	GameObjectPtr target = (targetId == -1) ? nullptr : getObject(targetId);
 
 	if (target)
 		IfaceCallStrike(strikeType, nullptr, target, false, clanStrike, timeToImpact);

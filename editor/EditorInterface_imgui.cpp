@@ -398,6 +398,7 @@ void EditorInterface::renderToolbarImGui()
 				s_toolMode = modes[i].mode;
 				// Arm the matching brush on entering a brush-backed mode so it is
 				// usable immediately (no second click in the sub-controls).
+				if (modes[i].mode == MODE_SELECT && currentBrushID != IDS_SELECT) Select();
 				if      (modes[i].mode == MODE_SCULPT && !dynamic_cast<HeightBrush*>(curBrush))  setSculptBrush(0);
 				else if (modes[i].mode == MODE_STAMP  && !dynamic_cast<StampBrush*>(curBrush))   setStampBrush(0);
 				else if (modes[i].mode == MODE_PAINT  && !dynamic_cast<TerrainBrush*>(curBrush)) setPaintMaterialBrush(m_paintMaterialType);
@@ -573,6 +574,7 @@ void EditorInterface::renderToolbarImGui()
 				gos_SetWaterElevation(m_waterHeight);   // 1091: rebuilds the open-sea field at the new level
 				Terrain::mapData->waterDepth = m_waterHeight;
 				land->recalcWater();
+				EditorData::instance->MissionNeedsSaving(true);
 			}
 			// On release, rebuild the water recipe set so the new level re-evaluates
 			// which cells are water against the current (possibly sculpted) terrain
@@ -862,10 +864,10 @@ void EditorInterface::renderObjectInfoPanel()
 			eye->setPosition(obj->getPosition(), false);
 	}
 
-	if (ImGui::Button("Rotate -45", ImVec2(ImGui::GetContentRegionAvail().x * 0.5f - 4, 0.f)))
+	if (ImGui::Button("Rotate -", ImVec2(ImGui::GetContentRegionAvail().x * 0.5f - 4, 0.f)))
 		rotateSelectedObjects(-1);
 	ImGui::SameLine();
-	if (ImGui::Button("Rotate +45", ImVec2(-1.f, 0.f)))
+	if (ImGui::Button("Rotate +", ImVec2(-1.f, 0.f)))
 		rotateSelectedObjects(1);
 
 	if (ImGui::Button("Open Inspector (full detail)", ImVec2(-1.f, 0.f)))
@@ -1148,6 +1150,13 @@ void EditorInterface::renderMissionToolsImGui()
 	static char s_modName[128]  = "my_mission";
 	static char s_modsRoot[512] = "mods";
 	static char s_pkgStatus[256] = "";
+	static std::string packageMission;
+	const char* currentMission = haveMission ? missionPath : "";
+	if (packageMission != currentMission)
+	{
+		packageMission = currentMission;
+		s_pkgStatus[0] = 0;
+	}
 	ImGui::SetNextItemWidth(-1.f);
 	ImGui::InputText("Mod name##modname", s_modName, sizeof(s_modName));
 	ImGui::SetNextItemWidth(-1.f);

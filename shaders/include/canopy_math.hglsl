@@ -1,0 +1,30 @@
+// Shared by both raster stages and the CPU comparison tests.
+#ifdef __cplusplus
+namespace mc2::canopy {
+using uint = unsigned;
+#define CANOPY_FN inline
+#else
+#define CANOPY_FN
+#endif
+CANOPY_FN uint canopyId(uint slot, uint prim, bool front) {
+    return (slot+1u) | (prim<<13) | (front ? 0u : 0x80000000u);
+}
+CANOPY_FN uint canopyNumber(uint id) { return id & 8191u; } // zero means clear
+CANOPY_FN uint canopyPrimitive(uint id) { return (id>>13) & 0x3ffffu; }
+CANOPY_FN bool canopyFront(uint id) { return (id>>31)==0u; }
+
+// Each cube has six tetrahedra ordered by the first two axes of its path
+// from the low to the high corner. The remaining axis is 3-first-second.
+CANOPY_FN uint canopySecond(uint cell, uint first) {
+    return (cell&1u)!=0u ? (first==2u ? 1u : 2u) : (first==0u ? 1u : 0u);
+}
+CANOPY_FN float canopyAmplitude(float y) {
+    float h = .5f+(y-78.4f)/120.5f;
+    h = h<0.f ? 0.f : h>1.f ? 1.f : h;
+    float amplitude = 1.017f*1.5f*h*h;
+    return amplitude<1.5f ? amplitude : 1.5f;
+}
+#undef CANOPY_FN
+#ifdef __cplusplus
+}
+#endif

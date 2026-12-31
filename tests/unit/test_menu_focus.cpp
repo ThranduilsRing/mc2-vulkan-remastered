@@ -122,7 +122,10 @@ TEST_CASE("menu focus/one owner: parent and tab page share one ring through rout
     frame(K::Next); frame(K::Next);
     CHECK(cf == 2);
     frame(K::Next);                               // past the last tab-page button: back to the parent, first button
+    CHECK(mf::pendingEntry(&parent));
+    CHECK_FALSE(mf::pendingEntry(&tabPage));
     frame(K::None);
+    CHECK_FALSE(mf::pendingEntry(&parent));
     CHECK((pf == 0 && cf == -1));
     frame(K::Prev);                               // Shift+Tab from the first parent button: the tab page, last button
     CHECK((pf == -1 && cf == 2));
@@ -181,4 +184,30 @@ TEST_CASE("menu focus/Tab leaves a capturing list, the arrows do not") {
     CHECK(mf::leavesList(K::Prev));
     CHECK_FALSE(mf::leavesList(K::Up));
     CHECK_FALSE(mf::leavesList(K::None));
+}
+
+TEST_CASE("menu focus/the layout switch is two stops of the one ring: a key cycle acts on one control") {
+    int screen = 0;
+    const auto g = grid();   // reading order 1, 0, 2, 3
+    int focus = 3;           // the last button
+    mf::setLayoutSwitch(&screen, true);
+    mf::routeKeys(&screen, g, focus, K::Next, false);   // Tab past the last button: EXPERIMENTAL, no button focused
+    CHECK((focus == -1 && mf::layoutSlot().focus == 0));
+    mf::routeKeys(&screen, g, focus, K::Next, false);   // CLASSIC
+    CHECK((focus == -1 && mf::layoutSlot().focus == 1));
+    mf::routeKeys(&screen, g, focus, K::None, true);    // Enter released: the half, once, and no button acts
+    CHECK(mf::activation(focus, true, false) == -1);
+    CHECK(mf::takeLayoutActivation(&screen) == 1);
+    CHECK(mf::takeLayoutActivation(&screen) == -1);
+    mf::routeKeys(&screen, g, focus, K::Left, false);
+    CHECK(mf::layoutSlot().focus == 0);
+    mf::routeKeys(&screen, g, focus, K::Prev, false);   // Shift+Tab before EXPERIMENTAL: the last button, the switch lets go
+    CHECK((focus == 3 && !mf::layoutHolds(&screen)));
+    mf::routeKeys(&screen, g, focus, K::Next, false);   // one Tab moves one control, never two
+    CHECK((focus == -1 && mf::layoutSlot().focus == 0));
+    mf::setLayoutSwitch(&screen, false);                // a dialog opens: the switch lets go of the keys
+    CHECK_FALSE(mf::layoutHolds(&screen));
+    focus = 3;
+    mf::routeKeys(&screen, g, focus, K::Next, false);   // no switch: the ring wraps as before
+    CHECK(focus == 1);
 }

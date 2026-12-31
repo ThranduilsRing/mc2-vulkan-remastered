@@ -108,7 +108,9 @@ extern "C" void mc2_render_backend_mech_region_health(
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <fstream>
+#include "Platform/FileSystem.hpp"
 #include "Platform/Process.hpp"
 #include <sstream>
 #include <string>
@@ -151,7 +153,7 @@ std::string jsonEscape(mc2::czstring s) { return s ? mc2::json::escape(s) : std:
 std::filesystem::path outputDir() {
     const std::string dir = mc2::gate::str<"MC2_DEBUG_STATE_DUMP_DIR">();   // "" when unset or empty
     if (!dir.empty()) return std::filesystem::path(dir);
-    return std::filesystem::path("debug_state");
+    return mc2::platform::runtimeStateRoot / "debug_state";
 }
 
 static std::string& s_sessionId() {
@@ -270,7 +272,7 @@ std::string buildSnapshotJson(const RenderSnapshot& snap,
     s << "  \"pid\": " << s_pid() << ",\n";
     s << "  \"build_id\": \"" << buildConfigString() << "-unknown\",\n";
     s << "  \"dump_kind\": \"" << (dumpKind ? dumpKind : "periodic") << "\",\n";
-    s << "  \"written_at_epoch\": " << writtenAtEpoch << ",\n";
+    s << "  \"written_at_epoch\": " << std::format("{:.6f}", writtenAtEpoch) << ",\n";
     s << "  \"frame\": " << static_cast<unsigned long long>(snap.frameIndex) << ",\n";
     // RENDER-FRAME-CONTEXT-1: read-only mirror of the authoritative per-frame
     // globals + the additive self-check (mirror_ok is true by construction in this
@@ -596,7 +598,7 @@ std::string buildSnapshotJson(const RenderSnapshot& snap,
               << damageSchemaName(static_cast<DamageSchemaId>(rows[i].damageSchema)) << "\"";
             // LOADOUT-THREE-LAYER-1 (Phase 3): variant identity so shadow_compare
             // joins per-variant. Empty string when the mover has no variant concept.
-            s << ", \"variant\": \"" << rows[i].variant << "\"";
+            s << ", \"variant\": \"" << jsonEscape(rows[i].variant) << "\"";
             s << ", \"variant_id\": " << rows[i].variantId;
             s << " }" << (i + 1 < nrows ? "," : "") << "\n";
         }

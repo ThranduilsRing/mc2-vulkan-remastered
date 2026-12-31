@@ -232,7 +232,7 @@ TEST_CASE("Match sound wiring: music requests and queries bypass local audio sta
 TEST_CASE("Match sound wiring: every voice producer starts its clock before deferred playback")
 {
 	checkScriptSoundBeforeDevice("code/ablmc2_roster.cpp", "void execPlayWave",
-		"matchScriptVoice.playWave(fileName ? fileName : \"\", scenarioTime)", "soundSystem->playSupportSample");
+		"matchScriptVoice.queueWave(fileName ? fileName : \"\", scenarioTime)", "soundSystem->playSupportSample");
 	checkScriptSoundBeforeDevice("code/ablmc2_objects.cpp", "void execPlayVideo",
 		"matchScriptVoice.playFilm(fileName ? fileName : \"\", scenarioTime)", "mission->missionInterface->playMovie");
 	checkScriptSoundBeforeDevice("code/objective.cpp", "int CPlayBIK::Execute",
@@ -313,18 +313,27 @@ TEST_CASE("Match voice: stock films and waves use separate tables and normalized
 	CHECK(scriptVoiceLength("unknown.bik", true).filmSeconds == 10.0);
 }
 
-TEST_CASE("Match voice: playWave drops during a wave or audible film without extending either")
+TEST_CASE("Match voice: playWave drops while a wave plays without extending it")
+{
+	ScriptVoice voice;
+	CHECK(voice.playWave("unknown", 5.0));
+	CHECK_FALSE(voice.playWave("unknown", 6.0));
+	CHECK(voice.isPlaying(14.999));
+	CHECK_FALSE(voice.isPlaying(15.0));
+}
+
+TEST_CASE("Match voice: named WAVs wait for earlier speech")
 {
 	ScriptVoice voice;
 	CHECK_FALSE(voice.isPlaying(0.0));
-	CHECK(voice.playWave("unknown", 5.0));
-	CHECK_FALSE(voice.playWave("tut_1cii", 6.0));
-	CHECK(voice.isPlaying(14.999));
-	CHECK_FALSE(voice.isPlaying(15.0));
+	voice.queueWave("unknown", 5.0);
+	voice.queueWave("unknown", 6.0);
+	CHECK(voice.isPlaying(24.999));
+	CHECK_FALSE(voice.isPlaying(25.0));
 	CHECK(voice.playFilm("V1A", 20.0));
-	CHECK_FALSE(voice.playWave("unknown", 40.0));
-	CHECK(voice.isPlaying(41.199));
-	CHECK_FALSE(voice.isPlaying(41.2));
+	voice.queueWave("unknown", 40.0);
+	CHECK(voice.isPlaying(51.199));
+	CHECK_FALSE(voice.isPlaying(51.2));
 }
 
 TEST_CASE("Match voice: a film drops only while another film occupies the player")

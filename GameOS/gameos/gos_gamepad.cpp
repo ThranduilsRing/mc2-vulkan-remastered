@@ -9,6 +9,9 @@ namespace gos::gamepad {
 namespace {
 struct Pad {
     SDL_Gamepad* g;
+    uint32_t blocked = 0;
+    uint32_t taps[SDL_GAMEPAD_BUTTON_COUNT] = {};   // button-down events not yet shown, so a tap shorter than a frame still counts, each one
+    bool blockLT = false, blockRT = false;
     uint32_t held = ~0u;   // what was held at the last poll; at first everything, so what is already down never counts as pressed
 };
 std::vector<Pad> s_pads;   // the one in use first
@@ -30,12 +33,27 @@ void openPad(SDL_JoystickID id) {
 // True when something on this pad went down since the last poll. A stuck button is held, not pressed.
 bool pressed(Pad& p) {
     static_assert(SDL_GAMEPAD_BUTTON_COUNT + SDL_GAMEPAD_AXIS_COUNT <= 32);
-    uint32_t now = 0;
+    uint32_t tapped = 0, again = 0;
+    for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; ++b) {
+        if (!p.taps[b]) continue;
+        if (p.held & (1u << b)) again |= 1u << b;   // pressed again after a sample that saw it down: this poll shows the release, a later one the press
+        else { --p.taps[b]; tapped |= 1u << b; }
+    }
+    uint32_t now = tapped;
     for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; ++b)
         if (SDL_GetGamepadButton(p.g, static_cast<SDL_GamepadButton>(b))) now |= 1u << b;
-    for (int a = 0; a < SDL_GAMEPAD_AXIS_COUNT; ++a)
-        if (std::fabs(axis(p.g, static_cast<SDL_GamepadAxis>(a))) > 0.6f) now |= 1u << (SDL_GAMEPAD_BUTTON_COUNT + a);
-    const bool any = (now & ~p.held) != 0;
+    auto stick = [&](SDL_GamepadAxis x, SDL_GamepadAxis y) {
+        const float dx = axis(p.g, x), dy = axis(p.g, y);
+        if (dx * dx + dy * dy > kTuning.deadzone * kTuning.deadzone)
+            now |= 1u << (SDL_GAMEPAD_BUTTON_COUNT + x);
+    };
+    stick(SDL_GAMEPAD_AXIS_LEFTX, SDL_GAMEPAD_AXIS_LEFTY);
+    stick(SDL_GAMEPAD_AXIS_RIGHTX, SDL_GAMEPAD_AXIS_RIGHTY);
+    for (auto a : {SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER})
+        if (triggerValue(axis(p.g, a), kTuning) > 0.5f)
+            now |= 1u << (SDL_GAMEPAD_BUTTON_COUNT + a);
+    now &= ~again;
+    const bool any = tapped != 0 || (now & ~p.held) != 0;
     p.held = now;
     return any;
 }
@@ -85,6 +103,13 @@ void handleEvent(const SDL_Event& e) {
     if (!s_inited) return;
     if (e.type == SDL_EVENT_GAMEPAD_ADDED) openPad(e.gdevice.which);
     else if (e.type == SDL_EVENT_GAMEPAD_REMOVED) closePad(e.gdevice.which);
+    else if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
+        for (Pad& p : s_pads) std::fill(std::begin(p.taps), std::end(p.taps), uint32_t{0});
+    } else if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e.gbutton.button < SDL_GAMEPAD_BUTTON_COUNT) {
+        for (Pad& p : s_pads)
+            if (SDL_GetGamepadID(p.g) == e.gbutton.which)
+                ++p.taps[e.gbutton.button];
+    }
 }
 
 void poll() {
@@ -100,13 +125,27 @@ void poll() {
     for (size_t i = 0; i < s_pads.size(); ++i)   // every pad, each keeps its own held state
         if (pressed(s_pads[i])) used = std::min(used, i);
     if (used < s_pads.size()) std::swap(s_pads.front(), s_pads[used]);
+    // Remember binding sources held while inactive, including the pad we just left.
+    for (size_t i = 1; i < s_pads.size(); ++i) {
+        Pad& p = s_pads[i];
+        p.blocked = p.held;
+        p.blockLT = triggerValue(axis(p.g, SDL_GAMEPAD_AXIS_LEFT_TRIGGER), kTuning) > 0.5f;
+        p.blockRT = triggerValue(axis(p.g, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER), kTuning) > 0.5f;
+    }
+    Pad& pad = s_pads.front();
+    pad.blocked &= pad.held;
     SDL_Gamepad* g = s_pads.front().g;
+    s_state.id = SDL_GetGamepadID(g);
     s_state.connected = true;
     // SDL stick Y is +down; the state is +up.
     radialDeadzone(axis(g, SDL_GAMEPAD_AXIS_LEFTX), -axis(g, SDL_GAMEPAD_AXIS_LEFTY), kTuning, &s_state.lx, &s_state.ly);
     radialDeadzone(axis(g, SDL_GAMEPAD_AXIS_RIGHTX), -axis(g, SDL_GAMEPAD_AXIS_RIGHTY), kTuning, &s_state.rx, &s_state.ry);
     s_state.lt = triggerValue(std::max(axis(g, SDL_GAMEPAD_AXIS_LEFT_TRIGGER), 0.0f), kTuning);
     s_state.rt = triggerValue(std::max(axis(g, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER), 0.0f), kTuning);
+    pad.blockLT = pad.blockLT && sourceDown(s_state, kSrcLT);
+    pad.blockRT = pad.blockRT && sourceDown(s_state, kSrcRT);
+    if (pad.blockLT) s_state.lt = 0;
+    if (pad.blockRT) s_state.rt = 0;
     struct { SDL_GamepadButton sb; uint32_t b; } map[] = {
         {SDL_GAMEPAD_BUTTON_SOUTH, BTN_A}, {SDL_GAMEPAD_BUTTON_EAST, BTN_B}, {SDL_GAMEPAD_BUTTON_WEST, BTN_X},
         {SDL_GAMEPAD_BUTTON_NORTH, BTN_Y}, {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, BTN_LB},
@@ -117,7 +156,7 @@ void poll() {
         {SDL_GAMEPAD_BUTTON_RIGHT_STICK, BTN_RSTICK},
     };
     for (const auto& m : map)
-        if (SDL_GetGamepadButton(g, m.sb)) s_state.buttons |= m.b;
+        if ((pad.held & ~pad.blocked) & (1u << m.sb)) s_state.buttons |= m.b;
 }
 
 const State& state() { return s_state; }

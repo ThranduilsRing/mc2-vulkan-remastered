@@ -359,6 +359,10 @@ glm::vec3 relativePositionToPoint (glm::vec3 point, float angle, float distance,
 		curPoint += deltaVector;
 		rayLength = glm::length(curPoint - start2d);
 	}
+	if (!crossesPassable && (flags & RELPOS_FLAG_PASSABLE_GOAL)) {
+		const auto& candidate = rayLength < maxLength ? curPoint : goal2d;
+		if (GameMap->getPassable(candidate)) lastGoodPoint = candidate;
+	}
 
 	// lastGoodPoint MUST be on Map or BOOM!!
 	// back on map if necessary
@@ -732,8 +736,8 @@ void MissionMap::init (long h, long w) {
 
 	// Per-tile mine count, one counter per MAPCELL_DIM x MAPCELL_DIM tile, all zero here: setMine() keeps it current during
 	// cell load and rebuildTileMineCounts() rebuilds it after a packet load (which bypasses setMine).
-	tileMineCountWidth = w / MAPCELL_DIM;
-	const long tileMineHeight = h / MAPCELL_DIM;
+	tileMineCountWidth = (w + MAPCELL_DIM - 1) / MAPCELL_DIM;
+	const long tileMineHeight = (h + MAPCELL_DIM - 1) / MAPCELL_DIM;
 	const long tileMineSize = tileMineCountWidth * tileMineHeight;
 	tileMineCount.assign(tileMineSize > 0 ? static_cast<size_t>(tileMineSize) : 0, 0);
 }

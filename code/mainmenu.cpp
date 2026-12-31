@@ -264,12 +264,12 @@ void mc2::net::drawResultPage() {
     }
     userInput->mouseOn();
     if (!began) {
-        const auto row = [](const char* who, const SideTally& side) {
+        const auto row = [](std::string_view who, const SideTally& side) {
             return std::format("{}: {} {}, {} lost, {} destroyed", who, side.started, side.started == 1 ? "unit" : "units", side.lost, side.destroyed);
         };
         const char* result = page.outcome == Outcome::Won ? "Mission won" : page.outcome == Outcome::Lost ? "Mission lost" : "Draw";
         const std::string text = std::format("{}: {}, {}\n{}\n{}\n{}", page.mission, result, matchClock(page.stats.ticks),
-            row("Host", page.stats.side[0]), row("Player 2", page.stats.side[1]), row("Enemy", page.stats.side[2]));
+            row(mc2::net::matchPlayerName(true), page.stats.side[0]), row(mc2::net::matchPlayerName(false), page.stats.side[1]), row("Enemy", page.stats.side[2]));
         dialog->setText(IDS_DIALOG_OK, IDS_DIALOG_OK, IDS_DIALOG_OK);
         dialog->setText(text.c_str());
         dialog->begin();
@@ -545,6 +545,14 @@ static PlayerFrontEnd::ModLayers saveLayers( FitIniFile& file )
 static std::expected<void, long> loadCampaignSave(FitIniFile& file, Mechlopedia*& mechlopedia)
 {
 	const auto layers = saveLayers(file);
+	// A campaign whose declared packs are not all installed starts or resumes incomplete (the mount skips them): refuse before anything is mounted.
+	if (!layers.mod.empty())
+		if (auto missing = mc2::mods::missingNeed("mods", layers.mod); !missing.empty())
+		{
+			MC2_LOG(Io, Error, "campaign save: campaign '{}' needs pack '{}', which is not installed; refusing the load, the save is unchanged", layers.mod, missing);
+			missingPackName() = std::move(missing);
+			return std::unexpected(CAMPAIGN_SAVE_PACK_MISSING);
+		}
 	const PlayerFrontEnd::ModLayers previous{PlayerFrontEnd::activeModId(), PlayerFrontEnd::activeModDeps()};
 	const ModSwitchLoad load("save_load.mount");
 	if (layers != previous)
@@ -565,7 +573,9 @@ static std::expected<void, long> loadCampaignSave(FitIniFile& file, Mechlopedia*
 		switchModLayers(layers, mechlopedia, true);
 	}
 	modSwitchStage("save_load.campaign");
-	return LogisticsData::instance->load(file);
+	const auto loaded = LogisticsData::instance->load(file);
+	if (loaded) mc2::career::previewNotice().clear();
+	return loaded;
 }
 
 // What code/career_trip.cpp needs of the menu.
@@ -1264,6 +1274,16 @@ void MainMenu::update()
 					showCampaignRefusal( bHostLeftDlg, "This campaign could not be started: its campaign file is missing or damaged." );
 				}
 			}
+			else if ( dlg->backToCampaignChoice() )
+			{
+				// Escape/BACK on the New Campaign rules page steps one page back to the campaign choice (the picker).
+				stagedCampaign.cancel();
+				rulesFrom.reset();
+				endAnim.begin();
+				beginAnim.end();
+				bLoadCampaign = true;
+				LogisticsSaveDialog::instance()->beginCampaign();
+			}
 			else
 			{
 				// Cancelled: the staged cross-mod pick is dropped; the mounted layers and the roster were never touched.
@@ -1286,7 +1306,7 @@ void MainMenu::update()
 			
 			auto* dialog = LogisticsSaveDialog::instance();
 			const std::string path = bSave ? dialog->saveTarget() : !dialog->getExternalPath().empty()
-				? dialog->getExternalPath() : std::string( savePath ) + dialog->getFileName() + ".fit";
+				? dialog->getExternalPath() : dialog->savePathFor( dialog->getFileName() );
 			const char* name = path.size() < 1024 ? path.c_str() : "";
 
 			FitIniFile file;
@@ -1325,7 +1345,7 @@ void MainMenu::update()
 				{
 					endAnim.end();
 					beginAnim.begin();
-					showCampaignRefusal( bHostLeftDlg, "This campaign's mod is not installed." );
+					showCampaignRefusal( bHostLeftDlg, PlayerFrontEnd::campaignRefusal().empty() ? "This campaign's mod is not installed." : PlayerFrontEnd::campaignRefusal().c_str() );
 				}
 				else if ( beginCampaignRules( campaignFile ) )
 					;	// the Game Rules dialog takes over; ACCEPT starts the campaign
@@ -1365,7 +1385,12 @@ void MainMenu::update()
 					LogisticsSaveDialog::instance()->end();
 					bSave = bLoad = 0;
 					file.close();
-					showCampaignRefusal( bHostLeftDlg, savedLoad.error() == CAMPAIGN_SAVE_FINISHED
+					static std::string packRefusal;   // the dialog keeps the pointer
+					if ( savedLoad.error() == CAMPAIGN_SAVE_PACK_MISSING )
+						packRefusal = missingPackSentence( true );
+					showCampaignRefusal( bHostLeftDlg, savedLoad.error() == CAMPAIGN_SAVE_PACK_MISSING
+						? packRefusal.c_str()
+						: savedLoad.error() == CAMPAIGN_SAVE_FINISHED
 						? "This campaign is complete. Its final save is an archive. Choose an earlier save to play again."
 						: savedLoad.error() == CAMPAIGN_SAVE_OTHER_LAYOUT
 						? "This saved game was made with an older layout of this campaign and cannot be continued. Start the campaign again."

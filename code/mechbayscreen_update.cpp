@@ -2,6 +2,8 @@
 // Declared in the class headers; shared names in mechbayscreen_internal.h.
 #include "mechbayscreen_internal.h"
 #include "mc2fmt.h"
+#include "campaign_shell.h"
+#include "../gui/PlayerChrome.h"
 #include <algorithm>
 #include <filesystem>
 #include <format>
@@ -117,10 +119,12 @@ void MechBayScreen::update()
 	}
 	if ( styleReloadPending )
 		reloadStyle();
-	if ( !rulesOpen && !pDragMech && userInput->isLeftClick() &&
-		mc2::logistics_blank::kBayToggle.contains( static_cast<float>( userInput->getMouseX() ), static_cast<float>( userInput->getMouseY() ) ) )
+	const int keyHalf = layoutKeyActivation( !rulesOpen && !pDragMech );
+	const bool clickedSwitch = !rulesOpen && !pDragMech && userInput->isLeftClick() &&
+		mc2::chrome::layout.contains( static_cast<float>( userInput->getMouseX() ), static_cast<float>( userInput->getMouseY() ) );
+	if ( clickedSwitch || keyHalf >= 0 )
 	{
-		const bool wantRedesigned = userInput->getMouseX() < mc2::logistics_blank::kBayToggle.x + mc2::logistics_blank::kBayToggle.w * .5f;
+		const bool wantRedesigned = keyHalf >= 0 ? keyHalf == 0 : static_cast<float>( userInput->getMouseX() ) < mc2::chrome::half( 1 ).x;
 		if ( wantRedesigned == classicStyle )
 		{
 			const auto previous = prefs.render;
@@ -224,7 +228,10 @@ void MechBayScreen::update()
 	char str[64];
 
 	// RP
-	mc2::fmt::to_buf(str, "{:d} ", mc2::fmt::as_i32(LogisticsData::instance->getCBills()));
+	{
+		const std::string money = mc2::shell::grouped( std::to_string( LogisticsData::instance->getCBills() ) ) + " ";
+		mc2::fmt::to_buf(str, "{}", money.c_str());
+	}
 	textObjects[1].setText( str );
 	setDefsElementText( "game.mcl_mb_layout.text.cbills_text", str );
 
@@ -252,8 +259,13 @@ void MechBayScreen::update()
 		? std::format( "Team is {} tons too heavy. Remove a 'Mech or buy tonnage with +{} T.",
 			currentDropWeight - maxDropWeight, LogisticsData::instance->rules().dropWeightStep )
 		: std::string() );
+	const bool emptyTeam = LogisticsData::instance->getForceGroup().empty();
+	const char* const emptyHint = emptyTeam ? mechBayEmptyTeamHint( LogisticsData::instance ) : nullptr;
+	// An empty team only makes NEXT look off and gives its reason; the button's real rule stays the drop limit.
 	getButton( MB_MSG_NEXT )->disable( overLimit );
 	setDefsElementDisabled( "game.mcl_mb_layout.button.next_button", overLimit );
+	setDefsElementLookDisabled( "game.mcl_mb_layout.button.next_button", emptyTeam );
+	setDefsElementHelpReason( "game.mcl_mb_layout.button.next_button", emptyTeam ? std::string( emptyHint ) : std::string() );
 
 	// +5 T and -5 T either side of the gauge (MCO's + and -). +5 T is greyed when
 	// unaffordable; -5 T gives the last step back, greyed with nothing bought or while the lance would exceed the limit
@@ -262,11 +274,15 @@ void MechBayScreen::update()
 	setDefsElementText( "game.mcl_mb_layout.button.buy_drop_weight_button", str );
 	const long price = LogisticsData::instance->getDropWeightPrice();
 	setDefsElementDisabled( "game.mcl_mb_layout.button.buy_drop_weight_button", LogisticsData::instance->getCBills() < price );
+	setDefsElementHelpReason( "game.mcl_mb_layout.button.buy_drop_weight_button", std::format( "+{} T of team weight limit costs {} C-Bills. -{} T gives the last step back.",
+		LogisticsData::instance->rules().dropWeightStep, mc2::shell::grouped( std::to_string( price ) ), LogisticsData::instance->rules().dropWeightStep ) );
 	setDefsElementVisible( "game.mcl_mb_layout.button.buy_drop_weight_button", dropweight::purchaseAvailable( MPlayer != nullptr ) );
 	mc2::fmt::to_buf( str, "-{:d} T", mc2::fmt::as_i32( LogisticsData::instance->rules().dropWeightStep ) );
 	setDefsElementText( "game.mcl_mb_layout.button.refund_drop_weight_button", str );
 	// Stays clickable while a step is bought but in use: the click explains why nothing sells (owner 12-18).
 	setDefsElementDisabled( "game.mcl_mb_layout.button.refund_drop_weight_button", LogisticsData::instance->getDropWeightPurchases() <= 0 );
+	setDefsElementHelpReason( "game.mcl_mb_layout.button.refund_drop_weight_button", LogisticsData::instance->getDropWeightPurchases() <= 0
+		? std::string( "Nothing bought yet: no weight step to give back." ) : std::string( "Gives the last bought weight step back and returns its C-Bills." ) );
 	setDefsElementVisible( "game.mcl_mb_layout.button.refund_drop_weight_button", dropweight::purchaseAvailable( MPlayer != nullptr ) );
 
 
@@ -431,7 +447,9 @@ void MechBayScreen::update()
 	removeWeightAnim.update();
 
 	LogisticsMech* pTmp = mechListBox.getCurrentMech();
-	if ( !pTmp )
+	if ( pTmp && pTmp->getForceGroup() )
+		pTmp = LogisticsData::instance->getMechWithoutForceGroup( pTmp ).transform( []( auto ref ) { return &ref.get(); } ).value_or( nullptr );
+	else if ( !pTmp )
 	{
 		pTmp = getFGSelMech();
 	}
@@ -452,6 +470,11 @@ void MechBayScreen::update()
 		&& !LogisticsData::instance->canAddMechToForceGroup( mechListBox.getCurrentMech() )
 		&& forceGroupCount >= LogisticsData::instance->getPlaces() )
 		addReason = cLoadString( IDS_DISABLED_NO_FREE_PLACE, 1024 );
+	if ( addReason.empty() )
+	{
+		if ( newSel == -1 || !mechListBox.getCurrentMech() ) addReason = "Choose a 'Mech in the storage list first.";
+		else if ( !LogisticsData::instance->canAddMechToForceGroup( mechListBox.getCurrentMech() ) ) addReason = "This 'Mech cannot join the team now.";
+	}
 	setDefsElementHelpReason( "game.mcl_mb_layout.button.add_mech_button", addReason );
 
 		

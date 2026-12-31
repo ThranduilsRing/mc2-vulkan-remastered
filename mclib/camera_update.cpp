@@ -132,7 +132,7 @@ void Camera::updateGoalPosition (glm::vec3 &pos)
 		if (goalPosTime < 0.0f)
 			pos = goalPosition;
 		else
-			pos = position + posDiff;
+			pos = pos + posDiff;
 	}
 	else
 	{
@@ -318,7 +318,7 @@ long Camera::update (void)
 			}
 			else
 			{
-				nightFactor = (NIGHT_START_PITCH - lightPitch) / (NIGHT_START_PITCH - NIGHT_LIGHT_PITCH);
+				nightFactor = (NIGHT_START_PITCH - lightAltitude) / (NIGHT_START_PITCH - NIGHT_LIGHT_PITCH);
 			}
 		}
 	}
@@ -349,8 +349,8 @@ long Camera::update (void)
 	// Velocity Update
 	updateGoalVelocity();
 	
-	if ((velocity.x != 0.0) &&
-		(velocity.y != 0.0) &&
+	if ((velocity.x != 0.0) ||
+		(velocity.y != 0.0) ||
 		(velocity.z != 0.0))
 	{
 		glm::vec3 posOffset;

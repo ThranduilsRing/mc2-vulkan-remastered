@@ -20,6 +20,7 @@
 #include "pak_zip.h"
 #include <filesystem>
 #endif
+#include "Platform/DataPath.hpp"
 #include <algorithm>
 #include <climits>
 #include "../GameOS/gameos/load_scope.h"
@@ -97,7 +98,7 @@ std::string LookupArchivePath(std::string_view dataPath)
 			if (!fastFiles[a]) continue;
 			std::error_code ec;
 			const std::string name = fastFiles[a]->getFileName();
-			if (mc2::vfs::key(std::filesystem::path(name).filename().string()) == pakEntry->source && std::filesystem::is_regular_file(name, ec))
+			if (mc2::vfs::key(std::filesystem::path(name).filename().string()) == pakEntry->source && !mc2::platform::LoosePathSureAbsent(name) && std::filesystem::is_regular_file(name, ec))
 				return name;
 		}
 		return {};
@@ -433,6 +434,11 @@ long File::open (mc2::czstring fName, FileMode _mode, long numChild, bool doNotL
 				const auto ioRead = fastFile->readFast(fastFileHandle,m_ownedImage.data(),fileSize());
 				mc2::vfs::pakIo.fstOut += std::max<long>(ioRead, 0);
 				mc2::vfs::pakIo.fstNs += mc2::vfs::ioNow() - ioBegin;
+				if (ioRead < 0 || static_cast<unsigned long>(ioRead) != fileSize())
+				{
+					File::close();
+					return READ_PAST_EOF_ERR;
+				}
 				crashbundle_content_image(m_fileName.c_str(), m_ownedImage.data(), fileSize());
 
 				physicalLength = getLength();
@@ -504,7 +510,14 @@ long File::open (FilePtr _parent, unsigned long fileSize, long numChild)
 		inRAM = TRUE;
 		m_ownedImage.assign(std::max<size_t>(fileSize, 1), 0);
 		if (packet)
-			(static_cast<PacketFilePtr>(_parent))->readPacket((static_cast<PacketFilePtr>(_parent))->getCurrentPacket(), m_ownedImage.data());
+		{
+			auto* source = static_cast<PacketFilePtr>(_parent);
+			if (static_cast<unsigned long>(source->readPacket(source->getCurrentPacket(), m_ownedImage.data())) != fileSize)
+			{
+				File::close();
+				return PACKET_WRONG_SIZE;
+			}
+		}
 		else if (fileSize)
 			memcpy(m_ownedImage.data(), parent->fileImage + at, fileSize);
 		fileImage = m_writableImage = m_ownedImage.data();
@@ -576,6 +589,11 @@ long File::open (FilePtr _parent, unsigned long fileSize, long numChild)
 			if (_parent->getFileClass() == PACKETFILE)
 			{
 				result = (static_cast<PacketFilePtr>(_parent))->readPacket((static_cast<PacketFilePtr>(_parent))->getCurrentPacket(),m_ownedImage.data());
+				if (result != fileSize)
+				{
+					File::close();
+					return PACKET_WRONG_SIZE;
+				}
 			}
 			else
 			{
@@ -1178,10 +1196,12 @@ long File::readLine (MemoryPtr buffer, long maxLength)
 
 			buffer[i++]=0;
 
+			if (logicalPosition + i > fileSize())
+			{
+				logicalPosition = fileSize();
+				return i > 1 ? i : READ_PAST_EOF_ERR;
+			}
 			logicalPosition+=i;
-
-			if ( logicalPosition > fileSize() )
-				return READ_PAST_EOF_ERR;
 
 			if (i - 1 < maxLength && logicalPosition < fileSize() && readAddress[i - 1] == '\r' && readAddress[i] == '\n')
 				logicalPosition+=1;
@@ -1222,19 +1242,16 @@ long File::readLine (MemoryPtr buffer, long maxLength)
 			while ((i < maxLength) && ('\r' != buffer[i]) && ('\n' != buffer[i]))
 				i++;
 
-#if 1
-			bool carriageReturn = false;
-			carriageReturn = (i < maxLength) && ('\r' == buffer[i]);
-#endif
-
+			bool crlf = false;
+			if (i < maxLength && buffer[i] == '\r')
+			{
+				unsigned char next = 0;
+				if (i + 1 < maxLength) next = buffer[i + 1];
+				else mc2::platform::ReadLooseDescriptor(handle, &next, 1);
+				crlf = next == '\n';
+			}
 			buffer[i++]=0;
-
-			logicalPosition+=i;
-
-#if 1
-			if (carriageReturn) ++logicalPosition;
-#endif
-
+			logicalPosition += std::min<unsigned long>(i + crlf, fileSize() - logicalPosition);
 
 			seek(logicalPosition);
 		}

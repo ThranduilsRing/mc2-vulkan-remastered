@@ -16,7 +16,13 @@ public:
 	// `rules` stays the dialog's; `opened` = a new campaign (always starts on VANILLA ONLY, `rules` are what OFF brings back).
 	void open( mc2::rules::GameRules& rules, mc2::choices::Campaign campaign, bool newCampaign, bool stock );
 	void returned();	// back from the full list
-	void reset();		// the full list's RESET ALL: back to VANILLA ONLY
+	void reset();		// the full list's RESET ALL on a running campaign: as shipped, keeping what it cannot give back
+	// The VANILLA ONLY bar of the full list behind ADVANCED: the same state and look as the first page's, a lower bar.
+	void drawVanilla( float x, float y, float w, float h, float unit, bool lit, bool focused );
+	void toggleVanilla();
+	void followRules();	// a row of the full list changed: VANILLA ONLY follows the rules (any change switches it off)
+	bool vanillaEnabled() const;	// false: a running campaign keeps extra 'Mechs
+	std::string vanillaHelp() const;
 	Pressed step();
 	void draw();
 	bool vanilla() const { return vanillaOn; }
@@ -37,6 +43,8 @@ private:
 	};
 	struct Place { float x, y, w, h; };
 	void refresh();
+	void drawBar( const Row& row, const Place& at, float s, bool focused, bool low );
+	void drawBox( float x, float y, float size, mc2::choices::Tick tick, unsigned int color );
 	void press( std::size_t row, int step = 1 );
 	void moveFocus( int key );
 	bool place( const Row& row, Place& at );

@@ -447,7 +447,8 @@ void SensorSystem::removeContact (long contactIndex) {
 		// Fill vacated slot with contact in last slot...
 		contacts[contactIndex] = contacts[numContacts];
 		MoverPtr contact = static_cast<MoverPtr>(ObjectManager->get(contacts[numContacts] & 0x7FFFFFFF));
-		contact->getContactInfo()->sensors[id] = contactIndex;
+		if (notShutdown)
+			contact->getContactInfo()->sensors[id] = contactIndex;
 	}
 
 	if (notShutdown)
@@ -458,6 +459,14 @@ void SensorSystem::removeContact (long contactIndex) {
 
 void SensorSystem::removeContact (MoverPtr contact) {
 
+	if (!notShutdown) {
+		for (long i = 0; i < numContacts; i++)
+			if ((contacts[i] & 0x7FFFFFFF) == contact->getHandle()) {
+				removeContact(i);
+				break;
+			}
+		return;
+	}
 	long contactIndex = contact->getContactInfo()->getSensor(id);
 	if (contactIndex != NO_SENSOR_CONTACT)
 		removeContact(contactIndex);
@@ -1326,6 +1335,7 @@ SensorSystemPtr SensorSystemManager::newSensor (void) {
 	//----------------------------------------------------
 	// New system has no next. Already has no previous...
 	sensor->next = nullptr;
+	sensor->setLOSCapability(true);
 
 	return(sensor);
 }

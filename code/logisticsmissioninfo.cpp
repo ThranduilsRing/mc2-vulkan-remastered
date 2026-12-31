@@ -135,7 +135,21 @@ std::expected<void, long> LogisticsMissionInfo::init( FitIniFile& file )
 	long lName = 0;
 
 	long result = file.readIdLong( "NameID", lName );
-	if ( result == NO_ERR )
+	// The imported MW4 contracts file inherits the stock Carver V NameID; its own CampaignName is the title.
+	std::optional<std::string> explicitName;
+	if ( result == NO_ERR && lName == 60021 )
+	{
+		const std::string_view path = campaignName;
+		const std::string_view tail = "mw4_contracts.fit";
+		if ( path.size() >= tail.size() && mc2::str::iequals( path.substr( path.size() - tail.size() ), tail ) )
+		{
+			explicitName = objective_text::readPlain( file, "CampaignName" );
+			if ( explicitName && explicitName->empty() ) explicitName.reset();
+		}
+	}
+	if ( explicitName )
+		campaignDisplayName = *explicitName;
+	else if ( result == NO_ERR )
 	{
 		cLoadString( lName, resultName, 255 );
 		campaignDisplayName = resultName;
@@ -406,6 +420,11 @@ void LogisticsMissionInfo::readMissionInfo( FitIniFile& file, LogisticsMissionIn
 
 int LogisticsMissionInfo::getPlaces() const
 {
+	// a file name shared by missions of two stages: the stage being played answers first, even when it names no places
+	if ( groups && currentStage >= 0 && currentStage < groupCount )
+		for ( const auto& info : groups[currentStage].infos )
+			if ( mc2::str::iequals( info->fileName, currentMissionName ) )
+				return info->places > 0 ? static_cast<int>( std::min( info->places, 12L ) ) : 12;
 	for ( int g = 0; g < groupCount; ++g )
 		for ( const auto& info : groups[g].infos )
 			if ( info->places > 0 && mc2::str::iequals( info->fileName, currentMissionName ) ) return static_cast<int>( std::min( info->places, 12L ) );
@@ -608,8 +627,10 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file, const mc
 		if ( !pNext && isOpen( info.get() ) )
 			pNext = info.get();
 	// The mission the drop weight was bought for is the one the player had picked: select it again while it is still open in this stage.
+	// A pick the save names outright wins; a drop weight naming another mission is then refunded below.
+	const bool pickedByName = pNext && !savedMission.empty() && mc2::str::iequals( pNext->fileName, savedMission );
 	for ( const auto& info : pGroup->infos )
-		if ( !savedDropWeight.mission.empty() && isOpen( info.get() ) &&
+		if ( !pickedByName && !savedDropWeight.mission.empty() && isOpen( info.get() ) &&
 			 mc2::str::iequals( mc2::str::erase_first( info->fileName, ".fit" ), savedDropWeight.mission ) )
 			pNext = info.get();
 	if ( pNext )
@@ -661,6 +682,12 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file, const mc
 
 	playerName = objective_text::readPlain( file, "PlayerName", MAX_PLAYER_NAME_LENGTH - 1 ).value_or( std::string() );
 
+	// The mission's bonus-file boundary (absent in older saves): kept only when it names this mission and fits the saved list, below.
+	long savedBoundary = -1;
+	std::string savedBoundaryFor;
+	file.readIdLong( "PurchaseFilesAtMissionStart", savedBoundary );
+	savedBoundaryFor = objective_text::readPlain( file, "PurchaseFilesFor" ).value_or( std::string() );
+
 	if ( NO_ERR == file.seekBlock( "AdditionalPurchaseFiles" ) )
 	{
 		int i = 0;
@@ -699,12 +726,23 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file, const mc
 					passed.push_back( info->fileName );
 		for ( const auto& f : additionalPurchaseFiles )
 			held.emplace_back( f.get() );
+		const bool keepBoundary = savedBoundary >= 0 && savedBoundary <= std::ssize( additionalPurchaseFiles ) &&
+			!savedBoundaryFor.empty() && mc2::str::iequals( savedBoundaryFor, currentMissionName );
+		// A passed mission's file joins the part held before this mission, so a skip keeps it.
 		for ( const auto& path : mc2purchase::missingBonusFiles( passed, held, missionPath,
 				[]( const std::string& p ) { return fileExists( p.c_str() ) != 0; } ) )
 		{
 			auto pfName = std::make_unique_for_overwrite<char[]>( path.size() + 1 );
 			strcpy( pfName.get(), path.c_str() );
-			additionalPurchaseFiles.push_back( std::move( pfName ) );
+			if ( keepBoundary )
+				additionalPurchaseFiles.insert( additionalPurchaseFiles.begin() + savedBoundary++, std::move( pfName ) );
+			else
+				additionalPurchaseFiles.push_back( std::move( pfName ) );
+		}
+		if ( keepBoundary )
+		{
+			purchaseFilesAtMissionStart = savedBoundary;
+			missionAddedFor = currentMissionName;
 		}
 	}
 
@@ -773,6 +811,13 @@ void LogisticsMissionInfo::save( FitIniFile& file, const std::optional<mc2::care
 	}
 
 	file.writeIdLong( "CompletedMissions", count );
+
+	// Where the running mission's own bonus files start in the list below, so a skip after a quickload drops only those.
+	if ( purchaseFilesAtMissionStart >= 0 && !missionAddedFor.empty() )
+	{
+		file.writeIdLong( "PurchaseFilesAtMissionStart", purchaseFilesAtMissionStart );
+		file.writeIdString( "PurchaseFilesFor", missionAddedFor.c_str() );
+	}
 
 	// The missions skipped after a loss (item 1196). Only a save that has any lists them: every other save keeps its bytes.
 	if ( !skippedMissions.empty() )

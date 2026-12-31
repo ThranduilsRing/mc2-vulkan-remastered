@@ -36,7 +36,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_189"
+          "type": "_188"
         }
       ],
       "name": "inst",
@@ -55,7 +55,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_117"
+          "type": "_116"
         }
       ],
       "name": "region",
@@ -189,7 +189,7 @@
           "name": "P",
           "offset": 0,
           "row_major": false,
-          "type": "_151"
+          "type": "_150"
         }
       ],
       "name": "VegParams_std140",

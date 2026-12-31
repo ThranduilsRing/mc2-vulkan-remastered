@@ -13,6 +13,8 @@
 #include<stdlib.h>
 #include<math.h>
 #include<string.h>
+#include <charconv>
+#include <cstdint>
 #include<utility>
 #include "platform_str.h"
 #include <time.h>
@@ -469,7 +471,7 @@ void languageDirective (void) {
 			long openErr = ABL_NO_ERR;
 
 			// The include sits next to the including file (abl_include_path.h; doctest test_abl_include_path.cpp).
-			const std::string fullPath = ablIncludePath(SourceFiles[0], fileName);
+			const std::string fullPath = ablIncludePath(SourceFiles[FileNumber >= 0 ? FileNumber : 0], fileName);
 			if ((openErr = openSourceFile(fullPath.c_str())) != ABL_NO_ERR) {
 				syntaxError(ABL_ERR_SYNTAX_SOURCE_FILE_OPEN);
 				curToken = TKN_ERROR;
@@ -825,15 +827,14 @@ void getNumber (void) {
 	// Set the literal's value...
 	if (curLiteral.type == LIT_INTEGER) 
 	{
-		// This line can never be true, right?  
-		// If I cast to long it can't be outside that range!!
-//		if (((long)numberValue < -MAX_INTEGER) || ((long)numberValue > MAX_INTEGER)) 
-//		{
-//			syntaxError(ABL_ERR_SYNTAX_INTEGER_OUT_OF_RANGE);
-//			curToken = TKN_ERROR;
-//			return;
-//		}
-		curLiteral.value.integer = static_cast<int>(numberValue);
+		// 32 bits, not 31: stock scripts write colours this way (fadeToColor(4278190080, 1.0) is 0xFF000000, missions 8, 17, 18).
+		uint32_t bits = 0;
+		if (std::from_chars(tokenString, tokenp, bits).ec != std::errc{}) {
+			syntaxError(ABL_ERR_SYNTAX_INTEGER_OUT_OF_RANGE);
+			curToken = TKN_ERROR;
+			return;
+		}
+		curLiteral.value.integer = static_cast<int>(bits);
 		}
 	else
 		curLiteral.value.real = numberValue;
@@ -851,6 +852,10 @@ void getString (void) {
 
 	char* stringPtr = curLiteral.value.string;
 	*tokenp = '\"';
+	struct RestoreMode {
+		bool previous;
+		~RestoreMode() { DumbGetCharOn = previous; }
+	} restore{std::exchange(DumbGetCharOn, true)};
 	getChar();
 
 	while (curChar != CHAR_EOF) {

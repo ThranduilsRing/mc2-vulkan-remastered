@@ -97,6 +97,43 @@ TEST_CASE("data_path/index never guesses between case aliases")
 }
 #endif
 
+TEST_CASE("data_path/miss index: absent name, casing, added file and absent folder")
+{
+    TempTree t("miss");
+    t.File("Data/Present.TXT");
+    CaseIndex index;
+    const fs::path data = t.root / "Data";
+    CHECK(index.SurelyAbsent((data / "missing.txt").generic_string()));
+    CHECK_FALSE(index.SurelyAbsent((data / "present.txt").generic_string()));
+    CHECK_FALSE(index.SurelyAbsent((data / "PRESENT.TXT").generic_string()));
+    t.File("Data/Later.txt");
+    CHECK_FALSE(index.SurelyAbsent((data / "later.txt").generic_string()));
+    CHECK(index.SurelyAbsent((t.root / "New/Folder.txt").generic_string()));
+    t.File("New/Folder.txt");
+    CHECK_FALSE(index.SurelyAbsent((t.root / "New/folder.txt").generic_string()));
+    t.File("Data/Other.txt");
+    t.File("Data/Written.txt");
+    index.NoteFileAdded((data / "Written.txt").generic_string());
+    CHECK_FALSE(index.SurelyAbsent((data / "written.txt").generic_string()));
+    CHECK_FALSE(index.SurelyAbsent((data / "other.txt").generic_string()));
+    CHECK_FALSE(index.SurelyAbsent((data / "\xC3\x84.tga").generic_string()));
+    // A non-ASCII entry (long s folds to S under Wine) makes the whole folder unprovable; settle 0 so the listing is always fresh.
+    TempTree u("miss_u8");
+    u.File("Data/a.txt");
+    { std::ofstream(u.root / fs::u8path("Data/\xC5\xBF.tga"), std::ios::binary) << "x"; }
+    CaseIndex fresh{std::chrono::milliseconds(0)};
+    CHECK_FALSE(fresh.SurelyAbsent((u.root / "Data/S.tga").generic_string()));
+    // A write notification must not hide a file somebody else added before it.
+    TempTree w("miss_note");
+    w.File("Data/b.txt");
+    CaseIndex settled{std::chrono::milliseconds(0)};
+    CHECK(settled.SurelyAbsent((w.root / "Data/zz.txt").generic_string()));
+    w.File("Data/c.txt");
+    w.File("Data/d.txt");
+    settled.NoteFileAdded((w.root / "Data/d.txt").generic_string());
+    CHECK_FALSE(settled.SurelyAbsent((w.root / "Data/c.txt").generic_string()));
+}
+
 TEST_CASE("data_path/OpenData reads a re-cased file and passes write modes through")
 {
     TempTree t("open");

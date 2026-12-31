@@ -730,7 +730,9 @@ void GuiRuntime::Render() {
         if (GetDisplaySize(dw, dh)) {
             const char* line = mc2::perfreadout::text();
             const ImVec2 sz = ImGui::CalcTextSize(line);
-            const ImVec2 at(dw - sz.x - 8.0f, 6.0f);
+            int bx, by, bw, bh;
+            gos_ComputeUiCanvasBox(static_cast<int>(dw), static_cast<int>(dh), &bx, &by, &bw, &bh);
+            const ImVec2 at(bx + bw - sz.x - 8.0f, by + 6.0f);
             ImDrawList* fg = ImGui::GetForegroundDrawList();
             fg->AddText(ImVec2(at.x + 1.0f, at.y + 1.0f), IM_COL32(0, 0, 0, 200), line);
             fg->AddText(at, IM_COL32(255, 255, 255, 230), line);

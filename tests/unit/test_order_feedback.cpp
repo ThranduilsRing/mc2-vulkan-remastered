@@ -50,3 +50,23 @@ TEST_CASE("order feedback/bar markers are stock size times the cursor scale and 
     CHECK(waypointMarkerScale(true, 9) == 1.0f);
     CHECK(waypointMarkerScale(true, -1) == 1.0f);
 }
+
+TEST_CASE("order feedback/move arrow is at least 40 px at 1080p and twice at 4K; shared goals dedupe") {
+    using namespace mc2::feedback;
+    const float h1080 = moveArrowHeight(600.0f) * 1080.0f / 600.0f;
+    CHECK(h1080 >= 40.0f);
+    CHECK(moveArrowHeight(600.0f) * 2160.0f / 600.0f == doctest::Approx(2.0f * h1080));
+    CHECK(moveGoalMarkSize(600.0f) > 0.0f);
+    CHECK(sameMoveGoal(10.0f, 20.0f, 10.2f, 20.1f));
+    CHECK_FALSE(sameMoveGoal(10.0f, 20.0f, 12.0f, 20.0f));
+}
+
+TEST_CASE("order feedback/a goal mark is shown only for a ground point the eye can see") {
+    using namespace mc2::feedback;
+    const auto flat = [](float, float) { return 0.0f; };
+    const auto ridge = [](float x, float) { return x > 400.0f && x < 500.0f ? 80.0f : 0.0f; };   // a hill between eye and goal
+    CHECK(groundPointSeen(0, 0, 20, 1000, 0, 0, 5000, 2, flat));
+    CHECK_FALSE(groundPointSeen(0, 0, 20, 1000, 0, 0, 5000, 2, ridge));
+    CHECK(groundPointSeen(0, 0, 200, 1000, 0, 0, 5000, 2, ridge));   // from high enough the same ridge is below the line
+    CHECK_FALSE(groundPointSeen(0, 0, 20, 1000, 0, 0, 500, 2, flat));   // beyond the view
+}

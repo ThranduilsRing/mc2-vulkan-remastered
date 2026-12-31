@@ -291,6 +291,10 @@ bool ControlGui::isOverTacMap()
 	{
 		bMouseInsideTacArea = true;
 	}
+	if ( CampaignHud::active() )
+		bMouseInsideTacArea = CampaignHud::overMap( userInput->getMouseX(), userInput->getMouseY() );
+	if ( !bMouseInsideTacArea )
+		return false;
 
 	// slice C site 4: registry owns the "does the active tab count as the tac
 	// map" verdict under the gate.

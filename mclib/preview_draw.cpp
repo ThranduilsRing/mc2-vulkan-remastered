@@ -271,7 +271,8 @@ void TG_Shape::CpuDraw (const mc2::tgl::ViewUniforms& view, const glm::mat4& sha
 		gos_VERTEX& v = verts[j];
 		projectClipVertex(xform, view.perspective, view.viewMulX, view.viewMulY, view.viewAddX, view.viewAddY, v);
 		v.frgb = (world && !isSpotlight) ? worldFog : 0xff000000;
-		if (g_previewCaptureBounds)
+		// Measure-only passes take every vertex; a drawn preview takes only the faces it draws (below), so a part that never shows cannot widen the frame.
+		if (g_previewCaptureBounds && g_previewBoundsOnly)
 		{
 			g_previewBoundsMinX = std::min(g_previewBoundsMinX, v.x);
 			g_previewBoundsMaxX = std::max(g_previewBoundsMaxX, v.x);
@@ -385,6 +386,14 @@ void TG_Shape::CpuDraw (const mc2::tgl::ViewUniforms& view, const glm::mat4& sha
 			continue;
 
 		gos_VERTEX gv[3] = { verts[tri.Vertices[0]], verts[tri.Vertices[1]], verts[tri.Vertices[2]] };
+		if (g_previewCaptureBounds && !world)
+			for (const auto& p : gv)
+			{
+				g_previewBoundsMinX = std::min(g_previewBoundsMinX, p.x);
+				g_previewBoundsMaxX = std::max(g_previewBoundsMaxX, p.x);
+				g_previewBoundsMinY = std::min(g_previewBoundsMinY, p.y);
+				g_previewBoundsMaxY = std::max(g_previewBoundsMaxY, p.y);
+			}
 		gv[0].u = tri.uvdata.u0; gv[0].v = tri.uvdata.v0;
 		gv[1].u = tri.uvdata.u1; gv[1].v = tri.uvdata.v1;
 		gv[2].u = tri.uvdata.u2; gv[2].v = tri.uvdata.v2;

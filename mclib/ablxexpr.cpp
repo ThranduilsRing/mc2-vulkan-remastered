@@ -243,7 +243,7 @@ TypePtr execFactor (void) {
 		case TKN_STRING: {
 			SymTableNodePtr nodePtr = getCodeSymTableNodePtr();
 			long length = static_cast<long>(strlen(nodePtr->name));
-			if (length > 1) {
+			if (length != 1) {
 				//-----------------------------------------------------------------------
 				// Remember, the double quotes are on the back and front of the string...
 				pushAddress(nodePtr->info);
@@ -300,7 +300,14 @@ TypePtr execTerm (void) {
 		operand1Ptr = g_ablExec->tos - 1;
 		operand2Ptr = g_ablExec->tos;
 
-		if (op == TKN_AND) {
+		if ((op == TKN_FSLASH || op == TKN_DIV || op == TKN_MOD) &&
+			resultTypePtr == IntegerTypePtr && type2Ptr == IntegerTypePtr &&
+			operand1Ptr->integer == INT32_MIN && operand2Ptr->integer == -1) {
+			if (op != TKN_MOD)
+				runtimeError(ABL_ERR_RUNTIME_VALUE_OUT_OF_RANGE);
+			operand1Ptr->integer = 0;
+			}
+		else if (op == TKN_AND) {
 			operand1Ptr->integer = operand1Ptr->integer && operand2Ptr->integer;
 			resultTypePtr = BooleanTypePtr;
 			}
@@ -537,9 +544,19 @@ TypePtr execExpression (void) {
 			}
 			}
 		else if (relInputsValid && (resultTypePtr->form == FRM_ARRAY) && (resultTypePtr->info.array.elementTypePtr == CharTypePtr)) {
-			//----------------------------------------
-			// Strings. For now, always return true...
-			result = true;
+			const auto count = resultTypePtr->info.array.elementCount;
+			if (type2Ptr && type2Ptr->form == FRM_ARRAY && type2Ptr->info.array.elementTypePtr == CharTypePtr &&
+				count > 0 && count == type2Ptr->info.array.elementCount && operand1Ptr->address && operand2Ptr->address) {
+				const int cmp = strncmp(operand1Ptr->address, operand2Ptr->address, static_cast<size_t>(count));
+				switch (op) {
+					case TKN_EQUALEQUAL: result = cmp == 0; break;
+					case TKN_NE: result = cmp != 0; break;
+					case TKN_LT: result = cmp < 0; break;
+					case TKN_GT: result = cmp > 0; break;
+					case TKN_LE: result = cmp <= 0; break;
+					case TKN_GE: result = cmp >= 0; break;
+				}
+			}
 			}
 		else if (relInputsValid && ((resultTypePtr == RealTypePtr) || (type2Ptr == RealTypePtr))) {
 			promoteOperandsToReal(operand1Ptr, resultTypePtr, operand2Ptr, type2Ptr);

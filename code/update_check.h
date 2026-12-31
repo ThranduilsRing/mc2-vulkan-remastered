@@ -72,6 +72,8 @@ struct Resume {
     bool complete = false;   // already whole: only check it
 };
 Resume resumeFrom(std::uint64_t have, std::uint64_t want);
+// A query that failed for another reason than "no such file" says nothing about the file: it is kept, never removed or truncated.
+inline bool queryFoundNothing(const std::error_code& ec) { return !ec || ec == std::errc::no_such_file_or_directory; }
 // The first byte of a "Content-Range: bytes N-M/T" header line; nullopt for any other line. A 206 that does not start where we asked is refused.
 std::optional<long long> contentRangeStart(std::string_view line);
 // The answer to a request from `from`: append (206), start again from zero (200), already whole (416 with from == want), or refuse.
@@ -92,6 +94,9 @@ std::string hexDigest(const std::uint8_t* digest, std::size_t n);
 // The SHA-256 of a file (save::Sha256 stream), lower-case hex; empty when it cannot be read or `cancel` was set.
 // `progress`, when given, counts the bytes read so far.
 std::string fileSha256(const std::filesystem::path& path, const std::atomic<bool>* cancel = nullptr, std::atomic<std::uint64_t>* progress = nullptr);
+
+// A whole small file, nullopt when it cannot be opened, sized or read to its full length (a local I/O failure, not damaged content).
+std::optional<std::string> readWholeFile(const std::filesystem::path& path);
 
 // <game>/.mc2-update/state.txt as the helpers write it: one word, then a reason line.
 struct State {

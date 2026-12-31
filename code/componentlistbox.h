@@ -94,6 +94,7 @@ class ComponentListItem : public aListItem
 		ComponentIcon icon;
 		aRect		iconOutline;
 		aRect		outline;
+		aRect		warningPlate;
 		aText		disabledText;
 
 		aAnimGroup	animations[COMP_ANIMATION_COUNT];

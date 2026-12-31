@@ -563,6 +563,7 @@ long Building::updateAnimations (void)
 			long animState = appearance->getCurrentGestureId();
 			if (!refitBuddyWID)	//We're repairing no one.
 			{
+				appearance->stopActivity();
 				switch (animState)
 				{
 					case -1:		//NOT UPDATED YET. SWITCH TO ZERO

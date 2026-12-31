@@ -610,6 +610,7 @@ void ControlGui::extractHudSnapshot()
     }
     hud.objectiveStatus = resultsStatus(objective_script_bridge::missionIsScriptHeld(), hud.ended,
         hud.ended && mission->terminationResult > mis_PLAYER_DRAW, hud.objectiveStatus);
+    hud.objectiveStatus = endedStatus(hud.ended && !MPlayer, hud.ended ? static_cast<int>(mission->terminationResult) : 0, hud.objectiveStatus);
     tacMap.extractHudBlips();
     if (infoWnd) infoWnd->extractHudSnapshot();
 }
@@ -845,13 +846,14 @@ void ControlGui::render( bool bPaused )
 			float fTime = static_cast<float>(mc2::render_view::hud().timeLimit) - mc2::render_view::clock().scenarioTime;
 			int time = static_cast<int>(fTime);
 	
-			if ( time <= 120  && !twoMinWarningPlayed )
+			if ( time > 30 && time <= 120 && !twoMinWarningPlayed )
 			{
 				twoMinWarningPlayed = true;
 				soundSystem->playBettySample( BETTY_TWO_MIN_LEFT );
 			}
 			else if ( time <= 30 && !thirtySecondWarningPlayed )
 			{
+				twoMinWarningPlayed = true;
 				thirtySecondWarningPlayed = true;
 				soundSystem->playBettySample( BETTY_THIRTY_LEFT );
 			}

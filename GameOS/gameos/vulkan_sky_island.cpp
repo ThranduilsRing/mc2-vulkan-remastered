@@ -22,6 +22,7 @@
 #include "vk_barrier_batch_vk.h"
 #include "vk_gpu_profile.h"   // VK-GPU-ZONES: MC2_VK_GPU_SCOPE
 #include "vulkan_sky_island.h"
+#include "vulkan_ground_last.h"
 #include "vk_pipeline_registry.h"
 #include "vk_hdri_source.h"
 #include "vk_shared_gbuffer_gate.h"
@@ -405,10 +406,7 @@ extern "C" int mc2_vk_sky_island_run(int w, int h) {
     const VkPipeline pipe = s->pipe.get();
     const VkPipelineLayout playout = s->playout.get();
     const VkDescriptorSet set = s->set;
-    auto record = [pc, dctx, colorView, depthView, depthFmt, pipe, playout, set, w, h](VkCommandBuffer cb) -> bool {
-        VkCommandBufferBeginInfo bi{};
-        bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO; bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-        if (vkBeginCommandBuffer(cb, &bi) != VK_SUCCESS) return false;
+    auto draw = [pc, dctx, colorView, depthView, depthFmt, pipe, playout, set, w, h](VkCommandBuffer cb) {
         MC2_VK_GPU_SCOPE(gpuScope, cb, "VKIsl.Sky");
         mc2vk::dynrender::sceneLoadBarrier(*dctx, cb);
         mc2vk::dynrender::beginLoad(*dctx, cb, static_cast<uint32_t>(w), static_cast<uint32_t>(h), 1, &colorView, depthView, depthFmt);
@@ -421,7 +419,14 @@ extern "C" int mc2_vk_sky_island_run(int w, int h) {
         vkCmdPushConstants(cb, playout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
         mc2::battlebench::add(mc2::battlebench::DrawSky), vkCmdDraw(cb, 3, 1, 0, 0);
         mc2vk::dynrender::end(*dctx, cb);
-        gpuScope.end();
+    };
+    // MC2_GROUND_LAST: while the ground's colour waits, the sky waits behind it (it only fills pixels nothing wrote depth to).
+    if (mc2::ground_last::attach(draw)) { s->submitted[par] = rctx.tracker().now(); ++g_health.usedVulkan; return 1; }
+    auto record = [draw](VkCommandBuffer cb) -> bool {
+        VkCommandBufferBeginInfo bi{};
+        bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO; bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        if (vkBeginCommandBuffer(cb, &bi) != VK_SUCCESS) return false;
+        draw(cb);
         return vkEndCommandBuffer(cb) == VK_SUCCESS;
     };
     auto done = [s](bool ok) { if (!ok) { setFallback("record_failed"); s->disabled = true; } };

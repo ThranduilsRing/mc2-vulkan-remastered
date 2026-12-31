@@ -2,6 +2,7 @@
 // LogisticsVariant: the variant stat getters, component placement checks and lookups, save, and the LogisticsVehicle setup.
 // Declared in the class headers; shared names in logisticsvariant_internal.h.
 #include "logisticsvariant_internal.h"
+#include "logistics_ui_guards.h"
 #include <array>
 #include "component_rules.h"
 #include "classic_grid.h"
@@ -667,13 +668,9 @@ int	LogisticsVariant::getComponentLocation( LogisticsComponent* pComp, long& x, 
 int			LogisticsVariant::getOptimalRangeString(std::uint32_t& color) const
 {
 	float rangeDamage[3];
-
-	std::array<uint32_t, 3> rangeColors = {0xff6e7c00, 0xff005392,0xffa21600  };
-
-
 	memset( rangeDamage, 0, sizeof ( float ) * 3 );
 
-	color = rangeColors[0];		// written even when no weapon contributes (callers pass an uninitialised colour)
+	color = mc2::logistics_ui::kRangeColors[0];		// written even when no weapon contributes (callers pass an uninitialised colour)
 	float maxDamage = -1.f;
 
 	for ( int i = 0; i < componentCount; i++ )
@@ -695,7 +692,7 @@ int			LogisticsVariant::getOptimalRangeString(std::uint32_t& color) const
 	{
 		if ( rangeDamage[i] == maxDamage )
 		{
-			color = rangeColors[i];
+			color = mc2::logistics_ui::kRangeColors[i];
 			return IDS_HOTKEY1 + i;
 		}
 	}
@@ -705,7 +702,7 @@ int			LogisticsVariant::getOptimalRangeString(std::uint32_t& color) const
 	
 }
 
-bool		LogisticsVariant::allComponentsAvailable() const
+bool		LogisticsVariant::allComponentsAvailable( bool weaponsCovered ) const
 {
 
 	// 06/05/01 hack, we wan't to hide this atlas for the whole game.
@@ -714,7 +711,7 @@ bool		LogisticsVariant::allComponentsAvailable() const
 
 	for ( int i = 0; i < componentCount; i++ )
 	{
-		if ( !components[i].component->isAvailable() )
+		if ( !components[i].component->isAvailable() && !( weaponsCovered && components[i].component->isWeapon() ) )
 			return false;
 	}
 

@@ -2386,7 +2386,7 @@ GuiButton {
     controlModel = "composite_hit_art_text_v1"
     linkedLayers = "hit,art,text"
     editMode = "linked_control_with_independent_text"
-    textRect = "33,550,85,30"
+    textRect = "19,550,99,30"
     textRectMode = "explicit_legacy"
     textLegacyId = 27101
     textKey = "legacy.mc2res.27101"
@@ -2531,7 +2531,7 @@ GuiButton {
     controlModel = "composite_hit_art_text_v1"
     linkedLayers = "hit,art,text"
     editMode = "linked_control_with_independent_text"
-    textRect = "680,550,85,30"
+    textRect = "680,550,100,30"
     textRectMode = "explicit_legacy"
     textLegacyId = 27100
     textKey = "legacy.mc2res.27100"
@@ -2598,6 +2598,12 @@ GuiButton {
     uvDisabledX = 0
     uvDisabledY = 59
     legacyDisabledColor = 0xff373737
+    legacyDisabledAnimationTimeStamps = 2
+    legacyDisabledAnimationLoops = false
+    legacyDisabledAnimTime0 = 0.05
+    legacyDisabledAnimColor0 = 0xff888888
+    legacyDisabledAnimTime1 = 0.10
+    legacyDisabledAnimColor1 = 0xff888888
     legacyFontComment = "use AgencyFB17"
     fillColorArgb = "0x00000000"
     borderColorArgb = "0x00000000"
@@ -2776,9 +2782,9 @@ GuiButton {
     legacyDisabledAnimationTimeStamps = 2
     legacyDisabledAnimationLoops = false
     legacyDisabledAnimTime0 = 0.05
-    legacyDisabledAnimColor0 = 0xff373737
+    legacyDisabledAnimColor0 = 0xff888888
     legacyDisabledAnimTime1 = 0.10
-    legacyDisabledAnimColor1 = 0xff373737
+    legacyDisabledAnimColor1 = 0xff888888
 }
 
 GuiImage {
@@ -2930,9 +2936,9 @@ GuiButton {
     legacyDisabledAnimationTimeStamps = 2
     legacyDisabledAnimationLoops = false
     legacyDisabledAnimTime0 = 0.05
-    legacyDisabledAnimColor0 = 0xff373737
+    legacyDisabledAnimColor0 = 0xff888888
     legacyDisabledAnimTime1 = 0.10
-    legacyDisabledAnimColor1 = 0xff373737
+    legacyDisabledAnimColor1 = 0xff888888
 }
 
 GuiImage {
@@ -2991,7 +2997,7 @@ GuiButton {
     borderColorArgb = "0x00000000"
     pressedTextColorArgb = "0xffffffff"
     highlightTextColorArgb = "0xffffffff"
-    disabledTextColorArgb = "0xff5a6400"
+    disabledTextColorArgb = "0xff8c9e00"
     legacyId = 59
     legacyTextOutline = "TRUE"
     legacyAnimateBmp = 0
@@ -3028,7 +3034,7 @@ GuiButton {
     borderColorArgb = "0x00000000"
     pressedTextColorArgb = "0xffffffff"
     highlightTextColorArgb = "0xffffffff"
-    disabledTextColorArgb = "0xff5a6400"
+    disabledTextColorArgb = "0xff8c9e00"
     legacyId = 63
     legacyTextOutline = "TRUE"
     legacyAnimateBmp = 0
@@ -3109,7 +3115,7 @@ GuiButton {
     legacyFontComment = "use AgencyFB14"
     font = "Agency Regular"
     fontStyle = "Regular"
-    fontSize = 14
+    fontSize = 17
     bold = false
     italic = false
     textAlign = "center"
@@ -3304,9 +3310,9 @@ GuiButton {
     legacyDisabledAnimationTimeStamps = 2
     legacyDisabledAnimationLoops = false
     legacyDisabledAnimTime0 = 0.0
-    legacyDisabledAnimColor0 = 0xff373737
+    legacyDisabledAnimColor0 = 0xff888888
     legacyDisabledAnimTime1 = 0.5
-    legacyDisabledAnimColor1 = 0xff373737
+    legacyDisabledAnimColor1 = 0xff888888
 }
 
 GuiImage {
@@ -3484,9 +3490,9 @@ GuiButton {
     legacyDisabledAnimationTimeStamps = 2
     legacyDisabledAnimationLoops = false
     legacyDisabledAnimTime0 = 0.0
-    legacyDisabledAnimColor0 = 0xff373737
+    legacyDisabledAnimColor0 = 0xff888888
     legacyDisabledAnimTime1 = 0.5
-    legacyDisabledAnimColor1 = 0xff373737
+    legacyDisabledAnimColor1 = 0xff888888
 }
 
 GuiImage {
@@ -3565,13 +3571,13 @@ GuiText {
     layer = "text"
     aliasOverride = "'MECH BAY header"
     sourceControlType = "MechBayTextEntry0"
-    rect = "16,12,220,24"
+    rect = "18,12,402,26"
     legacyLocalRect = "16,12,220,24"
     legacyRectSource = "xywh"
     uiPackage = "default"
     rectModel = "legacy_imgui.modern_rect_v1"
     controlRect = "16,12,220,24"
-    textRect = "16,12,220,24"
+    textRect = "18,12,402,26"
     textRectMode = "control_rect_fallback"
     textLegacyId = 27115
     textKey = "legacy.mc2res.27115"
@@ -3582,7 +3588,7 @@ GuiText {
     legacyFontId = 27116
     font = "Agency Regular"
     fontStyle = "Regular"
-    fontSize = 14
+    fontSize = 17
     bold = false
     italic = false
     textAlign = "left"
@@ -3602,13 +3608,13 @@ GuiText {
     layer = "text"
     aliasOverride = "cbills text"
     sourceControlType = "MechBayTextEntry1"
-    rect = "367,12,220,24"
+    rect = "482,12,106,26"
     legacyLocalRect = "587,12,220,24"
     legacyRectSource = "xywh"
     uiPackage = "default"
     rectModel = "legacy_imgui.modern_rect_v1"
     controlRect = "367,12,220,24"
-    textRect = "367,12,220,24"
+    textRect = "482,12,106,26"
     textRectMode = "control_rect_fallback"
     textLegacyId = 0
     visible = false
@@ -3620,7 +3626,7 @@ GuiText {
     legacyFontId = 27121
     font = "Agency Regular"
     fontStyle = "Regular"
-    fontSize = 14
+    fontSize = 17
     bold = false
     italic = false
     textAlign = "right"
@@ -3753,13 +3759,13 @@ GuiText {
     layer = "text"
     aliasOverride = "CURRENT: team weight header"
     sourceControlType = "MechBayTextEntry5"
-    rect = "419,167,140,12"
-    legacyLocalRect = "419,167,140,12"
+    rect = "419,169,130,12"
+    legacyLocalRect = "419,169,130,12"
     legacyRectSource = "xywh"
     uiPackage = "default"
     rectModel = "legacy_imgui.modern_rect_v1"
-    controlRect = "419,167,140,12"
-    textRect = "419,167,140,12"
+    controlRect = "419,169,130,12"
+    textRect = "419,169,130,12"
     textRectMode = "control_rect_fallback"
     textLegacyId = 27124
     textKey = "legacy.mc2res.27124"
@@ -3776,8 +3782,8 @@ GuiText {
     textAlign = "left"
     textAnchor = "upper_left"
     wrapText = false
-    colorArgb = "0xff4b5500"
-    legacyColor = 0xff4B5500
+    colorArgb = "0xffc8e100"
+    legacyColor = 0xffC8E100
     borderColorArgb = "0x00000000"
 }
 
@@ -3790,13 +3796,13 @@ GuiText {
     layer = "text"
     aliasOverride = "###/### team weight readout"
     sourceControlType = "MechBayTextEntry6"
-    rect = "419,176,140,14"
-    legacyLocalRect = "419,176,140,14"
+    rect = "419,178,130,14"
+    legacyLocalRect = "419,178,130,14"
     legacyRectSource = "xywh"
     uiPackage = "default"
     rectModel = "legacy_imgui.modern_rect_v1"
-    controlRect = "419,176,140,14"
-    textRect = "419,176,140,14"
+    controlRect = "419,178,130,14"
+    textRect = "419,178,130,14"
     textRectMode = "control_rect_fallback"
     textLegacyId = 0
     visible = false

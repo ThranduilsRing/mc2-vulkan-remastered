@@ -83,9 +83,7 @@ void ControlGui::updateVehicleTab(int mouseX, int mouseY, bool bLOS )
 					&& !userInput->wasLeftDrag() 
 					&& !(vehicleButtons[i].state & ControlButton::PRESSED) )
 				{
-					{
-						handleVehicleClick( vehicleButtons[i].ID );
-					}
+					handleVehicleClick( vehicleButtons[i].ID );
 				}
 		
 				long lastX = mouseX - userInput->getMouseXDelta();
@@ -103,7 +101,7 @@ void ControlGui::updateVehicleTab(int mouseX, int mouseY, bool bLOS )
 			{
 				vehicleButtons[i].disable( true );
 			}
-			else if ( ( addingArtillery || addingVehicle || addingSalvage ) && !( vehicleButtons[i].state & ControlButton::PRESSED ) )
+			else if ( ( addingArtillery || addingVehicle || addingSalvage || paintingMyVtol ) && !( vehicleButtons[i].state & ControlButton::PRESSED ) )
 				vehicleButtons[i].disable( true );
 			else
 				vehicleButtons[i].disable( false );
@@ -179,6 +177,29 @@ void ControlGui::renderVehicleTab()
 
 	const bool page2Showing = !supportPage2.empty();   // the cells are drawn by renderSupportPage2
 	const mc2::StrikeCounts& strikes = LogisticsData::instance->strikes;
+	static long s_labelHeader[LAST_VEHICLE] = {};
+	static long s_labelScreen = -1;
+	static char s_label[LAST_VEHICLE][32] = {};
+	static long s_labelWidth[LAST_VEHICLE] = {};
+	if ( s_labelScreen != Environment.screenWidth )
+	{
+		s_labelScreen = Environment.screenWidth;
+		for ( auto& id : s_labelHeader ) id = 0;
+	}
+	auto labelFor = [&]( int i ) -> const char*
+	{
+		// Short names come from the text table so a translation can change them; the small strike wears the airstrike name.
+		const long id = i <= IDS_SUPPORT_NAME_SALVAGE - IDS_SUPPORT_NAME_AIRSTRIKE ? IDS_SUPPORT_NAME_AIRSTRIKE + ( strikes.on && i == 1 ? 0 : i ) : 0;
+		if ( id != s_labelHeader[i] )
+		{
+			s_label[i][0] = 0;
+			if ( id ) cLoadString( id, s_label[i], sizeof( s_label[i] ) );
+			s_labelWidth[i] =static_cast<long>( vehicleFont.width( s_label[i] ) );
+			s_labelHeader[i] = id;
+		}
+		return s_label[i];
+	};
+	const long fontH = static_cast<long>( vehicleFont.height() );
 	for ( int i = 0; i < LAST_VEHICLE && !page2Showing; i++ )
 	{
 		if ( !strikes.shows( i ) )
@@ -215,6 +236,16 @@ void ControlGui::renderVehicleTab()
 			long top = float2long(vehicleButtons[i].location[2].y + textSkip());
 			long right = float2long(vehicleButtons[i].location[2].x);
 			long bottom = float2long(vehicleButtons[i].location[2].y + 30 + textSkip());
+			const char* label = labelFor( i );
+			const long nameW = ( right - left ) * 3 / 2;	// the picture columns are about 1.5 pictures apart
+			if ( label[0] && mc2gui::supportNameReadable( static_cast<int>( nameW ), static_cast<int>( s_labelWidth[i] ), static_cast<int>( fontH ) ) )
+			{
+				// The name hugs the picture and the price follows it, so the price stays clear of the next row's pictures.
+				const long skip = float2long( textSkip() );
+				vehicleFont.render( label, left - ( nameW - ( right - left ) ) / 2, top - skip, nameW, fontH + 2, color, 0, 2 );
+				top += fontH - skip;
+				bottom += fontH - skip;
+			}
 
 			// PERF-03.4: format the cost label only when the number changes (draw below is per frame).
 			static mc2gui::CostTextCache<64> s_costText;
@@ -223,7 +254,9 @@ void ControlGui::renderVehicleTab()
 			} );
 			if ( strikes.on )
 				std::snprintf( costText = buffer, sizeof(buffer), "%s %ld", strikes.label( i ), strikes.left[i] );
-			vehicleFont.render( costText, left, top, right - left, bottom - top, color, 0, 2 );
+			// The price gets the same wider box as the name: a five-digit price in the picture's own width was shrunk to fit.
+			const long boxW = std::max( right - left, nameW );
+			vehicleFont.render( costText, left - ( boxW - ( right - left ) ) / 2, top, boxW, bottom - top, color, 0, 2 );
 		}
 	}
 
@@ -242,7 +275,7 @@ void ControlGui::renderVehicleTab()
 	const auto drawRp = [&] {
 		// The tactical map and support tab share the same panel interior.
 		const auto& panel = rectInfos[0].rect;
-		const long right = panel.right - 2;
+		const long right = panel.right - 8;	// clear of the frame, six digits included
 		if ( char* value = std::strstr( originalStr, "%ld" ) )
 		{
 			while ( value > originalStr && value[-1] == ' ' &&
@@ -255,8 +288,10 @@ void ControlGui::renderVehicleTab()
 		}
 		gos_TextSetAttributes( vehicleFont.getTempHandle(), 0xff5c96c2,
 			vehicleFont.getSize(), false, true, false, false );
-		gos_TextSetPosition( left, top );
-		gos_TextSetRegion( left, top, right, panel.bottom );
+		// With the spaces gone a six-digit balance still runs on: start further left rather than cut it.
+		const long x0 = std::min( left, std::max( static_cast<long>( panel.left ) + 2, right - static_cast<long>( vehicleFont.width( buffer ) ) ) );
+		gos_TextSetPosition( x0, top );
+		gos_TextSetRegion( x0, top, right, panel.bottom );
 		gos_TextDrawSingleLine( buffer );
 	};
 
@@ -316,6 +351,9 @@ void ControlGui::handleVehicleClick( int ID )
 		return;
 	}
 
+	if ( ID != STOP_VEHICLE && ( getButton( ID )->state & ControlButton::PRESSED ) )
+		return;   // a purchase already waits on this button: a second click would charge twice and the record holds one price
+
 	if ((ID == STOP_VEHICLE) && paintingMyVtol)
 	{
 		//You cannot stop it once the VTOL is in flight, no matter what the button looks like.
@@ -326,8 +364,6 @@ void ControlGui::handleVehicleClick( int ID )
 	int oldID = -1;
 	for ( int i = 0; i < LAST_VEHICLE; i++ )
 	{
-		if ( vehicleButtons[i].state & ControlButton::PRESSED )
-			oldID = vehicleButtons[i].ID;
 		if ( vehicleButtons[i].ID != ID )
 			vehicleButtons[i].disable( 1 );
 		else 
@@ -340,6 +376,7 @@ void ControlGui::handleVehicleClick( int ID )
 				if ( strikes.on )
 					--strikes.left[i];
 				LogisticsData::instance->decrementResourcePoints( cost );
+				mc2::charge( paid, cost, strikes.on ? i : -1 );
 				if (MPlayer) {
 					glm::vec3 pos;
 					MPlayer->sendReinforcement(-cost, 0, "noname", MPlayer->commanderID, pos, 6);
@@ -374,7 +411,10 @@ void ControlGui::handleVehicleClick( int ID )
 			getButton( INFO_COMMAND )->press( 0 );
 			break;
 		case STOP_VEHICLE:
+		{
 			addingArtillery = addingVehicle = addingSalvage = false;
+			if ( paid.strikeButton >= 0 )
+				oldID = vehicleButtons[paid.strikeButton].ID;
 			for ( int i = 0; i <= LAST_VEHICLE - 2; i++ )
 			{
 				if ( LogisticsData::instance->strikes.affords( i, vehicleCosts[i], LogisticsData::instance->getResourcePoints() )
@@ -386,12 +426,13 @@ void ControlGui::handleVehicleClick( int ID )
 			}
 
 			
-			if ( oldID != -1 )
+			// The refund is what the record says was paid, never what the buttons look like.
+			const mc2::PendingSupport refund = mc2::takeRefund( paid );
+			if ( refund.strikeButton >= 0 || refund.points > 0 )
 			{
-				auto& strikes = LogisticsData::instance->strikes;
-				if ( strikes.on )
-					++strikes.left[oldID - LARGE_AIRSTRIKE];
-				int cost = strikes.on ? 0 : vehicleCosts[oldID - LARGE_AIRSTRIKE];
+				const int cost = static_cast<int>( refund.points );
+				if ( refund.strikeButton >= 0 )
+					++LogisticsData::instance->strikes.left[refund.strikeButton];
 				LogisticsData::instance->addResourcePoints( cost );
 
 				if ( MPlayer )
@@ -407,12 +448,12 @@ void ControlGui::handleVehicleClick( int ID )
 				}
 			}
 			
-			if ( const long refund = mc2::callin::cancel( page2Selected, supportPage2.size(), [&]( size_t i ) { return static_cast<long>( supportPage2[i].cost ); } ) )
-				LogisticsData::instance->addResourcePoints( refund );
+			mc2::callin::placed( page2Selected );
 
 			idToUnPress = ID;
 
 			break;
+		}
 		default:
 		//	gosASSERT( 0 );
 			break;
@@ -432,6 +473,15 @@ void ControlGui::unPressAllVehicleButtons()
 	addingVehicle = 0;
 	addingSalvage = 0;
 	mc2::callin::placed( page2Selected );   // placed (its cost stays spent)
+	mc2::dispatched( paid );
+}
+
+mc2::PendingSupport ControlGui::pendingSupport( bool craftInFlight )
+{
+	if ( !LogisticsData::instance )
+		return {};
+	// The adding flags stay set while the craft flies (the departure clears them): a flying craft is bought and placed, nothing to give back.
+	return mc2::pendingSupport( paid, addingArtillery || addingVehicle || addingSalvage, craftInFlight );
 }
 
 void ControlGui::disableAllVehicleButtons()
@@ -517,7 +567,7 @@ bool ControlGui::getGuardTower()
 
 void ControlGui::renderHelpText()
 {
-	if ( helpTextID )
+	if ( helpTextID && !mc2::render_view::hud().ended )   // at mission end the cursor help ("click terrain to move") goes away
 	{
 		char buffer[1024];
 		// EQUIP-ADD-UI-NAME-1 (S3): ADD-filled component help ids have no
@@ -650,10 +700,7 @@ void ControlGui::setVehicleCommand( bool bSet )
 			for ( int i = 0; i < pTeam->getRosterSize(); ++i )
 			{
 				Mover* pMover = static_cast<Mover*>(pTeam->getMover( i ));
-				if ( !commanderIsHome(pMover->getCommander()) )
-					continue;
-				bool bGuardTower = ( pMover->maxMoveSpeed ? 0 : 1 );
-				if ( bGuardTower )
+				if ( pMover && pMover->isSelected() && pMover->isGuardTower() && commanderIsHome(pMover->getCommander()) )
 				{
 					pMover->suppressionFire = bSet;
 
@@ -804,7 +851,7 @@ void ControlGui::updateSupportPage2( int mouseX, int mouseY )
 		return;
 
 	long maxUnits = MAX_ICONS;
-	const bool busy = addingArtillery || addingVehicle || addingSalvage;
+	const bool busy = addingArtillery || addingVehicle || addingSalvage || paintingMyVtol;
 	const int count = static_cast<int>( supportPage2.size() );
 	const int split = mc2::callin::firstPageEnd( count );
 	const int first = page2Active ? split : 0;
@@ -831,6 +878,7 @@ void ControlGui::updateSupportPage2( int mouseX, int mouseY )
 		{
 			LogisticsData::instance->decrementResourcePoints( supportPage2[i].cost );
 			mc2::callin::select( page2Selected, i );
+				mc2::charge( paid, static_cast<long>( supportPage2[i].cost ), -1 );
 			addingVehicle = true;   // the same placement flow as the stock vehicle supports
 			getButton( INFO_COMMAND )->press( 0 );
 			soundSystem->playDigitalSample( LOG_SELECT );
@@ -875,7 +923,7 @@ void ControlGui::renderSupportPage2()
 	const int split = mc2::callin::firstPageEnd( count );
 	const int first = page2Active ? split : 0;
 	const int cancel = page2Active ? count : split;
-	const bool busy = addingArtillery || addingVehicle || addingSalvage;
+	const bool busy = addingArtillery || addingVehicle || addingSalvage || paintingMyVtol;
 	for ( int i = first; i < cancel; ++i )
 	{
 		const auto& e = supportPage2[i];
@@ -884,7 +932,7 @@ void ControlGui::renderSupportPage2()
 		else
 			mc2::fmt::to_buf( buffer, "{:d}", mc2::fmt::as_i32( e.cost ) );
 		const bool picked = page2Selected == i;
-		const bool on = picked || ( !busy && e.cost <= rp );
+		const bool on = picked || ( !busy && e.cost <= rp && forceGroupBar.getIconCount() < MAX_ICONS );
 		cell( page2CellRect( i - first ), e.label, buffer, picked ? 0xffffffff : on ? 0xff5c96c2 : 0xff7f7f7f, picked ? 0xffffffff : 0xff005392 );
 	}
 	cell( page2CellRect( cancel - first ), "CANCEL", {}, page2Selected >= 0 ? 0xff5c96c2 : 0xff7f7f7f, 0xff005392 );

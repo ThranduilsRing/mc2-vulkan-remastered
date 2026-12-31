@@ -69,9 +69,8 @@ bool parseVarVerb(mc2::czstring verbStr, char outKey[32], char outValue[32], uin
     if (!keyEnd)
         return false;
     size_t keyLen = static_cast<size_t>((keyEnd - keyStart));
-    if (keyLen == 0)
+    if (keyLen == 0 || keyLen > 31)
         return false;
-    keyLen = std::min<decltype(keyLen)>(keyLen, 31);
     std::strncpy(outKey, keyStart, keyLen);
     outKey[keyLen] = '\0';
 

@@ -75,6 +75,9 @@ class TG_TypeMultiShape
 		long DecodeStockBinary(std::string_view fileName);
 		long DecodeStockASE(std::string_view fileName, bool forceMakeBinary, Microsoft::Xna::Arm::IProviderEngine* armProvider);
 		mc2::content::Asset ExtractContentIR();
+	public:
+		float				treeScale = 1.0f;		// drawing only: a tree model standing in for another kind (mclib/bdactor_type.cpp)
+	protected:
 		int					numTG_TypeShapes;		//Number of nodes in listOfTypeShapes
 		int					numTextures;			//Number of entries in listOfTextures
 		TG_TypeNodePtr		*listOfTypeShapes;		//Memory holding all TG_TypeNodes and TypeShapes

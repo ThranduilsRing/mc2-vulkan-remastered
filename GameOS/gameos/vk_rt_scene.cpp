@@ -277,6 +277,7 @@ public:
     uint32_t moverProbe = 0;                        // MC2_VK_RT_SELFTEST: 0 pending, 1 victim despawned, 2 done
     uint32_t moverTlasFailed = 0;                   // frame TLAS build failures (first three logged)
     uint64_t moverTlasFrame = ~0ull;
+    uint64_t moverMaskFrame = ~0ull;   // the frame recordMovers last built or kept the movers TLAS (the sun mask's boxes are of it)
     uint64_t moverProbeFrame = 0;
     uint32_t victimKey = 0, victimIndex = 0;
     float victimAnchor[3] = {};
@@ -288,7 +289,8 @@ public:
     AccelStructure tlas;
     std::vector<GpuStaticPropInstance> instances;   // the registry snapshot the records point into
     std::vector<uint32_t> objectIds;                // per instance
-    uint64_t propVbo = 0, propGen = kNone, propGenFailed = kNone;
+    uint64_t propVbo = 0, propGen = kNone;
+    std::chrono::steady_clock::time_point propRetry{};
     uint64_t propNeedFailed = 0;                    // bytes the last refused prop build asked for: no retry until the budget has that much room
     bool propBackoffLogged = false;
     bool warmSkip = false;                          // the warm (camera-move LOD) types were given up for this map: a build with them did not fit
@@ -1296,7 +1298,7 @@ bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ) {
     // The mover mask (mover_sun_mask.h): only for this frame's movers TLAS the boxes were made from, with a mover in it and a sun the shader will match; else every bit set (every ray traces).
     float sunNow[4]{};
     const bool sunRead = s.moverTlas && !s.moverTlasDirty && s.moverBoxesOk && s.moverLive != 0 && readMoverShadowSun(sunNow);
-    const bool maskOk = moverMaskReady(static_cast<bool>(s.moverTlas), s.moverTlasDirty, s.moverBoxesOk, s.moverLive, sunRead, s.moverTlasFrame, frame);
+    const bool maskOk = moverMaskReady(static_cast<bool>(s.moverTlas), s.moverTlasDirty, s.moverBoxesOk, s.moverLive, sunRead, s.moverMaskFrame, frame);
     if (maskOk) {
         if (const auto* store = gos_TerrainFieldStore(); store && store->heightVersion() != s.groundVersion) {
             s.groundVersion = store->heightVersion();
@@ -1741,20 +1743,19 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
 }
 
 // Terrain classes (MC2_TERRAIN_LEAN). Each caster box grows by the ray reach (512, or less when it is lower) in every direction.
-bool sunReachRects(float floorZ, std::vector<std::array<float, 4>>& statics, std::vector<std::array<float, 4>>& movers) {
-    statics.clear();
-    movers.clear();
-    if (!State::exists()) return false;   // no ray scene: the raster mover map casts the mech shadows and its casters are not listed here
-    State& s = State::instance();
-    if (!s.tlas) return false;
-    float sun[4]{};
-    if (!readMoverShadowSun(sun)) return false;
-    const float len = std::sqrt(sun[0] * sun[0] + sun[1] * sun[1] + sun[2] * sun[2]);
-    const float rise = len > 0.0f ? sun[2] / len - std::abs(sun[3]) : 0.0f;
-    if (!(rise > 0.01f)) return false;
-    const auto add = [&](std::vector<std::array<float, 4>>& out, float x0, float y0, float x1, float y1, float zTop) {
-        out.push_back(vk_terrain_detail::lean::reachRect(x0, y0, x1, y1, zTop, floorZ, rise));
-    };
+// The static half is walked once per published static TLAS: thousands of instances, too slow for every frame.
+namespace {
+uint64_t g_casterSet = 1;   // changes with s.staticInst (and with it s.sunCasterBounds, which only a publish changes)
+struct StaticReach {
+    uint64_t set = 0, version = 0;
+    std::array<float, 5> at{};   // floor and sun
+    bool ok = false;
+    std::vector<std::array<float, 4>> statics, next;
+};
+StaticReach g_reach;
+}  // namespace
+
+static bool buildStaticReach(const State& s, float floorZ, float rise, std::vector<std::array<float, 4>>& statics) {
     for (const auto& instance : s.staticInst) {
         if (!(instance.mask & (kMaskSunProp | kMaskCutout | kMaskTree))) continue;
         const auto it = s.sunCasterBounds.find(instance.accelerationStructureReference);
@@ -1771,8 +1772,37 @@ bool sunReachRects(float floorZ, std::vector<std::array<float, 4>>& statics, std
             }
         }
         if (!std::isfinite(lo[0] + lo[1] + hi[0] + hi[1] + hi[2])) return false;
-        add(statics, lo[0], lo[1], hi[0], hi[1], hi[2]);
+        statics.push_back(vk_terrain_detail::lean::reachRect(lo[0], lo[1], hi[0], hi[1], hi[2], floorZ, rise));
     }
+    return true;
+}
+
+bool sunReachRects(float floorZ, SunCasterReach& casters, std::vector<std::array<float, 4>>& movers) {
+    static const std::vector<std::array<float, 4>> kNone4;
+    casters = {&kNone4, 0};
+    movers.clear();
+    if (!State::exists()) return false;   // no ray scene: the raster mover map casts the mech shadows and its casters are not listed here
+    State& s = State::instance();
+    if (!s.tlas) return false;
+    float sun[4]{};
+    if (!readMoverShadowSun(sun)) return false;
+    const float len = std::sqrt(sun[0] * sun[0] + sun[1] * sun[1] + sun[2] * sun[2]);
+    const float rise = len > 0.0f ? sun[2] / len - std::abs(sun[3]) : 0.0f;
+    if (!(rise > 0.01f)) return false;
+    const std::array<float, 5> at{floorZ, sun[0], sun[1], sun[2], sun[3]};
+    StaticReach& r = g_reach;
+    if (r.set != g_casterSet || r.at != at) {
+        r.set = g_casterSet;
+        r.at = at;
+        r.next.clear();
+        r.ok = buildStaticReach(s, floorZ, rise, r.next);
+        if (!r.version || r.next != r.statics) {
+            r.statics.swap(r.next);
+            ++r.version;
+        }
+    }
+    casters = {&r.statics, r.version};
+    if (!r.ok) return false;
     if (s.moverTlasDirty && s.instStage.empty() && s.moverLive != 0) return false;
     // Casters that only the raster mover map draws (sway props, types without a BLAS, movers without one) have no box here: unknown.
     if (s.liveSway != 0 || s.liveNoBlas != 0 || !s.moverBoxesOk) return false;
@@ -1782,7 +1812,8 @@ bool sunReachRects(float floorZ, std::vector<std::array<float, 4>>& statics, std
         float half[3];
         for (int axis = 0; axis < 3; ++axis) half[axis] = std::abs(b.ax[0][axis]) + std::abs(b.ax[1][axis]) + std::abs(b.ax[2][axis]);
         if (!std::isfinite(b.c[0] + b.c[1] + b.c[2] + half[0] + half[1] + half[2])) return false;
-        add(movers, b.c[0] - half[0], b.c[1] - half[1], b.c[0] + half[0], b.c[1] + half[1], b.c[2] + half[2]);
+        movers.push_back(vk_terrain_detail::lean::reachRect(b.c[0] - half[0], b.c[1] - half[1], b.c[0] + half[0], b.c[1] + half[1], b.c[2] + half[2], floorZ, rise,
+                                                           2048.0f));   // a mover ray is longer (kSunMoverRayReach)
     }
     return true;
 }
@@ -1863,6 +1894,7 @@ void noteTerrain(const TerrainSource& t) {
     s.sunBake.published = std::chrono::steady_clock::now();
     if (s.moverTlas) ctx->retire(std::move(s.moverTlas));   // it references the replaced BLASes; the next mover frame rebuilds it
     s.staticInst = std::move(s.pendingInst);
+    ++g_casterSet;
     s.treesPresent = std::any_of(s.staticInst.begin(), s.staticInst.end(), [](const auto& inst) { return (inst.mask & kMaskTree) != 0; });
     s.treeTopDirty = true;
     s.moverTlasDirty = true;
@@ -1903,6 +1935,12 @@ void noteTerrain(const TerrainSource& t) {
     probeMaterials(*ctx, s);
 }
 
+static bool propsDue(const State& s, uint64_t gen) {
+    if (gen == s.propGen && s.liveTypesWanted.empty()) return false;
+    return (s.propRetry == std::chrono::steady_clock::time_point{} || std::chrono::steady_clock::now() >= s.propRetry) &&
+           (!s.propNeedFailed || mc2vk::infra::headroom() >= s.propNeedFailed);
+}
+
 static void updatePropsNow(uint64_t propVbo) {
     if (!demanded()) return;
     VulkanContext* ctx = rayContext();
@@ -1913,13 +1951,8 @@ static void updatePropsNow(uint64_t propVbo) {
         s.propVbo = propVbo;
     }
     const uint64_t gen = GpuStaticPropRegistry::getRtPropGeneration();
-    if ((gen == s.propGen || gen == s.propGenFailed) && s.liveTypesWanted.empty()) {
+    if (!propsDue(s, gen)) {
         if (!s.frameCmd) probeMaterials(*ctx, s);   // frame builds must be submitted before a blocking diagnostic trace
-        return;
-    }
-    // After a refusal, a registry change alone does not rebuild every BLAS (a hitch per change): wait for the room the refused build needed.
-    if (s.propNeedFailed != 0 && mc2vk::infra::headroom() < s.propNeedFailed) {
-        s.propGenFailed = gen;
         return;
     }
     Mc2ShadowGeomFeed feed{};
@@ -1989,7 +2022,8 @@ static void updatePropsNow(uint64_t propVbo) {
     if (!updateNeeded(s.propGen != kNone, !types.empty() || !sameInstances)) {
         s.liveTypesWanted.clear();   // every wanted type was already tried or lies outside the feed
         s.propGen = gen;   // registry light/fog writes are irrelevant to RT
-        s.propGenFailed = kNone;
+        s.propRetry = {};
+        s.propNeedFailed = 0;
         if (!s.frameCmd) probeMaterials(*ctx, s);
         return;
     }
@@ -2149,7 +2183,7 @@ static void updatePropsNow(uint64_t propVbo) {
     const uint64_t need = indices.size() * 4ull + newUv.size() * 4ull + indices.size() / 3 * 64ull;
     auto refuse = [&](std::string_view why) {
         s.propNeedFailed = need;
-        s.propGenFailed = gen;
+        s.propRetry = std::chrono::steady_clock::now() + std::chrono::seconds(1);
         if (!s.propBackoffLogged) {
             s.propBackoffLogged = true;
             MC2_EVENT(Vk, "VK_RT_SCENE", 1, "prop build refused ({}) need={} headroom={} physical_budget={} types={}; retried only once the budget has room",
@@ -2279,6 +2313,7 @@ static void updatePropsNow(uint64_t propVbo) {
     if (s.moverTlas)
         ctx->retire(std::move(s.moverTlas));
     s.staticInst = std::move(s.pendingInst);
+    ++g_casterSet;
     s.treesPresent = std::any_of(s.staticInst.begin(), s.staticInst.end(), [](const auto& inst) { return (inst.mask & kMaskTree) != 0; });
     {   // TT-0: what the tree instances are in the static TLAS (0x10 alone = swaying canopy, procedural leaf AABBs; 0x1C/0x14 = rigid trunks that the 0x0C ray also sees)
         uint32_t byMask[256] = {};
@@ -2347,7 +2382,7 @@ static void updatePropsNow(uint64_t propVbo) {
     }
     s.treeTopDirty = true;
     s.propGen = gen;
-    s.propGenFailed = kNone;
+    s.propRetry = {};
     s.propNeedFailed = 0;
     if (!warm.empty()) s.warmDone = true;
     s.tlasInstances = count;
@@ -2367,7 +2402,7 @@ void updateProps(uint64_t propVbo) {
     if (!demanded() || !propVbo) return;
     State& s = State::instance();
     if (!deferPropBuild(s.propGen != kNone, propVbo == s.propVbo)) updatePropsNow(propVbo);
-    else if (const uint64_t gen = GpuStaticPropRegistry::getRtPropGeneration(); (gen != s.propGen && gen != s.propGenFailed) || !s.liveTypesWanted.empty())
+    else if (propsDue(s, GpuStaticPropRegistry::getRtPropGeneration()))
         s.queuedVbo = propVbo;
     else probeMaterials(*rayContext(), s);
 }
@@ -2378,7 +2413,7 @@ void recordFrame() {
     auto& ctx = *rayContext();
     State& s = State::instance();
     const uint64_t gen = GpuStaticPropRegistry::getRtPropGeneration();
-    if (((gen != s.propGen && gen != s.propGenFailed) || !s.liveTypesWanted.empty()) && s.propVbo) s.queuedVbo = s.propVbo;
+    if (s.propVbo && propsDue(s, gen)) s.queuedVbo = s.propVbo;
     if (!s.queuedVbo) return;
     const VkCommandBuffer cmd = ctx.acquireRecordCommandBuffer();
     VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
@@ -2414,6 +2449,7 @@ void invalidateProps() {
     mc2::movers::hiddenKeys().clear();
     mc2::movers::movedOffscreenKeys().clear();
     s.staticInst.clear();
+    ++g_casterSet;
     s.pendingInst.clear();
     s.sunCasterBounds.clear();
     s.treeTopDirty = true;
@@ -2430,7 +2466,8 @@ void invalidateProps() {
     s.instances.clear();
     s.objectIds.clear();
     s.propVbo = 0;
-    s.propGen = s.propGenFailed = kNone;
+    s.propGen = kNone;
+    s.propRetry = {};
     s.propNeedFailed = 0;
     s.propBackoffLogged = false;
     s.warmSkip = s.warmDone = false;
@@ -2662,6 +2699,7 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
     }
     if (!updateNeeded(static_cast<bool>(s.moverTlas), s.moverTlasDirty || !jobs.empty() || liveHash != s.liveHash)) {
         if (poseSkip && s.moverTlas && !s.moverTlasDirty) s.moverTlasFrame = frame;   // the retained TLAS is current for this frame (sunMoversReady)
+        if (s.moverTlas && !s.moverTlasDirty) s.moverMaskFrame = frame;   // kept, boxes and all: without this every ray traces while no mover is drawn
         logMoverLedger(*ctx, s, frame, s.moverLive);   // the retained TLAS: its instance count, live props included
         return;
     }
@@ -2769,7 +2807,7 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
                   instBase, s.moverTlas ? s.moverTlas.size() : 0, s.moverScratch.capacity());
     if (!ok && s.moverTlas) ctx->retire(std::move(s.moverTlas));   // never leave a TLAS whose build was not recorded this frame
     s.moverTlasDirty = !ok;
-    if (ok) s.moverTlasFrame = frame;
+    if (ok) s.moverTlasFrame = s.moverMaskFrame = frame;
     s.moverScratch.retireStale(*ctx);
     logMoverLedger(*ctx, s, frame, ok ? count : 0);
 }

@@ -46,6 +46,8 @@ static input::capture::PointerCapture g_pointer_capture;
 // internal-linkage symbol, which Clang/lld leave undefined (the Linux box link failed on it).
 extern SDL_Window* g_sdl_window;
 
+bool gos_RendererResizePending();   // gameosmain_internal.h
+
 namespace input
 {
 static bool s_imguiWantsMouse = false;
@@ -265,11 +267,13 @@ static std::optional<int> sdl2idx(int button) {
 }
 
 static capture::PadPointerKeep s_padKeep;   // the pad's menu pointer holds until the physical mouse moves
+static capture::PadPress press;
 
 void handleMouseMotion(const SDL_Event* event) {
     assert(event);
     const auto& motion = event->motion;
     s_padKeep.mouseMoved();
+    press.pending = false;
     g_mouse_info.x_ = motion.x;
     g_mouse_info.y_ = motion.y;
     // Every motion event of the frame counts; beginUpdateMouseState starts the next frame at zero.
@@ -306,7 +310,10 @@ void handleMouseWheel(const SDL_Event* event) {
     mi->wheel_hor_ += static_cast<float>(event->wheel.integer_x);
 }
 
+static int frameWidth, frameHeight;
 void beginUpdateMouseState() {
+    frameWidth = Environment.drawableWidth;
+    frameHeight = Environment.drawableHeight;
     g_mouse_info.rel_x_ = 0;
     g_mouse_info.rel_y_ = 0;
     g_mouse_info.wheel_vert_ = 0;
@@ -347,11 +354,11 @@ static float s_padWheelAcc = 0.0f;
 
 static void stepGamepad(MouseInfo* mi) {
     s_padSynth = gos::gamepad::Synth{};
-    if (g_script.active || !g_pointer_capture.focused) { gos::joystick::idle(); return; }
+    if (g_script.active || !g_pointer_capture.focused) { press = {}; gos::joystick::idle(); return; }
     gos::gamepad::poll();
     gos::joystick::poll();
     gos::gamepad::g_heldSource = gos::gamepad::firstSourceDown(gos::gamepad::state());
-    if (gos::gamepad::g_capturing) return;   // the options screen is waiting for a button: it is not game input
+    if (gos::gamepad::g_capturing) { press = {}; return; }
     const Uint64 now = SDL_GetTicks();
     const float dt = s_padLastTicks ? std::min(0.1f, static_cast<float>(now - s_padLastTicks) * 0.001f) : 0.0f;
     s_padLastTicks = now;
@@ -359,6 +366,13 @@ static void stepGamepad(MouseInfo* mi) {
     if (g_sdl_window) SDL_GetWindowSize(g_sdl_window, &winW, &winH);
     const float uiScale = winH > 0 ? static_cast<float>(winH) / 1080.0f : 1.0f;
     gos::gamepad::synthesize(gos::gamepad::state(), gos::visual_capture::gameOwnsCamera, uiScale, dt, &s_padSynth, gos::gamepad::g_bindings);
+    if (gos::visual_capture::gameOwnsCamera || !gos::gamepad::state().connected) press = {};
+    else {
+        s_padSynth.mouse[0] = press.sample(s_padSynth.mouse[0],
+            frameWidth != Environment.drawableWidth || frameHeight != Environment.drawableHeight || ::gos_RendererResizePending());
+        s_padSynth.any |= s_padSynth.mouse[0];
+        if (s_padSynth.cursorDx != 0.f || s_padSynth.cursorDy != 0.f || s_padSynth.mouse[0]) s_padKeep.padActed();
+    }
     if (!s_padSynth.any) return;
     mi->rel_x_ += s_padSynth.aimDx;
     mi->rel_y_ += s_padSynth.aimDy;
@@ -375,12 +389,13 @@ static void stepGamepad(MouseInfo* mi) {
     }
 }
 
+bool padOwnsPointer() {
+    return !g_script.active && !gos::visual_capture::gameOwnsCamera && s_padKeep.kept;
+}
+
 // The pad's menu pointer for the ImGui layer: true while the pad drives a menu cursor (never in pilot view).
 bool padPointerNorm(float* nx, float* ny, bool* down) {
-    if (g_script.active || gos::visual_capture::gameOwnsCamera || !g_sdl_window) return false;
-    const bool moved = s_padSynth.cursorDx != 0.0f || s_padSynth.cursorDy != 0.0f;
-    if (moved || s_padSynth.mouse[0]) s_padKeep.padActed();
-    if (!s_padKeep.active(moved, s_padSynth.mouse[0])) return false;
+    if (!padOwnsPointer() || !g_sdl_window) return false;
     int winW = 0, winH = 0;
     SDL_GetWindowSize(g_sdl_window, &winW, &winH);
     if (winW <= 0 || winH <= 0) return false;
@@ -393,6 +408,10 @@ bool padPointerNorm(float* nx, float* ny, bool* down) {
 void updateMouseState() {
     MouseInfo* mi = &g_mouse_info;
     g_script.tick();   // MC2_INPUT_SCRIPT: once per frame, before this frame's state is read
+    const auto oldPad = gos::gamepad::state().id;
+    Uint32 padButtons = 0;
+    for (int i = 0; i < MouseInfo::NUM_BUTTONS; ++i)
+        if (s_padSynth.mouse[i]) padButtons |= SDL_BUTTON_MASK(i + 1);
     stepGamepad(mi);
 
     Uint32 button_state = mc2::platform::InputMouseButtons();
@@ -414,6 +433,17 @@ void updateMouseState() {
     }
     for (int i = 0; i < MouseInfo::NUM_BUTTONS; ++i)
         if (s_padSynth.mouse[i]) button_state |= SDL_BUTTON_MASK(i + 1);
+    if (oldPad && oldPad != gos::gamepad::state().id) {
+        // Cancel only gestures that lost their last source with the old pad.
+        const Uint32 lost = padButtons & ~button_state;
+        for (int i = 0; i < MouseInfo::NUM_BUTTONS; ++i)
+            if (lost & SDL_BUTTON_MASK(i + 1)) mi->button_state_[i] = KS_FREE;
+#ifdef MC2_IMGUI
+        if ((lost & SDL_BUTTON_LMASK) && GImGui && GImGui->ActiveIdSource == ImGuiInputSource_Mouse &&
+            GImGui->ActiveIdMouseButton == 0)
+            ImGui::ClearActiveID();
+#endif
+    }
     button_state = g_pointer_capture.sample(button_state,
         capture::mouseButtonsReachGame({ s_imguiWantsMouse, s_imguiHoversMouse, s_gameModalActive }));
 

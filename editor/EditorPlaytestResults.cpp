@@ -159,8 +159,9 @@ Summary ParseLogText(const std::string& text, const char* logPath)
 			continue;
 		}
 
-		// [MOVER v1] id=.. team=.. (per-mover line; ignore the "begin" delimiter).
-		if (line.compare(0, 11, "[MOVER v1] ") == 0)
+		// Both versions use the same id and team fields.
+		if (line.starts_with("[MOVER v1] ") ||
+			line.starts_with("[MOVER v2] "))
 		{
 			++s.moverLines;
 			std::string id = KvValue(line, "id");
@@ -426,7 +427,7 @@ void Draw()
 			ImGui::Text("Movers: %d lines   %d unique id   %d distinct teams",
 				s.moverLines, s.uniqueMovers, s.teamCount);
 		else
-			ImGui::TextDisabled("Movers: (no [MOVER v1] telemetry)");
+			ImGui::TextDisabled("Movers: (no mover telemetry)");
 	}
 
 	// --- Warnings -------------------------------------------------------------------

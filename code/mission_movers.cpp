@@ -703,9 +703,9 @@ void Mission::tradeMover (MoverPtr mover, long newTeamID, long newCommanderID, c
 	}
 	if (newCommanderID > -1) 
 	{
-		char realPilotName[256];
-		strcpy(realPilotName,&(pilotFileName[MPlayer ? 4 : 3]));
-		LogisticsPilot *lPilot = LogisticsData::instance->getPilot(realPilotName).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
+		LogisticsPilot* lPilot = MPlayer
+			? LogisticsData::instance->getPilot(pilotFileName + 4).transform([](auto ref) { return &ref.get(); }).value_or(nullptr)
+			: LogisticsData::instance->getPilotByFileName(pilotFileName);
 		mover->loadPilot(pilotFileName, brainFileName, lPilot);
 	}
 	ObjectManager->tradeMover(mover, newTeamID, newCommanderID);

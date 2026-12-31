@@ -28,7 +28,7 @@ long LogisticsMissionInfo::getAvailableMissions( const char** missions, int& num
 	auto iter = pGroup->infos.begin();
 	while ( iter != pGroup->infos.end() )
 	{
-		if ( !(*iter)->completed )
+		if ( !(*iter)->completed && !(*iter)->hidden )
 		{
 			if ( count < maxOut )
 			{
@@ -215,7 +215,7 @@ std::expected<void, long> LogisticsMissionInfo::setNextMission( mc2::czstring mi
 		auto iter = pGroup->infos.begin();
 		while ( iter != pGroup->infos.end() )
 		{
-			if ( mc2::str::iequals( (*iter)->fileName, missionName ) )
+			if ( !(*iter)->hidden && mc2::str::iequals( (*iter)->fileName, missionName ) )
 			{
 				bFound = 1;
 			

@@ -113,6 +113,46 @@ TEST_CASE("virtual pad: hotplug, poll, detach") {
     poll();
     CHECK(state().ly == 0.0f);
 
+    while (SDL_PollEvent(&e)) {}   // the presses made above are not taps of this test
+    SDL_Event tap{};
+    tap.type = SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+    tap.gbutton.which = id;
+    tap.gbutton.button = SDL_GAMEPAD_BUTTON_WEST;
+    handleEvent(tap);
+    poll();
+    CHECK((state().buttons & BTN_X) != 0);
+    poll();
+    CHECK((state().buttons & BTN_X) == 0);
+    handleEvent(tap);
+    poll();
+    CHECK((state().buttons & BTN_X) != 0);
+    handleEvent(tap);   // a second complete tap in the next frame: release first, the press one poll later
+    poll();
+    CHECK((state().buttons & BTN_X) == 0);
+    poll();
+    CHECK((state().buttons & BTN_X) != 0);
+    poll();
+    CHECK((state().buttons & BTN_X) == 0);
+    int downs = 0;   // three complete taps in three consecutive intervals: three presses, none merged
+    for (int i = 0; i < 7; ++i) {
+        if (i < 3) handleEvent(tap);
+        poll();
+        downs += (state().buttons & BTN_X) != 0;
+    }
+    CHECK(downs == 3);
+    downs = 0;   // a long queue is not capped: 511 taps, 511 presses
+    for (int i = 0; i < 511; ++i) handleEvent(tap);
+    for (int i = 0; i < 1100; ++i) {
+        poll();
+        downs += (state().buttons & BTN_X) != 0;
+    }
+    CHECK(downs == 511);
+    handleEvent(tap);
+    tap.type = SDL_EVENT_WINDOW_FOCUS_LOST;
+    handleEvent(tap);
+    poll();
+    CHECK((state().buttons & BTN_X) == 0);
+
     // A second pad (a PlayStation one) with a stuck button never takes over by it.
     SDL_SetJoystickVirtualButton(js, SDL_GAMEPAD_BUTTON_SOUTH, false);
     desc.vendor_id = 0x054c; desc.product_id = 0x0ce6; desc.name = "mc2-test-ps5";
@@ -120,12 +160,13 @@ TEST_CASE("virtual pad: hotplug, poll, detach") {
     while (SDL_PollEvent(&e)) handleEvent(e);
     SDL_Joystick* ps = SDL_OpenJoystick(second);
     REQUIRE(ps != nullptr);
+    SDL_SetJoystickVirtualAxis(ps, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 32767);
     SDL_SetJoystickVirtualButton(ps, SDL_GAMEPAD_BUTTON_EAST, true);
     for (int i = 0; i < 2; ++i) { poll(); CHECK(state().buttons == 0); }
     // It does when something on it is pressed, and names its own buttons. The first pad gets back the same way, also by a trigger.
     SDL_SetJoystickVirtualButton(ps, SDL_GAMEPAD_BUTTON_NORTH, true);
     poll();
-    CHECK(state().buttons == (BTN_B | BTN_Y));
+    CHECK(state().buttons == BTN_Y);
     CHECK(std::string_view(sourceLabel(kSrcB)) == "Circle");
     CHECK(std::string_view(sourceLabel(kSrcLB)) == "LB");
     SDL_SetJoystickVirtualAxis(js, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 32767);
@@ -133,12 +174,31 @@ TEST_CASE("virtual pad: hotplug, poll, detach") {
     CHECK(state().buttons == 0);
     CHECK(state().lt > 0.9f);
     CHECK(std::string_view(sourceLabel(kSrcB)) != "Circle");
-    SDL_CloseJoystick(ps);
-    SDL_DetachVirtualJoystick(second);
-
+    SDL_SetJoystickVirtualAxis(ps, SDL_GAMEPAD_AXIS_RIGHTX, 16384);
+    poll();
+    CHECK(state().id == second);
+    CHECK(state().rx > 0.0f);
+    CHECK(state().buttons == 0);
+    CHECK_FALSE(sourceDown(state(), kSrcRT));
     SDL_CloseJoystick(js);
     SDL_DetachVirtualJoystick(id);
-    while (SDL_PollEvent(&e)) handleEvent(e);
+    while (SDL_PollEvent(&e)) if (e.type != SDL_EVENT_GAMEPAD_BUTTON_DOWN) handleEvent(e);   // removal only; the presses above were set up, not tapped
+    poll();
+    REQUIRE(state().id == second);
+    CHECK(firstSourceDown(state()) == -1);
+    poll();
+    CHECK(firstSourceDown(state()) == -1);
+    SDL_SetJoystickVirtualButton(ps, SDL_GAMEPAD_BUTTON_EAST, false);
+    SDL_SetJoystickVirtualAxis(ps, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, -32768);
+    poll();
+    SDL_SetJoystickVirtualButton(ps, SDL_GAMEPAD_BUTTON_EAST, true);
+    SDL_SetJoystickVirtualAxis(ps, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 32767);
+    poll();
+    CHECK(state().buttons == BTN_B);
+    CHECK(sourceDown(state(), kSrcRT));
+    SDL_CloseJoystick(ps);
+    SDL_DetachVirtualJoystick(second);
+    while (SDL_PollEvent(&e)) if (e.type != SDL_EVENT_GAMEPAD_BUTTON_DOWN) handleEvent(e);
     poll();
     CHECK(openCount() == 0);
     CHECK_FALSE(state().connected);
@@ -210,6 +270,10 @@ TEST_CASE("a saved TACTSEL=A never costs the primary menu click") {
     const Bindings b = parseBindings("TACTSEL=A");
     CHECK(b.src[kSelect] == kSrcA);
     CHECK(b.src[kTactSelectAll] == -1);
+    const auto both = parseBindings("COMMAND=RSTICK;SELECT=RSTICK");
+    CHECK(both.src[kSelect] == kSrcRStick);
+    CHECK(both.src[kCommand] == -1);
+    CHECK(tacticalConflict(parseBindings("COMMAND=RSTICK"), kSelect, kSrcRStick));
 }
 
 TEST_CASE("gamepad tactical commands stop for a saved TAKE and outside a live mission") {

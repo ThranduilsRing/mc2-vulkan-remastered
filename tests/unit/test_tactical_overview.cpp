@@ -27,7 +27,10 @@ TEST_CASE("setpoint and t are clamped to [0,1]") {
     s.update(100.0f);
     CHECK(s.t() <= 1.0f);
     CHECK(s.setpoint() <= 1.0f);
-    for (int i = 0; i < 100; ++i) s.applyWheel(+100, false, 1.0f);
+    for (int i = 0; i < 40; ++i) s.applyWheel(+100, false, 1.0f);
+    s.update(100.0f);
+    CHECK_FALSE(s.active());
+    s.applyWheel(+100, false, 1.0f);
     s.update(100.0f);
     CHECK(s.t() >= 0.0f);
     CHECK(s.setpoint() >= 0.0f);

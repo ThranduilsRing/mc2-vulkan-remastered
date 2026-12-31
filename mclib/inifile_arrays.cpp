@@ -42,7 +42,7 @@ long FitIniFile::readIdFloatArray (std::string_view varName, float *result, unsi
 
 	//--------------------------------------
 	// Get number of elements in array.
-	char elementString[10];
+	char elementString[sizeof(line)];
 	unsigned long actualElements;
 	
 	fSearch += 2;												//Move pointer to first number in brackets.
@@ -71,7 +71,7 @@ long FitIniFile::readIdFloatArray (std::string_view varName, float *result, unsi
 		// Now, loop until we reach the end of block or we've read in all of the elements
 		while ((logicalPosition < endOfBlock) && (elementsRead < actualElements))
 		{
-			long errorCode = getNextWord(equalSign,elementString,9);
+			long errorCode = getNextWord(equalSign,elementString,sizeof(elementString) - 1);
 			if (errorCode == GET_NEXT_LINE)
 			{
 				readLine(reinterpret_cast<MemoryPtr>(line),254);

@@ -734,6 +734,7 @@ public:
 	bool  pendingPickResultReady;
 	float pendingPickX;
 	float pendingPickY;
+	float pendingAreaRadius = 0.0f;
 
 	/* defer the pick re-open to EditorInterface::update().
 	handleLeftButtonDown captures the click on mouse-DOWN while MFC still holds

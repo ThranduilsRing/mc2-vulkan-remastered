@@ -219,7 +219,10 @@ public:
                                 const auto followingEnd = text.find('\n', current);
                                 lineEnd = followingEnd == text.npos ? text.size() : followingEnd + 1;
                                 const auto following = trim(text.substr(current, lineEnd - current));
-                                if (following.starts_with('[') || declaration(following) || following == "FitEnd")
+                                const auto suffix = close == text.npos ? std::string_view{} :
+                                    trim(text.substr(close + 1, text.find('\n', close) - close - 1));
+                                const bool quoted = close != text.npos && (suffix.empty() || suffix.starts_with("//"));
+                                if (following.starts_with('[') || (declaration(following) && !quoted) || following == "FitEnd")
                                 { pos = current; break; }
                             }
                             if (!field.complete) field.literal = text.substr(first, pos - first);
@@ -242,10 +245,13 @@ public:
     }
     std::optional<size_t> species(const char* key, std::span<const char* const> names, const char* legacyKey = nullptr)
     { return species(currentBlockId ? currentBlockId : "", key, names, legacyKey); }
-    bool requiredFields(int teams, std::span<const char* const> conditions, std::span<const char* const> actions)
+    bool requiredFields(int teams, std::span<const char* const> conditions, std::span<const char* const> actions,
+        unsigned long scriptLimit)
     {
         if (!require("MissionSettings", "scenarioTuneNum") || !require("Script", "ScenarioScript")
             || !require("MissionSettings", "Blurb2")) return false;
+        std::string script;
+        if (text(*find("Script", "ScenarioScript"), script, scriptLimit) != TextStatus::Read) return false;
         bool resourceName = false;
         seekBlock("MissionSettings");
         readIdBoolean("MissionNameUseResourceString", resourceName);

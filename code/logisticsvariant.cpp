@@ -15,6 +15,7 @@ LogisticsVariant.cpp			: Implementation of the LogisticsVariant component.
 #include "unit_display_name.h"
 #include "component_rules.h"
 #include "../GameOS/gameos/utils/mc2log.h"
+#include <set>
 #include <charconv>
 #include <filesystem>
 
@@ -493,16 +494,18 @@ int LogisticsVariant::init( CSVFile* file, LogisticsChassis* pChassis, int Varia
 	memset( pComps, 0, sizeof( LogisticsComponent* ) * 128 );
 	long componentCount = 0;
 	
-	for ( int i =26; i < 97; i++ )
+	std::set<std::pair<int, int>> sizes;
+	for ( int i =26; i < 98; i++ )
 	{
 		long componentID;
 		if ( NO_ERR == file->readLong( offset + i, 5, componentID ) && componentID != 0xff )
 		{
 			LogisticsComponent* pComp = LogisticsData::instance->getComponent(componentID ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
-			if ( pComp )
+			if ( pComp && pComp->getComponentWidth() > 0 && pComp->getComponentHeight() > 0 )
 			{
 				file->readLong( offset + i, 4, yLocs[componentCount] );
 				file->readLong( offset + i, 3, xLocs[componentCount] );
+				sizes.emplace( pComp->getComponentHeight(), pComp->getComponentWidth() );
 				sourceItems[componentCount] = i - 26;
 				pComps[componentCount++] = pComp;
 			}
@@ -512,10 +515,9 @@ int LogisticsVariant::init( CSVFile* file, LogisticsChassis* pChassis, int Varia
 	// big-first (stock order); the package chassis solves the whole loadout in setLoadout.
 	std::vector<SavedComponent> saved;
 	std::vector<int> savedSources;
-	for ( int j = 4; j > 0; j-- )
+	for ( auto size = sizes.rbegin(); size != sizes.rend(); ++size )
 	{
-		for ( int k = 3; k >0; k-- )
-		{
+		const auto [j, k] = *size;
 			for (int i = 0; i < componentCount; i++ )
 			{
 				LogisticsComponent* pComponent = pComps[i];
@@ -553,7 +555,6 @@ int LogisticsVariant::init( CSVFile* file, LogisticsChassis* pChassis, int Varia
 				}
 			}
 		}
-	}
 	}
 	LoadoutReport report;
 	if (chassis->getPackage()) {

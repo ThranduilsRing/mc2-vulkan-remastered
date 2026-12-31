@@ -200,8 +200,7 @@ void Editor::init( char* loader )
 						if (EditorInterface::instance()) EditorInterface::instance()->UnsetBusyMode();
 						if ( bOK && GetFileAttributesA( preset.c_str() ) != INVALID_FILE_ATTRIBUTES )
 							EditorRecent::Push( preset.c_str() );
-						else
-							resolved = false;   // re-show the startup dialog on failure
+						resolved = bOK;
 					}
 					else
 					{
@@ -1322,7 +1321,8 @@ int EditorInterface::FileOpen()
 	{
 		SetBusyMode();
 		const char* pFile = fileDlg.m_ofn.lpstrFile;		
-		EditorData::initTerrainFromPCV( pFile );
+		if (EditorData::initTerrainFromPCV( pFile ))
+			EditorRecent::Push( pFile );
 		tacMap.UpdateMap();
 		syncScrollBars();
 		PlaySound("SystemDefault",nullptr,SND_ASYNC);

@@ -1,23 +1,28 @@
 #include "../../mclib/camera.h"  // LightingState before the terrain headers introduce Windows min/max macros.
 #include "Gates/own/MC2_TERRAIN_CLIFF_DISPLACE.h"
 #include "Gates/own/MC2_TERRAIN_CLIFF_DISPLACE_AMP.h"
+#include "Gates/own/MC2_GROUND_LAST.h"
 namespace graphics { void pump_loading_events(); }
 extern bool g_terrainAuthoredMaterialsOnly;
 extern bool g_terrainAuthoredDetailNormal;
 extern bool g_terrainBiomeNoTalusBlocks;   // mclib/terrain_init.cpp: biome TalusBlocks = 0
 extern bool g_terrainBiomeArid;   // mclib/terrain_init.cpp: the mission biome asks for the desert cliff/talus/ripple material
+extern bool g_terrainStonyEarth;   // mclib/terrain_init.cpp: GroundRockLook bit 1024 applies on this ground
 #include "diagnostic_trace.h"
 #include "Gates/gate_cold.h"
+#include "vulkan_ground_last.h"
 // VK terrain island: the extern C entry points: enabled / ready / prepare, the frame UBO and light-pool staging, and the per-frame run.
 // Declared in the class headers; shared names in vulkan_terrain_island_internal.h.
 #include "vulkan_terrain_island_internal.h"
 #include "terrain_field_store.h"
+#include "../../mclib/terrain_normal_load.h"   // snowLayerBase
 #include "vulkan_mover_shadow.h"
 #include "../../RenderCore/TemporalInputs.h"
 #include "hitch_stats.h"
 #include "terrain_record_cache.h"
 #include "vulkan_terrain_lean.h"
 #include "Gates/own/MC2_TERRAIN_LEAN.h"
+#include "Gates/own/MC2_TERRAIN_STONES.h"
 #include "terrain_cliff_dense_mesh.h"
 #include "gos_visual_capture.h"
 #include "vk_render_pass_timer.h"
@@ -36,6 +41,7 @@ extern bool g_terrainBiomeArid;   // mclib/terrain_init.cpp: the mission biome a
 #include "vk_rt_scene.h"
 #include "../../RenderCore/EngineView.h"
 #include "vk_dynamic_rendering.h"
+#include "hud_mask.h"
 
 #include "visual_tuning_profile.h"
 #include "mission_environment_gpu.h"
@@ -445,14 +451,19 @@ void fill_frame_ubo(TerrainIsland* s, const Mc2TerrainTier1Feed& feed,
     // 0: not imported, 1: imported, 2: imported and carrying the cliff layer (layer 5), which the cliff material samples.
     u.detailReady    = !s->matNormalReady ? 0 : (s->matNormalLayers > 5u ? 2 : 1);
     u.nfhStrength    = feed.nfhStrength;
-    u.groundRockLook = mc2::options::current().groundRockLook;
-    u.bakedDetail    = s->bakedDetailReady ? 15 : 0;   // TERRAIN-BAKE: bit per baked material (rock 1, grass 2, dirt 4, forest 8)
+    u.groundRockLook = mc2::options::current().groundRockLook | (s->snowLook ? 256 : 0);   // bit 256: MC2_SNOW_LOOK on a snow map
+    if (!g_terrainStonyEarth) u.groundRockLook &= ~1024;   // desert and moon ground sets: mclib/terrain_init.cpp
+    u.snowLayer = mc2::terrain::snowLayerBase;
+    u.snowGround = s->snowGround;
+    // TERRAIN-BAKE: bit per baked material (rock 1, grass 2, dirt 4, forest 8); from bit 8 the stony-earth base layer + 1.
+    u.bakedDetail    = s->bakedDetailReady ? 15 | ((s->bakedEarthBase + 1) << 8) : 0;
     u.concreteDetail = (concreteLadder && !mc2::options::current().stockOverlayConcrete && s->concreteDetailReady && feed.lightingEnabled && feed.detailEnabled) ? 1 : 0;
     if (u.concreteDetail && s->cliffRockPresent) u.concreteDetail |= 2;   // TERRAIN-CLIFF-ROCK (bit 2: rock layers 2/3 bound)
     if (u.concreteDetail && (u.concreteDetail & 2) && g_terrainAuthoredMaterialsOnly && !s->concreteDetailRockKey.empty()) u.concreteDetail |= 8;   // TERRAIN-BIOME (bit 8: biome cliff rock on an authored-only mission)
     if (u.concreteDetail && g_terrainBiomeArid) u.concreteDetail |= 4;    // TERRAIN-BIOME (bit 4: arid cliff/talus/ripple material)
     if (u.concreteDetail && g_terrainBiomeArid && g_terrainBiomeNoTalusBlocks) u.concreteDetail |= 16;   // bit 16: no scattered talus lumps
     if (u.concreteDetail && s->cliffDisplacementFlat && mc2::gate::get<"MC2_TERRAIN_TAP_CULL">()) u.concreteDetail |= 32;   // bit 32: no cliff displacement reads
+    if (u.concreteDetail && s->concreteDetailWorn) u.concreteDetail |= 64;   // AIRFIELD-WORN (bit 64: worn pad/road layers + edge table)
     u.concreteDetailStrength = 0.15f;   // normal gain over the cooked 2K sets; tuned in a viewed RTS-zoom montage
     u.detailTiling   = feed.detailTiling;
     u.detailStrength = feed.detailStrength;
@@ -593,11 +604,17 @@ struct TerrainRecordState {
     // MC2_TERRAIN_LEAN: per quad the removable parts (ground data, trees, static casters), and per patch its indices sorted by class in one
     // append-only arena (a re-sorted patch gets a new region, so frames in flight keep reading the old one).
     struct LeanPatch {
-        uint32_t first[lean::kClassCount], count[lean::kClassCount]; std::vector<uint8_t> cls, allow; std::vector<uint32_t> row[lean::kClassCount];
+        uint32_t first[lean::kClassCount], count[lean::kClassCount]; std::vector<uint8_t> cls; std::vector<uint32_t> row[lean::kClassCount];
         uint32_t base = 0, total = 0;            // the patch's whole index set in the arena, any order: what the full shader draws until it is sorted
-        uint64_t epoch = 0, work = 0; int mx = 0, cursor = 0;   // epoch: what the classes are for; work, cursor: the sort in progress
+        int ox = 0, oy = 0, qw = 0, qh = 0;      // its map quads
+        bool ready = false;                      // the classes are for the present ground and casters
     };
-    std::array<uint64_t, 8> leanKey{}; uint64_t leanEpoch = 0; float leanFloorZ = 0.0f; uint64_t leanFloorVersion = UINT64_MAX; double leanMaxUs = 0.0;
+    // What the ground data allows per map quad (kUnknown until a patch asked for it) and what the casters leave of it. Both survive the frame:
+    // a patch is sorted again only when one of them changed under it.
+    static constexpr uint8_t kUnknown = 0xFF;
+    std::vector<uint8_t> leanGround, leanTrees, leanCasters, leanCastersNext;
+    std::array<uint64_t, 6> leanGroundKey{}; std::array<uint64_t, 2> leanCasterKey{UINT64_MAX, UINT64_MAX}; bool leanKnown = false, leanRayed = true;
+    float leanFloorZ = 0.0f; uint64_t leanFloorVersion = UINT64_MAX; double leanMaxUs = 0.0;
     std::unordered_map<uint64_t, LeanPatch> leanPatches; mc2vk::OwnedBuffer leanArena; uint32_t leanUsed = 0, leanCap = 0, leanSorts = 0;
     double leanCpuUs = 0.0; uint32_t leanFrames = 0;
     uint64_t uploadedGen[mc2vk::kMaxFramesInFlight] = {UINT64_MAX, UINT64_MAX, UINT64_MAX};
@@ -651,7 +668,9 @@ static void record_object_id_clear(VkCommandBuffer cb, VkImage image) {
     vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, 0, nullptr, 0, nullptr, 1, &ib);
 }
 
+#include "vulkan_terrain_stones_pass.inl"   // TERRAIN-STONES
 struct TerrainRecPlan {
+    std::vector<mc2::hud_mask::Rect> hudRects;   // MC2_HUD_SKIP, main view: pixels the HUD hides wholly
     VkImage objectIdImage = VK_NULL_HANDLE;   // main view only: the object-id image this pass zeroes before the scene pass (null: none, or a reflection)
     VkRect2D scissor{};
     bool embedded = false;
@@ -667,49 +686,17 @@ struct TerrainRecPlan {
     int w = 0, h = 0; float jx = 0, jy = 0, clearColor[4]{};
     VkBuffer drawBuf = VK_NULL_HANDLE; VkDeviceAddress recBase = 0; VkDeviceSize cmdBase = 0;
     std::vector<Run> patchRuns, skirtRuns;
+    StoneDraws stones;   // TERRAIN-STONES
     mc2vk::LightLists::Pending lightLists;
     TerrainCacheBake cacheBake;   // TERRAIN-CACHE-PROTO: tiles drawn before the terrain pass
     VkQueryPool timerPool = VK_NULL_HANDLE; uint32_t timerCount = 0;
+    bool colourWaits = false;   // MC2_GROUND_LAST: this recording draws the depth only, record_ground_late has the colour
 };
 // Pure vkCmd half of the terrain pass; runs on a Render-pool worker via VulkanContext::submitRecorded.
-static bool record_terrain_cmds(const TerrainRecPlan& p, VkCommandBuffer cb) {
-    ZoneScopedN("VKIsl.Terrain.Record");
-    VkCommandBufferBeginInfo bi{};
-    bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-    bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-    if (!p.embedded && vkBeginCommandBuffer(cb, &bi) != VK_SUCCESS) return false;
-    if (p.lightLists) {
-        MC2_VK_GPU_SCOPE(listsScope, cb, "VKIsl.LightLists");
-        p.lightLists.recordCmds(cb);
-    }
-    if (p.cacheBake) terrainCacheRecord(*p.ctx, cb, p.cacheBake, p.playout, p.set, p.dynOffs);
-    if (!p.embedded) vk_render_pass_timer::Begin(cb, gos_render_pass_timer::Pass_TerrainChunk);
-
-    // The ground pass is the frame's first owner of the shared scene, and mc2_vk_scene_clear (which zeroes the image) returns early after it.
-    if (p.objectIdImage) record_object_id_clear(cb, p.objectIdImage);
-
-    // VK-DRAW-PERF-1: reset the query pool (outside the render pass) + stamp pass-start.
-    mc2vkts::GpuTimer::cmdReset(cb, p.timerPool, p.timerCount);
-    mc2vkts::GpuTimer::cmdWrite(cb, p.timerPool, p.timerCount, 0);
-
-    // FAR-BAND-BLACK-1 FIX: attachment 2 clears to reverse-Z far. The native prefix
-    // clear path also clears color0 and normal here, matching the GL frame-entry
-    // clear plus clearGBuffer1 sentinel before terrain draws into the shared GBuffer.
-    MC2_VK_GPU_SCOPE(gpuScope, cb, p.embedded ? "VKIsl.Terrain.Refl" : "VKIsl.Terrain");
-    terrain_begin_scene_pass(*p.ctx, cb, p.w, p.h, p.clearColor, p.colorView, p.normalView, p.depthView, p.depthFormat, p.embedded);
-
-    VkViewport vp{p.jx, p.jy, static_cast<float>(p.w), static_cast<float>(p.h), 0.0f, 1.0f};
-    VkRect2D scissor = p.scissor;
-    vkCmdSetViewport(cb, 0, 1, &vp);
-    vkCmdSetScissor(cb, 0, 1, &scissor);
-    mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.depthPipe ? p.depthPipe : p.pipe);
-
-    // VK-DRAW-PERF-1: stamp draws-start (gap 0->1 = setup + clear/load).
-    mc2vkts::GpuTimer::cmdWrite(cb, p.timerPool, p.timerCount, 1);
-
-    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.playout, 0, 1, &p.set, 4, p.dynOffs);
-    if (p.sunSet) vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.playout, 1, 1, &p.sunSet, 0, nullptr);
-
+// The ground's draws: patches, then skirts. One function for the depth pass (colour false) and for the colour pass, early or late, so their order
+// and pipeline pairs cannot drift apart. The caller has bound the pass's patch pipeline. `stats`: pipeline statistics queries around the patches;
+// false inside another pass's statistics scope (they must not nest).
+static void record_ground_draws(const TerrainRecPlan& p, VkCommandBuffer cb, bool colour, bool stats) {
     // One record (TerrainPatchConstants, read through buffer device address by gl_DrawID) and one VkDrawIndexedIndirectCommand per draw; a run of
     // consecutive draws that share a mesh is one vkCmdDrawIndexedIndirect. All patches draw first, then all skirt strips.
     const auto drawRuns = [&](const std::vector<TerrainRecPlan::Run>& runs, bool census = true) {
@@ -746,14 +733,13 @@ static bool record_terrain_cmds(const TerrainRecPlan& p, VkCommandBuffer cb) {
         }
         if (bound != p.pipe) mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipe);
     };
-    if (p.depthPipe) {   // PERF-54 A1: depth-only over the same runs (patches, then skirts), then the colour pass below at depth EQUAL
-        MC2_VK_GPU_SCOPE(prepassScope, cb, "VKIsl.Terrain.DepthPrepass");
+    if (!colour) {
         drawRuns(p.patchRuns, false);
         if (!p.skirtRuns.empty()) { mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.skirtDepthPipe); drawRuns(p.skirtRuns, false); }
-        mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipe);
+        return;
     }
     {
-        MC2_VK_GPU_SCOPE_TRIS(patchScope, cb, p.embedded ? "VKIsl.Terrain.Refl.Patches" : "VKIsl.Terrain.Patches");
+        ::mc2vk::gpuprof::Scope patchScope(cb, p.embedded ? "VKIsl.Terrain.Refl.Patches" : "VKIsl.Terrain.Patches", __FILE__, static_cast<uint32_t>(__LINE__), stats);
         if (p.leanIb) drawClasses(); else drawRuns(p.patchRuns);
     }
     if (!p.skirtRuns.empty()) {
@@ -761,6 +747,78 @@ static bool record_terrain_cmds(const TerrainRecPlan& p, VkCommandBuffer cb) {
         mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.skirtPipe);
         drawRuns(p.skirtRuns);
     }
+}
+// MC2_GROUND_LAST: the ground's colour alone, over the depth the frame has by now (EQUAL, stencil 0: nothing else owns the pixel).
+static void record_ground_late(const TerrainRecPlan& p, VkCommandBuffer cb) {
+    namespace dr = mc2vk::dynrender;
+    MC2_VK_GPU_SCOPE(lateScope, cb, "VKIsl.Terrain.Late");
+    dr::beginSceneLoad(*p.ctx, cb, p.w, p.h, p.colorView, p.normalView, p.depthView, p.depthFormat);
+    VkViewport vp{p.jx, p.jy, static_cast<float>(p.w), static_cast<float>(p.h), 0.0f, 1.0f};
+    vkCmdSetViewport(cb, 0, 1, &vp);
+    vkCmdSetScissor(cb, 0, 1, &p.scissor);
+    mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipe);
+    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.playout, 0, 1, &p.set, 4, p.dynOffs);
+    if (p.sunSet) vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.playout, 1, 1, &p.sunSet, 0, nullptr);
+    record_ground_draws(p, cb, true, false);
+    stoneRecord(cb, p.stones);   // TERRAIN-STONES
+    dr::end(*p.ctx, cb);
+}
+static bool record_terrain_cmds(const TerrainRecPlan& p, VkCommandBuffer cb) {
+    ZoneScopedN("VKIsl.Terrain.Record");
+    VkCommandBufferBeginInfo bi{};
+    bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    if (!p.embedded && vkBeginCommandBuffer(cb, &bi) != VK_SUCCESS) return false;
+    if (p.lightLists) {
+        MC2_VK_GPU_SCOPE(listsScope, cb, "VKIsl.LightLists");
+        p.lightLists.recordCmds(cb);
+    }
+    if (p.cacheBake) terrainCacheRecord(*p.ctx, cb, p.cacheBake, p.playout, p.set, p.dynOffs);
+    if (!p.embedded) vk_render_pass_timer::Begin(cb, gos_render_pass_timer::Pass_TerrainChunk);
+
+    // The ground pass is the frame's first owner of the shared scene, and mc2_vk_scene_clear (which zeroes the image) returns early after it.
+    if (p.objectIdImage) record_object_id_clear(cb, p.objectIdImage);
+
+    // VK-DRAW-PERF-1: reset the query pool (outside the render pass) + stamp pass-start.
+    mc2vkts::GpuTimer::cmdReset(cb, p.timerPool, p.timerCount);
+    mc2vkts::GpuTimer::cmdWrite(cb, p.timerPool, p.timerCount, 0);
+
+    // FAR-BAND-BLACK-1 FIX: attachment 2 clears to reverse-Z far. The native prefix
+    // clear path also clears color0 and normal here, matching the GL frame-entry
+    // clear plus clearGBuffer1 sentinel before terrain draws into the shared GBuffer.
+    MC2_VK_GPU_SCOPE(gpuScope, cb, p.embedded ? "VKIsl.Terrain.Refl" : "VKIsl.Terrain");
+    terrain_begin_scene_pass(*p.ctx, cb, p.w, p.h, p.clearColor, p.colorView, p.normalView, p.depthView, p.depthFormat, p.embedded);
+    if (!p.hudRects.empty()) {   // MC2_HUD_SKIP: right after the stencil clear, before any depth writer
+        // The marked pixels get depth but no ground colour, so their normal would stay the clear one (alpha 0), which the screen shadow resolve reads as
+        // an object and traces. Alpha 0.75 is "shadow already handled" to the resolve and no receiver to the soften pass.
+        VkClearAttachment mark[2]{};
+        mark[0].aspectMask = VK_IMAGE_ASPECT_STENCIL_BIT; mark[0].clearValue.depthStencil = {0.0f, mc2::hud_mask::kStencil};
+        mark[1].aspectMask = VK_IMAGE_ASPECT_COLOR_BIT; mark[1].colorAttachment = 1; mark[1].clearValue.color = {{0.5f, 0.5f, 1.0f, 0.75f}};
+        std::vector<VkClearRect> rects;
+        rects.reserve(p.hudRects.size());
+        for (const auto& r : p.hudRects)
+            rects.push_back({{{r.x, r.y}, {static_cast<uint32_t>(r.w), static_cast<uint32_t>(r.h)}}, 0, 1});
+        vkCmdClearAttachments(cb, 2, mark, static_cast<uint32_t>(rects.size()), rects.data());
+    }
+
+    VkViewport vp{p.jx, p.jy, static_cast<float>(p.w), static_cast<float>(p.h), 0.0f, 1.0f};
+    VkRect2D scissor = p.scissor;
+    vkCmdSetViewport(cb, 0, 1, &vp);
+    vkCmdSetScissor(cb, 0, 1, &scissor);
+    mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.depthPipe ? p.depthPipe : p.pipe);
+
+    // VK-DRAW-PERF-1: stamp draws-start (gap 0->1 = setup + clear/load).
+    mc2vkts::GpuTimer::cmdWrite(cb, p.timerPool, p.timerCount, 1);
+
+    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.playout, 0, 1, &p.set, 4, p.dynOffs);
+    if (p.sunSet) vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.playout, 1, 1, &p.sunSet, 0, nullptr);
+
+    if (p.depthPipe) {   // PERF-54 A1: depth-only over the same runs (patches, then skirts), then the colour pass below at depth EQUAL
+        MC2_VK_GPU_SCOPE(prepassScope, cb, "VKIsl.Terrain.DepthPrepass");
+        record_ground_draws(p, cb, false, true);
+        mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipe);
+    }
+    if (!p.colourWaits) { record_ground_draws(p, cb, true, true); stoneRecord(cb, p.stones); }   // TERRAIN-STONES: after the colour, early or late
 
     mc2vk::dynrender::end(*p.ctx, cb);
     gpuScope.end();
@@ -769,6 +827,9 @@ static bool record_terrain_cmds(const TerrainRecPlan& p, VkCommandBuffer cb) {
     if (!p.embedded) vk_render_pass_timer::End(cb, gos_render_pass_timer::Pass_TerrainChunk);
     return p.embedded || vkEndCommandBuffer(cb) == VK_SUCCESS;
 }
+static bool g_groundLastOpen = false;   // MC2_GROUND_LAST: a scheduler has promised to drain (vulkan_ground_last.h)
+static uint32_t g_groundHeld = 0;       // frames whose ground colour really waited
+
 // MC2_TERRAIN_LEAN: bring the quad masks up to date, sort the patches whose classes changed, and write this frame's class commands. False (with
 // nothing changed in the plan) keeps the ordinary full-shader draw.
 static bool lean_prepare(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, TerrainRecordState& st, TerrainRecPlan& plan, uint32_t par) {
@@ -785,11 +846,9 @@ static bool lean_prepare(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, Terr
         st.leanFloorZ = *std::min_element(feed.heightCpu, feed.heightCpu + static_cast<size_t>(feed.mapSide) * feed.mapSide);
         st.leanFloorVersion = feed.heightVersion;
     }
-    static std::vector<std::array<float, 4>> statics, movers;
-    const bool known = lean::leanMoversKnown(mc2vk::rt::scene::sunReachRects(st.leanFloorZ, statics, movers), mc2_vk_shadow_island_raster_casters() != 0);
-    uint64_t staticHash = known ? 1469598103934665603ull : 0ull;
-    for (const auto& r : statics)
-        for (float v : r) staticHash = (staticHash ^ std::bit_cast<uint32_t>(v)) * 1099511628211ull;
+    static std::vector<std::array<float, 4>> movers;
+    mc2vk::rt::scene::SunCasterReach casters;
+    const bool known = lean::leanMoversKnown(mc2vk::rt::scene::sunReachRects(st.leanFloorZ, casters, movers), mc2_vk_shadow_island_raster_casters() != 0);
     const auto bits = [](float f) { return static_cast<uint64_t>(std::bit_cast<uint32_t>(f)); };
     // The height above the water up to which the ground shader still has shore code to run (look 1, cached ground: the wet sand's run-up,
     // 2.6 + 0.8 + 0.6 * 0.75 = 3.85 wu; foam ends at 1 wu). Look 0 reaches 0.4 of its wet run; the surf variety 17 wu; the live ground's
@@ -800,22 +859,40 @@ static bool lean_prepare(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, Terr
     if (look == 0) band = std::max(band, 0.4f * (std::max(feed.shorelineWetRun, feed.shorelineFoamRun) + std::abs(feed.shorelineEdgeJitter)));
     if (feed.shoreSwashRunAmp < 0.0f) band = std::max(band, 17.0f);
     if (!cached) band = 310.0f;
-    const std::array<uint64_t, 8> key{feed.heightVersion, feed.visualHeightVersion, cached ? 1u : 0u, fields->treeVersion(),
-        bits(feed.shorelineWaterElev) | (bits(band) << 32), feed.shorelineOn ? 1u : 0u, static_cast<uint64_t>(feed.mapSide), staticHash};
-    if (key != st.leanKey) {
-        st.leanKey = key;
-        ++st.leanEpoch;
-    }
     lean::Inputs in;
     in.heights = feed.heightCpu; in.side = feed.mapSide; in.halfMap = feed.halfMap;
     if (feed.visualHeightCpu && feed.visualSide == quads * 4 + 1) { in.visual = feed.visualHeightCpu; in.visSide = feed.visualSide; }
     in.waterZ = feed.shorelineWaterElev; in.shoreBand = band; in.shoreOn = feed.shorelineOn != 0;
-    int budget = 768;   // quads examined per frame: a changed map is re-sorted over several frames, each patch full until it is done
+    const std::array<uint64_t, 6> groundKey{feed.heightVersion, feed.visualHeightVersion, bits(feed.shorelineWaterElev) | (bits(band) << 32),
+        feed.shorelineOn ? 1u : 0u, static_cast<uint64_t>(feed.mapSide) | (static_cast<uint64_t>(in.visSide) << 32), bits(feed.halfMap)};
+    const std::array<uint64_t, 2> casterKey{fields->treeVersion(), casters.version};
+    const bool newGround = groundKey != st.leanGroundKey || st.leanGround.size() != static_cast<size_t>(quads) * quads;
+    if (newGround) {
+        st.leanGroundKey = groundKey;
+        st.leanGround.assign(static_cast<size_t>(quads) * quads, TerrainRecordState::kUnknown);
+    }
+    if (newGround || known != st.leanKnown || s->leanRayed != st.leanRayed) {
+        st.leanKnown = known; st.leanRayed = s->leanRayed;
+        for (auto& [id, e] : st.leanPatches) e.ready = false;
+    }
+    const bool newCasters = newGround || casterKey != st.leanCasterKey;
+    if (newCasters) {   // only the patches under a changed quad are sorted again
+        if (newGround || casterKey[0] != st.leanCasterKey[0]) lean::treeMask(st.leanTrees, quads, feed.halfMap, fields->treePositions());
+        st.leanCasterKey = casterKey;
+        st.leanCastersNext = st.leanTrees;
+        lean::addCasters(st.leanCastersNext, quads, feed.halfMap, *casters.statics);
+        for (auto& [id, e] : st.leanPatches)
+            if (e.ready && lean::windowDiffers(st.leanCasters, st.leanCastersNext, quads, e.ox, e.oy, e.qw, e.qh)) e.ready = false;
+        st.leanCasters.swap(st.leanCastersNext);
+    }
+    // Work per frame, in quads of new ground data: a changed map is sorted over several frames, each patch full until it is done. A frame that
+    // has just rebuilt the casters sorts nothing.
+    int budget = newCasters ? 0 : 256;
     const uint32_t n = static_cast<uint32_t>(draws.size());
     static std::vector<TerrainCmd> cmds;
     cmds.assign(static_cast<size_t>(n) * lean::kClassCount * 3, TerrainCmd{0, 1, 0, 0, 0});
     bool used[lean::kClassCount * 3] = {};
-    static std::vector<uint8_t> cls;
+    static std::vector<uint8_t> cls, allow;
     static std::vector<uint16_t> sorted;
     uint32_t moverPatches = 0, pending = 0, classIndices[lean::kClassCount] = {};
     for (uint32_t i = 0; i < n; ++i) {
@@ -836,35 +913,35 @@ static bool lean_prepare(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, Terr
         if (e.total != count) {
             if (!room()) return false;
             if (!st.leanArena.upload(pm.idx.data(), count * sizeof(uint16_t), static_cast<VkDeviceSize>(st.leanUsed) * sizeof(uint16_t))) return false;
-            e.base = st.leanUsed; e.total = count; st.leanUsed += count;
+            e.base = st.leanUsed; e.total = count; st.leanUsed += count; e.ready = false; e.cls.clear();
         }
         const int qw = pc.quadCountX, qh = pc.quadCountY;
-        if (e.epoch != st.leanEpoch && budget > 0) {
-            if (e.work != st.leanEpoch || e.mx != pm.mx) { e.work = st.leanEpoch; e.mx = pm.mx; e.cursor = 0; e.allow.assign(static_cast<size_t>(qw) * qh, 0); }
-            for (; e.cursor < qw * qh && budget > 0; ++e.cursor, --budget)
-                e.allow[e.cursor] = static_cast<uint8_t>(lean::allowedByGround(std::clamp(pc.blockOriginX + e.cursor % qw, 0, quads - 1),
-                                                                              std::clamp(pc.blockOriginY + e.cursor / qw, 0, quads - 1), in));
-            if (e.cursor == qw * qh) {
-                const auto take = [&](float x0, float y0, float x1, float y1, uint32_t bit) {
-                    lean::block(e.allow, pc.blockOriginX, pc.blockOriginY, qw, qh, quads, feed.halfMap, x0, y0, x1, y1, bit);
-                };
-                const std::vector<float>& trees = fields->treePositions();
-                for (size_t t = 0; t + 1 < trees.size(); t += 2) {
-                    const float x = trees[t], y = trees[t + 1];
-                    constexpr float kMask = 140.0f, kSun = 512.0f + 70.0f + 16.0f;   // the forest splat plus texels; a tree's ray reach
-                    take(x - kMask, y - kMask, x + kMask, y + kMask, lean::kForest);
-                    take(x - kSun, y - kSun, x + kSun, y + kSun, lean::kRaysStatic);
+        e.ox = pc.blockOriginX; e.oy = pc.blockOriginY; e.qw = qw; e.qh = qh;
+        if (!e.ready && budget > 0) {
+            allow.resize(static_cast<size_t>(qw) * qh);
+            int q = 0;
+            for (; q < qw * qh; ++q) {
+                const int x = e.ox + q % qw, y = e.oy + q / qw, cx = std::clamp(x, 0, quads - 1), cy = std::clamp(y, 0, quads - 1);
+                uint8_t& ground = st.leanGround[static_cast<size_t>(cy) * quads + cx];
+                if (ground == TerrainRecordState::kUnknown) {
+                    if (budget <= 0) break;   // what is computed stays: the next frame goes on from here
+                    ground = static_cast<uint8_t>(lean::allowedByGround(cx, cy, in));
+                    --budget;
                 }
-                for (const auto& r : statics) take(r[0], r[1], r[2], r[3], lean::kRaysStatic);
-                if (!known)
-                    for (uint8_t& a : e.allow) a &= static_cast<uint8_t>(~(lean::kRaysStatic | lean::kRaysMover));
+                uint8_t a = ground;
+                if (x >= 0 && x < quads && y >= 0 && y < quads) a &= st.leanCasters[static_cast<size_t>(y) * quads + x];
+                if (!known) a &= static_cast<uint8_t>(~(lean::kRaysStatic | lean::kRaysMover));
+                allow[q] = a;
+            }
+            if (q == qw * qh) {
+                budget -= qw * qh / 16;
                 cls.assign(static_cast<size_t>(pm.mx) * pm.my, 0);
                 for (int j = 0; j < pm.my; ++j)
                     for (int k = 0; k < pm.mx; ++k) {
                         uint32_t a = 255u;
                         for (int y = j * qh / pm.my; y <= ((j + 1) * qh - 1) / pm.my; ++y)
-                            for (int x = k * qw / pm.mx; x <= ((k + 1) * qw - 1) / pm.mx; ++x) a &= e.allow[static_cast<size_t>(y) * qw + x];
-                        cls[static_cast<size_t>(j) * pm.mx + k] = lean::classOf(a);
+                            for (int x = k * qw / pm.mx; x <= ((k + 1) * qw - 1) / pm.mx; ++x) a &= allow[static_cast<size_t>(y) * qw + x];
+                        cls[static_cast<size_t>(j) * pm.mx + k] = lean::classOf(a, st.leanRayed);
                     }
                 if (e.cls != cls) {
                     if (!room()) return false;
@@ -872,9 +949,9 @@ static bool lean_prepare(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, Terr
                     for (uint32_t c = 0; c < lean::kClassCount; ++c) {
                         e.first[c] = st.leanUsed + static_cast<uint32_t>(sorted.size());
                         e.row[c].assign(static_cast<size_t>(pm.my) + 1, 0);
-                        for (size_t q = 0; q < cls.size(); ++q) {   // row order within a class: the vertex order of the original strip of quads
-                            if (q % pm.mx == 0) e.row[c][q / pm.mx] = st.leanUsed + static_cast<uint32_t>(sorted.size());
-                            if (cls[q] == c) sorted.insert(sorted.end(), pm.idx.begin() + q * 6, pm.idx.begin() + q * 6 + 6);
+                        for (size_t i6 = 0; i6 < cls.size(); ++i6) {   // row order within a class: the vertex order of the original strip of quads
+                            if (i6 % pm.mx == 0) e.row[c][i6 / pm.mx] = st.leanUsed + static_cast<uint32_t>(sorted.size());
+                            if (cls[i6] == c) sorted.insert(sorted.end(), pm.idx.begin() + i6 * 6, pm.idx.begin() + i6 * 6 + 6);
                         }
                         e.row[c][pm.my] = st.leanUsed + static_cast<uint32_t>(sorted.size());
                         e.count[c] = st.leanUsed + static_cast<uint32_t>(sorted.size()) - e.first[c];
@@ -884,8 +961,9 @@ static bool lean_prepare(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, Terr
                     st.leanUsed += static_cast<uint32_t>(sorted.size());
                     e.cls = cls;
                     ++st.leanSorts;
+                    budget -= static_cast<int>(sorted.size() / 64);
                 }
-                e.epoch = st.leanEpoch;
+                e.ready = true;
             }
         }
         // The quad rows a mover's shadow can reach draw with the full shader: within a class they are one index range (no re-sort).
@@ -906,7 +984,7 @@ static bool lean_prepare(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, Terr
             used[c * 3 + v] = true;
             classIndices[v == 2 ? 0 : c] += to - from;
         };
-        if (e.epoch != st.leanEpoch) { put(0, 0, e.base, e.base + e.total); ++pending; continue; }
+        if (!e.ready) { put(0, 0, e.base, e.base + e.total); ++pending; continue; }
         put(0, 0, e.first[0], e.first[0] + e.count[0]);
         for (uint32_t c = 1; c < lean::kClassCount; ++c) {
             put(c, 0, e.row[c][0], e.row[c][r0]);
@@ -933,7 +1011,7 @@ static bool lean_prepare(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, Terr
     if (++st.leanFrames % 120 == 1) {
         vlog("[TERRAIN_LEAN] frame=%llu patches=%u runs=%zu class_draws=%u tris full=%u lean1=%u lean2=%u mover_patches=%u statics=%zu movers=%zu sorts=%u cpu_us=%.1f max_us=%.1f pending=%u",
              static_cast<unsigned long long>(g_mc2RenderFrame), n, st.patchRuns.size(), draws_, classIndices[0] / 3, classIndices[1] / 3, classIndices[2] / 3,
-             moverPatches, statics.size(), movers.size(), st.leanSorts, st.leanCpuUs / (st.leanFrames == 1 ? 1.0 : 120.0), st.leanMaxUs, pending);
+             moverPatches, casters.statics->size(), movers.size(), st.leanSorts, st.leanCpuUs / (st.leanFrames == 1 ? 1.0 : 120.0), st.leanMaxUs, pending);
         st.leanCpuUs = 0.0; st.leanMaxUs = 0.0;
     }
     return true;
@@ -946,6 +1024,7 @@ static bool record_terrain(TerrainIsland* s, mc2vk::VulkanContext& rctx, uint32_
     // returned as a callback over copied handles (VulkanContext::submitRecorded): it touches nothing of the island.
     TerrainRecPlan plan;
     plan.cacheBake = std::move(cacheBake);
+    if (!reflected && leanFeed) plan.stones = stonePrepare(s, *leanFeed, par, w);   // TERRAIN-STONES
     { mc2_hitch2::Scope c("terrain.rt.lightLists"); plan.lightLists = s->lightLists.claim(rctx, par); }
     if (!reflected) { plan.timerCount = s->gpuTimer.count; plan.timerPool = s->gpuTimer.claim(); }
     // A scene clear that already ran this frame (first ground frame after one without ground) zeroed the image: not twice.
@@ -962,6 +1041,7 @@ static bool record_terrain(TerrainIsland* s, mc2vk::VulkanContext& rctx, uint32_
             !RenderCore::sceneCategoryVisible(RenderCore::kSceneTerrain))) { plan.depthPipe = s->depthPipe.get(); plan.skirtDepthPipe = s->skirtDepthPipe.get(); }
     plan.sunSet = s->sunSet;
     plan.playout = s->playout.get(); plan.set = s->set[par]; plan.w = w; plan.h = h;
+    if (!reflected && mc2vk::dynrender::formatHasStencil(plan.depthFormat)) plan.hudRects = mc2::hud_mask::take(w, h);
     plan.scissor={{0,0},{static_cast<uint32_t>(w),static_cast<uint32_t>(h)}};
     std::copy_n(dynOffs, 4, plan.dynOffs);
     if (reflected) {
@@ -1063,6 +1143,16 @@ static bool record_terrain(TerrainIsland* s, mc2vk::VulkanContext& rctx, uint32_
             static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(plan.pipe)),
             plan.pipe != (s->planar ? s->planarPipe.get() : s->pipe.get()), patchN);
     }
+    // MC2_GROUND_LAST: only behind the scheduler's promise, with the depth-only pass in front (the colour pipelines then test EQUAL and write no
+    // depth) and a stencil to keep exact depth ties with whoever drew first. Otherwise the colour stays here.
+    if (!reflected) {
+        if (g_groundLastOpen && plan.depthPipe && plan.pipe && mc2vk::dynrender::formatHasStencil(plan.depthFormat)) {
+            auto late = std::make_shared<const TerrainRecPlan>(plan);   // the slot's buffers it names stay until s->submitted[par] is past (submitted())
+            s->groundLast[par].hold(rctx.frameContext().frame, [late](VkCommandBuffer cb) { record_ground_late(*late, cb); });
+            plan.colourWaits = true;
+            ++g_groundHeld;
+        }
+    }
     recordOut = [plan = std::move(plan)](VkCommandBuffer cb) -> bool { return record_terrain_cmds(plan, cb); };
     return true;
 }
@@ -1084,6 +1174,7 @@ static bool borrow_terrain_images(TerrainIsland* s) {
     borrow(s->matNormalTexture, main->matNormalTexture);
     borrow(s->bakedDetailTexture, main->bakedDetailTexture);
     s->bakedDetailReady = main->bakedDetailReady;
+    s->bakedEarthBase = main->bakedEarthBase;
     borrow(s->concreteDetailTexture, main->concreteDetailTexture);
     borrow(s->grassAlbedoTexture, main->grassAlbedoTexture);
     borrow(s->shoreFoamTexture, main->shoreFoamTexture);
@@ -1095,6 +1186,7 @@ static bool borrow_terrain_images(TerrainIsland* s) {
     s->matNormalReady = main->matNormalReady;
     s->matNormalLayers = main->matNormalLayers;
     s->concreteDetailReady = main->concreteDetailReady;
+    s->concreteDetailWorn = main->concreteDetailWorn;
     s->cliffRockPresent = main->cliffRockPresent;
     s->cliffRockHasHeight = main->cliffRockHasHeight;
     return true;
@@ -1106,6 +1198,7 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     ZoneScopedN("VK-terrain-island");   // VK-FLIP-FIELD-REPORT-1 coarse region zone
     mc2_hitch2::Scope hitchTotal("terrain.island");
     if (w <= 0 || h <= 0) return 0;
+    if (!target) mc2::ground_last::drain();   // a second ground of the same frame: the first one's colour goes out before its buffers are rewritten
 
     using clk = std::chrono::steady_clock;
     auto usSince = [](clk::time_point t0){ return std::chrono::duration<double, std::micro>(clk::now() - t0).count(); };
@@ -1317,8 +1410,10 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     // MC2_TERRAIN_LEAN: one pipeline per ground class (spec constant 41), selected like the full one; null until compiled (the full shader draws meanwhile).
     for (auto& pipe : s->leanSelected) pipe = VK_NULL_HANDLE;
     if (const int leanMode = mc2::gate::get<"MC2_TERRAIN_LEAN">(); leanMode != 0 && !target && specKey.valid() && variant) {
-        for (uint32_t c = 0; c < lean::kClasses.size(); ++c) {
-            const auto leanKey = specKey.asLean(static_cast<int>(lean::kClasses[c] | (leanMode == 2 ? lean::kTint : 0u)));
+        s->leanRayed = mc2vk::rt::scene::sunMoversDemanded();
+        const lean::Classes& classes = lean::classes(s->leanRayed);
+        for (uint32_t c = 0; c < classes.size(); ++c) {
+            const auto leanKey = specKey.asLean(static_cast<int>(classes[c] | (leanMode == 2 ? lean::kTint : 0u)));
             const auto* lv = (useSun ? s->leanSunVariants : s->leanVariants)[c].select(leanKey, true,
                 [specRecipe, leanKey] {
                     auto pipe = build_terrain_pipeline(specRecipe, &leanKey);
@@ -1498,7 +1593,10 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
         setFallback("record_failed"); s->disabled = true;
     };
     { ZoneScopedN("VKIsl.Terrain.Submit");   // the reservation in the deferred submit batch
-      if (rctx.submitRecorded(std::move(record), std::move(done), nullptr) != VK_SUCCESS) return 0; }   // done(false) already disabled the island
+      if (rctx.submitRecorded(std::move(record), std::move(done), nullptr) != VK_SUCCESS) {
+          s->groundLast[par].consume();   // no depth, no colour
+          return 0;
+      } }   // done(false) already disabled the island
     s->submitted[par] = rctx.tracker().now();
 
     // VK-TERRAIN-FENCE-DEFER-1: the inline retire wait is GONE — the submit's fence
@@ -1543,6 +1641,74 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     }
     return 1;
 }
+
+namespace mc2::ground_last {
+static Order g_order;
+static bool g_nextLast = false, g_behindAtStart = false;
+static bool cardBehind() {   // still at work on the frame before
+    auto& ctx = mc2vk::getOrCreateEngineVulkanContext();
+    const uint64_t frame = ctx.tracker().frameNo();
+    return frame > 1 && !ctx.isCompleteNow(ctx.tracker().frameTicket(frame - 1));
+}
+void open() {
+    const int mode = mc2::gate::get<"MC2_GROUND_LAST">();   // 0 never, 1 while the card is behind, 2 always
+    g_groundLastOpen = mode == 2 || (mode == 1 && g_nextLast);
+    g_behindAtStart = mode == 1 && cardBehind();
+}
+// At close() the props of this frame are recorded. If the card has finished the frame before by now, it would have waited for them.
+void close() {
+    drain();
+    g_groundLastOpen = false;
+    const int mode = mc2::gate::get<"MC2_GROUND_LAST">();
+    const uint64_t frame = mc2vk::getOrCreateEngineVulkanContext().tracker().frameNo();
+    if (mode == 2) {
+        static uint32_t frames = 0;
+        if (++frames % 100 == 0) vlog("[GROUND_LAST] mode=2 frame=%llu ground colour waited for the props in %u of %u frames", static_cast<unsigned long long>(frame), g_groundHeld, frames);
+        return;
+    }
+    if (mode != 1) return;
+    static uint32_t told = 0, n = 0, late = 0;
+    ++n; late += g_nextLast;
+    const bool next = g_order.next(g_behindAtStart, cardBehind());
+    if ((next != g_nextLast && told++ < 12) || n % 1024 == 0)
+        vlog("[GROUND_LAST] frame=%llu next frame draws the ground %s; last in %u of %u frames", static_cast<unsigned long long>(frame), next ? "last" : "first", late, n);
+    g_nextLast = next;
+}
+std::function<void(VkCommandBuffer)> peek() {
+    TerrainIsland* s = parkedIsland();
+    if (!s) return {};
+    const auto frame = mc2vk::getOrCreateEngineVulkanContext().frameContext();
+    return s->groundLast[frame.slot].peek(frame.frame);
+}
+void submitted() {
+    TerrainIsland* s = parkedIsland();
+    if (!s) return;
+    auto& ctx = mc2vk::getOrCreateEngineVulkanContext();
+    const auto frame = ctx.frameContext();
+    if (!s->groundLast[frame.slot].pending(frame.frame)) return;
+    s->groundLast[frame.slot].consume();
+    s->submitted[frame.slot] = ctx.tracker().now();   // the slot's draw buffer and set are in use up to here
+}
+void drain() {
+    auto draws = peek();
+    if (!draws) return;
+    auto record = [draws](VkCommandBuffer cb) -> bool {
+        VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        if (vkBeginCommandBuffer(cb, &bi) != VK_SUCCESS) return false;
+        draws(cb);
+        return vkEndCommandBuffer(cb) == VK_SUCCESS;
+    };
+    auto done = [](bool ok) { if (!ok) setFallback("ground_last_failed"); };   // costs this frame its ground colour; the terrain stays on
+    if (mc2vk::getOrCreateEngineVulkanContext().submitRecorded(std::move(record), std::move(done), nullptr) == VK_SUCCESS) submitted();
+}
+bool attach(std::function<void(VkCommandBuffer)> more) {
+    TerrainIsland* s = parkedIsland();
+    if (!s) return false;
+    const auto frame = mc2vk::getOrCreateEngineVulkanContext().frameContext();
+    return s->groundLast[frame.slot].attach(frame.frame, std::move(more));
+}
+}  // namespace mc2::ground_last
 
 extern "C" int mc2_vk_terrain_island_run(int w, int h) { return run_terrain(w, h); }
 extern "C" int mc2_vk_terrain_island_run_feed(int w, int h, const Mc2TerrainTier1Feed* feed) {

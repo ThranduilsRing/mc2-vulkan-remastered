@@ -104,7 +104,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_1533"
+          "type": "_1776"
         }
       ],
       "name": "poolLights",
@@ -153,7 +153,7 @@
   "ubos": [
     {
       "binding": 0,
-      "block_size": 580,
+      "block_size": 588,
       "members": [
         {
           "array": [],
@@ -1160,6 +1160,24 @@
           "matrix_stride": null,
           "name": "groundRockLook",
           "offset": 576,
+          "row_major": false,
+          "type": "int"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "snowLayer",
+          "offset": 580,
+          "row_major": false,
+          "type": "int"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "snowGround",
+          "offset": 584,
           "row_major": false,
           "type": "int"
         }

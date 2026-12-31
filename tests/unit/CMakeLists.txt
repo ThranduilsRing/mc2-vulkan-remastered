@@ -189,7 +189,8 @@ add_executable(mc2_tests
     test_camera_start_pick.cpp
     test_camera_elevation.cpp
     test_spawn_tree_clear.cpp
-    test_tree_sim_bounds.cpp  # tree LOS/contact radius pinned to the stock shape
+    test_tree_canopy.cpp
+    test_tree_sim_bounds.cpp # tree LOS/contact radius pinned to the stock shape
     test_tree_static_cache.cpp  # per-mission tree caches are dropped when the mission shapes are freed
     test_quality_presets.cpp
     test_graphics_panel_model.cpp
@@ -1653,7 +1654,7 @@ mc2_height_slice(refused_load code/logisticsdata_save.cpp
 mc2_height_slice(refused_preflight code/logisticsdata_save.cpp
     "std::expected<void, long> LogisticsData::preflightModCampaignSave(" "std::expected<void, long> LogisticsData::readSavedVariant(\n")
 mc2_height_slice(refused_reader code/logisticsdata_save.cpp
-    "static bool variantCountInRange(" "std::expected<void, long> LogisticsData::preflightModCampaignSave(")
+    "static bool variantCountInRange(" "std::expected<void, long> LogisticsData::probeSavedVariants(")
 mc2_height_slice(refused_save code/logisticsdata_save.cpp
     "\t// A roster the loader refuses (a count past the cap)" "\tfile.writeBlock( \"Version\" );")
 mc2_height_slice(refused_rules code/mechbayscreen_update.cpp
@@ -1728,6 +1729,8 @@ foreach(slice IN ITEMS target_calc target_repair target_team_query target_priori
 endforeach()
 target_sources(mc2_tests PRIVATE test_target_priority_rules.cpp)
 set_source_files_properties(test_target_priority_rules.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+
+target_sources(mc2_tests PRIVATE test_ground_last.cpp)
 
 # Every test file is named above the next block: one below it cannot be built alone (--only).
 target_sources(mc2_tests PRIVATE test_veg_population_cache.cpp)

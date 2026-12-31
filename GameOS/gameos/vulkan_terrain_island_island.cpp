@@ -14,9 +14,12 @@
 #include "hitch_stats.h"
 
 
+#include <atomic>
 #include <bit>
 #include "Gates/own/MC2_CLIFF_READS_PROBE.h"
 #include "Gates/own/MC2_GROUND_SKIP_DETAIL.h"
+#include "Gates/own/MC2_GROUND_LAST.h"
+#include "Gates/own/MC2_SEA_BED_SKIP.h"
 #include "Gates/own/MC2_TERRAIN_TRIM.h"
 
 namespace vk_water_detail { bool reflect_live_active(); }
@@ -600,6 +603,11 @@ void terrain_fill_pipeline(TerrainPipelineBuild& B, const TerrainPipelineRecipe&
     B.stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     B.stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; B.stages[1].module = r.frag; B.stages[1].pName = "main";
     if (r.planar) B.cba[1].colorWriteMask = 0;
+    // MC2_GROUND_LAST: the ground's colour may run after the props and plants; it keeps off every pixel whose depth someone else wrote (stencil not 0).
+    if (r.depthEqual && !r.depthOnly && !r.planar && mc2vk::dynrender::formatHasStencil(r.depth) && mc2::gate::get<"MC2_GROUND_LAST">()) {
+        B.ds.stencilTestEnable = VK_TRUE;
+        B.ds.front = B.ds.back = {VK_STENCIL_OP_KEEP, VK_STENCIL_OP_KEEP, VK_STENCIL_OP_KEEP, VK_COMPARE_OP_EQUAL, 0xffu, 0u, 0u};
+    }
     if (r.depthOnly) {   // PERF-54 A1: same vertex module and data as the colour pipeline, no fragment stage, every colour output masked
         for (auto& a : B.cba) a.colorWriteMask = 0;
         B.stages[1] = {};
@@ -608,6 +616,11 @@ void terrain_fill_pipeline(TerrainPipelineBuild& B, const TerrainPipelineRecipe&
     }
     unsigned n = 0;
     const auto add = [&](uint32_t id, int32_t value) {
+        if (n >= B.data.size()) {   // never write past the table; a dropped constant keeps the shader's default
+            static std::atomic<bool> told{false};
+            if (!told.exchange(true)) vlog("VK-TERRAIN: specialization table full, id %u dropped", id);
+            return;
+        }
         B.entries[n] = {id, static_cast<uint32_t>(n * sizeof(int32_t)), sizeof(int32_t)};
         B.data[n++] = value;
     };
@@ -626,6 +639,9 @@ void terrain_fill_pipeline(TerrainPipelineBuild& B, const TerrainPipelineRecipe&
     if (mc2::gate::get<"MC2_GROUND_SKIP_DETAIL">()) add(39, 1);   // 1490: skip the stored detail read where live detail fully replaces it
     if (mc2::gate::get<"MC2_CLIFF_READS_PROBE">()) add(40, 1);   // 1490: measuring only: crApply scan is one constant (flat cliffs)
     if (!r.planar && !r.skirt && mc2::gate::get<"MC2_TERRAIN_TRIM">()) { add(42, 20); add(43, 1); }   // ground only: rock relief above weight 0.2; no concrete detail on the 1/255 weight
+    // MC2_SEA_BED_SKIP (constant 48): only the coastal look's clear water (variety 5) hides its bed this fast; 0.039 per wu is its weakest channel.
+    if (const int tau = mc2::gate::get<"MC2_SEA_BED_SKIP">(); !r.planar && !r.skirt && tau > 0 && mc2::options::current().shorelineLook == 1 && mc2::gate::get<"MC2_WATER_SHORE_VARIETY">() == 5)
+        add(48, static_cast<int32_t>(static_cast<float>(tau) / (10.0f * 0.039f) + 0.5f));
     // TERRAIN-CACHE-PROTO: the main patches sample the material cache; skirts and the reflected pass keep the live material.
     if (!r.planar && !r.skirt && r.cache) add(35, terrainCacheMode() == 2 ? 3 : 1);
     if (key) {

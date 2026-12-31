@@ -1540,19 +1540,6 @@ long GameObjectManager::Load (PacketFilePtr file, long packetNum, bool managerVa
 		}
 	}
 	
-	if (numPowerGenerators)
-	{
-		for (i=0;i<numBuildings;i++)
-		{
-			assignNearestPowerSupply(buildings[i], std::span(powerGenerators, numPowerGenerators));
-		}
-		
-		for (i=0;i<numTerrainObjects;i++)
-		{
-			assignNearestPowerSupply(terrainObjects[i], std::span(powerGenerators, numPowerGenerators));
-		}
-	}
-
 	GameObject::setInitialize(false);
 
 	//Reload the Object Watchers
@@ -1595,6 +1582,16 @@ long GameObjectManager::Load (PacketFilePtr file, long packetNum, bool managerVa
 		}
 		watchList[j] = objList[_idx];
 	}
+
+	auto restorePower = [&](TerrainObjectPtr object) {
+		auto* source = getByWatchID(object->powerSupply);
+		if (source && source->isPowerSource()) return;
+		object->powerSupply = 0;
+		if (numPowerGenerators)
+			assignNearestPowerSupply(object, std::span(powerGenerators, numPowerGenerators));
+	};
+	for (i=0;i<numBuildings;i++) restorePower(buildings[i]);
+	for (i=0;i<numTerrainObjects;i++) restorePower(terrainObjects[i]);
 
 	return packetNum;
 }

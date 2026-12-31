@@ -10,7 +10,7 @@
   "MC2_BOOT_QUICKLOAD_AT": "1400"
  },
  "exe": {
-  "sha": "a267a71e703e",
+  "sha": "2633b2980550",
   "dirty": 0
  },
  "comparison": {
@@ -51,9 +51,9 @@
  "judged": "first-save-only",
  "resave_present": true,
  "packets": 20000,
- "overall": "dff12bb11f51f870",
- "resave_identical": false,
- "resave_matches_policy": false,
+ "overall": "aa659e419b454d1b",
+ "resave_identical": true,
+ "resave_matches_policy": true,
  "runs": [
   [
    "data",
@@ -66,15 +66,15 @@
    "text",
    2,
    1,
-   30874,
-   "67c1a30f0ad008c4"
+   32887,
+   "13f1f9b3040087d5"
   ],
   [
    "data",
    3,
    45,
    546573,
-   "80168d92886e2ff9"
+   "59e03395649215a9"
   ],
   [
    "ObjectManagerData",
@@ -116,7 +116,7 @@
    567,
    256,
    22905,
-   "c68f62ece7e06115"
+   "6d92a11e94c0e5db"
   ],
   [
    "data",
@@ -221,7 +221,7 @@
    3117,
    256,
    4843540,
-   "e3491f762f6e17e3"
+   "1b70f2f70889677c"
   ],
   [
    "TeamStaticData",
@@ -256,14 +256,14 @@
    3378,
    147,
    536442,
-   "a7eaa057cf8230a2"
+   "971402eb8fe35ee3"
   ],
   [
    "GroundVehicleData",
    3525,
    147,
    442419,
-   "922da55ecff32d32"
+   "5c8938a34ec6c3f7"
   ],
   [
    "TerrainObjectData",
@@ -284,7 +284,7 @@
    3819,
    1,
    550,
-   "a55b5424f6169711"
+   "b6d7592d683f7f29"
   ],
   [
    "BuildingData",
@@ -354,7 +354,7 @@
    4090,
    5,
    2750,
-   "9c9fe2456be04d91"
+   "6099204ad1aa8edb"
   ],
   [
    "TerrainObjectData",
@@ -396,7 +396,7 @@
    4604,
    1,
    550,
-   "7df6494dd9603df8"
+   "35f040ee04383c5a"
   ],
   [
    "BuildingData",
@@ -445,7 +445,7 @@
    5059,
    2,
    1100,
-   "f579fed1f7e76280"
+   "06e63f148cc6566a"
   ],
   [
    "TerrainObjectData",
@@ -473,7 +473,7 @@
    5259,
    2,
    1100,
-   "cb66bc07c234561f"
+   "d911744e17a8c626"
   ],
   [
    "TerrainObjectData",
@@ -570,8 +570,8 @@
    "text",
    6516,
    1,
-   68188,
-   "2e7d5a719f48c6e2"
+   68410,
+   "1804283888f33eb2"
   ],
   [
    "data",
@@ -585,7 +585,7 @@
    6519,
    1,
    616282,
-   "91b16a8dcee7c1d7"
+   "ed7f947d879ad076"
   ],
   [
    "empty",
@@ -607,15 +607,15 @@
    "text",
    2,
    1,
-   30874,
-   "962d77c0a9098087"
+   32887,
+   "13f1f9b3040087d5"
   ],
   [
    "data",
    3,
    45,
    546573,
-   "80168d92886e2ff9"
+   "59e03395649215a9"
   ],
   [
    "ObjectManagerData",
@@ -657,7 +657,7 @@
    567,
    256,
    22905,
-   "c68f62ece7e06115"
+   "6d92a11e94c0e5db"
   ],
   [
    "data",
@@ -762,7 +762,7 @@
    3117,
    256,
    4843540,
-   "e3491f762f6e17e3"
+   "1b70f2f70889677c"
   ],
   [
    "TeamStaticData",
@@ -797,14 +797,14 @@
    3378,
    147,
    536442,
-   "a7eaa057cf8230a2"
+   "971402eb8fe35ee3"
   ],
   [
    "GroundVehicleData",
    3525,
    147,
    442419,
-   "922da55ecff32d32"
+   "5c8938a34ec6c3f7"
   ],
   [
    "TerrainObjectData",
@@ -825,7 +825,7 @@
    3819,
    1,
    550,
-   "a55b5424f6169711"
+   "b6d7592d683f7f29"
   ],
   [
    "BuildingData",
@@ -895,7 +895,7 @@
    4090,
    5,
    2750,
-   "9c9fe2456be04d91"
+   "6099204ad1aa8edb"
   ],
   [
    "TerrainObjectData",
@@ -937,7 +937,7 @@
    4604,
    1,
    550,
-   "7df6494dd9603df8"
+   "35f040ee04383c5a"
   ],
   [
    "BuildingData",
@@ -986,7 +986,7 @@
    5059,
    2,
    1100,
-   "f579fed1f7e76280"
+   "06e63f148cc6566a"
   ],
   [
    "TerrainObjectData",
@@ -1014,7 +1014,7 @@
    5259,
    2,
    1100,
-   "cb66bc07c234561f"
+   "d911744e17a8c626"
   ],
   [
    "TerrainObjectData",
@@ -1111,8 +1111,8 @@
    "text",
    6516,
    1,
-   68188,
-   "2e7d5a719f48c6e2"
+   68410,
+   "1804283888f33eb2"
   ],
   [
    "data",
@@ -1126,7 +1126,7 @@
    6519,
    1,
    616282,
-   "91b16a8dcee7c1d7"
+   "ed7f947d879ad076"
   ],
   [
    "empty",
@@ -1136,7 +1136,7 @@
    "f0694617d2c38f00"
   ]
  ],
- "resave_overall": "6139ff4e18a2edd3",
+ "resave_overall": "aa659e419b454d1b",
  "about": "digest of the quicksave a round-trip fixture writes; tools/saveload_roundtrip.py --baseline / --check",
  "sim_speed": 4,
  "data_fingerprint": {

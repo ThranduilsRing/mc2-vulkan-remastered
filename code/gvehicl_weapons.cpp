@@ -408,7 +408,7 @@ long GroundVehicle::handleWeaponHit (WeaponShotInfoPtr shotInfo, bool addMultipl
 		}
 	}
 
-	if ((shotInfo->masterId == -2) && (shotInfo->hitLocation == GROUNDVEHICLE_LOCATION_TURRET)) {
+	if ((mineLayer > 0) && (shotInfo->masterId == -2) && (shotInfo->hitLocation == GROUNDVEHICLE_LOCATION_TURRET)) {
 		mineLayer--;
 		if ((mineLayer == 0) && (getCommanderId() == Commander::home->getId())) 
 		{
@@ -685,7 +685,8 @@ long GroundVehicle::fireWeapon (GameObjectPtr target, float targetTime, long wea
 				}
 				else {
 					weaponFX->connect(this, *targetPoint, &curShotInfo, sourceHotSpot);
-					pilot->clearCurTacOrder();
+					if ( !suppressionFire )
+						pilot->clearCurTacOrder();
 				}
 				printFireWeaponDebugInfo(target, targetPoint, attackChance, aimLocation, hitRoll, &curShotInfo);
 			}

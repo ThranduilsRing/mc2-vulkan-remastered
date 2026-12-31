@@ -75,6 +75,14 @@ flags:
     doc: "ISSUE-9 probe: home mechs without orders get an aimed-HEAD attack at the nearest enemy; pair with MC2_DIAG_TAGS=COMBAT."
     smoke_passthrough: true
     verified: true
+  - name: MC2_AIRFIELD_WORN
+    kind: Bool
+    default: false
+    rule: Lead0
+    owner: terrain
+    doc: "Worn concrete and roads on the abandoned airfield of mc2_01 (needs concrete_detail_*_worn.ktx2); off = unchanged."
+    smoke_passthrough: true
+    verified: true
   - name: MC2_APPEAR_AUDIT
     kind: Bool
     default: false
@@ -1061,6 +1069,16 @@ flags:
     doc: "Ground-cover look preset name (data/vegetation/presets/<name>.json); turns the vegetation cards on."
     smoke_passthrough: true
     verified: true
+  - name: MC2_GROUND_LAST
+    kind: Int
+    default: 1
+    rule: Prefix
+    owner: terrain
+    retire_by: 2027-03-16
+    doc: "The ground's colour and the sky are drawn after the opaque props and plants, its depth as before: 0 never, 1 in frames where the card is behind, 2 always."
+    range: {lo: 0, hi: 2, style: clamp}
+    smoke_passthrough: true
+    verified: true
   - name: MC2_GROUND_SKIP_DETAIL
     kind: Bool
     default: false
@@ -1163,6 +1181,14 @@ flags:
     rule: Prefix
     owner: gameos
     doc: ""
+    verified: true
+  - name: MC2_HUD_SKIP
+    kind: Bool
+    default: false
+    rule: Lead0
+    owner: gameos
+    doc: "Ground and water are not shaded behind the opaque HUD panels (stencil bit 0x04). 1 = on."
+    smoke_passthrough: true
     verified: true
   - name: MC2_HUD_VS_XFORM
     kind: Bool
@@ -2240,6 +2266,15 @@ flags:
     doc: ""
     tokens: "|Legacy|Modern"
     verified: true
+  - name: MC2_SEA_BED_SKIP
+    kind: Int
+    default: 70
+    rule: Prefix
+    owner: terrain
+    doc: "Bed under water the water hides wholly is drawn as map colour only: optical depth in tenths past which (70 = tested); 0 = off."
+    range: {lo: 0, hi: 200, style: clamp}
+    smoke_passthrough: true
+    verified: true
   - name: MC2_SELECTION_PICKING_PREDICATE_MODE
     kind: Enum
     default: ""
@@ -2439,6 +2474,14 @@ flags:
     smoke_passthrough: true
     verified: true
     registry: {feature_id: MC2_DIAG_SNAPSHOT_MECH_EXTRACT, kind: Trace, order: -1, default_on: false}
+  - name: MC2_SNOW_LOOK
+    kind: Bool
+    default: true
+    rule: Lead0Kill
+    owner: terrain
+    doc: "Snow maps (mc2_15, 18, 20): painted colour kept on snow, soft snow relief and crisp borders. On by default; =0 turns it off."
+    smoke_passthrough: true
+    verified: true
   - name: MC2_SOAK_AUTOWIN
     kind: Bool
     default: false
@@ -2917,6 +2960,14 @@ flags:
     smoke_passthrough: true
     verified: true
     registry: {feature_id: MC2_TERRAIN_SPEC, kind: Feature, order: -1, default_on: true}
+  - name: MC2_TERRAIN_STONES
+    kind: Bool
+    default: true
+    rule: Lead0Kill
+    owner: terrain
+    doc: "Small stone meshes of our own on the ground (needs data/terrain_stones/stones.pak). On by default; =0 turns them off."
+    smoke_passthrough: true
+    verified: true
   - name: MC2_TERRAIN_TAP_CULL
     kind: Bool
     default: true
@@ -3638,6 +3689,14 @@ flags:
     smoke_passthrough: true
     verified: true
     registry: {feature_id: MC2_FEATURE_WATER_REFLECTION_RT, kind: Feature, order: -1, default_on: true}
+  - name: MC2_WATER_SEA_CONST
+    kind: Bool
+    default: false
+    rule: Lead0
+    owner: gameos
+    doc: "Water colour shader with the atoll sea (variety 5, shoreline look 1) compiled in; same picture. 1 = on."
+    smoke_passthrough: true
+    verified: true
   - name: MC2_WATER_SHORE_FEATHER
     kind: Float
     default: 0

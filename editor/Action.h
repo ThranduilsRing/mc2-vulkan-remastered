@@ -26,6 +26,7 @@ class Action;
 #endif
 
 #include <vector>
+#include <cstdint>
 
 class Action
 {
@@ -144,6 +145,7 @@ private:
     std::vector<EditorAppearanceSnapshot> buildingAppearanceCopies;
 
     std::vector<EditorObject*> buildingPtrs;
+    std::vector<std::uint64_t> buildingInstanceIds;   // stable identity: survives delete-and-recreate by the undo stack
     std::vector<CObjectID> buildingIDs;
 };
 
@@ -171,7 +173,7 @@ public:
 private:
     struct Snap { int orderType; int stance; bool authored; std::vector<glm::vec3> waypoints; };
     bool apply( const Snap& s );
-    long m_unitId;
+    std::uint64_t m_unitId;
     Snap m_before;
     Snap m_after;
 };

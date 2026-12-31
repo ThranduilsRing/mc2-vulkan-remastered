@@ -104,7 +104,7 @@ class aEdit: public aObject
 			if ( bReadOnly )
 				dwStyleFlags |= ES_EDITREADONLY; 
 			else 
-				dwStyleFlags ^= ES_EDITREADONLY;
+				dwStyleFlags &= ~ES_EDITREADONLY;
 		};
 
 		void setNoBlank( bool bNoBlank )

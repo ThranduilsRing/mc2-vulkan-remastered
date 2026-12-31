@@ -107,4 +107,6 @@ static_assert(offsetof(TerrainFrameUBO, shoreSwashRun) == 564, "shoreSwashRun of
 static_assert(offsetof(TerrainFrameUBO, shoreSwashRunAmp) == 568, "shoreSwashRunAmp offset");
 static_assert(offsetof(TerrainFrameUBO, bakedDetail) == 572, "bakedDetail offset");
 static_assert(offsetof(TerrainFrameUBO, groundRockLook) == 576, "groundRockLook offset");
-static_assert(offsetof(TerrainFrameUBO, _pad) == 580, "_pad offset");
+static_assert(offsetof(TerrainFrameUBO, snowLayer) == 580, "snowLayer offset");
+static_assert(offsetof(TerrainFrameUBO, snowGround) == 584, "snowGround offset");
+static_assert(offsetof(TerrainFrameUBO, _pad) == 588, "_pad offset");

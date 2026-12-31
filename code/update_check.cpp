@@ -231,6 +231,18 @@ std::string fileSha256(const fs::path& path, const std::atomic<bool>* cancel, st
     return hexDigest(d.data(), d.size());
 }
 
+std::optional<std::string> readWholeFile(const fs::path& path) {
+    std::error_code ec;
+    const auto size = fs::file_size(path, ec);
+    if (ec) return std::nullopt;
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return std::nullopt;
+    std::string text(static_cast<std::size_t>(size), '\0');
+    in.read(text.data(), static_cast<std::streamsize>(text.size()));
+    if (in.bad() || static_cast<std::size_t>(in.gcount()) != text.size()) return std::nullopt;
+    return text;
+}
+
 std::optional<State> parseState(std::string_view text) {
     State s;
     const auto end = text.find('\n');
@@ -473,7 +485,14 @@ void Updater::download(const fs::path& game) {
     thread_ = std::thread([this, game] { run(1, game); });
 }
 
-void Updater::cancel() { cancel_ = true; }
+void Updater::cancel() {
+    std::lock_guard lk(m_);
+    cancel_ = true;
+    if (status_.phase == Phase::Ready) {
+        status_.phase = Phase::Failed;
+        status_.error = "Download stopped. UPDATE goes on where it stopped.";
+    }
+}
 
 void Updater::fail(std::string text, bool folderRefused) {
     std::lock_guard lk(m_);
@@ -530,16 +549,22 @@ void Updater::run(int job, fs::path game) {
     const std::uint64_t needed = neededSpace(release.totalBytes(), held);
     const auto space = fs::space(work, ec);
     if (!ec && space.available < needed)
-        return fail("Not enough free disk space. The update needs " + std::to_string(needed >> 20) + " MB.");
+        return fail("Not enough free disk space. The update needs " + std::to_string((needed + (1ull << 20) - 1) >> 20) + " MiB.");
     std::uint64_t finished = 0;
     bool listFetchedNow = false;   // SHA256SUMS.txt came over the network in this attempt (not a kept copy from an earlier one)
     for (const auto& asset : release.files) {
         const fs::path final = work / asset.name;   // asset.name is one of our own names (parseRelease)
         const fs::path part = work / (asset.name + ".part");
-        if (fs::file_size(final, ec) == asset.size && !ec) { finished += asset.size; continue; }
+        // A failed size or existence query is not an absent file: nothing is removed or truncated on a guess.
+        const auto finalSize = fs::file_size(final, ec);
+        if (!ec && finalSize == asset.size) { finished += asset.size; continue; }
+        if (!queryFoundNothing(ec)) return fail("A downloaded file cannot be read. Close any program that holds it and try again.");
         fs::remove(final, ec);
-        const std::uint64_t have = fs::exists(part, ec) ? fs::file_size(part, ec) : 0;
-        const Resume resume = resumeFrom(ec ? 0 : have, asset.size);
+        const bool partThere = fs::exists(part, ec);
+        if (ec) return fail("A downloaded file cannot be read. Close any program that holds it and try again.");
+        const std::uint64_t have = partThere ? fs::file_size(part, ec) : 0;
+        if (ec) return fail("A downloaded file cannot be read. Close any program that holds it and try again.");
+        const Resume resume = resumeFrom(have, asset.size);
         if (!resume.complete) {
             std::atomic<std::uint64_t> progress{resume.from};
             Net::Sink sink;
@@ -560,7 +585,7 @@ void Updater::run(int job, fs::path game) {
             const auto r = get(asset.url, sink, true);
             done = true;
             meter.join();
-            if (sink.file) std::fclose(sink.file);
+            if (sink.file && std::fclose(sink.file) != 0) sink.ioError = true;   // the last buffered write can fail here
             if (stop_ || cancel_) return fail("Download stopped. UPDATE goes on where it stopped.");
             if (sink.ioError) return fail("The game folder cannot be written. Get the update from the release page.", true);
             if (sink.tooLong) { fs::remove(part, ec); return fail("A download was larger than the release says. Try again later."); }
@@ -569,7 +594,9 @@ void Updater::run(int job, fs::path game) {
             if (answer == Answer::Refuse || (r.rc != CURLE_OK && answer != Answer::Complete))
                 return fail("The download did not finish. UPDATE goes on where it stopped.");
         }
-        if (fs::file_size(part, ec) != asset.size || ec) { fs::remove(part, ec); return fail("A download has the wrong size. Try again."); }
+        const auto partSize = fs::file_size(part, ec);
+        if (ec) return fail("The downloaded file cannot be read. UPDATE goes on where it stopped.");   // a local I/O error: the file is kept
+        if (partSize != asset.size) { fs::remove(part, ec); return fail("A download has the wrong size. Try again."); }
         fs::rename(part, final, ec);
         if (ec) return fail("The game folder cannot be written. Get the update from the release page.", true);
         if (asset.name == sumsName) listFetchedNow = true;
@@ -579,18 +606,16 @@ void Updater::run(int job, fs::path game) {
     }
     // Every file is checked against SHA256SUMS.txt before anything starts; on a mismatch the list goes (and the file, when the list is
     // fresh), so the next try fetches the list again before it judges the file (removeOnBadSum).
-    std::string sumsText;
-    {
-        std::ifstream in(work / sumsName, std::ios::binary);
-        sumsText.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-    }
-    const auto sums = parseSums(sumsText);
+    const auto sumsText = readWholeFile(work / sumsName);
+    if (!sumsText) return fail("The checksum list cannot be read. Close any program that holds it and try again.");   // kept: not damaged
+    const auto sums = parseSums(*sumsText);
     { std::lock_guard lk(m_); status_.checking = true; }   // the window says "checking", not a stuck 0 %
     if (!sums) { fs::remove(work / sumsName, ec); return fail("The checksum list is damaged. Try again."); }
     for (const auto& name : wantedFiles(platform_, release.version)) {
         const auto it = sums->find(name);
         const std::string got = fileSha256(work / name, &cancel_, &checked_);
         if (cancel_ || stop_) return fail("Download stopped. UPDATE goes on where it stopped.");
+        if (got.empty()) return fail("A downloaded file cannot be read. Close any program that holds it and try again.");   // I/O, not a wrong sum: kept
         if (it == sums->end() || got != it->second) {
             bool kept = false;   // a damaged file that cannot be removed (a scanner holds it) would fail the same way on every try
             for (const auto& gone : removeOnBadSum(name, listFetchedNow)) {
@@ -603,7 +628,11 @@ void Updater::run(int job, fs::path game) {
                                        : "A downloaded file does not match the checksum list. The list is fetched again: try again.");
         }
     }
-    std::lock_guard lk(m_);
+    std::unique_lock lk(m_);
+    if (cancel_) {
+        lk.unlock();
+        return fail("Download stopped. UPDATE goes on where it stopped.");
+    }
     status_.phase = Phase::Ready;
     status_.doneBytes = status_.totalBytes;
 }

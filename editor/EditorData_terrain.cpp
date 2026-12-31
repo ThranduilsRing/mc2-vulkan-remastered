@@ -1,4 +1,5 @@
 #include "steady_ticks.h"
+#include "../code/save_staged.h"
 // EditorData: terrain creation from PCV/TGA/generated recipes, height edits and the scaled colour map.
 // Declared in the class headers; shared names in EditorData_internal.h.
 #include "EditorData_internal.h"
@@ -156,12 +157,11 @@ bool EditorData::initTerrainFromPCV( const char* fileName )
 	const std::string previousScript = missionScriptName;
 	const std::string openPath = EditorMissionOpenPath(fileName);
 	EditorDataTrace("EditorData::initTerrainFromPCV: open path=%s", openPath.c_str());
+	auto fitPath = mc2::finalFitName(openPath);
 	{
-		auto fitPath = openPath;
-		const auto extension = fitPath.rfind('.');
-		if (extension != fitPath.npos) fitPath.replace(extension, fitPath.npos, ".fit");
         if (file.open(fitPath.c_str()) != NO_ERR
-            || !file.requiredFields(GAME_MAX_PLAYERS, g_conditionSpeciesStringArray, g_actionSpeciesStringArray)) return false;
+            || !file.requiredFields(GAME_MAX_PLAYERS, g_conditionSpeciesStringArray, g_actionSpeciesStringArray,
+                sizeof(missionScriptName) - 1)) return false;
 	}
 
 	// Objective models and payloads belong to a candidate, so rejection retains the live map and history.
@@ -198,9 +198,7 @@ bool EditorData::initTerrainFromPCV( const char* fileName )
 		return false;
 	}
 
-	CString camFileName = openFileName;
-	camFileName.MakeLower();
-	camFileName.Replace( ".pak", ".fit" );
+	CString camFileName = fitPath.c_str();
 
 	EditorDataTrace("EditorData::initTerrainFromPCV: camFileName=%s", (const char*)camFileName);
 	if ( fileExists( (char*)(const char*)camFileName ) )
@@ -360,7 +358,7 @@ bool EditorData::initTerrainFromPCV( const char* fileName )
 		EditorObjectMgr::UNIT_LIST allUnits = EditorObjectMgr::instance()->getUnits();
 		for ( auto it = allUnits.begin(); it != allUnits.end(); it++ )
 			if ( *it )
-				(*it)->importPatrolFromBrainIfNeeded();
+				(*it)->importPatrolFromBrainIfNeeded(file.missionName().c_str());
 	}
 
 	// Mirrors Mission::init Track B — must run after load() (types registered) and
@@ -781,18 +779,15 @@ bool EditorData::reassignHeightsFromTGA( const char* fileName, int min, int max 
 	if ((theader.width <= 0) || (theader.height <= 0))
 		return false;
 
-	if ((theader.width > 120) || (theader.height > 120))
-	{
-		PAUSE(("TGA file is too large. Largest allowed is 120x120.  Press Continue"));
+	if (!land || theader.width != land->realVerticesMapSide || theader.height != land->realVerticesMapSide)
 		return false;
-	}
 
 	const long colorMapBytes = (long)theader.cm_length * theader.cm_entry_size / 8;
 	const unsigned long pixelBytes = (unsigned long)theader.width * (unsigned long)theader.height * (theader.pixel_depth >> 3);
 	const unsigned long scanBytes = (unsigned long)theader.width * (unsigned long)theader.width;
 	const unsigned long dataBytes = pixelBytes > scanBytes ? pixelBytes : scanBytes;
-	if (colorMapBytes < 0 ||
-		tgaFile.fileSize() < sizeof(TGAFileHeader) + (unsigned long)colorMapBytes + dataBytes)
+	const auto pixelOffset = sizeof(TGAFileHeader) + theader.image_id_len + colorMapBytes;
+	if (colorMapBytes < 0 || tgaFile.fileSize() < pixelOffset + dataBytes)
 		return false;
 
 	tgaFile.seek(0);
@@ -823,14 +818,13 @@ bool EditorData::reassignHeightsFromTGA( const char* fileName, int min, int max 
 	gosASSERT(header->image_type != RLE_PAL);
 
 	gosASSERT( header->width == header->height );
-	gosASSERT( !(header->width % 20) );
 
 	BYTE* pTmp = nullptr;
 
 	float mapMin = 255.;
 	float mapMax = 0.;
 	
-	pTmp = tgaData + header->cm_length * header->cm_entry_size/8 + sizeof( TGAFileHeader );
+	pTmp = tgaData + pixelOffset;
 
 	if (header->image_type == UNC_PAL || header->image_type == UNC_GRAY )
 	{
@@ -847,7 +841,7 @@ bool EditorData::reassignHeightsFromTGA( const char* fileName, int min, int max 
 		int countIncrement;
 		int linePreAdd;
 
-		pTmp = tgaData + header->cm_length * header->cm_entry_size/8 + sizeof( TGAFileHeader ); 
+		pTmp = tgaData + pixelOffset;
 		lineIncrement = header->width;
 		countIncrement = 1;
 		linePreAdd = 0;
@@ -893,6 +887,8 @@ bool EditorData::reassignHeightsFromTGA( const char* fileName, int min, int max 
 	// from before the import remain on vertices that may now be above water
 	// (or vice-versa).
 	land->recalcWater();
+	MarkMoveDataDirty();
+	instance->MissionNeedsSaving(true);
 
 	return true;
 
@@ -1089,6 +1085,8 @@ bool EditorData::amplifyTerrain( float factor )
 	}
 
 	land->recalcWater();
+	MarkMoveDataDirty();
+	instance->MissionNeedsSaving(true);
 	WaterStream::Reset();            // rebuild water recipes against the new relief
 	WaterStream::Build();
 	Terrain::mapData->calcLight();   // recompute normals for the new relief

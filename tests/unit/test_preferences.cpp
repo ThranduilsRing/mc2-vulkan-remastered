@@ -124,14 +124,17 @@ TEST_CASE("Preferences/Captions defaults off, round-trips, and an untouched file
     Preferences settings; RenderOptions render;
     load(text, settings, render);
     CHECK_FALSE(settings.captions);
+    CHECK_FALSE(settings.compassStatus);
     const auto original = mc2::options::preferenceSnapshot(settings, render);
     CHECK(mc2::options::rewritePreferences(text, original, original) == text);
     settings.captions = true;
+    settings.compassStatus = true;
     const auto updated = mc2::options::rewritePreferences(text, original, mc2::options::preferenceSnapshot(settings, render));
     CHECK(updated.find("b Captions = TRUE") != std::string::npos);
     Preferences reloaded; RenderOptions nextRender;
     load(updated, reloaded, nextRender);
     CHECK(reloaded.captions);
+    CHECK(reloaded.compassStatus);
     CHECK(reloaded.MusicVolume == 64);
 }
 
@@ -547,6 +550,12 @@ struct FsInstall {
 };
 
 std::string cfgWith(const char* body) { return std::string("FITini\r\n[MechCommander2]\r\n") + body + "FITend\r\n"; }
+
+TEST_CASE("Preferences/Options and startup agree on the first quoted audio device") {
+    FsInstall install(cfgWith("st AudioDevice = \"Desk \"USB\"\"\r\nst AudioDevice = \"\"\r\n"));
+    CHECK(std::string(prefs.audioDevice) == "Desk \"USB\"");
+    CHECK(mc2::earlycfg::parseStartup(FsInstall::readText()).audioDevice == prefs.audioDevice);
+}
 
 // One process lifetime over FakeSdl. The renderer's whole fullscreen state is the production FsState (what gos_render.cpp's g_fs is): create, show,
 // resize, toggle, deferred entry, hook and saved size are calls on it, as in the renderer. CPrefs::modeFailed / savedFullscreenSize are the hook's

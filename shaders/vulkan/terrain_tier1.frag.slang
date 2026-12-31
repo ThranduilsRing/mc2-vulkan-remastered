@@ -74,7 +74,6 @@ float3 mv_lampPoolNormal(float3 wp, float3 macroN, float lod);
 [[vk::constant_id(0)]] const int kCsmDebugMode = 0;   // vk-present-instance 8: spec constant from MC2_SHADOW_DEBUG_MODE; mode 0 compiles the debug chain out
 
 [[vk::binding(16, 0)]] Sampler2D<float4> u_macroGradient;
-[[vk::binding(15, 0)]] Sampler2D<float4> u_materialWeights;
 // VK-TERRAIN-DETAIL: the material tangent-space detail-normal array (VK copy-once
 // import of GL terrain_normal_array_tex_, a 9-layer RGBA8 GL_TEXTURE_2D_ARRAY,
 // GL_REPEAT). Layers per include/terrain_mat_layers.hglsl. Dummy 1x1 until imported
@@ -492,6 +491,12 @@ void main([[vk::location(0)]] float3 worldPos,
         pureConcrete = lerp(pureConcrete, 1.0, roadCoverage);
         cdRoad = roadCoverage > 0.5 ? (roadPad ? 0.0 : 1.0) : cdRoad;
         cementHit = cementHit || roadCoverage > 0.5;
+    }
+    // AIRFIELD-WORN: broken-away slab is natural ground from here on (mc2_01 only, bit 64)
+    if ((uT.concreteDetail & 64) != 0 && pureConcrete > 0.0) {
+        cdAirfieldGround(v_worldPos.xy, uEnv.sunDirLive.xy, base, pureConcrete, materials);
+        mv_lampMaterials = materials;   // the late detail resolve must see the same ground
+        cementHit = cementHit && pureConcrete > 0.5;
     }
 
     // ★VK-TERRAIN-LIGHTING compose. Mirrors terrain_lod_chunk.frag:889-928 (the NdotL

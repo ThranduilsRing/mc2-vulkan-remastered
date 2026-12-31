@@ -751,6 +751,7 @@ namespace
         std::string fileText;
         if (!ReadWholeFile(path.c_str(), fileText))
             return;
+        if (fileText.starts_with("\xEF\xBB\xBF")) fileText.erase(0, 3);
 
         const bool addOnly = IsDependencyLayerFile(path) && !(g_campaignFamilyProbe && g_campaignFamilyProbe());
 

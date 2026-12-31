@@ -26,6 +26,7 @@
 #include "mc2str.h"
 #include "career_contracts.h"
 #include "career_preview.h"
+#include "menu_save.h"
 #include "../../res/strings.res.h"
 #include "../../GameOS/gameos/utils/mc2log.h"
 #include "../../GuiRuntime/PlayerFrontEnd.h"
@@ -1010,6 +1011,40 @@ TEST_CASE("S34 stock campaign: a save of a finished campaign without a career lo
     CHECK_FALSE(data.campaignOver());   // load() clamps the group, as on origin/main
 }
 
+TEST_CASE("1789 playthrough: a campaign save hands its playthrough back; a save without one loads with none after a session that had one") {
+    SCENARIO_WORLD();
+    const std::string first = mc2::campaignPlaythrough;
+    std::filesystem::create_directories(savePath);
+    const std::string withId = std::string(savePath) + "s1789_with.fit", withoutId = std::string(savePath) + "s1789_without.fit";
+    const auto write = [&](const std::string& file) {
+        FitIniFile out;
+        REQUIRE(out.createWithCase(file.c_str()) == NO_ERR);
+        REQUIRE(data.save(out) == NO_ERR);
+        out.close();
+    };
+    const auto read = [&](const std::string& file) {
+        FitIniFile in;
+        REQUIRE(in.open(file.c_str(), READ, 50, true) == NO_ERR);
+        REQUIRE(data.load(in).has_value());
+        in.close();
+    };
+    write(withId);
+    mc2::campaignPlaythrough.clear();   // as a build from before the key wrote it
+    write(withoutId);
+
+    REQUIRE(data.startNewCampaign(std::string(cr::carverCampaign).c_str()));
+    const std::string second = mc2::campaignPlaythrough;
+    CHECK(second != first);   // a second start is its own playthrough
+    read(withId);
+    CHECK(mc2::campaignPlaythrough == first);
+    REQUIRE(data.startNewCampaign(std::string(cr::carverCampaign).c_str()));
+    REQUIRE_FALSE(mc2::campaignPlaythrough.empty());
+    read(withoutId);
+    CHECK(mc2::campaignPlaythrough.empty());   // not the id of the session before: the old save keeps matching its own files
+    std::filesystem::remove(withId);
+    std::filesystem::remove(withoutId);
+}
+
 TEST_CASE("S35 random order: hidden foot infantry is no unit, no spare mech and no sale; a company holding only it still gets the starter lance, and it stays in the save") {
     SCENARIO_WORLD();
     LogisticsVariant* infantry = H::hiddenFoot();
@@ -1090,6 +1125,17 @@ void reloadSame(LogisticsData& data, cr::Phase phase) {
     REQUIRE(data.career.contract.has_value() == contract.has_value());
     if (contract) CHECK(data.career.contract->source.mission == contract->source.mission);
 }
+}
+
+TEST_CASE("ALL MAPS: PICK cannot substitute another offer with the same contract id") {
+    SCENARIO_WORLD_NO_MOD();
+    REQUIRE(startCompany(data, cr::Order::allMaps, "Board Company").empty());
+    cr::previewOffer() = 0;
+    cr::previewLines();
+    REQUIRE_FALSE(cr::displayedOffer.source.mission.empty());
+    cr::displayedOffer.source.mission += "_old";
+    cr::previewPrimary();
+    CHECK(data.career.phase == cr::Phase::board);
 }
 
 TEST_CASE("S37 no mod, ALL MAPS: a company starts, wins a map, loses a map and keeps roster and money through a save and load in every phase") {
