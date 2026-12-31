@@ -753,7 +753,12 @@ long Mover::getWeaponShots (long weaponIndex) {
 	// All ammo, as listed in the Master Component Table, is a fixed index
 	// greater than the weapon itself.
 	if (MasterComponent::masterList[inventory[weaponIndex].masterID].getWeaponAmmoType() != WEAPON_AMMO_NONE)
-		return(ammoTypeTotal[inventory[weaponIndex].ammoIndex].curAmount);
+	{
+		const long ammoIndex = inventory[weaponIndex].ammoIndex;
+		if (ammoIndex < 0 || ammoIndex >= static_cast<long>(numAmmoTypes))
+			return(0);
+		return(ammoTypeTotal[ammoIndex].curAmount);
+	}
 
 	return(UNLIMITED_SHOTS);
 }
@@ -792,6 +797,9 @@ float Mover::getWeaponAmmoLevel (long weaponIndex) {
 
 	if (!isWeaponIndex(weaponIndex))
 		return(-1.0);
+
+	if (inventory[weaponIndex].ammoIndex < 0 || inventory[weaponIndex].ammoIndex >= static_cast<long>(numAmmoTypes))
+		return(0.0f);
 
 	return(static_cast<float>((ammoTypeTotal[inventory[weaponIndex].ammoIndex].curAmount)) / static_cast<float>((ammoTypeTotal[inventory[weaponIndex].ammoIndex].maxAmount)));
 }
@@ -836,6 +844,7 @@ void Mover::calcWeaponEffectiveness (bool setMax) {
 void Mover::calcAmmoTotals (void) 
 {
 	AmmoTally totalList[100];
+	bool tooManyAmmoKinds = false;
 	numAmmoTypes = 0;
 	if (numWeapons > 0) 
 	{
@@ -852,8 +861,21 @@ void Mover::calcAmmoTotals (void)
 				}
 			}
 			
-			if (newAmmoType) 
+			if (newAmmoType)
 			{
+				if (numAmmoTypes >= MAX_AMMO_TYPES)
+				{
+					// ammoTypeTotal holds MAX_AMMO_TYPES kinds. The unlimited (energy) kind always gets a place, taking the last
+					// counted kind's; any other kind past the limit is not added and its weapons have no shots.
+					if (!tooManyAmmoKinds)
+					{
+						tooManyAmmoKinds = true;
+						mc2::content::error(mc2::content::Kind::WeaponAmmo, name, "more ammo kinds than MAX_AMMO_TYPES; the extra weapons cannot fire");
+					}
+					if (MasterComponent::masterList[weaponMasterId].getWeaponAmmoType() != WEAPON_AMMO_NONE)
+						continue;
+					numAmmoTypes = MAX_AMMO_TYPES - 1;
+				}
 				totalList[numAmmoTypes].masterId = MasterComponent::masterList[weaponMasterId].getWeaponAmmoMasterId();
 				if (MasterComponent::masterList[weaponMasterId].getWeaponAmmoType() != WEAPON_AMMO_NONE) 
 				{
