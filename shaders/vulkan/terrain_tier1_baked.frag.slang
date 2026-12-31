@@ -683,7 +683,7 @@ void main() {
         cementHit = cementHit || roadCoverage > 0.5;
     }
     // AIRFIELD-WORN: broken-away slab is natural ground from here on (mc2_01 only, bit 64)
-    if (!cached && TS_worn && pureConcrete > 0.0) {
+    if (!cached && TS_wornTable && pureConcrete > 0.0) {
         cdAirfieldGround(v_worldPos.xy, uEnv.sunDirLive.xy, base, pureConcrete, materials);
         mv_lampMaterials = materials;   // the late detail resolve must see the same ground
         cementHit = cementHit && pureConcrete > 0.5;
@@ -708,7 +708,7 @@ void main() {
     if (TS_authoredMaterialsOnly) materials = float4(0.0);
     // AIRFIELD-WORN: the cache holds the broken-away ground's colour; the live ground terms need its material weights too
     uint awWord; float2 awF;
-    if (cached && TS_worn && cdAirfieldWord(v_worldPos.xy, awWord, awF) && awWord != 0u) {
+    if (cached && TS_wornTable && cdAirfieldWord(v_worldPos.xy, awWord, awF) && awWord != 0u) {
         float3 awBase = base;
         float awConcrete = 1.0;
         cdAirfieldGround(v_worldPos.xy, uEnv.sunDirLive.xy, awBase, awConcrete, materials);

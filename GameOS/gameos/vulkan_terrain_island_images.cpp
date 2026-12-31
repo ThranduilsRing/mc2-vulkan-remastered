@@ -840,7 +840,7 @@ int32_t missionGroundMask(bool earth, bool sand) {
     if (mc2::options::terrainLadder(2)) mask |= 16384;   // no bit of this shader: the grass detail is compiled in or out, so a change must rebuild
     if (!earth) mask &= ~(512 | 2048);
     if (!sand && !(earth && mc2::options::terrainImages() && baked.image && baked.layers == 13)) mask &= ~1024;
-    if (mc2airfield::active() && mc2::options::terrainLadder(8) && !mc2::options::current().stockOverlayConcrete) mask |= 8192;
+    if (mc2::options::wornLook() && mc2::options::terrainLadder(8) && !mc2::options::current().stockOverlayConcrete) mask |= mc2airfield::active() ? 8192 | 16777216 : 8192;
     // By mission name: the cover itself is laid out later; a map with too little painted snow leaves the frame's bit 256 unset.
     if (mc2::options::snowLook() && mc2::options::snowMap() && !g_terrainBiomeActive) mask |= 256 | (mc2::options::groundLook() & 262144);   // 262144: snow on paving and roads
     mc2::fmt::print_err("[GROUND_MASK v1] mask={} earth={} sand={}\n", mask, earth ? 1 : 0, sand ? 1 : 0);
@@ -1352,8 +1352,8 @@ void import_concrete_detail(TerrainIsland* s) {
     }
     // TERRAIN-BIOME: the mission's biome names its own cliff rock pair; a mission that wants another pair than the resident one re-imports.
     const std::string biomeRock = g_terrainBiomeCliffAh.empty() ? std::string() : g_terrainBiomeCliffAh + "|" + g_terrainBiomeCliffNra;
-    // AIRFIELD-WORN: mc2_01's own pad/road pair; part of the re-import key. A mod's own concrete or road wins over it.
-    bool worn = mc2airfield::active() && !LookupModOwner("data/terrain_layers/concrete_detail_pad.ktx2") &&
+    // AIRFIELD-WORN: the worn pad/road pair, on every mission; part of the re-import key. A mod's own concrete or road wins over it.
+    bool worn = mc2::options::wornLook() && !LookupModOwner("data/terrain_layers/concrete_detail_pad.ktx2") &&
                 !LookupModOwner("data/terrain_layers/concrete_detail_road.ktx2");
     const std::string request = worn ? biomeRock + "|worn" : biomeRock;
     if (s->concreteDetailTried && s->concreteDetailRockRequest != request) s->concreteDetailTried = false;
@@ -1368,8 +1368,11 @@ void import_concrete_detail(TerrainIsland* s) {
     static const char* const kWornExtra[5] = {"data/terrain_layers/concrete_detail_old_worn.ktx2", "data/terrain_layers/concrete_detail_broken_worn.ktx2",
                                              "data/terrain_layers/concrete_detail_grass_worn.ktx2", "data/terrain_layers/concrete_detail_silt_worn.ktx2",
                                              "data/terrain_layers/concrete_detail_stone_worn.ktx2"};
+    static const char* const kStockRockFiles[2] = {"data/terrain_layers/cliff_rock_ah.ktx2", "data/terrain_layers/cliff_rock_nra.ktx2"};
+    const char* kRockFiles[2] = {biomeRock.empty() ? kStockRockFiles[0] : g_terrainBiomeCliffAh.c_str(),
+                                 biomeRock.empty() ? kStockRockFiles[1] : g_terrainBiomeCliffNra.c_str()};
     // The worn set is one array of nine layers (pad, road, rock pair, cracked, broken, grass, silt, stone): all of it or today's look.
-    if (worn && !concrete_bc7_array({kWorn[0], kWorn[1], "data/terrain_layers/cliff_rock_ah.ktx2", "data/terrain_layers/cliff_rock_nra.ktx2",
+    if (worn && !concrete_bc7_array({kWorn[0], kWorn[1], kRockFiles[0], kRockFiles[1],   // the mission's own rock: another size = today's look
                                      kWornExtra[0], kWornExtra[1], kWornExtra[2], kWornExtra[3], kWornExtra[4]})) {
         vlog("AIRFIELD_WORN: a layer file (data/terrain_layers/concrete_detail_*_worn.ktx2) is missing or unusable: off.");
         worn = false;
@@ -1389,9 +1392,6 @@ void import_concrete_detail(TerrainIsland* s) {
     }
     if (worn) kFiles = kWorn;
     s->concreteDetailPendingWorn = worn;
-    static const char* const kStockRockFiles[2] = {"data/terrain_layers/cliff_rock_ah.ktx2", "data/terrain_layers/cliff_rock_nra.ktx2"};
-    const char* kRockFiles[2] = {biomeRock.empty() ? kStockRockFiles[0] : g_terrainBiomeCliffAh.c_str(),
-                                 biomeRock.empty() ? kStockRockFiles[1] : g_terrainBiomeCliffNra.c_str()};
     // Preferred: one BC7 array holding every layer's authored mip chain, uploaded as-is (no decode, no runtime mips).
     // A layer that is not BC7 with a full chain at the first layer's size (a mod file) sends the whole set down the decode path below.
     {

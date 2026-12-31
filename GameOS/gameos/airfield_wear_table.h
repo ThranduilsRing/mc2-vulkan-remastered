@@ -25,11 +25,11 @@ inline bool g_isAirfieldMission = false;
 inline void setMission(std::string_view name) {
     name = name.substr(name.find_last_of("/\\") + 1);
     name = name.substr(0, name.find('.'));
-    const int site = siteOf(name);
-    g_isAirfieldMission = site >= 0;
-    if (site >= 0) g_awSite = site;
+    g_awSite = siteOf(name);
+    g_isAirfieldMission = g_awSite != AW_NO_SITE;
 }
 
+// True where a table of broken paving lies over the mission. The worn concrete itself is drawn on every mission: wornLook() alone.
 inline bool active() {
     return mc2::options::wornLook() && g_isAirfieldMission;   // wornLook: the switch, and off on weak cards unless asked for
 }

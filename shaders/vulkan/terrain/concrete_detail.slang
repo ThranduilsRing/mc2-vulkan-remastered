@@ -29,7 +29,8 @@
 static const int4 CD_SITES[] = {AW_SITES};
 #define CD_SITE CD_SITES[(uT.concreteDetail >> 7) & 7]   // the mission's own place
 #define AW_HOME ((uT.concreteDetail & (7 << 7)) == 0)     // mc2_01
-#define AW_AMOUNT (((uT.concreteDetail >> 7) & 7) == AW_HALF_SITE ? 0.5 : 1.0)
+static float cd_amount = 1.0;   // set with the table's word (cdAirfieldWord)
+#define AW_AMOUNT cd_amount
 #define AW_X0 float(CD_SITE.x)
 #define AW_Y0 float(CD_SITE.y)
 #define AW_NX CD_SITE.z
@@ -160,8 +161,10 @@ bool cdAirfieldWord(float2 wp, out uint word, out float2 f) {
     float px = (wp.x - AW_X0) / AW_CELL, py = (wp.y - AW_Y0) / AW_CELL;
     int plane = uT.mapSide * uT.mapSide;
     word = 0u; f = frac(float2(px, py));
+    cd_amount = AW_LIVED_IN;   // off the table
     if (!(px >= 0.0 && py >= 0.0 && px < float(AW_NX) && py < float(AW_NY) && bufLength(uC_cementWordsF) >= 2 * plane + AW_NX * AW_NY)) return false;
     word = uC_cementWordsF[2 * plane + int(px) + int(py) * AW_NX];
+    if (AW_HOME || word != 0u) cd_amount = ((uT.concreteDetail >> 7) & 7) == AW_HALF_SITE ? 0.5 : 1.0;
     return AW_HOME || word != 0u;   // not mc2_01: 0 = no worn pad here (country roads keep their asphalt)
 }
 
@@ -272,12 +275,71 @@ float cdSpot(float2 wp, out float2 at, out float hole) {
     return saturate((1.0 - q) * 2.0);
 }
 
+// The concrete of places people still use, on every map (owner 12-31: a quarter of the airfield's wear): slab joints, fine cracks, a dusty
+// lane here and there. Its own short path: the full wear below cost 1.7 ms at 4K over a town. Two readings near, one far off.
+void cdLivedIn(float2 wp, float2 dx, float2 dy, float3 L, float w, inout float3 color, inout float nl, inout float3 spec, inout float3 N) {
+    cd_amount = AW_LIVED_IN;
+    const float3 luma = float3(0.299, 0.587, 0.114);
+    // some road cells (junctions) carry the pad flag: no joints, cracks or dust on what is painted as dark as asphalt
+    float slab = smoothstep(0.22, 0.32, dot(color, luma) / max(dot(cementReceiverLight(), luma), 1e-4));
+    MaterialDetail d = cdEval(CD_LAYER_PAD, wp, dx, dy);
+    float seeC = slab * saturate((2.4 - min(length(dx), length(dy))) / 0.8);
+    float3 tinted = color * (0.93 + 0.14 * awNoise(wp.x, wp.y, 170.0, 43));   // soft clouds over the slabs
+    float core = 0.0, soft = 0.0, side = 1.0, padJoint = 0.0;
+    if (seeC > 0.0) {
+        float4 m = cdCracks(wp, dx, dy, false);
+        if (m.r + m.g > 0.0) {
+            float2 j = abs(wp - floor(wp / 32.0 + 0.5) * 32.0);
+            padJoint = saturate((2.5 - min(j.x, j.y)) / 0.8);
+            float grain = saturate(1.0 + (0.5 - d.height) * 1.2) * seeC;
+            core = saturate(m.r * 1.35) * grain;
+            soft = m.g * (1.0 - core) * grain * 0.47 * AW_LIVED_IN;
+            float joint = padJoint > 0.0 ? 0.42 * awPadVis(wp.x, wp.y) : 0.0;
+            soft *= lerp(1.0, 0.6 * joint, padJoint);
+            core *= lerp(0.47 * AW_LIVED_IN, joint, padJoint);
+            side = m.a >= 0.5 ? 1.0 : -1.0;
+        }
+    }
+    float diff; float3 sp;
+    cdShade(d, normalize(L), 0.0, diff, sp);   // dry and matt: no sheen
+    if (soft > 0.0) {
+        float2 wall = side * float2(0.5592, 0.829) * soft * 1.1;
+        diff *= clamp(1.0 - dot(wall, normalize(L).xy) / max(normalize(L).z, 0.35), 0.6, 1.4);
+        tinted *= 1.0 - soft * float3(0.20, 0.23, 0.27);
+    }
+    if (core > 0.0) tinted = lerp(tinted, tinted * lerp(float3(0.27, 0.245, 0.215), float3(0.55, 0.52, 0.47), padJoint), core);
+    float lane = floor(wp.x / 32.0);
+    if (awHash(int(lane), 7, 170) < 0.07) {
+        float mid = 1.0 - abs(frac(wp.x / 32.0) * 2.0 - 1.0);
+        float dust = 0.25 * slab * saturate(awNoise(wp.y, lane * 97.0, 190.0, 171) * 3.0 - 1.4) * saturate(mid * 2.0) * saturate(0.4 + (d.lum - 0.8) * 2.0);
+        tinted = lerp(tinted, float3(0.58, 0.51, 0.37) * cementReceiverLight(), dust);
+    }
+    color = lerp(color, tinted, w) * lerp(1.0, d.lum, 0.7 * w) * lerp(1.0, 1.0 - 0.4 * core, 0.5 * w);
+    nl *= lerp(1.0, diff, w);
+    N = normalize(lerp(N, d.n, w));
+}
+
 void cdApply(int layer, float2 wp, float2 dx, float2 dy, float3 L, float w, inout float3 color, inout float nl, inout float3 spec, inout float3 N, float3 V = float3(0.0, 0.0, 1.0)) {
     if (!TS_worn) {   // every other concrete: today's arithmetic, word for word
         MaterialDetail d = cdEval(layer, wp, dx, dy);
         float diff; float3 sp;
         cdShade(d, normalize(L), uT.ambientDayGate, diff, sp);
         color *= lerp(1.0, d.ao, 0.5 * w) * lerp(1.0, d.lum, w);
+        nl *= lerp(1.0, diff, w);
+        spec += sp * w;
+        N = normalize(lerp(N, d.n, w));
+        return;
+    }
+    uint word; float2 f;
+    if (!TS_wornTable || !cdAirfieldWord(wp, word, f)) {   // off the table. Transition cells carry the road flag too: what is pale there is slab
+        const float3 luma = float3(0.299, 0.587, 0.114);
+        if (layer == CD_LAYER_PAD || dot(color, luma) > 0.30 * dot(cementReceiverLight(), luma)) {
+            cdLivedIn(wp, dx, dy, L, w, color, nl, spec, N);
+            return;
+        }
+        MaterialDetail d = cdEval(layer, wp, dx, dy);   // roads
+        float diff; float3 sp;
+        cdShade(d, normalize(L), uT.ambientDayGate, diff, sp);
         nl *= lerp(1.0, diff, w);
         spec += sp * w;
         N = normalize(lerp(N, d.n, w));
@@ -295,10 +357,9 @@ void cdApply(int layer, float2 wp, float2 dx, float2 dy, float3 L, float w, inou
     // the pad's slab joints: how much this pixel belongs to one, and how strongly that stretch of it shows (0 = gone)
     float padJoint = 0.0, padVis = 0.45;   // .45 = the joints' mean, what the slab beside one goes by
     if (TS_worn) {
-        uint word; float2 f;
         lumW = 0.0;   // worn art only on the airfield's own table
-        if (cdAirfieldWord(wp, word, f)) {
-            worn = true;
+        worn = true;
+        if (worn) {
             // on the runways the asphalt is a measured strip; what lies beside it in the runway tile is pad concrete
             bool rect = awRunway(wp.x, wp.y);
             if (rect) edgeA = awAsphalt(wp.x, wp.y);
