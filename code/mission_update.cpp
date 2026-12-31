@@ -1568,6 +1568,7 @@ long Mission::update (void)
 			// Paused or frozen runs the frame part alone; camera/UI keep the game-speed scale.
 			if (!(mc2::sim::g_renderHooks.smokeFixedTimestepEnabled && mc2::sim::g_renderHooks.smokeFixedTimestepEnabled()))
 				frameLength *= simSpeedGetMultiplier();
+			mc2::pilot::setCameraTime(1.0f, 0);
 			const bool ended = updatePass(true, true, false, true, earlyResult);
 			mc2::tick::commitTickQueues();
 			if (saveInMissionSave) {
@@ -1581,6 +1582,7 @@ long Mission::update (void)
 		else if (usePre)
 		{
 			// This frame's ticks already ran while the previous snapshot was drawn; only the frame part is left.
+			mc2::pilot::setCameraTime(static_cast<float>(s_tickClock.alpha()), pre.unrun);
 			if (updatePass(true, true, false, false, earlyResult))
 				return earlyResult;
 			// A save request stopped the worker: its unrun ticks run here, serially, in the order the serial loop
@@ -1616,6 +1618,7 @@ long Mission::update (void)
 			if (ticks == 0)
 			{
 				// No tick is due: the frame part runs (camera and UI stay at render rate), the sim stands still.
+				mc2::pilot::setCameraTime(static_cast<float>(s_tickClock.alpha()), 0);
 				if (updatePass(true, true, false, false, earlyResult))
 					return earlyResult;
 				updatePresentationOnly(false, static_cast<float>(s_tickClock.alpha()));
@@ -1636,6 +1639,7 @@ long Mission::update (void)
 				s_extraTickInFrame = tick > 0;
 				if (tick > 0 && !mc2::net::active())
 					g_mc2FrameCounter.fetch_add(1, std::memory_order_relaxed);
+				if (tick == 0) mc2::pilot::setCameraTime(firstFrame ? 1.0f : static_cast<float>(s_tickClock.alpha()), firstFrame ? 0 : ticks);
 				const bool ended = updatePass(true, tick == 0, true, mc2::net::active() || !firstFrame, earlyResult);
 				mc2::tick::commitTickQueues();
 				s_extraTickInFrame = false;

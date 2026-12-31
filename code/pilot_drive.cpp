@@ -116,7 +116,8 @@ struct Session {
 	float pitchNorm = 0.0f;                     // aim pitch, -1..1 of the chassis limit
 	GameObjectPtr aimTarget = nullptr;          // what the reticle ray struck last tick (HUD bracket + range)
 	float aimMeters = 0.0f;
-	camera::Placement sight;                   // solved by the tick, consumed unchanged by trace and camera
+	camera::Placement sight;                   // solved by the tick, consumed unchanged by the trace; the camera draws between two of them
+	struct Drawn { const BattleMech* mech = nullptr; View view = View::Tactical; camera::Rig rig; camera::Vec3 foot; } sightNow, sightLast;
 	glm::vec3 rangeOrigin{};                    // a jumping mech's animated rise can be absent from its map root
 	bool insideBody = false;
 	float zoom = 1.0f;
@@ -1485,6 +1486,9 @@ void simTickBegin() {
 		g.pitchNorm = clamp01(g.pitchNorm - g.cur.mouseAccY * mouse::pitchGain(g.mouseSens, g.invertY));
 		g.state.aimPitchDeg = camera::aimPitch(g.pitchNorm, g.view == View::Chase);
 		g.sight = placeSight(g.mech);
+		g.sightLast = g.sightNow;
+		g.sightNow = {g.mech, g.view, g.sight.rig, metres(g.mech->getPosition())};
+		if (g.sightLast.mech != g.mech || g.sightLast.view != g.view) g.sightLast = g.sightNow;   // a new mech or view starts at once
 		const Aim aim = traceAim(g.mech, std::max(1500.0f, longestRangeM(g.mech, false) + 150.0f));
 		g.aimValid = aim.valid; g.aimPoint = aim.point; g.aimTarget = aim.target; g.aimMeters = aim.meters;
 		if (g.tick % 25 == 0) {
@@ -1904,6 +1908,10 @@ static void collectObstructions(camera::Vec3 eye, const camera::Rig& view) {
 	}
 }
 
+static float s_cameraAlpha = 1.0f;
+static int s_cameraPending = 0;
+void setCameraTime(float alpha, int pendingTicks) { s_cameraAlpha = alpha; s_cameraPending = pendingTicks; }
+
 void updateCamera(GameCamera& cam) {
 	mc2::overlap::assertSimQuiescent("pilot::updateCamera");   // Main, logic phase (GameCamera::update): reads the possessed mech and the session
 	validateSessionPresentation();
@@ -1937,9 +1945,18 @@ void updateCamera(GameCamera& cam) {
 	}
 	if (!s_tacticalCam.valid) s_tacticalCam = {true, cam.getCameraAltitude(), cam.getCameraAltitudeDesired(), cam.getProjectionAngle(), cam.getCameraRotation()};
 	const float wupm = worldUnitsPerMeter;
-	// The tick already placed the eye. No second yaw chase, lift or eased arm can
-	// separate the drawn centre from the point tested by traceAim.
-	const auto view = camera::displayRig(g.sight.rig, metres(g.aimPoint),
+	// The tick already placed the eye; the frame only moves it along with the drawn mech. The aim point moves
+	// with the view axis, so the drawn centre stays on the point tested by traceAim.
+	const auto stood = g.sightNow.foot, now = metres(g.mech->getPosition());
+	const auto step = camera::sub(now, stood);
+	const camera::Rig drawn = g.sightNow.mech != g.mech || g.sightNow.view != g.view ? g.sight.rig
+		: s_cameraPending > 0   // this frame's ticks run after the camera: go on at the last step's speed
+			? camera::drawnRig(g.sightNow.rig, stood, g.sightNow.rig, stood, camera::add(now, camera::mul(step, s_cameraPending - 1 + s_cameraAlpha)), 1.0f)
+			: camera::drawnRig(g.sightLast.rig, g.sightLast.foot, g.sightNow.rig, stood, camera::add(stood, camera::mul(step, s_cameraAlpha)), s_cameraAlpha);
+	const float along = camera::dot(camera::sub(metres(g.aimPoint), g.sight.rig.eye), g.sight.rig.forward);
+	const camera::Vec3 aim = camera::add(metres(g.aimPoint), camera::sub(camera::add(drawn.eye, camera::mul(drawn.forward, along)),
+		camera::add(g.sight.rig.eye, camera::mul(g.sight.rig.forward, along))));
+	const auto view = camera::displayRig(drawn, aim,
 		g.view == View::Chase ? camera::kPitchMaxDeg : camera::kCockpitDownDeg, [=](camera::Vec3 p) {
 			return TerrainRuntime::sampleVisibleGroundHeight(world(p)) / wupm + 0.5f;
 		});
@@ -1947,7 +1964,7 @@ void updateCamera(GameCamera& cam) {
 	const glm::vec3 focus = world(view.focus);
 	const float pitch = view.pitchDeg;
 	s_frame = {g.mech, g.view, g.view == View::Cockpit || g.insideBody, g.aimValid, g.fireWarning, g.directMeters,
-		g.aimPoint, pitch, view.yawDeg, g.pitchNorm, g.aimMeters, g.aimTarget ? g.aimTarget->getWatchID(false) : 0ul, g.aimTarget};
+		world(aim), pitch, view.yawDeg, g.pitchNorm, g.aimMeters, g.aimTarget ? g.aimTarget->getWatchID(false) : 0ul, g.aimTarget};
 	cam.setPositionUnclamped(focus);
 	cam.overrideFocusZ(focus.z);
 	const glm::vec3 rot(pitch, view.yawDeg, camera::kFocusAheadM * wupm);

@@ -25,6 +25,7 @@ bool pilotOnly();                     // the "Pilot only" game rule is in force:
 unsigned long onlySeatWatchId();      // pilot only: the watch id of the mech being driven (a save names it), else 0
 void setLoadedSeat(unsigned long wid);   // a load found the seat in its save (0 = the save names none)
 bool ordersLocked();                  // pilotOnly() and the force has a mech to drive: the tactical selection, orders and hotkeys (all but Pause) are off
+void setCameraTime(float alpha, int pendingTicks);   // before the frame part: how far the frame stands into the latest step; ticks still to run in this frame
 void sampleFrameInput();              // once per render frame: held keys + pointer into the pending input
 void simTickBegin();                  // once per sim tick, before the movers update: applies possess/release/view requests
 bool isPossessed(const BattleMech* m);
