@@ -8,6 +8,10 @@ template<class Pilot>
 bool pilotMayLeaveMech(const Pilot* pilot, const Pilot* automatic) {
     return !pilot || pilot != automatic;
 }
+// The pointer is on the open HIRE PILOTS panel (screen pixels): press, drag anchor and right click there belong to the panel, not to the screen below it.
+inline bool onOpenPanel(bool open, float x, float y, float px, float py, float pw, float ph) {
+    return open && x >= px && x < px + pw && y >= py && y < py + ph;
+}
 template<class Pilot>
 Pilot* pilotAfterRemoval(bool vehicle, Pilot* automatic) {
     return vehicle ? automatic : nullptr;

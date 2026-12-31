@@ -227,7 +227,8 @@ void LogisticsPilotListBoxItem::update()
 			PilotReadyScreen::instance()->setPilot( pPilot );
 		
 		if ( input::capture::startsWidgetDrag(userInput->isLeftDrag(),
-			pointInside(userInput->getMouseDragX(), userInput->getMouseDragY())) )
+			pointInside(userInput->getMouseDragX(), userInput->getMouseDragY())
+			&& !PilotReadyScreen::instance()->pointerOnHirePanel( static_cast<float>( userInput->getMouseDragX() ), static_cast<float>( userInput->getMouseDragY() ) )) )
 		{
 			PilotReadyScreen::instance()->beginDrag( pPilot );
 			icon.setColor( 0x7f000000 );

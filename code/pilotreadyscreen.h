@@ -41,7 +41,8 @@ public:
 	void setPilot( LogisticsPilot* pPilot );
 	void setMech( LogisticsMech* pMech );
 	void addSelectedPilot();
-	
+	bool pointerOnHirePanel( float logicalX, float logicalY ) const;   // a point in the 800x600 canvas lies on the open HIRE PILOTS panel
+
 
 private:
 

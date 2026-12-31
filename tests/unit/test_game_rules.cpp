@@ -1635,6 +1635,15 @@ TEST_CASE("974 pilot guard leaves both shared vehicle pilots assigned and out of
 #endif
 }
 
+#if __has_include("pilot_drag_rule.h")
+TEST_CASE("1949 the open HIRE PILOTS panel owns the pointer over it: press, drag anchor and right click") {
+    CHECK(mc2::onOpenPanel(true, 200.f, 150.f, 160.f, 90.f, 480.f, 230.f));
+    CHECK_FALSE(mc2::onOpenPanel(true, 159.f, 150.f, 160.f, 90.f, 480.f, 230.f));
+    CHECK_FALSE(mc2::onOpenPanel(true, 200.f, 320.f, 160.f, 90.f, 480.f, 230.f));
+    CHECK_FALSE(mc2::onOpenPanel(false, 200.f, 150.f, 160.f, 90.f, 480.f, 230.f));
+}
+#endif
+
 TEST_CASE("974 removing a roster pilot restores the automatic vehicle pilot immediately") {
     Pilot974 automatic{false}, normal{true};
     for (bool vehicle : {false, true}) {
