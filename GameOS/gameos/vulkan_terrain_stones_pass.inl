@@ -58,7 +58,11 @@ struct StonePassState {
     mc2vk::OwnedPipeline solid, foot, sunSolid;
     std::array<StoneSetState, mc2::stones::kSetCount> set;
 };
-StonePassState& g_stones = *new StonePassState;   // never destroyed, like the island: a static destructor would run after the device
+// Owned by the island: its pipelines fit only that island's layout and formats, and they have to go before the device does.
+StonePassState& stonesOf(TerrainIsland* s) {
+    if (!s->stones) s->stones = std::make_shared<StonePassState>();
+    return *static_cast<StonePassState*>(s->stones.get());
+}
 
 bool stoneFill(TerrainIsland* s, mc2vk::OwnedBuffer& buf, const void* data, size_t bytes, size_t capacity, VkBufferUsageFlags usage, std::string_view name) {
     if (!buf && !make_buffer(s, buf, capacity, usage, true, name, 0, 0)) return false;
@@ -72,7 +76,7 @@ bool stoneFill(TerrainIsland* s, mc2vk::OwnedBuffer& buf, const void* data, size
 bool stonePipeline(TerrainIsland* s, mc2vk::OwnedPipeline& out, VkShaderModule frag, bool foot) {
     VkPipelineShaderStageCreateInfo stages[2]{};
     for (auto& st : stages) { st.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO; st.pName = "main"; }
-    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT; stages[0].module = g_stones.vert.get();
+    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT; stages[0].module = stonesOf(s).vert.get();
     stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; stages[1].module = frag;
     VkPipelineVertexInputStateCreateInfo vin{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
     VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
@@ -115,7 +119,7 @@ constexpr VkBufferUsageFlags kStoneAddress = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT 
 
 // Once: the pipelines and every set's pack (loose files of the install).
 void stoneLoad(TerrainIsland* s) {
-    StonePassState& c = g_stones;
+    StonePassState& c = stonesOf(s);
     c.tried = true;
     c.vert = load_spv(s->device, spv_dir() + "terrain_stones.vert.spv");
     c.frag = load_spv(s->device, spv_dir() + "terrain_stones.frag.spv");
@@ -144,7 +148,7 @@ StoneDraws stonePrepare(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, uint3
     using namespace mc2::stones;
     StoneDraws d;
     if (!mc2::gate::get<"MC2_TERRAIN_STONES">() || mc2::options::lowCost() || g_terrainAuthoredMaterialsOnly || !feed.heightCpu || s->planar) return d;
-    StonePassState& c = g_stones;
+    StonePassState& c = stonesOf(s);
     if (!c.tried) stoneLoad(s);
     if (!c.solid || !c.foot) return d;
     g_stoneCpu.report();
