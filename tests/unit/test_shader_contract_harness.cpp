@@ -10,6 +10,7 @@
 #include "Gates/gate_cold.h"
 #include "terrain_diagonal.h"
 #include "terrain_stones.h"
+#include "RenderCore/AirfieldWear.h"
 #define WATER_CALM_FN inline
 #include "shaders/vulkan/include/water_calm.slang"
 
@@ -139,6 +140,23 @@ TEST_CASE("shader_contract_harness/stones_lie_on_the_drawn_triangle") {
     CHECK(g.at(-8, 8) == doctest::Approx(110));       // u = v = 0.25, the TL triangle
     g.spacing = 128; g.half = 64;                     // the coarse ground keeps TL-BR
     CHECK(g.at(0, 0) == doctest::Approx(116));
+}
+
+TEST_CASE("shader_contract_harness/worn_concrete_places") {
+    using mc2airfield::strengthAt;
+    CHECK(strengthAt("mc2_01", 3518.0f, -577.0f) == 1.0f);     // the abandoned airfield's crossing
+    CHECK(strengthAt("MC2_16", -3100.0f, 4500.0f) == 1.0f);    // north base, any case of the name
+    CHECK(strengthAt("mc2_16", -4500.0f, -1100.0f) == 1.0f);   // west base
+    CHECK(strengthAt("mc2_16", -250.0f, -4400.0f) == 0.0f);    // south base: no crumbled cement
+    CHECK(strengthAt("mc2_16", 5300.0f, 400.0f) == 0.0f);      // east base
+    CHECK(strengthAt("mc2_14", -380.0f, 0.0f) == 1.0f);
+    CHECK(strengthAt("mc2_11", 1400.0f, -3900.0f) == 1.0f);
+    CHECK(strengthAt("mc2_m04", 570.0f, 190.0f) == 1.0f);
+    CHECK(strengthAt("mc2_m05", 60.0f, 60.0f) == 1.0f);
+    CHECK(strengthAt("mc2_06", -1800.0f, -4300.0f) == 0.5f);   // Base Delta 5
+    CHECK(strengthAt("mc2_06", 1300.0f, 3900.0f) == 0.0f);     // its far checkpoint
+    CHECK(strengthAt("mc2_22", 4300.0f, 2900.0f) == 0.0f);     // the palace is lived in
+    CHECK(strengthAt("", 0.0f, 0.0f) == 0.0f);
 }
 
 TEST_CASE("shader_contract_harness/lakes_lie_still") {   // mission 16: the sea's wind waves drew streaks on the lakes

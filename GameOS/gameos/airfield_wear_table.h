@@ -4,7 +4,6 @@
 // Switch MC2_AIRFIELD_WORN, default on (off on weak cards). Drawing only.
 #pragma once
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <string_view>
@@ -26,13 +25,9 @@ inline bool g_isAirfieldMission = false;
 inline void setMission(std::string_view name) {
     name = name.substr(name.find_last_of("/\\") + 1);
     name = name.substr(0, name.find('.'));
-    g_isAirfieldMission = false;
-    for (int i = 0; i < static_cast<int>(std::size(kAwMissions)); ++i)
-        if (const std::string_view stem = kAwMissions[i]; name.size() == stem.size() &&
-            std::equal(name.begin(), name.end(), stem.begin(), [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == b; })) {
-            g_isAirfieldMission = true;
-            g_awSite = i;
-        }
+    const int site = siteOf(name);
+    g_isAirfieldMission = site >= 0;
+    if (site >= 0) g_awSite = site;
 }
 
 inline bool active() {
