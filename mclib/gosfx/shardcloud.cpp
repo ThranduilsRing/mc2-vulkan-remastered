@@ -549,8 +549,14 @@ void gosFX::ShardCloud::DrawImpl(DrawInfo *info) const
                                   am == MidLevelRenderer::MLRState::AlphaOneMode;
             auto& batcher = mc2::particles::Batcher::Instance();
             batcher.BeginGroup(0, 0, 0, 1, 1, am == MidLevelRenderer::MLRState::OneOneMode ? 2 : (additive ? 1 : 0), 0xffffffffu);
+            const float nearSq = cockpitNearDistance * cockpitNearDistance;
+            const auto eyePos = nearSq > 0 ? mc2::math::getTranslation(info->m_clipper->GetCameraToWorldMatrix()) : glm::vec3(0.0f);
             for (unsigned i = 0; i < m_activeParticleCount; ++i) {
                 if (GetParticle(i)->m_age >= 1.0f) continue;
+                if (nearSq > 0) {
+                    const auto delta = mc2::math::transformPoint(GetParticle(i)->m_localTranslation, local_to_world) - eyePos;
+                    if (glm::dot(delta, delta) < nearSq) continue;
+                }
                 for (unsigned corner = 0; corner < 3; ++corner) {
                     const unsigned index = i * 3 + corner;
                     const auto world = mc2::math::transformPoint(m_P_vertices[index], local_to_world);

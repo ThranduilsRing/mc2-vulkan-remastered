@@ -224,7 +224,12 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 		mc2::content::error(mc2::content::Kind::Texture, static_cast<const char*>(txmFileName), std::string(name) + " is outside " + std::to_string(least) + ".." + "4096; clamped");
 		count = std::clamp(count, least, 4096L);
 	};
-	clampCount("MaxTerrainTextures", numTxms, 0);
+	// Community campaigns reserve 6000 slots. Only exhausting the table below loses tiles.
+	if (numTxms > 4096) {
+		mc2::fmt::print_out("[TERRAIN] {} MaxTerrainTextures={} clamped to 4096\n", static_cast<const char*>(txmFileName), numTxms);
+		numTxms = 4096;
+	} else
+		clampCount("MaxTerrainTextures", numTxms, 0);
 	clampCount("MaxTerrainTypes", numTypes, 1);
 	clampCount("MaxTerrainOverlays", numOverlays, 0);
 	clampCount("MaxTerrainDetails", numDetails, 0);

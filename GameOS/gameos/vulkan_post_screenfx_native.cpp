@@ -297,7 +297,9 @@ void destroy_state(gosPostProcess::VkPostScreenFx* s) {
     if (!s) return;
     // A non-creating check: the deleter must run before the engine context is destroyed (gosPostProcess::destroy), and must never re-create it.
     if (auto* ctx = s->device != VK_NULL_HANDLE ? mc2vk::engineVulkanContextIfValid() : nullptr) ctx->waitIdle("post_screenfx_destroy");
+    auto term = std::move(s->termRes);   // keep the image view alive until termFb is gone
     { auto dying = std::move(*s); (void)dying; }
+    vkImageResourceDestroy(&term, term.device);
     const bool disabled = s->disabled;
     *s = gosPostProcess::VkPostScreenFx{};
     s->disabled = disabled;

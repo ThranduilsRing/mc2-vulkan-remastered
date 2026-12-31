@@ -343,18 +343,19 @@ OUTDIR=$W/cut TMPDIR=$W/tmp bash scripts/build_release.sh 2>&1 | tee $EVID/cut.l
 TMPDIR=$W/tmp TEMP=$W/tmp TMP=$W/tmp py -3 scripts/test_release_zip_install.py --zip-dir $W/cut --first-run --out-dir $EVID
 
 # 5. the update zip, then install test 2: base + update, and base + 0.1.4 update + update, must equal the cut
-#    The update is the only upload, so it carries the import tools too: modkit/python (the player's Python, taken from the cut's base zips and
+#    The update carries the import tools too: modkit/python (the player's Python, taken from the cut's base zips and
 #    pinned by scripts/release_modkit_python.sha256) and the converters of release_modkit_tools.txt. The cut (step 3) must come first: build and
 #    verify stop when a pinned Python file is missing, extra or changed. The zip grows by about 44 MB (46.2 MB measured on a made-up pair).
 cp "build64-release/out/tools/editor_launcher/Mission Editor Launcher.exe" "$W/engine/Mission Editor.exe"
 cp build64-release/out/tools/mc2_updater/mc2_updater.exe "$W/engine/mc2_updater.exe"   # the cut built it in its own lane, which is gone
 py -3.14 scripts/release_update.py build --prior $W/prior-base --installed-update $W/prior-014/mc2-update-0.1.4.zip \
   --current $W/cut --engine $W/engine --out $W/update --version $V --scratch $W/tmp --repo $REPO \
-  --base-version 0.1.4 --base-url https://github.com/$GH/releases/tag/vulkan-0.1.4
+  --base-version 0.1.4 --base-url https://github.com/$GH/releases/latest
 py -3.14 scripts/release_update.py verify --prior $W/prior-base --installed-update $W/prior-014/mc2-update-0.1.4.zip \
   --current $W/cut --update $W/update/mc2-update-$V.zip --repo $REPO 2>&1 | tee $EVID/update-verify.log
 py -3 scripts/release_asset_guard.py $W/update/mc2-update-$V.zip
-(cd $W/update && sha256sum mc2-update-$V.zip > SHA256SUMS.txt)
+cp $W/prior-base/mc2-*.zip $W/update/
+(cd $W/update && sha256sum -b mc2-*.zip > SHA256SUMS.txt)
 ```
 
 Then do what a player does, twice, each in a new empty folder: (a) the four 0.1.4 base and campaign
@@ -362,7 +363,8 @@ zips, then the new update; (b) the same, then the 0.1.4 update, then the new upd
 play mc2_01 and mc2_10.
 
 Upload: only after the owner's go, tag `vulkan-$V` on the release commit, create the release on it and
-upload `mc2-update-$V.zip` and its `SHA256SUMS.txt`, nothing else. The base and campaign zips stay on the
-vulkan-0.1.4 page, which must stay available. Logs, `release_install_manifest.csv`,
+upload the unchanged base and campaign zips, `mc2-update-$V.zip` and their combined `SHA256SUMS.txt`, nothing else.
+Every release carries all files so players can use [the latest release](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest).
+Logs, `release_install_manifest.csv`,
 `release_install_report.json` and every other report stay in the private evidence folder: they name the
 build machine, a login and network addresses.

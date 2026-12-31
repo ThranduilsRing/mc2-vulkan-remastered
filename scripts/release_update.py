@@ -3,7 +3,7 @@
 
 Owner 12-08: "we should be shipping the campaigns as we already have, no updates. same with most of the base game files, we should
 really only be updating the exe and then having an extras.mc2pak". The previous release's base and campaign zips stay exactly as
-published (players who have them keep them; new players download them from that release page); this cut ships
+published (players who have them keep them; every release includes them again); this cut produces
 
   mc2-update-<version>.zip   extracted over a previous-release install: the new exes, the files the engine reads only from loose
                              paths, paks/extras.mc2pak with the new data the engine reads through the VFS, the player guides
@@ -363,8 +363,8 @@ INSTALL_STEP = """1) This update (@ZIP@, @MB@ MB) brings MechCommander 2 Remaste
    ship with the game). Only the in-game UPDATE button, from 0.2.2 on, keeps your copy and puts ours beside it as
    system.cfg.new, hiprefs.cfg.new or <file>.new.
 
-   New to the game? Download the @BASE_VERSION@ base zips (mc2-base-pt1.zip and mc2-base-pt2.zip, required) and, if you want
-   the community campaigns, mc2-campaigns-pt1.zip and mc2-campaigns-pt2.zip, plus SHA256SUMS.txt, from the @BASE_VERSION@ release page:
+   New to the game? Download the base zips (mc2-base-pt1.zip and mc2-base-pt2.zip, required) and, if you want
+   the community campaigns, mc2-campaigns-pt1.zip and mc2-campaigns-pt2.zip, plus SHA256SUMS.txt, from the latest release page:
 
        @BASE_URL@
 
@@ -391,8 +391,8 @@ README_STEP = """This release is an update package: @ZIP@ (@MB@ MB). It is extra
 - **Already playing @BASE_VERSION@:** close the game and extract @ZIP@ into your install folder, allowing replacement.
   Saves, `options.cfg` and mods are not touched. A `system.cfg`, `hiprefs.cfg` or a file of the shipped `mods/magic-*` mods you changed is replaced: copy it out first and
   put it back afterwards. Only the in-game UPDATE button, from 0.2.2 on, keeps yours and puts ours beside it as `.new`.
-- **New to the game:** download the @BASE_VERSION@ base archives (`mc2-base-pt1.zip`, `mc2-base-pt2.zip`, required) and, for the
-  community campaigns, `mc2-campaigns-pt1.zip` and `mc2-campaigns-pt2.zip` from the @BASE_VERSION@ release page
+- **New to the game:** download the base archives (`mc2-base-pt1.zip`, `mc2-base-pt2.zip`, required) and, for the
+  community campaigns, `mc2-campaigns-pt1.zip` and `mc2-campaigns-pt2.zip` from the latest release page
   (@BASE_URL@), extract them into one NEW, EMPTY folder, base game first, then extract @ZIP@ over the same folder last.
 
 Verify every download against its release's `SHA256SUMS.txt` (`Get-FileHash .\\mc2-*.zip -Algorithm SHA256` in PowerShell).
@@ -405,6 +405,8 @@ README_SPAN = re.compile(r"Download all @BASE_COUNT@ base archives.*?or a mod fo
 
 def render_guides(repo: Path, version: str, zip_name: str, zip_bytes: int, base_url: str, base_version: str) -> dict[str, bytes]:
     """INSTALL.txt and RELEASE_README.md from the repository templates with the download step swapped for the update's."""
+    # Older cut commands pass the tag where the base zips first appeared.
+    base_url = re.sub(r"/releases/tag/vulkan-[^/]+/?$", "/releases/latest", base_url)
     out = {}
     for name, span, step in (("INSTALL.txt", INSTALL_SPAN, INSTALL_STEP), ("RELEASE_README.md", README_SPAN, README_STEP)):
         text = (repo / "release" / name).read_text(encoding="utf-8").replace("\r\n", "\n")
