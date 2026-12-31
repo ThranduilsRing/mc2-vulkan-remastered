@@ -298,6 +298,16 @@ S041 | tools/mc2texcook/cook_concrete_detail.py -> 0
   Poly Haven painted_concrete_02 and clean_asphalt normal/roughness/AO detail, CC0. Stock MC2 albedo retained. No individual creator named in local source.
 S041b | tools/mc2texcook/cook_beach_sand.py -> 0
   Poly Haven sand_01 normal and diffuse grain (beach sand detail layer), CC0 1.0 Universal. No individual creator named in local source.
+S041c | mods/remastered-trees/LICENSES.txt -> 0
+  Poly Haven island_tree_01, tree_small_02, fir_tree_01, pine_tree_01, jacaranda_tree, palm_bark, palm_tree_bark, CC0 1.0 Universal;
+  two bare poplars from CC0 models on CGTrader. Leaf reduction and level models are our own.
+S041d | tools/mc2texcook/ground_look_inputs.txt -> 0
+  Poly Haven scans, CC0 1.0 Universal (https://polyhaven.com/a/<name>). Airfield: gravel_concrete_03, asphalt_04, asphalt_02,
+  aerial_asphalt_01, concrete_debris, withered_grass, winter_leaves, concrete_floor_01; ambientCG Concrete044C and Concrete044D, CC0. Snow: snow_field_aerial, snow_02,
+  snow_03. Slopes: rocky_trail, brown_mud_02. Forest floor: forest_leaves_04, forest_leaves_03. Stones: rock_boulder_dry, rock_08, rock_05, rock_04, rock_boulder_cracked, rock_face_03,
+  rock_ground, leafy_grass, dirt_floor, brown_mud_rocks_01, withered_grass. The stone meshes are our own.
+S041e | data/art/CREDITS-mech-bay-hall.txt -> 0
+  Own render; Poly Haven hangar_concrete_floor, metal_plate, metal_plate_02, box_profile_metal_sheet, CC0 1.0 Universal.
 S045 | 3rdparty/assimp/contrib/clipper/License.txt -> 0
   No individual named in this licence/notice (organisations and generic licence examples are not people).
 S046 | 3rdparty/assimp/contrib/earcut-hpp/LICENSE -> 0
