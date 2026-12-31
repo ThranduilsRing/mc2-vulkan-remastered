@@ -578,10 +578,22 @@ TEST_CASE("updater: the 0.2.1 factory settings are known by size and CRC") {
     const fs::path res = fs::path(MC2_UPDATE_SOURCE_ROOT) / "res";   // hiprefs.cfg is unchanged since vulkan-0.2.1
     const auto game = scratch("stock021");
     write(game / "system.cfg", stock021System());
-    CHECK(isStock021(game / "system.cfg", "system.cfg"));
-    CHECK(isStock021(res / "hiprefs.cfg", "hiprefs.cfg"));
-    CHECK_FALSE(isStock021(game / "system.cfg", "hiprefs.cfg"));
-    CHECK_FALSE(isStock021(game / "system.cfg", "minprefs.cfg"));
+    CHECK(isShippedCopy(game / "system.cfg", "system.cfg"));
+    CHECK(isShippedCopy(res / "hiprefs.cfg", "hiprefs.cfg"));
+    CHECK_FALSE(isShippedCopy(game / "system.cfg", "hiprefs.cfg"));
+    CHECK_FALSE(isShippedCopy(game / "system.cfg", "minprefs.cfg"));
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: an untouched system.cfg of 0.2.2 to 0.2.4 is replaced without a record, an edited one stays with .new") {
+    const auto game = scratch("shipped024");
+    const auto work = game / ".mc2-update" / "0.2.5";
+    write(work / "new/system.cfg", "system factory 0.2.5");
+    const fs::path res = fs::path(MC2_UPDATE_SOURCE_ROOT) / "res" / "system.cfg";   // the 0.2.4 copy (1205 bytes, unchanged since 0.2.2)
+    write(game / "system.cfg", read(res));
+    CHECK(targetFor(game, work, "system.cfg") == "system.cfg");
+    write(game / "system.cfg", read(res) + " ");
+    CHECK(targetFor(game, work, "system.cfg") == "system.cfg.new");
     fs::remove_all(game);
 }
 
@@ -684,6 +696,28 @@ TEST_CASE("updater: the game puts an older updater's .new tree files in place, o
     CHECK(read(game / tree) == "ours");
     CHECK(read(game / (tree + ".new")) == "player edit");
     CHECK(read(game / (tree + ".new2")) == "other");
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: the game puts an older helper's .new settings in place once, only over a shipped copy, never over an edit") {
+    const fs::path shipped = read(fs::path(MC2_UPDATE_SOURCE_ROOT) / "res" / "system.cfg");
+    const auto game = scratch("repair_settings");
+    write(game / "system.cfg", shipped);               write(game / "system.cfg.new", "ours 0.2.5");
+    write(game / ".mc2-factory/system.cfg", "ours 0.2.5");
+    write(game / "hiprefs.cfg", "edited by the player"); write(game / "hiprefs.cfg.new", "ours 0.2.5");
+    write(game / ".mc2-factory/hiprefs.cfg", "ours 0.2.5");
+    write(game / "mods/magic-x/a.csv", shipped);       write(game / "mods/magic-x/a.csv.new", "ours");   // not in the table
+    write(game / ".mc2-factory/mods/magic-x/a.csv", "ours");
+    const auto log = mc2::update::repairSettingsLeftovers(game);
+    CHECK(read(game / "system.cfg") == "ours 0.2.5");
+    CHECK_FALSE(fs::exists(game / "system.cfg.new"));
+    CHECK(read(game / "hiprefs.cfg") == "edited by the player");
+    CHECK(read(game / "hiprefs.cfg.new") == "ours 0.2.5");
+    CHECK(read(game / "mods/magic-x/a.csv") == shipped);
+    CHECK(log.size() == 2);
+    mc2::update::repairSettingsLeftovers(game);        // the second run changes nothing
+    CHECK(read(game / "system.cfg") == "ours 0.2.5");
+    CHECK(read(game / "hiprefs.cfg") == "edited by the player");
     fs::remove_all(game);
 }
 

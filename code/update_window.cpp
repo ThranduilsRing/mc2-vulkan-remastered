@@ -103,6 +103,7 @@ void readLastState() {
         cleaning = true;
         std::thread([root, running = *running] {
             for (const auto& line : repairOwnPackLeftovers(root.parent_path())) std::fprintf(stderr, "[UPDATE] %s\n", line.c_str());   // an older updater's .new files of our tree pack
+            for (const auto& line : repairSettingsLeftovers(root.parent_path())) std::fprintf(stderr, "[UPDATE] %s\n", line.c_str());   // and of the settings and magic mods
             std::error_code e1;
             std::vector<fs::path> gone;
             fs::directory_iterator it(root, e1);

@@ -10,6 +10,7 @@
 // drive, no copying), so no file is ever missing. mc2.exe goes last. A start with an unfinished journal goes on when every planned file is in
 // place with the size and checksum the plan recorded, else it undoes, by what is really there and not by what is missing from new/.
 #pragma once
+#include "shipped_copies.h"
 #include <zlib.h>
 #include <algorithm>
 #include <array>
@@ -344,32 +345,6 @@ inline bool factoryFile(std::string_view name) {
 // (the old one is still kept for the undo). Every other mod folder keeps the rule above.
 inline bool ownPackFile(std::string_view name) { return foldCase(name).rfind("mods/remastered-trees/", 0) == 0; }
 
-// The factory settings of 0.2.1 (size and CRC-32 of res/system.cfg and res/hiprefs.cfg at vulkan-0.2.1), as install.sh does for 0.1.4:
-// 0.2.1 wrote no .mc2-factory record. minprefs.cfg of 0.2.1 is not listed: it stays the player's and ours goes beside it.
-inline bool isStock021(const fs::path& file, std::string_view name) {
-    const auto n = foldCase(name);
-    // The shipped mods of 0.2.1 (size and CRC-32 at vulkan-0.2.1): they too have no record.
-    static const struct { const char* name; std::uint64_t size; std::uint32_t sum; } mods[] = {
-        {"mods/magic-ballistic-weapons/readme.txt", 1311, 0xa6ec2699u},
-        {"mods/magic-ballistic-weapons/data/objects/compbas.csv", 28352, 0xb0c3e667u},
-        {"mods/magic-ballistic-weapons/data/objects/effects.csv", 5032, 0xe190cedbu},
-        {"mods/magic-ballistic-weapons/mod.json", 490, 0x873e9b2eu},
-        {"mods/magic-brain-1.45/data/missions/corebrain.abx", 43212, 0x4f796592u},
-        {"mods/magic-brain-1.45/mod.json", 309, 0xc6589a4au},
-        {"mods/magic-gamesys-tweaks/readme.txt", 944, 0x31a271eeu},
-        {"mods/magic-gamesys-tweaks/data/missions/gamesys.fit", 39248, 0xe362eaadu},
-        {"mods/magic-gamesys-tweaks/mod.json", 571, 0x0a132116u}};
-    std::uint64_t size = n == "system.cfg" ? 1356 : n == "hiprefs.cfg" ? 3028 : 0;
-    std::uint32_t sum = n == "system.cfg" ? 0xa1f93a3cu : 0x865ac5bfu;
-    for (const auto& m : mods)
-        if (n == m.name) { size = m.size; sum = m.sum; }
-    std::error_code ec;
-    if (!size || fs::file_size(file, ec) != size || ec) return false;
-    std::ifstream in(file, std::ios::binary);
-    std::string data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    return crc32(crc32(0L, Z_NULL, 0), reinterpret_cast<const Bytef*>(data.data()), static_cast<uInt>(data.size())) == sum;
-}
-
 // The player changed a factory setting when theirs differs from ours and from the factory copy the last update recorded
 // (<game>/.mc2-factory/<name>, the rule of scripts/unix/install.sh). Then theirs stays and ours goes beside it as <name>.new.
 inline std::string targetFor(const fs::path& game, const fs::path& work, const std::string& source) {
@@ -379,7 +354,7 @@ inline std::string targetFor(const fs::path& game, const fs::path& work, const s
     if (!fs::exists(theirs, ec) || sameBytes(theirs, work / "new" / fromUtf8(source))) return source;
     const auto factory = game / ".mc2-factory" / fromUtf8(source);
     if (fs::exists(factory, ec) && sameBytes(factory, theirs)) return source;
-    if (isStock021(theirs, source)) return source;   // an untouched 0.2.1 file: no record of it exists
+    if (isShippedCopy(theirs, foldCase(source))) return source;   // an untouched copy an earlier release shipped: a game unpacked by hand has no record
     // Beside theirs, never over a file that is there: an earlier .new may hold the player's edit; only our own bytes are reused.
     const auto ours = work / "new" / fromUtf8(source);
     for (int n = 1;; ++n) {
