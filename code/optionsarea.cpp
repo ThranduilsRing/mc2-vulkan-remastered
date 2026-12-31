@@ -582,6 +582,14 @@ int	OptionsXScreen::handleMessage( unsigned long message, unsigned long who)
 
 }
 
+void OptionsXScreen::closeForQuestion()
+{
+	if ( bShowWarning )
+		bDone = true;	// ACCEPT has saved already, only its restart notice was still up
+	else
+		handleMessage( aMSG_LEFTMOUSEDOWN, NO );
+}
+
 bool OptionsXScreen::isDone()
 {
 	return bDone;

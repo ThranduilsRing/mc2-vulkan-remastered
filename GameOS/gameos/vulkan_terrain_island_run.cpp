@@ -674,6 +674,7 @@ struct TerrainRecPlan {
     VkImage objectIdImage = VK_NULL_HANDLE;   // main view only: the object-id image this pass zeroes before the scene pass (null: none, or a reflection)
     VkRect2D scissor{};
     bool embedded = false;
+    bool mirrorWaits = false;   // the mirror pass only clears: no ground until its specialised pipeline is ready (Metal)
     struct Run { VkBuffer vb, ib; uint32_t firstRec, count; };
     // MC2_TERRAIN_LEAN (colour pass of the patches only): one pass per class over the runs, from the sorted arena.
     VkPipeline leanPipe[lean::kClassCount] = {}; VkBuffer leanIb = VK_NULL_HANDLE, leanCmd = VK_NULL_HANDLE;
@@ -818,7 +819,7 @@ static bool record_terrain_cmds(const TerrainRecPlan& p, VkCommandBuffer cb) {
         record_ground_draws(p, cb, false, true);
         mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipe);
     }
-    if (!p.colourWaits) { record_ground_draws(p, cb, true, true); stoneRecord(cb, p.stones); }   // TERRAIN-STONES: after the colour, early or late
+    if (!p.colourWaits && !p.mirrorWaits) { record_ground_draws(p, cb, true, true); stoneRecord(cb, p.stones); }   // TERRAIN-STONES: after the colour, early or late
 
     mc2vk::dynrender::end(*p.ctx, cb);
     gpuScope.end();
@@ -1046,6 +1047,10 @@ static bool record_terrain(TerrainIsland* s, mc2vk::VulkanContext& rctx, uint32_
     std::copy_n(dynOffs, 4, plan.dynOffs);
     if (reflected) {
         plan.embedded = true;
+        // Metal draws the generic mirror pipeline as screen-tile blocks of garbage (KosmicKrisp, M1); the specialised one is right. Until it is
+        // compiled (about 10 s on a first start) the sea mirrors sky and objects only.
+        const VkDriverId driver = rctx.driverId();
+        plan.mirrorWaits = plan.pipe == s->planarPipe.get() && (driver == VK_DRIVER_ID_MESA_KOSMICKRISP || driver == VK_DRIVER_ID_MOLTENVK);
         plan.w = (w + reflected->divisor - 1) / reflected->divisor; plan.h = (h + reflected->divisor - 1) / reflected->divisor;
         if (reflected->scissor.extent.width) plan.scissor=reflected->scissor;
         plan.colorView = reflected->color; plan.normalView = VK_NULL_HANDLE; plan.depthView = reflected->depth;

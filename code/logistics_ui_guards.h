@@ -140,4 +140,12 @@ inline QuitSave quitSaveChoice(bool multiplayer, bool afterWin, bool finalWin, b
     return (finalWin && !career) ? QuitSave::FinalSave : QuitSave::Autosave;
 }
 
+// The result pages hold a window close back for BACK / EXIT. Whether the mission still stands behind them is no input: a won last mission
+// is kept until the campaign closes, and its pages ask too.
+struct ResultPages { bool results, movie, notice, skipAsk, asking, needsAsk; };
+constexpr bool closeAskable(const ResultPages& p)
+{
+    return p.results && !p.movie && !p.notice && !p.skipAsk && (p.asking || p.needsAsk);
+}
+
 } // namespace mc2::logistics_ui

@@ -33,7 +33,7 @@ inline constexpr float kFadeStartWorld = 0.0f;   // the fade ramps from contact 
 inline constexpr float kFadeEndWorld = 480.0f;   // ... to full at this blocker distance along the ray (pre-T15 80; at the 15 deg night clamp a
                                                  // canopy sits 150+ wu up its ray and the PCSS penumbra already lightens a thin
                                                  // canopy, so the fade waits for building-scale distances)
-inline constexpr float kFadeMax = 0.65f;          // the pre-T15 MC2_SHADOW_DIST_FADE_MAX
+inline constexpr float kFadeMax = 0.0f;           // no fade: a tree or building shadow is as dark as a mech shadow (owner 12-30, was 0.65); its edges still soften
 inline constexpr float kWorldUnitsPerVertex = 128.0f;
 
 // Tiling: each tile resolves 512^2 mask texels and computes an apron around them, so the blurred fade and the 3x3 resolve read real neighbours.

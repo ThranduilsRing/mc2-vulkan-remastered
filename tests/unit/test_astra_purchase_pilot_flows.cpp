@@ -51,6 +51,14 @@ TEST_CASE("astra #80: the rules-switch scratch save never reuses an existing fil
     CHECK(has(body, "exists("));
 }
 
+TEST_CASE("a failed rules-switch scratch save is closed and removed before the notice, only when its name was found free") {
+    const std::string body = slice(readSource("code/mechbayscreen_update.cpp"), "nothing was switched", "noticeOpen = true;");
+    REQUIRE(!body.empty());
+    CHECK(has(body, "file.close();"));
+    CHECK(has(body, "if ( freeName )"));
+    CHECK(has(body, "RemovePath("));
+}
+
 TEST_CASE("astra #143: removing a pilot never lists an unavailable (auto vehicle) pilot") {
     const std::string body = slice(readSource("code/pilotreadyscreen.cpp"), "void PilotReadyScreen::removeSelectedPilot()", "pilotListBox.SelectItem( newIndex )");
     REQUIRE(!body.empty());

@@ -333,14 +333,34 @@ TEST_CASE("1665 closing the game on the won mission's result pages finishes and 
     CHECK(header.find("finalWin = false;") != std::string::npos);
     const std::string close = slice(results, "void MissionResults::closeOnQuit()", "\n}");
     REQUIRE_FALSE(close.empty());
-    CHECK(close.find("quitSaveChoice(") != std::string::npos);
+    CHECK(results.find("quitSaveChoice(") != std::string::npos);
     CHECK(close.find("pSalvageScreen->updateSalvage();") != std::string::npos); // ticked salvage is received, once
-    CHECK(close.find("end();") != std::string::npos);                            // the same save path, format unchanged
+    const std::string save = slice(results, "void MissionResults::saveOnQuit()", "\n}");
+    REQUIRE_FALSE(save.empty());
+    CHECK(save.find("end();") != std::string::npos);                             // the same save path, format unchanged
+    CHECK(save.find("hubSaveFailed") != std::string::npos);                      // a career's failed hub save is a failed save: RETRY is asked
+    const std::string retry = slice(results, "void MissionResults::retryQuitSave()", "\n}");
+    for (const char* settles : {"closeOnQuit", "updateSalvage", "updatePilots"}) CHECK(retry.find(settles) == std::string::npos);   // a retry saves again and settles nothing twice
+    const std::string blocked = slice(results, "bool MissionResults::quitBlocked() const", "\n}");
+    REQUIRE_FALSE(blocked.empty());
+    CHECK(blocked.find("pShellScreen") != std::string::npos);                    // the campaign's own page settles itself: no quit does
+    CHECK(blocked.find("promotePilot()") != std::string::npos);                  // any promoted pilot whose list has not run out may owe a pick
+    CHECK(blocked.find("s_curPromotion") == std::string::npos);                  // not only the panel that is open this frame
+    // Options before the close (a specialty may be owed): the close is kept, Options goes first, the question waits for its dialog, held steps run on.
+    CHECK(slice(logistics, "bool mc2_deferWindowClose(", "\n}").find("optionsOpen()") == std::string::npos);
+    CHECK(logistics.find("( closeRequested && !optionsOpen() )") != std::string::npos);
+    CHECK(slice(frame, "if (mc2_closeQuestionUp())\n\t\t\t\t\toptionsScreenWrapper->", "optionsScreenWrapper->update();").find("closeForQuestion();") != std::string::npos);
+    CHECK(frame.find("if (mc2_closeQuestionUp())\n\t\t\tdoTransformMath = true;") != std::string::npos);
+    CHECK(slice(logistics, "bool mc2_deferWindowClose(", "\n}").find("gos_NoUserPresentRequested()") != std::string::npos);   // no person, no question
+    REQUIRE_FALSE(slice(results, "void MissionResults::retryQuitSave()", "\n}").empty());
+    CHECK(slice(logistics, "bool mc2_deferWindowClose(", "\n}").find("isActive") == std::string::npos);   // a won last mission is still active there
+    CHECK(logistics.find("AtExit publishAskable") != std::string::npos);         // the close is held only while the pages are really up
+    CHECK(readSource("GameOS/gameos/gameosmain.cpp").find("std::exchange(g_windowCloseSeen, false)") != std::string::npos);   // a signal still ends the game
     CHECK(close.find("setMissionCompleted") == std::string::npos);               // the reward is not paid twice
     CHECK(close.find("promotePilot") == std::string::npos);                      // promotions were booked in begin(), not again here
     CHECK(close.find("Dialog") == std::string::npos);                            // a failed save never opens a box that blocks the close
-    CHECK(close.find("IDS_FINAL_MISSION") != std::string::npos);                 // a won last mission saves its final result too
-    CHECK(close.find("saveMissionResult") != std::string::npos);
+    CHECK(save.find("IDS_FINAL_MISSION") != std::string::npos);                 // a won last mission saves its final result too
+    CHECK(save.find("saveMissionResult") != std::string::npos);
     CHECK(results.find("saveAfterMission( pathOf( target.name ), file,") != std::string::npos);
     const std::string own = slice(results, "bool MissionResults::beginOwnPage( bool lost )", "\nvoid MissionResults::begin()");
     REQUIRE_FALSE(own.empty());
@@ -362,6 +382,13 @@ TEST_CASE("1665 closing the game on the won mission's result pages finishes and 
 }
 
 TEST_CASE("1665 quit choice: one save after a win, none after a loss, multiplayer or a finished end") {
+    CHECK(closeAskable({true, false, false, false, false, true}));    // also with a won last mission still standing behind the pages
+    CHECK(closeAskable({true, false, false, false, true, false}));    // a failed save has settled the pages: its question stays
+    CHECK_FALSE(closeAskable({false, false, false, false, false, true}));
+    CHECK_FALSE(closeAskable({true, true, false, false, false, true}));
+    CHECK_FALSE(closeAskable({true, false, true, false, false, true}));
+    CHECK_FALSE(closeAskable({true, false, false, true, false, true}));
+    CHECK_FALSE(closeAskable({true, false, false, false, false, false}));
     CHECK(quitSaveChoice(false, true, false, false) == QuitSave::Autosave);
     CHECK(quitSaveChoice(false, true, false, true) == QuitSave::Autosave);
     CHECK(quitSaveChoice(false, false, true, false) == QuitSave::FinalSave);

@@ -35,8 +35,9 @@
 #include "Gates/own/MC2_MP_STUN.h"
 #ifdef MC2_NET_RUNTIME_TESTS
 #include "doctest.h"
-#include "Platform/Process.hpp"
 #endif
+#include "Platform/Network.hpp"
+#include "Platform/Process.hpp"
 
 #ifndef MC2_NET_RUNTIME_TESTS
 extern bool useRealLOS;
@@ -724,8 +725,50 @@ bool enterRoom() {
     return true;
 }
 namespace {
+// Removes the stamp folders of earlier lobbies. Only a plain folder named by digits (our own stamp) directly in mp-sessions, never a link or
+// junction, and only one whose owner.pid names THIS machine and a process that is gone and that nothing wrote to within a day. A folder with no
+// mark (an older build), another machine's (one install on a share) or an unreadable one is never removed.
+void pruneOldLobbyDirectories() {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const auto& stateRoot = mc2::platform::runtimeStateRoot;   // the root the lobby creates its stamp folder under (below)
+    const auto root = stateRoot.empty() ? fs::absolute("mp-sessions", ec) : stateRoot / "mp-sessions";
+    if (ec || fs::symlink_status(root, ec).type() != fs::file_type::directory) return;
+    const auto cutoff = fs::file_time_type::clock::now() - std::chrono::hours(24);
+    for (fs::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
+        const auto name = it->path().filename().native();
+        if (name.empty() || !std::all_of(name.begin(), name.end(), [](auto c) { return c >= '0' && c <= '9'; })) continue;
+        std::error_code entryError;
+        if (fs::symlink_status(it->path(), entryError).type() != fs::file_type::directory || entryError) continue;
+        std::string ownerHost;
+        int ownerPid = 0;
+        std::ifstream pidFile(it->path() / "owner.pid");
+        if (!std::getline(pidFile, ownerHost) || !(pidFile >> ownerPid) || ownerPid <= 0) continue;
+        if (ownerHost.empty() || ownerHost != mc2::platform::MachineName() || mc2::platform::ProcessAlive(ownerPid)) continue;
+        pidFile.close();
+        auto newest = fs::last_write_time(it->path(), entryError);
+        bool linked = false;
+        for (fs::directory_iterator child(it->path(), entryError), childEnd; !entryError && child != childEnd; child.increment(entryError)) {
+            std::error_code childError;
+            const auto type = fs::symlink_status(child->path(), childError).type();
+            if (childError || (type != fs::file_type::regular && type != fs::file_type::directory)) { linked = true; break; }
+            const auto written = fs::last_write_time(child->path(), childError);
+            if (!childError && written > newest) newest = written;
+        }
+        if (entryError || linked || newest > cutoff) continue;
+        fs::remove_all(it->path(), entryError);
+    }
+}
+// The in-use mark pruneOldLobbyDirectories honours; a lobby that cannot write it must not run from an unmarked folder.
+bool markLobbyDirectory(const std::filesystem::path& directory) {
+    std::ofstream out(directory / "owner.pid");
+    out << mc2::platform::MachineName() << '\n' << mc2::platform::ProcessId() << '\n';
+    out.close();
+    return !out.fail();
+}
 void prepareLobbyDirectory() {
     if (!explicitUserDirectory) {
+        pruneOldLobbyDirectories();
         previousUserDirectory = userDirectory;
         ownsUserDirectory = true;
         const auto stamp = std::chrono::system_clock::now().time_since_epoch().count();
@@ -736,6 +779,7 @@ void prepareLobbyDirectory() {
         std::string option = "--mp-user-dir";
         char* args[] = {exe.data(), option.data(), directory.data()};
         configure(3, args);
+        if (!markLobbyDirectory(directory)) throw std::runtime_error("cannot mark the lobby folder in use");
     } else {
         // --mp-user-dir keeps one folder for the whole process, and endMission() dropped the last match's rows: read them again.
         scripted.clear();
@@ -1933,6 +1977,17 @@ void testLobbyMountFailure() {
     lobbyBegan = {};
     userDirectory = previous;
 }
+void testLobbyMark() {
+    namespace fs = std::filesystem;
+    const auto dir = fs::current_path() / testScratch("net-mark-test");
+    fs::create_directories(dir);
+    CHECK(markLobbyDirectory(dir));
+    CHECK(fs::exists(dir / "owner.pid"));
+    fs::remove(dir / "owner.pid");
+    fs::create_directory(dir / "owner.pid");   // the mark cannot be written: the lobby must not open from this folder
+    CHECK_FALSE(markLobbyDirectory(dir));
+    fs::remove_all(dir);
+}
 void testLobbyReadFailure() {
     CHECK(lobbyStopText(SessionStopped{transferLimitText}) == restartText);
     CHECK(lobbyReadText(testHookText) == testHookText);
@@ -2015,6 +2070,43 @@ void testUserDirectoryLifecycle() {
             closeLobby();
             CHECK((RecordedSession::closedWith == Session::closeLeft) == (guestCase && !failed));
         }
+    }
+    SUBCASE("a new lobby removes only old, dead, own-machine digit-named session folders") {
+        namespace fs = std::filesystem;
+        const auto old = fs::file_time_type::clock::now() - std::chrono::hours(48);
+        const auto host = mc2::platform::MachineName();
+        REQUIRE_FALSE(host.empty());   // from the system, not from COMPUTERNAME / HOSTNAME, which a desktop start may lack
+        const int gonePid = 2147483000, livePid = mc2::platform::ProcessId();
+        // name, host line, pid: 111 removable; 222 recent; 333 live pid; 444 has a link inside; 555 has a recent file; 666 another machine; 777 no mark
+        struct Entry { const char* name; std::string host; int pid; };
+        const std::vector<Entry> entries = {{"111", host, gonePid}, {"222", host, gonePid}, {"333", host, livePid}, {"444", host, gonePid},
+            {"555", host, gonePid}, {"666", host + "-other", gonePid}, {"777", "", 0}, {"keepme", host, gonePid}};
+        for (const auto& e : entries) {
+            fs::create_directories(root / "mp-sessions" / e.name);
+            std::ofstream(root / "mp-sessions" / e.name / "stdout.log") << "x";
+            if (e.pid) std::ofstream(root / "mp-sessions" / e.name / "owner.pid") << e.host << '\n' << e.pid << '\n';
+        }
+        fs::create_directories(root / "outside");
+        std::error_code linkError;
+        fs::create_directory_symlink(root / "outside", root / "mp-sessions" / "444" / "link", linkError);
+        std::ofstream(root / "mp-sessions" / "555" / "new.log") << "x";   // one recent file in an old folder
+        for (const auto& e : entries) {
+            if (std::string_view(e.name) == "222") continue;
+            for (const auto& file : fs::directory_iterator(root / "mp-sessions" / e.name))
+                if (!fs::is_directory(file.symlink_status()) && file.path().filename() != "new.log") fs::last_write_time(file.path(), old);
+            if (std::string_view(e.name) != "555") fs::last_write_time(root / "mp-sessions" / e.name, old);
+        }
+        fs::last_write_time(root / "mp-sessions" / "555", old);   // the folder's own date is old again: only the file inside protects it
+        redirect();
+        CHECK_FALSE(fs::exists(root / "mp-sessions" / "111"));
+        for (const char* kept : {"222", "333", "555", "666", "777", "keepme"})
+            CHECK(fs::exists(root / "mp-sessions" / kept));
+        // A link inside: kept, and the link's target untouched. Windows without link rights cannot make one: say so, never skip silently.
+        WARN_MESSAGE(!linkError, "symlink guard not exercised here: ", linkError.message());
+        if (!linkError) CHECK(fs::exists(root / "mp-sessions" / "444"));
+        CHECK(fs::exists(root / "outside"));
+        CHECK(fs::exists(userDirectory / "owner.pid"));
+        closeLobby(); restored();
     }
     SUBCASE("lobby file IO is deferred and pending loads cancel or fail cleanly") {
         executable = root / "fixture.exe";

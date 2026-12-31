@@ -147,9 +147,12 @@ static constexpr const char* kReleaseName = "MechCommander 2 Vulkan " MC2_RELEAS
 static bool g_exit{};
 static std::string_view g_exitWhy = "game_request";   // first requester wins; written once as the EXIT_REASON trace event when the frame loop ends
 static void request_exit(std::string_view why) { if (!g_exit) g_exitWhy = why; g_exit = true; }
-static void request_window_close(std::string_view why)
+bool mc2_deferWindowClose(std::string_view why);   // code/logistics.cpp: the result pages of a win ask BACK / EXIT first
+static bool g_windowCloseSeen{};   // SDL sends WINDOW_CLOSE_REQUESTED before QUIT for an X click or Alt+F4; a signal (kill, Ctrl+C, logout) sends QUIT alone
+// Only a close the player asked for may wait for an answer; a signal must still end the game, so the shutdown saves the win.
+static void request_window_close(std::string_view why, bool askedByPlayer = true)
 {
-    if (!game_editor::confirmWindowClose(why))
+    if (!game_editor::confirmWindowClose(why) && !(askedByPlayer && mc2_deferWindowClose(why)))
         request_exit(why);
 }
 static bool g_focus_lost{};   // set while the window is unfocused
@@ -285,8 +288,11 @@ static void route_event(const SDL_Event& event)
         case SDL_EVENT_JOYSTICK_ADDED:
         case SDL_EVENT_JOYSTICK_REMOVED:
             return gos::joystick::handleEvent(&event);
+        case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+            g_windowCloseSeen = true;
+            return;
         case SDL_EVENT_QUIT:   // WM_CLOSE / Alt+F4; the editor may refuse, so the event loop goes on
-            return request_window_close("sdl_quit");
+            return request_window_close("sdl_quit", std::exchange(g_windowCloseSeen, false));
         case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: {
             float w = static_cast<float>(event.window.data1);
             float h = static_cast<float>(event.window.data2);

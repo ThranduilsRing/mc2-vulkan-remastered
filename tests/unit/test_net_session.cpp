@@ -28,6 +28,7 @@ void testLobbyPeerLoss();
 void testLobbyPlayerNames();
 void testLobbyMountFailure();
 void testLobbyReadFailure();
+void testLobbyMark();
 void testLobbyReadBatching();
 void testContentLoadFailure();
 void testMissionLifecycle();
@@ -92,6 +93,7 @@ TEST_CASE("NetStop/the options key never holds a match up") {
         {{true, false, false, true, false}, false, true, true},      // a match: refused, one notice, the step still runs
         {{true, true, false, true, false}, false, true, false},      // held: no second notice, the step still runs
         {{true, false, false, false, true}, false, true, false},     // the lobby: the host may start at any moment
+        {{true, false, false, false, false, true}, false, true, false},   // RETRY / EXIT WITHOUT SAVING is up: Options must not take its dialog
     };
     for (const auto& row : rows) {
         const auto got = net::optionsDecision(row.in);
@@ -137,6 +139,7 @@ TEST_CASE("NetLobby/budgeted lobby read batching hashes identically to the fixed
 TEST_CASE("NetLobby/peer loss after offer restores Host-Join controls") { net::testLobbyPeerLoss(); }
 TEST_CASE("NetLobby/waiting room names come from the session handshake with Host and Player 2 fallbacks") { net::testLobbyPlayerNames(); }
 TEST_CASE("NetLobby/match-data mount failure ends the lobby with an error and restores the user directory") { net::testLobbyMountFailure(); }
+TEST_CASE("NetLobby/a lobby folder is marked in use, and a failed mark is reported") { net::testLobbyMark(); }
 TEST_CASE("NetLobby/mid-batch read failure clears lobby read state and restores the user directory") { net::testLobbyReadFailure(); }
 TEST_CASE("NetRuntime/content load errors abort before LOADED or a simulation tick") { net::testContentLoadFailure(); }
 TEST_CASE("NetRuntime/1784 a gap that is open stops the game before a step, Leave and the expiry work in it, and the end waits") { net::testResumeGap(); }

@@ -506,6 +506,10 @@ void __stdcall DoGameLogic()
 			terrainLineChanged = turn;
 		}
 	
+		extern bool mc2_closeQuestionUp();   // logistics.cpp
+		if (mc2_closeQuestionUp())
+			doTransformMath = true;   // held steps would leave the question about a window close unasked
+
 		// One handler for every place a match can stop: the lobby start (Mission::init) and any tick of Mission::update.
 		if (doTransformMath) try
 		{
@@ -615,7 +619,7 @@ void __stdcall DoGameLogic()
 			const bool optionsAsked = bInvokeOptionsScreenFlag
 				|| (userInput->getKeyDown(KEY_O) && userInput->ctrl() && !userInput->alt() && !userInput->shift());
 			const auto options = mc2::net::optionsDecision({optionsAsked, s_optionsAsked,
-				optionsScreenWrapper && !optionsScreenWrapper->isDone(), mc2::net::active(), mc2::net::lobbyVisible()});
+				optionsScreenWrapper && !optionsScreenWrapper->isDone(), mc2::net::active(), mc2::net::lobbyVisible(), mc2_closeQuestionUp()});
 			s_optionsAsked = optionsAsked;
 			bInvokeOptionsScreenFlag = false;
 			if (options.notice)
@@ -697,6 +701,8 @@ void __stdcall DoGameLogic()
 			}
 			if (optionsScreenWrapper && !optionsScreenWrapper->isDone())
 			{
+				if (mc2_closeQuestionUp())
+					optionsScreenWrapper->closeForQuestion();
 				OptionsScreenWrapper::status_type result = optionsScreenWrapper->update();
 				if (result == OptionsScreenWrapper::opt_DONE)
 				{

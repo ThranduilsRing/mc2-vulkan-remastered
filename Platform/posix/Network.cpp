@@ -4,7 +4,14 @@
 #include <net/if.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
+#include <unistd.h>
 #include <algorithm>
+
+std::string mc2::platform::MachineName()
+{
+    char name[256]{};   // the last byte stays 0: a cut name need not be terminated
+    return gethostname(name, sizeof(name) - 1) == 0 ? std::string(name) : std::string();
+}
 
 // The adapters themselves: many Linux systems give the PC's own name only 127.0.1.1.
 std::vector<std::string> mc2::platform::LocalIpv4Addresses()

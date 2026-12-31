@@ -12,6 +12,14 @@ constexpr bool pilotHandleUsable(long handle, long tableSize, bool slotPopulated
     return handle > 0 && handle < tableSize && slotPopulated;
 }
 
+// A part placed destroyed goes to shutdown (waits to be joined) or disabled. In the legacy MPlayer session layer (MC2_MULTIPLAYER builds)
+// Commander::home is this PC's own commander, so the same part would take a different branch on each PC: there every destroyed part takes
+// the one (disabled) branch. The lockstep match runs with MPlayer null and is unchanged.
+constexpr bool destroyedPartShutsDown(bool multiplayer, long partCommander, long homeCommander)
+{
+    return !multiplayer && partCommander == homeCommander;
+}
+
 // Test-fixture "hurt"/"wound" amounts: finite, non-negative and bounded.
 inline bool fixtureAmountOk(float amount, float maxAmount)
 {

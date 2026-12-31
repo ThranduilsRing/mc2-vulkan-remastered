@@ -68,13 +68,20 @@ void OptionsScreenWrapper::end()
 	isActive = false;
 }
 
+void OptionsScreenWrapper::closeForQuestion()
+{
+	if ( pOptionsScreen && isActive )
+		pOptionsScreen->closeForQuestion();
+}
+
 OptionsScreenWrapper::status_type OptionsScreenWrapper::update()
 {
 	if ( pOptionsScreen && isActive)
 
 	{
 		userInput->setMouseCursor( mState_NORMAL );
-		pOptionsScreen->update();
+		if ( !pOptionsScreen->isDone() )
+			pOptionsScreen->update();
 		if ( pOptionsScreen->isDone() )
 		{
 			pOptionsScreen->updateOptions();

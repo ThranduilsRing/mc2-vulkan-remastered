@@ -7,6 +7,8 @@ MissionResults.cpp			: Implementation of the MissionResults component.
 \*************************************************************************************************/
 
 #include"missionresults.h"
+#include <algorithm>
+#include <vector>
 #include "campaign_shell.h"
 #include "logistics_ui_guards.h"
 #include"mclib.h"
@@ -210,10 +212,29 @@ void MissionResults::end()
 	}
 }
 
+bool MissionResults::quitBlocked() const
+{
+	// The pick is set when the player confirms it (pilotreviewarea.cpp), and the page's exit actions run on its own button: no quit does either.
+	if ( pShellScreen )
+		return true;
+	if ( !pPilotScreen || pPilotScreen->listFinished() )
+		return false;
+	// The new rank is booked when the pilot screen is built, the pick only when its panel is confirmed, and a panel opens when the scroll
+	// reaches its pilot: until the list has run out, any promoted pilot may still owe one.
+	long count = LogisticsData::instance->getPilotCount();
+	std::vector<LogisticsPilot*> pilots( std::max( 0L, count ) );
+	LogisticsData::instance->getPilots( pilots.data(), count );
+	return std::ranges::any_of( pilots, []( LogisticsPilot* pilot ) { return !pilot->isDead() && pilot->isUsed() && pilot->promotePilot(); } );
+}
+
+bool MissionResults::quitNeedsAsk() const
+{
+	return mc2::logistics_ui::quitSaveChoice( MPlayer != nullptr, afterWin, finalWin, LogisticsData::instance->career.active() ) != mc2::logistics_ui::QuitSave::None;
+}
+
 void MissionResults::closeOnQuit()
 {
-	const auto choice = mc2::logistics_ui::quitSaveChoice( MPlayer != nullptr, afterWin, finalWin, LogisticsData::instance->career.active() );
-	if ( choice == mc2::logistics_ui::QuitSave::None )
+	if ( !quitNeedsAsk() )
 		return;
 	if ( pSalvageScreen )
 	{
@@ -225,7 +246,27 @@ void MissionResults::closeOnQuit()
 		pPilotScreen->updatePilots();
 		pPilotScreen.reset();
 	}
+	saveOnQuit();
+}
+
+void MissionResults::retryQuitSave()
+{
+	afterWin = quitAfterWin;
+	finalWin = quitFinalWin;
+	saveOnQuit();
+}
+
+void MissionResults::saveOnQuit()
+{
+	const auto choice = mc2::logistics_ui::quitSaveChoice( MPlayer != nullptr, afterWin, finalWin, LogisticsData::instance->career.active() );
+	if ( choice == mc2::logistics_ui::QuitSave::None )
+		return;
+	quitAfterWin = afterWin;
+	quitFinalWin = finalWin;
 	end();
+	// A career saves through its hub transaction, which reports a failure only by this flag.
+	if ( LogisticsData::instance->career.active() && LogisticsData::instance->hubSaveFailed )
+		mc2::pendingSaveNotice = mc2::kSaveFailedText;
 	if ( choice == mc2::logistics_ui::QuitSave::FinalSave )
 	{
 		char name[256];
