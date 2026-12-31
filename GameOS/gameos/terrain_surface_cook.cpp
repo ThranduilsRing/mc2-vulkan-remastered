@@ -871,10 +871,7 @@ void spreadPavingSnow(std::span<const uint8_t> base, std::span<uint8_t> rgba, in
         const float share = std::lerp(wide, mass[i] / std::max(0.001f, support[i]), snowStep(0.02f, 0.2f, support[i]));
         const float beside = snowStep(0.05f, 0.6f, edgeMass[i] / std::max(0.001f, edgeSupport[i]));
         const float edge = snowStep(0.0f, 0.3f, edgeSupport[i]);
-        // the middle of a slab lies high and clears in broad places; next to deep snow it stays covered
-        const float wx = (i % w) * span / w, wy = (i / w) * span / h;
-        const float middle = 0.3f * snowStep(0.56f, 0.78f, snowNoiseAt(wx / 230.0f, wy / 230.0f, 7)) * (1.0f - edge);
-        const float bare = std::clamp((0.02f + 0.85f * melt[i] + middle) * (1.0f - 0.9f * shade[i]) * (1.0f - edge * beside), 0.0f, 1.0f);   // beside snow a melted place ends before the border
+        const float bare = std::clamp((0.02f + 0.85f * melt[i]) * (1.0f - 0.9f * shade[i]) * (1.0f - edge * beside), 0.0f, 1.0f);   // beside snow a melted place ends before the border
         const float pad = snowStep(0.05f, 0.85f, share) * std::lerp(1.0f, beside, edge) * (1.0f - bare);
         rgba[4*i+2] = static_cast<uint8_t>(std::lround(255 * std::clamp(std::lerp(pad, local, open[i]), 0.0f, 1.0f)));
     } });
