@@ -817,7 +817,7 @@ int32_t missionGroundMask(bool earth, bool sand) {
     const auto* fields = gos_TerrainFieldStore();
     if (!fields) return -1;
     const auto& baked = fields->bakedDetail();
-    int mask = mc2::options::groundLook() & (255 | 512 | 1024 | 2048 | 4096 | 32768 | 65536);
+    int mask = mc2::options::groundLook() & (255 | 512 | 1024 | 2048 | 4096 | 32768 | 65536 | 524288);
     if (!earth) mask &= ~(512 | 2048);
     if (!sand && !(earth && mc2::options::terrainImages() && baked.image && baked.layers == 13)) mask &= ~1024;
     if (mc2airfield::active() && mc2::options::terrainLadder(8) && !mc2::options::current().stockOverlayConcrete) mask |= 8192;

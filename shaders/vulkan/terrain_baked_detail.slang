@@ -61,6 +61,7 @@ public interface IBakedMaterial
     static int layerF();         // that tap's layer (full band: the old shader's fine tap carried the source's low band too)
     static float fadeScale();    // the composite fades with its largest-scale tap (macro 0.29x / 0.31x), others 1
     static bool hasAo();         // B channel is source AO that feeds the material AO proxy
+    static bool hasGrain();      // D's B channel may hold a lightness grain (below 1; the stock layers store 1 = none)
 }
 
 public struct RockMaterial : IBakedMaterial
@@ -71,6 +72,7 @@ public struct RockMaterial : IBakedMaterial
     public static int layerF() { return kLayerRockD; }
     public static float fadeScale() { return 1.0; }
     public static bool hasAo() { return false; }
+    public static bool hasGrain() { return false; }
 }
 public struct GrassMaterial : IBakedMaterial
 {
@@ -80,6 +82,7 @@ public struct GrassMaterial : IBakedMaterial
     public static int layerF() { return kLayerGrassF; }
     public static float fadeScale() { return 0.29; }
     public static bool hasAo() { return true; }
+    public static bool hasGrain() { return false; }
 }
 public struct DirtMaterial : IBakedMaterial
 {
@@ -89,6 +92,7 @@ public struct DirtMaterial : IBakedMaterial
     public static int layerF() { return kLayerDirtF; }
     public static float fadeScale() { return 0.31; }
     public static bool hasAo() { return false; }
+    public static bool hasGrain() { return true; }
 }
 public struct ForestMaterial : IBakedMaterial
 {
@@ -98,6 +102,7 @@ public struct ForestMaterial : IBakedMaterial
     public static int layerF() { return kLayerForestD; }
     public static float fadeScale() { return 1.0; }
     public static bool hasAo() { return false; }
+    public static bool hasGrain() { return false; }
 }
 // Stony earth for bare slopes: three layers (L, D, F) after main's, only loaded with GroundRockLook bit 1024.
 public static int gEarthBase = -1;   // first of the three, from the frame data; -1 = not loaded (the caller sets it)
@@ -109,6 +114,7 @@ public struct EarthMaterial : IBakedMaterial
     public static int layerF() { return gEarthBase + 2; }
     public static float fadeScale() { return 1.0; }
     public static bool hasAo() { return false; }
+    public static bool hasGrain() { return false; }
 }
 
 public struct BakedCommon
@@ -133,6 +139,7 @@ public struct BakedAcc
     public float2 cav;         // unfaded slope sum (material AO proxy)
     public float aoSum;        // source-AO sum and its weight
     public float aoW;
+    public float grain;   // lightness grain from D's B channel (only the replaced dirt layer has one)
 }
 
 // Accumulate one material's baked relief into acc.
@@ -162,6 +169,7 @@ public void accumulateBaked<M : IBakedMaterial>(inout BakedAcc acc, BakedCommon 
         float2 g = decodeSlope(td, kRangeD);
         acc.dN += (p.weight * p.boost * fadeD) * g;
         acc.cav += (p.weight * p.boost) * g;
+        if (M.hasGrain() && td.z < 0.97) acc.grain += p.weight * fadeD * (td.z - 0.5) * 0.5;
         if (M.hasAo())   // source AO lives in D (native resolution); L's low band blurs the turf's dark pits away
         {
             acc.aoSum += p.weight * td.z;

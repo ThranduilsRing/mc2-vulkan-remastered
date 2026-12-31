@@ -9,6 +9,7 @@
 #define TS_groundLook (uT.groundRockLook & kGroundMask)
 #define TS_forestFloor ((TS_groundLook & 32768) != 0)
 #define TS_groundLight ((TS_groundLook & 65536) != 0)
+#define TS_baseGround ((TS_groundLook & 524288) != 0)
 #define TS_worn ((kGroundMask & 8192) != 0 && (uT.concreteDetail & 64) != 0)
 #if defined(TERRAIN_OVERLAY_RECEIVER) || defined(TERRAIN_COMPATIBILITY)
 #include "../include/terrain_frame_ubo_vk_set0.slang"

@@ -222,11 +222,13 @@ extern "C" int mc2_vk_terrain_island_ready() {
 }
 
 static int32_t loadGroundMask = -1;
-static int loadGroundSettings = 0;
+static uint64_t loadGroundSettings = 0;
 // The options the ground mask is worked out from; a preset change inside a mission changes them.
-static int groundSettings() {
-    return mc2::options::groundLook() | (mc2::options::snowLook() << 17) | (mc2::options::current().stockOverlayConcrete << 18)
-        | (mc2::options::terrainLadder(8) << 19) | (mc2::options::terrainImages() << 20) | (mc2::options::wornLook() << 21);
+static uint64_t groundSettings() {   // the look bits fill the low 32; the other switches sit above them
+    const auto bit = [](bool on, int at) { return static_cast<uint64_t>(on) << at; };
+    return static_cast<uint32_t>(mc2::options::groundLook()) | bit(mc2::options::snowLook(), 32)
+        | bit(mc2::options::current().stockOverlayConcrete, 33) | bit(mc2::options::terrainLadder(8), 34)
+        | bit(mc2::options::terrainImages(), 35) | bit(mc2::options::wornLook(), 36);
 }
 // Birth/(re)init the island for the given scene target size, independent of any per-frame feed. Returns true when the parked island
 // is live (inited, not disabled). Factored out of run() so the LOD loop can prepare the island before deciding to skip LOD0.
@@ -480,7 +482,7 @@ void fill_frame_ubo(TerrainIsland* s, const Mc2TerrainTier1Feed& feed,
     // 0: not imported, 1: imported, 2: imported and carrying the cliff layer (layer 5), which the cliff material samples.
     u.detailReady    = !s->matNormalReady ? 0 : (s->matNormalLayers > 5u ? 2 : 1);
     u.nfhStrength    = feed.nfhStrength;
-    u.groundRockLook = (mc2::options::groundLook() & (255 | 7680 | 32768 | 65536)) | (s->snowLook ? 256 : 0);
+    u.groundRockLook = (mc2::options::groundLook() & (255 | 7680 | 32768 | 65536 | 524288)) | (s->snowLook ? 256 : 0);
     // Bit 1024: stony earth where its layers are loaded, own sand on a sand map, else nothing.
     const bool stonyEarth = g_terrainStonyEarth && s->bakedDetailReady && s->bakedEarthBase >= 0;
     if (!stonyEarth && !g_terrainSandGround) u.groundRockLook &= ~1024;

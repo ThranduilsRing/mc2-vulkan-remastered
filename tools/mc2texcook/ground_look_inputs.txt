@@ -31,7 +31,16 @@ stones    switch MC2_TERRAIN_STONES, on by default (=0 off)
   brown_mud_rocks_01, withered_grass
   missing: one log line "[STONES] ... is missing or not readable", no stones
 
-litter    option GroundSlopeLook bit 32768, on by default (not on desert or moon ground sets, not on weak cards)
+litter   option GroundSlopeLook bit 32768, on by default (not on desert or moon ground sets, not on weak cards)
   data/terrain_layers/litter_needles.ktx2, litter_needles_normal.ktx2, litter_leaves.ktx2, litter_leaves_normal.ktx2  (all four)
   forest_leaves_04 (needles), forest_leaves_03 (leaves); cooked by tools/mc2texcook/cook_forest_floor.py --litter <scan dir>
   missing: one "[GroundRockLook] WARN" line, no forest floor
+
+realsize option GroundRockLook bits 524288 dirt/sand, 2097152 turf, 4194304 rock, 8388608 forest base and beach sand; on by default, not on weak cards
+  data/terrain_layers/baked_ground/: dirt_sand_normal, dirt_L, dirt_D, dirt_F, grass_turf_normal, grass_L, grass_D, grass_F,
+  mat0_normal, rock_L, rock_D, forest_floor_normal, forest_L, forest_D, beach_sand_normal (.ktx2)
+  Each scan is laid at its real size (hex tiling at cook time): dirt coast_sand_01 (near reading too); turf aerial_grass_rock,
+  sparse_grass, brown_mud_02; rock rocky_terrain_02, rocks_ground_09; forest base forest_ground_04; beach coast_sand_01.
+  Cooked outside this repository (cook2.py; the dirt layers by cook_ground.py; both kept beside the release inputs). Bit 524288
+  also reads the painted map no finer than 12 m on open ground and takes the drawn wind ripples off.
+  missing: one "[GroundRockLook] WARN" line per material, the stock layer is used
