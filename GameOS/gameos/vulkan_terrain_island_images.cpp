@@ -33,7 +33,7 @@
 #include <string_view>
 #include "../../RenderCore/KtxLoader.h"
 #include "../../mclib/texture_assets.h"
-#include "../../mclib/file.h"   // ReadArchiveBytes
+#include "../../mclib/file.h"
 #include "Gates/gate_cold.h"
 #include "terrain_surface_cook.h"
 #include "../../mclib/terrain_normal_load.h"   // snowLayerBase
@@ -1245,11 +1245,13 @@ std::shared_ptr<const RenderCore::KtxImage> concrete_bc7_array(const std::vector
 // `count` = the file's layers (1 = a plain 2D image).
 static bool read_airfield_layers(const char* path, RenderCore::KtxImage* layers, uint32_t count) {
     // A release carries these files inside extras.mc2pak, a source tree has them loose.
-    const std::unique_ptr<std::FILE, int (*)(std::FILE*)> f(mc2::platform::OpenData(path, "rb"), &std::fclose);
-    const auto packed = f ? std::vector<unsigned char>{} : ReadArchiveBytes(path, 64u << 20);
-    if (!f && packed.empty()) { vlog("AIRFIELD: %s is missing.", path); return false; }
+    std::vector<unsigned char> packed;
+    if (File file; file.open(path) == NO_ERR && file.fileSize() > 0) {
+        packed.resize(file.fileSize());
+        if (file.read(packed.data(), static_cast<int>(packed.size())) != static_cast<long>(packed.size())) packed.clear();
+    }
+    if (packed.empty()) { vlog("AIRFIELD: %s is missing.", path); return false; }
     const auto readAt = [&](uint64_t at, void* to, size_t n) {
-        if (f) return std::fseek(f.get(), static_cast<long>(at), SEEK_SET) == 0 && std::fread(to, 1, n, f.get()) == n;
         if (at > packed.size() || n > packed.size() - at) return false;
         std::memcpy(to, packed.data() + at, n);
         return true;
