@@ -717,7 +717,7 @@ static std::vector<std::string> JsonGetStringArray(const char* json, const char*
 
 struct ModJson { std::string id, name; std::vector<std::string> deps, capabilities; std::string type, campaign; };
 
-// Read mod.json at jsonPath. Returns nullopt if file not found or has no id.
+// Read mod.json at jsonPath. Returns nullopt if file not found or the id is unusable (an absent id is the folder name).
 static std::optional<ModJson> ReadModJson(const char* jsonPath) {
     // The whole file: a fixed 4 KB cut a long description's following id or dependencies off without a word.
     std::string buf(4096, '\0');
@@ -731,6 +731,8 @@ static std::optional<ModJson> ReadModJson(const char* jsonPath) {
 
     ModJson mj{JsonGetString(buf.c_str(), "id"), JsonGetString(buf.c_str(), "name"), JsonGetStringArray(buf.c_str(), "dependencies"),
                JsonGetStringArray(buf.c_str(), "capabilities"), JsonGetString(buf.c_str(), "type"), JsonGetString(buf.c_str(), "campaign")};
+    // A manifest without an id is still a manifest: the folder name is its id, the rest (dependencies, capabilities) stays.
+    if (mj.id.empty()) mj.id = std::filesystem::path(jsonPath).parent_path().filename().string();
     // The id and dependency names become folder names of files the game writes (.modindex-cache): no path may leave the mods folder.
     if (mc2::mods::split(mj.id).size() != 1) return std::nullopt;
     std::erase_if(mj.deps, [](const std::string& dep) { return mc2::mods::split(dep).size() != 1; });
