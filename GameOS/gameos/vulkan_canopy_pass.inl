@@ -346,7 +346,11 @@ static bool splitCanopy(ColorPropIsland* s, uint32_t par, const float* clip, uin
                     ++extra.back().count;
                 } else {
                     ++commands;
-                    if (!room(count,commands,row.triangles)) return false;
+                    if (!room(count,commands,row.triangles)) {
+                        static bool told=false;
+                        if (!std::exchange(told,true)) std::fprintf(stderr,"[CANOPY_PASS v1] WARN too many draws (%llu) for the leaf pass: ordinary drawing\n",static_cast<unsigned long long>(commands));
+                        return false;
+                    }
                     PropRunRow rr{i,1,{},{}};
                     rr.metadata={tid,1};
                     rr.range[kListCount-1][0]=static_cast<uint32_t>(plan.draws.size());
@@ -362,6 +366,8 @@ static bool splitCanopy(ColorPropIsland* s, uint32_t par, const float* clip, uin
         }
     }
     if (plan.draws.empty() || !room(count,commands,1) || !pass.bind(s,par,rows)) return false;
+    static uint64_t busiest=0;
+    if (commands>=busiest+500) { busiest=commands; std::fprintf(stderr,"[CANOPY_PASS v1] commands=%llu of %llu\n",static_cast<unsigned long long>(commands),static_cast<unsigned long long>(maxCommands)); }
     plan.layout=pass.layout.get(); plan.resolve=pass.resolve.get();
     {
         // One line per mission start: trees and leaves the canopy pass draws in its first frame.

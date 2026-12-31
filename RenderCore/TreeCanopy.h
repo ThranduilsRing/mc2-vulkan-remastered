@@ -183,8 +183,11 @@ inline bool needlesOpen(const Fit& fit, const float* m, const float* clip, float
 }
 
 inline constexpr uint32_t maxRows = 16384;   // 14 bits in canopy_math.hglsl
+// Near and far plants of one kind stand mixed, and each change between them is a command of its own: a fern field needs thousands. Past the
+// limit the whole view falls back to the ordinary drawing, which is slower and looks different.
+inline constexpr uint64_t maxCommands = 12000;
 inline bool room(uint64_t slots, uint64_t commands, uint64_t triangles) {
-    return slots < maxRows && commands < 1600 && triangles && triangles <= (1u<<18);
+    return slots < maxRows && commands < maxCommands && triangles && triangles <= (1u<<18);
 }
 
 inline bool canSplit(bool reflected, bool sun, bool hot) {

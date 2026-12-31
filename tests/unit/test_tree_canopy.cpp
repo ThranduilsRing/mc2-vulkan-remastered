@@ -111,9 +111,9 @@ TEST_CASE("Canopy uses horizontal focal length at crown depth for either sign of
     CHECK(sourceCard(fit,m,clip,2048));
     clip[15]=900;
     CHECK_FALSE(sourceCard(fit,m,clip,2048));
-    CHECK(room(16383,1599,1u<<18));
+    CHECK(room(16383,maxCommands-1,1u<<18));
     CHECK_FALSE(room(16384,1,1));
-    CHECK_FALSE(room(1,1600,1));
+    CHECK_FALSE(room(1,maxCommands,1));
     CHECK_FALSE(room(1,1,(1u<<18)+1));
 }
 
@@ -258,4 +258,9 @@ TEST_CASE("Ferns and leaf cover do not turn into widened plates at middle distan
         CHECK(plantWiden(kind,.5f)==.5f);       // blades that fold away still do
     }
     for (uint kind : {0u,1u,2u,3u,5u,7u}) { CHECK(plantNearScale(kind)==1); CHECK(plantWiden(kind,1.8f)==1.8f); }
+}
+
+TEST_CASE("A field of near and far ferns side by side stays in the leaf pass") {
+    CHECK(mc2::canopy::room(7688,2*7688/3,2));   // map 24, near the ground: 1600 commands were not enough
+    CHECK_FALSE(mc2::canopy::room(7688,mc2::canopy::maxCommands,2));
 }
