@@ -642,7 +642,7 @@ static std::expected<void, long> loadCampaignSave(FitIniFile& file, Mechlopedia*
 	for ( const auto& id : mc2::mods::split(recordedRules.mods) )
 	{
 		if ( !missing.empty() ) break;
-		if ( id.starts_with('@') || mc2::mods::autoPack(id) || mc2::mods::compatBase(id) || id == "compat-core" ) continue;
+		if ( id.starts_with('@') || mc2::mods::autoPack(id) || mc2::mods::compatBase(id) || mc2::mods::looksOnly(id) || id == "compat-core" ) continue;
 		missing = missingPack(id);
 	}
 	if ( !missing.empty() )

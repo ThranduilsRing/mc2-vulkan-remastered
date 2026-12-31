@@ -70,6 +70,8 @@ inline bool layerSelectionDiffers(std::string_view a, std::string_view b) {
     return layers(a) != layers(b);
 }
 inline bool compatBase(std::string_view id) { return id == "mc2x-compat" || id == "mco-compat"; }
+// Our packs that only change pictures and models of scenery. A campaign saved with one still loads after the player removed it.
+inline bool looksOnly(std::string_view id) { return id == "remastered-buildings" || id == "remastered-trees" || id == "modern-tree-pack-v1"; }
 // Add-ons an older build auto-mounted for a save or mission with no recorded Mods selection (legacyCampaignMods). The per-campaign
 // compat bases are not, and the art add-ons that arrived after selection existed (remastered-buildings: off by default, opt-in only)
 // never were: migrating them would turn Remastered buildings on for a player who never chose them (Classic buildings are the default).

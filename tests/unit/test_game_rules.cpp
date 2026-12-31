@@ -655,6 +655,9 @@ TEST_CASE("game rules: one numbered shared archive named by two manifest formats
 TEST_CASE("game rules: the legacy save migration never auto-mounts Remastered Buildings (Classic buildings stay the default on load)") {
     // A save or mission with no Mods selection migrates every add-on older builds auto-mounted; remastered-buildings is opt-in only.
     CHECK_FALSE(mc2::mods::legacyAutoMounted("remastered-buildings"));
+    // A campaign saved with a looks-only pack loads without it; one with mechs or rules does not.
+    for (const char* id : {"remastered-buildings", "remastered-trees", "modern-tree-pack-v1"}) CHECK(mc2::mods::looksOnly(id));
+    for (const char* id : {"mw5_mechs", "magic-gamesys-tweaks", "compat-core", ""}) CHECK_FALSE(mc2::mods::looksOnly(id));
     CHECK_FALSE(mc2::mods::legacyAutoMounted("compat-core"));
     CHECK_FALSE(mc2::mods::legacyAutoMounted("mc2x-compat"));
     CHECK_FALSE(mc2::mods::legacyAutoMounted("mco-compat"));
