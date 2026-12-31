@@ -281,7 +281,7 @@ Tyberius44 - MC2X community contributions
 Sarna.net and its contributors - Weapon descriptions and the mech variant list data/defs/ui/canon_variants.txt (https://www.sarna.net/)
 Poly Haven sand_01 (CC0 1.0) - beach sand detail normal and grain (https://polyhaven.com/a/sand_01)
 Poly Haven (CC0 1.0, https://polyhaven.com) - tree models island_tree_01, tree_small_02, fir_tree_01, pine_tree_01 and jacaranda_tree,
-  palm bark, and the scans behind stones, slopes, snow, the worn airfield and the mech bay hall (list: THIRD_PARTY_NOTICES.txt)
+  palm bark, and the scans behind stones, slopes, snow, open ground, forest floor, the worn airfield and the mech bay hall (list: THIRD_PARTY_NOTICES.txt)
 Two bare poplars - made from poplar models released as CC0 on CGTrader
 Main menu backdrop - "Carina Nebula Complex", NASA Nancy Grace Roman Space Telescope (https://science.nasa.gov/asset/roman/carina-nebula-complex/)
   Image: NASA, STScI, Caltech/IPAC; Image Processing: Joseph DePasquale (STScI), Alyssa Pagan (STScI), Robert Hurt (Caltech/IPAC), Dario Fadda (STScI), Maxime Rizzo (NASA-GSFC)
