@@ -13,7 +13,7 @@ struct CanopyPass {
     struct Geometry {
         mc2::canopy::Fit fit{};
         bool leaves{};
-        bool solidBlade{};
+        bool solidBlade{}, needles{};
         uint32_t base{}, first{}, count{};
     };
     std::vector<Geometry> types;
@@ -202,6 +202,7 @@ static std::unique_ptr<CanopyPass> makeCanopy(ColorPropIsland* s,const Mc2Shadow
         geo.fit=chain.fits[type.canopyLevel];
         geo.leaves=type.canopyLeaves;
         geo.solidBlade=geo.leaves && mc2::canopy::species[chain.kind].solidBudget;
+        geo.needles=geo.solidBlade && mc2::canopy::hasNeedles(mc2::canopy::species[chain.kind]);
         geo.base=static_cast<uint32_t>(words.size());
         if (geo.leaves) {
             // One descriptor is shared by all species, even across mod mounts.
@@ -323,7 +324,7 @@ static bool splitCanopy(ColorPropIsland* s, uint32_t par, const float* clip, uin
             if (inst.typeID!=tid) return false;
             const bool nearView=sourceCard(geo.fit,inst.modelMatrix,clip,float(s->w));
             // A folded blade has no source rectangle, even at macro distance.
-            const unsigned mode=inst.fogRGB[3]!=staticRow ? 4 : geo.solidBlade ? 5 :
+            const unsigned mode=inst.fogRGB[3]!=staticRow ? 4 : geo.solidBlade ? (geo.needles && needlesOpen(geo.fit,inst.modelMatrix,clip,float(s->w))?6:5) :
                                 geo.leaves ? (nearView?1:2) : (nearView?0:3);
             if (mode==4) {
                 if (last==4) ++ordinary.back().count;
@@ -337,6 +338,7 @@ static bool splitCanopy(ColorPropIsland* s, uint32_t par, const float* clip, uin
                 row.off=off; row.on=s->materialReadyOn ? on : -1;
                 row.scaleX=pk<s->packetUvScaleX.size() ? s->packetUvScaleX[pk] : 1.f;
                 row.scaleY=pk<s->packetUvScaleY.size() ? s->packetUvScaleY[pk] : 1.f;
+                if (mode==6) row.scaleX=.5f*float(s->w)*std::sqrt(clip[0]*clip[0]+clip[4]*clip[4]+clip[8]*clip[8]);
                 row.object=object; row.jitter[0]=jitter[0]; row.jitter[1]=jitter[1];
                 row.triangles=(mode==0 ? packet.indexCount : geo.count)/3;
                 if (last==mode) {
@@ -352,7 +354,7 @@ static bool splitCanopy(ColorPropIsland* s, uint32_t par, const float* clip, uin
                     extra.push_back(rr);
                     PropDrawCmd cmd{3*row.triangles,1,row.first,geo.leaves ? 0 : int32_t(packet.baseVertex),i};
                     const bool dbl=s->authoredReady && pk<s->packetDoubleSided.size() && s->packetDoubleSided[pk];
-                    plan.draws.push_back({cmd,mode==1 ? pass.masked[dbl].get() : pass.solid[dbl].get(),
+                    plan.draws.push_back({cmd,mode==1 || mode==6 ? pass.masked[dbl].get() : pass.solid[dbl].get(),
                         mode==0 ? s->ibo.get() : pass.stream.get()});
                 }
             }

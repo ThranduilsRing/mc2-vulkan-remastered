@@ -19,7 +19,7 @@ StageOutput main(float4 pixel:SV_Position) {
     GpuStaticPropInstance inst=trees[slot];
     uint prim=canopyPrimitive(raw);
     if (prim>=row.triangles) discard;
-    bool foliage=row.mode==1 || row.mode==2 || row.mode==5;
+    bool foliage=row.mode==1 || row.mode==2 || row.mode>=5;
     uint first=row.first+prim*3;
     uint3 idx=row.mode==0 ? uint3(original[first],original[first+1],original[first+2])
                           : uint3(stream[first],stream[first+1],stream[first+2]);
@@ -66,7 +66,14 @@ StageOutput main(float4 pixel:SV_Position) {
         float layer=float(tag&95u);
         tex=pictures.SampleLevel(float3(scan,layer),lod).rgb;
         // Solid blades store the ordinary sheet's LOD gain in the branch byte.
-        if (row.mode==5) tex*=float((tag>>16)&255u)/128.;
+        if (row.mode>=5) tex*=float((tag>>16)&255u)/128.;
+        if (row.mode==6) {
+            // The twig is brown, needles are darker at their foot, and no two in a row are quite alike.
+            float x=abs(scan.x-.5)*2.;
+            float twig=(1.-smoothstep(.10,.18,x*canopySprayWide(a.open)))*a.open;
+            tex*=lerp(1.,lerp(.72,1.14,x),a.open);
+            tex=lerp(tex,float3(.30,.23,.16),.65*twig);
+        }
         detail=pictures.SampleLevel(float3(scan,layer+32.),lod);
         float3 Ng=normalize(cross(wx,wy)+float3(1e-12));
         if(dot(Ng,V)<0) Ng=-Ng;
@@ -88,7 +95,7 @@ StageOutput main(float4 pixel:SV_Position) {
             tex=on?uAlbedoOn[k].SampleGrad(at,gx,gy).rgb:uAlbedo[k].SampleGrad(at,gx,gy).rgb;
     }
     float3 albedo=propDecodeColor(tex);
-    if (foliage && row.mode!=5) albedo*=tintLeaf(tag);
+    if (foliage && row.mode<5) albedo*=tintLeaf(tag);
     float snow=0.;
     float3 root=mc2ToRender(mul(float4(0,0,0,1),transpose(inst.modelMatrix)).xyz);
     float ground=groundSnow(root.xy);

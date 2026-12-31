@@ -24,6 +24,36 @@ CANOPY_FN float canopyAmplitude(float y) {
     float amplitude = 1.017f*1.5f*h*h;
     return amplitude<1.5f ? amplitude : 1.5f;
 }
+
+// Near the eye a conifer's solid blade, which stands for a whole twig, opens into single needles. open: 0 = the solid blade,
+// 1 = a twig with needles. The card widens as the needles thin, so the covered area
+// grows gently (1.6 times at most). Few thick needles: with one sample per pixel, needles under a pixel break up into dots.
+CANOPY_FN float canopySprayWide(float open) { return 1.f+1.7f*open; }
+// across: 0 the twig, 1 the edge of the card; along: 0 the foot, 1 the tip; side: 0 or 1.
+CANOPY_FN bool canopySpray(float across, float along, uint side, float open) {
+    float middle = 2.f*along-1.f;
+    float kite = middle<0.f ? 1.f+middle : 1.f-middle;
+    float head = 5.f*(1.f-along), foot = 3.5f*along+.25f;
+    float leafy = (head<1.f ? head : 1.f)*(foot<1.f ? foot : 1.f);
+    // The outline is compared squared: a square root may differ in its last bit between two compilers.
+    float edge = across-kite*(1.f-open);
+    if (edge>0.f && edge*edge>leafy*open*open) return false;
+    if (open<=0.f) return across<=kite;
+    if (across*canopySprayWide(open)<.13f*open) return true;   // the twig
+    float at = along*7.f-across*1.35f+(side!=0u ? .5f : 0.f)+4.f;   // needles lean toward the tip; +4 keeps it positive
+    float in_ = at-float(uint(at))-.5f;
+    float thick = 1.f+(.36f*(1.2f-.75f*across)-1.f)*open*(2.f-open);
+    return (in_<0.f ? -in_ : in_)<.5f*thick;
+}
+
+// Ground plants (kinds of grass_common.slang). Ferns (4) and leaf cover (6) have a shape of their own, not strands: with half the
+// blades they fall apart into plates. So they keep the full set to twice the distance, and hardly take the widening that keeps a
+// meadow closed when its strands get fewer.
+CANOPY_FN float plantNearScale(uint kind) { return kind==4u || kind==6u ? .5f : 1.f; }
+CANOPY_FN float plantWiden(uint kind, float wide) {
+    float share = kind==4u ? .2f : kind==6u ? .4f : 1.f;
+    return wide>1.f ? 1.f+(wide-1.f)*share : wide;
+}
 #undef CANOPY_FN
 #ifdef __cplusplus
 }

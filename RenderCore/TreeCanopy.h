@@ -172,6 +172,16 @@ inline bool sourceCard(const Fit& fit, const float* m, const float* clip, float 
     return fit.length*std::abs(m[5])*focal*.7853981634f >= 16.f*z;
 }
 
+inline bool hasNeedles(const Species& s) { return s.family.starts_with("pine") || s.family.starts_with("fir"); }
+// True once the nearest blades of a conifer are about 1.4 pixels wide: from there canopy_geometry.slang opens them into needles.
+// A blade is .077 of its length wide in every conifer fit; the crown reaches about .6 of its height toward the eye.
+inline bool needlesOpen(const Fit& fit, const float* m, const float* clip, float width) {
+    const float size = std::abs(m[5]);
+    const float z = -clip[3]*m[3] + clip[7]*m[11] + clip[11]*(m[7]+.5f*fit.height*size) + clip[15];
+    const float focal = .5f*width*std::sqrt(clip[0]*clip[0]+clip[4]*clip[4]+clip[8]*clip[8]);
+    return z > -fit.height*size && .085f*fit.length*size*focal >= 1.f*(std::max)(z-.6f*fit.height*size, 1.f);
+}
+
 inline constexpr uint32_t maxRows = 16384;   // 14 bits in canopy_math.hglsl
 inline bool room(uint64_t slots, uint64_t commands, uint64_t triangles) {
     return slots < maxRows && commands < 1600 && triangles && triangles <= (1u<<18);

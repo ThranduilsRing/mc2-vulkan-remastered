@@ -111,6 +111,7 @@ void main(uint3 gid : SV_DispatchThreadID) {
     // Under closed crowns the grass keeps about an eighth of its tufts, in groups; litter and undergrowth have the rest.
     if (!dry && grassPatch(i.pos.xy, 24.0, 31.0) * 0.75 + frac(i.seed * 71.9 + 0.13) * 0.25 > lerp(1.0, 0.284, crown)) return;
     float dj = grassClassDistance(i.pos, i.seed, D.cam.xyz);
+    if (dry) dj *= plantNearScale(spot.kind);
     uint cls = dj < kGrassMidWU ? 0u : dj < kGrassFarWU ? 1u : 2u;
     float footprintWU = max(dot(D.clipRow, float4(i.pos, 1.0)), 1.0) / max(D.misc.y, 1.0);
     float3 foot = grassFootColor(i.pos, uv, footprintWU);

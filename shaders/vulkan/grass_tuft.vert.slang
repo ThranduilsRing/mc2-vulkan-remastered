@@ -127,11 +127,12 @@ GrassOut main(uint vertexID : SV_VulkanVertexID, uint instanceID : SV_VulkanInst
     bool weed = dry && kind == 5u, dead = weed && frac(i.seed * 7.13) > 0.50;
     bool tallStalk = dry && !twig && !weed && !fern && !cover && (kind == 3u ? blade < 1u + uint(brushHash(i.seed, 75u) * 2.6) : blade == 0u && frac(i.seed * 23.7) < 0.45);
     float d = max(distance(i.pos, D.cam.xyz), 1.0);
-    float dj = grassClassDistance(i.pos, i.seed, D.cam.xyz);
+    float dj = grassClassDistance(i.pos, i.seed, D.cam.xyz) * (dry ? plantNearScale(kind) : 1.0);
     // 0 at the near side of a class, 1 where the next class takes over.
     float morph = cls == 2u ? 0.0 : saturate((dj / (cls == 0u ? kGrassMidWU : kGrassFarWU) - 0.7) / 0.3);
     float wide = cls == 0u ? lerp(1.0, kGrassWideMid, morph) : cls == 1u ? lerp(kGrassWideMid, kGrassWideFar, morph) : kGrassWideFar;
     if (cls != 2u && blade >= (cls == 0u ? 12u : 6u)) wide = (cls == 0u ? 1.0 : kGrassWideMid) * (1.0 - morph);
+    if (fern || cover) wide = plantWiden(kind, wide);   // widening strands keeps a meadow closed; a leaf becomes a plate
     float far = clamp(d / kGrassNearWU, 1.0, 2.6);                       // fewer survivors: each one is wider
     float height = i.scale * vegLodScale(i, D) * lerp(0.65, 1.0, grass);
     if (!dry && (i.atlasFrame & 8u) != 0u) height *= 1.0 - 0.12 * float(i.atlasFrame & 3u);   // lower under closed crowns
@@ -170,7 +171,7 @@ GrassOut main(uint vertexID : SV_VulkanVertexID, uint instanceID : SV_VulkanInst
         s[3] = float4(s[3].xy + off, s[3].z * (1.0 - bend * 0.30), s[3].w * slim * 0.5);
     }
     // Beside the eye (a pilot, not the commander's camera) a leaf that turns its flat side to the camera is a plate: it lies as it grows.
-    float close = cls == 0u && (fern || cover) ? 1.0 - smoothstep(110.0, 260.0, d) : 0.0;
+    float close = cls == 0u && (fern || cover) ? 1.0 - (fern ? smoothstep(300.0, 560.0, d) : smoothstep(110.0, 260.0, d)) : 0.0;
     float3 plane = float3(0.0);
     if (fern || cover) height *= fern ? smoothstep(22.0, 120.0, d) : smoothstep(8.0, 45.0, d);   // 24 blades are too few for a plant that fills the view: none right at the eye
     if (twig) {

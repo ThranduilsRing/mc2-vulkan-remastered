@@ -8,6 +8,10 @@ struct Input {
 };
 [shader("fragment")]
 uint main(Input i,uint prim:SV_PrimitiveID):SV_Target0 {
-    if(masked!=0 && pictures.Sample(float3(i.uv,float(i.scan))).a < .5) discard;
+    if(masked!=0) {
+        bool spray=(i.scan&128u)!=0;
+        float covered=pictures.Sample(float3(i.uv,float(i.scan&95u))).a;
+        if(spray ? !canopySpray(abs(i.uv.x-.5)*2.,i.uv.y,i.uv.x<.5?1u:0u,float(i.scan>>8)/255.) : covered<.5) discard;
+    }
     return canopyId(i.slot,prim);
 }

@@ -190,7 +190,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_6275"
+          "type": "_6368"
         }
       ],
       "name": "poolLights",
@@ -247,7 +247,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_3822"
+          "type": "_3916"
         }
       ],
       "name": "sunRows",
@@ -373,7 +373,7 @@
           "name": "sunMoverMaskSun",
           "offset": 44,
           "row_major": false,
-          "type": "_3871"
+          "type": "_3965"
         },
         {
           "array": [],
@@ -382,7 +382,7 @@
           "name": "sunMoverMask",
           "offset": 60,
           "row_major": false,
-          "type": "_3873"
+          "type": "_3967"
         },
         {
           "array": [
@@ -431,7 +431,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_218"
+          "type": "_220"
         }
       ],
       "name": "slots",
@@ -450,7 +450,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_228"
+          "type": "_230"
         }
       ],
       "name": "trees",
@@ -644,7 +644,7 @@
           "name": "albedoExtent",
           "offset": 160,
           "row_major": false,
-          "type": "_1094"
+          "type": "_753"
         }
       ],
       "name": "ColorFrameUBO_std140",
@@ -715,7 +715,7 @@
           "name": "coverage",
           "offset": 144,
           "row_major": false,
-          "type": "_2671"
+          "type": "_2765"
         }
       ],
       "name": "MoverShadowFrame_std140",
@@ -1766,7 +1766,7 @@
           "name": "shDiffuse",
           "offset": 0,
           "row_major": false,
-          "type": "_1368"
+          "type": "_1437"
         },
         {
           "array": [],
@@ -1802,7 +1802,7 @@
           "name": "sunAuthFromLive",
           "offset": 192,
           "row_major": false,
-          "type": "_1371"
+          "type": "_1440"
         },
         {
           "array": [],
