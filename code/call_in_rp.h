@@ -1,4 +1,7 @@
 #pragma once
+#include <optional>
+#include <string>
+#include <string_view>
 // CALL-IN support page: the selected entry awaits placement; its cost is refunded through ControlGui::paid (below).
 namespace mc2::callin {
 constexpr int firstPageEnd(int count) { return (count + 1) / 2; }
@@ -47,4 +50,18 @@ inline void charge(PendingSupport& paid, long points, int strikeButton) { paid =
 inline void dispatched(PendingSupport& paid) { paid = {}; }
 inline PendingSupport pendingSupport(const PendingSupport& paid, bool adding, bool craftInFlight) { return awaitsPlacement(adding, craftInFlight) ? paid : PendingSupport{}; }
 inline PendingSupport takeRefund(PendingSupport& paid) { const PendingSupport refund = paid; paid = {}; return refund; }
+}
+
+namespace mc2 {
+// What a mission script switched on ('1') or off ('0') per support button, for an in-mission save; '-' = the campaign's rule stands,
+// "" = nothing was switched.
+template <class Switches> std::string switchText(const Switches& switches) {
+    std::string text;
+    bool any = false;
+    for (const std::optional<bool>& s : switches) { text += !s ? '-' : *s ? '1' : '0'; any |= s.has_value(); }
+    return any ? text : std::string();
+}
+inline std::optional<bool> switchAt(std::string_view text, size_t i) {
+    return i < text.size() && (text[i] == '0' || text[i] == '1') ? std::optional(text[i] == '1') : std::nullopt;
+}
 }

@@ -36,6 +36,24 @@ void ControlGui::setScriptCallIn( const char* pilot, bool enabled )
 			entry.enabled = enabled;
 }
 
+std::string ControlGui::scriptSupportText( bool callIns ) const
+{
+	if ( !callIns )
+		return mc2::switchText( scriptSupport );
+	std::vector<std::optional<bool>> off;
+	for ( const auto& entry : supportPage2 )
+		off.push_back( entry.enabled ? std::nullopt : std::optional( false ) );
+	return mc2::switchText( off );
+}
+
+void ControlGui::restoreScriptSupport( std::string_view support, std::string_view callIns )
+{
+	for ( size_t i = 0; i < std::size( scriptSupport ); ++i )
+		scriptSupport[i] = mc2::switchAt( support, i );
+	for ( size_t i = 0; i < supportPage2.size(); ++i )
+		supportPage2[i].enabled = mc2::switchAt( callIns, i ).value_or( true );
+}
+
 void ControlGui::updateVehicleTab(int mouseX, int mouseY, bool bLOS )
 {
 	// slice C site 6: "is the vehicle tab active" comes from the registry

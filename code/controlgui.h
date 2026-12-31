@@ -259,6 +259,8 @@ class ControlGui
 		void setScriptSupport( VehicleCommands command, bool enabled );
 		void toggleScriptSalvage();
 		void setScriptCallIn( const char* pilot, bool enabled );
+		std::string scriptSupportText( bool callIns ) const;   // a save's record of the script's switches; "" = it set none
+		void restoreScriptSupport( std::string_view support, std::string_view callIns );
 
 		bool	isDefaultSpeed();
 		void	toggleDefaultSpeed( );

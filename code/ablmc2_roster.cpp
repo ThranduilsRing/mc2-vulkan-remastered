@@ -144,6 +144,8 @@ void execSetNewPilot (void) {
 
 void execRemovePlayerMover (void) {
 	GameObjectPtr obj = getObject(ABLi_popInteger());
+	if (MPlayer || mc2::net::active())
+		return;  // "the player" is another commander on every PC of a match
 	if (obj && obj->isMover() && Team::home && commanderIdIs(Commander::home, obj->getCommanderId())) {
 		auto* mover = static_cast<MoverPtr>(obj);
 		Team::home->removeFromRoster(mover);
