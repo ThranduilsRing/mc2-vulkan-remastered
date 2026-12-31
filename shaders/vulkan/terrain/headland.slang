@@ -306,7 +306,7 @@ HeadlandRock headlandRock(float3 wp, float share, float3 geometric, float4 mater
     if (rock.weight == 0.0) return rock;
     rock.turf = 0.0; rock.fine = 1.0; rock.bridge = 0.0; rock.moss = 0.0;
     rock.map = float3(0.0);
-    float broad = 0.0;
+    float broad = 0.0, endTone = 0.0;
     {   // join band: over 24-48 m (uneven; the west flank is seen edge-on, so a shorter band would be a pixel or two there) past the weight's full-rock line the stone is pulled towards the ground colour, so no border shows
         broad = gBroad;
         float n = saturate(.5 + broad);
@@ -317,10 +317,11 @@ HeadlandRock headlandRock(float3 wp, float share, float3 geometric, float4 mater
         if (gCliffAsset != 0) {
             const float from = cliffParam(gCliffAsset, 8);
             rock.bridge = cliffParam(gCliffAsset, 11) * (1.0 - smoothstep(from, from + len * (cliffParam(gCliffAsset, 10) / 36.0), cliffPlane(gCliffAsset, 1, wp.xy) - gRag));
-            // Where a finished piece ends beside the old slope, its stone takes the slope's colour over 6 to 18 m; not at its sea front.
+            // Where a finished piece ends beside the old slope, its stone takes the old rock's darker, warmer tone over 6 to 18 m and
+            // keeps its own structure; not at its sea front.
             const float edge = cliffPlane(gCliffAsset, 0, wp.xy) - 30.0 * n;
             [branch] if (cliffParam(gCliffAsset, 14) > .5 && edge < 60.0)
-                rock.bridge = max(rock.bridge, HL_BRIDGE * (1.0 - smoothstep(0.0, 60.0, edge)) * smoothstep(0.0, 25.0, cliffOldGround(wp.xy) - uT.shorelineWaterElev));
+                endTone = (1.0 - smoothstep(0.0, 60.0, edge)) * smoothstep(0.0, 25.0, cliffOldGround(wp.xy) - uT.shorelineWaterElev);
         }
 #endif
     }
@@ -462,6 +463,7 @@ HeadlandRock headlandRock(float3 wp, float share, float3 geometric, float4 mater
     photo.gradient *= 1.0 - .4 * wet;   // wet stone is smoother
     coarse = lerp(coarse, rock.macro, .2 * wet);
     rock.normal = normalize(coarse - (photo.gradient - rock.macro * dot(photo.gradient, rock.macro)) + 1e-7);
+    rock.albedo *= lerp(float3(1.0), float3(.70, .62, .54), endTone);
     if (rock.turf > 0.0 || rock.bridge > 0.0 || rock.moss > 0.0) rock.map = headlandGround(wp, muv, mdu, mdv, footprint);
 #ifdef MC2_CLIFF_LIST
     if (gCliffAsset != 0 && cliffParam(gCliffAsset, 15) > .5 && rock.turf > 0.0)   // bare soil between grass and rock
