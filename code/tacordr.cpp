@@ -1532,21 +1532,22 @@ long TacticalOrder::status (MechWarriorPtr warrior) {
 				switch(stage) 
 				{
 					case 1:	// move
-						if (tacorder_wire::refit_in_range(warrior->getVehicle()->distanceFrom(target->getPosition()), Mover::refitRange))
+						switch (tacorder_wire::refit_move_stage(warrior->getVehicle()->distanceFrom(target->getPosition()), Mover::refitRange,
+							warrior->getMovePath()->numStepsWhenNotPaused, warrior->getMovePathRequest() != nullptr, time != 0 && scenarioTime > time + 5))
 						{
+						case tacorder_wire::RefitMove::Advance:
 							stage++;
 							time = 0;
-						}
-						else if (warrior->getMovePath()->numStepsWhenNotPaused == 0 && warrior->getMovePathRequest() == nullptr)
-						{
-							if (time != 0 && scenarioTime > time + 5)
+							break;
+						case tacorder_wire::RefitMove::GiveUp:
 							{
 								(static_cast<MoverPtr>(target))->refitBuddyWID = 0;
 								warrior->getVehicle()->refitBuddyWID = 0;
 								warrior->radioMessage(RADIO_MOVE_BLOCKED);
 								result = TACORDER_SUCCESS;
 							}
-							else
+							break;
+						case tacorder_wire::RefitMove::Repath:
 							{
 								if (time == 0)
 									time = scenarioTime;
@@ -1554,9 +1555,12 @@ long TacticalOrder::status (MechWarriorPtr warrior) {
 								unsigned long params = TACORDER_PARAM_FACE_OBJECT;
 								result = warrior->orderMoveToPoint(unitOrder, false, origin, destination, selectionIndex, params);
 							}
+							break;
+						case tacorder_wire::RefitMove::Wait:
+							if (warrior->getMovePath()->numStepsWhenNotPaused > 0)
+								time = 0;
+							break;
 						}
-						else if (warrior->getMovePath()->numStepsWhenNotPaused > 0)
-							time = 0;
 						break;
 					case 2: // power-down (or other cool animation...)
 						if (time == 0)

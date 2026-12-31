@@ -383,7 +383,7 @@ long GroundVehicle::updateAnimations (void)
 					break;
 	
 				case 4:
-					if (!refitBuddyWID)
+					if (!refitBuddyWID || !refitting)
 					{
 						appearance->setGesture(5);	//Start closing up.
 					}
@@ -392,7 +392,7 @@ long GroundVehicle::updateAnimations (void)
 				case 5:
 					if (!appearance->getInTransition())
 					{
-						if (!refitBuddyWID)
+						if (!refitBuddyWID || !refitting)
 						{
 							appearance->setGesture(0);
 						}
