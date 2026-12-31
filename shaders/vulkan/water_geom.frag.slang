@@ -1074,6 +1074,11 @@ void main([[vk::location(0)]] float4 Color,
                 waveSlope = lerp(waveSlope, rfRippleSlope(WorldPos.xy, river, bankDir, riverBank, riverStrength, time, footprint) + 0.15 * wind.slope, river.mask);
                 riverFlow = river.dir; riverAmt = river.mask;
             }
+            if (!atoll && openSea < 1.0) {   // 1091: lakes lie still. The sea's wind waves drew short light and dark streaks all over them; a river keeps a little more
+                const float calm = lerp(lerp(0.15, 0.4, river.mask), 1.0, openSea);
+                waveSlope *= calm;
+                wind.slope *= calm; wind.seen *= calm * calm; wind.lost *= calm * calm;
+            }
         }
         if (atoll) {
             const float gain = lerp(0.55, 1.0, smoothstep(6.0, 60.0, shoreDepth)) * atGust(WorldPos.xy);   // calmer over the sand
