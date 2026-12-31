@@ -1,6 +1,7 @@
 #include "doctest.h"
 #include <type_traits>
 #include "mission.h"
+#include "game_rules.h"
 #include "weaponbolt.h"
 
 TEST_CASE("weapon bolt master id is bounded above and below before indexing the master list")
@@ -1333,4 +1334,12 @@ TEST_CASE("setChallenger with no unit stores challenger 0 instead of dereferenci
         CHECK(mech.wid() == 0);
     }
     GameObject::initialize = oldInitialize;
+}
+
+TEST_CASE("a vehicle fires from every weapon node of its appearance (indices 2..5 after two smoke nodes), not from a non-node") {
+    for (long node = 2; node <= 5; ++node)
+        CHECK_FALSE(mc2::rules::vehicleMuzzleRefused(node, 0.0f));
+    CHECK(mc2::rules::vehicleMuzzleRefused(3, 1.5f));
+    CHECK(mc2::rules::vehicleMuzzleRefused(-1, 0.0f));
+    CHECK(mc2::rules::vehicleMuzzleRefused(6, 9999.0f));
 }

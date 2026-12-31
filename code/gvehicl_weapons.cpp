@@ -557,17 +557,14 @@ long GroundVehicle::fireWeapon (GameObjectPtr target, float targetTime, long wea
 	sourceHotSpot = appearance->getWeaponNode(sourceHotSpot);
 
 	//Check if we even found a weapon node to use.
-	// If so, it will be in the range from 0 to 3.
+	// If so, it is a weapon node index of the appearance (after its smoke nodes).
 	// If not, return (3).  No weapon node available!!!
 	// DO NOT ALLOW fire to come from unit base position.
 	// UNLESS WE ARE IN MULTIPLAYER!!!  Vehicle may not be on OUR screen!!
 	float recycleTime = appearance->getWeaponNodeRecycle(sourceHotSpot);
 	if (!MPlayer)
 	{
-		if (sourceHotSpot < 0 || sourceHotSpot > 3)
-			return (3);
-
-		if (recycleTime > 0.0f)
+		if (mc2::rules::vehicleMuzzleRefused(sourceHotSpot, recycleTime))
 			return (3);
 	}
 	appearance->setWeaponNodeUsed(sourceHotSpot);

@@ -677,4 +677,8 @@ inline bool campaignToggle(std::string_view id, bool launcher) { return g_publis
 // lockstep mc2::net session): the wire carries no rules, so every peer must simulate the same ones.
 inline GameRules rulesToPublish(bool networked, const GameRules& g) { return networked ? GameRules{} : g; }
 
+// A ground vehicle fires from a weapon node only when the appearance gave one (node >= 0) that is not recycling. Node indices run after the smoke
+// nodes (2..5 for four weapon nodes), so no fixed upper bound: the appearance reports a non-node index as recycling for ever (9999).
+inline bool vehicleMuzzleRefused(long node, float recycleTime) { return node < 0 || recycleTime > 0.0f; }
+
 }  // namespace mc2::rules
