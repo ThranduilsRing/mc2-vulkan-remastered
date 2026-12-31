@@ -340,6 +340,10 @@ inline bool factoryFile(std::string_view name) {
     return factorySetting(name) || foldCase(name).rfind("mods/", 0) == 0;
 }
 
+// Our own pack of trees: nobody is meant to edit it, and a game unpacked by hand has no record, so it is replaced like any program file
+// (the old one is still kept for the undo). Every other mod folder keeps the rule above.
+inline bool ownPackFile(std::string_view name) { return foldCase(name).rfind("mods/remastered-trees/", 0) == 0; }
+
 // The factory settings of 0.2.1 (size and CRC-32 of res/system.cfg and res/hiprefs.cfg at vulkan-0.2.1), as install.sh does for 0.1.4:
 // 0.2.1 wrote no .mc2-factory record. minprefs.cfg of 0.2.1 is not listed: it stays the player's and ours goes beside it.
 inline bool isStock021(const fs::path& file, std::string_view name) {
@@ -369,7 +373,7 @@ inline bool isStock021(const fs::path& file, std::string_view name) {
 // The player changed a factory setting when theirs differs from ours and from the factory copy the last update recorded
 // (<game>/.mc2-factory/<name>, the rule of scripts/unix/install.sh). Then theirs stays and ours goes beside it as <name>.new.
 inline std::string targetFor(const fs::path& game, const fs::path& work, const std::string& source) {
-    if (!factoryFile(source)) return source;
+    if (!factoryFile(source) || ownPackFile(source)) return source;
     std::error_code ec;
     const auto theirs = game / fromUtf8(source);
     if (!fs::exists(theirs, ec) || sameBytes(theirs, work / "new" / fromUtf8(source))) return source;

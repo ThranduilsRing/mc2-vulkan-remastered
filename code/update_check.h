@@ -110,6 +110,11 @@ bool doneIsOurs(const State& s, const Version& running, bool ownFolderExists);
 // What our done removes from <game>/.mc2-update: its files and the folders of the running version and older ones; anything else (the
 // download of a newer version) stays.
 bool removedWhenDone(const std::string& name, bool folder, const Version& running);
+// An older updater put our own tree files beside the old ones (<name>.new, .new2...) when a hand-unpacked game had no factory record.
+// Under <game>/mods/remastered-trees ONLY: when the newest of them holds the bytes of .mc2-factory/<name> it replaces <name> by one
+// replacing rename, and leftovers equal to the record or to the replaced file go. No record or other bytes: nothing changes. The
+// returned lines are for the log (one per file left alone).
+std::vector<std::string> repairOwnPackLeftovers(const std::filesystem::path& game);
 
 // The options.cfg switch: b UpdateCheck = FALSE (or 0) turns the check off; missing = on.
 bool updateCheckOn(std::string_view optionsText);

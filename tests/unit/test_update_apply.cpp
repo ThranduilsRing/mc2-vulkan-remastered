@@ -2,6 +2,7 @@
 // step: the next start gives the complete old or the complete new folder, compared file by file. Only in a throw-away folder made here.
 #include "doctest.h"
 #include "../../tools/mc2_updater/apply.h"
+#include "../../code/update_check.h"
 #include <map>
 #include <sstream>
 #include <string>
@@ -643,6 +644,46 @@ TEST_CASE("updater: a shipped mod file the player edited stays, ours goes beside
     write(game / ".mc2-factory" / mod, "ours 0.2.2");
     REQUIRE(apply(o2).result == Result::Done);
     CHECK(read(game / mod) == "ours 0.2.3");
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: our own tree pack is replaced without a record, a magic mod edit stays") {
+    const std::string tree = "mods/remastered-trees/data/palm.glb", magic = "mods/magic-x/mod.json";
+    const auto game = scratch("ownpack");
+    auto o = install(game, makeZip({{"mc2.exe", newExe}, {tree, "palm 0.2.3"}, {magic, "ours 0.2.3"}}));
+    write(game / tree, "palm 0.2.2");   // hand-unpacked: no .mc2-factory record
+    write(game / magic, "edited by the player");
+    REQUIRE(apply(o).result == Result::Done);
+    CHECK(read(game / tree) == "palm 0.2.3");
+    CHECK_FALSE(fs::exists(game / (tree + ".new")));
+    CHECK(read(game / magic) == "edited by the player");
+    CHECK(read(game / (magic + ".new")) == "ours 0.2.3");
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: the game puts an older updater's .new tree files in place, only with the record, only in our pack") {
+    const std::string tree = "mods/remastered-trees/data/palm.glb", foreign = "mods/remastered-trees/data/oak.glb", other = "mods/magic-x/a.csv";
+    const auto game = scratch("repair");
+    write(game / tree, "old");                               write(game / (tree + ".new"), "ours");
+    write(game / ".mc2-factory" / tree, "ours");
+    write(game / foreign, "mine");                           write(game / (foreign + ".new"), "ours");   // no record
+    write(game / other, "mine");                             write(game / (other + ".new"), "ours");
+    write(game / ".mc2-factory" / other, "ours");
+    write(game / (tree.substr(0, tree.size() - 4) + "2.glb.new"), "unrelated");   // not a leftover of palm.glb
+    const auto log = mc2::update::repairOwnPackLeftovers(game);
+    CHECK(read(game / tree) == "ours");
+    CHECK_FALSE(fs::exists(game / (tree + ".new")));
+    CHECK(read(game / foreign) == "mine");                   // no record: untouched
+    CHECK(read(game / (foreign + ".new")) == "ours");
+    CHECK(log.size() == 2);                                  // oak.glb and palm2.glb have no record
+    CHECK(read(game / other) == "mine");                     // another mod: untouched
+    CHECK(read(game / (other + ".new")) == "ours");
+    write(game / (tree + ".new"), "player edit");            // other bytes than the record: nothing changes
+    write(game / (tree + ".new2"), "other");
+    mc2::update::repairOwnPackLeftovers(game);
+    CHECK(read(game / tree) == "ours");
+    CHECK(read(game / (tree + ".new")) == "player edit");
+    CHECK(read(game / (tree + ".new2")) == "other");
     fs::remove_all(game);
 }
 
