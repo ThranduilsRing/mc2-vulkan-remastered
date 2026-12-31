@@ -113,17 +113,22 @@ float2 headlandTurfCover(float3 wp, float v) {
     return float2(smoothstep(.18, .40, t), smoothstep(.62, .84, t)) * high;
 }
 
+// The old ground's height at a place.
+float cliffOldGround(float2 wp) {
+    const int side = (uT.mapSide - 1) * 4 + 1;   // the fine heights lead heightsFine: 32 units a cell
+    const float2 q = clamp(float2(wp.x + uT.halfMap, uT.halfMap - wp.y) / 32.0, 0.0, float(side) - 1.001);
+    const int i = int(q.x) + side * int(q.y);
+    const float2 t = frac(q);
+    return lerp(lerp(heightsFine[i], heightsFine[i + 1], t.x), lerp(heightsFine[i + side], heightsFine[i + side + 1], t.x), t.y);
+}
+
 // On a baked chart, up-facing rock at the top, over ground
 // that is flat on the map too, is ground. Only within 2..5 m under the old ground, so wall ledges stay rock, and never at
 // the foot. The pixel is then the ground shader's, on the mesh (the join strip draws it: scanned_cliff_stream.h).
 float headlandCrest(float3 wp, float up, float parentUp) {
     const float high = smoothstep(20.0, 40.0, wp.z - uT.shorelineWaterElev);
     if (high <= 0.0 || up <= .48) return 0.0;
-    const int side = (uT.mapSide - 1) * 4 + 1;   // the fine heights lead heightsFine: 32 units a cell
-    const float2 q = clamp(float2(wp.x + uT.halfMap, uT.halfMap - wp.y) / 32.0, 0.0, float(side) - 1.001);
-    const int i = int(q.x) + side * int(q.y);
-    const float2 t = frac(q);
-    const float ground = lerp(lerp(heightsFine[i], heightsFine[i + 1], t.x), lerp(heightsFine[i + side], heightsFine[i + side + 1], t.x), t.y);
+    const float ground = cliffOldGround(wp.xy);
     const float near = 1.0 - smoothstep(10.0, 25.0, ground - wp.z);
     const float noise = saturate(.5 + fbm(wp.xy / 44.0 + wp.z * float2(.021, -.013), 3));
     const float px = max(length(ddx(wp.xy)), length(ddy(wp.xy)));
@@ -312,6 +317,10 @@ HeadlandRock headlandRock(float3 wp, float share, float3 geometric, float4 mater
         if (gCliffAsset != 0) {
             const float from = cliffParam(gCliffAsset, 8);
             rock.bridge = cliffParam(gCliffAsset, 11) * (1.0 - smoothstep(from, from + len * (cliffParam(gCliffAsset, 10) / 36.0), cliffPlane(gCliffAsset, 1, wp.xy) - gRag));
+            // Where a finished piece ends beside the old slope, its stone takes the slope's colour over 6 to 18 m; not at its sea front.
+            const float edge = cliffPlane(gCliffAsset, 0, wp.xy) - 30.0 * n;
+            [branch] if (cliffParam(gCliffAsset, 14) > .5 && edge < 60.0)
+                rock.bridge = max(rock.bridge, HL_BRIDGE * (1.0 - smoothstep(0.0, 60.0, edge)) * smoothstep(0.0, 25.0, cliffOldGround(wp.xy) - uT.shorelineWaterElev));
         }
 #endif
     }
