@@ -289,7 +289,13 @@ int start(const Options& o, std::string mech) {
     if (ec || files.empty()) { fail("no readable mech pack"); return 1; }
     std::sort(files.begin(), files.end());
     if (!o.table.empty()) {
-        std::ofstream out(fs::path(o.out) / ("gaits-" + fs::path(opt.pack).filename().string() + ".tsv"));
+        // One file per pack: its folder name (trailing separator trimmed) plus a hash of the full path, so two packs never share a table.
+        std::error_code canonicalEc;
+        auto packPath = fs::weakly_canonical(opt.pack, canonicalEc);
+        if (packPath.filename().empty()) packPath = packPath.parent_path();
+        char packHash[16];
+        std::snprintf(packHash, sizeof(packHash), "%08x", unsigned(std::hash<std::string>{}(packPath.generic_string())));
+        std::ofstream out(fs::path(o.out) / ("gaits-" + packPath.filename().string() + "-" + packHash + ".tsv"));
         out << "model\tgait\tclip\tWU/s\tclip_s\tcycle_s\tstep_WU\tHz\tgain\tdrift_pct\thip_WU\n";
         bool ok = true;
         for (current = 0; current < files.size(); ++current) {
