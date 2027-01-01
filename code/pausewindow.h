@@ -92,6 +92,7 @@ class PauseWindow
 		long		staticCount;
 		GUI_RECT	backgrounds[2];
 
+		int		keyFocus = -1;	// KeyboardMenus: index of the focused button, -1 none
 		float		finalReference;
 		float		currentPos;
 		float		currentTime;

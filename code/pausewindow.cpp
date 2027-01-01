@@ -32,6 +32,8 @@ PauseWindow.cpp			: Implementation of the PauseWindow component.
 // NOTE (MERGE-WAVE-1): nifty slice-B pause panel (no such gate) superseded
 // by ui-phase1 PAUSE-IMGUI slices (field-tested). hudimguipanel.h retained for tab registry.
 #include"hudimguipanel.h"
+#include "Gates/render_options.h"
+#include "menu_focus.h"
 #include "imgui.h"
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"   // str<>()
@@ -309,6 +311,36 @@ void PauseWindow::update()
 		else if ( buttons[i].isEnabled() && buttons[i].state != ControlButton::PRESSED  )
 			buttons[i].makeAmbiguous( 0 );
 	}
+
+	// KeyboardMenus: the same focus navigator as the defs pages over the enabled buttons. A confirmation dialog owns the keys
+	// (LogisticsOKDialog::update reads Enter and Escape), so the menu takes none while one is up.
+	if ( !imguiPauseEnabled() && !confirmDialogUp() && currentTime > 0.f && mc2::options::current().keyboardMenus )
+	{
+		std::vector<mc2::menufocus::Item> items( static_cast<size_t>( buttonCount ) );
+		for ( int i = 0; i < buttonCount; i++ )
+		{
+			const auto& l = buttons[i].location;
+			items[i] = { static_cast<int>( l[0].x ), static_cast<int>( l[0].y ), static_cast<int>( l[2].x - l[0].x ), static_cast<int>( l[1].y - l[0].y ), buttons[i].isEnabled() };
+		}
+		const auto pressed = []( gosEnum_KeyIndex k ) { return gos_GetKeyStatus( k ) == KEY_PRESSED; };
+		using K = mc2::menufocus::Key;
+		const bool shift = gos_GetKeyStatus( KEY_LSHIFT ) != KEY_FREE || gos_GetKeyStatus( KEY_RSHIFT ) != KEY_FREE;
+		const K key = pressed( KEY_TAB ) ? ( shift ? K::Prev : K::Next ) : pressed( KEY_UP ) ? K::Up : pressed( KEY_DOWN ) ? K::Down
+			: pressed( KEY_LEFT ) ? K::Left : pressed( KEY_RIGHT ) ? K::Right : K::None;
+		if ( userInput->leftMouseReleased() )
+			keyFocus = -1;	// a click hands the menu back to the pointer
+		else
+			keyFocus = mc2::menufocus::navigate( items, keyFocus, key );
+		if ( keyFocus >= buttonCount || ( keyFocus >= 0 && !items[keyFocus].enabled ) )
+			keyFocus = -1;
+		const int act = mc2::menufocus::activation( keyFocus, gos_GetKeyStatus( KEY_RETURN ) == KEY_RELEASED, gos_GetKeyStatus( KEY_SPACE ) == KEY_RELEASED );
+		if ( keyFocus >= 0 && buttons[keyFocus].state != ControlButton::PRESSED )
+			buttons[keyFocus].makeAmbiguous( true );
+		if ( act >= 0 )
+			handleClick( buttons[act].ID );
+	}
+	else
+		keyFocus = -1;
 
 	if ( currentTime == 0 )
 	{
