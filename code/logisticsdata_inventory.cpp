@@ -227,11 +227,11 @@ long LogisticsData::repairAll()
 	return 0;
 }
 
-std::expected<void, int> LogisticsData::sellMech( LogisticsMech* pVar )
+std::expected<void, int> LogisticsData::sellMech( LogisticsMech* pVar, bool playerSale )
 {
 	if ( !pVar )
 		return std::unexpected(-1);
-	if ( missionInfo->keepsLastUnit() && instance->inventory.size() <= 1 )
+	if ( playerSale && missionInfo->keepsLastUnit() && instance->inventory.size() <= 1 )
 		return std::unexpected(-1);	// "Keep at least one unit."
 
 	// Newest first: the last copy of the variant that is not in the force group is the one that is sold.

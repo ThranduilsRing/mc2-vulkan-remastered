@@ -217,7 +217,8 @@ namespace refused_campaign {
 constexpr long CAMPAIGN_SAVE_FINISHED = -3;
 constexpr long CAMPAIGN_SAVE_PACK_MISSING = -5;
 std::string& missingPackName() { static std::string name; return name; }
-namespace PlayerFrontEnd { std::string_view activeModId() { return "mw4_campaign"; } }
+std::string g_modId = "mw4_campaign";
+namespace PlayerFrontEnd { std::string_view activeModId() { return g_modId; } }
 constexpr long NO_ERR = 0, INVALID_FILE_NAME = -1, BAD_WRITE_ERR = -2;
 std::vector<std::string> messages;
 template<class... Args>
@@ -362,12 +363,15 @@ struct Campaign {
 struct LogisticsMissionInfo {
     bool finished = false;
     bool savedCampaignFinished() const { return finished; }
+    struct Rules { bool archiveWhenFinished = false; } rules;   // the campaign file's key, stood in by a file block
+    const Rules& linear() const { return rules; }
     int loads = 0;   // the live object counts the loads it ran; a refused file must never reach it
     std::string contract;   // the map the loaded file left in the home slot
     bool contractIs(const std::string& mission) const { return contract == mission; }
     std::expected<void, long> load(FitIniFile& file, const mc2::career::HomeSlot& = {}) {
         ++loads;
         finished = file.blocks.contains("Completed");
+        rules.archiveWhenFinished = file.blocks.contains("ArchiveKey");
         if (file.missionFails) return std::unexpected(INVALID_FILE_NAME);
         return {};
     }
@@ -521,6 +525,19 @@ TEST_CASE("MW4: a retry save is resumable, a completed company stays archived") 
     file.blocks["Completed"] = {};
     CHECK(f.live.validateCampaignSave(file) == std::unexpected(CAMPAIGN_SAVE_FINISHED));
     CHECK(f.live.commits == 0);
+}
+
+TEST_CASE("2239: ArchiveWhenFinished refuses a finished save outside mw4_campaign, an appended group still opens") {
+    Fixture f;
+    g_modId = "other_campaign";
+    auto file = saved("stock", false);
+    file.blocks["Completed"] = {};
+    CHECK(f.live.validateCampaignSave(file).has_value());   // no key, no archive
+    file.blocks["ArchiveKey"] = {};
+    CHECK(f.live.validateCampaignSave(file) == std::unexpected(CAMPAIGN_SAVE_FINISHED));
+    file.blocks.erase("Completed");   // a group was appended: the save is no longer at its end
+    CHECK(f.live.validateCampaignSave(file).has_value());
+    g_modId = "mw4_campaign";
 }
 
 TEST_CASE("refused campaign: a save owning a mech of an uninstalled pack is refused before any change (1737)") {

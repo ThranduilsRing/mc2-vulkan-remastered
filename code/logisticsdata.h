@@ -277,7 +277,7 @@ public:
 	std::string			movePart( LogisticsMech* from, LogisticsMech* to, int id, long slot );
 	const LogisticsMissionInfo&	campaignInfo() const { return *missionInfo; }
 	std::expected<void, int> purchaseMech( LogisticsVariant* pVar );
-	std::expected<void, int> sellMech( LogisticsMech* pVar );
+	std::expected<void, int> sellMech( LogisticsMech* pVar, bool playerSale = true );	// playerSale false: a roster rewrite (purchase cancel) that restores the units itself, so the last-unit rule does not apply
 	int					getEncyclopediaMechs( const LogisticsVariant**, int& count );
 	int					getHelicopters( const LogisticsVariant**, int& count );
 	
