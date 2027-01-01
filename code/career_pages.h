@@ -37,7 +37,7 @@ inline const Page* findPage(std::span<const Page> table, std::string_view name) 
 // The table is a parameter so a test can run the same lookup over rows of its own.
 inline const Page& page(std::span<const Page> table = pageTable()) {
     const Page* p = findPage(table, pageName().empty() ? std::string_view("classic") : std::string_view(pageName()));
-    return p ? *p : pageTable().front();
+    return p ? *p : table.front();
 }
 
 // An unknown name is refused and the page stays.
