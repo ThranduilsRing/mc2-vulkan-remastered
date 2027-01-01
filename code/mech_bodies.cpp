@@ -149,9 +149,12 @@ void dressAll()
 		if (!object || !object->getExists())
 			continue;
 		auto* host = dynamic_cast<Mech3DAppearance*>(object->getAppearance());
+		if (object->getPartId() >= 1 && object->getPartId() <= 3)
+			mc2::fmt::print_out("[BODIES] object part={} has Mech3DAppearance={}\n", static_cast<int>(object->getPartId()), host != nullptr);
 		if (!host || host->hasGuest())
 			continue;
 		const int part = static_cast<int>(object->getPartId());
+		mc2::fmt::print_out("[BODIES] sees mech part={} team={}\n", part, static_cast<int>(object->getTeamId()));
 		for (const auto& [swapPart, body] : swaps)
 		{
 			if (swapPart != part)
