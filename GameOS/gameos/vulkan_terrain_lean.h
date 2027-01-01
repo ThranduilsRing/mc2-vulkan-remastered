@@ -40,6 +40,13 @@ inline std::array<float, 4> reachRect(float x0, float y0, float x1, float y1, fl
     return {x0 - reach, y0 - reach, x1 + reach, y1 + reach};
 }
 
+// The mesh a patch's copied indices came from. A new map (or a height rebake) keeps block origins, sizes and index counts but splits its quads along
+// other diagonals: a copy kept by count alone draws the old map's triangles over the new depth, and the EQUAL test leaves striped holes.
+struct MeshCopy {
+    uint64_t build = 0; uint32_t count = 0;
+    bool of(uint64_t meshBuild, uint32_t meshCount) const { return build == meshBuild && count == meshCount; }
+};
+
 struct Inputs {
     const float* heights = nullptr; int side = 0; float halfMap = 0.0f;   // one height per vertex, row = vertex y
     const float* visual = nullptr; int visSide = 0;                         // the 4x bake (optional), (side-1)*4+1 per axis

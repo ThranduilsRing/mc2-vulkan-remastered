@@ -653,6 +653,7 @@ struct TerrainRecordState {
         uint32_t first[lean::kClassCount], count[lean::kClassCount]; std::vector<uint8_t> cls; std::vector<uint32_t> row[lean::kClassCount];
         uint32_t base = 0, total = 0;            // the patch's whole index set in the arena, any order: what the full shader draws until it is sorted
         int ox = 0, oy = 0, qw = 0, qh = 0;      // its map quads
+        lean::MeshCopy from;                     // the mesh those indices were copied from
         bool ready = false;                      // the classes are for the present ground and casters
     };
     // What the ground data allows per map quad (kUnknown until a patch asked for it) and what the casters leave of it. Both survive the frame:
@@ -957,10 +958,11 @@ static bool lean_prepare(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, Terr
             return false;   // this frame draws full; the next one starts over in the new arena
         };
         auto& e = st.leanPatches[id];
-        if (e.total != count) {
+        if (!e.from.of(pm.build, count)) {
             if (!room()) return false;
             if (!st.leanArena.upload(pm.idx.data(), count * sizeof(uint16_t), static_cast<VkDeviceSize>(st.leanUsed) * sizeof(uint16_t))) return false;
             e.base = st.leanUsed; e.total = count; st.leanUsed += count; e.ready = false; e.cls.clear();
+            e.from = {pm.build, count};
         }
         const int qw = pc.quadCountX, qh = pc.quadCountY;
         e.ox = pc.blockOriginX; e.oy = pc.blockOriginY; e.qw = qw; e.qh = qh;
