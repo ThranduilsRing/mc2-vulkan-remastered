@@ -523,7 +523,7 @@ public:
 
 		void doAttack(long rangeOverride = -1);   // -1: each mover's own attackRange; the range hotkeys pass their FireRangeType
 		void issueAttack(GameObject& tgt, std::span<Mover* const> recipients, long rangeOverride); // -1: each mover's own attackRange (classic); else a FireRangeType (order menu)
-		void doJump();
+		void doJump(const glm::vec3& at);
 		void doGuardTower();
 		
 		void doSalvage();
