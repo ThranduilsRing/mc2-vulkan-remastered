@@ -11,7 +11,7 @@ namespace mc2::options::autoquality {
 
 namespace gp = mc2::options::gfxpanel;
 
-enum class Tier { Unknown, Software, SmallMemory, Standard, UltraAutoTextures, Ultra, Apple, Deck };
+enum class Tier { Unknown, Software, SmallMemory, Standard, UltraAutoTextures, Ultra, Apple, Deck, IntelHd630 };
 
 inline constexpr unsigned long long kMiB = 1024ull * 1024ull;
 // Cards report a little under their marketing size; the slack keeps a "6 GB" and a "3 GB" card in their class.
@@ -27,6 +27,7 @@ struct Pick {
     // Tier-specific cost cuts on top of the preset (engine tuning, not player rows). 0 / -1 = the preset's own value.
     float renderScale = 0.f;
     int terrainLadder = -1;
+    int reflectionQuality = -1;
     bool rayTraced = true;   // ray-traced sun and tree shadows as applyPick leaves them (off for the Steam Deck tier)
 };
 
@@ -45,7 +46,13 @@ inline bool isSteamDeck(const DeviceInfo& d) {
     return d.vendorId == 0x1002 && (d.deviceId == 0x163F || d.deviceId == 0x1435);
 }
 
-// Data behind the thresholds: Intel HD 630 ran mc2_01 at 42 fps and Apple M1 at 30-43 fps on High; a GTX 1050 Ti (4 GB) ran 120-146 fps on High.
+// Intel HD 630 (vendor 0x8086, device 0x591B, the laptop's 16 GiB shared chip): High ran mc2_01 at 22 to 26 fps at 1280x720, so above the
+// SmallMemory line it gets Medium's rows at 75% render scale and reflection quality 1. Other Intel chips (Xe, Arc) are not caught by this id.
+// The measured Low / Medium / High table for this chip is in the hand-in of item 2298.
+inline constexpr float kHd630RenderScale = 0.75f;
+inline bool isIntelHd630(const DeviceInfo& d) { return d.vendorId == 0x8086 && d.deviceId == 0x591B; }
+
+// Data behind the thresholds: Apple M1 at 30-43 fps on High; a GTX 1050 Ti (4 GB) ran 120-146 fps on High.
 // Integrated and unified-memory GPUs with enough memory therefore stay on High (Ultra adds texture tier 3, soft + lit particles and sharpening).
 // Under 2.9 GiB High does not fit (a mission takes about 2 GiB) and the game would end at mission load: those start on Low. The automatic choice
 // keeps dividing shared memory by four for the other integrated cards; the renderer's residency budget now allows half of a unified heap.
@@ -56,6 +63,7 @@ inline Pick pickPreset(const DeviceInfo& d) {
     if (d.apple) return {Tier::Apple, mib < kAppleHighMiB ? gp::Preset::Low : gp::Preset::High, false, "Apple GPU: 70% render scale, lean terrain shading", kAppleRenderScale, kAppleTerrainLadder};
     if (isSteamDeck(d)) return {Tier::Deck, gp::Preset::Medium, false, "Steam Deck: Medium at 75% render scale, ray-traced shadows off", kDeckRenderScale, -1, false};
     if (mib < kUltraMiB) return {Tier::SmallMemory, gp::Preset::Low, false, "under 3 GiB of video memory for the game"};
+    if (isIntelHd630(d)) return {Tier::IntelHd630, gp::Preset::Medium, false, "Intel HD 630: Medium at 75% render scale, reflection quality 1", kHd630RenderScale, -1, 1, true};
     if (d.type != 2 && d.type != 3) return {Tier::Standard, gp::Preset::High, false, "integrated or unified memory"};
     if (mib >= kUltraTexturesMiB) return {Tier::Ultra, gp::Preset::Ultra, false, "discrete, 6 GiB or more"};
     return {Tier::UltraAutoTextures, gp::Preset::Ultra, true, "discrete, 3 to 6 GiB"};
@@ -63,6 +71,7 @@ inline Pick pickPreset(const DeviceInfo& d) {
 
 inline void applyTierCuts(const Pick& p, RenderOptions& r) {
     if (p.renderScale > 0.f) { r.renderScale = p.renderScale; gp::reconcileUpscaler(r); }
+    if (p.reflectionQuality >= 0) r.reflectionQuality = p.reflectionQuality;
     if (p.terrainLadder >= 0) {
         r.terrainLadder = p.terrainLadder;
         r.grass = (p.terrainLadder & 2) != 0;   // the automatic cut shows Grass off

@@ -142,6 +142,36 @@ TEST_CASE("auto quality/Steam Deck gets Medium at 75 percent with ray-traced sha
     CHECK(aq::pickPreset(other).preset == gp::Preset::High);
 }
 
+TEST_CASE("auto quality/Intel HD 630 by device id gets Medium at 75 percent with reflection 1 above the memory line only") {
+    auto hd = dev("Intel(R) HD Graphics 630", 1, 16321, false, true);
+    hd.vendorId = 0x8086; hd.deviceId = 0x591B;
+    const aq::Pick p = aq::pickPreset(hd);
+    CHECK(p.tier == aq::Tier::IntelHd630);
+    CHECK(p.preset == gp::Preset::Medium);
+    mo::RenderOptions r; gp::Toggles t;
+    aq::applyPick(p, r, t);
+    CHECK(r.renderScale == doctest::Approx(0.75f));
+    CHECK(r.reflectionQuality == 1);
+    CHECK(r.waterDetail == 1);   // Medium's own water detail stays
+    mo::clampToDevice(r, hd);
+    CHECK(aq::shownPreset(r, t, hd).preset == gp::Preset::Medium);
+    auto small = hd; small.vramBytes = 8192 * aq::kMiB;   // 2048 MiB share: SmallMemory keeps Low
+    CHECK(aq::pickPreset(small).tier == aq::Tier::SmallMemory);
+    CHECK(aq::pickPreset(small).preset == gp::Preset::Low);
+    auto edge = hd; edge.vramBytes = 4 * aq::kUltraMiB * aq::kMiB;   // exactly the line
+    CHECK(aq::pickPreset(edge).tier == aq::Tier::IntelHd630);
+    edge.vramBytes -= 4 * aq::kMiB;
+    CHECK(aq::pickPreset(edge).tier == aq::Tier::SmallMemory);
+    auto xe = dev("Intel(R) Iris(R) Xe Graphics", 1, 16321, true, true);   // another Intel chip: unchanged
+    xe.vendorId = 0x8086; xe.deviceId = 0x9A49;
+    CHECK(aq::pickPreset(xe).tier == aq::Tier::Standard);
+    CHECK(aq::pickPreset(xe).preset == gp::Preset::High);
+    auto sameIdOtherVendor = hd; sameIdOtherVendor.vendorId = 0x1002;
+    CHECK(aq::pickPreset(sameIdOtherVendor).tier == aq::Tier::Standard);
+    const std::string saved = "FITini\r\n[MechCommander2]\r\nf RenderScale = 1\r\nFITend\r\n";
+    CHECK(aq::hasSavedGraphics(saved));   // a player who saved High keeps High: the pick is never applied then
+}
+
 TEST_CASE("auto quality/a card without ray queries has RT forced off and its rows disabled, and still matches its preset") {
     const auto noRt = dev("GTX 1050 Ti", 2, 4096, false);
     const auto rt = dev("RTX 4060", 2, 8188, true);
