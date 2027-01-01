@@ -4,6 +4,10 @@
 #include "Gates/render_options.h"
 #include <array>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
 
 namespace {
 struct Screen { int dw, dh; float vl, vr; };   // surface and the visible fractions of its width
@@ -196,4 +200,14 @@ TEST_CASE("text scale: the Display row offers every step the option accepts") {
     CHECK(row->count == 5);
     CHECK(std::string(row->choices[0]) == "100%");
     CHECK(std::string(row->choices[4]) == "200%");
+}
+
+TEST_CASE("hover name: the box is sized by the text measured at the drawn size, not the base width times the step") {
+    std::ifstream input(std::filesystem::path(MC2_REPO_ROOT) / "code/controlgui_vehicle.cpp");
+    REQUIRE(input.good());
+    const std::string text(std::istreambuf_iterator<char>(input), {});
+    const auto tip = text.substr(text.find("void ControlGui::renderHoverTip"));
+    CHECK(tip.find("gos_TextStringLength( &width, &height, buffer )") != std::string::npos);
+    CHECK(tip.find("width * k") == std::string::npos);
+    CHECK(tip.find("cachedK != k") != std::string::npos);
 }

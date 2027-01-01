@@ -646,23 +646,25 @@ void ControlGui::renderHoverTip()
 	const float k = hudBase > 0.0f ? gos_GetHudScaleEffective() / hudBase : 1.0f;
 	if ( !g_hoverTipNameID )
 		return;
-	// The string and its measure change only with the hovered object (or the screen size), not every frame.
+	// The string and its measure change only with the hovered object, the screen size or the UiScale step, not every frame.
 	static char buffer[256];
 	static DWORD width = 0, height = 0;
 	static long cachedID = 0, cachedScreenW = 0;
-	if ( cachedID != g_hoverTipNameID || cachedScreenW != Environment.screenWidth )
+	static float cachedK = 0.0f;
+	if ( cachedID != g_hoverTipNameID || cachedScreenW != Environment.screenWidth || cachedK != k )
 	{
 		cLoadString( g_hoverTipNameID, buffer, sizeof(buffer) );
-		width = helpFont.width( buffer );
-		// A wrap area exactly as wide as the text makes aFont::height count a second line; give it slack.
-		height = helpFont.height( buffer, width + 8 );
+		// Measure the text as it is drawn (size * k): glyph sizes do not follow k linearly.
+		gos_TextSetAttributes( helpFont.getTempHandle(), 0, helpFont.getSize() * k, false, true, false, false );
+		gos_TextStringLength( &width, &height, buffer );
 		cachedID = g_hoverTipNameID;
 		cachedScreenW = Environment.screenWidth;
+		cachedK = k;
 	}
 	if ( !buffer[0] )
 		return;
 	const long pad = static_cast<long>( 3.0f * k + 0.5f );
-	const long boxW = static_cast<long>( width * k + 0.5f ), boxH = static_cast<long>( height * k + 0.5f );
+	const long boxW = static_cast<long>( width ), boxH = static_cast<long>( height );
 	const auto box = mc2::hoverNameBox(g_hoverTipX, g_hoverTipY, boxW + 2 * pad, boxH + 2 * pad,
 	                                  Environment.screenWidth, Environment.screenHeight);
 	// Cursor coordinates are drawable pixels. Transforming each HUD draw by
