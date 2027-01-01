@@ -13,6 +13,7 @@
 #include "save_brain_section.h"
 #include "brain_execution_policy.h"
 #include "brain_special_dispatch.h"
+#include "Gates/gate_cold.h"   // str<>()
 #include "save_fix_section.h"
 #include <optional>
 #include <cstdlib>
@@ -844,7 +845,7 @@ static void applySaveSections(std::string_view fileName, const mc2::save::Sectio
     if (mc2::brainpolicy::techBrain() && sections.find(mc2::save::tagBrain)) {
         // Mission::load does not read the mission's Specials; the saved runner resumes on them, so the save's own mission is parsed here.
         const std::string specialFit = mc2::gate::str<"MC2_BRAIN_SPECIAL_FIT">();
-        cacheMissionSpecialBody(specialFit.empty() ? missionFileName : specialFit.c_str());
+        cacheMissionSpecialBody(specialFit.empty() ? mission->getMissionFileName() : specialFit.c_str());
     }
     if (const auto* brain = sections.find(mc2::save::tagBrain)) {
         if (!mc2::save::restoreBrainSection(brain->payload, brain->version)) reject("brain_section");
