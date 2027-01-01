@@ -1,15 +1,65 @@
 FITini
-; TechScript loader truth: a refused strict Special is not inherited through variantOf.
+; TechScript loader truth: refused is final. Of all Specials here only "good" may keep orders in a strict file.
 
 TechSpecial {
-    key  = "mission.mc2_01.special.base"
+    key  = "helper"
+}
+
+; the same key again, with two Bodies: the second Body must not bring the refused Special back
+TechSpecial {
+    key  = "helper"
+    type = "MissionSpecial"
     Body {
         DO OPORD.CoreGuard
+    }
+    Body {
+        DO OPORD.CoreGuard
+    }
+}
+
+; refused child, written before the parent whose orders it would inherit
+TechSpecial {
+    key  = "child"
+    variantOf = "good"
+    Body {
         IF x
     }
 }
 
 TechSpecial {
-    key  = "mission.mc2_01.scenario_main"
-    variantOf = "mission.mc2_01.special.base"
+    key  = "good"
+    Body {
+        DO OPORD.CoreGuard
+    }
+}
+
+TechSpecial {
+    key  = "grandchild"
+    variantOf = "child"
+}
+
+TechSpecial {
+    key  = "secondbody"
+    Body {
+        DO OPORD.CoreGuard
+    }
+    Body {
+        DO ;
+    }
+}
+
+TechSpecial {
+    Body {
+        DO OPORD.CoreGuard
+    }
+}
+
+; no closing brace: refused, and the next Special is still read
+TechSpecial {
+    key  = "unclosed"
+    Body {
+        DO OPORD.CoreGuard
+TechSpecial {
+    key  = "last"
+    variantOf = "unclosed"
 }

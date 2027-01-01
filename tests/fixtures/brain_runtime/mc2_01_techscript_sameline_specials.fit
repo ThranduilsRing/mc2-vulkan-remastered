@@ -1,8 +1,8 @@
 FITini
-; TechScript loader truth: a nested block that closes on the line where Body opens, and one that closes with its Special.
+; TechScript loader truth: whatever closes or opens in the middle of a line, the rest of the line is read.
 
 TechSpecial {
-    key  = "mission.mc2_01.special.sameline"
+    key  = "sameline"
     flags {
         a = true
     } Body {
@@ -11,12 +11,42 @@ TechSpecial {
 }
 
 TechSpecial {
-    key  = "mission.mc2_01.special.second"
+    key  = "second"
     Meta { x = 1 } }
 
+TechSpecial { key = "one" flags { x = true } Body { DO OPORD.CoreGuard } } TechSpecial {
+    key = "two"
+    flags {
+        a = "}\"}"   ; } in a comment
+    } } TechSpecial { key = "three" Meta = { z = 1, y = { } } tags = [x, y] Body {
+        DO Unit.Eject } } TechSpecial
+{
+    key = "four"
+    Body
+    {
+        DO OPORD.CoreGuard }
+}
+
 TechSpecial {
-    key  = "mission.mc2_01.special.third"
+    key  = "mission.mc2_01.scenario_main"
+    Body {
+        IF x {
+            DO Brain.CorePower false
+        } ELSE {
+        }
+        DO Unit.Retreat
+    }
+}
+
+; no closing brace: what was read stays, and the next Special is still read
+TechSpecial {
+    key  = "unclosed"
     Body {
         DO OPORD.CoreGuard
+    }
+TechSpecial {
+    key  = "last"
+    Body {
+        DO Unit.Eject
     }
 }

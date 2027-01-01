@@ -2057,8 +2057,8 @@ bool tickPatrolAdvance(MechWarrior* warrior, MechBrainRuntime* runtime, int wid)
 // appended to outBody.verbs in file order.
 //
 // Safety caps (DISPATCH-LOADER-RAW-1):
-//   kMaxLineLen     = 512 bytes — lines longer than this are skipped with a trace.
-//   kMaxVerbsPerBody = 256 — excess DO lines within one Body block are skipped.
+//   kMaxLineLen     = 512 bytes — a longer order line or field value is skipped with a message; its braces still count.
+//   kMaxVerbsPerBody = 256 — excess lines within one Special are skipped with a message.
 //   kMaxBodies      = 256 — excess TechSpecial blocks are skipped entirely.
 //
 // FORBIDDEN-CALL CONTRACT:
@@ -2105,414 +2105,217 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
     if (!inFile.is_open())
         return false;
 
-    // State machine:
-    //   OUTER      — scanning for "TechSpecial {" or "Aliases {"
-    //   IN_SPECIAL — inside TechSpecial block, scanning for "Body {" or key=/type=/alias= fields
-    //   IN_BODY    — inside Body block, collecting DO lines
-    //   IN_ALIASES — inside Aliases block (BRAINSPECIAL-ALIAS-1), collecting <alias> = "<canonical>"
-    enum class ParseState { OUTER, IN_SPECIAL, IN_BODY, IN_ALIASES, IN_SKIP }; using enum ParseState; ParseState state = OUTER;
-
-    int bodiesFound = 0;
-    int verbsThisBody = 0;
-    std::string line;
-
-    // TechScript loader truth: line numbers, nested blocks, no silently dropped line.
     const std::string fileName(fitPath);
     const bool strict = techScriptFileIsStrict(fileName);
     int lineNo = 0;
-    int skipDepth = 0;               // IN_SKIP: brace depth of a nested named block (flags { }, Meta { })
-    ParseState skipReturn = OUTER;   // where IN_SKIP goes back to
     int droppedLines = 0;            // lenient files: Body lines that were not understood
     int firstDroppedLine = 0;
-    bool currentUnusable = false;    // strict files: a Body line was refused, the Special does not run
-    int currentUnusableCount = 0;
-    std::vector<BrainSpecialLine> currentWhere;
-    std::vector<std::string> seenKeys;
-    // True when the line has a brace outside quotes and comment (whatever its net count).
-    const auto hasBrace = [](const char* t) {
-        bool inStr = false;
-        for (; *t; ++t) {
-            if (inStr && *t == '\\' && t[1]) { ++t; continue; }
-            if (*t == '"') inStr = !inStr;
-            else if (!inStr && *t == ';') break;
-            else if (!inStr && (*t == '{' || *t == '}')) return true;
-        }
-        return false;
-    };
-    const auto brace_delta = [](const char* t) {
-        int d = 0;
-        bool inStr = false;
-        for (; *t; ++t) {
-            if (inStr && *t == '\\' && t[1]) { ++t; continue; }
-            if (*t == '"') inStr = !inStr;
-            else if (!inStr && *t == ';') break;
-            else if (!inStr && *t == '{') ++d;
-            else if (!inStr && *t == '}') --d;
-        }
-        return d;
-    };
 
-    // Per-block state (reset on each TechSpecial {).
-    std::string currentKey;
-    std::string currentType;
-    std::string currentAlias;      // BRAINSPECIAL-ALIAS-1: per-block alias= field
-    std::string currentVariantOf;  // BRAINSPECIAL-VARIANTOF-1: per-block variantOf= field
-    std::vector<std::string> currentVerbs;
-    // BRAINSPECIAL-SCOPE-GLOBAL-1 (quirk fix): pre-slice, a TechSpecial WITH a Body was
-    // committed twice — once (with verbs) at the Body's closing brace, and once more
-    // (empty duplicate) at the TechSpecial's own closing brace. The duplicates were
-    // harmless for entry-body selection / Call lookup (first match wins) but inflate the
-    // index and double-count global merges. Track whether this TechSpecial already
-    // committed its Body so the closing brace only commits truly body-less blocks.
-    bool bodyCommittedThisSpecial = false;
-
-    // Entry-body selection tracking.
-    // We collect ALL blocks into the index, then choose outBody post-scan.
-    // indexEntries built in parallel.
-    // (outBody is set from the selected block at the end.)
-    struct RawBlock {
+    // One state for a whole Special. Refused is final: refuse() is its only writer, nothing leaves it, and the
+    // index build below gives a refused Special no orders, however many Bodies it has.
+    enum class SpecialState { Open, Committed, Refused };
+    struct RawBody { std::vector<std::string> verbs; std::vector<BrainSpecialLine> where; };
+    struct RawSpecial {
         std::string key;
         std::string type;
-        std::string alias;      // BRAINSPECIAL-ALIAS-1
-        std::string variantOf;  // BRAINSPECIAL-VARIANTOF-1
-        std::vector<std::string> verbs;
-        std::vector<BrainSpecialLine> where;
-        bool refused = false;   // strict file: a line of this Special was not understood
+        std::string alias;        // BRAINSPECIAL-ALIAS-1
+        std::string variantOf;    // BRAINSPECIAL-VARIANTOF-1
+        SpecialState state = SpecialState::Open;
+        int refusedLines = 0;
+        std::vector<RawBody> bodies;
     };
-    std::vector<RawBlock> rawBlocks;
-    size_t specialFirstBlock = 0;   // rawBlocks index where the Special being read starts
-
-    // Commits the block being read; a strict file refuses a keyless or duplicate Special.
-    const auto commitBlock = [&](bool withVerbs, int atLine) {
-        if (currentKey.empty() && currentAlias.empty()) {
-            techScriptMessage(fileName, atLine, "Special has neither a key nor an alias", currentKey);
-            if (strict) return;
-        }
-        if (!currentKey.empty() && !bodyCommittedThisSpecial) {   // a second Body of one Special is not a second Special
-            for (const std::string& k : seenKeys) {
-                if (k == currentKey) {
-                    techScriptMessage(fileName, atLine, strict ? "a second Special with this key: neither runs"
-                                                               : "a second Special with this key; the first one wins", currentKey);
-                    if (strict) {
-                        // An ambiguous key must not run either Special.
-                        for (RawBlock& earlier : rawBlocks) {
-                            if (earlier.key == currentKey) {
-                                earlier.verbs.clear();
-                                earlier.where.clear();
-                                earlier.refused = true;
-                            }
-                        }
-                        return;
-                    }
-                    break;
-                }
-            }
-            seenKeys.push_back(currentKey);
-        }
-        if (currentUnusable) {
-            techScriptMessage(fileName, atLine,
-                              std::to_string(currentUnusableCount) + " line(s) not understood: the Special does not run",
-                              currentKey);
-        }
-        RawBlock rb;
-        rb.key       = currentKey;
-        rb.type      = currentType;
-        rb.alias     = currentAlias;
-        rb.variantOf = currentVariantOf;
-        if (withVerbs && !currentUnusable) {
-            rb.verbs = currentVerbs;
-            rb.where = currentWhere;
-        }
-        rb.refused = currentUnusable;
-        rawBlocks.push_back(std::move(rb));
-        if (currentUnusable) {
-            // One refused Body refuses the whole Special: an earlier valid Body of it must not run either.
-            for (size_t i = specialFirstBlock; i < rawBlocks.size(); ++i) {
-                rawBlocks[i].verbs.clear();
-                rawBlocks[i].where.clear();
-                rawBlocks[i].refused = true;
-            }
-        }
+    std::vector<RawSpecial> specials;   // the last one is the one being read
+    RawBody reading;                    // its orders so far; a second Body goes on after the first
+    const auto refuse = [&](RawSpecial& sp) { if (strict) sp.state = SpecialState::Refused; };
+    const auto refuseLine = [&](const std::string& reason) {
+        techScriptMessage(fileName, lineNo, reason, specials.back().key);
+        ++specials.back().refusedLines;
+        refuse(specials.back());
     };
 
-    std::string pendingLine;   // the rest of a line after a nested block closed in its middle
-    for (;;) {
-        if (!pendingLine.empty()) {
-            line = std::move(pendingLine);
-            pendingLine.clear();
-        } else if (std::getline(inFile, line)) {
-            ++lineNo;
-        } else {
+    // The blocks that are open around the cursor. Inner: a brace pair inside a Body. Skipped: a nested named block
+    // (flags { }, Meta { }, ...), known by its structure and not by its name.
+    enum class Block { Special, Body, Inner, Aliases, Skipped };
+    std::vector<Block> open;
+
+    const auto finishSpecial = [&](const char* unclosed) {
+        RawSpecial& sp = specials.back();
+        if (unclosed) {
+            techScriptMessage(fileName, lineNo, unclosed, sp.key);
+            refuse(sp);
+        }
+        if (sp.key.empty() && sp.alias.empty()) {
+            techScriptMessage(fileName, lineNo, "Special has neither a key nor an alias");
+            refuse(sp);
+        }
+        for (size_t i = 0; !sp.key.empty() && i + 1 < specials.size(); ++i) {
+            if (specials[i].key != sp.key) continue;
+            techScriptMessage(fileName, lineNo, strict ? "a second Special with this key: neither runs"
+                                                       : "a second Special with this key; the first one wins", sp.key);
+            refuse(specials[i]);   // an ambiguous key must not run either Special
+            refuse(sp);
             break;
         }
-        // Guard line length.
-        if (static_cast<int>(line.size()) > kMaxLineLen) {
-            techScriptMessage(fileName, lineNo, "line too long (" + std::to_string(line.size()) + " bytes), skipped", currentKey);
-            // A strict file never runs a Body with a line it could not read (a comment line is harmless).
-            const size_t firstCh = line.find_first_not_of(" \t");
-            if (strict && state == IN_BODY && firstCh != std::string::npos && line[firstCh] != ';') {
-                currentUnusable = true;
-                ++currentUnusableCount;
-            }
-            continue;
+        if (strict && sp.refusedLines > 0)
+            techScriptMessage(fileName, lineNo, std::to_string(sp.refusedLines) + " line(s) not understood: the Special does not run", sp.key);
+        if (sp.state == SpecialState::Open) sp.state = SpecialState::Committed;
+        // A Special without a Body still has one (empty) index entry; a lenient file drops it when it is unclosed.
+        if (sp.bodies.empty() && (strict || !unclosed)) sp.bodies.emplace_back();
+        reading = {};
+        open.clear();
+    };
+    const auto closeBlock = [&] {
+        if (open.empty()) return;      // the brace of a block that is not ours
+        const Block closed = open.back();
+        open.pop_back();
+        if (closed == Block::Body) specials.back().bodies.push_back(reading);
+        else if (closed == Block::Special) finishSpecial(nullptr);
+    };
+    // False: the file has too many Specials, the rest is not read.
+    const auto openBlock = [&](const std::string& header) {
+        if (!open.empty() && header == "TechSpecial") {   // never inside another block: a missing brace must not swallow it
+            if (open.front() == Block::Special)
+                finishSpecial("the next TechSpecial starts inside this Special (a closing brace is missing)");
+            open.clear();
         }
+        if (!open.empty()) {
+            open.push_back(open.back() == Block::Special && header == "Body" ? Block::Body : Block::Skipped);
+        } else if (header == "TechSpecial") {
+            if (static_cast<int>(specials.size()) >= kMaxBodies) {
+                techScriptMessage(fileName, lineNo, "more than " + std::to_string(kMaxBodies) + " Specials in one file; the rest is skipped");
+                return false;
+            }
+            specials.emplace_back();
+            open.push_back(Block::Special);
+        } else if (header == "Aliases") {
+            open.push_back(Block::Aliases);
+        } else if (header == "Body") {
+            techScriptMessage(fileName, lineNo, "Body is outside a TechSpecial block; it is not read");
+        }
+        return true;
+    };
+    const auto field = [&](const std::string& name, const std::string& value) {
+        if (open.empty()) return;
+        if (open.back() == Block::Aliases) {
+            // BRAINSPECIAL-ALIAS-1: top-level Aliases { <alias> = "<canonical>" } block.
+            if (name.empty() || name.size() >= 64 || value.empty()) return;
+            aliasRegistryAdd(name.c_str(), value.c_str());
+            if (s_brainAliasGate()) {
+                std::fprintf(stderr, "[BRAIN_ALIAS_REG] alias=%s canonical=%s\n", name.c_str(), value.c_str());
+                std::fflush(stderr);
+            }
+        } else if (open.back() == Block::Special) {
+            RawSpecial& sp = specials.back();
+            std::string* slot = name == "key" ? &sp.key : name == "type" ? &sp.type : name == "alias" ? &sp.alias
+                              : name == "variantOf" ? &sp.variantOf : nullptr;
+            if (!slot) return;
+            if (static_cast<int>(value.size()) > kMaxLineLen)
+                refuseLine("line too long (" + std::to_string(value.size()) + " bytes), skipped");
+            else
+                *slot = value;
+        }
+    };
+    // One line of a Body: DO <order>, STOP, WAIT, WAIT_UNTIL (the last three with the flow gate). Never dropped silently.
+    const auto statement = [&](const std::string& text) {
+        if (static_cast<int>(text.size()) > kMaxLineLen) {
+            refuseLine("line too long (" + std::to_string(text.size()) + " bytes), skipped");
+            return;
+        }
+        const size_t wl = std::min(text.find_first_of(" \t;"), text.size());
+        const std::string word = text.substr(0, wl);
+        const bool semicolon = wl < text.size() && text[wl] == ';';
+        std::string verb;
+        if (word == "STOP") verb = word;
+        else if ((word == "WAIT" || word == "WAIT_UNTIL") && !semicolon) verb = text;
+        else if (word == "DO" && !semicolon) verb = text.substr(std::min(text.find_first_not_of(" \t", wl), text.size()));
+        verb.resize(verb.find_last_not_of(" \t;") + 1);
+        if (verb.empty()) {
+            if (strict) {
+                const bool isIf = word == "IF" || word == "ELSE" || word == "ELSEIF" || word == "ENDIF";
+                refuseLine(isIf ? word + " is not supported yet" : "unknown line");
+            } else if (droppedLines++ == 0) {
+                firstDroppedLine = lineNo;
+            }
+        } else if (word != "DO" && !s_brainFlowGate()) {
+            return;
+        } else if (static_cast<int>(reading.verbs.size()) >= kMaxVerbsPerBody) {
+            refuseLine("more than " + std::to_string(kMaxVerbsPerBody) + " lines in one Body; the rest is skipped");
+        } else {
+            reading.verbs.push_back(std::move(verb));
+            reading.where.push_back({fileName, lineNo});
+        }
+    };
 
-        // Strip trailing CR/LF/whitespace.
-        while (!line.empty() && (line.back() == '\r' || line.back() == '\n' ||
-                                  line.back() == ' '  || line.back() == '\t'))
-            line.pop_back();
+    const auto trimmed = [](std::string_view t) {
+        const size_t first = t.find_first_not_of(" \t\r");
+        return first == std::string_view::npos ? std::string() : std::string(t.substr(first, t.find_last_not_of(" \t\r") + 1 - first));
+    };
+    // Past one character, or past a whole quoted text (an unclosed one ends with the line).
+    const auto past = [](const char* t) {
+        if (*t++ != '"') return t;
+        while (*t && *t != '"') t += *t == '\\' && t[1] ? 2 : 1;
+        return *t ? t + 1 : t;
+    };
 
-        // Find first non-whitespace.
-        size_t s = 0;
-        while (s < line.size() && (line[s] == ' ' || line[s] == '\t')) ++s;
-        const char* p = line.c_str() + s;
-
-        // Skip comment lines.
-        if (*p == ';')
-            continue;
-
-        if (state == OUTER) {
-            // Look for "TechSpecial {".
-            if (std::strncmp(p, "TechSpecial", 11) == 0) {
-                const char* q = p + 11;
-                while (*q == ' ' || *q == '\t') ++q;
-                if (*q == '{') {
-                    if (static_cast<int>(rawBlocks.size()) >= kMaxBodies) {
-                        techScriptMessage(fileName, lineNo,
-                                          "more than " + std::to_string(kMaxBodies) + " Specials in one file; the rest is skipped");
-                        break;
-                    }
-                    state = IN_SPECIAL;
-                    verbsThisBody = 0;
-                    currentKey.clear();
-                    currentType.clear();
-                    currentAlias.clear();
-                    currentVariantOf.clear();
-                    currentVerbs.clear();
-                    currentWhere.clear();
-                    currentUnusable = false;
-                    currentUnusableCount = 0;
-                    specialFirstBlock = rawBlocks.size();
-                    bodyCommittedThisSpecial = false;
-                }
-            } else if (std::strncmp(p, "Body", 4) == 0 && brace_delta(p + 4) > 0) {
-                techScriptMessage(fileName, lineNo, "Body is outside a TechSpecial block; it is not read");
-                skipDepth = 0;
-                skipReturn = OUTER;
-                state = IN_SKIP;
-                pendingLine = p;
-            } else if (std::strncmp(p, "Aliases", 7) == 0) {
-                // BRAINSPECIAL-ALIAS-1: top-level Aliases { <alias> = "<canonical>" } block.
-                // Registered unconditionally (parse-unconditional / resolve-gated model);
-                // the [BRAIN_ALIAS_REG] trace fires only when MC2_BRAIN_ALIAS=1 so gate-OFF
-                // stderr output is byte-identical.
-                const char* q = p + 7;
-                while (*q == ' ' || *q == '\t') ++q;
-                if (*q == '{')
-                    state = IN_ALIASES;
-            }
-        } else if (state == IN_ALIASES) {
-            // BRAINSPECIAL-ALIAS-1: collect alias lines until the closing brace.
-            if (*p == '}') {
-                state = OUTER;
-            } else {
-                const char* eq = std::strchr(p, '=');
-                if (eq) {
-                    size_t nl = static_cast<size_t>((eq - p));
-                    while (nl > 0 && (p[nl - 1] == ' ' || p[nl - 1] == '\t')) --nl;
-                    char aname[64];
-                    if (nl > 0 && nl < sizeof(aname)) {
-                        std::memcpy(aname, p, nl);
-                        aname[nl] = '\0';
-                        std::string canon = parseQuotedField(eq + 1);
-                        if (!canon.empty()) {
-                            aliasRegistryAdd(aname, canon.c_str());
-                            if (s_brainAliasGate()) {
-                                std::fprintf(stderr, "[BRAIN_ALIAS_REG] alias=%s canonical=%s\n",
-                                             aname, canon.c_str());
-                                std::fflush(stderr);
-                            }
-                        }
-                    }
-                }
-            }
-        } else if (state == IN_SKIP) {
-            // Inside a nested named block: count braces; the block ends at its own brace.
-            // The block ends at its own brace; what follows that brace on the line is read again as a line.
-            bool inStr = false, ended = false, closesSpecial = false;
-            const char* t = p;
-            for (; *t && !ended; ++t) {
-                if (inStr && *t == '\\' && t[1]) { ++t; continue; }
-                if (*t == '"') inStr = !inStr;
-                else if (!inStr && *t == ';') { t += std::strlen(t) - 1; }
-                else if (!inStr && *t == '{') ++skipDepth;
-                else if (!inStr && *t == '}') {
-                    if (skipDepth > 0) { if (--skipDepth == 0) ended = true; }
-                    else { closesSpecial = true; ended = true; }   // a brace nothing opened: the Special's own
-                }
-            }
-            if (ended) {
-                if (closesSpecial && skipReturn == IN_SPECIAL) {
-                    if (!bodyCommittedThisSpecial)
-                        commitBlock(false, lineNo);
-                    state = OUTER;
-                } else {
-                    state = closesSpecial ? OUTER : skipReturn;
-                }
-                skipDepth = 0;
-                const char* rest = t;
-                while (*rest == ' ' || *rest == '\t') ++rest;
-                if (*rest) pendingLine = rest;
-            }
-        } else if (state == IN_SPECIAL) {
-            // Look for key=, type=, alias=, "Body {", a nested named block, or closing "}".
-            const bool bodyOpen = std::strncmp(p, "Body", 4) == 0 && (p[4] == ' ' || p[4] == '\t' || p[4] == '{');
-            if (hasBrace(p) && !bodyOpen && *p != '}') {
-                // A nested named block (flags { }, Meta { }, keyframes { }, ...), by its structure and
-                // not by its name: skipped whole with its depth. Its closing brace is not the end of the Special.
-                skipDepth = 0;
-                skipReturn = IN_SPECIAL;
-                state = IN_SKIP;
-                pendingLine = p;   // scanned again by the block skipper, from its first brace
-            } else if (std::strncmp(p, "key", 3) == 0) {
-                const char* q = p + 3;
-                while (*q == ' ' || *q == '\t') ++q;
-                if (*q == '=') {
-                    ++q;
-                    currentKey = parseQuotedField(q);
-                }
-            } else if (std::strncmp(p, "type", 4) == 0) {
-                const char* q = p + 4;
-                while (*q == ' ' || *q == '\t') ++q;
-                if (*q == '=') {
-                    ++q;
-                    currentType = parseQuotedField(q);
-                }
-            } else if (std::strncmp(p, "alias", 5) == 0) {
-                // BRAINSPECIAL-ALIAS-1: per-block alias= field (carver authors these,
-                // e.g. alias = "Scenario.Main"). Captured into the index entry;
-                // specialIndexFind resolves it when MC2_BRAIN_ALIAS=1.
-                const char* q = p + 5;
-                while (*q == ' ' || *q == '\t') ++q;
-                if (*q == '=') {
-                    ++q;
-                    currentAlias = parseQuotedField(q);
-                }
-            } else if (std::strncmp(p, "variantOf", 9) == 0) {
-                // BRAINSPECIAL-VARIANTOF-1: parent Special key. Parsed unconditionally;
-                // inheritance resolved only when MC2_BRAIN_VARIANTOF=1 (parse-unconditional /
-                // resolve-gated model, same as the CALL-CHAIN index and the alias registry).
-                const char* q = p + 9;
-                while (*q == ' ' || *q == '\t') ++q;
-                if (*q == '=') {
-                    ++q;
-                    currentVariantOf = parseQuotedField(q);
-                }
-            } else if (std::strncmp(p, "Body", 4) == 0) {
-                const char* q = p + 4;
-                while (*q == ' ' || *q == '\t') ++q;
-                if (*q == '{') {
-                    state = IN_BODY;
-                    ++bodiesFound;
-                }
-            } else if (*p == '}') {
-                // Closing brace of TechSpecial. Commit ONLY if no Body block was already
-                // committed for this TechSpecial (body-less block); see quirk-fix note above.
-                if (!bodyCommittedThisSpecial)
-                    commitBlock(false, lineNo);
-                state = OUTER;
-            }
-        } else { // IN_BODY
-            if (*p == '}') {
-                // End of Body block — commit the block.
-                commitBlock(true, lineNo);
-                bodyCommittedThisSpecial = true;  // suppress the empty duplicate commit
-                state = IN_SPECIAL;   // still inside TechSpecial; look for its closing '}'
-            } else if (std::strncmp(p, "STOP", 4) == 0 &&
-                       (p[4] == '\0' || p[4] == ' ' || p[4] == '\t' || p[4] == ';')) {
-                // STOP — BRAINSPECIAL-FLOW-WAIT-1: with MC2_BRAIN_FLOW=1 STOP is a real
-                // verb (this tick's execution terminator). Gate OFF: skipped sentinel —
-                // pre-slice behavior, byte-identical.
-                if (s_brainFlowGate()) {
-                    if (verbsThisBody < kMaxVerbsPerBody) {
-                        currentVerbs.push_back("STOP");
-                        currentWhere.push_back({fileName, lineNo});
-                        ++verbsThisBody;
-                    }
-                }
-            } else if (s_brainFlowGate() &&
-                       (std::strncmp(p, "WAIT_UNTIL", 10) == 0 || std::strncmp(p, "WAIT", 4) == 0) &&
-                       (std::strncmp(p, "WAIT_UNTIL", 10) == 0
-                            ? (p[10] == '\0' || p[10] == ' ' || p[10] == '\t')
-                            : (p[4]  == '\0' || p[4]  == ' ' || p[4]  == '\t'))) {
-                // BRAINSPECIAL-FLOW-WAIT-1: WAIT / WAIT_UNTIL flow lines (bare — not
-                // DO-prefixed, per the spec's flow-control grammar). Only collected when
-                // the flow gate is ON; gate OFF these lines never matched anything and
-                // were dropped — pre-slice behavior, byte-identical.
-                if (verbsThisBody < kMaxVerbsPerBody) {
-                    std::string fv(p);
-                    while (!fv.empty() && (fv.back() == ' ' || fv.back() == '\t' || fv.back() == ';'))
-                        fv.pop_back();
-                    if (!fv.empty()) {
-                        currentVerbs.push_back(std::move(fv));
-                        currentWhere.push_back({fileName, lineNo});
-                        ++verbsThisBody;
-                    }
-                }
-            } else if (std::strncmp(p, "DO ", 3) == 0 || std::strncmp(p, "DO\t", 3) == 0) {
-                if (verbsThisBody >= kMaxVerbsPerBody) {
-                    techScriptMessage(fileName, lineNo,
-                                      "more than " + std::to_string(kMaxVerbsPerBody) + " lines in one Body; the rest is skipped",
-                                      currentKey);
-                    if (strict) { currentUnusable = true; ++currentUnusableCount; }
+    // One cursor over the text. Each branch moves it only past what the branch has read, so the rest of a line is
+    // always read next, in whatever block is open by then.
+    std::string line;
+    std::string text;       // outside a Body: what stands since the last value, brace or line start
+    std::string header;     // the name for the next '{': `text`, or that of an earlier line when '{' stands alone
+    bool full = false;
+    while (!full && std::getline(inFile, line)) {
+        ++lineNo;
+        for (const char* p = line.c_str(); *p && *p != ';' && !full;) {
+            if (!open.empty() && (open.back() == Block::Body || open.back() == Block::Inner)) {
+                p += std::strspn(p, " \t\r");
+                if (*p == '}') { closeBlock(); ++p; continue; }
+                if (std::strncmp(p, "TechSpecial", 11) == 0 && p[11 + std::strspn(p + 11, " \t")] == '{') {
+                    specials.back().bodies.push_back(reading);
+                    finishSpecial("the next TechSpecial starts inside this Special (a closing brace is missing)");
                     continue;
                 }
-                const char* verbStart = p + 3;
-                while (*verbStart == ' ' || *verbStart == '\t') ++verbStart;
-
-                std::string verb(verbStart);
-                while (!verb.empty() && (verb.back() == ' ' || verb.back() == '\t'))
-                    verb.pop_back();
-                while (!verb.empty() && verb.back() == ';')
-                    verb.pop_back();
-                while (!verb.empty() && (verb.back() == ' ' || verb.back() == '\t'))
-                    verb.pop_back();
-
-                if (!verb.empty()) {
-                    currentVerbs.push_back(std::move(verb));
-                    currentWhere.push_back({fileName, lineNo});
-                    ++verbsThisBody;
-                }
-            } else if (*p != '\0' && !(std::strncmp(p, "WAIT", 4) == 0 &&
-                                       (std::strncmp(p, "WAIT_UNTIL", 10) == 0
-                                            ? (p[10] == '\0' || p[10] == ' ' || p[10] == '\t')
-                                            : (p[4]  == '\0' || p[4]  == ' ' || p[4]  == '\t')))) {
-                // A line that is not DO / STOP / WAIT / WAIT_UNTIL / comment / blank: never dropped silently.
-                // (WAIT lines with the flow gate off stay silently ignored, as before.)
-                if (strict) {
-                    const size_t wl = std::strcspn(p, " \t;");
-                    const std::string word(p, wl);
-                    const bool isIf = word == "IF" || word == "ELSE" || word == "ELSEIF" || word == "ENDIF";
-                    techScriptMessage(fileName, lineNo, isIf ? word + " is not supported yet" : "unknown line", currentKey);
-                    currentUnusable = true;
-                    ++currentUnusableCount;
-                } else {
-                    if (droppedLines == 0) firstDroppedLine = lineNo;
-                    ++droppedLines;
-                }
+                // A statement ends with the line or at the brace that closes the block around it.
+                int inner = 0;
+                const char* end = p;
+                for (; *end && *end != ';' && (*end != '}' || inner > 0); end = past(end))
+                    inner += (*end == '{') - (*end == '}');
+                if (*end == ';') end += std::strlen(end);
+                if (const std::string t = trimmed({p, static_cast<size_t>(end - p)}); !t.empty() && t[0] != ';') statement(t);
+                open.insert(open.end(), static_cast<size_t>(inner), Block::Inner);
+                p = end;
+            } else if (*p == '{') {
+                if (const std::string t = trimmed(text); !t.empty()) header = t;
+                full = !openBlock(header);
+                text.clear();
+                header.clear();
+                ++p;
+            } else if (*p == '}') {
+                closeBlock();
+                text.clear();
+                header.clear();
+                ++p;
+            } else if (*p == '=') {
+                ++p;
+                p += std::strspn(p, " \t");
+                if (*p == '{') continue;   // `flags = {`: a block too
+                field(trimmed(text), parseQuotedField(p));
+                text.clear();
+                header.clear();
+                if (*p == '"') p = past(p);
+                else if (*p != '[') p += std::strcspn(p, " \t;{}\"");
+                else if (const size_t n = std::strcspn(p, "]{}\""); p[n] == ']') p += n + 1;
+                else ++p;                  // a list with blocks or quoted texts in it: read on inside
+            } else {
+                const char* next = past(p);
+                text.append(p, next);
+                p = next;
             }
         }
+        if (const std::string t = trimmed(text); !t.empty()) header = t;
+        text.clear();
     }
-
-    if (state == IN_BODY || state == IN_SPECIAL || (state == IN_SKIP && skipReturn == IN_SPECIAL)) {
-        // The file ends inside a Special: a strict file refuses all of it.
-        techScriptMessage(fileName, lineNo, "the file ends inside a Special (a closing brace is missing)", currentKey);
-        if (strict) {
-            currentUnusable = true;
-            ++currentUnusableCount;
-            commitBlock(false, lineNo);
-        }
-    }
+    if (!open.empty() && open.front() == Block::Special)
+        finishSpecial("the file ends inside a Special (a closing brace is missing)");
 
     if (droppedLines > 0) {
         techScriptMessage(fileName, firstDroppedLine,
@@ -2520,56 +2323,46 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
                                             : std::to_string(droppedLines) + " lines were not understood");
     }
 
-    if (rawBlocks.empty())
+    // The one place where orders leave the reader: one index entry per Body, none of them with orders when the
+    // Special was refused. The entry Special is the first of the highest rank: a key with "scenario_main", else
+    // type "MissionSpecial", else the first one. A refused entry Special is not replaced by another: nothing runs.
+    SpecialIndex blocks;
+    size_t chosen = 0;
+    int chosenRank = -1;
+    for (const RawSpecial& sp : specials) {
+        for (const RawBody& body : sp.bodies) {
+            SpecialIndexEntry entry;
+            entry.key       = sp.key;
+            entry.alias     = sp.alias;       // BRAINSPECIAL-ALIAS-1
+            entry.variantOf = sp.variantOf;   // BRAINSPECIAL-VARIANTOF-1
+            entry.refused   = sp.state == SpecialState::Refused;
+            if (!entry.refused) {
+                entry.body.verbs = body.verbs;
+                entry.body.where = body.where;
+            }
+            entry.body.loaded = !entry.body.verbs.empty();
+            const int rank = sp.key.find("scenario_main") != std::string::npos ? 2 : sp.type == "MissionSpecial" ? 1 : 0;
+            if (rank > chosenRank) {
+                chosen = blocks.size();
+                chosenRank = rank;
+            }
+            blocks.push_back(std::move(entry));
+        }
+    }
+    if (blocks.empty())
         return false;
 
-    // Populate outIndex (all blocks, unconditionally).
-    if (outIndex) {
-        outIndex->clear();
-        for (const RawBlock& rb : rawBlocks) {
-            SpecialIndexEntry entry;
-            entry.key        = rb.key;
-            entry.alias      = rb.alias;       // BRAINSPECIAL-ALIAS-1
-            entry.variantOf  = rb.variantOf;   // BRAINSPECIAL-VARIANTOF-1
-            entry.body.verbs = rb.verbs;
-            entry.body.where = rb.where;
-            entry.refused    = rb.refused;
-            entry.body.loaded = !rb.verbs.empty();
-            outIndex->push_back(std::move(entry));
-        }
-    }
-
-    // Entry-body selection: populate outBody from chosen block.
-    //   Rule 1: first block whose key contains "scenario_main".
-    //   Rule 2: else first block with type == "MissionSpecial".
-    //   Rule 3: else first block found.
-    const RawBlock* chosen = nullptr;
-    for (const RawBlock& rb : rawBlocks) {
-        if (rb.key.find("scenario_main") != std::string::npos) {
-            chosen = &rb; break;
-        }
-    }
-    if (!chosen) {
-        for (const RawBlock& rb : rawBlocks) {
-            if (rb.type == "MissionSpecial") { chosen = &rb; break; }
-        }
-    }
-    if (!chosen)
-        chosen = &rawBlocks[0];
-
-    // Migrate chosen block's verbs into outBody.
-    // (verbs from ALL blocks were previously all merged; now only the entry-body is outBody.
-    //  Callers that want all verbs should iterate the index.)
-    outBody.verbs = chosen->verbs;
-    outBody.where = chosen->where;
+    outBody.verbs = blocks[chosen].body.verbs;
+    outBody.where = blocks[chosen].body.where;
 
     // BRAINSPECIAL-VARIANTOF-1: report the chosen entry key so the caller can re-sync
     // outBody after variantOf inheritance resolves (the chosen block may be an
     // empty-body variant whose verbs only exist post-resolution).
     if (outChosenKey)
-        *outChosenKey = chosen->key;
-
-    return !outBody.verbs.empty() || !rawBlocks.empty();
+        *outChosenKey = blocks[chosen].refused ? std::string() : blocks[chosen].key;
+    if (outIndex)
+        *outIndex = std::move(blocks);
+    return true;
 }
 
 // ---------------------------------------------------------------------------

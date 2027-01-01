@@ -688,12 +688,12 @@
       "gates_required": [],
       "expected_bodyHasCoreGuard": true,
       "expected_trace_substrings": [
-        "1 line was not understood"
+        "2 lines were not understood"
       ],
       "apply_expectation": {
         "expected_order_code": "TACTICAL_ORDER_GUARD",
         "expected_count": 1,
-        "notes": "lenient file: the DO line runs as before, one warning for the dropped IF line."
+        "notes": "lenient file: the DO line runs as before, one warning for the dropped IF and ENDIF lines."
       }
     },
     {
@@ -706,7 +706,7 @@
       "apply_expectation": {
         "expected_order_code": "NONE",
         "expected_count": 0,
-        "notes": "the parent Special has an IF line in a strict file; its variantOf child must not run the parent's DO line."
+        "notes": "the entry is a refused duplicate with two Bodies. Every Special but `good` is refused or inherits from a refused one; tests/unit/test_techscript_scan.cpp checks each."
       }
     },
     {
@@ -744,8 +744,8 @@
       "expected_bodyHasPowerdown": true,
       "apply_expectation": {
         "expected_order_code": "TACTICAL_ORDER_POWERDOWN",
-        "expected_count": 1,
-        "notes": "flags { } closing on the Body line still opens Body; a Meta { } that closes with its Special does not swallow the next Special."
+        "expected_count": 2,
+        "notes": "blocks that open and close in the middle of a line lose nothing after them; the entry is scenario_main (POWERDOWN, then WITHDRAW). tests/unit/test_techscript_scan.cpp checks every Special."
       }
     },
     {

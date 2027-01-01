@@ -1743,6 +1743,17 @@ set_source_files_properties(test_target_priority_rules.cpp PROPERTIES INCLUDE_DI
 
 target_sources(mc2_tests PRIVATE test_ground_last.cpp)
 
+# 1987: the real TechScript reader (messages, strictness, block reader, variantOf) without the order code around it.
+mc2_height_slice(techscript_find code/brain_special_dispatch.cpp "static bool s_brainAliasGate()" "static bool s_dispatchCallGate()")
+mc2_height_slice(techscript_messages code/brain_special_dispatch.cpp "static std::vector<std::string>& techScriptMessageList()" "// Run-time unknown word")
+mc2_height_slice(techscript_aliases code/brain_special_dispatch.cpp "struct AliasEntry {" "// Re-seed the registry")
+mc2_height_slice(techscript_scan code/brain_special_dispatch.cpp "static const int kMaxLineLen" "// Legacy FitIniFile-based loader.")
+mc2_height_slice(techscript_variants code/brain_special_dispatch.cpp "static bool s_brainVariantOfGate()" "// Append non-colliding global")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/techscript_scan.inc"
+    CONTENT "${techscript_find}\n${techscript_messages}\n${techscript_aliases}\n${techscript_scan}\n${techscript_variants}")
+target_sources(mc2_tests PRIVATE test_techscript_scan.cpp)
+set_source_files_properties(test_techscript_scan.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+
 # Every test file is named above the next block: one below it cannot be built alone (--only).
 target_sources(mc2_tests PRIVATE test_veg_population_cache.cpp)
 
