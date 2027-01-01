@@ -684,10 +684,13 @@ def keep_failed_logs(report, work, install, games):
     for number, source in named.items():
         kind, name, result, detail = report[number]
         target = folder / (re.sub(r"[^\w.-]", "_", name) + ".log")
+        if target.exists():   # the same mech failed in two games
+            target = folder / f"{kind}-{target.name}"
         shutil.copyfile(source, target)
         report[number] = (kind, name, result, detail.replace(str(source), str(target)))
-    ours = sorted(d for d in root.iterdir() if (d / LOG_MARKER).is_file())
-    for old in ours[:-KEEP_LOG_FOLDERS]:
+    # By write time, not name: a clock set back must not make the folder just written the oldest.
+    ours = sorted((d for d in root.iterdir() if d != folder and (d / LOG_MARKER).is_file()), key=lambda d: d.stat().st_mtime)
+    for old in ours[:max(0, len(ours) - KEEP_LOG_FOLDERS + 1)]:
         shutil.rmtree(old, ignore_errors=True)
     return folder
 
@@ -782,7 +785,11 @@ def main(argv=None):
         why += [(kind, f"no {GAME_NAMES[kind]} found: pass --{kind} <game folder>") for kind in offered
                 if name in offered[kind] and kind not in games]
         report.append((why[0][0] if why else next(iter(games)), name, "FAIL", "; ".join(w for _, w in why) or "not built"))
-    logs = keep_failed_logs(report, work, install, games)
+    try:
+        logs = keep_failed_logs(report, work, install, games)
+    except OSError as exc:   # the table below is still the player's result
+        logs = None
+        print(f"The logs of the failed mechs could not be kept: {exc}", flush=True)
     if logs:
         print(f"LOGS {logs}", flush=True)
     print("RESULT  GAME           MECH           DETAIL")
